@@ -1224,6 +1224,7 @@ export class ThreadPump {
   readonly #titleLimits: ThreadTitleLimits;
   /** 這台 server 講話的地方，見建構子的 `warn`。 */
   readonly #warn: ((message: string) => void) | undefined;
+  #flushBeforeResume: (() => Promise<void>) | undefined;
   /** 封存的閘門：放進圖的 `configurable`，每次模型呼叫之前問。見 {@link ThreadPump.#runOnce} 的 catch。 */
   readonly #isArchived: (() => boolean) | undefined;
   readonly #subscribers = new Set<Subscriber>();
@@ -2001,6 +2002,10 @@ export class ThreadPump {
     return input.kind === 'resume'
       ? this.#schedule(() => this.#runOnce(input), true, { resumes: true })
       : this.#schedule(() => this.#runOnce(input), false);
+  }
+
+  setFlushBeforeResume(flush: () => Promise<void>): void {
+    this.#flushBeforeResume = flush;
   }
 
   /**
@@ -3214,6 +3219,16 @@ export class ThreadPump {
           ensureFallbackTitle(this.#sessions.root, this.#titleLimits);
         } catch (error: unknown) {
           this.#warn?.(`[標題] thread ${this.#threadId} 的退回標題寫不進去：${String(error)}`);
+        }
+      }
+      // 回答交給圖之前先等日誌寫出去：組合行程拿 `approval/asked` 對核准，它要在接回後的 `mcp_call` 之前收到。
+      if (input.kind === 'resume') {
+        try {
+          await this.#flushBeforeResume?.();
+        } catch (error: unknown) {
+          this.#warn?.(
+            `[會話日誌] thread ${this.#threadId} 接回前寫不出去：${errorMessage(error)}`,
+          );
         }
       }
       // **取串流這一步也在 try 裡面。** 它自己就會拋（模型建不起來、憑證不對），

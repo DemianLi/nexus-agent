@@ -1218,6 +1218,30 @@ describe('組合行程開關（#3419）', () => {
     expect(argv).not.toContain('--composition');
   });
 
+  const PERSISTENCE_ROW = '- id: session-persistence\n';
+  it.each([
+    ['掛著（出廠）', '', true],
+    ['停用', `${PERSISTENCE_ROW}  disabled: true\n`, false],
+    ['設定不合', `${PERSISTENCE_ROW}  config:\n    windowMs: 2147483648\n`, false],
+    [
+      '出貨那列停用、另一列同名的啟用著',
+      `${PERSISTENCE_ROW}  disabled: true\n- insert:\n    - id: session-persistence-2\n      name: '@nexus/core/session-persistence'\n`,
+      true,
+    ],
+  ])(
+    'launchProcessModel：會話日誌那一列 %s 時，核准檢查帶不帶照它掛不掛著，日誌根照帶（#4261）',
+    async (_, rows, checked) => {
+      const logs = join(temps.tempDir('process-launcher-logs-'), 'logs');
+      const argv = (await launchWith(
+        `    composition: true\n${rows}`,
+        true,
+        () => logs,
+      )) as string[];
+      expect(argv).toContain('--session-log-root');
+      expect(argv.includes('--mcp-approval')).toBe(checked);
+    },
+  );
+
   it('launchProcessModel：會話日誌根只在起組合行程時交給組合行程，解不出來就不帶（#2571）；不論開關都是對話行程的寫根（#2698）', async () => {
     const logs = join(temps.tempDir('process-launcher-logs-'), 'logs');
     const root = () => logs;

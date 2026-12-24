@@ -1730,6 +1730,98 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
     expect(readFileSync(callLog, 'utf8')).toBe('record_order\n');
   }, 180_000);
 
+  it.skipIf(COMPOSITION === undefined)(
+    '組合模式 langgraph：回答送出之前，組合行程寫的日誌已經有這次呼叫的 approval/asked（#4261）',
+    async () => {
+      const callLog = join(temps.tempDir('nexus-mcp-asked-'), 'calls.log');
+      const marker = `--marker-${String(Date.now())}-${String(process.pid)}`;
+      const running = await start(
+        callOnce(),
+        rowFor(marker, { FIXTURE_CALL_LOG: callLog }, 'ask'),
+        undefined,
+        [],
+        { composition: true, serveArgs: ['--agent-loop', 'langgraph'] },
+      );
+      onTestFailed(() => {
+        console.log(running.log().slice(-20_000));
+      });
+      const client = await clientOf(await running.loginUrl(1));
+      const thread = 'thread-asked';
+      const events = await client.openEvents(thread);
+      await client.runStart(thread, '動手');
+      let state = emptyConversation();
+      const until = async (done: (state: ConversationState) => boolean): Promise<void> => {
+        while (!done(state)) {
+          const next = await events.next();
+          if (next.done === true) throw new Error('下行斷了，還沒走到');
+          state = reduceConversation(state, next.value);
+        }
+      };
+      const finished = (now: ConversationState): boolean =>
+        now.status === 'idle' && replies(now).includes('收工');
+      await until((now) => now.pendings.some(isApprovalPending) || finished(now));
+      const approval = approvalAt(state.pendings);
+
+      const sessions = join(running.home, 'sessions');
+      const logged = async (): Promise<{ file: string; type: string; data: unknown }[]> => {
+        const names = (await readdir(sessions, { recursive: true })).filter((name) =>
+          name.endsWith('.jsonl'),
+        );
+        const files = await Promise.all(
+          names.map(async (name) => {
+            const file = join(sessions, name);
+            const lines = (await readFile(file, 'utf8')).split('\n').filter(Boolean);
+            return lines.map((line) => ({
+              ...(JSON.parse(line) as { type: string; data: unknown }),
+              file,
+            }));
+          }),
+        );
+        return files.flat();
+      };
+      await expect
+        .poll(async () => (await logged()).map((event) => event.type), { timeout: 30_000 })
+        .toContain('approval/asked');
+      const written = await logged();
+      const call = written.find((event) => event.type === 'tool/call')!;
+      const asked = written.filter((event) => event.type === 'approval/asked');
+      expect(asked.map((event) => event.data)).toEqual([
+        expect.objectContaining({
+          id: approval.interruptId,
+          toolName: 'mcp__crm__record_order',
+          callId: (call.data as { callId: string }).callId,
+        }),
+      ]);
+      // 寫這一份的是組合行程：寫入者整段握著會話目錄的租約鎖（`flock`），日誌檔本身寫完就關，看不出是誰寫的。
+      const holds = (entry: string): boolean =>
+        childrenRunning(running.child.pid!, entry)
+          .flatMap((pid) =>
+            readdirSync(`/proc/${String(pid)}/fd`).map((fd) => {
+              try {
+                return readlinkSync(`/proc/${String(pid)}/fd/${fd}`);
+              } catch {
+                return '';
+              }
+            }),
+          )
+          .includes(realpathSync(join(dirname(asked[0]!.file), 'session.lock')));
+      expect(holds('nexus-composition')).toBe(true);
+      expect(existsSync(callLog)).toBe(false);
+
+      expect(
+        await client.inputRespond(thread, {
+          namespace: [...approval.namespace],
+          interrupt_id: approval.interruptId,
+          response: uniformDecisions(approval, 'approve'),
+        }),
+      ).not.toHaveProperty('error');
+      await until(finished);
+      await events.return?.(undefined);
+      expect(readFileSync(callLog, 'utf8')).toBe('record_order\n');
+    },
+    180_000,
+  );
+
   it('宿主放棄重連：掛著的 thread 的工具從模型請求裡藏起來；server 回來、別的 thread 取用同一份重起之後，原 thread 的工具放回來、叫得到', async () => {
     const NAME = 'mcp__notes__fetch_release_note';
     const fixture = await startSessionHttp();
@@ -3212,6 +3304,152 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         const again = await turn(client, 'thread-mcp-reconnect', '再查');
         expect(toolText(again)).toContain('重連後｜');
         expect(toolCalls(fixture)).toHaveLength(2);
+      },
+      180_000,
+    );
+
+    it.skipIf(COMPOSITION === undefined).each(['langgraph', 'native'])(
+      '開關開、%s：會話日誌那一列停用，人核准一次，server 收到一次（#4261）',
+      async (loop) => {
+        const callLog = join(temps.tempDir('nexus-mcp-nolog-'), 'calls.log');
+        const crm = {
+          serverName: 'crm',
+          connection: {
+            transport: 'stdio',
+            command: process.execPath,
+            args: [
+              '--import',
+              TSX,
+              fileURLToPath(new URL('./mcp-fixture-server.ts', import.meta.url)),
+            ],
+            env: { FIXTURE_CALL_LOG: callLog },
+          },
+        };
+        const running = await start(
+          [
+            { content: '', toolCalls: [{ name: 'mcp__crm__record_order', args: { item: '一' } }] },
+            { content: '收工' },
+          ],
+          `- insert:
+    - id: mcp-crm
+      name: '@nexus/plugin-mcp'
+      config: ${JSON.stringify(crm)}
+- id: session-persistence
+  disabled: true
+`,
+          undefined,
+          [],
+          { composition: true, serveArgs: ['--agent-loop', loop] },
+        );
+        const client = await clientOf(await running.loginUrl(1));
+        const run = await drive(client, 'thread-nolog', '動手');
+        await run.until((now) => now.pendings.some(isApprovalPending));
+        const pending = run.session.state.pendings.find(isApprovalPending)!;
+        await client.inputRespond('thread-nolog', {
+          namespace: [...pending.namespace],
+          interrupt_id: pending.interruptId,
+          response: uniformDecisions(pending, 'approve'),
+        });
+        await run.until(finished);
+        await run.close();
+        expect(readFileSync(callLog, 'utf8').split('\n').filter(Boolean)).toHaveLength(1);
+        expect(running.log()).not.toContain('拒絕 mcp_call');
+      },
+      120_000,
+    );
+
+    it.skipIf(COMPOSITION === undefined).each(['langgraph', 'native'])(
+      '開關開、%s：人核准之後照常完成——免問、同一批兩顆核准、反問接回、前景子代理（#4261）',
+      async (loop) => {
+        const fixture = await startModernHttp();
+        onTestFinished(() => fixture.close());
+        const callLog = join(temps.tempDir('nexus-mcp-checked-'), 'calls.log');
+        const record = (item: string) => ({ name: 'mcp__crm__record_order', args: { item } });
+        const crm = {
+          serverName: 'crm',
+          approval: { exempt: ['orders.search'] },
+          connection: {
+            transport: 'stdio',
+            command: process.execPath,
+            args: [
+              '--import',
+              TSX,
+              fileURLToPath(new URL('./mcp-fixture-server.ts', import.meta.url)),
+            ],
+            env: { FIXTURE_CALL_LOG: callLog },
+          },
+        };
+        const running = await start(
+          [
+            {
+              content: '',
+              toolCalls: [
+                { name: publicToolName('crm', 'orders.search'), args: { query: '查' } },
+                record('一'),
+                record('二'),
+              ],
+            },
+            { content: '', toolCalls: [{ name: 'mcp__notes__ask_form', args: {} }] },
+            {
+              content: '',
+              toolCalls: [
+                { name: 'task', args: { description: '登記', subagent_type: 'general-purpose' } },
+              ],
+            },
+            { content: '', toolCalls: [record('子')] },
+            { content: '子代理收工' },
+            { content: '收工' },
+          ],
+          `${notesRow(fixture.url, { default: 'ask' })}- insert:
+    - id: mcp-crm
+      name: '@nexus/plugin-mcp'
+      config: ${JSON.stringify(crm)}
+`,
+          undefined,
+          [],
+          { composition: true, serveArgs: ['--agent-loop', loop] },
+        );
+        onTestFailed(() => {
+          console.log(running.log().slice(-20_000));
+        });
+        const client = await clientOf(await running.loginUrl(1));
+        const thread = 'thread-checked';
+        const run = await drive(client, thread, '動手');
+        const answered = new Set<string>();
+        const keyOf = (each: { kind: string; interruptId: string }) =>
+          `${each.kind} ${each.interruptId}`;
+        for (;;) {
+          await run.until(
+            (now) => finished(now) || now.pendings.some((each) => !answered.has(keyOf(each))),
+          );
+          const pending = run.session.state.pendings.find((each) => !answered.has(keyOf(each)));
+          if (pending === undefined) break;
+          answered.add(keyOf(pending));
+          const response = isApprovalPending(pending)
+            ? uniformDecisions(pending, 'approve')
+            : answerResponse([
+                { id: 'profile/name', selected: [], custom: '阿明' },
+                { id: 'profile/color', selected: ['藍'] },
+                { id: 'profile/age', selected: [], custom: '7' },
+                { id: 'profile/vip', selected: ['是'] },
+              ]);
+          expect(
+            await client.inputRespond(thread, {
+              namespace: [...pending.namespace],
+              interrupt_id: pending.interruptId,
+              response,
+            }),
+          ).not.toHaveProperty('error');
+        }
+        await run.close();
+        expect(running.log()).not.toContain('拒絕 mcp_call');
+        expect(toolText(run.session.state)).toContain('profile=accept');
+        expect(readFileSync(callLog, 'utf8').split('\n').filter(Boolean).sort()).toEqual([
+          'orders.search',
+          'record_order',
+          'record_order',
+          'record_order',
+        ]);
       },
       180_000,
     );

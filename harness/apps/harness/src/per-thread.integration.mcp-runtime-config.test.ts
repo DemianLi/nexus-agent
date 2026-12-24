@@ -56,7 +56,7 @@ interface Running {
 
 async function start(
   composition: boolean,
-  from: { readonly url: string } | { readonly reuse: string },
+  from: { readonly url: string; readonly config?: object } | { readonly reuse: string },
 ): Promise<Running> {
   const dir = 'reuse' in from ? from.reuse : await mkdtemp(join(tmpdir(), 'nexus-per-thread-mcp-'));
   if (!('reuse' in from)) temps.trackTemp(dir);
@@ -93,7 +93,7 @@ async function start(
         '- insert:',
         '    - id: mcp',
         `      name: '${MCP_PLUGIN}'`,
-        `      config: ${JSON.stringify(mcpConfig(from.url))}`,
+        `      config: ${JSON.stringify(from.config ?? mcpConfig(from.url))}`,
         '',
       ].join('\n'),
     );
@@ -216,6 +216,33 @@ describe.skipIf(SUPERVISOR === undefined)(
           ['mcp__notes__fetch_release_note', 'done'],
         ]);
         expect({ a: toolCalls(a), b: toolCalls(b) }).toEqual({ a: 2, b: 1 });
+      },
+      240_000,
+    );
+
+    it.skipIf(COMPOSITION === undefined)(
+      '組合模式開著（出貨）：啟動時要問、執行期改成放行而沒重啟，新 thread 的呼叫被拒，server 收不到',
+      async () => {
+        const fixture = await startModernHttp();
+        onTestFinished(() => fixture.close());
+        const asking = { ...mcpConfig(fixture.url), approval: { default: 'ask' } };
+        const running = await start(true, { url: fixture.url, config: asking });
+        onTestFailed(() => {
+          console.log(running.log().slice(-20_000));
+        });
+        await appendRaw(running.home, {
+          op: 'config-set',
+          id: 'mcp',
+          name: MCP_PLUGIN,
+          before: asking,
+          after: mcpConfig(fixture.url),
+        });
+
+        const state = await turn(running.client, 'thread-loosened', '查');
+        expect(state.pendings).toEqual([]);
+        expect(toolCalls(fixture)).toBe(0);
+        expect(JSON.stringify(state.entries)).toContain('改過 `approval` 要重啟才生效');
+        expect(running.log()).toContain('拒絕 mcp_call');
       },
       240_000,
     );
