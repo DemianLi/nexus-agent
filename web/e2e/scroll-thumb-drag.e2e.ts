@@ -205,7 +205,8 @@ describe('串流中拖捲軸 thumb（#4292）', () => {
 
   test('往上捲之後拖回底部再放開：重新貼底', async () => {
     const page = await streaming({ tokenDelayMs: 30, until: 10 });
-    expect(await scrollUpThenDragDown(page, 1.5)).toBeLessThan(1);
+    await scrollUpThenDragDown(page, 1.5);
+    await expect.poll(() => distanceFromBottom(page), { timeout: 2_000 }).toBeLessThan(1);
     await page.mouse.up();
     const before = await height(page);
     await page.waitForTimeout(1500);
