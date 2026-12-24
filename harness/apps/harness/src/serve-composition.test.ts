@@ -327,6 +327,45 @@ describe('startServeComposition：一對與 serve 的先後（#4369）', () => {
     expect(start).not.toHaveBeenCalled();
   });
 
+  it('起一對帶的選項：有執行檔位置與日誌根才帶，沒有就不帶那兩個鍵', async () => {
+    const dir = await tempDir();
+    const argv = ['--port', '0'];
+    const seen: CliPairOptions[] = [];
+    const start: typeof startCliPair = async (pair) => {
+      seen.push(pair);
+      return {
+        close: async () => {},
+        kill: () => false,
+        sessionLog: undefined,
+        hostBridge: {} as never,
+      };
+    };
+    const serve = async (env: NodeJS.ProcessEnv, invocationArgv: readonly string[]) => {
+      const running = await startServeComposition({
+        argv,
+        invocation: parseServeArgs(invocationArgv),
+        launch: { mode: 'composition' },
+        env: { HOME: dir, NEXUS_AGENT_HOME: dir, ...env },
+        cwd: dir,
+        exit: vi.fn(),
+        start,
+      });
+      await running?.close({ drain: false });
+    };
+
+    const binary = join(dir, 'nexus-composition');
+    await serve({ NEXUS_COMPOSITION_BIN: binary }, argv);
+    // 會話日誌指進工作區：解不出日誌根。
+    const workspace = await tempDir();
+    await serve({}, ['--workspace', workspace, '--session-log', join(workspace, 'log')]);
+
+    expect(seen[0]).toMatchObject({ binary, sessionLogRoot: join(dir, 'sessions') });
+    expect(seen[0]?.links?.sessionLog).toBeDefined();
+    expect(seen[1]).not.toHaveProperty('binary');
+    expect(seen[1]).not.toHaveProperty('sessionLogRoot');
+    expect(seen[1]?.links?.sessionLog).toBeUndefined();
+  });
+
   it('正常收尾：收完 serve 收一對', async () => {
     const serve = await composition();
     const running = await serve.run();
