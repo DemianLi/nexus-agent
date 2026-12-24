@@ -519,11 +519,11 @@
     - 對話區自動捲動時，捲軸換成透明。
     - **對話捲軸的 thumb 上蓋一條透明把手，由它接拖曳**（[#4292](https://github.com/DemianLi/nexus-agent/issues/4292)，`features/transcript/scroll-thumb-grip.tsx`）：Chrome 原生的 thumb 拖曳，兩次移動之間捲動範圍變了就丟掉下一次移動；串流中拖一步停一下，之後就拖不動。
       - 畫面上仍是原生捲軸，軌道翻頁、箭頭鈕也是原生的。滑鼠移上 thumb 或按住時，thumb 不變色。
-      - thumb 的位置照捲軸寬推算（`scroll-thumb.ts`），數字在 Windows、Linux 與 mac 的 Chrome 量的。Chrome 改了細捲軸的長相，要重量。
+      - thumb 的位置照捲動區的尺寸算（`scroll-thumb.ts`）；箭頭鈕高與 thumb 最短長度照捲軸寬推算，倍數在 Windows、Linux 與 mac 的 Chrome 量的。Chrome 改了細捲軸的長相，要重量。
       - 捲軸不佔寬（浮層捲軸）或不是 Chromium 時，把手不出現，拖曳照原生。
       - `web/e2e/scroll-thumb-drag.e2e.ts` 守著每步停 300ms 的拖曳、把手對準畫出來的 thumb、軌道翻頁，以及按住時版面變了讀到的位置不動。
   - **開對話落在最新一則**。定位好之前不顯示（vendor `message-scroller` 的 `data-pending-scroll:invisible`），不先閃一下頂端。
-  - **串流中貼底時，任何讓位置往上移的操作（滾輪、觸控、按鍵、拖捲軸、頁內尋找、焦點帶動）都停止貼底**；捲回底部或按「捲到最新」才重新貼底。`web/e2e/scroll-follow.e2e.ts` 守著滾輪、按鍵、拖捲軸、頁內尋找（以 `scrollIntoView` 代替）、焦點帶動，以及按「捲到最新」重新貼底；`web/e2e/scroll-thumb-drag.e2e.ts` 守著用捲軸拖回底部重新貼底，以及在 thumb 上往上滾停止貼底。觸控、用滾輪或按鍵捲回底部沒有測試。
+  - **串流中貼底時，任何讓位置往上移的操作（滾輪、觸控、按鍵、拖捲軸、頁內尋找、焦點帶動）都停止貼底**；捲回底部或按「捲到最新」才重新貼底。`web/e2e/scroll-follow.e2e.ts` 守著滾輪、按鍵、拖捲軸、頁內尋找（以 `scrollIntoView` 代替）、焦點帶動，以及按「捲到最新」重新貼底；`web/e2e/scroll-thumb-drag.e2e.ts` 守著用捲軸拖回底部重新貼底，以及在 thumb 上往上滾停止貼底。沒有測試的：用觸控往上捲停止貼底，以及用觸控、滾輪或按鍵捲回底部重新貼底。
   - **程式捲動一律瞬間到位、捲完才標示與聚焦**。聚焦帶 `preventScroll`，不再捲一次：定位訊息（`features/transcript/locate.ts`）、觀測分頁（`features/trace/panel.tsx`、`groups.tsx`）。smooth 的例外見 §7。
   - **閱讀中不移動內容**：往前翻接上更早的內容時，保住原本的位置（`features/transcript/earlier-pager.tsx`）。圖片與圖表先帶寬高留位（`features/figure/card.tsx`）。
   - **捲動觸發的動作要有同等的按鈕**：往前翻在往上捲到頂端附近時自動載入；同一個位置一直有看得見的「載入更早的對話」鈕，失敗換成「再試一次」。自動載入只認往上的滾輪、手指或按鍵；捲軸位置本身不算（`earlier-pager.tsx`）。

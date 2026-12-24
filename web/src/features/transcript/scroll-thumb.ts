@@ -54,7 +54,7 @@ export interface DragStep {
 /**
  * 拖曳一步之後的 `scrollTop`：照「指標到那一端還剩多少」對「內容到那一端還剩多少」等比捲。
  * 按住時內容一直長高，thumb 會離開指標；等比捲不會往回跳，指標到底時內容也剛好到底。
- * 往上移絕不往下捲，反過來也是：視窗縮小後指標可能落在軌道外，這時不捲，等它回到軌道裡。
+ * 往上移絕不往下捲，反過來也是：視窗縮小後指標可能落在軌道外，往回移時不捲，等它回到軌道裡。
  */
 export function dragScrollTop({ from, to, first, last, scrollTop, range }: DragStep): number {
   const start = Math.min(last, Math.max(first, from));

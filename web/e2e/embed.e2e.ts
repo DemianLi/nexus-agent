@@ -66,7 +66,6 @@ afterEach(async () => {
  *
  * @param beforeDemo - 登入之後、開測試頁之前在同一頁做的事（例如先在獨立頁面講一句）。
  * @param extraRows - 交給 `startE2eServe` 的額外 patch 列。
- * @param chrome - 用哪個 Chrome 開；預設這一檔共用的那個。
  */
 async function openDemo(
   turns: readonly ScriptTurn[],

@@ -72,7 +72,6 @@ async function streaming({ tokenDelayMs = 4, until = 30 } = {}): Promise<Page> {
   return page;
 }
 
-/** 串流到一半插話，插話那一則接在正在長的回答下面。 */
 async function steering(lines: number): Promise<Page> {
   const page = await open([
     { content: paragraphs('舊訊息', 40) },
@@ -96,7 +95,7 @@ async function steering(lines: number): Promise<Page> {
   return page;
 }
 
-/** 按住 thumb：捲軸那條的正中，離底一個捲軸寬再上去 20px（有些平台底下有一顆跟捲軸一樣高的箭頭鈕）。 */
+/** 離底讓出一段：Windows、Linux 的捲軸底下有一顆箭頭鈕。 */
 async function pressThumb(page: Page): Promise<{ x: number; y: number; endY: number }> {
   const box = (await page.locator(VIEWPORT).boundingBox())!;
   const barWidth = await page
@@ -435,7 +434,6 @@ describe('按住 thumb 時版面變了（#4292）', () => {
   });
 });
 
-/** 放開之後：移動滑鼠不會帶著捲，再拖一次照樣拖得動。 */
 async function expectReleased(page: Page): Promise<void> {
   const parked = await page.locator(VIEWPORT).evaluate((el) => {
     el.scrollTop = (el.scrollHeight - el.clientHeight) / 2;
@@ -522,7 +520,7 @@ describe('把手蓋在原生捲軸上（#4292）', () => {
     await page.waitForTimeout(300);
   };
 
-  /** 把捲軸那一條截下來，找畫成紅色的 thumb（最長的一段；箭頭鈕也是同一色）。回從捲動區上緣算的 px。 */
+  /** 取最長的一段紅色：箭頭鈕也是同一色。 */
   async function paintedThumb(page: Page): Promise<{ top: number; bottom: number }> {
     const box = (await page.locator(VIEWPORT).boundingBox())!;
     const clip = { x: box.x + box.width - 12, y: box.y, width: 12, height: box.height };

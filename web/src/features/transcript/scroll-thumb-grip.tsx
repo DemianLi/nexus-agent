@@ -20,7 +20,7 @@ const rangeOf = (view: HTMLElement) => view.scrollHeight - view.clientHeight;
  * 對話捲軸的透明把手（#4292）：蓋在原生 thumb 上，自己接指標、設 `scrollTop`。畫面上的捲軸仍是原生的。
  *
  * Chrome 的原生 thumb 拖曳，兩次移動之間捲動範圍一變就丟掉下一次移動；串流時範圍一直變，拖一步停一下就再也不動。
- * 只蓋 thumb：軌道翻頁、箭頭鈕、右鍵仍是原生的。算不出 thumb 在哪時不出現，拖曳照原生（`locateThumb`）。
+ * 軌道翻頁、箭頭鈕仍是原生的。算不出 thumb 在哪時不出現，拖曳照原生（`locateThumb`）。
  */
 export function ScrollThumbGrip({ viewport }: { viewport: RefObject<HTMLElement | null> }) {
   const grip = useRef<HTMLDivElement>(null);
@@ -33,7 +33,7 @@ export function ScrollThumbGrip({ viewport }: { viewport: RefObject<HTMLElement 
 
     /**
      * 貼底中。內容長高到 `@shadcn/react` 捲到底之間，thumb 會短暫離開底部；這段期間把手往下蓋到走得到的盡頭，
-     * 按下去照貼底算，指標不會落在軌道上。往上捲，或長高之後沒有跟著捲，就不算了。
+     * 按下去照貼底算，指標不會落在軌道上。
      */
     let pinned = false;
     let seen = 0;
@@ -63,18 +63,15 @@ export function ScrollThumbGrip({ viewport }: { viewport: RefObject<HTMLElement 
       });
     };
 
-    /**
-     * `grab`：指標在 thumb 上緣下面多少，寫成 thumb 長度的比例（內容長高，thumb 會變短）。貼底中按在 thumb 還沒跟上的
-     * 那一段時是負的。`top` 帶小數，不累積捨入。
-     */
-    let drag: { id: number; y: number; grab: number; top: number } | undefined;
+    /** `top` 帶小數，不累積捨入。 */
+    let drag: { id: number; y: number; grabRatio: number; top: number } | undefined;
     const press = (event: PointerEvent) => {
       if (drag !== undefined || event.button > 1) return;
       update();
       if (thumb === undefined) return;
       const y = event.clientY - view.getBoundingClientRect().top;
-      const grab = (y - (pinned ? thumb.last : thumb.top)) / thumb.length;
-      drag = { id: event.pointerId, y, grab, top: view.scrollTop };
+      const grabRatio = (y - (pinned ? thumb.last : thumb.top)) / thumb.length;
+      drag = { id: event.pointerId, y, grabRatio, top: view.scrollTop };
       node.setPointerCapture(event.pointerId);
     };
     const move = (event: PointerEvent) => {
@@ -86,7 +83,7 @@ export function ScrollThumbGrip({ viewport }: { viewport: RefObject<HTMLElement 
       update();
       if (thumb === undefined) return;
       const y = event.clientY - view.getBoundingClientRect().top;
-      const offset = drag.grab * thumb.length;
+      const offset = drag.grabRatio * thumb.length;
       drag.top = dragScrollTop({
         from: drag.y - offset,
         to: y - offset,
@@ -143,7 +140,7 @@ export function ScrollThumbGrip({ viewport }: { viewport: RefObject<HTMLElement 
     };
   }, [viewport]);
 
-  // 訊息變了就重算：等 `ResizeObserver` 的話，這一格畫面的把手還在舊位置。
+  // 「載入更早的對話」那一塊直接掛在捲動區下、隨重畫增減，`ResizeObserver` 只看掛載時就在的子元素。
   useLayoutEffect(() => place.current?.());
 
   return (

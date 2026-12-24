@@ -8,7 +8,6 @@ const WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Ch
 const LINUX = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/159.0.0.0';
 const HEIGHT = 557;
 
-/** `at`：捲到哪（0 是頂、1 是底）。 */
 const view = (barWidth: number, scrollHeight: number, at: number) => ({
   clientHeight: HEIGHT,
   scrollHeight,

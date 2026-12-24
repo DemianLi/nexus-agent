@@ -11,7 +11,6 @@ const HEIGHT = 424;
 const TRACK = 400;
 const FIRST = 12;
 const RANGE = 1000 - HEIGHT;
-/** 捲動區上緣在視窗裡的位置，跟它在外層裡的位置。 */
 const VIEW_TOP = 50;
 const OFFSET = { left: 7, top: 9 };
 
@@ -95,7 +94,6 @@ function mount() {
 
 const lengthOf = (height: number) => (TRACK * HEIGHT) / height;
 
-/** 把手在外層裡的位置；`top`、`bottom` 從捲動區上緣算。 */
 function box(grip: HTMLElement) {
   const [left, top] = grip.style.translate.split(' ').map(Number.parseFloat);
   return {
@@ -106,7 +104,6 @@ function box(grip: HTMLElement) {
   };
 }
 
-/** `y` 從捲動區上緣算。 */
 const pointer = (type: string, y: number, init: PointerEventInit = {}) =>
   new PointerEvent(type, {
     bubbles: true,
@@ -148,7 +145,7 @@ describe('把手的位置', () => {
     expect(mount().grip.getAttribute('aria-hidden')).toBe('true');
   });
 
-  it('重畫時就照新的內容高算，不等 ResizeObserver', () => {
+  it('重畫多了一塊 ResizeObserver 沒在看的內容（「載入更早的對話」）：重算', () => {
     const { grip, viewport, rerender } = mount();
     scrollHeight = 2000;
     rerender(<ScrollThumbGrip viewport={viewport} />);
@@ -181,7 +178,7 @@ describe('把手的位置', () => {
 
   it('貼底時長高：捲到底之前把手就蓋到盡頭，捲到底的同一格跟上', () => {
     const { grip } = mount();
-    // 離底不到 1px 也是貼底：縮放時 `scrollTop` 到不了整數的底。
+    // 離底 1px 以內也是貼底：縮放時 `scrollTop` 到不了整數的底。
     scrollTo(RANGE - 1);
     scrollHeight = 1300;
     resized();
@@ -244,7 +241,6 @@ describe('拖曳', () => {
     grip.dispatchEvent(pointer('pointerdown', start));
     scrollHeight = 2000;
     grip.dispatchEvent(pointer('pointermove', start - 50));
-    // 抓在 thumb 正中：thumb 變短之後仍從正中算。
     const middle = FIRST + lengthOf(2000) / 2;
     const expected = RANGE * ((start - 50 - middle) / (start - middle));
     expect(view.scrollTop).toBe(Math.round(expected));
@@ -272,6 +268,20 @@ describe('拖曳', () => {
     view.scrollTop = 2000 - HEIGHT;
     grip.dispatchEvent(pointer('pointermove', start - (last - FIRST) / 2));
     expect(view.scrollTop).toBe((2000 - HEIGHT) / 2);
+  });
+
+  it('貼底、還沒捲到底時按在 thumb 還沒跟上的那一段：一樣照貼底算', () => {
+    const { grip } = mount();
+    scrollTo(RANGE);
+    scrollHeight = 1300;
+    resized();
+    const last = FIRST + TRACK - lengthOf(1300);
+    const start = last - 20;
+    expect(box(grip).top).toBeLessThan(start);
+    grip.dispatchEvent(pointer('pointerdown', start));
+    view.scrollTop = 1300 - HEIGHT;
+    grip.dispatchEvent(pointer('pointermove', start - (last - FIRST) / 2));
+    expect(view.scrollTop).toBe((1300 - HEIGHT) / 2);
   });
 
   it('按下前內容剛長高、還沒通知：照新的 thumb 算抓在哪', () => {
@@ -365,6 +375,18 @@ describe('其他操作', () => {
       view.dispatchEvent(pointer(end, 50));
       expect(grip.style.pointerEvents).toBe('');
     }
+  });
+
+  it('卸下就停聽', () => {
+    const listen = [Element.prototype, window].map((each) => vi.spyOn(each, 'addEventListener'));
+    const { unmount } = mount();
+    const ours = listen
+      .flatMap((spy) => spy.mock.calls)
+      .map(([, , options]) => options)
+      .filter((options) => typeof options === 'object' && options.signal !== undefined);
+    expect(ours).toHaveLength(9);
+    unmount();
+    for (const options of ours) expect(options).toHaveProperty('signal.aborted', true);
   });
 
   it('卸下之後不再動捲動區', () => {
