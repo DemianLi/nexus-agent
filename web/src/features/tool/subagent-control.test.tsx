@@ -1770,4 +1770,37 @@ describe('按停後暫停著的話（#4372）', () => {
     view.rerender(<Harness client={client} status={RUNNING} />);
     await waitFor(() => expect(echoTexts()).toEqual(['還沒跑']));
   });
+
+  it.each([
+    ['全部句數變了（主代理那句跑掉）', [1, 0], [0, 0]],
+    ['只有人說的句數變了（人那句跑掉、主代理的補上）', [1, 1], [1, 0]],
+  ] as const)('中間那顆「跑著」沒畫到、%s：歷史重讀', async (_name, before, after) => {
+    const { client, history } = setup();
+    const view = render(<Harness client={client} status={IDLE} pending={paused(...before)} />);
+    open();
+    await act(async () => {});
+    const reads = history.mock.calls.length;
+    view.rerender(<Harness client={client} status={IDLE} pending={paused(...after)} />);
+    await waitFor(() => expect(history.mock.calls.length).toBeGreaterThan(reads));
+  });
+
+  it('跑著時送話回「叫不醒」：照收線，先前的回聲收掉', async () => {
+    const results = [ok, refused('subagent_not_found')];
+    const { client } = fakeClient({ subagentSend: vi.fn(async () => results.shift()!) });
+    render(<Harness client={client} status={RUNNING} />);
+    open();
+    await say('先前的');
+    await submitText('叫不醒的');
+    await waitFor(() => expect(echoTexts()).toEqual([]));
+  });
+
+  it('換了 thread 再送話：上一條的回聲不帶過來', async () => {
+    const { client } = setup();
+    const view = render(<Harness client={client} status={RUNNING} />);
+    open();
+    await say('上一條的');
+    view.rerender(<Harness client={client} status={RUNNING} threadId="t2" />);
+    await submitText('這一條的');
+    await waitFor(() => expect(echoTexts()).toEqual(['這一條的']));
+  });
 });
