@@ -1,7 +1,16 @@
 import type { WireClient } from '@nexus/wire';
 
-/** 假 client 給的那幾支：名字要是 `WireClient` 上有的，值不檢查（測試的假回應常只帶它用到的那幾欄）。 */
-export type StubMethods = { readonly [K in keyof WireClient]?: unknown };
+/**
+ * 假 client 給的那幾支：名字、參數與回傳型別都照 `WireClient`，每一支都選填。
+ *
+ * 寫成函式型別而不是 `Partial<WireClient>`：`WireClient` 用方法寫法宣告，TypeScript 對方法的參數是雙向比對，
+ * 收得比正式窄的參數不會紅；函式型別照 `strictFunctionTypes` 比。
+ */
+export type StubMethods = {
+  readonly [K in keyof WireClient]?: (
+    ...args: Parameters<WireClient[K]>
+  ) => ReturnType<WireClient[K]>;
+};
 
 /**
  * 測試用的假 client：只給這個測試要用到的方法，沒給的方法一呼叫就拋錯，訊息指名是哪一支。

@@ -582,16 +582,9 @@ describe('以前的會話', () => {
       const calls: string[] = [];
       let lists = 0;
       const ok = <V,>(value: V) => ({ kind: 'ok' as const, result: { ok: true as const, value } });
-      const failed = (code: string, message?: string, activity?: readonly string[]) => ({
+      const failed = <const E extends { readonly code: string }>(error: E) => ({
         kind: 'ok' as const,
-        result: {
-          ok: false as const,
-          error: {
-            code,
-            ...(message === undefined ? {} : { message }),
-            ...(activity === undefined ? {} : { activity }),
-          },
-        },
+        result: { ok: false as const, error },
       });
       const fake = fakeClient([]);
       const client = stubClient({
@@ -615,7 +608,7 @@ describe('以前的會話', () => {
         }),
         threadPin: async (id: string) => {
           calls.push(`pin ${id}`);
-          if (state.archived.includes(id)) return failed('thread_archived');
+          if (state.archived.includes(id)) return failed({ code: 'thread_archived' });
           state.pinned = rules.pin?.(id, state) ?? [
             id,
             ...state.pinned.filter((other) => other !== id),
@@ -630,7 +623,7 @@ describe('以前的會話', () => {
         threadArchive: async (id: string, options?: { stopActivity?: boolean }) => {
           calls.push(`archive ${id}${options?.stopActivity === true ? ' stop' : ''}`);
           if (id === '跑著的那條' && options?.stopActivity !== true) {
-            return failed('thread_active', undefined, ['turn']);
+            return failed({ code: 'thread_active', activity: ['turn'] });
           }
           // dsh：封存的那一刻它就不在釘選裡。回應只帶封存集合。
           state.pinned = state.pinned.filter((other) => other !== id);
@@ -644,7 +637,8 @@ describe('以前的會話', () => {
         },
         threadRename: async (id: string, title: string) => {
           calls.push(`rename ${id} ${title}`);
-          if (title.includes('壞')) return failed('title_invalid', '標題裡不能有「壞」。');
+          if (title.includes('壞'))
+            return failed({ code: 'title_invalid', message: '標題裡不能有「壞」。' });
           state.titles.set(id, title);
           return ok({ title, seq: 9 });
         },
@@ -653,13 +647,15 @@ describe('以前的會話', () => {
               threadDelete: async (id: string) => {
                 calls.push(`delete ${id}`);
                 const item = LISTED.items.find((entry) => entry.threadId === id);
+                const deletedAt = Date.now();
+                const expiresAt = deletedAt + 30 * 86_400_000;
                 state.deleted.push({
                   threadId: id,
                   ...(item?.title === undefined ? {} : { title: item.title }),
-                  deletedAt: Date.now(),
-                  expiresAt: Date.now() + 30 * 86_400_000,
+                  deletedAt,
+                  expiresAt,
                 });
-                return ok({ threadId: id });
+                return ok({ threadId: id, deletedAt, expiresAt });
               },
               threadRestore: async (id: string) => {
                 calls.push(`restore ${id}`);
@@ -863,10 +859,10 @@ describe('以前的會話', () => {
     it('封存時 server 說找不到：說出原因、不問', async () => {
       setSeq(0);
       const server = managed();
-      server.client.threadArchive = (async () => ({
-        kind: 'ok' as const,
-        result: { ok: false as const, error: { code: 'thread_not_found' } },
-      })) as unknown as WireClient['threadArchive'];
+      server.client.threadArchive = async () => ({
+        kind: 'ok',
+        result: { ok: false, error: { code: 'thread_not_found' } },
+      });
       render(<App client={server.client} />);
       const list = await openList();
       await menuOf(list, '幫我改登入頁');
