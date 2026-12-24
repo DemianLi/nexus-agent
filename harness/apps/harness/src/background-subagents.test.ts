@@ -652,6 +652,55 @@ describe('載體本身（假 agent）', () => {
         await host.close();
       });
 
+      it('X 暫停 → Y 喚醒它 → X 的工具跑著時說 Z、被 X 那一輪領走 → 按停：清單只有 Y', async () => {
+        const aborted = gate();
+        const entered = gate();
+        const toolDone = gate();
+        const claimed = gate();
+        const published: (readonly BackgroundSubagentStatus[])[] = [];
+        const agent = fakeBackgroundAgent({
+          async streamEvents(input, config) {
+            const text = String(
+              (input as unknown as { messages: { content: unknown }[] }).messages.at(-1)?.content,
+            );
+            const signal = config.configurable?.[TURN_CANCEL_CONFIG_KEY] as AbortSignal;
+            if (text === 'A1') {
+              entered.open();
+              await waitAbort(signal);
+              aborted.open();
+            } else {
+              await toolDone.opened;
+              await (config.configurable?.[STEP_INBOX_CONFIG_KEY] as StepInbox).claim();
+              claimed.open();
+              await waitAbort(signal);
+            }
+            return (async function* () {})() as never;
+          },
+        });
+        const host = new BackgroundSubagentHost({
+          sessions: new SessionRegistry('root-1'),
+          compile: () => agent,
+          onStatus: (items) => published.push(items),
+        });
+        const first = host.start({ subagent: 'worker', text: 'A1' });
+        await entered.opened;
+        host.control.sendFromUser(first.runId, 'X', undefined, 'id-x');
+        host.interrupt(first.runId);
+        await first.outcome;
+        await settle();
+        host.control.sendFromUser(first.runId, 'Y', undefined, 'id-y');
+        await settle();
+        host.control.sendFromUser(first.runId, 'Z', undefined, 'id-z');
+        toolDone.open();
+        await claimed.opened;
+        host.interrupt(first.runId);
+        await settle();
+        expect(published.at(-1)).toEqual([
+          { runId: first.runId, status: 'idle', pending: 1, pendingMessageIds: ['id-y'] },
+        ]);
+        await host.close();
+      });
+
       it('兩個子代理只有一個有暫停的話：另一個的現況只有 runId 與 status', async () => {
         const { host, entered, release, published } = watched();
         const first = host.start({ subagent: 'worker', text: 'A1' });
