@@ -47,9 +47,9 @@ function expectIdle(page: Page): Promise<void> {
     .toBe('就緒');
 }
 
-async function open(turns: readonly ScriptTurn[]): Promise<Page> {
+async function open(turns: readonly ScriptTurn[], hasTouch = false): Promise<Page> {
   serve = await startE2eServe(turns);
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, hasTouch });
   await serve.signIn(page);
   await page.goto(serve.url);
   return page;
@@ -435,9 +435,80 @@ describe('按住 thumb 時版面變了（#4292）', () => {
   });
 });
 
+/** 放開之後：移動滑鼠不會帶著捲，再拖一次照樣拖得動。 */
+async function expectReleased(page: Page): Promise<void> {
+  const parked = await page.locator(VIEWPORT).evaluate((el) => {
+    el.scrollTop = (el.scrollHeight - el.clientHeight) / 2;
+    return el.scrollTop;
+  });
+  await page.waitForTimeout(300);
+  await page.mouse.move(500, 200);
+  await page.mouse.move(520, 350);
+  await page.waitForTimeout(200);
+  expect(await top(page), '放開後移動滑鼠').toBe(parked);
+  const { x, y } = await thumbAt(page);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y - 30, { steps: 3 });
+  await page.waitForTimeout(200);
+  await page.mouse.up();
+  expect(await top(page), '再拖一次').toBeLessThan(parked - 50);
+}
+
+describe('按住 thumb 時畫面變了（#4292）', () => {
+  test('縮小視窗：照新的尺寸接著捲，放開不殘留', async () => {
+    const page = await streaming({ tokenDelayMs: 15 });
+    const { x, y } = await pressThumb(page);
+    await page.mouse.move(x, y - 40, { steps: 4 });
+    await page.setViewportSize({ width: 900, height: 600 });
+    await page.waitForTimeout(500);
+    const resized = await top(page);
+    const box = (await page.locator(VIEWPORT).boundingBox())!;
+    await page.mouse.move(x, box.y + box.height / 3, { steps: 4 });
+    await page.waitForTimeout(200);
+    expect(await top(page), '縮小後接著拖').toBeLessThan(resized);
+    await page.mouse.up();
+    await expectReleased(page);
+  });
+
+  test('切到別的對話再放開：不殘留', async () => {
+    const page = await streaming({ tokenDelayMs: 15 });
+    const { x, y } = await pressThumb(page);
+    await page.mouse.move(x, y - 40, { steps: 4 });
+    const click = (name: string) =>
+      page.evaluate((wanted) => {
+        const found = [...document.querySelectorAll<HTMLElement>('a, button')].find((each) =>
+          (each.getAttribute('aria-label') ?? each.textContent).trim().startsWith(wanted),
+        );
+        if (!found) throw new Error(`畫面上沒有「${wanted}」`);
+        found.click();
+      }, name);
+    await click('新對話');
+    await page.locator('[data-slot="conversation-empty"]').waitFor();
+    await page.mouse.move(x, y - 80, { steps: 4 });
+    await page.mouse.up();
+    await click('先說一段');
+    await page.getByText('串流 第 30 段。').first().waitFor();
+    await page.waitForTimeout(500);
+    await expectReleased(page);
+  });
+
+  test('拖到視窗外：照樣捲，在外面放開不殘留', async () => {
+    const page = await streaming({ tokenDelayMs: 15 });
+    const { x, y } = await pressThumb(page);
+    await page.mouse.move(x, y - 40, { steps: 4 });
+    const inside = await top(page);
+    await page.mouse.move(1400, y - 160, { steps: 4 });
+    await page.waitForTimeout(200);
+    expect(await top(page), '指標在視窗外').toBeLessThan(inside);
+    await page.mouse.up();
+    await expectReleased(page);
+  });
+});
+
 describe('把手蓋在原生捲軸上（#4292）', () => {
-  async function settled(): Promise<Page> {
-    const page = await open([{ content: paragraphs('答', 150) }]);
+  async function settled(hasTouch = false): Promise<Page> {
+    const page = await open([{ content: paragraphs('答', 150) }], hasTouch);
     await send(page, '說');
     await page.getByText('答 第 149 段。').first().waitFor();
     await expectIdle(page);
@@ -538,5 +609,81 @@ describe('把手蓋在原生捲軸上（#4292）', () => {
     await page.waitForTimeout(1000);
     expect(await height(page)).toBeGreaterThan(range);
     expect(await top(page)).toBe(at);
+  });
+
+  test('觸控拖 thumb：照指標捲', async () => {
+    const page = await settled(true);
+    await scrollTo(page, 2000);
+    const { x, y } = await thumbAt(page);
+    const session = await page.context().newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchMove', at: number) =>
+      session.send('Input.dispatchTouchEvent', { type, touchPoints: [{ x, y: at }] });
+    await touch('touchStart', y);
+    for (let i = 1; i <= 10; i += 1) {
+      await touch('touchMove', y + 4 * i);
+      await page.waitForTimeout(16);
+    }
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(500);
+    const at = await top(page);
+    expect(at).toBeGreaterThan(2250);
+    expect(at).toBeLessThan(2500);
+  });
+
+  test('捲軸在左邊（RTL）：把手跟著到左邊，拖得動', async () => {
+    const page = await settled();
+    await page.locator(VIEWPORT).evaluate((el) => {
+      el.parentElement!.dir = 'rtl';
+    });
+    await scrollTo(page, 2000);
+    const { x, y } = await page.locator(VIEWPORT).evaluate((node) => {
+      const el = node as HTMLElement;
+      const box = el.getBoundingClientRect();
+      const scale = box.height / el.scrollHeight;
+      return {
+        x: box.left + el.clientLeft / 2,
+        y: box.top + (el.scrollTop + el.clientHeight / 2) * scale,
+      };
+    });
+    expect(
+      await page.evaluate(
+        ([left, at]) => document.elementFromPoint(left!, at!)?.getAttribute('data-slot'),
+        [x, y],
+      ),
+    ).toBe('scroll-thumb-grip');
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y - 50, { steps: 5 });
+    await page.waitForTimeout(200);
+    await page.mouse.up();
+    expect(await top(page)).toBeLessThan(1700);
+  });
+
+  test('把手只佔捲軸那一條，報讀看不到它', async () => {
+    const page = await settled();
+    const [grip, bar] = await page.evaluate((viewport) => {
+      const el = document.querySelector<HTMLElement>(viewport)!;
+      const box = document
+        .querySelector('[data-slot="scroll-thumb-grip"]')!
+        .getBoundingClientRect();
+      const view = el.getBoundingClientRect();
+      return [
+        [box.left, box.right],
+        [view.left + el.clientLeft + el.clientWidth, view.right],
+      ];
+    }, VIEWPORT);
+    expect(grip).toEqual(bar);
+    const session = await page.context().newCDPSession(page);
+    const { nodes } = await session.send('Accessibility.getFullAXTree');
+    const { root } = await session.send('DOM.getDocument');
+    const { nodeId } = await session.send('DOM.querySelector', {
+      nodeId: root.nodeId,
+      selector: '[data-slot="scroll-thumb-grip"]',
+    });
+    const { node } = await session.send('DOM.describeNode', { nodeId });
+    const seen = nodes.filter(
+      (each) => !each.ignored && each.backendDOMNodeId === node.backendNodeId,
+    );
+    expect(seen).toEqual([]);
   });
 });

@@ -132,4 +132,9 @@ describe('dragScrollTop', () => {
     expect(dragScrollTop({ ...step, scrollTop: 2000, from: 900, to: 210 })).toBe(1000);
     expect(dragScrollTop({ ...step, scrollTop: 0, from: -50, to: 210 })).toBe(1000);
   });
+
+  it('指標在軌道外、還沒回到軌道裡：往回移不捲', () => {
+    expect(dragScrollTop({ ...step, from: 900, to: 500 })).toBe(1000);
+    expect(dragScrollTop({ ...step, from: -90, to: -50 })).toBe(1000);
+  });
 });
