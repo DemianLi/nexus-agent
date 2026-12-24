@@ -28,7 +28,7 @@ const OTHERS = { button: 12 / 10, shortest: 11 / 10 };
  */
 export function locateThumb(view: ScrollMetrics, userAgent: string): Thumb | undefined {
   const range = view.scrollHeight - view.clientHeight;
-  if (range <= 0 || view.barWidth <= 0 || !userAgent.includes('Chrome/')) return undefined;
+  if (view.barWidth <= 0 || !userAgent.includes('Chrome/')) return undefined;
   const { button, shortest } = userAgent.includes('Mac OS X') ? MAC : OTHERS;
   const first = button * view.barWidth;
   const track = view.clientHeight - 2 * first;
@@ -58,11 +58,9 @@ export interface DragStep {
  */
 export function dragScrollTop({ from, to, first, last, scrollTop, range }: DragStep): number {
   const start = Math.min(last, Math.max(first, from));
-  if (to < from) return to <= first ? 0 : scrollTop * Math.min(1, (to - first) / (start - first));
-  if (to > from) {
-    return to >= last
-      ? range
-      : range - (range - scrollTop) * Math.min(1, (last - to) / (last - start));
-  }
+  if (to < from) return scrollTop * portion((to - first) / (start - first));
+  if (to > from) return range - (range - scrollTop) * portion((last - to) / (last - start));
   return scrollTop;
 }
+
+const portion = (value: number) => Math.min(1, Math.max(0, value));

@@ -1,4 +1,4 @@
-import { act, cleanup, render } from '@testing-library/react';
+import { cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ScrollThumbGrip } from '@/features/transcript/scroll-thumb-grip';
@@ -9,17 +9,25 @@ import { ScrollThumbGrip } from '@/features/transcript/scroll-thumb-grip';
  */
 const HEIGHT = 424;
 const TRACK = 400;
+const FIRST = 12;
 const RANGE = 1000 - HEIGHT;
+/** 捲動區上緣在視窗裡的位置，跟它在外層裡的位置。 */
+const VIEW_TOP = 50;
+const OFFSET = { left: 7, top: 9 };
 
 let view: HTMLElement;
 let scrollHeight: number;
 let barWidth: number;
+let clientLeft: number;
 let resized: () => void;
+let observed: Element[];
 let frames: FrameRequestCallback[];
 
 beforeEach(() => {
   scrollHeight = 1000;
   barWidth = 10;
+  clientLeft = 0;
+  observed = [];
   frames = [];
   vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
     'Mozilla/5.0 (Windows NT 10.0) Chrome/159',
@@ -30,8 +38,12 @@ beforeEach(() => {
       constructor(callback: () => void) {
         resized = callback;
       }
-      observe() {}
-      disconnect() {}
+      observe(target: Element) {
+        observed.push(target);
+      }
+      disconnect() {
+        observed = [];
+      }
     },
   );
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
@@ -40,17 +52,29 @@ beforeEach(() => {
   });
   view = document.createElement('div');
   view.tabIndex = 0;
+  view.append(document.createElement('p'));
   document.body.append(view);
+  let scrollTop = 0;
   Object.defineProperties(view, {
     clientHeight: { get: () => HEIGHT },
     scrollHeight: { get: () => scrollHeight },
     offsetWidth: { get: () => 300 },
     clientWidth: { get: () => 300 - barWidth },
-    scrollTop: { value: 0, writable: true },
+    clientLeft: { get: () => clientLeft },
+    offsetLeft: { get: () => OFFSET.left },
+    offsetTop: { get: () => OFFSET.top },
+    // 瀏覽器把 `scrollTop` 對齊到裝置像素：這裡當成整數。
+    scrollTop: {
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = Math.round(value);
+      },
+    },
   });
-  view.scrollBy = ((options: ScrollToOptions) => {
+  view.getBoundingClientRect = () => new DOMRect(0, VIEW_TOP, 300, HEIGHT);
+  view.scrollBy = vi.fn((options: ScrollToOptions) => {
     view.scrollTop += options.top ?? 0;
-  }) as typeof view.scrollBy;
+  }) as unknown as typeof view.scrollBy;
 });
 
 afterEach(() => {
@@ -61,70 +85,215 @@ afterEach(() => {
 });
 
 function mount() {
-  const { container, unmount } = render(<ScrollThumbGrip viewport={{ current: view }} />);
+  const viewport = { current: view };
+  const { container, rerender, unmount } = render(<ScrollThumbGrip viewport={viewport} />);
   const grip = container.querySelector<HTMLElement>('[data-slot="scroll-thumb-grip"]')!;
-  grip.setPointerCapture = vi.fn();
-  return { grip, unmount };
+  const capture = vi.fn();
+  grip.setPointerCapture = capture;
+  return { grip, capture, viewport, rerender, unmount };
 }
 
-const box = (grip: HTMLElement) => ({
-  top: Number.parseFloat(grip.style.translate.split(' ')[1]!),
-  height: Number.parseFloat(grip.style.height),
-});
+const lengthOf = (height: number) => (TRACK * HEIGHT) / height;
 
-const pointer = (type: string, clientY: number, init: PointerEventInit = {}) =>
-  new PointerEvent(type, { bubbles: true, pointerId: 1, button: 0, buttons: 1, clientY, ...init });
+/** 把手在外層裡的位置；`top`、`bottom` 從捲動區上緣算。 */
+function box(grip: HTMLElement) {
+  const [left, top] = grip.style.translate.split(' ').map(Number.parseFloat);
+  return {
+    left: left! - OFFSET.left,
+    width: Number.parseFloat(grip.style.width),
+    top: top! - OFFSET.top,
+    bottom: top! - OFFSET.top + Number.parseFloat(grip.style.height),
+  };
+}
+
+/** `y` 從捲動區上緣算。 */
+const pointer = (type: string, y: number, init: PointerEventInit = {}) =>
+  new PointerEvent(type, {
+    bubbles: true,
+    pointerId: 1,
+    button: 0,
+    buttons: 1,
+    clientY: VIEW_TOP + y,
+    ...init,
+  });
 
 function scrollTo(top: number): void {
   view.scrollTop = top;
   view.dispatchEvent(new Event('scroll'));
 }
 
-/** 內容長高，primitive 沒有跟著捲；`follow` 時在下一格捲到底。 */
-function grow(by: number, follow: boolean): void {
-  scrollHeight += by;
-  resized();
-  if (follow) view.scrollTop = scrollHeight - HEIGHT;
+const runFrames = () => {
   for (const frame of frames.splice(0)) frame(0);
-}
+};
 
-describe('ScrollThumbGrip', () => {
+describe('把手的位置', () => {
   it('蓋在 thumb 上，跟著捲動走；捲軸不佔寬時收起來', () => {
     const { grip } = mount();
     expect(grip.hidden).toBe(false);
-    expect(box(grip)).toEqual({ top: 12, height: TRACK * (HEIGHT / 1000) });
+    expect(box(grip)).toEqual({ left: 290, width: 10, top: FIRST, bottom: FIRST + lengthOf(1000) });
     scrollTo(RANGE / 2);
-    expect(box(grip).top).toBeCloseTo(12 + (TRACK - box(grip).height) / 2);
+    expect(box(grip).top).toBeCloseTo(FIRST + (TRACK - lengthOf(1000)) / 2);
     barWidth = 0;
     resized();
     expect(grip.hidden).toBe(true);
   });
 
-  it('拖到哪捲到哪；放開之後再移動不捲', () => {
+  it('捲軸在左邊（RTL）：把手也在左邊', () => {
+    clientLeft = 10;
     const { grip } = mount();
+    expect(box(grip).left).toBe(0);
+  });
+
+  it('報讀看不到它', () => {
+    expect(mount().grip.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('重畫時就照新的內容高算，不等 ResizeObserver', () => {
+    const { grip, viewport, rerender } = mount();
+    scrollHeight = 2000;
+    rerender(<ScrollThumbGrip viewport={viewport} />);
+    expect(box(grip).bottom - box(grip).top).toBeCloseTo(lengthOf(2000));
+  });
+
+  it('重畫、捲動區沒換：不重新聽', () => {
+    const { viewport, rerender } = mount();
+    const listen = vi.spyOn(view, 'addEventListener');
+    rerender(<ScrollThumbGrip viewport={viewport} />);
+    expect(listen).not.toHaveBeenCalled();
+  });
+
+  it('捲動區與裡面的內容，哪個變高都算；卸下就停', () => {
+    const { unmount } = mount();
+    expect(observed).toEqual([view, view.firstElementChild]);
+    resized();
+    unmount();
+    expect(observed).toEqual([]);
+    expect(frames).toEqual([]);
+  });
+
+  it('沒有 ResizeObserver、捲動區還沒掛上：不出錯', () => {
+    vi.stubGlobal('ResizeObserver', undefined);
+    const { grip, unmount } = mount();
+    expect(box(grip).top).toBe(FIRST);
+    unmount();
+    expect(() => render(<ScrollThumbGrip viewport={{ current: null }} />)).not.toThrow();
+  });
+
+  it('貼底時長高：捲到底之前把手就蓋到盡頭，捲到底的同一格跟上', () => {
+    const { grip } = mount();
+    // 離底不到 1px 也是貼底：縮放時 `scrollTop` 到不了整數的底。
+    scrollTo(RANGE - 1);
+    scrollHeight = 1300;
+    resized();
+    expect(box(grip).bottom).toBeCloseTo(FIRST + TRACK);
+    expect(box(grip).top).toBeCloseTo(
+      FIRST + ((TRACK - lengthOf(1300)) * (RANGE - 1)) / (1300 - HEIGHT),
+    );
+    view.scrollTop = 1300 - HEIGHT;
+    runFrames();
+    expect(box(grip).top).toBeCloseTo(FIRST + TRACK - lengthOf(1300));
+    expect(box(grip).bottom).toBeCloseTo(FIRST + TRACK);
+  });
+
+  it('長高之後沒有跟著捲、或往上捲了：只蓋 thumb', () => {
+    const { grip } = mount();
+    scrollTo(RANGE);
+    scrollHeight = 1300;
+    resized();
+    runFrames();
+    expect(box(grip).bottom - box(grip).top).toBeCloseTo(lengthOf(1300));
+    scrollTo(1300 - HEIGHT);
+    scrollTo(1300 - HEIGHT - 100);
+    expect(box(grip).bottom - box(grip).top).toBeCloseTo(lengthOf(1300));
+  });
+});
+
+describe('拖曳', () => {
+  it('拖到哪捲到哪；放開之後再移動不捲', () => {
+    const { grip, capture } = mount();
     scrollTo(RANGE / 2);
-    const middle = box(grip).top + box(grip).height / 2;
-    grip.dispatchEvent(pointer('pointerdown', middle));
-    const travel = TRACK - box(grip).height;
-    grip.dispatchEvent(pointer('pointermove', middle - travel / 4));
-    expect(view.scrollTop).toBeCloseTo(RANGE / 4);
-    grip.dispatchEvent(pointer('pointermove', middle + travel));
+    const start = box(grip).top + 40;
+    const travel = TRACK - lengthOf(1000);
+    grip.dispatchEvent(pointer('pointerdown', start));
+    expect(capture).toHaveBeenCalledWith(1);
+    grip.dispatchEvent(pointer('pointermove', start - travel / 4));
+    expect(view.scrollTop).toBe(RANGE / 4);
+    grip.dispatchEvent(pointer('pointermove', start));
+    expect(view.scrollTop).toBe(RANGE / 2);
+    grip.dispatchEvent(pointer('pointermove', start + travel));
     expect(view.scrollTop).toBe(RANGE);
-    grip.dispatchEvent(pointer('lostpointercapture', middle));
+    grip.dispatchEvent(pointer('lostpointercapture', start));
     grip.dispatchEvent(pointer('pointermove', 0));
     expect(view.scrollTop).toBe(RANGE);
   });
 
-  it('兩步之間內容長高：下一步照樣捲', () => {
+  it('一次不到一像素慢慢拖：不累積捨入', () => {
+    const { grip } = mount();
+    scrollTo(RANGE / 2);
+    const start = box(grip).top + 40;
+    const travel = TRACK - lengthOf(1000);
+    grip.dispatchEvent(pointer('pointerdown', start));
+    for (let i = 1; i <= 200; i += 1) grip.dispatchEvent(pointer('pointermove', start - i / 10));
+    expect(view.scrollTop).toBe(Math.round(RANGE / 2 - (20 * RANGE) / travel));
+  });
+
+  it('兩步之間內容長高：下一步照新的範圍接著捲', () => {
     const { grip } = mount();
     scrollTo(RANGE);
+    const start = FIRST + TRACK - lengthOf(1000) / 2;
+    grip.dispatchEvent(pointer('pointerdown', start));
+    scrollHeight = 2000;
+    grip.dispatchEvent(pointer('pointermove', start - 50));
+    // 抓在 thumb 正中：thumb 變短之後仍從正中算。
+    const middle = FIRST + lengthOf(2000) / 2;
+    const expected = RANGE * ((start - 50 - middle) / (start - middle));
+    expect(view.scrollTop).toBe(Math.round(expected));
+  });
+
+  it('按住時位置被別的事改了（例如接上更早一頁）：從新的位置接著捲', () => {
+    const { grip } = mount();
+    scrollTo(RANGE / 2);
+    const start = box(grip).top + 40;
+    const travel = TRACK - lengthOf(1000);
+    grip.dispatchEvent(pointer('pointerdown', start));
+    view.scrollTop = RANGE / 4;
+    grip.dispatchEvent(pointer('pointermove', start - travel / 4));
+    expect(view.scrollTop).toBe(RANGE / 8);
+  });
+
+  it('貼底、還沒捲到底時按在 thumb 上：照貼底算', () => {
+    const { grip } = mount();
+    scrollTo(RANGE);
+    scrollHeight = 2000;
+    resized();
+    const last = FIRST + TRACK - lengthOf(2000);
+    const start = last + 10;
+    grip.dispatchEvent(pointer('pointerdown', start));
+    view.scrollTop = 2000 - HEIGHT;
+    grip.dispatchEvent(pointer('pointermove', start - (last - FIRST) / 2));
+    expect(view.scrollTop).toBe((2000 - HEIGHT) / 2);
+  });
+
+  it('按下前內容剛長高、還沒通知：照新的 thumb 算抓在哪', () => {
+    const { grip } = mount();
+    scrollTo(0);
+    scrollHeight = 2000;
+    const start = FIRST + lengthOf(2000) / 2;
+    grip.dispatchEvent(pointer('pointerdown', start));
+    grip.dispatchEvent(pointer('pointermove', start + (TRACK - lengthOf(2000)) / 2));
+    expect(view.scrollTop).toBe((2000 - HEIGHT) / 2);
+  });
+
+  it('捲軸突然不佔寬（接上觸控板）：按下不抓，拖到一半也不捲', () => {
+    const { grip, capture } = mount();
+    scrollTo(RANGE);
     grip.dispatchEvent(pointer('pointerdown', 380));
-    grip.dispatchEvent(pointer('pointermove', 340));
-    const first = view.scrollTop;
-    expect(first).toBeLessThan(RANGE);
-    grow(500, false);
-    grip.dispatchEvent(pointer('pointermove', 330));
-    expect(view.scrollTop).toBeLessThan(first);
+    barWidth = 0;
+    grip.dispatchEvent(pointer('pointermove', 100));
+    expect(view.scrollTop).toBe(RANGE);
+    grip.dispatchEvent(pointer('lostpointercapture', 100));
+    grip.dispatchEvent(pointer('pointerdown', 380));
+    expect(capture).toHaveBeenCalledTimes(1);
   });
 
   it('沒收到放開（移動時已經沒按著）：不再捲', () => {
@@ -136,77 +305,64 @@ describe('ScrollThumbGrip', () => {
     expect(view.scrollTop).toBe(RANGE);
   });
 
-  it('只認第一根指標；右鍵不拖', () => {
+  it('只認第一根指標；中鍵也拖，右鍵不拖', () => {
     const { grip } = mount();
     scrollTo(RANGE);
     grip.dispatchEvent(pointer('pointerdown', 380, { button: 2, buttons: 2 }));
     grip.dispatchEvent(pointer('pointermove', 100, { buttons: 2 }));
     expect(view.scrollTop).toBe(RANGE);
-    grip.dispatchEvent(pointer('pointerdown', 380));
+    grip.dispatchEvent(pointer('pointerdown', 380, { button: 1, buttons: 4 }));
     grip.dispatchEvent(pointer('pointerdown', 380, { pointerId: 2 }));
     grip.dispatchEvent(pointer('pointermove', 100, { pointerId: 2 }));
     grip.dispatchEvent(pointer('lostpointercapture', 100, { pointerId: 2 }));
     expect(view.scrollTop).toBe(RANGE);
-    grip.dispatchEvent(pointer('pointermove', 300));
+    grip.dispatchEvent(pointer('pointermove', 300, { buttons: 4 }));
     expect(view.scrollTop).toBeLessThan(RANGE);
   });
+});
 
-  it('貼底時長高：捲到底之前把手就蓋到盡頭，捲到底的同一格跟上', () => {
-    const { grip } = mount();
-    scrollTo(RANGE);
-    scrollHeight += 300;
-    resized();
-    expect(box(grip).top + box(grip).height).toBeCloseTo(12 + TRACK);
-    expect(box(grip).height).toBeGreaterThan((TRACK * HEIGHT) / scrollHeight + 10);
-    view.scrollTop = scrollHeight - HEIGHT;
-    for (const frame of frames.splice(0)) frame(0);
-    expect(box(grip).height).toBeCloseTo((TRACK * HEIGHT) / scrollHeight);
-  });
-
-  it('長高之後沒有跟著捲、或往上捲了：只蓋 thumb', () => {
-    const { grip } = mount();
-    scrollTo(RANGE);
-    grow(300, false);
-    expect(box(grip).height).toBeCloseTo((TRACK * HEIGHT) / scrollHeight);
-    grow(0, true);
-    scrollTo(view.scrollTop - 100);
-    expect(box(grip).height).toBeCloseTo((TRACK * HEIGHT) / scrollHeight);
-  });
-
-  it('滾輪轉給捲動區：聽得到事件，也照單位捲；Ctrl 滾輪留給瀏覽器縮放', () => {
+describe('其他操作', () => {
+  it('滾輪轉給捲動區：聽得到事件，照單位立刻捲，外層只聽到一次；Ctrl 滾輪留給瀏覽器縮放', () => {
     const { grip } = mount();
     const heard = vi.fn();
+    const outside = vi.fn();
     view.addEventListener('wheel', heard);
+    document.body.addEventListener('wheel', outside);
     const roll = (init: WheelEventInit) => {
       const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init });
       grip.dispatchEvent(event);
       return event.defaultPrevented;
     };
     expect(roll({ deltaY: 30 })).toBe(true);
-    expect(view.scrollTop).toBe(30);
+    expect(view.scrollBy).toHaveBeenLastCalledWith({ top: 30, behavior: 'instant' });
     roll({ deltaY: 2, deltaMode: 1 });
     expect(view.scrollTop).toBe(62);
     roll({ deltaY: 1, deltaMode: 2 });
     expect(view.scrollTop).toBe(62 + HEIGHT);
     expect(heard).toHaveBeenCalledTimes(3);
+    expect(outside).toHaveBeenCalledTimes(3);
     expect(roll({ deltaY: 30, ctrlKey: true })).toBe(false);
     expect(heard).toHaveBeenCalledTimes(3);
+    document.body.removeEventListener('wheel', outside);
   });
 
-  it('按下去焦點到捲動區，選取的字留著', () => {
+  it('按下去焦點到捲動區，不捲、不畫外框；選取的字留著', () => {
     const { grip } = mount();
+    const focus = vi.spyOn(view, 'focus');
     const event = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
     grip.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);
-    expect(document.activeElement).toBe(view);
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true, focusVisible: false });
   });
 
-  it('在捲動區裡按著時讓開，放開或中斷就回來', () => {
+  it('在捲動區裡按著時讓開；放開或中斷就回來，事件被攔下也一樣', () => {
     const { grip } = mount();
+    const swallow = (event: Event) => event.stopPropagation();
     for (const end of ['pointerup', 'pointercancel']) {
+      view.addEventListener(end, swallow);
       view.dispatchEvent(pointer('pointerdown', 50));
       expect(grip.style.pointerEvents).toBe('none');
-      act(() => void window.dispatchEvent(pointer(end, 50)));
+      view.dispatchEvent(pointer(end, 50));
       expect(grip.style.pointerEvents).toBe('');
     }
   });

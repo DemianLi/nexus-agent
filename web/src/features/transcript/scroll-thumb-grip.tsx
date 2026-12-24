@@ -57,14 +57,16 @@ export function ScrollThumbGrip({ viewport }: { viewport: RefObject<HTMLElement 
     const resized = () => {
       update();
       const before = view.scrollTop;
-      cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         if (view.scrollTop === before) pinned = false;
         update();
       });
     };
 
-    /** `grab`：指標在 thumb 上緣下面多少，寫成 thumb 長度的比例（內容長高，thumb 會變短）。`top` 帶小數，不累積捨入。 */
+    /**
+     * `grab`：指標在 thumb 上緣下面多少，寫成 thumb 長度的比例（內容長高，thumb 會變短）。貼底中按在 thumb 還沒跟上的
+     * 那一段時是負的。`top` 帶小數，不累積捨入。
+     */
     let drag: { id: number; y: number; grab: number; top: number } | undefined;
     const press = (event: PointerEvent) => {
       if (drag !== undefined || event.button > 1) return;
@@ -72,7 +74,7 @@ export function ScrollThumbGrip({ viewport }: { viewport: RefObject<HTMLElement 
       if (thumb === undefined) return;
       const y = event.clientY - view.getBoundingClientRect().top;
       const grab = (y - (pinned ? thumb.last : thumb.top)) / thumb.length;
-      drag = { id: event.pointerId, y, grab: Math.min(1, Math.max(0, grab)), top: view.scrollTop };
+      drag = { id: event.pointerId, y, grab, top: view.scrollTop };
       node.setPointerCapture(event.pointerId);
     };
     const move = (event: PointerEvent) => {
@@ -81,15 +83,15 @@ export function ScrollThumbGrip({ viewport }: { viewport: RefObject<HTMLElement 
         drag = undefined;
         return;
       }
-      const now = locateThumb(metrics(view), navigator.userAgent);
-      if (now === undefined) return;
+      update();
+      if (thumb === undefined) return;
       const y = event.clientY - view.getBoundingClientRect().top;
-      const offset = drag.grab * now.length;
+      const offset = drag.grab * thumb.length;
       drag.top = dragScrollTop({
         from: drag.y - offset,
         to: y - offset,
-        first: now.first,
-        last: now.last,
+        first: thumb.first,
+        last: thumb.last,
         scrollTop: Math.abs(view.scrollTop - drag.top) < 1 ? drag.top : view.scrollTop,
         range: rangeOf(view),
       });
@@ -130,7 +132,6 @@ export function ScrollThumbGrip({ viewport }: { viewport: RefObject<HTMLElement 
     window.addEventListener('pointerup', yieldTo(false), { signal, capture: true });
     window.addEventListener('pointercancel', yieldTo(false), { signal, capture: true });
     view.addEventListener('scroll', update, { signal, passive: true });
-    view.addEventListener('pointermove', update, { signal, passive: true });
     const observer =
       typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(resized);
     for (const each of [view, ...view.children]) observer?.observe(each);
@@ -149,7 +150,6 @@ export function ScrollThumbGrip({ viewport }: { viewport: RefObject<HTMLElement 
     <div
       ref={grip}
       aria-hidden
-      hidden
       data-slot="scroll-thumb-grip"
       className="absolute top-0 left-0 touch-none"
     />

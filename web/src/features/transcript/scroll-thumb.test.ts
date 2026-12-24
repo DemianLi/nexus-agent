@@ -120,12 +120,16 @@ describe('dragScrollTop', () => {
   });
 
   it('指標沒有上下動：不捲', () => {
-    expect(dragScrollTop({ ...step, from: 350, to: 350 })).toBe(1000);
+    for (const at of [350, -50, 900]) {
+      expect(dragScrollTop({ ...step, from: at, to: at })).toBe(1000);
+    }
   });
 
   it('到端點或超過：內容剛好到頂、到底', () => {
     for (const to of [10, -50]) expect(dragScrollTop({ ...step, from: 210, to })).toBe(0);
+    expect(dragScrollTop({ ...step, from: 0, to: -5 })).toBe(0);
     for (const to of [410, 900]) expect(dragScrollTop({ ...step, from: 210, to })).toBe(2000);
+    expect(dragScrollTop({ ...step, from: 420, to: 425 })).toBe(2000);
   });
 
   it('從端點外面拖回來：從端點算起', () => {
