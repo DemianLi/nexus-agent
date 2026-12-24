@@ -1446,3 +1446,27 @@ fn a_chain_being_removed_outlives_the_tree_limit_while_rows_keep_going() {
     assert_eq!(commands.len(), 6, "{commands:?}");
     assert!(started.elapsed() > LIMIT, "{:?}", started.elapsed());
 }
+
+#[test]
+fn a_chain_kept_below_a_changed_top_outlives_the_tree_limit_while_it_unloads() {
+    const LIMIT: Duration = Duration::from_millis(1500);
+    let (rig, mut leaf) = started_with_tree_limit("tree-kept-chain", 1500);
+    let services = ["s0", "s1", "s2", "s3", "s4", "s5", "s6"];
+    let rows = |top: u64| -> Vec<Value> {
+        (0..services.len())
+            .map(|i| {
+                let needs = i.checked_sub(1).map(|below| (services[below], false));
+                let config = if i == 0 { top } else { 0 };
+                linked_row(&format!("row{i}"), services[i], needs, config)
+            })
+            .collect()
+    };
+    let (cut, _, first) = serve_slowly(&rig, &mut leaf, rows(1), Duration::ZERO, GUARD);
+    assert_eq!((cut, first), (false, Some(true)), "{}", rig.stderr_text());
+    let started = Instant::now();
+    let step = Duration::from_millis(400);
+    let (cut, commands, second) = serve_slowly(&rig, &mut leaf, rows(2), step, GUARD);
+    assert_eq!((cut, second), (false, Some(true)), "{}", rig.stderr_text());
+    assert_eq!(commands.len(), 14, "{commands:?}");
+    assert!(started.elapsed() > LIMIT * 2, "{:?}", started.elapsed());
+}

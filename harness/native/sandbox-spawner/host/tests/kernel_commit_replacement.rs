@@ -671,3 +671,25 @@ fn every_providers_config_tells_attempts_apart() {
         assert_eq!(commit(&mut k, &mut now, rows(1)), Ok(()), "{order:?}");
     }
 }
+
+#[test]
+fn a_providers_config_tells_attempts_apart_whether_optional_and_after_the_switch() {
+    for optional in [false, true] {
+        let rows = |give: i64| {
+            let needs = Some(("counter", optional));
+            vec![provider(give), node("c", None, needs, READ)]
+        };
+        let (mut k, mut now) = booted(&rows(1));
+        for _ in 0..7 {
+            let _ = commit(&mut k, &mut now, rows(-1));
+        }
+        assert_eq!(commit(&mut k, &mut now, rows(1)), Ok(()), "可選={optional}");
+        assert_eq!(commit(&mut k, &mut now, rows(2)), Ok(()), "可選={optional}");
+        assert_eq!(
+            health(&k, "c"),
+            Health::Active,
+            "可選={optional}：換另一份好設定"
+        );
+        assert_eq!(value_seen(1), 2);
+    }
+}
