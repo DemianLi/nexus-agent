@@ -1,0 +1,47 @@
+/**
+ * harness 的測試與量測工具起 serve 的那一支：經看守程式（`serve-leash.mjs`）起，serve 不會比呼叫端活得久。
+ */
+
+import { spawn, type ChildProcess } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const LEASH = fileURLToPath(new URL('./serve-leash.mjs', import.meta.url));
+
+/**
+ * 起看守程式，再由它起 `node <args>`。回傳的是**看守程式**：`kill()` 它等於叫它收 serve，serve 收掉它才結束，
+ * 結束碼與輸出是 serve 的；serve 的 pid 用 {@link servePid} 拿。
+ *
+ * 呼叫端自己是別人的 IPC 子行程（例如 vitest 的 worker）時，父行程一不在就收 serve、也不再起新的：那種呼叫端
+ * 會留下來跑完手上的事，管道不會自己關。
+ */
+export function spawnServe(
+  args: readonly string[],
+  options: { readonly cwd: string; readonly env: NodeJS.ProcessEnv },
+): ChildProcess {
+  if (process.connected === false) throw new Error('父行程不在了，不起 serve');
+  const child = spawn(process.execPath, [LEASH, ...args], {
+    ...options,
+    detached: true,
+    stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
+  });
+  const orphaned = (): void => void child.stdin?.end();
+  process.once('disconnect', orphaned);
+  child.once('exit', () => process.off('disconnect', orphaned));
+  return child;
+}
+
+/** serve 本身的 pid。要在 {@link spawnServe} 之後同一輪事件迴圈裡呼叫，訊息才接得到。 */
+export function servePid(leash: ChildProcess): Promise<number> {
+  return new Promise((resolve, reject) => {
+    leash.once('message', (message) => resolve((message as { pid: number }).pid));
+    leash.once('exit', () => reject(new Error('serve 的 pid 沒送到看守程式就結束了')));
+  });
+}
+
+/** 收掉 serve，等它（與看守程式）結束。已經結束就什麼都不做。 */
+export async function stopServe(leash: ChildProcess): Promise<void> {
+  if (leash.exitCode !== null || leash.signalCode !== null) return;
+  const exited = new Promise((resolve) => leash.once('exit', resolve));
+  leash.kill('SIGTERM');
+  await exited;
+}

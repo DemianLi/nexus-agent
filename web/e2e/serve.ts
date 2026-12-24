@@ -1,8 +1,10 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtempSync } from 'node:fs';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { onTestFinished } from 'vitest';
 
 /**
  * e2e 用的 serve：子行程起真的 `harness/apps/harness/src/serve.ts`，模型換成腳本提供者，網頁是 serve 自己供應的
@@ -15,7 +17,9 @@ import { fileURLToPath } from 'node:url';
  *   `harness/apps/harness/src/scripted-serve.ts` 的 `scriptedPatchText` 同一個約定（照上一條不 import 它）。不另插一列：組合模式下
  *   v2 的列 id 要等於插件 id（`plugin-host.ts` 的 `checkModelRow`），別的 id 會被丟掉、thread 開不起來。腳本欄位見
  *   `harness/packages/nexus-plugin-model-script/src/index.ts` 檔頭。呼叫方可在前面多接幾列（`extraRows`）。
- * - **零憑證**：子行程的環境只有 `PATH` 與暫存的 `HOME`、`NEXUS_AGENT_HOME`，不繼承呼叫端的環境；cwd 與 home 都是暫存目錄，
+ * - **不比呼叫端活得久**：serve 經 harness 的看守程式（`serve-leash.mjs`，用路徑執行、不 import）起。呼叫端行程結束、
+ *   父行程不在了（vitest 主行程被殺）或在一支測試裡起的那支測試結束（含逾時），serve 都收掉。
+ * - **零憑證**：子行程的環境只有 `PATH`、`TSX_TSCONFIG_PATH` 與暫存的 `HOME`、`NEXUS_AGENT_HOME`，不繼承呼叫端的環境；cwd 與 home 都是暫存目錄，
  *   讀不到任何 `.env`，key 進不來。模型是行程內的腳本，不打模型端點。
  * - **行程模型**：跑 e2e 的環境設了 `NEXUS_E2E_PROCESS_MODEL=per-thread` 就用 per-thread 起（#2341，只在 Linux
  *   起得來），監督行程的路徑由 `NEXUS_SUPERVISOR_BIN` 給。
@@ -24,9 +28,14 @@ import { fileURLToPath } from 'node:url';
  */
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const LEASH = fileURLToPath(
+  new URL('../../harness/apps/harness/src/serve-leash.mjs', import.meta.url),
+);
 const TSX = join(ROOT, 'node_modules', '.bin', 'tsx');
 const SERVE = join(ROOT, 'harness', 'apps', 'harness', 'src', 'serve.ts');
 const TSCONFIG = join(ROOT, 'tsconfig.runtime.json');
+/** 給看守程式起的 `node --import`：serve 的 cwd 是暫存目錄，裸名解析不到。 */
+const TSX_LOADER = import.meta.resolve('tsx');
 
 export const SUBMIT_RECORD_ROW = '- id: submit-record\n  disabled: false\n';
 
@@ -98,7 +107,7 @@ function scriptRows(turns: readonly ScriptTurn[]): string {
 `;
 }
 
-/** 起 serve 的命令列參數（`tsx` 之後的部分）、patch 檔的內容，與起動之前要不要先建 home。 */
+/** 起 serve 的命令列參數（serve 腳本起，`node --import tsx` 之後的部分）、patch 檔的內容，與起動之前要不要先建 home。 */
 export interface E2eServeInvocation {
   readonly args: readonly string[];
   readonly patch: string;
@@ -133,8 +142,6 @@ export function e2eServeInvocation(options: {
     );
   }
   const base = [
-    '--tsconfig',
-    TSCONFIG,
     SERVE,
     '--port',
     '0',
@@ -192,6 +199,7 @@ function exited(child: ChildProcess): Promise<void> {
  * @param turns - 腳本。
  * @param extraRows - 接在腳本前面的 patch 列（YAML 頂層清單項目，換行結尾），例如改 `host-tools` 那一列。
  * @param prepareHome - serve 起動之前在它的 home 裡放檔，例如嵌入身分對應表。目錄已經建好。
+ * @param entry - 只有這支工具自己的測試傳。
  * @returns serve 的網址、serve 的 home、子行程輸出、重起與收尾函式。起不來（逾時或先結束）、patch 有列沒套上、或模型不是腳本就拋，錯誤訊息帶起動日誌。
  *   `NEXUS_E2E_PROCESS_MODEL` 不是 `per-thread`／空、`NEXUS_E2E_AGENT_LOOP` 不是 `langgraph`／`native`／空，或 per-thread 卻沒給
  *   `NEXUS_SUPERVISOR_BIN`，也拋（見 {@link e2eServeInvocation}）。
@@ -202,7 +210,27 @@ export async function startE2eServe(
   prepareHome?: (home: string) => Promise<void>,
   entry: E2eEntry = {},
 ): Promise<E2eServe> {
-  const dir = await mkdtemp(join(tmpdir(), 'nexus-web-e2e-'));
+  const dir = mkdtempSync(join(tmpdir(), 'nexus-web-e2e-'));
+  let closed = false;
+  let child: ChildProcess | undefined;
+  const stop = async (): Promise<void> => {
+    if (child === undefined) return;
+    child.kill('SIGTERM');
+    await exited(child);
+    child = undefined;
+  };
+  // 可以重複呼叫：逾時之後還沒回來的起動，走到失敗那條路時要再清一次暫存目錄。
+  const close = async (): Promise<void> => {
+    closed = true;
+    await stop();
+    await rm(dir, { recursive: true, force: true });
+  };
+  try {
+    // 在任何 await 之前登記：起動還沒回來時那支測試就逾時，也收得到。
+    onTestFinished(close);
+  } catch {
+    // 不在一支測試裡（`beforeAll`、一般腳本）：由呼叫端自己 `close`。
+  }
   const patch = join(dir, 'script.patch.yml');
   const invoke = (script: readonly ScriptTurn[]): E2eServeInvocation => {
     const built = e2eServeInvocation({
@@ -226,32 +254,37 @@ export async function startE2eServe(
   const harnessHome = join(home, 'harness-home');
   await mkdir(harnessHome, { recursive: true, mode: 0o700 });
   await prepareHome?.(harnessHome);
-  let child: ChildProcess | undefined;
   let output = '';
-  const stop = async (): Promise<void> => {
-    if (child === undefined) return;
-    child.kill('SIGTERM');
-    await exited(child);
-    child = undefined;
-  };
-  const close = async (): Promise<void> => {
-    await stop();
-    await rm(dir, { recursive: true, force: true });
-  };
   const launch = async (next: E2eServeInvocation): Promise<string> => {
     await writeFile(patch, next.patch, 'utf8');
-    child = spawn(TSX, next.args, {
+    // 跟 spawn 之間不能有 await。
+    if (closed || process.connected === false) {
+      throw new Error('這台 serve 已經收掉，或父行程不在了，不起');
+    }
+    const leash = spawn(process.execPath, [LEASH, '--import', TSX_LOADER, ...next.args], {
       cwd: dir,
-      env: { PATH: process.env.PATH ?? '', HOME: home, NEXUS_AGENT_HOME: harnessHome },
-      stdio: ['ignore', 'pipe', 'pipe'],
+      env: {
+        PATH: process.env.PATH ?? '',
+        HOME: home,
+        NEXUS_AGENT_HOME: harnessHome,
+        TSX_TSCONFIG_PATH: TSCONFIG,
+      },
+      // 自成一組：呼叫端整組被殺時看守程式要活下來收 serve。
+      detached: true,
+      stdio: ['pipe', 'pipe', 'pipe'],
     });
+    child = leash;
+    // vitest 主行程被殺時 worker 會留著跑完手上的測試，管道不會自己關。
+    const orphaned = (): void => void leash.stdin.end();
+    process.once('disconnect', orphaned);
+    leash.once('exit', () => process.off('disconnect', orphaned));
     output = '';
     const collect = (chunk: Buffer): void => {
       output += chunk.toString('utf8');
     };
-    child.stdout?.on('data', collect);
-    child.stderr?.on('data', collect);
-    return await listeningUrl(child, entry.startTimeoutMs ?? 60_000);
+    leash.stdout.on('data', collect);
+    leash.stderr.on('data', collect);
+    return await listeningUrl(leash, entry.startTimeoutMs ?? 60_000);
   };
   const restart = async (script: readonly ScriptTurn[]): Promise<string> => {
     const next = invoke(script);

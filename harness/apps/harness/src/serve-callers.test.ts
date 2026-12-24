@@ -1,11 +1,13 @@
 /**
- * harness 裡起 serve 的三處：啟動失敗的每條路，拋出來的時候 serve 已經不在。
+ * harness 裡起 serve 的三處：啟動失敗的路拋出來的時候 serve 已經不在；呼叫端不在了（`spawn-serve.ts`）serve 也收掉。
  */
 
-import { readFileSync, rmSync } from 'node:fs';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { isAlive } from '@nexus/core/src/test-pids.fixture.js';
 import { startEmbedServe } from './eval/embed-serve.js';
@@ -16,6 +18,11 @@ import { startPerThread } from './serve-under-test.fixture.js';
 const fakes = useFakes();
 const WAIT_MS = 4_000;
 const TEST_MS = 30_000;
+const callers: ChildProcess[] = [];
+
+afterEach(() => {
+  for (const caller of callers.splice(0)) caller.kill('SIGKILL');
+});
 
 describe('startPerThread', () => {
   it(
@@ -114,4 +121,75 @@ describe('startEmbedServe', () => {
   it('等網址逾時：拋出時 serve 已經不在', () => failsAndStops('', WAIT_MS), TEST_MS);
 
   it('登入失敗：拋出時 serve 已經不在', () => failsAndStops(listening(500), undefined), TEST_MS);
+});
+
+describe('spawnServe：呼叫端不在了', () => {
+  /**
+   * 另起一個 node 行程當呼叫端（自成一組、帶 IPC），它用 `spawnServe` 起一台假 serve。IPC 斷了就再起一次，回報成不成。
+   */
+  async function callerOf() {
+    const serve = fakes.fake();
+    const again = fakes.fake();
+    const driver = join(serve.dir, 'caller.mts');
+    const tool = fileURLToPath(new URL('./spawn-serve.ts', import.meta.url));
+    const start = (script: string): string =>
+      `spawnServe([${JSON.stringify(script)}], { cwd: ${JSON.stringify(serve.dir)}, env: {} })`;
+    writeFileSync(
+      driver,
+      `import { spawnServe } from ${JSON.stringify(tool)};
+       setTimeout(() => process.exit(0), 40_000);
+       process.once('disconnect', () => {
+         try {
+           ${start(again.script)};
+           console.log('again up');
+         } catch {
+           console.log('again refused');
+         }
+       });
+       ${start(serve.script)};`,
+    );
+    const caller = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), driver], {
+      detached: true,
+      stdio: ['ignore', 'pipe', 'inherit', 'ipc'],
+    });
+    callers.push(caller);
+    let output = '';
+    caller.stdout!.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
+    return { caller, again, pid: await serve.pid(), output: () => output };
+  }
+
+  it(
+    '呼叫端被 SIGKILL',
+    async () => {
+      const { caller, pid } = await callerOf();
+      caller.kill('SIGKILL');
+      await fakes.gone(pid);
+    },
+    TEST_MS,
+  );
+
+  it(
+    '呼叫端整組被 SIGKILL',
+    async () => {
+      const { caller, pid } = await callerOf();
+      const group = caller.pid!;
+      if (Number.isInteger(group) && group > 1) process.kill(-group, 'SIGKILL');
+      await fakes.gone(pid);
+    },
+    TEST_MS,
+  );
+
+  it(
+    '呼叫端的父行程不在了、呼叫端還活著：收掉，之後也不再起',
+    async () => {
+      const { caller, again, pid, output } = await callerOf();
+      caller.disconnect();
+      await fakes.gone(pid);
+      await expect.poll(output, { timeout: 20_000 }).toMatch(/^again (up|refused)$/m);
+      expect(output()).toBe('again refused\n');
+      expect(existsSync(join(again.dir, 'pid'))).toBe(false);
+      expect(isAlive(caller.pid!)).toBe(true);
+    },
+    TEST_MS,
+  );
 });

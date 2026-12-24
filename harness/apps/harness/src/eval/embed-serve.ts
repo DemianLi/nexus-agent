@@ -18,7 +18,6 @@
  * @module
  */
 
-import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { appendFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -29,6 +28,7 @@ import type { WireClient } from '@nexus/wire';
 import { stringify } from 'yaml';
 
 import { loginToServe, fetchWithCookie } from '../fixtures.js';
+import { spawnServe, stopServe } from '../spawn-serve.js';
 import { shippedLiveModelConfig } from '../log-derived-history.fixture.js';
 import { repositoryRoot } from '../repository-root.js';
 import { startCountingProxy } from '../smoke/counting-proxy.js';
@@ -37,6 +37,7 @@ import type { CountingProxy } from '../smoke/counting-proxy.js';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HARNESS = join(HERE, '..', '..');
 const ROOT = repositoryRoot();
+const START_WAIT_MS = 90_000;
 
 /** 量測的命令列參數。`timeoutMs` 是每一題的期限。 */
 export interface EmbedEvalOptions {
@@ -104,7 +105,7 @@ export interface EmbedServe {
 
 /**
  * 起一個 `--live` 的 serve，home 與工作區都是 `/var/tmp` 底下新的暫存目錄，這裡不清。回傳的 `child` 由呼叫方收掉。
- * serve 還沒印出網址就結束時 reject。
+ * serve 還沒印出網址就結束、{@link START_WAIT_MS} 內沒印出網址，或登入失敗時，收掉 serve 再 reject。
  *
  * @param extraRows - 接在 patch 後面的列（YAML 文字，每列以換行結尾）。
  */
@@ -123,13 +124,13 @@ export async function startEmbedServe(
     LANG: process.env['LANG'] ?? 'C.UTF-8',
     HOME: home,
     NEXUS_AGENT_HOME: home,
+    TSX_TSCONFIG_PATH: join(ROOT, 'tsconfig.runtime.json'),
     ...(options.fakeKey && { NVIDIA_API_KEY: 'fake-local-test' }),
   };
-  const child = spawn(
-    join(HARNESS, 'node_modules', '.bin', 'tsx'),
+  const child = spawnServe(
     [
-      '--tsconfig',
-      join(ROOT, 'tsconfig.runtime.json'),
+      '--import',
+      import.meta.resolve('tsx'),
       entry.serve ?? join(HARNESS, 'src', 'serve.ts'),
       '--live',
       '--port',
@@ -141,32 +142,44 @@ export async function startEmbedServe(
       '--patch',
       patch,
     ],
-    { cwd: options.serveCwd, env, stdio: ['ignore', 'pipe', 'pipe'] },
+    { cwd: options.serveCwd, env },
   );
-  const authenticated = await new Promise<string>((resolve, reject) => {
-    let seen = '';
-    const onData = (chunk: Buffer): void => {
-      seen += chunk.toString();
-      const match = /nexus-agent 在 (http\S+)/u.exec(seen);
-      if (match?.[1] !== undefined) resolve(match[1]);
-    };
-    child.stdout?.on('data', onData);
-    child.stderr?.on('data', onData);
-    child.once('exit', (code) => {
+  try {
+    const authenticated = await new Promise<string>((resolve, reject) => {
+      let seen = '';
       // 只印最後幾行。
-      const tail = seen.split('\n').slice(-15).join('\n');
-      reject(new Error(`serve 沒起來就結束了（${String(code)}）：\n${tail}`));
+      const failed = (what: string): void =>
+        reject(new Error(`${what}：\n${seen.split('\n').slice(-15).join('\n')}`));
+      const waitMs = entry.waitMs ?? START_WAIT_MS;
+      const timer = setTimeout(() => failed(`serve ${String(waitMs / 1000)} 秒內沒印網址`), waitMs);
+      const onData = (chunk: Buffer): void => {
+        seen += chunk.toString();
+        const match = /nexus-agent 在 (http\S+)/u.exec(seen);
+        if (match?.[1] !== undefined) {
+          clearTimeout(timer);
+          resolve(match[1]);
+        }
+      };
+      child.stdout!.on('data', onData);
+      child.stderr!.on('data', onData);
+      child.once('exit', (code) => {
+        clearTimeout(timer);
+        failed(`serve 沒起來就結束了（${String(code)}）`);
+      });
     });
-  });
-  const origin = new URL(authenticated).origin;
-  const cookie = await loginToServe({ url: origin, home });
-  return {
-    child,
-    embed: createWireClient({
-      baseUrl: `${origin}${EMBED_PATH_PREFIX}`,
-      fetch: fetchWithCookie(cookie),
-    }),
-  };
+    const origin = new URL(authenticated).origin;
+    const cookie = await loginToServe({ url: origin, home });
+    return {
+      child,
+      embed: createWireClient({
+        baseUrl: `${origin}${EMBED_PATH_PREFIX}`,
+        fetch: fetchWithCookie(cookie),
+      }),
+    };
+  } catch (error) {
+    await stopServe(child);
+    throw error;
+  }
 }
 
 /** `promise` 過了 `ms` 還沒結束就 reject。只是不再等，不會取消 `promise` 本身。 */

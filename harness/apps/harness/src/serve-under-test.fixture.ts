@@ -7,7 +7,6 @@
  * 行程內的接縫（`createAgent`、`workspaceRootOf` 等 {@link RunServeOptions} 的測試鉤子）跨不了行程，給了就拋。
  */
 
-import { spawn } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,6 +22,7 @@ import { foldTurn, serveClient } from './fixtures.js';
 import { freePort } from './free-port.fixture.js';
 import { resolveHarnessHome } from './harness-home.js';
 import { openJsonlSessionStore } from './jsonl-session-store.js';
+import { spawnServe, stopServe } from './spawn-serve.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe, RunServeOptions } from './serve-run.js';
 
@@ -93,8 +93,7 @@ export async function startPerThread(
   const waitMs = entry.waitMs ?? START_WAIT_SECONDS * 1000;
   const port = await freePort();
   const argv = [...withPort(options.argv, port), '--patch', patch];
-  const child = spawn(
-    process.execPath,
+  const child = spawnServe(
     ['--import', import.meta.resolve('tsx'), entry.serve ?? SERVE, ...argv],
     {
       cwd: options.cwd ?? process.cwd(),
@@ -107,14 +106,13 @@ export async function startPerThread(
         }),
         ...options.env,
       },
-      stdio: ['ignore', 'pipe', 'pipe'],
     },
   );
   const log = options.log ?? (() => undefined);
   let pending = '';
   let all = '';
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
-  const listeningUrl = await new Promise<string | undefined>((resolve, reject) => {
+  const listening = new Promise<string | undefined>((resolve, reject) => {
     const timer = setTimeout(() => {
       reject(new Error(`${String(waitMs / 1000)} 秒內沒起好：\n${all}`));
     }, waitMs);
@@ -142,14 +140,19 @@ export async function startPerThread(
         resolve(url);
       }, 200);
     };
-    child.stdout.on('data', onData);
-    child.stderr.on('data', onData);
+    child.stdout!.on('data', onData);
+    child.stderr!.on('data', onData);
     void exited.then((code) => {
       clearTimeout(timer);
       // `--help`、`--dump-config` 這類印完就走的：同 `runServe` 回 undefined；起不來的同 `runServe` 拋。
       if (code === 0) resolve(undefined);
       else reject(new Error(`serve 起不來（exit ${String(code)}）：\n${all}`));
     });
+  });
+  const listeningUrl = await listening.catch(async (error: unknown) => {
+    await stopServe(child);
+    await rm(dir, { recursive: true, force: true });
+    throw error;
   });
   if (listeningUrl === undefined) {
     await rm(dir, { recursive: true, force: true });
@@ -161,8 +164,7 @@ export async function startPerThread(
     home: resolveHarnessHome({ HOME: process.env.HOME, ...options.env }),
     close: () =>
       (closing ??= (async () => {
-        if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
-        await exited;
+        await stopServe(child);
         if (pending !== '') log(pending);
         await rm(dir, { recursive: true, force: true });
       })()),

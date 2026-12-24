@@ -56,10 +56,11 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve as resolvePath } from 'node:path';
 import { parseArgs } from 'node:util';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { chromium } from 'playwright-core';
 
@@ -81,6 +82,10 @@ const RUNS = Number(options.runs);
 const HARNESS_DIR =
   options.harness ?? fileURLToPath(new URL('../../harness/apps/harness/', import.meta.url));
 const TSX = join(HARNESS_DIR, 'node_modules/.bin/tsx');
+/** 看守程式：跟著這支腳本的 checkout 走，不跟 `--harness`。 */
+const LEASH = fileURLToPath(
+  new URL('../../harness/apps/harness/src/serve-leash.mjs', import.meta.url),
+);
 
 /** 門檻。 */
 const P95_LIMIT_MS = 16.7;
@@ -466,9 +471,22 @@ async function startServe(root, llmPort) {
     '--process-model',
     'single',
   ];
-  const proc = spawn(TSX, args, { cwd: HARNESS_DIR, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  // 經看守程式起：這支腳本被殺，serve 也收掉。`--import` 給絕對網址，裸名照 cwd 解析。
+  const tsx = pathToFileURL(createRequire(resolvePath(HARNESS_DIR, 'package.json')).resolve('tsx')).href;
+  const proc = spawn(process.execPath, [LEASH, '--import', tsx, ...args], {
+    cwd: HARNESS_DIR,
+    env,
+    detached: true,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  const stop = async () => {
+    if (proc.exitCode !== null || proc.signalCode !== null) return;
+    const exited = new Promise((resolve) => proc.once('exit', resolve));
+    proc.kill('SIGTERM');
+    await exited;
+  };
   const out = [];
-  const url = await new Promise((resolve, reject) => {
+  const listening = new Promise((resolve, reject) => {
     const timer = setTimeout(
       () => reject(new Error(`serve 60 秒內沒印網址：\n${redact(out.join(''))}`)),
       60_000,
@@ -487,7 +505,11 @@ async function startServe(root, llmPort) {
       reject(new Error(`serve 提早結束（${code}）：\n${redact(out.join(''))}`)),
     );
   });
-  return { proc, url, out };
+  const url = await listening.catch(async (error) => {
+    await stop();
+    throw error;
+  });
+  return { url, out, stop };
 }
 
 // ---------- 量測 ----------
@@ -1054,9 +1076,8 @@ async function measureOnce(run) {
     throw error;
   } finally {
     await browser?.close();
-    serve?.proc.kill('SIGINT');
+    await serve?.stop();
     llm.close();
-    await sleep(500);
     rmSync(root, { recursive: true, force: true });
   }
 }
