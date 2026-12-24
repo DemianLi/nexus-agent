@@ -123,6 +123,14 @@ async function start(
   return { child, home, dir, tmp, log: () => log, exited };
 }
 
+/** 包在組合行程外面的 shell 腳本。 */
+function script(dir: string, lines: readonly string[]): string {
+  const wrapper = join(dir, 'composition-wrapper.sh');
+  writeFileSync(wrapper, ['#!/bin/sh', ...lines, ''].join('\n'));
+  chmodSync(wrapper, 0o700);
+  return wrapper;
+}
+
 async function urlOf(started: Started): Promise<string> {
   const deadline = Date.now() + 90_000;
   for (;;) {
@@ -336,6 +344,29 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
 
     started.child.kill('SIGTERM');
     expect(await started.exited).toBe(0);
+  }, 180_000);
+
+  it('組合行程起得慢：看到網址時它已經起來了，第一條對話用得到 v2 的工具（#4369）', async () => {
+    let marker = '';
+    const started = await start([], COMPOSITION, {
+      turns: [
+        { content: '', toolCalls: [{ name: 'echo', args: { text: '甲' } }] },
+        { content: '收工' },
+      ],
+      extraRows: '- id: echo\n  disabled: false\n',
+      wrap: (dir, binary) => {
+        marker = join(dir, 'composition-started');
+        return script(dir, ['/bin/sleep 2', `: > '${marker}'`, `exec '${binary}' "$@"`]);
+      },
+    });
+    await urlOf(started);
+    expect(existsSync(marker)).toBe(true);
+    const state = await turnIn(started, 'thread-first');
+    expect(
+      state.entries
+        .filter((entry) => entry.kind === 'tool')
+        .map((entry) => [entry.name, entry.status]),
+    ).toEqual([['echo', 'done']]);
   }, 180_000);
 
   it('SIGTERM 收尾連一對一起收：結束時組合行程與宿主都不在，一對的暫存目錄清掉', async () => {
