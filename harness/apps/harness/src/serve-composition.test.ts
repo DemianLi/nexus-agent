@@ -309,7 +309,7 @@ describe('startServeComposition：一對與 serve 的先後（#4369）', () => {
     }
   });
 
-  it('--help：只印用法，不起一對', async () => {
+  it('只問用法（--help）：不起一對', async () => {
     const start = vi.fn<typeof startCliPair>();
     const argv = ['--help'];
     const dir = await tempDir();
