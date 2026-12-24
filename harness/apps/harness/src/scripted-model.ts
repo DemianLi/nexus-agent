@@ -34,8 +34,7 @@ export interface ScriptedToolCall {
   readonly name: string;
   readonly args: Record<string, unknown>;
   /**
-   * 指定 `tool_call_id`。預設是 `call_<輪>_<序>`——**兩顆假模型（root 與子代理）的編號會撞**，
-   * 線上折疊器替兩邊各開一張卡；pump 仍照 id 記開著的卡，兩張同時開著時只開得出一張。
+   * 指定 `tool_call_id`。預設是 `call_<輪>_<序>`——**兩顆假模型（root 與子代理）的編號會撞**。
    */
   readonly id?: string;
 }

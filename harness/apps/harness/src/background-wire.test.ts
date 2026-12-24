@@ -3,7 +3,7 @@
  * 折進 `@nexus/wire` 的折疊器，看畫面拿到什麼。
  *
  * 要釘的四件事：背景那一輪的卡歸給派它的那個子代理；卡在 root 閒著的時候也會收；root 收尾不連帶收掉背景的卡；
- * 前景的 `subagent` 照舊靠 `task` 那顆歸屬。假模型兩邊的 `tool_call_id` 給不撞的。
+ * 前景的 `subagent` 照舊靠 `task` 那顆歸屬。
  *
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`。
  */

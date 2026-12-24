@@ -2399,6 +2399,10 @@ function markMaxTokens(
 
 const BACKGROUND_RUN_PREFIX = 'bg-';
 
+function isBackgroundRun(runId: string | undefined): boolean {
+  return runId?.startsWith(BACKGROUND_RUN_PREFIX) === true;
+}
+
 /** 一輪收掉時還沒有結果的那次呼叫，卡上的紅字。 */
 export const UNFINISHED_TOOL_TEXT = '這一輪已經結束，這次呼叫沒有結果';
 
@@ -2419,8 +2423,6 @@ export const UNFINISHED_TOOL_CODE = 'interrupted';
  * 的那一支今天沒有生產者：圍堵記了 `tool/call` 之後，`tool/result` 只有日誌寫不進去時才會缺。
  *
  * 收掉的那幾張的 {@link ToolEntry.settledAt} 是收尾那顆 `lifecycle` 的時刻，同 dsh 合成的那則用收尾邊界的 `time`。
- *
- * 背景子代理的卡不收：它照自己的輪次跑，root 收尾不代表它停了。
  */
 function settleUnfinishedTools(
   entries: readonly ConversationEntry[],
@@ -2429,7 +2431,7 @@ function settleUnfinishedTools(
   return entries.map((entry) =>
     entry.kind === 'tool' &&
     (entry.status === 'running' || entry.status === 'suspended') &&
-    entry.runId?.startsWith(BACKGROUND_RUN_PREFIX) !== true
+    !isBackgroundRun(entry.runId)
       ? {
           ...entry,
           status: 'failed',

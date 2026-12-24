@@ -65,8 +65,7 @@ async function open(options: {
   readonly workers?: Readonly<Record<string, readonly ScriptedTurn[]>>;
   readonly background?: boolean;
   readonly loop?: 'langgraph' | 'native';
-  /** native 的前景子代理要核准時也要 checkpointer。 */
-  readonly checkpointed?: boolean;
+  readonly awaitsAnswer?: boolean;
 }) {
   const gates = new Map<string, Latch>();
   const entered: string[] = [];
@@ -206,9 +205,8 @@ async function open(options: {
   const built = await createNexusAgent({
     model: new ScriptedChatModel({ turns: options.root }),
     ...(options.loop !== undefined && { agentLoop: options.loop }),
-    ...((options.loop !== 'native' || options.checkpointed === true) && {
-      checkpointer: new MemorySaver(),
-    }),
+    ...(options.loop !== 'native' && { checkpointer: new MemorySaver() }),
+    ...(options.awaitsAnswer === true && { awaitsAnswer: true }),
     plugins: [plugin],
     ...(options.background === true && { backgroundSubagents: {} }),
   });
@@ -411,7 +409,7 @@ describe('開線時補送子代理還開著的工具卡', () => {
     async (loop) => {
       const rig = await open({
         loop,
-        checkpointed: true,
+        awaitsAnswer: true,
         root: [delegation('a', false), { content: '根收工。' }],
         workers: {
           a: [
