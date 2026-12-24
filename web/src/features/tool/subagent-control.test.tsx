@@ -1548,6 +1548,22 @@ describe('按停後暫停著的話（#4372）', () => {
     expect(echoTexts()).toEqual(['繼續']);
   });
 
+  it('沒有暫停的話時，舊的同字回聲掉出那一頁不會吃掉新那一句的歷史', async () => {
+    const { client, log } = setup();
+    const view = render(<Harness client={client} status={RUNNING} />);
+    open();
+    await say('繼續');
+    view.rerender(<Harness client={client} status={IDLE} />);
+    await act(async () => {});
+    view.rerender(<Harness client={client} status={RUNNING} />);
+    log.push(...said('human', 'h9', '繼續'));
+    await waitFor(() => expect(input().disabled).toBe(false));
+    fireEvent.change(input(), { target: { value: '繼續' } });
+    await act(async () => void fireEvent.submit(input().closest('form')!));
+    await waitFor(() => expect(entryKinds()).toEqual(['human']));
+    expect(echoTexts()).toEqual([]);
+  });
+
   it('句數裡有主代理傳的：已經跑過的回聲不重複', async () => {
     const { client, log } = setup();
     const view = render(<Harness client={client} status={RUNNING} />);

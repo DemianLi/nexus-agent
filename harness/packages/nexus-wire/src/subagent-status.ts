@@ -6,7 +6,7 @@
  *
  * - `running`：有一輪正在跑，或有一輪排著且沒被中斷暫停（`subagent.send` 一受理就轉，不等那一輪開跑）。
  * - `idle`：這條 thread 認得它、此刻沒有輪次要跑——已結算還能被 `subagent.send` 叫醒的，和被 `subagent.interrupt`
- *   中斷後暫停的，**這兩種分不出來**。**重啟之前派出、日誌上記著身分的（`subagent/descriptor`，#1271）也是 `idle`**：
+ *   中斷後暫停的，狀態字相同；還有話暫停著沒跑的另帶 `pending`。**重啟之前派出、日誌上記著身分的（`subagent/descriptor`，#1271）也是 `idle`**：
  *   載體冷讀 root 日誌的 `subagent/catalog` 認得它們，但不復活；`subagent.send` 才把它接回來（`running` 跟著那一輪起來）。
  * - **收過快照而不在 `items` 裡＝收線**（折疊器的 `subagentStatus` 是 `null` 時還沒收過，不下判斷）：這條 thread 的背景子代理載體不認得它了
  *   （thread 被拆；或重啟之前派出、但**叫不醒**的——格式 44 以前派的日誌沒有身分、檔不在了、壞了）。

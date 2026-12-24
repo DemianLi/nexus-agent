@@ -350,7 +350,11 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
   const echoes =
     history.conversation === undefined
       ? control.echoesOf(runId)
-      : unmatchedEchoes(control.echoesOf(runId), history.conversation.entries, settled);
+      : // 有暫停的話時，收掉的那幾句也要先對掉歷史裡同字的，暫停的那句才不會被舊的消掉。沒有時不能這樣：舊的掉出最近那一頁後，
+        // 會反過來吃掉新那一句的歷史，回聲跟歷史同時出現。
+        paused > 0
+        ? unmatchedEchoes(control.echoesOf(runId), history.conversation.entries, settled)
+        : unmatchedEchoes(control.echoesOf(runId).slice(settled), history.conversation.entries);
 
   const stopWaiting =
     stopRequest?.accepted === true &&
