@@ -56,7 +56,7 @@ export interface ServeCompositionInput {
   readonly launch: CompositionLaunch;
   readonly env: NodeJS.ProcessEnv;
   readonly cwd: string;
-  /** serve 交出之後橋斷時結束這個行程；呼叫之後不再回來。交出之前斷的不叫它，是啟動失敗。 */
+  /** 一對起好之後橋斷、serve 收完時結束這個行程；呼叫之後不再回來。 */
   readonly exit: (code: number) => void;
   /** 只給測試用：換掉起一對的那一支。 */
   readonly start?: typeof startCliPair;
@@ -80,7 +80,7 @@ export function compositionBinary(
 /**
  * 起 serve 加一對；`--help` 時回 `undefined`（只印用法，不起一對）。
  *
- * @throws serve 起不來；組合行程或宿主找不到、起不來，或 `hello`／`ready`／`bound` 等不到（`startCliPair`）；serve 交出之前橋就斷了。
+ * @throws serve 起不來；組合行程或宿主找不到、起不來，或 `hello`／`ready`／`bound` 等不到（`startCliPair`）。
  * 拋出時一對已經收掉。
  */
 export async function startServeComposition(
@@ -104,12 +104,6 @@ export async function startServeComposition(
   const binary = compositionBinary(launch, env);
   const start = input.start ?? startCliPair;
   let pair: Awaited<ReturnType<typeof startCliPair>> | undefined;
-  let running: RunningServe | undefined;
-  let bridgeLostCode: number | undefined;
-  const failIfLost = (): void => {
-    if (bridgeLostCode === undefined) return;
-    throw new Error(`組合行程的橋在 serve 起好之前就斷了（代碼 ${String(bridgeLostCode)}）`);
-  };
 
   const beforeListen: ServeCompositionMode['beforeListen'] = async ({ tree, warn }) => {
     try {
@@ -125,17 +119,22 @@ export async function startServeComposition(
         ...(binary !== undefined && { binary }),
         ...(sessionLogRoot !== undefined && { sessionLogRoot }),
         log: warn,
-        exit: async (code) => {
-          if (running === undefined) {
-            bridgeLostCode ??= code;
-            return;
-          }
-          running.warn(`[組合行程] 橋斷了，serve 結束（${String(code)}）`);
-          await Promise.race([
-            running.close({ drain: false }).catch(() => undefined),
-            new Promise<void>((resolve) => setTimeout(resolve, PAIR_EXIT_CLOSE_MS).unref()),
-          ]);
-          input.exit(code);
+        // 不能讓呼叫端等 serve 交出：連不上橋時 `startCliPair` 等這支回來，serve 又在等 `startCliPair`。
+        exit: (code) => {
+          void serving.then(
+            async (running) => {
+              // `--help` 才沒有 serve，那時不起一對，走不到這裡。
+              if (running === undefined) return;
+              running.warn(`[組合行程] 橋斷了，serve 結束（${String(code)}）`);
+              await Promise.race([
+                running.close({ drain: false }).catch(() => undefined),
+                new Promise<void>((resolve) => setTimeout(resolve, PAIR_EXIT_CLOSE_MS).unref()),
+              ]);
+              input.exit(code);
+            },
+            // 啟動失敗由下面那條處理。
+            () => undefined,
+          );
         },
       });
     } catch (error) {
@@ -150,30 +149,23 @@ export async function startServeComposition(
     });
     // 關掉終端視窗：沒有 handler 時 Node 被 SIGHUP 直接殺掉、`exit` 不發，一對的暫存目錄會留下；改走跟 SIGTERM 同一條收尾。
     process.on('SIGHUP', () => process.emit('SIGTERM', 'SIGTERM'));
-    failIfLost();
   };
 
-  try {
-    running = await runServe({
-      argv,
-      env,
-      cwd,
-      composition: {
-        hostBridge: links.mcp.bridge(ABSENT_HOST_BRIDGE),
-        ...(links.sessionLog !== undefined && { sessionLog: links.sessionLog }),
-        beforeListen,
-      },
-    });
-    if (running !== undefined && bridgeLostCode !== undefined) {
-      await running.close({ drain: false }).catch(() => undefined);
-      failIfLost();
-    }
-  } catch (error) {
+  const serving: Promise<RunningServe | undefined> = runServe({
+    argv,
+    env,
+    cwd,
+    composition: {
+      hostBridge: links.mcp.bridge(ABSENT_HOST_BRIDGE),
+      ...(links.sessionLog !== undefined && { sessionLog: links.sessionLog }),
+      beforeListen,
+    },
+  });
+  const served = await serving.catch(async (error: unknown) => {
     await pair?.close();
     throw error;
-  }
-  if (running === undefined) return undefined;
-  const served = running;
+  });
+  if (served === undefined) return undefined;
   return {
     ...served,
     close: async (options) => {

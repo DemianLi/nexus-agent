@@ -260,32 +260,41 @@ describe('startServeComposition：一對與 serve 的先後（#4369）', () => {
     };
   }
 
-  it('橋在一對起好之前就斷：啟動失敗、不聽、收一對，不叫 exit', async () => {
-    const serve = await composition((lost) => lost(70));
-    await expect(serve.run()).rejects.toThrow('代碼 70');
-    expect(printed.join('\n')).not.toContain(LISTENING);
-    expect(serve.close).toHaveBeenCalledOnce();
-    expect(serve.exit).not.toHaveBeenCalled();
+  it('橋在一對起好之前就斷：照樣聽，之後收 serve 再叫 exit', async () => {
+    const serve = await composition((lost) => void lost(70));
+    await serve.run();
+    await vi.waitFor(() => expect(serve.exit).toHaveBeenCalledWith(70));
+    expect(serve.exit).toHaveBeenCalledOnce();
     expect(await listening(serve.port)).toBe(false);
   });
 
-  it('橋在一對起好之後、serve 交出之前斷：啟動失敗、listener 關掉、收一對，不叫 exit', async () => {
+  it('橋在一對起好之後、serve 交出之前斷：同樣收 serve 再叫 exit', async () => {
     const serve = await composition((lost) => {
       setImmediate(() => void lost(70));
     });
-    await expect(serve.run()).rejects.toThrow('代碼 70');
-    expect(serve.close).toHaveBeenCalledOnce();
-    expect(serve.exit).not.toHaveBeenCalled();
+    await serve.run();
+    await vi.waitFor(() => expect(serve.exit).toHaveBeenCalledWith(70));
     expect(await listening(serve.port)).toBe(false);
   });
+
+  it('葉子等 exit 回來才放手（連不上橋）：回呼立刻返回，啟動失敗、不叫 exit', async () => {
+    const serve = await composition(async (lost) => {
+      await lost(71);
+      throw new Error('連不上橋');
+    });
+    await expect(serve.run()).rejects.toThrow('連不上橋');
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(serve.exit).not.toHaveBeenCalled();
+    expect(await listening(serve.port)).toBe(false);
+  }, 10_000);
 
   it('serve 交出之後橋才斷：收 serve 之後叫 exit', async () => {
     const serve = await composition();
     const running = await serve.run();
     expect(printed.join('\n')).toContain(LISTENING);
     expect(await listening(serve.port)).toBe(true);
-    await serve.bridgeLost(71);
-    expect(serve.exit).toHaveBeenCalledWith(71);
+    await serve.bridgeLost(70);
+    await vi.waitFor(() => expect(serve.exit).toHaveBeenCalledWith(70));
     expect(await listening(serve.port)).toBe(false);
     await running?.close({ drain: false }).catch(() => undefined);
   });

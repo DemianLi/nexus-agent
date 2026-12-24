@@ -131,6 +131,33 @@ function script(dir: string, lines: readonly string[]): string {
   return wrapper;
 }
 
+/**
+ * 組合行程的轉送檔：stdio 原樣轉給真的那支；看到 `bound`（回報裡唯一帶 thread 標籤 `serve` 的那一則）就先殺掉真的組合行程
+ * （橋跟著斷），等 `holdMs` 再轉給 serve。轉送檔自己活到轉完，serve 才不會判成組合行程在綁好之前結束。
+ */
+function killBeforeBound(dir: string, binary: string, holdMs: number): string {
+  const relay = join(dir, 'relay.mjs');
+  writeFileSync(
+    relay,
+    [
+      "import { spawn } from 'node:child_process';",
+      `const child = spawn(${JSON.stringify(binary)}, process.argv.slice(2), { stdio: ['pipe', 'pipe', 'inherit'] });`,
+      "child.stdin.on('error', () => {});",
+      'process.stdin.pipe(child.stdin);',
+      "const exited = new Promise((resolve) => child.once('exit', resolve));",
+      "child.stdout.on('data', async (chunk) => {",
+      "  if (!chunk.includes('serve')) return void process.stdout.write(chunk);",
+      "  child.kill('SIGKILL');",
+      '  await exited;',
+      `  await new Promise((resolve) => setTimeout(resolve, ${String(holdMs)}));`,
+      '  process.stdout.write(chunk, () => setTimeout(() => process.exit(9), 50));',
+      '});',
+      '',
+    ].join('\n'),
+  );
+  return script(dir, [`exec '${process.execPath}' '${relay}' "$@"`]);
+}
+
 async function urlOf(started: Started): Promise<string> {
   const deadline = Date.now() + 90_000;
   for (;;) {
@@ -384,6 +411,23 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
     expect(pidsOf(started.tmp)).toEqual([]);
     expect(readdirSync(started.tmp).filter((name) => name.startsWith('nxc-'))).toEqual([]);
   }, 180_000);
+
+  it.each([
+    ['立刻轉', 0],
+    ['等 1 秒才轉', 1_000],
+  ])(
+    '橋在一對起好之前就斷（bound %s）：是平常的橋斷了，以 70 結束，宿主與暫存目錄不留（#4369）',
+    async (_, holdMs) => {
+      const started = await start([], COMPOSITION, {
+        wrap: (dir, binary) => killBeforeBound(dir, binary, holdMs),
+      });
+      expect(await started.exited).toBe(70);
+      expect(started.log()).toContain('[組合行程] 橋斷了，serve 結束（70）');
+      for (const pid of pidsOf(started.tmp)) expect(await gone(pid)).toBe(true);
+      expect(readdirSync(started.tmp).filter((name) => name.startsWith('nxc-'))).toEqual([]);
+    },
+    180_000,
+  );
 
   it('埠被佔：以 1 結束，訊息不怪組合行程，起好的一對收掉（#4369）', async () => {
     const holder = createServer();
