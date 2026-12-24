@@ -99,7 +99,8 @@ describe('收法', () => {
       await expect.poll(() => read(ready), { timeout: 20_000 }).toBe('ready');
       leash.stdin!.end();
       await expect.poll(() => read(terms), { timeout: 5_000 }).toBe('T');
-      for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) {
+      // 每種送兩次：第二次也要有人接，不然照預設行為被殺。
+      for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP', 'SIGTERM', 'SIGINT', 'SIGHUP'] as const) {
         leash.kill(signal);
         await sleep(100);
       }
