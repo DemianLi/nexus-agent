@@ -76,10 +76,14 @@ function withPort(argv: readonly string[], port: number): string[] {
   return out;
 }
 
-/** `entry` 是測試用的：換掉起的腳本、等多久。 */
-export async function startPerThread(
+function startPerThread(options: RunServeOptions): Promise<ServeUnderTest | undefined> {
+  return startPerThreadFrom(options, { serve: SERVE, waitMs: START_WAIT_SECONDS * 1000 });
+}
+
+/** per-thread 那一支；起哪支腳本、等多久由呼叫方給。 */
+export async function startPerThreadFrom(
   options: RunServeOptions,
-  entry: { readonly serve?: string; readonly waitMs?: number } = {},
+  entry: { readonly serve: string; readonly waitMs: number },
 ): Promise<ServeUnderTest | undefined> {
   const supervisor = process.env.NEXUS_SUPERVISOR_BIN;
   if (supervisor === undefined) throw new Error('per-thread 要設 NEXUS_SUPERVISOR_BIN');
@@ -90,32 +94,28 @@ export async function startPerThread(
   const dir = await mkdtemp(join(tmpdir(), FIXTURE_PATCH_DIR_PREFIX));
   const patch = join(dir, 'process-model.patch.yml');
   await writeFile(patch, processModelPatch(supervisor, process.env), 'utf8');
-  const waitMs = entry.waitMs ?? START_WAIT_SECONDS * 1000;
   const port = await freePort();
   const argv = [...withPort(options.argv, port), '--patch', patch];
-  const child = spawnServe(
-    ['--import', import.meta.resolve('tsx'), entry.serve ?? SERVE, ...argv],
-    {
-      cwd: options.cwd ?? process.cwd(),
-      env: {
-        PATH: process.env.PATH ?? '',
-        // 家目錄同測試行程（`test-home.setup.ts` 換過的那個），同 `runServe` 在行程內讀到的。
-        ...(process.env.HOME !== undefined && { HOME: process.env.HOME }),
-        ...(process.env.TSX_TSCONFIG_PATH !== undefined && {
-          TSX_TSCONFIG_PATH: process.env.TSX_TSCONFIG_PATH,
-        }),
-        ...options.env,
-      },
+  const child = spawnServe(['--import', import.meta.resolve('tsx'), entry.serve, ...argv], {
+    cwd: options.cwd ?? process.cwd(),
+    env: {
+      PATH: process.env.PATH ?? '',
+      // 家目錄同測試行程（`test-home.setup.ts` 換過的那個），同 `runServe` 在行程內讀到的。
+      ...(process.env.HOME !== undefined && { HOME: process.env.HOME }),
+      ...(process.env.TSX_TSCONFIG_PATH !== undefined && {
+        TSX_TSCONFIG_PATH: process.env.TSX_TSCONFIG_PATH,
+      }),
+      ...options.env,
     },
-  );
+  });
   const log = options.log ?? (() => undefined);
   let pending = '';
   let all = '';
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
   const listening = new Promise<string | undefined>((resolve, reject) => {
     const timer = setTimeout(() => {
-      reject(new Error(`${String(waitMs / 1000)} 秒內沒起好：\n${all}`));
-    }, waitMs);
+      reject(new Error(`${String(entry.waitMs / 1000)} 秒內沒起好：\n${all}`));
+    }, entry.waitMs);
     let found: string | undefined;
     let disclosed = false;
     let quiet: NodeJS.Timeout | undefined;
@@ -140,8 +140,8 @@ export async function startPerThread(
         resolve(url);
       }, 200);
     };
-    child.stdout!.on('data', onData);
-    child.stderr!.on('data', onData);
+    child.stdout.on('data', onData);
+    child.stderr.on('data', onData);
     void exited.then((code) => {
       clearTimeout(timer);
       // `--help`、`--dump-config` 這類印完就走的：同 `runServe` 回 undefined；起不來的同 `runServe` 拋。

@@ -109,11 +109,21 @@ export interface EmbedServe {
  *
  * @param extraRows - 接在 patch 後面的列（YAML 文字，每列以換行結尾）。
  */
-export async function startEmbedServe(
+export function startEmbedServe(
   options: EmbedEvalOptions,
   proxy: string,
   extraRows = '',
-  entry: { readonly serve?: string; readonly waitMs?: number } = {},
+): Promise<EmbedServe> {
+  const entry = { serve: join(HARNESS, 'src', 'serve.ts'), waitMs: START_WAIT_MS };
+  return startEmbedServeFrom(entry, options, proxy, extraRows);
+}
+
+/** 同 {@link startEmbedServe}，起哪支腳本、等網址多久由呼叫方給。 */
+export async function startEmbedServeFrom(
+  entry: { readonly serve: string; readonly waitMs: number },
+  options: EmbedEvalOptions,
+  proxy: string,
+  extraRows: string,
 ): Promise<EmbedServe> {
   const home = await mkdtemp('/var/tmp/nexus-embed-eval-home-');
   const ws = await mkdtemp('/var/tmp/nexus-embed-eval-ws-');
@@ -131,7 +141,7 @@ export async function startEmbedServe(
     [
       '--import',
       import.meta.resolve('tsx'),
-      entry.serve ?? join(HARNESS, 'src', 'serve.ts'),
+      entry.serve,
       '--live',
       '--port',
       '0',
@@ -144,42 +154,37 @@ export async function startEmbedServe(
     ],
     { cwd: options.serveCwd, env },
   );
-  try {
-    const authenticated = await new Promise<string>((resolve, reject) => {
-      let seen = '';
-      // 只印最後幾行。
-      const failed = (what: string): void =>
-        reject(new Error(`${what}：\n${seen.split('\n').slice(-15).join('\n')}`));
-      const waitMs = entry.waitMs ?? START_WAIT_MS;
-      const timer = setTimeout(() => failed(`serve ${String(waitMs / 1000)} 秒內沒印網址`), waitMs);
-      const onData = (chunk: Buffer): void => {
-        seen += chunk.toString();
-        const match = /nexus-agent 在 (http\S+)/u.exec(seen);
-        if (match?.[1] !== undefined) {
-          clearTimeout(timer);
-          resolve(match[1]);
-        }
-      };
-      child.stdout!.on('data', onData);
-      child.stderr!.on('data', onData);
-      child.once('exit', (code) => {
-        clearTimeout(timer);
-        failed(`serve 沒起來就結束了（${String(code)}）`);
-      });
-    });
-    const origin = new URL(authenticated).origin;
-    const cookie = await loginToServe({ url: origin, home });
-    return {
-      child,
-      embed: createWireClient({
-        baseUrl: `${origin}${EMBED_PATH_PREFIX}`,
-        fetch: fetchWithCookie(cookie),
-      }),
+  const listening = new Promise<string>((resolve, reject) => {
+    let seen = '';
+    const onData = (chunk: Buffer): void => {
+      seen += chunk.toString();
+      const match = /nexus-agent 在 (http\S+)/u.exec(seen);
+      if (match?.[1] !== undefined) resolve(match[1]);
     };
-  } catch (error) {
+    child.stdout?.on('data', onData);
+    child.stderr?.on('data', onData);
+    child.once('exit', (code) => {
+      // 只印最後幾行。
+      const tail = seen.split('\n').slice(-15).join('\n');
+      reject(new Error(`serve 沒起來就結束了（${String(code)}）：\n${tail}`));
+    });
+  });
+  const stopAndThrow = async (error: unknown): Promise<never> => {
     await stopServe(child);
     throw error;
-  }
+  };
+  const authenticated = await withTimeout(listening, entry.waitMs, 'serve 印出網址').catch(
+    stopAndThrow,
+  );
+  const origin = new URL(authenticated).origin;
+  const cookie = await loginToServe({ url: origin, home }).catch(stopAndThrow);
+  return {
+    child,
+    embed: createWireClient({
+      baseUrl: `${origin}${EMBED_PATH_PREFIX}`,
+      fetch: fetchWithCookie(cookie),
+    }),
+  };
 }
 
 /** `promise` 過了 `ms` 還沒結束就 reject。只是不再等，不會取消 `promise` 本身。 */

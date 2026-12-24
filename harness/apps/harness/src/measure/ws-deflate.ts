@@ -39,22 +39,33 @@ export function sampleReply(chars: number): string {
 }
 
 export interface ServeHandle {
-  /** serve 行程的 pid（不是看守程式的）：量記憶體與 CPU 用。 */
-  readonly pid: number;
+  /** serve 行程（不是看守程式）：量記憶體與 CPU 用。 */
+  readonly child: { readonly pid: number };
   readonly origin: string;
   readonly cookie: string;
   close(): Promise<void>;
 }
 
-export async function startMeasuredServe(options: {
+export interface MeasuredServeOptions {
   readonly compression: boolean;
   readonly replyChars: number;
   readonly tokenDelayMs: number;
   /** 同一條 thread 上能跑幾輪；每輪回覆相同。 */
   readonly turns?: number;
-  /** 測試用：換掉起的腳本、等網址多久。 */
-  readonly entry?: { readonly serve?: string; readonly waitMs?: number };
-}): Promise<ServeHandle> {
+}
+
+export function startMeasuredServe(options: MeasuredServeOptions): Promise<ServeHandle> {
+  return startMeasuredServeFrom(options, {
+    serve: join(SRC, '..', 'lib', 'serve.js'),
+    waitMs: 90_000,
+  });
+}
+
+/** 同 {@link startMeasuredServe}，起哪支腳本、等網址多久由呼叫方給。 */
+export async function startMeasuredServeFrom(
+  options: MeasuredServeOptions,
+  entry: { readonly serve: string; readonly waitMs: number },
+): Promise<ServeHandle> {
   const dir = await mkdtemp(join(tmpdir(), 'nexus-ws-deflate-'));
   const patch = join(dir, 'measure.patch.yml');
   const turn = { content: sampleReply(options.replyChars), tokenDelayMs: options.tokenDelayMs };
@@ -77,15 +88,7 @@ export async function startMeasuredServe(options: {
     'utf8',
   );
   const child = spawnServe(
-    [
-      options.entry?.serve ?? join(SRC, '..', 'lib', 'serve.js'),
-      '--port',
-      '0',
-      '--process-model',
-      'single',
-      '--patch',
-      patch,
-    ],
+    [entry.serve, '--port', '0', '--process-model', 'single', '--patch', patch],
     {
       cwd: dir,
       env: { PATH: process.env.PATH, HOME: dir, NEXUS_AGENT_HOME: join(dir, 'harness-home') },
@@ -97,38 +100,34 @@ export async function startMeasuredServe(options: {
     await rm(dir, { recursive: true, force: true });
   };
   let output = '';
-  try {
-    const url = await new Promise<string>((resolve, reject) => {
-      const timer = setTimeout(
-        () => reject(new Error(`serve 起不來：\n${output}`)),
-        options.entry?.waitMs ?? 90_000,
-      );
-      const read = (chunk: Buffer): void => {
-        output += chunk.toString();
-        const found = LISTENING_URL.exec(output);
-        if (found?.[1] !== undefined) {
-          clearTimeout(timer);
-          resolve(found[1]);
-        }
-      };
-      child.stdout!.on('data', read);
-      child.stderr!.on('data', read);
-      child.once('exit', (code) => {
+  const listening = new Promise<string>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`serve 起不來：\n${output}`)), entry.waitMs);
+    const read = (chunk: Buffer): void => {
+      output += chunk.toString();
+      const found = LISTENING_URL.exec(output);
+      if (found?.[1] !== undefined) {
         clearTimeout(timer);
-        reject(new Error(`serve 先結束了（${String(code)}）：\n${output}`));
-      });
-    });
-    const cookie = await loginToServe({ url, home: join(dir, 'harness-home') }).catch(
-      () => undefined,
+        resolve(found[1]);
+      }
+    };
+    child.stdout?.on('data', read);
+    child.stderr?.on('data', read);
+    child.once('exit', (code) =>
+      reject(new Error(`serve 先結束了（${String(code)}）：\n${output}`)),
     );
-    if (cookie === undefined || output.includes('patch：找不到')) {
-      throw new Error(`serve 沒給 cookie 或 patch 沒套上：\n${output}`);
-    }
-    return { pid: await serve, origin: url, cookie, close };
-  } catch (error) {
+  });
+  const url = await listening.catch(async (error: unknown) => {
     await close();
     throw error;
+  });
+  const cookie = await loginToServe({ url, home: join(dir, 'harness-home') }).catch(
+    () => undefined,
+  );
+  if (cookie === undefined || output.includes('patch：找不到')) {
+    await close();
+    throw new Error(`serve 沒給 cookie 或 patch 沒套上：\n${output}`);
   }
+  return { child: { pid: await serve }, origin: url, cookie, close };
 }
 
 export interface ServeUsage {
@@ -193,10 +192,10 @@ async function procStatCpu(path: string, ticks: number): Promise<number> {
   return parseProcStatCpu(await readFile(path, 'utf8'), ticks);
 }
 
-export async function hostCpu(measured: { readonly pid?: number }): Promise<HostCpu | undefined> {
+export async function hostCpu(child: { readonly pid: number }): Promise<HostCpu | undefined> {
   if (process.platform !== 'linux') return undefined;
   const ticks = await ticksPerSecond();
-  const serve = measured.pid!;
+  const serve = child.pid;
   const self = process.pid;
   return {
     serveMainThread: await procStatCpu(`/proc/${serve}/task/${serve}/stat`, ticks),
@@ -214,8 +213,8 @@ async function processCpuSeconds(pid: number): Promise<number> {
   return parseCpuTime(stdout.trim());
 }
 
-export async function serveUsage(measured: { readonly pid?: number }): Promise<ServeUsage> {
-  const pid = measured.pid!;
+export async function serveUsage(child: { readonly pid: number }): Promise<ServeUsage> {
+  const pid = child.pid;
   return { memoryBytes: await processMemory(pid), cpuSeconds: await processCpuSeconds(pid) };
 }
 

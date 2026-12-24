@@ -10,10 +10,10 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { isAlive } from '@nexus/core/src/test-pids.fixture.js';
-import { startEmbedServe } from './eval/embed-serve.js';
-import { startMeasuredServe } from './measure/ws-deflate.js';
+import { startEmbedServeFrom } from './eval/embed-serve.js';
+import { startMeasuredServeFrom } from './measure/ws-deflate.js';
 import { listening, useFakes } from './serve-leash.fixture.js';
-import { startPerThread } from './serve-under-test.fixture.js';
+import { startPerThreadFrom } from './serve-under-test.fixture.js';
 import { spawnServe, stopServe } from './spawn-serve.js';
 
 const fakes = useFakes();
@@ -25,13 +25,13 @@ afterEach(() => {
   for (const caller of callers.splice(0)) caller.kill('SIGKILL');
 });
 
-describe('startPerThread', () => {
+describe('startPerThreadFrom', () => {
   it(
     '等網址逾時：拋出時 serve 已經不在',
     async () => {
       vi.stubEnv('NEXUS_SUPERVISOR_BIN', '/nonexistent/nexus-supervisor');
       const serve = fakes.fake();
-      const started = startPerThread(
+      const started = startPerThreadFrom(
         { argv: ['--port', '0'] },
         { serve: serve.script, waitMs: WAIT_MS },
       );
@@ -75,17 +75,14 @@ describe('stopServe：看守程式是被訊號結束的', () => {
   );
 });
 
-describe('startMeasuredServe', () => {
+describe('startMeasuredServeFrom', () => {
   const options = { compression: false, replyChars: 10, tokenDelayMs: 0 };
 
   it(
     '等網址逾時：拋出時 serve 已經不在',
     async () => {
       const serve = fakes.fake();
-      const started = startMeasuredServe({
-        ...options,
-        entry: { serve: serve.script, waitMs: WAIT_MS },
-      });
+      const started = startMeasuredServeFrom(options, { serve: serve.script, waitMs: WAIT_MS });
       await expect(started).rejects.toThrow();
       expect(isAlive(await serve.pid())).toBe(false);
     },
@@ -97,7 +94,7 @@ describe('startMeasuredServe', () => {
     async () => {
       const serve = fakes.fake(listening(500));
       await expect(
-        startMeasuredServe({ ...options, entry: { serve: serve.script } }),
+        startMeasuredServeFrom(options, { serve: serve.script, waitMs: TEST_MS }),
       ).rejects.toThrow();
       expect(isAlive(await serve.pid())).toBe(false);
     },
@@ -108,9 +105,12 @@ describe('startMeasuredServe', () => {
     '回傳的 pid 是 serve 自己的，不是看守程式的',
     async () => {
       const serve = fakes.fake(listening(200));
-      const handle = await startMeasuredServe({ ...options, entry: { serve: serve.script } });
+      const handle = await startMeasuredServeFrom(options, {
+        serve: serve.script,
+        waitMs: TEST_MS,
+      });
       try {
-        expect(handle.pid).toBe(await serve.pid());
+        expect(handle.child.pid).toBe(await serve.pid());
       } finally {
         await handle.close();
       }
@@ -120,9 +120,9 @@ describe('startMeasuredServe', () => {
   );
 });
 
-describe('startEmbedServe', () => {
+describe('startEmbedServeFrom', () => {
   /** 起在假 serve 上；`/var/tmp` 底下的 home 與工作區由這裡清掉。 */
-  async function failsAndStops(body: string, waitMs: number | undefined): Promise<void> {
+  async function failsAndStops(body: string, waitMs: number): Promise<void> {
     const serve = fakes.fake(`
       import { writeFileSync } from 'node:fs';
       writeFileSync('argv.json', JSON.stringify([process.env.NEXUS_AGENT_HOME, process.argv]));
@@ -138,7 +138,7 @@ describe('startEmbedServe', () => {
     };
     try {
       await expect(
-        startEmbedServe(options, options.upstream, '', { serve: serve.script, waitMs }),
+        startEmbedServeFrom({ serve: serve.script, waitMs }, options, options.upstream, ''),
       ).rejects.toThrow();
       expect(isAlive(await serve.pid())).toBe(false);
     } finally {
@@ -153,7 +153,7 @@ describe('startEmbedServe', () => {
 
   it('等網址逾時：拋出時 serve 已經不在', () => failsAndStops('', WAIT_MS), TEST_MS);
 
-  it('登入失敗：拋出時 serve 已經不在', () => failsAndStops(listening(500), undefined), TEST_MS);
+  it('登入失敗：拋出時 serve 已經不在', () => failsAndStops(listening(500), TEST_MS), TEST_MS);
 });
 
 describe('spawnServe：呼叫端不在了', () => {

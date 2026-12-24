@@ -2,7 +2,8 @@
  * harness 的測試與量測工具起 serve 的那一支：經看守程式（`serve-leash.mjs`）起，serve 不會比呼叫端活得久。
  */
 
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess, type ChildProcessByStdio } from 'node:child_process';
+import type { Readable, Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 const LEASH = fileURLToPath(new URL('./serve-leash.mjs', import.meta.url));
@@ -17,14 +18,14 @@ const LEASH = fileURLToPath(new URL('./serve-leash.mjs', import.meta.url));
 export function spawnServe(
   args: readonly string[],
   options: { readonly cwd: string; readonly env: NodeJS.ProcessEnv },
-): ChildProcess {
+): ChildProcessByStdio<Writable, Readable, Readable> {
   if (process.connected === false) throw new Error('父行程不在了，不起 serve');
   const child = spawn(process.execPath, [LEASH, ...args], {
     ...options,
     detached: true,
     stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
-  });
-  const orphaned = (): void => void child.stdin?.end();
+  }) as ChildProcessByStdio<Writable, Readable, Readable>;
+  const orphaned = (): void => void child.stdin.end();
   process.once('disconnect', orphaned);
   child.once('exit', () => process.off('disconnect', orphaned));
   return child;

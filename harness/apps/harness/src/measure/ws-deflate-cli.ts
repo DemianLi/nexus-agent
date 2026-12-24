@@ -130,7 +130,7 @@ async function load(compression: boolean, connections: number): Promise<void> {
         thread = values.reconnect ? `${THREAD}-${round}` : THREAD;
         viewers = [openViewer(serve, { recordMessages: false })];
         streams = [await assembleThreadBeforeBaseline(viewers[0]!, thread)];
-        if (round === 1) baseBytes = (await serveUsage(serve)).memoryBytes;
+        if (round === 1) baseBytes = (await serveUsage(serve.child)).memoryBytes;
         while (viewers.length < connections) {
           const batch = Array.from({ length: Math.min(64, connections - viewers.length) }, () =>
             openViewer(serve, { recordMessages: false }),
@@ -140,20 +140,20 @@ async function load(compression: boolean, connections: number): Promise<void> {
         }
         await sleep(2000);
       }
-      const idle = await serveUsage(serve);
-      const cpuBefore = await hostCpu(serve);
+      const idle = await serveUsage(serve.child);
+      const cpuBefore = await hostCpu(serve.child);
       const wireBefore = viewers[0]!.wireBytes();
       const started = performance.now();
       const done = Promise.all(streams.map((events) => drainTurn(events)));
       await viewers[0]!.client.runStart(thread, '請說明本案的採購程序。');
       await done;
       const elapsedMs = performance.now() - started;
-      const after = await serveUsage(serve);
-      const cpuAfter = await hostCpu(serve);
+      const after = await serveUsage(serve.child);
+      const cpuAfter = await hostCpu(serve.child);
       const spent = (key: 'serveMainThread' | 'viewerProcess' | 'viewerMainThread' | 'host') =>
         cpuBefore && cpuAfter ? +(cpuAfter[key] - cpuBefore[key]).toFixed(2) : undefined;
       await sleep(3000);
-      const settled = await serveUsage(serve);
+      const settled = await serveUsage(serve.child);
       const negotiated = viewers[0]!.extensions();
       const wireBytesFirst = viewers[0]!.wireBytes() - wireBefore;
       let closedMiB: number | undefined;
@@ -161,7 +161,7 @@ async function load(compression: boolean, connections: number): Promise<void> {
         for (const viewer of viewers) viewer.close();
         viewers = [];
         await sleep(3000);
-        closedMiB = mib((await serveUsage(serve)).memoryBytes);
+        closedMiB = mib((await serveUsage(serve.child)).memoryBytes);
       }
       const perConnection = (value: number): number =>
         +((value - baseBytes) / 1024 / connections).toFixed(1);

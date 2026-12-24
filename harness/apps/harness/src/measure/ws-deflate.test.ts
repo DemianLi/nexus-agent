@@ -1,4 +1,3 @@
-import type { ChildProcess } from 'node:child_process';
 import type * as FsPromises from 'node:fs/promises';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -69,7 +68,7 @@ describe('serveUsage 在 Linux 上讀 /proc', () => {
     fixedFiles.set('/proc/4242/stat', PID_STAT);
     try {
       // `getconf CLK_TCK` 是真的跑，Linux 與 macOS 都回 100。
-      await expect(serveUsage({ pid: 4242 } as ChildProcess)).resolves.toEqual({
+      await expect(serveUsage({ pid: 4242 })).resolves.toEqual({
         memoryBytes: 750_256_128,
         cpuSeconds: 18.01,
       });
@@ -81,7 +80,7 @@ describe('serveUsage 在 Linux 上讀 /proc', () => {
 });
 
 describe.runIf(process.platform === 'linux')('ws-deflate 讀真的 /proc', () => {
-  const self = { pid: process.pid } as ChildProcess;
+  const self = { pid: process.pid };
 
   it('RSS 跟這個行程自己回報的同一個量級，CPU 秒讀得到', async () => {
     const usage = await serveUsage(self);
