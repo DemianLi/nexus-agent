@@ -206,8 +206,11 @@ describe('composition 模式：一對起好之後才開始聽（#4369）', () =>
 describe('startServeComposition：一對與 serve 的先後（#4369）', () => {
   const added: (() => void)[] = [];
 
+  let printed: string[] = [];
+
   beforeEach(() => {
-    vi.spyOn(console, 'log').mockImplementation(() => {});
+    printed = [];
+    vi.spyOn(console, 'log').mockImplementation((line) => void printed.push(String(line)));
     const emitter: NodeJS.EventEmitter = process;
     for (const event of ['SIGHUP', 'exit']) {
       const before = emitter.listeners(event);
@@ -260,6 +263,7 @@ describe('startServeComposition：一對與 serve 的先後（#4369）', () => {
   it('橋在一對起好之前就斷：啟動失敗、不聽、收一對，不叫 exit', async () => {
     const serve = await composition((lost) => lost(70));
     await expect(serve.run()).rejects.toThrow('代碼 70');
+    expect(printed.join('\n')).not.toContain(LISTENING);
     expect(serve.close).toHaveBeenCalledOnce();
     expect(serve.exit).not.toHaveBeenCalled();
     expect(await listening(serve.port)).toBe(false);
@@ -278,6 +282,7 @@ describe('startServeComposition：一對與 serve 的先後（#4369）', () => {
   it('serve 交出之後橋才斷：收 serve 之後叫 exit', async () => {
     const serve = await composition();
     const running = await serve.run();
+    expect(printed.join('\n')).toContain(LISTENING);
     expect(await listening(serve.port)).toBe(true);
     await serve.bridgeLost(71);
     expect(serve.exit).toHaveBeenCalledWith(71);
@@ -302,6 +307,24 @@ describe('startServeComposition：一對與 serve 的先後（#4369）', () => {
     } finally {
       await new Promise((resolve) => holder.close(resolve));
     }
+  });
+
+  it('--help：只印用法，不起一對', async () => {
+    const start = vi.fn<typeof startCliPair>();
+    const argv = ['--help'];
+    const dir = await tempDir();
+    await expect(
+      startServeComposition({
+        argv,
+        invocation: parseServeArgs(argv),
+        launch: { mode: 'composition' },
+        env: { HOME: dir, NEXUS_AGENT_HOME: dir },
+        cwd: dir,
+        exit: vi.fn(),
+        start,
+      }),
+    ).resolves.toBeUndefined();
+    expect(start).not.toHaveBeenCalled();
   });
 
   it('正常收尾：收完 serve 收一對', async () => {
