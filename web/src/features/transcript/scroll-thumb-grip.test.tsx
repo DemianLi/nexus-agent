@@ -192,6 +192,17 @@ describe('把手的位置', () => {
     expect(box(grip).bottom).toBeCloseTo(FIRST + TRACK);
   });
 
+  it('長高之後跟著捲了、但還沒到底：把手仍蓋到盡頭', () => {
+    const { grip } = mount();
+    scrollTo(RANGE);
+    scrollHeight = 1300;
+    resized();
+    view.scrollTop = RANGE + 100;
+    runFrames();
+    expect(box(grip).bottom).toBeCloseTo(FIRST + TRACK);
+    expect(box(grip).bottom - box(grip).top).toBeGreaterThan(lengthOf(1300) + 1);
+  });
+
   it('長高之後沒有跟著捲、或往上捲了：只蓋 thumb', () => {
     const { grip } = mount();
     scrollTo(RANGE);
