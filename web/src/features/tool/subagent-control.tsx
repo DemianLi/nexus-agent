@@ -10,8 +10,8 @@
  *   送出鈕維持「送出中…」；回「叫不醒」（`subagent_not_found`）就把這張卡當收線，回「叫醒失敗」（`unknown_error`）
  *   話留在輸入框裡可以再送。wire 沒有新欄位，全靠既有的快照與錯誤碼。
  * - 沒有提供者（單獨畫 Transcript 的測試）就不畫這一區。
- * - **按停後暫停著的話**：快照帶句數（`subagent/status` 的 `pending`）時寫一行，這個分頁送的最後那幾句回聲留著。
- *   重新整理後回聲沒了，那一行還在。
+ * - **按停後暫停著的話**：快照帶句數（`subagent/status` 的 `pending`）時寫一行，這個分頁送的最後那幾句回聲留著
+ *   （留幾句看其中人說的 `pendingFromUser`）。重新整理後回聲沒了，那一行還在。
  * - **子代理自己的對話**：面板打開時用 `subagentHistory` 讀一次（只有歷史、沒有 live），折成獨立的對話畫在輸入框上方；
  *   狀態從跑著翻成閒著／收線時、送出之後各再讀一次，也可以手動重新讀。單則項目怎麼畫由外面給（`renderEntry`），這裡不 import
  *   對話列表，免得跟工具卡互相引用。
@@ -65,6 +65,8 @@ import type { SubagentRunState } from '@/features/tool/subagent-view';
 
 type SubagentStatus = Readonly<Record<string, 'running' | 'idle'>> | null;
 
+type PendingCounts = ConversationState['subagentPending'][string];
+
 /** 送話的結果：成功，或一句講給人聽的失敗。 */
 export type SubagentSendOutcome =
   { readonly ok: true } | { readonly ok: false; readonly message: string };
@@ -82,10 +84,12 @@ export interface SubagentControl {
   readonly renderEntry: (entry: ConversationEntry) => ReactNode;
   history(runId: string): Promise<SubagentHistoryOutcome>;
   stateOf(runId: string): SubagentRunState;
-  /** 暫停著還沒跑的句數；沒有是 0。 */
-  pendingOf(runId: string): number;
+  /** 暫停著還沒跑的句數；沒有是兩個 0。 */
+  pendingOf(runId: string): PendingCounts;
   /** 這條對話裡人對它說過的話（本地回聲，依序）。 */
   echoesOf(runId: string): readonly string[];
+  /** {@link echoesOf} 前面幾句已經寫進它的日誌。 */
+  settledOf(runId: string): number;
   /** 主對話裡這個子代理還在執行中的那幾次工具呼叫，一次一個鑰匙。 */
   runningToolsOf(runId: string): readonly string[];
   send(runId: string, text: string): Promise<SubagentSendOutcome>;
@@ -130,9 +134,18 @@ export function useSubagentControl({
 }): SubagentControl {
   const [echoes, setEchoes] = useState<{
     readonly threadId: string;
-    readonly byRun: ReadonlyMap<string, readonly string[]>;
+    readonly byRun: ReadonlyMap<string, RunEchoes>;
   }>({ threadId, byRun: new Map() });
   const current = echoes.threadId === threadId ? echoes.byRun : EMPTY;
+  const changeEchoes = useCallback(
+    (runId: string, change: (run: RunEchoes) => RunEchoes) => {
+      setEchoes((previous) => {
+        const base = previous.threadId === threadId ? previous.byRun : EMPTY;
+        return { threadId, byRun: new Map(base).set(runId, change(base.get(runId) ?? NO_ECHOES)) };
+      });
+    },
+    [threadId],
+  );
   // 送話回「叫不醒」（`subagent_not_found`）的編號：之後照收線畫。快照本來就不列它們，但「不在快照裡」跟
   // 「還沒收到快照」在快照遲到時分不開，所以記下來，跟回聲一樣換 thread 就清。
   const [gone, setGone] = useState<{
@@ -142,8 +155,39 @@ export function useSubagentControl({
   const goneRuns = gone.threadId === threadId ? gone.runs : NO_RUNS;
   const running = useRunningSubagentTools(entries);
 
+  // 回聲只管「還沒寫進日誌」的那幾句。子代理停下來時，除了快照說還暫停著的人話，送出的都領走、寫進日誌了；不收的話，
+  // 對話長到它們掉出最近 40 則，回聲會永遠留在底下。放在這裡而不是面板：收合著的那段時間也要收。
+  const seen = useRef({ threadId, status, pending, goneRuns });
+  useEffect(() => {
+    const before = seen.current;
+    const now = { threadId, status, pending, goneRuns };
+    seen.current = now;
+    if (before.threadId !== threadId) return;
+    const stateIn = (at: typeof now, runId: string) =>
+      at.goneRuns.has(runId) ? 'closed' : subagentRunState(at.status, runId);
+    // 比值不比物件：別的子代理一變，整份快照就是新物件。
+    const key = (at: typeof now, runId: string) =>
+      `${stateIn(at, runId)} ${String(at.pending[runId]?.total)} ${String(at.pending[runId]?.fromUser)}`;
+    setEchoes((previous) => {
+      const settled = [...previous.byRun].flatMap(([runId, run]) => {
+        if (canStopSubagent(stateIn(now, runId)) || key(before, runId) === key(now, runId))
+          return [];
+        const next = settle(run, now.pending[runId]?.fromUser ?? 0);
+        return next === run ? [] : [[runId, next] as const];
+      });
+      return settled.length === 0
+        ? previous
+        : { ...previous, byRun: new Map([...previous.byRun, ...settled]) };
+    });
+  }, [threadId, status, pending, goneRuns]);
+
   const send = useCallback(
     async (runId: string, text: string): Promise<SubagentSendOutcome> => {
+      // 送出時就佔好位置：「閒著、還有 1 句」可能比受理先到，那時要知道這一句排在最後。受理了才畫。
+      const echo: Echo = { text, accepted: false };
+      changeEchoes(runId, (run) => ({ ...run, sent: [...run.sent, echo] }));
+      const drop = () =>
+        changeEchoes(runId, (run) => ({ ...run, sent: run.sent.filter((one) => one !== echo) }));
       try {
         const result = await client.subagentSend(threadId, runId, text);
         if (result.type === 'error') {
@@ -153,20 +197,20 @@ export function useSubagentControl({
               runs: new Set([...(previous.threadId === threadId ? previous.runs : NO_RUNS), runId]),
             }));
           }
+          drop();
           return { ok: false, message: subagentSendError(result.error, result.message) };
         }
       } catch {
+        drop();
         return { ok: false, message: NETWORK_FAILED };
       }
-      setEchoes((previous) => {
-        const base = previous.threadId === threadId ? previous.byRun : EMPTY;
-        const next = new Map(base);
-        next.set(runId, [...(base.get(runId) ?? []), text]);
-        return { threadId, byRun: next };
-      });
+      changeEchoes(runId, (run) => ({
+        ...run,
+        sent: run.sent.map((one) => (one === echo ? { text, accepted: true } : one)),
+      }));
       return { ok: true };
     },
-    [client, threadId],
+    [client, threadId, changeEchoes],
   );
 
   const interrupt = useCallback(
@@ -204,8 +248,10 @@ export function useSubagentControl({
       renderEntry,
       history,
       stateOf: (runId) => (goneRuns.has(runId) ? 'closed' : subagentRunState(status, runId)),
-      pendingOf: (runId) => (goneRuns.has(runId) ? 0 : (pending[runId] ?? 0)),
-      echoesOf: (runId) => current.get(runId) ?? NONE,
+      pendingOf: (runId) => (goneRuns.has(runId) ? NO_PENDING : (pending[runId] ?? NO_PENDING)),
+      echoesOf: (runId) =>
+        current.get(runId)?.sent.flatMap((echo) => (echo.accepted ? [echo.text] : [])) ?? NONE,
+      settledOf: (runId) => current.get(runId)?.settled ?? 0,
       runningToolsOf: (runId) =>
         running.filter((tool) => tool.run === runId).map((tool) => tool.id),
       send,
@@ -227,7 +273,30 @@ export function useSubagentControl({
   );
 }
 
-const EMPTY: ReadonlyMap<string, readonly string[]> = new Map();
+interface Echo {
+  readonly text: string;
+  readonly accepted: boolean;
+}
+
+/** 一個子代理的本地回聲：依送出順序的每一句，與前幾句已經寫進日誌（只增不減，收掉的不再冒出來）。 */
+interface RunEchoes {
+  readonly sent: readonly Echo[];
+  readonly settled: number;
+}
+
+/** 收掉最後 `pausedFromUser` 句以外的；還沒受理的和它後面的不收。 */
+function settle(run: RunEchoes, pausedFromUser: number): RunEchoes {
+  const unaccepted = run.sent.findIndex((echo) => !echo.accepted);
+  const settled = Math.max(
+    run.settled,
+    Math.min(unaccepted < 0 ? run.sent.length : unaccepted, run.sent.length - pausedFromUser),
+  );
+  return settled === run.settled ? run : { ...run, settled };
+}
+
+const EMPTY: ReadonlyMap<string, RunEchoes> = new Map();
+const NO_ECHOES: RunEchoes = { sent: [], settled: 0 };
+const NO_PENDING: PendingCounts = { total: 0, fromUser: 0 };
 const NONE: readonly string[] = [];
 const NO_RUNS: ReadonlySet<string> = new Set();
 
@@ -314,45 +383,36 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
   // 子代理自己的對話：打開讀一次；跑著翻成閒著或收線、送出之後各再讀一次（只有歷史，沒有 live）。
   const [tick, setTick] = useState(0);
   const history = useSubagentHistory(control.history, runId, tick);
-  // 回聲只管「還沒寫進日誌」的那幾句：子代理停下來（翻成閒著或收線）時，除了快照說還暫停著的那幾句（`paused`），送出的都已經
-  // 領走、寫進日誌了，之後讀回來的歷史自己會有。不這樣收的話，對話長到最早的幾句掉出最近 40 則，它們的回聲會永遠留在底下。
-  // `settled` 只增不減：收掉的不再冒出來。
-  const echoCount = control.echoesOf(runId).length;
+  // 停下來就重讀：收掉的回聲（`useSubagentControl`）要在讀回來的歷史裡接得上。
   const paused = control.pendingOf(runId);
-  const [settled, setSettled] = useState(() =>
-    canStopSubagent(state) ? 0 : Math.max(0, echoCount - paused),
-  );
-  const settle = () => setSettled((value) => Math.max(value, echoCount - paused));
   const previous = useRef({ state, paused });
   useEffect(() => {
     const before = previous.current;
     previous.current = { state, paused };
     if (canStopSubagent(state)) return;
     // 句數變了也算停下來一次：跑一輪又停住的兩顆快照可能併成一次畫面更新，看不到中間的「跑著」。
-    if (canStopSubagent(before.state) || before.paused !== paused) {
+    if (
+      canStopSubagent(before.state) ||
+      before.paused.total !== paused.total ||
+      before.paused.fromUser !== paused.fromUser
+    ) {
       setTick((value) => value + 1);
-      settle();
     }
-    // 只在狀態或句數變的時候看一次；`echoCount` 是那一刻的值。
-  }, [state, paused]);
+  }, [state, paused.total, paused.fromUser]);
   const busy = sending || waking;
-  // 回聲要等受理才加，可能比「閒著、還有 N 句」晚到：停著且有暫停的話時，補收早就跑過的那幾句。正在送新的一句時不收，
-  // 不然它會把最早那句暫停的擠掉。
-  useEffect(() => {
-    if (paused > 0 && !busy) settle();
-  }, [echoCount]);
 
   const sendable = canSendToSubagent(state, control.connected);
   const placeholder = control.connected
     ? subagentPlaceholder(state)
     : disconnectedPlaceholder(control.stall);
   // 歷史已有的人話就不再畫回聲（重複）；還沒有的（送出到寫進日誌之間）留著。
+  const settled = control.settledOf(runId);
   const echoes =
     history.conversation === undefined
       ? control.echoesOf(runId)
-      : // 有暫停的話時，收掉的那幾句也要先對掉歷史裡同字的，暫停的那句才不會被舊的消掉。沒有時不能這樣：舊的掉出最近那一頁後，
+      : // 有暫停的人話時，收掉的那幾句也要先對掉歷史裡同字的，暫停的那句才不會被舊的消掉。沒有時不能這樣：舊的掉出最近那一頁後，
         // 會反過來吃掉新那一句的歷史，回聲跟歷史同時出現。
-        paused > 0
+        paused.fromUser > 0
         ? unmatchedEchoes(control.echoesOf(runId), history.conversation.entries, settled)
         : unmatchedEchoes(control.echoesOf(runId).slice(settled), history.conversation.entries);
 
@@ -448,10 +508,10 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
       {/* 常駐、內容之後才填，報讀器才唸得到（`docs/web-ui.md` §8）。 */}
       <p
         aria-live="polite"
-        className={paused > 0 ? 'text-muted-foreground text-right text-tip' : 'sr-only'}
+        className={paused.total > 0 ? 'text-muted-foreground text-right text-tip' : 'sr-only'}
         data-subagent-pending
       >
-        {paused > 0 ? `還有 ${paused} 句沒跑，下次送話時會先處理` : null}
+        {paused.total > 0 ? `還有 ${paused.total} 句沒跑，下次送話時會先處理` : null}
       </p>
       {/* 「跳到最新」浮鈕會讓開這一列（#1295）。 */}
       <form onSubmit={submit} data-scroll-button-avoid="">

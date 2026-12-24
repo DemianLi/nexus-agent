@@ -615,15 +615,21 @@ describe('接回期間按停（#4077）', () => {
     await tick();
     expect(m.statuses.at(-1)).toEqual([{ runId: 'bg-1', status: 'running' }]);
     expect(m.host.interrupt('bg-1')).toBe(true);
-    expect(m.statuses.at(-1)).toEqual([{ runId: 'bg-1', status: 'idle', pending: 1 }]);
+    expect(m.statuses.at(-1)).toEqual([
+      { runId: 'bg-1', status: 'idle', pending: 1, pendingFromUser: 1 },
+    ]);
     expect(m.host.interrupt('bg-1')).toBe(false);
     release();
     await sent;
     await tick();
     expect(m.worker.seen).toEqual([]);
     expect(turns(m)).toBe(1);
-    expect(m.host.statuses()).toEqual([{ runId: 'bg-1', status: 'idle', pending: 1 }]);
-    expect(m.statuses.at(-1)).toEqual([{ runId: 'bg-1', status: 'idle', pending: 1 }]);
+    expect(m.host.statuses()).toEqual([
+      { runId: 'bg-1', status: 'idle', pending: 1, pendingFromUser: 1 },
+    ]);
+    expect(m.statuses.at(-1)).toEqual([
+      { runId: 'bg-1', status: 'idle', pending: 1, pendingFromUser: 1 },
+    ]);
     // 接回、投遞的整串現況裡，同一句不會被數兩次。
     expect(m.statuses.flat().filter((item) => (item.pending ?? 0) > 1)).toEqual([]);
     await m.host.control.sendFromUser('bg-1', '乙');
@@ -685,9 +691,28 @@ describe('接回期間按停（#4077）', () => {
     await Promise.all([first, second]);
     await tick();
     for (const items of m.statuses.slice(from)) {
-      expect(items).toEqual([{ runId: 'bg-1', status: 'idle', pending: 2 }]);
+      expect(items).toEqual([{ runId: 'bg-1', status: 'idle', pending: 2, pendingFromUser: 2 }]);
     }
-    expect(m.host.statuses()).toEqual([{ runId: 'bg-1', status: 'idle', pending: 2 }]);
+    expect(m.host.statuses()).toEqual([
+      { runId: 'bg-1', status: 'idle', pending: 2, pendingFromUser: 2 },
+    ]);
+    await m.host.close();
+  });
+
+  it('人的、主代理的各一句在接回中被按停：接回、投遞的每一顆都只有一句算人的', async () => {
+    const m = make(['bg-1'], [fixture('bg-1')]);
+    const release = holdResume(m);
+    const first = m.host.control.sendFromUser('bg-1', '甲');
+    const second = m.host.sendWhenAwake({ runId: 'bg-1', message: '乙' });
+    await tick();
+    m.host.interrupt('bg-1');
+    const from = m.statuses.length - 1;
+    release();
+    await Promise.all([first, second]);
+    await tick();
+    for (const items of [...m.statuses.slice(from), m.host.statuses()]) {
+      expect(items).toEqual([{ runId: 'bg-1', status: 'idle', pending: 2, pendingFromUser: 1 }]);
+    }
     await m.host.close();
   });
 

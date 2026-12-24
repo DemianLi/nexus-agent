@@ -207,6 +207,8 @@ export interface BackgroundSubagentStatus {
    * 暫停著還沒跑的有幾句：排著被暫停的輪次，加上被按停、等著接回的話。只在 `idle` 時帶，是 0 就不帶。
    */
   readonly pending?: number;
+  /** `pending` 裡人說的句數；是 0 就不帶。 */
+  readonly pendingFromUser?: number;
 }
 
 /**
@@ -462,6 +464,8 @@ interface Job {
   readonly choice?: ModelChoice;
   /** 送進模型的那串字。 */
   readonly text: string;
+  /** 人說的（`sendFromUser`）。派出的任務與 agent 傳的話是 `false`。 */
+  readonly fromUser: boolean;
   /** 這一輪開頭寫進日誌的 `turn/start`；`text` 與它裡面的 `text` 是同一個值。 */
   readonly turn: SessionEventMap['turn/start'];
   readonly settle: (outcome: BackgroundRoundOutcome) => void;
@@ -582,7 +586,7 @@ export class BackgroundSubagentHost {
    * 被中斷之後暫停的：它排著的輪次不丟、也不開跑，等下一次 `submit` 才恢復。
    */
   readonly #paused = new Set<string>();
-  readonly #waiting = new Map<string, Set<{ stopped: boolean }>>();
+  readonly #waiting = new Map<string, Set<{ stopped: boolean; readonly fromUser: boolean }>>();
   /**
    * 這個子代理這一次結算的一段。結算（確定沒有輪次排著）時刪掉，被中斷而暫停的不刪（那一段還沒收）。
    * 撤回（{@link BackgroundSubagentHost.#retract}）、關閉時丟掉的輪次與 `close()` 也清。
@@ -708,6 +712,7 @@ export class BackgroundSubagentHost {
       subagent: input.subagent,
       ...(input.choice !== undefined && { choice: input.choice }),
       text: input.text,
+      fromUser: false,
       turn: { kind: 'message', text: input.text },
     });
   }
@@ -771,7 +776,7 @@ export class BackgroundSubagentHost {
       readonly clientTimeZone?: string;
     },
   ): Promise<void> {
-    const ticket = { stopped: false };
+    const ticket = { stopped: false, fromUser: body.senderSessionId === undefined };
     const tickets = this.#waiting.get(runId) ?? new Set<typeof ticket>();
     if (!this.#known.has(runId)) {
       this.#waiting.set(runId, tickets.add(ticket));
@@ -891,6 +896,7 @@ export class BackgroundSubagentHost {
       subagent,
       ...(choice !== undefined && { choice }),
       text: body.text,
+      fromUser: body.senderSessionId === undefined,
       turn: turnOf(body),
     });
   }
@@ -1175,16 +1181,22 @@ export class BackgroundSubagentHost {
   }
 
   /**
-   * 一項現況。`idle` 時排著的輪次一定是暫停的、等接回的話一定都被按停，所以兩邊直接相加就是還沒跑的句數。
+   * 一項現況。`idle` 時排著的輪次一定是暫停的、等接回的話一定都被按停，所以兩邊合起來就是還沒跑的句數。
    * 關閉之後不帶：排著的會被丟掉（{@link #dropPaused}），不會再跑。
    */
   #statusOf(runId: string, status: 'running' | 'idle'): BackgroundSubagentStatus {
-    const pending =
+    const paused =
       status === 'idle' && !this.#closed
-        ? this.#queue.filter((job) => job.runId === runId).length +
-          (this.#waiting.get(runId)?.size ?? 0)
-        : 0;
-    return { runId, status, ...(pending > 0 && { pending }) };
+        ? [...this.#queue.filter((job) => job.runId === runId), ...(this.#waiting.get(runId) ?? [])]
+        : [];
+    const pending = paused.length;
+    const pendingFromUser = paused.filter((one) => one.fromUser).length;
+    return {
+      runId,
+      status,
+      ...(pending > 0 && { pending }),
+      ...(pendingFromUser > 0 && { pendingFromUser }),
+    };
   }
 
   #publishStatus(): void {
@@ -1462,6 +1474,7 @@ export class BackgroundSubagentHost {
         subagent: job.subagent,
         ...(job.choice !== undefined && { choice: job.choice }),
         text: steer.text,
+        fromUser: steer.senderSessionId === undefined,
         turn: turnOf(steer),
       }),
     );

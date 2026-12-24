@@ -14,7 +14,8 @@
  *   的 runId 一律當收線。
  *
  * `pending` 是 `idle` 的子代理還排著、暫停沒跑的句數（按停時還沒被領走的話，含主代理 `send_message` 傳的；派出後還沒起跑就
- * 被按停的任務也算一句）。下一次送話它們先跑。**是 0 就不帶，`running` 不帶**；只送數量，不送內容。
+ * 被按停的任務也算一句）。下一次送話它們先跑。`pendingFromUser` 是其中人說的（`subagent.send`）有幾句，web 靠它認自己送的哪幾句
+ * 回聲還沒跑。**兩個都是 0 就不帶，`running` 不帶**；只送數量，不送內容。
  *
  * **有背景派出的組裝，接上的當下就送一份，即使是空的**：沒收過＝不知道，空快照才分得出「還在等」與「真的收線」。
  * 重啟之後有要冷讀的子代理時，**第一份等冷讀完才送**（含叫得醒的），不先送空的——先送空的會讓它們被畫成收線、下一份才翻回來。
@@ -42,5 +43,7 @@ export interface SubagentStatusPayload {
     readonly status: SubagentRunStatus;
     /** 暫停著還沒跑的句數；正整數，沒有就不帶。 */
     readonly pending?: number;
+    /** `pending` 裡人說的句數；正整數，沒有就不帶。 */
+    readonly pendingFromUser?: number;
   }[];
 }

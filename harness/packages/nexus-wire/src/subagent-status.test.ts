@@ -78,15 +78,20 @@ describe('subagentStatus', () => {
   it('pending：正整數才收，跟狀態同一顆整份換掉；壞掉的只略過數量', () => {
     const first = statusFrame({
       items: [
-        { runId: 'bg-a', status: 'idle', pending: 2 },
+        { runId: 'bg-a', status: 'idle', pending: 2, pendingFromUser: 1 },
         { runId: 'bg-b', status: 'idle', pending: 0 },
         { runId: 'bg-c', status: 'idle', pending: 1.5 },
         { runId: 'bg-d', status: 'idle', pending: '3' },
         { runId: 'bg-e', status: 'idle', pending: -1 },
+        { runId: 'bg-f', status: 'idle', pending: 1, pendingFromUser: '1' },
+        { runId: 'bg-g', status: 'idle', pendingFromUser: 1 },
       ],
     });
-    expect(fold(first).subagentPending).toEqual({ 'bg-a': 2 });
-    expect(Object.keys(fold(first).subagentStatus!)).toHaveLength(5);
+    expect(fold(first).subagentPending).toEqual({
+      'bg-a': { total: 2, fromUser: 1 },
+      'bg-f': { total: 1, fromUser: 0 },
+    });
+    expect(Object.keys(fold(first).subagentStatus!)).toHaveLength(7);
     expect(
       fold(first, statusFrame({ items: [{ runId: 'bg-a', status: 'running' }] })).subagentPending,
     ).toEqual({});

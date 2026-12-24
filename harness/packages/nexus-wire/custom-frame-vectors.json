@@ -584,7 +584,8 @@
                 {
                   "runId": "bg-2",
                   "status": "idle",
-                  "pending": 2
+                  "pending": 2,
+                  "pendingFromUser": 1
                 }
               ]
             }
