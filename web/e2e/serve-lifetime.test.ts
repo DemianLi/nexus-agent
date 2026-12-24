@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { startE2eServe, type E2eEntry } from './serve';
+import { SHIPPED_ENTRY, startE2eServeFrom, type E2eEntry } from './serve';
 
 /**
  * serve 跟著呼叫端走：測試逾時、呼叫端被殺或啟動失敗，serve 都收掉。起的是假 serve（一支寫下自己 pid 的腳本），
@@ -59,7 +59,7 @@ function fake(listens = false): {
     }
   };
   return {
-    entry: { serve, accountCli },
+    entry: { ...SHIPPED_ENTRY, serve, accountCli },
     spawned: () => written() !== '',
     pid: async () => {
       await expect.poll(written, { timeout: 20_000, interval: 20 }).toMatch(/^\d+\n$/);
@@ -77,7 +77,7 @@ describe('測試逾時', () => {
   it.fails(
     'serve 起到一半，這支測試逾時',
     async () => {
-      await startE2eServe(TURNS, '', undefined, hung.entry);
+      await startE2eServeFrom(hung.entry, TURNS);
     },
     8_000,
   );
@@ -92,15 +92,10 @@ describe('測試逾時', () => {
   it.fails(
     '起 serve 之前的步驟還沒回來，這支測試逾時',
     async () => {
-      finished = startE2eServe(
-        TURNS,
-        '',
-        async (home) => {
-          await released;
-          await mkdir(home, { recursive: true });
-        },
-        late.entry,
-      ).catch((error: unknown) => error);
+      finished = startE2eServeFrom(late.entry, TURNS, '', async (home) => {
+        await released;
+        await mkdir(home, { recursive: true });
+      }).catch((error: unknown) => error);
       await finished;
     },
     1_000,
@@ -116,7 +111,7 @@ describe('啟動失敗', () => {
   it('等網址逾時：拋出時 serve 已經不在', async () => {
     const serve = fake();
     await expect(
-      startE2eServe(TURNS, '', undefined, { ...serve.entry, startTimeoutMs: 8_000 }),
+      startE2eServeFrom({ ...serve.entry, startTimeoutMs: 8_000 }, TURNS),
     ).rejects.toThrow();
     expect(alive(await serve.pid())).toBe(false);
   }, 30_000);
@@ -126,7 +121,7 @@ describe('收掉之後', () => {
   it('不在行程上留下監聽', async () => {
     const before = process.listenerCount('disconnect');
     const serve = fake(true);
-    const server = await startE2eServe(TURNS, '', undefined, serve.entry);
+    const server = await startE2eServeFrom(serve.entry, TURNS);
     await server.close();
     expect(process.listenerCount('disconnect')).toBe(before);
   }, 30_000);
@@ -141,10 +136,10 @@ describe('呼叫端不在了', () => {
     dirs.push(dir);
     const driver = join(dir, 'caller.mts');
     const start = (entry: E2eEntry): string =>
-      `startE2eServe(${JSON.stringify(TURNS)}, '', undefined, ${JSON.stringify(entry)})`;
+      `startE2eServeFrom(${JSON.stringify(entry)}, ${JSON.stringify(TURNS)})`;
     writeFileSync(
       driver,
-      `import { startE2eServe } from ${JSON.stringify(fileURLToPath(new URL('./serve.ts', import.meta.url)))};
+      `import { startE2eServeFrom } from ${JSON.stringify(fileURLToPath(new URL('./serve.ts', import.meta.url)))};
        setTimeout(() => process.exit(0), 40_000);
        process.once('disconnect', () => {
          ${start(again.entry)}.then(() => console.log('again up'), () => console.log('again refused'));

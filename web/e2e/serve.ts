@@ -62,12 +62,19 @@ export interface ScriptTurn {
   readonly tokenDelayMs?: number;
 }
 
-/** 測試用：換掉起的是哪兩支腳本、等網址多久。出貨的 e2e 不傳。 */
+/** 起的是哪兩支腳本、等網址多久。 */
 export interface E2eEntry {
-  readonly serve?: string;
-  readonly accountCli?: string;
-  readonly startTimeoutMs?: number;
+  readonly serve: string;
+  readonly accountCli: string;
+  readonly startTimeoutMs: number;
 }
+
+/** {@link startE2eServe} 用的那一組；這支工具自己的測試換掉其中幾項。 */
+export const SHIPPED_ENTRY: E2eEntry = {
+  serve: SERVE,
+  accountCli: ACCOUNT_CLI,
+  startTimeoutMs: 60_000,
+};
 
 /** 頁面的 `request`（Playwright 的 `APIRequestContext`，跟頁面共用 cookie）。只列這裡用到的。 */
 export interface SignInPage {
@@ -199,16 +206,24 @@ function exited(child: ChildProcess): Promise<void> {
  * @param turns - 腳本。
  * @param extraRows - 接在腳本前面的 patch 列（YAML 頂層清單項目，換行結尾），例如改 `host-tools` 那一列。
  * @param prepareHome - serve 起動之前在它的 home 裡放檔，例如嵌入身分對應表。目錄已經建好。
- * @param entry - 只有這支工具自己的測試傳。
  * @returns serve 的網址、serve 的 home、子行程輸出、重起與收尾函式。起不來（逾時或先結束）、patch 有列沒套上、或模型不是腳本就拋，錯誤訊息帶起動日誌。
  *   `NEXUS_E2E_PROCESS_MODEL` 不是 `per-thread`／空、`NEXUS_E2E_AGENT_LOOP` 不是 `langgraph`／`native`／空，或 per-thread 卻沒給
  *   `NEXUS_SUPERVISOR_BIN`，也拋（見 {@link e2eServeInvocation}）。
  */
-export async function startE2eServe(
+export function startE2eServe(
   turns: readonly ScriptTurn[],
   extraRows = '',
   prepareHome?: (home: string) => Promise<void>,
-  entry: E2eEntry = {},
+): Promise<E2eServe> {
+  return startE2eServeFrom(SHIPPED_ENTRY, turns, extraRows, prepareHome);
+}
+
+/** 同 {@link startE2eServe}，起哪兩支腳本、等網址多久由呼叫方給。 */
+export async function startE2eServeFrom(
+  entry: E2eEntry,
+  turns: readonly ScriptTurn[],
+  extraRows = '',
+  prepareHome?: (home: string) => Promise<void>,
 ): Promise<E2eServe> {
   const dir = mkdtempSync(join(tmpdir(), 'nexus-web-e2e-'));
   let closed = false;
@@ -240,7 +255,7 @@ export async function startE2eServe(
       patchPath: patch,
       env: process.env,
     });
-    const args = built.args.map((arg) => (arg === SERVE ? (entry.serve ?? SERVE) : arg));
+    const args = built.args.with(built.args.indexOf(SERVE), entry.serve);
     return { ...built, args };
   };
   let invocation: E2eServeInvocation;
@@ -284,7 +299,7 @@ export async function startE2eServe(
     };
     leash.stdout.on('data', collect);
     leash.stderr.on('data', collect);
-    return await listeningUrl(leash, entry.startTimeoutMs ?? 60_000);
+    return await listeningUrl(leash, entry.startTimeoutMs);
   };
   const restart = async (script: readonly ScriptTurn[]): Promise<string> => {
     const next = invoke(script);
@@ -307,9 +322,8 @@ export async function startE2eServe(
   };
   let current = '';
   try {
-    const accountCli = entry.accountCli ?? ACCOUNT_CLI;
-    await addAccount(accountCli, E2E_ACCOUNT, dir, home, harnessHome);
-    await addAccount(accountCli, E2E_OTHER_ACCOUNT, dir, home, harnessHome);
+    await addAccount(entry.accountCli, E2E_ACCOUNT, dir, home, harnessHome);
+    await addAccount(entry.accountCli, E2E_OTHER_ACCOUNT, dir, home, harnessHome);
     const url = await launch(invocation);
     current = url;
     return { url, home: harnessHome, signIn, restart, output: () => output, close };
