@@ -145,10 +145,19 @@ impl Response {
         for (name, value) in &self.headers {
             head.push_str(&format!("{name}: {value}\r\n"));
         }
-        head.push_str(&format!("Content-Length: {}\r\n\r\n", self.body.len()));
+        // 自己帶了 `Content-Length` 的回應照它宣告；寫完就回錯讓伺服器關線，客戶端看到主體中途斷掉。
+        let declared = self.headers.iter().any(|(k, _)| k == "Content-Length");
+        if !declared {
+            head.push_str(&format!("Content-Length: {}\r\n", self.body.len()));
+        }
+        head.push_str("\r\n");
         out.write_all(head.as_bytes())?;
         out.write_all(&self.body)?;
-        out.flush()
+        out.flush()?;
+        if declared {
+            return Err(std::io::Error::other("cut"));
+        }
+        Ok(())
     }
 }
 

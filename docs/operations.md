@@ -2167,6 +2167,7 @@ nexus-agent serve --process-model single
   - 呼叫編成一框（含服務名與方法名）超過 256 KiB，或參數裡有宿主收不下的值（NaN 或無限大（`JSON.stringify` 會寫成 `null`）、落單的代理對、巢狀超過 32 層（框本身算一層）、不是純物件），呼叫以 `HostProtocolError` 結算，不送出去。
     這要連上之後才檢查，所以沒有宿主或還沒連上時，先拿到的是 `host_absent` 或 `host_unavailable`。
   - 宿主推來的事件用 `onEvent(listener)` 收，只會送到服務指名的那條連線。宿主那邊的登記跟著連線走，斷線重連之後要重新登記的，放在 `bridge.onReady(listener)` 裡：每次連上（包括重連）叫一次，登記時已經連上的話當下也叫一次。listener 丟的錯記一行 log，不影響其他 listener。
+- **已知限制：HTTP MCP server 的一則回應最多 16 MiB**（[#4260](https://github.com/DemianLi/nexus-agent/issues/4260)），不能調。JSON 回應算整個主體；SSE 回應算一個事件，連 `event:`、`data:` 前綴與換行。超過的那一次呼叫失敗，模型收到 `response exceeded the size limit of 16 MiB — this call failed; the connection stays up`，同一條連線的其他呼叫與別條對話照常。`tools/list` 的回應超過時，那台 server 連不上，警告講明超過上限。`single` 由 TS 自己連，HTTP 不設上限。要拿的資料比這大的，在 MCP server 那邊分頁或縮小回傳（例如查詢工具加筆數、欄位參數）。
 - **插件清單**：宿主照 `--plugins <檔>` 掛主機級的插件。harness 起監督行程時一律帶 `--plugins <home>/host-plugins.json`。
   - **這個檔整份由 harness 產生，不要手改**：每次啟動 serve（`per-thread`）時，在換成監督行程之前照當下的環境重寫，舊檔裡的列（包括手寫的）都不保留。權限 0600（代理網址可能帶帳密）。出貨的宿主只有 `mcp` 一個插件，也只有 harness 會寫它：
     - 一律寫一列 `mcp`。啟動環境有設 `NODE_EXTRA_CA_CERTS` 就帶 `roots`，是那個檔的絕對路徑（相對路徑照啟動時的工作目錄解）。宿主只信這個檔裡的根，不讀系統根。
