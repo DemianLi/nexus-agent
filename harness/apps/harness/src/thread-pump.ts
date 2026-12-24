@@ -3892,7 +3892,13 @@ export class ThreadPump {
     }
     // 一輪收尾（root 的 `turn/end` 或 `turn/failed`，輪的 fold 都算收輪）：合併視窗裡待送的當場全送，下行看到的就是最終值。
     if (rootTurnEnd !== null) this.#projectionOut.flush();
-    if (rootTurnEnd !== null && this.#pending.size === 0) this.#dropForegroundSubagentCards();
+    if (
+      rootTurnEnd !== null &&
+      this.#pending.size === 0 &&
+      !this.#queue.some((job) => job.resumes === true)
+    ) {
+      this.#dropForegroundSubagentCards();
+    }
     if (
       event.type === 'assistant/message' &&
       entry.address.kind === 'root' &&

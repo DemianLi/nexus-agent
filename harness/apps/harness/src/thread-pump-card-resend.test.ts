@@ -435,6 +435,69 @@ describe('開線時補送子代理還開著的工具卡', () => {
     20000,
   );
 
+  it.each(
+    (['langgraph', 'native'] as const).flatMap((loop) =>
+      (['前景子代理', 'root 的工具'] as const).map((sibling) => [loop, sibling] as const),
+    ),
+  )(
+    '%s、旁邊是%s還在跑時核准：核准時刻記在那張卡上，續跑收完後不補',
+    async (loop, sibling) => {
+      const slow = { name: 'gate', id: 'g1', args: { key: 'g1' } };
+      const delegated = sibling === '前景子代理';
+      const rig = await open({
+        loop,
+        awaitsAnswer: true,
+        root: [
+          {
+            content: '兩件一起。',
+            toolCalls: [
+              ...delegation('a', false).toolCalls!,
+              ...(delegated ? delegation('b', false).toolCalls! : [slow]),
+            ],
+          },
+          { content: '根收工。' },
+          { content: '好。' },
+        ],
+        workers: {
+          a: [
+            { content: '動手。', toolCalls: [{ name: 'danger', id: 'd1', args: {} }] },
+            { content: '做完了。' },
+          ],
+          ...(delegated && {
+            b: [{ content: '等。', toolCalls: [slow] }, { content: '做完了。' }],
+          }),
+        },
+      });
+      rig.say();
+      await until(() => rig.entered.includes('g1'), 5000);
+      // native 要旁邊的收完才出核准卡
+      if (loop === 'native') rig.gate('g1').open();
+      await until(() => rig.pump.awaitingInput, 5000);
+      await until(
+        () => statusOf(rig.first, 'g1')[0] === (loop === 'native' ? 'done' : 'running'),
+        5000,
+      );
+
+      const approvedFrom = Date.now();
+      const resumed = rig.pump.submit({
+        kind: 'resume',
+        interruptId: rig.pump.pendings[0]!.interruptId,
+        response: { decisions: [{ type: 'approve' }] },
+      });
+      await until(() => !rig.pump.awaitingInput, 5000);
+      rig.gate('g1').open();
+      await resumed;
+      await rig.pump.whenIdle();
+      await settled(rig.first, 'd1');
+
+      expect(
+        toolEntries(rig.first).find((entry) => entry.callId === 'd1')?.approvedAt,
+      ).toBeGreaterThanOrEqual(approvedFrom);
+      expect(cards(await seeded(rig.pump))).toEqual({});
+    },
+    20000,
+  );
+
   it('委派卡不在載入的那一頁：補送的背景卡是未歸屬，root 之後的輪收尾不把它收掉', async () => {
     const rig = await open({
       background: true,
@@ -524,6 +587,23 @@ describe('開線時補送子代理還開著的工具卡', () => {
     await until(() => rig.pump.awaitingInput, 5000);
     await rig.pump.whenIdle();
     expect(Object.keys(cards(await seeded(rig.pump)))).toEqual(['d1']);
+
+    await rig.pump.cancel();
+    await rig.pump.whenIdle();
+    expect(cards(await seeded(rig.pump))).toEqual({});
+  }, 20000);
+
+  it('前景子代理停在核准點、後面排著一句話時按停：卡不再補', async () => {
+    const rig = await open({
+      root: [delegation('a', false), { content: '根收工。' }],
+      workers: {
+        a: [{ content: '動手。', toolCalls: [{ name: 'danger', id: 'd1', args: {} }] }],
+      },
+    });
+    rig.say();
+    await until(() => rig.pump.awaitingInput, 5000);
+    await rig.pump.whenIdle();
+    void rig.pump.submit({ kind: 'message', text: '再來' }).catch(() => undefined);
 
     await rig.pump.cancel();
     await rig.pump.whenIdle();
