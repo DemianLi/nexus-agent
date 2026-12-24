@@ -657,7 +657,6 @@ describe('載體本身（假 agent）', () => {
       });
 
       it('X 暫停 → Y 喚醒它 → X 的工具跑著時說 Z、被 X 那一輪領走 → 按停：清單只有 Y', async () => {
-        const aborted = gate();
         const entered = gate();
         const toolDone = gate();
         const claimed = gate();
@@ -671,7 +670,6 @@ describe('載體本身（假 agent）', () => {
             if (text === 'A1') {
               entered.open();
               await waitAbort(signal);
-              aborted.open();
             } else {
               await toolDone.opened;
               await (config.configurable?.[STEP_INBOX_CONFIG_KEY] as StepInbox).claim();
