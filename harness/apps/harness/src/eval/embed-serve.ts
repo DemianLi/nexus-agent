@@ -112,6 +112,7 @@ export async function startEmbedServe(
   options: EmbedEvalOptions,
   proxy: string,
   extraRows = '',
+  entry: { readonly serve?: string; readonly waitMs?: number } = {},
 ): Promise<EmbedServe> {
   const home = await mkdtemp('/var/tmp/nexus-embed-eval-home-');
   const ws = await mkdtemp('/var/tmp/nexus-embed-eval-ws-');
@@ -129,7 +130,7 @@ export async function startEmbedServe(
     [
       '--tsconfig',
       join(ROOT, 'tsconfig.runtime.json'),
-      join(HARNESS, 'src', 'serve.ts'),
+      entry.serve ?? join(HARNESS, 'src', 'serve.ts'),
       '--live',
       '--port',
       '0',

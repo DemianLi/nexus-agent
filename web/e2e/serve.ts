@@ -53,6 +53,13 @@ export interface ScriptTurn {
   readonly tokenDelayMs?: number;
 }
 
+/** 測試用：換掉起的是哪兩支腳本、等網址多久。出貨的 e2e 不傳。 */
+export interface E2eEntry {
+  readonly serve?: string;
+  readonly accountCli?: string;
+  readonly startTimeoutMs?: number;
+}
+
 /** 頁面的 `request`（Playwright 的 `APIRequestContext`，跟頁面共用 cookie）。只列這裡用到的。 */
 export interface SignInPage {
   readonly request: {
@@ -193,17 +200,21 @@ export async function startE2eServe(
   turns: readonly ScriptTurn[],
   extraRows = '',
   prepareHome?: (home: string) => Promise<void>,
+  entry: E2eEntry = {},
 ): Promise<E2eServe> {
   const dir = await mkdtemp(join(tmpdir(), 'nexus-web-e2e-'));
   const patch = join(dir, 'script.patch.yml');
-  const invoke = (script: readonly ScriptTurn[]): E2eServeInvocation =>
-    e2eServeInvocation({
+  const invoke = (script: readonly ScriptTurn[]): E2eServeInvocation => {
+    const built = e2eServeInvocation({
       turns: script,
       extraRows,
       prepareHome: prepareHome !== undefined,
       patchPath: patch,
       env: process.env,
     });
+    const args = built.args.map((arg) => (arg === SERVE ? (entry.serve ?? SERVE) : arg));
+    return { ...built, args };
+  };
   let invocation: E2eServeInvocation;
   try {
     invocation = invoke(turns);
@@ -240,7 +251,7 @@ export async function startE2eServe(
     };
     child.stdout?.on('data', collect);
     child.stderr?.on('data', collect);
-    return await listeningUrl(child);
+    return await listeningUrl(child, entry.startTimeoutMs ?? 60_000);
   };
   const restart = async (script: readonly ScriptTurn[]): Promise<string> => {
     const next = invoke(script);
@@ -263,8 +274,9 @@ export async function startE2eServe(
   };
   let current = '';
   try {
-    await addAccount(E2E_ACCOUNT, dir, home, harnessHome);
-    await addAccount(E2E_OTHER_ACCOUNT, dir, home, harnessHome);
+    const accountCli = entry.accountCli ?? ACCOUNT_CLI;
+    await addAccount(accountCli, E2E_ACCOUNT, dir, home, harnessHome);
+    await addAccount(accountCli, E2E_OTHER_ACCOUNT, dir, home, harnessHome);
     const url = await launch(invocation);
     current = url;
     return { url, home: harnessHome, signIn, restart, output: () => output, close };
@@ -275,10 +287,13 @@ export async function startE2eServe(
 }
 
 /** 等子行程的起動日誌印出它在哪個網址；patch 有列沒套上、模型不是腳本、逾時或先結束就拋，訊息帶起動日誌。 */
-function listeningUrl(child: ChildProcess): Promise<string> {
+function listeningUrl(child: ChildProcess, waitMs: number): Promise<string> {
   let log = '';
   return new Promise<string>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`serve 60 秒內沒起來：\n${log}`)), 60_000);
+    const timer = setTimeout(
+      () => reject(new Error(`serve ${String(waitMs / 1000)} 秒內沒起來：\n${log}`)),
+      waitMs,
+    );
     const onData = (chunk: Buffer): void => {
       log += chunk.toString('utf8');
       const found = LISTENING_URL.exec(log);
@@ -301,6 +316,7 @@ function listeningUrl(child: ChildProcess): Promise<string> {
 }
 
 async function addAccount(
+  accountCli: string,
   account: { readonly id: string; readonly password: string },
   cwd: string,
   home: string,
@@ -308,7 +324,7 @@ async function addAccount(
 ): Promise<void> {
   const child = spawn(
     TSX,
-    ['--tsconfig', TSCONFIG, ACCOUNT_CLI, 'add', '--id', account.id, '--role', 'developer-admin'],
+    ['--tsconfig', TSCONFIG, accountCli, 'add', '--id', account.id, '--role', 'developer-admin'],
     {
       cwd,
       env: { PATH: process.env.PATH ?? '', HOME: home, NEXUS_AGENT_HOME: harnessHome },

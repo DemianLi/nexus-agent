@@ -76,7 +76,11 @@ function withPort(argv: readonly string[], port: number): string[] {
   return out;
 }
 
-async function startPerThread(options: RunServeOptions): Promise<ServeUnderTest | undefined> {
+/** `entry` 是測試用的：換掉起的腳本、等多久。 */
+export async function startPerThread(
+  options: RunServeOptions,
+  entry: { readonly serve?: string; readonly waitMs?: number } = {},
+): Promise<ServeUnderTest | undefined> {
   const supervisor = process.env.NEXUS_SUPERVISOR_BIN;
   if (supervisor === undefined) throw new Error('per-thread 要設 NEXUS_SUPERVISOR_BIN');
   const seams = Object.keys(options).filter((key) => !PORTABLE.has(key));
@@ -86,29 +90,34 @@ async function startPerThread(options: RunServeOptions): Promise<ServeUnderTest 
   const dir = await mkdtemp(join(tmpdir(), FIXTURE_PATCH_DIR_PREFIX));
   const patch = join(dir, 'process-model.patch.yml');
   await writeFile(patch, processModelPatch(supervisor, process.env), 'utf8');
+  const waitMs = entry.waitMs ?? START_WAIT_SECONDS * 1000;
   const port = await freePort();
   const argv = [...withPort(options.argv, port), '--patch', patch];
-  const child = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), SERVE, ...argv], {
-    cwd: options.cwd ?? process.cwd(),
-    env: {
-      PATH: process.env.PATH ?? '',
-      // 家目錄同測試行程（`test-home.setup.ts` 換過的那個），同 `runServe` 在行程內讀到的。
-      ...(process.env.HOME !== undefined && { HOME: process.env.HOME }),
-      ...(process.env.TSX_TSCONFIG_PATH !== undefined && {
-        TSX_TSCONFIG_PATH: process.env.TSX_TSCONFIG_PATH,
-      }),
-      ...options.env,
+  const child = spawn(
+    process.execPath,
+    ['--import', import.meta.resolve('tsx'), entry.serve ?? SERVE, ...argv],
+    {
+      cwd: options.cwd ?? process.cwd(),
+      env: {
+        PATH: process.env.PATH ?? '',
+        // 家目錄同測試行程（`test-home.setup.ts` 換過的那個），同 `runServe` 在行程內讀到的。
+        ...(process.env.HOME !== undefined && { HOME: process.env.HOME }),
+        ...(process.env.TSX_TSCONFIG_PATH !== undefined && {
+          TSX_TSCONFIG_PATH: process.env.TSX_TSCONFIG_PATH,
+        }),
+        ...options.env,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
     },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  );
   const log = options.log ?? (() => undefined);
   let pending = '';
   let all = '';
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
   const listeningUrl = await new Promise<string | undefined>((resolve, reject) => {
     const timer = setTimeout(() => {
-      reject(new Error(`${String(START_WAIT_SECONDS)} 秒內沒起好：\n${all}`));
-    }, START_WAIT_SECONDS * 1000);
+      reject(new Error(`${String(waitMs / 1000)} 秒內沒起好：\n${all}`));
+    }, waitMs);
     let found: string | undefined;
     let disclosed = false;
     let quiet: NodeJS.Timeout | undefined;

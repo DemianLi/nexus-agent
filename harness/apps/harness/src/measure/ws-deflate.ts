@@ -51,6 +51,8 @@ export async function startMeasuredServe(options: {
   readonly tokenDelayMs: number;
   /** 同一條 thread 上能跑幾輪；每輪回覆相同。 */
   readonly turns?: number;
+  /** 測試用：換掉起的腳本、等網址多久。 */
+  readonly entry?: { readonly serve?: string; readonly waitMs?: number };
 }): Promise<ServeHandle> {
   const dir = await mkdtemp(join(tmpdir(), 'nexus-ws-deflate-'));
   const patch = join(dir, 'measure.patch.yml');
@@ -76,7 +78,7 @@ export async function startMeasuredServe(options: {
   const child = spawn(
     process.execPath,
     [
-      join(SRC, '..', 'lib', 'serve.js'),
+      options.entry?.serve ?? join(SRC, '..', 'lib', 'serve.js'),
       '--port',
       '0',
       '--process-model',
@@ -92,7 +94,10 @@ export async function startMeasuredServe(options: {
   );
   let output = '';
   const url = await new Promise<string>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`serve 起不來：\n${output}`)), 90_000);
+    const timer = setTimeout(
+      () => reject(new Error(`serve 起不來：\n${output}`)),
+      options.entry?.waitMs ?? 90_000,
+    );
     const read = (chunk: Buffer): void => {
       output += chunk.toString();
       const found = LISTENING_URL.exec(output);
