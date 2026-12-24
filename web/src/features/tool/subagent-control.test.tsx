@@ -1755,6 +1755,8 @@ describe('按停後暫停著的話（#4372）', () => {
     fireEvent.change(input(), { target: { value: '剛送的' } });
     fireEvent.submit(input().closest('form')!);
     view.rerender(<Harness client={client} status={IDLE} />);
+    // 受理前不畫。
+    expect(echoTexts()).toEqual([]);
     await act(async () => release());
     expect(echoTexts()).toEqual(['剛送的']);
   });
