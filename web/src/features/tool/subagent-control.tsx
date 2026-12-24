@@ -339,7 +339,7 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
   // 回聲要等受理才加，可能比「閒著、還有 N 句」晚到：停著且有暫停的話時，補收早就跑過的那幾句。正在送新的一句時不收，
   // 不然它會把最早那句暫停的擠掉。
   useEffect(() => {
-    if (paused > 0 && !busy && !canStopSubagent(state)) settle();
+    if (paused > 0 && !busy) settle();
   }, [echoCount]);
 
   const sendable = canSendToSubagent(state, control.connected);

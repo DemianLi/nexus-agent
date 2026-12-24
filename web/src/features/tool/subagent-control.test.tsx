@@ -1508,6 +1508,17 @@ describe('按停後暫停著的話（#4372）', () => {
     expect(notice()).toBe(lineFor(2));
   });
 
+  it('送話回「叫不醒」、照收線畫之後，那一行收掉', async () => {
+    const { client } = fakeClient({
+      subagentSend: vi.fn(async () => refused('subagent_not_found')),
+    });
+    render(<Harness client={client} status={IDLE} pending={{ 'bg-1': 1 }} />);
+    open();
+    fireEvent.change(input(), { target: { value: '嗨' } });
+    await act(async () => void fireEvent.submit(input().closest('form')!));
+    await waitFor(() => expect(notice()).toBe(''));
+  });
+
   it('受理回得比「閒著、還有 1 句」晚：早就跑過的那一句照樣收掉', async () => {
     const releases: (() => void)[] = [];
     const client = fakeClient({
