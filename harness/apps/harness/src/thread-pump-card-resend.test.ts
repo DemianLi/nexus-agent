@@ -65,6 +65,8 @@ async function open(options: {
   readonly workers?: Readonly<Record<string, readonly ScriptedTurn[]>>;
   readonly background?: boolean;
   readonly loop?: 'langgraph' | 'native';
+  /** native 的前景子代理要核准時也要 checkpointer。 */
+  readonly checkpointed?: boolean;
 }) {
   const gates = new Map<string, Latch>();
   const entered: string[] = [];
@@ -204,7 +206,9 @@ async function open(options: {
   const built = await createNexusAgent({
     model: new ScriptedChatModel({ turns: options.root }),
     ...(options.loop !== undefined && { agentLoop: options.loop }),
-    ...(options.loop !== 'native' && { checkpointer: new MemorySaver() }),
+    ...((options.loop !== 'native' || options.checkpointed === true) && {
+      checkpointer: new MemorySaver(),
+    }),
     plugins: [plugin],
     ...(options.background === true && { backgroundSubagents: {} }),
   });
@@ -401,6 +405,37 @@ describe('開線時補送子代理還開著的工具卡', () => {
     await until(() => shown(screen(), 'd1')[0]?.status !== 'running', 5000);
     expect(shown(screen(), 'd1')).toEqual([{ status: 'done', attribution: 'unattributed' }]);
   }, 20000);
+
+  it.each(['langgraph', 'native'] as const)(
+    '前景子代理的工具核准後，開著的頁那張卡有核准時刻（%s）',
+    async (loop) => {
+      const rig = await open({
+        loop,
+        checkpointed: true,
+        root: [delegation('a', false), { content: '根收工。' }],
+        workers: {
+          a: [
+            { content: '動手。', toolCalls: [{ name: 'danger', id: 'd1', args: {} }] },
+            { content: '做完了。' },
+          ],
+        },
+      });
+      rig.say();
+      await until(() => rig.pump.awaitingInput, 5000);
+      await rig.pump.whenIdle();
+      await rig.pump.submit({
+        kind: 'resume',
+        interruptId: rig.pump.pendings[0]!.interruptId,
+        response: { decisions: [{ type: 'approve' }] },
+      });
+      await rig.pump.whenIdle();
+      await settled(rig.first, 'd1');
+      expect(toolEntries(rig.first).find((entry) => entry.callId === 'd1')?.approvedAt).toEqual(
+        expect.any(Number),
+      );
+    },
+    20000,
+  );
 
   it('委派卡不在載入的那一頁：補送的背景卡是未歸屬，root 之後的輪收尾不把它收掉', async () => {
     const rig = await open({

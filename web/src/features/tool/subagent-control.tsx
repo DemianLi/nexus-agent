@@ -112,7 +112,6 @@ export function useSubagentControl({
   stall,
   renderEntry,
   entries,
-  subagents,
 }: {
   readonly client: WireClient;
   readonly threadId: string;
@@ -122,7 +121,6 @@ export function useSubagentControl({
   readonly stall: ConnectionStall | undefined;
   readonly renderEntry: (entry: ConversationEntry) => ReactNode;
   readonly entries: ConversationState['entries'];
-  readonly subagents: ConversationState['subagents'];
 }): SubagentControl {
   const [echoes, setEchoes] = useState<{
     readonly threadId: string;
@@ -201,30 +199,12 @@ export function useSubagentControl({
       history,
       stateOf: (runId) => (goneRuns.has(runId) ? 'closed' : subagentRunState(status, runId)),
       echoesOf: (runId) => current.get(runId) ?? NONE,
-      runningToolsOf: (runId) => {
-        const delegation = subagents[runId]?.callId;
-        return running
-          .filter((tool) =>
-            tool.by === 'run' ? tool.run === runId : tool.delegation === delegation,
-          )
-          .map((tool) => tool.id);
-      },
+      runningToolsOf: (runId) =>
+        running.filter((tool) => tool.run === runId).map((tool) => tool.id),
       send,
       interrupt,
     }),
-    [
-      connected,
-      stall,
-      renderEntry,
-      history,
-      status,
-      goneRuns,
-      current,
-      send,
-      interrupt,
-      running,
-      subagents,
-    ],
+    [connected, stall, renderEntry, history, status, goneRuns, current, send, interrupt, running],
   );
 }
 
@@ -232,22 +212,14 @@ const EMPTY: ReadonlyMap<string, readonly string[]> = new Map();
 const NONE: readonly string[] = [];
 const NO_RUNS: ReadonlySet<string> = new Set();
 
-type RunningTool = { readonly id: string } & (
-  | { readonly by: 'delegation'; readonly delegation: string }
-  | { readonly by: 'run'; readonly run: string | undefined }
-);
+type RunningTool = { readonly id: string; readonly run: string };
 
 function runningSubagentTools(entries: ConversationState['entries']): RunningTool[] {
-  return entries.flatMap<RunningTool>((entry) => {
-    if (entry.kind !== 'tool' || entry.status !== 'running') return [];
-    const { attribution } = entry;
-    const id = `${entry.id}:${String(entry.reopenedAt ?? entry.startedAt)}`;
-    if (attribution.kind === 'subagent')
-      return [{ id, by: 'delegation', delegation: attribution.callId }];
-    if (attribution.kind === 'unattributed')
-      return [{ id, by: 'run', run: attribution.namespace[0] }];
-    return [];
-  });
+  return entries.flatMap((entry) =>
+    entry.kind === 'tool' && entry.status === 'running' && entry.runId !== undefined
+      ? [{ id: `${entry.id}:${String(entry.reopenedAt ?? entry.startedAt)}`, run: entry.runId }]
+      : [],
+  );
 }
 
 function useRunningSubagentTools(entries: ConversationState['entries']): readonly RunningTool[] {

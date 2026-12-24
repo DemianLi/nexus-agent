@@ -59,7 +59,11 @@ describe('pendingAsker', () => {
         params: { ...event.params, namespace: ['tools:u0', 'tools'] },
       } as typeof event;
     };
-    const state = foldWith(earlier, () => delegated('c1', 'tools:u1', SUB_A));
+    const state = foldWith(
+      () => delegated('c0', 'tools:u0', { subagent_type: 'writer', description: '寫測試' }),
+      earlier,
+      () => delegated('c1', 'tools:u1', SUB_A),
+    );
     expect(pendingAsker(state, pendingOf(['tools:u1']))?.description).toBe('整理 README');
   });
 

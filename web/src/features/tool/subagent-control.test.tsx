@@ -113,6 +113,11 @@ const childTool = (
     name: 'researcher',
     callId: 'call-d',
   },
+  runId: string | undefined = attribution.kind === 'root'
+    ? undefined
+    : attribution.kind === 'unattributed'
+      ? attribution.namespace[0]
+      : 'bg-1',
 ): ToolEntry => ({
   kind: 'tool',
   id: `tool-${callId}`,
@@ -121,9 +126,9 @@ const childTool = (
   input: '{}',
   status,
   attribution,
+  ...(runId === undefined ? {} : { runId }),
 });
 const RUNNING_CHILD = [childTool('w1')];
-const SUBAGENTS = { 'bg-1': { name: 'researcher', callId: 'call-d' } };
 
 function Harness({
   client,
@@ -132,7 +137,6 @@ function Harness({
   stall,
   entry = delegation(BACKGROUND),
   tools = RUNNING_CHILD,
-  subagents = SUBAGENTS,
 }: {
   client: WireClient;
   status: Status;
@@ -140,7 +144,6 @@ function Harness({
   stall?: ConnectionStall;
   entry?: ToolEntry;
   tools?: readonly ToolEntry[];
-  subagents?: Readonly<Record<string, { readonly name: string; readonly callId: string }>>;
 }) {
   const control = useSubagentControl({
     client,
@@ -150,7 +153,6 @@ function Harness({
     stall,
     renderEntry: renderStub,
     entries: [entry, ...tools],
-    subagents,
   });
   return (
     <SubagentControlContext.Provider value={control}>
@@ -329,7 +331,6 @@ describe('對它說話', () => {
         stall: undefined,
         renderEntry: renderStub,
         entries: [],
-        subagents: {},
       });
       return (
         <SubagentControlContext.Provider value={control}>
@@ -784,6 +785,67 @@ describe('單獨停止', () => {
     expect(hint().textContent).toBe(text);
   });
 
+  it('同一個子代理第三次用同一編號開跑：按停那一次收完後不再說', async () => {
+    vi.useFakeTimers();
+    const { client } = fakeClient();
+    const view = render(
+      <Harness
+        client={client}
+        status={running}
+        tools={folded(['started', 1], ['finished', 2], ['started', 3])}
+      />,
+    );
+    open();
+    await stopAndWait();
+    expect(hint().textContent).toBe(HINT);
+    view.rerender(
+      <Harness
+        client={client}
+        status={running}
+        tools={folded(
+          ['started', 1],
+          ['finished', 2],
+          ['started', 3],
+          ['finished', 4],
+          ['started', 5],
+        )}
+      />,
+    );
+    expect(hint().textContent).toBe('');
+  });
+
+  describe('兩次委派同一個呼叫編號：各子代理只數自己 `runId` 的卡', () => {
+    const delegatedAs = { kind: 'subagent', name: 'researcher', callId: 'call-d' } as const;
+    const other = childTool('a1', 'running', delegatedAs, 'bg-2');
+
+    it('按停時自己沒有工具：另一個還在跑，那一行也不出現', async () => {
+      vi.useFakeTimers();
+      render(<Harness client={fakeClient().client} status={running} tools={[other]} />);
+      open();
+      await stopAndWait();
+      expect(hint().textContent).toBe('');
+    });
+
+    it('自己的工具沒收完就在；收完、新一輪在跑就不在', async () => {
+      vi.useFakeTimers();
+      const { client } = fakeClient();
+      const view = render(
+        <Harness client={client} status={running} tools={[childTool('w1'), other]} />,
+      );
+      open();
+      await stopAndWait();
+      expect(hint().textContent).toBe(HINT);
+      view.rerender(
+        <Harness
+          client={client}
+          status={running}
+          tools={[childTool('w1', 'done'), childTool('w2'), other]}
+        />,
+      );
+      expect(hint().textContent).toBe('');
+    });
+  });
+
   it('第二次按停記的是當下的卡，不沿用第一次的', async () => {
     vi.useFakeTimers();
     const { client } = fakeClient();
@@ -948,7 +1010,12 @@ describe('單獨停止', () => {
   it('別的子代理的卡不算，root 的卡也不算', async () => {
     vi.useFakeTimers();
     const others = [
-      childTool('o1', 'running', { kind: 'subagent', name: 'researcher', callId: 'call-other' }),
+      childTool(
+        'o1',
+        'running',
+        { kind: 'subagent', name: 'researcher', callId: 'call-d' },
+        'bg-2',
+      ),
       childTool('o2', 'running', { kind: 'unattributed', namespace: ['bg-2', 'tools'] }),
       childTool('o3', 'running', { kind: 'root' }),
     ];
@@ -958,43 +1025,29 @@ describe('單獨停止', () => {
     expect(hint().textContent).toBe('');
   });
 
-  it('歸屬表查不到這個子代理：別的子代理那張未歸屬的卡不算', async () => {
+  it('未歸屬的卡：別的子代理那張不算', async () => {
     vi.useFakeTimers();
     const others = [
       childTool('o2', 'running', { kind: 'unattributed', namespace: ['bg-2', 'tools'] }),
     ];
-    render(<Harness client={fakeClient().client} status={running} tools={others} subagents={{}} />);
+    render(<Harness client={fakeClient().client} status={running} tools={others} />);
     open();
     await stopAndWait();
     expect(hint().textContent).toBe('');
   });
 
-  it('委派卡在還沒載入的那一頁（歸屬表查不到）：認卡掛的那一段編號', async () => {
+  it('委派卡在還沒載入的那一頁（卡未歸屬）：照樣認 `runId`', async () => {
     vi.useFakeTimers();
     const { client } = fakeClient();
     const orphan = (status: ToolEntry['status']) => [
       childTool('w1', status, { kind: 'unattributed', namespace: ['bg-1', 'tools'] }),
     ];
-    const view = render(
-      <Harness client={client} status={running} tools={orphan('running')} subagents={{}} />,
-    );
+    const view = render(<Harness client={client} status={running} tools={orphan('running')} />);
     open();
     await stopAndWait();
     expect(hint().textContent).toBe(HINT);
-    view.rerender(
-      <Harness client={client} status={running} tools={orphan('done')} subagents={{}} />,
-    );
+    view.rerender(<Harness client={client} status={running} tools={orphan('done')} />);
     expect(hint().textContent).toBe('');
-  });
-
-  it('歸屬表晚到、認卡跟著更新', async () => {
-    vi.useFakeTimers();
-    const { client } = fakeClient();
-    const view = render(<Harness client={client} status={running} subagents={{}} />);
-    open();
-    view.rerender(<Harness client={client} status={running} />);
-    await stopAndWait();
-    expect(hint().textContent).toBe(HINT);
   });
 
   it.each([

@@ -700,6 +700,22 @@ describe('一輪收掉時還沒有結果的工具卡（#297）', () => {
       ]);
     });
 
+    it('root 下一輪的工具用了背景委派的編號：背景的卡照舊在跑', () => {
+      const state = reduceAll(emptyConversation(), [
+        ...delegate('root-1', key),
+        open('bg-1', ['bg-abc123def456', 'tools']),
+        frame('lifecycle', [], { event: 'completed', graph_name: 'root' }),
+        open('root-1', []),
+        frame('lifecycle', [], { event: 'completed', graph_name: 'root', aborted: true }),
+      ]);
+      expect(cards(state).find(([callId]) => callId === 'bg-1')).toEqual([
+        'bg-1',
+        'running',
+        undefined,
+        undefined,
+      ]);
+    });
+
     it('背景的卡先到、委派卡後收尾：歸屬補上之後一樣不收', () => {
       const state = reduceAll(emptyConversation(), [
         delegate('root-1', key)[0]!,
@@ -1853,6 +1869,17 @@ describe('工具編號被重用', () => {
       expect(card).toMatchObject({ status: 'running', startedAt: 1, reopenedAt: 3 });
     },
   );
+
+  it('第三次開跑：記的是這一次，不是第一次重開', () => {
+    const [card] = cardsOf(
+      started(1),
+      then(2, { event: 'tool-finished', message: '好' }),
+      started(3),
+      then(4, { event: 'tool-finished', message: '好' }),
+      started(5),
+    );
+    expect(card).toMatchObject({ status: 'running', startedAt: 1, reopenedAt: 5 });
+  });
 
   it('還沒落定又收到同一張的 tool-started：不記重開', () => {
     const running = cardsOf(started(1), started(2));

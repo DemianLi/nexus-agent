@@ -227,7 +227,6 @@ function EmbeddedConversation({
     stall: connectionStall(conversation),
     renderEntry: renderSubagentEntry,
     entries: conversation.state.entries,
-    subagents: conversation.state.subagents,
   });
   // 嵌入版沒有清單可切：會話引用一律只顯示。
   const sessionLinks = useMemo(() => ({ openable: () => false, open: () => {} }), []);

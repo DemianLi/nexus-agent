@@ -369,6 +369,8 @@ export interface ToolEntry {
     readonly mode: SubagentCatalogPayload['mode'];
   };
   readonly attribution: Attribution;
+  /** 子代理底下的呼叫才有：`namespace[0]`。每派一次各不相同，委派呼叫的編號可能重複。 */
+  readonly runId?: string;
   /**
    * 這次呼叫**第一次**出現在線上的時刻（`tool-started`），同 dsh 結果節點的 `callTime`。
    *
@@ -2224,7 +2226,12 @@ function attributeBackground(
 
 /** 子代理底下的卡 id 帶上 namespace 首段：供應商重用 `tool_call_id` 時，不能認到 root 或別的子代理那一張。 */
 function toolEntryId(namespace: readonly string[], callId: string): string {
-  return namespace.length > 1 ? `tool-${callId}@${String(namespace[0])}` : `tool-${callId}`;
+  const runId = subagentRunIdOf(namespace);
+  return runId === undefined ? `tool-${callId}` : `tool-${callId}@${runId}`;
+}
+
+function subagentRunIdOf(namespace: readonly string[]): string | undefined {
+  return namespace.length > 1 ? namespace[0] : undefined;
 }
 
 function reduceTool(
@@ -2234,6 +2241,7 @@ function reduceTool(
   time: number | undefined,
 ): ConversationState {
   const id = toolEntryId(namespace, data.tool_call_id);
+  const runId = subagentRunIdOf(namespace);
 
   if (data.event === 'tool-started') {
     const name = data.tool_name ?? '(未指名的工具)';
@@ -2252,6 +2260,7 @@ function reduceTool(
       input: data.input ?? '',
       status: 'running',
       attribution: attribute(state, namespace),
+      ...(runId === undefined ? {} : { runId }),
       ...timeField('startedAt', time),
     };
     // **同一個 `tool_call_id` 會來第二次**：人回答了中斷之後圖從 tools 節點重跑，基座
@@ -2411,28 +2420,16 @@ export const UNFINISHED_TOOL_CODE = 'interrupted';
  *
  * 收掉的那幾張的 {@link ToolEntry.settledAt} 是收尾那顆 `lifecycle` 的時刻，同 dsh 合成的那則用收尾邊界的 `time`。
  *
- * 背景子代理的卡不收：它不在 root 這一輪裡。
+ * 背景子代理的卡不收：它照自己的輪次跑，root 收尾不代表它停了。
  */
 function settleUnfinishedTools(
   entries: readonly ConversationEntry[],
   time: number | undefined,
 ): readonly ConversationEntry[] {
-  // 背景子代理的卡不屬於 root 這一輪：它照自己的輪次跑，root 收尾不代表它停了。認法是卡的歸屬指回一張帶背景 meta 的委派卡；
-  // 委派卡的 `tool-finished` 在 root 這一輪裡、早於 root 收尾，那時 {@link attributeBackground} 已把先到的卡補上歸屬。
-  // 委派卡沒載入時卡是「未歸屬」，認掛載那一段的背景編號前綴。
-  const background = new Set(
-    entries.flatMap((entry) =>
-      entry.kind === 'tool' && isBackgroundSubagentMeta(entry.meta) ? [entry.callId] : [],
-    ),
-  );
   return entries.map((entry) =>
     entry.kind === 'tool' &&
     (entry.status === 'running' || entry.status === 'suspended') &&
-    !(entry.attribution.kind === 'subagent' && background.has(entry.attribution.callId)) &&
-    !(
-      entry.attribution.kind === 'unattributed' &&
-      entry.attribution.namespace[0]?.startsWith(BACKGROUND_RUN_PREFIX) === true
-    )
+    entry.runId?.startsWith(BACKGROUND_RUN_PREFIX) !== true
       ? {
           ...entry,
           status: 'failed',
