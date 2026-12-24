@@ -133,6 +133,8 @@ import {
   replyDigest,
   SessionReferenceError,
   SUBAGENT_STATUS,
+  UNFINISHED_TOOL_CODE,
+  UNFINISHED_TOOL_TEXT,
 } from '@nexus/wire';
 import type {
   CustomFrameData,
@@ -773,6 +775,28 @@ function cardNamespace(address: SessionAddress): readonly string[] {
   return address.kind === 'root' ? [] : [address.runId, 'tools'];
 }
 
+interface OpenCard {
+  readonly address: SessionAddress;
+  readonly call: SessionEventMap['tool/call'];
+  readonly timestamp: number;
+}
+
+function cardStarted({ address, call, timestamp }: OpenCard) {
+  return {
+    method: 'tools' as const,
+    params: {
+      namespace: cardNamespace(address),
+      timestamp,
+      data: {
+        event: 'tool-started' as const,
+        tool_call_id: call.callId,
+        tool_name: call.name,
+        input: call.arguments,
+      },
+    },
+  };
+}
+
 /** 一次輸入在日誌上的那顆頭。**三種各自對應一個 `kind`**，見 `session-log.ts`。 */
 function turnStartOf(input: PumpInput): SessionEventMap['turn/start'] {
   switch (input.kind) {
@@ -1307,17 +1331,18 @@ export class ThreadPump {
   /** 開著的卡的工具名（呼叫 id → 名字）：圖只認畫圖工具自己的結果，別的工具（MCP）的 `artifact` 長得像圖也不畫。 */
   readonly #callNames = new Map<string, string>();
   /**
-   * 從日誌 `tool/call` 開過、還沒收的卡：callId → 它的 namespace。
+   * 從日誌 `tool/call` 開過、還沒收的卡：callId → 開在哪個會話、那次呼叫與開卡時刻。
    *
    * **活在 thread 上、不是 run 上**，理由同 {@link ThreadPump.#invalidArguments}：被核准閘門中斷的那顆，
    * `tool/call` 在第一個 run 記一次，resume 之後圍堵再進一次、再記一次。第二次不再開卡。
    */
-  readonly #openCards = new Map<string, readonly string[]>();
+  readonly #openCards = new Map<string, OpenCard>();
   /**
    * 這一輪轉發過基座 `tool-started` 的 callId：本體被呼叫到了，它那顆 `tool-finished` 會來。
    * 不在這裡的，落定時由 pump 自己收卡。
    */
   readonly #bodyStarted = new Set<string>();
+  readonly #forwardedErrors = new Set<string>();
   /** 收掉日誌的訂閱：註冊表那一層，與每一份日誌那一層。 */
   readonly #unobserveLogs: () => void;
   /**
@@ -1735,12 +1760,13 @@ export class ThreadPump {
    *
    * 沒有重播——訂閱之前發生的事這條線上看不到，接回來的方式是重開 ＋ 重抓歷史。
    *
-   * **例外有三種現況，都是歷史折不出來的「現在」**：
+   * **例外是下面幾種，都是歷史折不出來的「現在」**：
    * - 還掛著的中斷：註冊當下把它們那幾顆
    *   `input.requested` 先放進這條線的佇列。歷史折不出它們——酬載不在日誌上。**號是原本那顆的**：歷史的 frame 不帶號，從空重折的一頁收得下它，
    *   之後的即時 frame 號都比它大。答掉或收回的那一刻就從 `#pending` 拿掉，之後接上的不會再拿到。
    * - 背景子代理現況。
    * - 還沒落盤的 root 回覆，見 {@link CurrentRun.replies}。
+   * - 子代理還開著的工具卡。
    */
   subscribe(
     channels: readonly WireChannel[],
@@ -1804,6 +1830,12 @@ export class ThreadPump {
         if (first !== undefined && accepts(subscriber, first)) {
           for (const frame of frames) seed(this.#seal(frame));
         }
+      }
+      for (const [callId, card] of this.#openCards) {
+        if (subscriber.done) break;
+        if (!this.#needsResend(callId, card)) continue;
+        const frame = this.#seal(cardStarted(card));
+        if (accepts(subscriber, frame)) seed(frame);
       }
     } catch (error: unknown) {
       // 補送的某一顆序列化不了：這條線送不出完整的「現在」，收掉它（它會重連），記一行。
@@ -2331,11 +2363,15 @@ export class ThreadPump {
     // 見 `#noteVerdict`。文字就是寫進對話的那一句，模型看到的也是它。
     // 碼跟寫進日誌的那個一樣：畫面比碼判「停在提問時被停止」，不比紅字的結尾。
     for (const call of dangling) {
-      this.#closeCard(call.id, {
-        failed: true,
-        text: started(call) ? TOOL_ABORTED_TEXT : TOOL_ABORTED_BEFORE_DISPATCH_TEXT,
-        code: started(call) ? TOOL_ABORTED : TOOL_ABORTED_BEFORE_DISPATCH,
-      });
+      this.#closeCard(
+        call.id,
+        {
+          failed: true,
+          text: started(call) ? TOOL_ABORTED_TEXT : TOOL_ABORTED_BEFORE_DISPATCH_TEXT,
+          code: started(call) ? TOOL_ABORTED : TOOL_ABORTED_BEFORE_DISPATCH,
+        },
+        [],
+      );
     }
     // 看得到那張核准卡的每一條下行都要知道「不必再問了、這一輪停了」。這一顆是合成的：
     // 沒有 run，就沒有基座發的收尾 frame。
@@ -3322,6 +3358,7 @@ export class ThreadPump {
       this.#forwardedFinishes.clear();
       this.#earlyVerdicts.clear();
       this.#bodyStarted.clear();
+      this.#forwardedErrors.clear();
     }
   }
 
@@ -3525,7 +3562,7 @@ export class ThreadPump {
         this.#seal({
           method: 'tools',
           params: {
-            namespace: this.#openCards.get(callId) ?? [],
+            namespace: this.#cardNamespaceOf(callId),
             timestamp: decided.time,
             data: { event: 'tool-approved', tool_call_id: callId },
           },
@@ -3783,7 +3820,9 @@ export class ThreadPump {
   #toolData(namespace: readonly string[], data: unknown): ToolsData | undefined {
     const shaped = toolsDataOf(classifyToolData(data));
     if (shaped?.event === 'tool-finished') return this.#settleFinish(namespace, shaped);
+    if (shaped?.event === 'tool-error') this.#forwardedErrors.add(shaped.tool_call_id);
     if (shaped?.event !== 'tool-started') return shaped;
+    this.#forwardedErrors.delete(shaped.tool_call_id);
     if (this.#current !== undefined) this.#bodyStarted.add(shaped.tool_call_id);
     // 從日誌開的卡已經帶著原字串（圍堵記的就是它），折疊器對重複的 `tool-started` 也不換 `input`；
     // 這一支留給沒接日誌、只有基座 frame 的組裝。
@@ -3854,11 +3893,24 @@ export class ThreadPump {
     // 一輪收尾（root 的 `turn/end` 或 `turn/failed`，輪的 fold 都算收輪）：合併視窗裡待送的當場全送，下行看到的就是最終值。
     if (rootTurnEnd !== null) this.#projectionOut.flush();
     if (
+      rootTurnEnd !== null &&
+      this.#pending.size === 0 &&
+      !this.#queue.some((job) => job.resumes === true)
+    ) {
+      this.#dropForegroundSubagentCards();
+    }
+    if (
       event.type === 'assistant/message' &&
       entry.address.kind === 'root' &&
       this.#current !== undefined
     ) {
       markReplyLogged(this.#current, event.data.message);
+    }
+    if (
+      entry.address.kind === 'subagent' &&
+      (event.type === 'turn/end' || event.type === 'turn/failed')
+    ) {
+      this.#failUnfinishedCards(entry.address.runId);
     }
     if (event.type === 'tool/call') this.#openCard(entry.address, event.data);
     else if (event.type === 'tool/result') this.#noteVerdict(event, entry.address);
@@ -3937,28 +3989,50 @@ export class ThreadPump {
   #openCard(address: SessionAddress, call: SessionEventMap['tool/call']): void {
     this.#callNames.set(call.callId, call.name);
     if (this.#openCards.has(call.callId)) return;
-    const namespace = cardNamespace(address);
-    this.#openCards.set(call.callId, namespace);
-    this.#broadcast(
-      this.#seal({
-        method: 'tools',
-        params: {
-          namespace,
-          timestamp: Date.now(),
-          data: {
-            event: 'tool-started',
-            tool_call_id: call.callId,
-            tool_name: call.name,
-            input: call.arguments,
-          },
-        },
-      }),
+    this.#forwardedErrors.delete(call.callId);
+    const card: OpenCard = { address, call, timestamp: Date.now() };
+    this.#openCards.set(call.callId, card);
+    this.#broadcast(this.#seal(cardStarted(card)));
+  }
+
+  #needsResend(callId: string, { address }: OpenCard): boolean {
+    return (
+      address.kind !== 'root' &&
+      !this.#forwardedFinishes.has(callId) &&
+      !this.#forwardedErrors.has(callId)
     );
   }
 
-  /** 由 pump 自己收一張卡：合成一顆 `tool-finished`，掛在開卡時那個 namespace 上。 */
-  #closeCard(callId: string, verdict: ToolVerdict): void {
-    const namespace = this.#openCards.get(callId) ?? [];
+  #failUnfinishedCards(runId: string): void {
+    for (const [callId, { address }] of this.#openCards) {
+      if (address.kind === 'subagent' && address.runId === runId) {
+        this.#closeCard(callId, {
+          failed: true,
+          text: UNFINISHED_TOOL_TEXT,
+          code: UNFINISHED_TOOL_CODE,
+        });
+      }
+    }
+  }
+
+  #dropForegroundSubagentCards(): void {
+    for (const [callId, { address }] of this.#openCards) {
+      if (address.kind === 'subagent' && !isBackgroundAddress(address)) {
+        this.#openCards.delete(callId);
+      }
+    }
+  }
+
+  #cardNamespaceOf(callId: string): readonly string[] {
+    const card = this.#openCards.get(callId);
+    return card === undefined ? [] : cardNamespace(card.address);
+  }
+
+  #closeCard(
+    callId: string,
+    verdict: ToolVerdict,
+    namespace: readonly string[] = this.#cardNamespaceOf(callId),
+  ): void {
     this.#openCards.delete(callId);
     this.#broadcast(
       this.#seal({
@@ -4014,14 +4088,14 @@ export class ThreadPump {
       ...(error?.code === undefined ? {} : { code: error.code }),
     };
     if (background) {
-      this.#closeCard(callId, verdict);
+      this.#closeCard(callId, verdict, cardNamespace(address));
       return;
     }
     const forwarded = this.#forwardedFinishes.get(callId);
     if (forwarded === undefined) {
       this.#earlyVerdicts.set(callId, verdict);
       if (this.#bodyStarted.has(callId)) this.#openCards.delete(callId);
-      else this.#closeCard(callId, verdict);
+      else this.#closeCard(callId, verdict, cardNamespace(address));
       return;
     }
     this.#openCards.delete(callId);

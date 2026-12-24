@@ -32,7 +32,7 @@ import {
 import type { FormEvent } from 'react';
 import { RotateCw, Send, Square } from 'lucide-react';
 import type { ReactNode } from 'react';
-import type { ConversationEntry, WireClient } from '@nexus/wire';
+import type { ConversationEntry, ConversationState, WireClient } from '@nexus/wire';
 
 import { Surface } from '@/shared/blocks/surface';
 import { Button } from '@/components/ui/button';
@@ -82,8 +82,8 @@ export interface SubagentControl {
   stateOf(runId: string): SubagentRunState;
   /** 這條對話裡人對它說過的話（本地回聲，依序）。 */
   echoesOf(runId: string): readonly string[];
-  /** 按停之後又對它送話受理過：那句可能已排成下一輪、狀態全程跑著，分不出還在收尾或是新的一輪。 */
-  resumedOf(runId: string): boolean;
+  /** 主對話裡這個子代理還在執行中的那幾次工具呼叫，一次一個鑰匙。 */
+  runningToolsOf(runId: string): readonly string[];
   send(runId: string, text: string): Promise<SubagentSendOutcome>;
   /** 回 `undefined` 是受理；失敗回一句話。 */
   interrupt(runId: string): Promise<string | undefined>;
@@ -111,6 +111,7 @@ export function useSubagentControl({
   connected,
   stall,
   renderEntry,
+  entries,
 }: {
   readonly client: WireClient;
   readonly threadId: string;
@@ -119,6 +120,7 @@ export function useSubagentControl({
   /** 必填：漏傳的話面板在停住、被拒時又會講「連線中…」。 */
   readonly stall: ConnectionStall | undefined;
   readonly renderEntry: (entry: ConversationEntry) => ReactNode;
+  readonly entries: ConversationState['entries'];
 }): SubagentControl {
   const [echoes, setEchoes] = useState<{
     readonly threadId: string;
@@ -132,17 +134,7 @@ export function useSubagentControl({
     readonly runs: ReadonlySet<string>;
   }>({ threadId, runs: new Set() });
   const goneRuns = gone.threadId === threadId ? gone.runs : NO_RUNS;
-  const stoppedRuns = useRef(new Set<string>());
-  const [resumed, setResumed] = useState<ReadonlySet<string>>(NO_RUNS);
-  useEffect(() => {
-    if (status === null) return;
-    const over = (runId: string) => status[runId] !== 'running';
-    for (const runId of stoppedRuns.current) if (over(runId)) stoppedRuns.current.delete(runId);
-    setResumed((previous) => {
-      const next = [...previous].filter((runId) => !over(runId));
-      return next.length === previous.size ? previous : new Set(next);
-    });
-  }, [status]);
+  const running = useRunningSubagentTools(entries);
 
   const send = useCallback(
     async (runId: string, text: string): Promise<SubagentSendOutcome> => {
@@ -160,7 +152,6 @@ export function useSubagentControl({
       } catch {
         return { ok: false, message: NETWORK_FAILED };
       }
-      if (stoppedRuns.current.has(runId)) setResumed((previous) => new Set(previous).add(runId));
       setEchoes((previous) => {
         const base = previous.threadId === threadId ? previous.byRun : EMPTY;
         const next = new Map(base);
@@ -174,7 +165,6 @@ export function useSubagentControl({
 
   const interrupt = useCallback(
     async (runId: string): Promise<string | undefined> => {
-      stoppedRuns.current.add(runId);
       try {
         const result = await client.subagentInterrupt(threadId, runId);
         return result.type === 'error' ? `停止沒送出去：${result.message}` : undefined;
@@ -209,17 +199,33 @@ export function useSubagentControl({
       history,
       stateOf: (runId) => (goneRuns.has(runId) ? 'closed' : subagentRunState(status, runId)),
       echoesOf: (runId) => current.get(runId) ?? NONE,
-      resumedOf: (runId) => resumed.has(runId),
+      runningToolsOf: (runId) =>
+        running.filter((tool) => tool.run === runId).map((tool) => tool.id),
       send,
       interrupt,
     }),
-    [connected, stall, renderEntry, history, status, goneRuns, current, send, interrupt, resumed],
+    [connected, stall, renderEntry, history, status, goneRuns, current, send, interrupt, running],
   );
 }
 
 const EMPTY: ReadonlyMap<string, readonly string[]> = new Map();
 const NONE: readonly string[] = [];
 const NO_RUNS: ReadonlySet<string> = new Set();
+
+type RunningTool = { readonly id: string; readonly run: string };
+
+function runningSubagentTools(entries: ConversationState['entries']): RunningTool[] {
+  return entries.flatMap((entry) =>
+    entry.kind === 'tool' && entry.status === 'running' && entry.runId !== undefined
+      ? [{ id: `${entry.id}:${String(entry.reopenedAt ?? entry.startedAt)}`, run: entry.runId }]
+      : [],
+  );
+}
+
+function useRunningSubagentTools(entries: ConversationState['entries']): readonly RunningTool[] {
+  const key = JSON.stringify(runningSubagentTools(entries));
+  return useMemo(() => JSON.parse(key) as RunningTool[], [key]);
+}
 
 /** 委派卡標頭上的小狀態字（跑著／閒著／已收線）。沒有提供者或還不知道就不畫。 */
 export function SubagentStateLabel({ runId }: { readonly runId: string }) {
@@ -246,7 +252,11 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
   // 對閒著的送話受理之後、快照翻成跑著之前鎖住送出。
   const [waking, setWaking] = useState(false);
   const [error, setError] = useState<string>();
-  const [stopRequest, setStopRequest] = useState<{ accepted: boolean; overdue: boolean }>();
+  const [stopRequest, setStopRequest] = useState<{
+    accepted: boolean;
+    overdue: boolean;
+    runningAtStop: readonly string[];
+  }>();
   const stopping = stopRequest !== undefined && !stopRequest.overdue;
   // 冷的要接回來才受理：受理前按過停的那句不會起跑，受理後不必等它翻成跑著。
   const stoppedSinceSend = useRef(false);
@@ -312,7 +322,9 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
 
   const busy = sending || waking;
   const stopWaiting =
-    stopRequest?.accepted === true && stopRequest.overdue && !sending && !control.resumedOf(runId);
+    stopRequest?.accepted === true &&
+    stopRequest.overdue &&
+    control.runningToolsOf(runId).some((id) => stopRequest.runningAtStop.includes(id));
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const body = text.trim();
@@ -336,7 +348,11 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
     stoppedSinceSend.current = true;
     const attempt = ++stopAttempts.current;
     setWaking(false);
-    setStopRequest({ accepted: false, overdue: false });
+    setStopRequest({
+      accepted: false,
+      overdue: false,
+      runningAtStop: control.runningToolsOf(runId),
+    });
     setError(undefined);
     void control.interrupt(runId).then((failure) => {
       if (!alive.current || attempt !== stopAttempts.current) return;

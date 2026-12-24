@@ -369,6 +369,8 @@ export interface ToolEntry {
     readonly mode: SubagentCatalogPayload['mode'];
   };
   readonly attribution: Attribution;
+  /** 子代理底下的呼叫才有：`namespace[0]`。每派一次各不相同，委派呼叫的編號可能重複。 */
+  readonly runId?: string;
   /**
    * 這次呼叫**第一次**出現在線上的時刻（`tool-started`），同 dsh 結果節點的 `callTime`。
    *
@@ -377,6 +379,8 @@ export interface ToolEntry {
    * `callTime` 就是那一顆 `tool/call` 的時刻，等核准、等回答的時間算在裡面；這裡取第一顆，意思相同。
    */
   readonly startedAt?: number;
+  /** 落定之後同一個 id 又開跑的時刻；沒重開過就沒有。 */
+  readonly reopenedAt?: number;
   /**
    * 這張卡落定的時刻：最後一顆 `tool-finished`（pump 的更正幀照這一顆換掉，同 {@link ToolEntry.text}）、`tool-error`，或
    * 一輪關掉時還沒有結果、由收尾那顆 `lifecycle` 收成失敗的時刻（同 dsh 替沒結果的卡合成的那則用收尾邊界的時刻）。
@@ -1093,8 +1097,7 @@ function wireTime(timestamp: unknown): number | undefined {
     : undefined;
 }
 
-/** 有時刻才帶那一格：沒有時刻不留一個值是 `undefined` 的鍵。 */
-function timeField<K extends 'startedAt' | 'settledAt' | 'approvedAt'>(
+function timeField<K extends 'startedAt' | 'reopenedAt' | 'settledAt' | 'approvedAt'>(
   key: K,
   time: number | undefined,
 ): Partial<Record<K, number>> {
@@ -2221,13 +2224,24 @@ function attributeBackground(
   };
 }
 
+/** 子代理底下的卡 id 帶上 namespace 首段：供應商重用 `tool_call_id` 時，不能認到 root 或別的子代理那一張。 */
+function toolEntryId(namespace: readonly string[], callId: string): string {
+  const runId = subagentRunIdOf(namespace);
+  return runId === undefined ? `tool-${callId}` : `tool-${callId}@${runId}`;
+}
+
+function subagentRunIdOf(namespace: readonly string[]): string | undefined {
+  return namespace.length > 1 ? namespace[0] : undefined;
+}
+
 function reduceTool(
   state: ConversationState,
   namespace: readonly string[],
   data: ToolsData,
   time: number | undefined,
 ): ConversationState {
-  const id = `tool-${data.tool_call_id}`;
+  const id = toolEntryId(namespace, data.tool_call_id);
+  const runId = subagentRunIdOf(namespace);
 
   if (data.event === 'tool-started') {
     const name = data.tool_name ?? '(未指名的工具)';
@@ -2246,11 +2260,12 @@ function reduceTool(
       input: data.input ?? '',
       status: 'running',
       attribution: attribute(state, namespace),
+      ...(runId === undefined ? {} : { runId }),
       ...timeField('startedAt', time),
     };
     // **同一個 `tool_call_id` 會來第二次**：人回答了中斷之後圖從 tools 節點重跑，基座
     // 再發一顆 `tool-started`（實測）。無條件 append 的話，畫面上同一顆呼叫長出兩個條目
-    // ——而 `id` 是一樣的，所以連「哪一個是真的」都分不出來。第二次是**同一次呼叫的續行**，
+    // ——而 `id` 是一樣的，所以連「哪一個是真的」都分不出來。第二次是**同一次呼叫的續行**，或落定之後供應商重用了編號（記在 `reopenedAt`）；兩種都
     // 更新那一格；`error` 要一起清掉，不然中斷那段留下的字會跟著新狀態一起顯示。`text`、`meta` 同理。
     // 時刻：`startedAt` 留第一顆的，`settledAt` 拿掉——卡又在跑了（見 {@link ToolEntry.startedAt}）。
     if (state.entries.some((existing) => existing.id === id)) {
@@ -2260,8 +2275,10 @@ function reduceTool(
         entries: replace(state.entries, id, (existing) => {
           if (existing.kind !== 'tool') return existing;
           const { settledAt: _settled, ...rest } = existing;
+          const reopened = existing.status === 'done' || existing.status === 'failed';
           return {
             ...rest,
+            ...(reopened ? timeField('reopenedAt', time) : {}),
             status: 'running',
             error: undefined,
             errorCode: undefined,
@@ -2380,6 +2397,12 @@ function markMaxTokens(
   return entries;
 }
 
+const BACKGROUND_RUN_PREFIX = 'bg-';
+
+function isBackgroundRun(runId: string | undefined): boolean {
+  return runId?.startsWith(BACKGROUND_RUN_PREFIX) === true;
+}
+
 /** 一輪收掉時還沒有結果的那次呼叫，卡上的紅字。 */
 export const UNFINISHED_TOOL_TEXT = '這一輪已經結束，這次呼叫沒有結果';
 
@@ -2400,24 +2423,15 @@ export const UNFINISHED_TOOL_CODE = 'interrupted';
  * 的那一支今天沒有生產者：圍堵記了 `tool/call` 之後，`tool/result` 只有日誌寫不進去時才會缺。
  *
  * 收掉的那幾張的 {@link ToolEntry.settledAt} 是收尾那顆 `lifecycle` 的時刻，同 dsh 合成的那則用收尾邊界的 `time`。
- *
- * 背景子代理的卡不收：它不在 root 這一輪裡。
  */
 function settleUnfinishedTools(
   entries: readonly ConversationEntry[],
   time: number | undefined,
 ): readonly ConversationEntry[] {
-  // 背景子代理的卡不屬於 root 這一輪：它照自己的輪次跑，root 收尾不代表它停了。認法是卡的歸屬指回一張帶背景 meta 的委派卡；
-  // 委派卡的 `tool-finished` 在 root 這一輪裡、早於 root 收尾，那時 {@link attributeBackground} 已把先到的卡補上歸屬。
-  const background = new Set(
-    entries.flatMap((entry) =>
-      entry.kind === 'tool' && isBackgroundSubagentMeta(entry.meta) ? [entry.callId] : [],
-    ),
-  );
   return entries.map((entry) =>
     entry.kind === 'tool' &&
     (entry.status === 'running' || entry.status === 'suspended') &&
-    !(entry.attribution.kind === 'subagent' && background.has(entry.attribution.callId))
+    !isBackgroundRun(entry.runId)
       ? {
           ...entry,
           status: 'failed',
