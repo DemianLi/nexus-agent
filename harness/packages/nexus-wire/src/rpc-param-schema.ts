@@ -106,6 +106,7 @@ export const RPC_PARAM_SCHEMAS = {
     run_id: z.string(),
     text: z.string(),
     client_time_zone: z.string().optional(),
+    message_id: z.string().optional(),
   }),
   'subagent.interrupt': obj({ run_id: z.string() }),
   'subagent.list': none,

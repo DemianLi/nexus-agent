@@ -223,6 +223,7 @@ function EmbeddedConversation({
     client,
     threadId,
     status: conversation.state.subagentStatus,
+    pending: conversation.state.subagentPending,
     connected: conversation.connected,
     stall: connectionStall(conversation),
     renderEntry: renderSubagentEntry,

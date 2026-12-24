@@ -790,6 +790,8 @@ export interface ConversationState {
    * `subagent-status.ts`。它是「現在」的事，所以 {@link prependEntries} 不動它。
    */
   readonly subagentStatus: Readonly<Record<string, SubagentRunStatus>> | null;
+  /** 背景子代理暫停著還沒跑的句數，沒有的不在裡面。跟 `subagentStatus` 同一顆 frame 整份換掉。 */
+  readonly subagentPending: Readonly<Record<string, SubagentPending>>;
   /**
    * 這一輪正在等著重打（#520）：最後一顆 `llm-retry` frame 的整份，`null` ＝ 沒有。**一輪開始、一輪收尾、下一則 root 回覆開始、
    * `llm-retry-started` 到來都會清成 `null`**（後面幾條是保險，frame 掉了也不卡一行倒數）。不進歷史，重新整理之後是 `null`。
@@ -830,6 +832,7 @@ export function emptyConversation(): ConversationState {
     inboxNextStep: [],
     title: null,
     subagentStatus: null,
+    subagentPending: {},
     retry: null,
   };
 }
@@ -1330,6 +1333,15 @@ function reduceContextMeasure(state: ConversationState, payload: object): Conver
   return { ...state, contextPressure: { ...state.contextPressure, measure } };
 }
 
+/** 一個背景子代理暫停著還沒跑的話：`total` 是全部句數（正整數），`messageIds` 是其中帶了編號的。 */
+export interface SubagentPending {
+  readonly total: number;
+  readonly messageIds: readonly string[];
+}
+
+const isPendingCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value > 0;
+
 /**
  * `subagent/status` 的 `payload`：整份換掉。`items` 不是陣列就整顆不收；陣列裡形狀不對的單項略過（同編號以後到的為準）。
  */
@@ -1337,13 +1349,29 @@ function reduceSubagentStatus(state: ConversationState, payload: object): Conver
   const { items } = payload as { items?: unknown };
   if (!Array.isArray(items)) return state;
   const subagentStatus: Record<string, SubagentRunStatus> = {};
+  const subagentPending: Record<string, SubagentPending> = {};
   for (const item of items) {
-    const { runId, status } = (item ?? {}) as { runId?: unknown; status?: unknown };
+    const { runId, status, pending, pendingMessageIds } = (item ?? {}) as {
+      runId?: unknown;
+      status?: unknown;
+      pending?: unknown;
+      pendingMessageIds?: unknown;
+    };
     if (typeof runId !== 'string' || runId === '') continue;
     if (status !== 'running' && status !== 'idle') continue;
     subagentStatus[runId] = status;
+    if (isPendingCount(pending)) {
+      subagentPending[runId] = {
+        total: pending,
+        messageIds: Array.isArray(pendingMessageIds)
+          ? pendingMessageIds.filter((id): id is string => typeof id === 'string')
+          : [],
+      };
+    } else {
+      delete subagentPending[runId];
+    }
   }
-  return { ...state, subagentStatus };
+  return { ...state, subagentStatus, subagentPending };
 }
 
 /**
