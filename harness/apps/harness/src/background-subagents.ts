@@ -203,6 +203,10 @@ export interface BackgroundTurnFailure {
 export interface BackgroundSubagentStatus {
   readonly runId: string;
   readonly status: 'running' | 'idle';
+  /**
+   * 暫停著還沒跑的有幾句：排著被暫停的輪次，加上被按停、等著接回的話。只在 `idle` 時帶，是 0 就不帶。
+   */
+  readonly pending?: number;
 }
 
 /**
@@ -775,9 +779,13 @@ export class BackgroundSubagentHost {
     }
     try {
       await this.resume(runId);
+      // 先收掉這張票再投遞：投遞排進佇列就推現況，票還在的話同一句會數兩次。
+      tickets.delete(ticket);
       void this.#deliver(runId, body, ticket.stopped);
     } finally {
-      if (tickets.delete(ticket)) {
+      tickets.delete(ticket);
+      // 認得的編號沒登記進 `#waiting`，沒有東西要收。
+      if (this.#waiting.get(runId) === tickets) {
         if (tickets.size === 0) this.#waiting.delete(runId);
         this.#publishStatus();
       }
@@ -1144,25 +1152,39 @@ export class BackgroundSubagentHost {
    *
    * `running`＝有一輪正在跑，排著一輪**且沒被中斷暫停**，或有話等著把冷的接回來而沒被按停；其餘是 `idle`。跟 {@link list} 的 `running` 不同：後者
    * 只看有沒有輪次，被中斷後暫停的排著的輪次也算；這裡是給「停止這一輪」鈕與輸入框用的，暫停的不算在跑。
+   * 暫停著的句數另外放在 `pending`。
    */
   statuses(): readonly BackgroundSubagentStatus[] {
     // 重啟之前派出的、叫得醒的排在前面（它們比這個行程派的早）；叫不醒的不列，web 把缺席當收線，`subagent.send` 回找不到。
     const cold = [...this.#coldChildren]
       .filter(([, inspection]) => inspection.kind === 'resumable')
-      .map(([runId]) => ({
+      .map(([runId]) =>
+        this.#statusOf(runId, this.#hasUnstoppedWaiting(runId) ? 'running' : 'idle'),
+      );
+    const warm = [...this.#known.keys()].map((runId) =>
+      this.#statusOf(
         runId,
-        status: this.#hasUnstoppedWaiting(runId) ? ('running' as const) : ('idle' as const),
-      }));
-    const warm = [...this.#known.keys()].map((runId) => ({
-      runId,
-      status:
         this.#busy.has(runId) ||
-        this.#hasUnstoppedWaiting(runId) ||
-        (!this.#paused.has(runId) && this.#queue.some((job) => job.runId === runId))
-          ? ('running' as const)
-          : ('idle' as const),
-    }));
+          this.#hasUnstoppedWaiting(runId) ||
+          (!this.#paused.has(runId) && this.#queue.some((job) => job.runId === runId))
+          ? 'running'
+          : 'idle',
+      ),
+    );
     return [...cold, ...warm];
+  }
+
+  /**
+   * 一項現況。`idle` 時排著的輪次一定是暫停的、等接回的話一定都被按停，所以兩邊直接相加就是還沒跑的句數。
+   * 關閉之後不帶：排著的會被丟掉（{@link #dropPaused}），不會再跑。
+   */
+  #statusOf(runId: string, status: 'running' | 'idle'): BackgroundSubagentStatus {
+    const pending =
+      status === 'idle' && !this.#closed
+        ? this.#queue.filter((job) => job.runId === runId).length +
+          (this.#waiting.get(runId)?.size ?? 0)
+        : 0;
+    return { runId, status, ...(pending > 0 && { pending }) };
   }
 
   #publishStatus(): void {

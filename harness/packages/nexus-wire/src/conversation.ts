@@ -790,6 +790,8 @@ export interface ConversationState {
    * `subagent-status.ts`。它是「現在」的事，所以 {@link prependEntries} 不動它。
    */
   readonly subagentStatus: Readonly<Record<string, SubagentRunStatus>> | null;
+  /** 背景子代理暫停著還沒跑的句數：runId → 正整數，沒有的不在裡面。跟 `subagentStatus` 同一顆 frame 整份換掉。 */
+  readonly subagentPending: Readonly<Record<string, number>>;
   /**
    * 這一輪正在等著重打（#520）：最後一顆 `llm-retry` frame 的整份，`null` ＝ 沒有。**一輪開始、一輪收尾、下一則 root 回覆開始、
    * `llm-retry-started` 到來都會清成 `null`**（後面幾條是保險，frame 掉了也不卡一行倒數）。不進歷史，重新整理之後是 `null`。
@@ -830,6 +832,7 @@ export function emptyConversation(): ConversationState {
     inboxNextStep: [],
     title: null,
     subagentStatus: null,
+    subagentPending: {},
     retry: null,
   };
 }
@@ -1337,13 +1340,23 @@ function reduceSubagentStatus(state: ConversationState, payload: object): Conver
   const { items } = payload as { items?: unknown };
   if (!Array.isArray(items)) return state;
   const subagentStatus: Record<string, SubagentRunStatus> = {};
+  const subagentPending: Record<string, number> = {};
   for (const item of items) {
-    const { runId, status } = (item ?? {}) as { runId?: unknown; status?: unknown };
+    const { runId, status, pending } = (item ?? {}) as {
+      runId?: unknown;
+      status?: unknown;
+      pending?: unknown;
+    };
     if (typeof runId !== 'string' || runId === '') continue;
     if (status !== 'running' && status !== 'idle') continue;
     subagentStatus[runId] = status;
+    if (typeof pending === 'number' && Number.isInteger(pending) && pending > 0) {
+      subagentPending[runId] = pending;
+    } else {
+      delete subagentPending[runId];
+    }
   }
-  return { ...state, subagentStatus };
+  return { ...state, subagentStatus, subagentPending };
 }
 
 /**

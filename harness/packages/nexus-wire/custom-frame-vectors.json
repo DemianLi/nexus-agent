@@ -583,7 +583,8 @@
                 },
                 {
                   "runId": "bg-2",
-                  "status": "idle"
+                  "status": "idle",
+                  "pending": 2
                 }
               ]
             }

@@ -615,15 +615,17 @@ describe('接回期間按停（#4077）', () => {
     await tick();
     expect(m.statuses.at(-1)).toEqual([{ runId: 'bg-1', status: 'running' }]);
     expect(m.host.interrupt('bg-1')).toBe(true);
-    expect(m.statuses.at(-1)).toEqual([{ runId: 'bg-1', status: 'idle' }]);
+    expect(m.statuses.at(-1)).toEqual([{ runId: 'bg-1', status: 'idle', pending: 1 }]);
     expect(m.host.interrupt('bg-1')).toBe(false);
     release();
     await sent;
     await tick();
     expect(m.worker.seen).toEqual([]);
     expect(turns(m)).toBe(1);
-    expect(m.host.statuses()).toEqual([{ runId: 'bg-1', status: 'idle' }]);
-    expect(m.statuses.at(-1)).toEqual([{ runId: 'bg-1', status: 'idle' }]);
+    expect(m.host.statuses()).toEqual([{ runId: 'bg-1', status: 'idle', pending: 1 }]);
+    expect(m.statuses.at(-1)).toEqual([{ runId: 'bg-1', status: 'idle', pending: 1 }]);
+    // 接回、投遞的整串現況裡，同一句不會被數兩次。
+    expect(m.statuses.flat().filter((item) => (item.pending ?? 0) > 1)).toEqual([]);
     await m.host.control.sendFromUser('bg-1', '乙');
     await m.host.idle();
     expect(m.worker.seen).toEqual(['甲', '乙']);

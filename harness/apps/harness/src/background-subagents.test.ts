@@ -35,6 +35,7 @@ import { createNexusAgent } from './agent-factory.js';
 import {
   BackgroundSubagentError,
   BackgroundSubagentHost,
+  type BackgroundSubagentStatus,
   backgroundRefusalInfo,
   maxTurnsSettlementSummary,
   settlementSummary,
@@ -594,7 +595,7 @@ describe('載體本身（假 agent）', () => {
       expect(host.interrupt(first.runId)).toBe(false);
       await settle();
       expect(order).toEqual([]);
-      expect(host.statuses()).toEqual([{ runId: first.runId, status: 'idle' }]);
+      expect(host.statuses()).toEqual([{ runId: first.runId, status: 'idle', pending: 1 }]);
       expect(host.hasRunning()).toBe(false);
       expect(types(sessions.get({ kind: 'subagent', runId: first.runId })!)).not.toContain(
         'turn/start',
@@ -604,6 +605,73 @@ describe('載體本身（假 agent）', () => {
       expect(await resumed).toEqual({ ok: true });
       expect(order).toEqual(['A1', 'A2']);
       await host.close();
+    });
+
+    describe('暫停著的句數（#4372）', () => {
+      /** `hold` 那一輪等到被中斷（或放行）才收；收下每一顆現況。 */
+      function watched() {
+        const entered = gate();
+        const release = gate();
+        const order: string[] = [];
+        const published: (readonly BackgroundSubagentStatus[])[] = [];
+        const agent = abortable(async (text, signal) => {
+          order.push(text);
+          if (order.length === 1) {
+            entered.open();
+            await Promise.race([waitAbort(signal), release.opened]);
+          }
+        });
+        const host = new BackgroundSubagentHost({
+          sessions: new SessionRegistry('root-1'),
+          compile: () => agent,
+          onStatus: (items) => published.push(items),
+        });
+        return { host, entered, release, order, published };
+      }
+
+      it('沒領走的插話（人的、主代理的）按停後算進 pending，收完才跟 idle 一起送；再送話就照順序跑、pending 消失', async () => {
+        const { host, entered, order, published } = watched();
+        const first = host.start({ subagent: 'worker', text: 'A1' });
+        await entered.opened;
+        host.control.sendFromUser(first.runId, '人的');
+        void host.send({ runId: first.runId, message: '主代理的' });
+        host.interrupt(first.runId);
+        await first.outcome;
+        await settle();
+        expect(JSON.stringify(published.at(-1))).toBe(
+          `[{"runId":"${first.runId}","status":"idle","pending":2}]`,
+        );
+        expect(
+          published.flat().filter((item) => item.status === 'running' && 'pending' in item),
+        ).toEqual([]);
+        await host.sendFromUser({ runId: first.runId, text: '再一句' });
+        expect(order).toEqual(['A1', '人的', expect.stringContaining('主代理的'), '再一句']);
+        expect(JSON.stringify(published.at(-1))).toBe(
+          `[{"runId":"${first.runId}","status":"idle"}]`,
+        );
+        await host.close();
+      });
+
+      it('沒有暫停的話：每一顆現況只有 runId 與 status', async () => {
+        const { host, entered, release, published } = watched();
+        const first = host.start({ subagent: 'worker', text: 'A1' });
+        const next = host.submit({ runId: first.runId, subagent: 'worker', text: 'A2' });
+        await entered.opened;
+        release.open();
+        await next;
+        await settle();
+        expect(published.flat().every((item) => !('pending' in item))).toBe(true);
+        await host.close();
+      });
+
+      it('關閉時不帶：排著的會被丟掉，不會再跑', async () => {
+        const { host, entered, published } = watched();
+        const first = host.start({ subagent: 'worker', text: 'A1' });
+        void host.submit({ runId: first.runId, subagent: 'worker', text: 'A2' });
+        await entered.opened;
+        await host.close();
+        expect(published.at(-1)).toEqual([{ runId: first.runId, status: 'idle' }]);
+      });
     });
 
     it('暫停中就關閉：排著的輪次當作沒跑成交出去，close() 不會永遠等', async () => {
@@ -1304,7 +1372,7 @@ describe('載體本身（假 agent）', () => {
       expect(host.statuses()).toEqual([{ runId: first.runId, status: 'running' }]);
       hold.open();
       await first.outcome;
-      expect(host.statuses()).toEqual([{ runId: first.runId, status: 'idle' }]);
+      expect(host.statuses()).toEqual([{ runId: first.runId, status: 'idle', pending: 1 }]);
       expect(seen.at(-1)).toBe(`${first.runId}:idle`);
       // 下一次送話喚醒它。
       const wake = host.sendFromUser({ runId: first.runId, text: '喚醒' });
@@ -2468,7 +2536,7 @@ describe('結算通知（#840）', () => {
       await queuedSettled;
       await settle();
       expect(scripted).toEqual(['A1']);
-      expect(host.statuses()).toEqual([{ runId, status: 'idle' }]);
+      expect(host.statuses()).toEqual([{ runId, status: 'idle', pending: 1 }]);
       await host.submit({ runId, subagent: 'worker', text: 'A2' });
       expect(scripted).toHaveLength(3);
       expect(scripted[1]).toContain('欠著的話');
@@ -2514,7 +2582,7 @@ describe('結算通知（#840）', () => {
       await first.outcome;
       await settle();
       expect(scripted).toEqual(['A1']);
-      expect(host.statuses()).toEqual([{ runId, status: 'idle' }]);
+      expect(host.statuses()).toEqual([{ runId, status: 'idle', pending: 1 }]);
       const next = host.submit({ runId, subagent: 'worker', text: 'C' });
       expect(await queued).toEqual({ ok: true });
       expect(await next).toEqual({ ok: true });

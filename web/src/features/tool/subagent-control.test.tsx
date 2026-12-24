@@ -137,9 +137,11 @@ function Harness({
   stall,
   entry = delegation(BACKGROUND),
   tools = RUNNING_CHILD,
+  pending = {},
 }: {
   client: WireClient;
   status: Status;
+  pending?: Readonly<Record<string, number>>;
   connected?: boolean;
   stall?: ConnectionStall;
   entry?: ToolEntry;
@@ -149,6 +151,7 @@ function Harness({
     client,
     threadId: 't1',
     status,
+    pending,
     connected,
     stall,
     renderEntry: renderStub,
@@ -327,6 +330,7 @@ describe('對它說話', () => {
         client,
         threadId: 't1',
         status: { 'bg-1': 'idle', 'bg-2': 'idle' },
+        pending: {},
         connected: true,
         stall: undefined,
         renderEntry: renderStub,
@@ -1443,5 +1447,142 @@ describe('「跳到最新」浮鈕讓開這一列（#1295）', () => {
     expect(button.hasAttribute(SCROLL_BUTTON_OBSCURING)).toBe(false);
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+});
+
+describe('按停後暫停著的話（#4372）', () => {
+  const RUNNING = { 'bg-1': 'running' } as const;
+  const IDLE = { 'bg-1': 'idle' } as const;
+  const echoTexts = () =>
+    [...document.querySelectorAll('[data-subagent-echo]')].map(
+      (node) => node.querySelector('span:nth-child(2)')?.textContent,
+    );
+  const notice = () => document.querySelector('[data-subagent-pending]')?.textContent;
+  const lineFor = (count: number) => `還有 ${String(count)} 句沒跑，下次送話時會先處理`;
+  /** 歷史由測試隨時改：模擬子代理日誌長出新的人話。 */
+  function setup() {
+    const log: Event[] = [];
+    const history = vi.fn(async () => historyOf([...log]));
+    const fake = fakeClient({ subagentHistory: history });
+    return { ...fake, history, log };
+  }
+  async function say(text: string) {
+    const calls = () => document.querySelectorAll('[data-subagent-echo]').length;
+    const before = calls();
+    await waitFor(() => expect(input().disabled).toBe(false));
+    fireEvent.change(input(), { target: { value: text } });
+    await act(async () => void fireEvent.submit(input().closest('form')!));
+    await waitFor(() => expect(calls()).toBeGreaterThan(before));
+  }
+
+  it('沒有暫停的話：那一行是空的', () => {
+    render(<Harness client={fakeClient().client} status={IDLE} />);
+    open();
+    expect(notice()).toBe('');
+  });
+
+  it('停下時最後那幾句回聲留著、寫出句數；再送話跑完後那一行收掉、不重複', async () => {
+    const { client, log } = setup();
+    const view = render(<Harness client={client} status={RUNNING} />);
+    open();
+    await say('跑過的');
+    await say('暫停的');
+    log.push(...said('human', 'h1', '跑過的'));
+    view.rerender(<Harness client={client} status={IDLE} pending={{ 'bg-1': 1 }} />);
+    await waitFor(() => expect(echoTexts()).toEqual(['暫停的']));
+    expect(notice()).toBe(lineFor(1));
+
+    await say('新的');
+    view.rerender(<Harness client={client} status={RUNNING} />);
+    expect(notice()).toBe('');
+    expect(echoTexts()).toEqual(['暫停的', '新的']);
+    log.push(...said('human', 'h2', '暫停的'), ...said('human', 'h3', '新的'));
+    view.rerender(<Harness client={client} status={IDLE} />);
+    await waitFor(() => expect(entryKinds()).toEqual(['human', 'human', 'human']));
+    expect(echoTexts()).toEqual([]);
+  });
+
+  it('重新整理後（沒有回聲、歷史是空的）：那一行還在', () => {
+    render(<Harness client={fakeClient().client} status={IDLE} pending={{ 'bg-1': 2 }} />);
+    open();
+    expect(notice()).toBe(lineFor(2));
+  });
+
+  it('受理回得比「閒著、還有 1 句」晚：早就跑過的那一句照樣收掉', async () => {
+    const releases: (() => void)[] = [];
+    const client = fakeClient({
+      subagentSend: vi.fn(() => new Promise<ControlResult>((r) => releases.push(() => r(ok)))),
+    }).client;
+    const view = render(<Harness client={client} status={RUNNING} />);
+    open();
+    for (const text of ['跑過的', '暫停的']) {
+      await waitFor(() => expect(input().disabled).toBe(false));
+      fireEvent.change(input(), { target: { value: text } });
+      fireEvent.submit(input().closest('form')!);
+      if (text === '跑過的') await act(async () => releases[0]!());
+    }
+    view.rerender(<Harness client={client} status={IDLE} pending={{ 'bg-1': 1 }} />);
+    await act(async () => releases[1]!());
+    await waitFor(() => expect(echoTexts()).toEqual(['暫停的']));
+  });
+
+  it('新的一句受理了、快照還沒翻成跑著：暫停的那句不被擠掉', async () => {
+    const { client } = setup();
+    const view = render(<Harness client={client} status={RUNNING} />);
+    open();
+    await say('暫停的');
+    view.rerender(<Harness client={client} status={IDLE} pending={{ 'bg-1': 1 }} />);
+    await say('新的');
+    expect(echoTexts()).toEqual(['暫停的', '新的']);
+  });
+
+  it('暫停的那句跟跑過的同字：照樣看得到', async () => {
+    const { client, log } = setup();
+    const view = render(<Harness client={client} status={RUNNING} />);
+    open();
+    await say('繼續');
+    await say('繼續');
+    log.push(...said('human', 'h1', '繼續'));
+    view.rerender(<Harness client={client} status={IDLE} pending={{ 'bg-1': 1 }} />);
+    await waitFor(() => expect(entryKinds()).toEqual(['human']));
+    expect(echoTexts()).toEqual(['繼續']);
+  });
+
+  it('句數裡有主代理傳的：已經跑過的回聲不重複', async () => {
+    const { client, log } = setup();
+    const view = render(<Harness client={client} status={RUNNING} />);
+    open();
+    await say('跑過的');
+    log.push(...said('human', 'h1', '跑過的'));
+    view.rerender(<Harness client={client} status={IDLE} pending={{ 'bg-1': 1 }} />);
+    await waitFor(() => expect(entryKinds()).toEqual(['human']));
+    expect(echoTexts()).toEqual([]);
+    expect(notice()).toBe(lineFor(1));
+  });
+
+  it('句數歸零、中間那顆「跑著」沒畫到：回聲照樣收掉、歷史重讀', async () => {
+    const { client, history } = setup();
+    const view = render(<Harness client={client} status={RUNNING} />);
+    open();
+    await say('暫停的');
+    view.rerender(<Harness client={client} status={IDLE} pending={{ 'bg-1': 1 }} />);
+    await waitFor(() => expect(echoTexts()).toEqual(['暫停的']));
+    const reads = history.mock.calls.length;
+    view.rerender(<Harness client={client} status={IDLE} />);
+    await waitFor(() => expect(echoTexts()).toEqual([]));
+    expect(history.mock.calls.length).toBeGreaterThan(reads);
+  });
+
+  it('收合再展開：只留還暫停的那幾句', async () => {
+    const { client } = setup();
+    const view = render(<Harness client={client} status={RUNNING} />);
+    open();
+    await say('跑過的');
+    await say('暫停的');
+    view.rerender(<Harness client={client} status={IDLE} pending={{ 'bg-1': 1 }} />);
+    const toggle = within(screen.getByTestId('tool-entry')).getAllByRole('button')[0]!;
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(echoTexts()).toEqual(['暫停的']));
   });
 });

@@ -75,6 +75,23 @@ describe('subagentStatus', () => {
     ).toEqual({ 'bg-ok': 'running' });
   });
 
+  it('pending：正整數才收，跟狀態同一顆整份換掉；壞掉的只略過數量', () => {
+    const first = statusFrame({
+      items: [
+        { runId: 'bg-a', status: 'idle', pending: 2 },
+        { runId: 'bg-b', status: 'idle', pending: 0 },
+        { runId: 'bg-c', status: 'idle', pending: 1.5 },
+        { runId: 'bg-d', status: 'idle', pending: '3' },
+        { runId: 'bg-e', status: 'idle', pending: -1 },
+      ],
+    });
+    expect(fold(first).subagentPending).toEqual({ 'bg-a': 2 });
+    expect(Object.keys(fold(first).subagentStatus!)).toHaveLength(5);
+    expect(
+      fold(first, statusFrame({ items: [{ runId: 'bg-a', status: 'running' }] })).subagentPending,
+    ).toEqual({});
+  });
+
   it('往前翻頁不動它：它是現在的事', () => {
     const now = fold(statusFrame({ items: [{ runId: 'bg-a', status: 'running' }] }));
     const earlier = fold(statusFrame({ items: [{ runId: 'bg-old', status: 'idle' }] }));
