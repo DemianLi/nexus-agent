@@ -50,26 +50,24 @@ const CLIENT_VERSION: &str = "0.6.0";
 const CLIENT_CAPABILITIES_META_KEY: &str = "io.modelcontextprotocol/clientCapabilities";
 /// server 一則回應最多幾個位元組：JSON 回應是 rmcp 固定的 16 MiB，SSE 的一個事件在 [`connect`] 明寫成同一個值。
 pub const MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
-/// rmcp 超過上限時錯誤裡的字樣（JSON 的 body 與 SSE 的事件都有；它沒有公開可比對的型別，只能認字）。
 pub const TOO_LARGE: &str = "exceeded the maximum size of";
 
 /// 一代裡哪些請求的 SSE 回應超過上限。rmcp 把這種超限回成 `TransportClosed`，跟串流中途斷掉分不出來，原因只在串流吐出的錯裡。
 pub type Oversized = Arc<Mutex<HashSet<RequestId>>>;
 
-/// 委派給 `reqwest::Client`，只多做一件事：請求的 SSE 回應超限時把請求編號記進 [`Oversized`]。
 #[derive(Clone)]
-struct Watched {
+struct OversizeRecordingClient {
     http: reqwest::Client,
     oversized: Oversized,
 }
 
-struct Watch<T> {
+struct OversizeRecordingStream<T> {
     inner: Pin<Box<dyn Stream<Item = Result<T, SseError>> + Send>>,
     id: RequestId,
     oversized: Oversized,
 }
 
-impl<T> Stream for Watch<T> {
+impl<T> Stream for OversizeRecordingStream<T> {
     type Item = Result<T, SseError>;
 
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
@@ -89,7 +87,7 @@ impl<T> Stream for Watch<T> {
 }
 
 /// 兩個 `_with_max_sse_event_size` 一定要自己實作：trait 的預設會丟掉上限。
-impl StreamableHttpClient for Watched {
+impl StreamableHttpClient for OversizeRecordingClient {
     type Error = reqwest::Error;
 
     async fn post_message(
@@ -132,7 +130,7 @@ impl StreamableHttpClient for Watched {
         Ok(match (response, id) {
             (StreamableHttpPostResponse::Sse(inner, session), Some(id)) => {
                 let oversized = Arc::clone(&self.oversized);
-                let watched = Watch {
+                let watched = OversizeRecordingStream {
                     inner,
                     id,
                     oversized,
@@ -190,7 +188,6 @@ impl StreamableHttpClient for Watched {
     }
 }
 
-/// 超過 [`MAX_RESPONSE_BYTES`] 時對外的那一句。
 pub fn too_large() -> String {
     format!(
         "response exceeded the size limit of {} MiB",
@@ -213,7 +210,7 @@ pub fn describe(err: &dyn std::error::Error) -> String {
     text
 }
 
-/// 呼叫一代用的東西：rmcp 的 peer，與協商出的協定是不是新協定（[`call_meta`] 要看）。
+/// 呼叫一代用的東西：rmcp 的 peer、協商出的協定是不是新協定（[`call_meta`] 要看），與回應超限的請求編號。
 #[derive(Clone)]
 pub struct Caller {
     pub peer: Peer<RoleClient>,
@@ -409,7 +406,7 @@ async fn connect_http(
     config.max_sse_event_size = MAX_RESPONSE_BYTES;
     config.custom_headers = headers.iter().cloned().collect::<HashMap<_, _>>();
     let oversized = Oversized::default();
-    let client = Watched {
+    let client = OversizeRecordingClient {
         http: http.clone(),
         oversized: Arc::clone(&oversized),
     };
@@ -531,7 +528,6 @@ async fn fill(server: &Server, mut generation: Generation) -> Result<Generation,
     let peer = &generation.caller.peer;
     let listed = match list_all_tools(peer).await {
         Err(mut err) => {
-            // 這裡的請求一個接一個，記到任何一個編號就是這一次超限。
             let oversized = &generation.caller.oversized;
             if !oversized
                 .lock()

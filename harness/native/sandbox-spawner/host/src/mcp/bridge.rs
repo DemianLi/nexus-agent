@@ -637,8 +637,7 @@ async fn request(
             .map_err(|e| e.to_string()),
         Err(err) => {
             // 同 TS 只認 transport 關了：單次 POST 失敗（server 回錯、回應太大、連不上）rmcp 的 worker 照跑，只是這一次失敗。
-            // 一則 SSE 串流在最後的回應之前斷掉（含事件超過上限）rmcp 也回 `TransportClosed`，但 transport 還開著，所以要再看 peer；
-            // 超限與斷線靠這一代記下的請求編號分。
+            // 一則 SSE 串流在最後的回應之前斷掉（含事件超過上限）rmcp 也回 `TransportClosed`，但 transport 還開著，所以要再看 peer。
             let failed_for_size = || {
                 format!(
                     "{}: {} — this call failed; the connection stays up",

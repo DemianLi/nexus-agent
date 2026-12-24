@@ -252,7 +252,6 @@ describe.skipIf(SUPERVISOR === undefined)(
   },
 );
 
-/** 講新協定的 server：`fetch_release_note` 第一次回超過宿主 16 MiB 上限的一則結果、之後回一小段，JSON 或一個 SSE 事件。 */
 function startOversized(sse: boolean): Promise<HttpFixture> {
   let calls = 0;
   return startHttpFixture(

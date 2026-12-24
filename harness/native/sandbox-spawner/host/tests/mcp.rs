@@ -1474,7 +1474,6 @@ mod http {
             (port, log, sessions)
         }
 
-        /// 包一層的 client 要把 GET 串流與 `DELETE` 照原樣交給 `reqwest`：server 在 GET 串流上送 `ping`，客戶端要答得回來。
         #[test]
         fn 舊協定帶_session_的_server_get_串流與_delete_照原樣交出去() {
             let log: Arc<Mutex<Vec<Request>>> = Arc::default();
@@ -1874,27 +1873,23 @@ mod http {
             assert_eq!(done(&bridge, 2), Err("沒有這個綁定（1）".to_string()));
         }
 
-        /// 上限（16 MiB）。
         const MAX: usize = 16 * 1024 * 1024;
         /// SSE 一個事件的大小另外算進 `event: message` 一行、`data: ` 前綴與兩個換行，所以資料最多比上限少這麼多。
         const SSE_FRAMING: usize = "event: message\n".len() + "data: ".len() + 1;
         const TOO_LARGE_CALL: &str = "mcp-client(fake): response exceeded the size limit of 16 MiB — this call failed; the connection stays up";
         const CUT_CALL: &str = "mcp-client(fake): response stream closed before its final response";
 
-        /// 一則 JSON-RPC 回應剛好 `len` 個位元組，用 `head` 與 `tail` 之間填 `x`；`sse` 就包成一個事件。回應與填了幾個。
-        fn sized(sse: bool, head: &str, tail: &str, len: usize) -> (Response, usize) {
+        fn sized(sse: bool, head: &str, tail: &str, len: usize) -> Response {
             let pad = len - head.len() - tail.len();
             let json = format!("{head}{}{tail}", "x".repeat(pad));
-            let response = if sse {
+            if sse {
                 let body = format!("event: message\ndata: {json}\n\n");
                 Response::new(200, "text/event-stream", body)
             } else {
                 Response::new(200, "application/json", json)
-            };
-            (response, pad)
+            }
         }
 
-        /// 主體宣告得比送出的長：客戶端讀到一半斷線。
         fn cut(sse: bool) -> Response {
             let (kind, body) = if sse {
                 ("text/event-stream", "event: message\ndata: {")
@@ -1902,38 +1897,54 @@ mod http {
                 ("application/json", "{")
             };
             let mut response = Response::new(200, kind, body);
-            response
-                .headers
-                .push(("Content-Length".into(), "1000".into()));
+            response.cut_body = true;
             response
         }
 
-        /// 講新協定的假 server。`tools/call` 的 `sized` 回剛好 `arguments.bytes` 位元組的回應，`cut` 中途斷線；
-        /// `list` 有給時 `tools/list` 照它回（`Some(None)` 是中途斷線，`Some(Some(n))` 是 `n` 位元組）。
-        fn sizing(sse: bool, list: Option<Option<usize>>) -> (TlsServer, Arc<Mutex<Vec<Request>>>) {
+        #[derive(Clone, Copy)]
+        enum List {
+            Normal,
+            Cut,
+            Sized(usize),
+        }
+
+        fn sizing(sse: bool, list: List) -> (TlsServer, Arc<Mutex<Vec<Request>>>) {
             let log: Arc<Mutex<Vec<Request>>> = Arc::default();
             let mut fake = FakeMcp::with_tools(true, &["sized", "cut"]);
             fake.sse = sse;
             let inner = handler(fake, Arc::clone(&log));
+            let seen = Arc::clone(&log);
             let tls = TlsServer::start(Arc::new(move |request: &Request| {
                 let m =
                     serde_json::from_slice::<serde_json::Value>(&request.body).unwrap_or_default();
                 let id = &m["id"];
+                if request.method == "GET" {
+                    seen.lock().expect("鎖").push(request.clone());
+                    let body = format!("data: {}\n\n", "x".repeat(MAX));
+                    return Response::new(200, "text/event-stream", body);
+                }
                 match (m["method"].as_str(), m["params"]["name"].as_str(), list) {
-                    (Some("tools/list"), _, Some(None)) => cut(sse),
-                    (Some("tools/list"), _, Some(Some(bytes))) => {
+                    (Some("tools/list"), _, List::Cut) => cut(sse),
+                    (Some("tools/list"), _, List::Sized(bytes)) => {
                         let head = format!(
                             r#"{{"jsonrpc":"2.0","id":{id},"result":{{"resultType":"complete","tools":[{{"name":"a","inputSchema":{{"type":"object"}},"description":""#
                         );
-                        sized(sse, &head, r#""}]}}"#, bytes).0
+                        sized(sse, &head, r#""}]}}"#, bytes)
                     }
                     (Some("tools/call"), Some("cut"), _) => cut(sse),
+                    (Some("tools/call"), Some("resume"), _) => {
+                        let note = r#"{"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info","data":"x"}}"#;
+                        let body = format!("id: 7\nevent: message\ndata: {note}\n\ndata: {{");
+                        let mut response = Response::new(200, "text/event-stream", body);
+                        response.cut_body = true;
+                        response
+                    }
                     (Some("tools/call"), Some("sized"), _) => {
                         let head = format!(
                             r#"{{"jsonrpc":"2.0","id":{id},"result":{{"resultType":"complete","isError":false,"content":[{{"type":"text","text":""#
                         );
                         let bytes = m["params"]["arguments"]["bytes"].as_u64().unwrap_or(0);
-                        sized(sse, &head, r#""}]}}"#, bytes as usize).0
+                        sized(sse, &head, r#""}]}}"#, bytes as usize)
                     }
                     _ => inner(request),
                 }
@@ -1957,7 +1968,7 @@ mod http {
         #[test]
         fn 一則回應超過上限講太大_中途斷線照原句_剛好不超過照收_同一代照用() {
             for sse in [false, true] {
-                let (tls, log) = sizing(sse, None);
+                let (tls, log) = sizing(sse, List::Normal);
                 let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
                 bridge.send(Command::Open {
                     open: 1,
@@ -1977,7 +1988,6 @@ mod http {
                 request_sized(&bridge, 2, most + 1);
                 assert_eq!(done(&bridge, 2), Err(TOO_LARGE_CALL.into()), "sse={sse}");
 
-                // 超限的那一次過後，斷線不能沿用它的判斷。
                 call(&bridge, 3, 1, "cut");
                 let err = done(&bridge, 3).expect_err("斷線");
                 assert!(!err.contains("size limit"), "sse={sse}: {err}");
@@ -1985,7 +1995,6 @@ mod http {
                     assert_eq!(err, CUT_CALL);
                 }
 
-                // 同一條連線同時三個呼叫：各拿各的結果。
                 request_sized(&bridge, 4, most + 1);
                 call(&bridge, 5, 1, "cut");
                 request_sized(&bridge, 6, 1000);
@@ -2000,10 +2009,32 @@ mod http {
         }
 
         #[test]
+        fn 續傳串流帶上_last_event_id_那裡的超限認不出是哪次呼叫() {
+            let (tls, log) = sizing(true, List::Normal);
+            let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+            bridge.send(Command::Open {
+                open: 1,
+                server: Box::new(server(tls.port, json!({}))),
+                elicitation: false,
+            });
+            opened(&bridge, 1).expect("連得上");
+            bridge.send(Command::Request {
+                id: 1,
+                open: 1,
+                method: "tools/call".into(),
+                params: json!({ "name": "resume", "arguments": {} }),
+            });
+            assert_eq!(done(&bridge, 1), Err(CUT_CALL.into()));
+            let log = log.lock().expect("鎖");
+            let get = log.iter().find(|r| r.method == "GET").expect("續傳的 GET");
+            assert_eq!(get.header("last-event-id"), Some("7"));
+        }
+
+        #[test]
         fn 列工具的回應超過上限連不上_原因講太大_斷線不講() {
             for sse in [false, true] {
-                for (list, too_large) in [(Some(MAX + 1), true), (None, false)] {
-                    let (tls, _log) = sizing(sse, Some(list));
+                for (list, too_large) in [(List::Sized(MAX + 1), true), (List::Cut, false)] {
+                    let (tls, _log) = sizing(sse, list);
                     let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
                     let extra = json!({ "reconnect": { "enabled": false } });
                     bridge.send(Command::Open {
