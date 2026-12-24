@@ -1,6 +1,6 @@
 /**
  * - 所有對話共用這一個葉子，組合行程只綁一次 thread，標籤是 {@link SERVE_THREAD_LABEL}；會話日誌照每次 `log_open` 拿到的編號分開寫。
- * - **一對起好之後 serve 才開始聽**（`ServeCompositionMode.beforeListen`）：網址印出來時橋已經接上。一對起不來，或 serve 交出之前橋就斷了，是啟動失敗。
+ * - **一對起好之後 serve 才開始聽**（`ServeCompositionMode.beforeListen`）：網址印出來時橋已經接上。
  * - 收尾先收 serve（thread 的最後幾筆日誌還要經組合行程寫），再收一對。一對在自己的行程組，終端的 Ctrl-C 只打到 serve。
  * - 收一對時同時關兩支的 stdin；宿主照縮短的梯度（{@link SERVE_MCP_STOP_GRACE_MS}）收完 MCP server 才結束。
  *   `/readyz` 時間窗、等一對、強制收那一步的上限（{@link SERVE_DRAIN_BUDGET_MS}、{@link SERVE_PAIR_STOP_MS} 與 {@link SERVE_HOST_STOP_MS} 取大的、`MCP_COLLECT_MS`）
@@ -105,11 +105,10 @@ export async function startServeComposition(
   const start = input.start ?? startCliPair;
   let pair: Awaited<ReturnType<typeof startCliPair>> | undefined;
   let running: RunningServe | undefined;
-  // serve 交出之前橋斷了的退出碼：那時沒有東西可結束，判成啟動失敗。
-  let lost: number | undefined;
+  let bridgeLostCode: number | undefined;
   const failIfLost = (): void => {
-    if (lost === undefined) return;
-    throw new Error(`組合行程的橋在 serve 起好之前就斷了（代碼 ${String(lost)}）`);
+    if (bridgeLostCode === undefined) return;
+    throw new Error(`組合行程的橋在 serve 起好之前就斷了（代碼 ${String(bridgeLostCode)}）`);
   };
 
   const beforeListen: ServeCompositionMode['beforeListen'] = async ({ tree, warn }) => {
@@ -128,7 +127,7 @@ export async function startServeComposition(
         log: warn,
         exit: async (code) => {
           if (running === undefined) {
-            lost ??= code;
+            bridgeLostCode ??= code;
             return;
           }
           running.warn(`[組合行程] 橋斷了，serve 結束（${String(code)}）`);
@@ -154,9 +153,8 @@ export async function startServeComposition(
     failIfLost();
   };
 
-  let served: RunningServe | undefined;
   try {
-    served = await runServe({
+    running = await runServe({
       argv,
       env,
       cwd,
@@ -166,23 +164,21 @@ export async function startServeComposition(
         beforeListen,
       },
     });
-    if (served !== undefined && lost !== undefined) {
-      await served.close({ drain: false }).catch(() => undefined);
+    if (running !== undefined && bridgeLostCode !== undefined) {
+      await running.close({ drain: false }).catch(() => undefined);
       failIfLost();
     }
   } catch (error) {
     await pair?.close();
     throw error;
   }
-  // `--help`：回呼沒跑過，沒有一對要收。
-  if (served === undefined) return undefined;
-  running = served;
-  const handed = served;
+  if (running === undefined) return undefined;
+  const served = running;
   return {
-    ...handed,
+    ...served,
     close: async (options) => {
       try {
-        await handed.close(options);
+        await served.close(options);
       } finally {
         await pair?.close();
       }

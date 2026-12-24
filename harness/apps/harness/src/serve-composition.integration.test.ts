@@ -71,7 +71,6 @@ interface StartOptions {
   /** serve 自己當組長（模擬終端的前景行程組），送給「整組」的訊號才不會打到 vitest。 */
   readonly groupLeader?: boolean;
   readonly path?: string;
-  /** 省略就挑一個空的。 */
   readonly port?: number;
 }
 
@@ -125,7 +124,6 @@ async function start(
   return { child, home, dir, tmp, log: () => log, exited };
 }
 
-/** 包在組合行程外面的 shell 腳本。 */
 function script(dir: string, lines: readonly string[]): string {
   const wrapper = join(dir, 'composition-wrapper.sh');
   writeFileSync(wrapper, ['#!/bin/sh', ...lines, ''].join('\n'));

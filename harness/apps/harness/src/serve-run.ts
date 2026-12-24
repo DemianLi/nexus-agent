@@ -2050,7 +2050,7 @@ async function startServer(
       requestedOwner?: ThreadOwner,
     ) => {
       // **橋接上之前不組對話**：這時 `v2` 的列不推進內核、也不判掉（`LeafTree.awaitingKernel`），組出來的會靜默少掉它們。
-      // 啟動時讀清單與試組不走這裡。
+      //
       if (tree.awaitingKernel) {
         throw new Error('組合行程的橋還沒接上，現在不能建對話');
       }

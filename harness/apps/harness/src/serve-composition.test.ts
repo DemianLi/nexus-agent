@@ -36,7 +36,6 @@ async function tempDir(): Promise<string> {
   return dir;
 }
 
-/** 一個由測試自己放行的 promise。 */
 function gate(): { readonly promise: Promise<void>; readonly open: () => void } {
   let open = (): void => {};
   const promise = new Promise<void>((resolve) => {
@@ -45,7 +44,6 @@ function gate(): { readonly promise: Promise<void>; readonly open: () => void } 
   return { promise, open };
 }
 
-/** 那個埠現在有沒有人在聽。 */
 function listening(port: number): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = connect(port, '127.0.0.1');
@@ -56,7 +54,6 @@ function listening(port: number): Promise<boolean> {
     socket.once('error', () => resolve(false));
   });
 }
-
 
 describe('compositionBinary', () => {
   const supervisorBinary = join('/opt', 'nexus', 'native', 'nexus-supervisor');
@@ -183,7 +180,6 @@ describe('composition 模式：一對起好之後才開始聽（#4369）', () =>
     await expect(serve.run()).rejects.toBe(failure);
     expect(serve.lines.join('\n')).not.toContain(LISTENING);
     expect(await listening(serve.port)).toBe(false);
-    // 同一個 home 再起得來，代表鎖放掉了。
     const again = await runServe({
       argv: ['--port', String(serve.port)],
       cwd: serve.home,
@@ -228,7 +224,6 @@ describe('startServeComposition：一對與 serve 的先後（#4369）', () => {
     vi.restoreAllMocks();
   });
 
-  /** 假的一對：`whileStarting` 拿到葉子的 `exit`，模擬橋在某個時點斷掉。 */
   async function composition(
     whileStarting: (bridgeLost: CliPairOptions['exit']) => unknown = () => {},
     port?: number,
