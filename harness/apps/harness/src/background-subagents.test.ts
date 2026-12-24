@@ -667,8 +667,9 @@ describe('載體本身（假 agent）', () => {
       it('關閉時不帶：排著的會被丟掉，不會再跑', async () => {
         const { host, entered, published } = watched();
         const first = host.start({ subagent: 'worker', text: 'A1' });
-        void host.submit({ runId: first.runId, subagent: 'worker', text: 'A2' });
         await entered.opened;
+        // 插話在收尾時才退回佇列，那時已經關了：這是唯一會留到關閉後那一顆現況的排隊。
+        host.control.sendFromUser(first.runId, 'A2');
         await host.close();
         expect(published.at(-1)).toEqual([{ runId: first.runId, status: 'idle' }]);
       });

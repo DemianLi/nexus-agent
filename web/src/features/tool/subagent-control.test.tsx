@@ -1479,6 +1479,7 @@ describe('按停後暫停著的話（#4372）', () => {
     render(<Harness client={fakeClient().client} status={IDLE} />);
     open();
     expect(notice()).toBe('');
+    expect(document.querySelector('[data-subagent-pending]')?.classList).toContain('sr-only');
   });
 
   it('停下時最後那幾句回聲留著、寫出句數；再送話跑完後那一行收掉、不重複', async () => {
@@ -1506,6 +1507,8 @@ describe('按停後暫停著的話（#4372）', () => {
     render(<Harness client={fakeClient().client} status={IDLE} pending={{ 'bg-1': 2 }} />);
     open();
     expect(notice()).toBe(lineFor(2));
+    // 有句數時是看得到的那一行，不只唸給報讀器。
+    expect(document.querySelector('[data-subagent-pending]')?.classList).not.toContain('sr-only');
   });
 
   it('送話回「叫不醒」、照收線畫之後，那一行收掉', async () => {
@@ -1611,5 +1614,19 @@ describe('按停後暫停著的話（#4372）', () => {
     fireEvent.click(toggle);
     fireEvent.click(toggle);
     await waitFor(() => expect(echoTexts()).toEqual(['暫停的']));
+  });
+
+  it('跑著時收合再展開：歷史讀回來之後，還沒寫進日誌的回聲照樣在', async () => {
+    const { client, history } = setup();
+    render(<Harness client={client} status={RUNNING} />);
+    open();
+    await say('還沒領走');
+    const toggle = within(screen.getByTestId('tool-entry')).getAllByRole('button')[0]!;
+    fireEvent.click(toggle);
+    const reads = history.mock.calls.length;
+    fireEvent.click(toggle);
+    await waitFor(() => expect(history.mock.calls.length).toBeGreaterThan(reads));
+    await act(async () => {});
+    expect(echoTexts()).toEqual(['還沒領走']);
   });
 });

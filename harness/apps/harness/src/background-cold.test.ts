@@ -673,6 +673,24 @@ describe('接回期間按停（#4077）', () => {
     await m.host.close();
   });
 
+  it('兩句都在接回中被按停：接回、投遞的每一顆現況都是兩句', async () => {
+    const m = make(['bg-1'], [fixture('bg-1')]);
+    const release = holdResume(m);
+    const first = m.host.control.sendFromUser('bg-1', '甲');
+    const second = m.host.control.sendFromUser('bg-1', '乙');
+    await tick();
+    m.host.interrupt('bg-1');
+    const from = m.statuses.length - 1;
+    release();
+    await Promise.all([first, second]);
+    await tick();
+    for (const items of m.statuses.slice(from)) {
+      expect(items).toEqual([{ runId: 'bg-1', status: 'idle', pending: 2 }]);
+    }
+    expect(m.host.statuses()).toEqual([{ runId: 'bg-1', status: 'idle', pending: 2 }]);
+    await m.host.close();
+  });
+
   it('模型那一向（sendWhenAwake）一樣停得住', async () => {
     const m = make(['bg-1'], [fixture('bg-1')]);
     const release = holdResume(m);
