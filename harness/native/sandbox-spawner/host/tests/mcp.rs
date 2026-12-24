@@ -1511,8 +1511,10 @@ mod http {
             bridge.send(Command::Shutdown);
             wait_for(&bridge, |o| *o == Outcome::Closed);
             let log = log.lock().expect("鎖");
-            for method in ["GET", "DELETE"] {
-                let request = log.iter().find(|r| r.method == method).expect(method);
+            let answer = log.iter().find(|r| answered(r)).expect("ping 的回答");
+            let get = log.iter().find(|r| r.method == "GET").expect("GET");
+            let delete = log.iter().find(|r| r.method == "DELETE").expect("DELETE");
+            for request in [answer, get, delete] {
                 assert_eq!(request.header("mcp-session-id"), Some("fake-session-1"));
                 assert_eq!(request.header("authorization"), Some("Bearer s3cret-token"));
             }
