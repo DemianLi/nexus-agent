@@ -1,10 +1,17 @@
 import { readFileSync } from 'node:fs';
+import { mkdtemp } from 'node:fs/promises';
+import { connect, createServer } from 'node:net';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { describe, expect, it } from 'vitest';
+import { createWireClient } from '@nexus/wire';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createCliPairLinks, MCP_COLLECT_MS } from './cli-composition.js';
+import type { CliPairOptions, startCliPair } from './cli-composition.js';
+import { fetchWithCookie, loginToServe } from './fixtures.js';
+import { freePort } from './free-port.fixture.js';
 import { PROCESS_SHUTDOWN_TIMEOUT_MS } from './process-shutdown.js';
 import {
   compositionBinary,
@@ -13,9 +20,43 @@ import {
   SERVE_HOST_STOP_MS,
   SERVE_MCP_STOP_GRACE_MS,
   SERVE_PAIR_STOP_MS,
+  startServeComposition,
 } from './serve-composition.js';
-import { runServe } from './serve-run.js';
+import { parseServeArgs, runServe } from './serve-run.js';
+import type { ServeCompositionMode } from './serve-run.js';
 import { opsEndpointsConfigSchema } from './settings/ops-endpoints.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
+const LISTENING = 'nexus-agent 在 http://';
+
+async function tempDir(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'nexus-serve-pair-'));
+  temps.trackTemp(dir);
+  return dir;
+}
+
+/** 一個由測試自己放行的 promise。 */
+function gate(): { readonly promise: Promise<void>; readonly open: () => void } {
+  let open = (): void => {};
+  const promise = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { promise, open };
+}
+
+/** 那個埠現在有沒有人在聽。 */
+function listening(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = connect(port, '127.0.0.1');
+    socket.once('connect', () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once('error', () => resolve(false));
+  });
+}
+
 
 describe('compositionBinary', () => {
   const supervisorBinary = join('/opt', 'nexus', 'native', 'nexus-supervisor');
@@ -44,7 +85,7 @@ describe('compositionBinary', () => {
 
 describe('runServe 的模式', () => {
   it('composition 跟 front 或 conversation 一起給就拋', async () => {
-    const composition = { hostBridge: {} as never };
+    const composition = { hostBridge: {} as never, beforeListen: async () => {} };
     await expect(runServe({ argv: [], composition, front: {} as never })).rejects.toThrow(
       'front、conversation 與 composition 只能給一個',
     );
@@ -95,5 +136,184 @@ describe('macOS 原生 serve 收尾的預算（#3958）', () => {
         )?.[1],
       );
     expect(millis('KILL_WAIT') + 2 * millis('POLL')).toBe(HOST_LADDER_TAIL_MS);
+  });
+});
+
+describe('composition 模式：一對起好之後才開始聽（#4369）', () => {
+  async function options(beforeListen: ServeCompositionMode['beforeListen']) {
+    const dir = await tempDir();
+    const port = await freePort();
+    const lines: string[] = [];
+    return {
+      port,
+      lines,
+      home: dir,
+      run: () =>
+        runServe({
+          argv: ['--port', String(port)],
+          cwd: dir,
+          env: { HOME: dir, NEXUS_AGENT_HOME: dir },
+          log: (line) => lines.push(line),
+          composition: { hostBridge: {} as never, beforeListen },
+        }),
+    };
+  }
+
+  it('beforeListen 回來之前沒在聽、沒印網址；回來之後兩樣都有', async () => {
+    const entered = gate();
+    const release = gate();
+    const serve = await options(async () => {
+      entered.open();
+      await release.promise;
+    });
+    const starting = serve.run();
+    await entered.promise;
+    expect(await listening(serve.port)).toBe(false);
+    expect(serve.lines.join('\n')).not.toContain(LISTENING);
+    release.open();
+    const running = await starting;
+    expect(serve.lines.join('\n')).toContain(LISTENING);
+    expect(await listening(serve.port)).toBe(true);
+    await running?.close({ drain: false });
+  });
+
+  it('beforeListen 拋錯：啟動失敗拋原本那個錯、沒在聽、home 鎖放掉', async () => {
+    const failure = new Error('一對起不來');
+    const serve = await options(() => Promise.reject(failure));
+    await expect(serve.run()).rejects.toBe(failure);
+    expect(serve.lines.join('\n')).not.toContain(LISTENING);
+    expect(await listening(serve.port)).toBe(false);
+    // 同一個 home 再起得來，代表鎖放掉了。
+    const again = await runServe({
+      argv: ['--port', String(serve.port)],
+      cwd: serve.home,
+      env: { HOME: serve.home, NEXUS_AGENT_HOME: serve.home },
+      log: () => {},
+    });
+    await again?.close({ drain: false });
+  });
+
+  it('橋沒接上就開對話：明確拒絕，不組出少掉 v2 列的對話', async () => {
+    const serve = await options(async () => {});
+    const running = await serve.run();
+    try {
+      const cookie = await loginToServe({ url: running!.url, home: serve.home });
+      const client = createWireClient({ baseUrl: running!.url, fetch: fetchWithCookie(cookie) });
+      expect(await client.runStart('thread-early', '你好')).toMatchObject({ type: 'error' });
+      expect(serve.lines.join('\n')).toContain('組合行程的橋還沒接上');
+    } finally {
+      await running?.close({ drain: false });
+    }
+  });
+});
+
+describe('startServeComposition：一對與 serve 的先後（#4369）', () => {
+  const added: (() => void)[] = [];
+
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const emitter: NodeJS.EventEmitter = process;
+    for (const event of ['SIGHUP', 'exit']) {
+      const before = emitter.listeners(event);
+      added.push(() => {
+        for (const listener of emitter.listeners(event)) {
+          if (!before.includes(listener)) emitter.off(event, listener as () => void);
+        }
+      });
+    }
+  });
+
+  afterEach(() => {
+    for (const restore of added.splice(0)) restore();
+    vi.restoreAllMocks();
+  });
+
+  /** 假的一對：`whileStarting` 拿到葉子的 `exit`，模擬橋在某個時點斷掉。 */
+  async function composition(
+    whileStarting: (bridgeLost: CliPairOptions['exit']) => unknown = () => {},
+    port?: number,
+  ) {
+    const dir = await tempDir();
+    const listenOn = port ?? (await freePort());
+    const argv = ['--port', String(listenOn)];
+    const close = vi.fn(async () => {});
+    const exit = vi.fn();
+    let bridgeLost: CliPairOptions['exit'] | undefined;
+    const start: typeof startCliPair = async (pair) => {
+      bridgeLost = pair.exit;
+      await whileStarting(pair.exit);
+      return { close, kill: () => false, sessionLog: undefined, hostBridge: {} as never };
+    };
+    return {
+      port: listenOn,
+      close,
+      exit,
+      bridgeLost: (code: number) => bridgeLost!(code),
+      run: () =>
+        startServeComposition({
+          argv,
+          invocation: parseServeArgs(argv),
+          launch: { mode: 'composition' },
+          env: { HOME: dir, NEXUS_AGENT_HOME: dir },
+          cwd: dir,
+          exit,
+          start,
+        }),
+    };
+  }
+
+  it('橋在一對起好之前就斷：啟動失敗、不聽、收一對，不叫 exit', async () => {
+    const serve = await composition((lost) => lost(70));
+    await expect(serve.run()).rejects.toThrow('代碼 70');
+    expect(serve.close).toHaveBeenCalledOnce();
+    expect(serve.exit).not.toHaveBeenCalled();
+    expect(await listening(serve.port)).toBe(false);
+  });
+
+  it('橋在一對起好之後、serve 交出之前斷：啟動失敗、listener 關掉、收一對，不叫 exit', async () => {
+    const serve = await composition((lost) => {
+      setImmediate(() => void lost(70));
+    });
+    await expect(serve.run()).rejects.toThrow('代碼 70');
+    expect(serve.close).toHaveBeenCalledOnce();
+    expect(serve.exit).not.toHaveBeenCalled();
+    expect(await listening(serve.port)).toBe(false);
+  });
+
+  it('serve 交出之後橋才斷：收 serve 之後叫 exit', async () => {
+    const serve = await composition();
+    const running = await serve.run();
+    expect(await listening(serve.port)).toBe(true);
+    await serve.bridgeLost(71);
+    expect(serve.exit).toHaveBeenCalledWith(71);
+    expect(await listening(serve.port)).toBe(false);
+    await running?.close({ drain: false }).catch(() => undefined);
+  });
+
+  it('serve 起不來（埠被佔）：收一對，訊息不怪組合行程', async () => {
+    const holder = createServer();
+    await new Promise<void>((resolve) => holder.listen(0, '127.0.0.1', resolve));
+    const address = holder.address();
+    if (address === null || typeof address === 'string') throw new Error('拿不到埠');
+    try {
+      const serve = await composition(undefined, address.port);
+      const error = await serve.run().then(
+        () => undefined,
+        (reason: NodeJS.ErrnoException) => reason,
+      );
+      expect(error?.code).toBe('EADDRINUSE');
+      expect(error?.message).not.toContain('nexus-composition');
+      expect(serve.close).toHaveBeenCalledOnce();
+    } finally {
+      await new Promise((resolve) => holder.close(resolve));
+    }
+  });
+
+  it('正常收尾：收完 serve 收一對', async () => {
+    const serve = await composition();
+    const running = await serve.run();
+    expect(serve.close).not.toHaveBeenCalled();
+    await running?.close({ drain: false });
+    expect(serve.close).toHaveBeenCalledOnce();
   });
 });

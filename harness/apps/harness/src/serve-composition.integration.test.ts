@@ -1,7 +1,7 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
-import { connect } from 'node:net';
+import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -71,6 +71,8 @@ interface StartOptions {
   /** serve 自己當組長（模擬終端的前景行程組），送給「整組」的訊號才不會打到 vitest。 */
   readonly groupLeader?: boolean;
   readonly path?: string;
+  /** 省略就挑一個空的。 */
+  readonly port?: number;
 }
 
 async function start(
@@ -94,7 +96,7 @@ async function start(
   await mkdir(home, { recursive: true, mode: 0o700 });
   const tmp = await mkdtemp(join(tmpdir(), 'ns-'));
   temps.trackTemp(tmp);
-  const port = await freePort();
+  const port = options.port ?? (await freePort());
   const child = spawn(
     process.execPath,
     ['--import', TSX, FIXTURE, '--port', String(port), '--patch', patch, ...serveArgs],
@@ -350,7 +352,7 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
     let marker = '';
     const started = await start([], COMPOSITION, {
       turns: [
-        { content: '', toolCalls: [{ name: 'echo', args: { text: '甲' } }] },
+        { content: '', toolCalls: [{ name: 'echo', args: { message: '甲' } }] },
         { content: '收工' },
       ],
       extraRows: '- id: echo\n  disabled: false\n',
@@ -367,6 +369,39 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
         .filter((entry) => entry.kind === 'tool')
         .map((entry) => [entry.name, entry.status]),
     ).toEqual([['echo', 'done']]);
+  }, 180_000);
+
+  it('組合行程起到一半死掉：以 1 結束、沒印過網址，宿主與暫存目錄不留（#4369）', async () => {
+    let marker = '';
+    const started = await start([], COMPOSITION, {
+      wrap: (dir) => {
+        marker = join(dir, 'composition-started');
+        return script(dir, [`: > '${marker}'`, '/bin/sleep 1', 'exit 3']);
+      },
+    });
+    expect(await started.exited).toBe(1);
+    expect(existsSync(marker)).toBe(true);
+    expect(started.log()).not.toMatch(LISTENING_URL);
+    // 宿主的命令列帶著這個暫存目錄；serve 已經結束，不能照父行程找。
+    expect(pidsOf(started.tmp)).toEqual([]);
+    expect(readdirSync(started.tmp).filter((name) => name.startsWith('nxc-'))).toEqual([]);
+  }, 180_000);
+
+  it('埠被佔：以 1 結束，訊息不怪組合行程，起好的一對收掉（#4369）', async () => {
+    const holder = createServer();
+    await new Promise<void>((resolve) => holder.listen(0, '127.0.0.1', resolve));
+    const address = holder.address();
+    if (address === null || typeof address === 'string') throw new Error('拿不到埠');
+    try {
+      const started = await start([], COMPOSITION, { port: address.port });
+      expect(await started.exited).toBe(1);
+      expect(started.log()).toContain('EADDRINUSE');
+      expect(started.log()).not.toContain('要 nexus-composition 與 nexus-host');
+      expect(pidsOf(started.tmp)).toEqual([]);
+      expect(readdirSync(started.tmp).filter((name) => name.startsWith('nxc-'))).toEqual([]);
+    } finally {
+      await new Promise((resolve) => holder.close(resolve));
+    }
   }, 180_000);
 
   it('SIGTERM 收尾連一對一起收：結束時組合行程與宿主都不在，一對的暫存目錄清掉', async () => {
