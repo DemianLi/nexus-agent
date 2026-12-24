@@ -10,7 +10,7 @@
  *
  * ## 金鑰
  *
- * serve 是子行程，`cwd` 是 `--serve-cwd`（金鑰在那一層的 `.env`，由 serve 自己讀）。量測行程（呼叫 {@link startEmbedServe} 的那一支）環境裡的 `*_API_KEY` 不傳給子行程，
+ * serve 是子行程（經看守程式 `serve-leash.mjs` 起），`cwd` 是 `--serve-cwd`（金鑰在那一層的 `.env`，由 serve 自己讀）。量測行程（呼叫 {@link startEmbedServe} 的那一支）環境裡的 `*_API_KEY` 不傳給子行程，
  * 也不讀、不印；serve 印出的網址帶登入用的 token，只在記憶體裡用，不寫進輸出。
  *
  * 離線驗量具：`--upstream` 指本機的假端點，`--fake-key` 給子行程一把假的 key（上游不是 127.0.0.1 就拒絕這個旗標）。
@@ -104,7 +104,7 @@ export interface EmbedServe {
 }
 
 /**
- * 起一個 `--live` 的 serve，home 與工作區都是 `/var/tmp` 底下新的暫存目錄，這裡不清。回傳的 `child` 由呼叫方收掉。
+ * 起一個 `--live` 的 serve，home 與工作區都是 `/var/tmp` 底下新的暫存目錄，這裡不清。回傳的 `child`（看守程式）由呼叫方收掉。
  * serve 還沒印出網址就結束、{@link START_WAIT_MS} 內沒印出網址，或登入失敗時，收掉 serve 再 reject。
  *
  * @param extraRows - 接在 patch 後面的列（YAML 文字，每列以換行結尾）。

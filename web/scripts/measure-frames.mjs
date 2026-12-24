@@ -472,7 +472,9 @@ async function startServe(root, llmPort) {
     'single',
   ];
   // 經看守程式起：這支腳本被殺，serve 也收掉。`--import` 給絕對網址，裸名照 cwd 解析。
-  const tsx = pathToFileURL(createRequire(resolvePath(HARNESS_DIR, 'package.json')).resolve('tsx')).href;
+  const tsx = pathToFileURL(
+    createRequire(resolvePath(HARNESS_DIR, 'package.json')).resolve('tsx'),
+  ).href;
   const proc = spawn(process.execPath, [LEASH, '--import', tsx, ...args], {
     cwd: HARNESS_DIR,
     env,

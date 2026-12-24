@@ -116,7 +116,7 @@ describe('啟動失敗', () => {
   it('等網址逾時：拋出時 serve 已經不在', async () => {
     const serve = fake();
     await expect(
-      startE2eServe(TURNS, '', undefined, { ...serve.entry, startTimeoutMs: 5_000 }),
+      startE2eServe(TURNS, '', undefined, { ...serve.entry, startTimeoutMs: 8_000 }),
     ).rejects.toThrow();
     expect(alive(await serve.pid())).toBe(false);
   }, 30_000);

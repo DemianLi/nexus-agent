@@ -17,7 +17,7 @@ import { startPerThread } from './serve-under-test.fixture.js';
 import { spawnServe, stopServe } from './spawn-serve.js';
 
 const fakes = useFakes();
-const WAIT_MS = 4_000;
+const WAIT_MS = 8_000;
 const TEST_MS = 30_000;
 const callers: ChildProcess[] = [];
 
