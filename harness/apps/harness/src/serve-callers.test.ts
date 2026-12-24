@@ -58,6 +58,23 @@ describe('stopServe', () => {
   );
 });
 
+describe('stopServe：看守程式是被訊號結束的', () => {
+  it(
+    '再收一次立刻回來',
+    async () => {
+      const serve = fakes.fake();
+      const leash = spawnServe([serve.script], { cwd: serve.dir, env: {} });
+      await serve.pid();
+      const exited = new Promise((resolve) => leash.once('exit', resolve));
+      leash.kill('SIGKILL');
+      await exited;
+      await stopServe(leash);
+      expect(leash.signalCode).toBe('SIGKILL');
+    },
+    TEST_MS,
+  );
+});
+
 describe('startMeasuredServe', () => {
   const options = { compression: false, replyChars: 10, tokenDelayMs: 0 };
 
