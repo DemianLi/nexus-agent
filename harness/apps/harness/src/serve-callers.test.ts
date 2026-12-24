@@ -41,6 +41,24 @@ describe('startPerThreadFrom', () => {
     },
     TEST_MS,
   );
+
+  it(
+    '起好了：回傳網址，serve 活著；close 之後不在',
+    async () => {
+      vi.stubEnv('NEXUS_SUPERVISOR_BIN', '/nonexistent/nexus-supervisor');
+      const serve = fakes.fake(`console.log('nexus-agent 在 http://127.0.0.1:1/\\n探針：假');`);
+      const server = await startPerThreadFrom(
+        { argv: ['--port', '0'] },
+        { serve: serve.script, waitMs: TEST_MS },
+      );
+      expect(server!.url).toBe('http://127.0.0.1:1');
+      expect(isAlive(await serve.pid())).toBe(true);
+      await server!.close();
+      expect(isAlive(await serve.pid())).toBe(false);
+      vi.unstubAllEnvs();
+    },
+    TEST_MS,
+  );
 });
 
 describe('stopServe', () => {
@@ -121,8 +139,12 @@ describe('startMeasuredServeFrom', () => {
 });
 
 describe('startEmbedServeFrom', () => {
-  /** 起在假 serve 上；`/var/tmp` 底下的 home 與工作區由這裡清掉。 */
-  async function failsAndStops(body: string, waitMs: number): Promise<void> {
+  /** 起在假 serve 上跑 `use`；`/var/tmp` 底下的 home 與工作區由這裡清掉。 */
+  async function onFake(
+    body: string,
+    waitMs: number,
+    use: (started: ReturnType<typeof startEmbedServeFrom>, pid: () => Promise<number>) => unknown,
+  ): Promise<void> {
     const serve = fakes.fake(`
       import { writeFileSync } from 'node:fs';
       writeFileSync('argv.json', JSON.stringify([process.env.NEXUS_AGENT_HOME, process.argv]));
@@ -137,10 +159,8 @@ describe('startEmbedServeFrom', () => {
       timeoutMs: 1_000,
     };
     try {
-      await expect(
-        startEmbedServeFrom({ serve: serve.script, waitMs }, options, options.upstream, ''),
-      ).rejects.toThrow();
-      expect(isAlive(await serve.pid())).toBe(false);
+      const entry = { serve: serve.script, waitMs };
+      await use(startEmbedServeFrom(entry, options, options.upstream, ''), serve.pid);
     } finally {
       const [home, argv] = JSON.parse(readFileSync(join(serve.dir, 'argv.json'), 'utf8')) as [
         string,
@@ -151,9 +171,26 @@ describe('startEmbedServeFrom', () => {
     }
   }
 
+  const failsAndStops = (body: string, waitMs: number): Promise<void> =>
+    onFake(body, waitMs, async (started, pid) => {
+      await expect(started).rejects.toThrow();
+      expect(isAlive(await pid())).toBe(false);
+    });
+
   it('等網址逾時：拋出時 serve 已經不在', () => failsAndStops('', WAIT_MS), TEST_MS);
 
   it('登入失敗：拋出時 serve 已經不在', () => failsAndStops(listening(500), TEST_MS), TEST_MS);
+
+  it(
+    '起好了：回傳時 serve 活著',
+    () =>
+      onFake(listening(200), TEST_MS, async (started, pid) => {
+        const { child } = await started;
+        expect(isAlive(await pid())).toBe(true);
+        await stopServe(child);
+      }),
+    TEST_MS,
+  );
 });
 
 describe('spawnServe：呼叫端不在了', () => {

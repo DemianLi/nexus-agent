@@ -279,7 +279,7 @@ export async function startE2eServeFrom(
     const leash = spawn(process.execPath, [LEASH, '--import', TSX_LOADER, ...next.args], {
       cwd: dir,
       env: {
-        PATH: process.env.PATH ?? '',
+        PATH: process.env.PATH,
         HOME: home,
         NEXUS_AGENT_HOME: harnessHome,
         TSX_TSCONFIG_PATH: TSCONFIG,

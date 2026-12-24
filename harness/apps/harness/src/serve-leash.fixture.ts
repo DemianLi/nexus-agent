@@ -32,8 +32,11 @@ export function useFakes() {
 
   afterEach(async () => {
     for (const file of pidFiles.splice(0)) {
-      const pid = await readPidFile(file, 100).catch(() => undefined);
-      if (pid !== undefined) signalPid(pid, 'SIGKILL');
+      // 沒寫出 pid 的就是沒起來。
+      await readPidFile(file, 100).then(
+        (pid) => signalPid(pid, 'SIGKILL'),
+        () => false,
+      );
     }
   });
 
