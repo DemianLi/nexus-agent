@@ -44,6 +44,7 @@ import {
 } from './resume-guards.js';
 import {
   LEGACY_TWO_FILE_FORMAT_VERSION,
+  orphanLogsUnder,
   rewriteSessionHeader,
   sessionEventsOf,
   sessionHeaderOf,
@@ -295,6 +296,7 @@ describe('往原檔續寫', () => {
     expect(rewritten.header).toEqual({ ...header, version: SESSION_LOG_FORMAT_VERSION });
     // 沒有另開目錄：續接不是把舊的抄進新的。
     expect(await readdir(logs)).toHaveLength(1);
+    expect(await orphanLogsUnder(logs)).toEqual([]);
   });
 });
 
