@@ -86,6 +86,17 @@ export function signalPid(pid: number, signal: NodeJS.Signals): boolean {
 }
 
 /**
+ * 寫進假執行檔的一行程式：每 0.5 秒看一次 `pid`，它不在了就結束自己；計時器同時讓行程掛著。
+ *
+ * 給刻意活過父行程、又忽略 SIGTERM 的假執行檔用：平常靠測試的 `afterEach` 收，但 vitest 主行程被 `SIGKILL` 時
+ * worker 直接結束、`afterEach` 不跑。`pid` 傳 worker 的 `process.pid`。
+ */
+export function exitWhenGoneSource(pid: number): string {
+  assertSignalablePid(pid);
+  return `setInterval(() => { try { process.kill(${String(pid)}, 0); } catch { process.exit(1); } }, 500);`;
+}
+
+/**
  * **不經 shell**：`sh -c "pgrep … || true"` 在 Linux 的 dash 上不會 exec，shell 自己的命令列也含記號，
  * 會多數到一個。`pgrep` 沒有任何命中時以 1 結束。
  */

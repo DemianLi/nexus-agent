@@ -10,7 +10,6 @@
  * `session-checkpoint-policy.test.ts`，那裡是確定性的；這一檔量的是整條路接起來之後的結果。
  */
 
-import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { mkdtemp, readdir, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
@@ -19,12 +18,15 @@ import { fileURLToPath } from 'node:url';
 import type { ConversationEntry, WireClient } from '@nexus/wire';
 import { emptyConversation, reduceAll } from '@nexus/wire';
 import type { SessionEvent } from '@nexus/core';
+import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { foldTurn, serveClient } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { EXIT_PROBE, ownExitCode } from './serve-exit-probe.fixture.js';
 import { sessionEventsOf } from './session-files.fixture.js';
+import { servePid, spawnServe, stopServe } from './spawn-serve.js';
 
 const serveEntry = fileURLToPath(new URL('./serve.ts', import.meta.url));
 const harnessDir = fileURLToPath(new URL('../', import.meta.url));
@@ -33,9 +35,7 @@ let child: ChildProcess | undefined;
 let restarted: RunningServe | undefined;
 
 afterEach(async () => {
-  if (child !== undefined && child.exitCode === null && child.signalCode === null) {
-    child.kill('SIGKILL');
-  }
+  if (child !== undefined) await stopServe(child);
   child = undefined;
   await restarted?.close();
   restarted = undefined;
@@ -45,7 +45,8 @@ interface ServeProcess {
   readonly url: string;
   readonly home: string;
   readonly exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
-  readonly process: ChildProcess;
+  /** serve 本身的 pid（不是看守程式的）：訊號送給它。 */
+  readonly pid: number;
   /** 到目前為止收到的 stderr。 */
   stderr(): string;
 }
@@ -59,9 +60,10 @@ async function startServe(
   const home = process.env[HARNESS_HOME_ENV];
   expect(home).toBeDefined();
   expect(home).not.toBe(join(homedir(), '.nexus-agent'));
-  const spawned = spawn(
-    process.execPath,
+  const spawned = spawnServe(
     [
+      '--import',
+      EXIT_PROBE,
       '--import',
       'tsx',
       serveEntry,
@@ -73,11 +75,13 @@ async function startServe(
       root,
       ...(extra.args ?? []),
     ],
-    { cwd: harnessDir, env: { ...process.env, ...extra.env }, stdio: ['ignore', 'pipe', 'pipe'] },
+    { cwd: harnessDir, env: { ...process.env, ...extra.env } },
   );
   child = spawned;
+  const pid = servePid(spawned);
   const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((settle) => {
-    spawned.once('exit', (code, signal) => void settle({ code, signal }));
+    // `close`：stderr 收完了才回，結束碼那一行才讀得到。
+    spawned.once('close', (code, signal) => void settle({ code, signal }));
   });
   let stderr = '';
   spawned.stderr.setEncoding('utf8');
@@ -100,7 +104,7 @@ async function startServe(
     url: new URL(listeningUrl).origin,
     home: home!,
     exited,
-    process: spawned,
+    pid: await pid,
     stderr: () => stderr,
   };
 }
@@ -129,9 +133,10 @@ describe('serve 收到 SIGINT', () => {
     const server = await startServe(root);
     await say(await serveClient(server), 'alpha', '把這句話回聲一次。');
     // 就緒的那一刻立刻送：這時候整輪多半還沒被窗口寫下去。
-    server.process.kill('SIGINT');
+    signalPid(server.pid, 'SIGINT');
 
     expect(await server.exited).toEqual({ code: 130, signal: null });
+    expect(ownExitCode(server.stderr())).toBe(130);
     const events = await threadLog(root, 'alpha');
     expect(events.map((event) => event.seq)).toEqual(events.map((_, index) => index));
     // 人送出的話先進送出佇列：第一顆是送進來的那一顆，緊接著開跑。
@@ -161,12 +166,13 @@ describe('serve 收到 SIGINT', () => {
     const root = await mkdtemp(join(tmpdir(), 'nexus-serve-shutdown-'));
     const server = await startServe(root);
     await say(await serveClient(server), 'beta', '把這句話回聲一次。');
-    server.process.kill('SIGINT');
+    signalPid(server.pid, 'SIGINT');
     // 連送兩次會被合成一次（標準訊號不排隊），隔一點再送第二次。
     await new Promise((resolve) => setTimeout(resolve, 5));
-    server.process.kill('SIGINT');
+    signalPid(server.pid, 'SIGINT');
 
     expect(await server.exited).toEqual({ code: 130, signal: null });
+    expect(ownExitCode(server.stderr())).toBe(130);
     // 第二次可能早於排空、也可能晚於，兩種順序下這一句都要成立：那句話在模型被叫之前就被
     // 檢查點寫下去了。沒有檢查點時這裡會偶發地連檔案都沒有（實測 4 次 1 次）。有送出佇列，
     // 它在送進來的當下就落在第一顆 `inbox/spliced` 裡，比開跑的 `turn/start` 還早；就算只來得及寫下這一顆，
@@ -224,7 +230,7 @@ describe('serve 遇到未處理的例外（#1501）', () => {
   it('正對照：SIGTERM 之後以 0 結束，探針的收尾記號存在', async () => {
     const { server, marker, arm } = await startProbedServe();
     await writeFile(arm, '');
-    server.process.kill('SIGTERM');
+    signalPid(server.pid, 'SIGTERM');
 
     expect(await server.exited).toEqual({ code: 0, signal: null });
     expect(await exists(marker)).toBe(true);

@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { exitWithParentArgv } from './exit-with-parent.fixture.js';
 import { lockFileExclusive, spawnerFlock } from './kernel-file-lock.js';
 import { lockWithFdCopy } from './test-flock.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
@@ -58,6 +59,7 @@ describe.skipIf(BINARY === undefined)('真的 spawner', () => {
     const holder = spawn(
       process.execPath,
       [
+        ...exitWithParentArgv(),
         '--import',
         'tsx',
         fileURLToPath(new URL('./kernel-file-lock-holder.fixture.ts', import.meta.url)),
