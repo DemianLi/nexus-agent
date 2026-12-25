@@ -102,9 +102,11 @@ export function ScrollThumbGrip({ viewport }: { viewport: RefObject<HTMLElement 
     /** 把手不在捲動區裡，滾輪要轉過去：`@shadcn/react` 與往前翻都聽捲動區的 `wheel`。 */
     const wheel = (event: WheelEvent) => {
       if (event.ctrlKey) return;
-      event.preventDefault();
       event.stopPropagation();
       view.dispatchEvent(new WheelEvent('wheel', event));
+      // Shift 滾輪是橫向的，對話區沒得橫捲：交還瀏覽器，跟在軌道上一樣。
+      if (event.shiftKey) return;
+      event.preventDefault();
       const unit = WHEEL_UNIT[event.deltaMode] ?? view.clientHeight;
       view.scrollBy({ top: event.deltaY * unit, behavior: 'instant' });
     };
@@ -128,6 +130,8 @@ export function ScrollThumbGrip({ viewport }: { viewport: RefObject<HTMLElement 
     view.addEventListener('pointerdown', yieldTo(true), { signal });
     window.addEventListener('pointerup', yieldTo(false), { signal, capture: true });
     window.addEventListener('pointercancel', yieldTo(false), { signal, capture: true });
+    // 右鍵選單開著時放開的事件給了選單，頁面收不到 `pointerup`：選單一開就回來。
+    window.addEventListener('contextmenu', yieldTo(false), { signal, capture: true });
     view.addEventListener('scroll', update, { signal, passive: true });
     const observer =
       typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(resized);

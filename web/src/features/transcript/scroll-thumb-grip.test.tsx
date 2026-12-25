@@ -364,6 +364,11 @@ describe('其他操作', () => {
     expect(outside).toHaveBeenCalledTimes(3);
     expect(roll({ deltaY: 30, ctrlKey: true })).toBe(false);
     expect(heard).toHaveBeenCalledTimes(3);
+    const before = view.scrollTop;
+    expect(roll({ deltaY: 30, shiftKey: true })).toBe(false);
+    expect(view.scrollTop).toBe(before);
+    expect(heard).toHaveBeenCalledTimes(4);
+    expect(outside).toHaveBeenCalledTimes(5);
     document.body.removeEventListener('wheel', outside);
   });
 
@@ -388,6 +393,14 @@ describe('其他操作', () => {
     }
   });
 
+  it('右鍵選單開著時收不到放開：選單一開把手就回來', () => {
+    const { grip } = mount();
+    view.dispatchEvent(pointer('pointerdown', 50, { button: 2, buttons: 2 }));
+    expect(grip.style.pointerEvents).toBe('none');
+    view.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
+    expect(grip.style.pointerEvents).toBe('');
+  });
+
   it('卸下就停聽', () => {
     const listen = [Element.prototype, window].map((each) => vi.spyOn(each, 'addEventListener'));
     const { unmount } = mount();
@@ -395,7 +408,7 @@ describe('其他操作', () => {
       .flatMap((spy) => spy.mock.calls)
       .map(([, , options]) => options)
       .filter((options) => typeof options === 'object' && options.signal !== undefined);
-    expect(ours).toHaveLength(9);
+    expect(ours).toHaveLength(10);
     unmount();
     for (const options of ours) expect(options).toHaveProperty('signal.aborted', true);
   });
