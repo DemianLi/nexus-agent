@@ -122,6 +122,36 @@ describe('形狀不對的 data 不拋（讀盤只驗過信封）', () => {
     ).toEqual([]);
   });
 
+  const nullCall = { type: 'tool/call', data: { callId: null } };
+  const nullResult = (error?: { code: string }) => ({
+    type: 'tool/result',
+    data: { callId: null, isError: error !== undefined, ...(error && { error }) },
+  });
+  const rulesOf = (...events: { type: string; data: unknown }[]) =>
+    violationsOf(events).map((v) => v.rule);
+
+  it('兩顆 null 呼叫掛著：本體回的結果分不出是哪一顆，配不到', () => {
+    expect(rulesOf(turnStart, nullCall, nullCall, nullResult())).toEqual([
+      'tool-result-without-call',
+    ]);
+  });
+
+  it.each(['TOOL_OUTCOME_UNKNOWN', 'TOOL_NOT_STARTED'])(
+    '兩顆 null 呼叫掛著：續接補寫的 %s 配得上',
+    (code) => {
+      expect(rulesOf(turnStart, nullCall, nullCall, nullResult({ code }))).toEqual([]);
+    },
+  );
+
+  it('null 呼叫一顆一顆來：各配各的', () => {
+    expect(rulesOf(turnStart, nullCall, nullResult(), nullCall, nullResult())).toEqual([]);
+  });
+
+  it('resume 那一輪重記的同一顆 null 呼叫只算一次', () => {
+    const end = { type: 'turn/end', data: {} };
+    expect(rulesOf(turnStart, nullCall, end, turnStart, nullCall, nullResult())).toEqual([]);
+  });
+
   it.each([[{ a: 1 }], [[1]], [undefined]])('callId 是 %j：不配對', (id) => {
     expect(rules(id, id)).toEqual(['tool-result-without-call']);
   });

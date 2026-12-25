@@ -1325,6 +1325,91 @@ describe('供應商回的工具呼叫 id 不是字串', () => {
     expect(seen).toEqual([...WIRE_IDS, ...RAW_IDS.map(() => null)]);
   });
 
+  const NULL_CALLS = [rawCall(null, 0), rawCall(null, 1)];
+  // 第一段明給 `null`；後面的段有 `null` 也有遲到的 id。
+  const NULL_STREAM = streamOf(
+    chunk({ role: 'assistant', content: null, tool_calls: NULL_CALLS }),
+    chunk({
+      tool_calls: [
+        { index: 0, id: null, function: { arguments: '{}' } },
+        { index: 1, id: 'late', function: { arguments: '{}' } },
+      ],
+    }),
+    chunk({}, 'tool_calls'),
+    DONE,
+  );
+  const NULL_COMPLETION = jsonOf(200, {
+    id: 'c1',
+    object: 'chat.completion',
+    created: 0,
+    model: 'fake',
+    choices: [
+      {
+        index: 0,
+        finish_reason: 'tool_calls',
+        message: {
+          role: 'assistant',
+          content: '',
+          tool_calls: NULL_CALLS.map((call) => ({
+            ...call,
+            function: { name: 'ls', arguments: '{}' },
+          })),
+        },
+      },
+    ],
+  });
+
+  for (const entry of entries) {
+    it(`${entry.name}：整顆呼叫明給 null 的，每顆配一個不同的字串`, async () => {
+      script = entry.name === '非串流' ? NULL_COMPLETION : NULL_STREAM;
+      const reply = await entry.reply(new BaseChatOpenAI(liveFields()));
+      const ids = reply.tool_calls!.map((call) => call.id);
+      expect(ids).toEqual([
+        expect.stringMatching(/^call_[0-9a-f-]{36}$/),
+        expect.stringMatching(/^call_[0-9a-f-]{36}$/),
+      ]);
+      expect(ids[0]).not.toBe(ids[1]);
+    });
+  }
+
+  it('沒有 id 欄位的呼叫不配 id', async () => {
+    script = streamOf(
+      chunk({
+        role: 'assistant',
+        content: null,
+        tool_calls: [{ index: 0, type: 'function', function: { name: 'ls', arguments: '{}' } }],
+      }),
+      chunk({}, 'tool_calls'),
+      DONE,
+    );
+    const seen: unknown[] = [];
+    for await (const part of new BaseChatOpenAI(liveFields()).streamChunks({
+      messages: [new HumanMessage('列目錄')],
+    })) {
+      for (const call of part.choices?.[0]?.delta?.tool_calls ?? []) seen.push(call.id);
+    }
+    expect(seen).toEqual([undefined]);
+  });
+
+  it('只有一邊是 null 的照原樣，兩邊都是 null 的那一組才換', () => {
+    const ai = (): AIMessage =>
+      new AIMessage({
+        content: '',
+        tool_calls: [{ name: 'ls', args: {}, id: null as never }],
+      });
+    const result = (id: unknown): ToolMessage =>
+      new ToolMessage({ content: '好', tool_call_id: id as string });
+    const sent = toCompletionsMessages(
+      [ai(), result(''), ai(), result(null), new HumanMessage('嗨'), ai()],
+      'fake',
+    ) as { tool_calls?: { id: unknown }[]; tool_call_id?: unknown }[];
+    expect(
+      sent.map((param) =>
+        param.tool_calls === undefined ? param.tool_call_id : param.tool_calls[0]?.id,
+      ),
+    ).toEqual([null, '', 'null', 'null', undefined, null]);
+  });
+
   it('沒給 id 的那一輪：請求裡呼叫那一側照原樣', () => {
     const [ai, result] = toCompletionsMessages(
       [
