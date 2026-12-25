@@ -257,7 +257,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
   **成功結果的 `artifact`**：不送模型的附帶資料，落在那則 `ToolMessage` 的 `artifact`、跟著日誌落盤；省略與 `[]` 是兩種值。
 - **工具接縫 2.6.1：`tools/execute` 交回結果的內容形狀**（`@nexus/tools`，#2416）。監聽者交回改過的 `message` 結果時：給了新的 `blocks`（跟工具本體那則造出的視圖不是同一個參照）就照 `blocks`；
   `blocks` 還是那一份（`{ ...view, … }` 一路展開帶過去的也算）時，形狀照本體回的那則——`content` 沒換就沿用原本的內容，換了就照原本是字串或陣列給新的文字，
-  陣列裡的圖之類的非文字塊這時不留，要留就自己給新的 `blocks`。修補號：介面不變，消費者的範圍不用改。
+  陣列裡的圖之類的非文字塊這時不留，要留就自己給新的 `blocks`。這時換上的 `content` 要是字串（省略也算換了），不是就拋 `TypeError`。修補號：介面不變，消費者的範圍不用改。
 - **工具接縫 2.9.0：`shape`、`command` 視圖的內容與行為改變**（`@nexus/tools`，#2575；升級指南 [`tools-contract-2-9`](upgrade-guide/v0.6.0/tools-contract-2-9/guide.md)）。
   `@nexus/tools` 自己的型別不變，改的是 `@nexus/core` 的工具事件契約（`tools/execute`、`tools/post-execute`、`tools/result`），經 `registry.events.on` 登記的監聽者看得到；
   `ToolThread.on('tools/execute', …)`（2.7.0）拿到的是不透明的 `ToolExecuteOutcome`，只有時刻改變。要用新欄位的消費者宣告 `^2.9.0`，不用的不必改範圍；受行為改變影響的見下面。
@@ -279,7 +279,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
     - 內層 core 監聽者換掉結果或短路時（先讀後改的拒絕、輸出校驗、`task` 撞限），交回完整的結果：`blocks` 是 `content` 那一格 `text`、`shape` 是 `text`，帶 `fresh: true`。
     - 這份 `blocks` 由 `content` 導出，生產者認的是參照：原樣交回或只換 `content`（`{ ...result, content }`），模型收到字串；給新的 `blocks`，連複製一份（`[...result.blocks]`）也算，模型收到陣列。
     - 代價：外側監聽者複製一份 `blocks` 就會把字串變成陣列；要保持字串就別複製，改 `content`。
-    - 例外：檔案工具失敗時補 `Error: ` 前綴、`grep`／`glob` 接上略過路徑的提示，這兩處只改 `content`，`blocks` 仍是工具本體那一份，兩者的文字對不上（#2584 追蹤）；要讀這兩種結果的文字，讀 `content`。
+    - 檔案工具失敗時補 `Error: ` 前綴、`grep`／`glob` 接上略過路徑的提示，只改文字、不帶 `fresh`：`blocks` 同樣是改過的 `content` 那一格 `text`，`shape` 照本體。原樣交回或只換 `content`，落地形狀照本體回的那則（字串或一個文字塊的陣列）；給新的 `blocks`（含複製一份）照給的落成陣列。
 - **工具接縫 2.10.0：`exec.interrupt` 多一種寫明的拒絕**（`@nexus/tools`，#2358）。
   - **新增的匯出**（向後相容）：`HumanInputUnavailable`（錯誤類別，`name` 是 `'HumanInputUnavailable'`）與 `isHumanInputUnavailable(error)`（看 `name` 認，不靠 `instanceof HumanInputUnavailable`，跨套件副本也認得）。
   - **什麼時候丟**：`--agent-loop native` 下這裡沒有人可以回答時——`invoke`／`stream`（帶不帶 thread 都是）、沒帶 thread 的 `streamEvents`，或前景子代理那一層——`exec.interrupt` 以 `HumanInputUnavailable` 拒絕，不問人。
