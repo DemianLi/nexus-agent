@@ -1115,6 +1115,69 @@ describe('SBOM（#1545 步驟 4、驗收 6）', () => {
     expect(sbomProblems(root)).toEqual([]);
   });
 
+  // 根 → debug；`supports-color` 是 pnpm 補的選用 peer：debug 的 manifest 沒寫，只記在閉包 lockfile 的 `packages:`，
+  // `supports-color` 連在 debug 旁邊。
+  const installPnpmAddedPeer = (): string => {
+    const debug = install('debug@2.6.9_supports-color@7.2.0', {
+      name: 'debug',
+      version: '2.6.9',
+      license: 'MIT',
+    });
+    const color = install('supports-color@7.2.0', {
+      name: 'supports-color',
+      version: '7.2.0',
+      license: 'MIT',
+    });
+    link(
+      join(root, 'node_modules/.pnpm/debug@2.6.9_supports-color@7.2.0/node_modules/supports-color'),
+      color,
+    );
+    link(join(root, 'node_modules/debug'), debug);
+    writeFileSync(
+      join(root, 'package.json'),
+      JSON.stringify({
+        name: '@nexus/harness',
+        version: '1.0.0',
+        dependencies: { a: '1.0.0', debug: '2.6.9', '@nexus/core': 'workspace:*' },
+      }),
+    );
+    const peerLockfile = [
+      lockfile.trimEnd(),
+      '  debug@2.6.9:',
+      `    resolution: {integrity: ${sri('debug')}}`,
+      '    peerDependencies:',
+      "      supports-color: '*'",
+      "      not-installed: '*'",
+      '  supports-color@7.2.0:',
+      `    resolution: {integrity: ${sri('color')}}`,
+      '',
+    ].join('\n');
+    writeFileSync(join(root, 'node_modules/.pnpm/lock.yaml'), peerLockfile);
+    return peerLockfile;
+  };
+
+  it('pnpm 補的選用 peer（只記在閉包 lockfile、manifest 沒寫）也收，沒裝的那個略過', () => {
+    installPnpmAddedPeer();
+    const bom = buildSbom(root, { firstPartyLicense: 'MIT' });
+    expect(bom.components.map((entry) => entry.purl)).toEqual([
+      'pkg:npm/%40nexus/core@0.0.0',
+      'pkg:npm/a@1.0.0',
+      'pkg:npm/debug@2.6.9',
+      'pkg:npm/native-linux@2.0.0',
+      'pkg:npm/supports-color@7.2.0',
+    ]);
+    writeFileSync(join(root, SBOM_FILE), renderSbom(bom));
+    expect(sbomProblems(root)).toEqual([]);
+  });
+
+  it('裝進閉包、manifest 與 lockfile 都走不到的套件：產生器不收，sbomProblems 照樣報', () => {
+    installPnpmAddedPeer();
+    const stray = install('stray@1.0.0', { name: 'stray', version: '1.0.0', license: 'MIT' });
+    link(join(root, 'node_modules/.pnpm/a@1.0.0/node_modules/stray'), stray);
+    writeFileSync(join(root, SBOM_FILE), renderSbom(buildSbom(root, { firstPartyLicense: 'MIT' })));
+    expect(sbomProblems(root)).toEqual(['SBOM 漏了閉包裡的 stray@1.0.0']);
+  });
+
   it('閉包的授權：寬鬆的、OFL 字型、sharp 的 libvips（LGPL）不報；其他非寬鬆的要報', () => {
     const entry = (name: string, license: string) => {
       const slash = name.startsWith('@') ? name.indexOf('/') : -1;
