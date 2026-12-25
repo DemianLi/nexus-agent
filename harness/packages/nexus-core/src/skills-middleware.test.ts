@@ -94,7 +94,6 @@ describe('同一個中介層上並行的兩次掃描（子代理的兩次 `task`
       backend,
       sources: ['/skills/'],
     }) as unknown as { beforeAgent: Hook; wrapModelCall: Wrap };
-    /** 開始一次 invoke 的 `beforeAgent`，停在讀檔那一步才交回。 */
     const start = async () => {
       const before = backend.held.length;
       const done = middleware.beforeAgent({}, {});

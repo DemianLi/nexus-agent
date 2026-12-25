@@ -37,10 +37,10 @@
  * 該藏的目錄不在 `ls` 裡。
  * - **代價**：每次掃描多一層解析與一份快照的記憶體；碰 backend 的次數不變（基座讀的是快照，不再讀 inner）。基座看到的是
  *   掃描當時那一份，掃完之後才改的檔案，跟今天一樣要等下一次掃描。
- * - **不完整就這一次不發、下一次 invoke 重掃**：掃描遇到「不存在」以外的讀檔或列目錄錯誤，這一次一份技能都不給模型
- *   （不接任何字），也**不**把這次的空結果凍住。dsh 不完整的快照不進快取（`skill/src/index.ts:540`、`:604-611`），
- *   下一步（pre-step）重取；這裡基座只在 `beforeAgent` 掃描，所以退到下一次 invoke 重掃。serve 每條 thread 各組一個
- *   agent，這個旗標是那一條 thread 的。出廠的 `FilesystemBackend.ls` 把錯誤吞成空列表，那一種這一側看不出來，
+ * - **不完整那一次的結果不用、下一次 invoke 重掃**：掃描遇到「不存在」以外的讀檔或列目錄錯誤（例外見 `skill-catalog.ts`），
+ *   這一次掃描不提供清單，也**不**把這次的空結果凍住；同一個中介層還沒拿到過完整清單時不接任何字，拿到過就照樣帶那一份。
+ *   dsh 不完整的快照不進快取（`skill/src/index.ts:540`、`:604-611`），下一步（pre-step）重取；這裡基座只在 `beforeAgent`
+ *   掃描，所以退到下一次 invoke 重掃。出廠的 `FilesystemBackend.ls` 把錯誤吞成空列表，那一種這一側看不出來，
  *   照「目錄是空的」處理（同上一段）；基座讀的是同一份快照，不會因此自己列出該藏的技能。
  * - **擋的只有清單**：nexus 沒有 dsh 的 `skill` 載入工具（正文由模型自己 `read_file`），所以沒有「拒絕叫用」那一道。
  *   基座的提示詞會印出來源目錄（`formatSkillsLocations`），模型 `ls` 一次就看得到那個目錄，照樣讀得到檔。dsh 也不擋檔案讀取，
@@ -99,24 +99,29 @@ export function createSkillsMiddlewareQuietWhenEmpty(
   options: BaseOptions,
   contextWindowOf?: ContextWindowOf,
 ): AgentMiddleware {
-  /** 這一次 invoke 的掃描不完整：這一次不接字、不凍住，下一次 invoke 基座會重掃（它只快取非空的結果）。 */
-  let incomplete = false;
+  /**
+   * 掃出不完整結果的那幾次，以那一次的 state 認。同一個中介層會被並行的多次 invoke 共用（同一種子代理的每一次 `task`），
+   * 所以完整與否是單次掃描的事：不完整的那一次不記清單、不凍住，下一次 invoke 基座會重掃（它只快取非空的結果）。
+   */
+  const incompleteScans = new WeakSet<object>();
   const base = createSkillsMiddleware({
     ...options,
-    backend: modelVisibleSkillsBackend(options.backend, options.sources, (complete) => {
-      incomplete = !complete;
+    backend: modelVisibleSkillsBackend(options.backend, options.sources, (complete, state) => {
+      if (!complete) incompleteScans.add(state as object);
     }),
   }) as unknown as BaseHooks & { name: string };
   /** 第一次完整掃描的結果是空的之後為 `true`。非空或還沒掃都是 `false`，委派給基座。 */
   let empty = false;
-  /** 這個組裝看到的技能清單：基座掃到的，或沿用 state 裡已經有的。段的文字由它算，不讀模型請求上的 state。 */
+  /**
+   * 這個組裝看到的技能清單：完整掃描掃到的，或沿用 state 裡已經有的。段的文字由它算，不讀模型請求上的 state。
+   * `undefined` 是還沒有任何一次拿到清單，不接字。
+   */
   let listed: readonly SkillListing[] | undefined;
   const cell: SystemPromptCell = {
     step: (request) => {
-      if (empty || incomplete) return undefined;
-      // 走得到這裡就有清單：完整掃描不是空的（空的在上面放行），或沿用了 state 裡已有的。
+      if (empty || listed === undefined) return undefined;
       const { text, deferredBytes } = renderSkillsSectionWithin(
-        listed ?? [],
+        listed,
         options.sources,
         injectionLimitFor('skill-catalog', contextWindowOf?.(request.model)),
       );
@@ -131,9 +136,8 @@ export function createSkillsMiddlewareQuietWhenEmpty(
       ...(base.stateSchema !== undefined && { stateSchema: base.stateSchema as never }),
       async beforeAgent(state: unknown, runtime: unknown) {
         if (empty) return undefined;
-        incomplete = false;
         const result = await base.beforeAgent(state, runtime);
-        if (incomplete) return undefined;
+        if (incompleteScans.has(state as object)) return undefined;
         if (
           result !== undefined &&
           Array.isArray(result.skillsMetadata) &&
