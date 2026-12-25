@@ -1,7 +1,7 @@
 import { chmodSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   COMPOSITION_BIN_ENV,
@@ -41,9 +41,27 @@ function silentComposition(dir: string): string {
   return path;
 }
 
+/**
+ * 把這個行程的 `TMPDIR` 換成一條測試自己的，回傳「產品在裡面留著哪些暫存目錄」的讀法。系統暫存根是跟別的測試檔共用的，
+ * 那裡的清單隨時會變，不能拿來比。根的名字取短：unix socket 的路徑放在它底下兩層，上限很緊。
+ */
+function ownTmp(): () => string[] {
+  const root = mkdtempSync(join(tmpdir(), 'nxt-'));
+  ownRoots.push(root);
+  vi.stubEnv('TMPDIR', root);
+  return () => readdirSync(root).filter((name) => name.startsWith('nxc-'));
+}
+
+const ownRoots: string[] = [];
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  for (const root of ownRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
 describe('起不來的一對', () => {
   it('找不到組合執行檔：先拋，不建暫存目錄', async () => {
-    const before = readdirSync(tmpdir()).filter((name) => name.startsWith('nxc-'));
+    const leftovers = ownTmp();
     const root = createLeafRoot({});
     await expect(
       startCliPair({
@@ -55,11 +73,11 @@ describe('起不來的一對', () => {
         exit: () => undefined,
       }),
     ).rejects.toThrow(COMPOSITION_BIN_ENV);
-    expect(readdirSync(tmpdir()).filter((name) => name.startsWith('nxc-'))).toEqual(before);
+    expect(leftovers()).toEqual([]);
   });
 
   it('執行檔不存在：拋出原因，不留暫存目錄、不留行程', async () => {
-    const before = readdirSync(tmpdir()).filter((name) => name.startsWith('nxc-'));
+    const leftovers = ownTmp();
     const root = createLeafRoot({});
     await expect(
       startCliPair({
@@ -73,7 +91,7 @@ describe('起不來的一對', () => {
       }),
     ).rejects.toThrow(/找不到宿主：NEXUS_HOST_BIN 沒設/);
     await root.dispose();
-    expect(readdirSync(tmpdir()).filter((name) => name.startsWith('nxc-'))).toEqual(before);
+    expect(leftovers()).toEqual([]);
   });
 
   it('宿主在送 hello 之前就結束了：拋出原因，不留暫存目錄', async () => {
@@ -82,6 +100,7 @@ describe('起不來的一對', () => {
     writeFileSync(fake, '#!/bin/sh\necho 宿主起不來 >&2\nexit 7\n');
     chmodSync(fake, 0o700);
     const silent = silentComposition(dir);
+    const leftovers = ownTmp();
     const root = createLeafRoot({});
     try {
       await expect(
@@ -97,6 +116,7 @@ describe('起不來的一對', () => {
           stopMs: 200,
         }),
       ).rejects.toThrow(/宿主在宿主的 hello之前結束了：[\s\S]*宿主起不來/);
+      expect(leftovers()).toEqual([]);
     } finally {
       await root.dispose();
       rmSync(dir, { recursive: true, force: true });
@@ -108,9 +128,7 @@ describe('起不來的一對', () => {
     const fake = join(dir, 'silent-host');
     writeFileSync(fake, '#!/bin/sh\nexec sleep 30\n');
     chmodSync(fake, 0o700);
-    const before = readdirSync(tmpdir()).filter(
-      (name) => name.startsWith('nxc-') && !name.startsWith('nxc-fake-'),
-    );
+    const leftovers = ownTmp();
     const root = createLeafRoot({});
     try {
       await expect(
@@ -127,11 +145,7 @@ describe('起不來的一對', () => {
           stopMs: 200,
         }),
       ).rejects.toThrow(/等不到宿主的 hello/);
-      expect(
-        readdirSync(tmpdir()).filter(
-          (name) => name.startsWith('nxc-') && !name.startsWith('nxc-fake-'),
-        ),
-      ).toEqual(before);
+      expect(leftovers()).toEqual([]);
     } finally {
       await root.dispose();
       rmSync(dir, { recursive: true, force: true });

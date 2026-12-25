@@ -212,23 +212,34 @@ describe('試掛在鎖外跑，進鎖再核對紀錄', () => {
     expect(opsOf(dir)).toEqual(['patch', 'config-set', 'rejected']);
   });
 
-  it('每次試掛都被追加，超過重試上限：拒收，請人重下', async () => {
-    const { dir, env } = home(probeRow(true));
-    const disableTodo = (): JournalBody => ({
-      op: 'disable',
-      id: 'todo',
-      name: nameOf(env, 'todo'),
-      before: false,
-      after: true,
-    });
-    const race = racing(dir, Number.POSITIVE_INFINITY, disableTodo);
-    const error = await rejected(
-      { op: 'config-set', id: 'probe', config: { ok: true, n: 1 } },
-      { env, trial: race.trial },
-    );
-    expect(error.message).toContain('有人同時在改');
-    expect(error.message).toContain('重下');
-    expect(race.calls()).toBe(6);
-    expect(opsOf(dir)).toEqual(['patch', ...Array<string>(6).fill('disable'), 'rejected']);
-  });
+  /**
+   * 下面那一條的時限。它做 6 次試掛，每次另建一棵樹組一遍清單，是同檔試掛次數最多的一條：CI 上整檔跑時約 0.6 到 1.3 s。
+   * 機器忙時每次試掛一起變慢、照樣跑完，加起來超過 vitest 預設的 5000 ms（4 核加 32 個忙迴圈量到約 7 s，加 48 個約 10.5 s），
+   * 所以是工作量，不是卡住。
+   */
+  const RETRY_CAP_TEST_TIMEOUT_MS = 15_000;
+
+  it(
+    '每次試掛都被追加，超過重試上限：拒收，請人重下',
+    { timeout: RETRY_CAP_TEST_TIMEOUT_MS },
+    async () => {
+      const { dir, env } = home(probeRow(true));
+      const disableTodo = (): JournalBody => ({
+        op: 'disable',
+        id: 'todo',
+        name: nameOf(env, 'todo'),
+        before: false,
+        after: true,
+      });
+      const race = racing(dir, Number.POSITIVE_INFINITY, disableTodo);
+      const error = await rejected(
+        { op: 'config-set', id: 'probe', config: { ok: true, n: 1 } },
+        { env, trial: race.trial },
+      );
+      expect(error.message).toContain('有人同時在改');
+      expect(error.message).toContain('重下');
+      expect(race.calls()).toBe(6);
+      expect(opsOf(dir)).toEqual(['patch', ...Array<string>(6).fill('disable'), 'rejected']);
+    },
+  );
 });
