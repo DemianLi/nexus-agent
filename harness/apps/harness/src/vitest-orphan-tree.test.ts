@@ -45,6 +45,14 @@ describe('殺掉 vitest 主行程，10 秒內不留行程', () => {
       },
     ],
     [
+      '不理 SIGTERM 的子行程',
+      {
+        file: 'src/measure/switch-footprint-3980.test.ts',
+        testName: '不理 SIGTERM 的子行程',
+        ready: (tree) => runs(tree, "process.on('SIGTERM'"),
+      },
+    ],
+    [
       '忽略 SIGTERM 的假 git（父行程已經 process.exit）',
       {
         cwd: WORKSPACE_CHANGES,
