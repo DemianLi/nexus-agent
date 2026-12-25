@@ -148,7 +148,8 @@ afterEach(async () => {
 
 /**
  * 側欄開關那一條紅了的時候印出這條時間軸：每一下滑鼠事件打在誰身上、當下開關鈕的 x，以及側欄 `data-state` 的每次變化。
- * 沒有 `click` 是這一下沒送成，有 `click` 而狀態沒變是頁面沒接住，變了又變回來是別處改的。要在 `goto` 之前裝。
+ * 沒有 `click` 是這一下沒送成，`click` 打在 `sidebar-trigger` 以外的元素是沒點到按鈕，打在 `sidebar-trigger` 而狀態沒變是頁面沒接住，
+ * 變了又變回來是別處改的。要在 `goto` 之前裝。
  */
 async function traceSidebar(page: Page): Promise<void> {
   await page.addInitScript(() => {
