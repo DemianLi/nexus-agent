@@ -37,7 +37,7 @@
  * **寫與改前的比對先問 stat**：掛了 {@link FILE_VERSION} 的 backend
  * 用 stat 組版本、不讀內容，token 的形狀由 backend 自己決定。沒有這一格的 backend 整份 `readRaw`，算 {@link versionOf}。
  *
- * **鍵的範圍：** {@link observationKey} 只看得到兩層路由，見該函式的說明。
+ * **鍵的範圍：** 路由前綴由 backend 看得到的那幾層加上 fold 交進來的清單認，見 {@link observationKey}。
  *
  * @module
  */
@@ -250,6 +250,13 @@ function defaultOf(level: unknown): unknown {
 /** 一個 `CompositeBackend` 最多往下看幾層，防壞掉的環。 */
 const MAX_ROUTE_DEPTH = 8;
 
+/** `raw` 落在哪一條路由（最長的先試），判準同 `CompositeBackend.getBackendAndKey`。 */
+function longestRoute(prefixes: readonly string[], raw: string): string | undefined {
+  return [...prefixes]
+    .sort((a, b) => b.length - a.length)
+    .find((prefix) => raw === prefix.slice(0, -1) || raw.startsWith(prefix));
+}
+
 /**
  * 觀測紀錄的鍵：**同一個檔的不同寫法收成同一把**。
  *
@@ -259,12 +266,13 @@ const MAX_ROUTE_DEPTH = 8;
  * - **路由前綴用跟 `CompositeBackend.getBackendAndKey` 一樣的判準**（`deepagents@1.13.1`，`dist/langsmith-zm0ILQsV.js:1123-1129`）：一層一層看，
  *   最長的前綴先試，`key === prefix.slice(0, -1) || key.startsWith(prefix)`；沒中任何一層的前綴給空字串。**路由要進鍵**：`/tool-results/x` 走暫存路由，
  *   `tool-results/x` 沒有前導斜線、落到預設的工作區，兩個是不同的檔，不能因為去掉前綴後長得一樣就撞在一起。
- * - **只看得到一層加上它的 `default` 那一層。** 組裝點的 composite 是巢狀的（歷史、工具結果暫存、plugin 掛載各一層，`fold.ts` 的 `foldBackend`、
- *   `agent-factory.ts`），而基座建構 `CompositeBackend` 時把 `default` 與每條路由的 backend 都包進 `adaptBackendProtocol` 的外殼，外殼只複製
- *   `routePrefixes`、不留 `getBackendAndKey` 與 `default`，所以沒辦法用基座自己的 `getBackendAndKey` 一路走到底，也看不到第三層以後的前綴。
- *   看不到的那幾層裡，不同路由的同名檔會被當成同一個檔：結果只會是**錯誤碼不準**（`FS_STALE_VERSION` 而不是 `FS_NOT_OBSERVED`），不會放行——
- *   `staleness` 拿這次呼叫的原路徑問後端，版本對不上就拒絕。
- *   另一個殘留：看不到的那幾層裡鍵相同的兩個不同檔，若版本 token 也撞號（同一毫秒 mtime、同長度、同 djb2），讀其中一個會讓另一個被放行；實務上可以忽略。
+ * - **backend 只看得到一層加上它的 `default` 那一層，其餘靠 `offWorkspacePrefixes`。** 組裝點的 composite 是巢狀的（歷史、工具結果暫存、plugin 掛載各一層，`fold.ts` 的
+ *   `foldBackend`、`agent-factory.ts`），而基座建構 `CompositeBackend` 時把 `default` 與每條路由的 backend 都包進 `adaptBackendProtocol` 的外殼，外殼只複製
+ *   `routePrefixes`、不留 `getBackendAndKey` 與 `default`。所以呼叫端把不在工作區的全部前綴交進來，backend 那幾層沒中時照清單認。
+ *   清單少列的前綴，同名檔會被當成同一個檔：**錯誤碼不準**（`FS_STALE_VERSION` 而不是 `FS_NOT_OBSERVED`），版本 token 也撞號（同一毫秒 mtime、同長度、同 djb2）時讀其中一個會讓另一個被放行。
+ * - **尾端的 `/` 去掉**（根目錄的 `/` 留著）：工作區的 `resolvePath` 把 `a.txt/` 與 `a.txt` 解成同一個檔。沒有給工作區時檔案放在記憶體 backend，它照原字串找檔，
+ *   所以讀了 `/a.txt`、又讀 `/a.txt/`（找不到）之後改 `/a.txt` 會被說成不存在，重讀一次 `/a.txt` 就好。
+ * - `~x` 與 `/~x` 是同一把鍵：工作區讀 `~x` 讀到的就是 `/~x`。
  * - 含 `..` 段的路徑不收（鍵是原字串）：後端會拒絕它，`normalize` 卻會把它折成別的檔的名字，讓一次失敗的讀誤記到那個檔身上。
  *
  * **與 dsh 的偏離（理由 1，基座表達不出來）：不取 realpath，用字面正規化。** dsh 的 `resolveLocalTarget`（`packages/fs/fs-local/src/fsio.ts:139-272`，
@@ -276,8 +284,13 @@ const MAX_ROUTE_DEPTH = 8;
  *
  * @param backend - 工具實際讀寫的那個 backend。
  * @param raw - 模型給的 `file_path`。
+ * @param offWorkspacePrefixes - 這次組裝裡不在工作區的路由前綴，有沒有尾端斜線都行。
  */
-export function observationKey(backend: AnyBackendProtocol, raw: string): string {
+export function observationKey(
+  backend: AnyBackendProtocol,
+  raw: string,
+  offWorkspacePrefixes: readonly string[] = [],
+): string {
   if (raw.split('/').includes('..')) return `raw\0${raw}`;
   let route = '';
   let rest = raw;
@@ -285,9 +298,7 @@ export function observationKey(backend: AnyBackendProtocol, raw: string): string
   for (let depth = 0; depth < MAX_ROUTE_DEPTH; depth += 1) {
     const prefixes = routePrefixesOf(level);
     if (prefixes === undefined) break;
-    const hit = [...prefixes]
-      .sort((a, b) => b.length - a.length)
-      .find((prefix) => raw === prefix.slice(0, -1) || raw.startsWith(prefix));
+    const hit = longestRoute(prefixes, raw);
     if (hit !== undefined) {
       route = hit;
       rest = raw.substring(hit.length);
@@ -295,7 +306,19 @@ export function observationKey(backend: AnyBackendProtocol, raw: string): string
     }
     level = defaultOf(level);
   }
-  return `${route}\0${posix.normalize(`/${rest}`)}`;
+  if (route === '') {
+    // 組裝點給的前綴沒有尾端斜線；補上才是當目錄比，`/shared` 不吃 `/sharedx.txt`。
+    const hit = longestRoute(
+      offWorkspacePrefixes.map((prefix) => (prefix.endsWith('/') ? prefix : `${prefix}/`)),
+      raw,
+    );
+    if (hit !== undefined) {
+      route = hit;
+      rest = raw.substring(hit.length);
+    }
+  }
+  const path = posix.normalize(`/${rest}`);
+  return `${route}\0${path.length > 1 ? path.replace(/\/$/, '') : path}`;
 }
 
 /**
@@ -308,16 +331,18 @@ export function observationKey(backend: AnyBackendProtocol, raw: string): string
  * @param backend - 這次組裝真正在用的那個 backend（`foldBackend` 的產物，可能是
  *   `CompositeBackend`）。版本 token 從它身上取——**必須是工具實際讀寫的那一個**，
  *   拿兜底那個會讓掛了路由的路徑量到別人的版本。
+ * @param offWorkspacePrefixes - 見 {@link observationKey}。
  * @returns 掛在 `tools/execute` 內層的監聽者。
  */
 export function createObservationListener(
   backend: AnyBackendProtocol,
+  offWorkspacePrefixes: readonly string[] = [],
 ): CoreToolListener<'tools/execute'> {
   // v1 / v2 兩種 backend 的 `readRaw` 回傳形狀不同；轉接一次之後統一是 `{ data } | { error }`。
   const fs = adaptBackendProtocol(backend);
   /** 鍵見 {@link observationKey}；問後端時一律用模型給的原路徑。 */
   const observed = new Map<string, Observation>();
-  const keyOf = (path: string): string => observationKey(backend, path);
+  const keyOf = (path: string): string => observationKey(backend, path, offWorkspacePrefixes);
 
   /**
    * 現在這個檔的權威狀態。先問 {@link fileVersionOf}；有答案就用，不讀內容，回 `undefined` 才走 `readRaw`。
