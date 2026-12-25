@@ -343,33 +343,63 @@ describe('拖曳', () => {
 });
 
 describe('其他操作', () => {
-  it('滾輪轉給捲動區：聽得到事件，照單位立刻捲，外層只聽到一次；Ctrl 滾輪留給瀏覽器縮放', () => {
-    const { grip } = mount();
+  /** jsdom 不捲元素：給接滾輪的捲動盒一個記得住的 `scrollTop`，再讓把手重算一次。 */
+  function mountRoller() {
+    const mounted = mount();
+    const roller = mounted.grip.firstElementChild as HTMLElement;
+    Object.defineProperty(roller, 'scrollTop', { writable: true, value: 0 });
+    view.dispatchEvent(new Event('scroll'));
+    /** 瀏覽器把滾輪捲在 `roller` 上。 */
+    const rolled = (by: number) => {
+      roller.scrollTop += by;
+      roller.dispatchEvent(new Event('scroll'));
+    };
+    return { ...mounted, roller, rolled };
+  }
+
+  it('滾輪事件另派一份給捲動區，不攔下原本的；外層只聽到一次；Ctrl 滾輪不轉', () => {
+    const { roller } = mountRoller();
     const heard = vi.fn();
     const outside = vi.fn();
     view.addEventListener('wheel', heard);
     document.body.addEventListener('wheel', outside);
     const roll = (init: WheelEventInit) => {
       const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init });
-      grip.dispatchEvent(event);
+      roller.dispatchEvent(event);
       return event.defaultPrevented;
     };
-    expect(roll({ deltaY: 30 })).toBe(true);
-    expect(view.scrollBy).toHaveBeenLastCalledWith({ top: 30, behavior: 'instant' });
-    roll({ deltaY: 2, deltaMode: 1 });
-    expect(view.scrollTop).toBe(62);
-    roll({ deltaY: 1, deltaMode: 2 });
-    expect(view.scrollTop).toBe(62 + HEIGHT);
-    expect(heard).toHaveBeenCalledTimes(3);
-    expect(outside).toHaveBeenCalledTimes(3);
-    expect(roll({ deltaY: 30, ctrlKey: true })).toBe(false);
-    expect(heard).toHaveBeenCalledTimes(3);
-    const before = view.scrollTop;
     expect(roll({ deltaY: 30, shiftKey: true })).toBe(false);
-    expect(view.scrollTop).toBe(before);
-    expect(heard).toHaveBeenCalledTimes(4);
-    expect(outside).toHaveBeenCalledTimes(5);
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(heard.mock.calls[0]![0]).toMatchObject({ deltaY: 30, shiftKey: true });
+    expect(outside).toHaveBeenCalledTimes(1);
+    expect(roll({ deltaY: 30, ctrlKey: true })).toBe(false);
+    expect(heard).toHaveBeenCalledTimes(1);
     document.body.removeEventListener('wheel', outside);
+  });
+
+  it('瀏覽器在把手裡捲了多少，捲動區就捲多少；捲動盒跟捲動區一樣高', () => {
+    const { roller, rolled } = mountRoller();
+    expect(roller.style.height).toBe(`${String(HEIGHT)}px`);
+    view.scrollTop = 200;
+    rolled(30);
+    rolled(20);
+    expect(view.scrollTop).toBe(250);
+    rolled(-60);
+    expect(view.scrollTop).toBe(190);
+  });
+
+  it('捲動盒偏太遠才移回中間，移回不動捲動區', () => {
+    const { roller, rolled } = mountRoller();
+    const middle = roller.scrollTop;
+    view.scrollTop = 200;
+    rolled(30);
+    view.dispatchEvent(new Event('scroll'));
+    expect(roller.scrollTop).toBe(middle + 30);
+    roller.scrollTop = 0;
+    view.dispatchEvent(new Event('scroll'));
+    expect(roller.scrollTop).toBe(middle);
+    roller.dispatchEvent(new Event('scroll'));
+    expect(view.scrollTop).toBe(230);
   });
 
   it('按下去焦點到捲動區，不捲、不畫外框；選取的字留著', () => {
@@ -408,7 +438,7 @@ describe('其他操作', () => {
       .flatMap((spy) => spy.mock.calls)
       .map(([, , options]) => options)
       .filter((options) => typeof options === 'object' && options.signal !== undefined);
-    expect(ours).toHaveLength(10);
+    expect(ours).toHaveLength(11);
     unmount();
     for (const options of ours) expect(options).toHaveProperty('signal.aborted', true);
   });
@@ -416,7 +446,9 @@ describe('其他操作', () => {
   it('卸下之後不再動捲動區', () => {
     const { grip, unmount } = mount();
     unmount();
-    grip.dispatchEvent(new WheelEvent('wheel', { deltaY: 30 }));
+    const roller = grip.firstElementChild as HTMLElement;
+    Object.defineProperty(roller, 'scrollTop', { value: 30 });
+    roller.dispatchEvent(new Event('scroll'));
     expect(view.scrollTop).toBe(0);
   });
 });

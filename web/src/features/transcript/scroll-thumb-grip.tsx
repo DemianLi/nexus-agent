@@ -2,8 +2,8 @@ import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 
 import { dragScrollTop, locateThumb, type Thumb } from '@/features/transcript/scroll-thumb';
 
-/** `deltaMode` 是像素、行時，一單位捲幾 px；是頁時捲一個畫面高。 */
-const WHEEL_UNIT: readonly (number | undefined)[] = [1, 16];
+/** 把手裡接滾輪的捲動盒停在的 `scrollTop`：上下各留這麼多，滾輪才一直捲得動。 */
+const MIDDLE = 100_000;
 
 function metrics(view: HTMLElement) {
   return {
@@ -24,12 +24,14 @@ const rangeOf = (view: HTMLElement) => view.scrollHeight - view.clientHeight;
  */
 export function ScrollThumbGrip({ viewport }: { viewport: RefObject<HTMLElement | null> }) {
   const grip = useRef<HTMLDivElement>(null);
+  const sink = useRef<HTMLDivElement>(null);
   const place = useRef<() => void>(undefined);
 
   useEffect(() => {
     const view = viewport.current;
     const node = grip.current;
-    if (view === null || node === null) return;
+    const roller = sink.current;
+    if (view === null || node === null || roller === null) return;
 
     /**
      * 貼底中。內容長高到 `@shadcn/react` 捲到底之間，thumb 會短暫離開底部；這段期間把手往下蓋到走得到的盡頭，
@@ -38,6 +40,8 @@ export function ScrollThumbGrip({ viewport }: { viewport: RefObject<HTMLElement 
     let pinned = false;
     let seen = 0;
     let thumb: Thumb | undefined;
+    /** 上次轉給捲動區時 `roller` 的 `scrollTop`。 */
+    let relayed = 0;
     const update = () => {
       thumb = locateThumb(metrics(view), navigator.userAgent);
       node.hidden = thumb === undefined;
@@ -49,6 +53,13 @@ export function ScrollThumbGrip({ viewport }: { viewport: RefObject<HTMLElement 
       node.style.width = `${String(view.offsetWidth - view.clientWidth)}px`;
       node.style.height = `${String(bottom - thumb.top)}px`;
       node.style.translate = `${String(left)}px ${String(view.offsetTop + thumb.top)}px`;
+      // 跟捲動區一樣高：瀏覽器把滾輪一步限在捲動盒的高度內。
+      roller.style.height = `${String(view.clientHeight)}px`;
+      // 只在偏太遠（剛出現時是 0）才移回中間：移動會打斷進行中的滾輪動畫。
+      if (Math.abs(roller.scrollTop - MIDDLE) > MIDDLE / 2) {
+        roller.scrollTop = MIDDLE;
+        relayed = roller.scrollTop;
+      }
     };
     place.current = update;
 
@@ -99,16 +110,19 @@ export function ScrollThumbGrip({ viewport }: { viewport: RefObject<HTMLElement 
       if (drag?.id === event.pointerId) drag = undefined;
     };
 
-    /** 把手不在捲動區裡，滾輪要轉過去：`@shadcn/react` 與往前翻都聽捲動區的 `wheel`。 */
+    /**
+     * 把手不在捲動區裡，滾輪捲到的是 `roller`：把它捲掉的量轉給捲動區。交給瀏覽器捲，平滑動畫、Shift 轉橫向
+     * 才跟原生一樣；事件另外派一份，`@shadcn/react` 與往前翻都聽捲動區的 `wheel`。
+     */
     const wheel = (event: WheelEvent) => {
       if (event.ctrlKey) return;
       event.stopPropagation();
       view.dispatchEvent(new WheelEvent('wheel', event));
-      // Shift 滾輪是橫向的，對話區沒得橫捲：交還瀏覽器，跟在軌道上一樣。
-      if (event.shiftKey) return;
-      event.preventDefault();
-      const unit = WHEEL_UNIT[event.deltaMode] ?? view.clientHeight;
-      view.scrollBy({ top: event.deltaY * unit, behavior: 'instant' });
+    };
+    const relay = () => {
+      const moved = roller.scrollTop - relayed;
+      relayed = roller.scrollTop;
+      view.scrollBy({ top: moved, behavior: 'instant' });
     };
     /** 跟按原生捲軸一樣：焦點到對話區、不畫外框，選取的字留著。 */
     const focus = (event: MouseEvent) => {
@@ -126,7 +140,8 @@ export function ScrollThumbGrip({ viewport }: { viewport: RefObject<HTMLElement 
     node.addEventListener('pointermove', move, { signal });
     node.addEventListener('lostpointercapture', release, { signal });
     node.addEventListener('mousedown', focus, { signal });
-    node.addEventListener('wheel', wheel, { signal, passive: false });
+    node.addEventListener('wheel', wheel, { signal, passive: true });
+    roller.addEventListener('scroll', relay, { signal, passive: true });
     view.addEventListener('pointerdown', yieldTo(true), { signal });
     window.addEventListener('pointerup', yieldTo(false), { signal, capture: true });
     window.addEventListener('pointercancel', yieldTo(false), { signal, capture: true });
@@ -152,7 +167,16 @@ export function ScrollThumbGrip({ viewport }: { viewport: RefObject<HTMLElement 
       ref={grip}
       aria-hidden
       data-slot="scroll-thumb-grip"
-      className="absolute top-0 left-0 touch-none"
-    />
+      className="absolute top-0 left-0 touch-none overflow-clip"
+    >
+      <div
+        ref={sink}
+        tabIndex={-1}
+        data-slot="scroll-thumb-grip-roller"
+        className="touch-none overflow-x-hidden overflow-y-scroll overscroll-contain [scrollbar-width:none]"
+      >
+        <div style={{ height: MIDDLE * 2 }} />
+      </div>
+    </div>
   );
 }

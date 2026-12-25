@@ -645,6 +645,29 @@ describe('把手蓋在原生捲軸上（#4292）', () => {
     expect(await top(page)).toBe(2000);
   });
 
+  /**
+   * 這裡只能守「滾輪交給瀏覽器捲」：CDP 送的滾輪是精確像素，Chrome 本來就不做動畫，軌道上也是一格就到。
+   * 真的滾輪的平滑動畫要 X11 輸入才看得到。
+   */
+  test('在 thumb 上滾一般滾輪：不攔下，交給瀏覽器捲', async () => {
+    const page = await settled();
+    await scrollTo(page, 2000);
+    const { x, y } = await thumbAt(page);
+    await page.evaluate(() => {
+      document
+        .querySelector('[data-slot="scroll-thumb-grip"]')!
+        .addEventListener('wheel', (event) => {
+          setTimeout(() => {
+            document.body.dataset['prevented'] = String(event.defaultPrevented);
+          });
+        });
+    });
+    await page.mouse.move(x, y);
+    await page.mouse.wheel(0, 120);
+    await expect.poll(() => top(page)).toBe(2120);
+    expect(await page.evaluate(() => document.body.dataset['prevented'])).toBe('false');
+  });
+
   test('串流貼底時在 thumb 上往上滾：停止貼底', async () => {
     const page = await streaming();
     const { x, y } = await thumbAt(page);
@@ -694,7 +717,11 @@ describe('把手蓋在原生捲軸上（#4292）', () => {
     });
     expect(
       await page.evaluate(
-        ([left, at]) => document.elementFromPoint(left!, at!)?.getAttribute('data-slot'),
+        ([left, at]) =>
+          document
+            .elementFromPoint(left!, at!)
+            ?.closest('[data-slot="scroll-thumb-grip"]')
+            ?.getAttribute('data-slot'),
         [x, y],
       ),
     ).toBe('scroll-thumb-grip');
