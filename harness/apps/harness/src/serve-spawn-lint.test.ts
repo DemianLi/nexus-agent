@@ -96,6 +96,14 @@ describe('放行', () => {
       '名字只是像',
       `${SPAWN}spawn('node', ['serve.tsx', 'nexus-serve-shutdown-', 'e2e-serve.ts']);`,
     ],
+    [
+      '屬性名與某個常數同名',
+      `${SPAWN}const execPath = 'lib/serve.js';\nspawn(process.execPath, ['x.js']);`,
+    ],
+    [
+      '物件的鍵與某個常數同名',
+      `${SPAWN}const entry = 'lib/serve.js';\nspawn('node', { entry: 1 });`,
+    ],
     ['字串在第三個參數', `${SPAWN}spawn('node', ['x.js'], { env: { ENTRY: 'lib/serve.js' } });`],
     ['同名的本地函式', "const spawn = (a, b) => b;\nspawn('node', ['lib/serve.js']);"],
     ['別的模組的 spawn', "import { spawn } from './pool.js';\nspawn('node', ['lib/serve.js']);"],
