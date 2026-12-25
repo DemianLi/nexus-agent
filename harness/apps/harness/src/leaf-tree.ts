@@ -540,8 +540,9 @@ export class LeafTree implements FunctionPluginHost {
       stage: 'apply' as const,
       message: `組合行程沒有交回 ${row.id} 的結果`,
     };
-    if (outcome.kind === 'active') return this.#active(treeId(row.id));
-    return { ...outcome, ...(restrictsTools(row.manifest) && { fatal: true as const }) };
+    const fatal = restrictsTools(row.manifest) && { fatal: true as const };
+    if (outcome.kind === 'dropped') return { ...outcome, ...fatal };
+    return { ...this.#active(treeId(row.id)), ...fatal };
   }
 
   /**

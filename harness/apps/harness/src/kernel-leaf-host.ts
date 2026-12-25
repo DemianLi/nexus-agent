@@ -177,13 +177,14 @@ export function createKernelLeaf(
     return row;
   };
   const stageAdoption = (scope: RowScope, adopt: Adoption): (() => void) => {
-    const row = rowOf(scope.plugin, scope.row);
     const registration: Registration = { adopt };
-    if (!row.applied) row.registrations.push(registration);
+    // 先掛收尾：這一份已經收掉的話 `defer` 就拋，不會留下一筆沒人刪的記錄。
     scope.defer(() => {
-      releaseRow(row);
-      staged.get(scope.plugin)?.delete(scope.row);
+      const closing = staged.get(scope.plugin)?.get(scope.row);
+      if (closing !== undefined) releaseRow(closing);
     });
+    const row = rowOf(scope.plugin, scope.row);
+    if (!row.applied) row.registrations.push(registration);
     return () => {
       const index = row.registrations.indexOf(registration);
       if (index < 0) return;
@@ -335,6 +336,7 @@ export function createKernelLeaf(
     onApplied: (plugin, row) => {
       rowOf(plugin, row).applied = true;
     },
+    onClosed: (plugin, row) => staged.get(plugin)?.delete(row),
     log,
   });
 }

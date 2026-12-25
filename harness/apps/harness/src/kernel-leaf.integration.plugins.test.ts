@@ -220,7 +220,7 @@ const ROSTER: readonly RosterEntry[] = [
   {
     id: 'mcp',
     config: MCP_CONFIG,
-    listRow: `- insert:\n    - id: mcp\n      name: '@nexus/plugin-mcp'\n      config: ${JSON.stringify(MCP_CONFIG)}\n`,
+    listRow: `- insert:\n    - id: mcp\n      name: '@nexus/plugin-mcp'\n      config: ${JSON.stringify({ ...MCP_CONFIG, failOnStartupError: false })}\n`,
     turns: [
       { content: '查一下', toolCalls: [{ name: MCP_TOOL, args: { topic: 'kernel' } }] },
       { content: '收工。' },
@@ -489,7 +489,7 @@ describe.skipIf(BIN === undefined)(
 
     it('清單掛兩台 MCP server：兩個 MCP 列都送進內核、各自判 Active，葉子不拒收（#3891）', async () => {
       const mcpRow = (id: string, serverName: string): string =>
-        `    - id: ${id}\n      name: '@nexus/plugin-mcp'\n      config: ${JSON.stringify({ ...MCP_CONFIG, serverName })}\n`;
+        `    - id: ${id}\n      name: '@nexus/plugin-mcp'\n      config: ${JSON.stringify({ ...MCP_CONFIG, serverName, failOnStartupError: false })}\n`;
       const paired = await startPaired({
         turns: [{ content: '好。' }],
         extraRows: `${disabledExcept('mcp')}- insert:\n${mcpRow('mcp', 'srv')}${mcpRow('mcp-crm', 'crm')}`,
@@ -508,6 +508,16 @@ describe.skipIf(BIN === undefined)(
       }
       expect(paired.leafLog()).not.toContain('v2 的列 id 要等於插件 id');
       expect(paired.compositionLog()).not.toMatch(/mcp.*(Failed|ApplyFailed)/u);
+    });
+
+    it('failOnStartupError 開著的 mcp 列組 thread 時掛不上：它擋得住工具，對話不開（#4401）', async () => {
+      const paired = await startPaired({
+        turns: [{ content: '好。' }],
+        extraRows: `${disabledExcept('mcp')}- insert:\n    - id: mcp\n      name: '@nexus/plugin-mcp'\n      config: ${JSON.stringify(MCP_CONFIG)}\n`,
+      });
+      opened.push(paired);
+      await expect(paired.client.openEvents(paired.thread)).rejects.toThrow('下行被拒');
+      expect(paired.leafLog()).toContain('不能少掛的條目沒有掛上');
     });
 
     it('工作區預放的檔在 /shared：讀得到、不能直接交付，複製進可寫根才交付得到（#3471）', async () => {

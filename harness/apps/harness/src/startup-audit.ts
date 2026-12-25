@@ -153,7 +153,9 @@ export function optionalEntriesOf(
 ): ReadonlySet<PluginEntry> {
   const required = requiredIds(options);
   return new Set(
-    [...loaded.rows].filter(([, row]) => !required.has(row.id)).map(([entry]) => entry),
+    [...loaded.rows]
+      .filter(([, row]) => !required.has(row.id) && row.fatal !== true)
+      .map(([entry]) => entry),
   );
 }
 
@@ -184,7 +186,7 @@ export function startupErrorFrom(
   const fatal = new Set(
     error.dropped.filter(({ entry }) => error.fatal.has(entry)).map(({ drop }) => drop.origin.id),
   );
-  const required = new Set([...withFatal(requiredIds(options), all), ...fatal]);
+  const required = new Set([...requiredIds(options), ...fatal]);
   const count = all.filter((drop) => required.has(drop.id)).length;
   return new StartupError(startupDiagnostic(all, required, count), all);
 }

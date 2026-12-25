@@ -82,6 +82,8 @@ export interface KernelLeafOptions {
   readonly onProvide?: (scope: RowScope, services: readonly ProvidedService[]) => void;
   /** 一列掛好、報 `applied` 之前叫（宿主在這裡截止那一列的登記）。 */
   readonly onApplied?: (plugin: string, row: number) => void;
+  /** 一列的東西收完了（收掉或掛失敗），不管它登記過沒有。同一個列編號之後可能再掛一次，那是新的一份。 */
+  readonly onClosed?: (plugin: string, row: number) => void;
   readonly log: (line: string) => void;
 }
 
@@ -331,6 +333,7 @@ export class KernelLeaf {
     } catch (error) {
       await this.#release(scope);
       this.#rows.delete(row);
+      this.#options.onClosed?.(plugin, row);
       throw error;
     }
   }
@@ -363,6 +366,7 @@ export class KernelLeaf {
     this.#rows.delete(row);
     const registered = scope.disposers.length;
     const errors = await this.#release(scope);
+    this.#options.onClosed?.(scope.plugin, row);
     this.#options.log(
       `[葉子薄層] 收掉 ${scope.plugin}（第 ${String(row)} 列）：signal ${scope.controller.signal.aborted ? '已 abort' : '沒有 abort'}，收回 ${String(registered)} 筆登記`,
     );

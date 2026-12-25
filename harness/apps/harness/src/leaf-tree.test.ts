@@ -416,4 +416,20 @@ describe('限制類的列裝不上標成不能少（#4401）', () => {
     expect(await fatalOf(others)).toBe(false);
     expect(await fatalOf([])).toBe(false);
   });
+
+  it.each([
+    [['thread:admit'], true],
+    [[], false],
+  ] as const)('宿主服務版本不合才掉（宣告 %j）：標不標跟內核那一步一樣', async (hooks, fatal) => {
+    const tree = new LeafTree();
+    tree.bindKernelSink({
+      commit: () => Promise.resolve(new Map([['echo', { kind: 'active' }] as const])),
+    });
+    tree.adoptKernelService('echo', 'messageFeedback', '99.0.0', {});
+    const manifest = { ...echoManifest, hooks: defineHooks(...hooks) } as never;
+    const verdict = (await sync(tree, [row('echo', { contract: 'v2', manifest })])).verdict('echo');
+    if (verdict.kind !== 'dropped') throw new Error(verdict.kind);
+    expect(verdict.stage).toBe('requires');
+    expect(verdict.fatal === true).toBe(fatal);
+  });
 });

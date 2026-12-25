@@ -14,6 +14,7 @@ import {
   RELOAD_CONSUMER_ID,
   RELOAD_CONSUMER_TOOL,
 } from './kernel-reload-consumer.fixture.js';
+import { RELOAD_LATE_ID, RELOAD_LATE_TOOL } from './kernel-reload-late.fixture.js';
 import { RELOAD_OPTIONAL_ID } from './kernel-reload-optional.fixture.js';
 import { RELOAD_PROVIDER_ID } from './kernel-reload-provider.fixture.js';
 import { armStall, RELOAD_STALL_ID } from './kernel-reload-stall.fixture.js';
@@ -24,7 +25,7 @@ import { createLeafRoot } from './leaf-root.js';
 import type { LeafRoot } from './leaf-root.js';
 import { loadPluginConfig } from './plugin-config.js';
 import type { LoadedPluginConfig } from './plugin-config.js';
-import { auditStartupEntries } from './startup-audit.js';
+import { auditStartupEntries, optionalEntriesOf } from './startup-audit.js';
 
 const ROW_MODULE = import.meta.resolve('./kernel-reload-row.fixture.ts');
 const MODULES: Readonly<Record<string, string>> = {
@@ -36,6 +37,7 @@ const MODULES: Readonly<Record<string, string>> = {
   [SERVICE_PROVIDER_ID]: import.meta.resolve('./kernel-service-provider.fixture.ts'),
   [RELOAD_GUARD_ID]: import.meta.resolve('./kernel-reload-guard.fixture.ts'),
   [RELOAD_OPTIONAL_ID]: import.meta.resolve('./kernel-reload-optional.fixture.ts'),
+  [RELOAD_LATE_ID]: import.meta.resolve('./kernel-reload-late.fixture.ts'),
   goal: '@nexus/plugin-goal',
 };
 
@@ -585,6 +587,35 @@ describe.skipIf(BIN === undefined)(
       });
     });
 
+    describe('第一次 apply 什麼都沒登記、之後原地重掛才登記的列', () => {
+      const late = (label: string) => ({
+        [RELOAD_PROVIDER_ID]: { label },
+        [RELOAD_LATE_ID]: {},
+      });
+
+      it.each([
+        ['提供者換設定', [late('off'), late('on')]],
+        ['選配的提供者後來才加', [{ [RELOAD_LATE_ID]: {} }, late('on')]],
+        [
+          '第一次起樹，排在提供者前面',
+          [{ [RELOAD_LATE_ID]: {}, [RELOAD_PROVIDER_ID]: { label: 'on' } }],
+        ],
+      ])('%s', async (_name, lists) => {
+        const one = await boot();
+        for (const next of lists) await one.list(next);
+        const list = await one.list(lists.at(-1)!);
+        expect(droppedOf(list)).toEqual([]);
+        expect(registered(one, RELOAD_LATE_ID).tools).toEqual([RELOAD_LATE_TOOL]);
+      });
+
+      it('重掛後什麼都不登記：上一次掛的登記不留在樹上', async () => {
+        const one = await boot();
+        await one.list(late('on'));
+        expect(droppedOf(await one.list(late('off')))).toEqual([]);
+        expect(registered(one, RELOAD_LATE_ID).tools).toEqual([]);
+      });
+    });
+
     describe('PR #4355 第四次判定的形狀', () => {
       it('甲：接手撞名、收回停住，同一份另有壞列；改好那次拿到新的', async () => {
         const one = await boot();
@@ -641,6 +672,19 @@ describe.skipIf(BIN === undefined)(
         expect(() => auditStartupEntries(list, { live: false })).toThrow(
           new RegExp(RELOAD_GUARD_ID, 'u'),
         );
+      });
+
+      it('組 thread 時才掉（撞基座工具名、來源拋錯）也不能算可少掛', async () => {
+        const one = await boot();
+        const list = await one.list(
+          withStall({ [RELOAD_GUARD_ID]: { label: 'x' }, [ROW2]: { label: 'y' } }),
+        );
+        expect(droppedOf(list)).toEqual([]);
+        const optional = optionalEntriesOf(list, { live: false });
+        const entryOf = (id: string) =>
+          list.plugins.find((entry) => list.rows.get(entry)?.id === id)!;
+        expect(optional.has(entryOf(RELOAD_GUARD_ID))).toBe(false);
+        expect(optional.has(entryOf(ROW2))).toBe(true);
       });
 
       it('沒宣告的部署方插件撞名：對話照開', async () => {
