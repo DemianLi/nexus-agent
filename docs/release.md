@@ -6,7 +6,11 @@
 
 發版分兩段：
 
-1. **版號 PR。** 版號寫在 repo 裡，不是 CI 裡推出來的（照 dsh `scripts/release/bump.ts`）。先跑
+1. **版號 PR。** 版號寫在 repo 裡，不是 CI 裡推出來的（照 dsh `scripts/release/bump.ts`）。
+   先看會話日誌格式：目前的格式版本不在 `RELEASED_SESSION_FORMAT_VERSIONS` 裡，就先另開一張進 `develop` 的 PR 補清單與夾具，
+   合了才往下做（照 [`session-format.ts`](../harness/packages/nexus-core/src/session-format.ts) 檔頭〈升版時要做的〉第 4 點）。
+   `release:bump` 遇到這種情形會報錯，一份 manifest 都不寫。
+   接著跑
    `pnpm run release:bump <patch|minor|major|x.y.z>`，它把同一個版本寫進根、`apps/*`、`harness/packages/*` 的每一份
    `package.json`（`harness/vendor/*` 跟著上游，不動），再開一張 `chore:` 的版號 PR 合進 `develop`，隨後照常 `develop → main`。
 2. **發版。** 到 Actions 頁面執行 **Release** workflow，branch 選 `main` 並輸入版號（`vX.Y.Z`）。輸入值**只拿來核對**

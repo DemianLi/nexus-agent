@@ -25,6 +25,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   compareVersions,
+  bumpManifests,
   nextVersion,
   replaceManifestVersion,
 } from '../../../scripts/release/bump.js';
@@ -183,6 +184,47 @@ describe('版號', () => {
     expect(() => assertInputMatches('v0.1.0', '0.1.0')).not.toThrow();
     expect(() => assertInputMatches('v0.1.1', '0.1.0')).toThrow(/release:bump/u);
     expect(() => assertInputMatches('0.1.0', '0.1.0')).toThrow(/格式/u);
+  });
+});
+
+describe('release:bump 的會話日誌格式版本檢查（#2736）', () => {
+  // 版本與清單都是手造的：真的清單與格式版本會變，這裡不讀。
+  const released = [9000, 9001];
+  let root: string;
+  const manifests = ['package.json', 'harness/apps/harness/package.json'];
+  const text = '{\n  "name": "x",\n  "version": "1.2.3"\n}\n';
+  const contents = (): string[] => manifests.map((path) => readFileSync(join(root, path), 'utf8'));
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'release-bump-'));
+    mkdirSync(join(root, 'harness/apps/harness'), { recursive: true });
+    writeFileSync(join(root, 'pnpm-workspace.yaml'), "packages:\n  - 'harness/apps/*'\n");
+    for (const path of manifests) writeFileSync(join(root, path), text);
+  });
+  afterEach(() => void rmSync(root, { recursive: true, force: true }));
+
+  it('目前的版本在清單裡：寫進每一份 manifest', () => {
+    const format = { current: 9001, released };
+    expect(bumpManifests('patch', { dryRun: false, root, format })).toEqual({
+      from: '1.2.3',
+      to: '1.2.4',
+      count: 2,
+    });
+    expect(contents()).toEqual(manifests.map(() => text.replace('1.2.3', '1.2.4')));
+  });
+
+  it('目前的版本在清單裡、dry-run：不報也不寫', () => {
+    const format = { current: 9001, released };
+    expect(bumpManifests('patch', { dryRun: true, root, format }).to).toBe('1.2.4');
+    expect(contents()).toEqual(manifests.map(() => text));
+  });
+
+  it.each([false, true])('目前的版本不在清單裡（dryRun=%s）：報錯，manifest 沒動', (dryRun) => {
+    const format = { current: 9002, released };
+    const run = (): unknown => bumpManifests('patch', { dryRun, root, format });
+    // 訊息是給發版的人看的契約：哪一版、哪份清單、下一步。
+    expect(run).toThrow(/9002.*RELEASED_SESSION_FORMAT_VERSIONS.*補清單與夾具.*第 4 點/u);
+    expect(contents()).toEqual(manifests.map(() => text));
   });
 });
 
