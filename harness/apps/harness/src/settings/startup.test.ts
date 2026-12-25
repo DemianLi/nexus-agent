@@ -156,8 +156,10 @@ describe('設定覆寫在真的 serve 上生效（#529）', () => {
       // **兩臂各要一個乾淨的根**：第一臂寫的東西在同一個根裡會變成第二臂的事件。
       //
       // **兩臂都關掉檢查點**：它在模型請求之前就排空，開著的話帶 patch 那臂一樣早就寫了。
-      const { plugins } = await loadDefaultPlugins({ env: {}, patches: [OVERRIDE_PATCH] });
-      const { windowMs } = startupSetting(plugins, sessionPersistencePlugin);
+      //
+      // **界線寫字面值**（`settings-override.patch.yml` 的 `windowMs`）：`startupSetting` 是被測的那條線的
+      // 一段，拿它解出來的值當界線，它解錯時界線跟著錯，兩臂照樣綠。
+      const windowMs = 10_000;
       async function measure(args: readonly string[]): Promise<number> {
         const root = await mkdtemp(join(tmpdir(), 'nexus-window-'));
         const server = await start(['--session-log', root, ...args]);
@@ -313,7 +315,7 @@ describe('startupSetting', () => {
   it('CLI 那條也解出那一列，而且真的傳給落盤——結構性的，因為沒有行為觀察點', async () => {
     // **這一條是退路，不是首選。** CLI 那一跳量不到行為：`runCli` 回來之前一定會
     // `persistence.dispose()`，而 dispose 排空——跑完再看檔案，
-    // 不管窗口是 10 還是 3000，兩臂都是滿的。同 `serve-run.ts → handler` 那一跳的處境。
+    // 不管窗口是 10 還是 10000，兩臂都是滿的。同 `serve-run.ts → handler` 那一跳的處境。
     //
     // 所以這裡釘的是原始碼：那兩行在不在。突變驗過——任一行拿掉這條就紅。
     const source = await readFile(new URL('../cli.ts', import.meta.url), 'utf8');
