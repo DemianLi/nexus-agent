@@ -1,6 +1,7 @@
 // @vitest-environment node
 import type { ConversationEntry, ConversationState, ToolEntry } from '@nexus/wire';
 import { UNFINISHED_TOOL_CODE, UNFINISHED_TOOL_TEXT } from '@nexus/wire';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -14,6 +15,7 @@ import {
   questionSummary,
   stoppedOnQuestion,
 } from '@/features/question/view';
+import { toStep } from '@/features/tool/step';
 
 /** pump 收回時卡上的那一句與碼（值由 harness 的 `ask-user-wire.test.ts` 釘住）。 */
 const WITHDRAWN = 'Error: tool call aborted before dispatch';
@@ -101,6 +103,59 @@ describe('呼叫參數裡的題目', () => {
     expect(questionsOf('{"questions": [')).toBeUndefined();
     expect(questionsOf('{"questions": [{"id": 1}]}')).toBeUndefined();
     expect(questionsOf('{}')).toBeUndefined();
+  });
+});
+
+/** 模型寫錯格式的幾種參數，伺服器的測試（`@nexus/plugin-ask-user`）讀同一份。 */
+const SHAPES = JSON.parse(
+  readFileSync(
+    new URL(
+      '../../../../harness/packages/nexus-wire/src/ask-user-argument-shapes.fixture.json',
+      import.meta.url,
+    ),
+    'utf8',
+  ),
+) as {
+  accepted: {
+    name: string;
+    args: unknown;
+    canonical: { questions: ({ id: string; multi_select?: boolean } & Record<string, unknown>)[] };
+  }[];
+  rejected: { name: string; args: unknown }[];
+};
+
+describe('模型寫錯格式的參數（伺服器收下的那幾種）', () => {
+  it.each(SHAPES.accepted)('$name：工具卡的題目、選項、答案跟正確格式一樣', (shape) => {
+    const answers = shape.canonical.questions.map(({ id }) => ({ id, selected: ['一樓'] }));
+    const card = (args: unknown) =>
+      tool({
+        status: 'done',
+        error: undefined,
+        errorCode: undefined,
+        input: JSON.stringify(args),
+        text: JSON.stringify({ answers }),
+      });
+    const expected = toStep(card(shape.canonical));
+    expect(expected.questions).toHaveLength(shape.canonical.questions.length);
+    expect(expected.paired?.size).toBe(answers.length);
+    const actual = toStep(card(shape.args));
+    // 上面的期望值也經過 `questionsOf`，兩邊一起轉錯看不出來：另外直接比 fixture 的原字。
+    expect(actual.questions).toEqual(
+      shape.canonical.questions.map(({ multi_select, ...rest }) => ({
+        ...rest,
+        ...(multi_select === true && { multiSelect: true }),
+      })),
+    );
+    expect(actual.questions).toEqual(expected.questions);
+    expect(actual.paired).toEqual(expected.paired);
+    expect(actual.step.label).toBe(expected.step.label);
+    // 作答的那個分頁：結果文字不在時靠本地那一則配上。
+    const local: ConversationEntry = { kind: 'answer', id: 'ans', answers };
+    expect([...pairAnswers([card(shape.args), local]).keys()]).toEqual(['tool-a']);
+  });
+
+  it.each(SHAPES.rejected)('$name：伺服器拒收的，卡片也不猜', (shape) => {
+    expect(questionsOf(JSON.stringify(shape.args))).toBeUndefined();
   });
 });
 

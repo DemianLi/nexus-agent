@@ -33,7 +33,7 @@ import { z } from 'zod';
 /**
  * 契約版本（semver）。介面破壞性改動跳 major，消費者的 `inject` 範圍擋下不相容的提供者。
  */
-export const TOOLS_CONTRACT_VERSION = '2.12.0';
+export const TOOLS_CONTRACT_VERSION = '2.13.0';
 
 export {
   FIRST_CONNECT_WAIT_MS,
@@ -157,6 +157,12 @@ export interface NexusTool {
    * 省略是沒有期限。不是正的有限數，轉換時就拋。
    */
   readonly timeoutMs?: number;
+  /**
+   * 驗證之前改寫參數（契約 `2.13.0` 起），給模型常寫錯而意圖清楚的格式：宿主把回傳值照 {@link parameters} 驗，驗過的交給
+   * {@link execute}。不送模型；會話日誌、`tools/*` 事件與核准卡讀到的仍是模型送出的原文，所以照參數判斷准不准的工具不要宣告它。
+   * 要是純函式、不拋錯，認不得的原樣交回。不能與 {@link rawParameters} 併用，併用時轉換就拋。
+   */
+  readonly repairArguments?: (args: JsonValue) => JsonValue;
   /**
    * 執行。經宿主呼叫時，`args` 已照 {@link parameters} 驗過；沒宣告 {@link rawParameters} 時，收下的未宣告鍵已丟掉，宣告了的原樣交進來。預期中的失敗回 `ok: false`；
    * reject 不會轉成 `ok: false`，照 LangChain 工具拋錯的路往外走。
