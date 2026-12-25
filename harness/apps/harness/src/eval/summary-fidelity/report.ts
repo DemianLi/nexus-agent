@@ -1,9 +1,10 @@
 /**
- * 交接保真度評估的報表：每個變體一列得分，下面逐題列出。
+ * 交接保真度評估的報表：每個變體一列得分，下面逐題列出。探針量法另有一份，見 {@link formatProbeReport}。
  *
  * 得分跟著印樣本數：摘要是取樣出來的，一次與五次的 `1.00` 不是同一件事。
  */
 
+import type { ProbeReading } from './probe.js';
 import type { FidelityQuestionResult, FidelityVariantResult } from './runner.js';
 
 const mean = (values: readonly number[]) =>
@@ -132,4 +133,57 @@ function formatQuestion(
     (stale === 0 ? '' : `  過時命中 ${stale}`) +
     (leaked === 0 ? '' : `  落在尾巴 ${leaked}（不計分）`)
   );
+}
+
+const range = (values: readonly number[]) =>
+  values.length === 0 ? '—' : `${Math.min(...values)}–${Math.max(...values)}`;
+
+const cacheRead = (value: number | undefined) => (value === undefined ? '—' : String(value));
+
+const difference = (experiment: ProbeReading, control: ProbeReading) =>
+  experiment.cacheReadTokens === undefined || control.cacheReadTokens === undefined
+    ? '—'
+    : String(experiment.cacheReadTokens - control.cacheReadTokens);
+
+/**
+ * 探針量法的報表：每一輪每次摘要的呼叫與那一對探針，最後是同一個第 k 次跨輪的耗時範圍。
+ *
+ * @param rounds - 同 {@link formatFidelityReport}。
+ * @returns 多行文字。
+ */
+export function formatProbeReport(rounds: readonly (readonly FidelityVariantResult[])[]): string {
+  const lines: string[] = [
+    '前綴快取探針（cacheReadTokens 是端點回報值，— 是沒回；理論值是舊索引 token 數的本機 o200k 估算向下取到 64 的倍數）',
+  ];
+  for (const [sample, round] of rounds.entries()) {
+    for (const result of round) {
+      for (const [index, summary] of result.summaries.entries()) {
+        const calls = (summary.calls ?? []).map(
+          (call) => `${call.kind === 'entry' ? '條目' : '現況'} ${cacheRead(call.cacheReadTokens)}`,
+        );
+        lines.push(
+          `第 ${sample + 1} 輪 ${result.variantId} 第 ${index + 1} 次摘要  摘要呼叫 cacheReadTokens：${calls.join('、')}`,
+        );
+        const probe = result.probes?.find((each) => each.summary === index + 1);
+        if (probe === undefined) continue;
+        const { experiment, control } = probe;
+        lines.push(
+          `  探針（先送${probe.first === 'experiment' ? '實驗組' : '對照組'}）  cacheReadTokens 實驗 ${cacheRead(experiment.cacheReadTokens)}／對照 ${cacheRead(control.cacheReadTokens)}` +
+            `  差 ${difference(experiment, control)}  理論 ${probe.theoreticalTokens}  durationMs 實驗 ${experiment.durationMs}／對照 ${control.durationMs}`,
+        );
+      }
+    }
+  }
+
+  const probes = rounds.flat().flatMap((result) => result.probes ?? []);
+  lines.push('', '端點噪音範圍（同一個第 k 次、各輪的 durationMs 最小–最大；耗時差要跟它比）');
+  for (const summary of [...new Set(probes.map((probe) => probe.summary))].sort((a, b) => a - b)) {
+    const group = probes.filter((probe) => probe.summary === summary);
+    lines.push(
+      `  第 ${summary} 次摘要後 n=${group.length}  實驗 ${range(group.map((probe) => probe.experiment.durationMs))}` +
+        `  對照 ${range(group.map((probe) => probe.control.durationMs))}` +
+        `  實驗減對照 ${range(group.map((probe) => probe.experiment.durationMs - probe.control.durationMs))}`,
+    );
+  }
+  return lines.join('\n');
 }

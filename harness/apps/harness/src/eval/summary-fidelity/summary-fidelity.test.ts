@@ -1,9 +1,17 @@
 import { AIMessage, HumanMessage, ToolMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
-import { estimateMessageTokens, SUMMARY_ENTRY_INSTRUCTION, SUMMARY_INSTRUCTION } from '@nexus/core';
+import {
+  estimateMessageTokens,
+  estimateTextTokens,
+  SUMMARY_ENTRY_INSTRUCTION,
+  SUMMARY_INSTRUCTION,
+} from '@nexus/core';
 import { describe, expect, it } from 'vitest';
+import { EVAL_RETRY_POLICY } from '../live-launch.js';
 import { ALL_FIDELITY_VARIANTS, DETAIL_VARIANTS, FIDELITY_VARIANTS } from './dataset.js';
-import { formatFidelityReport } from './report.js';
+import { parseFidelityOptions } from './options.js';
+import { controlMessages, createProbeSend, PROBE_MAX_PAIRS } from './probe.js';
+import { formatFidelityReport, formatProbeReport } from './report.js';
 import {
   FIDELITY_RECALL_MAX_REQUESTS,
   FIDELITY_TRIGGER_TOKENS,
@@ -541,5 +549,319 @@ describe('摘要留不住答案的題目與成對的量法（#2908）', () => {
   it('報表：沒有一題摘要裡沒有答案時，那一類印 0 題次', async () => {
     const kept = await runFidelityVariant(rows, models(KEEPS_EVERYTHING));
     expect(formatFidelityReport([[kept]])).toContain('摘要裡沒有答案  0 題次');
+  });
+});
+
+describe('摘要之後的前綴快取探針（#3397）', () => {
+  const quad = FIDELITY_VARIANTS.find((variant) => variant.id === 'quad')!;
+
+  /** 夠長的合格條目：每一筆超過一個快取格，理論值才分得出取的是哪一份索引。 */
+  const LONG_ENTRY = [
+    'Title: what this stretch was about',
+    ...Array.from({ length: 3 }, (_, at) => `- ${`detail ${at} recorded here. `.repeat(8)}`),
+  ].join('\n');
+
+  /** 條目用 {@link LONG_ENTRY}，現況一句話；快取讀兩種呼叫給不同的數。 */
+  const summaryModel = (inputs: (readonly BaseMessage[])[] = []) => ({
+    profile: {},
+    invoke: async (input: readonly BaseMessage[]) => {
+      inputs.push(input);
+      const entry = isEntryCall(input);
+      return {
+        text: entry ? LONG_ENTRY : 'Nothing of note happened.',
+        usage_metadata: { input_token_details: { cache_read: entry ? 128 : 192 } },
+      };
+    },
+  });
+
+  /** 歷史檔名每顆摘要器隨機生一個，跨兩次跑比對前抹掉。 */
+  const shape = (messages: readonly BaseMessage[]) =>
+    messages.map((message) => [
+      message.getType(),
+      contentOf(message).replace(/session_[0-9a-f]{8}/g, 'session_*'),
+    ]);
+
+  const run = async (sample = 0) => {
+    const sent: (readonly BaseMessage[])[] = [];
+    const inputs: (readonly BaseMessage[])[] = [];
+    const result = await runFidelityVariant(quad, {
+      summaryModel: summaryModel(inputs),
+      ask: async () => {
+        throw new Error('探針量法不該答題');
+      },
+      probe: {
+        sample,
+        send: async (messages) => {
+          sent.push(messages);
+          return { cacheReadTokens: 64 * sent.length, durationMs: 10 * sent.length };
+        },
+      },
+    });
+    // 第偶數次摘要先送實驗組，第奇數次先送對照組。
+    const pairs = [
+      { experiment: sent[0]!, control: sent[1]! },
+      { experiment: sent[3]!, control: sent[2]! },
+      { experiment: sent[4]!, control: sent[5]! },
+    ];
+    return { result, sent, inputs, pairs };
+  };
+
+  it('第二次起每次摘要之後一對，不答題，先後由第幾次決定', async () => {
+    const { result, sent } = await run();
+
+    expect(sent).toHaveLength(6);
+    expect(result.questions).toEqual([]);
+    expect(result.score).toBeUndefined();
+    expect(result.probes?.map((probe) => [probe.summary, probe.first])).toEqual([
+      [2, 'experiment'],
+      [3, 'control'],
+      [4, 'experiment'],
+    ]);
+    expect(result.probes?.[1]).toMatchObject({
+      control: { cacheReadTokens: 192 },
+      experiment: { cacheReadTokens: 256 },
+    });
+  });
+
+  it('實驗組的前段就是摘要器交下去的那一串：跟下一次摘要收到的開頭逐則相同', async () => {
+    const { inputs, pairs } = await run();
+    const stateInputs = inputs.filter((input) => !isEntryCall(input));
+
+    for (const [at, summary] of [2, 3].entries()) {
+      const experiment = pairs[at]!.experiment;
+      expect(experiment.at(-1)?.content).toBe('Reply with OK.');
+      // 第 k+1 次摘要的輸入開頭：系統訊息、第 k 次交下去的摘要與尾巴、罐頭回覆。
+      expect(shape(experiment.slice(0, -1))).toEqual(
+        shape(stateInputs[summary]!.slice(0, experiment.length - 1)),
+      );
+    }
+  });
+
+  it('實驗組跟不帶探針時的問題目請求只差最後一句', async () => {
+    const { pairs } = await run();
+    const asked: (readonly BaseMessage[])[] = [];
+    await runFidelityVariant(quad, {
+      summaryModel: summaryModel(),
+      summaryCall: 'replay',
+      ask: async (messages) => {
+        asked.push(messages);
+        return '';
+      },
+    });
+
+    expect(shape(pairs.at(-1)!.experiment.slice(0, -1))).toEqual(shape(asked[0]!.slice(0, -1)));
+  });
+
+  it('對照組只換索引第一筆的第一個字元，長度不變，每一對換的字元不同', async () => {
+    const first = await run(0);
+    const second = await run(1);
+    const marks: string[] = [];
+    for (const { experiment, control } of [...first.pairs, ...second.pairs]) {
+      expect(control).toHaveLength(experiment.length);
+      const differing = experiment.flatMap((message, at) =>
+        contentOf(message) === contentOf(control[at]!) ? [] : [at],
+      );
+      expect(differing).toEqual([1]);
+      const before = contentOf(experiment[1]!);
+      const after = contentOf(control[1]!);
+      expect(after).toHaveLength(before.length);
+      const changed = [...before].flatMap((char, at) => (char === after[at] ? [] : [at]));
+      expect(changed).toEqual([before.indexOf('<index>\n') + '<index>\n'.length]);
+      expect(before.slice(changed[0])).toMatch(/^\[#1 messages /);
+      marks.push(after[changed[0]!]!);
+    }
+    expect(new Set(marks).size).toBe(6);
+  });
+
+  it('理論值是上一次的索引、向下取到 64 的倍數；摘要呼叫的快取讀照順序記', async () => {
+    const { result, pairs } = await run();
+    const indexOf = (messages: readonly BaseMessage[]) =>
+      contentOf(messages[1]!).split('<index>\n')[1]!.split('\n</index>')[0]!;
+
+    // 第 3 次摘要那一對的舊索引，是第 2 次那一對送出去的整段索引。
+    expect(indexOf(pairs[1]!.experiment).startsWith(`${indexOf(pairs[0]!.experiment)}\n`)).toBe(
+      true,
+    );
+    const expected = Math.floor(estimateTextTokens(indexOf(pairs[0]!.experiment)) / 64) * 64;
+    expect(expected).toBeGreaterThan(0);
+    expect(result.probes?.[1]?.theoreticalTokens).toBe(expected);
+    for (const summary of result.summaries) {
+      expect(summary.calls).toEqual([
+        { kind: 'entry', cacheReadTokens: 128 },
+        { kind: 'state', cacheReadTokens: 192 },
+      ]);
+    }
+  });
+
+  it('不帶探針時摘要器拿到原模型（自己讀它的 profile），結果上沒有探針那兩格', async () => {
+    let profileReads = 0;
+    const result = await runFidelityVariant(
+      quad,
+      models({
+        get profile() {
+          profileReads += 1;
+          return {};
+        },
+        invoke: DROPS_EVERYTHING.invoke,
+      }),
+    );
+
+    // 包過一層的話，原模型的 profile 只在包的時候讀一次。
+    expect(profileReads).toBeGreaterThan(1);
+    expect(result).not.toHaveProperty('probes');
+    for (const summary of result.summaries) expect(summary).not.toHaveProperty('calls');
+  });
+
+  it('串裡沒有帶索引的摘要訊息時拋', async () => {
+    expect(() => controlMessages([new HumanMessage('hi')], 0)).toThrow();
+    const noIndex = new HumanMessage({
+      content: 'Here is a summary of the conversation to date:',
+      additional_kwargs: { lc_source: 'summarization' },
+    });
+    expect(() => controlMessages([noIndex], 0)).toThrow();
+  });
+
+  it('對照字元用完時拋，不重用', async () => {
+    const { pairs } = await run();
+    const messages = pairs[0]!.experiment;
+    expect(() => controlMessages(messages, PROBE_MAX_PAIRS - 1)).not.toThrow();
+    expect(() => controlMessages(messages, PROBE_MAX_PAIRS)).toThrow();
+  });
+
+  it('報表印每對的兩組、差值、理論值、耗時與跨輪範圍；端點沒回快取讀印 —', async () => {
+    const reading = (cacheReadTokens: number | undefined, durationMs: number) => ({
+      cacheReadTokens,
+      durationMs,
+    });
+    const base = (await run()).result;
+    const round = (experimentMs: number, controlRead: number | undefined) => [
+      {
+        ...base,
+        probes: [
+          {
+            summary: 2,
+            first: 'experiment' as const,
+            experiment: reading(640, experimentMs),
+            control: reading(controlRead, 100),
+            theoreticalTokens: 448,
+          },
+          {
+            summary: 3,
+            first: 'control' as const,
+            experiment: reading(640, 500),
+            control: reading(128, 400),
+            theoreticalTokens: 448,
+          },
+        ],
+      },
+    ];
+    const report = formatProbeReport([round(70, 128), round(90, undefined)]);
+
+    expect(report).toContain('摘要呼叫 cacheReadTokens：條目 128、現況 192');
+    expect(report).toContain(
+      'cacheReadTokens 實驗 640／對照 128  差 512  理論 448  durationMs 實驗 70／對照 100',
+    );
+    expect(report).toContain('實驗 640／對照 —  差 —');
+    expect(report).toContain('第 2 次摘要後 n=2  實驗 70–90  對照 100–100  實驗減對照 -30–-10');
+    expect(report).toContain('第 3 次摘要後 n=2  實驗 500–500  對照 400–400  實驗減對照 100–100');
+  });
+
+  it('送出端讀回覆上的快取讀，沒回就是 undefined', async () => {
+    const send = createProbeSend(
+      {
+        invoke: async () => ({ usage_metadata: { input_token_details: { cache_read: 320 } } }),
+      },
+      EVAL_RETRY_POLICY,
+    );
+    expect((await send([])).cacheReadTokens).toBe(320);
+    const silent = createProbeSend({ invoke: async () => ({}) }, EVAL_RETRY_POLICY);
+    expect((await silent([])).cacheReadTokens).toBeUndefined();
+  });
+});
+
+describe('旗標與請求數（#3397）', () => {
+  const ids = (argv: readonly string[]) =>
+    parseFidelityOptions(argv).variants.map((variant) => variant.id);
+
+  it('不帶 --probe：五個變體、template、50 個請求', () => {
+    expect(ids([])).toEqual(['single', 'double', 'quad', 'zh', 'overturned']);
+    expect(parseFidelityOptions([])).toMatchObject({
+      probe: false,
+      summaryCall: 'template',
+      requests: 50,
+    });
+    expect(parseFidelityOptions(['--samples', '3']).requests).toBe(150);
+    expect(parseFidelityOptions(['--variants', 'quad']).requests).toBe(17);
+  });
+
+  it('不帶 --probe 時跑者送的請求數跟估算一樣', async () => {
+    const quad = FIDELITY_VARIANTS.find((variant) => variant.id === 'quad')!;
+    let requests = 0;
+    await runFidelityVariant(quad, {
+      summaryModel: {
+        profile: {},
+        invoke: async (input: readonly BaseMessage[]) => {
+          requests += 1;
+          expect(input.length).toBeGreaterThan(0);
+          return DROPS_EVERYTHING.invoke();
+        },
+      },
+      ask: async () => {
+        requests += 1;
+        return '';
+      },
+    });
+    expect(requests).toBe(17);
+  });
+
+  it('--probe：只跑 quad、replay，三輪 42 個請求', () => {
+    expect(ids(['--probe'])).toEqual(['quad']);
+    expect(parseFidelityOptions(['--probe', '--samples', '3'])).toMatchObject({
+      summaryCall: 'replay',
+      requests: 42,
+    });
+    expect(ids(['--probe', '--variants', 'quad'])).toEqual(['quad']);
+    expect(parseFidelityOptions(['--probe', '--summary-call', 'replay']).summaryCall).toBe(
+      'replay',
+    );
+  });
+
+  it.each([
+    ['--variants', 'single'],
+    ['--variants', 'quad,zh'],
+    ['--summary-call', 'template'],
+    ['--recall'],
+    ['--recall', '--paired'],
+    ['--answers'],
+  ])('--probe 不能配 %s %s', (...extra) => {
+    expect(() => parseFidelityOptions(['--probe', ...extra])).toThrow();
+  });
+
+  it('--probe 的輪數超過對照字元能分的對數時拋', () => {
+    const most = Math.floor(PROBE_MAX_PAIRS / 3);
+    expect(() => parseFidelityOptions(['--probe', '--samples', String(most)])).not.toThrow();
+    expect(() => parseFidelityOptions(['--probe', '--samples', String(most + 1)])).toThrow();
+  });
+});
+
+describe('旗標解析的其餘判斷（#3397）', () => {
+  it('--paired 要配 --recall；配了每題多一個請求', () => {
+    expect(() => parseFidelityOptions(['--paired'])).toThrow();
+    expect(parseFidelityOptions(['--recall', '--paired', '--variants', 'quad']).requests).toBe(
+      17 + 9,
+    );
+  });
+
+  it('--variants 與 --summary-call 認不得的值拋', () => {
+    for (const argv of [
+      ['--variants', 'nope'],
+      ['--variants'],
+      ['--summary-call', 'nope'],
+      ['--summary-call'],
+    ]) {
+      expect(() => parseFidelityOptions(argv), argv.join(' ')).toThrow();
+    }
+    expect(parseFidelityOptions(['--summary-call', 'replay']).summaryCall).toBe('replay');
+    expect(parseFidelityOptions(['--summary-call', 'template']).summaryCall).toBe('template');
   });
 });
