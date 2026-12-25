@@ -100,6 +100,9 @@ describe('字樣偵測', () => {
     'prompt is too long for this model',
     'The input exceeds the model context window',
     "The input (140057 tokens) is longer than the model's context length (131072 tokens).",
+    'The prompt is longer than the model context window',
+    'This request is longer than the context window',
+    'Your message is longer than the context length',
   ])('超窗：%s', (detail) => {
     expect(isContextWindowExceededDetail(detail)).toBe(true);
   });
