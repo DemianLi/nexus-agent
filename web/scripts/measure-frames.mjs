@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* global console, process, URL, setTimeout, clearTimeout, window, document, requestAnimationFrame, performance */
+/* global console, process, URL, setTimeout, clearTimeout, window, document, requestAnimationFrame, performance, IntersectionObserver */
 /**
  * 大面積玻璃的效能門檻：Chrome 關 GPU 加速、CPU 降速 4 倍，量三種情境的 frame time，
  * p95 ≤ 16.7ms 才能合併（判的是 vsync 個數：p95 ≤ 1 個 vsync，見 `summarize`）；不達標就退成不透明（`data-glass="opaque"`／reduced-transparency 那條路），由 PM 與 demian 決定。
@@ -9,7 +9,8 @@
  * 2. **開 composer 選單**：輸入框（一層玻璃）上開模型選擇浮層（又一層玻璃），開、等、關，重複幾次。
  * 3. **開關側欄**：⌘B／Ctrl+B 開關，重複幾次。
  * 4. **工具段展開時串流中捲動**：一步 12 顆工具（讀檔、grep 計數、找檔各 4 顆）收成一段，回覆接著慢慢串；
- *    展開那一段與每種各一列（SG 的 `StepList`／`OutputBlock` 都是 `glass-panel`），在對話區上下捲。
+ *    展開那一段與每種各一列（SG 的 `StepList`／`OutputBlock` 都是 `glass-panel`），在對話區上下捲；
+ *    捲動幅度跟著段高縮，段整趟都要在畫面裡。
  *    `--tool-mix diff`（#1685 B 驗收 12）：12 顆裡寫檔、改檔各 4 顆（SG 的 `DiffView`，`step.patch`；另 4 顆是改之前的讀檔），全部展開。
  *    `--tool-mix big-writes`（同上）：6 顆寫檔、每顆 6,000 行（每張都撞到 `DiffView` 的上限），段展開、卡全部收著：
  *    量的是串流中每一格段跟著重畫時，列與段的 `+N −M`（vendor 的 `patchStats`）的成本。
@@ -397,10 +398,13 @@ async function startFakeLlm() {
 
 function writePatch(root, port) {
   const path = join(root, 'frames.patch.yml');
+  // `big-writes` 的寫檔參數超過摘要的 100,000 token 門檻：工具回來後先跑摘要（對話區不畫），回覆沒在串，
+  // 工具段停在最底、捲不出「串流中」。這一種關掉摘要；其他照出貨。
+  const noSummary = TOOL_MIX === 'big-writes' ? '- id: summarization\n  disabled: true\n' : '';
   // 照出貨的 live-model 重述（config 是整份替換），只換 baseUrl。
   writeFileSync(
     path,
-    `- id: live-model
+    `${noSummary}- id: live-model
   config:
     baseUrl: 'http://127.0.0.1:${port}/v1'
     modelId: 'nvidia/nemotron-3-super-120b-a12b'
@@ -781,26 +785,44 @@ async function scenarioTools(page, cdp, home) {
   const box = await page.locator('[data-slot="message-scroller"]').first().boundingBox();
   if (box === null) throw new Error('找不到對話區');
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  // 量測期間工具段要在畫面裡（不是被串流帶走了）：前後各看一次它跟對話區的框有沒有交集。
-  const visible = async () => {
-    const r = await run.boundingBox();
-    return r !== null && r.y < box.y + box.height && r.y + r.height > box.y;
-  };
-  // 先用滾輪捲回工具段（`scrollIntoView` 會被貼底捲動拉回去）。
-  for (let i = 0; i < 80 && !(await visible()); i++) {
-    await page.mouse.wheel(0, -120);
+  // 量測期間工具段要一直在畫面裡：露出的高度至少是段與對話區兩者較矮那個的一半。
+  // 捲動幅度照這個縮：往返一趟的距離不超過兩者較高的那個（每格 120px，最多 10 格），總格數固定。
+  const segment = await run.boundingBox();
+  const minVisible = Math.min(segment.height, box.height) / 2;
+  const notches = Math.min(10, Math.floor((Math.max(segment.height, box.height) - 40) / 120));
+  // 先用滾輪把工具段捲到來回捲的起點（`scrollIntoView` 會被貼底捲動拉回去）。
+  const start = box.y + (box.height - segment.height - notches * 120) / 2;
+  for (let i = 0; i < 80; i++) {
+    const off = (await run.boundingBox()).y - start;
+    if (Math.abs(off) <= 10) break;
+    await page.mouse.wheel(0, Math.max(-120, Math.min(120, off)));
     await sleep(50);
   }
-  const visibleBefore = await visible();
+  // 用 IntersectionObserver 盯整段量測：它跟著每一幀算，不在量測中逼出 layout。
+  await run.evaluate((element, min) => {
+    const low = [];
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries)
+          if (entry.intersectionRect.height < min) low.push(entry.intersectionRect.height);
+      },
+      {
+        root: element.closest('[data-slot="message-scroller"]'),
+        threshold: [0, min / element.offsetHeight],
+      },
+    );
+    observer.observe(element);
+    window.__toolRunWatch = { low, observer };
+  }, minVisible);
   const deltas = await recordFrames(
     page,
     async () => {
-      for (let round = 0; round < 6; round++) {
-        for (let i = 0; i < 10; i++) {
+      for (let round = 0; round < Math.round(60 / notches); round++) {
+        for (let i = 0; i < notches; i++) {
           await page.mouse.wheel(0, -120);
           await sleep(50);
         }
-        for (let i = 0; i < 10; i++) {
+        for (let i = 0; i < notches; i++) {
           await page.mouse.wheel(0, 120);
           await sleep(50);
         }
@@ -810,9 +832,14 @@ async function scenarioTools(page, cdp, home) {
   );
   const stillStreaming = await page.getByRole('button', { name: '停止' }).count();
   if (stillStreaming === 0) throw new Error('量測途中回覆就串完了，不是「串流中」');
-  const visibleAfter = await visible();
-  if (!visibleBefore || !visibleAfter)
-    throw new Error(`量測期間工具段不在畫面裡（前 ${visibleBefore}、後 ${visibleAfter}）`);
+  const low = await page.evaluate(() => {
+    window.__toolRunWatch.observer.disconnect();
+    return window.__toolRunWatch.low;
+  });
+  if (low.length > 0)
+    throw new Error(
+      `量測期間工具段露出不到 ${Math.round(minVisible)}px（最少 ${Math.round(Math.min(...low))}px）`,
+    );
   const tools = await run.locator('[data-slot="step-row"]').count();
   await page.getByRole('button', { name: '停止' }).click();
   await waitTurnDone(page);
