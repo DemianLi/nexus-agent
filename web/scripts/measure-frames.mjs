@@ -132,6 +132,9 @@ function plan() {
     : { text: replyText(40), chunks: 1500, delayMs: 20 };
 }
 
+/** 情境 4 量測時，工具段每個取樣至少要露出這麼多（最矮的 `big-writes` 段約 220px）。 */
+const MIN_RUN_PX = 100;
+
 /** 情境 4 的那一步：12 顆工具（{@link TOOL_TURN} 這句話觸發），結果回來之後慢慢串。 */
 const TOOL_TURN = '第四輪：工具段';
 const TOOL_FILES = 4;
@@ -781,28 +784,50 @@ async function scenarioTools(page, cdp, home) {
   const box = await page.locator('[data-slot="message-scroller"]').first().boundingBox();
   if (box === null) throw new Error('找不到對話區');
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  // 量測期間工具段要在畫面裡（不是被串流帶走了）：前後各看一次它跟對話區的框有沒有交集。
-  const visible = async () => {
-    const r = await run.boundingBox();
-    return r !== null && r.y < box.y + box.height && r.y + r.height > box.y;
-  };
-  // 先用滾輪捲回工具段（`scrollIntoView` 會被貼底捲動拉回去）。
-  for (let i = 0; i < 80 && !(await visible()); i++) {
-    await page.mouse.wheel(0, -120);
-    await sleep(50);
+  // 段後面的回覆要長過一個畫面，段頂才捲得到畫面上緣。大的寫檔之後回覆很慢才開始串，那之前不是「串流中」。
+  await page
+    .waitForFunction(
+      () => {
+        const view = document.querySelector('[data-slot="message-scroller-viewport"]');
+        const last = [...document.querySelectorAll('[data-testid="tool-run"]')].at(-1);
+        const from = last.getBoundingClientRect().top - view.getBoundingClientRect().top;
+        return view.scrollHeight - view.scrollTop - from > view.clientHeight;
+      },
+      undefined,
+      { timeout: 120_000, polling: 200 },
+    )
+    .catch((error) => {
+      throw new Error('工具段後面的回覆一直不到一個畫面高', { cause: error });
+    });
+  // 量到的要是工具段的捲動：從段頂貼著畫面上緣開始，往上捲的幅度小於畫面高，每次到兩端都看段露出多少。
+  // 先往上一格離開貼底（不然畫面跟著串流走），再照差距捲（`scrollIntoView` 會被貼底捲動拉回去）。
+  const offset = async () => ((await run.boundingBox())?.y ?? -Infinity) - box.y;
+  await page.mouse.wheel(0, -120);
+  await sleep(100);
+  for (let i = 0; i < 40 && Math.abs(await offset()) > 5; i++) {
+    await page.mouse.wheel(0, await offset());
+    await sleep(100);
   }
-  const visibleBefore = await visible();
+  const shown = [];
+  const sample = async () => {
+    const r = await run.boundingBox();
+    shown.push(
+      r === null
+        ? 0
+        : Math.max(0, Math.min(r.y + r.height, box.y + box.height) - Math.max(r.y, box.y)),
+    );
+  };
   const deltas = await recordFrames(
     page,
     async () => {
-      for (let round = 0; round < 6; round++) {
-        for (let i = 0; i < 10; i++) {
-          await page.mouse.wheel(0, -120);
-          await sleep(50);
-        }
-        for (let i = 0; i < 10; i++) {
-          await page.mouse.wheel(0, 120);
-          await sleep(50);
+      await sample();
+      for (let round = 0; round < 10; round++) {
+        for (const delta of [-120, 120]) {
+          for (let i = 0; i < 3; i++) {
+            await page.mouse.wheel(0, delta);
+            await sleep(50);
+          }
+          await sample();
         }
       }
     },
@@ -810,13 +835,15 @@ async function scenarioTools(page, cdp, home) {
   );
   const stillStreaming = await page.getByRole('button', { name: '停止' }).count();
   if (stillStreaming === 0) throw new Error('量測途中回覆就串完了，不是「串流中」');
-  const visibleAfter = await visible();
-  if (!visibleBefore || !visibleAfter)
-    throw new Error(`量測期間工具段不在畫面裡（前 ${visibleBefore}、後 ${visibleAfter}）`);
+  const minShown = Math.round(Math.min(...shown));
+  if (minShown < MIN_RUN_PX)
+    throw new Error(`量測期間工具段最少只露出 ${minShown}px（要 ${MIN_RUN_PX}）`);
   const tools = await run.locator('[data-slot="step-row"]').count();
   await page.getByRole('button', { name: '停止' }).click();
   await waitTurnDone(page);
-  return Object.assign(deltas, { setup: { tools, opened, panels, outputs, diffs, stats } });
+  return Object.assign(deltas, {
+    setup: { tools, opened, panels, outputs, diffs, stats, minShown },
+  });
 }
 
 const REASONING_ROW = '[data-testid="reasoning-row"]';
@@ -1117,7 +1144,7 @@ for (let run = 1; run <= RUNS; run++) {
       console.log(`第 ${run} 次 ${name} 的場面：${JSON.stringify(s.setup)}`);
     else if (s.setup !== undefined)
       console.log(
-        `第 ${run} 次 ${name} 的場面：段內 ${s.setup.tools} 列、展開 ${s.setup.opened.join('／')}、glass-panel ${s.setup.panels} 個、結果框 ${s.setup.outputs} 個、DiffView ${s.setup.diffs} 個、+N −M ${s.setup.stats} 顆`,
+        `第 ${run} 次 ${name} 的場面：段內 ${s.setup.tools} 列、展開 ${s.setup.opened.join('／')}、glass-panel ${s.setup.panels} 個、結果框 ${s.setup.outputs} 個、DiffView ${s.setup.diffs} 個、+N −M ${s.setup.stats} 顆、最少露出 ${s.setup.minShown}px`,
       );
     console.log(
       `第 ${run} 次 ${name}：原始 p95 ${s.p95.toFixed(2)}ms、以 vsync 計 p95 ${s.p95Vsync.toFixed(2)}ms、掉幀 ${s.dropped}／${s.frames}（${(s.droppedRatio * 100).toFixed(1)}%）；p50 ${s.p50.toFixed(2)}、p99 ${s.p99.toFixed(2)}、最長 ${s.max.toFixed(1)}` +
