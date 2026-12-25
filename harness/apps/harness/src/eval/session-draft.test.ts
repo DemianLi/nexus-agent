@@ -495,7 +495,7 @@ describe('跟真的組裝對得上', () => {
     const found = candidates(drafts);
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject({ text: '一直跑', signals: ['failed', 'looping'] });
-    expect(found[0]?.failures[0]).toMatch(/Recursion limit/);
+    expect(found[0]?.failures[0]).toMatch(/步數用完了/);
   });
 
   /**
