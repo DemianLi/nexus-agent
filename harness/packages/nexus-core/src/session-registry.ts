@@ -138,6 +138,9 @@ export class SessionRegistry {
    * 開新的那一次，訂閱者**同步**收到通知，而且是在這個方法回傳之前——呼叫的人拿到日誌
    * 的下一件事通常就是往裡面寫，那一筆必須已經在每一位訂閱者的射程內。
    *
+   * 任一位訂閱者拋錯，這次開的那一筆撤掉、原錯往外拋，排在它後面的不通知；下一次開同一個身分重新建立、重新通知每一位。
+   * 排在它前面的手上還留著撤掉的那份日誌，註冊表不會再交出它。
+   *
    * @param resume - 從落盤接回來（背景子代理冷復活，#1271）：日誌以上一個行程的事件為 seed，並把續寫把手帶給訂閱者。只在**開新的那一次**
    *   有意義——這個身分已經有日誌了還硬要接回來，是呼叫端的 bug（同一份落盤會有兩個寫者），所以拋，不靜靜忽略。
    */
@@ -151,7 +154,12 @@ export class SessionRegistry {
       return existing.log;
     }
     const entry = this.#create(address, resume);
-    for (const observer of [...this.#observers]) observer(entry);
+    try {
+      for (const observer of [...this.#observers]) observer(entry);
+    } catch (error) {
+      this.#entries.delete(key);
+      throw error;
+    }
     return entry.log;
   }
 
