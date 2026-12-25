@@ -16,7 +16,7 @@ import { TURN_CANCEL_CONFIG_KEY } from '@nexus/core';
 import type { PluginEntry, SessionEvent, SessionRegistry } from '@nexus/core';
 import { changesDiffPath, changesSummaryPath, createWireClient } from '@nexus/wire';
 import type { Event } from '@nexus/wire';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
 import { createCliAgent } from './assembly-root.js';
@@ -496,6 +496,128 @@ describe.each([
     expect(await run.diffOfTurn(1, 0)).toMatchObject({
       before: false,
       hunks: [{ lines: ['+second'] }],
+    });
+  });
+
+  it('兩個背景子代理都失敗、結算那兩輪也失敗：兩個檔都看得到', async () => {
+    const run = await start({
+      git,
+      // 腳本只夠派出那一輪，之後每一次模型呼叫都拋。
+      rootTurns: [
+        DELEGATE,
+        call('subagent', { description: '再改', subagent_type: 'other' }),
+        { content: '派出去了。' },
+      ],
+      workerTurns: [
+        call('gate_begin', {}),
+        call('write_file', { file_path: '/a1.md', content: '1\n' }),
+        call('gate_end', {}),
+      ],
+      otherTurns: [
+        call('gate_other', {}),
+        call('write_file', { file_path: '/b1.md', content: '2\n' }),
+        call('gate_otherEnd', {}),
+      ],
+    });
+    await run.say('派人改');
+    await run.ended(1);
+    run.gates.begin.open();
+    run.gates.other.open();
+    await until(() => run.gates.end.reached && run.gates.otherEnd.reached);
+    run.gates.end.open();
+    run.gates.otherEnd.open();
+    const listed = async (): Promise<string[]> => {
+      const paths = new Set<string>();
+      for (const turn of [1, 2]) {
+        if (run.changesOfTurn(turn) === undefined) continue;
+        for (const file of (await run.summaryOfTurn(turn)).files) paths.add(file.path);
+      }
+      return [...paths].sort();
+    };
+    // 兩則通知可能分進兩輪，也可能插進同一輪，只看兩個檔最後都列得出來。
+    await vi.waitFor(async () => expect(await listed()).toEqual(['a1.md', 'b1.md']), {
+      timeout: 4000,
+    });
+  });
+
+  it('結算那一輪還在跑時使用者送了下一句、接著失敗：改動不掉', async () => {
+    const run = await start({
+      git,
+      // 結算那一輪停在 root 自己叫的閘門上；放行之後模型每一次都拋。
+      rootTurns: [DELEGATE, { content: '派出去了。' }, call('gate_other', {})],
+      workerTurns: [
+        call('gate_begin', {}),
+        call('write_file', { file_path: '/a1.md', content: '1\n' }),
+        { content: '做完。' },
+      ],
+    });
+    await run.say('派人改');
+    await run.ended(1);
+    run.gates.begin.open();
+    await until(() => run.gates.other.reached);
+    await run.say('下一句');
+    run.gates.other.open();
+    await until(
+      () =>
+        run.events('root').filter((event) => event.type === 'turn/failed').length === 2 &&
+        (run.changesOfTurn(1) !== undefined || run.changesOfTurn(2) !== undefined),
+    );
+
+    const turn = run.changesOfTurn(2) === undefined ? 1 : 2;
+    expect(await run.summaryOfTurn(turn)).toMatchObject({ files: [{ path: 'a1.md' }], total: 1 });
+  });
+
+  it('同一個背景子代理改同一個檔兩次：起點是第一次之前', async () => {
+    const run = await start({
+      git,
+      rootTurns: [DELEGATE, { content: '派出去了。' }, { content: '收到。' }],
+      workerTurns: [
+        call('gate_begin', {}),
+        call('read_file', { file_path: '/e.md' }),
+        call('edit_file', { file_path: '/e.md', old_string: 'red', new_string: 'RED' }),
+        call('edit_file', { file_path: '/e.md', old_string: 'green', new_string: 'GREEN' }),
+        { content: '做完。' },
+      ],
+    });
+    await run.say('派人改');
+    await run.ended(1);
+    run.gates.begin.open();
+    await run.ended(2);
+
+    expect(await run.diffOfTurn(1, 0)).toMatchObject({
+      hunks: [{ lines: ['-red', '-green', '+RED', '+GREEN'] }],
+    });
+  });
+
+  it('背景複製之後 root 又複製到同一個目的地：來源列後面那一次', async () => {
+    const run = await start({
+      git,
+      rootTurns: [
+        DELEGATE,
+        { content: '派出去了。' },
+        call('delete', { file_path: '/b.md' }),
+        call('copy_file', { source_path: '/other.md', destination_path: '/b.md' }),
+        call('finish_worker', {}),
+        { content: '好。' },
+        { content: '知道了。' },
+      ],
+      workerTurns: [
+        call('gate_begin', {}),
+        call('copy_file', { source_path: '/a.md', destination_path: '/b.md' }),
+        call('gate_end', {}),
+        { content: '做完。' },
+      ],
+    });
+    await run.say('派人改');
+    await run.ended(1);
+    run.gates.begin.open();
+    await until(() => run.gates.end.reached);
+    await run.say('換一份');
+    await run.ended(2);
+
+    expect(await run.summaryOfTurn(1)).toMatchObject({
+      files: [{ path: 'b.md', copiedFrom: { source: '/other.md' } }],
+      total: 1,
     });
   });
 
