@@ -82,6 +82,23 @@ export interface LeafTreeOptions {
   readonly bridgeLater?: boolean;
 }
 
+/**
+ * 擋得住或藏得掉工具呼叫的列，結果標上「不能少掛」。掉了的與掛著的都標：掛著的之後還可能在組 thread 時掉。
+ * 在整份結果算完之後標，掉在哪一步都一樣。
+ */
+function markRestricting(rows: readonly TreeRowInput[], snapshot: TreeSnapshot): TreeSnapshot {
+  const restricting = new Set(
+    rows.filter((row) => restrictsTools(row.manifest)).map((row) => row.id),
+  );
+  return {
+    verdict: (id) => {
+      const verdict = snapshot.verdict(id);
+      if (verdict.kind === 'off' || !restricting.has(id)) return verdict;
+      return { ...verdict, fatal: true };
+    },
+  };
+}
+
 export class LeafTree implements FunctionPluginHost {
   readonly composition = true;
   readonly #channel: ApprovalChannel | undefined;
@@ -490,7 +507,7 @@ export class LeafTree implements FunctionPluginHost {
     }
     const adopted = this.#kernelServices;
     const modelRows = this.#modelRowServices;
-    return snapshotOfVerdicts(input.rows, verdicts, this.#registries, {
+    const snapshot = await snapshotOfVerdicts(input.rows, verdicts, this.#registries, {
       read: (token: ServiceToken<unknown>) => {
         const found = adopted.find((service) => service.name === token.name);
         return found === undefined
@@ -508,6 +525,7 @@ export class LeafTree implements FunctionPluginHost {
         rowsAwaitingKernel: new Set(input.rows.filter(toKernel).map((row) => row.id)),
       }),
     });
+    return markRestricting(input.rows, snapshot);
   }
 
   get #registries(): HostRegistries {
@@ -540,8 +558,7 @@ export class LeafTree implements FunctionPluginHost {
       stage: 'apply' as const,
       message: `組合行程沒有交回 ${row.id} 的結果`,
     };
-    if (outcome.kind === 'active') return this.#active(treeId(row.id));
-    return { ...outcome, ...(restrictsTools(row.manifest) && { fatal: true as const }) };
+    return outcome.kind === 'active' ? this.#active(treeId(row.id)) : outcome;
   }
 
   /**

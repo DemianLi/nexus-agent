@@ -11,7 +11,7 @@
  *
  * 1. **讀完清單、還沒建任何東西**（{@link auditStartupEntries}）：`loadPluginConfig` 交出模組載不進來與設定驗不過的列，
  *    必掛的掉了就在這裡起不來——早於建模型、讀或建瀏覽器會話密鑰、綁 port。
- * 2. **組裝**（CLI 的那一次、serve 的那一次試組）：只有清單交出來、又不在必掛名單上的條目可以少掛
+ * 2. **組裝**（CLI 的那一次、serve 的那一次試組）：只有清單交出來、不在必掛名單上、又沒標 `fatal` 的條目可以少掛
  *    （{@link optionalEntriesOf}），補上 `apply` 失敗、`requires` 缺件、撞名掉的列（{@link assemblyDropsOf}）。
  *    不能少掛的掉了，組裝拋 `AssemblyDropError`，換成跟第一次同一種 `StartupError`（{@link startupErrorFrom}）。
  *
@@ -142,7 +142,7 @@ export function auditStartupEntries(
 }
 
 /**
- * 組裝時可以少掛的條目：清單交出來的列裡，不在必掛名單上的那些。
+ * 組裝時可以少掛的條目：清單交出來的列裡，不在必掛名單上、也沒標 `fatal` 的那些。
  *
  * **只有清單交出來的列照名單判**（[#751](https://github.com/DemianLi/nexus-agent/issues/751)）：組裝點自己加的外掛（`host-services`、`file-reference`……）不在
  * {@link LoadedPluginConfig.rows} 裡，所以不在這份裡，掉了照舊整個起不來。
@@ -153,7 +153,9 @@ export function optionalEntriesOf(
 ): ReadonlySet<PluginEntry> {
   const required = requiredIds(options);
   return new Set(
-    [...loaded.rows].filter(([, row]) => !required.has(row.id)).map(([entry]) => entry),
+    [...loaded.rows]
+      .filter(([, row]) => !required.has(row.id) && row.fatal !== true)
+      .map(([entry]) => entry),
   );
 }
 
@@ -184,7 +186,7 @@ export function startupErrorFrom(
   const fatal = new Set(
     error.dropped.filter(({ entry }) => error.fatal.has(entry)).map(({ drop }) => drop.origin.id),
   );
-  const required = new Set([...withFatal(requiredIds(options), all), ...fatal]);
+  const required = new Set([...requiredIds(options), ...fatal]);
   const count = all.filter((drop) => required.has(drop.id)).length;
   return new StartupError(startupDiagnostic(all, required, count), all);
 }

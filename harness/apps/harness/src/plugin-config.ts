@@ -1596,7 +1596,15 @@ export interface LoadedPluginConfig {
    * {@link plugins} 裡每一顆條目的 id 與模組名，以條目物件為鍵。組裝時掉了的列只帶著條目物件回來，警告要寫 id 與
    * 模組名、必掛名單要比 id，從這裡查（`startup-audit.ts`）。
    */
-  readonly rows: ReadonlyMap<PluginEntry, { readonly id: string; readonly module: string }>;
+  readonly rows: ReadonlyMap<
+    PluginEntry,
+    {
+      readonly id: string;
+      readonly module: string;
+      /** 不在必掛名單上、但組 thread 時掉了對話也不開（同 {@link StartupDrop.fatal}）。 */
+      readonly fatal?: true;
+    }
+  >;
   /**
    * 疊完、驗過、**還沒 import 任何模組**的那份清單（{@link composeEntries} 的回傳值，原樣）——`--dump-config` 印的就是
    * 這一份（同一組層、同一次 {@link applyEntryPatches}、同一次 {@link validateEntries}）。會話日誌 header 的插件清單與
@@ -1738,13 +1746,13 @@ async function loadPluginConfigOnce(
       ? undefined
       : await tree.sync({ ...treeInputOf(source, ids, bridged), durable });
   const ignoredConfig: IgnoredConfig[] = [];
-  const rows = new Map<PluginEntry, { readonly id: string; readonly module: string }>();
+  const rows = new Map<PluginEntry, { id: string; module: string; fatal?: true }>();
   const plugins = loaded.map(({ row, entry }, index): PluginEntry => {
     const resolution = resolutions[index];
     if (resolution === undefined) return entry;
     const { origin, configError } = resolution;
-    const recordRow = (handed: PluginEntry): PluginEntry => {
-      rows.set(handed, { id: origin.id, module: row.name });
+    const recordRow = (handed: PluginEntry, fatal?: true): PluginEntry => {
+      rows.set(handed, { id: origin.id, module: row.name, ...(fatal && { fatal }) });
       return handed;
     };
     recordRow(entry);
@@ -1785,7 +1793,7 @@ async function loadPluginConfigOnce(
       // 所以不會在紀錄裡多一筆 `failed`、也不會讓必掛名單把它當成掛不上。
       return recordRow({ ...entry, disabled: true });
     }
-    return recordRow(bindToTree(entry, origin.id, verdict));
+    return recordRow(bindToTree(entry, origin.id, verdict), verdict.fatal);
   });
   return { plugins, dropped, ignoredConfig, rows, entries, ids, layers: report, acceptedSeq };
 }

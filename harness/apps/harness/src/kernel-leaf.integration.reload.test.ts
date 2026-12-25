@@ -6,8 +6,14 @@ import { PairClient } from '@nexus/host-bridge';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { BIN, Composition, until } from './kernel-composition-testkit.js';
+import { shippedPlugins } from './fixtures.js';
 import { createKernelLeaf } from './kernel-leaf-host.js';
 import { RELOAD_GUARD_ID } from './kernel-reload-guard.fixture.js';
+import { RELOAD_HOSTVER_GUARD_ID } from './kernel-reload-hostver-guard.fixture.js';
+import { RELOAD_HOSTVER_ID } from './kernel-reload-hostver.fixture.js';
+import { RELOAD_LATE_ID, RELOAD_LATE_TOOL } from './kernel-reload-late.fixture.js';
+import { RELOAD_THREAD_GUARD_ID } from './kernel-reload-thread-guard.fixture.js';
+import { RELOAD_THREAD_ID } from './kernel-reload-thread.fixture.js';
 import { failNextApply, RELOAD_BAD_ID } from './kernel-reload-bad.fixture.js';
 import {
   holdNextApply,
@@ -24,7 +30,8 @@ import { createLeafRoot } from './leaf-root.js';
 import type { LeafRoot } from './leaf-root.js';
 import { loadPluginConfig } from './plugin-config.js';
 import type { LoadedPluginConfig } from './plugin-config.js';
-import { auditStartupEntries } from './startup-audit.js';
+import { AssemblyDropError } from './agent-factory.js';
+import { auditStartupEntries, optionalEntriesOf } from './startup-audit.js';
 
 const ROW_MODULE = import.meta.resolve('./kernel-reload-row.fixture.ts');
 const MODULES: Readonly<Record<string, string>> = {
@@ -36,6 +43,11 @@ const MODULES: Readonly<Record<string, string>> = {
   [SERVICE_PROVIDER_ID]: import.meta.resolve('./kernel-service-provider.fixture.ts'),
   [RELOAD_GUARD_ID]: import.meta.resolve('./kernel-reload-guard.fixture.ts'),
   [RELOAD_OPTIONAL_ID]: import.meta.resolve('./kernel-reload-optional.fixture.ts'),
+  [RELOAD_LATE_ID]: import.meta.resolve('./kernel-reload-late.fixture.ts'),
+  [RELOAD_THREAD_ID]: import.meta.resolve('./kernel-reload-thread.fixture.ts'),
+  [RELOAD_THREAD_GUARD_ID]: import.meta.resolve('./kernel-reload-thread-guard.fixture.ts'),
+  [RELOAD_HOSTVER_ID]: import.meta.resolve('./kernel-reload-hostver.fixture.ts'),
+  [RELOAD_HOSTVER_GUARD_ID]: import.meta.resolve('./kernel-reload-hostver-guard.fixture.ts'),
   goal: '@nexus/plugin-goal',
 };
 
@@ -649,6 +661,83 @@ describe.skipIf(BIN === undefined)(
           withStall({ [RELOAD_ROW_ID]: { label: 'x' }, [ROW2]: { label: 'x' } }),
         );
         expect(() => auditStartupEntries(list, { live: false })).not.toThrow();
+      });
+
+      /** 照這一份清單組一條 thread，可少掛的照清單算；回掉了的列 id。 */
+      async function assembledDrops(one: Booted, list: LoadedPluginConfig) {
+        const plugins = [...(await shippedPlugins()), ...list.plugins];
+        const assembly = await one.root.boot('serve', { plugins });
+        const built = await assembly.create(
+          { live: false, optionalEntries: optionalEntriesOf(list, { live: false }) },
+          { plugins },
+        );
+        await built.dispose();
+        return built.dropped.map(({ drop }) => drop.origin.id);
+      }
+
+      const atAssembly = [
+        ['登記基座保留的工具名', 'base-name'],
+        ['逐 thread 來源拋錯', 'source-throws'],
+        ['逐 thread 工具撞到別列', 'thread-collision'],
+      ] as const;
+      const listedAt = (id: string, fail: string) => ({
+        [RELOAD_STALL_ID]: {},
+        [RELOAD_ROW_ID]: { label: 'x' },
+        [id]: { fail },
+      });
+
+      it.each(atAssembly)(
+        '組 thread 時才掉（%s）：限制類的列，這條對話不開',
+        async (_name, fail) => {
+          const one = await boot();
+          const list = await one.list(listedAt(RELOAD_THREAD_GUARD_ID, fail));
+          expect(droppedOf(list)).toEqual([]);
+          const failure = await assembledDrops(one, list).then(
+            () => undefined,
+            (error: unknown) => error,
+          );
+          expect(failure).toBeInstanceOf(AssemblyDropError);
+          const { dropped, fatal } = failure as AssemblyDropError;
+          expect(
+            dropped.filter(({ entry }) => fatal.has(entry)).map(({ drop }) => drop.origin.id),
+          ).toEqual([RELOAD_THREAD_GUARD_ID]);
+        },
+      );
+
+      it.each(atAssembly)('組 thread 時才掉（%s）：一般的列，對話照開', async (_name, fail) => {
+        const one = await boot();
+        const list = await one.list(listedAt(RELOAD_THREAD_ID, fail));
+        expect(await assembledDrops(one, list)).toEqual([RELOAD_THREAD_ID]);
+      });
+
+      it('宿主服務版本不合：限制類的列起不來，一般的列照開', async () => {
+        const one = await boot();
+        const general = await one.list(withStall({ [RELOAD_HOSTVER_ID]: {} }));
+        expect(general.dropped.map((row) => row.id)).toEqual([RELOAD_HOSTVER_ID]);
+        expect(() => auditStartupEntries(general, { live: false })).not.toThrow();
+        const guarded = await one.list(withStall({ [RELOAD_HOSTVER_GUARD_ID]: {} }));
+        expect(guarded.dropped).toMatchObject([{ id: RELOAD_HOSTVER_GUARD_ID, fatal: true }]);
+        expect(() => auditStartupEntries(guarded, { live: false })).toThrow(
+          new RegExp(RELOAD_HOSTVER_GUARD_ID, 'u'),
+        );
+      });
+    });
+
+    describe('第一次 apply 什麼都沒登記、之後原地重掛才登記的列', () => {
+      const on = { [RELOAD_PROVIDER_ID]: { label: 'on' }, [RELOAD_LATE_ID]: {} };
+      it.each([
+        ['提供者換設定', [{ [RELOAD_PROVIDER_ID]: { label: 'off' }, [RELOAD_LATE_ID]: {} }, on]],
+        ['選配的提供者後來才加', [{ [RELOAD_LATE_ID]: {} }, on]],
+        [
+          '第一次起樹，排在提供者前面',
+          [{ [RELOAD_LATE_ID]: {}, [RELOAD_PROVIDER_ID]: { label: 'on' } }],
+        ],
+      ])('%s：登記在樹上', async (_name, lists) => {
+        const one = await boot();
+        let list!: LoadedPluginConfig;
+        for (const rows_ of lists) list = await one.list(rows_);
+        expect(droppedOf(list)).toEqual([]);
+        expect(registered(one, RELOAD_LATE_ID).tools).toEqual([RELOAD_LATE_TOOL]);
       });
     });
   },

@@ -97,7 +97,8 @@ function adoptRow(row: RowTools): void {
  * 同一個列 id 在葉子上掛著的每一份（舊的、新的、被退回的候選）各登記了什麼，鍵是內核給的列編號。
  *
  * 不變量：它只記登記，不判哪一份算數。樹上的登記只可能是最近一次成功回覆指名的那一份的；
- * 那一份收掉之後、下一次回覆之前，這個列 id 在樹上什麼都沒有。
+ * 那一份收掉之後、下一次回覆之前，這個列 id 在樹上什麼都沒有。一份的記錄只活到那一份收完（卸載，或掛載失敗）：
+ * 內核會用同一個列編號原地重掛，重掛的那一次從空的記起。
  */
 type Stage = Map<number, RowTools>;
 
@@ -177,13 +178,14 @@ export function createKernelLeaf(
     return row;
   };
   const stageAdoption = (scope: RowScope, adopt: Adoption): (() => void) => {
+    // 先交 disposer：那一份已經收掉的話在這裡就拋，不留下記錄。
+    scope.defer(() => {
+      const held = staged.get(scope.plugin)?.get(scope.row);
+      if (held !== undefined) releaseRow(held);
+    });
     const row = rowOf(scope.plugin, scope.row);
     const registration: Registration = { adopt };
     if (!row.applied) row.registrations.push(registration);
-    scope.defer(() => {
-      releaseRow(row);
-      staged.get(scope.plugin)?.delete(scope.row);
-    });
     return () => {
       const index = row.registrations.indexOf(registration);
       if (index < 0) return;
@@ -334,6 +336,9 @@ export function createKernelLeaf(
     },
     onApplied: (plugin, row) => {
       rowOf(plugin, row).applied = true;
+    },
+    onReleased: (plugin, row) => {
+      staged.get(plugin)?.delete(row);
     },
     log,
   });

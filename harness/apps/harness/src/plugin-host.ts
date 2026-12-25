@@ -291,6 +291,8 @@ export type RowVerdict =
       readonly kind: 'active';
       /** 模型供應端那幾列提供的服務（{@link MODEL_ROW_SERVICES}）；別的列沒有這一格。不折進 thread，由組裝根建模型時讀。 */
       readonly modelServices?: ModelRowServices;
+      /** 這一列擋得住或藏得掉工具呼叫，之後組 thread 時掉了，對話也不開。 */
+      readonly fatal?: true;
     } & RowContributions)
   | { readonly kind: 'off' }
   | {

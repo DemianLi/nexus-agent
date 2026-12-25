@@ -1526,3 +1526,55 @@ fn a_shutdown_while_old_rows_drain_answers_the_tree_with_an_error() {
     let error = answer.expect_err("不回名單");
     assert!(error.message.contains("收尾"), "{}", error.message);
 }
+
+/// 已切換、舊列還在收的時候斷線；補起的葉子送新的 `tree`，候選還沒掛好之前不能回。
+#[test]
+fn a_flag_left_by_a_cut_does_not_answer_the_next_tree_early() {
+    let (mut rig, mut leaf) = started_empty("tree-stale-switched");
+    leaf.tree(pair_rows(1, 1), None, QUIET);
+    let (result, held) = leaf.tree_settling(pair_rows(2, 2));
+    assert_eq!(result, None);
+    assert!(!held.is_empty(), "舊列還沒收完");
+    drop(leaf);
+    let mut next = rejoin(&mut rig);
+    let mut sent = None;
+    let mut extra_loading = false;
+    loop {
+        match next.read_for(QUIET) {
+            Some(Some(PairMessage::Call {
+                call,
+                method,
+                payload,
+                ..
+            })) if method == METHOD_APPLY => {
+                next.answer(call, Value::Null);
+                if sent.is_some() {
+                    extra_loading = true; // 新加的列停在 apply：不回報。
+                    continue;
+                }
+                let report = encode_report(&Report {
+                    row: payload["row"].as_u64().unwrap() as u32,
+                    era: payload["era"].as_u64().unwrap(),
+                    seq: payload["seq"].as_u64().unwrap(),
+                    outcome: Outcome::Applied,
+                });
+                next.send_call(METHOD_REPORT, report);
+            }
+            Some(Some(PairMessage::Result { call, outcome })) if Some(call.id) == sent => {
+                panic!("新加的列還在 apply 就回了：{outcome:?}");
+            }
+            Some(Some(_)) => {}
+            Some(None) => panic!("橋斷了：{}", rig.stderr_text()),
+            None if sent.is_some() => break,
+            None => {
+                let mut rows = pair_rows(2, 2);
+                rows["rows"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(linked_row("extra", "z", None, 1));
+                sent = Some(next.send_call(METHOD_TREE, rows));
+            }
+        }
+    }
+    assert!(extra_loading, "新加的列要在 apply");
+}

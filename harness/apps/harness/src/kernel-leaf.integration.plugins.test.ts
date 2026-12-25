@@ -226,14 +226,11 @@ const ROSTER: readonly RosterEntry[] = [
       { content: '收工。' },
     ],
     // 這組成對執行沒有宿主（組合行程沒帶 --host-socket）。組合模式的 MCP 只經宿主連（#2699），所以這一列在內核照樣 Active，
-    // thread 組裝時連不上、工具不在，錯誤講明是沒有宿主；有宿主的那一條由 per-thread.integration.test.ts 的組合模式測試管。
+    // thread 組裝時連不上；它宣告了擋工具的接法，所以這條對話不開（#4401）。有宿主的那一條由 per-thread.integration.test.ts 的組合模式測試管。
     async call({ paired, say }) {
-      const { state } = await say('查發行說明');
-      const card = state.entries.find(
-        (entry): entry is ToolEntry => entry.kind === 'tool' && entry.name === MCP_TOOL,
-      );
-      expect(card?.status).toBe('failed');
+      await expect(say('查發行說明')).rejects.toThrow('這條 thread 建不起來');
       expect(paired.leafLog()).toContain('沒帶 --host-socket');
+      expect(paired.leafLog()).toMatch(/mcp \(mcp\)[^\n]*〔不能少掛〕/u);
     },
   },
   {
@@ -495,10 +492,11 @@ describe.skipIf(BIN === undefined)(
         extraRows: `${disabledExcept('mcp')}- insert:\n${mcpRow('mcp', 'srv')}${mcpRow('mcp-crm', 'crm')}`,
       });
       opened.push(paired);
-      const events = await paired.client.openEvents(paired.thread);
-      await paired.client.runStart(paired.thread, '你好');
-      await foldTurn(events);
-      await events.return?.(undefined);
+      // 沒有宿主，兩列在組這條 thread 時都掉；它們宣告了擋工具的接法，所以對話不開（#4401）。
+      await expect(paired.client.openEvents(paired.thread)).rejects.toThrow('這條 thread 建不起來');
+      for (const id of ['mcp', 'mcp-crm']) {
+        expect(paired.leafLog()).toMatch(new RegExp(`${id} \\(mcp\\)[^\\n]*〔不能少掛〕`, 'u'));
+      }
       for (const id of ['mcp', 'mcp-crm']) {
         await until(
           `${id} 在內核判 Active`,

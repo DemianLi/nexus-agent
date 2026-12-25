@@ -122,7 +122,8 @@ describe('接手只照 tree 的回覆', () => {
           ) => {
             const register = (name: string): void =>
               handles.tools.register({ ...createShoutTool('！'), name });
-            register(config.name);
+            if (config.name !== '') register(config.name);
+            if (config.name === 'boom') throw new Error('掛到一半拋錯');
             late = () => register('late');
           }) as never,
         },
@@ -136,7 +137,14 @@ describe('接手只照 tree 的回覆', () => {
       late: () => late!(),
       load: () =>
         loadPluginConfig({ shipped, overlays: [], warn: () => undefined }, { tree: root.tree }),
+      /** 收掉第 `key` 份。 */
+      async dispose(key: number): Promise<void> {
+        const before = reports.length;
+        leaf.dispose({ row: key, era: 0, seq: key });
+        while (reports.length === before) await new Promise((resolve) => setTimeout(resolve, 5));
+      },
       async apply(key: number, name: string): Promise<void> {
+        const before = reports.length;
         leaf.apply({
           row: key,
           era: 0,
@@ -145,7 +153,7 @@ describe('接手只照 tree 的回覆', () => {
           config: { name },
           handles: ['tools'],
         });
-        while (!reports.some((body) => body.row === key)) {
+        while (reports.length === before) {
           await new Promise((resolve) => setTimeout(resolve, 5));
         }
       },
@@ -174,6 +182,31 @@ describe('接手只照 tree 的回覆', () => {
     one.late();
     await one.load();
     expect(one.root.tree.kernelTools('probe')).toEqual(['early']);
+  });
+
+  describe('一份的記錄只活到那一份收完：同一個列編號原地重掛，從空的記起', () => {
+    it.each([
+      ['上一次什麼都沒登記', ''],
+      ['上一次登記過', 'first'],
+      ['上一次登記完才拋錯', 'boom'],
+    ])('%s：樹上只有重掛那一次登記的', async (_, first) => {
+      const one = hosted([active(0)]);
+      await one.apply(0, first);
+      await one.dispose(0);
+      await one.apply(0, 'second');
+      await one.load();
+      expect(one.root.tree.kernelTools('probe')).toEqual(['second']);
+    });
+
+    it('收掉之後才叫 handle：拋錯，不留給同一個列編號的下一次', async () => {
+      const one = hosted([active(0)]);
+      await one.apply(0, '');
+      await one.dispose(0);
+      expect(one.late).toThrow('Expired');
+      await one.apply(0, 'second');
+      await one.load();
+      expect(one.root.tree.kernelTools('probe')).toEqual(['second']);
+    });
   });
 
   it('回覆是 null（沒有名單）：講明白、不接手、不猜', async () => {

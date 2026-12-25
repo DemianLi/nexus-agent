@@ -82,6 +82,8 @@ export interface KernelLeafOptions {
   readonly onProvide?: (scope: RowScope, services: readonly ProvidedService[]) => void;
   /** 一列掛好、報 `applied` 之前叫（宿主在這裡截止那一列的登記）。 */
   readonly onApplied?: (plugin: string, row: number) => void;
+  /** 一列收完了（卸載，或掛載失敗），它的 disposer 都叫過了。同一個列編號之後可能再掛一次，那是新的一份。 */
+  readonly onReleased?: (plugin: string, row: number) => void;
   readonly log: (line: string) => void;
 }
 
@@ -329,7 +331,7 @@ export class KernelLeaf {
       }
       this.#options.onApplied?.(plugin, row);
     } catch (error) {
-      await this.#release(scope);
+      await this.#release(row, scope);
       this.#rows.delete(row);
       throw error;
     }
@@ -362,14 +364,14 @@ export class KernelLeaf {
     sites.push(...scope.sites);
     this.#rows.delete(row);
     const registered = scope.disposers.length;
-    const errors = await this.#release(scope);
+    const errors = await this.#release(row, scope);
     this.#options.log(
       `[葉子薄層] 收掉 ${scope.plugin}（第 ${String(row)} 列）：signal ${scope.controller.signal.aborted ? '已 abort' : '沒有 abort'}，收回 ${String(registered)} 筆登記`,
     );
     if (errors.length > 0) throw new Error(errors.join('；'));
   }
 
-  async #release(scope: Row): Promise<string[]> {
+  async #release(row: number, scope: Row): Promise<string[]> {
     scope.closed = true;
     scope.controller.abort();
     const errors: string[] = [];
@@ -380,6 +382,7 @@ export class KernelLeaf {
         errors.push(errorMessage(error));
       }
     }
+    this.#options.onReleased?.(scope.plugin, row);
     return errors;
   }
 
