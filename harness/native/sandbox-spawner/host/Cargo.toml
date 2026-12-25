@@ -9,6 +9,7 @@ license = "MIT"
 nexus-sandbox-spawner = { path = ".." }
 libc = "=0.2.191"
 serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+futures-core = "=0.3.34"
 rmcp = { version = "=3.9.0", default-features = false, features = ["client", "transport-async-rw", "transport-streamable-http-client-reqwest"] }
 reqwest = { version = "=0.13.5", default-features = false, features = ["rustls-no-provider"] }
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }

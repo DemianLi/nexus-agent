@@ -121,6 +121,8 @@ pub struct Response {
     pub status: u16,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
+    /// 寫完就斷線，`Content-Length` 多報 1：客戶端看到主體中途斷掉。
+    pub cut_body: bool,
 }
 
 impl Response {
@@ -129,6 +131,7 @@ impl Response {
             status,
             headers: vec![("Content-Type".into(), content_type.into())],
             body: body.into(),
+            cut_body: false,
         }
     }
 
@@ -137,6 +140,7 @@ impl Response {
             status,
             headers: Vec::new(),
             body: Vec::new(),
+            cut_body: false,
         }
     }
 
@@ -145,10 +149,16 @@ impl Response {
         for (name, value) in &self.headers {
             head.push_str(&format!("{name}: {value}\r\n"));
         }
-        head.push_str(&format!("Content-Length: {}\r\n\r\n", self.body.len()));
+        let declared = self.body.len() + usize::from(self.cut_body);
+        head.push_str(&format!("Content-Length: {declared}\r\n"));
+        head.push_str("\r\n");
         out.write_all(head.as_bytes())?;
         out.write_all(&self.body)?;
-        out.flush()
+        out.flush()?;
+        if self.cut_body {
+            return Err(std::io::Error::other("cut"));
+        }
+        Ok(())
     }
 }
 
