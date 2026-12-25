@@ -94,7 +94,8 @@
 - **指向根內的連結 `read_file` 讀得到，`grep`、`glob` 搜不到**（[#2193](https://github.com/DemianLi/nexus-agent/issues/2193)）。搜尋掃目錄時直接略過連結，`glob` 的起點指到連結回空，`grep` 明確指到連結才會搜那份內容；
   所以連結本身不會出現在目錄搜尋的結果裡，要找內容請看本尊，要讀就給連結的路徑。讀過連結之後，對連結用 `edit_file`、`write_file` 改的是本尊，連結本身留著；沒讀過就改，兩支都回 `FS_NOT_OBSERVED`（[#2260](https://github.com/DemianLi/nexus-agent/issues/2260)）。
 - **技能目錄裡有一條往外指的連結，全部技能都會消失。** 技能掃描讀不到任何一份就算不完整，不完整時一份都不列：
-  模型清單、`/名字`、web 的技能清單都是空的，serve 記含 `掃描不完整` 的 warn。技能要放在工作區裡，不要用連結指到外面
+  模型清單、`/名字`、web 的技能清單都是空的，serve 記含 `掃描不完整` 的 warn。例外是名字含 `..` 的技能目錄：它本來就讀不到，
+  只跳過那一個，其他照列，serve 記一行指出它的 warn。技能要放在工作區裡，不要用連結指到外面
   （遷移見 `docs/upgrade-guide/v0.5.19/read-outward-symlinks-refused/guide.md`）。
 - **指向工作區裡的目錄連結照常讀。**
 - **路徑寫法本身擋掉的兩種：**
