@@ -35,7 +35,7 @@
  * @module
  */
 
-import { type ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -61,6 +61,12 @@ import {
   SUPERVISOR_PATH,
 } from '../../apps/harness/src/process-launcher.js';
 import { serverLogBody } from '../../apps/harness/src/server-log-line.js';
+import {
+  servePid,
+  signalServe,
+  spawnServe,
+  stopServe,
+} from '../../apps/harness/src/spawn-serve.js';
 import { fileSha256 } from './pack.js';
 import {
   SBOM_FILE,
@@ -231,6 +237,32 @@ export function secondServeProblems(run: CommandOutcome): string[] {
     ];
   }
   return [];
+}
+
+/**
+ * 步驟 6b：第一台還在服務時起第二台，要被 home 鎖擋下。經看守程式起：鎖沒擋住、這支又被 `SIGKILL` 時第二台也收得掉。
+ *
+ * @param timeoutMs - 第二台沒被擋下（照常起來）時，等多久收掉它。
+ */
+export async function secondServe(
+  root: string,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  timeoutMs = 60_000,
+): Promise<string[]> {
+  const child = spawnServe(
+    [join(root, 'lib/serve.js'), '--port', '0', '--process-model', 'single'],
+    { cwd, env },
+  );
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString('utf8')));
+  child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
+  const closed = new Promise<number | null>((resolve) => child.once('close', resolve));
+  const timer = setTimeout(() => void stopServe(child), timeoutMs);
+  const status = await closed;
+  clearTimeout(timer);
+  return secondServeProblems({ status, stdout, stderr });
 }
 
 /** 步驟 4b：內附的 ripgrep 在乾淨環境（`PATH` 上沒有 rg）裡跑得起來，印出自己的版本。 */
@@ -447,10 +479,10 @@ export function shutdownProblems(code: number | null, output: string): string[] 
 }
 
 /** 整個行程群組送訊號：serve 自己起的子行程跟著走，不留孤兒。群組已經不在（`ESRCH`）不算錯。 */
-export function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
-  if (child.pid === undefined) return;
+export function signalGroup(pid: number | undefined, signal: NodeJS.Signals): void {
+  if (pid === undefined) return;
   try {
-    process.kill(-child.pid, signal);
+    process.kill(-pid, signal);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
   }
@@ -655,12 +687,8 @@ export async function verifyPackedInstall(
 
     // 6. serve
     // spawner 只在 Linux 出貨，其他平台拿不到 home 鎖，第二台擋不下來。
-    const whileServing = (): string[] =>
-      process.platform === 'linux'
-        ? secondServeProblems(
-            runNode([join(root, 'lib/serve.js'), '--port', '0', '--process-model', 'single']),
-          )
-        : [];
+    const whileServing = async (): Promise<string[]> =>
+      process.platform === 'linux' ? secondServe(root, work, env) : [];
     problems.push(
       ...(await smokeInstalledServe(root, work, env, scratch, {}, whileServing, [
         '--process-model',
@@ -695,7 +723,7 @@ export interface ServeSmokeTimeouts {
 /**
  * 起 `lib/serve.js --port 0`，等網址、打首頁、跑 `whileServing`、查行程、送 SIGTERM。
  *
- * serve 以 `detached: true` 起成自己的行程群組：逾時要 `SIGKILL` 時送給整個群組（`process.kill(-pid)`），
+ * serve 經看守程式（`spawn-serve.ts`）起，自成一個行程群組：逾時要 `SIGKILL` 時送給整個群組（`process.kill(-pid)`），
  * serve 自己起的子行程（MCP server、git）不會變孤兒。一般的 `SIGTERM` 只送 serve 本身，
  * 因為要驗的是它自己的收尾。
  *
@@ -715,12 +743,12 @@ export async function smokeInstalledServe(
   args: readonly string[] = [],
 ): Promise<string[]> {
   const problems: string[] = [];
-  const child = spawn(process.execPath, [join(root, 'lib/serve.js'), '--port', '0', ...args], {
+  // `child` 是看守程式（verify 被 `SIGKILL` 時由它收 serve），結束碼與輸出是 serve 的；訊號送給 serve 自己的 pid。
+  const child = spawnServe([join(root, 'lib/serve.js'), '--port', '0', ...args], {
     cwd: work,
     env,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    detached: true,
   });
+  const served = servePid(child);
   let output = '';
   child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
   child.stderr.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
@@ -728,12 +756,13 @@ export async function smokeInstalledServe(
     child.once('exit', (code) => resolve(code));
     child.once('error', () => resolve(null));
   });
-  // serve 在自己的行程群組（上面 `detached`），終端機的 Ctrl-C 與 CI 取消送給 verify 的訊號到不了它。
+  const pid = await served.catch(() => undefined);
+  // serve 在自己的行程群組（看守程式起的），終端機的 Ctrl-C 與 CI 取消送給 verify 的訊號到不了它。
   // 沒有這一段的話 verify 照預設動作直接結束，`finally` 不會跑，serve 與它的子行程就留成孤兒。
   let interrupted: NodeJS.Signals | undefined;
   const onSignal = (signal: NodeJS.Signals): void => {
     interrupted ??= signal;
-    signalGroup(child, 'SIGKILL');
+    signalGroup(pid, 'SIGKILL');
   };
   const onInt = (): void => onSignal('SIGINT');
   const onTerm = (): void => onSignal('SIGTERM');
@@ -770,7 +799,7 @@ export async function smokeInstalledServe(
       } catch (error) {
         problems.push(`打首頁失敗：${(error as Error).message}`);
       }
-      problems.push(...(await whileServing(child.pid!)));
+      problems.push(...(await whileServing(pid!)));
     }
     const stray = strayProcesses(scratch);
     if (stray.problem !== undefined) problems.push(stray.problem);
@@ -780,10 +809,12 @@ export async function smokeInstalledServe(
     problems.push(`serve 驗證中途拋錯：${(error as Error).message}`);
   } finally {
     // 不論上面怎麼結束（含拋錯），serve 子行程一定要收掉並等到結束，不留孤兒。
-    if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
-    const killer = setTimeout(() => signalGroup(child, 'SIGKILL'), timeouts.terminateMs ?? 30_000);
+    if (child.exitCode === null && child.signalCode === null) signalServe(pid, 'SIGTERM');
+    const killer = setTimeout(() => signalGroup(pid, 'SIGKILL'), timeouts.terminateMs ?? 30_000);
     const code = await exited;
     clearTimeout(killer);
+    // 看守程式自己是被訊號殺掉的：它來不及收，serve 那一組還在。
+    if (child.signalCode !== null) signalGroup(pid, 'SIGKILL');
     problems.push(...shutdownProblems(code, output));
     process.off('SIGINT', onInt);
     process.off('SIGTERM', onTerm);
