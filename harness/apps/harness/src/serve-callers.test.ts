@@ -270,6 +270,8 @@ describe('ownExitCode', () => {
     expect(ownExitCode('log\nSERVE-EXIT:130\n')).toBe(130);
     expect(ownExitCode('log\nSERVE-EXIT:\n')).toBeUndefined();
     expect(ownExitCode('')).toBeUndefined();
+    expect(ownExitCode('echo SERVE-EXIT:130')).toBeUndefined();
+    expect(ownExitCode('SERVE-EXIT:130ms')).toBeUndefined();
   });
 });
 

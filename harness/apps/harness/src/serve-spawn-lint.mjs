@@ -93,7 +93,7 @@ function stringsIn(sourceCode, roots) {
       }
       return;
     }
-    for (const key of sourceCode.visitorKeys[node.type] ?? []) {
+    for (const key of sourceCode.visitorKeys[node.type]) {
       // `a.b` 的 `b`、物件的鍵是名字，不是變數。
       if (key === 'property' && !node.computed) continue;
       if (key === 'key' && !node.computed) continue;
