@@ -12,7 +12,7 @@ import type { StructuredToolInterface } from '@langchain/core/tools';
 import type { ApprovalChannel } from '@nexus/approval-channel';
 import { contractOf, validateManifest } from '@nexus/sdk';
 import { langChainToolOf } from '@nexus/tool-adapter';
-import type { NexusTool, ToolRegisterOptions } from '@nexus/tools';
+import type { JsonValue, NexusTool, ToolRegisterOptions } from '@nexus/tools';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const interrupted: unknown[] = [];
@@ -34,6 +34,7 @@ const {
   DELEGATED_CALLER_ERROR,
   DELEGATED_CALLER_MESSAGE,
   NO_CHANNEL_MESSAGE,
+  repairAskArguments,
 } = askUser;
 
 interface Registered {
@@ -207,10 +208,10 @@ describe('四條出口', () => {
 });
 
 describe('新契約（v2）：manifest 與 apply（#1458）', () => {
-  it('manifest 通過驗證、contract 是 v2；宣告兩個必要依賴：tools（^2.1.0，要帶選項）與 approvalChannel（^1.0.0）；沒有 default 匯出', () => {
+  it('manifest 通過驗證、contract 是 v2；宣告兩個必要依賴：tools（^2.13.0，要帶選項與 repairArguments）與 approvalChannel（^1.0.0）；沒有 default 匯出', () => {
     expect(contractOf(validateManifest(askUser.manifest, 'ask-user'))).toBe('v2');
     expect(askUser.manifest.consumes).toEqual([
-      { token: 'tools', range: '^2.1.0' },
+      { token: 'tools', range: '^2.13.0' },
       { token: 'approvalChannel', range: '^1.0.0' },
     ]);
     expect(askUser.manifest.provides).toEqual([]);
@@ -233,5 +234,26 @@ describe('新契約（v2）：manifest 與 apply（#1458）', () => {
     controller.abort();
     await langChainToolOf(entry.tool).invoke(ONE_QUESTION);
     expect(interrupted).toHaveLength(1);
+  });
+});
+
+describe('repairAskArguments', () => {
+  it.each<JsonValue>([null, '嗨', 3, [], {}, { questions: null }])(
+    '認不得的原樣交回：%j',
+    (args) => {
+      expect(repairAskArguments(args)).toBe(args);
+    },
+  );
+
+  it('不是物件的題目原樣留著給驗證擋，不在改寫時拋', () => {
+    const args = { questions: [null, '甲', 3] };
+    expect(repairAskArguments(args)).toEqual(args);
+  });
+
+  it('不改傳進來的那一份（恢復時對同一份原參數再跑一次，結果相同）', () => {
+    const args = { questions: [{ id: 'a', question: 'q', options: ['甲'] }] };
+    const first = repairAskArguments(args);
+    expect(args.questions[0]?.options).toEqual(['甲']);
+    expect(repairAskArguments(args)).toEqual(first);
   });
 });
