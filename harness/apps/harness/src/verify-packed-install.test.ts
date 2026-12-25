@@ -550,7 +550,8 @@ describe('smokeInstalledServe 逾時送 SIGKILL 給整個行程群組', () => {
       [
         "import { renameSync, writeFileSync } from 'node:fs';",
         `writeFileSync(${JSON.stringify(pidFile)} + '.tmp', String(process.pid)); renameSync(${JSON.stringify(pidFile)} + '.tmp', ${JSON.stringify(pidFile)});`,
-        "process.kill(process.ppid, 'SIGKILL');",
+        'const pid = process.ppid;',
+        "if (Number.isInteger(pid) && pid > 1) process.kill(pid, 'SIGKILL');",
         'setInterval(() => {}, 1000);',
       ].join('\n'),
     );
