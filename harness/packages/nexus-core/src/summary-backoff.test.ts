@@ -267,3 +267,52 @@ describe('摘要一直成功：不受影響', () => {
     expect(r.reports).toEqual([]);
   });
 });
+
+describe('同一步裡第二次嘗試：照原請求送出後端點回超窗', () => {
+  /** 第一次摘要（門檻觸發）被拒收；照原請求送出撞超窗，緊急摘要拋 `second`。 */
+  async function twoAttempts(second: () => unknown) {
+    const r = rig();
+    r.replyWith(() => (r.model.invokes <= CALLS_PER_ATTEMPT ? toolCallOnly() : second()));
+    const endpointError = new ContextOverflowError('端點說：超窗了');
+    const out = await r.step({ handlerThrows: overflow(endpointError) });
+    expect(out.error).toBe(endpointError);
+    expect(r.reports).toHaveLength(2);
+    return r;
+  }
+
+  it('也失敗：算第 2 次', async () => {
+    const r = await twoAttempts(toolCallOnly);
+    expect(r.reports[1]).toContain('連續失敗 2 次，接下來 2 步不試');
+  });
+
+  it('被使用者按停止打斷：不算', async () => {
+    const r = await twoAttempts(() => {
+      throw Object.assign(new Error('中止'), { name: 'AbortError' });
+    });
+    expect(r.reports[1]).not.toContain('連續失敗');
+    r.replyWith(toolCallOnly);
+    expect((await r.step()).calls).toBe(CALLS_PER_ATTEMPT);
+  });
+});
+
+describe('認不出身分的呼叫', () => {
+  it('不退避：分不出是哪一段對話', async () => {
+    const reports: string[] = [];
+    const model = countingModel(toolCallOnly);
+    const middleware = createSummarizer(
+      { write: async (path: string) => ({ path }) } as never,
+      { ...DEFAULT_SUMMARIZATION, retainTokens: 1, ...TOKEN_TRIGGER },
+      new TokenAnchorBook(),
+      undefined,
+      false,
+      undefined,
+      undefined,
+      (message) => reports.push(message),
+    );
+    for (let index = 0; index < 4; index += 1) {
+      await callSummarizer(middleware, { messages: conversation(), state: {}, model }, []);
+    }
+    expect(model.invokes).toBe(4 * CALLS_PER_ATTEMPT);
+    expect(reports.join()).not.toContain('連續失敗');
+  });
+});
