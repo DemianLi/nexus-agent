@@ -1471,8 +1471,8 @@ mod calls {
         use super::*;
         use crate::tls_common::fake_mcp::{big_text, handler, stall_initialize, FakeMcp, Sessions};
         use crate::tls_common::{
-            fixture, ConnectProxy, PlainServer, ProxyMode, RefusedPort, Request, Response,
-            TlsServer,
+            fixture, ConnectProxy, PlainServer, ProxyMode, RefusedPort, Request, Response, Stall,
+            StallServer, TlsServer,
         };
         use nexus_host::mcp::service::{
             NO_ROOTS, NO_ROOTS_PROXY, PIECES_PER_STEP, PIECE_BYTES, SERVICE,
@@ -2095,6 +2095,82 @@ mod calls {
             for name in ["up", "down"] {
                 let report = control(&mut stream, next(), name, "status").expect("查得到");
                 assert_eq!(report[0]["status"], "disabled", "{report}");
+            }
+        }
+
+        /// 寫了 `elicitation: false` 的列，前台試連帶 `elicitation: true`：鍵照列的值算，跟對話用同一份連線。
+        #[test]
+        fn probe_關掉反問的列_跟_open_共用同一份連線() {
+            let fake = fake(&["a"]);
+            let (_host, socket) = {
+                let dir = temp_dir("nhost", "mcp-probe-no-elicitation");
+                let plugins = dir.join("host-plugins.json");
+                let servers =
+                    json!({ "fake": plain_row(fake.port, json!({ "elicitation": false })) });
+                let config = json!({ "roots": fixture("ca-a.pem"), "servers": servers });
+                std::fs::write(
+                    &plugins,
+                    json!([{ "name": "mcp", "config": config }]).to_string(),
+                )
+                .unwrap();
+                let socket = dir.join("host.sock");
+                let mut host = HostProc::start_with_plugins(&socket, &plugins);
+                host.grant(me(), TOKEN, Role::Front, "");
+                (host, socket)
+            };
+            let mut stream = connect(&socket);
+            assert_eq!(
+                probe(&mut stream, 1, "fake"),
+                Ok(json!({ "warning": null }))
+            );
+            let listed = open_with(
+                &mut stream,
+                2,
+                &json!({ "name": "fake", "elicitation": true }).to_string(),
+            );
+            assert_eq!(listed["tools"][0]["name"], "a", "{listed}");
+            let report = control(&mut stream, 3, "fake", "status").expect("查得到");
+            assert_eq!(report.as_array().map(Vec::len), Some(1), "{report}");
+            let initialized = fake
+                .log
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|r| String::from_utf8_lossy(&r.body).contains(r#""method":"initialize""#))
+                .count();
+            assert_eq!(initialized, 1);
+        }
+
+        /// 出貨的握手上限是 60 秒（宿主照 [`Http::new`] 建池，上限沒有設定可調）：不回 `initialize` 的 server，
+        /// 那個請求 55 秒時還掛著、70 秒內收掉。
+        #[test]
+        fn 出貨的宿主_握手的請求掛_60_秒收掉() {
+            let inner = handler(FakeMcp::with_tools(false, &["a"]), Arc::default());
+            let stuck = StallServer::start(Arc::new(move |request: &Request| {
+                if String::from_utf8_lossy(&request.body).contains(r#""method":"initialize""#) {
+                    Stall::Never
+                } else {
+                    Stall::Reply(inner(request))
+                }
+            }));
+            let row = json!({ "server": {
+                "serverName": "fake",
+                "connection": { "transport": "http", "url": format!("http://127.0.0.1:{}/mcp", stuck.port) },
+                "reconnect": { "enabled": false },
+            }});
+            let (_host, socket) = composition_only_host_with(
+                "mcp-handshake-shipped",
+                Role::Front,
+                json!({ "servers": { "fake": row } }),
+            );
+            let mut stream = connect(&socket);
+            let started = Instant::now();
+            probe(&mut stream, 1, "fake").expect("取用在 5 秒回");
+            std::thread::sleep(Duration::from_secs(55).saturating_sub(started.elapsed()));
+            assert_eq!(stuck.hanging(), 1, "55 秒時還在等");
+            while stuck.hanging() != 0 {
+                assert!(started.elapsed() < Duration::from_secs(70), "60 秒沒收掉");
+                std::thread::sleep(Duration::from_millis(100));
             }
         }
 

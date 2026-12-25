@@ -6,6 +6,7 @@ pub mod leaf_sim;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -256,6 +257,75 @@ impl RefusedPort {
             port,
             _hold: (listener, client, server),
         }
+    }
+}
+
+/// [`StallServer`] 對一個請求怎麼回。
+pub enum Stall {
+    Reply(Response),
+    /// 什麼都不回，掛到客戶端收掉連線。
+    Never,
+    /// 回 200 與 `text/event-stream` 的標頭，之後不送任何事件，掛到客戶端收掉連線。
+    NeverInSse,
+}
+
+/// 本機的純 HTTP 伺服器，看得出客戶端還掛著幾條沒回應的請求。
+pub struct StallServer {
+    pub port: u16,
+    hanging: Arc<AtomicUsize>,
+    /// 掛過的最多同時幾條。
+    peak: Arc<AtomicUsize>,
+}
+
+impl StallServer {
+    pub fn start(handler: Arc<dyn Fn(&Request) -> Stall + Send + Sync>) -> StallServer {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("綁埠");
+        let port = listener.local_addr().expect("位址").port();
+        let hanging: Arc<AtomicUsize> = Arc::default();
+        let peak: Arc<AtomicUsize> = Arc::default();
+        let (now, most) = (Arc::clone(&hanging), Arc::clone(&peak));
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { continue };
+                let handler = Arc::clone(&handler);
+                let (now, most) = (Arc::clone(&now), Arc::clone(&most));
+                thread::spawn(move || {
+                    let mut reader = BufReader::new(stream);
+                    while let Some(request) = read_request(&mut reader) {
+                        let head: &[u8] = match handler(&request) {
+                            Stall::Reply(response) => {
+                                if response.write(reader.get_mut()).is_err() {
+                                    return;
+                                }
+                                continue;
+                            }
+                            Stall::Never => b"",
+                            Stall::NeverInSse => {
+                                b"HTTP/1.1 200 X\r\nContent-Type: text/event-stream\r\n\r\n"
+                            }
+                        };
+                        let _ = reader.get_mut().write_all(head);
+                        most.fetch_max(now.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                        let _ = std::io::copy(&mut reader, &mut std::io::sink());
+                        now.fetch_sub(1, Ordering::SeqCst);
+                        return;
+                    }
+                });
+            }
+        });
+        StallServer {
+            port,
+            hanging,
+            peak,
+        }
+    }
+
+    pub fn hanging(&self) -> usize {
+        self.hanging.load(Ordering::SeqCst)
+    }
+
+    pub fn peak(&self) -> usize {
+        self.peak.load(Ordering::SeqCst)
     }
 }
 

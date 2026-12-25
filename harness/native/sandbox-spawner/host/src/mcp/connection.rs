@@ -14,6 +14,7 @@ use std::any::type_name;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -35,6 +36,7 @@ use rmcp::transport::streamable_http_client::{
 use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::{ClientLifecycleMode, ClientServiceExt};
 use tokio::sync::{watch, Notify};
+use tokio::time::{Instant, Sleep};
 
 use super::config::{Connection, Server, Stdio};
 use super::pool;
@@ -56,31 +58,83 @@ pub const TOO_LARGE: &str = "exceeded the maximum size of";
 /// 一代裡哪些請求的 SSE 回應超過上限。rmcp 把這種超限回成 `TransportClosed`，跟串流中途斷掉分不出來，原因只在串流吐出的錯裡。
 pub type Oversized = Arc<Mutex<HashSet<RequestId>>>;
 
+/// 一代握手期間（送出第一個請求到列完工具）每一個 HTTP 請求的上限。連上之後關掉，工具呼叫不受它限。
+struct Handshake {
+    limit: Duration,
+    open: AtomicBool,
+    /// 有請求到期了。rmcp 交出的錯不一定帶原因（退回舊協定兩步都失敗只說 `both failed`，SSE 中斷只說 `TransportClosed`），要另外記。
+    /// 握手的請求一次一個，一個旗標就分得出。
+    expired: AtomicBool,
+}
+
+impl Handshake {
+    fn new(limit: Duration) -> Arc<Handshake> {
+        Arc::new(Handshake {
+            limit,
+            open: AtomicBool::new(true),
+            expired: AtomicBool::new(false),
+        })
+    }
+
+    fn message(&self) -> String {
+        format!("timed out after {:?}", self.limit)
+    }
+
+    fn expire(&self) -> std::io::Error {
+        self.expired.store(true, Ordering::SeqCst);
+        std::io::Error::new(std::io::ErrorKind::TimedOut, self.message())
+    }
+
+    fn expired(&self) -> Option<String> {
+        self.expired.load(Ordering::SeqCst).then(|| self.message())
+    }
+}
+
 #[derive(Clone)]
 struct OversizeRecordingClient {
     http: reqwest::Client,
     oversized: Oversized,
+    handshake: Arc<Handshake>,
 }
 
+type SseStreamOf<T> = Pin<Box<dyn Stream<Item = Result<T, SseError>> + Send>>;
+
 struct OversizeRecordingStream<T> {
-    inner: Pin<Box<dyn Stream<Item = Result<T, SseError>> + Send>>,
-    id: RequestId,
+    /// `None`：握手的期限到了，已經丟掉。
+    inner: Option<SseStreamOf<T>>,
+    id: Option<RequestId>,
     oversized: Oversized,
+    /// 握手期間的請求：跟送出它共用一個期限，到了吐一次錯就結束，丟掉 `inner` 讓連線關掉。
+    deadline: Option<(Pin<Box<Sleep>>, Arc<Handshake>)>,
 }
 
 impl<T> Stream for OversizeRecordingStream<T> {
     type Item = Result<T, SseError>;
 
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        let item = self.inner.as_mut().poll_next(cx);
+        let this = &mut *self;
+        if this.inner.is_none() {
+            return Poll::Ready(None);
+        }
+        if let Some((sleep, handshake)) = &mut this.deadline {
+            if handshake.open.load(Ordering::SeqCst) && sleep.as_mut().poll(cx).is_ready() {
+                let error = SseError::Body(Box::new(handshake.expire()));
+                this.inner = None;
+                return Poll::Ready(Some(Err(error)));
+            }
+        }
+        let item = match this.inner.as_mut() {
+            Some(inner) => inner.as_mut().poll_next(cx),
+            None => Poll::Ready(None),
+        };
         // 要在交出這個錯之前記下：呼叫端一收到 `TransportClosed` 就查。
         if let Poll::Ready(Some(Err(SseError::Body(cause)))) = &item {
-            if cause.to_string().contains(TOO_LARGE) {
-                let mut oversized = self
+            if let (true, Some(id)) = (cause.to_string().contains(TOO_LARGE), &this.id) {
+                let mut oversized = this
                     .oversized
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner);
-                oversized.insert(self.id.clone());
+                oversized.insert(id.clone());
             }
         }
         item
@@ -117,28 +171,38 @@ impl StreamableHttpClient for OversizeRecordingClient {
             JsonRpcMessage::Request(request) => Some(request.id.clone()),
             _ => None,
         };
-        let response = self
-            .http
-            .post_message_with_max_sse_event_size(
-                uri,
-                message,
-                session_id,
-                auth_header,
-                custom_headers,
-                max_sse_event_size,
-            )
-            .await?;
-        Ok(match (response, id) {
-            (StreamableHttpPostResponse::Sse(inner, session), Some(id)) => {
-                let oversized = Arc::clone(&self.oversized);
+        let post = self.http.post_message_with_max_sse_event_size(
+            uri,
+            message,
+            session_id,
+            auth_header,
+            custom_headers,
+            max_sse_event_size,
+        );
+        // 期限放在這一層而不是整次嘗試外面：rmcp 的背景工作在等 `initialize` 的回應時不看取消，只有讓請求自己結束，它才收得掉。
+        let handshake = self
+            .handshake
+            .open
+            .load(Ordering::SeqCst)
+            .then(|| Arc::clone(&self.handshake));
+        let deadline = handshake.map(|h| (Instant::now() + h.limit, h));
+        let response = match &deadline {
+            Some((at, handshake)) => tokio::time::timeout_at(*at, post)
+                .await
+                .map_err(|_| StreamableHttpError::Io(handshake.expire()))??,
+            None => post.await?,
+        };
+        Ok(match response {
+            StreamableHttpPostResponse::Sse(inner, session) => {
                 let watched = OversizeRecordingStream {
-                    inner,
+                    inner: Some(inner),
                     id,
-                    oversized,
+                    oversized: Arc::clone(&self.oversized),
+                    deadline: deadline.map(|(at, h)| (Box::pin(tokio::time::sleep_until(at)), h)),
                 };
                 StreamableHttpPostResponse::Sse(Box::pin(watched), session)
             }
-            (other, _) => other,
+            other => other,
         })
     }
 
@@ -221,6 +285,7 @@ pub struct Caller {
     pub peer: Peer<RoleClient>,
     pub modern: bool,
     pub oversized: Oversized,
+    handshake: Option<Arc<Handshake>>,
 }
 
 impl Caller {
@@ -321,8 +386,9 @@ impl pool::Generation for Generation {
     }
 }
 
-/// HTTP 的一代從送出第一個請求到列完工具最久等多久，逾時就丟掉這次嘗試、交給監督者重試。沒有它，接了連線卻不回 `initialize` 的 server
-/// 那一份永遠停在「還在連」，server 恢復了也不會重新送。stdio 的上限是 [`Stdio::startup_timeout`]。
+/// HTTP 的握手裡每一個請求最久等多久（`server/discover`、`initialize`、`notifications/initialized`、`tools/list` 的每一頁各算各的），
+/// 同 `single` 用的 SDK 每個請求的逾時。沒有它，接了連線卻不回 `initialize` 的 server 那一份永遠停在「還在連」，server 恢復了也不會重新送。
+/// 只套在握手，工具呼叫的時限是 `toolCallTimeoutMs`。stdio 的上限是 [`Stdio::startup_timeout`]。
 pub const HTTP_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// 池用的 [`pool::Connector`]：每一代都用同一個客戶端（TLS 與代理在建它時就定了）。
@@ -332,7 +398,7 @@ pub struct Http {
 }
 
 impl Http {
-    /// [`Http::new`]，HTTP 握手的上限由呼叫端給（預設 [`HTTP_HANDSHAKE_TIMEOUT`]）。
+    /// [`Http::new`]，HTTP 握手裡每個請求的上限由呼叫端給（預設 [`HTTP_HANDSHAKE_TIMEOUT`]）。
     pub fn with_handshake_timeout(client: reqwest::Client, handshake_timeout: Duration) -> Http {
         Http {
             client,
@@ -354,25 +420,7 @@ impl pool::Connector for Http {
         secrets: &[String],
         log: &Log,
     ) -> impl Future<Output = Result<Generation, String>> + Send {
-        let attempt = connect(server, &self.client, secrets, log);
-        let limit = self.handshake_timeout;
-        async move {
-            let Connection::Http { .. } = server.connection else {
-                return attempt.await;
-            };
-            tokio::time::timeout(limit, attempt)
-                .await
-                .unwrap_or_else(|_| {
-                    Err(scrub(
-                        &format!(
-                            "Failed to connect to streamable HTTP server \"{}, url: {}\" in auto mode: timed out after {limit:?}",
-                            server.name,
-                            server.shown_url()
-                        ),
-                        secrets,
-                    ))
-                })
-        }
+        connect_within(server, &self.client, self.handshake_timeout, secrets, log)
     }
 }
 
@@ -410,9 +458,20 @@ pub async fn connect(
     secrets: &[String],
     log: &Log,
 ) -> Result<Generation, String> {
+    connect_within(server, http, HTTP_HANDSHAKE_TIMEOUT, secrets, log).await
+}
+
+/// [`connect`]，HTTP 握手裡每個請求的上限由呼叫端給。
+async fn connect_within(
+    server: &Server,
+    http: &reqwest::Client,
+    handshake_timeout: Duration,
+    secrets: &[String],
+    log: &Log,
+) -> Result<Generation, String> {
     match &server.connection {
         Connection::Http { url, headers, .. } => {
-            connect_http(server, url, headers, http, secrets).await
+            connect_http(server, url, headers, http, handshake_timeout, secrets).await
         }
         Connection::Stdio(spec) => {
             // 尾段放在計時的 future 外面：逾時把那個 future 丟掉時，子行程被殺，尾段還留在這裡。
@@ -444,6 +503,7 @@ async fn connect_http(
     url: &reqwest::Url,
     headers: &[(HeaderName, HeaderValue)],
     http: &reqwest::Client,
+    handshake_timeout: Duration,
     secrets: &[String],
 ) -> Result<Generation, String> {
     let fail = |what: String| scrub(&what, secrets);
@@ -453,9 +513,11 @@ async fn connect_http(
     config.max_sse_event_size = MAX_RESPONSE_BYTES;
     config.custom_headers = headers.iter().cloned().collect::<HashMap<_, _>>();
     let oversized = Oversized::default();
+    let handshake = Handshake::new(handshake_timeout);
     let client = OversizeRecordingClient {
         http: http.clone(),
         oversized: Arc::clone(&oversized),
+        handshake: Arc::clone(&handshake),
     };
     let transport = StreamableHttpClientTransport::with_client(client, config);
     let running = client_info()
@@ -466,12 +528,15 @@ async fn connect_http(
                 "Failed to connect to streamable HTTP server \"{}, url: {}\" in auto mode: {}",
                 server.name,
                 server.shown_url(),
-                describe(&err)
+                handshake.expired().unwrap_or_else(|| describe(&err))
             ))
         })?;
     let mut generation = assemble(running, None);
     generation.caller.oversized = oversized;
-    fill(server, generation).await.map_err(fail)
+    generation.caller.handshake = Some(Arc::clone(&handshake));
+    let generation = fill(server, generation).await.map_err(fail)?;
+    handshake.open.store(false, Ordering::SeqCst);
+    Ok(generation)
 }
 
 async fn connect_stdio(
@@ -557,6 +622,7 @@ fn assemble(
                 .is_some_and(|info| !info.protocol_version.has_initialize()),
             peer,
             oversized: Oversized::default(),
+            handshake: None,
         },
         listed: Listed {
             tools: Vec::new(),
@@ -630,7 +696,11 @@ async fn list_page(caller: &Caller, cursor: Option<String>) -> Result<ListToolsR
         Ok(ServerResult::ListToolsResult(page)) => Ok(page),
         Ok(_) => Err(describe(&ServiceError::UnexpectedResponse)),
         Err(ServiceError::TransportClosed) if caller.closed_for_size(&id) => Err(too_large()),
-        Err(err) => Err(describe(&err)),
+        Err(err) => Err(caller
+            .handshake
+            .as_ref()
+            .and_then(|handshake| handshake.expired())
+            .unwrap_or_else(|| describe(&err))),
     }
 }
 

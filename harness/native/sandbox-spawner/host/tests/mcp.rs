@@ -414,6 +414,28 @@ mod pool {
         panic!("等不到：{what}");
     }
 
+    /// 放棄重連之後重起監督者的那一次取用也有上限。
+    #[tokio::test]
+    async fn 放棄之後重起的取用也照上限回() {
+        let fake = Fake::new([Step::Fail("boom"), Step::Hang]);
+        let pool = Pool::new(
+            fake.clone(),
+            Vec::new(),
+            logs().0,
+            Some(Duration::from_millis(100)),
+        );
+        let s = server(json!({ "reconnect": { "enabled": false } }));
+        let first = pool.acquire(&s, false).await.expect("取得到");
+        until("放棄", || first.shared.status() == Status::GaveUp).await;
+        let again = tokio::time::timeout(Duration::from_secs(5), pool.acquire(&s, false))
+            .await
+            .expect("重起的取用要在上限內回來")
+            .expect("取得到");
+        let error = again.error.expect("還沒連上");
+        assert!(error.contains("still connecting after 100ms"), "{error}");
+        pool.close().await;
+    }
+
     /// 一份的 `close` 永遠不回：監督者的 5 秒是它自己的上限，池外層的上限要先到，並記是哪一份。
     /// 沒有外層上限時這條要等滿監督者的 5 秒才回，超過下面的 2 秒。
     #[tokio::test]
@@ -945,7 +967,7 @@ mod http {
 
     use super::common::fake_mcp::{handler, stall_initialize, FakeMcp, Sessions};
     use super::common::{client, wait_for};
-    use super::common::{fixture, RefusedPort, Request, Response, TlsServer};
+    use super::common::{fixture, RefusedPort, Request, Response, Stall, StallServer, TlsServer};
     use super::*;
     use nexus_host::mcp::connection::{
         call_meta, connect, instructions_of, list_all_tools, Http, MAX_RESPONSE_BYTES,
@@ -1012,6 +1034,159 @@ mod http {
             .await
             .expect("恢復後要連得上");
             pool.close().await;
+        }
+    }
+
+    /// 純 HTTP 的一台，給 [`StallServer`] 用。
+    fn plain_server(port: u16, extra: serde_json::Value) -> Server {
+        let mut config = json!({
+            "serverName": "fake",
+            "connection": { "transport": "http", "url": format!("http://127.0.0.1:{port}/mcp") },
+        });
+        for (k, v) in extra.as_object().expect("物件") {
+            config[k] = v.clone();
+        }
+        Server::parse(&config).expect("設定")
+    }
+
+    /// 回 `handler` 的答案；`stall` 挑中的方法改成 `how`。
+    fn stalling(fake: FakeMcp, how: fn() -> Stall, stall: &'static [&'static str]) -> StallServer {
+        let inner = handler(fake, Arc::default());
+        StallServer::start(Arc::new(move |request: &Request| {
+            let method = serde_json::from_slice::<serde_json::Value>(&request.body)
+                .ok()
+                .and_then(|m| m["method"].as_str().map(str::to_string));
+            if method.is_some_and(|m| stall.contains(&m.as_str())) {
+                how()
+            } else {
+                Stall::Reply(inner(request))
+            }
+        }))
+    }
+
+    async fn eventually(what: &str, mut done: impl FnMut() -> bool) {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !done() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("等不到：{what}"));
+    }
+
+    /// 不回 `initialize` 的 server：每一次逾時的請求自己收掉，重試與重起幾輪都只掛一條，停用與關池後是 0。
+    #[tokio::test]
+    async fn 握手逾時幾次之後連線不累積_停用與關池後是_0() {
+        for how in [(|| Stall::Never) as fn() -> Stall, || Stall::NeverInSse] {
+            let stuck = stalling(FakeMcp::with_tools(false, &["a"]), how, &["initialize"]);
+            let pool = Pool::new(
+                Http::with_handshake_timeout(client(), Duration::from_millis(300)),
+                Vec::new(),
+                quiet(),
+                Some(Duration::from_millis(50)),
+            );
+            let s = plain_server(
+                stuck.port,
+                json!({ "reconnect": { "initialDelayMs": 10, "maxDelayMs": 20, "maxAttempts": 3 } }),
+            );
+            for _ in 0..2 {
+                let got = pool.acquire(&s, true).await.expect("取得到");
+                assert!(got.error.is_some());
+                eventually("放棄重連", || got.shared.status() == Status::GaveUp).await;
+                eventually("放棄後沒有掛著的請求", || stuck.hanging() == 0).await;
+            }
+            assert_eq!(stuck.peak(), 1, "逾時的那一條要收掉才有下一條");
+
+            let got = pool.acquire(&s, true).await.expect("重起");
+            eventually("握手中", || stuck.hanging() == 1).await;
+            got.shared.disable().expect("停用");
+            eventually("停用後是 0", || stuck.hanging() == 0).await;
+            pool.close().await;
+            assert_eq!(stuck.hanging(), 0, "關池後是 0");
+        }
+    }
+
+    /// 上限是每個請求各算：`initialize` 與每一頁 `tools/list` 各自沒超過、合起來超過時連得上；工具呼叫不受它限。
+    #[tokio::test]
+    async fn 握手的上限每個請求各算_合起來超過也連得上_工具呼叫不受限() {
+        const LIMIT: Duration = Duration::from_millis(1500);
+        for sse in [false, true] {
+            let mut fake = FakeMcp::with_tools(false, &["a"]);
+            fake.sse = sse;
+            fake.pages = [
+                (
+                    String::new(),
+                    (vec!["a".to_string()], Some("2".to_string())),
+                ),
+                ("2".to_string(), (vec!["b".to_string()], None)),
+            ]
+            .into_iter()
+            .collect();
+            let inner = handler(fake, Arc::default());
+            let slow = StallServer::start(Arc::new(move |request: &Request| {
+                let method = serde_json::from_slice::<serde_json::Value>(&request.body)
+                    .map(|m| m["method"].clone())
+                    .unwrap_or_default();
+                if method == "initialize" || method == "tools/list" {
+                    std::thread::sleep(Duration::from_millis(800));
+                } else if method == "tools/call" {
+                    std::thread::sleep(Duration::from_millis(2000));
+                }
+                Stall::Reply(inner(request))
+            }));
+            let s = plain_server(slow.port, json!({}));
+            let started = std::time::Instant::now();
+            let generation = Http::with_handshake_timeout(client(), LIMIT)
+                .connect(&s, &s.secrets(), &quiet())
+                .await
+                .unwrap_or_else(|e| panic!("sse={sse}：{e}"));
+            assert!(started.elapsed() > LIMIT, "合起來要超過上限");
+            assert_eq!(names(&generation.listed().tools), ["a", "b"]);
+            generation
+                .peer()
+                .peer
+                .call_tool_once(CallToolRequestParams::new("a"))
+                .await
+                .unwrap_or_else(|e| panic!("sse={sse}：工具呼叫比握手上限久：{e}"));
+            generation.close().await;
+        }
+    }
+
+    /// 握手的哪一步、回不回標頭都一樣：到了上限回錯，原因帶 `timed out`，請求也收掉。
+    #[tokio::test]
+    async fn 握手的每一步不回都到上限回錯() {
+        for (stall, how) in [
+            (
+                &["initialize"] as &'static [&'static str],
+                (|| Stall::Never) as fn() -> Stall,
+            ),
+            (&["initialize"], || Stall::NeverInSse),
+            (&["notifications/initialized"], || Stall::Never),
+            (&["tools/list"], || Stall::Never),
+            (&["tools/list"], || Stall::NeverInSse),
+            (&["server/discover", "initialize"], || Stall::Never),
+        ] {
+            let stuck = stalling(FakeMcp::with_tools(false, &["a"]), how, stall);
+            let s = plain_server(stuck.port, json!({}));
+            let error = tokio::time::timeout(
+                Duration::from_secs(30),
+                Http::with_handshake_timeout(client(), Duration::from_millis(300)).connect(
+                    &s,
+                    &s.secrets(),
+                    &quiet(),
+                ),
+            )
+            .await
+            .unwrap_or_else(|_| panic!("{stall:?} 一直沒回"))
+            .err()
+            .unwrap_or_else(|| panic!("{stall:?} 要失敗"));
+            if stall.len() == 1 {
+                assert!(
+                    error.contains("timed out after 300ms"),
+                    "{stall:?}：{error}"
+                );
+            }
+            eventually("請求收掉", || stuck.hanging() == 0).await;
         }
     }
 
