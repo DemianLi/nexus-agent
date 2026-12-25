@@ -1372,6 +1372,23 @@ describe('供應商回的工具呼叫 id 不是字串', () => {
     });
   }
 
+  for (const entry of entries.filter((each) => each.name !== '非串流')) {
+    it(`${entry.name}：第一段沒有 id 欄位、後面才到的供應商 id 留著`, async () => {
+      script = streamOf(
+        chunk({
+          role: 'assistant',
+          content: null,
+          tool_calls: [{ index: 0, type: 'function', function: { name: 'ls', arguments: '' } }],
+        }),
+        chunk({ tool_calls: [{ index: 0, id: 'real', function: { arguments: '{}' } }] }),
+        chunk({}, 'tool_calls'),
+        DONE,
+      );
+      const reply = await entry.reply(new BaseChatOpenAI(liveFields()));
+      expect(reply.tool_calls?.map((call) => call.id)).toEqual(['real']);
+    });
+  }
+
   it('沒有 id 欄位的呼叫不配 id', async () => {
     script = streamOf(
       chunk({
@@ -1408,6 +1425,17 @@ describe('供應商回的工具呼叫 id 不是字串', () => {
         param.tool_calls === undefined ? param.tool_call_id : param.tool_calls[0]?.id,
       ),
     ).toEqual([null, '', 'null', 'null', undefined, null]);
+  });
+
+  it('呼叫有 id、結果是 null 的不換', () => {
+    const [, result] = toCompletionsMessages(
+      [
+        new AIMessage({ content: '', tool_calls: [{ name: 'ls', args: {}, id: 'x' }] }),
+        new ToolMessage({ content: '好', tool_call_id: null as never }),
+      ],
+      'fake',
+    ) as { tool_call_id?: unknown }[];
+    expect(result?.tool_call_id).toBeUndefined();
   });
 
   it('沒給 id 的那一輪：請求裡呼叫那一側照原樣', () => {
