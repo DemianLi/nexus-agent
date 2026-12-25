@@ -12,6 +12,7 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -322,8 +323,9 @@ describe.skipIf(BINARY === undefined)('真的 spawner 跑 git', () => {
       signal: new AbortController().signal,
     });
     expect(result.exitCode).toBe(0);
-    const elapsed = Date.now() - started;
-    expect(elapsed).toBeGreaterThanOrEqual(1_500);
-    expect(elapsed).toBeLessThan(10_000);
+    const settled = Date.now();
+    // 下限從記號檔寫出起算：等後代 `setsid` 的時間不能算成排空的時間。
+    expect(settled - statSync(detached).mtimeMs).toBeGreaterThanOrEqual(1_500);
+    expect(settled - started).toBeLessThan(10_000);
   });
 });
