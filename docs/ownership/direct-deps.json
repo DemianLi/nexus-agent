@@ -65,6 +65,25 @@
   "entries": [
     {
       "ecosystem": "cargo",
+      "name": "futures-core",
+      "kind": "external",
+      "ships": true,
+      "uses": [
+        {
+          "manifest": "harness/native/sandbox-spawner/host/Cargo.toml",
+          "section": "dependencies"
+        }
+      ],
+      "version": "0.3.34",
+      "license": "MIT OR Apache-2.0",
+      "repository": "https://github.com/rust-lang/futures-rs",
+      "owner": "rust-lang",
+      "owner_source": "crate 的 Cargo.toml 的 repository 欄位（本機 cargo registry 的原始碼）",
+      "author": null,
+      "status": "查到"
+    },
+    {
+      "ecosystem": "cargo",
       "name": "landlock",
       "kind": "external",
       "ships": true,

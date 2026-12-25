@@ -914,11 +914,13 @@ mod http {
     use super::common::{client, wait_for};
     use super::common::{fixture, RefusedPort, Request, Response, TlsServer};
     use super::*;
-    use nexus_host::mcp::connection::{call_meta, connect, instructions_of, Http};
-    use nexus_host::mcp::pool::{Generation as _, Log, Pool};
+    use nexus_host::mcp::connection::{
+        call_meta, connect, instructions_of, list_all_tools, Http, MAX_RESPONSE_BYTES,
+    };
+    use nexus_host::mcp::pool::{Connector as _, Generation as _, Log, Pool};
     use nexus_host::proxy::ProxyPolicy;
     use nexus_host::tls::{client_config, http_client};
-    use rmcp::model::CallToolRequestParams;
+    use rmcp::model::{CallToolRequestParams, RequestId};
 
     fn start(fake: FakeMcp) -> (u16, Arc<Mutex<Vec<Request>>>) {
         let log: Arc<Mutex<Vec<Request>>> = Arc::default();
@@ -1085,6 +1087,21 @@ mod http {
     }
 
     #[tokio::test]
+    async fn 超限的編號一代一份_重連後同編號不算() {
+        let (port, _log) = start(FakeMcp::with_tools(true, &["x"]));
+        let s = server(port, json!({}));
+        let http = Http::new(client());
+        let log = quiet();
+        let connect = || http.connect(&s, &[], &log);
+        let old = connect().await.expect("連得上");
+        let id = RequestId::Number(7);
+        old.caller.oversized.lock().expect("鎖").insert(id.clone());
+        let new = connect().await.expect("再連得上");
+        assert!(!new.caller.closed_for_size(&id), "新一代看得到舊一代的編號");
+        assert!(old.caller.closed_for_size(&id));
+    }
+
+    #[tokio::test]
     async fn 列工具失敗的訊息照_ts() {
         let mut fake = FakeMcp::with_tools(true, &[]);
         fake.list_fails = true;
@@ -1099,6 +1116,98 @@ mod http {
             "{err}"
         );
         assert!(err.contains("list exploded"), "{err}");
+    }
+
+    /// rmcp 交出一頁的回應後會再讀同一條串流約 50 ms，那時才超限也會記下編號。真的送 16 MiB 趕不趕得上看機器，所以由假 server
+    /// 在第二頁失敗之前代記。
+    #[tokio::test]
+    async fn 列工具的後一頁失敗_只有那一頁自己超限才講太大() {
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        enum Page2 {
+            Cut,
+            RpcError,
+            RpcErrorThenOversize,
+            Http500,
+            NotAList,
+            Oversize,
+        }
+        type Plan = Option<(Page2, nexus_host::mcp::connection::Oversized)>;
+        let plan: Arc<Mutex<Plan>> = Arc::default();
+        let mut fake = FakeMcp::with_tools(true, &[]);
+        fake.sse = true;
+        fake.pages
+            .insert(String::new(), (vec!["a".into()], Some("p2".into())));
+        fake.pages.insert("p2".into(), (vec!["b".into()], None));
+        let inner = handler(fake, Arc::default());
+        let (planned, page1) = (Arc::clone(&plan), Mutex::new(0));
+        let tls = TlsServer::start(Arc::new(move |request: &Request| {
+            let m = serde_json::from_slice::<serde_json::Value>(&request.body).unwrap_or_default();
+            if m["method"] != "tools/list" {
+                return inner(request);
+            }
+            let id = m["id"].as_i64().expect("編號");
+            if m["params"]["cursor"] != "p2" {
+                *page1.lock().expect("鎖") = id;
+                return inner(request);
+            }
+            let Some((page2, oversized)) = planned.lock().expect("鎖").clone() else {
+                return inner(request);
+            };
+            let record = |id| oversized.lock().expect("鎖").insert(RequestId::Number(id));
+            assert!(record(*page1.lock().expect("鎖")), "第一頁的編號");
+            let denied = json!({ "code": -32000, "message": "permission denied for page 2" });
+            let event =
+                |data: String| Response::new(200, "text/event-stream", format!("data: {data}\n\n"));
+            match page2 {
+                Page2::Cut => {
+                    let mut cut = event("{".into());
+                    cut.cut_body = true;
+                    cut
+                }
+                Page2::RpcErrorThenOversize | Page2::RpcError => {
+                    if page2 == Page2::RpcErrorThenOversize {
+                        record(id);
+                    }
+                    event(json!({ "jsonrpc": "2.0", "id": id, "error": denied }).to_string())
+                }
+                Page2::Http500 => Response::new(500, "text/plain", "boom"),
+                Page2::NotAList => {
+                    let result = json!({ "resultType": "complete" });
+                    event(json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string())
+                }
+                Page2::Oversize => event("x".repeat(MAX_RESPONSE_BYTES)),
+            }
+        }));
+        let s = server(tls.port, json!({}));
+        let generation = connect(&s, &client(), &s.secrets(), &quiet())
+            .await
+            .expect("連得上");
+        assert_eq!(names(&generation.listed.tools), ["a", "b"]);
+
+        for (page2, expected) in [
+            (Page2::Cut, "Transport closed"),
+            (Page2::RpcError, "permission denied for page 2"),
+            (Page2::RpcErrorThenOversize, "permission denied for page 2"),
+            (Page2::Http500, "HTTP 500"),
+            (Page2::NotAList, "Unexpected response type"),
+            (
+                Page2::Oversize,
+                "response exceeded the size limit of 16 MiB",
+            ),
+        ] {
+            let oversized = Arc::clone(&generation.caller.oversized);
+            *plan.lock().expect("鎖") = Some((page2, oversized));
+            let err = list_all_tools(&generation.caller)
+                .await
+                .expect_err("第二頁失敗");
+            assert!(err.contains(expected), "{page2:?}: {err}");
+            assert_eq!(
+                err.contains("size limit"),
+                page2 == Page2::Oversize,
+                "{err}"
+            );
+            assert!(!err.contains("OversizeRecordingClient"), "{err}");
+        }
     }
 
     /// 舊協定的假 server 會發 session：連線回錯的當下，那一代已經收掉、送過 session DELETE，不留給背景。
@@ -1473,6 +1582,64 @@ mod http {
             (port, log, sessions)
         }
 
+        /// 握手之後的 POST 沒帶 session id，server 就回 400。
+        #[test]
+        fn 舊協定帶_session_的_server_json_與_sse_都連得上_get_串流與_delete_照原樣交出去() {
+            for sse in [false, true] {
+                let log: Arc<Mutex<Vec<Request>>> = Arc::default();
+                let mut fake = FakeMcp::with_tools(false, &["echo"]);
+                fake.sessions = Some(Arc::default());
+                fake.sse = sse;
+                let inner = handler(fake, Arc::clone(&log));
+                let seen = Arc::clone(&log);
+                let tls = TlsServer::start(Arc::new(move |request: &Request| {
+                    if request.method == "GET" {
+                        seen.lock().expect("鎖").push(request.clone());
+                        let ping = r#"{"jsonrpc":"2.0","id":"srv-ping","method":"ping"}"#;
+                        let body = format!("event: message\ndata: {ping}\n\n");
+                        return Response::new(200, "text/event-stream", body);
+                    }
+                    let message = serde_json::from_slice::<serde_json::Value>(&request.body)
+                        .unwrap_or_default();
+                    let handshake = ["server/discover", "initialize"]
+                        .iter()
+                        .any(|m| message["method"] == *m);
+                    if !handshake && request.header("mcp-session-id").is_none() {
+                        return Response::new(400, "text/plain", "no session");
+                    }
+                    inner(request)
+                }));
+                let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+                bridge.send(Command::Open {
+                    open: 1,
+                    server: Box::new(server(tls.port, json!({}))),
+                    elicitation: false,
+                });
+                let warning = opened(&bridge, 1).expect("綁定").warning;
+                assert_eq!(warning, None, "sse={sse}：連得上");
+                let answered = |r: &Request| {
+                    serde_json::from_slice::<serde_json::Value>(&r.body).unwrap_or_default()["id"]
+                        == "srv-ping"
+                };
+                let got = (0..200).any(|_| {
+                    std::thread::sleep(Duration::from_millis(10));
+                    log.lock().expect("鎖").iter().any(answered)
+                });
+                assert!(got, "sse={sse}：GET 串流上的 ping 沒被回答");
+
+                bridge.send(Command::Shutdown);
+                wait_for(&bridge, |o| *o == Outcome::Closed);
+                let log = log.lock().expect("鎖");
+                let answer = log.iter().find(|r| answered(r)).expect("ping 的回答");
+                let get = log.iter().find(|r| r.method == "GET").expect("GET");
+                let delete = log.iter().find(|r| r.method == "DELETE").expect("DELETE");
+                for request in [answer, get, delete] {
+                    assert_eq!(request.header("mcp-session-id"), Some("fake-session-1"));
+                    assert_eq!(request.header("authorization"), Some("Bearer s3cret-token"));
+                }
+            }
+        }
+
         /// 收過、還沒被挑走的結果。`Done` 與 `Visibility` 常在同一批 `take()` 裡，[`wait_for`] 會把沒挑中的丟掉。
         struct Held<'a> {
             bridge: &'a Bridge,
@@ -1826,54 +1993,263 @@ mod http {
             assert_eq!(done(&bridge, 2), Err("沒有這個綁定（1）".to_string()));
         }
 
+        const MAX: usize = 16 * 1024 * 1024;
+        /// SSE 一個事件的大小另外算進 `event: message` 一行、`data: ` 前綴與兩個換行，所以資料最多比上限少這麼多。
+        const SSE_FRAMING: usize = "event: message\n".len() + "data: ".len() + 1;
+        const TOO_LARGE_CALL: &str = "mcp-client(fake): response exceeded the size limit of 16 MiB — this call failed; the connection stays up";
+        const CUT_CALL: &str = "mcp-client(fake): response stream closed before its final response";
+
+        fn sized(sse: bool, head: &str, tail: &str, len: usize) -> Response {
+            let pad = len - head.len() - tail.len();
+            let json = format!("{head}{}{tail}", "x".repeat(pad));
+            if sse {
+                let body = format!("event: message\ndata: {json}\n\n");
+                Response::new(200, "text/event-stream", body)
+            } else {
+                Response::new(200, "application/json", json)
+            }
+        }
+
+        fn cut(sse: bool) -> Response {
+            let (kind, body) = if sse {
+                ("text/event-stream", "event: message\ndata: {")
+            } else {
+                ("application/json", "{")
+            };
+            let mut response = Response::new(200, kind, body);
+            response.cut_body = true;
+            response
+        }
+
+        #[derive(Clone, Copy)]
+        enum List {
+            Normal,
+            Cut,
+            Sized(usize),
+        }
+
+        fn sizing(sse: bool, list: List) -> (TlsServer, Arc<Mutex<Vec<Request>>>) {
+            let log: Arc<Mutex<Vec<Request>>> = Arc::default();
+            let mut fake = FakeMcp::with_tools(true, &["sized", "cut"]);
+            fake.sse = sse;
+            let inner = handler(fake, Arc::clone(&log));
+            let seen = Arc::clone(&log);
+            let answer = |sse: bool, call: &serde_json::Value| {
+                let head = format!(
+                    r#"{{"jsonrpc":"2.0","id":{},"result":{{"resultType":"complete","isError":false,"content":[{{"type":"text","text":""#,
+                    call["id"]
+                );
+                let bytes = call["params"]["arguments"]["bytes"].as_u64().unwrap_or(0);
+                sized(sse, &head, r#""}]}}"#, bytes as usize)
+            };
+            let interrupted: Mutex<serde_json::Value> = Mutex::default();
+            let tls = TlsServer::start(Arc::new(move |request: &Request| {
+                let m =
+                    serde_json::from_slice::<serde_json::Value>(&request.body).unwrap_or_default();
+                let id = &m["id"];
+                if request.method == "GET" {
+                    seen.lock().expect("鎖").push(request.clone());
+                    return answer(true, &interrupted.lock().expect("鎖"));
+                }
+                match (m["method"].as_str(), m["params"]["name"].as_str(), list) {
+                    (Some("tools/list"), _, List::Cut) => cut(sse),
+                    (Some("tools/list"), _, List::Sized(bytes)) => {
+                        let head = format!(
+                            r#"{{"jsonrpc":"2.0","id":{id},"result":{{"resultType":"complete","tools":[{{"name":"a","inputSchema":{{"type":"object"}},"description":""#
+                        );
+                        sized(sse, &head, r#""}]}}"#, bytes)
+                    }
+                    (Some("tools/call"), Some("cut"), _) => cut(sse),
+                    (Some("tools/call"), Some("resume"), _) => {
+                        *interrupted.lock().expect("鎖") = m.clone();
+                        let note = r#"{"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info","data":"x"}}"#;
+                        let body = format!("id: 7\nevent: message\ndata: {note}\n\ndata: {{");
+                        let mut response = Response::new(200, "text/event-stream", body);
+                        response.cut_body = true;
+                        response
+                    }
+                    (Some("tools/call"), Some("sized"), _) => answer(sse, &m),
+                    _ => inner(request),
+                }
+            }));
+            (tls, log)
+        }
+
+        fn request_sized(bridge: &Bridge, id: u64, tool: &str, bytes: usize) {
+            bridge.send(Command::Request {
+                id,
+                open: 1,
+                method: "tools/call".into(),
+                params: json!({ "name": tool, "arguments": { "bytes": bytes } }),
+            });
+        }
+
+        fn assert_filled(result: Result<String, String>, bytes: usize) {
+            let result: serde_json::Value =
+                serde_json::from_str(&result.expect("剛好不超過照收")).expect("JSON 文字");
+            let text = result["content"][0]["text"].as_str().expect("文字");
+            assert!(text.len() > bytes - 200 && text.bytes().all(|b| b == b'x'));
+        }
+
+        fn discovered(log: &Mutex<Vec<Request>>) -> usize {
+            count(log, "server/discover")
+        }
+
         #[test]
-        fn sse_一則事件超過上限只讓這一則失敗_剛好不超過照收_同一代照用() {
-            let mut fake = FakeMcp::with_tools(true, &["big", "echo"]);
-            fake.sse = true;
-            let (port, log) = start(fake);
+        fn 一則回應超過上限講太大_中途斷線照原句_剛好不超過照收_同一代照用() {
+            for sse in [false, true] {
+                let (tls, log) = sizing(sse, List::Normal);
+                let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+                bridge.send(Command::Open {
+                    open: 1,
+                    server: Box::new(server(tls.port, json!({}))),
+                    elicitation: false,
+                });
+                opened(&bridge, 1).expect("連得上");
+                let most = if sse { MAX - SSE_FRAMING } else { MAX };
+
+                request_sized(&bridge, 1, "sized", most);
+                assert_filled(done(&bridge, 1), most);
+
+                request_sized(&bridge, 2, "sized", most + 1);
+                assert_eq!(done(&bridge, 2), Err(TOO_LARGE_CALL.into()), "sse={sse}");
+
+                call(&bridge, 3, 1, "cut");
+                let err = done(&bridge, 3).expect_err("斷線");
+                assert!(!err.contains("size limit"), "sse={sse}: {err}");
+                if sse {
+                    assert_eq!(err, CUT_CALL);
+                }
+
+                request_sized(&bridge, 4, "sized", most + 1);
+                call(&bridge, 5, 1, "cut");
+                request_sized(&bridge, 6, "sized", 1000);
+                let mut got = done_all(&bridge, &[4, 5, 6]).into_iter();
+                assert_eq!(got.next(), Some(Err(TOO_LARGE_CALL.into())), "sse={sse}");
+                let err = got.next().and_then(Result::err).expect("斷線");
+                assert!(!err.contains("size limit"), "sse={sse}: {err}");
+                got.next().expect("第三個").expect("沒超限的照收");
+
+                assert_eq!(discovered(&log), 1, "單次失敗不判掉線，不重連");
+            }
+        }
+
+        #[test]
+        fn 新舊協定的工具呼叫與讀資源_sse_超限講太大_斷線照原句() {
+            for modern in [true, false] {
+                let mut fake = FakeMcp::with_tools(modern, &["x"]);
+                fake.sse = true;
+                let inner = handler(fake, Arc::default());
+                let tls = TlsServer::start(Arc::new(move |request: &Request| {
+                    let m = serde_json::from_slice::<serde_json::Value>(&request.body)
+                        .unwrap_or_default();
+                    let target = [&m["params"]["name"], &m["params"]["uri"]];
+                    if target.iter().any(|t| **t == "big") {
+                        let body = format!("data: {}\n\n", "x".repeat(MAX));
+                        Response::new(200, "text/event-stream", body)
+                    } else if target.iter().any(|t| **t == "cut") {
+                        cut(true)
+                    } else {
+                        inner(request)
+                    }
+                }));
+                let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+                bridge.send(Command::Open {
+                    open: 1,
+                    server: Box::new(server(tls.port, json!({}))),
+                    elicitation: false,
+                });
+                assert_eq!(opened(&bridge, 1).expect("綁定").warning, None);
+                for (method, key) in [("tools/call", "name"), ("resources/read", "uri")] {
+                    for (target, expected) in [("big", TOO_LARGE_CALL), ("cut", CUT_CALL)] {
+                        bridge.send(Command::Request {
+                            id: 1,
+                            open: 1,
+                            method: method.into(),
+                            params: json!({ key: target }),
+                        });
+                        let got = done(&bridge, 1);
+                        assert_eq!(got, Err(expected.into()), "modern={modern} {method}");
+                    }
+                }
+            }
+        }
+
+        #[test]
+        fn 續傳串流帶上_last_event_id_那裡的超限認不出是哪次呼叫_剛好不超過照收() {
+            let (tls, log) = sizing(true, List::Normal);
             let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
             bridge.send(Command::Open {
                 open: 1,
-                server: Box::new(server(port, json!({}))),
+                server: Box::new(server(tls.port, json!({}))),
                 elicitation: false,
             });
             opened(&bridge, 1).expect("連得上");
-            let big = |id: u64, bytes: usize| {
-                bridge.send(Command::Request {
-                    id,
-                    open: 1,
-                    method: "tools/call".into(),
-                    params: json!({ "name": "big", "arguments": { "bytes": bytes } }),
-                });
-                done(&bridge, id)
-            };
-            // BIG_PATTERN 6 個位元組，編進 JSON 字串是 8 個：事件大小約是 bytes 的 4/3，±6 KiB 落在 16 MiB 兩側 8 KiB。
-            let limit = 12 * 1024 * 1024;
-            let err = big(1, limit + 6 * 1024).expect_err("超過上限");
-            assert_eq!(
-                err,
-                "mcp-client(fake): response stream closed before its final response"
-            );
-            call(&bridge, 2, 1, "echo");
-            done(&bridge, 2).expect("超限之後同一代照用，沒有斷線空窗");
-            let bytes = limit - 6 * 1024;
-            let result: serde_json::Value =
-                serde_json::from_str(&big(3, bytes).expect("剛好不超過照收")).expect("JSON 文字");
-            assert_eq!(
-                result["content"][0]["text"],
-                common::fake_mcp::big_text(bytes).as_str()
-            );
-            let handshakes = log
-                .lock()
-                .expect("鎖")
-                .iter()
-                .filter(|r| {
-                    serde_json::from_slice::<serde_json::Value>(&r.body).unwrap_or_default()
-                        ["method"]
-                        == "server/discover"
-                })
-                .count();
-            assert_eq!(handshakes, 1, "超限不判掉線，不重連");
+            let most = MAX - SSE_FRAMING;
+            request_sized(&bridge, 1, "resume", most + 1);
+            assert_eq!(done(&bridge, 1), Err(CUT_CALL.into()));
+            request_sized(&bridge, 2, "resume", most);
+            assert_filled(done(&bridge, 2), most);
+            let log = log.lock().expect("鎖");
+            let gets: Vec<_> = log.iter().filter(|r| r.method == "GET").collect();
+            assert_eq!(gets.len(), 2, "兩次呼叫各續傳一次");
+            assert!(gets.iter().all(|r| r.header("last-event-id") == Some("7")));
+        }
+
+        #[test]
+        fn 列工具的回應超過上限連不上_原因講太大_斷線不講() {
+            for sse in [false, true] {
+                for (list, too_large) in [(List::Sized(MAX + 1), true), (List::Cut, false)] {
+                    let (tls, _log) = sizing(sse, list);
+                    let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+                    let extra = json!({ "reconnect": { "enabled": false } });
+                    bridge.send(Command::Open {
+                        open: 1,
+                        server: Box::new(server(tls.port, extra)),
+                        elicitation: false,
+                    });
+                    let warning = opened(&bridge, 1)
+                        .expect("沒要求失敗就照樣綁定")
+                        .warning
+                        .expect("帶原因");
+                    assert!(warning.starts_with("Failed to load tools"), "{warning}");
+                    assert_eq!(
+                        warning.contains("size limit") || warning.contains("maximum size"),
+                        too_large,
+                        "sse={sse}: {warning}"
+                    );
+                    if sse && too_large {
+                        assert!(
+                            warning.ends_with("response exceeded the size limit of 16 MiB"),
+                            "{warning}"
+                        );
+                    }
+                }
+            }
+        }
+
+        #[test]
+        fn http_4xx_主體超過_64_kib_不說成回應太大() {
+            let inner = handler(FakeMcp::with_tools(true, &["x"]), Arc::default());
+            let tls = TlsServer::start(Arc::new(move |request: &Request| {
+                let m =
+                    serde_json::from_slice::<serde_json::Value>(&request.body).unwrap_or_default();
+                if m["method"] == "tools/call" {
+                    return Response::new(403, "text/html", "e".repeat(70_000));
+                }
+                inner(request)
+            }));
+            let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+            bridge.send(Command::Open {
+                open: 1,
+                server: Box::new(server(tls.port, json!({}))),
+                elicitation: false,
+            });
+            opened(&bridge, 1).expect("連得上");
+            call(&bridge, 1, 1, "x");
+            let err = done(&bridge, 1).expect_err("403");
+            assert!(!err.contains("size limit"), "{err}");
+            assert!(err.contains("maximum size of 65536 bytes"), "{err}");
         }
 
         /// server 對 `tools/call` 的 `reflect` 回 403，主體照抄 query 與 `x-key` 標頭：橋回的錯要換掉這一列的秘密。
