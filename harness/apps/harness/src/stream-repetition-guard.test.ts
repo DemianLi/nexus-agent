@@ -17,6 +17,7 @@ import {
   classifyTurnFailure,
   createLiveModel,
   DEFAULT_LIVE_MODEL_ENTRY,
+  INBAND_WATCH_MAX_CHARS,
   LIVE_API_KEY_ENV,
   withStreamRepetitionGuard,
 } from './live-model.js';
@@ -372,6 +373,13 @@ describe('位元組層', () => {
     const passed = fired.got.toString('utf8');
     expect(passed.startsWith(head)).toBe(true);
     expect(passed.length).toBeLessThan(head.length + last.length);
+  });
+
+  it('單一事件超過監看上限就放棄監看：之後的重複也原樣放行', async () => {
+    const huge = `: ${'x'.repeat(INBAND_WATCH_MAX_CHARS + 200_000)}\n\n`;
+    const passed = await guard(huge + each('具'.repeat(256)), 65_536);
+    expect(passed.error).toBeUndefined();
+    expect(passed.got.equals(passed.sent)).toBe(true);
   });
 
   it('CRLF 分隔的事件照樣認得', async () => {
