@@ -15,7 +15,7 @@
 //! - 背壓照協定：排著的到了 [`OUTBOX_PAUSE`]，[`Pair::call`]、[`Pair::chunk`]、[`Pair::finish`] 回 [`SendError::Paused`]，什麼都沒送，
 //!   擁有的一方留著，等 [`PairEvent::Resumed`] 再試；葉子送來的照讀照處理。這裡自動回的 `result`（`busy`、`unknown_method`、`bad_payload`、`cancelled`，都是小框）與 [`Pair::cancel`] 照排。
 //! - 回了 `rejected` 的連線，那一框寫完只關寫的方向，對方送來的讀出來丟掉、不解框；要那一框寫完、而且對方關了或讀錯了才整條關，
-//!   最多留 [`CLOSE_TIMEOUT`]，對方一直不讀的話那一框送不到。
+//!   最多留 [`CLOSE_TIMEOUT`]，對方一直不讀的話那一框送不到。拒絕當下對方已經沒有要讀掉的，寫完就整條關，不佔下面的名額。
 //!   每條連線除了 `Chan` 的兩個 fd，這裡另留一份讀端：`Chan` 碰到框太大就關它的讀端，拒絕之後照樣要讀。
 //!   同時最多留 [`MAX_CLOSING`] 條，再來的把最舊的直接關掉。
 //! - 葉子登記的名稱（[`PairEvent::Registered`]）這裡不記：[`PairEvent::Disconnected`] 之後由擁有的一方自己清。
@@ -164,6 +164,20 @@ struct Closing {
     shut: bool,
     /// 不再讀：對方關了或讀錯了。
     gone: bool,
+}
+
+/// 對方送來的已經沒有要讀掉的：整條關了，或只關寫的方向而且送來的都讀完了。不拿走任何位元組。
+fn nothing_left(fd: libc::c_int) -> bool {
+    let mut hangup = pollfd(fd, libc::POLLIN);
+    // SAFETY：一個 pollfd，不等。
+    let polled = unsafe { libc::poll(&mut hangup, 1, 0) };
+    if polled == 1 && hangup.revents & libc::POLLHUP != 0 {
+        return true;
+    }
+    let mut byte = 0u8;
+    let flags = libc::MSG_PEEK | libc::MSG_DONTWAIT;
+    // SAFETY：最多寫進 `byte` 這一個位元組。
+    unsafe { libc::recv(fd, (&mut byte as *mut u8).cast(), 1, flags) == 0 }
 }
 
 impl Closing {
@@ -614,8 +628,9 @@ impl Pair {
     ) {
         chan.send(&rejected(code, reason));
         chan.finish();
+        // 在這一端關寫的方向之前看：之後看，只關了寫的方向的葉子也像整條關了。
         let mut closing = Closing {
-            gone: false,
+            gone: nothing_left(drain.as_raw_fd()),
             chan,
             drain,
             until: now + CLOSE_TIMEOUT,
