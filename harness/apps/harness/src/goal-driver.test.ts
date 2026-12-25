@@ -784,6 +784,30 @@ describe('輪數到頂先補檢查點', () => {
     expect(order).toEqual(['flush', 'flush', `block:${ROUND_LIMIT_BLOCK_CODE}@2`]);
   });
 
+  it('檢查點期間目標換成另一個、仍然到頂：重新落盤之後才記', async () => {
+    let goal = FULL;
+    const { port, order } = portOf(
+      () => goal,
+      (nth) => {
+        if (nth === 1) goal = { ...FULL, id: goalId('goal-next') };
+      },
+    );
+    await driveGoalRound(() => logOf(afterCreate(2)).events, port);
+    expect(order).toEqual(['flush', 'flush', `block:${ROUND_LIMIT_BLOCK_CODE}@1`]);
+  });
+
+  it('檢查點期間到頂的原因換了（round-cap 變 round-limit）：重新落盤之後記新的那一個', async () => {
+    let goal = view({ maxGoalRounds: 3, roundsStarted: 2 });
+    const { port, order } = portOf(
+      () => goal,
+      (nth) => {
+        if (nth === 1) goal = view({ maxGoalRounds: 3, roundsStarted: 3 });
+      },
+    );
+    await driveGoalRound(() => logOf(afterCreate(2)).events, port, CAPS[1].cap);
+    expect(order).toEqual(['flush', 'flush', `block:${ROUND_LIMIT_BLOCK_CODE}@1`]);
+  });
+
   it('檢查點期間上限被調高：不記 blocker，排下一輪', async () => {
     let goal = FULL;
     const { port, order } = portOf(
