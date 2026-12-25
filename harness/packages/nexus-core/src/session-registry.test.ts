@@ -202,3 +202,64 @@ describe('SessionRegistry：子代理從落盤接回來（#1271）', () => {
     expect(sessions.open(OTHER)).toBe(sessions.open(OTHER));
   });
 });
+
+/** #1895：觀察者拋錯時，這次剛放進去的那一筆要撤掉。 */
+describe('SessionRegistry：觀察者拋錯就撤掉那一筆', () => {
+  const stored = {} as never;
+  const boom = new Error('接不上');
+
+  /** 兩份子會話先開好，再掛兩位觀察者；第二位對 `WORKER` 的前 `failures` 次通知拋。 */
+  function setup(failures: number) {
+    const sessions = new SessionRegistry('thread-1');
+    sessions.open(OTHER);
+    const first: SessionEntry[] = [];
+    const last: SessionEntry[] = [];
+    sessions.observe((entry) => first.push(entry));
+    let left = failures;
+    sessions.observe((entry) => {
+      if (entry.address.kind === 'subagent' && entry.address.runId === 'tools:worker-1') {
+        if (left-- > 0) throw boom;
+      }
+    });
+    sessions.observe((entry) => last.push(entry));
+    first.length = 0;
+    last.length = 0;
+    return { sessions, first, last };
+  }
+
+  it('原錯往外拋；那一筆撤掉，root 與其他子代理的還在', () => {
+    const { sessions, last } = setup(1);
+    let thrown: unknown;
+    try {
+      sessions.open(WORKER);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBe(boom);
+    expect(sessions.get(WORKER)).toBeUndefined();
+    expect(kindsOf(sessions.list())).toEqual(['root', 'subagent:tools:worker-2']);
+    expect(last).toEqual([]);
+  });
+
+  it('第二次開是新的一份，每一位都收到通知；第三次回同一份、不再通知', () => {
+    const { sessions, first, last } = setup(1);
+    expect(() => sessions.open(WORKER)).toThrow(boom);
+    const second = sessions.open(WORKER);
+    expect(second).not.toBe(first[0]?.log);
+    expect(first.map((entry) => entry.log)).toEqual([first[0]?.log, second]);
+    expect(last.map((entry) => entry.log)).toEqual([second]);
+    expect(sessions.open(WORKER)).toBe(second);
+    expect(first).toHaveLength(2);
+    expect(last).toHaveLength(1);
+  });
+
+  it('帶 resume 的也一樣：第二次帶 resume 開得起來，開著之後再帶照舊拋', () => {
+    const { sessions, last } = setup(1);
+    const resume = { events: [], stored };
+    expect(() => sessions.open(WORKER, resume)).toThrow(boom);
+    const log = sessions.open(WORKER, resume);
+    expect(last.map((entry) => [entry.log, entry.resume])).toEqual([[log, resume]]);
+    expect(() => sessions.open(WORKER, resume)).toThrow(/已經開著/);
+    expect(sessions.get(WORKER)).toBe(log);
+  });
+});
