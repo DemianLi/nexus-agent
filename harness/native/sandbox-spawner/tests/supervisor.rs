@@ -5327,6 +5327,8 @@ fn p1_a_failing_poll_still_sweeps_the_host_session() {
     let mut h = Harness::start(Options {
         host,
         env: vec![("NEXUS_SUPERVISOR_TEST_FAIL_POLL", trigger.clone())],
+        // 開著預熱池：收屍途中要是補行程，就永遠收不完。
+        extra: vec!["--warm", "1"],
         ..Options::default()
     });
     let conversation = h.up("a");
@@ -5341,36 +5343,78 @@ fn p1_a_failing_poll_still_sweeps_the_host_session() {
     let line = sweep_line(&h);
     assert!(signalled_pids(&line).contains(&grandchild), "{line}");
     h.audit_line("\"thread\":\"a\"");
+    let stderr = std::fs::read_to_string(h.dir.join("supervisor.err")).unwrap();
+    assert!(!stderr.contains("收不完子行程"), "{stderr}");
 }
 
-/// 收屍等不到時到期限就結束，結束碼仍是 1。測試用 `ptrace` 接住宿主：它被殺之後的殭屍要等追蹤者收過，監督行程的 `waitid` 才看得到。
-#[test]
-fn p2_a_failing_poll_gives_up_on_a_child_it_cannot_collect() {
-    let (host, file, dir) = stdio_host(&[], None);
-    let trigger = dir.join("fail-poll");
-    let mut h = Harness::start(Options {
-        host,
-        env: vec![("NEXUS_SUPERVISOR_TEST_FAIL_POLL", trigger.clone())],
-        ..Options::default()
-    });
-    let (host_pid, leader, grandchild) = host_with_members(&h, &file);
+/// 收屍等不到時到期限就結束，結束碼仍是 1。測試用 `ptrace` 接住 `traced`：它被殺之後的殭屍要等追蹤者收過，監督行程的 `waitid` 才看得到。
+fn assert_gives_up_on(mut h: Harness, trigger: &Path, traced: i32) {
     // SAFETY：只附著到測試自己的後代，不停住它。
-    let seized = unsafe { libc::ptrace(libc::PTRACE_SEIZE, host_pid, 0, 0) };
+    let seized = unsafe { libc::ptrace(libc::PTRACE_SEIZE, traced, 0, 0) };
     assert_eq!(seized, 0, "{}", std::io::Error::last_os_error());
     let started = Instant::now();
-    fail_next_poll(&h, &trigger);
+    fail_next_poll(&h, trigger);
     let code = h.wait_exit().code();
     let elapsed = started.elapsed();
-    // 宿主沒被收，掃描沒跑到它的 session：先自己收乾淨再斷言。
+    let mut status = 0;
+    // SAFETY：收掉追蹤中的殭屍，讓它回到原本的父行程手上。
+    unsafe { libc::waitpid(traced, &mut status, libc::__WALL) };
+    assert_eq!(code, Some(1));
+    // 早於期限結束的話，代表沒有等 `traced`，這支什麼都沒測到。
+    assert!(elapsed >= Duration::from_secs(4), "{elapsed:?}");
+}
+
+fn failing_poll_options(options: Options, trigger: &Path) -> Options {
+    Options {
+        env: vec![("NEXUS_SUPERVISOR_TEST_FAIL_POLL", trigger.to_path_buf())],
+        ..options
+    }
+}
+
+#[test]
+fn p2_a_failing_poll_gives_up_on_a_host_it_cannot_collect() {
+    let (host, file, dir) = stdio_host(&[], None);
+    let trigger = dir.join("fail-poll");
+    let h = Harness::start(failing_poll_options(
+        Options {
+            host,
+            ..Options::default()
+        },
+        &trigger,
+    ));
+    let (host_pid, leader, grandchild) = host_with_members(&h, &file);
+    assert_gives_up_on(h, &trigger, host_pid);
+    // 宿主沒被收，掃描沒跑到它的 session：自己收掉。
     for pid in [leader, grandchild] {
         kill(pid as u32, libc::SIGKILL);
     }
-    let mut status = 0;
-    // SAFETY：收掉追蹤中的殭屍，讓它回到原本的父行程手上。
-    unsafe { libc::waitpid(host_pid, &mut status, libc::__WALL) };
-    assert_eq!(code, Some(1));
-    // 早於期限結束的話，代表沒有等收屍，這支什麼都沒測到。
-    assert!(elapsed >= Duration::from_secs(4), "{elapsed:?}");
+}
+
+#[test]
+fn p3_a_failing_poll_waits_for_the_front_until_the_limit() {
+    let trigger = temp_dir("nsup", "p3").join("fail-poll");
+    let h = Harness::start(failing_poll_options(Options::default(), &trigger));
+    let front = children(h.pid());
+    assert_eq!(front.len(), 1, "只起了前台：{front:?}");
+    assert_gives_up_on(h, &trigger, front[0] as i32);
+}
+
+#[test]
+fn p4_a_failing_poll_waits_for_a_conversation_until_the_limit() {
+    let trigger = temp_dir("nsup", "p4").join("fail-poll");
+    let mut h = Harness::start(failing_poll_options(Options::default(), &trigger));
+    let socket = h.up("a");
+    let conversation = logged_pid(&socket, "pid");
+    assert_gives_up_on(h, &trigger, conversation);
+}
+
+#[test]
+fn p5_a_failing_poll_waits_for_a_composition_until_the_limit() {
+    let trigger = temp_dir("nsup", "p5").join("fail-poll");
+    let mut h = Harness::start(failing_poll_options(paired(), &trigger));
+    let socket = h.up("a");
+    let composition = composition_pid(&h, &socket) as i32;
+    assert_gives_up_on(h, &trigger, composition);
 }
 
 /// 宿主被殺後重起，舊宿主的成員先收乾淨，新宿主有自己的一組。
