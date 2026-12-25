@@ -48,13 +48,16 @@
  * 原本環境裡的值不會傳過去（外層照樣用 `env -u NVIDIA_API_KEY` 跑）。
  * home 與工作區都是新建的暫存目錄，跑完刪掉。輸出不印 serve 的網址與測試帳號的密碼。
  *
+ * `grep`／`glob` 要跑得成（跑不成就收不成一段，情境 4 失敗）：Linux 上要有編好的 `harness/native/nexus-sandbox-spawner`
+ * （編法見 `harness/native/sandbox-spawner/README.md`）；其他平台沒有沙箱後端，這台暫存的 serve 以 `danger-full-access` 起。
+ *
  * 自檢（不過就不算數、直接失敗）：GPU 合成真的關了（CDP `SystemInfo.getInfo` 的 `gpu_compositing`），
  * CPU 真的降速了（同一段計算量，降速後要慢 3 倍以上）。
  */
 
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -450,8 +453,6 @@ async function startServe(root, llmPort) {
   mkdirSync(home, { mode: 0o700 });
   mkdirSync(workspace);
   await addAccount(home);
-  for (let i = 0; i < TOOL_FILES; i++)
-    writeFileSync(join(workspace, `notes-${i}.md`), replyText(2));
   const port = 20000 + Math.floor(Math.random() * 20000);
   const env = {
     ...process.env,
@@ -470,6 +471,10 @@ async function startServe(root, llmPort) {
     String(port),
     '--process-model',
     'single',
+    // 非 Linux 上 grep、glob 只有全開跑得了；出廠權限表沒有那一組，要加回。模型是上面的假端點。
+    ...(process.platform === 'linux'
+      ? []
+      : ['--patch', 'src/presets-full-access.patch.yml', '--sandbox', 'danger-full-access']),
   ];
   // 經看守程式起：這支腳本被殺，serve 也收掉。`--import` 給絕對網址，裸名照 cwd 解析。
   const tsx = pathToFileURL(
@@ -511,7 +516,7 @@ async function startServe(root, llmPort) {
     await stop();
     throw error;
   });
-  return { url, out, stop };
+  return { url, home, out, stop };
 }
 
 // ---------- 量測 ----------
@@ -713,7 +718,19 @@ async function scenarioSidebar(page, cdp) {
   );
 }
 
-async function scenarioTools(page, cdp) {
+/**
+ * 情境 4 要讀、要改的 `notes-<i>.md`，寫進 thread 的私有可寫根（模型看到的 `/`）。`--workspace` 是唯讀的 `/shared`，不能放那裡。
+ */
+function seedNotes(home) {
+  const base = join(home, 'thread-roots');
+  const roots = readdirSync(base);
+  if (roots.length !== 1) throw new Error(`應該只有一條 thread 的私有根，有 ${roots.length} 個`);
+  for (let i = 0; i < TOOL_FILES; i++)
+    writeFileSync(join(base, roots[0], `notes-${i}.md`), replyText(2));
+}
+
+async function scenarioTools(page, cdp, home) {
+  seedNotes(home);
   await send(page, TOOL_TURN);
   const run = page.locator('[data-testid="tool-run"]').last();
   await run.waitFor({ timeout: 60_000 });
@@ -730,7 +747,14 @@ async function scenarioTools(page, cdp) {
       : TOOL_MIX === 'big-writes'
         ? 0
         : 6;
-  await rows.nth(TOOL_MIX === 'big-writes' ? BIG_WRITES - 1 : openCount - 1).waitFor();
+  // 全部的工具都要在這一段裡：失敗或停住的那一顆畫成卡、把段切開，只量最後那一截不算數。
+  const stepCount = TOOL_MIX === 'big-writes' ? BIG_WRITES : TOOL_FILES * 3;
+  await rows
+    .nth(stepCount - 1)
+    .waitFor()
+    .catch(async (error) => {
+      throw new Error(`工具段只有 ${await rows.count()} 列（要 ${stepCount}）`, { cause: error });
+    });
   const opened = [];
   for (let index = 0; index < openCount; index++) {
     const row = rows.nth(index);
@@ -1070,7 +1094,7 @@ async function measureOnce(run) {
       開composer選單: summarize(await scenarioMenu(page, cdp), vsync),
       開關側欄: summarize(await scenarioSidebar(page, cdp), vsync),
     };
-    const tools = await scenarioTools(page, cdp);
+    const tools = await scenarioTools(page, cdp, serve.home);
     scenarios.工具段展開捲動 = Object.assign(summarize(tools, vsync), { setup: tools.setup });
     return { run, browser: browser.version(), ...check, vsync, scenarios };
   } catch (error) {
