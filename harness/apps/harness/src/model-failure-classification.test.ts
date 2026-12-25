@@ -769,6 +769,32 @@ describe('N0478：供應商用措辭說額度用完或超出上下文（#1557）
     expect(retryRows(log)).toEqual([]);
   });
 
+  /** sglang 的 body 是扁平的（沒有 `error` 那一層），兩段都是端點的原文。 */
+  it.each([
+    [
+      "The input (140057 tokens) is longer than the model's context length (131072 tokens).",
+      'CONTEXT_WINDOW_EXCEEDED',
+      true,
+    ],
+    [
+      'max_completion_tokens is too large: 200000.This model supports at most 131072 completion tokens.',
+      'INVALID_REQUEST',
+      false,
+    ],
+  ])('sglang 的 400：%s → %s', async (message, code, overflow) => {
+    cell = {
+      kind: 'http',
+      status: 400,
+      body: { object: 'error', message, type: 'BadRequestError', param: null, code: 400 },
+    };
+    const { log, error } = await run();
+
+    expect(hits).toBe(1);
+    expect(ContextOverflowError.isInstance(error)).toBe(overflow);
+    expect(classifyTurnFailure(error)).toMatchObject({ code, status: 400 });
+    expect(retryRows(log)).toEqual([]);
+  });
+
   it('反例：400 max_tokens must be less than or equal to 16384 → INVALID_REQUEST，不是超窗', async () => {
     cell = {
       kind: 'http',
