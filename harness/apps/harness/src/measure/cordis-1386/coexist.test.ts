@@ -7,9 +7,10 @@
  */
 
 import { execFile } from 'node:child_process';
+import { open } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
-import type { CoexistReport } from './coexist.js';
+import { resources, type CoexistReport } from './coexist.js';
 import { STATE } from './tree.js';
 
 const run = promisify(execFile);
@@ -54,9 +55,10 @@ describe('新舊版並存加排水（#1386 ③，tsx 子行程）', () => {
       // 正常卸載的 ACTIVE fiber 會收斂到 DISPOSED；#127 只影響非 ACTIVE 的（見負對照）。
       v1FiberState: 4,
       v2StillServes: true,
-      finalLeak: {},
       table: [{ label: 'mcp@2', threads: 1 }],
     });
+    // `toMatchObject` 把 `{}` 當子集比，多出什麼把手都放行，所以「沒有差」另外用 `toEqual`。
+    expect((report as CoexistReport).finalLeak).toEqual({});
     // 這顆插件真的開了東西（不是空的通過），而 v1 排水收回的正是它開的那些。
     const opened = (report as CoexistReport).v1Opened;
     expect(opened['ProcessWrap']).toBeGreaterThan(0);
@@ -71,7 +73,19 @@ describe('新舊版並存加排水（#1386 ③，tsx 子行程）', () => {
       v2State: STATE.FAILED,
       v2StateAfterRemove: STATE.DISPOSED,
       errors: ['service "mcp" has been registered at <mcp-version>'],
-      leak: {},
     });
+    expect((negative as Extract<Line, { kind: 'without-isolate' }>).leak).toEqual({});
   }, 120_000);
+
+  it('量活資源時不算還在關的 FileHandle', async () => {
+    const handle = await open(import.meta.filename);
+    const closing = handle.close();
+    // 同一個同步區段裡讀，關閉一定還沒做完；第一條斷言證明量的當下它真的在。
+    const raw = process.getActiveResourcesInfo();
+    const counted = resources();
+    await closing;
+
+    expect(raw).toContain('CloseReq');
+    expect(counted).not.toHaveProperty('CloseReq');
+  });
 });
