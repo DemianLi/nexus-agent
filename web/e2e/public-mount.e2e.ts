@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { build } from 'vite';
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, onTestFailed, test } from 'vitest';
 
 import { E2E_ACCOUNT, startE2eServe, type E2eServe } from './serve';
 
@@ -146,6 +146,37 @@ afterEach(async () => {
   serve = undefined;
 });
 
+/**
+ * 側欄開關那一條紅了的時候印出這條時間軸：每一下滑鼠事件打在誰身上、當下開關鈕的 x，以及側欄 `data-state` 的每次變化。
+ * 沒有 `click` 是這一下沒送成，有 `click` 而狀態沒變是頁面沒接住，變了又變回來是別處改的。要在 `goto` 之前裝。
+ */
+async function traceSidebar(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const trace: string[] = [];
+    Object.assign(window, { sidebarTrace: trace });
+    const record = (entry: string) => trace.push(`${performance.now().toFixed(0)} ${entry}`);
+    for (const type of ['pointerdown', 'pointerup', 'click']) {
+      window.addEventListener(
+        type,
+        (event) => {
+          const target = (event.target as Element).closest('[data-slot]');
+          const trigger = document.querySelector('[data-slot="sidebar-trigger"]');
+          const x = trigger?.getBoundingClientRect().x.toFixed(0);
+          record(`${type} ${target?.getAttribute('data-slot')} triggerX=${x}`);
+        },
+        true,
+      );
+    }
+    let last: string | null | undefined;
+    new MutationObserver(() => {
+      const state = document.querySelector('[data-slot="sidebar"]')?.getAttribute('data-state');
+      if (state === last) return;
+      last = state;
+      record(`state=${state}`);
+    }).observe(document, { subtree: true, childList: true, attributeFilter: ['data-state'] });
+  });
+}
+
 /** 起 serve 與代理，經代理登入。 */
 async function mounted(reply: string): Promise<{ page: Page; proxy: MountProxy }> {
   serve = await startE2eServe([{ content: reply }]);
@@ -177,6 +208,10 @@ describe('掛在 /nexus/ 底下', () => {
 
   test('獨立頁面開關側欄，宿主頁的路徑看不到 nexus 寫的 cookie（#2438）', async () => {
     const { page, proxy } = await mounted('不會送出。');
+    await traceSidebar(page);
+    onTestFailed(async () => {
+      console.log(await page.evaluate('window.sidebarTrace'));
+    });
     await page.goto(`${proxy.origin}${MOUNT}/`);
     const toggle = page.getByRole('button', { name: '開關側欄' });
     await toggle.click();
