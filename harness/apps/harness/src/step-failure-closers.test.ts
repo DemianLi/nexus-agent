@@ -77,6 +77,7 @@ async function assemble(
     readonly plugins?: readonly PluginEntry[];
     readonly recursionLimit?: number;
     readonly wrapAgent?: (agent: PumpAgent) => PumpAgent;
+    readonly warn?: (message: string) => void;
   } = {},
 ) {
   const violations: string[] = [];
@@ -89,7 +90,15 @@ async function assemble(
     recursionLimit: options.recursionLimit ?? FAILS_BEFORE_TOOLS,
   });
   const agent = built.agent;
-  const pump = new ThreadPump(options.wrapAgent?.(agent) ?? agent, THREAD);
+  const pump = new ThreadPump(
+    options.wrapAgent?.(agent) ?? agent,
+    THREAD,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    options.warn,
+  );
   watchSessionRelationships(pump.sessions, violations);
   const attachment = composeAttachSessions(built)(pump.sessions);
   cleanups.push(async () => {
@@ -187,7 +196,9 @@ describe('一輪失敗時補上沒配到結果的呼叫（#2029）', () => {
   const WRITE_FAILED = '對話寫不進去';
 
   it('補寫也失敗：拋出的錯帶著兩個錯、cause 是原錯，turn/failed 的分類同原錯', async () => {
+    const warnings: string[] = [];
     const { pump } = await assemble([TWO_CALLS, { content: '收尾。' }], {
+      warn: (message) => warnings.push(message),
       wrapAgent: (agent) =>
         new Proxy(agent, {
           get(target, key, receiver) {
@@ -215,7 +226,10 @@ describe('一輪失敗時補上沒配到結果的呼叫（#2029）', () => {
     const [failed] = pump.sessions.root.events.filter((event) => event.type === 'turn/failed');
     const data = failed?.data as { message: string; error?: { code: string } };
     expect(data.error?.code).toBe(turnFailureOf(original).error.code);
-    expect(data.message).toContain(WRITE_FAILED);
+    // 原錯是步數上限：日誌上是固定句，兩個錯的原文在伺服器日誌。
+    expect(data.message).toBe(turnFailureOf(original).message);
+    expect(data.message).not.toContain(WRITE_FAILED);
+    expect(warnings.join('\n')).toContain(WRITE_FAILED);
   });
 
   it('補寫失敗包成的 AggregateError 沿 cause 認得出原錯：原錯是 429，分類照舊是 429 那一類', () => {
