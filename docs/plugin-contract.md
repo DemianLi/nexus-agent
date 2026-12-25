@@ -92,7 +92,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
 | `config` | zod `strictObject`；未知鍵讓載入失敗是登記過的偏離 |
 | `reload` | `{ code, config }`，見下 |
 | `capabilities` | 子行程、網路、檔案系統等特權；這一刀只驗它在場，「不宣告就不給」另開一張 |
-| `hooks` | 選填，只有 `contract: 'v2'` 能寫。這顆插件在 handle 與逐條 thread 上登記的 hook 與訂閱事件的輸入輸出 schema，用 `@nexus/sdk/v2` 的 `defineHooks` 取 `hooks.ts` 裡的那一份，不自己寫。接了沒宣告的、宣告的不是 `hooks.ts` 那一份的，新一致性套件的 `hooks-schema` 格紅。**宣告的後果**：宣告了擋得住或藏得掉工具呼叫的接法（`hooks.ts` 的 `HOOK_RESTRICTS`：`tools:gate`、`thread:gate`、`tools:gateRules`、`thread:admit`、`thread:tools/execute`、`tools/pre-execute`、`tools/execute`），組合模式下這一列裝不上（送進內核之後掉了，含組 thread 時掉的）時對話不開，原因指名這一列。讀清單那一步就掉的（模組載不進來、設定驗不過）照原規則：不在必掛名單上的只掉那一列、對話照開。沒照規定宣告的插件執行期認不出來 |
+| `hooks` | 選填，只有 `contract: 'v2'` 能寫。這顆插件在 handle 與逐條 thread 上登記的 hook 與訂閱事件的輸入輸出 schema，用 `@nexus/sdk/v2` 的 `defineHooks` 取 `hooks.ts` 裡的那一份，不自己寫。接了沒宣告的、宣告的不是 `hooks.ts` 那一份的，新一致性套件的 `hooks-schema` 格紅。**宣告的後果**：宣告了擋得住或藏得掉工具呼叫的接法（`hooks.ts` 的 `HOOK_RESTRICTS`：`tools:gate`、`thread:gate`、`tools:gateRules`、`thread:admit`、`thread:tools/execute`、`tools/pre-execute`、`tools/execute`），組合模式下這一列裝不上（送進內核之後掉了，含組 thread 時掉的）時對話不開，原因指名這一列。讀清單那一步就掉的（模組載不進來、設定驗不過）照原規則：不在必掛名單上的只掉那一列、對話照開。出貨的 `mcp` 另有一個例外：`failOnStartupError: true` 而 server 起不來時只掉那一列、對話照開（`harness/apps/harness/src/plugin-config.ts` 的 `dropsWithoutClosing`），部署方的插件沒有。沒照規定宣告的插件執行期認不出來 |
 
 **「必填」的意思是鍵要在。** `provides: []` 合法：`echo` 不提供任何服務也不要任何特權。
 
@@ -123,7 +123,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
 組合模式下葉子不自己挑列。`tree` 的回覆在提交**收斂**後才送（換掉的列都收完、依賴換了的列重掛完），內容是現在算數的每一列：列 id、內核給的列編號、狀態與沒掛好的原因。葉子只把回覆指名的那一份登記上樹。提交被退回時留用上一份名單。
 
 - **接手**：只在收到成功回覆時做一輪。先放掉不在名單上的；已經持有名字的列優先，其餘照清單順序；一列的登記全有或全無。
-- **撞名**（工具名、命令名、服務以外的任何登記，含登記那一刻才驗出的錯）：只有撞名的那一列掉了、講明原因，對話照開。限制類的列（必掛名單上的，或宣告了上表那幾種 `hooks` 的）掉了，對話不開（讀清單那一步就掉的例外，見上表 `hooks` 那一格）。接手失敗不報回內核：那一列在內核仍算起著，依賴它服務的列照常。每次成功回覆都再試一次，所以對方讓出名字之後，再讀一次清單就接上。
+- **撞名**（工具名、命令名、服務以外的任何登記，含登記那一刻才驗出的錯）：只有撞名的那一列掉了、講明原因，對話照開。限制類的列（必掛名單上的，或宣告了上表那幾種 `hooks` 的）掉了，對話不開（兩個例外見上表 `hooks` 那一格）。接手失敗不報回內核：那一列在內核仍算起著，依賴它服務的列照常。每次成功回覆都再試一次，所以對方讓出名字之後，再讀一次清單就接上。
 - **執行中與重啟後可能由不同的列持有**：執行中已經持有的優先，之後在清單前面加一列同名的，拿不到；重啟（或葉子補起）之後沒有人持有，清單前面的那一列拿到。
 - `apply` 裡當場拋的（例如沒授權拿閘門）仍整份退回；兩個插件提供同名服務也仍由內核整份退回。
 - `apply` 回來之後才登記的東西不上樹。

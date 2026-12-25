@@ -17,7 +17,7 @@ import { killAll, waitFor } from './test-processes.fixture.js';
 import type { PluginRegistry, PreToolDecision, PreToolListener } from '@nexus/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { RELEASE_NOTE } from './fixture-tools.js';
-import { McpConnectionPool } from '@nexus/mcp-pool';
+import { McpConnectionPool, McpUnreachableError } from '@nexus/mcp-pool';
 import { FIRST_CONNECT_WAIT_MS, MCP_POOL_SERVICE, mcpConfigSchema } from './index.js';
 import type { McpPluginOptions } from './index.js';
 import type { McpConnectionPoolOptions } from '@nexus/mcp-pool';
@@ -202,7 +202,10 @@ describe('第一次就連不上', () => {
     const { pool: shared } = pool();
     const r = row({ failOnStartupError: true });
     r.down();
-    await expect(assemble(shared, r.options)).rejects.toThrow();
+    // 原因鏈上是那一型：宿主靠它分辨「server 起不來」與別的錯（#4401）。
+    await expect(assemble(shared, r.options)).rejects.toMatchObject({
+      cause: expect.any(McpUnreachableError),
+    });
     // 不在背景重試：過了好幾個退避間隔也沒有新的子行程。
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(r.pids()).toEqual([]);

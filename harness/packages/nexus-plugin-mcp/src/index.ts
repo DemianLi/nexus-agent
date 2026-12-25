@@ -42,6 +42,7 @@ import {
   isRequestTimeout,
   isSessionExpired,
   MCP_HTTP_URL_PATTERN,
+  McpUnreachableError,
   probeLiveness,
   reconnectSchema,
   resolveCredentials,
@@ -236,7 +237,7 @@ export const mcpConfigSchema = z.strictObject({
    * 掛上那一刻連不上、列不出工具、或工具註冊不上時，要不要讓這一列失敗。照 dsh 的 `failOnStartupError`，**預設
    * `false`**：那一列照樣掛上、這台伺服器沒有工具、交出一則警告。寫 `true` 就在 `apply` 裡拋——清單上的可少掛列
    * 因此掉了（啟動時的警告指名它），手搭清單則整個載入失敗（dsh `packages/mcp/mcp-client/src/index.ts:194-202`，
-   * `477b4f4`）。
+   * `477b4f4`）。組合模式下這顆插件屬於擋得住工具的列，但這樣掉的不擋對話：拋的是 `McpUnreachableError`。
    */
   failOnStartupError: z.boolean().default(false),
   /**
@@ -553,7 +554,7 @@ async function wrapStdio(
  */
 function unreachable(thread: ToolThread, config: McpConfig, error: unknown): void {
   const { serverName } = config;
-  if (config.failOnStartupError) throw error;
+  if (config.failOnStartupError) throw new McpUnreachableError(error);
   const reason = error instanceof Error ? error.message : String(error);
   thread.logger.warn(
     `MCP 伺服器 "${serverName}" 套不上沙箱、連不上、列不出工具或工具註冊不上，這一次沒有它的工具` +
@@ -622,7 +623,7 @@ async function applyShared(
     instructions = listing.instructions;
   } catch (error) {
     for (const undo of registered.reverse()) undo();
-    if (config.failOnStartupError) throw error;
+    if (config.failOnStartupError) throw new McpUnreachableError(error);
     const reason = error instanceof Error ? error.message : String(error);
     thread.logger.warn(
       `MCP 伺服器 "${serverName}" 套不上沙箱、連不上、列不出工具或工具註冊不上，這一次沒有它的工具` +

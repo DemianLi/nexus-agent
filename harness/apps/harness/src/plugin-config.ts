@@ -57,6 +57,7 @@ import {
   summaryCutoffsOf,
 } from '@nexus/core';
 import type { NexusPlugin, PluginEntry, RegisterOptions } from '@nexus/core';
+import { McpUnreachableError } from '@nexus/mcp-pool';
 import { MODEL_CATALOG_SERVICE, MODEL_PROVIDER_SERVICE } from '@nexus/model';
 import { ManifestError, contractOf, validateManifest } from '@nexus/sdk';
 import type { Manifest } from '@nexus/sdk';
@@ -823,6 +824,22 @@ function bridgeOf(plugin: PluginEntry['plugin']): BridgeMeta | undefined {
  */
 export function isBridgeEntry(entry: PluginEntry): boolean {
   return bridgeOf(entry.plugin) !== undefined;
+}
+
+/**
+ * 組裝時掉了、但不擋這條對話的那一種（[#4401](https://github.com/DemianLi/nexus-agent/issues/4401)）：出貨的 `mcp` 列，server 起不來
+ * （`failOnStartupError` 管的那個出口）。它擋工具的接法只管自己那台的工具，那些工具本來就不在。
+ *
+ * **兩個條件都要**：錯是那一型，而且那一列載入的是出貨的模組。部署方自己的插件丟同一型也照「擋得住工具」算。
+ *
+ * @param entry - 掉了的那一列。
+ * @param cause - 它掉的那個錯。
+ */
+export function dropsWithoutClosing(entry: PluginEntry, cause: unknown): boolean {
+  return (
+    cause instanceof McpUnreachableError &&
+    bridgeOf(entry.plugin)?.specifier === '@nexus/plugin-mcp'
+  );
 }
 
 function bridgeEntry(entry: ConfigEntry, module: FunctionPluginModule): PluginEntry {

@@ -15,6 +15,7 @@ import type { ToolMessage } from '@langchain/core/messages';
 import { tool } from '@langchain/core/tools';
 import { EXTERNAL_MCP_CONTENT_NOTICE, installProxyFromEnvironment } from '@nexus/core';
 import type { PluginRegistry } from '@nexus/core';
+import { McpUnreachableError } from '@nexus/mcp-pool';
 import { loadPlugins, mcpEntry } from './load-with-adapter.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -336,6 +337,8 @@ describe('接上一台真的 MCP server', () => {
       /^mcp#1 \(mcp\) 的 apply 失敗[\s\S]*MCP 伺服器 "fixture" 在這條 thread 上已經有一列掛了/,
     );
     await expect(loading).rejects.not.toThrow(/mcp#0/);
+    // 不是「server 起不來」那一型：宿主不能當成可以照開（#4401）。
+    await expect(loading).rejects.not.toMatchObject({ cause: expect.any(McpUnreachableError) });
   });
 
   it('不同 serverName 的兩台各自有命名空間，互不干擾', async () => {
@@ -376,6 +379,9 @@ describe('接上一台真的 MCP server', () => {
     await expect(loadPlugins([missingServer({ failOnStartupError: true })])).rejects.toThrow(
       'mcp#0 (mcp)',
     );
+    await expect(loadPlugins([missingServer({ failOnStartupError: true })])).rejects.toMatchObject({
+      cause: expect.any(McpUnreachableError),
+    });
     await vi.waitFor(() => expect(childProcessCount()).toBe(0));
   });
 

@@ -510,13 +510,57 @@ describe.skipIf(BIN === undefined)(
       expect(paired.compositionLog()).not.toMatch(/mcp.*(Failed|ApplyFailed)/u);
     });
 
-    it('failOnStartupError 開著的 mcp 列組 thread 時掛不上：它擋得住工具，對話不開（#4401）', async () => {
+    const strictMcpRow = (id: string): string =>
+      `    - id: ${id}\n      name: '@nexus/plugin-mcp'\n      config: ${JSON.stringify(MCP_CONFIG)}\n`;
+
+    it('failOnStartupError 開著的 mcp 列 server 起不來：掉那一列、講明原因，對話照開，別列的工具與把關都在（#4401）', async () => {
+      // 沒有宿主，組合模式的 MCP 一定起不來（同 ROSTER 的 mcp 那一段）。
+      const paired = await startPaired({
+        turns: [
+          { content: '叫 echo', toolCalls: [{ name: 'echo', args: { message: '還在' } }] },
+          { content: '查一下', toolCalls: [{ name: MCP_TOOL, args: { topic: 'kernel' } }] },
+          { content: '完成' },
+          {
+            content: '送出去。',
+            toolCalls: [
+              {
+                name: SUBMIT_RECORD_TOOL_NAME,
+                args: { file_path: '/visitors.csv', record: { 姓名: '阿明' } },
+              },
+            ],
+          },
+          { content: '收工。' },
+        ],
+        extraRows:
+          `${disabledExcept('mcp')}- id: echo\n  disabled: false\n- id: submit-record\n  disabled: false\n` +
+          `- insert:\n${strictMcpRow('mcp')}`,
+      });
+      opened.push(paired);
+      const events = await paired.client.openEvents(paired.thread);
+      await paired.client.runStart(paired.thread, '兩個都叫');
+      const state = await foldTurn(events);
+      await events.return?.(undefined);
+      const cards = state.entries.filter((entry): entry is ToolEntry => entry.kind === 'tool');
+      expect(cards.find((card) => card.name === 'echo')?.text).toBe('回聲：還在');
+      expect(cards.find((card) => card.name === MCP_TOOL)?.status, '掉了的那一列沒有工具').toBe(
+        'failed',
+      );
+      // 別列的把關還在：submit-record 照樣先問人。
+      const card = await approveAndFinish(paired, '幫我登記一位訪客', SUBMIT_RECORD_TOOL_NAME);
+      expect(card?.text).toBe('已經寫進 "/visitors.csv"：阿明');
+      const log = paired.leafLog();
+      expect(log).toMatch(/這一條沒掛上：mcp（@nexus\/plugin-mcp）.*沒帶 --host-socket/u);
+      expect(log).not.toContain('不能少掛的條目沒有掛上');
+    });
+
+    it('同一個 serverName 掛兩次：不是 server 起不來，對話不開（#4401）', async () => {
       const paired = await startPaired({
         turns: [{ content: '好。' }],
-        extraRows: `${disabledExcept('mcp')}- insert:\n    - id: mcp\n      name: '@nexus/plugin-mcp'\n      config: ${JSON.stringify(MCP_CONFIG)}\n`,
+        extraRows: `${disabledExcept('mcp')}- insert:\n${strictMcpRow('mcp').replace('"failOnStartupError":true', '"failOnStartupError":false')}${strictMcpRow('mcp-again')}`,
       });
       opened.push(paired);
       await expect(paired.client.openEvents(paired.thread)).rejects.toThrow('下行被拒');
+      expect(paired.leafLog()).toContain('同一個 serverName 不能掛兩次');
       expect(paired.leafLog()).toContain('不能少掛的條目沒有掛上');
     });
 
