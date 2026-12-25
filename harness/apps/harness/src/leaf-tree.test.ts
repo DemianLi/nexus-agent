@@ -2,6 +2,8 @@ import { MODEL_CATALOG_SERVICE, MODEL_PROVIDER_SERVICE } from '@nexus/model';
 import { manifest as echoManifest } from '@nexus/plugin-echo';
 import * as livePlugin from '@nexus/plugin-model-live';
 import * as scriptPlugin from '@nexus/plugin-model-script';
+import { HOOKS, defineHooks } from '@nexus/sdk';
+import type { HookName } from '@nexus/sdk';
 import { describe, expect, it } from 'vitest';
 
 import type { KernelRow } from './kernel-tree.js';
@@ -188,6 +190,9 @@ describe('送不進內核的 v2 列', () => {
   });
 });
 
+const allActive = (rows: readonly KernelRow[]) =>
+  new Map(rows.map((row) => [row.manifest.name, { kind: 'active' as const }]));
+
 describe('同一個插件掛兩列（#3891）', () => {
   it('列 id 不等於插件 id 也送進內核，內核裡的名字是各自的列 id', async () => {
     const commits: (readonly KernelRow[])[] = [];
@@ -195,7 +200,7 @@ describe('同一個插件掛兩列（#3891）', () => {
     tree.bindKernelSink({
       commit(rows) {
         commits.push(rows);
-        return Promise.resolve();
+        return Promise.resolve(allActive(rows));
       },
     });
     const snapshot = await sync(tree, [
@@ -215,7 +220,7 @@ describe('同一個插件掛兩列（#3891）', () => {
     tree.bindKernelSink({
       commit(rows) {
         commits.push(rows);
-        return Promise.resolve();
+        return Promise.resolve(allActive(rows));
       },
     });
     const provider = {
@@ -239,7 +244,7 @@ describe('同一個插件掛兩列（#3891）', () => {
     tree.bindKernelSink({
       commit(rows) {
         commits.push(rows);
-        return Promise.resolve();
+        return Promise.resolve(allActive(rows));
       },
     });
     const provides = [{ token: 'greeter', version: '1.0.0' }];
@@ -295,7 +300,7 @@ describe('組合模式的模型列', () => {
     tree.bindKernelSink({
       commit(rows) {
         commits.push(rows);
-        return Promise.resolve();
+        return Promise.resolve(allActive(rows));
       },
     });
     const live = row('live-model', {
@@ -372,5 +377,43 @@ describe('組合模式的模型列', () => {
     ).verdict('cli-script');
     expect(verdict).toMatchObject({ kind: 'dropped', stage: 'requires' });
     expect(droppedMessage(verdict)).toMatch(/宿主要的服務 model\.provider 是 \^1\.0\.0/);
+  });
+});
+
+describe('限制類的列裝不上標成不能少（#4401）', () => {
+  const RESTRICTING = [
+    'tools:gate',
+    'thread:gate',
+    'tools:gateRules',
+    'thread:admit',
+    'thread:tools/execute',
+    'tools/pre-execute',
+    'tools/execute',
+  ] as const;
+  const fatalOf = async (hooks: readonly HookName[]) => {
+    const tree = new LeafTree();
+    tree.bindKernelSink({
+      commit: () =>
+        Promise.resolve(
+          new Map([['echo', { kind: 'dropped', stage: 'apply', message: '裝不上' }] as const]),
+        ),
+    });
+    const manifest = { ...echoManifest, hooks: defineHooks(...hooks) } as never;
+    const snapshot = await sync(tree, [row('echo', { contract: 'v2', manifest })]);
+    const verdict = snapshot.verdict('echo');
+    if (verdict.kind !== 'dropped') throw new Error(verdict.kind);
+    return verdict.fatal === true;
+  };
+
+  it.each(RESTRICTING)('宣告 %s 的列：掉了就不開對話', async (hook) => {
+    expect(await fatalOf([hook])).toBe(true);
+  });
+
+  it('其他接法、什麼都沒宣告：掉了對話照開', async () => {
+    const others = (Object.keys(HOOKS) as HookName[]).filter(
+      (hook) => !(RESTRICTING as readonly string[]).includes(hook),
+    );
+    expect(await fatalOf(others)).toBe(false);
+    expect(await fatalOf([])).toBe(false);
   });
 });

@@ -231,6 +231,33 @@ export const HOOKS = {
 /** 有 schema 的接法。 */
 export type HookName = keyof typeof HOOKS;
 
+/**
+ * 每種接法擋不擋得住、藏不藏得掉工具呼叫。宣告了任一種 `true` 的插件，它那一列裝不上時對話不開
+ * （少了它，原本擋住的呼叫會放行）。
+ */
+export const HOOK_RESTRICTS = {
+  'agentLoop/preStep': false,
+  'thread:agent/pre-step': false,
+  'thread:tools/execute': true,
+  'thread:section': false,
+  'thread:admit': true,
+  'tools:onResult': false,
+  'tools:gate': true,
+  'thread:gate': true,
+  'tools:gateRules': true,
+  'tools/pre-execute': true,
+  'tools/execute': true,
+  'tools/result': false,
+  'agent/turn-stopping': false,
+} as const satisfies Readonly<Record<HookName, boolean>>;
+
+/** 這份 manifest 有沒有宣告擋得住或藏得掉工具呼叫的接法。 */
+export function restrictsTools(manifest: { readonly hooks?: object } | undefined): boolean {
+  return Object.keys(manifest?.hooks ?? {}).some(
+    (name) => HOOK_RESTRICTS[name as HookName] === true,
+  );
+}
+
 /** 某個接法的輸出，由 `HOOKS` 推導。 */
 export type HookOutput<N extends HookName> = z.output<(typeof HOOKS)[N]['output']>;
 

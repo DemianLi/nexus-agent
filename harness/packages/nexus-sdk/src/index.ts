@@ -30,7 +30,7 @@ export type {
   Reload,
 } from './manifest.js';
 
-export { HOOKS, NO_VALUE, defineHooks } from './hooks.js';
+export { HOOKS, HOOK_RESTRICTS, NO_VALUE, defineHooks, restrictsTools } from './hooks.js';
 export type {
   HookContract,
   HookName,

@@ -1562,6 +1562,8 @@ export interface StartupDrop {
   readonly stage: 'module' | 'config' | 'apply' | 'requires';
   /** 指名那一列的原因，跟整個拋的那一句同一句。 */
   readonly message: string;
+  /** 不在必掛名單上、但這一列裝不上也不能開對話（擋得住或藏得掉工具呼叫的插件）。 */
+  readonly fatal?: true;
   /**
    * 帶堆疊與 `cause` 鏈的全文（`formatActivationError`），多行。**只有 Cordis 樹的稽核（`auditTreeEntries`）填**，且只進起不來那則
    * 訊息（`startupDiagnostic`）；`message` 維持一行，回到網頁的路徑與警告一律只用 `message`。
@@ -1773,6 +1775,7 @@ async function loadPluginConfigOnce(
         module: row.name,
         stage: verdict.stage,
         message: verdict.message,
+        ...(verdict.fatal && { fatal: verdict.fatal }),
         entry: off,
       });
       return off;

@@ -298,6 +298,8 @@ export type RowVerdict =
       /** 對到 `startup-audit.ts` 的 stage：FAILED／缺席是 `apply`，PENDING（缺服務、契約不相容）是 `requires`。 */
       readonly stage: 'apply' | 'requires';
       readonly message: string;
+      /** 這一列擋得住或藏得掉工具呼叫，裝不上時對話不開。 */
+      readonly fatal?: true;
     };
 
 /** 一次同步之後每一列的結果。 */

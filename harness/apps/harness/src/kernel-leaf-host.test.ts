@@ -7,7 +7,7 @@ import { createLeafRoot } from './leaf-root.js';
 import type { LeafRoot } from './leaf-root.js';
 import { createKernelLeaf } from './kernel-leaf-host.js';
 import type { LeafReportBody } from './kernel-leaf.js';
-import { V2_FIXTURE_ID, V2_FIXTURE_TOOL } from './kernel-v2.fixture.js';
+import { createShoutTool, V2_FIXTURE_ID, V2_FIXTURE_TOOL } from './kernel-v2.fixture.js';
 import { loadPluginConfig } from './plugin-config.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
@@ -26,33 +26,35 @@ function fixture() {
   const root = createLeafRoot();
   roots.push(root);
   const reports: LeafReportBody[] = [];
+  /** 扮內核：最近一次掛好的那一份算數。 */
+  const listed: Record<string, { key: number; state: 'active' }> = {};
   const leaf = createKernelLeaf(
     root.tree,
     (body) => {
       reports.push(body);
       return Promise.resolve();
     },
-    () => Promise.resolve(),
+    () => Promise.resolve({ rows: listed }),
     () => undefined,
   );
+  const load = (yaml: string) => {
+    writeFileSync(shipped, yaml, { mode: 0o600 });
+    chmodSync(shipped, 0o600);
+    return loadPluginConfig({ shipped, overlays: [], warn: () => undefined }, { tree: root.tree });
+  };
   return {
     root,
     leaf,
     reports,
-    load: (yaml: string) => {
-      writeFileSync(shipped, yaml, { mode: 0o600 });
-      chmodSync(shipped, 0o600);
-      return loadPluginConfig(
-        { shipped, overlays: [], warn: () => undefined },
-        { tree: root.tree },
-      );
-    },
+    load,
     async apply(plugin: string, row: number): Promise<LeafReportBody> {
       leaf.apply({ row, era: 0, seq: row, plugin, config: {}, handles: ['tools'] });
       while (reports.find((body) => body.row === row) === undefined) {
         await new Promise((resolve) => setTimeout(resolve, 5));
       }
-      return reports.find((body) => body.row === row)!;
+      const report = reports.find((body) => body.row === row)!;
+      if (report.outcome === 'applied') listed[plugin] = { key: row, state: 'active' };
+      return report;
     },
   };
 }
@@ -64,6 +66,7 @@ describe('葉子的插件表照清單收', () => {
     const { root, load, apply } = fixture();
     await load(listing);
     expect((await apply(V2_FIXTURE_ID, 0)).outcome).toBe('applied');
+    await load(listing);
     expect(root.tree.kernelTools(V2_FIXTURE_ID)).toEqual([V2_FIXTURE_TOOL]);
   });
 
@@ -90,6 +93,94 @@ describe('葉子的插件表照清單收', () => {
     const result = await load(`- id: ghost\n  name: '/這個模組不存在.mjs'\n${listing}`);
     expect(result.dropped.map((one) => one.id)).toContain('ghost');
     expect((await apply(V2_FIXTURE_ID, 3)).outcome).toBe('applied');
+    await load(listing);
     expect(root.tree.kernelTools(V2_FIXTURE_ID)).toEqual([V2_FIXTURE_TOOL]);
+  });
+});
+
+describe('接手只照 tree 的回覆', () => {
+  function hosted(replies: unknown[]) {
+    const dir = temps.tempDir('nexus-leaf-host-', { mode: 0o700 });
+    const root = createLeafRoot();
+    roots.push(root);
+    let late: (() => void) | undefined;
+    const reports: LeafReportBody[] = [];
+    const leaf = createKernelLeaf(
+      root.tree,
+      (body) => {
+        reports.push(body);
+        return Promise.resolve();
+      },
+      () => Promise.resolve(replies.shift()),
+      () => undefined,
+      {
+        probe: {
+          config: { parse: (raw: unknown) => raw },
+          apply: ((
+            handles: { tools: { register(tool: unknown): void } },
+            config: { name: string },
+          ) => {
+            const register = (name: string): void =>
+              handles.tools.register({ ...createShoutTool('！'), name });
+            register(config.name);
+            late = () => register('late');
+          }) as never,
+        },
+      },
+    );
+    const shipped = join(dir, 'cordis.yml');
+    writeFileSync(shipped, `- id: probe\n  name: '${V2_MODULE}'\n`, { mode: 0o600 });
+    chmodSync(shipped, 0o600);
+    return {
+      root,
+      late: () => late!(),
+      load: () =>
+        loadPluginConfig({ shipped, overlays: [], warn: () => undefined }, { tree: root.tree }),
+      async apply(key: number, name: string): Promise<void> {
+        leaf.apply({
+          row: key,
+          era: 0,
+          seq: key,
+          plugin: 'probe',
+          config: { name },
+          handles: ['tools'],
+        });
+        while (!reports.some((body) => body.row === key)) {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+      },
+    };
+  }
+
+  const active = (key: number) => ({ rows: { probe: { key, state: 'active' } } });
+
+  it('掛著兩份時，樹上只有回覆指名的那一份；名單上沒有了就放掉', async () => {
+    const one = hosted([active(1), active(0), { rows: {} }]);
+    await one.apply(0, 'old');
+    await one.apply(1, 'new');
+    expect(one.root.tree.kernelTools('probe')).toEqual([]);
+    await one.load();
+    expect(one.root.tree.kernelTools('probe')).toEqual(['new']);
+    await one.load();
+    expect(one.root.tree.kernelTools('probe')).toEqual(['old']);
+    const gone = await one.load();
+    expect(one.root.tree.kernelTools('probe')).toEqual([]);
+    expect(gone.dropped.map((row) => row.id)).toEqual(['probe']);
+  });
+
+  it('掛好之後才登記的東西不上樹，不看它跟回覆誰快', async () => {
+    const one = hosted([active(0)]);
+    await one.apply(0, 'early');
+    one.late();
+    await one.load();
+    expect(one.root.tree.kernelTools('probe')).toEqual(['early']);
+  });
+
+  it('回覆是 null（沒有名單）：講明白、不接手、不猜', async () => {
+    const one = hosted([null]);
+    await one.apply(0, 'early');
+    const result = await one.load();
+    expect(result.dropped[0]?.message).toContain('沒有列的名單');
+    expect(one.root.tree.kernelTools('probe')).toEqual([]);
   });
 });
