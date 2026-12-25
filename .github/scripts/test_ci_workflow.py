@@ -372,10 +372,11 @@ class TestLight(unittest.TestCase):
         step = next(s for s in self.job['steps'] if s.get('name') == 'Test')
         self.assertEqual(step['env']['TESTS'], '${{ fromJSON(needs.plan.outputs.test_shards)[matrix.index] }}')
         self.assertIn('.github/scripts/per_dir.sh "$RUNNER_TEMP/tests.tsv" vitest run', step['run'])
-        one = 'harness/apps/harness\tsrc/a.test.ts\n'
-        ran = ['exec vitest run src/a.test.ts']
-        self.assertEqual(self.run_step(step, one), (0, ran))
-        rc, calls = self.run_step(step, one, vitest=1)
+        # 檔名含 `-`（`-` 單獨出現才是沒分到），而且不只一個檔：兩個都要跑到。
+        two = 'harness/apps/harness\tsrc/a-b.test.ts\nharness/apps/harness\tsrc/c-d.test.ts\n'
+        ran = ['exec vitest run src/a-b.test.ts src/c-d.test.ts']
+        self.assertEqual(self.run_step(step, two), (0, ran))
+        rc, calls = self.run_step(step, two, vitest=1)
         self.assertNotEqual(rc, 0)
         self.assertEqual(calls, ran)
         self.assertEqual(self.run_step(step, '-'), (0, []))
