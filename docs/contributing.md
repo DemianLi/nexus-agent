@@ -44,6 +44,8 @@ type：`feat` `fix` `refactor` `perf` `test` `docs` `ci` `chore`，`develop → 
 
 比較結果寫在 PR 內文 Summary 的「對照 dsh」；符合下面 ADR 條件的寫成 ADR，「對照 dsh」只放一行連結。不寫進程式碼與註解。
 
+**搬來的檔記在清單**：照 dsh 搬或改寫一個檔，在同一張 PR 於 [`ownership/upstream-sources.json`](ownership/upstream-sources.json) 加一列，不在程式碼新增 dsh 對照；清掉檔頭的 dsh 對照之前，先確認那個檔在清單上。欄位與查上游改了什麼的指令見 [`ownership/README.md`](ownership/README.md#上游出處清單)。
+
 **清掉程式碼註解裡的 dsh 對照的 PR**（階段 1：dsh 計數下降，而且除了註解與字串內容，程式碼沒變）有三條規則，gate 會讀這張 PR 的內文（[`.github/scripts/check_dsh_cleanup.py`](../.github/scripts/check_dsh_cleanup.py)）：
 
 1. 帶 dsh 對照的句子預設整句刪。要留或改寫，內文逐句附 nexus 實作的 `path:line`；改寫與新增的每一句，內文都要有一列四格的表格列：`| 整句 | 位置 | path:lo-hi | 原文片段 |`。第三格要有在 head 上存在的 `path:line` 或 `path:lo-hi`（句子跨到的每一行都不算）；第四格從那幾行抄一段原文（壓掉空白、反引號、反斜線、`|`、`*` 後比對，所以斷行、縮排不用照抄，也不必抄整行）。引的範圍去掉空白、括號與標點後什麼都不剩（空行、只有 `}` 之類），或抄的片段在那幾行裡找不到，gate 就紅，錯誤訊息會寫出那幾行實際的內容。script 只證明「引的行在 head 上，而且內容是你抄的那一段」；那幾行撐不撐得起那一句，由 verifier 判。
