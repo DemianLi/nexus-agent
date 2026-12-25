@@ -17,7 +17,7 @@ import type { BaseMessage } from '@langchain/core/messages';
 
 import type { SessionEvent } from '@nexus/core';
 import { ASK_USER_QUESTION_TOOL_NAME } from '@nexus/plugin-ask-user';
-import { SANDBOX_ESCALATION_TOOL_NAME, unaskedRefusal } from '@nexus/plugin-sandbox-policy';
+import { SANDBOX_ESCALATION_TOOL_NAME } from '@nexus/plugin-sandbox-policy';
 import type { ConversationState, Event } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -162,7 +162,7 @@ describe('serve --agent-loop native', () => {
       const parked = await foldTurn(events);
       await events.return?.(undefined);
       expect(parked.pendings).toHaveLength(1);
-      expect(JSON.stringify(parked)).not.toContain(unaskedRefusal('no-channel', 'workspace-write'));
+      expect(JSON.stringify(parked)).not.toContain('沒有去問人');
     } finally {
       await rm(workspace, { recursive: true, force: true });
     }
@@ -200,7 +200,34 @@ describe('serve --agent-loop native', () => {
         .filter((message) => message.getType() === 'tool')
         .map((message) => String(message.content))
         .join('\n');
-      expect(reply).toContain(unaskedRefusal('no-channel', 'workspace-write'));
+      expect(reply).toContain('這一次呼叫沒有人可以回答，所以沒有去問人');
+      expect(reply).not.toContain('checkpointer');
+    } finally {
+      detach();
+      await built.dispose();
+      await rm(workspace, { recursive: true, force: true });
+    }
+  }, 60000);
+
+  it('ask_user_question 當下拒絕，理由說的是這一次呼叫沒有人可以回答', async () => {
+    const workspace = await mkdtemp(join(tmpdir(), 'nexus-native-unanswerable-'));
+    const built = await createCliAgent(
+      { live: false, workspace, agentLoop: 'native' },
+      withScriptedModel(await shippedPlugins(), ASK),
+      workspace,
+    );
+    const detach = built.attachSession(built.sessions);
+    try {
+      const result = await built.agent.invoke(toAgentInvocation('問。'), {
+        configurable: { thread_id: 'native-unanswerable' },
+      });
+      expect((result as { __interrupt__?: unknown }).__interrupt__).toBeUndefined();
+      const reply = (result.messages as BaseMessage[])
+        .filter((message) => message.getType() === 'tool')
+        .map((message) => String(message.content))
+        .join('\n');
+      expect(reply).toContain('這一次呼叫沒有人可以回答，ask_user_question 所以沒有問');
+      expect(reply).not.toContain('checkpointer');
     } finally {
       detach();
       await built.dispose();

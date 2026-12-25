@@ -177,8 +177,9 @@ describe('四條出口', () => {
   });
 
   it('沒有 checkpointer 時也一樣——理由與上一條刻意不同', async () => {
-    expect(await errorTextOf(await (await toolOf('no-channel')).invoke(ONE_QUESTION))).toMatch(
-      /接不回來/,
+    expect(await errorTextOf(await (await toolOf('no-channel')).invoke(ONE_QUESTION))).toBe(
+      'Error: 這次組裝沒有 checkpointer，問了之後接不回來，ask_user_question 所以沒有問。' +
+        '這不是有人拒絕回答——是沒有可用的問答管道。',
     );
     expect(interrupted).toEqual([]);
   });
