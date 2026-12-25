@@ -636,16 +636,16 @@ describe('等背景子代理（N0372）', () => {
     expect(port.order).toEqual(['flush', 'wait']);
   });
 
-  it('輪數到頂也先等、再判：等過重來，沒東西可等了才記 blocker', async () => {
+  it('輪數到頂也先補檢查點、等子代理、再判：等過重來，沒東西可等了才記 blocker', async () => {
     const port = portOf(() => view({ maxGoalRounds: 2, roundsStarted: 2 }), [true]);
     expect(await driveGoalRound(() => logOf(afterCreate(2)).events, port)).toBeUndefined();
-    expect(port.order).toEqual(['wait', 'wait', `block:${ROUND_LIMIT_BLOCK_CODE}`]);
-  });
-
-  it('輪數到頂、沒有東西可等：照今天直接 block，不補檢查點', async () => {
-    const port = portOf(() => view({ maxGoalRounds: 2, roundsStarted: 2 }));
-    await driveGoalRound(() => logOf(afterCreate(2)).events, port);
-    expect(port.order).toEqual(['wait', `block:${ROUND_LIMIT_BLOCK_CODE}`]);
+    expect(port.order).toEqual([
+      'flush',
+      'wait',
+      'flush',
+      'wait',
+      `block:${ROUND_LIMIT_BLOCK_CODE}`,
+    ]);
   });
 
   it('排不出來的（沒有目標、已暫停、沒授權）不等', async () => {
@@ -683,7 +683,7 @@ describe('等背景子代理（N0372）', () => {
     expect(
       await driveGoalRound(() => logOf(afterCreate(2)).events, block, undefined, second.signal),
     ).toBeUndefined();
-    expect(block.order).toEqual(['wait']);
+    expect(block.order).toEqual(['flush', 'wait']);
   });
 
   it('等的時候拋錯：說一聲、當作沒等過，照常往下', async () => {
@@ -699,5 +699,111 @@ describe('等背景子代理（N0372）', () => {
     delete (port as { waitForChildren?: unknown }).waitForChildren;
     expect((await driveGoalRound(() => logOf(SETTLED).events, port))?.round).toBe(1);
     expect(port.order).toEqual(['flush']);
+  });
+});
+
+/** 到頂時記 blocker 跟排下一輪一樣，要先有一次成功的耐久檢查點。 */
+describe('輪數到頂先補檢查點', () => {
+  /** `onFlush` 在每次檢查點裡跑一次，拿來模擬檢查點期間發生的事。 */
+  function portOf(goal: () => GoalView, onFlush: (nth: number) => void = () => {}) {
+    const order: string[] = [];
+    const warnings: string[] = [];
+    let flushes = 0;
+    const port: GoalDriverPort = {
+      goal,
+      block: (ref, reason) => void order.push(`block:${reason.code}@${String(ref.revision)}`),
+      disarm: () => void order.push('disarm'),
+      pause: () => {},
+      flush: async () => {
+        order.push('flush');
+        flushes += 1;
+        onFlush(flushes);
+      },
+      warn: (message) => void warnings.push(message),
+    };
+    return { port, order, warnings };
+  }
+
+  const CAPS = [
+    {
+      code: ROUND_LIMIT_BLOCK_CODE,
+      goal: view({ maxGoalRounds: 2, roundsStarted: 2 }),
+      cap: undefined,
+    },
+    {
+      code: ROUND_CAP_BLOCK_CODE,
+      goal: view({ maxGoalRounds: 8, roundsStarted: 2 }),
+      cap: { limit: 2, source: '`goal-round-cap`' },
+    },
+  ] as const;
+
+  describe.each(CAPS)('$code', ({ code, goal, cap }) => {
+    it('先落盤、再記 blocker', async () => {
+      const { port, order } = portOf(() => goal);
+      expect(await driveGoalRound(() => logOf(afterCreate(2)).events, port, cap)).toBeUndefined();
+      expect(order).toEqual(['flush', `block:${code}@1`]);
+    });
+
+    it('落盤失敗：不記 blocker、收回授權、一條帶原因的警告', async () => {
+      const { port, order, warnings } = portOf(
+        () => goal,
+        () => {
+          throw new Error('磁碟滿了');
+        },
+      );
+      expect(await driveGoalRound(() => logOf(afterCreate(2)).events, port, cap)).toBeUndefined();
+      expect(order).toEqual(['flush', 'disarm']);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain('磁碟滿了');
+    });
+  });
+
+  const FULL = view({ maxGoalRounds: 2, roundsStarted: 2 });
+
+  it('檢查點期間目標被暫停：不記 blocker', async () => {
+    let goal = FULL;
+    const { port, order } = portOf(
+      () => goal,
+      () => {
+        goal = { ...FULL, phase: 'paused', revision: 2 };
+      },
+    );
+    expect(await driveGoalRound(() => logOf(afterCreate(2)).events, port)).toBeUndefined();
+    expect(order).toEqual(['flush']);
+  });
+
+  it('檢查點期間目標換了一版、仍然到頂：新的一版重新落盤之後才記，不帶舊的修訂', async () => {
+    let goal = FULL;
+    const { port, order } = portOf(
+      () => goal,
+      (nth) => {
+        if (nth === 1) goal = { ...FULL, revision: 2 };
+      },
+    );
+    await driveGoalRound(() => logOf(afterCreate(2)).events, port);
+    expect(order).toEqual(['flush', 'flush', `block:${ROUND_LIMIT_BLOCK_CODE}@2`]);
+  });
+
+  it('檢查點期間上限被調高：不記 blocker，排下一輪', async () => {
+    let goal = FULL;
+    const { port, order } = portOf(
+      () => goal,
+      () => {
+        goal = { ...FULL, maxGoalRounds: 5, revision: 2 };
+      },
+    );
+    const round = await driveGoalRound(() => logOf(afterCreate(2)).events, port);
+    expect(round).toMatchObject({ round: 3, revision: 2 });
+    expect(order).toEqual(['flush', 'flush']);
+  });
+
+  it('檢查點期間人插了話、那一輪開跑了：不記 blocker', async () => {
+    const script = [...afterCreate(2)];
+    const { port, order } = portOf(
+      () => FULL,
+      () => void script.push(HUMAN),
+    );
+    expect(await driveGoalRound(() => logOf(script).events, port)).toBeUndefined();
+    expect(order).toEqual(['flush']);
   });
 });
