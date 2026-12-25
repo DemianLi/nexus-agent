@@ -6,7 +6,7 @@
  * - header：各格的形狀與鍵白名單，與 `create` 共用 `assertStoredHeaderFields`；排在版本判定之後；`acceptNewer`
  *   讀比這一版新的整支不跑。
  * - 讀回來的每一筆跑 core 的單筆資料規則。
- * - 同一個子代理的 `subagent/catalog` 只能登記一次、`childId` 要是字串。
+ * - 同一個子代理的 `subagent/catalog` 只能登記一次、`childId` 要是字串、`mode` 與 `callId` 要是認得的值。
  * - 事件之間的關係錯掉就拒開（core 的 `createSessionRelationshipChecker`），
  *   標題的來源由 harness 驗；為舊形狀留的分支照常讀回。
  *
@@ -326,6 +326,53 @@ describe('N0603 子代理目錄唯一', () => {
       expect((error as Error).message).toContain('第 2 行');
       expect((error as Error).message).toContain('childId');
     }
+  });
+
+  /** 停在派出之後（沒有工具結果）的一顆目錄，`data` 蓋掉合法的預設格。 */
+  const dispatched = (data: Record<string, unknown>) => [
+    { type: 'turn/start', data: { kind: 'message', text: '嗨' } },
+    { type: 'tool/call', data: { callId: 'c', name: 'task', arguments: '{}' } },
+    { type: 'subagent/catalog', data: { childId: 'kid', callId: 'c', mode: 'one-shot', ...data } },
+  ];
+
+  it.each([
+    ['mode 是認不得的值', { mode: 'external' }, 'mode'],
+    ['沒有 mode', { mode: undefined }, 'mode'],
+    ['沒有 callId', { callId: undefined }, 'callId'],
+    ['callId 是物件', { callId: {} }, 'callId'],
+    ['callId 是陣列', { callId: ['c'] }, 'callId'],
+  ])(
+    '%s：唯讀打開與續接都拒成 SessionCorruptionError，訊息帶行號與哪一格',
+    async (_n, data, cell) => {
+      const errors = await failures(await written(dispatched(data)));
+      expect(errors).toHaveLength(2);
+      for (const error of errors) {
+        expect(error).toBeInstanceOf(SessionCorruptionError);
+        expect((error as Error).message).toContain('第 3 行');
+        expect((error as Error).message).toContain(cell);
+      }
+    },
+  );
+
+  it.each([
+    ['callId 是數字', { callId: 7 }],
+    ['callId 是布林', { callId: true }],
+    ['callId 是 null', { callId: null }],
+    ['mode 是 one-shot', { mode: 'one-shot' }],
+    ['mode 是 continuable', { mode: 'continuable' }],
+  ])('%s：照常讀回', async (_n, data) => {
+    expect(await failures(await written(dispatched(data)))).toEqual([undefined, undefined]);
+  });
+
+  it('切點之前（分叉繼承來的）的壞目錄不掃', async () => {
+    const directory = await written(
+      [
+        ...dispatched({ mode: 'external', callId: {} }),
+        { type: 'session/end-seed', data: { inherited: true } },
+      ],
+      { isSeeded: true },
+    );
+    expect(await failures(directory)).toEqual([undefined, undefined]);
   });
 
   it('不同的 childId 照常讀回；撿回不跑這一條', async () => {
