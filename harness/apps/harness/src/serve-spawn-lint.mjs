@@ -67,14 +67,14 @@ function stringsIn(sourceCode, roots) {
   const found = [];
   const seen = new Set();
   const visit = (node) => {
-    if (node === null || node === undefined || seen.has(node)) return;
+    if (!node || seen.has(node)) return;
     seen.add(node);
     if (node.type === 'Literal') {
       found.push(node.value);
       return;
     }
     if (node.type === 'TemplateElement') {
-      found.push(node.value.cooked ?? '');
+      found.push(node.value.cooked);
       return;
     }
     if (node.type === 'Identifier') {

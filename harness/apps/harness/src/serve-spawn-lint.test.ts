@@ -74,6 +74,10 @@ describe('紅：直接起 serve', () => {
     ],
     ['索引是變數', `${SPAWN}const entry = 'lib/serve.js';\nspawn('node', [table[entry]]);`],
     ['計算出來的物件鍵', `${SPAWN}const entry = 'lib/serve.js';\nspawn('node', { [entry]: 1 });`],
+    [
+      '函式裡起、匯入與常數在外層',
+      `${SPAWN}const entry = 'lib/serve.js';\nfunction start() {\n  spawn('node', [entry]);\n}`,
+    ],
   ])('%s', (_name, code) => {
     expect(messages(code)).toEqual([expect.objectContaining({ ruleId: RULE })]);
   });

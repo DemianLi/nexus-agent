@@ -46,9 +46,10 @@ export function servePid(leash: ChildProcess): Promise<number> {
  * `SIGTERM`，而且 7 秒後就 `SIGKILL`。pid 不合法或行程已經不在時什麼都不做。
  */
 export function signalServe(pid: number | undefined, signal: NodeJS.Signals): void {
-  if (pid === undefined || !(Number.isInteger(pid) && pid > 1)) return;
+  // `Number.isInteger` 擋掉 `undefined`，之後的 `pid` 一定是數字。
+  if (!Number.isInteger(pid) || pid! <= 1) return;
   try {
-    process.kill(pid, signal);
+    process.kill(pid!, signal);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
   }

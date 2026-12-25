@@ -500,6 +500,20 @@ describe('smokeInstalledServe 逾時送 SIGKILL 給整個行程群組', () => {
 
   const alive = isAlive;
 
+  it('serve 收得到 SIGTERM：自己以 0 結束，不必等到逾時', async () => {
+    mkdirSync(join(dir, 'lib'), { recursive: true });
+    writeFileSync(
+      join(dir, 'lib/serve.js'),
+      "process.on('SIGTERM', () => process.exit(0));\nsetInterval(() => {}, 1000);\n",
+    );
+    const problems = await smokeInstalledServe(dir, dir, { ...process.env }, dir, {
+      startupMs: 1_500,
+      terminateMs: 5_000,
+    });
+    expect(problems.join('\n')).toMatch(/serve 沒印出網址/u);
+    expect(problems.join('\n')).not.toMatch(/SIGTERM 後/u);
+  }, 20_000);
+
   it('看守程式沒回 serve 的 pid 就結束：不掛住，照樣回報', async () => {
     const env = { ...process.env, NODE_OPTIONS: '--require=/nonexistent-nexus-preload' };
     const problems = await smokeInstalledServe(dir, dir, env, dir);
