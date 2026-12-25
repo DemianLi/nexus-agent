@@ -45,7 +45,7 @@ function headersWith(cookie: string, host = AUTHORITY): Headers {
 describe('EmbedSessionCookies', () => {
   it('簽出來的 cookie 驗得回同一個身分；屬性同獨立頁面那顆', () => {
     const cookies = new EmbedSessionCookies(SECRET, 900, ['crm'], ALL_MAPPED, () => 1_000_000);
-    const { setCookie, expiresAt } = cookies.issue(AUTHORITY, IDENTITY);
+    const { setCookie, expiresAt } = cookies.issue(AUTHORITY, IDENTITY, false);
     expect(expiresAt).toBe(1_000_000 + 900_000);
     expect(setCookie).toMatch(/^nexus-embed-[A-Za-z0-9_-]+=e1\./u);
     expect(setCookie).toContain('Max-Age=900; Path=/;');
@@ -60,7 +60,7 @@ describe('EmbedSessionCookies', () => {
   it('到期、換了 authority、被改過、別的密鑰簽的：都驗不過', () => {
     let now = 1_000_000;
     const cookies = new EmbedSessionCookies(SECRET, 900, ['crm'], ALL_MAPPED, () => now);
-    const pair = cookiePair(cookies.issue(AUTHORITY, IDENTITY).setCookie);
+    const pair = cookiePair(cookies.issue(AUTHORITY, IDENTITY, false).setCookie);
     expect(cookies.authenticate(headersWith(pair, '127.0.0.1:9999'))).toBeUndefined();
     const [name, value] = pair.split('=') as [string, string];
     const [tag, body, signature] = value.split('.') as [string, string, string];
@@ -95,8 +95,11 @@ describe('EmbedSessionCookies', () => {
 
   it('嵌入方從設定拿掉之後，它簽出去還沒到期的 cookie 驗不過', () => {
     const pair = cookiePair(
-      new EmbedSessionCookies(SECRET, 900, ['crm', 'erp'], ALL_MAPPED).issue(AUTHORITY, IDENTITY)
-        .setCookie,
+      new EmbedSessionCookies(SECRET, 900, ['crm', 'erp'], ALL_MAPPED).issue(
+        AUTHORITY,
+        IDENTITY,
+        false,
+      ).setCookie,
     );
     expect(
       new EmbedSessionCookies(SECRET, 900, ['erp'], ALL_MAPPED).authenticate(headersWith(pair)),
@@ -114,7 +117,7 @@ describe('EmbedSessionCookies', () => {
           : { kind: 'rejected', reason: 'not_mapped' };
       },
     });
-    const pair = cookiePair(cookies.issue(AUTHORITY, IDENTITY).setCookie);
+    const pair = cookiePair(cookies.issue(AUTHORITY, IDENTITY, false).setCookie);
     expect(cookies.authenticate(headersWith(pair))).toMatchObject({ userId: 'u-alice' });
     mapped = false;
     expect(cookies.authenticate(headersWith(pair))).toBeUndefined();
@@ -152,7 +155,7 @@ describe('EmbedSessionCookies', () => {
   it('同一把密鑰：嵌入 cookie 的值放到帳號登入的名字底下不算登入，反過來也不是嵌入身分', () => {
     const browser = testLoginSessions(SECRET);
     const cookies = new EmbedSessionCookies(SECRET, 900, ['crm'], ALL_MAPPED);
-    const embedPair = cookiePair(cookies.issue(AUTHORITY, IDENTITY).setCookie);
+    const embedPair = cookiePair(cookies.issue(AUTHORITY, IDENTITY, false).setCookie);
     const ownerPair = issueTestCookie(browser, AUTHORITY);
     const embedName = embedPair.split('=')[0]!;
     const embedValue = embedPair.slice(embedName.length + 1);
@@ -179,7 +182,7 @@ describe('EmbedSessionCookies', () => {
       { resolve: () => answer },
       () => now,
     );
-    const pair = cookiePair(cookies.issue(AUTHORITY, IDENTITY).setCookie);
+    const pair = cookiePair(cookies.issue(AUTHORITY, IDENTITY, false).setCookie);
     const reason = (headers: Headers) => {
       const verdict = cookies.check(headers);
       return verdict.ok ? 'ok' : verdict.reason;
@@ -219,7 +222,7 @@ describe('EmbedSessionCookies', () => {
       },
       () => now,
     );
-    const old = headersWith(cookiePair(cookies.issue(AUTHORITY, IDENTITY).setCookie));
+    const old = headersWith(cookiePair(cookies.issue(AUTHORITY, IDENTITY, false).setCookie));
     now += 900_000;
     expect(cookies.recheckOpenStream(old)).toEqual({ ok: false, reason: 'expired' });
 
@@ -257,6 +260,7 @@ function setup(
     now?: () => number;
     latestThread?: EmbedSessionOptions['latestThread'];
     warn?: (line: string) => void;
+    scheme?: EmbedSessionOptions['scheme'];
   } = {},
 ) {
   const recorded = memoryAudit();
@@ -269,6 +273,7 @@ function setup(
     audit: recorded.audit,
     ...(options.latestThread !== undefined && { latestThread: options.latestThread }),
     ...(options.warn !== undefined && { warn: options.warn }),
+    ...(options.scheme !== undefined && { scheme: options.scheme }),
   });
   const issue = (subject = 'alice') =>
     tickets.issue({ embedder: 'crm', subject, userId: 'u-alice', sessionIdSha256: 'h' })!.ticket;
@@ -282,6 +287,7 @@ function redeem(
     method?: string;
     host?: string;
     contentType?: string;
+    headers?: Record<string, string>;
   } = {},
 ): Request {
   const method = init.method ?? 'POST';
@@ -290,6 +296,7 @@ function redeem(
     headers: {
       host: init.host ?? AUTHORITY,
       'content-type': init.contentType ?? 'application/json',
+      ...init.headers,
     },
     ...(method !== 'GET' &&
       method !== 'HEAD' && { body: init.rawBody ?? JSON.stringify(init.body ?? {}) }),
@@ -324,6 +331,25 @@ describe('POST /embed/session', () => {
       },
     ]);
     expect(JSON.stringify(redeems)).not.toContain(ticket);
+  });
+
+  it('cookie 帶不帶 Secure 看 serve 的 listener：走 TLS 帶，走 HTTP 不帶', async () => {
+    const setCookie = async (scheme?: 'https:') => {
+      const { session, issue } = setup({ ...(scheme !== undefined && { scheme }) });
+      const response = await session.handle(redeem({ body: { ticket: issue() } }));
+      return response.headers.get('set-cookie')!;
+    };
+    expect(await setCookie('https:')).toMatch(/; HttpOnly; SameSite=Strict; Secure$/u);
+    expect(await setCookie()).toMatch(/; HttpOnly; SameSite=Strict$/u);
+  });
+
+  it('HTTP listener 不看 x-forwarded-proto：帶 https 的兌換照樣沒有 Secure', async () => {
+    const { session, issue } = setup();
+    const response = await session.handle(
+      redeem({ body: { ticket: issue() }, headers: { 'x-forwarded-proto': 'https' } }),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('set-cookie')).not.toContain('Secure');
   });
 
   it('這一次登入開過對話：200 多帶最新那條的 threadId；問的是票上的身分與登入', async () => {
@@ -467,7 +493,7 @@ describe('POST /embed/session', () => {
     let now = 0;
     const { session, cookies, issue, failNextWrite } = setup({ now: () => now });
     const login = { embedder: 'crm', subject: 'alice', userId: 'u-alice', sessionIdSha256: 'h' };
-    const old = headersWith(cookiePair(cookies.issue(AUTHORITY, login).setCookie));
+    const old = headersWith(cookiePair(cookies.issue(AUTHORITY, login, false).setCookie));
     now += 840_000;
     failNextWrite();
     expect((await session.handle(redeem({ body: { ticket: issue() } }))).status).toBe(500);

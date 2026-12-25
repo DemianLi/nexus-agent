@@ -1209,7 +1209,7 @@ Content-Type: application/json
 | `500` | 稽核紀錄寫不進去：不設 cookie |
 | `403`（純文字）、`405` | 同換票 |
 
-- **嵌入 cookie 跟獨立頁面那顆是兩顆**：名字是 `nexus-embed-…`（獨立頁面的帳號登入 cookie 是 `nexus-acct-…`），簽章用從同一把密鑰導出的另一把，值搬到對方的名字底下也驗不過。屬性同獨立頁面那顆（`HttpOnly`、`SameSite=Strict`、`Path=/`、不設 `Domain`），經代理照樣由 `proxy_cookie_path` 改成 `/nexus/`。
+- **嵌入 cookie 跟獨立頁面那顆是兩顆**：名字是 `nexus-embed-…`（獨立頁面的帳號登入 cookie 是 `nexus-acct-…`），簽章用從同一把密鑰導出的另一把，值搬到對方的名字底下也驗不過。屬性同獨立頁面那顆（`HttpOnly`、`SameSite=Strict`、`Path=/`、不設 `Domain`，serve 自己的 listener 走 TLS 才加 `Secure`），經代理照樣由 `proxy_cookie_path` 改成 `/nexus/`。
 - **只打得到 `/embed/…`**：帶嵌入 cookie 打 `/threads`、`/threads/mux` 是 `401`，打獨立頁面（`/`、`/index.html`）被轉到登入頁（`303`），跟沒帶 cookie 一樣。獨立頁面的帳號登入 cookie 照舊打得到嵌入路由。
 - cookie 裡帶著身分（嵌入方、對方帳號、nexus 使用者、session id 的 sha256），伺服器不留狀態：到期前、對應還在表上就一直有效，重啟 serve 也不會作廢。把某個嵌入方從設定拿掉再重啟，它簽出去的嵌入 cookie 就驗不過；要讓所有 cookie（含獨立頁面那顆）一起失效，換掉 home 裡的瀏覽器會話密鑰。
 - **續期**：快到期時嵌入方的後端用同一個 `sessionId` 再換一張票，元件再兌換一次；新的 cookie 同名，蓋掉舊的。身分指紋跟上一次一樣時元件不重接，已經開著的下行留在原本的 WebSocket 上不斷，之後新開的下行才走帶新 cookie 的連線（[`embed-chat.md`](embed-chat.md)〈續期〉）；不一樣才改接 serve 回的那一條。
