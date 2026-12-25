@@ -197,9 +197,9 @@ const CORNER_STEPS = 32;
 
 /**
  * 節點畫出來的外框，取成一圈頂點：多邊形照 `points`；圓角矩形的 rx、ry 只給一個時另一個同值，
- * 再分別夾到寬、高的一半（照 SVG），兩者不同就是橢圓角。
+ * 再分別夾到寬、高的一半（照 SVG），兩者不同就是橢圓角。其他形狀回空陣列，點到它的距離是無限大。
  */
-function outlinePoints(source: string): Point[] | undefined {
+function outlinePoints(source: string): Point[] {
   const rect = /<rect\b([^>]*)\/>/.exec(source);
   if (rect !== null) {
     const rxAttr = attr(rect[1]!, 'rx');
@@ -230,7 +230,7 @@ function outlinePoints(source: string): Point[] | undefined {
       .split(' ')
       .map((p) => p.split(',').map(Number) as [number, number]);
   }
-  return undefined;
+  return [];
 }
 
 /** 點到外框（頂點首尾相接）的距離。 */
@@ -269,8 +269,7 @@ function checkEdgeEnds(svg: string): LayoutViolation[] {
   const outlines = new Map<string, Point[]>();
   for (const group of svg.matchAll(/<g\b([^>]*data-role="node"[^>]*)>(.*?)<\/g>/gs)) {
     const id = attr(group[1]!, 'data-id');
-    const outline = outlinePoints(group[2]!);
-    if (id !== undefined && outline !== undefined) outlines.set(unescapeXml(id), outline);
+    if (id !== undefined) outlines.set(unescapeXml(id), outlinePoints(group[2]!));
   }
   const out: LayoutViolation[] = [];
   const need = (
