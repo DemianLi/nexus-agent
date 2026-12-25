@@ -25,13 +25,18 @@ import {
   PLAN_COMMAND_NAME,
   PLAN_ENTERED_MESSAGE,
 } from '@nexus/plugin-plan-mode';
-import { createWireClient, emptyConversation, reduceAll } from '@nexus/wire';
-import type { Event } from '@nexus/wire';
+import { createWireClient } from '@nexus/wire';
 import type { WireClient } from '@nexus/wire';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
-import { TEST_BROWSER_AUTH, loopbackRequest, shippedModelRow, shippedPlugins } from './fixtures.js';
+import {
+  TEST_BROWSER_AUTH,
+  foldTurn,
+  loopbackRequest,
+  shippedModelRow,
+  shippedPlugins,
+} from './fixtures.js';
 import { createWireHandler } from './wire-handler.js';
 
 const shipped = await shippedPlugins();
@@ -137,17 +142,7 @@ describe('打得到 /plan', () => {
     const wired = await wire();
     const { client } = wired;
     const events = await client.openEvents('t');
-    const frames: Event[] = [];
-    const draining = (async () => {
-      for await (const event of events) {
-        frames.push(event);
-        if (
-          event.method === 'lifecycle' &&
-          (event.params.data as { event?: string }).event === 'completed'
-        )
-          break;
-      }
-    })();
+    const settled = foldTurn(events);
 
     expect(await client.slashRun('t', `/${PLAN_COMMAND_NAME} 幫我規劃`)).toEqual({
       kind: 'success',
@@ -168,8 +163,7 @@ describe('打得到 /plan', () => {
 
     // **web 讀的是下行，不是日誌。** 這一輪是 server 自己進送出佇列的，客戶端沒送過那個 id——
     // web 的折疊器據 `claimed` 畫人的泡泡，不需要事先認得它，所以同一份折疊器折出那一則。
-    await draining;
-    const folded = reduceAll(emptyConversation(), frames);
+    const folded = await settled;
     expect(folded.entries.filter((entry) => entry.kind === 'human').map((e) => e.text)).toEqual([
       '幫我規劃',
     ]);
@@ -286,7 +280,7 @@ describe('認不得的一行', () => {
 describe('序列', () => {
   it('run 在飛的時候不收斜線命令，而且說得出為什麼', async () => {
     const wired = await wire();
-    await wired.client.openEvents('t');
+    const events = await wired.client.openEvents('t');
 
     // `run.start` 回的是收件回條——它回來的時候那一輪還在飛（`ThreadPump` 的 `running`
     // 是在 `submit` 裡同步就翻的，正是為了這一刻）。
@@ -299,6 +293,7 @@ describe('序列', () => {
     });
     // 被拒的那一次不進日誌：它從來沒有進過 handler。
     expect(commandEvents(wired.log())).toEqual([]);
+    await foldTurn(events);
   });
 
   it('停在核准點的時候也不收', async () => {
