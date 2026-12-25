@@ -224,6 +224,42 @@ describe('串流中拖捲軸 thumb（#4292）', () => {
     expect(await height(page)).toBeGreaterThan(before);
     expect(await top(page)).toBe(at);
   });
+
+  test('在對話裡開過右鍵選單之後拖 thumb：每一步都捲', async () => {
+    const page = await streaming();
+    await page.waitForTimeout(300);
+    const box = (await page.locator(VIEWPORT).boundingBox())!;
+    const { x } = await thumbAt(page);
+    const y = box.y + box.height - 30;
+    const session = await page.context().newCDPSession(page);
+    const mouse = (
+      type: 'mousePressed' | 'mouseMoved' | 'mouseReleased',
+      at: readonly [number, number],
+      button: 'left' | 'right' | 'none',
+      buttons: number,
+    ) =>
+      session.send('Input.dispatchMouseEvent', {
+        type,
+        x: at[0],
+        y: at[1],
+        button,
+        buttons,
+        clickCount: 1,
+      });
+    // 選單開著時放開右鍵，事件給了選單，頁面收不到 `pointerup`：這裡不送放開。
+    await mouse('mousePressed', [x - 300, box.y + 100], 'right', 2);
+    await mouse('mouseMoved', [x, y], 'none', 0);
+    await mouse('mousePressed', [x, y], 'left', 1);
+    const tops = [await top(page)];
+    for (let i = 1; i <= STEPS; i += 1) {
+      await mouse('mouseMoved', [x, y - 40 * i], 'left', 1);
+      await page.waitForTimeout(PAUSE_MS);
+      tops.push(await top(page));
+    }
+    await mouse('mouseReleased', [x, y - 40 * STEPS], 'left', 0);
+    const stuck = tops.slice(1).filter((at, i) => at >= tops[i]!);
+    expect(stuck, `起點與每步之後 ${tops.join(',')}`).toEqual([]);
+  });
 });
 
 describe('按住 thumb 時版面變了（#4292）', () => {
@@ -597,6 +633,41 @@ describe('把手蓋在原生捲軸上（#4292）', () => {
     expect(await top(page)).toBeGreaterThan(once * 3);
   });
 
+  test('在 thumb 上按 Shift 滾輪：對話不動', async () => {
+    const page = await settled();
+    await scrollTo(page, 2000);
+    const { x, y } = await thumbAt(page);
+    await page.mouse.move(x, y);
+    await page.keyboard.down('Shift');
+    await page.mouse.wheel(0, 120);
+    await page.keyboard.up('Shift');
+    await page.waitForTimeout(500);
+    expect(await top(page)).toBe(2000);
+  });
+
+  /**
+   * 這裡只能守「滾輪交給瀏覽器捲」：CDP 送的滾輪是精確像素，Chrome 本來就不做動畫，軌道上也是一格就到。
+   * 真的滾輪的平滑動畫要 X11 輸入才看得到。
+   */
+  test('在 thumb 上滾一般滾輪：不攔下，交給瀏覽器捲', async () => {
+    const page = await settled();
+    await scrollTo(page, 2000);
+    const { x, y } = await thumbAt(page);
+    await page.evaluate(() => {
+      document
+        .querySelector('[data-slot="scroll-thumb-grip"]')!
+        .addEventListener('wheel', (event) => {
+          setTimeout(() => {
+            document.body.dataset['prevented'] = String(event.defaultPrevented);
+          });
+        });
+    });
+    await page.mouse.move(x, y);
+    await page.mouse.wheel(0, 120);
+    await expect.poll(() => top(page)).toBe(2120);
+    expect(await page.evaluate(() => document.body.dataset['prevented'])).toBe('false');
+  });
+
   test('串流貼底時在 thumb 上往上滾：停止貼底', async () => {
     const page = await streaming();
     const { x, y } = await thumbAt(page);
@@ -646,7 +717,8 @@ describe('把手蓋在原生捲軸上（#4292）', () => {
     });
     expect(
       await page.evaluate(
-        ([left, at]) => document.elementFromPoint(left!, at!)?.getAttribute('data-slot'),
+        ([left, at]) =>
+          document.elementFromPoint(left!, at!)?.closest('[data-slot]')?.getAttribute('data-slot'),
         [x, y],
       ),
     ).toBe('scroll-thumb-grip');

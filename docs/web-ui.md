@@ -520,9 +520,10 @@
     - 對話區自動捲動時，捲軸換成透明。
     - **對話捲軸的 thumb 上蓋一條透明把手，由它接拖曳**（[#4292](https://github.com/DemianLi/nexus-agent/issues/4292)，`features/transcript/scroll-thumb-grip.tsx`）：Chrome 原生的 thumb 拖曳，兩次移動之間捲動範圍變了就丟掉下一次移動；串流中拖一步停一下，之後就拖不動。
       - 畫面上仍是原生捲軸，軌道翻頁、箭頭鈕也是原生的。滑鼠移上 thumb 或按住時，thumb 不變色。
+      - 在 thumb 上滾滾輪也交給瀏覽器捲：把手裡放一個跟捲動區一樣高、不畫捲軸、裁到把手大小的捲動盒，它捲掉多少就轉給捲動區，平滑動畫與 Shift 轉橫向跟原生一樣。右鍵選單一開，讓開中的把手就回來：放開的事件給了選單。
       - thumb 的位置照捲動區的尺寸算（`scroll-thumb.ts`）；箭頭鈕高與 thumb 最短長度照捲軸寬推算，倍數在 Windows、Linux 與 mac 的 Chrome 量的。Chrome 改了細捲軸的長相，要重量。
       - 捲軸不佔寬（浮層捲軸）或不是 Chromium 時，把手不出現，拖曳照原生。
-      - `web/e2e/scroll-thumb-drag.e2e.ts` 守著每步停 300ms 的拖曳、把手對準畫出來的 thumb、軌道翻頁，以及按住時版面變了讀到的位置不動。
+      - `web/e2e/scroll-thumb-drag.e2e.ts` 守著每步停 300ms 的拖曳、開過右鍵選單之後的拖曳、thumb 上的滾輪交給瀏覽器捲、把手對準畫出來的 thumb、軌道翻頁，以及按住時版面變了讀到的位置不動。平滑動畫沒有自動測試：CDP 送的滾輪本來就沒有動畫。
   - **開對話落在最新一則**。定位好之前不顯示（vendor `message-scroller` 的 `data-pending-scroll:invisible`），不先閃一下頂端。
   - **串流中貼底時，任何讓位置往上移的操作（滾輪、觸控、按鍵、拖捲軸、頁內尋找、焦點帶動）都停止貼底**；捲回底部或按「捲到最新」才重新貼底。`web/e2e/scroll-follow.e2e.ts` 守著滾輪、按鍵、拖捲軸、頁內尋找（以 `scrollIntoView` 代替）、焦點帶動，以及按「捲到最新」重新貼底；`web/e2e/scroll-thumb-drag.e2e.ts` 守著用捲軸拖回底部重新貼底，以及在 thumb 上往上滾停止貼底。沒有測試的：用觸控往上捲停止貼底，以及用觸控、滾輪或按鍵捲回底部重新貼底。
   - **程式捲動一律瞬間到位、捲完才標示與聚焦**。聚焦帶 `preventScroll`，不再捲一次：定位訊息（`features/transcript/locate.ts`）、觀測分頁（`features/trace/panel.tsx`、`groups.tsx`）。smooth 的例外見 §7。
