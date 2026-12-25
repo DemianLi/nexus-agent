@@ -193,7 +193,7 @@
 | I17 | `embed/profile.ts:13` | `name as mcpPluginName`（`:133`） | 常數（插件名） | M5：不比插件名。工具的來源列在 manifest 宣告 `tags`（mcp 標 `external-tool-source`），嵌入設定檔的過濾改看 tag，宿主不知道 mcp 這個名字 | 不適用 |
 | I18 | `eval/injection-deferral/runner.ts:16` | `AGENT_INSTRUCTIONS_BUDGET_NOTICE`（`:196`） | 常數（字串） | M5：不比字串。agent-instructions 發一個型別化事件 `instructions/budget-notice`（型別在它的 manifest），評測讀日誌事件判斷 | 不適用（評測路徑）；讀日誌是 C5 的唯讀訂閱 |
 
-**核對**：I01–I18 共 18 句；名字 3+2+2+1+1+1+2+1+1+1+3+6+2+2+1+1+1+1＝32，逐名字表正好 32 列（I01 三列、I11 三列、I12 六列、I13 兩列都逐名字拆開了），腳本核對的輸出在 PR 內文的 Evidence。
+**核對**：I01–I18 共 18 句；名字 3+2+2+1+1+1+2+1+1+1+3+6+2+2+1+1+1+1＝32，逐名字表正好 32 列（I01 三列、I11 三列、I12 六列、I13 兩列都逐名字拆開了），腳本核對的輸出在 PR 內文。
 
 ### 5.3 `thread-service-grants.ts` 怎麼變成 B3 的政策表
 
@@ -380,7 +380,7 @@
 
 **`BUILTIN_ROW_IDS` 由誰持有、怎麼進 B18**：持有者是表（八筆 `kind: base-service`，帶 `buildOrder` 整數，取代今天「照建的順序」的陣列順序）。進 B18：底座 manifest 宣告的每一個底座服務介面，表上必須剛好有一筆提供者是底座的 `base-service`；反過來表上每一筆 `base-service` 必須對得上一個介面（第 4.2 節八個登記處加落盤確認加入口）。
 
-**id 不撞名**：對 `cda1cec9b` 核過，`cordis.yml` 與 `cordis.serve.yml` 的 66 個列 id 彼此不重複，也跟 `tools`、`projections`、`skill-sources`、`commands`、`approval-channel`、`session-lookup`、`fs`、`pre-step`、`session-durability`、`cli`、`serve`、`include`、`nexus-compat` 這十三個樹上的 id 沒有重複（腳本輸出在 PR 內文的 Evidence），所以合成一個鍵空間不需要改任何現有的列 id。
+**id 不撞名**：對 `cda1cec9b` 核過，`cordis.yml` 與 `cordis.serve.yml` 的 66 個列 id 彼此不重複，也跟 `tools`、`projections`、`skill-sources`、`commands`、`approval-channel`、`session-lookup`、`fs`、`pre-step`、`session-durability`、`cli`、`serve`、`include`、`nexus-compat` 這十三個樹上的 id 沒有重複（腳本輸出在 PR 內文），所以合成一個鍵空間不需要改任何現有的列 id。
 
 **時間上的限制**：這是容器啟用（#3027）之後的形狀。切換之前樹還是 TS 的 Cordis 樹，`REQUIRED_TREE_ENTRY_IDS` 與 `BUILTIN_ROW_IDS` 照舊；合一是切換那一刻做的事，不提早。
 
