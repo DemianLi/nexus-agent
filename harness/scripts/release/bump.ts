@@ -14,6 +14,9 @@
  *
  * 用法：`pnpm run release:bump <major|minor|patch|x.y.z>`；加 `--dry-run` 只印不寫。1.0 之前的規則見 docs/release.md「發版」。
  *
+ * 目前的會話日誌格式版本要在 `RELEASED_SESSION_FORMAT_VERSIONS` 裡，否則兩種模式都在寫任何 manifest 之前報錯：
+ * 清單裡的版本才有夾具保護（`harness/packages/nexus-core/src/session-format.ts`）。
+ *
  * @module
  */
 
@@ -21,6 +24,10 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 
+import {
+  RELEASED_SESSION_FORMAT_VERSIONS,
+  SESSION_FORMAT_CATALOG,
+} from '../../packages/nexus-core/src/session-format.js';
 import { ROOT } from '../workspace-packages.js';
 import { releaseMembers, sharedVersion } from './members.js';
 
@@ -111,6 +118,49 @@ export function replaceManifestVersion(text: string, version: string): string {
   return text.replace(pattern, `$1"${version}"`);
 }
 
+/** 發版前要對上的兩件事：寫入器目前的會話日誌格式版本，與已經凍了夾具的版本清單。 */
+export interface SessionFormatState {
+  readonly current: number;
+  readonly released: readonly number[];
+}
+
+/**
+ * 算出下一版並寫進每一份發版成員的 manifest。
+ *
+ * @param spec - 同 {@link nextVersion}。
+ * @param options - `dryRun` 只算不寫；`root` 與 `format` 省略即這個 repo 的現況。
+ * @returns 舊版號、新版號、成員數。
+ * @throws 版號不合（見 {@link nextVersion}、{@link sharedVersion}），或 `format.current` 不在 `format.released` 裡；
+ * 拋出時一份 manifest 都沒寫。
+ */
+export function bumpManifests(
+  spec: string,
+  {
+    dryRun,
+    root = ROOT,
+    format = {
+      current: SESSION_FORMAT_CATALOG.current,
+      released: RELEASED_SESSION_FORMAT_VERSIONS,
+    },
+  }: { dryRun: boolean; root?: string; format?: SessionFormatState },
+): { from: string; to: string; count: number } {
+  const members = releaseMembers(root);
+  const from = sharedVersion(members);
+  const to = nextVersion(from, spec);
+  if (!format.released.includes(format.current)) {
+    throw new Error(
+      `目前的會話日誌格式版本 ${String(format.current)} 不在 RELEASED_SESSION_FORMAT_VERSIONS 裡。` +
+        '先另開一張進 develop 的 PR 補清單與夾具' +
+        '（harness/packages/nexus-core/src/session-format.ts 檔頭〈升版時要做的〉第 4 點），合了再跑 release:bump。',
+    );
+  }
+  for (const member of members) {
+    const path = join(root, member.manifestPath);
+    if (!dryRun) writeFileSync(path, replaceManifestVersion(readFileSync(path, 'utf8'), to));
+  }
+  return { from, to, count: members.length };
+}
+
 /** 命令列入口。 */
 function main(): void {
   const { values, positionals } = parseArgs({
@@ -121,17 +171,9 @@ function main(): void {
   if (spec === undefined) {
     throw new Error('用法：pnpm run release:bump <major|minor|patch|x.y.z> [--dry-run]');
   }
-  const members = releaseMembers();
-  const current = sharedVersion(members);
-  const to = nextVersion(current, spec);
-  for (const member of members) {
-    const path = join(ROOT, member.manifestPath);
-    if (!values['dry-run']) {
-      writeFileSync(path, replaceManifestVersion(readFileSync(path, 'utf8'), to));
-    }
-  }
+  const { from, to, count } = bumpManifests(spec, { dryRun: values['dry-run'] });
   console.log(
-    `release:bump：${current} → ${to}，${String(members.length)} 份 manifest${values['dry-run'] ? '（dry-run，沒寫）' : ''}。` +
+    `release:bump：${from} → ${to}，${String(count)} 份 manifest${values['dry-run'] ? '（dry-run，沒寫）' : ''}。` +
       '接著：commit、開版號 PR；tag 等合併後由 Release workflow 建。',
   );
 }
