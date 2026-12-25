@@ -5,6 +5,7 @@
  * **零憑證**：對手方是本機的假端點；金鑰是假的，只為了過工廠的「缺 key 當場失敗」。
  */
 
+import { setTimeout as delay } from 'node:timers/promises';
 import { MemorySaver } from '@langchain/langgraph';
 import type { SessionEvent, StreamRetryOptions } from '@nexus/core';
 import type { Event } from '@nexus/wire';
@@ -17,6 +18,16 @@ import { listenHttp, sseChunk } from './fake-openai.testkit.js';
 
 /** 不是這一條要考的逾時一律放到這麼寬，機器忙的時候它不會先到。 */
 const UNRACED_TIMEOUT_MS = 20_000;
+
+/** 模擬機器忙：每次請求各插一份的延遲，單位毫秒，沒給就是 0。 */
+export interface RetryTiming {
+  /** 端點收到請求後，晚多久才回應。 */
+  readonly responseDelayMs?: number;
+  /** 端點送出首事件後，停多久才送後面的。 */
+  readonly firstEventGapMs?: number;
+  /** 客戶端拿到回應後，晚多久才開始讀。 */
+  readonly clientReadDelayMs?: number;
+}
 
 /** 第 n 次請求端點演哪一齣：`ok` 吐完整回覆；`task` 叫一次前景子代理；其餘吐兩個字（甲乙）之後各自失敗。 */
 export type RetryAct = 'ok' | 'mid503' | 'cut' | 'stall' | 'task';
@@ -33,14 +44,19 @@ const envelope = (code: number): string =>
  * `cut` 等 `halfRead(n)` 兌現（第 n 段半截已到客戶端）才斷線：客戶端讀到之前就斷，排著還沒讀的
  * 位元組會跟著丟掉，那次呼叫就沒有半段可記。
  */
-async function scriptedOpenAi(script: readonly RetryAct[], halfRead: (n: number) => Promise<void>) {
+async function scriptedOpenAi(
+  script: readonly RetryAct[],
+  halfRead: (n: number) => Promise<void>,
+  timing: RetryTiming,
+) {
   let hits = 0;
   let halves = 0;
-  const server = await listenHttp((req, res) => {
+  const server = await listenHttp(async (req, res) => {
     const act = script[hits] ?? 'ok';
     hits += 1;
     const id = `chatcmpl-${hits}`;
     req.resume();
+    await delay(timing.responseDelayMs ?? 0);
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     if (act === 'task') {
       res.write(
@@ -68,6 +84,7 @@ async function scriptedOpenAi(script: readonly RetryAct[], halfRead: (n: number)
       return;
     }
     res.write(chunk(id, { role: 'assistant', content: '' }));
+    await delay(timing.firstEventGapMs ?? 0);
     if (act === 'ok') {
       res.write(chunk(id, { content: '丙' }));
       res.write(chunk(id, { content: '丁' }));
@@ -100,6 +117,7 @@ export interface RetryTurnOptions {
   /** 這幾種事件寫進 root 日誌時拋這個錯。 */
   readonly reject?: { readonly types: readonly string[]; readonly error: Error };
   readonly streamRetry?: StreamRetryOptions;
+  readonly timing?: RetryTiming;
 }
 
 export const RETRY_BUDGET = { maxRetries: 2, initialDelayMs: 20 } as const;
@@ -109,6 +127,14 @@ export async function runRetryTurn(script: readonly RetryAct[], options: RetryTu
   // 客戶端讀到幾段半截：每段的最後一個字是「乙」，pump 送出它的 delta 就是讀到了。
   let halvesRead = 0;
   const waiting: (() => void)[] = [];
+  const timing = options.timing ?? {};
+  // 模型建立時就抓住全域 fetch，所以要在那之前換掉。
+  const realFetch = globalThis.fetch;
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (...args) => {
+    const response = await realFetch(...args);
+    await delay(timing.clientReadDelayMs ?? 0);
+    return response;
+  });
   const upstream = await scriptedOpenAi(
     script,
     (n) =>
@@ -119,6 +145,7 @@ export async function runRetryTurn(script: readonly RetryAct[], options: RetryTu
         };
         check();
       }),
+    timing,
   );
   const built = await createNexusAgent({
     model: createLiveModel(
@@ -160,7 +187,7 @@ export async function runRetryTurn(script: readonly RetryAct[], options: RetryTu
     for await (const frame of pump.subscribe(['messages', 'lifecycle', 'custom'], line.signal)) {
       frames.push(frame);
       const delta = (frame.params.data as { delta?: { text?: string } } | null)?.delta;
-      if (frame.method === 'messages' && delta?.text === '乙') {
+      if (delta?.text === '乙') {
         halvesRead += 1;
         for (const check of waiting.splice(0)) check();
       }
