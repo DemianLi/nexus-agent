@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { BaseCallbackHandler } from '@langchain/core/callbacks/base';
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import { AIMessage, HumanMessage, SystemMessage, ToolMessage } from '@langchain/core/messages';
-import type { BaseMessage } from '@langchain/core/messages';
+import type { AIMessageChunk, BaseMessage } from '@langchain/core/messages';
 import { tool } from '@langchain/core/tools';
 import { EventBus, LLM_STREAM_CONFIG_KEY, SessionLog, toLoggedMessage } from '@nexus/core';
 import type { ModelStreamAround, ModelStreamChunk } from '@nexus/core';
@@ -24,7 +24,7 @@ import type { ChatCompletionChunk } from 'openai/resources/chat/completions';
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
 import { z } from 'zod';
 
-import { BaseChatOpenAI, toCompletionsTool } from './base-chat-openai.js';
+import { BaseChatOpenAI, toCompletionsMessages, toCompletionsTool } from './base-chat-openai.js';
 import { GatedChatOpenAI } from './gated-chat-openai.js';
 import { ReplayChatModel } from './llm-replay.js';
 import { ScriptedChatModel } from './scripted-model.js';
@@ -1224,4 +1224,119 @@ describe('不打端點的模型（腳本、重放）接上 llm/stream', () => {
       });
     }
   }
+});
+
+describe('供應商回的工具呼叫 id 不是字串', () => {
+  const RAW_IDS: readonly unknown[] = [7, true, { a: 1 }, [2], 'call_s', ''];
+  const WIRE_IDS = ['7', 'true', '{"a":1}', '[2]', 'call_s', ''];
+  const rawCall = (id: unknown, index: number) => ({
+    index,
+    id,
+    type: 'function',
+    function: { name: 'ls', arguments: '' },
+  });
+  // 每顆呼叫先給 id，參數分在後一段、那一段的 id 是 `null`：「這一段沒有 id」不能被轉成字串蓋掉前一段的。
+  const STREAM = streamOf(
+    chunk({ role: 'assistant', content: null, tool_calls: RAW_IDS.map(rawCall) }),
+    chunk({
+      tool_calls: RAW_IDS.map((_, index) => ({ index, id: null, function: { arguments: '{}' } })),
+    }),
+    chunk({}, 'tool_calls'),
+    DONE,
+  );
+  const COMPLETION = jsonOf(200, {
+    id: 'c1',
+    object: 'chat.completion',
+    created: 0,
+    model: 'fake',
+    choices: [
+      {
+        index: 0,
+        finish_reason: 'tool_calls',
+        message: {
+          role: 'assistant',
+          content: '',
+          tool_calls: RAW_IDS.map((id, index) => ({
+            ...rawCall(id, index),
+            function: { name: 'ls', arguments: '{}' },
+          })),
+        },
+      },
+    ],
+  });
+
+  const entries: readonly {
+    readonly name: string;
+    readonly script: Script;
+    readonly ids?: readonly string[];
+    readonly reply: (model: BaseChatOpenAI) => Promise<AIMessage>;
+  }[] = [
+    {
+      name: '串流事件',
+      script: STREAM,
+      reply: async (model) =>
+        (await model.streamEvents('列目錄', { version: 'v3' } as never)) as unknown as AIMessage,
+    },
+    { name: '非串流', script: COMPLETION, reply: (model) => model.invoke('列目錄') },
+    {
+      name: '串流 chunk',
+      script: STREAM,
+      // LangChain 合併 chunk 時 `''` 那一顆不進 `tool_calls`（字串 id 這裡不碰）。
+      ids: WIRE_IDS.slice(0, -1),
+      reply: async (model) => {
+        let whole: AIMessageChunk | undefined;
+        for await (const part of await model.stream('列目錄')) {
+          whole = whole === undefined ? part : whole.concat(part);
+        }
+        return whole!;
+      },
+    },
+  ];
+
+  for (const entry of entries) {
+    it(`${entry.name}：回覆裡是字串，送回供應商的同一次呼叫兩處一致`, async () => {
+      script = entry.script;
+      const model = new BaseChatOpenAI(liveFields());
+      const reply = await entry.reply(model);
+      const ids = entry.ids ?? WIRE_IDS;
+      expect(reply.tool_calls?.map((call) => call.id)).toEqual(ids);
+
+      const results = reply.tool_calls!.map(
+        (call) => new ToolMessage({ content: '好', tool_call_id: call.id! }),
+      );
+      script = COMPLETION;
+      await model.invoke([new HumanMessage('列目錄'), reply, ...results]);
+      const { messages } = JSON.parse(received.at(-1)!.body) as {
+        messages: { tool_calls?: { id: unknown }[]; tool_call_id?: unknown }[];
+      };
+      expect(messages[1]?.tool_calls?.map((call) => call.id)).toEqual(ids);
+      expect(messages.slice(2).map((message) => message.tool_call_id)).toEqual(ids);
+    });
+  }
+
+  it('ModelPort 的 streamChunks 交出的也是字串', async () => {
+    script = STREAM;
+    const seen: unknown[] = [];
+    for await (const part of new BaseChatOpenAI(liveFields()).streamChunks({
+      messages: [new HumanMessage('列目錄')],
+    })) {
+      for (const call of part.choices?.[0]?.delta?.tool_calls ?? []) seen.push(call.id);
+    }
+    expect(seen).toEqual([...WIRE_IDS, ...RAW_IDS.map(() => null)]);
+  });
+
+  it('沒給 id 的那一輪：請求裡呼叫那一側照原樣', () => {
+    const [ai, result] = toCompletionsMessages(
+      [
+        new AIMessage({
+          content: '',
+          tool_calls: [{ name: 'ls', args: {}, id: null as never }],
+        }),
+        new ToolMessage({ content: '好', tool_call_id: '' }),
+      ],
+      'fake',
+    ) as { tool_calls?: { id: unknown }[]; tool_call_id?: unknown }[];
+    expect(ai?.tool_calls?.[0]?.id).toBeNull();
+    expect(result?.tool_call_id).toBe('');
+  });
 });

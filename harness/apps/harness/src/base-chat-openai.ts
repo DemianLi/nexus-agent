@@ -716,6 +716,8 @@ export class BaseChatOpenAI
   /**
    * 打一次 SDK。`maxRetries` 交給 `this.caller`（建構時的 `maxRetries`／`onFailedAttempt`），其餘選項連同建構時的 client 設定原樣當成
    * SDK 的請求選項。
+   * 四條呼叫路徑的回應都從這裡出去，工具呼叫 id 在這裡換成字串（{@link stringifyToolCallIds}）。
+   *
    * @returns SDK 的回應；串流請求是可迭代的 chunk。
    */
   async completionWithRetry(
@@ -728,10 +730,13 @@ export class BaseChatOpenAI
       { maxRetries: maxRetries as number | undefined } as never,
       async () => {
         try {
-          return await this.#client().chat.completions.create(
+          const response: unknown = await this.#client().chat.completions.create(
             request as never,
             clientOptions as never,
           );
+          return request.stream === true
+            ? withStringToolCallIds(response as AsyncIterable<unknown>)
+            : stringifyToolCallIds(response);
         } catch (error) {
           throw wrapOpenAIClientError(error);
         }
@@ -753,6 +758,32 @@ export class BaseChatOpenAI
     if (this.client === undefined) this._getClientOptions();
     return this.client as OpenAI;
   }
+}
+
+/**
+ * 供應商回的工具呼叫 `id` 不是字串（數字、布林、物件、陣列）時，原地換成它的 JSON 文字，之後的日誌、歷史與送回去的請求都是字串。
+ * `null` 與沒給不動：那是「這一段沒有 id」，串流的後續 delta 就長這樣。
+ *
+ * @param response - 非串流回應或串流的一顆 chunk；形狀不符的部分略過。
+ * @returns 傳進來的同一個物件。
+ */
+function stringifyToolCallIds<T>(response: T): T {
+  const choices = (response as { choices?: unknown } | null | undefined)?.choices;
+  if (!Array.isArray(choices)) return response;
+  for (const choice of choices as { message?: unknown; delta?: unknown }[]) {
+    for (const part of [choice?.message, choice?.delta]) {
+      const calls = (part as { tool_calls?: unknown } | null | undefined)?.tool_calls;
+      if (!Array.isArray(calls)) continue;
+      for (const call of calls as ({ id?: unknown } | null)[]) {
+        if (call?.id != null && typeof call.id !== 'string') call.id = JSON.stringify(call.id);
+      }
+    }
+  }
+  return response;
+}
+
+async function* withStringToolCallIds<T>(source: AsyncIterable<T>): AsyncGenerator<T> {
+  for await (const data of source) yield stringifyToolCallIds(data);
 }
 
 interface CompletionUsage {
@@ -1282,11 +1313,18 @@ const DROPPED_BLOCK_TYPES = new Set([
 
 /**
  * LangChain 訊息換成 Chat Completions 的 `messages`（照 `convertMessagesToCompletionsMessageParams`）。
+ * 已存日誌推回來的呼叫 id 可能是數字、布林或 `null`，送出去一律是它的 JSON 文字（{@link withWireCallIds}）。
+ *
  * @param model - 模型 id；推理模型的 `system` 換成 `developer`。
  * @returns 請求本文的 `messages`。
  */
 export function toCompletionsMessages(messages: readonly BaseMessage[], model: string): unknown[] {
-  return messages.flatMap((message) => {
+  // `null` 只在這一串裡有工具結果的 id 是 `null` 時換，那是已存的日誌；供應商沒給 id 的那一輪，結果的 id 是 `''`
+  // （`native-loop/tool-node.ts`），呼叫那一側照原樣送。
+  const nullAnswered = messages.some(
+    (message) => ToolMessage.isInstance(message) && (message.tool_call_id as unknown) === null,
+  );
+  const params = messages.flatMap((message) => {
     if (
       'output_version' in message.response_metadata &&
       message.response_metadata['output_version'] === 'v1'
@@ -1321,7 +1359,7 @@ export function toCompletionsMessages(messages: readonly BaseMessage[], model: s
     else {
       if (message.additional_kwargs['tool_calls'] != null)
         param['tool_calls'] = message.additional_kwargs['tool_calls'];
-      if (ToolMessage.isInstance(message) && message.tool_call_id != null)
+      if (ToolMessage.isInstance(message) && message.tool_call_id !== undefined)
         param['tool_call_id'] = message.tool_call_id;
     }
     const audio = message.additional_kwargs['audio'];
@@ -1329,6 +1367,32 @@ export function toCompletionsMessages(messages: readonly BaseMessage[], model: s
       return [param, { role: 'assistant', audio: { id: (audio as { id: unknown }).id } }];
     return param;
   });
+  return params.map((param) => withWireCallIds(param as Record<string, unknown>, nullAnswered));
+}
+
+/**
+ * 一則請求訊息裡的呼叫 id（`tool_call_id` 與 `tool_calls[].id`）換成字串：數字與布林一律換成 JSON 文字，`null` 看 `includeNull`。
+ *
+ * @returns 有換的時候是新物件，不改傳進來的那一個（`tool_calls` 可能就是訊息上的 `additional_kwargs`）。
+ */
+function withWireCallIds(
+  param: Record<string, unknown>,
+  includeNull: boolean,
+): Record<string, unknown> {
+  const convert = (id: unknown): boolean =>
+    typeof id === 'number' || typeof id === 'boolean' || (includeNull && id === null);
+  const result = convert(param['tool_call_id'])
+    ? { ...param, tool_call_id: JSON.stringify(param['tool_call_id']) }
+    : param;
+  const calls = result['tool_calls'];
+  if (!Array.isArray(calls) || !calls.some((call: { id?: unknown }) => convert(call.id)))
+    return result;
+  return {
+    ...result,
+    tool_calls: calls.map((call: { id?: unknown }) =>
+      convert(call.id) ? { ...call, id: JSON.stringify(call.id) } : call,
+    ),
+  };
 }
 
 /** OpenRouter 的生圖回應把圖放在 `message.images`：有的話內容改成文字加圖片區塊。 */

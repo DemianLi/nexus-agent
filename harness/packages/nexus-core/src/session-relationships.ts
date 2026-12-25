@@ -103,7 +103,7 @@ export function createSessionRelationshipChecker(): SessionRelationshipChecker {
    */
   let turn = initialTurnFold();
   /**
-   * 記過 `tool/call`、還沒配到結果的 `callId`。**同一個 `callId` 記兩次不是違規**：被中斷的呼叫 resume 後會再記一顆（見 `session-log.ts`
+   * 記過 `tool/call`、還沒配到結果的 `callId`（存 {@link callKey}）。**同一個 `callId` 記兩次不是違規**：被中斷的呼叫 resume 後會再記一顆（見 `session-log.ts`
    * 的 `tool/call`），集合吃得下重複。沒有 `step/*` 事件可以當清空的邊界，而一顆沒配到的呼叫就是被中斷或跑到一半的那次，留著不會讓
    * 後面的檢查誤判，所以只在輪已收的 end-seed 與接手帶過來那一輪的 `turn/start` 清。
    */
@@ -307,7 +307,8 @@ export function createSessionRelationshipChecker(): SessionRelationshipChecker {
       }
       case 'tool/call': {
         const callId = field(event, 'callId');
-        if (typeof callId === 'string') pendingCalls.add(callId);
+        const key = callKey(callId);
+        if (key !== undefined) pendingCalls.add(key);
         break;
       }
       case 'tool/result': {
@@ -316,7 +317,8 @@ export function createSessionRelationshipChecker(): SessionRelationshipChecker {
         const error = field(event, 'error');
         const synthetic =
           field(event, 'isError') === true && isRecord(error) && error['code'] === TOOL_NOT_STARTED;
-        const paired = typeof callId === 'string' && pendingCalls.delete(callId);
+        const key = callKey(callId);
+        const paired = key !== undefined && pendingCalls.delete(key);
         if (!paired && !synthetic) {
           report(
             'tool-result-without-call',
@@ -347,6 +349,15 @@ export function createSessionRelationshipChecker(): SessionRelationshipChecker {
     return violations;
   };
   return { accept };
+}
+
+/**
+ * `tool/call` 與 `tool/result` 配對用的鍵：呼叫 id 的 JSON 文字，型別不同的 id（`1` 與 `"1"`、`null` 與 `"null"`）因此配不到彼此。
+ * 字串之外也收數字、布林與 `null`：寫方現在只寫字串，已存的日誌裡有這幾型。物件、陣列與沒有 id 回 `undefined`，不配對。
+ */
+function callKey(callId: unknown): string | undefined {
+  const comparable = callId === null || ['string', 'number', 'boolean'].includes(typeof callId);
+  return comparable ? JSON.stringify(callId) : undefined;
 }
 
 /** `event.data[key]`；`data` 不是物件就是 `undefined`。 */

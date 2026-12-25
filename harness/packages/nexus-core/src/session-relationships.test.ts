@@ -90,13 +90,40 @@ describe('形狀不對的 data 不拋（讀盤只驗過信封）', () => {
     }
   });
 
-  it('callId 不是字串的 tool/result 配不到，報 tool-result-without-call', () => {
+  const rules = (call: unknown, result: unknown) =>
+    violationsOf([
+      { type: 'tool/call', data: { callId: call } },
+      { type: 'tool/result', data: { callId: result, isError: false } },
+    ]).map((v) => v.rule);
+
+  it.each(['c', '', 3, false, null])('callId 是 %j：呼叫與結果配得起來', (id) => {
+    expect(rules(id, id)).toEqual([]);
+  });
+
+  it.each([
+    [1, '1'],
+    ['1', 1],
+    [true, 'true'],
+    [null, 'null'],
+    [0, null],
+    [0, false],
+  ])('%j 的呼叫配不到 %j 的結果', (call, result) => {
+    expect(rules(call, result)).toEqual(['tool-result-without-call']);
+  });
+
+  it('同一份日誌裡的 1 與 "1" 各配各的', () => {
     expect(
       violationsOf([
-        { type: 'tool/call', data: { callId: 3 } },
-        { type: 'tool/result', data: { callId: 3, isError: false } },
-      ]).map((v) => v.rule),
-    ).toEqual(['tool-result-without-call']);
+        { type: 'tool/call', data: { callId: 1 } },
+        { type: 'tool/call', data: { callId: '1' } },
+        { type: 'tool/result', data: { callId: 1, isError: false } },
+        { type: 'tool/result', data: { callId: '1', isError: false } },
+      ]),
+    ).toEqual([]);
+  });
+
+  it.each([[{ a: 1 }], [[1]], [undefined]])('callId 是 %j：不配對', (id) => {
+    expect(rules(id, id)).toEqual(['tool-result-without-call']);
   });
 
   it('modelCall 不是數字報 model-call-unknown', () => {
