@@ -24,7 +24,10 @@ import {
 } from './observation.js';
 import { EventBus } from './events.js';
 import { TOOL_ERROR_PREFIX, toolErrorOf, toolRefusal } from './tool-events.js';
-import { createToolExecuteMiddleware } from './tool-pipeline.js';
+import { createToolExecuteMiddleware, TOOL_EXECUTE_MIDDLEWARE_NAME } from './tool-pipeline.js';
+import { fakePlugin } from './fixtures.js';
+import { foldRegistry } from './fold.js';
+import { loadPlugins } from './load.js';
 import type { PipelineResult } from './tool-pipeline.js';
 
 /** 正式組裝裡策略住的位置：`tools/execute` 的內層。 */
@@ -389,6 +392,71 @@ describe('同一個檔的不同寫法是同一個檔（#1563 N0333）', () => {
     const { backend } = resolvingBackend(new Map());
     expect(observationKey(backend, '../x')).not.toBe(observationKey(backend, '/x'));
     expect(observationKey(backend, 'a/../x')).not.toBe(observationKey(backend, '/x'));
+  });
+});
+
+describe('路由前綴清單（#1910、#1912）', () => {
+  /** 讀 `first`，再 edit `second`，回第二次的錯誤碼。 */
+  async function readThenEdit(
+    wrap: ReturnType<typeof wrapperOf>,
+    first: string,
+    second: string,
+  ): Promise<string | undefined> {
+    const { handler } = probe();
+    await wrap(requestFor(OBSERVED_READ_TOOL, first), handler);
+    const result = (await wrap(requestFor(OBSERVED_EDIT_TOOL, second), handler)) as ToolMessage;
+    return toolErrorOf(result)?.code;
+  }
+
+  function routed() {
+    const route = resolvingBackend(new Map([['/x.txt', '路由那份']]));
+    const workspace = resolvingBackend(new Map([['/x.txt', '工作區那份']]));
+    const backend = new CompositeBackend(workspace.backend, {
+      '/p/': route.backend,
+    }) as unknown as AnyBackendProtocol;
+    return wrapperOf(createObservationPolicy(backend));
+  }
+
+  it('同一條路由裡 `/p/x.txt` 與 `/p//./x.txt` 是同一個檔', async () => {
+    expect(await readThenEdit(routed(), '/p/x.txt', '/p//./x.txt')).toBeUndefined();
+  });
+
+  it('路由根目錄的 `/p` 與 `/p/` 是同一把鍵；根目錄的 `/` 不會被去成空字串', () => {
+    const { backend } = resolvingBackend(new Map());
+    expect(observationKey(backend, '/p', ['/p'])).toBe(observationKey(backend, '/p/', ['/p']));
+    expect(observationKey(backend, '/')).toBe('\0/');
+  });
+
+  /**
+   * 組裝點沒提供 `fs` 把手時，fold 照保留前綴交清單。`/stash/` 放在第三層，backend 那兩層看不到它。
+   */
+  it('沒有 `fs` 把手：fold 交保留前綴，第三層路由的同名檔分得開', async () => {
+    const ws = resolvingBackend(new Map([['/stash/x.txt', '工作區那份']]));
+    const stash = resolvingBackend(new Map([['/x.txt', '暫存那份']]));
+    const history = resolvingBackend(new Map());
+    const nested = new CompositeBackend(
+      new CompositeBackend(ws.backend, {
+        '/stash/': stash.backend,
+      }) as unknown as AnyBackendProtocol,
+      { '/history/': history.backend },
+    ) as unknown as AnyBackendProtocol;
+    const { registry } = await loadPlugins([
+      fakePlugin('mount', (r) => void r.backend.mount('/mounted/', history.backend)),
+    ]);
+    const params = foldRegistry(registry, {
+      summarization: false,
+      repeatReminder: false,
+      observationPolicy: true,
+      defaultBackend: nested,
+      reservedBackendPrefixes: ['/stash', '/history'],
+    });
+    const execute = params.middleware.find(
+      (middleware) => middleware.name === TOOL_EXECUTE_MIDDLEWARE_NAME,
+    );
+
+    expect(await readThenEdit(wrapperOf(execute), '/stash/x.txt', 'stash/x.txt')).toBe(
+      'FS_NOT_OBSERVED',
+    );
   });
 });
 
