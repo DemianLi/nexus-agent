@@ -3500,6 +3500,12 @@ single 與沒開 `composition` 的 per-thread 下也可以 `insert` 另一列 `@
   `content_filter`）當成失敗（`UNKNOWN`、不重打，訊息指名原字串）。**內網自架的端點（vLLM 之類）若串流不送 `finish_reason`**，
   那一筆型錄寫 `compat: { supportsFinishReason: false }`，兩項檢查都關掉，行為同沒有這一層；不寫就是 `true`。症狀是每一輪都以
   `TRANSPORT` 失敗、端點收到的請求數是 `1 + maxRetries`。只有推理、沒有 `finish_reason` 就斷掉的串流，從今天的靜靜結束變成 `TRANSPORT` 重打。
+- **串流重複守衛**（[#2704](https://github.com/DemianLi/nexus-agent/issues/2704)）：正文或推理裡同一個字母類字元（Unicode `\p{L}`，含中日韓文字）
+  連續 256 次（以 code point 計、跨事件累計），就中斷那次請求。換了字元，或出現空白、標點、符號、數字、emoji 就重新數；正文與推理
+  各數各的（推理讀 `reasoning_content`，沒有才讀 `reasoning`）；工具呼叫的參數不看。中斷後當成 `TRANSPORT`，照 `retryPolicy` 整次重打
+  （網頁顯示「連線失敗，N 秒後重試」）；預算用完，這一輪失敗，訊息指出重複的那個字。沒有設定可以關，`supportsFinishReason: false`
+  的型錄條目也照樣受管。**不受管的是非串流請求**（標題、每輪標籤、`langgraph` 的一次性 CLI）。抓不到兩個字以上的循環。使用者真的要
+  256 個以上同樣的字，或很長的一串同一個 base64 字母（192 個以上零位元組編碼後的 `AAAA…`），也會被擋。
 - **推理等級怎麼送，寫在型錄那一筆**（[#650](https://github.com/DemianLi/nexus-agent/issues/650)、[#3796](https://github.com/DemianLi/nexus-agent/issues/3796)）：
   `compat.chatTemplateKwargs` 的值認兩個佔位符：`{ $var: thinking.enabled }` 在 `off` 解成 `false`、其他等級解成 `true`；
   `{ $var: thinking.effort }` 解成那一級在 `reasoningEfforts` 裡的值（`off` 的值是 `null` 時那一格不送）。宣告了 `off`、`default` 以外的等級，

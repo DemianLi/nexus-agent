@@ -380,6 +380,15 @@ export const INBAND_WATCH_MAX_CHARS = 1_048_576;
 /** SSE 的事件邊界。`\r\n\r\n` 不含 `\n\n`，所以兩個都要認。 */
 const SSE_EVENT_BOUNDARY = /\r\n\r\n|\n\n/;
 
+/** 一則 SSE 事件的 `data` 內容（多行以換行接起來）。 */
+function sseDataOf(event: string): string {
+  return event
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith('data:'))
+    .map((line) => line.slice(5).trim())
+    .join('\n');
+}
+
 /**
  * 第一則串流事件其實是個錯誤物件嗎。
  *
@@ -753,6 +762,162 @@ export function withStreamIdleTimeout(
   };
 }
 
+/** 同一個字母類字元連續出現這麼多次，就當模型陷在重複裡。 */
+export const STREAM_REPETITION_LIMIT = 256;
+
+/** 模型的串流一直重複同一個字。名字刻意不是 `AbortError`，理由同 {@link StreamIdleTimeoutError}。 */
+export class StreamRepetitionError extends Error {
+  override readonly name = 'StreamRepetitionError';
+
+  /** @param character - 重複的那個字。 */
+  constructor(readonly character: string) {
+    super(
+      `模型一直重複同一個字「${character}」（連續 ${STREAM_REPETITION_LIMIT} 次），這次回應已中斷。`,
+    );
+  }
+}
+
+const LETTER = /\p{L}/u;
+
+/** 一個通道（正文或推理）的重複計數器：回傳撞到門檻的那個字。 */
+function repetitionCounter(): (text: string) => string | undefined {
+  let last = '';
+  let count = 0;
+  return (text) => {
+    // `for...of` 以 code point 走，增補平面的字算一個。
+    for (const character of text) {
+      if (character === last) count += 1;
+      else {
+        last = LETTER.test(character) ? character : '';
+        count = last === '' ? 0 : 1;
+      }
+      if (count >= STREAM_REPETITION_LIMIT) return character;
+    }
+    return undefined;
+  };
+}
+
+/**
+ * 串流重複守衛：正文或推理裡同一個字母類字元（`\p{L}`，含中日韓文字）連續 {@link STREAM_REPETITION_LIMIT} 個 code point，
+ * 就取消上游串流、拋 {@link StreamRepetitionError}。小模型掉進單字元的退化重複時，不攔就一路吐到輸出上限。
+ *
+ * 跨事件累計；換了字元或出現非 `\p{L}` 的字元（空白、標點、符號、數字、emoji）就重新數。正文讀 `delta.content`，推理讀
+ * `delta.reasoning_content`、沒有才讀 `delta.reasoning`，兩邊各數各的；工具呼叫的參數不看。
+ *
+ * 位元組原樣往下交。撞到門檻的事件之前、同一段裡的完整事件先交下去，錯誤留到下一次讀（同 {@link withStreamCompletionCheck}）。
+ * 回報與重打是 {@link withStreamIdleTimeout} 那一層的事：它看到讀上游失敗就標成斷線、回報 `TRANSPORT`。
+ * 單一事件超過 {@link INBAND_WATCH_MAX_CHARS} 個位元組就放棄監看這條串流。
+ *
+ * @param baseFetch - 底層的 fetch。產品路徑是 {@link withInbandStreamErrors}；測試換掉它。
+ * @returns 一個 fetch：非 SSE、非 2xx、沒有 body 的回應原樣放行，其餘把 body 包上守衛。
+ */
+export function withStreamRepetitionGuard(baseFetch: typeof fetch = fetch): typeof fetch {
+  return async (input, init) => {
+    const response = await baseFetch(input, init);
+    const contentType = response.headers.get('content-type') ?? '';
+    if (!response.ok || response.body === null || !contentType.includes('text/event-stream')) {
+      return response;
+    }
+
+    // 當場鎖住 reader，理由同 withInbandStreamErrors。
+    const reader = response.body.getReader();
+    // 還沒收尾的那一則事件的位元組；只留給檢查用，交下去的永遠是上游原來的位元組。
+    let pending: Buffer = Buffer.alloc(0);
+    let watching = true;
+    let deferred: StreamRepetitionError | undefined;
+    const countContent = repetitionCounter();
+    const countReasoning = repetitionCounter();
+
+    /** 一則完整事件：撞到門檻回傳錯誤。 */
+    const inspect = (event: string): StreamRepetitionError | undefined => {
+      const data = sseDataOf(event);
+      if (!data.includes('"delta"')) return undefined;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(data);
+      } catch {
+        return undefined;
+      }
+      const delta = (parsed as { choices?: { delta?: Record<string, unknown> }[] } | null)
+        ?.choices?.[0]?.delta;
+      if (typeof delta !== 'object' || delta === null) return undefined;
+      const { content, reasoning_content: reasoningContent, reasoning } = delta;
+      const thought =
+        typeof reasoningContent === 'string' && reasoningContent !== ''
+          ? reasoningContent
+          : reasoning;
+      const repeated =
+        (typeof thought === 'string' ? countReasoning(thought) : undefined) ??
+        (typeof content === 'string' ? countContent(content) : undefined);
+      return repeated === undefined ? undefined : new StreamRepetitionError(repeated);
+    };
+
+    const guarded = new ReadableStream<Uint8Array>(
+      {
+        async pull(controller) {
+          if (deferred !== undefined) {
+            controller.error(deferred);
+            return;
+          }
+          let next: Awaited<ReturnType<typeof reader.read>>;
+          try {
+            next = await reader.read();
+          } catch (error: unknown) {
+            controller.error(error);
+            return;
+          }
+          if (next.done) {
+            controller.close();
+            return;
+          }
+          if (!watching) {
+            controller.enqueue(next.value);
+            return;
+          }
+          const combined = Buffer.concat([pending, next.value]);
+          // latin1 一個字元一個位元組，字串索引就是位元組偏移。
+          const text = combined.toString('latin1');
+          let start = 0;
+          for (let boundary = SSE_EVENT_BOUNDARY.exec(text); boundary !== null;) {
+            const end = start + boundary.index;
+            const failure = inspect(combined.toString('utf8', start, end));
+            if (failure !== undefined) {
+              void reader.cancel(failure).catch(() => {});
+              // 這一段裡屬於前面完整事件的位元組（扣掉上一段已經交過的）。
+              const before = start - pending.length;
+              if (before <= 0) {
+                controller.error(failure);
+              } else {
+                deferred = failure;
+                controller.enqueue(next.value.subarray(0, before));
+              }
+              return;
+            }
+            start = end + boundary[0].length;
+            boundary = SSE_EVENT_BOUNDARY.exec(text.slice(start));
+          }
+          pending = combined.subarray(start);
+          if (pending.length > INBAND_WATCH_MAX_CHARS) {
+            watching = false;
+            pending = Buffer.alloc(0);
+          }
+          controller.enqueue(next.value);
+        },
+        cancel(reason) {
+          return reader.cancel(reason);
+        },
+        // 水位 0：有人讀才 pull，理由見 {@link withStreamIdleTimeout} 同一處的註解。
+      },
+      { highWaterMark: 0 },
+    );
+    return new Response(guarded, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    });
+  };
+}
+
 /**
  * 模型的回應串流在**收到結束原因（`finish_reason`）之前**就結束了。
  *
@@ -860,11 +1025,7 @@ export function withStreamCompletionCheck(baseFetch: typeof fetch = fetch): type
 
     /** 一則完整事件：回傳要不要把串流弄成錯誤。 */
     const inspect = (event: string): Error | undefined => {
-      const data = event
-        .split(/\r?\n/)
-        .filter((line) => line.startsWith('data:'))
-        .map((line) => line.slice(5).trim())
-        .join('\n');
+      const data = sseDataOf(event);
       if (data === '[DONE]') {
         return finished || sawError ? undefined : new StreamEndedWithoutFinishError('done');
       }
@@ -1478,10 +1639,11 @@ export function createLiveModel(
 
   const fields: GuardedChatOpenAIFields = {
     model: config.modelId,
-    // `fetch` 疊三層（再加最內層貼著底層 fetch 的串流用量回報，只旁讀不改位元組；夾在中間外層的完成檢查；
+    // `fetch` 疊四層（再加最內層貼著底層 fetch 的串流用量回報，只旁讀不改位元組；夾在中間外層的完成檢查；
     // 與最外面一層的 `User-Agent`，只改請求標頭）：最內層是
     // 送出前換 body 的三格（{@link withShippedRequestBody}，夾具共用）——換掉空的助手內容、補上空的工具結果與拿掉助手訊息的 `name`，
-    // 中間把串流內回報的錯誤翻成 HTTP 錯誤回應（才進得了重試射程），外層是第一則事件之後的閒置逾時。
+    // 往外一層把串流內回報的錯誤翻成 HTTP 錯誤回應（才進得了重試射程），再往外攔單字元重複（{@link withStreamRepetitionGuard}），
+    // 外層是第一則事件之後的閒置逾時。
     // 外層收到的是中間那層嗅完第一則事件的那份回應。
     configuration: {
       baseURL: config.baseUrl,
@@ -1501,7 +1663,9 @@ export function createLiveModel(
           (entry.compat?.supportsFinishReason === false
             ? (fetcher: typeof fetch) => fetcher
             : withStreamCompletionCheck)(
-            withInbandStreamErrors(withShippedRequestBody(withStreamUsageReport())),
+            withStreamRepetitionGuard(
+              withInbandStreamErrors(withShippedRequestBody(withStreamUsageReport())),
+            ),
           ),
         ),
       ),
