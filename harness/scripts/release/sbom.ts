@@ -10,7 +10,9 @@
  *
  * 兩種列閉包的方法刻意分開（#1545 驗收 6）：
  * - 產生用 {@link walkClosure}：從產物根沿 `dependencies`／`optionalDependencies`／`peerDependencies` 走相依圖，另外加上
- *   只寫在 `peerDependenciesMeta` 的選用 peer（[#2033](https://github.com/DemianLi/nexus-agent/issues/2033)）。
+ *   只寫在 `peerDependenciesMeta` 的選用 peer（[#2033](https://github.com/DemianLi/nexus-agent/issues/2033)），與 pnpm
+ *   自己補、只記在閉包 lockfile `packages:` 的 `peerDependencies` 的 peer（`debug` 的 `supports-color`，
+ *   [#4435](https://github.com/DemianLi/nexus-agent/issues/4435)）。
  * - 核對用 {@link listInstalledPackages}：直接列 `node_modules/.pnpm` 底下實際裝了的套件目錄。
  *
  * 產生那一支漏了哪一段（例如拿掉 `optionalDependencies`，平台二進位套件就會漏），核對那一支照樣列得到，`sbomProblems` 就會紅。
@@ -89,13 +91,28 @@ function readManifest(directory: string): Manifest {
   return JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')) as Manifest;
 }
 
+/** 閉包 lockfile 的 `packages:` 裡每一顆的 `peerDependencies` 名字，鍵是 `name@version`。 */
+function lockfilePeers(text: string): Map<string, string[]> {
+  const document = parseLockfile(text) as {
+    packages?: Record<string, { peerDependencies?: Record<string, unknown> }>;
+  } | null;
+  return new Map(
+    Object.entries(document?.packages ?? {}).map(([key, value]) => [
+      key,
+      Object.keys(value.peerDependencies ?? {}),
+    ]),
+  );
+}
+
 /**
  * 產生用：從產物根沿相依圖走，回閉包裡每一顆（含根）。缺席的相依略過；缺不缺由 `walkInstalledGraph` 管。
  *
  * @param root - 產物根。
+ * @param lockfile - 閉包 lockfile 的原文：pnpm 補的 peer 不在 manifest 裡，從這裡讀。
  * @returns 依走到的順序，同一個目錄只回一次。
  */
-export function walkClosure(root: string): ClosurePackage[] {
+export function walkClosure(root: string, lockfile: string): ClosurePackage[] {
+  const addedPeers = lockfilePeers(lockfile);
   const seen = new Set<string>();
   const packages: ClosurePackage[] = [];
   const queue = [root];
@@ -105,11 +122,13 @@ export function walkClosure(root: string): ClosurePackage[] {
     seen.add(canonical);
     const manifest = readManifest(canonical);
     packages.push({ name: manifest.name, version: manifest.version, license: manifest.license });
-    for (const section of GRAPH_SECTIONS) {
-      for (const name of Object.keys(manifest[section] ?? {})) {
-        const dependency = installedPackage(canonical, name);
-        if (dependency !== undefined) queue.push(dependency);
-      }
+    const names = [
+      ...GRAPH_SECTIONS.flatMap((section) => Object.keys(manifest[section] ?? {})),
+      ...(addedPeers.get(`${manifest.name}@${manifest.version}`) ?? []),
+    ];
+    for (const name of names) {
+      const dependency = installedPackage(canonical, name);
+      if (dependency !== undefined) queue.push(dependency);
     }
   }
   return packages;
@@ -419,12 +438,11 @@ export function buildSbom(
     rustChannel?: string;
   } = {},
 ): CycloneDxBom {
-  const integrities = lockfileIntegrities(
-    options.lockfile ?? readFileSync(join(root, CLOSURE_LOCKFILE), 'utf8'),
-  );
+  const lockfile = options.lockfile ?? readFileSync(join(root, CLOSURE_LOCKFILE), 'utf8');
+  const integrities = lockfileIntegrities(lockfile);
   const firstPartyLicense =
     options.firstPartyLicense ?? repoLicense(readFileSync(join(ROOT, 'LICENSE'), 'utf8'));
-  const [rootPackage, ...rest] = walkClosure(root);
+  const [rootPackage, ...rest] = walkClosure(root, lockfile);
   if (rootPackage === undefined) throw new Error('SBOM：產物根讀不到 package.json');
   // 同一個 name@version 可能裝成幾個 peer 變體目錄（`walkClosure` 依目錄回）：purl 與 integrity 都一樣，只收一份，
   // `bom-ref`（＝purl）才唯一。

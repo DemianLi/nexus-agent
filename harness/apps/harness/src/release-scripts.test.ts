@@ -1065,7 +1065,7 @@ describe('SBOM（#1545 步驟 4、驗收 6）', () => {
       }),
     );
     // 前提：依目錄走，a@1.0.0 真的走到兩次。
-    expect(walkClosure(root).filter((pkg) => pkg.name === 'a')).toHaveLength(2);
+    expect(walkClosure(root, lockfile).filter((pkg) => pkg.name === 'a')).toHaveLength(2);
 
     const bom = buildSbom(root, {
       firstPartyLicense: 'MIT',
