@@ -362,9 +362,9 @@ describe('spanRows：四桶（#724）', () => {
     it('口徑：有這一格時講合計可以大於各格相加；沒有時保留少算說明', () => {
       const note = (rows: ReturnType<typeof spanRows>) =>
         caliberOf(rows.find(([, label]) => label === '合計')![0]);
-      expect(note(spanRows(buckets(mixed)))).toContain('可以大於畫面各格相加');
+      expect(note(spanRows(buckets(mixed)))).toContain('可以大於上面各格相加');
       expect(note(spanRows(buckets({ ...mixed, totalTokens: undefined })))).toContain('仍會少算');
-      expect(caliberOf('subagentTokens')).toContain('沒送完整合計');
+      expect(caliberOf('subagentTokens')).toContain('伺服器版本較舊');
     });
 
     it('含子代理的總數：逐份用完整合計，不因快取桶沒記算下限', () => {

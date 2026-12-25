@@ -93,7 +93,7 @@ export const DERIVED_CALIBER: Readonly<Record<string, string>> = {
   cacheHitRate:
     '快取讀 ÷（未快取＋快取讀＋快取寫），這一段加起來算，不是各次呼叫比例的平均；有一個快取桶沒記就寫「沒記」，不寫 0%。',
   subagentTokens:
-    '主對話加上每個列得出來的子代理的 token 加總；有子代理還沒有數字、更早派出的子代理沒有逐個列出、或有呼叫沒報用量時是下限；舊 server 沒送完整合計的，快取桶沒記時也是下限。',
+    '主對話加上每個列得出來的子代理的 token 加總；有子代理還沒有數字、更早派出的子代理沒有逐個列出、或有呼叫沒報用量時是下限；伺服器版本較舊時，快取沒記也會標下限。',
   foregroundSubagentTime:
     '前景子代理跑的時間已經在派它的那顆工具的耗時裡，不要和主對話的時間相加。',
 };
@@ -403,7 +403,8 @@ export function tokensWithSubagents(
   const totalOf = (span: TokenMeterSpan): number => span.totalTokens ?? usageBuckets(span).total;
   const countable = (span: TokenMeterSpan): boolean => {
     if (span.unknownSteps > 0) return false;
-    if (span.totalTokens !== undefined) return true;
+    // 子代理一開輪投影就到了：一次呼叫都還沒結束時是全 0，算還沒有數字。
+    if (span.totalTokens !== undefined) return span.steps > 0;
     const buckets = usageBuckets(span);
     return buckets.cacheInInput || cacheKnown(buckets);
   };
