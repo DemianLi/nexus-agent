@@ -9,7 +9,7 @@
  * 整份對話史、也改得動它：歷史是基礎建設，不是 agent 的工作區。
  */
 
-import { appendFile, readdir, readFile, mkdir, stat } from 'node:fs/promises';
+import { appendFile, readdir, readFile, mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -486,19 +486,29 @@ describe('--resume 碰到不認得的事件種類', () => {
     const runDir = await onlyRunDir(root);
     const seq = await plantFutureEvent(runDir, { ignorable: true });
     const planted = (await eventLinesOf(cliLog(runDir)))[seq];
+    // 換成上一版寫的樣子：header 行的版號與檔名一起換，這一版的世代檔拿掉（留著的話續接挑中的是它）。
+    const older = SESSION_LOG_FORMAT_VERSION - 1;
+    const [headerLine, ...rest] = (await readFile(cliLog(runDir), 'utf8')).split('\n');
+    const header = JSON.parse(headerLine!) as Record<string, unknown>;
+    await writeFile(
+      join(sessionPathsIn(runDir, 'cli').sessionDirectory, generationLogFilename(older)),
+      [JSON.stringify({ ...header, version: older }), ...rest].join('\n'),
+    );
+    await rm(cliLog(runDir));
+    expect((await sessionHeaderOf(runDir, 'cli')).storedFormatVersion).toBe(older);
 
     const printed = await runOnce(['--resume', runDir, '第二次。']);
     expect(printed).toContain('第二次。');
+    // 續接蓋成這一版（沒升版的詞彙成長也一樣：header 描述的是「現在這個 runtime 讀得懂的最新號」）。
+    // 比磁碟上的版號：經接縫讀出來的 `header.version` 永遠是這一版。
+    expect((await sessionHeaderOf(runDir, 'cli')).storedFormatVersion).toBe(
+      SESSION_LOG_FORMAT_VERSION,
+    );
 
     const lines = await eventLinesOf(cliLog(runDir));
     expect(lines[seq]).toBe(planted);
     const events = lines.map((line) => JSON.parse(line) as SessionEvent);
     expect(events.map((event) => event.seq)).toEqual(events.map((_, index) => index));
     expect(events.length).toBeGreaterThan(seq + 1);
-    // 續接蓋成這一版（沒升版的詞彙成長也一樣：header 描述的是「現在這個 runtime 讀得懂的最新號」）。
-    // 比磁碟上的版號：經接縫讀出來的 `header.version` 永遠是這一版。
-    expect((await sessionHeaderOf(runDir, 'cli')).storedFormatVersion).toBe(
-      SESSION_LOG_FORMAT_VERSION,
-    );
   });
 });
