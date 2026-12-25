@@ -89,12 +89,15 @@ async function start(options: {
   readonly git: boolean;
   readonly rootTurns: readonly ScriptedTurn[];
   readonly workerTurns: readonly ScriptedTurn[];
+  /** 第二個子代理（`subagent_type: 'other'`）的腳本。 */
+  readonly otherTurns?: readonly ScriptedTurn[];
+  readonly finishOrder?: readonly ('end' | 'otherEnd')[];
 }) {
   const root = tempDir('nexus-changes-bg-');
   for (const [name, content] of Object.entries(FILES)) await writeFile(join(root, name), content);
   if (options.git) gitInit(root);
 
-  const gates = { begin: newGate(), end: newGate() };
+  const gates = { begin: newGate(), end: newGate(), other: newGate(), otherEnd: newGate() };
   let sessions: SessionRegistry | undefined;
   const events = (kind: 'root' | 'subagent'): readonly SessionEvent[] =>
     sessions
@@ -106,12 +109,17 @@ async function start(options: {
     plugin: {
       name: 'worker-host',
       apply(registry) {
-        registry.subagents.register({
-          name: 'worker',
-          description: '幹活的。',
-          model: new ScriptedChatModel({ turns: options.workerTurns }) as never,
-        });
-        for (const name of ['begin', 'end'] as const) {
+        for (const [name, turns] of [
+          ['worker', options.workerTurns],
+          ['other', options.otherTurns ?? []],
+        ] as const) {
+          registry.subagents.register({
+            name,
+            description: '幹活的。',
+            model: new ScriptedChatModel({ turns }) as never,
+          });
+        }
+        for (const name of ['begin', 'end', 'other', 'otherEnd'] as const) {
           registry.tools.register(
             tool(
               async (_input, config) => {
@@ -128,13 +136,20 @@ async function start(options: {
             ),
           );
         }
-        // root 用：放行子代理，等它收完、通知排進這一輪的插話佇列。
+        // root 用：放行子代理，等它收完、通知排進這一輪的插話佇列。有兩個子代理時照 `finishOrder` 一個收完再放下一個。
         registry.tools.register(
           tool(
             async () => {
-              gates.end.open();
-              await until(() => events('subagent').some((event) => event.type === 'turn/end'));
-              await new Promise((resolve) => setTimeout(resolve, 100));
+              const done = () => events('subagent').filter((event) => event.type === 'turn/end');
+              const order =
+                options.otherTurns === undefined
+                  ? [gates.end]
+                  : (options.finishOrder ?? ['end', 'otherEnd']).map((name) => gates[name]);
+              for (const [index, gate] of order.entries()) {
+                gate.open();
+                await until(() => done().length > index);
+                await new Promise((resolve) => setTimeout(resolve, 100));
+              }
               return '它做完了';
             },
             { name: 'finish_worker', description: '等子代理收工。', schema: z.object({}) },
@@ -182,8 +197,7 @@ async function start(options: {
     }
   })();
   defer(async () => {
-    gates.begin.open();
-    gates.end.open();
+    for (const gate of Object.values(gates)) gate.open();
     await handler.close();
     await draining.catch(() => undefined);
   });
@@ -216,9 +230,7 @@ async function start(options: {
     return (await get(`${changesSummaryPath(THREAD_ID)}?seq=${String(seq)}`)) as never;
   };
   const diffOfTurn = (turn: number, index: number) =>
-    get(
-      `${changesDiffPath(THREAD_ID)}?seq=${String(changesOfTurn(turn))}&index=${String(index)}`,
-    );
+    get(`${changesDiffPath(THREAD_ID)}?seq=${String(changesOfTurn(turn))}&index=${String(index)}`);
 
   return {
     root,
@@ -280,12 +292,7 @@ describe.each([
         { content: '好。' },
         { content: '知道了。' },
       ],
-      workerTurns: [
-        call('gate_begin', {}),
-        ...EDITS,
-        call('gate_end', {}),
-        { content: '做完。' },
-      ],
+      workerTurns: [call('gate_begin', {}), ...EDITS, call('gate_end', {}), { content: '做完。' }],
     });
     await run.say('派人改');
     await run.ended(1);
@@ -331,6 +338,164 @@ describe.each([
     expect(await run.summaryOfTurn(1)).toMatchObject({
       files: [{ path: 'new.md', added: 1 }],
       total: 1,
+    });
+  });
+
+  it('結算那一輪失敗、一個工具都沒叫：改動照樣記在那一輪', async () => {
+    const run = await start({
+      git,
+      // 腳本只夠派出那一輪，結算那一輪的模型呼叫會拋。
+      rootTurns: [DELEGATE, { content: '派出去了。' }],
+      workerTurns: [
+        call('gate_begin', {}),
+        call('write_file', { file_path: '/new.md', content: 'hi\n' }),
+        { content: '做完。' },
+      ],
+    });
+    await run.say('派人改');
+    await run.ended(1);
+    run.gates.begin.open();
+    await until(() => run.changesOfTurn(1) !== undefined);
+
+    expect(run.events('root').some((event) => event.type === 'turn/failed')).toBe(true);
+    expect(await run.summaryOfTurn(1)).toMatchObject({ files: [{ path: 'new.md' }], total: 1 });
+  });
+
+  it('派出那一輪 root 自己寫過的檔，背景之後又改：起點是背景改它之前的內容', async () => {
+    const run = await start({
+      git,
+      rootTurns: [
+        call('write_file', { file_path: '/x.md', content: 'root\n' }),
+        DELEGATE,
+        { content: '派出去了。' },
+        { content: '收到。' },
+      ],
+      workerTurns: [
+        call('gate_begin', {}),
+        call('read_file', { file_path: '/x.md' }),
+        call('write_file', { file_path: '/x.md', content: 'worker\n' }),
+        { content: '做完。' },
+      ],
+    });
+    await run.say('派人改');
+    await run.ended(1);
+    run.gates.begin.open();
+    await run.ended(2);
+
+    expect(await run.summaryOfTurn(1)).toMatchObject({ files: [{ path: 'x.md' }], total: 1 });
+    expect(await run.diffOfTurn(1, 0)).toMatchObject({
+      before: true,
+      hunks: [{ lines: ['-root', '+worker'] }],
+    });
+  });
+
+  it('背景改完之後 root 又改同一個檔、通知才插進來：起點仍是背景改它之前', async () => {
+    const run = await start({
+      git,
+      rootTurns: [
+        DELEGATE,
+        { content: '派出去了。' },
+        call('read_file', { file_path: '/x.md' }),
+        call('write_file', { file_path: '/x.md', content: 'root\n' }),
+        call('finish_worker', {}),
+        { content: '好。' },
+        { content: '知道了。' },
+      ],
+      workerTurns: [
+        call('gate_begin', {}),
+        call('write_file', { file_path: '/x.md', content: 'worker\n' }),
+        call('gate_end', {}),
+        { content: '做完。' },
+      ],
+    });
+    await run.say('派人改');
+    await run.ended(1);
+    run.gates.begin.open();
+    await until(() => run.gates.end.reached);
+    await run.say('接著改');
+    await run.ended(2);
+
+    expect(await run.summaryOfTurn(1)).toMatchObject({ files: [{ path: 'x.md' }], total: 1 });
+    expect(await run.diffOfTurn(1, 0)).toMatchObject({
+      before: false,
+      hunks: [{ lines: ['+root'] }],
+    });
+  });
+
+  it('同一輪裡 root 先寫、背景後改、通知插進來：起點仍是這一輪開始時', async () => {
+    const run = await start({
+      git,
+      rootTurns: [
+        DELEGATE,
+        { content: '派出去了。' },
+        call('write_file', { file_path: '/y.md', content: 'root\n' }),
+        call('finish_worker', {}),
+        { content: '好。' },
+        { content: '知道了。' },
+      ],
+      workerTurns: [
+        call('gate_end', {}),
+        call('read_file', { file_path: '/y.md' }),
+        call('write_file', { file_path: '/y.md', content: 'worker\n' }),
+        { content: '做完。' },
+      ],
+    });
+    await run.say('派人改');
+    await run.ended(1);
+    await until(() => run.gates.end.reached);
+    await run.say('等它');
+    await run.ended(2);
+
+    expect(await run.summaryOfTurn(1)).toMatchObject({ files: [{ path: 'y.md' }], total: 1 });
+    expect(await run.diffOfTurn(1, 0)).toMatchObject({
+      before: false,
+      hunks: [{ lines: ['+worker'] }],
+    });
+  });
+
+  it.each([
+    ['先改的先結算', ['end', 'otherEnd']],
+    ['後改的先結算', ['otherEnd', 'end']],
+  ] as const)('兩個子代理先後改同一個檔、%s：起點是最早那一次之前', async (_order, finishOrder) => {
+    const run = await start({
+      git,
+      finishOrder,
+      rootTurns: [
+        DELEGATE,
+        call('subagent', { description: '再改', subagent_type: 'other' }),
+        { content: '派出去了。' },
+        call('finish_worker', {}),
+        { content: '好。' },
+        { content: '知道了。' },
+        { content: '知道了。' },
+      ],
+      workerTurns: [
+        call('gate_begin', {}),
+        call('write_file', { file_path: '/z.md', content: 'first\n' }),
+        call('gate_end', {}),
+        { content: '做完。' },
+      ],
+      otherTurns: [
+        call('gate_other', {}),
+        call('read_file', { file_path: '/z.md' }),
+        call('write_file', { file_path: '/z.md', content: 'second\n' }),
+        call('gate_otherEnd', {}),
+        { content: '做完。' },
+      ],
+    });
+    await run.say('派人改');
+    await run.ended(1);
+    run.gates.begin.open();
+    await until(() => run.gates.end.reached);
+    run.gates.other.open();
+    await until(() => run.gates.otherEnd.reached);
+    await run.say('等它們');
+    await run.ended(2);
+
+    expect(await run.summaryOfTurn(1)).toMatchObject({ files: [{ path: 'z.md' }], total: 1 });
+    expect(await run.diffOfTurn(1, 0)).toMatchObject({
+      before: false,
+      hunks: [{ lines: ['+second'] }],
     });
   });
 
