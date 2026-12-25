@@ -717,7 +717,10 @@ export async function smokeInstalledServe(
 ): Promise<string[]> {
   const problems: string[] = [];
   // `child` 是看守程式（verify 被 `SIGKILL` 時由它收 serve），結束碼與輸出是 serve 的；訊號送給 serve 自己的 pid。
-  const child = spawnServe([join(root, 'lib/serve.js'), '--port', '0', ...args], { cwd: work, env });
+  const child = spawnServe([join(root, 'lib/serve.js'), '--port', '0', ...args], {
+    cwd: work,
+    env,
+  });
   const served = servePid(child);
   let output = '';
   child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));

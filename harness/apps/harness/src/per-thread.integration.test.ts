@@ -657,9 +657,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
     const client = await clientOf(await running.loginUrl(1));
     expect(replies(await turn(client, 'thread-a', '你好'))).toEqual(['回覆。']);
     expect(replies(await turn(client, 'thread-b', '你好'))).toEqual(['回覆。']);
-    expect(await settled(running.pid, 'conversation-process', 2 + WARM)).toHaveLength(
-      2 + WARM,
-    );
+    expect(await settled(running.pid, 'conversation-process', 2 + WARM)).toHaveLength(2 + WARM);
   }, 180_000);
 
   it('列表讀前台的索引（#725）：日誌是對話行程寫的，講完、改名之後立刻列就看得到', async () => {
@@ -779,9 +777,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
       turn(client, 'thread-y', '你好'),
     ]);
     expect([replies(a), replies(b)]).toEqual([['回覆。'], ['回覆。']]);
-    expect(await settled(running.pid, 'conversation-process', 3 + WARM)).toHaveLength(
-      3 + WARM,
-    );
+    expect(await settled(running.pid, 'conversation-process', 3 + WARM)).toHaveLength(3 + WARM);
     await expect.poll(failed, { timeout: 10_000 }).toBe(1);
     expect(replies(await turn(client, 'thread-z', '你好'))).toEqual(['回覆。']);
     await new Promise((resolve) => setTimeout(resolve, 1_000));
@@ -2096,9 +2092,7 @@ describe.skipIf(SUPERVISOR === undefined)(
       await turn(client, 'thread-n', '剛才的暗號是什麼');
       // 新的一台、新的對話行程：前一台的行程都已經不在。
       expect(
-        childrenRunning(second.pid, 'conversation-process').some((pid) =>
-          before.includes(pid),
-        ),
+        childrenRunning(second.pid, 'conversation-process').some((pid) => before.includes(pid)),
       ).toBe(false);
       expect(requestFor(model, '剛才的暗號是什麼')).toEqual([
         expect.stringContaining('暗號是藍鯨'),

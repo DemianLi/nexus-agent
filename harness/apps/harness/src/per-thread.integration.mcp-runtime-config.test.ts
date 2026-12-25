@@ -100,18 +100,15 @@ async function start(
     );
   }
   const port = await freePort();
-  const child = spawnServe(
-    ['--import', TSX, SERVE, '--port', String(port), '--patch', patch],
-    {
-      cwd: dir,
-      env: {
-        PATH: process.env.PATH ?? '',
-        HOME: home,
-        NEXUS_AGENT_HOME: harnessHome,
-        ...SOURCE_PATHS,
-      },
+  const child = spawnServe(['--import', TSX, SERVE, '--port', String(port), '--patch', patch], {
+    cwd: dir,
+    env: {
+      PATH: process.env.PATH ?? '',
+      HOME: home,
+      NEXUS_AGENT_HOME: harnessHome,
+      ...SOURCE_PATHS,
     },
-  );
+  });
   children.push(child);
   let log = '';
   const origin = await new Promise<string>((resolve, reject) => {
@@ -148,7 +145,6 @@ const toolCalls = (fixture: HttpFixture): number =>
 
 const toolStatuses = (state: ConversationState): [string, string][] =>
   state.entries.filter((entry) => entry.kind === 'tool').map((entry) => [entry.name, entry.status]);
-
 
 interface Switched {
   readonly running: Running;

@@ -1,0 +1,133 @@
+/**
+ * lint 規則 `serve/spawn-through-leash`（`serve-spawn-lint.mjs`）：直接起 serve 的寫法紅、經看守程式的與列名的例外放行，
+ * 而且 repo 的 ESLint 設定裝著它。
+ */
+
+import { fileURLToPath } from 'node:url';
+
+import { ESLint, Linter } from 'eslint';
+import { describe, expect, it } from 'vitest';
+
+const { serveSpawnPlugin } = (await import(
+  new URL('./serve-spawn-lint.mjs', import.meta.url).href
+)) as { serveSpawnPlugin: ESLint.Plugin };
+
+const REPO = fileURLToPath(new URL('../../../../', import.meta.url));
+const RULE = 'serve/spawn-through-leash';
+
+const messages = (code: string, filename = `${REPO}harness/apps/harness/src/x.test.ts`) =>
+  new Linter({ cwd: REPO }).verify(
+    code,
+    [{ files: ['**/*.ts'], plugins: { serve: serveSpawnPlugin }, rules: { [RULE]: 'error' } }],
+    { filename },
+  );
+
+const SPAWN = "import { spawn } from 'node:child_process';\n";
+
+describe('紅：直接起 serve', () => {
+  it.each([
+    [
+      '入口經常數',
+      `${SPAWN}const entry = fileURLToPath(new URL('./serve.ts', import.meta.url));
+       spawn(process.execPath, ['--import', 'tsx', entry]);`,
+    ],
+    ['建置產物', `${SPAWN}spawn(process.execPath, [join(root, 'lib/serve.js'), '--port', '0']);`],
+    ['引數陣列是變數', `${SPAWN}const args = ['lib/serve.js', '--live'];\nspawn('node', args);`],
+    [
+      '展開引數陣列',
+      `${SPAWN}const args = ['src/serve.ts'];\nspawn('node', [...args, '--port', '0']);`,
+    ],
+    ['push 進引數', `${SPAWN}const args = [];\nargs.push('lib/serve.js');\nspawn('node', args);`],
+    ['事後指派', `${SPAWN}let entry;\nentry = 'lib/serve.js';\nspawn('node', [entry]);`],
+    [
+      'bin 名的符號連結',
+      `${SPAWN}const link = join(dir, 'nexus-serve');\nspawn(process.execPath, [link]);`,
+    ],
+    ['當指令跑', `${SPAWN}spawn('nexus-serve', ['--port', '0']);`],
+    [
+      '包著 serve 的測試用入口',
+      `${SPAWN}spawn('node', [join(src, 'serve-composition.fixture.ts')]);`,
+    ],
+    ['樣板字串', `${SPAWN}spawn('sh', ['-c', \`exec node \${root}/lib/serve.js --port 0\`]);`],
+    ['整行命令', "import { exec } from 'node:child_process';\nexec('node lib/serve.js --port 0');"],
+    [
+      'spawnSync',
+      "import { spawnSync } from 'child_process';\nspawnSync('node', ['lib/serve.js']);",
+    ],
+    [
+      '匯入改名',
+      "import { spawn as run } from 'node:child_process';\nrun('node', ['lib/serve.js']);",
+    ],
+    [
+      'namespace 匯入',
+      "import * as cp from 'node:child_process';\ncp.spawn('node', ['lib/serve.js']);",
+    ],
+    [
+      'promisify',
+      `import { execFile } from 'node:child_process';
+       const run = promisify(execFile);
+       run('node', ['lib/serve.js']);`,
+    ],
+  ])('%s', (_name, code) => {
+    expect(messages(code)).toEqual([expect.objectContaining({ ruleId: RULE })]);
+  });
+
+  it('列名的例外只認那一條路徑：別處同名的檔照紅', () => {
+    const code = `${SPAWN}spawn(process.execPath, [join(root, 'lib/serve.js')]);`;
+    expect(messages(code, `${REPO}harness/apps/harness/src/measure/docker-check.ts`)).toHaveLength(
+      1,
+    );
+  });
+});
+
+describe('放行', () => {
+  it.each([
+    [
+      '經看守程式',
+      `${SPAWN}const LEASH = fileURLToPath(new URL('./serve-leash.mjs', import.meta.url));
+       spawn(process.execPath, [LEASH, '--import', 'tsx', 'src/serve.ts']);`,
+    ],
+    [
+      'spawnServe',
+      "import { spawnServe } from './spawn-serve.js';\nspawnServe(['lib/serve.js'], { cwd, env });",
+    ],
+    ['起別的入口', `${SPAWN}spawn(process.execPath, ['src/account-cli.ts', 'add']);`],
+    [
+      '名字只是像',
+      `${SPAWN}spawn('node', ['serve.tsx', 'nexus-serve-shutdown-', 'e2e-serve.ts']);`,
+    ],
+    ['字串在第三個參數', `${SPAWN}spawn('node', ['x.js'], { env: { ENTRY: 'lib/serve.js' } });`],
+    ['同名的本地函式', "const spawn = (a, b) => b;\nspawn('node', ['lib/serve.js']);"],
+    ['別的模組的 spawn', "import { spawn } from './pool.js';\nspawn('node', ['lib/serve.js']);"],
+    [
+      '別的物件的方法',
+      `${SPAWN}import * as pool from './pool.js';\npool.spawn('lib/serve.js');\n/x/.exec('lib/serve.js');`,
+    ],
+  ])('%s', (_name, code) => {
+    expect(messages(code)).toEqual([]);
+  });
+
+  it('列名的例外：docker-check.ts', () => {
+    const code = `${SPAWN}spawn(process.execPath, [join(root, 'lib/serve.js')]);`;
+    expect(messages(code, `${REPO}harness/apps/harness/src/docker-check.ts`)).toEqual([]);
+  });
+});
+
+describe('repo 的 ESLint 設定裝著這條規則', () => {
+  it.each([
+    ['harness/apps/harness', 'src/x.test.ts'],
+    ['harness/packages/nexus-core', 'src/x.test.ts'],
+    ['web', 'e2e/x.ts'],
+    ['web', 'scripts/x.mjs'],
+  ])(
+    '%s 的 %s',
+    async (project, filePath) => {
+      const [result] = await new ESLint({ cwd: `${REPO}${project}` }).lintText(
+        `${SPAWN}spawn('node', ['lib/serve.js']);\n`,
+        { filePath },
+      );
+      expect(result!.messages.map((message) => message.ruleId)).toContain(RULE);
+    },
+    60_000,
+  );
+});
