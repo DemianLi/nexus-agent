@@ -232,7 +232,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
   沒寫的收下丟掉；用 zod 寫的插件用 `@nexus/tools` 的 `zodTool` 宣告（`schema` 與 `run(args, exec)`）：它經 `z.toJSONSchema(schema, { io: 'input' })` 產 `parameters`，`execute` 先 `safeParse`，驗不過回 `ok: false` 加 `z.prettifyError` 的輸出、不拋錯；預期中的拒絕用同一個套件的 `refusal(content, error?)`。**`parameters` 是 input 模式；送上線時，沒寫 `additionalProperties` 的物件補 `false`**，
   與遷移前的 zod 工具逐字相同。補的是**宿主**：轉接器在 `harness/packages/nexus-tool-adapter`（`@nexus/tool-adapter`），把 `NexusTool` 轉成 LangChain 工具，
   只有宿主 import 它，SDK 的 lint 擋插件原始碼 import；插件不碰 LangChain。主版號跳 major，宣告 `^1.x` 的消費者停在 PENDING，
-  樹上的消費者宣告 `^2.0.0`，goal（要 `deferContext`）與 ask-user（要 `interrupt`）宣告 `^2.1.0`（升級指南 [`tools-contract-2`](upgrade-guide/v0.6.0/tools-contract-2/guide.md)）。
+  樹上的消費者宣告 `^2.0.0`，goal（要 `deferContext`）宣告 `^2.1.0`，ask-user 宣告 `^2.13.0`（升級指南 [`tools-contract-2`](upgrade-guide/v0.6.0/tools-contract-2/guide.md)）。
   一致性套件多一格 `schema-json`。
   `2.2.0`（#2353）起 `NexusTool` 多一格選填的 `concludesTurn`：宣告「這顆工具可能在本體裡呼叫 `exec.concludeTurn()` 收這一輪」，轉接器把它轉成
   LangChain 工具的 `returnDirect`。`concludeTurn()` 只對宣告了的工具有效，宣告了也只有呼叫了才收（升級指南
@@ -291,6 +291,10 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
   - **一份向量**：`harness/native/sandbox-spawner/approval-vectors.json` 釘住規則、管道、政策與一次呼叫得出的決定與拒絕碼，以及兩邊都要整組不收的規則形狀（`invalid`）。TS（`harness/packages/nexus-core/src/gate-rules.test.ts`）與 Rust（`harness/native/sandbox-spawner/host/tests/approval.rs`）讀同一份；改語意要兩邊一起改。Rust 的判斷函式（`harness/native/sandbox-spawner/host/src/approval.rs`）只在組合模式的 native loop 接線：葉子把整條鏈交給組合行程、逐次問它（`harness/apps/harness/src/composition-approval.ts`）；其餘仍由 TS 判。鏈裡只要有一位函式閘門，整條留在葉子判。
   - **`gate(listener)` 是退路**：給寫不成資料的條件。規則是資料，組合模式的 native loop 交給 Rust 組合行程判；函式只能在對話行程判（組合模式下那就是葉子），葉子被攻破時答案不能當數。規則鏈也是葉子交出去的，所以葉子被攻破時同樣擋不住它不問就執行。
   - **組合模式**：授權名單與 `gate` 同一份；登記的規則一律改成 `tightenOnly: true`：後面的閘門照跑，取較嚴的，一樣嚴取後面的。
+- **工具接縫 2.13.0：驗證前改寫參數**（`@nexus/tools`，#2937）。`NexusTool` 多一格選填的 `repairArguments(args)`：宿主先呼叫它，回傳值照 `parameters` 驗，驗過的交給 `execute`。用的宣告 `^2.13.0`；不宣告的工具行為不變。
+  - **用途**：模型常寫錯而意圖清楚的格式。今天只有 `ask_user_question`（`questions` 寫成 JSON 字串、`options` 寫成字串陣列）。
+  - **只影響本體看到的**：送上線的 schema 不變；會話日誌、`tools/*` 事件與核准卡讀的仍是模型送出的原文。照參數判斷准不准的工具不要宣告，否則檢查看到的跟實際執行的不一樣。畫這顆工具參數的畫面要認同樣的寫法。
+  - 要是純函式、不拋錯。跟 `rawParameters` 併用在轉換時就拋。
 - **工具接縫 1.2.0：核准閘門**（`@nexus/tools`，#1466 Q1 (a)）。`ToolRegistry` 多一個**選配**方法 `gate(listener)`：登記一位 pre-execute 閘門，`(exec, next) => allow | deny | ask`，鏈底 `allow`（照 dsh
   `ctx.on('tools/pre-execute')` 的 waterfall）。**消費者**宣告 `^1.2.0`，並在呼叫前檢查 `gate` 存在（`1.0.0`／`1.1.0` 的提供者沒有它，缺就是啟動失敗而不是靜靜少一道閘）。**折進去**：
   `RowContributions.gates` → `registerFolded` 逐位進這條 thread 的 `registry.approvals.gate`（規則閘門走 `.rules`），**來源仍是那一列的 `name`（`submit-record (submit-record)`）**，

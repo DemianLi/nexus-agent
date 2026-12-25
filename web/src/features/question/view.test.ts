@@ -137,7 +137,7 @@ describe('模型寫錯格式的參數（伺服器收下的那幾種）', () => {
     const actual = toStep(card(shape.args));
     expect(actual.questions).toEqual(expected.questions);
     expect(actual.paired).toEqual(expected.paired);
-    expect(actual.summary).toBe(expected.summary);
+    expect(actual.step.label).toBe(expected.step.label);
     // 作答的那個分頁：結果文字不在時靠本地那一則配上。
     const local: ConversationEntry = { kind: 'answer', id: 'ans', answers };
     expect([...pairAnswers([card(shape.args), local]).keys()]).toEqual(['tool-a']);

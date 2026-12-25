@@ -83,10 +83,7 @@
             "id": "floor",
             "question": "要查哪一層？",
             "header": "樓層",
-            "options": [
-              "一樓",
-              "二樓"
-            ],
+            "options": ["一樓", "二樓"],
             "multi_select": true
           },
           {
@@ -199,11 +196,7 @@
             "id": "123",
             "question": "{\"a\":1}",
             "header": "true",
-            "options": [
-              "123",
-              "true",
-              "[1]"
-            ]
+            "options": ["123", "true", "[1]"]
           }
         ]
       },
@@ -262,9 +255,7 @@
         "questions": [
           {
             "question": "要查哪一層？",
-            "options": [
-              "一樓"
-            ]
+            "options": ["一樓"]
           }
         ]
       }
@@ -297,6 +288,12 @@
       "name": "字串包了兩層",
       "args": {
         "questions": "\"[{\\\"id\\\": \\\"floor\\\", \\\"question\\\": \\\"要查哪一層？\\\", \\\"header\\\": \\\"樓層\\\", \\\"options\\\": [{\\\"label\\\": \\\"一樓\\\"}, {\\\"label\\\": \\\"二樓\\\"}], \\\"multi_select\\\": true}]\""
+      }
+    },
+    {
+      "name": "題目是字串",
+      "args": {
+        "questions": ["要查哪一層？"]
       }
     },
     {
