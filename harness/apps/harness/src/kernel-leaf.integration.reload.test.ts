@@ -37,6 +37,7 @@ const MODULES: Readonly<Record<string, string>> = {
   [SERVICE_PROVIDER_ID]: import.meta.resolve('./kernel-service-provider.fixture.ts'),
   [RELOAD_GUARD_ID]: import.meta.resolve('./kernel-reload-guard.fixture.ts'),
   [RELOAD_OPTIONAL_ID]: import.meta.resolve('./kernel-reload-optional.fixture.ts'),
+  'reload-latecall': import.meta.resolve('./kernel-reload-latecall.fixture.ts'),
   [RELOAD_LATE_ID]: import.meta.resolve('./kernel-reload-late.fixture.ts'),
   goal: '@nexus/plugin-goal',
 };
@@ -660,6 +661,14 @@ describe.skipIf(BIN === undefined)(
           stall.release();
         }
       });
+    });
+
+    it('收掉之後才登記的不混進同一個列編號的下一次', async () => {
+      const one = await boot();
+      const both = (label: string) => ({ [RELOAD_PROVIDER_ID]: { label }, 'reload-latecall': {} });
+      await one.list(both('a'));
+      expect(droppedOf(await one.list(both('b')))).toEqual([]);
+      expect(registered(one, 'reload-latecall').tools).toEqual(['latecall_b']);
     });
 
     describe('限制類的列裝不上，對話不開', () => {

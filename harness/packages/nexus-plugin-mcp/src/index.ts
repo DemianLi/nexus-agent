@@ -237,7 +237,8 @@ export const mcpConfigSchema = z.strictObject({
    * 掛上那一刻連不上、列不出工具、或工具註冊不上時，要不要讓這一列失敗。照 dsh 的 `failOnStartupError`，**預設
    * `false`**：那一列照樣掛上、這台伺服器沒有工具、交出一則警告。寫 `true` 就在 `apply` 裡拋——清單上的可少掛列
    * 因此掉了（啟動時的警告指名它），手搭清單則整個載入失敗（dsh `packages/mcp/mcp-client/src/index.ts:194-202`，
-   * `477b4f4`）。組合模式下這顆插件屬於擋得住工具的列，但這樣掉的不擋對話：拋的是 `McpUnreachableError`。
+   * `477b4f4`）。組合模式下這顆插件屬於擋得住工具的列，但server 起不來（連不上、逾時、憑證或沙箱包不起來、列不出工具）
+   * 而掉的不擋對話：拋的是 `McpUnreachableError`。server 活著、註冊不上（撞名、登記閘門）的照樣擋。
    */
   failOnStartupError: z.boolean().default(false),
   /**
@@ -330,7 +331,7 @@ export async function mountServer(
   const hostBridge = thread.services.get(MCP_HOST_BRIDGE_SERVICE) as HostCaller | undefined;
   const prepared = await hostRowAndConfig(thread, declared, hosts, hostBridge).catch(
     (error: unknown) => {
-      unreachable(thread, declared, error);
+      unreachable(thread, declared, new McpUnreachableError(error));
       return undefined;
     },
   );
@@ -348,7 +349,7 @@ export async function mountServer(
       await hosts[MCP_CREDENTIALS_SERVICE]?.forThread(thread),
     );
   } catch (error) {
-    unreachable(thread, config, error);
+    unreachable(thread, config, new McpUnreachableError(error));
     return;
   }
   // 沒走宿主時：宿主給了連線池（serve，#1677）就向池取用，一份設定整台一份連線；沒給（CLI）照舊這次組裝自己連。
@@ -384,6 +385,8 @@ export async function mountServer(
   const registered: (() => void)[] = [];
   let supervisor: Supervisor<Generation> | undefined;
   let unregisterSource: (() => void) | undefined;
+  /** 握手與列工具走完了沒：之後才拋的，server 是活著的。 */
+  let connected = false;
   // 進度（掉線、第 n 次重連、放棄、連回來）交給 `thread.logger`：它記在這一列名下，重連發生在組裝之後也叫得動。外掛不自己寫
   // 標準錯誤，印在哪由 CLI 與 serve 決定。
   const logger = thread.logger;
@@ -395,6 +398,7 @@ export async function mountServer(
   try {
     // 首連與重連、池走同一個 `connectGeneration`（#1572 N0516）：`taskSupport: 'required'` 的拒絕與指引上限只寫一處。
     const first = await attempts.first();
+    connected = true;
     const names: string[] = [];
     // 核准閘門用的對照：模型叫的是 public name，宣告寫的是 raw name。
     const rawNameOf = new Map<string, string>();
@@ -475,7 +479,7 @@ export async function mountServer(
     // 子行程會活過整個行程。收住的那條路也一樣：沒有工具就沒有理由留著它。
     await supervisor?.dispose();
     await attempts.close();
-    unreachable(thread, config, error);
+    unreachable(thread, config, connected ? error : new McpUnreachableError(error));
     return;
   }
 
@@ -546,15 +550,15 @@ async function wrapStdio(
 }
 
 /**
- * 這一列連不上（沙箱包裝不了，憑證解析不了，或自己連時連不上、列不出工具、註冊不上）的出口：寫了 `failOnStartupError` 就拋，否則警告、
- * 這一次沒有工具。
+ * 這一列裝不上（沙箱包裝不了，憑證解析不了，或自己連時連不上、列不出工具、註冊不上）的出口：寫了 `failOnStartupError` 就原樣拋
+ * `error`，否則警告、這一次沒有工具。server 起不來的那幾種由呼叫端先包成 `McpUnreachableError`（#4401）；註冊不上不包，server 是活著的。
  *
  * 資源 provider 的登記不看連線成敗：名字照列，呼叫時才報不可用。**沒有 `failOnStartupError` 的這一列才登記**——寫了 `true`
  * 的那一列拋出去，不在 hub 留任何東西。
  */
 function unreachable(thread: ToolThread, config: McpConfig, error: unknown): void {
   const { serverName } = config;
-  if (config.failOnStartupError) throw new McpUnreachableError(error);
+  if (config.failOnStartupError) throw error;
   const reason = error instanceof Error ? error.message : String(error);
   thread.logger.warn(
     `MCP 伺服器 "${serverName}" 套不上沙箱、連不上、列不出工具或工具註冊不上，這一次沒有它的工具` +
@@ -577,7 +581,7 @@ function unreachable(thread: ToolThread, config: McpConfig, error: unknown): voi
  * 重連之後叫得動。
  *
  * 失敗的分法同自己連的那條：一代都還沒連上過（第一次就連不上、或還在連而等到了期限）、註冊不上，都是撤掉這份註冊表已經登記的、
- * 交出警告，寫了 `failOnStartupError: true` 就拋。
+ * 交出警告，寫了 `failOnStartupError: true` 就拋；第一種由池的取用包成 `McpUnreachableError` 拋出，到不了這裡。
  */
 async function applyShared(
   thread: ToolThread,
@@ -623,7 +627,8 @@ async function applyShared(
     instructions = listing.instructions;
   } catch (error) {
     for (const undo of registered.reverse()) undo();
-    if (config.failOnStartupError) throw new McpUnreachableError(error);
+    // 走到這裡又寫了 `true` 的只有註冊不上：起不來的那一種 `acquire` 已經包好拋掉了（#4401）。
+    if (config.failOnStartupError) throw error;
     const reason = error instanceof Error ? error.message : String(error);
     thread.logger.warn(
       `MCP 伺服器 "${serverName}" 套不上沙箱、連不上、列不出工具或工具註冊不上，這一次沒有它的工具` +

@@ -217,7 +217,7 @@ describe('第一次就連不上', () => {
     expect(String(await invoke(registry))).toContain(RELEASE_NOTE);
   }, 30_000);
 
-  it('failOnStartupError: true 而工具註冊不上：拋的也是「起不來」那一型（#4401）', async () => {
+  it('failOnStartupError: true 而工具註冊不上：server 活著，拋的不是「起不來」那一型（#4401）', async () => {
     const { pool: shared } = pool();
     const r = row({ failOnStartupError: true });
     const squatter = {
@@ -229,13 +229,13 @@ describe('第一次就連不上', () => {
           ),
       },
     };
-    await expect(
-      loadPlugins([
-        squatter,
-        createHostServicesPlugin({ [MCP_POOL_SERVICE]: shared }),
-        mcpEntry(r.options),
-      ]),
-    ).rejects.toMatchObject({ cause: expect.any(McpUnreachableError) });
+    const loading = loadPlugins([
+      squatter,
+      createHostServicesPlugin({ [MCP_POOL_SERVICE]: shared }),
+      mcpEntry(r.options),
+    ]);
+    await expect(loading).rejects.toThrow(TOOL);
+    await expect(loading).rejects.not.toMatchObject({ cause: expect.any(McpUnreachableError) });
   }, 30_000);
 
   it('沒寫 failOnStartupError：這份組裝沒有工具並警告；背景重試連上之後新組裝有、舊的照偏離 2 沒有', async () => {

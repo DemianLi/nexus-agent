@@ -341,6 +341,34 @@ describe('接上一台真的 MCP server', () => {
     await expect(loading).rejects.not.toMatchObject({ cause: expect.any(McpUnreachableError) });
   });
 
+  it('server 活著、工具名被別列佔走：不是「連不上」那一型，組合模式下對話不開（#4401）', async () => {
+    const taken = {
+      plugin: {
+        name: 'squatter',
+        apply: (registry: PluginRegistry) =>
+          void registry.tools.register(
+            tool(() => '別人的', {
+              name: 'mcp__fixture__snapshot',
+              description: '佔名',
+              schema: z.object({}),
+            }),
+          ),
+      },
+    };
+    const strict = mcpEntry({
+      serverName: 'fixture',
+      failOnStartupError: true,
+      connection: {
+        transport: 'stdio',
+        command: process.execPath,
+        args: ['--import', 'tsx', FIXTURE_SERVER],
+      },
+    });
+    const loading = loadPlugins([taken, strict]);
+    await expect(loading).rejects.toThrow('mcp__fixture__snapshot');
+    await expect(loading).rejects.not.toMatchObject({ cause: expect.any(McpUnreachableError) });
+  });
+
   it('不同 serverName 的兩台各自有命名空間，互不干擾', async () => {
     const { registry, dispose } = await loadPlugins([
       fixturePlugin('github'),
