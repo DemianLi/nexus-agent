@@ -814,6 +814,21 @@ fn test_stop(name: &str) {
 #[cfg(not(feature = "test-hooks"))]
 fn test_stop(_name: &str) {}
 
+/// 只給整合測試（`test-hooks`）：`NEXUS_SUPERVISOR_TEST_FAIL_POLL` 指的檔案存在時刪掉它，回一個超過任何 `RLIMIT_NOFILE` 的 `nfds`，
+/// 這一次 `poll` 由核心回 `EINVAL`。
+#[cfg(feature = "test-hooks")]
+fn test_poll_nfds(nfds: libc::nfds_t) -> libc::nfds_t {
+    match std::env::var_os("NEXUS_SUPERVISOR_TEST_FAIL_POLL") {
+        Some(path) if std::fs::remove_file(&path).is_ok() => libc::nfds_t::MAX,
+        _ => nfds,
+    }
+}
+
+#[cfg(not(feature = "test-hooks"))]
+fn test_poll_nfds(nfds: libc::nfds_t) -> libc::nfds_t {
+    nfds
+}
+
 impl Supervisor {
     fn run(&mut self) -> i32 {
         loop {
@@ -899,8 +914,9 @@ impl Supervisor {
                 millis.min(i32::MAX as u128) as i32
             });
             let allowed = u64::try_from(timeout).ok().map(Duration::from_millis);
-            // SAFETY：fds 在這次呼叫期間有效。
-            let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout) };
+            let nfds = test_poll_nfds(fds.len() as libc::nfds_t);
+            // SAFETY：fds 在這次呼叫期間有效；`nfds` 超過 `fds` 長度只出現在測試建置，那時核心先比上限就回錯、不讀 `fds`。
+            let n = unsafe { libc::poll(fds.as_mut_ptr(), nfds, timeout) };
             let woke = Instant::now();
             let late = self.pace.lap(woke, allowed);
             self.check_resumed(woke, late);

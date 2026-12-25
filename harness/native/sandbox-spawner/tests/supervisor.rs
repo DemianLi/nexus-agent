@@ -5312,6 +5312,67 @@ fn s3_shutdown_with_the_front_already_gone_still_sweeps() {
     sweep_line(&h);
 }
 
+/// 讓監督行程下一次 `poll` 回錯：放好觸發檔，再送一個 `SIGCHLD` 叫醒它走到下一輪。
+fn fail_next_poll(h: &Harness, trigger: &Path) {
+    std::fs::write(trigger, "").unwrap();
+    kill(h.pid(), libc::SIGCHLD);
+}
+
+/// 執行中 `poll` 失敗：結束之前照樣收屍、掃宿主的 session，結束碼是 1。
+/// 孫行程自成一組、留在宿主的 session，對宿主那一組送的 SIGKILL 打不到它，只有掃描收得掉。
+#[test]
+fn p1_a_failing_poll_still_sweeps_the_host_session() {
+    let (host, file, dir) = stdio_host(&[], None);
+    let trigger = dir.join("fail-poll");
+    let mut h = Harness::start(Options {
+        host,
+        env: vec![("NEXUS_SUPERVISOR_TEST_FAIL_POLL", trigger.clone())],
+        ..Options::default()
+    });
+    let conversation = h.up("a");
+    let conversation = logged_pid(&conversation, "pid");
+    let (_, leader, grandchild) = host_with_members(&h, &file);
+    fail_next_poll(&h, &trigger);
+    assert_eq!(h.wait_exit().code(), Some(1));
+    assert!(
+        wait_until(|| gone(leader) && gone(grandchild) && gone(conversation)),
+        "{leader} {grandchild} {conversation}"
+    );
+    let line = sweep_line(&h);
+    assert!(signalled_pids(&line).contains(&grandchild), "{line}");
+    h.audit_line("\"thread\":\"a\"");
+}
+
+/// 收屍等不到時到期限就結束，結束碼仍是 1。測試用 `ptrace` 接住宿主：它被殺之後的殭屍要等追蹤者收過，監督行程的 `waitid` 才看得到。
+#[test]
+fn p2_a_failing_poll_gives_up_on_a_child_it_cannot_collect() {
+    let (host, file, dir) = stdio_host(&[], None);
+    let trigger = dir.join("fail-poll");
+    let mut h = Harness::start(Options {
+        host,
+        env: vec![("NEXUS_SUPERVISOR_TEST_FAIL_POLL", trigger.clone())],
+        ..Options::default()
+    });
+    let (host_pid, leader, grandchild) = host_with_members(&h, &file);
+    // SAFETY：只附著到測試自己的後代，不停住它。
+    let seized = unsafe { libc::ptrace(libc::PTRACE_SEIZE, host_pid, 0, 0) };
+    assert_eq!(seized, 0, "{}", std::io::Error::last_os_error());
+    let started = Instant::now();
+    fail_next_poll(&h, &trigger);
+    let code = h.wait_exit().code();
+    let elapsed = started.elapsed();
+    // 宿主沒被收，掃描沒跑到它的 session：先自己收乾淨再斷言。
+    for pid in [leader, grandchild] {
+        kill(pid as u32, libc::SIGKILL);
+    }
+    let mut status = 0;
+    // SAFETY：收掉追蹤中的殭屍，讓它回到原本的父行程手上。
+    unsafe { libc::waitpid(host_pid, &mut status, libc::__WALL) };
+    assert_eq!(code, Some(1));
+    // 早於期限結束的話，代表沒有等收屍，這支什麼都沒測到。
+    assert!(elapsed >= Duration::from_secs(4), "{elapsed:?}");
+}
+
 /// 宿主被殺後重起，舊宿主的成員先收乾淨，新宿主有自己的一組。
 #[test]
 fn s4_a_restarted_host_starts_from_a_clean_session() {
