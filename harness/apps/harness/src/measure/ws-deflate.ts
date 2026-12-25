@@ -1,7 +1,7 @@
 /**
  * 瀏覽器下行那條 WebSocket（`wire-mux.ts`）的位元組、記憶體與 CPU。
  *
- * **serve 是真的產品行程**（`node lib/serve.js`，子行程；先 `pnpm run build:lib`），模型換成腳本提供者（`@nexus/plugin-model-script`），不打模型端點。
+ * **serve 是真的產品行程**（`node lib/serve.js`，經看守程式 `serve-leash.mjs` 起的子行程；先 `pnpm run build:lib`），模型換成腳本提供者（`@nexus/plugin-model-script`），不打模型端點。
  *
  * - **上線位元組**讀客戶端 TCP socket 的 `bytesRead`（含 WebSocket 標頭，不含升級的握手回應）。
  * - **記憶體**讀 serve 行程的 `footprint`（macOS；含壓縮掉的頁）或 RSS（其他平台）。zlib 的緩衝是原生記憶體，heap 讀數看不到。
@@ -10,8 +10,7 @@
  * @module
  */
 
-import { execFile, spawn } from 'node:child_process';
-import type { ChildProcess } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,6 +23,7 @@ import type { MuxSocket, WireClient } from '@nexus/wire';
 import WebSocket from 'ws';
 
 import { loginToServe } from '../fixtures.js';
+import { servePid, spawnServe, stopServe } from '../spawn-serve.js';
 import { kbField } from './switch-footprint-3980.js';
 
 const run = promisify(execFile);
@@ -39,19 +39,33 @@ export function sampleReply(chars: number): string {
 }
 
 export interface ServeHandle {
-  readonly child: ChildProcess;
+  /** serve 行程（不是看守程式）：量記憶體與 CPU 用。 */
+  readonly child: { readonly pid: number };
   readonly origin: string;
   readonly cookie: string;
   close(): Promise<void>;
 }
 
-export async function startMeasuredServe(options: {
+export interface MeasuredServeOptions {
   readonly compression: boolean;
   readonly replyChars: number;
   readonly tokenDelayMs: number;
   /** 同一條 thread 上能跑幾輪；每輪回覆相同。 */
   readonly turns?: number;
-}): Promise<ServeHandle> {
+}
+
+export function startMeasuredServe(options: MeasuredServeOptions): Promise<ServeHandle> {
+  return startMeasuredServeFrom(options, {
+    serve: join(SRC, '..', 'lib', 'serve.js'),
+    waitMs: 90_000,
+  });
+}
+
+/** 同 {@link startMeasuredServe}，起哪支腳本、等網址多久由呼叫方給。 */
+export async function startMeasuredServeFrom(
+  options: MeasuredServeOptions,
+  entry: { readonly serve: string; readonly waitMs: number },
+): Promise<ServeHandle> {
   const dir = await mkdtemp(join(tmpdir(), 'nexus-ws-deflate-'));
   const patch = join(dir, 'measure.patch.yml');
   const turn = { content: sampleReply(options.replyChars), tokenDelayMs: options.tokenDelayMs };
@@ -73,26 +87,21 @@ export async function startMeasuredServe(options: {
 `,
     'utf8',
   );
-  const child = spawn(
-    process.execPath,
-    [
-      join(SRC, '..', 'lib', 'serve.js'),
-      '--port',
-      '0',
-      '--process-model',
-      'single',
-      '--patch',
-      patch,
-    ],
+  const child = spawnServe(
+    [entry.serve, '--port', '0', '--process-model', 'single', '--patch', patch],
     {
       cwd: dir,
       env: { PATH: process.env.PATH, HOME: dir, NEXUS_AGENT_HOME: join(dir, 'harness-home') },
-      stdio: ['ignore', 'pipe', 'pipe'],
     },
   );
+  const serve = servePid(child);
+  const close = async (): Promise<void> => {
+    await stopServe(child);
+    await rm(dir, { recursive: true, force: true });
+  };
   let output = '';
-  const url = await new Promise<string>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`serve 起不來：\n${output}`)), 90_000);
+  const listening = new Promise<string>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`serve 起不來：\n${output}`)), entry.waitMs);
     const read = (chunk: Buffer): void => {
       output += chunk.toString();
       const found = LISTENING_URL.exec(output);
@@ -107,22 +116,18 @@ export async function startMeasuredServe(options: {
       reject(new Error(`serve 先結束了（${String(code)}）：\n${output}`)),
     );
   });
+  const url = await listening.catch(async (error: unknown) => {
+    await close();
+    throw error;
+  });
   const cookie = await loginToServe({ url, home: join(dir, 'harness-home') }).catch(
     () => undefined,
   );
-  const close = async (): Promise<void> => {
-    if (child.exitCode === null && child.signalCode === null) {
-      const done = new Promise((resolve) => child.once('exit', resolve));
-      child.kill('SIGTERM');
-      await done;
-    }
-    await rm(dir, { recursive: true, force: true });
-  };
   if (cookie === undefined || output.includes('patch：找不到')) {
     await close();
     throw new Error(`serve 沒給 cookie 或 patch 沒套上：\n${output}`);
   }
-  return { child, origin: url, cookie, close };
+  return { child: { pid: await serve }, origin: url, cookie, close };
 }
 
 export interface ServeUsage {
@@ -187,10 +192,10 @@ async function procStatCpu(path: string, ticks: number): Promise<number> {
   return parseProcStatCpu(await readFile(path, 'utf8'), ticks);
 }
 
-export async function hostCpu(child: ChildProcess): Promise<HostCpu | undefined> {
+export async function hostCpu(child: { readonly pid: number }): Promise<HostCpu | undefined> {
   if (process.platform !== 'linux') return undefined;
   const ticks = await ticksPerSecond();
-  const serve = child.pid!;
+  const serve = child.pid;
   const self = process.pid;
   return {
     serveMainThread: await procStatCpu(`/proc/${serve}/task/${serve}/stat`, ticks),
@@ -208,8 +213,8 @@ async function processCpuSeconds(pid: number): Promise<number> {
   return parseCpuTime(stdout.trim());
 }
 
-export async function serveUsage(child: ChildProcess): Promise<ServeUsage> {
-  const pid = child.pid!;
+export async function serveUsage(child: { readonly pid: number }): Promise<ServeUsage> {
+  const pid = child.pid;
   return { memoryBytes: await processMemory(pid), cpuSeconds: await processCpuSeconds(pid) };
 }
 
