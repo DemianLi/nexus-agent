@@ -241,6 +241,30 @@ describe('serve：子代理', () => {
   }, 60_000);
 });
 
+describe('serve：分叉出來的對話派子代理', () => {
+  it('子代理的 parent_id 是那條分叉的 id，不是分叉的來源', async () => {
+    const where = layout();
+    const client = await startServe(where, DISPATCH_TURNS);
+    await say(client, 'a', '請派一個子代理');
+    const tails = (await historyEntries(client, 'a')).flatMap((entry) =>
+      entry.kind === 'ai' && entry.turnTail === true ? [entry.messageId!] : [],
+    );
+    const child = await forkOk(client, 'a', tails[0]!);
+    await say(client, child, '再派一個');
+    const records = await vi.waitFor(
+      () => {
+        const found = probeSink.records.filter((record) =>
+          String(record.attributes['session.id']).startsWith(`${child}/`),
+        );
+        expect(found.map((record) => record.attributes['event.type'])).toContain('turn/end');
+        return found;
+      },
+      { timeout: SERVE_TEST_TIMEOUT_MS ?? 30_000, interval: 25 },
+    );
+    expectIdentity(records, where.cwd, child);
+  }, 60_000);
+});
+
 describe('CLI', () => {
   async function cli(where: Layout, argv: readonly string[]): Promise<void> {
     const input = new PassThrough();

@@ -20,6 +20,26 @@ description: 掛了遙測的部署，收端每筆會話事件多三格識別屬�
 
 1. 沒掛遙測或 `disabled` 的，什麼都不用做。
 2. 收端的欄位清單或 schema 有白名單的，放行上面三個屬性。
-3. 不想把啟動目錄送出主機的，在掛遙測的插件裡註冊一條脫敏規則拿掉它：
-   `registry.telemetry.redact((record) => { const { 'session.cwd': _, ...attributes } = record.attributes; return { ...record, attributes }; })`
+3. 不想把啟動目錄送出主機的，加一條脫敏規則拿掉它。出貨的 OTel 插件沒有地方註冊規則，要另外寫一顆插件，例如 `redact-cwd.mjs`：
+
+   ```js
+   export default {
+     name: 'redact-cwd',
+     apply(registry) {
+       registry.telemetry.redact((record) => {
+         const { 'session.cwd': _, ...attributes } = record.attributes;
+         return { ...record, attributes };
+       });
+     },
+   };
+   ```
+
+   在 `--patch` 覆寫檔掛上它（`name` 是那個檔的絕對路徑；檔案的擁有者與權限要求見 [`operations.md`](../../../operations.md)）：
+
+   ```yaml
+   - insert:
+       - id: redact-cwd
+         name: '/etc/nexus/redact-cwd.mjs'
+   ```
+
 4. 確認：送一則回饋，收端那一批記錄帶 `session.format_version`；套了第 3 步的沒有 `session.cwd`。
