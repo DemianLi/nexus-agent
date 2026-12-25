@@ -113,7 +113,9 @@ describe('摘要一直拿不到文字：退避', () => {
     const r = rig();
     expect(await attemptedSteps(r, 40)).toEqual([1, 2, 5, 10, 19, 28, 37]);
     expect(
-      r.reports.map((line) => /連續失敗 (\d+) 次，(?:下一步再試|接下來 (\d+) 步不試)/.exec(line)?.slice(1)),
+      r.reports.map((line) =>
+        /連續失敗 (\d+) 次，(?:下一步再試|接下來 (\d+) 步不試)/.exec(line)?.slice(1),
+      ),
     ).toEqual([
       ['1', undefined],
       ['2', '2'],
