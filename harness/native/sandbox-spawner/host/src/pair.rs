@@ -15,7 +15,8 @@
 //! - 背壓照協定：排著的到了 [`OUTBOX_PAUSE`]，[`Pair::call`]、[`Pair::chunk`]、[`Pair::finish`] 回 [`SendError::Paused`]，什麼都沒送，
 //!   擁有的一方留著，等 [`PairEvent::Resumed`] 再試；葉子送來的照讀照處理。這裡自動回的 `result`（`busy`、`unknown_method`、`bad_payload`、`cancelled`，都是小框）與 [`Pair::cancel`] 照排。
 //! - 回了 `rejected` 的連線，那一框寫完只關寫的方向，對方送來的讀出來丟掉、不解框；要那一框寫完、而且對方關了或讀錯了才整條關，
-//!   最多留 [`CLOSE_TIMEOUT`]，對方一直不讀的話那一框送不到。拒絕之前讀端已經被 `Chan` 關掉的（框太大、讀到 EOF 或讀錯），之後對方再送的不讀，那一框寫完就整條關。
+//!   最多留 [`CLOSE_TIMEOUT`]，對方一直不讀的話那一框送不到。
+//!   每條連線除了 `Chan` 的兩個 fd，這裡另留一份讀端：`Chan` 碰到框太大就關它的讀端，拒絕之後照樣要讀。
 //!   同時最多留 [`MAX_CLOSING`] 條，再來的把最舊的直接關掉。
 //! - 葉子登記的名稱（[`PairEvent::Registered`]）這裡不記：[`PairEvent::Disconnected`] 之後由擁有的一方自己清。
 
@@ -120,6 +121,8 @@ pub enum PairEvent {
 /// 連上了、還沒驗過身分。
 struct Pending {
     chan: Chan,
+    /// 同一個 socket 另一個 fd，拒絕之後讀掉對方送來的用；`chan` 關了讀端它還在。
+    drain: OwnedFd,
     pid: u32,
     opened: Instant,
     /// 它的 `hello` 帶的版本；還沒送是 `None`。
@@ -128,6 +131,8 @@ struct Pending {
 
 struct Conn {
     chan: Chan,
+    /// 同 [`Pending::drain`]。
+    drain: OwnedFd,
     /// 回過 [`SendError::Paused`]，還沒報 [`PairEvent::Resumed`]。
     refused: bool,
     /// 上一次 `step` 之後寫出過位元組。
@@ -152,10 +157,12 @@ struct Their {
 /// 回了 `rejected`、還沒整條關掉的連線。
 struct Closing {
     chan: Chan,
+    /// 只從這裡讀，`chan` 的讀端不用。
+    drain: OwnedFd,
     until: Instant,
-    /// 寫端關了之後收尾過沒：讀端還開著的話，這時對 socket 關寫的方向。
+    /// 寫端關了之後對 socket 關寫的方向了沒。
     shut: bool,
-    /// 不再讀：對方關了、讀錯了，或進來時讀端已經被 [`Chan`] 關掉。
+    /// 不再讀：對方關了或讀錯了。
     gone: bool,
 }
 
@@ -167,11 +174,9 @@ impl Closing {
             return;
         }
         self.shut = true;
-        // `Chan` 關寫端只丟掉它那個 fd，同一個 socket 的讀端還開著，對方讀不到 EOF。
-        if let (Some(fd), _) = self.chan.poll_fds() {
-            // SAFETY：fd 是這條通道還開著的讀端。
-            unsafe { libc::shutdown(fd, libc::SHUT_WR) };
-        }
+        // `Chan` 關寫端只丟掉它那個 fd，同一個 socket 還有別的 fd 開著，對方讀不到 EOF。
+        // SAFETY：`drain` 開著。
+        unsafe { libc::shutdown(self.drain.as_raw_fd(), libc::SHUT_WR) };
     }
 
     /// 對方送來的讀出來丟掉，不解框，一次最多 [`READ_BUDGET`]。
@@ -179,10 +184,7 @@ impl Closing {
         if self.gone {
             return;
         }
-        let (Some(fd), _) = self.chan.poll_fds() else {
-            self.gone = true;
-            return;
-        };
+        let fd = self.drain.as_raw_fd();
         let mut buf = [0u8; 4096];
         let mut budget = READ_BUDGET;
         while budget > 0 {
@@ -367,9 +369,9 @@ impl Pair {
             fds.push(pollfd(self.listener.as_raw_fd(), libc::POLLIN));
         }
         for closing in &self.closing {
-            let (read, write) = closing.chan.poll_fds();
-            if let Some(read) = read.filter(|_| !closing.gone) {
-                fds.push(pollfd(read, libc::POLLIN));
+            let (_, write) = closing.chan.poll_fds();
+            if !closing.gone {
+                fds.push(pollfd(closing.drain.as_raw_fd(), libc::POLLIN));
             }
             if let Some(write) = write {
                 fds.push(pollfd(write, libc::POLLOUT));
@@ -564,8 +566,8 @@ impl Pair {
         conn.send(payload);
     }
 
-    /// 收掉驗過的那條連線：還在跑的呼叫各報一筆，pid 作廢。回那條連線，丟掉它就關了。
-    fn disconnect(&mut self, reason: Disconnect) -> Option<Chan> {
+    /// 收掉驗過的那條連線：還在跑的呼叫各報一筆，pid 作廢。回那條連線與它的 [`Conn::drain`]，丟掉就關了。
+    fn disconnect(&mut self, reason: Disconnect) -> Option<(Chan, OwnedFd)> {
         let conn = self.conn.take()?;
         let mut mine: Vec<u64> = conn.mine.into_keys().collect();
         mine.sort_unstable();
@@ -582,13 +584,13 @@ impl Pair {
         }
         self.leaf = None;
         self.events.push(PairEvent::Disconnected { reason });
-        Some(conn.chan)
+        Some((conn.chan, conn.drain))
     }
 
     /// 葉子違反協定：收線，回 `rejected`。
     fn violate(&mut self, why: &str, now: Instant) {
-        if let Some(chan) = self.disconnect(Disconnect::Violation(why.to_string())) {
-            self.reject(chan, RejectCode::Protocol, why, now);
+        if let Some((chan, drain)) = self.disconnect(Disconnect::Violation(why.to_string())) {
+            self.reject(chan, drain, RejectCode::Protocol, why, now);
         }
     }
 
@@ -597,17 +599,25 @@ impl Pair {
             pid: Some(pending.pid),
             reason: reason.to_string(),
         });
-        self.reject(pending.chan, code, reason, now);
+        self.reject(pending.chan, pending.drain, code, reason, now);
     }
 
     /// 排一框 `rejected`，寫完關寫的方向；連線留到 [`Closing::open`] 說不留、[`CLOSE_TIMEOUT`] 或被 [`MAX_CLOSING`] 擠掉，這段時間對方寫得進來、讀得到那一框。
     /// 這裡不讀：一步可能拒絕很多條，讀交給 `step_closing`，一步最多 `MAX_CLOSING` 條各 [`READ_BUDGET`]。
-    fn reject(&mut self, mut chan: Chan, code: RejectCode, reason: &str, now: Instant) {
+    fn reject(
+        &mut self,
+        mut chan: Chan,
+        drain: OwnedFd,
+        code: RejectCode,
+        reason: &str,
+        now: Instant,
+    ) {
         chan.send(&rejected(code, reason));
         chan.finish();
         let mut closing = Closing {
-            gone: chan.read_closed(),
+            gone: false,
             chan,
+            drain,
             until: now + CLOSE_TIMEOUT,
             shut: false,
         };
@@ -649,7 +659,7 @@ impl Pair {
             };
             let peer = peer(stream.as_raw_fd());
             let read = OwnedFd::from(stream);
-            let Ok(write) = read.try_clone() else {
+            let (Ok(write), Ok(drain)) = (read.try_clone(), read.try_clone()) else {
                 let pid = match peer {
                     Peer::Ours(pid) => Some(pid),
                     Peer::Stranger { pid, .. } => pid,
@@ -666,7 +676,7 @@ impl Pair {
                 Peer::Ours(pid) => pid,
                 Peer::Stranger { pid, reason } => {
                     self.events.push(PairEvent::Refused { pid, reason });
-                    self.reject(chan, RejectCode::Identity, "身分不對", now);
+                    self.reject(chan, drain, RejectCode::Identity, "身分不對", now);
                     continue;
                 }
             };
@@ -680,6 +690,7 @@ impl Pair {
             match refusal {
                 None => self.pending.push(Pending {
                     chan,
+                    drain,
                     pid,
                     opened: now,
                     hello: None,
@@ -689,7 +700,7 @@ impl Pair {
                         pid: Some(pid),
                         reason: reason.to_string(),
                     });
-                    self.reject(chan, code, reason, now);
+                    self.reject(chan, drain, code, reason, now);
                 }
             }
         }
@@ -711,6 +722,7 @@ impl Pair {
                     }));
                     self.conn = Some(Conn {
                         chan,
+                        drain: pending.drain,
                         refused: false,
                         wrote: false,
                         stalled_since: None,

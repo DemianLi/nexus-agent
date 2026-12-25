@@ -44,7 +44,12 @@ interface Attempt {
 
 const [socketPath, countArg, mode] = process.argv.slice(2);
 const count = Number(countArg);
-if (socketPath === undefined || !Number.isInteger(count) || count < 1 || (mode ?? 'oversized') !== 'oversized') {
+if (
+  socketPath === undefined ||
+  !Number.isInteger(count) ||
+  count < 1 ||
+  (mode ?? 'oversized') !== 'oversized'
+) {
   process.stderr.write('用法：pair-reject-probe <socket> <count> [oversized]\n');
   process.exit(2);
 }
