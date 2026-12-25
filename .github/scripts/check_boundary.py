@@ -104,8 +104,11 @@ class Literal:
     template: bool = False
 
 
-def string_literals(text: str) -> list[Literal]:
-    """程式碼裡的字串字面值（含樣板字串的靜態片段），不含註解。"""
+def string_literals(text: str, comments: list[tuple[int, int]] | None = None) -> list[Literal]:
+    """程式碼裡的字串字面值（含樣板字串的靜態片段），不含註解。
+
+    給了 `comments` 就把跳過的註解範圍附進去；樣板字串 `${}` 裡的註解不在內。
+    """
     out: list[Literal] = []
     n = len(text)
     i = 0
@@ -186,13 +189,18 @@ def string_literals(text: str) -> list[Literal]:
             i += 1
             continue
         if c == '/' and i + 1 < n and text[i + 1] == '/':
+            start = i
             while i < n and text[i] != '\n':
                 i += 1
+            if comments is not None:
+                comments.append((start, i))
             continue
         if c == '/' and i + 1 < n and text[i + 1] == '*':
             end = text.find('*/', i + 2)
             end = n if end < 0 else end + 2
             line += text.count('\n', i, end)
+            if comments is not None:
+                comments.append((i, end))
             i = end
             continue
         if c in '\'"':
@@ -395,7 +403,6 @@ def harness_findings(file: str, text: str) -> list[tuple[int, str, str]]:
     return found
 
 
-COMMENT = re.compile(r'/\*.*?\*/|//[^\n]*', re.S)
 STATIC_CLAUSE = re.compile(r"""(?:^|[;}\n])\s*(?:import|export)\b(?P<clause>[^;'"`=()]*?)\bfrom\s*$""")
 
 
@@ -421,11 +428,22 @@ def imported_names(clause: str) -> list[str]:
 
 
 def plugin_values(text: str) -> list[tuple[int, str, str]]:
+    """插件的值 import：（行號, specifier, 名字）。
+
+    只看緊接在字面值前的寫法。specifier 用變數的動態 import，以及 `createRequire` 出來、不叫 `require` 的函式
+    （就算直接帶插件字面值）都不擋。
+    """
     found: list[tuple[int, str, str]] = []
-    for lit in string_literals(text):
+    comments: list[tuple[int, int]] = []
+    literals = string_literals(text, comments)
+    code = list(text)
+    for start, end in comments:
+        code[start:end] = ' ' * (end - start)
+    blanked = ''.join(code)
+    for lit in literals:
         if not lit.value.startswith(PLUGIN_PREFIX):
             continue
-        before = COMMENT.sub(' ', text[max(0, lit.start - 2000) : lit.start]).rstrip()
+        before = blanked[max(0, lit.start - 2000) : lit.start].rstrip()
         if re.search(r'\btypeof\s+import\s*\($', before):
             continue
         if re.search(r'\bimport\s*\($', before):
