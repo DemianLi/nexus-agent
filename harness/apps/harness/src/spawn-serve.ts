@@ -32,13 +32,19 @@ export function spawnServe(
 }
 
 /**
- * serve 本身的 pid。要在 {@link spawnServe} 之後同一輪事件迴圈裡呼叫，訊息才接得到。看守程式沒送到就結束時不會
- * resolve，呼叫端要另外等 serve 起動的結果。
+ * serve 本身的 pid。要在 {@link spawnServe} 之後同一輪事件迴圈裡呼叫，訊息才接得到。看守程式沒送到就結束時 reject。
+ * 沒人 `await` 也不算未處理的 rejection：呼叫端常先等 serve 起動的結果，那邊失敗就不會走到這裡。
  */
 export function servePid(leash: ChildProcess): Promise<number> {
-  return new Promise((resolve) => {
+  const pid = new Promise<number>((resolve, reject) => {
     leash.once('message', (message) => resolve((message as { pid: number }).pid));
+    // `close` 而不是 `exit`：IPC 上的訊息在它之前都送到了。
+    leash.once('close', (code, signal) =>
+      reject(new Error(`看守程式沒回 serve 的 pid 就結束了（${String(signal ?? code)}）`)),
+    );
   });
+  pid.catch(() => undefined);
+  return pid;
 }
 
 /**

@@ -4,6 +4,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
+import { exitWithParentArgv } from '../exit-with-parent.fixture.js';
 import { resolveProcessModel } from '../process-launcher.js';
 import { useTempDirs } from '../temp-dirs.testkit.js';
 import {
@@ -592,7 +593,9 @@ describe('waitServeUrl', () => {
       if (p.exitCode === null && p.signalCode === null) p.kill('SIGKILL');
   });
   const serve = (code: string) => {
-    const p = spawn(process.execPath, ['-e', code], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(process.execPath, [...exitWithParentArgv(), '-e', code], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
     spawned.push(p);
     return p;
   };

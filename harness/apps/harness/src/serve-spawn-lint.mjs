@@ -2,16 +2,27 @@
  * lint 規則：直接用 `child_process` 起 serve 就紅，要經看守程式（`spawn-serve.ts` 的 `spawnServe`，或自己起
  * `serve-leash.mjs`）。直接起的 serve，呼叫端被 `SIGKILL` 時沒人收（[#4427](https://github.com/DemianLi/nexus-agent/issues/4427)）。
  *
- * **判法**：`child_process` 匯入的起行程函式（含改名、namespace、`promisify`），指令與引數裡的識別字沿同一個檔的
- * 變數值往回找，找到 serve 的入口而且沒找到 `serve-leash.mjs`。
+ * **判法**：`child_process` 匯入的起行程函式，指令與引數裡的識別字沿同一個檔的變數值往回找，找到 serve 的入口而且
+ * 沒找到 `serve-leash.mjs`。起行程函式認得：具名匯入（含改名）、namespace 或預設匯入與 `await import()` 的方法
+ * （`cp.spawn`、`cp['spawn']`）、解構（`const { spawn } = cp`）、改存別的變數（`const run = spawn`、`const c = cp`）、
+ * `promisify(…)` 與 `util.promisify(…)`（存起來或當場呼叫）。
  *
- * **看不到的**：入口或 `child_process` 的函式經參數傳進來（自己包一層的 helper）、寫在字串裡的子行程腳本、
- * `require('child_process')`。
+ * **看不到的**（都不紅）：
+ *
+ * - 起行程函式：`require('child_process')`；`await import(…)` 直接解構（`const { spawn } = await import(…)`）或
+ *   `.then()`；經參數傳進來或自己包一層的 helper；放進物件或陣列再取出；`call`、`apply`、`bind`；`cp[name]` 這種
+ *   名字是變數的；別名的 `promisify`；別的套件（`execa`、`cross-spawn`）與 `new Worker`。
+ * - 入口：別的檔匯入的常數；函式的參數或回傳值；環境變數、讀檔得來的；事後寫進元素或屬性（`a[0] = …`、`o.entry = …`）；
+ *   迴圈或解構出來的變數；檔名本身是拼出來的（`'ser' + 've.js'`、`` `lib/${name}.js` ``、`join(dir, name)`）。
+ * - 寫在字串裡的子行程腳本（`-e` 的程式碼裡再起 serve）。
  */
 
-/** serve 的入口：原始碼、建置產物、`bin` 名，與包著它的測試用入口。前面只能是路徑分隔或空白。 */
+/**
+ * serve 的入口：原始碼、建置產物、`bin` 名，與包著它的測試用入口。前面只能是開頭、路徑分隔、空白或引號；後面只能是
+ * 結尾、空白、引號或 shell 的分隔符號（整行命令裡的 `node "lib/serve.js"; true`）。
+ */
 const SERVE_ENTRY =
-  /(?:^|[\s/])(?:serve\.(?:ts|js)|serve-composition\.fixture\.ts|nexus-serve)(?=$|\s)/u;
+  /(?:^|[\s/"'])(?:serve\.(?:ts|js)|serve-composition\.fixture\.ts|nexus-serve)(?=$|[\s"';&|)<>])/u;
 const LEASH = /(?:^|\/)serve-leash\.mjs$/u;
 const SPAWNERS = new Set([
   'exec',
@@ -39,26 +50,60 @@ function variableOf(scope, name) {
   return undefined;
 }
 
-/** 這個識別字是不是 `child_process` 的起行程函式。 */
-function isSpawner(node, scope) {
+/** `a.b` 與 `a['b']` 的 `b`；名字是算出來的回 `undefined`。 */
+function memberName({ computed, property }) {
+  return computed ? property.value : property.name;
+}
+
+/** 這個識別字被給過的值（宣告的初值也算一次寫入）。 */
+function writesOf(variable) {
+  return (variable?.references ?? []).flatMap(({ writeExpr }) => writeExpr ?? []);
+}
+
+/** 這個運算式是不是 `child_process` 模組本身。`seen` 擋掉 `a = a` 這種繞回自己的寫法。 */
+function isModule(node, sourceCode, seen) {
+  if (node.type === 'AwaitExpression') {
+    const { argument } = node;
+    return argument.type === 'ImportExpression' && CHILD_PROCESS.has(argument.source.value);
+  }
+  if (node.type !== 'Identifier' || seen.has(node)) return false;
+  seen.add(node);
+  const variable = variableOf(sourceCode.getScope(node), node.name);
+  const imported = variable?.defs.some(
+    (def) =>
+      def.type === 'ImportBinding' &&
+      def.node.type !== 'ImportSpecifier' &&
+      CHILD_PROCESS.has(def.parent.source.value),
+  );
+  return imported === true || writesOf(variable).some((value) => isModule(value, sourceCode, seen));
+}
+
+/** 這個運算式是不是 `child_process` 的起行程函式。 */
+function isSpawner(node, sourceCode, seen = new Set()) {
   if (node.type === 'MemberExpression') {
-    const { object, property } = node;
+    return SPAWNERS.has(memberName(node)) && isModule(node.object, sourceCode, new Set());
+  }
+  if (node.type === 'CallExpression') {
+    const { callee } = node;
+    const name = callee.type === 'MemberExpression' ? memberName(callee) : callee.name;
     return (
-      SPAWNERS.has(property.name) &&
-      variableOf(scope, object.name)?.defs.some(
-        (def) => def.type === 'ImportBinding' && CHILD_PROCESS.has(def.parent.source.value),
-      ) === true
+      name === 'promisify' &&
+      node.arguments.some((argument) => isSpawner(argument, sourceCode, seen))
     );
   }
-  return (variableOf(scope, node.name)?.defs ?? []).some((def) => {
+  if (node.type !== 'Identifier' || seen.has(node)) return false;
+  seen.add(node);
+  const variable = variableOf(sourceCode.getScope(node), node.name);
+  return (variable?.defs ?? []).some((def) => {
     if (def.type === 'ImportBinding') {
       return CHILD_PROCESS.has(def.parent.source.value) && SPAWNERS.has(def.node.imported?.name);
     }
-    const init = def.node.init;
-    return (
-      init?.callee?.name === 'promisify' &&
-      init.arguments.some((argument) => isSpawner(argument, scope))
-    );
+    // `const { spawn } = cp`、`const { spawn: run } = cp`。
+    if (def.node.id?.type === 'ObjectPattern') {
+      const property = def.name.parent;
+      return SPAWNERS.has(property.key?.name) && isModule(def.node.init, sourceCode, new Set());
+    }
+    return writesOf(variable).some((value) => isSpawner(value, sourceCode, seen));
   });
 }
 
@@ -118,7 +163,7 @@ const spawnServeRule = {
     if (ALLOWED_FILES.some((file) => filename.endsWith(`/${file}`))) return {};
     return {
       CallExpression(node) {
-        if (!isSpawner(node.callee, context.sourceCode.getScope(node))) return;
+        if (!isSpawner(node.callee, context.sourceCode)) return;
         // 只看指令與引數陣列：第三個參數（`env`、`cwd`）裡的字串不是被起的東西。
         const strings = stringsIn(context.sourceCode, node.arguments.slice(0, 2));
         if (strings.some((text) => LEASH.test(text))) return;

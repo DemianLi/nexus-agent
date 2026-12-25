@@ -23,6 +23,8 @@ const messages = (code: string, filename = `${REPO}harness/apps/harness/src/x.te
   );
 
 const SPAWN = "import { spawn } from 'node:child_process';\n";
+const EXEC = "import { exec } from 'node:child_process';\n";
+const NS = "import * as cp from 'node:child_process';\n";
 
 describe('紅：直接起 serve', () => {
   it.each([
@@ -78,6 +80,36 @@ describe('紅：直接起 serve', () => {
       '函式裡起、匯入與常數在外層',
       `${SPAWN}const entry = 'lib/serve.js';\nfunction start() {\n  spawn('node', [entry]);\n}`,
     ],
+    ['改存別的變數', `${SPAWN}const run = spawn;\nrun('node', ['lib/serve.js']);`],
+    ['事後存進別的變數', `${SPAWN}let run;\nrun = spawn;\nrun('node', ['lib/serve.js']);`],
+    ['解構', `${NS}const { spawn } = cp;\nspawn('node', ['lib/serve.js']);`],
+    ['解構改名', `${NS}const { spawn: run } = cp;\nrun('node', ['lib/serve.js']);`],
+    ['字串索引', `${NS}cp['spawn']('node', ['lib/serve.js']);`],
+    ['namespace 改存別的變數', `${NS}const other = cp;\nother.spawn('node', ['lib/serve.js']);`],
+    ['預設匯入', "import cp from 'child_process';\ncp.spawn('node', ['lib/serve.js']);"],
+    [
+      '動態匯入',
+      "const cp = await import('node:child_process');\ncp.spawn('node', ['lib/serve.js']);",
+    ],
+    ['動態匯入當場用', "(await import('child_process')).spawn('node', ['lib/serve.js']);"],
+    [
+      'promisify 當場呼叫',
+      "import { execFile } from 'node:child_process';\npromisify(execFile)('node', ['lib/serve.js']);",
+    ],
+    [
+      'util.promisify',
+      `import { execFile } from 'node:child_process';
+       const run = util.promisify(execFile);
+       run('node', ['lib/serve.js']);`,
+    ],
+    ['命令裡入口在雙引號', `${EXEC}exec('node "lib/serve.js"');`],
+    ['命令裡入口在單引號', `${EXEC}exec("node 'serve.js' --port 0");`],
+    ['命令裡接分號', `${EXEC}exec('node lib/serve.js; true');`],
+    ['命令裡接 &&', `${EXEC}exec('node lib/serve.js&& true');`],
+    ['命令裡接管線', `${EXEC}exec('node lib/serve.js| tee log');`],
+    ['命令裡接右括號', `${EXEC}exec('(node lib/serve.js)');`],
+    ['命令裡接重導', `${EXEC}exec('node lib/serve.js>log');`],
+    ['命令裡接輸入重導', `${EXEC}exec('node lib/serve.js<in');`],
   ])('%s', (_name, code) => {
     expect(messages(code)).toEqual([expect.objectContaining({ ruleId: RULE })]);
   });
@@ -142,6 +174,23 @@ describe('放行', () => {
       'push 只是被當值傳出去',
       `${SPAWN}const args = [];\nlog(args.push, 'lib/serve.js');\nspawn('node', args);`,
     ],
+    ['解構到的是別的方法', `${NS}const { other } = cp;\nother('lib/serve.js');`],
+    ['解構的不是 child_process', "const { spawn } = pool;\nspawn('node', ['lib/serve.js']);"],
+    ['字串索引到別的方法', `${NS}cp['other']('lib/serve.js');`],
+    ['索引是變數的方法', `${NS}cp[name]('lib/serve.js');`],
+    ['動態匯入別的模組', "const cp = await import('./pool.js');\ncp.spawn('lib/serve.js');"],
+    ['await 的不是匯入', "const cp = await load('child_process');\ncp.spawn('lib/serve.js');"],
+    [
+      '具名匯入的東西上的方法',
+      "import { spawn } from 'node:child_process';\nspawn.spawn('lib/serve.js');",
+    ],
+    ['別的模組的預設匯入', "import cp from './pool.js';\ncp.spawn('node', ['lib/serve.js']);"],
+    [
+      '變數繞回自己',
+      "let a;\nlet b;\na = b;\nb = a;\na('lib/serve.js');\nb.spawn('lib/serve.js');",
+    ],
+    ['util.promisify 包的不是起行程函式', "util.promisify(readFile)('lib/serve.js');"],
+    ['命令裡只是檔名開頭像', `${EXEC}exec('node lib/serve.jsx');`],
   ])('%s', (_name, code) => {
     expect(messages(code)).toEqual([]);
   });

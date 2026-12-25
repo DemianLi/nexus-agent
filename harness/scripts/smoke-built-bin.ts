@@ -119,7 +119,7 @@ async function smokeServe(): Promise<string[]> {
       child.once('exit', (code) => resolve(code));
       child.once('error', () => resolve(null));
     });
-    const pid = await Promise.race([served, exited.then(() => undefined)]);
+    const pid = await served.catch(() => undefined);
     const deadline = Date.now() + 90_000;
     while (Date.now() < deadline && child.exitCode === null) {
       if (/nexus-agent 在 http:\/\/\S+/u.test(output) && /plugin：/u.test(output)) break;

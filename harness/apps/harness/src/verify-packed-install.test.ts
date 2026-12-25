@@ -22,6 +22,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { exitWithParentArgv } from './exit-with-parent.fixture.js';
 import {
   bundledRgProblems,
   cliRunProblems,
@@ -43,6 +44,7 @@ import {
   supervisorProblems,
   versionProblems,
   signalGroup,
+  secondServe,
 } from '../../../scripts/release/verify-packed-install.js';
 import {
   spawnerProbeProblems,
@@ -482,6 +484,32 @@ describe('步驟 6：serve', () => {
   });
 });
 
+describe('secondServe', () => {
+  let dir: string;
+  beforeEach(() => void (dir = mkdtempSync(join(tmpdir(), 'verify-second-'))));
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  const fake = (body: string): void => {
+    mkdirSync(join(dir, 'lib'), { recursive: true });
+    writeFileSync(join(dir, 'lib/serve.js'), body);
+  };
+
+  it('被 home 鎖擋下：不報；起它的是看守程式，不是這個行程', async () => {
+    fake(
+      `if (process.ppid === ${String(process.pid)}) process.exit(2);\n` +
+        "process.stderr.write('已經有另一個 serve 在用'); process.exitCode = 1;\n",
+    );
+    expect(await secondServe(dir, dir, { ...process.env })).toEqual([]);
+  }, 20_000);
+
+  it('沒被擋下、照常服務：到時限收掉，回報', async () => {
+    fake("process.on('SIGTERM', () => process.exit(0));\nsetInterval(() => {}, 1000);\n");
+    expect(await secondServe(dir, dir, { ...process.env }, 1_500)).toEqual([
+      expect.stringMatching(/沒被 home 鎖擋下：exit 0/u),
+    ]);
+  }, 20_000);
+});
+
 describe('signalGroup', () => {
   it('沒有 pid 就不送；有就送給整個群組', () => {
     const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
@@ -512,6 +540,28 @@ describe('smokeInstalledServe 逾時送 SIGKILL 給整個行程群組', () => {
     });
     expect(problems.join('\n')).toMatch(/serve 沒印出網址/u);
     expect(problems.join('\n')).not.toMatch(/SIGTERM 後/u);
+  }, 20_000);
+
+  it('看守程式自己被 SIGKILL：serve 不留下', async () => {
+    mkdirSync(join(dir, 'lib'), { recursive: true });
+    const pidFile = join(dir, 'serve.pid');
+    writeFileSync(
+      join(dir, 'lib/serve.js'),
+      [
+        "import { renameSync, writeFileSync } from 'node:fs';",
+        `writeFileSync(${JSON.stringify(pidFile)} + '.tmp', String(process.pid)); renameSync(${JSON.stringify(pidFile)} + '.tmp', ${JSON.stringify(pidFile)});`,
+        "process.kill(process.ppid, 'SIGKILL');",
+        'setInterval(() => {}, 1000);',
+      ].join('\n'),
+    );
+    const problems = await smokeInstalledServe(dir, dir, { ...process.env }, dir);
+    const pid = await readPidFile(pidFile);
+    try {
+      expect(problems.join('\n')).toMatch(/SIGTERM 後 exit null/u);
+      await expect.poll(() => alive(pid), { timeout: 3_000, interval: 50 }).toBe(false);
+    } finally {
+      if (alive(pid)) signalPid(pid, 'SIGKILL');
+    }
   }, 20_000);
 
   it('看守程式沒回 serve 的 pid 就結束：不掛住，照樣回報', async () => {
@@ -586,10 +636,14 @@ describe('smokeInstalledServe 逾時送 SIGKILL 給整個行程群組', () => {
           "console.log('smoke 正常結束（不該走到這裡）');",
         ].join('\n'),
       );
-      const runnerProc = spawn(process.execPath, ['--import', 'tsx', runner], {
-        cwd: join(dirname(fileURLToPath(import.meta.url)), '../../..'),
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
+      const runnerProc = spawn(
+        process.execPath,
+        [...exitWithParentArgv(), '--import', 'tsx', runner],
+        {
+          cwd: join(dirname(fileURLToPath(import.meta.url)), '../../..'),
+          stdio: ['ignore', 'pipe', 'pipe'],
+        },
+      );
       let log = '';
       runnerProc.stdout.on('data', (c: Buffer) => (log += c.toString('utf8')));
       runnerProc.stderr.on('data', (c: Buffer) => (log += c.toString('utf8')));

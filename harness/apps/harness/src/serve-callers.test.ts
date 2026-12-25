@@ -10,12 +10,13 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { isAlive } from '@nexus/core/src/test-pids.fixture.js';
+import { exitWithParentArgv } from './exit-with-parent.fixture.js';
 import { startEmbedServeFrom } from './eval/embed-serve.js';
 import { startMeasuredServeFrom } from './measure/ws-deflate.js';
 import { listening, useFakes } from './serve-leash.fixture.js';
 import { startPerThreadFrom } from './serve-under-test.fixture.js';
 import { ownExitCode } from './serve-exit-probe.fixture.js';
-import { signalServe, spawnServe, stopServe } from './spawn-serve.js';
+import { signalServe, spawnServe, stopServe, servePid } from './spawn-serve.js';
 
 const fakes = useFakes();
 const WAIT_MS = 8_000;
@@ -219,10 +220,14 @@ describe('spawnServe：呼叫端不在了', () => {
        });
        ${start(serve.script)};`,
     );
-    const caller = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), driver], {
-      detached: true,
-      stdio: ['ignore', 'pipe', 'inherit', 'ipc'],
-    });
+    const caller = spawn(
+      process.execPath,
+      [...exitWithParentArgv(), '--import', import.meta.resolve('tsx'), driver],
+      {
+        detached: true,
+        stdio: ['ignore', 'pipe', 'inherit', 'ipc'],
+      },
+    );
     callers.push(caller);
     let output = '';
     caller.stdout!.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
@@ -298,4 +303,25 @@ describe('signalServe', () => {
     expect(() => signalServe(4242, 'SIGTERM')).toThrow('EPERM');
     kill.mockRestore();
   });
+});
+
+describe('servePid', () => {
+  it('看守程式沒回 pid 就結束：reject，不掛著', async () => {
+    const leash = spawnServe(['-e', ''], {
+      cwd: process.cwd(),
+      env: { ...process.env, NODE_OPTIONS: '--require=/nonexistent-nexus-preload' },
+    });
+    await expect(servePid(leash)).rejects.toThrow('沒回 serve 的 pid');
+  }, 20_000);
+
+  it('呼叫端沒等 pid 就放手：不算未處理的 rejection', async () => {
+    const leash = spawnServe(['-e', ''], {
+      cwd: process.cwd(),
+      env: { ...process.env, NODE_OPTIONS: '--require=/nonexistent-nexus-preload' },
+    });
+    void servePid(leash);
+    await new Promise((resolve) => leash.once('close', resolve));
+    // 未處理的 rejection 要過一輪事件迴圈才會報。
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }, 20_000);
 });

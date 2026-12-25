@@ -61,7 +61,12 @@ import {
   SUPERVISOR_PATH,
 } from '../../apps/harness/src/process-launcher.js';
 import { serverLogBody } from '../../apps/harness/src/server-log-line.js';
-import { servePid, signalServe, spawnServe } from '../../apps/harness/src/spawn-serve.js';
+import {
+  servePid,
+  signalServe,
+  spawnServe,
+  stopServe,
+} from '../../apps/harness/src/spawn-serve.js';
 import { fileSha256 } from './pack.js';
 import {
   SBOM_FILE,
@@ -232,6 +237,32 @@ export function secondServeProblems(run: CommandOutcome): string[] {
     ];
   }
   return [];
+}
+
+/**
+ * 步驟 6b：第一台還在服務時起第二台，要被 home 鎖擋下。經看守程式起：鎖沒擋住、這支又被 `SIGKILL` 時第二台也收得掉。
+ *
+ * @param timeoutMs - 第二台沒被擋下（照常起來）時，等多久收掉它。
+ */
+export async function secondServe(
+  root: string,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  timeoutMs = 60_000,
+): Promise<string[]> {
+  const child = spawnServe(
+    [join(root, 'lib/serve.js'), '--port', '0', '--process-model', 'single'],
+    { cwd, env },
+  );
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString('utf8')));
+  child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
+  const closed = new Promise<number | null>((resolve) => child.once('close', resolve));
+  const timer = setTimeout(() => void stopServe(child), timeoutMs);
+  const status = await closed;
+  clearTimeout(timer);
+  return secondServeProblems({ status, stdout, stderr });
 }
 
 /** 步驟 4b：內附的 ripgrep 在乾淨環境（`PATH` 上沒有 rg）裡跑得起來，印出自己的版本。 */
@@ -656,12 +687,8 @@ export async function verifyPackedInstall(
 
     // 6. serve
     // spawner 只在 Linux 出貨，其他平台拿不到 home 鎖，第二台擋不下來。
-    const whileServing = (): string[] =>
-      process.platform === 'linux'
-        ? secondServeProblems(
-            runNode([join(root, 'lib/serve.js'), '--port', '0', '--process-model', 'single']),
-          )
-        : [];
+    const whileServing = async (): Promise<string[]> =>
+      process.platform === 'linux' ? secondServe(root, work, env) : [];
     problems.push(
       ...(await smokeInstalledServe(root, work, env, scratch, {}, whileServing, [
         '--process-model',
@@ -729,7 +756,7 @@ export async function smokeInstalledServe(
     child.once('exit', (code) => resolve(code));
     child.once('error', () => resolve(null));
   });
-  const pid = await Promise.race([served, exited.then(() => undefined)]);
+  const pid = await served.catch(() => undefined);
   // serve 在自己的行程群組（看守程式起的），終端機的 Ctrl-C 與 CI 取消送給 verify 的訊號到不了它。
   // 沒有這一段的話 verify 照預設動作直接結束，`finally` 不會跑，serve 與它的子行程就留成孤兒。
   let interrupted: NodeJS.Signals | undefined;
@@ -786,6 +813,8 @@ export async function smokeInstalledServe(
     const killer = setTimeout(() => signalGroup(pid, 'SIGKILL'), timeouts.terminateMs ?? 30_000);
     const code = await exited;
     clearTimeout(killer);
+    // 看守程式自己是被訊號殺掉的：它來不及收，serve 那一組還在。
+    if (child.signalCode !== null) signalGroup(pid, 'SIGKILL');
     problems.push(...shutdownProblems(code, output));
     process.off('SIGINT', onInt);
     process.off('SIGTERM', onTerm);
