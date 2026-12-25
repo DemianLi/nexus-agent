@@ -2085,7 +2085,7 @@ nexus-agent serve --process-model single
 - **連不上的 MCP server 在開始聽之後才報**（跟 `single` 不同，是宣告的偏差；理由：起動與前台重起不因為等 MCP server 而變慢）：起動前的試組不連 MCP（前台沒有宿主連線，對話行程的宿主還沒接上）。前台開始聽之後用監督行程給的 token 連宿主，等宿主就緒，把清單再組一次：清單上每一列 MCP 各向宿主取用一次（組合模式關著時是 `open`，開著時見下面），連不上的照 `single` 那一段（`警告：N 則外掛掛上時交出的話：`，底下一行 `<id>（@nexus/plugin-mcp）：MCP 伺服器 "<name>" …`）印進伺服器日誌，再收掉、關掉這條宿主連線。
   - 不擋起動：`single` 在印網址之前報，`per-thread` 在之後、宿主就緒時報。
   - 名字與原因句同 `single`；`in auto mode:` 之後的底層錯誤由宿主（Rust）給，字跟 TS 不同。
-  - **取用最多等 5 秒**（跟 `single` 不同，是宣告的偏差；理由：一台接了連線卻不回話的 server，不該讓起動報告印不出來、讓對話一直等）：起動的試連與每條對話的取用都一樣，建立那一份的第一次也一樣，寫了 `failOnStartupError: true` 的列也一樣。到期時起動報告印 `still connecting after <ms>ms`，對話不帶這一台的工具、照常開始，連線留在背景繼續連，下一條新對話用得到。HTTP 的一次嘗試最久 60 秒，stdio 是 30 秒，到了照重連規則走（[`host-mcp.md`](host-mcp.md)〈一代連線〉）。`single` 的連線池建池時沒給 `firstAcquireWaitMs`，第一次取用等到第一次連線落定（連上或連線拋錯）。
+  - **取用最多等 5 秒**（跟 `single` 不同，是宣告的偏差；理由：一台接了連線卻不回話的 server，不該讓起動報告印不出來、讓對話一直等）：起動的試連與每條對話的取用都一樣，建立那一份的第一次也一樣，寫了 `failOnStartupError: true` 的列也一樣。到期時起動報告印 `still connecting after <ms>ms`，對話不帶這一台的工具、照常開始，連線留在背景繼續連；連上之後開的新對話用得到。多台是依序取用，每一台各等各的、會相加（三台都不回話時起動報告約 15 秒才印，一條新對話也約多 15 秒）。背景的連線有自己的上限：HTTP 握手裡的每個請求最久 60 秒（沒有設定可調），stdio 從起行程到列完工具最久 30 秒，到了那一次嘗試失敗、照重連規則走；寫了 `failOnStartupError: true` 的列不在背景重試，下一次取用才重起（[`host-mcp.md`](host-mcp.md)〈一代連線〉）。所以**單一握手請求固定超過 60 秒的 HTTP server 在 `per-thread` 連不上**。`single` 的連線池建池時沒給 `firstAcquireWaitMs`，第一次取用等到第一次連線落定（連上或連線拋錯）。
   - 「連不上」照取用當下的結果：連上過、正在重連的不報；放棄重連的會被取用重起、等到上面那個上限；試連不啟用停用中的，停用前沒連上過的那一份報 `server is disabled`。
   - 試連還在跑時開的對話跟它共用同一份連線，同一次嘗試的結果兩邊都拿得到。
   - 一個前台報一次，對話行程不報；前台被監督行程重起時再報一次。thread 組裝時的 `[組裝] thread … 警告：` 兩種模式都照舊。
@@ -2157,7 +2157,7 @@ nexus-agent serve --process-model single
     | `busy` | 這條連線同時在跑的呼叫已經 64 個 | 等手上的呼叫結束再送 |
     | `cancelled` | 呼叫被 `signal` 中止；客戶端當場結算，宿主之後回的 `cancelled` 丟掉 | 自己取消的不用處理 |
     | `too_large` | 結果或其中一塊編成一框超過 256 KiB（`MAX_FRAME`） | 服務要改用串流或分段，重試沒用 |
-    | `denied` | 這個角色不准叫這個服務：宿主帶 `--mcp-composition-only`（監督行程帶 `--composition` 時才給）時，`mcp/client` 只收身分表上是組合行程的連線，前台與對話行程叫它的任何方法都回這個碼（連線不斷；稽核記一行 `"event":"denied"`，帶角色、thread、服務與方法；同一條連線反覆被拒時只在第 1、2、4、8… 次記） | 原樣重試沒用。不帶 `--composition`（`composition` 關著）不會有這個碼 |
+    | `denied` | 這個角色不准叫這個服務：宿主帶 `--mcp-composition-only`（監督行程帶 `--composition` 時才給）時，`mcp/client` 只收身分表上是組合行程的連線，對話行程叫它的任何方法、前台叫 `control` 與 `probe` 以外的方法都回這個碼（`control`、`probe` 反過來只收前台）（連線不斷；稽核記一行 `"event":"denied"`，帶角色、thread、服務與方法；同一條連線反覆被拒時只在第 1、2、4、8… 次記） | 原樣重試沒用。不帶 `--composition`（`composition` 關著）不會有這個碼 |
     | `service_error` | 服務自己失敗了；或單次的方法推了塊、一步推的塊加起來超過 1 MiB、提供服務的插件在呼叫途中卸載或換了實體 | 看 `message`；能不能重試由那個服務決定 |
 
   - 「宿主不在」那一族是客戶端自己結算的，宿主沒回過：
@@ -2274,6 +2274,7 @@ nexus-agent serve --process-model single
   - 組合行程先死：橋斷，CLI 不等這一輪收完，印 `[組合行程] 橋斷了，CLI 結束（70）`，退出碼 **70**（跟 per-thread 的葉子同一個碼）。20 秒內連不上橋是 71（印的也是「橋斷了」那一行）。以 70、71 結束時 CLI 先移除 `nxc-` 資料夾再結束；CLI 被 SIGKILL 時沒有機會移除，`nxc-` 資料夾（裡面的期望樹檔、宿主的清單與 socket）留在暫存目錄。
   - 宿主先死：組合行程退避重連，在跑的 MCP 呼叫以 `host_lost` 結算；CLI 印一行 `[宿主] 結束了`，**不重起宿主**（CLI 是一次對話，沒有監督行程替它重起），之後的 MCP 呼叫失敗。
   - 組合行程與宿主各自在自己的行程組（同 serve 的 macOS 開發路徑）：終端按 Ctrl-C 只打到 CLI，兩支照上面「CLI 結束」那條讀到 EOF 自己收。宿主起的 MCP server 每台自成一組，不在宿主那一組：宿主正常結束前照梯度自己收，宿主過了時限才照回報檔收（讀行程表用 `/bin/ps`，跑不起來就一組都不收、印 `[宿主] 讀不到行程表…`；見 serve 那段的第四個代價）。Ctrl-Z 停住 CLI 時兩支照樣在跑。
+- **MCP 取用最多等 5 秒，沒有「下一條對話」**：宿主只活這一次對話，握手加列工具超過 5 秒的 server（例如啟動時要下載套件的 stdio server），這一次就沒有它的工具（寫了 `failOnStartupError: true` 的列整列不掛），印 `still connecting after 5000ms`。要它的工具：讓 server 起得快（事先裝好套件，不要在啟動時下載），或這一次不加 `--composition`（預設路徑由 TS 連，第一次取用等到連上或連線拋錯）。
 - **平台**：組合行程在 macOS 與 Linux 都編得起來、跑得起來；非 Linux 沒有核心級檔案限制（組合行程在 stderr 印一行，CLI 平常不印出來），CLI 的 `--composition` 在哪個平台都沒有加任何限制。
 - **開銷**（macOS arm64，`tsx` 跑原始碼、組合行程與宿主是 debug 建置，一次性模式一輪、五次中位數）：預設 1.41 秒、Node 約 387 MiB；`--composition`（含宿主）1.44 秒、Node 約 385 MiB，另加宿主約 12 MiB、組合行程約 2 MiB（閒置時 `ps` 的 RSS）。起一對加宿主的差別在量測誤差內。另起一個 Node 葉子（`kernel-paired.testkit.ts` 的 `startPaired`）要約 1.2 秒，所以選 CLI 自己當葉子。數字是這台機器這一次的量測，不是承諾。
 

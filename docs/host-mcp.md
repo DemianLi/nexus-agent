@@ -180,9 +180,9 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 - server 一則回應最多 16 MiB（`MAX_RESPONSE_BYTES`），JSON 回應與 SSE 的一個事件一樣；巢狀層數照 serde_json 的預設上限 128。
 - 錯誤訊息的英文同 TS（`Failed to connect to streamable HTTP server …`、`Failed to load tools from server …`），網址不帶 query，這一列的秘密換成 `[redacted]`。
 - 掉線：transport 關了，或呼叫端判斷線（`Live::lost`）。收一代時 rmcp 對有 session 的 server 送 `DELETE` 刪掉 session。
-- stdio：握手、列工具、指引檢查的訊息同 HTTP，只是開頭是 `Failed to connect to stdio server …`；起行程到列完工具最久 30 秒（`STDIO_STARTUP_TIMEOUT`），逾時殺掉子行程、回連線失敗。HTTP 沒有這個上限。
+- stdio：握手、列工具、指引檢查的訊息同 HTTP，只是開頭是 `Failed to connect to stdio server …`；起行程到列完工具最久 30 秒（`STDIO_STARTUP_TIMEOUT`），逾時殺掉子行程、回連線失敗。HTTP 沒有整段的上限，只有下面每個請求的上限。
 - 池經 `Http`（`pool::Connector`，名字是歷史遺留，兩種連線都管）拿一代，同一個池的每一代共用一個客戶端（HTTP 用）。
-- HTTP 的一次嘗試（握手加列工具）最久 60 秒（`HTTP_HANDSHAKE_TIMEOUT`），逾時丟掉那次嘗試、照重連規則走；沒有它，接了連線卻不回話的 server 那一份永遠停在「還在連」，恢復了也不會重新送。
+- HTTP 握手裡的每個請求最久 60 秒（`HTTP_HANDSHAKE_TIMEOUT`，沒有設定可調）：`server/discover`、`initialize`、`notifications/initialized`、`tools/list` 的每一頁各算各的，不是整次嘗試合起來算。只套在握手，工具呼叫照 `toolCallTimeoutMs`。逾時設在 HTTP 請求那一層（含 SSE 回應的串流）：請求自己結束、連線關掉，那一次嘗試算失敗。rmcp 在等 `initialize` 的回應時不看取消，只在外面丟掉等待停不了它，連線會一直累積；停用與關池時還掛著的那一個請求也由這個上限收掉。失敗之後照重連規則走；寫了 `failOnStartupError: true` 的列第一次嘗試失敗就停、不在背景重試，下一次取用才重起。沒有這個上限，接了連線卻不回話的 server 那一份永遠停在「還在連」，恢復了也不會重新送。單一請求固定超過 60 秒的 server 因此連不上。
 
 ## 監督者
 
@@ -329,9 +329,10 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
   與工具同步失敗時呼叫（`packages/mcp/mcp-client/src/connection.ts:292-294`、`:304`，`8bd0733`），請求失敗只往外丟（`:380-383`）。
 - `server/discover` 沒回的時候（[#3747](https://github.com/DemianLi/nexus-agent/issues/3747)）：
   - 宿主：`connection.rs` 的 `lifecycle()` 是 rmcp 的 `ClientLifecycleMode::Auto`，discover 10 秒沒回就改走 `initialize`，HTTP 與 stdio 一樣。
-    10 秒是 rmcp 3.9.0 的私有常數 `DEFAULT_AUTO_DISCOVER_TIMEOUT`（`src/service/client.rs:722`），關不掉。外層上限只有 stdio 有：從起行程到列完工具
-    30 秒（`config.rs` 的 `STDIO_STARTUP_TIMEOUT`），HTTP 沒有。
+    10 秒是 rmcp 3.9.0 的私有常數 `DEFAULT_AUTO_DISCOVER_TIMEOUT`（`src/service/client.rs:722`），關不掉。整段的上限只有 stdio 有：從起行程到列完工具
+    30 秒（`config.rs` 的 `STDIO_STARTUP_TIMEOUT`）。HTTP 只有握手裡每個請求各 60 秒（〈一代連線〉）。
   - TS：`@nexus/mcp-pool` 的 `connection.ts` 用 `versionNegotiation: { mode: 'auto' }`，`connect` 不帶 `timeout`，等 SDK 預設的 60 秒。
     逾時在 HTTP 報錯 `Version negotiation probe timed out`、不退回；在 stdio 退回舊協定（`@modelcontextprotocol/client` 2.3.1 `dist/index.mjs:2430-2435`）。沒有另設外層上限。
   - 所以 discover 要 10 到 60 秒才回的新協定 server，宿主在 10 秒時改走 `initialize`，TS 等到它回、走新協定；那台 server 不收 `initialize` 的話，宿主連不上。
+- HTTP 握手的每個請求最久 60 秒，同 TS SDK 的預設值（`@modelcontextprotocol/client` 2.3.1 的 `DEFAULT_REQUEST_TIMEOUT_MSEC`），宿主只套在握手。單一請求固定超過 60 秒的 HTTP server 在 `per-thread` 連不上，沒有設定可調。
 - 監督者的訊息有兩處不逐字：小於 1e-6 或不小於 1e21 的毫秒數，宿主不寫成指數；超過 2^31−1 ms 的延遲，TS 的 `setTimeout` 改成 1 ms，宿主照設定的時間等。
