@@ -1181,10 +1181,10 @@ function isRootFailed(raw: RawProtocolEvent): boolean {
   return isRootTerminal(raw) && (raw.params.data as { event?: unknown } | null)?.event === 'failed';
 }
 
-/** 這顆 `failed` frame 補上錯誤碼，固定句的碼連字一起換，同 `turn/failed`。 */
+/** 這顆 `failed` frame 補上錯誤碼，有固定句的連字一起換，同 `turn/failed`。 */
 function withFailureDetail(raw: RawProtocolEvent, error: unknown): RawProtocolEvent {
   const { code } = classifyTurnFailure(error);
-  const fixed = fixedFailureMessage(code);
+  const fixed = fixedFailureMessage(code, error);
   const data = {
     ...(raw.params.data as object),
     code,
@@ -3006,7 +3006,7 @@ export class ThreadPump {
     }
   }
 
-  /** {@link turnFailureOf}，固定句的碼多寫一行伺服器日誌：原文只留在這裡。 */
+  /** {@link turnFailureOf}，有固定句的多寫一行伺服器日誌：原文只留在這裡。 */
   #turnFailureNoted(error: unknown): ReturnType<typeof turnFailureOf> {
     const failure = turnFailureOf(error);
     const original = failureOriginalText(failure, error);
