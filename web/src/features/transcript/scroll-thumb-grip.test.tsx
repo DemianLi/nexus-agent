@@ -400,6 +400,8 @@ describe('其他操作', () => {
       `${String(view.scrollHeight)}px`,
     );
     expect(roller.scrollTop).toBe(500);
+    // 捲得動的元素沒有 `tabindex` 時 Chrome 會讓它進 Tab 順序；它藏在 `aria-hidden` 裡。
+    expect(roller.getAttribute('tabindex')).toBe('-1');
   });
 
   it('別的事捲了捲動區：捲動盒跟過去，不倒過來叫捲動區捲（會取消進行中的平滑捲動）', () => {

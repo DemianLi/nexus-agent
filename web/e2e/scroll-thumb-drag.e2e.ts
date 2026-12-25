@@ -668,6 +668,20 @@ describe('把手蓋在原生捲軸上（#4292）', () => {
     expect(await page.evaluate(() => document.body.dataset['prevented'])).toBe('false');
   });
 
+  test('在頂端往上滾 thumb：外層頁面不跟著捲', async () => {
+    const page = await settled();
+    await scrollTo(page, 0);
+    // 嵌入版的宿主頁面捲得動；這裡讓整頁也捲得動。
+    await page.addStyleTag({ content: 'html{overflow:auto!important}body{padding-bottom:2000px}' });
+    await page.evaluate(() => window.scrollTo(0, 20));
+    await page.waitForTimeout(300);
+    const { x, y } = await thumbAt(page);
+    await page.mouse.move(x, y);
+    await page.mouse.wheel(0, -60);
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => window.scrollY)).toBe(20);
+  });
+
   test('串流貼底時在 thumb 上往上滾：停止貼底', async () => {
     const page = await streaming();
     const { x, y } = await thumbAt(page);
