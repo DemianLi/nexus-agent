@@ -2819,8 +2819,8 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       expect(startupRowLines(running.log(), 'mcp-http')).toHaveLength(1);
       expect(startupRowLines(running.log(), 'mcp-http')[0]).toContain('MCP 伺服器 "down-http"');
       expect(startupRowLines(running.log(), 'mcp-stdio')[0]).toContain('MCP 伺服器 "down-stdio"');
-      expect(childrenRunning(running.child.pid!, 'nexus-composition')).toHaveLength(0);
-      expect(childrenRunning(running.child.pid!, 'conversation-process')).toHaveLength(0);
+      expect(childrenRunning(running.pid, 'nexus-composition')).toHaveLength(0);
+      expect(childrenRunning(running.pid, 'conversation-process')).toHaveLength(0);
     }, 180_000);
 
     for (const failOnStartupError of [false, true]) {
