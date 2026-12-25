@@ -48,7 +48,7 @@ function scriptedClient(
     skillList,
     slashRun: async (_threadId: string, line: string) => {
       slashed.push(line);
-      return { kind: 'ok', result: { type: 'message', text: '好' } };
+      return { kind: 'success', command_id: 'c-1', text: '好' };
     },
     runStart: async (_threadId: string, text: string) => {
       started.push(text);

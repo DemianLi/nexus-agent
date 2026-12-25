@@ -1254,7 +1254,7 @@ describe('子代理自己的對話（#861）', () => {
 
   it('讀不回來：講一句與原因，輸入框照常能用；重新讀取成功後那句消失', async () => {
     const subagentHistory = vi
-      .fn()
+      .fn<WireClient['subagentHistory']>()
       .mockResolvedValueOnce({ kind: 'rejected', message: '沒有那份日誌' })
       .mockResolvedValue(conversation());
     render(<Harness client={fakeClient({ subagentHistory }).client} status={{ 'bg-1': 'idle' }} />);
@@ -1269,7 +1269,7 @@ describe('子代理自己的對話（#861）', () => {
 
   it('重讀失敗時保留上一次讀到的，不把畫面清空', async () => {
     const subagentHistory = vi
-      .fn()
+      .fn<WireClient['subagentHistory']>()
       .mockResolvedValueOnce(conversation())
       .mockResolvedValue({ kind: 'rejected', message: '暫時讀不到' });
     render(<Harness client={fakeClient({ subagentHistory }).client} status={{ 'bg-1': 'idle' }} />);
@@ -1281,11 +1281,11 @@ describe('子代理自己的對話（#861）', () => {
   });
 
   it('已收線而讀不到：講「讀不到了」，不用紅字報錯', async () => {
-    const subagentHistory = vi.fn(async () => ({
+    const subagentHistory = vi.fn<WireClient['subagentHistory']>(async () => ({
       kind: 'rejected',
       message: 'subagent_not_found',
     }));
-    render(<Harness client={fakeClient({ subagentHistory } as never).client} status={{}} />);
+    render(<Harness client={fakeClient({ subagentHistory }).client} status={{}} />);
     open();
     const line = await screen.findByText('這個子代理的對話讀不到了。');
     expect(line.className).not.toContain('destructive');
@@ -1296,12 +1296,7 @@ describe('子代理自己的對話（#861）', () => {
     const subagentHistory = vi.fn(async () => {
       throw new Error('boom');
     });
-    render(
-      <Harness
-        client={fakeClient({ subagentHistory } as never).client}
-        status={{ 'bg-1': 'idle' }}
-      />,
-    );
+    render(<Harness client={fakeClient({ subagentHistory }).client} status={{ 'bg-1': 'idle' }} />);
     open();
     expect(await screen.findByText(/子代理的對話讀不回來：連線出了問題/)).toBeTruthy();
   });
@@ -1322,13 +1317,13 @@ describe('子代理自己的對話（#861）', () => {
   });
 
   it('送出成功之後再讀一次；送不出去就不重讀', async () => {
-    const refused = vi.fn(async () => ({
+    const refused = vi.fn<WireClient['subagentSend']>(async () => ({
       type: 'error',
       id: 1,
       error: 'subagent_closed',
       message: 'x',
     }));
-    const { client } = fakeClient({ subagentSend: refused } as never);
+    const { client } = fakeClient({ subagentSend: refused });
     render(<Harness client={client} status={{ 'bg-1': 'idle' }} />);
     open();
     await waitFor(() => expect(client.subagentHistory).toHaveBeenCalledTimes(1));
