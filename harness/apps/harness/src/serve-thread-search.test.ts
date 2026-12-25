@@ -11,7 +11,6 @@
  *    分叉、重啟後續接的 root 拿來比的 header 都是真的寫進檔的那一份；還沒實體化的 thread 不進索引，搜尋也不替它建檔。
  */
 
-import { spawn } from 'node:child_process';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -40,6 +39,7 @@ import {
   SERVE_TEST_TIMEOUT_MS,
 } from './serve-under-test.fixture.js';
 import type { ServeUnderTest } from './serve-under-test.fixture.js';
+import { spawnServe, stopServe } from './spawn-serve.js';
 
 const serveEntry = fileURLToPath(new URL('./serve.ts', import.meta.url));
 const harnessDir = fileURLToPath(new URL('../', import.meta.url));
@@ -199,8 +199,7 @@ async function sqliteLoadedAfterSearch(root: string, patchFile?: string): Promis
   expect(home).not.toBe(join(homedir(), '.nexus-agent'));
   const probe =
     'data:text/javascript,process.on("exit",()=>{process.stderr.write(process.moduleLoadList.includes("NativeModule sqlite")?"\\nSQLITE:loaded\\n":"\\nSQLITE:not-loaded\\n")})';
-  const child = spawn(
-    process.execPath,
+  const child = spawnServe(
     [
       '--import',
       probe,
@@ -215,14 +214,15 @@ async function sqliteLoadedAfterSearch(root: string, patchFile?: string): Promis
       root,
       ...(patchFile === undefined ? [] : ['--patch', patchFile]),
     ],
-    { cwd: harnessDir, env: { ...process.env }, stdio: ['ignore', 'pipe', 'pipe'] },
+    { cwd: harnessDir, env: { ...process.env } },
   );
   let stderr = '';
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', (chunk: string) => {
     stderr += chunk;
   });
-  const exited = new Promise<void>((settle) => child.once('exit', () => settle()));
+  // `close`：stderr 收完了才讀得到下面那一行。
+  const exited = new Promise<void>((settle) => child.once('close', () => settle()));
   try {
     let stdout = '';
     const listeningUrl = await new Promise<string>((resolve, reject) => {
@@ -242,7 +242,7 @@ async function sqliteLoadedAfterSearch(root: string, patchFile?: string): Promis
     const outcome = await client.searchThreads('會話');
     expect(outcome.kind).toBe(patchFile === undefined ? 'rejected' : 'ok');
   } finally {
-    child.kill('SIGINT');
+    await stopServe(child);
     await exited;
   }
   const verdict = /SQLITE:(loaded|not-loaded)/u.exec(stderr)?.[1];
