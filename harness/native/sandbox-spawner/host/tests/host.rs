@@ -2028,6 +2028,32 @@ mod calls {
             );
             let report = control(&mut stream, 6, "up", "status").expect("查得到");
             assert_eq!(report[0]["status"], "connected", "{report}");
+            for (id, payload) in [(7, r#"{}"#), (8, r#"{"name":"up","elicitation":1}"#)] {
+                call_to(&mut stream, id, SERVICE, "probe", payload);
+                let (_, outcome) = read_pieces(&mut stream, id, |_| false);
+                assert_eq!(
+                    outcome.expect("要收尾").expect_err(payload).code,
+                    ErrorCode::BadPayload,
+                    "{payload}"
+                );
+            }
+        }
+
+        #[test]
+        fn probe_https_的列而宿主沒設根憑證_回服務錯() {
+            let fake = fake(&["a"]);
+            let dir = temp_dir("nhost", "mcp-probe-no-roots");
+            let plugins = dir.join("host-plugins.json");
+            let servers = json!({ "up": plain_row(fake.port, json!({ "serverName": "up" })) });
+            let list = json!([{ "name": "mcp", "config": { "servers": servers } }]);
+            std::fs::write(&plugins, list.to_string()).unwrap();
+            let socket = dir.join("host.sock");
+            let mut host = HostProc::start_with_plugins(&socket, &plugins);
+            host.grant(me(), TOKEN, Role::Front, "");
+            let mut stream = connect(&socket);
+            let refused = probe(&mut stream, 1, "up").expect_err("沒有根憑證");
+            assert_eq!(refused.code, ErrorCode::ServiceError, "{refused:?}");
+            assert!(refused.message.contains(NO_ROOTS), "{refused:?}");
         }
 
         #[test]
