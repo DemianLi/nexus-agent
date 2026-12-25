@@ -285,6 +285,19 @@ class PluginImportTest(unittest.TestCase):
             "const u = 'https://x'; import { a } from '@nexus/plugin-x';": 'a',
             "Promise.all([fetch('https://x'), import('@nexus/plugin-x')]);": '（動態 import）',
             "const g = 'src/*'; import(/* c */ '@nexus/plugin-x');": '（動態 import）',
+            "const h = total! / 2; // see src/*\nimport(/* c */ '@nexus/plugin-x');": '（動態 import）',
+            "const h = a[0]! / 2; // see src/*\nimport(/* c */ '@nexus/plugin-x');": '（動態 import）',
+            "const h = f()!! / 2; // see src/*\nimport(/* c */ '@nexus/plugin-x');": '（動態 import）',
+            "const h = n++ / 2; // see src/*\nimport(/* c */ '@nexus/plugin-x');": '（動態 import）',
+            "const h = n-- / 2; // see src/*\nimport(/* c */ '@nexus/plugin-x');": '（動態 import）',
+            "f(n! / 2, import('@nexus/plugin-x'));": '（動態 import）',
+            "f(n_! / 2, import('@nexus/plugin-x'));": '（動態 import）',
+            "f(n$! / 2, import('@nexus/plugin-x'));": '（動態 import）',
+            "const t = a + /[/*]/.source;\nimport('@nexus/plugin-x');": '（動態 import）',
+            "const t = a - /[/*]/.source;\nimport('@nexus/plugin-x');": '（動態 import）',
+            "const t = !/'/.test(s); // see src/*\nimport(/* c */ '@nexus/plugin-x');": '（動態 import）',
+            "const t = ok && !/[/*]/.test(s);\nimport('@nexus/plugin-x');": '（動態 import）',
+            "// header\nimport(/* c */ '@nexus/plugin-x'); // tail": '（動態 import）',
         }
         for text, name in cases.items():
             with self.subTest(text=text):
@@ -302,6 +315,8 @@ class PluginImportTest(unittest.TestCase):
             "// import { a } from '@nexus/plugin-x';",
             "const u = 'https://x'; // import { a } from '@nexus/plugin-x';",
             "/*\n import { a } from '@nexus/plugin-x';\n*/",
+            "const h = total! / 2; // import { a } from '@nexus/plugin-x';",
+            "const h = n++ / 2; // import { a } from '@nexus/plugin-x';",
             "import { a } from '@nexus/core';",
         ):
             with self.subTest(text=text):

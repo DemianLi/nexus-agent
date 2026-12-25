@@ -181,6 +181,15 @@ def string_literals(text: str, comments: list[tuple[int, int]] | None = None) ->
             j += 1
         return j, parts, newlines
 
+    def ends_value(at: int) -> bool:
+        """`text[at]` 是後綴運算子（非空斷言的 `!`、`++`、`--`）的結尾，後面的 `/` 是除號。"""
+        if text[at] in '+-':
+            return text[at - 1 : at] == text[at]
+        if text[at] != '!':
+            return False
+        head = text[: at + 1].rstrip('!')
+        return head.endswith((')', ']', '_', '$')) or head[-1:].isalnum()
+
     regex_before = set('(,=:[!&|?{};+-*%<>~^')
     while i < n:
         c = text[i]
@@ -236,7 +245,7 @@ def string_literals(text: str, comments: list[tuple[int, int]] | None = None) ->
             prev = '/'
             continue
         if not c.isspace():
-            prev = c
+            prev = ')' if ends_value(i) else c
         i += 1
     return out
 
