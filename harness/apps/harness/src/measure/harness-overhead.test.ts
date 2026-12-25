@@ -4,9 +4,11 @@ import {
   charTimes,
   markerOf,
   overheadOf,
-  requestMismatch,
+  positiveInt,
+  replyCharTimes,
   sentenceOfRequest,
   summarizeOverhead,
+  upstreamBySentence,
 } from './harness-overhead.js';
 import type { Sample } from './harness-overhead.js';
 
@@ -74,33 +76,71 @@ describe('sentenceOfRequest', () => {
     const body = {
       messages: [
         user(`${markerOf(1)}舊的一句`),
-        { role: 'assistant', content: markerOf(9) },
         user([{ type: 'text', text: `${markerOf(2)}這一句` }]),
+        { role: 'assistant', content: markerOf(9) },
         user('Time sampled while preparing turn 2'),
       ],
     };
     expect(sentenceOfRequest(body)).toBe(2);
   });
 
+  it('同一則訊息有兩個記號時取後面那個', () => {
+    expect(sentenceOfRequest({ messages: [user(`${markerOf(3)}引用${markerOf(4)}`)] })).toBe(4);
+  });
+
   it('沒有記號就是旁路請求', () => {
     expect(sentenceOfRequest({ messages: [user('替這段取標題')] })).toBeUndefined();
     expect(sentenceOfRequest({})).toBeUndefined();
+    expect(sentenceOfRequest(null)).toBeUndefined();
   });
 });
 
-describe('requestMismatch', () => {
-  it('一句剛好一個請求才放行', () => {
-    expect(requestMismatch(2, [0, 1])).toBeUndefined();
-    expect(requestMismatch(2, [1, 0])).toBeUndefined();
+describe('upstreamBySentence', () => {
+  const request = (sentence: number | undefined, receivedAt: number) => ({
+    sentence,
+    timing: { receivedAt, charAt: [] },
+  });
+
+  it('一句剛好一個請求才放行，照句序排', () => {
+    const out = upstreamBySentence(2, [request(1, 20), request(0, 10)]);
+    expect(out.map((t) => t.receivedAt)).toEqual([10, 20]);
   });
 
   it.each([
     ['多一個旁路請求', [0, 1, undefined]],
-    ['同一句打兩次', [0, 0]],
+    ['同一句打兩次', [0, 1, 1]],
+    ['兩個請求都是同一句', [0, 0]],
     ['少一個', [0]],
     ['認不出的那個頂掉一句', [0, undefined]],
     ['序號超出範圍', [0, 2]],
-  ])('%s', (_, requests) => {
-    expect(requestMismatch(2, requests)).toBeDefined();
+  ])('%s就拋', (_, ids) => {
+    const requests = ids.map((id) => request(id, 0));
+    expect(() => upstreamBySentence(2, requests)).toThrow(Error);
+  });
+});
+
+describe('replyCharTimes', () => {
+  const deltas = [
+    { at: 1, text: '一二' },
+    { at: 2, text: '三' },
+  ];
+
+  it('內容相同才給時刻', () => {
+    expect(replyCharTimes(deltas, '一二三')).toEqual([1, 1, 2]);
+  });
+
+  it('字數相同、內容不同也拋', () => {
+    expect(() => replyCharTimes(deltas, '一二四')).toThrow(Error);
+  });
+});
+
+describe('positiveInt', () => {
+  it('沒給用預設，給了用給的', () => {
+    expect(positiveInt('D', undefined, 200)).toBe(200);
+    expect(positiveInt('D', '5', 200)).toBe(5);
+  });
+
+  it.each(['0', '-1', '1.5', 'x', ''])('%j 不收', (raw) => {
+    expect(() => positiveInt('D', raw, 200)).toThrow(Error);
   });
 });

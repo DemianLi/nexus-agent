@@ -30,6 +30,20 @@ export function charTimes(deltas: readonly Delta[]): number[] {
   return deltas.flatMap((d) => Array.from(d.text, () => d.at));
 }
 
+/** {@link charTimes}，但收到的字跟上游送的不一樣就拋：第 k 個字對第 k 個字只在內容相同時成立。 */
+export function replyCharTimes(deltas: readonly Delta[], reply: string): number[] {
+  const received = deltas.map((d) => d.text).join('');
+  if (received !== reply) throw new Error(`收到的字跟上游送的不一樣：${received}`);
+  return charTimes(deltas);
+}
+
+/** 量具的環境變數都是正整數；沒給用預設。 */
+export function positiveInt(name: string, raw: string | undefined, fallback: number): number {
+  const value = Number(raw ?? fallback);
+  if (!Number.isInteger(value) || value <= 0) throw new Error(`${name} 要是正整數：${raw ?? ''}`);
+  return value;
+}
+
 export interface SentenceOverhead {
   /** harness 加的 TTFT＝（client 首字 − client 送出）−（上游首字 − 上游收到請求）。 */
   readonly ttftMs: number;
@@ -113,12 +127,25 @@ export function sentenceOfRequest(body: unknown): number | undefined {
   return undefined;
 }
 
-/** 上游收到的請求要剛好一句一個。`requests` 是每個請求認出的句序號；對得上回 `undefined`。 */
-export function requestMismatch(
+/** 上游認出的一個請求。 */
+export interface UpstreamRequest {
+  readonly sentence: number | undefined;
+  readonly timing: UpstreamTiming;
+}
+
+/** 上游收到的請求要剛好一句一個，對不上就拋；回傳第 k 格是第 k 句的上游時刻。 */
+export function upstreamBySentence(
   sentences: number,
-  requests: readonly (number | undefined)[],
-): string | undefined {
-  const distinct = new Set(requests.filter((r) => r !== undefined && r < sentences));
-  if (requests.length === sentences && distinct.size === sentences) return undefined;
-  return `上游收到 ${String(requests.length)} 個請求（對得上句子的 ${String(distinct.size)} 句），送出 ${String(sentences)} 句`;
+  requests: readonly UpstreamRequest[],
+): UpstreamTiming[] {
+  const byId = new Map(requests.map((r) => [r.sentence, r.timing]));
+  const timings = Array.from({ length: sentences }, (_, k) => byId.get(k)).filter(
+    (t) => t !== undefined,
+  );
+  if (requests.length !== sentences || timings.length !== sentences) {
+    throw new Error(
+      `上游收到 ${String(requests.length)} 個請求（對得上句子的 ${String(timings.length)} 句），送出 ${String(sentences)} 句`,
+    );
+  }
+  return timings;
 }

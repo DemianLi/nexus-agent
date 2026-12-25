@@ -63,30 +63,25 @@ import {
   waitServeUrl,
 } from './switch-footprint-3980.js';
 import {
-  charTimes,
   markerOf,
   overheadOf,
-  requestMismatch,
+  positiveInt,
+  replyCharTimes,
   sentenceOfRequest,
   summarizeOverhead,
+  upstreamBySentence,
 } from './harness-overhead.js';
-import type { Delta, PromptSize, Sample, UpstreamTiming } from './harness-overhead.js';
+import type { Delta, PromptSize, Sample, UpstreamRequest } from './harness-overhead.js';
 
 const E = process.env;
-function positiveInt(name: string, fallback: number): number {
-  const value = Number(E[name] ?? fallback);
-  if (!Number.isInteger(value) || value <= 0)
-    throw new Error(`${name} 要是正整數：${E[name] ?? ''}`);
-  return value;
-}
-const D = positiveInt('D', 200);
-const I = positiveInt('I', 20);
-const CHARS = positiveInt('CHARS', 40);
-const CONVERSATIONS = positiveInt('CONVERSATIONS', 10);
-const SENTENCES = positiveInt('SENTENCES', 5);
-const LONG_CHARS = positiveInt('LONG_CHARS', 8000);
-const GAP_MS = positiveInt('GAP_MS', 500);
-const WARM_MS = positiveInt('WARM_MS', 4000);
+const D = positiveInt('D', E.D, 200);
+const I = positiveInt('I', E.I, 20);
+const CHARS = positiveInt('CHARS', E.CHARS, 40);
+const CONVERSATIONS = positiveInt('CONVERSATIONS', E.CONVERSATIONS, 10);
+const SENTENCES = positiveInt('SENTENCES', E.SENTENCES, 5);
+const LONG_CHARS = positiveInt('LONG_CHARS', E.LONG_CHARS, 8000);
+const GAP_MS = positiveInt('GAP_MS', E.GAP_MS, 500);
+const WARM_MS = positiveInt('WARM_MS', E.WARM_MS, 4000);
 const TURN_TIMEOUT_MS = 60_000;
 
 const HARNESS = fileURLToPath(new URL('../..', import.meta.url));
@@ -100,7 +95,7 @@ const REPLY = Array.from({ length: CHARS }, (_, k) => String.fromCodePoint(0x4e0
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 const log = (line: string): void => void process.stderr.write(`${line}\n`);
 
-const upstream: { sentence: number | undefined; timing: UpstreamTiming }[] = [];
+const upstream: UpstreamRequest[] = [];
 
 async function fakeEndpoint(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const parts: Buffer[] = [];
@@ -257,7 +252,7 @@ interface Sent {
   readonly prompt: PromptSize;
   readonly position: Sample['position'];
   readonly sentAt: number;
-  readonly deltas: readonly Delta[];
+  readonly charAt: readonly number[];
 }
 
 async function conversation(
@@ -286,10 +281,8 @@ async function conversation(
       const refused = refusalOf(await client.runStart(thread, text));
       if (refused !== undefined) throw new Error(`run.start 被拒：${refused}`);
       const deltas = await withTimeout(reply, `第 ${String(sent.length)} 句`);
-      if (deltas.map((d) => d.text).join('') !== REPLY) {
-        throw new Error(`第 ${String(sent.length)} 句收到的字跟上游送的不一樣`);
-      }
-      sent.push({ prompt, position: i === 0 ? 'first' : 'later', sentAt, deltas });
+      const charAt = replyCharTimes(deltas, REPLY);
+      sent.push({ prompt, position: i === 0 ? 'first' : 'later', sentAt, charAt });
       if (i === 0) afterFirst();
     }
   } finally {
@@ -389,16 +382,11 @@ async function main(): Promise<void> {
     rmSync(dir, { recursive: true, force: true });
   }
 
-  const mismatch = requestMismatch(
-    sent.length,
-    upstream.map((u) => u.sentence),
-  );
-  if (mismatch !== undefined) throw new Error(mismatch);
-  const byId = new Map(upstream.map((u) => [u.sentence, u.timing]));
+  const timings = upstreamBySentence(sent.length, upstream);
   const samples: Sample[] = sent.map((s, id) => ({
     prompt: s.prompt,
     position: s.position,
-    ...overheadOf({ sentAt: s.sentAt, charAt: charTimes(s.deltas) }, byId.get(id)!),
+    ...overheadOf({ sentAt: s.sentAt, charAt: s.charAt }, timings[id]!),
   }));
   const report = JSON.stringify(
     {
