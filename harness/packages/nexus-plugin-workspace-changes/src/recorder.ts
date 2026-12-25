@@ -140,8 +140,8 @@ interface TurnState {
   baseline: Baseline | null | 'failed' | 'deferred';
   /** 這一輪第一次改每個路徑之前的內容，依標準絕對路徑。 */
   readonly captures: Map<string, Capture>;
-  /** 這一輪 `copy_file` 建出來的檔，依目的地的標準絕對路徑；同一個目的地後記的取代先記的。 */
-  readonly copies: Map<string, WorkspaceCopySource>;
+  /** 這一輪 `copy_file` 建出來的檔，依目的地的標準絕對路徑；同一個目的地留最後複製的那一次。 */
+  readonly copies: Map<string, Copy>;
   /** 結算通知併進來的背景子代理改動。不是這一輪裡改的那些，比較的起點蓋過快照與 {@link captures}。 */
   readonly background: Map<string, BackgroundChange>;
   /** 最後一顆讓這一輪有東西可記的事件：`tool/result`，或帶著改動的結算通知。 */
@@ -150,6 +150,12 @@ interface TurnState {
   attemptedAfterSeq: number;
   /** 最近一顆記下的事件的 `seq`，沒有是 -1。 */
   recordedAfterSeq: number;
+}
+
+/** 一次 `copy_file` 的來源與它落定的先後。 */
+interface Copy {
+  readonly source: WorkspaceCopySource;
+  readonly order: number;
 }
 
 /** 子代理一次改檔呼叫改之前的樣子。 */
@@ -164,7 +170,7 @@ interface ChildCapture {
 
 /** 一個子代理真的改過、還沒被結算通知領走的檔。 */
 interface BackgroundChange extends Omit<ChildCapture, 'path'> {
-  readonly copiedFrom?: WorkspaceCopySource;
+  readonly copiedFrom?: Copy;
 }
 
 /** 哪個子代理的哪一次呼叫。 */
@@ -202,7 +208,8 @@ export class TurnRecorder {
   readonly #childCalls = new Map<string, ChildCapture>();
   /** 依子代理的 runId，再依標準絕對路徑。 */
   readonly #childChanges = new Map<string, Map<string, BackgroundChange>>();
-  #captureOrder = 0;
+  /** 擷取與複製共用的序號，只拿來比先後。 */
+  #order = 0;
   readonly #lifetime = new AbortController();
 
   /**
@@ -250,7 +257,7 @@ export class TurnRecorder {
         path: absolute,
         before: capture,
         turn: state,
-        order: this.#captureOrder++,
+        order: this.#order++,
       });
     });
   }
@@ -274,7 +281,12 @@ export class TurnRecorder {
         this.#childChanges.set(child.runId, changes);
       }
       const first = changes.get(path) ?? captured;
-      changes.set(path, { ...first, ...(copiedFrom !== undefined && { copiedFrom }) });
+      changes.set(path, {
+        ...first,
+        ...(copiedFrom !== undefined && {
+          copiedFrom: { source: copiedFrom, order: this.#order++ },
+        }),
+      });
     });
   }
 
@@ -306,7 +318,8 @@ export class TurnRecorder {
     void this.#enqueue(async () => {
       const paths = this.#paths;
       if (paths === undefined) return;
-      state.copies.set(await canonicalPath(hostPathOf(paths.cwd, destination)), source);
+      const absolute = await canonicalPath(hostPathOf(paths.cwd, destination));
+      keepLatestCopy(state, absolute, { source, order: this.#order++ });
     });
   }
 
@@ -584,7 +597,7 @@ export class TurnRecorder {
       listed.set(absolute, await this.#compared(paths, root, absolute, before, after));
     }
     for (const [absolute, entry] of listed) {
-      const copiedFrom = state.copies.get(absolute);
+      const copiedFrom = state.copies.get(absolute)?.source;
       if (copiedFrom !== undefined)
         listed.set(absolute, { ...entry, file: { ...entry.file, copiedFrom } });
     }
@@ -595,7 +608,12 @@ export class TurnRecorder {
       // 背景子代理的改動不屬於哪一輪，交給現在這一輪，不然沒有任何一輪會再列它。
       const next = this.#state;
       if (next !== undefined && state.background.size > 0) {
-        for (const [path, change] of state.background) adopt(next, path, change);
+        for (const [path, change] of state.background) {
+          adopt(next, path, change);
+          // 這一輪裡在併入之後又複製過同一個目的地的話，那一次比較新，一起交。
+          const copy = state.copies.get(path);
+          if (copy !== undefined) keepLatestCopy(next, path, copy);
+        }
         next.lastToolResultSeq = Math.max(next.lastToolResultSeq, state.lastToolResultSeq);
       }
       // 見檔頭第 1 點：下一輪已經開始，記下去會被算進那一輪。
@@ -660,13 +678,17 @@ function freshState(): TurnState {
   };
 }
 
-/** 把一筆背景改動併進一輪：同一個路徑留最早的起點；這一輪已經有的複製來源比較新，不蓋。 */
+/** 同一個目的地只留最後複製的那一次。 */
+function keepLatestCopy(state: TurnState, path: string, copy: Copy): void {
+  const held = state.copies.get(path);
+  if (held === undefined || copy.order > held.order) state.copies.set(path, copy);
+}
+
+/** 把一筆背景改動併進一輪：同一個路徑起點留最早的、複製來源留最後的。 */
 function adopt(state: TurnState, path: string, change: BackgroundChange): void {
   const held = state.background.get(path);
   if (held === undefined || change.order < held.order) state.background.set(path, change);
-  if (change.copiedFrom !== undefined && !state.copies.has(path)) {
-    state.copies.set(path, change.copiedFrom);
-  }
+  if (change.copiedFrom !== undefined) keepLatestCopy(state, path, change.copiedFrom);
 }
 
 function childKey({ runId, callId }: ChildCall): string {

@@ -621,6 +621,97 @@ describe.each([
     });
   });
 
+  it('不記的那一輪沒有背景改動：下一輪沒叫工具，使用者自己改的檔不列', async () => {
+    const run = await start({
+      git,
+      rootTurns: [
+        call('write_file', { file_path: '/r.md', content: 'r\n' }),
+        call('gate_other', {}),
+        { content: '', error: 'boom' },
+        { content: '慢慢回', tokenDelayMs: 300 },
+      ],
+      workerTurns: [],
+    });
+    await run.say('一');
+    await until(() => run.gates.other.reached);
+    await run.say('二');
+    run.gates.other.open();
+    await until(() => run.events('root').filter((e) => e.type === 'turn/start').length === 2);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await writeFile(join(run.root, 'other.md'), 'user\n');
+    await run.ended(1);
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    expect(run.changesOfTurn(1)).toBeUndefined();
+  });
+
+  it('結算那一輪 root 換過複製來源、那一輪失敗：交給下一輪的來源是後面那一次', async () => {
+    const run = await start({
+      git,
+      rootTurns: [
+        DELEGATE,
+        { content: '派出去了。' },
+        call('delete', { file_path: '/b.md' }),
+        call('copy_file', { source_path: '/other.md', destination_path: '/b.md' }),
+        call('gate_other', {}),
+        { content: '', error: 'boom' },
+        { content: '好。' },
+      ],
+      workerTurns: [
+        call('gate_begin', {}),
+        call('copy_file', { source_path: '/a.md', destination_path: '/b.md' }),
+        { content: '做完。' },
+      ],
+    });
+    await run.say('派人改');
+    await run.ended(1);
+    run.gates.begin.open();
+    await until(() => run.gates.other.reached);
+    await run.say('下一句');
+    run.gates.other.open();
+    await run.ended(2);
+    expect(await run.summaryOfTurn(2)).toMatchObject({
+      files: [{ path: 'b.md', copiedFrom: { source: '/other.md' } }],
+    });
+  });
+
+  it('兩個背景子代理先後複製到同一個目的地：來源是後面那一次', async () => {
+    const run = await start({
+      git,
+      rootTurns: [
+        DELEGATE,
+        call('subagent', { description: '再改', subagent_type: 'other' }),
+        { content: '派出去了。' },
+        call('finish_worker', {}),
+        { content: '好。' },
+        { content: '好。' },
+      ],
+      workerTurns: [
+        call('gate_begin', {}),
+        call('copy_file', { source_path: '/a.md', destination_path: '/b.md' }),
+        call('gate_end', {}),
+        { content: '做完。' },
+      ],
+      otherTurns: [
+        call('gate_other', {}),
+        call('delete', { file_path: '/b.md' }),
+        call('copy_file', { source_path: '/other.md', destination_path: '/b.md' }),
+        call('gate_otherEnd', {}),
+        { content: '做完。' },
+      ],
+    });
+    await run.say('派人改');
+    await run.ended(1);
+    run.gates.begin.open();
+    await until(() => run.gates.end.reached);
+    run.gates.other.open();
+    await until(() => run.gates.otherEnd.reached);
+    await run.say('等它們');
+    await run.ended(2);
+    expect(await run.summaryOfTurn(1)).toMatchObject({
+      files: [{ path: 'b.md', copiedFrom: { source: '/other.md' } }],
+    });
+  });
+
   it('沒改任何檔（含改失敗的呼叫）：結算那一輪不多出改動摘要', async () => {
     const run = await start({
       git,
