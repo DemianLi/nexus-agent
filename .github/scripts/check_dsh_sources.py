@@ -45,7 +45,9 @@ def problems(root: Path, rows: list[dict[str, str]]) -> list[str]:
             errors.append(f'第 {i + 1} 列要剛好有 {sorted(KEYS)} 四格非空字串。')
             continue
         nexus, source, sha, mode = row['nexus'], row['source'], row['sha'], row['mode']
-        if not (root / nexus).is_file():
+        if nexus.startswith('/') or '..' in nexus.split('/'):
+            errors.append(f'{nexus}：nexus 路徑要寫 repo 根起算、不能指到 repo 外。')
+        elif not (root / nexus).is_file():
             errors.append(f'{nexus}：清單上的 nexus 路徑不存在。檔搬走或刪掉時，同一張 PR 改清單。')
         if source.startswith(('/', ':', '-')) or '..' in source.split('/') or LINE_SUFFIX.search(source):
             errors.append(f'{nexus}：上游路徑要寫 repo 根起算、不帶行號：{source}')
@@ -63,7 +65,11 @@ def git(clone: Path, *args: str) -> subprocess.CompletedProcess[str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
     # 部分 clone 缺物件時 git 會自己向遠端抓；關掉，缺就失敗。
     env['GIT_NO_LAZY_FETCH'] = '1'
-    return subprocess.run(['git', '-C', str(clone), *args], capture_output=True, text=True, errors='replace', env=env)
+    # `source` 照字面比，`[id]` 這種目錄名不當萬用字元。
+    cmd = ['git', '--literal-pathspecs', '-C', str(clone), *args]
+    out = subprocess.run(cmd, capture_output=True, env=env)
+    # 不用 text=True：它會把標題裡的 `\r` 當成換行。
+    return subprocess.CompletedProcess(cmd, out.returncode, out.stdout.decode(errors='replace'), out.stderr.decode(errors='replace'))
 
 
 def resolve(clone: Path, rev: str) -> str | None:
@@ -79,14 +85,15 @@ def lag(clone: Path, head: str, source: str, sha: str) -> list[tuple[str, str]]:
     # ls-tree 只看 tree，缺 blob 的部分 clone 也比得出來。
     if not git(clone, 'ls-tree', '--name-only', base, '--', source).stdout:
         raise SourcesError(f'{sha} 沒有這個路徑，或 clone 缺它的物件')
-    out = git(clone, 'log', '--format=%h%x09%s', f'{base}..{head}', '--', source)
+    # 使用者的 log.showSignature 會在每筆前面多印簽章行。
+    out = git(clone, 'log', '-z', '--no-show-signature', '--format=%h%x09%s', f'{base}..{head}', '--', source)
     if out.returncode != 0:
         raise SourcesError(out.stderr.strip())
-    return [tuple(line.split('\t', 1)) for line in out.stdout.split('\n') if line]
+    return [tuple(entry.split('\t', 1)) for entry in out.stdout.split('\0') if entry]
 
 
 def cell(text: str) -> str:
-    return text.replace('|', '\\|')
+    return text.replace('\r', ' ').replace('|', '\\|')
 
 
 def report(rows: list[dict[str, str]], clone: Path, rev: str) -> tuple[str, bool]:
@@ -94,6 +101,8 @@ def report(rows: list[dict[str, str]], clone: Path, rev: str) -> tuple[str, bool
     head = resolve(clone, rev)
     if head is None:
         raise SourcesError(f'{clone} 不是 git clone，或裡面沒有 {rev}。')
+    if git(clone, 'rev-parse', '--is-shallow-repository').stdout.strip() == 'true':
+        raise SourcesError(f'{clone} 是淺層 clone，落後數會少算。先在 clone 裡 `git fetch --unshallow`。')
     behind, broken = [], []
     current = unknown = 0
     for row in rows:

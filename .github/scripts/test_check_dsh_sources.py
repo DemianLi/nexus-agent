@@ -28,7 +28,7 @@ class ProblemsTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        write(self.root, {'web/a.ts': ''})
+        write(self.root, {'web/a.ts': '', 'web/a..b.ts': '', 'web/sub/b.ts': ''})
 
     def test_accepted_rows(self) -> None:
         for case, rows in (
@@ -37,6 +37,7 @@ class ProblemsTest(unittest.TestCase):
             ('路徑未知', [row(source=mod.UNKNOWN)]),
             ('同一個檔兩個來源', [row(), row(source='pkg/b.ts')]),
             ('目錄', [row(source='pkg')]),
+            ('檔名裡有兩個點', [row(nexus='web/a..b.ts')]),
             ('同一個來源、兩個 sha', [row(sha='0123abc'), row(sha='4567def')]),
         ):
             with self.subTest(case):
@@ -58,6 +59,11 @@ class ProblemsTest(unittest.TestCase):
             ('帶行號', [row(source='pkg/a.ts:12')]),
             ('sha 太短', [row(sha='0123ab')]),
             ('sha 是分支名', [row(sha='main')]),
+            ('sha 超過 40 位', [row(sha='a' * 41)]),
+            ('sha 尾巴有雜字', [row(sha='0123abcz')]),
+            ('格子不是字串', [row(source=5)]),
+            ('nexus 是絕對路徑', [row(nexus=str(self.root / 'web/a.ts'))]),
+            ('nexus 路徑含 ..', [row(nexus='web/sub/../a.ts')]),
             ('搬法不在清單', [row(mode='抄')]),
             ('重複列', [row(), row()]),
         ):
@@ -105,6 +111,71 @@ class ReportTest(unittest.TestCase):
         self.assertIn(f'| pkg/a.ts | {self.first} | 1 |', table)
         self.assertIn('甲 \\| 乙', table)
         self.assertNotIn('pkg/b.ts', table)
+
+    def test_row_with_unknown_source_and_known_sha_is_not_compared(self) -> None:
+        table, broken = mod.report([row(source=mod.UNKNOWN, sha=self.first)], self.clone, 'HEAD')
+        self.assertFalse(broken)
+        self.assertIn('路徑或 sha 未知而沒比 1、比不出來 0', table)
+
+    def test_every_commit_after_sha_is_listed_newest_first(self) -> None:
+        head = commit(self.clone, {'pkg/a.ts': '3'}, '第二次修')
+        self.assertEqual([s for _, s in mod.lag(self.clone, head, 'pkg/a.ts', self.first)], ['第二次修', 'fix: 甲 | 乙'])
+        table, _ = mod.report([row(sha=self.first)], self.clone, 'HEAD')
+        self.assertIn(f'| pkg/a.ts | {self.first} | 2 |', table)
+
+    def test_signature_output_setting_does_not_break_the_log(self) -> None:
+        # 簽章行只有簽過的 commit 才印；用假的 gpg 讓 git 對一顆帶簽章的 commit 吐一行。
+        write(self.clone, {'pkg/a.ts': '簽'})
+        git(self.clone, 'add', 'pkg/a.ts')
+        tree = git(self.clone, 'write-tree')
+        signed = (
+            f'tree {tree}\nparent {self.last}\nauthor t <t@t> 1 +0000\ncommitter t <t@t> 1 +0000\n'
+            'gpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----\n\n簽過的\n'
+        )
+        head = subprocess.run(
+            ['git', '-C', str(self.clone), 'hash-object', '-t', 'commit', '-w', '--stdin'],
+            input=signed, check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        with tempfile.TemporaryDirectory() as tmp:
+            gpg = Path(tmp) / 'gpg'
+            gpg.write_text('#!/bin/sh\necho "gpg: 假簽章" >&2\nexit 1\n')
+            gpg.chmod(0o755)
+            git(self.clone, 'config', 'gpg.program', str(gpg))
+            git(self.clone, 'config', 'log.showSignature', 'true')
+            short = git(self.clone, 'rev-parse', '--short', head)
+            self.assertEqual(mod.lag(self.clone, head, 'pkg/a.ts', self.fix), [(short, '簽過的')])
+
+    def test_carriage_return_in_subject_stays_in_one_table_row(self) -> None:
+        write(self.clone, {'pkg/a.ts': 'q'})
+        git(self.clone, 'commit', '-q', '-a', '--cleanup=verbatim', '-m', 'aa\rbb')
+        table, broken = mod.report([row(sha=self.fix)], self.clone, 'HEAD')
+        self.assertFalse(broken)
+        self.assertIn('| 1 |', table)
+        self.assertIn('aa bb |', table)
+        self.assertNotIn('\r', table)
+
+    def test_brackets_in_path_are_not_a_glob(self) -> None:
+        base = commit(self.clone, {'app/[id]/a.ts': '1', 'app/i/a.ts': '1'}, '兩個檔')
+        head = commit(self.clone, {'app/i/a.ts': '2'}, '只動 i')
+        self.assertEqual(mod.lag(self.clone, head, 'app/[id]/a.ts', base), [])
+
+    def test_shallow_clone_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as parent:
+            shallow = Path(parent) / 'shallow'
+            subprocess.run(
+                ['git', 'clone', '-q', '--depth', '1', self.clone.as_uri(), str(shallow)],
+                check=True, capture_output=True,
+            )
+            with self.assertRaisesRegex(mod.SourcesError, '淺層'):
+                mod.report([row()], shallow, 'HEAD')
+
+    def test_rev_argument_reaches_the_report(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(root, {'web/a.ts': '', mod.DATA: json.dumps({'rows': [row(sha=self.first)]})})
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(mod.main(['--clone', str(self.clone), '--rev', self.first], root=root), 0)
+            self.assertIn('落後 0、沒落後 1', out.getvalue())
 
     def test_report_stops_at_rev(self) -> None:
         table, _ = mod.report([row(sha=self.first)], self.clone, self.first)

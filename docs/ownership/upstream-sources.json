@@ -38,6 +38,12 @@
     },
     {
       "nexus": "harness/packages/nexus-core/src/approval.ts",
+      "source": "packages/interaction/user-approval/src/types.ts",
+      "sha": "5badb15",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "harness/packages/nexus-core/src/approval.ts",
       "source": "packages/subagent/subagent/src/child-agent.ts",
       "sha": "未知",
       "mode": "改寫"
@@ -109,6 +115,12 @@
       "mode": "改寫"
     },
     {
+      "nexus": "harness/packages/nexus-core/src/commands.ts",
+      "source": "packages/interaction/commands/src/index.ts",
+      "sha": "c291e79",
+      "mode": "改寫"
+    },
+    {
       "nexus": "harness/packages/nexus-core/src/config-schema.ts",
       "source": "apps/cli/reference/README.zh.md",
       "sha": "477b4f4",
@@ -148,6 +160,12 @@
       "nexus": "harness/packages/nexus-core/src/containment.ts",
       "source": "packages/core/session/src/repair.ts",
       "sha": "未知",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "harness/packages/nexus-core/src/containment.ts",
+      "source": "packages/core/tools/src/index.ts",
+      "sha": "477b4f4",
       "mode": "改寫"
     },
     {
@@ -231,6 +249,18 @@
     {
       "nexus": "harness/packages/nexus-core/src/feedback.ts",
       "source": "packages/feedback/message-feedback/src/index.ts",
+      "sha": "687f282e",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "harness/packages/nexus-core/src/feedback.ts",
+      "source": "packages/feedback/message-feedback/src/index.ts",
+      "sha": "6b1808f",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "harness/packages/nexus-core/src/feedback.ts",
+      "source": "packages/feedback/message-feedback/src/index.ts",
       "sha": "ddefc45",
       "mode": "改寫"
     },
@@ -249,19 +279,19 @@
     {
       "nexus": "harness/packages/nexus-core/src/fork-boundary.ts",
       "source": "packages/api/session-controller/src/commands.ts",
-      "sha": "未知",
+      "sha": "687f282e",
       "mode": "改寫"
     },
     {
       "nexus": "harness/packages/nexus-core/src/fork-boundary.ts",
-      "source": "未知",
+      "source": "packages/client/ui-chat/src/client/conversation-nodes/turn-tail.ts",
       "sha": "687f282e",
       "mode": "改寫"
     },
     {
       "nexus": "harness/packages/nexus-core/src/fs-service.ts",
       "source": "packages/deliverables/tool-present/src/index.ts",
-      "sha": "未知",
+      "sha": "477b4f4",
       "mode": "改寫"
     },
     {
@@ -273,7 +303,13 @@
     {
       "nexus": "harness/packages/nexus-core/src/fs-service.ts",
       "source": "packages/fs/tool-fs/src/index.ts",
-      "sha": "未知",
+      "sha": "477b4f4",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "harness/packages/nexus-core/src/fs-tool-errors.ts",
+      "source": "packages/core/tools/src/index.ts",
+      "sha": "c291e79",
       "mode": "改寫"
     },
     {
@@ -291,7 +327,7 @@
     {
       "nexus": "harness/packages/nexus-core/src/fs-tool-errors.ts",
       "source": "packages/fs/tool-fs/src/sandbox.ts",
-      "sha": "未知",
+      "sha": "c291e79",
       "mode": "改寫"
     },
     {
@@ -404,6 +440,12 @@
     },
     {
       "nexus": "harness/packages/nexus-core/src/inbox.ts",
+      "source": "packages/api/session-controller/src/commands.ts",
+      "sha": "d7432673886",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "harness/packages/nexus-core/src/inbox.ts",
       "source": "packages/api/session-controller/src/types.ts",
       "sha": "687f282e",
       "mode": "改寫"
@@ -422,7 +464,13 @@
     },
     {
       "nexus": "harness/packages/nexus-core/src/inbox.ts",
-      "source": "未知",
+      "source": "packages/subagent/subagent-in-process-driver/src/index.ts",
+      "sha": "5badb15009a",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "harness/packages/nexus-core/src/inbox.ts",
+      "source": "packages/subagent/subagent/src/lifecycle.ts",
       "sha": "5badb15009a",
       "mode": "改寫"
     },
@@ -459,7 +507,7 @@
     {
       "nexus": "harness/packages/nexus-core/src/llm-failure.ts",
       "source": "packages/llm/llm/src/adapter-failure.ts",
-      "sha": "未知",
+      "sha": "687f282e",
       "mode": "改寫"
     },
     {
@@ -532,6 +580,12 @@
       "nexus": "harness/packages/nexus-core/src/model-calls.ts",
       "source": "packages/core/agent-loop/src/agent.ts",
       "sha": "687f282e",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "harness/packages/nexus-core/src/model-calls.ts",
+      "source": "packages/core/agent-loop/src/agent.ts",
+      "sha": "c291e79",
       "mode": "改寫"
     },
     {
@@ -914,6 +968,12 @@
     },
     {
       "nexus": "harness/packages/nexus-core/src/session-log.ts",
+      "source": "packages/core/agent-loop/src/agent.ts",
+      "sha": "5badb15009a",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "harness/packages/nexus-core/src/session-log.ts",
       "source": "packages/core/agent-loop/src/tool-calls.ts",
       "sha": "c291e79",
       "mode": "改寫"
@@ -1005,7 +1065,7 @@
     {
       "nexus": "harness/packages/nexus-core/src/session-log.ts",
       "source": "packages/goal/goal-round-driver/src/index.ts",
-      "sha": "未知",
+      "sha": "5badb15009a",
       "mode": "改寫"
     },
     {
@@ -1090,6 +1150,12 @@
       "nexus": "harness/packages/nexus-core/src/session-log.ts",
       "source": "packages/subagent/subagent/src/child-agent.ts",
       "sha": "0d1f500",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "harness/packages/nexus-core/src/session-log.ts",
+      "source": "packages/subagent/subagent/src/continuation-messages.ts",
+      "sha": "477b4f4",
       "mode": "改寫"
     },
     {
@@ -1268,7 +1334,13 @@
     },
     {
       "nexus": "harness/packages/nexus-core/src/skill-catalog.test.ts",
-      "source": "未知",
+      "source": "packages/skill/skill-filesystem/src/index.ts",
+      "sha": "687f282e",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "harness/packages/nexus-core/src/skill-catalog.ts",
+      "source": "packages/skill/skill-filesystem/src/index.ts",
       "sha": "687f282e",
       "mode": "改寫"
     },
@@ -1285,8 +1357,8 @@
       "mode": "改寫"
     },
     {
-      "nexus": "harness/packages/nexus-core/src/skill-catalog.ts",
-      "source": "未知",
+      "nexus": "harness/packages/nexus-core/src/skills-middleware.ts",
+      "source": "packages/skill/skill-filesystem/src/index.ts",
       "sha": "687f282e",
       "mode": "改寫"
     },
@@ -1299,12 +1371,6 @@
     {
       "nexus": "harness/packages/nexus-core/src/skills-middleware.ts",
       "source": "packages/skill/tool-skill/src/index.ts",
-      "sha": "687f282e",
-      "mode": "改寫"
-    },
-    {
-      "nexus": "harness/packages/nexus-core/src/skills-middleware.ts",
-      "source": "未知",
       "sha": "687f282e",
       "mode": "改寫"
     },
@@ -1484,6 +1550,12 @@
     },
     {
       "nexus": "harness/packages/nexus-core/src/tool-result-meta.ts",
+      "source": "packages/fs/tool-fs/src/diff.ts",
+      "sha": "477b4f4",
+      "mode": "照搬"
+    },
+    {
+      "nexus": "harness/packages/nexus-core/src/tool-result-meta.ts",
       "source": "packages/fs/tool-fs/src/read-render.ts",
       "sha": "未知",
       "mode": "照搬"
@@ -1521,13 +1593,13 @@
     {
       "nexus": "harness/packages/nexus-core/src/turn-cancel.ts",
       "source": "packages/core/agent-loop/src/tool-calls.ts",
-      "sha": "未知",
+      "sha": "c291e79",
       "mode": "照搬"
     },
     {
       "nexus": "harness/packages/nexus-core/src/turn-cancel.ts",
       "source": "packages/core/tools/src/index.ts",
-      "sha": "未知",
+      "sha": "c291e79",
       "mode": "照搬"
     },
     {
@@ -1564,6 +1636,60 @@
       "nexus": "harness/packages/nexus-core/src/version.ts",
       "source": "packages/boot/app-boot/src/plugin-compatibility.ts",
       "sha": "未知",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "harness/packages/nexus-mcp-pool/src/connection.ts",
+      "source": "packages/mcp/mcp-client/src/connection.ts",
+      "sha": "未知",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "harness/packages/nexus-mcp-pool/src/connection.ts",
+      "source": "packages/mcp/mcp-client/src/tools.ts",
+      "sha": "687f282e",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "harness/packages/nexus-mcp-pool/src/connection.ts",
+      "source": "packages/mcp/mcp-client/src/transport.ts",
+      "sha": "477b4f4",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "harness/packages/nexus-mcp-pool/src/pool.ts",
+      "source": "packages/mcp/mcp-client/src/connection.ts",
+      "sha": "未知",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "harness/packages/nexus-mcp-pool/src/pool.ts",
+      "source": "packages/mcp/mcp-client/src/index.ts",
+      "sha": "未知",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "harness/packages/nexus-mcp-pool/src/project-content.ts",
+      "source": "packages/mcp/mcp-client/src/tools.ts",
+      "sha": "477b4f4",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "harness/packages/nexus-mcp-pool/src/supervisor.test.ts",
+      "source": "packages/mcp/mcp-client/src/connection.ts",
+      "sha": "5badb150",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "harness/packages/nexus-mcp-pool/src/supervisor.ts",
+      "source": "packages/mcp/mcp-client/src/connection.ts",
+      "sha": "5badb150",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "harness/packages/nexus-mcp-pool/src/supervisor.ts",
+      "source": "packages/mcp/mcp-client/src/connection.ts",
+      "sha": "687f282e",
       "mode": "改寫"
     },
     {
@@ -1623,6 +1749,12 @@
     {
       "nexus": "harness/packages/nexus-plugin-goal/src/authority.ts",
       "source": "packages/goal/tool-goal/src/authority.ts",
+      "sha": "477b4f4",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "harness/packages/nexus-plugin-goal/src/authority.ts",
+      "source": "packages/goal/tool-goal/src/authority.ts",
       "sha": "d347e703908d0406b7a7ef80e3a0e594d86b2215",
       "mode": "改寫"
     },
@@ -1667,6 +1799,18 @@
       "source": "未知",
       "sha": "未知",
       "mode": "照搬"
+    },
+    {
+      "nexus": "harness/packages/nexus-plugin-goal/src/tools.ts",
+      "source": "packages/goal/goal/src/domain.ts",
+      "sha": "c291e79",
+      "mode": "照搬"
+    },
+    {
+      "nexus": "harness/packages/nexus-plugin-goal/src/tools.ts",
+      "source": "packages/goal/tool-goal/src/index.ts",
+      "sha": "c291e79",
+      "mode": "改寫"
     },
     {
       "nexus": "harness/packages/nexus-plugin-goal/src/tools.ts",
@@ -1797,6 +1941,12 @@
     {
       "nexus": "harness/packages/nexus-plugin-plan-mode/src/index.ts",
       "source": "packages/plan/plan-mode/src/index.ts",
+      "sha": "1517a4db",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "harness/packages/nexus-plugin-plan-mode/src/index.ts",
+      "source": "packages/plan/plan-mode/src/index.ts",
       "sha": "d347e703908d0406b7a7ef80e3a0e594d86b2215",
       "mode": "改寫"
     },
@@ -1822,6 +1972,18 @@
       "nexus": "harness/packages/nexus-plugin-sandbox-policy/src/index.ts",
       "source": "packages/fs/tool-str-replace-editor/src/index.ts",
       "sha": "未知",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "harness/packages/nexus-plugin-sandbox-policy/src/index.ts",
+      "source": "packages/sandbox/sandbox-policy/src/index.ts",
+      "sha": "477b4f4",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "harness/packages/nexus-plugin-sandbox-policy/src/index.ts",
+      "source": "packages/sandbox/sandbox-policy/src/index.ts",
+      "sha": "5badb15",
       "mode": "改寫"
     },
     {
@@ -1874,19 +2036,19 @@
     },
     {
       "nexus": "harness/packages/nexus-plugin-workspace-changes/src/capture.ts",
-      "source": "未知",
+      "source": "packages/deliverables/workspace-changes/src/capture.ts",
       "sha": "ddefc45",
       "mode": "照搬"
     },
     {
       "nexus": "harness/packages/nexus-plugin-workspace-changes/src/compare.test.ts",
-      "source": "未知",
+      "source": "packages/deliverables/workspace-changes/tests/compare.spec.ts",
       "sha": "ddefc45",
       "mode": "改寫"
     },
     {
       "nexus": "harness/packages/nexus-plugin-workspace-changes/src/compare.ts",
-      "source": "未知",
+      "source": "packages/deliverables/workspace-changes/src/compare.ts",
       "sha": "ddefc45",
       "mode": "照搬"
     },
@@ -1910,19 +2072,19 @@
     },
     {
       "nexus": "harness/packages/nexus-plugin-workspace-changes/src/numstat.ts",
-      "source": "未知",
+      "source": "packages/deliverables/workspace-changes/src/numstat.ts",
       "sha": "ddefc45",
       "mode": "照搬"
     },
     {
       "nexus": "harness/packages/nexus-plugin-workspace-changes/src/paths.ts",
-      "source": "未知",
+      "source": "packages/deliverables/workspace-changes/src/paths.ts",
       "sha": "ddefc45",
       "mode": "照搬"
     },
     {
       "nexus": "harness/packages/nexus-plugin-workspace-changes/src/recorder.ts",
-      "source": "未知",
+      "source": "packages/deliverables/workspace-changes/src/recorder.ts",
       "sha": "ddefc45",
       "mode": "改寫"
     },
@@ -1941,13 +2103,19 @@
     {
       "nexus": "harness/packages/nexus-wire/src/attachments.ts",
       "source": "packages/api/session-controller/src/commands.ts",
-      "sha": "未知",
+      "sha": "5badb150",
       "mode": "改寫"
     },
     {
       "nexus": "harness/packages/nexus-wire/src/attachments.ts",
       "source": "packages/api/session-controller/src/types.ts",
       "sha": "未知",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "harness/packages/nexus-wire/src/attachments.ts",
+      "source": "packages/attachment/attachment-local/src/index.ts",
+      "sha": "687f282e",
       "mode": "改寫"
     },
     {
@@ -1975,12 +2143,6 @@
       "mode": "改寫"
     },
     {
-      "nexus": "harness/packages/nexus-wire/src/attachments.ts",
-      "source": "未知",
-      "sha": "687f282e",
-      "mode": "改寫"
-    },
-    {
       "nexus": "harness/packages/nexus-wire/src/client.ts",
       "source": "packages/client/connection/src/rpc.ts",
       "sha": "未知",
@@ -2000,7 +2162,7 @@
     },
     {
       "nexus": "harness/packages/nexus-wire/src/compaction.ts",
-      "source": "未知",
+      "source": "packages/client/ui-chat/src/client/conversation-nodes/command.ts",
       "sha": "c1b47e41fcd",
       "mode": "改寫"
     },
@@ -2012,26 +2174,26 @@
     },
     {
       "nexus": "harness/packages/nexus-wire/src/conversation.ts",
+      "source": "packages/client/ui-chat/src/client/conversation-nodes/assistant.ts",
+      "sha": "ddefc45",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "harness/packages/nexus-wire/src/conversation.ts",
       "source": "packages/client/ui-chat/src/client/conversation-nodes/tool.ts",
       "sha": "c291e79",
       "mode": "改寫"
     },
     {
       "nexus": "harness/packages/nexus-wire/src/conversation.ts",
-      "source": "未知",
+      "source": "packages/client/ui-chat/src/client/conversation-nodes/turn-max-tokens.ts",
       "sha": "477b4f4",
       "mode": "改寫"
     },
     {
       "nexus": "harness/packages/nexus-wire/src/conversation.ts",
-      "source": "未知",
+      "source": "packages/client/ui-conversation",
       "sha": "5badb15",
-      "mode": "改寫"
-    },
-    {
-      "nexus": "harness/packages/nexus-wire/src/conversation.ts",
-      "source": "未知",
-      "sha": "ddefc45",
       "mode": "改寫"
     },
     {
@@ -2180,6 +2342,12 @@
     },
     {
       "nexus": "harness/packages/nexus-wire/src/protocol.ts",
+      "source": "packages/api/gateway/src/index.ts",
+      "sha": "687f282e",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "harness/packages/nexus-wire/src/protocol.ts",
       "source": "packages/api/session-controller/src/client/session-wire-event.ts",
       "sha": "687f282e",
       "mode": "改寫"
@@ -2290,6 +2458,12 @@
       "nexus": "harness/packages/nexus-wire/src/session-totals.ts",
       "source": "packages/llm/token-meter/src/usage-projection.ts",
       "sha": "477b4f4",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "harness/packages/nexus-wire/src/session-totals.ts",
+      "source": "packages/llm/token-meter/src/usage-projection.ts",
+      "sha": "5badb150",
       "mode": "改寫"
     },
     {
@@ -2502,21 +2676,36 @@
       "sha": "未知",
       "mode": "改寫"
     },
-    { "nexus": "web/eslint.config.js", "source": ".oxlintrc.json", "sha": "未知", "mode": "改寫" },
+    {
+      "nexus": "web/eslint.config.js",
+      "source": ".oxlintrc.json",
+      "sha": "未知",
+      "mode": "改寫"
+    },
     {
       "nexus": "web/font-licenses.ts",
       "source": "apps/web/vite.config.ts",
       "sha": "未知",
       "mode": "改寫"
     },
-    { "nexus": "web/src/app/App.seats.test.tsx", "source": "未知", "sha": "未知", "mode": "改寫" },
+    {
+      "nexus": "web/src/app/App.seats.test.tsx",
+      "source": "未知",
+      "sha": "未知",
+      "mode": "改寫"
+    },
     {
       "nexus": "web/src/app/App.threads.test.tsx",
       "source": "未知",
       "sha": "未知",
       "mode": "改寫"
     },
-    { "nexus": "web/src/app/App.tsx", "source": "未知", "sha": "未知", "mode": "改寫" },
+    {
+      "nexus": "web/src/app/App.tsx",
+      "source": "未知",
+      "sha": "未知",
+      "mode": "改寫"
+    },
     {
       "nexus": "web/src/features/attachments/send.ts",
       "source": "未知",
@@ -2573,7 +2762,7 @@
     },
     {
       "nexus": "web/src/features/composer/committed-draft.ts",
-      "source": "未知",
+      "source": "packages/client/ui-conversation/src/client/input/facade.ts",
       "sha": "687f282e",
       "mode": "改寫"
     },
@@ -2597,9 +2786,27 @@
     },
     {
       "nexus": "web/src/features/composer/slash-trigger.test.ts",
+      "source": "packages/client/ui-primitives/tests/rank-by-name.client.spec.ts",
+      "sha": "ddefc45",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "web/src/features/composer/slash-trigger.test.ts",
       "source": "未知",
       "sha": "ddefc45",
       "mode": "改寫"
+    },
+    {
+      "nexus": "web/src/features/composer/slash-trigger.ts",
+      "source": "packages/client/ui-commands/src/client/service.ts",
+      "sha": "ddefc45",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "web/src/features/composer/slash-trigger.ts",
+      "source": "packages/client/ui-primitives/src/rank-by-name.ts",
+      "sha": "ddefc45",
+      "mode": "照搬"
     },
     {
       "nexus": "web/src/features/composer/slash-trigger.ts",
@@ -2625,7 +2832,12 @@
       "sha": "477b4f4",
       "mode": "改寫"
     },
-    { "nexus": "web/src/features/cost/view.ts", "source": "未知", "sha": "未知", "mode": "改寫" },
+    {
+      "nexus": "web/src/features/cost/view.ts",
+      "source": "未知",
+      "sha": "未知",
+      "mode": "改寫"
+    },
     {
       "nexus": "web/src/features/deliverable/present-view.ts",
       "source": "packages/client/ui-deliverables/src/client/PresentRow.tsx",
@@ -2640,7 +2852,7 @@
     },
     {
       "nexus": "web/src/features/deliverable/preview.tsx",
-      "source": "未知",
+      "source": "packages/client/ui-sidebar-documentpreview",
       "sha": "ddefc45",
       "mode": "改寫"
     },
@@ -2724,7 +2936,13 @@
     },
     {
       "nexus": "web/src/features/plan/review.tsx",
-      "source": "未知",
+      "source": "packages/client/ui-plan",
+      "sha": "477b4f4",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "web/src/features/plan/review.tsx",
+      "source": "packages/client/ui-user-questions",
       "sha": "477b4f4",
       "mode": "改寫"
     },
@@ -2754,6 +2972,12 @@
     },
     {
       "nexus": "web/src/features/queue/steer-queue.ts",
+      "source": "packages/client/ui-conversation/src/client/input/hub.ts",
+      "sha": "477b4f4",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "web/src/features/queue/steer-queue.ts",
       "source": "packages/client/ui-conversation/src/client/queue/QueueDock.tsx",
       "sha": "477b4f4",
       "mode": "改寫"
@@ -2770,7 +2994,12 @@
       "sha": "477b4f4",
       "mode": "改寫"
     },
-    { "nexus": "web/src/features/queue/view.ts", "source": "未知", "sha": "未知", "mode": "改寫" },
+    {
+      "nexus": "web/src/features/queue/view.ts",
+      "source": "未知",
+      "sha": "未知",
+      "mode": "改寫"
+    },
     {
       "nexus": "web/src/features/seats/permission-seat.tsx",
       "source": "未知",
@@ -2791,7 +3020,13 @@
     },
     {
       "nexus": "web/src/features/threads/fork.ts",
-      "source": "未知",
+      "source": "packages/client/ui-chat/src/client/apply.ts",
+      "sha": "687f282e",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "web/src/features/threads/fork.ts",
+      "source": "packages/client/ui-chat/src/client/chat/MessageIconActions.tsx",
       "sha": "687f282e",
       "mode": "改寫"
     },
@@ -2881,6 +3116,12 @@
     },
     {
       "nexus": "web/src/features/tool/max-tokens-view.ts",
+      "source": "packages/subagent/tool-subagent/src/index.ts",
+      "sha": "477b4f4",
+      "mode": "照搬"
+    },
+    {
+      "nexus": "web/src/features/tool/max-tokens-view.ts",
       "source": "未知",
       "sha": "未知",
       "mode": "照搬"
@@ -2903,7 +3144,12 @@
       "sha": "未知",
       "mode": "改寫"
     },
-    { "nexus": "web/src/features/tool/step.ts", "source": "未知", "sha": "未知", "mode": "改寫" },
+    {
+      "nexus": "web/src/features/tool/step.ts",
+      "source": "未知",
+      "sha": "未知",
+      "mode": "改寫"
+    },
     {
       "nexus": "web/src/features/tool/todo-panel.tsx",
       "source": "未知",
@@ -2928,8 +3174,18 @@
       "sha": "ddefc45",
       "mode": "改寫"
     },
-    { "nexus": "web/src/features/tool/tools.ts", "source": "未知", "sha": "未知", "mode": "改寫" },
-    { "nexus": "web/src/features/tool/view.ts", "source": "未知", "sha": "未知", "mode": "改寫" },
+    {
+      "nexus": "web/src/features/tool/tools.ts",
+      "source": "未知",
+      "sha": "未知",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "web/src/features/tool/view.ts",
+      "source": "未知",
+      "sha": "未知",
+      "mode": "改寫"
+    },
     {
       "nexus": "web/src/features/transcript/retry-view.ts",
       "source": "未知",
@@ -2938,6 +3194,18 @@
     },
     {
       "nexus": "web/src/features/transcript/transcript.tsx",
+      "source": "未知",
+      "sha": "未知",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "web/src/shared/blocks/reasoning-row.tsx",
+      "source": "未知",
+      "sha": "未知",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "web/src/shared/blocks/reasoning-view.ts",
       "source": "未知",
       "sha": "未知",
       "mode": "改寫"
@@ -2968,7 +3236,7 @@
     },
     {
       "nexus": "web/src/shared/connection/command-line.ts",
-      "source": "未知",
+      "source": "packages/client/ui-commands/src/client/service.ts",
       "sha": "687f282e",
       "mode": "改寫"
     },
@@ -3106,13 +3374,19 @@
     },
     {
       "nexus": "web/src/shared/markdown/code-block.test.tsx",
-      "source": "未知",
+      "source": "packages/client/ui-primitives/tests/code-block.client.spec.tsx",
+      "sha": "ddefc45",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "web/src/shared/markdown/code-block.test.tsx",
+      "source": "packages/client/ui-primitives/tests/streaming-code-block.client.spec.tsx",
       "sha": "ddefc45",
       "mode": "改寫"
     },
     {
       "nexus": "web/src/shared/markdown/code-block.tsx",
-      "source": "未知",
+      "source": "packages/client/ui-primitives/src/markdown/CodeBlock.tsx",
       "sha": "ddefc45",
       "mode": "改寫"
     },
@@ -3148,7 +3422,13 @@
     },
     {
       "nexus": "web/src/shared/markdown/math.test.tsx",
-      "source": "未知",
+      "source": "packages/client/ui-primitives/tests/markdown-incremental.client.spec.tsx",
+      "sha": "ddefc45",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "web/src/shared/markdown/math.test.tsx",
+      "source": "packages/client/ui-primitives/tests/markdown.client.spec.tsx",
       "sha": "ddefc45",
       "mode": "改寫"
     },
@@ -3172,19 +3452,25 @@
     },
     {
       "nexus": "web/src/shared/markdown/text.test.tsx",
-      "source": "未知",
+      "source": "packages/client/ui-primitives/tests/markdown-incremental.client.spec.tsx",
+      "sha": "ddefc45",
+      "mode": "改寫"
+    },
+    {
+      "nexus": "web/src/shared/markdown/text.test.tsx",
+      "source": "packages/client/ui-primitives/tests/markdown.client.spec.tsx",
       "sha": "ddefc45",
       "mode": "改寫"
     },
     {
       "nexus": "web/src/shared/markdown/text.tsx",
-      "source": "未知",
+      "source": "packages/client/ui-primitives/src/markdown/MarkdownText.tsx",
       "sha": "ddefc45",
       "mode": "改寫"
     },
     {
       "nexus": "web/src/shared/markdown/use-viewport-highlighting.ts",
-      "source": "未知",
+      "source": "packages/client/ui-primitives/src/markdown/useViewportHighlighting.ts",
       "sha": "ddefc45",
       "mode": "改寫"
     },
@@ -3194,7 +3480,12 @@
       "sha": "未知",
       "mode": "改寫"
     },
-    { "nexus": "web/src/vite-config.test.ts", "source": "未知", "sha": "未知", "mode": "改寫" },
+    {
+      "nexus": "web/src/vite-config.test.ts",
+      "source": "未知",
+      "sha": "未知",
+      "mode": "改寫"
+    },
     {
       "nexus": "web/vite.config.ts",
       "source": "apps/web/vite.config.ts",
@@ -3207,6 +3498,11 @@
       "sha": "未知",
       "mode": "改寫"
     },
-    { "nexus": "web/vitest.shared.ts", "source": "vitest.shared.ts", "sha": "未知", "mode": "改寫" }
+    {
+      "nexus": "web/vitest.shared.ts",
+      "source": "vitest.shared.ts",
+      "sha": "未知",
+      "mode": "改寫"
+    }
   ]
 }

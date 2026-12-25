@@ -273,4 +273,4 @@ python3.12 .github/scripts/inventory_verbatim_scan.py declared '--source=dsh=\bd
 python3 .github/scripts/check_dsh_sources.py --clone references/deepseek-harness
 ```
 
-輸出落後的列與那些 commit 的標題；`source` 或 `sha` 是 `未知` 的列只計數、不比。`--rev <版本>` 比到指定版本。CI 的 `unittest discover` 會查清單上的 `nexus` 路徑都還存在（`--check` 是同一個檢查），所以搬走或刪掉一個檔時，同一張 PR 改清單。
+輸出落後的列與那些 commit 的標題；`source` 或 `sha` 是 `未知` 的列只計數、不比。`--rev <版本>` 比到指定版本。clone 要有完整歷史，淺層 clone 會直接報錯（落後數會少算）。上游把檔改名的話，只列到改名那個 commit，之後的要到新路徑看，並把那一列的 `source` 改過去。CI 的 `unittest discover` 會查清單上的 `nexus` 路徑都還存在（`--check` 是同一個檢查），所以搬走或刪掉一個檔時，同一張 PR 改清單。
