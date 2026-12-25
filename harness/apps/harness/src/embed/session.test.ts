@@ -257,6 +257,7 @@ function setup(
     now?: () => number;
     latestThread?: EmbedSessionOptions['latestThread'];
     warn?: (line: string) => void;
+    scheme?: EmbedSessionOptions['scheme'];
   } = {},
 ) {
   const recorded = memoryAudit();
@@ -269,6 +270,7 @@ function setup(
     audit: recorded.audit,
     ...(options.latestThread !== undefined && { latestThread: options.latestThread }),
     ...(options.warn !== undefined && { warn: options.warn }),
+    ...(options.scheme !== undefined && { scheme: options.scheme }),
   });
   const issue = (subject = 'alice') =>
     tickets.issue({ embedder: 'crm', subject, userId: 'u-alice', sessionIdSha256: 'h' })!.ticket;
@@ -282,6 +284,7 @@ function redeem(
     method?: string;
     host?: string;
     contentType?: string;
+    headers?: Record<string, string>;
   } = {},
 ): Request {
   const method = init.method ?? 'POST';
@@ -290,6 +293,7 @@ function redeem(
     headers: {
       host: init.host ?? AUTHORITY,
       'content-type': init.contentType ?? 'application/json',
+      ...init.headers,
     },
     ...(method !== 'GET' &&
       method !== 'HEAD' && { body: init.rawBody ?? JSON.stringify(init.body ?? {}) }),
@@ -324,6 +328,25 @@ describe('POST /embed/session', () => {
       },
     ]);
     expect(JSON.stringify(redeems)).not.toContain(ticket);
+  });
+
+  it('cookie 帶不帶 Secure 看 serve 的 listener：走 TLS 帶，走 HTTP 不帶', async () => {
+    const setCookie = async (scheme?: 'https:') => {
+      const { session, issue } = setup({ ...(scheme !== undefined && { scheme }) });
+      const response = await session.handle(redeem({ body: { ticket: issue() } }));
+      return response.headers.get('set-cookie')!;
+    };
+    expect(await setCookie('https:')).toMatch(/; HttpOnly; SameSite=Strict; Secure$/u);
+    expect(await setCookie()).toMatch(/; HttpOnly; SameSite=Strict$/u);
+  });
+
+  it('HTTP listener 不看 x-forwarded-proto：帶 https 的兌換照樣沒有 Secure', async () => {
+    const { session, issue } = setup();
+    const response = await session.handle(
+      redeem({ body: { ticket: issue() }, headers: { 'x-forwarded-proto': 'https' } }),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('set-cookie')).not.toContain('Secure');
   });
 
   it('這一次登入開過對話：200 多帶最新那條的 threadId；問的是票上的身分與登入', async () => {
