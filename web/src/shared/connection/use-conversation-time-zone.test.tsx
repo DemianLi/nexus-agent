@@ -44,7 +44,7 @@ function setup() {
     slashList: async () => ({ kind: 'ok', commands: [{ name: 'help', description: '說明' }] }),
     slashRun: async (...args: unknown[]) => {
       slashed.push(args);
-      return { kind: 'ok', result: { type: 'message', text: '好' } };
+      return { kind: 'success', command_id: 'c-1', text: '好' };
     },
     runStart: async (_threadId: string, text: string, options?: unknown) => {
       started.push({ text, options });

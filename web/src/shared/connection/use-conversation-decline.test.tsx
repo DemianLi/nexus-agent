@@ -37,7 +37,7 @@ function setup() {
   const client = idleClient(events, {
     inputRespond: async (_threadId: string, params: unknown) => {
       responded.push(params);
-      return { type: 'success', id: 1, result: {} };
+      return { type: 'success', id: 1, result: { ok: true, value: { accepted: true } } };
     },
   });
   return { client, responded };

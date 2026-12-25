@@ -1,4 +1,4 @@
-import type { Event, WireClient } from '@nexus/wire';
+import type { Event, ThreadHistoryOutcome, WireClient } from '@nexus/wire';
 import {
   createWireClient,
   historyPath,
@@ -119,7 +119,7 @@ describe.each([false, true])('useConversation 斷線與重接的主線（StrictM
 });
 
 describe('useConversation 連線一直等不到結果（#2250）', () => {
-  const opened = {
+  const opened: ThreadHistoryOutcome = {
     kind: 'ok',
     result: { events: [], firstSeq: 0, throughSeq: 0, hasMore: false, legacy: false },
   };
@@ -253,7 +253,7 @@ describe('useConversation 連線一直等不到結果（#2250）', () => {
 });
 
 describe('useConversation 開線等了一下還沒好（#2343）', () => {
-  const opened = {
+  const opened: ThreadHistoryOutcome = {
     kind: 'ok',
     result: { events: [], firstSeq: 0, throughSeq: 0, hasMore: false, legacy: false },
   };
