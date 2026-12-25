@@ -222,6 +222,7 @@ describe('輪詢 blocked 收尾的讀法', () => {
   }
 
   it.each([
+    ['收尾還沒開始寫', '', line],
     ['收尾那一行只寫了一半', line.slice(0, 20), line.slice(20)],
     ['收尾寫完了、下一行只寫了一半', `${line}${next.slice(0, 10)}`, next.slice(10)],
   ])('%s：等它補完', async (_name, before, after) => {
