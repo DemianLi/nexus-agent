@@ -183,4 +183,25 @@ describe('接手只照 tree 的回覆', () => {
     expect(result.dropped[0]?.message).toContain('沒有列的名單');
     expect(one.root.tree.kernelTools('probe')).toEqual([]);
   });
+
+  it.each([
+    ['那一列不是物件', 'active'],
+    ['state 不是字串', { key: 0, state: 1 }],
+    ['key 不是數字', { key: '0', state: 'active' }],
+    ['reason 不是字串', { state: 'failed', reason: 2 }],
+  ])('回覆看不懂（%s）：講明白、不接手', async (_, probe) => {
+    const one = hosted([{ rows: { probe } }]);
+    await one.apply(0, 'early');
+    const result = await one.load();
+    expect(result.dropped[0]?.message).toContain('看不懂');
+    expect(one.root.tree.kernelTools('probe')).toEqual([]);
+  });
+
+  it('回覆指名的那一份葉子沒有掛著：算掉了，不回正常', async () => {
+    const one = hosted([active(7)]);
+    await one.apply(0, 'early');
+    const result = await one.load();
+    expect(result.dropped.map((row) => row.id)).toEqual(['probe']);
+    expect(one.root.tree.kernelTools('probe')).toEqual([]);
+  });
 });
