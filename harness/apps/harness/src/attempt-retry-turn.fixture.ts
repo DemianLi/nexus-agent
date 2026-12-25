@@ -15,6 +15,9 @@ import { liveModelConfigSchema } from './live-model-config.js';
 import { ThreadPump } from './thread-pump.js';
 import { listenHttp, sseChunk } from './fake-openai.testkit.js';
 
+/** 不是這一條要考的逾時一律放到這麼寬，機器忙的時候它不會先到。 */
+const UNRACED_TIMEOUT_MS = 20_000;
+
 /** 第 n 次請求端點演哪一齣：`ok` 吐完整回覆；`task` 叫一次前景子代理；其餘吐兩個字（甲乙）之後各自失敗。 */
 export type RetryAct = 'ok' | 'mid503' | 'cut' | 'stall' | 'task';
 
@@ -24,9 +27,15 @@ const chunk = (id: string, delta: Record<string, unknown>, finish: string | null
 const envelope = (code: number): string =>
   `data: ${JSON.stringify({ error: { message: '上游出事了', type: 'upstream', code } })}\n\n`;
 
-/** 照劇本演的假 OpenAI 端點。劇本用完之後的請求一律演 `ok`。 */
-async function scriptedOpenAi(script: readonly RetryAct[]) {
+/**
+ * 照劇本演的假 OpenAI 端點。劇本用完之後的請求一律演 `ok`。
+ *
+ * `cut` 等 `halfRead(n)` 兌現（第 n 段半截已到客戶端）才斷線：客戶端讀到之前就斷，排著還沒讀的
+ * 位元組會跟著丟掉，那次呼叫就沒有半段可記。
+ */
+async function scriptedOpenAi(script: readonly RetryAct[], halfRead: (n: number) => Promise<void>) {
   let hits = 0;
+  let halves = 0;
   const server = await listenHttp((req, res) => {
     const act = script[hits] ?? 'ok';
     hits += 1;
@@ -68,9 +77,10 @@ async function scriptedOpenAi(script: readonly RetryAct[]) {
     }
     res.write(chunk(id, { content: '甲' }));
     res.write(chunk(id, { content: '乙' }));
+    halves += 1;
     if (act === 'stall') return;
     if (act === 'cut') {
-      setTimeout(() => res.socket?.destroy(), 30);
+      void halfRead(halves).then(() => res.socket?.destroy());
       return;
     }
     setTimeout(() => {
@@ -96,13 +106,27 @@ export const RETRY_BUDGET = { maxRetries: 2, initialDelayMs: 20 } as const;
 
 /** 跑一輪，交回日誌（root 與子代理）、線上 frame、`submit` 拋出的東西與端點被打的次數。 */
 export async function runRetryTurn(script: readonly RetryAct[], options: RetryTurnOptions) {
-  const upstream = await scriptedOpenAi(script);
+  // 客戶端讀到幾段半截：每段的最後一個字是「乙」，pump 送出它的 delta 就是讀到了。
+  let halvesRead = 0;
+  const waiting: (() => void)[] = [];
+  const upstream = await scriptedOpenAi(
+    script,
+    (n) =>
+      new Promise<void>((resolve) => {
+        const check = () => {
+          if (halvesRead >= n) resolve();
+          else waiting.push(check);
+        };
+        check();
+      }),
+  );
   const built = await createNexusAgent({
     model: createLiveModel(
       liveModelConfigSchema.parse({
         baseUrl: upstream.baseUrl,
-        timeoutMs: 400,
-        streamIdleTimeoutMs: 400,
+        timeoutMs: UNRACED_TIMEOUT_MS,
+        // 只有 `stall` 靠閒置逾時收場，其餘劇本不讓它跟劇本自己的失敗比快。
+        streamIdleTimeoutMs: script.includes('stall') ? 400 : UNRACED_TIMEOUT_MS,
       }),
     ),
     checkpointer: new MemorySaver(),
@@ -135,6 +159,11 @@ export async function runRetryTurn(script: readonly RetryAct[], options: RetryTu
   const draining = (async () => {
     for await (const frame of pump.subscribe(['messages', 'lifecycle', 'custom'], line.signal)) {
       frames.push(frame);
+      const delta = (frame.params.data as { delta?: { text?: string } } | null)?.delta;
+      if (frame.method === 'messages' && delta?.text === '乙') {
+        halvesRead += 1;
+        for (const check of waiting.splice(0)) check();
+      }
     }
   })();
   try {
