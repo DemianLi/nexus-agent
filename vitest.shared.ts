@@ -12,11 +12,23 @@ import tsconfigPaths from 'vite-tsconfig-paths';
  */
 const RUNTIME_TSCONFIG = fileURLToPath(new URL('./tsconfig.runtime.json', import.meta.url));
 
+/** harness 與 web 的 vitest worker 共用的 `execArgv`：父行程不在了 worker 自己結束（`vitest.orphan-exit.mjs`）。 */
+export const orphanExitArgv: readonly string[] = [
+  '--import',
+  new URL('./vitest.orphan-exit.mjs', import.meta.url).href,
+];
+
 /**
- * @returns 讓 vite 轉換的 `import` 照 `paths` 解析的外掛。
+ * @returns 每一份 harness 的 `vitest*.config.ts` 都帶的外掛：讓 vite 轉換的 `import` 照 `paths` 解析，
+ * 並替 worker 裝上 {@link orphanExitArgv}（跟設定自己的 `execArgv` 接在一起）。
  */
-export const pathsPlugin = (): ReturnType<typeof tsconfigPaths> =>
-  tsconfigPaths({ projects: [RUNTIME_TSCONFIG] });
+export const pathsPlugin = () => [
+  tsconfigPaths({ projects: [RUNTIME_TSCONFIG] }),
+  {
+    name: 'nexus:orphan-exit',
+    config: () => ({ test: { execArgv: [...orphanExitArgv] } }),
+  },
+];
 
 /**
  * 每個 `vitest*.config.ts` 的 `setupFiles` 都要帶的那一份（`harness/apps/harness/src/tracing-env-guard.test.ts` 守著）。
