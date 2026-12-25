@@ -58,9 +58,11 @@ class Files(Base):
                 self.assertReports(run({}, version), '版號格式不對')
 
     def test_other_files_in_directory(self) -> None:
-        for name in ('README.md', '0.7.0.md', 'v0.7.0.txt', 'sub/v0.7.0.md'):
+        for name in ('README.md', '0.7.0.md', 'v0.7.0', 'v0.7.0.txt', 'sub/v0.7.0.md'):
             with self.subTest(name=name):
-                self.assertReports(run({f'docs/release-notes/{name}': GOOD}, None), '底下只放 v<semver>.md')
+                violations = run({f'docs/release-notes/{name}': GOOD}, None)
+                self.assertEqual(len(violations), 1)
+                self.assertReports(violations, '底下只放 v<semver>.md')
 
     def test_absent_directory_passes_without_version(self) -> None:
         self.assertEqual(run({}, None), [])
@@ -200,6 +202,10 @@ class PreviousTag(Base):
         files = {'docs/release-notes/v0.7.0-rc.1.md': text}
         self.assertEqual(run(files, 'v0.7.0-rc.1'), [])
         self.assertEqual(run(files, None, set()), [])
+
+    def test_tags_win_over_the_link_when_present(self) -> None:
+        text = f'## 完整清單\n\n{REPO}/compare/v0.6.4...v0.7.0\n'
+        self.assertReports(run({'docs/release-notes/v0.7.0.md': text}, None), '只放一個連結')
 
     def test_release_fails_without_tags(self) -> None:
         self.assertReports(run({'docs/release-notes/v0.7.0.md': GOOD}, tags=set()), 'checkout 要帶 tags')

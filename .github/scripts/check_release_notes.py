@@ -53,7 +53,7 @@ def version_key(version: str) -> tuple:
     """semver 的先後：預發版排在同號正式版之前，識別字裡數字比大小、而且小於文字。"""
     core, _, pre = version.removeprefix('v').partition('-')
     identifiers = tuple((0, int(part), '') if part.isdigit() else (1, 0, part) for part in pre.split('.'))
-    return (tuple(int(part) for part in core.split('.')), 0 if pre else 1, identifiers if pre else ())
+    return (tuple(int(part) for part in core.split('.')), 0 if pre else 1, identifiers)
 
 
 def previous_tag(version: str, tags: set[str]) -> str | None:
@@ -83,9 +83,9 @@ def split_sections(lines: list[str]) -> tuple[list[tuple[str, list[str]]], list[
         if UNDERLINE.match(line):
             violations.append(f'第 {number} 行：不收分隔線與底線式標題')
         if HEADING.match(line):
-            name = line.rstrip().removeprefix('## ')
-            if line.startswith('## ') and name in SECTIONS:
-                sections.append((name, []))
+            title = line.rstrip()
+            if title in [f'## {name}' for name in SECTIONS]:
+                sections.append((title.removeprefix('## '), []))
             else:
                 violations.append(f'第 {number} 行：標題只能是「## {"」「## ".join(SECTIONS)}」，這行是 {line.strip()!r}')
         elif line.strip():
@@ -172,8 +172,6 @@ def collect_violations(root: Path, tags: set[str], version: str | None = None) -
             return [f'版號格式不對：{version!r}（要是 vX.Y.Z，可帶預發版識別字）']
         return file_violations(root, version, tags, require_tags=True)
     directory = root / NOTES_ROOT
-    if not directory.exists():
-        return []
     violations: list[str] = []
     for path in sorted(directory.rglob('*')):
         if path.is_dir():
@@ -188,7 +186,7 @@ def collect_violations(root: Path, tags: set[str], version: str | None = None) -
 
 def release_tags(root: Path) -> set[str]:
     out = subprocess.run(['git', 'tag', '--list', 'v*'], cwd=root, check=True, capture_output=True, text=True).stdout
-    return {line.strip() for line in out.splitlines() if line.strip()}
+    return set(out.split())
 
 
 def main(argv: list[str]) -> int:
