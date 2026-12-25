@@ -311,6 +311,88 @@ describe('spanRows：四桶（#724）', () => {
     });
   });
 
+  describe('server 送了完整合計（#2169）', () => {
+    // 兩次呼叫：一次報快取讀 90（未快取 10），一次沒報（40），輸出各 1。
+    const mixed = {
+      steps: 2,
+      inputTokens: 50,
+      uncachedInputTokens: 50,
+      cacheReadTokens: undefined,
+      cacheWriteTokens: undefined,
+      outputTokens: 2,
+      totalTokens: 142,
+    };
+    const total = (rows: ReturnType<typeof spanRows>) =>
+      rows.find(([, label]) => label === '合計')?.[2];
+    const turnRows = (over: Partial<TokenMeterTurn> = {}) => {
+      const turn = { ...meterTurn(0), ...buckets(mixed), ...over };
+      return spanRows(turn, turn);
+    };
+
+    it('合計用它，不因快取桶沒記標下限，快取讀仍寫沒記', () => {
+      const rows = turnRows({ tokensProven: true });
+      expect(total(rows)).toBe('142 token');
+      expect(byField(rows).cacheReadTokens).toBe('沒記');
+      // 更早的輪、輪外、會話總計沒有 `turn`，同一條。
+      expect(total(spanRows(buckets(mixed)))).toBe('142 token');
+    });
+
+    it.each([
+      ['下限的輪', { tokensProven: false }],
+      ['有呼叫沒報用量', { tokensProven: false, unknownSteps: 1 }],
+      ['還沒收尾且有呼叫沒報用量', { end: undefined, unknownSteps: 1 }],
+      ['舊 server 不帶 tokensProven 但有沒報用量的', { unknownSteps: 1 }],
+    ])('%s：合計照舊標下限', (_name, over) => {
+      expect(total(turnRows(over))).toBe('142 token（下限）');
+    });
+
+    it('還沒收尾、每次呼叫都報了用量：不標下限', () => {
+      expect(total(turnRows({ end: undefined }))).toBe('142 token');
+    });
+
+    it('沒有輪的一段有呼叫沒報用量：標下限', () => {
+      expect(total(spanRows(buckets({ ...mixed, unknownSteps: 1 })))).toBe('142 token（下限）');
+    });
+
+    it('沒有這一格（舊 server）：照舊是四格相加、標下限', () => {
+      const rows = spanRows(buckets({ ...mixed, totalTokens: undefined }));
+      expect(total(rows)).toBe('52 token（下限）');
+    });
+
+    it('口徑：有這一格時講合計可以大於各格相加；沒有時保留少算說明', () => {
+      const note = (rows: ReturnType<typeof spanRows>) =>
+        caliberOf(rows.find(([, label]) => label === '合計')![0]);
+      expect(note(spanRows(buckets(mixed)))).toContain('可以大於畫面各格相加');
+      expect(note(spanRows(buckets({ ...mixed, totalTokens: undefined })))).toContain('仍會少算');
+      expect(caliberOf('subagentTokens')).toContain('沒送完整合計');
+    });
+
+    it('含子代理的總數：逐份用完整合計，不因快取桶沒記算下限', () => {
+      const view = meterView({ outside: buckets(mixed) });
+      const sub = (subView: typeof view | undefined) => ({
+        runId: 'a',
+        callId: 'c-a',
+        mode: 'continuable' as const,
+        turn: undefined,
+        view: subView,
+      });
+      expect(tokensWithSubagents(view, [sub(view)])).toEqual({ total: 284, complete: true });
+      expect(tokensWithSubagents(view, [sub(undefined)])).toEqual({ total: 142, complete: false });
+      expect(tokensWithSubagents({ ...view, linksOmitted: 1 }, [sub(view)]).complete).toBe(false);
+      const unknown = meterView({ outside: buckets({ ...mixed, unknownSteps: 1 }) });
+      expect(tokensWithSubagents(view, [sub(unknown)]).complete).toBe(false);
+    });
+
+    it('版本不升：舊 server 的同版本投影照樣讀得到逐輪列', () => {
+      expect(TOKEN_METER_VERSION).toBe(2);
+      const { script, state } = base();
+      const meter = meterView({ turns: [meterTurn(0)] });
+      const read = tokenMeterOf(withMeter(state, script, meter).projections);
+      expect(read?.turns).toHaveLength(1);
+      expect(meter.session).not.toHaveProperty('totalTokens');
+    });
+  });
+
   it('有未快取那一格：輸入只算未快取，快取讀、快取寫另列，合計四項相加，帶命中率', () => {
     const rows = spanRows(buckets());
     expect(rows.slice(0, 6).map(([f, l, v]) => [f, l, v])).toEqual([

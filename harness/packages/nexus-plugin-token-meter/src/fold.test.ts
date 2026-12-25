@@ -656,6 +656,72 @@ describe('快取分桶（#724）', () => {
   });
 });
 
+describe('完整合計：逐次呼叫的四桶加總（#2169）', () => {
+  const oneCall = (time: number, data: unknown): Draft[] => [
+    [time, 'model/start', {}],
+    [time + 1, 'model/usage', data],
+    [time + 2, 'model/end', {}],
+  ];
+  // prompt 100（其中 90 是快取讀）＋輸出 1 ＝ 101。
+  const reported = { inputTokens: 10, outputTokens: 1, cacheReadTokens: 90, totalTokens: 101 };
+  // prompt 40，沒報快取＋輸出 1 ＝ 41。
+  const silent = usage(40, 1);
+  const turnOf = (at: number, ...datas: unknown[]): Draft[] => [
+    [at, 'turn/start', { kind: 'message' }],
+    ...datas.flatMap((data, i) => oneCall(at + 1 + i * 3, data)),
+    [at + 20, 'turn/end', {}],
+  ];
+  /** 頂列的算法：總帳的四桶相加。 */
+  const headline = (events: readonly SessionEvent[]) => {
+    const t = deriveTokenUsage(events);
+    return t.inputTokens + (t.cacheReadTokens ?? 0) + (t.cacheWriteTokens ?? 0) + t.outputTokens;
+  };
+
+  it('混著報的一輪：合計 142，快取讀仍缺席', () => {
+    const view = fold(log(...turnOf(0, reported, silent)));
+    expect(view.turns[0]?.totalTokens).toBe(142);
+    expect(view.turns[0]).not.toHaveProperty('cacheReadTokens');
+    expect(view.turns[0]?.tokensProven).toBe(true);
+  });
+
+  it('輪外、更早併成的一列、整條會話都是逐次加總，整條會話等於總帳', () => {
+    const drafts: Draft[] = [...oneCall(0, reported), ...oneCall(10, silent)];
+    const turns = TOKEN_METER_TURNS_KEEP + 3;
+    for (let i = 0; i < turns; i += 1) drafts.push(...turnOf(100 + i * 100, reported, silent));
+    const events = log(...drafts);
+    const view = fold(events);
+    expect(view.outside.totalTokens).toBe(142);
+    expect(view.earlier?.totalTokens).toBe(142 * 3);
+    expect(view.session.totalTokens).toBe(142 * (turns + 1));
+    expect(view.session.totalTokens).toBe(headline(events));
+  });
+
+  it('失敗的呼叫與快取寫也算在裡面', () => {
+    const events = log(
+      ...turnOf(
+        0,
+        {
+          inputTokens: 5,
+          outputTokens: 2,
+          cacheReadTokens: 30,
+          cacheWriteTokens: 8,
+          totalTokens: 45,
+          outcome: 'error',
+        },
+        silent,
+      ),
+    );
+    const view = fold(events);
+    expect(view.turns[0]?.totalTokens).toBe(45 + 41);
+    expect(view.session.totalTokens).toBe(headline(events));
+  });
+
+  it('全部都報、全部都沒報：等於四格相加，跟畫面原本的算法一樣', () => {
+    expect(fold(log(...turnOf(0, reported, reported))).session.totalTokens).toBe(202);
+    expect(fold(log(...turnOf(0, silent, silent))).session.totalTokens).toBe(82);
+  });
+});
+
 describe('快取分桶：依模型的列、失敗、生摘要（#724）', () => {
   const withCache = (inputTokens: number, cacheReadTokens?: number, extra: object = {}) => ({
     inputTokens,
