@@ -82,9 +82,7 @@ function stringsIn(sourceCode, roots) {
     }
     if (node.type === 'Identifier') {
       const variable = variableOf(sourceCode.getScope(node), node.name);
-      for (const def of variable?.defs ?? []) {
-        if (def.type === 'Variable') visit(def.node.init);
-      }
+      // 宣告時的初值也是一次寫入。
       for (const { identifier, writeExpr } of variable?.references ?? []) {
         visit(writeExpr);
         // `args.push(…)`、`args.unshift(…)` 塞進去的也算。

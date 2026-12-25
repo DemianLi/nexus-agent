@@ -24,7 +24,7 @@ afterEach(() => {
 });
 
 /**
- * 帶預載、帶 IPC 起一個 node。腳本跟 vitest 一樣把 `process.exit` 換成會拋錯的版本，之後一直活著（最多 30 秒）。
+ * 帶預載、帶 IPC 起一個 node。腳本跟 vitest 一樣把 `process.exit` 換成會拋錯的版本、接住沒人接的錯，之後一直活著（最多 30 秒）。
  */
 async function worker(): Promise<{ child: ChildProcess; exitRecord: string }> {
   const exitRecord = join(temps.tempDir('nexus-orphan-'), 'exit');
@@ -32,6 +32,7 @@ async function worker(): Promise<{ child: ChildProcess; exitRecord: string }> {
     import { writeFileSync } from 'node:fs';
     process.on('exit', (code) => writeFileSync(${JSON.stringify(exitRecord)}, String(code)));
     process.exit = () => { throw new Error('process.exit unexpectedly called'); };
+    process.on('uncaughtException', () => {});
     setTimeout(() => {}, 30_000);
     process.send('up');
   `;
