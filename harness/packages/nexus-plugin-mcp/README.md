@@ -243,6 +243,8 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
   `url` 與子代理（前景、背景）一律由系統回絕並記 `interrupt/system-answered`。「關著」這條有人守（#1095）：新協議（`2026-07-28`）
   的測試 server 起了 stdio 與 HTTP 兩台，server 端量到沒有 channel 時 client 沒宣告 elicitation；
   把任一行改成恆為 `true` 都有測試紅。
+  **一顆呼叫最多回答 10 輪反問**，兩個 agent loop 與經宿主的路徑都一樣；server 第 11 次還要問，這顆呼叫就以工具錯誤收尾，
+  訊息帶 server 名、工具名與輪數。限的是輪數不是總時間，人回答花多久不算。常數在 `@nexus/mcp-pool` 的 `src/tool-call.ts`，沒有設定鍵。
 - **工具的參數 schema 原樣送給模型。** 不簡化 server 公告的 JSON Schema（工具宣告 `rawParameters`），`anyOf`、可為 null 與
   `$schema` 都會帶到供應商。收不收由供應商決定。實跑（#1074、#1095）：NVIDIA 端點上六個家族共七顆模型
   （OpenAI、NVIDIA、Meta、智譜、Poolside、DeepSeek）都收，沒有被拒收的；**沒有驗到 NVIDIA 以外的端點**，
