@@ -912,7 +912,7 @@ mod http {
 
     use super::common::fake_mcp::{handler, FakeMcp, Sessions};
     use super::common::{client, wait_for};
-    use super::common::{fixture, Request, Response, TlsServer};
+    use super::common::{fixture, RefusedPort, Request, Response, TlsServer};
     use super::*;
     use nexus_host::mcp::connection::{call_meta, connect, instructions_of, Http};
     use nexus_host::mcp::pool::{Generation as _, Log, Pool};
@@ -955,11 +955,6 @@ mod http {
             .filter_map(|r| serde_json::from_slice::<serde_json::Value>(&r.body).ok())
             .filter(|m| m["method"] == name)
             .count()
-    }
-
-    fn closed_port() -> u16 {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("綁埠");
-        listener.local_addr().expect("位址").port()
     }
 
     /// 每個請求都回 403，主體照抄請求的路徑（含 query）與 `x-key` 標頭：server 把秘密反射回錯誤裡。
@@ -1136,7 +1131,11 @@ mod http {
 
     #[tokio::test]
     async fn 連不上的訊息照_ts_而且不帶秘密() {
-        let port = closed_port();
+        // `hold()` 自己起 runtime，在這條測試的 runtime 裡直接呼叫會 panic。
+        let refused = tokio::task::spawn_blocking(RefusedPort::hold)
+            .await
+            .expect("拿埠");
+        let port = refused.port;
         let config = json!({
             "serverName": "gone",
             "connection": {
@@ -1763,9 +1762,8 @@ mod http {
 
         #[test]
         fn 連不上照樣綁定_呼叫回斷線() {
-            let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("綁埠");
-            let port = listener.local_addr().expect("位址").port();
-            drop(listener);
+            let refused = RefusedPort::hold();
+            let port = refused.port;
             let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
             bridge.send(Command::Open {
                 open: 1,
