@@ -1,6 +1,7 @@
 // @vitest-environment node
-import { readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
@@ -16,18 +17,37 @@ const PRELOAD = new URL('../../vitest.orphan-exit.mjs', import.meta.url).href;
 
 const SKIP = new Set(['node_modules', 'dist']);
 
-/** `dir` 底下（含子目錄）的 vitest 設定，相對 `web/` 的路徑。 */
-function configsUnder(dir: string): string[] {
-  return readdirSync(join(WEB, dir), { withFileTypes: true }).flatMap((entry) => {
+/** `root` 的 `dir` 底下（含子目錄）的 vitest 設定，相對 `root` 的路徑。 */
+function configsUnder(root: string, dir = ''): string[] {
+  return readdirSync(join(root, dir), { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) return SKIP.has(entry.name) ? [] : configsUnder(path);
+    if (entry.isDirectory()) return SKIP.has(entry.name) ? [] : configsUnder(root, path);
     return /^vitest.*\.config\.[cm]?[jt]s$/u.test(entry.name) ? [path] : [];
   });
 }
 
-const configs = configsUnder('').sort();
+const configs = configsUnder(WEB).sort();
 
 describe('web 的 vitest 設定', () => {
+  it('子目錄裡的也掃得到；相依套件、建置產物與共用片段不算', () => {
+    const root = mkdtempSync(join(tmpdir(), 'nexus-vitest-configs-'));
+    try {
+      for (const path of [
+        'a/vitest.x.config.mts',
+        'node_modules/p/vitest.config.ts',
+        'dist/vitest.config.js',
+        'vitest.shared.ts',
+        'vite.config.ts',
+      ]) {
+        mkdirSync(dirname(join(root, path)), { recursive: true });
+        writeFileSync(join(root, path), '');
+      }
+      expect(configsUnder(root)).toEqual([join('a', 'vitest.x.config.mts')]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('掃得到設定檔', () => {
     expect(configs).toEqual(
       expect.arrayContaining([
