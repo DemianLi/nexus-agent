@@ -10,7 +10,7 @@
  *
  * ## 金鑰
  *
- * serve 是子行程，`cwd` 是 `--serve-cwd`（金鑰在那一層的 `.env`，由 serve 自己讀）。量測行程（呼叫 {@link startEmbedServe} 的那一支）環境裡的 `*_API_KEY` 不傳給子行程，
+ * serve 是子行程（經看守程式 `serve-leash.mjs` 起），`cwd` 是 `--serve-cwd`（金鑰在那一層的 `.env`，由 serve 自己讀）。量測行程（呼叫 {@link startEmbedServe} 的那一支）環境裡的 `*_API_KEY` 不傳給子行程，
  * 也不讀、不印；serve 印出的網址帶登入用的 token，只在記憶體裡用，不寫進輸出。
  *
  * 離線驗量具：`--upstream` 指本機的假端點，`--fake-key` 給子行程一把假的 key（上游不是 127.0.0.1 就拒絕這個旗標）。
@@ -18,7 +18,6 @@
  * @module
  */
 
-import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { appendFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -29,6 +28,7 @@ import type { WireClient } from '@nexus/wire';
 import { stringify } from 'yaml';
 
 import { loginToServe, fetchWithCookie } from '../fixtures.js';
+import { spawnServe, stopServe } from '../spawn-serve.js';
 import { shippedLiveModelConfig } from '../log-derived-history.fixture.js';
 import { repositoryRoot } from '../repository-root.js';
 import { startCountingProxy } from '../smoke/counting-proxy.js';
@@ -37,6 +37,7 @@ import type { CountingProxy } from '../smoke/counting-proxy.js';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HARNESS = join(HERE, '..', '..');
 const ROOT = repositoryRoot();
+const START_WAIT_MS = 90_000;
 
 /** 量測的命令列參數。`timeoutMs` 是每一題的期限。 */
 export interface EmbedEvalOptions {
@@ -103,15 +104,26 @@ export interface EmbedServe {
 }
 
 /**
- * 起一個 `--live` 的 serve，home 與工作區都是 `/var/tmp` 底下新的暫存目錄，這裡不清。回傳的 `child` 由呼叫方收掉。
- * serve 還沒印出網址就結束時 reject。
+ * 起一個 `--live` 的 serve，home 與工作區都是 `/var/tmp` 底下新的暫存目錄，這裡不清。回傳的 `child`（看守程式）由呼叫方收掉。
+ * serve 還沒印出網址就結束、{@link START_WAIT_MS} 內沒印出網址，或登入失敗時，收掉 serve 再 reject。
  *
  * @param extraRows - 接在 patch 後面的列（YAML 文字，每列以換行結尾）。
  */
-export async function startEmbedServe(
+export function startEmbedServe(
   options: EmbedEvalOptions,
   proxy: string,
   extraRows = '',
+): Promise<EmbedServe> {
+  const entry = { serve: join(HARNESS, 'src', 'serve.ts'), waitMs: START_WAIT_MS };
+  return startEmbedServeFrom(entry, options, proxy, extraRows);
+}
+
+/** 同 {@link startEmbedServe}，起哪支腳本、等網址多久由呼叫方給。 */
+export async function startEmbedServeFrom(
+  entry: { readonly serve: string; readonly waitMs: number },
+  options: EmbedEvalOptions,
+  proxy: string,
+  extraRows: string,
 ): Promise<EmbedServe> {
   const home = await mkdtemp('/var/tmp/nexus-embed-eval-home-');
   const ws = await mkdtemp('/var/tmp/nexus-embed-eval-ws-');
@@ -122,14 +134,14 @@ export async function startEmbedServe(
     LANG: process.env['LANG'] ?? 'C.UTF-8',
     HOME: home,
     NEXUS_AGENT_HOME: home,
+    TSX_TSCONFIG_PATH: join(ROOT, 'tsconfig.runtime.json'),
     ...(options.fakeKey && { NVIDIA_API_KEY: 'fake-local-test' }),
   };
-  const child = spawn(
-    join(HARNESS, 'node_modules', '.bin', 'tsx'),
+  const child = spawnServe(
     [
-      '--tsconfig',
-      join(ROOT, 'tsconfig.runtime.json'),
-      join(HARNESS, 'src', 'serve.ts'),
+      '--import',
+      import.meta.resolve('tsx'),
+      entry.serve,
       '--live',
       '--port',
       '0',
@@ -140,9 +152,9 @@ export async function startEmbedServe(
       '--patch',
       patch,
     ],
-    { cwd: options.serveCwd, env, stdio: ['ignore', 'pipe', 'pipe'] },
+    { cwd: options.serveCwd, env },
   );
-  const authenticated = await new Promise<string>((resolve, reject) => {
+  const listening = new Promise<string>((resolve, reject) => {
     let seen = '';
     const onData = (chunk: Buffer): void => {
       seen += chunk.toString();
@@ -157,8 +169,15 @@ export async function startEmbedServe(
       reject(new Error(`serve 沒起來就結束了（${String(code)}）：\n${tail}`));
     });
   });
+  const stopAndThrow = async (error: unknown): Promise<never> => {
+    await stopServe(child);
+    throw error;
+  };
+  const authenticated = await withTimeout(listening, entry.waitMs, 'serve 印出網址').catch(
+    stopAndThrow,
+  );
   const origin = new URL(authenticated).origin;
-  const cookie = await loginToServe({ url: origin, home });
+  const cookie = await loginToServe({ url: origin, home }).catch(stopAndThrow);
   return {
     child,
     embed: createWireClient({

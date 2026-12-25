@@ -443,6 +443,12 @@ export interface SubagentSendCommand {
      * 省略＝維持現狀；不認得這一格的 server 回 `invalid_argument`。
      */
     readonly client_time_zone?: string;
+    /**
+     * 客戶端給這一句的編號，**選填**；格式與長度上限同 `run.start` 的 `request_id`（非空、至多 {@link REQUEST_ID_MAX_LENGTH} 個字元），
+     * 其餘回 `invalid_argument`。**不拿來去重**。這一句按停後還暫停著時，現況（`subagent/status`）的 `pendingMessageIds` 列出它。
+     * 編號只在伺服器記憶體裡，不寫進日誌。
+     */
+    readonly message_id?: string;
   };
 }
 

@@ -7,7 +7,6 @@
  * 行程內的接縫（`createAgent`、`workspaceRootOf` 等 {@link RunServeOptions} 的測試鉤子）跨不了行程，給了就拋。
  */
 
-import { spawn } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,6 +22,7 @@ import { foldTurn, serveClient } from './fixtures.js';
 import { freePort } from './free-port.fixture.js';
 import { resolveHarnessHome } from './harness-home.js';
 import { openJsonlSessionStore } from './jsonl-session-store.js';
+import { spawnServe, stopServe } from './spawn-serve.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe, RunServeOptions } from './serve-run.js';
 
@@ -76,7 +76,15 @@ function withPort(argv: readonly string[], port: number): string[] {
   return out;
 }
 
-async function startPerThread(options: RunServeOptions): Promise<ServeUnderTest | undefined> {
+function startPerThread(options: RunServeOptions): Promise<ServeUnderTest | undefined> {
+  return startPerThreadFrom(options, { serve: SERVE, waitMs: START_WAIT_SECONDS * 1000 });
+}
+
+/** per-thread 那一支；起哪支腳本、等多久由呼叫方給。 */
+export async function startPerThreadFrom(
+  options: RunServeOptions,
+  entry: { readonly serve: string; readonly waitMs: number },
+): Promise<ServeUnderTest | undefined> {
   const supervisor = process.env.NEXUS_SUPERVISOR_BIN;
   if (supervisor === undefined) throw new Error('per-thread 要設 NEXUS_SUPERVISOR_BIN');
   const seams = Object.keys(options).filter((key) => !PORTABLE.has(key));
@@ -88,7 +96,7 @@ async function startPerThread(options: RunServeOptions): Promise<ServeUnderTest 
   await writeFile(patch, processModelPatch(supervisor, process.env), 'utf8');
   const port = await freePort();
   const argv = [...withPort(options.argv, port), '--patch', patch];
-  const child = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), SERVE, ...argv], {
+  const child = spawnServe(['--import', import.meta.resolve('tsx'), entry.serve, ...argv], {
     cwd: options.cwd ?? process.cwd(),
     env: {
       PATH: process.env.PATH ?? '',
@@ -99,16 +107,15 @@ async function startPerThread(options: RunServeOptions): Promise<ServeUnderTest 
       }),
       ...options.env,
     },
-    stdio: ['ignore', 'pipe', 'pipe'],
   });
   const log = options.log ?? (() => undefined);
   let pending = '';
   let all = '';
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
-  const listeningUrl = await new Promise<string | undefined>((resolve, reject) => {
+  const listening = new Promise<string | undefined>((resolve, reject) => {
     const timer = setTimeout(() => {
-      reject(new Error(`${String(START_WAIT_SECONDS)} 秒內沒起好：\n${all}`));
-    }, START_WAIT_SECONDS * 1000);
+      reject(new Error(`${String(entry.waitMs / 1000)} 秒內沒起好：\n${all}`));
+    }, entry.waitMs);
     let found: string | undefined;
     let disclosed = false;
     let quiet: NodeJS.Timeout | undefined;
@@ -142,6 +149,11 @@ async function startPerThread(options: RunServeOptions): Promise<ServeUnderTest 
       else reject(new Error(`serve 起不來（exit ${String(code)}）：\n${all}`));
     });
   });
+  const listeningUrl = await listening.catch(async (error: unknown) => {
+    await stopServe(child);
+    await rm(dir, { recursive: true, force: true });
+    throw error;
+  });
   if (listeningUrl === undefined) {
     await rm(dir, { recursive: true, force: true });
     return undefined;
@@ -152,8 +164,7 @@ async function startPerThread(options: RunServeOptions): Promise<ServeUnderTest 
     home: resolveHarnessHome({ HOME: process.env.HOME, ...options.env }),
     close: () =>
       (closing ??= (async () => {
-        if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
-        await exited;
+        await stopServe(child);
         if (pending !== '') log(pending);
         await rm(dir, { recursive: true, force: true });
       })()),

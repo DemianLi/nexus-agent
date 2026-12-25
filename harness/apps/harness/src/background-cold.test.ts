@@ -611,19 +611,27 @@ describe('接回期間按停（#4077）', () => {
     const m = make(['bg-1'], [fixture('bg-1')]);
     const release = holdResume(m);
     await waitColdScan(m);
-    const sent = m.host.control.sendFromUser('bg-1', '甲');
+    const sent = m.host.control.sendFromUser('bg-1', '甲', undefined, 'id-a');
     await tick();
     expect(m.statuses.at(-1)).toEqual([{ runId: 'bg-1', status: 'running' }]);
     expect(m.host.interrupt('bg-1')).toBe(true);
-    expect(m.statuses.at(-1)).toEqual([{ runId: 'bg-1', status: 'idle' }]);
+    expect(m.statuses.at(-1)).toEqual([
+      { runId: 'bg-1', status: 'idle', pending: 1, pendingMessageIds: ['id-a'] },
+    ]);
     expect(m.host.interrupt('bg-1')).toBe(false);
     release();
     await sent;
     await tick();
     expect(m.worker.seen).toEqual([]);
     expect(turns(m)).toBe(1);
-    expect(m.host.statuses()).toEqual([{ runId: 'bg-1', status: 'idle' }]);
-    expect(m.statuses.at(-1)).toEqual([{ runId: 'bg-1', status: 'idle' }]);
+    expect(m.host.statuses()).toEqual([
+      { runId: 'bg-1', status: 'idle', pending: 1, pendingMessageIds: ['id-a'] },
+    ]);
+    expect(m.statuses.at(-1)).toEqual([
+      { runId: 'bg-1', status: 'idle', pending: 1, pendingMessageIds: ['id-a'] },
+    ]);
+    // 接回、投遞的整串現況裡，同一句不會被數兩次。
+    expect(m.statuses.flat().filter((item) => (item.pending ?? 0) > 1)).toEqual([]);
     await m.host.control.sendFromUser('bg-1', '乙');
     await m.host.idle();
     expect(m.worker.seen).toEqual(['甲', '乙']);
@@ -668,6 +676,47 @@ describe('接回期間按停（#4077）', () => {
     await Promise.all([first, second]);
     await m.host.idle();
     expect(m.worker.seen).toEqual(['甲', '乙']);
+    await m.host.close();
+  });
+
+  it('兩句都在接回中被按停：接回、投遞的每一顆現況都是兩句', async () => {
+    const m = make(['bg-1'], [fixture('bg-1')]);
+    const release = holdResume(m);
+    const first = m.host.control.sendFromUser('bg-1', '甲', undefined, 'id-a');
+    const second = m.host.control.sendFromUser('bg-1', '乙', undefined, 'id-b');
+    await tick();
+    m.host.interrupt('bg-1');
+    const from = m.statuses.length - 1;
+    release();
+    await Promise.all([first, second]);
+    await tick();
+    for (const items of m.statuses.slice(from)) {
+      expect(items).toEqual([
+        { runId: 'bg-1', status: 'idle', pending: 2, pendingMessageIds: ['id-a', 'id-b'] },
+      ]);
+    }
+    expect(m.host.statuses()).toEqual([
+      { runId: 'bg-1', status: 'idle', pending: 2, pendingMessageIds: ['id-a', 'id-b'] },
+    ]);
+    await m.host.close();
+  });
+
+  it('人的、主代理的各一句在接回中被按停：接回、投遞的每一顆清單都只有人那句的編號', async () => {
+    const m = make(['bg-1'], [fixture('bg-1')]);
+    const release = holdResume(m);
+    const first = m.host.control.sendFromUser('bg-1', '甲', undefined, 'id-a');
+    const second = m.host.sendWhenAwake({ runId: 'bg-1', message: '乙' });
+    await tick();
+    m.host.interrupt('bg-1');
+    const from = m.statuses.length - 1;
+    release();
+    await Promise.all([first, second]);
+    await tick();
+    for (const items of [...m.statuses.slice(from), m.host.statuses()]) {
+      expect(items).toEqual([
+        { runId: 'bg-1', status: 'idle', pending: 2, pendingMessageIds: ['id-a'] },
+      ]);
+    }
     await m.host.close();
   });
 

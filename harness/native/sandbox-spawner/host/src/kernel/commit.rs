@@ -16,6 +16,7 @@
 //! - 設定與插件都沒變的列不動（失敗或自我停用的除外：提交再要這一列，就建候選頂替它）。
 //! - 變了的列建一個候選 fiber，跟舊 fiber 並存，各自照平常的規則 apply。候選提供的服務先暫存：讀得到，但名字表仍指著舊提供者，
 //!   同一次提交的其他候選看得到它。舊 fiber 在候選健康之前一個狀態都不動。
+//!   正在換掉的舊提供者，在有同一個主體的候選宣告提供同一個名字（[`Spec::provides`]）時，綁得到它的其他候選等替代 ACTIVE 才解析這個名字（選配依賴先不帶它 apply）。
 //! - 新的列建候選；樹上沒有了、或被停用的列，要到切換才收。
 //! - group 持有的列逐層比，改到哪一列就只動那一列。
 //!
@@ -406,6 +407,28 @@ impl Kernel {
         Ok(uid)
     }
 
+    pub(crate) fn awaits_replacement(&self, consumer: FiberId, name: &str, uid: u64) -> bool {
+        let Some(commit) = &self.commit else {
+            return false;
+        };
+        if self.fiber(consumer).and_then(|f| f.candidate) != Some(commit.id) {
+            return false;
+        }
+        let Some(old) = self.store.get(uid) else {
+            return false;
+        };
+        self.under_doomed(old.owner)
+            && self.candidates(commit.id).into_iter().any(|id| {
+                id != consumer
+                    && self.fiber(id).is_some_and(|f| {
+                        f.subject == old.subject
+                            && f.spec
+                                .as_ref()
+                                .is_some_and(|s| s.provides.iter().any(|p| p.name == name))
+                    })
+            })
+    }
+
     fn under_doomed(&self, id: FiberId) -> bool {
         let Some(commit) = &self.commit else {
             return false;
@@ -522,7 +545,7 @@ impl Kernel {
         });
     }
 
-    fn fail_commit(&mut self, error: String) {
+    pub(crate) fn fail_commit(&mut self, error: String) {
         let Some(commit) = self.commit.take() else {
             return;
         };

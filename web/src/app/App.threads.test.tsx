@@ -35,7 +35,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { App, STOP_QUESTIONS_LABEL } from '@/app/App';
 import { BLANK_THREAD_LABEL, UNTITLED_THREAD_LABEL } from '@/features/threads/list';
 import { formatLastActivity } from '@/features/transcript';
@@ -2485,7 +2485,9 @@ describe('背景子代理的輸入框接線（#869）', () => {
     fireEvent.change(screen.getByLabelText('對背景子代理說話'), { target: { value: '先看 A' } });
     fireEvent.click(screen.getByRole('button', { name: '送出給背景子代理' }));
     await waitFor(() => expect(document.querySelector('[data-subagent-echo]')).not.toBeNull());
-    expect(send).toHaveBeenCalledExactlyOnceWith(fake.opened[0], 'bg-1', '先看 A');
+    expect(send).toHaveBeenCalledExactlyOnceWith(fake.opened[0], 'bg-1', '先看 A', {
+      messageId: expect.any(String),
+    });
 
     fireEvent.click(screen.getByRole('button', { name: '只停這個子代理' }));
     expect(interrupt).toHaveBeenCalledExactlyOnceWith(fake.opened[0], 'bg-1');
@@ -2505,6 +2507,83 @@ describe('背景子代理的輸入框接線（#869）', () => {
     await waitFor(() => expect(within(card).getByText('已收線')).toBeTruthy());
     expect((screen.getByLabelText('對背景子代理說話') as HTMLInputElement).disabled).toBe(true);
   });
+
+  it('按停後斷線重連：host 補送回來的子代理工具卡仍算同一張，那一行回來；收完就收掉', async () => {
+    setSeq(0);
+    const fake = fakeClient([]);
+    const childStarted = () =>
+      frame('tools', ['bg-1', 'tools'], {
+        event: 'tool-started',
+        tool_call_id: 'call_child',
+        tool_name: 'gate',
+        input: '{}',
+      });
+    const running = [{ runId: 'bg-1', status: 'running' }] as const;
+    const past = delegated(running).slice(0, -1);
+    let drop: () => void = () => undefined;
+    let resend: () => void = () => undefined;
+    let calls = 0;
+    const openEvents: WireClient['openEvents'] = async () => {
+      calls += 1;
+      if (calls === 1) {
+        const live = [...past, statusFrame(running), childStarted()];
+        return (async function* () {
+          yield* live;
+          await new Promise<void>((resolve) => (drop = resolve));
+        })();
+      }
+      return (async function* () {
+        await new Promise<void>((resolve) => (resend = resolve));
+        yield statusFrame(running);
+        yield childStarted();
+        yield* fake.downlink.open('resent', []);
+      })();
+    };
+    const threadHistory: WireClient['threadHistory'] = async () => ({
+      kind: 'ok',
+      result: {
+        events: calls === 1 ? [] : past,
+        firstSeq: 0,
+        throughSeq: 0,
+        hasMore: false,
+        legacy: false,
+      },
+    });
+    const interrupt = vi.fn(async (): Promise<UplinkResult<'subagent.interrupt'>> => ({
+      type: 'success',
+      id: 2,
+      result: { ok: true, value: { accepted: true } },
+    }));
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
+    render(
+      <App client={{ ...fake.client, openEvents, threadHistory, subagentInterrupt: interrupt }} />,
+    );
+    const card = (await screen.findAllByTestId('tool-entry'))[0]!;
+    await waitFor(() => expect(within(card).getByText('跑著')).toBeTruthy());
+    fireEvent.click(within(card).getAllByRole('button')[0]!);
+    fireEvent.click(screen.getByRole('button', { name: '只停這個子代理' }));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)));
+    const hint = () => document.querySelector('[data-subagent-stop-wait]')?.textContent;
+    expect(hint()).toBe('已要求停止，工具還在收尾');
+
+    await act(async () => {
+      drop();
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    await waitFor(() => expect(calls).toBe(2));
+    expect(hint()).toBe('');
+    await act(async () => resend());
+    await waitFor(() => expect(hint()).toBe('已要求停止，工具還在收尾'));
+
+    await act(async () =>
+      fake.downlink.push('resent', [
+        frame('tools', ['bg-1', 'tools'], { event: 'tool-finished', tool_call_id: 'call_child' }),
+      ]),
+    );
+    await waitFor(() => expect(hint()).toBe(''));
+  }, 20000);
 
   /**
    * 第一次開線吐完委派卡與狀態快照就收掉（一般的斷線），之後每次重開都拋 `reopen()` 給的錯。畫面留著那張委派卡（重連失敗不清畫面），
