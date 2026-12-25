@@ -47,7 +47,7 @@ def problems(root: Path, rows: list[dict[str, str]]) -> list[str]:
         nexus, source, sha, mode = row['nexus'], row['source'], row['sha'], row['mode']
         if not (root / nexus).is_file():
             errors.append(f'{nexus}：清單上的 nexus 路徑不存在。檔搬走或刪掉時，同一張 PR 改清單。')
-        if source != UNKNOWN and (source.startswith(('/', ':', '-')) or '..' in source.split('/') or LINE_SUFFIX.search(source)):
+        if source.startswith(('/', ':', '-')) or '..' in source.split('/') or LINE_SUFFIX.search(source):
             errors.append(f'{nexus}：上游路徑要寫 repo 根起算、不帶行號：{source}')
         if sha != UNKNOWN and not SHA.fullmatch(sha):
             errors.append(f'{nexus}：sha 要是 7 到 40 位小寫十六進位或「{UNKNOWN}」：{sha}')
@@ -62,7 +62,7 @@ def problems(root: Path, rows: list[dict[str, str]]) -> list[str]:
 def git(clone: Path, *args: str) -> subprocess.CompletedProcess[str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
     # 部分 clone 缺物件時 git 會自己向遠端抓；關掉，缺就失敗。
-    env.update(GIT_NO_LAZY_FETCH='1', GIT_OPTIONAL_LOCKS='0', GIT_LITERAL_PATHSPECS='1')
+    env['GIT_NO_LAZY_FETCH'] = '1'
     return subprocess.run(['git', '-C', str(clone), *args], capture_output=True, text=True, errors='replace', env=env)
 
 
@@ -76,8 +76,9 @@ def lag(clone: Path, head: str, source: str, sha: str) -> list[tuple[str, str]]:
     base = resolve(clone, sha)
     if base is None:
         raise SourcesError(f'clone 裡沒有 commit {sha}')
-    if git(clone, 'cat-file', '-e', f'{base}:{source}').returncode != 0:
-        raise SourcesError(f'{sha} 沒有這個路徑')
+    # ls-tree 只看 tree，缺 blob 的部分 clone 也比得出來。
+    if not git(clone, 'ls-tree', '--name-only', base, '--', source).stdout:
+        raise SourcesError(f'{sha} 沒有這個路徑，或 clone 缺它的物件')
     out = git(clone, 'log', '--format=%h%x09%s', f'{base}..{head}', '--', source)
     if out.returncode != 0:
         raise SourcesError(out.stderr.strip())

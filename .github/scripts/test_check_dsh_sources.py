@@ -3,10 +3,12 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import check_dsh_sources as mod
 from testsupport import commit, git, write
@@ -48,9 +50,11 @@ class ProblemsTest(unittest.TestCase):
             ('多一格', [row(note='x')]),
             ('空字串', [row(source='')]),
             ('不是物件', ['web/a.ts']),
+            ('四個欄名排成陣列', [list(row())]),
             ('絕對路徑', [row(source='/pkg/a.ts')]),
             ('跳出 repo', [row(source='pkg/../../a.ts')]),
             ('像選項', [row(source='--output=x')]),
+            ('pathspec 魔法字', [row(source=':(top)pkg/a.ts')]),
             ('帶行號', [row(source='pkg/a.ts:12')]),
             ('sha 太短', [row(sha='0123ab')]),
             ('sha 是分支名', [row(sha='main')]),
@@ -61,7 +65,7 @@ class ProblemsTest(unittest.TestCase):
                 self.assertEqual(len(mod.problems(self.root, rows)), 1)
 
     def test_check_mode_exit_code(self) -> None:
-        for rows, expected in (([row()], 0), ([row(nexus='web/gone.ts')], 1), ([], 1)):
+        for rows, expected in (([row()], 0), ([row(nexus='web/gone.ts')], 1), ([], 1), (5, 1)):
             with self.subTest(rows=rows):
                 write(self.root, {mod.DATA: json.dumps({'rows': rows})})
                 with contextlib.redirect_stdout(io.StringIO()):
@@ -112,6 +116,41 @@ class ReportTest(unittest.TestCase):
                 table, broken = mod.report([bad], self.clone, 'HEAD')
                 self.assertTrue(broken)
                 self.assertIn('比不出來 1', table)
+
+    def test_clone_mode_exit_code(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(root, {'web/a.ts': ''})
+            for case, rows, expected, printed in (
+                ('比得出來', [row(sha=self.first)], 0, '落後 1'),
+                ('有比不出來的列', [row(sha='0' * 40)], 1, '比不出來 1'),
+                ('清單壞掉時不比', [row(nexus='web/gone.ts')], 1, '::error::web/gone.ts'),
+            ):
+                with self.subTest(case):
+                    write(root, {mod.DATA: json.dumps({'rows': rows})})
+                    with contextlib.redirect_stdout(io.StringIO()) as out:
+                        self.assertEqual(mod.main(['--clone', str(self.clone)], root=root), expected)
+                    self.assertIn(printed, out.getvalue())
+
+    def test_inherited_git_dir_does_not_redirect_the_clone(self) -> None:
+        with mock.patch.dict(os.environ, {'GIT_DIR': str(self.clone / 'elsewhere')}):
+            self.assertEqual(len(mod.lag(self.clone, self.last, 'pkg/a.ts', self.first)), 1)
+
+    def test_failed_log_is_not_reported_as_up_to_date(self) -> None:
+        tree = git(self.clone, 'rev-parse', f'{self.fix}^{{tree}}')
+        (self.clone / '.git/objects' / tree[:2] / tree[2:]).unlink()
+        with self.assertRaises(mod.SourcesError):
+            mod.lag(self.clone, self.last, 'pkg/a.ts', self.first)
+
+    def test_blobless_clone_is_compared_without_fetching(self) -> None:
+        with tempfile.TemporaryDirectory() as parent:
+            git(self.clone, 'config', 'uploadpack.allowFilter', 'true')
+            partial = Path(parent) / 'partial'
+            subprocess.run(
+                ['git', 'clone', '-q', '--no-checkout', '--filter=blob:none', self.clone.as_uri(), str(partial)],
+                check=True, capture_output=True,
+            )
+            self.assertEqual(len(mod.lag(partial, self.last, 'pkg/a.ts', self.first)), 1)
 
     def test_bad_clone_or_rev(self) -> None:
         with tempfile.TemporaryDirectory() as empty:
