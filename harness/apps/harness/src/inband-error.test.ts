@@ -115,6 +115,13 @@ describe('字樣偵測', () => {
     'max_completion_tokens is too large: 200000.This model supports at most 131072 completion tokens.',
     'The input name is longer than 64 characters.',
     'The input value is longer than allowed in this context.',
+    // 主詞不是 input／prompt／request／message。
+    "The completion (200000 tokens) is longer than the model's context length (131072 tokens).",
+    // 有主詞、有 context window，但沒有 is longer than。
+    'The input fits in the context window but top_p is invalid.',
+    // 主詞到 is longer than、is longer than 到 context length，各超過 40 字。
+    'The input field named in the tool parameter schema definition is longer than the context length',
+    'The input is longer than the limit configured for this deployment, see context length',
   ])('不是超窗：%s', (detail) => {
     expect(isContextWindowExceededDetail(detail)).toBe(false);
   });
