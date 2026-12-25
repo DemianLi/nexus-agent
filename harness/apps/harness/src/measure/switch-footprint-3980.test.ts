@@ -506,7 +506,7 @@ describe('stopChild', () => {
       if (p.exitCode === null && p.signalCode === null) p.kill('SIGKILL');
   });
   const child = (code: string): ChildProcess => {
-    const p = spawn(process.execPath, ['-e', code], { stdio: 'ignore' });
+    const p = spawn(process.execPath, [...exitWithParentArgv(), '-e', code], { stdio: 'ignore' });
     spawned.push(p);
     return p;
   };
@@ -576,7 +576,11 @@ describe('onUnexpectedExit', () => {
   });
 
   it('先放進 stopping 再結束的，不記', async () => {
-    const p = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+    const p = spawn(
+      process.execPath,
+      [...exitWithParentArgv(), '-e', 'setInterval(() => {}, 1000)'],
+      { stdio: 'ignore' },
+    );
     await new Promise((resolve) => p.once('spawn', resolve));
     const stopping = new Set<ChildProcess>([p]);
     const recorded: unknown[] = [];

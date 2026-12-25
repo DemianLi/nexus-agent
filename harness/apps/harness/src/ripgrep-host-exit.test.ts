@@ -1,7 +1,7 @@
 /**
  * 行程被強制結束時，還在跑的 rg 跟著被收掉（登記表是 `trackHostExitChild`）。
  *
- * **另起一個子行程當「serve」**：它用 {@link ContainedFilesystemBackend.grep} 起一支假 rg（忽略 SIGTERM、一直掛著），
+ * **另起一個子行程當「serve」**：它用 {@link ContainedFilesystemBackend.grep} 起一支假 rg（忽略 SIGTERM、掛到 vitest worker 結束），
  * 等假 rg 起來就 `process.exit(0)`——強制結束的三條路最後都走這一步。父測試等它結束，看假 rg 還在不在。
  * 做法照 `harness/packages/nexus-plugin-workspace-changes/src/git-host-exit.test.ts`。
  *
