@@ -485,7 +485,7 @@ struct Supervisor {
 }
 
 /// 執行檔的入口。回 0：停機完成；1：起不來（signalfd、`PR_SET_CHILD_SUBREAPER`、`--run-dir`、`--audit`），
-/// 或執行中 poll 失敗（先殺掉所有群組，再收屍、掃宿主的 session，最多等 [`FAILED_POLL_REAP_LIMIT`]）；2：參數錯；3：前台或宿主的 `hello` 對不上，停機完成；4：宿主 `ready` 之前連續失敗到上限，停機完成；
+/// 或執行中 poll 失敗（先殺掉它起的行程群組，再收屍、掃宿主的 session，最多等 [`FAILED_POLL_REAP_LIMIT`]）；2：參數錯；3：前台或宿主的 `hello` 對不上，停機完成；4：宿主 `ready` 之前連續失敗到上限，停機完成；
 /// 5：宿主一次都還沒 `ready` 過、插件清單就壞了，停機完成。
 pub fn run(argv: Vec<OsString>) -> i32 {
     let args = match args::parse(&argv) {
@@ -992,7 +992,7 @@ impl Supervisor {
         }
     }
 
-    /// `poll` 壞了之後的收尾：子行程已經全部 SIGKILL（[`Self::kill_everything`]），照 [`Self::reap`] 收掉、掃宿主的 session、記稽核。
+    /// `poll` 壞了之後的收尾：它起的行程群組已經全部 SIGKILL（[`Self::kill_everything`]），照 [`Self::reap`] 收掉、掃宿主的 session、記稽核。
     /// 不靠 `poll`，隔 [`FAILED_POLL_REAP_RETRY`] 收一次；過了 `limit` 還有收不到的就放棄，那一個的稽核與掃描也就沒有。
     fn reap_before_giving_up(&mut self, limit: Duration) {
         // 收屍途中不補行程，也不重起宿主與前台。

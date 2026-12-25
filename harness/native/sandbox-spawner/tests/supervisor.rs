@@ -5362,6 +5362,8 @@ fn assert_gives_up_on(mut h: Harness, trigger: &Path, traced: i32) {
     assert_eq!(code, Some(1));
     // 早於期限結束的話，代表沒有等 `traced`，這支什麼都沒測到。
     assert!(elapsed >= Duration::from_secs(4), "{elapsed:?}");
+    // 期限是 5 秒，留寬一點給忙的機器。
+    assert!(elapsed < Duration::from_secs(10), "{elapsed:?}");
 }
 
 fn failing_poll_options(options: Options, trigger: &Path) -> Options {
@@ -5415,6 +5417,49 @@ fn p5_a_failing_poll_waits_for_a_composition_until_the_limit() {
     let socket = h.up("a");
     let composition = composition_pid(&h, &socket) as i32;
     assert_gives_up_on(h, &trigger, composition);
+}
+
+/// 對話行程留下、自己 `setsid` 的背景行程過繼給監督行程：`poll` 失敗的收尾不收它。
+#[test]
+fn p6_a_failing_poll_leaves_an_adopted_background_process_alone() {
+    let dir = temp_dir("nsup", "p6");
+    let trigger = dir.join("fail-poll");
+    let pid_file = dir.join("background.pid");
+    let wrapper = dir.join("conversation.sh");
+    std::fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\n(setsid sh -c 'echo $$ > {}; exec /bin/sleep 60' </dev/null >/dev/null 2>&1 &)\nexec {} \"$@\"\n",
+            pid_file.display(),
+            Options::default().conversation.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(
+        &wrapper,
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
+    let mut h = Harness::start(failing_poll_options(
+        Options {
+            conversation: wrapper,
+            ..Options::default()
+        },
+        &trigger,
+    ));
+    h.up("a");
+    let background = grandchild_pid(&pid_file);
+    // 中間那層 subshell 結束了，它已經是監督行程的子行程；還掛在對話行程底下的話，這支分不出收不收過繼來的。
+    assert!(
+        wait_until(|| session_of(background) == Some(background)
+            && children(h.pid()).contains(&(background as u32))),
+        "{background} 沒有過繼給監督行程"
+    );
+    fail_next_poll(&h, &trigger);
+    assert_eq!(h.wait_exit().code(), Some(1));
+    let survived = !gone(background);
+    kill(background as u32, libc::SIGKILL);
+    assert!(survived, "過繼來的背景行程 {background} 被收掉了");
 }
 
 /// 宿主被殺後重起，舊宿主的成員先收乾淨，新宿主有自己的一組。
