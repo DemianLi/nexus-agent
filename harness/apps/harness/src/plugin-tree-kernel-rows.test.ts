@@ -8,9 +8,9 @@ import type { CordisRoot } from './cordis-root.js';
 import { createLeafRoot } from './leaf-root.js';
 import type { LeafRoot } from './leaf-root.js';
 import type { KernelRow } from './kernel-tree.js';
-import { createShoutTool, V2_FIXTURE_ID, V2_FIXTURE_TOOL } from './kernel-v2.fixture.js';
+import { createShoutTool, V2_FIXTURE_ID } from './kernel-v2.fixture.js';
 import { loadPluginConfig } from './plugin-config.js';
-import type { KernelSink } from './leaf-tree.js';
+import type { KernelRowOutcome, KernelSink } from './leaf-tree.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();
@@ -26,10 +26,16 @@ const V2_MODULE = import.meta.resolve('./kernel-v2.fixture.ts');
 class Sink implements KernelSink {
   readonly commits: (readonly KernelRow[])[] = [];
   reject: string | undefined;
+  /** 沒給就是送進來的每一列都掛好了。 */
+  outcomes: ReadonlyMap<string, KernelRowOutcome> | undefined;
 
-  commit(rows: readonly KernelRow[]): Promise<void> {
+  commit(rows: readonly KernelRow[]): Promise<ReadonlyMap<string, KernelRowOutcome>> {
     this.commits.push(rows);
-    return this.reject === undefined ? Promise.resolve() : Promise.reject(new Error(this.reject));
+    return this.reject === undefined
+      ? Promise.resolve(
+          this.outcomes ?? new Map(rows.map((row) => [row.manifest.name, { kind: 'active' }])),
+        )
+      : Promise.reject(new Error(this.reject));
   }
 }
 
@@ -76,21 +82,20 @@ describe('核心掛在葉子上的列（依清單上的 contract 欄）', () => 
     ]);
   }, 60000);
 
-  it('system-prompt 是 v2 的列：送進內核，葉子還沒回報時跟其他 v2 的列一樣停著', async () => {
+  it('system-prompt 是 v2 的列：跟其他 v2 的列一樣送進內核', async () => {
     const { sink, load } = fixture({
       row: `- id: system-prompt\n  name: '${import.meta.resolve('@nexus/plugin-system-prompt')}'\n`,
     });
-    const result = await load();
-    expect(result.dropped).toEqual([]);
+    sink.outcomes = new Map();
+    await load();
     expect(sink.commits.at(-1)?.map((row) => row.manifest.name)).toEqual(['system-prompt']);
-    expect(result.plugins[0]?.disabled).toBe(true);
   }, 60000);
 
-  it('葉子還沒回報：那一列靜靜地停著，不算掉了', async () => {
-    const { root, load } = fixture();
+  it('沒有交回那一列的結果：算掉了、講明，不靜靜地停著', async () => {
+    const { root, sink, load } = fixture();
+    sink.outcomes = new Map();
     const result = await load();
-    expect(result.dropped).toEqual([]);
-    expect(result.plugins.map((plugin) => plugin.id)).toEqual([V2_FIXTURE_ID]);
+    expect(result.dropped.map((row) => row.id)).toEqual([V2_FIXTURE_ID]);
     expect(result.plugins[0]?.disabled).toBe(true);
     expect(root.tree.kernelTools(V2_FIXTURE_ID)).toEqual([]);
   }, 60000);
@@ -159,40 +164,16 @@ describe('核心掛在葉子上的列（依清單上的 contract 欄）', () => 
     expect(fiber?.state).toBe(2);
   }, 60000);
 
-  it('葉子報 apply 失敗：那一列掉在 apply，帶葉子回報的錯；之後掛好才翻回來', async () => {
-    const { root, load } = fixture();
-    await load();
-    root.tree.failKernelRow(V2_FIXTURE_ID, '設定不對');
+  it('那一列沒掛好：掉在葉子交回的那一步、帶原因；下一次交回掛好了才翻回來', async () => {
+    const { sink, load } = fixture();
+    sink.outcomes = new Map([
+      [V2_FIXTURE_ID, { kind: 'dropped', stage: 'requires', message: '缺服務 greeter' }],
+    ]);
     const failed = await load();
-    expect(failed.dropped[0]?.message).toBe('設定不對');
-    root.tree.markKernelRow(V2_FIXTURE_ID, 0, true);
+    expect(failed.dropped[0]).toMatchObject({ stage: 'requires', message: '缺服務 greeter' });
+    expect(failed.plugins[0]?.disabled).toBe(true);
+    sink.outcomes = new Map([[V2_FIXTURE_ID, { kind: 'active' }]]);
     expect((await load()).dropped).toEqual([]);
-  }, 60000);
-
-  it('先掛後卸：舊 key 收掉時新 key 還起著，那一列仍是起來的', async () => {
-    const { root, load } = fixture();
-    await load();
-    root.tree.adoptKernelTool(V2_FIXTURE_ID, createShoutTool('！'));
-    root.tree.markKernelRow(V2_FIXTURE_ID, 0, true);
-    root.tree.markKernelRow(V2_FIXTURE_ID, 1, true);
-    root.tree.markKernelRow(V2_FIXTURE_ID, 0, false);
-    const result = await load();
-    expect(result.dropped).toEqual([]);
-    expect(result.plugins[0]?.disabled).not.toBe(true);
-    expect(root.tree.kernelTools(V2_FIXTURE_ID)).toEqual([V2_FIXTURE_TOOL]);
-  }, 60000);
-
-  it('收掉：工具撤回、標記翻回，下一次推樹那一列又停著', async () => {
-    const { root, load } = fixture();
-    await load();
-    const release = root.tree.adoptKernelTool(V2_FIXTURE_ID, createShoutTool('！'));
-    root.tree.markKernelRow(V2_FIXTURE_ID, 0, true);
-    await load();
-    release();
-    root.tree.markKernelRow(V2_FIXTURE_ID, 0, false);
-    const result = await load();
-    expect(root.tree.kernelTools(V2_FIXTURE_ID)).toEqual([]);
-    expect(result.plugins[0]?.disabled).toBe(true);
   }, 60000);
 
   it('同名的工具已經有人登記就拋，不蓋掉', async () => {
