@@ -30,6 +30,8 @@ import { READ_LIMIT } from './read-continuation.js';
 export interface MountedDescriptionMiddleware {
   readonly readContinuation: boolean;
   readonly searchDescriptions: boolean;
+  /** `/large_tool_results/` 那一格是記憶體（沒有工具結果暫存），`grep` 說明要點名它也是字面比對。只在搜尋說明掛著時看得到。 */
+  readonly literalToolResults?: boolean;
 }
 
 /** `createFilesystemMiddleware` 的 `customToolDescriptions` 形狀。 */
@@ -64,9 +66,15 @@ const GLOB =
   'Find files (not directories) by path pattern, including hidden and ignored files, in modification-time order ' +
   '(oldest first); skips symlinked directories. Use grep to search contents.';
 
-const GREP =
-  'Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. ' +
-  'Use glob for file names, read_file for a file you already know.';
+function grepDescription(literalToolResults: boolean): string {
+  const literal = literalToolResults
+    ? '`/conversation_history/` and `/large_tool_results/`'
+    : '`/conversation_history/`';
+  return (
+    `Search file contents with a ripgrep regular expression (literal under ${literal}); skips symlinked directories. ` +
+    'Use glob for file names, read_file for a file you already know.'
+  );
+}
 
 function readFileDescription(readLimit: number): string {
   return (
@@ -118,6 +126,9 @@ export function filesystemToolDescriptions(
     ...(readFile && {
       read_file: replace('read_file', readFileDescription(options?.readLimit ?? READ_LIMIT)),
     }),
-    ...(search && { grep: replace('grep', GREP), glob: replace('glob', GLOB) }),
+    ...(search && {
+      grep: replace('grep', grepDescription(mounted.literalToolResults === true)),
+      glob: replace('glob', GLOB),
+    }),
   };
 }

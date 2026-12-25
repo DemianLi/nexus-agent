@@ -83,6 +83,15 @@ describe('filesystemToolDescriptions', () => {
     expect(grep).not.toMatch(/LITERAL|NOT regex|large_tool_results/);
   });
 
+  it('沒有工具結果暫存時，grep 的例外多點名 large_tool_results（#1916）', () => {
+    const grep = filesystemToolDescriptions({
+      readContinuation: true,
+      searchDescriptions: true,
+      literalToolResults: true,
+    }).grep;
+    expect(grep).toContain('(literal under `/conversation_history/` and `/large_tool_results/`)');
+  });
+
   it('基座第一句改了就拋', async () => {
     vi.resetModules();
     vi.doMock('deepagents', async (original) => ({

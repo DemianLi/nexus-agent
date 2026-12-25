@@ -937,7 +937,11 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
       ...searchOverflowFor(registry, stashRoute, options),
       ...fileToolsFor(registry),
       // 搜尋工具的說明（`grep` 正規式、`glob` 比基名）只在 default 真的是工作區 backend 時講；記憶體的 StateBackend 是字面比對。
-      ...(options.backend instanceof ContainedFilesystemBackend && { workspaceSearch: true }),
+      // 沒有工具結果暫存時那一格路由是記憶體（`withToolResultStash`），`grep` 在它底下是字面比對，說明要點名。
+      ...(options.backend instanceof ContainedFilesystemBackend && {
+        workspaceSearch: true,
+        ...(stashRoute === undefined && { toolResultsSearchedLiterally: true }),
+      }),
       toolOrder: options.toolOrder,
       baseToolNames: options.baseToolNames ?? BASE_TOOL_NAMES,
       ...(options.subagentToolFilter !== undefined && {
