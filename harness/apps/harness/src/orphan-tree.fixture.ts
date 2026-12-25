@@ -37,9 +37,13 @@ function processes(): Process[] {
   });
 }
 
-/** `known` 併入目前看得到的子孫：父行程死後子行程改掛別處，所以要邊輪詢邊累積。 */
-function descendants(known: Set<number>): Process[] {
+/**
+ * `known` 併入目前看得到的子孫：父行程死後子行程改掛別處，所以要邊輪詢邊累積。
+ * 引數裡帶這一輪暫存目錄的也算：父行程一起好它就結束的那種，輪詢不一定趕得上。
+ */
+function descendants(known: Set<number>, scratch: string): Process[] {
   const all = processes();
+  for (const { pid, args } of all) if (args.includes(scratch)) known.add(pid);
   for (let grown = true; grown;) {
     grown = false;
     for (const { pid, ppid } of all) {
@@ -84,7 +88,7 @@ export async function survivorsAfterKillingVitest(run: OrphanRun): Promise<strin
   try {
     const deadline = Date.now() + 90_000;
     for (;;) {
-      const tree = descendants(known).filter(({ pid }) => pid !== main.pid);
+      const tree = descendants(known, scratch).filter(({ pid }) => pid !== main.pid);
       if (run.ready(tree, filesUnder(scratch))) break;
       if (main.exitCode !== null || Date.now() > deadline) {
         throw new Error(`沒跑到要殺的那一刻：\n${output}`);
@@ -95,15 +99,16 @@ export async function survivorsAfterKillingVitest(run: OrphanRun): Promise<strin
     known.delete(main.pid!);
     // 主行程的直接子行程已經收進 `known`，之後只從它們往下找。
     const gone = Date.now() + 10_000;
-    let alive = descendants(known);
+    let alive = descendants(known, scratch);
     while (alive.length > 0 && Date.now() < gone) {
       await sleep(200);
-      alive = descendants(known);
+      alive = descendants(known, scratch);
     }
     return alive.map(({ pid, args }) => `${String(pid)} ${args}`);
   } finally {
     if (main.exitCode === null && main.signalCode === null) main.kill('SIGKILL');
-    for (const { pid } of descendants(known)) if (pid !== main.pid) signalPid(pid, 'SIGKILL');
+    for (const { pid } of descendants(known, scratch))
+      if (pid !== main.pid) signalPid(pid, 'SIGKILL');
     rmSync(scratch, { recursive: true, force: true });
   }
 }

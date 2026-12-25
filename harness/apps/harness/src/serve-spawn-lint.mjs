@@ -12,8 +12,13 @@
  * - 起行程函式：`require('child_process')`；`await import(…)` 直接解構（`const { spawn } = await import(…)`）或
  *   `.then()`；經參數傳進來或自己包一層的 helper；放進物件或陣列再取出；`call`、`apply`、`bind`；`cp[name]` 這種
  *   名字是變數的；別名的 `promisify`；別的套件（`execa`、`cross-spawn`）與 `new Worker`。
+ * - 取得函式的其他寫法：包一層型別或運算式再呼叫或存起來（`(spawn as any)(…)`、`spawn!(…)`、`const run = spawn as …`、
+ *   `(0, spawn)(…)`、三元或 `??` 選出來的）；解構帶預設值、字串鍵或事後指派（`const { spawn = x } = cp`、
+ *   `const { 'spawn': run } = cp`、`({ spawn } = cp)`）；`import { default as cp }`、`cp.default.spawn`、
+ *   `process.getBuiltinModule`。
  * - 入口：別的檔匯入的常數；函式的參數或回傳值；環境變數、讀檔得來的；事後寫進元素或屬性（`a[0] = …`、`o.entry = …`）；
  *   迴圈或解構出來的變數；檔名本身是拼出來的（`'ser' + 've.js'`、`` `lib/${name}.js` ``、`join(dir, name)`）。
+ *   命令字串裡用反引號包住的入口。
  * - 寫在字串裡的子行程腳本（`-e` 的程式碼裡再起 serve）。
  */
 
