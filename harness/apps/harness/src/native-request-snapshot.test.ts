@@ -8,7 +8,7 @@
  * 反向：預先算之後 callback 看到的參數變了（模型被問供應商層參數，第二次起多一格 `top_p`、或多一顆工具），這次請求不送，端點收到 0 個請求，
  * 錯誤只帶欄位名與摘要，不印系統提示全文。
  *
- * **零憑證、零外部連線**：本檔的 `fetch` 打到 `127.0.0.1` 以外就不送出，那條測試紅在收尾並列出網址。
+ * **零憑證、零外部連線**。
  */
 
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -35,7 +35,6 @@ import { testPlanModePlugin } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { fakeEndpoint } from './log-derived-history.fixture.js';
 
-/** 這條測試想送到本機以外的網址。 */
 let outbound: string[] = [];
 
 beforeEach(() => {
