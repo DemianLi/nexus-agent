@@ -13,6 +13,9 @@
  * **都在 `idle`、沒有一顆在問人**照理不會發生：`idle` 等的是要人答了才會動的事，沒人在問就永遠不會動。它判成錯誤，這次 run 以那個錯
  * 失敗，不靜靜掛著。
  *
+ * **收回以服務說的為準，不看工具拋了什麼**：工具用一般的 try/catch 把拒絕接住，改成正常回傳或拋別的錯，圍堵仍以
+ * {@link humanInputWithdrawn} 認出這次執行已經收回，照原樣往外拋處理。
+ *
  * @module
  */
 
@@ -27,8 +30,8 @@ export interface HumanInput {
    * 問人，等答覆。
    * @param value - 問題的酬載，原樣交給 `input.requested`，同 `interrupt(value)` 的參數。
    * @returns 人的答覆，同 `interrupt()` 的回傳值。
-   * @throws {HumanInputWithdrawn} 還沒答就被收回（停止、收線）；收回之後再問也當場拒絕。要原樣往外拋，不要接住：接住了正常回傳，
-   *   這顆呼叫就算完成，寫入照套。
+   * @throws {HumanInputWithdrawn} 還沒答就被收回（停止、收線）；收回之後再問也當場拒絕。要原樣往外拋，不要接住：接住了也一樣，
+   *   本體回來時（正常回傳或拋別的錯）不記結果、跟著要注入的訊息不補、寫入不套。接住之後本體自己還做的事擋不住。
    * @throws {DOMException} 同一批有一顆失敗、這一批因此中止時，以中止的原因（`AbortError`）拒絕；之後再問也是，收回或這顆收完之後
    *   則改以 {@link HumanInputWithdrawn}。
    */
@@ -117,6 +120,18 @@ export function waitedSince(config: unknown): () => number {
   return () => clock.waitedMs - from;
 }
 
+/** 服務物件上放「這次執行收回了沒」的鍵。 */
+export const WITHDRAWN = Symbol('nexus.humanInput.withdrawn');
+
+/**
+ * @param config - 節點或工具拿到的 config。
+ * @returns 那顆呼叫所屬的那一次執行已經收回（含判成卡死）就是 `true`；讀不到服務或服務沒帶是 `false`。只有那顆呼叫自己收完不算。
+ */
+export function humanInputWithdrawn(config: unknown): boolean {
+  const service = humanInputOf(config) as { readonly [WITHDRAWN]?: boolean } | undefined;
+  return service?.[WITHDRAWN] === true;
+}
+
 function isHumanInput(value: unknown): value is HumanInput {
   return (
     typeof value === 'object' &&
@@ -129,7 +144,7 @@ function isHumanInput(value: unknown): value is HumanInput {
 
 /**
  * 還沒答就被收回（含判成卡死）、或那顆呼叫已經收完：{@link HumanInput.ask}、{@link HumanInput.idle} 以它拒絕。是 `GraphInterrupt`，所以閘門、圍堵、屏障都當成控制流往外拋，不記
- * `tool/result`。native 的 `#toolStep` 在收回那一刻套 root 那一步已收完的寫入；沒收完的，以及前景子代理那一層的，丟掉。日誌與對話
+ * `tool/result`。工具接住它、沒往外拋時，圍堵在本體回來那一刻替它拋（{@link humanInputWithdrawn}）。native 的 `#toolStep` 在收回那一刻套 root 那一步已收完的寫入；沒收完的，以及前景子代理那一層的，丟掉。日誌與對話
  * 由收回那一側寫：停止時是 `harness/apps/harness` 的 pump 的 `#withdraw`，判成卡死時是 pump 的 `#closeUnansweredCalls`；收線（`close()`）
  * 兩樣都不寫。
  */
