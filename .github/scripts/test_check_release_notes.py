@@ -5,12 +5,14 @@ from __future__ import annotations
 import contextlib
 import io
 import re
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 from check_release_notes import ROOT, collect_violations, main, previous_tag, release_tags
-from testsupport import write
+from testsupport import commit, git, write
 
 REPO = 'https://github.com/DemianLi/nexus-agent'
 TAGS = {'v0.6.4', 'v0.6.5'}
@@ -221,10 +223,29 @@ class Repo(unittest.TestCase):
         self.assertEqual(len(blocks), 1)
         self.assertEqual(run({'docs/release-notes/v0.7.0.md': blocks[0], **GUIDE}), [])
 
+    def test_release_tags_lists_v_tags_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            git(root, 'init', '-q')
+            commit(root, {'a': 'x'})
+            self.assertEqual(release_tags(root), set())
+            git(root, 'tag', 'v0.1.0')
+            git(root, 'tag', 'nightly')
+            self.assertEqual(release_tags(root), {'v0.1.0'})
+
     def test_exit_codes(self) -> None:
-        with contextlib.redirect_stdout(io.StringIO()):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(main([]), 0)
             self.assertEqual(main(['v999.0.0']), 1)
             self.assertEqual(main(['a', 'b']), 2)
+        self.assertIn('沒有 docs/release-notes/v999.0.0.md', out.getvalue())
+
+    def test_script_exit_code(self) -> None:
+        # release.yml 靠行程的結束碼擋下發版。
+        script = str(ROOT / '.github/scripts/check_release_notes.py')
+        done = subprocess.run([sys.executable, script, 'v999.0.0'], capture_output=True, check=False)
+        self.assertEqual(done.returncode, 1)
 
 
 if __name__ == '__main__':
