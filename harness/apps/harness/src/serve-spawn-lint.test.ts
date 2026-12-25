@@ -68,6 +68,12 @@ describe('紅：直接起 serve', () => {
        const run = promisify(execFile);
        run('node', ['lib/serve.js']);`,
     ],
+    [
+      '引數接在自己後面',
+      `${SPAWN}let args = [];\nargs = [...args, 'lib/serve.js'];\nspawn('node', args);`,
+    ],
+    ['索引是變數', `${SPAWN}const entry = 'lib/serve.js';\nspawn('node', [table[entry]]);`],
+    ['計算出來的物件鍵', `${SPAWN}const entry = 'lib/serve.js';\nspawn('node', { [entry]: 1 });`],
   ])('%s', (_name, code) => {
     expect(messages(code)).toEqual([expect.objectContaining({ ruleId: RULE })]);
   });
@@ -110,6 +116,27 @@ describe('放行', () => {
     [
       '別的物件的方法',
       `${SPAWN}import * as pool from './pool.js';\npool.spawn('lib/serve.js');\n/x/.exec('lib/serve.js');`,
+    ],
+    ['沒有初值的同名變數', "let run;\nrun('node', ['lib/serve.js']);"],
+    ['promisify 包的不是起行程函式', "const run = promisify(readFile);\nrun('lib/serve.js');"],
+    ['別的函式包著起行程函式', `${SPAWN}const run = memo(spawn);\nrun('node', ['lib/serve.js']);`],
+    [
+      'child_process 裡不起行程的匯入',
+      "import { other } from 'node:child_process';\nother('lib/serve.js');",
+    ],
+    [
+      'child_process 上不起行程的方法',
+      "import * as cp from 'node:child_process';\ncp.other('lib/serve.js');",
+    ],
+    ['本地物件的 spawn', "const pool = { spawn() {} };\npool.spawn('lib/serve.js');"],
+    ['沒宣告的物件', "host.spawn('node', ['lib/serve.js']);"],
+    [
+      '引數陣列上的其他方法',
+      `${SPAWN}const args = [];\nargs.includes('lib/serve.js');\nspawn('node', args);`,
+    ],
+    [
+      'push 只是被當值傳出去',
+      `${SPAWN}const args = [];\nlog(args.push, 'lib/serve.js');\nspawn('node', args);`,
     ],
   ])('%s', (_name, code) => {
     expect(messages(code)).toEqual([]);

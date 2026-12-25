@@ -44,22 +44,19 @@ function isSpawner(node, scope) {
   if (node.type === 'MemberExpression') {
     const { object, property } = node;
     return (
-      object.type === 'Identifier' &&
       SPAWNERS.has(property.name) &&
       variableOf(scope, object.name)?.defs.some(
         (def) => def.type === 'ImportBinding' && CHILD_PROCESS.has(def.parent.source.value),
       ) === true
     );
   }
-  if (node.type !== 'Identifier') return false;
   return (variableOf(scope, node.name)?.defs ?? []).some((def) => {
     if (def.type === 'ImportBinding') {
       return CHILD_PROCESS.has(def.parent.source.value) && SPAWNERS.has(def.node.imported?.name);
     }
     const init = def.node.init;
     return (
-      init?.type === 'CallExpression' &&
-      init.callee.name === 'promisify' &&
+      init?.callee?.name === 'promisify' &&
       init.arguments.some((argument) => isSpawner(argument, scope))
     );
   });
@@ -73,7 +70,7 @@ function stringsIn(sourceCode, roots) {
     if (node === null || node === undefined || seen.has(node)) return;
     seen.add(node);
     if (node.type === 'Literal') {
-      if (typeof node.value === 'string') found.push(node.value);
+      found.push(node.value);
       return;
     }
     if (node.type === 'TemplateElement') {
@@ -88,8 +85,7 @@ function stringsIn(sourceCode, roots) {
         // `args.push(…)`、`args.unshift(…)` 塞進去的也算。
         const call = identifier.parent?.parent;
         if (
-          call?.type === 'CallExpression' &&
-          call.callee === identifier.parent &&
+          call?.callee === identifier.parent &&
           ['push', 'unshift'].includes(identifier.parent.property?.name)
         ) {
           call.arguments.forEach(visit);
@@ -99,7 +95,7 @@ function stringsIn(sourceCode, roots) {
     }
     for (const key of sourceCode.visitorKeys[node.type] ?? []) {
       // `a.b` 的 `b`、物件的鍵是名字，不是變數。
-      if (key === 'property' && node.type === 'MemberExpression' && !node.computed) continue;
+      if (key === 'property' && !node.computed) continue;
       if (key === 'key' && !node.computed) continue;
       [node[key]].flat().forEach(visit);
     }

@@ -14,6 +14,7 @@ import { startEmbedServeFrom } from './eval/embed-serve.js';
 import { startMeasuredServeFrom } from './measure/ws-deflate.js';
 import { listening, useFakes } from './serve-leash.fixture.js';
 import { startPerThreadFrom } from './serve-under-test.fixture.js';
+import { ownExitCode } from './serve-exit-probe.fixture.js';
 import { signalServe, spawnServe, stopServe } from './spawn-serve.js';
 
 const fakes = useFakes();
@@ -262,6 +263,14 @@ describe('spawnServe：呼叫端不在了', () => {
     },
     TEST_MS,
   );
+});
+
+describe('ownExitCode', () => {
+  it('serve 自己結束印了碼就讀得到，沒印（被訊號殺掉）是 undefined', () => {
+    expect(ownExitCode('log\nSERVE-EXIT:130\n')).toBe(130);
+    expect(ownExitCode('log\nSERVE-EXIT:\n')).toBeUndefined();
+    expect(ownExitCode('')).toBeUndefined();
+  });
 });
 
 describe('signalServe', () => {

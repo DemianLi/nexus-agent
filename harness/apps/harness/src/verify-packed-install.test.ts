@@ -20,7 +20,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   bundledRgProblems,
@@ -42,6 +42,7 @@ import {
   stampProblems,
   supervisorProblems,
   versionProblems,
+  signalGroup,
 } from '../../../scripts/release/verify-packed-install.js';
 import {
   spawnerProbeProblems,
@@ -478,6 +479,17 @@ describe('步驟 6：serve', () => {
     expect(shutdownProblems(0, '')).toEqual([]);
     expect(shutdownProblems(1, 'x')).toHaveLength(1);
     expect(shutdownProblems(null, 'x')).toHaveLength(1);
+  });
+});
+
+describe('signalGroup', () => {
+  it('沒有 pid 就不送；有就送給整個群組', () => {
+    const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+    signalGroup(undefined, 'SIGKILL');
+    expect(kill).not.toHaveBeenCalled();
+    signalGroup(4242, 'SIGKILL');
+    expect(kill).toHaveBeenCalledWith(-4242, 'SIGKILL');
+    kill.mockRestore();
   });
 });
 
