@@ -685,10 +685,16 @@ describe('分叉：只算切點之後自己的（#1957）', () => {
   });
 
   it('切點照 `seq` 比：前面有認不得的事件，位置跟 `seq` 對不上也不漏算自己的', () => {
-    const result = forked([['future/thing', {}], ...source, INHERIT, ...segment('f', 2, 2)]);
+    const result = forked([
+      // 四顆認不得的：照陣列位置切會吃掉自己的前幾顆。
+      ...Array.from({ length: 4 }, (): Entry => ['future/thing', {}]),
+      ...source,
+      INHERIT,
+      ...segment('f', 2, 2),
+    ]);
     expect(numbers(result)).toMatchObject({ steps: 1, toolCalls: 2, aborted: 1 });
     // 認不得的照算整份：前綴也在這個檔裡。
-    expect(result.unknownEvents).toBe(1);
+    expect(result.unknownEvents).toBe(4);
   });
 
   it('分叉再分叉：只算最後一次分叉之後的', () => {
