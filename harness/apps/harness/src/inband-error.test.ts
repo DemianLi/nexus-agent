@@ -99,16 +99,22 @@ describe('字樣偵測', () => {
     'context window exceeded',
     'prompt is too long for this model',
     'The input exceeds the model context window',
+    "The input (140057 tokens) is longer than the model's context length (131072 tokens).",
   ])('超窗：%s', (detail) => {
     expect(isContextWindowExceededDetail(detail)).toBe(true);
   });
 
-  it.each(['rate limit reached', 'invalid max_tokens value', 'the context was loaded', ''])(
-    '不是超窗：%s',
-    (detail) => {
-      expect(isContextWindowExceededDetail(detail)).toBe(false);
-    },
-  );
+  it.each([
+    'rate limit reached',
+    'invalid max_tokens value',
+    'the context was loaded',
+    '',
+    'max_completion_tokens is too large: 200000.This model supports at most 131072 completion tokens.',
+    'The input name is longer than 64 characters.',
+    'The input value is longer than allowed in this context.',
+  ])('不是超窗：%s', (detail) => {
+    expect(isContextWindowExceededDetail(detail)).toBe(false);
+  });
 
   it.each([
     'insufficient_quota',
