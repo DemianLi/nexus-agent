@@ -796,6 +796,25 @@ describe('tools/execute 交回 `fresh: true` 的 `message` 結果：新造一則
   });
 });
 
+describe('本體回 `Command`、監聽者交回 `message` 結果：`blocks` 不認參照（#2604，現況）', () => {
+  it("`{ ...result, kind: 'message', content }` 帶著視圖的 `blocks`：落地照 `blocks` 給陣列，換的 `content` 不採用", async () => {
+    const bus = new EventBus();
+    bus.on('tools/execute', async (_exec, next) => {
+      const result = await next();
+      return { ...result, kind: 'message', content: '外側改的' } as PipelineResult;
+    });
+    const wrap = wrapperOf(createToolExecuteMiddleware(bus));
+    const command = new Command({
+      update: {
+        messages: [new ToolMessage({ content: '原本', tool_call_id: 'call-1', name: 'probe' })],
+      },
+    });
+    const message = (await wrap(requestFor(), async () => command)) as ToolMessage;
+    expect(ToolMessage.isInstance(message)).toBe(true);
+    expect(message.content).toEqual([{ type: 'text', text: '原本' }]);
+  });
+});
+
 describe('core 監聽者造的文字結果（`freshTextResult`）：`blocks` 認參照', () => {
   /** 內層 core 監聽者把結果換成新造的一則文字，外側那位插件監聽者照 `reshape` 交回。本體回字串內容的 `ToolMessage`。 */
   async function run(
