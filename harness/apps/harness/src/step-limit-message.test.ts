@@ -16,6 +16,7 @@ import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import { BackgroundSubagentHost, type BackgroundSettlement } from './background-subagents.js';
+import { fakeBackgroundAgent } from './fake-agent.fixture.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, until } from './fixtures.js';
 import { classifyTurnFailure, failureOriginalText, turnFailureOf } from './live-model.js';
@@ -226,5 +227,37 @@ describe('步數上限的認法', () => {
       expect(failure.message).toBe('Recursion limit of 100 reached');
       expect(failureOriginalText(failure, error)).toBeUndefined();
     }
+  });
+});
+
+describe('別的失敗碼、鏈上又有步數碼', () => {
+  const throttled = (): Error => {
+    const limit = Object.assign(new Error('Recursion limit of 100 reached'), {
+      lc_error_code: 'GRAPH_RECURSION_LIMIT',
+    });
+    return Object.assign(new Error('429 slow down', { cause: limit }), { status: 429 });
+  };
+
+  it('照原本的失敗講，不寫伺服器日誌', () => {
+    const error = throttled();
+    const failure = turnFailureOf(error);
+    expect(failure.error.code).toBe('RATE_LIMIT');
+    expect(failure.message).toBe('429 slow down');
+    expect(failureOriginalText(failure, error)).toBeUndefined();
+  });
+
+  it('背景子代理的結算摘要照舊說失敗，不說步數用完', async () => {
+    const settled: BackgroundSettlement[] = [];
+    const host = new BackgroundSubagentHost({
+      sessions: new SessionRegistry('root-1'),
+      compile: () => fakeBackgroundAgent({ streamEvents: () => Promise.reject(throttled()) }),
+      onSettled: (settlement) => settled.push(settlement),
+    });
+    const run = host.start({ subagent: 'worker', text: '一' });
+    expect(await run.outcome).toEqual({ ok: false, error: '429 slow down' });
+    await host.idle();
+    expect(settled.map(({ summary }) => summary)).toEqual([
+      `Background subagent ${run.runId} failed before it finished.`,
+    ]);
   });
 });

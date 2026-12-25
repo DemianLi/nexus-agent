@@ -1738,10 +1738,14 @@ const STEP_LIMIT_MESSAGE =
   '步數用完了，還沒整理出回答就停了下來。查詢結果可能不完整，不能當成結論；可以接著問，或把範圍縮小再試。';
 
 /**
- * 這一輪是不是撞到步數上限停下來的：認 `cause` 鏈上任何一環的 `lc_error_code`（兩種 agent loop 各一個），不比對訊息。
- * 鏈展到 100 層：`MiddlewareError` 一層一環，收尾的 `AggregateError` 又包在它們外面。
+ * 這一輪是不是撞到步數上限停下來的：分不出別的失敗碼，而且 `cause` 鏈上任何一環帶步數上限的 `lc_error_code`
+ * （兩種 agent loop 各一個），不比對訊息。鏈展到 100 層：`MiddlewareError` 一層一環，收尾的 `AggregateError` 又包在它們外面。
+ *
+ * @param code - {@link classifyTurnFailure} 分出來的碼。
+ * @param error - 拋出來的東西。
  */
-export function isStepLimitFailure(error: unknown): boolean {
+export function isStepLimitFailure(code: string, error: unknown): boolean {
+  if (code !== 'UNKNOWN') return false;
   for (const link of causeLinks(error, 100)) {
     const code = readField(link, 'lc_error_code');
     if (code === 'GRAPH_RECURSION_LIMIT' || code === AGENT_STEP_LIMIT_CODE) return true;
@@ -1759,7 +1763,7 @@ export function isStepLimitFailure(error: unknown): boolean {
 export function fixedFailureMessage(code: string, error: unknown): string | undefined {
   if (code === STORAGE_FULL_CODE) return STORAGE_FULL_MESSAGE;
   if (code === AUTH_FAILURE_CODE) return AUTH_FAILURE_MESSAGE;
-  return code === 'UNKNOWN' && isStepLimitFailure(error) ? STEP_LIMIT_MESSAGE : undefined;
+  return isStepLimitFailure(code, error) ? STEP_LIMIT_MESSAGE : undefined;
 }
 
 /**
@@ -1975,7 +1979,7 @@ const UNRENDERABLE_VALUE = '<unrenderable value>';
  */
 export function turnFailureOf(error: unknown): { message: string; error: LlmFailure } {
   const failure = classifyTurnFailure(error);
-  if (failure.code !== 'UNKNOWN' || isStepLimitFailure(error))
+  if (failure.code !== 'UNKNOWN' || isStepLimitFailure(failure.code, error))
     return { message: failure.message, error: failure };
   // `errorChain` 整句塌掉（`<unrenderable value>`）時退回 `classifyTurnFailure` 那句（`thrownMessage`，壞到底是固定字）。
   const message = guarded(() => {

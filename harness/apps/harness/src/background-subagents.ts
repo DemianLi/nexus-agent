@@ -1566,8 +1566,8 @@ export class BackgroundSubagentHost {
       outcome = { ok: true };
     } catch (error) {
       stop = 'error';
-      stepLimited = isStepLimitFailure(error);
       const failure = turnFailureOf(error);
+      stepLimited = isStepLimitFailure(failure.error.code, error);
       const { message } = failure;
       // 固定句蓋掉了原文，原文只留在伺服器日誌。
       const original = failureOriginalText(failure, error);
