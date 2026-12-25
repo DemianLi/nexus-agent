@@ -16,7 +16,7 @@ import { createMemoryPlugin } from '@nexus/plugin-memory';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { entryApprovalChannel } from './assembly-host.js';
-import { compositionRoots } from './composition-root.testkit.js';
+import { COMPOSITION_CLOSE_HOOK_MS, compositionRoots } from './composition-root.testkit.js';
 import type { NexusAssembly } from './cordis-root.js';
 import { withScriptedModel } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
@@ -34,7 +34,7 @@ const roots = compositionRoots();
 
 afterEach(async () => {
   await roots.close();
-});
+}, COMPOSITION_CLOSE_HOOK_MS);
 
 function scratch(): string {
   return temps.tempDir('nexus-injection-deferral-', { mode: 0o700 });
