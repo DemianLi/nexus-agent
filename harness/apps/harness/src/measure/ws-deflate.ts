@@ -18,8 +18,8 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { createDeflateRaw, constants as zlibConstants } from 'node:zlib';
 
-import { WIRE_MUX_PATH, createMuxFetch, createWireClient } from '@nexus/wire';
-import type { MuxSocket, WireClient } from '@nexus/wire';
+import { WIRE_MUX_PATH, createMuxFetch, createWireClient, encodeSseFrame } from '@nexus/wire';
+import type { Event, MuxServerMessage, MuxSocket, WireClient } from '@nexus/wire';
 import WebSocket from 'ws';
 
 import { loginToServe } from '../fixtures.js';
@@ -338,6 +338,19 @@ export interface DeflateVariant {
   readonly skipDeflateAndDictionaryBelowBytes: number;
 }
 
+/** server 到瀏覽器方向（不帶 mask）的 WebSocket 標頭。 */
+function webSocketHeaderBytes(length: number): number {
+  return length < 126 ? 2 : length < 65_536 ? 4 : 10;
+}
+
+/** 不壓縮時一串訊息上線的位元組，含 WebSocket 標頭。 */
+export function plainWireBytes(raws: readonly string[]): number {
+  return raws.reduce((total, raw) => {
+    const bytes = Buffer.byteLength(raw);
+    return total + bytes + webSocketHeaderBytes(bytes);
+  }, 0);
+}
+
 /** 同一串訊息照 permessage-deflate（保留字典、每顆 `Z_SYNC_FLUSH`、去掉尾端 4 byte）壓出來的位元組，含 WebSocket 標頭。 */
 export async function simulateDeflate(
   raws: readonly string[],
@@ -352,20 +365,197 @@ export async function simulateDeflate(
   deflate.on('data', (chunk: Buffer) => {
     produced += chunk.length;
   });
-  const header = (length: number): number => (length < 126 ? 2 : length < 65_536 ? 4 : 10);
   let total = 0;
   for (const raw of raws) {
     const bytes = Buffer.byteLength(raw);
     if (bytes < variant.skipDeflateAndDictionaryBelowBytes) {
-      total += bytes + header(bytes);
+      total += bytes + webSocketHeaderBytes(bytes);
       continue;
     }
     const before = produced;
     deflate.write(raw);
     await new Promise<void>((resolve) => deflate.flush(zlibConstants.Z_SYNC_FLUSH, resolve));
     const compressed = produced - before - 4;
-    total += compressed + header(compressed);
+    total += compressed + webSocketHeaderBytes(compressed);
   }
   deflate.close();
   return total;
+}
+
+/** 一顆下行訊息裡的事件；不是事件（`head`、`end`、心跳註解）回 `undefined`。一段 `data` 要剛好一顆完整的 SSE frame。 */
+function eventOf(raw: string): { readonly id: string; readonly event: Event } | undefined {
+  const message = JSON.parse(raw) as MuxServerMessage;
+  if (message.t !== 'data') return undefined;
+  const lines = message.text.split('\n');
+  const data = lines.find((line) => line.startsWith('data: '));
+  if (data === undefined) return undefined;
+  const event = JSON.parse(data.slice('data: '.length)) as Event;
+  if (encodeSseFrame(event) !== message.text) {
+    throw new Error(`一段 data 不是剛好一顆 frame：${raw}`);
+  }
+  return { id: message.id, event };
+}
+
+/** 事件的 `params.timestamp`；有幾種事件沒帶，當成不催前一窗。 */
+function timeOf(event: Event): number {
+  return (event.params as { timestamp?: number }).timestamp ?? Number.POSITIVE_INFINITY;
+}
+
+/** 字串放進 JSON 字串裡之後佔的位元組（mux 把整顆 SSE frame 當字串裝）。 */
+function escapedBytes(text: string): number {
+  return Buffer.byteLength(JSON.stringify(text).slice(1, -1));
+}
+
+export const TEXT_FIELD = '文字本身';
+export const OTHER_FRAMES = '文字增量以外的訊息（整顆）';
+
+export interface Composition {
+  /** 欄位名到位元組；加起來等於 {@link plainWireBytes}。 */
+  readonly fields: Readonly<Record<string, number>>;
+  readonly messages: number;
+  /** 正文與推理增量的顆數。 */
+  readonly deltas: number;
+}
+
+interface TextDelta {
+  readonly run_id: string;
+  readonly delta: { readonly type: string; readonly text?: string; readonly reasoning?: string };
+}
+
+function textDeltaOf(event: Event): TextDelta | undefined {
+  const data = event.params.data as { event?: unknown } & TextDelta;
+  if (event.method !== 'messages' || data?.event !== 'content-block-delta') return undefined;
+  return data.delta.type === 'text-delta' || data.delta.type === 'reasoning-delta'
+    ? data
+    : undefined;
+}
+
+/**
+ * 文字增量那幾顆逐欄位拆開：鍵、冒號、值記在那個欄位，逗號與外層括號另記。位元組都是上線的樣子（含 mux 的字串跳脫）。
+ */
+export function composeEnvelope(raws: readonly string[]): Composition {
+  const fields: Record<string, number> = {};
+  const add = (field: string, bytes: number): void => {
+    fields[field] = (fields[field] ?? 0) + bytes;
+  };
+  let deltas = 0;
+  for (const raw of raws) {
+    const bytes = Buffer.byteLength(raw);
+    const found = eventOf(raw);
+    if (found === undefined || textDeltaOf(found.event) === undefined) {
+      add(OTHER_FRAMES, bytes + webSocketHeaderBytes(bytes));
+      continue;
+    }
+    deltas += 1;
+    add('WebSocket 標頭', webSocketHeaderBytes(bytes));
+    const frame = encodeSseFrame(found.event);
+    add('mux 外殼（t、串流 id、text 鍵）', bytes - escapedBytes(frame));
+    for (const line of frame.slice(0, -2).split('\n')) {
+      if (line.startsWith('id: ')) add('SSE `id:` 行', escapedBytes(`${line}\n`));
+      else if (line.startsWith('event: ')) add('SSE `event:` 行', escapedBytes(`${line}\n`));
+    }
+    add('SSE `data: ` 前綴與空行', escapedBytes('data: \n\n'));
+    const punct = (text: string): void => add('JSON 逗號與括號', escapedBytes(text));
+    const walk = (value: object, path: string): void => {
+      punct('{');
+      Object.entries(value).forEach(([key, child], index) => {
+        if (index > 0) punct(',');
+        const name = `${path}${key}`;
+        const head = `${JSON.stringify(key)}:`;
+        if (name === 'params' || name === 'params.data') {
+          add(`\`${name}\` 鍵`, escapedBytes(head));
+          walk(child as object, `${name}.`);
+        } else if (name === 'params.data.delta') {
+          const json = JSON.stringify(child);
+          const delta = child as TextDelta['delta'];
+          const text = JSON.stringify(delta.text ?? delta.reasoning).slice(1, -1);
+          add(TEXT_FIELD, escapedBytes(text));
+          add('`params.data.delta` 外殼', escapedBytes(head + json) - escapedBytes(text));
+        } else {
+          add(`\`${name}\``, escapedBytes(head + JSON.stringify(child)));
+        }
+      });
+      punct('}');
+    };
+    walk(found.event, '');
+  }
+  return { fields, messages: raws.length, deltas };
+}
+
+export interface Slimming {
+  readonly dropIdLine?: boolean;
+  readonly dropEventId?: boolean;
+  readonly dropEventLine?: boolean;
+  /** 增量合併的時間窗；0 是不合併。 */
+  readonly windowMs?: number;
+}
+
+export interface Slimmed {
+  readonly raws: string[];
+  /**
+   * 每顆原本的增量因合併多等的毫秒，**推算值**：窗從第一顆的 `params.timestamp` 起算，窗到了送出；
+   * 窗到之前來了不能併的事件就跟著它提早送出。計時器的誤差不算。
+   */
+  readonly addedDelaysMs: number[];
+}
+
+/** 把錄到的下行照段 2 的做法重編。什麼都不開時，輸出跟輸入逐位元組相同。 */
+export function slimFrames(raws: readonly string[], slimming: Slimming): Slimmed {
+  const { dropIdLine, dropEventId, dropEventLine, windowMs = 0 } = slimming;
+  const out: string[] = [];
+  const addedDelaysMs: number[] = [];
+  const encode = (id: string, event: Event): string => {
+    const { event_id: eventId, ...rest } = event;
+    let frame = encodeSseFrame(dropEventId === true ? (rest as Event) : event);
+    // `id:` 行照原本的 `event_id` 決定留不留，跟 JSON 裡那一格分開算。
+    if (dropEventId === true && eventId !== undefined) frame = `id: ${eventId}\n${frame}`;
+    if (dropIdLine === true) frame = frame.replace(/^id: .*\n/u, '');
+    if (dropEventLine === true) frame = frame.replace(/^event: .*\n/mu, '');
+    return JSON.stringify({ t: 'data', id, text: frame });
+  };
+  let pending:
+    | { key: string; id: string; event: Event; data: TextDelta; text: string; times: number[] }
+    | undefined;
+  const flush = (next: number): void => {
+    if (pending === undefined) return;
+    const { id, event, data, text, times } = pending;
+    const sentAt = Math.min(times[0]! + windowMs, next);
+    for (const time of times) addedDelaysMs.push(sentAt - time);
+    const delta =
+      data.delta.type === 'text-delta'
+        ? { ...data.delta, text }
+        : { ...data.delta, reasoning: text };
+    out.push(
+      encode(id, { ...event, params: { ...event.params, data: { ...data, delta } } } as Event),
+    );
+    pending = undefined;
+  };
+  for (const raw of raws) {
+    const found = eventOf(raw);
+    const data = found === undefined ? undefined : textDeltaOf(found.event);
+    if (found === undefined || data === undefined) {
+      flush(found === undefined ? Number.POSITIVE_INFINITY : timeOf(found.event));
+      out.push(found === undefined ? raw : encode(found.id, found.event));
+      continue;
+    }
+    const { params } = found.event;
+    const at = timeOf(found.event);
+    const key = JSON.stringify([
+      found.id,
+      params.namespace,
+      (params as { node?: string }).node,
+      data.run_id,
+      data.delta.type,
+    ]);
+    const text = data.delta.text ?? data.delta.reasoning ?? '';
+    if (pending?.key === key && at - pending.times[0]! < windowMs) {
+      pending.text += text;
+      pending.times.push(at);
+      continue;
+    }
+    flush(at);
+    pending = { key, id: found.id, event: found.event, data, text, times: [at] };
+  }
+  flush(Number.POSITIVE_INFINITY);
+  return { raws: out, addedDelaysMs };
 }
