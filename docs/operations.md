@@ -1934,13 +1934,13 @@ token **不要放進命令列**（`-H "Authorization: Bearer …"` 的字串會�
 
 **預設關的理由**：壓縮只省頻寬（下行的位元組幾乎都是逐顆事件重複的 JSON 信封，壓得掉九成以上），代價是 CPU。在出貨平台 linux-x64 上，1,024 條連線同時串流時整機 CPU 是不壓的約 2.9–3.6 倍，serve 的主執行緒吃到串流時間的 92–99%（不壓 44–71%）；每輪換新連線的兩組，一則回覆送完的時間是不壓的約 1.8 倍（較早一次在 EPYC 7763 上是 2.4 倍）。主執行緒是整個 serve 行程共用的。記憶體不是理由（見下面 Linux 那張表）。
 
-**Linux 量測**（2026-12-05，GitHub `ubuntu-latest`：4 vCPU（2 實體核）、約 16 GB、無 swap、glibc 2.43、Node 24.22.3；[run 47474946132](https://github.com/DemianLi/nexus-agent/actions/runs/47474946132)，head `6a3c9ec02`）。1,024 條連線看同一則回覆、每 60 ms 一顆，每組先關後開、各起一個 serve 行程接連跑多輪；表裡的時間與 CPU 是各輪的中位數，RSS 是最後一輪的值。**三組拿到的 CPU 型號不同，只能在同一組裡比開與關**。量測端（解壓 1,024 條）跟 serve 在同一台，它的主執行緒開壓縮時是串流時間的 79–88%，整機 4 vCPU 平均用掉 2.5–2.7 個。
+**Linux 量測**（2026-12-05，GitHub `ubuntu-latest`：4 vCPU（2 實體核）、約 16 GB、swap 在「連線留著」那台是 0、另兩台 3071 MiB（起跑前用量 0）、glibc 2.43、Node 24.22.3；[run 47474946132](https://github.com/DemianLi/nexus-agent/actions/runs/47474946132)，head `6a3c9ec02`）。1,024 條連線看同一則回覆、每 60 ms 一顆，每組先關後開、各起一個 serve 行程接連跑多輪；表裡的時間與 CPU 是各輪的中位數，RSS 是最後一輪的值。**三組拿到的 CPU 型號不同，只能在同一組裡比開與關**。量測端（解壓 1,024 條）跟 serve 在同一台，它的主執行緒開壓縮時是串流時間的 79–88%，整機 4 vCPU 平均用掉 2.5–2.7 個。
 
 | 組（每則字數×輪數；CPU）                         | 送完時間 關／開 | serve CPU 秒 關／開 | 整機 CPU 秒 關／開 | 末輪 RSS 關／開 |
 | ------------------------------------------------ | --------------- | ------------------- | ------------------ | --------------- |
 | 連線留著（300×20；Xeon 6975P-C）                 | 18.6／18.6 s    | 9.0／28.2           | 17.4／51.0         | 716／880 MiB    |
 | 每輪重連（300×20；EPYC 9V45）                    | 18.9／34.3 s    | 14.4／48.7          | 24.9／86.8         | 744／655 MiB    |
-| 每輪重連、回覆短（60×80；EPYC 9V74）             | 4.3／7.8 s      | 3.2／11.9           | 5.8／21.0          | 583／506 MiB    |
+| 每輪重連、回覆短（60×80；EPYC 9V74）             | 4.3／7.8 s      | 3.2／11.9           | 5.8／20.9          | 583／506 MiB    |
 
 「末輪 RSS」在重連的兩組是全部斷線之後，連線留著那組是末輪送完 3 秒後。80 輪那一組，開與關的 RSS（各輪全部斷線之後）都隨輪數往上走，開壓縮那組在後 40 輪沒有比不壓的高，所以看不出 deflate 造成的累積；「每輪重連」20 輪的兩次 run，末輪開減關一次 +234、一次 −89 MiB，不拿單次比。連線留著那組開減關（各輪送完 3 秒後）第 1 輪約 253 MiB、第 2 輪約 79 MiB、第 20 輪約 164 MiB，但同一條 thread 一輪接一輪、首條連線的下行量大致逐輪增加。重跑：`.github/workflows/measure-ws-deflate.yml`（手動觸發）。
 
@@ -2376,6 +2376,7 @@ WantedBy=multi-user.target
   - 記憶體不夠時，監督行程讓核心先挑對話行程（[#4153](https://github.com/DemianLi/nexus-agent/issues/4153)，它起的工具子行程跟著一起先被挑），其他對話照常。這要單元繼續跑才成立。
   - **不寫這一行時**，服務照 systemd 的 `DefaultOOMPolicy=` 走，內建值是 `stop`（主機可以在 `system.conf` 改）。單元裡任何一個行程被 OOM killer 殺掉，整個服務就被停掉，結果記成 `oom-kill`，所有對話一起斷。範本有 `Restart=on-failure`，所以之後會重新拉起（受 `StartLimitBurst` 限制）。
   - **單元檔沒有這一行的部署，自己補**：在 `[Service]` 加 `OOMPolicy=continue`，然後 `sudo systemctl daemon-reload`、`sudo systemctl restart nexus-agent`（重啟會斷開進行中的對話）。用 `systemctl show -p OOMPolicy nexus-agent` 確認印出 `OOMPolicy=continue`。Docker 部署不用。
+  - **systemd v243 以前沒有 `OOMPolicy=`**（[v243 的 NEWS](https://github.com/systemd/systemd/blob/v243/NEWS)：這一版起 PID 1 才處理核心的 OOM 事件）。RHEL／Rocky 8 帶 239（[Rocky 8 的套件清單](https://dl.rockylinux.org/pub/rocky/8/BaseOS/x86_64/os/Packages/s/)；[RHEL 8 的 systemd 原始碼](https://github.com/redhat-plumbers/systemd-rhel8)沒有回補這個設定），Debian 10 帶 241（[Debian 的套件版本](https://sources.debian.org/src/systemd/)）。這些主機上，上面的 `systemctl show` 什麼都印不出來，用 `systemctl --version` 看版本，小於 243 就是這個原因。照原始碼推論（沒有實跑）：單元檔那一行被當成不認得的鍵忽略（日誌有一行 `Unknown lvalue 'OOMPolicy' in section 'Service'`），systemd 也不會因為單元裡有行程被 OOM 殺掉就停掉整個服務，所以不用另外處理。
   - **主行程（監督行程，`single` 時是 serve）自己被 OOM 殺掉時，照 v257 原始碼會重啟**（手冊沒有明寫，沒有實測），同樣受 `StartLimitBurst` 限制。根據分三層：
     - 手冊 `systemd.service` 的 `Restart=`：`on-failure` 在行程被訊號終止時重啟，排除 `SIGHUP`、`SIGINT`、`SIGTERM`、`SIGPIPE` 四個。OOM killer 送的是 `SIGKILL`。
     - 手冊沒有明寫 OOM 殺掉主行程、又設了 `OOMPolicy=continue` 時的行為。
