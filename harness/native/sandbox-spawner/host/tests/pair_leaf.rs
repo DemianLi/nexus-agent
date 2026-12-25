@@ -367,7 +367,7 @@ fn 收下就拒絕_葉子不讀就寫_hello_每一條都讀得到_rejected() {
     let mut rig = Rig::new("reject-race");
     rig.pair.set_leaf(std::process::id());
     let probe = Probe::launch(&rig, "src/pair-reject-probe.ts", &[&COUNT.to_string()]);
-    assert_every_connection_read_the_rejection(rig, probe);
+    assert_every_connection_read_the_rejection("收下就拒絕", rig, probe);
 }
 
 /// pid 對得上，拒絕的理由是第一框超過上限：這時通道的讀端在回 `rejected` 之前就關了。
@@ -381,12 +381,20 @@ fn 框太大被拒_葉子不讀就寫_每一條都讀得到_rejected() {
         &[&COUNT.to_string(), "oversized"],
     );
     rig.pair.set_leaf(probe.pid());
-    assert_every_connection_read_the_rejection(rig, probe);
+    assert_every_connection_read_the_rejection("框太大被拒", rig, probe);
+}
+
+#[test]
+#[ignore = "要 node 與裝好的相依；CI 另跑一步帶 --ignored"]
+fn 拒絕探針的第三個參數打錯就以_2_退出() {
+    let rig = Rig::new("reject-usage");
+    let mut probe = Probe::launch(&rig, "src/pair-reject-probe.ts", &["1", "bogus"]);
+    assert_eq!(probe.child.wait().unwrap().code(), Some(2));
 }
 
 const COUNT: u64 = 200;
 
-fn assert_every_connection_read_the_rejection(mut rig: Rig, probe: Probe) {
+fn assert_every_connection_read_the_rejection(case: &str, mut rig: Rig, probe: Probe) {
     let deadline = Instant::now() + LIMIT;
     let cell = loop {
         rig.step();
@@ -401,7 +409,7 @@ fn assert_every_connection_read_the_rejection(mut rig: Rig, probe: Probe) {
         );
         std::thread::yield_now();
     };
-    println!("收下就拒絕、不讀就寫：{cell}");
+    println!("{case}、不讀就寫：{cell}");
     assert_eq!(cell.get("aborted"), None, "{cell}");
     assert_eq!(cell["total"], COUNT, "{cell}");
     assert_eq!(cell["rejected"], COUNT, "{cell}");

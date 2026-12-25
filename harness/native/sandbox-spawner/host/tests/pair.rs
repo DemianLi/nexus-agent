@@ -1405,6 +1405,71 @@ fn a_waiting_connection_rejected_for_an_oversized_frame_is_still_read_until_the_
 }
 
 #[test]
+fn a_half_closed_leaf_still_gets_a_rejected_queued_behind_other_frames() {
+    let (mut rig, mut leaf) = Rig::connected("half-closed");
+    let frames = queue_some(&mut rig);
+    leaf.stream.write_all(&u32::MAX.to_le_bytes()).unwrap();
+    leaf.stream.shutdown(std::net::Shutdown::Write).unwrap();
+    rig.step();
+    rig.step();
+    assert_eq!(polled(&rig, libc::POLLIN), 1, "EOF 之後不再 poll 讀端");
+    assert_eq!(leaf.read(&mut rig).len(), frames + 1);
+}
+
+/// [`MAX_PENDING`] 條被拒、還開著的連線。
+fn rig_with_the_cap_of_refused_leaves(tag: &str) -> (Rig, Vec<Leaf>) {
+    let mut rig = Rig::new(tag);
+    rig.pair.set_leaf(me());
+    let mut live = Vec::new();
+    for _ in 0..MAX_PENDING {
+        let mut leaf = Leaf::connect(&rig);
+        leaf.send(&mut rig, &hello(PAIR_PROTOCOL_VERSION + 1));
+        live.push(leaf);
+    }
+    (rig, live)
+}
+
+/// 最舊的那一條沒被擠掉：它還寫得進去。
+fn assert_the_oldest_is_still_read(live: &mut [Leaf]) {
+    let bytes = frame(&encode(&hello(PAIR_PROTOCOL_VERSION)));
+    live[0].stream.write_all(&bytes).unwrap();
+}
+
+#[test]
+fn a_rejected_leaf_that_is_already_gone_does_not_push_out_a_live_one() {
+    let (mut rig, mut live) = rig_with_the_cap_of_refused_leaves("dead-version");
+    let mut dead = Leaf::connect(&rig);
+    let bytes = frame(&encode(&hello(PAIR_PROTOCOL_VERSION + 1)));
+    dead.stream.write_all(&bytes).unwrap();
+    drop(dead);
+    rig.step();
+    assert_the_oldest_is_still_read(&mut live);
+}
+
+#[test]
+fn a_leaf_gone_after_an_oversized_frame_does_not_push_out_a_live_one() {
+    let (mut rig, mut live) = rig_with_the_cap_of_refused_leaves("dead-oversized");
+    let mut dead = Leaf::connect(&rig);
+    dead.stream.write_all(&u32::MAX.to_le_bytes()).unwrap();
+    dead.stream.write_all(&[0; 8192]).unwrap();
+    drop(dead);
+    rig.step();
+    assert_the_oldest_is_still_read(&mut live);
+}
+
+#[test]
+fn a_rejected_leaf_that_only_closed_its_writing_side_does_not_push_out_a_live_one() {
+    let (mut rig, mut live) = rig_with_the_cap_of_refused_leaves("half-version");
+    let mut half = Leaf::connect(&rig);
+    let bytes = frame(&encode(&hello(PAIR_PROTOCOL_VERSION + 1)));
+    half.stream.write_all(&bytes).unwrap();
+    half.stream.shutdown(std::net::Shutdown::Write).unwrap();
+    rig.step();
+    assert_the_oldest_is_still_read(&mut live);
+    half.assert_rejected(&mut rig, RejectCode::Version, "版本不對");
+}
+
+#[test]
 fn refused_connections_at_the_cap_leave_the_checked_connection_working() {
     let (mut rig, mut first) = Rig::connected("drain-cap-conn");
     let mut others = Vec::new();
