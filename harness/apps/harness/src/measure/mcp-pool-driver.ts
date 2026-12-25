@@ -21,7 +21,6 @@
  *
  * 環境變數：OUT、TAG、ARMS（逗號分隔，預設 `single,per-thread`）、N、R、W、T、HARNESS、MODE；hostkill 另有 KILLS、CONSEC_ROUNDS、CONSEC_KILLS、HOST_STABLE_MS。
  */
-import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -38,6 +37,7 @@ import { performance } from 'node:perf_hooks';
 import { createWireClient } from '@nexus/wire';
 import type { WireClient } from '@nexus/wire';
 import { loginToServe } from '../fixtures.js';
+import { servePid, spawnServe } from '../spawn-serve.js';
 import { lastUserText, summaryReply } from './mcp-pool-fake-summary.js';
 import { startHttpPoolFixture } from './mcp-pool-http-fixture.js';
 import type { HttpPoolCounters, HttpPoolFixture } from './mcp-pool-http-fixture.js';
@@ -570,11 +570,9 @@ async function startArm(arm: Arm, round: number): Promise<ArmProc> {
   args.push('--process-model', processModelOf(arm));
   const startedAt = Date.now();
   const t0 = performance.now();
-  const proc = spawn('node', args, {
-    cwd: HARNESS,
-    env: childEnv(home),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  // `proc` 是看守程式（收 serve 用它），量記憶體與 CPU 用 serve 自己的 `pid`。
+  const proc = spawnServe(args, { cwd: HARNESS, env: childEnv(home) });
+  const served = servePid(proc);
   const logf = `${OUT}/logs/${TAG}-${arm}-${round}.log`;
   watchServeExit(proc, stopping, { arm, round }, loadavg, (ev) => {
     unexpectedExits.push(ev);
@@ -584,7 +582,7 @@ async function startArm(arm: Arm, round: number): Promise<ArmProc> {
     appendFileSync(logf, chunk);
   });
   const readyMs = +(performance.now() - t0).toFixed(1);
-  const pid = proc.pid ?? -1;
+  const pid = await served;
   const startup = {
     ...cpuBetween(emptyScan, scanArm(pid, arm)),
     census: census(scanArm(pid, arm, true)),

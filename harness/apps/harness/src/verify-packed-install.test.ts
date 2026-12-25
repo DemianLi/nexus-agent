@@ -507,9 +507,9 @@ describe('smokeInstalledServe 逾時送 SIGKILL 給整個行程群組', () => {
       startupMs: 1_500,
       terminateMs: 500,
     });
-    // serve 沒印網址、被 SIGKILL 殺掉（exit null），這兩條都要現形。
+    // serve 沒印網址、被 SIGKILL 殺掉（看守程式回 128+9），這兩條都要現形。
     expect(problems.join('\n')).toMatch(/serve 沒印出網址/u);
-    expect(problems.join('\n')).toMatch(/SIGTERM 後 exit null/u);
+    expect(problems.join('\n')).toMatch(/SIGTERM 後 exit 137/u);
     expect(existsSync(grandchildPid)).toBe(true);
     const pid = await readPidFile(grandchildPid);
     // 孤兒被 init 收養後還要一點時間才會消失：等到 3 秒。

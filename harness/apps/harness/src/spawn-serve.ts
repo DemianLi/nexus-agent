@@ -41,6 +41,19 @@ export function servePid(leash: ChildProcess): Promise<number> {
   });
 }
 
+/**
+ * 對 serve 本身送一次訊號。要驗 serve 收到某一種訊號、或自己定強制結束的期限時用：送給看守程式的話，它一律換成
+ * `SIGTERM`，而且 7 秒後就 `SIGKILL`。pid 不合法或行程已經不在時什麼都不做。
+ */
+export function signalServe(pid: number | undefined, signal: NodeJS.Signals): void {
+  if (pid === undefined || !(Number.isInteger(pid) && pid > 1)) return;
+  try {
+    process.kill(pid, signal);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+  }
+}
+
 /** 收掉 serve，等它（與看守程式）結束。已經結束就什麼都不做。 */
 export async function stopServe(leash: ChildProcess): Promise<void> {
   if (leash.exitCode !== null || leash.signalCode !== null) return;

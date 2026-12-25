@@ -14,7 +14,7 @@ import { startEmbedServeFrom } from './eval/embed-serve.js';
 import { startMeasuredServeFrom } from './measure/ws-deflate.js';
 import { listening, useFakes } from './serve-leash.fixture.js';
 import { startPerThreadFrom } from './serve-under-test.fixture.js';
-import { spawnServe, stopServe } from './spawn-serve.js';
+import { signalServe, spawnServe, stopServe } from './spawn-serve.js';
 
 const fakes = useFakes();
 const WAIT_MS = 8_000;
@@ -262,4 +262,29 @@ describe('spawnServe：呼叫端不在了', () => {
     },
     TEST_MS,
   );
+});
+
+describe('signalServe', () => {
+  it.each([undefined, 0, 1, -5, 1.5])('pid 是 %s：不送任何訊號', (pid) => {
+    const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+    signalServe(pid, 'SIGKILL');
+    expect(kill).not.toHaveBeenCalled();
+    kill.mockRestore();
+  });
+
+  it('送給那個 pid；已經不在（ESRCH）不算錯，其他錯照丟', () => {
+    const kill = vi.spyOn(process, 'kill');
+    const failWith = (code: string) =>
+      kill.mockImplementationOnce(() => {
+        throw Object.assign(new Error(code), { code });
+      });
+    kill.mockReturnValueOnce(true);
+    signalServe(4242, 'SIGTERM');
+    expect(kill).toHaveBeenCalledWith(4242, 'SIGTERM');
+    failWith('ESRCH');
+    expect(() => signalServe(4242, 'SIGTERM')).not.toThrow();
+    failWith('EPERM');
+    expect(() => signalServe(4242, 'SIGTERM')).toThrow('EPERM');
+    kill.mockRestore();
+  });
 });

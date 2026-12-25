@@ -19,7 +19,7 @@
  * @module
  */
 
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdtempSync,
@@ -32,6 +32,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { servePid, signalServe, spawnServe } from '../apps/harness/src/spawn-serve.js';
 import { ROOT } from './workspace-packages.js';
 
 const HARNESS = join(ROOT, 'harness/apps/harness');
@@ -104,12 +105,13 @@ async function smokeServe(): Promise<string[]> {
     mkdirSync(binDir, { recursive: true });
     const link = join(binDir, 'nexus-serve');
     symlinkSync(join(HARNESS, manifest.bin['nexus-serve'] ?? 'lib/serve.js'), link);
-    const child = spawn(process.execPath, [link, '--port', '0', '--process-model', 'single'], {
+    // `child` 是看守程式（這支腳本被 `SIGKILL` 時由它收 serve），結束碼與輸出是 serve 的。
+    const child = spawnServe([link, '--port', '0', '--process-model', 'single'], {
       // 假 key：預設是假模型，但 serve 的載入路徑會讀憑證；home 放暫存，不碰真的 ~/.nexus-agent。
       env: { ...env, NEXUS_AGENT_HOME: home, NVIDIA_API_KEY: 'smoke-fake-key' },
       cwd: scratch,
-      stdio: ['ignore', 'pipe', 'pipe'],
     });
+    const served = servePid(child);
     let output = '';
     child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
     child.stderr.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
@@ -117,6 +119,7 @@ async function smokeServe(): Promise<string[]> {
       child.once('exit', (code) => resolve(code));
       child.once('error', () => resolve(null));
     });
+    const pid = await Promise.race([served, exited.then(() => undefined)]);
     const deadline = Date.now() + 90_000;
     while (Date.now() < deadline && child.exitCode === null) {
       if (/nexus-agent 在 http:\/\/\S+/u.test(output) && /plugin：/u.test(output)) break;
@@ -134,8 +137,8 @@ async function smokeServe(): Promise<string[]> {
     if (unloadable.length > 0) {
       problems.push(`nexus-serve 有插件載不進來：${JSON.stringify(unloadable.slice(0, 3))}`);
     }
-    if (child.exitCode === null) child.kill('SIGTERM');
-    const killer = setTimeout(() => child.kill('SIGKILL'), 30_000);
+    if (child.exitCode === null) signalServe(pid, 'SIGTERM');
+    const killer = setTimeout(() => signalServe(pid, 'SIGKILL'), 30_000);
     const code = await exited;
     clearTimeout(killer);
     if (code !== 0) {
