@@ -11,7 +11,6 @@ import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
-import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -32,6 +31,7 @@ import {
 } from './serve-under-test.fixture.js';
 import type { ServeUnderTest } from './serve-under-test.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { spawnServe, stopServe } from './spawn-serve.js';
 
 const FRONT_UNDER_TEST = PROCESS_MODEL_UNDER_TEST === 'per-thread' && process.platform === 'linux';
 
@@ -46,9 +46,7 @@ let upstream: { baseUrl: string; close(): Promise<void> } | undefined;
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  if (child !== undefined && child.exitCode === null && child.signalCode === null) {
-    child.kill('SIGKILL');
-  }
+  if (child !== undefined) await stopServe(child);
   child = undefined;
   await upstream?.close();
   upstream = undefined;
@@ -552,8 +550,7 @@ describe.skipIf(PROCESS_MODEL_UNDER_TEST === 'per-thread')(
 describe('驗收 8：子行程起真的 serve，接線拿掉就紅', () => {
   it('--patch 打開指標，讀 token 檔、帶 bearer 抓 /metrics 拿到 200；不帶是 401；/livez 免登入', async () => {
     const where = layout(METRICS_ON);
-    const spawned = spawn(
-      process.execPath,
+    const spawned = spawnServe(
       [
         '--import',
         'tsx',
@@ -565,11 +562,7 @@ describe('驗收 8：子行程起真的 serve，接線拿掉就紅', () => {
         '--patch',
         where.patch,
       ],
-      {
-        cwd: harnessDir,
-        env: { ...process.env, [HARNESS_HOME_ENV]: where.home },
-        stdio: ['ignore', 'pipe', 'pipe'],
-      },
+      { cwd: harnessDir, env: { ...process.env, [HARNESS_HOME_ENV]: where.home } },
     );
     child = spawned;
     let stdout = '';
