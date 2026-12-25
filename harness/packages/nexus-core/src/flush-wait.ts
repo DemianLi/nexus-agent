@@ -27,9 +27,7 @@ export class SessionFlushDeadlineError extends Error {
   override readonly name = 'SessionFlushDeadlineError';
 
   constructor() {
-    super(
-      `會話日誌寫不進磁碟：等了 ${String(SESSION_FLUSH_DEADLINE_MS / 1000)} 秒仍沒寫完。`,
-    );
+    super(`會話日誌寫不進磁碟：等了 ${String(SESSION_FLUSH_DEADLINE_MS / 1000)} 秒仍沒寫完。`);
   }
 }
 
