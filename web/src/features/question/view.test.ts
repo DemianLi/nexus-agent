@@ -116,7 +116,11 @@ const SHAPES = JSON.parse(
     'utf8',
   ),
 ) as {
-  accepted: { name: string; args: unknown; canonical: { questions: { id: string }[] } }[];
+  accepted: {
+    name: string;
+    args: unknown;
+    canonical: { questions: ({ id: string; multi_select?: boolean } & Record<string, unknown>)[] };
+  }[];
   rejected: { name: string; args: unknown }[];
 };
 
@@ -135,6 +139,13 @@ describe('模型寫錯格式的參數（伺服器收下的那幾種）', () => {
     expect(expected.questions).toHaveLength(shape.canonical.questions.length);
     expect(expected.paired?.size).toBe(answers.length);
     const actual = toStep(card(shape.args));
+    // 上面的期望值也經過 `questionsOf`，兩邊一起轉錯看不出來：另外直接比 fixture 的原字。
+    expect(actual.questions).toEqual(
+      shape.canonical.questions.map(({ multi_select, ...rest }) => ({
+        ...rest,
+        ...(multi_select === true && { multiSelect: true }),
+      })),
+    );
     expect(actual.questions).toEqual(expected.questions);
     expect(actual.paired).toEqual(expected.paired);
     expect(actual.step.label).toBe(expected.step.label);
