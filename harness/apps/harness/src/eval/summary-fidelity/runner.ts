@@ -19,6 +19,9 @@
  *
  * **成對的量法**（`paired`）：同一份摘要、同一題問兩次，一次不帶工具、
  * 一次帶。兩次的訊息逐則相同，差別只有請求上有沒有工具定義；不帶工具那一次的前言仍然指向讀回工具（摘要只生一次）。
+ *
+ * **探針量法**（`probe`，見 [`probe.ts`](./probe.ts)）：不問題目，第二次起每次摘要之後送一對探針量前綴快取命中。
+ * 摘要一律走重播形狀，舊索引才會先隨摘要呼叫進到端點的快取。
  */
 
 import { AIMessage, HumanMessage, SystemMessage, ToolMessage } from '@langchain/core/messages';
@@ -38,6 +41,8 @@ import type { NexusTool, ToolExec } from '@nexus/tools';
 import { createHistoryReadTool, createHistorySearchTool } from '../../history-recall-tools.js';
 import { scoreMentions } from '../scorers.js';
 import type { FidelityQuestion, FidelityVariant } from './dataset.js';
+import { PROBE_PROMPT, probePair, recordSummaryCalls } from './probe.js';
+import type { ProbeSend, SummaryCallReading, SummaryProbe } from './probe.js';
 
 /** 評估用的摘要門檻（token）。每一段對話都要比它長，由 `summary-fidelity.test.ts` 釘住。 */
 export const FIDELITY_TRIGGER_TOKENS = 8_000;
@@ -69,7 +74,7 @@ export interface FidelityModels {
   /**
    * 生摘要的請求形狀。`template`（預設）把要摘的那段攤成一個字串；
    * `replay` 照 `history-source: log` 的出貨路徑：系統訊息、原訊息到切點為止、最後接摘要指令。這裡沒有日誌推導，
-   * 「送出去的那一串」就用摘要器手上的有效訊息串頂替；主模型那一格是罐頭，所以量不到前綴快取，只量保真度。
+   * 「送出去的那一串」就用摘要器手上的有效訊息串頂替；主模型那一格是罐頭，沒有主請求送出去，所以光靠這個形狀只量保真度；前綴快取由 `probe` 量。
    */
   readonly summaryCall?: 'template' | 'replay';
   /**
@@ -82,6 +87,11 @@ export interface FidelityModels {
    * 沒給 `answerStep` 時不起作用。
    */
   readonly paired?: boolean;
+  /**
+   * 給了就是探針量法：不叫 `ask`／`answerStep`（型別上仍要給 `ask`），摘要走重播形狀（`summaryCall` 不看）。
+   * `sample` 是第幾輪（從 0 起），用來讓每一對的對照字元不重複。
+   */
+  readonly probe?: { readonly send: ProbeSend; readonly sample: number };
 }
 
 /** 一題的結果。 */
@@ -122,9 +132,13 @@ export interface FidelityVariantResult {
     readonly retainedMessages: number;
     /** 這一段新加的條目是不是只剩指標；摘要沒有索引時是 `undefined`。 */
     readonly newEntryPointerOnly: boolean | undefined;
+    /** 探針量法才有：這一段摘要裡每一次有回覆的模型呼叫，照順序；拋錯的嘗試不記。 */
+    readonly calls?: readonly SummaryCallReading[];
   }[];
+  /** 探針量法才有：第二次起每次摘要之後一對。 */
+  readonly probes?: readonly SummaryProbe[];
   readonly questions: readonly FidelityQuestionResult[];
-  /** 沒洩漏的題目的平均分；全洩漏時是 `undefined`。 */
+  /** 沒洩漏的題目的平均分；全洩漏或沒問題目（探針量法）時是 `undefined`。 */
   readonly score: number | undefined;
   /** 成對時，同一批題目不帶工具那一次的平均分；不成對或全洩漏時是 `undefined`。 */
   readonly scoreWithoutTools: number | undefined;
@@ -184,6 +198,16 @@ function logMessage(log: SessionLog, message: BaseMessage): void {
   }
 }
 
+/** 摘要之後的下一個主請求：系統提示、摘要器交下去的那一串、罐頭回覆、使用者的下一句。 */
+function followUp(seen: readonly BaseMessage[], prompt: string): BaseMessage[] {
+  return [
+    new SystemMessage(ANSWER_SYSTEM_PROMPT),
+    ...seen,
+    new AIMessage(CANNED_REPLY),
+    new HumanMessage(prompt),
+  ];
+}
+
 /** 帶讀回工具答一題：模型叫工具就執行、接回去再問，直到它不叫或請求數用完。 */
 async function answerWithRecall(
   step: NonNullable<FidelityModels['answerStep']>,
@@ -232,7 +256,15 @@ export async function runFidelityVariant(
   models: FidelityModels,
 ): Promise<FidelityVariantResult> {
   const log = new SessionLog(`summary-fidelity-${variant.id}`);
-  const replay = models.summaryCall === 'replay';
+  const { probe } = models;
+  const replay = probe !== undefined || models.summaryCall === 'replay';
+  const summaryCalls: SummaryCallReading[] = [];
+  const summaryModel =
+    probe === undefined
+      ? models.summaryModel
+      : recordSummaryCalls(models.summaryModel, summaryCalls);
+  const probes: SummaryProbe[] = [];
+  let previousIndexText = '';
   const recallTools =
     models.answerStep === undefined
       ? undefined
@@ -290,7 +322,7 @@ export async function runFidelityVariant(
         messages: [...state],
         state: { messages: [...state] },
         runtime,
-        model: models.summaryModel,
+        model: summaryModel,
         systemMessage,
         tools: [],
       } as never,
@@ -308,12 +340,24 @@ export async function runFidelityVariant(
         `日誌多了 ${summaryCount() - before} 顆 compaction/summary，交下去 ${seen.length} 則`,
       );
     }
+    const head = parseSummaryHead(summaryBodyOf(summary));
     summaries.push({
       summarizeMs,
       summaryChars: textOf(summary).length,
       retainedMessages: seen.length - 1,
-      newEntryPointerOnly: parseSummaryHead(summaryBodyOf(summary)).lastEntryPointerOnly,
+      newEntryPointerOnly: head.lastEntryPointerOnly,
+      ...(probe !== undefined && { calls: summaryCalls.splice(0) }),
     });
+    if (probe !== undefined && index > 0) {
+      probes.push(
+        await probePair(probe.send, followUp(seen, PROBE_PROMPT), {
+          summary: index + 1,
+          pair: probe.sample * (variant.segments.length - 1) + index - 1,
+          previousIndexText,
+        }),
+      );
+    }
+    previousIndexText = head.indexText;
     const canned = new AIMessage(CANNED_REPLY);
     state.push(canned);
     effective = [...seen, canned];
@@ -335,13 +379,8 @@ export async function runFidelityVariant(
   const squashedTail = squash(tailText);
 
   const questions: FidelityQuestionResult[] = [];
-  for (const question of variant.questions) {
-    const asked = [
-      new SystemMessage(ANSWER_SYSTEM_PROMPT),
-      ...seen,
-      new AIMessage(CANNED_REPLY),
-      new HumanMessage(question.prompt),
-    ];
+  for (const question of probe === undefined ? variant.questions : []) {
+    const asked = followUp(seen, question.prompt);
     const graded = (answer: string) => ({
       answer,
       score:
@@ -392,5 +431,6 @@ export async function runFidelityVariant(
         ? undefined
         : paired.reduce((sum, score) => sum + score, 0) / paired.length,
     staleHits: questions.filter((result) => result.staleHit).length,
+    ...(probe !== undefined && { probes }),
   };
 }
