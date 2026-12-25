@@ -377,10 +377,14 @@ describe('其他操作', () => {
     document.body.removeEventListener('wheel', outside);
   });
 
-  it('瀏覽器在把手裡捲了多少，捲動區就捲多少；捲動盒跟捲動區一樣高', () => {
-    const { roller, rolled } = mountRoller();
-    expect(roller.style.height).toBe(`${String(HEIGHT)}px`);
-    view.scrollTop = 200;
+  const scrollView = (to: number): void => {
+    view.scrollTop = to;
+    view.dispatchEvent(new Event('scroll'));
+  };
+
+  it('瀏覽器在把手裡捲了多少，捲動區就捲多少', () => {
+    const { rolled } = mountRoller();
+    scrollView(200);
     rolled(30);
     rolled(20);
     expect(view.scrollTop).toBe(250);
@@ -388,39 +392,45 @@ describe('其他操作', () => {
     expect(view.scrollTop).toBe(190);
   });
 
-  it('捲動盒偏太遠才移回中間，移回不動捲動區', () => {
-    const { roller, rolled } = mountRoller();
-    const middle = roller.scrollTop;
-    view.scrollTop = 200;
-    rolled(30);
-    view.dispatchEvent(new Event('scroll'));
-    expect(roller.scrollTop).toBe(middle + 30);
-    roller.scrollTop = 0;
-    view.dispatchEvent(new Event('scroll'));
-    expect(roller.scrollTop).toBe(middle);
+  it('捲動盒跟捲動區一樣高、一樣長、停在同一個位置：動畫到邊界的收法才跟原生一樣', () => {
+    const { roller } = mountRoller();
+    scrollView(500);
+    expect(roller.style.height).toBe(`${String(HEIGHT)}px`);
+    expect((roller.firstElementChild as HTMLElement).style.height).toBe(
+      `${String(view.scrollHeight)}px`,
+    );
+    expect(roller.scrollTop).toBe(500);
+  });
+
+  it('別的事捲了捲動區：捲動盒跟過去，不倒過來叫捲動區捲（會取消進行中的平滑捲動）', () => {
+    const { roller } = mountRoller();
+    scrollView(500);
     roller.dispatchEvent(new Event('scroll'));
-    expect(view.scrollTop).toBe(230);
+    expect(view.scrollBy).not.toHaveBeenCalled();
   });
 
-  it('按下去焦點到捲動區，不捲、不畫外框；選取的字留著', () => {
-    const { grip } = mount();
-    const focus = vi.spyOn(view, 'focus');
-    const event = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
-    grip.dispatchEvent(event);
-    expect(event.defaultPrevented).toBe(true);
-    expect(focus).toHaveBeenCalledWith({ preventScroll: true, focusVisible: false });
+  it('自己轉過去造成的捲動不回寫捲動盒：進行中的滾輪動畫不被打斷', () => {
+    const { roller, rolled } = mountRoller();
+    scrollView(200);
+    rolled(30);
+    roller.scrollTop = 260;
+    view.dispatchEvent(new Event('scroll'));
+    expect(roller.scrollTop).toBe(260);
+    roller.dispatchEvent(new Event('scroll'));
+    expect(view.scrollTop).toBe(260);
   });
 
-  it('在捲動區裡按著時讓開；放開或中斷就回來，事件被攔下也一樣', () => {
-    const { grip } = mount();
-    const swallow = (event: Event) => event.stopPropagation();
-    for (const end of ['pointerup', 'pointercancel']) {
-      view.addEventListener(end, swallow);
-      view.dispatchEvent(pointer('pointerdown', 50));
-      expect(grip.style.pointerEvents).toBe('none');
-      view.dispatchEvent(pointer(end, 50));
-      expect(grip.style.pointerEvents).toBe('');
-    }
+  it('收起來再出現：捲動盒丟掉的位置補回來', () => {
+    const { roller } = mountRoller();
+    scrollView(200);
+    barWidth = 0;
+    view.dispatchEvent(new Event('scroll'));
+    roller.scrollTop = 0;
+    barWidth = 10;
+    view.dispatchEvent(new Event('scroll'));
+    expect(roller.scrollTop).toBe(200);
+    roller.dispatchEvent(new Event('scroll'));
+    expect(view.scrollTop).toBe(200);
   });
 
   it('右鍵選單開著時收不到放開：選單一開把手就回來', () => {

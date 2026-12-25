@@ -2,9 +2,6 @@ import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 
 import { dragScrollTop, locateThumb, type Thumb } from '@/features/transcript/scroll-thumb';
 
-/** 把手裡接滾輪的捲動盒停在的 `scrollTop`：上下各留這麼多，滾輪才一直捲得動。 */
-const MIDDLE = 100_000;
-
 function metrics(view: HTMLElement) {
   return {
     clientHeight: view.clientHeight,
@@ -42,22 +39,30 @@ export function ScrollThumbGrip({ viewport }: { viewport: RefObject<HTMLElement 
     let thumb: Thumb | undefined;
     /** 上次轉給捲動區時 `roller` 的 `scrollTop`。 */
     let relayed = 0;
+    /** `roller` 對齊著的捲動區 `scrollTop`；`NaN` 是要重新對齊。 */
+    let mirrored = Number.NaN;
     const update = () => {
       thumb = locateThumb(metrics(view), navigator.userAgent);
       node.hidden = thumb === undefined;
       pinned = rangeOf(view) - view.scrollTop <= 1 || (pinned && view.scrollTop >= seen);
       seen = view.scrollTop;
-      if (thumb === undefined) return;
+      if (thumb === undefined) {
+        // 藏起來的盒子不保證留著位置。
+        mirrored = Number.NaN;
+        return;
+      }
       const left = view.offsetLeft + (view.clientLeft > 0 ? 0 : view.clientWidth);
       const bottom = (pinned ? thumb.last : thumb.top) + thumb.length;
       node.style.width = `${String(view.offsetWidth - view.clientWidth)}px`;
       node.style.height = `${String(bottom - thumb.top)}px`;
       node.style.translate = `${String(left)}px ${String(view.offsetTop + thumb.top)}px`;
-      // 跟捲動區一樣高：瀏覽器把滾輪一步限在捲動盒的高度內。
+      // 捲動盒照抄捲動區的高度、長度與位置：瀏覽器把滾輪一步限在捲動盒的高度內，動畫到邊界也收得一樣。
       roller.style.height = `${String(view.clientHeight)}px`;
-      // 只在偏太遠（剛出現時是 0）才移回中間：移動會打斷進行中的滾輪動畫。
-      if (Math.abs(roller.scrollTop - MIDDLE) > MIDDLE / 2) {
-        roller.scrollTop = MIDDLE;
+      (roller.firstElementChild as HTMLElement).style.height = `${String(view.scrollHeight)}px`;
+      // 只在捲動區被別的事捲走時對齊：改 `scrollTop` 會打斷進行中的滾輪動畫。
+      if (!(Math.abs(view.scrollTop - mirrored) < 1)) {
+        mirrored = view.scrollTop;
+        roller.scrollTop = mirrored;
         relayed = roller.scrollTop;
       }
     };
@@ -122,7 +127,10 @@ export function ScrollThumbGrip({ viewport }: { viewport: RefObject<HTMLElement 
     const relay = () => {
       const moved = roller.scrollTop - relayed;
       relayed = roller.scrollTop;
+      // 對齊捲動盒也會到這裡；就算捲 0，`scrollBy` 也會取消捲動區進行中的平滑捲動（「捲到最新」、按鍵）。
+      if (moved === 0) return;
       view.scrollBy({ top: moved, behavior: 'instant' });
+      mirrored = view.scrollTop;
     };
     /** 跟按原生捲軸一樣：焦點到對話區、不畫外框，選取的字留著。 */
     const focus = (event: MouseEvent) => {
@@ -175,7 +183,7 @@ export function ScrollThumbGrip({ viewport }: { viewport: RefObject<HTMLElement 
         data-slot="scroll-thumb-grip-roller"
         className="touch-none overflow-x-hidden overflow-y-scroll overscroll-contain [scrollbar-width:none]"
       >
-        <div style={{ height: MIDDLE * 2 }} />
+        <div />
       </div>
     </div>
   );
