@@ -10,10 +10,15 @@
  * 最後兩格跑真的 repo：已提交的 `docs/persistence-schema.json` 沒過期，以及每一種事件都在、每個可達節點都有指紋。
  */
 
-import { readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { collectSessionEventTypes, EVENT_CATALOG_ROOTS } from './known-event-types-catalog.js';
+import {
+  PERSISTENCE_CATALOG_PATH,
+  PERSISTENCE_CATALOG_REGENERATE,
+  renderPersistenceCatalog,
+} from './persistence-catalog.js';
 import { repositoryRoot } from './repository-root.js';
 import {
   extractPersistenceSchema,
@@ -24,8 +29,10 @@ import {
 } from './persistence-schema.js';
 import {
   canonicalizeSchema,
+  persistenceSchemaSnapshot,
   schemaDigest,
   type PersistenceSchemaInventory,
+  type PersistenceSchemaSnapshot,
 } from './persistence-schema-model.js';
 import {
   PAYLOAD,
@@ -680,6 +687,37 @@ describe('這個 repo 的持久化型別圖', { timeout: EXTRACT_TIMEOUT }, () =
       committed,
       `${PERSISTENCE_SCHEMA_PATH} 跟原始碼抽出來的型別圖不一致。重新生成：${PERSISTENCE_SCHEMA_REGENERATE}`,
     ).toBe(renderPersistenceSchema(inventory));
+  });
+
+  const committedCatalog = (): string => {
+    const path = join(root, PERSISTENCE_CATALOG_PATH);
+    return existsSync(path) ? readFileSync(path, 'utf8') : '';
+  };
+
+  it(`已提交的 ${PERSISTENCE_CATALOG_PATH} 沒過期（過期了跑：${PERSISTENCE_CATALOG_REGENERATE}）`, () => {
+    expect(
+      committedCatalog(),
+      `${PERSISTENCE_CATALOG_PATH} 缺漏或跟原始碼不一致。重新生成：${PERSISTENCE_CATALOG_REGENERATE}`,
+    ).toBe(renderPersistenceCatalog(persistenceSchemaSnapshot(inventory)));
+  });
+
+  // 期望取自已提交的 JSON，不經過產生器。
+  it('目錄裡每個根恰好一節、摘要相同，每個具名型別的名稱都在', () => {
+    const graph = JSON.parse(
+      readFileSync(join(root, PERSISTENCE_SCHEMA_PATH), 'utf8'),
+    ) as PersistenceSchemaSnapshot;
+    const [roots = '', named = ''] = committedCatalog().split('\n## 具名型別\n');
+    const sections = [...roots.matchAll(/^### (.+)\n\n- 種類：.+\n- 摘要：`(\w+)`$/gmu)];
+    expect(sections.map((match) => [match[1], match[2]])).toEqual(
+      graph.roots.map((item) => [item.key, item.digest]),
+    );
+    const listed = new Set(
+      [...named.matchAll(/^### (.+)$/gmu)].flatMap((match) =>
+        [...match[1]!.matchAll(/`([^`]+)`/gu)].map((name) => name[1]),
+      ),
+    );
+    const expected = graph.types.flatMap((type) => type.names.map((name) => name.split('#')[1]!));
+    expect(expected.filter((name) => !listed.has(name))).toEqual([]);
   });
 
   it('合成的根檔不在追蹤範圍裡，沒有型別名或宣告位置指向它', () => {

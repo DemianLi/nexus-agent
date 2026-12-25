@@ -43,6 +43,12 @@ import {
   renderPersistenceSchema,
 } from './persistence-schema.js';
 import {
+  PERSISTENCE_CATALOG_PATH,
+  PERSISTENCE_CATALOG_REGENERATE,
+  renderPersistenceCatalog,
+} from './persistence-catalog.js';
+import {
+  persistenceSchemaSnapshot,
   canonicalizeSchema,
   inventoryWithoutSourceLines,
   schemaDigest,
@@ -1565,6 +1571,45 @@ describe('驗收：在夾具樹上跑真的抽取器', { timeout: EXTRACT_TIMEOU
     expect(readFileSync(join(root, PERSISTENCE_SCHEMA_PATH), 'utf8')).toBe(
       renderPersistenceSchema(generated),
     );
+    const catalogPath = join(root, PERSISTENCE_CATALOG_PATH);
+    const catalog = renderPersistenceCatalog(persistenceSchemaSnapshot(generated));
+    expect(readFileSync(catalogPath, 'utf8')).toBe(catalog);
+    const bothFiles = expect.arrayContaining([PERSISTENCE_SCHEMA_PATH, PERSISTENCE_CATALOG_PATH]);
+    expect(JSON.parse(String(authored.stdout))).toMatchObject({ files: bothFiles });
+    expect(JSON.parse(String(updated.stdout))).toMatchObject({ files: bothFiles });
+    const check = (): ReturnType<typeof spawnSync> =>
+      spawnSync(
+        process.execPath,
+        [
+          '--import',
+          'tsx',
+          fileURLToPath(new URL('./gen-persistence-catalog.ts', import.meta.url)),
+          '--root',
+          root,
+          '--check',
+        ],
+        { cwd: harness, encoding: 'utf8', timeout: 120_000 },
+      );
+    expect(check().status).toBe(0);
+    // 抽取失敗：不寫檔、非零碼。
+    put(root, PAYLOAD, 'export interface Payload { readonly value: Missing }\n');
+    const failed = check();
+    expect(failed.status).toBe(1);
+    expect(String(failed.stderr)).toContain('沒有寫檔');
+    put(
+      root,
+      PAYLOAD,
+      'export interface Payload { readonly value: number; readonly label?: string; readonly extra?: number }\n',
+    );
+    for (const damage of [
+      () => writeFileSync(catalogPath, catalog.replace('不要手改', '可以手改')),
+      () => rmSync(catalogPath),
+    ]) {
+      damage();
+      const stale = check();
+      expect(stale.status).toBe(1);
+      expect(String(stale.stderr)).toContain(PERSISTENCE_CATALOG_REGENERATE);
+    }
     verifyPersistenceChanges(root, generated);
     put(
       root,
