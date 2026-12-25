@@ -16,7 +16,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createNexusAgent, HEADLESS_APPROVALS } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { entryApprovalChannel } from './assembly-host.js';
-import { compositionRoots } from './composition-root.testkit.js';
+import { COMPOSITION_CLOSE_HOOK_MS, compositionRoots } from './composition-root.testkit.js';
 import { shippedPlugins, withScriptedModel } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { LoopingChatModel } from './looping-model.js';
@@ -31,7 +31,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   await roots.close();
   for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+}, COMPOSITION_CLOSE_HOOK_MS);
 
 function scratch(): string {
   const dir = mkdtempSync(join(tmpdir(), 'nexus-rounds-log-'));
