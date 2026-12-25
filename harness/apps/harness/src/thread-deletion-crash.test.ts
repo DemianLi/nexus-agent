@@ -14,6 +14,7 @@ import { SESSION_LOG_FORMAT_VERSION, sessionDirectoryName } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { exitWithParentArgv } from './exit-with-parent.fixture.js';
 import { openJsonlSessionStore, projectKey, sessionPathsIn } from './jsonl-session-store.js';
 import {
   readThreadDeletionState,
@@ -75,7 +76,7 @@ function envFor(mode: string): NodeJS.ProcessEnv {
 }
 
 function run(mode: string): ChildProcess {
-  return spawn(process.execPath, ['--import', 'tsx', FIXTURE], {
+  return spawn(process.execPath, [...exitWithParentArgv(), '--import', 'tsx', FIXTURE], {
     cwd: HARNESS_DIR,
     env: envFor(mode),
     stdio: ['ignore', 'ignore', 'pipe'],
