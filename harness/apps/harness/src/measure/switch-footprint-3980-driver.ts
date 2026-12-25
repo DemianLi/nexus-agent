@@ -7,7 +7,7 @@
  * WARM_SETTLE_MS（開對話之前等預熱池補好的毫秒，預設 4000）、PAIR_GAP_MS（成對開時兩條之間隔的毫秒，預設 50）、
  * LLM_FIRST_MS（假模型第一塊之前等的毫秒，預設 200）、HARNESS。輸出 `<OUT>/<TAG>.json`（`leafRuns` 與 `rounds` 原始，`summary` 是 `leafStandalone` 加每一臂一份的 `arms`）。
  */
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -17,6 +17,7 @@ import { performance } from 'node:perf_hooks';
 import { createWireClient } from '@nexus/wire';
 import type { WireClient } from '@nexus/wire';
 import { loginToServe } from '../fixtures.js';
+import { servePid, spawnServe } from '../spawn-serve.js';
 import {
   assertCompositions,
   census,
@@ -244,11 +245,12 @@ async function startServe(arm: Arm): Promise<Running> {
     '9003',
   ];
   const t0 = performance.now();
-  const proc = spawn('node', [...args, '--process-model', processModelOf(arm)], {
+  // `proc` 是看守程式（收 serve 用它），量記憶體與 CPU 用 serve 自己的 `pid`。
+  const proc = spawnServe([...args, '--process-model', processModelOf(arm)], {
     cwd: HARNESS,
     env: childEnv(home),
-    stdio: ['ignore', 'pipe', 'pipe'],
   });
+  const served = servePid(proc);
   const logf = `${OUT}/logs/${TAG}-${arm}-${String(serial)}.log`;
   const at = serial;
   onUnexpectedExit(proc, stopping, (code, signal) => {
@@ -267,7 +269,7 @@ async function startServe(arm: Arm): Promise<Running> {
       return fetch(input, { ...init, headers });
     },
   });
-  return { proc, pid: proc.pid ?? -1, readyMs, client };
+  return { proc, pid: await served, readyMs, client };
 }
 
 async function stopServe(s: Running): Promise<void> {

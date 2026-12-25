@@ -1,5 +1,5 @@
 import type { ChildProcess, ChildProcessByStdio } from 'node:child_process';
-import type { Readable } from 'node:stream';
+import type { Readable, Writable } from 'node:stream';
 
 export type Arm = 'single' | 'per-thread' | 'per-thread-composition';
 export const ARMS: readonly Arm[] = ['single', 'per-thread', 'per-thread-composition'];
@@ -167,7 +167,7 @@ const OUTPUT_TAIL = 4000;
  * `close` 仍要掛：spawn 失敗時沒有 `exit`。
  */
 export function waitServeUrl(
-  proc: ChildProcessByStdio<null, Readable, Readable>,
+  proc: ChildProcessByStdio<Writable | null, Readable, Readable>,
   label: string,
   timeoutMs: number,
   onChunk: (chunk: Buffer) => void,
