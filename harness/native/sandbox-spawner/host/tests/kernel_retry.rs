@@ -120,6 +120,20 @@ static EITHER: [Inject; 2] = [
     Inject::new("other").optional(),
 ];
 static CHOOSY: Spec = Spec::fixed("choosy", &EITHER, false, build_probe);
+static GIVES_COUNTER: Spec = Spec::fixed("source", &[], false, build_counter_source);
+static GIVES_OTHER: Spec = Spec::fixed("source", &[], false, build_other_source);
+
+fn build_counter_source(value: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
+    let mut probe = Probe::parse(value)?;
+    probe.provide = true;
+    Ok(Box::new(probe))
+}
+
+fn build_other_source(value: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
+    let mut probe = Probe::parse(value)?;
+    probe.provide_other = true;
+    Ok(Box::new(probe))
+}
 
 fn row(spec: &'static Spec, config: &str) -> Row {
     Row::Plugin {
@@ -640,12 +654,13 @@ fn a_self_disabled_row_still_cleaning_up_is_not_a_reload() {
 
 #[test]
 fn a_missing_optional_dependency_does_not_shift_the_others_name() {
-    let gives_other = row(&SOURCE, r#"{"tag":"src","provide_other":true}"#);
-    let gives_counter = row(&SOURCE, r#"{"tag":"src","provide":true}"#);
+    let gives_counter = row(&GIVES_COUNTER, r#"{"tag":"src"}"#);
+    let gives_other = row(&GIVES_OTHER, r#"{"tag":"src"}"#);
     let choosy = row(&CHOOSY, r#"{"tag":"choosy","fail":true}"#);
     let mut world = World::new(std::slice::from_ref(&gives_other));
     let first = world.commit(&[gives_other, choosy.clone()]);
     assert_eq!(fingerprints_and_counts(&first), [(1, 1)]);
+    world.commit(&[]);
     world.commit(std::slice::from_ref(&gives_counter));
     let second = world.commit(&[gives_counter, choosy]);
     assert_eq!(fingerprints_and_counts(&second), [(2, 1)]);
