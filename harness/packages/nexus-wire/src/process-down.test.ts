@@ -37,6 +37,17 @@ describe('process/down', () => {
     expect(await decode(encodeSseFrame(down(cause)))).toEqual([down(cause)]);
   });
 
+  it('`data` 多一個沒宣告的欄位：剝掉後照收、記一筆警告', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const extended = {
+      ...down('crash'),
+      params: { namespace: [], data: { cause: 'crash', exitCode: 137 } },
+    } as unknown as Event;
+    expect(await decode(encodeSseFrame(extended))).toEqual([down('crash')]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
   it('折進對話：狀態原封不動，水位不推進', () => {
     const state = reduceConversation(emptyConversation(), running);
     const after = reduceConversation(state, down('crash'));
