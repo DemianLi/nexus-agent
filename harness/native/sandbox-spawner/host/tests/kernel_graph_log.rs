@@ -10,10 +10,10 @@ use nexus_host::kernel::config::Fields;
 use nexus_host::kernel::graph::replay;
 use nexus_host::kernel::{
     Applied, Booting, Build, ConfigError, Cx, Event, GraphChange, Kernel, Limits, Plugin,
-    PluginError, Row, Spec, State, StuckReason,
+    PluginError, Row, Spec, State, StuckReason, Subject,
 };
 
-use support::{boot, cfg, find, owned, settle, Counter};
+use support::{boot, cfg, find, owned, row, settle, Counter};
 struct Ping;
 impl Event for Ping {
     const NAME: &'static str = "test/ping";
@@ -274,4 +274,53 @@ fn a_bound_edge_is_not_a_stuck_edge() {
     );
     assert_eq!(k.state(find(&k, "c")), Some(State::Active));
     assert!(k.snapshot().stuck.is_empty(), "綁上了就不在卡住的邊裡");
+}
+
+#[test]
+fn a_missing_optional_dependency_is_not_a_stuck_edge() {
+    let (mut k, t0) = kernel();
+    let spec = Spec::from_manifest(
+        &cfg(
+            r#"{"name":"c","inject":[{"service":"other","optional":true},{"service":"counter"}]}"#,
+        ),
+        Build::Fn(build_probe),
+    )
+    .unwrap();
+    boot(&mut k, t0, &[row(&spec, "{}")]);
+    let c = find(&k, "c");
+    let stuck = k.snapshot().stuck;
+    assert_eq!(
+        stuck
+            .iter()
+            .map(|e| (e.consumer, e.service.as_str()))
+            .collect::<Vec<_>>(),
+        [(c, "counter")],
+        "只列必填依賴"
+    );
+}
+
+#[test]
+fn a_sealed_row_is_not_a_stuck_edge() {
+    let (mut k, t0) = kernel();
+    boot(
+        &mut k,
+        t0,
+        &[
+            owned("bob", "gov/bob", vec![plug("cb", r#""read":true"#)]),
+            owned("alice", "gov/alice", vec![plug("ca", r#""read":true"#)]),
+        ],
+    );
+    let (ca, cb) = (find(&k, "ca"), find(&k, "cb"));
+    let consumers = |k: &Kernel| {
+        k.snapshot()
+            .stuck
+            .iter()
+            .map(|e| e.consumer)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(consumers(&k), [cb, ca]);
+
+    k.seal(&Subject::parse("gov/alice").unwrap());
+    assert_eq!(k.state(ca), Some(State::Pending), "還沒 run");
+    assert_eq!(consumers(&k), [cb], "封住當下就不列");
 }
