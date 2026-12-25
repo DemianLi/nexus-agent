@@ -329,9 +329,9 @@ describe('N0603 子代理目錄唯一', () => {
   });
 
   /** 停在派出之後（沒有工具結果）的一顆目錄，`data` 蓋掉合法的預設格。 */
-  const dispatched = (data: Record<string, unknown>) => [
+  const dispatched = (data: Record<string, unknown>, toolCallId: unknown = 'c') => [
     { type: 'turn/start', data: { kind: 'message', text: '嗨' } },
-    { type: 'tool/call', data: { callId: 'c', name: 'task', arguments: '{}' } },
+    { type: 'tool/call', data: { callId: toolCallId, name: 'task', arguments: '{}' } },
     { type: 'subagent/catalog', data: { childId: 'kid', callId: 'c', mode: 'one-shot', ...data } },
   ];
 
@@ -361,7 +361,9 @@ describe('N0603 子代理目錄唯一', () => {
     ['mode 是 one-shot', { mode: 'one-shot' }],
     ['mode 是 continuable', { mode: 'continuable' }],
   ])('%s：照常讀回', async (_n, data) => {
-    expect(await failures(await written(dispatched(data)))).toEqual([undefined, undefined]);
+    // 供應端給非字串的呼叫 id 時，`tool/call` 那一顆寫的是同一個值。
+    const events = dispatched(data, 'callId' in data ? data.callId : 'c');
+    expect(await failures(await written(events))).toEqual([undefined, undefined]);
   });
 
   it('切點之前（分叉繼承來的）的壞目錄不掃', async () => {
