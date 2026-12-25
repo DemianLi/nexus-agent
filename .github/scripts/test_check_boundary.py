@@ -303,6 +303,35 @@ class PluginImportTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(self.values(text + '\n'), [('@nexus/plugin-x', name)])
 
+    def test_regex_after_a_keyword_or_statement_head_does_not_hide_an_import(self) -> None:
+        heads = [
+            f'{word} ' for word in 'return typeof case in of do else void delete throw new yield await instanceof'.split()
+        ]
+        heads += ['return /* c */ ', 'if (ok) ', 'while (ok) ', 'for (;;) ', 'with (o) ', 'if (f(a)) ', 'if (s) !']
+        for head in heads:
+            with self.subTest(head=head):
+                regex = head + "/'/.test(s);"
+                hidden = regex + " // it's under src/*\nimport(/* c */ '@nexus/plugin-x');\n"
+                self.assertEqual(self.values(hidden), [('@nexus/plugin-x', '（動態 import）')])
+                self.assertEqual(self.values(regex + " // don't import { a } from '@nexus/plugin-x'\n"), [])
+
+    def test_names_that_look_like_keywords_are_still_divided(self) -> None:
+        for value in (
+            'o.return',
+            'o?.in',
+            'this.#in',
+            'returned',
+            'a_in',
+            'a$in',
+            'o.if(a)',
+            'f(a)',
+            'if ((a)',
+            'if (ok) f(a)',
+        ):
+            with self.subTest(value=value):
+                text = value + " / 2; // see src/*\nimport(/* c */ '@nexus/plugin-x');\n"
+                self.assertEqual(self.values(text), [('@nexus/plugin-x', '（動態 import）')])
+
     def test_type_only_forms_and_plain_strings_pass(self) -> None:
         for text in (
             "import type { a } from '@nexus/plugin-x';",
