@@ -249,6 +249,7 @@ export function createSessionRelationshipChecker(): SessionRelationshipChecker {
         break;
       }
       case 'model/usage':
+      case 'model/first-token':
       case 'assistant/message':
       case 'context/measure': {
         checkModelCall();

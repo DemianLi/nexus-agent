@@ -16,6 +16,7 @@ import {
   STATS_LEDGER_VERSION,
   USAGE_LEDGER_PROJECTION,
   USAGE_LEDGER_VERSION,
+  outputTokensPerSecondOf,
   sessionStatsOf,
   tokenUsageOf,
 } from './session-totals.js';
@@ -145,7 +146,7 @@ describe('sessionStatsOf', () => {
   });
 
   it('整份值換掉，只帶認得的欄位', () => {
-    expect(sessionStatsOf(fold(statsFrame({ ...stats, ttftMs: 1 })).projections)).toEqual(stats);
+    expect(sessionStatsOf(fold(statsFrame({ ...stats, costUsd: 1 })).projections)).toEqual(stats);
     const later = { ...stats, steps: 12 };
     expect(sessionStatsOf(fold(statsFrame(stats), statsFrame(later)).projections)).toEqual(later);
   });
@@ -185,4 +186,31 @@ it('往前翻頁兩格都不動：那是「現在」的事', () => {
   const joined = prependEntries(now, earlier);
   expect(tokenUsageOf(joined.projections)).toEqual({ ...usage, uncachedInputTokens: 422_000 });
   expect(sessionStatsOf(joined.projections)).toEqual(stats);
+});
+
+describe('sessionStatsOf：首字延遲與解碼（#3460）', () => {
+  const timings = { ttftMs: 900, ttftSteps: 3, decodeMs: 4_000, decodeTokens: 120 };
+  const read = (extra: Record<string, unknown>) =>
+    sessionStatsOf(fold(statsFrame({ ...stats, ...extra })).projections);
+
+  it('有記就照讀；沒記的那幾格不存在，不是 0', () => {
+    expect(read(timings)).toStrictEqual({ ...stats, ...timings });
+    expect(read({})).toStrictEqual(stats);
+    expect(read({ ttftMs: 5, ttftSteps: 1 })).toStrictEqual({ ...stats, ttftMs: 5, ttftSteps: 1 });
+  });
+
+  it.each([
+    ['ttftMs 不是整數', { ...timings, ttftMs: 1.5 }],
+    ['decodeTokens 是負的', { ...timings, decodeTokens: -1 }],
+    ['ttftSteps 缺了一格', { ttftMs: 900 }],
+    ['decodeMs 缺了一格', { decodeTokens: 120 }],
+  ])('%s：整顆不收', (_name, extra) => {
+    expect(read(extra)).toBeNull();
+  });
+
+  it('輸出速度＝token ÷ 解碼秒數；沒記或解碼時間是 0 就不給', () => {
+    expect(outputTokensPerSecondOf({ ...stats, decodeMs: 4_000, decodeTokens: 120 })).toBe(30);
+    expect(outputTokensPerSecondOf({ ...stats, decodeMs: 0, decodeTokens: 120 })).toBeUndefined();
+    expect(outputTokensPerSecondOf(stats)).toBeUndefined();
+  });
 });

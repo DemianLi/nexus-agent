@@ -740,6 +740,14 @@ export interface SessionEventMap {
    */
   'model/start': { readonly route?: ModelRoute };
   /**
+   * 這次呼叫第一段非空的文字或推理到了（[#3460](https://github.com/DemianLi/nexus-agent/issues/3460)）：這顆的 `time` 就是首字時刻。
+   * `modelCall` 指它的 `model/start`，一次呼叫最多一筆（寫入點見 `model-call-scope.ts` 的 `beginFirstToken`）。只帶工具呼叫的回覆、
+   * 非串流的呼叫與沒有這個事件的舊日誌都沒有它，讀的人當「沒記」，不是 0。
+   *
+   * 標 `ignorable`：它不進模型也不左右重建，舊 runtime 略過它是對的，所以不升格式版本。
+   */
+  'model/first-token': { readonly modelCall: number };
+  /**
    * 使用者替這條會話選了下一步起用的模型與推理強度（[#723](https://github.com/DemianLi/nexus-agent/issues/723)）。
    *
    * 照 dsh 的 `model/selection`（`packages/api/session-controller/src/agent.ts:333-336`，`5badb15`）：通過型錄驗證之後才寫，**記意圖**；

@@ -28,7 +28,7 @@ function observe(name: string): string[] {
   return events.map((event) => {
     state = sessionStatsUnit.apply(state, event);
     const pending = Object.keys(state.pendingCalls).join(',');
-    return `${event.type}: turns=${state.turns} steps=${state.steps} toolMs=${state.toolMs} counted=${state.turnCounted} open=${state.openModelCall} pending=[${pending}]`;
+    return `${event.type}: turns=${state.turns} steps=${state.steps} toolMs=${state.toolMs} counted=${state.turnCounted} open=${state.openModelCall?.startedAt ?? null} pending=[${pending}]`;
   });
 }
 

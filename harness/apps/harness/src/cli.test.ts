@@ -1206,9 +1206,13 @@ describe('CLI 單機 native 續接改動前形狀的日誌', () => {
           .split('\n')
           .filter((line) => line.includes('"type":"assistant/message"'));
         const lines = (await readFile(path, 'utf8')).split('\n');
-        const swapped = lines.map((line) =>
-          line.includes('"type":"assistant/message"') ? old.shift()! : line,
-        );
+        // 只換訊息本體：封套的 `seq` 與 `modelCall` 是這一份日誌自己的，舊夾具的對不上。
+        const swapped = lines.map((line) => {
+          if (!line.includes('"type":"assistant/message"')) return line;
+          const current = JSON.parse(line) as { data: { message: unknown } };
+          current.data.message = (JSON.parse(old.shift()!) as typeof current).data.message;
+          return JSON.stringify(current);
+        });
         expect(old).toEqual([]);
         await writeFile(path, swapped.join('\n'));
       }

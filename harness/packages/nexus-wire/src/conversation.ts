@@ -248,7 +248,7 @@ export interface AiEntry {
    * `model/start`，由 `assistant/message.modelCall` 指到，同 dsh 的 `stepStartTime`），所以重新整理之後它早於
    * {@link AiEntry.settledAt}、差的是整次呼叫的耗時（#1048；以前取落盤那一刻，兩格相等）。差距就是 TTFT，腳本模型
    * 的量測見 `wire-entry-timestamps.test.ts`。dsh 重新整理後還留得住 `firstTokenTime`，是因為它的日誌記了逐字的
-   * `stream`；我們的日誌沒有（寫入點看不到逐字片段），所以歷史拿不到首字時刻。日誌沒有 `modelCall` 的舊回覆退回
+   * `stream`；我們的日誌只另記首字時刻（`model/first-token`，給 `session-stats` 算 TTFT），這一格不讀它。日誌沒有 `modelCall` 的舊回覆退回
    * 落盤的時刻（兩格相等）。見 {@link ConversationEntry} 的「時刻」。
    */
   readonly startedAt?: number;
