@@ -115,7 +115,6 @@ describe('pre-step 期間按停止', () => {
     },
     30000,
   );
-
 });
 
 /** 監聽者在每一次被叫時的作為；`undefined` 是往下交。 */
@@ -227,17 +226,12 @@ async function runBoth(scenario: Scenario) {
 
 const ABORTED_END = { reason: { kind: 'aborted', cause: { kind: 'user' } } };
 
-const countOf = (events: readonly SessionEvent[], type: string) =>
-  typesOf(events).filter((each) => each === type).length;
-
-/** 中止的那一步沒寫東西：四顆的顆數等於之前叫過模型的次數。 */
-function expectNoStepAfter(events: readonly SessionEvent[], modelCalls: number): void {
-  for (const type of ['model/start', 'model/end'] as const) {
-    expect(countOf(events, type)).toBe(modelCalls);
-  }
-  for (const type of ['request/system', 'request/header'] as const) {
-    expect(countOf(events, type)).toBeLessThanOrEqual(modelCalls);
-  }
+/** 中止的那一步沒寫東西：最後一顆工具結果之後，四顆一顆都沒有。 */
+function expectNoStepAfter(events: readonly SessionEvent[]): void {
+  const types = typesOf(events);
+  const after = types.slice(types.lastIndexOf('tool/result') + 1);
+  expect(after.at(-1)).toBe('turn/end');
+  for (const type of STEP_EVENTS) expect(after).not.toContain(type);
 }
 
 const WORK: ScriptedTurn = { content: '動手。', toolCalls: [{ name: 'work', args: {} }] };
@@ -273,7 +267,7 @@ describe('pre-step 與停止的先後：兩個 loop 的日誌相同', () => {
     for (const run of await runBoth(scenario)) {
       expect(run.listened).toBe(1);
       expect(run.events.at(-1)).toMatchObject({ type: 'turn/end', data: ABORTED_END });
-      expectNoStepAfter(run.events, 1);
+      expectNoStepAfter(run.events);
       expect(run.prompts).toBe(1);
       expect(violationsOf(run.events)).toEqual([]);
     }
@@ -295,7 +289,7 @@ describe('pre-step 與停止的先後：兩個 loop 的日誌相同', () => {
           (event.data as { source?: { kind?: string } }).source?.kind === 'plugin',
       );
       expect(reminders).toHaveLength(1);
-      expectNoStepAfter(run.events, 3);
+      expectNoStepAfter(run.events);
       expect(run.prompts).toBe(3);
       expect(violationsOf(run.events)).toEqual([]);
     }
