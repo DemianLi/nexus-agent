@@ -280,6 +280,16 @@ class PluginImportTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(self.values(text + '\n'), [('@nexus/plugin-x', name) for name in names])
 
+    def test_comment_markers_inside_strings_do_not_hide_an_import(self) -> None:
+        cases = {
+            "const u = 'https://x'; import { a } from '@nexus/plugin-x';": 'a',
+            "Promise.all([fetch('https://x'), import('@nexus/plugin-x')]);": '（動態 import）',
+            "const g = 'src/*'; import(/* c */ '@nexus/plugin-x');": '（動態 import）',
+        }
+        for text, name in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(self.values(text + '\n'), [('@nexus/plugin-x', name)])
+
     def test_type_only_forms_and_plain_strings_pass(self) -> None:
         for text in (
             "import type { a } from '@nexus/plugin-x';",
@@ -290,6 +300,8 @@ class PluginImportTest(unittest.TestCase):
             "declare module '@nexus/plugin-x' {}",
             "const grants = { '@nexus/plugin-x': [] };",
             "// import { a } from '@nexus/plugin-x';",
+            "const u = 'https://x'; // import { a } from '@nexus/plugin-x';",
+            "/*\n import { a } from '@nexus/plugin-x';\n*/",
             "import { a } from '@nexus/core';",
         ):
             with self.subTest(text=text):
