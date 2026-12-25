@@ -63,6 +63,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { toolNameOfCall } from './tool-call-step.js';
 import { TOOL_ERROR_PREFIX } from './tool-events.js';
+import { withResultText } from './tool-pipeline.js';
 import type { CoreToolListener, PipelineExecuteResult, PipelineResult } from './tool-pipeline.js';
 
 /** fence 擋下一次變更的碼。dsh `FsErrorCode` 的同名成員。 */
@@ -299,7 +300,7 @@ function withSkippedNotice(
   if (result.kind !== 'message' || result.isError) return result;
   const suffix = `\n\n(${skippedNotice(record.searchSkipped)})`;
   if (!result.blocks.every((block) => block.type === 'text')) return result;
-  return { ...result, content: `${result.content}${suffix}` };
+  return withResultText(result, `${result.content}${suffix}`);
 }
 
 /**
@@ -343,5 +344,5 @@ export const fsToolErrorsListener: CoreToolListener<'tools/execute'> = async (
   const marked = { ...result, isError: true, ...(error !== undefined && { error }) };
   return result.content.startsWith(BASE_ERROR_WORD)
     ? marked
-    : { ...marked, content: `${TOOL_ERROR_PREFIX}${result.content}` };
+    : withResultText(marked, `${TOOL_ERROR_PREFIX}${result.content}`);
 };

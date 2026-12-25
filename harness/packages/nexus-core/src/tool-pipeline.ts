@@ -65,6 +65,7 @@
  *    `tools/execute` 交回的結果兩者都在時以 `blocks` 為準；`replace` 只能給其中一個，兩個都給或都不給拋 `TypeError`。`content` 留著是給只讀文字的監聽者，不必自己串區塊。
  *    `tools/execute` 交回的 `blocks` 跟工具本體那則造出的視圖是同一個參照（`{ ...view, … }` 一路展開帶過去的也是）時，算沒給新的區塊：內容的形狀照本體回的那則，
  *    `content` 沒換就沿用原本的內容，換了就照原本是字串或陣列給新的文字。陣列裡的圖之類的非文字塊這時不留；要留就自己給新的 `blocks`。
+ *    換上的 `content` 要是字串（省略也算換了），不是就拋 `TypeError`。檔案工具失敗與略過提示只改文字的 `blocks`（{@link withResultText}）同此規則。
  *    先讀後改的拒絕、輸出校驗與撞限替換交回的 `blocks`（{@link freshTextResult}）同樣認參照：原樣交回或只換 `content` 落成字串；複製一份（`[...blocks]`）再交回算給了新的區塊，落成陣列。
  * 8. **`tools/post-execute` 只有 `accept`／`replace`**（範圍，不是表達不出來）：沒有 dsh 的 `block` 與 `additionalContexts`，
  *    等到有消費者要用再加。
@@ -173,9 +174,8 @@ export type PipelineResultView =
 /**
  * 一次呼叫的結果：`tools/execute` 的 `next()` 回的、監聽者原樣交回的。形狀同 {@link PipelineResultView}，只是 `shape` 選填：
  * 生產者給的一定帶，監聽者自己造來交回（或測試裡代替工具本體）的不必帶。內層 core 監聽者換掉結果或短路時（先讀後改的拒絕、輸出校驗、
- * `task` 撞限），交回的 `blocks` 是 `content` 那一格 `text`、`shape` 是 `text`（落地規則見檔頭第 7 條）。例外：`fs-tool-errors.ts` 只改
- * `content` 的兩處——檔案工具失敗時補 `Error: ` 前綴、`grep`／`glob` 接上略過路徑的那句——`blocks` 仍是工具本體那一份，兩者的文字對不上。
- * TODO(#2584)：讓這兩處的 `blocks` 跟 `content` 對齊。
+ * `task` 撞限），交回的 `blocks` 是 `content` 那一格 `text`、`shape` 是 `text`；只改文字時（檔案工具失敗補 `Error: ` 前綴、`grep`／`glob`
+ * 接上略過路徑的那句）`blocks` 同樣是 `content` 那一格 `text`，`shape` 照本體。落地規則見檔頭第 7 條。
  */
 export type PipelineResult =
   | (Omit<Extract<PipelineResultView, { kind: 'message' }>, 'shape'> & {
@@ -256,7 +256,7 @@ declare module './events.js' {
     ): Promise<PipelinePreDecision>;
     /**
      * 環繞派發：計時、計量、短路。`next()` 回內側那一位交回的結果：最內層是工具本體的視圖（{@link PipelineResultView}），內層 core 監聽者
-     * 換掉或短路交回的結果也帶 `blocks`、`shape`；`blocks` 跟 `content` 文字對不上的例外見 {@link PipelineResult}。`exec` 唯讀，**換不了 `exec.signal`**（偏離 1）；
+     * 換掉或短路交回的結果也帶 `blocks`、`shape`。`exec` 唯讀，**換不了 `exec.signal`**（偏離 1）；
      * `next()` 只能呼叫一次（偏離 5）。不呼叫 `next()` 而回自己的 `message` 結果即短路，工具本體不跑。
      * 呼叫了 `next()`、本體回的是 `ToolMessage`、又交回別的 `message` 結果時，換掉的是內容、`status` 與錯誤碼（照交回的 `isError`／`error`；`isError` 為假或省略 `error` 就不掛碼），`tool_call_id`、`name`、`artifact`、`id`、`additional_kwargs` 沿用本體那則；
      * 帶 `fresh: true` 就換成新造的一則，不沿用後三格。
@@ -447,8 +447,33 @@ function badDecision(event: string, value: unknown): TypeError {
   );
 }
 
-/** {@link freshTextResult} 造出的 `blocks`：由 `content` 導出，落地時照 `content` 給字串。不匯出，只有那一個入口登記。 */
+/** {@link textBlocksOf} 造出的 `blocks`：由 `content` 導出，落地時算沒給區塊。不匯出，只有那一支登記。 */
 const derivedTextBlocks = new WeakSet<object>();
+
+/** `content` 那一格 `text` 的 `blocks`，登記成由 `content` 導出（{@link derivedTextBlocks}）。 */
+function textBlocksOf(content: string): readonly PipelineContentBlock[] {
+  const blocks: readonly PipelineContentBlock[] = Object.freeze([
+    Object.freeze({ type: 'text', text: content }),
+  ]);
+  derivedTextBlocks.add(blocks);
+  return blocks;
+}
+
+/** {@link withResultText} 造出的 `blocks`：除了由 `content` 導出，落地的形狀還照本體那則（{@link executeBody}）。 */
+const bodyShapedBlocks = new WeakSet<object>();
+
+/**
+ * core 監聽者只改本體那則結果的文字時用：`content` 與 `blocks` 一起換，其餘欄位照 `result`。不帶 `fresh`，所以落地沿用本體那則的
+ * `artifact`、`id`、`additional_kwargs`，形狀也照本體：原本是字串就給字串，原本是陣列就給只有一個文字塊的陣列。
+ */
+export function withResultText(
+  result: Extract<PipelineResult, { readonly kind: 'message' }>,
+  content: string,
+): Extract<PipelineResult, { readonly kind: 'message' }> {
+  const blocks = textBlocksOf(content);
+  bodyShapedBlocks.add(blocks);
+  return { ...result, content, blocks };
+}
 
 /**
  * core 監聽者換掉結果或短路時造的一則文字結果：完整的 {@link PipelineResult}（`blocks` 是 `content` 那一格 `text`，`shape: 'text'`），
@@ -464,13 +489,9 @@ export function freshTextResult(
   content: string,
   outcome: { readonly isError: boolean; readonly error?: ToolErrorInfo },
 ): PipelineResult & { readonly fresh: true } {
-  const blocks: readonly PipelineContentBlock[] = Object.freeze([
-    Object.freeze({ type: 'text', text: content }),
-  ]);
-  derivedTextBlocks.add(blocks);
   return {
     kind,
-    blocks,
+    blocks: textBlocksOf(content),
     content,
     shape: 'text',
     isError: outcome.isError,
@@ -481,7 +502,7 @@ export function freshTextResult(
 
 /**
  * 監聽者交回的內容：`blocks` 是陣列就用它（可改的複本，交給 `ToolMessage`），否則 `content` 是字串就用它；兩個都不合是 `undefined`。
- * `blocks` 是 {@link freshTextResult} 登記過的那一個參照時，算沒給區塊，照 `content`。
+ * `blocks` 是 {@link textBlocksOf} 登記過的那一個參照時，算沒給區塊，照 `content`。
  */
 function bodyOf(value: {
   readonly content?: unknown;
@@ -503,8 +524,8 @@ function bodyOf(value: {
 /**
  * execute 監聽者改過、交回的結果要造成的內容：本體回的 `ToolMessage`，或本體回的 `Command` 裡屬於這次呼叫的那則（`raw`）。
  *
- * - 給了新的 `blocks`（跟原視圖不是同一個參照），或沒給 `blocks`：同 {@link bodyOf}。
- * - `blocks` 跟原視圖是同一個參照（例如 `{ ...view, isError: true }`），形狀照本體那則：`content` 沒換就沿用原本的內容；
+ * - 給了新的 `blocks`（跟原視圖不是同一個參照，也不是 {@link withResultText} 造的），或沒給 `blocks`：同 {@link bodyOf}。
+ * - `blocks` 跟原視圖是同一個參照（例如 `{ ...view, isError: true }`），或是 {@link withResultText} 造的，形狀照本體那則：`content` 沒換就沿用原本的內容；
  *   換了，原本是字串就給新字串，原本是陣列就給只有一個文字塊的陣列——原本陣列裡的非文字塊不留。
  *   換成不是字串的值時回 `undefined`，呼叫端當成認不得的決定拋 `TypeError`。
  */
@@ -513,7 +534,12 @@ function executeBody(
   original: PipelineResultView,
   view: { readonly content?: unknown; readonly blocks?: unknown },
 ): string | Record<string, unknown>[] | undefined {
-  if (view.blocks === undefined || view.blocks !== original.blocks) return bodyOf(view);
+  const { blocks } = view;
+  if (
+    blocks === undefined ||
+    (blocks !== original.blocks && !bodyShapedBlocks.has(blocks as object))
+  )
+    return bodyOf(view);
   if (view.content === original.content) return raw.content as string | Record<string, unknown>[];
   if (typeof view.content !== 'string') return undefined;
   return typeof raw.content === 'string' ? view.content : [{ type: 'text', text: view.content }];
