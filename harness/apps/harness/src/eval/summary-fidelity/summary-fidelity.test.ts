@@ -627,13 +627,23 @@ describe('摘要之後的前綴快取探針（#3397）', () => {
     const { inputs, pairs } = await run();
     const stateInputs = inputs.filter((input) => !isEntryCall(input));
 
+    // 尾端三則取自題庫與字面值：這一段的最後一句、罐頭回覆、探針句。
+    for (const [at, summary] of [2, 3, 4].entries()) {
+      expect(shape(pairs[at]!.experiment.slice(-3))).toEqual([
+        ['human', contentOf(quad.segments[summary - 1]!.at(-1)!)],
+        ['ai', 'Understood.'],
+        ['human', 'Reply with OK.'],
+      ]);
+    }
     for (const [at, summary] of [2, 3].entries()) {
-      const experiment = pairs[at]!.experiment;
-      expect(experiment.at(-1)?.content).toBe('Reply with OK.');
-      // 第 k+1 次摘要的輸入開頭：系統訊息、第 k 次交下去的摘要與尾巴、罐頭回覆。
-      expect(shape(experiment.slice(0, -1))).toEqual(
-        shape(stateInputs[summary]!.slice(0, experiment.length - 1)),
+      // 第 k+1 次摘要的輸入裡，下一段第一則之前的整串：系統訊息、第 k 次交下去的摘要與尾巴、罐頭回覆。
+      // 長度由這份輸入決定，不由探針決定。
+      const next = shape(stateInputs[summary]!);
+      const boundary = next.findIndex(
+        ([, content]) => content === contentOf(quad.segments[summary]![0]!),
       );
+      expect(boundary).toBeGreaterThan(0);
+      expect(shape(pairs[at]!.experiment.slice(0, -1))).toEqual(next.slice(0, boundary));
     }
   });
 
@@ -759,7 +769,10 @@ describe('摘要之後的前綴快取探針（#3397）', () => {
 
     expect(report).toContain('摘要呼叫 cacheReadTokens：條目 128、現況 192');
     expect(report).toContain(
-      'cacheReadTokens 實驗 640／對照 128  差 512  理論 448  durationMs 實驗 70／對照 100',
+      '探針（先送實驗組）  cacheReadTokens 實驗 640／對照 128  差 512  理論 448  durationMs 實驗 70／對照 100',
+    );
+    expect(report).toContain(
+      '探針（先送對照組）  cacheReadTokens 實驗 640／對照 128  差 512  理論 448  durationMs 實驗 500／對照 400',
     );
     expect(report).toContain('實驗 640／對照 —  差 —');
     expect(report).toContain('第 2 次摘要後 n=2  實驗 70–90  對照 100–100  實驗減對照 -30–-10');
