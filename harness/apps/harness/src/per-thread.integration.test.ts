@@ -17,7 +17,9 @@ import {
   utimes,
   writeFile,
 } from 'node:fs/promises';
+import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
@@ -2654,6 +2656,62 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
   },
 );
 
+/** 一台接了連線、卻不回 `initialize` 的 HTTP MCP server；`recover` 之後卡住的與之後的都照回。 */
+async function hangingMcpServer(
+  tool: string,
+): Promise<{ url: string; recover: () => void; close: () => Promise<void> }> {
+  let release: (() => void) | undefined;
+  const recovered = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const server = createHttpServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on('data', (chunk: Buffer) => chunks.push(chunk));
+    request.on('end', () => {
+      if (request.method !== 'POST') {
+        response.writeHead(request.method === 'DELETE' ? 200 : 405).end();
+        return;
+      }
+      const message = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+        id?: number | string;
+        method: string;
+      };
+      const reply = (body: Record<string, unknown>): void => {
+        response
+          .writeHead(200, { 'Content-Type': 'application/json' })
+          .end(JSON.stringify({ jsonrpc: '2.0', id: message.id, ...body }));
+      };
+      if (message.id === undefined) {
+        response.writeHead(202).end();
+      } else if (message.method === 'initialize') {
+        void recovered.then(() => {
+          reply({
+            result: {
+              protocolVersion: '2025-11-25',
+              capabilities: { tools: {} },
+              serverInfo: { name: 'hang', version: '0' },
+            },
+          });
+        });
+      } else if (message.method === 'tools/list') {
+        reply({ result: { tools: [{ name: tool, inputSchema: { type: 'object' } }] } });
+      } else {
+        reply({ error: { code: -32601, message: 'Method not found' } });
+      }
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    url: `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/mcp`,
+    recover: () => release?.(),
+    close: () =>
+      new Promise((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  };
+}
+
 describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
   'per-thread：serve 的 composition 開關（#3419）',
   () => {
@@ -2683,7 +2741,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
     const startupRowLines = (log: string, id: string): string[] =>
       withoutLogPrefix(log).filter((line) => line.startsWith(`  ${id}（`));
 
-    it('開關開：前台開始聽之後經組合行程代開報一次，名字與原因句同開關關，開兩條 thread 不再報（#3814）', async () => {
+    it('開關開：前台開始聽之後經宿主試連報一次，名字與原因句同開關關，開兩條 thread 不再報（#3814）', async () => {
       const port = await freePort();
       const down = [
         '- insert:',
@@ -2717,13 +2775,125 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       const at = lines.findIndex((line) => line.startsWith('  mcp（'));
       expect(lines[at - 1]).toMatch(/^警告：\d+ 則外掛掛上時交出的話：$/u);
       expect(startupRowLines(running.log(), 'mcp')).toEqual(expected);
-      expect(running.log()).not.toContain('[MCP] 起動後經組合行程試連 MCP server 失敗');
+      expect(running.log()).not.toContain('[MCP] 起動後經宿主試連 MCP server 失敗');
       expect(running.log()).not.toContain('v2 的列 id 要等於插件 id');
 
       expect(replies(await turn(client, 'thread-c1', '你好'))).toEqual(['好']);
       expect(replies(await turn(client, 'thread-c2', '你好'))).toEqual(['好']);
       expect(startupRowLines(running.log(), 'mcp')).toHaveLength(1);
     }, 180_000);
+
+    const NO_WARM = '- id: thread-capacity\n  config:\n    warmProcesses: 0\n';
+
+    const mcpRow = (id: string, config: Record<string, unknown>): string =>
+      [
+        '- insert:',
+        `    - id: ${id}`,
+        "      name: '@nexus/plugin-mcp'",
+        `      config: ${JSON.stringify(config)}`,
+        '',
+      ].join('\n');
+
+    it('開關開、預熱池是 0、沒有人開對話：連不上的 HTTP 與 stdio server 各報一次，組合行程一個都沒起（#4259）', async () => {
+      const port = await freePort();
+      const rows =
+        NO_WARM +
+        mcpRow('mcp-http', {
+          serverName: 'down-http',
+          connection: { transport: 'http', url: `http://127.0.0.1:${String(port)}/mcp` },
+        }) +
+        mcpRow('mcp-stdio', {
+          serverName: 'down-stdio',
+          connection: {
+            transport: 'stdio',
+            command: process.execPath,
+            args: ['-e', 'process.exit(3)'],
+          },
+        });
+      const running = await start([{ content: '好' }], rows, undefined, [], { composition: true });
+      onTestFailed(() => {
+        console.log(running.log().slice(-20_000));
+      });
+      await running.loginUrl(1);
+      await expect
+        .poll(() => startupRowLines(running.log(), 'mcp-stdio').length, { timeout: 30_000 })
+        .toBe(1);
+      expect(startupRowLines(running.log(), 'mcp-http')).toHaveLength(1);
+      expect(startupRowLines(running.log(), 'mcp-http')[0]).toContain('MCP 伺服器 "down-http"');
+      expect(startupRowLines(running.log(), 'mcp-stdio')[0]).toContain('MCP 伺服器 "down-stdio"');
+      expect(childrenRunning(running.child.pid!, 'nexus-composition')).toHaveLength(0);
+      expect(childrenRunning(running.child.pid!, 'conversation-process')).toHaveLength(0);
+    }, 180_000);
+
+    for (const failOnStartupError of [false, true]) {
+      it(`開關開，握手卡住的 HTTP server（failOnStartupError: ${String(failOnStartupError)}）：起動照印網址、報告與第一條對話在上限內回來，server 恢復後下一條新對話有工具（#4259）`, async () => {
+        const hanging = await hangingMcpServer('quorzz_probe');
+        onTestFinished(() => hanging.close());
+        const model = await fakeEndpoint(() => ({ content: '收工' }), true);
+        onTestFinished(() => model.close());
+        const port = await freePort();
+        const rows =
+          NO_WARM +
+          mcpRow('mcp-hang', {
+            serverName: 'hang',
+            failOnStartupError,
+            connection: { transport: 'http', url: hanging.url },
+          }) +
+          mcpRow('mcp-down', {
+            serverName: 'down',
+            connection: { transport: 'http', url: `http://127.0.0.1:${String(port)}/mcp` },
+          });
+        const running = await start([], rows, undefined, [], {
+          composition: true,
+          liveBaseUrl: model.baseURL,
+        });
+        onTestFailed(() => {
+          console.log(running.log().slice(-20_000));
+        });
+        const client = await clientOf(await running.loginUrl(1));
+        const listening = Date.now();
+        const offered = async (thread: string): Promise<{ took: number; tool: boolean }> => {
+          const started = Date.now();
+          await turn(client, thread, `看看-${thread}`);
+          const took = Date.now() - started;
+          const body = model.bodies.findLast(
+            (candidate) =>
+              isMainCall(candidate) &&
+              textOf(candidate.messages.at(-1)!).includes(`看看-${thread}`),
+          );
+          if (body === undefined) throw new Error(`模型沒收到「看看-${thread}」那一次`);
+          return { took, tool: JSON.stringify(body.tools ?? []).includes('quorzz_probe') };
+        };
+
+        // 報告與第一條對話同時量：對話開著的時候試連還在跑。
+        const reporting = expect
+          .poll(() => running.log().includes('still connecting after 5000ms'), { timeout: 30_000 })
+          .toBe(true)
+          .then(() => Date.now() - listening);
+        const during = await offered('thread-during');
+        const reported = await reporting;
+        await expect
+          .poll(() => startupRowLines(running.log(), 'mcp-down').length, { timeout: 30_000 })
+          .toBe(1);
+        const after = await offered('thread-after');
+        hanging.recover();
+        const recovered = await offered('thread-recovered');
+        console.log(
+          `#4259 failOnStartupError=${String(failOnStartupError)}：新對話（試連在跑）${String(during.took)} ms、（已結束）${String(after.took)} ms、恢復後 ${String(recovered.took)} ms；印出網址到報告 ${String(reported)} ms`,
+        );
+        expect([during.tool, after.tool, recovered.tool]).toEqual([false, false, true]);
+        // 網址先印、報告後到：起動沒有等這一台。
+        expect(reported).toBeGreaterThan(3_000);
+        // 寫了 failOnStartupError 的是整列不掛，沒寫的是掛上時交一則話；兩種都只報一次。
+        expect(
+          withoutLogPrefix(running.log()).filter((l) => l === '警告：1 列沒有掛上，其餘照樣起來：'),
+        ).toHaveLength(failOnStartupError ? 1 : 0);
+        // 上限是 5 秒；寬到含起對話行程的時間，仍遠小於沒有上限（不回）。
+        expect(during.took).toBeLessThan(30_000);
+        expect(after.took).toBeLessThan(30_000);
+        expect(reported).toBeLessThan(30_000);
+      }, 180_000);
+    }
 
     it('開關開，stdio 的列連不上：名字與原因句同開關關（宿主照表包守衛起 server），thread 組裝時照樣記', async () => {
       const down = [

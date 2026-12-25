@@ -1469,15 +1469,18 @@ mod calls {
     /// 插件 `mcp`（`src/mcp/service.rs`）：對本機 HTTPS 的假 MCP server，經宿主連線 open、call。
     mod mcp {
         use super::*;
-        use crate::tls_common::fake_mcp::{big_text, handler, FakeMcp, Sessions};
+        use crate::tls_common::fake_mcp::{big_text, handler, stall_initialize, FakeMcp, Sessions};
         use crate::tls_common::{
-            fixture, ConnectProxy, PlainServer, ProxyMode, Request, Response, TlsServer,
+            fixture, ConnectProxy, PlainServer, ProxyMode, RefusedPort, Request, Response,
+            TlsServer,
         };
         use nexus_host::mcp::service::{
             NO_ROOTS, NO_ROOTS_PROXY, PIECES_PER_STEP, PIECE_BYTES, SERVICE,
         };
         use serde_json::json;
+        use std::sync::atomic::{AtomicBool, Ordering};
         use std::sync::{Arc, Mutex};
+        use std::time::{Duration, Instant};
 
         struct Fake {
             port: u16,
@@ -1972,6 +1975,171 @@ mod calls {
             (host, socket)
         }
 
+        fn probe(stream: &mut UnixStream, id: u64, name: &str) -> Result<Value, CallError> {
+            let payload = json!({ "name": name, "elicitation": true }).to_string();
+            call_to(stream, id, SERVICE, "probe", &payload);
+            let (pieces, outcome) = read_pieces(stream, id, |_| false);
+            assert!(pieces.is_empty(), "probe 不送塊：{pieces:?}");
+            outcome.expect("要收尾")
+        }
+
+        /// 一台指到 `port` 的 http server 的範本，不帶憑證，`extra` 的欄位併進 `server`。
+        fn plain_row(port: u16, extra: Value) -> Value {
+            let mut server = json!({
+                "serverName": "fake",
+                "connection": { "transport": "http", "url": format!("https://localhost:{port}/mcp") },
+                "reconnect": { "enabled": false },
+            });
+            for (key, value) in extra.as_object().expect("物件") {
+                server[key] = value.clone();
+            }
+            json!({ "server": server })
+        }
+
+        #[test]
+        fn 前台叫_probe_連得上回_null_連不上帶原因_寫了_fail_on_startup_error_回服務錯() {
+            let fake = fake(&["a"]);
+            let refused_port = RefusedPort::hold();
+            let servers = json!({
+                "up": plain_row(fake.port, json!({ "serverName": "up" })),
+                "down": plain_row(refused_port.port, json!({ "serverName": "down" })),
+                "strict": plain_row(refused_port.port, json!({ "serverName": "strict", "failOnStartupError": true })),
+            });
+            let (_host, socket) = composition_only_host_with(
+                "mcp-probe-front",
+                Role::Front,
+                json!({ "servers": servers }),
+            );
+            let mut stream = connect(&socket);
+            assert_eq!(probe(&mut stream, 1, "up"), Ok(json!({ "warning": null })));
+            let down = probe(&mut stream, 2, "down").expect("沒寫 failOnStartupError：照樣回");
+            let warning = down["warning"].as_str().expect("有原因");
+            assert!(warning.contains("Failed to connect"), "{warning}");
+            let refused = probe(&mut stream, 3, "strict").expect_err("寫了 failOnStartupError");
+            assert_eq!(refused.code, ErrorCode::ServiceError, "{refused:?}");
+            assert!(refused.message.contains("Failed to connect"), "{refused:?}");
+            let refused = probe(&mut stream, 4, "nobody").expect_err("表裡沒有");
+            assert_eq!(refused.code, ErrorCode::BadPayload, "{refused:?}");
+            call_to(&mut stream, 5, SERVICE, "probe", r#"{"server":{}}"#);
+            let (_, outcome) = read_pieces(&mut stream, 5, |_| false);
+            assert_eq!(
+                outcome.expect("要收尾").expect_err("不收整列").code,
+                ErrorCode::BadPayload
+            );
+            let report = control(&mut stream, 6, "up", "status").expect("查得到");
+            assert_eq!(report[0]["status"], "connected", "{report}");
+        }
+
+        #[test]
+        fn probe_不啟用停用中的() {
+            let fake = fake(&["a"]);
+            let refused_port = RefusedPort::hold();
+            let servers = json!({
+                "up": plain_row(fake.port, json!({ "serverName": "up" })),
+                "down": plain_row(refused_port.port, json!({ "serverName": "down" })),
+            });
+            let (_host, socket) = composition_only_host_with(
+                "mcp-probe-disabled",
+                Role::Front,
+                json!({ "servers": servers }),
+            );
+            let mut stream = connect(&socket);
+            let mut id = 0;
+            let mut next = || {
+                id += 1;
+                id
+            };
+            probe(&mut stream, next(), "up").expect("先開出那一份");
+            probe(&mut stream, next(), "down").expect("先開出那一份");
+            for name in ["up", "down"] {
+                control(&mut stream, next(), name, "disable").expect("停用");
+            }
+            assert_eq!(
+                probe(&mut stream, next(), "up"),
+                Ok(json!({ "warning": null })),
+                "連上過的：清單還在，不算連不上"
+            );
+            let down = probe(&mut stream, next(), "down").expect("照樣回");
+            assert!(
+                down["warning"]
+                    .as_str()
+                    .is_some_and(|w| w.contains("disabled")),
+                "{down}"
+            );
+            for name in ["up", "down"] {
+                let report = control(&mut stream, next(), name, "status").expect("查得到");
+                assert_eq!(report[0]["status"], "disabled", "{report}");
+            }
+        }
+
+        /// 握手卡住的 HTTP server：試連與對話的 `open` 都在宿主的取用上限（5 秒）回來，寫不寫 `failOnStartupError` 都一樣；
+        /// server 恢復回應後，下一次 `open` 拿得到工具。
+        #[test]
+        fn 握手卡住時_probe_與_open_都照上限回_server_恢復後下一次_open_有工具() {
+            for fail_on_startup_error in [false, true] {
+                let stuck = Arc::new(AtomicBool::new(true));
+                let server_side = TlsServer::start(stall_initialize(
+                    handler(FakeMcp::with_tools(false, &["a"]), Arc::default()),
+                    Arc::clone(&stuck),
+                    true,
+                ));
+                let row = plain_row(
+                    server_side.port,
+                    json!({ "failOnStartupError": fail_on_startup_error }),
+                );
+                let (_host, socket) = composition_only_host_with(
+                    &format!("mcp-probe-hang-{fail_on_startup_error}"),
+                    Role::Front,
+                    json!({ "servers": { "fake": row } }),
+                );
+                let (_other, open_socket) = composition_only_host_with(
+                    &format!("mcp-open-hang-{fail_on_startup_error}"),
+                    Role::Composition,
+                    json!({ "servers": { "fake": plain_row(server_side.port, json!({ "failOnStartupError": fail_on_startup_error })) } }),
+                );
+                let mut front = connect(&socket);
+                let mut composition = connect(&open_socket);
+                let within = |started: Instant| {
+                    let took = started.elapsed();
+                    assert!(
+                        (Duration::from_secs(4)..Duration::from_secs(8)).contains(&took),
+                        "failOnStartupError={fail_on_startup_error}：{took:?}"
+                    );
+                };
+
+                let started = Instant::now();
+                let probed = probe(&mut front, 1, "fake");
+                within(started);
+                let reason = match probed {
+                    Ok(report) => {
+                        assert!(!fail_on_startup_error);
+                        report["warning"].as_str().expect("有原因").to_string()
+                    }
+                    Err(refused) => {
+                        assert!(fail_on_startup_error);
+                        refused.message
+                    }
+                };
+                assert!(reason.contains("still connecting after 5000ms"), "{reason}");
+
+                let started = Instant::now();
+                if fail_on_startup_error {
+                    let refused = open_refused(&mut composition, 1, &open_name("fake"));
+                    assert!(refused.message.contains("still connecting"), "{refused:?}");
+                } else {
+                    let listed = open_with(&mut composition, 1, &open_name("fake"));
+                    assert_eq!(listed["tools"], json!([]));
+                    assert!(listed["warning"].is_string(), "{listed}");
+                }
+                within(started);
+
+                stuck.store(false, Ordering::SeqCst);
+                let listed = open_with(&mut composition, 2, &open_name("fake"));
+                assert_eq!(listed["warning"], Value::Null, "{listed}");
+                assert_eq!(listed["tools"][0]["name"], "a", "{listed}");
+            }
+        }
+
         fn control(
             stream: &mut UnixStream,
             id: u64,
@@ -2067,6 +2235,9 @@ mod calls {
                     }
                     other => panic!("{tag}：要 denied，收到 {other:?}"),
                 }
+                let refused = probe(&mut stream, 2, "fake").expect_err(tag);
+                assert_eq!(refused.code, ErrorCode::Denied, "{tag}：{refused:?}");
+                assert_eq!(refused.message, "mcp/client/probe 只收前台的呼叫", "{tag}");
             }
         }
 

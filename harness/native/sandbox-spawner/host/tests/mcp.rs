@@ -886,6 +886,38 @@ mod pool {
     }
 
     #[tokio::test]
+    async fn 寫了_fail_on_startup_error_的列_建立那一份也照上限回錯_留在池裡繼續連() {
+        let gate = Arc::new(Notify::new());
+        let fake = Fake::new([Step::UpAfter(Arc::clone(&gate), &["a"])]);
+        let (log, _) = logs();
+        let pool = Pool::new(
+            fake.clone(),
+            Vec::new(),
+            log,
+            Some(Duration::from_millis(100)),
+        );
+        let s = server(json!({ "failOnStartupError": true }));
+        let got = tokio::time::timeout(Duration::from_secs(5), pool.acquire(&s, true))
+            .await
+            .expect("建立那一份照上限回");
+        assert_eq!(
+            got.map(|_| ()).expect_err("寫了 failOnStartupError 就回錯"),
+            "mcp-client(fake): still connecting after 100ms — this assembly goes without its tools; the connection keeps trying in the background"
+        );
+        assert_eq!(pool.connections().len(), 1, "到期的那一份留在池裡");
+        gate.notify_one();
+        let shared = pool.connections().remove(0);
+        until("背景那一次連上", || {
+            shared.status() == Status::Connected
+        })
+        .await;
+        let next = pool.acquire(&s, true).await.expect("下一次取用拿得到");
+        assert_eq!(next.error, None);
+        assert_eq!(fake.attempts(), 1, "用的是背景那一次，不重連");
+        pool.close().await;
+    }
+
+    #[tokio::test]
     async fn 建立那一份的等待上限() {
         let fake = Fake::new([Step::Hang]);
         let (log, _) = logs();
@@ -908,16 +940,17 @@ mod pool {
 }
 
 mod http {
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
 
-    use super::common::fake_mcp::{handler, FakeMcp, Sessions};
+    use super::common::fake_mcp::{handler, stall_initialize, FakeMcp, Sessions};
     use super::common::{client, wait_for};
     use super::common::{fixture, RefusedPort, Request, Response, TlsServer};
     use super::*;
     use nexus_host::mcp::connection::{
         call_meta, connect, instructions_of, list_all_tools, Http, MAX_RESPONSE_BYTES,
     };
-    use nexus_host::mcp::pool::{Connector as _, Generation as _, Log, Pool};
+    use nexus_host::mcp::pool::{Connector as _, Generation as _, Log, Pool, Status};
     use nexus_host::proxy::ProxyPolicy;
     use nexus_host::tls::{client_config, http_client};
     use rmcp::model::{CallToolRequestParams, RequestId};
@@ -926,6 +959,60 @@ mod http {
         let log: Arc<Mutex<Vec<Request>>> = Arc::default();
         let server = TlsServer::start(handler(fake, Arc::clone(&log)));
         (server.port, log)
+    }
+
+    /// 握手卡住、而且那一個請求永遠不回：HTTP 握手的上限到了丟掉那次嘗試，server 恢復之後重新送的才連得上。
+    #[tokio::test]
+    async fn 握手一直沒回_到上限丟掉那次嘗試_server_恢復後連得上() {
+        for fail_on_startup_error in [false, true] {
+            let stuck = Arc::new(AtomicBool::new(true));
+            let server_side = TlsServer::start(stall_initialize(
+                handler(FakeMcp::with_tools(false, &["a"]), Arc::default()),
+                Arc::clone(&stuck),
+                false,
+            ));
+            let pool = Pool::new(
+                Http::with_handshake_timeout(client(), Duration::from_millis(500)),
+                Vec::new(),
+                quiet(),
+                Some(Duration::from_millis(100)),
+            );
+            let s = server(
+                server_side.port,
+                json!({
+                    "failOnStartupError": fail_on_startup_error,
+                    "reconnect": { "initialDelayMs": 50 },
+                }),
+            );
+            match pool.acquire(&s, true).await {
+                Ok(got) => assert!(got.error.is_some() && !fail_on_startup_error),
+                Err(_) => assert!(fail_on_startup_error),
+            }
+            let shared = pool.connections().remove(0);
+            if fail_on_startup_error {
+                // 不在背景重試：到上限就停，下一次取用才重起。
+                tokio::time::timeout(Duration::from_secs(5), async {
+                    while shared.status() != Status::GaveUp {
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                })
+                .await
+                .expect("握手到上限要放棄");
+            }
+            stuck.store(false, Ordering::SeqCst);
+            tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    let got = pool.acquire(&s, true).await;
+                    if got.is_ok_and(|got| got.error.is_none()) {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            })
+            .await
+            .expect("恢復後要連得上");
+            pool.close().await;
+        }
     }
 
     fn server(port: u16, extra: serde_json::Value) -> Server {

@@ -321,14 +321,27 @@ impl pool::Generation for Generation {
     }
 }
 
+/// HTTP 的一代從送出第一個請求到列完工具最久等多久，逾時就丟掉這次嘗試、交給監督者重試。沒有它，接了連線卻不回 `initialize` 的 server
+/// 那一份永遠停在「還在連」，server 恢復了也不會重新送。stdio 的上限是 [`Stdio::startup_timeout`]。
+pub const HTTP_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(60);
+
 /// 池用的 [`pool::Connector`]：每一代都用同一個客戶端（TLS 與代理在建它時就定了）。
 pub struct Http {
     client: reqwest::Client,
+    handshake_timeout: Duration,
 }
 
 impl Http {
+    /// [`Http::new`]，HTTP 握手的上限由呼叫端給（預設 [`HTTP_HANDSHAKE_TIMEOUT`]）。
+    pub fn with_handshake_timeout(client: reqwest::Client, handshake_timeout: Duration) -> Http {
+        Http {
+            client,
+            handshake_timeout,
+        }
+    }
+
     pub fn new(client: reqwest::Client) -> Http {
-        Http { client }
+        Http::with_handshake_timeout(client, HTTP_HANDSHAKE_TIMEOUT)
     }
 }
 
@@ -341,7 +354,25 @@ impl pool::Connector for Http {
         secrets: &[String],
         log: &Log,
     ) -> impl Future<Output = Result<Generation, String>> + Send {
-        connect(server, &self.client, secrets, log)
+        let attempt = connect(server, &self.client, secrets, log);
+        let limit = self.handshake_timeout;
+        async move {
+            let Connection::Http { .. } = server.connection else {
+                return attempt.await;
+            };
+            tokio::time::timeout(limit, attempt)
+                .await
+                .unwrap_or_else(|_| {
+                    Err(scrub(
+                        &format!(
+                            "Failed to connect to streamable HTTP server \"{}, url: {}\" in auto mode: timed out after {limit:?}",
+                            server.name,
+                            server.shown_url()
+                        ),
+                        secrets,
+                    ))
+                })
+        }
     }
 }
 

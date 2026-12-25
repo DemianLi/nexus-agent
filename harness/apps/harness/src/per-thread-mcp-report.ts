@@ -2,8 +2,8 @@
  * per-thread 的前台開始聽之後，經宿主把清單上的 MCP 列各 `open` 一次，連不上的印進伺服器日誌，再收掉。
  *
  * - 組合模式關著（{@link startMcpHostReport}）：前台用自己在宿主上的連線 `open`。
- * - 組合模式開著（{@link startCompositionMcpReport}）：宿主的 `mcp/client` 只收組合行程開連線（`open`），前台改經監督行程請一個組合行程代開，只送名字
- *   （{@link compositionProbeBridge}）。只報一次由前台保證：前台只組這一次，監督行程不對每個組合行程廣播。
+ * - 組合模式開著（{@link startCompositionMcpReport}）：宿主的 `mcp/client` 只收組合行程開連線（`open`），前台叫只收前台的 `probe`，只送名字
+ *   （{@link compositionProbeBridge}、{@link hostProbeAsk}）。不需要組合行程，預熱池是 0 也當場報。只報一次由前台保證：前台只組這一次。
  *
  * **跟 single 的差別**：single 在開始聽之前報，這裡在之後；宿主的取用最多等 5 秒，慢起的 server 報的是 `still connecting`。
  * 見 `docs/operations.md`〈行程模型：`single` 與 `per-thread`〉。
@@ -144,11 +144,11 @@ export function startMcpHostReport(options: McpHostReportOptions): McpHostReport
   };
 }
 
-/** 組合行程代開一次的結果；`signal` 中止時以它的 reason 拒絕。 */
+/** 試連一台的結果；`signal` 中止時以它的 reason 拒絕。 */
 export type McpProbeAsk = (name: string, signal: AbortSignal) => Promise<McpProbeOutcome>;
 
 /**
- * 組合模式下前台試組用的宿主門面：`mcp/client` 的 `open` 只取 `server.serverName`，經 `ask` 請組合行程代開。
+ * 組合模式下前台試組用的宿主門面：`mcp/client` 的 `open` 只取 `server.serverName`，經 `ask` 試連。
  *
  * - `ready`／`warning`：照宿主的清單文件形狀交一份空清單（`warning` 原樣帶），再交 `ready`；跟宿主一樣不收尾，掛到呼叫端取消。
  * - `failed`：以宿主的錯誤碼與那句話丟 `HostCallError`，跟前台直接叫宿主時拿到的一樣。
@@ -190,44 +190,91 @@ export function compositionProbeBridge(ask: McpProbeAsk): HostBridge {
   };
 }
 
-export interface CompositionMcpReportOptions {
-  /** 經監督行程請一個組合行程代開（`SupervisorClient.mcpProbe`）。 */
-  readonly ask: McpProbeAsk;
-  /** 用這個門面組一次、收掉，回要印的行。 */
-  readonly probe: (bridge: HostBridge) => Promise<readonly string[]>;
-  readonly warn: (line: string) => void;
+/** 宿主連線的事：這一次沒送到，或送到了不知道結果。等宿主下一次就緒再問。 */
+const HOST_GONE: ReadonlySet<string> = new Set(['host_lost', 'host_unavailable']);
+/** 宿主沒有這個方法，或不讓前台叫它：版本比 serve 舊的宿主。 */
+const NO_PROBE: ReadonlySet<string> = new Set(['unknown_method', 'denied']);
+
+/** 等宿主下一次就緒（現在就緒的話馬上回）；`signal` 中止時以它的 reason 拒絕。 */
+function nextReady(host: HostBridge, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const onAbort = (): void => {
+      unsubscribe();
+      reject(signal.reason as Error);
+    };
+    // 已經就緒的門面在登記當下就叫 listener，那時 `unsubscribe` 還沒拿到：晚一步再收。
+    const unsubscribe = host.onReady(() => {
+      queueMicrotask(() => {
+        signal.removeEventListener('abort', onAbort);
+        unsubscribe();
+        resolve();
+      });
+    });
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 /**
- * 組合模式的起動報告：開始聽之後非同步組一次。監督行程還沒有組合行程可交時會一直等（預熱池是 0、還沒有人開對話），不擋起動；
- * `close` 收掉還在等的那幾次，之後不再印。
+ * 用前台自己的宿主連線叫 `mcp/client` 的 `probe`（只收前台、只收名字）。宿主還沒連上或連線斷了就等它下一次就緒再問，
+ * 不把它報成 server 連不上；`stop` 或 `signal` 中止時停下。
+ */
+export function hostProbeAsk(host: HostBridge, stop: AbortSignal): McpProbeAsk {
+  return async (name, signal) => {
+    const aborted = AbortSignal.any([signal, stop]);
+    for (;;) {
+      aborted.throwIfAborted();
+      try {
+        const answer = (await host.call(
+          'mcp/client',
+          'probe',
+          { name, elicitation: true },
+          { signal: aborted },
+        )) as { warning?: unknown } | null;
+        return typeof answer?.warning === 'string'
+          ? { kind: 'warning', message: answer.warning }
+          : { kind: 'ready' };
+      } catch (error) {
+        if (!(error instanceof HostCallError)) throw error;
+        if (!HOST_GONE.has(error.code)) {
+          return { kind: 'failed', code: error.code, message: error.message };
+        }
+        await nextReady(host, aborted);
+      }
+    }
+  };
+}
+
+export type CompositionMcpReportOptions = McpHostReportOptions;
+
+/**
+ * 組合模式的起動報告：前台連宿主、就緒後組一次，`mcp/client` 的 `open` 換成宿主的 `probe`（{@link hostProbeAsk}），
+ * 不需要組合行程。`close` 收掉還在等的那幾次，之後不再印。
  */
 export function startCompositionMcpReport(options: CompositionMcpReportOptions): McpHostReport {
   const stop = new AbortController();
-  let closed = false;
-  const bridge = compositionProbeBridge((name, signal) =>
-    options.ask(name, AbortSignal.any([signal, stop.signal])),
-  );
-  const done = (async () => {
-    try {
-      const lines = await options.probe(bridge);
-      if (closed) return;
-      for (const line of lines) options.warn(line);
-    } catch (error) {
-      if (!closed) {
-        options.warn(
-          `[MCP] 起動後經組合行程試連 MCP server 失敗：${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-    }
-  })();
+  const report = startMcpHostReport({
+    ...options,
+    probe: async (host) => {
+      const ask = hostProbeAsk(host, stop.signal);
+      let unsupported = false;
+      const lines = await options.probe(
+        compositionProbeBridge(async (name, signal) => {
+          const outcome = await ask(name, signal);
+          if (outcome.kind === 'failed' && NO_PROBE.has(outcome.code)) unsupported = true;
+          return outcome;
+        }),
+      );
+      return unsupported
+        ? ['[MCP] 宿主做不了試連（版本比 serve 舊），起動時不報連不上的 MCP server']
+        : lines;
+    },
+  });
   return {
-    done,
-    close: async () => {
-      if (closed) return;
-      closed = true;
-      stop.abort(new Error('serve 收了，不再等組合行程試連'));
-      await done;
+    done: report.done,
+    close: () => {
+      stop.abort(new Error('serve 收了，不再等試連'));
+      return report.close();
     },
   };
 }
