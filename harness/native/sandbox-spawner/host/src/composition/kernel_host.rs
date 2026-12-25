@@ -18,8 +18,11 @@
 //! 起來之後換列（啟停、改設定、熱換）一律經葉子對組合行程呼叫橋上的 `tree`（[`METHOD_TREE`]），payload 是 `{ "rows": [...], "host": [...] }`，
 //! `rows` 的形狀同檔裡的 `rows`。`host` 選填，形狀同檔裡的 `host`，但只放**隨清單有無**的宿主服務（今天是 `sessionDurability`）：
 //! 它是整份期望的一部分，這次沒帶就是撤掉。檔裡的 `host` 在起來時定，不受 `tree` 影響。組合行程把兩者轉成 [`crate::kernel::Tree`]
-//! 交給 [`crate::kernel::Kernel::commit`]，**提交完成才回**：`null` 是切換成功；錯是被拒或候選沒能穩定成 ACTIVE
-//! （`service_error`，訊息是內核的原因），沒有任何一列被動到。一次只處理一則，上一則沒回之前再來的回 `busy`。
+//! 交給 [`crate::kernel::Kernel::commit`]。被拒或候選沒能穩定成 ACTIVE 當場回錯（`service_error`，訊息是內核的原因），
+//! 沒有任何一列被動到。切換成功之後**收斂了才回**：換掉的 fiber 都收完、正式列（含依賴換了而重掛的）都停下來。
+//! 結果是 `{ "rows": { "<列 id>": { "key"?: …, "state": …, "reason"?: … } } }`，列出現在的正式列：`state` 是
+//! `active`、`waiting`、`failed`、`disabled` 或 `sealed`，後四種帶 `reason`；`key` 是葉子在 `apply` 收到的列編號。
+//! 收不完的由 apply、收尾與整棵樹的時限斷橋。一次只處理一則，上一則沒回之前再來的回 `busy`。
 //! 提交是整棵原子的：同一次裡有一列沒起來，整次退回。
 //!
 //! # 順序
@@ -39,6 +42,8 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+use serde_json::json;
 
 use super::leaf_exec::{LeafPort, PortEvent, RowInfo, METHOD_TAKE, METHOD_TREE};
 use crate::host_protocol::{CallError, ErrorCode};
@@ -336,6 +341,10 @@ pub struct KernelHost {
     leaf_pid: Option<u32>,
     begun: bool,
     tree_call: Option<u64>,
+    /// `tree_call` 那次提交切換後要收掉的 fiber；它們收完、正式列都停下來才回。
+    replaced: Vec<FiberId>,
+    /// `tree_call` 那次提交已經切換，在等收斂。
+    switched: bool,
     reply: Option<(u64, Result<Value, CallError>)>,
     /// 握手還沒完成就到的 `tree`：橋上的呼叫與 `begin` 的回覆各走各的，葉子一登記好就能送，不等 `begin` 回完。留著，第一次填樹之後再處理。
     early_tree: Option<(u64, Value)>,
@@ -454,6 +463,8 @@ impl KernelHost {
             leaf_pid: None,
             begun: false,
             tree_call: None,
+            replaced: Vec::new(),
+            switched: false,
             reply: None,
             early_tree: None,
             tree_limit: limits.tree,
@@ -611,6 +622,8 @@ impl KernelHost {
         match self.core.kernel().commit(&Tree::new(rows)) {
             Ok(_) => {
                 self.tree_call = Some(id);
+                self.switched = false;
+                self.replaced = self.core.view().replaced_by_commit();
                 self.watch_from(now);
             }
             Err(err) => refuse(pair, ErrorCode::ServiceError, err.to_string()),
@@ -697,6 +710,7 @@ impl KernelHost {
         }
         self.port.pump(pair);
         self.drain_events();
+        self.settle_converged();
         self.watch_tree(now);
         if let Some(kill) = self.link.take_kill() {
             say!("內核要殺世代 {} 的葉子（{}），斷橋", kill.era, kill.why);
@@ -722,9 +736,7 @@ impl KernelHost {
                     self.tree_moved |= self.tree_reached.insert((fiber, to));
                     say!("內核：{name} {from:?} → {to:?}")
                 }
-                KernelEvent::Committed { .. } => {
-                    self.settle_tree(Ok(Value::Null));
-                }
+                KernelEvent::Committed { .. } => self.switched = true,
                 KernelEvent::CommitFailed { error, .. } => {
                     say!("內核：提交失敗：{error}");
                     self.settle_tree(Err(service_error(error)));
@@ -787,7 +799,37 @@ impl KernelHost {
         self.link.ask_kill("整棵樹逾時");
     }
 
+    /// 切換過的提交收斂了就回 `tree`：換掉的 fiber 都收完、正式列都停下來（含依賴換了的重掛）。被退回的候選不等。
+    /// 收不完的由內核的 apply 與收尾時限、整棵樹的時限斷橋。
+    fn settle_converged(&mut self) {
+        if !self.switched || self.tree_call.is_none() {
+            return;
+        }
+        let kernel = self.core.view();
+        if kernel.has_pending_steps() || self.replaced.iter().any(|id| kernel.state(*id).is_some())
+        {
+            return;
+        }
+        let formal = kernel.formal_rows();
+        if !formal.iter().all(|fiber| row_settled(&fiber.health)) {
+            return;
+        }
+        let rows: serde_json::Map<String, Value> = formal
+            .iter()
+            .filter(|fiber| self.names.contains(&fiber.name))
+            .map(|fiber| {
+                (
+                    fiber.name.clone(),
+                    listed_row(self.link.row_of(fiber.id), &fiber.health),
+                )
+            })
+            .collect();
+        self.settle_tree(Ok(json!({ "rows": rows })));
+    }
+
     fn settle_tree(&mut self, outcome: Result<Value, CallError>) {
+        self.switched = false;
+        self.replaced.clear();
         if let Some(id) = self.tree_call.take() {
             self.reply = Some((id, outcome));
         }
@@ -795,6 +837,10 @@ impl KernelHost {
 
     /// 開始收尾。葉子握過手而且還連著才有東西要卸；回 `true` 表示之後要等 [`KernelHost::quiet`]。
     pub fn start_shutdown(&mut self) -> bool {
+        // 收尾會把列全部收掉，等收斂的那一則不能回成空名單。
+        if self.switched {
+            self.settle_tree(Err(service_error("組合行程正在收尾".to_string())));
+        }
         if !self.loaded || !self.link.alive() {
             return false;
         }
@@ -841,6 +887,28 @@ fn row_settled(health: &Health) -> bool {
         Health::Waiting { missing } => !missing.is_empty(),
         Health::Loading | Health::Unloading | Health::Disposed => false,
     }
+}
+
+/// `tree` 回覆裡的一列。`key` 是葉子認得的列編號；沒掛好的帶原因。
+fn listed_row(key: Option<u32>, health: &Health) -> Value {
+    let (state, reason) = match health {
+        Health::Active => ("active", None),
+        Health::Waiting { missing } => ("waiting", Some(format!("缺服務 {}", missing.join("、")))),
+        Health::Failed(error) => ("failed", Some(error.clone())),
+        Health::SelfDisabled(why) => ("disabled", Some(why.clone())),
+        Health::Sealed => ("sealed", Some("這一列的主體被封住".to_string())),
+        Health::Loading | Health::Unloading | Health::Disposed => {
+            unreachable!("收斂的列不會在 {health:?}")
+        }
+    };
+    let mut row = json!({ "state": state });
+    if let Some(key) = key {
+        row["key"] = json!(key);
+    }
+    if let Some(reason) = reason {
+        row["reason"] = json!(reason);
+    }
+    row
 }
 
 fn note_sites(sites: &mut HashMap<String, String>, defs: &[RowDef]) {

@@ -10,14 +10,16 @@ import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tool } from '@langchain/core/tools';
 import { CHANNEL_SERVICE, createHostServicesPlugin } from '@nexus/core';
 import { loadPlugins, mcpEntry } from './load-with-adapter.js';
 import { pidsOf } from '@nexus/core/src/test-pids.fixture.js';
 import { killAll, waitFor } from './test-processes.fixture.js';
 import type { PluginRegistry, PreToolDecision, PreToolListener } from '@nexus/core';
 import { afterEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { RELEASE_NOTE } from './fixture-tools.js';
-import { McpConnectionPool } from '@nexus/mcp-pool';
+import { McpConnectionPool, McpUnreachableError } from '@nexus/mcp-pool';
 import { FIRST_CONNECT_WAIT_MS, MCP_POOL_SERVICE, mcpConfigSchema } from './index.js';
 import type { McpPluginOptions } from './index.js';
 import type { McpConnectionPoolOptions } from '@nexus/mcp-pool';
@@ -202,7 +204,10 @@ describe('第一次就連不上', () => {
     const { pool: shared } = pool();
     const r = row({ failOnStartupError: true });
     r.down();
-    await expect(assemble(shared, r.options)).rejects.toThrow();
+    // 原因鏈上是那一型：宿主靠它分辨「server 起不來」與別的錯（#4401）。
+    await expect(assemble(shared, r.options)).rejects.toMatchObject({
+      cause: expect.any(McpUnreachableError),
+    });
     // 不在背景重試：過了好幾個退避間隔也沒有新的子行程。
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(r.pids()).toEqual([]);
@@ -210,6 +215,27 @@ describe('第一次就連不上', () => {
     r.up();
     const { registry } = await assemble(shared, r.options);
     expect(String(await invoke(registry))).toContain(RELEASE_NOTE);
+  }, 30_000);
+
+  it('failOnStartupError: true 而工具註冊不上：server 活著，拋的不是「起不來」那一型（#4401）', async () => {
+    const { pool: shared } = pool();
+    const r = row({ failOnStartupError: true });
+    const squatter = {
+      plugin: {
+        name: 'squatter',
+        apply: (registry: PluginRegistry) =>
+          void registry.tools.register(
+            tool(() => '別人的', { name: TOOL, description: '佔名', schema: z.object({}) }),
+          ),
+      },
+    };
+    const loading = loadPlugins([
+      squatter,
+      createHostServicesPlugin({ [MCP_POOL_SERVICE]: shared }),
+      mcpEntry(r.options),
+    ]);
+    await expect(loading).rejects.toThrow(TOOL);
+    await expect(loading).rejects.not.toMatchObject({ cause: expect.any(McpUnreachableError) });
   }, 30_000);
 
   it('沒寫 failOnStartupError：這份組裝沒有工具並警告；背景重試連上之後新組裝有、舊的照偏離 2 沒有', async () => {
