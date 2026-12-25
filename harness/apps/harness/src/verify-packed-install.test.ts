@@ -500,6 +500,12 @@ describe('smokeInstalledServe 逾時送 SIGKILL 給整個行程群組', () => {
 
   const alive = isAlive;
 
+  it('看守程式沒回 serve 的 pid 就結束：不掛住，照樣回報', async () => {
+    const env = { ...process.env, NODE_OPTIONS: '--require=/nonexistent-nexus-preload' };
+    const problems = await smokeInstalledServe(dir, dir, env, dir);
+    expect(problems.join('\n')).toMatch(/serve 沒印出網址/u);
+  }, 20_000);
+
   it('serve 忽略 SIGTERM 又起了子行程：逾時被殺之後，子行程也不見', async () => {
     const root = join(dir, 'root');
     mkdirSync(join(root, 'lib'), { recursive: true });
