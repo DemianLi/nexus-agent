@@ -191,6 +191,11 @@ def string_literals(text: str, comments: list[tuple[int, int]] | None = None) ->
         return head.endswith((')', ']', '_', '$')) or head[-1:].isalnum()
 
     regex_before = set('(,=:[!&|?{};+-*%<>~^')
+    # 這些字，以及這些陳述式頭的 `)`，後面的 `/` 是 regex；成員名（`a.in`）不算。
+    regex_words = set('return typeof case in of do else void delete throw new yield await instanceof'.split())
+    head_words = {'if', 'while', 'for', 'with'}
+    word = ''
+    parens: list[bool] = []
     while i < n:
         c = text[i]
         if c == '\n':
@@ -244,8 +249,20 @@ def string_literals(text: str, comments: list[tuple[int, int]] | None = None) ->
             i = j + 1
             prev = '/'
             continue
+        if c.isalpha() or c in '_$':
+            j = i + 1
+            while j < n and (text[j].isalnum() or text[j] in '_$'):
+                j += 1
+            word = '' if prev in ('.', '#') else text[i:j]
+            prev = '(' if word in regex_words else text[j - 1]
+            i = j
+            continue
         if not c.isspace():
-            prev = ')' if ends_value(i) else c
+            closes_head = c == ')' and bool(parens) and parens.pop()
+            if c == '(':
+                parens.append(word in head_words)
+            prev = '(' if closes_head else ')' if ends_value(i) else c
+            word = ''
         i += 1
     return out
 
