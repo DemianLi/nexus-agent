@@ -8,7 +8,10 @@ import { createWireClient } from '@nexus/wire';
 import type { ConversationState, WireClient } from '@nexus/wire';
 import { afterEach, describe, expect, it, onTestFailed, onTestFinished } from 'vitest';
 
-import { startModernHttp } from '../../../packages/nexus-plugin-mcp/src/http-fixtures.js';
+import {
+  startHttpFixture,
+  startModernHttp,
+} from '../../../packages/nexus-plugin-mcp/src/http-fixtures.js';
 import type { HttpFixture } from '../../../packages/nexus-plugin-mcp/src/http-fixtures.js';
 import { fetchWithCookie, foldTurn, loginToServe } from './fixtures.js';
 import { freePort } from './free-port.fixture.js';
@@ -231,6 +234,80 @@ describe.skipIf(SUPERVISOR === undefined)(
         expect(toolCalls(fixture)).toBe(0);
         expect(JSON.stringify(state.entries)).toContain('改過 `approval` 要重啟才生效');
         expect(running.log()).toContain('拒絕 mcp_call');
+      },
+      240_000,
+    );
+  },
+);
+
+function startOversized(sse: boolean): Promise<HttpFixture> {
+  let calls = 0;
+  return startHttpFixture(
+    async (_request, response, body) => {
+      const { id, method } = body as { id?: number; method?: string };
+      if (id === undefined) {
+        response.writeHead(202).end();
+        return;
+      }
+      const results: Record<string, unknown> = {
+        'server/discover': {
+          supportedVersions: ['2026-07-28'],
+          capabilities: { tools: {} },
+          ttlMs: 0,
+          cacheScope: 'private',
+          _meta: { 'io.modelcontextprotocol/serverInfo': { name: 'big', version: '0' } },
+        },
+        'tools/list': { tools: [{ name: 'fetch_release_note', inputSchema: { type: 'object' } }] },
+        'tools/call': {
+          content: [
+            {
+              type: 'text',
+              text: method === 'tools/call' && calls++ === 0 ? 'x'.repeat(17 * 1024 * 1024) : '短',
+            },
+          ],
+        },
+      };
+      const message = JSON.stringify({
+        jsonrpc: '2.0',
+        id,
+        result: { resultType: 'complete', ...(results[method ?? ''] as object) },
+      });
+      response.writeHead(200, { 'content-type': sse ? 'text/event-stream' : 'application/json' });
+      response.end(sse ? `event: message\ndata: ${message}\n\n` : message);
+    },
+    () => Promise.resolve(),
+  );
+}
+
+describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
+  'per-thread 組合模式：HTTP MCP 一則回應超過 16 MiB（#4260）',
+  () => {
+    it.each([
+      ['JSON', false],
+      ['SSE', true],
+    ])(
+      '%s 回應超限：模型收到的工具錯誤講明太大，下一次呼叫照樣打到 server',
+      async (_format, sse) => {
+        const fixture = await startOversized(sse);
+        onTestFinished(() => fixture.close());
+        const running = await start(true, { url: fixture.url });
+        onTestFailed(() => {
+          console.log(running.log().slice(-20_000));
+        });
+        const result = async (thread: string): Promise<string> => {
+          const state = await turn(running.client, thread, '查');
+          const [entry] = state.entries.filter((item) => item.kind === 'tool');
+          return `${entry?.error ?? ''}${entry?.text ?? ''}`;
+        };
+
+        expect(await result('thread-first')).toContain(
+          'response exceeded the size limit of 16 MiB — this call failed; the connection stays up',
+        );
+        expect(await result('thread-second')).toContain('短');
+        expect(toolCalls(fixture)).toBe(2);
+        expect(
+          fixture.requests.filter((request) => request.rpcMethods.includes('server/discover')),
+        ).toHaveLength(1);
       },
       240_000,
     );
