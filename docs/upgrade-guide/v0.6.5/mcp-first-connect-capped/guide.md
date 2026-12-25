@@ -22,6 +22,7 @@ description: 經宿主第一次連 MCP server 最多等 5 秒，慢起的 server
 
 1. 不必改任何檔或指令。
 2. 起動報告出現 `still connecting after 5000ms`，而那台 server 本來就起得慢：讓它起得快（例如事先裝好套件，不要在啟動時下載），
-   `serve` 也可以等它起好之後再開對話。
+   `serve` 也可以等它起好之後再開對話。HTTP server 行程沒重起、舊請求一直不回、只對新請求恢復回應時，再開對話也沒有工具，
+   要 `developer-admin` 在「MCP 連線」按「重連」。
 3. CLI `--composition` 要用到起得慢的 server 而又沒法讓它變快的：拿掉 `--composition`。
 4. 驗證：開一條新對話，工具清單裡有那一台的工具。
