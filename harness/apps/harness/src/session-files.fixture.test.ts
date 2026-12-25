@@ -1,20 +1,25 @@
 /**
  * `session-files.fixture.ts` 自己的規矩：找得到、只讀那一份、讀不懂的不跳過、半行不算數、版號分兩個、
- * 改 header 不准動版號、寫壞了還原得回來。會話一律用真的後端寫出來，檔名經 `sessionPathsIn`。
+ * 改 header 不准動版號、寫壞了還原得回來、孤兒日誌認得出來。會話一律用真的後端寫出來，檔名經 `sessionPathsIn`。
  */
 
 import { mkdir, readFile, writeFile, appendFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { SESSION_LOG_FORMAT_VERSION } from '@nexus/core';
+import { generationLogFilename, SESSION_LOG_FORMAT_VERSION } from '@nexus/core';
 import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
 
-import { openJsonlSessionStore, sessionPathsIn } from './jsonl-session-store.js';
+import {
+  legacyTwoFilePathsIn,
+  openJsonlSessionStore,
+  sessionPathsIn,
+} from './jsonl-session-store.js';
 import {
   closedSessionEvents,
   LEGACY_TWO_FILE_FORMAT_VERSION,
   findSession,
+  orphanLogsUnder,
   rewriteSessionHeader,
   sessionEvents,
   sessionEventsOf,
@@ -265,5 +270,52 @@ describe('改 header', () => {
       rewriteSessionHeader(root, 'cli', (raw) => JSON.stringify({ ...raw, version: older })),
     ).rejects.toThrow('不改版號');
     expect(await readFile(path, 'utf8')).toBe(original);
+  });
+});
+
+describe('orphanLogsUnder', () => {
+  const extension = extname(generationLogFilename(0));
+  const current = generationLogFilename(SESSION_LOG_FORMAT_VERSION);
+
+  it('同一份會話的好幾個世代（含版本 0）、墓碑、別的副檔名都不算', async () => {
+    await written(root, 'cli');
+    await writeGenerationFile(root, 'cli', 0);
+    await writeGenerationFile(root, 'cli', SESSION_LOG_FORMAT_VERSION - 1);
+    await writeFile(join(sessionPathsIn(root, 'cli').sessionDirectory, 'notes.txt'), 'x');
+    // id 帶日誌副檔名：會話目錄名也帶，目錄本身不算。
+    await writeGenerationFile(root, `odd${extension}`, SESSION_LOG_FORMAT_VERSION);
+    expect(await orphanLogsUnder(root)).toEqual([]);
+  });
+
+  it('舊路徑與會話目錄裡多寫的日誌都列出來，巢狀目錄也找', async () => {
+    const nested = join(root, 'run');
+    await written(nested, 'cli');
+    const legacy = legacyTwoFilePathsIn(nested, 'cli').log;
+    const inside = join(sessionPathsIn(nested, 'cli').sessionDirectory, `extra${extension}`);
+    await writeFile(legacy, '');
+    await writeFile(inside, '');
+    expect((await orphanLogsUnder(root)).sort()).toEqual([legacy, inside].sort());
+  });
+
+  it.each([
+    ['檔名不是正規世代', `extra${extension}`, 'cli', { version: undefined }],
+    ['第一行的 type 不是 session', current, 'cli', { type: 'turn/start' }],
+    ['header 行的版號跟檔名不同', current, 'cli', { version: SESSION_LOG_FORMAT_VERSION - 1 }],
+    ['header 行的 id 不是字串', current, '1', { id: 1 }],
+    ['不在自己的會話目錄裡', current, 'cli', { id: 'other' }],
+  ])('%s：算孤兒', async (_, name, owner, override) => {
+    const directory = sessionPathsIn(root, owner).sessionDirectory;
+    await mkdir(directory, { recursive: true });
+    const path = join(directory, name);
+    const line = { type: 'session', version: SESSION_LOG_FORMAT_VERSION, id: 'cli', ...override };
+    await writeFile(path, `${JSON.stringify(line)}\n`);
+    expect(await orphanLogsUnder(root)).toEqual([path]);
+  });
+
+  it('第一行不是 JSON 物件：算孤兒', async () => {
+    const directory = sessionPathsIn(root, 'cli').sessionDirectory;
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, current), 'null\n');
+    expect(await orphanLogsUnder(root)).toEqual([join(directory, current)]);
   });
 });
