@@ -7,7 +7,7 @@
 //! | `begin` | 組合行程 → 葉子 | `{era, credential}` | `{era, credential}`，原樣帶回 |
 //! | `apply`、`dispose` | 組合行程 → 葉子 | `{row, era, seq}`；登記過這一列的 [`RowInfo`]（[`LeafPort::describe`]）時，`apply` 另帶 `plugin`、`config`、`handles`，有綁到別列提供的服務時再帶 `bindings`（`{服務名: 提供者那一列}`） | `null`（收到了）；回錯算這道指令失敗 |
 //! | `report` | 葉子 → 組合行程 | `{row, era, seq, outcome, message?, sites?}`，`outcome` 是 `applied`、`disposed` 或 `failed`；`sites` 是這一列 effect 的登記位置（字串陣列，不解讀，見 [`LeafPort::sites`]） | `null` |
-//! | `tree` | 葉子 → 組合行程 | `{rows, host?}`，見 [`super::kernel_host`] | 提交完成才回：`null` 是切換成功，錯是被拒或沒能穩定 |
+//! | `tree` | 葉子 → 組合行程 | `{rows, host?}`，見 [`super::kernel_host`] | 切換後收斂了才回 `{rows}`（正式列與狀態）；錯是被拒或沒能穩定 |
 //!
 //! - 世代與憑證放在 `begin` 呼叫、不放進 `hello` 框：不動橋的協定版本與 `pair-vectors.json`。
 //!   `begin` 之前不送任何指令；葉子帶回的世代或憑證不符、或憑證已用過，這條連線不算握手成功（[`PortEvent::Refused`]），由擁有者斷線。

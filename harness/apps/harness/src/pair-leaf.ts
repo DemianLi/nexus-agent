@@ -70,7 +70,7 @@ export interface PairLeafOptions {
    */
   readonly kernel?: (
     report: (body: LeafReportBody) => Promise<void>,
-    tree: (rows: readonly KernelRow[], host: readonly KernelHostService[]) => Promise<void>,
+    tree: (rows: readonly KernelRow[], host: readonly KernelHostService[]) => Promise<Json>,
     take: (row: string, service: string) => Promise<void>,
   ) => KernelLeaf;
   /** 有給就在連上橋之後把連線交給它：會話日誌的寫入走這條橋（`composition-session-store.ts`）。 */
@@ -141,7 +141,7 @@ export async function startPairLeaf(options: PairLeafOptions): Promise<void> {
     async (rows, host) => {
       const bridge = await connected;
       if (bridge.call === undefined) throw new Error('這條橋不能送 tree');
-      await bridge.call(TREE_METHOD, {
+      return bridge.call(TREE_METHOD, {
         rows: rows as unknown as Json,
         host: host as unknown as Json,
       });

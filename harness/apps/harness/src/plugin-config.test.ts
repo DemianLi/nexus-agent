@@ -33,10 +33,12 @@ import {
   DEFAULT_SUMMARIZATION,
   DEFAULT_TOOL_RESULT_PRUNE,
 } from '@nexus/core';
+import { McpUnreachableError } from '@nexus/mcp-pool';
 
 import {
   applyEntryPatches,
   composeEntries,
+  dropsWithoutClosing,
   loadOptionalPatches,
   loadOverlayPatches,
   loadPluginConfig,
@@ -1359,5 +1361,29 @@ describe('insert 的模組路徑錨在 patch 檔旁邊', () => {
     const entries = composeEntries({ shipped, overlays: [patch], warn: (m) => said.push(m) });
     expect(said).toEqual([]);
     expect(entries[0]).toMatchObject({ disabled: true });
+  });
+});
+
+describe('dropsWithoutClosing：掉了而不擋對話的只有一種（#4401）', () => {
+  it('出貨的 mcp 模組加上「server 起不來」那一型，兩個都要', async () => {
+    const root = privateDirectory();
+    const shipped = writePrivate(root, 'cordis.yml', '[]\n');
+    writePrivate(root, 'own.mjs', `export * from '${import.meta.resolve('@nexus/plugin-mcp')}';\n`);
+    const config = "{ serverName: srv, connection: { transport: stdio, command: 'true' } }";
+    const patch = writePrivate(
+      root,
+      'p.yml',
+      `- insert:\n    - id: mcp\n      name: '@nexus/plugin-mcp'\n      config: ${config}\n` +
+        `    - id: own\n      name: './own.mjs'\n      config: ${config}\n`,
+    );
+    const { plugins } = await loadPluginConfig({ shipped, overlays: [patch], warn: () => {} });
+    const [shippedRow, ownRow] = plugins;
+    if (shippedRow === undefined || ownRow === undefined) throw new Error('兩列都要在');
+    const unreachable = new McpUnreachableError(new Error('連不上'));
+
+    expect(dropsWithoutClosing(shippedRow, unreachable)).toBe(true);
+    expect(dropsWithoutClosing(shippedRow, new Error('連不上'))).toBe(false);
+    // 部署方自己的模組丟同一型，不能靠它讓自己變成可少掛。
+    expect(dropsWithoutClosing(ownRow, unreachable)).toBe(false);
   });
 });
