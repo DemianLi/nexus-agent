@@ -684,7 +684,7 @@ export class StreamIdleTimeoutError extends Error {
  *    常駐測試在 `stream-completion-check.test.ts` 的「閒置逾時的粒度」。
  *
  * @param timeoutMs - 閒置多久算逾時。
- * @param baseFetch - 底層的 fetch。產品路徑是 {@link withInbandStreamErrors}；測試換掉它。
+ * @param baseFetch - 底層的 fetch。產品路徑是 {@link withStreamCompletionCheck}（條目關掉完成檢查時是 {@link withStreamRepetitionGuard}）；測試換掉它。
  * @returns 一個 fetch：非 SSE、非 2xx、沒有 body 的回應原樣放行，其餘把 body 包上閒置計時。
  */
 export function withStreamIdleTimeout(
@@ -779,12 +779,10 @@ export class StreamRepetitionError extends Error {
 
 const LETTER = /\p{L}/u;
 
-/** 一個通道（正文或推理）的重複計數器：回傳撞到門檻的那個字。 */
 function repetitionCounter(): (text: string) => string | undefined {
   let last = '';
   let count = 0;
   return (text) => {
-    // `for...of` 以 code point 走，增補平面的字算一個。
     for (const character of text) {
       if (character === last) count += 1;
       else {
@@ -828,7 +826,6 @@ export function withStreamRepetitionGuard(baseFetch: typeof fetch = fetch): type
     const countContent = repetitionCounter();
     const countReasoning = repetitionCounter();
 
-    /** 一則完整事件：撞到門檻回傳錯誤。 */
     const inspect = (event: string): StreamRepetitionError | undefined => {
       const data = sseDataOf(event);
       if (!data.includes('"delta"')) return undefined;
@@ -998,7 +995,7 @@ const KNOWN_FINISH_REASONS: ReadonlySet<string> = new Set([
  * 1. **在位元組層解 SSE，不是在轉接器解好的事件上**（理由 1，基座表達不出來）。
  * 2. **不新增 `STREAM_CLOSED` 碼**：nexus 沒有轉接器那一層。
  *
- * @param baseFetch - 底層的 fetch。產品路徑是 {@link withInbandStreamErrors}；測試換掉它。
+ * @param baseFetch - 底層的 fetch。產品路徑是 {@link withStreamRepetitionGuard}；測試換掉它。
  * @returns 一個 fetch：非 SSE、非 2xx、沒有 body 的回應原樣放行，其餘把 body 包上完成檢查。
  */
 export function withStreamCompletionCheck(baseFetch: typeof fetch = fetch): typeof fetch {
@@ -1639,12 +1636,8 @@ export function createLiveModel(
 
   const fields: GuardedChatOpenAIFields = {
     model: config.modelId,
-    // `fetch` 疊四層（再加最內層貼著底層 fetch 的串流用量回報，只旁讀不改位元組；夾在中間外層的完成檢查；
-    // 與最外面一層的 `User-Agent`，只改請求標頭）：最內層是
-    // 送出前換 body 的三格（{@link withShippedRequestBody}，夾具共用）——換掉空的助手內容、補上空的工具結果與拿掉助手訊息的 `name`，
-    // 往外一層把串流內回報的錯誤翻成 HTTP 錯誤回應（才進得了重試射程），再往外攔單字元重複（{@link withStreamRepetitionGuard}），
-    // 外層是第一則事件之後的閒置逾時。
-    // 外層收到的是中間那層嗅完第一則事件的那份回應。
+    // `fetch` 由內到外：串流用量回報 → 換 body（{@link withShippedRequestBody}）→ 串流內錯誤翻成 HTTP 錯誤回應（才進得了重試射程）
+    // → 單字元重複 → 完成檢查 → 閒置逾時 → `User-Agent`。各層的理由見各自的 docblock。
     configuration: {
       baseURL: config.baseUrl,
       // **每次請求前才解析**（openai 的 `apiKey` 收函式，實測經過 `bindTools`／`withConfig` 之後還在，

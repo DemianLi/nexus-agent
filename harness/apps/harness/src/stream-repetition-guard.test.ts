@@ -29,10 +29,9 @@ const chunk = (delta: Record<string, unknown>, finish: string | null = null): st
   sseChunk({ id: 'c1' }, { choices: [{ index: 0, delta, finish_reason: finish }] });
 const DONE = 'data: [DONE]\n\n';
 
-/** 每個字一則事件的正文。 */
+/** 每個字一則事件。 */
 const each = (text: string, field = 'content'): string =>
   [...text].map((character) => chunk({ [field]: character })).join('');
-/** 開場、本文、`stop` 收尾。 */
 const stream = (body: string): string =>
   chunk({ role: 'assistant', content: '' }) + body + chunk({}, 'stop') + DONE;
 
@@ -42,8 +41,8 @@ const reply =
     response.end(text);
   };
 
-/** 一次一個事件地重複吐「具」直到被掛斷；`sent` 記吐了幾個。撞不到守衛的話在上限以 `length` 收尾。 */
 const CAP = 3_000;
+/** 一次一個事件地重複吐「具」直到被掛斷；`sent` 記吐了幾個。撞不到守衛的話在上限以 `length` 收尾。 */
 function repeating(sent: number[]): Body {
   return (response) => {
     let count = 0;
@@ -91,7 +90,6 @@ afterEach(async () => {
 const config = (overrides: Record<string, unknown> = {}) =>
   liveModelConfigSchema.parse({ baseUrl, ...overrides });
 
-/** 打一次模型（不重打），回拋出來的錯與讀到的正文。 */
 async function once(model = createLiveModel(config())) {
   let text = '';
   let error: unknown;
