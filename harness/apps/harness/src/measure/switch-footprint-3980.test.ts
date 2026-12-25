@@ -4,6 +4,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
+import { exitWithParentArgv } from '../exit-with-parent.fixture.js';
 import { resolveProcessModel } from '../process-launcher.js';
 import { useTempDirs } from '../temp-dirs.testkit.js';
 import {
@@ -498,6 +499,9 @@ describe('summarizeArm：兩臂同一個形狀', () => {
   });
 });
 
+/** 不自己結束的子行程的起法：vitest worker 不在時它自己結束。 */
+const scriptArgv = (code: string): string[] => [...exitWithParentArgv(), '-e', code];
+
 describe('stopChild', () => {
   const spawned: ChildProcess[] = [];
   afterEach(() => {
@@ -505,7 +509,7 @@ describe('stopChild', () => {
       if (p.exitCode === null && p.signalCode === null) p.kill('SIGKILL');
   });
   const child = (code: string): ChildProcess => {
-    const p = spawn(process.execPath, ['-e', code], { stdio: 'ignore' });
+    const p = spawn(process.execPath, scriptArgv(code), { stdio: 'ignore' });
     spawned.push(p);
     return p;
   };
@@ -575,7 +579,9 @@ describe('onUnexpectedExit', () => {
   });
 
   it('先放進 stopping 再結束的，不記', async () => {
-    const p = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+    const p = spawn(process.execPath, scriptArgv('setInterval(() => {}, 1000)'), {
+      stdio: 'ignore',
+    });
     await new Promise((resolve) => p.once('spawn', resolve));
     const stopping = new Set<ChildProcess>([p]);
     const recorded: unknown[] = [];
@@ -592,7 +598,9 @@ describe('waitServeUrl', () => {
       if (p.exitCode === null && p.signalCode === null) p.kill('SIGKILL');
   });
   const serve = (code: string) => {
-    const p = spawn(process.execPath, ['-e', code], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(process.execPath, scriptArgv(code), {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
     spawned.push(p);
     return p;
   };

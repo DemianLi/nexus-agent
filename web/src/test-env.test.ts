@@ -22,3 +22,11 @@ describe('測試環境', () => {
     expect(sessionStorage).toBe(dom.window.sessionStorage);
   });
 });
+
+describe('父行程不在了 worker 自己結束', () => {
+  it('這個 worker 裝著 `vitest.orphan-exit.mjs` 的監聽', () => {
+    expect(process.listeners('disconnect').map((listener) => listener.name)).toContain(
+      'nexusOrphanExit',
+    );
+  });
+});
