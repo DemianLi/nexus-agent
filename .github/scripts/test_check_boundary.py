@@ -327,10 +327,15 @@ class PluginImportTest(unittest.TestCase):
             'f(a)',
             'if ((a)',
             'if (ok) f(a)',
+            '_in',
+            '$of',
+            'a)',
+            'total/(count)',
         ):
             with self.subTest(value=value):
                 text = value + " / 2; // see src/*\nimport(/* c */ '@nexus/plugin-x');\n"
                 self.assertEqual(self.values(text), [('@nexus/plugin-x', '（動態 import）')])
+        self.assertEqual(self.values("import('@nexus/plugin-x'); done"), [('@nexus/plugin-x', '（動態 import）')])
 
     def test_type_only_forms_and_plain_strings_pass(self) -> None:
         for text in (
