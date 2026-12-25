@@ -290,22 +290,29 @@ describe('對話行程死掉時的下行', () => {
     expect(line.events).toEqual([]);
   });
 
-  it('等到上限收線之後，客戶端才斷、`down` 才到：登記已經移除，沒有例外', async () => {
-    const upstream = await conversation();
-    const { handler, downlinks, down } = front(() => upstream.socket, { waitMs: 100 });
-    const gone = new AbortController();
-    const line = follow(await open(handler, 't1', { signal: gone.signal }));
-    await expect.poll(() => upstream.responses.length).toBe(1);
-    upstream.responses[0]!.end();
-    await line.done;
-    expect(downlinks.size).toBe(0);
+  it.each([
+    ['乾淨結束', false, (response: ServerResponse) => response.end()],
+    ['被當場斷線', true, (response: ServerResponse) => response.destroy()],
+  ])(
+    '上游%s、等到上限收線之後，客戶端才斷、`down` 才到：登記已經移除，沒有例外',
+    async (_name, failed, die) => {
+      const upstream = await conversation();
+      const { handler, downlinks, down } = front(() => upstream.socket, { waitMs: 100 });
+      const gone = new AbortController();
+      const line = follow(await open(handler, 't1', { signal: gone.signal }));
+      await expect.poll(() => upstream.responses.length).toBe(1);
+      die(upstream.responses[0]!);
+      await line.done;
+      expect(downlinks.size).toBe(0);
+      expect(line.failure() !== undefined).toBe(failed);
 
-    gone.abort();
-    down('t1', 'crash');
-    await pause();
-    expect(line.failure()).toBeUndefined();
-    expect(line.events).toEqual([]);
-  });
+      gone.abort();
+      down('t1', 'crash');
+      await pause();
+      expect(downlinks.size).toBe(0);
+      expect(line.events).toEqual([]);
+    },
+  );
 
   it('死在一顆框寫到一半（分隔的兩個換行也拆在兩塊）：殘段丟掉，最後一顆是 process/down', async () => {
     const upstream = await conversation();
