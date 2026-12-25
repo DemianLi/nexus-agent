@@ -6,7 +6,7 @@
  *   簽章用的是從瀏覽器會話密鑰衍生出來的另一把子鑰。把一顆的值放到另一顆的名字底下，簽章就對不上。
  *   wire 路由的放行範圍由 `wire-handler.ts` 的 `admit` 判（`wire-principal.ts` 的 `principalMayReach`）。
  * - **cookie 的內容**：`{ version, authority, issuedAt, expiresAt, embedder, subject, userId, sessionIdSha256 }`，
- *   不帶票、不帶服務憑證。屬性同獨立頁面那顆：`Path=/`、`HttpOnly`、`SameSite=Strict`、不設 `Domain`。
+ *   不帶票、不帶服務憑證。屬性同獨立頁面那顆：`Path=/`、`HttpOnly`、`SameSite=Strict`、不設 `Domain`，serve 自己的 listener 走 TLS 才加 `Secure`。
  * - **兌換**：票只能兌換一次（`EmbedTicketStore.redeem`）。兌換時再問一次身分對應，對應被撤掉的票換不到 cookie。
  *   續期就是嵌入方再換一張票、元件再兌換一次：同一個 authority 的嵌入 cookie 同名，新的蓋掉舊的。舊的那顆不失效，到它自己的到期時間為止；
  *   兌換成功時在記憶體記下這條登入最晚的到期時間，已開的下行手上的舊 cookie 過期時據此判斷續上了沒（`recheckOpenStream`）。
@@ -161,11 +161,13 @@ export class EmbedSessionCookies {
   /**
    * 簽一顆 cookie。
    *
+   * @param secure - serve 自己的 listener 走 TLS：cookie 加 `Secure`。
    * @returns `Set-Cookie` 的值與到期時間（毫秒時間戳）。
    */
   issue(
     authority: string,
     identity: Omit<EmbedPrincipal, 'kind'>,
+    secure: boolean,
   ): { readonly setCookie: string; readonly expiresAt: number } {
     const issuedAt = this.#now();
     const expiresAt = issuedAt + this.#maxAgeMs;
@@ -183,7 +185,7 @@ export class EmbedSessionCookies {
     const value = `${COOKIE_VERSION_TAG}.${body}.${encodeBase64Url(this.#sign(body))}`;
     const maxAge = Math.floor(this.#maxAgeMs / 1000);
     return {
-      setCookie: `${cookieName(authority)}=${value}; Max-Age=${String(maxAge)}; Path=/; Expires=${new Date(expiresAt).toUTCString()}; HttpOnly; SameSite=Strict`,
+      setCookie: `${cookieName(authority)}=${value}; Max-Age=${String(maxAge)}; Path=/; Expires=${new Date(expiresAt).toUTCString()}; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`,
       expiresAt,
     };
   }
@@ -332,6 +334,7 @@ export interface EmbedSession {
 
 export function createEmbedSession(options: EmbedSessionOptions): EmbedSession {
   const warn = options.warn ?? (() => undefined);
+  const secure = options.scheme === 'https:';
 
   const audited = (record: Parameters<EmbedAudit['recordRedeem']>[0], response: Response) =>
     respondAfterAudit(
@@ -407,7 +410,7 @@ export function createEmbedSession(options: EmbedSessionOptions): EmbedSession {
         embedder,
         loginSessionSha256: sessionIdSha256,
       });
-      const cookie = options.cookies.issue(authority, base);
+      const cookie = options.cookies.issue(authority, base, secure);
       const response = await audited(
         {
           outcome: 'redeemed',
