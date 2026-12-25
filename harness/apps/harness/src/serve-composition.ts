@@ -1,5 +1,6 @@
 /**
  * - 所有對話共用這一個葉子，組合行程只綁一次 thread，標籤是 {@link SERVE_THREAD_LABEL}；會話日誌照每次 `log_open` 拿到的編號分開寫。
+ * - **一對起好之後 serve 才開始聽**（`ServeCompositionMode.beforeListen`）：網址印出來時橋已經接上。
  * - 收尾先收 serve（thread 的最後幾筆日誌還要經組合行程寫），再收一對。一對在自己的行程組，終端的 Ctrl-C 只打到 serve。
  * - 收一對時同時關兩支的 stdin；宿主照縮短的梯度（{@link SERVE_MCP_STOP_GRACE_MS}）收完 MCP server 才結束。
  *   `/readyz` 時間窗、等一對、強制收那一步的上限（{@link SERVE_DRAIN_BUDGET_MS}、{@link SERVE_PAIR_STOP_MS} 與 {@link SERVE_HOST_STOP_MS} 取大的、`MCP_COLLECT_MS`）
@@ -22,7 +23,7 @@ import {
   type CompositionLaunch,
 } from './process-launcher.js';
 import { runServe } from './serve-run.js';
-import type { RunningServe, ServeInvocation } from './serve-run.js';
+import type { RunningServe, ServeCompositionMode, ServeInvocation } from './serve-run.js';
 
 export const SERVE_THREAD_LABEL = 'serve';
 
@@ -55,8 +56,10 @@ export interface ServeCompositionInput {
   readonly launch: CompositionLaunch;
   readonly env: NodeJS.ProcessEnv;
   readonly cwd: string;
-  /** 橋斷時結束這個行程；呼叫之後不再回來。 */
+  /** 一對起好之後橋斷、serve 收完時結束這個行程；呼叫之後不再回來。 */
   readonly exit: (code: number) => void;
+  /** 只給測試用：換掉起一對的那一支。 */
+  readonly start?: typeof startCliPair;
 }
 
 /**
@@ -78,6 +81,7 @@ export function compositionBinary(
  * 起 serve 加一對；`--help` 時回 `undefined`（只印用法，不起一對）。
  *
  * @throws serve 起不來；組合行程或宿主找不到、起不來，或 `hello`／`ready`／`bound` 等不到（`startCliPair`）。
+ * 拋出時一對已經收掉。
  */
 export async function startServeComposition(
   input: ServeCompositionInput,
@@ -97,64 +101,78 @@ export async function startServeComposition(
     cwd,
   });
   const links = createCliPairLinks(sessionLogRoot !== undefined);
-  const running = await runServe({
+  const binary = compositionBinary(launch, env);
+  const start = input.start ?? startCliPair;
+  let pair: Awaited<ReturnType<typeof startCliPair>> | undefined;
+
+  const beforeListen: ServeCompositionMode['beforeListen'] = async ({ tree, warn }) => {
+    try {
+      pair = await start({
+        tree,
+        threadId: SERVE_THREAD_LABEL,
+        env,
+        hostPlugins,
+        links,
+        stopMs: SERVE_PAIR_STOP_MS,
+        hostStopMs: SERVE_HOST_STOP_MS,
+        mcpStopGraceMs: SERVE_MCP_STOP_GRACE_MS,
+        ...(binary !== undefined && { binary }),
+        ...(sessionLogRoot !== undefined && { sessionLogRoot }),
+        log: warn,
+        // 不能讓呼叫端等 serve 交出：連不上橋時 `startCliPair` 等這支回來，serve 又在等 `startCliPair`。
+        exit: (code) => {
+          void serving.then(
+            async (running) => {
+              // `--help` 才沒有 serve，那時不起一對，走不到這裡。
+              if (running === undefined) return;
+              running.warn(`[組合行程] 橋斷了，serve 結束（${String(code)}）`);
+              await Promise.race([
+                running.close({ drain: false }).catch(() => undefined),
+                new Promise<void>((resolve) => setTimeout(resolve, PAIR_EXIT_CLOSE_MS).unref()),
+              ]);
+              input.exit(code);
+            },
+            // 啟動失敗由下面那條處理。
+            () => undefined,
+          );
+        },
+      });
+    } catch (error) {
+      throw new Error(
+        `${error instanceof Error ? error.message : String(error)}\nmacOS 原生 serve 要 nexus-composition 與 nexus-host（docs/operations.md〈行程模型：single 與 per-thread〉）；沒編好就明講 --process-model single`,
+        { cause: error },
+      );
+    }
+    const started = pair;
+    process.once('exit', () => {
+      if (started.kill()) writeSync(2, `${PAIR_KILLED_ON_EXIT}\n`);
+    });
+    // 關掉終端視窗：沒有 handler 時 Node 被 SIGHUP 直接殺掉、`exit` 不發，一對的暫存目錄會留下；改走跟 SIGTERM 同一條收尾。
+    process.on('SIGHUP', () => process.emit('SIGTERM', 'SIGTERM'));
+  };
+
+  const serving: Promise<RunningServe | undefined> = runServe({
     argv,
     env,
     cwd,
     composition: {
       hostBridge: links.mcp.bridge(ABSENT_HOST_BRIDGE),
       ...(links.sessionLog !== undefined && { sessionLog: links.sessionLog }),
+      beforeListen,
     },
   });
-  if (running === undefined) return undefined;
-  const tree = running.kernelTree;
-  if (tree === undefined) {
-    await running.close({ drain: false });
-    throw new Error('serve 的根不是葉子的根，接不上組合行程');
-  }
-  const binary = compositionBinary(launch, env);
-  let pair: Awaited<ReturnType<typeof startCliPair>>;
-  try {
-    pair = await startCliPair({
-      tree,
-      threadId: SERVE_THREAD_LABEL,
-      env,
-      hostPlugins,
-      links,
-      stopMs: SERVE_PAIR_STOP_MS,
-      hostStopMs: SERVE_HOST_STOP_MS,
-      mcpStopGraceMs: SERVE_MCP_STOP_GRACE_MS,
-      ...(binary !== undefined && { binary }),
-      ...(sessionLogRoot !== undefined && { sessionLogRoot }),
-      log: (line) => running.warn(line),
-      exit: async (code) => {
-        running.warn(`[組合行程] 橋斷了，serve 結束（${String(code)}）`);
-        await Promise.race([
-          running.close({ drain: false }).catch(() => undefined),
-          new Promise<void>((resolve) => setTimeout(resolve, PAIR_EXIT_CLOSE_MS).unref()),
-        ]);
-        input.exit(code);
-      },
-    });
-  } catch (error) {
-    await running.close({ drain: false }).catch(() => undefined);
-    throw new Error(
-      `${error instanceof Error ? error.message : String(error)}\nmacOS 原生 serve 要 nexus-composition 與 nexus-host（docs/operations.md〈行程模型：single 與 per-thread〉）；沒編好就明講 --process-model single`,
-      { cause: error },
-    );
-  }
-  process.once('exit', () => {
-    if (pair.kill()) writeSync(2, `${PAIR_KILLED_ON_EXIT}\n`);
+  const served = await serving.catch(async (error: unknown) => {
+    await pair?.close();
+    throw error;
   });
-  // 關掉終端視窗：沒有 handler 時 Node 被 SIGHUP 直接殺掉、`exit` 不發，一對的暫存目錄會留下；改走跟 SIGTERM 同一條收尾。
-  process.on('SIGHUP', () => process.emit('SIGTERM', 'SIGTERM'));
+  if (served === undefined) return undefined;
   return {
-    ...running,
+    ...served,
     close: async (options) => {
       try {
-        await running.close(options);
+        await served.close(options);
       } finally {
-        await pair.close();
+        await pair?.close();
       }
     },
   };

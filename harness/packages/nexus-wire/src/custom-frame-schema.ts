@@ -209,7 +209,14 @@ function declareCustomFrames(object: typeof z.strictObject) {
       mode: z.enum(['one-shot', 'continuable']),
     }),
     [SUBAGENT_STATUS]: obj({
-      items: list(obj({ runId: z.string(), status: z.enum(['running', 'idle']) })),
+      items: list(
+        obj({
+          runId: z.string(),
+          status: z.enum(['running', 'idle']),
+          pending: z.number().int().positive().optional(),
+          pendingMessageIds: list(z.string()).optional(),
+        }),
+      ),
     }),
     [TITLE]: obj({ title: z.string() }),
     [TODOS]: obj({ todos: list(WireTodoItemSchema).nullable() }),

@@ -570,6 +570,16 @@ describe('停下的原因（#1624）', () => {
     const wire = readFileSync(new URL('./conversation.ts', import.meta.url), 'utf8');
     expect(union(wire, 'TurnStopCause')).toBe(union(core, 'TurnAbortCause'));
   });
+
+  it('背景子代理編號的前綴與 `@nexus/core` 的 `BACKGROUND_RUN_PREFIX` 同一個字', () => {
+    const prefix = (path: string) => {
+      const source = readFileSync(new URL(path, import.meta.url), 'utf8');
+      const match = /const BACKGROUND_RUN_PREFIX = '([^']*)';/.exec(source);
+      if (match === null) throw new Error(`找不到 ${path} 的 BACKGROUND_RUN_PREFIX`);
+      return match[1];
+    };
+    expect(prefix('./conversation.ts')).toBe(prefix('../../nexus-core/src/session-address.ts'));
+  });
 });
 
 /**
@@ -690,6 +700,22 @@ describe('一輪收掉時還沒有結果的工具卡（#297）', () => {
       ]);
     });
 
+    it('root 下一輪的工具用了背景委派的編號：背景的卡照舊在跑', () => {
+      const state = reduceAll(emptyConversation(), [
+        ...delegate('root-1', key),
+        open('bg-1', ['bg-abc123def456', 'tools']),
+        frame('lifecycle', [], { event: 'completed', graph_name: 'root' }),
+        open('root-1', []),
+        frame('lifecycle', [], { event: 'completed', graph_name: 'root', aborted: true }),
+      ]);
+      expect(cards(state).find(([callId]) => callId === 'bg-1')).toEqual([
+        'bg-1',
+        'running',
+        undefined,
+        undefined,
+      ]);
+    });
+
     it('背景的卡先到、委派卡後收尾：歸屬補上之後一樣不收', () => {
       const state = reduceAll(emptyConversation(), [
         delegate('root-1', key)[0]!,
@@ -718,6 +744,24 @@ describe('一輪收掉時還沒有結果的工具卡（#297）', () => {
         ['task-1', 'failed', UNFINISHED_TOOL_TEXT, UNFINISHED_TOOL_CODE],
         ['fg-1', 'failed', UNFINISHED_TOOL_TEXT, UNFINISHED_TOOL_CODE],
       ]);
+    });
+
+    it('歸屬到前景委派的卡照樣收：停在核准點、root 被中止', () => {
+      const delegation = {
+        event: 'tool-started' as const,
+        tool_call_id: 'task-1',
+        tool_name: 'task',
+        input: JSON.stringify({ description: '幹活', subagent_type: 'worker' }),
+      };
+      const state = reduceAll(emptyConversation(), [
+        frame('tools', [], delegation),
+        frame('tools', ['tools:task-1'], delegation),
+        open('fg-1', ['tools:task-1', 'tools']),
+        frame('lifecycle', [], { event: 'completed', graph_name: 'root', aborted: true }),
+      ]);
+      expect(
+        state.entries.find((entry) => entry.kind === 'tool' && entry.callId === 'fg-1'),
+      ).toMatchObject({ status: 'failed', attribution: { kind: 'subagent', callId: 'task-1' } });
     });
   });
 
@@ -1181,7 +1225,9 @@ describe('背景子代理的歸屬（#832）', () => {
     });
 
   const attributionOf = (state: ConversationState, callId: string) => {
-    const entry = state.entries.find((candidate) => candidate.id === `tool-${callId}`);
+    const entry = state.entries.find(
+      (candidate) => candidate.kind === 'tool' && candidate.callId === callId,
+    );
     if (entry?.kind !== 'tool') throw new Error(`沒有 ${callId} 這顆工具`);
     return entry.attribution;
   };
@@ -1211,6 +1257,32 @@ describe('背景子代理的歸屬（#832）', () => {
       callId: 'root-1',
     });
   });
+
+  it.each(['completed', 'failed', 'aborted'] as const)(
+    '委派卡沒載入的背景卡（未歸屬）：root 這一輪 %s 不把它收掉，前景的未歸屬卡照收',
+    (ending) => {
+      const card = (callId: string, runId: string) =>
+        frame('tools', [runId, 'tools'], {
+          event: 'tool-started',
+          tool_call_id: callId,
+          tool_name: 'look',
+          input: '{}',
+        });
+      const state = reduceAll(emptyConversation(), [
+        frame('lifecycle', [], { event: 'running', graph_name: 'root' }),
+        card('back', 'bg-abc123def456'),
+        card('front', 'tools:1234'),
+        frame('lifecycle', [], {
+          event: ending === 'aborted' ? 'failed' : ending,
+          graph_name: 'root',
+          ...(ending === 'aborted' ? { aborted: true } : {}),
+        }),
+      ]);
+      expect(
+        state.entries.map((entry) => (entry.kind === 'tool' ? entry.status : entry.kind)),
+      ).toEqual(['running', 'failed']);
+    },
+  );
 
   it('被選的模型與推理等級（#889）是選填的字串：有或沒有都認得，型別不對就整顆不認', () => {
     expect(isBackgroundSubagentMeta(key)).toBe(true);
@@ -1746,5 +1818,73 @@ describe('失敗的錯誤碼（#1844）', () => {
     expect(stopped.errorCode).toBeUndefined();
     const uncoded = reduceConversation(emptyConversation(), lifecycle({ event: 'failed' }));
     expect(uncoded.errorCode).toBeUndefined();
+  });
+});
+
+describe('工具編號被重用', () => {
+  const at = (timestamp: number, namespace: readonly string[], data: object): Event => {
+    const sealed = frame('tools', namespace, data);
+    return { ...sealed, params: { ...sealed.params, timestamp } } as Event;
+  };
+  const started = (timestamp: number, namespace: readonly string[] = ['bg-a', 'tools']) =>
+    at(timestamp, namespace, {
+      event: 'tool-started',
+      tool_call_id: 'c',
+      tool_name: 'gate',
+      input: '{}',
+    });
+  const then = (
+    timestamp: number,
+    data: object,
+    namespace: readonly string[] = ['bg-a', 'tools'],
+  ) => at(timestamp, namespace, { tool_call_id: 'c', ...data });
+  const cardsOf = (...frames: Event[]) =>
+    reduceAll(emptyConversation(), frames).entries.flatMap((entry) =>
+      entry.kind === 'tool' ? [entry] : [],
+    );
+
+  it('root 與各個子代理各自一張卡，收尾只收自己那張', () => {
+    const cards = cardsOf(
+      started(1, []),
+      then(2, { event: 'tool-finished', message: '好' }, []),
+      started(3),
+      started(4, ['bg-b', 'tools']),
+      then(5, { event: 'tool-finished', message: '乙好了' }, ['bg-b', 'tools:x']),
+    );
+    expect(cards.map((card) => [card.id, card.status, card.text])).toEqual([
+      ['tool-c', 'done', '好'],
+      ['tool-c@bg-a', 'running', undefined],
+      ['tool-c@bg-b', 'done', '乙好了'],
+    ]);
+  });
+
+  it.each(['done', 'failed'] as const)(
+    '落定（%s）之後又開：startedAt 不換，另記這次開跑',
+    (status) => {
+      const [card] = cardsOf(
+        started(1),
+        then(2, { event: 'tool-finished', failed: status === 'failed', message: '好' }),
+        started(3),
+      );
+      expect(card).toMatchObject({ status: 'running', startedAt: 1, reopenedAt: 3 });
+    },
+  );
+
+  it('第三次開跑：記的是這一次，不是第一次重開', () => {
+    const [card] = cardsOf(
+      started(1),
+      then(2, { event: 'tool-finished', message: '好' }),
+      started(3),
+      then(4, { event: 'tool-finished', message: '好' }),
+      started(5),
+    );
+    expect(card).toMatchObject({ status: 'running', startedAt: 1, reopenedAt: 5 });
+  });
+
+  it('還沒落定又收到同一張的 tool-started：不記重開', () => {
+    const running = cardsOf(started(1), started(2));
+    expect(running[0]!.reopenedAt).toBeUndefined();
+    const suspended = cardsOf(started(1), then(2, { event: 'tool-suspended' }), started(3));
+    expect(suspended[0]!.reopenedAt).toBeUndefined();
   });
 });

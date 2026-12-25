@@ -3862,7 +3862,9 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     body: unknown,
   ): Promise<Response> {
     const params = (body as { params?: unknown }).params as
-      { run_id?: unknown; text?: unknown; client_time_zone?: unknown } | null | undefined;
+      | { run_id?: unknown; text?: unknown; client_time_zone?: unknown; message_id?: unknown }
+      | null
+      | undefined;
     if (typeof params?.run_id !== 'string' || params.run_id === '') {
       return json(errorResponse(id, 'invalid_argument', `${method} 缺 run_id`));
     }
@@ -3881,6 +3883,22 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     // 子代理」之前**：不合法的輸入不論編號對不對都被擋下，不讓呼叫端靠回應的差別試探編號。
     const clientTimeZone = clientTimeZoneOf(id, method, params.client_time_zone);
     if (clientTimeZone instanceof Response) return clientTimeZone;
+    // 客戶端給這一句的編號：選填，格式同 `run.start` 的 `request_id`，但不拿來去重。
+    const messageId = params.message_id;
+    if (
+      messageId !== undefined &&
+      (typeof messageId !== 'string' ||
+        messageId === '' ||
+        messageId.length > REQUEST_ID_MAX_LENGTH)
+    ) {
+      return json(
+        errorResponse(
+          id,
+          'invalid_argument',
+          `${method} 的 message_id 要是非空字串，至多 ${REQUEST_ID_MAX_LENGTH} 個字元`,
+        ),
+      );
+    }
     // 太大的人話：跟 `run.start` 同一道，同樣只在 `native` 下擋；也排在找編號之前。
     const sizeError = sizeRejection(id, params.text);
     if (sizeError !== undefined) return json(sizeError);
@@ -3892,7 +3910,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     if (admissionClosed()) return serverClosing(id);
     try {
       // 冷的先接回來再投遞；已常駐的立刻過。
-      await background.sendFromUser(params.run_id, params.text, clientTimeZone);
+      await background.sendFromUser(params.run_id, params.text, clientTimeZone, messageId);
     } catch (error) {
       if (!(error instanceof BackgroundSubagentError)) throw error;
       // 叫醒本身失敗（租約被別的行程握著、日誌壞了……）沒有專屬的碼：它不是「找不到」「名額滿」「已關閉」，原因進日誌。
