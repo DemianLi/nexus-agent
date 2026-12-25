@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { type ChildProcess } from 'node:child_process';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +14,7 @@ import { fetchWithCookie, foldTurn, loginToServe } from './fixtures.js';
 import { freePort } from './free-port.fixture.js';
 import { appendRaw, seedHomePatch } from './plugin-journal.fixture.js';
 import { scriptedPatchText } from './scripted-serve.js';
+import { spawnServe, stopServe } from './spawn-serve.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();
@@ -99,8 +100,7 @@ async function start(
     );
   }
   const port = await freePort();
-  const child = spawn(
-    process.execPath,
+  const child = spawnServe(
     ['--import', TSX, SERVE, '--port', String(port), '--patch', patch],
     {
       cwd: dir,
@@ -110,7 +110,6 @@ async function start(
         NEXUS_AGENT_HOME: harnessHome,
         ...SOURCE_PATHS,
       },
-      stdio: ['ignore', 'pipe', 'pipe'],
     },
   );
   children.push(child);
@@ -150,13 +149,6 @@ const toolCalls = (fixture: HttpFixture): number =>
 const toolStatuses = (state: ConversationState): [string, string][] =>
   state.entries.filter((entry) => entry.kind === 'tool').map((entry) => [entry.name, entry.status]);
 
-async function stop(running: Running): Promise<void> {
-  const { child } = running;
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  const exited = new Promise((resolve) => child.once('exit', resolve));
-  child.kill('SIGTERM');
-  await exited;
-}
 
 interface Switched {
   readonly running: Running;
@@ -207,7 +199,7 @@ describe.skipIf(SUPERVISOR === undefined)(
         const { running, a, b, after } = await switchUrl(true);
         expect(after).toEqual({ a: 2, b: 0 });
 
-        await stop(running);
+        await stopServe(running.child);
         const restarted = await start(true, { reuse: running.dir });
         onTestFailed(() => {
           console.log(restarted.log().slice(-20_000));

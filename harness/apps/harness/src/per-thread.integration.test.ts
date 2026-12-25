@@ -98,6 +98,7 @@ import { HARNESS_CACHE_DIR_NAME } from './harness-home.js';
 import { DOWN_WAIT_MS } from './front-downlinks.js';
 import { HOST_PLUGINS_FILE, SUPERVISOR_AUDIT_FILE } from './process-launcher.js';
 import type { ScriptedTurn } from './scripted-model.js';
+import { servePid, spawnServe } from './spawn-serve.js';
 import { scriptedPatchText } from './scripted-serve.js';
 import { measureDurability } from './measure/session-log-durability.js';
 import {
@@ -127,7 +128,10 @@ const LISTENING_URL = /nexus-agent 在 (http:\/\/127\.0\.0\.1:\d+)\//g;
 const homesByOrigin = new Map<string, string>();
 
 interface Running {
+  /** 看守程式；它的結束碼是監督行程（single 時是 serve）的。訊號不送給它。 */
   readonly child: ChildProcess;
+  /** serve 本身的 pid，per-thread 時就是監督行程。 */
+  readonly pid: number;
   readonly port: number;
   /** harness home。 */
   readonly home: string;
@@ -212,8 +216,7 @@ async function start(
   await mkdir(harnessHome, { recursive: true, mode: 0o700 });
   await prepareHome?.(harnessHome);
   const port = await freePort();
-  const child = spawn(
-    process.execPath,
+  const child = spawnServe(
     [
       '--import',
       TSX,
@@ -234,9 +237,9 @@ async function start(
         ...(options.liveBaseUrl !== undefined && { NVIDIA_API_KEY: 'nvapi-fake-for-per-thread' }),
         ...SOURCE_PATHS,
       },
-      stdio: ['ignore', 'pipe', 'pipe'],
     },
   );
+  const served = servePid(child);
   children.push(child);
   homesByOrigin.set(`http://127.0.0.1:${String(port)}`, harnessHome);
   let log = '';
@@ -249,6 +252,7 @@ async function start(
   child.stderr?.on('data', onData);
   return {
     child,
+    pid: await served,
     port,
     home: harnessHome,
     log: () => log,
@@ -385,7 +389,7 @@ describe.skipIf(SUPERVISOR === undefined || MEASURE_STREAMS === 0)(
   () => {
     it('每輪約 2400 顆、開到指定條數：前台 CPU 與每顆經前台多出來的時間', async () => {
       const running = await start([{ content: 'x'.repeat(2400), tokenDelayMs: 2 }]);
-      const supervisor = running.child.pid!;
+      const supervisor = running.pid;
       const client = await clientOf(await running.loginUrl(1));
       const forwarder = new FrontForwarder();
       const abort = new AbortController();
@@ -493,7 +497,7 @@ describe.skipIf(SUPERVISOR === undefined || MEASURE_STREAMS === 0)(
 describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與對話行程', () => {
   it('一條 thread 一個對話行程；前台被殺，監督行程重起它，對話行程不斷、下一輪照常；起好過的前台再死超過起動失敗上限次也照樣重起', async () => {
     const running = await start([{ content: '第一輪的回覆。' }, { content: '第二輪的回覆。' }]);
-    const supervisor = running.child.pid!;
+    const supervisor = running.pid;
     const client = await clientOf(await running.loginUrl(1));
 
     expect(replies(await turn(client, 'thread-a', '你好'))).toEqual(['第一輪的回覆。']);
@@ -521,7 +525,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
 
   it('對話行程起在自己的暫存目錄、上了寫入限制，起動時那一行講出來；照樣講得完一輪', async () => {
     const running = await start([{ content: '受限也答得出來。' }]);
-    const supervisor = running.child.pid!;
+    const supervisor = running.pid;
     const client = await clientOf(await running.loginUrl(1));
     expect(replies(await turn(client, 'thread-a', '你好'))).toEqual(['受限也答得出來。']);
     const conversations = await settled(supervisor, 'conversation-process', 1 + WARM);
@@ -560,7 +564,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
 
     const first = await start([{ content: '先開一條。' }], '', undefined, [], { dir, serveArgs });
     await turn(await clientOf(await first.loginUrl(1)), 'thread-old', '你好');
-    first.child.kill('SIGTERM');
+    signalPid(first.pid, 'SIGTERM');
     await new Promise((resolve) => first.child.once('exit', resolve));
 
     const log = sessionPathsIn(
@@ -606,7 +610,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
       await model.close();
     });
     const running = await start([], '', undefined, [], { liveBaseUrl: model.baseURL });
-    const supervisor = running.child.pid!;
+    const supervisor = running.pid;
     const client = await clientOf(await running.loginUrl(1));
     const downlink = new AbortController();
     await client.openEvents('thread-r', { signal: downlink.signal });
@@ -653,7 +657,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
     const client = await clientOf(await running.loginUrl(1));
     expect(replies(await turn(client, 'thread-a', '你好'))).toEqual(['回覆。']);
     expect(replies(await turn(client, 'thread-b', '你好'))).toEqual(['回覆。']);
-    expect(await settled(running.child.pid!, 'conversation-process', 2 + WARM)).toHaveLength(
+    expect(await settled(running.pid, 'conversation-process', 2 + WARM)).toHaveLength(
       2 + WARM,
     );
   }, 180_000);
@@ -775,7 +779,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
       turn(client, 'thread-y', '你好'),
     ]);
     expect([replies(a), replies(b)]).toEqual([['回覆。'], ['回覆。']]);
-    expect(await settled(running.child.pid!, 'conversation-process', 3 + WARM)).toHaveLength(
+    expect(await settled(running.pid, 'conversation-process', 3 + WARM)).toHaveLength(
       3 + WARM,
     );
     await expect.poll(failed, { timeout: 10_000 }).toBe(1);
@@ -789,7 +793,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
       '--read-only-idle-ms',
       '1500',
     ]);
-    const supervisor = running.child.pid!;
+    const supervisor = running.pid;
     const client = await clientOf(await running.loginUrl(1));
     const downlink = new AbortController();
     await client.openEvents('thread-ro', { signal: downlink.signal });
@@ -811,7 +815,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
       '--read-only-idle-ms',
       '1500',
     ]);
-    const supervisor = running.child.pid!;
+    const supervisor = running.pid;
     const client = await clientOf(await running.loginUrl(1));
     // 下行用 signal 收：沒讀完就 `return()` 的產生器不會取消本文，連線還開著。
     const downlink = new AbortController();
@@ -951,7 +955,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
       [{ content: '回覆。' }],
       `- id: thread-search\n  config:\n    openAt: startup\n`,
     );
-    const supervisor = running.child.pid!;
+    const supervisor = running.pid;
     const client = await clientOf(await running.loginUrl(1));
     const timed = async (): Promise<string> => {
       const took: number[] = [];
@@ -985,7 +989,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
 
   it('沒有行程的 thread：run.cancel 照 single 回受理、不起行程；評分要寫日誌，起一個', async () => {
     const running = await start([{ content: '回覆。' }]);
-    const supervisor = running.child.pid!;
+    const supervisor = running.pid;
     const client = await clientOf(await running.loginUrl(1));
     const idle = await settled(supervisor, 'conversation-process', WARM);
     expect(idle).toHaveLength(WARM);
@@ -1174,7 +1178,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：對話行程連宿主', 
       onTestFailed(() => {
         console.log(running.log().slice(-20_000));
       });
-      const supervisor = running.child.pid!;
+      const supervisor = running.pid;
       const client = await clientOf(await running.loginUrl(1));
       expect(readFileSync(`/proc/${String(supervisor)}/cmdline`, 'utf8').split('\0')).not.toContain(
         '--capacity',
@@ -1241,7 +1245,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：對話行程連宿主', 
       onTestFailed(() => {
         console.log(running.log().slice(-20_000));
       });
-      const supervisor = running.child.pid!;
+      const supervisor = running.pid;
       const client = await clientOf(await running.loginUrl(1));
       const events = await client.openEvents(THREAD);
       await client.runStart(THREAD, '你好');
@@ -1402,7 +1406,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
         { composition },
       );
       try {
-        const supervisor = running.child.pid!;
+        const supervisor = running.pid;
         const client = await clientOf(await running.loginUrl(1));
         await expect
           .poll(
@@ -1590,7 +1594,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
     const client = await clientOf(await running.loginUrl(1));
     expect(toolText(await turn(client, 'thread-m1', '動手'))).toContain('已登記：x');
     const serverPid = Number(await readFile(join(termDir, 'pid'), 'utf8'));
-    running.child.kill('SIGTERM');
+    signalPid(running.pid, 'SIGTERM');
     expect(await exit).toBe(0);
     const audit = (await readFile(join(running.home, SUPERVISOR_AUDIT_FILE), 'utf8'))
       .split('\n')
@@ -1611,7 +1615,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
       '--host-backoff-ms',
       '120000',
     ]);
-    const supervisor = running.child.pid!;
+    const supervisor = running.pid;
     const client = await clientOf(await running.loginUrl(1));
     expect(toolText(await turn(client, 'thread-w', '動手'))).toContain('已登記：x');
     const lines = (text: string): number => running.log().split(text).length - 1;
@@ -1658,7 +1662,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
       onTestFailed(() => {
         console.log(running.log().slice(-20_000));
       });
-      const supervisor = running.child.pid!;
+      const supervisor = running.pid;
       const client = await clientOf(await running.loginUrl(1));
       const events = await client.openEvents(THREAD);
       await client.runStart(THREAD, '查訂單');
@@ -1794,7 +1798,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
       ]);
       // 寫這一份的是組合行程：寫入者整段握著會話目錄的租約鎖（`flock`），日誌檔本身寫完就關，看不出是誰寫的。
       const holds = (entry: string): boolean =>
-        childrenRunning(running.child.pid!, entry)
+        childrenRunning(running.pid, entry)
           .flatMap((pid) =>
             readdirSync(`/proc/${String(pid)}/fd`).map((fd) => {
               try {
@@ -1935,7 +1939,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       });
       const url = await running.loginUrl(1);
       const origin = new URL(url).origin;
-      const supervisor = running.child.pid!;
+      const supervisor = running.pid;
       const [host] = childrenRunning(supervisor, 'nexus-host');
       expect(readFileSync(`/proc/${String(host)}/cmdline`, 'utf8').split('\0')).toContain(
         '--mcp-composition-only',
@@ -2077,9 +2081,9 @@ describe.skipIf(SUPERVISOR === undefined)(
       });
       const firstClient = await clientOf(await first.loginUrl(1));
       await turn(firstClient, 'thread-n', '暗號是藍鯨');
-      const before = childrenRunning(first.child.pid!, 'conversation-process');
+      const before = childrenRunning(first.pid, 'conversation-process');
       expect(before.length).toBeGreaterThan(0);
-      first.child.kill('SIGTERM');
+      signalPid(first.pid, 'SIGTERM');
       await new Promise((resolve) => first.child.once('exit', resolve));
 
       const dir = dirname(dirname(first.home));
@@ -2092,7 +2096,7 @@ describe.skipIf(SUPERVISOR === undefined)(
       await turn(client, 'thread-n', '剛才的暗號是什麼');
       // 新的一台、新的對話行程：前一台的行程都已經不在。
       expect(
-        childrenRunning(second.child.pid!, 'conversation-process').some((pid) =>
+        childrenRunning(second.pid, 'conversation-process').some((pid) =>
           before.includes(pid),
         ),
       ).toBe(false);
@@ -2163,7 +2167,7 @@ describe.skipIf(SUPERVISOR === undefined)(
         client,
         restart: async (): Promise<WireClient> => {
           at('收掉 native 那一台');
-          first.child.kill('SIGTERM');
+          signalPid(first.pid, 'SIGTERM');
           await new Promise((resolve) => first.child.once('exit', resolve));
           at('起 langgraph 那一台');
           const second = await boot(['--agent-loop', 'langgraph'], dirname(dirname(first.home)));
@@ -2345,7 +2349,7 @@ describe.skipIf(SUPERVISOR === undefined)(
         [],
         { liveBaseUrl: model.baseURL, serveArgs: NATIVE },
       );
-      const supervisor = running.child.pid!;
+      const supervisor = running.pid;
       const client = await clientOf(await running.loginUrl(1));
       // 下行用 signal 收：沒讀完就 `return()` 的產生器不會取消本文，連線還開著，行程就不閒。
       const downlink = new AbortController();
@@ -2383,7 +2387,7 @@ describe.skipIf(SUPERVISOR === undefined)(
         serveArgs: NATIVE,
         supervisorOverrides,
       });
-      const supervisor = running.child.pid!;
+      const supervisor = running.pid;
       const client = await clientOf(await running.loginUrl(1));
       const idleFlags = argvOf(supervisor).flatMap((arg, index, argv) =>
         arg === '--idle-ms' ? [argv[index + 1]] : [],
@@ -2443,7 +2447,7 @@ describe.skipIf(SUPERVISOR === undefined)(
           liveBaseUrl: model.baseURL,
           serveArgs: NATIVE,
         });
-        const supervisor = running.child.pid!;
+        const supervisor = running.pid;
         const client = await clientOf(await running.loginUrl(1));
         // 送第一句之前只有預熱的那一對；綁上這條 thread 的就是它的葉子（下面用稽核那一行的 `thread` 核對）。
         const warm = await settled(supervisor, 'conversation-process', WARM);
@@ -2559,7 +2563,7 @@ describe.skipIf(SUPERVISOR === undefined)(
           ['--composition', COMPOSITION!],
           { liveBaseUrl: model.baseURL, serveArgs: NATIVE },
         );
-        const supervisor = running.child.pid!;
+        const supervisor = running.pid;
         const client = await clientOf(await running.loginUrl(1));
         const warm = await settled(supervisor, 'conversation-process', WARM);
         expect(warm).toHaveLength(WARM);
@@ -2637,7 +2641,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         '--composition',
         COMPOSITION!,
       ]);
-      const supervisor = running.child.pid!;
+      const supervisor = running.pid;
       const client = await clientOf(await running.loginUrl(1));
 
       expect(replies(await turn(client, 'thread-pair', '你好'))).toEqual(['經橋綁上的回覆。']);
@@ -2665,7 +2669,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       const running = await start([{ content: '開關開的回覆。' }], '', undefined, [], {
         composition: true,
       });
-      const supervisor = running.child.pid!;
+      const supervisor = running.pid;
       const client = await clientOf(await running.loginUrl(1));
 
       expect(replies(await turn(client, 'thread-switch-on', '你好'))).toEqual(['開關開的回覆。']);
@@ -3042,7 +3046,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         onTestFailed(() => {
           console.log(running.log().slice(-20_000));
         });
-        const supervisor = running.child.pid!;
+        const supervisor = running.pid;
         const client = await clientOf(await running.loginUrl(1));
         const thread = `thread-measure-${composition ? 'on' : 'off'}`;
         const timed = async (bytes: number) => {
@@ -3113,7 +3117,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
 
     it('開關關（預設）：沒有組合行程，葉子不帶 --pair-socket，一輪對話照常', async () => {
       const running = await start([{ content: '開關關的回覆。' }]);
-      const supervisor = running.child.pid!;
+      const supervisor = running.pid;
       const client = await clientOf(await running.loginUrl(1));
 
       expect(replies(await turn(client, 'thread-switch-off', '你好'))).toEqual(['開關關的回覆。']);
@@ -3190,7 +3194,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       const client = await clientOf(await running.loginUrl(1));
       if (composition) {
         await expect
-          .poll(() => childrenRunning(running.child.pid!, 'nexus-composition').length, {
+          .poll(() => childrenRunning(running.pid, 'nexus-composition').length, {
             timeout: 30_000,
           })
           .toBeGreaterThan(0);
@@ -3291,7 +3295,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
           [...call('第一次'), ...call('重連後')],
           notesRow(fixture.url, { default: 'allow' }),
         );
-        const supervisor = running.child.pid!;
+        const supervisor = running.pid;
         expect(toolText(await turn(client, 'thread-mcp-reconnect', '查'))).toContain('第一次｜');
         const [host] = childrenRunning(supervisor, 'nexus-host');
         expect(host).toBeDefined();
@@ -3559,7 +3563,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       const first = await start([{ content: '第一輪。' }], '', undefined, [], {
         composition: true,
       });
-      const supervisor = first.child.pid!;
+      const supervisor = first.pid;
       const client = await clientOf(await first.loginUrl(1));
       expect(replies(await turn(client, 'thread-log', '你好'))).toEqual(['第一輪。']);
 
@@ -3577,7 +3581,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       ).rejects.toBeInstanceOf(SessionAlreadyOwnedError);
       const before = await eventsOf(first, 'thread-log');
 
-      first.child.kill('SIGTERM');
+      signalPid(first.pid, 'SIGTERM');
       await new Promise((resolve) => first.child.once('exit', resolve));
       const second = await start([{ content: '第二輪。' }], '', undefined, [], {
         composition: true,
@@ -3965,7 +3969,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：管理者覆寫容量（
       onTestFailed(() => {
         console.log(running.log().slice(-20_000));
       });
-      const supervisor = running.child.pid!;
+      const supervisor = running.pid;
       const client = await clientOf(await running.loginUrl(1));
       const argv = readFileSync(`/proc/${String(supervisor)}/cmdline`, 'utf8').split('\0');
       expect(argv.slice(argv.indexOf('--capacity'), argv.indexOf('--capacity') + 2)).toEqual([
@@ -4044,7 +4048,7 @@ describe.skipIf(SUPERVISOR === undefined)(
         onTestFailed(() => {
           console.log(running.log().slice(-20_000));
         });
-        const supervisor = running.child.pid!;
+        const supervisor = running.pid;
         const client = await connect(await running.loginUrl(1));
         expect(replies(await turn(client, 'thread-a', '你好'))).toEqual(['好']);
         const stream = await client.openEvents('thread-a');
@@ -4087,7 +4091,7 @@ describe.skipIf(SUPERVISOR === undefined)(
         onTestFailed(() => {
           console.log(running.log().slice(-20_000));
         });
-        const supervisor = running.child.pid!;
+        const supervisor = running.pid;
         const client = await clientOf(await running.loginUrl(1));
         const warm = await settled(supervisor, 'conversation-process', WARM);
         expect(warm).toHaveLength(WARM);
