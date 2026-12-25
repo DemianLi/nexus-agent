@@ -680,14 +680,35 @@ class UpgradeGuideGate(unittest.TestCase):
         self.assertLess(at, uses.index('./.github/actions/plan-checks'))
         self.assertNotIn('if', steps[uses.index('./.github/actions/plan-checks')])
 
-    def test_release_finds_previous_tag(self) -> None:
-        # release notes 用 `git describe` 找上一個 tag 再連到它的指南；淺 clone 時那行靜靜回空、notes 就不見，不報錯。
-        steps = load(CI.with_name('release.yml'))['jobs']['release']['steps']
-        checkout = [s for s in steps if str(s.get('uses', '')).startswith('actions/checkout@')]
+
+class ReleaseNotesWiring(unittest.TestCase):
+    """發版說明（#4516）：release.yml 不在 PR 上跑，拿掉檢查或換回自動生成不會有別的東西紅。"""
+
+    def setUp(self) -> None:
+        self.steps = load(CI.with_name('release.yml'))['jobs']['release']['steps']
+        self.names = [s.get('name') for s in self.steps]
+
+    def test_check_runs_before_scan_and_pack(self) -> None:
+        at = self.names.index('檢查發版說明')
+        step = self.steps[at]
+        self.assertEqual(step['run'], 'python3 .github/scripts/check_release_notes.py "$VERSION"')
+        self.assertEqual(step['env'], {'VERSION': '${{ inputs.version }}'})
+        self.assertNotIn('if', step)
+        self.assertNotIn('continue-on-error', step)
+        self.assertEqual(at, self.names.index('驗證版號格式與重複') + 1)
+        self.assertLess(at, self.names.index('漏洞掃描'))
+        self.assertLess(at, self.names.index('打包'))
+
+    def test_checkout_brings_tags(self) -> None:
+        # 檢查腳本從 tags 算上一版。
+        checkout = [s for s in self.steps if str(s.get('uses', '')).startswith('actions/checkout@')]
         self.assertEqual(checkout[0].get('with', {}).get('fetch-depth'), 0)
-        run = next(s['run'] for s in steps if 'gh release create' in str(s.get('run', '')))
-        self.assertIn("git describe --tags --abbrev=0 --match 'v*' HEAD", run)
-        self.assertIn('[ -d "docs/upgrade-guide/$prev" ]', run)
+
+    def test_release_body_is_the_checked_file(self) -> None:
+        run = next(s['run'] for s in self.steps if 'gh release create' in str(s.get('run', '')))
+        self.assertIn('--notes-file "docs/release-notes/$VERSION.md"', run)
+        self.assertNotIn('--generate-notes', run)
+        self.assertNotRegex(run, r'--notes(?!-file)')
 
 
 class AuditWiring(unittest.TestCase):

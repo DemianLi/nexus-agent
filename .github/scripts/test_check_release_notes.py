@@ -1,0 +1,231 @@
+"""check_release_notes.py 的單元測試（#4516）：檔名、標題、行數、條數、連結、升級前必讀、上一個 tag。"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+from check_release_notes import ROOT, collect_violations, main, previous_tag, release_tags
+from testsupport import write
+
+REPO = 'https://github.com/DemianLi/nexus-agent'
+TAGS = {'v0.6.4', 'v0.6.5'}
+COMPARE = f'{REPO}/compare/v0.6.5...v0.7.0'
+GUIDE_LINK = f'{REPO}/tree/v0.7.0/docs/upgrade-guide/v0.6.5/'
+ROLLBACK_LINK = f'{REPO}/blob/v0.7.0/docs/operations.md#升級與回滾'
+
+UPGRADE = f'## 升級前必讀\n\n- 先讀[升級指南]({GUIDE_LINK})，照[〈升級與回滾〉]({ROLLBACK_LINK})備份。\n\n'
+CHANGES = '## 這版改了什麼\n\n- 一件事 (#1)\n\n'
+KNOWN = '## 已知問題\n\n- 一個問題 (#2)\n\n'
+FULL = f'## 完整清單\n\n{COMPARE}\n'
+GOOD = CHANGES + KNOWN + FULL
+GUIDE = {'docs/upgrade-guide/v0.6.5/item/guide.md': 'x'}
+
+
+def run(files: dict[str, str], version: str | None = 'v0.7.0', tags: set[str] = TAGS) -> list[str]:
+    with tempfile.TemporaryDirectory() as tmp:
+        write(Path(tmp), files)
+        return collect_violations(Path(tmp), tags, version)
+
+
+def check(text: str, guide: bool = False) -> list[str]:
+    return run({'docs/release-notes/v0.7.0.md': text, **(GUIDE if guide else {})})
+
+
+class Base(unittest.TestCase):
+    def assertReports(self, violations: list[str], needle: str) -> None:
+        self.assertTrue(any(needle in v for v in violations), violations)
+
+
+class Files(Base):
+    def test_good_notes_pass(self) -> None:
+        self.assertEqual(check(GOOD), [])
+        self.assertEqual(check(FULL), [])
+        self.assertEqual(check(UPGRADE + GOOD, guide=True), [])
+
+    def test_missing_file(self) -> None:
+        self.assertReports(run({}), '沒有 docs/release-notes/v0.7.0.md')
+
+    def test_bad_version_argument(self) -> None:
+        for version in ('0.7.0', 'v0.7', 'v0.7.0/../x', ''):
+            with self.subTest(version=version):
+                self.assertReports(run({}, version), '版號格式不對')
+
+    def test_other_files_in_directory(self) -> None:
+        for name in ('README.md', '0.7.0.md', 'v0.7.0.txt', 'sub/v0.7.0.md'):
+            with self.subTest(name=name):
+                self.assertReports(run({f'docs/release-notes/{name}': GOOD}, None), '底下只放 v<semver>.md')
+
+    def test_absent_directory_passes_without_version(self) -> None:
+        self.assertEqual(run({}, None), [])
+
+    def test_every_file_is_checked(self) -> None:
+        files = {'docs/release-notes/v0.7.0.md': GOOD, 'docs/release-notes/v0.6.5.md': '壞的\n'}
+        violations = run(files, None)
+        self.assertTrue(violations)
+        self.assertTrue(all('v0.6.5.md' in v for v in violations), violations)
+
+
+class Shape(Base):
+    def test_extra_or_other_level_heading(self) -> None:
+        for extra in ('## 其他', '# v0.7.0', '### 小節', '  ## 已知問題', '##已知 問題\n## 備註', '> ## 引言', '- ## 清單'):
+            with self.subTest(extra=extra):
+                self.assertReports(check(f'{CHANGES}{extra}\n\n{FULL}'), '標題只能是')
+
+    def test_order_and_duplicate(self) -> None:
+        for text in (KNOWN + CHANGES + FULL, FULL + '\n' + CHANGES, CHANGES + CHANGES + FULL):
+            with self.subTest(text=text):
+                self.assertReports(check(text), '順序是')
+
+    def test_empty_section(self) -> None:
+        self.assertReports(check(f'## 已知問題\n\n{FULL}'), '「已知問題」沒有內容')
+
+    def test_content_before_first_heading(self) -> None:
+        self.assertReports(check('前言\n\n' + GOOD), '之前不放內容')
+
+    def test_fence_html_and_underline(self) -> None:
+        for extra, needle in (
+            ('```\n## 藏起來\n```', '程式碼區塊'),
+            ('~~~', '程式碼區塊'),
+            ('<!--', 'HTML'),
+            ('- <h2>標題</h2>', 'HTML'),
+            ('備註\n---', '底線式標題'),
+            ('備註\n===', '底線式標題'),
+            ('***', '分隔線'),
+        ):
+            with self.subTest(extra=extra):
+                self.assertReports(check(f'{CHANGES}## 已知問題\n\n{extra}\n\n{FULL}'), needle)
+
+    def test_html_inside_inline_code_is_text(self) -> None:
+        self.assertEqual(check('## 這版改了什麼\n\n- 嵌入版 `<nexus-chat>` 多一個屬性 (#1)\n\n' + FULL), [])
+
+    def test_line_limit(self) -> None:
+        def sized(total: int) -> str:
+            filler = total - len((KNOWN + FULL).splitlines())
+            return KNOWN.rstrip('\n') + '\n' + '- 問題 (#3)\n' * filler + '\n' + FULL
+
+        self.assertEqual(len(sized(40).splitlines()), 40)
+        self.assertEqual(check(sized(40)), [])
+        self.assertReports(check(sized(41)), '40 行以內，實際 41 行')
+
+    def test_change_limit(self) -> None:
+        def changes(marker: str, count: int) -> str:
+            return '## 這版改了什麼\n\n' + f'{marker} 事 (#1)\n' * count + '\n' + FULL
+
+        for marker in ('-', '*', '+', '1.'):
+            with self.subTest(marker=marker):
+                self.assertEqual(check(changes(marker, 10)), [])
+                self.assertReports(check(changes(marker, 11)), '最多 10 條，實際 11 條')
+
+    def test_change_lines_must_be_top_level_items(self) -> None:
+        for extra in ('一段話', '  - 巢狀', '  接上一行', '> - 引言'):
+            with self.subTest(extra=extra):
+                self.assertReports(check(f'## 這版改了什麼\n\n- 事 (#1)\n{extra}\n\n{FULL}'), '頂層清單項目')
+
+
+class Links(Base):
+    def test_full_list_required(self) -> None:
+        self.assertReports(check(CHANGES), '缺「## 完整清單」')
+
+    def test_full_list_link_forms(self) -> None:
+        for line in (COMPARE, f'<{COMPARE}>', f'[完整清單]({COMPARE})'):
+            with self.subTest(line=line):
+                self.assertEqual(check(f'## 完整清單\n\n{line}\n'), [])
+
+    def test_full_list_wrong_or_extra(self) -> None:
+        for body in (
+            f'{REPO}/compare/v0.6.4...v0.7.0',
+            f'{REPO}/compare/v0.6.5...v0.7.1',
+            f'{COMPARE}x',
+            f'- {COMPARE} 與更多',
+            f'{COMPARE}\n{COMPARE}',
+            f'看這裡：{COMPARE}',
+        ):
+            with self.subTest(body=body):
+                self.assertReports(check(f'## 完整清單\n\n{body}\n'), '只放一個連結')
+
+    def test_relative_and_reference_links(self) -> None:
+        for link, needle in (
+            ('[指南](../operations.md)', '完整網址'),
+            ('[指南](http://example.com)', '完整網址'),
+            ('[指南][g]\n\n- x\n[g]: ../operations.md', '參照式'),
+        ):
+            with self.subTest(link=link):
+                self.assertReports(check(f'## 已知問題\n\n- {link}\n\n{FULL}'), needle)
+
+    def test_repo_file_links_pinned_to_this_version(self) -> None:
+        for url in (f'{REPO}/blob/develop/docs/a.md', f'{REPO}/tree/v0.6.5/docs', f'{REPO}/blob/main/a.md'):
+            with self.subTest(url=url):
+                self.assertReports(check(f'## 已知問題\n\n- [a]({url})\n\n{FULL}'), '固定在 v0.7.0')
+        self.assertEqual(check(f'## 已知問題\n\n- [a]({REPO}/blob/v0.7.0/docs/a.md)\n\n{FULL}'), [])
+
+
+class Upgrade(Base):
+    def test_required_when_previous_tag_has_guide(self) -> None:
+        self.assertReports(check(GOOD, guide=True), '要寫「## 升級前必讀」')
+
+    def test_guide_of_another_version_does_not_require_it(self) -> None:
+        files = {'docs/release-notes/v0.7.0.md': GOOD, 'docs/upgrade-guide/v0.6.4/item/guide.md': 'x'}
+        self.assertEqual(run(files), [])
+
+    def test_section_without_guide(self) -> None:
+        self.assertReports(check(UPGRADE + GOOD), '不相容變更要先寫升級指南')
+
+    def test_both_links_required(self) -> None:
+        self.assertReports(check(UPGRADE.replace(GUIDE_LINK, COMPARE) + GOOD, guide=True), '要連到升級指南')
+        self.assertReports(check(UPGRADE.replace(ROLLBACK_LINK, COMPARE) + GOOD, guide=True), '要連到〈升級與回滾〉')
+
+
+class PreviousTag(Base):
+    def test_semver_order(self) -> None:
+        tags = {'v0.6.9', 'v0.6.10', 'v0.7.0-rc.2', 'v0.7.0-rc.10', 'v0.7.0', 'nightly'}
+        for version, expected in (
+            ('v0.7.0-rc.1', 'v0.6.10'),
+            ('v0.7.0-rc.3', 'v0.7.0-rc.2'),
+            ('v0.7.0', 'v0.7.0-rc.10'),
+            ('v0.7.1', 'v0.7.0'),
+            ('v0.6.9', None),
+        ):
+            with self.subTest(version=version):
+                self.assertEqual(previous_tag(version, tags), expected)
+
+    def test_prerelease_notes(self) -> None:
+        text = f'## 完整清單\n\n{REPO}/compare/v0.6.5...v0.7.0-rc.1\n'
+        files = {'docs/release-notes/v0.7.0-rc.1.md': text}
+        self.assertEqual(run(files, 'v0.7.0-rc.1'), [])
+        self.assertEqual(run(files, None, set()), [])
+
+    def test_release_fails_without_tags(self) -> None:
+        self.assertReports(run({'docs/release-notes/v0.7.0.md': GOOD}, tags=set()), 'checkout 要帶 tags')
+
+    def test_without_tags_the_listing_takes_previous_from_the_link(self) -> None:
+        files = {'docs/release-notes/v0.7.0.md': GOOD}
+        self.assertEqual(run(files, None, set()), [])
+        self.assertReports(run({**files, **GUIDE}, None, set()), '要寫「## 升級前必讀」')
+        for text in (CHANGES, f'## 完整清單\n\n{REPO}/compare/v0.8.0...v0.7.0\n'):
+            with self.subTest(text=text):
+                self.assertReports(run({'docs/release-notes/v0.7.0.md': text}, None, set()), '要有')
+
+
+class Repo(unittest.TestCase):
+    def test_existing_notes(self) -> None:
+        self.assertEqual(collect_violations(ROOT, release_tags(ROOT)), [])
+
+    def test_template_in_release_doc(self) -> None:
+        doc = (ROOT / 'docs/release.md').read_text(encoding='utf-8')
+        blocks = re.findall(r'^```markdown\n(## 升級前必讀\n.*?)^```$', doc, re.M | re.S)
+        self.assertEqual(len(blocks), 1)
+        self.assertEqual(run({'docs/release-notes/v0.7.0.md': blocks[0], **GUIDE}), [])
+
+    def test_exit_codes(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(['v999.0.0']), 1)
+            self.assertEqual(main(['a', 'b']), 2)
+
+
+if __name__ == '__main__':
+    unittest.main()
