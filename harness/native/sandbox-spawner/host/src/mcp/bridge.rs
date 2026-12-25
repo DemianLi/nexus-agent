@@ -649,9 +649,7 @@ async fn request(
                 if live.peer.peer.is_transport_closed() {
                     live.lost();
                 } else {
-                    let oversized = &live.peer.oversized;
-                    let mut oversized = oversized.lock().unwrap_or_else(PoisonError::into_inner);
-                    if sent.is_some_and(|id| oversized.remove(&id)) {
+                    if sent.is_some_and(|id| live.peer.closed_for_size(&id)) {
                         return Err(failed_for_size());
                     }
                     return Err(format!(

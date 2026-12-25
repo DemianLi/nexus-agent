@@ -10,6 +10,7 @@
 //! - server 一則回應的大小上限是 [`MAX_RESPONSE_BYTES`]（JSON 與 SSE 一樣）；巢狀層數照 serde_json 的預設上限 128。
 //! - 舊式 HTTP+SSE 的退回沒有做（rmcp 沒有這個 transport）。
 
+use std::any::type_name;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
@@ -21,11 +22,11 @@ use futures_core::Stream;
 
 use reqwest::header::{HeaderName, HeaderValue};
 use rmcp::model::{
-    ClientCapabilities, ClientJsonRpcMessage, Implementation, InitializeRequestParams,
-    JsonRpcMessage, PaginatedRequestParams, ProtocolVersion, RequestId, RequestMetaObject, Tool,
+    ClientCapabilities, ClientJsonRpcMessage, ClientRequest, Implementation,
+    InitializeRequestParams, JsonRpcMessage, ListToolsRequest, ListToolsResult,
+    PaginatedRequestParams, ProtocolVersion, RequestId, RequestMetaObject, ServerResult, Tool,
 };
-use rmcp::service::QuitReason;
-use rmcp::service::{Peer, RoleClient};
+use rmcp::service::{Peer, PeerRequestOptions, QuitReason, RoleClient, ServiceError};
 use rmcp::transport::common::client_side_sse::{BoxedSseResponse, NeverRetry};
 use rmcp::transport::streamable_http_client::{
     SseError, StreamableHttpClient, StreamableHttpClientTransportConfig, StreamableHttpError,
@@ -196,6 +197,7 @@ pub fn too_large() -> String {
 }
 
 /// 一個錯誤連同 source 鏈攤成一行，以 `: ` 串接；文字已出現在前文的 source 略過。
+/// rmcp 把 client 的型別名稱寫進錯誤文字，[`OversizeRecordingClient`] 是宿主內部的包裝，換回它委派的那一個。
 pub fn describe(err: &dyn std::error::Error) -> String {
     let mut text = err.to_string();
     let mut source = err.source();
@@ -207,7 +209,10 @@ pub fn describe(err: &dyn std::error::Error) -> String {
         }
         source = next.source();
     }
-    text
+    text.replace(
+        type_name::<OversizeRecordingClient>(),
+        type_name::<reqwest::Client>(),
+    )
 }
 
 /// 呼叫一代用的東西：rmcp 的 peer、協商出的協定是不是新協定（[`call_meta`] 要看），與回應超限的請求編號。
@@ -216,6 +221,17 @@ pub struct Caller {
     pub peer: Peer<RoleClient>,
     pub modern: bool,
     pub oversized: Oversized,
+}
+
+impl Caller {
+    /// 這個請求拿到 `TransportClosed`，是不是因為它自己的 SSE 回應超限。別種錯不要問：rmcp 交出回應之後還會讀一下同一條串流，
+    /// 那時才超限也會記下編號。
+    pub fn closed_for_size(&self, id: &RequestId) -> bool {
+        self.oversized
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id)
+    }
 }
 
 #[derive(Clone)]
@@ -525,23 +541,13 @@ fn assemble(
 
 /// 列工具、查指引，填進這一代；失敗就先把它收掉。
 async fn fill(server: &Server, mut generation: Generation) -> Result<Generation, String> {
-    let peer = &generation.caller.peer;
-    let listed = match list_all_tools(peer).await {
-        Err(mut err) => {
-            let oversized = &generation.caller.oversized;
-            if !oversized
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .is_empty()
-            {
-                err = too_large();
-            }
-            Err(format!(
-                "Failed to load tools from server \"{}\": {err}",
-                server.name
-            ))
-        }
+    let listed = match list_all_tools(&generation.caller).await {
+        Err(err) => Err(format!(
+            "Failed to load tools from server \"{}\": {err}",
+            server.name
+        )),
         Ok(tools) => {
+            let peer = &generation.caller.peer;
             let raw = peer.peer_info().and_then(|info| info.instructions.clone());
             instructions_of(raw.as_deref(), server).map(|instructions| Listed {
                 tools,
@@ -562,15 +568,12 @@ async fn fill(server: &Server, mut generation: Generation) -> Result<Generation,
 }
 
 /// `tools/list` 分頁走完：同一個 cursor 再出現就停，沒有名字的略過。
-async fn list_all_tools(peer: &Peer<RoleClient>) -> Result<Vec<Tool>, String> {
+pub async fn list_all_tools(caller: &Caller) -> Result<Vec<Tool>, String> {
     let mut tools = Vec::new();
     let mut seen = HashSet::new();
     let mut cursor: Option<String> = None;
     loop {
-        let params = cursor
-            .clone()
-            .map(|c| PaginatedRequestParams::default().with_cursor(Some(c)));
-        let page = peer.list_tools(params).await.map_err(|e| describe(&e))?;
+        let page = list_page(caller, cursor.take()).await?;
         tools.extend(page.tools.into_iter().filter(|t| !t.name.is_empty()));
         match page.next_cursor {
             Some(next) if seen.insert(next.clone()) => cursor = Some(next),
@@ -578,6 +581,26 @@ async fn list_all_tools(peer: &Peer<RoleClient>) -> Result<Vec<Tool>, String> {
         }
     }
     Ok(tools)
+}
+
+/// 不用 `Peer::list_tools`：它不交出請求編號，失敗時分不出超限的是這一頁還是前一頁。
+async fn list_page(caller: &Caller, cursor: Option<String>) -> Result<ListToolsResult, String> {
+    let request = ClientRequest::ListToolsRequest(ListToolsRequest {
+        params: cursor.map(|c| PaginatedRequestParams::default().with_cursor(Some(c))),
+        ..Default::default()
+    });
+    let handle = caller
+        .peer
+        .send_request_with_option(request, PeerRequestOptions::no_options())
+        .await
+        .map_err(|e| describe(&e))?;
+    let id = handle.id.clone();
+    match handle.await_response().await {
+        Ok(ServerResult::ListToolsResult(page)) => Ok(page),
+        Ok(_) => Err(describe(&ServiceError::UnexpectedResponse)),
+        Err(ServiceError::TransportClosed) if caller.closed_for_size(&id) => Err(too_large()),
+        Err(err) => Err(describe(&err)),
+    }
 }
 
 /// 帶出處標頭的指引（`instructionsOf`）：結尾空白去掉，全空白當沒有；加了標頭超過上限就回 `Err`（訊息同 TS）。

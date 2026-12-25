@@ -18,7 +18,7 @@ description: serve 出貨改成 `per-thread` 加組合模式：Linux 上每條�
   - 執行檔帶 setuid／setgid，或不以 root 跑而 node 行程帶 capability（例如 `setcap cap_net_bind_service`）時拒起。
   - 啟動器解得出會話日誌根時，會話日誌由組合行程寫，`session-persistence` 的 `windowMs` 不生效（併批固定 10 ms）。
   - MCP 由組合行程代連，憑證只讀受管憑證檔 `<home>/.credentials.yaml`，不讀啟動環境與 `.env`。
-  - HTTP 的 MCP server 一則回應最多 16 MiB，超過的那一次呼叫失敗；`single` 不設上限（[#4260](https://github.com/DemianLi/nexus-agent/issues/4260)）。
+  - HTTP 的 MCP server 一則回應最多 16 MiB，超過的那一次呼叫失敗，`tools/list` 超過的那台連不上；`single` 不設上限（[#4260](https://github.com/DemianLi/nexus-agent/issues/4260)）。
   - 照預設旗標，serve 停機最壞要 41 秒。
   - Linux 上沒給旗標、`thread-capacity` 列寫壞了（例如 `idleEvictAfterMs: -1`）：舊版照 `single` 起、只印警告；新版起動就停、以 1 結束，訊息指名那一列（[#4151](https://github.com/DemianLi/nexus-agent/issues/4151)；落盤 `session-persistence` 關著也一樣，[#4286](https://github.com/DemianLi/nexus-agent/issues/4286)）。
 
