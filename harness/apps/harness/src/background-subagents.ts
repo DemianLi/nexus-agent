@@ -86,7 +86,7 @@ import type {
 
 import type { ColdChildStore, ColdInspection, ColdResumed } from './background-cold.js';
 import { BACKGROUND_RUN_PREFIX, agentMessageText } from './background-run-id.js';
-import { failureOriginalText, turnFailureOf } from './live-model.js';
+import { failureOriginalText, isStepLimitFailure, turnFailureOf } from './live-model.js';
 import { RUN_DURABILITY } from './pruned-memory-saver.js';
 import { declineAll, parseMcpElicitation } from './mcp-elicitation.js';
 import type { McpElicitation } from './mcp-elicitation.js';
@@ -237,6 +237,11 @@ export function settlementSummary(runId: string, reason: BackgroundStopReason): 
  */
 export function maxTurnsSettlementSummary(runId: string): string {
   return `Background subagent ${runId} reached its model call limit before it finished.`;
+}
+
+/** 撞到步數上限的那一輪的結算摘要。結算原因是 `error`（`SubagentSettleReason` 沒有這一格）。 */
+export function stepLimitSettlementSummary(runId: string): string {
+  return `Background subagent ${runId} ran out of steps before it finished.`;
 }
 
 /**
@@ -1501,6 +1506,7 @@ export class BackgroundSubagentHost {
   }> {
     let outcome: BackgroundRoundOutcome;
     let stop: BackgroundStopReason = 'completed';
+    let stepLimited = false;
     let log: SessionLog | undefined;
     // 這一輪自己的中止控制器：`interrupt` 只舉它。跑完（不論怎麼結束）就丟。
     const controller = new AbortController();
@@ -1560,6 +1566,7 @@ export class BackgroundSubagentHost {
       outcome = { ok: true };
     } catch (error) {
       stop = 'error';
+      stepLimited = isStepLimitFailure(error);
       const failure = turnFailureOf(error);
       const { message } = failure;
       // 固定句蓋掉了原文，原文只留在伺服器日誌。
@@ -1596,7 +1603,9 @@ export class BackgroundSubagentHost {
       const summary =
         stop === 'completed' && running.maxTurns
           ? maxTurnsSettlementSummary(job.runId)
-          : settlementSummary(job.runId, stop);
+          : stepLimited
+            ? stepLimitSettlementSummary(job.runId)
+            : settlementSummary(job.runId, stop);
       const epoch = this.#epochs.get(job.runId);
       settlement = {
         runId: job.runId,

@@ -3,6 +3,7 @@ import { parseRetryAfterMs } from '@langchain/core/utils/async_caller';
 import { MiddlewareError } from 'langchain';
 import { OpenAIError } from 'openai';
 import {
+  AGENT_STEP_LIMIT_CODE,
   DEFAULT_STREAM_RETRYABLE_CODES,
   errorChain,
   isBlankContent,
@@ -292,10 +293,10 @@ function failureCodeOfStatus(status: number): string {
 }
 
 /** 展開 `cause` 鏈。有深度上限也認得出環，因為包裝層數是別人家的實作細節。 */
-function* causeLinks(error: unknown): Generator<object> {
+function* causeLinks(error: unknown, maxDepth = 10): Generator<object> {
   const seen = new Set<unknown>();
   let current = error;
-  for (let depth = 0; depth < 10; depth += 1) {
+  for (let depth = 0; depth < maxDepth; depth += 1) {
     if (typeof current !== 'object' || current === null || seen.has(current)) return;
     seen.add(current);
     yield current;
@@ -1732,14 +1733,37 @@ export const STORAGE_FULL_CODE = 'STORAGE_FULL';
 /** {@link STORAGE_FULL_CODE} 給使用者的那句。不講哪一區：多人共用主機不帶路徑，管理者看日誌與指標。 */
 const STORAGE_FULL_MESSAGE = '主機的儲存空間滿了，這一輪沒做完，請聯絡管理員。';
 
-/** `code` 給使用者的固定句；不是固定句的碼回 `undefined`。這些碼的原文只進伺服器日誌，見 {@link failureOriginalText}。 */
-export function fixedFailureMessage(code: string): string | undefined {
-  if (code === STORAGE_FULL_CODE) return STORAGE_FULL_MESSAGE;
-  return code === AUTH_FAILURE_CODE ? AUTH_FAILURE_MESSAGE : undefined;
+/** 撞到步數上限那一輪給使用者與父代理的那句。 */
+const STEP_LIMIT_MESSAGE =
+  '步數用完了，還沒整理出回答就停了下來。查詢結果可能不完整，不能當成結論；可以接著問，或把範圍縮小再試。';
+
+/**
+ * 這一輪是不是撞到步數上限停下來的：認 `cause` 鏈上任何一環的 `lc_error_code`（兩種 agent loop 各一個），不比對訊息。
+ * 鏈展到 100 層：`MiddlewareError` 一層一環，收尾的 `AggregateError` 又包在它們外面。
+ */
+export function isStepLimitFailure(error: unknown): boolean {
+  for (const link of causeLinks(error, 100)) {
+    const code = readField(link, 'lc_error_code');
+    if (code === 'GRAPH_RECURSION_LIMIT' || code === AGENT_STEP_LIMIT_CODE) return true;
+  }
+  return false;
 }
 
 /**
- * 碼是固定句的那幾種的話，回給伺服器日誌的原文（拆掉 `MiddlewareError` 的整條原因鏈）；其餘回 `undefined`。
+ * 給使用者的固定句；沒有固定句的失敗回 `undefined`。固定句的原文只進伺服器日誌，見 {@link failureOriginalText}。
+ * 步數上限沒有自己的失敗碼（記 `UNKNOWN`），所以要看拋出來的東西。
+ *
+ * @param code - {@link classifyTurnFailure} 分出來的碼。
+ * @param error - 拋出來的東西。
+ */
+export function fixedFailureMessage(code: string, error: unknown): string | undefined {
+  if (code === STORAGE_FULL_CODE) return STORAGE_FULL_MESSAGE;
+  if (code === AUTH_FAILURE_CODE) return AUTH_FAILURE_MESSAGE;
+  return code === 'UNKNOWN' && isStepLimitFailure(error) ? STEP_LIMIT_MESSAGE : undefined;
+}
+
+/**
+ * 有固定句的失敗，回給伺服器日誌的原文（拆掉 `MiddlewareError` 的整條原因鏈）；其餘回 `undefined`。
  *
  * @param failure - {@link turnFailureOf} 的結果。
  */
@@ -1747,7 +1771,7 @@ export function failureOriginalText(
   failure: { readonly error: LlmFailure },
   error: unknown,
 ): string | undefined {
-  if (fixedFailureMessage(failure.error.code) === undefined) return undefined;
+  if (fixedFailureMessage(failure.error.code, error) === undefined) return undefined;
   return guarded(() => errorChain(unwrapMiddlewareError(error).root), thrownMessage(error));
 }
 
@@ -1812,7 +1836,7 @@ export function failureOriginalText(
  * 沒有這串中介層，靠 `onFailedAttempt`（{@link classifyFailedAttempt}）標。
  *
  * `message` 是呼叫端寫進 `turn/failed.message` 的那句（最外層的 `error.message`），不是底下那個：兩處同一句，
- * 讀的人不用猜哪個才是人話。`STORAGE_FULL`、`AUTH` 例外：換成固定句，原文可能帶主機路徑或部分金鑰，見 {@link fixedFailureMessage}。
+ * 讀的人不用猜哪個才是人話。`STORAGE_FULL`、`AUTH`、步數上限例外：換成固定句，見 {@link fixedFailureMessage}。
  *
  * @param error - 這一輪拋出來的東西，可能已經被包過很多層。
  * @param fromModelCall - 呼叫端知道這是模型呼叫拋的（還沒被基座包過，看不出來的時候）。
@@ -1924,7 +1948,7 @@ export function classifyTurnFailure(error: unknown, fromModelCall = false): LlmF
                             ? 'TRANSPORT'
                             : 'UNKNOWN';
   return llmFailure({
-    message: fixedFailureMessage(code) ?? message,
+    message: fixedFailureMessage(code, error) ?? message,
     code,
     status,
     requestId,
@@ -1940,18 +1964,19 @@ const UNRENDERABLE_VALUE = '<unrenderable value>';
  * `status` 是 `NaN`）而讓記失敗那一步自己拋錯。
  *
  * 碼不是 `UNKNOWN`、`STORAGE_FULL`、`AUTH` 的，訊息維持最外層那一句：模型呼叫的失敗，最外層就是供應商的原話。
- * **碼是 `UNKNOWN` 的（多半是工具 middleware 的 bug、狀態錯誤）換成 {@link errorChain}**——重新整理後的歷史看得到整條原因鏈
+ * **碼是 `UNKNOWN` 而且沒有固定句的（多半是工具 middleware 的 bug、狀態錯誤）換成 {@link errorChain}**——重新整理後的歷史看得到整條原因鏈
  * （例如「寫入失敗: EACCES: permission denied」）。渲染的是**拆掉 `MiddlewareError` 之後**那一顆：基座每一層都抄底下那一層的
  * `message`，直接渲染最外層會讓同一句重複十幾次。
  *
- * 即時那一顆 `lifecycle failed` frame 由基座發、訊息是最外層那一句，這裡不動它（`STORAGE_FULL`、`AUTH` 例外：`ThreadPump` 換成同一句固定字）：`UNKNOWN` 的失敗，即時看到短句、重新整理後看到整條。
+ * 即時那一顆 `lifecycle failed` frame 由基座發、訊息是最外層那一句，這裡不動它（有固定句的例外：`ThreadPump` 換成同一句）：`UNKNOWN` 的失敗，即時看到短句、重新整理後看到整條。
  *
  * @param error - catch 到的值（`unknown`，可以是任何東西）。
  * @returns `message`（`turn/failed.message`）與 `error`（`turn/failed.error`，`error.message` 與 `message` 同一句）。
  */
 export function turnFailureOf(error: unknown): { message: string; error: LlmFailure } {
   const failure = classifyTurnFailure(error);
-  if (failure.code !== 'UNKNOWN') return { message: failure.message, error: failure };
+  if (failure.code !== 'UNKNOWN' || isStepLimitFailure(error))
+    return { message: failure.message, error: failure };
   // `errorChain` 整句塌掉（`<unrenderable value>`）時退回 `classifyTurnFailure` 那句（`thrownMessage`，壞到底是固定字）。
   const message = guarded(() => {
     const rendered = errorChain(unwrapMiddlewareError(error).root);
