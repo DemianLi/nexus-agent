@@ -297,12 +297,13 @@ export function scanSessionLog(
   let toolCalls = 0;
   let aborted = 0;
   let feedbackRecords = 0;
-  // 分叉繼承來的前綴：評語同評分，是來源 thread 的，不算這一份的。
+  // 分叉繼承來的前綴是來源 thread 的：逐份的數字只從切點起算。切點照 `seq` 比——`known` 濾過，陣列位置對不上。
   const inherited = inheritedEventCount(log.events);
+  const own = known.filter((event) => event.seq >= inherited);
   let chain: (RepeatRun & { readonly key: string }) | undefined;
   let longest: RepeatRun | null = null;
 
-  for (const event of known) {
+  for (const event of own) {
     switch (event.type) {
       case 'turn/start':
         // `resume` 沒有訊息；機器造的頭（續行、結算、子代理的話）帶來源，不清零。
@@ -342,7 +343,7 @@ export function scanSessionLog(
         break;
       }
       case 'feedback/record':
-        if (event.seq >= inherited) feedbackRecords += 1;
+        feedbackRecords += 1;
         break;
       default:
         break;
@@ -358,7 +359,7 @@ export function scanSessionLog(
     ...(log.header.parentSession !== undefined && { parentSession: log.header.parentSession }),
     ...(isSubagentSessionHeader(log.header) && { subagent: true as const }),
     version,
-    steps: version >= MODEL_CALLS_SINCE ? deriveSessionStats(known).steps : null,
+    steps: version >= MODEL_CALLS_SINCE ? deriveSessionStats(own).steps : null,
     toolCalls: hasToolEvents ? toolCalls : null,
     longestRun: hasToolEvents ? finalLongest : null,
     errors: hasToolEvents ? errors : null,
@@ -369,12 +370,9 @@ export function scanSessionLog(
         ? [...ratingsByTurn(known).values()].filter((item) => item.rating === 'negative').length
         : null,
     feedbackRecords: version >= FEEDBACK_SINCE ? feedbackRecords : null,
-    // 分叉繼承來的目錄是父會話派的，同產品的子代理目錄。
-    subagents:
-      version >= SUBAGENT_CATALOG_SINCE
-        ? subagentLinks(known, inheritedEventCount(log.events))
-        : null,
-    summaryEntries: tallySummaryEntries(log.events),
+    // 分叉繼承來的目錄是父會話派的，同產品的子代理目錄。吃整份：`turnSeq`／`callSeq` 要往回找。
+    subagents: version >= SUBAGENT_CATALOG_SINCE ? subagentLinks(known, inherited) : null,
+    summaryEntries: tallySummaryEntries(own),
     unknownEvents: log.events.length - known.length,
     unknownIgnorableEvents: log.events.filter(
       (event) => !isKnownSessionEventType(event.type) && event.ignorable === true,
