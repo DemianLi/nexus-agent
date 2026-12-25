@@ -899,6 +899,8 @@ export interface SessionRegistrationPoint {
    * @throws 任一位排空者的失敗（同 {@link SessionRegistry.flush}，不接）。
    */
   flush(log: SessionLog): Promise<void>;
+  /** 把一行伺服器日誌交給擁有這一份的那張註冊表（{@link SessionRegistry.warn}）。 */
+  warn(log: SessionLog, message: string): void;
   /**
    * **登記「這次呼叫可能派出子代理」**：登記期間，綁上來的
    * 註冊表若開出 `runId` 正是這一格的子會話日誌，就在 `link.parent` 記一顆 `subagent/catalog`（見 {@link ./subagent-catalog.ts}）。
@@ -1721,6 +1723,13 @@ export function createRegistry(options: CreateRegistryOptions = {}): InternalPlu
     forCall: (config) => pickSessionForCall(boundSessions, config),
     async flush(log) {
       await Promise.all([...boundSessions].map((sessions) => sessions.flush(log)));
+    },
+    warn(log, message) {
+      const owner = [...boundSessions].find((sessions) =>
+        sessions.list().some((entry) => entry.log === log),
+      );
+      if (owner === undefined) console.warn(message);
+      else owner.warn(message);
     },
     expectSpawn(runId, link) {
       expectedSpawns.set(runId, link);

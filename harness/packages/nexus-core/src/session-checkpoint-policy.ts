@@ -17,6 +17,9 @@
  * 排空被拒時**下游不動手**（fail-closed）：模型不被叫、工具本體不跑。錯誤照常往外拋——模型那一側
  * 讓這一輪失敗；工具那一側被最外層的圍堵收成一則錯誤結果交給模型（{@link ./containment.ts}）。
  *
+ * **這三個點與請求快照送出前的那一次，等的時候都聽停止訊號、有期限**（{@link ./flush-wait.ts}）：停止到了照停止收尾，
+ * 期限到了當成排空被拒。
+ *
  * ## 為什麼要有它
  *
  * 持久化的寫回窗口（{@link ./session-persistence.ts}，10ms）只限制「有意的批次等待」，不限制
@@ -61,6 +64,7 @@
 
 import { createMiddleware } from 'langchain';
 import type { AgentMiddleware } from './base-types.js';
+import { SessionFlushDeadlineError, waitForFlush } from './flush-wait.js';
 import { withModelCallStep } from './model-call-step.js';
 import type { NexusPlugin } from './plugin.js';
 import type { SessionLookup } from './registry.js';
@@ -68,7 +72,12 @@ import type { SessionLog } from './session-log.js';
 import { TOOL_ABORTED_BEFORE_DISPATCH } from './tool-error-codes.js';
 import { TOOL_ERROR_PREFIX } from './tool-events.js';
 import type { CoreToolListener, PipelineExecuteResult } from './tool-pipeline.js';
-import { TOOL_ABORTED_BEFORE_DISPATCH_REASON, toolCallAborted } from './turn-cancel.js';
+import {
+  stopHere,
+  TOOL_ABORTED_BEFORE_DISPATCH_REASON,
+  toolCallAborted,
+  turnCancelSignalOf,
+} from './turn-cancel.js';
 
 /** middleware 的名字。不撞基座任何一個。 */
 export const SESSION_CHECKPOINT_MIDDLEWARE_NAME = 'nexusSessionCheckpoint';
@@ -85,6 +94,30 @@ export const SESSION_CHECKPOINT_PLUGIN_NAME = 'session-checkpoint-policy';
 export interface CheckpointSessions {
   forCall(config: unknown): SessionLookup;
   flush(log: SessionLog): Promise<void>;
+  /** 把一行伺服器日誌交給擁有這一份的那張註冊表。替身可以不給，那時走 `console.warn`。 */
+  warn?(log: SessionLog, message: string): void;
+}
+
+/**
+ * 排空這一份，聽停止訊號、有期限（{@link ./flush-wait.ts | waitForFlush}）。期限到了記一行伺服器日誌再往外拋。
+ *
+ * @returns `'aborted'` 時呼叫端照停止收尾，不往下做。
+ */
+export async function flushCheckpoint(
+  sessions: CheckpointSessions,
+  log: SessionLog,
+  signal: AbortSignal | undefined,
+): Promise<'flushed' | 'aborted'> {
+  try {
+    return await waitForFlush(sessions.flush(log), signal);
+  } catch (error: unknown) {
+    if (error instanceof SessionFlushDeadlineError) {
+      const line = `[會話日誌] 會話 ${log.sessionId} ${error.message}`;
+      if (sessions.warn === undefined) console.warn(line);
+      else sessions.warn(log, line);
+    }
+    throw error;
+  }
 }
 
 /** 從 middleware 拿到的 request 上讀 `configurable`，包一層給 `forCall`（同 `model-usage.ts`）。 */
@@ -110,8 +143,9 @@ export function createSessionCheckpointListener(
     // PTC 內層分派，子代理的工具照排空。子代理那一份日誌落盤，工具動手前不排空的話，外部副作用發生了、
     // 日誌上卻沒有那次呼叫。
     if (found.kind !== 'ok') return next();
-    await sessions.flush(found.log);
-    // 排空要時間，那段時間裡使用者可能按了停止：排空之後再問一次，中止了就不叫工具本體。
+    const signal = turnCancelSignalOf({ configurable: call.configurable });
+    await flushCheckpoint(sessions, found.log, signal);
+    // 排空要時間，那段時間裡使用者可能按了停止：等完（或停止讓它不等了）再問一次，中止了就不叫工具本體。
     // 外層的 guard 只在動手前與動手後問，擋不到這一段。
     if (toolCallAborted(call)) return ABORTED_BEFORE_DISPATCH;
     return next();
@@ -140,7 +174,13 @@ export function createSessionCheckpointMiddleware(sessions: CheckpointSessions):
   return withModelCallStep(
     async (request, handler) => {
       const found = sessions.forCall(callConfigOf(request));
-      if (found.kind === 'ok') await sessions.flush(found.log);
+      if (found.kind === 'ok') {
+        const signal = turnCancelSignalOf(callConfigOf(request));
+        // 停止先到就不叫模型：root 拋中止，子代理回空訊息（`stopHere`）。
+        if ((await flushCheckpoint(sessions, found.log, signal)) === 'aborted') {
+          return stopHere(request);
+        }
+      }
       return handler(request);
     },
     (wrapModelCall) =>
