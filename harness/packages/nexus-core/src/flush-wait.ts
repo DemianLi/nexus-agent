@@ -47,9 +47,11 @@ export function waitForFlush(
       clearTimeout(deadline.timer);
       signal?.removeEventListener('abort', onAbort);
     };
+    // 晚一個 macrotask 才認停止：已經寫完、只是還沒輪到它 resolve 的 flush 照算 `'flushed'`，沒有東西要等的時候行為跟直接
+    // `await` 一樣。
     const onAbort = (): void => {
       release();
-      resolve('aborted');
+      setImmediate(() => resolve('aborted'));
     };
     // 先接住 flush：之後不管誰先到，它的 rejection 都有人接。
     flush.then(

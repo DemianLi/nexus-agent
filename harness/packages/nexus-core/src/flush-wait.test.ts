@@ -41,6 +41,19 @@ describe('waitForFlush', () => {
     await expect(waiting).resolves.toBe('aborted');
   });
 
+  it('停止已經舉起、flush 不必等：照算 flushed', async () => {
+    await expect(waitForFlush(Promise.resolve(), AbortSignal.abort())).resolves.toBe('flushed');
+    const controller = new AbortController();
+    const waiting = waitForFlush(
+      Promise.resolve()
+        .then(() => undefined)
+        .then(() => undefined),
+      controller.signal,
+    );
+    controller.abort();
+    await expect(waiting).resolves.toBe('flushed');
+  });
+
   it('放棄之後才失敗的 flush 有人接著', async () => {
     let fail: (error: Error) => void = () => undefined;
     const flush = new Promise<void>((_resolve, reject) => (fail = reject));
