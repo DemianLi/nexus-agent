@@ -28,9 +28,12 @@ import {
   SUMMARY_ENTRY_INSTRUCTION,
 } from '@nexus/core';
 import type { RecalledHistory, SessionEvent, SummarizationSettings } from '@nexus/core';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
+import { listenHttp } from './fake-openai.testkit.js';
+import { liveModelConfigSchema } from './live-model-config.js';
+import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { toAgentInvocation } from './messages.js';
 
 /**
@@ -303,6 +306,128 @@ describe('端點超窗：retain 0', () => {
     // 只留最新一則：第 4 句之前的三問三答都被摘掉，逐字讀得回來。
     expect(recalled.failure).toBeUndefined();
     expect(recalled.segments.map((segment) => segment.text)).toEqual([transcript(3)]);
+  });
+});
+
+/**
+ * body 是 sglang 的原文（扁平，沒有 `error` 那一層）。前三句是要有東西可摘。
+ */
+describe('假端點回 sglang 的 400', () => {
+  let savedKey: string | undefined;
+
+  beforeEach(() => {
+    savedKey = process.env[LIVE_API_KEY_ENV];
+    process.env[LIVE_API_KEY_ENV] = 'fake-key-for-loopback';
+  });
+
+  afterEach(() => {
+    if (savedKey === undefined) delete process.env[LIVE_API_KEY_ENV];
+    else process.env[LIVE_API_KEY_ENV] = savedKey;
+  });
+
+  async function runAgainstFake(message: string) {
+    const requests: string[] = [];
+    let rejectedOnce = false;
+    const server = await listenHttp((request, response) => {
+      let raw = '';
+      request.setEncoding('utf8');
+      request.on('data', (chunk: string) => (raw += chunk));
+      request.on('end', () => {
+        requests.push(raw);
+        if (!rejectedOnce && raw.includes('第 4 句。')) {
+          rejectedOnce = true;
+          response.writeHead(400, { 'content-type': 'application/json' });
+          response.end(
+            JSON.stringify({
+              object: 'error',
+              message,
+              type: 'BadRequestError',
+              param: null,
+              code: 400,
+            }),
+          );
+          return;
+        }
+        const content = `第 ${requests.length} 次回話。${raw.includes(SUMMARY_ENTRY_INSTRUCTION) ? '' : PAD}`;
+        const base = {
+          id: `chatcmpl-${requests.length}`,
+          created: 1_790_000_000,
+          model: 'fake',
+        };
+        if ((JSON.parse(raw) as { stream?: boolean }).stream === true) {
+          response.writeHead(200, { 'content-type': 'text/event-stream' });
+          response.write(
+            `data: ${JSON.stringify({
+              ...base,
+              object: 'chat.completion.chunk',
+              choices: [{ index: 0, delta: { role: 'assistant', content }, finish_reason: 'stop' }],
+            })}\n\n`,
+          );
+          response.end('data: [DONE]\n\n');
+          return;
+        }
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(
+          JSON.stringify({
+            ...base,
+            object: 'chat.completion',
+            choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
+          }),
+        );
+      });
+    });
+    const root = await mkdtemp(join(tmpdir(), 'nexus-overflow-'));
+    const { agent, attachSession, dispose } = await createNexusAgent({
+      model: createLiveModel(liveModelConfigSchema.parse({ baseUrl: server.baseUrl })),
+      backend: new ContainedFilesystemBackend({ rootDir: root }),
+      checkpointer: new MemorySaver(),
+      plugins: [],
+      summarization: { trigger: [{ type: 'tokens', value: 1_000_000 }] },
+    });
+    const sessions = new SessionRegistry('overflow');
+    const detach = attachSession(sessions);
+    let rejected: unknown = null;
+    let answer = '';
+    try {
+      for (let index = 0; index < 4; index += 1) {
+        const text = `第 ${index + 1} 句。${PAD}${PAD}`;
+        sessions.root.append('turn/start', { kind: 'message', text });
+        const state = (await agent.invoke(toAgentInvocation(text), {
+          configurable: { thread_id: 'overflow' },
+        })) as { messages: BaseMessage[] };
+        answer = state.messages.at(-1)?.text ?? '';
+      }
+    } catch (caught) {
+      rejected = caught;
+    } finally {
+      detach();
+      await dispose();
+      await server.close({ closeAllConnections: true });
+    }
+    const summaries = sessions.root.events.filter((event) => event.type === 'compaction/summary');
+    return { rejected, answer, requests, summaries };
+  }
+
+  it('輸入比上下文長 → 緊急摘要，再送一次成功，這一輪正常收尾', async () => {
+    const { rejected, answer, requests, summaries } = await runAgainstFake(
+      "The input (140057 tokens) is longer than the model's context length (131072 tokens).",
+    );
+
+    expect(rejected).toBeNull();
+    // 三次正常、400 一次、摘要兩次（索引條目、現況）、重送一次。
+    expect(requests).toHaveLength(7);
+    expect(summaries).toHaveLength(1);
+    expect(answer).toBe(`第 7 次回話。${PAD}`);
+  });
+
+  it('反例：輸出上限太大不是超窗 → 這一輪失敗，不摘要、不重送', async () => {
+    const { rejected, requests, summaries } = await runAgainstFake(
+      'max_completion_tokens is too large: 200000.This model supports at most 131072 completion tokens.',
+    );
+
+    expect(rejected).not.toBeNull();
+    expect(requests).toHaveLength(4);
+    expect(summaries).toEqual([]);
   });
 });
 
