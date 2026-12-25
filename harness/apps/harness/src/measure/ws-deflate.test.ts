@@ -217,6 +217,12 @@ describe('slimFrames', () => {
     expect(only({ dropEventLine: true })).toBe(full.replace('event: messages\n', ''));
   });
 
+  it('不是增量的事件也去掉重複編號', () => {
+    const full = sentText(finish(2, 1001));
+    const slim = slimFrames([finish(2, 1001)], { dropIdLine: true, dropEventId: true }).raws;
+    expect(sentText(slim[0]!)).toBe(full.replace('id: t:2\n', '').replace(',"event_id":"t:2"', ''));
+  });
+
   it('窗內的增量併成一顆，沿用第一顆的編號與時刻', () => {
     const merged = slimFrames(
       [delta(1, '甲', 1000), delta(2, '乙', 1010), delta(3, '丙', 1049), delta(4, '丁', 1050)],

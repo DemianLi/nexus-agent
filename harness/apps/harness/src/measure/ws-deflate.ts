@@ -424,7 +424,7 @@ interface TextDelta {
 
 function textDeltaOf(event: Event): TextDelta | undefined {
   const data = event.params.data as { event?: unknown } & TextDelta;
-  if (event.method !== 'messages' || data?.event !== 'content-block-delta') return undefined;
+  if (event.method !== 'messages' || data.event !== 'content-block-delta') return undefined;
   return data.delta.type === 'text-delta' || data.delta.type === 'reasoning-delta'
     ? data
     : undefined;
@@ -547,7 +547,7 @@ export function slimFrames(raws: readonly string[], slimming: Slimming): Slimmed
       data.run_id,
       data.delta.type,
     ]);
-    const text = data.delta.text ?? data.delta.reasoning ?? '';
+    const text = (data.delta.text ?? data.delta.reasoning)!;
     if (pending?.key === key && at - pending.times[0]! < windowMs) {
       pending.text += text;
       pending.times.push(at);
