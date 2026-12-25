@@ -1,0 +1,307 @@
+{
+  "accepted": [
+    {
+      "name": "正確格式",
+      "args": {
+        "questions": [
+          {
+            "id": "floor",
+            "question": "要查哪一層？",
+            "header": "樓層",
+            "options": [
+              {
+                "label": "一樓"
+              },
+              {
+                "label": "二樓"
+              }
+            ],
+            "multi_select": true
+          },
+          {
+            "id": "note",
+            "question": "還有什麼要交代？"
+          }
+        ]
+      },
+      "canonical": {
+        "questions": [
+          {
+            "id": "floor",
+            "question": "要查哪一層？",
+            "header": "樓層",
+            "options": [
+              {
+                "label": "一樓"
+              },
+              {
+                "label": "二樓"
+              }
+            ],
+            "multi_select": true
+          },
+          {
+            "id": "note",
+            "question": "還有什麼要交代？"
+          }
+        ]
+      }
+    },
+    {
+      "name": "A：questions 是 JSON 字串",
+      "args": {
+        "questions": "[{\"id\": \"floor\", \"question\": \"要查哪一層？\", \"header\": \"樓層\", \"options\": [{\"label\": \"一樓\"}, {\"label\": \"二樓\"}], \"multi_select\": true}, {\"id\": \"note\", \"question\": \"還有什麼要交代？\"}]"
+      },
+      "canonical": {
+        "questions": [
+          {
+            "id": "floor",
+            "question": "要查哪一層？",
+            "header": "樓層",
+            "options": [
+              {
+                "label": "一樓"
+              },
+              {
+                "label": "二樓"
+              }
+            ],
+            "multi_select": true
+          },
+          {
+            "id": "note",
+            "question": "還有什麼要交代？"
+          }
+        ]
+      }
+    },
+    {
+      "name": "B：options 的元素是字串",
+      "args": {
+        "questions": [
+          {
+            "id": "floor",
+            "question": "要查哪一層？",
+            "header": "樓層",
+            "options": [
+              "一樓",
+              "二樓"
+            ],
+            "multi_select": true
+          },
+          {
+            "id": "note",
+            "question": "還有什麼要交代？"
+          }
+        ]
+      },
+      "canonical": {
+        "questions": [
+          {
+            "id": "floor",
+            "question": "要查哪一層？",
+            "header": "樓層",
+            "options": [
+              {
+                "label": "一樓"
+              },
+              {
+                "label": "二樓"
+              }
+            ],
+            "multi_select": true
+          },
+          {
+            "id": "note",
+            "question": "還有什麼要交代？"
+          }
+        ]
+      }
+    },
+    {
+      "name": "A＋B",
+      "args": {
+        "questions": "[{\"id\": \"floor\", \"question\": \"要查哪一層？\", \"header\": \"樓層\", \"options\": [\"一樓\", \"二樓\"], \"multi_select\": true}, {\"id\": \"note\", \"question\": \"還有什麼要交代？\"}]"
+      },
+      "canonical": {
+        "questions": [
+          {
+            "id": "floor",
+            "question": "要查哪一層？",
+            "header": "樓層",
+            "options": [
+              {
+                "label": "一樓"
+              },
+              {
+                "label": "二樓"
+              }
+            ],
+            "multi_select": true
+          },
+          {
+            "id": "note",
+            "question": "還有什麼要交代？"
+          }
+        ]
+      }
+    },
+    {
+      "name": "B：字串與物件混在一起",
+      "args": {
+        "questions": [
+          {
+            "id": "floor",
+            "question": "要查哪一層？",
+            "header": "樓層",
+            "options": [
+              "一樓",
+              {
+                "label": "二樓"
+              }
+            ],
+            "multi_select": true
+          },
+          {
+            "id": "note",
+            "question": "還有什麼要交代？"
+          }
+        ]
+      },
+      "canonical": {
+        "questions": [
+          {
+            "id": "floor",
+            "question": "要查哪一層？",
+            "header": "樓層",
+            "options": [
+              {
+                "label": "一樓"
+              },
+              {
+                "label": "二樓"
+              }
+            ],
+            "multi_select": true
+          },
+          {
+            "id": "note",
+            "question": "還有什麼要交代？"
+          }
+        ]
+      }
+    },
+    {
+      "name": "長得像 JSON 的字照原字",
+      "args": {
+        "questions": [
+          {
+            "id": "123",
+            "question": "{\"a\":1}",
+            "header": "true",
+            "options": [
+              "123",
+              "true",
+              "[1]"
+            ]
+          }
+        ]
+      },
+      "canonical": {
+        "questions": [
+          {
+            "id": "123",
+            "question": "{\"a\":1}",
+            "header": "true",
+            "options": [
+              {
+                "label": "123"
+              },
+              {
+                "label": "true"
+              },
+              {
+                "label": "[1]"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "A 裡長得像 JSON 的字照原字",
+      "args": {
+        "questions": "[{\"id\": \"123\", \"question\": \"{\\\"a\\\":1}\", \"header\": \"true\", \"options\": [\"123\", \"true\", \"[1]\"]}]"
+      },
+      "canonical": {
+        "questions": [
+          {
+            "id": "123",
+            "question": "{\"a\":1}",
+            "header": "true",
+            "options": [
+              {
+                "label": "123"
+              },
+              {
+                "label": "true"
+              },
+              {
+                "label": "[1]"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "rejected": [
+    {
+      "name": "缺 id",
+      "args": {
+        "questions": [
+          {
+            "question": "要查哪一層？",
+            "options": [
+              "一樓"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "A 解出來缺 id",
+      "args": {
+        "questions": "[{\"question\": \"要查哪一層？\", \"options\": [\"一樓\"]}]"
+      }
+    },
+    {
+      "name": "字串解不開",
+      "args": {
+        "questions": "[{\"id\": \"floor\""
+      }
+    },
+    {
+      "name": "字串解出來是物件",
+      "args": {
+        "questions": "{\"id\": \"floor\", \"question\": \"要查哪一層？\", \"header\": \"樓層\", \"options\": [{\"label\": \"一樓\"}, {\"label\": \"二樓\"}], \"multi_select\": true}"
+      }
+    },
+    {
+      "name": "字串解出來是數字",
+      "args": {
+        "questions": "1"
+      }
+    },
+    {
+      "name": "字串包了兩層",
+      "args": {
+        "questions": "\"[{\\\"id\\\": \\\"floor\\\", \\\"question\\\": \\\"要查哪一層？\\\", \\\"header\\\": \\\"樓層\\\", \\\"options\\\": [{\\\"label\\\": \\\"一樓\\\"}, {\\\"label\\\": \\\"二樓\\\"}], \\\"multi_select\\\": true}]\""
+      }
+    },
+    {
+      "name": "空物件",
+      "args": {}
+    }
+  ]
+}
