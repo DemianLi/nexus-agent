@@ -48,7 +48,7 @@ use crate::kernel::leaf::Mutation;
 use crate::kernel::leaf::{LeafLink, LeafRow};
 use crate::kernel::{
     Applied, Booting, Build, Cx, FiberId, Health, Kernel, KernelEvent, Limits, Plugin, PluginError,
-    Row, Service, Spec, StuckFiber, Tree, Version,
+    Row, Service, Spec, State, StuckFiber, Tree, Version,
 };
 use crate::pair::{Pair, PairEvent};
 
@@ -341,6 +341,8 @@ pub struct KernelHost {
     early_tree: Option<(u64, Value)>,
     tree_limit: Duration,
     tree_since: Option<Instant>,
+    tree_reached: HashSet<(FiberId, State)>,
+    tree_moved: bool,
     sites: HashMap<String, String>,
 }
 
@@ -456,6 +458,8 @@ impl KernelHost {
             early_tree: None,
             tree_limit: limits.tree,
             tree_since: None,
+            tree_reached: HashSet::new(),
+            tree_moved: false,
             sites,
         })
     }
@@ -517,6 +521,7 @@ impl KernelHost {
                     self.cut(pair);
                 }
                 PortEvent::LeafLost => {
+                    self.core.kernel().fail_commit("葉子斷線".to_string());
                     let ids = self.row_fibers();
                     let era = self.link.revoke(self.core.kernel(), &ids).era;
                     say!("葉子斷線，換到世代 {era}，撤掉 {} 列", ids.len());
@@ -550,7 +555,7 @@ impl KernelHost {
             }
             other => self.core = other,
         }
-        self.tree_since = Some(now);
+        self.watch_from(now);
     }
 
     fn on_tree(&mut self, pair: &mut Pair, id: u64, payload: &Value, now: Instant) {
@@ -606,7 +611,7 @@ impl KernelHost {
         match self.core.kernel().commit(&Tree::new(rows)) {
             Ok(_) => {
                 self.tree_call = Some(id);
-                self.tree_since = Some(now);
+                self.watch_from(now);
             }
             Err(err) => refuse(pair, ErrorCode::ServiceError, err.to_string()),
         }
@@ -708,7 +713,13 @@ impl KernelHost {
     fn drain_events(&mut self) {
         for event in self.core.kernel().drain_events() {
             match event {
-                KernelEvent::Status { name, from, to, .. } => {
+                KernelEvent::Status {
+                    fiber,
+                    name,
+                    from,
+                    to,
+                } => {
+                    self.tree_moved |= self.tree_reached.insert((fiber, to));
                     say!("內核：{name} {from:?} → {to:?}")
                 }
                 KernelEvent::Committed { .. } => {
@@ -721,7 +732,7 @@ impl KernelHost {
                 KernelEvent::TreeStuck { elapsed, fibers } => {
                     let rows: Vec<String> = fibers.iter().map(describe_stuck).collect();
                     say!(
-                        "內核：整棵樹 {} 毫秒還沒收斂，卡住 {} 列：{}",
+                        "內核：整棵樹 {} 毫秒沒有進展、還沒收斂，卡住 {} 列：{}",
                         elapsed.as_millis(),
                         rows.len(),
                         rows.join("；")
@@ -732,8 +743,20 @@ impl KernelHost {
         }
     }
 
+    fn watch_from(&mut self, now: Instant) {
+        self.tree_since = Some(now);
+        self.tree_reached.clear();
+    }
+
     fn watch_tree(&mut self, now: Instant) {
-        let Some(since) = self.tree_since else { return };
+        let moved = std::mem::take(&mut self.tree_moved);
+        let Some(since) = self.tree_since.as_mut() else {
+            return;
+        };
+        if moved {
+            *since = now;
+        }
+        let since = *since;
         if self.settled() {
             self.tree_since = None;
             return;

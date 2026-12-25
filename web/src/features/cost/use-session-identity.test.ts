@@ -1,4 +1,4 @@
-import type { ThreadListOutcome, ThreadSummary } from '@nexus/wire';
+import type { ThreadListOutcome, ThreadSummary, WireClient } from '@nexus/wire';
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -19,7 +19,7 @@ const ok = (items: ThreadSummary[]): ThreadListOutcome => ({
 
 describe('useSessionIdentity（#3926）', () => {
   it('清單上有這一列：直接用，打開時不再抓', () => {
-    const listThreads = vi.fn();
+    const listThreads = vi.fn<WireClient['listThreads']>();
     const { result } = renderHook(() =>
       useSessionIdentity(stubClient({ listThreads }), 't1', row({ createdAt: 1_000, cwd: '/srv' })),
     );
@@ -29,7 +29,7 @@ describe('useSessionIdentity（#3926）', () => {
   });
 
   it('清單上的列只有其中一格：已經算有，不再抓', () => {
-    const listThreads = vi.fn();
+    const listThreads = vi.fn<WireClient['listThreads']>();
     for (const listed of [row({ createdAt: 1_000 }), row({ cwd: '/srv' })]) {
       const { result } = renderHook(() =>
         useSessionIdentity(stubClient({ listThreads }), 't1', listed),

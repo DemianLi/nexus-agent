@@ -378,7 +378,7 @@ struct Conversation {
 
 impl Leaf {
     fn read_for(&mut self, wait: Duration) -> Option<Option<PairMessage>> {
-        self.stream.set_read_timeout(Some(wait)).unwrap();
+        let _ = self.stream.set_read_timeout(Some(wait));
         let mut chunk = [0u8; 4096];
         let outcome = loop {
             if let Some(payload) = take_frame_within(&mut self.buf, MAX_FRAME).unwrap() {
@@ -390,13 +390,13 @@ impl Leaf {
                 Err(err) if matches!(err.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
                     break None
                 }
+                // 對方斷橋時還有沒讀走的資料，Linux 回 ECONNRESET 而不是 EOF。
+                Err(err) if err.kind() == ErrorKind::ConnectionReset => break Some(None),
                 Err(err) => panic!("讀橋失敗：{err}"),
             }
         };
-        // 對方關掉的連線，macOS 對它設逾時回 EINVAL；那時已經讀到 EOF，不用再設。
-        if !matches!(outcome, Some(None)) {
-            self.stream.set_read_timeout(Some(GUARD)).unwrap();
-        }
+        // 對方關掉的連線，macOS 對它設逾時回 EINVAL。
+        let _ = self.stream.set_read_timeout(Some(GUARD));
         outcome
     }
 
@@ -801,6 +801,39 @@ impl Leaf {
         (result, held)
     }
 
+    fn fail_and_hold(&mut self, payload: Value, fail: &Value) -> Vec<Value> {
+        let id = self.send_call(METHOD_TREE, payload);
+        let mut held = Vec::new();
+        let mut wait = GUARD;
+        while let Some(message) = self.read_for(wait) {
+            match message.expect("橋斷了") {
+                PairMessage::Call {
+                    call,
+                    method,
+                    payload,
+                    ..
+                } if method == METHOD_APPLY => {
+                    self.serve_command(call, &method, &payload, Some(fail));
+                }
+                PairMessage::Call {
+                    call,
+                    method,
+                    payload,
+                    ..
+                } if method == METHOD_DISPOSE => {
+                    self.answer(call, Value::Null);
+                    held.push(payload);
+                }
+                PairMessage::Result { call, outcome } if call.id == id => {
+                    assert!(outcome.is_err(), "{outcome:?}");
+                    wait = QUIET;
+                }
+                _ => {}
+            }
+        }
+        held
+    }
+
     fn tree_unanswered(&mut self, payload: Value, wait: Duration) -> Vec<Value> {
         self.send_call(METHOD_TREE, payload);
         let mut held = Vec::new();
@@ -906,8 +939,9 @@ fn a_new_tree_before_the_limit_restarts_the_clock() {
     assert_eq!(second, Some(Ok(Value::Null)));
     assert_eq!(held.len(), 1, "甲的 dispose：{held:?}");
     std::thread::sleep(Duration::from_millis(LIMIT / 2).saturating_sub(sent.elapsed()));
-    let (third, also_held) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "丙" })]));
+    let (third, also_held) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "乙" })]));
     assert_eq!(third, Some(Ok(Value::Null)));
+    assert_eq!(also_held, Vec::<Value>::new());
     let watch = Duration::from_millis(LIMIT * 5 / 4).saturating_sub(sent.elapsed());
     assert!(
         !leaf.cut_within(watch),
@@ -918,7 +952,7 @@ fn a_new_tree_before_the_limit_restarts_the_clock() {
         "{}",
         rig.stderr_text()
     );
-    for command in held.iter().chain(also_held.iter()) {
+    for command in &held {
         leaf.report_disposed(command);
     }
     assert!(!leaf.cut_within(Duration::from_millis(LIMIT + 500)));
@@ -1022,17 +1056,19 @@ fn the_first_fill_of_a_new_composition_starts_the_clock() {
 #[test]
 fn a_leaf_that_goes_away_stops_the_clock() {
     let (rig, mut leaf) = started_with_tree_limit("tree-leaf-gone", 600);
+    let first = leaf.tree(sited_rows(&[json!({ "prefix": "甲" })]), None, QUIET);
+    assert_eq!(first.result, Ok(Value::Null));
     let held = leaf.tree_unanswered(
-        sited_rows(&[json!({ "prefix": "甲" })]),
+        sited_rows(&[json!({ "prefix": "乙" })]),
         Duration::from_millis(100),
     );
     assert_eq!(held.len(), 1, "{held:?}");
     drop(leaf);
     std::thread::sleep(Duration::from_millis(1500));
+    let log = rig.stderr_text();
     assert!(
-        !rig.stderr_text().contains("還沒收斂"),
-        "葉子走了不算樹逾時：{}",
-        rig.stderr_text()
+        !log.contains("還沒收斂") && !log.contains("整棵樹逾時"),
+        "葉子走了不算樹逾時：{log}"
     );
 }
 
@@ -1091,4 +1127,346 @@ fn the_sites_a_name_shows_are_those_of_its_latest_report() {
         stuck.contains("登記位置 []"),
         "乙的回報沒帶位置，蓋掉甲那一則：{stuck}"
     );
+}
+
+fn linked_row(name: &str, provides: &str, needs: Option<(&str, bool)>, config: u64) -> Value {
+    let inject: Vec<Value> = needs
+        .iter()
+        .map(|(service, optional)| {
+            json!({ "service": service, "range": "^1.0.0", "optional": optional })
+        })
+        .collect();
+    json!({
+        "manifest": {
+            "name": name,
+            "provides": [{ "name": provides, "version": "1.0.0" }],
+            "inject": inject,
+        },
+        "config": { "n": config }
+    })
+}
+
+fn serve_slowly(
+    rig: &Rig,
+    leaf: &mut Leaf,
+    rows: Vec<Value>,
+    delay: Duration,
+    give_up: Duration,
+) -> (bool, Vec<String>, Option<bool>) {
+    let id = leaf.send_call(METHOD_TREE, json!({ "host": [], "rows": rows }));
+    let started = Instant::now();
+    let mut commands = Vec::new();
+    let mut result = None;
+    while started.elapsed() < give_up {
+        let Some(message) = leaf.read_for(Duration::from_secs(1)) else {
+            return (false, commands, result);
+        };
+        let Some(message) = message else {
+            return (true, commands, result);
+        };
+        match message {
+            PairMessage::Call {
+                call,
+                method,
+                payload,
+                ..
+            } if method == METHOD_APPLY || method == METHOD_DISPOSE => {
+                commands.push(format!("{method} {}", payload["row"]));
+                std::thread::sleep(delay);
+                // 睡的時候橋可能已經斷了，寫不出去。
+                if rig.stderr_text().contains("整棵樹逾時") {
+                    return (true, commands, result);
+                }
+                leaf.serve_command(call, &method, &payload, None);
+            }
+            PairMessage::Result { call, outcome } if call.id == id => {
+                result = Some(outcome.is_ok());
+            }
+            _ => {}
+        }
+    }
+    (false, commands, result)
+}
+
+#[test]
+fn a_chain_whose_rows_keep_moving_outlives_the_tree_limit() {
+    const LIMIT: Duration = Duration::from_millis(1500);
+    const STEP: Duration = Duration::from_millis(500);
+    let (rig, mut leaf) = started_with_tree_limit("tree-chain", 1500);
+    let chain = |n| {
+        vec![
+            linked_row("top", "x", None, n),
+            linked_row("mid", "y", Some(("x", false)), 0),
+            linked_row("end", "z", Some(("y", false)), 0),
+        ]
+    };
+    let (cut, _, first) =
+        serve_slowly(&rig, &mut leaf, chain(1), Duration::from_millis(100), GUARD);
+    assert_eq!((cut, first), (false, Some(true)), "{}", rig.stderr_text());
+    let started = Instant::now();
+    let (cut, commands, second) = serve_slowly(&rig, &mut leaf, chain(2), STEP, GUARD);
+    assert_eq!((cut, second), (false, Some(true)), "{}", rig.stderr_text());
+    assert_eq!(commands.len(), 6, "{commands:?}");
+    assert!(started.elapsed() > LIMIT * 2, "{:?}", started.elapsed());
+    // 下一次換樹從頭算：`mid`、`end` 是同一批 fiber，上一次進過的狀態不能讓這一次不算往前走。
+    let (cut, _, third) = serve_slowly(&rig, &mut leaf, chain(3), STEP, GUARD);
+    assert_eq!((cut, third), (false, Some(true)), "{}", rig.stderr_text());
+    assert!(
+        !rig.stderr_text().contains("還沒收斂"),
+        "{}",
+        rig.stderr_text()
+    );
+}
+
+#[test]
+fn rows_that_keep_flapping_still_hit_the_tree_limit() {
+    let (rig, mut leaf) = started_with_tree_limit("tree-flap", 1000);
+    let rows = vec![
+        linked_row("left", "x", Some(("y", true)), 0),
+        linked_row("right", "y", Some(("x", true)), 0),
+    ];
+    let (cut, commands, _) = serve_slowly(&rig, &mut leaf, rows, Duration::from_millis(50), GUARD);
+    assert!(cut, "一直起落也要到期：{} 個指令", commands.len());
+    assert!(commands.len() > 8, "沒有起落：{commands:?}");
+    assert!(stuck_line(&rig).contains("卡住"));
+}
+
+#[test]
+fn a_leaf_consumer_is_not_applied_until_the_replacement_reports() {
+    let (rig, mut leaf) = started_empty("tree-wait-replacement");
+    let rows = |provider, consumer| {
+        vec![
+            linked_row("top", "x", None, provider),
+            linked_row("end", "y", Some(("x", false)), consumer),
+        ]
+    };
+    let (cut, _, first) = serve_slowly(
+        &rig,
+        &mut leaf,
+        rows(1, 1),
+        Duration::from_millis(10),
+        GUARD,
+    );
+    assert_eq!((cut, first), (false, Some(true)), "{}", rig.stderr_text());
+    leaf.send_call(METHOD_TREE, json!({ "host": [], "rows": rows(2, 2) }));
+    let mut held = Vec::new();
+    while let Some(message) = leaf.read_for(QUIET) {
+        if let PairMessage::Call {
+            call,
+            method,
+            payload,
+            ..
+        } = message.expect("橋斷了")
+        {
+            assert_eq!(method, METHOD_APPLY, "{payload}");
+            leaf.answer(call, Value::Null);
+            held.push(payload);
+        }
+    }
+    let plugins: Vec<&Value> = held.iter().map(|command| &command["plugin"]).collect();
+    assert_eq!(plugins, vec!["top"], "消費者要等新的回報");
+}
+
+fn rejoin(rig: &mut Rig) -> Leaf {
+    rig.command(&ConversationCommand::Leaf { pid: me() });
+    let mut leaf = Leaf::join(rig);
+    leaf.register();
+    assert_eq!(rig.next_but_heartbeats(), ConversationReport::Ready);
+    leaf.begin();
+    leaf
+}
+
+fn knot() -> Vec<Value> {
+    vec![
+        linked_row("left", "x", Some(("y", true)), 1),
+        linked_row("right", "y", Some(("x", true)), 1),
+    ]
+}
+
+#[test]
+fn a_new_leaf_can_send_a_tree_right_after_the_old_one_left_mid_commit() {
+    let (mut rig, mut leaf) = started_empty("tree-rejoin-good");
+    let rows = |n| vec![linked_row("top", "x", None, n)];
+    let step = Duration::from_millis(10);
+    let (cut, _, first) = serve_slowly(&rig, &mut leaf, rows(1), step, GUARD);
+    assert_eq!((cut, first), (false, Some(true)), "{}", rig.stderr_text());
+    leaf.send_call(METHOD_TREE, json!({ "host": [], "rows": rows(2) }));
+    assert!(leaf.read_for(GUARD).is_some(), "等不到候選的 apply");
+    drop(leaf);
+    let mut next = rejoin(&mut rig);
+    let (cut, _, second) = serve_slowly(&rig, &mut next, rows(1), step, GUARD);
+    assert_eq!((cut, second), (false, Some(true)), "{}", rig.stderr_text());
+}
+
+#[test]
+fn a_tree_that_never_settles_still_expires_when_a_new_leaf_sends_it_again() {
+    let (mut rig, mut leaf) = started_with_tree_limit("tree-rejoin-knot", 1000);
+    leaf.send_call(METHOD_TREE, json!({ "host": [], "rows": knot() }));
+    assert!(leaf.read_for(GUARD).is_some(), "等不到第一個指令");
+    drop(leaf);
+    let mut next = rejoin(&mut rig);
+    let (cut, commands, result) =
+        serve_slowly(&rig, &mut next, knot(), Duration::from_millis(50), GUARD);
+    assert_eq!((cut, result), (true, None), "{commands:?}");
+    assert!(stuck_line(&rig).contains("卡住"));
+}
+
+#[test]
+fn a_long_chain_outlives_the_tree_limit_while_each_row_is_new() {
+    const LIMIT: Duration = Duration::from_millis(1500);
+    let (rig, mut leaf) = started_with_tree_limit("tree-long-chain", 1500);
+    let services = ["s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7"];
+    let rows: Vec<Value> = (0..services.len())
+        .map(|i| {
+            let needs = i.checked_sub(1).map(|below| (services[below], false));
+            linked_row(&format!("row{i}"), services[i], needs, 0)
+        })
+        .collect();
+    let started = Instant::now();
+    let (cut, commands, result) =
+        serve_slowly(&rig, &mut leaf, rows, Duration::from_millis(400), GUARD);
+    assert_eq!((cut, result), (false, Some(true)), "{}", rig.stderr_text());
+    assert_eq!(commands.len(), 8, "{commands:?}");
+    assert!(started.elapsed() > LIMIT * 2, "{:?}", started.elapsed());
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Cut {
+    Loading,
+    Switched,
+    Failed,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Resend {
+    Same,
+    Good,
+    OtherBad,
+}
+
+fn pair_rows(top: u64, end: u64) -> Value {
+    json!({ "host": [], "rows": [
+        linked_row("top", "x", None, top),
+        linked_row("end", "y", Some(("x", false)), end),
+    ] })
+}
+
+fn resend_after_a_cut(cut: Cut, resend: Resend) {
+    let at = format!("{cut:?}-{resend:?}");
+    let (mut rig, mut leaf) = started_empty(&format!("tree-cut-{at}"));
+    let first = leaf.tree(pair_rows(1, 1), None, QUIET);
+    assert_eq!(first.result, Ok(Value::Null), "{at}");
+    let good = (pair_rows(1, 1), None);
+    let other_bad = (pair_rows(3, 8), Some(json!({ "n": 8 })));
+    let sent = match cut {
+        Cut::Loading => {
+            leaf.send_call(METHOD_TREE, pair_rows(2, 2));
+            assert!(leaf.read_for(GUARD).is_some(), "{at}：等不到候選的 apply");
+            (pair_rows(2, 2), None)
+        }
+        Cut::Switched => {
+            let (result, held) = leaf.tree_settling(pair_rows(2, 2));
+            assert_eq!(result, Some(Ok(Value::Null)), "{at}");
+            assert!(!held.is_empty(), "{at}：舊列還沒收完");
+            (pair_rows(2, 2), None)
+        }
+        Cut::Failed => {
+            let held = leaf.fail_and_hold(pair_rows(2, 7), &json!({ "n": 7 }));
+            assert!(!held.is_empty(), "{at}：候選還沒收完");
+            (pair_rows(2, 7), Some(json!({ "n": 7 })))
+        }
+    };
+    drop(leaf);
+    let mut next = rejoin(&mut rig);
+    let (rows, fail) = match resend {
+        Resend::Same => sent.clone(),
+        Resend::Good => good.clone(),
+        Resend::OtherBad => other_bad,
+    };
+    let talk = next.tree(rows.clone(), fail.as_ref(), QUIET);
+    let official = match (&talk.result, fail.is_some()) {
+        (Ok(_), false) => rows,
+        (Err((_, message)), true) => {
+            assert!(message.contains("end"), "{at}：{message}");
+            match cut {
+                Cut::Switched => sent.0,
+                Cut::Loading | Cut::Failed => good.0,
+            }
+        }
+        (other, _) => panic!("{at}：{other:?}\n{}", rig.stderr_text()),
+    };
+    let after = next.tree(official, None, QUIET);
+    assert_eq!(after.result, Ok(Value::Null), "{at}");
+    assert_eq!(after.commands, vec![], "{at}：現行清單不是這一份");
+}
+
+#[test]
+fn a_new_leaf_gets_an_answer_after_a_cut_while_candidates_load() {
+    for resend in [Resend::Same, Resend::Good, Resend::OtherBad] {
+        resend_after_a_cut(Cut::Loading, resend);
+    }
+}
+
+#[test]
+fn a_new_leaf_gets_an_answer_after_a_cut_while_old_rows_drain() {
+    for resend in [Resend::Same, Resend::Good, Resend::OtherBad] {
+        resend_after_a_cut(Cut::Switched, resend);
+    }
+}
+
+#[test]
+fn a_new_leaf_gets_an_answer_after_a_cut_while_failed_candidates_drain() {
+    for resend in [Resend::Same, Resend::Good, Resend::OtherBad] {
+        resend_after_a_cut(Cut::Failed, resend);
+    }
+}
+
+#[test]
+fn a_chain_being_removed_outlives_the_tree_limit_while_rows_keep_going() {
+    const LIMIT: Duration = Duration::from_millis(1500);
+    let (rig, mut leaf) = started_with_tree_limit("tree-long-removal", 1500);
+    let services = ["s0", "s1", "s2", "s3", "s4", "s5"];
+    let rows: Vec<Value> = (0..services.len())
+        .map(|i| {
+            let needs = i.checked_sub(1).map(|below| (services[below], false));
+            linked_row(&format!("row{i}"), services[i], needs, 0)
+        })
+        .collect();
+    let (cut, _, first) = serve_slowly(&rig, &mut leaf, rows, Duration::ZERO, GUARD);
+    assert_eq!((cut, first), (false, Some(true)), "{}", rig.stderr_text());
+    let started = Instant::now();
+    let (cut, commands, second) = serve_slowly(
+        &rig,
+        &mut leaf,
+        Vec::new(),
+        Duration::from_millis(400),
+        GUARD,
+    );
+    assert_eq!((cut, second), (false, Some(true)), "{}", rig.stderr_text());
+    assert_eq!(commands.len(), 6, "{commands:?}");
+    assert!(started.elapsed() > LIMIT, "{:?}", started.elapsed());
+}
+
+#[test]
+fn a_chain_kept_below_a_changed_top_outlives_the_tree_limit_while_it_unloads() {
+    const LIMIT: Duration = Duration::from_millis(1500);
+    let (rig, mut leaf) = started_with_tree_limit("tree-kept-chain", 1500);
+    let services = ["s0", "s1", "s2", "s3", "s4", "s5", "s6"];
+    let rows = |top: u64| -> Vec<Value> {
+        (0..services.len())
+            .map(|i| {
+                let needs = i.checked_sub(1).map(|below| (services[below], false));
+                let config = if i == 0 { top } else { 0 };
+                linked_row(&format!("row{i}"), services[i], needs, config)
+            })
+            .collect()
+    };
+    let (cut, _, first) = serve_slowly(&rig, &mut leaf, rows(1), Duration::ZERO, GUARD);
+    assert_eq!((cut, first), (false, Some(true)), "{}", rig.stderr_text());
+    let started = Instant::now();
+    let step = Duration::from_millis(400);
+    let (cut, commands, second) = serve_slowly(&rig, &mut leaf, rows(2), step, GUARD);
+    assert_eq!((cut, second), (false, Some(true)), "{}", rig.stderr_text());
+    assert_eq!(commands.len(), 14, "{commands:?}");
+    assert!(started.elapsed() > LIMIT * 2, "{:?}", started.elapsed());
 }

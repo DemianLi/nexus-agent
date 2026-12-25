@@ -272,6 +272,18 @@ describe('瀏覽器端的 client', () => {
     expect((calls[1]?.body as { params: object }).params).toEqual({ run_id: 'bg-1', text: '嗨' });
   });
 
+  it('subagentSend 帶 messageId 才多一格 message_id（#4372）', async () => {
+    const { calls, client } = stub(() =>
+      Response.json(successResponse('subagent.send', 1, { ok: true, value: { accepted: true } })),
+    );
+    await client.subagentSend('t', 'bg-1', '嗨', { messageId: 'm1' });
+    expect((calls[0]?.body as { params: object }).params).toEqual({
+      run_id: 'bg-1',
+      text: '嗨',
+      message_id: 'm1',
+    });
+  });
+
   it('對單一背景子代理傳話與單獨停同一條 RPC family：路徑與封包各講一次 method，run_id 與 text 原樣帶上', async () => {
     const { calls, client } = stub(() =>
       Response.json(successResponse('subagent.send', 1, { ok: true, value: { accepted: true } })),

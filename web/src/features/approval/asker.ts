@@ -38,7 +38,8 @@ export function pendingAsker(
   if (found === undefined) return { label: UNNAMED };
   const label = found.name === '' ? UNNAMED : `${UNNAMED}「${found.name}」`;
   const card = state.entries.find(
-    (entry) => entry.kind === 'tool' && entry.callId === found.callId,
+    (entry) =>
+      entry.kind === 'tool' && entry.attribution.kind === 'root' && entry.callId === found.callId,
   );
   const description = card?.kind === 'tool' ? descriptionOf(card.input) : undefined;
   return description === undefined ? { label } : { label, description };

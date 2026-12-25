@@ -742,7 +742,7 @@ export interface RunServeOptions {
   readonly front?: FrontProcessMode;
   /**
    * macOS 原生的開發路徑（`process-launcher.ts` 的 `composition`）：一般的 serve，但根是葉子的根，`contract: 'v2'` 的列經橋送進內核，
-   * 這個行程自己當唯一的葉子（`serve-composition.ts` 在 serve 起好之後起一對加宿主）。跟 {@link conversation}、{@link front} 只能給一個。
+   * 這個行程自己當唯一的葉子（`serve-composition.ts` 起一對加宿主，起好之後 serve 才開始聽）。跟 {@link conversation}、{@link front} 只能給一個。
    */
   readonly composition?: ServeCompositionMode;
 }
@@ -753,6 +753,14 @@ export interface ServeCompositionMode {
   readonly hostBridge: HostBridge;
   /** 會話日誌的寫入交給組合行程；省略就由這個行程自己寫。 */
   readonly sessionLog?: SessionLogLink;
+  /**
+   * 開始聽之前叫一次並等它：起一對、把橋接到 `tree` 上。回來之後才建 listener、印網址；它拋錯就是啟動失敗。
+   * 排在任何可能組對話的起動步驟之前（補標的收件匣）。
+   */
+  readonly beforeListen: (serve: {
+    readonly tree: LeafTree;
+    readonly warn: (line: string) => void;
+  }) => Promise<void>;
 }
 
 /** per-thread 前台要的：監督行程的控制面、往對話行程的轉送器、從對話行程接進來的全域下行、對話行程回報的 plugin 綁定。 */
@@ -2041,6 +2049,11 @@ async function startServer(
       requested?: ThreadProfile,
       requestedOwner?: ThreadOwner,
     ) => {
+      // **橋接上之前不組對話**：這時 `v2` 的列不推進內核、也不判掉（`LeafTree.awaitingKernel`），
+      // 組出來的會靜默少掉它們。
+      if (tree.awaitingKernel) {
+        throw new Error('組合行程的橋還沒接上，現在不能建對話');
+      }
       // **子代理的會話不是 thread**（判準見 core 的 `isSubagentSessionHeader`，分叉不算）。
       // **必須在 `resumeThread` 之前、而且只冷讀 header**（`open(…, 'read')`，不拿租約、不寫檔）：續接會先拿寫租約、再把當掉那一輪的
       // 收尾寫回檔上，放在它之後的話，日誌在被拒絕之前就已經被改了。「找不到」往下走（新 thread）；其他讀不了的
@@ -2498,6 +2511,12 @@ async function startServer(
   // 收這一支、不是 `handler`：前台包過的 `close` 才會收它登記的嵌入下行並記 `closed`，包過的 `stopAdmission` 才擋得到轉送。
   let servedHandler: Pick<IdleSweepingWireHandler, 'close' | 'stopAdmission'> = handler;
   try {
+    if (options.composition !== undefined) {
+      if (!(tree instanceof LeafTree)) {
+        throw new Error('serve 的根不是葉子的根，接不上組合行程');
+      }
+      await options.composition.beforeListen({ tree, warn });
+    }
     // 稽核檔在 try 裡打開：後面任何一步失敗，下面的收尾都關得到它。
     if (listening.kind === 'front') {
       accountAudit = await openAccountAudit(join(resolveHarnessHome(env), ACCOUNT_AUDIT_FILE));
@@ -2969,7 +2988,7 @@ export type ServeProcess = FailLoudProcess & {
 
 /** {@link installServeProcessLifecycle} 交回的把手。 */
 export interface ServeProcessLifecycle {
-  /** `runServe` 起來之後交進來。之前的訊號與致命例外沒有東西可收，直接結束。 */
+  /** `runServe` 起來之後交進來。之前的訊號與致命例外沒有 serve 可收，直接結束（macOS 原生已經起好的一對由 `exit` handler 當場收掉）。 */
   attach(running: RunningServe): void;
   /** 解除 fail-loud 的兩個 handler（訊號的不解除，行程結束前都在）。 */
   uninstall(): void;

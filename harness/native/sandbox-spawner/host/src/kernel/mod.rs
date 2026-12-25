@@ -87,7 +87,7 @@ pub struct FiberId {
 }
 
 /// fiber 的狀態。PENDING：還沒 apply，或依賴不在。FAILED 也涵蓋自我停用（[`Applied::Disabled`]），要分辨看 [`Health`]。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum State {
     Pending,
     Loading,
@@ -585,7 +585,7 @@ pub enum KernelEvent {
     CommitFailed { commit: CommitId, error: String },
     /// 一次推進做到 [`Limits::max_steps`] 步還有剩，剩下的留到下一次推進。`run` 裡推進兩次，所以一次 `run` 最多送兩筆。
     Overrun,
-    /// 換樹之後過了 [`Limits::tree`] 整棵樹還沒收斂（[`Kernel::tree_stuck`]，組合行程判、組合行程送）。`fibers` 是那時還沒收斂的列；
+    /// 換樹之後連續 [`Limits::tree`] 沒有一列往前走、整棵樹還沒收斂（[`Kernel::tree_stuck`]，組合行程判、組合行程送）。`fibers` 是那時還沒收斂的列；
     /// 送完這一筆組合行程就殺葉子。
     TreeStuck {
         elapsed: Duration,

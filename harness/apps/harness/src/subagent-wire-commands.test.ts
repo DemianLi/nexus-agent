@@ -20,6 +20,7 @@ import {
   SUBAGENT_CLOSED,
   SUBAGENT_INTERRUPT_METHOD,
   SUBAGENT_NOT_FOUND,
+  REQUEST_ID_MAX_LENGTH,
   SUBAGENT_SEND_METHOD,
 } from '@nexus/wire';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -98,11 +99,12 @@ describe('替身控制面：wire 這一層', () => {
   function recorder(reject?: BackgroundSubagentError) {
     const calls: string[] = [];
     const control: BackgroundSubagentControl = {
-      sendFromUser: (runId, text, clientTimeZone) => {
+      sendFromUser: (runId, text, clientTimeZone, messageId) => {
         calls.push(
-          clientTimeZone === undefined
+          (clientTimeZone === undefined
             ? `send:${runId}:${text}`
-            : `send:${runId}:${text}@${clientTimeZone}`,
+            : `send:${runId}:${text}@${clientTimeZone}`) +
+            (messageId === undefined ? '' : `#${messageId}`),
         );
         return reject === undefined ? Promise.resolve() : Promise.reject(reject);
       },
@@ -146,6 +148,42 @@ describe('替身控制面：wire 這一層', () => {
       'send:bg-live:再@UTC',
       'send:bg-live:沒帶',
     ]);
+  });
+
+  it('subagent.send 帶 message_id（#4372）：原樣交給控制面，同一個編號再送照收', async () => {
+    const { calls, control } = recorder();
+    const { client } = stubbed(control);
+    await client.slashList('t1');
+    const longest = 'x'.repeat(REQUEST_ID_MAX_LENGTH);
+    for (const messageId of ['m1', 'm1', longest]) {
+      expect(await client.subagentSend('t1', 'bg-live', '嗨', { messageId })).toMatchObject(
+        ACCEPTED,
+      );
+    }
+    expect(calls).toEqual([
+      'send:bg-live:嗨#m1',
+      'send:bg-live:嗨#m1',
+      `send:bg-live:嗨#${longest}`,
+    ]);
+  });
+
+  it('subagent.send 的 message_id 不合法（#4372）：invalid_argument、訊息指名欄位，而且沒送到控制面', async () => {
+    const { calls, control } = recorder();
+    const { client, raw } = stubbed(control);
+    await client.slashList('t1');
+    for (const bad of ['', 'x'.repeat(REQUEST_ID_MAX_LENGTH + 1), 8, null, ['m1']]) {
+      const response = await raw('t1', SUBAGENT_SEND_METHOD, {
+        run_id: 'bg-live',
+        text: '嗨',
+        message_id: bad,
+      });
+      expect(response, JSON.stringify(bad)).toMatchObject({
+        type: 'error',
+        error: 'invalid_argument',
+      });
+      expect(String(response.message)).toContain('message_id');
+    }
+    expect(calls).toEqual([]);
   });
 
   it('subagent.send 的 client_time_zone 不合法（#1734）：invalid_argument、訊息指名欄位，而且沒送到控制面', async () => {

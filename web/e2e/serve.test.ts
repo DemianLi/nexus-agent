@@ -31,7 +31,7 @@ describe('e2eServeInvocation：沒設 NEXUS_E2E_PROCESS_MODEL', () => {
     '%s：加 --process-model single、patch 只有腳本列，沒有 prepareHome 就不先建 home',
     (_name, env) => {
       const invocation = invoke(env);
-      expect(invocation.args.slice(3)).toEqual([
+      expect(invocation.args.slice(1)).toEqual([
         '--port',
         '0',
         '--patch',
@@ -57,7 +57,7 @@ describe('e2eServeInvocation：NEXUS_E2E_PROCESS_MODEL=per-thread', () => {
 
   it('加 --process-model per-thread、process-model 那一列帶監督行程的路徑、先建 home', () => {
     const invocation = invoke(env);
-    expect(invocation.args.slice(3)).toEqual([
+    expect(invocation.args.slice(1)).toEqual([
       '--port',
       '0',
       '--patch',
@@ -129,7 +129,7 @@ describe('e2eServeInvocation：NEXUS_E2E_AGENT_LOOP', () => {
 
   it.each(['native', 'langgraph'])('%s：加 --agent-loop <值>，patch 不變', (loop) => {
     const invocation = invoke({ NEXUS_E2E_AGENT_LOOP: loop });
-    expect(invocation.args.slice(3)).toEqual([
+    expect(invocation.args.slice(1)).toEqual([
       '--port',
       '0',
       '--patch',
@@ -148,7 +148,7 @@ describe('e2eServeInvocation：NEXUS_E2E_AGENT_LOOP', () => {
       NEXUS_E2E_PROCESS_MODEL: 'per-thread',
       NEXUS_SUPERVISOR_BIN: SUPERVISOR,
     });
-    expect(invocation.args.slice(7)).toEqual([
+    expect(invocation.args.slice(5)).toEqual([
       '--agent-loop',
       'native',
       '--process-model',

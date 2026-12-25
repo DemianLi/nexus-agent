@@ -10,6 +10,8 @@
  *   送出鈕維持「送出中…」；回「叫不醒」（`subagent_not_found`）就把這張卡當收線，回「叫醒失敗」（`unknown_error`）
  *   話留在輸入框裡可以再送。wire 沒有新欄位，全靠既有的快照與錯誤碼。
  * - 沒有提供者（單獨畫 Transcript 的測試）就不畫這一區。
+ * - **按停後暫停著的話**：快照帶句數（`subagent/status` 的 `pending`）時寫一行；每一句回聲送出時編號，編號在快照的
+ *   `pendingMessageIds` 裡的就是還沒跑，直接畫、不跟歷史比文字。重新整理後回聲沒了，那一行還在。
  * - **子代理自己的對話**：面板打開時用 `subagentHistory` 讀一次（只有歷史、沒有 live），折成獨立的對話畫在輸入框上方；
  *   狀態從跑著翻成閒著／收線時、送出之後各再讀一次，也可以手動重新讀。單則項目怎麼畫由外面給（`renderEntry`），這裡不 import
  *   對話列表，免得跟工具卡互相引用。
@@ -32,7 +34,7 @@ import {
 import type { FormEvent } from 'react';
 import { RotateCw, Send, Square } from 'lucide-react';
 import type { ReactNode } from 'react';
-import type { ConversationEntry, WireClient } from '@nexus/wire';
+import type { ConversationEntry, ConversationState, WireClient } from '@nexus/wire';
 
 import { Surface } from '@/shared/blocks/surface';
 import { Button } from '@/components/ui/button';
@@ -60,8 +62,11 @@ import {
   subagentSendError,
 } from '@/features/tool/subagent-view';
 import type { SubagentRunState } from '@/features/tool/subagent-view';
+import { randomUuid } from '@/shared/lib/uuid';
 
 type SubagentStatus = Readonly<Record<string, 'running' | 'idle'>> | null;
+
+type Paused = ConversationState['subagentPending'][string];
 
 /** 送話的結果：成功，或一句講給人聽的失敗。 */
 export type SubagentSendOutcome =
@@ -80,10 +85,12 @@ export interface SubagentControl {
   readonly renderEntry: (entry: ConversationEntry) => ReactNode;
   history(runId: string): Promise<SubagentHistoryOutcome>;
   stateOf(runId: string): SubagentRunState;
-  /** 這條對話裡人對它說過的話（本地回聲，依序）。 */
-  echoesOf(runId: string): readonly string[];
-  /** 按停之後又對它送話受理過：那句可能已排成下一輪、狀態全程跑著，分不出還在收尾或是新的一輪。 */
-  resumedOf(runId: string): boolean;
+  /** 暫停著還沒跑的話；沒有是 0 句、空清單。 */
+  pendingOf(runId: string): Paused;
+  /** 這個分頁對它說過、已受理的話（本地回聲，依送出順序）。 */
+  echoesOf(runId: string): readonly Omit<Echo, 'accepted'>[];
+  /** 主對話裡這個子代理還在執行中的那幾次工具呼叫，一次一個鑰匙。 */
+  runningToolsOf(runId: string): readonly string[];
   send(runId: string, text: string): Promise<SubagentSendOutcome>;
   /** 回 `undefined` 是受理；失敗回一句話。 */
   interrupt(runId: string): Promise<string | undefined>;
@@ -108,23 +115,36 @@ export function useSubagentControl({
   client,
   threadId,
   status,
+  pending,
   connected,
   stall,
   renderEntry,
+  entries,
 }: {
   readonly client: WireClient;
   readonly threadId: string;
   readonly status: SubagentStatus;
+  readonly pending: ConversationState['subagentPending'];
   readonly connected: boolean;
   /** 必填：漏傳的話面板在停住、被拒時又會講「連線中…」。 */
   readonly stall: ConnectionStall | undefined;
   readonly renderEntry: (entry: ConversationEntry) => ReactNode;
+  readonly entries: ConversationState['entries'];
 }): SubagentControl {
   const [echoes, setEchoes] = useState<{
     readonly threadId: string;
-    readonly byRun: ReadonlyMap<string, readonly string[]>;
+    readonly byRun: ReadonlyMap<string, readonly Echo[]>;
   }>({ threadId, byRun: new Map() });
   const current = echoes.threadId === threadId ? echoes.byRun : EMPTY;
+  const changeEchoes = useCallback(
+    (runId: string, change: (sent: readonly Echo[]) => readonly Echo[]) => {
+      setEchoes((previous) => {
+        const base = previous.threadId === threadId ? previous.byRun : EMPTY;
+        return { threadId, byRun: new Map(base).set(runId, change(base.get(runId) ?? NONE)) };
+      });
+    },
+    [threadId],
+  );
   // 送話回「叫不醒」（`subagent_not_found`）的編號：之後照收線畫。快照本來就不列它們，但「不在快照裡」跟
   // 「還沒收到快照」在快照遲到時分不開，所以記下來，跟回聲一樣換 thread 就清。
   const [gone, setGone] = useState<{
@@ -132,22 +152,43 @@ export function useSubagentControl({
     readonly runs: ReadonlySet<string>;
   }>({ threadId, runs: new Set() });
   const goneRuns = gone.threadId === threadId ? gone.runs : NO_RUNS;
-  const stoppedRuns = useRef(new Set<string>());
-  const [resumed, setResumed] = useState<ReadonlySet<string>>(NO_RUNS);
+  const running = useRunningSubagentTools(entries);
+  // 回聲只管「還沒寫進日誌」的那幾句。子代理停下來時，已受理而不在暫停清單裡的都領走、寫進日誌了（`settled`）；不收的話，
+  // 對話長到它們掉出最近 40 則，回聲會永遠留在底下。放在這裡而不是面板：收合著的那段時間也要收。
+  // 只在它的狀態或暫停的話變了才收：對閒著的送話，受理可能比「跑著」的快照先到。
+  const seen = useRef({ status, pending, goneRuns });
   useEffect(() => {
-    if (status === null) return;
-    const over = (runId: string) => status[runId] !== 'running';
-    for (const runId of stoppedRuns.current) if (over(runId)) stoppedRuns.current.delete(runId);
-    setResumed((previous) => {
-      const next = [...previous].filter((runId) => !over(runId));
-      return next.length === previous.size ? previous : new Set(next);
+    const before = seen.current;
+    const now = { status, pending, goneRuns };
+    seen.current = now;
+    const stateIn = (at: typeof now, runId: string) =>
+      at.goneRuns.has(runId) ? 'closed' : subagentRunState(at.status, runId);
+    // 比值不比物件：別的子代理一變，整份快照就是新物件。
+    const key = (at: typeof now, runId: string) =>
+      JSON.stringify([stateIn(at, runId), pausedIn(at.pending, at.goneRuns, runId)]);
+    setEchoes((previous) => {
+      // 換了 thread：手上的回聲是另一條的，不拿這條的快照收。
+      if (previous.threadId !== threadId) return previous;
+      const changed = [...previous.byRun].flatMap(([runId, sent]) => {
+        if (canStopSubagent(stateIn(now, runId)) || key(before, runId) === key(now, runId))
+          return [];
+        const ids = new Set(pausedIn(now.pending, now.goneRuns, runId).messageIds);
+        const next = sent.map((echo) => ({ ...echo, settled: echo.accepted && !ids.has(echo.id) }));
+        return [[runId, next] as const];
+      });
+      return changed.length === 0
+        ? previous
+        : { ...previous, byRun: new Map([...previous.byRun, ...changed]) };
     });
-  }, [status]);
+  }, [threadId, status, pending, goneRuns]);
 
   const send = useCallback(
     async (runId: string, text: string): Promise<SubagentSendOutcome> => {
+      // 編號由這裡產生：停下的快照可能比送話的回應先到。沒受理的那一句不畫。
+      const echo: Echo = { id: randomUuid(), text, accepted: false, settled: false };
+      changeEchoes(runId, (sent) => [...sent, echo]);
       try {
-        const result = await client.subagentSend(threadId, runId, text);
+        const result = await client.subagentSend(threadId, runId, text, { messageId: echo.id });
         if (result.type === 'error') {
           if (result.error === 'subagent_not_found') {
             setGone((previous) => ({
@@ -160,21 +201,16 @@ export function useSubagentControl({
       } catch {
         return { ok: false, message: NETWORK_FAILED };
       }
-      if (stoppedRuns.current.has(runId)) setResumed((previous) => new Set(previous).add(runId));
-      setEchoes((previous) => {
-        const base = previous.threadId === threadId ? previous.byRun : EMPTY;
-        const next = new Map(base);
-        next.set(runId, [...(base.get(runId) ?? []), text]);
-        return { threadId, byRun: next };
-      });
+      changeEchoes(runId, (sent) =>
+        sent.map((one) => (one.id === echo.id ? { ...one, accepted: true } : one)),
+      );
       return { ok: true };
     },
-    [client, threadId],
+    [client, threadId, changeEchoes],
   );
 
   const interrupt = useCallback(
     async (runId: string): Promise<string | undefined> => {
-      stoppedRuns.current.add(runId);
       try {
         const result = await client.subagentInterrupt(threadId, runId);
         return result.type === 'error' ? `停止沒送出去：${result.message}` : undefined;
@@ -208,18 +244,65 @@ export function useSubagentControl({
       renderEntry,
       history,
       stateOf: (runId) => (goneRuns.has(runId) ? 'closed' : subagentRunState(status, runId)),
-      echoesOf: (runId) => current.get(runId) ?? NONE,
-      resumedOf: (runId) => resumed.has(runId),
+      pendingOf: (runId) => pausedIn(pending, goneRuns, runId),
+      echoesOf: (runId) => current.get(runId)?.filter((echo) => echo.accepted) ?? NONE,
+      runningToolsOf: (runId) =>
+        running.filter((tool) => tool.run === runId).map((tool) => tool.id),
       send,
       interrupt,
     }),
-    [connected, stall, renderEntry, history, status, goneRuns, current, send, interrupt, resumed],
+    [
+      connected,
+      stall,
+      renderEntry,
+      history,
+      status,
+      pending,
+      goneRuns,
+      current,
+      send,
+      interrupt,
+      running,
+    ],
   );
 }
 
-const EMPTY: ReadonlyMap<string, readonly string[]> = new Map();
-const NONE: readonly string[] = [];
+interface Echo {
+  readonly id: string;
+  readonly text: string;
+  readonly accepted: boolean;
+  /** 上一次停下時不在暫停清單裡：已經寫進它的日誌，不再畫。 */
+  readonly settled: boolean;
+}
+
+/** 收了線的沒有暫停的話：快照可能還沒跟上。 */
+function pausedIn(
+  pending: ConversationState['subagentPending'],
+  goneRuns: ReadonlySet<string>,
+  runId: string,
+): Paused {
+  return goneRuns.has(runId) ? NOTHING_PAUSED : (pending[runId] ?? NOTHING_PAUSED);
+}
+
+const EMPTY: ReadonlyMap<string, readonly Echo[]> = new Map();
+const NOTHING_PAUSED: Paused = { total: 0, messageIds: [] };
+const NONE: readonly Echo[] = [];
 const NO_RUNS: ReadonlySet<string> = new Set();
+
+type RunningTool = { readonly id: string; readonly run: string };
+
+function runningSubagentTools(entries: ConversationState['entries']): RunningTool[] {
+  return entries.flatMap((entry) =>
+    entry.kind === 'tool' && entry.status === 'running' && entry.runId !== undefined
+      ? [{ id: `${entry.id}:${String(entry.reopenedAt ?? entry.startedAt)}`, run: entry.runId }]
+      : [],
+  );
+}
+
+function useRunningSubagentTools(entries: ConversationState['entries']): readonly RunningTool[] {
+  const key = JSON.stringify(runningSubagentTools(entries));
+  return useMemo(() => JSON.parse(key) as RunningTool[], [key]);
+}
 
 /** 委派卡標頭上的小狀態字（跑著／閒著／已收線）。沒有提供者或還不知道就不畫。 */
 export function SubagentStateLabel({ runId }: { readonly runId: string }) {
@@ -246,7 +329,11 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
   // 對閒著的送話受理之後、快照翻成跑著之前鎖住送出。
   const [waking, setWaking] = useState(false);
   const [error, setError] = useState<string>();
-  const [stopRequest, setStopRequest] = useState<{ accepted: boolean; overdue: boolean }>();
+  const [stopRequest, setStopRequest] = useState<{
+    accepted: boolean;
+    overdue: boolean;
+    runningAtStop: readonly string[];
+  }>();
   const stopping = stopRequest !== undefined && !stopRequest.overdue;
   // 冷的要接回來才受理：受理前按過停的那句不會起跑，受理後不必等它翻成跑著。
   const stoppedSinceSend = useRef(false);
@@ -285,34 +372,39 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
   // 子代理自己的對話：打開讀一次；跑著翻成閒著或收線、送出之後各再讀一次（只有歷史，沒有 live）。
   const [tick, setTick] = useState(0);
   const history = useSubagentHistory(control.history, runId, tick);
-  // 回聲只管「還沒寫進日誌」的那幾句：子代理跑完（翻成閒著或收線）時，到那一刻為止送出的都已經領走、寫進日誌了，
-  // 之後讀回來的歷史自己會有。不這樣收的話，對話長到最早的幾句掉出最近 40 則，它們的回聲會永遠留在底下。
-  const echoCount = control.echoesOf(runId).length;
-  const [settled, setSettled] = useState(() => (canStopSubagent(state) ? 0 : echoCount));
-  const previous = useRef(state);
+  // 停下來就重讀：收掉的回聲（`useSubagentControl`）要在讀回來的歷史裡接得上。
+  const paused = control.pendingOf(runId);
+  const pausedKey = JSON.stringify(paused);
+  const previous = useRef({ state, pausedKey });
   useEffect(() => {
     const before = previous.current;
-    previous.current = state;
-    if (canStopSubagent(before) && !canStopSubagent(state)) {
+    previous.current = { state, pausedKey };
+    if (canStopSubagent(state)) return;
+    // 暫停的話變了也算停下來一次：跑一輪又停住的兩顆快照可能併成一次畫面更新，看不到中間的「跑著」。
+    if (canStopSubagent(before.state) || before.pausedKey !== pausedKey) {
       setTick((value) => value + 1);
-      setSettled(echoCount);
     }
-    // 只在狀態翻面時看一次；`echoCount` 是翻面那一刻的值。
-  }, [state]);
+  }, [state, pausedKey]);
+  const busy = sending || waking;
 
   const sendable = canSendToSubagent(state, control.connected);
   const placeholder = control.connected
     ? subagentPlaceholder(state)
     : disconnectedPlaceholder(control.stall);
-  // 歷史已有的人話就不再畫回聲（重複）；還沒有的（送出到寫進日誌之間）留著。
-  const echoes =
+  // 還暫停著的一定不在日誌裡，直接畫；其餘沒收掉的，歷史已有的人話就不再畫（重複），還沒有的（送出到寫進日誌之間）留著。
+  const sent = control.echoesOf(runId);
+  const waiting = new Set(paused.messageIds);
+  const others = sent.filter((echo) => !waiting.has(echo.id) && !echo.settled).map((e) => e.text);
+  const unlogged =
     history.conversation === undefined
-      ? control.echoesOf(runId)
-      : unmatchedEchoes(control.echoesOf(runId).slice(settled), history.conversation.entries);
+      ? others
+      : unmatchedEchoes(others, history.conversation.entries);
+  const echoes = [...sent.filter((echo) => waiting.has(echo.id)).map((e) => e.text), ...unlogged];
 
-  const busy = sending || waking;
   const stopWaiting =
-    stopRequest?.accepted === true && stopRequest.overdue && !sending && !control.resumedOf(runId);
+    stopRequest?.accepted === true &&
+    stopRequest.overdue &&
+    control.runningToolsOf(runId).some((id) => stopRequest.runningAtStop.includes(id));
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const body = text.trim();
@@ -336,7 +428,11 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
     stoppedSinceSend.current = true;
     const attempt = ++stopAttempts.current;
     setWaking(false);
-    setStopRequest({ accepted: false, overdue: false });
+    setStopRequest({
+      accepted: false,
+      overdue: false,
+      runningAtStop: control.runningToolsOf(runId),
+    });
     setError(undefined);
     void control.interrupt(runId).then((failure) => {
       if (!alive.current || attempt !== stopAttempts.current) return;
@@ -394,6 +490,14 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
         renderEntry={control.renderEntry}
         echoes={echoes}
       />
+      {/* 常駐、內容之後才填，報讀器才唸得到（`docs/web-ui.md` §8）。 */}
+      <p
+        aria-live="polite"
+        className={paused.total > 0 ? 'text-muted-foreground text-right text-tip' : 'sr-only'}
+        data-subagent-pending
+      >
+        {paused.total > 0 ? `還有 ${paused.total} 句沒跑，下次送話時會先處理` : null}
+      </p>
       {/* 「跳到最新」浮鈕會讓開這一列（#1295）。 */}
       <form onSubmit={submit} data-scroll-button-avoid="">
         <InputGroup className="h-auto lg:@xl/tool:h-9">
