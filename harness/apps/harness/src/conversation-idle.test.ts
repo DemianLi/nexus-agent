@@ -392,8 +392,12 @@ describe('閒置條件：條件成立就不回報閒置（isIdle 逐條）', () 
       p.r.advance(T * 10);
       p.control.checkIdle();
       expect(p.idleReports()).toEqual([]);
+      // 閒置判完才掛下行（掛著的下行本身就算不閒），而且要在放行之前，這一輪的收尾才讀得到。
+      const line = await openLine(p.r, 't1');
       saving.open();
       expect((await started).type).toBe('success');
+      await foldTurn(line.events);
+      await line.close();
     } finally {
       await rm(home, { recursive: true, force: true });
     }
@@ -438,6 +442,8 @@ describe('全域下行（設計 §3-2）', () => {
     await p.send({ type: 'drain' });
     expect(p.idleReports()).toEqual([{ type: 'busy' }]);
     expect((await p.r.client.runStart('t1', '還收')).type).toBe('success');
+    p.r.probe.hold.open();
+    await foldTurn(line.events);
     await line.close();
   });
 });
