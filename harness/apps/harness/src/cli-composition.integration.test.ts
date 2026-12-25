@@ -29,7 +29,17 @@ async function freshHome(): Promise<string> {
   return dir;
 }
 
-function envFor(home: string, composition: string = BIN ?? ''): NodeJS.ProcessEnv {
+/**
+ * 一條測試自己的暫存根，當 CLI 行程的 `TMPDIR`；`leftovers` 列出產品在裡面留著的暫存目錄。系統暫存根是跟別的測試檔共用的，
+ * 那裡的清單隨時會變，不能拿來比。名字取短：unix socket 的路徑放在它底下兩層，上限很緊。
+ */
+async function freshTmp(): Promise<{ dir: string; leftovers: () => string[] }> {
+  const dir = await mkdtemp(join(tmpdir(), 'nxt-'));
+  homes.push(dir);
+  return { dir, leftovers: () => readdirSync(dir).filter((name) => name.startsWith('nxc-')) };
+}
+
+function envFor(home: string, composition: string = BIN ?? '', tmp?: string): NodeJS.ProcessEnv {
   return {
     PATH: process.env.PATH ?? '',
     HOME: home,
@@ -37,6 +47,7 @@ function envFor(home: string, composition: string = BIN ?? ''): NodeJS.ProcessEn
     NEXUS_COMPOSITION_BIN: composition,
     NEXUS_HOST_BIN: join(dirname(BIN ?? ''), 'nexus-host'),
     ...(FORWARDED !== undefined && { TSX_TSCONFIG_PATH: FORWARDED }),
+    ...(tmp !== undefined && { TMPDIR: tmp }),
   };
 }
 
@@ -47,10 +58,15 @@ interface Running {
   exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
 }
 
-function startCli(home: string, args: readonly string[], composition?: string): Running {
+function startCli(
+  home: string,
+  args: readonly string[],
+  composition?: string,
+  tmp?: string,
+): Running {
   const child = spawn(process.execPath, ['--import', 'tsx', CLI, ...args], {
     cwd: HARNESS_DIR,
-    env: envFor(home, composition),
+    env: envFor(home, composition, tmp),
     stdio: ['pipe', 'pipe', 'pipe'],
     killSignal: 'SIGKILL',
   });
@@ -64,8 +80,8 @@ function startCli(home: string, args: readonly string[], composition?: string): 
   return { child, stdout: () => stdout, stderr: () => stderr, exited };
 }
 
-async function runOnce(home: string, args: readonly string[], composition?: string) {
-  const running = startCli(home, args, composition);
+async function runOnce(home: string, args: readonly string[], composition?: string, tmp?: string) {
+  const running = startCli(home, args, composition, tmp);
   running.child.stdin.end();
   const { code } = await running.exited;
   return { code, stdout: running.stdout(), stderr: running.stderr() };
@@ -153,24 +169,22 @@ describe.skipIf(BIN === undefined)('CLI 起組合行程加葉子這一對（#346
 
   it('起動失敗：組合行程收掉、暫存目錄移除、退出碼 1', async () => {
     const home = await freshHome();
-    const leftovers = (): string[] =>
-      readdirSync(tmpdir()).filter((name) => name.startsWith('nxc-'));
-    const before = leftovers();
-    const failed = await runOnce(home, [
-      '--composition',
-      '--resume',
-      join(home, '沒有這個目錄'),
-      '你好',
-    ]);
+    const tmp = await freshTmp();
+    const failed = await runOnce(
+      home,
+      ['--composition', '--resume', join(home, '沒有這個目錄'), '你好'],
+      undefined,
+      tmp.dir,
+    );
     expect(failed.code).toBe(1);
     expect(failed.stderr).not.toContain('橋斷了');
-    expect(leftovers()).toEqual(before);
+    expect(tmp.leftovers()).toEqual([]);
   }, 120_000);
 
   it('組合行程先死：橋斷，CLI 以 70 結束，不掛住', async () => {
     const home = await freshHome();
-    const before = readdirSync(tmpdir()).filter((name) => name.startsWith('nxc-'));
-    const cli = startCli(home, ['--composition']);
+    const tmp = await freshTmp();
+    const cli = startCli(home, ['--composition'], undefined, tmp.dir);
     await until('REPL 起來', () => cli.stdout().includes('模型：'));
     const composition = await compositionOf(cli.child.pid!);
     expect(composition).toBeDefined();
@@ -180,7 +194,7 @@ describe.skipIf(BIN === undefined)('CLI 起組合行程加葉子這一對（#346
     expect(code).toBe(70);
     await until('宿主結束', () => !isAlive(host!));
     expect(cli.stderr()).toContain('橋斷了');
-    expect(readdirSync(tmpdir()).filter((name) => name.startsWith('nxc-'))).toEqual(before);
+    expect(tmp.leftovers()).toEqual([]);
   }, 120_000);
 });
 
