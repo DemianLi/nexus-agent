@@ -2263,6 +2263,10 @@ async function startServer(
               ...(approvalJudge !== undefined && { approvalJudge }),
               ...(threadHostBridge !== undefined && { hostBridge: threadHostBridge }),
               historyShadow,
+              // 分叉的與續接一條分叉出來的都有；子代理的 thread 上面已經擋掉。
+              ...(history?.header.parentSession !== undefined && {
+                parentSession: history.header.parentSession,
+              }),
             },
           },
         );

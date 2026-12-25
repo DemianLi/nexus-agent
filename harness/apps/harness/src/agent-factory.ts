@@ -75,7 +75,9 @@ import {
   type PluginRegistry,
   type PluginWarning,
   type SessionLog,
+  type SessionEntry,
   type SessionRegistry,
+  type SessionTelemetryHeader,
   type SessionTelemetrySharingStatus,
   type RepeatReminderSettings,
   type SearchOverflowOptions,
@@ -198,6 +200,8 @@ export interface CreateNexusAgentOptions {
    * 沒人清的檔。細節與偏離見 `tool-result-stash.ts` 的檔頭。
    */
   readonly toolResultStash?: ToolResultStashOptions;
+  /** 遙測識別屬性要的會話 header 事實。省略就不送 `session.cwd` 與 `session.parent_id`（沒有入口身分的手搭組裝）。 */
+  readonly sessionOrigin?: SessionOrigin;
   /**
    * 附件儲存：給了就把它的 `files` 目錄以唯讀路由掛在
    * {@link ATTACHMENTS_PREFIX} 底下，模型用 `read_file` 讀使用者上傳的檔案。**省略就不掛**（CLI、eval）。
@@ -1122,9 +1126,11 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
         if (mounted === undefined) return undefined;
         const { sharing } = mounted;
         const mine = new Set<TelemetryAttachment>();
-        const unobserve = sessions.observe(({ log }) => {
+        const unobserve = sessions.observe((entry) => {
+          const { log } = entry;
           const coordinator = new SessionTelemetryCoordinator({
             log,
+            header: telemetryHeaderOf(sessions, entry, options.sessionOrigin),
             sink: mounted,
             // 現讀而不是快照：`rules()` 每次捕獲都重新問一遍，補送歷史時套的是**現在**
             // 掛著的策略。
@@ -1308,6 +1314,31 @@ function pairWithEntries(
     const entry = byId.get(drop.origin.id);
     return entry === undefined ? [] : [{ entry, drop }];
   });
+}
+
+/** 遙測識別屬性要的 header 事實裡、組裝時就知道的那部分，見 {@link telemetryHeaderOf}。 */
+export interface SessionOrigin {
+  /**
+   * serve 或 CLI 啟動時的工作目錄。每一份會話的 header 記的都是它：新建的寫它，續接的要跟它一樣才接得回來
+   * （`resume-guards.ts` 的 `assertSameCwd`）。
+   */
+  readonly cwd: string;
+  /** root 是分叉來的（這次分叉或續接一條分叉）才有：來源的 thread id。 */
+  readonly parentSession?: string;
+}
+
+/**
+ * 一份日誌的 header 事實，值跟落盤寫進 header 的一樣（core 的 `attachSessionPersistence`），落盤關掉時也一樣：
+ * 子代理的 `parentSession` 是派它的 root。
+ */
+function telemetryHeaderOf(
+  sessions: SessionRegistry,
+  { address }: SessionEntry,
+  origin: SessionOrigin | undefined,
+): SessionTelemetryHeader {
+  if (origin === undefined) return {};
+  if (address.kind === 'root') return origin;
+  return { cwd: origin.cwd, parentSession: sessions.root.sessionId };
 }
 
 /** 一份日誌的遙測接線：協調器，加上 `feedback-only`／`disabled` 那個看回饋的訂閱。 */

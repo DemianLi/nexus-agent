@@ -830,6 +830,10 @@ export interface CreateCliAgentSession {
    */
   readonly rootSeed?: readonly SessionEvent[];
   /**
+   * root 的 header 的 `parentSession`：分叉、或續接一條分叉出來的才給。遙測的識別屬性取自它。
+   */
+  readonly parentSession?: string;
+  /**
    * 錨定估算的帳，原樣轉給 `createNexusAgent`。
    * **要跨 thread 借錨的入口傳**：serve 在起動期建一本、每條 thread 傳同一本，所以第二條 thread 的第一次借得到第一條的。
    * CLI 一個行程一個組裝，省略即這個組裝自己一本，行為相同。
@@ -1008,6 +1012,7 @@ export async function createCliAgent(
     approvals,
     approvalJudge,
     rootSeed,
+    parentSession,
     tokenAnchorBook,
     sessionLookup,
     kernelRowsPending,
@@ -1270,6 +1275,7 @@ export async function createCliAgent(
     historySource,
   } = await createNexusAgent({
     model,
+    sessionOrigin: { cwd, ...(parentSession !== undefined && { parentSession }) },
     // 沒傳就在這裡按型錄建一本：fold 自己 new 的那本不認得哪些模型逐位切詞。
     tokenAnchorBook:
       tokenAnchorBook ??
