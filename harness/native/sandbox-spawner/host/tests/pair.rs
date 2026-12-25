@@ -1227,6 +1227,8 @@ fn a_rejected_behind_queued_frames_still_arrives_after_the_leaf_sent_an_oversize
         })
     ));
     assert!(leaf.closed);
+    drop(leaf);
+    rig.step();
     assert_eq!(rig.pair.deadline(rig.start), None);
 }
 
@@ -1358,8 +1360,14 @@ fn a_refused_leaf_that_sends_bytes_no_frame_fits_still_reads_the_rejection() {
     assert_eq!(rig.pair.deadline(rig.start), None);
 }
 
-/// 葉子讀到一框 `rejected{protocol}` 與 EOF，接著寫的寫不進去。
-fn assert_rejected_then_cut(rig: &mut Rig, leaf: &mut Leaf) {
+/// 框太大被拒之後：葉子那一框剩下的還寫得完，讀得到一框 `rejected{protocol}` 與 EOF；葉子關了這一端就放手。
+fn assert_the_rest_is_drained_then_rejected(rig: &mut Rig, mut leaf: Leaf) {
+    assert_eq!(
+        rig.pair.deadline(rig.start),
+        Some(rig.start + CLOSE_TIMEOUT)
+    );
+    // 比 socket 兩端的緩衝大很多：這一端不讀就寫不完。
+    leaf.write(rig, &vec![0; 4 * MAX_FRAME]);
     assert!(matches!(
         leaf.read(rig)[..],
         [PairMessage::Rejected {
@@ -1368,33 +1376,32 @@ fn assert_rejected_then_cut(rig: &mut Rig, leaf: &mut Leaf) {
         }]
     ));
     assert!(leaf.closed);
-    let err = leaf.stream.write_all(&[0; 4]).unwrap_err();
-    assert_eq!(err.kind(), ErrorKind::BrokenPipe);
+    leaf.stream.write_all(&[0; 4]).unwrap();
+    drop(leaf);
+    rig.step();
+    assert_eq!(rig.pair.deadline(rig.start), None);
 }
 
 #[test]
-fn a_connection_rejected_for_an_oversized_frame_is_closed_once_the_rejection_is_written() {
+fn a_connection_rejected_for_an_oversized_frame_is_still_read_until_the_leaf_closes() {
     let (mut rig, mut leaf) = Rig::connected("oversized-conn");
     leaf.stream.write_all(&u32::MAX.to_le_bytes()).unwrap();
     rig.step();
     assert!(!rig.pair.connected());
-    // 讀端在拒絕之前就關了：同一步就不留。
-    assert_eq!(rig.pair.deadline(rig.start), None);
-    assert_eq!(polled(&rig, libc::POLLIN), 1);
-    assert_rejected_then_cut(&mut rig, &mut leaf);
+    assert_eq!(polled(&rig, libc::POLLIN), 2);
+    assert_the_rest_is_drained_then_rejected(&mut rig, leaf);
 }
 
 #[test]
-fn a_waiting_connection_rejected_for_an_oversized_frame_is_closed_once_the_rejection_is_written() {
+fn a_waiting_connection_rejected_for_an_oversized_frame_is_still_read_until_the_leaf_closes() {
     let mut rig = Rig::new("oversized-pending");
     rig.pair.set_leaf(me());
     let mut leaf = Leaf::connect(&rig);
     assert_eq!(rig.events(), []);
     leaf.stream.write_all(&u32::MAX.to_le_bytes()).unwrap();
     rig.step();
-    assert_eq!(rig.pair.deadline(rig.start), None);
-    assert_eq!(polled(&rig, libc::POLLIN), 1);
-    assert_rejected_then_cut(&mut rig, &mut leaf);
+    assert_eq!(polled(&rig, libc::POLLIN), 2);
+    assert_the_rest_is_drained_then_rejected(&mut rig, leaf);
 }
 
 #[test]

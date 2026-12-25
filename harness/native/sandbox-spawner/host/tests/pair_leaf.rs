@@ -1,6 +1,6 @@
 //! 橋的兩種語言對接：真的 [`nexus_host::pair::Pair`] listen，起 node 跑
 //! `harness/packages/nexus-host-bridge/src/pair-leaf-probe.ts`（TS 的葉子連線，印的事件見該檔檔頭），斷言兩邊看到的一致。
-//! `收下就拒絕_葉子不讀就寫_hello_每一條都讀得到_rejected` 起的是 `src/pair-reject-probe.ts`：不經葉子的連線函式庫，直接用 node 的 socket。
+//! `收下就拒絕_葉子不讀就寫_hello_每一條都讀得到_rejected` 與 `框太大被拒_葉子不讀就寫_每一條都讀得到_rejected` 起的是 `src/pair-reject-probe.ts`：不經葉子的連線函式庫，直接用 node 的 socket。
 //!
 //! 全部標 `#[ignore]`：要 node 與 `pnpm install` 過的相依，CI 在 `./.github/actions/setup` 之後另跑一步帶 `--ignored`
 //! 並核對跑到的測試數（`.github/scripts/test_ci_workflow.py` 釘住那一步）。
@@ -364,12 +364,29 @@ fn 驗過之後組合行程關連線_葉子的呼叫收成對方不在_不重連
 #[test]
 #[ignore = "要 node 與裝好的相依；CI 另跑一步帶 --ignored"]
 fn 收下就拒絕_葉子不讀就寫_hello_每一條都讀得到_rejected() {
-    const COUNT: u64 = 200;
-
     let mut rig = Rig::new("reject-race");
     rig.pair.set_leaf(std::process::id());
     let probe = Probe::launch(&rig, "src/pair-reject-probe.ts", &[&COUNT.to_string()]);
+    assert_every_connection_read_the_rejection(rig, probe);
+}
 
+/// pid 對得上，拒絕的理由是第一框超過上限：這時通道的讀端在回 `rejected` 之前就關了。
+#[test]
+#[ignore = "要 node 與裝好的相依；CI 另跑一步帶 --ignored"]
+fn 框太大被拒_葉子不讀就寫_每一條都讀得到_rejected() {
+    let mut rig = Rig::new("reject-oversized");
+    let probe = Probe::launch(
+        &rig,
+        "src/pair-reject-probe.ts",
+        &[&COUNT.to_string(), "oversized"],
+    );
+    rig.pair.set_leaf(probe.pid());
+    assert_every_connection_read_the_rejection(rig, probe);
+}
+
+const COUNT: u64 = 200;
+
+fn assert_every_connection_read_the_rejection(mut rig: Rig, probe: Probe) {
     let deadline = Instant::now() + LIMIT;
     let cell = loop {
         rig.step();
