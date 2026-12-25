@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { MemorySaver } from '@langchain/langgraph';
 import { commandPath, createWireClient, SKILL_METHODS } from '@nexus/wire';
 import { createDeepAgent, StateBackend } from 'deepagents';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   emptyCommandPoint,
@@ -37,6 +37,7 @@ const { tempDir } = useTempDirs();
 const serves: ScriptedServe[] = [];
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const serve of serves.splice(0)) await serve.close();
 });
 const { track } = useCleanup();
@@ -103,6 +104,19 @@ async function serveOn(
 
 it('SKILL_METHODS 只有 skill.list', () => {
   expect([...SKILL_METHODS]).toEqual(['skill.list']);
+});
+
+describe('目錄名含 ".." 的技能', () => {
+  it('只跳過那一個：清單列得出 normal，日誌有一行指出 a..b', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const ws = workspace({ 'a..b': '', normal: '' });
+    const { list } = await serveOn(ws);
+    const raw = (await list('t-dots')) as { result: { value: { skills: { name: string }[] } } };
+    expect(raw.result.value.skills.map((skill) => skill.name)).toEqual(['normal']);
+    expect(warn.mock.calls.map((call) => String(call[0]))).toContainEqual(
+      expect.stringContaining('/skills/a..b'),
+    );
+  });
 });
 
 describe('紅燈 1：只列人叫得到的、依名字排序、不帶正文', () => {
