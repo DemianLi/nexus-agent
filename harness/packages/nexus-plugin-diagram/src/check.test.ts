@@ -143,6 +143,29 @@ describe('突變：把邊的端點挪出節點框，檢查要紅', () => {
   }
 });
 
+describe('端點檢查：認不出外框的節點一律算沒接上', () => {
+  const frame = '<rect x="100" y="10" width="40" height="40" data-role="node-shape"/>';
+  const check = (shape: string): string[] =>
+    checkLayout(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200">' +
+        '<g data-role="node" data-id="a"><rect x="10" y="10" width="40" height="40" data-role="node-shape"/></g>' +
+        `<g data-role="node" data-id="b">${shape}</g>` +
+        '<path d="M50 30 L100 30" data-role="edge" data-edge="0" data-from="a" data-to="b"/></svg>',
+    ).map((v) => v.rule);
+
+  it('矩形外框、終點在框線上：放行', () => {
+    expect(check(frame)).toEqual([]);
+  });
+
+  it.each([
+    ['ellipse', '<ellipse cx="120" cy="30" rx="20" ry="20" data-role="node-shape"/>'],
+    ['path', '<path d="M100 10 L140 10 L140 50 Z" data-role="node-shape"/>'],
+    ['沒有外框', ''],
+  ])('外框是 %s：報 edge-off-node', (_name, shape) => {
+    expect(check(shape)).toEqual(['edge-off-node']);
+  });
+});
+
 describe('流程圖標籤放不下時的第二輪（整段排成一行）', () => {
   const flow = (labels: readonly string[]): string => {
     const result = drawDiagram('flow', '往返', {
