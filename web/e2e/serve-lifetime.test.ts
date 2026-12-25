@@ -15,6 +15,11 @@ import { SHIPPED_ENTRY, startE2eServeFrom, type E2eEntry } from './serve';
  */
 
 const TURNS = [{ content: 'x' }];
+/** 呼叫端行程的預載：這支測試的 worker 被中途結束時，呼叫端跟著結束。 */
+const EXIT_WITH_PARENT = new URL(
+  '../../harness/apps/harness/src/exit-with-parent.mjs',
+  import.meta.url,
+).href;
 const dirs: string[] = [];
 const pidFiles: string[] = [];
 const callers: ChildProcess[] = [];
@@ -146,10 +151,20 @@ describe('呼叫端不在了', () => {
        });
        ${start(serve.entry)}.then(() => console.log('up'));`,
     );
-    const caller = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), driver], {
-      detached: true,
-      stdio: ['ignore', 'pipe', 'inherit', 'ipc'],
-    });
+    const caller = spawn(
+      process.execPath,
+      [
+        '--import',
+        `${EXIT_WITH_PARENT}?parent=${String(process.pid)}`,
+        '--import',
+        import.meta.resolve('tsx'),
+        driver,
+      ],
+      {
+        detached: true,
+        stdio: ['ignore', 'pipe', 'inherit', 'ipc'],
+      },
+    );
     callers.push(caller);
     let output = '';
     caller.stdout!.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
