@@ -917,6 +917,35 @@ mod pool {
         pool.close().await;
     }
 
+    /// 放棄重連之後讓它重起的那次取用，跟建立那一份一樣套上限。
+    #[tokio::test]
+    async fn 讓放棄的那一份重起的取用也照上限回() {
+        let fake = Fake::new([Step::Fail("連不上"), Step::Hang]);
+        let (log, _) = logs();
+        let pool = Pool::new(
+            fake.clone(),
+            Vec::new(),
+            log,
+            Some(Duration::from_millis(100)),
+        );
+        let s = server(json!({ "reconnect": { "enabled": false } }));
+        let first = pool.acquire(&s, true).await.expect("照樣回");
+        until("放棄", || first.shared.gave_up()).await;
+        let got = tokio::time::timeout(Duration::from_secs(5), pool.acquire(&s, true))
+            .await
+            .expect("重起的那次取用要在上限內回")
+            .expect("照樣回");
+        assert!(
+            got.error
+                .as_deref()
+                .is_some_and(|e| e.contains("still connecting after 100ms")),
+            "{:?}",
+            got.error
+        );
+        assert_eq!(fake.attempts(), 2);
+        pool.close().await;
+    }
+
     #[tokio::test]
     async fn 建立那一份的等待上限() {
         let fake = Fake::new([Step::Hang]);
@@ -961,9 +990,9 @@ mod http {
         (server.port, log)
     }
 
-    /// 握手卡住、而且那一個請求永遠不回：HTTP 握手的上限到了丟掉那次嘗試，server 恢復之後重新送的才連得上。
+    /// 握手卡住、而且那一個請求永遠不回：背景那次嘗試不會自己結束，管理者 `reconnect` 之後重新送的連得上。
     #[tokio::test]
-    async fn 握手一直沒回_到上限丟掉那次嘗試_server_恢復後連得上() {
+    async fn 握手一直沒回_reconnect_之後重新送_連得上() {
         for fail_on_startup_error in [false, true] {
             let stuck = Arc::new(AtomicBool::new(true));
             let server_side = TlsServer::start(stall_initialize(
@@ -972,45 +1001,29 @@ mod http {
                 false,
             ));
             let pool = Pool::new(
-                Http::with_handshake_timeout(client(), Duration::from_millis(500)),
+                Http::new(client()),
                 Vec::new(),
                 quiet(),
-                Some(Duration::from_millis(100)),
+                Some(Duration::from_millis(300)),
             );
             let s = server(
                 server_side.port,
-                json!({
-                    "failOnStartupError": fail_on_startup_error,
-                    "reconnect": { "initialDelayMs": 50 },
-                }),
+                json!({ "failOnStartupError": fail_on_startup_error }),
             );
             match pool.acquire(&s, true).await {
                 Ok(got) => assert!(got.error.is_some() && !fail_on_startup_error),
                 Err(_) => assert!(fail_on_startup_error),
             }
             let shared = pool.connections().remove(0);
-            if fail_on_startup_error {
-                // 不在背景重試：到上限就停，下一次取用才重起。
-                tokio::time::timeout(Duration::from_secs(5), async {
-                    while shared.status() != Status::GaveUp {
-                        tokio::time::sleep(Duration::from_millis(20)).await;
-                    }
-                })
-                .await
-                .expect("握手到上限要放棄");
-            }
             stuck.store(false, Ordering::SeqCst);
+            shared.reconnect().expect("重連");
             tokio::time::timeout(Duration::from_secs(10), async {
-                loop {
-                    let got = pool.acquire(&s, true).await;
-                    if got.is_ok_and(|got| got.error.is_none()) {
-                        break;
-                    }
-                    tokio::time::sleep(Duration::from_millis(50)).await;
+                while shared.status() != Status::Connected {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
                 }
             })
             .await
-            .expect("恢復後要連得上");
+            .expect("重新送的要連得上");
             pool.close().await;
         }
     }

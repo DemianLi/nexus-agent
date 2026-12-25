@@ -181,8 +181,8 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 - 錯誤訊息的英文同 TS（`Failed to connect to streamable HTTP server …`、`Failed to load tools from server …`），網址不帶 query，這一列的秘密換成 `[redacted]`。
 - 掉線：transport 關了，或呼叫端判斷線（`Live::lost`）。收一代時 rmcp 對有 session 的 server 送 `DELETE` 刪掉 session。
 - stdio：握手、列工具、指引檢查的訊息同 HTTP，只是開頭是 `Failed to connect to stdio server …`；起行程到列完工具最久 30 秒（`STDIO_STARTUP_TIMEOUT`），逾時殺掉子行程、回連線失敗。HTTP 沒有這個上限。
+- HTTP 接了連線卻不回 `initialize` 時，那一次嘗試不會自己結束：server 回話或關掉連線就照結果走；都沒有的，那一份停在「還在連」，取用各等 5 秒，之後就算 server 對新請求恢復回應也不會重送，要管理者 `reconnect`（[`operations.md`〈MCP 連線管理〉](operations.md#mcp-連線管理)）或重起宿主。
 - 池經 `Http`（`pool::Connector`，名字是歷史遺留，兩種連線都管）拿一代，同一個池的每一代共用一個客戶端（HTTP 用）。
-- HTTP 的一次嘗試（握手加列工具）最久 60 秒（`HTTP_HANDSHAKE_TIMEOUT`），逾時丟掉那次嘗試、照重連規則走；沒有它，接了連線卻不回話的 server 那一份永遠停在「還在連」，恢復了也不會重新送。
 
 ## 監督者
 

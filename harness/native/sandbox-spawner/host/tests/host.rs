@@ -2039,6 +2039,33 @@ mod calls {
             }
         }
 
+        /// 寫了 `elicitation: false` 的列，試連與對話帶 `elicitation: true` 也是同一份連線。
+        #[test]
+        fn probe_與_open_共用同一份_列關掉反問時也一樣() {
+            let fake = fake(&["a"]);
+            let dir = temp_dir("nhost", "mcp-probe-shared");
+            let plugins = dir.join("host-plugins.json");
+            let row = plain_row(fake.port, json!({ "elicitation": false }));
+            let list = json!([{ "name": "mcp", "config": { "roots": fixture("ca-a.pem"), "servers": { "fake": row } } }]);
+            std::fs::write(&plugins, list.to_string()).unwrap();
+            let socket = dir.join("host.sock");
+            let mut host = HostProc::start_with_plugins(&socket, &plugins);
+            host.grant(me(), TOKEN, Role::Front, "");
+            let mut stream = connect(&socket);
+            assert_eq!(
+                probe(&mut stream, 1, "fake"),
+                Ok(json!({ "warning": null }))
+            );
+            let mut other = connect(&socket);
+            open_with(
+                &mut other,
+                1,
+                &json!({ "name": "fake", "elicitation": true }).to_string(),
+            );
+            let report = control(&mut stream, 2, "fake", "status").expect("查得到");
+            assert_eq!(report.as_array().map(Vec::len), Some(1), "{report}");
+        }
+
         #[test]
         fn probe_https_的列而宿主沒設根憑證_回服務錯() {
             let fake = fake(&["a"]);

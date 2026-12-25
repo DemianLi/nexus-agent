@@ -2085,7 +2085,7 @@ nexus-agent serve --process-model single
 - **連不上的 MCP server 在開始聽之後才報**（跟 `single` 不同，是宣告的偏差；理由：起動與前台重起不因為等 MCP server 而變慢）：起動前的試組不連 MCP（前台沒有宿主連線，對話行程的宿主還沒接上）。前台開始聽之後用監督行程給的 token 連宿主，等宿主就緒，把清單再組一次：清單上每一列 MCP 各向宿主取用一次（組合模式關著時是 `open`，開著時見下面），連不上的照 `single` 那一段（`警告：N 則外掛掛上時交出的話：`，底下一行 `<id>（@nexus/plugin-mcp）：MCP 伺服器 "<name>" …`）印進伺服器日誌，再收掉、關掉這條宿主連線。
   - 不擋起動：`single` 在印網址之前報，`per-thread` 在之後、宿主就緒時報。
   - 名字與原因句同 `single`；`in auto mode:` 之後的底層錯誤由宿主（Rust）給，字跟 TS 不同。
-  - **取用最多等 5 秒**（跟 `single` 不同，是宣告的偏差；理由：一台接了連線卻不回話的 server，不該讓起動報告印不出來、讓對話一直等）：起動的試連與每條對話的取用都一樣，建立那一份的第一次也一樣，寫了 `failOnStartupError: true` 的列也一樣。到期時起動報告印 `still connecting after <ms>ms`，對話不帶這一台的工具、照常開始，連線留在背景繼續連，下一條新對話用得到。HTTP 的一次嘗試最久 60 秒，stdio 是 30 秒，到了照重連規則走（[`host-mcp.md`](host-mcp.md)〈一代連線〉）。`single` 的連線池建池時沒給 `firstAcquireWaitMs`，第一次取用等到第一次連線落定（連上或連線拋錯）。
+  - **取用最多等 5 秒**（跟 `single` 不同，是宣告的偏差；理由：一台接了連線卻不回話的 server，不該讓起動報告印不出來、讓對話一直等）：起動的試連與每條對話的取用都一樣，建立那一份的第一次也一樣，寫了 `failOnStartupError: true` 的列也一樣。到期時起動報告印 `still connecting after <ms>ms`，對話不帶這一台的工具、照常開始，連線留在背景繼續連，下一條新對話用得到。背景那一次嘗試，stdio 最久 30 秒；HTTP 沒有上限：server 收下請求卻一直不回、之後的新請求才回得了的，要 `developer-admin` 按重連（見〈MCP 連線管理〉）或重啟 serve。寫了 `failOnStartupError: true` 的列第一次失敗不在背景重試，下一條新對話取用時才重起。各列依序取用，卡住幾台就加幾次 5 秒。CLI 的 `--composition` 與 macOS 原生 serve 用同一個宿主，上限一樣。`single` 的連線池建池時沒給 `firstAcquireWaitMs`，第一次取用等到第一次連線落定（連上或連線拋錯）。
   - 「連不上」照取用當下的結果：連上過、正在重連的不報；放棄重連的會被取用重起、等到上面那個上限；試連不啟用停用中的，停用前沒連上過的那一份報 `server is disabled`。
   - 試連還在跑時開的對話跟它共用同一份連線，同一次嘗試的結果兩邊都拿得到。
   - 一個前台報一次，對話行程不報；前台被監督行程重起時再報一次。thread 組裝時的 `[組裝] thread … 警告：` 兩種模式都照舊。
@@ -2157,7 +2157,7 @@ nexus-agent serve --process-model single
     | `busy` | 這條連線同時在跑的呼叫已經 64 個 | 等手上的呼叫結束再送 |
     | `cancelled` | 呼叫被 `signal` 中止；客戶端當場結算，宿主之後回的 `cancelled` 丟掉 | 自己取消的不用處理 |
     | `too_large` | 結果或其中一塊編成一框超過 256 KiB（`MAX_FRAME`） | 服務要改用串流或分段，重試沒用 |
-    | `denied` | 這個角色不准叫這個服務：宿主帶 `--mcp-composition-only`（監督行程帶 `--composition` 時才給）時，`mcp/client` 只收身分表上是組合行程的連線，前台與對話行程叫它的任何方法都回這個碼（連線不斷；稽核記一行 `"event":"denied"`，帶角色、thread、服務與方法；同一條連線反覆被拒時只在第 1、2、4、8… 次記） | 原樣重試沒用。不帶 `--composition`（`composition` 關著）不會有這個碼 |
+    | `denied` | 這個角色不准叫這個服務：宿主帶 `--mcp-composition-only`（監督行程帶 `--composition` 時才給）時，`mcp/client` 只收身分表上是組合行程的連線，前台與對話行程叫它的方法（前台叫 `control`、`probe` 除外）都回這個碼（連線不斷；稽核記一行 `"event":"denied"`，帶角色、thread、服務與方法；同一條連線反覆被拒時只在第 1、2、4、8… 次記） | 原樣重試沒用。不帶 `--composition`（`composition` 關著）不會有這個碼 |
     | `service_error` | 服務自己失敗了；或單次的方法推了塊、一步推的塊加起來超過 1 MiB、提供服務的插件在呼叫途中卸載或換了實體 | 看 `message`；能不能重試由那個服務決定 |
 
   - 「宿主不在」那一族是客戶端自己結算的，宿主沒回過：
@@ -2264,6 +2264,7 @@ nexus-agent serve --process-model single
 
 [#3469](https://github.com/DemianLi/nexus-agent/issues/3469)、[#3470](https://github.com/DemianLi/nexus-agent/issues/3470)。CLI（`pnpm --filter @nexus/harness run cli`）預設跟過去一樣，一個 Node 行程、插件經 Cordis 樹組裝，MCP 由 TS 每列自己連，會話日誌由 Node 寫。加 `--composition` 就換成一對加一個宿主：
 
+- **MCP 第一次連線最多等 5 秒**：宿主的取用上限同 `per-thread`。CLI 是一次對話，沒有下一條：握手加列工具超過 5 秒的 server（例如冷啟動要下載套件的 stdio server），這一次沒有它的工具；寫了 `failOnStartupError: true` 的列整列不掛。不帶 `--composition` 的 CLI 沒有這個上限。
 - **行程**：CLI 起一個 `nexus-composition`（Rust 的組合行程）當子行程，**CLI 的 Node 行程自己當葉子**，不另起第二個 Node。CLI 自己扮監督行程那一側：起組合行程、送 `hello`、`leaf`（自己的 pid）、`bind`（thread `cli`），葉子連組合行程的橋（`--pair-socket`）、`attach`，之後清單上 `contract: 'v2'` 的列經橋送進內核（`tree`），內核對葉子發 `begin`、`apply`、`dispose`，跟 serve 的組合模式（`composition: true`）是同一條路（葉子的根取 `leaf-root.ts`，起一對的 `cli-composition.ts` 用 `kernel-leaf-host.ts`、`pair-leaf.ts`，不另寫一份）。CLI 的路徑不載入 Cordis（`cli-composition.integration.test.ts` 的模組圖檢查）。
 - **宿主**（#3470）：CLI 另起一個 `nexus-host`（`--plugins <暫存目錄的清單> --mcp-composition-only --mcp-groups-file <暫存目錄>/mcp-groups --socket <暫存目錄>/host.sock`；serve 的 macOS 開發路徑另帶 `--mcp-stop-grace-ms 500`，監督行程起的宿主兩個都不帶），只給這條對話用。CLI 在宿主上扮監督行程：送 `hello`、等 `hello` 與 `ready`、送組合行程的身分（`grant`：組合行程的 pid、隨機 token、角色 `composition`、thread `cli`）與 `synced`；同一個 token 放在給組合行程的 `hello` 裡，組合行程帶 `--host-socket` 連宿主。清單檔照 `host-plugins-file.ts` 的 `hostPluginRows` 寫（`servers` 取疊好的設定裡每一列沒停用的 `@nexus/plugin-mcp`，`credentials` 指 `<home>/.credentials.yaml`，跟 serve 的組合模式同一份寫法）。宿主的位置：`NEXUS_HOST_BIN`；沒設就找組合行程旁邊的 `nexus-host`。宿主的清單壞了（`config-broken`）、起不來或沒在 30 秒內 `ready`，CLI 起不來，退出碼 1，訊息附宿主的 stderr。
 - **組合行程的位置**：`NEXUS_COMPOSITION_BIN` 指到執行檔；沒設就找監督行程旁邊的 `nexus-composition`（出貨產物的 `native/`）。找不到、起不來，或 `hello`、`ready`、`bound` 任一步 30 秒內等不到（每一步各算，不是加起來 30 秒），CLI 起不來，退出碼 1，訊息指名原因。

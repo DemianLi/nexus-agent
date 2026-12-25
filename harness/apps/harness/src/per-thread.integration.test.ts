@@ -3063,7 +3063,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       expect(running.log()).not.toContain('v2 的列 id 要等於插件 id');
     }, 180_000);
 
-    it('開關開，清單掛兩台連不上的 MCP server：起動時兩列經組合行程代開，各報一次（#3891）', async () => {
+    it('開關開，清單掛兩台連不上的 MCP server：起動時兩列經宿主試連，各報一次（#3891）', async () => {
       const downRow = (id: string, serverName: string, port: number): string =>
         [
           `    - id: ${id}`,
