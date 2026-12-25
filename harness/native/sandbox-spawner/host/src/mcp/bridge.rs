@@ -27,15 +27,12 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::AbortHandle;
 
 use super::config::Server;
-use super::connection::{call_meta, describe, Generation, Http, MAX_RESPONSE_BYTES};
+use super::connection::{call_meta, describe, too_large, Generation, Http, TOO_LARGE};
 use super::pool::{Live, Log, Pool, Shared, Status, POOL_CLOSE_TIMEOUT};
 use super::stdio::REAP_BUDGET;
 use super::supervisor::GENERATION_CLOSE_TIMEOUT;
 use crate::json::Value;
 use crate::wake::{Wake, Waker};
-
-/// rmcp 3.9 整份回應 body 超過上限時錯誤裡的字樣（靠認字分辨）。單則 SSE 事件超限 rmcp 回 `TransportClosed`，不經這裡。
-const TOO_LARGE: &str = "exceeded the maximum size of";
 
 /// 丟掉 [`Bridge`] 時最多等橋收完多久，之後放行、由 `PR_SET_PDEATHSIG` 與監督行程掃 session 兜底。
 ///
@@ -607,6 +604,7 @@ async fn request(
             options = options.with_meta(meta);
         }
     }
+    let mut sent = None;
     let response = match live
         .peer
         .peer
@@ -615,6 +613,7 @@ async fn request(
     {
         Ok(handle) => {
             let (peer, request_id) = (handle.peer.clone(), handle.id.clone());
+            sent = Some(handle.id.clone());
             tokio::select! {
                 response = within(limit, handle.await_response()) => response,
                 _ = cancel => {
@@ -639,10 +638,22 @@ async fn request(
         Err(err) => {
             // 同 TS 只認 transport 關了：單次 POST 失敗（server 回錯、回應太大、連不上）rmcp 的 worker 照跑，只是這一次失敗。
             // 一則 SSE 串流在最後的回應之前斷掉（含事件超過上限）rmcp 也回 `TransportClosed`，但 transport 還開著，所以要再看 peer。
+            let failed_for_size = || {
+                format!(
+                    "{}: {} — this call failed; the connection stays up",
+                    shared.label,
+                    too_large()
+                )
+            };
             if matches!(err, ServiceError::TransportClosed) {
                 if live.peer.peer.is_transport_closed() {
                     live.lost();
                 } else {
+                    let oversized = &live.peer.oversized;
+                    let mut oversized = oversized.lock().unwrap_or_else(PoisonError::into_inner);
+                    if sent.is_some_and(|id| oversized.remove(&id)) {
+                        return Err(failed_for_size());
+                    }
                     return Err(format!(
                         "{}: response stream closed before its final response",
                         shared.label
@@ -664,11 +675,7 @@ async fn request(
             }
             let text = describe(&err);
             if text.contains(TOO_LARGE) {
-                return Err(format!(
-                    "{}: response exceeded the size limit of {} MiB — this call failed; the connection stays up",
-                    shared.label,
-                    MAX_RESPONSE_BYTES / (1024 * 1024)
-                ));
+                return Err(failed_for_size());
             }
             Err(shared.scrub(&text))
         }

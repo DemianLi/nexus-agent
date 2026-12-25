@@ -127,9 +127,10 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
   被取消的那條路先起探活再送通知，取消通知寫不進時由探活判卡死、收掉那一代，被卡住的 `send_notification` 才回來、取消才交回。
   對照 `single`：TS 的 SDK 寫 stdin 非阻塞（Node stream 先緩衝；這一點沒用測試核過），逾時照常回；這邊補上之後 per-thread 也在期限內回，不比 `single` 慢。
   測試：`host/tests/mcp_stdio.rs` 的 `bridge::卡死的_server_…` 兩支、`bridge::stdin_管線積滿的_server_…` 兩支與 `bridge::呼叫逾時但探活有回的_server_不重起`。
-- 一則 JSON 回應超過 16 MiB 時回 `<label>: response exceeded the size limit of 16 MiB — this call failed; the connection stays up`。
-- 一則 SSE 事件超過 16 MiB，跟 server 中途斷掉這一則的串流，宿主分不出來，都只讓這一則失敗，回 `<label>: response stream closed before its final response`。
-  rmcp 對這兩種都回 `TransportClosed`，超限的原因只寫進它自己的 tracing 日誌；transport 本身還開著（`Peer::is_transport_closed` 是假），所以不判掉線。
+- 一則回應超過 16 MiB（JSON 的整個主體，或 SSE 的一個事件）時，那一次呼叫回 `<label>: response exceeded the size limit of 16 MiB — this call failed; the connection stays up`，不判掉線（續傳串流例外，見下一條）。`tools/list` 的回應超過時那台連不上，原因寫 `response exceeded the size limit`／`exceeded the maximum size`。
+- SSE 串流在最後的回應之前中途斷掉，回 `<label>: response stream closed before its final response`，也只讓這一則失敗。
+  SSE 超限與斷線 rmcp 都回 `TransportClosed`，transport 本身還開著（`Peer::is_transport_closed` 是假），所以不判掉線。SSE 超限的原因只在串流吐出的錯裡，所以 `connection.rs` 包一層 client：委派給 `reqwest::Client`，超限時按請求編號記進這一代的 `Caller::oversized`，`bridge.rs` 查到才講超限。JSON 超限不走這條：rmcp 直接回錯，`bridge.rs` 認錯誤裡的字樣。兩條認的都是固定字樣（`TOO_LARGE`），rmcp 改字時由測試抓出來。
+  已知認不出的兩處，都在 GET 串流：server 給過 SSE event id、串流中斷後 rmcp 用 GET 續傳，續傳串流上超限回的是 `response stream closed before its final response`；沒有對應請求的串流（server 主動推的）超限沒有任何可見紀錄（宿主沒接 rmcp 的日誌）。
 - **session 過期算掉線**（[#2690](https://github.com/DemianLi/nexus-agent/issues/2690)）：rmcp 3.9.0 的 HTTP transport 握手之後，server 怎麼回都不會關，
   所以舊協定的 server 重啟、忘掉 session 之後，每次呼叫都會回 404。請求帶著 session id、server 回 404 時 rmcp 回 `StreamableHttpError::SessionExpired`
   （`Session expired (HTTP 404)`），包在 `ServiceError::TransportSend` 裡；橋對它下轉型認出來（`bridge::session_expired`，認型別、不認字），讓**這次呼叫送出時那一代**判掉線：
@@ -323,7 +324,7 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
   照樣收下。TS 的 SDK 在 stdio 上也送通知（transport 沒有 `hasPerRequestStream`，`dist/src-WCy6ifGf.mjs:6169`、`:6193`），但經 `_envelopeOutbound`
   帶上新協定的封套（靜態核過，執行期未驗）。
 - 一則回應的上限 16 MiB：TS 的 HTTP 兩條路都不設上限。
-- SSE 事件超過上限時，錯誤訊息只說這一則的串流斷了，不說是太大（見〈橋〉）。只讓這一則失敗這一點跟 dsh 相同：dsh 的 `lost` 只在 SDK 的 `onclose`
+- 超過上限只讓那一次呼叫失敗（見〈橋〉），這一點跟 dsh 相同：dsh 的 `lost` 只在 SDK 的 `onclose`
   與工具同步失敗時呼叫（`packages/mcp/mcp-client/src/connection.ts:292-294`、`:304`，`8bd0733`），請求失敗只往外丟（`:380-383`）。
 - `server/discover` 沒回的時候（[#3747](https://github.com/DemianLi/nexus-agent/issues/3747)）：
   - 宿主：`connection.rs` 的 `lifecycle()` 是 rmcp 的 `ClientLifecycleMode::Auto`，discover 10 秒沒回就改走 `initialize`，HTTP 與 stdio 一樣。
