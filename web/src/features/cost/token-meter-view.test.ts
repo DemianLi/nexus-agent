@@ -383,6 +383,19 @@ describe('spanRows：四桶（#724）', () => {
       expect(tokensWithSubagents(view, [sub(unknown)]).complete).toBe(false);
     });
 
+    it('子代理的投影到了、還沒有結束的呼叫：含子代理的總數是下限', () => {
+      const root = meterView({ outside: buckets(mixed) });
+      const started = meterView({ outside: span({ uncachedInputTokens: 0, totalTokens: 0 }) });
+      const subagent = {
+        runId: 'a',
+        callId: 'c-a',
+        mode: 'continuable' as const,
+        turn: 0,
+        view: started,
+      };
+      expect(tokensWithSubagents(root, [subagent])).toEqual({ total: 142, complete: false });
+    });
+
     it('版本不升：舊 server 的同版本投影照樣讀得到逐輪列', () => {
       expect(TOKEN_METER_VERSION).toBe(2);
       const { script, state } = base();
