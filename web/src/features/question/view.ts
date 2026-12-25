@@ -60,7 +60,22 @@ export function stoppedOnQuestion(state: ConversationState): boolean {
   return turn.some((entry) => entry.kind === 'tool' && isStoppedQuestion(entry));
 }
 
-/** 呼叫參數裡的題目（模型面是 `multi_select`）。解不開或形狀不對就是 `undefined`，卡片退回參數原文。 */
+/** 字串解得開就用解出來的值，其餘原樣。是不是陣列由呼叫端照樣檢查。 */
+function parsedIfString(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    return value;
+  }
+}
+
+/**
+ * 呼叫參數裡的題目（模型面是 `multi_select`）。解不開或形狀不對就是 `undefined`，卡片退回參數原文。
+ *
+ * 輸入是模型送出的原文，所以伺服器收下的兩種寫法這裡也要認（`@nexus/plugin-ask-user` 的 `repairAskArguments`）：
+ * `questions` 是解得出陣列的 JSON 字串、`options` 裡的純字串是選項文字。
+ */
 export function questionsOf(input: string): QuestionItem[] | undefined {
   let parsed: unknown;
   try {
@@ -68,7 +83,7 @@ export function questionsOf(input: string): QuestionItem[] | undefined {
   } catch {
     return undefined;
   }
-  const questions = (parsed as { questions?: unknown } | null)?.questions;
+  const questions = parsedIfString((parsed as { questions?: unknown } | null)?.questions);
   if (!Array.isArray(questions)) return undefined;
   const items: QuestionItem[] = [];
   for (const raw of questions) {
@@ -76,6 +91,7 @@ export function questionsOf(input: string): QuestionItem[] | undefined {
     if (typeof question?.id !== 'string' || typeof question.question !== 'string') return undefined;
     const options = Array.isArray(question.options)
       ? question.options.flatMap((option: unknown) => {
+          if (typeof option === 'string') return [{ label: option }];
           const shaped = option as { label?: unknown; description?: unknown } | null;
           if (typeof shaped?.label !== 'string') return [];
           return [
