@@ -27,7 +27,9 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::AbortHandle;
 
 use super::config::Server;
-use super::connection::{call_meta, describe, too_large, Generation, Http, TOO_LARGE};
+use super::connection::{
+    call_meta, describe, too_large, Generation, Http, MAX_RESPONSE_BYTES, TOO_LARGE,
+};
 use super::pool::{Live, Log, Pool, Shared, Status, POOL_CLOSE_TIMEOUT};
 use super::stdio::REAP_BUDGET;
 use super::supervisor::GENERATION_CLOSE_TIMEOUT;
@@ -672,7 +674,8 @@ async fn request(
                 probe(shared, &live);
             }
             let text = describe(&err);
-            if text.contains(TOO_LARGE) {
+            // 連上限的數字一起認：非 2xx 的主體另有 64 KiB 的上限，錯誤的字樣相同。
+            if text.contains(&format!("{TOO_LARGE} {MAX_RESPONSE_BYTES} bytes")) {
                 return Err(failed_for_size());
             }
             Err(shared.scrub(&text))

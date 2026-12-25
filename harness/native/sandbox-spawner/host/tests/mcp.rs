@@ -917,7 +917,7 @@ mod http {
     use nexus_host::mcp::connection::{
         call_meta, connect, instructions_of, list_all_tools, Http, MAX_RESPONSE_BYTES,
     };
-    use nexus_host::mcp::pool::{Generation as _, Log, Pool};
+    use nexus_host::mcp::pool::{Connector as _, Generation as _, Log, Pool};
     use nexus_host::proxy::ProxyPolicy;
     use nexus_host::tls::{client_config, http_client};
     use rmcp::model::{CallToolRequestParams, RequestId};
@@ -1084,6 +1084,21 @@ mod http {
             Ok("### MCP server: ab\n\n中".to_string())
         );
         assert!(instructions_of(Some("中"), &s(22)).is_err());
+    }
+
+    #[tokio::test]
+    async fn 超限的編號一代一份_重連後同編號不算() {
+        let (port, _log) = start(FakeMcp::with_tools(true, &["x"]));
+        let s = server(port, json!({}));
+        let http = Http::new(client());
+        let log = quiet();
+        let connect = || http.connect(&s, &[], &log);
+        let old = connect().await.expect("連得上");
+        let id = RequestId::Number(7);
+        old.caller.oversized.lock().expect("鎖").insert(id.clone());
+        let new = connect().await.expect("再連得上");
+        assert!(!new.caller.closed_for_size(&id), "新一代看得到舊一代的編號");
+        assert!(old.caller.closed_for_size(&id));
     }
 
     #[tokio::test]
@@ -2120,6 +2135,47 @@ mod http {
         }
 
         #[test]
+        fn 新舊協定的工具呼叫與讀資源_sse_超限講太大_斷線照原句() {
+            for modern in [true, false] {
+                let mut fake = FakeMcp::with_tools(modern, &["x"]);
+                fake.sse = true;
+                let inner = handler(fake, Arc::default());
+                let tls = TlsServer::start(Arc::new(move |request: &Request| {
+                    let m = serde_json::from_slice::<serde_json::Value>(&request.body)
+                        .unwrap_or_default();
+                    let target = [&m["params"]["name"], &m["params"]["uri"]];
+                    if target.iter().any(|t| **t == "big") {
+                        let body = format!("data: {}\n\n", "x".repeat(MAX));
+                        Response::new(200, "text/event-stream", body)
+                    } else if target.iter().any(|t| **t == "cut") {
+                        cut(true)
+                    } else {
+                        inner(request)
+                    }
+                }));
+                let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+                bridge.send(Command::Open {
+                    open: 1,
+                    server: Box::new(server(tls.port, json!({}))),
+                    elicitation: false,
+                });
+                assert_eq!(opened(&bridge, 1).expect("綁定").warning, None);
+                for (method, key) in [("tools/call", "name"), ("resources/read", "uri")] {
+                    for (target, expected) in [("big", TOO_LARGE_CALL), ("cut", CUT_CALL)] {
+                        bridge.send(Command::Request {
+                            id: 1,
+                            open: 1,
+                            method: method.into(),
+                            params: json!({ key: target }),
+                        });
+                        let got = done(&bridge, 1);
+                        assert_eq!(got, Err(expected.into()), "modern={modern} {method}");
+                    }
+                }
+            }
+        }
+
+        #[test]
         fn 續傳串流帶上_last_event_id_那裡的超限認不出是哪次呼叫_剛好不超過照收() {
             let (tls, log) = sizing(true, List::Normal);
             let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
@@ -2170,6 +2226,30 @@ mod http {
                     }
                 }
             }
+        }
+
+        #[test]
+        fn http_4xx_主體超過_64_kib_不說成回應太大() {
+            let inner = handler(FakeMcp::with_tools(true, &["x"]), Arc::default());
+            let tls = TlsServer::start(Arc::new(move |request: &Request| {
+                let m =
+                    serde_json::from_slice::<serde_json::Value>(&request.body).unwrap_or_default();
+                if m["method"] == "tools/call" {
+                    return Response::new(403, "text/html", "e".repeat(70_000));
+                }
+                inner(request)
+            }));
+            let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+            bridge.send(Command::Open {
+                open: 1,
+                server: Box::new(server(tls.port, json!({}))),
+                elicitation: false,
+            });
+            opened(&bridge, 1).expect("連得上");
+            call(&bridge, 1, 1, "x");
+            let err = done(&bridge, 1).expect_err("403");
+            assert!(!err.contains("size limit"), "{err}");
+            assert!(err.contains("maximum size of 65536 bytes"), "{err}");
         }
 
         /// server 對 `tools/call` 的 `reflect` 回 403，主體照抄 query 與 `x-key` 標頭：橋回的錯要換掉這一列的秘密。
