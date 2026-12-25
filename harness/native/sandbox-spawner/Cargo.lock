@@ -682,6 +682,7 @@ dependencies = [
 name = "nexus-host"
 version = "0.0.0"
 dependencies = [
+ "futures-core",
  "libc",
  "nexus-sandbox-spawner",
  "reqwest",

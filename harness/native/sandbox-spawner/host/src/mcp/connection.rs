@@ -10,20 +10,28 @@
 //! - server 一則回應的大小上限是 [`MAX_RESPONSE_BYTES`]（JSON 與 SSE 一樣）；巢狀層數照 serde_json 的預設上限 128。
 //! - 舊式 HTTP+SSE 的退回沒有做（rmcp 沒有這個 transport）。
 
+use std::any::type_name;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
-use std::sync::Arc;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Context, Poll};
 use std::time::Duration;
+
+use futures_core::Stream;
 
 use reqwest::header::{HeaderName, HeaderValue};
 use rmcp::model::{
-    ClientCapabilities, Implementation, InitializeRequestParams, PaginatedRequestParams,
-    ProtocolVersion, RequestMetaObject, Tool,
+    ClientCapabilities, ClientJsonRpcMessage, ClientRequest, Implementation,
+    InitializeRequestParams, JsonRpcMessage, ListToolsRequest, ListToolsResult,
+    PaginatedRequestParams, ProtocolVersion, RequestId, RequestMetaObject, ServerResult, Tool,
 };
-use rmcp::service::QuitReason;
-use rmcp::service::{Peer, RoleClient};
-use rmcp::transport::common::client_side_sse::NeverRetry;
-use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
+use rmcp::service::{Peer, PeerRequestOptions, QuitReason, RoleClient, ServiceError};
+use rmcp::transport::common::client_side_sse::{BoxedSseResponse, NeverRetry};
+use rmcp::transport::streamable_http_client::{
+    SseError, StreamableHttpClient, StreamableHttpClientTransportConfig, StreamableHttpError,
+    StreamableHttpPostResponse,
+};
 use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::{ClientLifecycleMode, ClientServiceExt};
 use tokio::sync::{watch, Notify};
@@ -43,8 +51,153 @@ const CLIENT_VERSION: &str = "0.6.0";
 const CLIENT_CAPABILITIES_META_KEY: &str = "io.modelcontextprotocol/clientCapabilities";
 /// server 一則回應最多幾個位元組：JSON 回應是 rmcp 固定的 16 MiB，SSE 的一個事件在 [`connect`] 明寫成同一個值。
 pub const MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
+pub const TOO_LARGE: &str = "exceeded the maximum size of";
+
+/// 一代裡哪些請求的 SSE 回應超過上限。rmcp 把這種超限回成 `TransportClosed`，跟串流中途斷掉分不出來，原因只在串流吐出的錯裡。
+pub type Oversized = Arc<Mutex<HashSet<RequestId>>>;
+
+#[derive(Clone)]
+struct OversizeRecordingClient {
+    http: reqwest::Client,
+    oversized: Oversized,
+}
+
+struct OversizeRecordingStream<T> {
+    inner: Pin<Box<dyn Stream<Item = Result<T, SseError>> + Send>>,
+    id: RequestId,
+    oversized: Oversized,
+}
+
+impl<T> Stream for OversizeRecordingStream<T> {
+    type Item = Result<T, SseError>;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let item = self.inner.as_mut().poll_next(cx);
+        // 要在交出這個錯之前記下：呼叫端一收到 `TransportClosed` 就查。
+        if let Poll::Ready(Some(Err(SseError::Body(cause)))) = &item {
+            if cause.to_string().contains(TOO_LARGE) {
+                let mut oversized = self
+                    .oversized
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                oversized.insert(self.id.clone());
+            }
+        }
+        item
+    }
+}
+
+/// 兩個 `_with_max_sse_event_size` 一定要自己實作：trait 的預設會丟掉上限。
+impl StreamableHttpClient for OversizeRecordingClient {
+    type Error = reqwest::Error;
+
+    async fn post_message(
+        &self,
+        uri: Arc<str>,
+        message: ClientJsonRpcMessage,
+        session_id: Option<Arc<str>>,
+        auth_header: Option<String>,
+        custom_headers: HashMap<HeaderName, HeaderValue>,
+    ) -> Result<StreamableHttpPostResponse, StreamableHttpError<Self::Error>> {
+        self.http
+            .post_message(uri, message, session_id, auth_header, custom_headers)
+            .await
+    }
+
+    async fn post_message_with_max_sse_event_size(
+        &self,
+        uri: Arc<str>,
+        message: ClientJsonRpcMessage,
+        session_id: Option<Arc<str>>,
+        auth_header: Option<String>,
+        custom_headers: HashMap<HeaderName, HeaderValue>,
+        max_sse_event_size: usize,
+    ) -> Result<StreamableHttpPostResponse, StreamableHttpError<Self::Error>> {
+        let id = match &message {
+            JsonRpcMessage::Request(request) => Some(request.id.clone()),
+            _ => None,
+        };
+        let response = self
+            .http
+            .post_message_with_max_sse_event_size(
+                uri,
+                message,
+                session_id,
+                auth_header,
+                custom_headers,
+                max_sse_event_size,
+            )
+            .await?;
+        Ok(match (response, id) {
+            (StreamableHttpPostResponse::Sse(inner, session), Some(id)) => {
+                let oversized = Arc::clone(&self.oversized);
+                let watched = OversizeRecordingStream {
+                    inner,
+                    id,
+                    oversized,
+                };
+                StreamableHttpPostResponse::Sse(Box::pin(watched), session)
+            }
+            (other, _) => other,
+        })
+    }
+
+    async fn delete_session(
+        &self,
+        uri: Arc<str>,
+        session_id: Arc<str>,
+        auth_header: Option<String>,
+        custom_headers: HashMap<HeaderName, HeaderValue>,
+    ) -> Result<(), StreamableHttpError<Self::Error>> {
+        self.http
+            .delete_session(uri, session_id, auth_header, custom_headers)
+            .await
+    }
+
+    async fn get_stream(
+        &self,
+        uri: Arc<str>,
+        session_id: Option<Arc<str>>,
+        last_event_id: Option<String>,
+        auth_header: Option<String>,
+        custom_headers: HashMap<HeaderName, HeaderValue>,
+    ) -> Result<BoxedSseResponse, StreamableHttpError<Self::Error>> {
+        self.http
+            .get_stream(uri, session_id, last_event_id, auth_header, custom_headers)
+            .await
+    }
+
+    async fn get_stream_with_max_sse_event_size(
+        &self,
+        uri: Arc<str>,
+        session_id: Option<Arc<str>>,
+        last_event_id: Option<String>,
+        auth_header: Option<String>,
+        custom_headers: HashMap<HeaderName, HeaderValue>,
+        max_sse_event_size: usize,
+    ) -> Result<BoxedSseResponse, StreamableHttpError<Self::Error>> {
+        self.http
+            .get_stream_with_max_sse_event_size(
+                uri,
+                session_id,
+                last_event_id,
+                auth_header,
+                custom_headers,
+                max_sse_event_size,
+            )
+            .await
+    }
+}
+
+pub fn too_large() -> String {
+    format!(
+        "response exceeded the size limit of {} MiB",
+        MAX_RESPONSE_BYTES / (1024 * 1024)
+    )
+}
 
 /// 一個錯誤連同 source 鏈攤成一行，以 `: ` 串接；文字已出現在前文的 source 略過。
+/// rmcp 把 client 的型別名稱寫進錯誤文字，[`OversizeRecordingClient`] 是宿主內部的包裝，換回它委派的那一個。
 pub fn describe(err: &dyn std::error::Error) -> String {
     let mut text = err.to_string();
     let mut source = err.source();
@@ -56,14 +209,29 @@ pub fn describe(err: &dyn std::error::Error) -> String {
         }
         source = next.source();
     }
-    text
+    text.replace(
+        type_name::<OversizeRecordingClient>(),
+        type_name::<reqwest::Client>(),
+    )
 }
 
-/// 呼叫一代用的東西：rmcp 的 peer，與協商出的協定是不是新協定（[`call_meta`] 要看）。
+/// 呼叫一代用的東西：rmcp 的 peer、協商出的協定是不是新協定（[`call_meta`] 要看），與回應超限的請求編號。
 #[derive(Clone)]
 pub struct Caller {
     pub peer: Peer<RoleClient>,
     pub modern: bool,
+    pub oversized: Oversized,
+}
+
+impl Caller {
+    /// 這個請求拿到 `TransportClosed`，是不是因為它自己的 SSE 回應超限。別種錯不要問：rmcp 交出回應之後還會讀一下同一條串流，
+    /// 那時才超限也會記下編號。
+    pub fn closed_for_size(&self, id: &RequestId) -> bool {
+        self.oversized
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id)
+    }
 }
 
 #[derive(Clone)]
@@ -253,7 +421,12 @@ async fn connect_http(
     config.reinit_on_expired_session = false;
     config.max_sse_event_size = MAX_RESPONSE_BYTES;
     config.custom_headers = headers.iter().cloned().collect::<HashMap<_, _>>();
-    let transport = StreamableHttpClientTransport::with_client(http.clone(), config);
+    let oversized = Oversized::default();
+    let client = OversizeRecordingClient {
+        http: http.clone(),
+        oversized: Arc::clone(&oversized),
+    };
+    let transport = StreamableHttpClientTransport::with_client(client, config);
     let running = client_info()
         .serve_with_lifecycle(transport, lifecycle())
         .await
@@ -265,7 +438,9 @@ async fn connect_http(
                 describe(&err)
             ))
         })?;
-    fill(server, assemble(running, None)).await.map_err(fail)
+    let mut generation = assemble(running, None);
+    generation.caller.oversized = oversized;
+    fill(server, generation).await.map_err(fail)
 }
 
 async fn connect_stdio(
@@ -350,6 +525,7 @@ fn assemble(
                 .peer_info()
                 .is_some_and(|info| !info.protocol_version.has_initialize()),
             peer,
+            oversized: Oversized::default(),
         },
         listed: Listed {
             tools: Vec::new(),
@@ -365,13 +541,13 @@ fn assemble(
 
 /// 列工具、查指引，填進這一代；失敗就先把它收掉。
 async fn fill(server: &Server, mut generation: Generation) -> Result<Generation, String> {
-    let peer = &generation.caller.peer;
-    let listed = match list_all_tools(peer).await {
+    let listed = match list_all_tools(&generation.caller).await {
         Err(err) => Err(format!(
             "Failed to load tools from server \"{}\": {err}",
             server.name
         )),
         Ok(tools) => {
+            let peer = &generation.caller.peer;
             let raw = peer.peer_info().and_then(|info| info.instructions.clone());
             instructions_of(raw.as_deref(), server).map(|instructions| Listed {
                 tools,
@@ -392,15 +568,12 @@ async fn fill(server: &Server, mut generation: Generation) -> Result<Generation,
 }
 
 /// `tools/list` 分頁走完：同一個 cursor 再出現就停，沒有名字的略過。
-async fn list_all_tools(peer: &Peer<RoleClient>) -> Result<Vec<Tool>, String> {
+pub async fn list_all_tools(caller: &Caller) -> Result<Vec<Tool>, String> {
     let mut tools = Vec::new();
     let mut seen = HashSet::new();
     let mut cursor: Option<String> = None;
     loop {
-        let params = cursor
-            .clone()
-            .map(|c| PaginatedRequestParams::default().with_cursor(Some(c)));
-        let page = peer.list_tools(params).await.map_err(|e| describe(&e))?;
+        let page = list_page(caller, cursor.take()).await?;
         tools.extend(page.tools.into_iter().filter(|t| !t.name.is_empty()));
         match page.next_cursor {
             Some(next) if seen.insert(next.clone()) => cursor = Some(next),
@@ -408,6 +581,26 @@ async fn list_all_tools(peer: &Peer<RoleClient>) -> Result<Vec<Tool>, String> {
         }
     }
     Ok(tools)
+}
+
+/// 不用 `Peer::list_tools`：它不交出請求編號，失敗時分不出超限的是這一頁還是前一頁。
+async fn list_page(caller: &Caller, cursor: Option<String>) -> Result<ListToolsResult, String> {
+    let request = ClientRequest::ListToolsRequest(ListToolsRequest {
+        params: cursor.map(|c| PaginatedRequestParams::default().with_cursor(Some(c))),
+        ..Default::default()
+    });
+    let handle = caller
+        .peer
+        .send_request_with_option(request, PeerRequestOptions::no_options())
+        .await
+        .map_err(|e| describe(&e))?;
+    let id = handle.id.clone();
+    match handle.await_response().await {
+        Ok(ServerResult::ListToolsResult(page)) => Ok(page),
+        Ok(_) => Err(describe(&ServiceError::UnexpectedResponse)),
+        Err(ServiceError::TransportClosed) if caller.closed_for_size(&id) => Err(too_large()),
+        Err(err) => Err(describe(&err)),
+    }
 }
 
 /// 帶出處標頭的指引（`instructionsOf`）：結尾空白去掉，全空白當沒有；加了標頭超過上限就回 `Err`（訊息同 TS）。
