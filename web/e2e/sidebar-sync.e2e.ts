@@ -30,7 +30,9 @@ afterEach(async () => {
 });
 
 const TITLES = ['第一條會話', '第二條會話', '第三條會話'] as const;
-/** 腳本每條會話各自從第一輪吃起，所以三條都回這一句。 */
+/** B 開著的那一條，A 不動它。 */
+const OPEN_IN_B = '第四條會話';
+/** 腳本每條會話各自從第一輪吃起，所以每條都回這一句。 */
 const REPLY = '收到。';
 
 function currentThreadId(page: Page): Promise<string | undefined> {
@@ -103,13 +105,19 @@ describe('另一個分頁的側欄跟上（#2990）', () => {
     const ids: string[] = [];
     for (const [index, title] of TITLES.entries()) ids.push(await startThread(a, title, index > 0));
     const [archived, pinned, deleted] = ids as [string, string, string];
+    // B 跟 A 共用 localStorage 記的目前會話，開起來停在 A 最後那一條。那一條要是 A 會刪的，B 發現自己開著的被刪了會重抓清單，
+    // 所以另開一條留給 B。
+    await startThread(a, OPEN_IN_B, true);
 
     // 同一個 context 共用 A 登入的 cookie。
     const b = await context.newPage();
     await b.goto(new URL('/', a.url()).href);
-    for (const title of TITLES) {
+    for (const title of [...TITLES, OPEN_IN_B]) {
       await expect.poll(() => sidebarRow(b, title).count(), { timeout: 30_000 }).toBe(1);
     }
+    await expect
+      .poll(() => transcript(b).getByText(OPEN_IN_B, { exact: true }).count(), { timeout: 30_000 })
+      .toBe(1);
     const listings: string[] = [];
     b.on('request', (request) => {
       if (new URL(request.url()).pathname === THREADS_PATH) listings.push(request.url());
