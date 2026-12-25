@@ -367,7 +367,7 @@ describe('停在提問時按停止：碼跨線（#667）', () => {
 const SHAPES = JSON.parse(
   readFileSync(
     new URL(
-      '../../../packages/nexus-plugin-ask-user/src/argument-shapes.fixture.json',
+      '../../../packages/nexus-wire/src/ask-user-argument-shapes.fixture.json',
       import.meta.url,
     ),
     'utf8',

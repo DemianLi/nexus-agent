@@ -115,7 +115,7 @@ function isRecord(value: JsonValue | undefined): value is { readonly [key: strin
  * JSON 字串、`options` 裡的純字串是選項文字（原字就是 `label`）。其餘原樣交回，由驗證擋下。
  *
  * **只改這兩格**：`id`、`question` 本來就是文字，內容像 JSON 也不解。會話日誌與工具卡留的是模型送出的原文，
- * 所以 web 的 `questionsOf` 認同樣兩種寫法；兩邊讀同一份 `argument-shapes.fixture.json` 測。
+ * 所以 web 的 `questionsOf` 認同樣兩種寫法；兩邊讀同一份 `@nexus/wire` 的 `ask-user-argument-shapes.fixture.json` 測。
  *
  * 純函式：`langgraph` 恢復時對同一份原參數再跑一次，要得到同一份題目。
  *

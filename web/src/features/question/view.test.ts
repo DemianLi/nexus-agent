@@ -110,7 +110,7 @@ describe('呼叫參數裡的題目', () => {
 const SHAPES = JSON.parse(
   readFileSync(
     new URL(
-      '../../../../harness/packages/nexus-plugin-ask-user/src/argument-shapes.fixture.json',
+      '../../../../harness/packages/nexus-wire/src/ask-user-argument-shapes.fixture.json',
       import.meta.url,
     ),
     'utf8',
