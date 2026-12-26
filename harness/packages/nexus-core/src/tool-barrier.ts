@@ -24,13 +24,19 @@
  *   一直等前面那顆 exclusive「跑完」，superstep 收不完、中斷交不出去，死鎖；若等它「結束（含中斷）」就往下跑，順序被打破。
  *   所以前面那顆**中斷**時，等它的呼叫**一起退出**——拋一顆空的 `GraphInterrupt`。實測（`harness/apps/harness/src/tool-barrier.test.ts`）：它沒有寫 `INTERRUPT`
  *   也沒有任何寫入，resume 時被當成沒跑過的 task 重跑；沒有卡、不要求回答、不再次中斷、`tool/call` 只記真的開跑那一次。
+ * - **接回時已經做完的呼叫**：頂層圖不重跑它（寫入已進存檔點）；子圖（前景子代理）會從本體再進一次——LangGraph 1.4.19 在子圖裡
+ *   不跳過做完的 task。所以屏障記住做完時交回的東西，同一顆 task（`checkpoint_ns` 相同，接回時不變）再進來就原樣交回、不往下走：
+ *   工具不執行，圍堵也不記第二顆。沒有 `checkpoint_ns` 的呼叫不記。
  *
  * ## 狀態與生命期
  *
- * 一個 agent 一份（{@link createToolBarrierMiddleware} 回的實例各自帶一張表）。一步一筆紀錄，鑰匙是那則 AI 訊息的 id（沒有 id 就用
- * 呼叫 id 串起來）：呼叫都落定就刪。**中斷後的紀錄要留到 resume**：已經跑完的呼叫在 resume 時不會重跑（它們的寫入已進存檔點），
- * 等它們的呼叫得靠紀錄知道「它早就完成了」。一個 attempt 結束（沒有呼叫還在等或在跑）時，中斷的位置重置成待命，等下一個 attempt。
+ * 一個 agent 一份（{@link createToolBarrierMiddleware} 回的實例各自帶一張表）。一步一筆紀錄，鑰匙是子圖的命名空間加那則 AI 訊息的 id
+ * （沒有 id 就用呼叫 id 串起來），兩個子代理各記各的。沒中斷過的步，呼叫都做完就刪。**中斷過的步留著**：等中斷那顆的呼叫得靠紀錄知道
+ * 前面的「早就完成了」，子圖接回時還要拿做完的結果。一個 attempt 結束（沒有呼叫還在等或在跑）時，中斷的位置重置成待命，等下一個 attempt。
  * 行程重啟會丟掉紀錄，但存檔點也在記憶體裡，兩者同生共死。
+ *
+ * 紀錄最多 256 步，超過時先丟最舊的「全部做完」那一筆，沒有才丟最舊的。**一步的紀錄在接回之前被丟掉，它做完的呼叫在子圖裡接回時會
+ * 再執行一次**；要同時有 256 步停在中斷上才會走到。
  *
  * @module
  */
@@ -39,6 +45,7 @@ import { isGraphBubbleUp, GraphInterrupt } from '@langchain/langgraph';
 import { humanInputOf } from './human-input.js';
 import { createToolCallStepMiddleware, wrappedRequestOf } from './tool-call-step.js';
 import type { AgentMiddleware } from './base-types.js';
+import type { ToolCallResult } from './tool-call-step.js';
 import type { SessionLookup } from './registry.js';
 import { toolCallOwner } from './tool-call-owner.js';
 import type { ToolCallOwnerRequest } from './tool-call-owner.js';
@@ -108,13 +115,16 @@ interface Slot {
 interface StepRecord {
   readonly ids: readonly string[];
   readonly slots: Slot[];
+  /** 做完的呼叫交回了什麼，鑰匙是那顆 task 的 `checkpoint_ns`。 */
+  readonly done: Map<string, ToolCallResult>;
+  interrupted: boolean;
 }
 
 function freshSlot(): Slot {
   return { status: 'pending', safe: undefined, entered: deferred(), settled: deferred() };
 }
 
-/** 保留的步數上限：被放棄的步（中斷之後沒人 resume）不會無限累積。 */
+/** 保留的步數上限：中斷過的步（含中斷之後沒人 resume 的）不會無限累積。 */
 const MAX_RECORDS = 256;
 
 /** 找出這顆呼叫屬於的那則 AI 訊息（{@link toolCallOwner}）：那一步的鍵與每一顆的 id。 */
@@ -144,14 +154,19 @@ export function createToolBarrierMiddleware(
 ): AgentMiddleware {
   const steps = new Map<string, StepRecord>();
 
+  const finished = (record: StepRecord): boolean =>
+    record.slots.every((slot) => slot.status === 'complete');
+
   const recordOf = (key: string, ids: readonly string[]): StepRecord => {
     let record = steps.get(key);
-    if (record === undefined) {
-      record = { ids, slots: ids.map(freshSlot) };
+    // 全部做完的紀錄又被一顆它沒記過的呼叫找到：鑰匙重複的另一步（訊息沒有 id），換一筆新的。
+    if (record === undefined || finished(record)) {
+      record = { ids, slots: ids.map(freshSlot), done: new Map(), interrupted: false };
+      steps.delete(key);
       steps.set(key, record);
       if (steps.size > MAX_RECORDS) {
-        const oldest = steps.keys().next().value;
-        if (oldest !== undefined) steps.delete(oldest);
+        const stale = [...steps].find(([, each]) => finished(each))?.[0];
+        steps.delete(stale ?? steps.keys().next().value!);
       }
     }
     return record;
@@ -159,8 +174,8 @@ export function createToolBarrierMiddleware(
 
   /** 一個 attempt 結束：沒有位置還在等或在跑，把退出的重置成待命；全跑完就刪紀錄。 */
   const afterExit = (key: string, record: StepRecord): void => {
-    if (record.slots.every((slot) => slot.status === 'complete')) {
-      steps.delete(key);
+    if (finished(record)) {
+      if (!record.interrupted) steps.delete(key);
       return;
     }
     if (record.slots.some((slot) => slot.status === 'pending' || slot.status === 'running')) return;
@@ -177,9 +192,16 @@ export function createToolBarrierMiddleware(
     const at = owner.ids.indexOf(request.toolCall.id ?? '');
     if (at < 0) return next();
 
-    const record = recordOf(owner.key, owner.ids);
+    // 一顆 task 一個 `checkpoint_ns`，去掉最後一段是它所在子圖的命名空間（頂層是空的）。
+    const ns = (request.runtime.configurable as { checkpoint_ns?: string } | undefined)
+      ?.checkpoint_ns;
+    const key = `${ns?.slice(0, ns.lastIndexOf('|') + 1) ?? ''}${owner.key}`;
+    const replayed = ns === undefined ? undefined : steps.get(key)?.done.get(ns);
+    if (replayed !== undefined) return replayed;
+
+    const record = recordOf(key, owner.ids);
     const slot = record.slots[at] as Slot;
-    // 這個位置在之前的 attempt 已經跑完（resume 不會重跑它，來到這裡只可能是同一個 id 的再次呼叫）：不設屏障。
+    // 這個位置已經跑完，卻不是上面那顆 task（同一個呼叫 id 的再次呼叫）：不設屏障。
     if (slot.status === 'complete') return next();
 
     const safe = !serial && isConcurrencySafe(request.tool, request.toolCall.name, safeNames);
@@ -197,7 +219,8 @@ export function createToolBarrierMiddleware(
     const settle = (outcome: Outcome): void => {
       slot.status = outcome;
       slot.settled.resolve(outcome);
-      afterExit(owner.key, record);
+      if (outcome === 'interrupted') record.interrupted = true;
+      afterExit(key, record);
     };
 
     try {
@@ -221,6 +244,7 @@ export function createToolBarrierMiddleware(
 
     try {
       const result = await next();
+      if (ns !== undefined) record.done.set(ns, result);
       settle('complete');
       return result;
     } catch (error) {
