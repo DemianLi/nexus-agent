@@ -53,7 +53,6 @@ import {
   assertPrivateFile,
   PROTECTED_ENTRY_NAMES,
   PROTECTED_ENTRY_REASONS,
-  REMOVED_ENTRY_IDS,
 } from './plugin-config.js';
 import { DEFAULT_PERSISTENCE_WINDOW_MS } from '@nexus/core';
 
