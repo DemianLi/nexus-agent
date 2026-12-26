@@ -20,6 +20,8 @@
 
 import { formatOrigin } from './plugin.js';
 import { snapshotJsonValue } from './session-log.js';
+import { SESSION_LOG_FORMAT_VERSION } from './session-store.js';
+import type { StoredSessionHeader } from './session-store.js';
 import type { SessionEvent, SessionLog } from './session-log.js';
 import { isMirroredEvent } from './session-telemetry.js';
 import { isTurnCloser } from './turn-fold.js';
@@ -34,9 +36,17 @@ import type { NamedEntry } from './entries.js';
 /** 捕獲是跟著日誌走，還是只在被要求時讀。 */
 export type SessionTelemetryCapture = 'live' | 'on-demand';
 
+/**
+ * 這份日誌的 header 裡要當識別屬性送出去的兩格。**呼叫端建協調器時交進來，不在送的時候去問落盤**：遙測接得比落盤早，
+ * 落盤也可以整個關掉。值要跟有落盤時 header 寫的一樣。
+ */
+export type SessionTelemetryHeader = Pick<StoredSessionHeader, 'cwd' | 'parentSession'>;
+
 export interface SessionTelemetryCoordinatorOptions {
   /** 要鏡像的日誌。 */
   readonly log: SessionLog;
+  /** 這一份的 header 事實。省略或缺格就不送那個屬性。 */
+  readonly header?: SessionTelemetryHeader;
   /** 收記錄的後端。**這裡不擁有它**，除了關機時轉發 `shutdown()`。 */
   readonly sink: SessionTelemetrySink;
   /**
@@ -68,6 +78,7 @@ export interface SessionTelemetryCoordinatorOptions {
  */
 export class SessionTelemetryCoordinator {
   readonly #log: SessionLog;
+  readonly #header: SessionTelemetryHeader;
   readonly #sink: SessionTelemetrySink;
   readonly #rules: () => readonly NamedEntry<SessionTelemetryRedactRule>[];
   readonly #warn: (message: string) => void;
@@ -84,6 +95,7 @@ export class SessionTelemetryCoordinator {
 
   constructor(options: SessionTelemetryCoordinatorOptions) {
     this.#log = options.log;
+    this.#header = options.header ?? {};
     this.#sink = options.sink;
     this.#rules = options.rules ?? (() => []);
     this.#warn =
@@ -92,10 +104,8 @@ export class SessionTelemetryCoordinator {
         console.warn(message);
       });
     this.#capture = options.capture ?? 'live';
-    // 起點照 dsh `captureSession`（`coordinator.ts:150-155`）：分叉來的從繼承標記那一顆起——前綴是來源會話的，
-    // 標記是子會話自己的。dsh 對續接回來的會話另外從讀回的前綴之後起（`firstLiveSeq`）；這裡續接照舊從頭重送，
-    // 收端靠 `(session.id, event.seq)` 去重，所以續接一份分叉來的日誌是從標記起重送它自己的那一段。這是既有差異，
-    // 沒有登記過。
+    // 分叉來的從繼承標記那一顆起——前綴是來源會話的，標記是子會話自己的。續接回來的從這個起點重送一次：交付進度
+    // 不落盤，上一個行程可能還沒送完就結束，從頭重送不會漏，重複的由收端依 `(session.id, event.seq)` 去重。
     const start = this.#log.inheritedEventCount;
     this.#cursor = options.includeHistory === true || start === 0 ? -1 : start - 1;
     if (this.#capture === 'live') {
@@ -109,7 +119,7 @@ export class SessionTelemetryCoordinator {
   }
 
   /**
-   * 把游標之後的日誌後綴補送出去。live 在建構時自己叫一次；on-demand 的呼叫端自己叫。
+   * 把游標之後的日誌後綴補送出去，送到日誌尾。live 在建構時自己叫一次；on-demand 的呼叫端自己叫。
    *
    * **圍堵是逐筆的**：一筆被扣住不影響同一次補送裡的其他筆。
    */
@@ -165,6 +175,12 @@ export class SessionTelemetryCoordinator {
       severity: severityOf(event),
       attributes: {
         'session.id': this.#log.sessionId,
+        // 正在跑的這一版，不是舊檔上寫的那個：續接舊格式會把它搬進目前版本的檔。只供收端辨認，不進去重鍵。
+        'session.format_version': SESSION_LOG_FORMAT_VERSION,
+        ...(this.#header.cwd !== undefined && { 'session.cwd': this.#header.cwd }),
+        ...(this.#header.parentSession !== undefined && {
+          'session.parent_id': this.#header.parentSession,
+        }),
         'event.type': event.type,
         'event.seq': event.seq,
         // 分叉的切點：收端據此認出開頭那幾顆是繼承來的（dsh `identityOf`，`coordinator.ts:303`）。dsh 看 header 的

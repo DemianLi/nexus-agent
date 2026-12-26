@@ -290,7 +290,16 @@ describe('native loop 對照 LangGraph', () => {
  * 也不發中斷。LangGraph 下同一份組裝停在核准中斷（`tool-events.test.ts` 的「被核准閘門中斷的呼叫」）。
  */
 describe('native 下要核准的工具', () => {
-  it('本體呼叫 0 次，結果是拒絕，這一輪照常收完', async () => {
+  it.each([
+    ['有 checkpointer：這次 invoke 沒人可問', 'native', true, '這一次呼叫沒有人可以回答'],
+    ['沒有 checkpointer：管道就是 no-channel', 'native', false, '這一次呼叫沒有人可以回答'],
+    [
+      'langgraph 沒有 checkpointer：字不變',
+      'langgraph',
+      false,
+      '這次組裝沒有 checkpointer，核准之後接不回來',
+    ],
+  ] as const)('%s；本體呼叫 0 次，這一輪照常收完', async (_name, agentLoop, saver, why) => {
     let calls = 0;
     const dangerPlugin: PluginEntry = {
       plugin: {
@@ -319,9 +328,9 @@ describe('native 下要核准的工具', () => {
           { content: '收工。' },
         ],
       }),
-      checkpointer: new MemorySaver(),
+      ...(saver && { checkpointer: new MemorySaver() }),
       plugins: [humanChannelPlugin(), dangerPlugin],
-      agentLoop: 'native',
+      agentLoop,
     });
     try {
       const result = await built.agent.invoke(toAgentInvocation('跑。'), {
@@ -332,8 +341,8 @@ describe('native 下要核准的工具', () => {
       const reply = result.messages.find((message) => ToolMessage.isInstance(message));
       expect(reply).toMatchObject({ name: 'danger', status: 'error' });
       // 分得出「閘門算出 no-channel 而拒絕」與「閘門以為有人在、撞上 `interrupt()` 的 No checkpointer set」：兩者都是 0 次、error。
-      expect(String(reply?.content)).toContain(
-        '這次組裝沒有 checkpointer，核准之後接不回來，所以沒有執行',
+      expect(reply?.content).toBe(
+        `Error: 危險，但${why}，所以沒有執行。這不是有人拒絕了它——是沒有可用的核准管道。`,
       );
       expect(result.messages.at(-1)?.content).toBe('收工。');
     } finally {

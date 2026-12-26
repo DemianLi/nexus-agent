@@ -14,7 +14,9 @@ import { SESSION_TELEMETRY_SERVICE } from '@nexus/core';
 export const joinedSessions: string[] = [];
 
 /** 遙測收到的東西。每個測試開頭 {@link resetProbeSink}。 */
-export const probeSink: SessionTelemetryService & {
+export const probeSink: Omit<SessionTelemetryService, 'sharing'> & {
+  /** 測試可改：組裝接遙測的當下讀它。 */
+  sharing: SessionTelemetryService['sharing'];
   records: SessionTelemetryRecord[];
   shutdowns: number;
 } = {
@@ -34,6 +36,7 @@ export function resetProbeSink(): void {
   probeSink.records.length = 0;
   probeSink.shutdowns = 0;
   joinedSessions.length = 0;
+  probeSink.sharing = 'full';
 }
 
 const probe: NexusPlugin = {

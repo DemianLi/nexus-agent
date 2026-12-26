@@ -29,7 +29,8 @@ export type SessionTelemetrySeverity = 'info' | 'warn' | 'error';
 /**
  * 交給後端的一筆邏輯記錄——捕獲側對外的全部詞彙。
  *
- * `ledger` 一對一鏡像會話事件，收端靠 `(session.id, event.seq)` 去重。
+ * `ledger` 一對一鏡像會話事件，收端靠 `(session.id, event.seq)` 去重（`session.format_version` 不在鍵裡：升級後重送的舊事件
+ * `seq` 與內容不變，放進去會在收端多存一份）。
  * `ops` 是**在日誌裡沒有家**的運作訊號，它**刻意不帶 `event.seq` 這類識別**，這樣就
  * 不可能被誤當成 ledger 的一列。
  */
@@ -41,13 +42,13 @@ export interface SessionTelemetryRecord {
   /** 捕獲時就映好的告警等級，見 {@link SessionTelemetrySeverity}。 */
   readonly severity: SessionTelemetrySeverity;
   /**
-   * 識別屬性，**刻意最小**。ledger 帶 `session.id` / `event.type` / `event.seq`，分叉來的會話再帶
-   * `session.seed_length`（繼承的前綴有幾顆，[#1580](https://github.com/DemianLi/nexus-agent/issues/1580)）；
+   * 識別屬性，**刻意最小**。ledger 帶 `session.id` / `event.type` / `event.seq`，加上取自會話 header 的
+   * `session.format_version`（正在跑的日誌格式版本）、`session.cwd`（serve 或 CLI 啟動時的工作目錄，不是 `--workspace`）、
+   * `session.parent_id`（分叉的來源 thread id，或派子代理的主對話 id；其他會話沒有這個鍵）；分叉來的會話再帶
+   * `session.seed_length`（繼承的前綴有幾顆，[#1580](https://github.com/DemianLi/nexus-agent/issues/1580)）。
    * ops 帶 `telemetry.op` 與 `session.id`。**body 裡撈得到的東西一律不在這裡重複一份。**
    *
-   * dsh 另有 `session.format_version` / `session.cwd` / `session.parent_id`，取自 session header。
-   * 這三個今天不會出現——是缺，不是省略：nexus 有 header，但協調器只拿得到日誌（`SessionLog`），
-   * header 沒有接進來。所以收端今天只認得出「開頭幾顆是繼承來的」，認不出是從哪一份來的。
+   * `session.cwd` 是主機上的絕對路徑，不想送出去的部署用脫敏規則拿掉。
    */
   readonly attributes: Readonly<Record<string, string | number>>;
   /**
@@ -175,6 +176,7 @@ export function isMirroredEvent(event: SessionEvent): boolean {
     case 'request/system':
       return false;
     // 續接時實際載入的插件清單：本機的模組路徑與只能同機比的設定雜湊，不出這台機器。
+    // 啟動目錄（`session.cwd`）照送：它是收端分辨會話來自哪裡的識別，只有一格、脫敏規則拿得掉。
     case 'session/resumed':
       return false;
     default:

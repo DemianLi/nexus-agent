@@ -1328,12 +1328,15 @@ function foldApprovalChannel(options: FoldOptions): ApprovalChannel {
   if (options.awaitsAnswer === true && options.loop !== 'native' && !hasCheckpointer) {
     throw new Error('awaitsAnswer 給了 true，但 langgraph 沒有 checkpointer 就接不回中斷');
   }
-  return deriveApprovalChannel({
+  const channel = deriveApprovalChannel({
     ...(options.approvals?.enabled !== undefined && {
       approvalsEnabled: options.approvals.enabled,
     }),
     awaitsAnswer: options.awaitsAnswer ?? hasCheckpointer,
   });
+  return channel.kind === 'no-channel' && options.loop === 'native'
+    ? { kind: 'no-channel', reason: 'unanswerable-call' }
+    : channel;
 }
 
 /**
