@@ -395,10 +395,9 @@ function checkout(scratch: string, rev: string): string {
   ).scripts;
   if (scripts?.['build:lib'] !== undefined) {
     run('pnpm', ['run', 'build:lib'], { cwd: tree, env: installEnv() });
-    run('pnpm', ['--filter', './vendor/**', 'run', '--if-present', 'prepare'], {
-      cwd: tree,
-      env: installEnv(),
-    });
+    // 搬進 `harness/` 之前的 rev，vendor 在根目錄。
+    const vendor = ['--filter', './vendor/**', '--filter', './harness/vendor/**'];
+    run('pnpm', [...vendor, 'run', '--if-present', 'prepare'], { cwd: tree, env: installEnv() });
   }
   return tree;
 }
