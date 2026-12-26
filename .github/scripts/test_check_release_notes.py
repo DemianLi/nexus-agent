@@ -28,6 +28,10 @@ GOOD = CHANGES + KNOWN + FULL
 GUIDE = {'docs/upgrade-guide/v0.6.5/item/guide.md': 'x'}
 
 
+# 版號任何一段都不收的字。
+PUNCTUATION = (' ', '\u3000', '\n', '_', '+', '.', '*', '/', ':', ',', '|', '[', ']', '(', ')', '<', '>', '`', '\\', '"')
+
+
 def run(files: dict[str, str], version: str | None = 'v0.7.0', tags: set[str] = TAGS) -> list[str]:
     with tempfile.TemporaryDirectory() as tmp:
         write(Path(tmp), files)
@@ -56,9 +60,38 @@ class Files(Base):
         for version in (
             '0.7.0', 'v0.7', 'v0.7.0/../x', '', 'v00.7.0', 'v0.07.0', 'v0.7.00', 'v0x7.0', 'v0.7x0',
             'v0.7.0-', 'v0.7.0-rc_1', 'v0.7.0-rc+1', 'v0.7.0-rc.', 'v0.7.0-rc..1',
+            'v0.7.0-rc.1_2', 'v0.7.0-rc.1+2', 'v.7.0', 'v0..0', 'v0.7.', 'v067.0', 'v0.730', 'v0.7.0rc', 'vx.7.0', 'v1x.7.0', 'x0.7.0', 'v',
         ):
             with self.subTest(version=version):
                 self.assertReports(run({}, version), '版號格式不對')
+
+    def test_version_number_rejects_other_characters(self) -> None:
+        for bad in (*PUNCTUATION, '-', 'x', 'A'):
+            # 每一段各兩種：整段換成別的字、數字後面多一個字。
+            for version in (
+                f'v{bad}.0.0', f'v0.{bad}.0', f'v0.0.{bad}', f'v1{bad}.0.0', f'v0.1{bad}.0', f'v0.0.1{bad}',
+            ):
+                with self.subTest(version=version):
+                    self.assertReports(run({}, version), '版號格式不對')
+        for version in ('v00.0.0', 'v0.00.0', 'v0.0.00', 'v１.0.0', 'v0.１.0', 'v0.0.１'):
+            with self.subTest(version=version):
+                self.assertReports(run({}, version), '版號格式不對')
+
+    def test_version_prerelease_rejects_other_characters(self) -> None:
+        for bad in (*PUNCTUATION, '１'):
+            # 第一個識別字與第二個起的識別字各算。
+            for version in (f'v0.0.0-{bad}', f'v0.0.0-a{bad}', f'v0.0.0-a.{bad}', f'v0.0.0-a.b{bad}'):
+                with self.subTest(version=version):
+                    self.assertReports(run({}, version), '版號格式不對')
+
+    def test_good_version_arguments(self) -> None:
+        for version in (
+            'v0.0.0', 'v1.0.0', 'v10.20.30', 'v1020.3040.5060', 'v0.0.0-0', 'v0.0.0--', 'v0.0.0-RC-az',
+            'v0.0.0-a.RC-az.b.-.d.9',
+        ):
+            with self.subTest(version=version):
+                # 格式過了才會走到找檔。
+                self.assertReports(run({}, version), f'沒有 docs/release-notes/{version}.md')
 
     def test_other_files_in_directory(self) -> None:
         for name in ('README.md', '0.7.0.md', 'v0.7.0', 'v0.7.0.txt', 'v0.7.0.1.md', 'sub/v0.7.0.md'):
@@ -143,7 +176,7 @@ class Inline(Base):
         for content in (
             '一般文字，含標點：(#1, #2)！*斜體* a|b', '嵌入版 `<nexus-chat>` 多一個屬性', '示範 `[x](../a.md) http://x \\n`',
             '`a` `b`', '[有 字](https://example.com/a?b=1&c=%E5#段落)', '[a](https://example.com)[b](https://example.com)',
-            '驚嘆號！[a](https://example.com)',
+            '驚嘆號！[a](https://example.com)', '[a](https://example.com/a_b?q="x"&r=[1]|2,3+4)',
         ):
             with self.subTest(content=content):
                 self.allowed(content)
@@ -181,6 +214,26 @@ class Inline(Base):
             with self.subTest(content=content):
                 self.rejected(content, offending)
 
+    def test_link_brackets_and_parentheses(self) -> None:
+        for content in (
+            '[[a](https://example.com)', '[a(https://example.com)', '[a]](https://example.com)', '[a"(https://example.com)',
+            '[a (https://example.com)', '[a]https://example.com)', '[a]((https://example.com)', '[a] https://example.com)',
+            '[a]"https://example.com)', '[a]()',
+        ):
+            with self.subTest(content=content):
+                self.rejected(content, '[')
+
+    def test_link_scheme_is_exactly_https(self) -> None:
+        scheme = 'https://'
+        for index, char in enumerate(scheme):
+            # 每個字各改一次：拿掉、寫兩次、換成空白、換成別的字。
+            for new in ('', char * 2, ' ', 'a'):
+                url = f'{scheme[:index]}{new}{scheme[index + 1:]}example.com'
+                if url.startswith(scheme):  # 多一個 / 只是路徑的一部分
+                    continue
+                with self.subTest(url=url):
+                    self.rejected(f'[a]({url})', '[')
+
     def test_other_link_forms(self) -> None:
         for content, offending in (
             ('[](https://example.com)', '['), ('[ ](https://example.com)', '['), ('[  ](https://example.com)', '['), ('[a](https://)', '['),
@@ -190,7 +243,7 @@ class Inline(Base):
             ('[a](https://example.com/`)', '['), ('[a](https://example.com/<)', '['), ('[a](https://example.com/>)', '['),
             ('[a](https://example.com/()', '['), ('[a](https://example.com/\\)', '['), ('[a](https://example.com', '['),
             ('[`code`](https://example.com)', '['), ('[<b>](https://example.com)', '['), ('[a[b]](https://example.com)', '['),
-            ('[http://x](https://example.com)', '['), ('[指南][g]', '['), ('[g]: ../operations.md', '['), ('多一個 ]', ']'),
+            ('[http://x](https://example.com)', '['), ('[指南][g]', '['), ('[g]: ../operations.md', '['), ('多一個 ]', ']'), ('《a](https://example.com)', ']'),
         ):
             with self.subTest(content=content):
                 self.rejected(content, offending)
