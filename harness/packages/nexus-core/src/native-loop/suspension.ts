@@ -27,6 +27,7 @@ import { randomUUID } from 'node:crypto';
 import {
   HumanInputWithdrawn,
   WAIT_CLOCK,
+  WITHDRAWN,
   type HumanInput,
   type WaitClock,
 } from '../human-input.js';
@@ -260,11 +261,16 @@ export class RunSuspension {
           throw error;
         },
       );
+    const isWithdrawn = (): boolean => this.#withdrawn;
     const service: HumanInput & {
       readonly [WAIT_CLOCK]: WaitClock;
+      readonly [WITHDRAWN]: boolean;
       readonly [DELEGATE]: () => Delegation;
     } = {
       [WAIT_CLOCK]: clock,
+      get [WITHDRAWN]() {
+        return isWithdrawn();
+      },
       ask: (value) => {
         const refused = refusal();
         if (refused !== undefined) return Promise.reject(refused);
