@@ -740,6 +740,14 @@ export interface SessionEventMap {
    */
   'model/start': { readonly route?: ModelRoute };
   /**
+   * 這次呼叫第一段非空的文字或推理到了（[#3460](https://github.com/DemianLi/nexus-agent/issues/3460)）：這顆的 `time` 就是首字時刻。
+   * `modelCall` 指它的 `model/start`，一次呼叫最多一筆（寫入點見 `model-call-scope.ts` 的 `beginFirstToken`）。只帶工具呼叫的回覆、
+   * 非串流的呼叫與沒有這個事件的舊日誌都沒有它，讀的人當「沒記」，不是 0。
+   *
+   * 標 `ignorable`：它不進模型也不左右重建，舊 runtime 略過它是對的，所以不升格式版本。
+   */
+  'model/first-token': { readonly modelCall: number };
+  /**
    * 使用者替這條會話選了下一步起用的模型與推理強度（[#723](https://github.com/DemianLi/nexus-agent/issues/723)）。
    *
    * 照 dsh 的 `model/selection`（`packages/api/session-controller/src/agent.ts:333-336`，`5badb15`）：通過型錄驗證之後才寫，**記意圖**；
@@ -867,8 +875,8 @@ export interface SessionEventMap {
    * ## 對 dsh 的三處偏離
    *
    * - **沒有 `stream`**（逐字的時間紀錄）。dsh 重播用的是整則訊息；`stream` 只在串流中途斷線、要把
-   *   還在跑的那次接回來時用，而我們沒有中途重接（wire 拒收 `since`）。寫入點也看不到逐字片段：v3 的
-   *   逐字片段不走模型層的回呼，只有 pump 看得到（native 下模型的殼把串流事件餵給起訖紀錄器，累積的是半段回覆，不是逐字時間紀錄）。
+   *   還在跑的那次接回來時用，而我們沒有中途重接（wire 拒收 `since`）。模型殼看得到逐字片段，
+   *   但只記首字時刻（`model/first-token`），native 下另累積半段回覆；兩者都不是逐字時間紀錄。
    * - **`assistant/attempt` 只在串流中途失敗又整次重打時才有**（#520，見下一格）。其餘失敗、沒產出看得見內容的那一次，
    *   dsh 記下它的串流；我們沒有 `stream` 可記，那一次在日誌上是一對中間沒有 `assistant/message` 的 `model/start`／`model/end`。
    * - **沒有 `turn`，也沒有 `usage`**。`turn` 同 `tool/call`（由 `seq` 推）；`step` 的對應物是 `modelCall`（#1021，

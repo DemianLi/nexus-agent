@@ -36,8 +36,8 @@
  * （{@link ./request-snapshot.ts}）。所以起訖紀錄器一進來只開範圍（{@link openModelCall}），`model/start` 由下面三者中最先到的寫：
  *
  * 1. 請求快照的 callback：寫完快照接著寫，同一段同步程式裡、中間沒有 `await`，然後才排空、送出；
- * 2. 範圍內第一個要識別的寫入點（{@link currentModelCall}，今天只有用量記錄器）：回覆沒經過請求快照的 callback 就回來時
- *    （內層沒叫到模型、直接回了一則帶用量的回覆）；
+ * 2. 範圍內第一個要識別的寫入點（{@link currentModelCall}，給用量記錄器；或 {@link beginFirstToken} 交出的函式收到第一段字）：
+ *    請求快照的 callback 沒先寫的時候（例如內層沒叫到模型、直接回了一則帶用量的回覆）；
  * 3. 起訖紀錄器自己，`handler` 回來或拋出時還沒寫的話。
  *
  * 寫的那一刻（{@link ModelCallHandle.ensureStarted}）一次補齊範圍進來時沒辦法給的三樣：範圍裡的識別、這份日誌「最近開的那一次」、
@@ -92,6 +92,8 @@ interface CallScope {
   attempt: AttemptCell | undefined;
   /** 最近那次請求已吐出的回覆片段。`undefined` ＝ 殼沒有開過。 */
   partial: PartialCell | undefined;
+  /** 這次呼叫記過 `model/first-token` 了沒。 */
+  firstTokenNoted: boolean;
   /** 開範圍那一刻外層放的格子（最近的一格），寫 `model/start` 時沿它往外填。 */
   readonly probe: CallProbe | undefined;
   /** 寫 `model/start`，交回它的 `seq`。 */
@@ -167,6 +169,7 @@ export function openModelCall(log: SessionLog, writeStart: () => number): Opened
     modelCall: undefined,
     attempt: undefined,
     partial: undefined,
+    firstTokenNoted: false,
     probe: frames.getStore()?.probe,
     writeStart,
   };
@@ -274,6 +277,26 @@ export function beginPartialReply(): ((event: unknown) => void) | undefined {
         return;
       default:
     }
+  };
+}
+
+/**
+ * 模型殼在**開串流那一刻**呼叫，換來一個函式：把串流裡到達的每一段文字或推理餵進來。這次呼叫第一段**非空**的到達時寫
+ * `model/first-token`（標 `ignorable`），之後的不再寫，所以一次呼叫最多一筆。首字時刻就是那顆事件的 `time`。
+ * 非串流的呼叫沒有人餵，日誌上就沒有這一顆。兩個 agent loop 都記，跟只在 native 開的 {@link beginPartialReply} 分開。
+ *
+ * 範圍在這一刻抓住，理由同 {@link beginPartialReply}。
+ *
+ * @returns 餵片段的函式；不在起訖紀錄器的範圍裡（標題、摘要器產摘要、測試直接叫）是 `undefined`。
+ */
+export function beginFirstToken(): ((fragment: string) => void) | undefined {
+  const scope = frames.getStore()?.scope;
+  if (scope === undefined) return undefined;
+  return (fragment) => {
+    if (scope.firstTokenNoted || fragment === '') return;
+    const modelCall = ensureStarted(scope);
+    scope.log.append('model/first-token', { modelCall }, { ignorable: true });
+    scope.firstTokenNoted = true;
   };
 }
 

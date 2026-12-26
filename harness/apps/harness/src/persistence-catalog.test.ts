@@ -1,5 +1,5 @@
 /**
- * 目錄排版對照手寫的小型別圖與手寫的期望輸出。對真的 repo 的兩格在 `persistence-schema.test.ts`。
+ * 目錄排版對照手寫的小型別圖與手寫的期望輸出。對真的 repo 的三格在 `persistence-schema.test.ts`。
  */
 
 import { describe, expect, it } from 'vitest';
