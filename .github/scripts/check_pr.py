@@ -50,11 +50,15 @@ MAX_BODY_LINES = 40
 REQUEST_BASELINE_DIR = 'harness/apps/harness/src/fixtures/request-baseline/'
 REQUEST_BASELINE_DOCS = frozenset({'README.md'})
 REQUEST_BASELINE_HEADING = '## 基準檔變更'
-FENCE_RE = re.compile(r' {0,3}(`{3,}|~{3,})')
-HEADING_RE = re.compile(r' {0,3}##[ \t]+(.*?)[ \t]*$')
+# 反引號圍欄的 info string 不能含反引號，有的話那是行內程式碼。
+FENCE_RE = re.compile(r'(`{3,}(?!.*`)|~{3,})')
+# 分隔線（- - -、***）不是清單符號。
+LIST_MARKER_RE = re.compile(r'(?!([-*])(?:\s*\1){2,}\s*$)(?:[-*+]|\d{1,9}[.)])(?=\s|$)')
+HEADING_RE = re.compile(r' {0,3}##[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$')
 COMMENT_OR_CODE_RE = re.compile(r'<!--|(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)')
 REFS_RE = re.compile(r'Refs #[1-9]\d*(?![0-9A-Za-z_])')
 DOOR_RE = re.compile(r'\*\*Door:\*\* (?:%s)(?![\w-])' % '|'.join(DOORS), re.ASCII)
+DOOR_VALUE_RE = re.compile(r'(?<![\w-])(?:%s)(?![\w-])' % '|'.join(DOORS), re.ASCII)
 # GitHub 的自動關卡寫法。squash 之後內文是 commit 訊息，那裡不認 markdown，所以程式碼區塊與註解裡的也算。
 CLOSING_RE = re.compile(
     r'\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\b(?:[ \t]*:[ \t]*|[ \t]+)'
@@ -72,7 +76,14 @@ def fail(message: str, hint: str = '') -> None:
     errors.append(message if not hint else f'{message}\n{hint}')
 
 
+def check_closing(text: str, where: str) -> None:
+    closing = [match.group() for match in CLOSING_RE.finditer(text)]
+    if closing:
+        fail(f'PR {where}有會讓 GitHub 自動關卡的寫法：{"、".join(closing)}', '改用 Refs #N；要舉例就別接數字。')
+
+
 def check_title(title: str) -> None:
+    check_closing(title, '標題')
     match = TITLE_RE.match(title)
     if not match:
         fail(
@@ -99,55 +110,70 @@ def check_personal_paths(body: str) -> None:
         fail(violation, '規則與佔位名清單見 .github/scripts/check_personal_paths.py，用 /Users/<名字>/ 這類佔位名。')
 
 
-def code_lines(lines: list[str]) -> list[bool]:
-    fence = ''
-    flags = []
-    for line in lines:
-        mark = FENCE_RE.match(line)
-        if not fence:
-            flags.append(bool(mark))
-            if mark:
-                fence = mark.group(1)
-        else:
-            flags.append(True)
-            if mark and mark.group(1).startswith(fence) and not line[mark.end():].strip():
-                fence = ''
-    return flags
-
-
-def visible_lines(lines: list[str]) -> list[str]:
-    """拿掉 HTML 註解後每一行剩下的字；程式碼區塊與行內程式碼裡的 `<!--` 不算註解開頭。"""
-    visible = []
-    in_comment = False
-    for line, code in zip(lines, code_lines(lines)):
-        if code and not in_comment:
-            visible.append(line)
-            continue
-        kept, at = '', 0
-        while at < len(line):
-            if in_comment:
-                close = line.find('-->', at)
-                if close < 0:
-                    break
-                in_comment, at = False, close + 3
-                continue
-            found = COMMENT_OR_CODE_RE.search(line, at)
-            if not found:
-                kept += line[at:]
+def without_comments(line: str, in_comment: bool) -> tuple[str, bool]:
+    """回傳這一行拿掉 HTML 註解後剩下的字，以及行尾還在不在註解裡；行內程式碼裡的 `<!--` 不算開頭。"""
+    kept, at = '', 0
+    while at < len(line):
+        if in_comment:
+            close = line.find('-->', at)
+            if close < 0:
                 break
-            if found.group() == '<!--':
-                kept += line[at:found.start()]
-                in_comment, at = True, found.start() + 2
-            else:
-                kept += line[at:found.end()]
-                at = found.end()
-        visible.append(kept)
-    return visible
+            in_comment, at = False, close + 3
+            continue
+        found = COMMENT_OR_CODE_RE.search(line, at)
+        if not found:
+            kept += line[at:]
+            break
+        if found.group() == '<!--':
+            kept += line[at:found.start()]
+            in_comment, at = True, found.start() + 2
+        else:
+            kept += line[at:found.end()]
+            at = found.end()
+    return kept, in_comment
+
+
+def scan(lines: list[str]) -> list[tuple[bool, str]]:
+    """每一行是不是程式碼區塊（含圍欄那兩行），以及拿掉註解後剩下的字。
+
+    圍欄與清單的縮排照 CommonMark。註解裡的圍欄不算開頭，程式碼區塊裡的 `<!--` 不算註解。
+    """
+    fence, in_comment, items, result = '', False, [0], []
+    for raw in lines:
+        line = raw.expandtabs(4)
+        text = line.lstrip()
+        column = len(line) - len(text)
+        if fence and (not text or column >= items[-1]):
+            result.append((True, raw))
+            if column < items[-1] + 4 and text.startswith(fence) and not text.strip(fence[0] + ' '):
+                fence = ''
+            continue
+        # 走到這裡還開著圍欄，代表裝它的清單項結束了，圍欄跟著結束。
+        fence = ''
+        if not in_comment and text:
+            while column < items[-1]:
+                items.pop()
+            while column < items[-1] + 4 and (marker := LIST_MARKER_RE.match(text)):
+                rest = text[marker.end():].lstrip()
+                space = len(text) - marker.end() - len(rest)
+                items.append(column + marker.end() + (space if rest and space < 5 else 1))
+                column, text = column + marker.end() + space, rest
+            if column < items[-1] + 4 and (mark := FENCE_RE.match(text)):
+                fence = mark.group(1)
+                result.append((True, raw))
+                continue
+        visible, in_comment = without_comments(raw, in_comment)
+        result.append((False, visible))
+    return result
+
+
+def code_lines(lines: list[str]) -> list[bool]:
+    return [code for code, _ in scan(lines)]
 
 
 def headings(lines: list[str]) -> list[tuple[int, str]]:
     found = []
-    for i, (line, code) in enumerate(zip(visible_lines(lines), code_lines(lines))):
+    for i, (code, line) in enumerate(scan(lines)):
         match = None if code else HEADING_RE.match(line)
         if match:
             found.append((i, match.group(1)))
@@ -171,24 +197,33 @@ def check_sections(lines: list[str]) -> None:
     if any(a >= b for a, b in zip(positions, positions[1:])):
         fail('PR 內文的段落順序不對或重複', f'照這個順序、各至多一次：{order}')
 
-    visible = visible_lines(lines)
+    scanned = scan(lines)
     ends = [i for i, _ in found[1:]] + [len(lines)]
     for (start, name), end in zip(found, ends):
-        content = visible[start + 1:end]
-        if not any(line.strip() for line in content):
-            fail(f'## {name} 一節是空的', '沒內容就整段刪掉；只有 <!-- --> 註解也算空。')
-        elif name == 'Blast Radius' and not any(
-            DOOR_RE.match(line)
-            for line, code in zip(content, code_lines(lines)[start + 1:end])
-            if not code
-        ):
-            fail('## Blast Radius 一節沒有 Door 那一行', f'頂格寫 {" 或 ".join(f"**Door:** {door}" for door in DOORS)}。')
+        content = scanned[start + 1:end]
+        if all(is_signature(line) for _, line in content):
+            fail(f'## {name} 一節是空的', '沒內容就整段刪掉；只有 <!-- --> 註解或產生者署名也算空。')
+        elif name == 'Blast Radius':
+            check_door([line for code, line in content if not code])
+
+
+def check_door(prose: list[str]) -> None:
+    doors = [line for line in prose if DOOR_RE.match(line)]
+    if not doors:
+        fail('## Blast Radius 一節沒有 Door 那一行', f'頂格寫 {" 或 ".join(f"**Door:** {door}" for door in DOORS)}。')
+    elif len({value for line in doors for value in DOOR_VALUE_RE.findall(line)}) > 1:
+        fail('## Blast Radius 一節的 Door 寫了不只一個值', f'{" 與 ".join(DOORS)} 只留一個。')
+
+
+def is_signature(line: str) -> bool:
+    """空行、分隔線與產生者署名：不算段落內容，在內文結尾時也不算行數。"""
+    return bool(SIGNATURE_RE.fullmatch(line.rstrip()))
 
 
 def counted_lines(lines: list[str]) -> int:
     """行數上限算的行：不含結尾的產生者署名與基準檔變更一節。"""
     end = len(lines)
-    while end and SIGNATURE_RE.fullmatch(lines[end - 1]):
+    while end and is_signature(lines[end - 1]):
         end -= 1
     lines = lines[:end]
     baseline = REQUEST_BASELINE_HEADING.removeprefix('## ')
@@ -208,9 +243,7 @@ def check_body(body: str, base: str) -> None:
     lines = body.splitlines()
     if base != 'main' and not (lines and REFS_RE.match(lines[0])):
         fail('PR 內文第一行要是 Refs #N（卡號）')
-    closing = [match.group() for match in CLOSING_RE.finditer(body)]
-    if closing:
-        fail(f'PR 內文有會讓 GitHub 自動關卡的寫法：{"、".join(closing)}', '改用 Refs #N；要舉例就別接數字。')
+    check_closing(body, '內文')
     check_sections(lines)
     total = counted_lines(lines)
     if total > MAX_BODY_LINES and not (base != 'main' and is_dsh_cleanup(base)):
@@ -220,8 +253,10 @@ def check_body(body: str, base: str) -> None:
 def section(body: str, heading: str) -> str | None:
     lines = body.splitlines()
     prose = [not code for code in code_lines(lines)]
+    name = heading.removeprefix('## ')
     for start, line in enumerate(lines):
-        if prose[start] and line.strip() == heading:
+        match = HEADING_RE.match(line) if prose[start] else None
+        if match and match.group(1) == name:
             end = next((i for i in range(start + 1, len(lines)) if prose[i] and re.match(r'#{1,2} ', lines[i])), len(lines))
             return '\n'.join(lines[start + 1:end])
     return None
@@ -261,17 +296,19 @@ def rules_text() -> str:
     return f"""標題：<type>: <描述>
   type：{'、'.join(TYPES)}
   描述 {MIN_LEN} 到 {MAX_LEN} 字，至少一個中文字，整句不能只是「更新」「調整」這類填充詞。
+  不能有 closes、fixes、resolves 接卡號這類會自動關卡的寫法。
 
-內文的二級標題只收下面這些，照順序、各至多一次，段落不留空（只有 <!-- --> 註解也算空）：
+內文的二級標題只收下面這些，照順序、各至多一次，段落不留空（只有 <!-- --> 註解或產生者署名也算空）：
 {sections}
   {REQUEST_BASELINE_HEADING}（只能接在最後）
 
   - 進 develop 的 PR 第一行是 Refs #N；發版 PR（進 main）不要求。
   - 不能有 closes、fixes、resolves 接卡號這類會自動關卡的寫法，程式碼區塊裡的也算。
-  - Blast Radius 頂格寫一行 {' 或 '.join(f'**Door:** {door}' for door in DOORS)}。
+  - Blast Radius 頂格寫一行 {' 或 '.join(f'**Door:** {door}' for door in DOORS)}，兩個值只能寫一個。
   - {MAX_BODY_LINES} 行以內，不算基準檔變更一節與結尾的產生者署名；清外部對照的 PR 不查行數。
   - 動到 {REQUEST_BASELINE_DIR} 底下的檔（{'、'.join(sorted(REQUEST_BASELINE_DOCS))} 除外）時，
-    要有 {REQUEST_BASELINE_HEADING} 一節，逐一用反引號寫出動到的檔（那個目錄底下的相對路徑）。發版 PR 不查。
+    要有 {REQUEST_BASELINE_HEADING} 一節，逐一用反引號寫出動到的檔（那個目錄底下的相對路徑）。
+    刪掉或搬出那個目錄也算動到，用原本的名字點名。發版 PR 不查。
   - 不寫個人絕對路徑（見 check_personal_paths.py）。
 
 {'、'.join(BOT_ACTORS)} 開的 PR 不查標題與內文格式，個人路徑與基準檔點名照查。"""
