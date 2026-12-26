@@ -2854,21 +2854,18 @@ async function startServer(
       await probe.dispose();
     }
   };
+  const mcpReportOptions = (from: NonNullable<typeof front>) => ({
+    token: from.supervisor.hostToken,
+    hostSocket: join(resolveHarnessHome(env), SUPERVISOR_RUN_DIR, HOST_SOCKET_FILE),
+    warn,
+    probe: reportMcp,
+  });
   const mcpHostReport =
     front === undefined
       ? undefined
       : startupSetting(plugins, processModelPlugin).composition
-        ? startCompositionMcpReport({
-            ask: (name, signal) => front.supervisor.mcpProbe(name, signal),
-            warn,
-            probe: reportMcp,
-          })
-        : startMcpHostReport({
-            token: front.supervisor.hostToken,
-            hostSocket: join(resolveHarnessHome(env), SUPERVISOR_RUN_DIR, HOST_SOCKET_FILE),
-            warn,
-            probe: reportMcp,
-          });
+        ? startCompositionMcpReport(mcpReportOptions(front))
+        : startMcpHostReport(mcpReportOptions(front));
 
   // 記憶體量具：放在所有起動披露之後，讓第一行讀數是 serve 全部起來之後的樣子。關著（預設）就一個字都不印、不建計時器。
   const pressureShape = pressureServeShape(
