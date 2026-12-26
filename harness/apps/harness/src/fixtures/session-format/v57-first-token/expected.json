@@ -1,0 +1,83 @@
+{
+  "writer": {
+    "rev": "59c021e3cc00a5c114c8d896789d8747225b995b",
+    "commit": "59c021e3cc00a5c114c8d896789d8747225b995b",
+    "formatVersion": 57,
+    "released": true
+  },
+  "computedByToday": {
+    "head": "8315bcf5903d0bedd919ab2faf9cbbe9a77de147",
+    "dirty": false
+  },
+  "sessions": {
+    "cli": {
+      "headerVersion": 57,
+      "eventCount": 23,
+      "types": [
+        "approval/policy",
+        "turn/start",
+        "session/title",
+        "user/message",
+        "request/system",
+        "request/header",
+        "model/start",
+        "assistant/message",
+        "model/end",
+        "context/measure",
+        "tool/call",
+        "tool/result",
+        "model/start",
+        "assistant/message",
+        "model/end",
+        "context/measure",
+        "tool/call",
+        "tool/result",
+        "model/start",
+        "assistant/message",
+        "model/end",
+        "context/measure",
+        "turn/end"
+      ],
+      "replay": {
+        "computedBy": "59c021e3cc00a5c114c8d896789d8747225b995b",
+        "kind": "replayed",
+        "roles": [
+          "human",
+          "human",
+          "ai",
+          "tool",
+          "ai",
+          "tool",
+          "ai"
+        ]
+      }
+    },
+    "first-token": {
+      "headerVersion": 57,
+      "eventCount": 12,
+      "types": [
+        "inbox/spliced",
+        "turn/start",
+        "inbox/spliced",
+        "session/title",
+        "request/system",
+        "request/header",
+        "model/start",
+        "model/first-token",
+        "assistant/message",
+        "model/end",
+        "context/measure",
+        "turn/end"
+      ],
+      "replay": {
+        "computedBy": "59c021e3cc00a5c114c8d896789d8747225b995b",
+        "kind": "replayed",
+        "roles": [
+          "human",
+          "ai"
+        ]
+      }
+    }
+  },
+  "triggers": []
+}

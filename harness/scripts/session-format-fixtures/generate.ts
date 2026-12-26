@@ -41,7 +41,8 @@
  *
  * 不在 typecheck 與 lint 的範圍內（`in-tree/` 那幾支是對各 tag 的型別寫的，在今天的樹裡編不過）。
  *
- * 用法：`pnpm exec tsx harness/scripts/session-format-fixtures/generate.ts [目標名…]`（省略即全部）。
+ * 用法：`node_modules/.bin/tsx harness/scripts/session-format-fixtures/generate.ts [目標名…]`（省略即全部）。不經 `pnpm exec`：
+ * 它會讓各 rev 的安裝用今天的 pnpm，跟那一版 `packageManager` 寫的不同，鎖定檔對不上。跑之前今天的樹要先 `pnpm run build:lib`。
  *
  * @module
  */
