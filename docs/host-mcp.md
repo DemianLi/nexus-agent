@@ -173,7 +173,11 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 `connection.rs` 照 TS `connection.ts`，三步都過才算連上一代：握手、`tools/list` 分頁走完、查指引上限。
 
 - HTTP 的 transport 是 rmcp 的 Streamable HTTP，客戶端由呼叫方傳入，要用 `tls::http_client` 建，TLS 與代理才會照下面〈TLS 與代理〉。設定的 header 每個請求都帶。
-- rmcp 自己的重試全關（SSE 重連、session 過期重建），重連只交給監督者，同 TS 的 `maxRetries: 0`。
+- rmcp 的重試設定是關的（SSE 用 `NeverRetry`、session 過期不重建），掉線重連交給監督者。SSE 續傳是例外：串流出錯而 server 給過 event id，或串流收尾而 server 給過 `retry:`，rmcp 不看那個設定，用 `GET` 帶 `Last-Event-ID` 接回去。`connection.rs` 給每條串流各自的上限：
+  - 最多接 10 次（`MAX_RESUMES`），第一次立刻接，之後每次至少隔 1 秒（`RESUME_INTERVAL`）；server 給的 `retry:` 較長就照它。
+  - 到上限那次呼叫回 `<label>: response stream closed before its final response`，`tools/call` 不重送。
+  - 舊協定有 session 時另開的那條串流（沒有對應請求）一樣，最多重開 10 次，之後這一代不再開；呼叫不受影響，server 從這條串流送的訊息收不到。
+  - TS（`maxRetries: 0`）完全不續傳，這裡接：server 用 `retry:` 要客戶端輪詢（SEP-1699）的工具照常拿得到結果，輪詢超過 10 次的拿不到。
 - 協定版本自動協商：先試新協定（`server/discover`），對方是舊協定就退回 `initialize`。握手報的身分同 TS（`@nexus/plugin-mcp`），
   不宣告任何 client 能力；新協定、而且開了 `elicitation` 時，`tools/call` 要在 `_meta` 帶反問能力，值由 `call_meta` 給（同 TS `tool-call.ts` 的 `inBand`）。
 - `tools/list` 同一個 cursor 再出現就停，沒有名字的工具略過。指引去掉結尾空白、全空白當沒有，加上 `### MCP server: <name>` 標頭之後超過 `maxInstructionBytes` 就連不上。
