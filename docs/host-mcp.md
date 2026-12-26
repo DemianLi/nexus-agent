@@ -173,6 +173,7 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 `connection.rs` 照 TS `connection.ts`，三步都過才算連上一代：握手、`tools/list` 分頁走完、查指引上限。
 
 - HTTP 的 transport 是 rmcp 的 Streamable HTTP，客戶端由呼叫方傳入，要用 `tls::http_client` 建，TLS 與代理才會照下面〈TLS 與代理〉。設定的 header 每個請求都帶。
+- `tls::http_client` 建的客戶端不留閒置連線：server 收掉閒置連線時，剛好送在上面的 `tools/call` 會失敗，而呼叫可能有副作用，失敗後不重送。代價是每次請求都重新建 TCP 連線，https 還要重做 TLS 握手，走代理時 CONNECT 隧道也要重建。有 session 的舊協定 server 開多台時，前面的分流要黏著（同一個 session 或來源固定到同一台）：沒設的話，帶著 session id 的請求會落到不認得它的那一台、回 404，宿主判掉線重連，工具呼叫失敗，或那條對話沒有這一台的工具。
 - rmcp 自己的重試全關（SSE 重連、session 過期重建），重連只交給監督者，同 TS 的 `maxRetries: 0`。
 - 協定版本自動協商：先試新協定（`server/discover`），對方是舊協定就退回 `initialize`。握手報的身分同 TS（`@nexus/plugin-mcp`），
   不宣告任何 client 能力；新協定、而且開了 `elicitation` 時，`tools/call` 要在 `_meta` 帶反問能力，值由 `call_meta` 給（同 TS `tool-call.ts` 的 `inBand`）。
