@@ -10,7 +10,7 @@
  * | 投影 key | view | 折自 root 日誌的 |
  * | --- | --- | --- |
  * | {@link USAGE_LEDGER_PROJECTION} | {@link WireTokenUsage} | 每一顆 `model/usage` |
- * | {@link STATS_LEDGER_PROJECTION} | {@link WireSessionStats} | 輪、模型呼叫、工具呼叫的起訖 |
+ * | {@link STATS_LEDGER_PROJECTION} | {@link WireSessionStats} | 輪、模型呼叫、工具呼叫的起訖，與每次呼叫的首字時刻、用量 |
  *
  * 折疊本身是 `@nexus/core` 的兩個單元（`token-usage.ts`、`session-stats.ts`），由宿主註冊
  * （`harness/apps/harness/src/session-totals-host.ts`），不在出貨清單上、關不掉。
@@ -51,7 +51,7 @@ export const USAGE_LEDGER_VERSION = 3;
 /** `session-stats` 投影的 key。與 `@nexus/core` 的 `sessionStatsUnit.key` 相同（測試釘住）。 */
 export const STATS_LEDGER_PROJECTION = 'session-stats';
 /** `session-stats` 投影的 `stateVersion`。 */
-export const STATS_LEDGER_VERSION = 1;
+export const STATS_LEDGER_VERSION = 2;
 
 /** `token-usage` 投影的 view（{@link tokenUsageOf} 讀出來的樣子）。 */
 export interface WireTokenUsage {
@@ -87,10 +87,24 @@ export interface WireSessionStats {
   readonly llmMs: number;
   /** 工具呼叫的牆鐘總和，ms。核准的等待不算。 */
   readonly toolMs: number;
+  /** 首字延遲總和，ms。以下四格**缺席是「沒記」，不是 0**：舊日誌、非串流的呼叫、只叫工具的回覆都沒有首字。 */
+  readonly ttftMs?: number;
+  /** 算進 `ttftMs` 的呼叫數，與它同在同缺。平均首字延遲＝兩者相除。 */
+  readonly ttftSteps?: number;
+  /** 首字之後到呼叫結束的總和，ms。只算有首字、有用量、正常回來的呼叫。 */
+  readonly decodeMs?: number;
+  /** 算進 `decodeMs` 的那些呼叫的輸出 token 總和，與它同在同缺。 */
+  readonly decodeTokens?: number;
 }
 
 const isCount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
+/** 同在同缺的一對選填格：都缺是 `undefined`；都是非負整數交回兩個值；其餘（只有一格、形狀不對）是 `null`。 */
+function optionalPair(a: unknown, b: unknown): readonly [number, number] | null | undefined {
+  if (a === undefined && b === undefined) return undefined;
+  return isCount(a) && isCount(b) ? [a, b] : null;
+}
 
 function gatedView(
   projections: Readonly<Record<string, WireProjection>>,
@@ -151,8 +165,34 @@ export function sessionStatsOf(
 ): WireSessionStats | null {
   const view = gatedView(projections, STATS_LEDGER_PROJECTION, STATS_LEDGER_VERSION);
   if (typeof view !== 'object' || view === null) return null;
-  const { turns, steps, llmMs, toolMs } = view as Record<string, unknown>;
+  const { turns, steps, llmMs, toolMs, ttftMs, ttftSteps, decodeMs, decodeTokens } = view as Record<
+    string,
+    unknown
+  >;
   if (!isCount(turns) || !isCount(steps) || !isCount(llmMs) || !isCount(toolMs)) return null;
+  const ttft = optionalPair(ttftMs, ttftSteps);
+  const decode = optionalPair(decodeMs, decodeTokens);
+  if (ttft === null || decode === null) return null;
   if (turns === 0 && steps === 0 && llmMs === 0 && toolMs === 0) return null;
-  return { turns, steps, llmMs, toolMs };
+  return {
+    turns,
+    steps,
+    llmMs,
+    toolMs,
+    ...(ttft === undefined ? {} : { ttftMs: ttft[0], ttftSteps: ttft[1] }),
+    ...(decode === undefined ? {} : { decodeMs: decode[0], decodeTokens: decode[1] }),
+  };
+}
+
+/**
+ * 輸出速度，token／秒：`decodeTokens ÷ decodeMs`。
+ *
+ * @returns 沒記、或解碼時間是 0 是 `undefined`。
+ */
+export function outputTokensPerSecondOf({
+  decodeMs,
+  decodeTokens,
+}: WireSessionStats): number | undefined {
+  if (decodeMs === undefined || decodeTokens === undefined || decodeMs === 0) return undefined;
+  return (decodeTokens * 1000) / decodeMs;
 }

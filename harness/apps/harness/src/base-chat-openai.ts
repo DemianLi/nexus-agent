@@ -73,7 +73,13 @@ import { getEnvironmentVariable } from '@langchain/core/utils/env';
 import { convertToOpenAITool, isLangChainTool } from '@langchain/core/utils/function_calling';
 import { APIConnectionTimeoutError, APIUserAbortError, OpenAI } from 'openai';
 import type { ClientOptions } from 'openai';
-import { beginPartialReply, imageBudgetOf, LLM_STREAM_CONFIG_KEY, routeOfModel } from '@nexus/core';
+import {
+  beginFirstToken,
+  beginPartialReply,
+  imageBudgetOf,
+  LLM_STREAM_CONFIG_KEY,
+  routeOfModel,
+} from '@nexus/core';
 import type { ModelStreamAround } from '@nexus/core';
 import type { ModelDescription, ModelPort, ModelRequest, ModelStreamChunk } from '@nexus/model';
 
@@ -495,16 +501,17 @@ export class BaseChatOpenAI
    * 之後的事件可能在別的脈絡被拉；餵進去的事件，失敗時起訖紀錄器靠它記作廢的半段。所以這裡不是 generator 函式本身，
    * generator 函式是裡面那一層：呼叫這個方法的當下就跑 `beginPartialReply()`。
    *
-   * **只在 native 餵**：native 的 `model-node.ts` 放了 `llm/stream` 的環繞函式，`langgraph` 沒有。`langgraph` 下作廢的半段由 pump 在失敗收尾之後寫，
+   * 首字時刻（`beginFirstToken`）兩個 loop 都餵。**半段回覆只在 native 餵**：native 的 `model-node.ts` 放了 `llm/stream` 的環繞函式，`langgraph` 沒有。`langgraph` 下作廢的半段由 pump 在失敗收尾之後寫，
    * 寫不進去吞錯（`thread-pump.ts` 的 `#discardOpenReply`）；這裡也餵的話，`langgraph` 的位置與失敗行為都會變。
    */
   #events(messages: BaseMessage[], options: CallOptions): AsyncGenerator<ChatModelStreamEvent> {
     const feed = isNativeStream(options) ? beginPartialReply() : undefined;
-    return this.#feeding(feed, messages, options);
+    return this.#feeding(feed, beginFirstToken(), messages, options);
   }
 
   async *#feeding(
     feed: ((event: unknown) => void) | undefined,
+    noteFirstToken: ((fragment: string) => void) | undefined,
     messages: BaseMessage[],
     options: CallOptions,
   ): AsyncGenerator<ChatModelStreamEvent> {
@@ -516,6 +523,10 @@ export class BaseChatOpenAI
       abortable(streamIterable, options.signal),
       { streamUsage: this.streamUsage, provider: 'openai' },
     )) {
+      if (event.event === 'content-block-delta') {
+        if (event.delta.type === 'text-delta') noteFirstToken?.(event.delta.text);
+        if (event.delta.type === 'reasoning-delta') noteFirstToken?.(event.delta.reasoning);
+      }
       feed?.(event);
       yield event;
     }

@@ -4014,6 +4014,72 @@
       }
     },
     {
+      "key": "event:model/first-token",
+      "kind": "event",
+      "event": "model/first-token",
+      "surface": false,
+      "digest": "5fb5500235067a89aa14b394e4c08c8894b839a7e8e359c964edbf9ef920185e",
+      "schema": {
+        "root": 0,
+        "nodes": [
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "data",
+                "type": 1,
+                "optional": false
+              },
+              {
+                "name": "ignorable",
+                "type": 3,
+                "optional": true
+              },
+              {
+                "name": "seq",
+                "type": 2,
+                "optional": false
+              },
+              {
+                "name": "time",
+                "type": 2,
+                "optional": false
+              },
+              {
+                "name": "type",
+                "type": 4,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "modelCall",
+                "type": 2,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "primitive",
+            "type": "number"
+          },
+          {
+            "kind": "literal",
+            "value": true
+          },
+          {
+            "kind": "literal",
+            "value": "model/first-token"
+          }
+        ]
+      }
+    },
+    {
       "key": "event:model/selection",
       "kind": "event",
       "event": "model/selection",
@@ -8278,6 +8344,13 @@
       "sources": []
     },
     {
+      "digest": "340bdca9e0adbc63cf72a57d082b9d212e572a4589e00c2194563a5685cf2438",
+      "names": [],
+      "sources": [
+        "harness/packages/nexus-core/src/session-log.ts"
+      ]
+    },
+    {
       "digest": "344eaf7b5fd3da3c9833b74a69dd791eb088d03d561ff5fcdcea9d548d81472b",
       "names": [],
       "sources": []
@@ -8674,6 +8747,13 @@
       "sources": []
     },
     {
+      "digest": "5fb5500235067a89aa14b394e4c08c8894b839a7e8e359c964edbf9ef920185e",
+      "names": [],
+      "sources": [
+        "harness/packages/nexus-core/src/session-log.ts"
+      ]
+    },
+    {
       "digest": "5fd5d9dfba6c8f30f7dd2b1ec76b3cbd9af1261c53c7627df9b9946564fab774",
       "names": [],
       "sources": []
@@ -8942,6 +9022,11 @@
       "sources": [
         "harness/packages/nexus-core/src/session-log.ts"
       ]
+    },
+    {
+      "digest": "7e38bdd9ce89829425f594c558d981627a906798a7217145c046c2ef3a88b49e",
+      "names": [],
+      "sources": []
     },
     {
       "digest": "7f50d2459a7e80f4819106fd98288e70d8dacbb47b3056e60ec5a045b24d753f",

@@ -17,6 +17,7 @@
     "permission/preset",
     "model/usage",
     "model/start",
+    "model/first-token",
     "model/selection",
     "model/end",
     "request/header",
