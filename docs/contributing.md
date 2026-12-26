@@ -34,7 +34,7 @@ type：`feat` `fix` `refactor` `perf` `test` `docs` `ci` `chore`，`develop → 
   6. `## Verification`：實際跑過的改前與改後結果。
 - **整份 40 行以內**。判斷表、突變表、長輸出放 PR 留言，內文放連結。gate 要讀內文的兩種例外照樣留在內文，不算進 40 行：`## 基準檔變更`（接在 `## Verification` 後面）與清 dsh 對照的證據列。
 - **舊格式**：#4473 的 PR 合併之前開的 PR，內文段名照舊有效，不為格式重寫，也不因格式判 `FAIL`；之後開的一律用六段。用開 PR 的時間認，不用段名認。
-- 開 PR 與每次推更新之前，對 diff 找出變更敘事的註解並刪掉（見〈註解〉），刪掉的列進內文。
+- 開 PR 與每次推更新之前，對 diff 找出變更敘事的註解並刪掉（見〈註解〉），刪掉的列在 PR 的一則留言、內文連過去。
 - **不寫個人絕對路徑**：進版控的檔與 PR 內文不寫 `/Users/<名字>/`、`/home/<名字>/`、`/private/tmp/claude-<數字>/`、真的 `/var/folders/…` 暫存根；範例用佔位名。gate 檢查（[`.github/scripts/check_personal_paths.py`](../.github/scripts/check_personal_paths.py)，佔位名清單只在那支裡）。只擋路徑，不擋 `darwin-arm64` 這類平台名。
 - **請求基準檔**：動到 `harness/apps/harness/src/fixtures/request-baseline/` 底下的檔（`README.md` 除外）時，內文要有 `## 基準檔變更` 一節，逐一用反引號寫出動到的檔（那個目錄底下的相對路徑，例如 `` `_tools.json` ``）與為什麼變，基準檔才不會悄悄跟著改。刪掉或搬出這個目錄也算動到，用原本的名字點名；程式碼區塊裡的 `#` 開頭行不算標題。gate 查每個動到的檔都在這一節點名（[`.github/scripts/check_pr.py`](../.github/scripts/check_pr.py)），不查原因；develop → main 不查。
 - **develop → main**：內文要有 `## 變更內容` 與 `## 驗證方式`（gate 檢查）；驗證方式同樣只寫實際跑過的。

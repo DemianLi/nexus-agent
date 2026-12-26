@@ -2,7 +2,7 @@
  * **`langgraph` 下 `assistant/attempt` 由 pump 寫在失敗收尾之後**：重試那一輪的 root 日誌逐位元組對夾具，只正規化 `time`、
  * 退避毫秒與隨機 UUID（見 `normalizedJsonl`）。
  *
- * 重錄：`UPDATE_ATTEMPT_FIXTURES=1`，並在 PR 內文逐條說明 diff。
+ * 重錄：`UPDATE_ATTEMPT_FIXTURES=1`，並在 PR 的一則留言逐條說明 diff、內文連過去。
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';

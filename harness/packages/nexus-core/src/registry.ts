@@ -1739,7 +1739,7 @@ export function createRegistry(options: CreateRegistryOptions = {}): InternalPlu
     },
     bind(sessions) {
       boundSessions.add(sessions);
-      // 子日誌出生的那一刻寫目錄。`observe` 先掃一遍已經在的：root 與這次綁上來之前就開的，都不在登記表上。
+      // 子日誌出生的那一刻寫目錄。`observe` 先掃一遍已經在的：root 與這次綁上來之前就開的，都不在登記表上（一張註冊表只綁一次時成立）。
       const unobserve = sessions.observe(({ address, log }) => {
         if (address.kind !== 'subagent') return;
         const link = expectedSpawns.get(address.runId);
