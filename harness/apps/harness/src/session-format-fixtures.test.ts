@@ -229,6 +229,19 @@ describe('格式 52 的日誌沒有停止原因（#1847）', () => {
   });
 });
 
+describe('格式 57 的夾具（#4526）', () => {
+  it('57 在出過貨的清單裡，首字那一份的日誌有一顆 ignorable 的 model/first-token', async () => {
+    expect(RELEASED_SESSION_FORMAT_VERSIONS).toContain(57);
+    const opened = await openJsonlSessionStore({
+      directory: await copiedAsGenerations('v57-first-token'),
+    }).open('first-token', 'read');
+    const events = await opened.read();
+    expect(
+      events.filter((event) => event.type === 'model/first-token').map((event) => event.ignorable),
+    ).toEqual([true]);
+  });
+});
+
 describe('夾具目錄', () => {
   it('掃到的夾具不是 0 個', () => {
     expect(names.length).toBeGreaterThan(0);
