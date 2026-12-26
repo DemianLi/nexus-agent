@@ -794,6 +794,23 @@
 }
 ```
 
+### event:model/first-token
+
+- 種類：事件
+- 摘要：`5fb5500235067a89aa14b394e4c08c8894b839a7e8e359c964edbf9ef920185e`
+
+```text
+{
+  data: {
+    modelCall: number
+  }
+  ignorable?: true
+  seq: number
+  time: number
+  type: "model/first-token"
+}
+```
+
 ### event:model/selection
 
 - 種類：事件
