@@ -5,6 +5,8 @@
  * **零憑證**：對手方是本機的假端點；金鑰是假的。
  */
 
+import { HumanMessage } from '@langchain/core/messages';
+import type { AIMessage } from '@langchain/core/messages';
 import { MemorySaver } from '@langchain/langgraph';
 import { sessionStatsUnit } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
@@ -14,6 +16,7 @@ import { createNexusAgent } from './agent-factory.js';
 import { listenHttp, sseChunk } from './fake-openai.testkit.js';
 import { LIVE_API_KEY_ENV, createLiveModel } from './live-model.js';
 import { liveModelConfigSchema } from './live-model-config.js';
+import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
 
 const GAP_MS = 300;
@@ -204,4 +207,42 @@ describe.each(['langgraph', 'native'] as const)('model/first-token（%s）', (lo
     expectAtFirstFragment(reply!, run.sentAt[2]!);
     expect(statsOf(run.events)).toMatchObject({ steps: 2, ttftSteps: 1, decodeTokens: 7 });
   }, 30_000);
+});
+
+/** 標題、摘要器產摘要這類呼叫不在起訖紀錄器的範圍裡：沒有地方記首字，串流要照常讀完。 */
+describe('不在模型呼叫範圍裡的串流', () => {
+  const original = process.env[LIVE_API_KEY_ENV];
+  beforeEach(() => {
+    process.env[LIVE_API_KEY_ENV] = 'nvapi-test-value-not-a-real-key';
+  });
+  afterEach(() => {
+    if (original === undefined) delete process.env[LIVE_API_KEY_ENV];
+    else process.env[LIVE_API_KEY_ENV] = original;
+  });
+
+  it.each(['text', 'reasoning'] as const)(
+    '真模型殼吐%s照常收成一則訊息',
+    async (act) => {
+      const upstream = await endpoint([act]);
+      try {
+        const model = createLiveModel(liveModelConfigSchema.parse({ baseUrl: upstream.baseUrl }));
+        const message = (await model.streamEvents('嗨', {
+          version: 'v3',
+        } as never)) as unknown as AIMessage;
+        expect(message.text).toContain('乙');
+      } finally {
+        await upstream.close();
+      }
+    },
+    30_000,
+  );
+
+  it('腳本模型照常逐字吐完', async () => {
+    const model = new ScriptedChatModel({ turns: [{ content: '甲乙' }] });
+    let text = '';
+    for await (const chunk of model._streamResponseChunks([new HumanMessage('嗨')])) {
+      text += chunk.text;
+    }
+    expect(text).toBe('甲乙');
+  });
 });

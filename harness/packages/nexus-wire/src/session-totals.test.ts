@@ -212,5 +212,7 @@ describe('sessionStatsOf：首字延遲與解碼（#3460）', () => {
     expect(outputTokensPerSecondOf({ ...stats, decodeMs: 4_000, decodeTokens: 120 })).toBe(30);
     expect(outputTokensPerSecondOf({ ...stats, decodeMs: 0, decodeTokens: 120 })).toBeUndefined();
     expect(outputTokensPerSecondOf(stats)).toBeUndefined();
+    expect(outputTokensPerSecondOf({ ...stats, decodeTokens: 120 })).toBeUndefined();
+    expect(outputTokensPerSecondOf({ ...stats, decodeMs: 4_000 })).toBeUndefined();
   });
 });

@@ -283,6 +283,7 @@ describe('首字延遲與解碼', () => {
       [start(0, 1), first(4, 1), usage(9, 1, 3), end(10, 'aborted')],
       { ttftMs: 4, ttftSteps: 1 },
     ],
+    ['沒有開著的呼叫時來的首字不收', [first(0, 1), start(0, 1), end(10)], {}],
     ['指向別次呼叫的首字不收', [start(0, 1), first(4, 7), usage(9, 1, 3), end(10)], {}],
     [
       '指向別次呼叫的用量不收',
