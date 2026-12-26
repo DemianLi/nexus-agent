@@ -671,13 +671,33 @@ class UpgradeGuideGate(unittest.TestCase):
         self.assertNotIn('if', steps[0])
         self.assertIn('check_ratchets.py --base "$(git merge-base "origin/$BASE_REF" HEAD)"', steps[0]['run'])
 
+    def run_docs_layout(self, event: str, checker_exit: int) -> tuple[int, list[str]]:
+        """真的跑那段 shell：`python3` 換成假的，記下收到的參數；`git` 換成假的，只認分歧點那一問。"""
+        [step] = [s for s in self.steps if 'check_docs_layout.py' in str(s.get('run', ''))]
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp, 'args')
+            fakes = {
+                'python3': f'printf "%s\\n" "$*" >> "{log}"\nexit {checker_exit}',
+                'git': '[ "$*" = "merge-base origin/trunk HEAD" ] && echo abc123',
+            }
+            for name, body in fakes.items():
+                Path(tmp, name).write_text(f'#!/bin/sh\n{body}\n', encoding='utf-8')
+                Path(tmp, name).chmod(0o755)
+            env = {'PATH': f'{tmp}:{os.environ["PATH"]}', 'EVENT_NAME': event, 'BASE_REF': 'trunk'}
+            rc = subprocess.run(['bash', '-c', step['run']], env=env, cwd=tmp, capture_output=True).returncode
+            return rc, log.read_text(encoding='utf-8').splitlines() if log.exists() else []
+
     def test_docs_layout_runs_without_condition_and_compares_base_on_prs(self) -> None:
-        steps = [s for s in self.steps if 'check_docs_layout.py' in str(s.get('run', ''))]
-        self.assertEqual(len(steps), 1)
-        self.assertNotIn('if', steps[0])
-        self.assertNotIn('continue-on-error', steps[0])
-        self.assertEqual(steps[0]['env'], {'EVENT_NAME': '${{ github.event_name }}', 'BASE_REF': '${{ github.base_ref }}'})
-        self.assertIn('check_docs_layout.py --base "$(git merge-base "origin/$BASE_REF" HEAD)"', steps[0]['run'])
+        [step] = [s for s in self.steps if 'check_docs_layout.py' in str(s.get('run', ''))]
+        self.assertNotIn('if', step)
+        self.assertNotIn('continue-on-error', step)
+        self.assertEqual(step['shell'], 'bash')
+        self.assertEqual(step['env'], {'EVENT_NAME': '${{ github.event_name }}', 'BASE_REF': '${{ github.base_ref }}'})
+        script = '.github/scripts/check_docs_layout.py'
+        for event, args in (('pull_request', f'{script} --base abc123'), ('push', script)):
+            for checker_exit in (0, 1):
+                with self.subTest(event=event, checker_exit=checker_exit):
+                    self.assertEqual(self.run_docs_layout(event, checker_exit), (checker_exit, [args]))
 
     def test_plan_runs_it_after_full_checkout(self) -> None:
         steps = self.jobs['plan']['steps']

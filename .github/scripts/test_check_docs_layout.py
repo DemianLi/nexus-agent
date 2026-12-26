@@ -5,14 +5,16 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from check_docs_layout import PLANNED, ROOT, main
-from docs_layout import load
+from check_docs_layout import PLANNED, ROOT, main, unused_patterns
+from docs_layout import load, translate
+from project_paths import tracked
 from testsupport import write
 
 PLACES = [
@@ -155,6 +157,40 @@ class Rules(Repo):
         (self.root / '雜項.txt').unlink()
         self.assert_green()
 
+    def test_a_tracked_symlink_is_red_wherever_it_points(self) -> None:
+        cases = {'手冊': 'docs', 'docs/斷.md': '不存在', 'docs/查閱/別名.md': '欄位.md'}
+        for path, target in cases.items():
+            with self.subTest(path=path):
+                os.symlink(target, self.root / path)
+                self.put({'docs/layout.json': layout({'place': [path], 'reachable': [path]})})
+                self.assert_red(path, '符號連結')
+                self.remove(path)
+                self.put({'docs/layout.json': layout()})
+                self.assert_green()
+
+    def test_which_kinds_are_documents(self) -> None:
+        documents = ('地圖', '操作步驟', '查閱', '內部說明', '開發規則', '決策', '設計', '紀錄')
+        others = ('程式會讀的文字', '設定檔', '夾具', '授權', '第三方')
+        for kind in (*documents, *others):
+            with self.subTest(kind=kind):
+                self.put({'別處/沒人.md': '1. 做\n' if kind == '操作步驟' else '# x\n',
+                          'docs/layout.json': layout(places=[*PLACES, ('別處/*.md', kind)])})
+                if kind in documents:
+                    self.assert_red('別處/沒人.md', '每份文件都走得到')
+                else:
+                    self.assert_green()
+
+    def test_which_suffixes_are_code(self) -> None:
+        for suffix in ('ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs', 'rs', 'py', 'sh', 'css', 'html', 'vue'):
+            with self.subTest(suffix=suffix):
+                self.put({f'src/a.{suffix}': '', f'docs/查閱/a.{suffix}': ''})
+                code, out = self.check()
+                self.assertEqual(code, 1, out)
+                self.assertIn(f'docs/查閱/a.{suffix}', out)
+                self.assertNotIn(f'src/a.{suffix}', out)
+                self.remove(f'docs/查閱/a.{suffix}')
+                self.assert_green()
+
     def test_top_level(self) -> None:
         self.put({'docs/散.md': '# 散\n', 'README.md': GOOD['README.md'] + '[散](docs/散.md)\n',
                   'docs/layout.json': layout(places=[*PLACES, ('docs/*.md', '內部說明')])})
@@ -168,6 +204,9 @@ class Rules(Repo):
         for line in (
             '照 #12 改的。', '見#12。', '- （#12、#13）', '[#12](x.md)', '[這裡](https://github.com/o/r/issues/12)',
             '<https://github.com/o/r/pull/12>', '> #12', '## 已知問題\n\n## 別節\n\n#12',
+            '（見 https://docs.example.com）（#12）', '見 https://example.com。#12', '見 https://example.com，#12',
+            '「https://example.com」#12', '見 https://example.com…#12', '[a](x.md)（#12）', '#12345', '#1', '!#12',
+            '<http://github.com/o/r/issues/12>', '見 https://example.com #12', '#12改的',
         ):
             for path in ('docs/查閱/欄位.md', 'docs/操作/安裝 步驟.md'):
                 with self.subTest(line=line, path=path):
@@ -178,7 +217,10 @@ class Rules(Repo):
 
     def test_what_is_not_history(self) -> None:
         for line in (
-            '```\n#12\n```', '`#3=` 標記', '[節](#12-標題)', '[節](欄位.md#1)', '見 https://example.com/a#12。',
+            '```\n#12\n```', '`#3=` 標記', '[節](#12-標題)', '[節](欄位.md#1)', '見 https://example.com/a#12。', '見 https://example.com/頁面#12',
+            '[節](欄位.md "x #12")', '  [標籤]: 欄位.md#1', '``a #12``', '見 https://github.com/o/r/issues',
+            '#123456', 'o/r#12abc', '#12_a', '#12A', '見 http://example.com/a#12。',
+            '見 https://example.com 的 a/pull/3。',
             '## 已知問題\n\n### 已知問題\n\n### 別節\n\n#12', '##\n\n文字', '色碼 #000000、#0d0d0d、&#12;', '<!-- #12 -->', '## 已知問題\n\n#12\n\n### 細節\n\n#13', '# #標題',
         ):
             with self.subTest(line=line):
@@ -190,11 +232,11 @@ class Rules(Repo):
         self.assert_green()
 
     def test_numbered_steps_in_a_lookup(self) -> None:
-        for line in ('1. 做', '  2) 做', '> 1. 做'):
+        for line in ('1. 做', '  2) 做', '> 1. 做', '12. 做', '100. 做'):
             with self.subTest(line=line):
                 self.put({'docs/查閱/欄位.md': f'{line}\n'})
                 self.assert_red('docs/查閱/欄位.md', '種類不混')
-        self.put({'docs/查閱/欄位.md': '```\n1. 做\n```\n版本 1.5 起。\n'})
+        self.put({'docs/查閱/欄位.md': '```\n1. 做\n```\n版本 1.5 起。\n1.5 版起。\n2. \n'})
         self.assert_green()
 
     def test_a_procedure_without_numbered_steps(self) -> None:
@@ -240,6 +282,24 @@ class Known(Repo):
         self.put({self.BAD: GOOD[self.BAD], other: '1. #12\n', 'docs/layout.json': layout({'history': [other]})})
         self.assert_red(other, '比分歧點多了', '--base', base)
 
+    def test_only_the_known_list_of_the_base_has_to_parse(self) -> None:
+        old = json.loads(layout())
+        old['places'] = [{'pattern': 'a', 'kind': '以前的種類'}]
+        self.put({'docs/layout.json': json.dumps(old, ensure_ascii=False)})
+        base = self.commit()
+        self.put({'docs/layout.json': layout()})
+        self.assert_green('--base', base)
+
+    def test_a_base_whose_known_list_is_broken_is_red(self) -> None:
+        for text in ('{', '{"known": []}'):
+            with self.subTest(text=text):
+                self.put({'docs/layout.json': text})
+                base = self.commit()
+                self.put({'docs/layout.json': layout()})
+                code, out = self.check('--base', base)
+                self.assertEqual(code, 1, out)
+                self.assertIn('::error::', out)
+
     def test_a_base_without_the_layout_is_not_compared(self) -> None:
         self.remove('docs/layout.json')
         base = self.commit()
@@ -253,6 +313,24 @@ class Known(Repo):
                 self.assertEqual(self.check('--base', rev)[0], 1)
 
 
+class Patterns(unittest.TestCase):
+    def test_wildcards(self) -> None:
+        cases = {
+            'd/*.md': (['d/a.md', 'd/.md'], ['d/sub/a.md', 'd/a.mdx', 'e/d/a.md', 'd/aXmd']),
+            'd/**/g.md': (['d/g.md', 'd/a/g.md', 'd/a/b/g.md'], ['d/xg.md', 'g.md', 'd/a/g.mdx']),
+            'd/**': (['d/a', 'd/a/b.c'], ['d', 'e/a']),
+            'd/x**': (['d/x', 'd/xy/z'], ['d/y']),
+            'a+(b).md': (['a+(b).md'], ['aab.md']),
+        }
+        for pattern, (hits, misses) in cases.items():
+            for path in hits:
+                with self.subTest(pattern=pattern, path=path):
+                    self.assertTrue(translate(pattern).fullmatch(path))
+            for path in misses:
+                with self.subTest(pattern=pattern, path=path):
+                    self.assertFalse(translate(pattern).fullmatch(path))
+
+
 class Places(Repo):
     def test_a_pattern_nothing_uses(self) -> None:
         self.put({'docs/layout.json': layout(places=[*PLACES, ('沒有/*.md', '紀錄')])})
@@ -263,7 +341,9 @@ class Places(Repo):
         self.assert_red('src/*.ts', '沒有任何檔用到')
 
     def test_catch_all_patterns(self) -> None:
-        cases = [(p, '紀錄') for p in ('**', '**/*', '*', '**/*.md', '*.md', 'docs/**', 'docs/*')]
+        cases = [(p, '紀錄') for p in (
+            '**', '**/*', '*', '**/*.md', '*.md', 'docs/**', 'docs/*', '**/*.*', '*.*', 'docs/*.*', '*/*.md',
+        )]
         for pattern, kind in [*cases, ('**', '夾具'), ('docs/**', '紀錄')]:
             with self.subTest(pattern=pattern, kind=kind):
                 self.put({'docs/layout.json': layout(places=[*PLACES, (pattern, kind)])})
@@ -297,8 +377,20 @@ class Places(Repo):
 
 
 class Shipped(unittest.TestCase):
-    def test_planned_patterns_are_listed(self) -> None:
-        self.assertLessEqual(set(PLANNED), {place.pattern for place in load(ROOT).places})
+    # 主卡 #4547〈做完的位置〉的整張表。
+    TABLE = ('docs/README.md', 'docs/operations/', 'docs/reference/', 'docs/internals/', 'docs/development/', 'docs/adr/',
+             'docs/design/', 'docs/upgrade-guide/', 'docs/release-notes/', 'docs/persistence-changes/', 'docs/ownership/')
+
+    def test_planned_is_exactly_the_places_in_the_table(self) -> None:
+        listed = {place.pattern for place in load(ROOT).places if place.pattern.startswith(self.TABLE)}
+        self.assertEqual(set(PLANNED), listed)
+
+    def test_every_folder_in_the_table_may_be_empty(self) -> None:
+        layout = load(ROOT)
+        for folder in self.TABLE:
+            with self.subTest(folder=folder):
+                files = [p for p in tracked(ROOT) if not p.startswith(folder)]
+                self.assertEqual(unused_patterns(layout, files), [])
 
 
 if __name__ == '__main__':
