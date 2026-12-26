@@ -11,11 +11,13 @@
 
 - 目錄裡只放 `v<semver>.md`；整份 40 行以內；
 - `##` 標題只有 `SECTIONS` 那四個、照順序、各至多一次、段落不留空，「完整清單」一定要有；第一個標題之前沒有內容；
-  別層的標題、底線式標題、分隔線、程式碼區塊與 HTML 都不收，看到的就是行首的 `## `；
-- 「這版改了什麼」每個非空行是一條頂層清單項目，最多 10 條；
+- 行只收這幾種，其餘一律擋：四個 `## ` 標題、空行、頂格的文字行、頂格「- 」開頭的清單項（一層），以及「完整清單」的
+  `<網址>` 行。文字行與清單項的內容以文字、數字、`（「『《`、反引號或 `[` 開頭，不是有序清單；
+- 「這版改了什麼」每個非空行是一條清單項，最多 10 條；
 - 「完整清單」只放 `compare/v<上一個 tag>...v<版號>` 這一個連結；
-- 上一個 tag 有升級指南目錄就要有「升級前必讀」，有寫這一段就要連到那個目錄與〈升級與回滾〉；
-- 連結一律是 `https://` 完整網址，指到本 repo 的 `blob/`、`tree/` 固定在這一版的 tag。
+- 上一個 tag 有升級指南目錄就要有「升級前必讀」，有寫這一段就要在段內、行內 code 之外連到那個目錄與〈升級與回滾〉；
+- 行內 code 在同一行成對，不收跳脫反引號、HTML、參照式連結定義；
+- 連結一律是 `https://` 完整網址，指到本 repo 檔案的（`blob`、`tree`、`raw`、`blame` 等）固定在這一版的 tag。
 
 只用標準函式庫。
 """
@@ -38,15 +40,18 @@ MAX_CHANGES = 10
 SEMVER = r'(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?'
 VERSION = re.compile(rf'v{SEMVER}')
 
-HEADING = re.compile(r'^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)*#{1,6}(?:\s|$)')
-UNDERLINE = re.compile(r'^[\s>]*(?:=+|-+|(?:[-*_]\s*){3,})\s*$')
-FENCE = re.compile(r'^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)*(?:`{3}|~{3})')
+HEADINGS = [f'## {name}' for name in SECTIONS]
+# 文字行與清單項內容的開頭。`>`、`#`、`-`、`*`、`|`、`~`、`<` 與空白不在內，引言、標題、巢狀清單、表格、縮排程式碼都起不了頭。
+TEXT_START = re.compile(r'(?!\d+[.)](?:\s|$))(?:[^\W_]|[（「『《`\[])')
+AUTOLINK_LINE = re.compile(r'<https://[^<>\s]+>')
+CODE_RUN = re.compile(r'`+')
 HTML = re.compile(r'<(?!https://)[A-Za-z!/?]')
-CODE_SPAN = re.compile(r'`[^`]*`')
-ITEM = re.compile(r'^(?:[-*+]|\d+[.)])[ \t]+\S')
-LINK_TARGET = re.compile(r'\]\(\s*([^)\s]*)')
-REFERENCE_DEFINITION = re.compile(r'^\s*\[[^\]]+\]:')
-PINNED = re.compile(rf'{re.escape(REPO_URL)}/(?:blob|tree)/([^/\s)>#]+)')
+LINK_TARGET = re.compile(r'\]\(\s*<?([^)\s>]*)')
+REPO_REF = re.compile(
+    r'(?:github\.com(?::\d+)?/DemianLi/nexus-agent/(?:blob|tree|raw|blame|edit|commits)'
+    r'|raw\.githubusercontent\.com/DemianLi/nexus-agent)/([^/\s)>#?"]*)',
+    re.IGNORECASE,
+)
 
 
 def version_key(version: str) -> tuple:
@@ -73,32 +78,70 @@ def linked_previous(text: str, version: str) -> str | None:
     return None
 
 
-def split_sections(lines: list[str]) -> tuple[list[tuple[str, list[str]]], list[str]]:
-    """回傳 (各段的名稱與非空行, 違規)。"""
-    sections: list[tuple[str, list[str]]] = []
+def strip_code(line: str) -> tuple[str, bool]:
+    # 回傳 (行內 code 換成空白後的行, 有沒有不成對的反引號)。成對照 CommonMark：下一個一樣長的反引號串。
+    runs = list(CODE_RUN.finditer(line))
+    prose, end, unpaired, at = '', 0, False, 0
+    while at < len(runs):
+        opener = runs[at]
+        closer = next((i for i in range(at + 1, len(runs)) if len(runs[i].group()) == len(opener.group())), None)
+        if closer is None:
+            unpaired, at = True, at + 1
+            continue
+        prose += line[end:opener.start()] + ' '
+        end, at = runs[closer].end(), closer + 1
+    return prose + line[end:], unpaired
+
+
+def inline_violations(line: str, prose: str, unpaired: bool, version: str) -> list[str]:
+    violations: list[str] = []
+    if unpaired:
+        violations.append('行內 code 的反引號要在同一行成對')
+    if '\\`' in line:
+        violations.append('不收跳脫反引號')
+    if HTML.search(prose):
+        violations.append('不收 HTML')
+    if ']:' in prose:
+        violations.append('不收參照式連結定義，網址直接寫在連結裡')
+    for target in LINK_TARGET.findall(prose):
+        if not target.startswith('https://'):
+            violations.append(f'連結要用 https:// 開頭的完整網址：{target!r}')
+    for ref in REPO_REF.findall(prose):
+        if ref != version:
+            violations.append(f'指到本 repo 檔案的連結要固定在 {version}，不是 {ref}')
+    return violations
+
+
+def split_sections(lines: list[str], version: str) -> tuple[list[tuple[str, list[tuple[str, str]]]], list[str]]:
+    # 回傳 (各段的名稱與非空行, 違規)。每一行是 (原文, 拿掉行內 code 的文字)。
+    sections: list[tuple[str, list[tuple[str, str]]]] = []
     violations: list[str] = []
     for number, line in enumerate(lines, 1):
-        if FENCE.match(line) or HTML.search(CODE_SPAN.sub('', line)):
-            violations.append(f'第 {number} 行：不收程式碼區塊與 HTML')
-        if UNDERLINE.match(line):
-            violations.append(f'第 {number} 行：不收分隔線與底線式標題')
-        if HEADING.match(line):
-            title = line.rstrip()
-            if title in [f'## {name}' for name in SECTIONS]:
-                sections.append((title.removeprefix('## '), []))
-            else:
-                violations.append(f'第 {number} 行：標題只能是「## {"」「## ".join(SECTIONS)}」，這行是 {line.strip()!r}')
-        elif line.strip():
-            if sections:
-                sections[-1][1].append(line.rstrip())
-            else:
-                violations.append(f'第 {number} 行：第一個「##」標題之前不放內容')
+        text = line.rstrip()
+        if text in HEADINGS:
+            sections.append((text.removeprefix('## '), []))
+            continue
+        if not text:
+            continue
+        if not sections:
+            violations.append(f'第 {number} 行：第一個「##」標題之前不放內容')
+            continue
+        name, body = sections[-1]
+        prose, unpaired = strip_code(text)
+        body.append((text, prose))
+        autolink = name == FULL and AUTOLINK_LINE.fullmatch(text)
+        if not (TEXT_START.match(text.removeprefix('- ')) or autolink):
+            violations.append(
+                f'第 {number} 行：標題只能是「{"」「".join(HEADINGS)}」，其餘只收空行、頂格的文字行與「- 」清單項；'
+                f'這行是 {text!r}'
+            )
+        violations.extend(f'第 {number} 行：{v}' for v in inline_violations(text, prose, unpaired, version))
     return sections, violations
 
 
 def note_violations(text: str, version: str, prev: str, has_guide: bool) -> list[str]:
     lines = text.splitlines()
-    sections, violations = split_sections(lines)
+    sections, violations = split_sections(lines, version)
     if len(lines) > MAX_LINES:
         violations.append(f'整份要在 {MAX_LINES} 行以內，實際 {len(lines)} 行')
 
@@ -111,8 +154,8 @@ def note_violations(text: str, version: str, prev: str, has_guide: bool) -> list
     bodies = dict(sections)
 
     changes = bodies.get(CHANGES, [])
-    if any(not ITEM.match(line) for line in changes):
-        violations.append(f'「{CHANGES}」每一行是一條頂層清單項目（- 開頭），不分行、不巢狀')
+    if any(not line.startswith('- ') for line, _ in changes):
+        violations.append(f'「{CHANGES}」每一行是一條「- 」清單項，不分行、不巢狀')
     if len(changes) > MAX_CHANGES:
         violations.append(f'「{CHANGES}」最多 {MAX_CHANGES} 條，實際 {len(changes)} 條')
 
@@ -120,12 +163,13 @@ def note_violations(text: str, version: str, prev: str, has_guide: bool) -> list
     if FULL not in bodies:
         violations.append(f'缺「## {FULL}」')
     else:
-        full = [line.strip() for line in bodies[FULL]]
-        if len(full) != 1 or not re.fullmatch(rf'(?:\[[^\]]*\]\({re.escape(url)}\)|<{re.escape(url)}>|{re.escape(url)})', full[0]):
+        full = [line for line, _ in bodies[FULL]]
+        forms = rf'(?:\[[^\]]+\]\({re.escape(url)}\)|<{re.escape(url)}>|{re.escape(url)})'
+        if len(full) != 1 or not re.fullmatch(forms, full[0]):
             violations.append(f'「{FULL}」只放一個連結：{url}')
 
     if UPGRADE in bodies:
-        targets = set(LINK_TARGET.findall('\n'.join(bodies[UPGRADE])))
+        targets = {t for _, prose in bodies[UPGRADE] for t in LINK_TARGET.findall(prose)}
         guide = f'{REPO_URL}/tree/{version}/{GUIDE_ROOT}/{prev}'
         rollback = f'{REPO_URL}/blob/{version}/docs/operations.md#升級與回滾'
         if not has_guide:
@@ -134,17 +178,8 @@ def note_violations(text: str, version: str, prev: str, has_guide: bool) -> list
             violations.append(f'「{UPGRADE}」要連到升級指南：{guide}/')
         if rollback not in targets:
             violations.append(f'「{UPGRADE}」要連到〈升級與回滾〉：{rollback}')
-    elif has_guide:
+    if UPGRADE not in bodies and has_guide:
         violations.append(f'有 {GUIDE_ROOT}/{prev}/，要寫「## {UPGRADE}」')
-
-    for target in LINK_TARGET.findall(text):
-        if not target.startswith('https://'):
-            violations.append(f'連結要用 https:// 開頭的完整網址：{target!r}')
-    if any(REFERENCE_DEFINITION.match(line) for line in lines):
-        violations.append('不收參照式連結定義，網址直接寫在連結裡')
-    for ref in PINNED.findall(text):
-        if ref != version:
-            violations.append(f'指到本 repo 檔案的連結要固定在 {version}，不是 {ref}')
     return violations
 
 

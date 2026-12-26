@@ -74,11 +74,29 @@ class Files(Base):
         self.assertTrue(all('v0.6.5.md' in v for v in violations), violations)
 
 
-class Shape(Base):
-    def test_extra_or_other_level_heading(self) -> None:
-        for extra in ('## 其他', '# v0.7.0', '### 小節', '  ## 已知問題', '##已知 問題\n## 備註', '> ## 引言', '- ## 清單'):
-            with self.subTest(extra=extra):
-                self.assertReports(check(f'{CHANGES}{extra}\n\n{FULL}'), '標題只能是')
+class Lines(Base):
+    """「只准這幾種行」：其餘的行一律擋，訊息指出第幾行。"""
+
+    def test_allowed_lines(self) -> None:
+        for line in ('一般文字', 'text', '3 件事', '`nexus` 指令', '（附註）', '「引號」開頭', '『引號』', '《書名》', '[#1](https://example.com)', '- 清單 (#1)', '一行  '):
+            with self.subTest(line=line):
+                self.assertEqual(check(f'## 已知問題\n\n{line}\n\n{FULL}'), [])
+
+    def test_other_lines_are_rejected(self) -> None:
+        for line in (
+            '## 其他', '# v0.7.0', '### 小節', '#### 小節', '##', '  ## 已知問題', '##已知問題', '> ## 引言', '- ## 清單',
+            '1. ## 小節', '- 1. ## 小節', '- > ## 偷渡標題', '> 引言', '- > 引言', '- - 巢狀', '  - 巢狀', '    npm run x', '  接上一行',
+            '\t縮排', '\u3000全形空白', '-  兩個空白', '-     五個空白的程式碼', '-無空白', '* 星號項目', '+ 加號項目', '1. 有序', '2) 有序',
+            '-', '---', '===', '***', '* * *', '___', '~~~', '| 表 |', ':-|', '<!-- 註解 -->', '!圖', '_底線開頭',
+        ):
+            with self.subTest(line=line):
+                self.assertReports(check(f'## 已知問題\n\n{line}\n\n{FULL}'), '第 3 行：標題只能是')
+
+    def test_full_list_autolink_line_only_in_that_section(self) -> None:
+        self.assertReports(check(f'## 已知問題\n\n<{COMPARE}>\n\n{FULL}'), '第 3 行：標題只能是')
+
+    def test_full_list_section_rejects_other_lines(self) -> None:
+        self.assertReports(check(f'## 完整清單\n\n> {COMPARE}\n'), '第 3 行：標題只能是')
 
     def test_order_and_duplicate(self) -> None:
         for text in (KNOWN + CHANGES + FULL, FULL + '\n' + CHANGES, CHANGES + CHANGES + FULL):
@@ -91,21 +109,24 @@ class Shape(Base):
     def test_content_before_first_heading(self) -> None:
         self.assertReports(check('前言\n\n' + GOOD), '之前不放內容')
 
-    def test_fence_html_and_underline(self) -> None:
-        for extra, needle in (
-            ('```\n## 藏起來\n```', '程式碼區塊'),
-            ('~~~', '程式碼區塊'),
-            ('<!--', 'HTML'),
-            ('- <h2>標題</h2>', 'HTML'),
-            ('備註\n---', '底線式標題'),
-            ('備註\n===', '底線式標題'),
-            ('***', '分隔線'),
+    def test_html(self) -> None:
+        for extra in (
+            '- <h2>標題</h2>', '- 一<br>二', '文字 <!-- 藏 -->', '文字 </h2>', '文字 <?x?>',
+            '- <h2 title="`">x</h2> `', '- <mailto:a@b.c>',
         ):
             with self.subTest(extra=extra):
-                self.assertReports(check(f'{CHANGES}## 已知問題\n\n{extra}\n\n{FULL}'), needle)
+                self.assertReports(check(f'## 已知問題\n\n{extra}\n\n{FULL}'), 'HTML')
 
-    def test_html_inside_inline_code_is_text(self) -> None:
-        self.assertEqual(check('## 這版改了什麼\n\n- 嵌入版 `<nexus-chat>` 多一個屬性 (#1)\n\n' + FULL), [])
+    def test_backticks_pair_on_one_line(self) -> None:
+        for extra in ('```', '```bash', '- 一個 ` 反引號', '- `` 兩個 `', '文字 `\n` <h2> `'):
+            with self.subTest(extra=extra):
+                self.assertReports(check(f'## 已知問題\n\n{extra}\n\n{FULL}'), '同一行成對')
+        self.assertEqual(check(f'## 已知問題\n\n- ``a ` b`` 與 `c`\n\n{FULL}'), [])
+
+    def test_escaped_backtick(self) -> None:
+        for extra in ('- \\`x\\`', '- \\`<h2>標題</h2>\\`'):
+            with self.subTest(extra=extra):
+                self.assertReports(check(f'## 已知問題\n\n{extra}\n\n{FULL}'), '跳脫反引號')
 
     def test_line_limit(self) -> None:
         def sized(total: int) -> str:
@@ -117,18 +138,19 @@ class Shape(Base):
         self.assertReports(check(sized(41)), '40 行以內，實際 41 行')
 
     def test_change_limit(self) -> None:
-        def changes(marker: str, count: int) -> str:
-            return '## 這版改了什麼\n\n' + f'{marker} 事 (#1)\n' * count + '\n' + FULL
+        def changes(count: int) -> str:
+            return '## 這版改了什麼\n\n' + '- 事 (#1)\n' * count + '\n' + FULL
 
-        for marker in ('-', '*', '+', '1.'):
-            with self.subTest(marker=marker):
-                self.assertEqual(check(changes(marker, 10)), [])
-                self.assertReports(check(changes(marker, 11)), '最多 10 條，實際 11 條')
+        self.assertEqual(check(changes(10)), [])
+        self.assertReports(check(changes(11)), '最多 10 條，實際 11 條')
 
-    def test_change_lines_must_be_top_level_items(self) -> None:
-        for extra in ('一段話', '  - 巢狀', '  接上一行', '> - 引言'):
-            with self.subTest(extra=extra):
-                self.assertReports(check(f'## 這版改了什麼\n\n- 事 (#1)\n{extra}\n\n{FULL}'), '頂層清單項目')
+    def test_change_lines_must_be_items(self) -> None:
+        self.assertReports(check(f'## 這版改了什麼\n\n- 事 (#1)\n一段話\n\n{FULL}'), '每一行是一條')
+
+
+class Inline(Base):
+    def test_html_inside_inline_code_is_text(self) -> None:
+        self.assertEqual(check('## 這版改了什麼\n\n- 嵌入版 `<nexus-chat>` 多一個屬性 (#1)\n\n' + FULL), [])
 
 
 class Links(Base):
@@ -148,6 +170,8 @@ class Links(Base):
             f'- {COMPARE} 與更多',
             f'{COMPARE}\n{COMPARE}',
             f'看這裡：{COMPARE}',
+            f'[]({COMPARE})',
+            f'    {COMPARE}',
         ):
             with self.subTest(body=body):
                 self.assertReports(check(f'## 完整清單\n\n{body}\n'), '只放一個連結')
@@ -155,14 +179,34 @@ class Links(Base):
     def test_relative_and_reference_links(self) -> None:
         for link, needle in (
             ('[指南](../operations.md)', '完整網址'),
+            ('[指南](<../operations.md>)', '完整網址'),
             ('[指南](http://example.com)', '完整網址'),
+            ('[指南](\n../a.md)', '完整網址'),
             ('[指南][g]\n\n- x\n[g]: ../operations.md', '參照式'),
+            ('見[指南][g]\n- [g]: ../operations.md', '參照式'),
+            ('x\n  [g]: ../b.md', '參照式'),
         ):
             with self.subTest(link=link):
                 self.assertReports(check(f'## 已知問題\n\n- {link}\n\n{FULL}'), needle)
 
+    def test_allowed_link_forms(self) -> None:
+        for line in ('[a](<https://example.com/x>)', '示範 `[x](../a.md)` 與 `<nexus-chat>`', '[a]( https://example.com )'):
+            with self.subTest(line=line):
+                self.assertEqual(check(f'## 已知問題\n\n- {line}\n\n{FULL}'), [])
+
+    def test_version_ref_ends_at_url_punctuation(self) -> None:
+        for line in (f'[a]({REPO}/blob/v0.7.0?plain=1)', f'[a]({REPO}/tree/v0.7.0#readme)', f'見 ({REPO}/tree/v0.7.0)'):
+            with self.subTest(line=line):
+                self.assertEqual(check(f'## 已知問題\n\n- {line}\n\n{FULL}'), [])
+
     def test_repo_file_links_pinned_to_this_version(self) -> None:
-        for url in (f'{REPO}/blob/develop/docs/a.md', f'{REPO}/tree/v0.6.5/docs', f'{REPO}/blob/main/a.md'):
+        other = 'https://github.com/demianli/Nexus-Agent'
+        for url in (
+            f'{REPO}/blob/develop/docs/a.md', f'{REPO}/tree/v0.6.5/docs', f'{REPO}/blob/main/a.md', f'{REPO}/raw/develop/docs/a.md',
+            f'{REPO}/blame/develop/docs/a.md', f'{REPO}/edit/develop/docs/a.md', f'{REPO}/commits/develop', f'{other}/blob/develop/a.md',
+            'https://www.github.com/DemianLi/nexus-agent/blob/develop/a.md', 'https://github.com:443/DemianLi/nexus-agent/blob/develop/a.md',
+            'https://raw.githubusercontent.com/DemianLi/nexus-agent/develop/a.md', f'{REPO}/blob/develop?plain=1',
+        ):
             with self.subTest(url=url):
                 self.assertReports(check(f'## 已知問題\n\n- [a]({url})\n\n{FULL}'), '固定在 v0.7.0')
         self.assertEqual(check(f'## 已知問題\n\n- [a]({REPO}/blob/v0.7.0/docs/a.md)\n\n{FULL}'), [])
@@ -178,6 +222,15 @@ class Upgrade(Base):
 
     def test_section_without_guide(self) -> None:
         self.assertReports(check(UPGRADE + GOOD), '不相容變更要先寫升級指南')
+
+    def test_links_must_be_in_the_section_and_outside_code(self) -> None:
+        elsewhere = f'## 已知問題\n\n- [a]({GUIDE_LINK}) [b]({ROLLBACK_LINK})\n\n'
+        bare = '## 升級前必讀\n\n- 有不相容變更。\n\n' + CHANGES + elsewhere + FULL
+        coded = f'## 升級前必讀\n\n- `[指南]({GUIDE_LINK})` `[回滾]({ROLLBACK_LINK})`\n\n' + FULL
+        for text in (bare, coded):
+            with self.subTest(text=text):
+                self.assertReports(check(text, guide=True), '要連到升級指南')
+                self.assertReports(check(text, guide=True), '要連到〈升級與回滾〉')
 
     def test_both_links_required(self) -> None:
         self.assertReports(check(UPGRADE.replace(GUIDE_LINK, COMPARE) + GOOD, guide=True), '要連到升級指南')
