@@ -20,6 +20,15 @@
 - 上一個 tag 有升級指南目錄就要有「升級前必讀」，有寫這一段就要在段內連到那個目錄與〈升級與回滾〉；
 - 指到本 repo 檔案的連結（`blob`、`tree`、`raw`、`blame` 等）固定在這一版的 tag。
 
+用字規則，套用在「完整清單」內容以外的每一行。先拿掉行內 code、連結網址、「」連同裡面的字、句尾的編號再判：
+
+- 一行最多 `MAX_SENTENCES` 句，一句最多 `MAX_SENTENCE_CHARS` 個字元，句子以「。」分；
+- 不用分號；全形冒號只能在行尾；
+- 不用 `BANNED` 裡的內部詞；
+- 英文詞要在 `ENGLISH` 裡，版號（`v0.6.5`）不用登記。
+
+通過只代表格式與用字，不代表內容正確或好讀。
+
 只用標準函式庫。
 """
 
@@ -40,6 +49,32 @@ MAX_LINES = 40
 MAX_CHANGES = 10
 SEMVER = r'(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?'
 VERSION = re.compile(rf'v{SEMVER}')
+
+MAX_SENTENCES = 3
+MAX_SENTENCE_CHARS = 50
+# 內部詞與該改寫成什麼。
+BANNED = {
+    '起動': '啟動',
+    '出廠': '預設',
+    '出貨': '預設',
+    '收掉': '關閉',
+    '黏著': '固定連到同一台',
+    '續傳': '重新連上後接著收',
+    '接回': '重新連上',
+    '現起': '當場啟動',
+    '起得': '啟動得',
+    '名額': '能同時開幾條',
+    '落地': '寫進檔案',
+    '對話行程': '每條對話自己的行程',
+    '監督行程': '主程式',
+    '組合行程': '服務程式',
+    '組合模式': '啟動方式',
+}
+# 說明裡准用的英文詞。要用新的，在版號 PR 裡加進來。
+ENGLISH = frozenset({'GiB', 'Linux', 'MCP', 'cgroup', 'server', 'systemd', 'v1'})
+QUOTED = re.compile(r'「[^「」]*」')
+ISSUES = re.compile(r'\s*[（(]\s*#\d+(?:\s*[,，、]\s*#\d+)*\s*[)）](?=\s*(?:。|$))')
+WORD = re.compile(r'[A-Za-z][A-Za-z0-9]*(?:[._/+-][A-Za-z0-9]+)*')
 
 HEADINGS = [f'## {name}' for name in SECTIONS]
 # 文字行與清單項內容的開頭。`>`、`#`、`-`、`*`、`|`、`~`、`<` 與空白不在內，引言、標題、巢狀清單、表格、縮排程式碼都起不了頭。
@@ -102,6 +137,56 @@ def inline_violations(line: str, version: str) -> list[str]:
     return violations
 
 
+def prose(line: str) -> str:
+    """用字規則看的內容：清單與標題記號、行內 code、連結網址、「」、句尾編號都拿掉。"""
+
+    def visible(match: re.Match[str]) -> str:
+        if match.group('url'):
+            return match.group()[1 : match.group().index('](')]
+        return '' if len(match.group()) > 1 else match.group()
+
+    content = line.rstrip().removeprefix('## ').removeprefix('- ')
+    return ISSUES.sub('', QUOTED.sub('', TOKEN.sub(visible, content))).strip()
+
+
+def prose_violations(line: str) -> list[str]:
+    text = prose(line)
+    sentences = [s.strip() for s in text.split('。') if s.strip()]
+    violations: list[str] = []
+    if len(sentences) > MAX_SENTENCES:
+        violations.append(f'違反「一條最多三句」：這行有 {len(sentences)} 句，拆成多條或刪掉次要的')
+    for sentence in sentences:
+        if len(sentence) > MAX_SENTENCE_CHARS:
+            violations.append(
+                f'違反「一句最多 {MAX_SENTENCE_CHARS} 字」：{len(sentence)} 字的 {sentence!r}，拆成幾句短的'
+            )
+    if '；' in text or ';' in text:
+        violations.append('違反「一句一件事」：有分號，改成「。」分開的兩句')
+    if '：' in text[:-1]:
+        violations.append('違反「一句一件事」：「：」只能在行尾，改成兩句')
+    for word, better in BANNED.items():
+        if word in text:
+            violations.append(f'違反「不用內部詞」：{word!r} 改寫成「{better}」')
+    for word in dict.fromkeys(WORD.findall(text)):
+        if word not in ENGLISH and not VERSION.fullmatch(word):
+            violations.append(
+                f'違反「英文詞要登記」：{word!r} 改用中文，非用不可就加進 check_release_notes.py 的 ENGLISH'
+            )
+    return violations
+
+
+def wording_violations(lines: list[str]) -> list[str]:
+    violations: list[str] = []
+    section = None
+    for number, line in enumerate(lines, 1):
+        if line.rstrip() in HEADINGS:
+            section = line.rstrip().removeprefix('## ')
+        elif section == FULL:
+            continue
+        violations.extend(f'第 {number} 行：{v}' for v in prose_violations(line))
+    return violations
+
+
 def split_sections(lines: list[str], version: str) -> tuple[list[tuple[str, list[str]]], list[str]]:
     # 回傳 (各段的名稱與非空行, 違規)。
     sections: list[tuple[str, list[str]]] = []
@@ -133,6 +218,7 @@ def split_sections(lines: list[str], version: str) -> tuple[list[tuple[str, list
 def note_violations(text: str, version: str, prev: str, has_guide: bool) -> list[str]:
     lines = text.splitlines()
     sections, violations = split_sections(lines, version)
+    violations.extend(wording_violations(lines))
     if len(lines) > MAX_LINES:
         violations.append(f'整份要在 {MAX_LINES} 行以內，實際 {len(lines)} 行')
 
@@ -221,9 +307,9 @@ def main(argv: list[str]) -> int:
     for violation in violations:
         print(f'::error::{violation}')
     if violations:
-        print('發版說明的格式不對，規則見 docs/release.md〈發版說明〉。')
+        print('發版說明的格式或用字不對，規則見 docs/release.md〈發版說明〉。')
         return 1
-    print('發版說明格式通過。')
+    print('發版說明的格式與用字通過。這只代表格式與用字，不代表內容正確或好讀。')
     return 0
 
 

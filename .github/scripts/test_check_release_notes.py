@@ -1,4 +1,4 @@
-"""check_release_notes.py 的單元測試（#4516）：檔名、標題、行數、條數、連結、升級前必讀、上一個 tag。"""
+"""check_release_notes.py 的單元測試（#4516、#4551）：檔名、標題、行數、條數、連結、升級前必讀、上一個 tag、用字。"""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from check_release_notes import ROOT, collect_violations, main, previous_tag, release_tags
+from check_release_notes import BANNED, ROOT, collect_violations, main, previous_tag, release_tags
 from testsupport import commit, git, write
 
 REPO = 'https://github.com/DemianLi/nexus-agent'
@@ -114,7 +114,7 @@ class Lines(Base):
     """「只准這幾種行」：其餘的行一律擋，訊息指出第幾行。"""
 
     def test_allowed_lines(self) -> None:
-        for line in ('一般文字', 'text', '3 件事', '`nexus` 指令', '（附註）', '「引號」開頭', '『引號』', '《書名》', '[#1](https://example.com)', '- 清單 (#1)', '一行  ', '1.5 倍快', '- 2026 年'):
+        for line in ('一般文字', 'server', '3 件事', '`nexus` 指令', '（附註）', '「引號」開頭', '『引號』', '《書名》', '[#1](https://example.com)', '- 清單 (#1)', '一行  ', '1.5 倍快', '- 2026 年'):
             with self.subTest(line=line):
                 self.assertEqual(check(f'## 已知問題\n\n{line}\n\n{FULL}'), [])
 
@@ -174,9 +174,9 @@ class Inline(Base):
 
     def test_allowed_content(self) -> None:
         for content in (
-            '一般文字，含標點：(#1, #2)！*斜體* a|b', '嵌入版 `<nexus-chat>` 多一個屬性', '示範 `[x](../a.md) http://x \\n`',
-            '`a` `b`', '[有 字](https://example.com/a?b=1&c=%E5#段落)', '[a](https://example.com)[b](https://example.com)',
-            '驚嘆號！[a](https://example.com)', '[a](https://example.com/a_b?q="x"&r=[1]|2,3+4)',
+            '一般文字，含標點(#1, #2)！*斜體* 甲|乙', '嵌入版 `<nexus-chat>` 多一個屬性', '示範 `[x](../a.md) http://x \\n`',
+            '`a` `b`', '[有 字](https://example.com/a?b=1&c=%E5#段落)', '[甲](https://example.com)[乙](https://example.com)',
+            '驚嘆號！[甲](https://example.com)', '[甲](https://example.com/a_b?q="x"&r=[1]|2,3+4)',
         ):
             with self.subTest(content=content):
                 self.allowed(content)
@@ -272,7 +272,7 @@ class Links(Base):
     def test_version_ref_ends_at_url_punctuation(self) -> None:
         for url in (f'{REPO}/blob/v0.7.0?plain=1', f'{REPO}/tree/v0.7.0#readme', f'{REPO}/tree/v0.7.0'):
             with self.subTest(url=url):
-                self.assertEqual(check(f'## 已知問題\n\n- [a]({url})\n\n{FULL}'), [])
+                self.assertEqual(check(f'## 已知問題\n\n- [甲]({url})\n\n{FULL}'), [])
 
     def test_repo_file_links_pinned_to_this_version(self) -> None:
         other = 'https://github.com/demianli/Nexus-Agent'
@@ -287,7 +287,7 @@ class Links(Base):
         ):
             with self.subTest(url=url):
                 self.assertReports(check(f'## 已知問題\n\n- [a]({url})\n\n{FULL}'), '固定在 v0.7.0')
-        pinned = f'[a]({REPO}/blob/v0.7.0/docs/a.md)'
+        pinned = f'[甲]({REPO}/blob/v0.7.0/docs/a.md)'
         self.assertEqual(check(f'## 已知問題\n\n- {pinned}\n\n{FULL}'), [])
         second = f'{pinned} [b]({REPO}/blob/develop/docs/a.md)'
         self.assertReports(check(f'## 已知問題\n\n- {second}\n\n{FULL}'), '固定在 v0.7.0')
@@ -373,6 +373,98 @@ class PreviousTag(Base):
                 text = f'## 完整清單\n\n{REPO}/compare/{pair}\n'
                 self.assertReports(run({'docs/release-notes/v0.7.0.md': text}, None, set()), '要有')
         self.assertReports(run({'docs/release-notes/v0.7.0.md': CHANGES}, None, set()), '要有')
+
+
+ORIGINAL = Path(__file__).with_name('release_notes_original_v0.7.0.md')
+REWRITE = ROOT / 'docs/release-notes/v0.7.0.md'
+RULES = ('一條最多三句', '一句最多 50 字', '一句一件事', '不用內部詞', '英文詞要登記')
+# 每條規則接在任一行尾端都要擋下的字。
+INJECTIONS = (
+    ('一條最多三句', '。甲。乙。丙。丁'),
+    ('一句最多 50 字', '。' + '長' * 51),
+    ('一句一件事', '；甲'),
+    ('一句一件事', ';甲'),
+    ('一句一件事', '：甲'),
+    ('不用內部詞', '起動'),
+    ('英文詞要登記', ' session'),
+)
+
+
+def known(content: str) -> list[str]:
+    return check(f'## 已知問題\n\n{content}\n\n{FULL}')
+
+
+class Wording(Base):
+    def test_original_v070_is_rejected(self) -> None:
+        violations = check(ORIGINAL.read_text(encoding='utf-8'), guide=True)
+        for rule in RULES[1:]:
+            with self.subTest(rule=rule):
+                self.assertReports(violations, f'違反「{rule}」')
+        self.assertTrue(all('違反「' in v for v in violations), violations)
+        words = {re.search(r"'([^']+)'", v).group(1) for v in violations if '英文詞要登記' in v}
+        self.assertEqual(words, {'home', 'session'})
+
+    def test_rewrite_passes(self) -> None:
+        self.assertEqual(check(REWRITE.read_text(encoding='utf-8'), guide=True), [])
+
+    def test_every_line_of_the_rewrite_is_checked_by_every_rule(self) -> None:
+        lines = REWRITE.read_text(encoding='utf-8').splitlines()
+        full = lines.index('## 完整清單')
+        self.assertEqual({rule for rule, _ in INJECTIONS}, set(RULES))
+        for number, line in enumerate(lines, 1):
+            for rule, injected in INJECTIONS:
+                with self.subTest(number=number, rule=rule, injected=injected):
+                    changed = [*lines[: number - 1], line + injected, *lines[number:]]
+                    violations = check('\n'.join(changed) + '\n', guide=True)
+                    if number > full + 1:
+                        # 「完整清單」的內容不套用字規則，由固定網址那條擋。
+                        self.assertReports(violations, '整段就是這一行網址')
+                    else:
+                        self.assertReports(violations, f'第 {number} 行：違反「{rule}」')
+
+    def test_limits(self) -> None:
+        for content in ('甲。乙。丙。', '甲。乙。丙', '長' * 50, f'{"長" * 50}。{"長" * 50}。', '請先檢查這幾項：'):
+            with self.subTest(content=content):
+                self.assertEqual(known(content), [])
+        self.assertReports(known('甲。乙。丙。丁。'), '這行有 4 句')
+        self.assertReports(known('短句。' + '長' * 51), '51 字')
+
+    def test_every_banned_word_names_its_replacement(self) -> None:
+        for word, better in BANNED.items():
+            with self.subTest(word=word):
+                self.assertReports(known(f'- 甲{word}乙'), f'第 3 行：違反「不用內部詞」：{word!r} 改寫成「{better}」')
+
+    def test_english_words(self) -> None:
+        for content in ('v0.6.5 和 v0.7.0-rc.1', '4GiB 的 Linux 主機', 'MCP server'):
+            with self.subTest(content=content):
+                self.assertEqual(known(content), [])
+        for content, word in (('linux', 'linux'), ('v2', 'v2'), ('v0.6', 'v0.6'), ('用home目錄', 'home'), ('servers', 'servers')):
+            with self.subTest(content=content):
+                self.assertReports(known(content), f'違反「英文詞要登記」：{word!r}')
+
+    def test_inline_code_is_not_judged(self) -> None:
+        self.assertEqual(known(f'改用 `起動；home：{"x" * 60}。。。。` 這個值'), [])
+
+    def test_link_url_is_not_judged_but_link_text_is(self) -> None:
+        url = f'https://example.com/home;session/{"x" * 60}'
+        self.assertEqual(known(f'[說明]({url})'), [])
+        self.assertReports(known(f'[home]({url})'), "'home'")
+
+    def test_quoted_output_is_not_judged(self) -> None:
+        self.assertEqual(known(f'會印出「session 起動失敗；原因：{"長" * 60}。。。。」這行'), [])
+        self.assertReports(known('「輸出」之後起動'), "'起動'")
+
+    def test_trailing_issue_numbers_do_not_count(self) -> None:
+        for numbers in (' (#1)', ' (#1, #2)', '（#1、#2）', ' (#1)。'):
+            with self.subTest(numbers=numbers):
+                self.assertEqual(known('長' * 50 + numbers), [])
+        self.assertReports(known('長' * 45 + ' (#1234) 之後'), '一句最多 50 字')
+
+    def test_message_says_what_passing_means(self) -> None:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(main([]), 0)
+        self.assertIn('不代表內容正確或好讀', out.getvalue())
 
 
 class Repo(unittest.TestCase):
