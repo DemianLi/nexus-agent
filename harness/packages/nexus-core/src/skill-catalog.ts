@@ -127,7 +127,8 @@ const MAX_SKILL_DESCRIPTION_LENGTH = 1024;
  * - `invalid`：基座會收，但旗標解析拋錯。dsh 整份不收，**也不參與同名決勝**；
  * - `ignored`：不存在、太大、沒有 frontmatter、YAML 壞了、缺 `name`／`description`。基座自己也跳過（並自己 warn），這裡不表態；
  * - `unreadable`：「不存在」以外的讀檔錯誤（權限、路徑不合法、backend 拋例外……）。不知道那份叫什麼名字，同名決勝做不了，
- *   所以這一次掃描算**不完整**（同 dsh `skill-filesystem/src/index.ts:864-865`、`:893-896` 拋錯）。
+ *   所以這一次掃描算**不完整**（同 dsh `skill-filesystem/src/index.ts:864-865`、`:893-896` 拋錯）。唯一的例外見
+ *   {@link isUnreadableByName}。
  */
 type SkillFileOutcome =
   | { readonly kind: 'skill'; readonly entry: SkillCatalogEntry }
@@ -274,6 +275,15 @@ function isSingleSkill(files: NonNullable<LsResult['files']>): boolean {
 }
 
 /**
+ * 目錄名含 `..` 的技能讀不到是名字造成的：基座的 `ls` 照列它，讀檔在字面檢查就拒（回 `invalid_path`），模型的 `read_file`
+ * 也一樣。所以只跳過這一個，掃描仍算完整。兩個條件缺一不可：backend 把認不得的系統錯誤（`EIO`、`EMFILE`、`ELOOP` 等）
+ * 也歸進 `invalid_path`，名字正常的目錄回它是真的讀不到。
+ */
+function isUnreadableByName(directoryName: string, reason: string): boolean {
+  return reason === 'invalid_path' && directoryName.includes('..');
+}
+
+/**
  * 掃一個來源。`ls` 回 `error` 或拋例外，這一次掃描算不完整（dsh 列根目錄遇到「不存在」以外的錯誤會拋，`:766-773`）。
  * `FilesystemBackend.ls` 自己把所有錯誤吞成空列表（`src-C9o7b5C6.js:657-659`），那種失敗這一側看不出來；
  * 基座拿到的是快照裡同一份空列表，所以不會因此漏出該藏的技能。
@@ -297,15 +307,22 @@ async function scanSource(
     return;
   }
   const files = listed.files ?? [];
-  const skillMdPaths = isSingleSkill(files)
-    ? [`${dir}SKILL.md`]
+  const targets = isSingleSkill(files)
+    ? [{ directoryName: entryName(dir), skillMdPath: `${dir}SKILL.md` }]
     : files
         .filter((info) => info.is_dir)
-        .map((info) => `${dir}${entryName(info.path)}${sep}SKILL.md`);
-  for (const skillMdPath of skillMdPaths) {
+        .map((info) => {
+          const directoryName = entryName(info.path);
+          return { directoryName, skillMdPath: `${dir}${directoryName}${sep}SKILL.md` };
+        });
+  for (const { directoryName, skillMdPath } of targets) {
     const outcome = await readSkillOutcome(backend, skillMdPath, snapshot);
     if (outcome.kind === 'unreadable') {
-      snapshot.incomplete ??= `${skillMdPath} 讀不到：${outcome.reason}`;
+      if (isUnreadableByName(directoryName, outcome.reason)) {
+        console.warn(`技能檔 ${skillMdPath} 跳過：目錄名含 ".."，讀不到`);
+      } else {
+        snapshot.incomplete ??= `${skillMdPath} 讀不到：${outcome.reason}`;
+      }
     }
     snapshot.scanned.push({ skillMdPath, outcome });
   }
@@ -334,7 +351,8 @@ export interface SkillCatalogScan {
   /** 每個名字一份（同名後者贏），照第一次出現的順序。讀不到的那幾份不在這裡。 */
   readonly skills: readonly SkillCatalogEntry[];
   /**
-   * 這次掃描完不完整：`ls` 或讀 `SKILL.md` 遇到「不存在」以外的錯誤就是 `false`。這時 `skills` 可能少了讀不到的那份，
+   * 這次掃描完不完整：`ls` 或讀 `SKILL.md` 遇到「不存在」以外的錯誤就是 `false`；目錄名含 `..` 而讀不到的
+   * 只跳過那一個，不算。`false` 時 `skills` 可能少了讀不到的那份，
    * 順位較低的同名技能會頂上來，所以消費端要自己決定能不能用。
    */
   readonly complete: boolean;
@@ -463,7 +481,8 @@ function escapeText(value: string): string {
  *
  * - **完整**：拿掉同名勝出的那一份是 `disable-model-invocation: true` 的名字（所有來源裡同名的目錄一起拿掉；dsh 是先決勝、
  *   再過濾），以及旗標不合規的目錄（它在 dsh 不成為候選，所以同名、順位較低的合規技能照常列）；
- * - **不完整**（`ls` 或讀 `SKILL.md` 遇到「不存在」以外的錯誤）：每個來源都回空列表，這一次一份技能都不給模型。讀不到的那份
+ * - **不完整**（`ls` 或讀 `SKILL.md` 遇到「不存在」以外的錯誤；目錄名含 `..` 而讀不到的只跳過那一個，不算）：
+ *   每個來源都回空列表，這一次一份技能都不給模型。讀不到的那份
  *   叫什麼名字不知道，只藏它或它那個來源，順位較低的同名技能就會露出來；dsh 遇到不完整的快照也是整份目錄不發
  *   （`tool-skill/src/index.ts:227`）。記一行 warn，並經 `onScan` 告訴呼叫端，讓它別把這次的空結果當成定案。
  *
@@ -471,15 +490,20 @@ function escapeText(value: string): string {
  *
  * @param backend - 交給基座的那一個，實例或工廠都可以。
  * @param sources - 同交給基座的 `sources`。
- * @param onScan - 每次掃描完叫一次，`complete` 是這次掃描完不完整。
+ * @param onScan - 每次掃描完叫一次，`complete` 是這次掃描完不完整，`state` 是基座這次掃描交給工廠的那個
+ *   state 物件，呼叫端用物件身分認出是哪一次掃描。
  */
 export function modelVisibleSkillsBackend(
   backend: AnyBackendProtocol | BackendFactory,
   sources: readonly string[],
-  onScan?: (complete: boolean) => void,
+  onScan?: (complete: boolean, state: unknown) => void,
 ): BackendFactory {
   return async (runtime: BackendRuntime) =>
-    withSnapshot(await resolveBackend(backend, runtime), sources, onScan);
+    withSnapshot(
+      await resolveBackend(backend, runtime),
+      sources,
+      onScan && ((complete) => onScan(complete, runtime.state)),
+    );
 }
 
 function withSnapshot(

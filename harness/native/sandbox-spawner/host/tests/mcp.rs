@@ -886,6 +886,67 @@ mod pool {
     }
 
     #[tokio::test]
+    async fn 寫了_fail_on_startup_error_的列_建立那一份也照上限回錯_留在池裡繼續連() {
+        let gate = Arc::new(Notify::new());
+        let fake = Fake::new([Step::UpAfter(Arc::clone(&gate), &["a"])]);
+        let (log, _) = logs();
+        let pool = Pool::new(
+            fake.clone(),
+            Vec::new(),
+            log,
+            Some(Duration::from_millis(100)),
+        );
+        let s = server(json!({ "failOnStartupError": true }));
+        let got = tokio::time::timeout(Duration::from_secs(5), pool.acquire(&s, true))
+            .await
+            .expect("建立那一份照上限回");
+        assert_eq!(
+            got.map(|_| ()).expect_err("寫了 failOnStartupError 就回錯"),
+            "mcp-client(fake): still connecting after 100ms — this assembly goes without its tools; the connection keeps trying in the background"
+        );
+        assert_eq!(pool.connections().len(), 1, "到期的那一份留在池裡");
+        gate.notify_one();
+        let shared = pool.connections().remove(0);
+        until("背景那一次連上", || {
+            shared.status() == Status::Connected
+        })
+        .await;
+        let next = pool.acquire(&s, true).await.expect("下一次取用拿得到");
+        assert_eq!(next.error, None);
+        assert_eq!(fake.attempts(), 1, "用的是背景那一次，不重連");
+        pool.close().await;
+    }
+
+    /// 放棄重連之後讓它重起的那次取用，跟建立那一份一樣套上限。
+    #[tokio::test]
+    async fn 讓放棄的那一份重起的取用也照上限回() {
+        let fake = Fake::new([Step::Fail("連不上"), Step::Hang]);
+        let (log, _) = logs();
+        let pool = Pool::new(
+            fake.clone(),
+            Vec::new(),
+            log,
+            Some(Duration::from_millis(100)),
+        );
+        let s = server(json!({ "reconnect": { "enabled": false } }));
+        let first = pool.acquire(&s, true).await.expect("照樣回");
+        until("放棄", || first.shared.gave_up()).await;
+        let got = tokio::time::timeout(Duration::from_secs(5), pool.acquire(&s, true))
+            .await
+            .expect("重起的那次取用要在上限內回")
+            .expect("照樣回");
+        assert!(
+            got.error
+                .as_deref()
+                .is_some_and(|e| e.contains("still connecting after 100ms")),
+            "{:?}",
+            got.error
+        );
+        assert_eq!(fake.attempts(), 2);
+        pool.close().await;
+    }
+
+    #[tokio::test]
     async fn 建立那一份的等待上限() {
         let fake = Fake::new([Step::Hang]);
         let (log, _) = logs();
@@ -908,16 +969,17 @@ mod pool {
 }
 
 mod http {
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
 
-    use super::common::fake_mcp::{handler, FakeMcp, Sessions};
+    use super::common::fake_mcp::{handler, stall_initialize, FakeMcp, Sessions};
     use super::common::{client, wait_for};
     use super::common::{fixture, RefusedPort, Request, Response, TlsServer};
     use super::*;
     use nexus_host::mcp::connection::{
         call_meta, connect, instructions_of, list_all_tools, Http, MAX_RESPONSE_BYTES,
     };
-    use nexus_host::mcp::pool::{Connector as _, Generation as _, Log, Pool};
+    use nexus_host::mcp::pool::{Connector as _, Generation as _, Log, Pool, Status};
     use nexus_host::proxy::ProxyPolicy;
     use nexus_host::tls::{client_config, http_client};
     use rmcp::model::{CallToolRequestParams, RequestId};
@@ -926,6 +988,44 @@ mod http {
         let log: Arc<Mutex<Vec<Request>>> = Arc::default();
         let server = TlsServer::start(handler(fake, Arc::clone(&log)));
         (server.port, log)
+    }
+
+    /// 握手卡住、而且那一個請求永遠不回：背景那次嘗試不會自己結束，管理者 `reconnect` 之後重新送的連得上。
+    #[tokio::test]
+    async fn 握手一直沒回_reconnect_之後重新送_連得上() {
+        for fail_on_startup_error in [false, true] {
+            let stuck = Arc::new(AtomicBool::new(true));
+            let server_side = TlsServer::start(stall_initialize(
+                handler(FakeMcp::with_tools(false, &["a"]), Arc::default()),
+                Arc::clone(&stuck),
+                false,
+            ));
+            let pool = Pool::new(
+                Http::new(client()),
+                Vec::new(),
+                quiet(),
+                Some(Duration::from_millis(300)),
+            );
+            let s = server(
+                server_side.port,
+                json!({ "failOnStartupError": fail_on_startup_error }),
+            );
+            match pool.acquire(&s, true).await {
+                Ok(got) => assert!(got.error.is_some() && !fail_on_startup_error),
+                Err(_) => assert!(fail_on_startup_error),
+            }
+            let shared = pool.connections().remove(0);
+            stuck.store(false, Ordering::SeqCst);
+            shared.reconnect().expect("重連");
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while shared.status() != Status::Connected {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .expect("重新送的要連得上");
+            pool.close().await;
+        }
     }
 
     fn server(port: u16, extra: serde_json::Value) -> Server {

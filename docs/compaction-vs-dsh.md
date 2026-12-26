@@ -142,9 +142,13 @@
 
 **照 dsh**：overflow 路徑會先 `pruneSession`，再呼叫 `selectCompactableRange(session, measurement, 0)`，`index.ts:302-308` @8bd0733。說明「overflow bypasses the normal threshold and retained-tail policy」在 `:284-286`【核了】。舊註解（4edd74ab）指 `index.ts:262`、`:294`；8bd0733 上 `:262` 是 `summarize` 的說明（`ctx.llm.stream()` 那句），`:294` 是 `trigger` 參數，都不是 overflow 的出處。
 
-## 12. 門檻觸發、摘要失敗：記 warn，照原請求送出
+## 12. 門檻觸發、摘要失敗：記 warn，照原請求送出；連續失敗就退避
 
-**照 dsh**：pre-step listener 在 `index.ts:157-175` @8bd0733，warn 的字串「step compaction failed: …; continuing the turn」在 `:171`【核了】。舊註解（4edd74ab）指 `:158-175`（差一行）和 `:163-173`；8bd0733 上 try/catch 是 `:162-172`。
+**失敗那一步照 dsh，多一層退避是偏離**。失敗那一步：pre-step listener 在 `index.ts:157-175` @8bd0733，warn 的字串「step compaction failed: …; continuing the turn」在 `:171`【核了】。舊註解（4edd74ab）指 `:158-175`（差一行）和 `:163-173`；8bd0733 上 try/catch 是 `:162-172`。
+
+退避（#3988）：同一把鍵（thread 加呼叫身分）連續失敗 1、2、3、4 次之後，分別隔 0、2、4、8 步才再試，上限 8 步；摘要生效就歸零，使用者按停止打斷的不算。端點超窗那條（第 13 節）失敗也計數，但退避不擋它的緊急摘要。dsh 這一側有沒有跨步的退避：沒查。
+
+理由：摘要請求重播主請求、帶著全部工具，模型可能只回工具呼叫；沒有退避時每一步都白打兩次模型。沒選的做法是改用不帶工具的請求重試（多打模型、吃不到前綴快取，仍可能不回文字）與只改提示詞或 `tool_choice`（只降低機率）。退避期間歷史不壓縮，跟摘要失敗時一樣；模型一直不回文字時，仍靠端點超窗的緊急摘要。
 
 ## 13. 端點超窗、摘要也失敗
 

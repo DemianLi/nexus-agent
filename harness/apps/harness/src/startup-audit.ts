@@ -134,7 +134,7 @@ export function auditStartupEntries(
   loaded: Pick<LoadedPluginConfig, 'dropped'>,
   options: StartupAuditOptions,
 ): void {
-  const required = requiredIds(options);
+  const required = withFatal(requiredIds(options), loaded.dropped);
   const count = loaded.dropped.filter((drop) => required.has(drop.id)).length;
   if (count > 0) {
     throw new StartupError(startupDiagnostic(loaded.dropped, required, count), loaded.dropped);
@@ -153,7 +153,9 @@ export function optionalEntriesOf(
 ): ReadonlySet<PluginEntry> {
   const required = requiredIds(options);
   return new Set(
-    [...loaded.rows].filter(([, row]) => !required.has(row.id)).map(([entry]) => entry),
+    [...loaded.rows]
+      .filter(([, row]) => !required.has(row.id) && row.fatal !== true)
+      .map(([entry]) => entry),
   );
 }
 
@@ -378,6 +380,14 @@ export function describeDrop(drop: StartupDrop): string {
 /** 必掛名單：這幾列掉了就起不來；`live` 時另含模型那一列。 */
 export function requiredIds(options: StartupAuditOptions): ReadonlySet<string> {
   return options.live ? new Set([...REQUIRED_ENTRY_IDS, ...LIVE_ENTRY_IDS]) : REQUIRED_ENTRY_IDS;
+}
+
+/** 必掛名單，加上這一次掉了、自己標著不能少的列。 */
+function withFatal(
+  required: ReadonlySet<string>,
+  dropped: readonly StartupDrop[],
+): ReadonlySet<string> {
+  return new Set([...required, ...dropped.filter((drop) => drop.fatal).map((drop) => drop.id)]);
 }
 
 /** 起不來那一則：必掛的標出來，可少掛的一起列。 */

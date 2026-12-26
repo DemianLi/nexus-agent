@@ -2,9 +2,9 @@
 //!
 //! - 鍵是整份設定加實際的 elicitation 旗標（[`Server::pool_key`]）。
 //! - 舊的一份留到池關：不數使用者、不回收。
-//! - 建立那一份的取用等第一次連線落定（建池給了 `first_acquire_wait`、又沒寫 `failOnStartupError` 時最多等那麼久）；
-//!   寫了 `failOnStartupError` 就回錯、池裡不留。其餘的取用最多等 [`FIRST_CONNECT_WAIT`]；到期或第一次失敗時，
-//!   寫了 `failOnStartupError` 就回錯，否則錯誤放在 [`Acquired::error`]、照樣回。
+//! - 建立那一份（與讓放棄的那一份重起）的取用等第一次連線落定，建池給了 `first_acquire_wait` 時最多等那麼久，寫了 `failOnStartupError` 的列也一樣；
+//!   其餘的取用最多等 [`FIRST_CONNECT_WAIT`]。到期或第一次失敗時，寫了 `failOnStartupError` 就回錯，否則錯誤放在 [`Acquired::error`]、照樣回。
+//!   在期限內就失敗、又寫了 `failOnStartupError` 的那一份池裡不留；到期的那一份留著，連線在背景繼續。
 //! - 斷線空窗裡 [`Shared::current`] 是 `None`，[`Shared::listed`] 回最近一代的清單。
 //! - 放棄重連之後，下一次取用在**同一份**上重起監督者、重新起算預算，握著它的綁定跟著恢復。
 //! - 每一份可以查狀態、手動重連、停用、啟用（[`Shared::status`]、[`Shared::reconnect`]、[`Shared::disable`]、[`Shared::enable`]）。停用只記在記憶體裡。
@@ -661,8 +661,7 @@ pub struct Pool<C: Connector> {
 }
 
 impl<C: Connector> Pool<C> {
-    /// `secrets`：每一份連線的錯誤都要換掉的字串（代理帳密等）。`first_acquire_wait`：建立那一份的取用最多等多久，
-    /// 只套在沒寫 `failOnStartupError` 的列；`None` 等到落定。
+    /// `secrets`：每一份連線的錯誤都要換掉的字串（代理帳密等）。`first_acquire_wait`：建立那一份的取用最多等多久；`None` 等到落定。
     pub fn new(
         connector: C,
         secrets: Vec<String>,
@@ -718,9 +717,7 @@ impl<C: Connector> Pool<C> {
             }
         };
         let wait = if created || restarted {
-            (!server.fail_on_startup_error)
-                .then_some(self.first_acquire_wait)
-                .flatten()
+            self.first_acquire_wait
         } else {
             Some(FIRST_CONNECT_WAIT)
         };

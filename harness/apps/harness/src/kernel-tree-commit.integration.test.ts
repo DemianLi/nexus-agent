@@ -82,7 +82,7 @@ describe.skipIf(BIN === undefined)(
         },
         async (rows) => {
           calls.push(rows);
-          await holder.client?.call('tree', { rows: rows as never });
+          return holder.client?.call('tree', { rows: rows as never });
         },
         () => undefined,
         observed,

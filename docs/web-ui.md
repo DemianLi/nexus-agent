@@ -611,7 +611,7 @@
 - **在哪一刻擋**：
   - 掃原始碼的測試（`web/src/styles/*.test.ts`、`web/src/components/ui/local-edits.test.ts`）在合併前擋。PR 動到 `web/src` 的 tsx、css 或 `web/tokengen/` 時，CI 輕的模式會跑它們（`.github/scripts/plan_ci.py`）。
   - 真瀏覽器的 `web/guard/` 在排隊合併合併前跑的完整一輪擋；視覺回歸在合進 `develop` 之後由 `develop-cache.yml` 那一輪列出，不擋合併。
-  - axe 跑兩層。jsdom 那一層（`src/test/axe.ts`）跟著元件測試在合併前跑，算不了看像素與尺寸的規則。真瀏覽器那一層（`guard/guard.test.ts`）對 `guard/` 的測試頁跑全部規則，含 `color-contrast` 與 `target-size`；總覽與每個子頁亮暗各跑一次（浮層開著、選單展開的樣子在子頁上）。
+  - axe 跑兩層。jsdom 那一層（`src/test/axe.ts`）跟著元件測試在合併前跑，算不了看像素與尺寸的規則。真瀏覽器那一層（`guard/guard.test.ts`）對 `guard/` 的測試頁跑全部規則，含 `color-contrast` 與 `target-size`；總覽與每個子頁亮暗各跑一次（浮層開著、選單展開的樣子在子頁上）。子頁掃描先等內容畫完才掃：新子頁要在 `guard/harness.ts` 的 `OVERLAY_READY` 登記 ready 選擇器，沒登記或等不到就紅。
   - 子頁只畫一塊元件，所以問整份文件結構的規則（有沒有 main、h1、landmark）在子頁上不跑，清單在 `AXE_PAGE_RULES`。
   - 已知的違規列在 `guard/harness.ts` 的 `AXE_KNOWN` 與 `AXE_KNOWN_OVERLAYS`，清單只會變短。
 - **無障礙**：WCAG 2.2 AA 是硬門檻（§8）。每個共用元件要有鍵盤與焦點的測試。

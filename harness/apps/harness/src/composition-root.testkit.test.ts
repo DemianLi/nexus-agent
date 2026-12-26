@@ -7,7 +7,11 @@ import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
 
 import { startCliPair } from './cli-composition.js';
 
-import { compositionRoots, requireCompositionBinary } from './composition-root.testkit.js';
+import {
+  COMPOSITION_CLOSE_HOOK_MS,
+  compositionRoots,
+  requireCompositionBinary,
+} from './composition-root.testkit.js';
 import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { createLeafRoot } from './leaf-root.js';
@@ -17,7 +21,7 @@ import { useTempDirs } from './temp-dirs.testkit.js';
 const temps = useTempDirs();
 const roots = compositionRoots();
 
-afterEach(() => roots.close());
+afterEach(() => roots.close(), COMPOSITION_CLOSE_HOOK_MS);
 
 /** `pgrep`、`ps` 查不到任何行程時以 1 結束。 */
 function lines(command: string, args: string[]): string[] {
@@ -69,15 +73,18 @@ describe('組合模式的測試根', () => {
     expect(root.tree.kernelTools('goal')).toContain('create_goal');
   }, 60_000);
 
-  it('收根出錯時 close 拋出來，不吞掉', async () => {
+  it('收根出錯時 close 拋出來，其餘的根與行程照樣收', async () => {
     const own = compositionRoots();
+    await own.open();
+    // close 從後開的收起：出錯的是先收的這一個。
     const root = await own.open();
     const dispose = root.dispose.bind(root);
     vi.spyOn(root, 'dispose').mockImplementation(async () => {
       await dispose();
       throw new Error('卸根壞了');
     });
-    await expect(own.close()).rejects.toThrow('收組合模式的根失敗');
+    expect(await closeErrors(own)).toEqual(['卸根壞了']);
+    expect(pairProcesses()).toEqual([]);
   }, 60_000);
 
   it('沒有錯誤時 close 正常結束', async () => {
@@ -139,6 +146,7 @@ describe('組合模式的測試根', () => {
     await vi.waitFor(() => expect(thrown).toHaveLength(1), 10_000);
     expect(String(thrown[0])).toContain('組合行程的橋斷了');
     await own.close();
+    expect(pairProcesses()).toEqual([]);
   }, 60_000);
 
   it('還在開的時候就 close，等它開完再收掉', async () => {
@@ -209,6 +217,7 @@ describe('組合模式的測試根', () => {
     signalPid(host!.pid, 'SIGKILL');
     await vi.waitFor(() => expect(lines.join('\n')).toContain('[宿主] 結束了'), 10_000);
     expect(await closeErrors(own)).toEqual([expect.stringContaining('[宿主] 結束了')]);
+    expect(pairProcesses()).toEqual([]);
   }, 60_000);
 
   it.each([undefined, ''])('缺組合行程（%j）直接拋，不跳過', (binary) => {

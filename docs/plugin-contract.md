@@ -92,7 +92,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
 | `config` | zod `strictObject`；未知鍵讓載入失敗是登記過的偏離 |
 | `reload` | `{ code, config }`，見下 |
 | `capabilities` | 子行程、網路、檔案系統等特權；這一刀只驗它在場，「不宣告就不給」另開一張 |
-| `hooks` | 選填，只有 `contract: 'v2'` 能寫。這顆插件在 handle 與逐條 thread 上登記的 hook 與訂閱事件的輸入輸出 schema，用 `@nexus/sdk/v2` 的 `defineHooks` 取 `hooks.ts` 裡的那一份，不自己寫。接了沒宣告的、宣告的不是 `hooks.ts` 那一份的，新一致性套件的 `hooks-schema` 格紅 |
+| `hooks` | 選填，只有 `contract: 'v2'` 能寫。這顆插件在 handle 與逐條 thread 上登記的 hook 與訂閱事件的輸入輸出 schema，用 `@nexus/sdk/v2` 的 `defineHooks` 取 `hooks.ts` 裡的那一份，不自己寫。接了沒宣告的、宣告的不是 `hooks.ts` 那一份的，新一致性套件的 `hooks-schema` 格紅。**宣告的後果**：宣告了擋得住或藏得掉工具呼叫的接法（`hooks.ts` 的 `HOOK_RESTRICTS`：`tools:gate`、`thread:gate`、`tools:gateRules`、`thread:admit`、`thread:tools/execute`、`tools/pre-execute`、`tools/execute`），組合模式下這一列裝不上（送進內核之後掉了，含組 thread 時掉的）時對話不開，原因指名這一列。讀清單那一步就掉的（模組載不進來、設定驗不過）照原規則：不在必掛名單上的只掉那一列、對話照開。出貨的 `mcp` 另有一個例外：`failOnStartupError: true` 而 server 起不來（連不上、逾時、憑證或沙箱包不起來、列不出工具）時只掉那一列、對話照開；server 活著而註冊不上（撞名、登記閘門）照樣不開（`harness/apps/harness/src/plugin-config.ts` 的 `dropsWithoutClosing`），部署方的插件沒有。沒照規定宣告的插件執行期認不出來 |
 
 **「必填」的意思是鍵要在。** `provides: []` 合法：`echo` 不提供任何服務也不要任何特權。
 
@@ -117,6 +117,16 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
 `harness/apps/harness/src/echo-on-tree-edges.test.ts` 的 H 格釘住兩邊不矛盾（宿主若有一天把 echo 挪進 `startup-read`，那份宣告就是
 謊話，這一條會紅），驗收 E／F 量到的行為也一樣——改前綴之後下一條 thread 是新值、開著的是舊值。`effectiveReload` 還沒有
 消費者（後台插件頁還沒做），所以「取較嚴」今天只在測試裡算。
+
+## 組合模式：重讀清單之後哪一列算數
+
+組合模式下葉子不自己挑列。`tree` 的回覆在提交**收斂**後才送（換掉的列都收完、依賴換了的列重掛完），內容是現在算數的每一列：列 id、內核給的列編號、狀態與沒掛好的原因。葉子只把回覆指名的那一份登記上樹。提交被退回時留用上一份名單。
+
+- **接手**：只在收到成功回覆時做一輪。先放掉不在名單上的；已經持有名字的列優先，其餘照清單順序；一列的登記全有或全無。
+- **撞名**（工具名、命令名、服務以外的任何登記，含登記那一刻才驗出的錯）：只有撞名的那一列掉了、講明原因，對話照開。限制類的列（必掛名單上的，或宣告了上表那幾種 `hooks` 的）掉了，對話不開（兩個例外見上表 `hooks` 那一格）。接手失敗不報回內核：那一列在內核仍算起著，依賴它服務的列照常。每次成功回覆都再試一次，所以對方讓出名字之後，再讀一次清單就接上。
+- **執行中與重啟後可能由不同的列持有**：執行中已經持有的優先，之後在清單前面加一列同名的，拿不到；重啟（或葉子補起）之後沒有人持有，清單前面的那一列拿到。
+- `apply` 裡當場拋的（例如沒授權拿閘門）仍整份退回；兩個插件提供同名服務也仍由內核整份退回。
+- `apply` 回來之後才登記的東西不上樹。
 
 ## 帶型別的 token 與三角色
 
@@ -232,7 +242,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
   沒寫的收下丟掉；用 zod 寫的插件用 `@nexus/tools` 的 `zodTool` 宣告（`schema` 與 `run(args, exec)`）：它經 `z.toJSONSchema(schema, { io: 'input' })` 產 `parameters`，`execute` 先 `safeParse`，驗不過回 `ok: false` 加 `z.prettifyError` 的輸出、不拋錯；預期中的拒絕用同一個套件的 `refusal(content, error?)`。**`parameters` 是 input 模式；送上線時，沒寫 `additionalProperties` 的物件補 `false`**，
   與遷移前的 zod 工具逐字相同。補的是**宿主**：轉接器在 `harness/packages/nexus-tool-adapter`（`@nexus/tool-adapter`），把 `NexusTool` 轉成 LangChain 工具，
   只有宿主 import 它，SDK 的 lint 擋插件原始碼 import；插件不碰 LangChain。主版號跳 major，宣告 `^1.x` 的消費者停在 PENDING，
-  樹上的消費者宣告 `^2.0.0`，goal（要 `deferContext`）與 ask-user（要 `interrupt`）宣告 `^2.1.0`（升級指南 [`tools-contract-2`](upgrade-guide/v0.6.0/tools-contract-2/guide.md)）。
+  樹上的消費者宣告 `^2.0.0`，goal（要 `deferContext`）宣告 `^2.1.0`，ask-user 宣告 `^2.13.0`（升級指南 [`tools-contract-2`](upgrade-guide/v0.6.0/tools-contract-2/guide.md)）。
   一致性套件多一格 `schema-json`。
   `2.2.0`（#2353）起 `NexusTool` 多一格選填的 `concludesTurn`：宣告「這顆工具可能在本體裡呼叫 `exec.concludeTurn()` 收這一輪」，轉接器把它轉成
   LangChain 工具的 `returnDirect`。`concludeTurn()` 只對宣告了的工具有效，宣告了也只有呼叫了才收（升級指南
@@ -247,7 +257,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
   **成功結果的 `artifact`**：不送模型的附帶資料，落在那則 `ToolMessage` 的 `artifact`、跟著日誌落盤；省略與 `[]` 是兩種值。
 - **工具接縫 2.6.1：`tools/execute` 交回結果的內容形狀**（`@nexus/tools`，#2416）。監聽者交回改過的 `message` 結果時：給了新的 `blocks`（跟工具本體那則造出的視圖不是同一個參照）就照 `blocks`；
   `blocks` 還是那一份（`{ ...view, … }` 一路展開帶過去的也算）時，形狀照本體回的那則——`content` 沒換就沿用原本的內容，換了就照原本是字串或陣列給新的文字，
-  陣列裡的圖之類的非文字塊這時不留，要留就自己給新的 `blocks`。修補號：介面不變，消費者的範圍不用改。
+  陣列裡的圖之類的非文字塊這時不留，要留就自己給新的 `blocks`。這時換上的 `content` 要是字串（省略也算換了），不是就拋 `TypeError`。修補號：介面不變，消費者的範圍不用改。
 - **工具接縫 2.9.0：`shape`、`command` 視圖的內容與行為改變**（`@nexus/tools`，#2575；升級指南 [`tools-contract-2-9`](upgrade-guide/v0.6.0/tools-contract-2-9/guide.md)）。
   `@nexus/tools` 自己的型別不變，改的是 `@nexus/core` 的工具事件契約（`tools/execute`、`tools/post-execute`、`tools/result`），經 `registry.events.on` 登記的監聽者看得到；
   `ToolThread.on('tools/execute', …)`（2.7.0）拿到的是不透明的 `ToolExecuteOutcome`，只有時刻改變。要用新欄位的消費者宣告 `^2.9.0`，不用的不必改範圍；受行為改變影響的見下面。
@@ -269,7 +279,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
     - 內層 core 監聽者換掉結果或短路時（先讀後改的拒絕、輸出校驗、`task` 撞限），交回完整的結果：`blocks` 是 `content` 那一格 `text`、`shape` 是 `text`，帶 `fresh: true`。
     - 這份 `blocks` 由 `content` 導出，生產者認的是參照：原樣交回或只換 `content`（`{ ...result, content }`），模型收到字串；給新的 `blocks`，連複製一份（`[...result.blocks]`）也算，模型收到陣列。
     - 代價：外側監聽者複製一份 `blocks` 就會把字串變成陣列；要保持字串就別複製，改 `content`。
-    - 例外：檔案工具失敗時補 `Error: ` 前綴、`grep`／`glob` 接上略過路徑的提示，這兩處只改 `content`，`blocks` 仍是工具本體那一份，兩者的文字對不上（#2584 追蹤）；要讀這兩種結果的文字，讀 `content`。
+    - 檔案工具失敗時補 `Error: ` 前綴、`grep`／`glob` 接上略過路徑的提示，只改文字、不帶 `fresh`：`blocks` 同樣是改過的 `content` 那一格 `text`，`shape` 照本體。原樣交回或只換 `content`，落地形狀照本體回的那則（字串或一個文字塊的陣列）；給新的 `blocks`（含複製一份）照給的落成陣列。
 - **工具接縫 2.10.0：`exec.interrupt` 多一種寫明的拒絕**（`@nexus/tools`，#2358）。
   - **新增的匯出**（向後相容）：`HumanInputUnavailable`（錯誤類別，`name` 是 `'HumanInputUnavailable'`）與 `isHumanInputUnavailable(error)`（看 `name` 認，不靠 `instanceof HumanInputUnavailable`，跨套件副本也認得）。
   - **什麼時候丟**：`--agent-loop native` 下這裡沒有人可以回答時——`invoke`／`stream`（帶不帶 thread 都是）、沒帶 thread 的 `streamEvents`，或前景子代理那一層——`exec.interrupt` 以 `HumanInputUnavailable` 拒絕，不問人。
@@ -291,6 +301,10 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
   - **一份向量**：`harness/native/sandbox-spawner/approval-vectors.json` 釘住規則、管道、政策與一次呼叫得出的決定與拒絕碼，以及兩邊都要整組不收的規則形狀（`invalid`）。TS（`harness/packages/nexus-core/src/gate-rules.test.ts`）與 Rust（`harness/native/sandbox-spawner/host/tests/approval.rs`）讀同一份；改語意要兩邊一起改。Rust 的判斷函式（`harness/native/sandbox-spawner/host/src/approval.rs`）只在組合模式的 native loop 接線：葉子把整條鏈交給組合行程、逐次問它（`harness/apps/harness/src/composition-approval.ts`）；其餘仍由 TS 判。鏈裡只要有一位函式閘門，整條留在葉子判。
   - **`gate(listener)` 是退路**：給寫不成資料的條件。規則是資料，組合模式的 native loop 交給 Rust 組合行程判；函式只能在對話行程判（組合模式下那就是葉子），葉子被攻破時答案不能當數。規則鏈也是葉子交出去的，所以葉子被攻破時同樣擋不住它不問就執行。
   - **組合模式**：授權名單與 `gate` 同一份；登記的規則一律改成 `tightenOnly: true`：後面的閘門照跑，取較嚴的，一樣嚴取後面的。
+- **工具接縫 2.13.0：驗證前改寫參數**（`@nexus/tools`，#2937）。`NexusTool` 多一格選填的 `repairArguments(args)`：宿主先呼叫它，回傳值照 `parameters` 驗，驗過的交給 `execute`。用的宣告 `^2.13.0`；不宣告的工具行為不變。
+  - **用途**：模型常寫錯而意圖清楚的格式。今天只有 `ask_user_question`（`questions` 寫成 JSON 字串、`options` 寫成字串陣列）。
+  - **只影響本體看到的**：送上線的 schema 不變；會話日誌、`tools/*` 事件與核准卡讀的仍是模型送出的原文。照參數判斷准不准的工具不要宣告，否則檢查看到的跟實際執行的不一樣。畫這顆工具參數的畫面要認同樣的寫法。
+  - 要是純函式、不拋錯。跟 `rawParameters` 併用在轉換時就拋。
 - **工具接縫 1.2.0：核准閘門**（`@nexus/tools`，#1466 Q1 (a)）。`ToolRegistry` 多一個**選配**方法 `gate(listener)`：登記一位 pre-execute 閘門，`(exec, next) => allow | deny | ask`，鏈底 `allow`（照 dsh
   `ctx.on('tools/pre-execute')` 的 waterfall）。**消費者**宣告 `^1.2.0`，並在呼叫前檢查 `gate` 存在（`1.0.0`／`1.1.0` 的提供者沒有它，缺就是啟動失敗而不是靜靜少一道閘）。**折進去**：
   `RowContributions.gates` → `registerFolded` 逐位進這條 thread 的 `registry.approvals.gate`（規則閘門走 `.rules`），**來源仍是那一列的 `name`（`submit-record (submit-record)`）**，

@@ -9,8 +9,8 @@
  * 在 client 那邊看我們自己傳了什麼，守不住「設定寫了但沒生效」那一類。零外部連線、不需要任何 key。
  */
 
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { connect, createServer as createNetServer } from 'node:net';
+import type { AddressInfo, Socket } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import type { ToolMessage } from '@langchain/core/messages';
 import { EXTERNAL_MCP_CONTENT_NOTICE } from '@nexus/core';
@@ -418,43 +418,61 @@ describe.each(TARGETS.filter((target) => target.transport === 'http'))(
 );
 
 describe('HTTP 連不上', () => {
-  /** 一個剛關掉的埠：連它會被拒絕。 */
-  async function closedPort(): Promise<string> {
-    const server = createServer();
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const { port } = server.address() as AddressInfo;
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-    return `http://127.0.0.1:${String(port)}/mcp`;
+  /**
+   * 拿一個沒人 listen 的本機埠跑 `body`，連它被拒絕。埠是一條本機連線的來源埠，連線到 `body` 結束才收：
+   * 放掉的埠會被平行測試的伺服器配走，「連不上」就變成連到別人。
+   *
+   * 連線不指定 `localAddress`：指定了 socket 會帶 `SO_REUSEADDR`，Linux 上別人照樣綁得上、listen 得了。
+   * 代價是別的 `connect` 仍可能自動配到同一個來源埠而連到自己，那一樣是連不上。
+   */
+  async function withRefusedPort(body: (url: string) => Promise<void>): Promise<void> {
+    const listener = createNetServer();
+    await new Promise<void>((resolve) => listener.listen(0, '127.0.0.1', resolve));
+    const accepted = new Promise<Socket>((resolve) => listener.once('connection', resolve));
+    const client = connect((listener.address() as AddressInfo).port, '127.0.0.1');
+    await new Promise<void>((resolve, reject) => {
+      client.once('connect', resolve).once('error', reject);
+    });
+    const peer = await accepted;
+    try {
+      await body(`http://127.0.0.1:${String(client.localPort)}/mcp`);
+    } finally {
+      client.destroy();
+      peer.destroy();
+      await new Promise<void>((resolve) => listener.close(() => resolve()));
+    }
   }
 
   it('預設：照樣掛上、沒有工具、交出一則警告', async () => {
     vi.stubEnv('NO_PROXY', '127.0.0.1');
-    const url = await closedPort();
-    const { registry, dispose } = await loadPlugins([
-      mcpEntry({ serverName: 'srv', connection: { transport: 'http', url } }),
-    ]);
-    try {
-      expect(modelToolNames(registry)).toEqual([]);
-      expect(registry.logger.warnings()).toHaveLength(1);
-      expect(registry.logger.warnings()[0]?.message).toMatch(
-        /^MCP 伺服器 "srv" 套不上沙箱、連不上/u,
-      );
-    } finally {
-      await dispose();
-    }
+    await withRefusedPort(async (url) => {
+      const { registry, dispose } = await loadPlugins([
+        mcpEntry({ serverName: 'srv', connection: { transport: 'http', url } }),
+      ]);
+      try {
+        expect(modelToolNames(registry)).toEqual([]);
+        expect(registry.logger.warnings()).toHaveLength(1);
+        expect(registry.logger.warnings()[0]?.message).toMatch(
+          /^MCP 伺服器 "srv" 套不上沙箱、連不上/u,
+        );
+      } finally {
+        await dispose();
+      }
+    });
   });
 
   it('寫 failOnStartupError: true：在 apply 裡拋', async () => {
     vi.stubEnv('NO_PROXY', '127.0.0.1');
-    const url = await closedPort();
-    await expect(
-      loadPlugins([
-        mcpEntry({
-          serverName: 'srv',
-          connection: { transport: 'http', url },
-          failOnStartupError: true,
-        }),
-      ]),
-    ).rejects.toThrow('mcp#0 (mcp)');
+    await withRefusedPort(async (url) => {
+      await expect(
+        loadPlugins([
+          mcpEntry({
+            serverName: 'srv',
+            connection: { transport: 'http', url },
+            failOnStartupError: true,
+          }),
+        ]),
+      ).rejects.toThrow('mcp#0 (mcp)');
+    });
   });
 });

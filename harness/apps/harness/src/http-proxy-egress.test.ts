@@ -2,8 +2,8 @@
  * 對外代理走真的入口。
  *
  * 政策與安裝本身的單元測試在 `@nexus/core` 的 `http-proxy/`；這裡量的是**產品路徑**：`runCli`、`runServe` 真的把
- * 代理裝上去，模型的請求真的到得了假代理。全部零憑證、零外部連線：目標是 `.invalid` 主機（永遠解析不到，
- * 只有假代理答得出來），假代理在 loopback。
+ * 代理裝上去，模型的請求真的到得了假代理。全部零憑證、零外部連線：目標是 `.invalid` 主機（沒有位址，
+ * 只有假代理答得出來；直連的那幾條在行程內直接回「找不到」），假代理在 loopback。
  *
  * **以「假代理有沒有收到」為準**，不是「有沒有呼叫設定函式」。
  */
@@ -12,6 +12,8 @@ import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { answerFakeHostNames } from '@nexus/core/src/fake-host-names.fixture.js';
 
 import { runCli } from './cli.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
@@ -40,6 +42,7 @@ const PROXY_NAMES = [
 let seen: string[] = [];
 let proxy: Awaited<ReturnType<typeof listenHttp>>;
 let proxyUrl: string;
+let names: ReturnType<typeof answerFakeHostNames>;
 
 const completion = JSON.stringify({
   id: 'chatcmpl-1',
@@ -72,6 +75,7 @@ const completionStream = [
   .concat('data: [DONE]\n\n');
 
 beforeAll(async () => {
+  names = answerFakeHostNames();
   proxy = await listenHttp((request, response) => {
     seen.push(`${request.method ?? ''} ${request.url ?? ''}`);
     const chunks: Buffer[] = [];
@@ -92,6 +96,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  names.restore();
   await proxy.close();
 });
 
@@ -101,6 +106,7 @@ afterEach(async () => {
   await running?.close();
   running = undefined;
   seen = [];
+  names.asked.length = 0;
   vi.unstubAllEnvs();
 });
 
@@ -222,12 +228,13 @@ describe('模型的請求走代理', () => {
     const home = privateDir();
     const cwd = privateDir();
 
-    // 沒有代理，`.invalid` 解析不到，這一輪失敗是預期的；要看的是假代理什麼都沒收到。
+    // 沒有代理，`.invalid` 解析不到，這一輪失敗是預期的；要看的是請求直連、假代理什麼都沒收到。
     await liveCli(home, cwd, writePatch(home, 'http://model-direct.invalid/v1')).catch(
       () => undefined,
     );
 
     expect(seen).toEqual([]);
+    expect(names.asked).toContain('model-direct.invalid');
   });
 });
 

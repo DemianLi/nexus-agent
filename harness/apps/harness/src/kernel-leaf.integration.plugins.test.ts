@@ -220,7 +220,7 @@ const ROSTER: readonly RosterEntry[] = [
   {
     id: 'mcp',
     config: MCP_CONFIG,
-    listRow: `- insert:\n    - id: mcp\n      name: '@nexus/plugin-mcp'\n      config: ${JSON.stringify(MCP_CONFIG)}\n`,
+    listRow: `- insert:\n    - id: mcp\n      name: '@nexus/plugin-mcp'\n      config: ${JSON.stringify({ ...MCP_CONFIG, failOnStartupError: false })}\n`,
     turns: [
       { content: '查一下', toolCalls: [{ name: MCP_TOOL, args: { topic: 'kernel' } }] },
       { content: '收工。' },
@@ -489,7 +489,7 @@ describe.skipIf(BIN === undefined)(
 
     it('清單掛兩台 MCP server：兩個 MCP 列都送進內核、各自判 Active，葉子不拒收（#3891）', async () => {
       const mcpRow = (id: string, serverName: string): string =>
-        `    - id: ${id}\n      name: '@nexus/plugin-mcp'\n      config: ${JSON.stringify({ ...MCP_CONFIG, serverName })}\n`;
+        `    - id: ${id}\n      name: '@nexus/plugin-mcp'\n      config: ${JSON.stringify({ ...MCP_CONFIG, serverName, failOnStartupError: false })}\n`;
       const paired = await startPaired({
         turns: [{ content: '好。' }],
         extraRows: `${disabledExcept('mcp')}- insert:\n${mcpRow('mcp', 'srv')}${mcpRow('mcp-crm', 'crm')}`,
@@ -508,6 +508,60 @@ describe.skipIf(BIN === undefined)(
       }
       expect(paired.leafLog()).not.toContain('v2 的列 id 要等於插件 id');
       expect(paired.compositionLog()).not.toMatch(/mcp.*(Failed|ApplyFailed)/u);
+    });
+
+    const strictMcpRow = (id: string): string =>
+      `    - id: ${id}\n      name: '@nexus/plugin-mcp'\n      config: ${JSON.stringify(MCP_CONFIG)}\n`;
+
+    it('failOnStartupError 開著的 mcp 列 server 起不來：掉那一列、講明原因，對話照開，別列的工具與把關都在（#4401）', async () => {
+      // 沒有宿主，組合模式的 MCP 一定起不來（同 ROSTER 的 mcp 那一段）。
+      const paired = await startPaired({
+        turns: [
+          { content: '叫 echo', toolCalls: [{ name: 'echo', args: { message: '還在' } }] },
+          { content: '查一下', toolCalls: [{ name: MCP_TOOL, args: { topic: 'kernel' } }] },
+          { content: '完成' },
+          {
+            content: '送出去。',
+            toolCalls: [
+              {
+                name: SUBMIT_RECORD_TOOL_NAME,
+                args: { file_path: '/visitors.csv', record: { 姓名: '阿明' } },
+              },
+            ],
+          },
+          { content: '收工。' },
+        ],
+        extraRows:
+          `${disabledExcept('mcp')}- id: echo\n  disabled: false\n- id: submit-record\n  disabled: false\n` +
+          `- insert:\n${strictMcpRow('mcp')}`,
+      });
+      opened.push(paired);
+      const events = await paired.client.openEvents(paired.thread);
+      await paired.client.runStart(paired.thread, '兩個都叫');
+      const state = await foldTurn(events);
+      await events.return?.(undefined);
+      const cards = state.entries.filter((entry): entry is ToolEntry => entry.kind === 'tool');
+      expect(cards.find((card) => card.name === 'echo')?.text).toBe('回聲：還在');
+      expect(cards.find((card) => card.name === MCP_TOOL)?.status, '掉了的那一列沒有工具').toBe(
+        'failed',
+      );
+      // 別列的把關還在：submit-record 照樣先問人。
+      const card = await approveAndFinish(paired, '幫我登記一位訪客', SUBMIT_RECORD_TOOL_NAME);
+      expect(card?.text).toBe('已經寫進 "/visitors.csv"：阿明');
+      const log = paired.leafLog();
+      expect(log).toMatch(/這一條沒掛上：mcp（@nexus\/plugin-mcp）.*沒帶 --host-socket/u);
+      expect(log).not.toContain('不能少掛的條目沒有掛上');
+    });
+
+    it('同一個 serverName 掛兩次：不是 server 起不來，對話不開（#4401）', async () => {
+      const paired = await startPaired({
+        turns: [{ content: '好。' }],
+        extraRows: `${disabledExcept('mcp')}- insert:\n${strictMcpRow('mcp').replace('"failOnStartupError":true', '"failOnStartupError":false')}${strictMcpRow('mcp-again')}`,
+      });
+      opened.push(paired);
+      await expect(paired.client.openEvents(paired.thread)).rejects.toThrow('下行被拒');
+      expect(paired.leafLog()).toContain('同一個 serverName 不能掛兩次');
+      expect(paired.leafLog()).toContain('不能少掛的條目沒有掛上');
     });
 
     it('工作區預放的檔在 /shared：讀得到、不能直接交付，複製進可寫根才交付得到（#3471）', async () => {
@@ -666,7 +720,7 @@ async function boot(options: LeafTreeOptions = {}): Promise<Booted> {
       await holder.client?.call('report', { ...body });
     },
     async (rows, host) => {
-      await holder.client?.call('tree', { rows: rows as never, host: host as never });
+      return holder.client?.call('tree', { rows: rows as never, host: host as never });
     },
     (line) => logs.push(line),
   );

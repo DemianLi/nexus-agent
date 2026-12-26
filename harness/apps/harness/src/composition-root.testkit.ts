@@ -14,6 +14,9 @@ import type { LeafTreeOptions } from './leaf-tree.js';
 const THREAD = 'test';
 const HOST_ENDED = '[宿主] 結束了';
 
+/** 叫 {@link CompositionRoots.close} 的 `afterEach` 時限：卡住的行程要到 `cli-composition.ts` 的收尾時限（約 15 秒）才被強制收，vitest 預設的 10 秒會先逾時、留下孤兒行程。 */
+export const COMPOSITION_CLOSE_HOOK_MS = 30_000;
+
 export function requireCompositionBinary(env: NodeJS.ProcessEnv = process.env): string {
   const binary = env[COMPOSITION_BIN_ENV];
   if (binary === undefined || binary === '') {
@@ -30,7 +33,7 @@ export interface CompositionRoots {
   /**
    * 收掉 {@link CompositionRoots.open} 開過的每一個根與它的一對；還在開的先等它開完。先收一對、再卸根。`afterEach` 叫。
    *
-   * @throws 收的途中任一步失敗，或宿主在收之前就自己結束了。
+   * @throws 收的途中任一步失敗，或收之前已經收到宿主結束的事件。
    */
   close(): Promise<void>;
 }

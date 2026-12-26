@@ -109,6 +109,7 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import type { SandboxModeSource } from './contained-backend.js';
 import { SHARED_WORKSPACE_PREFIX } from './thread-roots.js';
 import type { AttachmentStore } from './attachment-store.js';
+import { dropsWithoutClosing } from './plugin-config.js';
 import { systemPromptDefaultsEntry } from './system-prompt-middleware.js';
 import { createToolResultStash } from './tool-result-stash.js';
 import type { StashRoute } from './tool-result-stash.js';
@@ -862,7 +863,10 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
   try {
     const fatal = new Set(
       assemblyDrops
-        .filter(({ entry }) => !(optional?.has(entry) ?? false))
+        .filter(
+          ({ entry, drop }) =>
+            !(optional?.has(entry) ?? false) && !dropsWithoutClosing(entry, drop.cause),
+        )
         .map(({ entry }) => entry),
     );
     if (fatal.size > 0) throw new AssemblyDropError(assemblyDrops, fatal);

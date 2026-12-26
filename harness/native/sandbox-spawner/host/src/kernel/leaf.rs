@@ -170,6 +170,8 @@ struct Exec {
     /// 每一列最近一次 apply 時沒綁到的選配依賴（[`Cx::unbound`]）。
     unbound: HashMap<RowKey, Vec<String>>,
     bound: HashMap<RowKey, Vec<(String, RowKey)>>,
+    /// 每個 fiber 掛的是哪一列：一個 fiber 的插件實體固定一個編號，第一次 apply 時記下。
+    fiber_rows: HashMap<FiberId, RowKey>,
     outbox: VecDeque<Command>,
     stale_dropped: u64,
     kill: Option<Kill>,
@@ -208,6 +210,7 @@ impl LeafLink {
             rows: HashMap::new(),
             unbound: HashMap::new(),
             bound: HashMap::new(),
+            fiber_rows: HashMap::new(),
             outbox: VecDeque::new(),
             stale_dropped: 0,
             kill: None,
@@ -408,6 +411,11 @@ impl LeafLink {
         self.lock().bound.get(&row).cloned().unwrap_or_default()
     }
 
+    /// `fiber` 掛著的那一列；沒 apply 過回 `None`。同名的列要分辨新舊，以 fiber 為準。
+    pub fn row_of(&self, fiber: FiberId) -> Option<RowKey> {
+        self.lock().fiber_rows.get(&fiber).copied()
+    }
+
     fn request_apply(&self, row: RowKey) {
         let mut x = self.lock();
         if matches!(x.rows.get(&row), None | Some(Slot::Idle)) {
@@ -505,6 +513,7 @@ impl Plugin for LeafRow {
         let (unbound, bound) = (cx.unbound(), cx.leaf_bindings());
         {
             let mut x = self.link.lock();
+            x.fiber_rows.insert(cx.fiber(), self.row);
             x.unbound.insert(self.row, unbound);
             x.bound.insert(self.row, bound);
         }

@@ -133,6 +133,11 @@ fn echo_tree(host_tools: bool) -> Value {
     })
 }
 
+/// 成功的 `tree` 回覆：帶名單的物件。
+fn replied<E>(result: &Result<Value, E>) -> bool {
+    result.as_ref().is_ok_and(|v| v["rows"].is_object())
+}
+
 fn bound(thread: &str) -> ConversationReport {
     ConversationReport::Bound {
         thread_id: thread.as_bytes().to_vec(),
@@ -498,7 +503,7 @@ const QUIET: Duration = Duration::from_millis(400);
 fn a_tree_message_adds_a_row_and_replies_once_it_is_active() {
     let (_rig, mut leaf) = started_empty("tree-add");
     let talk = leaf.tree(rows_of(&[json!({ "prefix": "甲" })]), None, QUIET);
-    assert_eq!(talk.result, Ok(Value::Null));
+    assert!(replied(&talk.result));
     assert_eq!(
         talk.commands,
         vec![("apply".to_string(), 0, json!({ "prefix": "甲" }))]
@@ -519,7 +524,7 @@ fn a_tree_message_that_arrives_before_the_begin_reply_waits_for_the_handshake() 
     let id = leaf.send_call(METHOD_TREE, rows_of(&[json!({ "prefix": "甲" })]));
     leaf.answer(begin, handshake);
     let talk = leaf.converse(id, None, QUIET);
-    assert_eq!(talk.result, Ok(Value::Null));
+    assert!(replied(&talk.result));
     assert_eq!(
         talk.commands,
         vec![("apply".to_string(), 0, json!({ "prefix": "甲" }))]
@@ -546,16 +551,16 @@ fn a_second_tree_message_while_one_waits_for_the_handshake_is_busy() {
     }
     leaf.answer(begin, handshake);
     let talk = leaf.converse(first, None, QUIET);
-    assert_eq!(talk.result, Ok(Value::Null));
+    assert!(replied(&talk.result));
 }
 
 #[test]
 fn an_identical_tree_message_touches_nothing() {
     let (_rig, mut leaf) = started_empty("tree-same");
     let first = leaf.tree(rows_of(&[json!({ "prefix": "甲" })]), None, QUIET);
-    assert_eq!(first.result, Ok(Value::Null));
+    assert!(replied(&first.result));
     let again = leaf.tree(rows_of(&[json!({ "prefix": "甲" })]), None, QUIET);
-    assert_eq!(again.result, Ok(Value::Null));
+    assert!(replied(&again.result));
     assert!(again.commands.is_empty(), "{:?}", again.commands);
 }
 
@@ -564,7 +569,7 @@ fn a_changed_config_mounts_a_new_row_first_and_only_then_disposes_the_old_one() 
     let (_rig, mut leaf) = started_empty("tree-swap");
     leaf.tree(rows_of(&[json!({ "prefix": "甲" })]), None, QUIET);
     let swap = leaf.tree(rows_of(&[json!({ "prefix": "乙" })]), None, QUIET);
-    assert_eq!(swap.result, Ok(Value::Null));
+    assert!(replied(&swap.result));
     assert_eq!(
         swap.commands,
         vec![
@@ -663,7 +668,7 @@ fn mounted_takers(tag: &str) -> (Rig, Leaf) {
         ]
     });
     let talk = leaf.tree(tree, None, QUIET);
-    assert_eq!(talk.result, Ok(Value::Null), "{:?}", talk.commands);
+    assert!(replied(&talk.result), "{:?}", talk.commands);
     (rig, leaf)
 }
 
@@ -764,8 +769,8 @@ impl Leaf {
         let mut held = Vec::new();
         let mut result = None;
         let mut wait = GUARD;
-        while let Some(message) = self.read_for(wait) {
-            match message.expect("橋斷了") {
+        while let Some(Some(message)) = self.read_for(wait) {
+            match message {
                 PairMessage::Call {
                     call,
                     method,
@@ -790,6 +795,8 @@ impl Leaf {
                 } if method == METHOD_DISPOSE => {
                     self.answer(call, Value::Null);
                     held.push(payload);
+                    // 舊列收不完就沒有結果：靜下來就回。
+                    wait = QUIET;
                 }
                 PairMessage::Result { call, outcome } if call.id == id => {
                     result = Some(outcome.map_err(|err| err.message));
@@ -887,7 +894,7 @@ impl Leaf {
 fn a_tree_that_does_not_settle_in_time_prints_the_stuck_rows_and_then_cuts_the_leaf() {
     let (rig, mut leaf) = started_with_tree_limit("tree-stuck", 600);
     let (first, _) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "甲" })]));
-    assert_eq!(first, Some(Ok(Value::Null)));
+    assert!(first.as_ref().is_some_and(replied));
     let started = Instant::now();
     let held = leaf.tree_unanswered(
         sited_rows(&[json!({ "prefix": "乙" })]),
@@ -919,7 +926,7 @@ fn a_tree_that_does_not_settle_in_time_prints_the_stuck_rows_and_then_cuts_the_l
 fn a_tree_that_settles_in_time_is_left_alone() {
     let (rig, mut leaf) = started_with_tree_limit("tree-in-time", 600);
     let (result, _) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "甲" })]));
-    assert_eq!(result, Some(Ok(Value::Null)));
+    assert!(result.as_ref().is_some_and(replied));
     assert!(!leaf.cut_within(Duration::from_millis(1500)));
     assert!(
         !rig.stderr_text().contains("還沒收斂"),
@@ -932,15 +939,15 @@ fn a_tree_that_settles_in_time_is_left_alone() {
 fn a_new_tree_before_the_limit_restarts_the_clock() {
     const LIMIT: u64 = 2000;
     let (rig, mut leaf) = started_with_tree_limit("tree-superseded", LIMIT);
-    let (first, _) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "甲" })]));
-    assert_eq!(first, Some(Ok(Value::Null)));
+    let (first, _) = leaf.tree_settling(pair_rows(1, 1));
+    assert!(first.as_ref().is_some_and(replied));
     let sent = Instant::now();
-    let (second, held) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "乙" })]));
-    assert_eq!(second, Some(Ok(Value::Null)));
-    assert_eq!(held.len(), 1, "甲的 dispose：{held:?}");
+    // 被退回的提交當場回錯，候選的 dispose 扣著：樹還沒收斂，時限從這一則起算。
+    let held = leaf.fail_and_hold(pair_rows(2, 7), &json!({ "n": 7 }));
+    assert_eq!(held.len(), 1, "候選 top 的 dispose：{held:?}");
     std::thread::sleep(Duration::from_millis(LIMIT / 2).saturating_sub(sent.elapsed()));
-    let (third, also_held) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "乙" })]));
-    assert_eq!(third, Some(Ok(Value::Null)));
+    let (third, also_held) = leaf.tree_settling(pair_rows(1, 1));
+    assert!(third.as_ref().is_some_and(replied), "被退回的候選不等");
     assert_eq!(also_held, Vec::<Value>::new());
     let watch = Duration::from_millis(LIMIT * 5 / 4).saturating_sub(sent.elapsed());
     assert!(
@@ -1025,9 +1032,9 @@ fn the_stuck_tree_lists_only_rows_that_have_not_settled_and_no_failure_message()
 fn a_row_stuck_in_dispose_lists_the_effect_it_is_still_disposing() {
     let (rig, mut leaf) = started_with_tree_limit("tree-disposing", 600);
     let (first, _) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "甲" })]));
-    assert_eq!(first, Some(Ok(Value::Null)));
+    assert!(first.as_ref().is_some_and(replied));
     let (second, held) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "乙" })]));
-    assert_eq!(second, Some(Ok(Value::Null)));
+    assert_eq!(second, None, "甲還沒收完就不回");
     assert_eq!(held.len(), 1, "甲的 dispose：{held:?}");
     assert!(leaf.cut_within(GUARD), "甲一直收不完，過了時限橋該斷");
     let stuck = stuck_line(&rig);
@@ -1057,7 +1064,7 @@ fn the_first_fill_of_a_new_composition_starts_the_clock() {
 fn a_leaf_that_goes_away_stops_the_clock() {
     let (rig, mut leaf) = started_with_tree_limit("tree-leaf-gone", 600);
     let first = leaf.tree(sited_rows(&[json!({ "prefix": "甲" })]), None, QUIET);
-    assert_eq!(first.result, Ok(Value::Null));
+    assert!(replied(&first.result));
     let held = leaf.tree_unanswered(
         sited_rows(&[json!({ "prefix": "乙" })]),
         Duration::from_millis(100),
@@ -1076,7 +1083,7 @@ fn a_leaf_that_goes_away_stops_the_clock() {
 fn a_row_sent_without_a_site_drops_the_one_its_name_had() {
     let (rig, mut leaf) = started_with_tree_limit("tree-site-cleared", 600);
     let (first, _) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "甲" })]));
-    assert_eq!(first, Some(Ok(Value::Null)));
+    assert!(first.as_ref().is_some_and(replied));
     leaf.tree_unanswered(
         rows_of(&[json!({ "prefix": "乙" })]),
         Duration::from_millis(100),
@@ -1094,7 +1101,7 @@ fn a_row_sent_without_a_site_drops_the_one_its_name_had() {
 fn the_sites_a_name_shows_are_those_of_its_latest_report() {
     let (rig, mut leaf) = started_with_tree_limit("tree-site-latest", 600);
     let (first, _) = leaf.tree_settling(sited_rows(&[json!({ "prefix": "甲" })]));
-    assert_eq!(first, Some(Ok(Value::Null)));
+    assert!(first.as_ref().is_some_and(replied));
     leaf.send_call(METHOD_TREE, rows_of(&[json!({ "prefix": "乙" })]));
     while let Some(message) = leaf.read_for(Duration::from_millis(200)) {
         match message.expect("橋斷了") {
@@ -1355,7 +1362,7 @@ fn resend_after_a_cut(cut: Cut, resend: Resend) {
     let at = format!("{cut:?}-{resend:?}");
     let (mut rig, mut leaf) = started_empty(&format!("tree-cut-{at}"));
     let first = leaf.tree(pair_rows(1, 1), None, QUIET);
-    assert_eq!(first.result, Ok(Value::Null), "{at}");
+    assert!(replied(&first.result), "{at}");
     let good = (pair_rows(1, 1), None);
     let other_bad = (pair_rows(3, 8), Some(json!({ "n": 8 })));
     let sent = match cut {
@@ -1366,7 +1373,7 @@ fn resend_after_a_cut(cut: Cut, resend: Resend) {
         }
         Cut::Switched => {
             let (result, held) = leaf.tree_settling(pair_rows(2, 2));
-            assert_eq!(result, Some(Ok(Value::Null)), "{at}");
+            assert_eq!(result, None, "{at}：舊列收完之前不回");
             assert!(!held.is_empty(), "{at}：舊列還沒收完");
             (pair_rows(2, 2), None)
         }
@@ -1396,7 +1403,7 @@ fn resend_after_a_cut(cut: Cut, resend: Resend) {
         (other, _) => panic!("{at}：{other:?}\n{}", rig.stderr_text()),
     };
     let after = next.tree(official, None, QUIET);
-    assert_eq!(after.result, Ok(Value::Null), "{at}");
+    assert!(replied(&after.result), "{at}");
     assert_eq!(after.commands, vec![], "{at}：現行清單不是這一份");
 }
 
@@ -1469,4 +1476,105 @@ fn a_chain_kept_below_a_changed_top_outlives_the_tree_limit_while_it_unloads() {
     assert_eq!((cut, second), (false, Some(true)), "{}", rig.stderr_text());
     assert_eq!(commands.len(), 14, "{commands:?}");
     assert!(started.elapsed() > LIMIT * 2, "{:?}", started.elapsed());
+}
+
+#[test]
+fn the_reply_names_the_formal_rows_with_their_state() {
+    let (_rig, mut leaf) = started_empty("tree-listed");
+    let talk = leaf.tree(pair_rows(1, 1), None, QUIET);
+    assert_eq!(
+        talk.result.expect("成功的 tree"),
+        json!({ "rows": {
+            "top": { "key": 0, "state": "active" },
+            "end": { "key": 1, "state": "active" },
+        } })
+    );
+}
+
+#[test]
+fn a_dropped_provider_leaves_its_consumer_listed_as_waiting() {
+    let (_rig, mut leaf) = started_empty("tree-provider-gone");
+    leaf.tree(pair_rows(1, 1), None, QUIET);
+    let only_end = json!({ "host": [], "rows": [linked_row("end", "y", Some(("x", false)), 1)] });
+    let talk = leaf.tree(only_end, None, QUIET);
+    let listed = talk.result.expect("成功的 tree");
+    assert_eq!(listed["rows"]["end"]["state"], "waiting");
+    assert_eq!(listed["rows"]["end"]["reason"], "缺服務 x");
+    assert_eq!(listed["rows"].as_object().unwrap().len(), 1);
+}
+
+/// 收尾把列全部收掉：等收斂的那一則回錯，不能回成空名單。
+#[test]
+fn a_shutdown_while_old_rows_drain_answers_the_tree_with_an_error() {
+    let (mut rig, mut leaf) = started_empty("tree-shutdown");
+    leaf.tree(pair_rows(1, 1), None, QUIET);
+    let (result, held) = leaf.tree_settling(pair_rows(2, 2));
+    assert_eq!(result, None);
+    assert!(!held.is_empty(), "舊列還沒收完");
+    rig.close_stdin();
+    let answer = loop {
+        match leaf
+            .read_for(GUARD)
+            .flatten()
+            .expect("沒回那一則 tree 就斷了")
+        {
+            PairMessage::Result { outcome, .. } => break outcome,
+            PairMessage::Call { call, .. } => leaf.answer(call, Value::Null),
+            _ => {}
+        }
+    };
+    let error = answer.expect_err("不回名單");
+    assert!(error.message.contains("收尾"), "{}", error.message);
+}
+
+/// 已切換、舊列還在收的時候斷線；補起的葉子送新的 `tree`，候選還沒掛好之前不能回。
+#[test]
+fn a_flag_left_by_a_cut_does_not_answer_the_next_tree_early() {
+    let (mut rig, mut leaf) = started_empty("tree-stale-switched");
+    leaf.tree(pair_rows(1, 1), None, QUIET);
+    let (result, held) = leaf.tree_settling(pair_rows(2, 2));
+    assert_eq!(result, None);
+    assert!(!held.is_empty(), "舊列還沒收完");
+    drop(leaf);
+    let mut next = rejoin(&mut rig);
+    let mut sent = None;
+    let mut extra_loading = false;
+    loop {
+        match next.read_for(QUIET) {
+            Some(Some(PairMessage::Call {
+                call,
+                method,
+                payload,
+                ..
+            })) if method == METHOD_APPLY => {
+                next.answer(call, Value::Null);
+                if sent.is_some() {
+                    extra_loading = true; // 新加的列停在 apply：不回報。
+                    continue;
+                }
+                let report = encode_report(&Report {
+                    row: payload["row"].as_u64().unwrap() as u32,
+                    era: payload["era"].as_u64().unwrap(),
+                    seq: payload["seq"].as_u64().unwrap(),
+                    outcome: Outcome::Applied,
+                });
+                next.send_call(METHOD_REPORT, report);
+            }
+            Some(Some(PairMessage::Result { call, outcome })) if Some(call.id) == sent => {
+                panic!("新加的列還在 apply 就回了：{outcome:?}");
+            }
+            Some(Some(_)) => {}
+            Some(None) => panic!("橋斷了：{}", rig.stderr_text()),
+            None if sent.is_some() => break,
+            None => {
+                let mut rows = pair_rows(2, 2);
+                rows["rows"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(linked_row("extra", "z", None, 1));
+                sent = Some(next.send_call(METHOD_TREE, rows));
+            }
+        }
+    }
+    assert!(extra_loading, "新加的列要在 apply");
 }

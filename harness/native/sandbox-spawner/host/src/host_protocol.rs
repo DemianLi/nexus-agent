@@ -45,7 +45,7 @@ pub enum ErrorCode {
     /// 這一塊或結果編出來超過一框。
     TooLarge,
     ServiceError,
-    /// 這個角色不准叫這個方法（`mcp/client` 的 `control` 只收前台；宿主帶 `--mcp-composition-only` 時，`mcp/client` 的其餘方法只收組合行程）：連線沒斷，跟服務自己回的錯分得開。
+    /// 這個角色不准叫這個方法（`mcp/client` 的 `control`、`probe` 只收前台；宿主帶 `--mcp-composition-only` 時，`mcp/client` 的其餘方法只收組合行程）：連線沒斷，跟服務自己回的錯分得開。
     Denied,
 }
 
