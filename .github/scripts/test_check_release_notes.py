@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from check_release_notes import BANNED, ROOT, collect_violations, main, previous_tag, release_tags
+from check_release_notes import ROOT, collect_violations, main, previous_tag, release_tags
 from testsupport import commit, git, write
 
 REPO = 'https://github.com/DemianLi/nexus-agent'
@@ -375,19 +375,48 @@ class PreviousTag(Base):
         self.assertReports(run({'docs/release-notes/v0.7.0.md': CHANGES}, None, set()), '要有')
 
 
-ORIGINAL = Path(__file__).with_name('release_notes_original_v0.7.0.md')
+ORIGINAL = Path(__file__).parent / 'fixtures/release_notes_original_v0.7.0.md'
 REWRITE = ROOT / 'docs/release-notes/v0.7.0.md'
 RULES = ('一條最多三句', '一句最多 50 字', '一句一件事', '不用內部詞', '英文詞要登記')
-# 每條規則接在任一行尾端都要擋下的字。
+# (規則, 插進去的字, 訊息要有的開頭)。每一行的行首、行中、行尾各插一次。
 INJECTIONS = (
-    ('一條最多三句', '。甲。乙。丙。丁'),
-    ('一句最多 50 字', '。' + '長' * 51),
-    ('一句一件事', '；甲'),
-    ('一句一件事', ';甲'),
-    ('一句一件事', '：甲'),
-    ('不用內部詞', '起動'),
-    ('英文詞要登記', ' session'),
+    ('一條最多三句', '。甲。乙。丙。丁。', '這行有'),
+    ('一句最多 50 字', '。' + '長' * 51 + '。', ''),
+    ('一句一件事', '；甲', '有分號'),
+    ('一句一件事', ';甲', '有分號'),
+    ('一句一件事', '：甲', '「：」'),
+    ('一句一件事', ':甲', '「：」'),
+    ('不用內部詞', '起動', ''),
+    ('英文詞要登記', ' session ', ''),
 )
+# 卡 #4551 的第一批內部詞與改寫。照卡抄，不從腳本拿。
+INTERNAL_WORDS = (
+    ('起動', '啟動'),
+    ('出廠', '預設'),
+    ('出貨', '預設'),
+    ('收掉', '關閉'),
+    ('黏著', '固定連到同一台'),
+    ('續傳', '重新連上後接著收'),
+    ('接回', '重新連上'),
+    ('現起', '當場啟動'),
+    ('起得', '啟動得'),
+    ('名額', '能同時開幾條'),
+    ('落地', '寫進檔案'),
+    ('對話行程', '每條對話自己的行程'),
+    ('監督行程', '主程式'),
+    ('組合行程', '服務程式'),
+    ('組合模式', '啟動方式'),
+)
+# 不套用字規則的片段：「」、行內 code、連結、網址、編號。
+UNJUDGED = re.compile(r'「[^」]*」|`[^`]*`|\[[^\]]*\]\([^)]*\)|https://\S+|[（(]#[^)）]*[)）]')
+
+
+def positions(line: str) -> dict[str, int]:
+    """行首（清單與標題記號之後）、行中（離中點最近、不在不判片段裡的位置）、行尾。"""
+    start = len(re.match(r'(?:- |## )?', line).group())
+    spans = [match.span() for match in UNJUDGED.finditer(line)]
+    free = [i for i in range(start, len(line) + 1) if not any(a < i < b for a, b in spans)]
+    return {'行首': start, '行中': min(free, key=lambda i: abs(i - (start + len(line)) // 2)), '行尾': len(line)}
 
 
 def known(content: str) -> list[str]:
@@ -410,32 +439,73 @@ class Wording(Base):
     def test_every_line_of_the_rewrite_is_checked_by_every_rule(self) -> None:
         lines = REWRITE.read_text(encoding='utf-8').splitlines()
         full = lines.index('## 完整清單')
-        self.assertEqual({rule for rule, _ in INJECTIONS}, set(RULES))
+        self.assertEqual({rule for rule, _, _ in INJECTIONS}, set(RULES))
         for number, line in enumerate(lines, 1):
-            for rule, injected in INJECTIONS:
-                with self.subTest(number=number, rule=rule, injected=injected):
-                    changed = [*lines[: number - 1], line + injected, *lines[number:]]
-                    violations = check('\n'.join(changed) + '\n', guide=True)
-                    if number > full + 1:
-                        # 「完整清單」的內容不套用字規則，由固定網址那條擋。
-                        self.assertReports(violations, '整段就是這一行網址')
-                    else:
-                        self.assertReports(violations, f'第 {number} 行：違反「{rule}」')
+            for where, at in positions(line).items():
+                for rule, injected, detail in INJECTIONS:
+                    with self.subTest(number=number, where=where, injected=injected):
+                        changed = [*lines[: number - 1], line[:at] + injected + line[at:], *lines[number:]]
+                        violations = check('\n'.join(changed) + '\n', guide=True)
+                        if number > full + 1:
+                            # 「完整清單」的內容不套用字規則，由固定網址那條擋。
+                            self.assertReports(violations, '整段就是這一行網址')
+                        else:
+                            self.assertReports(violations, f'第 {number} 行：違反「{rule}」：{detail}')
 
     def test_limits(self) -> None:
-        for content in ('甲。乙。丙。', '甲。乙。丙', '長' * 50, f'{"長" * 50}。{"長" * 50}。', '請先檢查這幾項：'):
+        for content in ('甲。乙。丙。', '甲。乙。丙', '長' * 50, f'{"長" * 50}。{"長" * 50}。', '請先檢查這幾項：', '請先檢查這幾項:'):
             with self.subTest(content=content):
                 self.assertEqual(known(content), [])
         self.assertReports(known('甲。乙。丙。丁。'), '這行有 4 句')
         self.assertReports(known('短句。' + '長' * 51), '51 字')
+        self.assertReports(known('長' * 51 + '。短句。'), '51 字')
+
+    def test_colon_of_either_width_only_at_line_end(self) -> None:
+        for colon in ('：', ':'):
+            with self.subTest(colon=colon):
+                self.assertEqual(known(f'檢查這幾項{colon}'), [])
+                self.assertReports(known(f'- 對話變少了{colon} 能開 4 條'), '第 3 行：違反「一句一件事」：「：」')
+
+    def test_text_line_cannot_continue_the_line_above(self) -> None:
+        folded = '違反「一條最多三句」：這行接在上一行後面'
+        for content in ('- 甲。乙。丙。\n丁。', '甲\n乙', '- 甲\n乙  '):
+            with self.subTest(content=content):
+                self.assertReports(known(content), f'第 4 行：{folded}')
+        for content in ('- 甲\n- 乙', '甲\n\n乙', '- 甲\n\n乙', '甲\n- 乙', '甲\n \n乙'):
+            with self.subTest(content=content):
+                self.assertEqual(known(content), [])
+        # 緊接在標題後面不算折行。
+        self.assertEqual(check(f'## 已知問題\n甲\n\n{FULL}'), [])
+        for text in (UPGRADE, KNOWN):
+            with self.subTest(text=text):
+                violations = check(text.rstrip('\n') + '\n接上一行\n\n' + FULL, guide=text == UPGRADE)
+                self.assertReports(violations, f'第 4 行：{folded}')
+
+    def test_common_phrases_that_contain_internal_words_pass(self) -> None:
+        for content in ('直接回報錯誤', '直接回答', '繼續傳送', '持續傳送', '一起動手', '一起得到'):
+            with self.subTest(content=content):
+                self.assertEqual(known(content), [])
+        for content, word in (
+            ('直接回報起動失敗', '起動'),
+            ('直接回報後接回', '接回'),
+            ('繼續傳送後續傳', '續傳'),
+            ('持續傳送後續傳', '續傳'),
+            ('一起動手起動', '起動'),
+            ('一起得到起得來', '起得'),
+            ('直接回收掉', '收掉'),
+        ):
+            with self.subTest(content=content):
+                self.assertReports(known(content), f'違反「不用內部詞」：{word!r}')
+        # 常見詞拿掉之後，前後的字不能湊成內部詞。
+        self.assertEqual(known('起直接回動'), [])
 
     def test_every_banned_word_names_its_replacement(self) -> None:
-        for word, better in BANNED.items():
+        for word, better in INTERNAL_WORDS:
             with self.subTest(word=word):
                 self.assertReports(known(f'- 甲{word}乙'), f'第 3 行：違反「不用內部詞」：{word!r} 改寫成「{better}」')
 
     def test_english_words(self) -> None:
-        for content in ('v0.6.5 和 v0.7.0-rc.1', '4GiB 的 Linux 主機', 'MCP server'):
+        for content in ('v0.6.5 和 v0.7.0-rc.1', '4GiB 的 Linux 主機', 'MCP server', 'GiB、Linux、MCP、cgroup、server、systemd、v1'):
             with self.subTest(content=content):
                 self.assertEqual(known(content), [])
         for content, word in (('linux', 'linux'), ('v2', 'v2'), ('v0.6', 'v0.6'), ('用home目錄', 'home'), ('servers', 'servers')):
@@ -453,6 +523,7 @@ class Wording(Base):
     def test_quoted_output_is_not_judged(self) -> None:
         self.assertEqual(known(f'會印出「session 起動失敗；原因：{"長" * 60}。。。。」這行'), [])
         self.assertReports(known('「輸出」之後起動'), "'起動'")
+        self.assertReports(known('「甲」起動「乙」'), "'起動'")
 
     def test_trailing_issue_numbers_do_not_count(self) -> None:
         for numbers in (' (#1)', ' (#1, #2)', '（#1、#2）', ' (#1)。'):

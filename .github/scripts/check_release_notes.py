@@ -23,8 +23,9 @@
 用字規則，套用在「完整清單」內容以外的每一行。先拿掉行內 code、連結網址、「」連同裡面的字、句尾的編號再判：
 
 - 一行最多 `MAX_SENTENCES` 句，一句最多 `MAX_SENTENCE_CHARS` 個字元，句子以「。」分；
-- 不用分號；全形冒號只能在行尾；
-- 不用 `BANNED` 裡的內部詞；
+- 文字行不接在另一個非空、不是標題的行後面（一條不折成兩行）；
+- 不用分號；冒號（全形、半形）只能在行尾；
+- 不用 `BANNED` 裡的內部詞，`COMMON` 裡的常見中文剛好含到的不算；
 - 英文詞要在 `ENGLISH` 裡，版號（`v0.6.5`）不用登記。
 
 通過只代表格式與用字，不代表內容正確或好讀。
@@ -72,6 +73,8 @@ BANNED = {
 }
 # 說明裡准用的英文詞。要用新的，在版號 PR 裡加進來。
 ENGLISH = frozenset({'GiB', 'Linux', 'MCP', 'cgroup', 'server', 'systemd', 'v1'})
+# 剛好含到內部詞的常見中文。
+COMMON = re.compile('直接回|繼續傳|持續傳|一起動|一起得')
 QUOTED = re.compile(r'「[^「」]*」')
 ISSUES = re.compile(r'\s*[（(]\s*#\d+(?:\s*[,，、]\s*#\d+)*\s*[)）](?=\s*(?:。|$))')
 WORD = re.compile(r'[A-Za-z][A-Za-z0-9]*(?:[._/+-][A-Za-z0-9]+)*')
@@ -162,10 +165,12 @@ def prose_violations(line: str) -> list[str]:
             )
     if '；' in text or ';' in text:
         violations.append('違反「一句一件事」：有分號，改成「。」分開的兩句')
-    if '：' in text[:-1]:
+    if '：' in text[:-1] or ':' in text[:-1]:
         violations.append('違反「一句一件事」：「：」只能在行尾，改成兩句')
+    # 換成別的字而不是刪掉，前後的字才不會湊成內部詞。
+    uncommon = COMMON.sub('\0', text)
     for word, better in BANNED.items():
-        if word in text:
+        if word in uncommon:
             violations.append(f'違反「不用內部詞」：{word!r} 改寫成「{better}」')
     for word in dict.fromkeys(WORD.findall(text)):
         if word not in ENGLISH and not VERSION.fullmatch(word):
@@ -178,11 +183,16 @@ def prose_violations(line: str) -> list[str]:
 def wording_violations(lines: list[str]) -> list[str]:
     violations: list[str] = []
     section = None
+    previous = ''
     for number, line in enumerate(lines, 1):
-        if line.rstrip() in HEADINGS:
-            section = line.rstrip().removeprefix('## ')
+        text = line.rstrip()
+        above, previous = previous, text
+        if text in HEADINGS:
+            section = text.removeprefix('## ')
         elif section == FULL:
             continue
+        elif text and not text.startswith('- ') and above and above not in HEADINGS:
+            violations.append(f'第 {number} 行：違反「一條最多三句」：這行接在上一行後面，併成一行或中間空一行')
         violations.extend(f'第 {number} 行：{v}' for v in prose_violations(line))
     return violations
 
