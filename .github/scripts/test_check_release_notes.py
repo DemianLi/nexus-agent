@@ -11,7 +11,9 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+import check_release_notes
 from check_release_notes import ROOT, collect_violations, main, previous_tag, release_tags
 from testsupport import commit, git, write
 
@@ -162,6 +164,14 @@ class Sections(Base):
             with self.subTest(name=name):
                 text = ''.join(f'## {other}\n\n' if other == name else block for other, block in self.blocks().items())
                 self.assertReports(check(text, guide=True), f'「{name}」沒有內容')
+
+    def test_empty_section_says_what_to_do(self) -> None:
+        for name, advice in zip(self.NAMES, ('補上內容', '補上內容', '整段省略', '整段省略', '補上內容'), strict=True):
+            with self.subTest(name=name):
+                text = ''.join(f'## {other}\n\n' if other == name else block for other, block in self.blocks().items())
+                self.assertIn(
+                    f'docs/release-notes/v0.7.0.md：「{name}」沒有內容，{advice}', check(text, guide=True)
+                )
 
     def test_old_and_unknown_headings(self) -> None:
         for heading in ('升級前必讀', '這版改了什麼', '已知問題', '完整清單', 'Tradeoffs', 'why', 'Blast radius'):
@@ -598,15 +608,89 @@ class Wording(Base):
         self.assertIn('不代表內容正確或好讀', out.getvalue())
 
 
+def printed_help(flag: str = '-h') -> str:
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        assert main([flag]) == 0
+    return out.getvalue()
+
+
+class Help(unittest.TestCase):
+    def test_sections_in_order_with_required_mark(self) -> None:
+        for flag in ('-h', '--help'):
+            with self.subTest(flag=flag):
+                self.assertEqual(
+                    re.findall(r'^  ## (.+?)（(.+?)）$', printed_help(flag), re.M),
+                    [
+                        ('Why', '一定要有'),
+                        ('What changed', '一定要有'),
+                        ('Scope', '沒內容就整段省略'),
+                        ('Blast Radius', '沒內容就整段省略'),
+                        ('Verification', '一定要有'),
+                    ],
+                )
+
+    def test_wording_lists(self) -> None:
+        text = printed_help()
+        self.assertEqual(tuple(re.findall(r'^      (\S+) → (\S+)$', text, re.M)), INTERNAL_WORDS)
+        self.assertIn('常見中文剛好含到的不算：直接回、繼續傳、持續傳、一起動、一起得。', text)
+        self.assertIn('\n      Blast、cgroup、Docker、GiB、Linux、MCP、Radius、server、systemd、v1\n', text)
+
+    def test_follows_the_tables(self) -> None:
+        module = check_release_notes
+        with (
+            mock.patch.object(module, 'SECTION_TABLE', (('Extra', False, ('新的一段。',)),)),
+            mock.patch.object(module, 'BANNED', {'甲詞': '乙詞'}),
+            mock.patch.object(module, 'ENGLISH', frozenset({'zzz'})),
+            mock.patch.object(module, 'COMMON_PHRASES', ('丙丁',)),
+            mock.patch.object(module, 'MAX_LINES', 71),
+            mock.patch.object(module, 'MAX_SENTENCES', 72),
+            mock.patch.object(module, 'MAX_SENTENCE_CHARS', 73),
+        ):
+            text = printed_help()
+        for needle in (
+            '  ## Extra（沒內容就整段省略）\n      新的一段。\n', '甲詞 → 乙詞', '\n      zzz\n', '不算：丙丁。',
+            '71 行以內', '一行最多 72 句', '一句最多 73 字',
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, text)
+        self.assertNotIn('## Why', text)
+        self.assertNotIn('起動', text)
+
+    def test_failure_message_points_to_help(self) -> None:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(main(['v999.0.0']), 1)
+        self.assertIn('check_release_notes.py -h', out.getvalue())
+
+
 class Repo(unittest.TestCase):
     def test_existing_notes(self) -> None:
         self.assertEqual(collect_violations(ROOT, release_tags(ROOT)), [])
 
-    def test_template_in_release_doc(self) -> None:
-        doc = (ROOT / 'docs/release.md').read_text(encoding='utf-8')
-        blocks = re.findall(r'^```markdown\n(## Why\n.*?)^```$', doc, re.M | re.S)
-        self.assertEqual(len(blocks), 1)
-        self.assertEqual(run({'docs/release-notes/v0.7.0.md': blocks[0], **GUIDE}), [])
+    def test_handwritten_example(self) -> None:
+        example = f'''## Why
+
+這版讓對話清單好整理了，也修好附件沒有提示的問題。升級前先看 Blast Radius。完整清單見[v0.6.5 到 v0.7.0 的比較]({COMPARE})。
+
+## What changed
+
+- 對話清單可以依資料夾分組 (#1201, #1207)
+- 修好附件超過上限時畫面沒有提示 (#1215)
+
+## Scope
+
+- 舊分頁要重新整理才看得到新的分組 (#1220)
+
+## Blast Radius
+
+- 先備份資料目錄，再照[升級指南]({GUIDE_LINK})和[〈升級與回滾〉]({ROLLBACK_LINK})升級。
+
+## Verification
+
+- 在測試機升級再退回過一次。沒有用 Docker 部署的主機試過。
+'''
+        self.assertEqual(check(example, guide=True), [])
 
     def test_release_tags_lists_v_tags_only(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

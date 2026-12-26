@@ -59,61 +59,16 @@
 
 ### 發版說明
 
-每一版一個檔 `docs/release-notes/v<版號>.md`，它的內容原樣就是 GitHub Release 的說明，寫給使用者與管理員看。
-整份 40 行以內。`##` 標題像 PR 一樣用英文，內文用中文。只有下面五個、照順序、各至多一次，不留空段落。
-`Why`、`What changed`、`Verification` 一定要有，另外兩個沒內容就整段省略。沒有 `## Tradeoffs`：
+每一版一個檔 `docs/release-notes/v<版號>.md`，它的內容原樣就是 GitHub Release 的說明。
+範例看 [`release-notes/`](release-notes/) 裡版號最大的那一份。全部規則由這個指令印出：
 
-| 段落 | 寫什麼 |
-| --- | --- |
-| `## Why` | 這版為什麼值得升級。用行內連結帶完整清單 `compare/v<上一個 tag>...v<版號>`。有 `## Blast Radius` 時，這段要提到 `Blast Radius`，提醒先看那一段 |
-| `## What changed` | 最多 10 條，只寫使用者或管理員感覺得到的，一條一件事、不分行，相關的 PR 併成一條，句尾附 PR 號。重構、測試、CI、文件、撤回後重做的不寫 |
-| `## Scope` | 已知問題：升上來會碰到的，附卡號 |
-| `## Blast Radius` | 升級前要備份、要檢查的事。有不相容變更才寫：連到 `docs/upgrade-guide/v<上一個 tag>/` 與 [〈升級與回滾〉](operations.md#升級與回滾)。上一個 tag 有升級指南目錄時必寫 |
-| `## Verification` | 實際驗過什麼、哪些沒驗到 |
+```sh
+python3 .github/scripts/check_release_notes.py -h
+```
 
-行只收這幾種，其餘一律擋：上面五個標題、空行、頂格的文字行、頂格 `- ` 開頭的清單項（一層）。文字行與清單項以文字、
-數字、`（「『《`、反引號或 `[` 開頭，不是有序清單。行內只有三種寫法：一對單反引號的 code；`[有字](https://…)`
-（文字的限制跟一般文字一樣；網址裡沒有空白與圓括號，不加連結標題）；一般文字（不含反引號、`<>`、方括號、反斜線，不直接寫網址、不放圖片）。
-指到 repo 裡的檔固定在這一版的 tag。比較連結的網址要整條相等，後面不加東西。「上一個 tag」是版本順序上比這一版小的最大 `v*` tag，預發版（`v0.7.0-rc.1`）也算。
-
-用字規則套用在 `##` 標題以外的每一行。判之前先拿掉行內 code、連結網址、「」連同裡面的字（留給引用程式輸出）、句尾的編號：
-
-| 規則 | 什麼會擋 |
-| --- | --- |
-| 一條最多三句 | 一行有四個以上的句子（以「。」分）；或一條折成兩行（文字行緊接在另一個非空、不是標題的行後面） |
-| 一句最多 50 字 | 一句超過 50 個字元 |
-| 一句一件事 | 出現「；」或 `;`；「：」或 `:` 不在行尾 |
-| 不用內部詞 | 出現腳本 `BANNED` 裡的詞，錯誤訊息會寫該改成什麼。常見的中文剛好含到的不算（腳本 `COMMON`：直接回、繼續傳、持續傳、一起動、一起得） |
-| 英文詞要登記 | 出現腳本 `ENGLISH` 以外的英文詞。版號（`v0.6.5`）不用登記。要用新的詞，在版號 PR 裡加進清單 |
-
-格式與用字由 `.github/scripts/check_release_notes.py` 檢查：Release 在打包之前跑，目錄裡現有的每一份由 `.github/scripts` 的測試檢查。
+檢查由同一支腳本做：Release 在打包之前跑，目錄裡現有的每一份由 `.github/scripts` 的測試檢查。
 重跑一次：`git fetch --tags && python3 .github/scripts/check_release_notes.py`。
 通過只代表格式與用字，不代表內容正確或好讀。驗證版號 PR 的人要逐句拿 PR 與卡核對說明，再用沒看過程式碼的維護人員的角度讀一次。
-
-範本（上一版 `v0.6.5`、這一版 `v0.7.0`；版號、PR 號、卡號換成實際的。沒有不相容變更就刪掉 `## Blast Radius` 整段，以及 `Why` 裡提到它的那句）：
-
-```markdown
-## Why
-
-這版讓對話清單好整理了，也修好附件沒有提示的問題。升級前先看 Blast Radius。完整清單見[v0.6.5 到 v0.7.0 的比較](https://github.com/DemianLi/nexus-agent/compare/v0.6.5...v0.7.0)。
-
-## What changed
-
-- 對話清單可以依資料夾分組 (#1201, #1207)
-- 修好附件超過上限時畫面沒有提示 (#1215)
-
-## Scope
-
-- 舊分頁要重新整理才看得到新的分組 (#1220)
-
-## Blast Radius
-
-- 先備份資料目錄，再照[升級指南](https://github.com/DemianLi/nexus-agent/tree/v0.7.0/docs/upgrade-guide/v0.6.5/)和[〈升級與回滾〉](https://github.com/DemianLi/nexus-agent/blob/v0.7.0/docs/operations.md#升級與回滾)升級。
-
-## Verification
-
-- 在測試機升級再退回過一次。沒有用 Docker 部署的主機試過。
-```
 
 ### 升級指南
 
@@ -146,7 +101,7 @@ PR 標題只說做了什麼，不說營運者要改哪個設定。所以**外部
   掃 `README.md`、`GLOSSARY-MAP.md`、`docs/**`、`.github/**`、`harness/packages/*` 三層、
   `apps/*` 兩層與兩份本地寫的 vendor README，目標檔要存在、`#片段` 要對到標題）。指到不進版控的 `references/` 的連結不查。
 
-有 `docs/upgrade-guide/v<上一個 tag>/` 時，下一版的說明要在 `## Blast Radius` 連到它（見上面〈發版說明〉）。升級前要備份什麼、怎麼確認、出事怎麼
+下一版的發版說明怎麼指到這裡的指南，見上面〈發版說明〉。升級前要備份什麼、怎麼確認、出事怎麼
 退回去，見 [`docs/operations.md`](operations.md)〈升級與回滾〉。
 
 和 dsh 不同的兩處：
