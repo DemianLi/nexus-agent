@@ -519,7 +519,8 @@ describe('疊加', () => {
     expect(out).toEqual(base);
     expect(said).toEqual([
       'patch：`plan-mode-model-call` 這一列已移除，它做的事併進了 `plan-mode` 與 core（#2358）。' +
-        '把 patch 檔裡指到它的條目刪掉；本來要關計劃模式的，改成關 `plan-mode`。' +
+        'patch 檔裡有指到它的條目就刪掉；本來要關計劃模式的，改成關 `plan-mode`。' +
+        '變更紀錄 plugin-journal.jsonl 裡的舊筆不用動、也不要手刪，只是每次啟動多一行警告。' +
         '完整說明在 `v0.7.0` 標籤的 docs/upgrade-guide/v0.6.1/plan-mode-model-call/guide.md。這一條跳過。',
     ]);
   });
@@ -539,7 +540,8 @@ describe('疊加', () => {
     expect(out).toEqual(base);
     expect(said).toEqual([
       `patch：\`${id}\` 這一列已移除，執行期不再做不變量檢查（#3537）。` +
-        '把 patch 檔裡指到它的條目刪掉。' +
+        'patch 檔裡有指到它的條目就刪掉。' +
+        '變更紀錄 plugin-journal.jsonl 裡的舊筆不用動、也不要手刪，只是每次啟動多一行警告。' +
         '完整說明在 `v0.7.0` 標籤的 docs/upgrade-guide/v0.6.3/invariant-companions-removed/guide.md。這一條跳過。',
     ]);
   });
@@ -550,8 +552,23 @@ describe('疊加', () => {
     expect(out).toEqual(base);
     expect(said).toEqual([
       'patch：`quickjs` 這一列已移除，`run_javascript` 工具不再提供（#3736）。' +
-        '把 patch 檔裡指到它的條目刪掉，`insert` 它的那一列也一樣。' +
+        'patch 檔裡有指到它的條目就刪掉，`insert` 它的那一列也一樣。' +
+        '變更紀錄 plugin-journal.jsonl 裡的舊筆不用動、也不要手刪，只是每次啟動多一行警告。' +
         '完整說明在 `v0.7.0` 標籤的 docs/upgrade-guide/v0.6.3/quickjs-plugin-removed/guide.md。這一條跳過。',
+    ]);
+  });
+
+  it('指到拿掉的 history-source 列：警告講要刪什麼、說明在哪個標籤', () => {
+    const said: string[] = [];
+    const out = applyEntryPatches(base, [{ id: 'history-source', disabled: true }], (m) =>
+      said.push(m),
+    );
+    expect(out).toEqual(base);
+    expect(said).toEqual([
+      'patch：`history-source` 這一列已移除，模型歷史固定從會話日誌推（`log`），`state`、`shadow` 不再收。' +
+        'patch 檔或自己那份 cordis.yml 裡有 `id: history-source` 的條目就整條刪掉。' +
+        '變更紀錄 plugin-journal.jsonl 裡的舊筆不用動、也不要手刪，只是每次啟動多一行警告。' +
+        '完整說明在 `v0.7.0` 標籤的 docs/upgrade-guide/v0.6.4/history-source-state-shadow-removed/guide.md。這一條跳過。',
     ]);
   });
 
@@ -728,7 +745,8 @@ describe('insert 進來的模組宣告的 @nexus 範圍不滿足：import 之前
     expect(dropped[0]).toMatchObject({ id: 'team', stage: 'module' });
     expect(dropped[0]?.message).toContain(
       '（`@nexus/plugin-quickjs` 已移除，`run_javascript` 工具不再提供（#3736）。' +
-        '把 patch 檔裡 `name` 是它的 `insert` 列整列刪掉，指到那一列 id 的覆寫也一起刪。' +
+        'patch 檔裡有 `name` 是它的 `insert` 列就整列刪掉，指到那一列 id 的覆寫也一起刪。' +
+        '變更紀錄 plugin-journal.jsonl 裡的舊筆不用動、也不要手刪，只是每次啟動多一行警告。' +
         '完整說明在 `v0.7.0` 標籤的 docs/upgrade-guide/v0.6.3/quickjs-plugin-removed/guide.md。）',
     );
   });

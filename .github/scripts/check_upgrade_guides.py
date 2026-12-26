@@ -5,8 +5,7 @@
 - 目錄裡只准有 `v<semver>/<kebab-case>/guide.md`，其他檔一律報；
 - frontmatter 的鍵恰好是 `description` 與 `kind`，`kind` 是 `upgrade-guide`，`description` 是非空字串；
 - 深度 ≤ 2 的標題恰好是一個 `#` 標題，接著 `## 變更`、`## 遷移`，順序不能換；
-- 只留最新一版：版本目錄最多一個，舊的到 Release 的 tag 裡看；
-- 目錄不存在就沒有違規。
+- 只留最新一版：版本目錄剛好一個，舊的到 Release 的 tag 裡看。
 
 另外多驗一條：版本目錄的 `v<版號>` 必須是已存在的 git tag。`<版號>` 是讀者正在跑的那一版、也就是上一個
 發出的版本，不能直接讀根 `package.json`：本 repo 的 manifest 今天還是 0.0.0，對不上已發出的 tag；
@@ -199,10 +198,8 @@ def release_tags(root: Path) -> set[str]:
 
 def collect_violations(root: Path, tags: set[str]) -> list[str]:
     directory = root / GUIDE_ROOT
-    if not directory.exists():
-        return []
     violations: list[str] = []
-    for version in sorted(p.name for p in directory.iterdir() if p.is_dir()):
+    for version in sorted(p.name for p in directory.glob('*') if p.is_dir()):
         if GUIDE_PATH.match(f'{version}/x/guide.md') and version not in tags:
             violations.append(
                 f'{GUIDE_ROOT}/{version}：沒有這個 tag。版本目錄取最近一個 Release 的 tag（讀者正在跑的那一版），'
@@ -210,11 +207,18 @@ def collect_violations(root: Path, tags: set[str]) -> list[str]:
             )
     files = sorted(p.relative_to(directory).as_posix() for p in directory.rglob('*') if not p.is_dir())
     versions = sorted({file.split('/')[0] for file in files if GUIDE_PATH.match(file)}, key=version_key)
-    if len(versions) > 1:
+    if not versions:
+        violations.append(
+            f'{GUIDE_ROOT} 底下一個版本目錄都沒有。撤回的是唯一一份指南時，在同一張 PR 把上一版的目錄放回來：'
+            f'`git log -1 --diff-filter=D --format=%H -- {GUIDE_ROOT}/v<上一版>` 找出刪掉它的 commit，'
+            f'再 `git checkout <那個 commit>^ -- {GUIDE_ROOT}/v<上一版>/`。不要從標籤取，標籤裡那份的連結是舊的'
+        )
+    elif len(versions) > 1:
         older = '、'.join(f'{GUIDE_ROOT}/{version}/' for version in versions[:-1])
         violations.append(
             f'{GUIDE_ROOT} 只留最新一版，現在有 {"、".join(versions)}：在同一張 PR 刪掉較舊的 {older}。'
-            '舊的指南到 Release 的 tag 裡看'
+            f'刪之前確認每一份都在 `{versions[-1]}` 標籤裡（`git ls-tree -r --name-only {versions[-1]} -- {GUIDE_ROOT}/`），'
+            f'不在的搬進 {GUIDE_ROOT}/{versions[-1]}/。舊的指南到 Release 的 tag 裡看'
         )
     for file in files:
         path = f'{GUIDE_ROOT}/{file}'

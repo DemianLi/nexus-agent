@@ -54,9 +54,15 @@ class Paths(unittest.TestCase):
     def test_good_sample_passes(self) -> None:
         self.assertEqual(guide(GOOD), [])
 
-    def test_absent_directory_passes(self) -> None:
+    def test_no_version_directory_fails_and_says_how_to_restore(self) -> None:
+        expected = [
+            'docs/upgrade-guide 底下一個版本目錄都沒有。撤回的是唯一一份指南時，在同一張 PR 把上一版的目錄放回來：'
+            '`git log -1 --diff-filter=D --format=%H -- docs/upgrade-guide/v<上一版>` 找出刪掉它的 commit，'
+            '再 `git checkout <那個 commit>^ -- docs/upgrade-guide/v<上一版>/`。不要從標籤取，標籤裡那份的連結是舊的'
+        ]
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertEqual(collect_violations(Path(tmp), TAGS), [])
+            self.assertEqual(collect_violations(Path(tmp), TAGS), expected)
+        self.assertEqual(tree({}), expected)
 
     def test_bad_path_shapes(self) -> None:
         for rel in (
@@ -126,7 +132,8 @@ class OnlyLatest(unittest.TestCase):
             violations,
             [
                 'docs/upgrade-guide 只留最新一版，現在有 v0.5.19、v0.6.4：在同一張 PR 刪掉較舊的 docs/upgrade-guide/v0.5.19/。'
-                '舊的指南到 Release 的 tag 裡看'
+                '刪之前確認每一份都在 `v0.6.4` 標籤裡（`git ls-tree -r --name-only v0.6.4 -- docs/upgrade-guide/`），'
+                '不在的搬進 docs/upgrade-guide/v0.6.4/。舊的指南到 Release 的 tag 裡看'
             ],
         )
 

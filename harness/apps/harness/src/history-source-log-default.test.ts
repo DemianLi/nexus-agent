@@ -37,7 +37,8 @@ beforeEach(async () => {
 
 const REMOVED_NOTE =
   '`history-source` 這一列已移除，模型歷史固定從會話日誌推（`log`），`state`、`shadow` 不再收。' +
-  '把 patch 檔或自己那份 cordis.yml 裡 `id: history-source` 的條目整條刪掉。' +
+  'patch 檔或自己那份 cordis.yml 裡有 `id: history-source` 的條目就整條刪掉。' +
+  '變更紀錄 plugin-journal.jsonl 裡的舊筆不用動、也不要手刪，只是每次啟動多一行警告。' +
   '完整說明在 `v0.7.0` 標籤的 docs/upgrade-guide/v0.6.4/history-source-state-shadow-removed/guide.md。';
 
 describe('預設與拒收', () => {

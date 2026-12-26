@@ -331,6 +331,15 @@ const REMOVED_INVARIANT_IDS = [
 ] as const;
 
 /**
+ * 已移除的列與模組共用的一句：同一段訊息也會因為變更紀錄裡的舊筆而印出來，那裡沒有條目可刪，手刪紀錄檔的行會讓序號跳號、serve 起不來。
+ */
+const REMOVED_IN_JOURNAL_NOTE = `變更紀錄 ${PLUGIN_JOURNAL_FILE_NAME} 裡的舊筆不用動、也不要手刪，只是每次啟動多一行警告。`;
+
+function removedNote(change: string, guide: string): string {
+  return `${change}${REMOVED_IN_JOURNAL_NOTE}完整說明在 \`v0.7.0\` 標籤的 docs/upgrade-guide/${guide}/guide.md。`;
+}
+
+/**
  * 出貨清單上拿掉的列：id → 講給操作的人聽的那幾句（先講要改什麼，再講完整說明在哪個標籤的哪個檔）。兩個地方讀它，所以講法只有一份：
  *
  * - {@link applyEntryPatches}：patch 或變更紀錄指到這些 id 時，警告換成這一句，照樣跳過；
@@ -341,27 +350,35 @@ const REMOVED_INVARIANT_IDS = [
 export const REMOVED_ENTRY_IDS: ReadonlyMap<string, string> = new Map([
   [
     'plan-mode-model-call',
-    '`plan-mode-model-call` 這一列已移除，它做的事併進了 `plan-mode` 與 core（#2358）。' +
-      '把 patch 檔裡指到它的條目刪掉；本來要關計劃模式的，改成關 `plan-mode`。' +
-      '完整說明在 `v0.7.0` 標籤的 docs/upgrade-guide/v0.6.1/plan-mode-model-call/guide.md。',
+    removedNote(
+      '`plan-mode-model-call` 這一列已移除，它做的事併進了 `plan-mode` 與 core（#2358）。' +
+        'patch 檔裡有指到它的條目就刪掉；本來要關計劃模式的，改成關 `plan-mode`。',
+      'v0.6.1/plan-mode-model-call',
+    ),
   ],
   [
     'quickjs',
-    '`quickjs` 這一列已移除，`run_javascript` 工具不再提供（#3736）。' +
-      '把 patch 檔裡指到它的條目刪掉，`insert` 它的那一列也一樣。' +
-      '完整說明在 `v0.7.0` 標籤的 docs/upgrade-guide/v0.6.3/quickjs-plugin-removed/guide.md。',
+    removedNote(
+      '`quickjs` 這一列已移除，`run_javascript` 工具不再提供（#3736）。' +
+        'patch 檔裡有指到它的條目就刪掉，`insert` 它的那一列也一樣。',
+      'v0.6.3/quickjs-plugin-removed',
+    ),
   ],
   [
     'history-source',
-    '`history-source` 這一列已移除，模型歷史固定從會話日誌推（`log`），`state`、`shadow` 不再收。' +
-      '把 patch 檔或自己那份 cordis.yml 裡 `id: history-source` 的條目整條刪掉。' +
-      '完整說明在 `v0.7.0` 標籤的 docs/upgrade-guide/v0.6.4/history-source-state-shadow-removed/guide.md。',
+    removedNote(
+      '`history-source` 這一列已移除，模型歷史固定從會話日誌推（`log`），`state`、`shadow` 不再收。' +
+        'patch 檔或自己那份 cordis.yml 裡有 `id: history-source` 的條目就整條刪掉。',
+      'v0.6.4/history-source-state-shadow-removed',
+    ),
   ],
   ...REMOVED_INVARIANT_IDS.map((id): [string, string] => [
     id,
-    `\`${id}\` 這一列已移除，執行期不再做不變量檢查（#3537）。` +
-      '把 patch 檔裡指到它的條目刪掉。' +
-      '完整說明在 `v0.7.0` 標籤的 docs/upgrade-guide/v0.6.3/invariant-companions-removed/guide.md。',
+    removedNote(
+      `\`${id}\` 這一列已移除，執行期不再做不變量檢查（#3537）。` +
+        'patch 檔裡有指到它的條目就刪掉。',
+      'v0.6.3/invariant-companions-removed',
+    ),
   ]),
 ]);
 
@@ -372,9 +389,11 @@ export const REMOVED_ENTRY_IDS: ReadonlyMap<string, string> = new Map([
 const REMOVED_MODULES: ReadonlyMap<string, string> = new Map([
   [
     '@nexus/plugin-quickjs',
-    '`@nexus/plugin-quickjs` 已移除，`run_javascript` 工具不再提供（#3736）。' +
-      '把 patch 檔裡 `name` 是它的 `insert` 列整列刪掉，指到那一列 id 的覆寫也一起刪。' +
-      '完整說明在 `v0.7.0` 標籤的 docs/upgrade-guide/v0.6.3/quickjs-plugin-removed/guide.md。',
+    removedNote(
+      '`@nexus/plugin-quickjs` 已移除，`run_javascript` 工具不再提供（#3736）。' +
+        'patch 檔裡有 `name` 是它的 `insert` 列就整列刪掉，指到那一列 id 的覆寫也一起刪。',
+      'v0.6.3/quickjs-plugin-removed',
+    ),
   ],
 ]);
 
