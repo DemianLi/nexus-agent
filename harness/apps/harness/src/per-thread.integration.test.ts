@@ -46,6 +46,7 @@ import {
 import type { RecordedRequest } from '../../../packages/nexus-plugin-mcp/src/http-fixtures.js';
 import {
   answerResponse,
+  appendDecision,
   createMuxFetch,
   createWireClient,
   decodeSseData,
@@ -1731,6 +1732,75 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
     expect(toolText(state)).toContain('已登記：x');
     expect(readFileSync(callLog, 'utf8')).toBe('record_order\n');
   }, 180_000);
+
+  it.skipIf(COMPOSITION === undefined)(
+    '組合模式 langgraph：前景子代理一批兩顆要問，逐顆核准後 server 各收到一次（#4397）',
+    async () => {
+      const callLog = join(temps.tempDir('nexus-mcp-resume-'), 'calls.log');
+      const marker = `--marker-${String(Date.now())}-${String(process.pid)}`;
+      const record = (id: string) => ({ name: 'mcp__crm__record_order', id, args: { item: id } });
+      const running = await start(
+        [
+          {
+            content: '',
+            toolCalls: [
+              {
+                name: 'task',
+                id: 'task',
+                args: { description: '登記', subagent_type: 'general-purpose' },
+              },
+            ],
+          },
+          { content: '', toolCalls: [record('r1'), record('r2')] },
+          { content: '子代理收工' },
+          { content: '收工' },
+        ],
+        rowFor(marker, { FIXTURE_CALL_LOG: callLog }, 'ask'),
+        undefined,
+        [],
+        { composition: true, serveArgs: ['--agent-loop', 'langgraph'] },
+      );
+      onTestFailed(() => {
+        console.log(running.log().slice(-20_000));
+      });
+      const client = await clientOf(await running.loginUrl(1));
+      const thread = 'thread-subagent-resume';
+      const events = await client.openEvents(thread);
+      await client.runStart(thread, '動手');
+      let state = emptyConversation();
+      const until = async (done: (state: ConversationState) => boolean): Promise<void> => {
+        while (!done(state)) {
+          const next = await events.next();
+          if (next.done === true) throw new Error('下行斷了，還沒走到');
+          state = reduceConversation(state, next.value);
+        }
+      };
+      const finished = (now: ConversationState): boolean =>
+        now.status === 'idle' && replies(now).includes('收工');
+      const answered = new Set<string>();
+      for (;;) {
+        await until(
+          (now) =>
+            now.pendings.some(
+              (each) => isApprovalPending(each) && !answered.has(each.interruptId),
+            ) || finished(now),
+        );
+        if (finished(state)) break;
+        const approval = approvalAt(state.pendings);
+        answered.add(approval.interruptId);
+        await client.inputRespond(thread, {
+          namespace: [...approval.namespace],
+          interrupt_id: approval.interruptId,
+          response: uniformDecisions(approval, 'approve'),
+        });
+        state = appendDecision(state, approval.interruptId, 'approve');
+      }
+      await events.return?.(undefined);
+      expect(answered.size).toBe(2);
+      expect(readFileSync(callLog, 'utf8')).toBe('record_order\nrecord_order\n');
+    },
+    180_000,
+  );
 
   it.skipIf(COMPOSITION === undefined)(
     '組合模式 langgraph：回答送出之前，組合行程寫的日誌已經有這次呼叫的 approval/asked（#4261）',
