@@ -411,14 +411,15 @@ const USAGE = `用法：
   --goal-driver        明講要開（預設就是開；與 --no-goal-driver 不能一起給）
   --process-model <single|per-thread>
                        single：一個行程放所有 thread；per-thread：監督行程起一個前台、每條 thread 一個行程，只在 Linux
-                       省略就照設定列 #settings/process-model：出貨是 per-thread 加組合模式，非 Linux 退回 single
+                       省略就照設定列 #settings/process-model：出貨是 per-thread 加組合模式（Linux）；macOS 原生改走單一
+                       組合行程加宿主，只給開發與試用；其他平台停下
   --help               印這段話
   --version            印這個 harness 的版本就退出
 
 環境變數：
   ${HARNESS_HOME_ENV}  瀏覽器會話密鑰所在的 harness home（預設 ~/.nexus-agent）
 
-啟動時印出的網址帶著這次行程的登入 token：只給自己用，別轉存到別人讀得到的檔。
+啟動時印出的網址不帶登入憑證，打開之後用帳號登入（帳號用 nexus-account add 建）。
 網頁要先 build（pnpm build）。按 Ctrl-C 結束——收線時會把每個 thread 的 agent 一起清掉。`;
 
 /**
