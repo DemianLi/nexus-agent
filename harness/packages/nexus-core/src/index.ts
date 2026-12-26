@@ -1232,3 +1232,9 @@ export type {
   RecallResult,
   RecallSegment,
 } from './history-recall.js';
+
+export {
+  SESSION_FLUSH_DEADLINE_MS,
+  SessionFlushDeadlineError,
+  waitForFlush,
+} from './flush-wait.js';
