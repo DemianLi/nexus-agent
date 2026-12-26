@@ -428,6 +428,11 @@ class BlastMention(Base):
         # 別段提到不管。
         self.assertEqual(check(WHY + '## What changed\n\n- 見 Blast Radius\n\n' + VERIFICATION), [])
 
+    def test_section_present_without_a_guide_keeps_the_mention(self) -> None:
+        violations = check(UPGRADED)
+        self.assertNotIn(self.REMOVE, violations)
+        self.assertReports(violations, '不相容變更要先寫升級指南')
+
     def test_missing_section_with_a_guide_only_asks_to_write_it(self) -> None:
         violations = check(WHY_BLAST + CHANGES + VERIFICATION, guide=True)
         self.assertEqual(
