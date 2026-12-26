@@ -1215,6 +1215,8 @@ describe('產品路徑：serve --live', () => {
       await client.runStart(threadId, FIRST);
       await until(() => titlePushes(frames).length === 2);
       expect(titlePushes(frames)).toHaveLength(2);
+      await until(() => rootCompletions(frames) === 1);
+      expect(rootCompletions(frames)).toBe(1);
     }
     await running.close();
     running = undefined;

@@ -192,6 +192,8 @@ describe('暫停（aborted 收尾）之後 /goal resume 自己續上（#1516 帶
 
       expect(await client.slashRun(thread, '/goal resume')).toMatchObject({ kind: 'success' });
       await until(() => isBusy(client, thread), '恢復之後續行輪自己開跑');
+      await client.runCancel(thread);
+      await untilAborted(events);
     },
   );
 });
@@ -232,7 +234,7 @@ describe('一輪跑著時，其餘斜線命令照舊被擋（#1516 E）', () => 
     '/plan、/goal <目標>、/goal edit、/goal resume、/goal clear、/goal（顯示）、大小寫不同的 PAUSE 都回原本那句，一輪沒被動到',
     { timeout: SERVE_TEST_TIMEOUT_MS },
     async () => {
-      const { client } = await startGoalRound('wire-pause-e');
+      const { client, events } = await startGoalRound('wire-pause-e');
       for (const line of [
         '/plan 先想一想',
         '/goal 另一個目標',
@@ -254,6 +256,7 @@ describe('一輪跑著時，其餘斜線命令照舊被擋（#1516 E）', () => 
       const current = await currentGoalRef(client, 'wire-pause-e');
       expect(current.phase).toBe('active');
       await client.runCancel('wire-pause-e');
+      await untilAborted(events);
     },
   );
 
@@ -280,7 +283,7 @@ describe('忙的時候放行的名單，閘門與 descriptor 是同一份（#151
     'slash.list 宣告的每個字面值，跑著時真的被收下（不是寫死 /goal pause）',
     { timeout: SERVE_TEST_TIMEOUT_MS },
     async () => {
-      const { client } = await startGoalRound('wire-pause-single-source');
+      const { client, events } = await startGoalRound('wire-pause-single-source');
       const listed = await client.slashList('wire-pause-single-source');
       if (listed.kind !== 'ok') throw new Error(`slash.list 失敗：${JSON.stringify(listed)}`);
       const declared = listed.commands.flatMap((command) =>
@@ -291,6 +294,8 @@ describe('忙的時候放行的名單，閘門與 descriptor 是同一份（#151
         const result = await client.slashRun('wire-pause-single-source', line);
         expect(result, line).toMatchObject({ kind: 'success' });
       }
+      // 宣告的那些字面值會暫停目標，在跑的那一輪以 aborted 收。
+      await untilAborted(events);
     },
   );
 });
