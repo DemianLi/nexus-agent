@@ -2800,12 +2800,12 @@ tar.gz 安裝樹、`serve.lock`、`--version`、變更紀錄都是 v0.5.19 之�
 
   ```bash
   journalctl _SYSTEMD_INVOCATION_ID="$(systemctl show -p InvocationID --value nexus-agent)" \
-    | grep -E '對照快照|nexus-agent 在 http|這一列已移除|列沒有掛上'
+    | grep -E '對照快照|nexus-agent 在 http|這一列已移除|列沒有掛上|\] serve   '
   ```
 
   - `[對照快照] N 列，與執行中相同 …` 那一行（見〈plugin 清單〉）；
   - 有「nexus-agent 在 http://…」那一行；
-  - 沒有指到自己 patch 過的列的「這一列已移除」或「N 列沒有掛上」。有的話是新版拿掉了那一列，照升級指南的「遷移」改。
+  - 沒有指到自己 patch 過的列的「這一列已移除」或「N 列沒有掛上」。有的話是新版拿掉了那一列，照升級指南的「遷移」改。哪一列、為什麼，寫在下面縮排的明細行；MCP 列的 `approval.exempt` 誤報也會出現在這些行裡（見〈plugin 清單〉的「起動時那段警告會誤報」）。
 - **插件設定**：同一個 `NEXUS_AGENT_HOME` 跑 `node /opt/nexus-agent/current/lib/serve.js --dump-config`（不開 server）。
   - 改過插件設定的，那一組的分組行（`# ==` 開頭那一行）寫 `patched by <home>/plugin-journal.jsonl`。
   - 之前停用的列仍有 `disabled: true`。

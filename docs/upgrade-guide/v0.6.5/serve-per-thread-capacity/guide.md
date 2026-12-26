@@ -36,7 +36,7 @@ description: serve 出貨改成 `per-thread` 之後，同時開著的對話數�
      調大之前先算記憶體：每個對話行程峰值約 209 MiB，超過容器上限時核心先殺對話行程。不要照抄 `maxThreads` 的 500。
 3. 要改預熱池或只讀打開的閒置時間，同一列加 `warmProcesses`、`readOnlyIdleEvictAfterMs`。
 4. 改完重啟 serve。
-5. 確認：起動時監督行程在標準錯誤印一行容量。沒寫 `maxProcesses` 的是 `容量 N 個對話行程（記憶體上限 M MiB）`，寫了的是 `容量 N 個對話行程（--capacity 給的，不照記憶體算）`；`ps` 看 `nexus-supervisor` 的命令列，寫了的三格各有 `--capacity`、`--warm`、`--read-only-idle-ms`。
-6. 改監控的告警（有打開 `/metrics` 的部署）：
-   - 用到 `nexus_threads_max` 的告警拿掉。沒有指標可以代替：名額看第 5 步起動印的容量；`nexus_threads` 是前台的數字，不含預熱的空行程，不要拿它去比容量。
+5. 改監控的告警（有打開 `/metrics` 的部署）：
+   - 用到 `nexus_threads_max` 的告警拿掉。沒有指標可以代替：名額看第 6 步起動印的容量；`nexus_threads` 是前台的數字，不含預熱的空行程，不要拿它去比容量。
    - 用 `nexus_memory_rss_bytes` 看整台用量的，改用 `nexus_cgroup_memory_current_bytes / nexus_cgroup_memory_max_bytes`：它量前台所在的整個 cgroup（systemd 單元或容器），其他行程也算在內。cgroup 沒設上限時沒有 `_max` 這一項；`_current` 含 page cache，會比行程的 RSS 合計高，門檻要重新抓。
+6. 確認：起動時監督行程在標準錯誤印一行容量。沒寫 `maxProcesses` 的是 `容量 N 個對話行程（記憶體上限 M MiB）`，寫了的是 `容量 N 個對話行程（--capacity 給的，不照記憶體算）`；`ps` 看 `nexus-supervisor` 的命令列，寫了的三格各有 `--capacity`、`--warm`、`--read-only-idle-ms`。改了告警的，抓一次 `/metrics`：有 `nexus_cgroup_memory_current_bytes`、沒有 `nexus_threads_max`。
