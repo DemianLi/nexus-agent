@@ -27,7 +27,8 @@
  * 這顆 middleware 說的是 **backend 的行為**，不是它自己的：fold 只在組裝點說「搜尋走工作區 backend」（{@link FoldOptions.workspaceSearch}）時才掛。
  * 沒有 `--workspace` 時 default 是記憶體裡的 `StateBackend`，它的 `grep` 是字面比對、`glob` 是 `micromatch`，說正規式與基名規則就是在說謊；
  * 那時留基座的原說法。plugin 自帶的 backend 同理（組裝點只在 default 是 `ContainedFilesystemBackend` 時才說）。
- * 已知的例外：工作區底下的 `/conversation_history/` 那一格路由也是 `StateBackend`，`grep` 是字面比對；工具描述裡明講。
+ * 已知的例外：工作區底下的 `/conversation_history/` 那一格路由也是 `StateBackend`，沒有工具結果暫存時 `/large_tool_results/`
+ * 那一格也是，`grep` 是字面比對；工具描述裡明講（{@link FoldOptions.toolResultsSearchedLiterally}）。
  *
  * @module
  */
@@ -61,7 +62,9 @@ const SHORT_DESCRIPTIONS = {
 } as const;
 
 /** 哪個工具的哪幾格參數說明要換。工具名是 `deepagents@1.13.1` 取的，不是我們。 */
-const PARAMETER_DESCRIPTIONS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+export const SEARCH_PARAMETER_DESCRIPTIONS: Readonly<
+  Record<string, Readonly<Record<string, string>>>
+> = {
   grep: {
     pattern: GREP_PATTERN_DESCRIPTION,
     glob: GREP_GLOB_DESCRIPTION,
@@ -92,7 +95,7 @@ function modelFacingSearchTool(tool: object, name: string): object {
   const parameters = converted.function.parameters as FunctionParameters;
   const properties = parameters.properties ?? {};
   const swapped = Object.fromEntries(
-    Object.entries(PARAMETER_DESCRIPTIONS[name] ?? {})
+    Object.entries(SEARCH_PARAMETER_DESCRIPTIONS[name] ?? {})
       // 基座沒有這一格（升版改名）就不憑空加：留著模型看到的原樣，由 `search-descriptions.test.ts` 對著基座實際的 schema 絆線。
       .filter(([parameter]) => properties[parameter] !== undefined)
       .map(([parameter, description]) => [
@@ -117,7 +120,7 @@ function modelFacingSearchTool(tool: object, name: string): object {
 /** 模型那一側的 `grep`、`glob` 換成 {@link modelFacingSearchTool}，其餘不換。 */
 const searchOverride: ToolOverride = {
   override: (tool, name) =>
-    name in PARAMETER_DESCRIPTIONS ? modelFacingSearchTool(tool, name) : undefined,
+    name in SEARCH_PARAMETER_DESCRIPTIONS ? modelFacingSearchTool(tool, name) : undefined,
 };
 
 /**
