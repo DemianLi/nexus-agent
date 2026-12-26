@@ -220,6 +220,7 @@ GUARD_INPUT_CASES: dict[str, set[str]] = {
     'harness/native/sandbox-spawner/licenses/musl-1.2.5/COPYRIGHT': guards('release-scripts', 'third-party-notices'),
     'docs/operations.md': guards('release-scripts'),
     'docs/tool-catalog.md': guards('tool-catalog'),
+    'docs/persistence-catalog.md': guards('persistence-schema'),
     'docs/persistence-schema.json': guards('persistence-changes', 'persistence-schema'),
     'docs/persistence-changes/2026-10-23-initial.md': guards('persistence-changes'),
     'harness/apps/harness/src/fixtures/session-format/v2/expected.json': guards('history-source-log-default'),

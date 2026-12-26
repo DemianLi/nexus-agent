@@ -719,6 +719,12 @@ serve 上那條對話建不起來，回應與伺服器日誌照上面「對話�
 暫停自動寫入、這一輪照跑，等到收尾才響亮地失敗；現在檢查點排空被拒時：模型不被叫，這一輪以失敗
 收尾；工具不動手，圍堵把它收成一則錯誤結果交給模型。同 dsh：寧可不做，也不要做出一段沒有紀錄的事。
 
+**flush 一直不回（磁碟或網路磁碟卡住）時，停止照樣有效，而且有期限**（[#4408](https://github.com/DemianLi/nexus-agent/issues/4408)）。
+叫模型前、送出請求前、動工具前、核准接回前這四處的等待：按停止或一輪的時鐘到點就不再等，那一輪照停止收尾，工具不執行。
+沒人停的話，一次最多等 120 秒（寫死，沒有設定鍵），到期當成寫失敗，照上面那樣收；畫面上寫的是會話日誌寫不進磁碟，
+伺服器日誌記一行 `warn`，指名是哪一份會話。每個等待點各等一次、最多 120 秒，次數隨子代理與同一步的工具數增加。
+放棄等待不取消那次寫入，晚回來也不會補跑工具。
+
 ### 各注入源的用量（`context/measure` 的 `sources`）
 
 對話與工具結果以外，還有一批來源會把文字放進送給模型的請求（工作區的指示檔、技能目錄、system prompt 的頭尾段……）。
@@ -3505,6 +3511,12 @@ single 與沒開 `composition` 的 per-thread 下也可以 `insert` 另一列 `@
   `content_filter`）當成失敗（`UNKNOWN`、不重打，訊息指名原字串）。**內網自架的端點（vLLM 之類）若串流不送 `finish_reason`**，
   那一筆型錄寫 `compat: { supportsFinishReason: false }`，兩項檢查都關掉，行為同沒有這一層；不寫就是 `true`。症狀是每一輪都以
   `TRANSPORT` 失敗、端點收到的請求數是 `1 + maxRetries`。只有推理、沒有 `finish_reason` 就斷掉的串流，從今天的靜靜結束變成 `TRANSPORT` 重打。
+- **串流重複守衛**（[#2704](https://github.com/DemianLi/nexus-agent/issues/2704)）：正文或推理裡同一個字母類字元（Unicode `\p{L}`，含中日韓文字）
+  連續 256 次（以 code point 計、跨事件累計），就中斷那次請求。換了字元，或出現空白、標點、符號、數字、emoji 就重新數；正文與推理
+  各數各的（推理讀 `reasoning_content`，沒有才讀 `reasoning`）；工具呼叫的參數不看。中斷後當成 `TRANSPORT`，照 `retryPolicy` 整次重打
+  （網頁顯示「連線失敗，N 秒後重試」）；預算用完，這一輪失敗，訊息指出重複的那個字。沒有設定可以關，`supportsFinishReason: false`
+  的型錄條目也照樣受管。**不受管的是非串流請求**（標題、每輪標籤、`langgraph` 的一次性 CLI）。抓不到兩個字以上的循環。使用者真的要
+  256 個以上同樣的字，或很長的一串同一個 base64 字母（192 個以上零位元組編碼後的 `AAAA…`），也會被擋。
 - **推理等級怎麼送，寫在型錄那一筆**（[#650](https://github.com/DemianLi/nexus-agent/issues/650)、[#3796](https://github.com/DemianLi/nexus-agent/issues/3796)）：
   `compat.chatTemplateKwargs` 的值認兩個佔位符：`{ $var: thinking.enabled }` 在 `off` 解成 `false`、其他等級解成 `true`；
   `{ $var: thinking.effort }` 解成那一級在 `reasoningEfforts` 裡的值（`off` 的值是 `null` 時那一格不送）。宣告了 `off`、`default` 以外的等級，
@@ -3903,7 +3915,8 @@ pnpm --filter @nexus/harness run label-backfill --from 2026-12-01 --to 2026-12-0
 **關掉 `session-checkpoint-policy` 之後，會話日誌只在批次窗口到期與收尾時落地**（#599）。正常收尾
 一樣完整；但收尾被打斷（收尾中再按一次 Ctrl-C、`kill -9`、當機）時，丟的可能是整輪，而不只是
 最後一步的尾巴——腳本模型與行程裡的第一條 thread 上，實測就緒那一刻整輪都還只在記憶體裡。CLI 與
-`serve` 一律落盤（#444），所以這一列在兩個入口上都有作用。
+`serve` 一律落盤（#444），所以這一列在兩個入口上都有作用。關掉它之後，一輪之中只剩核准接回前那一處會等 flush；
+它一樣聽停止、一樣最多等 120 秒，到期記一行 `warn` 後照樣接回、工具照跑（跟寫失敗時相同）。
 
 **關掉 `summarization` 之後，web 的用量表整個不畫**：它的分母就是這一列的觸發門檻（`trigger`
 有幾道就量幾道，patch 改過就用改過的值），摘要不掛就沒有門檻、也沒有量測（`context/measure`）。

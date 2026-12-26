@@ -39,7 +39,7 @@ description: "審查與維護會話持久化型別變更的確認紀錄、對應
 pnpm --filter @nexus/harness run persistence-changes --record 2026-10-23-slug --prose prose.json
 ```
 
-`--prose` 是一份 JSON，恰好 `summary`、`compatibility`、`verification` 三個字串，分別寫進「摘要」「相容性」「驗證」三段；不給就留 `TODO:` 佔位，驗證器會拒，之後用 `--update ID --prose FILE` 補。`--check` 只驗目前目錄；`--json` 輸出機器可讀的結果。命令會一起重新生成 `docs/persistence-schema.json`。
+`--prose` 是一份 JSON，恰好 `summary`、`compatibility`、`verification` 三個字串，分別寫進「摘要」「相容性」「驗證」三段；不給就留 `TODO:` 佔位，驗證器會拒，之後用 `--update ID --prose FILE` 補。`--check` 只驗目前目錄；`--json` 輸出機器可讀的結果。命令會一起重新生成 `docs/persistence-schema.json` 與人讀的 [`persistence-catalog.md`](../persistence-catalog.md)。只要重新生成目錄、不寫紀錄，跑 `pnpm --filter @nexus/harness run gen-persistence-catalog`（加 `--check` 只比對）。
 
 <a id="compatibility-rules"></a>
 ## 相容規則

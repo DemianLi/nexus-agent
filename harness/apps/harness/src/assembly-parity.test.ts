@@ -133,6 +133,8 @@ function project(messages: readonly BaseMessage[]): unknown[] {
 const OWN_DESCRIPTIONS = filesystemToolDescriptions({
   readContinuation: true,
   searchDescriptions: true,
+  // 這裡的組裝沒有工具結果暫存。
+  literalToolResults: true,
 }) as Readonly<Record<string, string>>;
 
 const BASE_DESCRIPTIONS: Readonly<Record<string, string>> = Object.fromEntries(

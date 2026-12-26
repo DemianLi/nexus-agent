@@ -421,6 +421,11 @@ export interface FoldOptions {
    * 說明講的是 backend 的行為，所以由組裝點說（它知道 default 是什麼）；fold 只看到折過的 composite，看不出來。見 {@link ./search-descriptions.ts}。
    */
   workspaceSearch?: boolean;
+  /**
+   * `/large_tool_results/` 那一格是不是記憶體（組裝點沒有工具結果暫存），是的話 `grep` 在它底下是字面比對，工具描述要點名。
+   * 只跟 {@link FoldOptions.workspaceSearch} 一起有作用。省略即 `false`。
+   */
+  toolResultsSearchedLiterally?: boolean;
 
   /**
    * 每一次模型呼叫的 token 帳目要不要記進會話日誌。省略即開著，`false` 是明著關掉。
@@ -1062,6 +1067,7 @@ export function foldRegistry(
     {
       readContinuation: readContinuation !== undefined,
       searchDescriptions: searchDescriptions !== undefined,
+      literalToolResults: options.toolResultsSearchedLiterally === true,
     },
     options.fileTools,
   );

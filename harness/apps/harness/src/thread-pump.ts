@@ -83,6 +83,7 @@ import {
   thrownMessage,
   toolRefusal,
   TURN_CANCEL_CONFIG_KEY,
+  waitForFlush,
   toLoggedMessage,
   turnReachedMaxTokens,
   toBaseMessage,
@@ -1551,7 +1552,10 @@ export class ThreadPump {
     this.#titleLimits = titleLimits ?? threadTitleConfigSchema.parse({});
     assertThreadTitleLimits(this.#titleLimits);
     this.#warn = warn;
-    this.#sessions = new SessionRegistry(threadId, rootSeed === undefined ? {} : { rootSeed });
+    this.#sessions = new SessionRegistry(threadId, {
+      ...(rootSeed !== undefined && { rootSeed }),
+      ...(warn !== undefined && { warn }),
+    });
     this.#driver = driver;
     // 訂閱**註冊表**，不是只訂 root：子代理的日誌後來才開，`observe` 會補上每一份。
     // 這個回呼跑在寫日誌那一層的堆疊上，而註冊表不接訂閱者的例外——`subscribe` 本身不會拋。
@@ -3223,8 +3227,10 @@ export class ThreadPump {
       }
       // 回答交給圖之前先等日誌寫出去：組合行程拿 `approval/asked` 對核准，它要在接回後的 `mcp_call` 之前收到。
       if (input.kind === 'resume') {
+        // 停止先到就不再等：答覆照樣交給圖，由停止守衛替那顆呼叫補上「還沒動手就中止」。期限到了當成寫不出去。
         try {
-          await this.#flushBeforeResume?.();
+          const flush = this.#flushBeforeResume?.();
+          if (flush !== undefined) await waitForFlush(flush, current.controller.signal);
         } catch (error: unknown) {
           this.#warn?.(
             `[會話日誌] thread ${this.#threadId} 接回前寫不出去：${errorMessage(error)}`,
