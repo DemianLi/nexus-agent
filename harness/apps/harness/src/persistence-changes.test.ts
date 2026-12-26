@@ -13,6 +13,7 @@ import {
   copyFileSync,
   mkdirSync,
   mkdtempSync,
+  existsSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -43,6 +44,12 @@ import {
   renderPersistenceSchema,
 } from './persistence-schema.js';
 import {
+  PERSISTENCE_CATALOG_PATH,
+  PERSISTENCE_CATALOG_REGENERATE,
+  renderPersistenceCatalog,
+} from './persistence-catalog.js';
+import {
+  persistenceSchemaSnapshot,
   canonicalizeSchema,
   inventoryWithoutSourceLines,
   schemaDigest,
@@ -331,6 +338,24 @@ function noReview(before: Root, after: Root): void {
     classifyPersistenceChange(before, after).every((change) => !change.requiresCompatibilityReview),
   ).toBe(true);
 }
+
+describe('生成物算不出來', () => {
+  it('拋錯時紀錄與生成物都不寫', () => {
+    const root = fixture();
+    const before = readdirSync(root, { recursive: true }).sort();
+    expect(() =>
+      executePersistenceChanges(
+        ['--baseline', BASE_ID],
+        root,
+        () => inventory(),
+        () => {
+          throw new Error('render failed');
+        },
+      ),
+    ).toThrow('render failed');
+    expect(readdirSync(root, { recursive: true }).sort()).toEqual(before);
+  });
+});
 
 describe('嚴格解析器的事件 metadata', () => {
   it('宣告位置帶行號照收', () => {
@@ -1565,6 +1590,56 @@ describe('驗收：在夾具樹上跑真的抽取器', { timeout: EXTRACT_TIMEOU
     expect(readFileSync(join(root, PERSISTENCE_SCHEMA_PATH), 'utf8')).toBe(
       renderPersistenceSchema(generated),
     );
+    const catalogPath = join(root, PERSISTENCE_CATALOG_PATH);
+    const catalog = renderPersistenceCatalog(persistenceSchemaSnapshot(generated));
+    expect(readFileSync(catalogPath, 'utf8')).toBe(catalog);
+    const bothFiles = expect.arrayContaining([PERSISTENCE_SCHEMA_PATH, PERSISTENCE_CATALOG_PATH]);
+    expect(JSON.parse(String(authored.stdout))).toMatchObject({ files: bothFiles });
+    expect(JSON.parse(String(updated.stdout))).toMatchObject({ files: bothFiles });
+    const generate = (...args: string[]): ReturnType<typeof spawnSync> =>
+      spawnSync(
+        process.execPath,
+        [
+          '--import',
+          'tsx',
+          fileURLToPath(new URL('./gen-persistence-catalog.ts', import.meta.url)),
+          '--root',
+          root,
+          ...args,
+        ],
+        { cwd: harness, encoding: 'utf8', timeout: 120_000 },
+      );
+    const onDisk = (): string | undefined =>
+      existsSync(catalogPath) ? readFileSync(catalogPath, 'utf8') : undefined;
+    // 抽取失敗：兩種模式都非零碼，目錄原樣不動。
+    put(root, PAYLOAD, 'export interface Payload { readonly value: Missing }\n');
+    for (const args of [[], ['--check']]) {
+      const failed = generate(...args);
+      expect(failed.status).toBe(1);
+      expect(String(failed.stderr)).toContain('沒有寫檔');
+      expect(onDisk()).toBe(catalog);
+    }
+    // 原始碼改回跟目錄一致，之後的紅只能來自目錄本身。
+    put(
+      root,
+      PAYLOAD,
+      'export interface Payload { readonly value: string; readonly label?: string; readonly extra?: number }\n',
+    );
+    for (const damage of [
+      () => writeFileSync(catalogPath, catalog.replace('不要手改', '可以手改')),
+      () => rmSync(catalogPath),
+    ]) {
+      expect(generate('--check').status).toBe(0);
+      damage();
+      const damaged = onDisk();
+      const stale = generate('--check');
+      expect(stale.status).toBe(1);
+      expect(String(stale.stderr)).toContain(PERSISTENCE_CATALOG_REGENERATE);
+      expect(onDisk()).toBe(damaged);
+      const regenerated = generate();
+      expect(regenerated.status, String(regenerated.stderr)).toBe(0);
+      expect(onDisk()).toBe(catalog);
+    }
     verifyPersistenceChanges(root, generated);
     put(
       root,

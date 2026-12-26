@@ -7,13 +7,21 @@
  * `surface: false`；也沒有 `JsonlHeaderLine` 這個根）、訊息來源政策那一組（過渡，見 `persistence-schema.ts` 檔頭）、用 `classifyPersistenceChange`／`parsePersistenceSnapshot` 斷言的地方
  * （驗證器，⓪b-2；這裡改成比指紋）。
  *
- * 最後兩格跑真的 repo：已提交的 `docs/persistence-schema.json` 沒過期，以及每一種事件都在、每個可達節點都有指紋。
+ * 最後一組跑真的 repo：已提交的 `docs/persistence-schema.json` 與 `docs/persistence-catalog.md` 沒過期、目錄的根與具名型別
+ * 對得上 JSON，以及每一種事件都在、每個可達節點都有指紋。
  */
 
-import { readFileSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { collectSessionEventTypes, EVENT_CATALOG_ROOTS } from './known-event-types-catalog.js';
+import {
+  PERSISTENCE_CATALOG_PATH,
+  PERSISTENCE_CATALOG_REGENERATE,
+  renderPersistenceCatalog,
+} from './persistence-catalog.js';
 import { repositoryRoot } from './repository-root.js';
 import {
   extractPersistenceSchema,
@@ -24,8 +32,10 @@ import {
 } from './persistence-schema.js';
 import {
   canonicalizeSchema,
+  persistenceSchemaSnapshot,
   schemaDigest,
   type PersistenceSchemaInventory,
+  type PersistenceSchemaSnapshot,
 } from './persistence-schema-model.js';
 import {
   PAYLOAD,
@@ -680,6 +690,56 @@ describe('這個 repo 的持久化型別圖', { timeout: EXTRACT_TIMEOUT }, () =
       committed,
       `${PERSISTENCE_SCHEMA_PATH} 跟原始碼抽出來的型別圖不一致。重新生成：${PERSISTENCE_SCHEMA_REGENERATE}`,
     ).toBe(renderPersistenceSchema(inventory));
+  });
+
+  const committedCatalog = (): string => {
+    const path = join(root, PERSISTENCE_CATALOG_PATH);
+    return existsSync(path) ? readFileSync(path, 'utf8') : '';
+  };
+
+  it(`已提交的 ${PERSISTENCE_CATALOG_PATH} 沒過期（過期了跑：${PERSISTENCE_CATALOG_REGENERATE}）`, () => {
+    expect(
+      committedCatalog(),
+      `${PERSISTENCE_CATALOG_PATH} 缺漏或跟原始碼不一致。重新生成：${PERSISTENCE_CATALOG_REGENERATE}`,
+    ).toBe(renderPersistenceCatalog(persistenceSchemaSnapshot(inventory)));
+  });
+
+  it('重新產生指令不帶 --root 時比對這個 repo', () => {
+    const run = spawnSync(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        fileURLToPath(new URL('./gen-persistence-catalog.ts', import.meta.url)),
+        '--check',
+      ],
+      {
+        cwd: fileURLToPath(new URL('..', import.meta.url)),
+        encoding: 'utf8',
+        timeout: EXTRACT_TIMEOUT,
+      },
+    );
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout).toContain('是最新的');
+  });
+
+  // 期望取自已提交的 JSON，不經過產生器。
+  it('目錄裡每個根恰好一節、摘要相同，每個具名型別的名稱都在', () => {
+    const graph = JSON.parse(
+      readFileSync(join(root, PERSISTENCE_SCHEMA_PATH), 'utf8'),
+    ) as PersistenceSchemaSnapshot;
+    const [roots = '', named = ''] = committedCatalog().split('\n## 具名型別\n');
+    const sections = [...roots.matchAll(/^### (.+)\n\n- 種類：.+\n- 摘要：`(\w+)`$/gmu)];
+    expect(sections.map((match) => [match[1], match[2]])).toEqual(
+      graph.roots.map((item) => [item.key, item.digest]),
+    );
+    const listed = new Set(
+      [...named.matchAll(/^### (.+)$/gmu)].flatMap((match) =>
+        [...match[1]!.matchAll(/`([^`]+)`/gu)].map((name) => name[1]),
+      ),
+    );
+    const expected = graph.types.flatMap((type) => type.names.map((name) => name.split('#')[1]!));
+    expect(expected.filter((name) => !listed.has(name))).toEqual([]);
   });
 
   it('合成的根檔不在追蹤範圍裡，沒有型別名或宣告位置指向它', () => {
