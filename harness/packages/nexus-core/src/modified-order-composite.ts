@@ -13,7 +13,7 @@
  *
  * ## 做什麼
  *
- * 合併之後用 `modified_at` 穩定排序一次：舊的在前，同一刻或沒有 `modified_at` 的保持路徑序。
+ * 合併之後用 `modified_at` 穩定排序一次：舊的在前，沒有時間的排最後（見 `byModifiedAt`），同一刻的、都沒有時間的保持原本相對順序。
  * 路由的結果與 default 的結果合在一起排，所以跨路由也是同一個時間軸。
  *
  * ## 路由出錯時整筆回錯誤
@@ -38,11 +38,16 @@ import type { FileVersionLookup } from './observation.js';
 
 type GlobEntry = NonNullable<GlobResult['files']>[number];
 
-/** 舊的在前；缺 `modified_at` 的當作同一刻（排序是穩定的，保持原本相對順序）。 */
+/**
+ * 舊的在前。沒有 `modified_at` 或它是空字串（基座記憶體 backend 查不到資料時給的值）的排最後：筆數超過上限時從尾端切，
+ * 時間不明的先被切掉。同一刻的、以及都沒有時間的當作相等（排序是穩定的，保持原本相對順序）。
+ */
 function byModifiedAt(a: GlobEntry, b: GlobEntry): number {
-  const left = a.modified_at;
-  const right = b.modified_at;
-  if (left === undefined || right === undefined || left === right) return 0;
+  const left = a.modified_at || undefined;
+  const right = b.modified_at || undefined;
+  if (left === right) return 0;
+  if (left === undefined) return 1;
+  if (right === undefined) return -1;
   return left < right ? -1 : 1;
 }
 

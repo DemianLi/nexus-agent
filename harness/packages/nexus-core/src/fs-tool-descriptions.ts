@@ -30,6 +30,8 @@ import { READ_LIMIT } from './read-continuation.js';
 export interface MountedDescriptionMiddleware {
   readonly readContinuation: boolean;
   readonly searchDescriptions: boolean;
+  /** `/large_tool_results/` 那一格是記憶體（沒有工具結果暫存），`grep` 說明要點名它也是字面比對。只在搜尋說明掛著時看得到。 */
+  readonly literalToolResults?: boolean;
 }
 
 /** `createFilesystemMiddleware` 的 `customToolDescriptions` 形狀。 */
@@ -67,6 +69,11 @@ const GLOB =
 const GREP =
   'Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. ' +
   'Use glob for file names, read_file for a file you already know.';
+
+/** 沒有工具結果暫存時那一版：多一格字面比對，其餘寫短，完整版的工具 schema 才不超過固定佔用上限（`context-budget.test.ts`）。 */
+const GREP_LITERAL_TOOL_RESULTS =
+  'Search file contents with a ripgrep regular expression (literal under `/conversation_history/`, `/large_tool_results/`); skips symlink dirs. ' +
+  'Use glob for file names, read_file for a known file.';
 
 function readFileDescription(readLimit: number): string {
   return (
@@ -118,6 +125,9 @@ export function filesystemToolDescriptions(
     ...(readFile && {
       read_file: replace('read_file', readFileDescription(options?.readLimit ?? READ_LIMIT)),
     }),
-    ...(search && { grep: replace('grep', GREP), glob: replace('glob', GLOB) }),
+    ...(search && {
+      grep: replace('grep', mounted.literalToolResults === true ? GREP_LITERAL_TOOL_RESULTS : GREP),
+      glob: replace('glob', GLOB),
+    }),
   };
 }
