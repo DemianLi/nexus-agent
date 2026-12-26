@@ -109,7 +109,8 @@ type Trigger =
   | 'embed-profile'
   | 'request-snapshot-shape'
   | 'retry-attempt'
-  | 'mention';
+  | 'mention'
+  | 'first-token';
 
 interface Target {
   /** 夾具目錄名。 */
@@ -250,11 +251,12 @@ const TARGETS: readonly Target[] = [
     ownReplay: true,
     released: true,
   },
-  // `v57` 已凍，首字事件另放一份：同一個格式版本的 develop commit，CLI 一輪就寫出 `ignorable` 的 `model/first-token`。
+  // 首字事件另放一份：同一個格式版本的 develop commit。CLI 一輪是非串流呼叫，`ignorable` 的 `model/first-token` 由觸發補寫。
   {
     name: 'v57-first-token',
     rev: '59c021e3cc00a5c114c8d896789d8747225b995b',
     version: 57,
+    triggers: ['first-token'],
     ownReplay: true,
     released: true,
   },
@@ -648,6 +650,9 @@ function triggerExpectations(triggers: readonly Trigger[], directory: string): u
             ) as unknown,
           }),
         ];
+      case 'first-token':
+        // 今天的讀方沒有為它另開分支；事件在不在，由 `expected.json` 的 `types` 記。
+        return [];
       case 'subagent-header': {
         const session = 'dispatched/fixture-run';
         const base = sessionsIn(directory).find(
