@@ -135,6 +135,10 @@ class OnlyLatest(unittest.TestCase):
         self.assertEqual(len(violations), 1)
         self.assertIn('刪掉較舊的 docs/upgrade-guide/v0.6.9/。', violations[0])
 
+    def test_stray_file_does_not_count_as_a_version(self) -> None:
+        violations = tree({'v0.5.19/item/guide.md': GOOD, 'v0.5/item/guide.md': GOOD})
+        self.assertFalse(any('只留最新一版' in v for v in violations), violations)
+
     def test_one_version_with_several_guides_passes(self) -> None:
         self.assertEqual(tree({'v0.5.19/one/guide.md': GOOD, 'v0.5.19/two/guide.md': GOOD}), [])
 

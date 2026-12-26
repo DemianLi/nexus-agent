@@ -418,6 +418,10 @@ class GuideDirectoryRemovedAfterRelease(Base):
                 violations = run({**self.FILES, f'docs/upgrade-guide/{name}/item/guide.md': 'x'}, None, set())
                 self.assertEqual(not any(self.NEEDLE in v for v in violations), passes, violations)
 
+    def test_without_tags_a_plain_file_is_not_a_guide_directory(self) -> None:
+        files = {**self.FILES, 'docs/upgrade-guide/v0.8.0': 'x'}
+        self.assertReports(run(files, None, set()), self.NEEDLE)
+
     def test_released_version_still_needs_the_links(self) -> None:
         text = UPGRADED.replace(GUIDE_LINK, COMPARE)
         self.assertReports(run({'docs/release-notes/v0.7.0.md': text}, None, TAGS | {'v0.7.0'}), '要連到升級指南')
