@@ -136,6 +136,73 @@ describe('持久化型別目錄', () => {
     ).toBe('{\n  v:\n    | {\n      a: string\n    }\n    | string\n}');
   });
 
+  it('同時有具名欄位與索引簽名的物件，兩種都列；null、boolean、never 照名字顯示', () => {
+    expect(
+      block([
+        {
+          kind: 'object',
+          properties: [
+            { name: 'a', type: 1, optional: false },
+            { name: 'b', type: 2, optional: false },
+            { name: 'c', type: 3, optional: true },
+          ],
+          indices: [{ key: 4, value: 1 }],
+        },
+        { kind: 'primitive', type: 'null' },
+        { kind: 'primitive', type: 'boolean' },
+        { kind: 'primitive', type: 'never' },
+        { kind: 'primitive', type: 'string' },
+      ]),
+    ).toBe('{\n  a: null\n  b: boolean\n  c?: never\n  [key: string]: null\n}');
+  });
+
+  it.each([
+    ['header', 'header'],
+    ['envelope', '事件封裝'],
+  ] as const)('%s 根的種類標成 %s', (kind, label) => {
+    const base = snapshot(NODES);
+    const text = renderPersistenceCatalog({
+      ...base,
+      roots: [{ ...base.roots[0]!, kind }],
+    });
+    expect(text).toContain(`- 種類：${label}\n`);
+  });
+
+  it('根本身是換行的聯集時，區塊開頭不留空行', () => {
+    expect(
+      block([
+        { kind: 'union', types: [1, 2] },
+        { kind: 'object', properties: [{ name: 'a', type: 2, optional: false }], indices: [] },
+        { kind: 'primitive', type: 'string' },
+      ]),
+    ).toBe('| {\n    a: string\n  }\n  | string');
+  });
+
+  it('遞迴的元素與遞迴的陣列排得不一樣', () => {
+    const arrayLabelled = block([
+      { kind: 'object', properties: [{ name: 'v', type: 1, optional: false }], indices: [] },
+      { kind: 'array', element: 2 },
+      { kind: 'object', properties: [{ name: 'kids', type: 1, optional: true }], indices: [] },
+    ]);
+    const elementLabelled = block([
+      { kind: 'object', properties: [{ name: 'v', type: 1, optional: false }], indices: [] },
+      { kind: 'array', element: 2 },
+      { kind: 'object', properties: [{ name: 'kids', type: 3, optional: true }], indices: [] },
+      { kind: 'array', element: 2 },
+    ]);
+    expect(arrayLabelled).toBe('{\n  v: #1={\n    kids?: →#1\n  }[]\n}');
+    expect(elementLabelled).toBe('{\n  v: (#2={\n    kids?: →#2[]\n  })[]\n}');
+  });
+
+  it('同一個宣告檔只列一次', () => {
+    const base = snapshot(NODES);
+    const text = renderPersistenceCatalog({
+      ...base,
+      types: [{ digest: 'd4', names: ['a/one.ts#One'], sources: ['a/one.ts', 'a/one.ts'] }],
+    });
+    expect(text.endsWith('- 宣告：`a/one.ts`\n')).toBe(true);
+  });
+
   it('指到不存在的節點就拋', () => {
     expect(() => block([{ kind: 'array', element: 9 }])).toThrow('missing node 9');
   });

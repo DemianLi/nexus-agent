@@ -7,7 +7,8 @@
  * `surface: false`；也沒有 `JsonlHeaderLine` 這個根）、訊息來源政策那一組（過渡，見 `persistence-schema.ts` 檔頭）、用 `classifyPersistenceChange`／`parsePersistenceSnapshot` 斷言的地方
  * （驗證器，⓪b-2；這裡改成比指紋）。
  *
- * 最後兩格跑真的 repo：已提交的 `docs/persistence-schema.json` 沒過期，以及每一種事件都在、每個可達節點都有指紋。
+ * 最後一組跑真的 repo：已提交的 `docs/persistence-schema.json` 與 `docs/persistence-catalog.md` 沒過期、目錄的根與具名型別
+ * 對得上 JSON，以及每一種事件都在、每個可達節點都有指紋。
  */
 
 import { existsSync, readFileSync, rmSync } from 'node:fs';

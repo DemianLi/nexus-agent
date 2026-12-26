@@ -92,10 +92,11 @@ function renderSchema(schema: CanonicalSchema): string {
     return referenced.delete(id) ? `#${String(id)}=${text}` : text;
   };
 
-  /** 放在 `[]` 前面或 `...` 後面的型別，聯集要加括號。 */
+  /** 放在 `[]` 前面或 `...` 後面的型別，聯集與帶 `#n=` 標記的要加括號，標記才看得出屬於哪一層。 */
   const element = (id: number): string => {
     const text = render(id);
-    return schema.nodes[id]?.kind === 'union' && !text.startsWith('→') ? `(${text})` : text;
+    const union = schema.nodes[id]?.kind === 'union' && !text.startsWith('→');
+    return union || text.startsWith('#') ? `(${text})` : text;
   };
 
   /** 換行起頭的聯集貼在冒號後面，不留行尾空白。 */
@@ -145,7 +146,7 @@ function renderSchema(schema: CanonicalSchema): string {
 function indent(text: string): string {
   return text
     .split('\n')
-    .map((line) => (line === '' ? line : `${INDENT}${line}`))
+    .map((line) => `${INDENT}${line}`)
     .join('\n');
 }
 
