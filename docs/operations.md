@@ -1094,13 +1094,13 @@ pnpm --filter @nexus/harness account add --id admin --role developer-admin
 | 方法與路徑 | 本文 | 做什麼 |
 | --- | --- | --- |
 | `HEAD /admin/mcp-servers` | 無 | 這個登入用不用得了：`204`。不碰宿主、不記稽核；網頁拿它決定畫不畫入口 |
-| `GET /admin/mcp-servers` | 無 | 清單上沒停用的每一列 MCP（照 `serverName`、清單順序）逐台向宿主查狀態，回 `{ servers: [{ name, connections: [{ label, status, attempt, maxAttempts }] }] }`。池裡還沒有的 `connections` 是空的：還沒有人 `open` 過，或寫了 `failOnStartupError` 的列第一次連不上、池裡不留 |
+| `GET /admin/mcp-servers` | 無 | 清單上沒停用的每一列 MCP（照 `serverName`、清單順序）逐台向宿主查狀態，回 `{ servers: [{ name, connections: [{ label, status, attempt, maxAttempts }] }] }`。池裡還沒有的 `connections` 是空的：還沒有人 `open` 或試連過，或寫了 `failOnStartupError` 的列第一次在 5 秒內就連線失敗、池裡不留（5 秒到了還在連的留著） |
 | `POST /admin/mcp-servers` | `{ server, action }`，`action` 是 `reconnect`、`disable`、`enable` | 對池裡叫這個名字的每一份做，回做完之後的 `{ name, connections }` |
 
 - `status` 是 `connecting`、`reconnecting`（這兩個帶第幾次 `attempt`）、`connected`、`gave-up`、`unclosed`、`disabled`。各動作做什麼、什麼時候回錯，見 [`host-mcp.md`](host-mcp.md)〈連線池〉。停用只在記憶體裡：宿主重起就沒了。
 - **失敗**：本文不合 `400 invalid`；清單上沒有這台 `404 server_not_found`；宿主拒絕（例如停用中重連、池裡還沒有這台）`409 refused`，`message` 是宿主的原因；稽核寫不進去或連不上宿主 `503 unavailable`。
 - **`process-model: single` 回 `409 unsupported`**：沒有宿主，連線在各自的行程裡。網頁不畫入口。角色閘照樣先擋。
-- **前台直接連宿主**：用監督行程給前台的 token，叫 `mcp/client` 的 `control`。宿主只收前台叫這個方法（對話行程、組合行程叫它回 `denied`、寫進監督行程的稽核），組合模式（宿主帶 `--mcp-composition-only`）也一樣。
+- **前台直接連宿主**：用監督行程給前台的 token，叫 `mcp/client` 的 `control`。宿主只收前台叫這個方法與起動試連的 `probe`（對話行程、組合行程叫它們回 `denied`、寫進監督行程的稽核），組合模式（宿主帶 `--mcp-composition-only`）也一樣。
 - **稽核先記再做**（`$NEXUS_AGENT_HOME/account-audit.jsonl`，跟帳號管理同一個檔，每一行帶 `at`）：每一次對一台的操作（查狀態也算，`GET` 逐台各一次）先記 `mcp_control`（`server`、`action`、`by`、`byLoginId`），寫不進去就不叫宿主、回 503；叫完再記 `mcp_control_result`，加上 `outcome`：`ok` 帶做完的 `connections`，`refused`、`unavailable` 帶 `message`。結果那一筆寫不進去只記伺服器日誌，回應照常。
 
 ## 嵌入方換票登入
@@ -2089,21 +2089,24 @@ nexus-agent serve --process-model single
   掉列紀錄檔由各對話行程直接寫同一個檔，路徑與格式同 `single`。
 - **插件模組每個對話行程各求值一次、各試組一次**（`single` 整台一次），所以求值的總次數跟著起過的行程數走；清單本身在起動與組裝綁著的那條 thread 時各讀一次。
   起動試組實測約 19 ms（主機負載約 12 時量的）；預熱的行程在綁 thread 之前就做完，不在請求路徑上，只有預熱池空了的冷開才算進第一句的延遲。
-- **連不上的 MCP server 在開始聽之後才報**（跟 `single` 不同，是宣告的偏差）：起動前的試組不連 MCP（前台沒有宿主連線，對話行程的宿主還沒接上）。前台開始聽之後用監督行程給的 token 連宿主，等宿主就緒，把清單再組一次：清單上每一列 MCP 各向宿主 `open` 一次，連不上的照 `single` 那一段（`警告：N 則外掛掛上時交出的話：`，底下一行 `<id>（@nexus/plugin-mcp）：MCP 伺服器 "<name>" …`）印進伺服器日誌，再收掉、關掉這條宿主連線。
+- **連不上的 MCP server 在開始聽之後才報**（跟 `single` 不同，是宣告的偏差；理由：起動與前台重起不因為等 MCP server 而變慢）：起動前的試組不連 MCP（前台沒有宿主連線，對話行程的宿主還沒接上）。前台開始聽之後用監督行程給的 token 連宿主，等宿主就緒，把清單再組一次：清單上每一列 MCP 各向宿主取用一次（組合模式關著時是 `open`，開著時見下面），連不上的照 `single` 那一段（`警告：N 則外掛掛上時交出的話：`，底下一行 `<id>（@nexus/plugin-mcp）：MCP 伺服器 "<name>" …`）印進伺服器日誌，再收掉、關掉這條宿主連線。
   - 不擋起動：`single` 在印網址之前報，`per-thread` 在之後、宿主就緒時報。
-  - 名字與原因句同 `single`；`in auto mode:` 之後的底層錯誤由宿主（Rust）給，字跟 TS 不同。宿主的取用最多等 5 秒，起得慢的 server 報 `still connecting after <ms>ms`；`single` 的連線池建池時沒給 `firstAcquireWaitMs`，第一次取用等到第一次連線落定（連上或連線拋錯）才報，沒有自己的上限。
+  - 名字與原因句同 `single`；`in auto mode:` 之後的底層錯誤由宿主（Rust）給，字跟 TS 不同。
+  - **取用最多等 5 秒**（跟 `single` 不同，是宣告的偏差；理由：一台接了連線卻不回話的 server，不該讓起動報告印不出來、讓對話一直等）：起動的試連與每條對話的取用都一樣，建立那一份的第一次也一樣，寫了 `failOnStartupError: true` 的列也一樣。到期時起動報告印 `still connecting after <ms>ms`，對話不帶這一台的工具、照常開始，連線留在背景繼續連，下一條新對話用得到。背景那一次嘗試，stdio 最久 30 秒；HTTP 沒有上限：server 收下請求卻一直不回、之後的新請求才回得了的，要 `developer-admin` 按重連（見〈MCP 連線管理〉）或重啟 serve。寫了 `failOnStartupError: true` 的列第一次失敗不在背景重試，下一條新對話取用時才重起。各列依序取用，卡住幾台就加幾次 5 秒。CLI 的 `--composition` 與 macOS 原生 serve 用同一個宿主，上限一樣。`single` 的連線池建池時沒給 `firstAcquireWaitMs`，第一次取用等到第一次連線落定（連上或連線拋錯）。
+  - 「連不上」照取用當下的結果：連上過、正在重連的不報；放棄重連的會被取用重起、等到上面那個上限；試連不啟用停用中的，停用前沒連上過的那一份報 `server is disabled`。
+  - 試連還在跑時開的對話跟它共用同一份連線，同一次嘗試的結果兩邊都拿得到。
   - 一個前台報一次，對話行程不報；前台被監督行程重起時再報一次。thread 組裝時的 `[組裝] thread … 警告：` 兩種模式都照舊。
   - 宿主的連線不回收（[`host-mcp.md`](host-mcp.md)〈stdio〉的「池不回收」），所以這一次 `open` 會讓 stdio server 在起動時就起在宿主底下（連得上的也是），之後的對話共用它。
-  - **組合模式（`composition` 開著）改由組合行程代開**：宿主帶 `--mcp-composition-only`，`mcp/client` 的 `open`、`call` 只收組合行程的呼叫，所以前台不自己 `open`（前台只叫得到管理用的 `control`，見〈MCP 連線管理〉）。
-    - 起動時：前台開始聽之後照樣組一次、排版同上，只是每一列的 `open` 經監督行程請一個組合行程向宿主 `open` 那一列的名字，等到 `ready` 或錯誤就放掉，結果原樣帶回前台（[#3814](https://github.com/DemianLi/nexus-agent/issues/3814)）。名字與原因句同組合模式關著時（宿主給的字）；一台 serve 只報一次，前台被重起時再報一次，對話行程與組合行程不報。
-    - 還沒有組合行程可交時（預熱池是 0，或還在起），監督行程排著，等第一個組合行程起來才交；交出去的那個在回答之前就沒了，改交下一個。所以預熱池是 0 時，要等第一條對話開起來才報。不擋起動。
-    - stdio 的列由宿主照表包守衛或沙箱起 server（[#3915](https://github.com/DemianLi/nexus-agent/issues/3915)），連不上時報的名字與原因句同組合模式關著時。宣告了 `sandbox` 的列，前台這一次組裝先用前台自己的沙箱包裝包一次（`assembly-root.ts` 的 `createMcpSandboxWrapper`）：包不起來的在前台就掉、不經組合行程，報的是前台包沙箱的那句，同組合模式關著時（`這台主機沒有沙箱，…`、`找不到可執行的 …`、`sandbox 的路徑不存在：…`、`sandbox 不能開這個路徑：…`）；包得起來的照樣只送名字，由宿主再包一次。
+  - **組合模式（`composition` 開著）改叫宿主的 `probe`**：宿主帶 `--mcp-composition-only`，`mcp/client` 的 `open`、`call` 只收組合行程的呼叫，所以前台不自己 `open`，改叫只收前台的 `probe`（只送名字）。
+    - 起動時：前台開始聽之後照樣組一次、排版同上，只是每一列的 `open` 換成 `probe` 那一列的名字，結果原樣交給插件（[#4259](https://github.com/DemianLi/nexus-agent/issues/4259)）。名字與原因句同組合模式關著時（宿主給的字）；一台 serve 只報一次，前台被重起時再報一次，對話行程與組合行程不報。
+    - 不需要組合行程：預熱池是 0、沒有人開對話也照報。宿主還沒就緒或中途重起時等它下一次就緒再問，不報成 server 連不上。版本比 serve 舊的宿主做不了試連，只印一行 `[MCP] 宿主做不了試連…`。
+    - stdio 的列由宿主照表包守衛或沙箱起 server（[#3915](https://github.com/DemianLi/nexus-agent/issues/3915)），連不上時報的名字與原因句同組合模式關著時。宣告了 `sandbox` 的列，前台這一次組裝先用前台自己的沙箱包裝包一次（`assembly-root.ts` 的 `createMcpSandboxWrapper`）：包不起來的在前台就掉、不叫 `probe`，報的是前台包沙箱的那句，同組合模式關著時（`這台主機沒有沙箱，…`、`找不到可執行的 …`、`sandbox 的路徑不存在：…`、`sandbox 不能開這個路徑：…`）；包得起來的照樣只送名字，由宿主再包一次。
     - thread 組裝時：對話行程經組合行程向宿主 `open` 那一列的名字（[#2699](https://github.com/DemianLi/nexus-agent/issues/2699)，見 [`host-mcp.md`](host-mcp.md)〈組合行程代發〉），連不上的每條 thread 各記一行 `[組裝] thread "…" 警告：<id>（@nexus/plugin-mcp）：MCP 伺服器 "<name>" …`，原因句是宿主給的錯：http 是連不上，或引用的憑證不在受管檔；stdio 是連不上，或宿主包不了沙箱列（`servers.<name>：` 接上一點那幾句之一）。對話行程不自己包沙箱，所以沙箱的錯在這裡多了 `servers.<name>：` 前綴，跟組合模式關著時不同。這條對話沒有這一列的工具。
     - 對話行程讀清單時，`@nexus/plugin-mcp` 列的 `connection.url` 換成占位值 `https://url-held-by-the-host.invalid/`（[#3865](https://github.com/DemianLi/nexus-agent/issues/3865)）：網址連同帶在 query、path 裡的 token 都不留在對話行程，連線用的是宿主 `servers` 表裡的真網址，所以帶 token 的網址照常連得上。落盤開著時，對話行程寫的會話日誌 header（`configHash`、插件清單）用的是換過的設定（`serve-run.ts` 的 `headerMetadataOf(threadList.loaded.entries)`），所以同一份設定在開關開、開關關時算出的 `configHash` 不同。開關關時不換。
 - **寫了 `failOnStartupError: true` 的 MCP 列連不上**（跟 `single` 不同，是宣告的偏差）：
   - 兩種模式都不讓 serve 起不來：MCP 不在必掛名單裡，那一列掉了，其餘照樣起來。
   - `single`：起動試組就掉，印 `警告：1 列沒有掛上，其餘照樣起來：`；之後每條新對話都不掛、不再試，要重啟 serve 或改那一列的設定才再試（〈MCP server 要的憑證〉那一段）。
-  - `per-thread`：前台與對話行程起動時的試組不連線，這一列不會在試組掉。前台開始聽之後的那一次 `open` 照上面報一次同樣的 `警告：1 列沒有掛上…`（組合模式開著時由組合行程代開，見上一條）。之後每條 thread 組裝時各試一次，連不上就那一條不掛、伺服器日誌各記一行 `[組裝] thread "…" 這一條沒掛上：…`。
+  - `per-thread`：前台與對話行程起動時的試組不連線，這一列不會在試組掉。前台開始聽之後的那一次取用照上面報一次同樣的 `警告：1 列沒有掛上…`。之後每條 thread 組裝時各試一次，連不上（含 5 秒到了還在連）就那一條不掛、伺服器日誌各記一行 `[組裝] thread "…" 這一條沒掛上：…`。理由：server 恢復後下一條新對話就用得到，不必重啟 serve。例外：HTTP server 行程沒重起、舊請求一直不回、只對新請求恢復回應時，要 `developer-admin` 按重連或重啟 serve（見上面〈取用最多等 5 秒〉）。
 - **試組掉了的列每個行程各記各的**：前台起動時試組掉了的列，每個新起的對話行程會再試一次；同一個行程裡設定沒變就不再試，改了才重試。
   `single` 整台記一份，只試一次。多試的那一次代價是那一列自己的 `apply`，實測跟沒有掉列的試組分不出差別（量測雜訊之內）。
 - **「啟動時讀一次」的列**（例如 `thread-title`）改了：寫入口回 `restart`，前台在下一次綁上或放掉一條 thread 時記一次「已儲存，待重啟」（落盤開著或關著都一樣；沒掛上的列與未稽核的覆蓋層那兩句也在這時講）。在 `per-thread` 下：
@@ -2139,7 +2142,7 @@ nexus-agent serve --process-model single
     到它又收下一條連線之前不重記。要放寬就調高宿主的硬上限（`ulimit -Hn`，或服務管理器的 `LimitNOFILE`）。
 - **重起**：宿主結束之後照退避重起：第一次等 1 秒，之後每次加倍，最長 30 秒；活過 60 秒才結束的，下一次回到 1 秒。
   新的宿主一 `ready`，監督行程就把整張身分表重送一次，已經在跑的前台與對話行程拿原本的 token 重連就好。
-  對話行程拿到 token 就去連宿主，斷了自己重連（見下面〈對話行程連宿主〉）；前台只在開始聽之後連一次，報完連不上的 MCP server 就關（見上面「連不上的 MCP server 在開始聽之後才報」；組合模式開著時不連）。
+  對話行程拿到 token 就去連宿主，斷了自己重連（見下面〈對話行程連宿主〉）；前台只在開始聽之後連一次，報完連不上的 MCP server 就關（見上面「連不上的 MCP server 在開始聽之後才報」）。
   - 宿主在 `ready` 之前連續失敗 5 次，整台停機，結束碼 4。起了 30 秒還沒 `ready` 的，殺掉，也算一次失敗。
   - `ready` 之後才死的不算進這個次數，一律照退避重起，不會讓整台停機。
   - 插件清單壞了（下面〈插件清單〉）時怎麼處理，看這台 serve 起來之後宿主有沒有 `ready` 過，見下面〈插件清單〉。
@@ -2161,7 +2164,7 @@ nexus-agent serve --process-model single
     | `busy` | 這條連線同時在跑的呼叫已經 64 個 | 等手上的呼叫結束再送 |
     | `cancelled` | 呼叫被 `signal` 中止；客戶端當場結算，宿主之後回的 `cancelled` 丟掉 | 自己取消的不用處理 |
     | `too_large` | 結果或其中一塊編成一框超過 256 KiB（`MAX_FRAME`） | 服務要改用串流或分段，重試沒用 |
-    | `denied` | 這個角色不准叫這個服務：宿主帶 `--mcp-composition-only`（監督行程帶 `--composition` 時才給）時，`mcp/client` 只收身分表上是組合行程的連線，前台與對話行程叫它的任何方法都回這個碼（連線不斷；稽核記一行 `"event":"denied"`，帶角色、thread、服務與方法；同一條連線反覆被拒時只在第 1、2、4、8… 次記） | 原樣重試沒用。不帶 `--composition`（`composition` 關著）不會有這個碼 |
+    | `denied` | 這個角色不准叫這個服務：宿主帶 `--mcp-composition-only`（監督行程帶 `--composition` 時才給）時，`mcp/client` 只收身分表上是組合行程的連線，前台與對話行程叫它的方法（前台叫 `control`、`probe` 除外）都回這個碼（連線不斷；稽核記一行 `"event":"denied"`，帶角色、thread、服務與方法；同一條連線反覆被拒時只在第 1、2、4、8… 次記） | 原樣重試沒用。不帶 `--composition`（`composition` 關著）不會有這個碼 |
     | `service_error` | 服務自己失敗了；或單次的方法推了塊、一步推的塊加起來超過 1 MiB、提供服務的插件在呼叫途中卸載或換了實體 | 看 `message`；能不能重試由那個服務決定 |
 
   - 「宿主不在」那一族是客戶端自己結算的，宿主沒回過：
@@ -2268,6 +2271,7 @@ nexus-agent serve --process-model single
 
 [#3469](https://github.com/DemianLi/nexus-agent/issues/3469)、[#3470](https://github.com/DemianLi/nexus-agent/issues/3470)。CLI（`pnpm --filter @nexus/harness run cli`）預設跟過去一樣，一個 Node 行程、插件經 Cordis 樹組裝，MCP 由 TS 每列自己連，會話日誌由 Node 寫。加 `--composition` 就換成一對加一個宿主：
 
+- **MCP 第一次連線最多等 5 秒**：宿主的取用上限同 `per-thread`。CLI 是一次對話，沒有下一條：握手加列工具超過 5 秒的 server（例如冷啟動要下載套件的 stdio server），這一次沒有它的工具；寫了 `failOnStartupError: true` 的列整列不掛。不帶 `--composition` 的 CLI 沒有這個上限。
 - **行程**：CLI 起一個 `nexus-composition`（Rust 的組合行程）當子行程，**CLI 的 Node 行程自己當葉子**，不另起第二個 Node。CLI 自己扮監督行程那一側：起組合行程、送 `hello`、`leaf`（自己的 pid）、`bind`（thread `cli`），葉子連組合行程的橋（`--pair-socket`）、`attach`，之後清單上 `contract: 'v2'` 的列經橋送進內核（`tree`），內核對葉子發 `begin`、`apply`、`dispose`，跟 serve 的組合模式（`composition: true`）是同一條路（葉子的根取 `leaf-root.ts`，起一對的 `cli-composition.ts` 用 `kernel-leaf-host.ts`、`pair-leaf.ts`，不另寫一份）。CLI 的路徑不載入 Cordis（`cli-composition.integration.test.ts` 的模組圖檢查）。
 - **宿主**（#3470）：CLI 另起一個 `nexus-host`（`--plugins <暫存目錄的清單> --mcp-composition-only --mcp-groups-file <暫存目錄>/mcp-groups --socket <暫存目錄>/host.sock`；serve 的 macOS 開發路徑另帶 `--mcp-stop-grace-ms 500`，監督行程起的宿主兩個都不帶），只給這條對話用。CLI 在宿主上扮監督行程：送 `hello`、等 `hello` 與 `ready`、送組合行程的身分（`grant`：組合行程的 pid、隨機 token、角色 `composition`、thread `cli`）與 `synced`；同一個 token 放在給組合行程的 `hello` 裡，組合行程帶 `--host-socket` 連宿主。清單檔照 `host-plugins-file.ts` 的 `hostPluginRows` 寫（`servers` 取疊好的設定裡每一列沒停用的 `@nexus/plugin-mcp`，`credentials` 指 `<home>/.credentials.yaml`，跟 serve 的組合模式同一份寫法）。宿主的位置：`NEXUS_HOST_BIN`；沒設就找組合行程旁邊的 `nexus-host`。宿主的清單壞了（`config-broken`）、起不來或沒在 30 秒內 `ready`，CLI 起不來，退出碼 1，訊息附宿主的 stderr。
 - **組合行程的位置**：`NEXUS_COMPOSITION_BIN` 指到執行檔；沒設就找監督行程旁邊的 `nexus-composition`（出貨產物的 `native/`）。找不到、起不來，或 `hello`、`ready`、`bound` 任一步 30 秒內等不到（每一步各算，不是加起來 30 秒），CLI 起不來，退出碼 1，訊息指名原因。
@@ -4047,7 +4051,7 @@ pnpm --filter @nexus/harness run plugin -- config reset thread-title
   各列**依序**連，連得上的照實際握手時間；連不上的分兩種：
   - **沒寫 `failOnStartupError`**：最多等 5 秒，到期照連不上處理（不算掉，同 serve 只警告）。
   - **寫了 `failOnStartupError: true`**：等到連線落定，判法同 serve：連不上算掉、這一筆被拒。握手卡住要約 120 秒
-    （SDK 先試新協定、再試舊協定，各等 60 秒的請求逾時），serve 啟動時也一樣久。
+    （SDK 先試新協定、再試舊協定，各等 60 秒的請求逾時），`single` 的 serve 啟動時也一樣久。
 
   一次試掛最多約「5 秒 × 沒寫的卡住列數 + 120 秒 × 寫了的卡住列數」，加上連得上的列各自的握手時間，再加收池約 5 秒（各列同時收）。**平常**一筆只試掛一次，
   寫下去之後那一份有列掉了才再組一份現在的當基準，所以是一到兩次；**最壞**是試掛期間紀錄一直被別人追加，2 次試掛 × 6 輪。

@@ -5312,6 +5312,156 @@ fn s3_shutdown_with_the_front_already_gone_still_sweeps() {
     sweep_line(&h);
 }
 
+/// 讓監督行程下一次 `poll` 回錯：放好觸發檔，再送一個 `SIGCHLD` 叫醒它走到下一輪。
+fn fail_next_poll(h: &Harness, trigger: &Path) {
+    std::fs::write(trigger, "").unwrap();
+    kill(h.pid(), libc::SIGCHLD);
+}
+
+/// 執行中 `poll` 失敗：結束之前照樣收屍、掃宿主的 session，結束碼是 1。
+/// 孫行程自成一組、留在宿主的 session，對宿主那一組送的 SIGKILL 打不到它，只有掃描收得掉。
+#[test]
+fn p1_a_failing_poll_still_sweeps_the_host_session() {
+    let (host, file, dir) = stdio_host(&[], None);
+    let trigger = dir.join("fail-poll");
+    let mut h = Harness::start(Options {
+        host,
+        env: vec![("NEXUS_SUPERVISOR_TEST_FAIL_POLL", trigger.clone())],
+        // 開著預熱池：收屍途中要是補行程，就永遠收不完。
+        extra: vec!["--warm", "1"],
+        ..Options::default()
+    });
+    let conversation = h.up("a");
+    let conversation = logged_pid(&conversation, "pid");
+    let (_, leader, grandchild) = host_with_members(&h, &file);
+    fail_next_poll(&h, &trigger);
+    assert_eq!(h.wait_exit().code(), Some(1));
+    assert!(
+        wait_until(|| gone(leader) && gone(grandchild) && gone(conversation)),
+        "{leader} {grandchild} {conversation}"
+    );
+    let line = sweep_line(&h);
+    assert!(signalled_pids(&line).contains(&grandchild), "{line}");
+    h.audit_line("\"thread\":\"a\"");
+    let stderr = std::fs::read_to_string(h.dir.join("supervisor.err")).unwrap();
+    assert!(!stderr.contains("收不完子行程"), "{stderr}");
+}
+
+/// 收屍等不到時到期限就結束，結束碼仍是 1。測試用 `ptrace` 接住 `traced`：它被殺之後的殭屍要等追蹤者收過，監督行程的 `waitid` 才看得到。
+fn assert_gives_up_on(mut h: Harness, trigger: &Path, traced: i32) {
+    // SAFETY：只附著到測試自己的後代，不停住它。
+    let seized = unsafe { libc::ptrace(libc::PTRACE_SEIZE, traced, 0, 0) };
+    assert_eq!(seized, 0, "{}", std::io::Error::last_os_error());
+    let started = Instant::now();
+    fail_next_poll(&h, trigger);
+    let code = h.wait_exit().code();
+    let elapsed = started.elapsed();
+    let mut status = 0;
+    // SAFETY：收掉追蹤中的殭屍，讓它回到原本的父行程手上。
+    unsafe { libc::waitpid(traced, &mut status, libc::__WALL) };
+    assert_eq!(code, Some(1));
+    // 早於期限結束的話，代表沒有等 `traced`，這支什麼都沒測到。
+    assert!(elapsed >= Duration::from_secs(4), "{elapsed:?}");
+    // 期限是 5 秒，留寬一點給忙的機器。
+    assert!(elapsed < Duration::from_secs(10), "{elapsed:?}");
+}
+
+fn failing_poll_options(options: Options, trigger: &Path) -> Options {
+    Options {
+        env: vec![("NEXUS_SUPERVISOR_TEST_FAIL_POLL", trigger.to_path_buf())],
+        ..options
+    }
+}
+
+#[test]
+fn p2_a_failing_poll_gives_up_on_a_host_it_cannot_collect() {
+    let (host, file, dir) = stdio_host(&[], None);
+    let trigger = dir.join("fail-poll");
+    let h = Harness::start(failing_poll_options(
+        Options {
+            host,
+            ..Options::default()
+        },
+        &trigger,
+    ));
+    let (host_pid, leader, grandchild) = host_with_members(&h, &file);
+    assert_gives_up_on(h, &trigger, host_pid);
+    // 宿主沒被收，掃描沒跑到它的 session：自己收掉。
+    for pid in [leader, grandchild] {
+        kill(pid as u32, libc::SIGKILL);
+    }
+}
+
+#[test]
+fn p3_a_failing_poll_waits_for_the_front_until_the_limit() {
+    let trigger = temp_dir("nsup", "p3").join("fail-poll");
+    let h = Harness::start(failing_poll_options(Options::default(), &trigger));
+    let front = children(h.pid());
+    assert_eq!(front.len(), 1, "只起了前台：{front:?}");
+    assert_gives_up_on(h, &trigger, front[0] as i32);
+}
+
+#[test]
+fn p4_a_failing_poll_waits_for_a_conversation_until_the_limit() {
+    let trigger = temp_dir("nsup", "p4").join("fail-poll");
+    let mut h = Harness::start(failing_poll_options(Options::default(), &trigger));
+    let socket = h.up("a");
+    let conversation = logged_pid(&socket, "pid");
+    assert_gives_up_on(h, &trigger, conversation);
+}
+
+#[test]
+fn p5_a_failing_poll_waits_for_a_composition_until_the_limit() {
+    let trigger = temp_dir("nsup", "p5").join("fail-poll");
+    let mut h = Harness::start(failing_poll_options(paired(), &trigger));
+    let socket = h.up("a");
+    let composition = composition_pid(&h, &socket) as i32;
+    assert_gives_up_on(h, &trigger, composition);
+}
+
+/// 對話行程留下、自己 `setsid` 的背景行程過繼給監督行程：`poll` 失敗的收尾不收它。
+#[test]
+fn p6_a_failing_poll_leaves_an_adopted_background_process_alone() {
+    let dir = temp_dir("nsup", "p6");
+    let trigger = dir.join("fail-poll");
+    let pid_file = dir.join("background.pid");
+    let wrapper = dir.join("conversation.sh");
+    std::fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\n(setsid sh -c 'echo $$ > {}; exec /bin/sleep 60' </dev/null >/dev/null 2>&1 &)\nexec {} \"$@\"\n",
+            pid_file.display(),
+            Options::default().conversation.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(
+        &wrapper,
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
+    let mut h = Harness::start(failing_poll_options(
+        Options {
+            conversation: wrapper,
+            ..Options::default()
+        },
+        &trigger,
+    ));
+    h.up("a");
+    let background = grandchild_pid(&pid_file);
+    // 中間那層 subshell 結束了，它已經是監督行程的子行程；還掛在對話行程底下的話，這支分不出收不收過繼來的。
+    assert!(
+        wait_until(|| session_of(background) == Some(background)
+            && children(h.pid()).contains(&(background as u32))),
+        "{background} 沒有過繼給監督行程"
+    );
+    fail_next_poll(&h, &trigger);
+    assert_eq!(h.wait_exit().code(), Some(1));
+    let survived = !gone(background);
+    kill(background as u32, libc::SIGKILL);
+    assert!(survived, "過繼來的背景行程 {background} 被收掉了");
+}
+
 /// 宿主被殺後重起，舊宿主的成員先收乾淨，新宿主有自己的一組。
 #[test]
 fn s4_a_restarted_host_starts_from_a_clean_session() {
