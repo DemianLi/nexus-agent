@@ -1088,8 +1088,12 @@ describe('瀏覽器量每個子頁的捲動區塊（#3547）', () => {
         /paint|layout|strict|content/.test(style.contain);
       const all = [...document.querySelectorAll('*')];
       const scrollers = all.filter((el) => scrolls(getComputedStyle(el)));
+      // 唯一不畫捲軸的捲動區：把手裡接滾輪的那一盒，裁到把手大小、使用者看不到它（docs/web-ui.md〈捲動〉）。
+      const wheelRoller = (el: Element) =>
+        el.matches('[data-slot="scroll-thumb-grip"] > [data-slot="scroll-thumb-grip-roller"]') &&
+        getComputedStyle(el).scrollbarWidth === 'none';
       const thick = scrollers
-        .filter((el) => getComputedStyle(el).scrollbarWidth !== 'thin')
+        .filter((el) => getComputedStyle(el).scrollbarWidth !== 'thin' && !wheelRoller(el))
         .map((el) => `${describeEl(el)}：${getComputedStyle(el).scrollbarWidth}`);
       const escaping = all
         .filter(
