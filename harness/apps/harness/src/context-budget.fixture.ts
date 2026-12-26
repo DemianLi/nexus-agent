@@ -57,6 +57,8 @@ export async function measureFixed(invocation: Record<string, unknown>): Promise
       workspace: root,
       sandbox: 'workspace-write',
       historySource: 'state',
+      // 給工具結果暫存：出廠有會話日誌，沒給的話 `grep` 的說明是退回記憶體那一份，量到的不是出廠送出的工具表。
+      toolResultStash: { rootDir: join(root, 'tool-results'), session: join(root, 'session') },
       ...invocation,
     },
     withScriptedModel(await shippedServePlugins(), [{ content: '好。' }]),
