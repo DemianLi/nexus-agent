@@ -39,12 +39,21 @@ PLANNED = (
     'docs/reference/**/*.md',
     'docs/internals/**/*.md',
     'docs/development/**/*.md',
+    'docs/adr/*.md',
+    'docs/design/*.md',
+    'docs/upgrade-guide/**/guide.md',
+    'docs/release-notes/*.md',
+    'docs/persistence-changes/*.md',
+    'docs/persistence-changes/*.schema.json',
+    'docs/ownership/*.md',
+    'docs/ownership/*.json',
 )
 PROCEDURE, LOOKUP = '操作步驟', '查閱'
 KNOWN_ISSUES = '已知問題'
 ISSUE_URL = re.compile(r'https?://[^\s)>\]]+/(?:issues|pull)/\d+')
 # 連結目標與裸網址整段拿掉，錨點裡的 `#1` 才不會算成卡號。
-DESTINATION = re.compile(r'\]\([^)]*\)|^\s*\[[^\]]+\]:\s*\S+|https?://\S+')
+# 裸網址到空白或全形標點為止：中文行文常把標點與下一段字直接接在網址後面。
+DESTINATION = re.compile(r'\]\([^)]*\)|^\s*\[[^\]]+\]:\s*\S+|https?://[^\s\u2013-\u2026\u3000-\u303f\uff00-\uff65]+')
 # 6 位以上的是色碼，不是卡號。
 CARD = re.compile(r'(?<!&)#\d{1,5}(?![A-Za-z0-9_])')
 STEP = re.compile(r'^\s*\d{1,3}[.)]\s+\S')
@@ -161,11 +170,19 @@ def git(root: Path, *args: str) -> str:
     return done.stdout.decode('utf-8')
 
 
+def symlinks(root: Path) -> set[str]:
+    """進版控的符號連結，看 index 裡的模式：指到資料夾或目標不存在的也算。"""
+    rows = git(root, 'ls-files', '-s', '-z').split('\0')
+    return {row.split('\t', 1)[1] for row in rows if row.startswith('120000 ')}
+
+
 def known_at(root: Path, rev: str) -> dict[str, list[str]] | None:
     if not git(root, 'ls-tree', rev, '--', LAYOUT):
         print(f'{rev} 還沒有 {LAYOUT}，略過「清單只准少」的比對。')
         return None
-    return docs_layout.parse(git(root, 'show', f'{rev}:{LAYOUT}'), f'{rev}:{LAYOUT}').known
+    label = f'{rev}:{LAYOUT}'
+    # 只讀 `known`：`places` 的格式改過之後，分歧點的那一份不必過現在的規則。
+    return docs_layout.parse_known(docs_layout.load_json(git(root, 'show', label), label), label)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -177,11 +194,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         layout = docs_layout.load(root)
         base = None if args.base is None else known_at(root, args.base)
+        linked = symlinks(root)
     except LayoutError as e:
         print(f'::error::{e}')
         return 1
     files = [p for p in tracked(root) if (root / p).is_file()]
-    errors = [f'{LAYOUT}：樣式 {p} 沒有任何檔用到，拿掉。' for p in unused_patterns(layout, files)]
+    errors = [f'{p}：進版控的符號連結一律不收，`known` 也不免。換成一般的檔，或直接連到它指的地方。' for p in sorted(linked)]
+    errors += [f'{LAYOUT}：樣式 {p} 沒有任何檔用到，拿掉。' for p in unused_patterns(layout, files)]
     errors += compare(measure(root, layout, files), layout.known, base)
     for error in errors:
         print(f'::error::{error}')

@@ -52,7 +52,7 @@ def catches_everything(pattern: str, kind: str) -> bool:
     """最後一段全是萬用字元（夾具資料夾除外），或整條沒有固定目錄而最後一段只限副檔名。"""
     *folders, name = pattern.split('/')
     literal_folder = any('*' not in folder for folder in folders)
-    if set(name) <= {'*'}:
+    if re.fullmatch(r'(\*+(\.\*+)*)?', name):
         return not (kind == FIXTURE_KIND and literal_folder)
     return not literal_folder and re.fullmatch(r'\*+\.[^.*]+', name) is not None
 
@@ -66,11 +66,15 @@ def parse_known(data: object, label: str) -> dict[str, list[str]]:
     return known
 
 
-def parse(text: str, label: str) -> Layout:
+def load_json(text: str, label: str) -> object:
     try:
-        data = json.loads(text)
+        return json.loads(text)
     except json.JSONDecodeError as e:
         raise LayoutError(f'{label} 不是合法的 JSON：{e}') from e
+
+
+def parse(text: str, label: str) -> Layout:
+    data = load_json(text, label)
     known = parse_known(data, label)
     places = data.get('places')
     if not isinstance(places, list):
