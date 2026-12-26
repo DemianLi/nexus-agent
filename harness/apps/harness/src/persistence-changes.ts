@@ -15,10 +15,10 @@
  * - **沒有訊息來源的相容政策**（過渡，登記在 `persistence-schema.ts` 檔頭）：清單只有 `formatVersion` 1，所以
  *   compatibility 欄位、比對時的來源分組與 `formatVersion` 2 都沒有；`source-policy-changed`、`attribution-kind-added` 兩種分類也就沒有。
  * - 沒有的：定稿檢查點 `finalized/vN.json`、歷史格式的快照解析
- *   （`parseHistoricalPersistenceSnapshot`，只給 `persistence-review`／`persistence-formats` 用）、人讀的目錄文件
- *   `persistence-catalog.md`。
+ *   （`parseHistoricalPersistenceSnapshot`，只給 `persistence-review`／`persistence-formats` 用）。
  * - 基線必備的根不含 `JsonlHeaderLine`：紀錄歷史的基線比這個根（格式 52）早。
- * - 生成物缺漏或過期時，訊息指向 `gen-persistence-schema`：這裡沒有 catalog。
+ * - `--check` 只驗紀錄與型別圖 JSON，它缺漏或過期時訊息指向 `gen-persistence-schema`。人讀的目錄
+ *   `docs/persistence-catalog.md` 寫紀錄時一起產生，過不過期由新鮮度測試與 `gen-persistence-catalog --check` 管。
  *
  * @module
  */
@@ -28,6 +28,7 @@ import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { JSON_SCHEMA, load } from 'js-yaml';
 import { errorMessage } from './error-message.js';
+import { PERSISTENCE_CATALOG_PATH, renderPersistenceCatalog } from './persistence-catalog.js';
 import { repositoryRoot } from './repository-root.js';
 import {
   extractPersistenceSchema,
@@ -39,6 +40,7 @@ import {
   inventoryWithoutSourceLines,
   reachableSchemaTypes,
   schemaDigest,
+  persistenceSchemaSnapshot,
 } from './persistence-schema-model.js';
 import type {
   CanonicalSchema,
@@ -1254,12 +1256,18 @@ function executeCommand(
   };
 }
 
-/** 預設的生成物：只有 `docs/persistence-schema.json`。 */
+/** 預設的生成物：型別圖 JSON 與人讀的目錄。 */
 function persistenceSchemaArtifacts(
   _root: string,
   current: PersistenceSchemaInventory,
 ): PersistenceArtifact[] {
-  return [{ path: PERSISTENCE_SCHEMA_PATH, content: renderPersistenceSchema(current) }];
+  return [
+    { path: PERSISTENCE_SCHEMA_PATH, content: renderPersistenceSchema(current) },
+    {
+      path: PERSISTENCE_CATALOG_PATH,
+      content: renderPersistenceCatalog(persistenceSchemaSnapshot(current)),
+    },
+  ];
 }
 
 /**
