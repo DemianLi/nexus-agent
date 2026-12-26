@@ -91,6 +91,11 @@ class Scope(unittest.TestCase):
         write(root, {'references/up/a.md': BAD})
         self.assertEqual(collect(root)[2], [])
 
+    def test_a_tracked_file_deleted_from_the_working_tree_is_skipped(self) -> None:
+        root = build(self, {'README.md': '', 'gone.md': BAD})
+        (root / 'gone.md').unlink()
+        self.assertEqual(collect(root)[2], [])
+
     def test_symlink_to_same_file_is_scanned_once(self) -> None:
         paths, violations = self.scan({'README.md': BAD}, {'docs/README.md': 'README.md'})
         self.assertEqual(len(paths), 1)

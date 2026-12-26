@@ -113,6 +113,26 @@ class Rules(Repo):
         self.put({'README.md': '[操作](docs/操作/)、[查閱](<docs/查閱/欄位.md>)、[紀錄](docs/紀錄)\n'})
         self.assert_red('docs/操作/安裝 步驟.md', '每份文件都走得到')
 
+    def test_what_the_walk_does_not_follow(self) -> None:
+        self.put({'docs/查閱/沒人.md': '# x\n'})
+        for link in ('[a](/docs/查閱/沒人.md)', '[a](https://example.com/docs/查閱/沒人.md)', '[a](#docs/查閱/沒人.md)', ''):
+            with self.subTest(link=link):
+                self.put({'docs/查閱/欄位.md': f'{link}\n'})
+                self.assert_red('docs/查閱/沒人.md', '每份文件都走得到')
+
+    def test_cycles_and_links_to_code_end_the_walk(self) -> None:
+        self.put({'src/a.ts': '[x](不是連結)\n', 'docs/查閱/欄位.md': '[回去](../../README.md)、[碼](../../src/a.ts)\n'})
+        self.assert_green()
+
+    def test_markdown_that_is_not_a_document_is_only_placed(self) -> None:
+        self.put({'提示/a.md': '1. #12\n', 'docs/layout.json': layout(places=[*PLACES, ('提示/*.md', '程式會讀的文字')])})
+        self.assert_green()
+
+    def test_a_tracked_file_deleted_from_the_working_tree_is_skipped(self) -> None:
+        self.put({'雜項.txt': ''})
+        (self.root / '雜項.txt').unlink()
+        self.assert_green()
+
     def test_top_level(self) -> None:
         self.put({'docs/散.md': '# 散\n', 'README.md': GOOD['README.md'] + '[散](docs/散.md)\n',
                   'docs/layout.json': layout(places=[*PLACES, ('docs/*.md', '內部說明')])})
@@ -225,7 +245,12 @@ class Places(Repo):
                 self.assert_red(pattern, '什麼都收')
 
     def test_a_bad_layout_is_red(self) -> None:
-        for text in ('{', '{"places": [], "known": []}', '{"places": {}, "known": {}}', layout(places=[('a', '其他')])):
+        for text in (
+            '{', '[]', '{"places": []}', '{"places": [], "known": []}', '{"places": [], "known": {"history": "a"}}',
+            '{"places": [], "known": {"history": [1]}}', '{"places": {}, "known": {}}', '{"places": [1], "known": {}}',
+            '{"places": [{"pattern": "a", "kind": "紀錄"}], "known": {}}',
+            '{"places": [{"pattern": "a", "kind": "紀錄", "holds": " "}], "known": {}}', layout(places=[('a', '其他')]),
+        ):
             with self.subTest(text=text):
                 self.put({'docs/layout.json': text})
                 self.assertEqual(self.check()[0], 1)
