@@ -27,6 +27,8 @@
  * - **接回時已經做完的呼叫**：頂層圖不重跑它（寫入已進存檔點）；子圖（前景子代理）會從本體再進一次——LangGraph 1.4.19 在子圖裡
  *   不跳過做完的 task。所以屏障記住做完時交回的東西，同一顆 task（`checkpoint_ns` 相同，接回時不變）再進來就原樣交回、不往下走：
  *   工具不執行，圍堵也不記第二顆。沒有 `checkpoint_ns` 的呼叫不記。
+ *   **寫入也要再送一次**：工具跑的時候經 `__pregel_send` 送出的寫入（虛擬檔案系統的 `files`）不在回傳值裡，子圖接回時不採用上次
+ *   存下的那一份；屏障連同結果記下來，交回時照原順序再送。
  *
  * ## 狀態與生命期
  *
@@ -112,11 +114,20 @@ interface Slot {
   settled: Deferred<Outcome>;
 }
 
+/** `__pregel_send`：這顆 task 送出寫入的口。 */
+type PregelSend = (writes: unknown) => void;
+
+/** 一顆做完的呼叫：交回了什麼，以及跑的時候經 {@link PregelSend} 照順序送出了什麼。 */
+interface Done {
+  readonly result: ToolCallResult;
+  readonly writes: readonly unknown[];
+}
+
 interface StepRecord {
   readonly ids: readonly string[];
   readonly slots: Slot[];
-  /** 做完的呼叫交回了什麼，鑰匙是那顆 task 的 `checkpoint_ns`。 */
-  readonly done: Map<string, ToolCallResult>;
+  /** 做完的呼叫，鑰匙是那顆 task 的 `checkpoint_ns`。 */
+  readonly done: Map<string, Done>;
   interrupted: boolean;
 }
 
@@ -126,6 +137,28 @@ function freshSlot(): Slot {
 
 /** 保留的步數上限：中斷過的步（含中斷之後沒人 resume 的）不會無限累積。 */
 const MAX_RECORDS = 256;
+
+/**
+ * 跑 `run`，同時抄下它經 `__pregel_send` 送出的寫入。換的是這顆 task 自己那份 `configurable`（工具拿到的那份由它拷出來），
+ * 跑完換回去。沒有這個口就只跑。
+ */
+async function recordWrites(
+  configurable: { __pregel_send?: PregelSend } | undefined,
+  run: () => Promise<ToolCallResult>,
+): Promise<Done> {
+  const writes: unknown[] = [];
+  const send = configurable?.__pregel_send;
+  if (configurable === undefined || send === undefined) return { result: await run(), writes };
+  configurable.__pregel_send = (batch) => {
+    writes.push(batch);
+    send(batch);
+  };
+  try {
+    return { result: await run(), writes };
+  } finally {
+    configurable.__pregel_send = send;
+  }
+}
 
 /** 找出這顆呼叫屬於的那則 AI 訊息（{@link toolCallOwner}）：那一步的鍵與每一顆的 id。 */
 function owningMessage(
@@ -193,11 +226,15 @@ export function createToolBarrierMiddleware(
     if (at < 0) return next();
 
     // 一顆 task 一個 `checkpoint_ns`，去掉最後一段是它所在子圖的命名空間（頂層是空的）。
-    const ns = (request.runtime.configurable as { checkpoint_ns?: string } | undefined)
-      ?.checkpoint_ns;
+    const configurable = request.runtime.configurable as
+      { checkpoint_ns?: string; __pregel_send?: PregelSend } | undefined;
+    const ns = configurable?.checkpoint_ns;
     const key = `${ns?.slice(0, ns.lastIndexOf('|') + 1) ?? ''}${owner.key}`;
     const replayed = ns === undefined ? undefined : steps.get(key)?.done.get(ns);
-    if (replayed !== undefined) return replayed;
+    if (replayed !== undefined) {
+      for (const batch of replayed.writes) configurable?.__pregel_send?.(batch);
+      return replayed.result;
+    }
 
     const record = recordOf(key, owner.ids);
     const slot = record.slots[at] as Slot;
@@ -243,10 +280,10 @@ export function createToolBarrierMiddleware(
     }
 
     try {
-      const result = await next();
-      if (ns !== undefined) record.done.set(ns, result);
+      const done = await recordWrites(configurable, next);
+      if (ns !== undefined) record.done.set(ns, done);
       settle('complete');
-      return result;
+      return done.result;
     } catch (error) {
       settle(isGraphBubbleUp(error) ? 'interrupted' : 'complete');
       throw error;
