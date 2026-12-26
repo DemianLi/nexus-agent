@@ -268,8 +268,7 @@ impl StreamableHttpClient for OversizeRecordingClient {
             )
             .await?;
         let resumes = used + usize::from(reopening);
-        let mut first = SseEvent::default();
-        first.id = Some(counted_id(resumes, id.as_deref().unwrap_or("")));
+        let first = SseEvent::default().id(counted_id(resumes, id.as_deref().unwrap_or("")));
         Ok(Box::pin(CountingStream {
             inner,
             resumes,
