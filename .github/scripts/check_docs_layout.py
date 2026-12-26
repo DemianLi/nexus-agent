@@ -72,7 +72,7 @@ def reachable(root: Path, layout: Layout, files: set[str]) -> set[str]:
             continue
         for _, url in link_targets((root / page).read_text(encoding='utf-8')):
             raw = re.sub(r'[#?].*$', '', url)
-            if not raw or url.startswith('/') or re.match(r'^[A-Za-z][A-Za-z0-9+.-]*:', url):
+            if not raw:
                 continue
             target = os.path.normpath(os.path.join(os.path.dirname(page), unquote(raw))).replace(os.sep, '/')
             if target in files:
@@ -91,7 +91,7 @@ def history_line(source: str) -> int | None:
         heading = ATX_HEADING.match(quoted)
         if heading:
             level = len(quoted.lstrip()) - len(quoted.lstrip().lstrip('#'))
-            if skipping and level <= skipping:
+            if level <= skipping:
                 skipping = 0
             if not skipping and (heading.group(1) or '').strip() == KNOWN_ISSUES:
                 skipping = level
@@ -162,8 +162,6 @@ def git(root: Path, *args: str) -> str:
 
 
 def known_at(root: Path, rev: str) -> dict[str, list[str]] | None:
-    if not rev.strip():
-        raise LayoutError('--base 是空字串，沒有可比的版本。')
     if not git(root, 'ls-tree', rev, '--', LAYOUT):
         print(f'{rev} 還沒有 {LAYOUT}，略過「清單只准少」的比對。')
         return None

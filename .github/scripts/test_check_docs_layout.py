@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -121,7 +122,28 @@ class Rules(Repo):
                 self.assert_red('docs/查閱/沒人.md', '每份文件都走得到')
 
     def test_cycles_and_links_to_code_end_the_walk(self) -> None:
-        self.put({'src/a.ts': '[x](不是連結)\n', 'docs/查閱/欄位.md': '[回去](../../README.md)、[碼](../../src/a.ts)\n'})
+        (self.root / 'src').mkdir()
+        (self.root / 'src/a.ts').write_bytes(b'\xff\xfe')
+        self.put({'docs/查閱/欄位.md': '[回去](../../README.md)、[碼](../../src/a.ts)\n'})
+        self.assert_green()
+
+    def test_an_anchor_only_link_does_not_reach_the_folder_it_is_in(self) -> None:
+        self.put({'README.md': GOOD['README.md'].replace('(docs/紀錄/)', '(docs/紀錄/v1/舊%20指南.md)'),
+                  'docs/紀錄/v1/舊 指南.md': '[本頁](#x)\n', 'docs/紀錄/v1/沒人.md': '# x\n'})
+        self.assert_red('docs/紀錄/v1/沒人.md', '每份文件都走得到')
+
+    def test_only_markdown_is_a_document(self) -> None:
+        self.put({'docs/紀錄/型別.schema.json': '{}',
+                  'docs/layout.json': layout(places=[*PLACES, ('docs/紀錄/*.json', '紀錄')])})
+        self.put({'README.md': GOOD['README.md'].replace('(docs/紀錄/)', '(docs/紀錄/v1/舊%20指南.md)')})
+        self.assert_green()
+
+    def test_without_a_root_readme_nothing_is_reachable(self) -> None:
+        self.remove('README.md')
+        self.assert_red('docs/查閱/欄位.md', '每份文件都走得到')
+
+    def test_an_unplaced_document_waived_by_known(self) -> None:
+        self.put({'雜項.md': '#12\n', 'docs/layout.json': layout({'place': ['雜項.md']})})
         self.assert_green()
 
     def test_markdown_that_is_not_a_document_is_only_placed(self) -> None:
@@ -157,7 +179,7 @@ class Rules(Repo):
     def test_what_is_not_history(self) -> None:
         for line in (
             '```\n#12\n```', '`#3=` 標記', '[節](#12-標題)', '[節](欄位.md#1)', '見 https://example.com/a#12。',
-            '色碼 #000000、#0d0d0d、&#12;', '<!-- #12 -->', '## 已知問題\n\n#12\n\n### 細節\n\n#13', '# #標題',
+            '## 已知問題\n\n### 已知問題\n\n### 別節\n\n#12', '##\n\n文字', '色碼 #000000、#0d0d0d、&#12;', '<!-- #12 -->', '## 已知問題\n\n#12\n\n### 細節\n\n#13', '# #標題',
         ):
             with self.subTest(line=line):
                 self.put({'docs/查閱/欄位.md': f'{line}\n'})
@@ -237,23 +259,41 @@ class Places(Repo):
         self.assert_red('沒有/*.md', '沒有任何檔用到')
         self.put({'docs/layout.json': layout(places=[*PLACES, ('docs/development/**/*.md', '開發規則')])})
         self.assert_green()
+        self.put({'src/a.ts': '', 'docs/layout.json': layout(places=[*PLACES, ('src/*.ts', '設定檔')])})
+        self.assert_red('src/*.ts', '沒有任何檔用到')
 
     def test_catch_all_patterns(self) -> None:
-        for pattern in ('**', '**/*', '*', '**/*.md', '*.md', 'docs/**', 'docs/*'):
-            with self.subTest(pattern=pattern):
-                self.put({'docs/layout.json': layout(places=[*PLACES, (pattern, '紀錄')])})
+        cases = [(p, '紀錄') for p in ('**', '**/*', '*', '**/*.md', '*.md', 'docs/**', 'docs/*')]
+        for pattern, kind in [*cases, ('**', '夾具'), ('docs/**', '紀錄')]:
+            with self.subTest(pattern=pattern, kind=kind):
+                self.put({'docs/layout.json': layout(places=[*PLACES, (pattern, kind)])})
                 self.assert_red(pattern, '什麼都收')
 
-    def test_a_bad_layout_is_red(self) -> None:
-        for text in (
-            '{', '[]', '{"places": []}', '{"places": [], "known": []}', '{"places": [], "known": {"history": "a"}}',
-            '{"places": [], "known": {"history": [1]}}', '{"places": {}, "known": {}}', '{"places": [1], "known": {}}',
-            '{"places": [{"pattern": "a", "kind": "紀錄"}], "known": {}}',
-            '{"places": [{"pattern": "a", "kind": "紀錄", "holds": " "}], "known": {}}', layout(places=[('a', '其他')]),
-        ):
-            with self.subTest(text=text):
-                self.put({'docs/layout.json': text})
-                self.assertEqual(self.check()[0], 1)
+    def test_a_bad_layout_is_red_for_its_own_reason(self) -> None:
+        good = json.loads(layout())
+        row = good['places'][0]
+        cases: list[tuple[object, str]] = [
+            ([], '`known`'),
+            ({'places': good['places']}, '`known`'),
+            *(({**good, 'known': known}, '`known`') for known in ([], {'history': 'a'}, {'history': [1]})),
+            ({**good, 'places': {}}, '`places` 要是清單'),
+            *(({**good, 'places': [*good['places'], bad]}, 'pattern、kind、holds') for bad in (
+                1, {'pattern': 'a', 'kind': '紀錄'}, {**row, 'extra': 'x'}, {**row, 'holds': ' '}, {**row, 'holds': 1},
+            )),
+            ({**good, 'places': [*good['places'], {**row, 'kind': '其他'}]}, '不認得'),
+        ]
+        for data, why in [('{', '合法的 JSON'), *((json.dumps(d, ensure_ascii=False), why) for d, why in cases)]:
+            with self.subTest(data=data):
+                self.put({'docs/layout.json': data})
+                code, out = self.check()
+                self.assertEqual(code, 1, out)
+                self.assertIn(why, out)
+
+    def test_the_script_fails_when_run_from_the_command_line(self) -> None:
+        self.put({'雜項.txt': ''})
+        done = subprocess.run([sys.executable, str(ROOT / '.github/scripts/check_docs_layout.py'), '--root', str(self.root)],
+                              capture_output=True)
+        self.assertEqual(done.returncode, 1)
 
 
 class Shipped(unittest.TestCase):
