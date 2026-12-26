@@ -289,6 +289,7 @@ export {
   STATS_LEDGER_VERSION,
   USAGE_LEDGER_PROJECTION,
   USAGE_LEDGER_VERSION,
+  outputTokensPerSecondOf,
   sessionStatsOf,
   tokenUsageOf,
 } from './session-totals.js';

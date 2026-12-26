@@ -540,6 +540,7 @@ describe('什麼推得動 roundsStarted', () => {
       'model/usage',
       'model/start',
       'model/end',
+      'model/first-token',
       'llm/retry',
       'llm/retry-started',
       'assistant/message',

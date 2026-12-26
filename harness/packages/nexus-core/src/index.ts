@@ -601,7 +601,12 @@ export {
   TOOL_ORDER_REST,
 } from './fold.js';
 export { createModelCallRecorder, MODEL_CALL_EVENTS_MIDDLEWARE_NAME } from './model-calls.js';
-export { beginPartialReply, lastModelCall, withModelCall } from './model-call-scope.js';
+export {
+  beginFirstToken,
+  beginPartialReply,
+  lastModelCall,
+  withModelCall,
+} from './model-call-scope.js';
 export {
   createRequestSnapshotRecorder,
   extractRequest,

@@ -353,9 +353,11 @@ describe('重打', () => {
       expect(types.filter((type) => type === 'llm/retry')).toHaveLength(1);
       expect(types.filter((type) => type === 'request/system')).toHaveLength(1);
       expect(types.filter((type) => type === 'request/header')).toHaveLength(1);
-      // 這個場景 native 打串流請求、`langgraph` 照模型設定：`stream`、`stream_options` 不在快照裡，其餘逐項相同。
+      // 這個場景 native 打串流請求、`langgraph` 照模型設定：`stream`、`stream_options` 不在快照裡，非串流的那一邊也沒有
+      // `model/first-token`，其餘逐項相同。
       const withoutStream = (result: typeof native) => ({
         ...comparable(result),
+        types: comparable(result).types.filter((type) => type !== 'model/first-token'),
         bodies: result.bodies.map((body) => {
           const {
             stream: _stream,

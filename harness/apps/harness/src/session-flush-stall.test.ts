@@ -196,8 +196,8 @@ async function open(options: {
     state: () => state,
     every: (): readonly SessionEvent[] =>
       sessions?.list().flatMap((entry) => [...entry.log.events]) ?? [],
-    /** root 的收尾 frame 到畫面幾顆。 */
     frames: (): readonly Event[] => frames,
+    /** root 的收尾 frame 到畫面幾顆。 */
     closings: () =>
       frames.filter(
         (frame) =>

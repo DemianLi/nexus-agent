@@ -193,6 +193,7 @@ describe('serve --agent-loop native：同意之後的待關在 pre-step 交出�
       'plan/mode',
       'request/system',
       'model/start',
+      'model/first-token',
       'assistant/message',
       'model/end',
     ]);
@@ -215,6 +216,7 @@ describe('serve --agent-loop native：同意之後的待關在 pre-step 交出�
       'user/message',
       'request/system',
       'model/start',
+      'model/first-token',
       'assistant/message',
       'model/end',
     ]);
@@ -243,6 +245,7 @@ describe('serve --agent-loop native：同意之後的待關在 pre-step 交出�
       'user/message',
       'request/system',
       'model/start',
+      'model/first-token',
       'assistant/message',
       'model/end',
     ]);
@@ -511,6 +514,7 @@ describe('pre-step 那一刻這一步已經中止（人按停止）', () => {
         'plan/mode',
         'request/system',
         'model/start',
+        'model/first-token',
         'assistant/message',
         'model/end',
         'context/measure',
@@ -576,6 +580,7 @@ describe('同意之後那一步寫 plan/mode 拋錯', () => {
         'tool/call',
         'tool/result',
         'model/start',
+        'model/first-token',
         'assistant/message',
         'model/end',
         'context/measure',
@@ -596,6 +601,7 @@ describe('同意之後那一步寫 plan/mode 拋錯', () => {
         'plan/mode',
         'request/system',
         'model/start',
+        'model/first-token',
         'assistant/message',
         'model/end',
         'context/measure',
