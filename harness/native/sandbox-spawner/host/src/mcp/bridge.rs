@@ -30,7 +30,7 @@ use super::config::Server;
 use super::connection::{
     call_meta, describe, too_large, Generation, Http, MAX_RESPONSE_BYTES, TOO_LARGE,
 };
-use super::pool::{Live, Log, Pool, Shared, Status, POOL_CLOSE_TIMEOUT};
+use super::pool::{Live, Log, Pool, Shared, Status, FIRST_CONNECT_WAIT, POOL_CLOSE_TIMEOUT};
 use super::stdio::REAP_BUDGET;
 use super::supervisor::GENERATION_CLOSE_TIMEOUT;
 use crate::json::Value;
@@ -53,6 +53,14 @@ pub enum Command {
     /// 向池取這份設定的連線，記成 `open`。
     Open {
         open: u64,
+        server: Box<Server>,
+        elicitation: bool,
+    },
+    /// 試連：向池取一次這份設定的連線，只看連不連得上，不記綁定（所以沒有要放掉的）。交一則 `Done`：
+    /// 成功是 `{"warning": <原因> | null}` 的 JSON 文字，`Err` 是寫了 `failOnStartupError` 的那一份的取用錯誤。
+    /// `mcp/client` 的 `probe` 送它，宿主只放行前台。
+    Probe {
+        id: u64,
         server: Box<Server>,
         elicitation: bool,
     },
@@ -100,7 +108,7 @@ pub enum Outcome {
     },
     /// 一個已經交過 `Opened` 的綁定，它的工具要藏起來或放回來。
     Visibility { open: u64, hidden: bool },
-    /// 一次請求（或 [`Command::Control`]）的結果：成功是 JSON 文字。
+    /// 一次請求（或 [`Command::Control`]、[`Command::Probe`]）的結果：成功是 JSON 文字。
     Done {
         id: u64,
         result: Result<String, String>,
@@ -313,7 +321,12 @@ async fn serve(
             })
         }),
     };
-    let pool = Arc::new(Pool::new(Http::new(http), secrets, log, None));
+    let pool = Arc::new(Pool::new(
+        Http::new(http),
+        secrets,
+        log,
+        Some(FIRST_CONNECT_WAIT),
+    ));
     let opens: Opens = Arc::default();
     let calls: Calls = Arc::default();
     while let Some(command) = rx.recv().await {
@@ -356,6 +369,19 @@ async fn serve(
                             watcher,
                         },
                     );
+                });
+            }
+            Command::Probe {
+                id,
+                server,
+                elicitation,
+            } => {
+                let (pool, deliver) = (Arc::clone(&pool), deliver.clone());
+                tokio::spawn(async move {
+                    let result = pool.acquire(&server, elicitation).await.map(|acquired| {
+                        serde_json::json!({ "warning": acquired.error }).to_string()
+                    });
+                    deliver.send(Outcome::Done { id, result });
                 });
             }
             Command::Request {

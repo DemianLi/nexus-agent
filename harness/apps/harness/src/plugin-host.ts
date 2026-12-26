@@ -291,6 +291,8 @@ export type RowVerdict =
       readonly kind: 'active';
       /** 模型供應端那幾列提供的服務（{@link MODEL_ROW_SERVICES}）；別的列沒有這一格。不折進 thread，由組裝根建模型時讀。 */
       readonly modelServices?: ModelRowServices;
+      /** 這一列擋得住或藏得掉工具呼叫：組 thread 時掉了也不開對話。 */
+      readonly fatal?: true;
     } & RowContributions)
   | { readonly kind: 'off' }
   | {
@@ -298,6 +300,8 @@ export type RowVerdict =
       /** 對到 `startup-audit.ts` 的 stage：FAILED／缺席是 `apply`，PENDING（缺服務、契約不相容）是 `requires`。 */
       readonly stage: 'apply' | 'requires';
       readonly message: string;
+      /** 這一列擋得住或藏得掉工具呼叫，裝不上時對話不開。 */
+      readonly fatal?: true;
     };
 
 /** 一次同步之後每一列的結果。 */
@@ -555,6 +559,16 @@ function assignSkillSources(
  * 任何一列的（別的東西提供的同名服務）不認。契約版本不在宿主要的範圍裡（{@link FEEDBACK_SERVICE_RANGE}）就判提供者那一列
  * 掉在 `requires`——Cordis 的 `check` 只在消費者 fiber 注入時跑，宿主從 root 讀沒有那道檢查（#1456 Q2 (a)）。
  */
+/** 掛好之後又判掉的列：原本標著的「裝不上不能開對話」跟著走。 */
+function droppedAfterActive(
+  previous: RowVerdict | undefined,
+  stage: 'apply' | 'requires',
+  message: string,
+): RowVerdict {
+  const fatal = previous?.kind === 'active' && previous.fatal;
+  return { kind: 'dropped', stage, message, ...(fatal && { fatal }) };
+}
+
 function assignServices(
   source: HostServiceSource,
   rows: readonly TreeRowInput[],
@@ -569,7 +583,7 @@ function assignServices(
     if (owner === undefined || verdicts.get(owner)?.kind !== 'active') continue;
     const problem = hostRangeProblem(token, range, found.provider, found.version);
     if (problem !== undefined) {
-      verdicts.set(owner, { kind: 'dropped', stage: 'requires', message: problem });
+      verdicts.set(owner, droppedAfterActive(verdicts.get(owner), 'requires', problem));
       owned.delete(owner);
       continue;
     }
@@ -616,15 +630,17 @@ async function assignSystemPrompt(
     if (verdict?.kind !== 'active' || source.rowsAwaitingKernel?.has(row.id) === true) continue;
     const id = treeId(row.id);
     if (found === undefined || found.provider !== id) {
-      verdicts.set(row.id, {
-        kind: 'dropped',
-        stage: 'apply',
-        message:
+      verdicts.set(
+        row.id,
+        droppedAfterActive(
+          verdict,
+          'apply',
           `${id} 的 manifest 宣告提供 ${systemPromptToken.name}，樹上卻取不到它的服務` +
-          (found === undefined
-            ? '（讀不到，或讀到的不是契約服務）'
-            : `（歸屬是 ${found.provider}）`),
-      });
+            (found === undefined
+              ? '（讀不到，或讀到的不是契約服務）'
+              : `（歸屬是 ${found.provider}）`),
+        ),
+      );
       continue;
     }
     const problem = hostRangeProblem(
@@ -634,18 +650,21 @@ async function assignSystemPrompt(
       found.version,
     );
     if (problem !== undefined) {
-      verdicts.set(row.id, { kind: 'dropped', stage: 'requires', message: problem });
+      verdicts.set(row.id, droppedAfterActive(verdict, 'requires', problem));
       continue;
     }
     try {
       const assembly = await (found.value as SystemPrompt).assemble();
       verdicts.set(row.id, { ...verdict, systemPrompt: assembly });
     } catch (error) {
-      verdicts.set(row.id, {
-        kind: 'dropped',
-        stage: 'apply',
-        message: `${id} 的 ${systemPromptToken.name} 服務取不了快照：${error instanceof Error ? error.message : String(error)}`,
-      });
+      verdicts.set(
+        row.id,
+        droppedAfterActive(
+          verdict,
+          'apply',
+          `${id} 的 ${systemPromptToken.name} 服務取不了快照：${error instanceof Error ? error.message : String(error)}`,
+        ),
+      );
     }
   }
 }

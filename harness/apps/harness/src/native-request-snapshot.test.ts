@@ -16,13 +16,14 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
+import { BaseLanguageModel } from '@langchain/core/language_models/base';
 import { MemorySaver } from '@langchain/langgraph';
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import { ChatOpenAI } from '@langchain/openai';
 import { SessionRegistry } from '@nexus/core';
 import type { PluginEntry, SessionEvent } from '@nexus/core';
 import { createMemoryPlugin } from '@nexus/plugin-memory';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { runRepl } from './cli.js';
@@ -33,6 +34,29 @@ import { createEchoPlugin } from './echo.fixture.js';
 import { testPlanModePlugin } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { fakeEndpoint } from './log-derived-history.fixture.js';
+
+let outbound: string[] = [];
+
+beforeEach(() => {
+  outbound = [];
+  const send = globalThis.fetch;
+  vi.stubGlobal('fetch', (input: string | URL | Request, init?: RequestInit) => {
+    const request = new Request(input, init);
+    if (new URL(request.url).hostname === '127.0.0.1') return send(request);
+    outbound.push(request.url);
+    // 回一個空的成功回應：拋錯或回錯誤碼會讓呼叫端退避重試，紅成逾時、看不出是哪個網址。
+    return Promise.resolve(new Response());
+  });
+  // `streaming: true` 的 `ChatOpenAI` 收完串流會估 token，估算要連外下載編碼表；本檔不比 token 數。
+  // 換在基底原型上：`ChatOpenAI` 轉交給內部另建的實例生成，`withConfig` 也會重建，子類或單一實例上的覆寫到不了。
+  vi.spyOn(BaseLanguageModel.prototype, 'getNumTokens').mockResolvedValue(0);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  expect(outbound, '送到本機以外的請求').toEqual([]);
+});
 
 /** 一次請求的 body 裡我們關心的那幾格。 */
 interface Body {

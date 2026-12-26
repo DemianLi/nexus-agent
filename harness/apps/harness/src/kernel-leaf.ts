@@ -80,14 +80,10 @@ export interface KernelLeafOptions {
   readonly report: (body: LeafReportBody) => Promise<void>;
   /** 一列 `apply` 回傳的服務核過了、還沒報 `applied`。這一列沒宣告 `provides` 就不叫。 */
   readonly onProvide?: (scope: RowScope, services: readonly ProvidedService[]) => void;
-  /** 一列掛好、報 `applied` 之前叫（宿主在這裡翻那一列在樹上的狀態）。 */
+  /** 一列掛好、報 `applied` 之前叫（宿主在這裡截止那一列的登記）。 */
   readonly onApplied?: (plugin: string, row: number) => void;
-  /** 掛好過的列收掉時、跑 disposer 之前叫。 */
-  readonly onDisposed?: (plugin: string, row: number) => void;
-  /** 掛好過的列收掉、disposer 都跑完之後叫。 */
-  readonly onReleased?: (plugin: string, row: number) => void;
-  /** `apply` 拋了、已收回登記的東西之後叫，帶那個錯的訊息。 */
-  readonly onFailed?: (plugin: string, message: string) => void;
+  /** 一列的東西收完了（收掉或掛失敗），不管它登記過沒有。同一個列編號之後可能再掛一次，那是新的一份。 */
+  readonly onClosed?: (plugin: string, row: number) => void;
   readonly log: (line: string) => void;
 }
 
@@ -98,7 +94,6 @@ interface Row {
   readonly provided: Map<string, object>;
   readonly sites: string[];
   closed: boolean;
-  applied: boolean;
 }
 
 function fail(message: string): never {
@@ -294,7 +289,6 @@ export class KernelLeaf {
       disposers: [],
       provided: new Map(),
       closed: false,
-      applied: false,
       sites,
     };
     this.#rows.set(row, scope);
@@ -335,12 +329,11 @@ export class KernelLeaf {
         for (const { name, value } of services) scope.provided.set(name, value);
         this.#options.onProvide?.(rowScope, services);
       }
-      scope.applied = true;
       this.#options.onApplied?.(plugin, row);
     } catch (error) {
       await this.#release(scope);
       this.#rows.delete(row);
-      this.#options.onFailed?.(plugin, errorMessage(error));
+      this.#options.onClosed?.(plugin, row);
       throw error;
     }
   }
@@ -371,13 +364,12 @@ export class KernelLeaf {
     if (scope === undefined) return;
     sites.push(...scope.sites);
     this.#rows.delete(row);
-    if (scope.applied) this.#options.onDisposed?.(scope.plugin, row);
     const registered = scope.disposers.length;
     const errors = await this.#release(scope);
+    this.#options.onClosed?.(scope.plugin, row);
     this.#options.log(
       `[葉子薄層] 收掉 ${scope.plugin}（第 ${String(row)} 列）：signal ${scope.controller.signal.aborted ? '已 abort' : '沒有 abort'}，收回 ${String(registered)} 筆登記`,
     );
-    if (scope.applied) this.#options.onReleased?.(scope.plugin, row);
     if (errors.length > 0) throw new Error(errors.join('；'));
   }
 

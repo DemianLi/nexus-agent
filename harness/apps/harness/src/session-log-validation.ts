@@ -233,7 +233,8 @@ export function assertStoredInheritance(
  *
  * 第 1 件先掃完；第 2、3 件同一趟逐顆跑，哪一件先撞到就拒在那一行。
  *
- * `childId` 不是字串（或 `data` 不是物件）也拒。`SubagentCatalogData` 的其他格不在這裡驗，只驗這條規則要用到的 `childId`。
+ * `childId` 不是字串（或 `data` 不是物件）也拒。`mode` 只收 `one-shot`、`continuable`；`callId` 收字串、數字、布林、`null`，
+ * 缺席、物件、陣列都拒。非字串的 `callId` 要收：呼叫 id 來自模型供應端，日誌裡可能照原樣寫著非字串的值。
  *
  * 第 1 件**只掃切點之後（含）的**：繼承來的前綴是父會話的登記，分叉之後自己的區段可以再派一個同 id 的子代理，
  * 前綴裡那一筆不算重複。第 2、3 件掃整份：前綴結尾是 inherited 的 `session/end-seed`，狀態在那裡照一般的 end-seed 重設或帶過去。
@@ -241,8 +242,8 @@ export function assertStoredInheritance(
  * @param id - 這份會話的 id，放進錯誤裡。
  * @param events - 已接受的前綴，依 `seq` 排好。
  * @param cut - 切點，{@link assertStoredInheritance} 回的那個。
- * @throws {@link SessionCorruptionError} 同一個 `childId` 登記了兩次、某一筆的 `childId` 不是字串，或某一顆違反事件之間的關係，
- *   訊息帶第幾行（與哪一條規則）。
+ * @throws {@link SessionCorruptionError} 同一個 `childId` 登記了兩次、某一筆目錄的 `childId`、`mode` 或 `callId` 不合格，
+ *   或某一顆違反事件之間的關係，訊息帶第幾行（與哪一格或哪一條規則）。
  */
 export function assertStoredRelationships(
   id: string,
@@ -258,6 +259,20 @@ export function assertStoredRelationships(
       throw new SessionCorruptionError(
         id,
         `第 ${event.seq + 1} 行的 subagent/catalog 沒有字串的 childId`,
+      );
+    }
+    const mode = dataField(event, 'mode');
+    if (mode !== 'one-shot' && mode !== 'continuable') {
+      throw new SessionCorruptionError(
+        id,
+        `第 ${event.seq + 1} 行的 subagent/catalog 的 mode 不是 one-shot 或 continuable`,
+      );
+    }
+    const callId = dataField(event, 'callId');
+    if (callId !== null && !['string', 'number', 'boolean'].includes(typeof callId)) {
+      throw new SessionCorruptionError(
+        id,
+        `第 ${event.seq + 1} 行的 subagent/catalog 的 callId 不是字串、數字、布林或 null`,
       );
     }
     if (children.has(childId)) {

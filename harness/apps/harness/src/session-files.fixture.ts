@@ -16,7 +16,7 @@
 
 import { existsSync, readdirSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, extname, join } from 'node:path';
 
 import {
   FIRST_GENERATION_FORMAT_VERSION,
@@ -380,4 +380,35 @@ async function replaceFirstLine(path: string, line: string): Promise<void> {
   const text = await readFile(path, 'utf8');
   const newline = text.indexOf('\n');
   await writeFile(path, `${line}${newline === -1 ? '\n' : text.slice(newline)}`);
+}
+
+/** `directory/name` 是不是一份世代檔：在自己的會話目錄裡、檔名是正規世代、第一行是版號與檔名相同的 header 行。 */
+async function isGenerationLog(directory: string, name: string): Promise<boolean> {
+  const version = parseGenerationLogFilename(name);
+  if (version === undefined) return false;
+  const header = jsonObject(await firstLineOf(join(directory, name)));
+  return (
+    header?.['type'] === 'session' &&
+    header['version'] === version &&
+    typeof header['id'] === 'string' &&
+    basename(directory) === sessionDirectoryName(header['id'])
+  );
+}
+
+/**
+ * `root` 底下（遞迴）的孤兒日誌：副檔名跟世代檔一樣、卻不是一份世代檔的檔。同一份會話的好幾個世代都不算。
+ * {@link sessionsUnder} 略過它們，所以「沒有多寫別的日誌」要另外拿這一支斷言。舊兩檔的日誌也算，只給這一版寫出來的樹用。
+ */
+export async function orphanLogsUnder(root: string): Promise<string[]> {
+  const extension = extname(generationLogFilename(0));
+  const orphans: string[] = [];
+  for (const directory of directoriesUnder(root)) {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      if (entry.isDirectory() || extname(entry.name) !== extension) continue;
+      if (!(await isGenerationLog(directory, entry.name))) {
+        orphans.push(join(directory, entry.name));
+      }
+    }
+  }
+  return orphans;
 }

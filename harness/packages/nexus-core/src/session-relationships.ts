@@ -16,7 +16,7 @@ import { isRecord } from './attachment-ref.js';
 import { EMPTY_INBOX, spliceInbox } from './inbox.js';
 import type { InboxSplice, InboxState } from './inbox.js';
 import type { SessionEvent } from './session-log.js';
-import { TOOL_NOT_STARTED } from './tool-events.js';
+import { TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN } from './tool-events.js';
 import { foldTurn, initialTurnFold, startsSegment, turnView } from './turn-fold.js';
 
 /** 一條關係規則的名字，放進違規裡給呼叫方分辨。 */
@@ -62,6 +62,7 @@ export interface SessionRelationshipChecker {
  * - **核准稽核**（`approval/asked`、`approval/decided`）要落在開著的輪內，只在出現過 `turn/start` 的日誌上判，見 fold 的 `start`。
  * - **模型呼叫**：`model/end` 前面要有開著的 `model/start`；事件上的 `modelCall` 要是前面某顆 `model/start` 的 `seq`。
  * - **工具**：`tool/result` 要配到一顆還沒配到的 `tool/call`，「還沒開始」的合成結果（`TOOL_NOT_STARTED`）沒有 `tool/call`，明文放行。
+ *   **`null` 的 id 分不出是哪一顆**：同時掛著兩顆以上時，只有續接補寫的結果（結果不明、還沒開始）配得上，本體回的結果算配不到。
  * - **重試**：同一個 `retryId` 的 `llm/retry` 從 1 連號；`llm/retry-started` 要配到前面一顆同 `retryId`、同 `retry` 的 `llm/retry`，
  *   同一對只能開跑一次。
  * - **送出佇列**（`inbox/spliced`，[#637](https://github.com/DemianLi/nexus-agent/issues/637)）**不重設**：佇列本來就跨行程活著，
@@ -103,11 +104,13 @@ export function createSessionRelationshipChecker(): SessionRelationshipChecker {
    */
   let turn = initialTurnFold();
   /**
-   * 記過 `tool/call`、還沒配到結果的 `callId`。**同一個 `callId` 記兩次不是違規**：被中斷的呼叫 resume 後會再記一顆（見 `session-log.ts`
+   * 記過 `tool/call`、還沒配到結果的 `callId`（存 {@link callKey}）。**同一個 `callId` 記兩次不是違規**：被中斷的呼叫 resume 後會再記一顆（見 `session-log.ts`
    * 的 `tool/call`），集合吃得下重複。沒有 `step/*` 事件可以當清空的邊界，而一顆沒配到的呼叫就是被中斷或跑到一半的那次，留著不會讓
    * 後面的檢查誤判，所以只在輪已收的 end-seed 與接手帶過來那一輪的 `turn/start` 清。
    */
   const pendingCalls = new Set<string>();
+  /** 上一顆 `turn/start` 之後、還沒配到結果的 `null` id 呼叫有幾顆。`resume` 那一輪重記的同一顆因此只算一次。 */
+  let pendingNullCalls = 0;
   /**
    * 開著的模型呼叫有幾個。**只檢結尾那一側**：`model/end` 前面沒有開著的
    * `model/start` 一定是寫錯了；反過來，`model/start` 沒配到結尾只有一種成因——行程在呼叫中途死了——一律報的話每個崩過的會話都會紅
@@ -158,6 +161,7 @@ export function createSessionRelationshipChecker(): SessionRelationshipChecker {
     };
 
     if (turn.last.kind === 'open') {
+      pendingNullCalls = 0;
       if (turn.last.supersedes) {
         report('turn-overlap', `turn/start（seq ${seq}）來的時候上一輪還開著`);
       }
@@ -190,6 +194,7 @@ export function createSessionRelationshipChecker(): SessionRelationshipChecker {
       // （`harness/apps/harness/src/tool-events.test.ts` 的中斷那一組量過）。**跨重啟沒有這條路**——續接重建的是日誌推出來的
       // 對話，不是 checkpointer（`MemorySaver` 住在行程內，讀碼推得，沒另外實測）。
       pendingCalls.clear();
+      pendingNullCalls = 0;
       // 上一個行程中途死掉的那次模型呼叫永遠等不到結尾。
       openModelCalls = 0;
       return violations;
@@ -308,7 +313,9 @@ export function createSessionRelationshipChecker(): SessionRelationshipChecker {
       }
       case 'tool/call': {
         const callId = field(event, 'callId');
-        if (typeof callId === 'string') pendingCalls.add(callId);
+        const key = callKey(callId);
+        if (key !== undefined) pendingCalls.add(key);
+        if (callId === null) pendingNullCalls += 1;
         break;
       }
       case 'tool/result': {
@@ -317,7 +324,13 @@ export function createSessionRelationshipChecker(): SessionRelationshipChecker {
         const error = field(event, 'error');
         const synthetic =
           field(event, 'isError') === true && isRecord(error) && error['code'] === TOOL_NOT_STARTED;
-        const paired = typeof callId === 'string' && pendingCalls.delete(callId);
+        const key = callKey(callId);
+        const closer =
+          isRecord(error) &&
+          (error['code'] === TOOL_OUTCOME_UNKNOWN || error['code'] === TOOL_NOT_STARTED);
+        const ambiguous = callId === null && pendingNullCalls > 1 && !closer;
+        const paired = key !== undefined && !ambiguous && pendingCalls.delete(key);
+        if (paired && callId === null) pendingNullCalls = 0;
         if (!paired && !synthetic) {
           report(
             'tool-result-without-call',
@@ -348,6 +361,15 @@ export function createSessionRelationshipChecker(): SessionRelationshipChecker {
     return violations;
   };
   return { accept };
+}
+
+/**
+ * `tool/call` 與 `tool/result` 配對用的鍵：呼叫 id 的 JSON 文字，型別不同的 id（`1` 與 `"1"`、`null` 與 `"null"`）因此配不到彼此。
+ * 字串之外也收數字、布林與 `null`：已存的日誌裡有這幾型。物件、陣列與沒有 id 回 `undefined`，不配對。
+ */
+function callKey(callId: unknown): string | undefined {
+  const comparable = callId === null || ['string', 'number', 'boolean'].includes(typeof callId);
+  return comparable ? JSON.stringify(callId) : undefined;
 }
 
 /** `event.data[key]`；`data` 不是物件就是 `undefined`。 */

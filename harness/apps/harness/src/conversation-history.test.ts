@@ -1426,3 +1426,52 @@ describe('分叉繼承來的子代理目錄（#1579）', () => {
     expect(childIds(FORKED, { beforeSeq: 4 })).toEqual([]);
   });
 });
+
+describe('已存日誌裡不是字串的呼叫 id', () => {
+  const id = 7 as unknown as string;
+  const toolIds = (events: readonly SessionEvent[], name: string, awaiting?: AwaitingInput) =>
+    historyFrames(events, DEFAULT_TOOL_TEXT_MAX_BYTES, awaiting)
+      .map((frame) => frame.params.data as { event?: string; tool_call_id?: unknown })
+      .filter((data) => data.event === name)
+      .map((data) => data.tool_call_id);
+  const customCallIds = (draft: Draft) =>
+    historyFrames(log(human('嗨'), draft, turnEnd), DEFAULT_TOOL_TEXT_MAX_BYTES)
+      .map((frame) => frame.params.data as { payload?: { callId?: unknown } })
+      .flatMap((data) => (data.payload?.callId === undefined ? [] : [data.payload.callId]));
+
+  it('tool-approved 送字串', () => {
+    const events = log(
+      human('嗨'),
+      reply('', [id]),
+      call(id),
+      { type: 'approval/asked', data: { id: 'a', callId: id } } as Draft,
+      { type: 'approval/decided', data: { id: 'a', outcome: 'allowed-once' } } as Draft,
+      result(id, '好'),
+      turnEnd,
+    );
+    expect(toolIds(events, 'tool-approved')).toEqual(['7']);
+  });
+
+  it('tool-suspended 送字串', () => {
+    const events = log(
+      human('嗨'),
+      reply('', [id]),
+      call(id),
+      { type: 'interrupt/raised', data: {} } as Draft,
+      turnEnd,
+    );
+    expect(toolIds(events, 'tool-suspended', gated())).toEqual(['7']);
+  });
+
+  it('交付與子代理目錄的 callId 送字串', () => {
+    expect(
+      customCallIds({ type: 'deliverables/presented', data: { callId: id, files: [] } } as Draft),
+    ).toEqual(['7']);
+    expect(
+      customCallIds({
+        type: 'subagent/catalog',
+        data: { childId: 'c', callId: id, mode: 'one-shot' },
+      } as Draft),
+    ).toEqual(['7']);
+  });
+});

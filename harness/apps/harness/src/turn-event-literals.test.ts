@@ -248,6 +248,11 @@ const ALLOWED: Readonly<Record<string, Entry>> = {
     literals: ['turn/start', 'turn/end', 'turn/failed'],
     why: '輪界問 `foldTurn`；字面值只用來分派軌跡自己的記帳',
   },
+  'packages/nexus-plugin-workspace-changes/src/index.ts': {
+    identity: 'FOLD_READER',
+    literals: ['turn/start'],
+    why: '輪界問 `foldTurn`；字面值只用來認開輪的那顆是不是背景子代理的結算通知',
+  },
   'scripts/session-format-fixtures/generate.ts': {
     identity: 'CONTENT',
     literals: ['turn/end'],

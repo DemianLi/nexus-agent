@@ -315,7 +315,7 @@ async function boot(): Promise<
       await holder.client?.call('report', { ...body });
     },
     async (rows, host) => {
-      await holder.client?.call('tree', { rows: rows as never, host: host as never });
+      return holder.client?.call('tree', { rows: rows as never, host: host as never });
     },
     (line) => logs.push(line),
   );
