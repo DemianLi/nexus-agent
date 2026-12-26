@@ -146,8 +146,15 @@ async function turn(client: WireClient, thread: string, text: string): Promise<C
 const toolCalls = (fixture: HttpFixture): number =>
   fixture.requests.filter((request) => request.rpcMethods.includes('tools/call')).length;
 
-const toolStatuses = (state: ConversationState): [string, string][] =>
-  state.entries.filter((entry) => entry.kind === 'tool').map((entry) => [entry.name, entry.status]);
+/** 失敗的那一列多帶錯誤文字，斷言紅的時候看得到原因。 */
+const toolStatuses = (state: ConversationState): string[][] =>
+  state.entries
+    .filter((entry) => entry.kind === 'tool')
+    .map((entry) => [
+      entry.name,
+      entry.status,
+      ...(entry.error === undefined ? [] : [entry.error]),
+    ]);
 
 interface Switched {
   readonly running: Running;
