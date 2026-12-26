@@ -518,8 +518,11 @@ describe('疊加', () => {
       said.push(m),
     );
     expect(out).toEqual(base);
-    expect(said).toEqual([`patch：${REMOVED_ENTRY_IDS.get('plan-mode-model-call')!}這一條跳過。`]);
-    expect(said[0]).toContain('docs/upgrade-guide/v0.6.1/plan-mode-model-call/guide.md');
+    expect(said).toEqual([
+      'patch：`plan-mode-model-call` 這一列已移除，它做的事併進了 `plan-mode` 與 core（#2358）。' +
+        '把 patch 檔裡指到它的條目刪掉；本來要關計劃模式的，改成關 `plan-mode`。' +
+        '完整說明在 `v0.7.0` 標籤的 docs/upgrade-guide/v0.6.1/plan-mode-model-call/guide.md。這一條跳過。',
+    ]);
   });
 
   it.each([
@@ -531,20 +534,26 @@ describe('疊加', () => {
     'workspace-changes-invariant',
     'sandbox-policy-invariant',
     'todo-invariant',
-  ])('指到拿掉的配套入口 %s：警告指到它的升級指南', (id) => {
+  ])('指到拿掉的配套入口 %s：警告講要刪什麼、說明在哪個標籤', (id) => {
     const said: string[] = [];
     const out = applyEntryPatches(base, [{ id, disabled: true }], (m) => said.push(m));
     expect(out).toEqual(base);
-    expect(said).toEqual([expect.stringContaining(`\`${id}\` 這一列已移除`)]);
-    expect(said[0]).toContain('docs/upgrade-guide/v0.6.3/invariant-companions-removed/guide.md');
+    expect(said).toEqual([
+      `patch：\`${id}\` 這一列已移除，執行期不再做不變量檢查（#3537）。` +
+        '把 patch 檔裡指到它的條目刪掉。' +
+        '完整說明在 `v0.7.0` 標籤的 docs/upgrade-guide/v0.6.3/invariant-companions-removed/guide.md。這一條跳過。',
+    ]);
   });
 
-  it('指到拿掉的 quickjs 列：警告指到它的升級指南', () => {
+  it('指到拿掉的 quickjs 列：警告講要刪什麼、說明在哪個標籤', () => {
     const said: string[] = [];
     const out = applyEntryPatches(base, [{ id: 'quickjs', disabled: true }], (m) => said.push(m));
     expect(out).toEqual(base);
-    expect(said).toEqual([expect.stringContaining('`quickjs` 這一列已移除')]);
-    expect(said[0]).toContain('docs/upgrade-guide/v0.6.3/quickjs-plugin-removed/guide.md');
+    expect(said).toEqual([
+      'patch：`quickjs` 這一列已移除，`run_javascript` 工具不再提供（#3736）。' +
+        '把 patch 檔裡指到它的條目刪掉，`insert` 它的那一列也一樣。' +
+        '完整說明在 `v0.7.0` 標籤的 docs/upgrade-guide/v0.6.3/quickjs-plugin-removed/guide.md。這一條跳過。',
+    ]);
   });
 
   it('name 是斷言不是選擇器：對不上就跳過，原列一個字都不動', () => {
@@ -712,14 +721,16 @@ describe('insert 進來的模組宣告的 @nexus 範圍不滿足：import 之前
     expect(dropped[0]?.message).toContain('卻沒有具名匯出 apply');
   });
 
-  it('掛了已拿掉的 @nexus/plugin-quickjs：那一列掉了，訊息指到它的升級指南', async () => {
+  it('掛了已拿掉的 @nexus/plugin-quickjs：那一列掉了，訊息講要刪什麼、說明在哪個標籤', async () => {
     const root = privateDirectory();
     const { plugins, dropped } = await loadWith(root, '@nexus/plugin-quickjs');
     expect(plugins).toEqual([]);
     expect(dropped).toHaveLength(1);
     expect(dropped[0]).toMatchObject({ id: 'team', stage: 'module' });
     expect(dropped[0]?.message).toContain(
-      'docs/upgrade-guide/v0.6.3/quickjs-plugin-removed/guide.md',
+      '（`@nexus/plugin-quickjs` 已移除，`run_javascript` 工具不再提供（#3736）。' +
+        '把 patch 檔裡 `name` 是它的 `insert` 列整列刪掉，指到那一列 id 的覆寫也一起刪。' +
+        '完整說明在 `v0.7.0` 標籤的 docs/upgrade-guide/v0.6.3/quickjs-plugin-removed/guide.md。）',
     );
   });
 

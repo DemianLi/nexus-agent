@@ -19,6 +19,9 @@
 - `Why` 要有一個行內連結，網址整條是 `compare/v<上一個 tag>...v<版號>`；有 `Blast Radius` 段時，`Why` 去掉行內 code
   與連結網址後要出現 `Blast Radius`；
 - 上一個 tag 有升級指南目錄就要有 `Blast Radius`，有寫這一段就要在段內連到那個目錄與〈升級與回滾〉；
+- 寫了 `Blast Radius` 卻沒有那個目錄：還沒發出的版本擋；已經發出的不擋，它的指南目錄會在日後換成新版的。
+  「已經發出」看這一版的 tag 在不在。沒有 tags 時看 `docs/upgrade-guide/` 有沒有版號不小於這一版的目錄：
+  目錄名是已發出的 tag（`check_upgrade_guides.py` 擋），有那樣的目錄就代表這一版發出過；沒有就當還沒發出；
 - 指到本 repo 檔案的連結（`blob`、`tree`、`raw`、`blame` 等）固定在這一版的 tag。
 
 用字規則，套用在 `##` 標題以外的每一行。先拿掉行內 code、連結網址、「」連同裡面的字、句尾的編號再判：
@@ -111,6 +114,17 @@ def version_key(version: str) -> tuple:
 def previous_tag(version: str, tags: set[str]) -> str | None:
     older = [t for t in tags if VERSION.fullmatch(t) and version_key(t) < version_key(version)]
     return max(older, key=version_key, default=None)
+
+
+def is_released(root: Path, version: str, tags: set[str]) -> bool:
+    """有 tags 看這一版的 tag；沒有就看有沒有版號不小於它的指南目錄。"""
+    if tags:
+        return version in tags
+    directory = root / GUIDE_ROOT
+    return directory.is_dir() and any(
+        p.is_dir() and VERSION.fullmatch(p.name) is not None and version_key(p.name) >= version_key(version)
+        for p in directory.iterdir()
+    )
 
 
 def compare_url(prev: str, version: str) -> str:
@@ -231,7 +245,7 @@ def split_sections(lines: list[str], version: str) -> tuple[list[tuple[str, list
     return sections, violations
 
 
-def note_violations(text: str, version: str, prev: str, has_guide: bool) -> list[str]:
+def note_violations(text: str, version: str, prev: str, has_guide: bool, released: bool) -> list[str]:
     lines = text.splitlines()
     sections, violations = split_sections(lines, version)
     violations.extend(wording_violations(lines))
@@ -264,7 +278,7 @@ def note_violations(text: str, version: str, prev: str, has_guide: bool) -> list
         targets = {url for line in bodies[BLAST] for url in links(line)}
         guide = f'{REPO_URL}/tree/{version}/{GUIDE_ROOT}/{prev}'
         rollback = f'{REPO_URL}/blob/{version}/docs/operations.md#升級與回滾'
-        if not has_guide:
+        if not has_guide and not released:
             violations.append(f'寫了「{BLAST}」，但沒有 {GUIDE_ROOT}/{prev}/：不相容變更要先寫升級指南')
         if not targets & {guide, f'{guide}/'}:
             violations.append(f'「{BLAST}」要連到升級指南：{guide}/')
@@ -289,7 +303,8 @@ def file_violations(root: Path, version: str, tags: set[str], require_tags: bool
     if prev is None:
         return [f'{path}：{missing}']
     has_guide = (root / GUIDE_ROOT / prev).is_dir()
-    return [f'{path}：{v}' for v in note_violations(text, version, prev, has_guide)]
+    released = is_released(root, version, tags)
+    return [f'{path}：{v}' for v in note_violations(text, version, prev, has_guide, released)]
 
 
 def collect_violations(root: Path, tags: set[str], version: str | None = None) -> list[str]:

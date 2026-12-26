@@ -59,7 +59,7 @@
 
 ### 發版說明
 
-每一版一個檔 `docs/release-notes/v<版號>.md`，它的內容原樣就是 GitHub Release 的說明，寫給使用者與管理員看。
+每一版一個檔 `docs/release-notes/v<版號>.md`（[`release-notes/`](release-notes/)），它的內容原樣就是 GitHub Release 的說明，寫給使用者與管理員看。
 整份 40 行以內。`##` 標題像 PR 一樣用英文，內文用中文。只有下面五個、照順序、各至多一次，不留空段落。
 `Why`、`What changed`、`Verification` 一定要有，另外兩個沒內容就整段省略。沒有 `## Tradeoffs`：
 
@@ -137,11 +137,13 @@ PR 標題只說做了什麼，不說營運者要改哪個設定。所以**外部
   那一版；`<item>` 是 kebab-case 的變更名。每個 item 目錄只有 `guide.md` 一份。
 - **維護**：下一版發出之前，最新的版本目錄描述「那一版到 `develop`」的差異。之後的 PR 再碰同一個面，就在同一張 PR
   改那份指南；變更撤回就刪掉它。發版之後舊目錄凍結，新的不相容變更寫進新 tag 的目錄。一份指南不跨兩版。
+- **只留最新一版**：[`upgrade-guide/`](upgrade-guide/) 底下只有一個版本目錄。發版後第一份新指南進來時，同一張 PR
+  刪掉舊目錄。舊的到 Release 的標籤裡看：`v<版號>/` 在它的下一版標籤裡，`v0.6.5` 以前的全部在 `v0.7.0` 標籤。
 - **格式**：frontmatter 恰好 `kind: upgrade-guide` 與一句說「什麼壞了」的 `description`；一個 `#` 標題，之後恰好
   `## 變更`、`## 遷移` 兩段。「變更」寫舊行為、新行為、誰受影響；「遷移」是編號步驟，指名檔、鍵、指令，最後一步寫
   怎麼確認改好了。
 - **gate**：`.github/scripts/check_upgrade_guides.py`，跑在 `ci.yml` 的 `plan`（`.github/actions/plan-checks`，純文件 PR 也跑），檢查路徑形狀、
-  版本目錄是已存在的 tag、frontmatter 與段落。tag 只驗存在，不驗是不是最近一個：發版之後還寫進
+  版本目錄是已存在的 tag、版本目錄只有一個、frontmatter 與段落。tag 只驗存在，不驗是不是最近一個：發版之後還寫進
   舊目錄的，gate 擋不住，要靠審查。指南裡的相對連結由 `.github/scripts/check_md_links.py` 驗（同樣跑在 `plan-checks`，
   掃進版控的每一份 `.md`，
   扣掉 [`layout.json`](layout.json) 標成夾具、授權、第三方的；目標檔要存在、`#片段` 要對到標題）。指到不進版控的 `references/` 的連結照查，CI 上沒有那份目錄，所以會紅。

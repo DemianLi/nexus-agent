@@ -35,7 +35,10 @@ beforeEach(async () => {
   scratch = temps.tempDir('nexus-history-source-default-');
 });
 
-const REMOVED_GUIDE = 'docs/upgrade-guide/v0.6.4/history-source-state-shadow-removed/guide.md';
+const REMOVED_NOTE =
+  '`history-source` 這一列已移除，模型歷史固定從會話日誌推（`log`），`state`、`shadow` 不再收。' +
+  '把 patch 檔或自己那份 cordis.yml 裡 `id: history-source` 的條目整條刪掉。' +
+  '完整說明在 `v0.7.0` 標籤的 docs/upgrade-guide/v0.6.4/history-source-state-shadow-removed/guide.md。';
 
 describe('預設與拒收', () => {
   it('沒指定的來源是 log', () => {
@@ -60,7 +63,7 @@ describe('預設與拒收', () => {
     expect(built.historySource).toBe('log');
   });
 
-  it('patch 指到已移除的 history-source（寫 state 或 shadow）：警告一句指到升級指南、照樣跳過，仍是 log', async () => {
+  it('patch 指到已移除的 history-source（寫 state 或 shadow）：警告講要刪什麼、照樣跳過，仍是 log', async () => {
     for (const source of ['state', 'shadow']) {
       const file = join(scratch, `row-${source}.patch.yml`);
       await writeFile(file, JSON.stringify([{ id: 'history-source', config: { source } }]));
@@ -70,8 +73,7 @@ describe('預設與拒收', () => {
       await built.dispose();
       expect(built.historySource).toBe('log');
       expect(said).toHaveLength(1);
-      expect(said[0]).toContain('history-source` 這一列已移除');
-      expect(said[0]).toContain(REMOVED_GUIDE);
+      expect(said[0]).toBe(`patch：${REMOVED_NOTE}這一條跳過。`);
     }
   });
 

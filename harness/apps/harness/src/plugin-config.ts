@@ -331,7 +331,7 @@ const REMOVED_INVARIANT_IDS = [
 ] as const;
 
 /**
- * 出貨清單上拿掉的列：id → 講給操作的人聽的那一句（含升級指南的路徑）。兩個地方讀它，所以講法只有一份：
+ * 出貨清單上拿掉的列：id → 講給操作的人聽的那幾句（先講要改什麼，再講完整說明在哪個標籤的哪個檔）。兩個地方讀它，所以講法只有一份：
  *
  * - {@link applyEntryPatches}：patch 或變更紀錄指到這些 id 時，警告換成這一句，照樣跳過；
  * - `plugin-change.ts`：`plugin disable／enable／config-*` 指到這些 id 時回這一句，不寫紀錄、不報錯。
@@ -341,35 +341,40 @@ const REMOVED_INVARIANT_IDS = [
 export const REMOVED_ENTRY_IDS: ReadonlyMap<string, string> = new Map([
   [
     'plan-mode-model-call',
-    '`plan-mode-model-call` 這一列已移除，它做的事併進了 `plan-mode` 與 core（#2358），' +
-      '見 docs/upgrade-guide/v0.6.1/plan-mode-model-call/guide.md。',
+    '`plan-mode-model-call` 這一列已移除，它做的事併進了 `plan-mode` 與 core（#2358）。' +
+      '把 patch 檔裡指到它的條目刪掉；本來要關計劃模式的，改成關 `plan-mode`。' +
+      '完整說明在 `v0.7.0` 標籤的 docs/upgrade-guide/v0.6.1/plan-mode-model-call/guide.md。',
   ],
   [
     'quickjs',
-    '`quickjs` 這一列已移除，`run_javascript` 工具不再提供（#3736），' +
-      '見 docs/upgrade-guide/v0.6.3/quickjs-plugin-removed/guide.md。',
+    '`quickjs` 這一列已移除，`run_javascript` 工具不再提供（#3736）。' +
+      '把 patch 檔裡指到它的條目刪掉，`insert` 它的那一列也一樣。' +
+      '完整說明在 `v0.7.0` 標籤的 docs/upgrade-guide/v0.6.3/quickjs-plugin-removed/guide.md。',
   ],
   [
     'history-source',
-    '`history-source` 這一列已移除，模型歷史固定從會話日誌推（`log`），`state`、`shadow` 不再收，' +
-      '見 docs/upgrade-guide/v0.6.4/history-source-state-shadow-removed/guide.md。',
+    '`history-source` 這一列已移除，模型歷史固定從會話日誌推（`log`），`state`、`shadow` 不再收。' +
+      '把 patch 檔或自己那份 cordis.yml 裡 `id: history-source` 的條目整條刪掉。' +
+      '完整說明在 `v0.7.0` 標籤的 docs/upgrade-guide/v0.6.4/history-source-state-shadow-removed/guide.md。',
   ],
   ...REMOVED_INVARIANT_IDS.map((id): [string, string] => [
     id,
-    `\`${id}\` 這一列已移除，執行期不再做不變量檢查（#3537），` +
-      '見 docs/upgrade-guide/v0.6.3/invariant-companions-removed/guide.md。',
+    `\`${id}\` 這一列已移除，執行期不再做不變量檢查（#3537）。` +
+      '把 patch 檔裡指到它的條目刪掉。' +
+      '完整說明在 `v0.7.0` 標籤的 docs/upgrade-guide/v0.6.3/invariant-companions-removed/guide.md。',
   ]),
 ]);
 
 /**
- * 整個套件拿掉的模組名：載入器載不進來時，那一列掉了的訊息接上這一句，指到升級指南。
+ * 整個套件拿掉的模組名：載入器載不進來時，那一列掉了的訊息接上這幾句，講要改什麼與完整說明在哪。
  * 列 id 是使用者自己取的，所以認模組名。
  */
 const REMOVED_MODULES: ReadonlyMap<string, string> = new Map([
   [
     '@nexus/plugin-quickjs',
-    '`@nexus/plugin-quickjs` 已移除，`run_javascript` 工具不再提供（#3736），' +
-      '見 docs/upgrade-guide/v0.6.3/quickjs-plugin-removed/guide.md。',
+    '`@nexus/plugin-quickjs` 已移除，`run_javascript` 工具不再提供（#3736）。' +
+      '把 patch 檔裡 `name` 是它的 `insert` 列整列刪掉，指到那一列 id 的覆寫也一起刪。' +
+      '完整說明在 `v0.7.0` 標籤的 docs/upgrade-guide/v0.6.3/quickjs-plugin-removed/guide.md。',
   ],
 ]);
 

@@ -392,6 +392,37 @@ class BlastRadius(Base):
         self.assertReports(check(UPGRADED.replace(ROLLBACK_LINK, COMPARE), guide=True), '要連到〈升級與回滾〉')
 
 
+class GuideDirectoryRemovedAfterRelease(Base):
+    NEEDLE = '不相容變更要先寫升級指南'
+    FILES = {'docs/release-notes/v0.7.0.md': UPGRADED}
+
+    def test_released_version_may_lose_its_guide_directory(self) -> None:
+        files = {**self.FILES, 'docs/upgrade-guide/v0.7.0/item/guide.md': 'x'}
+        for tags in (TAGS | {'v0.7.0'}, set()):
+            with self.subTest(tags=tags):
+                self.assertEqual(run(files, None, tags), [])
+        self.assertEqual(run(self.FILES, None, TAGS | {'v0.7.0'}), [])
+
+    def test_unreleased_version_still_needs_it(self) -> None:
+        self.assertReports(run(self.FILES, None, TAGS), self.NEEDLE)
+        self.assertReports(run(self.FILES, 'v0.7.0', TAGS), self.NEEDLE)
+        self.assertReports(run(self.FILES, None, set()), self.NEEDLE)
+
+    def test_tags_decide_when_present(self) -> None:
+        files = {**self.FILES, 'docs/upgrade-guide/v0.7.0/item/guide.md': 'x'}
+        self.assertReports(run(files, None, TAGS), self.NEEDLE)
+
+    def test_without_tags_only_a_directory_not_older_than_this_version_counts(self) -> None:
+        for name, passes in (('v0.6.4', False), ('v0.7.0-rc.1', False), ('v0.7.0', True), ('v0.7.1', True), ('v0.10.0', True), ('notes', False)):
+            with self.subTest(name=name):
+                violations = run({**self.FILES, f'docs/upgrade-guide/{name}/item/guide.md': 'x'}, None, set())
+                self.assertEqual(not any(self.NEEDLE in v for v in violations), passes, violations)
+
+    def test_released_version_still_needs_the_links(self) -> None:
+        text = UPGRADED.replace(GUIDE_LINK, COMPARE)
+        self.assertReports(run({'docs/release-notes/v0.7.0.md': text}, None, TAGS | {'v0.7.0'}), '要連到升級指南')
+
+
 class PreviousTag(Base):
     def test_semver_order(self) -> None:
         tags = {'v0.6.9', 'v0.6.10', 'v0.6.10.1', 'v0.7.0-rc.2', 'v0.7.0-rc.10', 'v0.7.0', 'nightly'}

@@ -38,12 +38,12 @@ description: 舊的 cordis.patch.yml 第一次啟動時遷進變更紀錄。
 """
 
 
-def tree(files: dict[str, str]) -> list[str]:
+def tree(files: dict[str, str], tags: set[str] = TAGS) -> list[str]:
     """files 放在 docs/upgrade-guide 底下。"""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         write(root / 'docs/upgrade-guide', files)
-        return collect_violations(root, TAGS)
+        return collect_violations(root, tags)
 
 
 def guide(text: str) -> list[str]:
@@ -117,6 +117,26 @@ class Frontmatter(unittest.TestCase):
         for value in ('a:b 沒有空白的冒號', 'C# 前面沒有空白的井號', '-1 天', "'舊的: 新的'", '"說明 #不是註解"'):
             with self.subTest(value=value):
                 self.assertEqual(guide(GOOD.replace(line, f'description: {value}')), [])
+
+
+class OnlyLatest(unittest.TestCase):
+    def test_two_version_directories_fail_and_name_the_older_one(self) -> None:
+        violations = tree({'v0.6.4/item/guide.md': GOOD, 'v0.5.19/item/guide.md': GOOD}, {'v0.5.19', 'v0.6.4'})
+        self.assertEqual(
+            violations,
+            [
+                'docs/upgrade-guide 只留最新一版，現在有 v0.5.19、v0.6.4：在同一張 PR 刪掉較舊的 docs/upgrade-guide/v0.5.19/。'
+                '舊的指南到 Release 的 tag 裡看'
+            ],
+        )
+
+    def test_older_is_by_version_not_by_text(self) -> None:
+        violations = tree({'v0.6.9/item/guide.md': GOOD, 'v0.6.10/item/guide.md': GOOD}, {'v0.6.9', 'v0.6.10'})
+        self.assertEqual(len(violations), 1)
+        self.assertIn('刪掉較舊的 docs/upgrade-guide/v0.6.9/。', violations[0])
+
+    def test_one_version_with_several_guides_passes(self) -> None:
+        self.assertEqual(tree({'v0.5.19/one/guide.md': GOOD, 'v0.5.19/two/guide.md': GOOD}), [])
 
 
 class Sections(unittest.TestCase):

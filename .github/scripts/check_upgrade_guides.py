@@ -5,6 +5,7 @@
 - 目錄裡只准有 `v<semver>/<kebab-case>/guide.md`，其他檔一律報；
 - frontmatter 的鍵恰好是 `description` 與 `kind`，`kind` 是 `upgrade-guide`，`description` 是非空字串；
 - 深度 ≤ 2 的標題恰好是一個 `#` 標題，接著 `## 變更`、`## 遷移`，順序不能換；
+- 只留最新一版：版本目錄最多一個，舊的到 Release 的 tag 裡看；
 - 目錄不存在就沒有違規。
 
 另外多驗一條：版本目錄的 `v<版號>` 必須是已存在的 git tag。`<版號>` 是讀者正在跑的那一版、也就是上一個
@@ -32,6 +33,8 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+
+from check_release_notes import version_key
 
 ROOT = Path(__file__).resolve().parents[2]
 GUIDE_ROOT = 'docs/upgrade-guide'
@@ -206,6 +209,13 @@ def collect_violations(root: Path, tags: set[str]) -> list[str]:
                 '不是 package.json 的版號；CI 的 checkout 要帶 tags'
             )
     files = sorted(p.relative_to(directory).as_posix() for p in directory.rglob('*') if not p.is_dir())
+    versions = sorted({file.split('/')[0] for file in files if GUIDE_PATH.match(file)}, key=version_key)
+    if len(versions) > 1:
+        older = '、'.join(f'{GUIDE_ROOT}/{version}/' for version in versions[:-1])
+        violations.append(
+            f'{GUIDE_ROOT} 只留最新一版，現在有 {"、".join(versions)}：在同一張 PR 刪掉較舊的 {older}。'
+            '舊的指南到 Release 的 tag 裡看'
+        )
     for file in files:
         path = f'{GUIDE_ROOT}/{file}'
         if not GUIDE_PATH.match(file):
