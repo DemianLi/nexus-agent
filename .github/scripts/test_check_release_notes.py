@@ -53,12 +53,15 @@ class Files(Base):
         self.assertReports(run({}), '沒有 docs/release-notes/v0.7.0.md')
 
     def test_bad_version_argument(self) -> None:
-        for version in ('0.7.0', 'v0.7', 'v0.7.0/../x', ''):
+        for version in (
+            '0.7.0', 'v0.7', 'v0.7.0/../x', '', 'v00.7.0', 'v0.07.0', 'v0.7.00', 'v0x7.0', 'v0.7x0',
+            'v0.7.0-', 'v0.7.0-rc_1', 'v0.7.0-rc+1', 'v0.7.0-rc.', 'v0.7.0-rc..1',
+        ):
             with self.subTest(version=version):
                 self.assertReports(run({}, version), '版號格式不對')
 
     def test_other_files_in_directory(self) -> None:
-        for name in ('README.md', '0.7.0.md', 'v0.7.0', 'v0.7.0.txt', 'sub/v0.7.0.md'):
+        for name in ('README.md', '0.7.0.md', 'v0.7.0', 'v0.7.0.txt', 'v0.7.0.1.md', 'sub/v0.7.0.md'):
             with self.subTest(name=name):
                 violations = run({f'docs/release-notes/{name}': GOOD}, None)
                 self.assertEqual(len(violations), 1)
@@ -86,7 +89,7 @@ class Lines(Base):
         for line in (
             '## 其他', '# v0.7.0', '### 小節', '#### 小節', '##', '  ## 已知問題', '##已知問題', '> ## 引言', '- ## 清單',
             '1. ## 小節', '- 1. ## 小節', '10. 有序', '**粗體**開頭', '- 〈括號〉開頭', '- > ## 偷渡標題', '> 引言', '- > 引言', '- - 巢狀', '  - 巢狀', '    npm run x', '  接上一行',
-            '\t縮排', '\u3000全形空白', '-  兩個空白', '-     五個空白的程式碼', '-無空白', '* 星號項目', '+ 加號項目', '1. 有序', '2) 有序',
+            '\t縮排', '\u3000全形空白', '-  兩個空白', '-     五個空白的程式碼', '-無空白', '* 星號項目', '+ 加號項目', '1. 有序', '2) 有序', '1.\t有序',
             '-', '1.', '---', '===', '***', '* * *', '___', '~~~', '| 表 |', ':-|', '<!-- 註解 -->', '!圖', '_底線開頭',
         ):
             with self.subTest(line=line):
@@ -145,6 +148,11 @@ class Inline(Base):
             with self.subTest(content=content):
                 self.allowed(content)
 
+    def test_every_section_but_the_full_list_is_checked(self) -> None:
+        for text, guide in ((CHANGES, False), (KNOWN, False), (UPGRADE, True)):
+            with self.subTest(text=text):
+                self.assertReports(check(text.rstrip('\n') + '\n- <b>\n\n' + FULL, guide), "行內不收 '<'")
+
     def test_html_and_angle_autolink(self) -> None:
         for content, offending in (
             ('<h2>標題</h2>', '<'), ('一<BR>二', '<'), ('a > b', '>'), ('<!-- 藏 -->', '<'), ('見 <http://example.com/a>', '<'),
@@ -175,7 +183,8 @@ class Inline(Base):
 
     def test_other_link_forms(self) -> None:
         for content, offending in (
-            ('[](https://example.com)', '['), ('[ ](https://example.com)', '['), ('[  ](https://example.com)', '['), ('[a](https://)', '['), ('![圖](https://example.com)', '!['),
+            ('[](https://example.com)', '['), ('[ ](https://example.com)', '['), ('[  ](https://example.com)', '['), ('[a](https://)', '['),
+            ('[\u3000](https://example.com)', '['), ('[a[b](https://example.com)', '['), ('[a](https://example.com)[)', '['), ('![圖](https://example.com)', '!['),
             ('[a](http://example.com)', '['), ('[a](../operations.md)', '['), ('[a](<https://example.com>)', '['),
             ('[a]( https://example.com)', '['), ('[a](https://x.y "`") [b](../c.md) `d', '['), ('[a](https://example.com "標題")', '['),
             ('[a](https://example.com/`)', '['), ('[a](https://example.com/<)', '['), ('[a](https://example.com/>)', '['),
@@ -220,10 +229,15 @@ class Links(Base):
             'https://www.github.com/DemianLi/nexus-agent/blob/develop/a.md', 'https://github.com:443/DemianLi/nexus-agent/blob/develop/a.md',
             'https://raw.githubusercontent.com/DemianLi/nexus-agent/develop/a.md', f'{REPO}/blob/develop?plain=1',
             f'{REPO}/blob/v0.7.0-rc.1/docs/a.md', f'{REPO}/blob//develop/docs/a.md',
+            'https://github.com:80/DemianLi/nexus-agent/blob/develop/a.md',
+            f'{REPO}/blob/v0.7.0/a.md?next={REPO}/blob/develop/a.md',
         ):
             with self.subTest(url=url):
                 self.assertReports(check(f'## 已知問題\n\n- [a]({url})\n\n{FULL}'), '固定在 v0.7.0')
-        self.assertEqual(check(f'## 已知問題\n\n- [a]({REPO}/blob/v0.7.0/docs/a.md)\n\n{FULL}'), [])
+        pinned = f'[a]({REPO}/blob/v0.7.0/docs/a.md)'
+        self.assertEqual(check(f'## 已知問題\n\n- {pinned}\n\n{FULL}'), [])
+        second = f'{pinned} [b]({REPO}/blob/develop/docs/a.md)'
+        self.assertReports(check(f'## 已知問題\n\n- {second}\n\n{FULL}'), '固定在 v0.7.0')
 
 
 class Upgrade(Base):
@@ -251,6 +265,18 @@ class Upgrade(Base):
                 self.assertReports(check(text, guide=True), '要連到升級指南')
                 self.assertReports(check(text, guide=True), '要連到〈升級與回滾〉')
 
+    def test_guide_link_without_trailing_slash(self) -> None:
+        self.assertEqual(check(UPGRADE.replace(GUIDE_LINK, GUIDE_LINK.removesuffix('/')) + GOOD, guide=True), [])
+
+    def test_links_must_be_exactly_those_pages(self) -> None:
+        for url in (f'{GUIDE_LINK}item/guide.md', f'{GUIDE_LINK.removesuffix("/")}0'):
+            with self.subTest(url=url):
+                self.assertReports(check(UPGRADE.replace(GUIDE_LINK, url) + GOOD, guide=True), '要連到升級指南')
+        page = ROLLBACK_LINK.partition('#')[0]
+        for url in (page, f'{page}#別段', f'{ROLLBACK_LINK}x'):
+            with self.subTest(url=url):
+                self.assertReports(check(UPGRADE.replace(ROLLBACK_LINK, url) + GOOD, guide=True), '要連到〈升級與回滾〉')
+
     def test_both_links_required(self) -> None:
         self.assertReports(check(UPGRADE.replace(GUIDE_LINK, COMPARE) + GOOD, guide=True), '要連到升級指南')
         self.assertReports(check(UPGRADE.replace(ROLLBACK_LINK, COMPARE) + GOOD, guide=True), '要連到〈升級與回滾〉')
@@ -258,7 +284,7 @@ class Upgrade(Base):
 
 class PreviousTag(Base):
     def test_semver_order(self) -> None:
-        tags = {'v0.6.9', 'v0.6.10', 'v0.7.0-rc.2', 'v0.7.0-rc.10', 'v0.7.0', 'nightly'}
+        tags = {'v0.6.9', 'v0.6.10', 'v0.6.10.1', 'v0.7.0-rc.2', 'v0.7.0-rc.10', 'v0.7.0', 'nightly'}
         for version, expected in (
             ('v0.7.0-rc.1', 'v0.6.10'),
             ('v0.7.0-rc.3', 'v0.7.0-rc.2'),
@@ -286,9 +312,14 @@ class PreviousTag(Base):
         files = {'docs/release-notes/v0.7.0.md': GOOD}
         self.assertEqual(run(files, None, set()), [])
         self.assertReports(run({**files, **GUIDE}, None, set()), '要寫「## 升級前必讀」')
-        for text in (CHANGES, f'## 完整清單\n\n{REPO}/compare/v0.8.0...v0.7.0\n'):
-            with self.subTest(text=text):
+        for pair in (
+            'v0.8.0...v0.7.0', 'v0.7.0...v0.7.0', 'v0.06.5...v0.7.0', 'v0.6.5...v0.7.0-rc.1', 'v0.6.5...v0.7.0.1',
+            'v0.6.5...v0.7.0x',
+        ):
+            with self.subTest(pair=pair):
+                text = f'## 完整清單\n\n{REPO}/compare/{pair}\n'
                 self.assertReports(run({'docs/release-notes/v0.7.0.md': text}, None, set()), '要有')
+        self.assertReports(run({'docs/release-notes/v0.7.0.md': CHANGES}, None, set()), '要有')
 
 
 class Repo(unittest.TestCase):
