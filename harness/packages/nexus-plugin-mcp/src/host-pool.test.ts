@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_REBIND_WAIT_MS, HostMcpClient, Reassembly } from './host-pool.js';
 import type { HostCallOptionsLike, HostCaller } from './host-pool.js';
-import { isRequestTimeout, probeLiveness } from '@nexus/mcp-pool';
+import { isRequestTimeout, NO_REDACTION, probeLiveness } from '@nexus/mcp-pool';
+import { toolCallOf } from '@nexus/mcp-pool/src/tool-call.js';
+import { HumanInputUnavailable } from '@nexus/tools';
+import type { ToolExec } from '@nexus/tools';
 import { isConnectionLost } from './index.js';
 
 /** 照 `docs/host-mcp.md` 切塊：字串塊加摘要。 */
@@ -629,5 +632,43 @@ describe('協定世代', () => {
     expect(
       (await HostMcpClient.open(host.caller, { server, elicitation: false })).getProtocolEra(),
     ).toBe('legacy');
+  });
+});
+
+describe('宿主路徑上一直反問', () => {
+  it('問滿 10 輪後停下：宿主收到 11 次 tools/call，之後沒有更多', async () => {
+    const asking = {
+      resultType: 'input_required',
+      inputRequests: {
+        auth: {
+          method: 'elicitation/create',
+          params: { mode: 'url', message: '請授權', url: 'https://example.test/a' },
+        },
+      },
+    };
+    let asked = 0;
+    const host = fakeHost({
+      // 50 次之後給結果：上限失效時這條是紅的，不會停不下來。
+      onCall: (call) => answer(call, (asked += 1) > 50 ? { content: [] } : asking),
+    });
+    const client = await HostMcpClient.open(host.caller, { server, elicitation: true });
+    const call = toolCallOf(
+      client as never,
+      'demo',
+      { name: 'probe', inputSchema: { type: 'object' } },
+      { elicitation: true, timeoutMs: 1000, redactor: NO_REDACTION },
+    );
+    const exec = {
+      callId: 'call_1',
+      interrupt: () => Promise.reject(new HumanInputUnavailable()),
+    } as unknown as ToolExec;
+    await expect(call({}, exec)).rejects.toMatchObject({
+      name: 'McpToolError',
+      message: expect.stringMatching(/"probe" on server "demo".*after 10 rounds/u) as string,
+    });
+    const sent = (): number => host.calls.filter((item) => item.method === 'call').length;
+    expect(sent()).toBe(11);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(sent()).toBe(11);
   });
 });

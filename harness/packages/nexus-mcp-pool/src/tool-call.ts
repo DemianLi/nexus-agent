@@ -224,7 +224,16 @@ interface ElicitationContext {
   readonly passthrough: WeakSet<object>;
 }
 
-/** 一輪一輪送，server 要問就經 `exec.interrupt` 問人，拿到回答再送下一輪。 */
+/**
+ * 一顆呼叫最多回答幾輪反問。取 10：MCP SDK client 自動回答模式的預設值（`inputRequired.maxRounds`），容得下多步表單。
+ * 限輪數不限總時間：人在回答的時間不該算進去。
+ */
+const MAX_ELICITATION_ROUNDS = 10;
+
+/**
+ * 一輪一輪送，server 要問就經 `exec.interrupt` 問人，拿到回答再送下一輪。回答滿 {@link MAX_ELICITATION_ROUNDS} 輪 server 還在問
+ * 就拋 `McpToolError`。輪數只在這次執行裡數：`langgraph` 恢復時從第一輪重送，重數一遍得到同一個數。
+ */
 async function callWithElicitation(
   round: (params: RoundParams) => Promise<CallToolResult>,
   params: RoundParams,
@@ -233,7 +242,12 @@ async function callWithElicitation(
   const { signal } = context.exec;
   signal?.throwIfAborted();
   let result = await round(params);
-  while (isInputRequiredResult(result)) {
+  for (let answered = 0; isInputRequiredResult(result); answered += 1) {
+    if (answered === MAX_ELICITATION_ROUNDS) {
+      throw new McpToolError(
+        `MCP tool "${context.toolName}" on server "${context.serverName}" still asked for input after ${MAX_ELICITATION_ROUNDS} rounds; giving up`,
+      );
+    }
     const pending = result as unknown as { inputRequests?: unknown; requestState?: unknown };
     const requests = answerableRequests(pending.inputRequests ?? {}, context);
     const responses = await answerFor(

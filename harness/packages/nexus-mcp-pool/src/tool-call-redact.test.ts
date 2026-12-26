@@ -224,3 +224,38 @@ describe('toolCallOf：呼叫的身分', () => {
     expect(seen[1]).not.toHaveProperty('callId');
   });
 });
+
+describe('反問超過輪數上限的錯誤', () => {
+  it('工具名帶著憑證值：遮掉', async () => {
+    const asking = {
+      resultType: 'input_required',
+      inputRequests: {
+        auth: {
+          method: 'elicitation/create',
+          params: { mode: 'url', message: '請授權', url: 'https://example.test/a' },
+        },
+      },
+    };
+    let sent = 0;
+    const client = {
+      getProtocolEra: () => 'modern',
+      // 50 次之後給結果：上限失效時這條是紅的，不會停不下來。
+      callTool: () => Promise.resolve((sent += 1) > 50 ? { content: [] } : asking),
+    } as unknown as Client;
+    const call = toolCallOf(
+      client,
+      'srv',
+      { ...descriptor, name: `probe-${SECRET}` },
+      { ...options(), elicitation: true },
+    );
+    const thrown = (await caught(
+      call({}, {
+        ...exec,
+        interrupt: () => Promise.resolve({ responses: { auth: { action: 'decline' } } }),
+      } as ToolExec),
+    )) as Error;
+    expect(thrown.name).toBe('McpToolError');
+    expect(thrown.message).toContain('[redacted]');
+    expectNoSecret(thrown.message);
+  });
+});
