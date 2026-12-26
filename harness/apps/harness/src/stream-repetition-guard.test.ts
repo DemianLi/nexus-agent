@@ -239,14 +239,16 @@ describe('判準', () => {
     ['5000 個空白', ' '.repeat(5000)],
     ['5000 個 emoji', '😀'.repeat(5000)],
   ])('放行：%s', async (_label, content) => {
-    body = reply(stream(chunk({ content })));
+    const sse = stream(chunk({ content }));
+    body = reply(sse);
     const { error, text } = await once();
     expect(error).toBeUndefined();
     expect(text).toBe(content);
+    await expectUnchanged(sse);
   });
 
   it('放行：工具呼叫參數裡 5000 個 A', async () => {
-    body = reply(
+    const sse =
       chunk({
         role: 'assistant',
         tool_calls: [
@@ -258,10 +260,16 @@ describe('判準', () => {
           },
         ],
       }) +
-        chunk({}, 'tool_calls') +
-        DONE,
-    );
+      chunk({}, 'tool_calls') +
+      DONE;
+    body = reply(sse);
     expect((await once()).error).toBeUndefined();
+    await expectUnchanged(sse);
+  });
+
+  it('reasoning_content 是空字串時改讀 reasoning', async () => {
+    const fired = await guard(chunk({ reasoning_content: '', reasoning: '具' }).repeat(256), 7);
+    expect((fired.error as Error | undefined)?.name).toBe('StreamRepetitionError');
   });
 
   it('型錄條目關掉完成檢查（supportsFinishReason: false）照樣中斷', async () => {
@@ -355,7 +363,54 @@ async function guard(
   return { got: Buffer.concat(got), error, cancelled, sent: bytes };
 }
 
+/** 沒觸發時守衛交出來的位元組跟上游的一模一樣。 */
+async function expectUnchanged(text: string): Promise<void> {
+  const passed = await guard(text, 1_000_000);
+  expect(passed.error).toBeUndefined();
+  expect(passed.got.equals(Buffer.from(passed.sent))).toBe(true);
+}
+
+/** 只數被讀與被取消的上游，包上守衛。 */
+async function watched() {
+  const upstreamCalls = { pulls: 0, cancels: 0 };
+  const source = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        upstreamCalls.pulls += 1;
+        controller.enqueue(Buffer.from(each('好')));
+      },
+      cancel() {
+        upstreamCalls.cancels += 1;
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  const response = await withStreamRepetitionGuard(() =>
+    Promise.resolve(new Response(source, { headers: { 'content-type': 'text/event-stream' } })),
+  )('http://fake');
+  return { response, upstreamCalls };
+}
+
 describe('位元組層', () => {
+  it('沒有人讀就不向上游預讀', async () => {
+    const { upstreamCalls } = await watched();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(upstreamCalls.pulls).toBe(0);
+  });
+
+  it('下游取消會往上游傳', async () => {
+    const { response, upstreamCalls } = await watched();
+    await response.body!.cancel();
+    expect(upstreamCalls.cancels).toBe(1);
+  });
+
+  it.each([
+    ['解不開的 JSON', 'data: {"delta" oops\n\n'],
+    ['delta 是 null', 'data: {"choices":[{"delta":null}]}\n\n'],
+  ])('%s：守衛不吭聲、位元組原樣', async (_label, event) => {
+    await expectUnchanged(event + each('好'));
+  });
+
   it.each([1, 2, 3, 7, 1_000_000])('每次 %i 個位元組：255 放行且位元組不變', async (size) => {
     const passed = await guard(stream(each(`${'具'.repeat(255)}。${'具'.repeat(255)}`)), size);
     expect(passed.error).toBeUndefined();
