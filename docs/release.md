@@ -53,11 +53,7 @@
 
 - 還有開著的 `release-blocker` 卡就先解掉。
 - 這些只是建議，發版要 operator 說。
-- **急修**：已發出的版本要修，但 `develop` 已經有不相容變更時，不把 `develop` 合進 `main`，改走下面三步。**這條路還沒走過，第一次用之前先演練。**
-  1. 從 `main` 開分支做修正，PR 直接進 `main`。內文照 [`contributing.md`](contributing.md)〈PR 內文〉的 develop → main 兩段。
-  2. 照上面〈發版〉發一版 patch，版號 commit 放在同一條分支或另一張進 `main` 的 PR，不經 `develop`。
-  3. 把同一個修正另開一張 PR 合回 `develop`，同時帶上新的版號。`develop` 上寫給下一版的 `docs/upgrade-guide/v<急修前的 tag>/`
-     底下還沒發出的指南，搬到 `docs/upgrade-guide/v<急修版號>/`。不搬，下一版判級別與連升級指南時看不到它們。
+- 急修：照常進 `develop`，再 `develop → main` 立刻發版，版號照上面的表判（`develop` 已有升級指南就是 minor）。只發修正、不帶其他變更，現在做不到（[#4531](https://github.com/DemianLi/nexus-agent/issues/4531)）。
 
 不維護手寫的 CHANGELOG。release notes 由 `--generate-notes` 依 PR 標題自動生成，而 PR 標題規範已經
 強制每個變更都有一句可讀的中文描述 —— 那就是 changelog 的原料。

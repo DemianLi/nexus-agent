@@ -8,8 +8,6 @@ PR 標題與內文、分支、技術實現標準、ADR 與註解的規則。程�
 feature/*  --squash-->  develop  --merge commit-->  main  --workflow_dispatch-->  Release
 ```
 
-例外是急修：從 `main` 開分支、PR 直接進 `main`，再把同一個修正合回 `develop`，見 [release.md〈版號規則〉](release.md#版號規則)的「急修」。
-
 兩條分支都只走 PR、`gate` 綠才能合，禁止 force push 與刪除，無人可繞過；兩條都不要求 strict（`develop` 要不要同步由 `merge_check.py` 判）。規則快照見 [`.github/rulesets/README.md`](../.github/rulesets/README.md)。分支命名 `<type>/<kebab-case>`，type 同下面的標題。
 
 feature PR 合進 `develop` 可以走排隊合併：掛 `queue` 標籤後跑 `gh workflow run queue.yml`（`pr` 留空、不帶 `--ref`），只掛標籤不會觸發。它在合併前先在 PR 的分支上跑一次完整一輪（[`post-merge.yml`](../.github/workflows/post-merge.yml)，約 30 分鐘），綠了才合，一次只處理一張。完整一輪跑的期間 `develop` 前進了（例如有人手動合了別的 PR），它會取消那一輪、拿掉標籤並退回 PR，不自己同步也不重跑：在本機同步、push 之後再排一次。核對哪些事、什麼時候退回見 [`queue_merge.py`](../.github/scripts/queue_merge.py)。
