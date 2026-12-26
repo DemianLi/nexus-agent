@@ -435,7 +435,8 @@ function inTree(tree: string, scratch: string, script: string, args: readonly st
   try {
     run(join(harness, 'node_modules/.bin/tsc'), ['--noEmit', '-p', harness], {
       cwd: harness,
-      env: runEnv(scratch),
+      // 整個 harness 的型別檢查超過 Node 在小機器上的預設堆上限。
+      env: { ...runEnv(scratch), NODE_OPTIONS: '--max-old-space-size=8192' },
     });
     return run(join(harness, 'node_modules/.bin/tsx'), [target, ...args], {
       cwd: FIXTURE_CWD,
