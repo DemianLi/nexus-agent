@@ -33,8 +33,8 @@ pub fn reported(count: u32) -> bool {
 /// 宿主帶 `--mcp-composition-only` 時只收組合行程的服務（#2699）：其他角色叫它的方法（[`FRONT_ONLY`] 的除外），回 `denied`、回報監督行程寫稽核，連線不斷。
 pub const COMPOSITION_ONLY: &[&str] = &["mcp/client"];
 
-/// 只收前台的方法：管理整台主機共用的 MCP 連線，帶不帶 `--mcp-composition-only` 都一樣。其他角色叫它回 `denied`，同 [`COMPOSITION_ONLY`] 的拒絕路徑。
-pub const FRONT_ONLY: &[(&str, &str)] = &[("mcp/client", "control")];
+/// 只收前台的方法：管理整台主機共用的 MCP 連線（`control`）與起動時的試連（`probe`），帶不帶 `--mcp-composition-only` 都一樣。其他角色叫它回 `denied`，同 [`COMPOSITION_ONLY`] 的拒絕路徑。
+pub const FRONT_ONLY: &[(&str, &str)] = &[("mcp/client", "control"), ("mcp/client", "probe")];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {

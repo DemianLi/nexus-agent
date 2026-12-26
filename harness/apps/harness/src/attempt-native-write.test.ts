@@ -95,6 +95,30 @@ describe('native 下作廢的半段記在那次呼叫的起訖之內', () => {
     expect(discards).toHaveLength(2);
   }, 30_000);
 
+  // 哪一種延遲都不能讓失敗的呼叫變成沒有半段：逾時不跟劇本比快，`cut` 讀到自己那一段才斷。
+  it.each([
+    ['回應晚到', 'responseDelayMs', 600],
+    ['首事件後停頓', 'firstEventGapMs', 600],
+    ['客戶端晚讀', 'clientReadDelayMs', 300],
+  ] as const)(
+    '%s：兩次失敗的呼叫仍各有一顆帶「甲乙」的 attempt',
+    async (_name, key, ms) => {
+      const startedAt = performance.now();
+      const run = await runRetryTurn(['mid503', 'cut'], {
+        loop: 'native',
+        timing: { [key]: ms },
+      });
+      // 延遲真的套上了：三次請求各吃一份（留一成給計時器誤差）。
+      expect(performance.now() - startedAt).toBeGreaterThan(3 * ms * 0.9);
+      expect(run.hits).toBe(3);
+      const messages = attemptsOf(run.events).map((a) =>
+        JSON.stringify((a.data as { message: unknown }).message),
+      );
+      expect(messages).toEqual([expect.stringContaining('甲乙'), expect.stringContaining('甲乙')]);
+    },
+    30_000,
+  );
+
   it.each(acts)(
     '%s：內容與 langgraph 下 pump 對同一份串流寫的逐格相同',
     async (act) => {

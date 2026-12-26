@@ -110,7 +110,7 @@ describe('回答裡的圖', () => {
     await expect.poll(() => page.getByTestId('figure').count(), { timeout: 30_000 }).toBe(2);
   });
 
-  test('選單四項：下載 SVG、PNG、JPG 的檔案打得開；複製在非安全來源講原因', async () => {
+  test('選單四項：下載 SVG、PNG、JPG 的檔案打得開；點得到「複製為圖片」', async () => {
     const page = await open();
     const figure = page.getByTestId('figure').first();
     await figure.waitFor({ timeout: 30_000 });

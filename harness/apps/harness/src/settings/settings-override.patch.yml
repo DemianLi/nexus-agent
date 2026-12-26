@@ -8,10 +8,10 @@
 # **`config` 是整份替換，不是逐格合併**，所以 `thread-title` 這一列沒有重述 `maxWords`：
 # 它回到 schema 的預設值。那正是這裡要的——順帶證明沒重述的那一格不會變成 `undefined`。
 #
-# **`session-persistence` 的 3000 非得遠大於 10 不可，而且要遠大於測試的等待時間。** 它的
+# **`session-persistence` 的 10000 非得遠大於 10 不可，而且要遠大於「一輪加第一次寫檔」。** 它的
 # schema 預設、出貨那一列的值、以及協調器自己的退路是同一個 10，三個來源重合，所以拿 10 去
-# 驗量不出東西。3000 讓兩臂分得開：兩臂都在一輪結束後約 300 毫秒讀，預設那臂那時早已落盤
-# （50 毫秒內，實測），這一臂還是空的。讀它的是 `startup.test.ts` 那條兩臂測試。
+# 驗量不出東西。`startup.test.ts` 的兩臂測試拿這個值當界線：預設那臂要早於它落盤，這一臂要等滿它。
+# 磁碟忙的時候第一次寫檔要好幾百毫秒到幾秒，界線太小預設那臂會超過。
 #
 # **`tool-text` 的 300 非得遠小於 50000 不可。** 同樣的三源重合（出貨那一列、schema 預設、以及
 # `ThreadPump` 與 `historyPage` 各自的 `?? parse({})` 退路），拿 50000 去驗量不出東西。300 小到
@@ -32,7 +32,7 @@
     limit: 40
 - id: session-persistence
   config:
-    windowMs: 3000
+    windowMs: 10000
 - id: tool-text
   config:
     maxBytes: 300
