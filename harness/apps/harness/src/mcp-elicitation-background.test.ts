@@ -119,10 +119,18 @@ it('背景子代理的工具被反問：系統回絕、工具照常回傳、子�
       true,
     );
     // 子代理做完，主對話被叫醒（背景子代理沒有因此卡在中斷上）。
+    const rootLog = (): readonly SessionEvent[] =>
+      sessions?.list().find((e) => e.address.kind === 'root')?.log.events ?? [];
     await poll(() =>
-      (sessions?.list().find((e) => e.address.kind === 'root')?.log.events ?? []).some(
+      rootLog().some(
         (event) => event.type === 'turn/start' && event.data.kind === 'subagent-settled',
       ),
+    );
+    // 被叫醒的那一輪收完才關線。
+    await poll(
+      () =>
+        rootLog().filter((event) => event.type === 'turn/start').length ===
+        rootLog().filter((event) => event.type === 'turn/end').length,
     );
   } finally {
     await handler.close();
