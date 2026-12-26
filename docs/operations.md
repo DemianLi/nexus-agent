@@ -2293,6 +2293,7 @@ Node 要 22.19 以上的 22.x，或 24 以上（23 已 EOL，不支援），以 
 原因是產物裡的 sharp 只帶 linux-x64 glibc 版，它用的 libvips 要求 glibc 2.28 以上（[#2033](https://github.com/DemianLi/nexus-agent/issues/2033)）；Node 官方的 linux-x64 二進位本身也要 glibc 2.28。Alpine 這類用 musl 的發行版不支援。
 下面的範本沒寫 `--process-model`，走出貨的 `per-thread` 加組合模式：tar.gz 帶監督行程、宿主與組合行程（`native/`），不必寫 `supervisorBinary`。
 要留在 `single`，就在 `ExecStart` 的 `serve.js` 後面加 `--process-model single`。
+主機是 cgroup v1 的（`stat -fc %T /sys/fs/cgroup` 印的不是 `cgroup2fs`），要另外在 `thread-capacity` 設 `maxProcesses`：這種主機算對話名額時看不到 `MemoryMax`，開多了會被核心殺掉（[#4537](https://github.com/DemianLi/nexus-agent/issues/4537)，名額怎麼算見〈行程模型〉）。
 
 ```bash
 sudo useradd --system --home-dir /var/lib/nexus-agent --shell /usr/sbin/nologin nexus-agent
@@ -2505,7 +2506,7 @@ sudo systemctl stop nexus-agent; systemctl status nexus-agent    # inactive (dea
 
 ```dockerfile
 FROM node:22-bookworm-slim
-ARG NEXUS_VERSION=0.6.5
+ARG NEXUS_VERSION=0.7.0
 RUN useradd --system --uid 10001 --home-dir /var/lib/nexus-agent --shell /usr/sbin/nologin nexus-agent \
  && install -d -m 0700 -o nexus-agent -g nexus-agent /var/lib/nexus-agent \
  && install -d -m 0755 -o nexus-agent -g nexus-agent /srv/nexus-agent/workspace \
@@ -2522,10 +2523,10 @@ ENTRYPOINT ["node", "--max-old-space-size=2867", "/opt/nexus-agent/current/lib/s
 CMD ["--workspace", "/srv/nexus-agent/workspace", "--port", "8787"]
 ```
 
-下面以 0.6.5 為例，`NEXUS_VERSION` 換成你要裝的版本：
+下面以 0.7.0 為例，`NEXUS_VERSION` 換成你要裝的版本：
 
 ```bash
-docker build --platform linux/amd64 --build-arg NEXUS_VERSION=0.6.5 -t nexus-agent:0.6.5 .
+docker build --platform linux/amd64 --build-arg NEXUS_VERSION=0.7.0 -t nexus-agent:0.7.0 .
 ```
 
 - `ADD` 會自己解開 tar.gz。
@@ -2541,7 +2542,7 @@ docker build --platform linux/amd64 --build-arg NEXUS_VERSION=0.6.5 -t nexus-age
 建好映像、還沒部署之前，在要部署的那台主機上跑：
 
 ```bash
-docker run --rm --init --entrypoint node nexus-agent:0.6.5 /opt/nexus-agent/current/lib/docker-check.js
+docker run --rm --init --entrypoint node nexus-agent:0.7.0 /opt/nexus-agent/current/lib/docker-check.js
 ```
 
 - Linux、Mac、Windows 都是這一行，主機只要有 docker。
@@ -2592,7 +2593,7 @@ docker run -d --name nexus-agent --init --stop-timeout 45 --restart on-failure \
   -v nexus-home:/var/lib/nexus-agent \
   -v nexus-workspace:/srv/nexus-agent/workspace \
   -v /etc/nexus-agent/tls:/etc/nexus-agent/tls:ro \
-  nexus-agent:0.6.5 \
+  nexus-agent:0.7.0 \
   --workspace /srv/nexus-agent/workspace --port 8787 \
   --host 172.30.65.10 \
   --tls-cert /etc/nexus-agent/tls/cert.pem --tls-key /etc/nexus-agent/tls/key.pem \
