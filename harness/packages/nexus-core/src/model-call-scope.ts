@@ -36,8 +36,8 @@
  * （{@link ./request-snapshot.ts}）。所以起訖紀錄器一進來只開範圍（{@link openModelCall}），`model/start` 由下面三者中最先到的寫：
  *
  * 1. 請求快照的 callback：寫完快照接著寫，同一段同步程式裡、中間沒有 `await`，然後才排空、送出；
- * 2. 範圍內第一個要識別的寫入點（{@link currentModelCall}，今天只有用量記錄器）：回覆沒經過請求快照的 callback 就回來時
- *    （內層沒叫到模型、直接回了一則帶用量的回覆）；
+ * 2. 範圍內第一個要識別的寫入點（{@link currentModelCall}，給用量記錄器；或 {@link beginFirstToken} 交出的函式收到第一段字）：
+ *    請求快照的 callback 沒先寫的時候（例如內層沒叫到模型、直接回了一則帶用量的回覆）；
  * 3. 起訖紀錄器自己，`handler` 回來或拋出時還沒寫的話。
  *
  * 寫的那一刻（{@link ModelCallHandle.ensureStarted}）一次補齊範圍進來時沒辦法給的三樣：範圍裡的識別、這份日誌「最近開的那一次」、
@@ -289,11 +289,11 @@ export function beginPartialReply(): ((event: unknown) => void) | undefined {
  *
  * @returns 餵片段的函式；不在起訖紀錄器的範圍裡（標題、摘要器產摘要、測試直接叫）是 `undefined`。
  */
-export function beginFirstToken(): ((fragment: unknown) => void) | undefined {
+export function beginFirstToken(): ((fragment: string) => void) | undefined {
   const scope = frames.getStore()?.scope;
   if (scope === undefined) return undefined;
   return (fragment) => {
-    if (scope.firstTokenNoted || typeof fragment !== 'string' || fragment === '') return;
+    if (scope.firstTokenNoted || fragment === '') return;
     const modelCall = ensureStarted(scope);
     scope.log.append('model/first-token', { modelCall }, { ignorable: true });
     scope.firstTokenNoted = true;

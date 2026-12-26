@@ -156,6 +156,14 @@ describe('形狀不對的 data 不拋（讀盤只驗過信封）', () => {
     expect(rules(id, id)).toEqual(['tool-result-without-call']);
   });
 
+  it('首字指到不存在的 model/start 報 model-call-unknown，指到開著的那次沒有違規', () => {
+    const first = (modelCall: number) => ({ type: 'model/first-token', data: { modelCall } });
+    expect(violationsOf([turnStart, modelStart, first(9)]).map((v) => v.rule)).toEqual([
+      'model-call-unknown',
+    ]);
+    expect(violationsOf([turnStart, modelStart, first(1)])).toEqual([]);
+  });
+
   it('modelCall 不是數字報 model-call-unknown', () => {
     expect(
       violationsOf([modelStart, { type: 'model/usage', data: { modelCall: '0' } }]).map(

@@ -511,7 +511,7 @@ export class BaseChatOpenAI
 
   async *#feeding(
     feed: ((event: unknown) => void) | undefined,
-    noteFirstToken: ((fragment: unknown) => void) | undefined,
+    noteFirstToken: ((fragment: string) => void) | undefined,
     messages: BaseMessage[],
     options: CallOptions,
   ): AsyncGenerator<ChatModelStreamEvent> {

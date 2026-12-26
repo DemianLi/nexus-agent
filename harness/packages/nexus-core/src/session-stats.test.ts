@@ -299,6 +299,41 @@ describe('首字延遲與解碼', () => {
     });
   });
 
+  it('時鐘往回調，首字比 model/start 早：TTFT 記 0，整顆統計還在', () => {
+    expect(deriveSessionStats([start(100, 1), first(90, 1), end(120)])).toStrictEqual({
+      turns: 1,
+      steps: 1,
+      llmMs: 20,
+      toolMs: 0,
+      ttftMs: 0,
+      ttftSteps: 1,
+    });
+  });
+
+  it('時鐘往回調，model/end 比首字早：解碼記 0，整顆統計還在', () => {
+    expect(
+      deriveSessionStats([start(100, 1), first(150, 1), usage(150, 1, 3), end(140)]),
+    ).toStrictEqual({
+      turns: 1,
+      steps: 1,
+      llmMs: 40,
+      toolMs: 0,
+      ttftMs: 50,
+      ttftSteps: 1,
+      decodeMs: 0,
+      decodeTokens: 3,
+    });
+  });
+
+  it('時鐘往回調，model/end 比 model/start 早：模型耗時記 0', () => {
+    expect(deriveSessionStats([start(100, 1), end(90)])).toStrictEqual({
+      turns: 1,
+      steps: 1,
+      llmMs: 0,
+      toolMs: 0,
+    });
+  });
+
   it('崩潰前開著的呼叫，首字不帶進重啟之後', () => {
     expect(
       deriveSessionStats([start(0, 1), first(4, 1), ev('session/end-seed', 5), end(10)]),

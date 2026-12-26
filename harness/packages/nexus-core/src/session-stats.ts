@@ -15,8 +15,8 @@
  *   模型請求——所以 `steps` 照 dsh 的意思數；`llmMs` 也同義：dsh 量 `step/start` →
  *   `assistant/message`，一樣是請求開始到回應組好。**脈絡溢出的那一輪例外**：摘要器重叫一次
  *   模型，算兩步（`model-calls.ts` 的偏離那一節）。
- * - **失敗與中止的呼叫也計時。** dsh 被取消的步不計時（沒有組好的訊息），我們的 `model/end`
- *   不帶結果，分不出來，所以那段牆鐘照算進 `llmMs`。步數兩邊一樣都算。
+ * - **失敗與中止的呼叫也計時。** dsh 被取消的步不計時（沒有組好的訊息）；我們的 `llmMs` 不看
+ *   `model/end` 的 `outcome`，那段牆鐘照算。步數兩邊一樣都算。
  * - **首字延遲與解碼（`ttftMs`／`ttftSteps`、`decodeMs`／`decodeTokens`）叫法同上面那個單元。** 首字時刻是
  *   `model/first-token`。一次呼叫在它的 `model/end` 才進帳：有首字就算 TTFT（首字減 `model/start`）；解碼（`model/end` 減首字）
  *   另外要有用量、而且正常回來（`model/end` 沒有 `outcome`）。一次都沒有的日誌，這幾格**缺席**，不是 0：0 會被讀成
