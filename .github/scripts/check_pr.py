@@ -306,7 +306,6 @@ def main(argv: list[str] | None = None) -> int:
         actor = os.environ.get('ACTOR', '')
     else:
         title, body, base, actor = args.title, Path(args.body_file).read_text(encoding='utf-8'), args.base or 'develop', ''
-    body = body.replace('\r\n', '\n')
 
     if actor in BOT_ACTORS:
         print(f'PR 由 {actor} 開啟，略過標題與內文格式檢查。')
