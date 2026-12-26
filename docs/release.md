@@ -143,8 +143,8 @@ PR 標題只說做了什麼，不說營運者要改哪個設定。所以**外部
 - **gate**：`.github/scripts/check_upgrade_guides.py`，跑在 `ci.yml` 的 `plan`（`.github/actions/plan-checks`，純文件 PR 也跑），檢查路徑形狀、
   版本目錄是已存在的 tag、frontmatter 與段落。tag 只驗存在，不驗是不是最近一個：發版之後還寫進
   舊目錄的，gate 擋不住，要靠審查。指南裡的相對連結由 `.github/scripts/check_md_links.py` 驗（同樣跑在 `plan-checks`，
-  掃 `README.md`、`GLOSSARY-MAP.md`、`docs/**`、`.github/**`、`harness/packages/*` 三層、
-  `apps/*` 兩層與兩份本地寫的 vendor README，目標檔要存在、`#片段` 要對到標題）。指到不進版控的 `references/` 的連結不查。
+  掃進版控的每一份 `.md`，
+  扣掉 [`layout.json`](layout.json) 標成夾具、授權、第三方的；目標檔要存在、`#片段` 要對到標題）。指到不進版控的 `references/` 的連結照查，CI 上沒有那份目錄，所以會紅。
 
 有 `docs/upgrade-guide/v<上一個 tag>/` 時，下一版的說明要在 `## Blast Radius` 連到它（見上面〈發版說明〉）。升級前要備份什麼、怎麼確認、出事怎麼
 退回去，見 [`docs/operations.md`](operations.md)〈升級與回滾〉。

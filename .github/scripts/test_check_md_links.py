@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import os
-import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-from check_md_links import GROUPS, PATTERNS, collect, empty_groups, github_slug, main
+from check_md_links import collect, github_slug, main
 from testsupport import write
 
 OPS = """# 操作
@@ -39,155 +40,92 @@ OPS = """# 操作
 BAD = '見 [沒有](nope.md)。\n'
 
 
-def scan(files: dict[str, str], links: dict[str, str] | None = None) -> tuple[list[str], int, list[str]]:
+def layout(places: dict[str, str]) -> str:
+    rows = [{'pattern': pattern, 'kind': kind, 'holds': '測試'} for pattern, kind in places.items()]
+    return json.dumps({'places': rows, 'known': {}}, ensure_ascii=False)
+
+
+PLACES = {'third/*/*.md': '第三方', 'data/fixtures/**': '夾具', 'licenses/*.md': '授權'}
+
+
+def build(test: unittest.TestCase, files: dict[str, str], links: dict[str, str] | None = None) -> Path:
     """files 相對於 repo 根；links 是「符號連結 → 它指的檔」，同樣相對於 repo 根。"""
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        write(root, files)
-        for rel, target in (links or {}).items():
-            path = root / rel
-            path.parent.mkdir(parents=True, exist_ok=True)
-            os.symlink(os.path.relpath(root / target, path.parent), path)
-        paths, count, violations = collect(root)
-        return [p.relative_to(root).as_posix() for p in paths], count, violations
+    tmp = tempfile.TemporaryDirectory()
+    test.addCleanup(tmp.cleanup)
+    root = Path(tmp.name)
+    write(root, {'docs/layout.json': layout(PLACES), **files})
+    for rel, target in (links or {}).items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(os.path.relpath(root / target, path.parent), path)
+    subprocess.run(['git', 'init', '-q'], cwd=root, check=True)
+    subprocess.run(['git', 'add', '-A'], cwd=root, check=True)
+    return root
 
 
 def linked(link: str) -> list[str]:
-    return scan({'docs/a.md': f'# A\n\n## 變更\n\n見 {link}。\n', 'docs/ops.md': OPS, 'src/a.ts': ''})[2]
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        write(root, {'docs/a.md': f'# A\n\n## 變更\n\n見 {link}。\n', 'docs/ops.md': OPS, 'src/a.ts': ''})
+        return collect(root, [Path('docs/a.md'), Path('docs/ops.md')])[2]
 
 
 class Scope(unittest.TestCase):
-    def test_every_pattern_is_scanned(self) -> None:
-        files = {
-            'README.md': BAD,
-            'docs/a.md': BAD,
-            'docs/x/y/z.md': BAD,
-            'packages/a.md': BAD,
-            'packages/p/README.md': BAD,
-            'packages/p/docs/a.md': BAD,
-            'GLOSSARY-MAP.md': BAD,
-            '.github/a.md': BAD,
-            '.github/ISSUE_TEMPLATE/a.md': BAD,
-            'apps/web/GLOSSARY.md': BAD,
-            'apps/harness/docs/a.md': BAD,
-            'vendor/README.md': BAD,
-            'apps/web/src/vendor/solid-glass/README.md': BAD,
-        }
-        paths, count, violations = scan(files)
+    def scan(self, files: dict[str, str], links: dict[str, str] | None = None) -> tuple[list[str], list[str]]:
+        root = build(self, files, links)
+        paths, _, violations = collect(root)
+        return [p.relative_to(root).as_posix() for p in paths], violations
+
+    def test_every_tracked_markdown_is_scanned(self) -> None:
+        files = {name: BAD for name in ('CONTRIBUTING.md', 'docs/.hidden/a.md', 'a/b/c/d/e.md', '文件 夾/中 文.md')}
+        paths, violations = self.scan(files)
         self.assertEqual(paths, sorted(files))
-        self.assertEqual(count, len(files))
         self.assertEqual(len(violations), len(files))
 
-    def test_outside_patterns_is_not_scanned(self) -> None:
-        files = {
-            'docs/.hidden/a.md': BAD,
-            'packages/.p/README.md': BAD,
-            'packages/p/a/b/c.md': BAD,
-            'CONTRIBUTING.md': BAD,
-            'apps/.a/README.md': BAD,
-            'apps/web/src/a/b.md': BAD,
-        }
-        self.assertEqual(scan(files), ([], 0, []))
+    def test_copied_and_made_up_markdown_is_not_scanned(self) -> None:
+        files = {'README.md': '', 'third/lib/README.md': BAD, 'data/fixtures/x/a.md': BAD, 'licenses/L.md': BAD}
+        self.assertEqual(self.scan(files), (['README.md'], []))
 
-    def test_verbatim_vendor_markdown_is_not_scanned(self) -> None:
-        # 原樣搬來的 vendor 檔裡的壞連結不報；vendor 目錄頂層本地寫的 README 照掃。
-        files = {
-            'vendor/README.md': '# vendor\n',
-            'vendor/lib/README.md': BAD,
-            'vendor/lib/docs/a.md': BAD,
-            'apps/web/src/vendor/solid-glass/README.md': '# SG\n',
-            'apps/web/src/vendor/solid-glass/upstream/README.md': BAD,
-        }
-        paths, _, violations = scan(files)
-        self.assertEqual(paths, ['apps/web/src/vendor/solid-glass/README.md', 'vendor/README.md'])
-        self.assertEqual(violations, [])
+    def test_untracked_markdown_is_not_scanned(self) -> None:
+        root = build(self, {'README.md': ''})
+        write(root, {'references/up/a.md': BAD})
+        self.assertEqual(collect(root)[2], [])
+
+    def test_a_tracked_file_deleted_from_the_working_tree_is_skipped(self) -> None:
+        root = build(self, {'README.md': '', 'gone.md': BAD})
+        (root / 'gone.md').unlink()
+        self.assertEqual(collect(root)[2], [])
 
     def test_symlink_to_same_file_is_scanned_once(self) -> None:
-        paths, _, violations = scan({'README.md': BAD}, {'docs/README.md': 'README.md'})
+        paths, violations = self.scan({'README.md': BAD}, {'docs/README.md': 'README.md'})
         self.assertEqual(len(paths), 1)
         self.assertEqual(len(violations), 1)
 
-    def test_new_layout_is_scanned_like_the_old_one(self) -> None:
-        old = {
-            'packages/p/README.md': BAD, 'packages/p/docs/a.md': BAD, 'packages/a.md': BAD,
-            'apps/web/GLOSSARY.md': BAD, 'apps/harness/docs/a.md': BAD, 'apps/harness/README.md': BAD,
-            'vendor/README.md': BAD, 'apps/web/src/vendor/solid-glass/README.md': BAD,
-        }
-        new = {
-            'harness/packages/p/README.md': BAD, 'harness/packages/p/docs/a.md': BAD, 'harness/packages/a.md': BAD,
-            'web/GLOSSARY.md': BAD, 'harness/apps/harness/docs/a.md': BAD, 'harness/apps/harness/README.md': BAD,
-            'harness/vendor/README.md': BAD, 'web/src/vendor/solid-glass/README.md': BAD,
-        }
-        self.assertEqual(len(scan(new)[0]), len(new))
-        self.assertEqual(len(scan(new)[2]), len(old))
 
-    def test_new_layout_still_skips_verbatim_vendor_markdown(self) -> None:
-        files = {'harness/vendor/README.md': '# v\n', 'harness/vendor/lib/README.md': BAD, 'web/src/vendor/solid-glass/upstream/README.md': BAD}
-        self.assertEqual(scan(files), (['harness/vendor/README.md'], 0, []))
-
-    def test_patterns_are_pinned(self) -> None:
-        # 釘住 PATTERNS 的全集：增減時一起改檔頭與 docs/release.md 的掃描範圍。
-        self.assertEqual(sorted(PATTERNS), sorted([
-            'README.md', 'docs/**/*.md', 'GLOSSARY-MAP.md', '.github/**/*.md',
-            'packages/*.md', 'packages/*/*.md', 'packages/*/*/*.md',
-            'harness/packages/*.md', 'harness/packages/*/*.md', 'harness/packages/*/*/*.md',
-            'apps/*/*.md', 'apps/*/*/*.md', 'harness/apps/*/*.md', 'harness/apps/*/*/*.md', 'web/*.md', 'web/*/*.md',
-            'vendor/README.md', 'harness/vendor/README.md',
-            'apps/web/src/vendor/solid-glass/README.md', 'web/src/vendor/solid-glass/README.md',
-        ]))
-
-
-class Floors(unittest.TestCase):
-    OLD = {
-        'README.md': '', 'docs/a.md': '', 'packages/p/README.md': '', 'apps/harness/README.md': '', 'vendor/README.md': '',
-        'apps/web/src/vendor/solid-glass/README.md': '', 'GLOSSARY-MAP.md': '', '.github/a.md': '',
-    }
-
-    def build(self, files: dict[str, str]) -> Path:
-        tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
-        for rel, text in files.items():
-            (Path(tmp) / rel).parent.mkdir(parents=True, exist_ok=True)
-            (Path(tmp) / rel).write_text(text, encoding='utf-8')
-        return Path(tmp)
-
-    NEW = {
-        'README.md': '', 'docs/a.md': '', 'harness/packages/p/README.md': '', 'harness/apps/harness/README.md': '',
-        'harness/vendor/README.md': '', 'web/src/vendor/solid-glass/README.md': '', 'GLOSSARY-MAP.md': '', '.github/a.md': '',
-    }
-
-    def test_complete_tree_in_either_layout_has_no_empty_group(self) -> None:
-        self.assertEqual(empty_groups(self.build(self.OLD)), [])
-        self.assertEqual(empty_groups(self.build(self.NEW)), [])
-
-    def test_a_group_whose_patterns_did_not_follow_the_move_is_red(self) -> None:
-        files = dict(self.OLD)
-        del files['packages/p/README.md']
-        files['somewhere/packages/p/README.md'] = ''
-        errors = empty_groups(self.build(files))
-        self.assertEqual(len(errors), 1)
-        self.assertIn('packages', errors[0])
-
-    def test_scanning_nothing_is_red_for_every_required_group(self) -> None:
-        errors = empty_groups(self.build({'a.txt': ''}))
-        required = [name for name, _, floor in GROUPS if floor]
-        self.assertEqual(len(errors), len(required))
-
-    def test_no_group_may_be_empty(self) -> None:
-        self.assertEqual([name for name, _, floor in GROUPS if floor == 0], [])
-
-    def test_command_line_takes_a_root_and_a_file_scope(self) -> None:
-        root = self.build({**self.OLD, 'docs/b.md': '[x](missing.md)\n'})
+class CommandLine(unittest.TestCase):
+    def test_takes_a_root_and_a_file_scope(self) -> None:
+        root = build(self, {'docs/a.md': '', 'docs/b.md': '[x](missing.md)\n'})
         self.assertEqual(main(['--root', str(root)]), 1)
         self.assertEqual(main(['--root', str(root), '--files', 'docs/a.md']), 0)
         self.assertEqual(main(['--root', str(root), '--files', 'docs/b.md']), 1)
         self.assertEqual(main(['--root', str(root), '--files', 'docs/none.md']), 1)
 
-    def test_files_outside_the_patterns_can_be_scoped_explicitly(self) -> None:
-        root = self.build({'outer.md': '[x](nexus/docs/a.md)\n', 'nexus/docs/a.md': ''})
-        self.assertEqual(main(['--root', str(root), '--files', 'outer.md']), 0)
-        (root / 'nexus/docs/a.md').unlink()
-        self.assertEqual(main(['--root', str(root), '--files', 'outer.md']), 1)
+    def test_a_file_scope_needs_no_layout(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(root, {'outer.md': '[x](nexus/docs/a.md)\n', 'nexus/docs/a.md': ''})
+            self.assertEqual(main(['--root', str(root), '--files', 'outer.md']), 0)
+            (root / 'nexus/docs/a.md').unlink()
+            self.assertEqual(main(['--root', str(root), '--files', 'outer.md']), 1)
+
+    def test_scanning_nothing_is_red(self) -> None:
+        self.assertEqual(main(['--root', str(build(self, {'a.txt': ''}))]), 1)
+        self.assertEqual(main(['--root', str(build(self, {'a.md': ''}))]), 0)
+
+    def test_a_missing_layout_is_red(self) -> None:
+        root = build(self, {'a.md': ''})
+        (root / 'docs/layout.json').unlink()
+        self.assertEqual(main(['--root', str(root)]), 1)
 
 
 class Links(unittest.TestCase):
