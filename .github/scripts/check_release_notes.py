@@ -22,22 +22,24 @@ VERSION = re.compile(rf'v{SEMVER}')
 # 段名、一定要有嗎、寫什麼；順序就是說明裡的順序。
 SECTION_TABLE = (
     (WHY, True, (
-        '這版為什麼值得升級。用行內連結帶完整清單。',
-        f'有「## {BLAST}」時，這段要提到 {BLAST}，提醒先看那一段。',
+        '（人看）這版為什麼值得升級。',
+        '用行內連結帶完整清單。',
+        f'有「## {BLAST}」時，這段要提到 {BLAST}（行內 code 與連結網址裡的不算），提醒先看那一段。',
+        f'（人看）沒有「## {BLAST}」時，{WHY} 裡提到它的那句也拿掉。',
     )),
     (CHANGES, True, (
-        f'每個非空行是一條「- 」清單項，最多 {MAX_CHANGES} 條。只寫使用者或管理員感覺得到的。',
-        '一條一件事、不分行，相關的 PR 併成一條，句尾附 PR 號。',
-        '重構、測試、CI、文件、撤回後重做的不寫。',
+        f'每個非空行是一條「- 」清單項，不分行，最多 {MAX_CHANGES} 條。',
+        '（人看）只寫使用者或管理員感覺得到的，一條一件事。相關的 PR 併成一條，句尾附 PR 號。',
+        '（人看）重構、測試、CI、文件、撤回後重做的不寫。',
     )),
-    (SCOPE, False, ('已知問題：升上來會碰到的，附卡號。',)),
+    (SCOPE, False, ('（人看）已知問題：升上來會碰到的，附卡號。',)),
     (BLAST, False, (
-        '升級前要備份、要檢查的事。有不相容變更才寫。',
+        '（人看）升級前要備份、要檢查的事。有不相容變更才寫。',
         f'上一個 tag 有 {GUIDE_ROOT}/<上一個 tag>/ 時必寫，沒有那個目錄就不能寫。',
         f'要連到 {REPO_URL}/tree/v<版號>/{GUIDE_ROOT}/<上一個 tag>/',
         f'與〈升級與回滾〉{REPO_URL}/blob/v<版號>/docs/operations.md#升級與回滾',
     )),
-    (VERIFICATION, True, ('實際驗過什麼、哪些沒驗到。',)),
+    (VERIFICATION, True, ('（人看）實際驗過什麼、哪些沒驗到。',)),
 )
 SECTIONS = [name for name, _, _ in SECTION_TABLE]
 REQUIRED = [name for name, required, _ in SECTION_TABLE if required]
@@ -159,7 +161,7 @@ def prose_violations(line: str) -> list[str]:
     sentences = [s.strip() for s in text.split('。') if s.strip()]
     violations: list[str] = []
     if len(sentences) > MAX_SENTENCES:
-        violations.append(f'違反「一條最多三句」：這行有 {len(sentences)} 句，拆成多條或刪掉次要的')
+        violations.append(f'違反「一條最多 {MAX_SENTENCES} 句」：這行有 {len(sentences)} 句，拆成多條或刪掉次要的')
     for sentence in sentences:
         if len(sentence) > MAX_SENTENCE_CHARS:
             violations.append(
@@ -191,7 +193,7 @@ def wording_violations(lines: list[str]) -> list[str]:
         if text in HEADINGS:
             continue
         if text and not text.startswith('- ') and above and above not in HEADINGS:
-            violations.append(f'第 {number} 行：違反「一條最多三句」：這行接在上一行後面，併成一行或中間空一行')
+            violations.append(f'第 {number} 行：違反「一條最多 {MAX_SENTENCES} 句」：這行接在上一行後面，併成一行或中間空一行')
         violations.extend(f'第 {number} 行：{v}' for v in prose_violations(line))
     return violations
 
@@ -233,7 +235,8 @@ def note_violations(text: str, version: str, prev: str, has_guide: bool) -> list
         violations.append(f'「##」標題各至多一次，順序是 {"、".join(SECTIONS)}；實際是 {"、".join(names)}')
     for name, body in sections:
         if not body:
-            violations.append(f'「{name}」沒有內容，{"補上內容" if name in REQUIRED else "整段省略"}')
+            needed = name in REQUIRED or (name == BLAST and has_guide)
+            violations.append(f'「{name}」沒有內容，{"補上內容" if needed else "整段省略"}')
     bodies = dict(sections)
 
     changes = bodies.get(CHANGES, [])
@@ -248,7 +251,7 @@ def note_violations(text: str, version: str, prev: str, has_guide: bool) -> list
         if url not in {target for line in bodies[WHY] for target in links(line)}:
             violations.append(f'「{WHY}」要有連到完整清單的行內連結，網址整條是 {url}')
         if BLAST in bodies and not any(BLAST in shown(line) for line in bodies[WHY]):
-            violations.append(f'有「## {BLAST}」，「{WHY}」要提到 {BLAST}，提醒先看那一段')
+            violations.append(f'有「## {BLAST}」，「{WHY}」要提到 {BLAST}（行內 code 與連結網址裡的不算），提醒先看那一段')
 
     if BLAST in bodies:
         targets = {url for line in bodies[BLAST] for url in links(line)}
@@ -326,7 +329,7 @@ def help_text() -> str:
 檔案
 
   一版一個檔 {NOTES_ROOT}/v<版號>.md，目錄裡只放這種檔。整份 {MAX_LINES} 行以內。
-  寫給使用者與管理員看。「##」標題像 PR 一樣用英文，內文用中文。
+  （人看）寫給使用者與管理員看。「##」標題像 PR 一樣用英文，內文用中文。
 
 段落
 
@@ -336,7 +339,7 @@ def help_text() -> str:
 
 連結
 
-  {WHY} 要有一個行內連結，網址整條是 {compare_url('v<上一個 tag>', 'v<版號>')}，後面不加東西。
+  {WHY} 要有一個行內連結，網址整條是 {compare_url('<上一個 tag>', 'v<版號>')}，後面不加東西。
   指到本 repo 檔案的連結（blob、tree、raw、blame 等）固定在這一版的 tag。
 
 行的寫法
@@ -353,7 +356,7 @@ def help_text() -> str:
   套用在「##」標題以外的每一行。判之前先拿掉行內 code、連結網址、「」連同裡面的字（留給引用程式輸出）、句尾的編號。
   句子以「。」分。
 
-  一條最多三句：一行最多 {MAX_SENTENCES} 句；一條不折成兩行（文字行不接在另一個非空、不是標題的行後面）。
+  一條最多 {MAX_SENTENCES} 句：一行最多 {MAX_SENTENCES} 句；一條不折成兩行（文字行不接在另一個非空、不是標題的行後面）。
   一句最多 {MAX_SENTENCE_CHARS} 字：按字元算。
   一句一件事：不用「；」或 ;。「：」或 : 只能在行尾。
   不用內部詞：
@@ -362,7 +365,7 @@ def help_text() -> str:
   英文詞要登記：只准下面這些，版號（v0.6.5）不用登記。要用新的詞，在版號 PR 裡加進 check_release_notes.py 的 ENGLISH。
       {'、'.join(sorted(ENGLISH, key=str.lower))}
 
-通過只代表格式與用字，不代表內容正確或好讀。'''
+標「（人看）」的程式不擋，要人核對。通過只代表格式與用字，不代表內容正確或好讀。'''
 
 
 def main(argv: list[str]) -> int:

@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -166,12 +167,18 @@ class Sections(Base):
                 self.assertReports(check(text, guide=True), f'「{name}」沒有內容')
 
     def test_empty_section_says_what_to_do(self) -> None:
-        for name, advice in zip(self.NAMES, ('補上內容', '補上內容', '整段省略', '整段省略', '補上內容'), strict=True):
-            with self.subTest(name=name):
+        cases = (
+            ('Why', True, '補上內容'),
+            ('What changed', True, '補上內容'),
+            ('Scope', True, '整段省略'),
+            ('Blast Radius', True, '補上內容'),
+            ('Blast Radius', False, '整段省略'),
+            ('Verification', True, '補上內容'),
+        )
+        for name, guide, advice in cases:
+            with self.subTest(name=name, guide=guide):
                 text = ''.join(f'## {other}\n\n' if other == name else block for other, block in self.blocks().items())
-                self.assertIn(
-                    f'docs/release-notes/v0.7.0.md：「{name}」沒有內容，{advice}', check(text, guide=True)
-                )
+                self.assertIn(f'docs/release-notes/v0.7.0.md：「{name}」沒有內容，{advice}', check(text, guide=guide))
 
     def test_old_and_unknown_headings(self) -> None:
         for heading in ('升級前必讀', '這版改了什麼', '已知問題', '完整清單', 'Tradeoffs', 'why', 'Blast radius'):
@@ -447,10 +454,10 @@ class PreviousTag(Base):
 
 ORIGINAL = Path(__file__).parent / 'fixtures/release_notes_original_v0.7.0.md'
 REWRITE = ROOT / 'docs/release-notes/v0.7.0.md'
-RULES = ('一條最多三句', '一句最多 50 字', '一句一件事', '不用內部詞', '英文詞要登記')
+RULES = ('一條最多 3 句', '一句最多 50 字', '一句一件事', '不用內部詞', '英文詞要登記')
 # (規則, 插進去的字, 訊息要有的開頭)。每一行的行首、行中、行尾各插一次。
 INJECTIONS = (
-    ('一條最多三句', '。甲。乙。丙。丁。', '這行有'),
+    ('一條最多 3 句', '。甲。乙。丙。丁。', '這行有'),
     ('一句最多 50 字', '。' + '長' * 51 + '。', ''),
     ('一句一件事', '；甲', '有分號'),
     ('一句一件事', ';甲', '有分號'),
@@ -533,7 +540,7 @@ class Wording(Base):
                 self.assertReports(known(f'- 對話變少了{colon} 能開 4 條'), f'第 {AT} 行：違反「一句一件事」：「：」')
 
     def test_text_line_cannot_continue_the_line_above(self) -> None:
-        folded = '違反「一條最多三句」：這行接在上一行後面'
+        folded = '違反「一條最多 3 句」：這行接在上一行後面'
         for content in ('- 甲。乙。丙。\n丁。', '甲\n乙', '- 甲\n乙  '):
             with self.subTest(content=content):
                 self.assertReports(known(content), f'第 {AT + 1} 行：{folded}')
@@ -636,6 +643,37 @@ class Help(unittest.TestCase):
         self.assertIn('常見中文剛好含到的不算：直接回、繼續傳、持續傳、一起動、一起得。', text)
         self.assertIn('\n      Blast、cgroup、Docker、GiB、Linux、MCP、Radius、server、systemd、v1\n', text)
 
+    def test_change_limit_follows_the_constant(self) -> None:
+        # 段落表在載入時就組好字串，所以改原始碼裡的常數、另外載入一份。
+        source = Path(check_release_notes.__file__).read_text(encoding='utf-8')
+        self.assertIn('\nMAX_CHANGES = 10\n', source)
+        module = types.ModuleType('changed')
+        module.__file__ = check_release_notes.__file__
+        exec(compile(source.replace('\nMAX_CHANGES = 10\n', '\nMAX_CHANGES = 74\n'), 'changed', 'exec'), module.__dict__)
+        self.assertIn('最多 74 條', module.help_text())
+
+    def test_removed_section_takes_its_mention_with_it(self) -> None:
+        self.assertIn('沒有「## Blast Radius」時，Why 裡提到它的那句也拿掉', printed_help())
+
+    def test_link_placeholders_match_the_tag_definition(self) -> None:
+        text = printed_help()
+        self.assertIn('/compare/<上一個 tag>...v<版號>', text)
+        self.assertNotIn('v<上一個 tag>', text)
+
+    def test_mention_in_code_does_not_count_and_both_places_say_so(self) -> None:
+        violations = check(UPGRADED.replace('先看 Blast Radius', '先看 `Blast Radius`'), guide=True)
+        self.assertEqual(len(violations), 1, violations)
+        self.assertIn('行內 code 與連結網址裡的不算', violations[0])
+        self.assertIn('行內 code 與連結網址裡的不算', printed_help())
+
+    def test_marks_what_the_program_does_not_check(self) -> None:
+        text = printed_help()
+        self.assertIn('標「（人看）」的程式不擋', text)
+        for needle in ('句尾附 PR 號', '附卡號', '內文用中文', '提到它的那句也拿掉'):
+            with self.subTest(needle=needle):
+                line = next(line for line in text.splitlines() if needle in line)
+                self.assertIn('（人看）', line)
+
     def test_follows_the_tables(self) -> None:
         module = check_release_notes
         with (
@@ -650,7 +688,7 @@ class Help(unittest.TestCase):
             text = printed_help()
         for needle in (
             '  ## Extra（沒內容就整段省略）\n      新的一段。\n', '甲詞 → 乙詞', '\n      zzz\n', '不算：丙丁。',
-            '71 行以內', '一行最多 72 句', '一句最多 73 字',
+            '71 行以內', '一條最多 72 句：一行最多 72 句', '一句最多 73 字',
         ):
             with self.subTest(needle=needle):
                 self.assertIn(needle, text)
