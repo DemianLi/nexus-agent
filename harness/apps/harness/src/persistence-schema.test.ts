@@ -11,8 +11,10 @@
  * 對得上 JSON，以及每一種事件都在、每個可達節點都有指紋。
  */
 
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { collectSessionEventTypes, EVENT_CATALOG_ROOTS } from './known-event-types-catalog.js';
 import {
@@ -700,6 +702,25 @@ describe('這個 repo 的持久化型別圖', { timeout: EXTRACT_TIMEOUT }, () =
       committedCatalog(),
       `${PERSISTENCE_CATALOG_PATH} 缺漏或跟原始碼不一致。重新生成：${PERSISTENCE_CATALOG_REGENERATE}`,
     ).toBe(renderPersistenceCatalog(persistenceSchemaSnapshot(inventory)));
+  });
+
+  it('重新產生指令不帶 --root 時比對這個 repo', () => {
+    const run = spawnSync(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        fileURLToPath(new URL('./gen-persistence-catalog.ts', import.meta.url)),
+        '--check',
+      ],
+      {
+        cwd: fileURLToPath(new URL('..', import.meta.url)),
+        encoding: 'utf8',
+        timeout: EXTRACT_TIMEOUT,
+      },
+    );
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout).toContain('是最新的');
   });
 
   // 期望取自已提交的 JSON，不經過產生器。

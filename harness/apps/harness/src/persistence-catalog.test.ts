@@ -203,6 +203,22 @@ describe('持久化型別目錄', () => {
     expect(text.endsWith('- 宣告：`a/one.ts`\n')).toBe(true);
   });
 
+  it('欄位名是識別字才不加引號：數字開頭要加，$ 與底線不加', () => {
+    expect(
+      block([
+        {
+          kind: 'object',
+          properties: [
+            { name: '1a', type: 1, optional: false },
+            { name: '$a_1', type: 1, optional: false },
+          ],
+          indices: [],
+        },
+        { kind: 'primitive', type: 'string' },
+      ]),
+    ).toBe('{\n  "1a": string\n  $a_1: string\n}');
+  });
+
   it('指到不存在的節點就拋', () => {
     expect(() => block([{ kind: 'array', element: 9 }])).toThrow('missing node 9');
   });
