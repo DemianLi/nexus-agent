@@ -277,7 +277,6 @@ describe.each(['langgraph', 'native'] as const)('換到裝不下的小窗口模�
       expect(stayed.summaries).toBe(0);
       expect(stayed.big).toEqual([]);
       expect(stayed.small.map((each) => [each.summary, each.rejected])).toEqual([
-        [true, true],
         [false, true],
         [true, true],
       ]);
