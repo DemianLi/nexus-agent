@@ -671,6 +671,14 @@ class UpgradeGuideGate(unittest.TestCase):
         self.assertNotIn('if', steps[0])
         self.assertIn('check_ratchets.py --base "$(git merge-base "origin/$BASE_REF" HEAD)"', steps[0]['run'])
 
+    def test_docs_layout_runs_without_condition_and_compares_base_on_prs(self) -> None:
+        steps = [s for s in self.steps if 'check_docs_layout.py' in str(s.get('run', ''))]
+        self.assertEqual(len(steps), 1)
+        self.assertNotIn('if', steps[0])
+        self.assertNotIn('continue-on-error', steps[0])
+        self.assertEqual(steps[0]['env'], {'EVENT_NAME': '${{ github.event_name }}', 'BASE_REF': '${{ github.base_ref }}'})
+        self.assertIn('check_docs_layout.py --base "$(git merge-base "origin/$BASE_REF" HEAD)"', steps[0]['run'])
+
     def test_plan_runs_it_after_full_checkout(self) -> None:
         steps = self.jobs['plan']['steps']
         self.assertNotIn('if', self.jobs['plan'])

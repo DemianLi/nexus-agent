@@ -1,0 +1,608 @@
+{
+  "places": [
+    {
+      "pattern": "harness/vendor/*/README.md",
+      "kind": "第三方",
+      "holds": "原樣搬來的上游說明"
+    },
+    {
+      "pattern": "**/fixtures/**/README.md",
+      "kind": "內部說明",
+      "holds": "夾具旁邊講它怎麼用的說明"
+    },
+    {
+      "pattern": "**/fixtures/**",
+      "kind": "夾具",
+      "holds": "測試讀的固定資料"
+    },
+    {
+      "pattern": "**/*.fixture.json",
+      "kind": "夾具",
+      "holds": "測試讀的固定資料"
+    },
+    {
+      "pattern": "**/snapshot/scenarios/**",
+      "kind": "夾具",
+      "holds": "測試讀的固定資料"
+    },
+    {
+      "pattern": "**/*.baseline.json",
+      "kind": "夾具",
+      "holds": "測試讀的固定資料"
+    },
+    {
+      "pattern": "harness/native/sandbox-spawner/*-vectors.json",
+      "kind": "夾具",
+      "holds": "測試讀的固定資料"
+    },
+    {
+      "pattern": "harness/packages/nexus-wire/*-vectors.json",
+      "kind": "夾具",
+      "holds": "測試讀的固定資料"
+    },
+    {
+      "pattern": "**/LICENSE",
+      "kind": "授權",
+      "holds": "授權條文與第三方聲明"
+    },
+    {
+      "pattern": "**/LICENSE.TXT",
+      "kind": "授權",
+      "holds": "授權條文與第三方聲明"
+    },
+    {
+      "pattern": "**/LICENSE.md",
+      "kind": "授權",
+      "holds": "授權條文與第三方聲明"
+    },
+    {
+      "pattern": "**/COPYRIGHT",
+      "kind": "授權",
+      "holds": "授權條文與第三方聲明"
+    },
+    {
+      "pattern": "licenses/*.txt",
+      "kind": "授權",
+      "holds": "授權條文與第三方聲明"
+    },
+    {
+      "pattern": "THIRD_PARTY_NOTICES.md",
+      "kind": "授權",
+      "holds": "授權條文與第三方聲明"
+    },
+    {
+      "pattern": "README.md",
+      "kind": "地圖",
+      "holds": "指到該看哪一份"
+    },
+    {
+      "pattern": "docs/README.md",
+      "kind": "地圖",
+      "holds": "指到該看哪一份"
+    },
+    {
+      "pattern": "GLOSSARY-MAP.md",
+      "kind": "地圖",
+      "holds": "指到該看哪一份"
+    },
+    {
+      "pattern": "docs/operations/**/*.md",
+      "kind": "操作步驟",
+      "holds": "這件事怎麼做"
+    },
+    {
+      "pattern": "docs/operations.md",
+      "kind": "操作步驟",
+      "holds": "這件事怎麼做"
+    },
+    {
+      "pattern": "docs/embed-chat.md",
+      "kind": "操作步驟",
+      "holds": "這件事怎麼做"
+    },
+    {
+      "pattern": "docs/reference/**/*.md",
+      "kind": "查閱",
+      "holds": "這個值是什麼"
+    },
+    {
+      "pattern": "docs/persistence-catalog.md",
+      "kind": "查閱",
+      "holds": "這個值是什麼"
+    },
+    {
+      "pattern": "docs/tool-catalog.md",
+      "kind": "查閱",
+      "holds": "這個值是什麼"
+    },
+    {
+      "pattern": "docs/tool-catalog.zh.md",
+      "kind": "查閱",
+      "holds": "這個值是什麼"
+    },
+    {
+      "pattern": "**/GLOSSARY.md",
+      "kind": "查閱",
+      "holds": "這個值是什麼"
+    },
+    {
+      "pattern": "web/tokengen/token-table.md",
+      "kind": "查閱",
+      "holds": "這個值是什麼"
+    },
+    {
+      "pattern": "docs/internals/**/*.md",
+      "kind": "內部說明",
+      "holds": "程式怎麼運作"
+    },
+    {
+      "pattern": "docs/compaction-vs-dsh.md",
+      "kind": "內部說明",
+      "holds": "程式怎麼運作"
+    },
+    {
+      "pattern": "docs/conversation-replay-vs-dsh.md",
+      "kind": "內部說明",
+      "holds": "程式怎麼運作"
+    },
+    {
+      "pattern": "docs/interrupted-turn-and-invariant-vs-dsh.md",
+      "kind": "內部說明",
+      "holds": "程式怎麼運作"
+    },
+    {
+      "pattern": "docs/credentials-file.md",
+      "kind": "內部說明",
+      "holds": "程式怎麼運作"
+    },
+    {
+      "pattern": "docs/host-mcp.md",
+      "kind": "內部說明",
+      "holds": "程式怎麼運作"
+    },
+    {
+      "pattern": "docs/kernel-semantics.md",
+      "kind": "內部說明",
+      "holds": "程式怎麼運作"
+    },
+    {
+      "pattern": "web/ARCHITECTURE.md",
+      "kind": "內部說明",
+      "holds": "程式怎麼運作"
+    },
+    {
+      "pattern": "harness/apps/harness/docs/*.md",
+      "kind": "內部說明",
+      "holds": "程式怎麼運作"
+    },
+    {
+      "pattern": "harness/native/sandbox-spawner/README.md",
+      "kind": "內部說明",
+      "holds": "程式怎麼運作"
+    },
+    {
+      "pattern": "harness/packages/*/README.md",
+      "kind": "內部說明",
+      "holds": "程式怎麼運作"
+    },
+    {
+      "pattern": ".github/rulesets/README.md",
+      "kind": "內部說明",
+      "holds": "程式怎麼運作"
+    },
+    {
+      "pattern": "docs/development/**/*.md",
+      "kind": "開發規則",
+      "holds": "改這個專案要守什麼"
+    },
+    {
+      "pattern": "docs/contributing.md",
+      "kind": "開發規則",
+      "holds": "改這個專案要守什麼"
+    },
+    {
+      "pattern": "docs/standards.md",
+      "kind": "開發規則",
+      "holds": "改這個專案要守什麼"
+    },
+    {
+      "pattern": "docs/release.md",
+      "kind": "開發規則",
+      "holds": "改這個專案要守什麼"
+    },
+    {
+      "pattern": "docs/plugin-contract.md",
+      "kind": "開發規則",
+      "holds": "改這個專案要守什麼"
+    },
+    {
+      "pattern": "docs/web-ui.md",
+      "kind": "開發規則",
+      "holds": "改這個專案要守什麼"
+    },
+    {
+      "pattern": "web/COMPONENTS.md",
+      "kind": "開發規則",
+      "holds": "改這個專案要守什麼"
+    },
+    {
+      "pattern": "docs/adr/*.md",
+      "kind": "決策",
+      "holds": "為什麼這樣選"
+    },
+    {
+      "pattern": "docs/design/*.md",
+      "kind": "設計",
+      "holds": "還沒做完的設計長什麼樣"
+    },
+    {
+      "pattern": "docs/upgrade-guide/**/guide.md",
+      "kind": "紀錄",
+      "holds": "版本、格式與來源的紀錄"
+    },
+    {
+      "pattern": "docs/release-notes/*.md",
+      "kind": "紀錄",
+      "holds": "版本、格式與來源的紀錄"
+    },
+    {
+      "pattern": "docs/persistence-changes/*.md",
+      "kind": "紀錄",
+      "holds": "版本、格式與來源的紀錄"
+    },
+    {
+      "pattern": "docs/persistence-changes/*.schema.json",
+      "kind": "紀錄",
+      "holds": "版本、格式與來源的紀錄"
+    },
+    {
+      "pattern": "docs/ownership/*.md",
+      "kind": "紀錄",
+      "holds": "版本、格式與來源的紀錄"
+    },
+    {
+      "pattern": "harness/vendor/README.md",
+      "kind": "紀錄",
+      "holds": "版本、格式與來源的紀錄"
+    },
+    {
+      "pattern": "web/src/vendor/solid-glass/README.md",
+      "kind": "紀錄",
+      "holds": "版本、格式與來源的紀錄"
+    },
+    {
+      "pattern": "harness/vendor/patches/*.patch",
+      "kind": "紀錄",
+      "holds": "版本、格式與來源的紀錄"
+    },
+    {
+      "pattern": "harness/apps/harness/prompts/*.md",
+      "kind": "程式會讀的文字",
+      "holds": "提示詞、SKILL.md 與範本"
+    },
+    {
+      "pattern": "harness/packages/*/core/*.md",
+      "kind": "程式會讀的文字",
+      "holds": "提示詞、SKILL.md 與範本"
+    },
+    {
+      "pattern": "harness/packages/*/skills/*/SKILL.md",
+      "kind": "程式會讀的文字",
+      "holds": "提示詞、SKILL.md 與範本"
+    },
+    {
+      "pattern": ".github/pull_request_template.md",
+      "kind": "程式會讀的文字",
+      "holds": "提示詞、SKILL.md 與範本"
+    },
+    {
+      "pattern": "docs/layout.json",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "docs/persistence-schema.json",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "docs/ownership/*.json",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "**/package.json",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "**/tsconfig*.json",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "**/Cargo.toml",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "**/Cargo.lock",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "**/clippy.toml",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "**/rust-toolchain.toml",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "**/.gitattributes",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": ".gitignore",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": ".prettierignore",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": ".env.example",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "pnpm-lock.yaml",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "pnpm-workspace.yaml",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": ".github/**/*.yml",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": ".github/**/*.json",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": ".github/scripts/*.txt",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "harness/**/*.patch.yml",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "harness/apps/harness/cordis.yml",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "harness/apps/harness/cordis.serve.yml",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "patches/*.patch",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "web/src/vendor/solid-glass/patches/*.patch",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "web/src/vendor/solid-glass/manifest.json",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "harness/native/sandbox-spawner/session-log-*.json",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    }
+  ],
+  "known": {
+    "place": [],
+    "reachable": [
+      "docs/adr/0003-no-web-search-no-office-to-pdf.md",
+      "docs/adr/0005-jev-not-landed.md",
+      "docs/adr/0007-harness-and-web-layout.md",
+      "docs/adr/0010-model-port-stream-only.md",
+      "docs/compaction-vs-dsh.md",
+      "docs/conversation-replay-vs-dsh.md",
+      "docs/interrupted-turn-and-invariant-vs-dsh.md",
+      "docs/persistence-catalog.md",
+      "docs/persistence-changes/2026-10-23-fork-prefix-session-log.md",
+      "docs/persistence-changes/2026-10-23-initial.md",
+      "docs/persistence-changes/2026-10-23-skill-invocation-source.md",
+      "docs/persistence-changes/2026-10-24-context-measure-breakdown.md",
+      "docs/persistence-changes/2026-10-24-title-llm-request-reasoning-effort.md",
+      "docs/persistence-changes/2026-10-26-image-original-dimensions.md",
+      "docs/persistence-changes/2026-10-27-plugin-source-form.md",
+      "docs/persistence-changes/2026-10-30-session-generation-layout.md",
+      "docs/persistence-changes/2026-11-01-settle-notice-cause.md",
+      "docs/persistence-changes/2026-11-03-embed-profile-page-context.md",
+      "docs/persistence-changes/2026-11-04-host-tools-declared.md",
+      "docs/persistence-changes/2026-11-06-embed-thread-owner.md",
+      "docs/persistence-changes/2026-11-08-request-snapshot-before-model-start.md",
+      "docs/persistence-changes/2026-11-10-mention-delegation-tool.md",
+      "docs/persistence-changes/2026-11-14-compaction-summary-duration.md",
+      "docs/persistence-changes/2026-11-14-context-measure-message-parts.md",
+      "docs/persistence-changes/2026-11-15-context-measure-summary-index.md",
+      "docs/persistence-changes/2026-11-16-context-measure-deferred-bytes.md",
+      "docs/persistence-changes/2026-11-16-context-measure-sources.md",
+      "docs/persistence-changes/2026-12-07-account-thread-owner.md",
+      "docs/persistence-changes/2026-12-07-title-llm-response.md",
+      "docs/persistence-changes/2026-12-17-turn-labels.md",
+      "docs/persistence-changes/2026-12-26-model-first-token.md",
+      "docs/persistence-changes/README.md",
+      "docs/release-notes/v0.7.0.md",
+      "docs/tool-catalog.md",
+      "docs/tool-catalog.zh.md",
+      "docs/upgrade-guide/v0.5.19/agent-instructions-full-read/guide.md",
+      "docs/upgrade-guide/v0.5.19/approval-policy-in-prompt/guide.md",
+      "docs/upgrade-guide/v0.5.19/custom-plugins/guide.md",
+      "docs/upgrade-guide/v0.5.19/default-model-lightning/guide.md",
+      "docs/upgrade-guide/v0.5.19/default-plugin-additions/guide.md",
+      "docs/upgrade-guide/v0.5.19/deliverable-routes-removed/guide.md",
+      "docs/upgrade-guide/v0.5.19/edit-file-text-only/guide.md",
+      "docs/upgrade-guide/v0.5.19/env-location/guide.md",
+      "docs/upgrade-guide/v0.5.19/escalation-capped-at-workspace-write/guide.md",
+      "docs/upgrade-guide/v0.5.19/flock-needs-spawner/guide.md",
+      "docs/upgrade-guide/v0.5.19/goal-round-cap/guide.md",
+      "docs/upgrade-guide/v0.5.19/image-normalized-on-intake/guide.md",
+      "docs/upgrade-guide/v0.5.19/internal-failure-reason-in-log/guide.md",
+      "docs/upgrade-guide/v0.5.19/legacy-thread-shared-writes-refused/guide.md",
+      "docs/upgrade-guide/v0.5.19/live-model-config-reshape/guide.md",
+      "docs/upgrade-guide/v0.5.19/mcp-follows-serve/guide.md",
+      "docs/upgrade-guide/v0.5.19/node-version-floor/guide.md",
+      "docs/upgrade-guide/v0.5.19/one-serve-per-home/guide.md",
+      "docs/upgrade-guide/v0.5.19/outbound-proxy-from-env/guide.md",
+      "docs/upgrade-guide/v0.5.19/patch-outside-workspace/guide.md",
+      "docs/upgrade-guide/v0.5.19/permission-policy-change-notice/guide.md",
+      "docs/upgrade-guide/v0.5.19/plan-mode-guidance-required/guide.md",
+      "docs/upgrade-guide/v0.5.19/plugin-compat-nexus-peers/guide.md",
+      "docs/upgrade-guide/v0.5.19/plugin-journal-migration/guide.md",
+      "docs/upgrade-guide/v0.5.19/quickjs-default-stack-size/guide.md",
+      "docs/upgrade-guide/v0.5.19/ratings-need-persistence/guide.md",
+      "docs/upgrade-guide/v0.5.19/read-file-line-prefix-wording/guide.md",
+      "docs/upgrade-guide/v0.5.19/read-outward-symlinks-refused/guide.md",
+      "docs/upgrade-guide/v0.5.19/readyz-storage-full/guide.md",
+      "docs/upgrade-guide/v0.5.19/returndirect-conclude-turn/guide.md",
+      "docs/upgrade-guide/v0.5.19/sandbox-to-permission-presets/guide.md",
+      "docs/upgrade-guide/v0.5.19/search-needs-sandbox/guide.md",
+      "docs/upgrade-guide/v0.5.19/serve-background-subagents/guide.md",
+      "docs/upgrade-guide/v0.5.19/serve-close-failure-exit-code/guide.md",
+      "docs/upgrade-guide/v0.5.19/serve-goal-driver-default-on/guide.md",
+      "docs/upgrade-guide/v0.5.19/serve-paths-outside-workspace/guide.md",
+      "docs/upgrade-guide/v0.5.19/serve-thread-capacity/guide.md",
+      "docs/upgrade-guide/v0.5.19/serve-thread-private-roots/guide.md",
+      "docs/upgrade-guide/v0.5.19/session-log-byte-budget/guide.md",
+      "docs/upgrade-guide/v0.5.19/session-log-format/guide.md",
+      "docs/upgrade-guide/v0.5.19/session-log-on-by-default/guide.md",
+      "docs/upgrade-guide/v0.5.19/session-root-checked-at-startup/guide.md",
+      "docs/upgrade-guide/v0.5.19/shared-content-marked-untrusted/guide.md",
+      "docs/upgrade-guide/v0.5.19/skill-invocation-flags/guide.md",
+      "docs/upgrade-guide/v0.5.19/skills-now-shipped/guide.md",
+      "docs/upgrade-guide/v0.5.19/summarization-keep-removed/guide.md",
+      "docs/upgrade-guide/v0.5.19/summarize-remeasure-retry/guide.md",
+      "docs/upgrade-guide/v0.5.19/telemetry-full-mode-removed/guide.md",
+      "docs/upgrade-guide/v0.5.19/thread-build-failure-reason-in-log/guide.md",
+      "docs/upgrade-guide/v0.5.19/thread-root-mismatch-code/guide.md",
+      "docs/upgrade-guide/v0.5.19/thread-title-maxbytes-cap/guide.md",
+      "docs/upgrade-guide/v0.5.19/tool-text-maxbytes/guide.md",
+      "docs/upgrade-guide/v0.5.19/turn-timeout/guide.md",
+      "docs/upgrade-guide/v0.5.19/write-file-always-text/guide.md",
+      "docs/upgrade-guide/v0.6.0/copy-file-tool/guide.md",
+      "docs/upgrade-guide/v0.6.0/deny-rules-follow-symlinks/guide.md",
+      "docs/upgrade-guide/v0.6.0/edit-through-inner-symlink/guide.md",
+      "docs/upgrade-guide/v0.6.0/tools-contract-2-4/guide.md",
+      "docs/upgrade-guide/v0.6.1/native-subagents/guide.md",
+      "docs/upgrade-guide/v0.6.1/plan-mode-model-call/guide.md",
+      "docs/upgrade-guide/v0.6.1/session-log-format-56/guide.md",
+      "docs/upgrade-guide/v0.6.2/cli-native-streaming-timeouts/guide.md",
+      "docs/upgrade-guide/v0.6.2/credentials-file-characters/guide.md",
+      "docs/upgrade-guide/v0.6.2/credentials-file-collection-keys/guide.md",
+      "docs/upgrade-guide/v0.6.2/credentials-file-directives-tags/guide.md",
+      "docs/upgrade-guide/v0.6.2/credentials-file-explicit-and-empty-keys/guide.md",
+      "docs/upgrade-guide/v0.6.2/credentials-file-key-names/guide.md",
+      "docs/upgrade-guide/v0.6.2/credentials-file-nesting-depth/guide.md",
+      "docs/upgrade-guide/v0.6.2/history-source-default-log/guide.md",
+      "docs/upgrade-guide/v0.6.2/host-plugins-generated/guide.md",
+      "docs/upgrade-guide/v0.6.2/injection-source-deferral/guide.md",
+      "docs/upgrade-guide/v0.6.2/llm-stream-async-iterable/guide.md",
+      "docs/upgrade-guide/v0.6.2/mcp-credential-value-check/guide.md",
+      "docs/upgrade-guide/v0.6.2/mcp-host-roots-node-extra-ca-certs/guide.md",
+      "docs/upgrade-guide/v0.6.2/mcp-literal-authorization-header-redacted/guide.md",
+      "docs/upgrade-guide/v0.6.2/mcp-reconnect-delay-overflow/guide.md",
+      "docs/upgrade-guide/v0.6.2/mcp-sse-only-per-thread/guide.md",
+      "docs/upgrade-guide/v0.6.2/mcp-stdio-per-thread/guide.md",
+      "docs/upgrade-guide/v0.6.2/model-id-no-responses-routing/guide.md",
+      "docs/upgrade-guide/v0.6.2/native-step-limit-code/guide.md",
+      "docs/upgrade-guide/v0.6.2/per-thread-start-deadline/guide.md",
+      "docs/upgrade-guide/v0.6.2/summary-originals-from-session-log/guide.md",
+      "docs/upgrade-guide/v0.6.2/system-prompt-core/guide.md",
+      "docs/upgrade-guide/v0.6.2/system-prompt-single-role/guide.md",
+      "docs/upgrade-guide/v0.6.3/account-thread-owner/guide.md",
+      "docs/upgrade-guide/v0.6.3/core-rows-became-plugins/guide.md",
+      "docs/upgrade-guide/v0.6.3/drop-two-file-session-layout/guide.md",
+      "docs/upgrade-guide/v0.6.3/embed-chat-narrow-layout/guide.md",
+      "docs/upgrade-guide/v0.6.3/embed-chat-needs-height/guide.md",
+      "docs/upgrade-guide/v0.6.3/home-patch-yml-not-read/guide.md",
+      "docs/upgrade-guide/v0.6.3/quickjs-plugin-removed/guide.md",
+      "docs/upgrade-guide/v0.6.3/reply-digest-and-resend/guide.md",
+      "docs/upgrade-guide/v0.6.3/sdk-contract-subpaths/guide.md",
+      "docs/upgrade-guide/v0.6.3/web-login-no-launch-token/guide.md",
+      "docs/upgrade-guide/v0.6.4/catalog-reasoning-effort-sent/guide.md",
+      "docs/upgrade-guide/v0.6.4/history-source-state-shadow-removed/guide.md",
+      "docs/upgrade-guide/v0.6.4/model-providers-v2-plugins/guide.md",
+      "docs/upgrade-guide/v0.6.5/cli-composition-host/guide.md",
+      "docs/upgrade-guide/v0.6.5/cli-composition-pair/guide.md",
+      "docs/upgrade-guide/v0.6.5/command-results-one-envelope/guide.md",
+      "docs/upgrade-guide/v0.6.5/composition-restricting-rows/guide.md",
+      "docs/upgrade-guide/v0.6.5/conversation-write-landlock/guide.md",
+      "docs/upgrade-guide/v0.6.5/mcp-approval-checked-by-composition/guide.md",
+      "docs/upgrade-guide/v0.6.5/mcp-elicitation-round-limit/guide.md",
+      "docs/upgrade-guide/v0.6.5/mcp-first-connect-capped/guide.md",
+      "docs/upgrade-guide/v0.6.5/mcp-no-idle-connection-reuse/guide.md",
+      "docs/upgrade-guide/v0.6.5/serve-per-thread-capacity/guide.md",
+      "docs/upgrade-guide/v0.6.5/serve-per-thread-composition/guide.md",
+      "docs/upgrade-guide/v0.6.5/standalone-page-frame-and-csp/guide.md",
+      "docs/upgrade-guide/v0.6.5/step-limit-failure-message/guide.md",
+      "docs/upgrade-guide/v0.6.5/telemetry-header-identity/guide.md",
+      "docs/upgrade-guide/v0.6.5/thread-process-down-code/guide.md",
+      "docs/upgrade-guide/v0.6.5/tool-call-id-strings/guide.md",
+      "harness/apps/harness/src/fixtures/request-baseline/README.md",
+      "harness/native/sandbox-spawner/host/tests/fixtures/tls/README.md",
+      "web/tokengen/token-table.md"
+    ],
+    "top_level": [
+      "docs/compaction-vs-dsh.md",
+      "docs/contributing.md",
+      "docs/conversation-replay-vs-dsh.md",
+      "docs/credentials-file.md",
+      "docs/embed-chat.md",
+      "docs/host-mcp.md",
+      "docs/interrupted-turn-and-invariant-vs-dsh.md",
+      "docs/kernel-semantics.md",
+      "docs/operations.md",
+      "docs/persistence-catalog.md",
+      "docs/persistence-schema.json",
+      "docs/plugin-contract.md",
+      "docs/release.md",
+      "docs/standards.md",
+      "docs/tool-catalog.md",
+      "docs/tool-catalog.zh.md",
+      "docs/web-ui.md"
+    ],
+    "history": [
+      "docs/embed-chat.md",
+      "docs/operations.md",
+      "docs/tool-catalog.md",
+      "web/tokengen/token-table.md"
+    ],
+    "mixed": [
+      "docs/embed-chat.md"
+    ]
+  }
+}
