@@ -1426,7 +1426,7 @@ sudo ss -ltnp | grep node                       # 沒有 serve：它不聽任何
 ls -ld /run/nexus-agent                          # drwxr-x--- nexus-agent nginx
 sudo -u nobody curl --unix-socket /run/nexus-agent/serve.sock http://localhost/livez   # 連不進去：nobody 不在代理群組
 curl -sI https://app.example/nexus               # 308，Location: /nexus/
-journalctl -u nexus-agent -n 20                  # 找「nexus-agent 在 https://app.example/nexus/」，在瀏覽器開它，用帳號登入
+journalctl -u nexus-agent | grep 'nexus-agent 在 http' | tail -n 1   # 「nexus-agent 在 https://app.example/nexus/」，在瀏覽器開它，用帳號登入
 ```
 
 登入用個人帳號（〈[帳號密碼登入](#帳號密碼登入)〉）；代理要把 `/nexus/login` 與 `/nexus/auth/…` 也轉給 serve（上面範本的 `location /nexus/` 已涵蓋，剝掉前綴之後是 `/login`、`/auth/…`）。第一個帳號在主機上用 `account add` 建。
@@ -1988,7 +1988,7 @@ serve 出貨是 `per-thread` 加組合模式（`cordis.serve.yml` 的 `process-m
 `single` 是一個行程放所有 thread，要用就明講：
 
 ```bash
-nexus-agent serve --process-model single
+nexus-serve --process-model single   # tar.gz 安裝樹是 node <安裝樹>/lib/serve.js --process-model single
 ```
 
 或寫在自己的 `--patch <檔>`。patch 整份取代這一列的 `config`，所以只改 `supervisorBinary` 或 `startTimeoutMs` 也要把 `mode` 與 `composition` 寫上，漏寫 `composition` 就是關：
@@ -2427,7 +2427,7 @@ WantedBy=multi-user.target
   - 沒設的話 serve 照樣跑，只是 heap 上限落在 Node 依容器推出來的預設值，容器多給的記憶體用不到。用量警告的 heap 那個來源仍然會響，分母是那個預設值。
   - **沒有容器上限的主機**（裸機、沒設 `MemoryMax` 的單元）沒有可乘的數字。Node 預設就依主機記憶體推，不必設。
 - **`ExecStart` 指的是 `current` 這個符號連結。** 換版就是解開另一版、用 `ln -sfn` 換掉 `current`、重啟。連結換掉之前跑著的行程不受影響。
-  **退回舊版不能只把 `current` 指回去**：新版寫過的 home，舊版讀不了，要連 home 一起還原，見〈升級與回滾〉。
+  **退回舊版不能只把 `current` 指回去**：舊版不支援讀新版寫過的 home，要連 home 一起還原，見〈升級與回滾〉。
 - **`--live` 要有 key，而且要在第一次 `enable --now` 之前就位。**
   - 最適合放在上面第三、四步放進 home 的受管憑證檔（`chmod 600`，擁有者是 `nexus-agent`；見〈金鑰放哪裡〉）。它的值不進行程的環境變數。
   - key 的名字出廠是 `NVIDIA_API_KEY`；`live-model` 那一列的 `apiKeyEnv` 改過的話，就是改過的那個名字。
@@ -2442,7 +2442,7 @@ WantedBy=multi-user.target
   - SSH 轉 port（見〈瀏覽器會話的安全約束〉；只為了連 serve 而開的 SSH 帳號怎麼收窄，見〈[多人共用主機的部署清單](#多人共用主機的部署清單)〉第 6 條）；
   - 改聽 Unix socket，經反向代理連進來（〈[放在反向代理後面](#放在反向代理後面)〉）；
   - 用 `--host` 綁一個內網位址，自己走 TLS（〈[直接綁內網位址（`--host` 加 TLS）](#直接綁內網位址--host-加-tls)〉）。
-- **啟動印的網址不帶憑證。** 用 `journalctl -u nexus-agent -n 20` 找「nexus-agent 在 http://…」那一行拿網址。
+- **啟動印的網址不帶憑證。** 用 `journalctl -u nexus-agent | grep 'nexus-agent 在 http' | tail -n 1` 找「nexus-agent 在 http://…」那一行拿網址。
   登入要有帳號（〈[帳號密碼登入](#帳號密碼登入)〉）。第一個帳號在主機上建：`sudo -u nexus-agent env NEXUS_AGENT_HOME=/var/lib/nexus-agent node /opt/nexus-agent/current/lib/account-cli.js add --id admin --role developer-admin`，密碼從終端輸入。
   serve 重啟後，所有人要重新登入。
 - **一個 home 只能起一個 serve**（`<home>/serve.lock`，[#1503](https://github.com/DemianLi/nexus-agent/issues/1503)）。
@@ -2455,7 +2455,7 @@ WantedBy=multi-user.target
 ```bash
 systemd-analyze verify /etc/systemd/system/nexus-agent.service   # 語法與路徑
 systemctl status nexus-agent                                     # active (running)
-journalctl -u nexus-agent -n 20                                  # 找到「nexus-agent 在 http://…」
+journalctl -u nexus-agent | grep 'nexus-agent 在 http' | tail -n 1   # 「nexus-agent 在 http://…」
 sudo systemctl stop nexus-agent; systemctl status nexus-agent    # inactive (dead)，Main PID 的 status=0/SUCCESS
 ```
 
@@ -2669,7 +2669,7 @@ docker exec -it nexus-agent node /opt/nexus-agent/current/lib/account-cli.js add
 
 ## 升級與回滾
 
-[#1537](https://github.com/DemianLi/nexus-agent/issues/1537)。**1.0 之前不承諾相容，也不支援降版**：新版寫過的會話日誌與變更紀錄，舊版讀不了（dsh 也一樣，不支援降版）。
+[#1537](https://github.com/DemianLi/nexus-agent/issues/1537)。**1.0 之前不承諾相容，也不支援降版**：新版寫過的會話日誌與變更紀錄，舊版不保證讀得了（dsh 也一樣，不支援降版）。
 所以出事時的退路是**還原升級前備份的整個 home，再起舊版**，不是把程式換回舊版。
 升級之後新寫的對話與設定會跟著丟掉。
 正式部署的新版一律從 Release 的 tar.gz 裝（〈核對安裝內容〉）。
@@ -2703,6 +2703,10 @@ home 是 `NEXUS_AGENT_HOME`，沒設就是 `~/.nexus-agent`（systemd 的設法�
 | `plugin-snapshot.json` | 已儲存與執行中的清單對照 | 每次啟動重寫，還原時不必在意 |
 | `host-plugins.json` | 宿主的插件清單（主機級，見〈宿主 `nexus-host`〉） | **harness 產生，不手改**；`per-thread` 啟動時照環境整份重寫；宿主重起才讀到 |
 | `mcp-approval-<雜湊>.json` | 組合行程讀的每台 MCP 核准設定 | **harness 產生，不手改**；`per-thread` 加組合模式、啟動器解得出會話日誌根且 `session-persistence` 掛著時才有；設定不同就是另一個檔、舊的不自動清；還原時不必在意 |
+| `run/` | 監督行程放 socket 與各對話行程暫存目錄的地方 | `per-thread` 才有；要是 serve 使用者的、`0700`；serve 停著時可以刪，起動時重建；還原時不必在意 |
+| `cache/` | 送模型的縮圖、輪次分類請求的名額鎖檔 | serve 停著時可以刪，用到再做；還原時不必在意 |
+| `composition-tree.json` | 組合行程讀的宿主服務清單 | **harness 產生，不手改**；`per-thread` 加組合模式每次啟動整份重寫；還原時不必在意 |
+| `supervisor-audit.jsonl` | 監督行程的稽核紀錄（行程結束、被拒的呼叫等，一件一行） | `per-thread` 才有；**只增不減**，serve 不輪替也不清，要清就停 serve 之後搬走或刪掉（起動時重建，那段紀錄就沒了）；已有的檔要是 serve 使用者的、`0600`，否則 serve 起不來 |
 | `serve.lock` | 「一個 home 一個 serve」的鎖檔 | 備份可以帶，還原時不必 |
 
 備份檔裡有秘密。要用跟 home 一樣的權限保管（擁有者是跑 serve 的那個使用者、`0600`），不要放進別人讀得到的地方。
@@ -2750,6 +2754,7 @@ tar.gz 安裝樹、`serve.lock`、`--version`、變更紀錄都是 v0.5.19 之�
 
 1. **讀升級指南**：Release 說明開頭有連結。也可以直接看 repo 的 `docs/upgrade-guide/v<目前在跑的版本>/`；每一份的「遷移」都要做。
 2. **停 serve，確認沒有行程還在寫這個 home**：`sudo systemctl stop nexus-agent`（或對 serve 的 node 行程送 `SIGTERM`；別對 `pnpm` 送，它會把訊號吃掉）。
+   - **停之前先把停在等核准的對話答完**。停掉 serve 之後，那張卡變成「這一輪已經結束，這次呼叫沒有結果」，那次呼叫沒有送出去；對話之後照樣講得下去。
    - 有 `serve.lock` 的版本：跑著的 serve 對 `<home>/serve.lock` 握著 `flock(2)` 的排他鎖（`harness/apps/harness/src/home-lock.ts`）。
      CLI、`plugin` 指令與 `nexus-account` 不拿這把鎖（照 dsh 共用 home），備份前另外確認它們沒在跑：
 
@@ -2762,10 +2767,11 @@ tar.gz 安裝樹、`serve.lock`、`--version`、變更紀錄都是 v0.5.19 之�
      拿新版來試的話，它會先拿到鎖、接著動 home（建變更紀錄、清暫存等），等於在你備份**之前**就改了 home。
    - v0.5.19：沒有這把鎖，另起一個也不會被擋。看行程與埠：`pgrep -af 'src/(serve|cli)\.ts'` 沒有輸出、
      `ss -ltnp 'sport = :8787'`（給過 `--port` 的換成那個埠）沒有人在聽；自己寫了 systemd 單元的，`systemctl is-active <單元>` 是 `inactive`。
-3. **備份整個 home，連權限一起**。在 `umask 077` 底下打包，檔案一建出來就是 `0600`；先打包再 `chmod` 的話，中間有一段時間別人讀得到：
+3. **備份整個 home，連權限一起**。在 root 的 shell 裡設 `umask 077` 再打包，檔案一建出來就是 `0600`；先打包再 `chmod` 的話，中間有一段時間別人讀得到：
 
    ```bash
-   (umask 077; sudo tar -cpf /var/backups/nexus-agent-home-<日期>.tar -C /var/lib nexus-agent)
+   sudo sh -c 'umask 077; tar -cpf /var/backups/nexus-agent-home-<日期>.tar -C /var/lib nexus-agent'
+   sudo stat -c '%a %n' /var/backups/nexus-agent-home-<日期>.tar   # 開頭要是 600
    ```
 
    v0.5.19 的 home 在起它的那個使用者底下，用那個使用者打包：`(umask 077; tar -cpf ~/nexus-agent-home-<日期>.tar -C ~ .nexus-agent)`
@@ -2790,10 +2796,16 @@ tar.gz 安裝樹、`serve.lock`、`--version`、變更紀錄都是 v0.5.19 之�
 ### 升級之後確認
 
 - **版本**：`node /opt/nexus-agent/current/lib/serve.js --version` 印的是新版號。
-- **啟動輸出**（`journalctl -u nexus-agent -n 50`）：
+- **啟動輸出**。只看這一次起動的行：
+
+  ```bash
+  journalctl _SYSTEMD_INVOCATION_ID="$(systemctl show -p InvocationID --value nexus-agent)" \
+    | grep -E '對照快照|nexus-agent 在 http|這一列已移除|列沒有掛上|\] serve   '
+  ```
+
   - `[對照快照] N 列，與執行中相同 …` 那一行（見〈plugin 清單〉）；
   - 有「nexus-agent 在 http://…」那一行；
-  - 沒有指到自己 patch 過的列的「這一列已移除」或「N 列沒有掛上」。有的話是新版拿掉了那一列，照升級指南的「遷移」改。
+  - 沒有指到自己 patch 過的列的「這一列已移除」或「N 列沒有掛上」。有的話是新版拿掉了那一列，照升級指南的「遷移」改。哪一列、為什麼，寫在下面縮排的明細行；MCP 列的 `approval.exempt` 誤報也會出現在這些行裡（見〈plugin 清單〉的「起動時那段警告會誤報」）。
 - **插件設定**：同一個 `NEXUS_AGENT_HOME` 跑 `node /opt/nexus-agent/current/lib/serve.js --dump-config`（不開 server）。
   - 改過插件設定的，那一組的分組行（`# ==` 開頭那一行）寫 `patched by <home>/plugin-journal.jsonl`。
   - 之前停用的列仍有 `disabled: true`。
@@ -2830,12 +2842,14 @@ tar.gz 安裝樹、`serve.lock`、`--version`、變更紀錄都是 v0.5.19 之�
 不還原 home、只把程式換回舊版，會壞在下面這幾處。前兩條是 2026-10-19 用 v0.5.19 實測看到的（升級、新版接著一條舊對話
 又開一條新的，再不還原就換回 v0.5.19）：
 
-- **新版碰過的對話，舊版讀不了**。新版續寫過或新建的會話日誌，header 的格式版本蓋成新版的號，舊版拒讀：側欄只把它們
+- **格式版本號變大時，新版碰過的對話舊版讀不了**。新版續寫過或新建的會話日誌，header 的格式版本蓋成新版的號，舊版拒讀：側欄只把它們
   算成「讀不了 N 條」，打開或往裡送話都回「這條 thread 建不起來：會話 "…" 的格式版本是 49，這一版只讀得懂到 14。
   檔案沒有壞，是比這一版新。」（實測的兩個號；`harness/packages/nexus-core/src/session-store.ts` 的 `SessionFormatUnsupportedError`）。
   新版沒碰過的舊對話照常讀得到。格式每一版改了什麼，紀錄在同一個檔的檔頭。
 - **換回的版本認得變更紀錄、但紀錄裡有它不認得的筆，serve 起不來**。紀錄是 strict 讀的，讀到不認得的 `op` 會當成壞檔、
   指名第幾行（見〈後台改清單〉的「換回舊版程式」）。
+- **格式版本號沒變時，沒有任何錯誤訊息，仍然不支援**，照樣照〈回滾〉還原備份。2026-12-26 實測：v0.6.5 升到同樣寫格式 57 的 `develop`（`f34c6b49`），
+  不還原就換回 v0.6.5，舊版讀得到對話、也接得下去（新版新增的事件標 `ignorable`，舊版略過）。
 
 ## 執行上限
 
@@ -3229,6 +3243,8 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
   （背後沒有人）、**CLI 叫到也一律回絕**（一次性與 REPL 都沒有核准管道），都是 `APPROVAL_POLICY_NEVER`；前景子代理問主對話的人。
   所以要在 CLI 或背景子代理裡用的工具，得列進 `exempt` 或整台 `default: allow`。核准卡的理由寫伺服器名與工具名，進日誌的
   `approval/asked`，web 的面板今天還不畫它（[#1628](https://github.com/DemianLi/nexus-agent/issues/1628)）。
+  **出貨預設（`per-thread` 加組合模式）下，起動時那段警告會誤報**：寫了 `approval.exempt` 的 MCP 列，起動時印兩次「approval.exempt 有 tools/list
+  沒列出的名字」，寫的名字**全部**列出來；免問照常生效。名字有沒有寫錯，看開對話時伺服器日誌的 `[組裝] thread "…" 警告`，那一則只列真的沒對到的名字。
   `per-thread` 加組合模式、有會話日誌時，組合行程在代發前自己再查一次（[#4261](https://github.com/DemianLi/nexus-agent/issues/4261)，
   [host-mcp.md](host-mcp.md)〈核准檢查〉）。它照 serve **啟動時**的 `approval` 判：執行期改了要重啟才生效。放寬（`ask` 改 `allow`）
   而沒重啟時，新對話不問就送的呼叫會被拒，訊息講明要重啟；收緊（`allow` 改 `ask`）而沒重啟時，新對話照新設定問人，但組合行程擋不住
