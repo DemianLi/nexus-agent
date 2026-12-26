@@ -903,7 +903,10 @@ describe('升級', () => {
       expect(texts[0]).toBe(`Error: ${nonWideningRefusal('workspace-write', 'workspace-write')}`);
       expect(texts[1]).toBe(`Error: ${rejectedRefusal('/a.txt', 'workspace-write')}`);
       expect(texts[2]).toBe(`Error: ${unaskedRefusal('policy-never', 'workspace-write')}`);
-      expect(texts[3]).toBe(`Error: ${unaskedRefusal('no-channel', 'workspace-write')}`);
+      expect(texts[3]).toBe(
+        'Error: 升級到 "workspace-write" 要人核准，但這次組裝沒有 checkpointer，核准之後接不回來，所以沒有去問人。' +
+          '這不是有人拒絕了它——是沒有可用的核准管道。',
+      );
       expect(texts[4]).toBe(`Error: ${unaskedRefusal('no-service', 'workspace-write')}`);
       // 分得出「沒有人被問到」與「有人拒絕了」的那一段，各自在場。
       expect(texts[1]).toContain('拒絕了');
