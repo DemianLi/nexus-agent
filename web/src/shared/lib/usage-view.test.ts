@@ -25,7 +25,7 @@ describe('sessionUsageView（#574）', () => {
     const view = sessionUsageView({ inputTokens: 412_380, outputTokens: 9_815 }, stats);
     expect(view).toEqual({
       label: '422k token',
-      ariaLabel: '這條對話的用量：422k token，點開看明細',
+      ariaLabel: '這條對話的資訊與用量：422k token，點開看明細',
       total: '422,195 token',
     });
   });

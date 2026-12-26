@@ -26,6 +26,7 @@ const NEXUS_ONLY: Readonly<Record<string, string>> = {
   '--beam-glow-size': '邊框光：同 --beam-width',
   '--beam-pulse-min': '邊框光：同 --beam-width',
   '--figure-paper': '回答裡的圖的底：亮色透明、暗色淺色（#3302）',
+  '--scrollbar-thumb': '捲軸 thumb：SG 用 --border，對比 1.25–1.41 不到非文字的 3（產生器解）',
 };
 
 function customProperties(...files: readonly string[]): Set<string> {

@@ -121,9 +121,9 @@ describe('交付檔的下載', () => {
   });
 
   it.each([
-    ['deliverable/no-anchor', 'missing'],
-    ['deliverable/not-found', 'missing'],
-    ['deliverable/not-regular-file', 'missing'],
+    ['deliverable_no_anchor', 'missing'],
+    ['deliverable_not_found', 'missing'],
+    ['deliverable_not_regular_file', 'missing'],
   ] as const)('理由碼 %s 對到 %s', async (code, expected) => {
     const { downloader } = downloaderWith(() => refuseReply(code));
     expect(await downloader.download(FILE)).toBe(expected);
@@ -151,9 +151,9 @@ describe('交付檔的下載', () => {
   });
 
   it('not-text 是可重試的 error，不是 not-text——readBytes 不看內容（#452）', async () => {
-    // 預覽那條用 `deliverable/not-text` 講「不是文字，改走下載」。下載這條**不會**回它：二進位正是它存在的理由。
+    // 預覽那條用 `deliverable_not_text` 講「不是文字，改走下載」。下載這條**不會**回它：二進位正是它存在的理由。
     // 真收到就代表我們對協定的理解錯了，那該當「再試一次」，不是一句斬釘截鐵的終局。
-    const { downloader } = downloaderWith(() => refuseReply('deliverable/not-text'));
+    const { downloader } = downloaderWith(() => refuseReply('deliverable_not_text'));
     expect(await downloader.download(FILE)).toBe('error');
   });
 

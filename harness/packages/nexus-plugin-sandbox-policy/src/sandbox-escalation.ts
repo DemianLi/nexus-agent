@@ -46,6 +46,7 @@
  * | 子代理 | {@link unaskedRefusal}（`delegated`） | 沒有 |
  * | 這個 session 關掉了人工核准 | {@link unaskedRefusal}（`policy-never`） | 沒有 |
  * | 沒有 checkpointer | {@link unaskedRefusal}（`no-channel`） | 沒有 |
+ * | 這一次呼叫沒有人可以回答（native） | {@link unaskedRefusal}（`unanswerable-call`） | 沒有 |
  * | 組裝點沒提供核准管道 | {@link unaskedRefusal}（`no-service`） | 沒有 |
  * | 被拒 | 人給的理由，或 {@link rejectedRefusal} | 有 |
  *
@@ -216,7 +217,11 @@ export const BLANK_JUSTIFICATION_REFUSAL =
  * （[#437](https://github.com/DemianLi/nexus-agent/issues/437)：有人在，但使用者選了不問）。
  */
 export type UnaskedReason =
-  Exclude<ApprovalChannel['kind'], 'human'> | 'no-service' | 'approval-never' | 'delegated';
+  | Exclude<ApprovalChannel['kind'], 'human'>
+  | 'unanswerable-call'
+  | 'no-service'
+  | 'approval-never'
+  | 'delegated';
 
 /**
  * 加寬、但沒有人可問的那句話。**三種原因各說各的**，同核准閘門的紀律（`approval.ts` 的
@@ -236,6 +241,11 @@ export function unaskedRefusal(reason: UnaskedReason, requested: SandboxMode): s
     case 'no-channel':
       return (
         `${head}但這次組裝沒有 checkpointer，核准之後接不回來，所以沒有去問人。` +
+        '這不是有人拒絕了它——是沒有可用的核准管道。'
+      );
+    case 'unanswerable-call':
+      return (
+        `${head}但這一次呼叫沒有人可以回答，所以沒有去問人。` +
         '這不是有人拒絕了它——是沒有可用的核准管道。'
       );
     case 'approval-never':
@@ -390,7 +400,8 @@ function createEscalationTool(
       try {
         answer = (await asked) as EscalationVerdict | undefined;
       } catch (error) {
-        if (isHumanInputUnavailable(error)) return refusal(unaskedRefusal('no-channel', requested));
+        if (isHumanInputUnavailable(error))
+          return refusal(unaskedRefusal('unanswerable-call', requested));
         throw error;
       }
       const after = recheck();

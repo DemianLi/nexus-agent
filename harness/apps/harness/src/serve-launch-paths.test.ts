@@ -19,6 +19,7 @@ import { HARNESS_HOME_ENV } from './harness-home.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe, RunServeOptions } from './serve-run.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 const PERSISTENCE_OFF_PATCH = fileURLToPath(
   new URL('./settings/persistence-off.patch.yml', import.meta.url),
@@ -173,36 +174,44 @@ describe('別名：比的是實際位置', () => {
 });
 
 describe('不該擋的照常起來', () => {
-  it('.env 與 home 都在工作區外，工作區裡有一條指向 home 的目錄連結：起得來（不掃描）', async () => {
-    const workspace = tempDir('nexus-1620-ws-');
-    const home = tempDir('nexus-1620-home-');
-    const cwd = tempDir('nexus-1620-cwd-');
-    await writeFakeEnv(cwd);
-    await symlink(home, join(workspace, 'link-to-home'));
-    const error = await startOrError({
-      argv: ['--port', '0', '--workspace', workspace],
-      cwd,
-      log: () => undefined,
-      env: { [HARNESS_HOME_ENV]: home },
-    });
-    expect(error).toBeUndefined();
-  });
+  it(
+    '.env 與 home 都在工作區外，工作區裡有一條指向 home 的目錄連結：起得來（不掃描）',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const workspace = tempDir('nexus-1620-ws-');
+      const home = tempDir('nexus-1620-home-');
+      const cwd = tempDir('nexus-1620-cwd-');
+      await writeFakeEnv(cwd);
+      await symlink(home, join(workspace, 'link-to-home'));
+      const error = await startOrError({
+        argv: ['--port', '0', '--workspace', workspace],
+        cwd,
+        log: () => undefined,
+        env: { [HARNESS_HOME_ENV]: home },
+      });
+      expect(error).toBeUndefined();
+    },
+  );
 
-  it('沒給 --workspace：cwd 的 .env 與 home 在哪裡都起得來', async () => {
-    const cwd = tempDir('nexus-1620-cwd-');
-    await writeFakeEnv(cwd);
-    const error = await startOrError({
-      argv: ['--port', '0'],
-      cwd,
-      log: () => undefined,
-      env: { [HARNESS_HOME_ENV]: join(cwd, 'home') },
-    });
-    expect(error).toBeUndefined();
-  });
+  it(
+    '沒給 --workspace：cwd 的 .env 與 home 在哪裡都起得來',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const cwd = tempDir('nexus-1620-cwd-');
+      await writeFakeEnv(cwd);
+      const error = await startOrError({
+        argv: ['--port', '0'],
+        cwd,
+        log: () => undefined,
+        env: { [HARNESS_HOME_ENV]: join(cwd, 'home') },
+      });
+      expect(error).toBeUndefined();
+    },
+  );
 });
 
 describe('--patch 與工作區（#2162）', () => {
-  it('在工作區裡：起不來；在外面：照常起', async () => {
+  it('在工作區裡：起不來；在外面：照常起', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
     const workspace = tempDir('nexus-2162-ws-');
     const home = tempDir('nexus-2162-home-');
     const inside = join(workspace, 'p.yml');

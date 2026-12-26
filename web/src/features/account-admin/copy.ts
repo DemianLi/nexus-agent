@@ -45,7 +45,7 @@ export const FAILURE_TEXT: Readonly<Record<AdminFailure, string>> = {
   'signed-out': '登入已失效，請重新登入。',
   forbidden: '你不能管理這個帳號。',
   'not-found': '找不到這個帳號，清單已重新讀取。',
-  'invalid-id': '帳號格式不合規則，請換一個。',
+  'invalid-id': '帳號只能用小寫英文、數字與 . _ -，開頭要是小寫英文或數字，最長 64 字。',
   exists: '已經有這個帳號了。',
   'too-short': '初始密碼太短，請換一組長一點的。',
   throttled: '操作太頻繁，請稍後再試。',

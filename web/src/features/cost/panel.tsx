@@ -81,7 +81,7 @@ function Section({
 }) {
   return (
     <section className="space-y-1.5 px-2 py-3" data-testid={testId} aria-label={title}>
-      <h3 className="text-muted-foreground text-ui font-medium">{title}</h3>
+      <h2 className="text-muted-foreground text-ui font-medium">{title}</h2>
       {children}
     </section>
   );
@@ -153,7 +153,7 @@ function Subagents({
       ) : (
         <>
           {/* 重新讀取不另開 live region（#1290）：只唸得出「開始讀」，讀完的結果不唸，反而多一格。讀取中的列自己寫「讀取中…」。 */}
-          <ul className="divide-border divide-y">
+          <ul role="list" className="divide-border divide-y">
             {runIds.map((runId) => (
               <SubagentRow
                 key={runId}
@@ -204,7 +204,7 @@ const TurnCard = memo(
     return (
       <li className="space-y-1.5 py-3" data-testid="cost-turn" data-seq={row.seq}>
         <div className="flex flex-wrap items-baseline gap-x-2">
-          <h4 className="text-body font-medium">第 {row.number} 輪</h4>
+          <h3 className="text-body font-medium">第 {row.number} 輪</h3>
           <span className="text-muted-foreground text-tip">{row.kindLabel}</span>
         </div>
         <p className="text-muted-foreground flex flex-wrap gap-x-2 text-tip">
@@ -391,7 +391,7 @@ function StructuredCost({
         {turns.length === 0 && meter.earlier === undefined ? (
           <p className="text-muted-foreground text-body">還沒有開過輪</p>
         ) : (
-          <ol className="divide-border divide-y">
+          <ol role="list" className="divide-border divide-y">
             {turns.map((row) => (
               <TurnCard key={row.key} row={row} />
             ))}
@@ -408,7 +408,7 @@ function StructuredCost({
         {subagents.length === 0 ? (
           <p className="text-muted-foreground text-body">這條對話裡還沒有派出子代理</p>
         ) : (
-          <ul className="divide-border divide-y">
+          <ul role="list" className="divide-border divide-y">
             {subagents.map((subagent) => (
               <SubagentCard
                 key={subagent.runId}

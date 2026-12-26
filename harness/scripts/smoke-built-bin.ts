@@ -10,7 +10,7 @@
  *    產物裡也要留著自己的那一個（[#2657](https://github.com/DemianLi/nexus-agent/issues/2657)）：入口被另一個入口 import 時，打包把它的本體搬進
  *    共用 chunk，入口檔只剩一行 re-export，guard 在 chunk 裡永遠是 false，起起來什麼都不印、以 0 結束。這一條只查檔與 guard，不起行程；
  *    照產物真的起 per-thread 是 `verify-packed-install` 的步驟 7，只在 Linux 跑；
- * 4. **真的把 `nexus-serve --port 0` 起起來**（卡上驗收 1「起得來，印出網址」）：`--version` 在載入設定與插件之前就返回了，
+ * 4. **真的把 `nexus-serve --port 0 --process-model single` 起起來**（卡上驗收 1「起得來，印出網址」）：`--version` 在載入設定與插件之前就返回了，
  *    `#settings/*`、插件裸名解析到 `lib`、`cordis.yml` 與 web dist 的相對路徑都量不到。這一條經符號連結、用假 key 與放在 `/var/tmp` 的暫存 home
  *    （不放 `os.tmpdir()`：那裡有暫存目錄規則會干擾），等印出網址與插件清單，送 `SIGTERM`，要 exit 0；有逾時上限，暫存目錄一律收掉。
  *
@@ -19,7 +19,7 @@
  * @module
  */
 
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdtempSync,
@@ -32,6 +32,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { servePid, signalServe, spawnServe } from '../apps/harness/src/spawn-serve.js';
 import { ROOT } from './workspace-packages.js';
 
 const HARNESS = join(ROOT, 'harness/apps/harness');
@@ -90,7 +91,7 @@ try {
 }
 
 /**
- * 經符號連結用純 node 起 `nexus-serve --port 0`，等到印出網址與插件清單，送 SIGTERM，要 exit 0。
+ * 經符號連結用純 node 起 `nexus-serve --port 0 --process-model single`，等到印出網址與插件清單，送 SIGTERM，要 exit 0。
  *
  * @returns 失敗訊息；空陣列代表通過。
  */
@@ -104,12 +105,13 @@ async function smokeServe(): Promise<string[]> {
     mkdirSync(binDir, { recursive: true });
     const link = join(binDir, 'nexus-serve');
     symlinkSync(join(HARNESS, manifest.bin['nexus-serve'] ?? 'lib/serve.js'), link);
-    const child = spawn(process.execPath, [link, '--port', '0'], {
+    // `child` 是看守程式（這支腳本被 `SIGKILL` 時由它收 serve），結束碼與輸出是 serve 的。
+    const child = spawnServe([link, '--port', '0', '--process-model', 'single'], {
       // 假 key：預設是假模型，但 serve 的載入路徑會讀憑證；home 放暫存，不碰真的 ~/.nexus-agent。
       env: { ...env, NEXUS_AGENT_HOME: home, NVIDIA_API_KEY: 'smoke-fake-key' },
       cwd: scratch,
-      stdio: ['ignore', 'pipe', 'pipe'],
     });
+    const served = servePid(child);
     let output = '';
     child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
     child.stderr.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
@@ -117,6 +119,7 @@ async function smokeServe(): Promise<string[]> {
       child.once('exit', (code) => resolve(code));
       child.once('error', () => resolve(null));
     });
+    const pid = await served.catch(() => undefined);
     const deadline = Date.now() + 90_000;
     while (Date.now() < deadline && child.exitCode === null) {
       if (/nexus-agent 在 http:\/\/\S+/u.test(output) && /plugin：/u.test(output)) break;
@@ -134,8 +137,8 @@ async function smokeServe(): Promise<string[]> {
     if (unloadable.length > 0) {
       problems.push(`nexus-serve 有插件載不進來：${JSON.stringify(unloadable.slice(0, 3))}`);
     }
-    if (child.exitCode === null) child.kill('SIGTERM');
-    const killer = setTimeout(() => child.kill('SIGKILL'), 30_000);
+    if (child.exitCode === null) signalServe(pid, 'SIGTERM');
+    const killer = setTimeout(() => signalServe(pid, 'SIGKILL'), 30_000);
     const code = await exited;
     clearTimeout(killer);
     if (code !== 0) {

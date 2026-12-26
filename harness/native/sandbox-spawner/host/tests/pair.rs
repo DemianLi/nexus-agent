@@ -1227,6 +1227,8 @@ fn a_rejected_behind_queued_frames_still_arrives_after_the_leaf_sent_an_oversize
         })
     ));
     assert!(leaf.closed);
+    drop(leaf);
+    rig.step();
     assert_eq!(rig.pair.deadline(rig.start), None);
 }
 
@@ -1358,8 +1360,14 @@ fn a_refused_leaf_that_sends_bytes_no_frame_fits_still_reads_the_rejection() {
     assert_eq!(rig.pair.deadline(rig.start), None);
 }
 
-/// 葉子讀到一框 `rejected{protocol}` 與 EOF，接著寫的寫不進去。
-fn assert_rejected_then_cut(rig: &mut Rig, leaf: &mut Leaf) {
+/// 框太大被拒之後：葉子那一框剩下的還寫得完，讀得到一框 `rejected{protocol}` 與 EOF；葉子關了這一端就放手。
+fn assert_the_rest_is_drained_then_rejected(rig: &mut Rig, mut leaf: Leaf) {
+    assert_eq!(
+        rig.pair.deadline(rig.start),
+        Some(rig.start + CLOSE_TIMEOUT)
+    );
+    // 比 socket 兩端的緩衝大很多：這一端不讀就寫不完。
+    leaf.write(rig, &vec![0; 4 * MAX_FRAME]);
     assert!(matches!(
         leaf.read(rig)[..],
         [PairMessage::Rejected {
@@ -1368,33 +1376,97 @@ fn assert_rejected_then_cut(rig: &mut Rig, leaf: &mut Leaf) {
         }]
     ));
     assert!(leaf.closed);
-    let err = leaf.stream.write_all(&[0; 4]).unwrap_err();
-    assert_eq!(err.kind(), ErrorKind::BrokenPipe);
+    leaf.stream.write_all(&[0; 4]).unwrap();
+    drop(leaf);
+    rig.step();
+    assert_eq!(rig.pair.deadline(rig.start), None);
 }
 
 #[test]
-fn a_connection_rejected_for_an_oversized_frame_is_closed_once_the_rejection_is_written() {
+fn a_connection_rejected_for_an_oversized_frame_is_still_read_until_the_leaf_closes() {
     let (mut rig, mut leaf) = Rig::connected("oversized-conn");
     leaf.stream.write_all(&u32::MAX.to_le_bytes()).unwrap();
     rig.step();
     assert!(!rig.pair.connected());
-    // 讀端在拒絕之前就關了：同一步就不留。
-    assert_eq!(rig.pair.deadline(rig.start), None);
-    assert_eq!(polled(&rig, libc::POLLIN), 1);
-    assert_rejected_then_cut(&mut rig, &mut leaf);
+    assert_eq!(polled(&rig, libc::POLLIN), 2);
+    assert_the_rest_is_drained_then_rejected(&mut rig, leaf);
 }
 
 #[test]
-fn a_waiting_connection_rejected_for_an_oversized_frame_is_closed_once_the_rejection_is_written() {
+fn a_waiting_connection_rejected_for_an_oversized_frame_is_still_read_until_the_leaf_closes() {
     let mut rig = Rig::new("oversized-pending");
     rig.pair.set_leaf(me());
     let mut leaf = Leaf::connect(&rig);
     assert_eq!(rig.events(), []);
     leaf.stream.write_all(&u32::MAX.to_le_bytes()).unwrap();
     rig.step();
-    assert_eq!(rig.pair.deadline(rig.start), None);
-    assert_eq!(polled(&rig, libc::POLLIN), 1);
-    assert_rejected_then_cut(&mut rig, &mut leaf);
+    assert_eq!(polled(&rig, libc::POLLIN), 2);
+    assert_the_rest_is_drained_then_rejected(&mut rig, leaf);
+}
+
+#[test]
+fn a_half_closed_leaf_still_gets_a_rejected_queued_behind_other_frames() {
+    let (mut rig, mut leaf) = Rig::connected("half-closed");
+    let frames = queue_some(&mut rig);
+    leaf.stream.write_all(&u32::MAX.to_le_bytes()).unwrap();
+    leaf.stream.shutdown(std::net::Shutdown::Write).unwrap();
+    rig.step();
+    rig.step();
+    assert_eq!(polled(&rig, libc::POLLIN), 1, "EOF 之後不再 poll 讀端");
+    assert_eq!(leaf.read(&mut rig).len(), frames + 1);
+}
+
+/// [`MAX_PENDING`] 條被拒、還開著的連線。
+fn rig_with_the_cap_of_refused_leaves(tag: &str) -> (Rig, Vec<Leaf>) {
+    let mut rig = Rig::new(tag);
+    rig.pair.set_leaf(me());
+    let mut live = Vec::new();
+    for _ in 0..MAX_PENDING {
+        let mut leaf = Leaf::connect(&rig);
+        leaf.send(&mut rig, &hello(PAIR_PROTOCOL_VERSION + 1));
+        live.push(leaf);
+    }
+    (rig, live)
+}
+
+/// 最舊的那一條沒被擠掉：它還寫得進去。
+fn assert_the_oldest_is_still_read(live: &mut [Leaf]) {
+    let bytes = frame(&encode(&hello(PAIR_PROTOCOL_VERSION)));
+    live[0].stream.write_all(&bytes).unwrap();
+}
+
+#[test]
+fn a_rejected_leaf_that_is_already_gone_does_not_push_out_a_live_one() {
+    let (mut rig, mut live) = rig_with_the_cap_of_refused_leaves("dead-version");
+    let mut dead = Leaf::connect(&rig);
+    let bytes = frame(&encode(&hello(PAIR_PROTOCOL_VERSION + 1)));
+    dead.stream.write_all(&bytes).unwrap();
+    drop(dead);
+    rig.step();
+    assert_the_oldest_is_still_read(&mut live);
+}
+
+#[test]
+fn a_leaf_gone_after_an_oversized_frame_does_not_push_out_a_live_one() {
+    let (mut rig, mut live) = rig_with_the_cap_of_refused_leaves("dead-oversized");
+    let mut dead = Leaf::connect(&rig);
+    dead.stream.write_all(&u32::MAX.to_le_bytes()).unwrap();
+    dead.stream.write_all(&[0; 8192]).unwrap();
+    drop(dead);
+    rig.step();
+    assert_the_oldest_is_still_read(&mut live);
+}
+
+#[test]
+fn a_rejected_leaf_that_only_closed_its_writing_side_does_not_push_out_a_live_one() {
+    let (mut rig, mut live) = rig_with_the_cap_of_refused_leaves("half-version");
+    let mut half = Leaf::connect(&rig);
+    let bytes = frame(&encode(&hello(PAIR_PROTOCOL_VERSION + 1)));
+    half.stream.write_all(&bytes).unwrap();
+    half.stream.shutdown(std::net::Shutdown::Write).unwrap();
+    rig.step();
+    assert_the_oldest_is_still_read(&mut live);
+    half.assert_rejected(&mut rig, RejectCode::Version, "版本不對");
 }
 
 #[test]

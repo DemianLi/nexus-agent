@@ -249,7 +249,6 @@ impl Kernel {
         }
     }
 
-    /// `id` 這個 fiber 解析名字時看到的實體：名字表指著的（每個主體一個），加上它所屬的提交暫存的。
     fn providers_of(&self, id: FiberId, name: &str) -> Vec<u64> {
         let mut by_subject: HashMap<Subject, u64> = self
             .store
@@ -260,13 +259,23 @@ impl Kernel {
         if let (Some(c), Some(commit)) = (self.fiber(id).and_then(|f| f.candidate), &self.commit) {
             if commit.id == c {
                 for ((n, subject), uid) in &commit.staged {
-                    if *n == name {
+                    let ready = self.store.get(*uid).is_some_and(|i| self.serving(i.owner));
+                    let old = by_subject.get(subject);
+                    if *n == name
+                        && (ready || !old.is_some_and(|u| self.awaits_replacement(id, name, *u)))
+                    {
                         by_subject.insert(subject.clone(), *uid);
                     }
                 }
             }
         }
         let mut uids: Vec<u64> = by_subject.into_values().collect();
+        let waiting = uids
+            .iter()
+            .any(|uid| self.may_bind_uid(id, *uid) && self.awaits_replacement(id, name, *uid));
+        if waiting {
+            return Vec::new();
+        }
         uids.sort_unstable();
         uids
     }

@@ -20,8 +20,9 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { exitWithParentArgv } from './exit-with-parent.fixture.js';
 import {
   bundledRgProblems,
   cliRunProblems,
@@ -29,7 +30,6 @@ import {
   headerProblems,
   homepageProblems,
   installedGrepProblems,
-  compositionBinaryProblems,
   perThreadChildrenProblems,
   ripgrepDisclosureProblems,
   serveOutputProblems,
@@ -41,7 +41,10 @@ import {
   spawnerLockProbe,
   spawnerLockProblems,
   stampProblems,
+  supervisorProblems,
   versionProblems,
+  signalGroup,
+  secondServe,
 } from '../../../scripts/release/verify-packed-install.js';
 import {
   spawnerProbeProblems,
@@ -54,71 +57,55 @@ import { isAlive, readPidFile, signalPid } from '@nexus/core/src/test-pids.fixtu
 const ok = { status: 0, stdout: '', stderr: '' };
 
 describe('步驟 7：per-thread 的子行程', () => {
-  const lib = '/opt/nexus/lib';
-  const front = `/usr/bin/node ${lib}/front-process.js --port 0`;
-  const conversation = `/usr/bin/node ${lib}/conversation-process.js --socket /run/a.sock`;
+  const root = '/opt/nexus';
+  const front = `/usr/bin/node ${root}/lib/front-process.js --port 0`;
+  const conversation = `/usr/bin/node ${root}/lib/conversation-process.js --socket /run/a.sock`;
+  const host = `${root}/native/nexus-host --plugins /home/p.json --socket /run/host.sock`;
+  const composition = `${root}/native/nexus-composition --socket /run/c.sock`;
+  const all = [host, front, conversation, composition];
 
-  it('前台與對話行程都跑著，而且是安裝樹裡的那兩支：不報', () => {
-    expect(perThreadChildrenProblems([front, conversation, '/opt/native/nexus-host'], lib)).toEqual(
-      [],
-    );
+  it('開著：宿主、組合行程、前台與對話行程都跑著安裝樹裡的那幾支，不報', () => {
+    expect(perThreadChildrenProblems(all, root, true)).toEqual([]);
   });
 
-  it('少一支就報那一支；別處的同名入口不算', () => {
-    expect(perThreadChildrenProblems([front], lib)).toEqual([
-      expect.stringContaining(`${lib}/conversation-process.js`),
-    ]);
+  it.each([
+    ['宿主', host, `${root}/native/nexus-host`],
+    ['組合行程', composition, `${root}/native/nexus-composition`],
+    ['前台', front, `${root}/lib/front-process.js`],
+    ['對話行程', conversation, `${root}/lib/conversation-process.js`],
+  ])('少了%s就報那一支', (_label, line, path) => {
     expect(
       perThreadChildrenProblems(
-        [front, `/usr/bin/node /elsewhere/lib/conversation-process.js`],
-        lib,
+        all.filter((other) => other !== line),
+        root,
+        true,
       ),
-    ).toHaveLength(1);
-    expect(perThreadChildrenProblems([], lib)).toHaveLength(2);
+    ).toEqual([expect.stringContaining(path)]);
   });
 
-  it('給了組合行程的路徑：它沒跑著就報，跑著不報（#3419）', () => {
-    const composition = '/opt/native/nexus-composition';
-    const running = [front, conversation, `${composition} --socket /run/c.sock`];
-    expect(
-      perThreadChildrenProblems(running, lib, { path: composition, expectRunning: true }),
-    ).toEqual([]);
-    expect(
-      perThreadChildrenProblems([front, conversation], lib, {
-        path: composition,
-        expectRunning: true,
-      }),
-    ).toEqual([expect.stringContaining(composition)]);
+  it('別處的同名執行檔與入口不算', () => {
+    const elsewhere = [
+      '/elsewhere/native/nexus-host',
+      '/elsewhere/native/nexus-composition',
+      '/usr/bin/node /elsewhere/lib/front-process.js',
+      '/usr/bin/node /elsewhere/lib/conversation-process.js',
+    ];
+    expect(perThreadChildrenProblems(elsewhere, root, true)).toHaveLength(4);
   });
 
   it('開關關著：組合行程沒在跑不報，跑著就報（#3425）', () => {
-    const composition = '/opt/native/nexus-composition';
-    expect(
-      perThreadChildrenProblems([front, conversation], lib, {
-        path: composition,
-        expectRunning: false,
-      }),
-    ).toEqual([]);
-    expect(
-      perThreadChildrenProblems([front, conversation, `${composition} --socket /run/c.sock`], lib, {
-        path: composition,
-        expectRunning: false,
-      }),
-    ).toEqual([expect.stringContaining('開關關著')]);
+    expect(perThreadChildrenProblems([host, front, conversation], root, false)).toEqual([]);
+    expect(perThreadChildrenProblems(all, root, false)).toEqual([
+      expect.stringContaining('開關關著'),
+    ]);
   });
 
-  it('打包少了 nexus-composition：監督行程旁邊沒有就報（#3419）', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'verify-composition-'));
-    try {
-      const supervisor = join(dir, 'nexus-supervisor');
-      expect(compositionBinaryProblems(supervisor)).toEqual([
-        expect.stringContaining('nexus-composition'),
-      ]);
-      writeFileSync(join(dir, 'nexus-composition'), '');
-      expect(compositionBinaryProblems(supervisor)).toEqual([]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+  it('serve 要換成安裝樹裡的監督行程；還是 node、或別處的監督行程就報（#3956）', () => {
+    expect(supervisorProblems(`${root}/native/nexus-supervisor --run-dir /r`, root)).toEqual([]);
+    expect(supervisorProblems('/usr/bin/node /opt/nexus/lib/serve.js', root)).toHaveLength(1);
+    expect(
+      supervisorProblems('/elsewhere/native/nexus-supervisor --run-dir /r', root),
+    ).toHaveLength(1);
   });
 });
 
@@ -497,12 +484,92 @@ describe('步驟 6：serve', () => {
   });
 });
 
+describe('secondServe', () => {
+  let dir: string;
+  beforeEach(() => void (dir = mkdtempSync(join(tmpdir(), 'verify-second-'))));
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  const fake = (body: string): void => {
+    mkdirSync(join(dir, 'lib'), { recursive: true });
+    writeFileSync(join(dir, 'lib/serve.js'), body);
+  };
+
+  it('被 home 鎖擋下：不報；起它的是看守程式，不是這個行程', async () => {
+    fake(
+      `if (process.ppid === ${String(process.pid)}) process.exit(2);\n` +
+        "process.stderr.write('已經有另一個 serve 在用'); process.exitCode = 1;\n",
+    );
+    expect(await secondServe(dir, dir, { ...process.env })).toEqual([]);
+  }, 20_000);
+
+  it('沒被擋下、照常服務：到時限收掉，回報', async () => {
+    fake("process.on('SIGTERM', () => process.exit(0));\nsetInterval(() => {}, 1000);\n");
+    expect(await secondServe(dir, dir, { ...process.env }, 1_500)).toEqual([
+      expect.stringMatching(/沒被 home 鎖擋下：exit 0/u),
+    ]);
+  }, 20_000);
+});
+
+describe('signalGroup', () => {
+  it('沒有 pid 就不送；有就送給整個群組', () => {
+    const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+    signalGroup(undefined, 'SIGKILL');
+    expect(kill).not.toHaveBeenCalled();
+    signalGroup(4242, 'SIGKILL');
+    expect(kill).toHaveBeenCalledWith(-4242, 'SIGKILL');
+    kill.mockRestore();
+  });
+});
+
 describe('smokeInstalledServe 逾時送 SIGKILL 給整個行程群組', () => {
   let dir: string;
   beforeEach(() => void (dir = mkdtempSync(join(tmpdir(), 'verify-pgroup-'))));
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
   const alive = isAlive;
+
+  it('serve 收得到 SIGTERM：自己以 0 結束，不必等到逾時', async () => {
+    mkdirSync(join(dir, 'lib'), { recursive: true });
+    writeFileSync(
+      join(dir, 'lib/serve.js'),
+      "process.on('SIGTERM', () => process.exit(0));\nsetInterval(() => {}, 1000);\n",
+    );
+    const problems = await smokeInstalledServe(dir, dir, { ...process.env }, dir, {
+      startupMs: 1_500,
+      terminateMs: 5_000,
+    });
+    expect(problems.join('\n')).toMatch(/serve 沒印出網址/u);
+    expect(problems.join('\n')).not.toMatch(/SIGTERM 後/u);
+  }, 20_000);
+
+  it('看守程式自己被 SIGKILL：serve 不留下', async () => {
+    mkdirSync(join(dir, 'lib'), { recursive: true });
+    const pidFile = join(dir, 'serve.pid');
+    writeFileSync(
+      join(dir, 'lib/serve.js'),
+      [
+        "import { renameSync, writeFileSync } from 'node:fs';",
+        `writeFileSync(${JSON.stringify(pidFile)} + '.tmp', String(process.pid)); renameSync(${JSON.stringify(pidFile)} + '.tmp', ${JSON.stringify(pidFile)});`,
+        'const pid = process.ppid;',
+        "if (Number.isInteger(pid) && pid > 1) process.kill(pid, 'SIGKILL');",
+        'setInterval(() => {}, 1000);',
+      ].join('\n'),
+    );
+    const problems = await smokeInstalledServe(dir, dir, { ...process.env }, dir);
+    const pid = await readPidFile(pidFile);
+    try {
+      expect(problems.join('\n')).toMatch(/SIGTERM 後 exit null/u);
+      await expect.poll(() => alive(pid), { timeout: 3_000, interval: 50 }).toBe(false);
+    } finally {
+      if (alive(pid)) signalPid(pid, 'SIGKILL');
+    }
+  }, 20_000);
+
+  it('看守程式沒回 serve 的 pid 就結束：不掛住，照樣回報', async () => {
+    const env = { ...process.env, NODE_OPTIONS: '--require=/nonexistent-nexus-preload' };
+    const problems = await smokeInstalledServe(dir, dir, env, dir);
+    expect(problems.join('\n')).toMatch(/serve 沒印出網址/u);
+  }, 20_000);
 
   it('serve 忽略 SIGTERM 又起了子行程：逾時被殺之後，子行程也不見', async () => {
     const root = join(dir, 'root');
@@ -523,9 +590,9 @@ describe('smokeInstalledServe 逾時送 SIGKILL 給整個行程群組', () => {
       startupMs: 1_500,
       terminateMs: 500,
     });
-    // serve 沒印網址、被 SIGKILL 殺掉（exit null），這兩條都要現形。
+    // serve 沒印網址、被 SIGKILL 殺掉（看守程式回 128+9），這兩條都要現形。
     expect(problems.join('\n')).toMatch(/serve 沒印出網址/u);
-    expect(problems.join('\n')).toMatch(/SIGTERM 後 exit null/u);
+    expect(problems.join('\n')).toMatch(/SIGTERM 後 exit 137/u);
     expect(existsSync(grandchildPid)).toBe(true);
     const pid = await readPidFile(grandchildPid);
     // 孤兒被 init 收養後還要一點時間才會消失：等到 3 秒。
@@ -570,10 +637,14 @@ describe('smokeInstalledServe 逾時送 SIGKILL 給整個行程群組', () => {
           "console.log('smoke 正常結束（不該走到這裡）');",
         ].join('\n'),
       );
-      const runnerProc = spawn(process.execPath, ['--import', 'tsx', runner], {
-        cwd: join(dirname(fileURLToPath(import.meta.url)), '../../..'),
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
+      const runnerProc = spawn(
+        process.execPath,
+        [...exitWithParentArgv(), '--import', 'tsx', runner],
+        {
+          cwd: join(dirname(fileURLToPath(import.meta.url)), '../../..'),
+          stdio: ['ignore', 'pipe', 'pipe'],
+        },
+      );
       let log = '';
       runnerProc.stdout.on('data', (c: Buffer) => (log += c.toString('utf8')));
       runnerProc.stderr.on('data', (c: Buffer) => (log += c.toString('utf8')));

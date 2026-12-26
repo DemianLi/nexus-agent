@@ -2,7 +2,7 @@
  * 瀏覽器這一端連 agent 的接點。
  *
  * 這裡**沒有 UI**，也刻意不 import 任何 agent 的東西：協定與 client 都在
- * `@nexus/wire`，它只 `import type` 基座的 `@langchain/protocol`，沒有執行期相依。
+ * `@nexus/wire`，它沒有 Node 那側的執行期相依。
  * agent 那一半跑在 Node（backend、MCP 的 stdio 子行程都在那側），
  * 中間就是這條線——`deepagents` 的 `./browser` 進入點少掉 16 個 Node 專屬匯出，
  * 而我們的 `ContainedFilesystemBackend` 繼承的正是其中的 `FilesystemBackend`。

@@ -84,12 +84,24 @@ function scenario() {
 }
 
 describe('成本分頁 →「在觀測分頁看這一輪」', () => {
+  it('標題層級不跳：區段標題是 h2、每一輪是 h3，沒有 h4', async () => {
+    mount(scenario());
+    await act(async () => {});
+    const levels = screen.getAllByRole('heading').map((heading) => Number(heading.tagName[1]));
+    expect(levels).toContain(2);
+    expect(levels).toContain(3);
+    expect(levels.every((level) => level <= 3)).toBe(true);
+    expect(levels.filter((level, index) => index > 0 && level - levels[index - 1]! > 1)).toEqual(
+      [],
+    );
+  });
+
   it('跨面板對得上：成本的 seq、觀測分頁那一組的 seq、兩邊的編號是同一套（含核准續接併回前一輪）', async () => {
     mount(scenario());
     await act(async () => {});
     const turns = screen.getAllByTestId('cost-turn');
     expect(
-      turns.map((row) => [row.getAttribute('data-seq'), row.querySelector('h4')!.textContent]),
+      turns.map((row) => [row.getAttribute('data-seq'), row.querySelector('h3')!.textContent]),
     ).toEqual([
       ['100', '第 1 輪'],
       ['300', '第 2 輪'],

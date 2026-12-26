@@ -6,7 +6,10 @@ import { join } from 'node:path';
 import {
   APPROVAL_NO_CHANNEL,
   APPROVAL_POLICY_NEVER,
+  createApprovalGateMiddleware,
   gateRulesListener,
+  HUMAN_INPUT_CONFIG_KEY,
+  NO_HUMAN_INPUT,
   type ApprovalChannel,
   type ApprovalJudgeFactory,
   type PreToolListener,
@@ -21,6 +24,7 @@ import type { SessionLogLink } from './composition-session-store.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { runServe } from './serve-run.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 import { OWNER_PRINCIPAL } from './wire-principal.js';
 
 const entry = (value: PreToolListener) => ({ value, origin: { name: 'x', id: 'x' } as never });
@@ -83,6 +87,36 @@ describe('組合模式的核准判斷', () => {
       recheck: true,
       channel: 'human',
       humanUnavailable: false,
+      policy: 'ask',
+    });
+  });
+
+  it('判回沒有管道、這次呼叫沒人可問時，理由說的是呼叫；送出去的請求不變', async () => {
+    const { link, sent } = fakeLink((method) =>
+      method === 'approval_gates' ? null : { kind: 'refuse', cause: 'no-channel', because: '看看' },
+    );
+    const judge = createCompositionApprovalJudge(link, () => undefined)([rules], () => undefined);
+    const ran = vi.fn();
+    const wrap = createApprovalGateMiddleware([rules], HUMAN, undefined, undefined, judge)
+      .wrapToolCall as unknown as (request: unknown, handler: unknown) => Promise<unknown>;
+    const result = await wrap(
+      {
+        toolCall: { name: 'rm', args: EXEC.args, id: 'c' },
+        runtime: { configurable: { [HUMAN_INPUT_CONFIG_KEY]: NO_HUMAN_INPUT } },
+      },
+      ran,
+    );
+
+    expect(ran).not.toHaveBeenCalled();
+    expect(JSON.stringify(result)).toContain(
+      '看看，但這一次呼叫沒有人可以回答，所以沒有執行。這不是有人拒絕了它——是沒有可用的核准管道。',
+    );
+    expect(sent[1]![1]).toEqual({
+      chain: 1,
+      name: 'rm',
+      callId: 'c',
+      channel: 'human',
+      humanUnavailable: true,
       policy: 'ask',
     });
   });
@@ -210,7 +244,7 @@ describe('只有 native 會要組合行程的核准連線', () => {
   it.each([
     { loop: 'langgraph', opened: 0 },
     { loop: 'native', opened: 1 },
-  ])('$loop：要了 $opened 次', async ({ loop, opened }) => {
+  ])('$loop：要了 $opened 次', { timeout: SERVE_TEST_TIMEOUT_MS }, async ({ loop, opened }) => {
     const dir = await mkdtemp(join(tmpdir(), 'nca-'));
     const approval = vi.fn(() => fakeLink(allowing).link);
     const running = await runServe({

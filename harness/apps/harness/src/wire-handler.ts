@@ -26,6 +26,10 @@ import { randomUUID } from 'node:crypto';
 import type {
   HostToolDeclaration,
   Command,
+  CommandResponse,
+  GoalPauseState,
+  ThreadDeleteError,
+  ThreadRestoreError,
   EventStreamRequest,
   FileReferenceListResponse,
   SessionReferenceCandidate,
@@ -39,6 +43,8 @@ import type {
   ThreadHistoryResponse,
   TrajectoryTurnDetail,
   TrajectoryTurnResponse,
+  ThreadEventsResponse,
+  AccountRole,
   ThreadHistoryResult,
   ThreadActivityKind,
   ThreadListResponse,
@@ -67,6 +73,9 @@ import type {
 } from '@nexus/wire';
 import {
   hostToolResponseProblem,
+  THREAD_EVENTS_PAGE_MAX,
+  THREAD_LOG_MEDIA_TYPE,
+  threadLogFileName,
   THREAD_FEED_PATH,
   DELETED_THREADS_PATH,
   THREAD_SEARCH_PATH,
@@ -74,6 +83,7 @@ import {
   pageThreadList,
   parseThreadListQuery,
   canonicalClientTimeZone,
+  DELIVERABLE_READ_BYTES_METHOD,
   DELIVERABLE_READ_METHOD,
   encodeBinaryResult,
   encodeSseData,
@@ -122,6 +132,7 @@ import {
   SessionReferenceError,
   successResponse,
   RPC_PARAMS_NOT_IMPLEMENTED,
+  paramsDeclarationProblem,
   unknownParamKeys,
 } from '@nexus/wire';
 import type {
@@ -159,7 +170,9 @@ import { childForkSeed } from './thread-fork.js';
 import { OWNER_PRINCIPAL, principalMayReach } from './wire-principal.js';
 import { parsePath } from './thread-route.js';
 import { roleMayReach } from './route-roles.js';
+import { threadEventsPage } from './thread-events-page.js';
 import type { AccountPrincipal, EmbedPrincipal, WirePrincipal } from './wire-principal.js';
+import type { LogDownloadRecord } from './accounts/account-audit.js';
 import type { GoalId } from '@nexus/goal';
 import type { CommandExecutor } from '@nexus/commands/executor';
 import type { WorkspaceChanges } from '@nexus/plugin-workspace-changes';
@@ -204,6 +217,13 @@ import {
 import { SESSION_LEDGER_UNITS } from './session-totals-host.js';
 import { renameThreadTitle, ThreadTitleInvalidError } from './session-title.js';
 import type { AttachSessionTitleLlm, SessionTitleDetach } from './session-title-llm.js';
+import type { TurnLabelAttachment } from './turn-labels/turn-label-llm.js';
+import {
+  createLocalTurnLabelWriter,
+  parseBackfillInput,
+  parseCorrectionInput,
+} from './turn-labels/turn-label-writer.js';
+import type { TurnLabelWriter } from './turn-labels/turn-label-writer.js';
 import {
   DEFAULT_THREAD_TITLE_MAX_TITLE_BYTES,
   threadTitleConfigSchema,
@@ -216,6 +236,7 @@ import { EMBED_COMMAND_METHODS, EMBED_ROUTE_KINDS, withoutEmbedPrefix } from './
 import { EMBED_REFUSED_HEADER } from './forwarded-principal.js';
 import type { ThreadProfile } from './embed/profile.js';
 import {
+  mayAccountDownloadLog,
   mayAccountOpenThread,
   mayOpenEmbedThread,
   ownerToRecord,
@@ -398,6 +419,13 @@ export interface ThreadAgent {
    */
   readonly attachTitle?: AttachSessionTitleLlm;
   /**
+   * 把每輪標籤接到這條 thread 的 root 日誌上（#3950），選配。沒帶 `--live`、或 `turn-label-llm` 那一列關掉（出廠）就不給。接法同 {@link attachTitle}。
+   */
+  readonly attachTurnLabels?: (
+    log: SessionLog,
+    warn: (message: string) => void,
+  ) => TurnLabelAttachment;
+  /**
    * 組出續行排程器要問域的四件事。**沒開 `--goal-driver` 就整個不給**，那時這條 thread
    * 一輪都不會自己排。
    *
@@ -469,6 +497,28 @@ export interface ThreadForkSeed {
   readonly seed: readonly SessionEvent[];
 }
 
+/** 見 {@link WireHandlerOptions.threadLog}。 */
+export interface ThreadLogPort {
+  /** 帳號現在在帳號簿上的角色；查不到回 `undefined`。 */
+  accountRole(accountId: string): AccountRole | undefined;
+  /** 這條 thread 目前那個世代的日誌檔；沒有回 `undefined`。 */
+  read(
+    threadId: string,
+  ): Promise<{ readonly fileName: string; readonly bytes: Uint8Array } | undefined>;
+  /** 記一筆下載（帳號記帳號與那一次登入，主機擁有者記 `byHostOwner`），寫好才 resolve；拋錯就不送。 */
+  recordDownload(record: LogDownloadRecord): Promise<void>;
+}
+
+/** 十進位的非負整數；別的（空字串、負號、小數、超出安全整數）一律 `undefined`。 */
+function wholeNumberOf(text: string | null): number | undefined {
+  if (text === null || !/^\d+$/u.test(text)) return undefined;
+  const value = Number(text);
+  return Number.isSafeInteger(value) ? value : undefined;
+}
+
+/** 會話日誌下載收的 thread id：碰檔案系統之前先過這一道，`../` 這類字元回 400。 */
+const THREAD_LOG_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
+
 export interface WireHandlerOptions {
   /**
    * 放手寫入方（{@link WireHandler.releaseWriter}）時等閒置的上限（毫秒）；超過就拋，不硬撤。省略就是 30 秒。測試用它縮短，
@@ -528,6 +578,10 @@ export interface WireHandlerOptions {
    * **缺席就是沒有落盤**：`thread.fork` 回 `not_supported`（沒有會話日誌就沒有可以分的東西）。
    */
   readStoredThread?(threadId: string): Promise<ColdStoredSession | undefined>;
+  /**
+   * 會話日誌下載（`GET`／`HEAD /threads/:id/log`）要的帳號簿、日誌與稽核：只有前台有。**缺席就是沒有這條路由**（404）。
+   */
+  threadLog?: ThreadLogPort;
   /** 分叉出來的子 thread 用什麼 id（測試接縫）。省略即 `randomUUID()`。 */
   newThreadId?(): string;
   /**
@@ -872,6 +926,14 @@ export interface IdleSweepingWireHandler extends WireHandler {
    */
   accountRefusal(pathname: string, principal: WirePrincipal): Promise<Response | undefined>;
   /**
+   * 人工更正與補標的寫者（#3950）：前台驗完權限、記完稽核之後交給它。per-thread 的前台換成轉給對話行程的那一支（`front-wire.ts`）。
+   */
+  readonly turnLabels: TurnLabelWriter;
+  /** 一條 thread 的設定檔與擁有者（同內部路由 `access` 答的那一份）；沒有這條回 `undefined`。前台的更正路由拿它判權限。 */
+  threadAccess(
+    threadId: string,
+  ): Promise<{ readonly profile: ThreadProfile; readonly owner?: ThreadOwner } | undefined>;
+  /**
    * 掃一遍閒置的 thread 並撤掉：不閒的重新計時，閒夠久的撤，
    * 撤完才兌現。內部計時器每隔一段時間呼叫同一支；公開是為了測試用假時鐘決定性地驅動它。沒設 `idleEvictMs` 時什麼也不做。
    */
@@ -989,8 +1051,8 @@ async function skillListResponse(
     );
   }
   if (skills === undefined) return unsupported();
-  const result: SkillListResult = { skills };
-  return successResponse(id, result);
+  const value: SkillListResult = { skills };
+  return successResponse('skill.list', id, { ok: true, value });
 }
 
 /**
@@ -1075,7 +1137,9 @@ export function internalThreadPath(
     | 'fork-seed'
     | 'fork-adopt'
     | 'flush'
-    | 'release',
+    | 'release'
+    | 'label-correct'
+    | 'label-backfill',
 ): string {
   return `/internal/threads/${encodeURIComponent(threadId)}/${action}`;
 }
@@ -1129,11 +1193,11 @@ function changesResponse(body: unknown, status = 200): Response {
 const DELIVERABLE_REFUSAL_CODE: Readonly<
   Record<Exclude<DeliverableRefusal, 'bad-request'>, DeliverableRefusalCode>
 > = {
-  'no-anchor': 'deliverable/no-anchor',
-  'not-found': 'deliverable/not-found',
-  'not-regular-file': 'deliverable/not-regular-file',
-  'too-large': 'deliverable/too-large',
-  'not-text': 'deliverable/not-text',
+  'no-anchor': 'deliverable_no_anchor',
+  'not-found': 'deliverable_not_found',
+  'not-regular-file': 'deliverable_not_regular_file',
+  'too-large': 'deliverable_too_large',
+  'not-text': 'deliverable_not_text',
 };
 
 /**
@@ -1141,6 +1205,7 @@ const DELIVERABLE_REFUSAL_CODE: Readonly<
  * 參數不合格是協定錯誤 `invalid_argument`。
  */
 function deliverableFailure(
+  method: typeof DELIVERABLE_READ_METHOD | typeof DELIVERABLE_READ_BYTES_METHOD,
   id: number,
   refused: {
     readonly reason: DeliverableRefusal;
@@ -1153,11 +1218,11 @@ function deliverableFailure(
   }
   const code = DELIVERABLE_REFUSAL_CODE[refused.reason];
   const error: DeliverableReadError =
-    code === 'deliverable/too-large'
+    code === 'deliverable_too_large'
       ? // 每個 `too-large` 的產生處都帶上限（頁、窗口、整檔三處由 `deliverable-files.test.ts` 釘住，整檔讀的當下長大那一處用同一個數字）；沒帶是那邊漏了，不是這裡編一個。
-        { code, message: refused.message, maxBytes: refused.maxBytes ?? Number.NaN }
+        { code, message: refused.message, maxBytes: refused.maxBytes ?? null }
       : { code, message: refused.message };
-  return json(successResponse(id, { ok: false, error }));
+  return json(successResponse(method, id, { ok: false, error }));
 }
 
 function requestedChannels(body: EventStreamRequest): readonly WireChannel[] | undefined {
@@ -1300,8 +1365,10 @@ interface ThreadState {
    * 請求進出、下行掛上與放掉、pump 狀態變動時更新；逐出掃描看到不閒時也更新。
    */
   lastActiveAt: number;
-  /** LLM 標題有一次產生排上或在飛（沒接標題就是假）。閒置逐出的判準之一。 */
+  /** LLM 標題或每輪標籤有一次產生排上或在飛（兩個都沒接就是假）。閒置逐出的判準之一。 */
   readonly titleBusy: () => boolean;
+  /** 每輪標籤；沒接（`attachTurnLabels` 缺席）是 `undefined`。人工更正不靠它，補標靠它。 */
+  readonly turnLabels: TurnLabelAttachment | undefined;
   /** 目標 active 且 armed（續行授權只在行程記憶體裡，撤掉就沒了）。沒接續行排程器就是假。 */
   readonly goalArmed: () => boolean;
   /** 人改目標的把手（`goal.pause`）；沒有 goal 域的組裝是 `undefined`。不依賴續行排程器。 */
@@ -1412,12 +1479,12 @@ function notEmbedded(id: number | null, threadId: string): Response {
  */
 function embedThreadCommand(method: string, id: number, body: unknown): Response | undefined {
   if (method === 'slash.list') {
-    const result: SlashListResult = { commands: [] };
-    return json(successResponse(id, result));
+    const value: SlashListResult = { commands: [] };
+    return json(successResponse('slash.list', id, { ok: true, value }));
   }
   if (method === 'skill.list') {
-    const result: SkillListResult = { skills: [] };
-    return json(successResponse(id, result));
+    const value: SkillListResult = { skills: [] };
+    return json(successResponse('skill.list', id, { ok: true, value }));
   }
   if (method === 'slash.run') {
     return json(errorResponse(id, 'not_supported', '嵌入的對話框不支援斜線命令'));
@@ -1533,7 +1600,7 @@ function modelResponse(
     return errorResponse(id, 'not_supported', '這個組裝沒有每會話的模型選擇（沒帶 --live）');
   }
   if (method === 'model.catalog') {
-    return successResponse(id, {
+    return successResponse('model.catalog', id, {
       ok: true,
       value: { catalog: selection.catalog(), selection: selection.state() },
     });
@@ -1553,7 +1620,7 @@ function modelResponse(
     );
   }
   try {
-    return successResponse(id, {
+    return successResponse('model.select', id, {
       ...selection.select({
         modelId: p.modelId,
         ...(typeof p.reasoningEffort === 'string' && { reasoningEffort: p.reasoningEffort }),
@@ -1599,7 +1666,7 @@ function goalResponse(
   ) {
     return errorResponse(id, 'invalid_argument', 'goal.pause 要 goalId（字串）與 revision（整數）');
   }
-  const stateOf = (goal: { id: string; revision: number; phase: string }) => ({
+  const stateOf = (goal: GoalPauseState): GoalPauseState => ({
     id: goal.id,
     revision: goal.revision,
     phase: goal.phase,
@@ -1611,18 +1678,18 @@ function goalResponse(
     const code = goalErrorCode(error);
     const current = driver.goal();
     if (code === 'GOAL_NOT_FOUND') {
-      return successResponse(id, { ok: false, error: { code: 'goal-not-found' } });
+      return successResponse('goal.pause', id, { ok: false, error: { code: 'goal_not_found' } });
     }
     if (code === 'GOAL_STALE_REVISION' && current !== undefined) {
-      return successResponse(id, {
+      return successResponse('goal.pause', id, {
         ok: false,
-        error: { code: 'goal-stale', current: stateOf(current) },
+        error: { code: 'goal_stale', current: stateOf(current) },
       });
     }
     if (code === 'GOAL_INVALID_TRANSITION' && current !== undefined) {
-      return successResponse(id, {
+      return successResponse('goal.pause', id, {
         ok: false,
-        error: { code: 'goal-not-active', phase: current.phase },
+        error: { code: 'goal_not_active', phase: current.phase },
       });
     }
     throw error;
@@ -1630,8 +1697,8 @@ function goalResponse(
   const after = driver.goal();
   /* v8 ignore next -- 剛暫停成功就一定有目前的目標 */
   if (after === undefined)
-    return successResponse(id, { ok: false, error: { code: 'goal-not-found' } });
-  return successResponse(id, { ok: true, value: { goal: stateOf(after) } });
+    return successResponse('goal.pause', id, { ok: false, error: { code: 'goal_not_found' } });
+  return successResponse('goal.pause', id, { ok: true, value: { goal: stateOf(after) } });
 }
 
 /**
@@ -1686,6 +1753,7 @@ async function feedbackResponse(
     return errorResponse(id, 'invalid_argument', `${method} 缺 params`);
   }
   const p = params as Record<string, unknown>;
+  const threadNotOpened = { ok: false, error: { code: 'target_not_found' } } as const;
 
   if (method === 'feedback.record') {
     if (!optional(p.text, isString) || !optional(p.category, isCategory)) {
@@ -1696,22 +1764,23 @@ async function feedbackResponse(
       );
     }
     if (thread === undefined || service === undefined) {
-      return errorResponse(id, 'invalid_argument', '這條 thread 還沒開過，沒有會話可以記回饋');
+      return successResponse('feedback.record', id, threadNotOpened);
     }
     const result = await service.record(thread.pump.sessionLog, {
       ...(typeof p.text === 'string' && { text: p.text }),
       ...(isCategory(p.category) && { category: p.category }),
     });
-    return successResponse(id, { ...result });
+    return successResponse('feedback.record', id, { ...result });
   }
 
   if (method === 'feedback.list') {
-    // 還沒開過的 thread 沒有日誌，也就沒有評分：回空的，不回錯（web 在任何一條 thread 上都會問）。
     if (thread === undefined || service === undefined) {
-      return successResponse(id, { ok: true, value: { items: [] } });
+      return successResponse('feedback.list', id, threadNotOpened);
     }
     try {
-      return successResponse(id, { ...(await service.list(thread.pump.sessionLog)) });
+      return successResponse('feedback.list', id, {
+        ...(await service.list(thread.pump.sessionLog)),
+      });
     } catch (error) {
       return feedbackFailure(id, error, false, threadId, warn);
     }
@@ -1721,15 +1790,16 @@ async function feedbackResponse(
     return errorResponse(id, 'invalid_argument', `${method} 缺 messageId`);
   }
   const messageId = p.messageId;
-  const notFound = { ok: false, error: { code: 'target-not-found', messageId } };
+  const notFound = { ok: false, error: { code: 'target_not_found', messageId } } as const;
 
   if (method === 'feedback.delete') {
     if (typeof p.ifVersion !== 'string') {
       return errorResponse(id, 'invalid_argument', 'feedback.delete 缺 ifVersion');
     }
-    if (thread === undefined || service === undefined) return successResponse(id, notFound);
+    if (thread === undefined || service === undefined)
+      return successResponse('feedback.delete', id, notFound);
     try {
-      return successResponse(id, {
+      return successResponse('feedback.delete', id, {
         ...(await service.delete(thread.pump.sessionLog, { messageId, ifVersion: p.ifVersion })),
       });
     } catch (error) {
@@ -1749,7 +1819,8 @@ async function feedbackResponse(
       'feedback.put 要 rating（positive／negative）、ifVersion（字串或 null），note 與 category 選填',
     );
   }
-  if (thread === undefined || service === undefined) return successResponse(id, notFound);
+  if (thread === undefined || service === undefined)
+    return successResponse('feedback.put', id, notFound);
   try {
     const result = await service.put(thread.pump.sessionLog, {
       messageId,
@@ -1758,7 +1829,7 @@ async function feedbackResponse(
       ...(isCategory(p.category) && { category: p.category }),
       ifVersion: p.ifVersion,
     });
-    return successResponse(id, { ...result });
+    return successResponse('feedback.put', id, { ...result });
   } catch (error) {
     return feedbackFailure(id, error, true, threadId, warn);
   }
@@ -1800,24 +1871,40 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
 }
 
 /**
- * `ThreadDeletionError` 的代碼翻成協定碼。寬限期過了與原處已有同 id 是
+ * `ThreadDeletionError` 的代碼翻成那支方法的業務失敗回應。寬限期過了與原處已有同 id 是
  * 兩碼，畫面分得出來。翻不到的（讀不動、寫不進）回 `undefined`，由呼叫端當成 `unknown_error`。
  */
-function deletionErrorCode(
+function deletionFailure(
   method: 'thread.delete' | 'thread.restore',
+  id: number,
   code: ThreadDeletionErrorCode,
-): string | undefined {
+): CommandResponse<'thread.delete' | 'thread.restore'> | undefined {
   if (method === 'thread.delete') {
-    if (code === 'not_found') return 'thread_not_found';
-    if (code === 'busy') return 'thread_busy';
-    if (code === 'already_deleted') return THREAD_DELETED;
-    return undefined;
+    const known: ThreadDeleteError['code'] | undefined =
+      code === 'not_found'
+        ? 'thread_not_found'
+        : code === 'busy'
+          ? 'thread_busy'
+          : code === 'already_deleted'
+            ? THREAD_DELETED
+            : undefined;
+    return known === undefined
+      ? undefined
+      : successResponse(method, id, { ok: false, error: { code: known } });
   }
-  if (code === 'not_deleted' || code === 'not_found') return 'thread_not_deleted';
-  if (code === 'busy') return 'thread_busy';
-  if (code === 'expired') return 'restore_expired';
-  if (code === 'conflict') return 'restore_conflict';
-  return undefined;
+  const known: ThreadRestoreError['code'] | undefined =
+    code === 'not_deleted'
+      ? 'thread_not_deleted'
+      : code === 'busy'
+        ? 'thread_busy'
+        : code === 'expired'
+          ? 'restore_expired'
+          : code === 'conflict'
+            ? 'restore_conflict'
+            : undefined;
+  return known === undefined
+    ? undefined
+    : successResponse(method, id, { ok: false, error: { code: known } });
 }
 
 /**
@@ -1906,6 +1993,15 @@ function paramsRejection(
     return errorResponse(id, 'not_supported', `這一版不支援 ${method} 的 ${quoted(unsupported)}`);
   }
   return undefined;
+}
+
+function declarationRejection(
+  id: number,
+  method: RpcMethod,
+  params: unknown,
+): ReturnType<typeof errorResponse> | undefined {
+  const problem = paramsDeclarationProblem(method, params);
+  return problem === undefined ? undefined : errorResponse(id, 'invalid_argument', problem);
 }
 
 /** 斜線命令的 `acceptSteer`／`acceptOpenTurn` 在收尾中拋的例外；只有 `handleSlash` 接，回 `server_closing`。 */
@@ -2011,11 +2107,6 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   let admissionStopped = false;
   /** 正在處理的這個請求是不是前台停准入之後轉來的（{@link WireHandlerOptions.frontClosing}）；跟著請求的 async 鏈走。 */
   const frontClosingScope = new AsyncLocalStorage<true>();
-  /**
-   * 正在處理的這個請求是誰發的，跟著請求的 async 鏈走：沒傳身分的建 thread 路徑（上傳、改名、讀軌跡……）也照它記擁有者與核一次，
-   * 不靠每一條路徑記得把 `principal` 一路帶下去。
-   */
-  const principalScope = new AsyncLocalStorage<WirePrincipal>();
   /** 這一刻還收不收會開新一輪的命令：整台停了，或這個請求是收尾中的前台轉來的。 */
   const admissionClosed = (): boolean => admissionStopped || frontClosingScope.getStore() === true;
 
@@ -2224,6 +2315,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       // 沒接上的欄位還是 `undefined`，收的時候跳過。
       const attached: {
         detachTitle?: SessionTitleDetach;
+        turnLabels?: TurnLabelAttachment;
         unsubscribeFileSearch?: () => void;
         unsubscribeTurns?: () => void;
         unsubscribeGoalActivation?: () => void;
@@ -2252,6 +2344,8 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         // **標題最先拆**：它在任何一輪之外寫日誌，拆掉會中止還在跑的那一次，之後回來的寫不進去。
         // 排在參與者前面，理由同下一條：寫得動日誌的先停手。
         await step('標題', () => attached.detachTitle?.());
+        // 每輪標籤同理：在一輪之外寫日誌，拆掉中止還在跑的分類。
+        await step('每輪標籤', () => attached.turnLabels?.detach());
         // **列檔索引接著收**：中止還在背景跑的走訪，之後的查詢回空。它不寫日誌，
         // 所以排在寫得動日誌的那幾個之間哪裡都不改變誰看到什麼。
         await step('續行授權退訂', () => attached.unsubscribeGoalActivation?.());
@@ -2387,15 +2481,20 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
           // 背景子代理的每一輪也有時鐘，同一列的值。
           ...(options.turnClock !== undefined && { turnClock: options.turnClock }),
         }));
-        // **接在最後，理由同 `cli.ts`**：上面那個口接的三件事是觀察者，落盤不改變任何人看得到什麼，
-        // 所以順序在功能上沒有差別；排最後是為了讓讀的人看到的因果跟實際一致。
+        // **接在最後，理由同 `cli.ts`**：上面那個口接的三件事是觀察者，落盤排在它們後面，順序承重：
+        // 排在前面的話，後面的訂閱者拋錯、子日誌撤掉重建時，落盤會撞名。
         const persistence = (attached.persistence = threadAgent.attachPersistence?.(pump.sessions));
         // **沒開落盤時 `flush` 就整個缺席**，而不是一個假裝成功的 no-op：`late.flush?.()`
         // 的缺席語意就是「這條路上沒有耐久檢查點」，同 `attachPersistence` 自己的規矩。
         late.flush = persistence === undefined ? undefined : () => persistence.flush();
+        pump.setFlushBeforeResume(async () => persistence?.flush());
         // **LLM 標題接在落盤之後**，同 `cli.ts`：它寫的兩顆照常落地。只接 root，子代理的日誌不排。
         attached.detachTitle = threadAgent.attachTitle?.(pump.sessionLog, (message) =>
           options.warn?.(`[標題] thread ${threadId} ${message}`),
+        );
+        // 每輪標籤同標題：接在落盤之後、只接 root。
+        attached.turnLabels = threadAgent.attachTurnLabels?.(pump.sessionLog, (message) =>
+          options.warn?.(`[每輪標籤] thread ${threadId} ${message}`),
         );
         // **列檔索引跟 pump 同一刻建**：它要聽的是這條 thread 的 root 日誌，而那份日誌在這裡誕生。
         const fileSearch = (attached.fileSearch =
@@ -2463,7 +2562,10 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
           slashInFlight: false,
           promptRequestsInFlight: new Map(),
           lastActiveAt: now(),
-          titleBusy: () => attached.detachTitle?.busy?.() ?? false,
+          titleBusy: () =>
+            (attached.detachTitle?.busy?.() ?? false) ||
+            (attached.turnLabels?.detach.busy() ?? false),
+          turnLabels: attached.turnLabels,
           goalControl: threadAgent.goalControl?.(() => pump.sessionLog),
           goalArmed: () => {
             if (driver === undefined) return false;
@@ -2548,22 +2650,22 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
    *
    * @param threadId - 哪一條。
    * @param id - 回給哪一顆上行封包；下行那條沒有，是 `null`。
-   * @param principal - 嵌入連線（`profile` 是 `embed`）的身分：新的 thread 記它當擁有者（主機擁有者不記），建好之後再核它打不打得開。嵌入連線沒給就拒。
+   * @param principal - 發請求的身分。`undefined` 只給不經請求的內部路徑（分叉收養），這時不記擁有者、也不核。
    * @param route - 嵌入連線被拒時記進稽核的路由種類（{@link refuseEmbed}）。
    * @returns 這條 thread，或一個已經包好的錯誤回應。
    */
   async function threadOrError(
     threadId: string,
     id: number | null,
-    fork?: ThreadForkSeed,
-    profile: ThreadProfile = 'full',
-    principal?: WirePrincipal,
+    fork: ThreadForkSeed | undefined,
+    profile: ThreadProfile,
+    principal: WirePrincipal | undefined,
     route: EmbedAccessRoute = 'command',
     forkOwner?: ThreadOwner,
   ): Promise<ThreadState | Response> {
     try {
-      const who = principal ?? principalScope.getStore();
-      const recorded = forkOwner ?? (who === undefined ? undefined : ownerToRecord(who));
+      const recorded =
+        forkOwner ?? (principal === undefined ? undefined : ownerToRecord(principal));
       const owner =
         recorded !== undefined && (profile === 'embed') === (recorded.kind === undefined)
           ? recorded
@@ -2577,7 +2679,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         if (principal === undefined || !mayOpenEmbedThread(principal, thread.owner)) {
           return refuseEmbed('thread_not_owned', id, threadId, principal, route);
         }
-      } else if (who?.kind === 'account' && !mayAccountOpenThread(who, thread)) {
+      } else if (principal?.kind === 'account' && !mayAccountOpenThread(principal, thread)) {
         return accountNotOwned(id, threadId);
       }
       return thread;
@@ -2660,12 +2762,13 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     threadId: string,
     search: URLSearchParams,
     request: Request,
+    principal: WirePrincipal,
   ): Promise<Response> {
     const store = options.attachments;
     if (store === undefined) {
       return json(errorResponse(null, 'not_supported', '這個組裝沒有附件儲存，不收上傳'));
     }
-    const thread = await threadOrError(threadId, null);
+    const thread = await threadOrError(threadId, null, undefined, 'full', principal);
     if (thread instanceof Response) return thread;
     let ref: FileAttachmentRef;
     try {
@@ -3174,7 +3277,9 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         const thread = await existing.catch(() => undefined);
         thread?.pump.cancel();
       }
-      return json(successResponse(envelope.id, { accepted: true }));
+      return json(
+        successResponse('run.cancel', envelope.id, { ok: true, value: { accepted: true } }),
+      );
     }
     // **收尾中不開新一輪**。冷 thread 擋在 `threadFor` 之前：不為一句不會收的話組 agent、起 MCP 子行程再拆掉。熱的 thread 的
     // `run.start` 在下面、request_id 去重**之後**才擋（窗前收過的重送要拿回原本的 `run_id`）。`slash.run` 看不出一行會不會 steer，
@@ -3187,7 +3292,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       // 對單一背景子代理傳話、單獨停。
       //
       // - `subagent.interrupt`：**不經 `threadFor`**，同 `run.cancel`——host 是這條 thread 的 agent 的，沒建過的 thread 沒有任何
-      //   常駐的背景子代理，不為了回「沒有」建一個 agent；冷的子代理 interrupt 本來就是 no-op。
+      //   常駐的背景子代理，不為了回「沒有」建一個 agent。
       // - `subagent.send`：**經 `threadFor`**。重啟之後 host 的編號表在記憶體裡沒了，冷的子代理要這條 thread 的 agent
       //   建起來、host 冷讀 root 日誌上的 `subagent/catalog`，才叫得醒。磁碟上沒有這條 thread 的
       //   不建——那時就是找不到，不為它建一個 agent。
@@ -3208,7 +3313,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         thread === undefined &&
         (await threadKnown(threadId))
       ) {
-        const built = await threadOrError(threadId, envelope.id);
+        const built = await threadOrError(threadId, envelope.id, undefined, 'full', principal);
         if (built instanceof Response) return built;
         thread = built;
       }
@@ -3219,7 +3324,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     }
     if (isFeedbackMethod(method)) {
       // 評分與評語：**不經 `threadFor`**，同 `run.cancel`——評的是這條 thread 上已經出現過
-      // 的回覆，沒開過的 thread 沒有東西可評，不為了回一個 target-not-found 建一個 agent。
+      // 的回覆，沒開過的 thread 沒有東西可評，不為了回一個 target_not_found 建一個 agent。
       // **也不看 `slashInFlight` 與「還在跑」**：跑著、停在核准點都能評。
       const existing = threads.get(threadId);
       const thread = existing === undefined ? undefined : await existing.catch(() => undefined);
@@ -3229,7 +3334,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     }
     if (method === 'thread.rename') {
       // 改名：要這條會話是活的，所以**經 `threadFor`**（先確認它存在，免得為一個不存在的 id 建 agent）。
-      return handleRename(threadId, envelope.id, body);
+      return handleRename(threadId, envelope.id, body, principal);
     }
     if (method === 'thread.fork') {
       // 分叉：讀來源**不經 `threadFor(來源)`**（活的讀記憶體、不在就冷讀），冷的來源不為它佔名額、不建 agent；
@@ -3258,7 +3363,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         return json(errorResponse(envelope.id, 'not_supported', '這個組裝沒有可點名的子代理清單'));
       }
       return json(
-        successResponse(envelope.id, {
+        successResponse('subagent.list', envelope.id, {
           ok: true,
           value: {
             subagents: thread.subagentKinds.map(({ name, description }) => ({ name, description })),
@@ -3290,7 +3395,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         );
       }
       return json(
-        successResponse(envelope.id, {
+        successResponse('permission.catalog', envelope.id, {
           ok: true,
           value: { catalog: thread.permissionPresets.catalog() },
         }),
@@ -3352,7 +3457,10 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         // （`@nexus/core` 的 `inbox.ts`）：`run_id` 兼作佇列項目 id，畫面靠它對人。
         for (;;) {
           const seen = pump.findPromptRequest(requestId);
-          if (seen !== undefined) return json(successResponse(command.id, { run_id: seen }));
+          if (seen !== undefined)
+            return json(
+              successResponse('run.start', command.id, { ok: true, value: { run_id: seen } }),
+            );
           const pending = thread.promptRequestsInFlight.get(requestId);
           if (pending === undefined) break;
           // 同一個編號的第一個請求還在收（等附件）：等它落定。它進了佇列就是上面那個分支，被擋下（`undefined`）就輪到這一個。
@@ -3431,6 +3539,8 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
             errorResponse(command.id, 'invalid_argument', 'run.start 的 mode 要是 queue 或 steer'),
           );
         }
+        const undeclared = declarationRejection(command.id, 'run.start', params);
+        if (undeclared !== undefined) return json(undeclared);
         // **`run_id` 就是這一件在送出佇列裡的 id**：畫面據它對上自己送出的那一句（推送裡的 `claimed.id`，插話是
         // `claimedNextStep` 裡的那一件）。插話在這一輪不收時退成排隊，由 pump 決定，這裡不分。
         const runId = crypto.randomUUID();
@@ -3460,7 +3570,9 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
           ...(context !== undefined && { context }),
           ...(hostTools !== undefined && { hostTools }),
         });
-        return json(successResponse(command.id, { run_id: runId }));
+        return json(
+          successResponse('run.start', command.id, { ok: true, value: { run_id: runId } }),
+        );
       } finally {
         // 進了佇列就查得到它的 `run_id`；被任何一道擋下就是 `undefined`，等著的重送自己重新判。
         if (requestId !== undefined) {
@@ -3532,14 +3644,15 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         return json(errorResponse(command.id, 'invalid_argument', errorMessage(error)));
       }
     }
+    const undeclared = declarationRejection(command.id, 'input.respond', params);
+    if (undeclared !== undefined) return json(undeclared);
+    start(pump, {
+      kind: 'resume',
+      interruptId: params.interrupt_id,
+      response: params.response,
+    });
     return json(
-      successResponse(command.id, {
-        run_id: start(pump, {
-          kind: 'resume',
-          interruptId: params.interrupt_id,
-          response: params.response,
-        }),
-      }),
+      successResponse('input.respond', command.id, { ok: true, value: { accepted: true } }),
     );
   }
 
@@ -3564,8 +3677,8 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     signal: AbortSignal,
   ): Promise<Response> {
     if (method === 'slash.list') {
-      const result: SlashListResult = { commands: thread.commands.list() };
-      return json(successResponse(id, result));
+      const value: SlashListResult = { commands: thread.commands.list() };
+      return json(successResponse('slash.list', id, { ok: true, value }));
     }
 
     const params = (body as { params?: { line?: unknown } }).params;
@@ -3600,6 +3713,8 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         errorResponse(id, 'invalid_argument', '這條 thread 上已經有一個斜線命令在跑：等它回來'),
       );
     }
+    const undeclared = declarationRejection(id, 'slash.run', params);
+    if (undeclared !== undefined) return json(undeclared);
 
     thread.slashInFlight = true;
     try {
@@ -3623,7 +3738,12 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       if (execution === undefined) {
         // 語法不符或名字不認得。**日誌裡一個字都沒有**（執行器保證），線上也不是錯誤
         // ——封包是好的，只是那一行不是命令。
-        return json(successResponse(id, { kind: 'unknown' } satisfies SlashRunResult));
+        return json(
+          successResponse('slash.run', id, {
+            ok: true,
+            value: { kind: 'unknown' } satisfies SlashRunResult,
+          }),
+        );
       }
       const { commandId, result, steers } = execution;
       // **`command/done` 已經寫完了才開這一輪**（`CommandInvocation.steer` 的時刻承諾）：日誌上 `command/run` → `command/done`
@@ -3637,20 +3757,21 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
           ...(attachments !== undefined && { attachments }),
         });
       return json(
-        successResponse(
-          id,
-          result.kind === 'success'
-            ? ({
-                kind: 'success',
-                command_id: commandId,
-                ...(result.text === undefined ? {} : { text: result.text }),
-              } satisfies SlashRunResult)
-            : ({
-                kind: 'error',
-                command_id: commandId,
-                text: result.text,
-              } satisfies SlashRunResult),
-        ),
+        successResponse('slash.run', id, {
+          ok: true,
+          value:
+            result.kind === 'success'
+              ? ({
+                  kind: 'success',
+                  command_id: commandId,
+                  ...(result.text === undefined ? {} : { text: result.text }),
+                } satisfies SlashRunResult)
+              : ({
+                  kind: 'error',
+                  command_id: commandId,
+                  text: result.text,
+                } satisfies SlashRunResult),
+        }),
       );
     } catch (error) {
       // 收尾中：命令要 steer 起一輪、或要改出一個會讓排程器開一輪的狀態，被 `acceptSteer`／`acceptOpenTurn` 擋下。線上是 wire 錯誤碼，不是 `kind: 'error'` 的命令結果——
@@ -3660,10 +3781,10 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       // `command/done`**（執行器在往外拋之前就寫完了），所以線上跟前一種形狀一樣——
       // 少的只有 `command_id`，理由見 `SlashRunResult`。
       return json(
-        successResponse(id, {
-          kind: 'error',
-          text: errorMessage(error),
-        } satisfies SlashRunResult),
+        successResponse('slash.run', id, {
+          ok: true,
+          value: { kind: 'error', text: errorMessage(error) } satisfies SlashRunResult,
+        }),
       );
     } finally {
       thread.slashInFlight = false;
@@ -3741,13 +3862,15 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     body: unknown,
   ): Promise<Response> {
     const params = (body as { params?: unknown }).params as
-      { run_id?: unknown; text?: unknown; client_time_zone?: unknown } | null | undefined;
+      | { run_id?: unknown; text?: unknown; client_time_zone?: unknown; message_id?: unknown }
+      | null
+      | undefined;
     if (typeof params?.run_id !== 'string' || params.run_id === '') {
       return json(errorResponse(id, 'invalid_argument', `${method} 缺 run_id`));
     }
-    const accepted = () => json(successResponse(id, { accepted: true }));
+    const accepted = () =>
+      json(successResponse(method, id, { ok: true, value: { accepted: true } }));
     if (method !== SUBAGENT_SEND_METHOD) {
-      // 不認得的、沒在跑的、沒有背景派出：被接受的 no-op，不讓呼叫端靠回應試探編號。
       background?.interrupt(params.run_id);
       return accepted();
     }
@@ -3760,6 +3883,22 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     // 子代理」之前**：不合法的輸入不論編號對不對都被擋下，不讓呼叫端靠回應的差別試探編號。
     const clientTimeZone = clientTimeZoneOf(id, method, params.client_time_zone);
     if (clientTimeZone instanceof Response) return clientTimeZone;
+    // 客戶端給這一句的編號：選填，格式同 `run.start` 的 `request_id`，但不拿來去重。
+    const messageId = params.message_id;
+    if (
+      messageId !== undefined &&
+      (typeof messageId !== 'string' ||
+        messageId === '' ||
+        messageId.length > REQUEST_ID_MAX_LENGTH)
+    ) {
+      return json(
+        errorResponse(
+          id,
+          'invalid_argument',
+          `${method} 的 message_id 要是非空字串，至多 ${REQUEST_ID_MAX_LENGTH} 個字元`,
+        ),
+      );
+    }
     // 太大的人話：跟 `run.start` 同一道，同樣只在 `native` 下擋；也排在找編號之前。
     const sizeError = sizeRejection(id, params.text);
     if (sizeError !== undefined) return json(sizeError);
@@ -3771,7 +3910,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     if (admissionClosed()) return serverClosing(id);
     try {
       // 冷的先接回來再投遞；已常駐的立刻過。
-      await background.sendFromUser(params.run_id, params.text, clientTimeZone);
+      await background.sendFromUser(params.run_id, params.text, clientTimeZone, messageId);
     } catch (error) {
       if (!(error instanceof BackgroundSubagentError)) throw error;
       // 叫醒本身失敗（租約被別的行程握著、日誌壞了……）沒有專屬的碼：它不是「找不到」「名額滿」「已關閉」，原因進日誌。
@@ -3832,6 +3971,8 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         errorResponse(id, 'invalid_argument', 'queue.update 的 action 要是 edit、remove 或 steer'),
       );
     }
+    const undeclared = declarationRejection(id, 'queue.update', params);
+    if (undeclared !== undefined) return json(undeclared);
     const outcome = pump.updateQueue(params.item_id, action);
     if (outcome === 'not-found') {
       return json(
@@ -3847,7 +3988,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         ),
       );
     }
-    return json(successResponse(id, { accepted: true }));
+    return json(successResponse('queue.update', id, { ok: true, value: { accepted: true } }));
   }
 
   /**
@@ -3926,7 +4067,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         case 'thread.pin':
           await organization.pin(threadId, () => threadKnown(threadId));
           return json(
-            successResponse(id, {
+            successResponse('thread.pin', id, {
               ok: true,
               value: {
                 pinnedThreadIds: await visibleIds(
@@ -3940,7 +4081,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         case 'thread.unpin':
           await organization.unpin(threadId);
           return json(
-            successResponse(id, {
+            successResponse('thread.unpin', id, {
               ok: true,
               value: {
                 pinnedThreadIds: await visibleIds(
@@ -3971,7 +4112,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
             warn: (message) => options.warn?.(message),
           });
           return json(
-            successResponse(id, {
+            successResponse('thread.archive', id, {
               ok: true,
               value: {
                 archivedThreadIds: await visibleIds(
@@ -3986,7 +4127,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         case 'thread.unarchive':
           await organization.unarchive(threadId);
           return json(
-            successResponse(id, {
+            successResponse('thread.unarchive', id, {
               ok: true,
               value: {
                 archivedThreadIds: await visibleIds(
@@ -4000,14 +4141,21 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       }
     } catch (error) {
       if (error instanceof ThreadUnknownError) {
-        return json(successResponse(id, { ok: false, error: { code: 'thread_not_found' } }));
+        return json(
+          successResponse(`thread.${error.operation}` as const, id, {
+            ok: false,
+            error: { code: 'thread_not_found' },
+          }),
+        );
       }
       if (error instanceof ThreadArchivedPinError) {
-        return json(successResponse(id, { ok: false, error: { code: 'thread_archived' } }));
+        return json(
+          successResponse('thread.pin', id, { ok: false, error: { code: 'thread_archived' } }),
+        );
       }
       if (error instanceof ThreadActiveError) {
         return json(
-          successResponse(id, {
+          successResponse('thread.archive', id, {
             ok: false,
             error: { code: 'thread_active', activity: [...error.activity] },
           }),
@@ -4052,7 +4200,12 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
    * 要這條會話**活著**：「活著」是 `threadFor`（只在磁碟上的會重開）。不存在 → `thread_not_found`。
    * 寫在日誌上，所以沒落盤的 server 上改名只活到這個行程結束，同這個 server 上其他所有日誌事件。
    */
-  async function handleRename(threadId: string, id: number, body: unknown): Promise<Response> {
+  async function handleRename(
+    threadId: string,
+    id: number,
+    body: unknown,
+    principal: WirePrincipal,
+  ): Promise<Response> {
     const params = (body as { params?: unknown }).params;
     const title =
       typeof params === 'object' && params !== null
@@ -4062,9 +4215,11 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       return json(errorResponse(id, 'invalid_argument', 'thread.rename 的 title 要是字串'));
     }
     if (!(await threadKnown(threadId))) {
-      return json(successResponse(id, { ok: false, error: { code: 'thread_not_found' } }));
+      return json(
+        successResponse('thread.rename', id, { ok: false, error: { code: 'thread_not_found' } }),
+      );
     }
-    const thread = await threadOrError(threadId, id);
+    const thread = await threadOrError(threadId, id, undefined, 'full', principal);
     if (thread instanceof Response) return thread;
     try {
       const accepted = renameThreadTitle(
@@ -4078,11 +4233,11 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       } catch (error: unknown) {
         options.warn?.(`[thread] "${threadId}" 改名之後排空失敗：${errorChain(error)}`);
       }
-      return json(successResponse(id, { ok: true, value: accepted }));
+      return json(successResponse('thread.rename', id, { ok: true, value: accepted }));
     } catch (error) {
       if (error instanceof ThreadTitleInvalidError) {
         return json(
-          successResponse(id, {
+          successResponse('thread.rename', id, {
             ok: false,
             error: { code: 'title_invalid', message: error.message },
           }),
@@ -4163,7 +4318,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     const childId = options.newThreadId?.() ?? randomUUID();
     const child = await threadOrError(childId, id, source.fork, 'full', principal);
     if (child instanceof Response) return child;
-    return json(successResponse(id, { ok: true, value: { threadId: childId } }));
+    return json(successResponse('thread.fork', id, { ok: true, value: { threadId: childId } }));
   }
 
   async function flushSourceBeforeSeed(
@@ -4226,11 +4381,21 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       };
     }
     if (source === undefined) {
-      return { answer: successResponse(id, { ok: false, error: { code: 'thread_not_found' } }) };
+      return {
+        answer: successResponse('thread.fork', id, {
+          ok: false,
+          error: { code: 'thread_not_found' },
+        }),
+      };
     }
     const boundary = forkBoundaryOf(source.events, messageId);
     if (boundary === undefined) {
-      return { answer: successResponse(id, { ok: false, error: { code: 'fork_unavailable' } }) };
+      return {
+        answer: successResponse('thread.fork', id, {
+          ok: false,
+          error: { code: 'fork_unavailable' },
+        }),
+      };
     }
     await flushSourceBeforeSeed(sourceId, source.live);
     return {
@@ -4293,7 +4458,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       forkedBy,
     );
     if (child instanceof Response) return child;
-    return json(successResponse(id, { ok: true, value: { threadId: childId } }));
+    return json(successResponse('thread.fork', id, { ok: true, value: { threadId: childId } }));
   }
 
   /**
@@ -4326,18 +4491,18 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         });
         feed.announce({ type: 'removed', threadId });
         return json(
-          successResponse(id, {
+          successResponse('thread.delete', id, {
             ok: true,
             value: { threadId, deletedAt: view.deletedAt, expiresAt: view.expiresAt },
           }),
         );
       }
       await port.restore({ threadId, actor });
-      return json(successResponse(id, { ok: true, value: { threadId } }));
+      return json(successResponse('thread.restore', id, { ok: true, value: { threadId } }));
     } catch (error) {
       if (error instanceof ThreadDeletionError) {
-        const code = deletionErrorCode(method, error.code);
-        if (code !== undefined) return json(successResponse(id, { ok: false, error: { code } }));
+        const failure = deletionFailure(method, id, error.code);
+        if (failure !== undefined) return json(failure);
       }
       return json(
         errorResponse(
@@ -4642,6 +4807,93 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     return json(response);
   }
 
+  /** `GET /threads/:id/events?from=&limit=`：日誌上 `seq` 從 `from` 起的事件，原樣，不經投影單元。 */
+  async function handleThreadEvents(
+    threadId: string,
+    search: URLSearchParams,
+    principal: WirePrincipal,
+  ): Promise<Response> {
+    const from = wholeNumberOf(search.get('from'));
+    const limitText = search.get('limit');
+    const limit = limitText === null ? THREAD_EVENTS_PAGE_MAX : wholeNumberOf(limitText);
+    if (from === undefined || limit === undefined || limit < 1) {
+      return json(errorResponse(null, 'invalid_argument', 'from 要是非負整數，limit 要是正整數'));
+    }
+    const thread = await threadOrError(threadId, null, undefined, 'full', principal);
+    if (thread instanceof Response) return thread;
+    const result = threadEventsPage(thread.pump.sessionLog.events, from, limit);
+    return json({ type: 'success', result } satisfies ThreadEventsResponse);
+  }
+
+  /**
+   * `GET`／`HEAD /threads/:id/log`：權限見 `mayAccountDownloadLog`，主機擁有者全部。`HEAD` 只回能不能下載，不讀檔、不記稽核；
+   * `GET` 先讀穩定快照、記好稽核（大小就是要送的位元組數），才送。
+   */
+  async function handleThreadLog(
+    threadId: string,
+    probe: boolean,
+    principal: WirePrincipal,
+  ): Promise<Response> {
+    const port = options.threadLog;
+    if (port === undefined) return new Response('not found', { status: 404 });
+    if (!THREAD_LOG_ID.test(threadId)) {
+      return new Response('malformed thread id', { status: 400 });
+    }
+    let access: Awaited<ReturnType<typeof accessOfThread>>;
+    try {
+      access = await accessOfThread(threadId);
+    } catch (error: unknown) {
+      options.warn?.(`[日誌下載] thread "${threadId}" 的擁有者讀不了：${errorChain(error)}`);
+      return new Response('access failed', { status: 500 });
+    }
+    if (access === undefined) return new Response('not found', { status: 404 });
+    const { owner } = access;
+    const allowed =
+      principal.kind === 'owner' ||
+      (principal.kind === 'account' &&
+        mayAccountDownloadLog(
+          principal,
+          owner,
+          owner?.kind === 'account' ? port.accountRole(owner.userId) : undefined,
+        ));
+    if (!allowed) {
+      return json(
+        errorResponse(null, THREAD_NOT_OWNED, `沒有下載 thread "${threadId}" 會話日誌的權限`),
+        403,
+      );
+    }
+    if (probe) return new Response(null, { status: 200, headers: { 'cache-control': 'no-store' } });
+    let file: Awaited<ReturnType<ThreadLogPort['read']>>;
+    try {
+      file = await port.read(threadId);
+    } catch (error: unknown) {
+      options.warn?.(`[日誌下載] thread "${threadId}" 的會話日誌讀不了：${errorChain(error)}`);
+      return new Response('log read failed', { status: 500 });
+    }
+    if (file === undefined) return new Response('not found', { status: 404 });
+    try {
+      await port.recordDownload({
+        event: 'log_download',
+        threadId,
+        bytes: file.bytes.length,
+        ...(principal.kind === 'account'
+          ? { by: principal.accountId, byLoginId: principal.loginId }
+          : { byHostOwner: true as const }),
+      });
+    } catch (error: unknown) {
+      options.warn?.(`[日誌下載] thread "${threadId}" 的下載稽核寫不進去：${errorChain(error)}`);
+      return new Response('audit failed', { status: 500 });
+    }
+    return new Response(file.bytes, {
+      headers: {
+        'content-type': THREAD_LOG_MEDIA_TYPE,
+        'content-disposition': `attachment; filename="${threadLogFileName(threadId, file.fileName)}"`,
+        'x-content-type-options': 'nosniff',
+        'cache-control': 'no-store',
+      },
+    });
+  }
+
   /**
    * `GET /threads/:id/trajectory/turn?seq=|messageId=[&runId=]`：
    * 軌跡某個邏輯輪的細節，契約見 `trajectoryTurnPath`。**這裡只負責找到日誌與單元、把錨點交下去、把結果與失敗翻成封包**；
@@ -4653,6 +4905,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   async function handleTrajectoryTurn(
     threadId: string,
     search: URLSearchParams,
+    principal: WirePrincipal,
   ): Promise<Response> {
     const runId = search.get('runId');
     const seq = search.get('seq');
@@ -4662,7 +4915,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         errorResponse(null, 'invalid_argument', '要給 seq 或 messageId（背景子代理可只給 runId）'),
       );
     }
-    const thread = await threadOrError(threadId, null);
+    const thread = await threadOrError(threadId, null, undefined, 'full', principal);
     if (thread instanceof Response) return thread;
     const unit = thread.pump.projectionUnits.find((each) => each.key === TRAJECTORY_PROJECTION);
     if (unit?.detail === undefined) {
@@ -4761,8 +5014,9 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     threadId: string,
     search: URLSearchParams,
     signal: AbortSignal,
+    principal: WirePrincipal,
   ): Promise<Response> {
-    const thread = await threadOrError(threadId, null);
+    const thread = await threadOrError(threadId, null, undefined, 'full', principal);
     if (thread instanceof Response) return thread;
     const { fileSearch } = thread;
     return referenceResponse(
@@ -4985,10 +5239,10 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         return json(errorResponse(id, 'invalid_argument', '交付檔的翻頁參數不對。'));
       }
       const found = await locateAt(threadId, seq, index);
-      if (found.kind === 'refused') return deliverableFailure(id, found);
+      if (found.kind === 'refused') return deliverableFailure(DELIVERABLE_READ_METHOD, id, found);
       const page = await readDeliverablePage(found.value, deliverableLimits, offset, limit);
-      if (page.kind === 'refused') return deliverableFailure(id, page);
-      return json(successResponse(id, { ok: true, value: page.value }));
+      if (page.kind === 'refused') return deliverableFailure(DELIVERABLE_READ_METHOD, id, page);
+      return json(successResponse('deliverable.read', id, { ok: true, value: page.value }));
     }
 
     // `deliverable.readBytes`：**給 `offset`／`length` 就是窗口，都不給是整檔**（下載）。
@@ -5001,17 +5255,22 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         return json(errorResponse(id, 'invalid_argument', '交付檔的位元組窗口參數不對。'));
       }
       const window = resolveDeliverableWindow(offset, length, deliverableLimits);
-      if (window.kind === 'refused') return deliverableFailure(id, window);
+      if (window.kind === 'refused')
+        return deliverableFailure(DELIVERABLE_READ_BYTES_METHOD, id, window);
       const found = await locateAt(threadId, seq, index);
-      if (found.kind === 'refused') return deliverableFailure(id, found);
+      if (found.kind === 'refused')
+        return deliverableFailure(DELIVERABLE_READ_BYTES_METHOD, id, found);
       const read = await readDeliverableWindow(found.value, window.value);
-      if (read.kind === 'refused') return deliverableFailure(id, read);
+      if (read.kind === 'refused')
+        return deliverableFailure(DELIVERABLE_READ_BYTES_METHOD, id, read);
       value = read.value;
     } else {
       const found = await locateAt(threadId, seq, index);
-      if (found.kind === 'refused') return deliverableFailure(id, found);
+      if (found.kind === 'refused')
+        return deliverableFailure(DELIVERABLE_READ_BYTES_METHOD, id, found);
       const bytes = await readDeliverableBytes(found.value, deliverableLimits);
-      if (bytes.kind === 'refused') return deliverableFailure(id, bytes);
+      if (bytes.kind === 'refused')
+        return deliverableFailure(DELIVERABLE_READ_BYTES_METHOD, id, bytes);
       value = { ...found.value.stat, offset: 0, data: bytes.value, eof: true };
     }
     return encodeBinaryResult(id, value);
@@ -5071,6 +5330,15 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       const refused = await embedRequestRefusal(pathname, principal);
       if (refused !== undefined) return refused;
     }
+    const route = parsePath(pathname);
+    if (route?.kind === 'log') {
+      // 在帳號的「打不打得開」之前分流：下載看的是開它的人是誰（`mayAccountDownloadLog`），買方管理員打不開、卻下載得到一般使用者的。
+      if (request.method !== 'GET' && request.method !== 'HEAD') {
+        return new Response('not found', { status: 404 });
+      }
+      if (mediaType !== JSON_MEDIA_TYPE) return wrongMediaType();
+      return handleThreadLog(route.threadId, request.method === 'HEAD', principal);
+    }
     const notYours = await accountRequestRefusal(pathname, principal);
     if (notYours !== undefined) return notYours;
     if (pathname === THREADS_PATH) {
@@ -5101,7 +5369,6 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       if (mediaType !== JSON_MEDIA_TYPE) return wrongMediaType();
       return openFeed(request.signal, principal);
     }
-    const route = parsePath(pathname);
     if (route?.kind === 'upload') {
       // 上傳：位元組不是 JSON，所以不走下面那道 `application/json` 閘門，換成
       // `application/octet-stream`（同樣不是 simple request，見 `@nexus/wire` 的 `attachments.ts`）。
@@ -5109,7 +5376,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       if (mediaType !== 'application/octet-stream') {
         return new Response('content type must be application/octet-stream', { status: 415 });
       }
-      return handleUpload(route.threadId, searchParams, request);
+      return handleUpload(route.threadId, searchParams, request, principal);
     }
     if (route?.kind === 'attachment') {
       if (request.method !== 'GET') return new Response('not found', { status: 404 });
@@ -5130,13 +5397,18 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     if (route?.kind === 'trajectory-turn') {
       if (request.method !== 'GET') return new Response('not found', { status: 404 });
       if (mediaType !== JSON_MEDIA_TYPE) return wrongMediaType();
-      return handleTrajectoryTurn(route.threadId, searchParams);
+      return handleTrajectoryTurn(route.threadId, searchParams, principal);
+    }
+    if (route?.kind === 'events') {
+      if (request.method !== 'GET') return new Response('not found', { status: 404 });
+      if (mediaType !== JSON_MEDIA_TYPE) return wrongMediaType();
+      return handleThreadEvents(route.threadId, searchParams, principal);
     }
     if (route?.kind === 'file-references') {
       if (request.method !== 'GET') return new Response('not found', { status: 404 });
       // 同列表那一條：`GET` 沒有 body，這個 header 純粹是閘門。
       if (mediaType !== JSON_MEDIA_TYPE) return wrongMediaType();
-      return handleFileReferences(route.threadId, searchParams, request.signal);
+      return handleFileReferences(route.threadId, searchParams, request.signal, principal);
     }
     if (route?.kind === 'session-references') {
       if (request.method !== 'GET') return new Response('not found', { status: 404 });
@@ -5395,7 +5667,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   ): Response | Promise<Response> | undefined {
     if (options.boundThread === undefined || principal.kind !== 'owner') return undefined;
     const match =
-      /^\/internal\/threads\/([^/]+)\/(activity|access|stop|plugins|turn-failures|plugin-failures|fork-seed|fork-adopt|flush|release)$/u.exec(
+      /^\/internal\/threads\/([^/]+)\/(activity|access|stop|plugins|turn-failures|plugin-failures|fork-seed|fork-adopt|flush|release|label-correct|label-backfill)$/u.exec(
         pathname,
       );
     if (match === null) return undefined;
@@ -5437,8 +5709,75 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     }
     if (match[2] === 'flush' && request.method === 'POST') return flushRoute(threadId);
     if (match[2] === 'release' && request.method === 'POST') return releaseRoute(threadId);
+    if (match[2] === 'label-correct' && request.method === 'POST') {
+      return request.json().then(
+        async (body: unknown) => {
+          const input = parseCorrectionInput(body);
+          if (input === undefined) return new Response('bad request', { status: 400 });
+          return json(await turnLabelWriter.correct(threadId, input));
+        },
+        () => new Response('bad request', { status: 400 }),
+      );
+    }
+    if (match[2] === 'label-backfill' && request.method === 'POST') {
+      return request.json().then(
+        async (body: unknown) => {
+          const input = parseBackfillInput(body);
+          if (input === undefined) return new Response('bad request', { status: 400 });
+          // 前台不等了（連線斷了）就中止：手上那一題中止、剩下的不送。
+          return json(
+            await turnLabelWriter.backfill(threadId, input.from, input.to, request.signal),
+          );
+        },
+        () => new Response('bad request', { status: 400 }),
+      );
+    }
     return new Response('method not allowed', { status: 405 });
   }
+
+  /**
+   * 人工更正與補標的寫者這一側（`turn-labels/turn-label-writer.ts`）：載入那條 thread（不存在、已刪除、子代理的會話、建不起來都當找不到），
+   * 用的期間算一個在飛的請求，閒置逐出不撤它。**權限不在這裡判**：前台驗過才交過來，single 模式是同一個行程裡的直接呼叫，per-thread 是只給主機擁有者的內部路由。
+   */
+  const turnLabelWriter: TurnLabelWriter = createLocalTurnLabelWriter(async (threadId) => {
+    if (closed) return undefined;
+    let access;
+    try {
+      access = await accessOfThread(threadId);
+    } catch (error: unknown) {
+      options.warn?.(`[每輪標籤] thread "${threadId}" 的擁有者讀不了：${errorChain(error)}`);
+      return undefined;
+    }
+    if (access === undefined) return undefined;
+    if (closed) return undefined;
+    // 為了更正或補標才載進來的，用完而且閒著就當場撤出，不等閒置逐出：補標一次走過很多條，不撤會把 `maxThreads` 的名額占滿。
+    const wasLive = threads.has(threadId);
+    httpInFlight.set(threadId, (httpInFlight.get(threadId) ?? 0) + 1);
+    touchThread(threadId);
+    let released = false;
+    const drop = (): void => {
+      if (released) return;
+      released = true;
+      const left = (httpInFlight.get(threadId) ?? 1) - 1;
+      if (left <= 0) httpInFlight.delete(threadId);
+      else httpInFlight.set(threadId, left);
+      touchThread(threadId);
+    };
+    try {
+      const state = await threadFor(threadId, undefined, access.profile, access.owner);
+      const release = async (): Promise<void> => {
+        drop();
+        if (!wasLive && ready.get(threadId) === state && isIdle(threadId, state)) {
+          await evictThread(threadId, state);
+        }
+      };
+      return { log: state.pump.sessionLog, labels: state.turnLabels, release };
+    } catch (error: unknown) {
+      drop();
+      options.warn?.(`[每輪標籤] thread "${threadId}" 載入不了：${errorChain(error)}`);
+      return undefined;
+    }
+  });
 
   /**
    * 對話行程那一側的放手寫入方：停、等閒置、撤出，回來時寫租約已放掉。等不到閒置或撤不出去回 500，不硬撤。
@@ -5501,6 +5840,8 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     },
     embedRefusal: embedRequestRefusal,
     accountRefusal: accountRequestRefusal,
+    turnLabels: turnLabelWriter,
+    threadAccess: accessOfThread,
     async handle(request) {
       const { pathname } = new URL(request.url);
       const principal = admitted(request.headers, pathname);
@@ -5514,11 +5855,9 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       const held = holdThread(request);
       const embedded = withoutEmbedPrefix(pathname);
       const dispatch = (): Promise<Response> =>
-        principalScope.run(principal, () =>
-          embedded === undefined
-            ? dispatchRequest(request, pathname, 'full', principal)
-            : dispatchRequest(request, embedded, 'embed', principal),
-        );
+        embedded === undefined
+          ? dispatchRequest(request, pathname, 'full', principal)
+          : dispatchRequest(request, embedded, 'embed', principal);
       try {
         return await (options.frontClosing?.(request.headers) === true
           ? frontClosingScope.run(true, dispatch)

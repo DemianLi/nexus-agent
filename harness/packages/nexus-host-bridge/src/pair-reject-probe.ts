@@ -1,13 +1,14 @@
 /**
- * 只給 `harness/native/sandbox-spawner/host/tests/pair_leaf.rs` 起：一條接一條連組合行程那一端，每條都會在收下時被拒，
- * `connect` 事件當下就寫 `hello`，數寫了之後還讀不讀得到 `rejected`。直接用 `node:net`，不經 `PairClient`：
+ * 只給 `harness/native/sandbox-spawner/host/tests/pair_leaf.rs` 起：一條接一條連組合行程那一端，每條都會被拒，
+ * `connect` 事件當下就寫第一框（`hello`；`oversized` 時是一框超過上限的），數寫了之後還讀不讀得到 `rejected`。直接用 `node:net`，不經 `PairClient`：
  * 它先讀一輪才寫，這裡要的是不讀就寫的那個先後次序。
  *
- * 用法：`node --import tsx src/pair-reject-probe.ts <socket> <count>`。
+ * 用法：`node --import tsx src/pair-reject-probe.ts <socket> <count> [oversized]`。
+ * `oversized` 時期待的 `code` 是 `protocol`，不帶是 `retry_later`。
  *
  * 先印一行 `env`（node 版本、核心版本、架構），跑完印一行 `cell`：
  *
- * - `rejected`：解出完整一框 `rejected`，`code` 是 `retry_later`。
+ * - `rejected`：解出完整一框 `rejected`，`code` 是期待的那個。
  * - `error`：沒解出那一框就收到 socket 的 `error`，照 errno 分。解出別的框或解不出來也算在這裡，鍵是 `unexpected`。
  * - `empty`：沒解出那一框、也沒有 `error` 就關了。
  * - `timeout`：{@link CONNECTION_TIMEOUT_MS} 內沒有結論。
@@ -24,6 +25,7 @@ import { arch, release } from 'node:os';
 import {
   decodePairMessage,
   encodePairMessage,
+  PAIR_MAX_FRAME,
   PAIR_PROTOCOL_VERSION,
   PairFrameReader,
 } from './pair-protocol.js';
@@ -40,12 +42,23 @@ interface Attempt {
   readonly writeError: string | undefined;
 }
 
-const [socketPath, countArg] = process.argv.slice(2);
+const [socketPath, countArg, mode] = process.argv.slice(2);
 const count = Number(countArg);
-if (socketPath === undefined || !Number.isInteger(count) || count < 1) {
-  process.stderr.write('用法：pair-reject-probe <socket> <count>\n');
+if (
+  socketPath === undefined ||
+  !Number.isInteger(count) ||
+  count < 1 ||
+  (mode ?? 'oversized') !== 'oversized'
+) {
+  process.stderr.write('用法：pair-reject-probe <socket> <count> [oversized]\n');
   process.exit(2);
 }
+
+const oversized = mode === 'oversized';
+const expectedCode = oversized ? 'protocol' : 'retry_later';
+const firstPayload = oversized
+  ? Buffer.alloc(PAIR_MAX_FRAME + 1, ' ')
+  : encodePairMessage({ type: 'hello', version: PAIR_PROTOCOL_VERSION });
 
 function emit(event: string, fields: Record<string, unknown>): void {
   process.stdout.write(`${JSON.stringify({ event, ...fields })}\n`);
@@ -77,10 +90,9 @@ function attempt(path: string): Promise<Attempt> {
     }, CONNECTION_TIMEOUT_MS);
 
     socket.on('connect', () => {
-      const hello = encodePairMessage({ type: 'hello', version: PAIR_PROTOCOL_VERSION });
       const head = Buffer.alloc(4);
-      head.writeUInt32LE(hello.length);
-      socket.write(Buffer.concat([head, hello]), (error) => {
+      head.writeUInt32LE(firstPayload.length);
+      socket.write(Buffer.concat([head, firstPayload]), (error) => {
         if (error != null) writeError = errno(error);
       });
     });
@@ -90,7 +102,7 @@ function attempt(path: string): Promise<Attempt> {
         for (const frame of reader.push(chunk)) {
           const message = decodePairMessage(frame);
           verdict =
-            message.type === 'rejected' && message.code === 'retry_later'
+            message.type === 'rejected' && message.code === expectedCode
               ? { kind: 'rejected' }
               : { kind: 'error', code: 'unexpected' };
           break;

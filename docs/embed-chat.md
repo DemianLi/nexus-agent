@@ -9,7 +9,7 @@
 serve 在 `/nexus/` 底下供應兩個檔：
 
 - `/nexus/embed.js`：載入就註冊好 `<nexus-chat>`。
-- `/nexus/nexus-chat.d.ts`：元素的型別（以 `application/octet-stream` 回，下載下來放進專案用）。
+- `/nexus/nexus-chat.d.ts`：元素的型別（以 `text/plain; charset=utf-8` 回，存下來放進專案用）。
 
 元件照 `embed.js` 自己的網址找 serve：從 `/nexus/embed.js` 載入，對話請求就打 `/nexus/embed/threads/…`，下行的 WebSocket 是 `/nexus/embed/threads/mux`，字型在 `/nexus/assets/…`，全都落在 `/nexus/` 這一條裡，代理不用另外轉別的路徑。serve 看 `/embed` 這段決定這條對話能用什麼：沒有子代理、沒有斜線命令；內建工具沒標唯讀的都要使用者核准，MCP 工具照那一列設定的 `approval`。
 
@@ -212,7 +212,7 @@ export default defineConfig({
 <nexus-chat :hostTools.prop="tools" @nexus-host-tool="onHostTool" />
 ```
 
-型別：把從 serve 下載的 `nexus-chat.d.ts` 放進專案，加進 `tsconfig` 的 `include`。
+型別：把 serve 供應的 `nexus-chat.d.ts` 存成檔放進專案，加進 `tsconfig` 的 `include`。
 
 ## 宿主頁的快捷鍵與指標操作
 
@@ -356,7 +356,7 @@ docker run -d --name nexus-dev-proxy --network container:<serve 容器> \
   <script type="module" src="/nexus/embed.js"></script>
   ```
 
-- 型別從 `http://localhost:<port>/nexus/nexus-chat.d.ts` 下載。
+- 型別在 `http://localhost:<port>/nexus/nexus-chat.d.ts`，存成檔放進專案。
 
 #### Vue CLI（webpack）
 

@@ -8,6 +8,7 @@
  *   必須與補過 `false` 的 `parameters` 逐字相同，不同就在轉的當下拋錯。
  * - **驗證交給 zod**：`parameters` 轉成 zod 交給 LangChain 驗。寫了 `additionalProperties: false` 的物件多帶鍵就拒，沒寫的收下後丟掉，
  *   錯誤句是 zod 的逐項訊息。JSON Schema 直接交給 LangChain 的話，它改用另一套驗證，錯誤句只剩一行。
+ * - **`repairArguments` 在驗證之前跑**：包在 zod 外面，送上線的 schema 不變；會話日誌與 `tools/*` 事件讀的仍是原參數。
  * - **`rawParameters: true` 的工具例外**：JSON Schema 原樣交給 LangChain，由它那一套驗、錯誤句是那一行；不補 `additionalProperties`。
  * - **`timeoutMs` 轉成 `defaultConfig.timeout`**：基座到期舉起 `signal`，圍堵的逾時措辭讀同一格。
  * - **`artifact` 跟著結果走**：一律用 `content_and_artifact`，沒帶的就是 `undefined`，那則 `ToolMessage` 跟只回內容時一樣。
@@ -131,8 +132,12 @@ function convert(tool: NexusTool): StructuredTool {
   if (timeoutMs !== undefined && !(Number.isFinite(timeoutMs) && timeoutMs > 0)) {
     throw new Error(`工具 ${tool.name} 的 timeoutMs 要是正的有限數：${String(timeoutMs)}`);
   }
+  const { repairArguments } = tool;
   const raw = tool.rawParameters === true ? rawSchemaOf(tool.parameters) : undefined;
-  const schema = raw ?? zodOf(tool.parameters, tool.name);
+  if (raw !== undefined && repairArguments !== undefined) {
+    throw new Error(`工具 ${tool.name} 不能同時宣告 rawParameters 與 repairArguments`);
+  }
+  const schema = raw ?? repaired(zodOf(tool.parameters, tool.name), repairArguments);
   const converted = langChainTool(
     async (args: Record<string, JsonValue>, config?: ToolRunnableConfig) => {
       const deferred: HumanMessage[] = [];
@@ -181,6 +186,11 @@ function convert(tool: NexusTool): StructuredTool {
     );
   }
   return converted;
+}
+
+/** 有宣告 `repairArguments` 就先改寫再照 `schema` 驗；`z.preprocess` 轉出的 JSON Schema 跟 `schema` 的相同。 */
+function repaired(schema: z.ZodType, repair: NexusTool['repairArguments']): z.ZodType {
+  return repair === undefined ? schema : z.preprocess((args) => repair(args as JsonValue), schema);
 }
 
 /**

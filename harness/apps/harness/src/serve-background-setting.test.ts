@@ -23,6 +23,7 @@ vi.mock('./assembly-root.js', async (importOriginal) => {
 import { serveClient } from './fixtures.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 let running: RunningServe | undefined;
 afterEach(async () => {
@@ -51,19 +52,29 @@ async function assembleOneThread(patches: readonly string[]): Promise<unknown> {
 }
 
 describe('serve 讀背景續行那一列', () => {
-  it('出貨預設：續行開著，上限 8', async () => {
+  it('出貨預設：續行開著，上限 8', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
     // 落盤開著（出貨預設）就帶冷復活的存放處。
     expect(await assembleOneThread([])).toEqual({ maxActive: 8, cold: expect.any(Object) });
   });
 
-  it('patch 改上限：組裝點收到那個值（3 不是 8，量得出這一列真的在講話）', async () => {
-    expect(await assembleOneThread(['src/settings/background-limit.patch.yml'])).toEqual({
-      maxActive: 3,
-      cold: expect.any(Object),
-    });
-  });
+  it(
+    'patch 改上限：組裝點收到那個值（3 不是 8，量得出這一列真的在講話）',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      expect(await assembleOneThread(['src/settings/background-limit.patch.yml'])).toEqual({
+        maxActive: 3,
+        cold: expect.any(Object),
+      });
+    },
+  );
 
-  it('patch 關成 one-shot：不傳，組裝點回到基座的 task', async () => {
-    expect(await assembleOneThread(['src/settings/background-one-shot.patch.yml'])).toBeUndefined();
-  });
+  it(
+    'patch 關成 one-shot：不傳，組裝點回到基座的 task',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      expect(
+        await assembleOneThread(['src/settings/background-one-shot.patch.yml']),
+      ).toBeUndefined();
+    },
+  );
 });

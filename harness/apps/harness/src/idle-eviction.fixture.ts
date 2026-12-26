@@ -19,6 +19,7 @@ import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
 import type { SessionTitleDetach } from './session-title-llm.js';
+import type { TurnLabelAttachment } from './turn-labels/turn-label-llm.js';
 import { createWireHandler } from './wire-handler.js';
 import type { ThreadAgent, WireHandlerOptions } from './wire-handler.js';
 
@@ -152,6 +153,7 @@ export interface AgentExtras {
   readonly background?: BackgroundSubagentControl;
   readonly goalDriver?: GoalDriverPort;
   readonly attachTitle?: () => SessionTitleDetach;
+  readonly attachTurnLabels?: () => TurnLabelAttachment;
   /** `dispose` 要等這道閘才完成（撤中的狀態可以停在這裡）。 */
   readonly disposeGate?: Gate;
   /** `dispose` 拋這個錯。 */
@@ -229,6 +231,9 @@ export function rig(options: Partial<WireHandlerOptions> = {}): Rig {
         },
         ...(extra.goalDriver !== undefined && { goalDriver: () => extra.goalDriver! }),
         ...(extra.attachTitle !== undefined && { attachTitle: () => extra.attachTitle!() }),
+        ...(extra.attachTurnLabels !== undefined && {
+          attachTurnLabels: () => extra.attachTurnLabels!(),
+        }),
         ...(extra.attachPersistence !== undefined && {
           attachPersistence: extra.attachPersistence,
         }),

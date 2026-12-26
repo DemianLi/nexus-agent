@@ -9,10 +9,17 @@
  * 量具是一顆插進清單的假插件：每次 `apply` 把拿到的設定寫進一個見證檔，模組被求值一次就在另一個見證檔記一筆。
  */
 
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { bodyLog } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
@@ -28,6 +35,7 @@ import {
 } from './plugin-journal.fixture.js';
 import { sessionHeaderOf } from './session-files.fixture.js';
 import {
+  COMPOSITION_UNDER_TEST,
   FIXTURE_PATCH_DIR_PREFIX,
   PROCESS_MODEL_UNDER_TEST,
   startServeUnderTest,
@@ -69,8 +77,11 @@ interface Home {
 function home(failUnlessOk = false): Home {
   const dir = tempDir('nexus-thread-reread-');
   chmodSync(dir, 0o700);
-  const appliedPath = join(dir, 'applied.txt');
-  const evaluatedPath = join(dir, 'evaluated.txt');
+  // per-thread 的對話行程寫不到 home 那一層（docs/operations.md〈行程模型：`single` 與 `per-thread`〉），紀錄檔放進寫根之一的 `cache/`。
+  const written = join(dir, 'cache');
+  mkdirSync(written, { mode: 0o700 });
+  const appliedPath = join(written, 'applied.txt');
+  const evaluatedPath = join(written, 'evaluated.txt');
   const module = join(dir, 'probe.ts');
   writeFileSync(
     module,
@@ -132,7 +143,33 @@ async function start(env: NodeJS.ProcessEnv, lines: string[]): Promise<ServeUnde
     env,
   })) as ServeUnderTest;
   running = server;
+  if (PER_THREAD) await warmReady(env[HARNESS_HOME_ENV]!);
   return server;
+}
+
+/**
+ * per-thread 下等預熱的對話行程起好再交給案例：它起動時讀一次清單，案例在第一句之前就改清單，晚讀到的那一個起動就失敗。
+ * 它試組完才開始聽自己的 socket，那個檔出現就是讀完了：不開組合模式是 `<home>/run/c<序號>.sock`；
+ * 組合模式下那個檔是組合行程一起來就綁的（葉子還沒起），葉子自己聽的是 `c<序號>.l.sock`。
+ */
+const WARM_SOCKET = COMPOSITION_UNDER_TEST ? /^c\d+\.l\.sock$/u : /^c\d+\.sock$/u;
+
+async function warmReady(home: string): Promise<void> {
+  const run = join(home, 'run');
+  await vi.waitFor(
+    () => {
+      expect(readdirSync(run).filter((name) => WARM_SOCKET.test(name))).not.toEqual([]);
+    },
+    { timeout: 30_000, interval: 50 },
+  );
+}
+
+async function untilLogged(check: () => void): Promise<void> {
+  await vi.waitFor(check, { timeout: 10_000, interval: 50 });
+}
+
+function logSince(lines: readonly string[], from: number): string {
+  return lines.slice(from).join('\n');
 }
 
 async function header(dir: string, thread: string): Promise<{ configHash?: string }> {
@@ -231,11 +268,14 @@ describe('serve 每條 thread 重讀清單（#1405）', () => {
     const good = h.text();
     // 紀錄中間壞了一行（後面還有合法的一筆）：讀端拋、指名第幾行。
     h.text(`${good}{這不是 JSON\n${good.split('\n')[0] ?? ''}\n`);
+    const mark = lines.length;
     const refused = await say(server, 'a');
     expect(refused).toContain('原因記在 serve 的日誌');
     expect(refused).not.toContain('plugin-journal.jsonl');
-    expect(lines.join('\n')).toContain('plugin-journal.jsonl');
-    expect(lines.join('\n')).toMatch(/第 \d+ 行/u);
+    await untilLogged(() => {
+      expect(logSince(lines, mark)).toContain('plugin-journal.jsonl');
+      expect(logSince(lines, mark)).toMatch(/第 \d+ 行/u);
+    });
     // 救援：備份、把壞行拿掉。
     h.text(good);
     await h.change({ op: 'config-set', id: 'probe', config: { tag: 'two' } });
@@ -261,10 +301,13 @@ describe('serve 每條 thread 重讀清單（#1405）', () => {
       before: null,
       after: { maxAgeDays: 0 },
     });
+    const mark = lines.length;
     const refused = await say(server, 'a');
     expect(refused).toContain('原因記在 serve 的日誌');
-    expect(lines.join('\n')).toMatch(/起不來/u);
-    expect(lines.join('\n')).toContain('browser-session');
+    await untilLogged(() => {
+      expect(logSince(lines, mark)).toMatch(/起不來/u);
+      expect(logSince(lines, mark)).toContain('browser-session');
+    });
     // 恢復成繼承值之後，下一條建得起來。
     expect(await h.change({ op: 'config-reset', id: 'browser-session' })).toMatchObject({
       outcome: 'recorded',
@@ -286,11 +329,13 @@ describe('serve 每條 thread 重讀清單（#1405）', () => {
     expect(written).toMatchObject({ outcome: 'recorded', effect: 'restart' });
     expect(await say(server, 'b')).toBeUndefined();
     expect(await say(server, 'c')).toBeUndefined();
-    expect(listLines(lines)).toEqual([
-      PER_THREAD
-        ? '[清單] 「thread-title」改了，已儲存，待重啟：這一列在每個對話行程起動時讀一次：之後起來的對話行程用新值，已經起著的（含預熱池）照舊，要全部生效就重啟 serve'
-        : '[清單] 「thread-title」改了，已儲存，待重啟：這一列在啟動時讀一次，新對話照舊用啟動時的值',
-    ]);
+    await untilLogged(() =>
+      expect(listLines(lines)).toEqual([
+        PER_THREAD
+          ? '[清單] 「thread-title」改了，已儲存，待重啟：這一列在每個對話行程起動時讀一次：之後起來的對話行程用新值，已經起著的（含預熱池）照舊，要全部生效就重啟 serve'
+          : '[清單] 「thread-title」改了，已儲存，待重啟：這一列在啟動時讀一次，新對話照舊用啟動時的值',
+      ]),
+    );
   }, 60000);
 
   it('兩條對話之間把一列可少掛的設定寫壞：那一列不掛，伺服器日誌只記一次', async () => {
@@ -306,9 +351,11 @@ describe('serve 每條 thread 重讀清單（#1405）', () => {
     });
     expect(await say(server, 'a')).toBeUndefined();
     expect(await say(server, 'b')).toBeUndefined();
-    const dropped = lines.filter((line) => line.startsWith('[清單] 這一列沒掛上'));
-    expect(dropped).toHaveLength(1);
-    expect(dropped[0]).toContain('todo');
+    await untilLogged(() => {
+      const dropped = lines.filter((line) => line.startsWith('[清單] 這一列沒掛上'));
+      expect(dropped).toHaveLength(1);
+      expect(dropped[0]).toContain('todo');
+    });
   }, 60000);
 
   it('試組掉了的列：設定沒變就不再試，設定一改下一條重新試它', async () => {
@@ -376,9 +423,11 @@ describe('serve 每條 thread 重讀清單（#1405）', () => {
     await h.raw({ op: 'disable', id: 'no-such-row', name: 'x', before: false, after: true });
     expect(await say(server, 'a')).toBeUndefined();
     expect(await say(server, 'b')).toBeUndefined();
-    expect(lines.filter((line) => line.includes('no-such-row'))).toEqual([
-      '[清單] patch：找不到 id 為 "no-such-row" 的條目，這一條跳過。',
-    ]);
+    await untilLogged(() =>
+      expect(lines.filter((line) => line.includes('no-such-row'))).toEqual([
+        '[清單] patch：找不到 id 為 "no-such-row" 的條目，這一條跳過。',
+      ]),
+    );
   }, 60000);
 
   it('重讀時關核准閘門：那一條建不起來', async () => {
@@ -392,7 +441,8 @@ describe('serve 每條 thread 重讀清單（#1405）', () => {
       before: false,
       after: true,
     });
+    const mark = lines.length;
     expect(await say(server, 'a')).toContain('原因記在 serve 的日誌');
-    expect(lines.join('\n')).toContain('approval-gate');
+    await untilLogged(() => expect(logSince(lines, mark)).toContain('approval-gate'));
   }, 60000);
 });

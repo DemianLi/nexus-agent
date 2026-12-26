@@ -184,7 +184,8 @@ token、基礎元件的 nexus 層與共用元件不直接刪（規格 §13.6）�
 | `ChatBubble` | `shared/blocks/chat-bubble.tsx` | 對話裡的文字泡泡：人的話靠右、子代理寄來的話靠左 | `messages` |
 | `MonoBlock` | `shared/blocks/mono-block.tsx` | 夾在說明文字裡的等寬字小框；有標題、有細線的內層底用 `Surface tone="stage"` | `stage-surfaces` |
 | `Surface` | `shared/blocks/surface.tsx` | 卡片與內層底：`raised` 浮起來的卡片、`stage` 內層底、`docked` 貼在輸入框上方的卡片 | `stage-surfaces`、`tool-cards` |
-| `CopyButton` | `shared/blocks/copy-button.tsx` | 複製鈕：交付卡的路徑、回覆、程式碼區塊共用同一套行為與回饋 | `stage-surfaces`、`messages` |
+| `CopyButton` | `shared/blocks/copy-button.tsx` | 複製鈕：交付卡的路徑、回覆、程式碼區塊共用同一套行為與回饋；沒有 toast 的畫面（嵌入版）用 `CopyFeedbackContext` 換掉回饋 | `stage-surfaces`、`messages` |
+| `SkipLink` | `shared/blocks/skip-link.tsx` | 跳過連結：獨立頁面的第一個 Tab 停點，平常 sr-only、聚焦才浮在左上角，按下去焦點跳過側欄落到對話區 | `skip-link` |
 
 - **新增基礎元件或共用元件要同時加一列**，並且在測試頁畫出來（沒有合適的子頁就加一個）。`src/components/ui/components-doc.test.ts` 會紅：`ui/` 有檔沒有列、有列沒有檔、共用元件那張表寫的檔不存在或沒有匯出那個名字、預覽寫的子頁不存在。
 - 測試擋不到的：新抽了一個共用元件卻沒加列（`ui/` 之外沒有固定的資料夾可以對），以及預覽那一頁是不是真的畫了這個元件。抽的那張 PR 自己加列、開目錄看一眼。
@@ -208,7 +209,7 @@ pnpm --filter @nexus/web run catalog
 
 ## 視覺差異
 
-每個合進 `develop` 的 commit，合併後那一輪的「視覺差異（只報告）」會把這個 commit 與上一個 commit 的 `guard/` 測試頁各拍一次（總覽與每個子頁、亮暗），在那一輪的摘要列出畫面有差的，前、後與標出差異的圖放在 artifact `visual-diff`。
+每個合進 `develop` 的 commit，`develop-cache.yml` 那一輪的「視覺差異（只報告）」會把這個 commit 與上一個 commit 的 `guard/` 測試頁各拍一次（總覽與每個子頁、亮暗），在那一輪的摘要列出畫面有差的，前、後與標出差異的圖放在 artifact `visual-diff`。
 
 - **不紅，但要有人確認**：畫面本來就會改，有差不等於壞掉，所以它不讓這一輪變紅、不走撤回。有差（或多了、少了畫面）時那一輪會在對應的 PR 留言列出來，作者開下一張 PR 之前回那則留言：都在打算改的範圍裡就回「畫面變動符合預期」，不是就當成 bug 修。
 - 擋的是人不是機器：沒人回，CI 不會紅。不放在 PR 上擋是因為兩邊各 build、各拍一次要將近三分鐘，功能 PR 的檢查要壓在一分鐘內（[#2088](https://github.com/DemianLi/nexus-agent/issues/2088)）。
@@ -276,7 +277,7 @@ node web/visual/compare.ts <上一個的截圖> <這一個的截圖> <輸出目�
 
 ## 測試與說明文件裡的類別名
 
-Tailwind 會掃整個專案找 class，所以**測試檔與 `web/*.md` 裡寫到的類別名也會被編成規則**。`src/index.css` 用 `@source not` 排除了它們，`pnpm build` 最後的 `check-built-css` 會量產物確認；新增別種會寫類別名的檔案（例如別的資料夾的 `.md`），要一併排除，否則建置會失敗。
+Tailwind 會掃整個專案找 class，所以**測試檔與 `web/*.md` 裡寫到的類別名也會被編成規則**。`src/index.css` 用 `@source not` 排除了它們，`pnpm run build` 最後的 `check-built-css` 會量產物確認；新增別種會寫類別名的檔案（例如別的資料夾的 `.md`），要一併排除，否則建置會失敗。
 
 ## 不假設自己在安全環境
 

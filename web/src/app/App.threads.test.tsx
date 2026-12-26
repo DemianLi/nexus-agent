@@ -35,7 +35,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { App, STOP_QUESTIONS_LABEL } from '@/app/App';
 import { BLANK_THREAD_LABEL, UNTITLED_THREAD_LABEL } from '@/features/threads/list';
 import { formatLastActivity } from '@/features/transcript';
@@ -65,6 +65,7 @@ import {
   threadRows,
 } from '@/test/app-harness.fixture';
 import { submitPrompt } from '@/test/submit-prompt';
+import { stubClient } from '@/test/stub-client';
 
 // `serverSupportsAttachments` 的真實作回 true；這裡接到 `attachmentGate`，預設關著。這一檔沒有測試打開它。
 vi.mock('@/features/attachments/attachments', async (importOriginal) => ({
@@ -145,7 +146,7 @@ describe('記住這條 thread', () => {
       runStart: async (threadId, text) => ({
         type: 'success',
         id: 1,
-        result: { run_id: fake.downlink.accept(threadId, text, false) },
+        result: { ok: true, value: { run_id: fake.downlink.accept(threadId, text, false) } },
       }),
       queueUpdate: async (threadId, params) => fake.downlink.update(threadId, params),
     };
@@ -545,8 +546,11 @@ describe('以前的會話', () => {
     expect(list.textContent).toContain('1 份無法顯示');
     expect(reads).toBe(1);
 
-    fireEvent.click(screen.getByRole('button', { name: '開關側欄' }));
+    const toggle = screen.getByRole('button', { name: '開關側欄' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(toggle);
     await waitFor(() => expect(screen.queryByRole('group', { name: '以前的會話' })).toBeNull());
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(reads).toBe(1);
     // 收起來只是推到畫面外：整條 inert，Tab 才不會走進去。
     expect(
@@ -578,19 +582,12 @@ describe('以前的會話', () => {
       const calls: string[] = [];
       let lists = 0;
       const ok = <V,>(value: V) => ({ kind: 'ok' as const, result: { ok: true as const, value } });
-      const failed = (code: string, message?: string, activity?: readonly string[]) => ({
+      const failed = <const E extends { readonly code: string }>(error: E) => ({
         kind: 'ok' as const,
-        result: {
-          ok: false as const,
-          error: {
-            code,
-            ...(message === undefined ? {} : { message }),
-            ...(activity === undefined ? {} : { activity }),
-          },
-        },
+        result: { ok: false as const, error },
       });
       const fake = fakeClient([]);
-      const client = {
+      const client = stubClient({
         ...listing(fake, async () => {
           lists += 1;
           return {
@@ -611,7 +608,7 @@ describe('以前的會話', () => {
         }),
         threadPin: async (id: string) => {
           calls.push(`pin ${id}`);
-          if (state.archived.includes(id)) return failed('thread_archived');
+          if (state.archived.includes(id)) return failed({ code: 'thread_archived' });
           state.pinned = rules.pin?.(id, state) ?? [
             id,
             ...state.pinned.filter((other) => other !== id),
@@ -626,7 +623,7 @@ describe('以前的會話', () => {
         threadArchive: async (id: string, options?: { stopActivity?: boolean }) => {
           calls.push(`archive ${id}${options?.stopActivity === true ? ' stop' : ''}`);
           if (id === '跑著的那條' && options?.stopActivity !== true) {
-            return failed('thread_active', undefined, ['turn']);
+            return failed({ code: 'thread_active', activity: ['turn'] });
           }
           // dsh：封存的那一刻它就不在釘選裡。回應只帶封存集合。
           state.pinned = state.pinned.filter((other) => other !== id);
@@ -640,7 +637,8 @@ describe('以前的會話', () => {
         },
         threadRename: async (id: string, title: string) => {
           calls.push(`rename ${id} ${title}`);
-          if (title.includes('壞')) return failed('title_invalid', '標題裡不能有「壞」。');
+          if (title.includes('壞'))
+            return failed({ code: 'title_invalid', message: '標題裡不能有「壞」。' });
           state.titles.set(id, title);
           return ok({ title, seq: 9 });
         },
@@ -649,13 +647,15 @@ describe('以前的會話', () => {
               threadDelete: async (id: string) => {
                 calls.push(`delete ${id}`);
                 const item = LISTED.items.find((entry) => entry.threadId === id);
+                const deletedAt = Date.now();
+                const expiresAt = deletedAt + 30 * 86_400_000;
                 state.deleted.push({
                   threadId: id,
                   ...(item?.title === undefined ? {} : { title: item.title }),
-                  deletedAt: Date.now(),
-                  expiresAt: Date.now() + 30 * 86_400_000,
+                  deletedAt,
+                  expiresAt,
                 });
-                return ok({ threadId: id });
+                return ok({ threadId: id, deletedAt, expiresAt });
               },
               threadRestore: async (id: string) => {
                 calls.push(`restore ${id}`);
@@ -668,7 +668,7 @@ describe('以前的會話', () => {
               }),
             }
           : {}),
-      } as unknown as WireClient;
+      });
       return { client, state, calls, sent: fake.sent, lists: () => lists };
     }
 
@@ -747,8 +747,9 @@ describe('以前的會話', () => {
       await menuOf(list, UNTITLED_THREAD_LABEL);
       choose('封存');
       const archived = await screen.findByTestId('thread-archived');
-      expect(within(archived).getByRole('button', { name: '已封存（1）' })).toBeTruthy();
-      fireEvent.click(within(archived).getByRole('button', { name: '已封存（1）' }));
+      expect(
+        within(archived).getByRole('button', { name: '已封存（1）' }).getAttribute('aria-expanded'),
+      ).toBe('true');
       await menuOf(list, UNTITLED_THREAD_LABEL);
       choose('取消封存');
       await waitFor(() => expect(screen.queryByTestId('thread-archived')).toBeNull());
@@ -813,11 +814,6 @@ describe('以前的會話', () => {
       expect(screen.queryByTestId('thread-pinned')).toBeNull();
       expect(server.state.pinned).toEqual([]);
       // 取消封存：server 不會把它放回釘選，畫面也不放回去。
-      fireEvent.click(
-        within(await screen.findByTestId('thread-archived')).getByRole('button', {
-          name: '已封存（1）',
-        }),
-      );
       await menuOf(list, UNTITLED_THREAD_LABEL);
       choose('取消封存');
       await waitFor(() => expect(screen.queryByTestId('thread-archived')).toBeNull());
@@ -863,10 +859,10 @@ describe('以前的會話', () => {
     it('封存時 server 說找不到：說出原因、不問', async () => {
       setSeq(0);
       const server = managed();
-      server.client.threadArchive = (async () => ({
-        kind: 'ok' as const,
-        result: { ok: false as const, error: { code: 'thread_not_found' } },
-      })) as unknown as WireClient['threadArchive'];
+      server.client.threadArchive = async () => ({
+        kind: 'ok',
+        result: { ok: false, error: { code: 'thread_not_found' } },
+      });
       render(<App client={server.client} />);
       const list = await openList();
       await menuOf(list, '幫我改登入頁');
@@ -924,8 +920,9 @@ describe('以前的會話', () => {
         expect(
           within(await openList())
             .getByText(UNTITLED_THREAD_LABEL)
-            .closest('button')?.disabled,
-        ).toBe(true),
+            .closest('button')
+            ?.getAttribute('aria-current'),
+        ).toBe('page'),
       );
       const list = await openList();
       await menuOf(list, UNTITLED_THREAD_LABEL);
@@ -934,14 +931,12 @@ describe('以前的會話', () => {
       expect(within(banner).getByText('此會話已封存')).toBeTruthy();
       expect(server.calls).toContain('archive 目標那條');
       // 還在同一條：那一列仍是目前這條，只是移到了「已封存」。
-      fireEvent.click(
-        within(screen.getByTestId('thread-archived')).getByRole('button', { name: '已封存（1）' }),
-      );
       expect(
         within(screen.getByTestId('thread-archived'))
           .getByText(UNTITLED_THREAD_LABEL)
-          .closest('button')?.disabled,
-      ).toBe(true);
+          .closest('button')
+          ?.getAttribute('aria-current'),
+      ).toBe('page');
     });
 
     it('刪掉目前這條：跳到新對話；從最近刪除復原，那一列回到清單（#2958）', async () => {
@@ -953,8 +948,9 @@ describe('以前的會話', () => {
         expect(
           within(await openList())
             .getByText(UNTITLED_THREAD_LABEL)
-            .closest('button')?.disabled,
-        ).toBe(true),
+            .closest('button')
+            ?.getAttribute('aria-current'),
+        ).toBe('page'),
       );
       expect(stored()).toBe('目標那條');
       await menuOf(await openList(), UNTITLED_THREAD_LABEL);
@@ -1096,8 +1092,10 @@ describe('以前的會話', () => {
     const fake = fakeClient([]);
     render(<App client={listing(fake, async () => ({ kind: 'ok', result: LISTED }))} />);
     const trigger = screen.getByRole('button', { name: '開關側欄' });
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(trigger);
     const drawer = await screen.findByRole('dialog', { name: '側欄' });
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
     await within(drawer).findByRole('button', { name: /幫我改登入頁/ });
     expect(await axeViolations(document.body)).toEqual([]);
 
@@ -1106,7 +1104,7 @@ describe('以前的會話', () => {
     expect(document.activeElement).toBe(trigger);
   });
 
-  it('目前這條在清單上按不下去（靠高亮與停用，不另寫字）', async () => {
+  it('目前這條標 aria-current、不停用（靠高亮，不另寫字）', async () => {
     setSeq(0);
     localStorage.setItem(REMEMBERED_THREAD_KEY, JSON.stringify({ threadId: '目標那條' }));
     const fake = fakeClient([]);
@@ -1116,7 +1114,8 @@ describe('以前的會話', () => {
       name: new RegExp(UNTITLED_THREAD_LABEL.replace(/[()（）]/g, '.')),
     })) as HTMLButtonElement;
     expect(current.textContent).not.toContain('目前這條');
-    expect(current.disabled).toBe(true);
+    expect(current.getAttribute('aria-current')).toBe('page');
+    expect(current.disabled).toBe(false);
   });
 
   it.each([
@@ -1450,7 +1449,7 @@ describe.each([false, true])('側欄的即時狀態（StrictMode：%s）', (stri
 
     fireEvent.click(target);
     const current = await rowOf('寫測試');
-    await waitFor(() => expect(current).toHaveProperty('disabled', true));
+    await waitFor(() => expect(current).toHaveProperty('ariaCurrent', 'page'));
     expect(statusOf(current)).toBeNull();
 
     feed.line().push({ type: 'status', threadId: 'b', running: true });
@@ -1471,7 +1470,7 @@ describe.each([false, true])('側欄的即時狀態（StrictMode：%s）', (stri
     const opened = feed.opened();
 
     fireEvent.click(await rowOf('寫測試'));
-    await waitFor(async () => expect(await rowOf('寫測試')).toHaveProperty('disabled', true));
+    await waitFor(async () => expect(await rowOf('寫測試')).toHaveProperty('ariaCurrent', 'page'));
     expect(statusOf(await rowOf('跑腿'))).toBe('completed');
     expect(feed.opened()).toBe(opened);
   });
@@ -1785,10 +1784,13 @@ describe('@ 引用別的會話', () => {
         type: 'success',
         id: 1,
         result: {
-          run_id:
-            options?.mode === 'steer'
-              ? fake.downlink.acceptSteer(threadId, text)
-              : fake.downlink.accept(threadId, text, false),
+          ok: true,
+          value: {
+            run_id:
+              options?.mode === 'steer'
+                ? fake.downlink.acceptSteer(threadId, text)
+                : fake.downlink.accept(threadId, text, false),
+          },
         },
       }),
     };
@@ -2234,7 +2236,7 @@ describe('會話標題（#655）', () => {
     // 分頁標題在 effect 裡設，比標頭晚一拍。
     await waitFor(() => expect(document.title).toBe('幫我修登入 — nexus-agent'));
     const current = within(list).getByRole('button', { name: /幫我修登入/ });
-    expect(current).toHaveProperty('disabled', true);
+    expect(current).toHaveProperty('ariaCurrent', 'page');
     expect(list.textContent).not.toContain(BLANK_THREAD_LABEL);
 
     // #650：模型產生的標題可能在這一輪收完、閒著的時候才推來，照樣換；搜尋吃得到新標題。
@@ -2296,8 +2298,8 @@ describe('會話標題（#655）', () => {
 
     await waitFor(() =>
       expect(within(list).getByRole('button', { name: /幫我修登入/ })).toHaveProperty(
-        'disabled',
-        true,
+        'ariaCurrent',
+        'page',
       ),
     );
   });
@@ -2395,8 +2397,8 @@ describe('會話標題（#655）', () => {
 
     await waitFor(() =>
       expect(within(list).getByRole('button', { name: /幫我修登入/ })).toHaveProperty(
-        'disabled',
-        true,
+        'ariaCurrent',
+        'page',
       ),
     );
     await new Promise((resolve) => setTimeout(resolve, 200));
@@ -2464,11 +2466,15 @@ describe('背景子代理的輸入框接線（#869）', () => {
   it('狀態字跟著快照走；送出把 thread 與編號帶給 subagentSend，停止走 subagentInterrupt', async () => {
     setSeq(0);
     const fake = fakeClient(delegated([{ runId: 'bg-1', status: 'running' }]));
-    const send = vi.fn(async (): Promise<UplinkResult> => ({ type: 'success', id: 1, result: {} }));
-    const interrupt = vi.fn(async (): Promise<UplinkResult> => ({
+    const send = vi.fn(async (): Promise<UplinkResult<'subagent.send'>> => ({
+      type: 'success',
+      id: 1,
+      result: { ok: true, value: { accepted: true } },
+    }));
+    const interrupt = vi.fn(async (): Promise<UplinkResult<'subagent.interrupt'>> => ({
       type: 'success',
       id: 2,
-      result: {},
+      result: { ok: true, value: { accepted: true } },
     }));
     render(<App client={{ ...fake.client, subagentSend: send, subagentInterrupt: interrupt }} />);
 
@@ -2479,7 +2485,9 @@ describe('背景子代理的輸入框接線（#869）', () => {
     fireEvent.change(screen.getByLabelText('對背景子代理說話'), { target: { value: '先看 A' } });
     fireEvent.click(screen.getByRole('button', { name: '送出給背景子代理' }));
     await waitFor(() => expect(document.querySelector('[data-subagent-echo]')).not.toBeNull());
-    expect(send).toHaveBeenCalledExactlyOnceWith(fake.opened[0], 'bg-1', '先看 A');
+    expect(send).toHaveBeenCalledExactlyOnceWith(fake.opened[0], 'bg-1', '先看 A', {
+      messageId: expect.any(String),
+    });
 
     fireEvent.click(screen.getByRole('button', { name: '只停這個子代理' }));
     expect(interrupt).toHaveBeenCalledExactlyOnceWith(fake.opened[0], 'bg-1');
@@ -2499,6 +2507,83 @@ describe('背景子代理的輸入框接線（#869）', () => {
     await waitFor(() => expect(within(card).getByText('已收線')).toBeTruthy());
     expect((screen.getByLabelText('對背景子代理說話') as HTMLInputElement).disabled).toBe(true);
   });
+
+  it('按停後斷線重連：host 補送回來的子代理工具卡仍算同一張，那一行回來；收完就收掉', async () => {
+    setSeq(0);
+    const fake = fakeClient([]);
+    const childStarted = () =>
+      frame('tools', ['bg-1', 'tools'], {
+        event: 'tool-started',
+        tool_call_id: 'call_child',
+        tool_name: 'gate',
+        input: '{}',
+      });
+    const running = [{ runId: 'bg-1', status: 'running' }] as const;
+    const past = delegated(running).slice(0, -1);
+    let drop: () => void = () => undefined;
+    let resend: () => void = () => undefined;
+    let calls = 0;
+    const openEvents: WireClient['openEvents'] = async () => {
+      calls += 1;
+      if (calls === 1) {
+        const live = [...past, statusFrame(running), childStarted()];
+        return (async function* () {
+          yield* live;
+          await new Promise<void>((resolve) => (drop = resolve));
+        })();
+      }
+      return (async function* () {
+        await new Promise<void>((resolve) => (resend = resolve));
+        yield statusFrame(running);
+        yield childStarted();
+        yield* fake.downlink.open('resent', []);
+      })();
+    };
+    const threadHistory: WireClient['threadHistory'] = async () => ({
+      kind: 'ok',
+      result: {
+        events: calls === 1 ? [] : past,
+        firstSeq: 0,
+        throughSeq: 0,
+        hasMore: false,
+        legacy: false,
+      },
+    });
+    const interrupt = vi.fn(async (): Promise<UplinkResult<'subagent.interrupt'>> => ({
+      type: 'success',
+      id: 2,
+      result: { ok: true, value: { accepted: true } },
+    }));
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
+    render(
+      <App client={{ ...fake.client, openEvents, threadHistory, subagentInterrupt: interrupt }} />,
+    );
+    const card = (await screen.findAllByTestId('tool-entry'))[0]!;
+    await waitFor(() => expect(within(card).getByText('跑著')).toBeTruthy());
+    fireEvent.click(within(card).getAllByRole('button')[0]!);
+    fireEvent.click(screen.getByRole('button', { name: '只停這個子代理' }));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)));
+    const hint = () => document.querySelector('[data-subagent-stop-wait]')?.textContent;
+    expect(hint()).toBe('已要求停止，工具還在收尾');
+
+    await act(async () => {
+      drop();
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    await waitFor(() => expect(calls).toBe(2));
+    expect(hint()).toBe('');
+    await act(async () => resend());
+    await waitFor(() => expect(hint()).toBe('已要求停止，工具還在收尾'));
+
+    await act(async () =>
+      fake.downlink.push('resent', [
+        frame('tools', ['bg-1', 'tools'], { event: 'tool-finished', tool_call_id: 'call_child' }),
+      ]),
+    );
+    await waitFor(() => expect(hint()).toBe(''));
+  }, 20000);
 
   /**
    * 第一次開線吐完委派卡與狀態快照就收掉（一般的斷線），之後每次重開都拋 `reopen()` 給的錯。畫面留著那張委派卡（重連失敗不清畫面），

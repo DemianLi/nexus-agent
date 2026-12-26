@@ -40,6 +40,9 @@ import {
   view,
   withTrajectory,
 } from '@/test/trajectory-fixtures';
+import { warmTracePanel } from '@/test/warm-deferred';
+
+warmTracePanel();
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', memoryStorage());

@@ -1,9 +1,9 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
-import { connect, createServer as createTcpServer } from 'node:net';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +11,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { ACCOUNTS_FILE } from './accounts/account-file.js';
 import { AccountStore } from './accounts/account-store.js';
 import { testLoginSessions } from './fixtures.js';
+import { freePort } from './free-port.fixture.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { createOpsEndpoints } from './ops-endpoints.js';
 import { parseServeArgs, runServe } from './serve-run.js';
@@ -19,6 +20,7 @@ import { useTempDirs } from './temp-dirs.testkit.js';
 import type { WireHandler } from './wire-handler.js';
 import { startWireServer } from './wire-server.js';
 import type { WireServer } from './wire-server.js';
+import { spawnServe, stopServe } from './spawn-serve.js';
 
 const serveEntry = fileURLToPath(new URL('./serve.ts', import.meta.url));
 const harnessDir = fileURLToPath(new URL('../', import.meta.url));
@@ -50,9 +52,7 @@ afterAll(() => {
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  if (child !== undefined && child.exitCode === null && child.signalCode === null) {
-    child.kill('SIGKILL');
-  }
+  if (child !== undefined) await stopServe(child);
   child = undefined;
 });
 
@@ -117,14 +117,6 @@ function httpGet(url: string): Promise<Reply> {
 
 function portOf(url: string): number {
   return Number(new URL(url).port);
-}
-
-async function freePort(): Promise<number> {
-  const probe = createTcpServer();
-  await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
-  const { port } = probe.address() as { port: number };
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  return port;
 }
 
 function connectionError(port: number): Promise<string> {
@@ -366,12 +358,11 @@ interface Spawned {
   readonly exited: Promise<number | null>;
 }
 
-function spawnServe(args: readonly string[]): Spawned {
-  const spawned = spawn(process.execPath, ['--import', 'tsx', serveEntry, '--port', '0', ...args], {
-    cwd: harnessDir,
-    env: { ...process.env },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+function spawnTlsServe(args: readonly string[]): Spawned {
+  const spawned = spawnServe(
+    ['--import', 'tsx', serveEntry, '--port', '0', '--process-model', 'single', ...args],
+    { cwd: harnessDir, env: { ...process.env } },
+  );
   child = spawned;
   let stdout = '';
   spawned.stdout.setEncoding('utf8');
@@ -396,7 +387,7 @@ async function listeningUrl(spawned: Spawned): Promise<string> {
 
 describe('真行程', () => {
   it('帶 --host 與 --tls-*：印出的網址是 https://、沒登入的首頁轉到登入頁、登入換到的 cookie 帶 Secure、http:// 打同一個 port 拿不到 HTTP 回應', async () => {
-    const spawned = spawnServe([
+    const spawned = spawnTlsServe([
       ...['--host', '127.0.0.1', '--tls-cert', pki.cert, '--tls-key', pki.key],
     ]);
 
@@ -426,12 +417,14 @@ describe('真行程', () => {
   }, 90_000);
 
   it('只給 --tls-cert：行程以非 0 結束，沒有印出任何網址', async () => {
-    const spawned = spawnServe(['--tls-cert', pki.cert]);
+    const spawned = spawnTlsServe(['--tls-cert', pki.cert]);
 
     const code = await spawned.exited;
 
     expect(code).not.toBe(0);
     expect(code).not.toBeNull();
+    // 128 以上是看守程式回報 serve 被訊號殺掉，不是它自己拒絕啟動。
+    expect(code).toBeLessThan(128);
     expect(spawned.stdout()).not.toContain('nexus-agent 在');
   }, 90_000);
 
@@ -442,17 +435,19 @@ describe('真行程', () => {
       ['genpkey', '-algorithm', 'EC', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-out', otherKey],
       { stdio: 'pipe' },
     );
-    const spawned = spawnServe(['--tls-cert', pki.cert, '--tls-key', otherKey]);
+    const spawned = spawnTlsServe(['--tls-cert', pki.cert, '--tls-key', otherKey]);
 
     const code = await spawned.exited;
 
     expect(code).not.toBe(0);
     expect(code).not.toBeNull();
+    // 128 以上是看守程式回報 serve 被訊號殺掉，不是它自己拒絕啟動。
+    expect(code).toBeLessThan(128);
     expect(spawned.stdout()).not.toContain('nexus-agent 在');
   }, 90_000);
 
   it('非 loopback 的 --host 不帶 TLS：行程以非 0 結束，沒有印出任何網址', async () => {
-    const spawned = spawnServe(['--host', '10.0.0.7']);
+    const spawned = spawnTlsServe(['--host', '10.0.0.7']);
 
     const code = await spawned.exited;
 

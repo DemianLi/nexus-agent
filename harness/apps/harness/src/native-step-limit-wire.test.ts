@@ -1,6 +1,6 @@
 /**
  * native 撞到步數上限時，`AGENT_STEP_LIMIT` 這個碼**不進會話日誌**：`turn/failed` 事件只帶 `classifyTurnFailure` 分出來的
- * `code` 與沒有排錯網址的訊息。`lc_error_code` 只在行程內的錯誤物件上，CLI 的退出碼讀它（`cli.test.ts`）。
+ * `code` 與固定句（原文與網址都不進去）。`lc_error_code` 只在行程內的錯誤物件上，CLI 的退出碼讀它（`cli.test.ts`）。
  * 這裡量的是日誌上的事件；serve 的 wire 上同一顆 `turn/failed` 沒有另外量。
  *
  * 零憑證、零外部連線。
@@ -19,7 +19,7 @@ afterEach(async () => {
 });
 
 describe('native 步數上限的失敗事件', () => {
-  it('turn/failed 的訊息沒有排錯網址，整筆事件裡沒有 lc_error_code 與任何一個步數碼', async () => {
+  it('turn/failed 的訊息是固定句、沒有排錯網址，整筆事件裡沒有 lc_error_code 與任何一個步數碼', async () => {
     const built = await createNexusAgent({
       model: new ScriptedChatModel({ turns: [{ content: '好了' }] }),
       checkpointer: new MemorySaver(),
@@ -44,7 +44,8 @@ describe('native 步數上限的失敗事件', () => {
     const failed = pump.sessions.root.events.filter((event) => event.type === 'turn/failed');
     expect(failed).toHaveLength(1);
     const text = JSON.stringify(failed[0]);
-    expect(text).toContain('Recursion limit of 1 reached');
+    expect(text).toContain('步數用完了');
+    expect(text).not.toContain('Recursion limit');
     expect(text).not.toContain('docs.langchain.com');
     expect(text).not.toContain('lc_error_code');
     expect(text).not.toContain('AGENT_STEP_LIMIT');

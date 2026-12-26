@@ -101,13 +101,46 @@ function fakeClient(
         await new Promise(() => undefined);
       })();
     },
-    runStart: async () => ({ type: 'success', id: 1, result: {} }),
-    inputRespond: async () => ({ type: 'success', id: 2, result: {} }),
-    runCancel: async () => ({ type: 'success', id: 3, result: { accepted: true } }),
-    queueUpdate: async () => ({ type: 'success', id: 4, result: { accepted: true } }),
-    subagentSend: async () => ({ type: 'success', id: 5, result: { accepted: true } }),
-    subagentInterrupt: async () => ({ type: 'success', id: 6, result: { accepted: true } }),
+    runStart: async () => ({
+      type: 'success',
+      id: 1,
+      result: { ok: true, value: { run_id: 'run-1' } },
+    }),
+    inputRespond: async () => ({
+      type: 'success',
+      id: 2,
+      result: { ok: true, value: { accepted: true } },
+    }),
+    runCancel: async () => ({
+      type: 'success',
+      id: 3,
+      result: { ok: true, value: { accepted: true } },
+    }),
+    queueUpdate: async () => ({
+      type: 'success',
+      id: 4,
+      result: { ok: true, value: { accepted: true } },
+    }),
+    subagentSend: async () => ({
+      type: 'success',
+      id: 5,
+      result: { ok: true, value: { accepted: true } },
+    }),
+    subagentInterrupt: async () => ({
+      type: 'success',
+      id: 6,
+      result: { ok: true, value: { accepted: true } },
+    }),
     subagentHistory: async () => ({ kind: 'rejected', message: '這一檔沒有接背景子代理' }),
+    threadEvents: async () => ({
+      kind: 'rejected',
+      code: 'not_supported',
+      message: '這一檔沒有接原始事件',
+    }),
+    threadLogAccess: async () => false,
+    downloadThreadLog: async () => {
+      throw new Error('這一檔沒有接日誌下載');
+    },
     trajectoryTurn: async () => ({ kind: 'rejected', code: 'not_supported', message: '沒有接' }),
     slashList: async () => ({ kind: 'ok', commands: [] }),
     slashRun: async () => ({ kind: 'unknown' }),

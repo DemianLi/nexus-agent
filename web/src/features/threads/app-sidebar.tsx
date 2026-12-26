@@ -71,7 +71,7 @@ export function AppSidebar({
             currentTitle={currentTitle}
             onPick={(threadId) => {
               setOpenMobile(false);
-              onPick(threadId);
+              if (threadId !== currentThreadId) onPick(threadId);
             }}
             {...(search === undefined ? {} : { search })}
             {...(management === undefined ? {} : { management })}

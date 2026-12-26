@@ -84,7 +84,8 @@ class MutationTest(unittest.TestCase):
 
     def test_changing_only_the_packaging_directory_is_red(self) -> None:
         tree = Tree(self)
-        tree.edit(mod.ACTION, f'working-directory: {CURRENT_CRATE}/target', f'working-directory: {STALE_CRATE}/target')
+        stale = f'    - name: 包執行檔\n      working-directory: {STALE_CRATE}/target/{mod.TARGET}/release\n'
+        tree.edit(mod.ACTION, '    - name: 打 bundle\n', stale + '    - name: 打 bundle\n')
         self.assertTrue(any('打包執行檔' in e for e in mod.check(tree.root)))
 
     def test_a_crate_that_is_not_on_disk_is_red(self) -> None:

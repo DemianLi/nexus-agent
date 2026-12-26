@@ -37,7 +37,7 @@
 import type { LoggedMessage, SearchResultMeta } from '@nexus/core';
 import { loggedContentBlocks, snapshotJsonValue } from '@nexus/core';
 import { DIAGRAM_TOOL_NAME, FIGURE_MAX_BYTES } from '@nexus/wire';
-import type { ToolFigure } from '@nexus/wire';
+import type { ToolFigureData, WireJson } from '@nexus/wire';
 
 /** 中間被截掉那一段的說明。長度只隨位數變，所以預留時用上界算。 */
 function notice(dropped: number): string {
@@ -162,9 +162,9 @@ function isReadMeta(meta: unknown): boolean {
  * @param maxBytes - `tool-text` 那一列的上限（位元組）；讀檔 meta 用它的 {@link READ_META_MAX_BYTES_FACTOR} 倍。
  * @returns 放得下的那一份（副本）；放不下就 `undefined`。
  */
-export function capToolResultMeta(logged: unknown, maxBytes: number): unknown {
+export function capToolResultMeta(logged: unknown, maxBytes: number): WireJson | undefined {
   if (logged === undefined) return logged;
-  const meta = snapshotJsonValue(logged, 'tool/result 的 meta');
+  const meta = snapshotJsonValue(logged, 'tool/result 的 meta') as WireJson;
   const bytes = metaBytes(meta);
   if (bytes <= maxBytes) return meta;
   if (isReadMeta(meta)) return bytes <= READ_META_MAX_BYTES_FACTOR * maxBytes ? meta : undefined;
@@ -195,12 +195,12 @@ export const FIGURE_TOO_LARGE_TEXT = '這張圖太大，沒有顯示。請助理
  *
  * @param toolName - 這次呼叫的工具名：只認畫圖工具自己的結果。MCP 之類的工具會把伺服器回的物件原樣放進 `artifact`，長得像圖也不畫。
  * @param message - 日誌記的那一則。
- * @returns 認得出是圖就回 {@link ToolFigure}（超過 {@link FIGURE_MAX_BYTES} 的不帶 `svg`、帶 `withheld`）；其餘 `undefined`。
+ * @returns 認得出是圖就回 {@link ToolFigureData}（超過 {@link FIGURE_MAX_BYTES} 的不帶 `svg`、帶 `withheld`）；其餘 `undefined`。
  */
 export function toolResultFigure(
   toolName: string | undefined,
   message: LoggedMessage | undefined,
-): ToolFigure | undefined {
+): ToolFigureData | undefined {
   if (toolName !== DIAGRAM_TOOL_NAME) return undefined;
   const artifact = (message?.data as { readonly artifact?: unknown } | undefined)?.artifact;
   if (typeof artifact !== 'object' || artifact === null) return undefined;

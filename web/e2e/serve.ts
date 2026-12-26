@@ -1,8 +1,10 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtempSync } from 'node:fs';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { onTestFinished } from 'vitest';
 
 /**
  * e2e 用的 serve：子行程起真的 `harness/apps/harness/src/serve.ts`，模型換成腳本提供者，網頁是 serve 自己供應的
@@ -11,11 +13,16 @@ import { fileURLToPath } from 'node:url';
  *
  * - **子行程，不 import harness**：`@nexus/harness` 依賴 `@nexus/web`，反過來就成環；同行程起 serve 也要搬 harness 那一整套
  *   測試設定（模組解析、工具子行程與檔案鎖的 mock）。
- * - **腳本走 `--patch`**：`insert` 一列 `@nexus/plugin-model-script`，再把 `agent-default-model` 指過去，跟
- *   `harness/apps/harness/src/scripted-serve.ts` 的 `scriptedPatchText` 同一個約定（照上一條不 import 它）。腳本欄位見
+ * - **腳本走 `--patch`**：跟
+ *   `harness/apps/harness/src/scripted-serve.ts` 的 `scriptedPatchText` 同一個約定（照上一條不 import 它）。不另插一列：組合模式下
+ *   v2 的列 id 要等於插件 id（`plugin-host.ts` 的 `checkModelRow`），別的 id 會被丟掉、thread 開不起來。腳本欄位見
  *   `harness/packages/nexus-plugin-model-script/src/index.ts` 檔頭。呼叫方可在前面多接幾列（`extraRows`）。
- * - **零憑證**：子行程的環境只有 `PATH` 與暫存的 `HOME`、`NEXUS_AGENT_HOME`，不繼承呼叫端的環境；cwd 與 home 都是暫存目錄，
- *   讀不到任何 `.env`，key 進不來。模型是行程內的腳本，不打模型端點。
+ * - **不比呼叫端活得久**：serve 經 harness 的看守程式（`serve-leash.mjs`，用路徑執行、不 import）起。呼叫端行程結束、
+ *   父行程不在了（vitest 主行程被殺）或在一支測試裡起的那支測試結束（含逾時），serve 都收掉。
+ * - **零憑證**：子行程（帳號 CLI 與 serve）的環境只有 `PATH`、`TSX_TSCONFIG_PATH`、`TSX_DISABLE_CACHE` 與暫存的 `HOME`、
+ *   `NEXUS_AGENT_HOME`，不繼承呼叫端的環境；cwd 與 home 都是暫存目錄，讀不到任何 `.env`，key 進不來。模型是行程內的腳本，不打模型端點。
+ * - **不寫共用暫存區**：子行程沒有 `TMPDIR`，tsx 寫進暫存區的東西會落在共用的 `tsx-<uid>/`。所以用 `node --import` 載入它
+ *   （`tsx` 指令另開一條 IPC pipe），並以 `TSX_DISABLE_CACHE` 關掉轉譯快取。
  * - **行程模型**：跑 e2e 的環境設了 `NEXUS_E2E_PROCESS_MODEL=per-thread` 就用 per-thread 起（#2341，只在 Linux
  *   起得來），監督行程的路徑由 `NEXUS_SUPERVISOR_BIN` 給。
  * - **agent loop**：設了 `NEXUS_E2E_AGENT_LOOP` 就照它帶 `--agent-loop`，沒設是 serve 的預設 `langgraph`。
@@ -23,9 +30,13 @@ import { fileURLToPath } from 'node:url';
  */
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
-const TSX = join(ROOT, 'node_modules', '.bin', 'tsx');
+const LEASH = fileURLToPath(
+  new URL('../../harness/apps/harness/src/serve-leash.mjs', import.meta.url),
+);
 const SERVE = join(ROOT, 'harness', 'apps', 'harness', 'src', 'serve.ts');
 const TSCONFIG = join(ROOT, 'tsconfig.runtime.json');
+/** 子行程的 `node --import`：它們的 cwd 是暫存目錄，裸名解析不到。 */
+const TSX_LOADER = import.meta.resolve('tsx');
 
 export const SUBMIT_RECORD_ROW = '- id: submit-record\n  disabled: false\n';
 
@@ -51,6 +62,20 @@ export interface ScriptTurn {
   readonly toolCalls?: readonly { readonly name: string; readonly args: Record<string, unknown> }[];
   readonly tokenDelayMs?: number;
 }
+
+/** 起的是哪兩支腳本、等網址多久。 */
+export interface E2eEntry {
+  readonly serve: string;
+  readonly accountCli: string;
+  readonly startTimeoutMs: number;
+}
+
+/** {@link startE2eServe} 用的那一組；這支工具自己的測試換掉其中幾項。 */
+export const SHIPPED_ENTRY: E2eEntry = {
+  serve: SERVE,
+  accountCli: ACCOUNT_CLI,
+  startTimeoutMs: 60_000,
+};
 
 /** 頁面的 `request`（Playwright 的 `APIRequestContext`，跟頁面共用 cookie）。只列這裡用到的。 */
 export interface SignInPage {
@@ -82,17 +107,15 @@ export interface E2eServe {
 }
 
 function scriptRows(turns: readonly ScriptTurn[]): string {
-  return `- insert:
-    - id: e2e-script
-      name: '@nexus/plugin-model-script'
-      config: ${JSON.stringify({ turns })}
+  return `- id: cli-script
+  config: ${JSON.stringify({ turns })}
 - id: agent-default-model
   config:
-    provider: e2e-script
+    provider: cli-script
 `;
 }
 
-/** 起 serve 的命令列參數（`tsx` 之後的部分）、patch 檔的內容，與起動之前要不要先建 home。 */
+/** 起 serve 的命令列參數（serve 腳本起，`node --import tsx` 之後的部分）、patch 檔的內容，與起動之前要不要先建 home。 */
 export interface E2eServeInvocation {
   readonly args: readonly string[];
   readonly patch: string;
@@ -102,10 +125,14 @@ export interface E2eServeInvocation {
 /**
  * 組出 {@link startE2eServe} 起 serve 用的東西，環境由呼叫端傳進來。
  *
- * - `NEXUS_E2E_PROCESS_MODEL` 沒設或是空字串：不加旗標、不動 `process-model` 那一列（出廠 `single`）；有 `prepareHome` 才先建 home。
+ * - `NEXUS_E2E_PROCESS_MODEL` 沒設或是空字串：加 `--process-model single`，不動 `process-model` 那一列；
+ *   有 `prepareHome` 才先建 home。
  * - `per-thread`：加 `--process-model per-thread`，patch 最前面改 `process-model` 那一列，`supervisorBinary` 是 `NEXUS_SUPERVISOR_BIN`
  *   （旗標不收路徑）。沒給 `NEXUS_SUPERVISOR_BIN` 就拋，不退回 harness 的 `findSupervisorBinary`（`harness/apps/harness/src/process-launcher.ts`）。home 一律先建（`0700`）。
  * - 其他值拋錯。
+ *
+ * `NEXUS_E2E_COMPOSITION`（同 `harness/apps/harness/src/serve-under-test.fixture.ts`）是 `1` 時，per-thread 那一列多寫 `composition: true`，
+ * 監督行程旁邊要有 `nexus-composition`；沒設或空字串不寫。其他值、或沒設 per-thread 卻設了它，都拋錯。
  *
  * `NEXUS_E2E_AGENT_LOOP` 沒設或是空字串不加旗標；`langgraph`、`native` 加 `--agent-loop <值>`，接在 `--process-model` 前面；其他值拋錯。
  */
@@ -123,8 +150,6 @@ export function e2eServeInvocation(options: {
     );
   }
   const base = [
-    '--tsconfig',
-    TSCONFIG,
     SERVE,
     '--port',
     '0',
@@ -133,8 +158,21 @@ export function e2eServeInvocation(options: {
     ...(loop === '' ? [] : ['--agent-loop', loop]),
   ];
   const rows = `${options.extraRows}${scriptRows(options.turns)}`;
+  const composition = options.env.NEXUS_E2E_COMPOSITION ?? '';
+  if (composition !== '' && composition !== '1') {
+    throw new Error(`NEXUS_E2E_COMPOSITION 只認 1（或不設），收到 ${JSON.stringify(composition)}`);
+  }
   const model = options.env.NEXUS_E2E_PROCESS_MODEL ?? '';
-  if (model === '') return { args: base, patch: rows, createHome: options.prepareHome };
+  if (model === '' && composition === '1') {
+    throw new Error('NEXUS_E2E_COMPOSITION=1 要同時設 NEXUS_E2E_PROCESS_MODEL=per-thread');
+  }
+  if (model === '') {
+    return {
+      args: [...base, '--process-model', 'single'],
+      patch: rows,
+      createHome: options.prepareHome,
+    };
+  }
   if (model !== 'per-thread') {
     throw new Error(
       `NEXUS_E2E_PROCESS_MODEL 只認 per-thread（或不設），收到 ${JSON.stringify(model)}`,
@@ -152,8 +190,19 @@ export function e2eServeInvocation(options: {
   config:
     mode: per-thread
     supervisorBinary: ${JSON.stringify(supervisor)}
-${rows}`,
+${composition === '1' ? '    composition: true\n' : ''}${rows}`,
     createHome: true,
+  };
+}
+
+/** 子行程的整份環境。 */
+function childEnv(home: string, harnessHome: string): Record<string, string | undefined> {
+  return {
+    PATH: process.env.PATH,
+    HOME: home,
+    NEXUS_AGENT_HOME: harnessHome,
+    TSX_TSCONFIG_PATH: TSCONFIG,
+    TSX_DISABLE_CACHE: '1',
   };
 }
 
@@ -173,21 +222,54 @@ function exited(child: ChildProcess): Promise<void> {
  *   `NEXUS_E2E_PROCESS_MODEL` 不是 `per-thread`／空、`NEXUS_E2E_AGENT_LOOP` 不是 `langgraph`／`native`／空，或 per-thread 卻沒給
  *   `NEXUS_SUPERVISOR_BIN`，也拋（見 {@link e2eServeInvocation}）。
  */
-export async function startE2eServe(
+export function startE2eServe(
   turns: readonly ScriptTurn[],
   extraRows = '',
   prepareHome?: (home: string) => Promise<void>,
 ): Promise<E2eServe> {
-  const dir = await mkdtemp(join(tmpdir(), 'nexus-web-e2e-'));
+  return startE2eServeFrom(SHIPPED_ENTRY, turns, extraRows, prepareHome);
+}
+
+/** 同 {@link startE2eServe}，起哪兩支腳本、等網址多久由呼叫方給。 */
+export async function startE2eServeFrom(
+  entry: E2eEntry,
+  turns: readonly ScriptTurn[],
+  extraRows = '',
+  prepareHome?: (home: string) => Promise<void>,
+): Promise<E2eServe> {
+  const dir = mkdtempSync(join(tmpdir(), 'nexus-web-e2e-'));
+  let closed = false;
+  let child: ChildProcess | undefined;
+  const stop = async (): Promise<void> => {
+    if (child === undefined) return;
+    child.kill('SIGTERM');
+    await exited(child);
+    child = undefined;
+  };
+  // 可以重複呼叫：逾時之後還沒回來的起動，走到失敗那條路時要再清一次暫存目錄。
+  const close = async (): Promise<void> => {
+    closed = true;
+    await stop();
+    await rm(dir, { recursive: true, force: true });
+  };
+  try {
+    // 在任何 await 之前登記：起動還沒回來時那支測試就逾時，也收得到。
+    onTestFinished(close);
+  } catch {
+    // 不在一支測試裡（`beforeAll`、一般腳本）：由呼叫端自己 `close`。
+  }
   const patch = join(dir, 'script.patch.yml');
-  const invoke = (script: readonly ScriptTurn[]): E2eServeInvocation =>
-    e2eServeInvocation({
+  const invoke = (script: readonly ScriptTurn[]): E2eServeInvocation => {
+    const built = e2eServeInvocation({
       turns: script,
       extraRows,
       prepareHome: prepareHome !== undefined,
       patchPath: patch,
       env: process.env,
     });
+    const args = built.args.with(built.args.indexOf(SERVE), entry.serve);
+    return { ...built, args };
+  };
   let invocation: E2eServeInvocation;
   try {
     invocation = invoke(turns);
@@ -199,32 +281,32 @@ export async function startE2eServe(
   const harnessHome = join(home, 'harness-home');
   await mkdir(harnessHome, { recursive: true, mode: 0o700 });
   await prepareHome?.(harnessHome);
-  let child: ChildProcess | undefined;
   let output = '';
-  const stop = async (): Promise<void> => {
-    if (child === undefined) return;
-    child.kill('SIGTERM');
-    await exited(child);
-    child = undefined;
-  };
-  const close = async (): Promise<void> => {
-    await stop();
-    await rm(dir, { recursive: true, force: true });
-  };
   const launch = async (next: E2eServeInvocation): Promise<string> => {
     await writeFile(patch, next.patch, 'utf8');
-    child = spawn(TSX, next.args, {
+    // 跟 spawn 之間不能有 await。
+    if (closed || process.connected === false) {
+      throw new Error('這台 serve 已經收掉，或父行程不在了，不起');
+    }
+    const leash = spawn(process.execPath, [LEASH, '--import', TSX_LOADER, ...next.args], {
       cwd: dir,
-      env: { PATH: process.env.PATH ?? '', HOME: home, NEXUS_AGENT_HOME: harnessHome },
-      stdio: ['ignore', 'pipe', 'pipe'],
+      env: childEnv(home, harnessHome),
+      // 自成一組：呼叫端整組被殺時看守程式要活下來收 serve。
+      detached: true,
+      stdio: ['pipe', 'pipe', 'pipe'],
     });
+    child = leash;
+    // vitest 主行程被殺時 worker 會留著跑完手上的測試，管道不會自己關。
+    const orphaned = (): void => void leash.stdin.end();
+    process.once('disconnect', orphaned);
+    leash.once('exit', () => process.off('disconnect', orphaned));
     output = '';
     const collect = (chunk: Buffer): void => {
       output += chunk.toString('utf8');
     };
-    child.stdout?.on('data', collect);
-    child.stderr?.on('data', collect);
-    return await listeningUrl(child);
+    leash.stdout.on('data', collect);
+    leash.stderr.on('data', collect);
+    return await listeningUrl(leash, entry.startTimeoutMs);
   };
   const restart = async (script: readonly ScriptTurn[]): Promise<string> => {
     const next = invoke(script);
@@ -247,8 +329,8 @@ export async function startE2eServe(
   };
   let current = '';
   try {
-    await addAccount(E2E_ACCOUNT, dir, home, harnessHome);
-    await addAccount(E2E_OTHER_ACCOUNT, dir, home, harnessHome);
+    await addAccount(entry.accountCli, E2E_ACCOUNT, dir, home, harnessHome);
+    await addAccount(entry.accountCli, E2E_OTHER_ACCOUNT, dir, home, harnessHome);
     const url = await launch(invocation);
     current = url;
     return { url, home: harnessHome, signIn, restart, output: () => output, close };
@@ -259,10 +341,13 @@ export async function startE2eServe(
 }
 
 /** 等子行程的起動日誌印出它在哪個網址；patch 有列沒套上、模型不是腳本、逾時或先結束就拋，訊息帶起動日誌。 */
-function listeningUrl(child: ChildProcess): Promise<string> {
+function listeningUrl(child: ChildProcess, waitMs: number): Promise<string> {
   let log = '';
   return new Promise<string>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`serve 60 秒內沒起來：\n${log}`)), 60_000);
+    const timer = setTimeout(
+      () => reject(new Error(`serve ${String(waitMs / 1000)} 秒內沒起來：\n${log}`)),
+      waitMs,
+    );
     const onData = (chunk: Buffer): void => {
       log += chunk.toString('utf8');
       const found = LISTENING_URL.exec(log);
@@ -285,19 +370,16 @@ function listeningUrl(child: ChildProcess): Promise<string> {
 }
 
 async function addAccount(
+  accountCli: string,
   account: { readonly id: string; readonly password: string },
   cwd: string,
   home: string,
   harnessHome: string,
 ): Promise<void> {
   const child = spawn(
-    TSX,
-    ['--tsconfig', TSCONFIG, ACCOUNT_CLI, 'add', '--id', account.id, '--role', 'developer-admin'],
-    {
-      cwd,
-      env: { PATH: process.env.PATH ?? '', HOME: home, NEXUS_AGENT_HOME: harnessHome },
-      stdio: ['pipe', 'pipe', 'pipe'],
-    },
+    process.execPath,
+    ['--import', TSX_LOADER, accountCli, 'add', '--id', account.id, '--role', 'developer-admin'],
+    { cwd, env: childEnv(home, harnessHome), stdio: ['pipe', 'pipe', 'pipe'] },
   );
   let output = '';
   child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));

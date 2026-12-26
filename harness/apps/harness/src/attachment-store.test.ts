@@ -9,7 +9,7 @@ import { join } from 'node:path';
 
 import type { SessionEvent } from '@nexus/core';
 import sharp from 'sharp';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { scopeOfEvents } from './attachment-route.js';
 import {
@@ -28,6 +28,11 @@ import {
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();
+
+// 這個檔不驗斷電。
+vi.mock('node:fs/promises', async (importOriginal) =>
+  (await import('./no-fsync.testkit.js')).withoutFsync(await importOriginal()),
+);
 
 let home: string;
 let store: AttachmentStore;

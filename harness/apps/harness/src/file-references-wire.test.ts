@@ -23,6 +23,7 @@ import { loginToServe, fetchWithCookie, serveClient, shippedPlugins } from './fi
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 const temps = useTempDirs();
 
@@ -88,93 +89,115 @@ async function untilRootSettles(events: AsyncGenerator<Event, void, undefined>):
 }
 
 describe('真的 serve 上的列檔', () => {
-  it('新對話在第一句之前就列得出來：空的列根目錄那一層，資料夾在前', async () => {
-    const root = await workspace();
-    const client = await serveClient(await serve(['--workspace', root]));
+  it(
+    '新對話在第一句之前就列得出來：空的列根目錄那一層，資料夾在前',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const root = await workspace();
+      const client = await serveClient(await serve(['--workspace', root]));
 
-    expect(await candidates(client, 'never-spoken', '')).toEqual([
-      { path: '/src', kind: 'directory' },
-      { path: '/README.md', kind: 'file' },
-    ]);
-    // 開頭的 `/` 給不給是同一個查詢，兩種查法各一次。
-    for (const query of ['src/', '/src/']) {
-      expect(await candidates(client, 'never-spoken', query)).toEqual([
-        { path: '/src/alpha.ts', kind: 'file' },
+      expect(await candidates(client, 'never-spoken', '')).toEqual([
+        { path: '/src', kind: 'directory' },
+        { path: '/README.md', kind: 'file' },
       ]);
-    }
-    for (const query of ['alp', '/alp']) {
-      expect(await candidates(client, 'never-spoken', query)).toEqual([
-        { path: '/src/alpha.ts', kind: 'file' },
-      ]);
-    }
-    expect(await candidates(client, 'never-spoken', '../')).toEqual([]);
-  });
+      // 開頭的 `/` 給不給是同一個查詢，兩種查法各一次。
+      for (const query of ['src/', '/src/']) {
+        expect(await candidates(client, 'never-spoken', query)).toEqual([
+          { path: '/src/alpha.ts', kind: 'file' },
+        ]);
+      }
+      for (const query of ['alp', '/alp']) {
+        expect(await candidates(client, 'never-spoken', query)).toEqual([
+          { path: '/src/alpha.ts', kind: 'file' },
+        ]);
+      }
+      expect(await candidates(client, 'never-spoken', '../')).toEqual([]);
+    },
+  );
 
-  it('模型寫了新檔之後，root 的 tool/result 讓索引過期，下一次重建就查得到', async () => {
-    const root = await workspace();
-    const client = await serveClient(await serve(['--workspace', root]));
-    const probe = CLI_PROBE_FILE.slice(1);
-    const stem = probe.replace(/\.md$/u, '');
+  it(
+    '模型寫了新檔之後，root 的 tool/result 讓索引過期，下一次重建就查得到',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const root = await workspace();
+      const client = await serveClient(await serve(['--workspace', root]));
+      const probe = CLI_PROBE_FILE.slice(1);
+      const stem = probe.replace(/\.md$/u, '');
 
-    // 先建好索引：這時候還沒有那個檔。
-    expect(await candidates(client, 'writer', stem)).toEqual([]);
+      // 先建好索引：這時候還沒有那個檔。
+      expect(await candidates(client, 'writer', stem)).toEqual([]);
 
-    const events = await client.openEvents('writer');
-    await client.runStart('writer', '寫個檔。');
-    await untilRootSettles(events);
-    await events.return(undefined);
-    // 量具先驗：檔真的落在工作區裡。
-    expect(await readFile(join(root, probe), 'utf8')).toBe('CLI 寫的');
+      const events = await client.openEvents('writer');
+      await client.runStart('writer', '寫個檔。');
+      await untilRootSettles(events);
+      await events.return(undefined);
+      // 量具先驗：檔真的落在工作區裡。
+      expect(await readFile(join(root, probe), 'utf8')).toBe('CLI 寫的');
 
-    // 過期的索引先照答、背景重建，所以用有界的重查等它換上，不 sleep。
-    await vi.waitFor(async () => {
-      expect(await candidates(client, 'writer', stem)).toContainEqual({
-        path: CLI_PROBE_FILE,
-        kind: 'file',
+      // 過期的索引先照答、背景重建，所以用有界的重查等它換上，不 sleep。
+      await vi.waitFor(async () => {
+        expect(await candidates(client, 'writer', stem)).toContainEqual({
+          path: CLI_PROBE_FILE,
+          kind: 'file',
+        });
       });
-    });
-  });
+    },
+  );
 
-  it('沒給 --workspace：回「不提供」，cwd 底下有檔也不列', async () => {
-    const cwd = await workspace();
-    const client = await serveClient(await serve([], cwd));
-    for (const query of ['', 'READ', 'src/']) {
-      expect(await client.fileReferences('bare', query)).toEqual({
-        kind: 'ok',
-        result: { available: false },
-      });
-    }
-  });
+  it(
+    '沒給 --workspace：回「不提供」，cwd 底下有檔也不列',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const cwd = await workspace();
+      const client = await serveClient(await serve([], cwd));
+      for (const query of ['', 'READ', 'src/']) {
+        expect(await client.fileReferences('bare', query)).toEqual({
+          kind: 'ok',
+          result: { available: false },
+        });
+      }
+    },
+  );
 
-  it('工作區根讀不到時，第一次裸查詢回協定層的錯，不是空清單', async () => {
-    const root = await workspace();
-    const client = await serveClient(await serve(['--workspace', root]));
-    // 先把 thread 建起來，再拿掉根。
-    await candidates(client, 'gone', '');
-    await rm(root, { recursive: true, force: true });
-    const outcome = await client.fileReferences('gone', 'READ');
-    expect(outcome).toMatchObject({ kind: 'rejected' });
-    expect(outcome.kind === 'rejected' && outcome.message).toContain('列不出檔案');
-  });
+  it(
+    '工作區根讀不到時，第一次裸查詢回協定層的錯，不是空清單',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const root = await workspace();
+      const client = await serveClient(await serve(['--workspace', root]));
+      // 先把 thread 建起來，再拿掉根。
+      await candidates(client, 'gone', '');
+      await rm(root, { recursive: true, force: true });
+      const outcome = await client.fileReferences('gone', 'READ');
+      expect(outcome).toMatchObject({ kind: 'rejected' });
+      expect(outcome.kind === 'rejected' && outcome.message).toContain('列不出檔案');
+    },
+  );
 
-  it('在認證的圍欄裡：沒有 cookie 回 401，Origin 不對回 403，不是 JSON 回 415，不是 GET 回 404', async () => {
-    const root = await workspace();
-    const server = await serve(['--workspace', root]);
-    const url = `${server.url}${fileReferencesPath('fenced')}?query=`;
-    const json = { 'content-type': 'application/json' };
+  it(
+    '在認證的圍欄裡：沒有 cookie 回 401，Origin 不對回 403，不是 JSON 回 415，不是 GET 回 404',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const root = await workspace();
+      const server = await serve(['--workspace', root]);
+      const url = `${server.url}${fileReferencesPath('fenced')}?query=`;
+      const json = { 'content-type': 'application/json' };
 
-    expect((await fetch(url, { headers: json })).status).toBe(401);
-    const cookie = await loginToServe(server);
-    const withCookie = fetchWithCookie(cookie);
-    expect(
-      (await withCookie(url, { headers: { ...json, origin: 'http://evil.example' } })).status,
-    ).toBe(403);
-    expect((await withCookie(url, {})).status).toBe(415);
-    expect((await withCookie(url, { method: 'POST', headers: json, body: '{}' })).status).toBe(404);
-    const ok = await withCookie(url, { headers: json });
-    expect(ok.status).toBe(200);
-    expect(ok.headers.get('cache-control')).toBe('no-store');
-  });
+      expect((await fetch(url, { headers: json })).status).toBe(401);
+      const cookie = await loginToServe(server);
+      const withCookie = fetchWithCookie(cookie);
+      expect(
+        (await withCookie(url, { headers: { ...json, origin: 'http://evil.example' } })).status,
+      ).toBe(403);
+      expect((await withCookie(url, {})).status).toBe(415);
+      expect((await withCookie(url, { method: 'POST', headers: json, body: '{}' })).status).toBe(
+        404,
+      );
+      const ok = await withCookie(url, { headers: json });
+      expect(ok.status).toBe(200);
+      expect(ok.headers.get('cache-control')).toBe('no-store');
+    },
+  );
 
   it('client 驗得出不認得的回應', async () => {
     const reply = (result: unknown) =>

@@ -17,6 +17,7 @@
     "permission/preset",
     "model/usage",
     "model/start",
+    "model/first-token",
     "model/selection",
     "model/end",
     "request/header",
@@ -50,7 +51,10 @@
     "host-tools/declared",
     "session/title",
     "session/title-llm-request",
-    "session/title-llm-response"
+    "session/title-llm-response",
+    "turn/label-request",
+    "turn/label",
+    "turn/label-correction"
   ],
   "turnClosers": [
     "turn/end",
@@ -93,5 +97,17 @@
     "read-only",
     "workspace-write",
     "danger-full-access"
-  ]
+  ],
+  "closers": {
+    "outcomeUnknown": {
+      "text": "The tool call was interrupted after it was recorded, but no result was durably recorded. Its outcome is unknown. Decide whether to retry from the tool semantics: retry only if the operation is read-only or idempotent; if it may have side effects, first verify external state or ask the user. Do not retry blindly.",
+      "name": "ToolOutcomeUnknownError",
+      "code": "TOOL_OUTCOME_UNKNOWN"
+    },
+    "notStarted": {
+      "text": "The tool call was interrupted before the Harness recorded it as started. Retry it if it is still needed.",
+      "name": "ToolNotStartedError",
+      "code": "TOOL_NOT_STARTED"
+    }
+  }
 }

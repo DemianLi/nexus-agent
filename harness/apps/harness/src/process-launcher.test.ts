@@ -1,11 +1,24 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  readdirSync,
+  writeFileSync,
+} from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { MAX_PERSISTENCE_WINDOW_MS } from '@nexus/core';
+
 import {
+  conversationWriteRoots,
+  sharedWriteRoot,
   RECORD_APPROVALS_ARG,
   takeFrontArgv,
   childExecArgv,
@@ -20,8 +33,11 @@ import {
   resolveProcessModel,
   splitServeArgv,
   supervisorLaunch,
+  supervisorThreadCapacity,
   type PdeathsigProbe,
+  DEV_ONLY_NOTICE,
 } from './process-launcher.js';
+import { writeMcpApprovalFile } from './host-mcp-servers.js';
 import { KERNEL_TREE_FILE, kernelTreeDocument } from './kernel-tree.js';
 import { composeDefaultEntries } from './plugin-config.js';
 import { PROCESS_MODEL_ENTRY_NAME } from './settings/process-model.js';
@@ -54,6 +70,8 @@ describe('splitServeArgv', () => {
       '0',
       '--process-model',
       'per-thread',
+      '--agent-loop',
+      'langgraph',
       '--live',
       '--patch=/a.yml',
       '--patch',
@@ -67,6 +85,8 @@ describe('splitServeArgv', () => {
       front: [
         '--port',
         '0',
+        '--agent-loop',
+        'langgraph',
         '--live',
         '--patch=/a.yml',
         '--patch',
@@ -76,7 +96,16 @@ describe('splitServeArgv', () => {
         '--trusted-host',
         'nexus.example',
       ],
-      conversation: ['--live', '--patch=/a.yml', '--patch', '/b.yml', '--workspace', '/w'],
+      conversation: [
+        '--agent-loop',
+        'langgraph',
+        '--live',
+        '--patch=/a.yml',
+        '--patch',
+        '/b.yml',
+        '--workspace',
+        '/w',
+      ],
     });
   });
 });
@@ -167,6 +196,41 @@ describe('supervisorLaunch 的 startTimeoutMs', () => {
     expect(
       args.slice(args.indexOf('--start-timeout-ms'), args.indexOf('--start-timeout-ms') + 2),
     ).toEqual(['--start-timeout-ms', '0']);
+  });
+});
+
+describe('supervisorLaunch 的容量、預熱池與只讀閒置時間（#4286）', () => {
+  it('supervisorThreadCapacity：清單沒有落盤那一列不拋、不照時間收；那一列沒寫 config 照出廠值落盤、照時間收', () => {
+    expect(supervisorThreadCapacity([])).toEqual({ idleMs: 0 });
+    expect(
+      supervisorThreadCapacity([
+        { name: '#settings/thread-capacity', config: { maxProcesses: 3 } },
+      ]),
+    ).toEqual({ idleMs: 0, capacity: 3 });
+    expect(
+      supervisorThreadCapacity([
+        { name: '@nexus/core/session-persistence' },
+        { name: '#settings/thread-capacity', config: { idleEvictAfterMs: 60_000 } },
+      ]),
+    ).toEqual({ idleMs: 60_000 });
+  });
+
+  it('沒給就不傳旗標，給了（含 0）原樣傳', () => {
+    const plain = supervisorLaunch(LAUNCH_INPUT).args;
+    for (const flag of ['--capacity', '--warm', '--read-only-idle-ms']) {
+      expect(plain).not.toContain(flag);
+    }
+    const args = supervisorLaunch({
+      ...LAUNCH_INPUT,
+      capacity: 2,
+      warm: 0,
+      readOnlyIdleMs: 0,
+    }).args;
+    const pair = (flag: string) => args.slice(args.indexOf(flag), args.indexOf(flag) + 2);
+    expect(pair('--capacity')).toEqual(['--capacity', '2']);
+    expect(pair('--warm')).toEqual(['--warm', '0']);
+    expect(pair('--read-only-idle-ms')).toEqual(['--read-only-idle-ms', '0']);
+    expect(args.indexOf('--read-only-idle-ms')).toBeLessThan(args.indexOf('--front'));
   });
 });
 
@@ -290,8 +354,134 @@ describe('supervisorLaunch 的 modelRequests', () => {
 describe('resolveProcessModel', () => {
   const base = { env: { NEXUS_AGENT_HOME: '/nonexistent-home' }, platform: 'linux' as const };
 
-  it('預設 single', () => {
-    expect(resolveProcessModel({ ...base, argv: [], flag: undefined })).toEqual({ mode: 'single' });
+  it('出貨清單在 Linux 是 per-thread 加組合模式', () => {
+    expect(resolveProcessModel({ ...base, argv: [], flag: undefined })).toMatchObject({
+      mode: 'per-thread',
+      composition: true,
+    });
+  });
+
+  it('macOS 沒給旗標、出貨列：走單一組合行程加宿主，講一行開發用、不能部署、指向 Docker 映像', () => {
+    const lines: string[] = [];
+    expect(
+      resolveProcessModel({
+        ...base,
+        platform: 'darwin',
+        argv: [],
+        flag: undefined,
+        warn: (line) => void lines.push(line),
+      }),
+    ).toStrictEqual({ mode: 'composition' });
+    expect(lines).toEqual([DEV_ONLY_NOTICE]);
+    for (const word of [
+      '開發',
+      '不能拿來部署',
+      'Docker',
+      '不經 Cordis',
+      '沒有每條對話的行程隔離',
+    ]) {
+      expect(lines[0]).toContain(word);
+    }
+  });
+
+  it('macOS：設定列寫的 supervisorBinary 帶過去，組合行程照它旁邊找', async () => {
+    const patch = await patchFile(
+      '- id: process-model\n  config:\n    mode: per-thread\n    composition: true\n    supervisorBinary: /opt/x/nexus-supervisor\n',
+    );
+    expect(
+      resolveProcessModel({
+        ...base,
+        platform: 'darwin',
+        argv: ['--patch', patch],
+        flag: undefined,
+      }),
+    ).toEqual({ mode: 'composition', supervisorBinary: '/opt/x/nexus-supervisor' });
+    expect(
+      launchProcessModel({
+        ...base,
+        platform: 'darwin',
+        argv: ['--patch', patch],
+        flag: undefined,
+      }),
+    ).toStrictEqual({ mode: 'composition', supervisorBinary: '/opt/x/nexus-supervisor' });
+  });
+
+  it('macOS：設定列或旗標明講 single 照走 single、不講那一行', async () => {
+    const lines: string[] = [];
+    const warn = (line: string): void => void lines.push(line);
+    const single = await patchFile('- id: process-model\n  config:\n    mode: single\n');
+    expect(
+      resolveProcessModel({
+        ...base,
+        platform: 'darwin',
+        argv: ['--patch', single],
+        flag: undefined,
+        warn,
+      }),
+    ).toEqual({ mode: 'single' });
+    expect(
+      resolveProcessModel({ ...base, platform: 'darwin', argv: [], flag: 'single', warn }),
+    ).toEqual({ mode: 'single' });
+    expect(lines).toEqual([]);
+  });
+
+  it('macOS 沒給旗標：per-thread 而 composition 關著、或 process-model 那一列寫壞了，都拋，不退回 single', async () => {
+    const plain = await patchFile('- id: process-model\n  config:\n    mode: per-thread\n');
+    expect(() =>
+      resolveProcessModel({
+        ...base,
+        platform: 'darwin',
+        argv: ['--patch', plain],
+        flag: undefined,
+      }),
+    ).toThrow('composition 關著');
+    const broken = await patchFile('- id: process-model\n  config:\n    mode: bogus\n');
+    expect(() =>
+      resolveProcessModel({
+        ...base,
+        platform: 'darwin',
+        argv: ['--patch', broken],
+        flag: undefined,
+      }),
+    ).toThrow(PROCESS_MODEL_ENTRY_NAME);
+    expect(
+      resolveProcessModel({
+        ...base,
+        platform: 'darwin',
+        argv: ['--patch', broken],
+        flag: 'single',
+      }),
+    ).toEqual({ mode: 'single' });
+  });
+
+  it.each(['win32', 'freebsd'] as const)(
+    '%s 沒給旗標就拋，點名平台、原因與 Docker 映像；設定列寫 single 或寫壞了也拋，只有旗標明講 single 照舊',
+    async (platform) => {
+      const single = await patchFile('- id: process-model\n  config:\n    mode: single\n');
+      const broken = await patchFile('- id: process-model\n  config:\n    mode: bogus\n');
+      for (const argv of [[], ['--patch', single], ['--patch', broken]]) {
+        let thrown: unknown;
+        try {
+          resolveProcessModel({ ...base, platform, argv, flag: undefined });
+        } catch (error) {
+          thrown = error;
+        }
+        expect(thrown).toBeInstanceOf(Error);
+        const message = (thrown as Error).message;
+        for (const word of [platform, '只在 Linux', 'Docker 映像', '在 Docker 裡跑']) {
+          expect(message).toContain(word);
+        }
+      }
+      expect(resolveProcessModel({ ...base, platform, argv: [], flag: 'single' })).toEqual({
+        mode: 'single',
+      });
+    },
+  );
+
+  it('launchProcessModel：macOS 出貨列回組合路徑的描述，不換成監督行程', () => {
+    expect(
+      launchProcessModel({ ...base, platform: 'darwin', argv: [], flag: undefined }),
+    ).toStrictEqual({ mode: 'composition' });
   });
 
   it('旗標蓋過設定列', async () => {
@@ -309,8 +499,9 @@ describe('resolveProcessModel', () => {
     expect(resolveProcessModel({ ...base, argv, flag: 'per-thread' })).toEqual({
       mode: 'per-thread',
       idleMs: 60_000,
+      composition: true,
     });
-    expect(resolveProcessModel({ ...base, argv, flag: undefined })).toEqual({ mode: 'single' });
+    expect(resolveProcessModel({ ...base, argv, flag: 'single' })).toEqual({ mode: 'single' });
   });
 
   it('per-thread 把 live-model 的模型請求並行上限交給監督行程；沒設、single、寫壞了都沒有', async () => {
@@ -378,14 +569,100 @@ describe('resolveProcessModel', () => {
     ).toBe(0);
   });
 
+  it('落盤那一列寫壞了（對話行程把它停用、只在記憶體裡）：同 disabled 不照時間收，沒給旗標的 Linux 也一樣（#4161）', async () => {
+    const patch = await patchFile(
+      `- id: thread-capacity\n  config:\n    idleEvictAfterMs: 60000\n- id: session-persistence\n  config:\n    windowMs: ${String(MAX_PERSISTENCE_WINDOW_MS + 1)}\n`,
+    );
+    expect(
+      resolveProcessModel({ ...base, argv: ['--patch', patch], flag: 'per-thread' }).idleMs,
+    ).toBe(0);
+    expect(resolveProcessModel({ ...base, argv: ['--patch', patch], flag: undefined }).idleMs).toBe(
+      0,
+    );
+    const intact = await patchFile(
+      '- id: thread-capacity\n  config:\n    idleEvictAfterMs: 60000\n- id: session-persistence\n  config:\n    windowMs: 50\n',
+    );
+    expect(
+      resolveProcessModel({ ...base, argv: ['--patch', intact], flag: 'per-thread' }).idleMs,
+    ).toBe(60000);
+  });
+
   it('旗標明講 per-thread 時，設定寫壞了在啟動器就拋，不換成監督行程', async () => {
     const broken = await patchFile('- id: thread-capacity\n  config:\n    idleEvictAfterMs: -1\n');
     expect(() =>
       resolveProcessModel({ ...base, argv: ['--patch', broken], flag: 'per-thread' }),
     ).toThrow('#settings/thread-capacity');
-    expect(resolveProcessModel({ ...base, argv: ['--patch', broken], flag: undefined })).toEqual({
+    expect(resolveProcessModel({ ...base, argv: ['--patch', broken], flag: 'single' })).toEqual({
       mode: 'single',
     });
+  });
+
+  it('Linux 沒給旗標（出貨走 per-thread）、落盤開著、thread-capacity 寫壞了：在啟動器就拋、指名那一列，不退回 single（#4151）', async () => {
+    const broken = await patchFile('- id: thread-capacity\n  config:\n    idleEvictAfterMs: -1\n');
+    expect(() =>
+      resolveProcessModel({ ...base, argv: ['--patch', broken], flag: undefined }),
+    ).toThrow('#settings/thread-capacity 的設定不合');
+  });
+
+  it('per-thread 把 thread-capacity 的 maxProcesses、warmProcesses、readOnlyIdleEvictAfterMs 交給監督行程；沒寫不交，single 不交（#4286）', async () => {
+    const set = await patchFile(
+      '- id: thread-capacity\n  config:\n    maxProcesses: 2\n    warmProcesses: 0\n    readOnlyIdleEvictAfterMs: 0\n',
+    );
+    for (const flag of ['per-thread', undefined] as const) {
+      expect(resolveProcessModel({ ...base, argv: ['--patch', set], flag })).toMatchObject({
+        mode: 'per-thread',
+        capacity: 2,
+        warm: 0,
+        readOnlyIdleMs: 0,
+      });
+    }
+    expect(resolveProcessModel({ ...base, argv: ['--patch', set], flag: 'single' })).toEqual({
+      mode: 'single',
+    });
+    const unset = resolveProcessModel({ ...base, argv: [], flag: 'per-thread' });
+    for (const key of ['capacity', 'warm', 'readOnlyIdleMs']) expect(unset).not.toHaveProperty(key);
+    const top = await patchFile(
+      '- id: thread-capacity\n  config:\n    maxProcesses: 4294967295\n    warmProcesses: 4294967295\n    readOnlyIdleEvictAfterMs: 9007199254740991\n',
+    );
+    expect(
+      resolveProcessModel({ ...base, argv: ['--patch', top], flag: 'per-thread' }),
+    ).toMatchObject({
+      capacity: 4_294_967_295,
+      warm: 4_294_967_295,
+      readOnlyIdleMs: Number.MAX_SAFE_INTEGER,
+    });
+  });
+
+  it('maxProcesses 不沿用 maxThreads：只寫 maxThreads 時不交 --capacity（#4286）', async () => {
+    const patch = await patchFile('- id: thread-capacity\n  config:\n    maxThreads: 500\n');
+    expect(
+      resolveProcessModel({ ...base, argv: ['--patch', patch], flag: 'per-thread' }),
+    ).not.toHaveProperty('capacity');
+  });
+
+  it('三格寫壞了：per-thread 不論落盤開關都在啟動器拋、指名那一列；single 照樣是 single（#4286）', async () => {
+    const persistenceOff = '- id: session-persistence\n  disabled: true\n';
+    for (const bad of [
+      'maxProcesses: 0',
+      'maxProcesses: 1.5',
+      'maxProcesses: 4294967296',
+      'warmProcesses: -1',
+      'warmProcesses: 4294967296',
+      'readOnlyIdleEvictAfterMs: -1',
+      "readOnlyIdleEvictAfterMs: '300000'",
+    ]) {
+      for (const extra of ['', persistenceOff]) {
+        const broken = await patchFile(`- id: thread-capacity\n  config:\n    ${bad}\n${extra}`);
+        for (const flag of ['per-thread', undefined] as const) {
+          expect(() => resolveProcessModel({ ...base, argv: ['--patch', broken], flag })).toThrow(
+            '#settings/thread-capacity 的設定不合',
+          );
+        }
+        expect(resolveProcessModel({ ...base, argv: ['--patch', broken], flag: 'single' })).toEqual(
+          { mode: 'single' },
+        );
+      }
+    }
   });
 
   it('process-model 那一列寫壞了：旗標明講 single 照樣是 single，per-thread 在啟動器就拋，沒給旗標交給 runServe 報', async () => {
@@ -466,6 +743,7 @@ describe('宿主', () => {
     /** home 底下要建成目錄的名字。 */
     readonly homeDirs?: readonly string[];
     readonly patch?: string;
+    readonly projectDirs?: readonly string[];
   }): Promise<{
     home: string;
     env: NodeJS.ProcessEnv;
@@ -479,9 +757,11 @@ describe('宿主', () => {
     for (const [name, content] of Object.entries(options.projectFiles ?? {})) {
       await writeFile(join(cwd, name), content);
     }
+    for (const name of options.projectDirs ?? []) await mkdir(join(cwd, name));
     const supervisor = join(dir, 'nexus-supervisor');
     await writeFile(supervisor, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     await writeFile(join(dir, 'nexus-host'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    await writeFile(join(dir, 'nexus-composition'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     const patch = await patchFile(
       `- id: process-model\n  config:\n    mode: per-thread\n    supervisorBinary: ${supervisor}\n${options.patch ?? ''}`,
     );
@@ -516,6 +796,72 @@ describe('宿主', () => {
     }
     return { home, env, thrown: undefined, args };
   }
+
+  const writeRootsOf = (args: readonly string[]): string[] =>
+    args.flatMap((arg, index) => (arg === '--conversation-write' ? [args[index + 1]!] : []));
+
+  it('launchProcessModel：對話行程的寫根照順序各帶一個 --conversation-write，建好、0700，不含 home 本身', async () => {
+    const workspaceDir = temps.tempDir('process-launcher-ws-');
+    const stash = join(temps.tempDir('process-launcher-stash-'), 'stash');
+    const { home, thrown, args } = await launchOnce({
+      argv: ['--workspace', workspaceDir],
+      patch: `- id: tool-result-stash\n  config:\n    root: ${stash}\n`,
+    });
+    expect(thrown).toBeUndefined();
+    const roots = writeRootsOf(args);
+    expect(roots).toEqual([
+      join(home, 'thread-roots'),
+      stash,
+      join(home, 'attachments'),
+      join(home, 'cache'),
+    ]);
+    expect(roots).not.toContain(home);
+    expect(roots).not.toContain(workspaceDir);
+    expect(args[args.indexOf('--shared-write') + 1]).toBe(workspaceDir);
+    for (const root of roots) {
+      expect(statSync(root).mode & 0o777).toBe(0o700);
+    }
+  });
+
+  it('launchProcessModel：thread-capacity 的三格照原樣帶給監督行程，沒寫就不帶（#4286）', async () => {
+    const flagOf = (args: readonly string[], flag: string): string | undefined =>
+      args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined;
+    const set = await launchOnce({
+      patch:
+        '- id: thread-capacity\n  config:\n    maxProcesses: 2\n    warmProcesses: 0\n    readOnlyIdleEvictAfterMs: 0\n',
+    });
+    expect(set.thrown).toBeUndefined();
+    expect(flagOf(set.args, '--capacity')).toBe('2');
+    expect(flagOf(set.args, '--warm')).toBe('0');
+    expect(flagOf(set.args, '--read-only-idle-ms')).toBe('0');
+    const unset = await launchOnce({});
+    expect(unset.thrown).toBeUndefined();
+    expect(unset.args).not.toContain('--capacity');
+    expect(unset.args).not.toContain('--warm');
+    expect(unset.args).not.toContain('--read-only-idle-ms');
+  });
+
+  it('launchProcessModel：--workspace 指到不存在的目錄就不列也不建；沒給 --workspace 也不列', async () => {
+    const missing = join(temps.tempDir('process-launcher-ws-'), 'missing');
+    const withMissing = await launchOnce({ argv: ['--workspace', missing] });
+    expect(withMissing.thrown).toBeUndefined();
+    expect(withMissing.args).not.toContain('--shared-write');
+    expect(writeRootsOf(withMissing.args)).not.toContain(missing);
+    expect(existsSync(missing)).toBe(false);
+    const without = await launchOnce({});
+    expect(without.args).not.toContain('--shared-write');
+    expect(writeRootsOf(without.args)).toHaveLength(4);
+  });
+
+  it('launchProcessModel：相對的 --workspace 照 context.cwd 解', async () => {
+    const { thrown, args } = await launchOnce({
+      argv: ['--workspace', 'ws'],
+      projectDirs: ['ws'],
+    });
+    expect(thrown).toBeUndefined();
+    const given = args[args.indexOf('--shared-write') + 1]!;
+    expect(given.endsWith(join('project', 'ws'))).toBe(true);
+  });
 
   const pluginsOf = (home: string): unknown =>
     JSON.parse(readFileSync(join(home, HOST_PLUGINS_FILE), 'utf8'));
@@ -569,6 +915,32 @@ describe('宿主', () => {
     // 傳給 `execve` 的環境不能多出 `.env` 的任何值，不然監督行程與每個子行程都會繼承。
     expect(env).not.toHaveProperty('HTTPS_PROXY');
     expect(env).not.toHaveProperty('OTHER_VALUE');
+  });
+
+  it('launchProcessModel：組合模式帶 --live，stdio server 的父環境含 .env 的值與子行程代理旗標', async () => {
+    const { home, thrown } = await launchOnce({
+      argv: ['--live'],
+      patch: '    composition: true\n',
+      homeFiles: {
+        '.env':
+          'HTTPS_PROXY=http://envfile.corp.test:3128\nOTHER_VALUE=from-env-file\nTMPDIR=/from-env-file\n',
+      },
+    });
+    expect(thrown).toBeUndefined();
+    expect(pluginsOf(home)).not.toHaveProperty('0.config.stdioHost.parentEnv.TMPDIR');
+    expect(pluginsOf(home)).toMatchObject([
+      {
+        config: {
+          stdioHost: {
+            parentEnv: {
+              OTHER_VALUE: 'from-env-file',
+              HTTPS_PROXY: 'http://envfile.corp.test:3128',
+              NODE_USE_ENV_PROXY: '1',
+            },
+          },
+        },
+      },
+    ]);
   });
 
   it('launchProcessModel：行程環境的代理勝過 home 的 .env', async () => {
@@ -846,17 +1218,39 @@ describe('組合行程開關（#3419）', () => {
     expect(argv).not.toContain('--composition');
   });
 
-  it('launchProcessModel：會話日誌根只在起組合行程時解，解不出來就不帶（#2571）', async () => {
-    let asked = 0;
-    const root = () => {
-      asked += 1;
-      return '/logs';
-    };
-    expect(await launchWith('', true, root)).not.toContain('--session-log-root');
-    expect(asked).toBe(0);
+  const PERSISTENCE_ROW = '- id: session-persistence\n';
+  it.each([
+    ['掛著（出廠）', '', true],
+    ['停用', `${PERSISTENCE_ROW}  disabled: true\n`, false],
+    ['設定不合', `${PERSISTENCE_ROW}  config:\n    windowMs: 2147483648\n`, false],
+    [
+      '出貨那列停用、另一列同名的啟用著',
+      `${PERSISTENCE_ROW}  disabled: true\n- insert:\n    - id: session-persistence-2\n      name: '@nexus/core/session-persistence'\n`,
+      true,
+    ],
+  ])(
+    'launchProcessModel：會話日誌那一列 %s 時，核准檢查帶不帶照它掛不掛著，日誌根照帶（#4261）',
+    async (_, rows, checked) => {
+      const logs = join(temps.tempDir('process-launcher-logs-'), 'logs');
+      const argv = (await launchWith(
+        `    composition: true\n${rows}`,
+        true,
+        () => logs,
+      )) as string[];
+      expect(argv).toContain('--session-log-root');
+      expect(argv.includes('--mcp-approval')).toBe(checked);
+    },
+  );
+
+  it('launchProcessModel：會話日誌根只在起組合行程時交給組合行程，解不出來就不帶（#2571）；不論開關都是對話行程的寫根（#2698）', async () => {
+    const logs = join(temps.tempDir('process-launcher-logs-'), 'logs');
+    const root = () => logs;
+    const off = (await launchWith('', true, root)) as string[];
+    expect(off).not.toContain('--session-log-root');
+    expect(off[off.indexOf(logs) - 1]).toBe('--conversation-write');
     const on = await launchWith('    composition: true\n', true, root);
     expect(on).toContain('--session-log-root');
-    expect(on).toContain('/logs');
+    expect(on).toContain(logs);
     expect(on).toContain('--composition-session-log');
     const none = (await launchWith('    composition: true\n', true, () => undefined)) as string[];
     expect(none).toContain('--kernel');
@@ -913,11 +1307,73 @@ describe('組合行程開關（#3419）', () => {
     const list = argv as string[];
     const value = list[list.indexOf('--composition') + 1]!;
     expect(value).toBe(join(launchDir, 'nexus-composition'));
+    // 解不出會話日誌根，MCP 核准設定檔就不寫。
+    expect(
+      readdirSync(join(launchDir, 'home')).filter((name) => name.startsWith('mcp-approval-')),
+    ).toEqual([]);
+  });
+
+  it('supervisorLaunch：MCP 的核准設定檔只給組合行程，沒有會話日誌根就不帶（#4261）', () => {
+    const composition = '/opt/nexus/native/nexus-composition';
+    const mcpApprovalFile = '/h/mcp-approval-0.json';
+    const full = { ...input, composition, sessionLogRoot: '/logs', mcpApprovalFile };
+    const on = supervisorLaunch(full).args;
+    const at = on.indexOf('--mcp-approval');
+    expect(on.slice(at - 1, at + 3)).toEqual([
+      '--composition-arg',
+      '--mcp-approval',
+      '--composition-arg',
+      mcpApprovalFile,
+    ]);
+    expect(supervisorLaunch({ ...input, composition, mcpApprovalFile }).args).not.toContain(
+      '--mcp-approval',
+    );
+    expect(supervisorLaunch({ ...input, composition, sessionLogRoot: '/logs' }).args).not.toContain(
+      '--mcp-approval',
+    );
+    expect(
+      supervisorLaunch({ ...input, sessionLogRoot: '/logs', mcpApprovalFile }).args,
+    ).not.toContain('--mcp-approval');
+  });
+
+  it('launchProcessModel：預設（langgraph）把清單上的 MCP 核准設定寫成檔交給組合行程，前台也記核准（#4261）', async () => {
+    const insert = `- insert:
+    - id: mcp-web
+      name: '@nexus/plugin-mcp'
+      config: { serverName: web, connection: { transport: http, url: 'https://x.test/mcp' }, approval: { exempt: [get] } }
+`;
+    const root = () => join(temps.tempDir('process-launcher-logs-'), 'logs');
+    const argv = (await launchWith(`    composition: true\n${insert}`, true, root)) as string[];
+    const file = argv[argv.indexOf('--mcp-approval') + 2]!;
+    expect(dirname(file)).toBe(join(launchDir, 'home'));
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
+      web: { default: 'ask', exempt: ['get'] },
+    });
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(argv).toContain(RECORD_APPROVALS_ARG);
+    expect(argv).not.toContain('--approval-ledger');
+  });
+
+  it('writeMcpApprovalFile：設定不同就是另一個檔，先寫的那份不被換掉（#4261）', () => {
+    const home = temps.tempDir('mcp-approval-file-');
+    const asks = { web: { default: 'ask' as const, exempt: [] } };
+    const first = writeMcpApprovalFile(home, asks);
+    const second = writeMcpApprovalFile(home, { web: { default: 'allow', exempt: [] } });
+    expect(second).not.toBe(first);
+    // 組合行程拿檔名核內容；這個值跟 `composition/mod.rs` 的測試同一份。
+    expect(basename(writeMcpApprovalFile(home, { a: { default: 'allow', exempt: [] } }))).toBe(
+      'mcp-approval-b1fd2633512ffa37b9046fb2a9b82b07308b5dd5335038315f21d1f6cda2c25b.json',
+    );
+    expect(JSON.parse(readFileSync(first, 'utf8'))).toEqual(asks);
+    expect(writeMcpApprovalFile(home, asks)).toBe(first);
+    expect(readdirSync(home).sort()).toContain(basename(first));
+    expect(readdirSync(home).filter((name) => name.endsWith('.tmp'))).toEqual([]);
   });
 
   it('launchProcessModel：只有 native 讓組合行程對核准紀錄（#2572）', async () => {
     const on = '    composition: true\n';
-    const root = () => '/logs';
+    const logs = join(temps.tempDir('process-launcher-logs-'), 'logs');
+    const root = () => logs;
     expect(await launchWith(on, true, root, 'native')).toContain('--approval-ledger');
     expect(await launchWith(on, true, root, 'langgraph')).not.toContain('--approval-ledger');
     expect(await launchWith(on, true, root)).not.toContain('--approval-ledger');
@@ -937,16 +1393,15 @@ describe('組合行程開關（#3419）', () => {
     ).not.toContain('--approval-ledger');
   });
 
-  it('supervisorLaunch：前台記核准跟組合行程的對帳旗標同進同出（#2572）', () => {
+  it('supervisorLaunch：有組合行程的會話日誌根，前台就記核准，不看對帳旗標（#4261）', () => {
     const composition = '/opt/nexus/native/nexus-composition';
-    const full = { ...input, composition, sessionLogRoot: '/logs', approvalLedger: true };
+    const full = { ...input, composition, sessionLogRoot: '/logs' };
     const front = (args: readonly string[]) =>
       args.flatMap((value, at) => (args[at - 1] === '--front-arg' ? [value] : []));
     const on = front(supervisorLaunch(full).args);
     expect(on[on.indexOf(input.frontEntry) + 1]).toBe(RECORD_APPROVALS_ARG);
     for (const off of [
       { ...input, composition, approvalLedger: true },
-      { ...input, composition, sessionLogRoot: '/logs' },
       { ...input, sessionLogRoot: '/logs', approvalLedger: true },
     ]) {
       expect(front(supervisorLaunch(off).args)).not.toContain(RECORD_APPROVALS_ARG);
@@ -1023,5 +1478,111 @@ describe('組合行程開關（#3419）', () => {
     const result = await launchWith('    composition: true\n', false);
     expect(result).toBeInstanceOf(Error);
     expect((result as Error).message).toContain('找不到組合行程');
+  });
+});
+
+describe('conversationWriteRoots', () => {
+  it('會話日誌的根有給就列在私有根之後、建好；同一個目錄只列一次', () => {
+    const home = temps.tempDir('process-launcher-home-');
+    const sessionLog = join(temps.tempDir('process-launcher-log-'), 'logs');
+    const roots = conversationWriteRoots({
+      home,
+      env: { NEXUS_AGENT_HOME: home },
+      entries: [],
+      sessionLog,
+    });
+    expect(roots).toEqual([
+      join(home, 'thread-roots'),
+      sessionLog,
+      join(home, 'tool-results'),
+      join(home, 'attachments'),
+      join(home, 'cache'),
+    ]);
+    expect(existsSync(sessionLog)).toBe(true);
+    const same = conversationWriteRoots({
+      home,
+      env: { NEXUS_AGENT_HOME: home },
+      entries: [],
+      sessionLog: join(home, 'cache'),
+    });
+    expect(same.filter((root) => root === join(home, 'cache'))).toHaveLength(1);
+  });
+
+  it('tool-result-stash 的 root 不是絕對路徑就用預設的根（前台與對話行程起動時照樣報錯）', () => {
+    const home = temps.tempDir('process-launcher-home-');
+    const roots = conversationWriteRoots({
+      home,
+      env: { NEXUS_AGENT_HOME: home },
+      entries: [{ name: '#settings/tool-result-stash', config: { root: 'relative' } }],
+      sessionLog: undefined,
+    });
+    expect(roots).toContain(join(home, 'tool-results'));
+    expect(roots.some((root) => root.endsWith('relative'))).toBe(false);
+  });
+
+  it('tool-result-stash 那一列關掉時它的 root 不列，列預設的根', () => {
+    const home = temps.tempDir('process-launcher-home-');
+    const custom = join(temps.tempDir('process-launcher-stash-'), 'stash');
+    const entry = { name: '#settings/tool-result-stash', config: { root: custom } };
+    const rootsOf = (disabled: boolean): string[] =>
+      conversationWriteRoots({
+        home,
+        env: { NEXUS_AGENT_HOME: home },
+        entries: [{ ...entry, disabled }],
+        sessionLog: undefined,
+      });
+    expect(rootsOf(false)).toContain(custom);
+    const off = rootsOf(true);
+    expect(off).not.toContain(custom);
+    expect(off).toContain(join(home, 'tool-results'));
+  });
+});
+
+describe('supervisorLaunch 的 sharedWrite', () => {
+  it('--workspace 是現成目錄才給寫權：沒給、不存在、是檔案都不給', async () => {
+    const dir = temps.tempDir('process-launcher-shared-');
+    const file = join(dir, 'file');
+    await writeFile(file, 'x', 'utf8');
+    expect(sharedWriteRoot(dir)).toBe(dir);
+    expect(sharedWriteRoot(undefined)).toBeUndefined();
+    expect(sharedWriteRoot(join(dir, 'missing'))).toBeUndefined();
+    expect(sharedWriteRoot(file)).toBeUndefined();
+  });
+
+  it('有給就帶 --shared-write；沒給就不帶', () => {
+    expect(supervisorLaunch(LAUNCH_INPUT).args).not.toContain('--shared-write');
+    const args = supervisorLaunch({ ...LAUNCH_INPUT, sharedWrite: '/ws' }).args;
+    expect(args[args.indexOf('--shared-write') + 1]).toBe('/ws');
+  });
+});
+
+describe('supervisorLaunch 的 conversationWrite', () => {
+  it('每個寫根一個 --conversation-write；沒給就不帶', () => {
+    expect(supervisorLaunch(LAUNCH_INPUT).args).not.toContain('--conversation-write');
+    const args = supervisorLaunch({ ...LAUNCH_INPUT, conversationWrite: ['/a', '/b'] }).args;
+    const at = args.indexOf('--conversation-write');
+    expect(args.slice(at, at + 4)).toEqual([
+      '--conversation-write',
+      '/a',
+      '--conversation-write',
+      '/b',
+    ]);
+  });
+});
+
+describe('conversationWriteRoots 建不出來的目錄', () => {
+  it('不列，其餘照列', () => {
+    const home = temps.tempDir('process-launcher-home-');
+    const blocker = join(home, 'file');
+    writeFileSync(blocker, '');
+    const roots = conversationWriteRoots({
+      home,
+      env: { NEXUS_AGENT_HOME: home },
+      entries: [],
+      sessionLog: join(blocker, 'logs'),
+    });
+    expect(roots).not.toContain(join(blocker, 'logs'));
+    expect(roots).toContain(join(home, 'thread-roots'));
+    expect(roots).toHaveLength(4);
   });
 });

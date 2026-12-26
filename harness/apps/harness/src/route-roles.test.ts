@@ -11,6 +11,7 @@ import {
   EMBED_PATH_PREFIX,
   fileReferencesPath,
   historyPath,
+  MCP_SERVERS_PATH,
   RPC_PARAM_KEYS,
   sessionReferencesPath,
   streamPath,
@@ -18,7 +19,11 @@ import {
   THREAD_FEED_PATH,
   THREAD_SEARCH_PATH,
   THREADS_PATH,
+  threadEventsPath,
+  threadLogPath,
   trajectoryTurnPath,
+  TURN_LABEL_CORRECTIONS_PATH,
+  TURN_TOPICS_PATH,
   uploadPath,
   WIRE_MUX_PATH,
 } from '@nexus/wire';
@@ -48,6 +53,7 @@ const CONVERSATION_PATHS: readonly string[] = [
   historyPath('t1'),
   subagentHistoryPath('t1', 'run-1'),
   trajectoryTurnPath('t1'),
+  threadEventsPath('t1'),
   fileReferencesPath('t1'),
   sessionReferencesPath('t1'),
   uploadPath('t1'),
@@ -63,7 +69,11 @@ const EXPECTED: readonly { readonly path: string; readonly roles: readonly Accou
   ...CONVERSATION_PATHS.map((path) => ({ path, roles: EVERYONE })),
   { path: ACCOUNT_PASSWORD_PATH, roles: EVERYONE },
   { path: ACCOUNTS_PATH, roles: ADMINS },
+  { path: threadLogPath('t1'), roles: ADMINS },
   ...ACCOUNT_ACTIONS.map((action) => ({ path: accountActionPath('bob', action), roles: ADMINS })),
+  { path: TURN_TOPICS_PATH, roles: ADMINS },
+  { path: TURN_LABEL_CORRECTIONS_PATH, roles: ADMINS },
+  { path: MCP_SERVERS_PATH, roles: ['developer-admin'] },
 ];
 
 const UNLISTED: readonly string[] = [

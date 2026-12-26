@@ -11,6 +11,7 @@
  *
  * `copy_file` 成功時，`tool/result` 的 `meta` 帶來源、位元組數與 sha256，列出目的地時一起帶上（`copiedFrom`，#2289）。
  * 子代理的 `copy_file` 寫在子代理自己的日誌，從那裡讀，同樣帶上。
+ * 背景子代理改的檔算進主對話收到它結算通知的那一輪，見 `recorder.ts` 檔頭〈背景子代理的改動〉。
  *
  * ## 掛法：出貨清單的 serve 專屬層，一列（新契約 `v2`）；不合格由工作區根缺席表達
  *
@@ -22,7 +23,7 @@
  *   （不接會話、不建記錄器），服務對那條 thread 一律答沒有紀錄。
  * - `apply` 每次掛上這一列跑一次，不是每條 thread 一次：服務與三位監聽者跟著那一次掛，記錄器與 git 啟動器逐條 thread，
  *   監聽者靠呼叫帶的 thread id（就是 root 日誌的 `sessionId`）找回自己那一份。
- * - dsh 跳過子代理的會話；我們在 `thread.join` 只替 root 那一份建記錄器，子代理那一份只讀它的 `copy_file`（見偏離 5：子代理改的檔算進 root 這一輪）。
+ * - dsh 跳過子代理的會話；我們在 `thread.join` 只替 root 那一份建記錄器，子代理那一份只讀它的 `tool/result`（見偏離 5：子代理改的檔算進 root 這一輪）。
  *
  * ## 與 dsh 的偏離
  *
@@ -286,20 +287,22 @@ function mountWorkspaceChanges(
   const disposing = new Set<Promise<void>>();
   join((raw) => {
     const subject = raw as SessionSubject;
-    // 子代理的會話不建記錄器、不寫事件。只把它成功的 `copy_file` 記到 root 這一輪（偏離 5），不推動 root 的輪：
+    // 子代理的會話不建記錄器、不寫事件。只把它的 `tool/result` 交給 root 的記錄器（偏離 5），不推動 root 的輪：
     // 它的 `seq` 屬於子代理自己的日誌。接上時重播的舊事件不收：子代理的日誌沒有 root 的輪界，重播出來的舊複製會被記進
     // root 正在跑的這一輪。
     if (subject.address.kind !== 'root') {
       const joinedAt = subject.log.length;
+      const { runId } = subject.address;
       subject.observe((event) => {
         if (event.type !== 'tool/result' || event.seq < joinedAt) return;
+        const recorder = recorders.get(subject.rootLog.sessionId);
         const copy = copyMetaOf(event.data.meta);
-        if (copy === undefined) return;
-        recorders.get(subject.rootLog.sessionId)?.copied(copy.destination, {
-          source: copy.source,
-          bytes: copy.bytes,
-          sha256: copy.sha256,
-        });
+        const source =
+          copy === undefined
+            ? undefined
+            : { source: copy.source, bytes: copy.bytes, sha256: copy.sha256 };
+        if (copy !== undefined) recorder?.copied(copy.destination, source!);
+        recorder?.childResult({ runId, callId: event.data.callId }, source);
       });
       return;
     }
@@ -314,6 +317,9 @@ function mountWorkspaceChanges(
     // 輪界由輪 fold 回答；**刻意**不處理 `session/end-seed`：停在核准點、serve 重開之後的 `resume`
     // 接的是重啟前那一輪，記錄器的狀態要跨過 seed 才接得回去（`index.turn-shapes.test.ts` 釘著）。
     let turn = initialTurnFold();
+    // 背景子代理的會話 id 是 `<root>/<runId>`。
+    const settled = (sender: string, seq: number): void =>
+      recorder.settlement(sender.slice(key.length + 1), seq);
     subject.observe((event) => {
       const live = event.seq >= joinedAt;
       turn = foldTurn(turn, event);
@@ -335,6 +341,16 @@ function mountWorkspaceChanges(
           }
           break;
         }
+        // 結算通知兩種進法：閒著開一輪，正在跑就插進那一輪。
+        case 'turn/start':
+          if (event.data.kind === 'subagent-settled')
+            settled(event.data.senderSessionId, event.seq);
+          break;
+        case 'user/message':
+          if (event.data.source.kind === 'subagent-settled') {
+            settled(event.data.source.senderSessionId, event.seq);
+          }
+          break;
         default:
           break;
       }
@@ -436,7 +452,12 @@ function listenWorkspaceChanges(
   events.on('tools/execute', (exec, next) => {
     const recorder = recorderFor(exec);
     if (recorder === undefined || mutationPath(exec.name, exec.args) === undefined) return next();
-    recorder.capture(exec.name, exec.args as Parameters<TurnRecorder['capture']>[1]);
+    const { agent, callId } = exec;
+    recorder.capture(
+      exec.name,
+      exec.args,
+      agent?.kind === 'subagent' ? { runId: agent.runId, callId } : undefined,
+    );
     return recorder.settled().then(next);
   });
   events.on('agent/turn-stopping', (payload) => recorderOf(payload.threadId)?.stopping());

@@ -7,6 +7,9 @@ import { ENDING_LABEL, traceModel } from '@/features/trace/view';
 import { Script } from '@/test/conversation-frames';
 import { call, digest, tool, turn, view, withTrajectory } from '@/test/trajectory-fixtures';
 import { registerTraceHooks, mountTrace as mount } from '@/test/right-sidebar';
+import { warmTracePanel } from '@/test/warm-deferred';
+
+warmTracePanel();
 
 registerTraceHooks();
 

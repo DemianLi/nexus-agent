@@ -5,7 +5,8 @@
 //! - **訂閱是邊**：[`Subscription`] 是登記者 fiber 到事件名的一條邊，登記時進圖，註銷（登記者卸載、apply 回滾、一次性訂閱觸發）時刪邊，各記一筆。
 //! - **診斷快照**：[`Snapshot`] 是當下的圖加上卡住的邊（[`StuckEdge`]）：消費者還停在 PENDING，有一項依賴解析不到。
 
-use super::{Binding, FiberId};
+use super::fiber::{Entry, PendingDispose, Phase};
+use super::{Binding, FiberId, Health, Kernel};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GraphChange {
@@ -153,6 +154,54 @@ pub struct StuckEdge {
     pub consumer: FiberId,
     pub service: String,
     pub reason: StuckReason,
+}
+
+/// 一個沒收斂的 fiber。`effects` 是它還掛著、或正在收的 effect 標籤；`sites` 是擁有者給的登記位置（葉子回報的 TS 呼叫位置），
+/// 內核只原樣帶著，不解讀。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StuckFiber {
+    pub fiber: FiberId,
+    pub name: String,
+    pub health: Health,
+    pub effects: Vec<String>,
+    pub stuck: Vec<StuckEdge>,
+    pub sites: Vec<String>,
+}
+
+impl Kernel {
+    pub fn stuck_fiber(&self, id: FiberId) -> Option<StuckFiber> {
+        let f = self.fiber(id)?;
+        let mut effects: Vec<String> = f
+            .entries
+            .iter()
+            .filter_map(|entry| match entry {
+                Entry::Effect { label, .. } => Some(label.clone()),
+                _ => None,
+            })
+            .collect();
+        if let Phase::Disposing { pending } = &f.phase {
+            effects.extend(pending.iter().filter_map(|pending| match pending {
+                PendingDispose::Effect { label, .. } => Some(label.clone()),
+                PendingDispose::Child(_) => None,
+            }));
+        }
+        Some(StuckFiber {
+            fiber: id,
+            name: f.name.clone(),
+            health: self.health(id),
+            effects,
+            stuck: self
+                .stuck_edges()
+                .into_iter()
+                .filter(|edge| edge.consumer == id)
+                .collect(),
+            sites: Vec::new(),
+        })
+    }
+
+    pub fn tree_stuck(&mut self, elapsed: std::time::Duration, fibers: Vec<StuckFiber>) {
+        self.push_event(super::KernelEvent::TreeStuck { elapsed, fibers });
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

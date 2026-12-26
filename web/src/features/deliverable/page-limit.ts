@@ -1,5 +1,5 @@
 /**
- * 預覽的文字頁回 `deliverable/too-large` 之後，下一次要送多少 `limit`（[#555](https://github.com/DemianLi/nexus-agent/issues/555)）。
+ * 預覽的文字頁回 `deliverable_too_large` 之後，下一次要送多少 `limit`（[#555](https://github.com/DemianLi/nexus-agent/issues/555)）。
  *
  * ## `too-large` 分不出成因
  *

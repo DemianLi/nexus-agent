@@ -256,19 +256,14 @@ describe('同一批都在等、沒有一顆在問人：這一輪收尾之後什�
 });
 
 /**
- * 工具接住拒絕、正常回傳之後：收尾之後不再叫模型、不再起新的呼叫；對話裡每顆呼叫恰好一則 ToolMessage。
- * 那顆工具晚到的 `tool/result` 仍會記進日誌，這裡不斷言日誌在收尾之後是空的。
+ * 工具接住拒絕、正常回傳之後：收尾之後日誌沒有任何事件（不再叫模型、不再起新的呼叫、不記晚到的結果）；
+ * 對話裡每顆呼叫恰好一則 ToolMessage。
  */
 async function expectStoppedOnce(run: Awaited<ReturnType<typeof assemble>>, terminal: string) {
   const events = run.log();
   const end = events.findLastIndex((event) => event.type === terminal);
   expect(end).toBeGreaterThan(0);
-  expect(
-    events
-      .slice(end + 1)
-      .map((event) => event.type)
-      .filter((type) => type !== 'tool/result'),
-  ).toEqual([]);
+  expect(events.slice(end + 1).map((event) => event.type)).toEqual([]);
   const replies: Record<string, number> = {};
   for (const callId of namesOf(events).keys()) replies[callId] = 0;
   for (const message of (await run.state()).messages) {

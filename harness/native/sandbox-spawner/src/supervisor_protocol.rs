@@ -21,7 +21,7 @@ use crate::protocol::{DecodeError, Reader, Writer};
 
 /// 控制面的協定版本。兩邊各自的常數要跟 `supervisor-vectors.json` 的 `protocolVersion` 相等（兩邊的測試各自核對）；改了任何一則訊息的格式就加一。
 /// 宿主 socket 的協定版本另算（`nexus-host` 的 `HOST_PROTOCOL_VERSION`，向量檔 `host-vectors.json`）。
-pub const PROTOCOL_VERSION: u32 = 10;
+pub const PROTOCOL_VERSION: u32 = 12;
 
 /// 宿主的 `--plugins` 檔案讀不了或解析不過時的結束碼。監督行程看它判斷插件清單壞了，所以放在兩邊共用的協定這裡。
 pub const HOST_EXIT_CONFIG: i32 = 4;
@@ -148,10 +148,18 @@ pub enum OpenMode {
 pub enum FrontRequest {
     /// 第一框。
     Hello { version: u32 },
+    /// serve 起好、在聽了。`hello` 在這之前就送。
+    Ready,
     /// 回 [`FrontEvent::StopAdmission`]：前台已經不收新的請求了。
     AdmissionStopped,
     /// 要這條 thread 的對話行程；監督行程回 [`FrontEvent::Up`]、[`FrontEvent::Down`] 或 [`FrontEvent::Capacity`]。
-    Ensure { thread_id: Vec<u8>, open: OpenMode },
+    /// `shared_root` 是「這條 thread 的可寫根就是 `--workspace`」（舊 thread，前台讀 header 判的）：行程要多給那一處的寫權，
+    /// 監督行程上得了這份限制時不拿預熱池的，要起的時候才給（[`Supervisor`](crate::supervisor) 的 `--shared-write`）。
+    Ensure {
+        thread_id: Vec<u8>,
+        open: OpenMode,
+        shared_root: bool,
+    },
     /// 前台用完了（例如讀完歷史），這條 thread 的行程可以先收。只收只讀開啟的；已經轉成一般的（收到過 `ensure(run)` 或 `turn(begin)`）不理，照閒置時限收。
     Release { thread_id: Vec<u8> },
     /// 人核准了 `thread_id` 上的 `interrupt_id`。前台收到帶同一個 `request`、`recorded` 為真的 [`FrontEvent::Approved`] 才把答覆轉給對話行程。
@@ -305,7 +313,7 @@ pub enum HostReport {
         conn: u32,
         reason: Vec<u8>,
     },
-    /// 一個 `call` 被宿主的角色檢查拒絕（宿主帶 `--mcp-composition-only` 時，`mcp/client` 只收組合行程）：連線沒斷、身分沒撤，只是這一次被擋，
+    /// 一個 `call` 被宿主的角色檢查拒絕（`mcp/client` 的 `control` 只收前台；宿主帶 `--mcp-composition-only` 時，`mcp/client` 的其餘方法只收組合行程）：連線沒斷、身分沒撤，只是這一次被擋，
     /// 呼叫方收到錯誤碼 `denied`。`pid` 與 `generation` 同 [`HostReport::Violation`]（那條連線所屬那一筆的序號），`service`、`method` 是被叫的（UTF-8）。
     /// 監督行程照 pid 與序號找到現在的行程、寫一行稽核；對不上現在的行程的（上一個同號行程的回報）只寫稽核、`role` 記 `unknown`。
     Denied {
@@ -341,6 +349,7 @@ const REP_CANCEL: u8 = b'X';
 const REP_MCP_PROBED: u8 = b'M';
 const REQ_HELLO: u8 = b'F';
 const REQ_ADMISSION_STOPPED: u8 = b'S';
+const REQ_READY: u8 = b'O';
 const REQ_ENSURE: u8 = b'E';
 const REQ_RELEASE: u8 = b'L';
 const REQ_APPROVE: u8 = b'A';
@@ -589,11 +598,17 @@ pub fn encode_front_request(request: &FrontRequest) -> Vec<u8> {
             w.u8(REQ_HELLO);
             w.u32(*version);
         }
+        FrontRequest::Ready => w.u8(REQ_READY),
         FrontRequest::AdmissionStopped => w.u8(REQ_ADMISSION_STOPPED),
-        FrontRequest::Ensure { thread_id, open } => {
+        FrontRequest::Ensure {
+            thread_id,
+            open,
+            shared_root,
+        } => {
             w.u8(REQ_ENSURE);
             w.bytes(thread_id);
             w.u8(*open as u8);
+            w.u8(u8::from(*shared_root));
         }
         FrontRequest::Release { thread_id } => {
             w.u8(REQ_RELEASE);
@@ -622,6 +637,7 @@ pub fn decode_front_request(payload: &[u8]) -> Result<FrontRequest, DecodeError>
     decoded(Reader { buf: payload }, |r, kind| {
         Ok(match kind {
             REQ_HELLO => FrontRequest::Hello { version: r.u32()? },
+            REQ_READY => FrontRequest::Ready,
             REQ_ADMISSION_STOPPED => FrontRequest::AdmissionStopped,
             REQ_ENSURE => FrontRequest::Ensure {
                 thread_id: r.bytes()?,
@@ -629,6 +645,11 @@ pub fn decode_front_request(payload: &[u8]) -> Result<FrontRequest, DecodeError>
                     0 => OpenMode::Run,
                     1 => OpenMode::ReadOnly,
                     _ => return Err(DecodeError("不認得的打開方式")),
+                },
+                shared_root: match r.u8()? {
+                    0 => false,
+                    1 => true,
+                    _ => return Err(DecodeError("不認得的可寫根種類")),
                 },
             },
             REQ_RELEASE => FrontRequest::Release {
@@ -990,14 +1011,17 @@ mod tests {
             FrontRequest::Hello {
                 version: PROTOCOL_VERSION,
             },
+            FrontRequest::Ready,
             FrontRequest::AdmissionStopped,
             FrontRequest::Ensure {
                 thread_id: T.to_vec(),
                 open: OpenMode::Run,
+                shared_root: false,
             },
             FrontRequest::Ensure {
                 thread_id: Vec::new(),
                 open: OpenMode::ReadOnly,
+                shared_root: true,
             },
             FrontRequest::Release {
                 thread_id: T.to_vec(),
@@ -1269,6 +1293,7 @@ mod tests {
             "frontRequests",
             &[
                 REQ_HELLO,
+                REQ_READY,
                 REQ_ADMISSION_STOPPED,
                 REQ_ENSURE,
                 REQ_RELEASE,
@@ -1430,11 +1455,19 @@ mod tests {
         let mut ensure = encode_front_request(&FrontRequest::Ensure {
             thread_id: Vec::new(),
             open: OpenMode::Run,
+            shared_root: false,
         });
-        *ensure.last_mut().unwrap() = 2;
+        let open_at = ensure.len() - 2;
+        ensure[open_at] = 2;
         assert_eq!(
             decode_front_request(&ensure),
             Err(DecodeError("不認得的打開方式"))
+        );
+        ensure[open_at] = 0;
+        *ensure.last_mut().unwrap() = 2;
+        assert_eq!(
+            decode_front_request(&ensure),
+            Err(DecodeError("不認得的可寫根種類"))
         );
         let mut probed = encode_front_event(&FrontEvent::McpProbed {
             request: 1,

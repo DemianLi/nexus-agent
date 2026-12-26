@@ -660,7 +660,7 @@ describe('traceModel：核准後續接併回同一個邏輯輪', () => {
     const [first] = traceModel(withTrajectory(state, script, trajectory)).turns;
     expect(kinds(first!.rows)).not.toContain('decision');
     const signal = first!.rows.find((r) => r.kind === 'signal');
-    expect(signal).toMatchObject({ summary: '核准 edit_file：允許一次（等了 5.0 秒）' });
+    expect(signal).toMatchObject({ summary: '核准 edit_file：允許一次（等了 5 秒）' });
   });
 
   it('軌跡的核准還沒有結局：本地的決定列照舊留著，停下來那一列說還沒有結局', () => {

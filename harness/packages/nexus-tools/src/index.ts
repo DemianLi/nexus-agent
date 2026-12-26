@@ -21,12 +21,19 @@
 
 import type { StructuredToolInterface } from '@langchain/core/tools';
 import { defineToken } from '@nexus/sdk';
+import type {
+  ToolExecuteOutcome,
+  ToolGateMatch,
+  ToolGateReasonPart,
+  ToolGateRule,
+  ToolGateRuleSet,
+} from '@nexus/sdk';
 import { z } from 'zod';
 
 /**
  * 契約版本（semver）。介面破壞性改動跳 major，消費者的 `inject` 範圍擋下不相容的提供者。
  */
-export const TOOLS_CONTRACT_VERSION = '2.12.0';
+export const TOOLS_CONTRACT_VERSION = '2.13.0';
 
 export {
   FIRST_CONNECT_WAIT_MS,
@@ -150,6 +157,12 @@ export interface NexusTool {
    * 省略是沒有期限。不是正的有限數，轉換時就拋。
    */
   readonly timeoutMs?: number;
+  /**
+   * 驗證之前改寫參數（契約 `2.13.0` 起），給模型常寫錯而意圖清楚的格式：宿主把回傳值照 {@link parameters} 驗，驗過的交給
+   * {@link execute}。不送模型；會話日誌、`tools/*` 事件與核准卡讀到的仍是模型送出的原文，所以照參數判斷准不准的工具不要宣告它。
+   * 要是純函式、不拋錯，認不得的原樣交回。不能與 {@link rawParameters} 併用，併用時轉換就拋。
+   */
+  readonly repairArguments?: (args: JsonValue) => JsonValue;
   /**
    * 執行。經宿主呼叫時，`args` 已照 {@link parameters} 驗過；沒宣告 {@link rawParameters} 時，收下的未宣告鍵已丟掉，宣告了的原樣交進來。預期中的失敗回 `ok: false`；
    * reject 不會轉成 `ok: false`，照 LangChain 工具拋錯的路往外走。
@@ -281,39 +294,14 @@ export type ToolGateListener = (
   next: () => Promise<ToolGateDecision>,
 ) => Promise<ToolGateDecision> | ToolGateDecision;
 
-/**
- * 一條閘門規則比哪些呼叫（`2.12.0` 起）。比的是工具名與登記那個工具的插件（`owner`），不看參數。
- */
-export type ToolGateMatch =
-  | { readonly kind: 'names'; readonly names: readonly string[] }
-  | { readonly kind: 'prefix'; readonly prefix: string }
-  | { readonly kind: 'owner'; readonly owner: string }
-  | { readonly kind: 'any' };
-
-/**
- * 理由裡的一段：字面文字，或代進這次呼叫的工具名（`name`）、工具名扣掉比對到的前綴（`after-prefix`，只有 `prefix` 比對能用）。
- */
-export type ToolGateReasonPart = string | { readonly slot: 'name' | 'after-prefix' };
-
-/** 一條閘門規則（`2.12.0` 起）。`pass` 是這位閘門不表態、交給下一位；規則沒有 `allow`，所以不能讓結果更寬。 */
-export type ToolGateRule =
-  | { readonly match: ToolGateMatch; readonly decision: 'pass' }
-  | {
-      readonly match: ToolGateMatch;
-      readonly decision: 'ask' | 'deny';
-      readonly reason: readonly ToolGateReasonPart[];
-    };
-
-/**
- * 一位宣告式的核准閘門（`2.12.0` 起）：一組有序的規則，第一條比到的決定這一位的答案，都沒比到等於 `pass`。登記的是資料，不是函式。
- */
-export interface ToolGateRuleSet {
-  readonly rules: readonly ToolGateRule[];
-  /**
-   * `true` 時這一位不短路後面的閘門：後面照跑，兩邊取較嚴的（deny > ask > allow），一樣嚴取後面的。組合模式的葉子登記的一律是 `true`。
-   */
-  readonly tightenOnly?: boolean;
-}
+/** 這四個閘門規則型別與 `ToolExecuteOutcome` 由 `@nexus/sdk` 的 `HOOKS` 推導，這裡只轉出。 */
+export type {
+  ToolExecuteOutcome,
+  ToolGateMatch,
+  ToolGateReasonPart,
+  ToolGateRule,
+  ToolGateRuleSet,
+};
 
 /**
  * 一次已落定的工具呼叫，`onResult` 的 listener 看到的樣子。形狀對應 `@nexus/core` 的 `PipelineExecution`，但這個套件不
@@ -405,16 +393,6 @@ export interface ToolThreadSection {
   readonly text: string | ((context: ToolThreadSectionContext) => string);
   /** 這一段開頭加的字（這一次不接時也不加）；省略即 `'\n\n'`。 */
   readonly separator?: string;
-}
-
-declare const toolExecuteOutcome: unique symbol;
-
-/**
- * {@link ToolExecuteListener} 的 `next()` 交回的結果（`2.7.0` 起）。**不透明**：監聽者只能把 `next()` 交回的那一份原樣交出去，
- * 造不出、也換不了一個結果。
- */
-export interface ToolExecuteOutcome {
-  readonly [toolExecuteOutcome]: never;
 }
 
 /**

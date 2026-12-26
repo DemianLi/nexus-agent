@@ -34,7 +34,7 @@ function setup(reply: { readonly type: 'success' } | { readonly type: 'error' })
     inputRespond: async (_threadId: string, params: unknown) => {
       responded.push(params);
       return reply.type === 'success'
-        ? { type: 'success', id: 1, result: {} }
+        ? { type: 'success', id: 1, result: { ok: true, value: { accepted: true } } }
         : { type: 'error', id: 1, error: 'no_such_interrupt', message: '那顆中斷已經不在了' };
     },
   });

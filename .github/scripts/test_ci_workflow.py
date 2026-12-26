@@ -7,12 +7,13 @@
 - gate 的 needs 列了每一個 job，判斷段也讀了每一個 job 的結果——只列 needs 不判斷，skipped 會被當成通過；
 - 兩處釘在下限的 Node（packed-install、node-compat 的 22.19）對得上 `engines`；
 - 同時活躍的 job 峰值在上限之內（ci.yml 檔頭的算式）；
-- 輕的模式的 plan 永遠不被跳過、讀得到合併後那一輪存的快取；只改 PR 內文不重跑 gate，例外是 develop → main 與清外部對照的 PR（#2090、#3125）；
-- test-harness 與 native agent loop 各自的四片讀同一份耗時（兩者分開存）、合併後那一輪各片存回自己那一份（#2093、#2498）；
-- sandbox-spawner 只在動到它、動到 CI、合併後完整一輪時跑，不准自我跳過，出貨的建置不帶 test-hooks（#1946）；
-- web 的真瀏覽器 e2e 只在合併後完整一輪跑，是自己 build 的獨立 job，不在 static 裡（#1602、#2517）；
+- 輕的模式的 plan 永遠不被跳過、讀得到 develop-cache.yml 存的快取；只改 PR 內文不重跑 gate，例外是 develop → main 與清外部對照的 PR（#2090、#3125）；
+- test-harness 與 native agent loop 各自的四片讀同一份耗時（兩者分開存）、排隊的完整一輪各片上傳自己那一份、develop-cache.yml 收進 develop 的快取（#2093、#2498、#4101）；
+- sandbox-spawner 只在動到它、動到 CI、完整一輪時跑，不准自我跳過，出貨的建置不帶 test-hooks（#1946）；
+- web 的真瀏覽器 e2e 只在完整一輪跑，是自己 build 的獨立 job，不在 static 裡（#1602、#2517）；
 - 輕的模式 plan 成功、rust 為 false、其餘全是 skipped 時 gate 不起 job，條件涵蓋 gate 的每一個 needs；plan 也寫輕的模式的摘要（#2334）；
-- setup 的 node_modules 快取：只接受完全命中、鍵涵蓋影響內容的檔、存取同一組路徑、只有合併後那一輪的 typecheck 存（#2334）。
+- setup 的 node_modules 快取：只接受完全命中、鍵涵蓋影響內容的檔、存取同一組路徑、只有 develop-cache.yml 存（#2334、#4101）；
+- 排隊的完整一輪（post-merge.yml）只能 dispatch、不存快取；develop-cache.yml 在 develop 上存快取、收耗時、跑視覺差異（#4101）。
 """
 
 from __future__ import annotations
@@ -35,12 +36,15 @@ from node_compat import read_list
 ROOT = Path(__file__).resolve().parents[2]
 CI = ROOT / '.github' / 'workflows' / 'ci.yml'
 SETUP = ROOT / '.github' / 'actions' / 'setup' / 'action.yml'
+POST_MERGE = ROOT / '.github' / 'workflows' / 'post-merge.yml'
+DEVELOP_CACHE = ROOT / '.github' / 'workflows' / 'develop-cache.yml'
+QUEUE = ROOT / '.github' / 'workflows' / 'queue.yml'
 PLAN_CHECKS = ROOT / '.github' / 'actions' / 'plan-checks' / 'action.yml'
 SPAWNER_ACTION = ROOT / '.github' / 'actions' / 'sandbox-spawner' / 'action.yml'
 MUSL_INSTALL = ROOT / '.github' / 'scripts' / 'install-musl-debs.sh'
 WARM_MUSL = ROOT / '.github' / 'workflows' / 'warm-musl-debs.yml'
 
-# ci.yml 檔頭：免費額度同時 20 個 job。合併後的一輪加上兩張功能 PR 的輕 gate 同時跑，要在這之內。
+# ci.yml 檔頭：免費額度同時 20 個 job。排隊合併、它等的完整一輪加上一張分片的功能 PR 同時跑，要在這之內。
 JOB_LIMIT = 20
 LIGHT_IF = "steps.plan.outputs.mode == 'light'"
 TYPECHECK_CACHE = 'node_modules/.cache/nexus-typecheck'
@@ -48,9 +52,24 @@ COMPAT_NODES = {'22.19', '26'}
 SPAWNER_CRATE = str(check_rust_paths.check_action(ROOT)[0])
 SPAWNER_RELEASE = '${{ github.workspace }}/' + SPAWNER_CRATE + '/target/${{ env.SPAWNER_TARGET }}/release/'
 PER_THREAD_ENV = {'NEXUS_E2E_PROCESS_MODEL': 'per-thread', 'NEXUS_SUPERVISOR_BIN': SPAWNER_RELEASE + 'nexus-supervisor'}
+SHIPPED_PER_THREAD_ENV = {**PER_THREAD_ENV, 'NEXUS_E2E_COMPOSITION': '1'}
 
 
-PER_THREAD_REPRESENTATIVES = ('embed/serve-login', 'serve-ops-endpoints')
+PER_THREAD_REPRESENTATIVES = (
+    'embed/serve-login',
+    'serve-ops-endpoints',
+    'serve-browser-auth',
+    'serve-plugin-journal',
+    'serve-session-references',
+    'serve-thread-fork',
+    'serve-thread-reread',
+    'goal-server-closing-wire',
+)
+
+
+def fixture_start_wait_ms() -> int:
+    fixture = (ROOT / 'harness/apps/harness/src/serve-under-test.fixture.ts').read_text(encoding='utf-8')
+    return int(re.search(r'^const START_WAIT_SECONDS = (\d+);', fixture, re.MULTILINE).group(1)) * 1000
 
 
 def load(path: Path) -> dict:
@@ -242,6 +261,7 @@ class Gate(unittest.TestCase):
             'sandbox-spawner',
             'packed-install',
             'test-light',
+            'composition-bin',
             'sandbox-spawner-arm64',
             'e2e-single',
             'e2e-native',
@@ -331,6 +351,8 @@ class TestLight(unittest.TestCase):
 
     def run_gate(self, **env: str) -> int:
         base = {key: 'skipped' for key in self.gate['env']}
+        if env.get('SHARDED') == 'true':
+            base['COMPOSITION_BIN'] = 'success'
         base.update(PLAN='success', MODE='light', TS='false', RUST='false', PACK='false', FULL='false',
                     GITHUB_STEP_SUMMARY=os.devnull, PATH=os.environ['PATH'])
         base.update(env)
@@ -350,17 +372,28 @@ class TestLight(unittest.TestCase):
         step = next(s for s in self.job['steps'] if s.get('name') == 'Test')
         self.assertEqual(step['env']['TESTS'], '${{ fromJSON(needs.plan.outputs.test_shards)[matrix.index] }}')
         self.assertIn('.github/scripts/per_dir.sh "$RUNNER_TEMP/tests.tsv" vitest run', step['run'])
-        self.assertNotEqual(self.run_step(step, ''), 0)
-        self.assertEqual(self.run_step(step, 'harness/apps/harness\tsrc/a.test.ts\n'), 0)
+        # 檔名含 `-`（`-` 單獨出現才是沒分到），而且不只一個檔：兩個都要跑到。
+        two = 'harness/apps/harness\tsrc/a-b.test.ts\nharness/apps/harness\tsrc/c-d.test.ts\n'
+        ran = ['exec vitest run src/a-b.test.ts src/c-d.test.ts']
+        self.assertEqual(self.run_step(step, two), (0, ran))
+        rc, calls = self.run_step(step, two, vitest=1)
+        self.assertNotEqual(rc, 0)
+        self.assertEqual(calls, ran)
+        self.assertEqual(self.run_step(step, '-'), (0, []))
+        rc, calls = self.run_step(step, '')
+        self.assertNotEqual(rc, 0)
+        self.assertEqual(calls, [])
 
-    def run_step(self, step: dict, tests: str) -> int:
-        """拿假的 pnpm 跑 test-light 的 Test 那一步。"""
-        tmp = Path(tempfile.mkdtemp())
-        fake = tmp / 'pnpm'
-        fake.write_text('#!/bin/sh\nexit 0\n')
-        fake.chmod(0o755)
-        env = {**os.environ, 'TESTS': tests, 'RUNNER_TEMP': str(tmp), 'PATH': f'{tmp}:{os.environ["PATH"]}'}
-        return subprocess.run(['bash', '-c', step['run']], env=env, cwd=ROOT, capture_output=True).returncode
+    def run_step(self, step: dict, tests: str, vitest: int = 0) -> tuple[int, list[str]]:
+        with tempfile.TemporaryDirectory() as name:
+            tmp = Path(name)
+            fake = tmp / 'pnpm'
+            fake.write_text(f'#!/bin/sh\necho "$@" >> "{tmp}/calls"\nexit {vitest}\n')
+            fake.chmod(0o755)
+            env = {**os.environ, 'TESTS': tests, 'RUNNER_TEMP': str(tmp), 'PATH': f'{tmp}:{os.environ["PATH"]}'}
+            rc = subprocess.run(['bash', '-c', step['run']], env=env, cwd=ROOT, capture_output=True).returncode
+            calls = tmp / 'calls'
+            return rc, calls.read_text().splitlines() if calls.exists() else []
 
     def test_plan_leaves_the_tests_to_it_when_sharded(self) -> None:
         step = next(s for s in self.ci['jobs']['plan']['steps'] if s.get('name') == '型別檢查、format、lint、測試')
@@ -369,8 +402,8 @@ class TestLight(unittest.TestCase):
         start = run.index('tests() {')
         tests = run[start:run.index('\n}\n', start) + 3]
         for sharded, ran in (('true', False), ('false', True)):
-            with self.subTest(sharded=sharded):
-                tmp = Path(tempfile.mkdtemp())
+            with self.subTest(sharded=sharded), tempfile.TemporaryDirectory() as name:
+                tmp = Path(name)
                 (tmp / 'light').mkdir()
                 (tmp / 'light' / 'tests.tsv').write_text('harness/apps/harness\tsrc/a.test.ts\n')
                 script = tmp / '.github' / 'scripts' / 'per_dir.sh'
@@ -431,19 +464,25 @@ class PerDir(unittest.TestCase):
 # 接在中間那一段某個 job 後面跑的：跟它依序，不另外佔一格。
 CHAINED = {'packed-install': 'sandbox-spawner', 'e2e-native': 'e2e-single'}
 LIGHT_ONLY = ('test-light',)
+FEEDS = {'composition-bin': 'test-harness'}
+COMPOSITION_NEEDS = ['plan', 'composition-bin']
 
 
 def full_peak(jobs: dict) -> int:
-    """全跑時 plan 之後、gate 之前那一段同時活躍的 job 數，也就是合併後完整一輪的峰值。"""
+    """全跑時 plan 之後、gate 之前那一段同時活躍的 job 數，也就是排隊的完整一輪的峰值。"""
     peak = 0
     for name, job in jobs.items():
         if name in ('plan', 'gate', *LIGHT_ONLY):
+            continue
+        if name in FEEDS:
+            if job.get('needs') != 'plan' or job.get('strategy') is not None or FEEDS[name] not in jobs:
+                raise AssertionError(f'{name} 沒有單純餵給 {FEEDS[name]}，算式要重寫')
             continue
         if name in CHAINED:
             if job.get('needs') != ['plan', CHAINED[name]] or job.get('strategy') is not None:
                 raise AssertionError(f'{name} 沒有單純接在 {CHAINED[name]} 後面，算式要重寫')
             continue
-        if job.get('needs') != 'plan':
+        if job.get('needs') != ('plan' if name != 'test-harness' else COMPOSITION_NEEDS):
             raise AssertionError(f'{name} 不在中間那一段，算式要重寫')
         strategy = job.get('strategy')
         if strategy is None:
@@ -459,26 +498,35 @@ class Budget(unittest.TestCase):
     def test_peak_matches_header(self) -> None:
         self.assertEqual(full_peak(load(CI)['jobs']), 13)
 
-    def test_post_merge_and_two_light_gates_fit(self) -> None:
-        """ci.yml 檔頭的算式：合併後一輪的峰值（ci.yml 中間那一段加上 post-merge.yml 的 native agent loop），加上兩張功能 PR 的輕 gate。"""
+    def test_queue_full_run_and_a_sharded_light_gate_fit(self) -> None:
+        """ci.yml 檔頭的算式：排隊合併自己那一個 job，加上它等的完整一輪的峰值（ci.yml 中間那一段加上 post-merge.yml 的 native agent loop），
+        加上一張分片的功能 PR（#4101）。"""
         jobs = load(CI)['jobs']
         # 輕的一輪是 plan，plan 沒成功或 rust 為 true 時才接 gate：中間那一段都只在全跑時跑，gate 等 plan 跑完才開始，同時只有 1 個。
         self.assertEqual(jobs['sandbox-spawner']['needs'], 'plan')
         self.assertIn('sandbox-spawner', jobs['gate']['needs'])
-        # sandbox-spawner-arm64、e2e-single、e2e-native 與 e2e-per-thread 只在合併後完整一輪跑，功能 PR 上不跑。
+        # sandbox-spawner-arm64、e2e-single、e2e-native 與 e2e-per-thread 只在完整一輪跑，功能 PR 上不跑。
         # e2e-native 的 if 另外帶 `!cancelled()`（理由見 E2eNative），也要 `inputs.full`。
         post_merge_only = ('sandbox-spawner-arm64', 'e2e-single', 'e2e-per-thread')
         for name in post_merge_only:
             self.assertEqual(jobs[name]['if'], 'inputs.full', name)
         self.assertIn('&& inputs.full &&', jobs['e2e-native']['if'])
         for name, job in jobs.items():
-            if name not in ('plan', 'gate', 'sandbox-spawner', 'packed-install', 'e2e-native', *LIGHT_ONLY, *post_merge_only):
+            if name not in ('plan', 'gate', 'sandbox-spawner', 'packed-install', 'e2e-native', 'composition-bin', *LIGHT_ONLY, *post_merge_only):
                 self.assertTrue(job['if'].startswith("needs.plan.outputs.mode == 'full'"), name)
-        self.assertEqual(jobs['test-light']['needs'], 'plan')
+        self.assertEqual(jobs['test-light']['needs'], COMPOSITION_NEEDS)
         sharded = len(jobs['test-light']['strategy']['matrix']['include'])
-        native = load(CI.with_name('post-merge.yml'))['jobs']['native-loop']['strategy']['matrix']['shard']
-        self.assertEqual(full_peak(jobs) + len(native) + sharded + 1, 20)
-        self.assertLessEqual(full_peak(jobs) + len(native) + sharded + 1, JOB_LIMIT)
+        post_merge = load(POST_MERGE)['jobs']
+        native = post_merge['native-loop']['strategy']['matrix']['shard']
+        self.assertEqual(post_merge['native-loop']['needs'], ['native-durations', 'native-composition-bin'])
+        self.assertNotIn('needs', post_merge['native-composition-bin'])
+        self.assertNotIn('needs', post_merge['native-durations'])
+        self.assertEqual(post_merge['report']['needs'], ['full', 'native-loop'])
+        self.assertEqual(set(post_merge), {'full', 'native-durations', 'native-composition-bin', 'native-loop', 'report'})
+        queue = len(load(QUEUE)['jobs'])
+        self.assertEqual(queue, 1)
+        self.assertEqual(queue + full_peak(jobs) + len(native) + sharded, 20)
+        self.assertLessEqual(queue + full_peak(jobs) + len(native) + sharded, JOB_LIMIT)
 
 
 class HostMcpConformance(unittest.TestCase):
@@ -533,9 +581,17 @@ class E2ePerThread(unittest.TestCase):
     def test_runs_e2e_against_the_built_supervisor(self) -> None:
         step = self.steps['真瀏覽器 e2e（per-thread）']
         self.assertEqual(step['run'], 'pnpm --filter @nexus/web --fail-if-no-match run test:e2e')
-        self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
+        self.assertEqual({k: step['env'].get(k) for k in SHIPPED_PER_THREAD_ENV}, SHIPPED_PER_THREAD_ENV)
         uses = [s.get('uses') for s in self.job['steps']]
         self.assertLess(uses.index('./.github/actions/sandbox-spawner'), list(self.steps).index('真瀏覽器 e2e（per-thread）'))
+
+    def test_every_per_thread_step_runs_the_shipped_composition(self) -> None:
+        per_thread = [s for s in self.job['steps'] if 'NEXUS_E2E_PROCESS_MODEL' in s.get('env', {})]
+        self.assertEqual(len(per_thread), 1 + len(PER_THREAD_REPRESENTATIVES))
+        for step in per_thread:
+            with self.subTest(step=step['name']):
+                self.assertEqual({k: step['env'].get(k) for k in SHIPPED_PER_THREAD_ENV}, SHIPPED_PER_THREAD_ENV)
+                self.assertNotIn(' -t ', step['run'])
 
     def test_builds_like_e2e_single(self) -> None:
         """e2e 起的 serve 供應 web 的 dist；兩種行程模型的前置建置要一樣，差異才只在行程模型。"""
@@ -603,7 +659,7 @@ class UpgradeGuideGate(unittest.TestCase):
         self.jobs = load(CI)['jobs']
 
     def test_runs_without_condition(self) -> None:
-        for script in ('check_upgrade_guides.py', 'check_md_links.py', 'check_adrs.py', 'check_boundary.py'):
+        for script in ('check_upgrade_guides.py', 'check_md_links.py', 'check_adrs.py', 'check_boundary.py', 'check_e2e_diagnostics.py'):
             with self.subTest(script=script):
                 steps = [s for s in self.steps if s.get('run') == f'python3 .github/scripts/{script}']
                 self.assertEqual(len(steps), 1)
@@ -624,14 +680,35 @@ class UpgradeGuideGate(unittest.TestCase):
         self.assertLess(at, uses.index('./.github/actions/plan-checks'))
         self.assertNotIn('if', steps[uses.index('./.github/actions/plan-checks')])
 
-    def test_release_finds_previous_tag(self) -> None:
-        # release notes 用 `git describe` 找上一個 tag 再連到它的指南；淺 clone 時那行靜靜回空、notes 就不見，不報錯。
-        steps = load(CI.with_name('release.yml'))['jobs']['release']['steps']
-        checkout = [s for s in steps if str(s.get('uses', '')).startswith('actions/checkout@')]
+
+class ReleaseNotesWiring(unittest.TestCase):
+    """發版說明（#4516）：release.yml 不在 PR 上跑，拿掉檢查或換回自動生成不會有別的東西紅。"""
+
+    def setUp(self) -> None:
+        self.steps = load(CI.with_name('release.yml'))['jobs']['release']['steps']
+        self.names = [s.get('name') for s in self.steps]
+
+    def test_check_runs_before_scan_and_pack(self) -> None:
+        at = self.names.index('檢查發版說明')
+        step = self.steps[at]
+        self.assertEqual(step['run'], 'python3 .github/scripts/check_release_notes.py "$VERSION"')
+        self.assertEqual(step['env'], {'VERSION': '${{ inputs.version }}'})
+        self.assertNotIn('if', step)
+        self.assertNotIn('continue-on-error', step)
+        self.assertEqual(at, self.names.index('驗證版號格式與重複') + 1)
+        self.assertLess(at, self.names.index('漏洞掃描'))
+        self.assertLess(at, self.names.index('打包'))
+
+    def test_checkout_brings_tags(self) -> None:
+        # 檢查腳本從 tags 算上一版。
+        checkout = [s for s in self.steps if str(s.get('uses', '')).startswith('actions/checkout@')]
         self.assertEqual(checkout[0].get('with', {}).get('fetch-depth'), 0)
-        run = next(s['run'] for s in steps if 'gh release create' in str(s.get('run', '')))
-        self.assertIn("git describe --tags --abbrev=0 --match 'v*' HEAD", run)
-        self.assertIn('[ -d "docs/upgrade-guide/$prev" ]', run)
+
+    def test_release_body_is_the_checked_file(self) -> None:
+        run = next(s['run'] for s in self.steps if 'gh release create' in str(s.get('run', '')))
+        self.assertIn('--notes-file "docs/release-notes/$VERSION.md"', run)
+        self.assertNotIn('--generate-notes', run)
+        self.assertNotRegex(run, r'--notes(?!-file)')
 
 
 class AuditWiring(unittest.TestCase):
@@ -676,6 +753,7 @@ class NonCodeTestInputs(unittest.TestCase):
         'apps/harness/src/snapshot/scenarios/plain-reply/recorded.json',
         'apps/harness/src/snapshot/scenarios/approval-resume/patch.yml',
         'docs/persistence-schema.json',
+        'docs/persistence-catalog.md',
         'docs/persistence-changes/README.md',
         'docs/persistence-changes/2026-10-23-initial.schema.json',
     )
@@ -694,18 +772,55 @@ def assert_nothing_named_gate(test: unittest.TestCase, wf: dict) -> None:
             test.assertNotIn('gate', job.get('name', '').lower())
 
 
+class E2eManual(unittest.TestCase):
+    def setUp(self) -> None:
+        self.wf = load(CI.with_name('e2e-manual.yml'))
+        self.steps = self.wf['jobs']['repeat']['steps']
+
+    def test_dispatch_only(self) -> None:
+        triggers = self.wf[True]
+        self.assertEqual(set(triggers), {'workflow_dispatch'})
+        self.assertEqual(set(triggers['workflow_dispatch']['inputs']), {'file', 'repeat'})
+        assert_nothing_named_gate(self, self.wf)
+
+    def test_builds_then_repeats_with_inputs_in_env(self) -> None:
+        checkout, build, repeat = self.steps[0], self.steps[-2], self.steps[-1]
+        self.assertEqual(self.wf['permissions'], {'contents': 'read'})
+        self.assertEqual(checkout['with'], {'persist-credentials': False})
+        e2e_build = next(s for s in load(CI)['jobs']['e2e-single']['steps'] if s.get('name') == '建置 lib 與 web')
+        self.assertEqual(build['run'], e2e_build['run'])
+        self.assertEqual(repeat['run'], 'python3 .github/scripts/e2e_repeat.py')
+        self.assertEqual(repeat['env'], {'E2E_FILE': '${{ inputs.file }}', 'E2E_REPEAT': '${{ inputs.repeat }}'})
+        self.assertTrue((ROOT / '.github/scripts/e2e_repeat.py').is_file())
+
+
 class PostMerge(unittest.TestCase):
-    """合併後完整一輪（#2089）：每個 develop commit 一輪全跑、不被取消、不是 gate。post-merge.yml 不在 PR 上跑，這幾處改錯了只有這組測試會紅。"""
+    """排隊的完整一輪（#2089、#4101）：排隊合併在合併前對 PR 的分支 dispatch，全跑、不被取消、不是 gate。post-merge.yml 不在 PR 的
+    pull_request 上跑，這幾處改錯了只有這組測試會紅。"""
 
     def setUp(self) -> None:
-        self.wf = load(CI.with_name('post-merge.yml'))
+        self.wf = load(POST_MERGE)
         self.ci = load(CI)
 
-    def test_triggers_on_develop_push_and_dispatch_only(self) -> None:
+    def test_only_dispatch_starts_it(self) -> None:
         # PyYAML 把 `on` 讀成 True。
         triggers = self.wf[True]
-        self.assertEqual(set(triggers), {'push', 'workflow_dispatch'})
-        self.assertEqual(triggers['push'], {'branches': ['develop']})
+        self.assertEqual(set(triggers), {'workflow_dispatch'})
+        self.assertEqual(set(triggers['workflow_dispatch']['inputs']), {'pr'})
+        self.assertIs(triggers['workflow_dispatch']['inputs']['pr']['required'], False)
+
+    def test_queue_dispatches_it_and_the_cache_run(self) -> None:
+        script = (ROOT / '.github' / 'scripts' / 'queue_merge.py').read_text(encoding='utf-8')
+        self.assertIn("FULL_CI = 'post-merge.yml'", script)
+        self.assertIn("CACHE_RUN = 'develop-cache.yml'", script)
+
+    def test_saves_no_cache(self) -> None:
+        """跑在 PR 的分支上，存進的快取別的分支讀不到，只會佔總額把 develop 的擠掉。"""
+        for name, job in self.wf['jobs'].items():
+            for step in job.get('steps', []):
+                with self.subTest(job=name, step=step.get('name') or step.get('uses')):
+                    self.assertFalse(str(step.get('uses', '')).startswith('actions/cache/save@'))
+                    self.assertNotIn('save-cache', step.get('with', {}))
 
     def test_nothing_is_named_gate(self) -> None:
         """required check 比對的是 job 的 name；這支若有 job 叫 gate，它在 develop sha 上的結果會被 develop → main 的 PR 當成 gate。"""
@@ -735,18 +850,97 @@ class PostMerge(unittest.TestCase):
         self.assertEqual(plan_ci.plan(['README.md'], 'push', '', force_full=True), {'mode': 'full', 'ts': 'true', 'rust': 'true', 'pack': 'true'})
 
     def test_grants_what_ci_asks(self) -> None:
-        """被呼叫的 workflow 要的權限不能多過呼叫端給的，否則合併後那一輪一開始就失敗。"""
+        """被呼叫的 workflow 要的權限不能多過呼叫端給的，否則排隊的完整一輪一開始就失敗。"""
         for scope, level in self.ci['permissions'].items():
             with self.subTest(scope=scope):
                 self.assertEqual(self.wf['permissions'].get(scope), level)
 
+    def test_report_turns_red_with_the_run(self) -> None:
+        report = self.wf['jobs']['report']
+        self.assertEqual(report['needs'], ['full', 'native-loop'])
+        self.assertEqual(report['if'], 'always()')
+        step = report['steps'][0]
+        self.assertEqual(step['env']['RESULT'], '${{ needs.full.result }}')
+        self.assertEqual(step['env']['NATIVE_RESULT'], '${{ needs.native-loop.result }}')
+        self.assertEqual(step['env']['PR'], '${{ inputs.pr }}')
+        self.assertNotIn('${{', step['run'])
+        self.assertIn('if [ "$RESULT" != "success" ] || [ "$NATIVE_RESULT" != "success" ]', step['run'])
+        self.assertNotIn('permissions', report)
+
+
+    def test_native_loop_runs_the_native_config(self) -> None:
+        """native agent loop 的全套（#2356）只在這裡跑：四片都跑 native 的設定，不靠完整一輪。"""
+        job = self.wf['jobs']['native-loop']
+        self.assertEqual(job['needs'], ['native-durations', 'native-composition-bin'])
+        self.assertEqual(job['strategy']['matrix']['shard'], [1, 2, 3, 4])
+        run = next(s for s in job['steps'] if s.get('name') == 'Test')['run']
+        self.assertIn('--config vitest.native.config.ts', run)
+        self.assertIn('--shard="${{ matrix.shard }}/4"', run)
+
+class DevelopCache(unittest.TestCase):
+    """develop-cache.yml 不在 PR 上跑，改錯了只有這組測試會紅。"""
+
+    def setUp(self) -> None:
+        self.wf = load(DEVELOP_CACHE)
+        self.cache = self.wf['jobs']['cache']
+        self.steps = {s.get('name') or s.get('uses'): s for s in self.cache['steps']}
+
+    def test_runs_on_develop_push_and_dispatch(self) -> None:
+        triggers = self.wf[True]
+        self.assertEqual(set(triggers), {'push', 'workflow_dispatch'})
+        self.assertEqual(triggers['push'], {'branches': ['develop']})
+        self.assertEqual(set(triggers['workflow_dispatch']['inputs']), {'run', 'pr'})
+
+    def test_nothing_is_named_gate(self) -> None:
+        assert_nothing_named_gate(self, self.wf)
+
+    def test_jobs_run_one_after_the_other(self) -> None:
+        """同時只佔一個 job（ci.yml 檔頭的算式把它當成排隊等空位的那一個）。"""
+        self.assertEqual(set(self.wf['jobs']), {'cache', 'visual-diff'})
+        self.assertNotIn('needs', self.cache)
+        self.assertEqual(self.wf['jobs']['visual-diff']['needs'], 'cache')
+
+    def test_permissions(self) -> None:
+        self.assertEqual(self.wf['permissions'], {'contents': 'read'})
+        self.assertEqual(self.cache['permissions'], {'contents': 'read', 'actions': 'read'})
+
+    def test_collects_every_shard_from_the_tested_run(self) -> None:
+        for kind in ('harness', 'native'):
+            fetch = next(s for s in self.cache['steps'] if s.get('with', {}).get('pattern') == f'{kind}-durations-*')
+            with self.subTest(kind=kind):
+                self.assertTrue(fetch['uses'].startswith('actions/download-artifact@'))
+                self.assertEqual(fetch['if'], "inputs.run != ''")
+                self.assertIs(fetch['continue-on-error'], True)
+                self.assertEqual(fetch['with']['run-id'], '${{ inputs.run }}')
+                self.assertEqual(fetch['with']['path'], f'.{kind}-durations')
+                self.assertIs(fetch['with']['merge-multiple'], True)
+                saves = [s for s in self.cache['steps'] if str(s.get('with', {}).get('key', '')).startswith(f'{kind}-durations-')]
+                self.assertEqual(
+                    [(s['with']['path'], s['with']['key'], s['if']) for s in saves],
+                    [
+                        (f'.{kind}-durations/results-{n}.json', f'{kind}-durations-{n}-${{{{ github.sha }}}}', f"hashFiles('.{kind}-durations/results-{n}.json') != ''")
+                        for n in (1, 2, 3, 4)
+                    ],
+                )
+                for save in saves:
+                    self.assertLess(self.cache['steps'].index(fetch), self.cache['steps'].index(save))
+
+    def test_uploaded_names_match_what_is_collected(self) -> None:
+        """上傳的 artifact 名要落在下載的 pattern 裡，不然收不到、靜靜退回舊的耗時。"""
+        ci_upload = next(s for s in load(CI)['jobs']['test-harness']['steps'] if s.get('name') == '上傳這一片的耗時')
+        native_upload = next(s for s in load(POST_MERGE)['jobs']['native-loop']['steps'] if s.get('name') == '上傳這一片的耗時')
+        for upload, kind in ((ci_upload, 'harness'), (native_upload, 'native')):
+            with self.subTest(kind=kind):
+                self.assertTrue(upload['uses'].startswith('actions/upload-artifact@'))
+                self.assertEqual(upload['with']['name'], f'{kind}-durations-${{{{ matrix.shard }}}}')
+                self.assertEqual(upload['with']['path'], f'.{kind}-durations/results-${{{{ matrix.shard }}}}.json')
+
     def test_visual_diff_only_reports(self) -> None:
-        """視覺差異（#2766）只報告：自己紅了不讓這一輪紅、`report` 不看它；排在 full 後面，不多佔一個同時跑的 job；拿得到上一個 commit。"""
+        """視覺差異（#2766）只報告：自己紅了不讓這一輪紅；排在 cache 後面，不多佔一個同時跑的 job；拿得到上一個 commit。"""
         job = self.wf['jobs']['visual-diff']
         self.assertIs(job['continue-on-error'], True)
-        self.assertEqual(job['needs'], 'full')
+        self.assertEqual(job['needs'], 'cache')
         self.assertEqual(job['if'], '${{ !cancelled() }}')
-        self.assertNotIn('visual-diff', self.wf['jobs']['report']['needs'])
         self.assertEqual(job['steps'][0]['with']['fetch-depth'], 2)
         runs = '\n'.join(step.get('run', '') for step in job['steps'])
         self.assertIn('git worktree add --detach "$RUNNER_TEMP/prev" HEAD^', runs)
@@ -756,37 +950,20 @@ class PostMerge(unittest.TestCase):
         """有差時在對應的 PR 留言請作者確認：寫 PR 的權限只給這一個 job，commit 訊息經環境變數傳，沒有留言檔或沒有 PR 號就不留。"""
         job = self.wf['jobs']['visual-diff']
         self.assertEqual(job['permissions'], {'contents': 'read', 'pull-requests': 'write'})
-        self.assertEqual(self.wf['permissions'].get('pull-requests'), 'read')
+        self.assertNotIn('pull-requests', self.wf['permissions'])
         for name, other in self.wf['jobs'].items():
             if name != 'visual-diff':
                 with self.subTest(job=name):
-                    self.assertNotIn('permissions', other)
+                    self.assertNotIn('pull-requests', other.get('permissions', {}))
         step = next(step for step in job['steps'] if step.get('name') == '有差時在 PR 留言')
         self.assertEqual(step['env']['MESSAGE'], '${{ github.event.head_commit.message }}')
+        self.assertEqual(step['env']['PR_INPUT'], '${{ inputs.pr }}')
         self.assertNotIn('${{', step['run'])
         self.assertIn('[ -f "$comment" ] || exit 0', step['run'])
         self.assertIn('gh pr comment "$pr"', step['run'])
         names = [step.get('name') for step in job['steps']]
         self.assertLess(names.index('比對'), names.index('有差時在 PR 留言'))
 
-    def test_report_turns_red_with_the_run(self) -> None:
-        report = self.wf['jobs']['report']
-        self.assertEqual(report['needs'], ['full', 'native-loop'])
-        self.assertEqual(report['if'], 'always()')
-        step = report['steps'][0]
-        self.assertEqual(step['env']['RESULT'], '${{ needs.full.result }}')
-        self.assertEqual(step['env']['NATIVE_RESULT'], '${{ needs.native-loop.result }}')
-        self.assertIn('if [ "$RESULT" != "success" ] || [ "$NATIVE_RESULT" != "success" ]', step['run'])
-
-
-    def test_native_loop_runs_the_native_config(self) -> None:
-        """native agent loop 的全套（#2356）只在這裡跑：四片都跑 native 的設定，不靠完整一輪；只等查耗時的那個 job（#2498）。"""
-        job = self.wf['jobs']['native-loop']
-        self.assertEqual(job['needs'], 'native-durations')
-        self.assertEqual(job['strategy']['matrix']['shard'], [1, 2, 3, 4])
-        run = next(s for s in job['steps'] if s.get('name') == 'Test')['run']
-        self.assertIn('--config vitest.native.config.ts', run)
-        self.assertIn('--shard="${{ matrix.shard }}/4"', run)
 
 class LightMode(unittest.TestCase):
     """輕的模式（#2090）：擋合併所需的檢查都在 plan 裡跑，中間那一段 skipped。"""
@@ -845,7 +1022,9 @@ class SandboxSpawner(unittest.TestCase):
                      'supervisor-protocol', 'conversation-process', 'conversation-control', 'host-client', 'peer-socket-auth',
                      'forwarded-principal', 'per-thread.integration.test', 'pair-leaf', 'pair-leaf.test', 'pair-leaf.process.test',
                      'kernel-leaf', 'kernel-leaf-host', 'kernel-tree', 'kernel-leaf.integration.test', 'kernel-tree-commit.integration.test', 'kernel-v2.fixture',
-                     'kernel-conformance', 'kernel-conformance.integration.test', 'kernel-composition-testkit'):
+                     'kernel-conformance', 'kernel-conformance.integration.test', 'kernel-composition-testkit',
+                     'cli-composition', 'cli-composition.integration.test', 'serve-composition', 'serve-composition.integration.test',
+                     'serve-composition.fixture'):
             self.assertEqual(self.rust([f'apps/harness/src/{seam}.ts']), 'true', seam)
         # 這兩支常被碰到，刻意不編 Rust，理由見 plan_ci.py 的 RUST_RE 上方（#2341）。
         self.assertEqual(self.rust(['apps/harness/src/serve.ts']), 'false')
@@ -871,6 +1050,15 @@ class SandboxSpawner(unittest.TestCase):
         )
         self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
 
+    def test_runs_thread_log_download_under_per_thread(self) -> None:
+        """會話日誌下載在 per-thread 下再跑一次（#3946）：`/log` 由前台答，env 沒設時照 single 跑、照樣綠，所以 env 要釘。"""
+        step = next(s for s in self.job['steps'] if s.get('name') == 'per-thread 跑會話日誌下載')
+        self.assertEqual(
+            step['run'],
+            'pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/thread-log-serve --testTimeout=90000',
+        )
+        self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
+
     def test_runs_startup_config_errors_under_per_thread(self) -> None:
         """設定錯在 per-thread 下也要起不來（#3851）：env 沒設時照 single 跑、照樣綠，所以 env 要釘；`-t` 對到的支數也釘，改名後不會靜靜變少。"""
         step = next(s for s in self.job['steps'] if s.get('name') == 'per-thread 跑設定錯起不來')
@@ -880,10 +1068,8 @@ class SandboxSpawner(unittest.TestCase):
             step['run'],
         )
         self.assertIsNotNone(match, step['run'])
-        fixture = (ROOT / 'harness/apps/harness/src/serve-under-test.fixture.ts').read_text(encoding='utf-8')
-        fixture_wait_ms = int(re.search(r'(\d+) 秒內沒起好', fixture).group(1)) * 1000
         # fixture 等滿也帶整段 stderr 拒絕，斷言照樣對得上：逾時不比它短，serve 卡住不結束也會綠。
-        self.assertLess(int(match.group(3)), fixture_wait_ms)
+        self.assertLess(int(match.group(3)), fixture_start_wait_ms())
         files = match.group(1).split()
         pattern = re.compile(match.group(2))
         counts = {}
@@ -897,20 +1083,36 @@ class SandboxSpawner(unittest.TestCase):
         )
 
     def test_representative_files_run_under_per_thread_only_in_the_full_run(self) -> None:
+        steps = {s.get('name'): s for s in self.ci['jobs']['e2e-per-thread']['steps']}
         for path in PER_THREAD_REPRESENTATIVES:
             with self.subTest(path=path):
-                step = next(s for s in self.job['steps'] if s.get('name') == f'per-thread 跑 {path}')
+                # 留在 sandbox-spawner 的話那個 job 會撞到逾時。
+                self.assertNotIn(f'per-thread 跑 {path}', [s.get('name') for s in self.job['steps']])
+                step = steps[f'per-thread 跑 {path}']
                 self.assertEqual(step['run'], f'pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/{path}.test.ts --testTimeout=60000')
-                self.assertEqual(step.get('if'), 'inputs.full')
-                self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
+                self.assertEqual(step.get('if'), 'inputs.full && !cancelled()')
+                self.assertEqual({k: step['env'].get(k) for k in SHIPPED_PER_THREAD_ENV}, SHIPPED_PER_THREAD_ENV)
                 self.assertTrue((ROOT / f'harness/apps/harness/src/{path}.test.ts').is_file())
+
+    def test_per_thread_timeouts_are_shorter_than_the_fixture_start_wait(self) -> None:
+        """逐支的逾時蓋過 `--testTimeout`，兩種都要比 fixture 等起好的時間短，否則 serve 卡住時啟動失敗的斷言照樣對得上。"""
+        timeouts = {}
+        for step in [*self.job['steps'], *self.ci['jobs']['e2e-per-thread']['steps']]:
+            if '--testTimeout' not in step.get('run', '') or step.get('env', {}).get('NEXUS_E2E_PROCESS_MODEL') != 'per-thread':
+                continue
+            timeouts[step['name']] = int(re.search(r'--testTimeout=(\d+)', step['run']).group(1))
+            for file in re.findall(r'src/[\w/-]+', step['run']):
+                for path in (ROOT / 'harness/apps/harness').glob(f'{file}*.test.ts'):
+                    for value in re.findall(r'^\s*\}, ([\d_]+)\);', path.read_text(encoding='utf-8'), re.MULTILINE):
+                        timeouts[f'{path.name}:{value}'] = int(value)
+        self.assertEqual({k: v for k, v in timeouts.items() if v >= fixture_start_wait_ms()}, {})
 
     def test_per_thread_thread_search_filter_matches_one_test(self) -> None:
         """`-t` 篩不到任何一支時 vitest 4 回 exit 0（全部 skipped），測試改名後這一步會靜靜變綠：名字要恰好對到一支 it。"""
         step = next(s for s in self.job['steps'] if s.get('name') == 'per-thread 跑內容搜尋')
         name = re.search(r"-t '([^']+)'", step['run']).group(1)
         source = (ROOT / 'harness/apps/harness/src/serve-thread-search.test.ts').read_text(encoding='utf-8')
-        titles = re.findall(r"^\s*it\('([^']*)'", source, re.MULTILINE)
+        titles = re.findall(r"^\s*it\(\s*'([^']*)'", source, re.MULTILINE)
         matched = [title for title in titles if name in title]
         self.assertEqual(len(matched), 1, matched)
 
@@ -928,15 +1130,20 @@ class SandboxSpawner(unittest.TestCase):
             use['with']['bundle'],
             "${{ needs.plan.outputs.pack == 'true' && 'sandbox-spawner-linux-x64' || '' }}",
         )
-        self.assertEqual(
-            use['with']['per-thread-binaries'],
-            "${{ needs.plan.outputs.pack == 'true' && 'per-thread-binaries-linux-x64' || '' }}",
-        )
         self.assertEqual(job['if'], "needs.plan.outputs.pack == 'true'")
         download = next(s for s in job['steps'] if str(s.get('uses', '')).startswith('actions/download-artifact@'))
         self.assertEqual(download['with']['name'], 'sandbox-spawner-linux-x64')
         steps = {s.get('name'): s for s in job['steps']}
         self.assertIn('--spawner "$RUNNER_TEMP/spawner"', steps['打包']['run'])
+
+    def test_packed_install_verifies_with_the_shipped_supervisor(self) -> None:
+        steps = {s.get('name'): s for s in self.ci['jobs']['packed-install']['steps']}
+        self.assertNotIn('--supervisor', steps['在 repo 外解開並驗證']['run'])
+
+    def test_bundle_ships_every_native_binary(self) -> None:
+        script = (ROOT / SPAWNER_CRATE / 'bundle.sh').read_text()
+        self.assertIn('for binary in nexus-sandbox-spawner nexus-supervisor nexus-host nexus-composition; do', script)
+        self.assertIn('-p nexus-sandbox-spawner -p nexus-host', script)
 
     def test_cache_can_be_turned_off(self) -> None:
         """發版傳 cache: 'false'：快取那一步要真的看這個 input。"""
@@ -973,14 +1180,14 @@ class SandboxSpawner(unittest.TestCase):
             ],
         )
         users = {}
-        for path in (CI, ROOT / '.github' / 'workflows' / 'release.yml'):
+        for path in (CI, ROOT / '.github' / 'workflows' / 'release.yml', POST_MERGE):
             for name, job in load(path)['jobs'].items():
                 for step in job.get('steps', []):
                     if step.get('uses') == './.github/actions/sandbox-spawner':
                         users[(path.name, name)] = step.get('with', {}).get('test', 'true')
         self.assertEqual(
             {key for key, value in users.items() if value != 'true'},
-            {('ci.yml', 'e2e-per-thread')},
+            {('ci.yml', 'e2e-per-thread'), ('ci.yml', 'composition-bin'), ('post-merge.yml', 'native-composition-bin')},
         )
         self.assertEqual(users[('ci.yml', 'e2e-per-thread')], 'false')
 
@@ -1023,7 +1230,7 @@ class SandboxSpawner(unittest.TestCase):
         release = SPAWNER_RELEASE
         for job in ('sandbox-spawner', 'sandbox-spawner-arm64'):
             step = next(s for s in self.ci['jobs'][job]['steps'] if s.get('name') == '真的 spawner 跑整合測試')
-            for suite in ('sandbox-spawner', 'git-sandbox', 'mcp-sandbox', 'kernel-file-lock', 'per-thread'):
+            for suite in ('sandbox-spawner', 'git-sandbox', 'mcp-sandbox', 'kernel-file-lock', 'per-thread', 'serve-composition'):
                 self.assertIn(f' src/{suite}.integration', step['run'], (job, suite))
             self.assertEqual(step['env']['NEXUS_SPAWNER_BIN'], release + 'nexus-sandbox-spawner', job)
             self.assertEqual(step['env']['NEXUS_SUPERVISOR_BIN'], release + 'nexus-supervisor', job)
@@ -1127,7 +1334,6 @@ class SandboxSpawner(unittest.TestCase):
         self.assertEqual(steps['讀 runner image 版本']['run'].strip(), self.steps['讀 runner image 版本']['run'].strip())
 
     def test_the_host_is_its_own_package_and_the_spawner_keeps_two_dependencies(self) -> None:
-        """宿主在 workspace 的另一個 package（#2570）：它的相依不算進 spawner 的 bundle 與授權，編、測、查的每個 cargo 步驟都要涵蓋整個 workspace，bundle 只收 spawner。"""
         native = ROOT / 'harness' / 'native' / 'sandbox-spawner'
         root = (native / 'Cargo.toml').read_text(encoding='utf-8')
         self.assertIn('[workspace]\nmembers = ["host"]\n', root)
@@ -1171,7 +1377,7 @@ class Mode(unittest.TestCase):
 
 
 class WebE2e(unittest.TestCase):
-    """真瀏覽器 e2e（#1602）只在合併後完整一輪跑：沒有 `if` 就進了 PR 的全跑，排到 build 前面就開不到 dist。
+    """真瀏覽器 e2e（#1602）只在完整一輪跑：沒有 `if` 就進了 PR 的全跑，排到 build 前面就開不到 dist。
     它是跟 static 平行的獨立 job（#2517）：放進 static 就跟護欄依序跑，static 成了整輪最長的那一段。"""
 
     def setUp(self) -> None:
@@ -1208,21 +1414,35 @@ class WebE2e(unittest.TestCase):
 
 
 class TypecheckCache(unittest.TestCase):
-    """合併後那一輪存、輕的模式的 plan 讀。兩邊的路徑對不上時快取靜靜沒效，gate 照樣綠，只是慢。"""
+    """develop-cache.yml 在 develop 上存、輕的模式的 plan 讀（#4101）。兩邊的路徑對不上時快取靜靜沒效，gate 照樣綠，只是慢。"""
 
     def setUp(self) -> None:
         jobs = load(CI)['jobs']
         self.typecheck = jobs['typecheck']
-        self.save = next(s for s in self.typecheck['steps'] if str(s.get('uses', '')).startswith('actions/cache/save@'))
+        self.cache_job = load(DEVELOP_CACHE)['jobs']['cache']
+        self.save = next(s for s in self.cache_job['steps'] if s.get('name') == '存型別檢查快取')
         self.restore = next(
             s
             for s in jobs['plan']['steps']
             if str(s.get('uses', '')).startswith('actions/cache/restore@') and TYPECHECK_CACHE in s['with']['path']
         )
 
-    def test_only_post_merge_saves(self) -> None:
-        self.assertEqual(self.save['if'], 'inputs.full')
+    def test_only_develop_cache_saves(self) -> None:
+        self.assertNotIn('if', self.save)
+        self.assertTrue(self.save['uses'].startswith('actions/cache/save@'))
         self.assertEqual(self.save['with']['key'], 'typecheck-${{ github.sha }}')
+        for name, job in load(CI)['jobs'].items():
+            for step in job.get('steps', []):
+                with self.subTest(job=name, step=step.get('name') or step.get('uses')):
+                    self.assertFalse(str(step.get('uses', '')).startswith('actions/cache/save@'))
+
+    def test_develop_cache_checks_like_the_full_layer(self) -> None:
+        ci_run = next(s['run'] for s in self.typecheck['steps'] if s.get('name') == 'Typecheck')
+        names = [s.get('name') or s.get('uses') for s in self.cache_job['steps']]
+        self.assertEqual(self.cache_job['steps'][names.index('Typecheck')]['run'], ci_run)
+        self.assertLess(names.index('Typecheck'), names.index('存型別檢查快取'))
+        uses = [str(s.get('uses', '')) for s in self.cache_job['steps']]
+        self.assertFalse(any(u.startswith(('actions/cache/restore@', 'actions/cache@')) for u in uses))
 
     def test_gate_reads_its_merge_base(self) -> None:
         self.assertEqual(self.restore['with']['key'], 'typecheck-${{ steps.base.outputs.sha }}')
@@ -1254,6 +1474,95 @@ class TypecheckCache(unittest.TestCase):
         )
 
 
+class CompositionBinaries(unittest.TestCase):
+    CONSUMERS = (
+        (CI, 'test-harness', 'composition-bin-linux-x64', 'composition-bin'),
+        (CI, 'test-light', 'composition-bin-linux-x64', 'composition-bin'),
+        (POST_MERGE, 'native-loop', 'composition-bin-native-linux-x64', 'native-composition-bin'),
+    )
+
+    def test_each_consumer_downloads_what_its_builder_uploads(self) -> None:
+        for path, name, artifact, builder in self.CONSUMERS:
+            with self.subTest(job=name):
+                jobs = load(path)['jobs']
+                self.assertIn(builder, jobs[name]['needs'])
+                use = next(s for s in jobs[builder]['steps'] if s.get('uses') == './.github/actions/sandbox-spawner')
+                self.assertEqual(use['with'], {'test': 'false', 'binaries': artifact})
+                steps = jobs[name]['steps']
+                download = next(s for s in steps if str(s.get('uses', '')).startswith('actions/download-artifact@'))
+                self.assertEqual(download['with']['name'], artifact)
+                point = next(s for s in steps if s.get('name') == '指到組合行程')
+                self.assertIn('NEXUS_COMPOSITION_BIN=', point['run'])
+                self.assertIn('NEXUS_TEST_SPAWNER_SUITES=skip', point['run'])
+                test = next(i for i, s in enumerate(steps) if s.get('name') == 'Test')
+                self.assertLess(steps.index(point), test)
+
+    def test_action_packs_both_binaries_side_by_side(self) -> None:
+        action = load(SPAWNER_ACTION)
+        pack = next(s for s in action['runs']['steps'] if s.get('name') == '打包組合行程與宿主')
+        self.assertEqual(pack['if'], "inputs.binaries != ''")
+        upload = action['runs']['steps'][action['runs']['steps'].index(pack) + 1]
+        self.assertEqual((upload['if'], upload['with']['name']), ("inputs.binaries != ''", '${{ inputs.binaries }}'))
+        self.assertIn('nexus-composition nexus-host', pack['run'])
+
+    def test_builder_runs_whenever_a_consumer_does(self) -> None:
+        job = load(CI)['jobs']['composition-bin']
+        self.assertEqual(
+            job['if'],
+            "(needs.plan.outputs.mode == 'full' && needs.plan.outputs.ts == 'true') || needs.plan.outputs.sharded == 'true'",
+        )
+
+    def test_gate_requires_it_exactly_when_it_runs(self) -> None:
+        step = next(s for s in load(CI)['jobs']['gate']['steps'] if s.get('name') == '彙總')
+        self.assertEqual(step['env']['COMPOSITION_BIN'], '${{ needs.composition-bin.result }}')
+
+        def run(**env: str) -> int:
+            base = {key: 'skipped' for key in step['env']}
+            base.update(PLAN='success', MODE='light', TS='false', RUST='false', PACK='false', FULL='false',
+                        SHARDED='false', GITHUB_STEP_SUMMARY=os.devnull, PATH=os.environ['PATH'])
+            base.update(env)
+            return subprocess.run(['bash', '-c', step['run']], env=base, capture_output=True).returncode
+
+        self.assertEqual(run(), 0)
+        self.assertNotEqual(run(COMPOSITION_BIN='success'), 0)
+        self.assertEqual(run(SHARDED='true', TEST_LIGHT='success', COMPOSITION_BIN='success'), 0)
+        for result in ('skipped', 'failure', 'cancelled'):
+            with self.subTest(result=result):
+                self.assertNotEqual(run(SHARDED='true', TEST_LIGHT='success', COMPOSITION_BIN=result), 0)
+
+    def test_gate_requires_it_in_a_full_run_that_scans(self) -> None:
+        step = next(s for s in load(CI)['jobs']['gate']['steps'] if s.get('name') == '彙總')
+
+        def run(composition_bin: str) -> int:
+            base = {key: 'skipped' for key in step['env']}
+            base.update(PLAN='success', MODE='full', TS='true', RUST='true', PACK='true', FULL='false', SHARDED='false',
+                        STATIC='success', TYPECHECK='success', TEST_PACKAGES='success', TEST_WEB='success',
+                        TEST_HARNESS='success', NODE_COMPAT='success', SANDBOX_SPAWNER='success', PACKED_INSTALL='success',
+                        COMPOSITION_BIN=composition_bin, GITHUB_STEP_SUMMARY=os.devnull, PATH=os.environ['PATH'])
+            return subprocess.run(['bash', '-c', step['run']], env=base, capture_output=True).returncode
+
+        self.assertEqual(run('success'), 0)
+        for result in ('skipped', 'failure', 'cancelled'):
+            with self.subTest(result=result):
+                self.assertNotEqual(run(result), 0)
+
+    def test_the_spawner_job_never_skips_its_own_suites(self) -> None:
+        self.assertNotIn('NEXUS_TEST_SPAWNER_SUITES', str(load(CI)['jobs']['sandbox-spawner']))
+
+    def test_the_skip_setup_is_wired_to_the_real_environment(self) -> None:
+        app = ROOT / 'harness/apps/harness'
+        self.assertIn("'./src/spawner-suites.setup.ts',", (app / 'vitest.config.ts').read_text(encoding='utf-8'))
+        self.assertIn('\ndropCompositionForSpawnerSuites(process.env, expect.getState().testPath);\n',
+                      (app / 'src/spawner-suites.setup.ts').read_text(encoding='utf-8'))
+
+    def test_skip_list_matches_the_spawner_step(self) -> None:
+        setup = (ROOT / 'harness/apps/harness/src/spawner-suites.setup.ts').read_text(encoding='utf-8')
+        block = setup[setup.index('SPAWNER_STEP_SUITES = [') : setup.index('];')]
+        listed = re.findall(r"'([^']+)'", block)
+        step = next(s for s in load(CI)['jobs']['sandbox-spawner']['steps'] if s.get('name') == '真的 spawner 跑整合測試')
+        self.assertEqual(listed, re.findall(r'src/([\w.-]+)', step['run'].split('| tee')[0]))
+
+
 class HarnessDurations(unittest.TestCase):
     """test-harness 分片看的耗時（#2093、#2498）。路徑或鍵對不上時快取靜靜沒效、退回雜湊切法，gate 照樣綠，只是各片又不均；
     各片取到的不是同一份時切法不一致，會有檔哪一片都沒跑。"""
@@ -1267,7 +1576,7 @@ class HarnessDurations(unittest.TestCase):
         self.lookups = {s['id']: s for s in self.plan['steps'] if str(s.get('id', '')).startswith('durations-')}
         harness_steps = self.harness['steps']
         self.restores = [s for s in harness_steps if str(s.get('uses', '')).startswith('actions/cache/restore@')]
-        self.save = next(s for s in harness_steps if str(s.get('uses', '')).startswith('actions/cache/save@'))
+        self.upload = next(s for s in harness_steps if s.get('name') == '上傳這一片的耗時')
         self.collect = next(s for s in harness_steps if s.get('name') == '收這一片的耗時')
         self.test = next(s for s in harness_steps if s.get('name') == 'Test')
 
@@ -1310,29 +1619,35 @@ class HarnessDurations(unittest.TestCase):
         config = (ROOT / 'harness' / 'apps' / 'harness' / 'vitest.config.ts').read_text(encoding='utf-8')
         self.assertIn('sequence: { sequencer: DurationSequencer }', config)
 
-    def test_only_post_merge_saves_its_own_shard(self) -> None:
-        for step in (self.collect, self.save):
+    def test_only_the_queue_full_run_uploads_its_own_shard(self) -> None:
+        for step in (self.collect, self.upload):
             self.assertEqual(step['if'], 'inputs.full && !cancelled()')
-        self.assertEqual(self.save['with']['path'], self.path('${{ matrix.shard }}'))
-        self.assertEqual(self.save['with']['key'], 'harness-durations-${{ matrix.shard }}-${{ github.sha }}')
+        self.assertEqual(self.upload['with']['path'], self.path('${{ matrix.shard }}'))
+        self.assertEqual(self.upload['with']['name'], 'harness-durations-${{ matrix.shard }}')
+        self.assertLess(self.harness['steps'].index(self.collect), self.harness['steps'].index(self.upload))
         self.assertIn(f'"{self.path("${{ matrix.shard }}")}"', self.collect['run'])
         self.assertEqual(self.harness['strategy']['matrix']['shard'], list(self.SHARDS))
         self.assertIn(f'--shard="${{{{ matrix.shard }}}}/{len(self.SHARDS)}"', self.test['run'])
 
+    def test_a_failed_upload_does_not_turn_the_shard_red(self) -> None:
+        """artifact 服務抖動不能讓排隊的完整一輪紅：耗時只影響分片均不均（run 49218814215）。"""
+        self.assertIs(self.upload.get('continue-on-error'), True)
+        self.assertNotIn('continue-on-error', self.test)
+
 
 class NativeDurations(unittest.TestCase):
     """native agent loop 分片看的耗時（#2498），作法同 `HarnessDurations`：post-merge.yml 沒有 plan，另起一個只查鍵的 job；
-    四片取同一組鍵、取不到就紅；跟 test-harness 分開存。"""
+    四片取同一組鍵、取不到就紅；跟 test-harness 分開存，各片上傳、develop-cache.yml 收（#4101）。"""
 
     SHARDS = (1, 2, 3, 4)
 
     def setUp(self) -> None:
-        jobs = load(CI.with_name('post-merge.yml'))['jobs']
+        jobs = load(POST_MERGE)['jobs']
         self.lookup = jobs['native-durations']
         self.native = jobs['native-loop']
         steps = self.native['steps']
         self.restores = [s for s in steps if str(s.get('uses', '')).startswith('actions/cache/restore@')]
-        self.save = next(s for s in steps if str(s.get('uses', '')).startswith('actions/cache/save@'))
+        self.upload = next(s for s in steps if s.get('name') == '上傳這一片的耗時')
         self.collect = next(s for s in steps if s.get('name') == '收這一片的耗時')
         self.test = next(s for s in steps if s.get('name') == 'Test')
 
@@ -1370,13 +1685,19 @@ class NativeDurations(unittest.TestCase):
         config = (ROOT / 'harness' / 'apps' / 'harness' / 'vitest.native.config.ts').read_text(encoding='utf-8')
         self.assertIn("mergeConfig(base", config)
 
-    def test_saves_its_own_shard(self) -> None:
-        for step in (self.collect, self.save):
+    def test_uploads_its_own_shard(self) -> None:
+        for step in (self.collect, self.upload):
             self.assertEqual(step['if'], '${{ !cancelled() }}')
-        self.assertEqual(self.save['with']['path'], self.path('${{ matrix.shard }}'))
-        self.assertEqual(self.save['with']['key'], 'native-durations-${{ matrix.shard }}-${{ github.sha }}')
+        self.assertEqual(self.upload['with']['path'], self.path('${{ matrix.shard }}'))
+        self.assertEqual(self.upload['with']['name'], 'native-durations-${{ matrix.shard }}')
+        steps = self.native['steps']
+        self.assertLess(steps.index(self.collect), steps.index(self.upload))
         self.assertIn(f'"{self.path("${{ matrix.shard }}")}"', self.collect['run'])
         self.assertEqual(self.native['strategy']['matrix']['shard'], list(self.SHARDS))
+
+    def test_a_failed_upload_does_not_turn_the_shard_red(self) -> None:
+        self.assertIs(self.upload.get('continue-on-error'), True)
+        self.assertNotIn('continue-on-error', self.test)
 
 
 class LightScope(unittest.TestCase):
@@ -1686,7 +2007,7 @@ class NodeModulesCache(unittest.TestCase):
             with self.subTest(part=part):
                 self.assertIn(part, self.restore['with']['key'])
 
-    def test_only_full_typecheck_saves(self) -> None:
+    def test_only_the_develop_cache_run_saves(self) -> None:
         self.assertEqual(self.save['if'], "inputs.save-cache == 'true' && steps.modules.outputs.cache-hit != 'true'")
         callers = {
             name: next(s for s in job['steps'] if s.get('uses') == './.github/actions/setup')
@@ -1694,5 +2015,12 @@ class NodeModulesCache(unittest.TestCase):
             if any(s.get('uses') == './.github/actions/setup' for s in job.get('steps', []))
         }
         saving = {name for name, step in callers.items() if 'save-cache' in step.get('with', {})}
-        self.assertEqual(saving, {'typecheck'})
-        self.assertEqual(callers['typecheck']['with']['save-cache'], '${{ inputs.full }}')
+        self.assertEqual(saving, set())
+        for path in (POST_MERGE, DEVELOP_CACHE):
+            for name, job in load(path)['jobs'].items():
+                for step in job.get('steps', []):
+                    if step.get('uses') == './.github/actions/setup' and 'save-cache' in step.get('with', {}):
+                        saving.add(f'{path.name}:{name}')
+        self.assertEqual(saving, {'develop-cache.yml:cache'})
+        setup = next(s for s in load(DEVELOP_CACHE)['jobs']['cache']['steps'] if s.get('uses') == './.github/actions/setup')
+        self.assertEqual(setup['with']['save-cache'], 'true')

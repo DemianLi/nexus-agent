@@ -9,6 +9,7 @@ import type { AnyLeafPlugin, KernelLeaf, LeafReportBody } from './kernel-leaf.js
 import { kernelManifestOf, kernelTreeDocument } from './kernel-tree.js';
 import { manifest as echoManifest } from '@nexus/plugin-echo';
 import { LeafTree } from './leaf-tree.js';
+import type { KernelSink } from './leaf-tree.js';
 
 interface LeafOptions {
   readonly plugins?: Readonly<Record<string, AnyLeafPlugin>>;
@@ -23,6 +24,7 @@ class Leaf {
   holding: boolean;
   client!: PairClient;
   kernel!: KernelLeaf;
+  #sink!: KernelSink;
 
   private constructor(hold: boolean) {
     this.holding = hold;
@@ -30,6 +32,11 @@ class Leaf {
 
   static async join(socketPath: string, options: LeafOptions = {}): Promise<Leaf> {
     const leaf = new Leaf(options.hold === true);
+    const bind = leaf.tree.bindKernelSink.bind(leaf.tree);
+    leaf.tree.bindKernelSink = (sink) => {
+      leaf.#sink = sink;
+      bind(sink);
+    };
     leaf.kernel = createKernelLeaf(
       leaf.tree,
       async (body) => {
@@ -40,9 +47,7 @@ class Leaf {
         await leaf.client.call('report', { ...body });
         leaf.sent.push(body);
       },
-      async (rows) => {
-        await leaf.client.call('tree', { rows: rows as never });
-      },
+      (rows) => leaf.client.call('tree', { rows: rows as never }),
       (line) => leaf.logs.push(line),
       options.plugins ?? { echo: leafShapeOf(echoPlugin) },
     );
@@ -53,6 +58,11 @@ class Leaf {
       methods: leaf.kernel.methods(),
     });
     return leaf;
+  }
+
+  /** 送一份跟期望樹檔一樣的 `tree`：列沒變，回覆一到葉子才把登記接上樹。 */
+  async takeOver(): Promise<void> {
+    await this.#sink.commit(treeWithEcho().rows, []);
   }
 
   tools(): readonly string[] {
@@ -128,10 +138,12 @@ describe.skipIf(BIN === undefined)(
       const leaf = await join(one, { plugins: observed(events) });
 
       await until(
-        'echo 的工具經新路登記',
-        () => leaf.tools().length === 1,
+        '葉子掛上 echo',
+        () => leaf.sent.some((body) => body.outcome === 'applied'),
         () => `${one.log()}\n${leaf.logs.join('\n')}`,
       );
+      expect(leaf.tools()).toEqual([]);
+      await leaf.takeOver();
       expect(leaf.tools()).toEqual(['echo']);
       expect(events).toEqual(['apply']);
       await until(
@@ -153,9 +165,11 @@ describe.skipIf(BIN === undefined)(
       const leaf = await join(one, { plugins: observed(events) });
       await until(
         'echo 掛上',
-        () => leaf.tools().length === 1,
+        () => leaf.sent.some((body) => body.outcome === 'applied'),
         () => one.log(),
       );
+      await leaf.takeOver();
+      expect(leaf.tools()).toEqual(['echo']);
 
       one.closeStdin();
 
@@ -228,6 +242,7 @@ describe.skipIf(BIN === undefined)(
         () => one.log(),
       );
       expect(one.log()).not.toMatch(/echo.*Failed/);
+      await second.takeOver();
       expect(second.tools()).toEqual(['echo']);
     });
   },

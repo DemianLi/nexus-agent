@@ -143,7 +143,7 @@ function SubagentCall({ call }: { call: SubagentCallView }) {
         </p>
       ))}
       {call.tools.length > 0 && (
-        <ul className="space-y-0.5 pb-1 pl-8">
+        <ul role="list" className="space-y-0.5 pb-1 pl-8">
           {call.tools.map((tool) => (
             <SubagentTool key={tool.key} tool={tool} />
           ))}

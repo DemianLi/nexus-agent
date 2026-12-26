@@ -35,14 +35,21 @@ const raw = (method: string, data: unknown, node?: string) => ({
 
 const start = (runId: string, id: string) =>
   raw('messages', { event: 'message-start', role: 'ai', run_id: runId, id });
-const text = (runId: string, value: string, extra: Record<string, unknown> = {}) =>
+const text = (runId: string, value: string) =>
   raw('messages', {
     event: 'content-block-delta',
     run_id: runId,
     index: 0,
-    delta: { type: 'text-delta', text: value, ...extra },
+    delta: { type: 'text-delta', text: value },
   });
 const STATUS = raw('lifecycle', { event: 'started', graph_name: 'root' });
+/** 一顆核准中斷。四個核心 channel 上只有這種不透明的 JSON 格（參數）原值上線，序列化的保險絲從這裡測。 */
+const interrupt = (id: string, args: Record<string, unknown>) =>
+  raw(
+    'updates',
+    { values: [{ id, value: { kind: 'approval', actionRequests: [{ name: 'danger', args }] } }] },
+    '__interrupt__',
+  );
 
 function fedAgent() {
   const pending: unknown[] = [];
@@ -212,15 +219,15 @@ describe('序列化拋錯（補充 (i)）', () => {
   it('收掉本來會收這顆的線、記一行；沒訂這個 channel 的不受影響；產生事件的路徑沒拋；之後的事件照常', async () => {
     const run = await running(1_000_000);
     await run.send(start('r1', 'run-r1'));
-    const messagesLine = join(run.pump, ['messages']);
-    open.push(messagesLine);
+    const inputLine = join(run.pump, ['input']);
+    open.push(inputLine);
     const lifecycleLine = join(run.pump, ['lifecycle']);
     open.push(lifecycleLine);
     await settle();
     expect(run.pump.subscriberCount).toBe(3);
 
-    // BigInt 進不了 JSON.stringify。觀察線也訂了 messages，所以它跟 messagesLine 都會被收掉。
-    run.feed(text('r1', 'boom', { big: 10n }));
+    // BigInt 進不了 JSON.stringify。觀察線也訂了 input，所以它跟 inputLine 都會被收掉。
+    run.feed(interrupt('int-1', { big: 10n }));
     await poll(() => run.pump.subscriberCount === 1);
     expect(run.warned).toHaveLength(1);
     expect(run.warned[0]).toContain('無法序列化');
@@ -228,7 +235,6 @@ describe('序列化拋錯（補充 (i)）', () => {
     // 產生事件的路徑沒拋：這一輪的 submit 沒有 reject，pump 還能繼續收事件。
     expect(run.outcome.rejected).toBeUndefined();
 
-    // 沒訂 messages 的線還活著、收得到之後的事件。
     run.feed(STATUS);
     await poll(() => lifecycleLine.frames.length >= 1);
     expect(run.pump.subscriberCount).toBe(1);
@@ -247,7 +253,7 @@ describe('序列化拋錯（補充 (i)）', () => {
     await run.send(start('r1', 'run-r1'));
     await run.observer.close();
     // 觀察線走了，沒有任何線。
-    run.feed(text('r1', 'boom', { big: 10n }));
+    run.feed(interrupt('int-1', { big: 10n }));
     await settle();
     await settle();
     expect(run.warned).toEqual([]);
@@ -284,24 +290,24 @@ describe('巢狀太深的事件（偏離 D，#1560 N1384）', () => {
   it('廣播：下行不斷，這一顆的副本被截斷、之後的事件照常，記一行且不含內容', async () => {
     const run = await running(10_000_000);
     await run.send(start('r1', 'run-r1'));
-    const line = join(run.pump, ['messages']);
+    const line = join(run.pump, ['input']);
     open.push(line);
     await settle();
     expect(run.pump.subscriberCount).toBe(2);
 
-    run.feed(text('r1', '深', { deep: chain(20_000) }));
+    run.feed(interrupt('int-1', { note: '深', deep: chain(20_000) }));
     await poll(() =>
       line.frames.some((frame) => JSON.stringify(frame).includes('[truncated: depth]')),
     );
     expect(run.pump.subscriberCount).toBe(2);
     expect(run.warned).toHaveLength(1);
     expect(run.warned[0]).toContain('截斷');
-    expect(run.warned[0]).toContain('messages');
+    expect(run.warned[0]).toContain('input.requested');
     expect(run.warned[0]).toContain('bounds-root');
     expect(run.warned[0]).not.toContain('深');
     expect(run.outcome.rejected).toBeUndefined();
 
-    run.feed(text('r1', '之後的字'));
+    run.feed(interrupt('int-2', { note: '之後的字' }));
     await poll(() => line.frames.some((frame) => JSON.stringify(frame).includes('之後的字')));
   });
 

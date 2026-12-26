@@ -304,6 +304,24 @@ export const SAMPLES: readonly {
       ],
     },
   },
+  {
+    name: 'flow right 方向多條平行邊加反向邊、標籤很長（標籤不被鄰邊穿過）',
+    type: 'flow',
+    title: '往返流程',
+    data: {
+      direction: 'right',
+      nodes: [
+        { id: 'a', label: '承辦單位' },
+        { id: 'b', label: '主計室' },
+      ],
+      edges: [
+        { from: 'a', to: 'b', label: '送出經費申請表件' },
+        { from: 'a', to: 'b', label: '補送採購案的三家廠商估價單與說明' },
+        { from: 'a', to: 'b', label: '追加本年度研究計畫經費' },
+        { from: 'b', to: 'a', label: '退回請補件後重送' },
+      ],
+    },
+  },
 ];
 
 /** 畫不出來、要拒收並講原因的輸入（不是丟掉不畫卻回成功）。 */

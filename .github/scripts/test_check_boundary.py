@@ -280,6 +280,64 @@ class PluginImportTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(self.values(text + '\n'), [('@nexus/plugin-x', name) for name in names])
 
+    def test_comment_markers_inside_strings_do_not_hide_an_import(self) -> None:
+        cases = {
+            "const u = 'https://x'; import { a } from '@nexus/plugin-x';": 'a',
+            "Promise.all([fetch('https://x'), import('@nexus/plugin-x')]);": '（動態 import）',
+            "const g = 'src/*'; import(/* c */ '@nexus/plugin-x');": '（動態 import）',
+            "const h = total! / 2; // see src/*\nimport(/* c */ '@nexus/plugin-x');": '（動態 import）',
+            "const h = a[0]! / 2; // see src/*\nimport(/* c */ '@nexus/plugin-x');": '（動態 import）',
+            "const h = f()!! / 2; // see src/*\nimport(/* c */ '@nexus/plugin-x');": '（動態 import）',
+            "const h = n++ / 2; // see src/*\nimport(/* c */ '@nexus/plugin-x');": '（動態 import）',
+            "const h = n-- / 2; // see src/*\nimport(/* c */ '@nexus/plugin-x');": '（動態 import）',
+            "f(n! / 2, import('@nexus/plugin-x'));": '（動態 import）',
+            "f(n_! / 2, import('@nexus/plugin-x'));": '（動態 import）',
+            "f(n$! / 2, import('@nexus/plugin-x'));": '（動態 import）',
+            "const t = a + /[/*]/.source;\nimport('@nexus/plugin-x');": '（動態 import）',
+            "const t = a - /[/*]/.source;\nimport('@nexus/plugin-x');": '（動態 import）',
+            "const t = !/'/.test(s); // see src/*\nimport(/* c */ '@nexus/plugin-x');": '（動態 import）',
+            "const t = ok && !/[/*]/.test(s);\nimport('@nexus/plugin-x');": '（動態 import）',
+            "// header\nimport(/* c */ '@nexus/plugin-x'); // tail": '（動態 import）',
+        }
+        for text, name in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(self.values(text + '\n'), [('@nexus/plugin-x', name)])
+
+    def test_regex_after_a_keyword_or_statement_head_does_not_hide_an_import(self) -> None:
+        heads = [
+            f'{word} ' for word in 'return typeof case in of do else void delete throw new yield await instanceof'.split()
+        ]
+        heads += ['return /* c */ ', 'export default ', 'if (ok) ', 'while (ok) ', 'for (;;) ', 'with (o) ', 'if (f(a)) ', 'if (s) !']
+        for head in heads:
+            with self.subTest(head=head):
+                regex = head + "/'/.test(s);"
+                hidden = regex + " // it's under src/*\nimport(/* c */ '@nexus/plugin-x');\n"
+                self.assertEqual(self.values(hidden), [('@nexus/plugin-x', '（動態 import）')])
+                self.assertEqual(self.values(regex + " // don't import { a } from '@nexus/plugin-x'\n"), [])
+
+    def test_names_that_look_like_keywords_are_still_divided(self) -> None:
+        for value in (
+            'o.return',
+            'o?.in',
+            'this.#in',
+            'returned',
+            'a_in',
+            'a$in',
+            'x1in',
+            'o.if(a)',
+            'f(a)',
+            'if ((a)',
+            'if (ok) f(a)',
+            '_in',
+            '$of',
+            'a)',
+            'total/(count)',
+        ):
+            with self.subTest(value=value):
+                text = value + " / 2; // see src/*\nimport(/* c */ '@nexus/plugin-x');\n"
+                self.assertEqual(self.values(text), [('@nexus/plugin-x', '（動態 import）')])
+        self.assertEqual(self.values("import('@nexus/plugin-x'); done"), [('@nexus/plugin-x', '（動態 import）')])
+
     def test_type_only_forms_and_plain_strings_pass(self) -> None:
         for text in (
             "import type { a } from '@nexus/plugin-x';",
@@ -290,6 +348,10 @@ class PluginImportTest(unittest.TestCase):
             "declare module '@nexus/plugin-x' {}",
             "const grants = { '@nexus/plugin-x': [] };",
             "// import { a } from '@nexus/plugin-x';",
+            "const u = 'https://x'; // import { a } from '@nexus/plugin-x';",
+            "/*\n import { a } from '@nexus/plugin-x';\n*/",
+            "const h = total! / 2; // import { a } from '@nexus/plugin-x';",
+            "const h = n++ / 2; // import { a } from '@nexus/plugin-x';",
             "import { a } from '@nexus/core';",
         ):
             with self.subTest(text=text):

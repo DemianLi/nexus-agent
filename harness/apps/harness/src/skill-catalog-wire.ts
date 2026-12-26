@@ -80,9 +80,7 @@ export function createSkillCatalog(lookups: SkillCatalogLookups): SkillCatalog {
     if (readable.length === 0) return [];
     const scan = await scanSkills(backend, readable);
     if (!scan.complete) {
-      lookups.warn(
-        '技能清單這一次是空的：掃描不完整（有技能讀不到），照 dsh 的提供者語意一份都不列',
-      );
+      lookups.warn('技能清單這一次是空的：掃描不完整（有技能讀不到），一份都不列');
       return [];
     }
     return scan.skills

@@ -210,8 +210,12 @@ export type ApprovalChannel =
    * 兩者只差給模型的話。
    */
   | { readonly kind: 'policy-never'; readonly reason?: 'background-subagent' }
-  /** 能力：這次組裝等不到答覆（langgraph 沒有 checkpointer 時中斷接不回來），所以連問都不能問；或這一層沒人可問（native 的 `NO_HUMAN_INPUT`）。 */
-  | { readonly kind: 'no-channel' };
+  /**
+   * 能力：等不到答覆，所以連問都不能問。`reason` 缺席是這次組裝沒有 checkpointer（langgraph 的中斷接不回來）；
+   * `unanswerable-call` 是 native：它不用 checkpointer，問不到只能是這一次呼叫沒有人可以回答。兩者只差給模型的話。
+   * 組裝的管道是 `human`、呼叫上放了 `NO_HUMAN_INPUT` 時閘門走同一格。
+   */
+  | { readonly kind: 'no-channel'; readonly reason?: 'unanswerable-call' };
 
 /**
  * 從組裝的兩格算出這次的核准管道。
@@ -358,10 +362,12 @@ function refusalText(
           `這不是有人拒絕了它——是沒有人被問到。`;
   }
   if (cause === 'no-channel') {
-    return (
-      `${because}，但這次組裝沒有 checkpointer，核准之後接不回來，所以沒有執行。` +
-      `這不是有人拒絕了它——是沒有可用的核准管道。`
-    );
+    // 管道是 `human` 而原因是沒有管道，只可能是這次呼叫上放了 `NO_HUMAN_INPUT`。
+    const why =
+      channel.kind === 'no-channel' && channel.reason === undefined
+        ? '這次組裝沒有 checkpointer，核准之後接不回來'
+        : '這一次呼叫沒有人可以回答';
+    return `${because}，但${why}，所以沒有執行。這不是有人拒絕了它——是沒有可用的核准管道。`;
   }
   return !afterApproval
     ? `${because}，但這個 session 的核准政策是不問（never），所以沒有執行。` +

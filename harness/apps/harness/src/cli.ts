@@ -21,7 +21,7 @@
 import { parseArgs } from 'node:util';
 import { clearLine, cursorTo } from 'node:readline';
 import { createInterface } from 'node:readline/promises';
-import { resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import type { BaseMessage } from '@langchain/core/messages';
 import type {
   AgentLoopKind,
@@ -48,7 +48,6 @@ import { sessionLogBudgetFromSetting } from './session-log-budget.js';
 import { spillPolicyPlugin } from './settings/spill-policy.js';
 import { resolveToolResultStashRoot, toolResultStashPlugin } from './settings/tool-result-stash.js';
 import { HARNESS_VERSION } from './harness-version.js';
-import { cordisShutdownOwner } from './shutdown-owner.js';
 import { launchToolResultStashSweep } from './tool-result-stash-sweep.js';
 import { ensureFallbackTitle } from './session-title.js';
 import type { ThreadTitleLimits } from './session-title.js';
@@ -65,6 +64,7 @@ import {
   turnReachedMaxTokens,
   type SessionLog,
 } from '@nexus/core';
+import { createCompositionSessionStore } from './composition-session-store.js';
 import { createJsonlSessionStore, openJsonlSessionStore } from './jsonl-session-store.js';
 import { assertSameCwd, assertSameWorkspaceRoot } from './resume-guards.js';
 import { createCommandExecutor } from '@nexus/commands/executor';
@@ -74,10 +74,11 @@ import type { GoalDriverPort, GoalRoundCap, GoalRoundRequest } from './goal-driv
 import { GOAL_ROUND_CAP_SOURCE, goalRoundCapPlugin } from './settings/goal-round-cap.js';
 import { PERMISSION_COMMAND_NAME } from '@nexus/permission-presets';
 import { installLaunchProxy } from './http-proxy-boot.js';
-import { createCredentialService } from './credentials.js';
+import { createCredentialService, CREDENTIALS_FILE } from './credentials.js';
 import { processLaunchEnv } from './launch-env.js';
 import { resolveHarnessHome } from './harness-home.js';
 import { turnFailureOf, loadLiveLaunchEnv, DEFAULT_LIVE_MODEL_ID } from './live-model.js';
+import { mcpStdioHost } from './mcp-sandbox.js';
 import type { LiveLaunch } from './live-model.js';
 import { formatConversationRestore, restoreConversation } from './conversation-restore.js';
 import { runDumpConfigSchema } from './config-schema-dump.js';
@@ -120,8 +121,14 @@ import {
   describePermissionNarrowing,
   titleReasoningWarning,
 } from './assembly-root.js';
-import { createCordisRoot, entryApprovalChannel } from './cordis-root.js';
-import type { CordisRoot, NexusAssembly } from './cordis-root.js';
+import { entryApprovalChannel } from './assembly-host.js';
+import type { AssemblyRoot } from './assembly-host.js';
+import { startCliPair } from './cli-composition.js';
+import { hostMcpServers } from './host-mcp-servers.js';
+import { hostPluginRows } from './host-plugins-file.js';
+import type { CliPair } from './cli-composition.js';
+import { createLeafRoot } from './leaf-root.js';
+import type { NexusAssembly } from './cordis-root.js';
 
 export const USAGE = `用法：cli [選項] [要說的話...]
 
@@ -158,6 +165,8 @@ export const USAGE = `用法：cli [選項] [要說的話...]
                        state、shadow 已拿掉，見 docs/upgrade-guide/v0.6.4/history-source-state-shadow-removed/guide.md
   --agent-loop <langgraph|native>
                        驅動 middleware 的迴圈（預設 langgraph）；CLI 沒有人可問，兩種都一樣：要核准、要問人的工具一律回絕，不停下來等
+  --composition        換成組合模式：起一個組合行程（nexus-composition），這個行程自己當葉子，插件經內核組裝，不經 Cordis 樹
+                       組合行程找 $NEXUS_COMPOSITION_BIN，沒設就找監督行程旁邊那一支；只有 v2 契約的插件掛得上（預設關，行程模型見 docs/operations.md）
   --dump-config        把三層疊完的 plugin 設定印出來就退出（一個 plugin 都不載）
                        每一段前面的 # == 註解標明那幾列來自哪個檔、被哪幾層改過
                        不能配 --resume 或要說的話（印設定不跑任何一輪）
@@ -200,6 +209,7 @@ export function parseCliArgs(argv: readonly string[]): CliInvocation {
         'recursion-limit': { type: 'string' },
         'history-source': { type: 'string' },
         'agent-loop': { type: 'string' },
+        composition: { type: 'boolean', default: false },
         'dump-config': { type: 'boolean', default: false },
         'dump-config-schema': { type: 'boolean', default: false },
         'dump-default-config': { type: 'boolean', default: false },
@@ -320,6 +330,7 @@ export function parseCliArgs(argv: readonly string[]): CliInvocation {
     ...(recursionLimit !== undefined && { recursionLimit }),
     ...(historySource !== undefined && { historySource }),
     ...(agentLoop !== undefined && { agentLoop }),
+    ...(values.composition === true && { composition: true as const }),
     dumpConfig,
     dumpConfigSchema,
     dumpDefaultConfig,
@@ -570,7 +581,7 @@ export async function runTurn(
         };
   sessionLog.append('turn/start', turnStart);
   try {
-    // 退回標題，同 web 的 pump：人打的字那一種才寫，還沒有標題才寫，寫不進去只講一聲、這一輪照跑。CLI 的日誌
+    // 退回標題，同 web 的 pump：人打的字那一種才寫，還沒有標題才寫（附件的暫時標題除外），寫不進去只講一聲、這一輪照跑。CLI 的日誌
     // 沒有讀標題的人（serve 的列表讀不到 run 目錄），每一種組裝都寫。
     if (typeof input === 'string') {
       try {
@@ -953,20 +964,94 @@ export async function runCli(options: RunCliOptions): Promise<void> {
   // 可寫根不在這裡：逐條 thread，CLI 的這條 thread 在組裝前取（下面 `workspaceRootOf`）。
   const contained =
     resolveWorkspaceRoot(invocation.workspace, options.cwd ?? process.cwd()) !== undefined;
-  const root = createCordisRoot({
+  const rootOptions = {
     channel: entryApprovalChannel(HEADLESS_APPROVALS),
     ...(contained && { contained }),
-  });
+  };
+  const leaf = invocation.composition === true ? createLeafRoot(rootOptions) : undefined;
+  const root: AssemblyRoot =
+    leaf ?? (await import('./cordis-root.js')).createCordisRoot(rootOptions);
+  let pair: CliPair | undefined;
   try {
     try {
-      await runLaunched(options, invocation, printer, liveLaunch, root);
+      if (leaf !== undefined) {
+        const env = options.env ?? process.env;
+        const cwd = options.cwd ?? process.cwd();
+        pair = await startCliPair({
+          tree: leaf.tree,
+          threadId: THREAD_ID,
+          env,
+          hostPlugins: compositionHostPlugins(invocation, env, cwd, liveLaunch),
+          ...sessionLogRootOf(invocation, env, cwd),
+          log: (line) => printer.error(line),
+          exit: (code) => {
+            printer.error(`[組合行程] 橋斷了，CLI 結束（${String(code)}）`);
+            process.exit(code);
+          },
+        });
+      }
+      await runLaunched(options, invocation, printer, liveLaunch, root, pair);
     } catch (error) {
+      await pair?.close().catch(() => {});
       await root.dispose().catch(() => {});
       throw error;
     }
+    // 先收組合行程（它收到 stdin 的 EOF 會對這個葉子發 `dispose`），再卸葉子的根。
+    await pair?.close();
     await root.dispose();
   } finally {
     await disposeProxy();
+  }
+}
+
+/**
+ * 組合模式的宿主清單：MCP 的 server 表照疊好的清單、憑證用受管憑證檔，跟 serve 的組合模式同一份寫法（`process-launcher.ts`）。
+ * 清單讀不了的錯留給載清單那一步講（那裡的訊息指得到哪一層），這裡退成空表。
+ */
+function compositionHostPlugins(
+  invocation: CliInvocation,
+  env: NodeJS.ProcessEnv,
+  cwd: string,
+  liveLaunch: LiveLaunch | undefined,
+): ReturnType<typeof hostPluginRows> {
+  let servers: ReturnType<typeof hostMcpServers> = {};
+  try {
+    servers = hostMcpServers(
+      composeDefaultEntries({
+        env,
+        ...(invocation.patches !== undefined && { patches: invocation.patches }),
+        warn: () => {},
+      }),
+      cwd,
+    );
+  } catch {
+    servers = {};
+  }
+  const launchEnv = liveLaunch?.launchEnv ?? processLaunchEnv(env);
+  return hostPluginRows(env, cwd, launchEnv, {
+    servers,
+    credentials: join(resolveHarnessHome(env), CREDENTIALS_FILE),
+    stdioHost: mcpStdioHost(env, launchEnv),
+  });
+}
+
+/**
+ * 組合行程寫會話日誌的根：新的一次是日誌根，續接是被接回的 run 目錄的上一層（`handOverSessionWriter` 交出來的 `root`）。
+ * 根解析不出來（例如落在工作區裡）就不給：落盤也跟著關掉時用不到；沒關掉時 `runLaunched` 解析同一個根會拋同一個錯。
+ */
+function sessionLogRootOf(
+  invocation: CliInvocation,
+  env: NodeJS.ProcessEnv,
+  cwd: string,
+): { readonly sessionLogRoot?: string } {
+  try {
+    const resumeDir = resolveResumeDir(invocation, cwd);
+    return {
+      sessionLogRoot:
+        resumeDir === undefined ? resolveSessionLogDir(invocation, cwd, env) : dirname(resumeDir),
+    };
+  } catch {
+    return {};
   }
 }
 
@@ -976,7 +1061,8 @@ async function runLaunched(
   invocation: CliInvocation,
   printer: Printer,
   liveLaunch: LiveLaunch | undefined,
-  root: CordisRoot,
+  root: AssemblyRoot,
+  pair: CliPair | undefined,
 ): Promise<void> {
   // REPL 的輸入行與非同步輸出的協調點（見 {@link ReplLine}）：外掛執行期的警告與 REPL 都在這一次呼叫裡。
   const replLine: ReplLine = {};
@@ -1060,7 +1146,7 @@ async function runLaunched(
   const logBudget = sessionLogBudgetFromSetting(
     startupSetting(plugins, threadCapacityPlugin).sessionLogBudgetMiB,
   );
-  const sessionStore = !persistenceMounted
+  const localSessionStore = !persistenceMounted
     ? undefined
     : resumeDir === undefined
       ? createJsonlSessionStore({
@@ -1073,6 +1159,11 @@ async function runLaunched(
           logBudget,
         })
       : openJsonlSessionStore({ directory: resumeDir, warn: sessionLogWarn, logBudget });
+  // 組合模式：讀、續接照舊在這個行程，寫入交給組合行程（同 serve，`composition-session-store.ts`）。
+  const sessionStore =
+    localSessionStore === undefined || pair?.sessionLog === undefined
+      ? localSessionStore
+      : createCompositionSessionStore(localSessionStore, pair.sessionLog);
   // 落盤確認讀回比對用的 store：樹上 `session-durability` 那一列在讀清單時依清單掛上，做法在被呼叫當下才讀它。
   if (sessionStore !== undefined) root.tree.bindDurableStore(sessionStore);
   // 過大工具結果的暫存：根與保留天數從清單解一次；**啟動時清一次**超過保留期的檔（別人改得動的根
@@ -1084,7 +1175,7 @@ async function runLaunched(
   // 外溢層的預算：省略就是不掛。
   const spillPolicy = startupSetting(plugins, spillPolicyPlugin);
   launchToolResultStashSweep(
-    cordisShutdownOwner(await root.tree.context()),
+    await root.shutdownOwner(),
     stashRoot,
     stashConfig.cleanupPeriodDays,
     stashWarn,
@@ -1183,6 +1274,8 @@ async function runLaunched(
         },
         {
           session: {
+            // 組合模式：MCP 經橋由組合行程在宿主上代發；省略就是沒有宿主，每列自己連（Cordis 路徑）。
+            ...(pair !== undefined && { hostBridge: pair.hostBridge }),
             // 影子比對不是 `match` 的那幾次印在標準錯誤，前綴是唯一分得出誰在講話的東西——同 `printInterrupt` 的 `[核准]`；沒開 `shadow` 時組裝點不叫它。
             historyShadow: createHistoryShadowTally((outcome) =>
               printer.error(`[歷史比對] ${outcome.kind}：${outcome.detail ?? ''}`),
@@ -1240,9 +1333,9 @@ async function runLaunched(
   }
   const { agent, commands, dispose, goals, sessions, sessionLog, telemetrySharing, workspaceRoot } =
     built;
-  // **接在最後，而且是四個裡唯一一個出口。** 前三個是觀察者，落盤不改變任何人看得到
-  // 什麼，所以順序在功能上沒有差別；排在最後是為了讓讀的人看到的因果跟實際一致——
-  // 先被檢查、被參與者看過，才寫下去。
+  // **接在最後，而且是四個裡唯一一個出口。** 前三個是觀察者。**順序承重**：開子日誌時排在後面的
+  // 訂閱者拋錯，`SessionRegistry.open` 撤掉這一份、下次重建；落盤排在前面的話，撤掉的那份已經在 store 建過同一個 id，重建時撞名。
+  // 排在最後，讀起來也是先被檢查、被參與者看過，才寫下去。
   //
   // 落盤關掉就不接：一個 store 都沒建，日誌只在註冊表的記憶體裡。
   //

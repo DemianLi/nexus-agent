@@ -19,6 +19,7 @@ import { parseServeArgs } from './serve-run.js';
 const here = dirname(fileURLToPath(import.meta.url));
 const operationsDoc = join(here, '../../../../docs/operations.md');
 const supervisorArgs = join(here, '../../../native/sandbox-spawner/src/supervisor/args.rs');
+const supervisorMod = join(here, '../../../native/sandbox-spawner/src/supervisor/mod.rs');
 
 /** 監督行程 `args.rs` 的預設寬限（毫秒）。讀不到就丟錯，不回預設值，免得正規式失效時拿舊數字比過。 */
 function supervisorDefaultMs(name: string): number {
@@ -28,6 +29,14 @@ function supervisorDefaultMs(name: string): number {
   ).exec(readFileSync(supervisorArgs, 'utf8'));
   if (match?.[1] === undefined) throw new Error(`args.rs 找不到 ${name}`);
   return Number(match[1].replaceAll('_', ''));
+}
+
+function supervisorLadderLength(name: string): number {
+  const match = new RegExp(`const ${name}: \\[ShutdownStage; (\\d+)\\]`, 'u').exec(
+    readFileSync(supervisorMod, 'utf8'),
+  );
+  if (match?.[1] === undefined) throw new Error(`mod.rs 找不到 ${name}`);
+  return Number(match[1]);
 }
 
 type Unit = Record<string, Record<string, string[]>>;
@@ -90,15 +99,16 @@ describe('operations.md 的 systemd 單元檔範本', () => {
     expect(seconds * 1000).toBeGreaterThan(PROCESS_SHUTDOWN_TIMEOUT_MS);
   });
 
-  it('TimeoutStopSec 大於 per-thread 監督行程照預設旗標的最壞停機', () => {
-    // 順序：等前台回「已停准入」→ 對話行程、宿主、前台依序各走一次拆除梯度（EOF 等待＋SIGTERM 等待）。
-    // 這裡是有宿主、不成對（serve 今天起的樣子）的 3 次梯度，最壞 5＋3×(6＋3)＝32 秒。
-    // 成對（組合行程加葉子）會多一次梯度；成對成為預設時要把 3 改成 4。
-    const worstMs =
-      supervisorDefaultMs('DEFAULT_ADMISSION_TIMEOUT') +
-      3 * (supervisorDefaultMs('DEFAULT_EOF_GRACE') + supervisorDefaultMs('DEFAULT_TERM_GRACE'));
-    expect(Number(one(unit, 'Service', 'TimeoutStopSec')) * 1000).toBeGreaterThan(worstMs);
-  });
+  it.each(['SHUTDOWN_LADDER', 'PAIRED_SHUTDOWN_LADDER'])(
+    'TimeoutStopSec 大於 per-thread 監督行程照 %s 與預設旗標的最壞停機',
+    (ladder) => {
+      const worstMs =
+        supervisorDefaultMs('DEFAULT_ADMISSION_TIMEOUT') +
+        supervisorLadderLength(ladder) *
+          (supervisorDefaultMs('DEFAULT_EOF_GRACE') + supervisorDefaultMs('DEFAULT_TERM_GRACE'));
+      expect(Number(one(unit, 'Service', 'TimeoutStopSec')) * 1000).toBeGreaterThan(worstMs);
+    },
+  );
 
   it('KillMode 是 mixed：SIGTERM 只給主行程，監督行程照自己的順序收', () => {
     // 預設的 control-group 會對 cgroup 裡每個行程同時送 SIGTERM，繞過監督行程的停機順序。
@@ -144,6 +154,10 @@ describe('operations.md 的 systemd 單元檔範本', () => {
     expect(flags).toHaveLength(1);
     expect(nodeFlags).toHaveLength(1);
     expect(Number(flags[0]?.split('=')[1])).toBe(Math.floor(memoryMaxMiB * 0.7));
+  });
+
+  it('OOMPolicy 是 continue：一個行程被 OOM 殺掉時單元繼續跑', () => {
+    expect(one(unit, 'Service', 'OOMPolicy')).toBe('continue');
   });
 
   it('只在失敗時重啟，並限制重啟次數', () => {

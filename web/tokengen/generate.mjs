@@ -14,6 +14,9 @@
  * 3. **stage**：面是 SG 的 `--hover-faint`，不產出值。自檢它疊在卡片上的鑑別度不低於原型的 stage；畫在 stage 上的顏色，
  *    對它疊在每一疊頁面、每一疊卡片上的那幾面解。
  * 4. `--ring`／`--sidebar-ring`＝字色（Q5：焦點外框用文字色）。
+ * 5. **`--scrollbar-thumb`**（nexus 另加，SG 沒有）：捲軸的 thumb 是非文字，對它會畫在上面的每一個面都要 ≥ 3。色相、彩度照
+ *    `--border`，只解明度；`--border` 帶 alpha、任何明度都到不了 3，所以 thumb 不透明。起點是 `--border` 疊在底色上看起來的明度，
+ *    往對比變大的方向推，停在第一個達標的值（最接近現在的樣子）。
  *
  * 亮暗**一定成對**：只在一個主題調整的 token，另一個主題也寫一份（值照 SG）。`.dark` 掛在 `<html>` 上，跟 `:root`
  * 落在同一個元素、同 specificity，只寫 `:root` 的話暗色會吃到亮色的值。覆寫了 SG 在 reduced-transparency 底下也給值的
@@ -249,6 +252,49 @@ for (const theme of THEMES) {
   }
 }
 
+// ── 4. 捲軸 thumb：非文字 ≥ 3，對捲動區所在的每個面，半透明與不透明的退路都算 ──
+
+/**
+ * 捲動區所在的面（軌道透明，thumb 直接畫在面上）：頁面、卡片、側欄、浮層、`glass-panel`、`--muted`、stage；
+ * muted、panel、stage 另疊在卡片上。不透明的退路把卡片、側欄、浮層、panel 換成 1b 的不透明值。
+ */
+function thumbFaces(theme) {
+  const s = SG[theme];
+  const pages = BASE[theme].pages;
+  const on = (face, unders) => unders.map((under) => composite(face, under));
+  const faces = (card, sidebar, popover, panel) => {
+    const cards = on(card, pages);
+    const both = [...pages, ...cards];
+    return [
+      ...pages,
+      ...cards,
+      ...on(sidebar, pages),
+      ...on(popover, pages),
+      ...on(panel, both),
+      ...on(s.muted, both),
+      ...on(s['hover-faint'], both),
+    ];
+  };
+  const o = OPAQUE[theme];
+  return [
+    ...faces(SURFACE[theme].card, SURFACE[theme].sidebar, s.popover, s.panel),
+    ...faces(o.card, o.sidebar, o.popover, o.panel),
+  ];
+}
+
+const T_NON_TEXT = 3;
+const THUMB = {};
+for (const theme of THEMES) {
+  const border = lch(SURFACE[theme].border);
+  const seen = new Color('srgb', composite(SURFACE[theme].border, BASE[theme].bg)).to('oklch');
+  THUMB[theme] = solveB(
+    border,
+    seen.coords[0],
+    toward(theme),
+    (css) => worst(css, thumbFaces(theme)) >= T_NON_TEXT,
+  );
+}
+
 // ── 組產物：跟 SG 不一樣的才寫，亮暗成對 ──
 
 const solved = (theme, name) => COLOR[theme][name] ?? SURFACE[theme][name];
@@ -262,6 +308,7 @@ for (const theme of THEMES) {
   for (const name of overridden) t[name] = solved(theme, name);
   t.ring = SG[theme].foreground;
   t['sidebar-ring'] = SG[theme].foreground;
+  t['scrollbar-thumb'] = THUMB[theme];
 }
 
 // ── 自檢：解出來的值都在 sRGB 內（SG 原樣搬來的不算，由 `tokens-generated.test.ts` 的具名例外管） ──
@@ -299,7 +346,7 @@ const opaqueBlock =
   block(".dark[data-glass='opaque'],\n.dark [data-glass='opaque']", OPAQUE.dark);
 writeFileSync(
   out('../src/styles/tokens.generated.css'),
-  `/* 由 tokengen/generate.mjs 產生，不要手改。只放要覆寫 solid-glass 的 token，亮暗成對（#1512）。 */\n\n` +
+  `/* 由 tokengen/generate.mjs 產生，不要手改。放要覆寫 solid-glass 的 token 與 nexus 另加、要解值的 token，亮暗成對。 */\n\n` +
     block(':root', tokens.light) +
     '\n' +
     block('.dark', tokens.dark) +
@@ -334,6 +381,10 @@ md += `\nstage（\`--hover-faint\` 疊在卡片上）：亮 ${stageOnCard('light
 md += `\n不透明的退路（reduced-transparency、data-glass="opaque"）：\n\n| token | 亮 | 暗 | 亮對底色 | 暗對底色 | 差 |\n| --- | --- | --- | --- | --- | --- |\n`;
 for (const name of ['card', 'sidebar'])
   md += surfaceRow(name, OPAQUE.light[name], OPAQUE.dark[name]);
+md += `\n## 捲軸 thumb（非文字 ≥ ${T_NON_TEXT}，取最差的面）\n\n| 主題 | \`--border\` | 產物 | 最差 |\n| --- | --- | --- | --- |\n`;
+for (const theme of THEMES)
+  md += `| ${theme2(theme)} | \`${SURFACE[theme].border}\` | \`${THUMB[theme]}\` | ${f(worst(THUMB[theme], thumbFaces(theme)))} |\n`;
+md += `\n面：頁面（底色＋漸層停點）、卡片、側欄、浮層、\`--panel\`、\`--muted\`、stage；muted、panel、stage 另疊在卡片上；半透明與不透明的退路各一組。\n`;
 md += `\nSG 底色：亮 ${hex(BASE.light.bg)}、暗 ${hex(BASE.dark.bg)}。\n`;
 md += `\n## 產物（oklch）\n\n| token | 亮 | 暗 |\n| --- | --- | --- |\n`;
 for (const k of Object.keys(tokens.light))

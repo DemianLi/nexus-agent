@@ -574,6 +574,161 @@ describe('派它的呼叫：找不到一律「—」，說是哪一種沒有', (
   });
 });
 
+/**
+ * 分叉的子會話帶著來源的前綴（`session/end-seed {inherited: true}` 之前那一段）。掃子那一份時，前綴是來源的事，
+ * 中止、呼叫、錯誤、步數、重複與摘要都不算它（#1957）。
+ */
+describe('分叉：只算切點之後自己的（#1957）', () => {
+  const ABORTED: Entry = ['turn/end', { reason: { kind: 'aborted', cause: { kind: 'user' } } }];
+  const INHERIT: Entry = ['session/end-seed', { inherited: true }];
+  /** 索引有 `entries` 筆只剩指標的條目的一顆摘要。 */
+  const summary = (entries: number): Entry => {
+    let index = '';
+    let body = '';
+    for (let at = 0; at < entries; at += 1) {
+      body = composeSummaryHead(index, { index: at + 1, range: [at, at + 1] }, '現況');
+      index = body.slice('<index>\n'.length, body.indexOf('\n</index>'));
+    }
+    return [
+      'compaction/summary',
+      {
+        cutoffIndex: 1,
+        messagesBefore: 1,
+        filePath: null,
+        summary: toLoggedMessage(
+          new HumanMessage({
+            content: `Here is a summary of the conversation to date:\n\n${body}`,
+            additional_kwargs: { lc_source: 'summarization' },
+          }),
+        ),
+      },
+    ];
+  };
+  const failed = (callId: string): Entry => [
+    'tool/result',
+    { callId, isError: true, error: { name: 'E', code: 'TOOL_TIMEOUT' } },
+  ];
+
+  /** 每一項都有的一段：`repeats` 次同參數呼叫（第一顆失敗）、一次模型呼叫、一筆摘要、中止收尾。 */
+  const segment = (tag: string, repeats: number, entries: number): Entry[] => [
+    turn('message'),
+    ['model/start', {}],
+    ['model/end', {}],
+    call('grep', { pattern: 'x' }, `${tag}-0`),
+    failed(`${tag}-0`),
+    ...Array.from({ length: repeats - 1 }, (_, i) =>
+      call('grep', { pattern: 'x' }, `${tag}-${i + 1}`),
+    ),
+    summary(entries),
+    ABORTED,
+  ];
+  const forked = (entries: readonly Entry[]): SessionScan =>
+    scanSessionLog({
+      file: 'forked.jsonl',
+      header: {
+        id: 'f',
+        version: SESSION_LOG_FORMAT_VERSION,
+        parentSession: 'p',
+        isSeeded: true,
+      },
+      events: events(entries),
+    });
+  const numbers = ({
+    steps,
+    toolCalls,
+    longestRun,
+    errors,
+    looping,
+    aborted,
+    summaryEntries,
+  }: SessionScan) => ({
+    steps,
+    toolCalls,
+    run: longestRun?.count ?? null,
+    errors: { ...errors },
+    looping,
+    aborted,
+    summaryEntries,
+  });
+  const source = segment('p', 6, 1);
+
+  it('分叉自己什麼都沒有：每一項都是 0，最長重複是「—」，不標疑似打轉', () => {
+    const result = forked([...source, INHERIT]);
+    expect(numbers(result)).toEqual({
+      steps: 0,
+      toolCalls: 0,
+      run: null,
+      errors: {},
+      looping: false,
+      aborted: 0,
+      summaryEntries: { entries: 0, pointerOnly: 0 },
+    });
+    const text = formatScanReport([result], [], { threshold: 5 }).join('\n');
+    expect(text).toContain('步數 0 ｜工具呼叫 0 ｜最長重複 —');
+    expect(text).toContain('工具錯誤 0');
+    expect(text).toContain('新條目只剩指標 —');
+    expect(text).not.toContain('[疑似打轉]');
+  });
+
+  it('分叉自己每一項都有：剛好等於自己那一份，callId 跟前綴相同的也照算', () => {
+    // 自己那一段的 callId 故意跟前綴撞：前綴的呼叫不該讓自己的被當成同一次。
+    const own = segment('p', 2, 2);
+    expect(numbers(forked([...source, INHERIT, ...own]))).toEqual({
+      steps: 1,
+      toolCalls: 2,
+      run: 2,
+      errors: { TOOL_TIMEOUT: 1 },
+      looping: false,
+      aborted: 1,
+      summaryEntries: { entries: 1, pointerOnly: 1 },
+    });
+  });
+
+  it('切點照 `seq` 比：前面有認不得的事件，位置跟 `seq` 對不上也不漏算自己的', () => {
+    const result = forked([
+      // 四顆認不得的：照陣列位置切會吃掉自己的前幾顆。
+      ...Array.from({ length: 4 }, (): Entry => ['future/thing', {}]),
+      ...source,
+      INHERIT,
+      ...segment('f', 2, 2),
+    ]);
+    expect(numbers(result)).toMatchObject({ steps: 1, toolCalls: 2, aborted: 1 });
+    // 認不得的照算整份：前綴也在這個檔裡。
+    expect(result.unknownEvents).toBe(4);
+  });
+
+  it('分叉再分叉：只算最後一次分叉之後的', () => {
+    const result = forked([
+      ...source,
+      INHERIT,
+      ...segment('mid', 3, 2),
+      INHERIT,
+      ...segment('f', 2, 3),
+    ]);
+    expect(numbers(result)).toMatchObject({
+      steps: 1,
+      toolCalls: 2,
+      run: 2,
+      errors: { TOOL_TIMEOUT: 1 },
+      aborted: 1,
+      summaryEntries: { entries: 1, pointerOnly: 1 },
+    });
+  });
+
+  it('續接（end-seed 不帶 inherited）前後照舊合在一起算', () => {
+    const result = scan([...segment('a', 2, 1), ['session/end-seed', {}], ...segment('b', 3, 2)]);
+    expect(numbers(result)).toEqual({
+      steps: 2,
+      toolCalls: 5,
+      run: 3,
+      errors: { TOOL_TIMEOUT: 2 },
+      looping: false,
+      aborted: 2,
+      summaryEntries: { entries: 2, pointerOnly: 2 },
+    });
+  });
+});
+
 /** 在 `directory` 裡寫一份會話，照 JSONL 後端的寫法。 */
 async function writeSession(
   root: string,

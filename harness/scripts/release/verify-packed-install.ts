@@ -6,7 +6,8 @@
  * 解開之後**不再跑任何 install**，所以整個流程沒有一步會連 registry——缺的東西只會在下面幾件事裡現形：
  *
  * 1. `.sha256` 與 tarball 對得上（等同 `sha256sum -c`）；
- * 2. 解開的樹過靜態檢查（`payload.ts` 的三道：拒收 `src/`／`.map`、出貨清單每列解析得到、相依圖完整）；SBOM 與實際裝了的
+ * 2. 解開的樹過靜態檢查（`payload.ts` 的三道：拒收 `src/`／`.map`、出貨清單每列解析得到、相依圖完整）；閉包裡每一顆外部套件的版本
+ *    都在 repo 的 `pnpm-lock.yaml` 裡、`@langchain/core` 一定在閉包裡（`sbom.ts` 的 `lockfileVersionProblems`，#3983）；SBOM 與實際裝了的
  *    閉包雙向相同（`sbom.ts` 的 `sbomProblems`，#1545 驗收 6），SBOM 列的每一顆授權都是寬鬆授權或審過的例外（`installedLicenseProblems`），Release 要附的那份 SBOM 與產物裡的位元組相同、對得上自己的 `.sha256`；
  * 3. `lib/serve.js --version` 等於產物版本，stderr 是空的；
  * 4. Linux 上打包裡的 spawner `--flock` 真的鎖得住（home 鎖與會話租約都靠它，#1503：第二個搶不到、持有者 SIGKILL 之後拿得到；產品的 `lockFileExclusive` 真的走到它，由步驟 6 的第二台 serve 驗）；內附的 ripgrep 在 `PATH` 上沒有 rg
@@ -15,14 +16,13 @@
  *    經它起得了主機上的 git（#1946，`spawner-probe.ts`）；
  * 5. 假模型跑一輪 `lib/cli.js`：會話 header 的 `build.commit` 等於戳記——已安裝的樹沒有 git，戳記是唯一的來源（PM 補驗收）；
  *    戳記本身也查：`commit` 是非空字串、`dirty` 是 `false`（本機驗沒 commit 的改動加 `--allow-dirty`，CI 不加）；
- * 6. 起一次 `lib/serve.js --port 0`：印出網址、啟動日誌講的 grep 用的 ripgrep 在**安裝樹裡**（不是宿主 `PATH` 上的）、
+ * 6. 起一次 `lib/serve.js --port 0 --process-model single`：印出網址、啟動日誌講的 grep 用的 ripgrep 在**安裝樹裡**（不是宿主 `PATH` 上的）、
  *    首頁 200 且是網頁 index、Linux 上第二台 serve 被 home 鎖拒絕、安裝樹裡沒有 pnpm／tsx 行程、`SIGTERM` 後 exit 0；
- * 7. **給了 `--supervisor` 才跑**（[#2657](https://github.com/DemianLi/nexus-agent/issues/2657)）：同一個 `lib/serve.js` 以 `per-thread` 起，
- *    監督行程用 `--supervisor` 指的那一支（旁邊要有 `nexus-host` 與 `nexus-composition`，產物不帶這幾支）。**開、關各跑一輪，home 各自一份**：
- *    開著那輪 process-model 那一列開 `composition`，旁邊沒有 `nexus-composition` 就報，且要它跑著；
- *    關著那輪（出貨的樣子）不要求旁邊有它，並檢查它沒在跑。兩輪其餘檢查相同：跟步驟 6 同一套（第二台 serve 被 home 鎖拒絕那一條不查），
- *    另外要等到監督行程底下有安裝樹裡的 `lib/front-process.js` 與 `lib/conversation-process.js` 各自跑著（監督行程預熱的那一條，不必開 thread）。
- *    發版的 workflow 不給這個旗標，只有 CI 的 packed-install 給。
+ * 7. **只在 Linux**（[#2657](https://github.com/DemianLi/nexus-agent/issues/2657)、[#3956](https://github.com/DemianLi/nexus-agent/issues/3956)）：同一個 `lib/serve.js` 帶 `--process-model per-thread` 起，
+ *    監督行程、宿主與組合行程用產物自己的那幾支（啟動器從安裝樹往上找 `native/`，不寫 `supervisorBinary`）。**開、關 `composition` 各跑一輪，home 各自一份**：
+ *    開著那輪組合行程要跑著；關著那輪它要沒在跑。兩輪其餘檢查相同：跟步驟 6 同一套（第二台 serve 被 home 鎖拒絕那一條不查），
+ *    另外要看到 serve 這個行程已經換成產物裡的監督行程，底下有 `native/nexus-host`，以及 `lib/front-process.js` 與 `lib/conversation-process.js`
+ *    各自跑著（監督行程預熱的那一條，不必開 thread）。
  *
  * 子行程環境清掉 `NODE_OPTIONS`、`NODE_PATH`、`TSX_TSCONFIG_PATH`，`NEXUS_AGENT_HOME`／`HOME` 指進暫存目錄，`cwd` 在 repo 外。
  * 不論成敗，暫存目錄一律收掉。放 `/var/tmp`（不放 `os.tmpdir()`：那裡有暫存目錄規則會干擾，見 smoke-built-bin）。
@@ -30,12 +30,12 @@
  * 步驟 3 到 7 的判斷都是輸入子行程結果、輸出 problems 的純函式（`versionProblems` 等），單元測試在
  * `harness/apps/harness/src/verify-packed-install.test.ts` 與 `release-scripts.test.ts`（#1666）。serve 以自己的行程群組起，逾時 `SIGKILL` 送整個群組。
  *
- * 用法：`pnpm run release:verify-packed-install <tarball> [--expect-commit <sha>] [--allow-dirty] [--supervisor <nexus-supervisor>]`。
+ * 用法：`pnpm run release:verify-packed-install <tarball> [--expect-commit <sha>] [--allow-dirty]`。
  *
  * @module
  */
 
-import { type ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -56,9 +56,17 @@ import {
 } from '../../packages/nexus-core/src/session-filename.js';
 import {
   COMPOSITION_BINARY_NAME,
+  HOST_BINARY_NAME,
   PER_THREAD_ENTRIES,
+  SUPERVISOR_PATH,
 } from '../../apps/harness/src/process-launcher.js';
 import { serverLogBody } from '../../apps/harness/src/server-log-line.js';
+import {
+  servePid,
+  signalServe,
+  spawnServe,
+  stopServe,
+} from '../../apps/harness/src/spawn-serve.js';
 import { fileSha256 } from './pack.js';
 import {
   SBOM_FILE,
@@ -66,13 +74,24 @@ import {
   collectPayloadViolations,
   walkInstalledGraph,
 } from './payload.js';
-import { installedLicenseProblems, sbomProblems } from './sbom.js';
+import { ROOT } from '../workspace-packages.js';
+import {
+  installedLicenseProblems,
+  listInstalledPackages,
+  lockfileVersionProblems,
+  sbomProblems,
+} from './sbom.js';
 import { SPAWNER_PATH } from './spawner.js';
 import {
   probeInstalledSpawner,
   spawnerProbeProblems,
   spawnerProbeSummary,
 } from './spawner-probe.js';
+
+/**
+ * 版本一致性點名要驗的套件（#3983）：pnpm 10 的 hoisted deploy 不讀 lockfile 時，漂版的就是它（`pack.ts` 檔頭）。
+ */
+const LOCKFILE_PINNED = ['@langchain/core'] as const;
 
 /**
  * CLI 那一輪 root 會話的世代檔：`<run 目錄>/<sessionDirectoryName('cli')>/` 裡數字最大的 `session.v<N>.jsonl`，header 在第一行
@@ -218,6 +237,32 @@ export function secondServeProblems(run: CommandOutcome): string[] {
     ];
   }
   return [];
+}
+
+/**
+ * 步驟 6b：第一台還在服務時起第二台，要被 home 鎖擋下。經看守程式起：鎖沒擋住、這支又被 `SIGKILL` 時第二台也收得掉。
+ *
+ * @param timeoutMs - 第二台沒被擋下（照常起來）時，等多久收掉它。
+ */
+export async function secondServe(
+  root: string,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  timeoutMs = 60_000,
+): Promise<string[]> {
+  const child = spawnServe(
+    [join(root, 'lib/serve.js'), '--port', '0', '--process-model', 'single'],
+    { cwd, env },
+  );
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString('utf8')));
+  child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
+  const closed = new Promise<number | null>((resolve) => child.once('close', resolve));
+  const timer = setTimeout(() => void stopServe(child), timeoutMs);
+  const status = await closed;
+  clearTimeout(timer);
+  return secondServeProblems({ status, stdout, stderr });
 }
 
 /** 步驟 4b：內附的 ripgrep 在乾淨環境（`PATH` 上沒有 rg）裡跑得起來，印出自己的版本。 */
@@ -434,10 +479,10 @@ export function shutdownProblems(code: number | null, output: string): string[] 
 }
 
 /** 整個行程群組送訊號：serve 自己起的子行程跟著走，不留孤兒。群組已經不在（`ESRCH`）不算錯。 */
-export function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
-  if (child.pid === undefined) return;
+export function signalGroup(pid: number | undefined, signal: NodeJS.Signals): void {
+  if (pid === undefined) return;
   try {
-    process.kill(-child.pid, signal);
+    process.kill(-pid, signal);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
   }
@@ -470,13 +515,12 @@ export function strayProcesses(dir: string): { lines: string[]; problem?: string
  * @param tarball - tarball 路徑，旁邊要有 `.sha256`。
  * @param options - `expectCommit`：打包的 commit（CI 給 `GITHUB_SHA`）。給了，header 的 `build.commit` 就要等於它，
  *   而不只是等於產物自己的戳記——戳記被拿掉時兩邊同時不見，只比戳記會漏。`allowDirty`：戳記的 `dirty` 是 `true` 也放行，
- *   只給本機驗沒 commit 的改動用，CI 不給。`supervisor`：`nexus-supervisor` 的路徑（旁邊要有 `nexus-host`），給了才跑步驟 7，
- *   只在 Linux 給得了。
+ *   只給本機驗沒 commit 的改動用，CI 不給。
  * @returns 失敗訊息；空陣列代表通過。
  */
 export async function verifyPackedInstall(
   tarball: string,
-  options: { expectCommit?: string; allowDirty?: boolean; supervisor?: string } = {},
+  options: { expectCommit?: string; allowDirty?: boolean } = {},
 ): Promise<string[]> {
   const problems: string[] = [];
   problems.push(...checksumProblems(tarball));
@@ -518,6 +562,13 @@ export async function verifyPackedInstall(
     const graph = walkInstalledGraph(root);
     problems.push(...graph.missing.map((chain) => `相依圖缺：${chain}`));
     problems.push(...sbomProblems(root));
+    problems.push(
+      ...lockfileVersionProblems(
+        listInstalledPackages(root),
+        readFileSync(join(ROOT, 'pnpm-lock.yaml'), 'utf8'),
+        LOCKFILE_PINNED,
+      ),
+    );
     problems.push(...installedLicenseProblems(root));
     problems.push(...attachedSbomProblems(tarball, root));
 
@@ -636,19 +687,22 @@ export async function verifyPackedInstall(
 
     // 6. serve
     // spawner 只在 Linux 出貨，其他平台拿不到 home 鎖，第二台擋不下來。
-    const whileServing = (): string[] =>
-      process.platform === 'linux'
-        ? secondServeProblems(runNode([join(root, 'lib/serve.js'), '--port', '0']))
-        : [];
-    problems.push(...(await smokeInstalledServe(root, work, env, scratch, {}, whileServing)));
+    const whileServing = async (): Promise<string[]> =>
+      process.platform === 'linux' ? secondServe(root, work, env) : [];
+    problems.push(
+      ...(await smokeInstalledServe(root, work, env, scratch, {}, whileServing, [
+        '--process-model',
+        'single',
+      ])),
+    );
 
     // 7. per-thread
-    if (options.supervisor !== undefined) {
+    if (process.platform === 'linux') {
       for (const composition of [true, false]) {
         problems.push(
-          ...(
-            await smokeInstalledPerThread(root, work, scratch, options.supervisor, composition)
-          ).map((problem) => `per-thread（composition ${composition ? '開' : '關'}）：${problem}`),
+          ...(await smokeInstalledPerThread(root, work, scratch, composition)).map(
+            (problem) => `per-thread（composition ${composition ? '開' : '關'}）：${problem}`,
+          ),
         );
       }
     }
@@ -669,7 +723,7 @@ export interface ServeSmokeTimeouts {
 /**
  * 起 `lib/serve.js --port 0`，等網址、打首頁、跑 `whileServing`、查行程、送 SIGTERM。
  *
- * serve 以 `detached: true` 起成自己的行程群組：逾時要 `SIGKILL` 時送給整個群組（`process.kill(-pid)`），
+ * serve 經看守程式（`spawn-serve.ts`）起，自成一個行程群組：逾時要 `SIGKILL` 時送給整個群組（`process.kill(-pid)`），
  * serve 自己起的子行程（MCP server、git）不會變孤兒。一般的 `SIGTERM` 只送 serve 本身，
  * 因為要驗的是它自己的收尾。
  *
@@ -689,12 +743,12 @@ export async function smokeInstalledServe(
   args: readonly string[] = [],
 ): Promise<string[]> {
   const problems: string[] = [];
-  const child = spawn(process.execPath, [join(root, 'lib/serve.js'), '--port', '0', ...args], {
+  // `child` 是看守程式（verify 被 `SIGKILL` 時由它收 serve），結束碼與輸出是 serve 的；訊號送給 serve 自己的 pid。
+  const child = spawnServe([join(root, 'lib/serve.js'), '--port', '0', ...args], {
     cwd: work,
     env,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    detached: true,
   });
+  const served = servePid(child);
   let output = '';
   child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
   child.stderr.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
@@ -702,12 +756,13 @@ export async function smokeInstalledServe(
     child.once('exit', (code) => resolve(code));
     child.once('error', () => resolve(null));
   });
-  // serve 在自己的行程群組（上面 `detached`），終端機的 Ctrl-C 與 CI 取消送給 verify 的訊號到不了它。
+  const pid = await served.catch(() => undefined);
+  // serve 在自己的行程群組（看守程式起的），終端機的 Ctrl-C 與 CI 取消送給 verify 的訊號到不了它。
   // 沒有這一段的話 verify 照預設動作直接結束，`finally` 不會跑，serve 與它的子行程就留成孤兒。
   let interrupted: NodeJS.Signals | undefined;
   const onSignal = (signal: NodeJS.Signals): void => {
     interrupted ??= signal;
-    signalGroup(child, 'SIGKILL');
+    signalGroup(pid, 'SIGKILL');
   };
   const onInt = (): void => onSignal('SIGINT');
   const onTerm = (): void => onSignal('SIGTERM');
@@ -744,7 +799,7 @@ export async function smokeInstalledServe(
       } catch (error) {
         problems.push(`打首頁失敗：${(error as Error).message}`);
       }
-      problems.push(...(await whileServing(child.pid!)));
+      problems.push(...(await whileServing(pid!)));
     }
     const stray = strayProcesses(scratch);
     if (stray.problem !== undefined) problems.push(stray.problem);
@@ -754,10 +809,12 @@ export async function smokeInstalledServe(
     problems.push(`serve 驗證中途拋錯：${(error as Error).message}`);
   } finally {
     // 不論上面怎麼結束（含拋錯），serve 子行程一定要收掉並等到結束，不留孤兒。
-    if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
-    const killer = setTimeout(() => signalGroup(child, 'SIGKILL'), timeouts.terminateMs ?? 30_000);
+    if (child.exitCode === null && child.signalCode === null) signalServe(pid, 'SIGTERM');
+    const killer = setTimeout(() => signalGroup(pid, 'SIGKILL'), timeouts.terminateMs ?? 30_000);
     const code = await exited;
     clearTimeout(killer);
+    // 看守程式自己是被訊號殺掉的：它來不及收，serve 那一組還在。
+    if (child.signalCode !== null) signalGroup(pid, 'SIGKILL');
     problems.push(...shutdownProblems(code, output));
     process.off('SIGINT', onInt);
     process.off('SIGTERM', onTerm);
@@ -771,44 +828,45 @@ export async function smokeInstalledServe(
 }
 
 /**
- * 步驟 7：監督行程底下要有安裝樹裡的前台與對話行程各一支以上。
+ * 步驟 7：監督行程底下要有安裝樹裡的宿主、前台與對話行程各一支以上，組合行程開著才有、關著就沒有。
  *
  * @param commandLines - 監督行程每個子行程的命令列（引數以空白相接）。
- * @param lib - 安裝樹的 `lib/`，取真實路徑（子行程的入口是 `sibling()` 從真實路徑算出來的）。
+ * @param root - 安裝樹根，取真實路徑（啟動器從模組的真實路徑往上找執行檔）。
+ * @param compositionOn - 這一輪 `composition` 開著嗎。
  */
 export function perThreadChildrenProblems(
   commandLines: readonly string[],
-  lib: string,
-  composition?: { readonly path: string; readonly expectRunning: boolean },
+  root: string,
+  compositionOn: boolean,
 ): string[] {
   const problems: string[] = [];
-  if (composition !== undefined) {
-    const running = commandLines.some((line) => line.split(' ')[0] === composition.path);
-    if (composition.expectRunning && !running) {
-      problems.push(
-        `監督行程底下沒有跑著 ${composition.path}：${JSON.stringify(commandLines.slice(0, 4))}`,
-      );
-    } else if (!composition.expectRunning && running) {
-      problems.push(
-        `開關關著，監督行程底下卻跑著 ${composition.path}：${JSON.stringify(commandLines.slice(0, 4))}`,
-      );
-    }
+  const shown = (): string => JSON.stringify(commandLines.slice(0, 4));
+  const native = join(root, dirname(SUPERVISOR_PATH));
+  const composition = join(native, COMPOSITION_BINARY_NAME);
+  const running = (path: string): boolean =>
+    commandLines.some((line) => line.split(' ')[0] === path);
+  if (compositionOn && !running(composition)) {
+    problems.push(`監督行程底下沒有跑著 ${composition}：${shown()}`);
+  } else if (!compositionOn && running(composition)) {
+    problems.push(`開關關著，監督行程底下卻跑著 ${composition}：${shown()}`);
   }
+  const host = join(native, HOST_BINARY_NAME);
+  if (!running(host)) problems.push(`監督行程底下沒有跑著 ${host}：${shown()}`);
   for (const entry of Object.values(PER_THREAD_ENTRIES)) {
-    const path = join(lib, `${entry}.js`);
+    const path = join(root, 'lib', `${entry}.js`);
     if (!commandLines.some((line) => line.split(' ').includes(path))) {
-      problems.push(`監督行程底下沒有跑著 ${path}：${JSON.stringify(commandLines.slice(0, 4))}`);
+      problems.push(`監督行程底下沒有跑著 ${path}：${shown()}`);
     }
   }
   return problems;
 }
 
-/** 步驟 7：`nexus-composition` 要在 `supervisor` 旁邊（啟動器在那裡找它）；打包少了這一支就報。 */
-export function compositionBinaryProblems(supervisor: string): string[] {
-  const composition = join(dirname(supervisor), COMPOSITION_BINARY_NAME);
-  return existsSync(composition)
+/** 步驟 7：serve 要已經 `execve` 成安裝樹裡的監督行程（`commandLine` 是它的命令列）。 */
+export function supervisorProblems(commandLine: string, root: string): string[] {
+  const supervisor = join(root, SUPERVISOR_PATH);
+  return commandLine.split(' ')[0] === supervisor
     ? []
-    : [`${composition} 不在：打包少了 ${COMPOSITION_BINARY_NAME}（監督行程旁邊要有）`];
+    : [`serve 沒有換成 ${supervisor}：${JSON.stringify(commandLine.slice(0, 200))}`];
 }
 
 /** `pid` 的每個子行程的命令列（`/proc`，只在 Linux）。 */
@@ -828,54 +886,51 @@ function childCommandLines(pid: number): string[] {
   return lines;
 }
 
-/**
- * 步驟 7：以 `per-thread` 起已安裝的 `lib/serve.js`，home 另開一份（不跟步驟 6 共用）。
- *
- * @param supervisor - `nexus-supervisor` 的路徑；啟動器在它旁邊找 `nexus-host` 與 `nexus-composition`。
- */
+function commandLine(pid: number): string {
+  try {
+    return readFileSync(`/proc/${String(pid)}/cmdline`, 'utf8')
+      .split('\0')
+      .join(' ')
+      .trim();
+  } catch {
+    return '';
+  }
+}
+
 async function smokeInstalledPerThread(
   root: string,
   work: string,
   scratch: string,
-  supervisor: string,
   compositionOn: boolean,
 ): Promise<string[]> {
-  if (process.platform !== 'linux')
-    return ['--supervisor 只在 Linux 上給得了（per-thread 只在 Linux 起得來）'];
-  const composition = {
-    path: join(dirname(supervisor), COMPOSITION_BINARY_NAME),
-    expectRunning: compositionOn,
-  };
-  if (compositionOn) {
-    const missing = compositionBinaryProblems(supervisor);
-    if (missing.length > 0) return missing;
-  }
   // 名字要短：監督行程的 socket 路徑連 home 放進 108 bytes，CI 的暫存目錄已經很長。
   const home = join(scratch, compositionOn ? 'home-pt-on' : 'home-pt-off');
   mkdirSync(home, { recursive: true });
   const patch = join(
     scratch,
-    compositionOn ? 'per-thread-on.patch.yml' : 'per-thread-off.patch.yml',
+    compositionOn ? 'composition-on.patch.yml' : 'composition-off.patch.yml',
   );
   writeFileSync(
     patch,
-    `- id: process-model\n  config:\n    mode: per-thread\n    supervisorBinary: ${JSON.stringify(supervisor)}\n${compositionOn ? '    composition: true\n' : ''}`,
+    `- id: process-model\n  config:\n    composition: ${compositionOn ? 'true' : 'false'}\n`,
   );
-  const lib = join(realpathSync(root), 'lib');
+  const args = ['--process-model', 'per-thread', '--patch', patch];
+  const installed = realpathSync(root);
+  const check = (pid: number): string[] => [
+    ...supervisorProblems(commandLine(pid), installed),
+    ...perThreadChildrenProblems(childCommandLines(pid), installed, compositionOn),
+  ];
   const whileServing = async (pid: number): Promise<string[]> => {
     // 預熱的對話行程是監督行程在前台起來之後才背景補的：等一下，不是一看沒有就算壞。
     const deadline = Date.now() + 30_000;
-    let problems = perThreadChildrenProblems(childCommandLines(pid), lib, composition);
+    let problems = check(pid);
     while (problems.length > 0 && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 200));
-      problems = perThreadChildrenProblems(childCommandLines(pid), lib, composition);
+      problems = check(pid);
     }
     return problems;
   };
-  return smokeInstalledServe(root, work, cleanEnv(home), scratch, {}, whileServing, [
-    '--patch',
-    patch,
-  ]);
+  return smokeInstalledServe(root, work, cleanEnv(home), scratch, {}, whileServing, args);
 }
 
 if (import.meta.main) {
@@ -884,13 +939,12 @@ if (import.meta.main) {
     options: {
       'expect-commit': { type: 'string' },
       'allow-dirty': { type: 'boolean', default: false },
-      supervisor: { type: 'string' },
     },
   });
   const [tarball] = positionals;
   if (tarball === undefined) {
     console.error(
-      '用法：pnpm run release:verify-packed-install <tarball> [--expect-commit <sha>] [--allow-dirty] [--supervisor <nexus-supervisor>]',
+      '用法：pnpm run release:verify-packed-install <tarball> [--expect-commit <sha>] [--allow-dirty]',
     );
     process.exit(2);
   }
@@ -898,14 +952,13 @@ if (import.meta.main) {
   const problems = await verifyPackedInstall(tarball, {
     ...(expectCommit === undefined ? {} : { expectCommit }),
     ...(values['allow-dirty'] ? { allowDirty: true } : {}),
-    ...(values.supervisor === undefined ? {} : { supervisor: values.supervisor }),
   });
   if (problems.length > 0) {
     for (const problem of problems) console.error(`verify-packed-install：${problem}`);
     process.exitCode = 1;
   } else {
     console.log(
-      `verify-packed-install：${basename(tarball)} 解開即用——sha256 對上、靜態檢查過、SBOM 與閉包相同、授權、--version、spawner 的鎖、sharp 與內附 ripgrep、header 戳記、serve 起得來、SIGTERM exit 0${values.supervisor === undefined ? '' : '；per-thread 開、關 composition 兩輪的前台與對話行程照產物起得來'}。`,
+      `verify-packed-install：${basename(tarball)} 解開即用——sha256 對上、靜態檢查過、SBOM 與閉包相同、授權、--version、spawner 的鎖、sharp 與內附 ripgrep、header 戳記、serve 起得來、SIGTERM exit 0${process.platform === 'linux' ? '；per-thread 開、關 composition 兩輪照產物起得來' : ''}。`,
     );
   }
 }

@@ -240,7 +240,12 @@ describe('檔案收據', () => {
       const again = await client.runStart(THREAD, '一', { attachments, requestId: 'req-1' });
       expect(again).toMatchObject({
         type: 'success',
-        result: { run_id: (first as { result: { run_id: string } }).result.run_id },
+        result: {
+          ok: true,
+          value: {
+            run_id: (first as { result: { value: { run_id: string } } }).result.value.run_id,
+          },
+        },
       });
       expect(events().length).toBe(before);
       // 沒帶編號的重送照舊撞上收據用過。
@@ -264,8 +269,8 @@ describe('檔案收據', () => {
       ]);
       expect(a).toMatchObject({ type: 'success' });
       expect(b).toMatchObject({ type: 'success' });
-      expect((b as { result: { run_id: string } }).result.run_id).toBe(
-        (a as { result: { run_id: string } }).result.run_id,
+      expect((b as { result: { value: { run_id: string } } }).result.value.run_id).toBe(
+        (a as { result: { value: { run_id: string } } }).result.value.run_id,
       );
       await untilTurnsEnd(events, 1);
       await new Promise((resolve) => setTimeout(resolve, 50));

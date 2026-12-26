@@ -199,7 +199,7 @@ export function fakeDownlink() {
   function update(
     threadId: string,
     params: { readonly item_id: string; readonly action: QueueUpdateAction | QueueSteerAction },
-  ): UplinkResult {
+  ): UplinkResult<'queue.update'> {
     const queue = queues.get(threadId) ?? [];
     if (!queue.some((item) => item.id === params.item_id)) {
       return { type: 'error', id: 4, error: QUEUE_ITEM_NOT_FOUND, message: '這一件已經不在隊裡' };
@@ -221,7 +221,7 @@ export function fakeDownlink() {
       queues.set(threadId, rest);
       steers.set(threadId, nextStep);
       push(threadId, [inboxFrame({ items: rest, nextStep })]);
-      return { type: 'success', id: 4, result: { accepted: true } };
+      return { type: 'success', id: 4, result: { ok: true, value: { accepted: true } } };
     }
     const next =
       action.kind === 'remove'
@@ -229,7 +229,7 @@ export function fakeDownlink() {
         : queue.map((item) => (item.id === params.item_id ? { ...item, text: action.text } : item));
     queues.set(threadId, next);
     push(threadId, [inboxFrame({ items: next, nextStep: steers.get(threadId) ?? [] })]);
-    return { type: 'success', id: 4, result: { accepted: true } };
+    return { type: 'success', id: 4, result: { ok: true, value: { accepted: true } } };
   }
 
   return {

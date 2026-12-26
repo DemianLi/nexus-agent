@@ -23,16 +23,17 @@ export function reasoningRunning(entry: AiEntry): boolean {
 }
 
 /**
- * 「思考了 N 秒」的 N（[#3020](https://github.com/DemianLi/nexus-agent/issues/3020)）；算不出思考花多久就是 `undefined`。
+ * 「思考了 X」的 X，毫秒（[#3020](https://github.com/DemianLi/nexus-agent/issues/3020)；寫成字走 `shared/lib/duration.ts`，#3926）；
+ * 算不出思考花多久就是 `undefined`。
  *
  * 線上沒有「推理講完」的時刻，只有整則回覆的起訖（`AiEntry.startedAt`／`settledAt`）。所以只有**只想沒說話**的那一步算得出來；
  * 有正文的回覆，起訖包含寫答案的時間，不給。重播的起點是模型呼叫開始、即時是第一個字（見 `AiEntry.startedAt`），
  * 同一則重新整理後秒數可能變大。起訖相同（沒記呼叫起點的舊日誌）也不給。
  */
-export function reasoningSeconds(entry: AiEntry): number | undefined {
+export function reasoningMs(entry: AiEntry): number | undefined {
   const { startedAt, settledAt } = entry;
   if (entry.streaming || entry.text.trim() !== '') return undefined;
   if (startedAt === undefined || settledAt === undefined || settledAt <= startedAt)
     return undefined;
-  return Math.max(1, Math.round((settledAt - startedAt) / 1000));
+  return settledAt - startedAt;
 }

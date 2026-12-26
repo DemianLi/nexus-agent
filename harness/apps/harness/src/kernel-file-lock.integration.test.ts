@@ -9,7 +9,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { exitWithParentArgv } from './exit-with-parent.fixture.js';
 import { lockFileExclusive, spawnerFlock } from './kernel-file-lock.js';
+import { lockWithFdCopy } from './test-flock.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();
@@ -36,11 +38,28 @@ describe.skipIf(BINARY === undefined)('真的 spawner', () => {
     await again.held.close();
   });
 
+  it('別的行程握著鎖 fd 的副本：release 之後仍拿得到', async () => {
+    const path = join(dir, 'x.lock');
+    const copy = lockWithFdCopy(lock);
+    try {
+      const first = await lockFileExclusive(path, copy.lock);
+      if (!('held' in first)) throw new Error('沒拿到鎖');
+      await first.release();
+      const again = await lockFileExclusive(path, lock);
+      expect(copy.children.map((child) => child.exitCode)).toEqual([null]);
+      if (!('held' in again)) throw new Error('放了還拿不到');
+      await again.release();
+    } finally {
+      await copy.stop();
+    }
+  });
+
   it('別的行程握著：搶不到；它被 SIGKILL 之後拿得到', async () => {
     const path = join(dir, 'x.lock');
     const holder = spawn(
       process.execPath,
       [
+        ...exitWithParentArgv(),
         '--import',
         'tsx',
         fileURLToPath(new URL('./kernel-file-lock-holder.fixture.ts', import.meta.url)),

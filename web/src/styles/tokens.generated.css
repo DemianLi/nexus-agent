@@ -1,4 +1,4 @@
-/* 由 tokengen/generate.mjs 產生，不要手改。只放要覆寫 solid-glass 的 token，亮暗成對。 */
+/* 由 tokengen/generate.mjs 產生，不要手改。放要覆寫 solid-glass 的 token 與 nexus 另加、要解值的 token，亮暗成對。 */
 
 :root {
   --brand: oklch(0.467 0.098 165);
@@ -12,6 +12,7 @@
   --border: oklch(0.294 0.02 265 / 13%);
   --ring: oklch(0.16 0 0);
   --sidebar-ring: oklch(0.16 0 0);
+  --scrollbar-thumb: oklch(0.569 0.02 265);
 }
 
 .dark {
@@ -26,6 +27,7 @@
   --border: oklch(1 0 0 / 11%);
   --ring: oklch(0.985 0 0);
   --sidebar-ring: oklch(0.985 0 0);
+  --scrollbar-thumb: oklch(0.564 0 0);
 }
 
 /* reduced-transparency：上面覆寫了的照樣重寫（不然無條件的值會蓋掉不透明值），亮暗鑑別度不夠的照 1b 解過。 */

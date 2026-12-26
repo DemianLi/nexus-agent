@@ -30,11 +30,13 @@ export class WireRejectedError extends Error {
    *   因為新 server 可能送這一版 client 還不認得的碼。
    * @param serverMessage - server 的 `message` 欄位原文；server 沒給就是一句固定的說明。
    * @param message - 這個 `Error` 自己的訊息（含前綴與 body 原文）。
+   * @param deathCause - `thread_process_down` 的 `cause` 原文；別的碼、或 server 沒給是 `undefined`。型別是 `string`，理由同 `code`。
    */
   constructor(
     readonly code: string,
     readonly serverMessage: string,
     message: string,
+    readonly deathCause?: string,
   ) {
     super(message);
     this.name = 'WireRejectedError';

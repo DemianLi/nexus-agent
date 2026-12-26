@@ -1,7 +1,7 @@
 /**
  * 行程被強制結束時，還在跑的 rg 跟著被收掉（登記表是 `trackHostExitChild`）。
  *
- * **另起一個子行程當「serve」**：它用 {@link ContainedFilesystemBackend.grep} 起一支假 rg（忽略 SIGTERM、一直掛著），
+ * **另起一個子行程當「serve」**：它用 {@link ContainedFilesystemBackend.grep} 起一支假 rg（忽略 SIGTERM、掛到 vitest worker 結束），
  * 等假 rg 起來就 `process.exit(0)`——強制結束的三條路最後都走這一步。父測試等它結束，看假 rg 還在不在。
  * 做法照 `harness/packages/nexus-plugin-workspace-changes/src/git-host-exit.test.ts`。
  *
@@ -18,14 +18,19 @@ import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { useTempDirs } from './temp-dirs.testkit.js';
-import { isAlive, readPidFile, signalPid } from '@nexus/core/src/test-pids.fixture.js';
+import {
+  exitWhenGoneSource,
+  isAlive,
+  readPidFile,
+  signalPid,
+} from '@nexus/core/src/test-pids.fixture.js';
 
 const run = promisify(execFile);
 const BACKEND_SOURCE = fileURLToPath(new URL('./contained-backend.ts', import.meta.url));
 const TOOL_PROCESS_SOURCE = fileURLToPath(new URL('./tool-process.ts', import.meta.url));
 const PACKAGE_DIR = fileURLToPath(new URL('..', import.meta.url));
 
-/** 假 rg：把 pid 寫進檔、忽略 SIGTERM、一直掛著；`FAKE_RG_QUICK=1` 時寫完就以「零筆」結束。 */
+/** 假 rg：把 pid 寫進檔、忽略 SIGTERM、掛到 vitest worker 結束；`FAKE_RG_QUICK=1` 時寫完就以「零筆」結束。 */
 const FAKE_RG = `#!${process.execPath}
 // 寫暫存檔再 rename：pid 檔一出現就是完整的（直接 writeFileSync 會先建出空檔，#1712）。
 const fs = require('node:fs');
@@ -33,7 +38,7 @@ fs.writeFileSync(process.env.FAKE_RG_PID_FILE + '.tmp', String(process.pid));
 fs.renameSync(process.env.FAKE_RG_PID_FILE + '.tmp', process.env.FAKE_RG_PID_FILE);
 if (process.env.FAKE_RG_QUICK === '1') process.exit(1);
 process.on('SIGTERM', () => {});
-setInterval(() => {}, 1000);
+${exitWhenGoneSource(process.pid)}
 `;
 
 /** 當「serve」的子行程。 */

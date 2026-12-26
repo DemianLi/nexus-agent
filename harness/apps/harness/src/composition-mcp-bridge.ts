@@ -18,14 +18,17 @@
 
 import {
   HostCallError,
+  PAIR_MAX_FRAME,
   PairCallError,
   PairPeerGoneError,
+  PairProtocolError,
   PairSendError,
   type HostBridge,
   type Json,
   type PairCallOptions,
 } from '@nexus/host-bridge';
 import { MCP_HTTP_URL_PATTERN } from '@nexus/mcp-pool';
+import type { McpHostRowBuilder } from '@nexus/plugin-mcp';
 import { MCP_CREDENTIALS_SERVICE, MCP_HOST_ROW_SERVICE } from '@nexus/tools';
 
 const MCP_SERVICE = 'mcp/client';
@@ -79,6 +82,13 @@ function hostErrorOf(error: unknown): unknown {
     return new HostCallError(error.code, error.message);
   }
   return error;
+}
+
+function unsentForItsContent(error: unknown): boolean {
+  return (
+    (error instanceof PairSendError && error.reason === 'too_large') ||
+    error instanceof PairProtocolError
+  );
 }
 
 function openedOf(value: Json): { readonly binding: number; readonly ready: Json } {
@@ -175,16 +185,29 @@ export function createCompositionMcpLink(): CompositionMcpLink {
     }
     options.onId?.((nextId += 1));
     const client = await connected;
-    const { signal, onChunk } = options;
-    try {
-      return await client.call(
+    const { signal, onChunk, callId } = options;
+    const send = (extra: { readonly callId?: string }) =>
+      client.call(
         MCP_CALL_METHOD,
-        { binding, method: fields.method as Json, params: fields.params as Json },
+        {
+          binding,
+          method: fields.method as Json,
+          params: fields.params as Json,
+          ...extra,
+        },
         {
           ...(signal !== undefined && { signal }),
           ...(onChunk !== undefined && { onChunk: (piece: string) => onChunk(piece) }),
         },
       );
+    try {
+      if (typeof callId !== 'string' || callId.length > PAIR_MAX_FRAME) return await send({});
+      try {
+        return await send({ callId });
+      } catch (error: unknown) {
+        if (!unsentForItsContent(error)) throw error;
+        return await send({});
+      }
     } catch (error: unknown) {
       throw hostErrorOf(error);
     }
@@ -209,14 +232,14 @@ export function createCompositionMcpLink(): CompositionMcpLink {
 
 const CREDENTIAL_HELD_BY_HOST = 'credential-held-by-the-host';
 
-/**
- * @returns 組合模式下 mcp 那一列經 `consumes` 取的介面：宿主列只交 `serverName`、憑證每個引用回占位值；連線池、兩個包裝與別的名字是
- *   `undefined`。跟 thread 物件無關。
- */
+const COMPOSITION_HOST_ROW: McpHostRowBuilder = Object.assign(
+  (config: { readonly serverName: string }) => ({ serverName: config.serverName }),
+  { sandboxedByHost: true as const },
+);
+
+/** @returns 組合模式下 mcp 那一列取的介面值：只有宿主列（標 `sandboxedByHost`）與憑證（占位值）有值，其餘名字是 `undefined`。 */
 export function compositionMcpInterface(name: string): unknown {
-  if (name === MCP_HOST_ROW_SERVICE) {
-    return (config: { readonly serverName: string }) => ({ serverName: config.serverName });
-  }
+  if (name === MCP_HOST_ROW_SERVICE) return COMPOSITION_HOST_ROW;
   if (name === MCP_CREDENTIALS_SERVICE) return { resolve: () => CREDENTIAL_HELD_BY_HOST };
   return undefined;
 }

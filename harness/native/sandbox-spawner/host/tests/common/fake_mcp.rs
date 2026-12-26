@@ -150,6 +150,21 @@ pub fn handler(fake: FakeMcp, log: Arc<Mutex<Vec<Request>>>) -> Handler {
     })
 }
 
+/// 包住 `inner`：`stuck` 為真時收到的 `initialize` 不回。`answer_late` 時 `stuck` 放掉後那一個請求照回；否則永遠不回，
+/// 只有放掉之後才送到的請求拿得到回應。`server/discover` 照 `inner` 回，卡的是退回舊協定之後那一步。
+pub fn stall_initialize(inner: Handler, stuck: Arc<AtomicBool>, answer_late: bool) -> Handler {
+    Arc::new(move |request: &Request| {
+        let initialize = serde_json::from_slice::<Value>(&request.body)
+            .is_ok_and(|message| message["method"] == "initialize");
+        if initialize && stuck.load(Ordering::SeqCst) {
+            while !answer_late || stuck.load(Ordering::SeqCst) {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
+        inner(request)
+    })
+}
+
 fn respond(fake: &FakeMcp, request: &Request) -> Response {
     match request.method.as_str() {
         "POST" => {}

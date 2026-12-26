@@ -72,7 +72,14 @@ import { TODOS } from './todos.js';
 import type { WireTodoItem } from './todos.js';
 import type { WirePresentedFile } from './deliverables.js';
 import { WORKSPACE_CHANGES } from './workspace-changes.js';
+import { PROCESS_DOWN_METHOD } from './protocol.js';
 import type { Event } from './protocol.js';
+import type {
+  InputRequestedData,
+  LifecycleData,
+  MessagesData,
+  ToolsData,
+} from './channel-schema.js';
 import { asReplyDigest, replyDigest } from './reply-digest.js';
 import type { ReplyDigest } from './reply-digest.js';
 
@@ -241,7 +248,7 @@ export interface AiEntry {
    * `model/start`，由 `assistant/message.modelCall` 指到，同 dsh 的 `stepStartTime`），所以重新整理之後它早於
    * {@link AiEntry.settledAt}、差的是整次呼叫的耗時（#1048；以前取落盤那一刻，兩格相等）。差距就是 TTFT，腳本模型
    * 的量測見 `wire-entry-timestamps.test.ts`。dsh 重新整理後還留得住 `firstTokenTime`，是因為它的日誌記了逐字的
-   * `stream`；我們的日誌沒有（寫入點看不到逐字片段），所以歷史拿不到首字時刻。日誌沒有 `modelCall` 的舊回覆退回
+   * `stream`；我們的日誌只另記首字時刻（`model/first-token`，給 `session-stats` 算 TTFT），這一格不讀它。日誌沒有 `modelCall` 的舊回覆退回
    * 落盤的時刻（兩格相等）。見 {@link ConversationEntry} 的「時刻」。
    */
   readonly startedAt?: number;
@@ -362,6 +369,8 @@ export interface ToolEntry {
     readonly mode: SubagentCatalogPayload['mode'];
   };
   readonly attribution: Attribution;
+  /** 子代理底下的呼叫才有：`namespace[0]`。每派一次各不相同，委派呼叫的編號可能重複。 */
+  readonly runId?: string;
   /**
    * 這次呼叫**第一次**出現在線上的時刻（`tool-started`），同 dsh 結果節點的 `callTime`。
    *
@@ -370,12 +379,20 @@ export interface ToolEntry {
    * `callTime` 就是那一顆 `tool/call` 的時刻，等核准、等回答的時間算在裡面；這裡取第一顆，意思相同。
    */
   readonly startedAt?: number;
+  /** 落定之後同一個 id 又開跑的時刻；沒重開過就沒有。 */
+  readonly reopenedAt?: number;
   /**
    * 這張卡落定的時刻：最後一顆 `tool-finished`（pump 的更正幀照這一顆換掉，同 {@link ToolEntry.text}）、`tool-error`，或
    * 一輪關掉時還沒有結果、由收尾那顆 `lifecycle` 收成失敗的時刻（同 dsh 替沒結果的卡合成的那則用收尾邊界的時刻）。
    * 被翻回執行中（續接、晚到的 `tool-started`）就拿掉。執行中與等人回答時沒有。
    */
   readonly settledAt?: number;
+  /**
+   * 停在核准點、後來被人核准的時刻（`tool-approved`，#3926），取自日誌的 `approval/decided`；即時與重新整理同一個值。
+   * 執行時間從這裡算到 {@link ToolEntry.settledAt}，扣掉人按核准前的等待。沒經過核准、被拒絕、或日誌沒記核准的沒有這一格。
+   * 續接時再到一次的 `tool-started` 不拿掉它。
+   */
+  readonly approvedAt?: number;
 }
 
 /**
@@ -622,7 +639,7 @@ export interface PendingApproval extends PendingCommon {
   readonly kind: typeof APPROVAL_PENDING_KIND;
   readonly actions: readonly {
     readonly name: string;
-    readonly args: unknown;
+    readonly args?: unknown;
     readonly description?: string;
   }[];
   /**
@@ -773,6 +790,8 @@ export interface ConversationState {
    * `subagent-status.ts`。它是「現在」的事，所以 {@link prependEntries} 不動它。
    */
   readonly subagentStatus: Readonly<Record<string, SubagentRunStatus>> | null;
+  /** 背景子代理暫停著還沒跑的句數，沒有的不在裡面。跟 `subagentStatus` 同一顆 frame 整份換掉。 */
+  readonly subagentPending: Readonly<Record<string, SubagentPending>>;
   /**
    * 這一輪正在等著重打（#520）：最後一顆 `llm-retry` frame 的整份，`null` ＝ 沒有。**一輪開始、一輪收尾、下一則 root 回覆開始、
    * `llm-retry-started` 到來都會清成 `null`**（後面幾條是保險，frame 掉了也不卡一行倒數）。不進歷史，重新整理之後是 `null`。
@@ -813,6 +832,7 @@ export function emptyConversation(): ConversationState {
     inboxNextStep: [],
     title: null,
     subagentStatus: null,
+    subagentPending: {},
     retry: null,
   };
 }
@@ -1023,6 +1043,7 @@ export function reduceConversation(state: ConversationState, event: Event): Conv
 }
 
 function reduceFrame(state: ConversationState, event: Event): ConversationState {
+  if (event.method === PROCESS_DOWN_METHOD) return state;
   const seq = event.seq;
   if (seq !== undefined && seq <= state.lastSeq) {
     // 重複或亂序——線上的 seq 是單調的，退回去的那些沒有新東西。
@@ -1030,7 +1051,7 @@ function reduceFrame(state: ConversationState, event: Event): ConversationState 
   }
   const advanced = seq === undefined ? state : { ...state, lastSeq: seq };
   const namespace = event.params.namespace;
-  const time = wireTime((event.params as { timestamp?: unknown }).timestamp);
+  const time = wireTime(event.params.timestamp);
 
   switch (event.method) {
     case 'messages':
@@ -1047,8 +1068,11 @@ function reduceFrame(state: ConversationState, event: Event): ConversationState 
       return reduceInputRequested(advanced, namespace, event.params.data);
     case 'custom':
       return reduceCustom(advanced, event.params.data, time);
-    default:
+    default: {
+      const unhandled: never = event;
+      void unhandled;
       return advanced;
+    }
   }
 }
 
@@ -1056,11 +1080,12 @@ function reduceFrame(state: ConversationState, event: Event): ConversationState 
 function clearRetryOnReply(
   state: ConversationState,
   namespace: readonly string[],
-  data: unknown,
+  data: MessagesData,
 ): ConversationState {
   if (state.retry === null || namespace.length > 1) return state;
-  const { event, role } = (data ?? {}) as { event?: unknown; role?: unknown };
-  return event === 'message-start' && role !== 'human' ? { ...state, retry: null } : state;
+  return data.event === 'message-start' && data.role !== 'human'
+    ? { ...state, retry: null }
+    : state;
 }
 
 /**
@@ -1075,8 +1100,7 @@ function wireTime(timestamp: unknown): number | undefined {
     : undefined;
 }
 
-/** 有時刻才帶那一格：沒有時刻不留一個值是 `undefined` 的鍵。 */
-function timeField<K extends 'startedAt' | 'settledAt'>(
+function timeField<K extends 'startedAt' | 'reopenedAt' | 'settledAt' | 'approvedAt'>(
   key: K,
   time: number | undefined,
 ): Partial<Record<K, number>> {
@@ -1309,6 +1333,15 @@ function reduceContextMeasure(state: ConversationState, payload: object): Conver
   return { ...state, contextPressure: { ...state.contextPressure, measure } };
 }
 
+/** 一個背景子代理暫停著還沒跑的話：`total` 是全部句數（正整數），`messageIds` 是其中帶了編號的。 */
+export interface SubagentPending {
+  readonly total: number;
+  readonly messageIds: readonly string[];
+}
+
+const isPendingCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value > 0;
+
 /**
  * `subagent/status` 的 `payload`：整份換掉。`items` 不是陣列就整顆不收；陣列裡形狀不對的單項略過（同編號以後到的為準）。
  */
@@ -1316,13 +1349,29 @@ function reduceSubagentStatus(state: ConversationState, payload: object): Conver
   const { items } = payload as { items?: unknown };
   if (!Array.isArray(items)) return state;
   const subagentStatus: Record<string, SubagentRunStatus> = {};
+  const subagentPending: Record<string, SubagentPending> = {};
   for (const item of items) {
-    const { runId, status } = (item ?? {}) as { runId?: unknown; status?: unknown };
+    const { runId, status, pending, pendingMessageIds } = (item ?? {}) as {
+      runId?: unknown;
+      status?: unknown;
+      pending?: unknown;
+      pendingMessageIds?: unknown;
+    };
     if (typeof runId !== 'string' || runId === '') continue;
     if (status !== 'running' && status !== 'idle') continue;
     subagentStatus[runId] = status;
+    if (isPendingCount(pending)) {
+      subagentPending[runId] = {
+        total: pending,
+        messageIds: Array.isArray(pendingMessageIds)
+          ? pendingMessageIds.filter((id): id is string => typeof id === 'string')
+          : [],
+      };
+    } else {
+      delete subagentPending[runId];
+    }
   }
-  return { ...state, subagentStatus };
+  return { ...state, subagentStatus, subagentPending };
 }
 
 /**
@@ -1987,40 +2036,21 @@ function replace(
   return entries.map((entry) => (entry.id === id ? update(entry) : entry));
 }
 
-interface MessageData {
-  readonly event: string;
-  /** `message-start` 的作者。**`human` 只有歷史送**：即時的人話走 `inbox` 的 `claimed`，見 {@link reduceInbox}。 */
-  readonly role?: string;
-  readonly id?: string;
-  readonly run_id?: string;
-  /** `text-delta` 帶 `text`，`reasoning-delta` 帶 `reasoning`（`@langchain/core` 的 `ContentBlockDelta`）。 */
-  readonly delta?: { readonly type?: string; readonly text?: string; readonly reasoning?: string };
-  readonly message?: string;
-  readonly digest?: unknown;
-  /** 歷史重播的人話帶的 `@` 引用（#713），即時那條走 `inbox` 的 `claimed`。 */
-  readonly references?: unknown;
-  /** 歷史重播的人話帶的附件參照（#732），即時那條走 `inbox` 的 `claimed`。 */
-  readonly attachments?: unknown;
-  /** 歷史重播的人話帶的被圖片額度省略的附件位置（#1270），即時那條走 {@link IMAGE_OFFLOAD}。 */
-  readonly omittedAttachments?: unknown;
-  /** 歷史重播的人話帶的點名（#328 第 2 項），即時那條走 `inbox` 的 `claimed`。 */
-  readonly mention?: unknown;
-}
-
 function reduceMessage(
   state: ConversationState,
   namespace: readonly string[],
-  raw: unknown,
+  data: MessagesData,
   time: number | undefined,
 ): ConversationState {
-  const data = raw as MessageData;
+  const { run_id: runId, id: messageKey }: { readonly run_id?: string; readonly id?: string } =
+    data;
   // 一則訊息的 id 就是它的 entry key，所以交錯的 subagent 訊息天然分得開。
   //
   // **key 取 `run_id` 而不是 `id`**：`message-start` 兩個都有（`id` 是
   // `run-<uuid>`、`run_id` 是 `<uuid>`，差一個前綴），而 `content-block-delta` 與
   // `message-finish` **只有 `run_id`**。取錯的話 entry 建得出來、文字卻永遠是空的
   // ——而且不會有任何錯誤。
-  const id = data.run_id ?? data.id;
+  const id = runId ?? messageKey;
   if (id === undefined) {
     return state;
   }
@@ -2094,7 +2124,8 @@ function reduceMessage(
         ),
       };
     }
-    case 'message-finish':
+    case 'message-finish': {
+      const digest = 'digest' in data ? data.digest : undefined;
       return {
         ...state,
         entries: replace(state.entries, id, (entry) =>
@@ -2103,11 +2134,12 @@ function reduceMessage(
                 ...entry,
                 streaming: false,
                 ...timeField('settledAt', time),
-                ...mismatchOf(entry, asReplyDigest(data.digest)),
+                ...mismatchOf(entry, asReplyDigest(digest)),
               }
             : entry,
         ),
       };
+    }
     case 'error':
       return {
         ...state,
@@ -2122,32 +2154,12 @@ function reduceMessage(
             : entry,
         ),
       };
-    default:
+    default: {
+      const unhandled: never = data;
+      void unhandled;
       return state;
+    }
   }
-}
-
-interface ToolData {
-  readonly event: string;
-  readonly tool_call_id: string;
-  readonly tool_name?: string;
-  readonly input?: string;
-  /**
-   * 這次呼叫的結果文字（#439）。`tool-finished` 成功與失敗都帶，`tool-error` 是錯誤那一句。
-   * 由 pump 從日誌抽，見 harness 的 `tool-result-text.ts`。
-   */
-  readonly message?: string;
-  /** `tool-finished` 專用：那則 ToolMessage 自己說它失敗了。由 pump 分類，見它的檔頭。 */
-  readonly failed?: boolean;
-  /** `tool-finished` 專用：給專屬卡的結構化結果（#617），見 {@link ToolEntry.meta}。 */
-  readonly meta?: unknown;
-  /** `tool-finished` 專用：畫圖工具畫出的圖（#3302），見 {@link ToolEntry.figure}。 */
-  readonly figure?: unknown;
-  /**
-   * 失敗的錯誤碼（#667），見 {@link ToolEntry.errorCode}。`tool-finished` 由 pump 在失敗那一支放，
-   * `tool-error` 是協定 `ToolErrorData` 本來就有的 `code`。
-   */
-  readonly code?: string;
 }
 
 /**
@@ -2218,7 +2230,10 @@ function subagentTypeOf(input: string | undefined): string | undefined {
  * 追溯不是裝飾：背景那一輪從日誌開的卡和派出去的那顆呼叫收尾誰先到，取決於 pump 怎麼排，
  * 先到的卡若永遠停在「未歸屬」，畫面就取決於一個沒人保證的順序。歷史重播的順序另有一套，但歸屬一樣只由這顆的 meta 決定，與到達順序無關。
  */
-function attributeBackground(state: ConversationState, data: ToolData): ConversationState {
+function attributeBackground(
+  state: ConversationState,
+  data: Extract<ToolsData, { event: 'tool-finished' }>,
+): ConversationState {
   const entry = state.entries.find((candidate) => candidate.id === `tool-${data.tool_call_id}`);
   if (entry?.kind !== 'tool' || !DELEGATION_TOOL_NAMES.includes(entry.name)) return state;
   if (!isBackgroundSubagentMeta(data.meta)) return state;
@@ -2237,14 +2252,24 @@ function attributeBackground(state: ConversationState, data: ToolData): Conversa
   };
 }
 
+/** 子代理底下的卡 id 帶上 namespace 首段：供應商重用 `tool_call_id` 時，不能認到 root 或別的子代理那一張。 */
+function toolEntryId(namespace: readonly string[], callId: string): string {
+  const runId = subagentRunIdOf(namespace);
+  return runId === undefined ? `tool-${callId}` : `tool-${callId}@${runId}`;
+}
+
+function subagentRunIdOf(namespace: readonly string[]): string | undefined {
+  return namespace.length > 1 ? namespace[0] : undefined;
+}
+
 function reduceTool(
   state: ConversationState,
   namespace: readonly string[],
-  raw: unknown,
+  data: ToolsData,
   time: number | undefined,
 ): ConversationState {
-  const data = raw as ToolData;
-  const id = `tool-${data.tool_call_id}`;
+  const id = toolEntryId(namespace, data.tool_call_id);
+  const runId = subagentRunIdOf(namespace);
 
   if (data.event === 'tool-started') {
     const name = data.tool_name ?? '(未指名的工具)';
@@ -2263,11 +2288,12 @@ function reduceTool(
       input: data.input ?? '',
       status: 'running',
       attribution: attribute(state, namespace),
+      ...(runId === undefined ? {} : { runId }),
       ...timeField('startedAt', time),
     };
     // **同一個 `tool_call_id` 會來第二次**：人回答了中斷之後圖從 tools 節點重跑，基座
     // 再發一顆 `tool-started`（實測）。無條件 append 的話，畫面上同一顆呼叫長出兩個條目
-    // ——而 `id` 是一樣的，所以連「哪一個是真的」都分不出來。第二次是**同一次呼叫的續行**，
+    // ——而 `id` 是一樣的，所以連「哪一個是真的」都分不出來。第二次是**同一次呼叫的續行**，或落定之後供應商重用了編號（記在 `reopenedAt`）；兩種都
     // 更新那一格；`error` 要一起清掉，不然中斷那段留下的字會跟著新狀態一起顯示。`text`、`meta` 同理。
     // 時刻：`startedAt` 留第一顆的，`settledAt` 拿掉——卡又在跑了（見 {@link ToolEntry.startedAt}）。
     if (state.entries.some((existing) => existing.id === id)) {
@@ -2277,8 +2303,10 @@ function reduceTool(
         entries: replace(state.entries, id, (existing) => {
           if (existing.kind !== 'tool') return existing;
           const { settledAt: _settled, ...rest } = existing;
+          const reopened = existing.status === 'done' || existing.status === 'failed';
           return {
             ...rest,
+            ...(reopened ? timeField('reopenedAt', time) : {}),
             status: 'running',
             error: undefined,
             errorCode: undefined,
@@ -2299,6 +2327,16 @@ function reduceTool(
       entries: replace(state.entries, id, (entry) =>
         // **`error` 不放東西**：那顆中斷的酬載是給折疊器與卡片用的，不是給人看的錯誤字。
         entry.kind === 'tool' ? { ...entry, status: 'suspended', error: undefined } : entry,
+      ),
+    };
+  }
+
+  if (data.event === 'tool-approved') {
+    // 兩個生產者都在開卡之後才發（日誌上 `tool/call` 先於 `approval/decided`）；找不到卡就沒有東西可標。
+    return {
+      ...state,
+      entries: replace(state.entries, id, (entry) =>
+        entry.kind === 'tool' ? { ...entry, ...timeField('approvedAt', time) } : entry,
       ),
     };
   }
@@ -2344,26 +2382,9 @@ function reduceTool(
     };
   }
 
+  const unhandled: never = data;
+  void unhandled;
   return state;
-}
-
-interface LifecycleData {
-  readonly event: string;
-  readonly graph_name?: string;
-  readonly error?: string;
-  /** `failed` 的錯誤碼（`turn/failed.error.code`），見 {@link ConversationState.errorCode}。 */
-  readonly code?: string;
-  /** 這一輪被中止。pump 在 root 那顆收尾的 frame 上補的，見 {@link ConversationStatus}。 */
-  readonly aborted?: boolean;
-  /** 為什麼停，跟 `aborted` 一起補（#1624），見 {@link TurnStopCause}。 */
-  readonly cause?: TurnStopCause;
-  /** 這一輪撞到了輸出上限。同 `aborted` 由 pump 補，見 {@link AiEntry.maxTokens}。 */
-  readonly maxTokens?: boolean;
-  /**
-   * 這一輪被準入閘門擋下（封存的會話，[#633](https://github.com/DemianLi/nexus-agent/issues/633)）。同 `aborted` 由 pump 補，
-   * 帶在 `completed` 上；狀態照一輪正常收尾回 `idle`，沒有錯誤，並把這一輪的人話標上 {@link HumanEntry.blocked}。
-   */
-  readonly blocked?: boolean;
 }
 
 /**
@@ -2404,6 +2425,12 @@ function markMaxTokens(
   return entries;
 }
 
+const BACKGROUND_RUN_PREFIX = 'bg-';
+
+function isBackgroundRun(runId: string | undefined): boolean {
+  return runId?.startsWith(BACKGROUND_RUN_PREFIX) === true;
+}
+
 /** 一輪收掉時還沒有結果的那次呼叫，卡上的紅字。 */
 export const UNFINISHED_TOOL_TEXT = '這一輪已經結束，這次呼叫沒有結果';
 
@@ -2424,24 +2451,15 @@ export const UNFINISHED_TOOL_CODE = 'interrupted';
  * 的那一支今天沒有生產者：圍堵記了 `tool/call` 之後，`tool/result` 只有日誌寫不進去時才會缺。
  *
  * 收掉的那幾張的 {@link ToolEntry.settledAt} 是收尾那顆 `lifecycle` 的時刻，同 dsh 合成的那則用收尾邊界的 `time`。
- *
- * 背景子代理的卡不收：它不在 root 這一輪裡。
  */
 function settleUnfinishedTools(
   entries: readonly ConversationEntry[],
   time: number | undefined,
 ): readonly ConversationEntry[] {
-  // 背景子代理的卡不屬於 root 這一輪：它照自己的輪次跑，root 收尾不代表它停了。認法是卡的歸屬指回一張帶背景 meta 的委派卡；
-  // 委派卡的 `tool-finished` 在 root 這一輪裡、早於 root 收尾，那時 {@link attributeBackground} 已把先到的卡補上歸屬。
-  const background = new Set(
-    entries.flatMap((entry) =>
-      entry.kind === 'tool' && isBackgroundSubagentMeta(entry.meta) ? [entry.callId] : [],
-    ),
-  );
   return entries.map((entry) =>
     entry.kind === 'tool' &&
     (entry.status === 'running' || entry.status === 'suspended') &&
-    !(entry.attribution.kind === 'subagent' && background.has(entry.attribution.callId))
+    !isBackgroundRun(entry.runId)
       ? {
           ...entry,
           status: 'failed',
@@ -2456,15 +2474,14 @@ function settleUnfinishedTools(
 function reduceLifecycle(
   state: ConversationState,
   namespace: readonly string[],
-  raw: unknown,
+  data: LifecycleData,
   time: number | undefined,
 ): ConversationState {
-  const data = raw as LifecycleData;
   if (namespace.length > 0 || data.graph_name !== 'root') {
     // 只有 root 那一層在講「這一輪」；子圖的起訖是它自己的事。
     return state;
   }
-  if (data.aborted === true) {
+  if ('aborted' in data && data.aborted === true) {
     // **被中止**（#276）。先於 `failed`／`completed` 判：被切斷的那一次基座發的是 `failed`，
     // 那不是失敗。停在核准點時的收回也走這裡，所以掛著的卡片一起收掉——伺服器那側已經收回了。
     // 還在吐字的那幾則標成被打斷，還沒有結果的工具卡收成失敗。原因（#1624）照帶來的記下，沒帶就不寫。
@@ -2509,13 +2526,15 @@ function reduceLifecycle(
     };
   }
   if (data.event === 'failed') {
+    const error = 'error' in data ? data.error : undefined;
+    const code = 'code' in data ? data.code : undefined;
     return {
       ...state,
       hostCalls: [],
       hostResumePending: undefined,
       status: 'failed',
-      error: data.error ?? '未指名的錯誤',
-      errorCode: data.code,
+      error: error ?? '未指名的錯誤',
+      errorCode: code,
       entries: settleUnfinishedTools(state.entries, time),
     };
   }
@@ -2530,13 +2549,15 @@ function reduceLifecycle(
       return state;
     }
     const settled = settleUnfinishedTools(state.entries, time);
+    const blocked = 'blocked' in data ? data.blocked : undefined;
+    const maxTokens = 'maxTokens' in data ? data.maxTokens : undefined;
     return {
       ...state,
       status: 'idle',
       entries:
-        data.blocked === true
+        blocked === true
           ? markBlocked(settled)
-          : data.maxTokens === true
+          : maxTokens === true
             ? markMaxTokens(settled, state.turnStart)
             : settled,
     };
@@ -2544,20 +2565,26 @@ function reduceLifecycle(
   return state;
 }
 
-interface InputRequestedData {
-  readonly interrupt_id: string;
-  readonly payload?: {
-    /** 判別式。**缺席與認不得是兩件事**，見 {@link reduceInputRequested}。 */
-    readonly kind?: string;
-    readonly actionRequests?: readonly { name: string; args: unknown; description?: string }[];
-    readonly reviewConfigs?: readonly { actionName: string; allowedDecisions: string[] }[];
-    readonly questions?: readonly QuestionItem[];
-    /** 問答卡的來源（#1098）；省略是模型自己問的。 */
-    readonly origin?: QuestionOrigin;
-    /** 宿主頁工具（#2374）的名字與參數。 */
-    readonly name?: unknown;
-    readonly args?: Readonly<Record<string, unknown>>;
-  };
+/**
+ * 讀方對中斷酬載的看法：宣告的每一種都指派得進來（不轉型）。每一格都是選填：沒有 `kind` 的舊形狀與認不得的種類只帶其中幾格。
+ */
+interface InterruptPayloadView {
+  readonly kind?: string;
+  readonly actionRequests?: readonly {
+    readonly name: string;
+    readonly args?: unknown;
+    readonly description?: string;
+  }[];
+  readonly reviewConfigs?: readonly {
+    readonly actionName: string;
+    readonly allowedDecisions: readonly string[];
+  }[];
+  readonly questions?: readonly QuestionItem[];
+  /** 問答卡的來源（#1098）；省略是模型自己問的。 */
+  readonly origin?: QuestionOrigin;
+  /** 宿主頁工具（#2374）的名字與參數。 */
+  readonly name?: unknown;
+  readonly args?: Readonly<Record<string, unknown>>;
 }
 
 /**
@@ -2584,16 +2611,16 @@ interface InputRequestedData {
 function reduceInputRequested(
   state: ConversationState,
   namespace: readonly string[],
-  raw: unknown,
+  data: InputRequestedData,
 ): ConversationState {
-  const data = raw as InputRequestedData;
-  const kind = data.payload?.kind;
+  const payload: InterruptPayloadView | undefined = data.payload;
+  const kind = payload?.kind;
   const common = { interruptId: data.interrupt_id, namespace };
   if (kind === HOST_TOOL_INTERRUPT_KIND) {
     const call: PendingHostCall = {
       ...common,
-      name: typeof data.payload?.name === 'string' ? data.payload.name : '',
-      args: data.payload?.args ?? {},
+      name: typeof payload?.name === 'string' ? payload.name : '',
+      args: payload?.args ?? {},
     };
     const kept = state.hostCalls.filter((candidate) => candidate.interruptId !== call.interruptId);
     return { ...state, hostCalls: [...kept, call] };
@@ -2601,20 +2628,20 @@ function reduceInputRequested(
   let incoming: PendingInput;
   // **缺席即核准只收基座 HITL 的形狀**（有 `actionRequests` 陣列）。沒有 `kind` 也沒有 `actionRequests` 的酬載（例如 adapter 的
   // `type: 'mcp_elicitation'`，#1098）不是核准，畫成核准卡會讓按鈕送出對面不等的形狀；落到下面「認不得」那一支明著壞掉。
-  const hitlShaped = Array.isArray(data.payload?.actionRequests);
+  const hitlShaped = Array.isArray(payload?.actionRequests);
   if (kind === APPROVAL_PENDING_KIND || (kind === undefined && hitlShaped)) {
     incoming = {
       ...common,
       kind: APPROVAL_PENDING_KIND,
-      actions: data.payload?.actionRequests ?? [],
-      allowedDecisions: intersectDecisions(data.payload?.reviewConfigs ?? []),
+      actions: payload?.actionRequests ?? [],
+      allowedDecisions: intersectDecisions(payload?.reviewConfigs ?? []),
     };
   } else if (kind === QUESTION_PENDING_KIND) {
     incoming = {
       ...common,
       kind: QUESTION_PENDING_KIND,
-      questions: data.payload?.questions ?? [],
-      ...(data.payload?.origin === undefined ? {} : { origin: data.payload.origin }),
+      questions: payload?.questions ?? [],
+      ...(payload?.origin === undefined ? {} : { origin: payload.origin }),
     };
   } else if (kind === undefined) {
     return {

@@ -330,6 +330,7 @@ export { trackHostExitChild } from './host-exit-children.js';
 export {
   installProxyFromEnvironment,
   proxyEnvironmentForChild,
+  proxyOverlayForChild,
   resolveProxyPolicy,
 } from './http-proxy/index.js';
 
@@ -435,6 +436,7 @@ export type {
   UnreplayableReason,
 } from './conversation-replay.js';
 export {
+  closerError,
   deriveConversation,
   isBlankContent,
   isBlankContentArray,
@@ -550,7 +552,10 @@ export type { ReadExtent, ReadLimits, ReadWindowRequest } from './read-continuat
 // 檔案工具的組態（#1605，`tool-fs` 設定列）：形狀與開關換算；功能本體在 fold／agent-assembly。
 export type { FileToolsOptions } from './fs-tools-options.js';
 export { FILESYSTEM_TOOL_NAMES, filesystemToolWhitelist } from './fs-tools-options.js';
-export { SEARCH_DESCRIPTIONS_MIDDLEWARE_NAME } from './search-descriptions.js';
+export {
+  SEARCH_DESCRIPTIONS_MIDDLEWARE_NAME,
+  SEARCH_PARAMETER_DESCRIPTIONS,
+} from './search-descriptions.js';
 export { filesystemToolDescriptions } from './fs-tool-descriptions.js';
 export { ModifiedOrderCompositeBackend } from './modified-order-composite.js';
 // 照位元組複製的兩半，穿過組好的 backend（#2289，`copy_file`）。
@@ -596,7 +601,12 @@ export {
   TOOL_ORDER_REST,
 } from './fold.js';
 export { createModelCallRecorder, MODEL_CALL_EVENTS_MIDDLEWARE_NAME } from './model-calls.js';
-export { beginPartialReply, lastModelCall, withModelCall } from './model-call-scope.js';
+export {
+  beginFirstToken,
+  beginPartialReply,
+  lastModelCall,
+  withModelCall,
+} from './model-call-scope.js';
 export {
   createRequestSnapshotRecorder,
   extractRequest,
@@ -956,7 +966,6 @@ export {
 export { forkBoundaryOf } from './fork-boundary.js';
 export {
   currentTurnStart,
-  openTurnStart,
   hasUnansweredInterrupt,
   assertSessionEventEnvelope,
   boundContextSummary,
@@ -1000,6 +1009,7 @@ export {
 export type {
   SessionTelemetryCapture,
   SessionTelemetryCoordinatorOptions,
+  SessionTelemetryHeader,
 } from './session-telemetry-coordinator.js';
 export { SessionTelemetryCoordinator } from './session-telemetry-coordinator.js';
 
@@ -1230,3 +1240,9 @@ export type {
   RecallResult,
   RecallSegment,
 } from './history-recall.js';
+
+export {
+  SESSION_FLUSH_DEADLINE_MS,
+  SessionFlushDeadlineError,
+  waitForFlush,
+} from './flush-wait.js';

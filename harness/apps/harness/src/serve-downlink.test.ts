@@ -23,6 +23,7 @@ import WebSocket from 'ws';
 import { bodyLog, loginToServe, fetchWithCookie, foldTurn } from './fixtures.js';
 import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 let serve: ScriptedServe | undefined;
 
@@ -34,90 +35,102 @@ afterEach(async () => {
 const TURNS = [{ content: '好' }] as const;
 
 describe('下行串流設定，從 serve 組裝起（#1504 驗收 6）', () => {
-  it('心跳間隔：調到 30 毫秒，閒著的下行線在 600 毫秒內收到至少 8 個 `: ping`', async () => {
-    serve = await startScriptedServe(TURNS, {
-      extraRows: '- id: downlink\n  config:\n    heartbeatIntervalMs: 30\n',
-    });
-    const cookie = await loginToServe(serve.running);
-    let raw = '';
-    const reading: Promise<void>[] = [];
-    const client = createWireClient({
-      baseUrl: serve.running.url,
-      fetch: async (input, init) => {
-        const response = await fetchWithCookie(cookie)(input, init);
-        const [copy, rest] = (response.body as ReadableStream<Uint8Array>).tee();
-        reading.push(
-          (async () => {
-            const reader = copy.getReader();
-            try {
-              for (;;) {
-                const { done, value } = await reader.read();
-                if (done) return;
-                raw += new TextDecoder().decode(value);
+  it(
+    '心跳間隔：調到 30 毫秒，閒著的下行線在 600 毫秒內收到至少 8 個 `: ping`',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      serve = await startScriptedServe(TURNS, {
+        extraRows: '- id: downlink\n  config:\n    heartbeatIntervalMs: 30\n',
+      });
+      const cookie = await loginToServe(serve.running);
+      let raw = '';
+      const reading: Promise<void>[] = [];
+      const client = createWireClient({
+        baseUrl: serve.running.url,
+        fetch: async (input, init) => {
+          const response = await fetchWithCookie(cookie)(input, init);
+          const [copy, rest] = (response.body as ReadableStream<Uint8Array>).tee();
+          reading.push(
+            (async () => {
+              const reader = copy.getReader();
+              try {
+                for (;;) {
+                  const { done, value } = await reader.read();
+                  if (done) return;
+                  raw += new TextDecoder().decode(value);
+                }
+              } catch {
+                // 測試結束時中止。
               }
-            } catch {
-              // 測試結束時中止。
-            }
-          })(),
-        );
-        return new Response(rest, response);
-      },
-    });
-    const line = new AbortController();
-    const events = await client.openEvents('t1', { signal: line.signal });
-    const draining = (async () => {
-      try {
-        for await (const _event of events) void _event;
-      } catch {
-        // 同上。
-      }
-    })();
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    line.abort();
-    await Promise.all([draining, ...reading]);
-    expect(raw.match(/: ping/gu)?.length ?? 0).toBeGreaterThanOrEqual(8);
-  });
+            })(),
+          );
+          return new Response(rest, response);
+        },
+      });
+      const line = new AbortController();
+      const events = await client.openEvents('t1', { signal: line.signal });
+      const draining = (async () => {
+        try {
+          for await (const _event of events) void _event;
+        } catch {
+          // 同上。
+        }
+      })();
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      line.abort();
+      await Promise.all([draining, ...reading]);
+      expect(raw.match(/: ping/gu)?.length ?? 0).toBeGreaterThanOrEqual(8);
+    },
+  );
 
-  it('位元組上限：調到 150，下行第一顆就超限被斷，serve 日誌有那一行；一顆事件都不缺的前提不成立', async () => {
-    const lines: string[] = [];
-    serve = await startScriptedServe(TURNS, {
-      extraRows: '- id: downlink\n  config:\n    maxQueuedBytes: 150\n',
-      log: bodyLog(lines),
-    });
-    const cookie = await loginToServe(serve.running);
-    const client = createWireClient({
-      baseUrl: serve.running.url,
-      fetch: fetchWithCookie(cookie),
-    });
-    const events = await client.openEvents('t1');
-    expect((await client.runStart('t1', '說一句')).type).toBe('success');
-    // 下行在這一輪收尾之前就被斷了：折不到收尾那顆。
-    await expect(foldTurn(events)).rejects.toThrow();
-    expect(lines.filter((line) => line.includes('積壓超過 150 位元組'))).toEqual([
-      expect.stringContaining('thread t1'),
-    ]);
-  });
+  it(
+    '位元組上限：調到 150，下行第一顆就超限被斷，serve 日誌有那一行；一顆事件都不缺的前提不成立',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const lines: string[] = [];
+      serve = await startScriptedServe(TURNS, {
+        extraRows: '- id: downlink\n  config:\n    maxQueuedBytes: 150\n',
+        log: bodyLog(lines),
+      });
+      const cookie = await loginToServe(serve.running);
+      const client = createWireClient({
+        baseUrl: serve.running.url,
+        fetch: fetchWithCookie(cookie),
+      });
+      const events = await client.openEvents('t1');
+      expect((await client.runStart('t1', '說一句')).type).toBe('success');
+      // 下行在這一輪收尾之前就被斷了：折不到收尾那顆。
+      await expect(foldTurn(events)).rejects.toThrow();
+      expect(lines.filter((line) => line.includes('積壓超過 150 位元組'))).toEqual([
+        expect.stringContaining('thread t1'),
+      ]);
+    },
+  );
 
   it.each([
     ['出貨值', '', ''],
     ['打開', '- id: downlink\n  config:\n    webSocketCompression: true\n', 'permessage-deflate'],
-  ])('WebSocket 壓縮（#3571）：%s', async (_name, extraRows, negotiated) => {
-    serve = await startScriptedServe(TURNS, { extraRows });
-    const cookie = await loginToServe(serve.running);
-    const origin = new URL(serve.running.url).origin;
-    const socket = new WebSocket(`${origin.replace('http:', 'ws:')}${WIRE_MUX_PATH}`, {
-      headers: { cookie, origin },
-    });
-    try {
-      await new Promise((resolve, reject) => {
-        socket.once('open', resolve);
-        socket.once('error', reject);
+  ])(
+    'WebSocket 壓縮（#3571）：%s',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async (_name, extraRows, negotiated) => {
+      serve = await startScriptedServe(TURNS, { extraRows });
+      const cookie = await loginToServe(serve.running);
+      const origin = new URL(serve.running.url).origin;
+      const socket = new WebSocket(`${origin.replace('http:', 'ws:')}${WIRE_MUX_PATH}`, {
+        headers: { cookie, origin },
       });
-      expect(socket.extensions.split(';')[0]).toBe(negotiated);
-    } finally {
-      socket.terminate();
-    }
-  });
+      try {
+        await new Promise((resolve, reject) => {
+          socket.once('open', resolve);
+          socket.once('error', reject);
+        });
+        expect(socket.extensions.split(';')[0]).toBe(negotiated);
+      } finally {
+        socket.terminate();
+      }
+    },
+  );
 
   it('serve-run.ts 把心跳間隔與位元組上限交到各自的消費點，斷線的 warn 走 warn 等級、不借「處理失敗，回 400」那一條', () => {
     const source = readFileSync(join(import.meta.dirname, 'serve-run.ts'), 'utf8');

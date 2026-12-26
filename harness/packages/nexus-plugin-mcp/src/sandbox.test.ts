@@ -2,6 +2,7 @@
  * 宣告了 `sandbox` 的 server 怎麼接上宿主的包裝：真的 stdio 夾具，包裝換成測試的。
  */
 
+import { McpUnreachableError } from '@nexus/mcp-pool';
 import { fileURLToPath } from 'node:url';
 import { loadPlugins, mcpEntry } from './load-with-adapter.js';
 import type { PluginEntry, PluginRegistry } from '@nexus/core';
@@ -148,6 +149,17 @@ describe('MCP 的 sandbox 宣告', () => {
   it('宿主沒給包裝：不連線', async () => {
     const registry = await load({ ...stdio, sandbox: {} });
     expect(modelToolNames(registry)).toEqual([]);
+  });
+
+  it('寫了 failOnStartupError 而包不了：拋「起不來」那一型（#4401）', async () => {
+    const entry = mcpEntry({
+      serverName: 'srv',
+      failOnStartupError: true,
+      connection: { ...stdio, sandbox: {} },
+    } as never);
+    await expect(loadPlugins([entry])).rejects.toMatchObject({
+      cause: expect.any(McpUnreachableError),
+    });
   });
 
   it('http 不收 sandbox', () => {

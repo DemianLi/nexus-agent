@@ -23,6 +23,14 @@
  *    的工作樹就是那一輪剩下那一段的起點。
  * 4. **擷取的路徑先從虛擬路徑對到磁碟**（`@nexus/fs` 的 `hostPathOf`，跟 present、交付讀檔路由共用一份）。
  *
+ * ## 背景子代理的改動
+ *
+ * 背景子代理可以在兩輪之間改檔：那一刻沒有輪在跑，下一輪的基準快照拍到的已經是改好的樣子。所以子代理每一次
+ * 檔案工具呼叫另外記下改之前的內容（{@link TurnRecorder.capture}），呼叫落定時檔案真的變了才留下
+ * （{@link TurnRecorder.childResult}），跨輪保存；主對話收到它的結算通知時併進那一輪
+ * （{@link TurnRecorder.settlement}），用那份副本當比較的起點。併進去的那一輪因為下一輪已經開始而不記時
+ * （結算那一輪失敗或中止、佇列裡還有下一件），改動交給下一輪。只在記憶體裡，重啟之後沒有。
+ *
  * @module
  */
 
@@ -132,13 +140,43 @@ interface TurnState {
   baseline: Baseline | null | 'failed' | 'deferred';
   /** 這一輪第一次改每個路徑之前的內容，依標準絕對路徑。 */
   readonly captures: Map<string, Capture>;
-  /** 這一輪 `copy_file` 建出來的檔，依目的地的標準絕對路徑；同一個目的地後記的取代先記的。 */
-  readonly copies: Map<string, WorkspaceCopySource>;
+  /** 這一輪 `copy_file` 建出來的檔，依目的地的標準絕對路徑；同一個目的地留最後複製的那一次。 */
+  readonly copies: Map<string, Copy>;
+  /** 結算通知併進來的背景子代理改動。不是這一輪裡改的那些，比較的起點蓋過快照與 {@link captures}。 */
+  readonly background: Map<string, BackgroundChange>;
+  /** 最後一顆讓這一輪有東西可記的事件：`tool/result`，或帶著改動的結算通知。 */
   lastToolResultSeq: number;
   /** 最近一次記錄開始時的最後一顆 `tool/result`；`end()` 看它決定要不要補記。 */
   attemptedAfterSeq: number;
   /** 最近一顆記下的事件的 `seq`，沒有是 -1。 */
   recordedAfterSeq: number;
+}
+
+/** 一次 `copy_file` 的來源與它落定的先後。 */
+interface Copy {
+  readonly source: WorkspaceCopySource;
+  readonly order: number;
+}
+
+/** 子代理一次改檔呼叫改之前的樣子。 */
+interface ChildCapture {
+  readonly path: string;
+  readonly before: Capture;
+  /** 擷取當下 root 在跑（或剛跑完）的那一輪。 */
+  readonly turn: TurnState;
+  /** 擷取的先後，同一個路徑取最早的那一份。 */
+  readonly order: number;
+}
+
+/** 一個子代理真的改過、還沒被結算通知領走的檔。 */
+interface BackgroundChange extends Omit<ChildCapture, 'path'> {
+  readonly copiedFrom?: Copy;
+}
+
+/** 哪個子代理的哪一次呼叫。 */
+export interface ChildCall {
+  readonly runId: string;
+  readonly callId: string;
 }
 
 /** 一個列出的檔與它兩側的來源。 */
@@ -166,6 +204,12 @@ export class TurnRecorder {
   #scratch: Promise<string> | undefined;
   /** 依宣告它的那顆事件的 `seq`。 */
   readonly #records = new Map<number, TurnRecord>();
+  /** 還沒落定的子代理改檔呼叫。 */
+  readonly #childCalls = new Map<string, ChildCapture>();
+  /** 依子代理的 runId，再依標準絕對路徑。 */
+  readonly #childChanges = new Map<string, Map<string, BackgroundChange>>();
+  /** 擷取與複製共用的序號，只拿來比先後。 */
+  #order = 0;
   readonly #lifetime = new AbortController();
 
   /**
@@ -194,8 +238,9 @@ export class TurnRecorder {
    * 工具跑之前排一次擷取；一輪裡同一個路徑只擷取第一次。之後要 await {@link settled}，工具才不會搶先。
    * @param name - 工具名。
    * @param args - 解析過的呼叫參數。
+   * @param child - 子代理的呼叫才給。
    */
-  capture(name: string, args: unknown): void {
+  capture(name: string, args: unknown, child?: ChildCall): void {
     const path = mutationPath(name, args);
     const state = this.#state;
     if (path === undefined || state === undefined) return;
@@ -203,9 +248,62 @@ export class TurnRecorder {
       const paths = this.#paths;
       if (paths === undefined) return;
       const absolute = await canonicalPath(hostPathOf(paths.cwd, path));
-      if (state.captures.has(absolute)) return;
+      if (child === undefined && state.captures.has(absolute)) return;
       const capture = await captureFile(absolute, await this.#captures(), this.env.maxFileBytes);
-      if (capture !== undefined) state.captures.set(absolute, capture);
+      if (capture === undefined) return;
+      if (!state.captures.has(absolute)) state.captures.set(absolute, capture);
+      if (child === undefined) return;
+      this.#childCalls.set(childKey(child), {
+        path: absolute,
+        before: capture,
+        turn: state,
+        order: this.#order++,
+      });
+    });
+  }
+
+  /**
+   * 子代理的一次呼叫落定：它擷取過的檔真的變了才留給結算通知。失敗、被擋下而沒改到檔的呼叫在這裡丟掉。
+   * @param child - 哪一次呼叫。
+   * @param copiedFrom - 這次呼叫是成功的 `copy_file` 時的來源。
+   */
+  childResult(child: ChildCall, copiedFrom?: WorkspaceCopySource): void {
+    void this.#enqueue(async () => {
+      const call = this.#childCalls.get(childKey(child));
+      if (call === undefined) return;
+      this.#childCalls.delete(childKey(child));
+      const { path, ...captured } = call;
+      const after = await captureFile(path, await this.#captures(), this.env.maxFileBytes);
+      if (after === undefined || sameCapture(captured.before, after)) return;
+      let changes = this.#childChanges.get(child.runId);
+      if (changes === undefined) {
+        changes = new Map();
+        this.#childChanges.set(child.runId, changes);
+      }
+      const first = changes.get(path) ?? captured;
+      changes.set(path, {
+        ...first,
+        ...(copiedFrom !== undefined && {
+          copiedFrom: { source: copiedFrom, order: this.#order++ },
+        }),
+      });
+    });
+  }
+
+  /**
+   * 主對話收到一個背景子代理的結算通知：它改過的檔併進目前這一輪。
+   * @param runId - 那個子代理。
+   * @param seq - 通知在 root 日誌裡的 `seq`。
+   */
+  settlement(runId: string, seq: number): void {
+    const state = this.#state;
+    if (state === undefined) return;
+    void this.#enqueue(async () => {
+      const changes = this.#childChanges.get(runId);
+      if (changes === undefined) return;
+      this.#childChanges.delete(runId);
+      for (const [path, change] of changes) adopt(state, path, change);
+      state.lastToolResultSeq = Math.max(state.lastToolResultSeq, seq);
     });
   }
 
@@ -220,7 +318,8 @@ export class TurnRecorder {
     void this.#enqueue(async () => {
       const paths = this.#paths;
       if (paths === undefined) return;
-      state.copies.set(await canonicalPath(hostPathOf(paths.cwd, destination)), source);
+      const absolute = await canonicalPath(hostPathOf(paths.cwd, destination));
+      keepLatestCopy(state, absolute, { source, order: this.#order++ });
     });
   }
 
@@ -259,8 +358,11 @@ export class TurnRecorder {
   end(parked: boolean): void {
     const state = this.#state;
     if (state === undefined || parked) return;
-    if (state.attemptedAfterSeq >= state.lastToolResultSeq) return;
-    void this.#enqueue((signal) => this.#record(state, signal));
+    // 在佇列裡才判：排在前面的結算併入可能讓這一輪多了東西要記。
+    void this.#enqueue(async (signal) => {
+      if (state.attemptedAfterSeq >= state.lastToolResultSeq) return;
+      await this.#record(state, signal);
+    });
   }
 
   /** @returns 排著的每一件都落定之後。 */
@@ -452,8 +554,15 @@ export class TurnRecorder {
         });
       }
     }
-    // 快照蓋不到的已擷取路徑，用副本比。
-    const captured = [...state.captures.keys()].filter((absolute) => !listed.has(absolute));
+    // 快照蓋不到的已擷取路徑，用副本比。背景子代理在更早的輪改的路徑一律用副本比，蓋掉快照那一筆。
+    // 這一輪裡改的，這一輪自己的快照與副本已經蓋到。
+    const earlier = new Map([...state.background].filter(([, change]) => change.turn !== state));
+    const captured = [
+      ...new Set([
+        ...[...state.captures.keys()].filter((absolute) => !listed.has(absolute)),
+        ...earlier.keys(),
+      ]),
+    ];
     const workTreePath = (absolute: string): string => toPosix(relative(root, absolute));
     let inWorkspace = captured.filter((absolute) => isInside(root, absolute));
     if (baseline !== null && inWorkspace.length > 0) {
@@ -467,25 +576,28 @@ export class TurnRecorder {
     const uncoveredInWorkspace =
       baseline === null
         ? new Set(inWorkspace.map(workTreePath))
-        : await ignoredPaths(
-            baseline.git,
-            baseline.workspace,
-            inWorkspace.map(workTreePath),
-            signal,
-          );
+        : new Set([
+            ...(await ignoredPaths(
+              baseline.git,
+              baseline.workspace,
+              inWorkspace.map(workTreePath),
+              signal,
+            )),
+            ...inWorkspace.filter((absolute) => earlier.has(absolute)).map(workTreePath),
+          ]);
     for (const absolute of captured) {
       // 工作樹外，暫存目錄底下的草稿不列。
       const uncovered = isInside(root, absolute)
         ? uncoveredInWorkspace.has(workTreePath(absolute))
         : !isTemporaryPath(absolute, paths.temporaryRoots);
       if (!uncovered) continue;
-      const before = state.captures.get(absolute)!;
+      const before = earlier.get(absolute)?.before ?? state.captures.get(absolute)!;
       const after = await captureFile(absolute, await this.#captures(), this.env.maxFileBytes);
       if (after === undefined || sameCapture(before, after)) continue;
       listed.set(absolute, await this.#compared(paths, root, absolute, before, after));
     }
     for (const [absolute, entry] of listed) {
-      const copiedFrom = state.copies.get(absolute);
+      const copiedFrom = state.copies.get(absolute)?.source;
       if (copiedFrom !== undefined)
         listed.set(absolute, { ...entry, file: { ...entry.file, copiedFrom } });
     }
@@ -493,6 +605,17 @@ export class TurnRecorder {
     // 這一輪先前記過一份時，空的清單取代它。
     if (sorted.length === 0 && state.recordedAfterSeq < 0) return;
     if (this.#state !== state) {
+      // 背景子代理的改動不屬於哪一輪，交給現在這一輪，不然沒有任何一輪會再列它。
+      const next = this.#state;
+      if (next !== undefined && state.background.size > 0) {
+        for (const [path, change] of state.background) {
+          adopt(next, path, change);
+          // 這一輪裡在併入之後又複製過同一個目的地的話，那一次比較新，一起交。
+          const copy = state.copies.get(path);
+          if (copy !== undefined) keepLatestCopy(next, path, copy);
+        }
+        next.lastToolResultSeq = Math.max(next.lastToolResultSeq, state.lastToolResultSeq);
+      }
       // 見檔頭第 1 點：下一輪已經開始，記下去會被算進那一輪。
       this.env.warn('workspace-changes: 下一輪已經開始，上一輪的改動紀錄不記');
       return;
@@ -548,10 +671,28 @@ function freshState(): TurnState {
     baseline: null,
     captures: new Map(),
     copies: new Map(),
+    background: new Map(),
     lastToolResultSeq: -1,
     attemptedAfterSeq: -1,
     recordedAfterSeq: -1,
   };
+}
+
+/** 同一個目的地只留最後複製的那一次。 */
+function keepLatestCopy(state: TurnState, path: string, copy: Copy): void {
+  const held = state.copies.get(path);
+  if (held === undefined || copy.order > held.order) state.copies.set(path, copy);
+}
+
+/** 把一筆背景改動併進一輪：同一個路徑起點留最早的、複製來源留最後的。 */
+function adopt(state: TurnState, path: string, change: BackgroundChange): void {
+  const held = state.background.get(path);
+  if (held === undefined || change.order < held.order) state.background.set(path, change);
+  if (change.copiedFrom !== undefined) keepLatestCopy(state, path, change.copiedFrom);
+}
+
+function childKey({ runId, callId }: ChildCall): string {
+  return `${runId}\0${callId}`;
 }
 
 /** 一份副本的文字；缺席是 `null`。 */

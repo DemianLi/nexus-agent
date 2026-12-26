@@ -1,12 +1,15 @@
-import type { Event, ThreadHistoryOutcome, WireClient } from '@nexus/wire';
+import type { Event, ThreadHistoryOutcome } from '@nexus/wire';
 import { replyDigest } from '@nexus/wire';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { useConversation } from '@/shared/connection/use-conversation';
+import { stubClient } from '@/test/stub-client';
 
-const frame = (data: Record<string, unknown>, method = 'messages'): Event =>
-  ({ type: 'event', method, params: { namespace: [], timestamp: 0, data } }) as Event;
+const frame = (data: Record<string, unknown>, method = 'messages'): Event => {
+  const value: unknown = { type: 'event', method, params: { namespace: [], timestamp: 0, data } };
+  return value as Event;
+};
 
 function reply(runId: string, text: string, digestOf?: string): Event[] {
   return [
@@ -44,7 +47,7 @@ function scriptedClient(later: ThreadHistoryOutcome[]) {
     if (calls === 1) return page([]);
     return later[Math.min(calls - 2, later.length - 1)]!;
   });
-  const client = {
+  const client = stubClient({
     openEvents: async () =>
       (async function* stream() {
         for (;;) {
@@ -54,7 +57,7 @@ function scriptedClient(later: ThreadHistoryOutcome[]) {
       })(),
     threadHistory,
     slashList: async () => ({ kind: 'ok', commands: [] }),
-  } as unknown as WireClient;
+  });
   const push = async (...events: Event[]) => {
     await act(async () => {
       queue.push(...events);

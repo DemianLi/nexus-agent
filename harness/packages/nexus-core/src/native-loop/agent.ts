@@ -1020,13 +1020,14 @@ export class NativeAgent implements LoopAgent {
           }
           step += 1;
           const payload: AgentStepPayload = { threadId, step, signal };
+          // 已中止就不派、也不看 `reject`。不在這裡收輪：照常走 `beforeModel`（重複提醒記在那裡），由叫模型前的 guard 收。
           const decision =
-            stepEvents === undefined
+            stepEvents === undefined || signal.aborted
               ? { kind: 'continue' as const }
               : await stepEvents.waterfall('agent/pre-step', payload, async () => ({
                   kind: 'continue' as const,
                 }));
-          if (decision.kind === 'reject') throw new TurnBlockedError();
+          if (decision.kind === 'reject' && !signal.aborted) throw new TurnBlockedError();
           let ended = false;
           for (const m of this.#hookCells) {
             if (m.beforeModel === undefined) continue;

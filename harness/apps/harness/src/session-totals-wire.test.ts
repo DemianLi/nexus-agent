@@ -171,6 +171,8 @@ describe('會話累計在即時、重新整理、重開之後都一樣', () => {
       });
       // 前提：兩輪三次 root 呼叫（子代理那一次不算）。
       expect(expected.sessionStats).toMatchObject({ turns: 2, steps: 3 });
+      // 前提：腳本模型串流也記首字（三次 root 呼叫裡只叫工具的那次沒有），下面四條路比的含這幾格。
+      expect(expected.sessionStats).toMatchObject({ ttftSteps: 2, decodeTokens: 20 + 40 });
       expect(totalsOf(first.frames)).toEqual(expected);
       expect(refreshed(first.pump)).toEqual([expected, expected, expected]);
       seed = first.pump.sessionLog.events;

@@ -16,6 +16,7 @@ import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 import { sessionOf } from './session-files.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 const TURNS = [{ content: '好。' }, { content: '好。' }, { content: '好。' }] as const;
 
@@ -33,49 +34,53 @@ async function start(root: string): Promise<ScriptedServe> {
 }
 
 describe('寫租約被別的寫入者握著（#2031）', () => {
-  it('續接回 thread_writer_held、訊息不帶「建不起來」；放掉之後同一個請求成功', async () => {
-    const root = tempDir('nexus-serve-writer-held-');
+  it(
+    '續接回 thread_writer_held、訊息不帶「建不起來」；放掉之後同一個請求成功',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const root = tempDir('nexus-serve-writer-held-');
 
-    // 第一台 serve 寫下 `alpha`，關掉：磁碟上留一條要續接的 thread。
-    const first = await start(root);
-    const firstClient = await serveClient(first.running);
-    const events = await firstClient.openEvents('alpha');
-    await firstClient.runStart('alpha', '第一句');
-    await foldTurn(events);
-    await events.return?.(undefined);
-    await first.close();
-    serve = undefined;
+      // 第一台 serve 寫下 `alpha`，關掉：磁碟上留一條要續接的 thread。
+      const first = await start(root);
+      const firstClient = await serveClient(first.running);
+      const events = await firstClient.openEvents('alpha');
+      await firstClient.runStart('alpha', '第一句');
+      await foldTurn(events);
+      await events.return?.(undefined);
+      await first.close();
+      serve = undefined;
 
-    const alpha = await sessionOf(root, 'alpha');
-    const holder = await openJsonlSessionStore({ directory: alpha.directory }).resume('alpha');
-    let released = false;
-    try {
-      const second = await start(root);
-      const client = await serveClient(second.running);
+      const alpha = await sessionOf(root, 'alpha');
+      const holder = await openJsonlSessionStore({ directory: alpha.directory }).resume('alpha');
+      let released = false;
+      try {
+        const second = await start(root);
+        const client = await serveClient(second.running);
 
-      const caught = await client.openEvents('alpha').then(
-        () => undefined,
-        (error: unknown) => error,
-      );
-      expect(caught).toBeInstanceOf(WireRejectedError);
-      expect((caught as WireRejectedError).code).toBe(THREAD_WRITER_HELD);
-      expect((caught as WireRejectedError).serverMessage).toContain('alpha');
-      expect((caught as WireRejectedError).serverMessage).not.toContain('建不起來');
+        const caught = await client.openEvents('alpha').then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+        expect(caught).toBeInstanceOf(WireRejectedError);
+        expect((caught as WireRejectedError).code).toBe(THREAD_WRITER_HELD);
+        expect((caught as WireRejectedError).serverMessage).toContain('alpha');
+        expect((caught as WireRejectedError).serverMessage).not.toContain('建不起來');
 
-      expect(await client.runStart('alpha', '第二句')).toMatchObject({
-        type: 'error',
-        error: THREAD_WRITER_HELD,
-      });
+        expect(await client.runStart('alpha', '第二句')).toMatchObject({
+          type: 'error',
+          error: THREAD_WRITER_HELD,
+        });
 
-      // 暫時的：放掉之後同一條 thread 照常開得起來。
-      await holder.stored.close();
-      released = true;
-      const reopened = await client.openEvents('alpha');
-      expect(await client.runStart('alpha', '第三句')).toMatchObject({ type: 'success' });
-      await foldTurn(reopened);
-      await reopened.return?.(undefined);
-    } finally {
-      if (!released) await holder.stored.close();
-    }
-  });
+        // 暫時的：放掉之後同一條 thread 照常開得起來。
+        await holder.stored.close();
+        released = true;
+        const reopened = await client.openEvents('alpha');
+        expect(await client.runStart('alpha', '第三句')).toMatchObject({ type: 'success' });
+        await foldTurn(reopened);
+        await reopened.return?.(undefined);
+      } finally {
+        if (!released) await holder.stored.close();
+      }
+    },
+  );
 });

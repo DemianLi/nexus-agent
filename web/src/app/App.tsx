@@ -43,7 +43,12 @@ import {
   resolveSubmitMode,
   runningSendHint,
 } from '@/features/composer';
-import { ContextMeter, SessionUsage, createSubagentUsageLoader } from '@/features/cost';
+import {
+  ContextMeter,
+  SessionUsage,
+  createSubagentUsageLoader,
+  useSessionIdentity,
+} from '@/features/cost';
 import {
   ModelSeat,
   MODEL_SELECT_FAILED,
@@ -85,7 +90,8 @@ import {
 import { useSubagentControl, TodoPanel } from '@/features/tool';
 import { ThemeToggle } from '@/app/theme-toggle';
 import { Toaster } from '@/components/ui/sonner';
-import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
+import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from '@/components/ui/sidebar';
+import { SkipLink } from '@/shared/blocks/skip-link';
 import { useConversation } from '@/shared/connection/use-conversation';
 import { THREAD_DELETED_TEXT } from '@/shared/connection/refusal-text';
 import { SM_BREAKPOINT, useMinWidth } from '@/shared/lib/use-min-width';
@@ -102,9 +108,10 @@ import {
   useBfcacheReload,
 } from '@/features/account';
 import { AccountAdminEntry, useAccountAdminAccess } from '@/features/account-admin';
+import { McpAdminEntry, useMcpAdminAccess } from '@/features/mcp-admin';
 import { createChangesStores } from '@/features/changes';
 import { createDeliverableDownloader, createDeliverableFileStore } from '@/features/deliverable';
-import { createTrajectoryPuller } from '@/features/trace';
+import { createThreadEventsSource, createTrajectoryPuller } from '@/features/trace';
 import { stoppedOnQuestion } from '@/features/question';
 import { pendingAsker } from '@/features/approval';
 import {
@@ -143,13 +150,10 @@ function reportToast(report: SubmitReport | undefined): void {
   else toast.error(reportTitle(report), options);
 }
 
-/**
- * 對話介面。
- *
- * agent 跑在 Node 那一端，中間是 `@nexus/wire` 那條線（上行 HTTP POST、下行走 WebSocket（退路是 SSE））。
- * 起 agent 的方式：`pnpm --filter @nexus/harness run serve`，dev server 的
- * `/threads` 會轉過去（見 `vite.config.ts`）。
- */
+/** 對話區（`<main>`）的 id：跳過連結的目標。 */
+const CONVERSATION_ID = 'conversation';
+const SKIP_TO_CONVERSATION = '跳到對話';
+
 export function App({
   client,
   connect = createAgentConnection,
@@ -195,13 +199,25 @@ export function App({
     [client, connect, signOut],
   );
   const adminAccess = useAccountAdminAccess(adminFetch);
-  const adminEntry = adminAccess ? (
-    <AccountAdminEntry
-      className="size-11 rounded-md lg:size-9"
-      {...(adminFetch === undefined ? {} : { fetch: adminFetch })}
-      onSignedOut={signOut}
-    />
-  ) : null;
+  const mcpAccess = useMcpAdminAccess(adminFetch);
+  const adminEntry = (
+    <>
+      {mcpAccess && (
+        <McpAdminEntry
+          className="size-11 rounded-md lg:size-9"
+          {...(adminFetch === undefined ? {} : { fetch: adminFetch })}
+          onSignedOut={signOut}
+        />
+      )}
+      {adminAccess && (
+        <AccountAdminEntry
+          className="size-11 rounded-md lg:size-9"
+          {...(adminFetch === undefined ? {} : { fetch: adminFetch })}
+          onSignedOut={signOut}
+        />
+      )}
+    </>
+  );
   const wire = connection.client;
   // 登出之後按上一頁：bfcache 端回來的整頁重新載入，serve 再轉去登入頁。
   useBfcacheReload();
@@ -367,6 +383,8 @@ export function App({
   // 側欄的開關放在 thread 外面：換一條不會把收起來的側欄又打開。
   return (
     <SidebarProvider className="h-svh">
+      {/* 第一個 Tab 停點：跳過左側欄（§8）。放在換 thread 會重掛的那一層外面。 */}
+      <SkipLink targetId={CONVERSATION_ID}>{SKIP_TO_CONVERSATION}</SkipLink>
       <ConversationView
         key={choice.threadId}
         client={wire}
@@ -394,6 +412,17 @@ export function App({
       {/* 核准面板沒有出路時的「停止這一輪」（#408）講一聲。主題跟著切換鈕走。 */}
       <Toaster theme={theme} position="top-center" />
     </SidebarProvider>
+  );
+}
+
+/** ghost 鈕在展開時會上底色，這顆蓋掉：外觀不變，hover 照舊。 */
+function LeftSidebarTrigger() {
+  const { isMobile, openMobile, state } = useSidebar();
+  return (
+    <SidebarTrigger
+      aria-expanded={isMobile ? openMobile : state === 'expanded'}
+      className="size-11 rounded-md aria-expanded:bg-transparent aria-expanded:hover:bg-muted lg:size-9 dark:aria-expanded:hover:bg-muted/50"
+    />
   );
 }
 
@@ -482,9 +511,11 @@ function ConversationView({
     client,
     threadId,
     status: conversation.state.subagentStatus,
+    pending: conversation.state.subagentPending,
     connected: conversation.connected,
     stall: connectionStall(conversation),
     renderEntry: renderSubagentEntry,
+    entries: conversation.state.entries,
   });
   // 這條在別處被刪了：重抓列表，側欄的那一列跟著消失，「最近刪除」跟著列表重讀，拒絕文字指的復原入口才在。
   const { refresh: refreshDirectory } = directory;
@@ -724,16 +755,22 @@ function ConversationView({
     [client, threadId],
   );
   useEffect(() => () => trajectoryPull.dispose(), [trajectoryPull]);
+  const threadEvents = useMemo(
+    () => createThreadEventsSource(client, threadId),
+    [client, threadId],
+  );
   // 右側欄讀的跟卡片同一批 store：分頁與卡片看到的是同一份快取。
   // `conversation` 放的是 store（身分穩定），不是對話狀態：後者每一格串流都變，`sources` 一變 `RightSidebarPanel` 的 `memo` 就擋不住。
   // 計劃分頁的旁路掃描從已載入那一頁的游標往前讀：第一頁到了才給，之前沒有游標可以起頭。
   const historyReady = conversation.history !== undefined;
   // 上一次的時間（清單那一列的 `updatedAt`，見 `ThreadSummary`）：第一次在清單上找到這一條時記下就不再讀，
   // 在這裡送出一句之後清單的時間就成了剛剛。找不到（清單沒載到、不列這一條）就只畫線。
-  const listedAt =
+  const listedRow =
     directory.listing.kind === 'ok'
-      ? directory.listing.result.items.find((item) => item.threadId === threadId)?.updatedAt
+      ? directory.listing.result.items.find((item) => item.threadId === threadId)
       : undefined;
+  const listedAt = listedRow?.updatedAt;
+  const sessionIdentity = useSessionIdentity(client, threadId, listedRow);
   const [lastActivity, setLastActivity] = useState(listedAt);
   if (lastActivity === undefined && listedAt !== undefined) setLastActivity(listedAt);
   // 伺服器不收這條下行時（thread 數滿了）不畫：跟狀態列的「打不開」矛盾。
@@ -765,6 +802,7 @@ function ConversationView({
       conversation: conversation.store,
       subagentUsage,
       trajectoryPull,
+      threadEvents,
       loadThrough: conversation.loadThrough,
       ...(historyReady ? { findPlan: conversation.findPlan } : {}),
     }),
@@ -776,6 +814,7 @@ function ConversationView({
       conversation.store,
       subagentUsage,
       trajectoryPull,
+      threadEvents,
       conversation.loadThrough,
       historyReady,
       conversation.findPlan,
@@ -795,10 +834,13 @@ function ConversationView({
       />
       {/* `SidebarInset` 就是 `<main>`。 */}
       {/* 基準寬 480：右側欄打開時會話區至少留這麼多，視窗再窄才輪到它讓（#640，見 `right-sidebar.tsx`）。 */}
-      <SidebarInset className="flex h-svh min-w-0 flex-col" style={{ flexBasis: 480 }}>
+      <SidebarInset
+        id={CONVERSATION_ID}
+        className="flex h-svh min-w-0 flex-col"
+        style={{ flexBasis: 480 }}
+      >
         <header className="flex h-14 shrink-0 items-center gap-2 border-b px-2">
-          {/* 觸控目標 44px，1024 以上回到 36（§9）。四顆都用 SG 36px 圖示鈕（`icon-lg`）的 `rounded-md`；側欄鈕、主題鈕與登出鈕是 `icon-sm`、自帶 `rounded-sm`，靠這裡蓋掉。 */}
-          <SidebarTrigger className="size-11 rounded-md lg:size-9" />
+          <LeftSidebarTrigger />
           {/* 換字不做動效（Q4）；截斷時 `title` 帶全文。 */}
           <h1 className="min-w-0 flex-1 truncate text-body font-medium" title={heading}>
             {heading}
@@ -807,6 +849,8 @@ function ConversationView({
           <SessionUsage
             tokenUsage={tokenUsageOf(conversation.state.projections)}
             sessionStats={sessionStatsOf(conversation.state.projections)}
+            identity={sessionIdentity.identity}
+            onOpen={sessionIdentity.fill}
           />
           {adminEntry}
           <ThemeToggle className="size-11 rounded-md lg:size-9" />

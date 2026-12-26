@@ -177,7 +177,8 @@ describe('壓縮過這件事在即時與重新整理之後都一樣', () => {
           content: '委派。',
           toolCalls: [{ name: 'task', args: { description: '幹活', subagent_type: 'worker' } }],
         },
-        ...Array.from({ length: 10 }, () => ({
+        // 子代理頭兩次摘要不比原文小、退避 2 步，輪數要夠它走到再試的那一步。
+        ...Array.from({ length: 12 }, () => ({
           content: BIG_BODY,
           toolCalls: [{ name: 'ls', args: {} }],
         })),

@@ -11,7 +11,6 @@
  *    分叉、重啟後續接的 root 拿來比的 header 都是真的寫進檔的那一份；還沒實體化的 thread 不進索引，搜尋也不替它建檔。
  */
 
-import { spawn } from 'node:child_process';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -37,8 +36,10 @@ import {
   startServeUnderTest,
   forkOk,
   firstTailId,
+  SERVE_TEST_TIMEOUT_MS,
 } from './serve-under-test.fixture.js';
 import type { ServeUnderTest } from './serve-under-test.fixture.js';
+import { spawnServe, stopServe } from './spawn-serve.js';
 
 const serveEntry = fileURLToPath(new URL('./serve.ts', import.meta.url));
 const harnessDir = fileURLToPath(new URL('../', import.meta.url));
@@ -100,76 +101,92 @@ async function seed(root: string): Promise<void> {
 }
 
 describe('出廠的清單', () => {
-  it('不開：沒有會話時回空，有會話時回失敗、講這個部署沒開', async () => {
-    const root = await tmp();
-    const empty = await serveClient(await start(root));
-    expect(await empty.searchThreads('會話')).toEqual({
-      kind: 'ok',
-      result: { items: [], hasMore: false },
-    });
-    await stop(running!);
+  it(
+    '不開：沒有會話時回空，有會話時回失敗、講這個部署沒開',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const root = await tmp();
+      const empty = await serveClient(await start(root));
+      expect(await empty.searchThreads('會話')).toEqual({
+        kind: 'ok',
+        result: { items: [], hasMore: false },
+      });
+      await stop(running!);
 
-    await seed(root);
-    const client = await serveClient(await start(root));
-    expect(await client.searchThreads('會話')).toEqual({
-      kind: 'rejected',
-      code: 'not_supported',
-      message: THREAD_SEARCH_DISABLED_MESSAGE,
-    });
-    // 不合法的查詢講的是查詢，不是沒開：先正規化。
-    expect(await client.searchThreads('   ')).toEqual({
-      kind: 'rejected',
-      code: 'invalid_argument',
-      message: '搜尋的 query 不能是空的',
-    });
-  });
+      await seed(root);
+      const client = await serveClient(await start(root));
+      expect(await client.searchThreads('會話')).toEqual({
+        kind: 'rejected',
+        code: 'not_supported',
+        message: THREAD_SEARCH_DISABLED_MESSAGE,
+      });
+      // 不合法的查詢講的是查詢，不是沒開：先正規化。
+      expect(await client.searchThreads('   ')).toEqual({
+        kind: 'rejected',
+        code: 'invalid_argument',
+        message: '搜尋的 query 不能是空的',
+      });
+    },
+  );
 
-  it('patch 打開之後：serve 寫下的日誌搜得到，句子中間的兩個字也搜得到', async () => {
-    const root = await tmp();
-    await seed(root);
-    const client = await serveClient(await start(root, await patch(OPEN_ON_FIRST_SEARCH)));
-    expect(await client.searchThreads('會話')).toEqual({
-      kind: 'ok',
-      result: {
-        hasMore: false,
-        items: [{ threadId: 'alpha', snippet: '請幫我修正會話清單的搜尋功能' }],
-      },
-    });
-    expect(await client.searchThreads('readme')).toMatchObject({
-      kind: 'ok',
-      result: { items: [{ threadId: 'beta' }] },
-    });
-  });
+  it(
+    'patch 打開之後：serve 寫下的日誌搜得到，句子中間的兩個字也搜得到',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const root = await tmp();
+      await seed(root);
+      const client = await serveClient(await start(root, await patch(OPEN_ON_FIRST_SEARCH)));
+      expect(await client.searchThreads('會話')).toEqual({
+        kind: 'ok',
+        result: {
+          hasMore: false,
+          items: [{ threadId: 'alpha', snippet: '請幫我修正會話清單的搜尋功能' }],
+        },
+      });
+      expect(await client.searchThreads('readme')).toMatchObject({
+        kind: 'ok',
+        result: { items: [{ threadId: 'beta' }] },
+      });
+    },
+  );
 
-  it('`disabled: true`：沒掛，沒有會話也回失敗（沒掛 sessionQuery）', async () => {
-    const root = await tmp();
-    const client = await serveClient(
-      await start(root, await patch('- id: thread-search\n  disabled: true\n')),
-    );
-    expect(await client.searchThreads('會話')).toEqual({
-      kind: 'rejected',
-      code: 'not_supported',
-      message: expect.stringContaining('沒掛會話內容搜尋'),
-    });
-    expect(await client.searchThreads('')).toEqual({
-      kind: 'rejected',
-      code: 'invalid_argument',
-      message: '搜尋的 query 不能是空的',
-    });
-  });
+  it(
+    '`disabled: true`：沒掛，沒有會話也回失敗（沒掛 sessionQuery）',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const root = await tmp();
+      const client = await serveClient(
+        await start(root, await patch('- id: thread-search\n  disabled: true\n')),
+      );
+      expect(await client.searchThreads('會話')).toEqual({
+        kind: 'rejected',
+        code: 'not_supported',
+        message: expect.stringContaining('沒掛會話內容搜尋'),
+      });
+      expect(await client.searchThreads('')).toEqual({
+        kind: 'rejected',
+        code: 'invalid_argument',
+        message: '搜尋的 query 不能是空的',
+      });
+    },
+  );
 });
 
 describe('線上的閘門', () => {
-  it('沒帶 content-type 回 415；GET 回 404；body 不是 JSON 回 400', async () => {
-    const server = await start(await tmp());
-    const cookie = await loginToServe(server);
-    const doFetch = fetchWithCookie(cookie);
-    const url = `${server.url}${THREAD_SEARCH_PATH}`;
-    expect((await doFetch(url, { method: 'POST', body: '{"query":"x"}' })).status).toBe(415);
-    const json = { 'content-type': 'application/json' };
-    expect((await doFetch(url, { method: 'GET', headers: json })).status).toBe(404);
-    expect((await doFetch(url, { method: 'POST', headers: json, body: '{壞' })).status).toBe(400);
-  });
+  it(
+    '沒帶 content-type 回 415；GET 回 404；body 不是 JSON 回 400',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const server = await start(await tmp());
+      const cookie = await loginToServe(server);
+      const doFetch = fetchWithCookie(cookie);
+      const url = `${server.url}${THREAD_SEARCH_PATH}`;
+      expect((await doFetch(url, { method: 'POST', body: '{"query":"x"}' })).status).toBe(415);
+      const json = { 'content-type': 'application/json' };
+      expect((await doFetch(url, { method: 'GET', headers: json })).status).toBe(404);
+      expect((await doFetch(url, { method: 'POST', headers: json, body: '{壞' })).status).toBe(400);
+    },
+  );
 });
 
 /**
@@ -182,8 +199,7 @@ async function sqliteLoadedAfterSearch(root: string, patchFile?: string): Promis
   expect(home).not.toBe(join(homedir(), '.nexus-agent'));
   const probe =
     'data:text/javascript,process.on("exit",()=>{process.stderr.write(process.moduleLoadList.includes("NativeModule sqlite")?"\\nSQLITE:loaded\\n":"\\nSQLITE:not-loaded\\n")})';
-  const child = spawn(
-    process.execPath,
+  const child = spawnServe(
     [
       '--import',
       probe,
@@ -192,18 +208,21 @@ async function sqliteLoadedAfterSearch(root: string, patchFile?: string): Promis
       serveEntry,
       '--port',
       '0',
+      '--process-model',
+      'single',
       '--session-log',
       root,
       ...(patchFile === undefined ? [] : ['--patch', patchFile]),
     ],
-    { cwd: harnessDir, env: { ...process.env }, stdio: ['ignore', 'pipe', 'pipe'] },
+    { cwd: harnessDir, env: { ...process.env } },
   );
   let stderr = '';
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', (chunk: string) => {
     stderr += chunk;
   });
-  const exited = new Promise<void>((settle) => child.once('exit', () => settle()));
+  // `close`：stderr 收完了才讀得到下面那一行。
+  const exited = new Promise<void>((settle) => child.once('close', () => settle()));
   try {
     let stdout = '';
     const listeningUrl = await new Promise<string>((resolve, reject) => {
@@ -223,7 +242,7 @@ async function sqliteLoadedAfterSearch(root: string, patchFile?: string): Promis
     const outcome = await client.searchThreads('會話');
     expect(outcome.kind).toBe(patchFile === undefined ? 'rejected' : 'ok');
   } finally {
-    child.kill('SIGINT');
+    await stopServe(child);
     await exited;
   }
   const verdict = /SQLITE:(loaded|not-loaded)/u.exec(stderr)?.[1];
@@ -336,56 +355,65 @@ describe(
   '活的 thread 讀記憶體（#1599）；per-thread 下搜之前先排空（#2689）',
   { timeout: PROCESS_MODEL_UNDER_TEST === 'per-thread' ? 60_000 : undefined },
   () => {
-    it('新建的 root 與分叉出來的子 thread、重啟後續接的兩條：批次窗口裡的那一句都搜得到，header 不誤判', async () => {
-      const root = await tmp();
-      const first = await startLive(root);
-      await driveTurn(first.client, 'src', '一');
-      // 分叉回傳時子 thread 的檔就在（seed 在回應之前排空）。
-      const childId = await forkOk(first.client, 'src', await firstTailId(first.client, 'src'));
-      await driveTurn(first.client, childId, '子一');
-      await driveTurn(first.client, childId, '子二');
-      await driveTurn(first.client, 'src', '二');
-      // 前提：兩條第二輪的回覆都還沒寫出去——不讀記憶體、也不先排空的話搜不到。
-      expect(await repliedOnDisk(root, 'src', '第二輪的回覆暗號')).toBe(false);
-      expect(await repliedOnDisk(root, childId, '第二輪的回覆暗號')).toBe(false);
-      expect((await hits(first.client, '第二輪的回覆暗號')).sort()).toEqual(
-        [childId, 'src'].sort(),
-      );
-      for (const threadId of [childId, 'src']) {
-        await liveSourceProven(first.client, root, threadId, '第二輪的回覆暗號');
-      }
-      await stopLive(first.serve);
+    it(
+      '新建的 root 與分叉出來的子 thread、重啟後續接的兩條：批次窗口裡的那一句都搜得到，header 不誤判',
+      { timeout: SERVE_TEST_TIMEOUT_MS },
+      async () => {
+        const root = await tmp();
+        const first = await startLive(root);
+        await driveTurn(first.client, 'src', '一');
+        // 分叉回傳時子 thread 的檔就在（seed 在回應之前排空）。
+        const childId = await forkOk(first.client, 'src', await firstTailId(first.client, 'src'));
+        await driveTurn(first.client, childId, '子一');
+        await driveTurn(first.client, childId, '子二');
+        await driveTurn(first.client, 'src', '二');
+        // 前提：兩條第二輪的回覆都還沒寫出去——不讀記憶體、也不先排空的話搜不到。
+        expect(await repliedOnDisk(root, 'src', '第二輪的回覆暗號')).toBe(false);
+        expect(await repliedOnDisk(root, childId, '第二輪的回覆暗號')).toBe(false);
+        expect((await hits(first.client, '第二輪的回覆暗號')).sort()).toEqual(
+          [childId, 'src'].sort(),
+        );
+        for (const threadId of [childId, 'src']) {
+          await liveSourceProven(first.client, root, threadId, '第二輪的回覆暗號');
+        }
+        await stopLive(first.serve);
 
-      // 續接：root 的 header 是讀回來的那一份。重啟後腳本從第一輪重來，第三輪的回覆兩條都沒回過。
-      const second = await startLive(root);
-      for (const threadId of [childId, 'src']) {
-        for (const text of ['再一', '再二', '再三']) await driveTurn(second.client, threadId, text);
-      }
-      expect(await repliedOnDisk(root, 'src', '第三輪的回覆暗號')).toBe(false);
-      expect(await repliedOnDisk(root, childId, '第三輪的回覆暗號')).toBe(false);
-      expect((await hits(second.client, '第三輪的回覆暗號')).sort()).toEqual(
-        [childId, 'src'].sort(),
-      );
-      for (const threadId of [childId, 'src']) {
-        await liveSourceProven(second.client, root, threadId, '第三輪的回覆暗號');
-      }
-    });
+        // 續接：root 的 header 是讀回來的那一份。重啟後腳本從第一輪重來，第三輪的回覆兩條都沒回過。
+        const second = await startLive(root);
+        for (const threadId of [childId, 'src']) {
+          for (const text of ['再一', '再二', '再三'])
+            await driveTurn(second.client, threadId, text);
+        }
+        expect(await repliedOnDisk(root, 'src', '第三輪的回覆暗號')).toBe(false);
+        expect(await repliedOnDisk(root, childId, '第三輪的回覆暗號')).toBe(false);
+        expect((await hits(second.client, '第三輪的回覆暗號')).sort()).toEqual(
+          [childId, 'src'].sort(),
+        );
+        for (const threadId of [childId, 'src']) {
+          await liveSourceProven(second.client, root, threadId, '第三輪的回覆暗號');
+        }
+      },
+    );
 
-    it('還沒實體化的 thread：搜不到（不進索引），搜過之後磁碟上也沒有多出它的檔', async () => {
-      const root = await tmp();
-      const { client } = await startLive(root);
-      await driveTurn(client, 'seen', '已落盤的話');
-      // 讀歷史就把 `fresh` 組起來了（活的、在 `ready` 上），還沒有一輪，批次窗口也還沒到：磁碟上沒有它。
-      expect((await client.threadHistory('fresh')).kind).toBe('ok');
-      expect(await findSession(root, 'fresh')).toBeUndefined();
-      const before = (await sessionsUnder(root)).map((session) => session.header.id).sort();
-      expect(before).toEqual(['seen']);
+    it(
+      '還沒實體化的 thread：搜不到（不進索引），搜過之後磁碟上也沒有多出它的檔',
+      { timeout: SERVE_TEST_TIMEOUT_MS },
+      async () => {
+        const root = await tmp();
+        const { client } = await startLive(root);
+        await driveTurn(client, 'seen', '已落盤的話');
+        // 讀歷史就把 `fresh` 組起來了（活的、在 `ready` 上），還沒有一輪，批次窗口也還沒到：磁碟上沒有它。
+        expect((await client.threadHistory('fresh')).kind).toBe('ok');
+        expect(await findSession(root, 'fresh')).toBeUndefined();
+        const before = (await sessionsUnder(root)).map((session) => session.header.id).sort();
+        expect(before).toEqual(['seen']);
 
-      expect(await hits(client, '已落盤的話')).toEqual(['seen']);
-      expect(await findSession(root, 'fresh')).toBeUndefined();
-      expect((await sessionsUnder(root)).map((session) => session.header.id).sort()).toEqual(
-        before,
-      );
-    });
+        expect(await hits(client, '已落盤的話')).toEqual(['seen']);
+        expect(await findSession(root, 'fresh')).toBeUndefined();
+        expect((await sessionsUnder(root)).map((session) => session.header.id).sort()).toEqual(
+          before,
+        );
+      },
+    );
   },
 );

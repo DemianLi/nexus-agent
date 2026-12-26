@@ -14,16 +14,20 @@
  * 排第幾在 [`fold.test.ts`](../../../packages/nexus-core/src/fold.test.ts)。
  */
 
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { writeFileSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { BaseMessage } from '@langchain/core/messages';
+import type { BaseMessage, ToolMessage } from '@langchain/core/messages';
 import { convertToOpenAITool } from '@langchain/core/utils/function_calling';
 import { MemorySaver } from '@langchain/langgraph';
 import { observationPolicyPlugin } from '@nexus/core/src/core-entries.testkit.js';
+import { toolErrorOf } from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
 import { describe, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
+import type { CreateNexusAgentOptions } from './agent-factory.js';
+import { TextOnlyStateBackend } from './binary-read.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
@@ -58,14 +62,19 @@ const crew: PluginEntry = {
 async function run(
   root: string,
   turns: ScriptedTurn[],
-  options: { policy?: boolean; plugins?: PluginEntry[] } = {},
-): Promise<{ text: string; status?: string }[]> {
+  options: {
+    policy?: boolean;
+    plugins?: PluginEntry[];
+    assembly?: Pick<CreateNexusAgentOptions, 'toolResultStash' | 'sharedWorkspace'>;
+  } = {},
+): Promise<{ text: string; status?: string; code?: string }[]> {
   const { agent, dispose } = await createNexusAgent({
     historySource: 'state',
     model: new ScriptedChatModel({ turns }),
     backend: new ContainedFilesystemBackend({ rootDir: root }),
     checkpointer: new MemorySaver(),
     plugins: options.plugins ?? [],
+    ...options.assembly,
     ...(options.policy !== undefined && { observationPolicy: options.policy }),
   });
   try {
@@ -74,7 +83,11 @@ async function run(
     });
     return (result.messages as (BaseMessage & { status?: string })[])
       .filter((message) => message.getType() === 'tool')
-      .map((message) => ({ text: message.text, status: message.status }));
+      .map((message) => ({
+        text: message.text,
+        status: message.status,
+        code: toolErrorOf(message as ToolMessage)?.code,
+      }));
   } finally {
     await dispose();
   }
@@ -393,4 +406,149 @@ describe('讀失敗不算讀過', () => {
       expect((await readFile(join(root, 'notes.md'))).equals(before)).toBe(true);
     });
   }
+});
+
+/** 掛一條 `/mounted/` 路由：有它，組裝的 composite 就是三層。 */
+const mounted: PluginEntry = {
+  plugin: {
+    name: 'mounted',
+    apply: (registry) => void registry.backend.mount('/mounted/', new TextOnlyStateBackend()),
+  },
+};
+
+/** 在工作區放一份 `relative`。 */
+async function seed(root: string, relative: string): Promise<void> {
+  await mkdir(join(root, relative, '..'), { recursive: true });
+  await writeFile(join(root, relative), ORIGINAL);
+}
+
+describe.each([
+  { label: '沒有開工具結果暫存', stash: false },
+  { label: '開了工具結果暫存', stash: true },
+])('外掛掛了路由：看不到的那幾層路由也分得開（#1910，$label）', ({ stash }) => {
+  async function assembly(): Promise<Pick<CreateNexusAgentOptions, 'toolResultStash'>> {
+    if (!stash) return {};
+    const rootDir = await mkdtemp(join(tmpdir(), 'nexus-observe-stash-'));
+    return { toolResultStash: { rootDir, session: 'observe' } };
+  }
+
+  // 由外到內：外掛那層、歷史那層、暫存那層。
+  it.each(['mounted', 'conversation_history', 'large_tool_results'])(
+    '讀過 `/%s/x.txt` 不等於讀過工作區的同名檔',
+    async (prefix) => {
+      const root = await workspace();
+      await seed(root, `${prefix}/x.txt`);
+      const messages = await run(
+        root,
+        [
+          write(`/${prefix}/x.txt`, '路由那份'),
+          read(`/${prefix}/x.txt`),
+          write(`${prefix}/x.txt`, '蓋掉'),
+          ...DONE,
+        ],
+        { plugins: [mounted], assembly: await assembly() },
+      );
+
+      expect(messages[1]?.status).not.toBe('error');
+      expect(messages[1]?.text).toContain('路由那份');
+      expect(messages[2]?.code).toBe('FS_NOT_OBSERVED');
+      expect(await readFile(join(root, prefix, 'x.txt'), 'utf8')).toBe(ORIGINAL);
+    },
+  );
+
+  it('路由前綴當目錄比：讀過 `/shared/x.txt` 不等於讀過 `/sharedx.txt`', async () => {
+    const root = await workspace();
+    await seed(root, 'sharedx.txt');
+    const shared = await workspace();
+    await seed(shared, 'x.txt');
+    const messages = await run(
+      root,
+      [read('/shared/x.txt'), write('/sharedx.txt', '蓋掉'), ...DONE],
+      {
+        plugins: [mounted],
+        assembly: { ...(await assembly()), sharedWorkspace: { rootDir: shared } },
+      },
+    );
+
+    expect(messages[0]?.status).not.toBe('error');
+    expect(messages[1]?.code).toBe('FS_NOT_OBSERVED');
+    expect(await readFile(join(root, 'sharedx.txt'), 'utf8')).toBe(ORIGINAL);
+  });
+
+  it('對照組：`/mounted/x.txt` 不等於 `/x.txt`', async () => {
+    const root = await workspace();
+    await seed(root, 'x.txt');
+    const messages = await run(
+      root,
+      [
+        write('/mounted/x.txt', '路由那份'),
+        read('/mounted/x.txt'),
+        write('/x.txt', '蓋掉'),
+        ...DONE,
+      ],
+      { plugins: [mounted], assembly: await assembly() },
+    );
+
+    expect(messages[2]?.code).toBe('FS_NOT_OBSERVED');
+    expect(await readFile(join(root, 'x.txt'), 'utf8')).toBe(ORIGINAL);
+  });
+});
+
+describe('鍵跟工作區解路徑一致（#1912）', () => {
+  it('讀 `/notes.md/` 之後改 `/notes.md` 改得動', async () => {
+    const root = await workspace();
+    await run(root, [read('/notes.md/'), edit('原本的內容', '被改掉了'), ...DONE]);
+
+    expect(await readFile(join(root, 'notes.md'), 'utf8')).toContain('被改掉了');
+  });
+
+  it('讀 `/notes.md` 之後寫 `/notes.md/` 寫得進去', async () => {
+    const root = await workspace();
+    await run(root, [read(), write('/notes.md/', '整份換掉'), ...DONE]);
+
+    expect(await readFile(join(root, 'notes.md'), 'utf8')).toBe('整份換掉');
+  });
+
+  it('讀 `/notes.md/` 之後檔案被外部改過，改 `/notes.md` 仍回 FS_STALE_VERSION', async () => {
+    const root = await workspace();
+    const outside: PluginEntry = {
+      plugin: {
+        name: 'outside-writer',
+        apply: (registry) =>
+          void registry.approvals.gate((exec, next) => {
+            if (exec.name === 'edit_file')
+              writeFileSync(join(root, 'notes.md'), `${ORIGINAL}\n別人加的`);
+            return next();
+          }),
+      },
+    };
+    const messages = await run(
+      root,
+      [read('/notes.md/'), edit('原本的內容', '被改掉了'), ...DONE],
+      { plugins: [outside] },
+    );
+
+    expect(messages[1]?.code).toBe('FS_STALE_VERSION');
+    expect(await readFile(join(root, 'notes.md'), 'utf8')).toBe(`${ORIGINAL}\n別人加的`);
+  });
+
+  it('讀 `~x` 之後改 `/~x` 改得動', async () => {
+    const root = await workspace();
+    await seed(root, '~x');
+    await run(root, [
+      read('~x'),
+      {
+        content: '',
+        toolCalls: [
+          {
+            name: 'edit_file',
+            args: { file_path: '/~x', old_string: '原本的內容', new_string: '被改掉了' },
+          },
+        ],
+      },
+      ...DONE,
+    ]);
+
+    expect(await readFile(join(root, '~x'), 'utf8')).toContain('被改掉了');
+  });
 });

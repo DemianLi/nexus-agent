@@ -18,6 +18,7 @@ use nexus_sandbox_spawner::supervisor_protocol::{
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
@@ -52,7 +53,7 @@ fn wait_until(mut done: impl FnMut() -> bool) -> bool {
 fn gone(pid: i32) -> bool {
     match sweep::read_member(pid).unwrap() {
         None => true,
-        Some(member) => member.zombie && member.threads <= 1,
+        Some(member) => member.exited && member.threads <= 1,
     }
 }
 
@@ -84,6 +85,7 @@ struct Options {
     piped_stderr: bool,
     /// 前台連上之後送的 `hello` 版本；`None` 是不送（測試自己送）。
     front_hello: Option<u32>,
+    front_ready: bool,
     /// 讀到 `stop-admission` 時回 `admission-stopped`（並略過它，不交給測試）。
     answer_stop_admission: bool,
     /// `--host` 與它的 `--host-arg`；`None` 是不起宿主。
@@ -94,6 +96,12 @@ struct Options {
     composition: Option<PathBuf>,
     /// 最先起的幾個前台不連進來，依序直接以這些碼結束（[`Harness::front_exits_next_with`]）；不是空的，`Harness::start` 就不等前台連進來。
     front_exits: Vec<i32>,
+    front: Option<PathBuf>,
+    write_roots: Vec<&'static str>,
+    shared_write: Option<&'static str>,
+    /// 假對話行程的 `--log-dir`：測試目錄底下的名字。它在規則底下跑，要寫得進去就得是 `write_roots` 之一。
+    log_dir: Option<&'static str>,
+    oom_score_adj: Option<i32>,
 }
 
 impl Default for Options {
@@ -108,11 +116,17 @@ impl Default for Options {
             broken_stderr: false,
             piped_stderr: false,
             front_hello: Some(PROTOCOL_VERSION),
+            front_ready: true,
             answer_stop_admission: true,
             host: None,
             env: Vec::new(),
             composition: None,
             front_exits: Vec::new(),
+            front: None,
+            write_roots: Vec::new(),
+            shared_write: None,
+            log_dir: None,
+            oom_score_adj: None,
         }
     }
 }
@@ -132,6 +146,7 @@ struct Harness {
     dir: PathBuf,
     stderr: Option<std::fs::File>,
     front_hello: Option<u32>,
+    front_ready: bool,
     answer_stop_admission: bool,
     /// 前台最近一次收到的 `hello` 帶的 token。
     front_token: Vec<u8>,
@@ -146,7 +161,12 @@ impl Harness {
         cmd.arg("--run-dir").arg(dir.join("run"));
         cmd.arg("--audit").arg(dir.join("audit.jsonl"));
         cmd.arg("--front")
-            .arg(example("fake_front"))
+            .arg(
+                options
+                    .front
+                    .clone()
+                    .unwrap_or_else(|| example("fake_front")),
+            )
             .arg("--front-arg")
             .arg(dir.join("front.sock"))
             .arg("--front-arg")
@@ -158,6 +178,20 @@ impl Harness {
         cmd.arg("--conversation").arg(&options.conversation);
         for arg in &options.conversation_args {
             cmd.arg("--conversation-arg").arg(arg);
+        }
+        for name in &options.write_roots {
+            let root = dir.join(name);
+            std::fs::create_dir_all(&root).unwrap();
+            cmd.arg("--conversation-write").arg(&root);
+        }
+        if let Some(name) = options.shared_write {
+            let root = dir.join(name);
+            std::fs::create_dir_all(&root).unwrap();
+            cmd.arg("--shared-write").arg(&root);
+        }
+        if let Some(name) = options.log_dir {
+            cmd.arg("--conversation-arg").arg("--log-dir");
+            cmd.arg("--conversation-arg").arg(dir.join(name));
         }
         cmd.args(["--eof-grace-ms", &options.eof_grace_ms.to_string()]);
         cmd.args([
@@ -183,6 +217,23 @@ impl Harness {
         }
         cmd.args(&options.extra);
         cmd.envs(options.env.iter().map(|(name, value)| (name, value)));
+        if let Some(value) = options.oom_score_adj {
+            let bytes = value.to_string().into_bytes();
+            // SAFETY：fork 之後只做系統呼叫，`bytes` 在 fork 之前就配置好。
+            unsafe {
+                cmd.pre_exec(move || {
+                    let fd = libc::open(c"/proc/self/oom_score_adj".as_ptr(), libc::O_WRONLY);
+                    if fd < 0
+                        || libc::write(fd, bytes.as_ptr().cast(), bytes.len())
+                            != bytes.len() as isize
+                    {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    libc::close(fd);
+                    Ok(())
+                });
+            }
+        }
         let mut stderr_read = None;
         let stderr = if options.piped_stderr {
             let mut fds = [0; 2];
@@ -223,10 +274,11 @@ impl Harness {
             dir,
             stderr: stderr_read,
             front_hello: options.front_hello,
+            front_ready: options.front_ready,
             answer_stop_admission: options.answer_stop_admission,
             front_token: Vec::new(),
         };
-        if options.front_exits.is_empty() {
+        if options.front_exits.is_empty() && options.front.is_none() {
             harness.accept_front();
         }
         harness
@@ -251,6 +303,9 @@ impl Harness {
                     token,
                 } => self.front_token = token,
                 other => panic!("前台的第一框要是 hello，拿到 {other:?}"),
+            }
+            if self.front_ready {
+                self.request(&FrontRequest::Ready);
             }
         }
     }
@@ -284,7 +339,17 @@ impl Harness {
         self.request(&FrontRequest::Ensure {
             thread_id: thread.as_bytes().to_vec(),
             open,
+            shared_root: false,
         });
+    }
+
+    fn up_shared(&mut self, thread: &str) -> PathBuf {
+        self.request(&FrontRequest::Ensure {
+            thread_id: thread.as_bytes().to_vec(),
+            open: OpenMode::Run,
+            shared_root: true,
+        });
+        self.up_of(thread)
     }
 
     fn release(&mut self, thread: &str) {
@@ -644,6 +709,36 @@ fn shutdown_walks_the_teardown_ladder() {
 }
 
 #[test]
+fn shutdown_does_not_wait_for_a_conversation_still_starting() {
+    let mut h = Harness::start(Options {
+        conversation_args: vec!["--ready-after-ms".into(), "60000".into()],
+        eof_grace_ms: 60_000,
+        extra: vec!["--warm", "1"],
+        ..Options::default()
+    });
+    let run = h.dir.join("run");
+    let mut socket = None;
+    assert!(wait_until(|| {
+        socket = std::fs::read_dir(&run)
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| {
+                let path = entry.ok()?.path();
+                let name = path.to_str()?.strip_suffix(".log")?;
+                Some(PathBuf::from(name))
+            })
+            .find(|socket| log(socket).iter().any(|l| l.starts_with("pid ")));
+        socket.is_some()
+    }));
+    kill(h.pid(), libc::SIGTERM);
+    assert!(h.wait_exit().success());
+    assert_eq!(log(&socket.unwrap())[1..], ["sigterm"]);
+    assert!(h
+        .audit_line("\"role\":\"conversation\"")
+        .contains("\"cause\":\"shutdown\""));
+}
+
+#[test]
 fn second_stop_signal_kills_at_once() {
     let mut h = Harness::start(Options {
         eof_grace_ms: 600_000,
@@ -979,6 +1074,88 @@ fn a_front_start_failure_after_the_front_was_up_restarts_it() {
         fronts[1].contains(&format!("\"exit_code\":{FRONT_EXIT_START}")),
         "{fronts:?}"
     );
+}
+
+fn assert_gave_up_starting_the_front(h: &mut Harness) {
+    assert_eq!(h.wait_exit().code(), Some(6));
+    assert_eq!(front_lines(h).len(), 5, "{:?}", front_lines(h));
+    assert!(
+        supervisor_stderr(h).contains("前台起好之前連續失敗 5 次，整台停機"),
+        "{}",
+        supervisor_stderr(h)
+    );
+}
+
+#[test]
+fn a_front_that_keeps_crashing_before_it_is_ready_stops_everything() {
+    let mut h = Harness::start(Options {
+        front_exits: vec![1; 5],
+        ..Options::default()
+    });
+    assert_gave_up_starting_the_front(&mut h);
+}
+
+#[test]
+fn a_front_that_cannot_start_after_one_crash_stops_everything() {
+    let mut h = Harness::start(Options {
+        front_exits: vec![
+            1,
+            FRONT_EXIT_START,
+            FRONT_EXIT_START,
+            FRONT_EXIT_START,
+            FRONT_EXIT_START,
+        ],
+        ..Options::default()
+    });
+    assert_gave_up_starting_the_front(&mut h);
+}
+
+#[test]
+fn a_front_that_cannot_be_spawned_stops_everything() {
+    let mut h = Harness::start(Options {
+        front: Some(PathBuf::from("/nonexistent/front")),
+        ..Options::default()
+    });
+    assert_gave_up_starting_the_front(&mut h);
+}
+
+#[test]
+fn a_front_that_dies_after_hello_but_before_ready_leaves_no_orphan() {
+    let mut h = Harness::start(Options {
+        front_ready: false,
+        ..Options::default()
+    });
+    let socket = h.up("a");
+    let conversation = logged_pid(&socket, "pid");
+    for _ in 0..4 {
+        h.front = None;
+        h.accept_front();
+    }
+    h.front = None;
+    assert_gave_up_starting_the_front(&mut h);
+    assert!(gone(conversation), "對話行程 {conversation} 還活著");
+}
+
+#[test]
+fn a_front_that_has_been_ready_keeps_restarting_past_the_limit() {
+    let mut h = Harness::start(Options::default());
+    for _ in 0..6 {
+        h.front = None;
+        h.accept_front();
+    }
+    assert!(h.child.try_wait().unwrap().is_none(), "監督行程不該停");
+}
+
+#[test]
+fn a_stop_during_startup_exits_0_even_at_the_failure_limit() {
+    let mut h = Harness::start(Options {
+        front_exits: vec![1; 4],
+        front_ready: false,
+        ..Options::default()
+    });
+    h.accept_front();
+    kill(h.pid(), libc::SIGTERM);
+    assert_eq!(h.wait_exit().code(), Some(0));
 }
 
 #[test]
@@ -2531,6 +2708,7 @@ fn a_front_whose_first_frame_is_not_a_matching_hello_stops_everything_with_3() {
         FrontRequest::Ensure {
             thread_id: b"a".to_vec(),
             open: OpenMode::Run,
+            shared_root: false,
         },
     ];
     for first in wrong {
@@ -3160,6 +3338,54 @@ fn a_host_that_dies_after_ready_restarts_with_the_whole_table_and_never_stops_ev
     assert!(!gone(logged_pid(&a, "pid")));
 }
 
+#[test]
+fn a_host_that_dies_after_ready_leaves_a_bound_pair_alone() {
+    let mut h = Harness::start(Options {
+        host: fake_host(&[]),
+        ..paired()
+    });
+    let socket = h.up("a");
+    let leaf = leaf_socket(&socket);
+    assert!(wait_until(|| log(&leaf)
+        .get(1)
+        .is_some_and(|line| line == "bind a")));
+    let composition = composition_pid(&h, &socket);
+    let leaf_pid = last_leaf_pid(&leaf);
+    let both_granted = |segment: &[String]| {
+        segment
+            .iter()
+            .any(|l| *l == format!("grant {composition} composition a"))
+            && segment
+                .iter()
+                .any(|l| *l == format!("grant {leaf_pid} conversation a"))
+    };
+    assert!(
+        wait_until(|| host_segments(&h)
+            .first()
+            .is_some_and(|s| both_granted(&s[..]))),
+        "{:?}",
+        host_log(&h)
+    );
+
+    let host = running_fake_host(&h).expect("宿主在跑");
+    kill(host, libc::SIGKILL);
+    assert!(
+        wait_until(|| host_segments(&h)
+            .get(1)
+            .is_some_and(|s| both_granted(&s[..]))),
+        "宿主重起後要整張表重送：{:?}",
+        host_log(&h)
+    );
+
+    // 前台的訊息照順序來：宿主死掉之後若送過這條的 `down`，這裡會先拿到它而失敗。
+    assert_eq!(h.up("a"), socket);
+    assert_eq!(leaf_behind(&socket), leaf_pid);
+    assert_eq!(composition_pid(&h, &socket), composition);
+    assert!(!gone(composition as i32));
+    assert!(!gone(leaf_pid as i32));
+    assert!(pair_audit(&h).is_empty(), "{:?}", pair_audit(&h));
+}
+
 /// 停機中再收到停止訊號：宿主與對話行程一起被 SIGKILL，之後收對話行程時不把寫端已關的宿主當成「收不下撤銷」而再殺一次。
 #[test]
 fn a_second_stop_signal_sends_no_revoke_to_the_host_it_just_killed() {
@@ -3706,7 +3932,6 @@ fn a_composition_is_on_the_host_identity_table_and_revoked_before_it_is_reaped()
     );
 }
 
-/// 帶 `--composition` 時宿主的 argv 多一個 `--mcp-composition-only`（宿主的 `mcp/client` 只收組合行程）；不帶（出貨預設）就沒有。
 #[test]
 fn the_host_is_told_mcp_is_composition_only_exactly_when_the_supervisor_runs_pairs() {
     let mut h = Harness::start(Options {
@@ -3734,6 +3959,29 @@ fn the_host_is_told_mcp_is_composition_only_exactly_when_the_supervisor_runs_pai
         "{:?}",
         host_log(&plain)
     );
+}
+
+#[test]
+fn the_supervisor_never_passes_the_macos_mcp_stop_flags_to_the_host() {
+    for options in [paired(), Options::default()] {
+        let mut h = Harness::start(Options {
+            host: fake_host(&[]),
+            ..options
+        });
+        h.up("a");
+        assert!(
+            wait_until(|| host_log(&h).iter().any(|l| l.starts_with("grant "))),
+            "{:?}",
+            host_log(&h)
+        );
+        let log = host_log(&h);
+        assert!(log.iter().any(|l| l.starts_with("start ")), "{log:?}");
+        assert!(
+            !log.iter()
+                .any(|l| l == "mcp-groups-file" || l == "mcp-stop-grace-ms"),
+            "{log:?}"
+        );
+    }
 }
 
 /// 起一對：`up` 的 socket 是組合行程的，經它連得到葉子、回得來；`bind` 是經橋到葉子的。
@@ -4847,7 +5095,7 @@ fn wait_until_zombie_with_threads(pid: i32) {
     assert!(
         wait_until(|| sweep::read_member(pid)
             .unwrap()
-            .is_some_and(|m| m.zombie && m.threads >= 2)),
+            .is_some_and(|m| m.exited && m.threads >= 2)),
         "{pid} 沒變成主執行緒結束、執行緒還在的樣子：{:?}",
         sweep::read_member(pid)
     );
@@ -5062,6 +5310,156 @@ fn s3_shutdown_with_the_front_already_gone_still_sweeps() {
         "{leader} {grandchild}"
     );
     sweep_line(&h);
+}
+
+/// 讓監督行程下一次 `poll` 回錯：放好觸發檔，再送一個 `SIGCHLD` 叫醒它走到下一輪。
+fn fail_next_poll(h: &Harness, trigger: &Path) {
+    std::fs::write(trigger, "").unwrap();
+    kill(h.pid(), libc::SIGCHLD);
+}
+
+/// 執行中 `poll` 失敗：結束之前照樣收屍、掃宿主的 session，結束碼是 1。
+/// 孫行程自成一組、留在宿主的 session，對宿主那一組送的 SIGKILL 打不到它，只有掃描收得掉。
+#[test]
+fn p1_a_failing_poll_still_sweeps_the_host_session() {
+    let (host, file, dir) = stdio_host(&[], None);
+    let trigger = dir.join("fail-poll");
+    let mut h = Harness::start(Options {
+        host,
+        env: vec![("NEXUS_SUPERVISOR_TEST_FAIL_POLL", trigger.clone())],
+        // 開著預熱池：收屍途中要是補行程，就永遠收不完。
+        extra: vec!["--warm", "1"],
+        ..Options::default()
+    });
+    let conversation = h.up("a");
+    let conversation = logged_pid(&conversation, "pid");
+    let (_, leader, grandchild) = host_with_members(&h, &file);
+    fail_next_poll(&h, &trigger);
+    assert_eq!(h.wait_exit().code(), Some(1));
+    assert!(
+        wait_until(|| gone(leader) && gone(grandchild) && gone(conversation)),
+        "{leader} {grandchild} {conversation}"
+    );
+    let line = sweep_line(&h);
+    assert!(signalled_pids(&line).contains(&grandchild), "{line}");
+    h.audit_line("\"thread\":\"a\"");
+    let stderr = std::fs::read_to_string(h.dir.join("supervisor.err")).unwrap();
+    assert!(!stderr.contains("收不完子行程"), "{stderr}");
+}
+
+/// 收屍等不到時到期限就結束，結束碼仍是 1。測試用 `ptrace` 接住 `traced`：它被殺之後的殭屍要等追蹤者收過，監督行程的 `waitid` 才看得到。
+fn assert_gives_up_on(mut h: Harness, trigger: &Path, traced: i32) {
+    // SAFETY：只附著到測試自己的後代，不停住它。
+    let seized = unsafe { libc::ptrace(libc::PTRACE_SEIZE, traced, 0, 0) };
+    assert_eq!(seized, 0, "{}", std::io::Error::last_os_error());
+    let started = Instant::now();
+    fail_next_poll(&h, trigger);
+    let code = h.wait_exit().code();
+    let elapsed = started.elapsed();
+    let mut status = 0;
+    // SAFETY：收掉追蹤中的殭屍，讓它回到原本的父行程手上。
+    unsafe { libc::waitpid(traced, &mut status, libc::__WALL) };
+    assert_eq!(code, Some(1));
+    // 早於期限結束的話，代表沒有等 `traced`，這支什麼都沒測到。
+    assert!(elapsed >= Duration::from_secs(4), "{elapsed:?}");
+    // 期限是 5 秒，留寬一點給忙的機器。
+    assert!(elapsed < Duration::from_secs(10), "{elapsed:?}");
+}
+
+fn failing_poll_options(options: Options, trigger: &Path) -> Options {
+    Options {
+        env: vec![("NEXUS_SUPERVISOR_TEST_FAIL_POLL", trigger.to_path_buf())],
+        ..options
+    }
+}
+
+#[test]
+fn p2_a_failing_poll_gives_up_on_a_host_it_cannot_collect() {
+    let (host, file, dir) = stdio_host(&[], None);
+    let trigger = dir.join("fail-poll");
+    let h = Harness::start(failing_poll_options(
+        Options {
+            host,
+            ..Options::default()
+        },
+        &trigger,
+    ));
+    let (host_pid, leader, grandchild) = host_with_members(&h, &file);
+    assert_gives_up_on(h, &trigger, host_pid);
+    // 宿主沒被收，掃描沒跑到它的 session：自己收掉。
+    for pid in [leader, grandchild] {
+        kill(pid as u32, libc::SIGKILL);
+    }
+}
+
+#[test]
+fn p3_a_failing_poll_waits_for_the_front_until_the_limit() {
+    let trigger = temp_dir("nsup", "p3").join("fail-poll");
+    let h = Harness::start(failing_poll_options(Options::default(), &trigger));
+    let front = children(h.pid());
+    assert_eq!(front.len(), 1, "只起了前台：{front:?}");
+    assert_gives_up_on(h, &trigger, front[0] as i32);
+}
+
+#[test]
+fn p4_a_failing_poll_waits_for_a_conversation_until_the_limit() {
+    let trigger = temp_dir("nsup", "p4").join("fail-poll");
+    let mut h = Harness::start(failing_poll_options(Options::default(), &trigger));
+    let socket = h.up("a");
+    let conversation = logged_pid(&socket, "pid");
+    assert_gives_up_on(h, &trigger, conversation);
+}
+
+#[test]
+fn p5_a_failing_poll_waits_for_a_composition_until_the_limit() {
+    let trigger = temp_dir("nsup", "p5").join("fail-poll");
+    let mut h = Harness::start(failing_poll_options(paired(), &trigger));
+    let socket = h.up("a");
+    let composition = composition_pid(&h, &socket) as i32;
+    assert_gives_up_on(h, &trigger, composition);
+}
+
+/// 對話行程留下、自己 `setsid` 的背景行程過繼給監督行程：`poll` 失敗的收尾不收它。
+#[test]
+fn p6_a_failing_poll_leaves_an_adopted_background_process_alone() {
+    let dir = temp_dir("nsup", "p6");
+    let trigger = dir.join("fail-poll");
+    let pid_file = dir.join("background.pid");
+    let wrapper = dir.join("conversation.sh");
+    std::fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\n(setsid sh -c 'echo $$ > {}; exec /bin/sleep 60' </dev/null >/dev/null 2>&1 &)\nexec {} \"$@\"\n",
+            pid_file.display(),
+            Options::default().conversation.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(
+        &wrapper,
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
+    let mut h = Harness::start(failing_poll_options(
+        Options {
+            conversation: wrapper,
+            ..Options::default()
+        },
+        &trigger,
+    ));
+    h.up("a");
+    let background = grandchild_pid(&pid_file);
+    // 中間那層 subshell 結束了，它已經是監督行程的子行程；還掛在對話行程底下的話，這支分不出收不收過繼來的。
+    assert!(
+        wait_until(|| session_of(background) == Some(background)
+            && children(h.pid()).contains(&(background as u32))),
+        "{background} 沒有過繼給監督行程"
+    );
+    fail_next_poll(&h, &trigger);
+    assert_eq!(h.wait_exit().code(), Some(1));
+    let survived = !gone(background);
+    kill(background as u32, libc::SIGKILL);
+    assert!(survived, "過繼來的背景行程 {background} 被收掉了");
 }
 
 /// 宿主被殺後重起，舊宿主的成員先收乾淨，新宿主有自己的一組。
@@ -5310,4 +5708,457 @@ fn the_composition_hello_carries_the_model_request_limit_too() {
             })
     };
     assert!(wait_until(heard));
+}
+
+fn landlock_or_skip() -> bool {
+    if nexus_sandbox_spawner::landlock::kernel_abi() >= 1 {
+        return true;
+    }
+    assert_ne!(
+        std::env::var("NEXUS_REQUIRE_LANDLOCK").as_deref(),
+        Ok("1"),
+        "這個核心沒有 Landlock"
+    );
+    eprintln!("跳過：這個核心沒有 Landlock");
+    false
+}
+
+fn log_in(dir: &Path, socket: &Path) -> Vec<String> {
+    std::fs::read_to_string(dir.join(format!(
+        "{}.log",
+        socket.file_name().unwrap().to_string_lossy()
+    )))
+    .unwrap_or_default()
+    .lines()
+    .map(String::from)
+    .collect()
+}
+
+#[track_caller]
+fn logged_outcome(dir: &Path, socket: &Path, prefix: &str) -> String {
+    let mut found = None;
+    assert!(
+        wait_until(|| {
+            found = log_in(dir, socket).into_iter().find_map(|line| {
+                line.strip_prefix(prefix)
+                    .map(|rest| rest.trim().to_string())
+            });
+            found.is_some()
+        }),
+        "紀錄裡沒有 {prefix}：{:?}",
+        log_in(dir, socket)
+    );
+    found.unwrap()
+}
+
+const EACCES: &str = "errno 13";
+
+#[test]
+fn a_conversation_can_only_write_its_write_roots_its_tmpdir_and_sockets_in_the_run_dir() {
+    if !landlock_or_skip() {
+        return;
+    }
+    let mut h = Harness::start(Options {
+        write_roots: vec!["w"],
+        log_dir: Some("w"),
+        ..Options::default()
+    });
+    let w = h.dir.join("w");
+    let run = h.dir.join("run");
+    let journal = h.dir.join("plugin-journal.jsonl");
+    let key = h.dir.join("config-hash-key.json");
+    std::fs::write(&journal, b"").unwrap();
+    std::fs::write(&key, b"{}").unwrap();
+    let audit = h.dir.join("audit.jsonl");
+    // 別條對話的 socket：測試自己在 run 綁一個、整條測試都留著，不靠另一條對話活到試刪的時候（它可能被逐出、socket 先被監督行程刪掉）。
+    let other = run.join("c18446744073709551615.sock");
+    let _other = UnixListener::bind(&other).unwrap();
+    // 自己的程式所在的目錄（真的對話行程是 node 讀的 .js）：改不了旁邊的檔、也建不了新檔。正在跑的那支執行檔不拿來試：開它來寫是 ETXTBSY，輪不到 Landlock。
+    let program = example("pgexec");
+    assert!(program.exists());
+    let beside = program.with_file_name("planted");
+    let thread = [
+        "probe".to_string(),
+        format!("write:{}/inside", w.display()),
+        format!("write:{}/outside", h.dir.display()),
+        format!("write:{}", audit.display()),
+        format!("write:{}", journal.display()),
+        format!("write:{}", key.display()),
+        format!("write:{}", program.display()),
+        format!("write:{}", beside.display()),
+        format!("unlink:{}", other.display()),
+        format!("write:{}/plain", run.display()),
+        format!("bind:{}/mine.sock", run.display()),
+        "tmpdir".to_string(),
+    ]
+    .join(",");
+    let socket = h.up(&thread);
+    let outcome = |prefix: String| logged_outcome(&w, &socket, &prefix);
+    assert_eq!(outcome(format!("write {}/inside ", w.display())), "ok");
+    assert!(w.join("inside").exists());
+    assert_eq!(
+        outcome(format!("write {}/outside ", h.dir.display())),
+        EACCES
+    );
+    assert!(!h.dir.join("outside").exists());
+    assert_eq!(outcome(format!("write {} ", audit.display())), EACCES);
+    assert_eq!(outcome(format!("write {} ", journal.display())), EACCES);
+    assert_eq!(outcome(format!("write {} ", key.display())), EACCES);
+    assert_eq!(outcome(format!("write {} ", program.display())), EACCES);
+    assert_eq!(outcome(format!("write {} ", beside.display())), EACCES);
+    assert!(!beside.exists());
+    assert_eq!(outcome(format!("unlink {} ", other.display())), EACCES);
+    assert!(other.exists());
+    assert_eq!(outcome(format!("write {}/plain ", run.display())), EACCES);
+    assert_eq!(outcome(format!("bind {}/mine.sock ", run.display())), "ok");
+    let tmpdir = PathBuf::from(logged_outcome(&w, &socket, "tmpdir "));
+    assert_eq!(tmpdir.parent().unwrap(), run);
+    assert_eq!(std::fs::metadata(&tmpdir).unwrap().mode() & 0o777, 0o700);
+    assert_eq!(outcome(format!("write {}/probe ", tmpdir.display())), "ok");
+    let abi = nexus_sandbox_spawner::landlock::kernel_abi();
+    if abi >= nexus_sandbox_spawner::landlock::WANTED_ABI {
+        assert!(!h
+            .audit()
+            .iter()
+            .any(|line| line.contains("conversation-landlock")));
+    }
+}
+
+fn legacy_options(extra: Vec<&'static str>) -> Options {
+    Options {
+        write_roots: vec!["w"],
+        shared_write: Some("ws"),
+        log_dir: Some("w"),
+        extra,
+        ..Options::default()
+    }
+}
+
+#[test]
+fn only_a_shared_root_thread_can_write_the_shared_dir_and_it_never_takes_a_warm_one() {
+    if !landlock_or_skip() {
+        return;
+    }
+    let mut h = Harness::start(legacy_options(vec!["--warm", "1"]));
+    let (w, ws) = (h.dir.join("w"), h.dir.join("ws"));
+    let warm = h.dir.join("run/c1.sock");
+    assert!(
+        wait_until(|| log_in(&w, &warm)
+            .iter()
+            .any(|line| line.starts_with("pid "))),
+        "預熱的沒起來"
+    );
+
+    let old = h.up_shared(&format!("old,write:{}/old", ws.display()));
+    assert_ne!(old, warm);
+    assert_eq!(
+        logged_outcome(&w, &old, &format!("write {}/old ", ws.display())),
+        "ok"
+    );
+
+    let new = h.up(&format!("new,write:{}/new", ws.display()));
+    assert_eq!(new, warm);
+    assert_eq!(
+        logged_outcome(&w, &new, &format!("write {}/new ", ws.display())),
+        EACCES
+    );
+    assert!(!ws.join("new").exists());
+}
+
+#[test]
+fn a_shared_root_thread_takes_the_slot_of_a_warm_conversation_when_full() {
+    if !landlock_or_skip() {
+        return;
+    }
+    let mut h = Harness::start(legacy_options(vec!["--warm", "1", "--capacity", "1"]));
+    let w = h.dir.join("w");
+    let warm = h.dir.join("run/c1.sock");
+    assert!(
+        wait_until(|| log_in(&w, &warm)
+            .iter()
+            .any(|line| line.starts_with("pid "))),
+        "預熱的沒起來"
+    );
+    assert_eq!(h.up_shared("old"), h.dir.join("run/c2.sock"));
+    let line = h.audit_line("\"cause\":\"evicted\"");
+    assert!(line.contains("\"thread\":\"\""), "{line}");
+    let err = std::fs::read_to_string(h.dir.join("supervisor.err")).unwrap();
+    assert!(!err.contains("後再補"), "{err}");
+}
+
+#[test]
+fn without_landlock_a_shared_root_thread_still_takes_the_warm_one() {
+    if !landlock_or_skip() {
+        return;
+    }
+    let mut h = Harness::start(Options {
+        env: vec![("NEXUS_SPAWNER_TEST_ABI_CAP", PathBuf::from("0"))],
+        ..legacy_options(vec!["--warm", "1"])
+    });
+    let w = h.dir.join("w");
+    let warm = h.dir.join("run/c1.sock");
+    assert!(
+        wait_until(|| log_in(&w, &warm)
+            .iter()
+            .any(|line| line.starts_with("pid "))),
+        "預熱的沒起來"
+    );
+    assert_eq!(h.up_shared("old"), warm);
+}
+
+#[test]
+fn without_the_shared_write_flag_a_shared_root_thread_still_takes_the_warm_one() {
+    if !landlock_or_skip() {
+        return;
+    }
+    let mut h = Harness::start(Options {
+        shared_write: None,
+        ..legacy_options(vec!["--warm", "1"])
+    });
+    let w = h.dir.join("w");
+    let warm = h.dir.join("run/c1.sock");
+    assert!(
+        wait_until(|| log_in(&w, &warm)
+            .iter()
+            .any(|line| line.starts_with("pid "))),
+        "預熱的沒起來"
+    );
+    assert_eq!(h.up_shared("old"), warm);
+}
+
+#[test]
+fn a_shared_root_thread_does_not_take_a_warm_pair() {
+    if !landlock_or_skip() {
+        return;
+    }
+    let mut h = Harness::start(Options {
+        composition: paired().composition,
+        ..legacy_options(vec!["--warm", "1", "--capacity", "1"])
+    });
+    let w = h.dir.join("w");
+    let leaf = h.dir.join("run/c1.l.sock");
+    assert!(
+        wait_until(|| !log_in(&w, &leaf).is_empty()),
+        "預熱的葉子沒起來"
+    );
+    assert_eq!(h.up_shared("old"), h.dir.join("run/c2.sock"));
+    let err = std::fs::read_to_string(h.dir.join("supervisor.err")).unwrap();
+    assert!(err.contains("收掉預熱的組合行程"), "{err}");
+}
+
+#[test]
+fn without_a_shared_dir_the_flag_changes_nothing() {
+    let mut h = harness_with(vec!["--warm", "1"]);
+    let warm = h.dir.join("run/c1.sock");
+    assert!(wait_until(|| log(&warm).len() == 1), "預熱的沒起來");
+    assert_eq!(h.up_shared("old"), warm);
+}
+
+#[test]
+fn the_tmpdir_goes_away_with_its_conversation() {
+    let mut h = Harness::start(Options::default());
+    let socket = h.up("a,tmpdir");
+    let run = h.dir.join("run");
+    let tmpdir = PathBuf::from(logged_outcome(&run, &socket, "tmpdir "));
+    assert!(tmpdir.is_dir());
+    assert_eq!(
+        logged_outcome(&run, &socket, &format!("write {}/probe ", tmpdir.display())),
+        "ok"
+    );
+    kill(logged_pid(&socket, "pid") as u32, libc::SIGKILL);
+    assert_eq!(h.down_of("a,tmpdir"), DeathCause::Crash);
+    assert!(wait_until(|| !tmpdir.exists()), "{} 還在", tmpdir.display());
+}
+
+#[test]
+fn an_old_kernel_abi_is_partial_audited_and_still_confines_writes() {
+    if !landlock_or_skip() {
+        return;
+    }
+    let mut h = Harness::start(Options {
+        write_roots: vec!["w"],
+        log_dir: Some("w"),
+        env: vec![("NEXUS_SPAWNER_TEST_ABI_CAP", PathBuf::from("3"))],
+        ..Options::default()
+    });
+    let line = h.audit_line("conversation-landlock");
+    assert!(line.contains("\"abi\":3,\"status\":\"partial\""), "{line}");
+    let w = h.dir.join("w");
+    let socket = h.up(&format!("p,write:{}/outside", h.dir.display()));
+    assert_eq!(
+        logged_outcome(&w, &socket, &format!("write {}/outside ", h.dir.display())),
+        EACCES
+    );
+}
+
+#[test]
+fn an_unopenable_write_root_refuses_to_start_the_conversation() {
+    if !landlock_or_skip() {
+        return;
+    }
+    let mut h = Harness::start(Options {
+        write_roots: vec!["w"],
+        log_dir: Some("w"),
+        ..Options::default()
+    });
+    std::fs::remove_dir(h.dir.join("w")).unwrap();
+    assert_eq!(h.down("gone"), DeathCause::Crash);
+    let line = h.audit_line("\"thread\":\"gone\"");
+    assert!(line.contains("Landlock 規則建不起來"), "{line}");
+}
+
+/// 卡上定的對話行程 `oom_score_adj`（#4153）。照卡寫在這裡，不從被測的 crate 取。
+const LEAF_OOM_SCORE_ADJ: i32 = 800;
+
+fn oom_score_adj(pid: u32) -> i32 {
+    std::fs::read_to_string(format!("/proc/{pid}/oom_score_adj"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap()
+}
+
+fn leaves_and_others(h: &Harness) -> (Vec<u32>, Vec<(u32, String)>) {
+    let mut leaves = Vec::new();
+    let mut others = Vec::new();
+    for pid in children(h.pid()) {
+        let cmdline = proc_file(pid, "cmdline");
+        let program = cmdline.split(|b| *b == 0).next().unwrap_or_default();
+        let name = String::from_utf8_lossy(program)
+            .rsplit('/')
+            .next()
+            .unwrap()
+            .to_string();
+        if name == "fake_conversation" {
+            leaves.push(pid);
+        } else {
+            others.push((pid, name));
+        }
+    }
+    (leaves, others)
+}
+
+#[track_caller]
+fn assert_oom_score_adj(h: &Harness, leaves: usize, others: &[&str], leaf: i32, baseline: i32) {
+    let mut seen = (Vec::new(), Vec::new());
+    let settled = wait_until(|| {
+        seen = leaves_and_others(h);
+        let mut names: Vec<&str> = seen.1.iter().map(|(_, name)| name.as_str()).collect();
+        names.sort_unstable();
+        seen.0.len() == leaves && names == others
+    });
+    assert!(settled, "監督行程底下的行程不對：{seen:?}");
+    let got: Vec<i32> = seen.0.iter().map(|&pid| oom_score_adj(pid)).collect();
+    assert_eq!(got, vec![leaf; leaves], "對話行程 {:?}", seen.0);
+    for (pid, name) in &seen.1 {
+        assert_eq!(oom_score_adj(*pid), baseline, "{name}（{pid}）被動到了");
+    }
+    assert_eq!(oom_score_adj(h.pid()), baseline, "監督行程本身被動到了");
+}
+
+#[test]
+fn paired_leaves_raise_oom_score_adj_and_nothing_else_moves() {
+    if !landlock_or_skip() {
+        return;
+    }
+    let mut h = Harness::start(Options {
+        host: fake_host(&[]),
+        write_roots: vec!["w"],
+        log_dir: Some("w"),
+        extra: vec!["--warm", "1"],
+        ..paired()
+    });
+    let baseline = oom_score_adj(h.pid());
+    assert!(baseline < LEAF_OOM_SCORE_ADJ, "{baseline}");
+    let socket = h.up("a");
+    let others = [
+        "fake_front",
+        "fake_host",
+        "nexus-composition",
+        "nexus-composition",
+    ];
+    assert_oom_score_adj(&h, 2, &others, LEAF_OOM_SCORE_ADJ, baseline);
+    let old = leaf_behind(&socket);
+    kill(old, libc::SIGKILL);
+    assert_eq!(h.down_of("a"), DeathCause::Crash);
+    assert_eq!(h.up("a"), socket);
+    let refilled = leaf_behind(&socket);
+    assert_ne!(refilled, old);
+    assert_eq!(oom_score_adj(refilled), LEAF_OOM_SCORE_ADJ);
+    assert_oom_score_adj(&h, 2, &others, LEAF_OOM_SCORE_ADJ, baseline);
+}
+
+#[test]
+fn unpaired_conversations_raise_oom_score_adj_and_nothing_else_moves() {
+    if !landlock_or_skip() {
+        return;
+    }
+    let mut h = Harness::start(Options {
+        host: fake_host(&[]),
+        write_roots: vec!["w"],
+        log_dir: Some("w"),
+        extra: vec!["--warm", "1"],
+        ..Options::default()
+    });
+    let baseline = oom_score_adj(h.pid());
+    assert!(baseline < LEAF_OOM_SCORE_ADJ, "{baseline}");
+    h.up("a");
+    assert_oom_score_adj(
+        &h,
+        2,
+        &["fake_front", "fake_host"],
+        LEAF_OOM_SCORE_ADJ,
+        baseline,
+    );
+}
+
+#[test]
+fn an_inherited_oom_score_adj_above_the_constant_is_not_lowered() {
+    let mut h = Harness::start(Options {
+        host: fake_host(&[]),
+        oom_score_adj: Some(LEAF_OOM_SCORE_ADJ + 100),
+        ..paired()
+    });
+    assert_eq!(oom_score_adj(h.pid()), LEAF_OOM_SCORE_ADJ + 100);
+    let socket = h.up("a");
+    assert_eq!(
+        oom_score_adj(leaf_behind(&socket)),
+        LEAF_OOM_SCORE_ADJ + 100
+    );
+    assert_oom_score_adj(
+        &h,
+        1,
+        &["fake_front", "fake_host", "nexus-composition"],
+        LEAF_OOM_SCORE_ADJ + 100,
+        LEAF_OOM_SCORE_ADJ + 100,
+    );
+}
+
+#[test]
+fn an_unwritable_oom_score_adj_is_announced_once_and_conversations_still_start() {
+    // 目錄讀得開、寫不開：只有不存在的路徑的話，探測開成唯讀也看不出來。
+    let dir = temp_dir("nsup", "oom");
+    for (path, errno) in [
+        (dir.join("missing/oom_score_adj"), libc::ENOENT),
+        (dir, libc::EISDIR),
+    ] {
+        let mut h = Harness::start(Options {
+            env: vec![("NEXUS_SPAWNER_TEST_OOM_SCORE_ADJ_PATH", path)],
+            ..Options::default()
+        });
+        let line = h.audit_line("conversation-oom-score-adj");
+        assert!(line.contains(&format!("\"errno\":{errno}")), "{line}");
+        let baseline = oom_score_adj(h.pid());
+        h.up("a");
+        h.up("b");
+        assert_oom_score_adj(&h, 2, &["fake_front"], baseline, baseline);
+        let announced = h
+            .audit()
+            .iter()
+            .filter(|line| line.contains("conversation-oom-score-adj"))
+            .count();
+        assert_eq!(announced, 1, "{:?}", h.audit());
+        let err = std::fs::read_to_string(h.dir.join("supervisor.err")).unwrap();
+        assert_eq!(err.matches("oom_score_adj 寫不進去").count(), 1, "{err}");
+    }
 }

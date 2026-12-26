@@ -54,56 +54,65 @@ class FakeGh:
         raise RuntimeError(f'gh {" ".join(args[:2])} 失敗：沒登記的請求 {args}')
 
 
-def files(*names: str, renamed: dict[str, str] | None = None) -> dict:
+def files(*names: str, renamed: dict[str, str] | None = None, behind: int = 0) -> dict:
     entries = [{'filename': n} for n in names]
     entries += [{'filename': new, 'previous_filename': old} for new, old in (renamed or {}).items()]
-    return {'merge_base_commit': {'sha': sha('m')}, 'files': entries}
+    return {'merge_base_commit': {'sha': sha('m')}, 'behind_by': behind, 'files': entries}
 
 
 class ClassifyTest(unittest.TestCase):
     def test_conflict_needs_sync_even_without_overlap(self) -> None:
-        self.assertTrue(classify(['a.ts'], ['b.ts'], True).sync)
+        self.assertTrue(classify(['a.ts'], ['b.ts'], True, 0).sync)
 
     def test_no_conflict_and_no_overlap_skips(self) -> None:
-        self.assertFalse(classify(['a.ts'], ['b.ts'], False).sync)
+        self.assertFalse(classify(['a.ts'], ['b.ts'], False, 0).sync)
 
     def test_code_overlap_needs_sync(self) -> None:
-        self.assertTrue(classify(['a.ts', 'x.md'], ['a.ts'], False).sync)
+        self.assertTrue(classify(['a.ts', 'x.md'], ['a.ts'], False, 0).sync)
 
     def test_config_overlap_needs_sync(self) -> None:
         for path in ('pnpm-lock.yaml', 'harness/apps/harness/package.json', 'docs/persistence-schema.json'):
-            self.assertTrue(classify([path], [path], False).sync, path)
+            self.assertTrue(classify([path], [path], False, 0).sync, path)
 
     def test_md_only_overlap_skips(self) -> None:
-        self.assertFalse(classify(['docs/operations.md'], ['docs/operations.md', 'a.ts'], False).sync)
+        self.assertFalse(classify(['docs/operations.md'], ['docs/operations.md', 'a.ts'], False, 0).sync)
 
     def test_md_overlap_plus_code_overlap_needs_sync(self) -> None:
-        self.assertTrue(classify(['docs/operations.md', 'a.ts'], ['docs/operations.md', 'a.ts'], False).sync)
+        self.assertTrue(classify(['docs/operations.md', 'a.ts'], ['docs/operations.md', 'a.ts'], False, 0).sync)
 
     def test_upper_case_md_is_still_a_doc(self) -> None:
-        self.assertFalse(classify(['README.MD'], ['README.MD'], False).sync)
+        self.assertFalse(classify(['README.MD'], ['README.MD'], False, 0).sync)
 
     def test_md_lookalike_extensions_are_code(self) -> None:
         for path in ('a.mdx', 'a.md.ts', 'md'):
-            self.assertTrue(classify([path], [path], False).sync, path)
+            self.assertTrue(classify([path], [path], False, 0).sync, path)
 
     def test_develop_only_changes_do_not_count(self) -> None:
-        self.assertFalse(classify(['a.ts'], ['A.ts', 'a.tsx'], False).sync)
+        self.assertFalse(classify(['a.ts'], ['A.ts', 'a.tsx'], False, 0).sync)
 
     def test_nothing_changed_on_develop_skips(self) -> None:
-        self.assertEqual(Verdict(False, 'develop 異動 0 檔，程式檔交集 0'), classify([], ['a.ts'], False))
+        self.assertEqual(Verdict(False, 'develop 異動 0 檔，程式檔交集 0'), classify([], ['a.ts'], False, 0))
 
     def test_skip_reason_counts_distinct_develop_files(self) -> None:
-        self.assertEqual('develop 異動 2 檔，程式檔交集 0', classify(['a.ts', 'a.ts', 'b.md'], ['c.ts'], False).reason)
+        self.assertEqual('develop 異動 2 檔，程式檔交集 0', classify(['a.ts', 'a.ts', 'b.md'], ['c.ts'], False, 0).reason)
 
     def test_sync_reason_lists_overlap_and_cuts_after_five(self) -> None:
         names = [f'f{i}.ts' for i in range(7)]
-        self.assertEqual('程式檔交集 3：f0.ts、f1.ts、f2.ts', classify(names, names[:3], False).reason)
-        reason = classify(names, names, False).reason
+        self.assertEqual('程式檔交集 3：f0.ts、f1.ts、f2.ts', classify(names, names[:3], False, 0).reason)
+        reason = classify(names, names, False, 0).reason
         self.assertEqual('程式檔交集 7：f0.ts、f1.ts、f2.ts、f3.ts、f4.ts…', reason)
 
     def test_conflict_reason_wins_over_overlap(self) -> None:
-        self.assertEqual('GitHub 回報這張 PR 有衝突', classify(['a.ts'], ['a.ts'], True).reason)
+        self.assertEqual('GitHub 回報這張 PR 有衝突', classify(['a.ts'], ['a.ts'], True, 0).reason)
+
+    def test_behind_needs_sync_even_without_overlap(self) -> None:
+        self.assertEqual(Verdict(True, '落後 develop 1 個 commit，排隊合併不收落後的分支'), classify(['a.ts'], ['b.ts'], False, 1))
+
+    def test_not_behind_keeps_the_overlap_rule(self) -> None:
+        self.assertEqual(Verdict(False, 'develop 異動 1 檔，程式檔交集 0'), classify(['a.ts'], ['b.ts'], False, 0))
+
+    def test_behind_reason_counts_commits_and_wins_over_conflict_and_overlap(self) -> None:
+        self.assertEqual('落後 develop 12 個 commit，排隊合併不收落後的分支', classify(['a.ts'], ['a.ts'], True, 12).reason)
 
     def test_line_format(self) -> None:
         self.assertEqual('merge-check: 要同步（x）', line_of(Verdict(True, 'x')))
@@ -115,7 +124,7 @@ class FixtureTest(unittest.TestCase):
 
     def verdict(self, name: str) -> Verdict:
         case = FIXTURES[name]
-        return classify(case['develop'], case['pr'], False)
+        return classify(case['develop'], case['pr'], False, 0)
 
     def test_3785_sync_that_broke_together_needs_sync(self) -> None:
         self.assertTrue(self.verdict('3785-47755779347').sync)
@@ -134,7 +143,12 @@ class CompareTest(unittest.TestCase):
     def test_returns_merge_base_and_both_names_of_a_rename(self) -> None:
         gh = FakeGh()
         gh.api['compare/'] = files('a.ts', renamed={'new.ts': 'old.ts'})
-        self.assertEqual((sha('m'), ['a.ts', 'new.ts', 'old.ts']), compare(gh, 'x', 'y'))
+        self.assertEqual((sha('m'), ['a.ts', 'new.ts', 'old.ts'], 0), compare(gh, 'x', 'y'))
+
+    def test_returns_how_far_head_is_behind_base(self) -> None:
+        gh = FakeGh()
+        gh.api['compare/'] = files('a.ts', behind=3)
+        self.assertEqual(3, compare(gh, 'x', 'y')[2])
 
     def test_reads_every_page(self) -> None:
         gh = FakeGh()
@@ -142,15 +156,15 @@ class CompareTest(unittest.TestCase):
         def answer(args: list[str]) -> str:
             return json.dumps(pages[int(args[1].rsplit('page=', 1)[1]) - 1])
 
-        merge_base, names = compare(answer, 'x', 'y')
+        merge_base, names, _ = compare(answer, 'x', 'y')
         self.assertEqual(101, len(names))
         self.assertEqual('last.ts', names[-1])
         self.assertEqual(sha('m'), merge_base)
 
     def test_pr_without_files(self) -> None:
         gh = FakeGh()
-        gh.api['compare/'] = {'merge_base_commit': {'sha': sha('m')}}
-        self.assertEqual((sha('m'), []), compare(gh, 'x', 'y'))
+        gh.api['compare/'] = {'merge_base_commit': {'sha': sha('m')}, 'behind_by': 0}
+        self.assertEqual((sha('m'), [], 0), compare(gh, 'x', 'y'))
 
 
 class DevelopFilesTest(unittest.TestCase):
@@ -197,6 +211,10 @@ class CheckTest(unittest.TestCase):
     def test_conflicting_needs_sync_without_overlap(self) -> None:
         self.gh.pr['mergeable'] = 'CONFLICTING'
         self.assertEqual('merge-check: 要同步（GitHub 回報這張 PR 有衝突）', check(7, self.gh, self.git))
+
+    def test_behind_develop_needs_sync_without_overlap(self) -> None:
+        self.gh.api['compare/'] = files('a.ts', 'docs/x.md', behind=1)
+        self.assertEqual('merge-check: 要同步（落後 develop 1 個 commit，排隊合併不收落後的分支）', check(7, self.gh, self.git))
 
     def test_unknown_mergeable_is_not_a_conflict(self) -> None:
         self.gh.pr['mergeable'] = 'UNKNOWN'
@@ -346,8 +364,14 @@ class ReplayTest(unittest.TestCase):
         self.gh.api[f'actions/runs?head_sha={sha("2")}'] = {'workflow_runs': [run(11, 'failure', '2026-12-01T00:00:00Z')]}
         self.gh.api[f'actions/runs?head_sha={sha("3")}'] = {'workflow_runs': [run(12, 'success', '2026-12-01T00:00:00Z')]}
         self.changed = {('a', 'b'): 'app.ts\n', ('b', 'c'): 'other.ts\n'}
+        self.behind = {('a', 'b'): '0\n', ('b', 'c'): '0\n'}
+        self.git_calls: list[list[str]] = []
 
     def git(self, args: list[str]) -> str:
+        self.git_calls.append(args)
+        if args[0] == 'rev-list':
+            old, new = args[-1].split('..')
+            return self.behind[(old[0], new[0])]
         return self.changed[(args[-2][0], args[-1][0])]
 
     def test_each_sync_is_judged_with_the_files_at_that_time(self) -> None:
@@ -360,6 +384,17 @@ class ReplayTest(unittest.TestCase):
         paths = [c[1] for c in self.gh.calls if c[0] == 'api' and 'compare/' in c[1]]
         self.assertIn(f'compare/{sha("a")}...{sha("1")}?', paths[0])
         self.assertIn(f'compare/{sha("b")}...{sha("2")}?', paths[1])
+
+    def test_sync_that_was_behind_develop_is_judged_need_sync(self) -> None:
+        self.behind[('b', 'c')] = '4\n'
+        rows = replay(5, self.gh, self.git)
+        self.assertEqual([True, True], [r.verdict.sync for r in rows])
+        self.assertEqual('落後 develop 4 個 commit，排隊合併不收落後的分支', rows[1].verdict.reason)
+
+    def test_behind_count_is_develop_commits_between_the_two_bases(self) -> None:
+        replay(5, self.gh, self.git)
+        counts = [c for c in self.git_calls if c[0] == 'rev-list']
+        self.assertEqual([['rev-list', '--count', f'{sha("a")}..{sha("b")}'], ['rev-list', '--count', f'{sha("b")}..{sha("c")}']], counts)
 
     def test_open_pr_is_refused(self) -> None:
         self.gh.pr['state'] = 'OPEN'
@@ -378,6 +413,12 @@ class ReplayTest(unittest.TestCase):
         self.assertEqual('replay: 判免同步、但同步後第一輪就紅 1 筆', lines[1])
         self.assertIn('run 11', lines[2])
 
+    def test_summary_counts_behind_syncs_as_need_sync(self) -> None:
+        self.changed[('a', 'b')] = 'other.ts\n'
+        self.behind = {('a', 'b'): '2\n', ('b', 'c'): '1\n'}
+        lines = summary(replay(5, self.gh, self.git))
+        self.assertEqual(['replay: 同步 2 次，要同步 2，免同步 0', 'replay: 判免同步、但同步後第一輪就紅 0 筆'], lines)
+
     def test_summary_without_missed_ones(self) -> None:
         lines = summary(replay(5, self.gh, self.git))
         self.assertEqual(['replay: 同步 2 次，要同步 1，免同步 1', 'replay: 判免同步、但同步後第一輪就紅 0 筆'], lines)
@@ -388,6 +429,8 @@ class MainTest(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
 
         def fake_git(args: list[str]) -> str:
+            if args[0] == 'rev-list':
+                return '0\n'
             return sha('t') + '\n' if args[0] == 'rev-parse' else git_out
 
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -403,6 +446,14 @@ class MainTest(unittest.TestCase):
         first, second = out.splitlines()
         self.assertTrue(first.startswith('merge-check: 要同步'))
         self.assertEqual('合併後完整一輪：success，run 9（cccccccc）', second)
+
+    def test_check_prints_the_behind_line(self) -> None:
+        gh = FakeGh()
+        gh.api['compare/'] = files('y.ts', behind=1)
+        gh.api['actions/workflows/'] = {'workflow_runs': []}
+        code, out, _ = self.run_main(['7'], gh)
+        self.assertEqual(0, code)
+        self.assertEqual('merge-check: 要同步（落後 develop 1 個 commit，排隊合併不收落後的分支）', out.splitlines()[0])
 
     def test_post_merge_failure_does_not_change_verdict_line_or_exit_code(self) -> None:
         gh = FakeGh()

@@ -5,8 +5,9 @@
  * 拿不到 `useMessageScroller()`。對話區每一格都帶 `data-message-id`（條目 id，見 `Transcript`），這裡用它找；
  * `Transcript` 裡有一個不畫東西的元件把 `scrollToMessage` 登記進來（{@link registerTranscriptScroller}）。
  *
- * **不能直接 `scrollIntoView`**：串流中對話區在自動捲到底（`following-bottom`），自己手動捲的位置下一格內容長出來就被它拉回去
- * （實測：1280 寬那一格始終進不了視野）。原語的 `scrollToMessage` 會把它的狀態機切到 `settling-jump`，自動捲到底才讓開。
+ * **不能只靠 `scrollIntoView`**：對話區貼底（`following-bottom`）時，捲動要往上移而且離開底部，才會停止貼底
+ * （`patches/@shadcn__react@0.3.1.patch`）；目標靠近底部、置中捲不出那段距離時照樣貼著，串流長出的內容會把它推出視野。
+ * 原語的 `scrollToMessage` 把狀態機切到 `settling-jump`，內容再長也不捲到底。
  * 沒登記（對話區還沒掛、測試）時退回 `scrollIntoView`。捲動一律瞬間（`auto`），不做平滑。
  *
  * **限制**：捲動、展開兩個登記都是 module 層的單一份，一頁只支援一個對話區。找格子走 `document.querySelector`，穿不進 shadow DOM，

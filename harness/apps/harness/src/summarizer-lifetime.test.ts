@@ -160,7 +160,11 @@ describe('前景子代理：每次委派各一段生命', () => {
     expect(rootText).toContain('Tool result (task): CHILD-B 完成。');
     expect(rootText).not.toContain('回聲：小');
 
-    for (const log of children) {
+    // 照記號排，不照日誌目錄的順序：`compareToLog` 打給 sink 的請求也進請求基準檔，而子代理的會話 id 每次跑都不同。
+    const byMark = [...children].sort((a, b) =>
+      markOfLog(a.events)!.localeCompare(markOfLog(b.events)!),
+    );
+    for (const log of byMark) {
       const mark = markOfLog(log.events);
       const verdicts = await compareToLog(
         log.events,

@@ -35,6 +35,18 @@
  *
  * 兩格的上界都是 `Number.MAX_SAFE_INTEGER`。
  *
+ * ## per-thread 的三格（[#4286](https://github.com/DemianLi/nexus-agent/issues/4286)）
+ *
+ * `maxThreads` 只管 `single` 一個行程裡數的 thread；`per-thread` 下名額在監督行程，數的是對話行程，出廠照記憶體上限算
+ * （`native/sandbox-spawner/src/supervisor/memory.rs` 的 `capacity_for`）。`maxProcesses`、`warmProcesses`、`readOnlyIdleEvictAfterMs`
+ * 讓管理者蓋掉監督行程的容量、預熱池與只讀開啟的閒置時間，由啟動器（`../process-launcher.ts`）交成 `--capacity`、`--warm`、`--read-only-idle-ms`。
+ *
+ * - **三格都沒有 schema 預設**：不寫就不交，監督行程照它自己的（照記憶體算、1 個、5 分鐘）。不沿用 `maxThreads` 的 500：
+ *   那是 `single` 數 thread 的數字，原樣當成對話行程數交給小容器會 OOM。
+ * - `single` 與 macOS 原生的組合路徑（不起監督行程）不讀這三格。
+ * - 寫壞了（例如 `maxProcesses: 0`）：`per-thread` 下啟動器拋錯、起動就停（同 `idleEvictAfterMs` 寫壞，#4151）；`single` 下整列照「設定驗不過」
+ *   回到 schema 的預設。
+ *
  * ## 閒置逐出的語意（#1484）
  *
  * 一條 thread **所有閒置條件同時成立**連續滿 T 才被撤掉，中途任何一條不成立就歸零。
@@ -72,6 +84,9 @@ export const DEFAULT_MAX_THREADS = 500;
 /** 出廠的閒置逐出時間：2 小時。 */
 export const DEFAULT_IDLE_EVICT_AFTER_MS = 7_200_000;
 
+/** 監督行程解 `--capacity`、`--warm` 用 `u32`（`native/sandbox-spawner/src/supervisor/args.rs` 的 `count`），超過的在這裡就擋。 */
+export const SUPERVISOR_COUNT_MAX = 0xffff_ffff;
+
 /** `strictObject`：多寫一個欄位是打錯字，同其他幾列。 */
 export const threadCapacityConfigSchema = z.strictObject({
   /** 行程裡最多同時有幾條 thread（含建構中的）。正整數，沒有「不限」：要放寬就調大。 */
@@ -92,6 +107,17 @@ export const threadCapacityConfigSchema = z.strictObject({
    * serve 與 CLI 都讀這一格（這一列其餘的格只有 serve 用）。自動算的值見 serve 啟動輸出那一行 `會話日誌額度：…`。
    */
   sessionLogBudgetMiB: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+  /**
+   * `per-thread` 下同時活著的對話行程最多幾個（含預熱池、起動中與正在收的），交給監督行程當 `--capacity`。**不寫就照記憶體上限算**（出廠）。
+   * 正整數，上界是監督行程收得下的 32 位元無號整數。`single` 不讀。見檔頭〈per-thread 的三格〉。
+   */
+  maxProcesses: z.number().int().min(1).max(SUPERVISOR_COUNT_MAX).optional(),
+  /** `per-thread` 下預熱池的大小，交給監督行程當 `--warm`；池裡的算進 `maxProcesses`。不寫是監督行程的 1。非負整數。 */
+  warmProcesses: z.number().int().min(0).max(SUPERVISOR_COUNT_MAX).optional(),
+  /**
+   * `per-thread` 下只讀開啟的對話行程閒置多久（毫秒）收掉，交給監督行程當 `--read-only-idle-ms`；`0` 是不照時間收。不寫是監督行程的 5 分鐘。非負整數。
+   */
+  readOnlyIdleEvictAfterMs: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
 });
 
 /** 驗過的設定。 */

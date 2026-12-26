@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import re
 import unittest
 from datetime import datetime, timedelta, timezone
 
@@ -158,6 +159,188 @@ class Policy_(unittest.TestCase):
             read_policy('strictDepBuilds: true\n')
 
 
+REVIEWED_TOP_LEVEL_KEYS = frozenset(
+    {
+        'packages',
+        'strictPeerDependencies',
+        'minimumReleaseAge',
+        'minimumReleaseAgeExclude',
+        'strictDepBuilds',
+        'allowBuilds',
+        'overrides',
+        'patchedDependencies',
+        'verifyDepsBeforeRun',
+        'permissions',
+    }
+)
+PLAIN_TOP_LEVEL_LINE = re.compile(r"""(?:([A-Za-z][A-Za-z0-9]*)|'([^'\\]*)'|"([^"\\]*)")\s*:(\s+\S.*)?$""")
+ALLOWED_PACKAGE_LINE = re.compile(r"""  (?!['"]?(?:rules|unused)['"]?:)('[^']+'|"[^"\\]+"|[A-Za-z0-9@][^\s:{]*):$""")
+ALLOWED_SKILLS_LINE = re.compile(r' {4}skills:( true| false| \[[^\[\]{}:]*\])?$')
+ALLOWED_SKILL_ITEM = re.compile(r' {4,}- [^{}:]+$')
+
+
+def top_level_key(match: re.Match[str] | None) -> str | None:
+    return next((name for name in match.groups()[:3] if name is not None), None) if match else None
+
+
+def unreviewed_workspace_lines(workspace: str) -> list[str]:
+    bad: list[str] = []
+    top_key = None
+    in_skills_list = False
+    for line in re.split(r'\r\n|\r|\n', workspace):
+        text = re.sub(r'\s+#.*$', '', line).rstrip()
+        if not text or text.lstrip().startswith('#'):
+            continue
+        if not text.startswith(' '):
+            match = PLAIN_TOP_LEVEL_LINE.match(text)
+            top_key = top_level_key(match)
+            in_skills_list = False
+            if top_key not in REVIEWED_TOP_LEVEL_KEYS or (top_key == 'permissions' and match.group(4)):
+                bad.append(line)
+            continue
+        if top_key is None:
+            bad.append(line)
+            continue
+        if top_key != 'permissions':
+            continue
+        if in_skills_list and ALLOWED_SKILL_ITEM.match(text):
+            continue
+        in_skills_list = False
+        if ALLOWED_PACKAGE_LINE.match(text):
+            continue
+        skills = ALLOWED_SKILLS_LINE.match(text)
+        if skills:
+            in_skills_list = skills.group(1) is None
+            continue
+        bad.append(line)
+    return bad
+
+
+def duplicate_workspace_keys(workspace: str) -> list[str]:
+    seen: dict[str, list[int]] = {}
+    top_key = None
+    for number, line in enumerate(re.split(r'\r\n|\r|\n', workspace), 1):
+        text = re.sub(r'\s+#.*$', '', line).rstrip()
+        if not text or text.lstrip().startswith('#'):
+            continue
+        if not text.startswith(' '):
+            match = PLAIN_TOP_LEVEL_LINE.match(text)
+            top_key = top_level_key(match)
+            if top_key is not None:
+                seen.setdefault(top_key, []).append(number)
+        elif top_key == 'allowBuilds':
+            name = text.split(':', 1)[0].strip().strip('\'"')
+            seen.setdefault(f'allowBuilds.{name}', []).append(number)
+    return [f'{key}（第 {"、".join(map(str, numbers))} 行）' for key, numbers in seen.items() if len(numbers) > 1]
+
+
+class DuplicateKeys(unittest.TestCase):
+    def test_duplicate_top_level_key_is_reported_with_lines(self) -> None:
+        for again in ('strictDepBuilds', "'strictDepBuilds'", '"strictDepBuilds"'):
+            with self.subTest(again=again):
+                workspace = f'strictDepBuilds: true\n# 說明\n\n{again}: false  # 蓋掉\n'
+                self.assertEqual(duplicate_workspace_keys(workspace), ['strictDepBuilds（第 1、4 行）'])
+        self.assertEqual(
+            duplicate_workspace_keys('allowBuilds:\n  esbuild: true\nallowBuilds:\n  sharp: true\n'),
+            ['allowBuilds（第 1、3 行）'],
+        )
+
+    def test_duplicate_allow_builds_package_is_reported_with_lines(self) -> None:
+        for again in ('esbuild', "'esbuild'", '"esbuild"'):
+            with self.subTest(again=again):
+                workspace = f'allowBuilds:\n  esbuild: true\n  # 說明\n  {again}: false\n'
+                self.assertEqual(duplicate_workspace_keys(workspace), ['allowBuilds.esbuild（第 2、4 行）'])
+
+    def test_column_zero_comment_does_not_hide_duplicate_allow_builds_package(self) -> None:
+        workspace = 'allowBuilds:\n  esbuild: true\n# 說明\n  esbuild: false\n'
+        self.assertEqual(duplicate_workspace_keys(workspace), ['allowBuilds.esbuild（第 2、4 行）'])
+
+    def test_same_name_under_different_blocks_passes(self) -> None:
+        workspace = "allowBuilds:\n  esbuild: true\noverrides:\n  esbuild: '1'\n"
+        self.assertEqual(duplicate_workspace_keys(workspace), [])
+
+
+class Permissions(unittest.TestCase):
+    PACKAGE = "permissions:\n  '@scope/pkg':\n"
+
+    def assert_rejected(self, workspace: str, line: str) -> None:
+        self.assertIn(line, unreviewed_workspace_lines(workspace))
+
+    def test_skills_values_pass(self) -> None:
+        for value in (' false', ' true', ' [guide, migrate]', '\n      - guide\n      - migrate', '\n    - guide'):
+            with self.subTest(value=value):
+                self.assertEqual(unreviewed_workspace_lines(f'{self.PACKAGE}    skills:{value}\n'), [])
+
+    def test_no_permissions_passes(self) -> None:
+        self.assertEqual(unreviewed_workspace_lines('allowBuilds:\n  esbuild: true\n'), [])
+
+    def test_lines_after_the_block_are_not_read(self) -> None:
+        self.assertEqual(unreviewed_workspace_lines(self.PACKAGE + '    skills: false\nallowBuilds:\n  esbuild: true\n'), [])
+
+    def test_build_next_to_skills_is_rejected(self) -> None:
+        self.assert_rejected(self.PACKAGE + '    skills: false\n    build: true\n', '    build: true')
+
+    def test_other_key_is_rejected(self) -> None:
+        self.assert_rejected(self.PACKAGE + '    scripts: true\n', '    scripts: true')
+
+    def test_inline_package_mapping_is_rejected(self) -> None:
+        self.assert_rejected("permissions:\n  'native': {build: true}\n", "  'native': {build: true}")
+
+    def test_inline_permissions_mapping_is_rejected(self) -> None:
+        self.assert_rejected('permissions: {native: {build: true}}\n', 'permissions: {native: {build: true}}')
+
+    def test_grouped_rules_form_is_rejected(self) -> None:
+        self.assert_rejected('permissions:\n  rules:\n    native:\n      build: true\n', '      build: true')
+        self.assert_rejected('permissions:\n  rules:\n    skills: {build: true}\n', '    skills: {build: true}')
+        self.assert_rejected('permissions:\n  rules:\n    skills:\n      build: true\n', '      build: true')
+
+    def test_grouped_or_escaped_package_key_is_rejected(self) -> None:
+        for key in ('rules', "'rules'", 'unused', '"\\u0072ules"'):
+            for value in (' true', ' [build]', '\n      - build'):
+                with self.subTest(key=key, value=value):
+                    self.assert_rejected(f'permissions:\n  {key}:\n    skills:{value}\n', f'  {key}:')
+
+    def test_commented_or_quoted_key_is_still_read(self) -> None:
+        for head in ('permissions:  # 說明', "'permissions':", '"permissions" :'):
+            with self.subTest(head=head):
+                self.assert_rejected(f'{head}\n  native:\n    build: true\n', '    build: true')
+
+    def test_top_level_line_other_than_plain_key_is_rejected(self) -> None:
+        nested = '\n  native:\n    build: true\n'
+        cases = {
+            '雙引號跳脫鍵': ('"\\u0070ermissions":' + nested, '"\\u0070ermissions":'),
+            '顯式鍵': ('? permissions\n: native:\n    build: true\n', '? permissions'),
+            'BOM': ('\ufeffpermissions:' + nested, '\ufeffpermissions:'),
+            '整份 flow': ('{permissions: {native: {build: true}}}\n', '{permissions: {native: {build: true}}}'),
+            '合併鍵': ('<<: *a\n', '<<: *a'),
+            '文件標記': ('--- {permissions: {native: {build: true}}}\n', '--- {permissions: {native: {build: true}}}'),
+        }
+        for name, (workspace, line) in cases.items():
+            with self.subTest(name=name):
+                self.assert_rejected(workspace, line)
+
+    def test_unreviewed_top_level_key_is_rejected(self) -> None:
+        for key in ('dangerouslyAllowAllBuilds', "'dangerouslyAllowAllBuilds'", '"dangerouslyAllowAllBuilds"'):
+            for value in ('true', 'false'):
+                line = f'{key}: {value}'
+                with self.subTest(line=line):
+                    self.assert_rejected(f'allowBuilds:\n  esbuild: true\n{line}\n', line)
+
+    def test_indented_root_is_rejected(self) -> None:
+        self.assert_rejected('  permissions:\n    native:\n      build: true\n', '  permissions:')
+
+    def test_unicode_line_separator_does_not_end_the_block(self) -> None:
+        self.assert_rejected(self.PACKAGE + '    skills: false  # a\u2028b:\n    build: true\n', '    build: true')
+
+    def test_list_item_outside_skills_is_rejected(self) -> None:
+        self.assert_rejected(self.PACKAGE + '    - build\n', '    - build')
+        self.assert_rejected(self.PACKAGE + '    skills: false\n    - build\n', '    - build')
+
+    def test_comment_inside_the_block_does_not_end_it(self) -> None:
+        workspace = self.PACKAGE + '# 說明\n\n    build: true\n'
+        self.assertEqual(unreviewed_workspace_lines(workspace), ['    build: true'])
+
+
 class SupplyChainSettings(unittest.TestCase):
     """驗收 1：拿掉任何一個設定都要紅。"""
 
@@ -189,6 +372,12 @@ class SupplyChainSettings(unittest.TestCase):
             key, value = line.strip().split(':', 1)
             entries[key.strip("'\"")] = value.strip()
         self.assertEqual(entries, {'esbuild': 'true'})
+
+    def test_only_reviewed_top_level_keys_and_skills_only_permissions(self) -> None:
+        self.assertEqual(unreviewed_workspace_lines(self.workspace), [], '新增頂層鍵要先看它放寬了什麼，再加進白名單')
+
+    def test_no_duplicate_keys(self) -> None:
+        self.assertEqual(duplicate_workspace_keys(self.workspace), [], '同一個鍵只能寫一次；上面幾條只讀第一次出現的位置')
 
     def test_root_manifest_has_no_only_built_dependencies(self) -> None:
         manifest = json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))

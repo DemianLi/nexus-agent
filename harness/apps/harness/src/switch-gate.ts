@@ -415,6 +415,7 @@ const BASE_SETTINGS = [
   'session-persistence',
   'thread-title',
   'thread-title-llm',
+  'turn-label-llm',
   'thread-search',
   'session-reference',
   'thread-capacity',

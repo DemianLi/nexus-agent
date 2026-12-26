@@ -1,6 +1,6 @@
 //! 插件 `mcp`：apply 時起一座 [`Bridge`]，expose 過橋的服務 [`SERVICE`]，讓對話行程經宿主連線用 HTTP 與 stdio 的 MCP server。
 //!
-//! 設定：`{ "roots"?: <PEM 檔路徑>, "proxy"?: <ProxyPolicy>, "servers"?: <名字表，見 [`super::named`]>, "credentials"?: <受管憑證檔路徑> }`；`namesOnly` 是宿主在帶 `--mcp-composition-only` 時補上的（清單檔裡寫的 `false` 會被蓋成 `true`）；沒帶旗標時清單檔自己寫 `true` 也收，只會更嚴。根憑證只信這個檔（[`crate::tls`]），代理照 [`crate::proxy`]。
+//! 設定：`{ "roots"?: <PEM 檔路徑>, "proxy"?: <ProxyPolicy>, "servers"?: <名字表，見 [`super::named`]>, "credentials"?: <受管憑證檔路徑>, "stdioHost"?: <包 stdio server 的主機事實，見 [`super::wrap`]> }`；`namesOnly` 是宿主在帶 `--mcp-composition-only` 時補上的（清單檔裡寫的 `false` 會被蓋成 `true`）；沒帶旗標時清單檔自己寫 `true` 也收，只會更嚴。根憑證只信這個檔（[`crate::tls`]），代理照 [`crate::proxy`]。
 //! `roots` 不給就是沒有信任庫：要驗 https 憑證的 server（網址是 https，或網址是 http 而走的代理網址是 https）在 `open` 時被拒（[`NO_ROOTS`]、[`NO_ROOTS_PROXY`]），其餘的 http 與 stdio 照常。
 //! 給了卻讀不了、空檔、認不得也一樣，訊息指名那個檔，啟動時另印一行警告；插件照常起來。
 //!
@@ -8,6 +8,8 @@
 //! | --- | --- | --- | --- |
 //! | `open` | 串流 | `{ "server": <一台 server 的設定> 或 "name": <`servers` 表裡的名字>, "elicitation"?: bool }`（兩個只能給一個；`namesOnly` 時只收 `name`） | 向池取這份設定的連線，送清單，之後一直掛著當綁定 |
 //! | `call` | 串流 | `{ "open": <同一條連線上 open 的呼叫編號>, "method": <方法>, "params": <JSON 文字> }` | 送一次請求到那份連線，送回結果 |
+//! | `control` | 單次 | `{ "server": <serverName>, "action": "status" \| "reconnect" \| "disable" \| "enable" }` | 對池裡叫這個名字的每一份做那個動作（[`Command::Control`]），回 `[{"label","status","attempt","maxAttempts"}]`。宿主只放行前台（`crate::host::calls::FRONT_ONLY`） |
+//! | `probe` | 單次 | `{ "name": <`servers` 表裡的名字>, "elicitation"?: bool }` | 試連：向池取一次這份連線、不留綁定（[`Command::Probe`]），回 `{"warning": <原因> \| null}`；寫了 `failOnStartupError` 的列取用失敗以服務的錯收尾。宿主只放行前台 |
 //!
 //! **MCP 的酬載一律是 JSON 文字**，切成字串塊送：宿主的框有巢狀與大小上限，MCP 的酬載不受它們限。
 //!
@@ -27,10 +29,11 @@ use std::os::fd::RawFd;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use super::bridge::{Bridge, Command, Opened, Outcome, REQUEST_METHODS};
+use super::bridge::{Action, Bridge, Command, Opened, Outcome, REQUEST_METHODS};
 use super::config::{Connection, Server};
 use super::connection::MAX_RESPONSE_BYTES;
 use super::named::{self, Entry, Table};
+use super::wrap::{self, HostFacts};
 use crate::credentials::Store;
 use crate::json::Value;
 use crate::kernel::{
@@ -132,6 +135,12 @@ struct Request {
     phase: CallPhase,
 }
 
+/// 單次回答的呼叫（`control`、`probe`）。
+struct Control {
+    bridge: u64,
+    result: Option<Result<String, String>>,
+}
+
 /// 過橋的服務：`open`／`call` 對到橋上的綁定與請求。
 pub struct Client {
     bridge: Bridge,
@@ -143,11 +152,13 @@ pub struct Client {
     servers: Table,
     /// 受管憑證檔；表裡的憑證引用在 `open` 當下從這裡代入。沒設 `credentials` 就沒有，引用不到。
     credentials: Option<Store>,
+    stdio_host: Option<HostFacts>,
     /// 只收名字：`open{server}` 整列一律拒絕。宿主帶 `--mcp-composition-only` 時由宿主設，不由清單檔設。
     names_only: bool,
     next: u64,
     opens: HashMap<CallKey, Open>,
     requests: HashMap<CallKey, Request>,
+    controls: HashMap<CallKey, Control>,
     /// 橋上的編號對回宿主那一次呼叫。
     by_bridge: HashMap<u64, CallKey>,
 }
@@ -164,10 +175,12 @@ impl Client {
             proxy,
             servers: names.servers,
             credentials: names.credentials,
+            stdio_host: names.stdio_host,
             names_only: names.only,
             next: 0,
             opens: HashMap::new(),
             requests: HashMap::new(),
+            controls: HashMap::new(),
             by_bridge: HashMap::new(),
         }
     }
@@ -179,10 +192,9 @@ impl Client {
     }
 
     fn start_open(&mut self, key: CallKey, payload: &Value) -> Progress {
-        let elicitation = match payload.get("elicitation") {
-            None | Some(Value::Null) => false,
-            Some(Value::Bool(b)) => *b,
-            Some(_) => return Progress::Err(Fault::BadPayload, "elicitation 要是布林".into()),
+        let elicitation = match elicitation_of(payload) {
+            Ok(elicitation) => elicitation,
+            Err(refused) => return refused,
         };
         if let Some(extra) = unknown_field(payload, &["server", "name", "elicitation"]) {
             return Progress::Err(Fault::BadPayload, format!("open 不認得的欄位 {extra}"));
@@ -210,6 +222,7 @@ impl Client {
         if let Some(refusal) = refuse_https(&server, &self.trust, &self.proxy) {
             return Progress::Err(Fault::Failed, refusal);
         }
+        let elicitation = elicitation && server.elicitation;
         let open = self.next_id(key);
         self.bridge.send(Command::Open {
             open,
@@ -227,18 +240,20 @@ impl Client {
         Progress::Pending
     }
 
-    /// `open{name}`：查表，把憑證從受管檔代入，交給 [`Server::parse`]。名字不認得是 `BadPayload`；列不能用或憑證取不到是 `Failed`，訊息指名那一列或那把憑證。
+    /// `open{name}`：查表，照 `wrap` 包（[`wrap::apply`]），把憑證從受管檔代入，交給 [`Server::parse`]。名字不認得是 `BadPayload`；列不能用、包不了或憑證取不到是 `Failed`，訊息指名那一列或那把憑證。
     fn by_name(&mut self, name: &Value) -> Result<Server, (Fault, String)> {
         let Some(name) = name.as_str() else {
             return Err((Fault::BadPayload, "name 要是字串".into()));
         };
-        let template = match self.servers.get(name) {
+        let (template, wrap) = match self.servers.get(name) {
             None => return Err((Fault::BadPayload, format!("servers 裡沒有 {name}"))),
             Some(Entry::Unavailable(reason)) => {
                 return Err((Fault::Failed, format!("servers.{name} 不能用：{reason}")))
             }
-            Some(Entry::Ready(template)) => template.clone(),
+            Some(Entry::Ready(template, wrap)) => (template, wrap.as_ref()),
         };
+        let template = wrap::apply(template, wrap, self.stdio_host.as_ref())
+            .map_err(|why| (Fault::Failed, format!("servers.{name}：{why}")))?;
         let refs: Vec<(String, String)> = match self.credentials.as_mut() {
             Some(store) => match store.refs() {
                 Ok(refs) => refs.to_vec(),
@@ -308,6 +323,94 @@ impl Client {
             },
         );
         Progress::Pending
+    }
+
+    fn start_control(&mut self, key: CallKey, payload: &Value) -> Progress {
+        if let Some(extra) = unknown_field(payload, &["server", "action"]) {
+            return Progress::Err(Fault::BadPayload, format!("control 不認得的欄位 {extra}"));
+        }
+        let Some(server) = payload.get("server").and_then(Value::as_str) else {
+            return Progress::Err(Fault::BadPayload, "server 要是字串".into());
+        };
+        let action = match payload.get("action").and_then(Value::as_str) {
+            Some("status") => Action::Status,
+            Some("reconnect") => Action::Reconnect,
+            Some("disable") => Action::Disable,
+            Some("enable") => Action::Enable,
+            _ => {
+                return Progress::Err(
+                    Fault::BadPayload,
+                    "action 要是 status、reconnect、disable 或 enable".into(),
+                )
+            }
+        };
+        let id = self.next_id(key);
+        self.bridge.send(Command::Control {
+            id,
+            server: server.to_string(),
+            action,
+        });
+        self.controls.insert(
+            key,
+            Control {
+                bridge: id,
+                result: None,
+            },
+        );
+        Progress::Pending
+    }
+
+    fn start_probe(&mut self, key: CallKey, payload: &Value) -> Progress {
+        let elicitation = match elicitation_of(payload) {
+            Ok(elicitation) => elicitation,
+            Err(refused) => return refused,
+        };
+        if let Some(extra) = unknown_field(payload, &["name", "elicitation"]) {
+            return Progress::Err(Fault::BadPayload, format!("probe 不認得的欄位 {extra}"));
+        }
+        let Some(name) = payload.get("name") else {
+            return Progress::Err(Fault::BadPayload, "缺少 name".into());
+        };
+        let server = match self.by_name(name) {
+            Ok(server) => Box::new(server),
+            Err((fault, error)) => return Progress::Err(fault, error),
+        };
+        if let Some(refusal) = refuse_https(&server, &self.trust, &self.proxy) {
+            return Progress::Err(Fault::Failed, refusal);
+        }
+        let elicitation = elicitation && server.elicitation;
+        let id = self.next_id(key);
+        self.bridge.send(Command::Probe {
+            id,
+            server,
+            elicitation,
+        });
+        self.controls.insert(
+            key,
+            Control {
+                bridge: id,
+                result: None,
+            },
+        );
+        Progress::Pending
+    }
+
+    fn poll_control(&mut self, key: CallKey) -> Progress {
+        if self.controls.get(&key).is_some_and(|c| c.result.is_none()) {
+            return Progress::Pending;
+        }
+        let Some(Control {
+            bridge,
+            result: Some(result),
+        }) = self.controls.remove(&key)
+        else {
+            return Progress::Err(Fault::Failed, "不認得這一次呼叫".into());
+        };
+        self.by_bridge.remove(&bridge);
+        match result.and_then(|text| serde_json::from_str(&text).map_err(|e| e.to_string())) {
+            Ok(report) => Progress::Ok(report),
+            Err(error) => Progress::Err(Fault::Failed, error),
+        }
     }
 
     fn poll_open(&mut self, key: CallKey, chunks: &mut Vec<Value>) -> Progress {
@@ -401,9 +504,13 @@ impl Client {
                 }
             }
             Outcome::Done { id, result } => {
-                let target = self.by_bridge.get(&id).copied();
-                if let Some(request) = target.and_then(|key| self.requests.get_mut(&key)) {
+                let Some(key) = self.by_bridge.get(&id).copied() else {
+                    return;
+                };
+                if let Some(request) = self.requests.get_mut(&key) {
                     request.phase = CallPhase::Arrived(result);
+                } else if let Some(control) = self.controls.get_mut(&key) {
+                    control.result = Some(result);
                 }
             }
             Outcome::Log { error, line } => {
@@ -425,6 +532,18 @@ fn document(opened: &Opened) -> String {
     )
 }
 
+/// `elicitation` 欄位：沒給是 `false`。
+fn elicitation_of(payload: &Value) -> Result<bool, Progress> {
+    match payload.get("elicitation") {
+        None | Some(Value::Null) => Ok(false),
+        Some(Value::Bool(b)) => Ok(*b),
+        Some(_) => Err(Progress::Err(
+            Fault::BadPayload,
+            "elicitation 要是布林".into(),
+        )),
+    }
+}
+
 fn unknown_field<'a>(payload: &'a Value, known: &[&str]) -> Option<&'a str> {
     payload
         .as_object()?
@@ -435,7 +554,11 @@ fn unknown_field<'a>(payload: &'a Value, known: &[&str]) -> Option<&'a str> {
 
 impl Remote for Client {
     fn method(&self, name: &str) -> Option<MethodKind> {
-        matches!(name, "open" | "call").then_some(MethodKind::Stream)
+        match name {
+            "open" | "call" => Some(MethodKind::Stream),
+            "control" | "probe" => Some(MethodKind::Unary),
+            _ => None,
+        }
     }
 
     fn start(
@@ -452,6 +575,8 @@ impl Remote for Client {
         match method {
             "open" => self.start_open(key, &payload),
             "call" => self.start_call(key, &payload),
+            "control" => self.start_control(key, &payload),
+            "probe" => self.start_probe(key, &payload),
             _ => Progress::Err(Fault::Failed, "沒有這個方法".into()),
         }
     }
@@ -459,6 +584,8 @@ impl Remote for Client {
     fn poll(&mut self, key: CallKey, _now: Instant, chunks: &mut Vec<Value>) -> Progress {
         if self.opens.contains_key(&key) {
             self.poll_open(key, chunks)
+        } else if self.controls.contains_key(&key) {
+            self.poll_control(key)
         } else {
             self.poll_call(key, chunks)
         }
@@ -471,6 +598,9 @@ impl Remote for Client {
         if let Some(request) = self.requests.get(&key) {
             self.bridge.send(Command::Cancel { id: request.bridge });
             self.forget_request(key);
+        }
+        if let Some(control) = self.controls.remove(&key) {
+            self.by_bridge.remove(&control.bridge);
         }
     }
 
@@ -570,6 +700,7 @@ fn refuse_https(server: &Server, trust: &HttpsTrust, proxy: &ProxyPolicy) -> Opt
 struct Names {
     servers: Table,
     credentials: Option<Store>,
+    stdio_host: Option<HostFacts>,
     only: bool,
 }
 
@@ -579,6 +710,7 @@ struct Plug {
     servers: Table,
     warnings: Vec<String>,
     credentials: Option<PathBuf>,
+    stdio_host: Option<HostFacts>,
     names_only: bool,
 }
 
@@ -594,6 +726,11 @@ fn build(value: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
         Some(servers) => named::parse_table(servers).map_err(ConfigError)?,
     };
     let credentials = fields.opt_str("credentials")?.map(PathBuf::from);
+    let stdio_host = fields
+        .value("stdioHost")
+        .map(wrap::parse_facts)
+        .transpose()
+        .map_err(ConfigError)?;
     let names_only = fields.opt_bool("namesOnly")?.unwrap_or(false);
     fields.finish()?;
     Ok(Box::new(Plug {
@@ -602,6 +739,7 @@ fn build(value: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
         servers,
         warnings,
         credentials,
+        stdio_host,
         names_only,
     }))
 }
@@ -627,6 +765,7 @@ impl Plugin for Plug {
         let names = Names {
             servers: std::mem::take(&mut self.servers),
             credentials,
+            stdio_host: self.stdio_host.take(),
             only: self.names_only,
         };
         cx.expose(Client::new(bridge, trust, self.proxy.clone(), names))?;

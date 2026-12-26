@@ -58,7 +58,7 @@ runs:
     # action 一律 pin 浮動 major tag，跟著修補版走；版本下限由 runtime 決定：node20 已棄用，
     # runner 現在強制墊到 node24 並發警告，所以這幾顆都必須是 node24 的 major
     # （checkout ≥ v5、setup-node ≥ v5、pnpm ≥ v5、cache ≥ v5）。
-    # 需要 package.json 內含 packageManager 欄位（例如 "pnpm@10.x"）。
+    # 需要 package.json 內含 packageManager 欄位（例如 "pnpm@12.29.0"）；pnpm 12 要 v6.1.0 以上（#3983）。
     - uses: pnpm/action-setup@v6
       if: steps.modules.outputs.cache-hit != 'true'
 

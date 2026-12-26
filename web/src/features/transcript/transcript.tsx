@@ -101,7 +101,8 @@ import {
   BLOCKED_HINT_TEXT,
 } from '@/features/threads';
 import { RetryNotice } from '@/features/transcript/retry-notice';
-import { useFocusHandoff } from '@/shared/lib/use-focus-handoff';
+import { handOffFocus, useFocusHandoff } from '@/shared/lib/use-focus-handoff';
+import { ScrollThumbGrip } from '@/features/transcript/scroll-thumb-grip';
 import { useScrollButtonClearance } from '@/features/transcript/use-scroll-button-clearance';
 import {
   STOPPED_FOOTER_TEXT,
@@ -115,11 +116,8 @@ import {
   pendingSteerText,
 } from '@/features/queue';
 import { pairAnswers } from '@/features/question';
-import {
-  reasoningRunning,
-  reasoningSeconds,
-  visibleReasoning,
-} from '@/shared/blocks/reasoning-view';
+import { cn } from '@/lib/utils';
+import { reasoningRunning, reasoningMs, visibleReasoning } from '@/shared/blocks/reasoning-view';
 
 /**
  * 評分按鈕要的東西（[#278](https://github.com/DemianLi/nexus-agent/issues/278)、
@@ -439,11 +437,7 @@ export function Entry({
   const forkable = fork !== undefined && hasForkButton(entry);
   const reasoningNode =
     reasoning === undefined ? null : reasoningDisplay === 'full' ? (
-      <ReasoningRow
-        text={reasoning}
-        running={reasoningRunning(entry)}
-        seconds={reasoningSeconds(entry)}
-      />
+      <ReasoningRow text={reasoning} running={reasoningRunning(entry)} ms={reasoningMs(entry)} />
     ) : reasoningRunning(entry) ? (
       <ReasoningIndicator />
     ) : null;
@@ -474,6 +468,7 @@ export function Entry({
             <BubbleContent className="text-body">
               <MarkdownText
                 text={entry.text}
+                headingBase={1}
                 streaming={entry.streaming}
                 // 串流中只有游標在閃；狀態由狀態列講，這裡不唸（§8）。
                 {...(entry.streaming
@@ -619,7 +614,8 @@ function scrollBehavior(): ScrollBehavior {
 
 /**
  * 把這個對話區的 `scrollToMessage` 登記給觀測分頁的「定位」（`features/transcript/locate.ts`）：右側欄不在
- * `MessageScrollerProvider` 裡，串流中直接捲會被自動捲到底拉回去。不畫任何東西。
+ * `MessageScrollerProvider` 裡，而串流中直接 `scrollIntoView` 靠近底部的目標，仍會被自動捲到底拉回去（`locate.ts` 檔頭）。
+ * 不畫任何東西。
  */
 function ScrollerRegistration() {
   const { scrollToMessage } = useMessageScroller();
@@ -632,6 +628,9 @@ function ScrollerRegistration() {
   );
   return null;
 }
+
+const OUTLINE_WHEN_VIEWPORT_FOCUSED =
+  'has-[>[data-slot=message-scroller-viewport]:focus-visible]:outline-2 has-[>[data-slot=message-scroller-viewport]:focus-visible]:-outline-offset-2 has-[>[data-slot=message-scroller-viewport]:focus-visible]:outline-ring has-[>[data-slot=message-scroller-viewport]:focus-visible]:outline-solid';
 
 export function Transcript({
   state,
@@ -779,10 +778,12 @@ export function Transcript({
   return (
     <MessageScrollerProvider autoScroll>
       <ScrollerRegistration />
-      <MessageScroller className="min-h-0 flex-1">
+      <MessageScroller className={cn('min-h-0 flex-1', OUTLINE_WHEN_VIEWPORT_FOCUSED)}>
         <MessageScrollerViewport
           ref={viewport}
           aria-label="對話訊息"
+          data-focus="custom"
+          className="outline-none"
           preserveScrollOnPrepend
           {...autoLoad}
         >
@@ -806,8 +807,14 @@ export function Transcript({
             ))}
           </MessageScrollerContent>
         </MessageScrollerViewport>
+        <ScrollThumbGrip viewport={viewport} />
         {/* 壓到對話裡的輸入區（子代理面板）就藏起來（#1295，`use-scroll-button-clearance.ts`）。 */}
-        <MessageScrollerButton className="data-[obscuring]:invisible" behavior={scrollBehavior()}>
+        <MessageScrollerButton
+          className="size-11 data-[obscuring]:invisible lg:size-7"
+          behavior={scrollBehavior()}
+          // 按下後 primitive 把鈕 `blur()`、接著 `inert`：焦點本來會掉到 body，交給對話的捲動區。
+          onClick={(event) => handOffFocus(event.currentTarget, viewport.current)}
+        >
           <ArrowDown />
           <span className="sr-only">捲到最新的訊息</span>
         </MessageScrollerButton>

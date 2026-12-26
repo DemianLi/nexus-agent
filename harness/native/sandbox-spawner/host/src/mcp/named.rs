@@ -3,13 +3,13 @@
 //! 一列長這樣（`servers` 是名字 → 一列的物件，名字照 `serverName` 的規則）：
 //!
 //! ```json
-//! { "server": <一台 server 的範本>, "wrap": "sandbox" | "guard" }
+//! { "server": <一台 server 的範本>, "wrap": "sandbox" | "guard", "sandbox": { "readable": [...], "writable": [...] } }
 //! ```
 //!
 //! - `server` 是 [`super::config::Server::parse`] 收的成品形狀，只差憑證：`connection.headers.<名字>` 與 `connection.env.<名字>` 的值可以寫成
 //!   `{ "credential": <名字>, "prefix"?: <前綴> }`（`prefix` 只有 header 有）。範本裡不收 `credentialHeaders`／`credentialEnv`：哪幾個是憑證由代入決定，不由送的人說。
-//! - `wrap` 標出這一列宣告了沙箱或守衛的包裝。包裝（沙箱的 spawner、守衛）還在對話行程那邊，宿主不重做，所以標了 `wrap` 的列在表裡是 [`Entry::Unavailable`]，`open` 回指名原因的錯，不連線。
-//! - 範本照形狀驗不過的列也是 [`Entry::Unavailable`]：建表時印一行警告，插件照常起來，其餘的列照常可用。
+//! - `wrap` 標出這一列要包的是沙箱還是守衛；`sandbox` 只跟 `wrap: "sandbox"` 一起，是宣告的讀根寫根。宿主在 `open` 當下包（[`super::wrap`]），包不了沙箱列時 `open` 回指名原因的錯，不連線。
+//! - `wrap`／`sandbox` 寫錯、http 的列帶 `wrap`、範本照形狀驗不過的列是 [`Entry::Unavailable`]：建表時印一行警告，插件照常起來，其餘的列照常可用。
 //!
 //! 憑證在 `open` 當下才代入，值取自受管憑證檔（[`crate::credentials::Store`]），不取環境變數：換了憑證或改了檔，下一次 `open` 就生效。
 //! 代入的結果是一份成品，交給**同一個** [`super::config::Server::parse`]：遮蔽器收哪些秘密、形狀檢查與池的鍵只有那一處，沒有第二套解析器。
@@ -18,13 +18,14 @@ use std::collections::BTreeMap;
 
 use super::config::Server;
 use super::redact::{check_value, Use};
+use super::wrap::{parse_wrap, Wrap};
 use crate::json::{Map, Value};
 
 /// 表裡的一列。
 #[derive(Debug, Clone)]
 pub enum Entry {
-    /// 可以連：範本，憑證還沒代入。
-    Ready(Value),
+    /// 可以連：範本（憑證還沒代入）與要怎麼包。
+    Ready(Value, Option<Wrap>),
     /// 不能連，帶原因（給人看，不含憑證值）。
     Unavailable(String),
 }
@@ -72,7 +73,7 @@ fn entry(row: &Value) -> Result<Entry, String> {
         return Err("要是物件".into());
     };
     for key in fields.keys() {
-        if !["server", "wrap"].contains(&key.as_str()) {
+        if !["server", "wrap", "sandbox"].contains(&key.as_str()) {
             return Err(format!("不認得的欄位 {key}"));
         }
     }
@@ -81,15 +82,12 @@ fn entry(row: &Value) -> Result<Entry, String> {
     };
     // 先驗形狀（不論有沒有 `wrap`）：範本壞了時，原因講範本，不講包裝。
     resolve(template, &mut |_| Some(PROBE.to_string()))?;
-    match fields.get("wrap") {
-        None | Some(Value::Null) => Ok(Entry::Ready(template.clone())),
-        Some(Value::String(kind)) if ["sandbox", "guard"].contains(&kind.as_str()) => {
-            Ok(Entry::Unavailable(format!(
-                "這一列宣告了 {kind} 包裝；包裝還在對話行程那邊，宿主不重做，不連線"
-            )))
-        }
-        Some(_) => Err("wrap 要是 sandbox 或 guard".into()),
+    let wrap = parse_wrap(fields.get("wrap"), fields.get("sandbox"))?;
+    let stdio = template["connection"]["transport"] == "stdio";
+    if wrap.is_some() && !stdio {
+        return Err("wrap 只給 stdio 的 server".into());
     }
+    Ok(Entry::Ready(template.clone(), wrap))
 }
 
 /// 把範本代入成 [`Server::parse`] 收的成品，並交給它解。`lookup` 依名字給受管憑證檔裡的值；沒有的名字是 `None`。
@@ -319,20 +317,31 @@ mod tests {
     }
 
     #[test]
-    fn a_wrapped_row_is_listed_but_unavailable_and_says_why() {
+    fn a_wrapped_row_keeps_how_to_wrap_it_and_a_bad_wrap_is_unavailable() {
         let (table, warnings) = parse_table(&value(&format!(
-            r#"{{"docs":{{"server":{},"wrap":"sandbox"}},"plain":{{"server":{}}}}}"#,
+            r#"{{"docs":{{"server":{},"wrap":"sandbox","sandbox":{{"readable":["/d"]}}}},"bad":{{"server":{},"wrap":"jail"}}}}"#,
             stdio_template(),
             stdio_template()
         )))
         .expect("表");
-        match &table["docs"] {
-            Entry::Unavailable(reason) => assert!(reason.contains("sandbox"), "{reason}"),
-            other => panic!("要不能用：{other:?}"),
-        }
-        assert!(matches!(table["plain"], Entry::Ready(_)));
+        assert!(matches!(
+            &table["docs"],
+            Entry::Ready(_, Some(Wrap::Sandbox { readable, .. })) if readable.as_slice() == ["/d"]
+        ));
+        assert!(matches!(table["bad"], Entry::Unavailable(_)));
         assert_eq!(warnings.len(), 1);
-        assert!(warnings[0].starts_with("servers.docs"));
+        assert!(warnings[0].starts_with("servers.bad"));
+    }
+
+    #[test]
+    fn wrap_on_an_http_row_is_unavailable() {
+        let (table, warnings) = parse_table(&value(&format!(
+            r#"{{"web":{{"server":{},"wrap":"guard"}}}}"#,
+            http_template()
+        )))
+        .expect("表");
+        assert!(matches!(table["web"], Entry::Unavailable(_)));
+        assert!(warnings[0].contains("stdio"), "{warnings:?}");
     }
 
     #[test]
@@ -343,7 +352,7 @@ mod tests {
         )))
         .expect("表");
         assert!(matches!(table["bad"], Entry::Unavailable(_)));
-        assert!(matches!(table["good"], Entry::Ready(_)));
+        assert!(matches!(table["good"], Entry::Ready(..)));
         assert_eq!(warnings.len(), 1);
     }
 

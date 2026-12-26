@@ -263,6 +263,7 @@ export function tooLargeSummary(header: StoredSessionHeader): StoredThreadSummar
     updatedAt: header.createdAt,
     blank: false,
     ...(header.parentSession !== undefined && { parentThreadId: header.parentSession }),
+    ...identityOf(header),
   };
 }
 
@@ -306,5 +307,14 @@ export async function summarizeStoredThread(
     ...(scan.title !== undefined && { title: scan.title }),
     // 分叉的來源：header 有就帶。列得出來的都不是子代理（`isListedThread`），所以這一格只會是分叉的來源。
     ...(header.parentSession !== undefined && { parentThreadId: header.parentSession }),
+    ...identityOf(header),
+  };
+}
+
+/** 頂列 popover 的「這條對話」要的兩格（#3926）：建立時間與工作目錄，照 header。列得出來的都有 `cwd`（`isListedThread`）。 */
+function identityOf(header: StoredSessionHeader): Pick<StoredThreadSummary, 'createdAt' | 'cwd'> {
+  return {
+    createdAt: header.createdAt,
+    ...(header.cwd !== undefined && { cwd: header.cwd }),
   };
 }

@@ -366,7 +366,7 @@ describe('tools/execute 的生產者', () => {
     const failure = wrap(requestFor(), handler);
     await expect(failure).rejects.toBeInstanceOf(TypeError);
     await expect(failure).rejects.toThrow(
-      'tools/execute 的監聽者回了 command 結果，但工具本體沒有跑：Command 造不出來（偏離 2）',
+      new TypeError('tools/execute 的監聽者回了 command 結果，但工具本體沒有跑：Command 造不出來'),
     );
     expect(handler).not.toHaveBeenCalled();
   });
@@ -387,7 +387,7 @@ describe('tools/execute 的生產者', () => {
     const handler = vi.fn(async () => 'x');
     const failure = wrap(requestFor(), handler);
     await expect(failure).rejects.toThrow(
-      'tools/execute 的監聽者回了 command 結果，但工具本體沒有跑：Command 造不出來（偏離 2）',
+      new TypeError('tools/execute 的監聽者回了 command 結果，但工具本體沒有跑：Command 造不出來'),
     );
     expect(order).toEqual(['外層', '內層']);
     expect(handler).not.toHaveBeenCalled();
@@ -406,7 +406,9 @@ describe('tools/execute 的生產者', () => {
     const failure = wrap(requestFor(), async () => command);
     await expect(failure).rejects.toBeInstanceOf(TypeError);
     await expect(failure).rejects.toThrow(
-      'tools/execute 的監聽者交回的 command 結果不是 next() 回的那一個：Command 造不出來（偏離 2）',
+      new TypeError(
+        'tools/execute 的監聽者交回的 command 結果不是 next() 回的那一個：Command 造不出來',
+      ),
     );
   });
 
@@ -421,7 +423,9 @@ describe('tools/execute 的生產者', () => {
     const failure = wrap(requestFor(), handler);
     await expect(failure).rejects.toBeInstanceOf(TypeError);
     await expect(failure).rejects.toThrow(
-      'tools/execute 的監聽者交回的 command 結果不是 next() 回的那一個：Command 造不出來（偏離 2）',
+      new TypeError(
+        'tools/execute 的監聽者交回的 command 結果不是 next() 回的那一個：Command 造不出來',
+      ),
     );
     expect(handler).toHaveBeenCalledTimes(1);
   });
@@ -443,7 +447,9 @@ describe('tools/execute 的生產者', () => {
     const failure = wrap(requestFor(), handler);
     await expect(failure).rejects.toBeInstanceOf(TypeError);
     await expect(failure).rejects.toThrow(
-      'tools/execute 的監聽者交回的 command 結果不是 next() 回的那一個：Command 造不出來（偏離 2）',
+      new TypeError(
+        'tools/execute 的監聽者交回的 command 結果不是 next() 回的那一個：Command 造不出來',
+      ),
     );
     expect(handler).toHaveBeenCalledTimes(1);
   });
@@ -716,7 +722,7 @@ describe('tools/execute 交回帶內容的 `command` 結果：只換 `Command` �
     );
     const wrap = wrapperOf(createToolExecuteMiddleware(bus));
     await expect(wrap(requestFor(), async () => bodyCommand())).rejects.toThrow(
-      'tools/execute 的監聽者回了 command 結果，但工具本體沒有跑：Command 造不出來（偏離 2）',
+      new TypeError('tools/execute 的監聽者回了 command 結果，但工具本體沒有跑：Command 造不出來'),
     );
   });
 });
@@ -787,6 +793,25 @@ describe('tools/execute 交回 `fresh: true` 的 `message` 結果：新造一則
     const result = await wrap(requestFor(), async () => command);
     expect(ToolMessage.isInstance(result)).toBe(true);
     expect((result as ToolMessage).content).toBe('Error: 不合');
+  });
+});
+
+describe('本體回 `Command`、監聽者交回 `message` 結果：`blocks` 不認參照（#2604，現況）', () => {
+  it("`{ ...result, kind: 'message', content }` 帶著視圖的 `blocks`：落地照 `blocks` 給陣列，換的 `content` 不採用", async () => {
+    const bus = new EventBus();
+    bus.on('tools/execute', async (_exec, next) => {
+      const result = await next();
+      return { ...result, kind: 'message', content: '外側改的' } as PipelineResult;
+    });
+    const wrap = wrapperOf(createToolExecuteMiddleware(bus));
+    const command = new Command({
+      update: {
+        messages: [new ToolMessage({ content: '原本', tool_call_id: 'call-1', name: 'probe' })],
+      },
+    });
+    const message = (await wrap(requestFor(), async () => command)) as ToolMessage;
+    expect(ToolMessage.isInstance(message)).toBe(true);
+    expect(message.content).toEqual([{ type: 'text', text: '原本' }]);
   });
 });
 

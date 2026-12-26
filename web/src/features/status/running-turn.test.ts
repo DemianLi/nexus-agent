@@ -1,7 +1,8 @@
 import { TRAJECTORY_PROJECTION, emptyConversation } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 
-import { elapsedText, runningTurnStart } from '@/features/status/running-turn';
+import { runningTurnStart } from '@/features/status/running-turn';
+import { elapsedText } from '@/shared/lib/duration';
 import { Script } from '@/test/conversation-frames';
 import { digest, turn, view, withTrajectory } from '@/test/trajectory-fixtures';
 import type { TrajectoryTurn, TrajectoryView } from '@nexus/wire';

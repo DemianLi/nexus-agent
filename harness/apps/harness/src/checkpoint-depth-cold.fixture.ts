@@ -122,7 +122,7 @@ async function say(server: RunningServe, thread: string, prompt: string) {
   const client = await serveClient(server);
   const events = await client.openEvents(thread);
   await client.runStart(thread, prompt);
-  // 順手記下客戶端收到的 frame 裡有沒有深度截斷的佔位（沒記的話，把截斷拿掉在 macOS 上整組仍全綠）。
+  // 順手記下客戶端收到的 frame 裡有沒有深度截斷的佔位。
   let sawTruncation = false;
   const tapped: AsyncIterator<Event> = {
     next: async () => {

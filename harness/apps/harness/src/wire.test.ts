@@ -225,7 +225,7 @@ describe('線的兩端對得起來', () => {
     // `custom` 在白名單裡，這一段上來的只有 pump 從日誌合成的那三種：送出佇列（送進來一顆、開跑時領走一顆）、
     // 開新一輪時清空待辦清單與第一句的標題。清空待辦由 `turn/start` 當場觸發，所以排在領走前面。
     // 圖自己往 `custom` 寫的不上線，見 `present-tool.test.ts` 的「圖自己發的 custom frame 不上線」。
-    const runId = (started as { result: { run_id: string } }).result.run_id;
+    const runId = (started as { result: { value: { run_id: string } } }).result.value.run_id;
     const sentence = { id: runId, text: '記一筆。', source: { kind: 'user' } };
     expect(
       frames.filter((frame) => isMethod(frame, 'custom')).map((frame) => frame.params.data),

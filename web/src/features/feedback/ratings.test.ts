@@ -112,3 +112,81 @@ describe('RatingsController：伺服器不收評分（#1849）', () => {
     expect(ratings.view.items.get('m1')).toEqual(ITEM);
   });
 });
+
+describe('RatingsController：這條 thread 還沒開過（#3324）', () => {
+  it('list 回 target_not_found：當成沒有評分，狀態是 ready', async () => {
+    const { ratings } = controller({
+      list: async () => ({
+        kind: 'ok',
+        result: { ok: false, error: { code: 'target_not_found' } },
+      }),
+    });
+    expect(await ratings.ensure()).toEqual({ ok: true });
+    expect(ratings.view.status).toBe('ready');
+    expect(ratings.view.items.size).toBe(0);
+  });
+});
+
+describe('RatingsController：寫的時候被業務層拒絕', () => {
+  const NEWER: WireFeedbackItem = { ...ITEM, rating: 'negative', version: 'v2', updatedAt: 1 };
+
+  it('評分回 note_too_large：講那一句，已有的評分不動', async () => {
+    const { ratings } = controller({
+      put: async () => ({
+        kind: 'ok',
+        result: { ok: false, error: { code: 'note_too_large', maxBytes: 8, actualBytes: 9 } },
+      }),
+    });
+    await ratings.ensure();
+    expect(await ratings.rate('m1', 'negative')).toEqual({
+      ok: false,
+      failure: FEEDBACK_COPY.noteTooLarge,
+    });
+    expect(ratings.view.items.get('m1')).toEqual(ITEM);
+  });
+
+  it('評分回 version_conflict：換成伺服器現在那一筆，講衝突', async () => {
+    const { ratings } = controller({
+      put: async () => ({
+        kind: 'ok',
+        result: { ok: false, error: { code: 'version_conflict', current: NEWER } },
+      }),
+    });
+    await ratings.ensure();
+    expect(await ratings.rate('m1', 'negative')).toEqual({
+      ok: false,
+      failure: FEEDBACK_COPY.conflict,
+    });
+    expect(ratings.view.items.get('m1')).toEqual(NEWER);
+  });
+
+  it('收回回 version_conflict：換成伺服器現在那一筆，講衝突', async () => {
+    const { ratings } = controller({
+      delete: async () => ({
+        kind: 'ok',
+        result: { ok: false, error: { code: 'version_conflict', current: NEWER } },
+      }),
+    });
+    await ratings.ensure();
+    expect(await ratings.retract('m1', 'positive')).toEqual({
+      ok: false,
+      failure: FEEDBACK_COPY.conflict,
+    });
+    expect(ratings.view.items.get('m1')).toEqual(NEWER);
+  });
+
+  it('收回回 target_not_found：講通用那句，已有的評分不動', async () => {
+    const { ratings } = controller({
+      delete: async () => ({
+        kind: 'ok',
+        result: { ok: false, error: { code: 'target_not_found', messageId: 'm1' } },
+      }),
+    });
+    await ratings.ensure();
+    expect(await ratings.retract('m1', 'positive')).toEqual({
+      ok: false,
+      failure: FEEDBACK_COPY.generic,
+    });
+    expect(ratings.view.items.get('m1')).toEqual(ITEM);
+  });
+});

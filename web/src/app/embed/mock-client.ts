@@ -12,7 +12,7 @@ import type {
   HostToolDeclaration,
   InboxPayload,
   PageContext,
-  UplinkResult,
+  WireErrorResponse,
   WireClient,
 } from '@nexus/wire';
 import { HOST_TOOL_PREFIX, INBOX } from '@nexus/wire';
@@ -30,13 +30,17 @@ export const MOCK_HOST_TIMEOUT = '宿主頁沒在期限內交回';
 const HOST_TIMEOUT_MS = 30_000;
 
 const REJECTED = { kind: 'rejected' as const, code: 'not_supported', message: MOCK_UNSUPPORTED };
-const UPLINK_REJECTED: UplinkResult = {
+const UPLINK_REJECTED: WireErrorResponse = {
   type: 'error',
   id: 0,
   error: 'not_supported',
   message: MOCK_UNSUPPORTED,
 };
-const OK: UplinkResult = { type: 'success', id: 0, result: { accepted: true } };
+const accepted = {
+  type: 'success',
+  id: 0,
+  result: { ok: true, value: { accepted: true } },
+} as const;
 
 interface Pending {
   readonly resolve: (response: unknown) => void;
@@ -223,7 +227,7 @@ export function createMockClient(
         context: label(options?.context),
         hostTools: names(options?.hostTools),
       });
-      return { type: 'success', id: 0, result: { run_id: runId } };
+      return { type: 'success', id: 0, result: { ok: true, value: { run_id: runId } } };
     },
     inputRespond: async (threadId, params) => {
       const key = `${threadId}\n${params.interrupt_id}`;
@@ -233,7 +237,7 @@ export function createMockClient(
       }
       pending.delete(key);
       waiting.resolve(params.response);
-      return OK;
+      return { type: 'success', id: 0, result: { ok: true, value: { accepted: true } } };
     },
     runCancel: async (threadId) => {
       const current = active.get(threadId);
@@ -244,7 +248,7 @@ export function createMockClient(
         waiting.resolve({});
       }
       emit(threadId, 'lifecycle', [], { event: 'completed', graph_name: 'root', aborted: true });
-      return OK;
+      return accepted;
     },
     threadHistory: async () => ({
       kind: 'ok',
@@ -260,6 +264,11 @@ export function createMockClient(
     subagentInterrupt: async () => UPLINK_REJECTED,
     subagentHistory: async () => REJECTED,
     trajectoryTurn: async () => REJECTED,
+    threadEvents: async () => REJECTED,
+    threadLogAccess: async () => false,
+    downloadThreadLog: async () => {
+      throw new Error(MOCK_UNSUPPORTED);
+    },
     feedbackPut: async () => REJECTED,
     feedbackDelete: async () => REJECTED,
     feedbackList: async () => REJECTED,

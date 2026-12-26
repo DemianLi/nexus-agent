@@ -33,10 +33,12 @@ import {
   DEFAULT_SUMMARIZATION,
   DEFAULT_TOOL_RESULT_PRUNE,
 } from '@nexus/core';
+import { McpUnreachableError } from '@nexus/mcp-pool';
 
 import {
   applyEntryPatches,
   composeEntries,
+  dropsWithoutClosing,
   loadOptionalPatches,
   loadOverlayPatches,
   loadPluginConfig,
@@ -85,6 +87,7 @@ import { toolFsSearchConfigSchema } from './settings/tool-fs-search.js';
 import { sessionReferenceConfigSchema } from './settings/session-reference.js';
 import { threadSearchConfigSchema } from './settings/thread-search.js';
 import { threadTitleLlmConfigSchema } from './settings/thread-title-llm.js';
+import { turnLabelLlmConfigSchema } from './settings/turn-label-llm.js';
 import {
   DEFAULT_THREAD_TITLE_MAX_BYTES,
   DEFAULT_THREAD_TITLE_MAX_TITLE_BYTES,
@@ -116,7 +119,7 @@ describe('出貨的 cordis.yml', () => {
     // **這一條同時是 `#settings/…` 這個載體唯一的整條路驗收**（#529）：它走的是真的
     // `loadPluginConfig`，所以 `#settings/…` 那幾列要真的經由 `harness/apps/harness/package.json` 的 `imports`
     // 解析、import、而且長得像一顆 plugin，才數得到這個數目。拿掉那個 `imports` 區塊，這裡當場紅。
-    expect(fromYaml).toHaveLength(55);
+    expect(fromYaml).toHaveLength(56);
     for (const entry of fromYaml) expect(typeof entry.plugin.apply).toBe('function');
   });
 
@@ -182,6 +185,9 @@ describe('出貨的 cordis.yml', () => {
     });
     // **LLM 標題那五格**（#650）。出貨那一列五格全寫出來，值必須就是 schema 的預設，同上面幾列。
     expect(byId.get('thread-title-llm')).toEqual(threadTitleLlmConfigSchema.parse({}));
+    // **每輪標籤那三格**（#3950）。出貨那一列寫出來的值必須就是 schema 的預設，而且出廠是關的：每一題多一個模型請求，開不開由部署決定。
+    expect(byId.get('turn-label-llm')).toEqual(turnLabelLlmConfigSchema.parse({}));
+    expect(composeEntries().find((entry) => entry.id === 'turn-label-llm')?.disabled).toBe(true);
     // **內容搜尋出廠不開**（#631），這一列是**唯一不等於 schema 預設的**：預設是 `startup`，出廠寫 `never`。改成開著是部署的選擇，不該是有人順手改了出貨檔。
     expect(byId.get('thread-search')).toEqual({ openAt: 'never' });
     expect(threadSearchConfigSchema.parse({})).toEqual({ openAt: 'startup' });
@@ -371,6 +377,7 @@ describe('出貨的 cordis.yml', () => {
       'session-persistence',
       'thread-title',
       'thread-title-llm',
+      'turn-label-llm',
       'thread-search',
       'session-reference',
       'thread-capacity',
@@ -1354,5 +1361,29 @@ describe('insert 的模組路徑錨在 patch 檔旁邊', () => {
     const entries = composeEntries({ shipped, overlays: [patch], warn: (m) => said.push(m) });
     expect(said).toEqual([]);
     expect(entries[0]).toMatchObject({ disabled: true });
+  });
+});
+
+describe('dropsWithoutClosing：掉了而不擋對話的只有一種（#4401）', () => {
+  it('出貨的 mcp 模組加上「server 起不來」那一型，兩個都要', async () => {
+    const root = privateDirectory();
+    const shipped = writePrivate(root, 'cordis.yml', '[]\n');
+    writePrivate(root, 'own.mjs', `export * from '${import.meta.resolve('@nexus/plugin-mcp')}';\n`);
+    const config = "{ serverName: srv, connection: { transport: stdio, command: 'true' } }";
+    const patch = writePrivate(
+      root,
+      'p.yml',
+      `- insert:\n    - id: mcp\n      name: '@nexus/plugin-mcp'\n      config: ${config}\n` +
+        `    - id: own\n      name: './own.mjs'\n      config: ${config}\n`,
+    );
+    const { plugins } = await loadPluginConfig({ shipped, overlays: [patch], warn: () => {} });
+    const [shippedRow, ownRow] = plugins;
+    if (shippedRow === undefined || ownRow === undefined) throw new Error('兩列都要在');
+    const unreachable = new McpUnreachableError(new Error('連不上'));
+
+    expect(dropsWithoutClosing(shippedRow, unreachable)).toBe(true);
+    expect(dropsWithoutClosing(shippedRow, new Error('連不上'))).toBe(false);
+    // 部署方自己的模組丟同一型，不能靠它讓自己變成可少掛。
+    expect(dropsWithoutClosing(ownRow, unreachable)).toBe(false);
   });
 });

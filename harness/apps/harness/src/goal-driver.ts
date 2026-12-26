@@ -14,7 +14,7 @@
  * ## 這個模組是純的，`flush()` 不在裡面
  *
  * 決定與執行分開：這裡回一個**意圖**（排一輪／記一顆 blocker／閒著），呼叫端執行。
- * 耐久檢查點是呼叫端的事，而且順序是**決定 → flush → 再決定一次 → 送**——第二次決定
+ * 耐久檢查點是呼叫端的事，而且順序是**決定 → flush → 再決定一次 → 送出那一輪或記下 blocker**——第二次決定
  * 抓的是「flush 期間有人插話進來」，它最容易被省略而且省略了不會有任何徵兆。
  *
  * ## 就緒不是「`turn/end` 到了」
@@ -314,7 +314,7 @@ export interface GoalDriverPort {
    * 選填：手搭的測試替身沒有它時，呼叫端退回 {@link goal}。
    */
   armed?(): boolean;
-  /** 排隊前的耐久檢查點。沒有落盤時是 no-op。 */
+  /** 排一輪或記到頂的 blocker 之前的耐久檢查點。沒有落盤時是 no-op。 */
   flush(): Promise<void>;
   /**
    * 等背景子代理停下來。**回 `true` 表示等過東西**，呼叫端要重新判斷；`false` 是本來就沒有在推進的。
@@ -343,19 +343,20 @@ export interface GoalDriverPort {
 }
 
 /**
- * 跑完一次排程：決定 → 耐久檢查點 → **再決定一次** → 交出那一輪。
+ * 跑完一次排程：決定 → 耐久檢查點 → **再決定一次** → 交出那一輪，或記下到頂的 blocker。
  *
  * ## 為什麼是兩次決定
  *
  * `flush()` 是 await，而 await 期間人可以插話、目標可以被 `/goal pause` 改掉。第二次決定
  * 就是那道閘：它是**最容易省略而且省略了不會有任何徵兆**的一步——省略的後果是一輪排在
- * 一個已經被暫停的目標上，或搶在一個人剛送進來的訊息前面。
+ * 一個已經被暫停的目標上、搶在一個人剛送進來的訊息前面，或替舊的狀態記一顆 blocker。
  *
- * 兩次的結果要**是同一輪**：號碼變了代表期間有別的東西推進過計數，那一輪要重新來過。
+ * 要排一輪時，兩次的結果要**是同一輪**：號碼變了就這一次不排。要記 blocker 時，兩次要是同一個目標、同一版、
+ * 同一個代碼，不然整個重來一圈（重讀、重決定，仍要記或排的話重新落盤）：上限在期間被調高的目標排得出下一輪。
  *
  * ## `flush()` 失敗是停用，不是重試
  *
- * 耐久檢查點過不去就 `disarm()`，之後要續行得走一次有人授權的 `resume`。
+ * 耐久檢查點過不去就 `disarm()`，不排也不記 blocker，之後要續行得走一次有人授權的 `resume`。
  * 重試的話，一份寫不下去的日誌會配上一個照樣往前跑的模型——而日誌正是之後要用來重建
  * 「它到底做了什麼」的那份東西。
  *
@@ -369,14 +370,12 @@ export interface GoalDriverPort {
  * 檢查點之後、判上限與預約之前 `await waitForChildren`，等完複查。
  * 不等的話，某一輪派出背景子代理就結束、下一個續行輪馬上排上，模型看一眼就收工，`roundsStarted` 一路加到 `round-limit`。
  * **等過就整個重來一圈**（重讀日誌、重決定）：結算通知可能已經開了一輪，人可能已經插話或按了停止。
- * `block`（輪數到頂）也先等再判。
+ * `block`（輪數到頂）走同一段：檢查點、等子代理、再決定一次。
  *
  * @param readEvents - 讀當下的事件；**每次呼叫都要重讀**，不是一份快照。
  * @param port - 域那一側的事。
- * @param roundCap - 操作的人給的上限。**兩次決定都帶著它，但今天那是形式
- *   上的一致而不是一條擋得住什麼的閘**：唯一能在 `flush()` 期間新踩到上限的變化是
- *   `roundsStarted` 往前走，而那同時會讓下面那道「號碼變了就重來」先攔下來。寫成只帶
- *   第一次也量不出差別——留著是因為兩次決定該問同一個問題，不是因為它今天擋得到東西。
+ * @param roundCap - 操作的人給的上限。**兩次決定都帶著它**：兩次要問同一個問題，第二次少了它，
+ *   `round-cap` 的 blocker 永遠對不上第一次。
  * @param signal - 舉起就不再等背景子代理、這一刻不排（pump 收線）。CLI 不傳。
  * @returns 排得出來的那一輪，或這一刻不排時的 `undefined`。
  */
@@ -400,19 +399,6 @@ export async function driveGoalRound(
       }
       return undefined;
     }
-    if (first.kind === 'block') {
-      // **先等背景子代理、再判上限**：子代理還在跑時續行輪只會空轉，輪數照樣加。
-      // 等過就重來一圈：等的這段時間目標、授權、日誌都可能變了。
-      const waited = await waitForChildren(port, signal);
-      if (signal?.aborted === true) return undefined;
-      if (waited) continue;
-      try {
-        port.block(first.ref, first.reason);
-      } catch (error: unknown) {
-        port.warn(`記不下輪次上限的 blocker：${errorMessage(error)}`);
-      }
-      return undefined;
-    }
     try {
       await port.flush();
     } catch (error: unknown) {
@@ -424,11 +410,28 @@ export async function driveGoalRound(
       }
       return undefined;
     }
-    // 檢查點之後、判定之前等子代理。等過就整個重來。
+    // **檢查點之後、判定之前等子代理**：子代理還在跑時續行輪只會空轉，輪數照樣加。
+    // 等過就整個重來：等的這段時間目標、授權、日誌都可能變了。
     const waited = await waitForChildren(port, signal);
     if (signal?.aborted === true) return undefined;
     if (waited) continue;
     const second = decideGoalRound(readEvents(), port.goal(), roundCap);
+    if (first.kind === 'block') {
+      if (
+        second.kind !== 'block' ||
+        second.ref.id !== first.ref.id ||
+        second.ref.revision !== first.ref.revision ||
+        second.reason.code !== first.reason.code
+      ) {
+        continue;
+      }
+      try {
+        port.block(second.ref, second.reason);
+      } catch (error: unknown) {
+        port.warn(`記不下輪次上限的 blocker：${errorMessage(error)}`);
+      }
+      return undefined;
+    }
     if (second.kind !== 'run' || second.round.round !== first.round.round) return undefined;
     return second.round;
   }

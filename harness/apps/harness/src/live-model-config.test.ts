@@ -50,6 +50,7 @@ import type { RunningServe } from './serve-run.js';
 import { liveModelConfigForModel, liveModelConfigSchema } from './live-model-config.js';
 import type { LiveModelConfig } from './live-model-config.js';
 import { startupRowConfig } from './settings/startup.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 /** 一把明顯是假的 key。每一條產品路徑測試都斷言請求帶的是它。 */
 const FAKE_KEY = 'nvapi-fake-for-loopback-only';
@@ -654,26 +655,30 @@ describe('在設定裡覆寫會生效——產品路徑（#545）', () => {
     expect(out).toContain(`模型：${OVERRIDE.modelId}`);
   });
 
-  it('serve --live：同上，而且是在 thread 裡建的那顆 model 上', async () => {
-    const patch = await writeOverridePatch(fake.baseUrl);
-    const logged: string[] = [];
-    running = (await runServe({
-      argv: ['--port', '0', '--live', '--patch', patch],
-      log: bodyLog(logged),
-      env: {},
-    })) as RunningServe;
-    expect(logged).toContain(`模型：${OVERRIDE.modelId}`);
+  it(
+    'serve --live：同上，而且是在 thread 裡建的那顆 model 上',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const patch = await writeOverridePatch(fake.baseUrl);
+      const logged: string[] = [];
+      running = (await runServe({
+        argv: ['--port', '0', '--live', '--patch', patch],
+        log: bodyLog(logged),
+        env: {},
+      })) as RunningServe;
+      expect(logged).toContain(`模型：${OVERRIDE.modelId}`);
 
-    const client = await serveClient(running);
-    const threadId = 'live-model-override';
-    const events = await client.openEvents(threadId);
-    const prompt = '說一句話。';
-    await client.runStart(threadId, prompt);
-    await foldTurn(events);
-    await events.return?.(undefined);
+      const client = await serveClient(running);
+      const threadId = 'live-model-override';
+      const events = await client.openEvents(threadId);
+      const prompt = '說一句話。';
+      await client.runStart(threadId, prompt);
+      await foldTurn(events);
+      await events.return?.(undefined);
 
-    expectOverrideOnEveryRequest(fake.seen);
-  });
+      expectOverrideOnEveryRequest(fake.seen);
+    },
+  );
 
   /** 一份把 `live-model` 寫壞的 patch。 */
   async function writeBadPatch(): Promise<string> {
@@ -687,20 +692,24 @@ describe('在設定裡覆寫會生效——產品路徑（#545）', () => {
    * 沒帶 `--live`：那份值沒人用（#751），`live-model` 是可少掛的，所以起得來、啟動時的警告指名它——不是等到第一條
    * thread 才講。
    */
-  it('serve：那一列寫壞了、沒帶 --live：起得來，啟動時的警告指名它', async () => {
-    const logged: string[] = [];
-    running = (await runServe({
-      argv: ['--port', '0', '--patch', await writeBadPatch()],
-      log: bodyLog(logged),
-      env: {},
-    })) as RunningServe;
-    expect(
-      logged.filter((line) =>
-        /^ {2}live-model（@nexus\/plugin-model-live）設定驗不過：/u.test(line),
-      ),
-    ).toHaveLength(1);
-    expect(logged).toContain('模型：假模型（ScriptedChatModel）');
-  });
+  it(
+    'serve：那一列寫壞了、沒帶 --live：起得來，啟動時的警告指名它',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const logged: string[] = [];
+      running = (await runServe({
+        argv: ['--port', '0', '--patch', await writeBadPatch()],
+        log: bodyLog(logged),
+        env: {},
+      })) as RunningServe;
+      expect(
+        logged.filter((line) =>
+          /^ {2}live-model（@nexus\/plugin-model-live）設定驗不過：/u.test(line),
+        ),
+      ).toHaveLength(1);
+      expect(logged).toContain('模型：假模型（ScriptedChatModel）');
+    },
+  );
 
   /**
    * 帶 `--live`：**兩個入口都起不來，不退回設定格式的預設值**（#751）。那份預設的網址是對外的公開端點，退回去就連同金鑰

@@ -62,7 +62,11 @@ interface Run {
 
 async function run(
   calls: readonly ScriptedToolCall[],
-  options: { readonly plugins: readonly PluginEntry[]; readonly root?: string },
+  options: {
+    readonly plugins: readonly PluginEntry[];
+    readonly root?: string;
+    readonly toolResultStash?: { readonly rootDir: string; readonly session: string };
+  },
 ): Promise<Run> {
   const model = new ScriptedChatModel({
     turns: [...calls.map((call) => ({ content: '', toolCalls: [call] })), { content: '收工。' }],
@@ -76,6 +80,7 @@ async function run(
     model,
     plugins: [...options.plugins],
     ...(backend !== undefined && { backend }),
+    ...(options.toolResultStash !== undefined && { toolResultStash: options.toolResultStash }),
     checkpointer: new MemorySaver(),
   });
   let messages: BaseMessage[];
@@ -212,7 +217,7 @@ describe('關掉的工具模型看不到（先讀後改不在系統提示裡，#
     expect(system).not.toContain(EDIT_SENTENCE);
   });
 
-  it('標成 `disabled: true` 等於沒有這一列：全開', async () => {
+  it('這一列不在時（不經載入器）：全開', async () => {
     const { tools } = await run([], {
       plugins: [{ ...toolFs({ write: false }), disabled: true } as PluginEntry],
     });
@@ -374,6 +379,86 @@ describe('glob 照修改時間排，老的在前（N0345）', { timeout: 30_000 
       text,
     ).toBe(true);
     expect(order, text).toEqual([...order].sort((left, right) => left - right));
+  });
+});
+
+describe('glob 的時間序跨掛載點（#1916）', { timeout: 30_000 }, () => {
+  it('外掛掛了一條路由：模型收到的順序是工作區與掛載點合在同一條時間軸上', async () => {
+    const root = await workspace({ 'a.ts': 'x', 'c.ts': 'x' });
+    const other = await workspace({ 'm.ts': 'x' });
+    const at = async (path: string, year: number) => {
+      const time = new Date(`${year}-01-01T00:00:00Z`);
+      await utimes(path, time, time);
+    };
+    await at(join(root, 'c.ts'), 2022);
+    await at(join(other, 'm.ts'), 2023);
+    await at(join(root, 'a.ts'), 2024);
+    const mounted = new ContainedFilesystemBackend({
+      rootDir: other,
+      mode: 'read-only',
+      routePrefix: '/mounted',
+    });
+
+    const { results } = await run([{ name: 'glob', args: { pattern: '*.ts' } }], {
+      plugins: [
+        {
+          plugin: {
+            name: 'mounted',
+            apply: (registry) => void registry.backend.mount('/mounted/', mounted),
+          },
+        },
+      ],
+      root,
+    });
+
+    const text = textOf(results[0]);
+    const order = ['/c.ts', '/mounted/m.ts', '/a.ts'].map((each) => text.indexOf(each));
+    expect(
+      order.every((index) => index >= 0),
+      text,
+    ).toBe(true);
+    expect(order, text).toEqual([...order].sort((left, right) => left - right));
+  });
+});
+
+describe('沒有工具結果暫存時 /large_tool_results/ 是字面比對（#1916）', { timeout: 30_000 }, () => {
+  const calls: ScriptedToolCall[] = [
+    { name: 'write_file', args: { file_path: '/large_tool_results/x.txt', content: 'foo\n' } },
+    {
+      name: 'grep',
+      args: { pattern: 'f.o', path: '/large_tool_results/', output_mode: 'files_with_matches' },
+    },
+    {
+      name: 'grep',
+      args: { pattern: 'foo', path: '/large_tool_results/', output_mode: 'files_with_matches' },
+    },
+  ];
+
+  it('沒給暫存：說明點名它是字面比對，`f.o` 搜不到、`foo` 搜得到', async () => {
+    const root = await workspace({ 'x.txt': 'x\n' });
+    const { grep, results } = await run(calls, { plugins: [], root });
+
+    expect(grep?.description).toContain(
+      '(literal under `/conversation_history/`, `/large_tool_results/`)',
+    );
+    expect(textOf(results[1])).toContain('No matches found');
+    expect(textOf(results[2])).toContain('/large_tool_results/x.txt');
+  });
+
+  it('給了暫存：說明逐字不變，`f.o` 搜得到', async () => {
+    const root = await workspace({ 'x.txt': 'x\n' });
+    const stash = await mkdtemp(join(tmpdir(), 'tool-fs-stash-'));
+    const { grep, results } = await run(calls, {
+      plugins: [],
+      root,
+      toolResultStash: { rootDir: stash, session: 's' },
+    });
+
+    expect(grep?.description).toBe(
+      'Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. ' +
+        'Use glob for file names, read_file for a file you already know.',
+    );
+    expect(textOf(results[1])).toContain('/large_tool_results/x.txt');
   });
 });
 

@@ -54,9 +54,12 @@ describe('標題', () => {
     expect(title.classList.contains('status-shimmer')).toBe(false);
   });
 
-  test('給了秒數就寫「思考了 N 秒」', () => {
-    render(<ReasoningRow text={LONG} running={false} seconds={12} />);
+  test('給了時長就寫「思考了 X」，寫法同 `durationText`（#3926）', () => {
+    render(<ReasoningRow text={LONG} running={false} ms={12_400} />);
     expect(summary().textContent).toBe('思考了 12 秒');
+    cleanup();
+    render(<ReasoningRow text={LONG} running={false} ms={200} />);
+    expect(summary().textContent).toBe('思考了 200 ms');
   });
 
   test('收合那一列只有標題，不摘要思考內容（#3020）', () => {

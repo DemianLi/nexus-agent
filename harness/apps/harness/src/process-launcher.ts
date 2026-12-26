@@ -6,11 +6,13 @@
  * - **模式**：`--process-model` 旗標優先，再來是 `#settings/process-model` 那一列，都沒有就是 `single`。那一列只疊層、不載模組
  *   （`composeDefaultEntries`）：疊層失敗或那一列寫壞了，旗標沒給或明講 `single` 都當成 `single`，交給 `runServe` 報；旗標明講
  *   `per-thread` 就在這裡拋。印用法、版本、設定的那幾個旗標一律走 `single`。
- * - **只在 Linux**：監督行程靠 signalfd、`/proc` 與 `PR_SET_PDEATHSIG`。其他平台要 `per-thread` 就拋。
+ * - **只在 Linux**：監督行程靠 signalfd、`/proc` 與 `PR_SET_PDEATHSIG`。其他平台旗標明講 `per-thread` 就拋；由設定列來的退回 `single`。
  * - **兩邊的 leader 都是 node**：`process.execPath` 加上 `process.execArgv`（對話行程的拿掉 inspector 旗標，
  *   {@link childExecArgv}）再接入口檔，所以開發時（tsx 的 loader 在 execArgv 裡）與裝好的 `lib/*.js` 走同一條路。
  *   入口檔的副檔名跟這個模組一樣。
  * - **旗標分兩份**：前台拿除了 `--process-model` 以外的全部；對話行程只拿 {@link CONVERSATION_FLAGS} 那幾個，它不聽 port、不印網址。
+ * - **對話行程的寫根**：{@link conversationWriteRoots} 解出對話行程准寫的目錄（建好），各帶一個 `--conversation-write`；監督行程在 exec 之前
+ *   替每個對話行程上一份只管寫的 Landlock，另給它自己的暫存目錄當 `TMPDIR`。
  * - **PDEATHSIG 不能在 exec 時被清掉**：監督行程替前台與對話行程設了 `PR_SET_PDEATHSIG`，exec 帶 setuid、setgid 或
  *   file capabilities 的執行檔時核心會清掉它（prctl(2)），監督行程被 SIGKILL 時就會留下孤兒。所以 node 與監督行程本身都不能帶
  *   setuid／setgid 位元，非 root 時 node 也不能帶任何 capability（從 `/proc/self/status` 的 `CapPrm` 看：這個行程跑的就是同一支
@@ -20,16 +22,31 @@
  */
 
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, extname, join } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-import type { AgentLoopKind } from '@nexus/core';
+import { sessionPersistenceConfigSchema, type AgentLoopKind } from '@nexus/core';
 
-import { resolveHarnessHome } from './harness-home.js';
+import {
+  HARNESS_ATTACHMENTS_DIR_NAME,
+  HARNESS_CACHE_DIR_NAME,
+  resolveHarnessHome,
+} from './harness-home.js';
 import { CREDENTIALS_FILE } from './credentials.js';
-import { hostMcpServers, type HostMcpServer } from './host-mcp-servers.js';
-import { hostPluginRows, writeHostPluginsFile } from './host-plugins-file.js';
+import {
+  hostMcpApprovals,
+  hostMcpServers,
+  type HostMcpServer,
+  writeMcpApprovalFile,
+} from './host-mcp-servers.js';
+import { mcpStdioHost } from './mcp-sandbox.js';
+import {
+  hostPluginRows,
+  writeHostPluginsFile,
+  type HostMcpNames,
+  type HostPluginRow,
+} from './host-plugins-file.js';
 import { findNativeBinary } from './native-binary.js';
 import { loadLaunchEnv, processLaunchEnv, type LaunchEnvironment } from './launch-env.js';
 import { KERNEL_TREE_FILE, writeKernelTreeFile } from './kernel-tree.js';
@@ -38,6 +55,12 @@ import { liveModelConfigSchema } from '@nexus/model';
 import { threadCapacityConfigSchema } from './settings/thread-capacity.js';
 import type { ConfigEntry } from './plugin-config.js';
 import { PROCESS_MODEL_ENTRY_NAME, processModelConfigSchema } from './settings/process-model.js';
+import {
+  resolveToolResultStashRoot,
+  TOOL_RESULT_STASH_ENTRY_NAME,
+  toolResultStashConfigSchema,
+} from './settings/tool-result-stash.js';
+import { resolveThreadRootsBase } from './thread-roots.js';
 import type { ProcessModel, ProcessModelConfig } from './settings/process-model.js';
 
 /** 產物裡監督行程的位置，相對於往上找到的那一層，同 spawner 的 `SPAWNER_PATH`。 */
@@ -52,7 +75,7 @@ export const PER_THREAD_ENTRIES = {
   conversation: 'conversation-process',
 } as const;
 
-/** 前台入口的第一個參數：回答是核准時先告訴組合行程（`front-wire.ts`）。{@link supervisorLaunch} 帶它的條件跟組合行程的 `--approval-ledger` 相同。 */
+/** 前台入口的第一個參數：回答是核准時先告訴組合行程（`front-wire.ts`）。{@link supervisorLaunch} 在組合行程有會話日誌根時帶它。 */
 export const RECORD_APPROVALS_ARG = '--record-approvals';
 
 /** 把 {@link RECORD_APPROVALS_ARG} 從前台的參數裡拿掉，剩下的是 serve 的旗標。 */
@@ -204,16 +227,30 @@ export function processModelSetting(entries: readonly ConfigEntry[]): ProcessMod
   return parsed.data;
 }
 
+/** `#settings/thread-capacity` 交給監督行程的那幾格，見 {@link supervisorThreadCapacity}。 */
+export interface SupervisorThreadCapacity {
+  /** `--idle-ms`（`0` 是不照時間收）。 */
+  readonly idleMs: number;
+  /** `--capacity`；省略是監督行程照記憶體算。 */
+  readonly capacity?: number;
+  /** `--warm`；省略是監督行程的預設。 */
+  readonly warm?: number;
+  /** `--read-only-idle-ms`（`0` 是不照時間收）；省略是監督行程的預設。 */
+  readonly readOnlyIdleMs?: number;
+}
+
 /**
- * 疊完的清單上 `#settings/thread-capacity` 的閒置逐出時間，交給監督行程當 `--idle-ms`（`0` 同樣是不照時間收）。
- * 落盤那一列（`@nexus/core/session-persistence`）關著或不在時回 `0`：收掉的行程不留日誌，同 single 沒落盤時不逐出。
- * `maxThreads` 不交：監督行程的容量照記憶體算。
+ * 疊完的清單上 `#settings/thread-capacity` 交給監督行程的值：`idleEvictAfterMs` 當 `--idle-ms`，有寫的 `maxProcesses`、`warmProcesses`、
+ * `readOnlyIdleEvictAfterMs` 當 `--capacity`、`--warm`、`--read-only-idle-ms`（沒寫的不交，照監督行程的）。
+ * 落盤那一列（`@nexus/core/session-persistence`）關著、不在或設定驗不過時 `idleMs` 是 `0`：對話行程不會掛上它（驗不過的列 `loadPluginConfig` 標成停用），
+ * 收掉的行程不留日誌，同 single 沒落盤時不逐出。
+ * `maxThreads` 不交：那是 `single` 數 thread 的上限，出廠 500 當成對話行程數交給小容器會 OOM。
  *
- * @throws 這一列寫壞了：由啟動器報，不讓前台起不來、被監督行程一直重起。
+ * @throws 這一列寫壞了（不論落盤開關）：由啟動器報，不讓前台起不來、被監督行程一直重起。
  */
-export function idleEvictAfterMs(entries: readonly ConfigEntry[]): number {
-  const persistence = entries.find((entry) => entry.name === SESSION_PERSISTENCE_ENTRY_NAME);
-  if (persistence === undefined || persistence.disabled === true) return 0;
+export function supervisorThreadCapacity(
+  entries: readonly ConfigEntry[],
+): SupervisorThreadCapacity {
   const found = entries.find((entry) => entry.name === THREAD_CAPACITY_ENTRY_NAME);
   const parsed = threadCapacityConfigSchema.safeParse(found?.config ?? {});
   if (!parsed.success) {
@@ -221,7 +258,27 @@ export function idleEvictAfterMs(entries: readonly ConfigEntry[]): number {
       `${THREAD_CAPACITY_ENTRY_NAME} 的設定不合：${parsed.error.issues.map((issue) => issue.message).join('；')}`,
     );
   }
-  return parsed.data.idleEvictAfterMs;
+  const persisted = persistenceRowMounted(entries);
+  const { maxProcesses, warmProcesses, readOnlyIdleEvictAfterMs } = parsed.data;
+  return {
+    idleMs: persisted ? parsed.data.idleEvictAfterMs : 0,
+    ...(maxProcesses !== undefined && { capacity: maxProcesses }),
+    ...(warmProcesses !== undefined && { warm: warmProcesses }),
+    ...(readOnlyIdleEvictAfterMs !== undefined && { readOnlyIdleMs: readOnlyIdleEvictAfterMs }),
+  };
+}
+
+/**
+ * 對話行程掛不掛得上落盤：有一列 `@nexus/core/session-persistence` 啟用而且設定驗得過（驗不過的列 `loadPluginConfig` 標成停用）。
+ * 任何一列符合就算，同 `startupEntryMounted`。
+ */
+function persistenceRowMounted(entries: readonly ConfigEntry[]): boolean {
+  return entries.some(
+    (entry) =>
+      entry.name === SESSION_PERSISTENCE_ENTRY_NAME &&
+      entry.disabled !== true &&
+      sessionPersistenceConfigSchema.safeParse(entry.config ?? {}).success,
+  );
 }
 
 /**
@@ -314,14 +371,26 @@ export interface SupervisorLaunchInput {
   readonly sessionLogRoot?: string;
   /** 帶 `--composition-arg --approval-ledger`；要 {@link SupervisorLaunchInput.sessionLogRoot} 也有給才帶。 */
   readonly approvalLedger?: boolean;
+  /** 每台 MCP 的核准設定檔（`writeMcpApprovalFile`；`--composition-arg --mcp-approval`）；要 {@link SupervisorLaunchInput.sessionLogRoot} 也有給才帶。落盤沒掛時啟動器不給。 */
+  readonly mcpApprovalFile?: string;
   /** 對話行程閒置多久收掉（毫秒，`0` 不收）；省略用監督行程的預設。 */
   readonly idleMs?: number;
+  /** 傳給 `--capacity`：同時活著的對話行程數上限；省略是監督行程照記憶體算。 */
+  readonly capacity?: number;
+  /** 傳給 `--warm`：預熱池大小；省略用監督行程的預設。 */
+  readonly warm?: number;
+  /** 傳給 `--read-only-idle-ms`：只讀開啟的對話行程閒置多久收掉（毫秒，`0` 不收）；省略用監督行程的預設。 */
+  readonly readOnlyIdleMs?: number;
   /** 傳給 `--start-timeout-ms`：對話行程（成對的是組合行程）從起到回 `ready` 的上限（毫秒，`0` 不判）；省略用監督行程的預設。 */
   readonly startTimeoutMs?: number;
   /** 組合行程執行檔的路徑；給了就帶 `--composition`，省略就不帶。 */
   readonly composition?: string;
   /** 全機的模型請求並行上限與排隊上限（毫秒），見 {@link modelRequestLimit}；省略就不帶，監督行程不限。 */
   readonly modelRequests?: { readonly limit: number; readonly waitMs: number };
+  /** 對話行程的寫根（{@link conversationWriteRoots}），各帶一個 `--conversation-write`；省略或空的就不帶，監督行程不上 Landlock。 */
+  readonly conversationWrite?: readonly string[];
+  /** `--workspace` 的目錄（{@link sharedWriteRoot}）：帶 `--shared-write`，只有舊 thread 的行程多拿這一處的寫權。 */
+  readonly sharedWrite?: string;
   /**
    * 組合行程的期望樹檔（{@link KERNEL_TREE_FILE}，宿主提供的服務）。`--composition-arg --tree` 要 {@link SupervisorLaunchInput.composition} 也有給才帶；
    * `--kernel` 只看這一欄，所以只在 `composition` 有給時給它，否則對話行程沒有 `--pair-socket`、起不來。
@@ -370,6 +439,11 @@ export function supervisorLaunch(input: SupervisorLaunchInput): SupervisorLaunch
       '--audit',
       join(input.home, SUPERVISOR_AUDIT_FILE),
       ...(input.idleMs === undefined ? [] : ['--idle-ms', String(input.idleMs)]),
+      ...(input.capacity === undefined ? [] : ['--capacity', String(input.capacity)]),
+      ...(input.warm === undefined ? [] : ['--warm', String(input.warm)]),
+      ...(input.readOnlyIdleMs === undefined
+        ? []
+        : ['--read-only-idle-ms', String(input.readOnlyIdleMs)]),
       ...(input.startTimeoutMs === undefined
         ? []
         : ['--start-timeout-ms', String(input.startTimeoutMs)]),
@@ -388,18 +462,23 @@ export function supervisorLaunch(input: SupervisorLaunchInput): SupervisorLaunch
             '--model-request-wait-ms',
             String(input.modelRequests.waitMs),
           ]),
+      ...each('--conversation-write', input.conversationWrite ?? []),
+      ...(input.sharedWrite === undefined ? [] : ['--shared-write', input.sharedWrite]),
       ...(input.composition === undefined ? [] : ['--composition', input.composition]),
       ...(input.composition === undefined || input.kernelTree === undefined
         ? []
         : each('--composition-arg', ['--tree', input.kernelTree.file])),
       ...(logRoot === undefined ? [] : each('--composition-arg', ['--session-log-root', logRoot])),
       ...(ledger ? each('--composition-arg', ['--approval-ledger']) : []),
+      ...(logRoot === undefined || input.mcpApprovalFile === undefined
+        ? []
+        : each('--composition-arg', ['--mcp-approval', input.mcpApprovalFile])),
       '--front',
       input.execPath,
       ...each('--front-arg', [
         ...input.execArgv,
         input.frontEntry,
-        ...(ledger ? [RECORD_APPROVALS_ARG] : []),
+        ...(logRoot === undefined ? [] : [RECORD_APPROVALS_ARG]),
         ...front,
       ]),
       '--conversation',
@@ -413,6 +492,77 @@ export function supervisorLaunch(input: SupervisorLaunchInput): SupervisorLaunch
       ]),
     ],
   };
+}
+
+export interface ConversationWriteRootsInput {
+  readonly home: string;
+  readonly env: Readonly<Record<string, string | undefined>>;
+  /** 疊完的清單：讀 `tool-result-stash` 那一列的 `root`。 */
+  readonly entries: readonly ConfigEntry[];
+  /** 會話日誌的根（`resolveSessionLogDir`）；解不出來是 `undefined`。 */
+  readonly sessionLog: string | undefined;
+}
+
+/**
+ * 對話行程准寫的目錄，起監督行程之前建好（0700、遞迴）：核心的規則以已存在的目錄為單位，對話行程在 home 那一層沒有寫權，
+ * 自己建不出這幾個目錄。
+ * home 那一層本身不在裡面：稽核檔、憑證、插件變更紀錄、設定雜湊的鑰匙都在那一層，對話行程寫不到。
+ *
+ * `tool-result-stash` 那一列寫壞了（設定不合、`root` 不是絕對路徑）就用預設的根：前台與對話行程起動時照樣會報同一個錯。
+ * 建不出來的目錄不列（同會話日誌的根解不出來不擋啟動）：對話行程寫那裡時被拒，跟建不出來時一樣失敗。
+ */
+export function conversationWriteRoots(input: ConversationWriteRootsInput): string[] {
+  const stashEntry = input.entries.find(
+    (entry) => entry.name === TOOL_RESULT_STASH_ENTRY_NAME && entry.disabled !== true,
+  );
+  const parsed = toolResultStashConfigSchema.safeParse(stashEntry?.config ?? {});
+  let stashRoot: string;
+  try {
+    stashRoot = resolveToolResultStashRoot(
+      parsed.success ? parsed.data : toolResultStashConfigSchema.parse({}),
+      input.env,
+    );
+  } catch {
+    stashRoot = resolveToolResultStashRoot(toolResultStashConfigSchema.parse({}), input.env);
+  }
+  const made = (dirs: readonly string[]): string[] =>
+    dirs.filter((dir) => {
+      try {
+        mkdirSync(dir, { recursive: true, mode: 0o700 });
+        return true;
+      } catch {
+        return false;
+      }
+    });
+  return [
+    ...new Set([
+      ...made([resolveThreadRootsBase(input.env)]),
+      ...made([
+        ...(input.sessionLog === undefined ? [] : [input.sessionLog]),
+        stashRoot,
+        join(input.home, HARNESS_ATTACHMENTS_DIR_NAME),
+        join(input.home, HARNESS_CACHE_DIR_NAME),
+      ]),
+    ]),
+  ];
+}
+
+/** `--workspace` 解析成的絕對路徑是現成的目錄才給（不替它建）；沒給或不是目錄回 `undefined`。 */
+export function sharedWriteRoot(workspace: string | undefined): string | undefined {
+  return workspace !== undefined &&
+    statSync(workspace, { throwIfNoEntry: false })?.isDirectory() === true
+    ? workspace
+    : undefined;
+}
+
+function workspaceOf(argv: readonly string[], cwd: string): string | undefined {
+  const { workspace } = parseArgs({
+    args: [...argv],
+    options: { workspace: { type: 'string' } },
+    strict: false,
+    allowPositionals: true,
+  }).values;
+  return typeof workspace === 'string' ? resolve(cwd, workspace) : undefined;
 }
 
 /** 跟這個模組同一個副檔名的入口檔（開發時是 `.ts`，裝好之後是 `.js`）。 */
@@ -429,26 +579,50 @@ export interface LaunchContext {
   readonly platform: NodeJS.Platform;
   /** 專案那層 `.env` 所在的目前資料夾；省略是 `process.cwd()`。測試才傳。 */
   readonly cwd?: string;
-  /** 解會話日誌的根，只在起組合行程時呼叫。 */
+  /** 解會話日誌的根：組合行程寫日誌用，也是對話行程的寫根之一。 */
   readonly sessionLogRoot?: () => string | undefined;
   readonly agentLoop?: AgentLoopKind;
+  /** macOS 改走 {@link LaunchMode} 的 `composition` 時講一行：開發用、不能部署、部署用 Docker 映像。 */
+  readonly warn?: (line: string) => void;
+}
+
+/** serve 這次怎麼起：{@link ProcessModel} 之外多一種 macOS 原生的開發用路徑，單一組合行程加宿主、不起監督行程。 */
+export type LaunchMode = ProcessModel | 'composition';
+
+export const DEV_ONLY_NOTICE =
+  'macOS 原生 serve 只給開發與試用，不能拿來部署：走單一組合行程加宿主（不經 Cordis、不起監督行程），所有對話共用一個行程，沒有每條對話的行程隔離。正式部署用 Docker 映像（docs/operations.md〈在 Docker 裡跑〉）';
+
+function unsupportedPlatform(platform: NodeJS.Platform): Error {
+  return new Error(
+    `serve 不支援在 ${platform} 原生跑：出貨的 per-thread 只在 Linux 起得來（監督行程要 signalfd、/proc 與 PR_SET_PDEATHSIG），原生的開發路徑只有 macOS。請用 Docker 映像跑（docs/operations.md〈在 Docker 裡跑〉）；只是要試，明講 --process-model single`,
+  );
 }
 
 /**
  * 這次要用哪個模型。
  *
- * @throws 模式是 `per-thread`（旗標或設定列）但不是 Linux；旗標明講 `per-thread` 而疊層或 `process-model` 那一列寫壞了；
- *   模式是 `per-thread` 而 `thread-capacity` 那一列寫壞了（{@link idleEvictAfterMs}）。
+ * 沒給旗標時看平台：Linux 照設定列；macOS 上設定列是 `per-thread` 加 `composition` 就回 `composition`，
+ * 經 {@link LaunchContext.warn} 印 {@link DEV_ONLY_NOTICE}；其餘平台拋錯，指向 Docker 映像。
+ *
+ * @throws 旗標明講 `per-thread` 但不是 Linux；旗標明講 `per-thread` 而疊層或 `process-model` 那一列寫壞了；
+ *   沒給旗標而平台不是 Linux 也不是 macOS；macOS 沒給旗標而 `process-model` 那一列寫壞了，或是 `per-thread` 而 `composition` 關著；
+ *   模式是 `per-thread` 而 `thread-capacity` 那一列寫壞了（{@link supervisorThreadCapacity}）。
  */
 export function resolveProcessModel(context: LaunchContext): {
-  readonly mode: ProcessModel;
+  readonly mode: LaunchMode;
   readonly supervisorBinary?: string;
   readonly idleMs?: number;
+  readonly capacity?: number;
+  readonly warm?: number;
+  readonly readOnlyIdleMs?: number;
   readonly startTimeoutMs?: number;
   readonly composition?: true;
   readonly modelRequests?: { readonly limit: number; readonly waitMs: number };
 } {
   if (isPrintOnly(context.argv)) return { mode: 'single' };
+  if (context.flag === undefined && context.platform !== 'linux' && context.platform !== 'darwin') {
+    throw unsupportedPlatform(context.platform);
+  }
   const patches = patchesOf(context.argv);
   let entries: readonly ConfigEntry[];
   try {
@@ -471,8 +645,26 @@ export function resolveProcessModel(context: LaunchContext): {
   } catch (error) {
     // 這一列寫壞了：旗標沒給或明講 `single` 就當 `single`。`runServe` 會把這一列當設定不合停用、列進啟動警告（不在必掛名單），
     // 而 `single` 是 per-thread 起不來時退回的路，不能被這一列擋住。旗標明講 `per-thread` 就在這裡拋，不換成監督行程。
+    // macOS 沒給旗標也拋：當成 `single` 就是經 Cordis，不是 macOS 的開發路徑。
+    if (context.flag === undefined && context.platform === 'darwin') throw error;
     if (context.flag !== 'per-thread') return { mode: 'single' };
     throw error;
+  }
+  if (
+    context.flag === undefined &&
+    setting.mode === 'per-thread' &&
+    context.platform === 'darwin'
+  ) {
+    if (!setting.composition) {
+      throw new Error(
+        `設定列 ${PROCESS_MODEL_ENTRY_NAME} 是 per-thread 而 composition 關著：macOS 原生只走單一組合行程加宿主，把 composition 打開，或明講 --process-model single`,
+      );
+    }
+    context.warn?.(DEV_ONLY_NOTICE);
+    return {
+      mode: 'composition',
+      ...(setting.supervisorBinary !== undefined && { supervisorBinary: setting.supervisorBinary }),
+    };
   }
   const mode = context.flag ?? setting.mode;
   if (mode === 'per-thread' && context.platform !== 'linux') {
@@ -480,12 +672,12 @@ export function resolveProcessModel(context: LaunchContext): {
       `--process-model per-thread 只在 Linux 起得來（監督行程要 signalfd、/proc 與 PR_SET_PDEATHSIG），這台是 ${context.platform}；改用 single`,
     );
   }
-  const idleMs = mode !== 'per-thread' ? undefined : idleEvictAfterMs(entries);
+  const capacity = mode !== 'per-thread' ? undefined : supervisorThreadCapacity(entries);
   const modelRequests = mode !== 'per-thread' ? undefined : modelRequestLimit(entries);
   return {
     mode,
     ...(setting.supervisorBinary !== undefined && { supervisorBinary: setting.supervisorBinary }),
-    ...(mode === 'per-thread' && idleMs !== undefined && { idleMs }),
+    ...capacity,
     ...(mode === 'per-thread' &&
       setting.startTimeoutMs !== undefined && { startTimeoutMs: setting.startTimeoutMs }),
     ...(mode === 'per-thread' && setting.composition && { composition: true as const }),
@@ -505,15 +697,18 @@ function patchesOf(argv: readonly string[]): readonly string[] | undefined {
     : undefined;
 }
 
-function compositionMcpServers(context: LaunchContext): Readonly<Record<string, HostMcpServer>> {
+function launchEntries(context: LaunchContext): readonly ConfigEntry[] {
   const patches = patchesOf(context.argv);
-  const entries = composeDefaultEntries({
+  return composeDefaultEntries({
     serve: true,
     env: context.env,
     warn: () => {},
     ...(patches !== undefined && { patches }),
   });
-  return hostMcpServers(entries, context.cwd ?? process.cwd());
+}
+
+function compositionMcpServers(context: LaunchContext): Readonly<Record<string, HostMcpServer>> {
+  return hostMcpServers(launchEntries(context), context.cwd ?? process.cwd());
 }
 
 /**
@@ -525,26 +720,74 @@ function compositionMcpServers(context: LaunchContext): Readonly<Record<string, 
  * - **壞的 `.env` 在這裡就丟**（任何一層設了只有啟動環境能設的名字）：換成監督行程之後前台會丟同一個錯、起不來、被一直重起，
  *   在啟動器丟，錯誤直接出現在啟動的終端機上。
  */
-function proxyLaunchEnv(context: LaunchContext, home: string): LaunchEnvironment {
+function proxyLaunchEnv(
+  context: LaunchContext,
+  home: string,
+): { readonly launchEnv: LaunchEnvironment; readonly env: NodeJS.ProcessEnv } {
   const live = flagGroups(context.argv).some((group) => group.name === 'live');
-  if (!live) return processLaunchEnv(context.env);
-  return loadLaunchEnv({
+  if (!live) return { launchEnv: processLaunchEnv(context.env), env: context.env };
+  const env = { ...context.env };
+  const launchEnv = loadLaunchEnv({
     cwd: context.cwd ?? process.cwd(),
     home,
-    target: { ...context.env },
+    target: env,
     warn: () => {},
   });
+  if (context.env['TMPDIR'] === undefined) Reflect.deleteProperty(env, 'TMPDIR');
+  return { launchEnv, env };
+}
+
+/** macOS 原生的開發路徑：呼叫端起單一組合行程加宿主（`serve-composition.ts`）。 */
+export interface CompositionLaunch {
+  readonly mode: 'composition';
+  /** 設定列寫的監督行程位置；組合行程與宿主照 CLI `--composition` 的找法，環境變數沒設時找它旁邊。 */
+  readonly supervisorBinary?: string;
+}
+
+function compositionHostMcp(
+  context: LaunchContext,
+  home: string,
+  proxied: ReturnType<typeof proxyLaunchEnv>,
+): HostMcpNames {
+  return {
+    servers: compositionMcpServers(context),
+    credentials: join(home, CREDENTIALS_FILE),
+    stdioHost: mcpStdioHost(proxied.env, proxied.launchEnv),
+  };
 }
 
 /**
- * `per-thread` 就換成監督行程，不會回來；`single` 回 `false`，呼叫端照單行程起 server。
+ * macOS 開發路徑的宿主清單（`serve-composition.ts` 交給 `startCliPair`）：跟 `per-thread` 加組合模式寫進 home 的那一份同一個寫法，
+ * 只是不寫檔（宿主的清單由 `startCliPair` 寫在它自己的暫存目錄）。
+ *
+ * @throws 帶 `--live` 時 `.env` 設了只有啟動環境能設的名字。
+ */
+export function compositionHostPlugins(context: LaunchContext): readonly HostPluginRow[] {
+  const home = resolveHarnessHome(context.env);
+  const proxied = proxyLaunchEnv(context, home);
+  return hostPluginRows(
+    context.env,
+    context.cwd,
+    proxied.launchEnv,
+    compositionHostMcp(context, home, proxied),
+  );
+}
+
+/**
+ * `per-thread` 就換成監督行程，不會回來；`single` 回 `false`，呼叫端照單行程起 server；`composition` 回 {@link CompositionLaunch}。
  *
  * @throws 平台不對、設定列寫壞、找不到監督行程或它旁邊的宿主、PDEATHSIG 會被清掉、帶 `--live` 時 `.env` 設了只有啟動環境能設的名字、
  *   清單寫不進去，或 `execve` 失敗。
  */
-export function launchProcessModel(context: LaunchContext): false {
+export function launchProcessModel(context: LaunchContext): false | CompositionLaunch {
   const model = resolveProcessModel(context);
   if (model.mode === 'single') return false;
+  if (model.mode === 'composition') {
+    return {
+      mode: 'composition',
+      ...(model.supervisorBinary !== undefined && { supervisorBinary: model.supervisorBinary }),
+    };
+  }
   const supervisor = model.supervisorBinary ?? findSupervisorBinary();
   if (supervisor === undefined) {
     throw new Error(
@@ -577,21 +820,29 @@ export function launchProcessModel(context: LaunchContext): false {
   }
   const home = resolveHarnessHome(context.env);
   mkdirSync(home, { recursive: true, mode: 0o700 });
+  const proxied = proxyLaunchEnv(context, home);
   // 宿主的插件清單每次啟動照當下的環境重寫（整份歸 harness，`host-plugins-file.ts`）。
   writeHostPluginsFile(
     join(home, HOST_PLUGINS_FILE),
     hostPluginRows(
       context.env,
       context.cwd ?? process.cwd(),
-      proxyLaunchEnv(context, home),
-      composition === undefined
-        ? undefined
-        : { servers: compositionMcpServers(context), credentials: join(home, CREDENTIALS_FILE) },
+      proxied.launchEnv,
+      composition === undefined ? undefined : compositionHostMcp(context, home, proxied),
     ),
   );
   const kernelTree = { file: join(home, KERNEL_TREE_FILE) };
   if (composition !== undefined) writeKernelTreeFile(kernelTree.file);
-  const sessionLogRoot = composition === undefined ? undefined : context.sessionLogRoot?.();
+  const resolvedSessionLog = context.sessionLogRoot?.();
+  const sessionLogRoot = composition === undefined ? undefined : resolvedSessionLog;
+  const conversationWrite = conversationWriteRoots({
+    home,
+    env: context.env,
+    entries: launchEntries(context),
+    sessionLog: resolvedSessionLog,
+  });
+  const sharedWrite = sharedWriteRoot(workspaceOf(context.argv, context.cwd ?? process.cwd()));
+  const entries = launchEntries(context);
   const launch = supervisorLaunch({
     supervisor,
     host,
@@ -602,12 +853,21 @@ export function launchProcessModel(context: LaunchContext): false {
     conversationEntry: sibling(PER_THREAD_ENTRIES.conversation),
     serveArgv: context.argv,
     ...(model.idleMs !== undefined && { idleMs: model.idleMs }),
+    ...(model.capacity !== undefined && { capacity: model.capacity }),
+    ...(model.warm !== undefined && { warm: model.warm }),
+    ...(model.readOnlyIdleMs !== undefined && { readOnlyIdleMs: model.readOnlyIdleMs }),
     ...(model.startTimeoutMs !== undefined && { startTimeoutMs: model.startTimeoutMs }),
     ...(model.modelRequests !== undefined && { modelRequests: model.modelRequests }),
     ...(composition !== undefined && { composition }),
     ...(composition !== undefined && { kernelTree }),
     ...(sessionLogRoot !== undefined && { sessionLogRoot }),
     ...(context.agentLoop === 'native' && { approvalLedger: true }),
+    ...(sessionLogRoot !== undefined &&
+      persistenceRowMounted(entries) && {
+        mcpApprovalFile: writeMcpApprovalFile(home, hostMcpApprovals(entries)),
+      }),
+    conversationWrite,
+    ...(sharedWrite !== undefined && { sharedWrite }),
   });
   process.execve!(launch.file, [launch.file, ...launch.args], context.env);
   throw new Error('process.execve 回來了');

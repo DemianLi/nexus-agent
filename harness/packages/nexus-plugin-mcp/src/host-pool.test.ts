@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_REBIND_WAIT_MS, HostMcpClient, Reassembly } from './host-pool.js';
 import type { HostCallOptionsLike, HostCaller } from './host-pool.js';
-import { isRequestTimeout, probeLiveness } from '@nexus/mcp-pool';
+import { isRequestTimeout, NO_REDACTION, probeLiveness } from '@nexus/mcp-pool';
+import { toolCallOf } from '@nexus/mcp-pool/src/tool-call.js';
+import { HumanInputUnavailable } from '@nexus/tools';
+import type { ToolExec } from '@nexus/tools';
 import { isConnectionLost } from './index.js';
 
 /** 照 `docs/host-mcp.md` 切塊：字串塊加摘要。 */
@@ -197,6 +200,17 @@ describe('HostMcpClient 的呼叫', () => {
     });
   });
 
+  it('callTool 的 callId 走呼叫選項，不進宿主的 call payload；沒給就不帶（#4261）', async () => {
+    const host = fakeHost({ onCall: (call) => answer(call, { content: [] }) });
+    const client = await HostMcpClient.open(host.caller, { server, elicitation: false });
+    await client.callTool({ name: 'echo' }, { callId: 'call-1' });
+    await client.callTool({ name: 'echo' });
+    const [first, second] = host.calls.filter((item) => item.method === 'call');
+    expect(first?.options.callId).toBe('call-1');
+    expect(first?.payload).not.toHaveProperty('callId');
+    expect(second?.options).not.toHaveProperty('callId');
+  });
+
   it('resources 三個方法各走自己的 method', async () => {
     const host = fakeHost({ onCall: (call) => answer(call, { ok: call.payload.method }) });
     const client = await HostMcpClient.open(host.caller, { server, elicitation: false });
@@ -283,6 +297,22 @@ describe('宿主連線斷了又連上', () => {
     const client = await HostMcpClient.open(host.caller, { server, elicitation: false });
     await expect(client.callTool({ name: 'pay', arguments: {} })).rejects.toThrow(
       'result is unknown',
+    );
+    expect(host.calls.filter((c) => c.method === 'call')).toHaveLength(1);
+  });
+
+  it('組合行程拒絕（service_error）：不重送，原因原樣傳上去', async () => {
+    const host = fakeHost({
+      onCall: (call) => {
+        call.reject(
+          new HostError('service_error', '組合行程拒絕這次 MCP 呼叫：沒有對得上的人工核准'),
+        );
+        return undefined;
+      },
+    });
+    const client = await HostMcpClient.open(host.caller, { server, elicitation: false });
+    await expect(client.callTool({ name: 'pay', arguments: {} })).rejects.toThrow(
+      '沒有對得上的人工核准',
     );
     expect(host.calls.filter((c) => c.method === 'call')).toHaveLength(1);
   });
@@ -602,5 +632,43 @@ describe('協定世代', () => {
     expect(
       (await HostMcpClient.open(host.caller, { server, elicitation: false })).getProtocolEra(),
     ).toBe('legacy');
+  });
+});
+
+describe('宿主路徑上一直反問', () => {
+  it('問滿 10 輪後停下：宿主收到 11 次 tools/call，之後沒有更多', async () => {
+    const asking = {
+      resultType: 'input_required',
+      inputRequests: {
+        auth: {
+          method: 'elicitation/create',
+          params: { mode: 'url', message: '請授權', url: 'https://example.test/a' },
+        },
+      },
+    };
+    let asked = 0;
+    const host = fakeHost({
+      // 50 次之後給結果：上限失效時這條是紅的，不會停不下來。
+      onCall: (call) => answer(call, (asked += 1) > 50 ? { content: [] } : asking),
+    });
+    const client = await HostMcpClient.open(host.caller, { server, elicitation: true });
+    const call = toolCallOf(
+      client as never,
+      'demo',
+      { name: 'probe', inputSchema: { type: 'object' } },
+      { elicitation: true, timeoutMs: 1000, redactor: NO_REDACTION },
+    );
+    const exec = {
+      callId: 'call_1',
+      interrupt: () => Promise.reject(new HumanInputUnavailable()),
+    } as unknown as ToolExec;
+    await expect(call({}, exec)).rejects.toMatchObject({
+      name: 'McpToolError',
+      message: expect.stringMatching(/"probe" on server "demo".*after 10 rounds/u) as string,
+    });
+    const sent = (): number => host.calls.filter((item) => item.method === 'call').length;
+    expect(sent()).toBe(11);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(sent()).toBe(11);
   });
 });

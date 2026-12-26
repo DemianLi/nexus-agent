@@ -198,7 +198,7 @@ describe('toolResultFigure', () => {
 
   it('超過上限：不帶 svg，帶 withheld', () => {
     const big = `<svg>${'x'.repeat(FIGURE_MAX_BYTES)}</svg>`;
-    const figure = toolResultFigure(
+    const figure: { svg?: string; withheld?: string } | undefined = toolResultFigure(
       'diagram',
       message({ kind: 'diagram', type: 'bar', title: 't', svg: big }),
     );

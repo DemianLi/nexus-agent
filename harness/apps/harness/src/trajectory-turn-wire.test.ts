@@ -93,20 +93,27 @@ describe.each(CASES)('$label：按需拉軌跡', (entry) => {
     if (address?.kind !== 'subagent') throw new Error('沒有子代理');
     const runId = address.runId;
     const settled = (state: ConversationState) =>
-      trajectoryOf(state)?.turns.at(-1)?.end !== undefined &&
       (
         childTrajectoryOf(state, runId)?.turns.at(-1) ??
         childTrajectoryOf(state, runId)?.digests.at(-1)
       )?.callCount === 3;
-    await until(() => settled(reduceAll(emptyConversation(), frames)));
-    // 背景那條結算後還會續行一輪；等 frame 停下來再拿推送的值當對照。
-    let previous = '';
-    for (let tries = 0; tries < 200; tries += 1) {
-      const now = JSON.stringify(reduceAll(emptyConversation(), frames).projections);
-      if (now === previous) break;
-      previous = now;
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
+    // 背景那條的子代理結算後，root 還會續行一輪。推送的投影在輪中落後日誌，root 收輪才一定送完
+    // （`projection-coalescer.ts`），所以等到該跑的輪都收了、推送端最新一輪是日誌上最後一輪且已收尾。
+    const rootLog = sessions!.list().find((each) => each.address.kind === 'root')!.log;
+    const rootTurns = entry.mode === 'continuable' ? 2 : 1;
+    const caughtUp = (state: ConversationState) => {
+      const starts = rootLog.events.filter((event) => event.type === 'turn/start');
+      const latest = trajectoryOf(state)?.turns.at(-1);
+      return (
+        starts.length === rootTurns &&
+        latest?.seq === starts.at(-1)!.seq &&
+        latest.end !== undefined
+      );
+    };
+    await until(() => {
+      const state = reduceAll(emptyConversation(), frames);
+      return settled(state) && caughtUp(state);
+    });
     line.abort();
     await draining;
     const live = reduceAll(emptyConversation(), frames);
@@ -125,6 +132,8 @@ describe.each(CASES)('$label：按需拉軌跡', (entry) => {
     // 1. 拉到的 = 推送的。推送的投影只有骨架：最新一個實體輪帶完整結構，其餘是摘要。
     //    最新那一輪：拉到的與推送的逐欄相同；更早的：拉到的與摘要的骨架欄位相同。
     const latest = root.turns.at(-1)!;
+    // 背景那條比的要是續行輪，不是委派那一輪。
+    expect(latest.kind).toBe(entry.mode === 'continuable' ? 'subagent-settled' : 'message');
     const pulledLatest = await pull(client, { seq: latest.seq });
     expect(pulledLatest.turns.find((each) => each.seq === latest.seq)).toEqual(latest);
     const first = (root.digests[0] ?? root.turns[0])!;

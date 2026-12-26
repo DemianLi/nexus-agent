@@ -43,6 +43,13 @@ const EXCEEDS_MODEL_CONTEXT = new RegExp(
   'i',
 );
 
+/** 要講到 context length／window：「longer than allowed in this context」這類欄位長度錯誤不是超窗。 */
+const LONGER_THAN_MODEL_CONTEXT = new RegExp(
+  String.raw`\b(?:input|prompt|request|messages?)\b.{0,40}\bis\s+longer\s+than\b.{0,40}` +
+    String.raw`\bcontext\s+(?:length|window)\b`,
+  'i',
+);
+
 /** 請求超出模型上下文窗口的字樣。 */
 export function isContextWindowExceededDetail(detail: string): boolean {
   return (
@@ -54,7 +61,8 @@ export function isContextWindowExceededDetail(detail: string): boolean {
     /\b(?:input|prompt|request)\s+(?:is\s+)?too\s+(?:long|large)\s+for\s+(?:this|the)\s+model\b/i.test(
       detail,
     ) ||
-    EXCEEDS_MODEL_CONTEXT.test(detail)
+    EXCEEDS_MODEL_CONTEXT.test(detail) ||
+    LONGER_THAN_MODEL_CONTEXT.test(detail)
   );
 }
 

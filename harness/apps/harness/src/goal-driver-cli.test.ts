@@ -36,6 +36,7 @@ import { createGoalPlugin, goalCoreOf, goalPlugin, createGoalTurns } from './goa
 import { startScriptedServe } from './scripted-serve.js';
 import { GOALS_SERVICE, renderGoalRoundPrompt } from '@nexus/goal';
 import type { GoalServices } from '@nexus/goal';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 /** 出貨清單上 `goal-round-cap` 那一列的上限：`runCli` 走出貨清單，披露那一行帶的就是它。 */
 const SHIPPED_ROUND_CAP = { limit: DEFAULT_GOAL_ROUND_CAP, source: GOAL_ROUND_CAP_SOURCE };
@@ -454,35 +455,43 @@ describe('披露', () => {
     expect(formatGoalDriverDisclosure(true)).toContain('也沒有給 --max-goal-rounds');
   });
 
-  it('出貨組成沒掛 goal：兩個入口預設的那一行都說沒有作用，不說開啟', async () => {
-    const { printer, out } = recorder();
-    await runCli({
-      argv: ['--goal-driver', '看一下'],
-      ...silentIo(),
-      printer,
-      env: {},
-    });
-    const served: string[] = [];
-    const server = await startScriptedServe([{ content: '好。' }], {
-      log: (line) => served.push(line),
-    });
-    await server.close();
-    for (const said of [out.join('\n'), served.join('\n')]) {
-      expect(said).toContain('續行：沒有作用（goal 那一列沒掛');
-      expect(said).not.toContain('續行：開啟');
-    }
-  });
+  it(
+    '出貨組成沒掛 goal：兩個入口預設的那一行都說沒有作用，不說開啟',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const { printer, out } = recorder();
+      await runCli({
+        argv: ['--goal-driver', '看一下'],
+        ...silentIo(),
+        printer,
+        env: {},
+      });
+      const served: string[] = [];
+      const server = await startScriptedServe([{ content: '好。' }], {
+        log: (line) => served.push(line),
+      });
+      await server.close();
+      for (const said of [out.join('\n'), served.join('\n')]) {
+        expect(said).toContain('續行：沒有作用（goal 那一列沒掛');
+        expect(said).not.toContain('續行：開啟');
+      }
+    },
+  );
 
-  it('goal 列打開之後，serve 印的那一行照實說開啟', async () => {
-    const served: string[] = [];
-    const server = await startScriptedServe([{ content: '好。' }], {
-      optionalRows: true,
-      log: (line) => served.push(line),
-    });
-    await server.close();
-    expect(served.join('\n')).toContain('續行：開啟');
-    expect(served.join('\n')).not.toContain('沒有作用');
-  });
+  it(
+    'goal 列打開之後，serve 印的那一行照實說開啟',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const served: string[] = [];
+      const server = await startScriptedServe([{ content: '好。' }], {
+        optionalRows: true,
+        log: (line) => served.push(line),
+      });
+      await server.close();
+      expect(served.join('\n')).toContain('續行：開啟');
+      expect(served.join('\n')).not.toContain('沒有作用');
+    },
+  );
 
   it('runCli 印的那一行帶著真的生效值', async () => {
     const { printer, out } = recorder();

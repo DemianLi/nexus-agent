@@ -126,30 +126,28 @@ describe('同台寫入：新行程裡模型回極深的工具參數，日誌那�
     expect(result.rangeError).toBe(false);
     expect(result.downlink).toBe('finished');
     expect(result.seen?.status).toBe('failed');
-    // 2000 層超過下行門檻（1200），客戶端收到的是截斷過的副本。
-    expect(result.seen?.sawTruncation).toBe(true);
+    // 深參數以物件出現的是 `messages` 的 `content-block-finish`，讀方不讀，下行不送（`wire-frame-data.ts` 的 `messagesDataOf`），客戶端沒有要截斷的框。
+    expect(result.seen?.sawTruncation).toBe(false);
     // 錯誤文字帶的是兩個門檻本身：下行副本 1200（`PRECHECK_DEPTH`）與日誌上限 600，兩個數字都對得上才是日誌那一關的訊息。
     expect(result.seen?.error).toContain('1200');
     expect(result.seen?.error).toContain('600');
   }, 120_000);
 
   /**
-   * 5000 層：同一則深參數的 `messages` 事件要走下行 `JSON.stringify`，Linux 的預設 stack 在這個層數會爆
-   * （Node 22.23.3 實測；macOS Node 25 不會）。那顆事件的下行副本在序列化之前被截斷
-   * （`bounded-event-queue.ts` 偏離 D），下行不斷，一路收到 root 的 `lifecycle failed`。
+   * 5000 層：深參數以物件出現的是基座 `messages` 的 `content-block-finish`，那一種下行不送，所以不會走下行 `JSON.stringify`
+   * （Linux 的預設 stack 在這個層數會爆）；下行不斷，一路收到 root 的 `lifecycle failed`。下行副本的深度截斷
+   * （`bounded-event-queue.ts` 偏離 D）由 `thread-pump-bounds.test.ts` 用核准參數守。
    *
    * 斷言**客戶端這一側**：下行走完（`finished`）、折疊出來的狀態是 `failed`、`error` 文字是日誌那一關的訊息。**碼不在下行上**——
    * `lifecycle failed` 只帶文字（實測，`harness/packages/nexus-wire/src/conversation.ts` 的 failed 路徑只收 `data.error` 字串），
    * `NESTING_TOO_DEEP` 在日誌的 `turn/failed` 與歷史裡；日誌那一關不看平台，整份日誌沒有 `RangeError`。
-   *
-   * 拿掉截斷：Linux 上下行 `broken`；macOS 上下行不會爆，但客戶端收不到截斷佔位，`sawTruncation` 那條斷言照樣紅。
    */
   it('參數 5000 層：下行不斷，客戶端收到這一輪失敗；日誌裡這一輪的 turn/failed 是 NESTING_TOO_DEEP，整份日誌沒有 RangeError', async () => {
     const result = await written(5000);
     expect(result.downlink).toBe('finished');
     expect(result.seen?.status).toBe('failed');
-    // 客戶端真的收到截斷過的那顆（不是「事件沒送」也不是「本來就沒超」）；拿掉截斷，這一條在 macOS 也紅。
-    expect(result.seen?.sawTruncation).toBe(true);
+    // 把 `content-block-finish` 送回下行，這一條就紅（客戶端收到截斷佔位）。
+    expect(result.seen?.sawTruncation).toBe(false);
     expect(result.seen?.error).toContain('日誌收不下');
     expect(result.seen?.error).toContain('1200');
     expect(result.seen?.error).toContain('600');

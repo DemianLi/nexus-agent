@@ -10,13 +10,15 @@
  *
  * 兩種列閉包的方法刻意分開（#1545 驗收 6）：
  * - 產生用 {@link walkClosure}：從產物根沿 `dependencies`／`optionalDependencies`／`peerDependencies` 走相依圖，另外加上
- *   只寫在 `peerDependenciesMeta` 的選用 peer（[#2033](https://github.com/DemianLi/nexus-agent/issues/2033)）。
+ *   只寫在 `peerDependenciesMeta` 的選用 peer（[#2033](https://github.com/DemianLi/nexus-agent/issues/2033)），與 pnpm
+ *   自己補、只記在閉包 lockfile `packages:` 的 `peerDependencies` 的 peer（`debug` 的 `supports-color`，
+ *   [#4435](https://github.com/DemianLi/nexus-agent/issues/4435)）。
  * - 核對用 {@link listInstalledPackages}：直接列 `node_modules/.pnpm` 底下實際裝了的套件目錄。
  *
  * 產生那一支漏了哪一段（例如拿掉 `optionalDependencies`，平台二進位套件就會漏），核對那一支照樣列得到，`sbomProblems` 就會紅。
  *
- * **沙箱 spawner**（#1946）：Linux 的產物帶一支 Rust 執行檔，它不在 npm 閉包裡，另外列四種元件：執行檔本身
- * （`pkg:generic/nexus-sandbox-spawner`，雜湊是執行檔的 SHA-256）、Rust 標準函式庫（`pkg:generic/rust-std`）、工具鏈自帶的
+ * **原生執行檔**（#1946、#3956）：Linux 的產物帶四支 Rust 執行檔（`spawner.ts` 的 `NATIVE_BINARIES`），它們不在 npm 閉包裡，另外列四種元件：執行檔本身
+ * （每支一個 `pkg:generic/<檔名>`，雜湊是執行檔的 SHA-256）、Rust 標準函式庫（`pkg:generic/rust-std`）、工具鏈自帶的
  * C 函式庫（`pkg:generic/musl`、`pkg:generic/llvm-libunwind`）、連進執行檔的 crate（`pkg:cargo/<名>@<版本>`，雜湊是 `Cargo.lock`
  * 的 checksum）。crate 產生用 `spawner.ts` 的 `runtimeCrates`（crate 表加 `Cargo.lock`），核對用產物裡的授權目錄（`bundledCrates`，
  * CI 的 `cargo tree` 收的），同樣是兩種獨立的列法。
@@ -30,14 +32,16 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import parseSpdx from 'spdx-expression-parse';
 
 import { isPermissive, isReviewedNonPermissive } from '../gen-third-party-notices.js';
-import { ROOT, parseYaml } from '../workspace-packages.js';
+import { ROOT, parseLockfile } from '../workspace-packages.js';
 import { SBOM_FILE, installedPackage } from './payload.js';
 import {
+  NATIVE_BINARIES,
+  REVIEWED_CRATE_LICENSES,
   RUST_STD_COPYRIGHT,
   SPAWNER_LICENSES_DIR,
   SPAWNER_LOCK,
@@ -87,13 +91,28 @@ function readManifest(directory: string): Manifest {
   return JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')) as Manifest;
 }
 
+/** 閉包 lockfile 的 `packages:` 裡每一顆的 `peerDependencies` 名字，鍵是 `name@version`。 */
+function lockfilePeers(text: string): Map<string, string[]> {
+  const document = parseLockfile(text) as {
+    packages?: Record<string, { peerDependencies?: Record<string, unknown> }>;
+  } | null;
+  return new Map(
+    Object.entries(document?.packages ?? {}).map(([key, value]) => [
+      key,
+      Object.keys(value.peerDependencies ?? {}),
+    ]),
+  );
+}
+
 /**
  * 產生用：從產物根沿相依圖走，回閉包裡每一顆（含根）。缺席的相依略過；缺不缺由 `walkInstalledGraph` 管。
  *
  * @param root - 產物根。
+ * @param lockfile - 閉包 lockfile 的原文：pnpm 補的 peer 不在 manifest 裡，從這裡讀。
  * @returns 依走到的順序，同一個目錄只回一次。
  */
-export function walkClosure(root: string): ClosurePackage[] {
+export function walkClosure(root: string, lockfile: string): ClosurePackage[] {
+  const addedPeers = lockfilePeers(lockfile);
   const seen = new Set<string>();
   const packages: ClosurePackage[] = [];
   const queue = [root];
@@ -103,11 +122,13 @@ export function walkClosure(root: string): ClosurePackage[] {
     seen.add(canonical);
     const manifest = readManifest(canonical);
     packages.push({ name: manifest.name, version: manifest.version, license: manifest.license });
-    for (const section of GRAPH_SECTIONS) {
-      for (const name of Object.keys(manifest[section] ?? {})) {
-        const dependency = installedPackage(canonical, name);
-        if (dependency !== undefined) queue.push(dependency);
-      }
+    const names = [
+      ...GRAPH_SECTIONS.flatMap((section) => Object.keys(manifest[section] ?? {})),
+      ...(addedPeers.get(`${manifest.name}@${manifest.version}`) ?? []),
+    ];
+    for (const name of names) {
+      const dependency = installedPackage(canonical, name);
+      if (dependency !== undefined) queue.push(dependency);
     }
   }
   return packages;
@@ -151,7 +172,7 @@ export function listInstalledPackages(root: string): Set<string> {
  * @param text - `lock.yaml`（或 `pnpm-lock.yaml`）的原文。
  */
 export function lockfileIntegrities(text: string): Map<string, string> {
-  const document = parseYaml(text) as {
+  const document = parseLockfile(text) as {
     packages?: Record<string, { resolution?: { integrity?: unknown } }>;
   } | null;
   const integrities = new Map<string, string>();
@@ -160,6 +181,35 @@ export function lockfileIntegrities(text: string): Map<string, string> {
     if (typeof integrity === 'string') integrities.set(key, integrity);
   }
   return integrities;
+}
+
+/**
+ * 產物閉包的版本要跟 repo 的 `pnpm-lock.yaml` 一致（#3983）：閉包裡實際裝了的每一顆外部套件（{@link listInstalledPackages}），
+ * `name@version` 都要是 repo lockfile `packages:` 的一個鍵；`required` 列的套件一定要在閉包裡，而且同樣對得上。
+ * 我們自己的套件（`@nexus/*`）lockfile 不記版本，不比。
+ *
+ * @param installed - 閉包裡裝了的 `name@version`。
+ * @param repoLockfile - repo `pnpm-lock.yaml` 的原文。
+ * @param required - 一定要在閉包裡的套件名。
+ * @returns 不一致的地方；空陣列代表一致。
+ */
+export function lockfileVersionProblems(
+  installed: ReadonlySet<string>,
+  repoLockfile: string,
+  required: readonly string[],
+): string[] {
+  const document = parseLockfile(repoLockfile) as { packages?: Record<string, unknown> } | null;
+  const locked = new Set(Object.keys(document?.packages ?? {}));
+  const problems: string[] = [];
+  for (const id of [...installed].sort()) {
+    if (id.startsWith(FIRST_PARTY_SCOPE)) continue;
+    if (!locked.has(id)) problems.push(`閉包裡的 ${id} 不在 repo 的 pnpm-lock.yaml`);
+  }
+  const names = new Set([...installed].map((id) => id.slice(0, id.lastIndexOf('@'))));
+  for (const name of required) {
+    if (!names.has(name)) problems.push(`閉包裡沒有 ${name}，版本一致性點名要驗它`);
+  }
+  return problems;
 }
 
 const HASH_ALGORITHMS: Readonly<Record<string, string>> = {
@@ -291,49 +341,46 @@ function component(
   return { ...base, hashes: integrityToHashes(integrity) };
 }
 
-/** spawner 執行檔與標準函式庫的 purl 名（不含版本）。 */
-const SPAWNER_PURL = 'pkg:generic/nexus-sandbox-spawner';
+const binaryPurl = (path: string): string => `pkg:generic/${basename(path)}`;
 const RUST_STD_PURL = 'pkg:generic/rust-std';
 
 /** 標準函式庫的授權（工具鏈的 `COPYRIGHT-library.html`）。 */
 const RUST_STD_LICENSE = 'MIT OR Apache-2.0';
 
-/**
- * 產物裡有 spawner 時，它與標準函式庫、C 函式庫、連進去的 crate 的元件；沒有就是空的。
- *
- * @param root - 產物根。
- * @param lockText - spawner 的 `Cargo.lock` 全文。
- * @param channel - 標準函式庫的版本。
- * @param firstPartyLicense - 執行檔本身的授權。
- * @throws `Cargo.lock` 沒有 spawner 自己、有讀不出 name 或 version 的 `[[package]]`，或連進去的 crate 沒有 checksum。
- */
 function spawnerComponents(
   root: string,
   lockText: string,
   channel: string,
   firstPartyLicense: string,
 ): CycloneDxComponent[] {
-  const binary = join(root, SPAWNER_PATH);
-  if (!existsSync(binary)) return [];
-  const self = lockedCrates(lockText).find((entry) => entry.name === 'nexus-sandbox-spawner');
-  if (self === undefined) throw new Error(`SBOM：${SPAWNER_LOCK} 沒有 nexus-sandbox-spawner`);
-  const selfPurl = `${SPAWNER_PURL}@${self.version}`;
+  if (!existsSync(join(root, SPAWNER_PATH))) return [];
+  const versions = lockedCrates(lockText);
+  const binaries = NATIVE_BINARIES.filter(({ path }) => existsSync(join(root, path))).map(
+    ({ path, pkg }): CycloneDxComponent => {
+      const self = versions.find((entry) => entry.name === pkg);
+      if (self === undefined) throw new Error(`SBOM：${SPAWNER_LOCK} 沒有 ${pkg}`);
+      const purl = `${binaryPurl(path)}@${self.version}`;
+      return {
+        type: 'application',
+        'bom-ref': purl,
+        name: basename(path),
+        version: self.version,
+        purl,
+        licenses: [cycloneDxLicense(firstPartyLicense, basename(path))],
+        hashes: [
+          {
+            alg: 'SHA-256',
+            content: createHash('sha256')
+              .update(readFileSync(join(root, path)))
+              .digest('hex'),
+          },
+        ],
+      };
+    },
+  );
   const stdPurl = `${RUST_STD_PURL}@${channel}`;
   return [
-    {
-      type: 'application',
-      'bom-ref': selfPurl,
-      name: 'nexus-sandbox-spawner',
-      version: self.version,
-      purl: selfPurl,
-      licenses: [cycloneDxLicense(firstPartyLicense, 'nexus-sandbox-spawner')],
-      hashes: [
-        {
-          alg: 'SHA-256',
-          content: createHash('sha256').update(readFileSync(binary)).digest('hex'),
-        },
-      ],
-    },
+    ...binaries,
     {
       type: 'library',
       'bom-ref': stdPurl,
@@ -391,12 +438,11 @@ export function buildSbom(
     rustChannel?: string;
   } = {},
 ): CycloneDxBom {
-  const integrities = lockfileIntegrities(
-    options.lockfile ?? readFileSync(join(root, CLOSURE_LOCKFILE), 'utf8'),
-  );
+  const lockfile = options.lockfile ?? readFileSync(join(root, CLOSURE_LOCKFILE), 'utf8');
+  const integrities = lockfileIntegrities(lockfile);
   const firstPartyLicense =
     options.firstPartyLicense ?? repoLicense(readFileSync(join(ROOT, 'LICENSE'), 'utf8'));
-  const [rootPackage, ...rest] = walkClosure(root);
+  const [rootPackage, ...rest] = walkClosure(root, lockfile);
   if (rootPackage === undefined) throw new Error('SBOM：產物根讀不到 package.json');
   // 同一個 name@version 可能裝成幾個 peer 變體目錄（`walkClosure` 依目錄回）：purl 與 integrity 都一樣，只收一份，
   // `bom-ref`（＝purl）才唯一。
@@ -449,7 +495,9 @@ function nonNpmKey(purl: string): string | undefined {
   if (purl.startsWith('pkg:cargo/')) return purl;
   if (!purl.startsWith('pkg:generic/')) return undefined;
   const base = purl.replace(/@[^@/]*$/u, '');
-  return base === SPAWNER_PURL || base === RUST_STD_PURL ? base : purl;
+  return base === RUST_STD_PURL || NATIVE_BINARIES.some(({ path }) => binaryPurl(path) === base)
+    ? base
+    : purl;
 }
 
 /**
@@ -469,7 +517,6 @@ function spawnerSbomProblems(
     if (key === undefined) problems.push(`SBOM 有認不得的 purl：${String(entry.purl)}`);
     else listed.set(key, entry);
   }
-  const binary = join(root, SPAWNER_PATH);
   const present = new Set(
     bundledCrates(root).map((crate) => `pkg:cargo/${crate.name}@${crate.version}`),
   );
@@ -478,7 +525,9 @@ function spawnerSbomProblems(
       present.add(`pkg:generic/${lib.name}@${lib.version}`);
     }
   }
-  if (existsSync(binary)) present.add(SPAWNER_PURL);
+  for (const { path } of NATIVE_BINARIES) {
+    if (existsSync(join(root, path))) present.add(binaryPurl(path));
+  }
   if (existsSync(join(root, RUST_STD_COPYRIGHT))) present.add(RUST_STD_PURL);
   for (const key of [...present].sort()) {
     if (!listed.has(key)) problems.push(`SBOM 漏了產物裡的 ${key}`);
@@ -486,12 +535,15 @@ function spawnerSbomProblems(
   for (const key of [...listed.keys()].sort()) {
     if (!present.has(key)) problems.push(`SBOM 列了產物裡沒有的 ${key}`);
   }
-  const spawner = listed.get(SPAWNER_PURL);
-  if (spawner !== undefined && existsSync(binary)) {
-    const actual = createHash('sha256').update(readFileSync(binary)).digest('hex');
-    const hashes = Array.isArray(spawner.hashes) ? (spawner.hashes as CycloneDxHash[]) : [];
+  for (const { path } of NATIVE_BINARIES) {
+    const entry = listed.get(binaryPurl(path));
+    if (entry === undefined || !existsSync(join(root, path))) continue;
+    const actual = createHash('sha256')
+      .update(readFileSync(join(root, path)))
+      .digest('hex');
+    const hashes = Array.isArray(entry.hashes) ? (entry.hashes as CycloneDxHash[]) : [];
     if (!hashes.some((hash) => hash.alg === 'SHA-256' && hash.content === actual)) {
-      problems.push(`SBOM 記的 ${SPAWNER_PATH} 的 SHA-256 跟產物裡的執行檔對不上`);
+      problems.push(`SBOM 記的 ${path} 的 SHA-256 跟產物裡的執行檔對不上`);
     }
   }
   return problems;
@@ -556,6 +608,10 @@ function licenseText(entry: CycloneDxLicense): string {
  */
 const REVIEWED_NATIVE_LICENSES: ReadonlyMap<string, string> = new Map([
   ['pkg:generic/llvm-libunwind', 'Apache-2.0 WITH LLVM-exception'],
+  ...[...REVIEWED_CRATE_LICENSES].map(([name, license]): [string, string] => [
+    `pkg:cargo/${name}`,
+    license,
+  ]),
 ]);
 
 /**

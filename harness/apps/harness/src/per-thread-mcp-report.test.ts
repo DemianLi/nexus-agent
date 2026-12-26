@@ -326,59 +326,146 @@ describe('compositionProbeBridge', () => {
   });
 });
 
-describe('startCompositionMcpReport', () => {
-  const asking = (outcome: Promise<McpProbeOutcome>) =>
-    vi.fn<(name: string, signal: AbortSignal) => Promise<McpProbeOutcome>>(() => outcome);
+/** 假的宿主連線：`probe` 的回答由 `answer` 給；回 `HostCallError` 的斷線碼時連線跟著掉回 `connecting`。 */
+function probeHost(
+  answer: (payload: unknown, signal: AbortSignal | undefined) => Promise<unknown>,
+) {
+  const host = fakeHost();
+  const calls: unknown[] = [];
+  const client = Object.assign(host, {
+    waitReady: () => Promise.resolve(host.state === 'ready'),
+    call(service: string, method: string, payload: unknown, options?: { signal?: AbortSignal }) {
+      calls.push([service, method, payload]);
+      return answer(payload, options?.signal).catch((error: unknown) => {
+        if (error instanceof HostCallError && /^host_/u.test(error.code)) host.state = 'connecting';
+        throw error;
+      });
+    },
+  });
+  return { host: client, calls };
+}
 
-  it('組一次、每行印一次；門面問的是傳進來的 ask', async () => {
-    const ask = asking(Promise.resolve({ kind: 'ready' }));
-    const warn = vi.fn<(line: string) => void>();
-    const probe = vi.fn(async (bridge: HostBridge) => {
-      await bridge
-        .call(
-          'mcp/client',
-          'open',
-          { server: { serverName: 'docs' } },
-          {
-            signal: AbortSignal.abort(),
-          },
-        )
-        .catch(() => {});
-      return ['第一行', '第二行'];
+/** 組一次：對 `names` 各開一次 `open`，每台回一行 `<名字>：<警告或 ok>`，開不起來回錯誤碼。 */
+function openEach(names: readonly string[]) {
+  return async (bridge: HostBridge): Promise<readonly string[]> => {
+    const lines: string[] = [];
+    for (const serverName of names) {
+      const abort = new AbortController();
+      let document = '';
+      await new Promise<void>((done) => {
+        bridge
+          .call(
+            'mcp/client',
+            'open',
+            { server: { serverName } },
+            {
+              signal: abort.signal,
+              onChunk: (chunk) => {
+                if (typeof chunk === 'string') document = chunk;
+                else done();
+              },
+            },
+          )
+          .catch((error: unknown) => {
+            if (error instanceof HostCallError && error.code !== 'cancelled') {
+              document = JSON.stringify({ warning: error.code });
+            }
+            done();
+          });
+      });
+      abort.abort();
+      const { warning } = JSON.parse(document) as { warning: string | null };
+      lines.push(`${serverName}：${warning ?? 'ok'}`);
+    }
+    return lines;
+  };
+}
+
+function compositionStarted(
+  host: ReturnType<typeof probeHost>['host'],
+  probe: (bridge: HostBridge) => Promise<readonly string[]>,
+) {
+  const warn = vi.fn<(line: string) => void>();
+  const report = startCompositionMcpReport({
+    token: 'token',
+    hostSocket: '/nonexistent/host.sock',
+    warn,
+    probe,
+    connect: (handle) => {
+      handle.attach(host as unknown as HostClient);
+      return host;
+    },
+  });
+  return { warn, report };
+}
+
+describe('startCompositionMcpReport', () => {
+  it('宿主就緒後用 probe 只送名字（elicitation 開）：連得上、帶警告、服務錯各照宿主的字', async () => {
+    const { host, calls } = probeHost((payload) => {
+      const { name } = payload as { name: string };
+      if (name === 'strict') return Promise.reject(new HostCallError('service_error', '連不上'));
+      return Promise.resolve({ warning: name === 'down' ? '拒絕連線' : null });
     });
-    const report = startCompositionMcpReport({ ask, warn, probe });
+    const { warn, report } = compositionStarted(host, openEach(['up', 'down', 'strict']));
+    await tick();
+    expect(calls).toEqual([]);
+    host.ready();
     await report.done;
-    expect(probe).toHaveBeenCalledTimes(1);
-    expect(ask.mock.calls.map(([name]) => name)).toEqual(['docs']);
-    expect(warn.mock.calls).toEqual([['第一行'], ['第二行']]);
+    expect(calls).toEqual(
+      ['up', 'down', 'strict'].map((name) => ['mcp/client', 'probe', { name, elicitation: true }]),
+    );
+    expect(warn.mock.calls).toEqual([['up：ok'], ['down：拒絕連線'], ['strict：service_error']]);
+    expect(host.closed).toBe(1);
   });
 
-  it('不擋起動：組合行程一直沒回時照樣回來；收尾中止還在等的那一次，一行都不印', async () => {
+  for (const code of ['host_lost', 'host_unavailable'] as const) {
+    it(`${code}：不報成 server 連不上，等宿主下一次就緒再問`, async () => {
+      let asked = 0;
+      const { host, calls } = probeHost(() => {
+        asked += 1;
+        return asked === 1
+          ? Promise.reject(new HostCallError(code, '宿主不在'))
+          : Promise.resolve({ warning: null });
+      });
+      const { warn, report } = compositionStarted(host, openEach(['docs']));
+      host.ready();
+      await tick();
+      await tick();
+      expect(calls).toHaveLength(1);
+      expect(warn).not.toHaveBeenCalled();
+      host.ready();
+      await report.done;
+      expect(calls).toHaveLength(2);
+      expect(warn.mock.calls).toEqual([['docs：ok']]);
+    });
+  }
+
+  it('等下一次就緒的期間收尾：停下，一行都不印', async () => {
+    const { host, calls } = probeHost(() =>
+      Promise.reject(new HostCallError('host_lost', '宿主不在')),
+    );
+    const { warn, report } = compositionStarted(host, openEach(['docs']));
+    host.ready();
+    await tick();
+    await tick();
+    await report.close();
+    expect(calls).toHaveLength(1);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('不擋起動：宿主一直不回時照樣回來；收尾中止還在等的那一次，一行都不印', async () => {
     let signal: AbortSignal | undefined;
-    const ask = vi.fn((_name: string, given: AbortSignal) => {
+    const { host } = probeHost((_payload, given) => {
       signal = given;
-      return new Promise<McpProbeOutcome>((_resolve, reject) => {
-        given.addEventListener('abort', () => {
-          reject(given.reason as Error);
+      return new Promise((_resolve, reject) => {
+        given?.addEventListener('abort', () => {
+          reject(new HostCallError('cancelled', '呼叫端取消了'));
         });
       });
     });
-    const warn = vi.fn<(line: string) => void>();
-    const report = startCompositionMcpReport({
-      ask,
-      warn,
-      probe: async (bridge) => {
-        await bridge.call(
-          'mcp/client',
-          'open',
-          { server: { serverName: 'docs' } },
-          {
-            signal: new AbortController().signal,
-          },
-        );
-        return ['不該印'];
-      },
-    });
+    const { warn, report } = compositionStarted(host, openEach(['docs']));
+    host.ready();
+    await tick();
     await tick();
     expect(signal?.aborted).toBe(false);
     await report.close();
@@ -387,51 +474,27 @@ describe('startCompositionMcpReport', () => {
     await report.close();
   });
 
-  it('組的時候拋：記一行原因；不是 Error 照字串記', async () => {
-    const warn = vi.fn<(line: string) => void>();
-    await startCompositionMcpReport({
-      ask: asking(Promise.resolve({ kind: 'ready' })),
-      warn,
-      probe: () => Promise.reject(new Error('組不起來')),
-    }).done;
-    await startCompositionMcpReport({
-      ask: asking(Promise.resolve({ kind: 'ready' })),
-      warn,
-      probe: () => Promise.reject('字串'),
-    }).done;
-    expect(warn.mock.calls).toEqual([
-      ['[MCP] 起動後經組合行程試連 MCP server 失敗：組不起來'],
-      ['[MCP] 起動後經組合行程試連 MCP server 失敗：字串'],
-    ]);
-  });
+  for (const code of ['unknown_method', 'denied'] as const) {
+    it(`舊版宿主回 ${code}：只印一行試連做不了，不把每台報成連不上`, async () => {
+      const { host } = probeHost(() => Promise.reject(new HostCallError(code, '沒有')));
+      const { warn, report } = compositionStarted(host, openEach(['a', 'b']));
+      host.ready();
+      await report.done;
+      expect(warn.mock.calls).toEqual([
+        ['[MCP] 宿主做不了試連（版本比 serve 舊），起動時不報連不上的 MCP server'],
+      ]);
+    });
+  }
 
-  it('收尾之後才回來的行不印、才拋的錯也不記', async () => {
-    const warn = vi.fn<(line: string) => void>();
-    let finish: ((lines: readonly string[]) => void) | undefined;
-    const report = startCompositionMcpReport({
-      ask: asking(Promise.resolve({ kind: 'ready' })),
-      warn,
-      probe: () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
+  it('叫宿主丟的不是 HostCallError：往外拋，記一行原因', async () => {
+    const { host } = probeHost(() => Promise.reject(new Error('框編不出來')));
+    const { warn, report } = compositionStarted(host, async (bridge) => {
+      await bridge.call('mcp/client', 'open', { server: { serverName: 'docs' } });
+      return [];
     });
-    const closing = report.close();
-    finish?.(['不該印']);
-    await closing;
-    let fail: ((error: Error) => void) | undefined;
-    const late = startCompositionMcpReport({
-      ask: asking(Promise.resolve({ kind: 'ready' })),
-      warn,
-      probe: () =>
-        new Promise((_resolve, reject) => {
-          fail = reject;
-        }),
-    });
-    const lateClosing = late.close();
-    fail?.(new Error('不該記'));
-    await lateClosing;
-    expect(warn).not.toHaveBeenCalled();
+    host.ready();
+    await report.done;
+    expect(warn.mock.calls).toEqual([['[MCP] 起動後經宿主試連 MCP server 失敗：框編不出來']]);
   });
 });
 

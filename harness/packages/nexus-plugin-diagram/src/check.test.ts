@@ -91,6 +91,26 @@ describe('版面檢查的每一條規則，各有紅例與綠例', () => {
     expect(rules(svg(from + diamond + edge(106, 16)))).toEqual([]);
   });
 
+  it.each([
+    ['只給 rx，高的框', 64, 200, 'rx="150"', 32, 100],
+    ['只給 ry，寬的框', 200, 64, 'ry="150"', 100, 32],
+    ['rx、ry 不同', 100, 100, 'rx="20" ry="45"', 20, 45],
+  ])('橢圓角：%s，rx、ry 各自夾到寬、高的一半', (_name, w, h, corner, rx, ry) => {
+    const shape = `<g data-role="node" data-id="e"><rect x="80" y="0" width="${w}" height="${h}" ${corner} data-role="node-shape"/></g>`;
+    const from = `<g data-role="node" data-id="a"><rect x="0" y="0" width="20" height="200" data-role="node-shape"/></g>`;
+    const edge = (x: number, y: number): string =>
+      `<path d="M20 100 L${x} ${y}" data-role="edge" data-edge="0" data-from="a" data-to="e"/>`;
+    /** 左上角弧上 45 度的點；`r` 兩邊同值就是把框量成圓角。 */
+    const corner45 = (cx: number, cy: number): [number, number] => [
+      80 + cx - cx * Math.SQRT1_2,
+      cy - cy * Math.SQRT1_2,
+    ];
+    const offNode = (point: [number, number]): boolean =>
+      rules(svg(from + shape + edge(...point))).includes('edge-off-node');
+    expect(offNode(corner45(rx, ry))).toBe(false);
+    expect(offNode(corner45(Math.min(rx, ry), Math.min(rx, ry)))).toBe(true);
+  });
+
   it('樹狀圖的邊：父節點下與子節點上的線都要接在框上', () => {
     const node = (id: number, x: number, y: number): string =>
       `<g data-role="node" data-id="${id}"><rect x="${x}" y="${y}" width="40" height="20" data-role="node-shape"/></g>`;
@@ -121,4 +141,59 @@ describe('突變：把邊的端點挪出節點框，檢查要紅', () => {
       }
     });
   }
+});
+
+describe('端點檢查：認不出外框的節點一律算沒接上', () => {
+  const frame = '<rect x="100" y="10" width="40" height="40" data-role="node-shape"/>';
+  const check = (shape: string): string[] =>
+    checkLayout(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200">' +
+        '<g data-role="node" data-id="a"><rect x="10" y="10" width="40" height="40" data-role="node-shape"/></g>' +
+        `<g data-role="node" data-id="b">${shape}</g>` +
+        '<path d="M50 30 L100 30" data-role="edge" data-edge="0" data-from="a" data-to="b"/></svg>',
+    ).map((v) => v.rule);
+
+  it('矩形外框、終點在框線上：放行', () => {
+    expect(check(frame)).toEqual([]);
+  });
+
+  it.each([
+    ['ellipse', '<ellipse cx="120" cy="30" rx="20" ry="20" data-role="node-shape"/>'],
+    ['path', '<path d="M100 10 L140 10 L140 50 Z" data-role="node-shape"/>'],
+    ['沒有外框', ''],
+  ])('外框是 %s：報 edge-off-node', (_name, shape) => {
+    expect(check(shape)).toEqual(['edge-off-node']);
+  });
+});
+
+describe('流程圖標籤放不下時的第二輪（整段排成一行）', () => {
+  const flow = (labels: readonly string[]): string => {
+    const result = drawDiagram('flow', '往返', {
+      direction: 'right',
+      nodes: [
+        { id: 'a', label: '十丙' },
+        { id: 'b', label: '四構長一度己九甲乙結九' },
+      ],
+      edges: [
+        { from: 'a', to: 'b', label: labels[0] },
+        { from: 'b', to: 'a', label: labels[1] },
+        { from: 'b', to: 'a', label: labels[2] },
+      ],
+    });
+    if (!result.ok) throw new Error(result.message);
+    return result.svg;
+  };
+  const lineCounts = (source: string): number[] =>
+    [...source.matchAll(/data-role="edge-label"[^>]*>(.*?)<\/text>/g)].map(
+      (m) => m[1]!.split('<tspan').length - 1,
+    );
+
+  it('放不寬鬆但沒壓到線的標籤不動，維持折行', () => {
+    expect(lineCounts(flow(['六構五丁期六三處室電長乙力癸官']))[0]).toBeGreaterThan(1);
+  });
+
+  it('排成一行也放不下時，沿用折行的版面', () => {
+    const long = '經費'.repeat(100);
+    expect(lineCounts(flow([long, long, long])).every((count) => count > 1)).toBe(true);
+  });
 });

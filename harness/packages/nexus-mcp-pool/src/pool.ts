@@ -44,6 +44,7 @@ import type { Generation, Listed } from './connection.js';
 import type { McpServerConfig } from './config.js';
 import type { Redactor } from './redact.js';
 import { Supervisor } from './supervisor.js';
+import { McpUnreachableError } from './unreachable.js';
 
 /** 池裡的一份：一個監督者，與它最近一代列出的工具。 */
 export interface SharedConnection {
@@ -146,7 +147,7 @@ export class McpConnectionPool {
       if (config.failOnStartupError) {
         if (this.entries.get(key) === shared) this.entries.delete(key);
         await shared.supervisor.dispose();
-        throw outcome.error;
+        throw new McpUnreachableError(outcome.error);
       }
       return { shared, error: outcome.error };
     }
@@ -157,7 +158,7 @@ export class McpConnectionPool {
         : outcome.ok
           ? undefined
           : outcome.error;
-    if (error !== undefined && config.failOnStartupError) throw error;
+    if (error !== undefined && config.failOnStartupError) throw new McpUnreachableError(error);
     return { shared: existing, error };
   }
 

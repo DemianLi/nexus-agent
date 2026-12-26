@@ -11,6 +11,7 @@
 import { writeFileSync } from 'node:fs';
 
 import type { Manifest } from '@nexus/sdk';
+import { definitionFrameOf } from '@nexus/sdk/v2';
 import { agentLoopToken } from '@nexus/agent-loop';
 import { approvalChannelToken } from '@nexus/approval-channel';
 import { commandsToken } from '@nexus/commands';
@@ -26,6 +27,8 @@ import {
   MCP_SANDBOX_SERVICE,
   toolsToken,
 } from '@nexus/tools';
+
+import { relativeSite } from './call-site.js';
 
 /** 檔名；放在 harness home，每次啟動整份重寫，同 `host-plugins.json`。 */
 export const KERNEL_TREE_FILE = 'composition-tree.json';
@@ -44,7 +47,7 @@ const memoryService: KernelHostService = { name: 'memory', version: '1.0.0' };
 
 /**
  * mcp 那一列經 `consumes`（`provider: host`）取的五個介面；Rust `HOST_SERVICES` 有同名的一項。葉子這一側沒有 `LeafTree.hostService`
- * 的實例，handle 工廠自己造：值是組合模式固定的那一份（`compositionMcpInterface`），連線與憑證在宿主。
+ * 的實例，handle 工廠自己造：值是組合模式固定的那一份（`compositionMcpInterface`），連線、憑證與沙箱在宿主。
  */
 export const MCP_HOST_INTERFACE_NAMES: readonly string[] = [
   MCP_POOL_SERVICE,
@@ -103,6 +106,8 @@ export interface KernelRow {
     readonly provides?: readonly { readonly name: string; readonly version: string }[];
   };
   readonly config: unknown;
+  /** 插件宣告 manifest 的位置（套件內相對路徑加行號，設計第 6 節 A7）；內核只在整棵樹逾時的診斷裡原樣寫出。 */
+  readonly site?: string;
 }
 
 export interface KernelTreeDocument {
@@ -110,10 +115,17 @@ export interface KernelTreeDocument {
   readonly rows: readonly KernelRow[];
 }
 
-/** 把一份 manifest 轉成內核收的 `manifest`：依賴逐項照搬（選配的帶 `optional: true`），提供的服務逐項照搬。 */
-export function kernelManifestOf(manifest: Manifest): KernelRow['manifest'] {
+/**
+ * 把一份 manifest 轉成內核收的 `manifest`：依賴逐項照搬（選配的帶 `optional: true`），提供的服務逐項照搬。
+ *
+ * @param name - 內核裡這一列的名字；葉子照它找回清單上的列，所以清單的列一律給列 id。
+ */
+export function kernelManifestOf(
+  manifest: Manifest,
+  name: string = manifest.id,
+): KernelRow['manifest'] {
   return {
-    name: manifest.id,
+    name,
     inject: manifest.consumes.map((consume) => ({
       service: consume.token,
       range: consume.range,
@@ -127,8 +139,13 @@ export function kernelManifestOf(manifest: Manifest): KernelRow['manifest'] {
 }
 
 /** 一列清單上的 `v2` 插件變成內核的一列。 */
-export function kernelRowOf(manifest: Manifest, config: unknown): KernelRow {
-  return { manifest: kernelManifestOf(manifest), config: config ?? {} };
+export function kernelRowOf(manifest: Manifest, config: unknown, rowId: string): KernelRow {
+  const site = relativeSite(definitionFrameOf(manifest));
+  return {
+    manifest: kernelManifestOf(manifest, rowId),
+    config: config ?? {},
+    ...(site !== undefined && { site }),
+  };
 }
 
 /** 期望樹檔的內容：只有宿主提供的服務；列在起來之後由葉子經 `tree` 送，所以檔裡是空的。 */

@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { login, tokenLogin, type Fetch, type LoginOutcome } from '@/features/account/api';
 import { ACCOUNT_COPY } from '@/features/account/copy';
 import { Field, FormAlert } from '@/features/account/field';
+import { useFieldError } from '@/shared/lib/use-field-error';
 
 export type LoginMethod = 'password' | 'token';
 
@@ -40,6 +41,12 @@ const FAILURE_TEXT: Readonly<Record<'throttled' | 'offline', string>> = {
   offline: ACCOUNT_COPY.offline,
 };
 
+type LoginField = 'id' | 'secret';
+
+const FAILURE_FIELDS: Readonly<
+  Record<'rejected' | 'throttled' | 'offline', readonly LoginField[]>
+> = { rejected: ['id', 'secret'], throttled: [], offline: [] };
+
 /**
  * 失敗時焦點留在原處（送出鈕送出中只是 `aria-disabled`，不會把焦點丟掉）；漏填的欄位把焦點移到第一個空的。
  * 掛上時焦點落在帳號欄。
@@ -52,28 +59,30 @@ export function LoginForm({
   onSignedIn,
   fetch,
   notice,
+  accountHintId,
 }: {
   readonly method?: LoginMethod;
   readonly onSignedIn: (account: string, mustChangePassword: boolean) => void;
   readonly fetch?: Fetch;
   readonly notice?: string;
+  readonly accountHintId?: string | undefined;
 }) {
   const how = METHOD[method];
   const [id, setId] = useState('');
   const [secret, setSecret] = useState('');
-  const [error, setError] = useState<string | undefined>(undefined);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const idRef = useRef<HTMLInputElement>(null);
   const secretRef = useRef<HTMLInputElement>(null);
   const alertId = useId();
+  const { message, fail, clear, errorIdFor, clearOnEdit } = useFieldError<LoginField>(alertId);
 
   useLayoutEffect(() => {
     idRef.current?.focus();
   }, []);
   // 帶來的那一句等容器掛上之後才填（`FormAlert`）。
   useEffect(() => {
-    if (notice !== undefined) setError(notice);
+    if (notice !== undefined) fail(notice);
   }, [notice]);
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -81,19 +90,19 @@ export function LoginForm({
     if (busy.current) return;
     const account = id.trim();
     if (account === '') {
-      setError(ACCOUNT_COPY.missingId);
+      fail(ACCOUNT_COPY.missingId, ['id']);
       idRef.current?.focus();
       return;
     }
     if (secret === '') {
-      setError(how.missing);
+      fail(how.missing, ['secret']);
       secretRef.current?.focus();
       return;
     }
     busy.current = true;
     setPending(true);
     // 先清空：回來的若是同一句，報讀器才會再唸一次。
-    setError(undefined);
+    clear();
     void how.submit(account, secret, fetch).then((outcome) => {
       busy.current = false;
       setPending(false);
@@ -101,7 +110,10 @@ export function LoginForm({
         onSignedIn(account, outcome.mustChangePassword);
         return;
       }
-      setError(outcome.kind === 'rejected' ? how.rejected : FAILURE_TEXT[outcome.kind]);
+      fail(
+        outcome.kind === 'rejected' ? how.rejected : FAILURE_TEXT[outcome.kind],
+        FAILURE_FIELDS[outcome.kind],
+      );
     });
   };
 
@@ -110,19 +122,22 @@ export function LoginForm({
       <Field
         label={ACCOUNT_COPY.id}
         value={id}
-        onChange={setId}
+        onChange={clearOnEdit('id', setId)}
         autoComplete="username"
+        errorId={errorIdFor('id')}
+        hintId={accountHintId}
         inputRef={idRef}
       />
       <Field
         label={how.label}
         value={secret}
-        onChange={setSecret}
+        onChange={clearOnEdit('secret', setSecret)}
+        errorId={errorIdFor('secret')}
         type="password"
         autoComplete={how.autoComplete}
         inputRef={secretRef}
       />
-      <FormAlert id={alertId} {...(error === undefined ? {} : { message: error })} />
+      <FormAlert id={alertId} {...(message === undefined ? {} : { message })} />
       <Button type="submit" size="lg" className="h-11 lg:h-9" aria-disabled={pending || undefined}>
         {ACCOUNT_COPY.submitLogin}
       </Button>

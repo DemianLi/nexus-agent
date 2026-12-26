@@ -3,15 +3,30 @@
  *
  * 存在的唯一理由是它有兩個消費者：Node 那端的 pump 與 handler 在 `@nexus/harness`，
  * 瀏覽器那端在 `web`，而封包、SSE 編解碼、route 與 channel 白名單兩邊必須是同一份。
- * 它沒有任何執行期相依（`@langchain/protocol` 只 `import type`），所以把它拉進
- * 瀏覽器不會順手把 Node 那半邊拖進去。
+ * 這個入口沒有 Node 那側的執行期相依，所以把它拉進
+ * 瀏覽器不會順手把 Node 那半邊拖進去。唯一的值層相依是 zod：`channel-schema.ts` 與 `uplink-result-schema.ts` 的宣告，
+ * client 在執行期拿它們驗回應與下行框（`wire-parse.ts`），所以 zod 跟著 client 進瀏覽器的包。
  *
  * 形狀與未採納清單見開發計劃第 7 節決策 6。
  */
 
 export type {
+  ChannelEvent,
+  InputRequestedData,
+  InterruptPayload,
+  LifecycleData,
+  MessagesData,
+  ToolFigureData,
+  ToolsData,
+  WireJson,
+} from './channel-schema.js';
+export type {
   Command,
+  CommandResponse,
+  CustomEvent,
   Event,
+  ProcessDownEvent,
+  ThreadDeathCause,
   EventStreamRequest,
   FeedbackDeleteCommand,
   FeedbackDeleteResult,
@@ -51,6 +66,7 @@ export type {
   WireFeedbackItem,
   WireFeedbackRating,
   WireErrorCode,
+  WireErrorResponse,
 } from './protocol.js';
 export type {
   DeliverableBytes,
@@ -67,6 +83,7 @@ export type {
   WirePresentedFile,
 } from './deliverables.js';
 export {
+  DELIVERABLE_READ_BYTES_METHOD,
   DELIVERABLE_READ_METHOD,
   DELIVERABLES_PRESENTED,
   decodeBinaryResult,
@@ -74,6 +91,16 @@ export {
   isBinaryResponse,
   isDeliverableMethod,
 } from './deliverables.js';
+export type {
+  InputRespondResult,
+  QueueUpdateResult,
+  RunCancelResult,
+  RunStartResult,
+  SubagentInterruptResult,
+  SubagentSendResult,
+  UplinkErrorCode,
+  UplinkResults,
+} from './uplink-results.js';
 export type { CustomFrameData, CustomFrameName, CustomFramePayloads } from './custom-frame.js';
 export type {
   AttachmentReadResponse,
@@ -108,6 +135,8 @@ export { isModelMethod, MODEL_SELECTION_PROJECTION_KEY } from './model-selection
 export type {
   ThreadActivityKind,
   DeletedThread,
+  ThreadDeleteError,
+  ThreadRestoreError,
   ThreadForkResult,
   ThreadManagementMethod,
   ThreadRenameResult,
@@ -215,6 +244,7 @@ export { CONTEXT_MEASURE, MODEL_USAGE } from './context-pressure.js';
 export type { CompactionPayload } from './compaction.js';
 export type {
   GoalPauseResult,
+  GoalPauseState,
   GoalPayload,
   WireGoal,
   WireGoalActivation,
@@ -259,6 +289,7 @@ export {
   STATS_LEDGER_VERSION,
   USAGE_LEDGER_PROJECTION,
   USAGE_LEDGER_VERSION,
+  outputTokensPerSecondOf,
   sessionStatsOf,
   tokenUsageOf,
 } from './session-totals.js';
@@ -287,6 +318,10 @@ export {
   SUBAGENT_SEND_METHOD,
   THREAD_AT_CAPACITY,
   SERVER_CLOSING,
+  PROCESS_DOWN_METHOD,
+  THREAD_DEATH_CAUSES,
+  THREAD_PROCESS_DOWN,
+  INVALID_RESPONSE,
   THREAD_HISTORY_TOO_DEEP,
   THREAD_IS_SUBAGENT,
   THREAD_NOT_BOUND,
@@ -317,6 +352,7 @@ export {
   isThreadFeedFrame,
   isWireChannel,
   streamPath,
+  paramsDeclarationProblem,
   successResponse,
   unknownParamKeys,
 } from './protocol.js';
@@ -383,7 +419,9 @@ export type {
   SessionReferenceListOutcome,
   SlashListOutcome,
   SlashRunOutcome,
+  ThreadEventsOutcome,
   ThreadHistoryOutcome,
+  ThreadLogDownload,
   TrajectoryTurnOutcome,
   ThreadListOutcome,
   ThreadSearchOutcome,
@@ -430,7 +468,23 @@ export {
   TRAJECTORY_TURN_CALLS_CAP,
   TRAJECTORY_TURN_LIST_CAP,
   TRAJECTORY_VERSION,
+  turnEndKindOf,
 } from './trajectory.js';
+export type {
+  ThreadEventsPage,
+  ThreadEventsQuery,
+  ThreadEventsResponse,
+  ThreadRawEvent,
+} from './thread-events.js';
+export {
+  THREAD_EVENTS_PAGE_MAX,
+  THREAD_LOG_MEDIA_TYPE,
+  ThreadEventsPageSchema,
+  readThreadEventsPage,
+  threadEventsPath,
+  threadLogFileName,
+  threadLogPath,
+} from './thread-events.js';
 export type {
   TokenMeterEarlier,
   TokenMeterEnd,
@@ -476,3 +530,41 @@ export {
   SUBAGENT_MAX_TOKENS_REASON,
   TURN_TIMEOUT_REASON,
 } from './harness-facts.js';
+export type {
+  McpAdminRouteError,
+  McpConnection,
+  McpConnectionStatus,
+  McpServerAction,
+  McpServerActionName,
+  McpServerList,
+  McpServerState,
+} from './mcp-admin.js';
+export {
+  MCP_CONNECTION_STATUSES,
+  MCP_SERVER_ACTIONS,
+  MCP_SERVERS_PATH,
+  McpConnectionSchema,
+  McpServerActionSchema,
+} from './mcp-admin.js';
+export type {
+  TurnLabelCorrect,
+  TurnLabelCorrectionResponse,
+  TurnLabelRouteError,
+  TurnLabelStatus,
+  TurnTopic,
+  TurnTopicList,
+  TurnTopicsPut,
+} from './turn-labels.js';
+export {
+  MAX_TOPIC_LABEL_LENGTH,
+  MAX_TURN_TOPICS,
+  OTHER_TOPIC_ID,
+  TOPIC_ID_PATTERN,
+  TURN_LABEL_CORRECTIONS_PATH,
+  TURN_LABEL_STATUSES,
+  TURN_TOPICS_PATH,
+  TurnLabelCorrectSchema,
+  TurnTopicListSchema,
+  TurnTopicSchema,
+  TurnTopicsPutSchema,
+} from './turn-labels.js';

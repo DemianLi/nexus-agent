@@ -455,6 +455,30 @@ describe('skills 中介層交給模型的 system prompt', () => {
     expect(second).not.toContain('**deploy**');
   });
 
+  it('目錄名含 ".." 的那一個讀不到：只跳過它，其他照列，日誌指出是哪一個', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const root = await workspace({ 'skills/a..b': '', 'skills/normal': '' });
+    const middleware = build(ours, backendAt(root), ['/skills/']);
+    const prompt = await invoke(middleware);
+    expect(prompt).toContain('**normal**');
+    expect(prompt).not.toContain('a..b');
+    expect(warn.mock.calls.map((call) => String(call[0]))).toEqual([
+      expect.stringContaining('/skills/a..b'),
+    ]);
+    const { skills, complete } = await scanSkills(backendAt(root), ['/skills/']);
+    expect(complete).toBe(true);
+    expect(skills.map((skill) => skill.name)).toEqual(['normal']);
+  });
+
+  it('目錄名含 ".."、但回的是 permission_denied：照舊整份不給', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const root = await workspace({ 'skills/a..b': '', 'skills/normal': '' });
+    const backend = new FlakyBackend(root, {
+      download: { '/skills/a..b/SKILL.md': 'permission_denied' },
+    });
+    expect(await invoke(build(ours, backend, ['/skills/']))).toBe('系統。');
+  });
+
   it('不存在不算錯：沒有 SKILL.md 的目錄照基座跳過，其他技能照列', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const root = await workspace({ 'skills/normal': '' });

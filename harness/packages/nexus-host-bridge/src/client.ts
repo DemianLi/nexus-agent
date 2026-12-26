@@ -55,6 +55,8 @@ export interface HostCallOptions {
    * `call` 指向 `open`）時，靠它拿到編號。丟出的錯讓這個呼叫以那個錯結算，框不送出。
    */
   readonly onId?: (id: number) => void;
+  /** 這次呼叫是哪一顆工具呼叫。宿主連線不送它：只有組合模式的 MCP 出口讀（`composition-mcp-bridge.ts`），放進 `mcp_call`。 */
+  readonly callId?: string;
 }
 
 /** 宿主主動推的事件。 */

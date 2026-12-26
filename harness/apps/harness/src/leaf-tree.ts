@@ -19,12 +19,14 @@ import {
   DEFAULT_EVENT_INTERCEPT_GRANTS,
 } from './event-intercept-grants.js';
 import type { EventInterceptGrants } from './event-intercept-grants.js';
+import { restrictsTools } from '@nexus/sdk';
 import { KERNEL_DURABLE_HOST_SERVICES, kernelRowOf } from './kernel-tree.js';
 import type { KernelHostService, KernelRow } from './kernel-tree.js';
 import {
   activeVerdict,
   assertNoJsExpr,
   checkKernelRow,
+  checkModelRow,
   checkpointThread,
   isFunctionPluginModule,
   isModelRow,
@@ -55,13 +57,21 @@ declare const authorized: unique symbol;
 export type AuthorizedGate = ToolGate & { readonly [authorized]: true };
 
 /**
- * 組合行程那一側的出口：把這一份清單上 `v2` 的列整份交進內核的 `commit`，提交完成（切換成功）才回；被拒或沒能穩定就拋，
+ * 組合行程那一側的出口：把這一份清單上 `v2` 的列整份交進內核的 `commit`，提交收斂、葉子接手完才回每一列的結果；被拒或沒能穩定就拋，
  * 訊息是內核的原因。提交是整棵原子的：一列沒起來，同一次裡的每一列都退回。
  */
 export interface KernelSink {
   /** `host` 是這一次清單上才有的宿主服務（{@link KERNEL_DURABLE_HOST_SERVICES}），跟列一起是整份期望：沒帶到的撤掉。 */
-  commit(rows: readonly KernelRow[], host: readonly KernelHostService[]): Promise<void>;
+  commit(
+    rows: readonly KernelRow[],
+    host: readonly KernelHostService[],
+  ): Promise<ReadonlyMap<string, KernelRowOutcome>>;
 }
+
+/** 送進內核的一列在一次提交之後的結果，以列 id 為鍵。 */
+export type KernelRowOutcome =
+  | { readonly kind: 'active' }
+  | { readonly kind: 'dropped'; readonly stage: 'requires' | 'apply'; readonly message: string };
 
 export interface LeafTreeOptions {
   readonly channel?: ApprovalChannel;
@@ -100,8 +110,8 @@ export class LeafTree implements FunctionPluginHost {
   #durable = false;
   #kernelSink: KernelSink | undefined;
   readonly #kernelMemorySources: { readonly source: string; readonly path: string }[] = [];
-  readonly #kernelApplied = new Map<string, Set<number>>();
-  readonly #kernelFailed = new Map<string, string>();
+  /** 最近一次推樹裡，送進內核的列的結果。 */
+  #kernelOutcomes: ReadonlyMap<string, KernelRowOutcome> = new Map();
   readonly #kernelRejected = new Map<string, string>();
   #kernelCommitted = false;
   readonly #kernelModules = new Map<string, unknown>();
@@ -405,24 +415,6 @@ export class LeafTree implements FunctionPluginHost {
       .map((entry) => entry.tool.name);
   }
 
-  /**
-   * 核心掛上的那一列（`row` 是內核給的 key）起來了或收掉了。同一個插件在換設定的期間有兩個 key，所以算「還有沒有 key 起著」，
-   * 不是最後一次的翻轉。
-   */
-  markKernelRow(rowId: string, row: number, applied: boolean): void {
-    const keys = this.#kernelApplied.get(rowId) ?? new Set<number>();
-    if (applied) {
-      keys.add(row);
-      this.#kernelFailed.delete(rowId);
-    } else keys.delete(row);
-    this.#kernelApplied.set(rowId, keys);
-  }
-
-  /** 葉子報這一列 `apply` 失敗：訊息留著，這一列沒有任何 key 起著時，下一次推樹它掉在 `apply`。 */
-  failKernelRow(rowId: string, message: string): void {
-    this.#kernelFailed.set(rowId, message);
-  }
-
   get contained(): boolean {
     return this.#contained;
   }
@@ -542,19 +534,21 @@ export class LeafTree implements FunctionPluginHost {
     if (row.disabled) return { kind: 'off' };
     const rejected = this.#kernelRejected.get(row.id);
     if (rejected !== undefined) return { kind: 'dropped', stage: 'apply', message: rejected };
-    if (!this.awaitingKernel && (this.#kernelApplied.get(row.id)?.size ?? 0) === 0) {
-      const failure = this.#kernelFailed.get(row.id);
-      if (failure === undefined) return { kind: 'off' };
-      return { kind: 'dropped', stage: 'apply', message: failure };
-    }
-    return this.#active(treeId(row.id));
+    if (this.awaitingKernel) return this.#active(treeId(row.id));
+    const outcome = this.#kernelOutcomes.get(row.id) ?? {
+      kind: 'dropped' as const,
+      stage: 'apply' as const,
+      message: `組合行程沒有交回 ${row.id} 的結果`,
+    };
+    const fatal = restrictsTools(row.manifest) && { fatal: true as const };
+    if (outcome.kind === 'dropped') return { ...outcome, ...fatal };
+    return { ...this.#active(treeId(row.id)), ...fatal };
   }
 
   /**
    * 模型供應端那幾列（`plugin-host.ts` 的 `MODEL_ROW_SERVICES`）在組合模式下**不送內核**，在這個行程裡就地 `apply`，宿主照列 id 讀它們的服務。
    *
-   * 送內核不行：出貨清單上兩列都提供 `model.provider`，內核拒後來的那一列，而提交是整棵原子的，整份 v2 的列跟著退回；
-   * `ModelPort` 也還沒有過橋的形狀。組合模式下這兩列怎麼跑在 #3833 定；在那之前模型在對話行程裡建。
+   * 送內核不行：出貨清單上兩列都提供 `model.provider`，內核拒後來的那一列，而提交是整棵原子的，整份 v2 的列跟著退回。
    */
   #modelRowVerdict(row: TreeRowInput): RowVerdict {
     if (row.disabled) return { kind: 'off' };
@@ -567,6 +561,9 @@ export class LeafTree implements FunctionPluginHost {
         message: `${row.id} 是模型供應端卻沒有帶 manifest 或 apply`,
       };
     }
+    const checked = checkModelRow(row);
+    if ('rejected' in checked)
+      return { kind: 'dropped', stage: 'apply', message: checked.rejected };
     try {
       const config: unknown = manifest.config.parse(row.config ?? {});
       const provided: unknown = (module['apply'] as (...args: unknown[]) => unknown)(
@@ -608,31 +605,54 @@ export class LeafTree implements FunctionPluginHost {
   ): Promise<void> {
     this.#kernelRejected.clear();
     this.#kernelModules.clear();
+    this.#kernelOutcomes = new Map();
     for (const row of rows) {
       if (!row.disabled && row.leafModule !== undefined) {
         this.#kernelModules.set(row.id, row.leafModule);
       }
     }
     const live: { row: TreeRowInput; manifest: Manifest }[] = [];
+    // 內核的提交是整份原子的：同一個服務有兩個提供者，整份退回。這裡只先判掉同一個插件的後一列，
+    // 讓多掛一列不會連累整份；不同插件撞名是清單寫錯，交給內核整份退回並指名。
+    const providers = new Map<string, { readonly rowId: string; readonly plugin: string }>();
     for (const row of rows) {
       if (row.disabled) continue;
       const checked = checkKernelRow(row);
-      if ('rejected' in checked) this.#kernelRejected.set(row.id, checked.rejected);
-      else live.push({ row, manifest: checked.manifest });
+      if ('rejected' in checked) {
+        this.#kernelRejected.set(row.id, checked.rejected);
+        continue;
+      }
+      const taken = checked.manifest.provides
+        .map(({ token }) => ({ token, owner: providers.get(token) }))
+        .find(({ owner }) => owner?.plugin === checked.manifest.id);
+      if (taken !== undefined) {
+        this.#kernelRejected.set(
+          row.id,
+          `${row.id}：服務 ${taken.token} 已經由 ${taken.owner?.rowId ?? ''} 提供`,
+        );
+        continue;
+      }
+      for (const { token } of checked.manifest.provides) {
+        if (!providers.has(token))
+          providers.set(token, { rowId: row.id, plugin: checked.manifest.id });
+      }
+      live.push({ row, manifest: checked.manifest });
     }
     if (live.length === 0 && !this.#kernelCommitted) return;
     const sink = this.#kernelSink;
     if (this.awaitingKernel) return;
     const reject = (message: string): void => {
-      for (const { row } of live) this.#kernelRejected.set(row.id, message);
+      this.#kernelOutcomes = new Map(
+        live.map(({ row }) => [row.id, { kind: 'dropped', stage: 'apply', message }]),
+      );
     };
     if (sink === undefined) {
       reject('組合行程的出口還沒接上，v2 的列推不進內核');
       return;
     }
     try {
-      await sink.commit(
-        live.map(({ row, manifest }) => kernelRowOf(manifest, row.config)),
+      this.#kernelOutcomes = await sink.commit(
+        live.map(({ row, manifest }) => kernelRowOf(manifest, row.config, row.id)),
         live.length === 0 ? [] : host,
       );
       this.#kernelCommitted = true;

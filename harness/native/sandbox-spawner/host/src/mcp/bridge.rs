@@ -27,15 +27,14 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::AbortHandle;
 
 use super::config::Server;
-use super::connection::{call_meta, describe, Generation, Http, MAX_RESPONSE_BYTES};
-use super::pool::{Live, Log, Pool, Shared, Status, POOL_CLOSE_TIMEOUT};
+use super::connection::{
+    call_meta, describe, too_large, Generation, Http, MAX_RESPONSE_BYTES, TOO_LARGE,
+};
+use super::pool::{Live, Log, Pool, Shared, Status, FIRST_CONNECT_WAIT, POOL_CLOSE_TIMEOUT};
 use super::stdio::REAP_BUDGET;
 use super::supervisor::GENERATION_CLOSE_TIMEOUT;
 use crate::json::Value;
 use crate::wake::{Wake, Waker};
-
-/// rmcp 3.9 整份回應 body 超過上限時錯誤裡的字樣（靠認字分辨）。單則 SSE 事件超限 rmcp 回 `TransportClosed`，不經這裡。
-const TOO_LARGE: &str = "exceeded the maximum size of";
 
 /// 丟掉 [`Bridge`] 時最多等橋收完多久，之後放行、由 `PR_SET_PDEATHSIG` 與監督行程掃 session 兜底。
 ///
@@ -57,6 +56,14 @@ pub enum Command {
         server: Box<Server>,
         elicitation: bool,
     },
+    /// 試連：向池取一次這份設定的連線，只看連不連得上，不記綁定（所以沒有要放掉的）。交一則 `Done`：
+    /// 成功是 `{"warning": <原因> | null}` 的 JSON 文字，`Err` 是寫了 `failOnStartupError` 的那一份的取用錯誤。
+    /// `mcp/client` 的 `probe` 送它，宿主只放行前台。
+    Probe {
+        id: u64,
+        server: Box<Server>,
+        elicitation: bool,
+    },
     /// 送一次請求到 `open` 那份連線。`method` 只收 [`REQUEST_METHODS`]。
     Request {
         id: u64,
@@ -67,7 +74,7 @@ pub enum Command {
     /// 取消一次還在跑的請求：它照樣交一則 `Done`（`Err("cancelled")`）；已經結束的不理。
     Cancel { id: u64 },
     /// 對池裡叫 `server` 這個名字的每一份做 `action`，交一則 `Done`：成功是 `[{"label","status","attempt","maxAttempts"}]` 的 JSON 文字。
-    /// 給宿主自己用；`mcp/client` 服務沒有對應的方法，對話行程叫不到。
+    /// `mcp/client` 的 `control` 送它，宿主只放行前台（`crate::host::calls::FRONT_ONLY`）。
     Control {
         id: u64,
         server: String,
@@ -101,7 +108,7 @@ pub enum Outcome {
     },
     /// 一個已經交過 `Opened` 的綁定，它的工具要藏起來或放回來。
     Visibility { open: u64, hidden: bool },
-    /// 一次請求（或 [`Command::Control`]）的結果：成功是 JSON 文字。
+    /// 一次請求（或 [`Command::Control`]、[`Command::Probe`]）的結果：成功是 JSON 文字。
     Done {
         id: u64,
         result: Result<String, String>,
@@ -314,7 +321,12 @@ async fn serve(
             })
         }),
     };
-    let pool = Arc::new(Pool::new(Http::new(http), secrets, log, None));
+    let pool = Arc::new(Pool::new(
+        Http::new(http),
+        secrets,
+        log,
+        Some(FIRST_CONNECT_WAIT),
+    ));
     let opens: Opens = Arc::default();
     let calls: Calls = Arc::default();
     while let Some(command) = rx.recv().await {
@@ -342,6 +354,7 @@ async fn serve(
                     let hidden = result.as_ref().is_ok_and(|opened| opened.hidden);
                     // 鎖住表再起盯梢的任務：它交的 `Visibility` 一定排在這則 `Opened` 後面，`Release` 也看得到它。
                     let Ok(mut opens) = opens.lock() else {
+                        deliver.send(Outcome::Opened { open, result });
                         return;
                     };
                     deliver.send(Outcome::Opened { open, result });
@@ -356,6 +369,19 @@ async fn serve(
                             watcher,
                         },
                     );
+                });
+            }
+            Command::Probe {
+                id,
+                server,
+                elicitation,
+            } => {
+                let (pool, deliver) = (Arc::clone(&pool), deliver.clone());
+                tokio::spawn(async move {
+                    let result = pool.acquire(&server, elicitation).await.map(|acquired| {
+                        serde_json::json!({ "warning": acquired.error }).to_string()
+                    });
+                    deliver.send(Outcome::Done { id, result });
                 });
             }
             Command::Request {
@@ -438,6 +464,9 @@ fn control(pool: &Pool<Http>, server: &str, action: Action) -> Result<String, St
         .into_iter()
         .filter(|shared| shared.server.name == server)
         .collect();
+    if targets.is_empty() && action == Action::Status {
+        return Ok("[]".to_string());
+    }
     if targets.is_empty() {
         return Err(format!("沒有叫 {server} 的 MCP 連線"));
     }
@@ -603,6 +632,7 @@ async fn request(
             options = options.with_meta(meta);
         }
     }
+    let mut sent = None;
     let response = match live
         .peer
         .peer
@@ -611,6 +641,7 @@ async fn request(
     {
         Ok(handle) => {
             let (peer, request_id) = (handle.peer.clone(), handle.id.clone());
+            sent = Some(handle.id.clone());
             tokio::select! {
                 response = within(limit, handle.await_response()) => response,
                 _ = cancel => {
@@ -635,10 +666,20 @@ async fn request(
         Err(err) => {
             // 同 TS 只認 transport 關了：單次 POST 失敗（server 回錯、回應太大、連不上）rmcp 的 worker 照跑，只是這一次失敗。
             // 一則 SSE 串流在最後的回應之前斷掉（含事件超過上限）rmcp 也回 `TransportClosed`，但 transport 還開著，所以要再看 peer。
+            let failed_for_size = || {
+                format!(
+                    "{}: {} — this call failed; the connection stays up",
+                    shared.label,
+                    too_large()
+                )
+            };
             if matches!(err, ServiceError::TransportClosed) {
                 if live.peer.peer.is_transport_closed() {
                     live.lost();
                 } else {
+                    if sent.is_some_and(|id| live.peer.closed_for_size(&id)) {
+                        return Err(failed_for_size());
+                    }
                     return Err(format!(
                         "{}: response stream closed before its final response",
                         shared.label
@@ -659,12 +700,9 @@ async fn request(
                 probe(shared, &live);
             }
             let text = describe(&err);
-            if text.contains(TOO_LARGE) {
-                return Err(format!(
-                    "{}: response exceeded the size limit of {} MiB — this call failed; the connection stays up",
-                    shared.label,
-                    MAX_RESPONSE_BYTES / (1024 * 1024)
-                ));
+            // 連上限的數字一起認：非 2xx 的主體另有 64 KiB 的上限，錯誤的字樣相同。
+            if text.contains(&format!("{TOO_LARGE} {MAX_RESPONSE_BYTES} bytes")) {
+                return Err(failed_for_size());
             }
             Err(shared.scrub(&text))
         }

@@ -35,6 +35,7 @@ import { createNexusAgent } from './agent-factory.js';
 import {
   BackgroundSubagentError,
   BackgroundSubagentHost,
+  type BackgroundSubagentStatus,
   backgroundRefusalInfo,
   maxTurnsSettlementSummary,
   settlementSummary,
@@ -51,6 +52,8 @@ import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
 import { fakeBackgroundAgent } from './fake-agent.fixture.js';
 import { gate } from './fixtures.js';
+import { TURN_TIMEOUT_REASON } from './settings/turn-timeout.js';
+import type { TurnClock } from './turn-clock.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();
@@ -581,6 +584,164 @@ describe('載體本身（假 agent）', () => {
       expect(await resumed).toEqual({ ok: true });
       expect(order).toEqual(['A1', 'A2', 'A3']);
       await host.close();
+    });
+
+    it('派出了還沒起跑就中斷（#4065）：圖一次都沒叫、暫停；下一次 submit 才續，照原順序跑', async () => {
+      const order: string[] = [];
+      const agent = abortable((text) => void order.push(text));
+      const { host, sessions } = make(() => agent);
+      const first = host.start({ subagent: 'worker', text: 'A1' });
+      expect(host.interrupt(first.runId)).toBe(true);
+      expect(host.interrupt(first.runId)).toBe(false);
+      await settle();
+      expect(order).toEqual([]);
+      expect(host.statuses()).toEqual([{ runId: first.runId, status: 'idle', pending: 1 }]);
+      expect(host.hasRunning()).toBe(false);
+      expect(types(sessions.get({ kind: 'subagent', runId: first.runId })!)).not.toContain(
+        'turn/start',
+      );
+      const resumed = host.submit({ runId: first.runId, subagent: 'worker', text: 'A2' });
+      expect(await first.outcome).toEqual({ ok: true });
+      expect(await resumed).toEqual({ ok: true });
+      expect(order).toEqual(['A1', 'A2']);
+      await host.close();
+    });
+
+    describe('暫停著的句數（#4372）', () => {
+      /** `hold` 那一輪等到被中斷（或放行）才收；收下每一顆現況。 */
+      function watched() {
+        const entered = gate();
+        const release = gate();
+        const order: string[] = [];
+        const published: (readonly BackgroundSubagentStatus[])[] = [];
+        const agent = abortable(async (text, signal) => {
+          order.push(text);
+          if (order.length === 1) {
+            entered.open();
+            await Promise.race([waitAbort(signal), release.opened]);
+          }
+        });
+        const sessions = new SessionRegistry('root-1');
+        const host = new BackgroundSubagentHost({
+          sessions,
+          compile: () => agent,
+          onStatus: (items) => published.push(items),
+        });
+        return { host, sessions, entered, release, order, published };
+      }
+
+      it('沒領走的插話（人的、主代理的）按停後算進 pending，收完才跟 idle 一起送；再送話就照順序跑、pending 消失', async () => {
+        const { host, sessions, entered, order, published } = watched();
+        const first = host.start({ subagent: 'worker', text: 'A1' });
+        await entered.opened;
+        host.control.sendFromUser(first.runId, '人的', undefined, 'id-human');
+        void host.send({ runId: first.runId, message: '主代理的' });
+        host.interrupt(first.runId);
+        await first.outcome;
+        await settle();
+        expect(JSON.stringify(published.at(-1))).toBe(
+          `[{"runId":"${first.runId}","status":"idle","pending":2,"pendingMessageIds":["id-human"]}]`,
+        );
+        expect(
+          published.flat().filter((item) => item.status === 'running' && 'pending' in item),
+        ).toEqual([]);
+        await host.sendFromUser({ runId: first.runId, text: '再一句' });
+        expect(order).toEqual(['A1', '人的', expect.stringContaining('主代理的'), '再一句']);
+        expect(JSON.stringify(published.at(-1))).toBe(
+          `[{"runId":"${first.runId}","status":"idle"}]`,
+        );
+        // 編號只在記憶體裡。
+        const log = sessions.get({ kind: 'subagent', runId: first.runId })!;
+        expect(JSON.stringify(log.events)).not.toContain('id-human');
+        await host.close();
+      });
+
+      it('X 暫停 → Y 喚醒它 → X 的工具跑著時說 Z、被 X 那一輪領走 → 按停：清單只有 Y', async () => {
+        const entered = gate();
+        const toolDone = gate();
+        const claimed = gate();
+        const published: (readonly BackgroundSubagentStatus[])[] = [];
+        const agent = fakeBackgroundAgent({
+          async streamEvents(input, config) {
+            const text = String(
+              (input as unknown as { messages: { content: unknown }[] }).messages.at(-1)?.content,
+            );
+            const signal = config.configurable?.[TURN_CANCEL_CONFIG_KEY] as AbortSignal;
+            if (text === 'A1') {
+              entered.open();
+              await waitAbort(signal);
+            } else {
+              await toolDone.opened;
+              await (config.configurable?.[STEP_INBOX_CONFIG_KEY] as StepInbox).claim();
+              claimed.open();
+              await waitAbort(signal);
+            }
+            return (async function* () {})() as never;
+          },
+        });
+        const host = new BackgroundSubagentHost({
+          sessions: new SessionRegistry('root-1'),
+          compile: () => agent,
+          onStatus: (items) => published.push(items),
+        });
+        const first = host.start({ subagent: 'worker', text: 'A1' });
+        await entered.opened;
+        host.control.sendFromUser(first.runId, 'X', undefined, 'id-x');
+        host.interrupt(first.runId);
+        await first.outcome;
+        await settle();
+        host.control.sendFromUser(first.runId, 'Y', undefined, 'id-y');
+        await settle();
+        host.control.sendFromUser(first.runId, 'Z', undefined, 'id-z');
+        toolDone.open();
+        await claimed.opened;
+        host.interrupt(first.runId);
+        await settle();
+        expect(published.at(-1)).toEqual([
+          { runId: first.runId, status: 'idle', pending: 1, pendingMessageIds: ['id-y'] },
+        ]);
+        await host.close();
+      });
+
+      it('兩個子代理只有一個有暫停的話：另一個的現況只有 runId 與 status', async () => {
+        const { host, entered, release, published } = watched();
+        const first = host.start({ subagent: 'worker', text: 'A1' });
+        await entered.opened;
+        host.control.sendFromUser(first.runId, '人的', undefined, 'id-human');
+        host.interrupt(first.runId);
+        await first.outcome;
+        release.open();
+        const other = host.start({ subagent: 'worker', text: 'B1' });
+        await other.outcome;
+        await settle();
+        expect(published.at(-1)).toEqual([
+          { runId: first.runId, status: 'idle', pending: 1, pendingMessageIds: ['id-human'] },
+          { runId: other.runId, status: 'idle' },
+        ]);
+        await host.close();
+      });
+
+      it('沒有暫停的話：每一顆現況只有 runId 與 status', async () => {
+        const { host, entered, release, published } = watched();
+        const first = host.start({ subagent: 'worker', text: 'A1' });
+        const next = host.submit({ runId: first.runId, subagent: 'worker', text: 'A2' });
+        await entered.opened;
+        release.open();
+        await next;
+        await settle();
+        expect(published.flat().every((item) => !('pending' in item))).toBe(true);
+        await host.close();
+      });
+
+      it('關閉時不帶：排著的會被丟掉，不會再跑', async () => {
+        const { host, entered, published } = watched();
+        const first = host.start({ subagent: 'worker', text: 'A1' });
+        await entered.opened;
+        // 插話在收尾時才退回佇列，那時已經關了：這是唯一會留到關閉後那一顆現況的排隊。
+        host.control.sendFromUser(first.runId, 'A2');
+        await host.close();
+        expect(published.at(-1)).toEqual([{ runId: first.runId, status: 'idle' }]);
+      });
     });
 
     it('暫停中就關閉：排著的輪次當作沒跑成交出去，close() 不會永遠等', async () => {
@@ -1214,6 +1375,16 @@ describe('載體本身（假 agent）', () => {
       while (seen.length === 0) await new Promise((resolve) => setTimeout(resolve, 1));
     };
 
+    it('派出了還沒起跑就按停（#4065）：推出去的最後一份是 idle', async () => {
+      const { agent } = fakeAgent();
+      const { host, seen } = withStatus(agent);
+      const first = host.start({ subagent: 'worker', text: 'A1' });
+      expect(host.interrupt(first.runId)).toBe(true);
+      await settle();
+      expect(seen.at(-1)).toBe(`${first.runId}:idle`);
+      await host.close();
+    });
+
     it('接上的當下先送一份空的；派出去是 running，做完是 idle；沒變的不重送', async () => {
       const hold = gate();
       const { agent } = fakeAgent(async () => hold.opened);
@@ -1266,12 +1437,14 @@ describe('載體本身（假 agent）', () => {
       const first = host.start({ subagent: 'worker', text: '開工' });
       await running(ran);
       // 排一輪在後面，再中斷：那一輪還在收的時候是 running，收完因為暫停所以是 idle，排著的不開跑。
-      void host.sendFromUser({ runId: first.runId, text: '之後的話' });
+      void host.sendFromUser({ runId: first.runId, text: '之後的話', messageId: 'id-later' });
       host.interrupt(first.runId);
       expect(host.statuses()).toEqual([{ runId: first.runId, status: 'running' }]);
       hold.open();
       await first.outcome;
-      expect(host.statuses()).toEqual([{ runId: first.runId, status: 'idle' }]);
+      expect(host.statuses()).toEqual([
+        { runId: first.runId, status: 'idle', pending: 1, pendingMessageIds: ['id-later'] },
+      ]);
       expect(seen.at(-1)).toBe(`${first.runId}:idle`);
       // 下一次送話喚醒它。
       const wake = host.sendFromUser({ runId: first.runId, text: '喚醒' });
@@ -1918,7 +2091,11 @@ describe('結算通知（#840）', () => {
   ) => Promise<void> | void;
 
   /** 假 agent：腳本拿得到這一輪的中止訊號、子代理自己的日誌（可以往裡記回覆）與插話收件匣。 */
-  function setup(script: Script, options: { readonly throwOnSettled?: boolean } = {}) {
+  function setup(
+    script: Script,
+    options: { readonly throwOnSettled?: boolean; readonly turnClock?: TurnClock } = {},
+  ) {
+    const published: string[] = [];
     const sessions = new SessionRegistry('root-1');
     const settlements: BackgroundSettlement[] = [];
     const messages: BackgroundAgentMessage[] = [];
@@ -1949,8 +2126,10 @@ describe('結算通知（#840）', () => {
         if (options.throwOnSettled === true) throw new Error('主對話收線了');
       },
       onMessage: (message) => messages.push(message),
+      onStatus: (items) => published.push(items.map((item) => item.status).join(',')),
+      ...(options.turnClock !== undefined && { turnClock: options.turnClock }),
     });
-    return { host, sessions, settlements, messages, order, warnings };
+    return { host, sessions, settlements, messages, order, warnings, published };
   }
 
   const reply = (
@@ -2398,6 +2577,166 @@ describe('結算通知（#840）', () => {
       expect(settlements).toHaveLength(1);
       expect(settlements[0]?.text).toContain('回覆：A2');
       expect(order).toEqual(['flush-1', 'flush-2', `notified:${runId}`]);
+      await host.close();
+    });
+
+    it('interrupt 落在排空期間（#4065）：沒領走的插話與排著的輪次都不起跑，下一次 submit 才照順序續', async () => {
+      const held = gate();
+      const release = gate();
+      const scripted: string[] = [];
+      let runId = '';
+      const { host, sessions } = setup((text, _signal, log) => {
+        scripted.push(text);
+        reply(log, `回覆：${text}`);
+        if (text === 'A1') void host.send({ runId, message: '欠著的話' });
+      });
+      let flushes = 0;
+      sessions.onFlush(async (log) => {
+        if (log.sessionId !== childOf(runId)) return;
+        flushes += 1;
+        if (flushes === 1) {
+          held.open();
+          await release.opened;
+        }
+      });
+      const first = host.start({ subagent: 'worker', text: 'A1' });
+      runId = first.runId;
+      await held.opened;
+      expect(host.interrupt(runId)).toBe(true);
+      const queuedSettled = first.outcome;
+      release.open();
+      await queuedSettled;
+      await settle();
+      expect(scripted).toEqual(['A1']);
+      expect(host.statuses()).toEqual([{ runId, status: 'idle', pending: 1 }]);
+      await host.submit({ runId, subagent: 'worker', text: 'A2' });
+      expect(scripted).toHaveLength(3);
+      expect(scripted[1]).toContain('欠著的話');
+      expect(scripted[2]).toBe('A2');
+      await host.close();
+    });
+
+    function startRoundIgnoringAbort(options: { readonly turnClock?: TurnClock } = {}) {
+      const entered = gate();
+      const release = gate();
+      const scripted: string[] = [];
+      const run = setup(async (text) => {
+        scripted.push(text);
+        if (text === 'A1') {
+          entered.open();
+          await release.opened;
+        }
+      }, options);
+      const first = run.host.start({ subagent: 'worker', text: 'A1' });
+      return { ...run, scripted, entered, release, first, runId: first.runId };
+    }
+    const endReasons = (sessions: SessionRegistry, runId: string) =>
+      sessions
+        .get({ kind: 'subagent', runId })!
+        .events.filter((event) => event.type === 'turn/end')
+        .map((event) => event.data);
+    function manualClock() {
+      const callbacks: (() => void)[] = [];
+      const turnClock: TurnClock = {
+        timeoutMs: 1000,
+        timers: { set: (callback) => callbacks.push(callback), clear: () => {} },
+      };
+      return { turnClock, expireFirstRound: () => callbacks[0]!() };
+    }
+
+    it('按停、送話、再按停（#4366）：排著的那一句不開跑、狀態翻成閒著；再送一句，兩句照順序跑', async () => {
+      const { host, scripted, entered, release, first, runId } = startRoundIgnoringAbort();
+      await entered.opened;
+      expect(host.interrupt(runId)).toBe(true);
+      const queued = host.submit({ runId, subagent: 'worker', text: 'B' });
+      expect(host.interrupt(runId)).toBe(true);
+      release.open();
+      await first.outcome;
+      await settle();
+      expect(scripted).toEqual(['A1']);
+      expect(host.statuses()).toEqual([{ runId, status: 'idle', pending: 1 }]);
+      const next = host.submit({ runId, subagent: 'worker', text: 'C' });
+      expect(await queued).toEqual({ ok: true });
+      expect(await next).toEqual({ ok: true });
+      expect(scripted).toEqual(['A1', 'B', 'C']);
+      await host.close();
+    });
+
+    it('第一次按停前沒領走的插話，退回佇列後也停得住（#4366）', async () => {
+      const { host, scripted, entered, release, first, runId } = startRoundIgnoringAbort();
+      await entered.opened;
+      void host.send({ runId, message: '插話' });
+      host.interrupt(runId);
+      const queued = host.submit({ runId, subagent: 'worker', text: 'B' });
+      host.interrupt(runId);
+      release.open();
+      await first.outcome;
+      await settle();
+      expect(scripted).toEqual(['A1']);
+      const next = host.submit({ runId, subagent: 'worker', text: 'C' });
+      await Promise.all([queued, next]);
+      expect(scripted).toEqual(['A1', 'Agent root-1 sent a message: 插話', 'B', 'C']);
+      await host.close();
+    });
+
+    it('按停、送話、不再按停：那一句照樣開跑', async () => {
+      const { host, scripted, entered, release, runId } = startRoundIgnoringAbort();
+      await entered.opened;
+      host.interrupt(runId);
+      const queued = host.submit({ runId, subagent: 'worker', text: 'B' });
+      release.open();
+      expect(await queued).toEqual({ ok: true });
+      expect(scripted).toEqual(['A1', 'B']);
+      await host.close();
+    });
+
+    it('連按兩次停、中間沒送話：第二次是 no-op，不多送狀態', async () => {
+      const { host, sessions, published, entered, release, first, runId } =
+        startRoundIgnoringAbort();
+      await entered.opened;
+      host.interrupt(runId);
+      const before = [...published];
+      expect(host.interrupt(runId)).toBe(true);
+      expect(published).toEqual(before);
+      release.open();
+      await first.outcome;
+      expect(endReasons(sessions, runId)).toEqual([
+        { reason: { kind: 'aborted', cause: { kind: 'parent' } } },
+      ]);
+      await host.close();
+    });
+
+    it('按停、送話之後時鐘到點：什麼都不做，那一句照跑、原因仍是 parent', async () => {
+      const clock = manualClock();
+      const { host, sessions, scripted, entered, release, runId } = startRoundIgnoringAbort(clock);
+      await entered.opened;
+      host.interrupt(runId);
+      const queued = host.submit({ runId, subagent: 'worker', text: 'B' });
+      clock.expireFirstRound();
+      release.open();
+      expect(await queued).toEqual({ ok: true });
+      expect(scripted).toEqual(['A1', 'B']);
+      expect(endReasons(sessions, runId)[0]).toEqual({
+        reason: { kind: 'aborted', cause: { kind: 'parent' } },
+      });
+      await host.close();
+    });
+
+    it('時鐘到點之後送話、再按停：那一句停得住，原因仍是 hook（#4366）', async () => {
+      const clock = manualClock();
+      const { host, sessions, scripted, entered, release, first, runId } =
+        startRoundIgnoringAbort(clock);
+      await entered.opened;
+      clock.expireFirstRound();
+      void host.submit({ runId, subagent: 'worker', text: 'B' });
+      expect(host.interrupt(runId)).toBe(true);
+      release.open();
+      await first.outcome;
+      await settle();
+      expect(scripted).toEqual(['A1']);
+      expect(endReasons(sessions, runId)).toEqual([
+        { reason: { kind: 'aborted', cause: { kind: 'hook', reason: TURN_TIMEOUT_REASON } } },
+      ]);
       await host.close();
     });
 

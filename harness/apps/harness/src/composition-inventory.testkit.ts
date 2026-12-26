@@ -388,8 +388,6 @@ async function probeLeaf(): Promise<{
       bindKernelSink: () => undefined,
       kernelModuleOf: () => probe,
       hostService: () => ({ [RAW]: true }),
-      markKernelRow: () => undefined,
-      failKernelRow: () => undefined,
     },
     { get: (target, key) => (key in target ? Reflect.get(target, key) : () => () => undefined) },
   ) as unknown as LeafTree;

@@ -85,13 +85,17 @@ pub struct LogPort {
 }
 
 impl LogPort {
-    pub fn start(root: PathBuf, approval_ledger: bool) -> std::io::Result<LogPort> {
+    pub fn start(
+        root: PathBuf,
+        approval_ledger: bool,
+        audit_wanted: bool,
+    ) -> std::io::Result<LogPort> {
         let wake = Wake::new()?;
         let (jobs, inbox) = channel();
         let (outbox, done) = channel();
         let (audit_out, audit) = channel();
-        let ledger = approval_ledger.then(|| Ledger {
-            gate: Gate::default(),
+        let ledger = (approval_ledger || audit_wanted).then(|| Ledger {
+            gate: approval_ledger.then(Gate::default),
             audit: audit_out,
         });
         let waker = wake.waker();
@@ -321,7 +325,7 @@ fn wait_after(arrived: Instant, written: Option<Instant>) -> Duration {
 }
 
 struct Ledger {
-    gate: Gate,
+    gate: Option<Gate>,
     audit: Sender<(u64, Vec<u8>)>,
 }
 
@@ -371,13 +375,17 @@ impl Worker {
                     } => self.handle(generation, call, arrived, op),
                     Job::Approved(interrupt_id) => {
                         if let Some(ledger) = self.ledger.as_mut() {
-                            ledger.gate.approved(&interrupt_id);
+                            if let Some(gate) = ledger.gate.as_mut() {
+                                gate.approved(&interrupt_id);
+                            }
                         }
                     }
                     Job::Reset => {
                         self.release_all();
                         if let Some(ledger) = self.ledger.as_mut() {
-                            ledger.gate.disconnected();
+                            if let Some(gate) = ledger.gate.as_mut() {
+                                gate.disconnected();
+                            }
                         }
                     }
                     Job::Stop => return self.release_all(),
@@ -434,7 +442,11 @@ impl Worker {
                 session.buffer.extend_from_slice(lines.as_bytes());
                 if let Some(ledger) = self.ledger.as_mut() {
                     let batch = &session.buffer[from..];
-                    if let Err(why) = ledger.gate.admit(batch, session.source.as_deref()) {
+                    let admitted = match ledger.gate.as_mut() {
+                        Some(gate) => gate.admit(batch, session.source.as_deref()),
+                        None => Ok(()),
+                    };
+                    if let Err(why) = admitted {
                         say!("拒收一批日誌：{why}：{}", session.log.display());
                         session.buffer.truncate(from);
                         let why = format!("approval_refused: {why}");
@@ -582,7 +594,7 @@ mod tests {
 
     fn audit_lines_after_an_append(tag: &str, disconnect: bool) -> usize {
         let root = std::env::temp_dir().join(format!("nlp-{tag}-{}", std::process::id()));
-        let mut port = LogPort::start(root.clone(), true).unwrap();
+        let mut port = LogPort::start(root.clone(), true, false).unwrap();
         let open = json!({
             "root": root, "id": "t", "project": "p", "directory": "t",
             "log": "session.v57.jsonl", "tombstone": "t.header.json",

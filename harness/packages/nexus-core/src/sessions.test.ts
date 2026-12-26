@@ -414,6 +414,29 @@ describe('sessions.expectSpawn', () => {
     expect(catalogs(sessions.root)).toEqual([]);
   });
 
+  it('排在後面的訂閱者第一次拋：重建的那一份照樣拿到目錄與那句話，各一顆（#1895）', () => {
+    const registry = createRegistry();
+    const sessions = new SessionRegistry('t');
+    registry.sessions.bind(sessions);
+    const input = toLoggedMessage(new HumanMessage('去查一下'));
+    registry.sessions.expectSpawn('tools:spawn', { parent: sessions.root, callId: 'c1', input });
+    const boom = new Error('接不上');
+    let rejecting = true;
+    sessions.observe(({ address }) => {
+      if (address.kind === 'subagent' && rejecting) throw boom;
+    });
+    expect(() => registry.sessions.forCall(inChild)).toThrow(boom);
+    expect(catalogs(sessions.root)).toEqual([]);
+    rejecting = false;
+    const found = registry.sessions.forCall(inChild);
+    if (found.kind !== 'ok') throw new Error(`查不到：${found.kind}`);
+    registry.sessions.forCall(inChild);
+    expect(catalogs(sessions.root)).toEqual([
+      { childId: found.log.sessionId, callId: 'c1', mode: 'one-shot' },
+    ]);
+    expect(found.log.events.map((event) => event.type)).toEqual(['user/message']);
+  });
+
   /**
    * 子代理收到的那句話：寫在 `open` 回來之後，每一位訂閱者都已接好。排在 `bind` 後面的訂閱者代表持久化
    * （serve 與 CLI 都把它接在最後）：它被通知的時候還沒有那句話。
@@ -451,7 +474,7 @@ describe('sessions.expectSpawn', () => {
 
     /**
      * 這一句今天沒有真的拒收路徑（圍堵從字串造的訊息，過得了日誌那一關），所以用 spy 造。要釘的是兩件事：拋出去（這一步失敗），
-     * 以及排在後面的訂閱者照樣被通知（以前寫在訂閱者裡，一拋就把它跳過，子日誌從此不落盤）。
+     * 以及排在後面的訂閱者照樣被通知。
      */
     it('寫不進去：原錯從查找拋出去，排在後面的訂閱者照樣接上，下一次查找再試', () => {
       const { registry, sessions, seen } = wired();

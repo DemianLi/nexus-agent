@@ -58,10 +58,10 @@ describe('交付檔的讀取', () => {
   });
 
   it.each([
-    ['deliverable/no-anchor', 'missing'],
-    ['deliverable/not-found', 'missing'],
-    ['deliverable/not-regular-file', 'missing'],
-    ['deliverable/not-text', 'not-text'],
+    ['deliverable_no_anchor', 'missing'],
+    ['deliverable_not_found', 'missing'],
+    ['deliverable_not_regular_file', 'missing'],
+    ['deliverable_not_text', 'not-text'],
   ] as const)('理由碼 %s 對到 %s', async (code, expected) => {
     const { store } = storeWith(() => refuseReply(code));
     expect(await load(store)).toBe(expected);
@@ -114,9 +114,9 @@ describe('交付檔的讀取', () => {
     // 再叫一次不會再發**。
     const finals: Reply[] = [
       badRequestReply,
-      refuseReply('deliverable/not-found'),
+      refuseReply('deliverable_not_found'),
       tooLargeReply(),
-      refuseReply('deliverable/not-text'),
+      refuseReply('deliverable_not_text'),
     ];
     for (const reply of finals) {
       const each = storeWith(() => reply);

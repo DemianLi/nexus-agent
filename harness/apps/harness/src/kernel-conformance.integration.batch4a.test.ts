@@ -41,7 +41,11 @@ import { kernelTreeDocument } from './kernel-tree.js';
 import { toAgentInvocation } from './messages.js';
 import { loadPluginConfig } from './plugin-config.js';
 import type { ScriptedChatModel, ScriptedTurn } from './scripted-model.js';
-import { closedSessionEvents, sessionsUnder } from './session-files.fixture.js';
+import {
+  closedSessionEvents,
+  sessionsUnder,
+  settledSessionEvents,
+} from './session-files.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();
@@ -240,9 +244,21 @@ describe.skipIf(BIN === undefined)(
           { timeout: 20_000, interval: 200 },
         )
         .toEqual([{ active: true }, { active: false }, { active: true }, { active: false }]);
-      const log = await rootLog(one);
+      const endedTurns = (soFar: readonly LogEvent[]): number =>
+        soFar.filter((event) => event.type === 'turn/end').length;
+      const log = await settledSessionEvents(
+        join(one.home, 'sessions'),
+        (soFar) => endedTurns(soFar) >= 3,
+      );
+      expect(endedTurns(log)).toBe(3);
       const types = log.map((event) => event.type);
-      expect(types.lastIndexOf('plan/mode')).toBeGreaterThan(types.lastIndexOf('tool/result'));
+      const lastTurn = types.slice(types.lastIndexOf('turn/start'));
+      const result = lastTurn.lastIndexOf('tool/result');
+      expect(lastTurn.slice(result, result + 3)).toEqual([
+        'tool/result',
+        'plan/mode',
+        'request/system',
+      ]);
     });
 
     it('關掉審核那一題：這一輪在工具之後收掉，不再叫模型', async () => {
@@ -268,7 +284,7 @@ async function boot(): Promise<Booted> {
       await holder.client?.call('report', { ...body });
     },
     async (rows, host) => {
-      await holder.client?.call('tree', { rows: rows as never, host: host as never });
+      return holder.client?.call('tree', { rows: rows as never, host: host as never });
     },
     (line) => logs.push(line),
   );

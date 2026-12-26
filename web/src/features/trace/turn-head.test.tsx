@@ -77,3 +77,11 @@ describe('一輪標頭的狀態膠囊', () => {
     expect(screen.getByTestId('trace-head-status').querySelector('.animate-dot-flash')).toBeNull();
   });
 });
+
+describe('一輪標頭的標題層級', () => {
+  it('是 h2：頁面標題 h1 底下的面板標題，不跳到 h3', () => {
+    render(<TurnHeader head={head()} />);
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toContain('第 7 輪');
+    expect(screen.queryByRole('heading', { level: 3 })).toBeNull();
+  });
+});

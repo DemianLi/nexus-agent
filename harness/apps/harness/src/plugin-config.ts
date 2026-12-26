@@ -57,6 +57,7 @@ import {
   summaryCutoffsOf,
 } from '@nexus/core';
 import type { NexusPlugin, PluginEntry, RegisterOptions } from '@nexus/core';
+import { McpUnreachableError } from '@nexus/mcp-pool';
 import { MODEL_CATALOG_SERVICE, MODEL_PROVIDER_SERVICE } from '@nexus/model';
 import { ManifestError, contractOf, validateManifest } from '@nexus/sdk';
 import type { Manifest } from '@nexus/sdk';
@@ -825,6 +826,22 @@ export function isBridgeEntry(entry: PluginEntry): boolean {
   return bridgeOf(entry.plugin) !== undefined;
 }
 
+/**
+ * 組裝時掉了、但不擋這條對話的那一種（[#4401](https://github.com/DemianLi/nexus-agent/issues/4401)）：出貨的 `mcp` 列，server 起不來
+ * （`failOnStartupError` 管的那個出口）。它擋工具的接法只管自己那台的工具，那些工具本來就不在。
+ *
+ * **兩個條件都要**：錯是那一型，而且那一列載入的是出貨的模組。部署方自己的插件丟同一型也照「擋得住工具」算。
+ *
+ * @param entry - 掉了的那一列。
+ * @param cause - 它掉的那個錯。
+ */
+export function dropsWithoutClosing(entry: PluginEntry, cause: unknown): boolean {
+  return (
+    cause instanceof McpUnreachableError &&
+    bridgeOf(entry.plugin)?.specifier === '@nexus/plugin-mcp'
+  );
+}
+
 function bridgeEntry(entry: ConfigEntry, module: FunctionPluginModule): PluginEntry {
   const row = describeEntry(entry);
   let manifest;
@@ -1024,7 +1041,7 @@ function bindToTree(
       return registerFolded(registry, contributions, { id, module: bridge[BRIDGE].module });
     },
     ...(contributions.modelServices !== undefined && {
-      [MODEL_SERVICES]: { rowId: id, services: contributions.modelServices },
+      [MODEL_SERVICES]: { rowId: id, config: entry.config, services: contributions.modelServices },
     }),
   };
   return { ...entry, plugin };
@@ -1032,9 +1049,11 @@ function bindToTree(
 
 const MODEL_SERVICES = Symbol.for('nexus.model-row-services');
 
-/** 樹上綁給某一列的模型服務，記著是綁給哪一列的。 */
+/** 樹上綁給某一列的模型服務，記著是綁給哪一列、照哪一份 config 建的。 */
 interface BoundModelServices {
   readonly rowId: string;
+  /** 綁定那一刻條目上的 config 物件：條目換了 config（同一個物件以外的任何值），這一份就不是它的。 */
+  readonly config: unknown;
   readonly services: ModelRowServices;
 }
 
@@ -1047,8 +1066,7 @@ export interface ModelRow {
 /**
  * 這一列是不是模型供應端（manifest 宣告提供 `MODEL_ROW_SERVICES` 之一），是的話它的服務。
  *
- * - **樹上綁過的列**：組 thread 的臨界區裡取的那一份（`plugin-host.ts` 的 `assignModelServices`）。只認綁給同一個列 id 的：
- *   抄一列的條目、換了 id 與 config（例如 `fixtures.ts` 的 `withScriptedModel`），條目上還帶著原列的服務，那份不是這一列的，照沒有樹的那條路建。
+ * - **樹上綁過的列**：組 thread 的臨界區裡取的那一份（`plugin-host.ts` 的 `assignModelServices`）。只認綁給同一個列 id、同一份 config 的。
  * - **沒有樹的清單**（手搭清單的測試、`shippedPlugins()`）：沒有樹可讀，就地呼叫模組的 `apply` 一次，設定照 manifest 的 `config` 解。
  *   這些供應端的 `apply` 不取 handle、不登記東西，只回服務。
  *
@@ -1061,7 +1079,11 @@ export function modelRowOf(entry: PluginEntry): ModelRow | undefined {
   if (meta === undefined) return undefined;
   if (!MODEL_ROW_SERVICES.some(({ name }) => meta.provides.includes(name))) return undefined;
   const bound = (entry.plugin as { [MODEL_SERVICES]?: BoundModelServices })[MODEL_SERVICES];
-  if (bound !== undefined && bound.rowId === (entry.id ?? meta.manifest.id)) {
+  if (
+    bound !== undefined &&
+    bound.rowId === (entry.id ?? meta.manifest.id) &&
+    bound.config === entry.config
+  ) {
     return { manifestId: meta.manifest.id, services: bound.services };
   }
   const parsed = meta.manifest.config.safeParse(entry.config ?? {});
@@ -1541,6 +1563,14 @@ function groupedDump(
   return `${lines.join('\n')}\n`;
 }
 
+/** 清單上的一列：掉了要照列 id 判，模組名給訊息用。 */
+export interface ListRow {
+  readonly id: string;
+  readonly module: string;
+  /** 不在必掛名單上、但組 thread 時掉了也不能開對話（擋得住或藏得掉工具呼叫的插件）。 */
+  readonly fatal?: true;
+}
+
 /**
  * 啟動時掉了的一列。讀清單那一次交出 `module`／`config`
  * 兩步，組裝那一次（`startup-audit.ts` 的 `assemblyDropsOf`）補上 `apply`／`requires` 兩步。
@@ -1557,6 +1587,8 @@ export interface StartupDrop {
   readonly stage: 'module' | 'config' | 'apply' | 'requires';
   /** 指名那一列的原因，跟整個拋的那一句同一句。 */
   readonly message: string;
+  /** 不在必掛名單上、但這一列裝不上也不能開對話（擋得住或藏得掉工具呼叫的插件）。 */
+  readonly fatal?: true;
   /**
    * 帶堆疊與 `cause` 鏈的全文（`formatActivationError`），多行。**只有 Cordis 樹的稽核（`auditTreeEntries`）填**，且只進起不來那則
    * 訊息（`startupDiagnostic`）；`message` 維持一行，回到網頁的路徑與警告一律只用 `message`。
@@ -1589,7 +1621,7 @@ export interface LoadedPluginConfig {
    * {@link plugins} 裡每一顆條目的 id 與模組名，以條目物件為鍵。組裝時掉了的列只帶著條目物件回來，警告要寫 id 與
    * 模組名、必掛名單要比 id，從這裡查（`startup-audit.ts`）。
    */
-  readonly rows: ReadonlyMap<PluginEntry, { readonly id: string; readonly module: string }>;
+  readonly rows: ReadonlyMap<PluginEntry, ListRow>;
   /**
    * 疊完、驗過、**還沒 import 任何模組**的那份清單（{@link composeEntries} 的回傳值，原樣）——`--dump-config` 印的就是
    * 這一份（同一組層、同一次 {@link applyEntryPatches}、同一次 {@link validateEntries}）。會話日誌 header 的插件清單與
@@ -1705,7 +1737,7 @@ async function loadPluginConfigOnce(
     if (jsExpr !== undefined) {
       throw new PluginConfigError(
         `${jsExpr} 帶了 \`__jsExpr\`：樹上的設定不接受表達式（Loader 會把它 eval 掉，` +
-          '這裡刻意不接，同 cordis.yml 檔頭對 `disabled` 的偏離標註 #104）。',
+          '這裡刻意不接）。',
       );
     }
     bridged.push({
@@ -1731,7 +1763,7 @@ async function loadPluginConfigOnce(
       ? undefined
       : await tree.sync({ ...treeInputOf(source, ids, bridged), durable });
   const ignoredConfig: IgnoredConfig[] = [];
-  const rows = new Map<PluginEntry, { readonly id: string; readonly module: string }>();
+  const rows = new Map<PluginEntry, ListRow>();
   const plugins = loaded.map(({ row, entry }, index): PluginEntry => {
     const resolution = resolutions[index];
     if (resolution === undefined) return entry;
@@ -1768,6 +1800,7 @@ async function loadPluginConfigOnce(
         module: row.name,
         stage: verdict.stage,
         message: verdict.message,
+        ...(verdict.fatal && { fatal: verdict.fatal }),
         entry: off,
       });
       return off;
@@ -1777,7 +1810,13 @@ async function loadPluginConfigOnce(
       // 所以不會在紀錄裡多一筆 `failed`、也不會讓必掛名單把它當成掛不上。
       return recordRow({ ...entry, disabled: true });
     }
-    return recordRow(bindToTree(entry, origin.id, verdict));
+    const bound = bindToTree(entry, origin.id, verdict);
+    rows.set(bound, {
+      id: origin.id,
+      module: row.name,
+      ...(verdict.fatal && { fatal: verdict.fatal }),
+    });
+    return bound;
   });
   return { plugins, dropped, ignoredConfig, rows, entries, ids, layers: report, acceptedSeq };
 }

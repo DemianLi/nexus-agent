@@ -20,6 +20,9 @@ import { axeViolations } from '@/test/axe';
 import { Script } from '@/test/conversation-frames';
 import { WithRightSidebar, memoryStorage } from '@/test/right-sidebar';
 import { stubNarrowScreen } from '@/test/narrow-screen';
+import { warmTracePanel } from '@/test/warm-deferred';
+
+warmTracePanel();
 
 /**
  * 計劃審核的畫面：面板、計劃卡、右側欄的「計劃」分頁。送出去的形狀與「要求修改」不停這一輪驗在

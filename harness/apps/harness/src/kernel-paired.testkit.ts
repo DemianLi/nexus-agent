@@ -68,6 +68,8 @@ export interface PairedOptions {
   readonly serveArgs?: readonly string[];
   readonly compositionLogRoot?: 'same-as-leaf' | 'different-from-leaf';
   readonly approvalLedger?: boolean;
+  /** 加在對話行程環境裡的變數（例如 `--live` 要的金鑰）。 */
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 export interface Paired {
@@ -130,6 +132,7 @@ export async function startPaired(options: PairedOptions): Promise<Paired> {
         HOME: join(dir, 'home'),
         NEXUS_AGENT_HOME: home,
         ...SOURCE_PATHS,
+        ...options.env,
       },
       stdio: ['pipe', 'pipe', 'pipe'],
     },

@@ -2,13 +2,15 @@
  * MCP 連線池前後測的量測驅動。以 #1947 第 1 步的穩態每輪 CPU 驅動為基底，SSE 收尾判準、
  * /proc 的讀法與 patch 的模型段沿用，數字才能對照；假模型叫的工具、臂與 CPU 的加總範圍是 MCP 池的情境。
  *
- * 兩臂同時活著、逐輪交錯（第 k 輪兩臂的先後依 (k + r) 輪轉）：
+ * ARMS 列的各臂同時活著、逐輪交錯（第 k 輪各臂的先後依 (k + r) 輪轉）：
  *   single      一個 `node lib/serve.js` 放所有 thread，MCP 連線池整個行程一份。
  *   per-thread  `--process-model per-thread`：監督行程起前台、宿主與每條 thread 一個對話行程，池是每個行程一份。
- * 每回合兩臂都重新起（home 也是新的），開 N 條 thread，暖機 W 輪＋量測 T 輪。每一輪是一道柵欄：N 條同時送出，全部收尾才進下一輪。
+ *   per-thread-composition  同上加組合模式：每條 thread 一對（組合行程加葉子）。per-thread 兩臂的 `composition` 由 patch 明寫（`processModelPatch`）。
+ * 每回合每一臂都重新起（home 也是新的），開 N 條 thread，暖機 W 輪＋量測 T 輪。每一輪是一道柵欄：N 條同時送出，全部收尾才進下一輪。
  *
  * 每台 serve（pool 模式）掛 M=3 台 MCP server：兩台 stdio（{@link ./mcp-pool-stdio-server.ts}，純 node）、一台 HTTP（{@link ./mcp-pool-http-fixture.ts}，
  * 起在驅動裡、每臂一台）。假模型一輪依序叫三台的 `lookup`，再回一段文字。
+ * 摘要請求（最後一則 user 是摘要指令）回文字，見 {@link ./mcp-pool-fake-summary.ts}。
  *
  * 每道柵欄的 `cpuMs` 是該臂整棵行程樹（根 pid 的所有後代，加上 cmdline 帶 `--tag <臂>` 的行程）所有 thread 的 schedstat 增量，
  * 只在柵欄上取樣；除以 N 的每輪 CPU 總和在彙總算。
@@ -17,9 +19,8 @@
  * `MODE=hostkill` 時只起一臂 per-thread、只掛 `mcpa` 一台 stdio：建一條綁定後，殺宿主 KILLS 次（每次先等宿主活過 HOST_STABLE_MS＋2 秒），
  * 再連續殺 CONSEC_ROUNDS 輪、每輪 CONSEC_KILLS 次。段 A、B 的時間點由 {@link ./host-kill-preload.ts} 在對話行程裡記。
  *
- * 環境變數：OUT、TAG、ARMS（逗號分隔，預設兩臂）、N、R、W、T、HARNESS、MODE；hostkill 另有 KILLS、CONSEC_ROUNDS、CONSEC_KILLS、HOST_STABLE_MS。
+ * 環境變數：OUT、TAG、ARMS（逗號分隔，預設 `single,per-thread`）、N、R、W、T、HARNESS、MODE；hostkill 另有 KILLS、CONSEC_ROUNDS、CONSEC_KILLS、HOST_STABLE_MS。
  */
-import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -36,13 +37,27 @@ import { performance } from 'node:perf_hooks';
 import { createWireClient } from '@nexus/wire';
 import type { WireClient } from '@nexus/wire';
 import { loginToServe } from '../fixtures.js';
+import { servePid, spawnServe } from '../spawn-serve.js';
+import { lastUserText, summaryReply } from './mcp-pool-fake-summary.js';
 import { startHttpPoolFixture } from './mcp-pool-http-fixture.js';
 import type { HttpPoolCounters, HttpPoolFixture } from './mcp-pool-http-fixture.js';
+import { watchServeExit } from './mcp-pool-serve-exit.js';
+import {
+  argvHas,
+  assertCompositions,
+  observeComposition,
+  parseArms,
+  processModelOf,
+  processModelPatch,
+  roleOf,
+  waitServeUrl,
+} from './switch-footprint-3980.js';
+import type { Arm } from './switch-footprint-3980.js';
 
 const E = process.env;
 const OUT = E.OUT ?? '/out';
 const TAG = E.TAG ?? 'mcp-pool';
-const ARMS = (E.ARMS ?? 'single,per-thread').split(',') as Arm[];
+const ARMS = parseArms(E.ARMS ?? 'single,per-thread');
 const N = Number(E.N ?? 4);
 const R = Number(E.R ?? 3);
 const T = Number(E.T ?? 40);
@@ -62,9 +77,6 @@ const PRELOAD = `${E.HARNESS ?? '/opt/nexus/harness/apps/harness'}/src/measure/h
 for (const [k, v] of Object.entries({ N, R, T, W })) {
   if (!Number.isInteger(v) || v < 0) throw new Error(`${k} 要是非負整數：${String(E[k])}`);
 }
-for (const a of ARMS) {
-  if (a !== 'single' && a !== 'per-thread') throw new Error(`ARMS 只收 single、per-thread：${a}`);
-}
 const HARNESS = E.HARNESS ?? '/opt/nexus/harness/apps/harness';
 const STDIO_SERVER = `${HARNESS}/src/measure/mcp-pool-stdio-server.ts`;
 const MCP_LOG_DIR = `${OUT}/mcp-log`;
@@ -75,7 +87,6 @@ const POOL_TOOLS = (
     : ['mcp__mcpa__lookup', 'mcp__mcpb__lookup', 'mcp__mcph__lookup']
 ) as readonly string[];
 
-type Arm = 'single' | 'per-thread';
 type Json = Record<string, unknown>;
 
 mkdirSync(`${OUT}/logs`, { recursive: true });
@@ -101,7 +112,15 @@ function flush(extra: Json = {}): void {
   );
 }
 
-const llmStats = { requests: 0, tool: 0, reply: 0, notools: 0, missingTool: 0, bad: 0 };
+const llmStats = {
+  requests: 0,
+  tool: 0,
+  reply: 0,
+  notools: 0,
+  summary: 0,
+  missingTool: 0,
+  bad: 0,
+};
 function replyText(seed: number): string {
   const parts: string[] = [];
   for (let i = 0; parts.join('').length < 3000; i++) {
@@ -113,6 +132,7 @@ function replyText(seed: number): string {
 }
 interface Msg {
   readonly role: string;
+  readonly content?: unknown;
 }
 interface ChatBody {
   readonly messages: readonly Msg[];
@@ -130,6 +150,11 @@ function plan(body: ChatBody): Plan {
   if (tools.length === 0) {
     llmStats.notools++;
     return { kind: 'text', text: '量測會話' };
+  }
+  const summary = summaryReply(lastUserText(msgs), userCount);
+  if (summary !== undefined) {
+    llmStats.summary++;
+    return { kind: 'text', text: summary };
   }
   let lastUser = -1;
   msgs.forEach((m, i) => {
@@ -344,8 +369,7 @@ function scanArm(root: number, arm: Arm, withMem = false): Scan {
     mine.add(pid);
     stack.push(...(children.get(pid) ?? []));
   }
-  const tag = `--tag ${arm}`;
-  for (const p of all.values()) if (p.cmd.includes(tag)) mine.add(p.pid);
+  for (const p of all.values()) if (argvHas(p.cmd, '--tag', arm)) mine.add(p.pid);
   const procs = new Map<number, ProcSample>();
   for (const pid of mine) {
     const b = all.get(pid);
@@ -358,17 +382,6 @@ function scanArm(root: number, arm: Arm, withMem = false): Scan {
     }
   }
   return { procs, vanished, readErrors };
-}
-
-function roleOf(cmd: string): string {
-  if (cmd.includes('mcp-pool-stdio-server')) return 'mcp-stdio';
-  if (cmd.includes('nexus-supervisor')) return 'supervisor';
-  if (cmd.includes('nexus-host')) return 'host';
-  if (cmd.includes('nexus-sandbox-spawner')) return 'spawner';
-  if (cmd.includes('front-process')) return 'front';
-  if (cmd.includes('conversation-process')) return 'conversation';
-  if (cmd.includes('lib/serve.js')) return 'serve';
-  return 'other';
 }
 
 const ms2 = (ns: number): number => +(ns / 1e6).toFixed(2);
@@ -469,7 +482,7 @@ function patchFor(arm: Arm, http: HttpPoolFixture, logFile: string): string {
   config:
     maxThreads: 100000
     idleEvictAfterMs: 0
-- insert:
+${processModelPatch(arm)}- insert:
 ${
   MODE === 'hostkill'
     ? stdio('a', 'mcpa')
@@ -543,7 +556,7 @@ async function startArm(arm: Arm, round: number): Promise<ArmProc> {
   writeFileSync(logFile, '');
   const patch = `/tmp/patch-${arm}-${round}.yml`;
   writeFileSync(patch, patchFor(arm, http, logFile));
-  const port = arm === 'single' ? 9001 : 9002;
+  const port = { single: 9001, 'per-thread': 9002, 'per-thread-composition': 9004 }[arm];
   const args = [
     'lib/serve.js',
     '--live',
@@ -554,46 +567,22 @@ async function startArm(arm: Arm, round: number): Promise<ArmProc> {
     '--port',
     String(port),
   ];
-  if (arm === 'per-thread') args.push('--process-model', 'per-thread');
+  args.push('--process-model', processModelOf(arm));
   const startedAt = Date.now();
   const t0 = performance.now();
-  const proc = spawn('node', args, {
-    cwd: HARNESS,
-    env: childEnv(home),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  // `proc` 是看守程式（收 serve 用它），量記憶體與 CPU 用 serve 自己的 `pid`。
+  const proc = spawnServe(args, { cwd: HARNESS, env: childEnv(home) });
+  const served = servePid(proc);
   const logf = `${OUT}/logs/${TAG}-${arm}-${round}.log`;
-  const onText = (s: string): void => {
-    appendFileSync(logf, s);
-  };
-  const url = await new Promise<string>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(new Error(`${arm} 120 秒內沒印出網址`));
-    }, 120000);
-    // per-thread 的前台把 stdout 留給跟監督行程的控制框，自己的輸出改寫到 stderr；兩條都看。
-    const onData = (d: Buffer): void => {
-      const s = d.toString();
-      onText(s);
-      const m = /nexus-agent 在 (http:\/\/[^\s/]+)\//u.exec(s);
-      if (m?.[1] !== undefined) {
-        clearTimeout(timer);
-        resolve(m[1]);
-      }
-    };
-    proc.stdout?.on('data', onData);
-    proc.stderr?.on('data', onData);
-    proc.on('close', (code, signal) => {
-      clearTimeout(timer);
-      if (!stopping.has(proc)) {
-        const ev = { arm, round, code, signal, at: new Date().toISOString(), loadavg: loadavg() };
-        unexpectedExits.push(ev);
-        log('serve 意外結束', ev);
-      }
-      reject(new Error(`${arm} 結束 code=${String(code)} signal=${String(signal)}`));
-    });
+  watchServeExit(proc, stopping, { arm, round }, loadavg, (ev) => {
+    unexpectedExits.push(ev);
+    log('serve 意外結束', ev);
+  });
+  const url = await waitServeUrl(proc, arm, 120000, (chunk) => {
+    appendFileSync(logf, chunk);
   });
   const readyMs = +(performance.now() - t0).toFixed(1);
-  const pid = proc.pid ?? -1;
+  const pid = await served;
   const startup = {
     ...cpuBetween(emptyScan, scanArm(pid, arm)),
     census: census(scanArm(pid, arm, true)),
@@ -977,8 +966,16 @@ try {
         }
       }
       const pool = Object.fromEntries(ARMS.map((a) => [a, poolMetrics(get(a), get(a).startedAt)]));
-      const memAfter = Object.fromEntries(
-        ARMS.map((a) => [a, census(scanArm(get(a).pid, a, true))]),
+      const scans = Object.fromEntries(ARMS.map((a) => [a, scanArm(get(a).pid, a, true)]));
+      const memAfter = Object.fromEntries(ARMS.map((a) => [a, census(scans[a] as Scan)]));
+      const composition = Object.fromEntries(
+        ARMS.map((a) => [
+          a,
+          observeComposition(
+            a,
+            [...(scans[a] as Scan).procs.values()].map((x) => x.cmd),
+          ),
+        ]),
       );
       for (const a of ARMS) for (const d of links[a] ?? []) await closeDownlink(d);
       const stopped: Json = {};
@@ -996,10 +993,12 @@ try {
         firstCall,
         pool,
         memAfter,
+        composition,
         stopped,
         turns,
       };
       results.push(row);
+      assertCompositions(composition);
       const med = (xs: number[]): number | undefined =>
         [...xs].sort((x, y) => x - y)[Math.floor(xs.length / 2)];
       log(row.label, {

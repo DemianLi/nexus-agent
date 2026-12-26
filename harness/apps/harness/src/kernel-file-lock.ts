@@ -2,7 +2,10 @@
  * 對一個鎖檔拿非阻塞的 kernel 排他鎖——會話寫租約（`session-lease.ts`）與 home 鎖（`home-lock.ts`）共用的那一段。
  *
  * 開檔、對 fd 拿非阻塞 `flock(2)`、**鎖到之後驗一次路徑上那個檔還是鎖到的那個**（flock 鎖的是 inode 不是路徑，檔在中間被刪了又建就重來，
- * 最多三次）。握到把手關掉為止；行程死了 kernel 放鎖。**刻意沒有逾期**，卡住但活著的持有者不會被搶。釋放不刪鎖檔。
+ * 最多三次）。握到 `release()` 為止；行程死了 kernel 放鎖。**刻意沒有逾期**，卡住但活著的持有者不會被搶。釋放不刪鎖檔。
+ *
+ * **`release()` 是先 `LOCK_UN` 再關 fd**。只關 fd 的話，鎖要等最後一個指向同一個 open file description 的 fd 關掉才放：
+ * 同一個行程裡別的 `spawn` 停在 fork 之後、exec 之前，子行程手上就有副本。
  *
  * 這裡只管「拿到沒有」，不管拿不到的時候丟什麼錯、怎麼講：那是呼叫端的語言（`SessionAlreadyOwnedError`、
  * `HomeInUseError`）。開檔用 `'w'`、`0600`。
@@ -16,7 +19,7 @@
  * ## 拿鎖的那一下在 spawner 裡
  *
  * Node 沒有 flock。fd 傳給 `nexus-sandbox-spawner --flock`，它拿了鎖就結束：鎖屬於 open file description，
- * 由兩邊共用，所以留在這裡的把手上，釋放與行程死掉時的行為跟在本行程呼叫 `flock(2)` 一樣。
+ * 由兩邊共用，所以留在這裡的把手上，行程死掉時的行為跟在本行程呼叫 `flock(2)` 一樣。
  * spawner 只在 Linux 出貨，其他平台是 `unavailable`。
  *
  * **flock 這一下的 `contended` 只看 spawner 的結束碼。** `spawn` 本身在行程數到頂時也丟 `EAGAIN`，那不是別人握著鎖，
@@ -31,10 +34,14 @@ import { open, stat } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { constants } from 'node:os';
 
+import { errorChain } from '@nexus/core';
+
 import { findSpawnerBinary } from './tool-launcher.js';
 
-/** 對一個已開的 fd 拿非阻塞的排他鎖。預設是 {@link spawnerFlock}；測試換得掉。 */
-export type TryLock = (fd: number) => Promise<void>;
+export type Unlock = (fd: number) => Promise<void>;
+
+/** 對一個已開的 fd 拿非阻塞的排他鎖，回放掉這把鎖的那一下。預設是 {@link spawnerFlock}；測試換得掉。 */
+export type TryLock = (fd: number) => Promise<Unlock>;
 
 /** 起 spawner 的那一下。預設是 `spawn`；測試換得掉。 */
 export type StartHelper = (
@@ -48,9 +55,10 @@ export interface LockUnavailable {
   readonly unavailable: string;
 }
 
-/** 拿到了：把手握著的就是鎖，關掉它就是放鎖。 */
 export interface LockHeld {
   readonly held: FileHandle;
+  /** 先放鎖、再關 `held`。放鎖失敗也關；一步失敗拋那個錯，兩步都失敗拋 `AggregateError`。 */
+  readonly release: () => Promise<void>;
 }
 
 /** 別人握著。 */
@@ -58,9 +66,11 @@ export interface LockContended {
   readonly contended: true;
 }
 
-/** `--flock` 的結束碼，同 `harness/native/sandbox-spawner/src/main.rs`。 */
+/** `--flock` 與 `--funlock` 的結束碼，同 `harness/native/sandbox-spawner/src/spawner.rs`。 */
 const FLOCK_CONTENDED = 10;
 const FLOCK_FAILED = 11;
+
+const HELPER_DOES = { '--flock': '拿鎖', '--funlock': '放鎖' } as const;
 
 function codeOf(error: unknown): unknown {
   return (error as { code?: unknown } | null)?.code;
@@ -76,6 +86,43 @@ function errnoName(value: number): string {
   return found?.[0] ?? `errno ${String(value)}`;
 }
 
+function runFlockHelper(
+  binary: string,
+  mode: keyof typeof HELPER_DOES,
+  fd: number,
+  start: StartHelper,
+): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const child = start(binary, [mode], { stdio: ['ignore', 'pipe', 'ignore', fd] });
+    let stdout = '';
+    child.stdout?.setEncoding('utf8').on('data', (chunk: string) => {
+      stdout += chunk;
+    });
+    child.once('error', (error: Error) => {
+      reject(
+        codeOf(error) === 'ENOENT'
+          ? lockError(`spawner 不存在：${binary}`, 'ERR_FLOCK_UNAVAILABLE', error)
+          : lockError(`起不了 spawner：${error.message}`, 'ERR_FLOCK_SPAWN', error),
+      );
+    });
+    child.once('close', (status, signal) => {
+      if (status === 0) resolve();
+      else if (status === FLOCK_CONTENDED) reject(lockError('鎖被別人握著', 'EWOULDBLOCK'));
+      else if (status === FLOCK_FAILED) {
+        const name = errnoName(Number(stdout.trim()));
+        reject(lockError(`flock 失敗：${name}`, name));
+      } else {
+        reject(
+          lockError(
+            `spawner ${HELPER_DOES[mode]}時異常結束：${signal ?? String(status)}`,
+            'ERR_FLOCK_HELPER_FAILED',
+          ),
+        );
+      }
+    });
+  });
+}
+
 /**
  * 經 spawner 拿鎖。
  *
@@ -86,40 +133,11 @@ function errnoName(value: number): string {
  *   被訊號殺掉或結束碼不認得時以 `ERR_FLOCK_HELPER_FAILED` reject。
  */
 export function spawnerFlock(binary: string | undefined, start: StartHelper = spawn): TryLock {
-  return (fd) =>
-    new Promise<void>((resolve, reject) => {
-      if (binary === undefined) {
-        reject(lockError('找不到 spawner', 'ERR_FLOCK_UNAVAILABLE'));
-        return;
-      }
-      const child = start(binary, ['--flock'], { stdio: ['ignore', 'pipe', 'ignore', fd] });
-      let stdout = '';
-      child.stdout?.setEncoding('utf8').on('data', (chunk: string) => {
-        stdout += chunk;
-      });
-      child.once('error', (error: Error) => {
-        reject(
-          codeOf(error) === 'ENOENT'
-            ? lockError(`spawner 不存在：${binary}`, 'ERR_FLOCK_UNAVAILABLE', error)
-            : lockError(`起不了 spawner：${error.message}`, 'ERR_FLOCK_SPAWN', error),
-        );
-      });
-      child.once('close', (status, signal) => {
-        if (status === 0) resolve();
-        else if (status === FLOCK_CONTENDED) reject(lockError('鎖被別人握著', 'EWOULDBLOCK'));
-        else if (status === FLOCK_FAILED) {
-          const name = errnoName(Number(stdout.trim()));
-          reject(lockError(`flock 失敗：${name}`, name));
-        } else {
-          reject(
-            lockError(
-              `spawner 拿鎖時異常結束：${signal ?? String(status)}`,
-              'ERR_FLOCK_HELPER_FAILED',
-            ),
-          );
-        }
-      });
-    });
+  return async (fd) => {
+    if (binary === undefined) throw lockError('找不到 spawner', 'ERR_FLOCK_UNAVAILABLE');
+    await runFlockHelper(binary, '--flock', fd, start);
+    return (held) => runFlockHelper(binary, '--funlock', held, start);
+  };
 }
 
 /** 產品的那一支：不是 Linux 就沒有 spawner。 */
@@ -143,8 +161,9 @@ export async function lockFileExclusive(
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const handle = await open(path, 'w', 0o600);
     try {
+      let unlock: Unlock;
       try {
-        await lock(handle.fd);
+        unlock = await lock(handle.fd);
       } catch (error: unknown) {
         const code = codeOf(error);
         if (code === 'EAGAIN' || code === 'EWOULDBLOCK') {
@@ -163,7 +182,19 @@ export async function lockFileExclusive(
         throw error;
       });
       if (current !== undefined && current.ino === held.ino && current.dev === held.dev) {
-        return { held: handle };
+        return {
+          held: handle,
+          release: async () => {
+            const failures: unknown[] = [];
+            await unlock(handle.fd).catch((error: unknown) => failures.push(error));
+            await handle.close().catch((error: unknown) => failures.push(error));
+            if (failures.length > 1) {
+              const reasons = failures.map(errorChain).join('; ');
+              throw new AggregateError(failures, `放鎖與關檔都失敗：${reasons}`);
+            }
+            if (failures.length === 1) throw failures[0];
+          },
+        };
       }
     } catch (error: unknown) {
       await handle.close();

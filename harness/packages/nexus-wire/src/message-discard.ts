@@ -28,10 +28,3 @@ export interface MessageDiscardPayload {
   /** 作廢的那則回覆：日誌記的訊息 id，或串流的 `run_id`。 */
   readonly messageId: string;
 }
-
-// 名字→酬載表上屬於這個檔的格子，見 `custom-frame.ts`。
-declare module './custom-frame.js' {
-  interface CustomFramePayloads {
-    [MESSAGE_DISCARD]: MessageDiscardPayload;
-  }
-}

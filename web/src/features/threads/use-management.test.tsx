@@ -1,4 +1,4 @@
-import type { ThreadListResult, WireClient } from '@nexus/wire';
+import type { DeletedThread, ThreadListResult, WireClient } from '@nexus/wire';
 import {
   THREAD_AT_CAPACITY,
   THREAD_HISTORY_TOO_DEEP,
@@ -20,6 +20,7 @@ import {
   THREAD_ROOT_MISMATCH_TEXT,
   THREAD_WRITER_HELD_TEXT,
 } from '@/shared/connection/refusal-text';
+import { stubClient, type StubMethods } from '@/test/stub-client';
 
 /** 側欄會話管理的接線：集合以 server 回的為準、舊回應不蓋新的、列表一來蓋在上面的就作廢。 */
 
@@ -32,6 +33,9 @@ const listed = (pinned: string[], archived: string[]): ThreadListResult => ({
   archivedThreadIds: archived,
 });
 const ok = <V,>(value: V) => ({ kind: 'ok' as const, result: { ok: true as const, value } });
+
+/** `WireClient` 某一支方法回來的結果。 */
+type Outcome<K extends keyof WireClient> = Awaited<ReturnType<WireClient[K]>>;
 
 /** 一個可以從外面兌現的 promise。 */
 function deferred<V>() {
@@ -50,7 +54,7 @@ interface Props {
 }
 const NOTHING_PUSHED: ThreadDirectory['pushedSets'] = {};
 
-function setup(client: Partial<Record<keyof WireClient, unknown>>, first: Listing) {
+function setup(client: StubMethods, first: Listing) {
   const refresh = vi.fn();
   const directory = ({
     listing,
@@ -70,9 +74,9 @@ function setup(client: Partial<Record<keyof WireClient, unknown>>, first: Listin
     pushedSets,
     removals,
   });
+  const stub = stubClient(client);
   const hook = renderHook(
-    (props: Props) =>
-      useThreadManagement(client as unknown as WireClient, directory(props), useAcceptedTitles()),
+    (props: Props) => useThreadManagement(stub, directory(props), useAcceptedTitles()),
     { initialProps: { listing: first } as Props },
   );
   return { hook, refresh };
@@ -158,10 +162,10 @@ describe('動作成功', () => {
 
 describe('回得慢的舊回應不蓋新的', () => {
   it('釘選集合：先送的後回來，不蓋掉後送的結果', async () => {
-    const slow = deferred<ReturnType<typeof ok>>();
+    const slow = deferred<Outcome<'threadPin'>>();
     const client = {
       threadPin: vi
-        .fn()
+        .fn<WireClient['threadPin']>()
         .mockReturnValueOnce(slow.promise)
         .mockResolvedValueOnce(ok({ pinnedThreadIds: ['b', 'a'] })),
     };
@@ -182,10 +186,10 @@ describe('回得慢的舊回應不蓋新的', () => {
   });
 
   it('封存集合：同理', async () => {
-    const slow = deferred<ReturnType<typeof ok>>();
+    const slow = deferred<Outcome<'threadArchive'>>();
     const client = {
       threadArchive: vi
-        .fn()
+        .fn<WireClient['threadArchive']>()
         .mockReturnValueOnce(slow.promise)
         .mockResolvedValueOnce(ok({ archivedThreadIds: ['a', 'b'] })),
     };
@@ -205,9 +209,9 @@ describe('回得慢的舊回應不蓋新的', () => {
   });
 
   it('釘選與封存是兩個集合，各算各的：封存的回應不擋釘選的', async () => {
-    const slowPin = deferred<ReturnType<typeof ok>>();
+    const slowPin = deferred<Outcome<'threadPin'>>();
     const client = {
-      threadPin: vi.fn().mockReturnValueOnce(slowPin.promise),
+      threadPin: vi.fn<WireClient['threadPin']>().mockReturnValueOnce(slowPin.promise),
       threadArchive: vi.fn(async () => ok({ archivedThreadIds: ['z'] })),
     };
     const { hook } = setup(client, okListing(listed([], [])));
@@ -256,7 +260,7 @@ describe('改名', () => {
   });
 
   it('空標題在本機就擋下，不打 server', async () => {
-    const client = { threadRename: vi.fn() };
+    const client = { threadRename: vi.fn<WireClient['threadRename']>() };
     const { hook, refresh } = setup(client, okListing(listed([], [])));
     await act(async () => {
       expect(await hook.result.current!.onRename('t1', '   ')).toBe('標題不能是空的。');
@@ -267,9 +271,9 @@ describe('改名', () => {
 
   it('被拒：說出原因，不改標題也不重抓', async () => {
     const client = {
-      threadRename: vi.fn(async () => ({
-        kind: 'ok' as const,
-        result: { ok: false as const, error: { code: 'title_invalid', message: '太長了' } },
+      threadRename: vi.fn<WireClient['threadRename']>(async () => ({
+        kind: 'ok',
+        result: { ok: false, error: { code: 'title_invalid', message: '太長了' } },
       })),
     };
     const { hook, refresh } = setup(client, okListing(listed([], [])));
@@ -306,10 +310,15 @@ describe('冷會話改名經 `threadFor` 被拒', () => {
 });
 
 describe('失敗', () => {
+  type ArchiveError = Extract<
+    Extract<Outcome<'threadArchive'>, { kind: 'ok' }>['result'],
+    { ok: false }
+  >['error'];
+
   it('這條線收不了：not_supported 說還不支援，別的碼用 server 的訊息；拋錯用錯誤訊息；集合不變', async () => {
     const client = {
       threadPin: vi
-        .fn()
+        .fn<WireClient['threadPin']>()
         .mockResolvedValueOnce({ kind: 'rejected', code: 'not_supported', message: '沒接' })
         .mockResolvedValueOnce({ kind: 'rejected', code: 'internal', message: '壞了' })
         .mockRejectedValueOnce(new Error('斷線')),
@@ -323,7 +332,7 @@ describe('失敗', () => {
     expect(hook.result.current?.pinnedIds).toEqual(['a']);
   });
 
-  it.each([
+  it.each<[string, ArchiveError, readonly string[]]>([
     ['帶活動', { code: 'thread_active', activity: ['turn', 'subagent'] }, ['turn', 'subagent']],
     ['舊 server 沒帶活動', { code: 'thread_active' }, []],
   ])(
@@ -366,19 +375,22 @@ describe('失敗', () => {
 });
 
 describe('刪除與最近刪除（#2958）', () => {
-  const DELETED = {
+  const DELETED: DeletedThread = {
     threadId: 'x',
     title: '舊的',
     deletedAt: 1,
     expiresAt: Date.now() + 86_400_000,
   };
-  const deletedList = (items: readonly unknown[]) => ({ kind: 'ok' as const, result: { items } });
-  const failed = (code: string) => ({
+  const deletedList = (items: readonly DeletedThread[]) => ({
+    kind: 'ok' as const,
+    result: { items },
+  });
+  const failed = <C extends string>(code: C) => ({
     kind: 'ok' as const,
     result: { ok: false as const, error: { code } },
   });
 
-  it.each([
+  it.each<[string, WireClient['deletedThreads']]>([
     [
       '回 rejected（沒接已刪除存放區）',
       async () => ({ kind: 'rejected', code: 'not_supported', message: '沒接' }),
@@ -392,7 +404,7 @@ describe('刪除與最近刪除（#2958）', () => {
   });
 
   it('接了：掛上時讀一次已刪除清單；列表來了新的一份就跟著重讀（別的頁籤刪的、復原的才看得到）', async () => {
-    let items: unknown[] = [];
+    let items: DeletedThread[] = [];
     const deletedThreads = vi.fn(async () => deletedList(items));
     const { hook } = setup({ deletedThreads }, okListing(listed([], [])));
     await waitFor(() => expect(hook.result.current?.deletion?.deleted).toEqual([]));
@@ -416,11 +428,11 @@ describe('刪除與最近刪除（#2958）', () => {
   });
 
   it('刪除成功：重抓列表、重讀已刪除清單', async () => {
-    let items: unknown[] = [];
+    let items: DeletedThread[] = [];
     const deletedThreads = vi.fn(async () => deletedList(items));
     const threadDelete = vi.fn(async () => {
       items = [DELETED];
-      return { kind: 'ok' as const, result: { ok: true as const, value: { threadId: 'x' } } };
+      return ok({ threadId: 'x', deletedAt: DELETED.deletedAt, expiresAt: DELETED.expiresAt });
     });
     const { hook, refresh } = setup({ deletedThreads, threadDelete }, okListing(listed([], [])));
     await waitFor(() => expect(hook.result.current?.deletion?.deleted).toEqual([]));
@@ -447,7 +459,7 @@ describe('刪除與最近刪除（#2958）', () => {
   });
 
   it('復原成功：重抓列表、重讀已刪除清單', async () => {
-    let items: unknown[] = [DELETED];
+    let items: DeletedThread[] = [DELETED];
     const deletedThreads = vi.fn(async () => deletedList(items));
     const threadRestore = vi.fn(async () => {
       items = [];
@@ -463,7 +475,7 @@ describe('刪除與最近刪除（#2958）', () => {
   });
 
   it('復原失敗（已經復原過）：講原因，並重讀已刪除清單讓那一列消失', async () => {
-    let items: unknown[] = [DELETED];
+    let items: DeletedThread[] = [DELETED];
     const deletedThreads = vi.fn(async () => deletedList(items));
     const threadRestore = vi.fn(async () => {
       items = [];

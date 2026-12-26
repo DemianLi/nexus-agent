@@ -36,6 +36,7 @@ import {
 import { scriptedPatchText } from './scripted-serve.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 const shipped = await shippedPlugins();
 const withFullAccess = await shippedPluginsWithFullAccess();
@@ -228,36 +229,40 @@ describe('E：serve 兩台、CLI --resume 的 warn 與下一次寫檔的 fence',
     running = undefined;
   }
 
-  it('升級前切到全開的會話、升級後沒加回：續接收回預設組，server 日誌留一行，下一次權限選單看到預設組', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'nexus-narrow-home-'));
-    const workspace = mkdtempSync(join(tmpdir(), 'nexus-narrow-ws-'));
-    temporary.push(home, workspace);
-    await switchedToFullAccess(home, workspace);
+  it(
+    '升級前切到全開的會話、升級後沒加回：續接收回預設組，server 日誌留一行，下一次權限選單看到預設組',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const home = mkdtempSync(join(tmpdir(), 'nexus-narrow-home-'));
+      const workspace = mkdtempSync(join(tmpdir(), 'nexus-narrow-ws-'));
+      temporary.push(home, workspace);
+      await switchedToFullAccess(home, workspace);
 
-    const lines: string[] = [];
-    const after = await serve(home, workspace, [], lines);
-    const client = await serveClient(after);
-    // 要開了這條 thread 才組裝、才接日誌。
-    const outcome = await client.threadHistory('t');
-    expect(outcome.kind).toBe('ok');
-    const warns = lines.filter((line) => line.includes('[權限]'));
-    expect(warns).toHaveLength(1);
-    expect(warns[0]).toContain('thread "t"');
-    expect(warns[0]).toContain('danger-full-access');
-    expect(warns[0]).toContain('workspace-write');
-    // 等級：權限被收回是 warn（收窄一律 warn），門檻調到 warn 的共用主機看得到。
-    expect(warns[0]).toMatch(/^(?:\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} )?\[W\] serve /u);
-    // 使用者看到的是權限座回到預設組；切不回全開。
-    expect(await client.slashRun('t', '/permission')).toMatchObject({
-      kind: 'success',
-      text: expect.stringContaining('目前的權限組合：workspace-write'),
-    });
-    expect(await client.slashRun('t', '/permission danger-full-access')).toMatchObject({
-      kind: 'error',
-    });
-  });
+      const lines: string[] = [];
+      const after = await serve(home, workspace, [], lines);
+      const client = await serveClient(after);
+      // 要開了這條 thread 才組裝、才接日誌。
+      const outcome = await client.threadHistory('t');
+      expect(outcome.kind).toBe('ok');
+      const warns = lines.filter((line) => line.includes('[權限]'));
+      expect(warns).toHaveLength(1);
+      expect(warns[0]).toContain('thread "t"');
+      expect(warns[0]).toContain('danger-full-access');
+      expect(warns[0]).toContain('workspace-write');
+      // 等級：權限被收回是 warn（收窄一律 warn），門檻調到 warn 的共用主機看得到。
+      expect(warns[0]).toMatch(/^(?:\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} )?\[W\] serve /u);
+      // 使用者看到的是權限座回到預設組；切不回全開。
+      expect(await client.slashRun('t', '/permission')).toMatchObject({
+        kind: 'success',
+        text: expect.stringContaining('目前的權限組合：workspace-write'),
+      });
+      expect(await client.slashRun('t', '/permission danger-full-access')).toMatchObject({
+        kind: 'error',
+      });
+    },
+  );
 
-  it('部署方加回全開：續接仍是全開，也沒有那一行', async () => {
+  it('部署方加回全開：續接仍是全開，也沒有那一行', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
     const home = mkdtempSync(join(tmpdir(), 'nexus-narrow-home-'));
     const workspace = mkdtempSync(join(tmpdir(), 'nexus-narrow-ws-'));
     temporary.push(home, workspace);

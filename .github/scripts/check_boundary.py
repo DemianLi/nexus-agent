@@ -104,8 +104,11 @@ class Literal:
     template: bool = False
 
 
-def string_literals(text: str) -> list[Literal]:
-    """程式碼裡的字串字面值（含樣板字串的靜態片段），不含註解。"""
+def string_literals(text: str, comments: list[tuple[int, int]] | None = None) -> list[Literal]:
+    """程式碼裡的字串字面值（含樣板字串的靜態片段），不含註解。
+
+    給了 `comments` 就把跳過的註解範圍附進去；樣板字串 `${}` 裡的註解不在內。
+    """
     out: list[Literal] = []
     n = len(text)
     i = 0
@@ -178,7 +181,21 @@ def string_literals(text: str) -> list[Literal]:
             j += 1
         return j, parts, newlines
 
+    def ends_value(at: int) -> bool:
+        """`text[at]` 是後綴運算子（非空斷言的 `!`、`++`、`--`）的結尾，後面的 `/` 是除號。"""
+        if text[at] in '+-':
+            return text[at - 1 : at] == text[at]
+        if text[at] != '!':
+            return False
+        head = text[: at + 1].rstrip('!')
+        return head.endswith((')', ']', '_', '$')) or head[-1:].isalnum()
+
     regex_before = set('(,=:[!&|?{};+-*%<>~^')
+    # 這些字，以及這些陳述式頭的 `)`，後面的 `/` 是 regex；成員名（`a.in`）不算。
+    regex_words = set('return typeof case in of do else void delete throw new yield await instanceof default'.split())
+    head_words = {'if', 'while', 'for', 'with'}
+    word = ''
+    parens: list[bool] = []
     while i < n:
         c = text[i]
         if c == '\n':
@@ -186,13 +203,18 @@ def string_literals(text: str) -> list[Literal]:
             i += 1
             continue
         if c == '/' and i + 1 < n and text[i + 1] == '/':
+            start = i
             while i < n and text[i] != '\n':
                 i += 1
+            if comments is not None:
+                comments.append((start, i))
             continue
         if c == '/' and i + 1 < n and text[i + 1] == '*':
             end = text.find('*/', i + 2)
             end = n if end < 0 else end + 2
             line += text.count('\n', i, end)
+            if comments is not None:
+                comments.append((i, end))
             i = end
             continue
         if c in '\'"':
@@ -227,8 +249,20 @@ def string_literals(text: str) -> list[Literal]:
             i = j + 1
             prev = '/'
             continue
+        if c.isalpha() or c in '_$':
+            j = i + 1
+            while j < n and (text[j].isalnum() or text[j] in '_$'):
+                j += 1
+            word = '' if prev in ('.', '#') else text[i:j]
+            prev = '(' if word in regex_words else text[j - 1]
+            i = j
+            continue
         if not c.isspace():
-            prev = c
+            closes_head = c == ')' and bool(parens) and parens.pop()
+            if c == '(':
+                parens.append(word in head_words)
+            prev = '(' if closes_head else ')' if ends_value(i) else c
+            word = ''
         i += 1
     return out
 
@@ -395,7 +429,6 @@ def harness_findings(file: str, text: str) -> list[tuple[int, str, str]]:
     return found
 
 
-COMMENT = re.compile(r'/\*.*?\*/|//[^\n]*', re.S)
 STATIC_CLAUSE = re.compile(r"""(?:^|[;}\n])\s*(?:import|export)\b(?P<clause>[^;'"`=()]*?)\bfrom\s*$""")
 
 
@@ -421,11 +454,22 @@ def imported_names(clause: str) -> list[str]:
 
 
 def plugin_values(text: str) -> list[tuple[int, str, str]]:
+    """插件的值 import：（行號, specifier, 名字）。
+
+    只看緊接在字面值前的寫法。specifier 用變數的動態 import，以及 `createRequire` 出來、不叫 `require` 的函式
+    （就算直接帶插件字面值）都不擋。
+    """
     found: list[tuple[int, str, str]] = []
-    for lit in string_literals(text):
+    comments: list[tuple[int, int]] = []
+    literals = string_literals(text, comments)
+    code = list(text)
+    for start, end in comments:
+        code[start:end] = ' ' * (end - start)
+    blanked = ''.join(code)
+    for lit in literals:
         if not lit.value.startswith(PLUGIN_PREFIX):
             continue
-        before = COMMENT.sub(' ', text[max(0, lit.start - 2000) : lit.start]).rstrip()
+        before = blanked[max(0, lit.start - 2000) : lit.start].rstrip()
         if re.search(r'\btypeof\s+import\s*\($', before):
             continue
         if re.search(r'\bimport\s*\($', before):

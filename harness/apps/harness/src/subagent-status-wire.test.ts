@@ -45,9 +45,9 @@ const isStatus = (frame: Event): boolean =>
 
 /** 這顆 frame 的酬載：`bg-…:running` 之類，逗號相連。 */
 const itemsOf = (frame: Event): string =>
-  (frame.params.data as { payload: { items: { runId: string; status: string }[] } }).payload.items
-    .map((item) => `${item.runId}:${item.status}`)
-    .join(',');
+  frame.method === 'custom' && frame.params.data.name === SUBAGENT_STATUS
+    ? frame.params.data.payload.items.map((item) => `${item.runId}:${item.status}`).join(',')
+    : '';
 
 const delegate = (background: boolean): ScriptedTurn => ({
   content: '委派。',

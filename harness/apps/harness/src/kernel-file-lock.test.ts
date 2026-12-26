@@ -1,5 +1,5 @@
 /**
- * `spawnerFlock` 把 spawner 的結局分成哪幾種。helper 是假的 shell 腳本，任何平台都跑得；真的 kernel 鎖
+ * `spawnerFlock` 把 spawner 的結局分成哪幾種。helper 是假的，任何平台都跑得；真的 kernel 鎖
  * 在 `home-lock.test.ts` 與 `session-lease.test.ts`。
  */
 
@@ -8,7 +8,7 @@ import { EventEmitter } from 'node:events';
 import { chmod, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { lockFileExclusive, spawnerFlock } from './kernel-file-lock.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
@@ -39,7 +39,50 @@ function spawnFails(code: string): typeof spawn {
   }) as unknown as typeof spawn;
 }
 
+describe('放鎖與關檔都失敗', () => {
+  it('兩個錯都在 AggregateError 裡', async () => {
+    const outcome = await lockFileExclusive(lockFile(), async () => async () => {
+      throw new Error('unlock boom');
+    });
+    if (!('held' in outcome)) throw new Error('沒拿到鎖');
+    const close = vi.spyOn(outcome.held, 'close').mockRejectedValueOnce(new Error('close boom'));
+    await expect(outcome.release()).rejects.toMatchObject({
+      errors: [{ message: 'unlock boom' }, { message: 'close boom' }],
+    });
+    close.mockRestore();
+    await outcome.held.close();
+  });
+});
+
 describe('spawnerFlock', () => {
+  it.each([
+    ['回非零', 77, null],
+    ['被訊號殺掉', null, 'SIGKILL'],
+  ])('放鎖的 helper %s：release 往外拋', async (_label, status, signal) => {
+    const start = ((_binary: string, args: readonly string[]) => {
+      const child = new EventEmitter();
+      const ending = args[0] === '--funlock' ? [status, signal] : [0, null];
+      queueMicrotask(() => child.emit('close', ...ending));
+      return child;
+    }) as unknown as typeof spawn;
+    const outcome = await lockFileExclusive(lockFile(), spawnerFlock('helper', start));
+    if (!('held' in outcome)) throw new Error('沒拿到鎖');
+    await expect(outcome.release()).rejects.toMatchObject({ code: 'ERR_FLOCK_HELPER_FAILED' });
+  });
+
+  it('放鎖的 helper 起不來：release 拋那個錯，fd 照關', async () => {
+    const start = ((_binary: string, args: readonly string[]) => {
+      if (args[0] === '--funlock') return spawnFails('EAGAIN')('', []);
+      const child = new EventEmitter();
+      queueMicrotask(() => child.emit('close', 0, null));
+      return child;
+    }) as unknown as typeof spawn;
+    const outcome = await lockFileExclusive(lockFile(), spawnerFlock('helper', start));
+    if (!('held' in outcome)) throw new Error('沒拿到鎖');
+    await expect(outcome.release()).rejects.toMatchObject({ code: 'ERR_FLOCK_SPAWN' });
+    expect(outcome.held.fd).toBe(-1);
+  });
+
   it('結束碼 0：拿到，把手留著', async () => {
     const outcome = await lockFileExclusive(lockFile(), spawnerFlock(await helper('exit 0')));
     if (!('held' in outcome)) throw new Error('沒拿到鎖');

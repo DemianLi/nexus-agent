@@ -65,7 +65,7 @@ impl McpProbe {
             match link.call(
                 SERVICE,
                 "open",
-                serde_json::json!({ "name": text, "elicitation": false }),
+                serde_json::json!({ "name": text, "elicitation": true }),
             ) {
                 Ok(id) => {
                     self.in_flight.insert(
@@ -189,7 +189,7 @@ mod tests {
         let (mut link, mut host) = up("probe-ready");
         let mut probe = asked(&mut link, 7, "docs");
         let (id, payload) = expect_open(&mut host);
-        assert_eq!(payload, json!({ "name": "docs", "elicitation": false }));
+        assert_eq!(payload, json!({ "name": "docs", "elicitation": true }));
         let rest = probe.on_host(
             ready_events(id, r#"{"tools":[],"instructions":"","warning":null}"#),
             &mut link,

@@ -1,15 +1,16 @@
 //! 組合行程：一對裡 Rust 的那一個，每條對話一個：
 //! 跟監督行程握手、在橋上等葉子（[`crate::pair`]）、把 `bind` 經橋轉成 `attach`、把前台的連線原樣轉給葉子（[`forward`]），
 //! 帶 `--tree` 時另外在行程裡跑內核（[`kernel_host`]）。
-//! 監督行程帶 `--composition` 時起它（harness 的 process-model 開了 `composition` 才會帶，出貨不開）。監督行程帶 `--host` 時（見 `--host-socket`）連宿主。
+//! 監督行程帶 `--composition` 時起它（harness 的 process-model 開了 `composition` 才會帶）。監督行程帶 `--host` 時（見 `--host-socket`）連宿主。
 //!
 //! ```text
-//! nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>] [--host-socket <路徑>] [--approval-ledger]
+//! nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>] [--host-socket <路徑>] [--approval-ledger] [--mcp-approval <路徑>]
 //! ```
 //!
 //! `--socket` 是前台連的（這裡 listen），`--pair-socket` 是橋（這裡 listen、葉子連進來），`--leaf-socket` 是葉子自己 listen 的資料 socket。
 //! `--tree` 選填：給了就在這個行程裡跑內核，照那份期望樹對葉子發 `begin`、`apply`、`dispose`（[`kernel_host`]）；
 //! 沒給就沒有內核。`--host-socket` 選填：給了就連宿主（[`host_link`]），宿主不在只記一行、退避重連。`--session-log-root` 選填：給了橋上才收會話日誌的四個 method（`log_port.rs`），葉子只能寫在它底下。
+//! `--mcp-approval` 選填：每台 MCP server 的核准設定檔（[`mcp_approval`]），起動時讀一次；加上 `--session-log-root` 時 `mcp_call` 先查核准（[`mcp_check`]）。
 //! 橋上一直收核准的兩個 method（`approval_port.rs`）。`--approval-ledger`（不收值）加上 `--session-log-root` 時，
 //! 另外拿日誌裡的核准事件對判過的紀錄；監督行程只在葉子的判斷走橋時帶它。
 //!
@@ -29,7 +30,7 @@
 //!   - 葉子回之前斷線（或要送時已經不在橋上）：記一行，不送 `bound`，照活；那則 `bind` 不替下一個葉子重試。
 //! - 心跳：收到第一則 `bind` 起每 [`HEARTBEAT`] 送一次，之後不停。
 //! - `drain`：不該送到這裡（只有宣告 loop 的行程回答），記一行、不理。
-//! - `approve`：開了核准帳本才記下，回 `approved`。
+//! - `approve`：開了核准帳本或 MCP 核准檢查才記下，回 `approved`。
 //! - 葉子斷線：照活，等下一則 `leaf{pid}`。
 //! - 協定錯誤（回 3）：第一框不是同一版的 `hello`；解不開的框或訊息；第一則 `ready` 之前的 `bind`；thread 不同或不是 UTF-8 的 `bind`；
 //!   現在的葉子已經綁了、`attach` 還沒回、或已經有一則留著時又來的 `bind`。
@@ -47,6 +48,8 @@ pub mod host_link;
 pub mod kernel_host;
 pub mod leaf_exec;
 mod log_port;
+mod mcp_approval;
+mod mcp_check;
 mod mcp_port;
 mod mcp_probe;
 
@@ -81,7 +84,7 @@ pub const EXIT_PROTOCOL: i32 = 3;
 pub const EXIT_ATTACH: i32 = 4;
 
 const USAGE: &str =
-    "nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>] [--host-socket <路徑>] [--approval-ledger]";
+    "nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>] [--host-socket <路徑>] [--approval-ledger] [--mcp-approval <路徑>]";
 
 /// SIGTERM 的 handler 往這個 fd 寫一個 byte 叫醒迴圈。
 static TERM_FD: AtomicI32 = AtomicI32::new(-1);
@@ -153,6 +156,7 @@ struct Args {
     session_log_root: Option<PathBuf>,
     host_socket: Option<PathBuf>,
     approval_ledger: bool,
+    mcp: McpPort,
 }
 
 fn parse(args: Vec<OsString>) -> Result<Args, String> {
@@ -161,9 +165,17 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
     let mut session_log_root = None;
     let mut host_socket = None;
     let mut approval_ledger = false;
+    let mut approvals = mcp_approval::Approvals::default();
+    let mut checked = false;
     while let Some(arg) = args.next() {
         if arg == "--approval-ledger" {
             approval_ledger = true;
+            continue;
+        }
+        if arg == "--mcp-approval" {
+            checked = true;
+            let path = PathBuf::from(args.next().ok_or("--mcp-approval 要一個路徑")?);
+            approvals = mcp_approval::load(&path)?;
             continue;
         }
         let slot = match arg.to_str() {
@@ -180,6 +192,10 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
             .ok_or_else(|| format!("{} 要一個路徑", arg.to_string_lossy()))?;
         *slot = Some(PathBuf::from(path));
     }
+    let mut mcp = McpPort::with_approvals(approvals);
+    if checked && session_log_root.is_some() {
+        mcp.enable_check();
+    }
     Ok(Args {
         socket: socket.ok_or("少了 --socket")?,
         pair_socket: pair_socket.ok_or("少了 --pair-socket")?,
@@ -188,6 +204,7 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
         session_log_root,
         host_socket,
         approval_ledger,
+        mcp,
     })
 }
 
@@ -272,7 +289,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
         let log = args
             .session_log_root
             .clone()
-            .map(|root| LogPort::start(root, args.approval_ledger))
+            .map(|root| LogPort::start(root, args.approval_ledger, args.mcp.checks()))
             .transpose()?;
         let mut methods: Vec<&str> = approval_port::METHODS.to_vec();
         if kernel.is_some() {
@@ -316,7 +333,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
             ApprovalPort::default()
         },
         host: args.host_socket.clone().map(HostLink::new),
-        mcp: McpPort::default(),
+        mcp: args.mcp,
         probe: McpProbe::default(),
         term,
         hello: false,
@@ -458,8 +475,9 @@ impl Composition {
                 say!("收尾期間又收到 SIGTERM，不等了");
                 return;
             }
-            for event in self.pair.step(Instant::now()) {
-                kernel.on_event(&mut self.pair, &event);
+            let now = Instant::now();
+            for event in self.pair.step(now) {
+                kernel.on_event(&mut self.pair, &event, now);
             }
         }
     }
@@ -507,6 +525,7 @@ impl Composition {
                 if let Some(log) = self.log.as_mut() {
                     log.approved(&interrupt_id);
                 }
+                self.mcp.approved(&interrupt_id);
                 self.report(&ConversationReport::Approved { request });
             }
             ConversationCommand::McpProbe { request, name } => match self.host.as_mut() {
@@ -585,7 +604,7 @@ impl Composition {
         let events = self.pair.step(now);
         if let Some(kernel) = self.kernel.as_mut() {
             for event in &events {
-                kernel.on_event(&mut self.pair, event);
+                kernel.on_event(&mut self.pair, event, now);
             }
             kernel.run(&mut self.pair, now);
         }
@@ -662,6 +681,7 @@ impl Composition {
         if let Some(log) = self.log.as_mut() {
             log.pump(&mut self.pair);
             for line in log.audit_lines() {
+                self.mcp.record_audit_line(&line);
                 self.approvals.record(&line);
             }
         }
@@ -679,7 +699,57 @@ impl Composition {
 
 #[cfg(test)]
 mod tests {
-    use super::confinement_notice;
+    use super::{confinement_notice, mcp_approval, parse};
+    use std::ffi::OsString;
+
+    fn args(extra: &[&str]) -> Vec<OsString> {
+        let base = ["--socket", "a", "--pair-socket", "b", "--leaf-socket", "c"];
+        base.iter()
+            .chain(extra)
+            .map(|arg| OsString::from(*arg))
+            .collect()
+    }
+
+    #[test]
+    fn the_mcp_approval_file_is_read_whole_into_the_mcp_port_or_the_process_does_not_start() {
+        let dir = std::env::temp_dir().join(format!("nx-mcp-approval-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let with = |name: &str, content: &[u8]| {
+            let path = dir.join(name);
+            std::fs::write(&path, content).unwrap();
+            parse(args(&["--mcp-approval", path.to_str().unwrap()]))
+        };
+        // 雜湊跟 `process-launcher.test.ts` 的同一份內容一樣。
+        let name =
+            "mcp-approval-b1fd2633512ffa37b9046fb2a9b82b07308b5dd5335038315f21d1f6cda2c25b.json";
+        let text = "{\"a\":{\"default\":\"allow\",\"exempt\":[]}}\n";
+        let given = with(name, text.as_bytes()).unwrap();
+        assert_eq!(given.mcp.approvals(), &mcp_approval::parse(text).unwrap());
+        assert!(parse(args(&[])).unwrap().mcp.approvals().is_empty());
+        assert!(with(name, b"{}").is_err(), "內容改過，檔名沒變");
+        assert!(with(
+            "mcp-approval-021fb596db81e6d02bf3d2586ee3981fe519f275c0ac9ca76bbcf2ebb4097d96.json",
+            b"{"
+        )
+        .is_err());
+        assert!(with(
+            "mcp-approval-523bd773be6cf7d993ec162864e9cf1b3218442f6ed35ed83a3e449e4e787531.json",
+            b"{\"a\xff\":{}}"
+        )
+        .is_err());
+        assert!(parse(args(&[
+            "--mcp-approval",
+            dir.join("absent").to_str().unwrap()
+        ]))
+        .is_err());
+        // 檔不在：檔名對得上空設定的雜湊也不能當成空設定。
+        let gone = dir.join(
+            "mcp-approval-44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a.json",
+        );
+        assert!(parse(args(&["--mcp-approval", gone.to_str().unwrap()])).is_err());
+        assert!(parse(args(&["--mcp-approval"])).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     #[cfg(target_os = "linux")]

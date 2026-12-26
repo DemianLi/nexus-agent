@@ -24,7 +24,10 @@ import {
   encodeConversationReport,
   encodeFrontEvent,
   encodeFrontRequest,
+  decodeHostReport,
+  encodeHostCommand,
 } from './supervisor-protocol.js';
+import type { HostCommand, HostReport } from './supervisor-protocol.js';
 
 interface Vector<T> {
   readonly value: T;
@@ -45,6 +48,8 @@ const VECTORS = JSON.parse(
   conversationReports: Vector<ConversationReport>[];
   frontRequests: Vector<FrontRequest>[];
   frontEvents: Vector<FrontEvent>[];
+  hostCommands: Vector<HostCommand>[];
+  hostReports: Vector<HostReport>[];
 };
 
 interface Codec<T extends { readonly type: string }> {
@@ -104,6 +109,7 @@ const CODECS: Record<string, AnyCodec> = {
       hello: true,
       ensure: true,
       release: true,
+      ready: true,
       'admission-stopped': true,
       approve: true,
       'mcp-probe': true,
@@ -195,9 +201,17 @@ describe('supervisor-protocol', () => {
     const hello = encodeConversationReport({ type: 'hello', version: 4, runsLoop: true });
     hello[hello.length - 1] = 2;
     expect(() => decodeConversationReport(hello)).toThrow('不認得的 loop 宣告');
-    const ensure = encodeFrontRequest({ type: 'ensure', threadId: '', open: 'run' });
-    ensure[ensure.length - 1] = 2;
+    const ensure = encodeFrontRequest({
+      type: 'ensure',
+      threadId: '',
+      open: 'run',
+      sharedRoot: false,
+    });
+    ensure[ensure.length - 2] = 2;
     expect(() => decodeFrontRequest(ensure)).toThrow('不認得的打開方式');
+    ensure[ensure.length - 2] = 0;
+    ensure[ensure.length - 1] = 2;
+    expect(() => decodeFrontRequest(ensure)).toThrow('不認得的可寫根種類');
     const probed = encodeFrontEvent({ type: 'mcp-probed', request: 1, outcome: { kind: 'ready' } });
     probed[probed.length - 1] = 3;
     expect(() => decodeFrontEvent(probed)).toThrow('不認得的 MCP 試連結果');
@@ -209,5 +223,37 @@ describe('supervisor-protocol', () => {
       approved[5] = 2;
       expect(() => decodeFrontEvent(approved)).toThrow('不認得的核准回條');
     }
+  });
+});
+
+describe('supervisor-protocol 宿主控制通道', () => {
+  it.each(VECTORS.hostCommands.map((v, at) => [`hostCommands[${String(at)}]`, v] as const))(
+    '%s 照向量檔編碼',
+    (_, { value, hex }) => {
+      expect(encodeHostCommand(value).toString('hex')).toBe(hex);
+    },
+  );
+
+  it.each(VECTORS.hostReports.map((v, at) => [`hostReports[${String(at)}]`, v] as const))(
+    '%s 從向量檔解回同一則',
+    (_, { value, hex }) => {
+      expect(decodeHostReport(Buffer.from(hex, 'hex'))).toEqual(value);
+    },
+  );
+
+  it('每一種回報都有向量；截斷、多出來、不認得的種類都丟協定錯誤', () => {
+    expect(new Set(VECTORS.hostReports.map((v) => v.value.type))).toEqual(
+      new Set(['hello', 'ready', 'violation', 'unregistered', 'config-broken', 'denied']),
+    );
+    for (const { hex } of VECTORS.hostReports) {
+      const bytes = Buffer.from(hex, 'hex');
+      for (let cut = 0; cut < bytes.length; cut++) {
+        expect(() => decodeHostReport(bytes.subarray(0, cut))).toThrow(SupervisorProtocolError);
+      }
+      expect(() => decodeHostReport(Buffer.concat([bytes, Buffer.from([0])]))).toThrow(
+        SupervisorProtocolError,
+      );
+    }
+    expect(() => decodeHostReport(Buffer.from('Z'))).toThrow('不認得的種類');
   });
 });

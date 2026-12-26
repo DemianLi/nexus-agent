@@ -190,43 +190,63 @@ function distanceToSegment(seg: Segment, box: Box): number {
   return best;
 }
 
-/** 節點畫出來的外框：圓角矩形（rx／ry 夾到邊長的一半）或多邊形，量點到框線的距離。 */
-function outlineDistance(source: string, point: readonly [number, number]): number | undefined {
-  const [x, y] = point;
+type Point = readonly [number, number];
+
+/** 每個圓角弧切成幾段直線。 */
+const CORNER_STEPS = 32;
+
+/**
+ * 節點畫出來的外框，取成一圈頂點：多邊形照 `points`；圓角矩形的 rx、ry 只給一個時另一個同值，
+ * 再分別夾到寬、高的一半（照 SVG），兩者不同就是橢圓角。其他形狀回空陣列，點到它的距離是無限大。
+ */
+function outlinePoints(source: string): Point[] {
   const rect = /<rect\b([^>]*)\/>/.exec(source);
   if (rect !== null) {
-    const rx = attr(rect[1]!, 'rx');
-    const ry = attr(rect[1]!, 'ry');
+    const rxAttr = attr(rect[1]!, 'rx');
+    const ryAttr = attr(rect[1]!, 'ry');
     const left = Number(attr(rect[1]!, 'x'));
     const top = Number(attr(rect[1]!, 'y'));
     const w = Number(attr(rect[1]!, 'width'));
     const h = Number(attr(rect[1]!, 'height'));
-    const radius = Math.min(Number(rx ?? ry ?? 0), Number(ry ?? rx ?? 0), w / 2, h / 2);
-    const qx = Math.abs(x - (left + w / 2)) - (w / 2 - radius);
-    const qy = Math.abs(y - (top + h / 2)) - (h / 2 - radius);
-    return Math.abs(
-      Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - radius,
+    const rx = Math.min(Number(rxAttr ?? ryAttr ?? 0), w / 2);
+    const ry = Math.min(Number(ryAttr ?? rxAttr ?? 0), h / 2);
+    // 依序是右下、左下、左上、右上角的圓心，各走四分之一圈。
+    const centres: readonly Point[] = [
+      [left + w - rx, top + h - ry],
+      [left + rx, top + h - ry],
+      [left + rx, top + ry],
+      [left + w - rx, top + ry],
+    ];
+    return centres.flatMap(([cx, cy], corner) =>
+      Array.from({ length: CORNER_STEPS + 1 }, (_, step): Point => {
+        const angle = ((corner + step / CORNER_STEPS) * Math.PI) / 2;
+        return [cx + rx * Math.cos(angle), cy + ry * Math.sin(angle)];
+      }),
     );
   }
   const polygon = /<polygon\b([^>]*)\/>/.exec(source);
   if (polygon !== null) {
-    const pts = (attr(polygon[1]!, 'points') ?? '')
+    return (attr(polygon[1]!, 'points') ?? '')
       .split(' ')
       .map((p) => p.split(',').map(Number) as [number, number]);
-    let best = Infinity;
-    pts.forEach((p, i) => {
-      const q = pts[(i + 1) % pts.length]!;
-      const dx = q[0] - p[0];
-      const dy = q[1] - p[1];
-      const t = Math.max(
-        0,
-        Math.min(1, ((x - p[0]) * dx + (y - p[1]) * dy) / (dx * dx + dy * dy || 1)),
-      );
-      best = Math.min(best, Math.hypot(x - (p[0] + dx * t), y - (p[1] + dy * t)));
-    });
-    return best;
   }
-  return undefined;
+  return [];
+}
+
+/** 點到外框（頂點首尾相接）的距離。 */
+function outlineDistance(outline: readonly Point[], [x, y]: Point): number {
+  let best = Infinity;
+  outline.forEach((p, i) => {
+    const q = outline[(i + 1) % outline.length]!;
+    const dx = q[0] - p[0];
+    const dy = q[1] - p[1];
+    const t = Math.max(
+      0,
+      Math.min(1, ((x - p[0]) * dx + (y - p[1]) * dy) / (dx * dx + dy * dy || 1)),
+    );
+    best = Math.min(best, Math.hypot(x - (p[0] + dx * t), y - (p[1] + dy * t)));
+  });
+  return best;
 }
 
 function subpaths(d: string): (readonly [number, number])[][] {
@@ -246,10 +266,10 @@ function subpaths(d: string): (readonly [number, number])[][] {
  * `data-children` 是子節點編號，依序），路徑依序是「父節點下的短線、橫向匯流線、各子節點上方的短線」。
  */
 function checkEdgeEnds(svg: string): LayoutViolation[] {
-  const outlines = new Map<string, string>();
+  const outlines = new Map<string, Point[]>();
   for (const group of svg.matchAll(/<g\b([^>]*data-role="node"[^>]*)>(.*?)<\/g>/gs)) {
     const id = attr(group[1]!, 'data-id');
-    if (id !== undefined) outlines.set(unescapeXml(id), group[2]!);
+    if (id !== undefined) outlines.set(unescapeXml(id), outlinePoints(group[2]!));
   }
   const out: LayoutViolation[] = [];
   const need = (
@@ -260,8 +280,7 @@ function checkEdgeEnds(svg: string): LayoutViolation[] {
     if (id === undefined) return;
     const outline = outlines.get(unescapeXml(id));
     if (outline === undefined) return;
-    const distance = point === undefined ? undefined : outlineDistance(outline, point);
-    if (distance === undefined || distance > FRAME_TOLERANCE) {
+    if (point === undefined || outlineDistance(outline, point) > FRAME_TOLERANCE) {
       out.push({
         rule: 'edge-off-node',
         detail: `${what}（${point === undefined ? '無' : `${point[0]},${point[1]}`}）沒接在節點「${unescapeXml(id)}」畫出來的框線上`,

@@ -42,10 +42,12 @@ fn with_roots(store: RootCertStore) -> Result<ClientConfig, String> {
 /// 用 [`client_config`] 的設定建 HTTP 客戶端，照 `proxy` 走代理（[`crate::proxy`]）。
 /// 只認 `proxy` 這份政策，不讀環境變數：一律先 `.no_proxy()` 關掉 reqwest 自己讀的環境代理，有代理時再裝 `Proxy::custom`。
 /// 經 CONNECT 隧道的 HTTPS 一樣用這份 TLS 設定驗伺服器。
+/// 不留閒置連線：server 收掉閒置連線時，剛好送在上面的 `tools/call` 會失敗，而呼叫可能有副作用，不能重送。
 pub fn http_client(config: ClientConfig, proxy: &ProxyPolicy) -> Result<reqwest::Client, String> {
     let builder = reqwest::Client::builder()
         .tls_backend_preconfigured(config)
-        .no_proxy();
+        .no_proxy()
+        .pool_max_idle_per_host(0);
     let builder = if proxy.is_direct() {
         builder
     } else {

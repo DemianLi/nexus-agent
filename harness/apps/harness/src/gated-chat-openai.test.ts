@@ -182,10 +182,11 @@ describe('三條出請求的路都過閘', () => {
     expect(gate.active).toBe(0);
   });
 
-  it('streaming: true 的 invoke（_generate 內部走串流）：上限 1 不會自己等自己', async () => {
+  it('streaming: true 的 invoke 送出的是非串流請求：上限 1 時走得完、名額還了', async () => {
     const gate = new RequestGate({ maxConcurrent: 1, maxWaitMs: 5_000 });
     const call = model(gate, { streaming: true }).invoke(ask());
     await until(() => requestCount === 1, '請求到端點（沒有卡在重入）');
+    expect(held[0]!.stream).toBe(false);
     held[0]!.finish();
     await call;
     expect(gate.active).toBe(0);

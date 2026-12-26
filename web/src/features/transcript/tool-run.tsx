@@ -25,7 +25,8 @@ function useSameItems<T>(next: readonly T[]): readonly T[] {
  * 點開是每顆一列「已讀取 …」與夾在中間的思考，順序不變；再點一列才是那顆的參數、結果、diff。哪些收、哪些切開見
  * `features/transcript/tool-runs.ts`。
  *
- * - 收著那一列照 SG（按鈕帶 `aria-expanded`）。
+ * - 收著那一列照 SG（按鈕帶 `aria-expanded`）。計數句後面接「活動用時」（#3926），是按鈕名稱的一部分，
+ *   所以字面、報讀一致，不另給 `title`／`aria-label`；段收進來的都已完成，用時定了才畫，不會每秒變。
  *   不開 live region：段長大時列上的數字跟著變，不唸。
  * - **展開由呼叫端控制**（patch `0017`）：從觀測分頁「在對話裡定位」進來時要同步打開（`transcript.tsx` 的 `flushSync`）。
  *   SG 沒有展開動效，所以定位進來的那一次也不必另外關掉動畫。
@@ -62,7 +63,7 @@ export function ToolRun({
       }),
     [tools],
   );
-  const summary = toolRunSummary(run.tools);
+  const summary = toolRunSummary(run);
   const items = run.entries.map((entry) => (
     <MessageScrollerItem key={entry.id} messageId={entry.id} className="empty:hidden">
       {renderEntry(entry)}

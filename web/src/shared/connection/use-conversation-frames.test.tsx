@@ -1,9 +1,10 @@
-import type { Event, WireClient } from '@nexus/wire';
+import type { Event } from '@nexus/wire';
 import { act, cleanup, configure, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { useConversation } from '@/shared/connection/use-conversation';
 import { frame } from '@/test/frame';
+import { stubClient } from '@/test/stub-client';
 
 /**
  * 串流片段按幀交給 React。排程本身驗在 `frame-publisher.test.ts`；這裡驗 hook 真的把每顆事件的
@@ -18,7 +19,7 @@ const ROOT = ['model_request:1'];
 function pushedClient() {
   const queue: Event[] = [];
   let wake: (() => void) | undefined;
-  const client = {
+  const client = stubClient({
     openEvents: async () =>
       (async function* stream() {
         for (;;) {
@@ -31,7 +32,7 @@ function pushedClient() {
       result: { events: [], firstSeq: 0, throughSeq: 0, hasMore: false, legacy: false },
     }),
     slashList: async () => ({ kind: 'ok', commands: [] }),
-  } as unknown as WireClient;
+  });
   const push = async (...events: Event[]) => {
     await act(async () => {
       queue.push(...events);

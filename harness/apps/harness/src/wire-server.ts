@@ -582,6 +582,7 @@ export async function startWireServer(options: StartWireServerOptions): Promise<
   const gzip =
     options.compression === undefined ? undefined : createGzipMiddleware(options.compression);
   const onRequest = (incoming: IncomingMessage, outgoing: ServerResponse): void => {
+    outgoing.setHeader('x-content-type-options', 'nosniff');
     const next = (): void => {
       void handle(incoming, outgoing).catch((error: unknown) => {
         warn(error instanceof Error ? error : new Error(String(error)), {

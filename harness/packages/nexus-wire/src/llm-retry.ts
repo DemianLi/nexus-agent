@@ -54,14 +54,6 @@ export interface WireLlmRetry extends LlmRetryPayload {
   readonly since?: number;
 }
 
-// 名字→酬載表（#685）上屬於這個檔的格子，見 `custom-frame.ts`。
-declare module './custom-frame.js' {
-  interface CustomFramePayloads {
-    [LLM_RETRY]: LlmRetryPayload;
-    [LLM_RETRY_STARTED]: LlmRetryStartedPayload;
-  }
-}
-
 /** 一個值是不是合格的 {@link LlmRetryPayload}（執行期驗，下行的東西不全信）。 */
 export function toWireLlmRetry(
   payload: object,

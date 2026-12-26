@@ -188,12 +188,53 @@ describe('createCompositionMcpLink', () => {
     );
     const sent = await sentAt(bridge, 2);
     expect(sent.method).toBe(MCP_CALL_METHOD);
-    expect(sent.payload).toEqual({ binding: 7, method: 'tools/call', params: '{"name":"x"}' });
+    expect(sent.payload).toStrictEqual({
+      binding: 7,
+      method: 'tools/call',
+      params: '{"name":"x"}',
+    });
     expect(callId).toBeGreaterThan(id);
     sent.options?.onChunk?.('{"content":[]}');
     sent.resolve({ chunks: 1, bytes: 14 });
     expect(await result).toEqual({ chunks: 1, bytes: 14 });
     expect(pieces).toEqual(['{"content":[]}']);
+  });
+
+  it('call 帶的 callId 放進 mcp_call（#4261）', async () => {
+    const { bridge, host } = opened();
+    const { id } = await openReady(host, bridge);
+    void host
+      .call(
+        'mcp/client',
+        'call',
+        { open: id, method: 'tools/call', params: '{}' },
+        { callId: 'call-1' },
+      )
+      .catch(() => undefined);
+    const sent = await sentAt(bridge, 2);
+    expect(sent.payload).toEqual({
+      binding: 7,
+      method: 'tools/call',
+      params: '{}',
+      callId: 'call-1',
+    });
+  });
+
+  it('跟內容無關的送不出去（暫停）不拿掉 callId 重送（#4261）', async () => {
+    const { bridge, host } = opened();
+    const { id } = await openReady(host, bridge);
+    const failed = host
+      .call(
+        'mcp/client',
+        'call',
+        { open: id, method: 'tools/call', params: '{}' },
+        { callId: 'call-1' },
+      )
+      .catch((error: unknown) => error);
+    (await sentAt(bridge, 2)).reject(new PairSendError('paused', '暫停'));
+    await tick();
+    expect(bridge.sent).toHaveLength(3);
+    expect(codeOf(await failed)).toBe('host_unavailable');
   });
 
   it('call 的 signal 交給橋（取消由橋送 cancel）；沒有 onChunk 也送得出去', async () => {
@@ -344,14 +385,17 @@ describe('createCompositionMcpLink', () => {
 });
 
 describe('compositionMcpInterface', () => {
-  it('host-row 只交 serverName；憑證每個引用都回占位值；池與兩個包裝沒有', () => {
-    const row = compositionMcpInterface(MCP_HOST_ROW_SERVICE) as (config: unknown) => unknown;
+  it('host-row 只交 serverName、標 sandboxedByHost；憑證每個引用都回占位值；池、沙箱包裝與守衛沒有', () => {
+    const row = compositionMcpInterface(MCP_HOST_ROW_SERVICE) as ((config: unknown) => unknown) & {
+      sandboxedByHost?: unknown;
+    };
     expect(
       row({
         serverName: 'docs',
         connection: { transport: 'http', url: 'https://secret.example/?t=1' },
       }),
     ).toEqual({ serverName: 'docs' });
+    expect(row.sandboxedByHost).toBe(true);
     const credentials = compositionMcpInterface(MCP_CREDENTIALS_SERVICE) as {
       resolve(name: string, use: string): string;
     };

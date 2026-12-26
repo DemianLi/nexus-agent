@@ -93,7 +93,7 @@ export const DERIVED_CALIBER: Readonly<Record<string, string>> = {
   cacheHitRate:
     '快取讀 ÷（未快取＋快取讀＋快取寫），這一段加起來算，不是各次呼叫比例的平均；有一個快取桶沒記就寫「沒記」，不寫 0%。',
   subagentTokens:
-    '主對話加上每個列得出來的子代理的 token 加總；有子代理還沒有數字、更早派出的子代理沒有逐個列出、有呼叫沒報用量、或快取桶沒記時是下限。',
+    '主對話加上每個列得出來的子代理的 token 加總；有子代理還沒有數字、更早派出的子代理沒有逐個列出、或有呼叫沒報用量時是下限；伺服器版本較舊時，快取沒記也會標下限。',
   foregroundSubagentTime:
     '前景子代理跑的時間已經在派它的那顆工具的耗時裡，不要和主對話的時間相加。',
 };
@@ -147,11 +147,16 @@ export function spanRows(span: TokenMeterSpan, turn?: TokenMeterTurn): readonly 
   // （舊 server）就退回 `inputTokens`（完整 prompt，含快取），跟以前一樣。
   const buckets = usageBuckets(span);
   const hitRate = cacheHitRate(buckets);
-  // 「準數」的輪每次呼叫都沒報某一桶時，那一份還留在未快取那一桶（`validateUsage` 只減報了的），合計沒有少算。
+  // 沒有 `totalTokens` 的 server：「準數」的輪每次呼叫都沒報某一桶時，那一份還留在未快取那一桶（`validateUsage` 只減報了的），合計沒有少算。
   // 有報有沒報的輪，報過的那份已減掉、桶又不上 wire，合計會少，但 wire 上跟前者分不出來。
-  const totalLower =
+  const bucketSumLower =
     lower ||
     (proof !== 'exact' && (buckets.cacheRead === undefined || buckets.cacheWrite === undefined));
+  // 完整合計不缺任何報過的桶，下限只看有沒有沒報的呼叫；還沒收尾的輪 `lower` 是 false，所以另看 `unknownSteps`。
+  const totalRow: FieldRow =
+    span.totalTokens === undefined
+      ? ['tokensTotalBuckets', '合計', tokenValue(buckets.total, bucketSumLower)]
+      : ['totalTokens', '合計', tokenValue(span.totalTokens, lower || span.unknownSteps > 0)];
   const rows: FieldRow[] = buckets.cacheInInput
     ? [
         ['inputTokens', '輸入', tokenValue(buckets.input, lower)],
@@ -163,7 +168,7 @@ export function spanRows(span: TokenMeterSpan, turn?: TokenMeterTurn): readonly 
         ['cacheReadTokens', '快取讀', cacheValue(buckets.cacheRead, lower)],
         ['cacheWriteTokens', '快取寫', cacheValue(buckets.cacheWrite, lower)],
         ['outputTokens', '輸出', tokenValue(buckets.output, lower)],
-        ['tokensTotalBuckets', '合計', tokenValue(buckets.total, totalLower)],
+        totalRow,
       ];
   if (proof !== undefined) rows.unshift(['tokensProven', 'token 數字', TOKEN_PROOF_TEXT[proof]]);
   if (hitRate !== undefined) rows.push(['cacheHitRate', '快取命中率', cacheHitRateText(hitRate)]);
@@ -388,25 +393,29 @@ export function costSubagents(
 
 /**
  * 含子代理的 token：主對話加上每個有數字的子代理。**只加 token，不加時間。**
- * `complete` 為 false（有子代理還沒有數字、有呼叫沒報用量、或有更早的子代理沒逐個列出）時是下限。
+ * `complete` 為 false（有子代理還沒有數字、有呼叫沒報用量、有更早的子代理沒逐個列出、或沒送完整合計又有快取桶沒記）時是下限。
  */
 export function tokensWithSubagents(
   root: TokenMeterView,
   subagents: readonly CostSubagent[],
 ): { readonly total: number; readonly complete: boolean } {
-  // 每一份各自用四桶加起來（不讀 `inputTokens`，見 `spanRows`）；有快取桶沒記的，加起來就不含那一項，所以是下限。
+  // 有完整合計就用它；沒有就四桶加起來（不讀 `inputTokens`，見 `spanRows`），有桶沒記的不含那一項，所以是下限。
+  const totalOf = (span: TokenMeterSpan): number => span.totalTokens ?? usageBuckets(span).total;
   const countable = (span: TokenMeterSpan): boolean => {
+    if (span.unknownSteps > 0) return false;
+    // 子代理一開輪投影就到了：一次呼叫都還沒結束時是全 0，算還沒有數字。
+    if (span.totalTokens !== undefined) return span.steps > 0;
     const buckets = usageBuckets(span);
-    return span.unknownSteps === 0 && (buckets.cacheInInput || cacheKnown(buckets));
+    return buckets.cacheInInput || cacheKnown(buckets);
   };
-  let total = usageBuckets(root.session).total;
+  let total = totalOf(root.session);
   let complete = countable(root.session) && root.linksOmitted === 0;
   for (const subagent of subagents) {
     if (subagent.view === undefined) {
       complete = false;
       continue;
     }
-    total += usageBuckets(subagent.view.session).total;
+    total += totalOf(subagent.view.session);
     if (!countable(subagent.view.session)) complete = false;
   }
   return { total, complete };

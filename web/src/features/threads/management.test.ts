@@ -45,6 +45,7 @@ describe('explainThreadFailure', () => {
     expect(explainThreadFailure({ code: 'thread_active' })).toContain('還在跑');
     expect(explainThreadFailure({ code: 'title_invalid', message: '太長了' })).toBe('太長了');
     expect(explainThreadFailure({ code: 'title_invalid' })).toBe('這個標題不合法。');
+    // @ts-expect-error -- 表外的碼型別不收；版本對不上的 server 送來時執行期仍講通用那句
     expect(explainThreadFailure({ code: '別的碼' })).toBe('這個動作沒成功。');
   });
 });
@@ -103,7 +104,7 @@ describe('刪除與復原的失敗（#2958）', () => {
     ['thread_not_deleted', '這條會話不在最近刪除裡（可能已經復原了）。'],
     ['restore_expired', '已經過了寬限期，不能復原。'],
     ['restore_conflict', '原處已經有同一條會話，沒有復原。'],
-  ])('%s', (code, text) => {
+  ] as const)('%s', (code, text) => {
     expect(explainThreadFailure({ code })).toBe(text);
   });
 });

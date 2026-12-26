@@ -899,6 +899,8 @@ export interface SessionRegistrationPoint {
    * @throws 任一位排空者的失敗（同 {@link SessionRegistry.flush}，不接）。
    */
   flush(log: SessionLog): Promise<void>;
+  /** 把一行伺服器日誌交給擁有這一份的那張註冊表（{@link SessionRegistry.warn}）。 */
+  warn(log: SessionLog, message: string): void;
   /**
    * **登記「這次呼叫可能派出子代理」**：登記期間，綁上來的
    * 註冊表若開出 `runId` 正是這一格的子會話日誌，就在 `link.parent` 記一顆 `subagent/catalog`（見 {@link ./subagent-catalog.ts}）。
@@ -1298,8 +1300,8 @@ export function pickSessionForCall(
  * `bind` 的訂閱者在子日誌出生那一刻登記，{@link pickSessionForCall} 在 `open` 回來之後寫。
  *
  * **不在訂閱者裡寫**：這一句進模型歷史，寫不進去要拋。而訂閱者跑在
- * `SessionRegistry.open` 的通知迴圈裡，拋錯會跳過排在後面的訂閱者——持久化接在 `bind` 之後（serve 的 `wire-handler.ts`、CLI 同序），
- * 跳過它，這份子日誌之後寫的每一顆都靜靜不落盤，而同一個位址再 `open` 也不會重新通知。挪到 `open` 回來之後，同 dsh：子代理的第一句
+ * `SessionRegistry.open` 的通知迴圈裡，拋錯會撤掉整份子日誌、跳過排在後面的訂閱者（持久化接在 `bind` 之後：serve 的
+ * `wire-handler.ts`、CLI 同序），這一句寫不進去不該讓子日誌建不起來。挪到 `open` 回來之後，同 dsh：子代理的第一句
  * 由它自己的迴圈在第一步寫（`packages/core/agent-loop/src/agent.ts:426-436`，`687f282e`），排在所有 `session/created` 監聽者之後；
  * 寫不進去是子代理那一步失敗，經 `task` 回到父代理成一次失敗的委派。
  *
@@ -1323,7 +1325,7 @@ const pendingSpawnInputs = new WeakMap<SessionLog, LoggedMessage>();
  *
  * **偏離 dsh，理由 1（基座表達不出來）——失敗浮出的位置。** dsh 寫不進去就在派出那一刻 `dispose(activation)` 再重拋
  * （`manager.ts:1405-1413`），派出的工具呼叫失敗。我們的子日誌是惰性出生的（`SessionRegistry` 偏離第 1 條），deepagents 的 `task`
- * 在派出前沒有掛點；在出生通知的訂閱者裡拋，又會跳過排在後面的訂閱者（持久化在內，理由同 {@link pendingSpawnInputs}）。所以從
+ * 在派出前沒有掛點；在出生通知的訂閱者裡拋，又會撤掉整份子日誌（理由同 {@link pendingSpawnInputs}）。所以從
  * 子代理第一次查找拋出去，經 `task` 回到父代理成一次失敗的委派（工具錯誤，`packages/core/tools/src/index.ts:1594-1595`）。
  * **回頭點**：底座換成 Cordis、子日誌改成在派出那一刻出生之後，改回在派出點寫，寫不進去撤掉 activation。
  *
@@ -1722,6 +1724,12 @@ export function createRegistry(options: CreateRegistryOptions = {}): InternalPlu
     async flush(log) {
       await Promise.all([...boundSessions].map((sessions) => sessions.flush(log)));
     },
+    warn(log, message) {
+      // 只交給擁有這一份的那張：綁了第二張時不重複記。
+      for (const sessions of boundSessions) {
+        if (sessions.list().some((entry) => entry.log === log)) sessions.warn(message);
+      }
+    },
     expectSpawn(runId, link) {
       expectedSpawns.set(runId, link);
       return () => {
@@ -1731,7 +1739,7 @@ export function createRegistry(options: CreateRegistryOptions = {}): InternalPlu
     },
     bind(sessions) {
       boundSessions.add(sessions);
-      // 子日誌出生的那一刻寫目錄。`observe` 先掃一遍已經在的：root 與這次綁上來之前就開的，都不在登記表上。
+      // 子日誌出生的那一刻寫目錄。`observe` 先掃一遍已經在的：root 與這次綁上來之前就開的，都不在登記表上（一張註冊表只綁一次時成立）。
       const unobserve = sessions.observe(({ address, log }) => {
         if (address.kind !== 'subagent') return;
         const link = expectedSpawns.get(address.runId);
@@ -1739,7 +1747,8 @@ export function createRegistry(options: CreateRegistryOptions = {}): InternalPlu
         if (link === undefined || !sessions.list().some((entry) => entry.log === link.parent)) {
           return;
         }
-        expectedSpawns.delete(address.runId);
+        // **這一格不在這裡用掉**：排在後面的訂閱者拋錯時 `open` 撤掉這份子日誌，重建的那一份要從同一格再拿一次。
+        // 退掉它的是 `expectSpawn` 回的那支函式。
         // 前景子代理的輸入：基座的 `task` 把 `description` 原樣當子圖的第一則 `HumanMessage`，日誌上卻沒有任何一顆事件
         // 記它，從日誌推這個子代理的歷史就缺了開頭那一句。**這裡只登記，不寫**：寫在 `open` 回來之後
         // （{@link pickSessionForCall}），理由見 {@link pendingSpawnInputs}。

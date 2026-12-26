@@ -59,7 +59,7 @@ export function ContextMeter({
         {view.breakdown !== undefined && (
           <div className="text-tip" data-testid="context-meter-breakdown">
             <p className="text-muted-foreground">組成</p>
-            <ul>
+            <ul role="list">
               {view.breakdown.map((row) => (
                 <li
                   key={row.part}
@@ -84,7 +84,7 @@ export function ContextMeter({
         )}
         <div className="text-tip">
           <p className="text-muted-foreground">距離自動摘要</p>
-          <ul>
+          <ul role="list">
             {view.rows.map((row, index) => (
               <li
                 key={index}

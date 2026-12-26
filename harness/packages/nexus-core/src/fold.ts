@@ -421,6 +421,11 @@ export interface FoldOptions {
    * 說明講的是 backend 的行為，所以由組裝點說（它知道 default 是什麼）；fold 只看到折過的 composite，看不出來。見 {@link ./search-descriptions.ts}。
    */
   workspaceSearch?: boolean;
+  /**
+   * `/large_tool_results/` 那一格是不是記憶體（組裝點沒有工具結果暫存），是的話 `grep` 在它底下是字面比對，工具描述要點名。
+   * 只跟 {@link FoldOptions.workspaceSearch} 一起有作用。省略即 `false`。
+   */
+  toolResultsSearchedLiterally?: boolean;
 
   /**
    * 每一次模型呼叫的 token 帳目要不要記進會話日誌。省略即開著，`false` 是明著關掉。
@@ -681,7 +686,19 @@ export function foldRegistry(
     workspaceRoot: typeof workspaceRootService === 'string' ? workspaceRootService : undefined,
     sharedWorkspacePrefix,
   });
-  const observationPolicy = foldObservationPolicy(registry, options, backend);
+  // 不在工作區的全部路由前綴。把手上那份比保留清單多出沒啟用的（沒有暫存時的 `/large_tool_results`）；沒有填得進值的把手
+  // （組裝點沒提供 `fs`，或給的不是 `createFsService` 建的）就照保留前綴與 mount。
+  const offWorkspacePrefixes = (): readonly string[] =>
+    settledFs?.offWorkspacePrefixes() ?? [
+      ...(options.reservedBackendPrefixes ?? []),
+      ...mountPrefixes,
+    ];
+  const observationPolicy = foldObservationPolicy(
+    registry,
+    options,
+    backend,
+    offWorkspacePrefixes(),
+  );
   // 檔案工具的失敗標成錯誤：只在有 backend 時掛——包的是交給基座的那一份，策略手上
   // 那一個是同一個實例，見 {@link ./fs-tool-errors.ts}。無狀態，一位走遍 root 與每個 subagent；子代理的檔案工具由基座用
   // root 那一份 `backend` 建，所以記錄的那一層在它們身上一樣在。
@@ -708,7 +725,7 @@ export function foldRegistry(
     settledFs?.skillSources() ??
     threadSkillSources(registry.skills.sources(), {
       sharedWorkspacePrefix: () => sharedWorkspacePrefix,
-      offWorkspacePrefixes: () => [...(options.reservedBackendPrefixes ?? []), ...mountPrefixes],
+      offWorkspacePrefixes,
     });
 
   // 共用區讀出來的內容加前綴：只在這條 thread 有共用區、也有 backend 時掛；上面那份技能來源底下不標。見 {@link ./shared-read-mark.ts}。
@@ -1050,6 +1067,7 @@ export function foldRegistry(
     {
       readContinuation: readContinuation !== undefined,
       searchDescriptions: searchDescriptions !== undefined,
+      literalToolResults: options.toolResultsSearchedLiterally === true,
     },
     options.fileTools,
   );
@@ -1310,12 +1328,15 @@ function foldApprovalChannel(options: FoldOptions): ApprovalChannel {
   if (options.awaitsAnswer === true && options.loop !== 'native' && !hasCheckpointer) {
     throw new Error('awaitsAnswer 給了 true，但 langgraph 沒有 checkpointer 就接不回中斷');
   }
-  return deriveApprovalChannel({
+  const channel = deriveApprovalChannel({
     ...(options.approvals?.enabled !== undefined && {
       approvalsEnabled: options.approvals.enabled,
     }),
     awaitsAnswer: options.awaitsAnswer ?? hasCheckpointer,
   });
+  return channel.kind === 'no-channel' && options.loop === 'native'
+    ? { kind: 'no-channel', reason: 'unanswerable-call' }
+    : channel;
 }
 
 /**
@@ -1791,12 +1812,14 @@ function summarizationDisposition(
  * @param registry - 已經跑完 `loadPlugins()` 的 registry，這裡只問它
  *   {@link ./registry.ts | DisabledEntryView}。
  * @param backend - {@link foldBackend} 折出來的那個。
+ * @param offWorkspacePrefixes - 不在工作區的全部路由前綴，見 `observationKey`。
  * @returns 每呼叫一次就給一位新的策略監聽者，或 `undefined`。
  */
 function foldObservationPolicy(
   registry: PluginRegistry,
   options: FoldOptions,
   backend: AnyBackendProtocol | undefined,
+  offWorkspacePrefixes: readonly string[],
 ): (() => CoreToolListener<'tools/execute'>) | undefined {
   if (options.observationPolicy === false) return undefined;
   // **這一格要問在拋之前。** `disabled: true` 是第二條正當的「不要」，而不要的組裝不必
@@ -1813,7 +1836,7 @@ function foldObservationPolicy(
         '`observationPolicy: false`，或在部署設定裡把 `@nexus/plugin-observation-policy` ' +
         '那一列標成 `disabled: true`（三者都等於接受盲改）。',
     );
-  return () => createObservationListener(backend);
+  return () => createObservationListener(backend, offWorkspacePrefixes);
 }
 
 /**

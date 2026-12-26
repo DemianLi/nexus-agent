@@ -42,6 +42,12 @@ export function resolveHarnessHome(env: Readonly<Record<string, string | undefin
 /** 會話日誌的預設根在 home 底下的名字。 */
 export const HARNESS_SESSIONS_DIR_NAME = 'sessions';
 
+/** 附件根在 home 底下的名字。 */
+export const HARNESS_ATTACHMENTS_DIR_NAME = 'attachments';
+
+/** 快取（送模型的縮圖）在 home 底下的名字。 */
+export const HARNESS_CACHE_DIR_NAME = 'cache';
+
 /**
  * 會話日誌的預設根。
  *

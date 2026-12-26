@@ -177,7 +177,7 @@ describe('createAgentConnection 換 socket（#2370）', () => {
   }
 
   const sse = (seq: number) =>
-    `data: ${JSON.stringify({ type: 'event', seq, event_id: `t1:${String(seq)}`, method: 'custom', params: { namespace: [], timestamp: 0, data: {} } })}\n\n`;
+    `data: ${JSON.stringify({ type: 'event', seq, event_id: `t1:${String(seq)}`, method: 'custom', params: { namespace: [], timestamp: 0, data: { name: 'title', payload: { title: 't' } } } })}\n\n`;
 
   it('換了人（closeOpen: true）：舊的 socket 當場關掉，下一條下行開新的一條', async () => {
     vi.stubGlobal('WebSocket', FakeSocket);

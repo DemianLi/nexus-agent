@@ -138,7 +138,7 @@ function RowBody({ row, names }: { row: TraceRow; names: ReadonlyMap<string, str
           }}
         >
           <div className="text-body">
-            <MarkdownText text={row.entry.text} streaming={row.entry.streaming} />
+            <MarkdownText text={row.entry.text} headingBase={2} streaming={row.entry.streaming} />
           </div>
         </ExpandableLine>
       );
@@ -236,7 +236,7 @@ export const TraceRowView = memo(
     onLocate: (row: TraceRow) => void;
   }) {
     return (
-      <li data-testid="trace-row" data-kind={row.kind}>
+      <li data-testid="trace-row" data-kind={row.kind} data-row-key={row.key}>
         <div className="flex items-start gap-1">
           <div className="min-w-0 flex-1">
             <RowBody row={row} names={names} />

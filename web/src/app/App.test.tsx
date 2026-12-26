@@ -63,6 +63,7 @@ import {
   UNWIRED_QUEUE,
   UNWIRED_SESSION_REFERENCES,
   UNWIRED_SUBAGENT,
+  UNWIRED_THREAD_EVENTS,
   UNWIRED_THREAD_LIST,
   UNWIRED_THREAD_SEARCH,
   WITHDRAWN_TEXT,
@@ -192,7 +193,7 @@ describe('對話介面', () => {
       runStart: async (threadId, text) => {
         fake.sent.push(text);
         accepted = () => void fake.downlink.accept(threadId, text);
-        return { type: 'success', id: 1, result: { run_id: 'held' } };
+        return { type: 'success', id: 1, result: { ok: true, value: { run_id: 'held' } } };
       },
     };
     render(<App client={client} />);
@@ -225,7 +226,7 @@ describe('對話介面', () => {
         return {
           type: 'success',
           id: 1,
-          result: { run_id: fake.downlink.accept(threadId, text, false) },
+          result: { ok: true, value: { run_id: fake.downlink.accept(threadId, text, false) } },
         };
       },
     };
@@ -278,7 +279,7 @@ describe('對話介面', () => {
             options?.mode === 'steer'
               ? fake.downlink.acceptSteer(threadId, text)
               : fake.downlink.accept(threadId, text, false);
-          return { type: 'success', id: 1, result: { run_id } };
+          return { type: 'success', id: 1, result: { ok: true, value: { run_id } } };
         },
       };
       return {
@@ -603,12 +604,25 @@ describe('對話介面', () => {
       ...UNWIRED_THREAD_SEARCH,
       ...UNWIRED_SESSION_REFERENCES,
       ...UNWIRED_SUBAGENT,
+      ...UNWIRED_THREAD_EVENTS,
       openEvents: async () => {
         throw new Error('下行開不起來：502');
       },
-      runStart: async () => ({ type: 'success', id: 1, result: {} }),
-      inputRespond: async () => ({ type: 'success', id: 1, result: {} }),
-      runCancel: async () => ({ type: 'success', id: 1, result: { accepted: true } }),
+      runStart: async () => ({
+        type: 'success',
+        id: 1,
+        result: { ok: true, value: { run_id: 'run-1' } },
+      }),
+      inputRespond: async () => ({
+        type: 'success',
+        id: 1,
+        result: { ok: true, value: { accepted: true } },
+      }),
+      runCancel: async () => ({
+        type: 'success',
+        id: 1,
+        result: { ok: true, value: { accepted: true } },
+      }),
       slashList: async () => ({ kind: 'ok', commands: [] }),
       slashRun: async () => ({ kind: 'unknown' }),
       ...UNWIRED_FEEDBACK,
@@ -1767,7 +1781,7 @@ describe('目標列（#945）', () => {
       kind: 'ok',
       result: {
         ok: false,
-        error: { code: 'goal-stale', current: { id: 'g1', revision: 5, phase: 'active' } },
+        error: { code: 'goal_stale', current: { id: 'g1', revision: 5, phase: 'active' } },
       },
     };
     const { downlink, opened, paused } = await mountedWithPause(() => reply);
@@ -1903,7 +1917,7 @@ describe('上行被拒絕的時候', () => {
   it.each([
     [
       '回錯誤封包（200 ＋ error）',
-      async (): Promise<UplinkResult> => ({
+      async (): Promise<UplinkResult<'run.start'>> => ({
         type: 'error',
         id: 1,
         error: 'invalid_argument',
@@ -1913,7 +1927,7 @@ describe('上行被拒絕的時候', () => {
     ],
     [
       '這一趟就斷了',
-      async (): Promise<UplinkResult> => {
+      async (): Promise<UplinkResult<'run.start'>> => {
         throw new Error('fetch failed');
       },
       'fetch failed',
@@ -1937,9 +1951,9 @@ describe('上行被拒絕的時候', () => {
   it('草稿放回去時不蓋掉已經開始打的下一句', async () => {
     setSeq(0);
     const fake = fakeClient([frame('lifecycle', [], { event: 'completed', graph_name: 'root' })]);
-    let reject: (result: UplinkResult) => void = () => undefined;
+    let reject: (result: UplinkResult<'run.start'>) => void = () => undefined;
     const runStart = () =>
-      new Promise<UplinkResult>((resolve) => {
+      new Promise<UplinkResult<'run.start'>>((resolve) => {
         reject = resolve;
       });
     render(<App client={{ ...fake.client, runStart }} />);
@@ -1963,7 +1977,7 @@ describe('上行被拒絕的時候', () => {
     async (_case, error) => {
       setSeq(0);
       const fake = fakeClient([frame('lifecycle', [], { event: 'completed', graph_name: 'root' })]);
-      const runStart = async (): Promise<UplinkResult> => {
+      const runStart = async (): Promise<UplinkResult<'run.start'>> => {
         throw error;
       };
       render(<App client={{ ...fake.client, runStart }} />);
@@ -1983,7 +1997,7 @@ describe('上行被拒絕的時候', () => {
   it.each([
     [
       '伺服器回錯誤',
-      async (): Promise<UplinkResult> => ({
+      async (): Promise<UplinkResult<'run.start'>> => ({
         type: 'error',
         id: 1,
         error: 'invalid_argument',
@@ -1993,14 +2007,14 @@ describe('上行被拒絕的時候', () => {
     ],
     [
       '載體層擋下（狀態碼不是 2xx）',
-      async (): Promise<UplinkResult> => {
+      async (): Promise<UplinkResult<'run.start'>> => {
         throw new UplinkTransportError(403, '擋了（#1335 toast）');
       },
       '上行被載體層擋下：403 擋了（#1335 toast）',
     ],
     [
       '伺服器暫時不收 503',
-      async (): Promise<UplinkResult> => {
+      async (): Promise<UplinkResult<'run.start'>> => {
         throw new UplinkTransportError(503, '忙（#1335 toast）');
       },
       '上行被載體層擋下：503 忙（#1335 toast）',
@@ -2074,7 +2088,7 @@ describe('上行被拒絕的時候', () => {
     async (_label, code, text, message, forbidden) => {
       setSeq(0);
       const fake = fakeClient([frame('lifecycle', [], { event: 'completed', graph_name: 'root' })]);
-      const runStart = async (): Promise<UplinkResult> => ({
+      const runStart = async (): Promise<UplinkResult<'run.start'>> => ({
         type: 'error',
         id: 1,
         error: code,
@@ -2203,12 +2217,13 @@ describe('重送同一句話（請求編號，#1335）', () => {
     setSeq(0);
     const fake = fakeClient([frame('lifecycle', [], { event: 'completed', graph_name: 'root' })]);
     let fail: (error: Error) => void = () => undefined;
-    const runStart = vi.fn((...args: Parameters<WireClient['runStart']>): Promise<UplinkResult> =>
-      runStart.mock.calls.length === 1
-        ? new Promise((_resolve, reject) => {
-            fail = reject;
-          })
-        : fake.client.runStart(...args),
+    const runStart = vi.fn(
+      (...args: Parameters<WireClient['runStart']>): Promise<UplinkResult<'run.start'>> =>
+        runStart.mock.calls.length === 1
+          ? new Promise((_resolve, reject) => {
+              fail = reject;
+            })
+          : fake.client.runStart(...args),
     );
     render(<App client={{ ...fake.client, runStart }} />);
     await screen.findByPlaceholderText('說點什麼…');

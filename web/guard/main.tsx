@@ -92,6 +92,8 @@
  *   主區放頂列的用量鈕。量用量鈕的圓角、字與焦點外框，分頁裡的總計與子代理列的字。
  * - `?overlay=right-empty` 畫打開、但一個分頁都沒有的右側欄（產品的 `RightSidebarPanel`，#1696）：收起鈕與兩顆「打開某面板」的鈕，
  *   量圓角、字與焦點外框。
+ * - `?overlay=question-scroll`、`question-scroll-origin` 畫經過換手層的提問面板，選項多到面板要自己捲（後者多 MCP 反問的
+ *   來源區塊與拒絕／取消那一列，#3942）：量鍵盤走到的控制項沒有被釘住的操作列蓋住。
  * - `?overlay=thread-statuses` 畫產品的左側欄（`AppSidebar`，#1696 S1-C）：目前這條在跑，另外五種狀態與一條沒有狀態的各一列，
  *   有幾條是長標題，每列都有「⋯」。手機寬度時抽屜自己打開。量標題與時間、色條、焦點外框、報讀名稱（狀態字是 sr-only），以及窄側欄裡標題沒被擠掉。
  * - `?overlay=attachments` 畫輸入框底下的草稿附件兩排（放得下、放不下）與已送出的附件，量按鈕聚焦時外殼不出 ring、
@@ -151,6 +153,7 @@ import { ReasoningRow } from '@/shared/blocks/reasoning-row';
 import { SessionReferenceContext } from '@/features/transcript/session-reference';
 import { StatusLine } from '@/features/status/line';
 import { RetryNotice } from '@/features/transcript/retry-notice';
+import { SkipLink } from '@/shared/blocks/skip-link';
 import { Surface } from '@/shared/blocks/surface';
 import { TodoPanel } from '@/features/tool/todo-panel';
 import { Transcript } from '@/features/transcript/transcript';
@@ -655,7 +658,9 @@ function handoffSubagents(state: 'running' | 'idle'): SubagentControl {
     renderEntry: (entry) => ('text' in entry ? <p>{entry.text}</p> : null),
     history: async () => ({ ok: true, conversation: { entries: HANDOFF_HISTORY, hasMore: false } }),
     stateOf: () => state,
-    echoesOf: () => ['先看部署那段'],
+    pendingOf: () => ({ total: 0, messageIds: [] }),
+    echoesOf: () => [{ id: 'm1', text: '先看部署那段', settled: false }],
+    runningToolsOf: () => [],
     send: async () => ({ ok: true }),
     interrupt: async () => undefined,
   };
@@ -1502,6 +1507,25 @@ function ShellPage() {
   );
 }
 
+/**
+ * 跳過連結：頁面的第一個 Tab 停點，平常看不見；按 Tab 浮在左上角，Enter 把焦點交給目標（`data-guard-skip-target`）。
+ * 前面那顆按鈕代表被跳過的側欄。
+ */
+function SkipLinkPage() {
+  return (
+    <div style={{ padding: 40, display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <SkipLink targetId="guard-skip-target">跳到對話</SkipLink>
+      <Button variant="outline" style={{ alignSelf: 'flex-start' }}>
+        側欄裡的鈕
+      </Button>
+      <div id="guard-skip-target" data-guard-skip-target="">
+        <p>對話區：按 Tab 看跳過連結，再按 Enter 焦點落在這裡。</p>
+        <Button variant="outline">對話區裡的鈕</Button>
+      </div>
+    </div>
+  );
+}
+
 /** 展開收合的元件：思考過程、摘要列、工具卡（Root 用 `render` 接 `Surface`）、待辦、提問面板（內容保持掛載）。都是關著畫出來的。 */
 function CollapsiblesPage() {
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -1610,7 +1634,9 @@ const GUARD_SUBAGENTS: SubagentControl = {
   renderEntry: () => null,
   history: async () => ({ ok: false, message: '' }),
   stateOf: () => 'running',
+  pendingOf: () => ({ total: 0, messageIds: [] }),
   echoesOf: () => [],
+  runningToolsOf: () => [],
   send: async () => ({ ok: true }),
   interrupt: async () => undefined,
 };
@@ -1625,6 +1651,36 @@ function ScrolledRun({ children }: { children: ReactNode }) {
         </MessageScrollerViewport>
       </MessageScroller>
     </MessageScrollerProvider>
+  );
+}
+
+const WIDTH_QUEUE: readonly WireQueuedInput[] = [
+  {
+    id: 'w-a',
+    text: '順便把回滾那段也整理一下',
+    source: { kind: 'user' },
+    mention: { kind: 'subagent', name: 'researcher' },
+  },
+];
+
+function ContainerWidthPage() {
+  return (
+    <div data-guard-width="" style={{ padding: 16 }}>
+      <ToolCard
+        entry={CARD({
+          id: 'w-tool',
+          attribution: { kind: 'subagent', name: 'writer', callId: 'c0' },
+        })}
+        defaultOpen
+      />
+      <QueueDock
+        items={WIDTH_QUEUE}
+        status="running"
+        connected
+        onUpdate={async () => undefined}
+        onFocusFallback={() => {}}
+      />
+    </div>
   );
 }
 
@@ -1814,7 +1870,7 @@ function StageSurfacesPage() {
         <ToolCard key={entry.id} entry={entry} defaultOpen />
       ))}
       <DeliverablesCard files={STAGE_DELIVERABLES} />
-      <MarkdownText text={STAGE_MARKDOWN} />
+      <MarkdownText headingBase={1} text={STAGE_MARKDOWN} />
       {/* 跟產品一樣經過換手層：面板畫在它的卡片裡，釘在底部那一列要對上的是這一疊。 */}
       <PendingSwap
         pendings={[STAGE_ELICITATION]}
@@ -1827,6 +1883,55 @@ function StageSurfacesPage() {
               busy={false}
               onAnswer={() => {}}
               onDecline={() => {}}
+            />
+          )
+        }
+      />
+    </div>
+  );
+}
+
+const LONG_QUESTION: PendingQuestion = {
+  kind: 'question',
+  interruptId: 'q-scroll',
+  namespace: [],
+  questions: [
+    {
+      id: 'days',
+      question: '哪幾天可以來？',
+      multiSelect: true,
+      options: ['週一', '週二', '週三', '週四', '週五', '週六', '週日', '國定假日'].map(
+        (label) => ({
+          label,
+          description: '上午九點到下午五點',
+        }),
+      ),
+    },
+    { id: 'name', question: '訪客姓名？' },
+  ],
+};
+const LONG_ELICITATION: PendingQuestion = {
+  ...LONG_QUESTION,
+  interruptId: 'q-scroll-origin',
+  origin: { kind: 'mcp-elicitation', server: 'tickets', tool: 'create_ticket', arguments: {} },
+};
+
+function QuestionScrollPage({ pending }: { pending: PendingQuestion }) {
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  return (
+    <div style={{ maxWidth: '48rem', margin: '0 auto', padding: 16 }}>
+      <PendingSwap
+        pendings={[pending]}
+        composerRef={composerRef}
+        composer={<textarea ref={composerRef} aria-label="要說的話" />}
+        renderPanel={(shown) =>
+          shown.kind === 'question' && (
+            <QuestionPanel
+              pending={shown}
+              busy={false}
+              onAnswer={() => {}}
+              onDecline={() => {}}
+              onDismiss={() => {}}
             />
           )
         }
@@ -2563,6 +2668,8 @@ function OverlayPage({ name }: { name: string }) {
           <SidebarInset>會話區</SidebarInset>
         </SidebarProvider>
       );
+    case 'skip-link':
+      return <SkipLinkPage />;
     case 'collapsibles':
       return <CollapsiblesPage />;
     case 'messages':
@@ -2575,6 +2682,8 @@ function OverlayPage({ name }: { name: string }) {
       return <ToolStepsPage />;
     case 'tool-cards':
       return <ToolCardsPage />;
+    case 'container-width':
+      return <ContainerWidthPage />;
     case 'reasoning':
       return <ReasoningPage />;
     case 'stage-surfaces':
@@ -2610,6 +2719,10 @@ function OverlayPage({ name }: { name: string }) {
       return <ThreadStatusesPage />;
     case 'questionnaire':
       return <QuestionnairePage />;
+    case 'question-scroll':
+      return <QuestionScrollPage pending={LONG_QUESTION} />;
+    case 'question-scroll-origin':
+      return <QuestionScrollPage pending={LONG_ELICITATION} />;
     case 'buttons':
       return <ButtonsPage />;
     case 'primitives':

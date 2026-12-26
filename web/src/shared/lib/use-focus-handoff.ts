@@ -37,11 +37,23 @@ export function useFocusHandoff<K>() {
         armed.current = undefined;
         if (target === null || target === undefined || !focusLost(target)) return;
         if (scroll) target.scrollIntoView({ block: 'nearest' });
-        target.focus({ preventScroll: true });
+        focusInPlace(target);
       },
     }),
     [],
   );
+}
+
+/**
+ * 鈕不卸載、按下之後卻留不住焦點的交接：在按下的當下同步搬。焦點還在鈕上、或已經掉了才搬，
+ * 人在別處就不搶（`docs/web-ui.md` §8）。`target` 一樣不捲動畫面。
+ */
+export function handOffFocus(button: Element, target: HTMLElement | null) {
+  if (activeElementOf(button) === button || focusLost(button)) focusInPlace(target);
+}
+
+function focusInPlace(target: HTMLElement | null) {
+  target?.focus({ preventScroll: true });
 }
 
 /** 焦點掉了：不在任何元素上（鈕卸載之後是 body）。`node` 在 Shadow DOM 裡時從它那棵樹看（`shared/lib/active-element.ts`）。 */

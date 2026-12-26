@@ -194,8 +194,8 @@ describe('per-thread：前台停准入之後轉來的請求（frontClosing）', 
 
     r.via.frontClosing = true;
     const again = await r.client.runStart(thread, '窗前', { requestId: 'req-1' });
-    expect((again as { result: { run_id: string } }).result.run_id).toBe(
-      (first as { result: { run_id: string } }).result.run_id,
+    expect((again as { result: { value: { run_id: string } } }).result.value.run_id).toBe(
+      (first as { result: { value: { run_id: string } } }).result.value.run_id,
     );
     expect(await r.client.runStart(thread, '窗內', { requestId: 'req-2' })).toMatchObject(CLOSING);
     expect(await r.client.slashRun(thread, '/steer')).toMatchObject({
@@ -261,8 +261,8 @@ describe('窗內：run.start 回 server_closing', () => {
     r.handler.stopAdmission();
     const again = await r.client.runStart(thread, '窗前', { requestId: 'req-1' });
     expect(again).toMatchObject({ type: 'success' });
-    expect((again as { result: { run_id: string } }).result.run_id).toBe(
-      (first as { result: { run_id: string } }).result.run_id,
+    expect((again as { result: { value: { run_id: string } } }).result.value.run_id).toBe(
+      (first as { result: { value: { run_id: string } } }).result.value.run_id,
     );
     // 新的編號照拒。
     expect(await r.client.runStart(thread, '窗內', { requestId: 'req-2' })).toMatchObject(CLOSING);

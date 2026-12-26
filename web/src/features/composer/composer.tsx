@@ -613,8 +613,10 @@ export function Composer({
                         <AttachmentRail
                           items={attachments.items}
                           onRemove={(id) => {
-                            if (!locked && !removalLocked) attachments.onRemove(id);
+                            if (locked || removalLocked) return 'refused';
+                            attachments.onRemove(id);
                           }}
+                          onFocusFallback={() => textarea.current?.focus()}
                           uploads={attachments.uploads}
                           onCancelUpload={attachments.onCancelUpload}
                         />

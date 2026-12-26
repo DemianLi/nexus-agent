@@ -58,7 +58,7 @@ export const DEFAULT_MUX_COMPRESSION = false;
  *   對方要求比 12 更小的伺服器視窗時 `ws` 拒絕升級，那一頁改走 SSE。
  * - **不設 `clientMaxWindowBits`**：設了之後，沒提 `client_max_window_bits` 的對方整個升級被拒。
  */
-const MUX_DEFLATE = {
+export const MUX_DEFLATE = {
   serverMaxWindowBits: 12,
   zlibDeflateOptions: { level: 1, memLevel: 5, chunkSize: 1024 },
   zlibInflateOptions: { chunkSize: 1024 },
@@ -123,7 +123,7 @@ function refuse(socket: Duplex, status: number): void {
     socket.destroy();
   });
   socket.end(
-    `HTTP/1.1 ${String(status)} ${STATUS_CODES[status] ?? ''}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
+    `HTTP/1.1 ${String(status)} ${STATUS_CODES[status] ?? ''}\r\nConnection: close\r\nContent-Length: 0\r\nX-Content-Type-Options: nosniff\r\n\r\n`,
   );
 }
 

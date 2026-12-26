@@ -42,6 +42,7 @@ import {
   isRequestTimeout,
   isSessionExpired,
   MCP_HTTP_URL_PATTERN,
+  McpUnreachableError,
   probeLiveness,
   reconnectSchema,
   resolveCredentials,
@@ -98,11 +99,16 @@ export const DEFAULT_LIVENESS_TIMEOUT_MS = 15_000;
 /** {@link McpConfig.livenessTimeoutMs} 的上限：SDK 直接交給 `setTimeout`，超過就溢位成約 1 毫秒，呼叫一逾時就判定卡死。 */
 export const MAX_LIVENESS_TIMEOUT_MS = 2_147_483_647;
 
-/** {@link MCP_HOST_ROW_SERVICE} 收到的東西：連線之前已經照沙箱包過的設定，與解析好的憑證。 */
-export type McpHostRowBuilder = (
+/**
+ * {@link MCP_HOST_ROW_SERVICE} 收到的東西：這一列連線用的設定與解析好的憑證。設定在沒標 `sandboxedByHost` 時已經照沙箱包過；
+ * 標了 `sandboxedByHost: true` 的宿主列只送名字、沙箱與守衛由宿主包（組合模式），收到的是沒包過的設定，走不了宿主就不連線。
+ */
+export type McpHostRowBuilder = ((
   config: McpConfig,
   credentials: ResolvedCredentials,
-) => { readonly serverName: string } & Readonly<Record<string, unknown>>;
+) => { readonly serverName: string } & Readonly<Record<string, unknown>>) & {
+  readonly sandboxedByHost?: true;
+};
 
 /** {@link MCP_SANDBOX_SERVICE} 收到的東西。 */
 export interface McpSandboxRequest {
@@ -231,7 +237,8 @@ export const mcpConfigSchema = z.strictObject({
    * 掛上那一刻連不上、列不出工具、或工具註冊不上時，要不要讓這一列失敗。照 dsh 的 `failOnStartupError`，**預設
    * `false`**：那一列照樣掛上、這台伺服器沒有工具、交出一則警告。寫 `true` 就在 `apply` 裡拋——清單上的可少掛列
    * 因此掉了（啟動時的警告指名它），手搭清單則整個載入失敗（dsh `packages/mcp/mcp-client/src/index.ts:194-202`，
-   * `477b4f4`）。
+   * `477b4f4`）。組合模式下這顆插件屬於擋得住工具的列，但server 起不來（連不上、逾時、憑證或沙箱包不起來、列不出工具）
+   * 而掉的不擋對話：拋的是 `McpUnreachableError`。server 活著、註冊不上（撞名、登記閘門）的照樣擋。
    */
   failOnStartupError: z.boolean().default(false),
   /**
@@ -320,18 +327,17 @@ export async function mountServer(
   thread.onDispose(() => {
     reserved.delete(serverName);
   });
-  // 包裝在連線、池之前：之後就是一條 command 換過的 stdio 設定，後面的路徑不必知道沙箱。
-  let config: McpConfig;
-  try {
-    config = await wrapStdio(
-      declared,
-      await hosts[MCP_SANDBOX_SERVICE]?.forThread(thread),
-      await hosts[MCP_GUARD_SERVICE]?.forThread(thread),
-    );
-  } catch (error) {
-    unreachable(thread, declared, error);
-    return;
-  }
+  // 門面由 harness 給：thread 組裝時是接著宿主的那一個；啟動時的試組（前台與對話行程都有）給的是不連線的門面，`open` 當場回空清單，只驗這一列的設定。
+  const hostBridge = thread.services.get(MCP_HOST_BRIDGE_SERVICE) as HostCaller | undefined;
+  const prepared = await hostRowAndConfig(thread, declared, hosts, hostBridge).catch(
+    (error: unknown) => {
+      unreachable(thread, declared, new McpUnreachableError(error));
+      return undefined;
+    },
+  );
+  if (prepared === undefined) return;
+  const { row: hostRow, config } = prepared;
+  const throughHost = hostRow !== undefined && hostBridge !== undefined;
   // 有人可以回答才宣告 elicitation 能力；沒人提供 channel 就是沒有答題者（同 ask-user，#669）。
   const channel = thread.services.get(CHANNEL_SERVICE) as ApprovalChannel | undefined;
   const elicitation = config.elicitation && channel?.kind === 'human';
@@ -343,14 +349,9 @@ export async function mountServer(
       await hosts[MCP_CREDENTIALS_SERVICE]?.forThread(thread),
     );
   } catch (error) {
-    unreachable(thread, config, error);
+    unreachable(thread, config, new McpUnreachableError(error));
     return;
   }
-  // 掛了 `MCP_HOST_ROW_SERVICE`（per-thread，#3000）就經宿主：連線在宿主那邊，整台一份；這一側向宿主門面 `open` 一份綁定，其餘（工具、核准、資源）照舊。
-  // 門面由 harness 給：thread 組裝時是接著宿主的那一個；啟動時的試組（前台與對話行程都有）給的是不連線的門面，`open` 當場回空清單，只驗這一列的設定。
-  const hostRow = await hosts[MCP_HOST_ROW_SERVICE]?.forThread(thread);
-  const hostBridge = thread.services.get(MCP_HOST_BRIDGE_SERVICE) as HostCaller | undefined;
-  const throughHost = hostRow !== undefined && hostBridge !== undefined;
   // 沒走宿主時：宿主給了連線池（serve，#1677）就向池取用，一份設定整台一份連線；沒給（CLI）照舊這次組裝自己連。
   const pool = throughHost ? undefined : await hosts[MCP_POOL_SERVICE]?.forThread(thread);
   if (pool !== undefined) {
@@ -384,6 +385,8 @@ export async function mountServer(
   const registered: (() => void)[] = [];
   let supervisor: Supervisor<Generation> | undefined;
   let unregisterSource: (() => void) | undefined;
+  /** 握手與列工具走完了沒：之後才拋的，server 是活著的。 */
+  let connected = false;
   // 進度（掉線、第 n 次重連、放棄、連回來）交給 `thread.logger`：它記在這一列名下，重連發生在組裝之後也叫得動。外掛不自己寫
   // 標準錯誤，印在哪由 CLI 與 serve 決定。
   const logger = thread.logger;
@@ -395,6 +398,7 @@ export async function mountServer(
   try {
     // 首連與重連、池走同一個 `connectGeneration`（#1572 N0516）：`taskSupport: 'required'` 的拒絕與指引上限只寫一處。
     const first = await attempts.first();
+    connected = true;
     const names: string[] = [];
     // 核准閘門用的對照：模型叫的是 public name，宣告寫的是 raw name。
     const rawNameOf = new Map<string, string>();
@@ -475,7 +479,7 @@ export async function mountServer(
     // 子行程會活過整個行程。收住的那條路也一樣：沒有工具就沒有理由留著它。
     await supervisor?.dispose();
     await attempts.close();
-    unreachable(thread, config, error);
+    unreachable(thread, config, connected ? error : new McpUnreachableError(error));
     return;
   }
 
@@ -485,6 +489,32 @@ export async function mountServer(
     // 期限到了還在握手的嘗試，見 `@nexus/mcp-pool` 的 `supervisor.ts` 偏離 6。
     await supervisor.dispose();
   });
+}
+
+/**
+ * 這一列的宿主列與連線用的設定。宿主列標了 `sandboxedByHost` 就原樣用 `declared`、要有門面；否則照 {@link wrapStdio} 包。
+ *
+ * @throws 宿主介面的取用被拒；包不了；宿主列標了 `sandboxedByHost` 而沒有宿主門面。
+ */
+async function hostRowAndConfig(
+  thread: ToolThread,
+  declared: McpConfig,
+  hosts: McpHostInterfaces,
+  hostBridge: HostCaller | undefined,
+): Promise<{ readonly row: McpHostRowBuilder | undefined; readonly config: McpConfig }> {
+  const row = await hosts[MCP_HOST_ROW_SERVICE]?.forThread(thread);
+  if (row?.sandboxedByHost !== true) {
+    const config = await wrapStdio(
+      declared,
+      await hosts[MCP_SANDBOX_SERVICE]?.forThread(thread),
+      await hosts[MCP_GUARD_SERVICE]?.forThread(thread),
+    );
+    return { row, config };
+  }
+  if (hostBridge === undefined) {
+    throw new Error('這一列的沙箱與守衛由宿主包，沒有宿主門面就不連線');
+  }
+  return { row, config: declared };
 }
 
 /** 宣告了 `sandbox` 的 stdio 換成包過的，宿主沒給包裝就拋，不退回直接起。沒宣告的 stdio 交給 guard，包不了原樣回；非 stdio 原樣回。 */
@@ -520,8 +550,8 @@ async function wrapStdio(
 }
 
 /**
- * 這一列連不上（沙箱包裝不了，憑證解析不了，或自己連時連不上、列不出工具、註冊不上）的出口：寫了 `failOnStartupError` 就拋，否則警告、
- * 這一次沒有工具。
+ * 這一列裝不上（沙箱包裝不了，憑證解析不了，或自己連時連不上、列不出工具、註冊不上）的出口：寫了 `failOnStartupError` 就原樣拋
+ * `error`，否則警告、這一次沒有工具。server 起不來的那幾種由呼叫端先包成 `McpUnreachableError`（#4401）；註冊不上不包，server 是活著的。
  *
  * 資源 provider 的登記不看連線成敗：名字照列，呼叫時才報不可用。**沒有 `failOnStartupError` 的這一列才登記**——寫了 `true`
  * 的那一列拋出去，不在 hub 留任何東西。
@@ -551,7 +581,7 @@ function unreachable(thread: ToolThread, config: McpConfig, error: unknown): voi
  * 重連之後叫得動。
  *
  * 失敗的分法同自己連的那條：一代都還沒連上過（第一次就連不上、或還在連而等到了期限）、註冊不上，都是撤掉這份註冊表已經登記的、
- * 交出警告，寫了 `failOnStartupError: true` 就拋。
+ * 交出警告，寫了 `failOnStartupError: true` 就拋；第一種由池的取用包成 `McpUnreachableError` 拋出，到不了這裡。
  */
 async function applyShared(
   thread: ToolThread,
@@ -597,6 +627,7 @@ async function applyShared(
     instructions = listing.instructions;
   } catch (error) {
     for (const undo of registered.reverse()) undo();
+    // 走到這裡又寫了 `true` 的只有註冊不上：起不來的那一種 `acquire` 已經包好拋掉了（#4401）。
     if (config.failOnStartupError) throw error;
     const reason = error instanceof Error ? error.message : String(error);
     thread.logger.warn(

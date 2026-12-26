@@ -9,6 +9,7 @@ import {
   THREAD_AT_CAPACITY,
   THREAD_HISTORY_TOO_DEEP,
   THREAD_LOG_BUSY,
+  THREAD_PROCESS_DOWN,
   THREAD_LOG_TOO_LARGE,
   THREAD_ROOT_MISMATCH,
   THREAD_WRITER_HELD,
@@ -35,6 +36,7 @@ describe('worthRereading（#1483）', () => {
   it.each([
     ['thread 數滿了', { code: THREAD_AT_CAPACITY }, true],
     ['thread 建不起來', { code: 'unknown_error' }, true],
+    ['對話行程沒起來（per-thread）', { code: THREAD_PROCESS_DOWN }, true],
     ['網路層拋錯', { thrown: new TypeError('Failed to fetch') }, true],
     ['載體層 5xx', { thrown: new UplinkTransportError(502, '') }, true],
     ['額度被別的會話佔滿（#2203）', { code: THREAD_LOG_BUSY }, true],

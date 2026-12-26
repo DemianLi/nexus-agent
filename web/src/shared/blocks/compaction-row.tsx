@@ -56,7 +56,7 @@ export function CompactionRow({ entry }: { readonly entry: CompactionEntry }) {
           className="overflow-y-auto px-3 pt-1 pb-3"
           style={{ maxHeight: `${COMPACTION_SUMMARY_MAX_REM}rem` }}
         >
-          <MarkdownText text={summary} streaming={false} />
+          <MarkdownText text={summary} headingBase={1} streaming={false} />
         </div>
       </CollapsibleContent>
     </Collapsible>

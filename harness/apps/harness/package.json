@@ -1,6 +1,6 @@
 {
   "name": "@nexus/harness",
-  "version": "0.6.5",
+  "version": "0.7.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -9,7 +9,9 @@
     "nexus-serve": "lib/serve.js",
     "nexus-cli": "lib/cli.js",
     "nexus-plugin": "lib/plugin-cli.js",
-    "nexus-account": "lib/account-cli.js"
+    "nexus-account": "lib/account-cli.js",
+    "nexus-label-backfill": "lib/label-backfill-cli.js",
+    "nexus-docker-check": "lib/docker-check.js"
   },
   "exports": {
     "./front-process": "./lib/front-process.js",
@@ -20,6 +22,7 @@
   },
   "scripts": {
     "account": "tsx --tsconfig ../../../tsconfig.runtime.json src/account-cli.ts",
+    "bench": "pnpm -w run build:lib && vitest run --config vitest.bench.config.ts",
     "build": "tsc --noEmit",
     "cli": "tsx --tsconfig ../../../tsconfig.runtime.json src/cli.ts",
     "cli:live": "tsx --tsconfig ../../../tsconfig.runtime.json src/cli.ts --live",
@@ -35,8 +38,10 @@
     "eval:survey": "tsx --tsconfig ../../../tsconfig.runtime.json src/eval/survey-cli.ts",
     "eval:tau2": "tsx --tsconfig ../../../tsconfig.runtime.json src/eval/tau2/tau2-cli.ts",
     "gen-known-event-types": "tsx --tsconfig ../../../tsconfig.runtime.json src/gen-known-event-types.ts",
+    "gen-persistence-catalog": "tsx --tsconfig ../../../tsconfig.runtime.json src/gen-persistence-catalog.ts",
     "gen-persistence-schema": "tsx --tsconfig ../../../tsconfig.runtime.json src/gen-persistence-schema.ts",
     "lint": "eslint .",
+    "label-backfill": "tsx --tsconfig ../../../tsconfig.runtime.json src/label-backfill-cli.ts",
     "persistence-changes": "tsx --tsconfig ../../../tsconfig.runtime.json src/persistence-changes.ts",
     "plugin": "tsx --tsconfig ../../../tsconfig.runtime.json src/plugin-cli.ts",
     "serve": "tsx --tsconfig ../../../tsconfig.runtime.json src/serve.ts",
@@ -133,7 +138,7 @@
     "langsmith": ">=0.7.1 <0.10.0",
     "negotiator": "^1.1.0",
     "openai": "7.5.0",
-    "semver": "^7.8.5",
+    "semver": "^7.8.6",
     "sharp": "0.35.5",
     "ws": "^8.23.0",
     "yaml": "^2.9.1",

@@ -26,7 +26,7 @@ import { serveClient } from './fixtures.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
-import { PROCESS_MODEL_UNDER_TEST } from './serve-under-test.fixture.js';
+import { PROCESS_MODEL_UNDER_TEST, SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 let served: ScriptedServe | undefined;
 afterEach(async () => {
@@ -68,51 +68,63 @@ async function start() {
 }
 
 describe.skipIf(PROCESS_MODEL_UNDER_TEST === 'per-thread')('窗內：/goal 不開輪、不寫日誌', () => {
-  it('/goal <目標>：回 server_closing，沒有目標被建起來，續行輪沒有開', async () => {
-    const { client, running, stopAdmission } = await start();
-    const thread = 'goal-closing-create';
-    // 對照組：窗前 `/goal` 讀得到「沒有目標」。
-    expect(await goalText(client, thread)).toContain('沒有');
+  it(
+    '/goal <目標>：回 server_closing，沒有目標被建起來，續行輪沒有開',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const { client, running, stopAdmission } = await start();
+      const thread = 'goal-closing-create';
+      // 對照組：窗前 `/goal` 讀得到「沒有目標」。
+      expect(await goalText(client, thread)).toContain('沒有');
 
-    stopAdmission();
-    const refused = await client.slashRun(thread, '/goal 把測試修綠');
-    expect(refused).toMatchObject({ kind: 'rejected', code: 'server_closing' });
-    // 給排程器（setImmediate）足夠的時間：目標若建起來了，續行輪會在這之內開跑。
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(await isBusy(client, thread)).toBe(false);
-    expect(await goalText(client, thread)).toContain('沒有');
-    await running.close();
-  });
+      stopAdmission();
+      const refused = await client.slashRun(thread, '/goal 把測試修綠');
+      expect(refused).toMatchObject({ kind: 'rejected', code: 'server_closing' });
+      // 給排程器（setImmediate）足夠的時間：目標若建起來了，續行輪會在這之內開跑。
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(await isBusy(client, thread)).toBe(false);
+      expect(await goalText(client, thread)).toContain('沒有');
+      await running.close();
+    },
+  );
 
-  it('/goal resume：回 server_closing，目標仍是暫停，續行輪沒有開；/goal pause 照常', async () => {
-    const { client, running, stopAdmission } = await start();
-    const thread = 'goal-closing-resume';
-    // 窗前：建目標、續行輪開跑、暫停。
-    expect(await client.slashRun(thread, '/goal 把測試修綠')).toMatchObject({ kind: 'success' });
-    await until(() => isBusy(client, thread), '續行輪開跑');
-    expect(await client.slashRun(thread, '/goal pause')).toMatchObject({ kind: 'success' });
-    await until(async () => !(await isBusy(client, thread)), '暫停之後閒下來');
-    expect(await goalText(client, thread)).toContain('狀態：暫停');
+  it(
+    '/goal resume：回 server_closing，目標仍是暫停，續行輪沒有開；/goal pause 照常',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const { client, running, stopAdmission } = await start();
+      const thread = 'goal-closing-resume';
+      // 窗前：建目標、續行輪開跑、暫停。
+      expect(await client.slashRun(thread, '/goal 把測試修綠')).toMatchObject({ kind: 'success' });
+      await until(() => isBusy(client, thread), '續行輪開跑');
+      expect(await client.slashRun(thread, '/goal pause')).toMatchObject({ kind: 'success' });
+      await until(async () => !(await isBusy(client, thread)), '暫停之後閒下來');
+      expect(await goalText(client, thread)).toContain('狀態：暫停');
 
-    stopAdmission();
-    const refused = await client.slashRun(thread, '/goal resume');
-    expect(refused).toMatchObject({ kind: 'rejected', code: 'server_closing' });
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(await isBusy(client, thread)).toBe(false);
-    expect(await goalText(client, thread)).toContain('狀態：暫停');
-    await running.close();
-  });
+      stopAdmission();
+      const refused = await client.slashRun(thread, '/goal resume');
+      expect(refused).toMatchObject({ kind: 'rejected', code: 'server_closing' });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(await isBusy(client, thread)).toBe(false);
+      expect(await goalText(client, thread)).toContain('狀態：暫停');
+      await running.close();
+    },
+  );
 
-  it('/goal pause：窗內照常成功（不開輪的命令不受影響）', async () => {
-    const { client, running, stopAdmission } = await start();
-    const thread = 'goal-closing-pause';
-    expect(await client.slashRun(thread, '/goal 把測試修綠')).toMatchObject({ kind: 'success' });
-    await until(() => isBusy(client, thread), '續行輪開跑');
+  it(
+    '/goal pause：窗內照常成功（不開輪的命令不受影響）',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const { client, running, stopAdmission } = await start();
+      const thread = 'goal-closing-pause';
+      expect(await client.slashRun(thread, '/goal 把測試修綠')).toMatchObject({ kind: 'success' });
+      await until(() => isBusy(client, thread), '續行輪開跑');
 
-    stopAdmission();
-    expect(await client.slashRun(thread, '/goal pause')).toMatchObject({ kind: 'success' });
-    await until(async () => !(await isBusy(client, thread)), '暫停之後閒下來');
-    expect(await goalText(client, thread)).toContain('狀態：暫停');
-    await running.close();
-  });
+      stopAdmission();
+      expect(await client.slashRun(thread, '/goal pause')).toMatchObject({ kind: 'success' });
+      await until(async () => !(await isBusy(client, thread)), '暫停之後閒下來');
+      expect(await goalText(client, thread)).toContain('狀態：暫停');
+      await running.close();
+    },
+  );
 });

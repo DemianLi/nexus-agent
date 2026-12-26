@@ -22,11 +22,11 @@ afterEach(cleanup);
 
 it('串流中的 MarkdownText 每個 delta 只解析尾段', () => {
   const doc = Array.from({ length: 60 }, (_, i) => `第 ${i} 段，講一點東西。`).join('\n\n');
-  const live = render(<MarkdownText text="" streaming />);
+  const live = render(<MarkdownText headingBase={1} text="" streaming />);
   let everyDeltaReparses = 0;
   for (let end = 5; end < doc.length + 5; end += 5) {
     const prefix = doc.slice(0, Math.min(end, doc.length));
-    live.rerender(<MarkdownText text={prefix} streaming />);
+    live.rerender(<MarkdownText headingBase={1} text={prefix} streaming />);
     everyDeltaReparses += prefix.length;
   }
   expect(parsed.chars * 10).toBeLessThan(everyDeltaReparses);

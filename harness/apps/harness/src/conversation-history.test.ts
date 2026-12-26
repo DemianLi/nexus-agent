@@ -398,6 +398,82 @@ describe('日誌 → 畫面', () => {
     expect(state.entries.map(line)).toEqual(['human:寫檔', 'tool:write_file:done', 'ai:寫好了。']);
   });
 
+  describe('核准時刻（#3926）', () => {
+    /** 停在核准點、續接後跑完；`asked`、`decided` 照給的形狀。 */
+    const approvedRun = (asked: Draft['data'], decided: Draft['data']) =>
+      log(
+        human('寫檔'),
+        reply('', ['c1']),
+        call('c1', 'write_file'),
+        { type: 'interrupt/raised', data: { interruptId: 'i1' } },
+        { type: 'approval/asked', data: asked },
+        turnEnd,
+        resume,
+        { type: 'approval/decided', data: decided },
+        call('c1', 'write_file'),
+        result('c1', '寫好了'),
+        reply('寫好了。'),
+        turnEnd,
+      );
+    const approvedAtOf = (state: ConversationState) =>
+      state.entries.find((entry) => entry.kind === 'tool')?.approvedAt;
+
+    it('核准的：卡帶 approval/decided 那一則的時刻，續接再到的 tool/call 不拿掉它', () => {
+      const events = approvedRun(
+        { id: 'i1', toolName: 'write_file', callId: 'c1' },
+        { id: 'i1', outcome: 'allowed-once' },
+      );
+      const decidedAt = events.find((event) => event.type === 'approval/decided')!.time;
+      expect(approvedAtOf(screen(events))).toBe(decidedAt);
+    });
+
+    it('拒絕、收回、回覆看不懂的不帶', () => {
+      for (const outcome of ['rejected', 'cancelled', 'unavailable'] as const) {
+        const events = approvedRun(
+          { id: 'i1', toolName: 'write_file', callId: 'c1' },
+          { id: 'i1', outcome },
+        );
+        expect(approvedAtOf(screen(events))).toBeUndefined();
+      }
+    });
+
+    it('asked 沒記 callId、或 decided 配不到 asked：不帶，不報錯', () => {
+      const noCallId = approvedRun(
+        { id: 'i1', toolName: 'write_file' },
+        { id: 'i1', outcome: 'allowed-once' },
+      );
+      expect(approvedAtOf(screen(noCallId))).toBeUndefined();
+      const unpaired = approvedRun(
+        { id: 'i1', toolName: 'write_file', callId: 'c1' },
+        { id: 'i2', outcome: 'allowed-once' },
+      );
+      expect(approvedAtOf(screen(unpaired))).toBeUndefined();
+    });
+
+    it('舊日誌沒有 approval/*：照舊不帶', () => {
+      const state = screen(
+        log(
+          human('寫檔'),
+          reply('', ['c1']),
+          call('c1', 'write_file'),
+          { type: 'interrupt/raised', data: { interruptId: 'i1' } },
+          turnEnd,
+          resume,
+          call('c1', 'write_file'),
+          result('c1', '寫好了'),
+          reply('寫好了。'),
+          turnEnd,
+        ),
+      );
+      expect(approvedAtOf(state)).toBeUndefined();
+      expect(state.entries.map(line)).toEqual([
+        'human:寫檔',
+        'tool:write_file:done',
+        'ai:寫好了。',
+      ]);
+    });
+  });
+
   /**
    * 兩種等法照即時分開畫：停在閘門上的是「執行中」，本體拋了中斷的是「等你回答」。
    *
@@ -1348,5 +1424,54 @@ describe('分叉繼承來的子代理目錄（#1579）', () => {
   it('切點由整份日誌算：只拿前綴那一頁（不含標記）也不轉', () => {
     // `throughSeq` 停在前綴裡：這一頁不含標記，但切點從整份日誌來。
     expect(childIds(FORKED, { beforeSeq: 4 })).toEqual([]);
+  });
+});
+
+describe('已存日誌裡不是字串的呼叫 id', () => {
+  const id = 7 as unknown as string;
+  const toolIds = (events: readonly SessionEvent[], name: string, awaiting?: AwaitingInput) =>
+    historyFrames(events, DEFAULT_TOOL_TEXT_MAX_BYTES, awaiting)
+      .map((frame) => frame.params.data as { event?: string; tool_call_id?: unknown })
+      .filter((data) => data.event === name)
+      .map((data) => data.tool_call_id);
+  const customCallIds = (draft: Draft) =>
+    historyFrames(log(human('嗨'), draft, turnEnd), DEFAULT_TOOL_TEXT_MAX_BYTES)
+      .map((frame) => frame.params.data as { payload?: { callId?: unknown } })
+      .flatMap((data) => (data.payload?.callId === undefined ? [] : [data.payload.callId]));
+
+  it('tool-approved 送字串', () => {
+    const events = log(
+      human('嗨'),
+      reply('', [id]),
+      call(id),
+      { type: 'approval/asked', data: { id: 'a', callId: id } } as Draft,
+      { type: 'approval/decided', data: { id: 'a', outcome: 'allowed-once' } } as Draft,
+      result(id, '好'),
+      turnEnd,
+    );
+    expect(toolIds(events, 'tool-approved')).toEqual(['7']);
+  });
+
+  it('tool-suspended 送字串', () => {
+    const events = log(
+      human('嗨'),
+      reply('', [id]),
+      call(id),
+      { type: 'interrupt/raised', data: {} } as Draft,
+      turnEnd,
+    );
+    expect(toolIds(events, 'tool-suspended', gated())).toEqual(['7']);
+  });
+
+  it('交付與子代理目錄的 callId 送字串', () => {
+    expect(
+      customCallIds({ type: 'deliverables/presented', data: { callId: id, files: [] } } as Draft),
+    ).toEqual(['7']);
+    expect(
+      customCallIds({
+        type: 'subagent/catalog',
+        data: { childId: 'c', callId: id, mode: 'one-shot' },
+      } as Draft),
+    ).toEqual(['7']);
   });
 });

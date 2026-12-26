@@ -14,7 +14,9 @@ import { useTempDirs } from './temp-dirs.testkit.js';
 import {
   assertThreadRootsBaseSeparate,
   createFixedThreadPlacer,
+  createSharedRootLookup,
   createThreadPlacer,
+  isSharedRootThread,
   isThreadRootOf,
   resolveThreadRootsBase,
   threadRootDirName,
@@ -159,6 +161,55 @@ describe('createThreadPlacer：每一列', () => {
     const target = scratch('nexus-roots-unit-target-');
     await symlink(target, join(base, threadRootDirName('k\0link')));
     await expect(place(request('link'))).rejects.toThrow(/不是目錄|符號連結/u);
+  });
+});
+
+describe('isSharedRootThread 與 createSharedRootLookup', () => {
+  const header = (workspaceRoot?: string): StoredSessionHeader =>
+    ({ id: 't', ...(workspaceRoot !== undefined && { workspaceRoot }) }) as StoredSessionHeader;
+
+  it('舊 thread＝header 沒記根，或記的就是這次的 --workspace；新 thread 與私有根不是', () => {
+    expect(isSharedRootThread(header(), '/ws')).toBe(true);
+    expect(isSharedRootThread(header('/ws'), '/ws')).toBe(true);
+    expect(isSharedRootThread(header('/srv/nexus/thread-roots/thread-a'), '/ws')).toBe(false);
+    expect(isSharedRootThread(undefined, '/ws')).toBe(false);
+    expect(isSharedRootThread(header(), undefined)).toBe(false);
+  });
+
+  it('沒有 header 的不記住（之後可能落盤），讀到的記住，讀不了當不是並講一聲', async () => {
+    const headers = new Map<string, StoredSessionHeader>();
+    const reads: string[] = [];
+    const warned: string[] = [];
+    const lookup = createSharedRootLookup(
+      async (threadId) => {
+        reads.push(threadId);
+        if (threadId === 'broken') throw new Error('壞檔');
+        return headers.get(threadId);
+      },
+      '/ws',
+      (message) => warned.push(message),
+    );
+    expect(await lookup('t')).toBe(false);
+    headers.set('t', header('/ws'));
+    expect(await lookup('t')).toBe(true);
+    expect(await lookup('t')).toBe(true);
+    expect(reads).toEqual(['t', 't']);
+    expect(await lookup('broken')).toBe(false);
+    expect(warned).toHaveLength(1);
+  });
+
+  it('沒有 --workspace 就沒有舊 thread，header 讀都不讀', async () => {
+    const reads: string[] = [];
+    const lookup = createSharedRootLookup(
+      async (threadId) => {
+        reads.push(threadId);
+        return header();
+      },
+      undefined,
+      () => {},
+    );
+    expect(await lookup('t')).toBe(false);
+    expect(reads).toEqual([]);
   });
 });
 

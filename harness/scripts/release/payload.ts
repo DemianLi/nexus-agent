@@ -89,6 +89,8 @@ const REQUIRED_FILES = [
   'lib/cli.js',
   'lib/plugin-cli.js',
   'lib/account-cli.js',
+  'lib/label-backfill-cli.js',
+  'lib/docker-check.js',
   'lib/front-process.js',
   'lib/conversation-process.js',
 ] as const;
@@ -192,6 +194,24 @@ export function pruneUnlinkedStoreEntries(root: string): string[] {
   }
 }
 
+/**
+ * 產物根不收的 workspace 設定檔。pnpm 12 的標準 deploy 會把它寫進目標資料夾（#3983）。
+ */
+export const WORKSPACE_MANIFEST = 'pnpm-workspace.yaml';
+
+/**
+ * 拿掉 deploy 寫進產物根的 {@link WORKSPACE_MANIFEST}。
+ *
+ * @param root - 產物根。
+ * @returns 有拿掉回 `true`。
+ */
+export function removeWorkspaceManifest(root: string): boolean {
+  const path = join(root, WORKSPACE_MANIFEST);
+  if (!existsSync(path)) return false;
+  rmSync(path);
+  return true;
+}
+
 function isLinkPath(path: string): boolean {
   try {
     return lstatSync(path).isSymbolicLink();
@@ -259,6 +279,12 @@ export function collectPayloadViolations(
   }
   if (existsSync(join(root, 'src'))) {
     violations.push({ path: 'src', message: '產物根不收 src/（只收編好的 lib/）' });
+  }
+  if (existsSync(join(root, WORKSPACE_MANIFEST))) {
+    violations.push({
+      path: WORKSPACE_MANIFEST,
+      message: '產物根不收 workspace 設定檔（留著它，執行期會把產物根當成 repo 根）',
+    });
   }
   if (options.requireWebDist !== false) {
     const index = join(root, 'node_modules/@nexus/web/dist/index.html');

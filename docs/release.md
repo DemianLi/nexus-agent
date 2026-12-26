@@ -6,25 +6,99 @@
 
 發版分兩段：
 
-1. **版號 PR。** 版號寫在 repo 裡，不是 CI 裡推出來的（照 dsh `scripts/release/bump.ts`）。先跑
+1. **版號 PR。** 版號寫在 repo 裡，不是 CI 裡推出來的（照 dsh `scripts/release/bump.ts`）。
+   先看會話日誌格式：目前的格式版本不在 `RELEASED_SESSION_FORMAT_VERSIONS` 裡，就先另開一張進 `develop` 的 PR 補清單與夾具，
+   合了才往下做（照 [`session-format.ts`](../harness/packages/nexus-core/src/session-format.ts) 檔頭〈升版時要做的〉第 4 點）。
+   `release:bump` 遇到這種情形會報錯，一份 manifest 都不寫。
+   接著跑
    `pnpm run release:bump <patch|minor|major|x.y.z>`，它把同一個版本寫進根、`apps/*`、`harness/packages/*` 的每一份
-   `package.json`（`harness/vendor/*` 跟著上游，不動），再開一張 `chore:` 的版號 PR 合進 `develop`，隨後照常 `develop → main`。
+   `package.json`（`harness/vendor/*` 跟著上游，不動）。同一張 PR 寫好這一版的說明 `docs/release-notes/v<版號>.md`
+   （見下面〈發版說明〉），本機用 `git fetch --tags && python3 .github/scripts/check_release_notes.py v<版號>` 檢查。
+   再開 `chore:` 的版號 PR 合進 `develop`，隨後照常 `develop → main`。
 2. **發版。** 到 Actions 頁面執行 **Release** workflow，branch 選 `main` 並輸入版號（`vX.Y.Z`）。輸入值**只拿來核對**
-   manifest 裡的版本，不一樣就停。workflow 會建置、用 `pnpm deploy --prod` 打成 `nexus-agent-<版本>-linux-x64.tar.gz`
+   manifest 裡的版本，不一樣就停；這一版的說明檔不在或格式不對也停。workflow 會建置、用 `pnpm --filter @nexus/harness deploy --prod <暫存目錄>`（不帶 `--trust-lockfile`，閉包的版本跟 `pnpm-lock.yaml` 一致由安裝驗證核對，見 `harness/scripts/release/pack.ts` 檔頭）打成 `nexus-agent-<版本>-linux-x64.tar.gz`
    （主機要預裝 Node：22.19 以上的 22.x，或 24 以上（23 已 EOL，不支援），以 `package.json` 的 `engines` 為準），在 repo 外解開、用純 `node` 驗過起得來之後，自行打 tag 並建立 GitHub Release，
-   把 tar.gz、SBOM（`.cdx.json`）與各自的 `.sha256` 附上（核對方式見 `docs/operations.md`〈核對安裝內容〉）。因為 `workflow_dispatch` 限定在 `main` 執行，「從 develop 發版」在機制上不可能發生。
+   把 tar.gz、SBOM（`.cdx.json`）與各自的 `.sha256` 附上（核對方式見 `docs/operations.md`〈核對安裝內容〉）。
+   tar.gz 裡除了 JS 閉包，另帶 `native/` 底下四支原生執行檔（`nexus-sandbox-spawner`、`nexus-supervisor`、`nexus-host`、`nexus-composition`）與它們連進去的程式碼的授權全文（`licenses/sandbox-spawner/`）。因為 `workflow_dispatch` 限定在 `main` 執行，「從 develop 發版」在機制上不可能發生。
 
 打包與安裝驗證在每個合進 `develop` 的 commit、改到 TypeScript 相關檔或打包讀的檔的 `develop → main` PR，以及改到打包讀的檔的功能 PR 上都會跑（`ci.yml` 的 `packed-install`），所以 Release 當天不會是第一次試。
 
-版號規則在 1.0 之前從簡：**完成一個 Phase 跳 minor，其餘一律 patch**。1.0 之前 semver 本來就不承諾
-相容性，此刻套用完整規則只是徒增判斷成本。
+### 版號規則
 
-不維護手寫的 CHANGELOG。release notes 由 `--generate-notes` 依 PR 標題自動生成，而 PR 標題規範已經
-強制每個變更都有一句可讀的中文描述 —— 那就是 changelog 的原料。
+版號 `vX.Y.Z` 告訴營運者升級要不要動手改東西。
+
+| 級別 | 1.0 之前 | 1.0 之後 | 營運者要做的 |
+| --- | --- | --- | --- |
+| patch（Z） | 修正、加速、純新增的功能 | 只有修正與加速 | 換上新版 |
+| minor（Y） | 有升級指南、會話日誌格式升版，或完成一個 Phase | 有純新增的功能 | 1.0 之前先照升級指南改；1.0 之後換上新版 |
+| major（X） | 只用在 1.0.0 | 有升級指南，或會話日誌格式升版 | 照升級指南改 |
+
+- 同時符合多級取最高的，後面的碼歸零。
+- 「有升級指南」指 `docs/upgrade-guide/v<上一個 tag>/` 底下有 `guide.md`；「純新增」照下面〈升級指南〉的範圍判。
+- 1.0 之後要拿掉的東西，至少提前一個 minor 標示停用。
+- 已發出的版本不改內容，有錯就發下一版。只維護最新一版，不補舊版。
+- 1.0.0 由 operator 決定，下面要全部成立：
+  - 有正式環境在用；
+  - 零 LangChain（[#2362](https://github.com/DemianLi/nexus-agent/issues/2362)）；
+  - 零 Cordis（[#3030](https://github.com/DemianLi/nexus-agent/issues/3030)）；
+  - 正式規格上的記憶體與速度量過（[#2342](https://github.com/DemianLi/nexus-agent/issues/2342)）；
+  - 升級與回滾演練通過。
+
+什麼時候該發：
+
+| 情況 | 時機 |
+| --- | --- |
+| 已發出的版本會遺失資料、繞過權限或起不來，修正已合 | 立刻 |
+| 下一版是 patch | 距上一版滿 14 天 |
+| 下一版是 minor 或 major | 距上一版滿 28 天，或剛完成一個 Phase |
+| 上一版之後只有文件、測試、重構、CI | 不發 |
+
+- 還有開著的 `release-blocker` 卡就先解掉。
+- 這些只是建議，發版要 operator 說。
+- 急修：照常進 `develop`，再 `develop → main` 立刻發版，版號照上面的表判（1.0 之前，`develop` 已有升級指南就是 minor）。只發修正、不帶其他變更，現在做不到（[#4531](https://github.com/DemianLi/nexus-agent/issues/4531)）。
+
+### 發版說明
+
+每一版一個檔 `docs/release-notes/v<版號>.md`，它的內容原樣就是 GitHub Release 的說明，寫給使用者與管理員看。
+整份 40 行以內，`##` 標題只有下面四個、照順序，沒內容的整段省略，「完整清單」一定要有：
+
+| 段落 | 寫什麼 |
+| --- | --- |
+| `## 升級前必讀` | 有不相容變更才寫：連到 `docs/upgrade-guide/v<上一個 tag>/` 與 [〈升級與回滾〉](operations.md#升級與回滾)。上一個 tag 有升級指南目錄時必寫 |
+| `## 這版改了什麼` | 最多 10 條，只寫使用者或管理員感覺得到的，一條一句、不分行，相關的 PR 併成一條，句尾附 PR 號。重構、測試、CI、文件、撤回後重做的不寫 |
+| `## 已知問題` | 升上來會碰到的，附卡號 |
+| `## 完整清單` | 只放一個連結：`compare/v<上一個 tag>...v<版號>` |
+
+行只收這幾種，其餘一律擋：上面四個標題、空行、頂格的文字行、頂格 `- ` 開頭的清單項（一層）。文字行與清單項以文字、
+數字、`（「『《`、反引號或 `[` 開頭，不是有序清單。行內只有三種寫法：一對單反引號的 code；`[有字](https://…)`
+（文字的限制跟一般文字一樣；網址裡沒有空白與圓括號，不加連結標題）；一般文字（不含反引號、`<>`、方括號、反斜線，不直接寫網址、不放圖片）。
+指到 repo 裡的檔固定在這一版的 tag。「完整清單」整段就是比較網址那一行，直接寫。「上一個 tag」是版本順序上比這一版小的最大 `v*` tag，預發版（`v0.7.0-rc.1`）也算。格式由
+`.github/scripts/check_release_notes.py` 檢查：Release 在打包之前跑，目錄裡現有的每一份由 `.github/scripts` 的測試檢查。
+
+範本（上一版 `v0.6.5`、這一版 `v0.7.0`；版號、PR 號、卡號換成實際的，沒有不相容變更就刪掉第一段）：
+
+```markdown
+## 升級前必讀
+
+- 有不相容變更：先讀[升級指南](https://github.com/DemianLi/nexus-agent/tree/v0.7.0/docs/upgrade-guide/v0.6.5/)，並照[〈升級與回滾〉](https://github.com/DemianLi/nexus-agent/blob/v0.7.0/docs/operations.md#升級與回滾)先備份 home。
+
+## 這版改了什麼
+
+- 對話清單可以依資料夾分組 (#1201, #1207)
+- 修好附件超過上限時畫面沒有提示 (#1215)
+
+## 已知問題
+
+- 舊分頁要重新整理才看得到新的分組 (#1220)
+
+## 完整清單
+
+https://github.com/DemianLi/nexus-agent/compare/v0.6.5...v0.7.0
+```
 
 ### 升級指南
 
-標題只說做了什麼，不說營運者要改哪個設定。所以**外部看得到的不相容變更，在引入它的那張 PR 裡就寫一份升級指南**，
+PR 標題只說做了什麼，不說營運者要改哪個設定。所以**外部看得到的不相容變更，在引入它的那張 PR 裡就寫一份升級指南**，
 不留到發版前（照 dsh `AGENTS.md:11` 與 `.agents/skills/dsh-create-upgrade-guide/SKILL.md`）。
 
 - **範圍**：升上來之後，照舊版的做法、設定或檔案，行為會變、會壞或會被拒的：
@@ -53,7 +127,7 @@
   掃 `README.md`、`GLOSSARY-MAP.md`、`docs/**`、`.github/**`、`harness/packages/*` 三層、
   `apps/*` 兩層與兩份本地寫的 vendor README，目標檔要存在、`#片段` 要對到標題）。指到不進版控的 `references/` 的連結不查。
 
-Release 的說明開頭會連到 `docs/upgrade-guide/v<上一個 tag>/`，有這個目錄才連。升級前要備份什麼、怎麼確認、出事怎麼
+有 `docs/upgrade-guide/v<上一個 tag>/` 時，下一版的說明要在「升級前必讀」連到它（見上面〈發版說明〉）。升級前要備份什麼、怎麼確認、出事怎麼
 退回去，見 [`docs/operations.md`](operations.md)〈升級與回滾〉。
 
 和 dsh 不同的兩處：

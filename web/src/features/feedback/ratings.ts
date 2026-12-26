@@ -140,7 +140,7 @@ export class RatingsController {
         return OK;
       }
       const { error } = outcome.result;
-      if (error.code === 'version-conflict') this.#commit(messageId, error.current);
+      if (error.code === 'version_conflict') this.#commit(messageId, error.current);
       return failed(failureCopy(error.code));
     });
   }
@@ -161,7 +161,7 @@ export class RatingsController {
         return OK;
       }
       const { error } = outcome.result;
-      if (error.code === 'version-conflict') this.#commit(messageId, error.current);
+      if (error.code === 'version_conflict') this.#commit(messageId, error.current);
       return failed(failureCopy(error.code));
     });
   }
@@ -180,7 +180,10 @@ export class RatingsController {
       return carrierFailure(outcome.message);
     }
     const items = new Map<string, WireFeedbackItem>();
-    for (const item of outcome.result.value.items) items.set(item.messageId, item);
+    // `!ok` 只有 `target_not_found`：這條 thread 從沒開過，當然沒有評分。
+    if (outcome.result.ok) {
+      for (const item of outcome.result.value.items) items.set(item.messageId, item);
+    }
     this.#publish({ status: 'ready', items });
     return OK;
   }

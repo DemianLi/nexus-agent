@@ -57,13 +57,57 @@ fn readable() -> Vec<Vec<u8>> {
 }
 
 fn temp_dir(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "nexus-spawner-{tag}-{}-{:?}",
-        std::process::id(),
-        Instant::now()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
+    fresh_dir(temp_name(tag))
+}
+
+static NEXT_TEMP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn temp_name(tag: &str) -> PathBuf {
+    let n = NEXT_TEMP.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    std::env::temp_dir().join(format!("nexus-spawner-{tag}-{}-{n}", common::me()))
+}
+
+fn fresh_dir(dir: PathBuf) -> PathBuf {
+    if let Err(e) = std::fs::create_dir(&dir) {
+        panic!("暫存目錄 {} 建不起來：{e}", dir.display());
+    }
     dir
+}
+
+#[test]
+fn temp_names_are_counted_and_never_repeat() {
+    let before = NEXT_TEMP.load(std::sync::atomic::Ordering::SeqCst);
+    let threads: Vec<_> = (0..8)
+        .map(|_| std::thread::spawn(|| (0..100).map(|_| temp_name("uniq")).collect::<Vec<_>>()))
+        .collect();
+    let mut all: Vec<PathBuf> = threads
+        .into_iter()
+        .flat_map(|t| t.join().unwrap())
+        .collect();
+    let after = NEXT_TEMP.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(after - before >= 800, "計數只前進了 {}", after - before);
+    for name in &all {
+        let last = name.to_str().unwrap().rsplit('-').next().unwrap();
+        let n: u32 = last
+            .parse()
+            .unwrap_or_else(|_| panic!("{} 的結尾不是數字", name.display()));
+        assert!(
+            (before..after).contains(&n),
+            "{} 的結尾不是這段期間取的號（{before}..{after}）",
+            name.display()
+        );
+    }
+    let total = all.len();
+    all.sort();
+    all.dedup();
+    assert_eq!(all.len(), total, "有兩次 temp_name 拿到同一個名字");
+}
+
+#[test]
+#[should_panic(expected = "建不起來")]
+fn a_temp_dir_that_already_exists_is_an_error() {
+    let dir = temp_dir("exists");
+    fresh_dir(dir);
 }
 
 /// 一個跑著的 spawner。
@@ -1236,6 +1280,39 @@ fn an_undecodable_frame_ends_the_spawner_and_its_tools() {
     assert!(dies_soon(&pid), "工具還在");
 }
 
+fn send_true(stdin: &mut ChildStdin, id: u32, ws: &Path) {
+    let spawn = Request::Spawn(Spawn {
+        pipes: 0,
+        ..request(id, ws, &["/bin/true"])
+    });
+    let _ = stdin.write_all(&protocol::frame(&protocol::encode_request(&spawn)));
+}
+
+/// 一直送是因為讀端可能還有副本：同一個測試行程裡別的執行緒 fork 之後、exec 之前，子行程握著它，那段期間事件照樣寫得出去。
+fn spawns_until_it_exits(
+    child: &mut Child,
+    stdin: &mut ChildStdin,
+    ws: &Path,
+    first_id: u32,
+    limit: Duration,
+) -> Option<i32> {
+    let deadline = Instant::now() + limit;
+    let mut id = first_id;
+    while Instant::now() < deadline {
+        send_true(stdin, id, ws);
+        id += 1;
+        let step = Instant::now() + Duration::from_millis(100);
+        while Instant::now() < step {
+            if let Some(status) = child.try_wait().unwrap() {
+                return Some(status.code().unwrap_or(-1));
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    child.kill().ok();
+    None
+}
+
 #[test]
 fn losing_the_event_channel_ends_the_spawner() {
     let Spawner {
@@ -1246,15 +1323,33 @@ fn losing_the_event_channel_ends_the_spawner() {
     } = spawner!();
     drop(stdout);
     let ws = temp_dir("ws");
-    // 下一筆事件寫不出去：stdin 還開著，spawner 也要自己收尾。
-    let spawn = Request::Spawn(Spawn {
-        pipes: 0,
-        ..request(1, &ws, &["/bin/true"])
+    assert_eq!(
+        spawns_until_it_exits(&mut child, &mut stdin, &ws, 1, Duration::from_secs(5)),
+        Some(0)
+    );
+}
+
+#[test]
+fn a_reader_that_outlives_the_first_events_still_ends_the_spawner() {
+    let Spawner {
+        mut child,
+        mut stdin,
+        stdout,
+        ..
+    } = spawner!();
+    let ws = temp_dir("ws");
+    let start = Instant::now();
+    let closer = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        drop(stdout);
     });
-    stdin
-        .write_all(&protocol::frame(&protocol::encode_request(&spawn)))
-        .unwrap();
-    assert_eq!(exits_within(&mut child, Duration::from_secs(5)), Some(0));
+    let code = spawns_until_it_exits(&mut child, &mut stdin, &ws, 1, Duration::from_secs(5));
+    closer.join().unwrap();
+    assert_eq!(code, Some(0));
+    assert!(
+        start.elapsed() >= Duration::from_millis(300),
+        "讀端還在時 spawner 就結束了"
+    );
 }
 
 #[test]
@@ -1829,13 +1924,16 @@ fn guard_mode_reports_exec_failures_and_bad_usage() {
     assert_eq!(code(&["--guard", "true"]), Some(125));
 }
 
-/// 起 `--flock`，把 `lock` 接成它的 fd 3；`None` 就讓 fd 3 關著。
 fn flock_on(lock: Option<&std::fs::File>) -> std::process::Output {
+    lock_mode("--flock", lock)
+}
+
+fn lock_mode(mode: &str, lock: Option<&std::fs::File>) -> std::process::Output {
     use std::os::fd::AsRawFd;
     use std::os::unix::process::CommandExt;
     let raw = lock.map(AsRawFd::as_raw_fd);
     let mut command = Command::new(SPAWNER);
-    command.arg("--flock").stdin(Stdio::null());
+    command.arg(mode).stdin(Stdio::null());
     // SAFETY：fork 之後只呼叫 async-signal-safe 的 dup2、fcntl、close。
     unsafe {
         command.pre_exec(move || {
@@ -1858,8 +1956,44 @@ fn flock_on(lock: Option<&std::fs::File>) -> std::process::Output {
     command.output().unwrap()
 }
 
+struct ForkedCopy {
+    pid: libc::pid_t,
+    release: Option<std::io::PipeWriter>,
+}
+
+impl ForkedCopy {
+    fn new() -> Self {
+        use std::os::fd::AsRawFd;
+        let (reader, writer) = std::io::pipe().unwrap();
+        let (r, w) = (reader.as_raw_fd(), writer.as_raw_fd());
+        // SAFETY：fork 之後子行程只呼叫 async-signal-safe 的 close、read、_exit。
+        let pid = unsafe { libc::fork() };
+        assert!(pid >= 0, "fork: {}", std::io::Error::last_os_error());
+        if pid == 0 {
+            unsafe {
+                libc::close(w);
+                let mut byte = 0u8;
+                libc::read(r, (&raw mut byte).cast(), 1);
+                libc::_exit(0);
+            }
+        }
+        ForkedCopy {
+            pid,
+            release: Some(writer),
+        }
+    }
+}
+
+impl Drop for ForkedCopy {
+    fn drop(&mut self) {
+        self.release.take();
+        unsafe { libc::waitpid(self.pid, std::ptr::null_mut(), 0) };
+    }
+}
+
 #[test]
 fn flock_mode_leaves_the_lock_with_the_caller() {
+    use std::os::fd::AsRawFd;
     let path = std::env::temp_dir().join(format!("spawner-flock-{}", std::process::id()));
     let held = std::fs::File::create(&path).unwrap();
     assert_eq!(flock_on(Some(&held)).status.code(), Some(0));
@@ -1868,9 +2002,35 @@ fn flock_mode_leaves_the_lock_with_the_caller() {
     let other = std::fs::File::create(&path).unwrap();
     assert_eq!(flock_on(Some(&other)).status.code(), Some(10));
 
+    // 別的測試執行緒 fork 出、還沒 exec 的子行程也會握著 held 的副本；這裡自己 fork 一個，只關自己的 fd 就放不掉鎖。
+    let copy = ForkedCopy::new();
+    assert_eq!(unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_UN) }, 0);
     drop(held);
     assert_eq!(flock_on(Some(&other)).status.code(), Some(0));
+    drop(copy);
     std::fs::remove_file(&path).unwrap();
+}
+
+#[test]
+fn funlock_mode_releases_while_the_fd_stays_open() {
+    let path = std::env::temp_dir().join(format!("spawner-funlock-{}", std::process::id()));
+    let held = std::fs::File::create(&path).unwrap();
+    let other = std::fs::File::create(&path).unwrap();
+    assert_eq!(flock_on(Some(&held)).status.code(), Some(0));
+    assert_eq!(flock_on(Some(&other)).status.code(), Some(10));
+    assert_eq!(lock_mode("--funlock", Some(&held)).status.code(), Some(0));
+    assert_eq!(flock_on(Some(&other)).status.code(), Some(0));
+    std::fs::remove_file(&path).unwrap();
+}
+
+#[test]
+fn funlock_mode_reports_errors_as_errno() {
+    let out = lock_mode("--funlock", None);
+    assert_eq!(out.status.code(), Some(11));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        libc::EBADF.to_string()
+    );
 }
 
 #[test]

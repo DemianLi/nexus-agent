@@ -1,0 +1,13 @@
+{"type":"session","version":57,"id":"first-token","createdAt":1798272909053,"cwd":"/var/tmp/nexus-session-format-cwd"}
+{"type":"inbox/spliced","seq":0,"time":1798272909055,"data":{"target":"next-turn","start":0,"inserted":[{"id":"45121a10-2420-470f-9e8d-dfba66c12d51","text":"你好","source":{"kind":"user"}}]}}
+{"type":"turn/start","seq":1,"time":1798272909056,"data":{"kind":"message","text":"你好"}}
+{"type":"inbox/spliced","seq":2,"time":1798272909056,"data":{"target":"next-turn","start":0,"removedCount":1,"inserted":[]}}
+{"type":"session/title","seq":3,"time":1798272909057,"data":{"title":"你好","messageSeqs":[1],"source":{"kind":"fallback"}}}
+{"type":"request/system","seq":4,"time":1798272909142,"data":{"system":"\nActions that need approval are sent to the user to approve; without an approval channel they are refused.","reason":"initial"}}
+{"type":"request/header","seq":5,"time":1798272909142,"data":{"header":{"config":{}},"reason":"initial"}}
+{"type":"model/start","seq":6,"time":1798272909142,"data":{}}
+{"type":"model/first-token","seq":7,"time":1798272909144,"data":{"modelCall":6},"ignorable":true}
+{"type":"assistant/message","seq":8,"time":1798272909148,"data":{"message":{"type":"ai","data":{"id":"run-01a2b16a-ff55-7539-ae4b-cf4aa55afe7a","content":[{"type":"text","text":"首字到了。"}],"response_metadata":{"output_version":"v1","finish_reason":"stop"},"tool_calls":[],"invalid_tool_calls":[],"content_blocks":[{"type":"text","text":"首字到了。"}],"additional_kwargs":{}}},"modelCall":6}}
+{"type":"model/end","seq":9,"time":1798272909149,"data":{"modelCall":6}}
+{"type":"context/measure","seq":10,"time":1798272909149,"data":{"approxTokens":1880,"messageCount":1,"thresholds":[{"type":"tokens","value":100000},{"type":"messages","value":60}],"messagesCompactable":false,"breakdown":{"systemTokens":0,"toolsTokens":1875,"messageTokens":5,"messageParts":{"summaryTokens":0,"injectedTokens":0,"toolResultTokens":0,"conversationTokens":5}},"sources":[{"id":"nexus:approval-policy","bytes":106}],"modelCall":6}}
+{"type":"turn/end","seq":11,"time":1798272909159,"data":{}}

@@ -1,15 +1,13 @@
 /**
  * 起一台給測試打的 serve：平常在測試行程裡（`runServe`）；設了 `NEXUS_E2E_PROCESS_MODEL=per-thread` 就照產品的樣子起
  * ——`serve.ts` 是子行程，`process-model` 那一列換成 per-thread，監督行程（`NEXUS_SUPERVISOR_BIN`）起前台與每條
- * thread 的對話行程，測試從前台的 port 打。
+ * thread 的對話行程，測試從前台的 port 打。再設 `NEXUS_E2E_COMPOSITION=1` 就開組合模式。
  *
  * per-thread 底下只有 {@link RunningServe} 的 `url`、`home`、`close`；伺服器日誌照行交給 `log`。
  * 行程內的接縫（`createAgent`、`workspaceRootOf` 等 {@link RunServeOptions} 的測試鉤子）跨不了行程，給了就拋。
  */
 
-import { spawn } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,8 +19,10 @@ import type { ConversationEntry, WireClient } from '@nexus/wire';
 import { expect, onTestFailed, onTestFinished } from 'vitest';
 
 import { foldTurn, serveClient } from './fixtures.js';
+import { freePort } from './free-port.fixture.js';
 import { resolveHarnessHome } from './harness-home.js';
 import { openJsonlSessionStore } from './jsonl-session-store.js';
+import { spawnServe, stopServe } from './spawn-serve.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe, RunServeOptions } from './serve-run.js';
 
@@ -30,9 +30,25 @@ import type { RunningServe, RunServeOptions } from './serve-run.js';
 export const PROCESS_MODEL_UNDER_TEST: 'single' | 'per-thread' =
   process.env.NEXUS_E2E_PROCESS_MODEL === 'per-thread' ? 'per-thread' : 'single';
 
+export const COMPOSITION_UNDER_TEST =
+  PROCESS_MODEL_UNDER_TEST === 'per-thread' && process.env.NEXUS_E2E_COMPOSITION === '1';
+
+/**
+ * 在 `it` 裡起 serve 的測試逐支帶的時限：vitest 預設 5000 ms 在慢的 CI runner 上不夠它們起完 serve、跑完。
+ *
+ * 15 s 從 CI 量到的耗時推算（#4249）：吃預設時限、起過 serve 的測試，`post-merge.yml` 三輪（50586827031、50586840325、
+ * 50588871975）裡最慢的一支 3445 ms；撞逾時那幾輪整台 runner 慢約 3.35 倍（48996107157 的 `test-harness (3/4)` tests 1205 s，
+ * 同一片在上面三輪最快 360 s），3445 × 3.35 ≈ 11.5 s，進位到 15 s。
+ *
+ * per-thread 底下是 `undefined`，交回 `ci.yml` per-thread 那幾步的 `--testTimeout`（30–90 s）；給數字會蓋過它、縮回 15 s。
+ */
+export const SERVE_TEST_TIMEOUT_MS: number | undefined =
+  PROCESS_MODEL_UNDER_TEST === 'per-thread' ? undefined : 15_000;
+
 /** per-thread 底下 fixture 自己那一層 `--patch`（切 `process-model`）放在這個前綴的暫存目錄；日誌裡提到它的行是 fixture 的，不是產品的。 */
 export const FIXTURE_PATCH_DIR_PREFIX = 'nexus-serve-under-test-';
 
+const START_WAIT_SECONDS = 120;
 const SERVE = fileURLToPath(new URL('./serve.ts', import.meta.url));
 const LISTENING_URL = /nexus-agent 在 (http:\/\/127\.0\.0\.1:\d+)\//u;
 /** 起動披露裡「探針：」那一行（`serve-run.ts` 的起動披露；它之後到 `runServe` 回傳之間沒有 await）。 */
@@ -43,17 +59,12 @@ const PORTABLE = new Set(['argv', 'cwd', 'log', 'env']);
 /** per-thread 底下拿得到的那幾樣。 */
 export type ServeUnderTest = Pick<RunningServe, 'url' | 'home' | 'close'> & Partial<RunningServe>;
 
-async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      server.close(() =>
-        resolve(typeof address === 'object' && address !== null ? address.port : 0),
-      );
-    });
-  });
+export function processModelPatch(
+  supervisor: string,
+  env: Readonly<Record<string, string | undefined>>,
+): string {
+  const composition = env.NEXUS_E2E_COMPOSITION === '1' ? '    composition: true\n' : '';
+  return `- id: process-model\n  config:\n    mode: per-thread\n    supervisorBinary: ${supervisor}\n${composition}`;
 }
 
 /** `--port 0` 換成一個空著的 port：子行程印的網址才對得上。 */
@@ -65,7 +76,15 @@ function withPort(argv: readonly string[], port: number): string[] {
   return out;
 }
 
-async function startPerThread(options: RunServeOptions): Promise<ServeUnderTest | undefined> {
+function startPerThread(options: RunServeOptions): Promise<ServeUnderTest | undefined> {
+  return startPerThreadFrom(options, { serve: SERVE, waitMs: START_WAIT_SECONDS * 1000 });
+}
+
+/** per-thread 那一支；起哪支腳本、等多久由呼叫方給。 */
+export async function startPerThreadFrom(
+  options: RunServeOptions,
+  entry: { readonly serve: string; readonly waitMs: number },
+): Promise<ServeUnderTest | undefined> {
   const supervisor = process.env.NEXUS_SUPERVISOR_BIN;
   if (supervisor === undefined) throw new Error('per-thread 要設 NEXUS_SUPERVISOR_BIN');
   const seams = Object.keys(options).filter((key) => !PORTABLE.has(key));
@@ -74,14 +93,10 @@ async function startPerThread(options: RunServeOptions): Promise<ServeUnderTest 
   }
   const dir = await mkdtemp(join(tmpdir(), FIXTURE_PATCH_DIR_PREFIX));
   const patch = join(dir, 'process-model.patch.yml');
-  await writeFile(
-    patch,
-    `- id: process-model\n  config:\n    mode: per-thread\n    supervisorBinary: ${supervisor}\n`,
-    'utf8',
-  );
+  await writeFile(patch, processModelPatch(supervisor, process.env), 'utf8');
   const port = await freePort();
   const argv = [...withPort(options.argv, port), '--patch', patch];
-  const child = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), SERVE, ...argv], {
+  const child = spawnServe(['--import', import.meta.resolve('tsx'), entry.serve, ...argv], {
     cwd: options.cwd ?? process.cwd(),
     env: {
       PATH: process.env.PATH ?? '',
@@ -92,16 +107,15 @@ async function startPerThread(options: RunServeOptions): Promise<ServeUnderTest 
       }),
       ...options.env,
     },
-    stdio: ['ignore', 'pipe', 'pipe'],
   });
   const log = options.log ?? (() => undefined);
   let pending = '';
   let all = '';
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
-  const listeningUrl = await new Promise<string | undefined>((resolve, reject) => {
+  const listening = new Promise<string | undefined>((resolve, reject) => {
     const timer = setTimeout(() => {
-      reject(new Error(`60 秒內沒起好：\n${all}`));
-    }, 60_000);
+      reject(new Error(`${String(entry.waitMs / 1000)} 秒內沒起好：\n${all}`));
+    }, entry.waitMs);
     let found: string | undefined;
     let disclosed = false;
     let quiet: NodeJS.Timeout | undefined;
@@ -135,6 +149,11 @@ async function startPerThread(options: RunServeOptions): Promise<ServeUnderTest 
       else reject(new Error(`serve 起不來（exit ${String(code)}）：\n${all}`));
     });
   });
+  const listeningUrl = await listening.catch(async (error: unknown) => {
+    await stopServe(child);
+    await rm(dir, { recursive: true, force: true });
+    throw error;
+  });
   if (listeningUrl === undefined) {
     await rm(dir, { recursive: true, force: true });
     return undefined;
@@ -145,8 +164,7 @@ async function startPerThread(options: RunServeOptions): Promise<ServeUnderTest 
     home: resolveHarnessHome({ HOME: process.env.HOME, ...options.env }),
     close: () =>
       (closing ??= (async () => {
-        if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
-        await exited;
+        await stopServe(child);
         if (pending !== '') log(pending);
         await rm(dir, { recursive: true, force: true });
       })()),

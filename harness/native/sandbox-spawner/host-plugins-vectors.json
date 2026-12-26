@@ -130,6 +130,73 @@
           }
         }
       ]
+    },
+    {
+      "name": "組合模式：多 servers、credentials 與 stdioHost",
+      "env": {},
+      "names": {
+        "servers": {
+          "notes": {
+            "server": {
+              "serverName": "notes",
+              "connection": {
+                "transport": "stdio",
+                "command": "/usr/bin/notes",
+                "env": {}
+              }
+            },
+            "wrap": "sandbox",
+            "sandbox": {
+              "readable": ["/data"],
+              "writable": ["/out"]
+            }
+          }
+        },
+        "credentials": "/home/u/.nexus-agent/.credentials.yaml",
+        "stdioHost": {
+          "parentEnv": {
+            "PATH": "/usr/bin"
+          },
+          "spawner": "/opt/native/nexus-sandbox-spawner",
+          "systemReadable": ["/usr"],
+          "serveHome": "/home/u/.nexus-agent",
+          "userHomes": ["/home/u"]
+        }
+      },
+      "file": [
+        {
+          "name": "mcp",
+          "config": {
+            "servers": {
+              "notes": {
+                "server": {
+                  "serverName": "notes",
+                  "connection": {
+                    "transport": "stdio",
+                    "command": "/usr/bin/notes",
+                    "env": {}
+                  }
+                },
+                "wrap": "sandbox",
+                "sandbox": {
+                  "readable": ["/data"],
+                  "writable": ["/out"]
+                }
+              }
+            },
+            "credentials": "/home/u/.nexus-agent/.credentials.yaml",
+            "stdioHost": {
+              "parentEnv": {
+                "PATH": "/usr/bin"
+              },
+              "spawner": "/opt/native/nexus-sandbox-spawner",
+              "systemReadable": ["/usr"],
+              "serveHome": "/home/u/.nexus-agent",
+              "userHomes": ["/home/u"]
+            }
+          }
+        }
+      ]
     }
   ]
 }

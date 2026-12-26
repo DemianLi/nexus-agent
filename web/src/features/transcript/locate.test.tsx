@@ -7,11 +7,6 @@ import { Script } from '@/test/conversation-frames';
 
 import { findTranscriptItem, locateTranscriptItem, registerTranscriptScroller } from './locate';
 
-/**
- * 「定位」怎麼捲（[#1033](https://github.com/DemianLi/nexus-agent/issues/1033)）：串流中對話區在自動捲到底，直接 `scrollIntoView`
- * 會被拉回去（實機量過：1280 寬那一格始終進不了視野），所以要走對話區自己登記的 `scrollToMessage`。
- */
-
 afterEach(() => {
   cleanup();
   document.body.replaceChildren();

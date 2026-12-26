@@ -1,8 +1,8 @@
 //! 一台 MCP server 的設定：`mcpConfigSchema` 的 HTTP 與 stdio 兩支怎麼解、池的鍵、日誌裡的名字，與錯誤訊息裡要換掉的秘密。
 //! 照 `harness/packages/nexus-plugin-mcp/src/index.ts` 的設定；錯誤訊息講欄位，不帶值。
 //!
-//! stdio 收的是 TS 算好的成品（`harness/apps/harness/src/mcp-host-stdio-row.ts`）：`command`／`args` 已經照沙箱政策包好，`env` 是清洗過的父環境疊上
-//! 設定的整份，`credentialEnv` 標出其中哪幾個名字的值來自憑證。宿主只驗形狀，不重算政策、不疊自己的環境。
+//! stdio 收的是成品：`command`／`args` 已經照沙箱政策包好，`env` 是清洗過的父環境疊上設定的整份，`credentialEnv` 標出其中哪幾個名字的值來自憑證。
+//! 成品由 TS 算好（`harness/apps/harness/src/mcp-host-stdio-row.ts`），或由宿主照 `servers` 表的 `wrap` 包好（[`super::wrap`]）；解析本身只驗形狀，不重算政策、不疊自己的環境。
 
 use std::time::Duration;
 

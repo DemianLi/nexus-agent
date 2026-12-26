@@ -31,6 +31,8 @@
  * @module
  */
 
+import type { UplinkResultOf } from './uplink-result-schema.js';
+
 /** 這個檔定義的 method。 */
 export const SUBAGENT_LIST_METHOD = 'subagent.list';
 
@@ -52,10 +54,7 @@ export interface SubagentListCommand {
   readonly params: Record<string, never>;
 }
 
-export type SubagentListResult = {
-  readonly ok: true;
-  readonly value: { readonly subagents: readonly SubagentKind[] };
-};
+export type SubagentListResult = UplinkResultOf<'subagent.list'>;
 
 /** 使用者在這句話裡點名的對象。 */
 export interface SubagentMention {

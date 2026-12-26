@@ -53,28 +53,23 @@ function ratingsServer() {
   let holding = false;
   const held: (() => void)[] = [];
   let openPut: (() => void) | undefined;
-  const feedbackList = vi.fn(async () => {
+  const feedbackList = vi.fn<WireClient['feedbackList']>(async () => {
     const items = [...stored.values()];
     if (holding) await new Promise<void>((resolve) => held.push(resolve));
     return { kind: 'ok', result: { ok: true, value: { items } } };
   });
-  const feedbackPut = vi.fn(
-    async (
-      _threadId: string,
-      params: { messageId: string; rating: WireFeedbackItem['rating'] },
-    ) => {
-      await new Promise<void>((resolve) => (openPut = resolve));
-      const item: WireFeedbackItem = {
-        messageId: params.messageId,
-        rating: params.rating,
-        version: 'v-put',
-        createdAt: 0,
-        updatedAt: 0,
-      };
-      stored.set(item.messageId, item);
-      return { kind: 'ok', result: { ok: true, value: item } };
-    },
-  );
+  const feedbackPut = vi.fn<WireClient['feedbackPut']>(async (_threadId, params) => {
+    await new Promise<void>((resolve) => (openPut = resolve));
+    const item: WireFeedbackItem = {
+      messageId: params.messageId,
+      rating: params.rating,
+      version: 'v-put',
+      createdAt: 0,
+      updatedAt: 0,
+    };
+    stored.set(item.messageId, item);
+    return { kind: 'ok', result: { ok: true, value: item } };
+  });
   return {
     stored,
     feedbackList,
@@ -133,7 +128,7 @@ describe.each([false, true])(
 
     it('伺服器不收評分（#1849）：停用；重接之後重讀，伺服器改成收評分就恢復', async () => {
       let unsupported = true;
-      const feedbackList = vi.fn(async () =>
+      const feedbackList = vi.fn<WireClient['feedbackList']>(async () =>
         unsupported
           ? { kind: 'rejected', code: 'not_supported', message: '這個組裝沒有掛落盤，評分存不住' }
           : {
@@ -235,7 +230,10 @@ describe.each([false, true])(
 
 describe('回饋對話框與狀態列', () => {
   it('只打 /feedback：核心清掉狀態列、不送出，對話框由回饋 hook 開；帶了文字的不是這一條', async () => {
-    const feedbackRecord = vi.fn(async () => ({ kind: 'ok' }));
+    const feedbackRecord = vi.fn<WireClient['feedbackRecord']>(async () => ({
+      kind: 'ok',
+      result: { ok: true, value: { recorded: true } },
+    }));
     const { client } = scriptedClient({ feedbackRecord });
     const { result } = renderFeedback(client);
     await tick();
@@ -255,7 +253,10 @@ describe('回饋對話框與狀態列', () => {
   });
 
   it('送出成功：框關掉，狀態列說謝謝，原本的錯誤清掉', async () => {
-    const feedbackRecord = vi.fn(async () => ({ kind: 'ok' }));
+    const feedbackRecord = vi.fn<WireClient['feedbackRecord']>(async () => ({
+      kind: 'ok',
+      result: { ok: true, value: { recorded: true } },
+    }));
     const { client } = scriptedClient({ feedbackRecord });
     const { result } = renderFeedback(client);
     await tick();
@@ -272,6 +273,28 @@ describe('回饋對話框與狀態列', () => {
     expect(result.current.conversation.slashError).toBeUndefined();
   });
 
+  it('這條 thread 還沒開過（target_not_found）：框留著、講失敗，不說謝謝（#3324）', async () => {
+    const feedbackRecord = vi.fn<WireClient['feedbackRecord']>(async () => ({
+      kind: 'ok',
+      result: { ok: false, error: { code: 'target_not_found' } },
+    }));
+    const { client } = scriptedClient({ feedbackRecord });
+    const { result } = renderFeedback(client);
+    await tick();
+    await act(async () => {
+      await result.current.conversation.send('/feedback');
+    });
+    await act(async () => {
+      await result.current.feedback.submitFeedback({ text: '很慢' });
+    });
+    expect(result.current.feedback.feedbackDialog).toEqual({
+      target: { kind: 'session' },
+      submitting: false,
+      failure: FEEDBACK_COPY.generic,
+    });
+    expect(result.current.conversation.slashNotice).not.toBe(FEEDBACK_COPY.recorded);
+  });
+
   it('再點已選的那顆收回，失敗的話講在狀態列的錯誤那一格', async () => {
     const stored: WireFeedbackItem = {
       messageId: 'm1',
@@ -280,13 +303,13 @@ describe('回饋對話框與狀態列', () => {
       createdAt: 0,
       updatedAt: 0,
     };
-    const feedbackList = vi.fn(async () => ({
+    const feedbackList = vi.fn<WireClient['feedbackList']>(async () => ({
       kind: 'ok',
       result: { ok: true, value: { items: [stored] } },
     }));
-    const feedbackDelete = vi.fn(async () => ({
+    const feedbackDelete = vi.fn<WireClient['feedbackDelete']>(async () => ({
       kind: 'rejected',
-      code: 'version-conflict',
+      code: 'version_conflict',
       message: '別處改過了',
     }));
     const { client } = scriptedClient({ feedbackList, feedbackDelete });

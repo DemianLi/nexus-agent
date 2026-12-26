@@ -5,7 +5,7 @@ import { AIMessage, AIMessageChunk } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import type { CallbackManagerForLLMRun } from '@langchain/core/callbacks/manager';
 import type { ChatGenerationChunk, ChatResult } from '@langchain/core/outputs';
-import { assertImageBudget, IMAGE_BUDGET_PROPERTY } from '@nexus/core';
+import { assertImageBudget, beginFirstToken, IMAGE_BUDGET_PROPERTY } from '@nexus/core';
 import type { ImageBudget } from '@nexus/core';
 
 import type { ModelDescription, ModelPort, ModelRequest, ModelStreamChunk } from '@nexus/model';
@@ -34,8 +34,7 @@ export interface ScriptedToolCall {
   readonly name: string;
   readonly args: Record<string, unknown>;
   /**
-   * 指定 `tool_call_id`。預設是 `call_<輪>_<序>`——**兩顆假模型（root 與子代理）的編號會撞**，
-   * 而線上的折疊器照 id 認卡，撞了就是同一張卡；要在同一條線上看兩邊的卡時，子代理那邊給一個不撞的。
+   * 指定 `tool_call_id`。預設是 `call_<輪>_<序>`——**兩顆假模型（root 與子代理）的編號會撞**。
    */
   readonly id?: string;
 }
@@ -312,6 +311,7 @@ export class ScriptedChatModel extends BaseChatModel implements ModelPort {
     options?: this['ParsedCallOptions'],
     runManager?: CallbackManagerForLLMRun,
   ): AsyncGenerator<ChatGenerationChunk> {
+    const noteFirstToken = beginFirstToken();
     this.record(messages);
     const turn = this.nextTurn();
     const message = this.toMessage(turn);
@@ -323,6 +323,7 @@ export class ScriptedChatModel extends BaseChatModel implements ModelPort {
       if (turn.tokenDelayMs !== undefined) {
         await new Promise((resolve) => setTimeout(resolve, turn.tokenDelayMs));
       }
+      noteFirstToken?.(token);
       await runManager?.handleLLMNewToken(token);
       yield {
         text: token,

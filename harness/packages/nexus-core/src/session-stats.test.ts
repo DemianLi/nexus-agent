@@ -230,3 +230,114 @@ describe('單元的形狀', () => {
     ]);
   });
 });
+
+describe('首字延遲與解碼', () => {
+  const start = (time: number, seq: number) =>
+    ({ ...ev('model/start', time), seq }) as SessionEvent;
+  const first = (time: number, modelCall: number) => ev('model/first-token', time, { modelCall });
+  const usage = (time: number, modelCall: number, outputTokens: number) =>
+    ev('model/usage', time, {
+      modelCall,
+      inputTokens: 1,
+      outputTokens,
+      totalTokens: 1 + outputTokens,
+    });
+  const end = (time: number, outcome?: 'error' | 'aborted') =>
+    ev('model/end', time, outcome === undefined ? {} : { outcome });
+  const base = { turns: 0, steps: 0, llmMs: 0, toolMs: 0 };
+
+  it('兩次呼叫的首字延遲、解碼時間與輸出 token 各自加總', () => {
+    expect(
+      deriveSessionStats([
+        start(100, 1),
+        first(140, 1),
+        usage(300, 1, 20),
+        end(340),
+        start(500, 2),
+        first(560, 2),
+        usage(600, 2, 5),
+        end(610),
+      ]),
+    ).toEqual({
+      ...base,
+      turns: 1,
+      steps: 2,
+      llmMs: 240 + 110,
+      ttftMs: 40 + 60,
+      ttftSteps: 2,
+      decodeMs: 200 + 50,
+      decodeTokens: 25,
+    });
+  });
+
+  it.each([
+    ['沒有首字（只叫工具、非串流、舊日誌）', [start(0, 1), usage(5, 1, 9), end(10)], {}],
+    ['有首字沒有用量', [start(0, 1), first(4, 1), end(10)], { ttftMs: 4, ttftSteps: 1 }],
+    [
+      '吐了字才失敗',
+      [start(0, 1), first(4, 1), usage(9, 1, 3), end(10, 'error')],
+      { ttftMs: 4, ttftSteps: 1 },
+    ],
+    [
+      '吐了字才被停止',
+      [start(0, 1), first(4, 1), usage(9, 1, 3), end(10, 'aborted')],
+      { ttftMs: 4, ttftSteps: 1 },
+    ],
+    ['沒有開著的呼叫時來的首字不收', [first(0, 1), start(0, 1), end(10)], {}],
+    ['指向別次呼叫的首字不收', [start(0, 1), first(4, 7), usage(9, 1, 3), end(10)], {}],
+    [
+      '指向別次呼叫的用量不收',
+      [start(0, 1), first(4, 1), usage(9, 7, 3), end(10)],
+      { ttftMs: 4, ttftSteps: 1 },
+    ],
+  ])('%s', (_name, events, timings) => {
+    expect(deriveSessionStats(events)).toStrictEqual({
+      turns: 1,
+      steps: 1,
+      llmMs: 10,
+      toolMs: 0,
+      ...timings,
+    });
+  });
+
+  it('時鐘往回調，首字比 model/start 早：TTFT 記 0，整顆統計還在', () => {
+    expect(deriveSessionStats([start(100, 1), first(90, 1), end(120)])).toStrictEqual({
+      turns: 1,
+      steps: 1,
+      llmMs: 20,
+      toolMs: 0,
+      ttftMs: 0,
+      ttftSteps: 1,
+    });
+  });
+
+  it('時鐘往回調，model/end 比首字早：解碼記 0，整顆統計還在', () => {
+    expect(
+      deriveSessionStats([start(100, 1), first(150, 1), usage(150, 1, 3), end(140)]),
+    ).toStrictEqual({
+      turns: 1,
+      steps: 1,
+      llmMs: 40,
+      toolMs: 0,
+      ttftMs: 50,
+      ttftSteps: 1,
+      decodeMs: 0,
+      decodeTokens: 3,
+    });
+  });
+
+  it('時鐘往回調，model/end 比 model/start 早：模型耗時記 0', () => {
+    expect(deriveSessionStats([start(100, 1), end(90)])).toStrictEqual({
+      turns: 1,
+      steps: 1,
+      llmMs: 0,
+      toolMs: 0,
+    });
+  });
+
+  it('崩潰前開著的呼叫，首字不帶進重啟之後', () => {
+    expect(
+      deriveSessionStats([start(0, 1), first(4, 1), ev('session/end-seed', 5), end(10)]),
+    ).toStrictEqual({ turns: 1, steps: 1, llmMs: 0, toolMs: 0 });
+  });
+});

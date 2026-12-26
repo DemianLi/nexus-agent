@@ -11,6 +11,7 @@ import { bodyLog } from '../fixtures.js';
 import { startScriptedServe } from '../scripted-serve.js';
 import type { ScriptedServe } from '../scripted-serve.js';
 import { attachmentImagesConfigSchema } from './attachment-images.js';
+import { SERVE_TEST_TIMEOUT_MS } from '../serve-under-test.fixture.js';
 
 let serve: ScriptedServe | undefined;
 
@@ -28,11 +29,11 @@ async function startupLines(extraRows = ''): Promise<string[]> {
 }
 
 describe('圖片轉碼併發的設定列', () => {
-  it('出廠是 2', async () => {
+  it('出廠是 2', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
     expect(await startupLines()).toEqual(['圖片轉碼併發：2 張（超過的排隊）']);
   });
 
-  it('patch 改成 3，serve 的附件儲存就是 3', async () => {
+  it('patch 改成 3，serve 的附件儲存就是 3', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
     expect(
       await startupLines(
         '- id: attachment-images\n  config:\n    imageCompressionConcurrency: 3\n',

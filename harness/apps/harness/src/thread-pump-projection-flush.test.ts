@@ -1,6 +1,6 @@
 /**
- * root 一輪收尾時投影合併視窗的 flush：輪中變的投影值在視窗裡等，`turn/end` 把待送的當場送掉。
- * `turn/failed` 不 flush：待送的值要等視窗到，視窗內收線就丟掉。
+ * root 一輪收尾時投影合併視窗的 flush：輪中變的投影值在視窗裡等，`turn/end` 與 `turn/failed` 都把待送的當場送掉
+ * （輪的 fold 把兩者都算收輪）。收線之前送出，視窗內 `dispose` 不會丟值。
  *
  * **零憑證、零外部連線**。
  */
@@ -91,11 +91,13 @@ describe('輪收尾時投影合併視窗的 flush', () => {
     await until(() => run.probes() === 1, 5000);
   });
 
-  it('turn/failed 不 flush：待送的值還在視窗裡', async () => {
+  it('turn/failed 也把待送的當場送掉，緊接著收線也不丟值', async () => {
     const run = await runningTurn();
     run.pump.sessions.root.append('tool/call', { callId: 'c1', name: 'x', arguments: '{}' });
-    run.pump.sessions.root.append('turn/failed', { message: '壞了' });
     await settle();
     expect(run.probes()).toBe(0);
+    run.pump.sessions.root.append('turn/failed', { message: '壞了' });
+    run.pump.close();
+    await until(() => run.probes() === 1, 5000);
   });
 });

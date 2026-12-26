@@ -12,3 +12,4 @@ pub mod service;
 pub mod stderr_tail;
 pub mod stdio;
 pub mod supervisor;
+pub mod wrap;

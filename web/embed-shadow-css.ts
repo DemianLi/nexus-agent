@@ -9,6 +9,7 @@ import type { Plugin } from 'vite';
  * - `:root`、`html`、`body` 換成元素裡最外層那個 wrapper（{@link SHADOW_ROOT_CLASS}）：shadow root 裡沒有這三個元素，token 與
  *   底色字色要落在 wrapper 上。`:root:root` 照樣是兩次，specificity 不變。
  * - 只看寬度的 `@media` 換成 `@container`：元素填滿父容器，斷點跟著元素自己的寬度走，不跟視窗。`prefers-*`、`hover` 這類不換。
+ *   Tailwind 的 `max-*` 與 `(width < …)` 在建置後是 `not all and (…)`，一併換。
  */
 
 /** shadow root 裡最外層那個元素的 class，同時是 container query 的容器。 */
@@ -31,7 +32,18 @@ const ROOT_ELEMENT = /(^|[{};,>+~(\s])(?:html|body)(?=[\s,{.:[>+~)])/gu;
 const MEDIA = /@media\s*([^{;]+)\{/gu;
 // 一個 `(…width…)` 條件，`and` 串起來的也算；寬度以外的條件只要出現一個就整條不換。
 const WIDTH_FEATURE = String.raw`\(\s*(?:(?:min|max)-)?width\s*[:<>=][^()]*\)`;
+const SINGLE_WIDTH = new RegExp(String.raw`^${WIDTH_FEATURE}$`, 'u');
 const WIDTH_ONLY = new RegExp(String.raw`^${WIDTH_FEATURE}(?:\s+and\s+${WIDTH_FEATURE})*$`, 'u');
+const NEGATION = /^not\s+all\s+and\s+/u;
+
+function containerCondition(media: string): string | undefined {
+  const negated = NEGATION.test(media);
+  const query = media.replace(NEGATION, '');
+  if (!WIDTH_ONLY.test(query)) return undefined;
+  if (!negated) return query;
+  // container 的 `not` 只接一組括號：多個條件要先包起來，不然整條 `@container` 解析不過。
+  return SINGLE_WIDTH.test(query) ? `not ${query}` : `not (${query})`;
+}
 
 /** 把一份 CSS 改寫成 shadow root 用的與 document 層用的兩份。 */
 export function toShadowCss(css: string): ShadowCss {
@@ -43,11 +55,10 @@ export function toShadowCss(css: string): ShadowCss {
   const shadow = rest
     .replace(ROOT, `.${SHADOW_ROOT_CLASS}`)
     .replace(ROOT_ELEMENT, (_match, before: string) => `${before}.${SHADOW_ROOT_CLASS}`)
-    .replace(MEDIA, (match, condition: string) =>
-      WIDTH_ONLY.test(condition.trim())
-        ? `@container ${SHADOW_CONTAINER_NAME} ${condition.trim()}{`
-        : match,
-    );
+    .replace(MEDIA, (match, media: string) => {
+      const condition = containerCondition(media.trim());
+      return condition === undefined ? match : `@container ${SHADOW_CONTAINER_NAME} ${condition}{`;
+    });
   return { shadow, document: hoisted.join('\n') };
 }
 
@@ -58,7 +69,7 @@ const INLINE_MODULE = /^export default (".*");?\s*$/su;
  * embed 建置用的外掛：
  *
  * - 每個 `?inline` 的 CSS 模組改寫成 {@link ShadowCss}，預設匯出 `shadow`、另外匯出 `documentCss`；
- * - 元件裡直接 `import` 的 CSS（`markdown-text.tsx` 的 KaTeX）換成空模組：那種 import 只會產出一個沒人載入的 `.css` 檔，
+ * - 元件裡直接 `import` 的 CSS（`shared/markdown/katex.tsx` 的 KaTeX）換成空模組：那種 import 只會產出一個沒人載入的 `.css` 檔，
  *   embed 的入口另外用 `?inline` 收它；
  * - 產物裡出現任何 `.css` 檔就讓建置失敗：那表示有一份樣式沒進到 shadow root。
  */

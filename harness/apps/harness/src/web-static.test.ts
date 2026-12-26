@@ -2,6 +2,7 @@
  * 由 serve 服務 `dist`。
  */
 
+import { createHash } from 'node:crypto';
 import { chmod, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,16 +18,35 @@ const SIGNED_IN = 'nexus-acct-test=signed-in';
 const isSignedIn = (headers: Headers): boolean => headers.get('cookie') === SIGNED_IN;
 const cookie = SIGNED_IN;
 
+const HASHED = [
+  'assets/index-BQhdFMY1.js',
+  'assets/index-C_dr-2wy.css',
+  'assets/KaTeX_Caligraphic-Regular-CTRA-rTL.woff',
+];
+const NOT_LONG_CACHED = [
+  'embed.js',
+  'assets/fonts/Geist-OFL.txt',
+  'assets/fonts/nested-BQhdFMY1.js',
+];
+
 let dist: string;
 let handle: (request: Request) => Promise<Response>;
 
 function get(
   path: string,
-  init: { readonly cookie?: string; readonly method?: string } = {},
+  init: {
+    readonly cookie?: string;
+    readonly method?: string;
+    readonly ifNoneMatch?: string;
+  } = {},
 ): Request {
   return new Request(`http://${AUTHORITY}${path}`, {
     method: init.method ?? 'GET',
-    headers: { host: AUTHORITY, ...(init.cookie === undefined ? {} : { cookie: init.cookie }) },
+    headers: {
+      host: AUTHORITY,
+      ...(init.cookie === undefined ? {} : { cookie: init.cookie }),
+      ...(init.ifNoneMatch === undefined ? {} : { 'if-none-match': init.ifNoneMatch }),
+    },
   });
 }
 
@@ -38,7 +58,9 @@ beforeAll(async () => {
   await writeFile(join(dist, 'assets', 'app.css'), 'body{}');
   await writeFile(join(dist, 'assets', 'fonts', 'inter.woff2'), 'font');
   await writeFile(join(dist, 'assets', 'data.bin'), 'bin');
+  await writeFile(join(dist, 'nexus-chat.d.ts'), 'declare const nexus: 1;');
   await writeFile(join(dist, 'login.html'), LOGIN);
+  for (const name of [...HASHED, ...NOT_LONG_CACHED]) await writeFile(join(dist, name), name);
   await writeFile(join(dist, '..', 'secret.txt'), 'outside');
 
   handle = createWebStaticHandler({ distRoot: dist, isSignedIn });
@@ -105,14 +127,78 @@ describe('createWebStaticHandler', () => {
       ['/assets/app.css', 'text/css; charset=utf-8', 'body{}'],
       ['/assets/fonts/inter.woff2', 'font/woff2', 'font'],
       ['/assets/data.bin', 'application/octet-stream', 'bin'],
+      ['/assets/fonts/Geist-OFL.txt', 'text/plain; charset=utf-8', 'assets/fonts/Geist-OFL.txt'],
+      ['/nexus-chat.d.ts', 'text/plain; charset=utf-8', 'declare const nexus: 1;'],
     ];
     for (const [path, type, body] of cases) {
       const response = await handle(get(path));
       expect(response.status).toBe(200);
       expect(response.headers.get('content-type')).toBe(type);
-      expect(response.headers.get('cache-control')).toBeNull();
+      expect(response.headers.get('cache-control')).toBe('no-cache');
       expect(await response.text()).toBe(body);
     }
+  });
+
+  it('assets/ 底下帶雜湊的資產：GET 與 HEAD 都長快取加 immutable', async () => {
+    for (const name of HASHED) {
+      for (const method of ['GET', 'HEAD']) {
+        const served = await handle(get(`/${name}`, { method }));
+        expect({ name, method, cache: served.headers.get('cache-control') }).toEqual({
+          name,
+          method,
+          cache: 'public, max-age=31536000, immutable',
+        });
+        expect(served.headers.get('etag')).toBeNull();
+      }
+    }
+  });
+
+  it('固定檔名的檔（embed.js、字型授權、assets 子目錄裡的）帶 no-cache 與弱 ETag', async () => {
+    for (const name of NOT_LONG_CACHED) {
+      for (const method of ['GET', 'HEAD']) {
+        const served = await handle(get(`/${name}`, { method }));
+        expect({
+          name,
+          status: served.status,
+          cache: served.headers.get('cache-control'),
+        }).toEqual({ name, status: 200, cache: 'no-cache' });
+        expect(served.headers.get('etag')).toMatch(/^W\/"[A-Za-z0-9_-]+"$/);
+      }
+    }
+  });
+
+  it('If-None-Match 對得上：304、不帶本體', async () => {
+    const etag = (await handle(get('/embed.js'))).headers.get('etag') ?? '';
+    for (const method of ['GET', 'HEAD']) {
+      const again = await handle(get('/embed.js', { method, ifNoneMatch: etag }));
+      expect(again.status).toBe(304);
+      expect(again.headers.get('etag')).toBe(etag);
+      expect(again.headers.get('cache-control')).toBe('no-cache');
+      expect(again.body).toBeNull();
+    }
+  });
+
+  it('檔案改了：舊 ETag 拿到 200 的新內容與新 ETag', async () => {
+    const file = join(dist, 'embed-changing.js');
+    await writeFile(file, 'old');
+    const etag = (await handle(get('/embed-changing.js'))).headers.get('etag') ?? '';
+    await writeFile(file, 'new');
+    const after = await handle(get('/embed-changing.js', { ifNoneMatch: etag }));
+    expect(after.status).toBe(200);
+    expect(after.headers.get('etag')).not.toBe(etag);
+    expect(await after.text()).toBe('new');
+  });
+
+  it('直接打 /login.html 也不快取', async () => {
+    const served = await handle(get('/login.html'));
+    expect(served.status).toBe(200);
+    expect(served.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('不存在的雜湊檔名回 404、不帶快取標頭', async () => {
+    const missing = await handle(get('/assets/index-DEADBEEF.js'));
+    expect(missing.status).toBe(404);
+    expect(missing.headers.get('cache-control')).toBeNull();
   });
 
   it('找不到、是目錄、中間不是目錄：404', async () => {
@@ -169,5 +255,56 @@ describe('createWebStaticHandler', () => {
     expect((await empty(get('/login'))).status).toBe(404);
     // 登入檢查仍然排在讀檔之前。
     expect((await empty(get('/'))).status).toBe(303);
+  });
+});
+
+const INLINE = '\n      (function () {\n        document.title = "x";\n      })();\n    ';
+const sourceOf = (script: string): string =>
+  `'sha256-${createHash('sha256').update(script).digest('base64')}'`;
+const pageWith = (script: string): string =>
+  `<!doctype html><script>${script}</script><script type="module" src="./assets/app.js"></script>`;
+
+describe('HTML 的安全標頭', () => {
+  let root: string;
+  let serve: (request: Request) => Promise<Response>;
+
+  beforeAll(async () => {
+    root = await mkdtemp(join(tmpdir(), 'nexus-csp-'));
+    await mkdir(join(root, 'assets'));
+    await writeFile(join(root, 'index.html'), pageWith(INLINE));
+    await writeFile(join(root, 'login.html'), pageWith(INLINE.replaceAll('\n', '\r\n')));
+    await writeFile(join(root, 'bare.html'), '<!doctype html><title>bare</title>');
+    await writeFile(join(root, 'assets', 'app.js'), 'console.log(1);');
+    serve = createWebStaticHandler({ distRoot: root, isSignedIn });
+  });
+
+  const csp = (scripts: string): string =>
+    `script-src ${scripts}; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`;
+
+  it('index、/login、直接打 login.html：拒絕被框住，內嵌腳本列 hash（GET 與 HEAD）', async () => {
+    for (const path of ['/', '/index.html', '/login', '/login.html']) {
+      for (const method of ['GET', 'HEAD']) {
+        const served = await serve(get(path, { cookie, method }));
+        expect({
+          path,
+          method,
+          frame: served.headers.get('x-frame-options'),
+          csp: served.headers.get('content-security-policy'),
+        }).toEqual({ path, method, frame: 'DENY', csp: csp(`'self' ${sourceOf(INLINE)}`) });
+      }
+    }
+  });
+
+  it("沒有內嵌腳本的 HTML：script-src 只有 'self'", async () => {
+    const served = await serve(get('/bare.html'));
+    expect(served.headers.get('content-security-policy')).toBe(csp("'self'"));
+    expect(served.headers.get('x-frame-options')).toBe('DENY');
+  });
+
+  it('不是 HTML 的資產不帶這兩個標頭', async () => {
+    const served = await serve(get('/assets/app.js'));
+    expect(served.status).toBe(200);
+    expect(served.headers.get('content-security-policy')).toBeNull();
+    expect(served.headers.get('x-frame-options')).toBeNull();
   });
 });

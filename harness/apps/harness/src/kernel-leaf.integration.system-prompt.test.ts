@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { WireRejectedError } from '@nexus/wire';
@@ -8,7 +7,7 @@ import { foldTurn } from './fixtures.js';
 import { BIN } from './kernel-composition-testkit.js';
 import { startPaired } from './kernel-paired.testkit.js';
 import type { Paired } from './kernel-paired.testkit.js';
-import { closedSessionEvents, sessionsUnder } from './session-files.fixture.js';
+import { settledSessionEvents } from './session-files.fixture.js';
 import {
   dumpSystemPromptBaseline,
   RECORDING_SYSTEM_PROMPT_BASELINE,
@@ -30,12 +29,11 @@ function patchRow(scenario: SystemPromptScenario): string {
 }
 
 async function firstSystemPrompt(one: Paired): Promise<string> {
-  const sessions = join(one.home, 'sessions');
-  if (!existsSync(sessions)) throw new Error('葉子沒有寫會話日誌');
-  for (const session of await sessionsUnder(sessions)) {
-    for (const event of await closedSessionEvents(session)) {
-      if (event.type === 'request/system') return (event.data as { system: string }).system;
-    }
+  const events = await settledSessionEvents(join(one.home, 'sessions'), (soFar) =>
+    soFar.some((event) => event.type === 'request/system'),
+  );
+  for (const event of events) {
+    if (event.type === 'request/system') return (event.data as { system: string }).system;
   }
   throw new Error('會話日誌裡沒有 request/system');
 }

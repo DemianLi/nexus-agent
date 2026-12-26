@@ -192,6 +192,20 @@ describe('回覆串流到一半才接上的下行', () => {
     ]);
   });
 
+  it('沒訂 messages 的線不補送回覆：開線的那一刻佇列是空的', async () => {
+    const run = await running();
+    await run.send(start('r1', 'run-r1'));
+    await run.send(text('r1', '你好'));
+
+    const lifecycleOnly = run.pump.subscribe(['lifecycle']);
+    const messagesLine = run.pump.subscribe(['messages']);
+    expect((await messagesLine.next()).value?.method).toBe('messages');
+    run.feed(COMPLETED);
+    expect((await lifecycleOnly.next()).value?.method).toBe('lifecycle');
+    void lifecycleOnly.return(undefined);
+    void messagesLine.return(undefined);
+  });
+
   it('串流到一半：已吐出的字一次補齊，之後的字接在後面，整則與原文完全相等', async () => {
     const run = await running();
     await run.send(start('r1', 'run-r1'));

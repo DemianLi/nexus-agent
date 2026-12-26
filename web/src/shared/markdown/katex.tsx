@@ -14,6 +14,7 @@
 import { createElement } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import katex from 'katex';
+import 'katex/dist/katex.min.css';
 
 const ERROR_COLOR = 'var(--destructive)';
 
@@ -80,4 +81,14 @@ export function renderTexToReact(value: string, displayMode: boolean): ReactNode
   }
   const parsed = new DOMParser().parseFromString(html, 'text/html');
   return [...parsed.body.childNodes].map(domToReact);
+}
+
+export default function Tex({
+  value,
+  displayMode,
+}: {
+  readonly value: string;
+  readonly displayMode: boolean;
+}) {
+  return <>{renderTexToReact(value, displayMode)}</>;
 }

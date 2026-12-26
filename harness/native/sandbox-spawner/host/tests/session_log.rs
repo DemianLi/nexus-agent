@@ -2,7 +2,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use nexus_host::session_log::{
-    format_version, read_log, scan_body, Layout, ReadError, Writer, WriterError,
+    format_version, interrupted_turn_closers, read_log, scan_body, Layout, ReadError, Writer,
+    WriterError,
 };
 use serde_json::Value;
 
@@ -351,4 +352,108 @@ fn the_header_line_is_checked_before_anything_is_written() {
         ));
     }
     assert!(!layout.store_dir.exists());
+}
+
+const CLOSERS: &str = include_str!("../../session-log-closers-vectors.json");
+const CLOSERS_TABLE: &str = include_str!("../../session-log-closers-table.json");
+const SPEC: &str = include_str!("../../session-log-spec.json");
+
+#[test]
+fn closers_match_the_shared_vectors_byte_for_byte() {
+    let vectors: Value = serde_json::from_str(CLOSERS).unwrap();
+    for case in vectors["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let body = match case["bodyHex"].as_str() {
+            Some(hex) => unhex(hex),
+            None => case["body"].as_str().unwrap().as_bytes().to_vec(),
+        };
+        let accepted = scan_body(&body[..], 2).unwrap().valid_bytes as usize;
+        let got = interrupted_turn_closers(&body[..accepted]).unwrap();
+        assert_eq!(
+            String::from_utf8(got).unwrap(),
+            case["closers"].as_str().unwrap(),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn closers_match_the_generated_table() {
+    let spec: Value = serde_json::from_str(SPEC).unwrap();
+    let text = |key: &str| spec["closers"][key]["text"].as_str().unwrap();
+    let table: Value = serde_json::from_str(CLOSERS_TABLE).unwrap();
+    let mut wrong = Vec::new();
+    for case in table["cases"].as_array().unwrap() {
+        let body = case["body"].as_str().unwrap().as_bytes();
+        let accepted = scan_body(body, 2).unwrap().valid_bytes as usize;
+        let got = interrupted_turn_closers(&body[..accepted])
+            .map(|out| String::from_utf8(out).unwrap())
+            .map_err(|refused| refused.why);
+        let expected = case["rustCloses"].as_str().or(case["closers"].as_str());
+        let same = match (case["refuses"].as_str(), expected) {
+            (Some(why), _) => got == Err(why),
+            (None, Some(expected)) => {
+                let expected = expected
+                    .replace("@U", text("outcomeUnknown"))
+                    .replace("@N", text("notStarted"));
+                got == Ok(expected)
+            }
+            (None, None) => got.is_err(),
+        };
+        if !same {
+            wrong.push(format!("{}: {got:?}", case["name"].as_str().unwrap()));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn closers_refuse_what_they_cannot_reproduce() {
+    let cases = [
+        ("tool/call 沒有 callId", r#""type":"tool/call","data":{}"#.to_owned(), 1, "tool/call 沒有 callId"),
+        ("tool/call 的 data 不是物件", r#""type":"tool/call","data":1"#.to_owned(), 1, "data 不是物件"),
+        ("tool/result 沒有 data", r#""type":"tool/result""#.to_owned(), 1, "data 不是物件"),
+        ("待結呼叫沒有工具名", r#""type":"assistant/message","data":{"message":{"type":"ai","data":{"tool_calls":[{"id":"a"}]}}}"#.to_owned(), 1, "待結的呼叫沒有工具名"),
+        ("本文有一行不是 JSON", "?".to_owned(), 1, "不是 JSON"),
+        ("time 是字串", r#""type":"turn/end","time":"1","data":{}"#.to_owned(), 1, "沒有 time"),
+        ("tool_calls 裡有 null", r#""type":"assistant/message","data":{"message":{"type":"ai","data":{"tool_calls":[null]}}}"#.to_owned(), 1, "tool_calls 裡有 null"),
+        ("內容區塊裡有 null", r#""type":"assistant/message","data":{"message":{"type":"ai","data":{"contentBlocks":[null]}}}"#.to_owned(), 1, "內容區塊裡有 null"),
+        ("message 沒有 data", r#""type":"assistant/message","data":{"message":{"type":"ai"}}"#.to_owned(), 1, "message 沒有 data"),
+        ("沒有 message", r#""type":"assistant/message","data":{}"#.to_owned(), 1, "沒有 message"),
+        ("function.arguments 是物件", r#""type":"assistant/message","data":{"message":{"type":"ai","data":{"additional_kwargs":{"tool_calls":[{"id":"a","function":{"name":"n","arguments":{}}}]}}}}"#.to_owned(), 1, "function.arguments 不是字串"),
+        ("id 是溢位數字", r#""type":"assistant/message","data":{"message":{"type":"ai","data":{"tool_calls":[{"id":1e999,"name":"n"}]}}}"#.to_owned(), 1, "數字超出範圍"),
+        ("名字是溢位數字", r#""type":"assistant/message","data":{"message":{"type":"ai","data":{"tool_calls":[{"id":"a","name":-1e999}]}}}"#.to_owned(), 1, "數字超出範圍"),
+        ("名字是 -0", r#""type":"assistant/message","data":{"message":{"type":"ai","data":{"tool_calls":[{"id":"a","name":-0}]}}}"#.to_owned(), 1, "-0 寫不出"),
+        ("id 裡有 -0", r#""type":"assistant/message","data":{"message":{"type":"ai","data":{"tool_calls":[{"id":{"a":[-0.0]},"name":"n"}]}}}"#.to_owned(), 1, "-0 寫不出"),
+        ("id 裡有溢位數字", r#""type":"assistant/message","data":{"message":{"type":"ai","data":{"tool_calls":[{"id":[1e999],"name":"n"}]}}}"#.to_owned(), 1, "數字超出範圍"),
+        (
+            "id 巢狀超過寫入上限",
+            format!(
+                r#""type":"tool/call","data":{{"name":"n","callId":{}{}}}"#,
+                "[".repeat(598),
+                "]".repeat(598)
+            ),
+            1,
+            "巢狀超過上限",
+        ),
+    ];
+    for (name, event, seq, why) in cases {
+        let body = format!(
+            "{{\"type\":\"turn/start\",\"seq\":0,\"time\":1,\"data\":{{}}}}\n{{\"seq\":1,\"time\":1,{event}}}\n"
+        );
+        let got = interrupted_turn_closers(body.as_bytes()).unwrap_err();
+        assert_eq!((got.seq, got.why), (seq, why), "{name}");
+    }
+}
+
+#[test]
+fn closers_do_not_read_what_a_closed_turn_left_behind() {
+    let body = concat!(
+        "{\"type\":\"turn/start\",\"seq\":0,\"time\":1,\"data\":{}}\n",
+        "{\"type\":\"turn/end\",\"seq\":1,\"time\":1,\"data\":{}}\n",
+        "{\"type\":\"model/end\",\"seq\":2,\"time\":1,\"data\":1}\n",
+        "{\"type\":\"assistant/message\",\"seq\":3,\"time\":1,\"data\":1}\n",
+        "{\"type\":\"tool/call\",\"seq\":4,\"time\":1,\"data\":1}\n",
+    );
+    assert_eq!(interrupted_turn_closers(body.as_bytes()).unwrap(), b"");
 }

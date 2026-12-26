@@ -215,6 +215,7 @@
         "tool/call",
         "tool/result",
         "model/start",
+        "model/first-token",
         "assistant/message",
         "model/end",
         "context/measure"
@@ -437,6 +438,7 @@
         "tool/call",
         "tool/result",
         "model/start",
+        "model/first-token",
         "assistant/message",
         "model/end",
         "context/measure"

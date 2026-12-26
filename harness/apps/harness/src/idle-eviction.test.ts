@@ -509,14 +509,16 @@ describe('H：MCP 收尾有期限（#1543）', () => {
       r.extras.set('t1', {});
 
       r.advance(T);
-      const started = Date.now();
+      // 用單調時鐘量：牆鐘被系統校時往回調時，`Date.now()` 量到的會比實際等的短。
+      const started = performance.now();
       const sweeping = r.handler.sweepIdle();
       await until(() => r.warnings.some((line) => line.startsWith('[閒置逐出]')));
       const back = touch(r, 't1');
       await sweeping;
-      const elapsed = Date.now() - started;
+      const elapsed = performance.now() - started;
       // 下限證明真的卡住了、等滿 MCP 的收尾期限（5 秒）；沒卡住的話這條什麼都沒量到。上限是期限加一點餘裕。
-      expect(elapsed).toBeGreaterThanOrEqual(5000);
+      // Node 的計時器以整數毫秒起算，比單調時鐘量可能早到不滿 1 毫秒，下限只讓這 1 毫秒。
+      expect(elapsed).toBeGreaterThanOrEqual(4999);
       expect(elapsed).toBeLessThan(6000);
       expect(r.disposed).toEqual(['t1']);
       expect((await back).type).toBe('success');

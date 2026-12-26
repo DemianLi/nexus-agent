@@ -1058,6 +1058,76 @@ export async function readRadii<K extends string>(
   return result as { probe: typeof result.probe; radii: Record<K, string[]> };
 }
 
+/**
+ * 每個子頁（`?overlay=`）的 ready 選擇器：選得到、看得見，就是這一頁的主要內容畫完了。「axe 掃每個子頁」掃之前先等它；
+ * 加子頁要在這裡登記（{@link overlayReady}）。延後才畫出來的內容，選擇器要指到那段內容本身，不指外殼或側欄開關。
+ */
+const OVERLAY_READY: Record<string, string> = {
+  dialog: '[data-slot="dialog-content"]',
+  sheet: '[data-slot="sheet-content"]',
+  // 掃描的寬度是桌面，畫的是側欄本體，不是抽屜。
+  'mobile-sidebar': '[data-slot="sidebar-inner"]',
+  feedback: '[data-slot="dialog-content"] [data-slot="textarea"]',
+  'alert-dialog': '[data-slot="alert-dialog-action"]',
+  dropdown: '[data-slot="dropdown-menu-item"]',
+  'dropdown-keyboard': '[data-slot="dropdown-menu-trigger"]',
+  command: '[data-slot="command-item"]',
+  'desktop-sidebar': '[data-slot="sidebar-inset"]',
+  'skip-link': '[data-guard-skip-target]',
+  collapsibles: '[data-testid="todo-panel"]',
+  messages: '[data-testid="ai-entry"]',
+  'transcript-refs': '[data-testid="archived-banner"]',
+  attachments: '[data-testid="sent-attachment"]',
+  'tool-steps': '[data-guard-tool="standalone"] [data-slot="step-row"]',
+  'tool-cards': '[data-guard-cards] [data-testid="tool-entry"]',
+  'container-width': '[data-testid="queue-dock"]',
+  reasoning: '[data-guard-reasoning="panel"] [data-testid="tool-entry"]',
+  'stage-surfaces': '[data-testid="deliverable"]',
+  'diff-stats': '[data-testid="changed-file"]',
+  'diff-view': '[data-guard-diffview="standalone"] [data-slot="diff-view"]',
+  'turn-status': '[data-slot="turn-status"]',
+  'transcript-rows': '[data-guard-rows="empty"] [data-slot="empty-title"]',
+  handoff: '[data-guard-handoff="subagent-idle"]',
+  plan: '[data-testid="goal-bar"]',
+  'trace-heads': '[data-testid="trace-turn-head"]',
+  'trace-empty': '[data-testid="right-sidebar-panel-trace"] [data-slot="empty-title"]',
+  'trace-plan': '[data-testid="trace-plan-outcome"]',
+  'trace-digests': '[data-testid="trace-timeline-span"]',
+  'trace-groups': '[data-testid="trace-timeline-span"]',
+  'trace-subagent': '[data-testid="trace-timeline-span"]',
+  'trace-steps': '[data-testid="trace-timeline-span"]',
+  cost: '[data-testid="cost-subagent"]',
+  // 打開的分頁是觀測；對話那一欄一開始就在，不算。
+  shell: '[data-testid="trace-overview"]',
+  'right-empty': '[data-testid="right-sidebar-empty"]',
+  'thread-statuses': '[data-testid="thread-status"]',
+  questionnaire: '[data-slot="questionnaire-choice"]',
+  'question-scroll': '[data-slot="questionnaire-choice"]',
+  'question-scroll-origin': '[data-testid="question-origin"]',
+  buttons: '[data-guard-button]',
+  primitives: '[data-guard-primitive="skeleton"]',
+  fields: '[data-guard-fields="textarea"]',
+  'composer-idle': '[data-slot="composer-footer"] [data-slot="context-meter"]',
+  'composer-draft': '[data-slot="composer-footer"] [data-slot="context-meter"]',
+  'composer-running': '[data-slot="composer-footer"] [data-slot="context-meter"]',
+  'composer-running-draft': '[data-slot="composer-footer"] [data-slot="context-meter"]',
+  'composer-menu': '[data-slot="command-item"]',
+  'composer-danger': '[data-slot="composer-footer"] [data-slot="context-meter"]',
+  'composer-locked': '[data-slot="composer-footer"] [data-slot="context-meter"]',
+  'composer-pick-open': '[data-slot="dropdown-menu-radio-item"]',
+  'composer-tones': '[data-slot="composer-footer"] [data-slot="context-meter"]',
+  'composer-dormant': '[data-slot="composer-footer"] [data-slot="context-meter"]',
+};
+
+/** 子頁的 ready 選擇器；沒登記就拋，不退回不等。 */
+export function overlayReady(name: string): string {
+  const selector = OVERLAY_READY[name];
+  if (selector === undefined) {
+    throw new Error(`子頁 ${name} 沒登記 ready 選擇器（guard/harness.ts 的 OVERLAY_READY）`);
+  }
+  return selector;
+}
+
 export async function openOverlay(
   name: string,
   theme: Theme,
@@ -1068,6 +1138,8 @@ export async function openOverlay(
     /** 模擬 Windows 高對比（`forced-colors: active`）。 */
     forcedColors?: boolean;
     marks: Record<string, Record<string, string>>;
+    /** 開頁後先等這個選擇器看得見（{@link overlayReady}），等不到就拋、訊息帶子頁名。 */
+    ready?: string;
     prepare?: (page: Page) => Promise<void>;
     /** 頁面的時鐘與時區釘在這裡，載入之前就生效：畫出來的日期時間不跟著跑的當下變。 */
     clock?: { readonly at: Date; readonly timezoneId: string };
@@ -1095,6 +1167,11 @@ export async function openOverlay(
   );
   const selectors = Object.keys(options.marks);
   await Promise.all(selectors.map((selector) => page.waitForSelector(selector)));
+  if (options.ready !== undefined) {
+    await page.waitForSelector(options.ready).catch((cause: unknown) => {
+      throw new Error(`子頁 ${name} 等不到 ready 選擇器 ${options.ready}`, { cause });
+    });
+  }
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   await settle(page);
   // 同一個選擇器命中多個（dialog 的兩顆關閉鈕）時，名字後面接序號。

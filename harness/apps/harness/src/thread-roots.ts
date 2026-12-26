@@ -27,7 +27,7 @@
  *      在這種組合下重現。所以這種 thread 的可寫根是虛擬檔案系統（跟沒給 `--workspace` 時一樣，`root` 是 `undefined`），
  *      `--workspace` 照樣以唯讀共用區掛上。先例：落盤關掉時工具結果暫存退回記憶體（`serve-run.ts`）、這種 thread 不逐出（`serve-run.ts` 的閒置逐出）。
  *      代價：**重啟就沒了**；這種 thread 沒有磁碟上的可寫根，所以沒有圍堵（`--sandbox`、`/permission` 的檔案政策、`present`、`@` 列檔、改動摘要都跟沒給
- *      `--workspace` 一樣不適用）。啟動 warn 與 `docs/operations.md` 都寫「偏離 2 的延伸」。
+ *      `--workspace` 一樣不適用）。
  *
  * ## 基底寫死
  *
@@ -138,6 +138,47 @@ export interface ThreadPlacerOptions {
 }
 
 /**
+ * 這份 header 的 thread 可寫根是不是 `--workspace` 本身（舊 thread，見檔頭表格的第二、三列）。沒有 header 是新 thread，不是。
+ * placer 與前台（`per-thread` 時決定那條的對話行程要不要多給 `--workspace` 的寫權）共用這一個判斷。
+ */
+export function isSharedRootThread(
+  header: StoredSessionHeader | undefined,
+  shared: string | undefined,
+): boolean {
+  if (header === undefined || shared === undefined) return false;
+  return header.workspaceRoot === undefined || header.workspaceRoot === shared;
+}
+
+/**
+ * 前台問「這條 thread 是不是舊 thread」。讀到 header 的答案整條記住（一條 thread 的根出生時就定了）；沒有 header 的不記，
+ * 因為它還可能是正要建的那一條，下一次 header 已經落盤。讀 header 出錯當成不是（行程少一處寫權，續接本來也接不起來）。
+ */
+export function createSharedRootLookup(
+  readHeader: (threadId: string) => Promise<StoredSessionHeader | undefined>,
+  shared: string | undefined,
+  warn: (message: string) => void,
+): (threadId: string) => Promise<boolean> {
+  const known = new Map<string, boolean>();
+  return async (threadId) => {
+    if (shared === undefined) return false;
+    const cached = known.get(threadId);
+    if (cached !== undefined) return cached;
+    let header: StoredSessionHeader | undefined;
+    try {
+      header = await readHeader(threadId);
+    } catch (error: unknown) {
+      warn(
+        `[對話行程] thread ${threadId} 的 header 讀不了，不給 --workspace 的寫權：${String(error)}`,
+      );
+      return false;
+    }
+    const result = isSharedRootThread(header, shared);
+    if (header !== undefined) known.set(threadId, result);
+    return result;
+  };
+}
+
+/**
  * 產品路徑的 placer：新 thread 配私有根，續接照 header 分類（見檔頭表格）。
  */
 export function createThreadPlacer(options: ThreadPlacerOptions): ThreadPlacer {
@@ -149,8 +190,7 @@ export function createThreadPlacer(options: ThreadPlacerOptions): ThreadPlacer {
       const recorded = resumedHeader.workspaceRoot;
       // header 沒有那一格（格式 13 以前）＝舊 thread，沒記就放行：以共用區為可寫根。
       // 與 header 的根就是這一次的共用區根一樣，舊 thread 的可寫根本來就是共用區，不另掛唯讀那條。
-      if (recorded === undefined || recorded === shared)
-        return { root: shared, rootIsShared: true };
+      if (isSharedRootThread(resumedHeader, shared)) return { root: shared, rootIsShared: true };
       // 落在這一次基底底下：照用 header 的根（分叉的子 thread 抄來源的根，走的就是這條，不另配）。
       // header 那一格沒驗證過（`parseHeader` 直接 cast）：不是字串的畸形值一律往下掉到拒絕，不拋 TypeError。
       if (typeof recorded === 'string' && isThreadRootOf(options.base, recorded)) {

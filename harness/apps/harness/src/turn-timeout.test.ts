@@ -55,6 +55,7 @@ import type { TurnClock, TurnTimers } from './turn-clock.js';
 import { createWireHandler } from './wire-handler.js';
 import type { AttachSessions } from './session-attach.js';
 import { fakeBackgroundAgent } from './fake-agent.fixture.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 const { defer, track } = useCleanup();
 
@@ -1058,7 +1059,7 @@ describe('serve：turn-timeout 那一列（產品路徑，出廠的真計時器�
     served = undefined;
   });
 
-  it('出廠：啟動那一行講 1800000 毫秒（30 分鐘）', async () => {
+  it('出廠：啟動那一行講 1800000 毫秒（30 分鐘）', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
     const lines: string[] = [];
     served = await startScriptedServe([{ content: '好。' }], {
       log: (line) => void lines.push(line),

@@ -13,6 +13,9 @@ import { axeViolations } from '@/test/axe';
 import { Script } from '@/test/conversation-frames';
 import { call, turn, view, withTrajectory } from '@/test/trajectory-fixtures';
 import { registerTraceHooks, mountTrace as mount } from '@/test/right-sidebar';
+import { warmTracePanel } from '@/test/warm-deferred';
+
+warmTracePanel();
 
 registerTraceHooks();
 const SYSTEM_TEXT = 'You are a helpful assistant.\n暗號 SYS-CANARY';
@@ -108,6 +111,7 @@ describe('觀測分頁：呼叫列的系統提示詞、取樣設定與工具清�
     expect(screen.getByTestId('trace-header-diff').textContent).toBe(
       `${TRACE_TOOLS_DIFF_PREFIX}新增 subagent；移除 task`,
     );
+    expect(screen.getByTestId('trace-header-tools').getAttribute('role')).toBe('list');
     const tools = screen.getAllByTestId('trace-header-tool');
     expect(tools.map((t) => t.querySelector('code')!.textContent)).toEqual(['subagent', 'ls']);
     expect(screen.queryByText('subagent 的說明')).toBeNull();

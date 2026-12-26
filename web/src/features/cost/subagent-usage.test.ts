@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Script } from '@/test/conversation-frames';
 
 import { createSubagentUsageLoader, foldSubagentUsage } from './subagent-usage';
+import { stubClient } from '@/test/stub-client';
 
 function page(events: Event[]): ThreadHistoryResult {
   return { events, firstSeq: 0, throughSeq: 0, hasMore: false, legacy: false };
@@ -37,7 +38,7 @@ describe('foldSubagentUsage', () => {
 
 describe('createSubagentUsageLoader', () => {
   function clientWith(subagentHistory: WireClient['subagentHistory']): WireClient {
-    return { subagentHistory } as unknown as WireClient;
+    return stubClient({ subagentHistory });
   }
 
   it('問那條 thread 的那個 runId，只要最後 1 則（數字跟切頁無關）', async () => {

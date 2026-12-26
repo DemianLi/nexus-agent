@@ -8,6 +8,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { filesystemToolDescriptions, SEARCH_PARAMETER_DESCRIPTIONS } from '@nexus/core';
 import { describe, expect, it } from 'vitest';
 import { repositoryRoot } from './repository-root.js';
 import {
@@ -24,6 +25,7 @@ import {
   pluginPackageDirs,
   renderToolCatalog,
   v2Tools,
+  withPlainWording,
 } from './tool-catalog.js';
 import type { PackageExpectation, PackageFacts } from './tool-catalog.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
@@ -231,5 +233,43 @@ describe('新契約（v2）的模組不經 Cordis 收工具（#3027）', () => {
       apply: () => undefined,
     };
     expect(isV2Module(v1Module)).toBe(false);
+  });
+});
+
+describe('withPlainWording：有無工作區的比對只放過已知的措辭', () => {
+  const plain = {
+    name: 'grep',
+    description: '基座描述',
+    parameters: {
+      type: 'object',
+      properties: { pattern: { type: 'string', description: '基座參數' } },
+    },
+  };
+  const worded = (description: string, pattern: object) => ({
+    name: 'grep',
+    description,
+    parameters: { type: 'object', properties: { pattern } },
+  });
+  const known = filesystemToolDescriptions({ readContinuation: true, searchDescriptions: true });
+  const ownPattern = SEARCH_PARAMETER_DESCRIPTIONS['grep']?.['pattern'];
+  const same = (tool: Parameters<typeof withPlainWording>[0]) =>
+    JSON.stringify(withPlainWording(tool, plain)) === JSON.stringify(plain);
+
+  it('工具描述與參數說明是已知的那一句：換回之後逐位元組相同', () => {
+    expect(same(worded(known.grep ?? '', { type: 'string', description: ownPattern }))).toBe(true);
+  });
+
+  it('不是已知的那一句、多一個參數、型別不同：換回之後仍不同', () => {
+    const pattern = { type: 'string', description: ownPattern };
+    expect(same(worded('別的描述', pattern))).toBe(false);
+    expect(same(worded(known.grep ?? '', { type: 'string', description: '別的說明' }))).toBe(false);
+    expect(same(worded(known.grep ?? '', { ...pattern, type: 'number' }))).toBe(false);
+    const extra = worded(known.grep ?? '', pattern);
+    expect(
+      same({
+        ...extra,
+        parameters: { type: 'object', properties: { pattern, more: { type: 'string' } } },
+      }),
+    ).toBe(false);
   });
 });

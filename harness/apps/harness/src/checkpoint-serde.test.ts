@@ -109,6 +109,28 @@ describe('DepthCheckedSerializer', () => {
     expect(await ours.loadsTyped(type, bytes)).toEqual(await base.loadsTyped(type, bytes));
   });
 
+  it('普通物件自有的 `__proto__` 鍵讀回來還是自有的鍵，原型不換（最外層、巢狀、陣列元素）', async () => {
+    // 字面量 `{ __proto__: … }` 設的是原型，不是鍵。
+    const text =
+      '{"__proto__":{"x":1},"nested":{"a":0,"__proto__":{"y":2},"z":3},"list":[{"__proto__":{"z":4}}],"b":1}';
+    const serde = new DepthCheckedSerializer(new MemorySaver().serde);
+    const [type, bytes] = await serde.dumpsTyped(JSON.parse(text));
+    const back = (await serde.loadsTyped(type, bytes)) as {
+      nested: object;
+      list: [object];
+    };
+    for (const record of [back, back.nested, back.list[0]]) {
+      expect(Object.getPrototypeOf(record)).toBe(Object.prototype);
+      expect(Object.getOwnPropertyDescriptor(record, '__proto__')).toMatchObject({
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
+    // 繼承來的欄位不進 JSON.stringify，所以逐字相同同時蓋住鍵與順序。
+    expect(JSON.stringify(back)).toBe(text);
+  });
+
   it('層數照交給 JSON.stringify 之後的樣子算：先 toJSON、`undefined` 換成紀錄多 1 層', () => {
     expect(checkpointDepth('純量')).toBe(0);
     expect(checkpointDepth({ a: [1] })).toBe(2);

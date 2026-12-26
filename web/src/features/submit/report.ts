@@ -14,7 +14,6 @@
  */
 export interface SubmitReport {
   readonly kind: 'rejected' | 'uncertain' | 'cancelled';
-  /** 原因，原樣取自伺服器或上傳那一端。 */
   readonly message: string;
 }
 

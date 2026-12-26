@@ -1,0 +1,57 @@
+{
+  "writer": {
+    "rev": "6f26b0f211a0be456f8e70cafa28f8c6dd6f6b24",
+    "commit": "6f26b0f211a0be456f8e70cafa28f8c6dd6f6b24",
+    "formatVersion": 57,
+    "released": true
+  },
+  "computedByToday": {
+    "head": "8315bcf5903d0bedd919ab2faf9cbbe9a77de147",
+    "dirty": false
+  },
+  "sessions": {
+    "cli": {
+      "headerVersion": 57,
+      "eventCount": 23,
+      "types": [
+        "approval/policy",
+        "turn/start",
+        "session/title",
+        "user/message",
+        "request/system",
+        "request/header",
+        "model/start",
+        "assistant/message",
+        "model/end",
+        "context/measure",
+        "tool/call",
+        "tool/result",
+        "model/start",
+        "assistant/message",
+        "model/end",
+        "context/measure",
+        "tool/call",
+        "tool/result",
+        "model/start",
+        "assistant/message",
+        "model/end",
+        "context/measure",
+        "turn/end"
+      ],
+      "replay": {
+        "computedBy": "6f26b0f211a0be456f8e70cafa28f8c6dd6f6b24",
+        "kind": "replayed",
+        "roles": [
+          "human",
+          "human",
+          "ai",
+          "tool",
+          "ai",
+          "tool",
+          "ai"
+        ]
+      }
+    }
+  },
+  "triggers": []
+}

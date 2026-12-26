@@ -706,6 +706,75 @@ describe('interrupt_agent（#838）', () => {
     }
   });
 
+  it('叫停、追加指示、再叫停（#4366）：工具收完那一則不開跑；下一次 send_message 才照順序跑', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let entered: () => void = () => undefined;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const holdPlugin: PluginEntry = {
+      plugin: {
+        name: 'hold-host',
+        apply(registry) {
+          registry.tools.register(
+            tool(
+              async () => {
+                entered();
+                await held;
+                return '放行了';
+              },
+              { name: 'hold', description: '等放行。', schema: z.object({}) },
+            ),
+          );
+        },
+      },
+    };
+    const rootTurns: ScriptedTurn[] = [delegate(undefined), { content: '根收尾' }];
+    const run = await assemble({
+      rootTurns,
+      workerTurns: [call('hold', {}), { content: '乙做完' }, { content: '丙做完' }],
+      background: {},
+      plugins: [holdPlugin],
+    });
+    try {
+      const first = await run.say();
+      const id = /bg-[0-9a-f]{12}/.exec(toolTexts(first.messages)[0] ?? '')?.[0];
+      expect(id).toBeDefined();
+      await started;
+      rootTurns.push(
+        call('interrupt_agent', { agent_id: id! }),
+        call('send_message', { agent_id: id!, message: '改做乙' }),
+        call('interrupt_agent', { agent_id: id! }),
+        { content: '停好了' },
+      );
+      await run.say('停掉它');
+      const [log] = run.backgroundLogs();
+      release();
+      await run.backgroundDone(log!);
+      await settle();
+      expect(turnTypes(log!)).toEqual(['turn/start', 'turn/end']);
+      expect(run.workerModel.prompts).toHaveLength(1);
+
+      rootTurns.push(call('send_message', { agent_id: id!, message: '再做丙' }), {
+        content: '已傳',
+      });
+      await run.say('繼續');
+      await until(() => log!.events.filter((event) => event.type === 'turn/end').length === 3);
+      expect(
+        log!.events
+          .filter((event) => event.type === 'turn/start')
+          .slice(1)
+          .map((event) => (event.data as { text: string }).text),
+      ).toEqual(['Agent root-1 sent a message: 改做乙', 'Agent root-1 sent a message: 再做丙']);
+    } finally {
+      release();
+      await run.close();
+    }
+  });
+
   it('未知的編號：被接受的 no-op，回同一句、什麼都沒發生（不能靠回應試探編號）', async () => {
     const run = await assemble({
       rootTurns: [call('interrupt_agent', { agent_id: 'bg-000000000000' }), { content: '好' }],

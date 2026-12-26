@@ -1,7 +1,11 @@
 import { MODEL_DOES_NOT_SUPPORT_IMAGES } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 
-import { attachmentRejectionText, sendRejectionText } from '@/shared/connection/send-rejection';
+import {
+  attachmentRejectionText,
+  messageTooLargeText,
+  sendRejectionText,
+} from '@/shared/connection/send-rejection';
 
 describe('attachmentRejectionText', () => {
   it('模型不收圖與伺服器不收附件換成給人看的話；不認得的碼回 undefined', () => {
@@ -32,5 +36,29 @@ describe('sendRejectionText', () => {
   it('點名時別的碼照舊：名字不在清單上用伺服器的訊息，模型不收圖仍說圖', () => {
     expect(sendRejectionText('invalid_argument', false, true)).toBeUndefined();
     expect(sendRejectionText(MODEL_DOES_NOT_SUPPORT_IMAGES, true, true)).toContain('不收圖片');
+  });
+});
+
+describe('messageTooLargeText', () => {
+  it('字數與上限取自伺服器的訊息', () => {
+    expect(messageTooLargeText('message-too-large: 這則訊息有 7,001 字，超過上限 7,000 字')).toBe(
+      '這則訊息有 7,001 字，超過上限 7,000 字。請刪短，或拆成幾則再送。',
+    );
+  });
+
+  it('形狀對不上：只拿掉代碼，其餘照原句', () => {
+    expect(messageTooLargeText('message-too-large: 太長了')).toBe('太長了');
+    expect(
+      messageTooLargeText('message-too-large: 這則訊息有 2 字，超過上限 1 字（另有說明）'),
+    ).toBe('這則訊息有 2 字，超過上限 1 字（另有說明）');
+  });
+
+  it('拿掉代碼後什麼都不剩：給一句通用的', () => {
+    expect(messageTooLargeText('message-too-large:')).toBe('訊息太長，請刪短或拆開再送。');
+  });
+
+  it('不是這個代碼開頭的回 undefined', () => {
+    expect(messageTooLargeText('訊息要有非空白的文字')).toBeUndefined();
+    expect(messageTooLargeText('提到 message-too-large: 的別的話')).toBeUndefined();
   });
 });

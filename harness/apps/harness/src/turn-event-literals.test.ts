@@ -103,6 +103,11 @@ const ALLOWED: Readonly<Record<string, Entry>> = {
     literals: ['turn/start'],
     why: '會話清單讀 `turn/start` 的內容與時間',
   },
+  'apps/harness/src/session-log-closers-table.ts': {
+    identity: 'WRITER',
+    literals: ['turn/start', 'turn/end'],
+    why: '夾具產生器寫出日誌本文；補什麼由 `closersOf` 算，自己不推輪界',
+  },
   'apps/harness/src/session-log-validation.ts': {
     identity: 'DECLARATION',
     literals: ['turn/start', 'session/end-seed'],
@@ -142,6 +147,11 @@ const ALLOWED: Readonly<Record<string, Entry>> = {
     identity: 'CONTENT',
     literals: ['turn/start'],
     why: '讀 `turn/start` 的文字做搜尋',
+  },
+  'apps/harness/src/turn-labels/turn-label-writer.ts': {
+    identity: 'CONTENT',
+    literals: ['turn/start'],
+    why: "人工更正前確認 `turnSeq` 指的是一顆 `turn/start {kind:'message'}`",
   },
   'packages/nexus-core/src/conversation-replay.ts': {
     identity: 'FOLD_READER',
@@ -237,6 +247,11 @@ const ALLOWED: Readonly<Record<string, Entry>> = {
     identity: 'FOLD_READER',
     literals: ['turn/start', 'turn/end', 'turn/failed'],
     why: '輪界問 `foldTurn`；字面值只用來分派軌跡自己的記帳',
+  },
+  'packages/nexus-plugin-workspace-changes/src/index.ts': {
+    identity: 'FOLD_READER',
+    literals: ['turn/start'],
+    why: '輪界問 `foldTurn`；字面值只用來認開輪的那顆是不是背景子代理的結算通知',
   },
   'scripts/session-format-fixtures/generate.ts': {
     identity: 'CONTENT',

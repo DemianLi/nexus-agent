@@ -1,28 +1,32 @@
 /**
  * 這條線上的協定詞彙。
  *
- * **不是我們發明的。** 封包、channel 名、SSE 的 route、HITL 的兩個 method 都出自
- * `@langchain/protocol` —— 它是 `@langchain/langgraph` 與 `@langchain/langgraph-sdk`
- * 的直接相依，早就在 `node_modules` 裡。本檔只做三件事：把採納的那一小塊挑出來、
+ * **大半不是我們發明的。** 命令、回應、channel 名、SSE 的 route、HITL 的兩個 method 都照
+ * `@langchain/protocol@0.0.18` 的拼法，型別是自己寫的、不 import 它：命令與回應的信封在 `envelope.ts`，
+ * 上行的結果在 `uplink-results.ts`。本檔把採納的那一小塊挑出來、
  * 釘住 route 的拼法、宣告 channel 白名單。理由與未採納清單見開發計劃第 7 節決策 6。
  *
- * `@langchain/protocol` 的 `exports` 把 `types` 與 `default` 都指向未編譯的
- * `protocol.ts`，**所以整個 repo 只能 `import type`**；一旦出現值層 import，
- * plain node 那條路會當場爆。
+ * **下行的信封（{@link Event}）與開下行的請求（{@link EventStreamRequest}）是自己的**：四個核心 channel 的形狀宣告在
+ * `channel-schema.ts`（[#3336](https://github.com/DemianLi/nexus-agent/issues/3336)）。
  */
 
 import type {
-  Channel,
   Command,
   CommandResponse,
   ErrorCode,
   ErrorResponse,
-  Event,
-  EventStreamRequest,
   Extensible,
   InputRespondOne,
   RunStartParams,
-} from '@langchain/protocol';
+} from './envelope.js';
+import type { UplinkResultOf, UplinkValueOf } from './uplink-result-schema.js';
+import type { UplinkResults } from './uplink-results.js';
+import { paramKeysOf, RPC_PARAM_SCHEMAS } from './rpc-param-schema.js';
+import type { RpcParams, RunStartMode } from './rpc-param-schema.js';
+
+import type { ChannelEvent } from './channel-schema.js';
+import type { ThreadSummary } from './thread-summary-schema.js';
+import type { CustomFrameData } from './custom-frame.js';
 
 // 命令與回饋的詞彙是 core 的型別，這裡只取別名。**只有 `import type`**，`@nexus/core` 只進
 // `devDependencies`：`verbatimModuleSyntax` 會把這兩行整行擦掉，所以上面「plain node 那條路」與瀏覽器都不會載到 core。
@@ -64,17 +68,67 @@ import type { PermissionCommand, PermissionMethod } from './permission-presets.j
 import type { TrajectoryTurnDetail } from './trajectory.js';
 import type { DeliverableCommand, DeliverableMethod } from './deliverables.js';
 
-export type {
-  Channel,
-  Command,
-  CommandResponse,
-  ErrorCode,
-  ErrorResponse,
-  Event,
-  EventStreamRequest,
-  InputRespondOne,
-  RunStartParams,
-};
+export type { Command, CommandResponse, ErrorCode, ErrorResponse, InputRespondOne, RunStartParams };
+
+/** 一顆 `custom` 框：`data` 是 `custom-frame.ts` 那張名字→酬載表上的一格。信封同 {@link ChannelEvent}。 */
+export interface CustomEvent {
+  readonly type: 'event';
+  readonly method: 'custom';
+  readonly params: {
+    readonly namespace: readonly string[];
+    readonly timestamp: number;
+    readonly node?: string;
+    readonly data: CustomFrameData;
+  };
+  readonly seq?: number;
+  readonly event_id?: string;
+}
+
+/**
+ * 一條 thread 的對話行程死掉的原因，送給客戶端的那幾類（per-thread）。`evicted`、`shutdown` 是預期中的收線，不送，所以不在這裡。
+ * 判法見 `harness/native/sandbox-spawner/README.md`。
+ */
+export const THREAD_DEATH_CAUSES = [
+  'heap',
+  'memory',
+  'host-oom',
+  'stalled',
+  'crash',
+  'protocol',
+] as const;
+
+export type ThreadDeathCause = (typeof THREAD_DEATH_CAUSES)[number];
+
+export const PROCESS_DOWN_METHOD = 'process/down';
+
+/**
+ * 下行上的最後一顆框：這條 thread 的對話行程死了（per-thread 的前台送，接著收線）。**nexus 加的**，協定沒有這個 channel。
+ * 沒有 `seq`、`event_id`，不寫進會話日誌，重抓歷史拿不到。
+ */
+export interface ProcessDownEvent {
+  readonly type: 'event';
+  readonly method: typeof PROCESS_DOWN_METHOD;
+  readonly params: {
+    readonly namespace: readonly string[];
+    readonly data: { readonly cause: ThreadDeathCause };
+  };
+  readonly seq?: number;
+  readonly event_id?: string;
+}
+
+export type Event = ChannelEvent | CustomEvent | ProcessDownEvent;
+
+/**
+ * `POST /threads/:thread_id/stream` 的 body：要哪幾個 channel。
+ *
+ * `since`（重播）與 `namespaces`、`depth`（namespace 過濾）是協定留的位子，server 今天帶了就回 `not_supported`。
+ */
+export interface EventStreamRequest {
+  readonly channels: readonly WireChannel[];
+  readonly since?: number;
+  readonly namespaces?: readonly (readonly string[])[];
+  readonly depth?: number;
+}
 
 /**
  * 下行放行的 channel。
@@ -95,10 +149,6 @@ export const WIRE_CHANNELS = ['messages', 'tools', 'lifecycle', 'input', 'custom
 
 export type WireChannel = (typeof WIRE_CHANNELS)[number];
 
-/** `WIRE_CHANNELS` 必須是協定那份 `Channel` union 的子集——寫錯名字在這裡就編不過。 */
-const _channelsAreProtocolChannels: readonly Channel[] = WIRE_CHANNELS;
-void _channelsAreProtocolChannels;
-
 export function isWireChannel(value: unknown): value is WireChannel {
   return typeof value === 'string' && (WIRE_CHANNELS as readonly string[]).includes(value);
 }
@@ -116,17 +166,8 @@ export function channelOfMethod(method: string): WireChannel | undefined {
   return isWireChannel(method) && method !== 'input' ? method : undefined;
 }
 
-/**
- * 送出的那一句怎麼進收件匣（[#710](https://github.com/DemianLi/nexus-agent/issues/710)），照 dsh `prompt` 的 `mode`
- * （`packages/api/session-controller/src/commands.ts:364`，`477b4f4`）：
- *
- * - `queue`（省略就是它）：排進 `next-turn`，等這一輪收掉再開新的一輪。
- * - `steer`：插話，排進 `next-step`，跑著的這一輪下一步就送進模型、不停。這一輪已經不收插話時（閒著、按了停止、
- *   正在收尾）同 dsh 改排 `next-turn`，照樣開一輪。
- */
-export const RUN_START_MODES = ['queue', 'steer'] as const;
-
-export type RunStartMode = (typeof RUN_START_MODES)[number];
+export { RUN_START_MODES } from './rpc-param-schema.js';
+export type { RunStartMode } from './rpc-param-schema.js';
 
 /** `run.start` 的 `context`：**就是 `@nexus/core` 的 `PageContextRef`**，別名。 */
 export type PageContext = PageContextRef;
@@ -176,12 +217,12 @@ export interface RunStartCommand {
      * **用法**：每一句話送出時產生一個新編號（UUID 之類，客戶端自己保證唯一），**同一句話重送沿用同一個編號**；不同的話
      * 用不同的編號。只比編號、不比內容（同 dsh）：同編號不同文字的第二次也當成同一句。
      *
-     * **回應**：第一次與重送都回 `{ run_id }`，**重送回的是原本那一件的 `run_id`**，所以客戶端據它對上自己已經畫出來的那一句，
+     * **回應**：第一次與重送都回 `{ ok: true, value: { run_id } }`，**重送回的是原本那一件的 `run_id`**，所以客戶端據它對上自己已經畫出來的那一句，
      * 不必多畫一則。認得的範圍是這條 thread 的三個階段：還排著、已經領走開了一輪、已經落進日誌（含伺服器重啟之後）；
      * 排著的那一句被使用者刪掉之後，同一個編號再送就是新的一句。
      *
      * **形狀**：非空字串，至多 {@link REQUEST_ID_MAX_LENGTH} 個字元，其餘回 `invalid_argument`。省略＝維持現狀（每次都排一次），
-     * 舊客戶端不受影響。沒實作的舊 server 會略過這一格。
+     * 舊客戶端不受影響。上行嚴格：不認得這一格的 server 回 `invalid_argument`。
      */
     readonly request_id?: string;
     /**
@@ -191,7 +232,7 @@ export interface RunStartCommand {
      *
      * **形狀**：`UTC` 或 IANA 的 `Area/Location` 名（例如 `Asia/Taipei`）；伺服器會驗證並正規化（別名退回正規名，所以日誌上記的是正規名），
      * 空字串、前後有空白、格式不對、系統不認得的名字回 `invalid_argument`，訊息指名這個欄位，那句話不進佇列。
-     * 省略＝維持現狀（模型被告知時區不明，遇到「明天」會向使用者確認），舊客戶端不受影響；沒實作的舊 server 會略過這一格。
+     * 省略＝維持現狀（模型被告知時區不明，遇到「明天」會向使用者確認），舊客戶端不受影響；不認得這一格的 server 回 `invalid_argument`。
      *
      * 這個欄位記在這句話的來源上（一輪開頭那句的 `turn/start`、輪中插話的 `user/message`），**不是**這條 thread 的設定：
      * 同一條 thread 上不同句話可以來自不同時區，模型看到的是這一輪裡有幾種。
@@ -252,7 +293,7 @@ export function isSlashMethod(value: unknown): value is SlashMethod {
  * 同 {@link SLASH_METHODS}，所以沒有 `sessionId` 那一格；端點形狀同 {@link SLASH_METHODS} 那段說的，沒有偏離要標。
  *
  * 這台 server 沒掛 `skills` 那一列時回 `not_supported`（dsh 是「registry 不在」的 `gateway/internal`，碼用我們現有的）；
- * 掛了但沒有技能是 `{ skills: [] }`。
+ * 掛了但沒有技能是 `{ ok: true, value: { skills: [] } }`。
  */
 export const SKILL_METHODS = ['skill.list'] as const;
 
@@ -264,7 +305,7 @@ export function isSkillMethod(value: unknown): value is SkillMethod {
 
 /**
  * 中止這一輪。**以 thread 為單位、不帶
- * run id**：一條 thread 一次只跑一個 run。回 `{ accepted: true }`——只代表受理，不等停穩；這一輪
+ * run id**：一條 thread 一次只跑一個 run。回 `{ ok: true, value: { accepted: true } }`——只代表受理，不等停穩；這一輪
  * 結束的事實走下行（root 那顆收尾的 `lifecycle` 帶 `aborted: true`）。
  *
  * **這是我們加在自己 wire 上的命令**：`@langchain/protocol@0.0.18` 的 `Command` 沒有任何取消類的
@@ -355,15 +396,16 @@ export const STEER_UNAVAILABLE = 'steer_unavailable';
  * - `subagent.send` ＝ 瀏覽器端的 `prompt`：**人**對那個子代理說一句話。模型看到的是原文，**沒有**
  *   `Agent … sent a message:` 前綴（那是 agent 轉的才有）。對方跑著且這一輪還收插話：下一步領走；閒著、或已被中止／收尾：
  *   開下一輪；已結算而並存名額滿了：{@link SUBAGENT_AT_CAPACITY}。
- * - `subagent.interrupt` ＝ `interruptByParent`：只停它**當下那一輪**，不等停穩，**不連帶 root**（root 的 `run.cancel`
- *   也不連帶它）。被它中斷而排著的輪次不丟，等下一次 `subagent.send` 喚醒。不認得的編號、沒在跑的：**被接受的 no-op**
- *   （dsh 明寫，也不讓呼叫端靠回應試探編號）。
+ * - `subagent.interrupt` ＝ `interruptByParent`：停它**當下那一輪**，或已派出、還沒起跑的下一輪，不等停穩，**不連帶
+ *   root**（root 的 `run.cancel` 也不連帶它）。排著還沒領走的輪次不丟，但暫停到下一次送話（`subagent.send` 或父代理的
+ *   `send_message`）。冷的子代理正在接回、有話等著投遞時也停得住，那些話接回後排著不開跑。不認得的編號、沒有可停的
+ *   （已結算、已暫停而沒在跑、接回期間沒有話在等）：**被接受的 no-op**（dsh 明寫，也不讓呼叫端靠回應試探編號）。
  *
  * `subagent.send` 的話跟 `run.start` 同一道准入：serve 是 `--agent-loop native`
  * 時太大的回 `invalid_argument`（`message-too-large: …`），排在找編號之前；`langgraph` 照收，閒著的子代理收到話開新的一輪，由那一輪開頭搬到
  * `/conversation_history/`。
  *
- * **兩個都回 `{ accepted: true }`，不等那一輪跑完**；子代理說了什麼、做了什麼走主串流（`agent-message` 與委派卡）。
+ * **兩個都回 `{ ok: true, value: { accepted: true } }`，不等那一輪跑完**；子代理說了什麼、做了什麼走主串流（`agent-message` 與委派卡）。
  * 人說的那句話目前**不回播到主串流**：它寫在子代理自己的日誌裡，主對話日誌沒有對應的事件（今天不加）。
  *
  * `run_id` 是背景派出時回給模型的編號（`bg-…`），**只認這條 thread 派出去的**：host 屬於這條 thread，別條的編號在這裡
@@ -398,9 +440,15 @@ export interface SubagentSendCommand {
      *
      * 記在子代理**自己日誌**裡這句話的來源上（開一輪的 `turn/start`、插進跑著那一輪的 `user/message`），所以子代理的下一則讀數是 `resolved`。
      * **派出去的那一輪不帶時區**（沒有人在說話；dsh 的 `manager.ts:464` 同樣給 `{ kind: 'user' }`）：第一則讀數是 `missing`。
-     * 省略＝維持現狀；沒實作的舊 server 會略過這一格。
+     * 省略＝維持現狀；不認得這一格的 server 回 `invalid_argument`。
      */
     readonly client_time_zone?: string;
+    /**
+     * 客戶端給這一句的編號，**選填**；格式與長度上限同 `run.start` 的 `request_id`（非空、至多 {@link REQUEST_ID_MAX_LENGTH} 個字元），
+     * 其餘回 `invalid_argument`。**不拿來去重**。這一句按停後還暫停著時，現況（`subagent/status`）的 `pendingMessageIds` 列出它。
+     * 編號只在伺服器記憶體裡，不寫進日誌。
+     */
+    readonly message_id?: string;
   };
 }
 
@@ -519,6 +567,20 @@ export const THREAD_DELETED = 'thread_deleted';
  */
 export const SERVER_CLOSING = 'server_closing';
 
+/**
+ * 這條 thread 的對話行程沒起來（per-thread），回應帶 `cause`（{@link ThreadDeathCause}）。
+ * 再開一次會起一個新行程（監督行程對連續失敗的 thread 有退避），但客戶端**不要自動重連下行**：行程很可能照原樣再死，交給使用者決定。
+ * 下行上收到 {@link ProcessDownEvent} 也一樣。
+ * message 給管理者與接 wire 的人看。
+ */
+export const THREAD_PROCESS_DOWN = 'thread_process_down';
+
+/**
+ * 回應讀不懂：信封不對、`id` 對不上送出去的那一個，或結果不照結果表上那一格。**client 自己產生**，server 不送；
+ * 呼叫端照命令失敗處理。見 `wire-parse.ts` 的 `readCommandResponse`。
+ */
+export const INVALID_RESPONSE = 'invalid_response';
+
 /** 這條線上的錯誤碼：協定的那十個，加上我們自己的命令用到的。 */
 export type WireErrorCode =
   | ErrorCode
@@ -540,6 +602,8 @@ export type WireErrorCode =
   | typeof THREAD_LOG_BUSY
   | typeof THREAD_DELETED
   | typeof SERVER_CLOSING
+  | typeof THREAD_PROCESS_DOWN
+  | typeof INVALID_RESPONSE
   | typeof MODEL_DOES_NOT_SUPPORT_IMAGES
   | typeof ATTACHMENT_NOT_FOUND;
 
@@ -558,6 +622,8 @@ export type WireErrorResponse = Extensible & {
   message: string;
   stacktrace?: string;
   meta?: ErrorResponse['meta'];
+  /** 只有 {@link THREAD_PROCESS_DOWN} 帶。 */
+  cause?: ThreadDeathCause;
 };
 
 /**
@@ -640,44 +706,23 @@ export type FeedbackCommand =
   FeedbackPutCommand | FeedbackDeleteCommand | FeedbackListCommand | FeedbackRecordCommand;
 
 /** 那個訊息 id 指不到：這條 thread 的 root 日誌裡沒有一則回覆記著它（人打的那一則、子代理的都不是）。 */
-export type FeedbackTargetNotFound = {
-  readonly code: 'target-not-found';
-  readonly messageId: string;
-};
-export type FeedbackVersionConflict = {
-  readonly code: 'version-conflict';
-  readonly current: WireFeedbackItem | null;
-};
+export type FeedbackTargetNotFound = Extract<
+  Extract<UplinkResultOf<'feedback.delete'>, { readonly ok: false }>['error'],
+  { readonly code: 'target_not_found' }
+>;
+export type FeedbackVersionConflict = Extract<
+  Extract<UplinkResultOf<'feedback.delete'>, { readonly ok: false }>['error'],
+  { readonly code: 'version_conflict' }
+>;
 
-export type FeedbackPutResult =
-  | { readonly ok: true; readonly value: WireFeedbackItem }
-  | {
-      readonly ok: false;
-      readonly error:
-        | FeedbackTargetNotFound
-        | FeedbackVersionConflict
-        | { readonly code: 'note-blank' }
-        | {
-            readonly code: 'note-too-large';
-            readonly maxBytes: number;
-            readonly actualBytes: number;
-          };
-    };
+export type FeedbackPutResult = UplinkResultOf<'feedback.put'>;
 
-export type FeedbackDeleteResult =
-  | { readonly ok: true; readonly value: { readonly absent: true } }
-  | { readonly ok: false; readonly error: FeedbackTargetNotFound | FeedbackVersionConflict };
+export type FeedbackDeleteResult = UplinkResultOf<'feedback.delete'>;
 
 /** 目前的評分，依第一次評的先後。 */
-export type FeedbackListResult = {
-  readonly ok: true;
-  readonly value: { readonly items: readonly WireFeedbackItem[] };
-};
+export type FeedbackListResult = UplinkResultOf<'feedback.list'>;
 
-export type FeedbackRecordResult = {
-  readonly ok: true;
-  readonly value: { readonly recorded: true };
-};
+export type FeedbackRecordResult = UplinkResultOf<'feedback.record'>;
 
 /** `/threads/:id/commands/:method` 這條 RPC family 收得下的全部 method。 */
 export type RpcMethod =
@@ -715,62 +760,6 @@ export function isRpcMethod(value: unknown): value is RpcMethod {
 }
 
 /**
- * 每支上行命令的 `params` 收哪些欄位（[#1572](https://github.com/DemianLi/nexus-agent/issues/1572)，N1228）。
- *
- * 照 dsh 的 `assertExactArguments`（`packages/api/gateway/src/index.ts:1613-1640`，`687f282e`）：欄位集合要跟描述完全一致，
- * 多一格就拋 `gateway/arguments-invalid`，訊息只指名欄位、不帶值。**偏離（理由 1：基座表達不出來）**：dsh 的鍵集來自 Typert
- * 描述，這裡沒有 Typert，所以用這張表代替。型別與執行期看同一份：`satisfies` 讓**新增 method 時編譯當場報錯**，下面的
- * `_paramKeysAgree` 讓**每一列等於該命令 `params` 的 keyof（扣掉 {@link RPC_PARAMS_NOT_IMPLEMENTED}）**——命令型別多一格或少一格、
- * 表漏登或多登，`tsc` 都紅。
- *
- * **只列這台 server 讀得懂的欄位。** 協定的型別上合法、但這台 server 沒實作的欄位在 {@link RPC_PARAMS_NOT_IMPLEMENTED}，不在這張表。
- * `input.respond` 的 `responses` 在表裡，是為了讓批次形照舊走 `not_supported`。
- *
- * 沒有參數的命令是空陣列。`params` 省略時這張表不管（有些命令的型別本來就沒有 `params`，缺不缺由各命令自己決定）；
- * 有給就要是物件，多一格就是多的。
- */
-export const RPC_PARAM_KEYS = {
-  'run.start': [
-    'assistant_id',
-    'input',
-    'mode',
-    'attachments',
-    'mention',
-    'context',
-    'host_tools',
-    'request_id',
-    'client_time_zone',
-  ],
-  'input.respond': ['namespace', 'interrupt_id', 'response', 'responses'],
-  'slash.list': [],
-  'slash.run': ['line', 'attachments'],
-  'skill.list': [],
-  'run.cancel': [],
-  'queue.update': ['item_id', 'action'],
-  'subagent.send': ['run_id', 'text', 'client_time_zone'],
-  'subagent.interrupt': ['run_id'],
-  'subagent.list': [],
-  'feedback.put': ['messageId', 'rating', 'note', 'category', 'ifVersion'],
-  'feedback.delete': ['messageId', 'ifVersion'],
-  'feedback.list': [],
-  'feedback.record': ['text', 'category'],
-  'goal.pause': ['goalId', 'revision'],
-  'deliverable.read': ['seq', 'index', 'offset', 'limit'],
-  'deliverable.readBytes': ['seq', 'index', 'offset', 'length'],
-  'model.catalog': [],
-  'model.select': ['modelId', 'reasoningEffort'],
-  'permission.catalog': [],
-  'thread.pin': [],
-  'thread.unpin': [],
-  'thread.archive': ['stopActivity'],
-  'thread.unarchive': [],
-  'thread.rename': ['title'],
-  'thread.fork': ['messageId'],
-  'thread.delete': [],
-  'thread.restore': [],
-} as const satisfies Record<RpcMethod, readonly string[]>;
-
-/**
  * 協定型別上合法、但這台 server **沒實作**的 `params` 欄位（[#1572](https://github.com/DemianLi/nexus-agent/issues/1572)，Q2 (a)）。
  * 有值（含空物件）就回 `not_supported` 並指名欄位，**不是** `invalid_argument`——同 `attachments`、`mention` 的既有模式：欄位在協定裡合法，
  * 只是這台 server 沒有東西去讀它。不拒的話，客戶端以為「這一次的 config 覆寫」生效了，其實被靜靜忽略。
@@ -780,6 +769,30 @@ export const RPC_PARAMS_NOT_IMPLEMENTED = {
   'run.start': ['config', 'metadata'],
   'input.respond': ['update', 'goto', 'config', 'metadata'],
 } as const satisfies Partial<Record<RpcMethod, readonly string[]>>;
+
+/**
+ * 每支上行命令的 `params` 收哪些欄位（[#1572](https://github.com/DemianLi/nexus-agent/issues/1572)）。多一格回
+ * `invalid_argument`，訊息只指名欄位、不帶值。
+ *
+ * **只列這台 server 讀得懂的欄位。** 協定的型別上合法、但這台 server 沒實作的欄位在 {@link RPC_PARAMS_NOT_IMPLEMENTED}，不在這張表。
+ * `input.respond` 的 `responses` 在表裡，是為了讓批次形走 `not_supported`。
+ *
+ * 沒有參數的命令是空陣列。`params` 省略時這張表不管（有些命令的型別本來就沒有 `params`，缺不缺由各命令自己決定）；
+ * 有給就要是物件，多一格就是多的。
+ */
+export const RPC_PARAM_KEYS: { readonly [M in RpcMethod]: readonly string[] } = paramKeyTable();
+
+function paramKeyTable(): Record<RpcMethod, readonly string[]> {
+  const table = {} as Record<RpcMethod, readonly string[]>;
+  for (const method of Object.keys(RPC_PARAM_SCHEMAS) as RpcMethod[]) {
+    const notImplemented: readonly string[] =
+      (RPC_PARAMS_NOT_IMPLEMENTED as Partial<Record<RpcMethod, readonly string[]>>)[method] ?? [];
+    table[method] = paramKeysOf(RPC_PARAM_SCHEMAS[method]).filter(
+      (key) => !notImplemented.includes(key),
+    );
+  }
+  return table;
+}
 
 /** 逐支命令的 `params` 型別：命令型別是聯集，所以用 `Extract` 取出那一支。 */
 type RpcCommand =
@@ -799,39 +812,30 @@ type RpcCommand =
   | SubagentListCommand
   | ThreadManagementCommand;
 
-/**
- * 一支命令的 `params` 有哪些鍵。`params` 是聯集時取所有分支的鍵（`input.respond` 的單一形與批次形）；沒有 `params`、或寫成
- * `Record<string, never>`（鍵是 `string`，意思是「不收任何欄位」）的是 `never`。
- */
-type ParamKeysOf<M extends RpcMethod> =
-  Extract<RpcCommand, { method: M }> extends infer C
-    ? C extends { readonly params: infer P }
-      ? P extends unknown
-        ? string extends keyof P
-          ? never
-          : keyof P & string
-        : never
-      : never
-    : never;
+type CommandParamsOf<M extends RpcMethod> =
+  Extract<RpcCommand, { method: M }> extends { readonly params: infer P }
+    ? P
+    : Record<string, never>;
 
-type TableKeysOf<M extends RpcMethod> =
-  | (typeof RPC_PARAM_KEYS)[M][number]
-  | (M extends keyof typeof RPC_PARAMS_NOT_IMPLEMENTED
-      ? (typeof RPC_PARAMS_NOT_IMPLEMENTED)[M][number]
-      : never);
+type KeysOf<P> = P extends unknown ? keyof P : never;
 
-/** 每支命令：`params` 的鍵與表（含沒實作的）互相包含就是 `true`，否則是那支命令的名字，下面的賦值當場編不過並指出是哪一支。 */
-type ParamKeysAgree = {
-  readonly [M in RpcMethod]: [ParamKeysOf<M>] extends [TableKeysOf<M>]
-    ? [TableKeysOf<M>] extends [ParamKeysOf<M>]
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+
+type ParamsAgree = {
+  readonly [M in RpcMethod]: Same<CommandParamsOf<M>, RpcParams[M]> extends true
+    ? Same<KeysOf<CommandParamsOf<M>>, KeysOf<RpcParams[M]>> extends true
       ? true
       : M
     : M;
 };
 
-/** `RPC_PARAM_KEYS` 與命令型別的 `params` 對不上，這一行就編不過；指出的是 `RpcMethod` 裡哪一支。 */
-const _paramKeysAgree: { readonly [M in RpcMethod]: true } = {} as ParamKeysAgree;
-void _paramKeysAgree;
+const _paramsAgree: { readonly [M in RpcMethod]: true } = {} as ParamsAgree;
+void _paramsAgree;
+
+const _notImplementedDeclared: {
+  readonly [M in keyof typeof RPC_PARAMS_NOT_IMPLEMENTED]: readonly KeysOf<RpcParams[M]>[];
+} = RPC_PARAMS_NOT_IMPLEMENTED;
+void _notImplementedDeclared;
 
 /**
  * `params` 裡**這支命令不認得**的欄位名，依出現順序。**不含** {@link RPC_PARAMS_NOT_IMPLEMENTED} 的那幾格（那些走 `not_supported`）。
@@ -849,6 +853,24 @@ export function unknownParamKeys(method: RpcMethod, params: unknown): readonly s
   );
 }
 
+/** `params` 照這支命令的嚴格宣告（{@link RPC_PARAM_SCHEMAS}）解析不過時的一句話，不帶值；過了回 `undefined`。 */
+export function paramsDeclarationProblem(method: RpcMethod, params: unknown): string | undefined {
+  const parsed = RPC_PARAM_SCHEMAS[method].safeParse(params);
+  if (parsed.success) return undefined;
+  const path = (segments: readonly PropertyKey[]): string =>
+    JSON.stringify(segments.map((segment) => String(segment)).join('.'));
+  const unknown = parsed.error.issues.flatMap((issue) =>
+    issue.code === 'unrecognized_keys' ? issue.keys.map((key) => [...issue.path, key]) : [],
+  );
+  if (unknown.length > 0) {
+    return `${method} 不收這些欄位：${unknown.map(path).join('、')}（拼錯欄位名，或客戶端與這台 server 的版本對不上）`;
+  }
+  const where = parsed.error.issues[0]?.path ?? [];
+  return where.length === 0
+    ? `${method} 的 params 不合協定的宣告`
+    : `${method} 的 params 在 ${path(where)} 不合協定的宣告`;
+}
+
 /** 命令的自由輸入怎麼提示：**就是 `@nexus/core` 的 `CommandInputDescriptor`**。 */
 export type SlashInputDescriptor = CommandInputDescriptor;
 
@@ -864,8 +886,8 @@ export type SlashInputDescriptor = CommandInputDescriptor;
  * web 的 `tsc`：`commands.ts` 引 `SessionLog`、`feedback.ts` 引 `session-log.ts`，一路到 langchain 的型別。
  * dsh 的那條邊指向純型別的 `./types` 子路徑；我們 core 還沒有那樣的檔，所以邊照 dsh、窄度沒照到。
  *
- * **型別一樣不等於線上一樣**：`slash.list` 的結果在 client 的 `readDescriptors` 逐格重建，core 多一格欄位時
- * 型別上有、瀏覽器拿到的沒有，要那一格上線得去那裡補。
+ * **型別一樣不等於線上一樣**：`slash.list` 的結果在 client 照 `uplink-result-schema.ts` 的 `SlashDescriptorSchema` 驗，
+ * 宣告外的欄位剝掉，core 多一格欄位時型別上有、瀏覽器拿到的沒有，要那一格上線得去 schema 補。
  */
 export type SlashDescriptor = CommandDescriptor;
 
@@ -892,26 +914,23 @@ export interface SlashRunCommand {
 
 export type SlashCommand = SlashListCommand | SlashRunCommand;
 
-/** `slash.list` 的結果，**依名字排序**（註冊表那側就排好了）。 */
-export type SlashListResult = { readonly commands: readonly SlashDescriptor[] };
+/** `slash.list` 成功時的 `value`，**依名字排序**（註冊表那側就排好了）。 */
+export type SlashListResult = UplinkValueOf<'slash.list'>;
 
 /**
- * `slash.run` 的結果。**三值，而且 `unknown` 不是錯誤。**
+ * `slash.run` 成功時的 `value`。**三值，而且 `unknown` 不是錯誤。**
  *
  * 語法不符或名字不認得時，dsh 的 `execute` 回 `undefined`、**日誌裡一個字都不留**
  * （「Admission misses (syntax or unknown name) log nothing」）。那不是協定層的錯——
  * 封包是好的，只是那一行不是命令——所以它走成功回應的 `kind: 'unknown'`，
- * 不是 `ErrorResponse`。
+ * 不是 `ErrorResponse`，也不是 `ok: false`。
  *
  * `error` 兩種來源：handler 自己回的 `kind: 'error'`，與 handler 拋出來的例外。
  * 兩者在日誌裡都已經落定成一顆 `command/done`，所以線上也是同一種形狀——
  * **但 `command_id` 只有前者有**：執行器在拋錯路徑上往外拋的是 handler 原本那顆錯誤
  * （那才是呼叫端要看的），配對 id 沒有跟著出來。缺這一格不影響日誌，日誌那側是完整的。
  */
-export type SlashRunResult =
-  | { readonly kind: 'unknown' }
-  | { readonly kind: 'success'; readonly command_id: string; readonly text?: string }
-  | { readonly kind: 'error'; readonly command_id?: string; readonly text: string };
+export type SlashRunResult = UplinkValueOf<'slash.run'>;
 
 /** 列出這條 thread 用 `/名字` 叫得出的技能。沒有參數——清單是整個 thread 的（同 `slash.list`）。 */
 export interface SkillListCommand {
@@ -939,8 +958,8 @@ export interface SkillEntry {
   readonly modelInvocable: boolean;
 }
 
-/** `skill.list` 的結果，**依名字逐碼排序**。 */
-export type SkillListResult = { readonly skills: readonly SkillEntry[] };
+/** `skill.list` 成功時的 `value`，**依名字逐碼排序**。 */
+export type SkillListResult = UplinkValueOf<'skill.list'>;
 
 /**
  * 列出以前的 thread 走的路徑，`GET`。
@@ -967,36 +986,8 @@ export const DELETED_THREADS_PATH = '/threads/deleted';
  */
 export const EMBED_PATH_PREFIX = '/embed';
 
-/**
- * 列表上的一列。形狀照 dsh 的 `SessionSummary`，少掉的幾格：`origin`（subagent 不列）、
- * `cwd`（只列這台 server 那個目錄的）、`projections`（我們沒有投影快取）、`agentAvailable`（dsh 後來才加，我們沒有
- * 這一格）。多的一格是 `title`：dsh 的清單列把標題放在 `projections` 的 `title` 投影裡；我們把日誌上最後一顆
- * `session/title` 直接放進 `title` 這一格，來源見 `@nexus/core` 的 `SessionTitleSource`。
- */
-export interface ThreadSummary {
-  readonly threadId: string;
-  /** Unix epoch 毫秒：`max(建立時間, 最後一則人打的字的時間)`，同 dsh。 */
-  readonly updatedAt: number;
-  /**
-   * 這台 server 上這條 thread 的 agent 在跑：有一輪在跑或排著要跑，**或停在等人回答**（核准、提問、計劃審核），
-   * 同 dsh 的 `agent/status`（等核准發生在一輪裡面）。按了停止之後停住的那幾件不算。之後的切換走
-   * {@link THREAD_FEED_PATH} 的 {@link ThreadStatusFrame}，兩邊是同一個判準。
-   */
-  readonly running: boolean;
-  /** 還沒有任何一輪，同 dsh 的 `blank`。 */
-  readonly blank: boolean;
-  /**
-   * 這條會話現在的標題：日誌上最後一顆 `session/title` 的文字（latest-wins，來源見 `@nexus/core` 的
-   * `SessionTitleSource`）；一顆都沒有時（例如 18 以前的日誌，或退回標題寫不進去），照退回規則從第一則合格的人話推。**缺席不等於空白**：只有目標排的輪次的 thread 不是空白，但沒有人打過字。
-   */
-  readonly title?: string;
-  /**
-   * 這條是從哪條 thread 分出來的（`thread.fork`，[#1580](https://github.com/DemianLi/nexus-agent/issues/1580)），對到 dsh `SessionSummary.parentSessionId`
-   * （`session-controller/src/list.ts:353-362`）。不是分叉來的不帶。子代理照舊不列，所以這一格只會指向分叉的來源。
-   * 列表照會話 header 的 `parentSession` 填（#1580 刀 2），同 dsh `listFields`。
-   */
-  readonly parentThreadId?: string;
-}
+/** 列表上的一列：宣告與欄位說明在 `thread-summary-schema.ts`。 */
+export type { ThreadSummary } from './thread-summary-schema.js';
 
 /** `GET /threads` 的結果。 */
 export interface ThreadListResult extends Partial<ThreadListSets> {
@@ -1201,15 +1192,14 @@ function isStringList(value: unknown): value is readonly string[] {
  *
  * ## 偏離（理由 1：基座表達不出來）
  *
- * - **不拒收未知欄位。** dsh 逐鍵比對信封的鍵集（`:20-33`）。我們的 `Event` 是 `@langchain/protocol` 的
- *   `EventData & Extensible & {type, event_id?, seq?}`（`protocol.ts:311`，`@langchain/protocol@0.0.19`），協定明文允許多出的欄位；
- *   照 dsh 拒收未知鍵會跟協定本身衝突，退到只驗折疊器會讀的欄位。
+ * - **不拒收未知欄位。** dsh 逐鍵比對信封的鍵集（`:20-33`）。這裡只驗折疊器會讀的欄位；`data` 接著在 `wire-parse.ts`
+ *   照 `channel-schema.ts` 的寬鬆那份驗，多的欄位剝掉、形狀不對的那一顆丟掉。
  * - **dsh 的 `time`、`ignorable`、`surfaceOp`、`sourceEventSeqs` 不照搬。** 那是 dsh 日誌事件的信封；nexus 下行送的是協定 `Event`，
- *   沒有這幾個欄位（時間在 `params.timestamp`，是 `@langchain/protocol` 的 `Extensible` 欄位，折疊器不讀它）。取而代之驗的是我們信封
+ *   沒有這幾個欄位（時間在 `params.timestamp`）。取而代之驗的是我們信封
  *   的等價物：`type`（dsh 的 `type` 是字串）、`method`、`params.namespace`。
  * - **錯誤類別的方向相反**，見 {@link WireProtocolError}。
  * - **`seq` 若有才驗，沒有不拒收。** dsh 的信封必帶 `seq`（`session-wire-event.ts:36`）。我們的歷史 `Event` 一律不帶 `seq`
- *   （既有偏離，見 {@link historyPath} 的「歷史的 `Event` 一律不帶 `seq`」與 `conversation-history.ts` 的 `frame()`）：帶了耐久 seq，之後的即時 frame 會被
+ *   （既有偏離，見 {@link historyPath} 的「歷史的 `Event` 一律不帶 `seq`」與 `conversation-history.ts` 的 `messagesFrame`）：帶了耐久 seq，之後的即時 frame 會被
  *   折疊器當重複丟掉。實測 8,670 顆歷史事件全部不帶；必帶的話整份歷史都會被拒。撤除條件（建議）：歷史改帶傳輸 seq 之後，改成必帶。
  *
  * @param value - 解出來的一顆。
@@ -1510,6 +1500,30 @@ export function errorResponse(
   return { type: 'error', id, error, message };
 }
 
-export function successResponse(id: number, result: Record<string, unknown>): CommandResponse {
+/** 聯集裡每一支方法的結果格取交集：答好幾支方法的那一份結果，要每一支都收得下。 */
+type ResultForEvery<M extends RpcMethod> = (
+  M extends RpcMethod ? (result: UplinkResults[M]) => void : never
+) extends (result: infer Every) => void
+  ? Every
+  : never;
+
+/**
+ * 成功回應。`result` 只收 {@link UplinkResults} 上 `method` 那一格：送一個表上沒有的欄位、或別支方法的結果，就編不過。
+ * `method` 只給編譯器看，不上線。
+ *
+ * `method` 是幾支方法的聯集時（同一段程式答好幾支），`result` 要**每一支都收得下**，不是任一支收得下就好：
+ * 例如 `thread.pin`／`thread.archive` 共用的 `thread_not_found` 放得進去，只有 `thread.archive` 才有的 `thread_active` 放不進去。
+ */
+export function successResponse<M extends RpcMethod>(
+  method: M,
+  id: number,
+  result: ResultForEvery<M>,
+): CommandResponse<M>;
+// 實作簽名對外看不到：泛型那一條保證 `result` 是 `M` 那一格，編譯器自己推不出交集落在 `UplinkResults[M]` 裡。
+export function successResponse(
+  _method: RpcMethod,
+  id: number,
+  result: unknown,
+): { readonly type: 'success'; readonly id: number; readonly result: unknown } {
   return { type: 'success', id, result };
 }

@@ -234,6 +234,7 @@ const TURN_HEAD = [
 const MODEL_AND_TOOL_ROUNDS = [
   ...[
     'model/start',
+    'model/first-token',
     'assistant/message',
     'model/end',
     'context/measure',
@@ -242,13 +243,14 @@ const MODEL_AND_TOOL_ROUNDS = [
   ],
   ...[
     'model/start',
+    'model/first-token',
     'assistant/message',
     'model/end',
     'context/measure',
     'tool/call',
     'tool/result',
   ],
-  ...['model/start', 'assistant/message', 'model/end', 'context/measure'],
+  ...['model/start', 'model/first-token', 'assistant/message', 'model/end', 'context/measure'],
 ];
 
 describe('遙測接線：web 那條路', () => {

@@ -44,7 +44,7 @@ export interface AgentStepPayload {
 declare module '../events.js' {
   interface Events {
     /**
-     * 每一步進 `beforeModel` 之前（`afterAgent` 跳回模型那次不派）：回 `{ kind: 'reject', reason }` 這一輪收成被擋下（`TurnBlockedError`），`next()` 照常進這一步。
+     * 每一步進 `beforeModel` 之前（`afterAgent` 跳回模型那次不派）：回 `{ kind: 'reject', reason }` 這一輪收成被擋下（`TurnBlockedError`），`next()` 照常進這一步。這一輪已中止時不看 `reject`，收成被中止；native 下進這一步之前就已中止的不派。
      * @param payload - thread、步數、中止訊號。
      * @param next - 往內一位；最內層回 `continue`。
      * @mode waterfall

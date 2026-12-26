@@ -412,15 +412,17 @@ impl Supervisor {
         }
     }
 
+    pub(super) fn free_warm_pair(&self, composition: &Composition) -> bool {
+        composition.warm()
+            && !self
+                .conversations
+                .iter()
+                .any(|c| c.pair == Some(composition.serial) && c.proc.stop.is_some())
+    }
+
     /// 把預熱池裡的一對指派給 `thread`，先挑已經 `ready` 的；葉子正在收的不挑。還沒 `ready` 的等它 `ready` 再送 `bind`。
     pub(super) fn take_warm_pair(&mut self, thread: &[u8], open: OpenMode) -> bool {
-        let free = |p: &Composition| {
-            p.warm()
-                && !self
-                    .conversations
-                    .iter()
-                    .any(|c| c.pair == Some(p.serial) && c.proc.stop.is_some())
-        };
+        let free = |p: &Composition| self.free_warm_pair(p);
         let Some(index) = self
             .compositions
             .iter()

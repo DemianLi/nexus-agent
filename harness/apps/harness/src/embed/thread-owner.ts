@@ -15,6 +15,7 @@
  */
 
 import type { SessionStore, StoredSessionHeader } from '@nexus/core';
+import type { AccountRole } from '@nexus/wire';
 
 import { listVisibleThreads } from '../session-list.js';
 import type { AccountPrincipal, WirePrincipal } from '../wire-principal.js';
@@ -112,6 +113,25 @@ export function mayAccountOpenThread(
   const { owner } = access;
   if (owner === undefined) return principal.role === 'developer-admin';
   return owner.kind === 'account' && owner.userId === principal.accountId;
+}
+
+/**
+ * 帳號能不能下載這條 thread 的會話日誌（`GET /threads/:id/log`）。跟打不打得開是兩件事：下載看的是開它的人是誰，不看是不是自己的。
+ *
+ * - 開發者管理員：全部，含嵌入身分開的與沒記擁有者的。
+ * - 買方管理員：只有一般使用者帳號開的（`ownerRole` 是 `user`）；管理員開的、嵌入的、沒擁有者的、帳號簿裡查不到的都不行。
+ * - 一般使用者：一律不行，自己的也不行。
+ *
+ * @param ownerRole - 擁有者帳號現在在帳號簿上的角色；擁有者不是帳號、或查不到時 `undefined`。
+ */
+export function mayAccountDownloadLog(
+  principal: AccountPrincipal,
+  owner: ThreadOwner | undefined,
+  ownerRole: AccountRole | undefined,
+): boolean {
+  if (principal.role === 'developer-admin') return true;
+  if (principal.role !== 'buyer-admin') return false;
+  return owner?.kind === 'account' && ownerRole === 'user';
 }
 
 /**

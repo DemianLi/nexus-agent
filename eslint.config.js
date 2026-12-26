@@ -1,6 +1,7 @@
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import eslintConfigPrettier from 'eslint-config-prettier';
+import { serveSpawnPlugin } from './harness/apps/harness/src/serve-spawn-lint.mjs';
 
 const LOOP_AGENT_NAMES = 'LoopAgent|PumpAgent|BackgroundAgent|RestorableAgent|NexusAgent';
 
@@ -40,6 +41,10 @@ export default tseslint.config(
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
       ],
     },
+  },
+  {
+    plugins: { serve: serveSpawnPlugin },
+    rules: { 'serve/spawn-through-leash': 'error' },
   },
   eslintConfigPrettier,
 );

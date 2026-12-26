@@ -6,7 +6,7 @@
     plan_ci.py light <dir>     輕的模式：讀 changed.txt，把要型別檢查的套件、要 format、lint、測試的檔寫進 <dir>
 
 功能分支 → develop 的 PR 走輕的模式，只有動到 CI 自己時全跑；`develop → main` 的 PR、`main` 的 push、
-合併後完整一輪一律全跑（#2088 決議第 5、15 條）。
+排隊的完整一輪一律全跑（#2088 決議第 5、15 條）。
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from project_paths import HARNESS_DIR, WEB_DIR, actual, canonical, tracked, unkn
 ROOT = Path(__file__).resolve().parents[2]
 
 # 有這些異動才值得掃 TypeScript。非 TypeScript 的檔名是刻意的窄例外（「測試會讀這個檔」）：
-# `docs/operations.md`、`docs/persistence-schema.json` 與 `docs/persistence-changes/`（#1856）、`apps/harness/cordis.yml`、`apps/harness/cordis.serve.yml`、`apps/harness/src/*.patch.yml`，
+# `docs/operations.md`、`docs/persistence-schema.json` 與 `docs/persistence-changes/`（#1856）、`docs/persistence-catalog.md`、`apps/harness/cordis.yml`、`apps/harness/cordis.serve.yml`、`apps/harness/src/*.patch.yml`，
 # 以及 web 的樣式（#1512）：`apps/web` 底下的 `.css`（讀 cascade 的護欄、build 後的 check-built-css 與瀏覽器護欄都量它）、
 # 產生顏色 token 的 `tokengen/`、build 後檢查產物的 `scripts/*.mjs`、瀏覽器護欄的測試頁 `guard/`，以及 `apps/web/index.html`
 # （內嵌的主題腳本：`src/lib/theme.test.tsx` 讀它、瀏覽器護欄的測試頁照抄它）。少了這幾條，
@@ -35,6 +35,7 @@ TS_RE = re.compile(
     r'|^package\.json$|^pnpm-lock\.yaml$|^tsconfig.*\.json$'
     r'|^docs/operations\.md$'
     r'|^docs/persistence-schema\.json$'
+    r'|^docs/persistence-catalog\.md$'
     r'|^docs/persistence-changes/'
     r'|^apps/harness/cordis(\.serve)?\.yml$'
     r'|^apps/harness/src/.*\.patch\.yml$'
@@ -69,17 +70,17 @@ def read_changed(path: str = 'changed.txt') -> list[str]:
 
 
 # 功能 PR 動到這些時全跑：改壞了 CI 自己，合併前只有全跑驗得出來（#2088 決議第 15 條）。
-FULL_RE = re.compile(r'^\.github/(workflows|scripts|actions)/')
+FULL_RE = re.compile(r'^\.github/(workflows|scripts|actions|docker)/')
 
 
 # 沙箱 spawner 的 Rust（#1946）在這幾種情況編：動到它、TS 那一側的接縫與 client（含 `nexus-host-bridge`：per-thread 整合測試的對話行程用它連真的 nexus-host）、CI 自己、packed-install 要跑的一輪（包裡的 spawner 是 sandbox-spawner
-# 那個 job 編的；`plan()` 讓 `pack` 帶上 `rust`）、合併後完整一輪（#1827 D55）。跟模式無關，輕的模式也編。
+# 那個 job 編的；`plan()` 讓 `pack` 帶上 `rust`）、排隊的完整一輪（#1827 D55）。跟模式無關，輕的模式也編。
 # per-thread 行程模型（#2341）在 TS 那一側的檔也算接縫（清單見下面 regex 的最後一行）：sandbox-spawner 那個 job 拿同一個 crate 編出的監督行程
 # 跑 `per-thread.integration.test.ts`。serve.ts 與 wire-handler.ts 刻意不算：這兩支常被碰到（量測：2026-11-07 往前 30 天，origin/develop 上碰
-# apps/harness/src 的 434 個 commit 裡 134 個碰到其一），算進來這些 PR 都要編 Rust；只改它們的功能 PR 要等合併後完整一輪才測得到。
+# apps/harness/src 的 434 個 commit 裡 134 個碰到其一），算進來這些 PR 都要編 Rust；只改它們的功能 PR 要等排隊的完整一輪才測得到。
 _COMPOSITION_TS = (
     r'^packages/nexus-sdk/src/v2\.ts$'
-    r'|^apps/harness/src/(kernel-\S*|pair-leaf\S*|plugin-tree)\.'
+    r'|^apps/harness/src/(kernel-\S*|pair-leaf\S*|cli-composition\S*|serve-composition\S*|plugin-tree)\.'
 )
 RUST_RE = re.compile(
     _COMPOSITION_TS +
@@ -94,7 +95,8 @@ RUST_RE = re.compile(
 # 打包讀得到的檔：功能 PR 改到時，輕的模式也跑 packed-install（#3480）。來源是 `release:pack` 與 `release:verify-packed-install`
 # 兩支腳本：它們相互 import 的 `scripts/`，直接 import 的 `src` 模組（只算第一層，再往下就是整個產品的原始碼），
 # 與讀進或複製進產物的資料檔、`pnpm deploy` 讀的 manifest、lockfile 與根目錄 pnpm 設定、pack 跑的 `build:lib` 與 web build 的設定。產品原始碼本身不算。
-# `docs/ownership/direct-deps.json` 兩支腳本不讀；它跟著出貨的相依改，所以也算打包輸入。
+# `docs/ownership/direct-deps.json` 兩支腳本不讀；它跟著出貨的相依改，所以也算打包輸入。`docker-check.ts` 是 packed-install 在官方映像裡跑的驗證腳本（#4152）。
+# 那一步建映像用的 Dockerfile 在 `docs/operations.md`，文件常改，不算進來：改了它的功能 PR 等排隊的完整一輪才建得到映像。
 PACK_RE = re.compile(
     r'^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|\.pnpmfile\.cjs|tsconfig[^/]*\.json|tsdown\.config\.ts)$'
     r'|^(packages/[^/]+|apps/harness|apps/web|vendor/[^/]+)/package\.json$'
@@ -102,7 +104,7 @@ PACK_RE = re.compile(
     r'|^docs/ownership/direct-deps\.json$'
     r'|^(LICENSE|THIRD_PARTY_NOTICES\.md)$|^licenses/'
     r'|^apps/harness/cordis(\.serve)?\.yml$'
-    r'|^apps/harness/src/(process-launcher|server-log-line|sandbox-protocol)\.ts$'
+    r'|^apps/harness/src/(process-launcher|server-log-line|sandbox-protocol|docker-check)\.ts$'
     r'|^packages/nexus-core/src/session-filename\.ts$'
     r'|^native/sandbox-spawner/(Cargo\.lock$|rust-toolchain\.toml$|bundle\.sh$|licenses/)'
     r'|^apps/web/(index\.html|vite\.config\.ts|vite\.embed\.config\.ts|font-licenses\.ts|embed-shadow-css\.ts|resolve-alias\.ts)$'
@@ -111,7 +113,7 @@ PACK_RE = re.compile(
 
 
 def plan(changed: list[str], event: str, base_ref: str, force_full: bool = False) -> dict[str, str]:
-    """`force_full` 是合併後完整一輪（`post-merge.yml` 呼叫 ci.yml 時帶 `full: true`）：不看異動，一律全跑。"""
+    """`force_full` 是完整一輪（`post-merge.yml` 呼叫 ci.yml 時帶 `full: true`）：不看異動，一律全跑。"""
     unrecognized = any(unknown_source(p) for p in changed)
     changed = [canonical(p) for p in changed]
     feature_pr = event == 'pull_request' and base_ref == 'develop'
@@ -221,6 +223,7 @@ _HARNESS_TESTS = r'^(apps/harness|packages/[^/]+)/src/.*\.test\.tsx?$'
 _PACKAGE_CONFIG_TS = r'^packages/[^/]+/(?!src/).*\.tsx?$'
 _PACKAGE_CONFIG_SOURCE = r'^packages/[^/]+/(?!src/).*\.(tsx?|mts|cts|[cm]?js)$'
 _PERSISTENCE_SCHEMA = r'^docs/persistence-schema\.json$'
+_PERSISTENCE_CATALOG = r'^docs/persistence-catalog\.md$'
 _SPAWNER_CARGO_LOCK = r'^native/sandbox-spawner/Cargo\.lock$'
 _SPAWNER_LICENSES = r'^native/sandbox-spawner/licenses/'
 
@@ -258,7 +261,7 @@ HARNESS_SCAN_INPUTS: dict[str, tuple[str, ...]] = {
     'apps/harness/src/no-bare-dispatcher.test.ts': (_HARNESS_TESTS, _PACKAGE_CONFIG_TS),
     'apps/harness/src/no-group-signal.test.ts': (_HARNESS_TESTS,),
     'apps/harness/src/persistence-changes.test.ts': (_PERSISTENCE_SCHEMA, r'^docs/persistence-changes/', _PACKAGE_CONFIG_TS),
-    'apps/harness/src/persistence-schema.test.ts': (_PERSISTENCE_SCHEMA, _PACKAGE_CONFIG_TS),
+    'apps/harness/src/persistence-schema.test.ts': (_PERSISTENCE_SCHEMA, _PERSISTENCE_CATALOG, _PACKAGE_CONFIG_TS),
     'apps/harness/src/release-scripts.test.ts': (
         r'^(package\.json|pnpm-workspace\.yaml|LICENSE)$',
         r'^licenses/',
@@ -515,11 +518,12 @@ def light_scope(changed: list[str], root: Path = ROOT) -> dict:
 # 200 個 harness 測試依序跑約 5 分鐘。
 SHARD_THRESHOLD = 200
 SHARD_COUNT = 2
+NEEDS_COMPOSITION_DIR = 'harness/apps/harness'
 
 
 def split_tests(tests: dict[str, list[str]], count: int = SHARD_COUNT, threshold: int = SHARD_THRESHOLD) -> list[dict[str, list[str]]]:
     rows = [(d, f) for d, files in sorted(tests.items()) for f in files]
-    if len(rows) < threshold:
+    if len(rows) < threshold and not tests.get(NEEDS_COMPOSITION_DIR):
         return []
     shards: list[dict[str, list[str]]] = [{} for _ in range(count)]
     for i, (d, f) in enumerate(rows):
@@ -576,7 +580,7 @@ def main(argv: list[str]) -> int:
                 fh.write(f"typecheck={'true' if scope['typecheck'] else 'false'}\n")
                 fh.write(f"e2e={'true' if scope['e2e'] else 'false'}\n")
                 fh.write(f"sharded={'true' if shards else 'false'}\n")
-                fh.write(f'test_shards={json.dumps([tsv(shard) for shard in shards])}\n')
+                fh.write(f'test_shards={json.dumps([tsv(shard) or "-" for shard in shards])}\n')
         return 0
     print(__doc__, file=sys.stderr)
     return 2

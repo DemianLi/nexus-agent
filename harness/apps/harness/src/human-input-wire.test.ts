@@ -524,6 +524,8 @@ function expectSameCalls(session: Session, callId: string, count: number): void 
 }
 
 const MODEL_ROUND = ['model/start', 'assistant/message', 'model/end', 'context/measure'];
+/** 回覆帶字的那一輪多一顆首字；{@link MODEL_ROUND} 是只叫工具的。 */
+const TEXT_ROUND = ['model/start', 'model/first-token', ...MODEL_ROUND.slice(1)];
 const OPENING = [
   'inbox/spliced',
   'turn/start:message',
@@ -563,7 +565,7 @@ describe('日誌整串對齊：兩個 loop 同一個情境，事件的種類與�
       'approval/decided:allowed-once',
       'tool/call:p1',
       'tool/result:p1',
-      ...MODEL_ROUND,
+      ...TEXT_ROUND,
       'turn/end',
     ]);
     expectSameCalls(session, 'p1', 2);
@@ -616,7 +618,7 @@ describe('日誌整串對齊：兩個 loop 同一個情境，事件的種類與�
       'approval/decided:allowed-once',
       'tool/call:e2',
       'tool/result:e2',
-      ...MODEL_ROUND,
+      ...TEXT_ROUND,
       'turn/end',
     ]);
     expectSameCalls(session, 'e1', 2);
@@ -669,7 +671,7 @@ describe('日誌整串對齊：兩個 loop 同一個情境，事件的種類與�
       'approval/decided:allowed-once',
       'tool/call:p2',
       'tool/result:p2',
-      ...MODEL_ROUND,
+      ...TEXT_ROUND,
       'turn/end',
     ]);
     expectSameCalls(session, 'p1', 2);

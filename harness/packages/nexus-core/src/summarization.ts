@@ -146,9 +146,11 @@ import {
   previousSummaryCutoff,
   summaryCallKey,
   summaryCutoffIndex,
+  summaryCommitted,
   SummaryCutoffTable,
   withSummaryCutoffs,
 } from './summary-cutoffs.js';
+import { SummaryBackoff } from './summary-backoff.js';
 import type { SummaryCutoff } from './summary-cutoffs.js';
 import {
   createSummarizerEngine,
@@ -838,6 +840,7 @@ export function createSummarizer(
     limitsOf,
     report,
     settings.compactionRetries,
+    cutoffs.backoff,
   );
   // 暫存的範圍要罩住基座的寫入與日誌那層記下事件的時點，所以在預算層外面、剪刀裡面。
   const staged =
@@ -2069,6 +2072,12 @@ export function summaryFilePathOf(message: BaseMessage): string | null {
  *    - 重試交下去的永遠是原請求，換的只有保留量（`chainFor(zero, true)`），再試一次切到的是同一段；
  *    - 保留 0 那一次在 `catch` 裡，外面沒有 `try`，再拋 {@link RetainLessSignal} 會冒過 {@link withTokenBudget}，整輪失敗。
  *
+ * ## 摘要連續失敗就退避
+ *
+ * 試過而失敗的摘要按 {@link summaryCallKey} 計數（{@link SummaryBackoff}，掛在切點表上），第二次起隔幾步才再試。
+ * 退避中的步走「摘要失敗、照原請求送」的同一條路（{@link SUPPRESS_SUMMARY}、不合成超窗），端點真的超窗時基座照樣做緊急摘要。
+ * 使用者按停止打斷的不算；這一步有摘要生效就歸零。警告接著寫連續次數與隔幾步。
+ *
  * ## 量與記都不准拋
  *
  * 唯一刻意拋的是 {@link RetainLessSignal}，見〈摘要完再量一次〉；估不出來時 `afterSummary` 照樣不比、不拋。
@@ -2083,6 +2092,7 @@ export function summaryFilePathOf(message: BaseMessage): string | null {
  * @param trigger - 全部門檻；比的是 `tokens` 那幾道，`messages` 那幾道用來判斷基座走哪條路。原樣記進每一筆。
  * @param sessions - 註冊表的 `sessions` 通道。省略即不記，照樣比。
  * @param compactionRetries - 摘要後重量可以要求的重摘次數，0 或 1。
+ * @param backoff - 摘要連續失敗的退避；出貨的組裝交切點表上那一本。
  * @returns 同名、同狀態、多一層預算的 middleware。
  */
 function withTokenBudget(
@@ -2093,6 +2103,7 @@ function withTokenBudget(
   limitsOf?: (model: unknown) => ModelContextLimits | undefined,
   report: (message: string) => void = (message) => console.warn(message),
   compactionRetries = DEFAULT_SUMMARIZATION.compactionRetries,
+  backoff: SummaryBackoff = new SummaryBackoff(),
 ): AgentMiddleware {
   const inner = base.wrapModelCall?.bind(base);
   /* v8 ignore next -- 同 withCompactionLog。 */
@@ -2109,7 +2120,26 @@ function withTokenBudget(
       const budget = budgets.length === 0 ? undefined : Math.min(...budgets);
       const view = applySummaryCutoff(request.messages ?? [], previousSummaryCutoff());
       const baseWillCatch = view.length > 0 && !byMessages.some((value) => view.length >= value);
-      let thrown = false;
+      // 認不出身分（不在圖裡）就不退避：分不出是哪一段對話。
+      const config = {
+        configurable: (request as { runtime?: { configurable?: unknown } }).runtime?.configurable,
+      };
+      const key = summaryCallKey(config);
+      // 退避中的步：不合成超窗、不給訊息數門檻。端點真的超窗仍走基座的緊急摘要。
+      const skipping = key !== undefined && backoff.skip(key);
+      let thrown = skipping;
+      /** 一次試過而失敗的摘要：記進退避，回警告要接的那一句。使用者按停止不算。 */
+      const countFailure = (error: unknown): string => {
+        if (
+          key === undefined ||
+          (error as { name?: unknown }).name === 'AbortError' ||
+          turnCancelSignalOf(config)?.aborted === true
+        )
+          return '';
+        const { failures, waiting } = backoff.failed(key);
+        const next = waiting === 0 ? '下一步再試' : `接下來 ${waiting} 步不試`;
+        return `（連續失敗 ${failures} 次，${next}）`;
+      };
       // 內層 {@link withRetainedTail} 填的保留決定，`messagesCompactable` 讀它。
       const decision: RetainDecision = {};
       // 端點真的回的超窗（不是我們合成的）：基座接住它、走緊急摘要；摘要若失敗，這一份是要還給呼叫端的原錯誤。
@@ -2230,11 +2260,12 @@ function withTokenBudget(
         }
         return response;
       };
-      return (async () => {
+      const attempt = async () => {
         try {
           return await inner(
             {
               ...request,
+              ...(skipping && { [SUPPRESS_SUMMARY]: true }),
               [RETAIN_DECISION]: decision,
               [AFTER_SUMMARY]: afterSummary,
             } as typeof request,
@@ -2249,13 +2280,15 @@ function withTokenBudget(
           const reason = error instanceof Error ? error.message : String(error);
           if (endpointOverflow !== undefined) {
             // 端點真的超窗、摘要也失敗：記一條 warn、**保留原本的請求錯誤**，不拿摘要那個錯蓋掉它，也不發明修剪。
-            report(`摘要失敗（端點回超窗後的恢復）：${reason}；保留原本的請求錯誤。`);
+            report(
+              `摘要失敗（端點回超窗後的恢復）：${reason}；保留原本的請求錯誤。${countFailure(error)}`,
+            );
             throw endpointOverflow;
           }
           // 我們自己的門檻（token 預算或訊息數）觸發、摘要失敗：這一輪照常繼續——
           // 記一條 warn，照原請求送出去，讓端點自己決定裝不裝得下。
           // 不是任何真的請求錯誤，所以沒有「原錯誤」可保留：拿合成的「摘要預算」那句丟出去只會讓人看不懂。
-          report(`摘要失敗（門檻觸發）：${reason}；照原請求送出。`);
+          report(`摘要失敗（門檻觸發）：${reason}；照原請求送出。${countFailure(error)}`);
           thrown = true;
           // 送「沒動手摘要時本來會往下交的那份」，不是 `request.messages` 的原串（那裡面摘要之前的舊訊息還在）：
           // 帶著 {@link SUPPRESS_SUMMARY} 再走一遍同一條鏈，有效串、參數截斷與日誌記帳都照平常的路。
@@ -2278,12 +2311,20 @@ function withTokenBudget(
               summaryCallFailures.has(retryError)
             ) {
               report(
-                `摘要失敗（照原請求送出後端點回超窗的恢復）：${retryError instanceof Error ? retryError.message : String(retryError)}；保留原本的請求錯誤。`,
+                `摘要失敗（照原請求送出後端點回超窗的恢復）：${retryError instanceof Error ? retryError.message : String(retryError)}；保留原本的請求錯誤。${countFailure(retryError)}`,
               );
               throw endpointOverflow;
             }
             throw retryError;
           }
+        }
+      };
+      return (async () => {
+        try {
+          return await attempt();
+        } finally {
+          // 這一步有摘要生效（不管是哪一條路、之後的模型呼叫成不成）就歸零。
+          if (key !== undefined && summaryCommitted()) backoff.succeeded(key);
         }
       })();
     },

@@ -153,10 +153,18 @@ export class VersionRouter {
   }
 }
 
-/** 行程的活資源，按類型計數。 */
+/**
+ * 行程的活資源，按類型計數。
+ *
+ * 不算 `CloseReq`：它是還在途中的 `FileHandle.close()`，自己會做完；量的那一刻有沒有剩幾個只看時機，
+ * 算進去會讓前後兩次量測的差多出或少掉它。
+ */
 export function resources(): Record<string, number> {
   const counts: Record<string, number> = {};
-  for (const type of process.getActiveResourcesInfo()) counts[type] = (counts[type] ?? 0) + 1;
+  for (const type of process.getActiveResourcesInfo()) {
+    if (type === 'CloseReq') continue;
+    counts[type] = (counts[type] ?? 0) + 1;
+  }
   return counts;
 }
 

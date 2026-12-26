@@ -62,6 +62,8 @@ const LABEL_STEP = 6;
 const LABEL_PAD = 3;
 const LABEL_REACH = [0, 14, 30, 46] as const;
 const LABEL_WRAPS = [90, 150, 56, 30] as const;
+/** 上面那幾種折法排到最大層距仍放不下時才用：整段排成一行，塞得進平行邊之間。 */
+const ONE_LINE_WRAPS = [...LABEL_WRAPS, Number.POSITIVE_INFINITY] as const;
 
 function validate(data: FlowData): string | undefined {
   const ids = new Set<string>();
@@ -96,14 +98,26 @@ const hits = (a: Box, b: Box): boolean => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b
 const DECISION_BEVEL = 12;
 const GAP_EXTRAS = [0, 24, 48, 96, 160, 240] as const;
 
-/** 標籤找不到不壓到別的東西的位置時，把層距加大再排一次，直到都放得下或加到上限。 */
+/** 圓角矩形節點畫出來的圓角半徑；結束節點是短邊的一半（膠囊）。 */
+const cornerRadius = (v: Vertex): number =>
+  v.shape === 'terminal' ? Math.min(v.w, v.h) / 2 : THEME.radius;
+
+/**
+ * 標籤找不到不壓到別的東西的位置時，把層距加大再排一次，直到都放得下或加到上限。
+ * 到上限仍有標籤壓在線上，再准標籤排成一行重跑一輪；那一輪放得下才用，否則用第一輪最後的結果。
+ */
 export function renderFlow(title: string, data: FlowData): string {
   const problem = validate(data);
   if (problem !== undefined) throw new Error(problem);
-  let last = { svg: '', crowded: false };
+  let last = { svg: '', crowded: false, onLine: false };
   for (const extra of GAP_EXTRAS) {
-    last = layoutFlow(title, data, extra);
+    last = layoutFlow(title, data, extra, LABEL_WRAPS);
     if (!last.crowded) break;
+  }
+  if (!last.onLine) return last.svg;
+  for (const extra of GAP_EXTRAS) {
+    const attempt = layoutFlow(title, data, extra, ONE_LINE_WRAPS);
+    if (!attempt.crowded) return attempt.svg;
   }
   return last.svg;
 }
@@ -112,8 +126,10 @@ function layoutFlow(
   title: string,
   data: FlowData,
   extra: number,
-): { readonly svg: string; readonly crowded: boolean } {
+  wraps: readonly number[],
+): { readonly svg: string; readonly crowded: boolean; readonly onLine: boolean } {
   let crowded = false;
+  let onLine = false;
   const laneStep = LANE_STEP + extra / 3;
   const horizontal = data.direction === 'right';
 
@@ -380,7 +396,7 @@ function layoutFlow(
   const recess = (v: Vertex, offset: number): number => {
     const half = crossSize(v) / 2;
     if (v.shape === 'decision') return Math.max(0, Math.abs(offset) - (half - DECISION_BEVEL));
-    const radius = v.shape === 'terminal' ? Math.min(v.w, v.h) / 2 : THEME.radius;
+    const radius = cornerRadius(v);
     const into = Math.abs(offset) - (half - radius);
     return into <= 0 ? 0 : radius - Math.sqrt(Math.max(0, radius * radius - into * into));
   };
@@ -421,8 +437,7 @@ function layoutFlow(
       const nextVertex = vertices.get(link.chain[i + 1]!)!;
       const lane = laneMain(gap);
       const nextCross = i + 2 === link.chain.length ? endCross : nextVertex.cross;
-      if (pts[pts.length - 1]![0] !== lane || currentCross !== currentCross)
-        pts.push([lane, currentCross]);
+      if (pts[pts.length - 1]![0] !== lane) pts.push([lane, currentCross]);
       pts.push([lane, nextCross]);
       currentCross = nextCross;
       if (i + 2 < link.chain.length) {
@@ -501,8 +516,8 @@ function layoutFlow(
             y: top,
             width: v.w,
             height: v.h,
-            rx: v.shape === 'terminal' ? Math.min(v.w, v.h) / 2 : THEME.radius,
-            ry: v.shape === 'terminal' ? Math.min(v.w, v.h) / 2 : THEME.radius,
+            rx: cornerRadius(v),
+            ry: cornerRadius(v),
             fill: v.shape === 'terminal' ? THEME.ink : THEME.nodeFill,
             stroke: v.shape === 'terminal' ? THEME.ink : THEME.line,
             'stroke-width': THEME.strokeWidth,
@@ -584,7 +599,7 @@ function layoutFlow(
     let lines = wrapText(link.label, THEME.smallSize, LABEL_WRAPS[0]);
     let chosen: Box | undefined;
     search: for (const reach of LABEL_REACH) {
-      for (const wrap of LABEL_WRAPS) {
+      for (const wrap of wraps) {
         const attempt = wrapText(link.label, THEME.smallSize, wrap);
         const found = candidatesFor(attempt, reach).find(free);
         if (found !== undefined) {
@@ -607,6 +622,8 @@ function layoutFlow(
       }
     }
     if (chosen === undefined) continue;
+    const box = chosen;
+    if (segments.some((segment) => hits(box, segment.box))) onLine = true;
     placedLabels.push(chosen);
     labelRight = Math.max(labelRight, chosen.x1);
     labelBottom = Math.max(labelBottom, chosen.y1);
@@ -642,5 +659,5 @@ function layoutFlow(
     Math.max(height, labelBottom + THEME.margin),
     defs + edgeSvg.join('') + nodeSvg.join('') + labelSvg.join(''),
   );
-  return { svg, crowded };
+  return { svg, crowded, onLine };
 }

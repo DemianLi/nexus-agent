@@ -196,6 +196,18 @@ describe('listener：注入什麼', () => {
   });
 });
 
+describe('目錄名含 ".." 的技能', () => {
+  it('只跳過那一個：/normal 照樣叫得出來，日誌有一行指出 a..b', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const ws = workspace({ skills: { 'a..b': { body: '讀不到。' }, normal: { body: '照做。' } } });
+    const injections = await run(listenerOn(backendOf(ws)), [human('/normal', 'h1')]);
+    expect(namesOf(injections)).toEqual(['normal']);
+    expect(warn.mock.calls.map((call) => String(call[0]))).toEqual([
+      expect.stringContaining('/skills/a..b'),
+    ]);
+  });
+});
+
 describe('正文放不下：整份不放，留一行指標（#2777）', () => {
   const big = { skills: { big: { body: '步'.repeat(200) }, deploy: { body: '部署的步驟。' } } };
   const limited = (ws: string, limits: { maxBytes: number; contextFraction?: number }) =>

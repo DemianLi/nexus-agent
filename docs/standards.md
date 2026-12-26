@@ -17,16 +17,20 @@
 測試與護欄也會說謊：宣稱的比實際觀察的多、或期望值跟被測物是同一個來源，綠燈就什麼都沒證明。三條（照 dsh `docs/testing.md`「Verify the world, not the self-report」與「A guard only guards if the regression fails it」）：
 
 - **期望值不取自被測物。** 驗證器或測試的「期望」要來自另一個來源 — 獨立重算、固定字面值、從外面重讀 — 不是被測函式自己吐出來再拿來比。沒動過的東西，斷言位元組相同。例：`attachment-store.test.ts` 的參照期望值用測試自己的 `createHash` 算，不拿 `save()` 回的 `attachmentId` 去比 `save()`。
-- **護欄要證明會紅。** 新加或改動護欄（防回歸的測試、型別絆索、驗證器）時，PR 內文寫明「引入了什麼回歸、哪幾條測試紅、已還原」，而且真的做過，不是推論。紅的數量是 0 不算：那通常是指令沒跑起來，或測的不是那條路。例：[#214](https://github.com/DemianLi/nexus-agent/pull/214) 對兩條絆索各做突變，四個突變四個都紅，不然一條 `@ts-expect-error` 綠著，分不出「擋住了」與「那行根本沒被檢查」。
-  - **engineer 貼判斷表。** 這張 PR 新加或改過的每個判斷，一列一個。判斷的每個分支、每種寫法（空格分開、黏著、`=`、合併旗標）各算一列，寫它的擋例（或紅例）與放行例（或綠例）各在哪個測試。表寫在 PR 內文 Evidence，太長就放 PR 留言、內文連過去；沒有 PR 的外層卡寫在卡上。格式：`| 判斷（path:line，哪個分支或寫法） | 擋例／紅例（測試名） | 放行例／綠例（測試名） |`。
-  - **verifier 照表與 diff 判。** 兩種情況 FAIL：diff 裡有判斷沒列進表；表上有一列缺一個方向，或它寫的測試不存在。表以外更細的突變（迴圈只看第一個、邊界檢查、regex 字元集更窄等）寫進 NOTES，不擋。
+- **護欄要證明會紅。** 新加或改動護欄（防回歸的測試、型別絆索、驗證器）時，PR 留言寫明「引入了什麼回歸、哪幾條測試紅、已還原」，內文 `Verification` 放連結；沒有 PR 的外層卡寫在卡上。要真的做過，不是推論。紅的數量是 0 不算：那通常是指令沒跑起來，或測的不是那條路。例：[#214](https://github.com/DemianLi/nexus-agent/pull/214) 對兩條絆索各做突變，四個突變四個都紅，不然一條 `@ts-expect-error` 綠著，分不出「擋住了」與「那行根本沒被檢查」。
+  - **engineer 貼判斷表。** 這張 PR 新加或改過的每個判斷，一列一個。判斷的每個分支、每種寫法（空格分開、黏著、`=`、合併旗標）各算一列，寫它的擋例（或紅例）與放行例（或綠例）各在哪個測試。表貼 PR 留言，內文 `Verification` 放連結；沒有 PR 的外層卡寫在卡上。格式：`| 判斷（path:line，哪個分支或寫法） | 擋例／紅例（測試名） | 放行例／綠例（測試名） |`。
+  - **verifier 照表與 diff 判。** 兩種情況 FAIL：diff 裡有判斷沒列進表；表上有一列缺一個方向，或它寫的測試不存在。表以外找到的反例，屬使用者會碰到的錯（含邊界輸入、惡意或注入內容、併發與中斷）或測試假綠（斷言看不到它宣稱驗的東西，或護欄拿掉測試照綠，輸出就是那一輪綠的執行），且附重現步驟與失敗輸出的，判 FAIL；base 本來就有、這張 PR 沒複製也沒新踩到的只回報一行；其他（含沒附步驟或輸出的、設計債）寫進 NOTES，不擋。
 - **斷言要看得到被宣稱的東西。** 測試名或註解宣稱「攔下 X」時，斷言要能分辨「攔下了」與「X 本來就沒發生」；分不出，就是這條測試對那件事什麼都沒說。例：[#117](https://github.com/DemianLi/nexus-agent/pull/117) 的「記憶與指引共存」那條抓不到取代式的實作 — 計劃模式的 middleware 站在記憶外面，整個換掉 `systemMessage` 它照樣綠 — 量到之後把這個限制寫進註解，另外釘真正擋得住的那條。
+
+錯誤路徑另有一條：
+
+- **斷言呼叫端會分支的錯誤型別，不斷言錯誤訊息。** 錯誤路徑的測試斷言呼叫端拿來分支的東西：錯誤型別、錯誤碼、判別欄位；不斷言錯誤訊息的字串，改措辭不該讓測試紅。只有訊息本身是對使用者的契約時（例如固定顯示在畫面上、或寫進稽核紀錄的文字），才斷言訊息。例：`harness/packages/nexus-plugin-feedback/src/index.test.ts:457` 只斷言拋出 `FeedbackLogCorruptionError`，因為 `harness/apps/harness/src/wire-handler.ts:1695` 依這個型別決定回哪一種錯誤。
 
 等 Phase 1 有真正的 plugin 實作之後，再回頭評估要不要加量化門檻。
 
 ## 註解
 
-**註解寫 HEAD 的現況：契約、不變量、理由、外部限制，以及程式碼表達不出來的事。** 變更的來龍去脈（原本怎樣、改成怎樣、審查時怎麼決定）寫在 PR 內文；squash 合併時 PR 內文會成為 develop 上的 commit 內文，那裡就是它的家。對照 dsh 的出處與取捨同理，寫在 PR 內文 Summary 的「對照 dsh」，符合條件的寫成 ADR（[contributing](contributing.md#adr)），不寫進程式碼與註解；註解只用 nexus 自己的話寫這段程式碼的契約與理由。拿不準的註解就刪，刪掉的每一條列進 PR 內文。
+**註解寫 HEAD 的現況：契約、不變量、理由、外部限制，以及程式碼表達不出來的事。** 變更的來龍去脈（原本怎樣、改成怎樣、審查時怎麼決定）寫在 PR 內文；squash 合併時 PR 內文會成為 develop 上的 commit 內文，那裡就是它的家。對照 dsh 的出處與取捨同理，寫在 PR 內文 `Tradeoffs` 的「對照 dsh」，符合條件的寫成 ADR（[contributing](contributing.md#adr)），不寫進程式碼與註解；註解只用 nexus 自己的話寫這段程式碼的契約與理由。拿不準的註解就刪，刪掉的每一條列在 PR 的一則留言、內文連過去（內文有 40 行上限）。
 
 ## 秘密與環境變數
 
@@ -38,7 +42,7 @@ GitHub 端已啟用 secret scanning 與 push protection，但它們只擋得住�
 
 ## 會話日誌格式
 
-**升 `SESSION_LOG_FORMAT_VERSION` 就要在版本邊目錄補一條邊**（`harness/packages/nexus-core/src/session-format.ts`，[#1529](https://github.com/DemianLi/nexus-agent/issues/1529)）：`additive` 或 `breaking`，讀方為舊形狀留了分支的填 `readerBranch`，並讓一份比它舊的夾具含觸發它的事件。不補邊，模組載入就拋。**要發的版本格式版本是新的**（不在 `RELEASED_SESSION_FORMAT_VERSIONS` 裡），**發版前**開一張進 `develop` 的 PR 補上：把它加進 `RELEASED_SESSION_FORMAT_VERSIONS`，在 `harness/scripts/session-format-fixtures/generate.ts` 的 `TARGETS` 加一筆，`rev` 填當下 `develop` 的 commit（版號 PR 只改版號、不動格式，用它之前或之後的 commit 都一樣），以那一版的寫入器凍一份夾具到 `harness/apps/harness/src/fixtures/session-format/v<N>/`。不能留到發版那一步：`develop → main` 的 PR 不另加 commit，tag 也要 Release 跑完才有。這張合進去之後到 Release 發出之前，若又升了格式版本，就照新的版本重做一次。
+**升 `SESSION_LOG_FORMAT_VERSION` 就要在版本邊目錄補一條邊**（`harness/packages/nexus-core/src/session-format.ts`，[#1529](https://github.com/DemianLi/nexus-agent/issues/1529)）：`additive` 或 `breaking`，讀方為舊形狀留了分支的填 `readerBranch`，並讓一份比它舊的夾具含觸發它的事件。不補邊，模組載入就拋。**要發的版本格式版本是新的**（不在 `RELEASED_SESSION_FORMAT_VERSIONS` 裡），**發版前**開一張進 `develop` 的 PR 補上：把它加進 `RELEASED_SESSION_FORMAT_VERSIONS`，在 `harness/scripts/session-format-fixtures/generate.ts` 的 `TARGETS` 加一筆，`rev` 填當下 `develop` 的 commit（版號 PR 不動格式，用它之前或之後的 commit 都一樣），以那一版的寫入器凍一份夾具到 `harness/apps/harness/src/fixtures/session-format/v<N>/`。不能留到發版那一步：`develop → main` 的 PR 不另加 commit，tag 也要 Release 跑完才有。這張合進去之後到 Release 發出之前，若又升了格式版本，就照新的版本重做一次。
 
 ## home 底下的狀態檔
 

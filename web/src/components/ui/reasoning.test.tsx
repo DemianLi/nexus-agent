@@ -41,7 +41,7 @@ describe('0020：內文收節點、外層是 div', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { container } = render(
       <Reasoning defaultOpen>
-        <MarkdownText text={MARKDOWN} />
+        <MarkdownText headingBase={1} text={MARKDOWN} />
       </Reasoning>,
     );
     const body = container.querySelector('details > div')!;

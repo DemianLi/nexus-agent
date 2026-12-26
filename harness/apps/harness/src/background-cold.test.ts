@@ -229,7 +229,7 @@ describe('冷讀：列出不復活任何一個', () => {
     await host.close();
   });
 
-  it('interrupt 對冷的是 no-op：不復活、不讀檔', async () => {
+  it('interrupt 對沒有話在等的冷子代理是 no-op：不復活、不讀檔', async () => {
     const m = make(['bg-1'], [fixture('bg-1')]);
     await m.host.resume('bg-1').catch(() => undefined);
     // 這裡的 resume 會真的叫醒；interrupt 的對照另開一份。
@@ -592,6 +592,190 @@ describe('等背景子代理停下來：叫醒中的也算在推進（#1575，�
   it('沒有叫醒中的、也沒有在跑的：立刻 false', async () => {
     const m = make(['bg-1'], [fixture('bg-1')]);
     expect(await m.host.whenChildrenSettled()).toBe(false);
+    await m.host.close();
+  });
+});
+
+describe('接回期間按停（#4077）', () => {
+  function holdResume(m: ReturnType<typeof make>): () => void {
+    let release!: () => void;
+    m.failures.slowResume = new Promise<void>((resolve) => (release = resolve));
+    return release;
+  }
+  const waitColdScan = (m: ReturnType<typeof make>): Promise<void> => m.host.resume('bg-nothing');
+  const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+  const turns = (m: ReturnType<typeof make>): number =>
+    subagentLog(m.sessions, 'bg-1')!.events.filter((event) => event.type === 'turn/start').length;
+
+  it('等著的話接回後不起跑、現況是 idle；下一次送話才照原順序跑', async () => {
+    const m = make(['bg-1'], [fixture('bg-1')]);
+    const release = holdResume(m);
+    await waitColdScan(m);
+    const sent = m.host.control.sendFromUser('bg-1', '甲', undefined, 'id-a');
+    await tick();
+    expect(m.statuses.at(-1)).toEqual([{ runId: 'bg-1', status: 'running' }]);
+    expect(m.host.interrupt('bg-1')).toBe(true);
+    expect(m.statuses.at(-1)).toEqual([
+      { runId: 'bg-1', status: 'idle', pending: 1, pendingMessageIds: ['id-a'] },
+    ]);
+    expect(m.host.interrupt('bg-1')).toBe(false);
+    release();
+    await sent;
+    await tick();
+    expect(m.worker.seen).toEqual([]);
+    expect(turns(m)).toBe(1);
+    expect(m.host.statuses()).toEqual([
+      { runId: 'bg-1', status: 'idle', pending: 1, pendingMessageIds: ['id-a'] },
+    ]);
+    expect(m.statuses.at(-1)).toEqual([
+      { runId: 'bg-1', status: 'idle', pending: 1, pendingMessageIds: ['id-a'] },
+    ]);
+    // 接回、投遞的整串現況裡，同一句不會被數兩次。
+    expect(m.statuses.flat().filter((item) => (item.pending ?? 0) > 1)).toEqual([]);
+    await m.host.control.sendFromUser('bg-1', '乙');
+    await m.host.idle();
+    expect(m.worker.seen).toEqual(['甲', '乙']);
+    await m.host.close();
+  });
+
+  it('沒按停：接回到起跑之間現況不閃一下 idle', async () => {
+    const m = make(['bg-1'], [fixture('bg-1')]);
+    const release = holdResume(m);
+    const sent = m.host.control.sendFromUser('bg-1', '甲');
+    await tick();
+    release();
+    await sent;
+    await m.host.idle();
+    expect(m.statuses.map((items) => items[0]!.status)).toEqual(['running', 'idle']);
+    await m.host.close();
+  });
+
+  it('冷讀還沒掃完就按停：一樣停得住，也沒有提早送出缺人的現況', async () => {
+    const m = make(['bg-1'], [fixture('bg-1')]);
+    const sent = m.host.control.sendFromUser('bg-1', '甲');
+    expect(m.host.interrupt('bg-1')).toBe(true);
+    expect(m.statuses).toEqual([]);
+    await sent;
+    await tick();
+    expect(m.worker.seen).toEqual([]);
+    expect(m.statuses.every((items) => items.length === 1 && items[0]!.status === 'idle')).toBe(
+      true,
+    );
+    await m.host.close();
+  });
+
+  it('按停之後、接回之前又送一句：那一句就是下一次 submit，兩句照順序跑', async () => {
+    const m = make(['bg-1'], [fixture('bg-1')]);
+    const release = holdResume(m);
+    const first = m.host.control.sendFromUser('bg-1', '甲');
+    await tick();
+    m.host.interrupt('bg-1');
+    const second = m.host.control.sendFromUser('bg-1', '乙');
+    expect(m.statuses.at(-1)).toEqual([{ runId: 'bg-1', status: 'running' }]);
+    release();
+    await Promise.all([first, second]);
+    await m.host.idle();
+    expect(m.worker.seen).toEqual(['甲', '乙']);
+    await m.host.close();
+  });
+
+  it('兩句都在接回中被按停：接回、投遞的每一顆現況都是兩句', async () => {
+    const m = make(['bg-1'], [fixture('bg-1')]);
+    const release = holdResume(m);
+    const first = m.host.control.sendFromUser('bg-1', '甲', undefined, 'id-a');
+    const second = m.host.control.sendFromUser('bg-1', '乙', undefined, 'id-b');
+    await tick();
+    m.host.interrupt('bg-1');
+    const from = m.statuses.length - 1;
+    release();
+    await Promise.all([first, second]);
+    await tick();
+    for (const items of m.statuses.slice(from)) {
+      expect(items).toEqual([
+        { runId: 'bg-1', status: 'idle', pending: 2, pendingMessageIds: ['id-a', 'id-b'] },
+      ]);
+    }
+    expect(m.host.statuses()).toEqual([
+      { runId: 'bg-1', status: 'idle', pending: 2, pendingMessageIds: ['id-a', 'id-b'] },
+    ]);
+    await m.host.close();
+  });
+
+  it('人的、主代理的各一句在接回中被按停：接回、投遞的每一顆清單都只有人那句的編號', async () => {
+    const m = make(['bg-1'], [fixture('bg-1')]);
+    const release = holdResume(m);
+    const first = m.host.control.sendFromUser('bg-1', '甲', undefined, 'id-a');
+    const second = m.host.sendWhenAwake({ runId: 'bg-1', message: '乙' });
+    await tick();
+    m.host.interrupt('bg-1');
+    const from = m.statuses.length - 1;
+    release();
+    await Promise.all([first, second]);
+    await tick();
+    for (const items of [...m.statuses.slice(from), m.host.statuses()]) {
+      expect(items).toEqual([
+        { runId: 'bg-1', status: 'idle', pending: 2, pendingMessageIds: ['id-a'] },
+      ]);
+    }
+    await m.host.close();
+  });
+
+  it('模型那一向（sendWhenAwake）一樣停得住', async () => {
+    const m = make(['bg-1'], [fixture('bg-1')]);
+    const release = holdResume(m);
+    const sent = m.host.sendWhenAwake({ runId: 'bg-1', message: '甲' });
+    await tick();
+    expect(m.host.interrupt('bg-1')).toBe(true);
+    release();
+    await sent;
+    await tick();
+    expect(m.worker.seen).toEqual([]);
+    await m.host.close();
+  });
+
+  it('interruptAll 也停接回中的，算進動到的個數', async () => {
+    const m = make(['bg-1'], [fixture('bg-1')]);
+    const release = holdResume(m);
+    const sent = m.host.control.sendFromUser('bg-1', '甲');
+    await tick();
+    expect(m.host.hasRunning()).toBe(true);
+    expect(m.host.interruptAll()).toBe(1);
+    expect(m.host.hasRunning()).toBe(false);
+    release();
+    await sent;
+    await tick();
+    expect(m.worker.seen).toEqual([]);
+    await m.host.close();
+  });
+
+  it('沒按停而接回失敗：現況收回 idle', async () => {
+    const m = make(['bg-1'], [fixture('bg-1')]);
+    const release = holdResume(m);
+    m.failures.resume = new Error('另一個行程握著寫入把手');
+    const sent = m.host.control.sendFromUser('bg-1', '甲');
+    await tick();
+    expect(m.statuses.at(-1)).toEqual([{ runId: 'bg-1', status: 'running' }]);
+    release();
+    await expect(sent).rejects.toMatchObject({ code: 'resume-failed' });
+    expect(m.statuses.at(-1)).toEqual([{ runId: 'bg-1', status: 'idle' }]);
+    await m.host.close();
+  });
+
+  it('按停之後接回失敗：不留暫停，之後再送照常跑', async () => {
+    const m = make(['bg-1'], [fixture('bg-1')]);
+    const release = holdResume(m);
+    m.failures.resume = new Error('另一個行程握著寫入把手');
+    const sent = m.host.control.sendFromUser('bg-1', '甲');
+    await tick();
+    m.host.interrupt('bg-1');
+    release();
+    await expect(sent).rejects.toMatchObject({ code: 'resume-failed' });
+    expect(m.statuses.at(-1)).toEqual([{ runId: 'bg-1', status: 'idle' }]);
+    expect(m.host.interrupt('bg-1')).toBe(false);
+    m.failures.resume = undefined;
+    await m.host.control.sendFromUser('bg-1', '乙');
+    await m.host.idle();
+    expect(m.worker.seen).toEqual(['乙']);
     await m.host.close();
   });
 });

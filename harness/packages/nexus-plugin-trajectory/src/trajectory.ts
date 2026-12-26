@@ -62,6 +62,7 @@ import {
   TRAJECTORY_TURN_LIST_CAP,
   TRAJECTORY_VERSION,
   isTurnStopCause,
+  turnEndKindOf,
   turnFailureText,
 } from '@nexus/wire';
 import type {
@@ -657,24 +658,6 @@ function capCallTools(state: TrajectoryState, at: CallAt): TrajectoryState {
 
 // ── 折疊 ────────────────────────────────────────────────────────────────────────────
 
-function endOf(reason: unknown): TrajectoryEnd {
-  if (!isRecord(reason)) return 'completed';
-  switch (reason['kind']) {
-    case 'aborted':
-      return 'aborted';
-    case 'max-tokens':
-      return 'max-tokens';
-    case 'max-turns':
-      return 'max-turns';
-    case 'interrupted':
-      return 'interrupted';
-    case 'blocked':
-      return 'blocked';
-    default:
-      return 'completed';
-  }
-}
-
 /** `turn/end` 的 `reason` 帶的中止原因；不是中止、舊日誌沒帶或認不得都沒有。 */
 function endCauseOf(reason: unknown): TurnStopCause | undefined {
   if (!isRecord(reason) || reason['kind'] !== 'aborted') return undefined;
@@ -899,7 +882,7 @@ export function applyTrajectory(
       return closeTurn(
         { ...state, turn },
         event,
-        endOf(reason),
+        turnEndKindOf(reason) ?? 'completed',
         undefined,
         undefined,
         endCauseOf(reason),

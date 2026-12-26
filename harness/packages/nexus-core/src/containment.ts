@@ -77,7 +77,12 @@ import { isGraphBubbleUp } from '@langchain/langgraph';
 import { MiddlewareError, ToolInvocationError } from 'langchain';
 import type { AgentMiddleware } from './base-types.js';
 import type { EventDispatcher } from './events.js';
-import { humanInputOf, waitedSince } from './human-input.js';
+import {
+  humanInputOf,
+  humanInputWithdrawn,
+  HumanInputWithdrawn,
+  waitedSince,
+} from './human-input.js';
 import { rawArgumentsOf } from './invalid-tool-args.js';
 import { toLoggedMessage } from './logged-message.js';
 import { closer, closerError } from './conversation-replay.js';
@@ -440,6 +445,9 @@ function recordToolCall(
  * **中斷不是落定。** 核准閘門的 `interrupt()` 從這裡往外拋，那次呼叫只留下一顆 `tool/call`；
  * resume 之後它以同一個 `callId` 再進來一次，再記一對。見 `session-log.ts` 的 `tool/call`。
  *
+ * **收回之後回來的本體也不是落定**（`human-input.ts`）：那次執行已經收回的話，不論本體正常回傳或拋別的錯，一律拋
+ * {@link HumanInputWithdrawn}，不記 `tool/result`、不派 `tools/result`、不補跟著結果的訊息；那顆的結果由收回那一側寫。
+ *
  * ## 順便派發 `tools/result`
  *
  * 給了 `events` 就在**記 `tool/result` 之前**派發 `tools/result`（同 dsh：`notifyResult` 先於迴圈的 `appendToolResult`）。
@@ -470,6 +478,8 @@ export function createContainmentMiddleware(
     // `tool/call` 寫不進去從這裡拋，本體不跑。
     const recorded = recordToolCall(sessions, request, raw);
     const settle = recorded?.settle;
+    const withdrawn = (): boolean =>
+      humanInputWithdrawn({ configurable: request.runtime?.configurable });
     try {
       // **只有本體那一段在接錯的 try 裡**：`settle` 寫日誌拋的錯要走出這一層，不能被翻成錯誤訊息。
       let ran;
@@ -480,6 +490,7 @@ export function createContainmentMiddleware(
       } catch (error) {
         // 中斷、`Command` 這類控制流是用拋例外走的，接住它們等於把功能吃掉。
         if (isGraphBubbleUp(error)) throw error;
+        if (withdrawn()) throw new HumanInputWithdrawn();
         const toolName = toolNameOfCall(call);
         // 前綴由 `toolRefusal` 加，同 dsh 的 `toolErrorResult` 渲染每一顆拋出來的錯（#318）。
         // 基座自己的錯誤回饋**不設 `status`**（`defaultHandleToolErrors`，實測
@@ -506,6 +517,7 @@ export function createContainmentMiddleware(
         // 拋錯翻出來的訊息沒有「收這一輪」的標記（本體沒走到那一行）：`returnDirect` 工具的這一則照常回頭叫模型。
         return settleTurnConclusion(request, message, false, sessions);
       }
+      if (withdrawn()) throw new HumanInputWithdrawn();
       const { result, meta, concluded } = ran;
       // **未知工具不在這裡猜**：碼由最內層在交給基座查名字的那一刻標（`invalid-tool-args.ts`，#1024）。
       // 這一格的 `request.tool` 對動態加給模型的工具（`subagent`）也是 `undefined`，拿它當判準會把

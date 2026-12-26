@@ -22,6 +22,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ESLint } from 'eslint';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
@@ -300,4 +301,23 @@ describe('全樹掃描', () => {
     expect(scanned).toBeGreaterThan(100);
     expect(found).toEqual([]);
   });
+});
+
+/**
+ * `harness/scripts/` 不在任何 workspace 套件裡，`pnpm -r run lint` 與輕量 CI 的 lint 都掃不到它，所以「起 serve 要經看守程式」
+ * 那條 lint 規則（`serve-spawn-lint.mjs`）由這裡跑。放這一檔是因為輕量 CI 在 `harness/scripts/` 有改動時會跑它。
+ */
+describe('harness/scripts 起 serve 要經看守程式', () => {
+  it('掃得到發版腳本，沒有直接起 serve 的', async () => {
+    const results = await new ESLint({ cwd: REPO_ROOT }).lintFiles(['harness/scripts/**/*.ts']);
+    expect(results.map((result) => relative(REPO_ROOT, result.filePath))).toContain(
+      'harness/scripts/release/verify-packed-install.ts',
+    );
+    const direct = results.flatMap((result) =>
+      result.messages
+        .filter((message) => message.ruleId === 'serve/spawn-through-leash')
+        .map((message) => `${relative(REPO_ROOT, result.filePath)}:${String(message.line)}`),
+    );
+    expect(direct).toEqual([]);
+  }, 60_000);
 });

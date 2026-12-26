@@ -27,10 +27,3 @@ export interface SubagentCatalogPayload {
   /** 前景跑完就結束（`one-shot`），背景的收得到後續的話（`continuable`）。 */
   readonly mode: 'one-shot' | 'continuable';
 }
-
-// 名字→酬載表上屬於這個檔的格子，見 `custom-frame.ts`。
-declare module './custom-frame.js' {
-  interface CustomFramePayloads {
-    [SUBAGENT_CATALOG]: SubagentCatalogPayload;
-  }
-}

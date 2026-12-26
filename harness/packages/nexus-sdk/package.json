@@ -1,6 +1,6 @@
 {
   "name": "@nexus/sdk",
-  "version": "0.6.5",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "main": "lib/index.js",
@@ -34,7 +34,7 @@
   "dependencies": {
     "@nexus/cordis": "workspace:*",
     "@nexus/cordis-plugin-loader": "workspace:*",
-    "semver": "^7.8.5",
+    "semver": "^7.8.6",
     "zod": "^4.6.7"
   }
 }

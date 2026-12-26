@@ -2,9 +2,6 @@
  * 把 agent 掛上 HTTP，給 `web` 連。這支是 serve 的本體，沒有 main guard：入口是 `serve.ts`，
  * `front-process.ts`、`conversation-process.ts` 與測試都 import 這一支。
  *
- *   pnpm --filter @nexus/harness run serve             # 假模型
- *   pnpm --filter @nexus/harness run serve:live        # 換成真實供應商
- *
  * **組裝跟 CLI 共用同一份**（`assembly-root.ts` 的 `createCliAgent`）：同一份預設 plugin 清單、同一個
  * `--live` 開關、同一個 `--workspace`。理由是這裡沒有新的組裝決定要做——「web 要跑
  * 哪些 plugin」與「CLI 要跑哪些 plugin」是同一個問題，而它的答案住在同一份清單上：出貨的
@@ -76,7 +73,7 @@ import { createSkillCatalog } from './skill-catalog-wire.js';
 import type { ServerLog } from './server-log.js';
 import { turnFailedFields, turnFailedMessage } from './turn-failed-log.js';
 import { formatConversationRestore, restoreConversation } from './conversation-restore.js';
-import { openJsonlSessionStore, projectKey } from './jsonl-session-store.js';
+import { openJsonlSessionStore, projectKey, readSessionLogFile } from './jsonl-session-store.js';
 import { createCompositionApprovalJudge } from './composition-approval.js';
 import { createCompositionSessionStore, type SessionLogLink } from './composition-session-store.js';
 import { createColdChildStore } from './background-cold.js';
@@ -114,7 +111,7 @@ import { ACCOUNTS_FILE } from './accounts/account-file.js';
 import { createAccountRoutes, isAccountAuthPath } from './accounts/account-routes.js';
 import type { AccountRoutes } from './accounts/account-routes.js';
 import { ACCOUNT_AUDIT_FILE, openAccountAudit } from './accounts/account-audit.js';
-import type { AccountAudit } from './accounts/account-audit.js';
+import type { AccountAudit, LogDownloadRecord } from './accounts/account-audit.js';
 import { AccountStore } from './accounts/account-store.js';
 import { LoginRateLimit } from './accounts/login-rate-limit.js';
 import { LoginSessions } from './accounts/login-sessions.js';
@@ -141,6 +138,7 @@ import {
   assertThreadRootsBaseSeparate,
   verifyThreadRootsBase,
   createFixedThreadPlacer,
+  createSharedRootLookup,
   createThreadPlacer,
   isThreadRootOf,
   resolveThreadRootsBase,
@@ -158,6 +156,7 @@ import {
   threadAccessOverSocket,
   threadActivityOverSocket,
 } from './front-wire.js';
+import type { FrontDownlinks } from './front-downlinks.js';
 import type { FrontForwarder } from './front-forward.js';
 import type { FrontFeed } from './front-feed.js';
 import {
@@ -175,7 +174,7 @@ import type {
   WireAuth,
   WireHandler,
 } from './wire-handler.js';
-import type { ControlledHandler } from './conversation-control.js';
+import { holdUnpersisted, type ControlledHandler } from './conversation-control.js';
 import { parseCompressionFlags, startWireServer } from './wire-server.js';
 import type { WireCompression, WireServer } from './wire-server.js';
 import { runDumpConfigSchema } from './config-schema-dump.js';
@@ -209,7 +208,11 @@ import { createRequestGate } from './request-gate.js';
 import type { ModelRequestGate } from './request-gate.js';
 import { formatRipgrepDisclosure, ripgrepStatus } from './rg-path.js';
 import { mcpGuardNotice } from './mcp-sandbox.js';
-import { productSandboxStatus, reportSandboxTo } from './tool-launcher.js';
+import {
+  formatConversationSandboxStatus,
+  productSandboxStatus,
+  reportSandboxTo,
+} from './tool-launcher.js';
 import { LIVE_MODEL_ID, liveModelConfigSchema } from '@nexus/model';
 import { startupEntryMounted, startupRowConfig, startupSetting } from './settings/startup.js';
 import { STARTUP_READERS } from './plugin-row-classes.js';
@@ -230,6 +233,19 @@ import { launchOrphanStagingSweeper } from './orphan-staging-sweep.js';
 import { projectionFlushPlugin } from './settings/projection-flush.js';
 import { threadTitlePlugin } from './settings/thread-title.js';
 import { threadTitleLlmPlugin } from './settings/thread-title-llm.js';
+import { turnLabelLlmPlugin } from './settings/turn-label-llm.js';
+import { createTurnTopicStore } from './turn-labels/topic-list.js';
+import { startBackfillSpool } from './turn-labels/label-backfill-spool.js';
+import { turnLabelRegistry } from './turn-labels/turn-label-llm.js';
+import { createTurnLabelRoutes, isTurnLabelPath } from './turn-labels/turn-label-routes.js';
+import type { TurnLabelRoutes } from './turn-labels/turn-label-routes.js';
+import { frontMcpAdminHost, type McpAdminHost } from './mcp-admin/mcp-admin-host.js';
+import {
+  createMcpAdminRoutes,
+  isMcpAdminPath,
+  mcpServerNames,
+  type McpAdminRoutes,
+} from './mcp-admin/mcp-admin-routes.js';
 import { downlinkPlugin } from './settings/downlink.js';
 import { startMemoryGauge } from './memory-gauge.js';
 import { memorySourceWarnings } from './memory-source-check.js';
@@ -242,15 +258,17 @@ import { createEmbedLogin, EMBED_EXCHANGE_PATH, EmbedTicketStore } from './embed
 import type { EmbedderCredential, EmbedLogin } from './embed/login.js';
 import { createEmbedSession, EMBED_SESSION_PATH, EmbedSessionCookies } from './embed/session.js';
 import type { EmbedSession } from './embed/session.js';
-import { createOpsEndpoints, isOpsPath, OpsMetrics, surfaceOf } from './ops-endpoints.js';
+import {
+  createOpsEndpoints,
+  isOpsPath,
+  OpsMetrics,
+  opsThreadGauges,
+  surfaceOf,
+} from './ops-endpoints.js';
 import { StorageProbe } from './storage-probe.js';
 import type { OpsEndpoints } from './ops-endpoints.js';
 import type { MemoryGaugeDeps } from './memory-gauge.js';
-import {
-  createMemoryPressureWatch,
-  heapUsageSource,
-  memoryUsageSource,
-} from './memory-pressure.js';
+import { createMemoryPressureWatch, pressureServeShape } from './memory-pressure.js';
 import { memoryGaugePlugin } from './settings/memory-gauge.js';
 import { threadDeletionStorePlugin } from './settings/thread-deletion-store.js';
 import {
@@ -266,6 +284,7 @@ import { loggerConsolePlugin } from './settings/logger-console.js';
 import { attachmentImagesPlugin } from './settings/attachment-images.js';
 import { PROCESS_MODELS, processModelPlugin } from './settings/process-model.js';
 import { launchProcessModel, SUPERVISOR_RUN_DIR } from './process-launcher.js';
+import type { CompositionLaunch } from './process-launcher.js';
 import {
   HOST_SOCKET_FILE,
   mcpProbePlugins,
@@ -391,15 +410,16 @@ const USAGE = `用法：
                        （上限是那個目標自己的 max_goal_rounds）；關掉之後一輪結束就結束
   --goal-driver        明講要開（預設就是開；與 --no-goal-driver 不能一起給）
   --process-model <single|per-thread>
-                       single（預設）：一個行程放所有 thread；per-thread：監督行程起一個前台、每條 thread 一個行程，只在 Linux
-                       省略就照設定列 #settings/process-model
+                       single：一個行程放所有 thread；per-thread：監督行程起一個前台、每條 thread 一個行程，只在 Linux
+                       省略就照設定列 #settings/process-model：出貨是 per-thread 加組合模式（Linux）；macOS 原生改走單一
+                       組合行程加宿主，只給開發與試用；其他平台停下
   --help               印這段話
   --version            印這個 harness 的版本就退出
 
 環境變數：
   ${HARNESS_HOME_ENV}  瀏覽器會話密鑰所在的 harness home（預設 ~/.nexus-agent）
 
-啟動時印出的網址帶著這次行程的登入 token：只給自己用，別轉存到別人讀得到的檔。
+啟動時印出的網址不帶登入憑證，打開之後用帳號登入（帳號用 nexus-account add 建）。
 網頁要先 build（pnpm build）。按 Ctrl-C 結束——收線時會把每個 thread 的 agent 一起清掉。`;
 
 /**
@@ -512,6 +532,24 @@ function parseUnixSocket(
   } catch (error) {
     throw new Error(`${errorMessage(error)}\n\n${USAGE}`);
   }
+}
+
+/**
+ * 每輪標籤的管理路由過信任圍欄（`request-trust.ts` 的 `isTrustedWireRequest`）要的三格：綁了 `--host` 才帶綁定位址，
+ * 帶了 TLS 才是 `https:`。
+ */
+export function wireTrustOptions(
+  invocation: Pick<ServeInvocation, 'trustedHosts' | 'host' | 'tls'>,
+): {
+  readonly trustedHosts: readonly string[];
+  readonly bindHost?: string;
+  readonly scheme?: 'https:';
+} {
+  return {
+    trustedHosts: invocation.trustedHosts,
+    ...(invocation.host !== undefined && { bindHost: invocation.host }),
+    ...(invocation.tls !== undefined && { scheme: 'https:' as const }),
+  };
 }
 
 export function parseServeArgs(argv: readonly string[]): ServeInvocation {
@@ -703,19 +741,41 @@ export interface RunServeOptions {
    * 指名一條 thread 的 wire 請求轉給那條的對話行程（`front-wire.ts`）。跟 {@link conversation} 只能給一個，兩個都給就拋。
    */
   readonly front?: FrontProcessMode;
+  /**
+   * macOS 原生的開發路徑（`process-launcher.ts` 的 `composition`）：一般的 serve，但根是葉子的根，`contract: 'v2'` 的列經橋送進內核，
+   * 這個行程自己當唯一的葉子（`serve-composition.ts` 起一對加宿主，起好之後 serve 才開始聽）。跟 {@link conversation}、{@link front} 只能給一個。
+   */
+  readonly composition?: ServeCompositionMode;
+}
+
+/** macOS 開發路徑交給組裝的兩個出口（`cli-composition.ts` 的 `createCliPairLinks`），橋接上之前的呼叫會等。 */
+export interface ServeCompositionMode {
+  /** 宿主服務的門面：`mcp/client` 經橋叫組合行程代發，其餘一律 `host_absent`。 */
+  readonly hostBridge: HostBridge;
+  /** 會話日誌的寫入交給組合行程；省略就由這個行程自己寫。 */
+  readonly sessionLog?: SessionLogLink;
+  /**
+   * 開始聽之前叫一次並等它：起一對、把橋接到 `tree` 上。回來之後才建 listener、印網址；它拋錯就是啟動失敗。
+   * 排在任何可能組對話的起動步驟之前（補標的收件匣）。
+   */
+  readonly beforeListen: (serve: {
+    readonly tree: LeafTree;
+    readonly warn: (line: string) => void;
+  }) => Promise<void>;
 }
 
 /** per-thread 前台要的：監督行程的控制面、往對話行程的轉送器、從對話行程接進來的全域下行、對話行程回報的 plugin 綁定。 */
 export interface FrontProcessMode {
   readonly supervisor: SupervisorClient;
   readonly forwarder: FrontForwarder;
+  readonly downlinks: FrontDownlinks;
   readonly feed: FrontFeed;
   readonly plugins: FrontPluginBindings;
   /** 對話行程推來的回合失敗（`/metrics` 的 `nexus_turn_failures_total`）；指標關著就不接。 */
   readonly turnFailures: FrontTurnFailures;
   /** 對話行程推來的「掛不上的列」與「插件自己停用」，前台代記進變更紀錄（`front-plugin-failures.ts`）；無條件開。 */
   readonly pluginFailures: FrontPluginFailures;
-  /** 監督行程帶 `--approval-ledger` 起組合行程（`process-launcher.ts` 的 `takeFrontArgv`）。 */
+  /** 組合行程有會話日誌根，前台要送核准回條（`process-launcher.ts` 的 `takeFrontArgv`）。 */
   readonly recordApprovals: boolean;
 }
 
@@ -772,11 +832,13 @@ export interface RunningServe {
    * 而且那一段時間 serve 還在收新回合，跟「不讓壞掉的 serve 存活」衝突。預設（省略）等時間窗，SIGTERM／SIGINT 走這條。
    */
   close(options?: { readonly drain?: boolean }): Promise<void>;
-  /**
-   * 停收新的請求、不關 listener：`close` 的第一步單獨拿出來（`/readyz` 回 503，會開新一輪的命令回 `server_closing`）。
-   * per-thread 的前台收到監督行程的 `stop-admission` 時叫它，之後監督行程才收對話行程。叫幾次都一樣。
-   */
+  /** 停收新的請求、不關 listener：`close` 的第一步單獨拿出來（`/readyz` 回 503，會開新一輪的命令回 `server_closing`）。叫幾次都一樣。 */
   stopAdmission(): void;
+  /**
+   * `close` 的前段單獨拿出來：停准入、等收尾時間窗、關 listener 與下行。
+   * 叫幾次都一樣，之後的 `close` 不重做這一段，失敗由 `close` 拋。
+   */
+  closeListener(): Promise<void>;
   /** 伺服器日誌 `serve` logger 的 `warn`。行程層的收尾逾時那一行從這裡寫（{@link installServeProcessLifecycle}）。 */
   readonly warn: (line: string) => void;
   /**
@@ -820,12 +882,16 @@ function routeBySurface(
   ops: OpsEndpoints,
   embed?: { readonly login: EmbedLogin; readonly session: EmbedSession },
   accounts?: AccountRoutes,
+  turnLabels?: TurnLabelRoutes,
+  mcpAdmin?: McpAdminRoutes,
 ): WireHandler {
   return {
     handle: (request) => {
       const { pathname } = new URL(request.url);
       if (isOpsPath(pathname)) return ops.handle(request);
       if (accounts !== undefined && isAccountAuthPath(pathname)) return accounts.handle(request);
+      if (turnLabels !== undefined && isTurnLabelPath(pathname)) return turnLabels.handle(request);
+      if (mcpAdmin !== undefined && isMcpAdminPath(pathname)) return mcpAdmin.handle(request);
       if (embed !== undefined && pathname === EMBED_EXCHANGE_PATH)
         return embed.login.handle(request);
       if (embed !== undefined && pathname === EMBED_SESSION_PATH)
@@ -866,8 +932,11 @@ async function resumeThread(
  * @returns 它的位址與收掉它的方法；`--help` 時回 undefined（只印用法）。
  */
 export async function runServe(options: RunServeOptions): Promise<RunningServe | undefined> {
-  if (options.front !== undefined && options.conversation !== undefined) {
-    throw new Error('runServe：front 與 conversation 只能給一個');
+  if (
+    [options.front, options.conversation, options.composition].filter((mode) => mode !== undefined)
+      .length > 1
+  ) {
+    throw new Error('runServe：front、conversation 與 composition 只能給一個');
   }
   const log = options.log ?? ((line: string) => console.log(line));
   const invocation = parseServeArgs(options.argv);
@@ -946,6 +1015,15 @@ export async function runServe(options: RunServeOptions): Promise<RunningServe |
     options.conversation === undefined
       ? await acquireHomeLock(resolveHarnessHome(env), options.homeLock)
       : { unavailable: '對話行程不拿 home 鎖' };
+  const releaseHomeLock = async (): Promise<void> => {
+    if ('unavailable' in homeLock) return;
+    try {
+      await homeLock.release();
+    } catch (error: unknown) {
+      log(`[home 鎖] 放鎖失敗：${errorChain(error)}`);
+      throw error;
+    }
+  };
   // **根由這裡持有**。Cordis 根的 logger 是伺服器日誌的出口，所以 `attachLog` **在第一行日誌之前**呼叫：
   // exporter 要讀完清單才知道設定，晚掛上時先回放緩衝，所以排在它前面的幾行（home 鎖、代理）一樣印得出來；
   // 起不來的路徑掛出廠設定（`mountDefault`）。
@@ -962,7 +1040,7 @@ export async function runServe(options: RunServeOptions): Promise<RunningServe |
       ...(contained && { contained }),
     };
     root =
-      options.conversation?.kernel === true
+      options.conversation?.kernel === true || options.composition !== undefined
         ? createLeafRoot({ ...rootOptions, bridgeLater: true })
         : (await import('./cordis-root.js')).createCordisRoot(rootOptions);
     serverLog = createServerLog(log);
@@ -977,14 +1055,14 @@ export async function runServe(options: RunServeOptions): Promise<RunningServe |
     // 根在這裡收掉（`dispose` 冪等，`startUnderHomeLock` 自己收過也沒關係）；收之前先掛 exporter，收尾拋的錯才印得出來。
     serverLog?.mountDefault();
     await root?.dispose().catch(() => {});
-    if (!('unavailable' in homeLock)) await homeLock.release().catch(() => undefined);
+    await releaseHomeLock().catch(() => undefined);
     throw error;
   }
   return {
     ...started,
     close: async (options) => {
       // 放鎖是 `close()` 的最後一步，排在 server、thread、日誌、根、代理都收完之後：鎖放掉之後，
-      // 下一台才可以碰這些檔。收尾失敗也要放；兩邊都失敗時以收尾的為主（放鎖只是關一個 fd）。
+      // 下一台才可以碰這些檔。收尾失敗也要放；兩邊都失敗時以收尾的為主。
       let closeFailure: { readonly error: unknown } | undefined;
       try {
         await started.close(options);
@@ -992,7 +1070,7 @@ export async function runServe(options: RunServeOptions): Promise<RunningServe |
         closeFailure = { error };
       }
       try {
-        if (!('unavailable' in homeLock)) await homeLock.release();
+        await releaseHomeLock();
       } catch (error: unknown) {
         closeFailure ??= { error };
       }
@@ -1151,7 +1229,6 @@ async function startServer(
       serve: true,
       env,
       ...(invocation.patches !== undefined && { patches: invocation.patches }),
-      // 讀清單的警告前台起動時講過，之後落盤開著時由前台綁上時講（`thread-plugin-list.ts` 的 `bindElsewhere`）：對話行程不講。
       ...(options.conversation !== undefined && { warn: () => {} }),
     },
     { tree: root.tree },
@@ -1240,6 +1317,11 @@ async function startServer(
   // LLM 標題那一列，理由同上：標題模型一條 thread 一顆，設定是 server 的性質。沒帶 `--live` 也解——
   // 寫壞的設定不因為這一次用不到就放過，同 `live-model` 那一列。
   const threadTitleLlm = startupSetting(plugins, threadTitleLlmPlugin);
+  // 每輪標籤那一列（#3950），理由同上；home 給主題清單與全機名額。掛不掛照樣由 `startupEntryMounted` 判（出廠是關的）。
+  const turnLabels = {
+    home: resolveHarnessHome(env),
+    config: startupSetting(plugins, turnLabelLlmPlugin),
+  };
   // 會話內容搜尋那一列。**掛沒掛與設定分開問**，同 `thread-title-llm`：`disabled: true` 是沒掛（搜尋一律回
   // 失敗），`openAt: never` 是掛了不開（沒東西可搜時回空）。出廠是後者，見 `settings/thread-search.ts`。
   const threadSearchMounted = startupEntryMounted(plugins, threadSearchPlugin);
@@ -1346,6 +1428,7 @@ async function startServer(
     credentials,
     threadTitle,
     threadTitleLlm,
+    turnLabels,
     optionalEntries,
   };
   const trial = await assembly
@@ -1425,7 +1508,6 @@ async function startServer(
       startupReadEffect:
         '這一列在每個對話行程起動時讀一次：之後起來的對話行程用新值，已經起著的（含預熱池）照舊，要全部生效就重啟 serve',
     }),
-    // 讀清單的日誌歸前台講（`bindElsewhere`，落盤開著時）：對話行程各講一次就是同一句 N 次。
     log: options.conversation === undefined ? log : () => {},
     warn: options.conversation === undefined ? warn : () => {},
     publishSnapshot: async (snapshot) => {
@@ -1434,7 +1516,7 @@ async function startServer(
     ...(liveVersionKey !== undefined && {
       liveVersions: { sign: (signature: string) => hmacHashOf(signature, liveVersionKey) },
     }),
-    ...(sessionLogDir !== undefined && options.conversation !== undefined && { liveVersions: {} }),
+    ...(options.conversation !== undefined && { liveVersions: {} }),
   });
   // per-thread 的前台：thread 組在對話行程裡，綁著哪幾列由 `front-plugins.ts` 問來、綁進這張表，快照照樣列。
   options.front?.plugins.bindWith((threadId, bindings) =>
@@ -1534,6 +1616,11 @@ async function startServer(
   }
   let embedAudit: EmbedAudit | undefined;
   let accountAudit: AccountAudit | undefined;
+  // 補標交件匣（#3950）：只在有帳號稽核的前台、帶 `--live`、`turn-label-llm` 掛著、有落盤時收件。
+  let stopBackfillSpool: (() => Promise<void>) | undefined;
+  let mcpAdminHost: McpAdminHost | undefined;
+  // 這台所有還掛著的每輪標籤：收尾一開始一次停下，不等 handler 關掉時各自 `detach`。
+  const liveTurnLabels = turnLabelRegistry();
   let accountRoutes: AccountRoutes | undefined;
   let embedRoutes: { readonly login: EmbedLogin; readonly session: EmbedSession } | undefined;
   const webDist = options.webDist ?? resolveWebDist();
@@ -1553,6 +1640,7 @@ async function startServer(
     imageCompressionConcurrency: attachmentImages.imageCompressionConcurrency,
   });
 
+  const threadHostBridge = options.conversation?.hostBridge ?? options.composition?.hostBridge;
   const openApprovalLink = options.conversation?.approval;
   const approvalJudge =
     openApprovalLink === undefined || invocation.agentLoop !== 'native'
@@ -1565,7 +1653,7 @@ async function startServer(
   // 地方會每次都撞；serve 的 root 是 thread id，本來就全域唯一。subagent 那幾份的 id 是
   // `<thread>/<LangGraph task id>`，而 task id 由當下那顆 checkpoint 的 id 算出來
   // （`uuid5(…, checkpoint.id)`，checkpoint id 是帶時間與亂數的 `uuid6`），跨行程不會重複。
-  const sessionLogLink = options.conversation?.sessionLog;
+  const sessionLogLink = options.conversation?.sessionLog ?? options.composition?.sessionLog;
   const localSessionStore =
     sessionLogDir === undefined
       ? undefined
@@ -1640,7 +1728,7 @@ async function startServer(
       }
       warn(
         '[私有根] 會話日誌落盤關掉（沒有 header、不能續接）：每條 thread 的可寫根只在記憶體裡，重啟就沒了；--workspace 以唯讀共用區掛在 ' +
-          `${SHARED_WORKSPACE_PREFIX}（偏離 2 的延伸，#1775）。檔案不落磁碟、沒有圍堵：present、@ 列檔、改動摘要與檔案政策（--sandbox、/permission）跟沒給 --workspace 一樣不適用。`,
+          `${SHARED_WORKSPACE_PREFIX}。檔案不落磁碟、沒有圍堵：present、@ 列檔、改動摘要與檔案政策（--sandbox、/permission）跟沒給 --workspace 一樣不適用。`,
       );
     }
   }
@@ -1768,18 +1856,17 @@ async function startServer(
     },
     warn,
   });
-  // 指標的計數與取樣：只有打開才建（關著的時候不起事件圈取樣、不計數）。thread 數與上限抓取當下才現算。
-  // per-thread 的前台手上沒有 thread：thread 數是監督行程講過還活著的對話行程（重起的前台由監督行程重送 `up` 補齊），
-  // 撤到一半的前台看不到，記 0。回合失敗由對話行程推過來（`front-turn-failures.ts`）。
   const front = options.front;
   const opsMetrics = metricsEnabled
     ? new OpsMetrics(() => ({
-        threads:
-          front === undefined
-            ? handler.threadCount() - handler.closingCount()
-            : front.supervisor.liveThreads().length,
-        threadsClosing: front === undefined ? handler.closingCount() : 0,
-        maxThreads: threadCapacity.maxThreads,
+        ...opsThreadGauges(
+          {
+            threadCount: () => handler.threadCount(),
+            closingCount: () => handler.closingCount(),
+            maxThreads: threadCapacity.maxThreads,
+          },
+          front,
+        ),
         storageFull: storageProbe.full,
       }))
     : undefined;
@@ -1944,6 +2031,18 @@ async function startServer(
     }),
     storedAccess: (threadId: string) =>
       storedAccessOf(threadId, (id) => coldSessionHeader(id).catch(noteRefusedLog(id))),
+    // 會話日誌下載：帳號簿與帳號稽核都在前台。稽核檔比 handler 晚打開，所以用時才取 `accountAudit`；沒打開就拋，那一次不送。
+    ...(listening.kind === 'front' &&
+      localSessionStore !== undefined && {
+        threadLog: {
+          accountRole: (accountId: string) => listening.accounts.store.get(accountId)?.role,
+          read: (threadId: string) => readSessionLogFile(localSessionStore.directory, threadId),
+          recordDownload: async (record: LogDownloadRecord) => {
+            if (accountAudit === undefined) throw new Error('帳號稽核紀錄沒打開');
+            await accountAudit.record(record);
+          },
+        },
+      }),
     // 一個 thread 一個 agent——各自的 state（langgraph 存在 checkpointer，native 在 agent 的行程內快取）、各自的虛擬檔案系統。
     createAgent: async (
       threadId: string,
@@ -1951,6 +2050,11 @@ async function startServer(
       requested?: ThreadProfile,
       requestedOwner?: ThreadOwner,
     ) => {
+      // **橋接上之前不組對話**：這時 `v2` 的列不推進內核、也不判掉（`LeafTree.awaitingKernel`），
+      // 組出來的會靜默少掉它們。
+      if (tree.awaitingKernel) {
+        throw new Error('組合行程的橋還沒接上，現在不能建對話');
+      }
       // **子代理的會話不是 thread**（判準見 core 的 `isSubagentSessionHeader`，分叉不算）。
       // **必須在 `resumeThread` 之前、而且只冷讀 header**（`open(…, 'read')`，不拿租約、不寫檔）：續接會先拿寫租約、再把當掉那一輪的
       // 收尾寫回檔上，放在它之後的話，日誌在被拒絕之前就已經被改了。「找不到」往下走（新 thread）；其他讀不了的
@@ -2133,6 +2237,7 @@ async function startServer(
             credentials,
             threadTitle,
             threadTitleLlm,
+            turnLabels,
             optionalEntries: threadList.optionalEntries,
             // 附件：模型讀上傳檔案的唯讀路由；儲存是這台 server 一份，每條 thread 的 agent 各掛一條路由。
             attachments: attachmentStore,
@@ -2157,10 +2262,12 @@ async function startServer(
               tokenAnchorBook,
               mcpPool,
               ...(approvalJudge !== undefined && { approvalJudge }),
-              ...(options.conversation?.hostBridge !== undefined && {
-                hostBridge: options.conversation.hostBridge,
-              }),
+              ...(threadHostBridge !== undefined && { hostBridge: threadHostBridge }),
               historyShadow,
+              // 分叉的與續接一條分叉出來的都有；子代理的 thread 上面已經擋掉。
+              ...(history?.header.parentSession !== undefined && {
+                parentSession: history.header.parentSession,
+              }),
             },
           },
         );
@@ -2247,6 +2354,7 @@ async function startServer(
         goals,
         workspaceRoot,
         attachTitle,
+        attachTurnLabels,
         stepInbox,
         spillStore,
         hostTools,
@@ -2303,6 +2411,10 @@ async function startServer(
         attachSessions,
         // LLM 標題：沒帶 `--live` 或那一列關掉就缺席，只剩退回標題。
         ...(attachTitle !== undefined && { attachTitle }),
+        // 每輪標籤：沒帶 `--live` 或那一列關掉（出廠）就缺席。
+        ...(attachTurnLabels !== undefined && {
+          attachTurnLabels: liveTurnLabels.wrap(attachTurnLabels),
+        }),
         // **落盤的答案不在 `createCliAgent` 的回傳值裡**，它來自呼叫方式而不是 plugin
         // 清單，所以在這個閉包裡接（見 `wire-handler.ts` 的 `attachPersistence`）。
         // **旗標決定給不給，不是給一個關著的**：`goalDriver` 缺席就是「這條 thread 不
@@ -2404,6 +2516,12 @@ async function startServer(
   // 收這一支、不是 `handler`：前台包過的 `close` 才會收它登記的嵌入下行並記 `closed`，包過的 `stopAdmission` 才擋得到轉送。
   let servedHandler: Pick<IdleSweepingWireHandler, 'close' | 'stopAdmission'> = handler;
   try {
+    if (options.composition !== undefined) {
+      if (!(tree instanceof LeafTree)) {
+        throw new Error('serve 的根不是葉子的根，接不上組合行程');
+      }
+      await options.composition.beforeListen({ tree, warn });
+    }
     // 稽核檔在 try 裡打開：後面任何一步失敗，下面的收尾都關得到它。
     if (listening.kind === 'front') {
       accountAudit = await openAccountAudit(join(resolveHarnessHome(env), ACCOUNT_AUDIT_FILE));
@@ -2461,6 +2579,7 @@ async function startServer(
         : createFrontWireHandler({
             local: handler,
             ...options.front,
+            usesSharedRoot: createSharedRootLookup(coldSessionHeader, sharedWorkspaceRoot, warn),
             // 轉送拿到回應時對話行程已經寫完（改名、分叉）：列表下一次重讀那一條。
             onForwarded: (threadId) => {
               options.front?.plugins.touched(threadId);
@@ -2471,6 +2590,47 @@ async function startServer(
             warn,
           });
     servedHandler = served;
+    // 每輪標籤的管理路由（#3950）：跟帳號管理一樣只在有帳號的前台，寫日誌交給 `served.turnLabels`（per-thread 時轉給對話行程）。
+    let turnLabelRoutes: TurnLabelRoutes | undefined;
+    let mcpAdminRoutes: McpAdminRoutes | undefined;
+    if (listening.kind === 'front' && accountAudit !== undefined) {
+      turnLabelRoutes = createTurnLabelRoutes({
+        authenticate: (headers) => listening.accounts.sessions.authenticate(headers),
+        topics: createTurnTopicStore(resolveHarnessHome(env)),
+        writer: served.turnLabels,
+        access: (threadId) => served.threadAccess(threadId),
+        roleOf: (accountId) => listening.accounts.store.get(accountId)?.role,
+        audit: accountAudit,
+        ...wireTrustOptions(invocation),
+        warn,
+      });
+      // 補標的收件匣：只有真的會貼標的前台收，命令列看它的心跳判斷有沒有人在收。
+      if (
+        sessionStore !== undefined &&
+        invocation.live &&
+        startupEntryMounted(plugins, turnLabelLlmPlugin)
+      ) {
+        stopBackfillSpool = await startBackfillSpool({
+          home: resolveHarnessHome(env),
+          store: sessionStore,
+          writer: served.turnLabels,
+          audit: accountAudit,
+          warn,
+        });
+      }
+      mcpAdminHost = frontMcpAdminHost(
+        front,
+        join(resolveHarnessHome(env), SUPERVISOR_RUN_DIR, HOST_SOCKET_FILE),
+      );
+      mcpAdminRoutes = createMcpAdminRoutes({
+        authenticate: (headers) => listening.accounts.sessions.authenticate(headers),
+        host: mcpAdminHost,
+        servers: () => mcpServerNames(loaded),
+        audit: accountAudit,
+        ...wireTrustOptions(invocation),
+        warn,
+      });
+    }
     const started = await startWireServer({
       ...(listening.kind === 'front'
         ? {
@@ -2484,6 +2644,8 @@ async function startServer(
               opsEndpoints,
               embedRoutes,
               accountRoutes,
+              turnLabelRoutes,
+              mcpAdminRoutes,
             ),
             mux: served,
             ...(proxySocket === undefined
@@ -2541,6 +2703,8 @@ async function startServer(
     // 等已接受的搜尋靜止才關；它不 reject，蓋不掉原本的錯。
     await threadSearch?.close();
     await threadIndex?.close();
+    await stopBackfillSpool?.();
+    mcpAdminHost?.close();
     try {
       await embedAudit?.close();
       await accountAudit?.close();
@@ -2589,6 +2753,8 @@ async function startServer(
   reportSandboxTo(disclose);
   // 同上：沒有沙箱時 grep、glob 與改動卡的 git 跑不了，別等到模型第一次用它們才知道。
   disclose(await productSandboxStatus());
+  const conversationSandbox = formatConversationSandboxStatus(env);
+  if (conversationSandbox !== undefined) disclose(conversationSandbox);
   // **披露，不是設定。** 每一條 thread 的對話都會寫上磁碟（預設就寫），寫去哪裡
   // 不該要讀文件才知道；清單把落盤關掉時，講的是「只在記憶體裡」與是哪一列關的。
   disclose(
@@ -2602,11 +2768,14 @@ async function startServer(
   );
   disclose(formatGoalDriverDisclosure(invocation.goalDriver, goalRoundCap, 'serve', hasGoals));
   // 上限講出來：一律印數字（出廠就有值），管理者從這一行分得出出廠值和自己改過的值。
-  disclose(
-    `thread 上限：${String(threadCapacity.maxThreads)}（到了拒收新 thread，${
-      idleEvictMs === undefined ? '要重啟 serve 才釋放' : '閒置的 thread 被撤掉才釋放名額'
-    }）`,
-  );
+  const maxThreadsApplies = options.front === undefined;
+  if (maxThreadsApplies) {
+    disclose(
+      `thread 上限：${String(threadCapacity.maxThreads)}（到了拒收新 thread，${
+        idleEvictMs === undefined ? '要重啟 serve 才釋放' : '閒置的 thread 被撤掉才釋放名額'
+      }）`,
+    );
+  }
   // 轉碼併發講出來：讀的是附件儲存手上那一份限流器，不是設定值。
   disclose(`圖片轉碼併發：${String(attachmentStore.compression.concurrency)} 張（超過的排隊）`);
   // 一輪的時鐘講出來：出廠就有值，關掉那一列是管理者明著拿掉的，兩種都印。
@@ -2690,23 +2859,25 @@ async function startServer(
       await probe.dispose();
     }
   };
+  const mcpReportOptions = (from: NonNullable<typeof front>) => ({
+    token: from.supervisor.hostToken,
+    hostSocket: join(resolveHarnessHome(env), SUPERVISOR_RUN_DIR, HOST_SOCKET_FILE),
+    warn,
+    probe: reportMcp,
+  });
   const mcpHostReport =
     front === undefined
       ? undefined
       : startupSetting(plugins, processModelPlugin).composition
-        ? startCompositionMcpReport({
-            ask: (name, signal) => front.supervisor.mcpProbe(name, signal),
-            warn,
-            probe: reportMcp,
-          })
-        : startMcpHostReport({
-            token: front.supervisor.hostToken,
-            hostSocket: join(resolveHarnessHome(env), SUPERVISOR_RUN_DIR, HOST_SOCKET_FILE),
-            warn,
-            probe: reportMcp,
-          });
+        ? startCompositionMcpReport(mcpReportOptions(front))
+        : startMcpHostReport(mcpReportOptions(front));
 
   // 記憶體量具：放在所有起動披露之後，讓第一行讀數是 serve 全部起來之後的樣子。關著（預設）就一個字都不印、不建計時器。
+  const pressureShape = pressureServeShape(
+    { threadCount: () => handler.threadCount(), maxThreads: threadCapacity.maxThreads },
+    front?.supervisor,
+    options.conversation !== undefined,
+  );
   const memoryGauge =
     memoryGaugeConfig.reportIntervalMs === 0
       ? undefined
@@ -2718,26 +2889,24 @@ async function startServer(
           // 用量警告（保險絲第 0 級）：跟著取樣開關走，取樣關著這一整段不建。
           onReading: createMemoryPressureWatch({
             thresholdPercent: memoryGaugeConfig.warnAtPercent,
-            sources: [memoryUsageSource, heapUsageSource],
-            context: () => ({
-              threadCount: handler.threadCount(),
-              maxThreads: threadCapacity.maxThreads,
-            }),
+            ...pressureShape,
           }).observe,
         });
 
-  return {
-    url: server.url,
-    home: resolveHarnessHome(env),
-    warn,
-    historyShadow,
-    ...(options.conversation !== undefined && { conversationHandler: handler }),
-    ...(root.tree instanceof LeafTree && { kernelTree: root.tree }),
-    stopAdmission: () => {
-      closing = true;
-      servedHandler.stopAdmission();
-    },
-    close: async (options) => {
+  // **每一步各自接住，全部跑完才拋**：`servedHandler.close()` 會拒絕（thread 收尾失敗），
+  // 不能讓它擋住 `threadSearch` 與 `failureRecorder.flush()`。錯誤交給 `serveMain` 印。
+  const attemptInto =
+    (failures: unknown[]) =>
+    async (run: () => void | Promise<void>): Promise<void> => {
+      try {
+        await run();
+      } catch (error: unknown) {
+        failures.push(error);
+      }
+    };
+  let listenerShut: Promise<readonly unknown[]> | undefined;
+  const shutListener = (drain: boolean): Promise<readonly unknown[]> =>
+    (listenerShut ??= (async () => {
       // `/readyz` 在 server 關掉之前就回 503：監管程式看到 closing 就別再送新請求。
       closing = true;
       // 會開新一輪的命令從這一刻起回 `server_closing`：立旗與時間窗之間不留縫，窗裡才不會再收新的一輪、在窗末被切斷。
@@ -2748,28 +2917,48 @@ async function startServer(
       // 沒有監控在看，等了也沒人聽（測試與一次性使用不付這個代價）。時間窗屬於整體 5 秒收尾上限，所以設定上限 2000。
       // 致命例外的收尾（`drain: false`）不等：理由見 {@link RunningServe.close}。旗標照立，`/readyz` 照回 503。
       if (
-        options?.drain !== false &&
+        drain &&
         opsConfig.probes.enabled &&
         opsConfig.probes.drainMs > 0 &&
         opsEndpoints.readyzProbed()
       ) {
         await new Promise<void>((resolve) => setTimeout(resolve, opsConfig.probes.drainMs));
       }
-      // **每一步各自接住，全部跑完才拋**：`servedHandler.close()` 會拒絕（thread 收尾失敗），
-      // 不能讓它擋住 `threadSearch` 與 `failureRecorder.flush()`。錯誤交給 `serveMain` 印。
       const failures: unknown[] = [];
-      const attempt = async (run: () => void | Promise<void>): Promise<void> => {
-        try {
-          await run();
-        } catch (error: unknown) {
-          failures.push(error);
-        }
-      };
+      const attempt = attemptInto(failures);
+      // 每輪標籤在關 handler 之前停（#3950）。同一個同步段落裡先中止交件匣，再停下這台所有的分類：補標與排在它前面的即時分類
+      // 一起中止，不等端點；交件匣把手上那份放回去。晚於 handler 關，補標會在關掉的 handler 裡再載回下一條 thread。
+      const spoolStopped = stopBackfillSpool?.();
+      liveTurnLabels.haltAll();
+      await attempt(() => spoolStopped);
       await attempt(() => mcpHostReport?.close());
+      await attempt(() => mcpAdminHost?.close());
       await attempt(() => memoryGauge?.stop());
       await attempt(() => opsMetrics?.stop());
       await attempt(() => server.close());
       await attempt(() => servedHandler.close());
+      return failures;
+    })());
+
+  return {
+    url: server.url,
+    home: resolveHarnessHome(env),
+    warn,
+    historyShadow,
+    ...(options.conversation !== undefined && {
+      conversationHandler: sessionStore === undefined ? holdUnpersisted(handler) : handler,
+    }),
+    ...(root.tree instanceof LeafTree && { kernelTree: root.tree }),
+    stopAdmission: () => {
+      closing = true;
+      servedHandler.stopAdmission();
+    },
+    closeListener: async () => {
+      await shutListener(true);
+    },
+    close: async (options) => {
+      const failures = [...(await shutListener(options?.drain !== false))];
+      const attempt = attemptInto(failures);
       await attempt(() => threadSearch?.close());
       await attempt(() => threadIndex?.close());
       // 背景還在寫的 `failed`：收完再回，不然關掉之後（測試刪暫存目錄）才落地。不 reject。
@@ -2801,7 +2990,7 @@ export type ServeProcess = FailLoudProcess & {
 
 /** {@link installServeProcessLifecycle} 交回的把手。 */
 export interface ServeProcessLifecycle {
-  /** `runServe` 起來之後交進來。之前的訊號與致命例外沒有東西可收，直接結束。 */
+  /** `runServe` 起來之後交進來。之前的訊號與致命例外沒有 serve 可收，直接結束（macOS 原生已經起好的一對由 `exit` handler 當場收掉）。 */
   attach(running: RunningServe): void;
   /** 解除 fail-loud 的兩個 handler（訊號的不解除，行程結束前都在）。 */
   uninstall(): void;
@@ -2894,8 +3083,8 @@ export function installServeProcessLifecycle(proc: ServeProcess = process): Serv
 
 /**
  * `nexus-serve` 的整個啟動，由 `serve.ts` 呼叫，一個行程只叫一次。`per-thread` 在這裡 `execve` 成監督行程、不會回來；
- * `single` 起 serve，並在 `process` 上裝收尾（{@link installServeProcessLifecycle}）。不 reject：失敗印到 stderr、
- * `process.exitCode` 設成 1 後回傳。
+ * `single` 起 serve，macOS 的 `composition` 起 serve 加一對（`serve-composition.ts`），兩者都在 `process` 上裝收尾
+ * （{@link installServeProcessLifecycle}）。不 reject：失敗印到 stderr、`process.exitCode` 設成 1 後回傳。
  */
 export async function serveMain(): Promise<void> {
   const argv = process.argv.slice(2);
@@ -2907,14 +3096,16 @@ export async function serveMain(): Promise<void> {
   } catch {
     parsed = undefined;
   }
+  let launch: false | CompositionLaunch = false;
   try {
     if (parsed !== undefined) {
-      launchProcessModel({
+      launch = launchProcessModel({
         argv,
         flag: parsed.processModel,
         ...(parsed.agentLoop !== undefined && { agentLoop: parsed.agentLoop }),
         env: process.env,
         platform: process.platform,
+        warn: (line) => console.error(line),
         // 解不出來不擋啟動：落盤掛著的話對話行程自己會拋同一個錯。
         sessionLogRoot: () => {
           try {
@@ -2932,7 +3123,19 @@ export async function serveMain(): Promise<void> {
   }
   const lifecycle = installServeProcessLifecycle();
   try {
-    const running = await runServe({ argv });
+    const running =
+      launch === false || parsed === undefined
+        ? await runServe({ argv })
+        : await (
+            await import('./serve-composition.js')
+          ).startServeComposition({
+            argv,
+            invocation: parsed,
+            launch,
+            env: process.env,
+            cwd: process.cwd(),
+            exit: (code) => process.exit(code),
+          });
     if (running === undefined) {
       lifecycle.uninstall();
       return;

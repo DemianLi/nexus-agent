@@ -99,16 +99,30 @@ describe('字樣偵測', () => {
     'context window exceeded',
     'prompt is too long for this model',
     'The input exceeds the model context window',
+    "The input (140057 tokens) is longer than the model's context length (131072 tokens).",
+    'The prompt is longer than the model context window',
+    'This request is longer than the context window',
+    'Your message is longer than the context length',
   ])('超窗：%s', (detail) => {
     expect(isContextWindowExceededDetail(detail)).toBe(true);
   });
 
-  it.each(['rate limit reached', 'invalid max_tokens value', 'the context was loaded', ''])(
-    '不是超窗：%s',
-    (detail) => {
-      expect(isContextWindowExceededDetail(detail)).toBe(false);
-    },
-  );
+  it.each([
+    'rate limit reached',
+    'invalid max_tokens value',
+    'the context was loaded',
+    '',
+    'max_completion_tokens is too large: 200000.This model supports at most 131072 completion tokens.',
+    'The input name is longer than 64 characters.',
+    'The input value is longer than allowed in this context.',
+    "The completion (200000 tokens) is longer than the model's context length (131072 tokens).",
+    'The input fits in the context window but top_p is invalid.',
+    // 下面兩句各超過一個 40 字元的距離上限：主詞到 is longer than、is longer than 到 context。
+    'The input has a metadata label that, even after all surrounding whitespace has been trimmed, is longer than the context window.',
+    'The input name is longer than the 64 characters allowed for this field in the current schema; see the context window docs.',
+  ])('不是超窗：%s', (detail) => {
+    expect(isContextWindowExceededDetail(detail)).toBe(false);
+  });
 
   it.each([
     'insufficient_quota',

@@ -17,7 +17,7 @@ import { projectKey } from './jsonl-session-store.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { sessionEventsOf } from './session-files.fixture.js';
-import { driveTurn } from './serve-under-test.fixture.js';
+import { driveTurn, SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 let running: RunningServe | undefined;
 
@@ -74,41 +74,45 @@ async function listedTitle(server: RunningServe, threadId: string): Promise<stri
 }
 
 describe('serve 上的改名', () => {
-  it('改名之後列表讀得到、再說話退回標題不蓋過它、重啟之後還在，日誌上是 source:user', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'nexus-serve-rename-'));
-    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const first = await start(root);
-    await driveTurn(first, 'alpha', '請幫我整理這份文件');
-    const client = await serveClient(first);
-    expect(await client.threadRename('alpha', '  我取的名字 ')).toMatchObject({
-      result: { ok: true, value: { title: '我取的名字' } },
-    });
-    expect(await listedTitleBecomes(first, 'alpha', '我取的名字')).toBe('我取的名字');
-    await driveTurn(first, 'alpha', '再問一句別的');
-    expect(await listedTitle(first, 'alpha')).toBe('我取的名字');
-    await stop(first);
-    expect(await titlesOnDisk(root, 'alpha')).toEqual([
-      'fallback:請幫我整理這份文件',
-      'user:我取的名字',
-    ]);
+  it(
+    '改名之後列表讀得到、再說話退回標題不蓋過它、重啟之後還在，日誌上是 source:user',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), 'nexus-serve-rename-'));
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const first = await start(root);
+      await driveTurn(first, 'alpha', '請幫我整理這份文件');
+      const client = await serveClient(first);
+      expect(await client.threadRename('alpha', '  我取的名字 ')).toMatchObject({
+        result: { ok: true, value: { title: '我取的名字' } },
+      });
+      expect(await listedTitleBecomes(first, 'alpha', '我取的名字')).toBe('我取的名字');
+      await driveTurn(first, 'alpha', '再問一句別的');
+      expect(await listedTitle(first, 'alpha')).toBe('我取的名字');
+      await stop(first);
+      expect(await titlesOnDisk(root, 'alpha')).toEqual([
+        'fallback:請幫我整理這份文件',
+        'user:我取的名字',
+      ]);
 
-    // 重啟：沒開過的 thread 只在磁碟上，列表照最後一顆讀；再改一次，重開那條 thread。
-    const second = await start(root);
-    expect(await listedTitle(second, 'alpha')).toBe('我取的名字');
-    expect(await (await serveClient(second)).threadRename('alpha', '第二個名字')).toMatchObject({
-      result: { ok: true, value: { title: '第二個名字' } },
-    });
-    expect(await listedTitleBecomes(second, 'alpha', '第二個名字')).toBe('第二個名字');
-    expect(await (await serveClient(second)).threadRename('ghost', '沒這條')).toEqual({
-      kind: 'ok',
-      result: { ok: false, error: { code: 'thread_not_found' } },
-    });
-    await stop(second);
-    expect(await titlesOnDisk(root, 'alpha')).toEqual([
-      'fallback:請幫我整理這份文件',
-      'user:我取的名字',
-      'user:第二個名字',
-    ]);
-    expect(errors).not.toHaveBeenCalled();
-  });
+      // 重啟：沒開過的 thread 只在磁碟上，列表照最後一顆讀；再改一次，重開那條 thread。
+      const second = await start(root);
+      expect(await listedTitle(second, 'alpha')).toBe('我取的名字');
+      expect(await (await serveClient(second)).threadRename('alpha', '第二個名字')).toMatchObject({
+        result: { ok: true, value: { title: '第二個名字' } },
+      });
+      expect(await listedTitleBecomes(second, 'alpha', '第二個名字')).toBe('第二個名字');
+      expect(await (await serveClient(second)).threadRename('ghost', '沒這條')).toEqual({
+        kind: 'ok',
+        result: { ok: false, error: { code: 'thread_not_found' } },
+      });
+      await stop(second);
+      expect(await titlesOnDisk(root, 'alpha')).toEqual([
+        'fallback:請幫我整理這份文件',
+        'user:我取的名字',
+        'user:第二個名字',
+      ]);
+      expect(errors).not.toHaveBeenCalled();
+    },
+  );
 });

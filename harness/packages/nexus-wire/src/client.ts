@@ -65,6 +65,12 @@ import type {
 import type { GoalPauseCommand, GoalPauseResult } from './goal.js';
 import type { HostToolDeclaration } from './host-tools.js';
 import { decodeSseData, decodeSseStream } from './sse.js';
+import {
+  invalidResponse,
+  readChannelFrame,
+  readCommandResponse,
+  readThreadSummary,
+} from './wire-parse.js';
 import { threadListSearch } from './thread-list-query.js';
 import type { ThreadListQuery } from './thread-list-query.js';
 import type {
@@ -107,6 +113,9 @@ import type {
   WireChannel,
   WireErrorResponse,
 } from './protocol.js';
+import type { UplinkResults } from './uplink-results.js';
+import { readThreadEventsPage, threadEventsPath, threadLogPath } from './thread-events.js';
+import type { ThreadEventsPage, ThreadEventsQuery } from './thread-events.js';
 import {
   QUEUE_UPDATE_METHOD,
   RUN_CANCEL_METHOD,
@@ -196,7 +205,7 @@ export interface OpenEventsOptions {
  * **agent-protocol 自己的字**（見 `commandPath` 的說明），那個不動；但這個別名是我們
  * 自己取的，讓路給同名而語意不同的那一個。
  */
-export type UplinkResult = CommandResponse | WireErrorResponse;
+export type UplinkResult<M extends RpcMethod = RpcMethod> = CommandResponse<M> | WireErrorResponse;
 
 /**
  * `slash.list` 的結果。
@@ -304,7 +313,7 @@ export interface WireClient {
        */
       readonly clientTimeZone?: string;
     },
-  ): Promise<UplinkResult>;
+  ): Promise<UplinkResult<'run.start'>>;
   /**
    * 回答**一顆**核准請求。
    *
@@ -315,14 +324,14 @@ export interface WireClient {
   inputRespond(
     threadId: string,
     params: Pick<InputRespondOne, 'namespace' | 'interrupt_id' | 'response'>,
-  ): Promise<UplinkResult>;
+  ): Promise<UplinkResult<'input.respond'>>;
   /**
    * 中止這一輪（`run.cancel`，[#276](https://github.com/DemianLi/nexus-agent/issues/276)）。
    *
    * **回的是受理回條，不等停穩**——停下來的事實走下行（root 那顆收尾的 `lifecycle` 帶
    * `aborted: true`）。沒有 run 在跑、也沒有等核准時，server 照樣受理、什麼都不做。
    */
-  runCancel(threadId: string): Promise<UplinkResult>;
+  runCancel(threadId: string): Promise<UplinkResult<'run.cancel'>>;
   /**
    * 改或刪送出佇列裡排著的一件（`queue.update`，[#637](https://github.com/DemianLi/nexus-agent/issues/637)）。
    *
@@ -334,10 +343,10 @@ export interface WireClient {
   queueUpdate(
     threadId: string,
     params: { readonly item_id: string; readonly action: QueueUpdateAction | QueueSteerAction },
-  ): Promise<UplinkResult>;
+  ): Promise<UplinkResult<'queue.update'>>;
   /**
    * 人對單一背景子代理說一句話（`subagent.send`，[#865](https://github.com/DemianLi/nexus-agent/issues/865)）。
-   * 語意與錯誤碼見 `SUBAGENT_SEND_METHOD`。受理就回（成功是 `{ accepted: true }`），不等那一輪跑完。
+   * 語意與錯誤碼見 `SUBAGENT_SEND_METHOD`。受理就回（成功是 `{ ok: true, value: { accepted: true } }`），不等那一輪跑完。
    */
   subagentSend(
     threadId: string,
@@ -346,10 +355,15 @@ export interface WireClient {
     options?: {
       /** 使用者的時區（[#1734](https://github.com/DemianLi/nexus-agent/issues/1734)），見 `SubagentSendCommand` 的 `client_time_zone`。 */
       readonly clientTimeZone?: string;
+      /** 這一句的編號，見 `SubagentSendCommand` 的 `message_id`。 */
+      readonly messageId?: string;
     },
-  ): Promise<UplinkResult>;
-  /** 只停單一背景子代理當下那一輪（`subagent.interrupt`）。不認得的編號是被接受的 no-op。 */
-  subagentInterrupt(threadId: string, runId: string): Promise<UplinkResult>;
+  ): Promise<UplinkResult<'subagent.send'>>;
+  /**
+   * 停單一背景子代理當下那一輪，或已派出、還沒起跑的下一輪（`subagent.interrupt`）；排著的輪次暫停到下一次送話。
+   * 不認得的編號、沒有可停的是被接受的 no-op。
+   */
+  subagentInterrupt(threadId: string, runId: string): Promise<UplinkResult<'subagent.interrupt'>>;
   /** 評一則回覆（`feedback.put`，[#278](https://github.com/DemianLi/nexus-agent/issues/278)）。 */
   feedbackPut(
     threadId: string,
@@ -357,7 +371,7 @@ export interface WireClient {
   ): Promise<FeedbackOutcome<FeedbackPutResult>>;
   /**
    * 暫停目標（`goal.pause`，[#1516](https://github.com/DemianLi/nexus-agent/issues/1516)）。契約見 `goal.ts` 的 `GOAL_PAUSE_METHOD`。
-   * **一輪跑著時也收，而且當場中止那一輪**。ref 過期回 `{ ok: false, error: { code: 'goal-stale' } }`，不假裝成功。
+   * **一輪跑著時也收，而且當場中止那一輪**。ref 過期回 `{ ok: false, error: { code: 'goal_stale' } }`，不假裝成功。
    */
   goalPause(
     threadId: string,
@@ -528,6 +542,23 @@ export interface WireClient {
     signal?: AbortSignal,
   ): Promise<TrajectoryTurnOutcome>;
   /**
+   * 原始事件的一頁（[#3946](https://github.com/DemianLi/nexus-agent/issues/3946)）。契約見 `threadEventsPath`。
+   * 失敗是 `rejected`，帶錯誤碼與可直接顯示的中文原因。允許並行請求。
+   */
+  threadEvents(
+    threadId: string,
+    query: ThreadEventsQuery,
+    signal?: AbortSignal,
+  ): Promise<ThreadEventsOutcome>;
+  /** 這個身分能不能下載這條 thread 的會話日誌（`HEAD`，契約見 `threadLogPath`）。不記稽核。 */
+  threadLogAccess(threadId: string, signal?: AbortSignal): Promise<boolean>;
+  /**
+   * 下載這條 thread 的會話日誌，位元組原樣（契約見 `threadLogPath`）。每一次都記一筆帳號稽核。
+   *
+   * @throws `Error` 被拒或讀不到（訊息帶狀態碼）。
+   */
+  downloadThreadLog(threadId: string, signal?: AbortSignal): Promise<ThreadLogDownload>;
+  /**
    * `@` 後面那一段的候選（[#651](https://github.com/DemianLi/nexus-agent/issues/651)）。契約見 `fileReferencesPath`。
    *
    * @param query - `@` 或 `@"` 後面那一段，原文原樣；開頭的 `/` 給不給都一樣。
@@ -566,8 +597,31 @@ async function* knownFeedFrames(
   frames: AsyncGenerator<unknown, void, undefined>,
 ): AsyncGenerator<ThreadFeedFrame, void, undefined> {
   for await (const frame of frames) {
-    if (isThreadFeedFrame(frame)) yield frame;
+    if (!isThreadFeedFrame(frame)) continue;
+    if (frame.type !== 'input-requested') {
+      yield frame;
+      continue;
+    }
+    const event = readChannelFrame(frame.event, '全域下行 input-requested');
+    if (event !== undefined) yield { ...frame, event };
   }
+}
+
+/** `GET /threads/:id/events` 的結果。 */
+export type ThreadEventsOutcome =
+  | { readonly kind: 'ok'; readonly result: ThreadEventsPage }
+  | { readonly kind: 'rejected'; readonly code?: string; readonly message: string };
+
+/** 下載到的會話日誌：檔名取自回應的 `content-disposition`。 */
+export interface ThreadLogDownload {
+  readonly fileName: string;
+  readonly bytes: Uint8Array;
+}
+
+/** `content-disposition` 的 `filename="…"`；沒有就 `undefined`。 */
+function dispositionFileName(header: string | null): string | undefined {
+  const match = /filename="([^"]+)"/u.exec(header ?? '');
+  return match?.[1];
 }
 
 /** `GET /threads/:id/file-references` 的結果。`rejected` 是這條 thread 起不來、或索引建不起來。 */
@@ -575,7 +629,7 @@ export type FileReferenceListOutcome =
   | { readonly kind: 'ok'; readonly result: FileReferenceListResult }
   | { readonly kind: 'rejected'; readonly code?: string; readonly message: string };
 
-/** 線上回來的候選得先驗過，理由同 {@link readDescriptors}。 */
+/** 線上回來的候選得先驗過，**這是別人的位元組**。 */
 function readFileReferences(result: unknown): FileReferenceListResult {
   const { available, candidates } = result as { available?: unknown; candidates?: unknown };
   if (available === false) return { available: false };
@@ -598,7 +652,7 @@ function readFileReferences(result: unknown): FileReferenceListResult {
   };
 }
 
-/** 線上回來的軌跡細節要先驗過形狀的最外層，理由同 {@link readDescriptors}；每一輪的內部交給消費端（同歷史的 frame）。 */
+/** 線上回來的軌跡細節要先驗過形狀的最外層，**這是別人的位元組**；每一輪的內部交給消費端（同歷史的 frame）。 */
 function readTrajectoryTurn(result: unknown): TrajectoryTurnDetail {
   const { turns, seq } = result as Record<string, unknown>;
   if (!Array.isArray(turns) || turns.length === 0 || typeof seq !== 'number') {
@@ -612,7 +666,7 @@ export type SessionReferenceListOutcome =
   | { readonly kind: 'ok'; readonly result: SessionReferenceListResult }
   | { readonly kind: 'rejected'; readonly code?: string; readonly message: string };
 
-/** 線上回來的候選得先驗過，理由同 {@link readDescriptors}。 */
+/** 線上回來的候選得先驗過，**這是別人的位元組**。 */
 function readSessionReferences(result: unknown): SessionReferenceListResult {
   const { available, candidates } = result as { available?: unknown; candidates?: unknown };
   if (available === false) return { available: false };
@@ -667,9 +721,9 @@ export type TrajectoryTurnOutcome =
   | { readonly kind: 'rejected'; readonly code: string; readonly message: string };
 
 /**
- * 線上回來的歷史得先驗過，理由同 {@link readDescriptors}：頁欄位五格（`events`、`firstSeq`、`throughSeq`、`hasMore`、`legacy`）與
+ * 線上回來的歷史得先驗過，**這是別人的位元組**：頁欄位五格（`events`、`firstSeq`、`throughSeq`、`hasMore`、`legacy`）與
  * `events` 裡**每一筆的信封**（{@link assertWireEvent}）都在這裡驗，壞的拋 {@link WireProtocolError}（#1555），`field` 指名哪一格或哪一筆
- * （`firstSeq`、`events[3].method`；`result` 本身不是物件時是 `result`）。每一筆 `params.data` 的內容不在這裡驗，交給折疊器的各 `reduceX`。
+ * （`firstSeq`、`events[3].method`；`result` 本身不是物件時是 `result`）。信封對、四個核心 channel 的 `params.data` 形狀不對（含 `null`）的那一筆丟掉、記一筆警告，不拋（見 `wire-parse.ts`）。
  *
  * **都歸成 `WireProtocolError`**：歷史裡的壞資料每次重連都抓到同一份，頁信封壞了與事件壞了是同一件事，呼叫端要能用同一個型別認出「重連沒有用」。
  */
@@ -686,7 +740,10 @@ function readHistory(result: unknown): ThreadHistoryResult {
   // 每一筆事件先驗信封：壞的在這裡拋，不進折疊器。**歷史裡的壞事件每次重連都抓到同一份**，
   // 讓它流進折疊器的話，那條 thread 就永遠打不開。
   events.forEach((event: unknown, index) => assertWireEvent(event, `events[${String(index)}]`));
-  return { events: events as Event[], firstSeq, throughSeq, hasMore, legacy };
+  const kept = (events as Event[]).flatMap(
+    (event, index) => readChannelFrame(event, `歷史頁 events[${String(index)}]`) ?? [],
+  );
+  return { events: kept, firstSeq, throughSeq, hasMore, legacy };
 }
 
 /** 已刪除清單的一列驗過才給呼叫端，理由同 {@link readThreadList}。 */
@@ -714,7 +771,7 @@ function readDeletedThreads(result: unknown): DeletedThreadsResult {
   };
 }
 
-/** 線上回來的列表得先驗過，理由同 {@link readDescriptors}。 */
+/** 線上回來的列表得先驗過，**這是別人的位元組**。 */
 function readThreadList(result: unknown): ThreadListResult {
   const { items, unreadable } = result as { items?: unknown; unreadable?: unknown };
   if (!Array.isArray(items) || typeof unreadable !== 'number') {
@@ -738,26 +795,10 @@ function readThreadList(result: unknown): ThreadListResult {
     ...(typeof nextCursor === 'string' && { nextCursor }),
     ...(pinned === undefined ? {} : { pinnedThreadIds: pinned }),
     ...(archived === undefined ? {} : { archivedThreadIds: archived }),
-    items: items.map((entry: unknown): ThreadSummary => {
-      const row = entry as Record<string, unknown> | null;
-      if (
-        typeof row?.threadId !== 'string' ||
-        typeof row.updatedAt !== 'number' ||
-        typeof row.running !== 'boolean' ||
-        typeof row.blank !== 'boolean' ||
-        (row.title !== undefined && typeof row.title !== 'string') ||
-        (row.parentThreadId !== undefined && typeof row.parentThreadId !== 'string')
-      ) {
-        throw new Error('GET /threads 回了不認得的一列');
-      }
-      return Object.freeze({
-        threadId: row.threadId,
-        updatedAt: row.updatedAt,
-        running: row.running,
-        blank: row.blank,
-        ...(typeof row.title === 'string' ? { title: row.title } : {}),
-        ...(typeof row.parentThreadId === 'string' ? { parentThreadId: row.parentThreadId } : {}),
-      });
+    items: items.map((entry: unknown, index): ThreadSummary => {
+      const row = readThreadSummary(entry, `GET /threads 的第 ${index} 列`);
+      if (row === undefined) throw new Error('GET /threads 回了不認得的一列');
+      return Object.freeze(row);
     }),
   };
 }
@@ -777,102 +818,6 @@ function readThreadSearch(result: unknown): ThreadSearchResult {
       return Object.freeze({ threadId: row.threadId, snippet: row.snippet });
     }),
   };
-}
-
-/** 線上回來的清單得先驗過。**這是別人的位元組**，不是我們剛剛建的物件。 */
-function readDescriptors(result: unknown): readonly SlashDescriptor[] {
-  const { commands } = result as { commands?: unknown };
-  if (!Array.isArray(commands)) {
-    throw new Error('slash.list 的結果裡沒有 commands 陣列');
-  }
-  return commands.map((entry: unknown) => {
-    const descriptor = entry as {
-      name?: unknown;
-      description?: unknown;
-      input?: unknown;
-      runWhileBusy?: unknown;
-    };
-    if (typeof descriptor?.name !== 'string' || typeof descriptor.description !== 'string') {
-      throw new Error('slash.list 回了不認得的 descriptor');
-    }
-    const input = descriptor.input as { hint?: unknown; attachments?: unknown } | undefined;
-    const hint = input?.hint;
-    // 忙的時候放行的字面值（#1516）：web 據此決定跑著時哪些命令還能點。只收字串，其餘整格不放（同 core 的 `normalizeCommandDefinition`）。
-    const busy = Array.isArray(descriptor.runWhileBusy)
-      ? descriptor.runWhileBusy.filter((item): item is string => typeof item === 'string')
-      : [];
-    return Object.freeze({
-      name: descriptor.name,
-      description: descriptor.description,
-      ...(busy.length === 0 ? {} : { runWhileBusy: Object.freeze(busy) }),
-      ...(typeof hint === 'string'
-        ? {
-            input: Object.freeze({
-              hint,
-              // 只有「收」這一種說法（同 core 的 `normalizeCommandDefinition`）。
-              ...(input?.attachments === true ? { attachments: true } : {}),
-            }),
-          }
-        : {}),
-    });
-  });
-}
-
-/**
- * `skill.list` 回來的清單逐格重建（[#1574](https://github.com/DemianLi/nexus-agent/issues/1574)），理由同 {@link readDescriptors}：**這是別人的位元組**。
- * 只收 {@link SkillEntry} 的五格；必填格缺了、選填格給了卻不是字串，就拋錯，不默默收下。多的格子（例如正文）不帶過去。
- */
-function readSkills(result: unknown): readonly SkillEntry[] {
-  const { skills } = result as { skills?: unknown };
-  if (!Array.isArray(skills)) {
-    throw new Error('skill.list 的結果裡沒有 skills 陣列');
-  }
-  return skills.map((entry: unknown) => {
-    const row = entry as Record<string, unknown> | null;
-    if (
-      typeof row?.name !== 'string' ||
-      typeof row.description !== 'string' ||
-      typeof row.modelInvocable !== 'boolean' ||
-      (row.whenToUse !== undefined && typeof row.whenToUse !== 'string') ||
-      (row.path !== undefined && typeof row.path !== 'string')
-    ) {
-      throw new Error('skill.list 回了不認得的一列');
-    }
-    return Object.freeze({
-      name: row.name,
-      description: row.description,
-      ...(typeof row.whenToUse === 'string' ? { whenToUse: row.whenToUse } : {}),
-      ...(typeof row.path === 'string' ? { path: row.path } : {}),
-      modelInvocable: row.modelInvocable,
-    });
-  });
-}
-
-/** 同上。`unknown` 是三值之一，不是「驗不出來」。 */
-function readRunResult(result: unknown): SlashRunResult {
-  const { kind, command_id: commandId, text } = result as Record<string, unknown>;
-  if (kind === 'unknown') {
-    return { kind: 'unknown' };
-  }
-  if (kind === 'success') {
-    if (typeof commandId !== 'string') {
-      throw new Error('slash.run 成功時要帶 command_id');
-    }
-    return {
-      kind: 'success',
-      command_id: commandId,
-      ...(typeof text === 'string' ? { text } : {}),
-    };
-  }
-  if (kind === 'error' && typeof text === 'string') {
-    // `command_id` 在拋錯路徑上是缺的，見 `SlashRunResult`。
-    return {
-      kind: 'error',
-      text,
-      ...(typeof commandId === 'string' ? { command_id: commandId } : {}),
-    };
-  }
-  throw new Error(`slash.run 回了不認得的 kind "${String(kind)}"`);
 }
 
 function readAttachmentResult(result: unknown): AttachmentReadResult {
@@ -932,7 +877,13 @@ async function rejectedStreamError(label: string, response: Response): Promise<E
   if (typeof parsed !== 'object' || parsed === null) return new Error(message);
   const packet = parsed as RejectedSource & { readonly type?: unknown };
   if (packet.type !== 'error' || typeof packet.error !== 'string') return new Error(message);
-  return new WireRejectedError(packet.error, serverMessageOf(packet), message);
+  const cause = (parsed as { readonly cause?: unknown }).cause;
+  return new WireRejectedError(
+    packet.error,
+    serverMessageOf(packet),
+    message,
+    typeof cause === 'string' ? cause : undefined,
+  );
 }
 
 /** 全域有 `XMLHttpRequest`（瀏覽器）就給工廠，沒有（Node）就是 `undefined`。 */
@@ -990,6 +941,27 @@ function uploadWithXhr(
   });
 }
 
+/** client 送得出的上行命令。 */
+type ClientCommand =
+  | Command
+  | RunStartCommand
+  | SlashCommand
+  | SkillListCommand
+  | RunCancelCommand
+  | QueueUpdateCommand
+  | SubagentSendCommand
+  | SubagentInterruptCommand
+  | OkCommand;
+
+/** 回 `{ ok, … }` 的命令：走 `sendOkCommand`。 */
+type OkCommand =
+  | FeedbackCommand
+  | GoalPauseCommand
+  | ModelCommand
+  | PermissionCommand
+  | SubagentListCommand
+  | ThreadManagementCommand;
+
 export function createWireClient(options: WireClientOptions): WireClient {
   const base = options.baseUrl.replace(/\/+$/, '');
   const doFetch = options.fetch ?? globalThis.fetch;
@@ -1042,68 +1014,48 @@ export function createWireClient(options: WireClientOptions): WireClient {
     return getJson(`${path}${search}`, '歷史', readHistory);
   }
 
-  async function sendCommand(
+  async function sendCommand<M extends ClientCommand['method']>(
     threadId: string,
-    method: RpcMethod,
-    command:
-      | Command
-      | RunStartCommand
-      | SlashCommand
-      | SkillListCommand
-      | RunCancelCommand
-      | QueueUpdateCommand
-      | SubagentSendCommand
-      | SubagentInterruptCommand
-      | FeedbackCommand
-      | GoalPauseCommand
-      | ModelCommand
-      | PermissionCommand
-      | SubagentListCommand
-      | ThreadManagementCommand,
-  ): Promise<UplinkResult> {
+    method: M,
+    command: Extract<ClientCommand, { readonly method: M }>,
+  ): Promise<UplinkResult<M>> {
     // 路徑與封包各講一次 method，server 端不合就拒——照 dsh 的端點慣例
     // （`packages/api/gateway/src/index.ts:134`，`<namespace>/<method>`）。
     const response = await postJson(commandPath(threadId, method), command);
     if (!response.ok) {
       throw new UplinkTransportError(response.status, await response.text());
     }
-    return (await response.json()) as UplinkResult;
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch (error) {
+      return invalidResponse(
+        command.id,
+        `${method} 的回應不是 JSON：${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    return readCommandResponse(method, command.id, body);
   }
 
   /**
-   * 送一個回饋命令，把回應拆成「這條線收不了」與「命令自己的結果」。
-   *
-   * 結果**只檢 `ok` 是不是布林**，其餘形狀不驗、直接 `as T`。這是**信任，不是保證**：server 那側用
-   * `successResponse` 送（參數是 `Record<string, unknown>`），送出去的值沒有在編譯期綁到這裡的 `T`
-   * （[#683](https://github.com/DemianLi/nexus-agent/issues/683)）。這裡要擋的只有「回來的根本不是回饋結果」——
-   * 那種時候當成收不了，不硬讀。
+   * 送一個回饋命令，把回應拆成「這條線收不了」與「命令自己的結果」。結果的形狀已經在 {@link sendCommand} 驗過，
+   * 讀不懂的回應（`invalid_response`）跟其他傳輸層錯誤一樣是 `rejected`。
    */
-  async function sendFeedback<T>(
+  async function sendFeedback<M extends FeedbackCommand['method']>(
     threadId: string,
-    command: FeedbackCommand,
-  ): Promise<FeedbackOutcome<T>> {
-    return sendOkCommand<T>(threadId, command, '回饋');
+    command: Extract<FeedbackCommand, { readonly method: M }>,
+  ): Promise<FeedbackOutcome<UplinkResults[M]>> {
+    return sendOkCommand(threadId, command);
   }
 
-  /** 同 {@link sendFeedback} 的拆法，給回 `{ ok, … }` 的其他命令；`label` 只用在「看不懂」的訊息裡。 */
-  async function sendOkCommand<T>(
+  /** 同 {@link sendFeedback} 的拆法，給回 `{ ok, … }` 的其他命令。 */
+  async function sendOkCommand<M extends OkCommand['method']>(
     threadId: string,
-    command:
-      | FeedbackCommand
-      | GoalPauseCommand
-      | ModelCommand
-      | PermissionCommand
-      | SubagentListCommand
-      | ThreadManagementCommand,
-    label: string,
-  ): Promise<CommandOutcome<T>> {
-    const response = await sendCommand(threadId, command.method, command);
+    command: Extract<OkCommand, { readonly method: M }>,
+  ): Promise<CommandOutcome<UplinkResults[M]>> {
+    const response = await sendCommand<M>(threadId, command.method, command);
     if (response.type === 'error') return rejectedOf(response);
-    const result: unknown = response.result;
-    if (typeof (result as { ok?: unknown } | null)?.ok !== 'boolean') {
-      return { kind: 'rejected', message: `${label}的回應看不懂：${JSON.stringify(result)}` };
-    }
-    return { kind: 'ok', result: result as T };
+    return { kind: 'ok', result: response.result };
   }
 
   return {
@@ -1157,19 +1109,16 @@ export function createWireClient(options: WireClientOptions): WireClient {
           // agent，所以這一格是形式上的，server 只檢查它是字串。
           assistant_id: 'nexus',
           input: { messages: [{ role: 'human', content: text }] },
-          // 省略就不放這個 key：排隊是預設，舊的 server 也收得下。
+          // 選填的格子省略就不放 key：上行嚴格，server 對不認得的參數鍵回 `invalid_argument`，
+          // 不帶就不會撞上不認得它的 server。排隊是預設。
           ...(options?.mode === undefined ? {} : { mode: options.mode }),
-          // 省略或空陣列都不放這個 key：舊的 server 也收得下。
           ...(options?.attachments === undefined || options.attachments.length === 0
             ? {}
             : { attachments: options.attachments }),
-          // 省略就不放這個 key：舊的 server 也收得下。
           ...(options?.mention === undefined ? {} : { mention: options.mention }),
           ...(options?.context === undefined ? {} : { context: options.context }),
           ...(options?.hostTools === undefined ? {} : { host_tools: options.hostTools }),
-          // 省略就不放這個 key：舊的 server 也收得下（只是重送時分不出是同一句）。
           ...(options?.requestId === undefined ? {} : { request_id: options.requestId }),
-          // 省略就不放這個 key：舊的 server 也收得下（只是模型被告知時區不明）。
           ...(options?.clientTimeZone === undefined
             ? {}
             : { client_time_zone: options.clientTimeZone }),
@@ -1210,6 +1159,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
           ...(options?.clientTimeZone === undefined
             ? {}
             : { client_time_zone: options.clientTimeZone }),
+          ...(options?.messageId === undefined ? {} : { message_id: options.messageId }),
         },
       });
     },
@@ -1228,7 +1178,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
         method: 'subagent.list',
         params: {},
       };
-      return sendOkCommand<SubagentListResult>(threadId, command, '列子代理');
+      return sendOkCommand(threadId, command);
     },
 
     async modelCatalog(threadId) {
@@ -1237,7 +1187,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
         method: 'model.catalog',
         params: {},
       };
-      return sendOkCommand<ModelCatalogResult>(threadId, command, '模型型錄');
+      return sendOkCommand(threadId, command);
     },
 
     async selectModel(threadId, selection) {
@@ -1246,7 +1196,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
         method: 'model.select',
         params: selection,
       };
-      return sendOkCommand<ModelSelectResult>(threadId, command, '模型選擇');
+      return sendOkCommand(threadId, command);
     },
 
     async permissionCatalog(threadId) {
@@ -1255,12 +1205,12 @@ export function createWireClient(options: WireClientOptions): WireClient {
         method: 'permission.catalog',
         params: {},
       };
-      return sendOkCommand<PermissionCatalogResult>(threadId, command, '權限目錄');
+      return sendOkCommand(threadId, command);
     },
 
     async threadPin(threadId) {
       const command: ThreadPinCommand = { id: nextCommandId++, method: 'thread.pin', params: {} };
-      return sendOkCommand<ThreadPinResult>(threadId, command, '釘選');
+      return sendOkCommand(threadId, command);
     },
 
     async threadUnpin(threadId) {
@@ -1269,17 +1219,17 @@ export function createWireClient(options: WireClientOptions): WireClient {
         method: 'thread.unpin',
         params: {},
       };
-      return sendOkCommand<ThreadUnpinResult>(threadId, command, '取消釘選');
+      return sendOkCommand(threadId, command);
     },
 
     async threadArchive(threadId, options) {
       const command: ThreadArchiveCommand = {
         id: nextCommandId++,
         method: 'thread.archive',
-        // 省略就不放這個 key：舊的 server 與預設（不停活動）一致。
+        // 省略就不放這個 key，server 照預設（不停活動）；上行嚴格，不認得這一格的 server 回 `invalid_argument`。
         params: options?.stopActivity === undefined ? {} : { stopActivity: options.stopActivity },
       };
-      return sendOkCommand<ThreadArchiveResult>(threadId, command, '封存');
+      return sendOkCommand(threadId, command);
     },
 
     async threadUnarchive(threadId) {
@@ -1288,7 +1238,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
         method: 'thread.unarchive',
         params: {},
       };
-      return sendOkCommand<ThreadUnarchiveResult>(threadId, command, '取消封存');
+      return sendOkCommand(threadId, command);
     },
 
     async threadDelete(threadId) {
@@ -1297,7 +1247,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
         method: 'thread.delete',
         params: {},
       };
-      return sendOkCommand<ThreadDeleteResult>(threadId, command, '刪除');
+      return sendOkCommand(threadId, command);
     },
 
     async threadRestore(threadId) {
@@ -1306,7 +1256,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
         method: 'thread.restore',
         params: {},
       };
-      return sendOkCommand<ThreadRestoreResult>(threadId, command, '復原');
+      return sendOkCommand(threadId, command);
     },
 
     async deletedThreads() {
@@ -1319,7 +1269,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
         method: 'thread.rename',
         params: { title },
       };
-      return sendOkCommand<ThreadRenameResult>(threadId, command, '改名');
+      return sendOkCommand(threadId, command);
     },
 
     async threadFork(threadId, messageId) {
@@ -1328,7 +1278,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
         method: 'thread.fork',
         params: { messageId },
       };
-      return sendOkCommand<ThreadForkResult>(threadId, command, '分叉');
+      return sendOkCommand(threadId, command);
     },
 
     async uploadFile(threadId, body, name, signal, onProgress) {
@@ -1374,7 +1324,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
     },
 
     async feedbackPut(threadId, params) {
-      return sendFeedback<FeedbackPutResult>(threadId, {
+      return sendFeedback(threadId, {
         id: nextCommandId++,
         method: 'feedback.put',
         params,
@@ -1382,15 +1332,11 @@ export function createWireClient(options: WireClientOptions): WireClient {
     },
 
     async goalPause(threadId, params) {
-      return sendOkCommand<GoalPauseResult>(
-        threadId,
-        { id: nextCommandId++, method: 'goal.pause', params },
-        '暫停目標',
-      );
+      return sendOkCommand(threadId, { id: nextCommandId++, method: 'goal.pause', params });
     },
 
     async feedbackDelete(threadId, params) {
-      return sendFeedback<FeedbackDeleteResult>(threadId, {
+      return sendFeedback(threadId, {
         id: nextCommandId++,
         method: 'feedback.delete',
         params,
@@ -1398,7 +1344,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
     },
 
     async feedbackList(threadId) {
-      return sendFeedback<FeedbackListResult>(threadId, {
+      return sendFeedback(threadId, {
         id: nextCommandId++,
         method: 'feedback.list',
         params: {},
@@ -1406,7 +1352,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
     },
 
     async feedbackRecord(threadId, params) {
-      return sendFeedback<FeedbackRecordResult>(threadId, {
+      return sendFeedback(threadId, {
         id: nextCommandId++,
         method: 'feedback.record',
         params,
@@ -1420,7 +1366,7 @@ export function createWireClient(options: WireClientOptions): WireClient {
       });
       return response.type === 'error'
         ? rejectedOf(response)
-        : { kind: 'ok', commands: readDescriptors(response.result) };
+        : { kind: 'ok', commands: response.result.value.commands };
     },
 
     async skillList(threadId) {
@@ -1430,20 +1376,20 @@ export function createWireClient(options: WireClientOptions): WireClient {
       });
       return response.type === 'error'
         ? rejectedOf(response)
-        : { kind: 'ok', skills: readSkills(response.result) };
+        : { kind: 'ok', skills: response.result.value.skills };
     },
 
     async slashRun(threadId, line, attachments) {
       const response = await sendCommand(threadId, 'slash.run', {
         id: nextCommandId++,
         method: 'slash.run',
-        // 省略或空陣列都不放這個 key：舊的 server 也收得下。
+        // 省略或空陣列都不放這個 key：上行嚴格，不認得這一格的 server 回 `invalid_argument`。
         params: {
           line,
           ...(attachments === undefined || attachments.length === 0 ? {} : { attachments }),
         },
       });
-      return response.type === 'error' ? rejectedOf(response) : readRunResult(response.result);
+      return response.type === 'error' ? rejectedOf(response) : response.result.value;
     },
 
     async listThreads(query) {
@@ -1491,6 +1437,36 @@ export function createWireClient(options: WireClientOptions): WireClient {
       return body.type === 'error'
         ? { kind: 'rejected', code: String(body.error), message: body.message }
         : { kind: 'ok', result: readTrajectoryTurn(body.result) };
+    },
+
+    async threadEvents(threadId, query, signal) {
+      const params = new URLSearchParams({ from: String(query.from) });
+      if (query.limit !== undefined) params.set('limit', String(query.limit));
+      const path = `${threadEventsPath(threadId)}?${params.toString()}`;
+      return getJson(path, '事件', readThreadEventsPage, signal);
+    },
+
+    async threadLogAccess(threadId, signal) {
+      const response = await doFetch(`${base}${threadLogPath(threadId)}`, {
+        method: 'HEAD',
+        headers: { 'content-type': 'application/json' },
+        ...(signal === undefined ? {} : { signal }),
+      });
+      return response.ok;
+    },
+
+    async downloadThreadLog(threadId, signal) {
+      const response = await doFetch(`${base}${threadLogPath(threadId)}`, {
+        method: 'GET',
+        headers: { 'content-type': 'application/json' },
+        ...(signal === undefined ? {} : { signal }),
+      });
+      if (!response.ok) {
+        throw new Error(`會話日誌下載不了：${response.status} ${await response.text()}`);
+      }
+      const fileName = dispositionFileName(response.headers.get('content-disposition'));
+      if (fileName === undefined) throw new Error('會話日誌的回應沒有檔名');
+      return { fileName, bytes: new Uint8Array(await response.arrayBuffer()) };
     },
 
     async fileReferences(threadId, query, signal) {

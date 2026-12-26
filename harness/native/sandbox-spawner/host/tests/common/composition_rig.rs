@@ -199,7 +199,16 @@ impl Leaf {
     }
 
     pub fn send(&mut self, message: &PairMessage) {
-        self.stream.write_all(&frame(&encode(message))).unwrap();
+        // 橋被對方斷掉之後寫不出去；讀那一側會看到 EOF。
+        if let Err(err) = self.stream.write_all(&frame(&encode(message))) {
+            assert!(
+                matches!(
+                    err.kind(),
+                    ErrorKind::BrokenPipe | ErrorKind::ConnectionReset
+                ),
+                "寫橋失敗：{err}"
+            );
+        }
     }
 
     /// 下一框；連線關了是 `None`。

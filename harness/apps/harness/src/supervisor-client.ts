@@ -21,6 +21,7 @@ import {
   decodeFrontEvent,
   encodeFrontRequest,
   frame,
+  MAX_FRAME,
   PROTOCOL_VERSION,
   takeFrames,
   type DeathCause,
@@ -47,8 +48,8 @@ export interface SupervisorClientOptions {
   readonly onUp?: (threadId: string, socket: string) => void;
   /** 一條 thread 的行程結束了；`socket` 是它原本聽的那個（表上沒有就是 `undefined`），前台用它收掉往那裡的連線。 */
   readonly onDown?: (threadId: string, cause: DeathCause, socket: string | undefined) => void;
-  /** 監督行程要停機：停收新的請求。回來之後就回 `admission-stopped`；沒給就收到時直接回。 */
-  readonly onStopAdmission?: () => void;
+  /** 監督行程要停機：停收新的請求。回來（回 Promise 的話等它落定，成敗都算）之後就回 `admission-stopped`；沒給就收到時直接回。 */
+  readonly onStopAdmission?: () => void | Promise<void>;
   readonly warn?: (message: string) => void;
 }
 
@@ -60,6 +61,7 @@ interface Waiter {
 interface Pending {
   /** 已經送出的打開方式裡最強的一個：`run` 送過就不再送 `read-only`。 */
   sent: OpenMode;
+  readonly sharedRoot: boolean;
   readonly waiters: Set<Waiter>;
 }
 
@@ -115,6 +117,11 @@ export class SupervisorClient {
     options.input.once('error', () => this.#close());
   }
 
+  /** serve 起好、在聽了。 */
+  ready(): void {
+    this.#send({ type: 'ready' });
+  }
+
   /** 這條 thread 的對話行程現在在哪個 socket 上；沒有就是 `undefined`。 */
   socketOf(threadId: string): string | undefined {
     return this.#live.get(threadId);
@@ -140,9 +147,15 @@ export class SupervisorClient {
    * 只讀開啟的也靠 `ensure(run)` 轉成一般的。
    *
    * @param signal - 請求斷了就不等；送出去的 `ensure` 收不回，回答來了照樣更新行程表。
+   * @param sharedRoot - 這條 thread 的可寫根就是 `--workspace`（舊 thread），行程要多給那一處的寫權。
    * @throws {@link SupervisorGoneError} 控制通道已斷或在等的時候斷了；`signal` 中止時以 `signal.reason` 拒絕。
    */
-  ensure(threadId: string, open: OpenMode, signal?: AbortSignal): Promise<EnsureOutcome> {
+  ensure(
+    threadId: string,
+    open: OpenMode,
+    signal?: AbortSignal,
+    sharedRoot = false,
+  ): Promise<EnsureOutcome> {
     if (this.#gone) return Promise.reject(new SupervisorGoneError());
     if (signal?.aborted) return Promise.reject(signal.reason as Error);
     return new Promise<EnsureOutcome>((resolve, reject) => {
@@ -163,14 +176,14 @@ export class SupervisorClient {
       signal?.addEventListener('abort', onAbort, { once: true });
       const pending = this.#pending.get(threadId);
       if (pending === undefined) {
-        this.#pending.set(threadId, { sent: open, waiters: new Set([waiter]) });
-        this.#send({ type: 'ensure', threadId, open });
+        this.#pending.set(threadId, { sent: open, sharedRoot, waiters: new Set([waiter]) });
+        this.#send({ type: 'ensure', threadId, open, sharedRoot });
         return;
       }
       pending.waiters.add(waiter);
       if (open === 'run' && pending.sent === 'read-only') {
         pending.sent = 'run';
-        this.#send({ type: 'ensure', threadId, open });
+        this.#send({ type: 'ensure', threadId, open, sharedRoot: pending.sharedRoot });
       }
     });
   }
@@ -178,7 +191,7 @@ export class SupervisorClient {
   /**
    * 告訴監督行程人核准了這條 thread 的一顆中斷，等到回條。
    *
-   * @throws {@link SupervisorGoneError} 控制通道已斷或在等的時候斷了；沒記到或那條 thread 先 `down` 丟 `Error`；`signal` 中止時以 `signal.reason` 拒絕。
+   * @throws {@link SupervisorGoneError} 控制通道已斷或在等的時候斷了；沒記到、那條 thread 先 `down` 或編出來超過一框丟 `Error`；`signal` 中止時以 `signal.reason` 拒絕。
    */
   approve(threadId: string, interruptId: string, signal?: AbortSignal): Promise<void> {
     if (this.#gone) return Promise.reject(new SupervisorGoneError());
@@ -197,7 +210,9 @@ export class SupervisorClient {
         resolve: () => settle(resolve),
         reject: (error) => settle(() => reject(error)),
       });
-      this.#send({ type: 'approve', request, threadId, interruptId });
+      if (!this.#send({ type: 'approve', request, threadId, interruptId })) {
+        settle(() => reject(new Error('這顆核准編出來超過一框')));
+      }
     });
   }
 
@@ -232,8 +247,17 @@ export class SupervisorClient {
     if (!this.#gone) this.#send({ type: 'release', threadId });
   }
 
-  #send(request: Parameters<typeof encodeFrontRequest>[0]): void {
-    this.#output.write(frame(encodeFrontRequest(request)));
+  /** 監督行程收到超過 `MAX_FRAME` 的框會殺掉前台，所以超過的不送、回 `false`。 */
+  #send(request: Parameters<typeof encodeFrontRequest>[0]): boolean {
+    const payload = encodeFrontRequest(request);
+    if (payload.length > MAX_FRAME) {
+      this.#warn(
+        `[supervisor] ${request.type} 編出來 ${String(payload.length)} 位元組，超過一框，不送`,
+      );
+      return false;
+    }
+    this.#output.write(frame(payload));
+    return true;
   }
 
   #receive(chunk: Buffer): void {
@@ -303,6 +327,7 @@ export class SupervisorClient {
             type: 'ensure',
             threadId: event.threadId,
             open: pending.sent,
+            sharedRoot: pending.sharedRoot,
           });
           return;
         }
@@ -332,10 +357,18 @@ export class SupervisorClient {
         this.#warn('[supervisor] 又收到一次 hello，略過');
         return;
       case 'stop-admission':
-        this.#onStopAdmission?.();
-        this.#send({ type: 'admission-stopped' });
+        void this.#stopAdmission();
         return;
     }
+  }
+
+  async #stopAdmission(): Promise<void> {
+    try {
+      await this.#onStopAdmission?.();
+    } catch (error: unknown) {
+      this.#warn(`[supervisor] 停准入失敗：${String(error)}`);
+    }
+    this.#send({ type: 'admission-stopped' });
   }
 
   #settle(threadId: string, outcome: EnsureOutcome): void {

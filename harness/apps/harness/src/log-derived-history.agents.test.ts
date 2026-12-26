@@ -15,7 +15,7 @@
  *   推導本身的檢驗是每個場景對整份日誌逐呼叫比的那一步（`expectAllSame`）。
  */
 
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   aiDone,
@@ -43,16 +43,50 @@ import type {
 } from './log-derived-history.fixture.js';
 import { approvalAt } from './fixtures.js';
 import { TOOL_OUTCOME_UNKNOWN_TEXT } from '@nexus/core';
-import type { SessionEvent } from '@nexus/core';
+import type { InboxSplice, SessionEvent } from '@nexus/core';
 import { uniformDecisions } from '@nexus/wire';
 import type { ConversationState } from '@nexus/wire';
 import { join } from 'node:path';
 
+const LATE_MAIN_CALLS = new Map(
+  (process.env['NEXUS_LDH_LATE_MAIN_CALLS'] ?? '')
+    .split(',')
+    .filter((entry) => entry !== '')
+    .map((entry): [number, number] => {
+      const [, nth, ms] = /^(\d+):(\d+)$/.exec(entry) ?? [];
+      if (nth === undefined || ms === undefined) {
+        throw new Error(
+          `NEXUS_LDH_LATE_MAIN_CALLS 的每一筆是「每支測試的第幾次主呼叫，從 0 起:晚幾毫秒才送出」，多筆用逗號隔開，例如 2:900,3:3500；收到 ${entry}`,
+        );
+      }
+      return [Number(nth), Number(ms)];
+    }),
+);
+let mainCallsSentInTest = 0;
+
+function sendMainCallsLate(): void {
+  const send = globalThis.fetch;
+  vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    if (typeof init?.body === 'string') {
+      const body = JSON.parse(init.body) as Partial<Body>;
+      if (body.messages !== undefined && isMainCall(body as Body)) {
+        await settle(LATE_MAIN_CALLS.get(mainCallsSentInTest++) ?? 0);
+      }
+    }
+    return send(input, init);
+  });
+}
+
 beforeAll(() => {
   vi.stubEnv('NVIDIA_API_KEY', 'nvapi-fake-for-log-derived-history');
+  if (LATE_MAIN_CALLS.size > 0) sendMainCallsLate();
+});
+beforeEach(() => {
+  mainCallsSentInTest = 0;
 });
 afterAll(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 const explain = (verdicts: readonly Verdict[]): string =>
@@ -125,10 +159,41 @@ async function expectAllSame(
 const expectRootSame = (name: string, run: DriverRun, calls: number) =>
   expectAllSame(name, run, { ROOT: calls });
 
+interface Arrivals {
+  mainCallReceived(owner: string, nth: number): Promise<void>;
+  arrived(owner: string, k: number): void;
+}
+
+function arrivals(): Arrivals {
+  const slots = new Map<string, { promise: Promise<void>; resolve: () => void }>();
+  const slot = (owner: string, k: number) => {
+    const key = `${owner}#${String(k)}`;
+    let found = slots.get(key);
+    if (found === undefined) {
+      let resolve = () => {};
+      const promise = new Promise<void>((done) => {
+        resolve = done;
+      });
+      found = { promise, resolve };
+      slots.set(key, found);
+    }
+    return found;
+  };
+  return {
+    mainCallReceived: (owner, nth) => slot(owner, nth).promise,
+    arrived: (owner, k) => slot(owner, k).resolve(),
+  };
+}
+
+const STRETCH_LAST_STEP_MS = Number(process.env['NEXUS_LDH_STRETCH_MS'] ?? '0');
+const ROOT_AFTER_DISPATCH = 1;
+const ROOT_WOKEN_BY_B = 2;
+
 /** 腳本：依請求的記號分流給 root 與各子代理，各自有自己的計數。標題、生摘要這類非主呼叫回固定字串，不佔號。 */
 const routed = (
   root: (k: number, body: Body) => Reply,
   children: Record<string, (k: number, body: Body) => Reply>,
+  seen?: Arrivals,
 ): Script => {
   const counters = new Map<string, number>();
   return (_index, body) => {
@@ -136,10 +201,19 @@ const routed = (
     const mark = markerOf(body);
     const k = counters.get(mark) ?? 0;
     counters.set(mark, k + 1);
+    seen?.arrived(mark, k);
     const fn = mark === 'ROOT' ? root : children[mark];
     return fn === undefined ? {} : fn(k, body);
   };
 };
+
+const rootAiDone = (n: number) => (state: ConversationState) =>
+  state.entries.filter(
+    (entry) => entry.kind === 'ai' && !entry.streaming && entry.attribution.kind === 'root',
+  ).length >= n;
+
+const queued = (state: ConversationState): number =>
+  state.inbox.length + state.inboxNextStep.length;
 
 const subagentCall = (id: string, description: string, tool = 'subagent'): Reply => ({
   tools: [{ id, name: tool, args: { description, subagent_type: 'general-purpose' } }],
@@ -197,6 +271,12 @@ const BACKGROUND_WAIT_MS = 20_000;
 /** 每個擁有者預期的主呼叫次數。driver 等它、斷言也比它，兩邊同一份。 */
 const SS4B_CALLS = { ROOT: 4, 'CHILD-S': 2 } as const;
 const SS6_CALLS = { ROOT: 5, 'CHILD-C': 3 } as const;
+const SA0_CALLS = { ROOT: 3, 'CHILD-A0': 2 } as const;
+const SS3_CALLS = { ROOT: 3, 'CHILD-U': 2 } as const;
+const SS5_CALLS = { ROOT: 4, 'CHILD-A': 2, 'CHILD-B': 2 } as const;
+const SS7_CALLS = { ROOT: 4, 'CHILD-I': 2 } as const;
+const SS7B_CALLS = { ROOT: 4, 'CHILD-I': 1 } as const;
+const SS8_CALLS = { ROOT: 3, 'CHILD-P': 6 } as const;
 
 describe('compareToLog：放行被中止、沒到假端點的那一對，其餘照拋（#2673）', () => {
   const at = (seq: number, type: string, data: object) =>
@@ -244,32 +324,48 @@ describe('compareToLog：放行被中止、沒到假端點的那一對，其餘�
 
 describe('背景與前景子代理', () => {
   it('SA0 背景子代理：根派工、子代理叫一次工具、完成後叫醒根再跑一輪', async () => {
+    const seen = arrivals();
     const run = await runServeDriver(
       async (ctx) => {
         await ctx.client.runStart('alpha', '派一個子代理');
         await ctx.fold(idleWithContent);
-        await settle(3000);
+        await waitForMainCalls(ctx.bodies, SA0_CALLS, markerOf, BACKGROUND_WAIT_MS);
       },
-      routed((k) => (k === 0 ? subagentCall('call_sub', 'CHILD-A0 算一下') : {}), {
-        'CHILD-A0': (k) =>
-          k === 0 ? { tools: [echo('call_ce', '子的回聲')] } : { content: '子任務完成：四十二。' },
-      }),
+      routed(
+        (k) => (k === 0 ? subagentCall('call_sub', 'CHILD-A0 算一下') : {}),
+        {
+          'CHILD-A0': (k) =>
+            k === 0
+              ? {
+                  delayUntil: seen.mainCallReceived('ROOT', ROOT_AFTER_DISPATCH),
+                  tools: [echo('call_ce', '子的回聲')],
+                }
+              : { delay: STRETCH_LAST_STEP_MS, content: '子任務完成：四十二。' },
+        },
+        seen,
+      ),
     );
-    await expectAllSame('SA0', run, { ROOT: 3, 'CHILD-A0': 2 });
+    await expectAllSame('SA0', run, SA0_CALLS);
   }, 90_000);
 
   it('SS2 前景 task（one-shot 模式）：子代理當場做完回報，子日誌有自己的輸入（#1207）', async () => {
     const run = await runServeDriver(
       async (ctx) => {
         await ctx.client.runStart('alpha', '派前景');
-        await ctx.fold(aiDone(2));
+        await ctx.fold(rootAiDone(2));
         await ctx.client.runStart('alpha', '再說一輪');
-        await ctx.fold(aiDone(3));
+        await ctx.fold(rootAiDone(3));
       },
-      routed((k) => (k === 0 ? subagentCall('call_t', 'CHILD-F 回聲後回報', 'task') : {}), {
-        'CHILD-F': (k) =>
-          k === 0 ? { tools: [echo('call_fe', '前景子')] } : { content: '前景子完成。' },
-      }),
+      routed(
+        (k) =>
+          k === 0
+            ? subagentCall('call_t', 'CHILD-F 回聲後回報', 'task')
+            : { delay: STRETCH_LAST_STEP_MS },
+        {
+          'CHILD-F': (k) =>
+            k === 0 ? { tools: [echo('call_fe', '前景子')] } : { content: '前景子完成。' },
+        },
+      ),
       FOREGROUND_PATCH,
     );
     await expectAllSame('SS2', run, { ROOT: 3, 'CHILD-F': 2 });
@@ -279,21 +375,34 @@ describe('背景與前景子代理', () => {
   }, 90_000);
 
   it('SS3 背景子代理中途用 send_message 向上傳訊，父的那一輪還在跑', async () => {
+    const seen = arrivals();
+    let bothQueued = () => {};
+    const parentHeld = new Promise<void>((resolve) => {
+      bothQueued = resolve;
+    });
     const run = await runServeDriver(
       async (ctx) => {
         await ctx.client.runStart('alpha', '派背景並等');
+        try {
+          await ctx.fold((state) => queued(state) >= 2);
+        } catch (cause) {
+          throw new Error('SS3：佇列沒排到 2 件（子代理回報＋結算通知）', { cause });
+        } finally {
+          bothQueued();
+        }
         await ctx.fold(idleWithContent);
-        await settle(3500);
+        await waitForMainCalls(ctx.bodies, SS3_CALLS, markerOf, BACKGROUND_WAIT_MS);
       },
       routed(
         (k) => {
           if (k === 0) return subagentCall('call_s', 'CHILD-U 邊做邊回報');
-          return k === 1 ? { delay: 1200, content: '我先等一下。' } : {};
+          return k === 1 ? { delayUntil: parentHeld, content: '我先等一下。' } : {};
         },
         {
           'CHILD-U': (k) =>
             k === 0
               ? {
+                  delayUntil: seen.mainCallReceived('ROOT', ROOT_AFTER_DISPATCH),
                   tools: [
                     {
                       id: 'call_up',
@@ -302,11 +411,12 @@ describe('背景與前景子代理', () => {
                     },
                   ],
                 }
-              : { content: '全部完成。' },
+              : { delay: STRETCH_LAST_STEP_MS, content: '全部完成。' },
         },
+        seen,
       ),
     );
-    await expectAllSame('SS3', run, { ROOT: 3, 'CHILD-U': 2 });
+    await expectAllSame('SS3', run, SS3_CALLS);
   }, 90_000);
 
   it('SS4b 父用 send_message 對還在跑的背景子代理插話', async () => {
@@ -344,11 +454,12 @@ describe('背景與前景子代理', () => {
   }, 90_000);
 
   it('SS5 兩個併發背景子代理，後派的先完成', async () => {
+    const seen = arrivals();
     const run = await runServeDriver(
       async (ctx) => {
         await ctx.client.runStart('alpha', '派兩個');
         await ctx.fold(idleWithContent);
-        await settle(4500);
+        await waitForMainCalls(ctx.bodies, SS5_CALLS, markerOf, BACKGROUND_WAIT_MS);
       },
       routed(
         (k) =>
@@ -370,12 +481,24 @@ describe('背景與前景子代理', () => {
             : {},
         {
           'CHILD-A': (k) =>
-            k === 0 ? { delay: 1500, tools: [echo('call_ae', 'A')] } : { content: 'A 完成。' },
-          'CHILD-B': (k) => (k === 0 ? { tools: [echo('call_be', 'B')] } : { content: 'B 完成。' }),
+            k === 0
+              ? {
+                  delayUntil: seen.mainCallReceived('ROOT', ROOT_WOKEN_BY_B),
+                  tools: [echo('call_ae', 'A')],
+                }
+              : { delay: STRETCH_LAST_STEP_MS, content: 'A 完成。' },
+          'CHILD-B': (k) =>
+            k === 0
+              ? {
+                  delayUntil: seen.mainCallReceived('ROOT', ROOT_AFTER_DISPATCH),
+                  tools: [echo('call_be', 'B')],
+                }
+              : { content: 'B 完成。' },
         },
+        seen,
       ),
     );
-    await expectAllSame('SS5', run, { ROOT: 4, 'CHILD-A': 2, 'CHILD-B': 2 });
+    await expectAllSame('SS5', run, SS5_CALLS);
   }, 90_000);
 
   it('SS6 已完成的背景子代理，父用 send_message 讓它續談第二輪', async () => {
@@ -432,9 +555,12 @@ describe('背景與前景子代理', () => {
           '子代理第一次請求到了假端點',
         ).toBe(true);
         await ctx.client.subagentInterrupt('alpha', id);
-        await settle(800);
+        expect(
+          await waitForMainCalls(ctx.bodies, { ROOT: 3 }, markerOf, BACKGROUND_WAIT_MS),
+          '缺事件：按停後根被結算通知叫醒的那一輪（ROOT 第 3 次主呼叫）沒到假端點',
+        ).toBe(true);
         await ctx.client.subagentSend('alpha', id, '改做別的：回一個字');
-        await settle(4000);
+        await waitForMainCalls(ctx.bodies, SS7_CALLS, markerOf, BACKGROUND_WAIT_MS);
       },
       routed(
         (k) =>
@@ -445,11 +571,13 @@ describe('背景與前景子代理', () => {
               : {},
         {
           'CHILD-I': (k) =>
-            k === 0 ? { delay: 4000, content: '本來要說的很多。' } : { content: '好，一個字。' },
+            k === 0
+              ? { delay: 4000, content: '本來要說的很多。' }
+              : { delay: STRETCH_LAST_STEP_MS, content: '好，一個字。' },
         },
       ),
     );
-    await expectAllSame('SS7', run, { ROOT: 4, 'CHILD-I': 2 });
+    await expectAllSame('SS7', run, SS7_CALLS);
     // 前提：子代理的第一次呼叫真的沒有回覆（被中止），不然這一格什麼都沒證明。
     const child = childLogsOf(run)[0]!;
     const firstStart = child.events.findIndex((e) => e.type === 'model/start');
@@ -473,11 +601,17 @@ describe('背景與前景子代理', () => {
           for (const body of ctx.bodies) if (bgIdIn(body) !== 'bg-unknown') id = bgIdIn(body);
         }
         expect(id, '背景子代理的編號').not.toBe('bg-unknown');
-        await settle(500);
+        await vi.waitFor(
+          () => expect(held, '缺事件：子代理第一次請求沒到假端點（沒被扣住）').toBe(true),
+          { timeout: 10_000, interval: 20 },
+        );
         await ctx.client.subagentInterrupt('alpha', id);
-        await settle(800);
+        expect(
+          await waitForMainCalls(ctx.bodies, { ROOT: 3 }, markerOf, BACKGROUND_WAIT_MS),
+          '缺事件：按停後根被結算通知叫醒的那一輪（ROOT 第 3 次主呼叫）沒到假端點',
+        ).toBe(true);
         await ctx.client.subagentSend('alpha', id, '改做別的：回一個字');
-        await settle(4000);
+        await waitForMainCalls(ctx.bodies, SS7B_CALLS, markerOf, BACKGROUND_WAIT_MS);
       },
       routed(
         (k) =>
@@ -486,7 +620,7 @@ describe('背景與前景子代理', () => {
             : k === 1
               ? { content: '派出去了。' }
               : {},
-        { 'CHILD-I': () => ({ content: '好，一個字。' }) },
+        { 'CHILD-I': () => ({ delay: STRETCH_LAST_STEP_MS, content: '好，一個字。' }) },
       ),
       '',
       {},
@@ -505,7 +639,7 @@ describe('背景與前景子代理', () => {
         run.mainBodies.filter((b) => markerOf(b) === 'CHILD-I'),
       ),
     ).rejects.toThrow('對不上');
-    await expectAllSame('SS7b', run, { ROOT: 4, 'CHILD-I': 1 }, { allowUnreachedAborted: true });
+    await expectAllSame('SS7b', run, SS7B_CALLS, { allowUnreachedAborted: true });
     // 被扣住的那一次：有起、有被中止的訖、其間沒有回覆。
     const starts = child.events.filter((e) => e.type === 'model/start');
     expect(starts.length, '子代理日誌的 model/start').toBe(2);
@@ -528,7 +662,7 @@ describe('背景與前景子代理', () => {
       async (ctx) => {
         await ctx.client.runStart('alpha', '派一個要做大事的');
         await ctx.fold(idleWithContent);
-        await settle(5000);
+        await waitForMainCalls(ctx.bodies, SS8_CALLS, markerOf, BACKGROUND_WAIT_MS);
       },
       routed((k) => (k === 0 ? subagentCall('call_s', 'CHILD-P 大結果與長參數') : {}), {
         // 先寫長參數、兩輪小結果讓它被截斷，再來大結果、再一輪讓它被剪（摘要與截斷同輪不並行，所以分開）。
@@ -547,7 +681,7 @@ describe('背景與前景子代理', () => {
           if (k === 1 || k === 2 || k === 4)
             return { tools: [echo(`call_s${String(k)}`, `小${String(k)}`)] };
           if (k === 3) return { tools: [echo('call_mid', '中'.repeat(10_000))] };
-          return { content: '都做完了。' };
+          return { delay: STRETCH_LAST_STEP_MS, content: '都做完了。' };
         },
       }),
       LOW_SUMMARIZATION,
@@ -569,7 +703,7 @@ describe('背景與前景子代理', () => {
         (b) => markerOf(b) === 'CHILD-P' && JSON.stringify(b.messages).includes(TRUNCATE_MARKER),
       ),
     ).toBe(true);
-    await expectAllSame('SS8', run, { ROOT: 3, 'CHILD-P': 6 });
+    await expectAllSame('SS8', run, SS8_CALLS);
   }, 90_000);
 });
 
@@ -654,9 +788,13 @@ describe('核准', () => {
           await ctx.fold((s) => s.pendings.length > 0);
         },
         async (ctx) => {
-          await settle(1500);
-          expect(ctx.state().pendings, '重啟後核准卡不在').toHaveLength(0);
           await ctx.client.runStart('alpha', '重啟後說一句');
+          await ctx
+            .fold((s) => queued(s) > 0)
+            .catch((cause: unknown) => {
+              throw new Error('缺事件：重啟後說的那一句沒有進送出佇列', { cause });
+            });
+          expect(ctx.state().pendings, '重啟後核准卡不在').toHaveLength(0);
           await ctx.fold(aiDone(1));
         },
       ],
@@ -689,7 +827,9 @@ describe('核准', () => {
         await ctx.client.runCancel('alpha');
         await settle(1000);
         await ctx.client.runStart('alpha', '算了，改問別的');
-        await ctx.fold(aiDone(1));
+        await ctx.fold(aiDone(2)).catch((cause: unknown) => {
+          throw new Error('缺事件：按停之後那一句的回覆（ROOT 第 2 次主呼叫）沒有完成', { cause });
+        });
       },
       mainOnly((k) => (k === 0 ? { tools: [echo('call_e1', '卡在核准')] } : {})),
       APPROVAL_PATCH,
@@ -700,17 +840,47 @@ describe('核准', () => {
 
 describe('中止與插話', () => {
   it('ST1 跑著時 steer 插話', async () => {
+    const steer = '插話：改成只回一個字';
+    let releaseFirstReply = () => {};
+    const steerSent = new Promise<void>((resolve) => {
+      releaseFirstReply = resolve;
+    });
     const run = await runServeDriver(
       async (ctx) => {
         await ctx.client.runStart('alpha', '先做第一步');
-        await settle(400);
-        await ctx.client.runStart('alpha', '插話：改成只回一個字', { mode: 'steer' });
+        try {
+          expect(
+            await waitForMainCalls(ctx.bodies, { ROOT: 1 }, markerOf, BACKGROUND_WAIT_MS),
+            '缺事件：第一次主呼叫沒到假端點',
+          ).toBe(true);
+          await ctx.client.runStart('alpha', steer, { mode: 'steer' });
+        } finally {
+          releaseFirstReply();
+        }
         await ctx.fold(aiDone(2));
       },
-      mainOnly((k) => (k === 0 ? { delay: 1000, tools: [echo('call_e1', '第一步')] } : {})),
+      mainOnly((k) =>
+        k === 0 ? { delayUntil: steerSent, tools: [echo('call_e1', '第一步')] } : {},
+      ),
+    );
+    const events = rootLogOf(run).events;
+    const splices = events.flatMap((e, at) =>
+      e.type === 'inbox/spliced' ? [{ at, splice: e.data as InboxSplice }] : [],
+    );
+    const inserted = splices.find(({ splice }) => splice.inserted.some((i) => i.text === steer));
+    expect(inserted?.splice.target, '插話排進進行中那一輪的下一步').toBe('next-step');
+    const claimed = splices.find(
+      ({ at, splice }) =>
+        at > inserted!.at &&
+        splice.target === 'next-step' &&
+        (splice.removedCount ?? 0) > 0 &&
+        splice.outcome === undefined,
+    );
+    expect(claimed, '插話被領走').toBeDefined();
+    expect(claimed!.at, '插話在第一輪收掉之前被領走').toBeLessThan(
+      events.findIndex((e) => e.type === 'turn/end'),
     );
     await expectRootSame('ST1', run, 2);
-    expect(rootLogOf(run).events.some((e) => e.type === 'inbox/spliced')).toBe(true);
   }, 90_000);
 
   it('ST2 模型呼叫進行中按停止，再說一句', async () => {
@@ -719,21 +889,39 @@ describe('中止與插話', () => {
         await ctx.client.runStart('alpha', '先做一步');
         await ctx.fold(aiDone(1));
         await ctx.client.runStart('alpha', '再來一個慢的');
-        await settle(600);
+        expect(
+          await waitForMainCalls(ctx.bodies, { ROOT: 3 }, markerOf, BACKGROUND_WAIT_MS),
+          '缺事件：第二句的請求（ROOT 第 3 次主呼叫）沒到假端點',
+        ).toBe(true);
         await ctx.client.runCancel('alpha');
         await settle(1500);
         await ctx.client.runStart('alpha', '算了，講個字');
-        await settle(2500);
+        expect(
+          await waitForMainCalls(ctx.bodies, { ROOT: 4 }, markerOf, BACKGROUND_WAIT_MS),
+          '缺事件：第三句的請求（ROOT 第 4 次主呼叫）沒到假端點',
+        ).toBe(true);
+        await ctx.fold(aiDone(3)).catch((cause: unknown) => {
+          throw new Error('缺事件：第三句的回覆沒有完成', { cause });
+        });
       },
       mainOnly((k) =>
         k === 0
           ? { tools: [echo('call_e1', '一步')] }
           : k === 2
-            ? { delay: 2000, content: '慢慢說的很長的話。' }
+            ? { delay: BACKGROUND_WAIT_MS + 10_000, content: '慢慢說的很長的話。' }
             : {},
       ),
     );
     await expectRootSame('ST2', run, 4);
+    const events = rootLogOf(run).events;
+    const stopped = events.filter((e) => e.type === 'model/start')[2]!.seq;
+    const ofStopped = events.filter(
+      (e) => (e.data as { modelCall?: number }).modelCall === stopped,
+    );
+    expect(
+      ofStopped.map((e) => [e.type, (e.data as { outcome?: string }).outcome]),
+      'ST2 前提：按停止落在第二句的呼叫進行中，那一次被中止、沒有回覆',
+    ).toEqual([['model/end', 'aborted']]);
   }, 90_000);
 
   /**

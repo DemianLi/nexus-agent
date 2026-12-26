@@ -60,7 +60,8 @@ describe('檔案工具的失敗在日誌上記成錯誤', () => {
     calls: readonly Call[],
     options: {
       readonly observationPolicy?: false;
-      readonly backend?: Parameters<typeof createNexusAgent>[0]['backend'];
+      /** `'none'` 是沒掛工作區：不傳 backend，墊底那一顆由組裝自己放。 */
+      readonly backend?: Parameters<typeof createNexusAgent>[0]['backend'] | 'none';
     } = {},
   ): Promise<{ results: unknown[]; messages: ToolMessage[] }> {
     const { agent, attachSession, dispose } = await createNexusAgent({
@@ -70,7 +71,9 @@ describe('檔案工具的失敗在日誌上記成錯誤', () => {
           { content: '收工。' },
         ],
       }),
-      backend: options.backend ?? new ContainedFilesystemBackend({ rootDir: root, mode }),
+      ...(options.backend !== 'none' && {
+        backend: options.backend ?? new ContainedFilesystemBackend({ rootDir: root, mode }),
+      }),
       checkpointer: new MemorySaver(),
       plugins: [],
       ...(options.observationPolicy === false && { observationPolicy: false }),
@@ -145,6 +148,71 @@ describe('檔案工具的失敗在日誌上記成錯誤', () => {
     expect(messages[0]?.status).toBe('error');
     expect(messages[1]?.status).not.toBe('error');
   }, 20000);
+
+  describe('虛擬 FS 讀不存在的檔（#1911）', () => {
+    const notFound = {
+      callId: expect.any(String),
+      isError: true,
+      error: { name: 'FsError', code: 'FS_NOT_FOUND' },
+    };
+
+    it('沒掛工作區 → FS_NOT_FOUND，模型拿到基座那句', async () => {
+      const { results, messages } = await run(
+        'workspace-write',
+        [{ name: 'read_file', args: { file_path: '/nope.txt' } }],
+        { backend: 'none' },
+      );
+      expect(results).toEqual([notFound]);
+      expect(messages[0]?.text).toBe("Error: File '/nope.txt' not found");
+    }, 20000);
+
+    it('掛了工作區讀 `/conversation_history/` 底下不存在的檔 → 同上', async () => {
+      const { results, messages } = await run('workspace-write', [
+        { name: 'read_file', args: { file_path: '/conversation_history/nope.md' } },
+      ]);
+      expect(results).toEqual([notFound]);
+      expect(messages[0]?.text).toBe("Error: File '/nope.md' not found");
+    }, 20000);
+
+    it('反例：檔在、內容壞掉，檔名含 `not found` → 是失敗但不帶碼', async () => {
+      const at = '2026-10-23T00:00:00.000Z';
+      const backend = new TextOnlyStateBackend({
+        state: {
+          files: {
+            '/a not found.txt': {
+              content: new Uint8Array([0x61]),
+              mimeType: 'text/plain',
+              created_at: at,
+              modified_at: at,
+            },
+          },
+        },
+      } as never);
+      const { results, messages } = await run(
+        'workspace-write',
+        [{ name: 'read_file', args: { file_path: '/a not found.txt' } }],
+        { backend },
+      );
+      expect(results).toEqual([{ callId: expect.any(String), isError: true }]);
+      expect(messages[0]?.text).toBe(
+        "Error: File '/a not found.txt' has binary content but text MIME type",
+      );
+    }, 20000);
+
+    it('反例：沒掛工作區讀存在的檔照舊成功', async () => {
+      const { results } = await run(
+        'workspace-write',
+        [
+          { name: 'write_file', args: { file_path: '/a.txt', content: '一' } },
+          { name: 'read_file', args: { file_path: '/a.txt' } },
+        ],
+        { backend: 'none' },
+      );
+      expect(results).toHaveLength(2);
+      for (const result of results) expect(result).toMatchObject({ isError: false });
+      expect(results[1]).not.toHaveProperty('error');
+    }, 20000);
+  });
 
   it('沒有原因碼可記的基座失敗（路徑跑出根）仍是錯誤，**不帶碼**', async () => {
     const { results, messages } = await run('workspace-write', [

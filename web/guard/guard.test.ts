@@ -46,6 +46,7 @@ import {
   expectTexts,
   open,
   openOverlay,
+  overlayReady,
   report,
   round,
   scrimDimming,
@@ -726,7 +727,7 @@ const OVERLAY_NAMES = [
 
 /**
  * axe 掃每個子頁：上面那一組只掃總覽，浮層開著、選單展開的樣子都在子頁上。
- * 每頁亮暗各掃一次；違規照「規則 元素」合起來比，不分是哪一頁的。問整份文件結構的規則不跑（`AXE_PAGE_RULES`）。
+ * 每頁亮暗各掃一次，掃之前先等那一頁的 ready 選擇器（{@link overlayReady}）；違規照「規則 元素」合起來比，不分是哪一頁的。問整份文件結構的規則不跑（`AXE_PAGE_RULES`）。
  */
 describe.each<Theme>(['light', 'dark'])('axe 掃每個子頁（#2765）：%s', (theme) => {
   /** 一次開幾頁。 */
@@ -741,7 +742,7 @@ describe.each<Theme>(['light', 'dark'])('axe 掃每個子頁（#2765）：%s', (
       const batch = OVERLAY_NAMES.slice(i, i + BATCH);
       const results = await Promise.all(
         batch.map(async (name) => {
-          const page = await openOverlay(name, theme, { marks: {} });
+          const page = await openOverlay(name, theme, { marks: {}, ready: overlayReady(name) });
           try {
             return await collectAxe(page, AXE_PAGE_RULES);
           } finally {
@@ -887,7 +888,7 @@ describe('Windows 高對比：每個測試頁（#2796）', () => {
     "[data-slot='tooltip-content']",
     "[data-slot='card']",
     "[data-slot='composer']",
-    "[data-slot='sidebar-menu-button'][data-active]:disabled",
+    "[data-slot='sidebar-menu-button'][aria-current]",
     ':focus-visible',
     ':has(:focus-visible)',
   ].join(',');
@@ -1016,7 +1017,7 @@ describe.each<Theme>(['light', 'dark'])('Windows 高對比（#2796）：%s', (th
       "[data-slot='dropdown-menu-trigger'][data-popup-open]": '2px',
       "[data-slot='composer']": '1px',
     },
-    'thread-statuses': { "[data-slot='sidebar-menu-button'][data-active]:disabled": '2px' },
+    'thread-statuses': { "[data-slot='sidebar-menu-button'][aria-current]": '2px' },
   };
 
   const outlines = (page: Page, selectors: string[]) =>
@@ -1041,16 +1042,14 @@ describe.each<Theme>(['light', 'dark'])('Windows 高對比（#2796）：%s', (th
   });
 
   test('目前這條會話不畫成停用：不變淡，字色跟其他會話列一樣', async () => {
-    const current = "[data-slot='sidebar-menu-button'][data-active]:disabled";
+    const current = "[data-slot='sidebar-menu-button'][aria-current]";
     const page = await openOverlay('thread-statuses', theme, {
       forcedColors: true,
       marks: { [current]: {} },
     });
     const look = await page.evaluate((selector) => {
       const el = document.querySelector(selector);
-      const other = document.querySelector(
-        "[data-slot='sidebar-menu-button']:not([data-active]):not(:disabled)",
-      );
+      const other = document.querySelector("[data-slot='sidebar-menu-button']:not([data-active])");
       if (el === null || other === null) return null;
       const colors = [el, ...el.querySelectorAll('*')].map((node) => getComputedStyle(node).color);
       return {
@@ -1089,8 +1088,12 @@ describe('瀏覽器量每個子頁的捲動區塊（#3547）', () => {
         /paint|layout|strict|content/.test(style.contain);
       const all = [...document.querySelectorAll('*')];
       const scrollers = all.filter((el) => scrolls(getComputedStyle(el)));
+      // 唯一不畫捲軸的捲動區：把手裡接滾輪的那一盒，裁到把手大小、使用者看不到它（docs/web-ui.md〈捲動〉）。
+      const wheelRoller = (el: Element) =>
+        el.matches('[data-slot="scroll-thumb-grip"] > [data-slot="scroll-thumb-grip-roller"]') &&
+        getComputedStyle(el).scrollbarWidth === 'none';
       const thick = scrollers
-        .filter((el) => getComputedStyle(el).scrollbarWidth !== 'thin')
+        .filter((el) => getComputedStyle(el).scrollbarWidth !== 'thin' && !wheelRoller(el))
         .map((el) => `${describeEl(el)}：${getComputedStyle(el).scrollbarWidth}`);
       const escaping = all
         .filter(
@@ -1132,4 +1135,52 @@ describe('瀏覽器量每個子頁的捲動區塊（#3547）', () => {
     expect([...thick]).toEqual([]);
     expect([...escaping]).toEqual([]);
   }, 240_000);
+});
+
+describe('跳過連結（§8）', () => {
+  test('第一個 Tab 停點；按 Tab 浮在左上角、看得見，Enter 焦點落到目標，再按 Tab 目標的 tabindex 拿掉', async () => {
+    const page = await openOverlay('skip-link', 'light', { marks: {} });
+    try {
+      const hidden = await page.$eval('a[href="#guard-skip-target"]', (el) => {
+        const rect = el.getBoundingClientRect();
+        return { width: rect.width, height: rect.height };
+      });
+      expect(hidden.width).toBeLessThanOrEqual(1);
+      await page.keyboard.press('Tab');
+      const shown = await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement;
+        const rect = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        return {
+          text: el.textContent,
+          position: style.position,
+          outline: style.outlineStyle,
+          top: rect.top,
+          left: rect.left,
+          width: rect.width,
+          height: rect.height,
+        };
+      });
+      report['skip-link'] = shown;
+      expect(shown.text).toBe('跳到對話');
+      expect(shown.position).toBe('fixed');
+      expect(shown.outline).toBe('solid');
+      expect(shown.top).toBeLessThan(16);
+      expect(shown.left).toBeLessThan(16);
+      expect(shown.width).toBeGreaterThan(24);
+      expect(shown.height).toBeGreaterThanOrEqual(24);
+      await page.keyboard.press('Enter');
+      expect(
+        await page.evaluate(() => document.activeElement?.hasAttribute('data-guard-skip-target')),
+      ).toBe(true);
+      expect(new URL(page.url()).hash).toBe('');
+      await page.keyboard.press('Tab');
+      expect(await page.evaluate(() => document.activeElement?.textContent)).toBe('對話區裡的鈕');
+      expect(
+        await page.$eval('[data-guard-skip-target]', (el) => el.hasAttribute('tabindex')),
+      ).toBe(false);
+    } finally {
+      await page.close();
+    }
+  });
 });

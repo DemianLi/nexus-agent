@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  CODE_BOX_PROPS,
   HIGHLIGHT_BUDGET_MS,
   HIGHLIGHT_LINE_MAX_CHARS,
   highlightLines,
@@ -97,6 +98,17 @@ describe('highlightLines 的長行上限與時間預算（#992）', () => {
       const now = clockSpending(HIGHLIGHT_BUDGET_MS + 1);
       expect(highlightLines(code, 'ts', { now })).toHaveLength(1240);
     });
+  });
+});
+
+describe('程式碼區塊的 pre 是有名稱的 group', () => {
+  it('shiki HTML 那一臂的 pre 帶 role 與 aria-label，跟串流那一臂同一組', () => {
+    const html = highlightToHtml('const a = 1;', 'ts') ?? '';
+    const pre = new DOMParser().parseFromString(html, 'text/html').querySelector('pre');
+    expect([pre?.getAttribute('role'), pre?.getAttribute('aria-label')]).toEqual([
+      CODE_BOX_PROPS.role,
+      CODE_BOX_PROPS['aria-label'],
+    ]);
   });
 });
 

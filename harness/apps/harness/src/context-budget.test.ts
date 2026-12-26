@@ -20,11 +20,19 @@ function report(label: string, bytes: number, ratio: number, blocks: readonly Bl
   ].join('\n');
 }
 
+/** 工具結果暫存隨會話日誌給；有沒有它，`grep` 的說明是兩份（#1916），兩份都要在上限內。 */
+const CASES = FIXED_PROFILES.flatMap(([profile, invocation]) => [
+  [`${profile}、沒有工具結果暫存`, invocation, false] as const,
+  [`${profile}、有工具結果暫存`, invocation, true] as const,
+]);
+
 describe('固定佔用的上限（#3515）', () => {
-  it.each(FIXED_PROFILES)(
+  it.each(CASES)(
     '%s：系統提示詞與內建工具 schema 各自不超過上限',
-    async (label, invocation) => {
-      const fixed = await measureFixed(invocation);
+    async (label, invocation, toolResultStash) => {
+      const fixed = await measureFixed(invocation, { toolResultStash });
+      const schema = JSON.stringify(fixed.wires);
+      expect(schema.includes('`/large_tool_results/`')).toBe(!toolResultStash);
       const systemBytes = bytesOf(fixed.systemText);
       const system = report(
         `${label}系統提示詞`,

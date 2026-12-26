@@ -89,6 +89,8 @@ export interface SessionRegistryOptions {
    * 會話的事。**`seed` 不收**：它是某一份會話的事，混進這裡會被原樣轉給每一份 subagent 日誌。
    */
   readonly logOptions?: Omit<SessionLogOptions, 'seed'>;
+  /** 要人處理的事往伺服器日誌哪裡講（例如落盤逾期）。省略即 `console.warn`。 */
+  readonly warn?: (message: string) => void;
   /**
    * root 那一份的 seed：上一個行程留下的事件。
    * 見
@@ -115,6 +117,7 @@ export class SessionRegistry {
   readonly #entries = new Map<string, SessionEntry>();
   readonly #observers = new Set<SessionObserver>();
   readonly #flushers = new Set<SessionFlusher>();
+  readonly #warn: ((message: string) => void) | undefined;
 
   /**
    * @param rootSessionId - root 會話的 id。subagent 的 id 由它加上 `runId` 推出來。
@@ -123,7 +126,14 @@ export class SessionRegistry {
     this.#rootSessionId = rootSessionId;
     this.#logOptions = options.logOptions ?? {};
     this.#rootSeed = options.rootSeed;
+    this.#warn = options.warn;
     this.#create({ kind: 'root' });
+  }
+
+  /** 講一行伺服器日誌，見 {@link SessionRegistryOptions.warn}。 */
+  warn(message: string): void {
+    if (this.#warn === undefined) console.warn(message);
+    else this.#warn(message);
   }
 
   /** root 的那一份。進入點記 `turn/*` 與 `command/*` 用的就是它。 */
@@ -138,6 +148,9 @@ export class SessionRegistry {
    * 開新的那一次，訂閱者**同步**收到通知，而且是在這個方法回傳之前——呼叫的人拿到日誌
    * 的下一件事通常就是往裡面寫，那一筆必須已經在每一位訂閱者的射程內。
    *
+   * 任一位訂閱者拋錯，這次開的那一筆撤掉、原錯往外拋，排在它後面的不通知；下一次開同一個身分重新建立、重新通知每一位。
+   * 排在它前面的手上還留著撤掉的那份日誌，註冊表不會再交出它。
+   *
    * @param resume - 從落盤接回來（背景子代理冷復活，#1271）：日誌以上一個行程的事件為 seed，並把續寫把手帶給訂閱者。只在**開新的那一次**
    *   有意義——這個身分已經有日誌了還硬要接回來，是呼叫端的 bug（同一份落盤會有兩個寫者），所以拋，不靜靜忽略。
    */
@@ -151,7 +164,12 @@ export class SessionRegistry {
       return existing.log;
     }
     const entry = this.#create(address, resume);
-    for (const observer of [...this.#observers]) observer(entry);
+    try {
+      for (const observer of [...this.#observers]) observer(entry);
+    } catch (error) {
+      this.#entries.delete(key);
+      throw error;
+    }
     return entry.log;
   }
 

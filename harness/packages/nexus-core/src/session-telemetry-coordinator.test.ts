@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { fakeSink, resumedLog } from './fixtures.js';
 import type { PluginOrigin } from './plugin.js';
 import { buildForkSeed, SessionLog } from './session-log.js';
+import { SESSION_LOG_FORMAT_VERSION } from './session-store.js';
 import type { SessionEvent } from './session-log.js';
 import { SessionTelemetryCoordinator } from './session-telemetry-coordinator.js';
 import { isFeedbackEvent, isMirroredEvent } from './session-telemetry.js';
@@ -64,7 +65,7 @@ describe('哪幾顆准 feedback-only 補送', () => {
 });
 
 describe('ledger 投影', () => {
-  it('每筆事件鏡像成一筆 ledger 記錄，識別只有那三個', () => {
+  it('每筆事件鏡像成一筆 ledger 記錄，沒給 header 事實的只多格式版本', () => {
     const { log, sink } = rigOf();
 
     log.append('turn/start', { kind: 'message', text: '你好' });
@@ -75,10 +76,45 @@ describe('ledger 投影', () => {
     expect(record.severity).toBe('info');
     expect(record.attributes).toEqual({
       'session.id': 'thread-a',
+      'session.format_version': SESSION_LOG_FORMAT_VERSION,
       'event.type': 'turn/start',
       'event.seq': 0,
     });
     expect(record.body).toEqual({ kind: 'message', text: '你好' });
+  });
+
+  it('header 事實有給的才帶：cwd 與 parent_id 照給的值，shutdown 那筆不帶', async () => {
+    const sink = fakeSink();
+    const { log, coordinator } = rigOf({
+      sink,
+      header: { cwd: '/srv/app', parentSession: 'thread-parent' },
+    });
+    log.append('turn/end', {});
+    await coordinator.dispose();
+
+    expect(sink.records[0]!.attributes).toMatchObject({
+      'session.cwd': '/srv/app',
+      'session.parent_id': 'thread-parent',
+    });
+    expect(sink.records[1]!.attributes).toEqual({
+      'telemetry.op': 'shutdown',
+      'session.id': 'thread-a',
+    });
+  });
+
+  it('脫敏規則拿得掉 session.cwd', () => {
+    const { log, sink } = rigOf({
+      header: { cwd: '/srv/app' },
+      rules: () => [
+        rule('no-cwd', (record) => {
+          const { 'session.cwd': _cwd, ...attributes } = record.attributes;
+          return { ...record, attributes };
+        }),
+      ],
+    });
+    log.append('turn/end', {});
+
+    expect(sink.records[0]!.attributes).not.toHaveProperty(['session.cwd']);
   });
 
   it('沒有來源的欄位就是不在：cwd / parent_id 不出現，不是分叉來的也不帶 seed_length', () => {

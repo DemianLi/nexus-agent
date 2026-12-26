@@ -25,6 +25,7 @@ import type { RunningServe } from './serve-run.js';
 import { assemblyDropsOf, startupWarning } from './startup-audit.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 import { convertLegacyTwoFilesToGenerations } from './session-files.fixture.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 const temps = useTempDirs();
 
@@ -285,58 +286,73 @@ describe('serve：老日誌 thread 在 log 下，客戶端實際收到什麼', (
     return state;
   }
 
-  it('推得回來的 thread（沒動它）：log 下接得上、這一輪完成', async () => {
-    const root = join(scratch, 'serve-logs');
-    const first = await start(root, []);
-    expect((await say(first, 'alpha', '第一句')).status).not.toBe('failed');
-    await first.close();
-    running = undefined;
+  it(
+    '推得回來的 thread（沒動它）：log 下接得上、這一輪完成',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const root = join(scratch, 'serve-logs');
+      const first = await start(root, []);
+      expect((await say(first, 'alpha', '第一句')).status).not.toBe('failed');
+      await first.close();
+      running = undefined;
 
-    const lines: string[] = [];
-    const second = await start(root, lines);
-    const resumed = await say(second, 'alpha', '還在嗎');
-    expect(resumed.status).toBe('idle');
-    expect(resumed.entries.some((entry) => entry.kind === 'ai' && !entry.streaming)).toBe(true);
-    expect(lines.join('\n')).toContain('[會話日誌] thread "alpha" 接回來了：對話照日誌推回模型');
-  });
+      const lines: string[] = [];
+      const second = await start(root, lines);
+      const resumed = await say(second, 'alpha', '還在嗎');
+      expect(resumed.status).toBe('idle');
+      expect(resumed.entries.some((entry) => entry.kind === 'ai' && !entry.streaming)).toBe(true);
+      expect(lines.join('\n')).toContain('[會話日誌] thread "alpha" 接回來了：對話照日誌推回模型');
+    },
+  );
 
-  it('推不回來的 thread：客戶端收到失敗與完整的出路訊息；預告寫進伺服器日誌', async () => {
-    const root = join(scratch, 'serve-logs');
-    const first = await start(root, []);
-    await say(first, 'alpha', '第一句');
-    await first.close();
-    running = undefined;
-    await ageServeThread(root, 'alpha');
+  it(
+    '推不回來的 thread：客戶端收到失敗與完整的出路訊息；預告寫進伺服器日誌',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const root = join(scratch, 'serve-logs');
+      const first = await start(root, []);
+      await say(first, 'alpha', '第一句');
+      await first.close();
+      running = undefined;
+      await ageServeThread(root, 'alpha');
 
-    const lines: string[] = [];
-    const second = await start(root, lines);
-    const state = await say(second, 'alpha', '還在嗎');
+      const lines: string[] = [];
+      const second = await start(root, lines);
+      const state = await say(second, 'alpha', '還在嗎');
 
-    expect(state.status).toBe('failed');
-    expect(state.error).toContain('這條對話的日誌推不回模型歷史（reply-missing，第 ');
-    expect(state.error).not.toContain('source: state');
-    expect(state.error).toContain('另開一條對話');
-    expect(state.errorCode).toBe('UNKNOWN');
-    const server = lines.join('\n');
-    expect(server).toContain(
-      '[會話日誌] thread "alpha" 接回來了：這條對話推不回模型歷史，第一輪會失敗：',
-    );
-    expect(server).toMatch(/thread "alpha" run ".+" 失敗（日誌第 \d+ 筆）：UNKNOWN/u);
-  });
+      expect(state.status).toBe('failed');
+      expect(state.error).toContain('這條對話的日誌推不回模型歷史（reply-missing，第 ');
+      expect(state.error).not.toContain('source: state');
+      expect(state.error).toContain('另開一條對話');
+      expect(state.errorCode).toBe('UNKNOWN');
+      const server = lines.join('\n');
+      expect(server).toContain(
+        '[會話日誌] thread "alpha" 接回來了：這條對話推不回模型歷史，第一輪會失敗：',
+      );
+      expect(server).toMatch(/thread "alpha" run ".+" 失敗（日誌第 \d+ 筆）：UNKNOWN/u);
+    },
+  );
 
-  it('同一條推不回來的 thread，patch 寫 history-source 為 state 也沒用：警告那一列已移除，這一輪照樣失敗', async () => {
-    const root = join(scratch, 'serve-logs');
-    const first = await start(root, []);
-    await say(first, 'alpha', '第一句');
-    await first.close();
-    running = undefined;
-    await ageServeThread(root, 'alpha');
+  it(
+    '同一條推不回來的 thread，patch 寫 history-source 為 state 也沒用：警告那一列已移除，這一輪照樣失敗',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const root = join(scratch, 'serve-logs');
+      const first = await start(root, []);
+      await say(first, 'alpha', '第一句');
+      await first.close();
+      running = undefined;
+      await ageServeThread(root, 'alpha');
 
-    const lines: string[] = [];
-    const patch = join(scratch, 'state.patch.yml');
-    await writeFile(patch, JSON.stringify([{ id: 'history-source', config: { source: 'state' } }]));
-    const second = await start(root, lines, ['--patch', patch]);
-    expect((await say(second, 'alpha', '還在嗎')).status).toBe('failed');
-    expect(lines.join('\n')).not.toContain('對話從空的開始');
-  });
+      const lines: string[] = [];
+      const patch = join(scratch, 'state.patch.yml');
+      await writeFile(
+        patch,
+        JSON.stringify([{ id: 'history-source', config: { source: 'state' } }]),
+      );
+      const second = await start(root, lines, ['--patch', patch]);
+      expect((await say(second, 'alpha', '還在嗎')).status).toBe('failed');
+      expect(lines.join('\n')).not.toContain('對話從空的開始');
+    },
+  );
 });

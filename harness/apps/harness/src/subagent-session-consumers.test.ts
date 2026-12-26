@@ -137,6 +137,11 @@ describe('subagent 的日誌與兩個消費者', () => {
 
     // 兩個都同時看得到 root 那份——不是把 root 換成 subagent，是兩份都有。
     expect(seen.participants).toContain(`${ROOT_ID}/turn/failed`);
+    // 手搭組裝沒交 `sessionOrigin`：兩份都不帶啟動目錄與上層會話。
+    for (const { attributes } of seen.telemetry) {
+      expect(attributes).not.toHaveProperty(['session.cwd']);
+      expect(attributes).not.toHaveProperty(['session.parent_id']);
+    }
   });
 });
 

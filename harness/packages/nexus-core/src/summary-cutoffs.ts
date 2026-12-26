@@ -28,7 +28,7 @@
  *
  * ## 清理
  *
- * 表掛在組裝上（{@link summaryCutoffsOf}），組裝丟掉表就跟著丟。
+ * 表掛在組裝上（{@link summaryCutoffsOf}），組裝丟掉表就跟著丟。摘要失敗的退避（{@link SummaryBackoff}）掛在表上，用同一把鍵。
  *
  * @module
  */
@@ -37,6 +37,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { BaseMessage } from '@langchain/core/messages';
 import type { AgentMiddleware } from './base-types.js';
 import { callThreadId, sessionAddressKey, toolCallSessionAddress } from './session-address.js';
+import { SummaryBackoff } from './summary-backoff.js';
 
 /** 一次摘要的結果：切點（state 訊息串的座標）、換上去的摘要訊息、歷史檔路徑（寫失敗是 `null`，#66）。 */
 export interface SummaryCutoff {
@@ -55,6 +56,8 @@ interface Entry {
 /** 摘要的切點表，見檔頭。 */
 export class SummaryCutoffTable {
   readonly #entries = new Map<string, Entry>();
+  /** 摘要連續失敗的退避，跟切點同一把鍵、同一個生命週期。 */
+  readonly backoff = new SummaryBackoff();
 
   /**
    * 這次呼叫的上一次切點。
@@ -187,6 +190,11 @@ export function latestSummaryCutoff(): SummaryCutoff | undefined {
 export function noteSummaryCutoff(cutoff: SummaryCutoff): void {
   const cell = cutoffCells.getStore();
   if (cell !== undefined) cell.latest = cutoff;
+}
+
+/** 這一步到目前為止有沒有摘要生效（{@link noteSummaryCutoff} 記過）。 */
+export function summaryCommitted(): boolean {
+  return cutoffCells.getStore()?.latest !== undefined;
 }
 
 /**

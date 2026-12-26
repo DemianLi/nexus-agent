@@ -38,7 +38,7 @@ fn rule(path: &[u8], access: BitFlags<AccessFs>, abi: ABI) -> Result<PathBeneath
     Ok(PathBeneath::new(fd, access))
 }
 
-pub const WANTED_ABI: i32 = 6;
+pub use crate::LANDLOCK_WANTED_ABI as WANTED_ABI;
 
 /// 核心支援的 Landlock ABI 版本；不支援（`ENOSYS`、`EOPNOTSUPP`）就是 0。
 pub fn kernel_abi() -> i32 {
@@ -110,6 +110,67 @@ pub fn restrict_self(abi: i32, readable: &[Vec<u8>], writable: &[Vec<u8>]) -> Re
         .and_then(|r| r.restrict_self())
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+/// 只管寫的權限：讀、執行不管；`IoctlDev` 也不管（不是寫檔）。
+fn write_access(abi: ABI) -> BitFlags<AccessFs> {
+    AccessFs::from_write(abi) & !AccessFs::IoctlDev
+}
+
+/// 對話行程那一份：只管寫、不管網路與訊號（對話行程要連模型端點）。`writable` 給全部寫的權限，`socket_only` 只給建 socket。
+/// 回的是建好、加好規則的 ruleset fd，由 [`enforce`] 在 fork 之後的子行程裡套用：建規則要配置記憶體，只能在 fork 之前做。
+///
+/// 有任何一個授權路徑打不開就整個失敗：不默默縮小授權。`abi` 必須 ≥ 1。
+pub fn write_ruleset(
+    abi: i32,
+    writable: &[Vec<u8>],
+    socket_only: &[Vec<u8>],
+) -> Result<std::os::fd::OwnedFd, String> {
+    let abi = abi_of(abi);
+    let handled = write_access(abi);
+    let mut rules = Vec::new();
+    for path in writable
+        .iter()
+        .map(Vec::as_slice)
+        .chain(std::iter::once(b"/dev/null".as_slice()))
+    {
+        rules.push(rule(path, handled, abi)?);
+    }
+    for path in socket_only {
+        rules.push(rule(path, AccessFs::MakeSock.into(), abi)?);
+    }
+    let created = Ruleset::default()
+        .set_compatibility(CompatLevel::HardRequirement)
+        .handle_access(handled)
+        .and_then(|r| r.create())
+        .and_then(|r| r.add_rules(rules.into_iter().map(Ok::<_, landlock::RulesetError>)))
+        .map_err(|e| e.to_string())?;
+    Option::<std::os::fd::OwnedFd>::from(created).ok_or_else(|| "核心沒有建出 ruleset".to_string())
+}
+
+/// 在 fork 之後、exec 之前的子行程裡套用 [`write_ruleset`] 建好的規則：只做系統呼叫，不配置記憶體。失敗回 errno。
+pub fn enforce(ruleset: std::os::fd::RawFd) -> Result<(), i32> {
+    // SAFETY：兩個系統呼叫都只讀整數參數。
+    unsafe {
+        if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0
+            || libc::syscall(libc::SYS_landlock_restrict_self, ruleset, 0u32) != 0
+        {
+            return Err(*libc::__errno_location());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(feature = "test-hooks")]
+pub fn test_abi_cap() -> Option<i32> {
+    std::env::var("NEXUS_SPAWNER_TEST_ABI_CAP")
+        .ok()
+        .and_then(|v| v.parse().ok())
+}
+
+#[cfg(not(feature = "test-hooks"))]
+pub fn test_abi_cap() -> Option<i32> {
+    None
 }
 
 #[cfg(test)]

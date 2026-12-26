@@ -81,6 +81,12 @@ jobs:
             exit 1
           fi
 
+      # 說明檔缺了或格式不對就停在打包之前。規則見 docs/release.md〈發版說明〉；上一個 tag 從 tags 算，所以上面的 checkout 要 fetch-depth: 0。
+      - name: 檢查發版說明
+        env:
+          VERSION: ${{ inputs.version }}
+        run: python3 .github/scripts/check_release_notes.py "$VERSION"
+
       # 以下三步（pnpm、Node、相依）與 ci.yml 的 packed-install 同一套（#1502 刀 2＋3）：Node 鎖在 engines 的下限，產物不帶 node。
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
@@ -128,24 +134,16 @@ jobs:
       # 不自己 git tag：runner 沒有 committer 身分，git tag -a 會 exit 128。
       # gh release create 會依 --target 自行建立 tag，少一段 git 操作也少一個失敗點。
       # 產物（tar.gz、SBOM 的 .cdx.json、漏洞掃描結果的 -audit.json，各配一份 .sha256，#1545）附在 Release 上；沒有 npm publish（理由 2：完全內網，沒有 registry 可用）。
-      # 上一個 tag 有升級指南目錄（docs/release.md〈升級指南〉，#1537）就在 notes 開頭連過去：`--notes` 與 `--generate-notes`
-      # 並用時，生成的內容接在後面。上一個 tag 取這次 commit 往回最近的 `v*`，新 tag 這時還沒建，所以就是讀者正在跑的那一版。
+      # Release 的說明就是上面檢查過的那份檔。
       - name: 建立 tag 與 GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
-          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          prev=$(git describe --tags --abbrev=0 --match 'v*' HEAD 2>/dev/null || true)
-          notes=()
-          if [ -n "$prev" ] && [ -d "docs/upgrade-guide/$prev" ]; then
-            notes=(--notes "從 $prev 升上來之前，先讀[升級指南](https://github.com/$REPO/tree/$VERSION/docs/upgrade-guide/$prev)，並照[〈升級與回滾〉](https://github.com/$REPO/blob/$VERSION/docs/operations.md#升級與回滾)先備份 home。")
-          fi
           gh release create "$VERSION" \
             .release-out/*.tar.gz .release-out/*.cdx.json .release-out/*-audit.json .release-out/*.sha256 \
             --target "${{ github.sha }}" \
             --title "$VERSION" \
-            ${notes[@]+"${notes[@]}"} \
-            --generate-notes \
+            --notes-file "docs/release-notes/$VERSION.md" \
             ${{ inputs.prerelease && '--prerelease' || '' }}

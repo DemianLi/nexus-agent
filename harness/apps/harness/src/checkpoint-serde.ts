@@ -278,7 +278,8 @@ export class DepthCheckedSerializer implements SerializerProtocol {
   }
 
   /**
-   * `jsonplus.js:70-81` 的 `_reviver`（1.1.5），只改一處：LangChain 物件交給 `load` 時傳 `maxDepth`。
+   * `jsonplus.js:70-81` 的 `_reviver`（1.1.5），只改兩處：LangChain 物件交給 `load` 時傳 `maxDepth`；普通物件的每個鍵用
+   * `Object.defineProperty` 寫成自有屬性，自有的 `__proto__` 鍵才不會變成原型。
    *
    * 由內往外還原（基座的註解：replacer 先呼叫了 `toJSON`，所以要從最裡面往上解）。`{lc: 2}` 的紀錄（`undefined`、
    * `DeltaSnapshot`、`Set`、`Map` 這一類，`_default` 寫的那幾種）**還沒往下解之前**整顆原樣交給基座：那一顆是純 JSON，
@@ -293,7 +294,14 @@ export class DepthCheckedSerializer implements SerializerProtocol {
     const record = value as Record<string, unknown>;
     if (record.lc === 2) return this.#inner.loadsTyped('json', JSON.stringify(record));
     const revived: Record<string, unknown> = {};
-    for (const [key, item] of Object.entries(record)) revived[key] = await this.#revive(item);
+    for (const [key, item] of Object.entries(record)) {
+      Object.defineProperty(revived, key, {
+        value: await this.#revive(item),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
     if (isLangChainSerializedObject(revived)) {
       return load(JSON.stringify(revived), { maxDepth: this.#maxDepth });
     }

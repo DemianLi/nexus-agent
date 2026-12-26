@@ -70,9 +70,10 @@ const DISPATCH_TURNS: readonly ScriptedTurn[] = [
   },
   { content: '子代理做完了。' },
   { content: '收到。' },
+  { content: '備用。' },
 ];
 
-/** 第二台：被叫醒的子代理依序試三件事，然後收尾；第二次送話只回一句。 */
+/** 第二台：被叫醒的子代理依序試三件事，然後收尾；第二次送話只回一句。子代理每收完一輪，根對話也被叫醒、吃掉一句。 */
 const WAKE_TURNS: readonly ScriptedTurn[] = [
   {
     content: '',
@@ -97,6 +98,7 @@ const WAKE_TURNS: readonly ScriptedTurn[] = [
   },
   { content: '第一輪完成。' },
   { content: '第二輪完成。' },
+  { content: '備用。' },
   { content: '備用。' },
 ];
 
@@ -176,6 +178,24 @@ async function subagentLog(
   throw new Error('子代理的日誌等太久了');
 }
 
+/** 等 root 因子代理收完而被叫醒過 `wakes` 次（落盤的日誌跨兩台累計），而且每一輪都收完。 */
+async function rootSettled(sessionLog: string, thread: string, wakes: number): Promise<void> {
+  for (let tries = 0; tries < 800; tries += 1) {
+    const root = (await sessionsUnder(sessionLog)).find((session) => session.id === thread);
+    if (root !== undefined) {
+      const { events } = await sessionEvents(root);
+      const starts = events.filter((event) => event.type === 'turn/start');
+      const woken = starts.filter(
+        (event) => (event.data as { kind?: string }).kind === 'subagent-settled',
+      );
+      const ended = events.filter((event) => event.type === 'turn/end');
+      if (woken.length >= wakes && ended.length === starts.length) return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error('root 被叫醒的那一輪等太久了');
+}
+
 /** 三種「會移動 fence 的」事件，依序（含資料）。 */
 const FENCE_EVENTS = new Set(['sandbox/mode', 'permission/preset', 'approval/policy']);
 const fenceEvents = (events: readonly LoggedEvent[]): LoggedEvent[] =>
@@ -202,6 +222,7 @@ async function firstProcess(where: Layout): Promise<{
   await foldTurn(events);
   await events.return?.(undefined);
   const { runId, events: before } = await subagentLog(where.sessionLog, 'a', 1);
+  await rootSettled(where.sessionLog, 'a', 1);
   await running.close();
   running = undefined;
   return { runId, before, lines };
@@ -225,8 +246,10 @@ async function secondProcess(
   await beforeWake?.(client);
   expect(await client.subagentSend('a', runId, '第一句')).toMatchObject({ type: 'success' });
   await subagentLog(where.sessionLog, 'a', 2);
+  await rootSettled(where.sessionLog, 'a', 2);
   expect(await client.subagentSend('a', runId, '第二句')).toMatchObject({ type: 'success' });
   const { events } = await subagentLog(where.sessionLog, 'a', 3);
+  await rootSettled(where.sessionLog, 'a', 3);
   await running.close();
   running = undefined;
   // 腳本沒吃光、兩輪都正常收尾（沒有 turn/failed 混進來把「等第三顆 turn/end」騙過去）。

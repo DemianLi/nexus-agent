@@ -300,6 +300,7 @@ function ResizeHandle() {
     room === undefined ? Math.max(MIN_PANEL_WIDTH, Math.round(next)) : clampPanelWidth(next, room);
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
     const aside = handle.current?.parentElement ?? null;
     drag.current = {
       x: event.clientX,
@@ -308,6 +309,7 @@ function ResizeHandle() {
     };
     event.currentTarget.setPointerCapture(event.pointerId);
     document.body.style.userSelect = 'none';
+    document.body.style.webkitUserSelect = 'none';
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const start = drag.current;
@@ -315,10 +317,11 @@ function ResizeHandle() {
     // 把手在面板左緣：往左拉是變寬。
     setWidth(clamp(start.width + (start.x - event.clientX), start.room), false);
   };
-  const onPointerUp = () => {
+  const endDrag = () => {
     if (drag.current === undefined) return;
     drag.current = undefined;
     document.body.style.userSelect = '';
+    document.body.style.webkitUserSelect = '';
     setWidth(latest.current, true);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -345,11 +348,12 @@ function ResizeHandle() {
       aria-valuenow={width}
       tabIndex={0}
       data-focus="custom"
-      className="hover:bg-border focus-visible:bg-ring absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize transition-colors duration-150"
+      className="hover:bg-border focus-visible:bg-ring absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize touch-none transition-colors duration-150"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      onLostPointerCapture={endDrag}
       onKeyDown={onKeyDown}
     />
   );

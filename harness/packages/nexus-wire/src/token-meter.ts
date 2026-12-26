@@ -119,6 +119,12 @@ export interface TokenMeterSpan {
    */
   readonly cacheReadTokens?: number;
   readonly cacheWriteTokens?: number;
+  /**
+   * 完整合計：這一段每次呼叫的未快取輸入＋快取讀＋快取寫＋輸出加起來，那次沒報的桶當 0；不含生摘要那一次。
+   * 快取兩格缺席時，它可以大於其餘幾格相加。**缺席＝server 沒送**，讀方自己把四格相加（缺的當 0）。
+   * 這一格選填，不升 {@link TOKEN_METER_VERSION}。
+   */
+  readonly totalTokens?: number;
   /** {@link inputTokens} 裡，失敗或中止的呼叫報的那一份（未快取）。 */
   readonly failedInputTokens: number;
   readonly failedOutputTokens: number;
@@ -274,6 +280,8 @@ export const TOKEN_METER_CALIBER: Readonly<Record<string, string>> = {
   cacheReadTokens:
     '從快取讀到的輸入 token，與上面的輸入 token 互不重疊；這一段只要有一次呼叫沒報快取細節就整格缺席（不是 0）。',
   cacheWriteTokens: '寫進快取的輸入 token，與上面的輸入 token 互不重疊；缺席的規則同快取讀。',
+  totalTokens:
+    '每次模型呼叫的輸入、快取讀、快取寫、輸出全部加起來，不含生摘要。有的呼叫沒回報快取時，快取格寫「沒記」，但其他呼叫回報的快取仍算在合計裡，所以合計可以大於上面各格相加。有呼叫沒回報用量、或這一輪的 token 數字是下限時，實際用量可能更多，標「下限」。',
   failedInputTokens:
     '上面輸入 token（沒走快取的那一桶）裡，失敗或中止的呼叫報的那一份（已含在上面）。',
   failedOutputTokens: '上面輸出 token 裡，失敗或中止的呼叫報的那一份（已含在上面）。',

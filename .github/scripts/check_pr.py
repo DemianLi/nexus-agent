@@ -3,8 +3,11 @@
 標題與內文是外部輸入，一律從環境變數讀取，不經 shell 展開。
 """
 
+from __future__ import annotations
+
 import os
 import re
+import subprocess
 import sys
 
 from check_personal_paths import text_violations
@@ -28,6 +31,11 @@ VAGUE_RE = re.compile(
 
 MIN_LEN, MAX_LEN = 8, 50
 REQUIRED_SECTIONS = ('## 變更內容', '## 驗證方式')
+
+REQUEST_BASELINE_DIR = 'harness/apps/harness/src/fixtures/request-baseline/'
+REQUEST_BASELINE_DOCS = frozenset({'README.md'})
+REQUEST_BASELINE_HEADING = '## 基準檔變更'
+FENCE_RE = re.compile(r' {0,3}(`{3,}|~{3,})')
 
 errors: list[str] = []
 
@@ -72,6 +80,61 @@ def check_personal_paths(body: str) -> None:
         fail(violation, '規則與佔位名清單見 .github/scripts/check_personal_paths.py，docs/contributing.md〈PR 內文〉。')
 
 
+def code_lines(lines: list[str]) -> list[bool]:
+    fence = ''
+    flags = []
+    for line in lines:
+        mark = FENCE_RE.match(line)
+        if not fence:
+            flags.append(bool(mark))
+            if mark:
+                fence = mark.group(1)
+        else:
+            flags.append(True)
+            if mark and mark.group(1).startswith(fence) and not line[mark.end():].strip():
+                fence = ''
+    return flags
+
+
+def section(body: str, heading: str) -> str | None:
+    lines = body.splitlines()
+    prose = [not code for code in code_lines(lines)]
+    for start, line in enumerate(lines):
+        if prose[start] and line.strip() == heading:
+            end = next((i for i in range(start + 1, len(lines)) if prose[i] and re.match(r'#{1,2} ', lines[i])), len(lines))
+            return '\n'.join(lines[start + 1:end])
+    return None
+
+
+def check_request_baseline(changed: list[str], body: str) -> None:
+    touched = [
+        path.removeprefix(REQUEST_BASELINE_DIR)
+        for path in changed
+        if path.startswith(REQUEST_BASELINE_DIR)
+        and path.removeprefix(REQUEST_BASELINE_DIR) not in REQUEST_BASELINE_DOCS
+    ]
+    text = section(body, REQUEST_BASELINE_HEADING)
+    missing = touched if text is None else [name for name in touched if f'`{name}`' not in text]
+    if not missing:
+        return
+    where = f'內文沒有 {REQUEST_BASELINE_HEADING} 一節' if text is None else f'{REQUEST_BASELINE_HEADING} 一節沒點名'
+    fail(
+        f'動到請求基準檔，{where}：{"、".join(missing)}',
+        f'在內文加 {REQUEST_BASELINE_HEADING} 一節，逐一用反引號寫出動到的檔（{REQUEST_BASELINE_DIR} 底下的相對路徑，例如 `_tools.json`）與為什麼變；'
+        '規則見 docs/contributing.md〈PR 內文〉。改內文不會重跑 CI，改完要推一個 commit。',
+    )
+
+
+def changed_files(base: str) -> list[str] | None:
+    result = subprocess.run(
+        ['git', 'diff', '--no-renames', '-z', '--name-only', f'origin/{base}...HEAD'],
+        capture_output=True, text=True, encoding='utf-8',
+    )
+    if result.returncode != 0:
+        return None
+    return result.stdout.split('\0')[:-1]
+
+
 def main() -> int:
     actor = os.environ.get('ACTOR', '')
     if actor in BOT_ACTORS:
@@ -80,8 +143,15 @@ def main() -> int:
         check_title(os.environ.get('TITLE', ''))
 
     body = os.environ.get('BODY') or ''
-    if os.environ.get('BASE') == 'main':
+    base = os.environ.get('BASE', '')
+    if base == 'main':
         check_body(body)
+    else:
+        changed = changed_files(base)
+        if changed is None:
+            fail(f'算不出 origin/{base}...HEAD 的異動檔，判不了這張 PR 有沒有動到請求基準檔', '這支要在 checkout 帶 fetch-depth: 0、且已 fetch base 分支的工作目錄跑。')
+        else:
+            check_request_baseline(changed, body)
     check_personal_paths(body)
 
     for error in errors:

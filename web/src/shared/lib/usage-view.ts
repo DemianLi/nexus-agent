@@ -17,7 +17,7 @@
  *   `uncachedInputTokens`，所以走這條。
  * - **快取讀、快取寫缺席時各處畫 {@link NOT_RECORDED}，不畫 0**——舊日誌、供應商沒報快取細節的呼叫、還沒寫這兩格的 server 都沒有，而 0 是
  *   「記了、沒命中」，兩件事分開（以後算命中率的分母不能混進沒記的）；沒記的那一項在合計裡不加。
- * - **沒有首字延遲與輸出速度**：我們沒記串流第一個 token 的時間。
+ * - **不畫首字延遲與輸出速度**：`session-stats` 帶得出這兩樣，畫面沒有放它們的位置。
  *
  * @module
  */
@@ -32,6 +32,8 @@ import { compact } from '@/shared/lib/context-meter-view';
  * - **新 server**（有 `uncachedInputTokens`）：`input` 是未快取的輸入，與快取讀、快取寫、輸出互不重疊，`total` 是四項相加
  *   （沒記的快取那一項不加）。**完全不讀 `inputTokens`**。
  * - **舊 server**（沒有）：`input` 是 `inputTokens`（含快取讀取），兩格快取是它的明細已含在裡面，`total` 是輸入加輸出。
+ *   **頂列與成本分頁的會話總計走不到這一支**（`tokenUsageOf` 一律補 `uncachedInputTokens`）；留著是因為成本分頁的 token-meter 各段與
+ *   觀測分頁的輪、呼叫（`TokenMeterSpan`、`TokenFacts`）的 `uncachedInputTokens` 是選填，舊 server 送的同版本投影沒有這一格，web 不補。
  */
 export interface UsageBuckets {
   readonly input: number;
@@ -130,7 +132,7 @@ export function sessionUsageView(
     : `${sessionStats!.turns} 輪／${steps} 次`;
   return {
     label,
-    ariaLabel: `這條對話的用量：${label}，點開看明細`,
+    ariaLabel: `這條對話的資訊與用量：${label}，點開看明細`,
     ...(hasTokens ? { total: exactTokens(buckets.total) } : {}),
   };
 }

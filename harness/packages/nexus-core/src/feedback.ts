@@ -123,24 +123,24 @@ export interface MessageFeedbackDeleteRequest {
 
 /** 那則回覆指不到：這份日誌裡沒有一顆 `assistant/message` 記著這個 id。 */
 export interface MessageFeedbackTargetNotFound {
-  readonly code: 'target-not-found';
+  readonly code: 'target_not_found';
   readonly messageId: string;
 }
 
 /** 帶來的版本跟目前的對不上。`current` 是目前那一筆，沒有時是 `null`。 */
 export interface MessageFeedbackVersionConflict {
-  readonly code: 'version-conflict';
+  readonly code: 'version_conflict';
   readonly current: MessageFeedbackItem | null;
 }
 
 /** 備註全是空白。 */
 export interface MessageFeedbackNoteBlank {
-  readonly code: 'note-blank';
+  readonly code: 'note_blank';
 }
 
 /** 備註超過設定的 UTF-8 位元組上限。 */
 export interface MessageFeedbackNoteTooLarge {
-  readonly code: 'note-too-large';
+  readonly code: 'note_too_large';
   readonly maxBytes: number;
   readonly actualBytes: number;
 }

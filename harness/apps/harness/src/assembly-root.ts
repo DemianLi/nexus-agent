@@ -62,6 +62,10 @@ import type { ToolResultStashOptions } from './tool-result-stash.js';
 import type { ThreadTitleLlmConfig } from './settings/thread-title-llm.js';
 import { createSessionTitleLlm } from './session-title-llm.js';
 import type { AttachSessionTitleLlm } from './session-title-llm.js';
+import { labelMaxOutputTokens, turnLabelLlmPlugin } from './settings/turn-label-llm.js';
+import type { TurnLabelLlmConfig } from './settings/turn-label-llm.js';
+import { attachTurnLabels } from './turn-labels/turn-label-llm.js';
+import type { TurnLabelAttachment } from './turn-labels/turn-label-llm.js';
 import {
   MCP_CREDENTIALS_SERVICE,
   MCP_GUARD_SERVICE,
@@ -201,6 +205,8 @@ export interface CliInvocation {
    * `maxGoalRounds`，或 `goal-round-cap` 那一列）。「連續 N 輪沒進展就停」那條停損刻意沒做，理由在 `goal-driver.ts` 檔頭。
    */
   readonly goalDriver: boolean;
+  /** `--composition`：換成組合模式，CLI 起一個組合行程、自己當葉子，插件經內核組裝。省略即預設路徑（Cordis 樹）。 */
+  readonly composition?: true;
   /**
    * 命令列的 `--max-goal-rounds`：人每授權一次（建立或恢復目標），續行最多再排幾輪（每次授權重新起算，不比累計）。
    * 省略即沒給，這時 `goal-round-cap` 那一列有值就用它，那一列也關掉才只剩目標自己那一條。
@@ -824,6 +830,10 @@ export interface CreateCliAgentSession {
    */
   readonly rootSeed?: readonly SessionEvent[];
   /**
+   * root 的 header 的 `parentSession`：分叉、或續接一條分叉出來的才給。遙測的識別屬性取自它。
+   */
+  readonly parentSession?: string;
+  /**
    * 錨定估算的帳，原樣轉給 `createNexusAgent`。
    * **要跨 thread 借錨的入口傳**：serve 在起動期建一本、每條 thread 傳同一本，所以第二條 thread 的第一次借得到第一條的。
    * CLI 一個行程一個組裝，省略即這個組裝自己一本，行為相同。
@@ -944,6 +954,11 @@ export async function createCliAgent(
     readonly threadTitleLlm?: ThreadTitleLlmConfig;
     readonly threadTitle?: ThreadTitleConfig;
     /**
+     * 每輪標籤（`turn-label-llm` 那一列，#3950）要的 home 與那一列的設定：主題清單與全機名額都在 home 底下，設定在起動期解一次，理由同 {@link threadTitleLlm}。
+     * **只有 serve 傳**；省略就不掛（CLI 一次一人，沒有要統計的部署）。
+     */
+    readonly turnLabels?: { readonly home: string; readonly config: TurnLabelLlmConfig };
+    /**
      * `plugins` 裡**哪幾個條目可以少掛**，原樣交給
      * `createNexusAgent`：這幾個條目組裝時自己的失敗只讓它掉，掉了哪幾個從回傳的 `dropped` 讀。兩條產品路徑拿
      * 必掛名單算（`startup-audit.ts` 的 `optionalEntriesOf`）。
@@ -997,6 +1012,7 @@ export async function createCliAgent(
     approvals,
     approvalJudge,
     rootSeed,
+    parentSession,
     tokenAnchorBook,
     sessionLookup,
     kernelRowsPending,
@@ -1082,6 +1098,12 @@ export async function createCliAgent(
    * 接線同 {@link attachSessions}，交給呼叫端：CLI 接它那一份，serve 在 wire-handler 建 pump 的那一刻接。
    */
   attachTitle: AttachSessionTitleLlm | undefined;
+  /**
+   * 把每輪標籤接到一份 root 日誌上，**沒有時是 `undefined`**：沒帶 `--live`、沒給 `turnLabels`，或 `turn-label-llm` 那一列關掉了（出廠是關的）。
+   * 理由同 {@link attachTitle}；接線也同它，serve 在 wire-handler 建 pump 的那一刻接。
+   */
+  attachTurnLabels:
+    ((log: SessionLog, warn: (message: string) => void) => TurnLabelAttachment) | undefined;
   /** 這一次組裝掉了的可少掛條目；沒給 `optionalEntries` 時一律是空的。 */
   dropped: readonly AssemblyDrop[];
   /** 外掛在 `apply` 裡交出的警告，例如 MCP 連不上而照樣掛上。 */
@@ -1130,6 +1152,19 @@ export async function createCliAgent(
           invocation.credentials,
           // 標題沒有自己的 modelId 時沿用主請求走的模型。
           { followMainRoute: true, requestGate: invocation.requestGate },
+        )
+      : undefined;
+  const turnLabels = invocation.turnLabels;
+  const attachLabels =
+    liveSource !== undefined &&
+    turnLabels !== undefined &&
+    startupEntryMounted(plugins, turnLabelLlmPlugin)
+      ? turnLabelLlmFor(
+          liveSource,
+          liveModel,
+          turnLabels.config,
+          turnLabels.home,
+          invocation.credentials,
         )
       : undefined;
   // **channel 算兩次，輸入要同一組。** `ask_user_question` 與 `exit_plan_mode` 拿這裡算的這一份；核准閘門那一份
@@ -1240,6 +1275,7 @@ export async function createCliAgent(
     historySource,
   } = await createNexusAgent({
     model,
+    sessionOrigin: { cwd, ...(parentSession !== undefined && { parentSession }) },
     // 沒傳就在這裡按型錄建一本：fold 自己 new 的那本不認得哪些模型逐位切詞。
     tokenAnchorBook:
       tokenAnchorBook ??
@@ -1474,6 +1510,7 @@ export async function createCliAgent(
     goals: services.get<GoalServices>(GOALS_SERVICE),
     workspaceRoot,
     attachTitle,
+    attachTurnLabels: attachLabels,
     dropped,
     warnings,
     memorySources,
@@ -1661,6 +1698,58 @@ function titleLlmFor(
         },
       }),
   });
+}
+
+/**
+ * 這一次組裝的每輪標籤。模型照 `thread-title-llm` 的挑法（`modelId` 挑型錄裡的一筆，沒給是 `live-model` 的預設），推理等級照 `titleEffort`。
+ *
+ * **不掛 `requestGate`**：分類不佔主模型的請求名額，所以下一題的第一個字不等它；它自己的併發由全機名額（`maxConcurrent`）管。
+ *
+ * @throws `modelId` 不在型錄裡、或 `reasoningEffort` 不是那顆宣告過的等級（宣告了 `off` 的那顆不看這一格）：指名 `turn-label-llm` 這一列。
+ */
+export function turnLabelLlmFor(
+  live: Pick<LiveModelSource, 'catalog' | 'create'>,
+  liveModel: LiveModelConfig,
+  config: TurnLabelLlmConfig,
+  home: string,
+  credentials: CredentialService | undefined,
+): (log: SessionLog, warn: (message: string) => void) => TurnLabelAttachment {
+  const modelId = config.modelId ?? live.catalog.defaultModelId;
+  const entry = findModelEntry(live.catalog.models, modelId);
+  if (entry === undefined) {
+    const known = live.catalog.models.map((each) => each.id).join('、');
+    throw new Error(
+      `turn-label-llm（#settings/turn-label-llm）的 modelId "${modelId}" 不在 live-model 的 models 型錄裡（型錄有：${known}）`,
+    );
+  }
+  const requested = config.reasoningEffort;
+  if (
+    requested !== undefined &&
+    !declaresOffEffort(entry) &&
+    !declaredEfforts(entry).includes(requested)
+  ) {
+    throw new Error(
+      `turn-label-llm（#settings/turn-label-llm）的 reasoningEffort "${requested}" 不是模型 "${modelId}" 宣告過的等級` +
+        `（宣告過的：${declaredEfforts(entry).join('、') || '沒有'}）`,
+    );
+  }
+  const effort = titleEffort(entry, requested);
+  const maxTokens = labelMaxOutputTokens(config, reasoningCannotBeOff(entry));
+  const options = {
+    model: live.create({
+      modelId,
+      purpose: 'session-title',
+      credentials,
+      overrides: { maxOutputTokens: maxTokens, ...(effort !== undefined && { effort }) },
+    }),
+    route: { provider: liveModel.baseUrl, model: modelId },
+    config,
+    maxTokens,
+    ...(effort !== undefined && { reasoningEffort: effort }),
+    retry: streamRetryOptionsOf(liveModel.retryPolicy),
+    home,
+  };
+  return (log, warn) => attachTurnLabels(options, log, warn);
 }
 
 /**

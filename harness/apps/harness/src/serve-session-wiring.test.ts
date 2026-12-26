@@ -15,6 +15,7 @@ import { foldTurn, serveClient } from './fixtures.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { joinedSessions, probeSink, resetProbeSink } from './serve-session-wiring.fixture.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 const PATCH = new URL('./serve-session-wiring.patch.yml', import.meta.url).pathname;
 
@@ -43,21 +44,25 @@ async function oneTurn(threadId: string) {
 }
 
 describe('serve 的 thread 接上了會話消費者', () => {
-  it('參與者：這條 thread 的日誌交到了探針手上', async () => {
+  it('參與者：這條 thread 的日誌交到了探針手上', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     await oneTurn('wiring-participant');
     expect(joinedSessions).toContain('wiring-participant');
   });
 
-  it('遙測：這條 thread 的記錄進了後端，號是 threadId', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    await oneTurn('wiring-telemetry');
-    const ledger = probeSink.records.filter((record) => record.channel === 'ledger');
-    // 前提：真的有記錄，下面的「全是這條 thread」才有東西可量。
-    expect(ledger.length).toBeGreaterThan(0);
-    expect(new Set(ledger.map((record) => record.attributes['session.id']))).toEqual(
-      new Set(['wiring-telemetry']),
-    );
-    expect(ledger.map((record) => record.attributes['event.type'])).toContain('turn/start');
-  });
+  it(
+    '遙測：這條 thread 的記錄進了後端，號是 threadId',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      await oneTurn('wiring-telemetry');
+      const ledger = probeSink.records.filter((record) => record.channel === 'ledger');
+      // 前提：真的有記錄，下面的「全是這條 thread」才有東西可量。
+      expect(ledger.length).toBeGreaterThan(0);
+      expect(new Set(ledger.map((record) => record.attributes['session.id']))).toEqual(
+        new Set(['wiring-telemetry']),
+      );
+      expect(ledger.map((record) => record.attributes['event.type'])).toContain('turn/start');
+    },
+  );
 });

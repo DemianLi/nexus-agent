@@ -204,7 +204,7 @@ describe('一次性模式', () => {
     expect(stdout()).not.toContain('模型：');
   });
 
-  it('預設清單是十五顆功能 ＋ 八列 core 設定 ＋ 二十六列 harness 設定', async () => {
+  it('預設清單是十五顆功能 ＋ 八列 core 設定 ＋ 二十七列 harness 設定', async () => {
     // **這條是絆索**：名字逐個寫死，不改成 `toHaveLength`——想塞東西進預設清單的人得先改這一行，並且說得出理由
     // （命令沒進預設清單就等於不存在，理由寫在 `harness/apps/harness/cordis.yml` 的註解上）。
     //
@@ -296,8 +296,10 @@ describe('一次性模式', () => {
       //
       // **哪幾列在 `PROTECTED_ENTRY_NAMES` 上以那張表為準**，這裡不寫顆數；理由逐列寫在 `PROTECTED_ENTRY_REASONS` 這張表上。
       // `thread-title-llm` 關得掉：關掉就真的沒有模型產生的標題。`thread-search` 同理。
+      // `turn-label-llm`（#3950）出廠 `disabled: true`，同樣關得掉：打開才有每輪標籤，關著時不送分類、不寫紀錄。
       'thread-title',
       'thread-title-llm',
+      'turn-label-llm',
       'thread-search',
       // **`session-reference` 是跨會話引用的四個上限**：消費者是 serve 的候選與每條 thread 的 pump，
       // 起動期讀一次；CLI 沒有引用。寫壞整個起不來、也關不掉（理由見 `settings/session-reference.ts`）。
@@ -1204,9 +1206,13 @@ describe('CLI 單機 native 續接改動前形狀的日誌', () => {
           .split('\n')
           .filter((line) => line.includes('"type":"assistant/message"'));
         const lines = (await readFile(path, 'utf8')).split('\n');
-        const swapped = lines.map((line) =>
-          line.includes('"type":"assistant/message"') ? old.shift()! : line,
-        );
+        // 只換訊息本體：封套的 `seq` 與 `modelCall` 是這一份日誌自己的，舊夾具的對不上。
+        const swapped = lines.map((line) => {
+          if (!line.includes('"type":"assistant/message"')) return line;
+          const current = JSON.parse(line) as { data: { message: unknown } };
+          current.data.message = (JSON.parse(old.shift()!) as typeof current).data.message;
+          return JSON.stringify(current);
+        });
         expect(old).toEqual([]);
         await writeFile(path, swapped.join('\n'));
       }

@@ -75,7 +75,9 @@ import {
   type PluginRegistry,
   type PluginWarning,
   type SessionLog,
+  type SessionEntry,
   type SessionRegistry,
+  type SessionTelemetryHeader,
   type SessionTelemetrySharingStatus,
   type RepeatReminderSettings,
   type SearchOverflowOptions,
@@ -109,6 +111,7 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import type { SandboxModeSource } from './contained-backend.js';
 import { SHARED_WORKSPACE_PREFIX } from './thread-roots.js';
 import type { AttachmentStore } from './attachment-store.js';
+import { dropsWithoutClosing } from './plugin-config.js';
 import { systemPromptDefaultsEntry } from './system-prompt-middleware.js';
 import { createToolResultStash } from './tool-result-stash.js';
 import type { StashRoute } from './tool-result-stash.js';
@@ -198,6 +201,8 @@ export interface CreateNexusAgentOptions {
    * 沒人清的檔。細節與偏離見 `tool-result-stash.ts` 的檔頭。
    */
   readonly toolResultStash?: ToolResultStashOptions;
+  /** 遙測識別屬性要的會話 header 事實。省略就不送 `session.cwd` 與 `session.parent_id`（沒有入口身分的手搭組裝）。 */
+  readonly sessionOrigin?: SessionOrigin;
   /**
    * 附件儲存：給了就把它的 `files` 目錄以唯讀路由掛在
    * {@link ATTACHMENTS_PREFIX} 底下，模型用 `read_file` 讀使用者上傳的檔案。**省略就不掛**（CLI、eval）。
@@ -862,7 +867,10 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
   try {
     const fatal = new Set(
       assemblyDrops
-        .filter(({ entry }) => !(optional?.has(entry) ?? false))
+        .filter(
+          ({ entry, drop }) =>
+            !(optional?.has(entry) ?? false) && !dropsWithoutClosing(entry, drop.cause),
+        )
         .map(({ entry }) => entry),
     );
     if (fatal.size > 0) throw new AssemblyDropError(assemblyDrops, fatal);
@@ -933,7 +941,11 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
       ...searchOverflowFor(registry, stashRoute, options),
       ...fileToolsFor(registry),
       // 搜尋工具的說明（`grep` 正規式、`glob` 比基名）只在 default 真的是工作區 backend 時講；記憶體的 StateBackend 是字面比對。
-      ...(options.backend instanceof ContainedFilesystemBackend && { workspaceSearch: true }),
+      // 沒有工具結果暫存時那一格路由是記憶體（`withToolResultStash`），`grep` 在它底下是字面比對，說明要點名。
+      ...(options.backend instanceof ContainedFilesystemBackend && {
+        workspaceSearch: true,
+        ...(stashRoute === undefined && { toolResultsSearchedLiterally: true }),
+      }),
       toolOrder: options.toolOrder,
       baseToolNames: options.baseToolNames ?? BASE_TOOL_NAMES,
       ...(options.subagentToolFilter !== undefined && {
@@ -1122,9 +1134,11 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
         if (mounted === undefined) return undefined;
         const { sharing } = mounted;
         const mine = new Set<TelemetryAttachment>();
-        const unobserve = sessions.observe(({ log }) => {
+        const unobserve = sessions.observe((entry) => {
+          const { log } = entry;
           const coordinator = new SessionTelemetryCoordinator({
             log,
+            header: telemetryHeaderOf(sessions, entry, options.sessionOrigin),
             sink: mounted,
             // 現讀而不是快照：`rules()` 每次捕獲都重新問一遍，補送歷史時套的是**現在**
             // 掛著的策略。
@@ -1308,6 +1322,31 @@ function pairWithEntries(
     const entry = byId.get(drop.origin.id);
     return entry === undefined ? [] : [{ entry, drop }];
   });
+}
+
+/** 遙測識別屬性要的 header 事實裡、組裝時就知道的那部分，見 {@link telemetryHeaderOf}。 */
+export interface SessionOrigin {
+  /**
+   * serve 或 CLI 啟動時的工作目錄。每一份會話的 header 記的都是它：新建的寫它，續接的要跟它一樣才接得回來
+   * （`resume-guards.ts` 的 `assertSameCwd`）。
+   */
+  readonly cwd: string;
+  /** root 是分叉來的（這次分叉或續接一條分叉）才有：來源的 thread id。 */
+  readonly parentSession?: string;
+}
+
+/**
+ * 一份日誌的 header 事實，值跟落盤寫進 header 的一樣（core 的 `attachSessionPersistence`），落盤關掉時也一樣：
+ * 子代理的 `parentSession` 是派它的 root。
+ */
+function telemetryHeaderOf(
+  sessions: SessionRegistry,
+  { address }: SessionEntry,
+  origin: SessionOrigin | undefined,
+): SessionTelemetryHeader {
+  if (origin === undefined) return {};
+  if (address.kind === 'root') return origin;
+  return { cwd: origin.cwd, parentSession: sessions.root.sessionId };
 }
 
 /** 一份日誌的遙測接線：協調器，加上 `feedback-only`／`disabled` 那個看回饋的訂閱。 */

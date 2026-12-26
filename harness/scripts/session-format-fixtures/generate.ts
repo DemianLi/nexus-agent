@@ -41,7 +41,8 @@
  *
  * 不在 typecheck 與 lint 的範圍內（`in-tree/` 那幾支是對各 tag 的型別寫的，在今天的樹裡編不過）。
  *
- * 用法：`pnpm exec tsx harness/scripts/session-format-fixtures/generate.ts [目標名…]`（省略即全部）。
+ * 用法：`node_modules/.bin/tsx harness/scripts/session-format-fixtures/generate.ts [目標名…]`（省略即全部）。不經 `pnpm exec`：
+ * 它會讓各 rev 的安裝用今天的 pnpm，跟那一版 `packageManager` 寫的不同，鎖定檔對不上。跑之前今天的樹要先 `pnpm run build:lib`。
  *
  * @module
  */
@@ -109,7 +110,8 @@ type Trigger =
   | 'embed-profile'
   | 'request-snapshot-shape'
   | 'retry-attempt'
-  | 'mention';
+  | 'mention'
+  | 'first-token';
 
 interface Target {
   /** 夾具目錄名。 */
@@ -241,6 +243,23 @@ const TARGETS: readonly Target[] = [
     version: 56,
     ownReplay: true,
     patch: 'summarize-early.v56.patch.yml',
+  },
+  // 57 在 v0.6.5 出貨時漏登記：這個 commit 的 tree 與 v0.6.5 相同，釘它就不用抓 tag。
+  {
+    name: 'v57',
+    rev: '6f26b0f211a0be456f8e70cafa28f8c6dd6f6b24',
+    version: 57,
+    ownReplay: true,
+    released: true,
+  },
+  // 首字事件另放一份：同一個格式版本的 develop commit。CLI 一輪是非串流呼叫，`ignorable` 的 `model/first-token` 由觸發補寫。
+  {
+    name: 'v57-first-token',
+    rev: '59c021e3cc00a5c114c8d896789d8747225b995b',
+    version: 57,
+    triggers: ['first-token'],
+    ownReplay: true,
+    released: true,
   },
 ];
 interface MixedHalf {
@@ -379,10 +398,9 @@ function checkout(scratch: string, rev: string): string {
   ).scripts;
   if (scripts?.['build:lib'] !== undefined) {
     run('pnpm', ['run', 'build:lib'], { cwd: tree, env: installEnv() });
-    run('pnpm', ['--filter', './vendor/**', 'run', '--if-present', 'prepare'], {
-      cwd: tree,
-      env: installEnv(),
-    });
+    // 搬進 `harness/` 之前的 rev，vendor 在根目錄。
+    const vendor = ['--filter', './vendor/**', '--filter', './harness/vendor/**'];
+    run('pnpm', [...vendor, 'run', '--if-present', 'prepare'], { cwd: tree, env: installEnv() });
   }
   return tree;
 }
@@ -420,7 +438,8 @@ function inTree(tree: string, scratch: string, script: string, args: readonly st
   try {
     run(join(harness, 'node_modules/.bin/tsc'), ['--noEmit', '-p', harness], {
       cwd: harness,
-      env: runEnv(scratch),
+      // 整個 harness 的型別檢查超過 Node 在小機器上的預設堆上限。
+      env: { ...runEnv(scratch), NODE_OPTIONS: '--max-old-space-size=8192' },
     });
     return run(join(harness, 'node_modules/.bin/tsx'), [target, ...args], {
       cwd: FIXTURE_CWD,
@@ -632,6 +651,9 @@ function triggerExpectations(triggers: readonly Trigger[], directory: string): u
             ) as unknown,
           }),
         ];
+      case 'first-token':
+        // 今天的讀方沒有為它另開分支；事件在不在，由 `expected.json` 的 `types` 記。
+        return [];
       case 'subagent-header': {
         const session = 'dispatched/fixture-run';
         const base = sessionsIn(directory).find(

@@ -138,7 +138,8 @@ class PrBodyTest(unittest.TestCase):
                 with self.subTest(base=base, code=code):
                     check_pr.errors.clear()
                     env = {'TITLE': 'ci: 擋個人絕對路徑的檢查接進閘門', 'BASE': base, 'BODY': body, 'ACTOR': ''}
-                    with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(io.StringIO()):
+                    with mock.patch.dict(os.environ, env), mock.patch.object(check_pr, 'changed_files', return_value=[]), \
+                            contextlib.redirect_stdout(io.StringIO()):
                         self.assertEqual(check_pr.main(), code)
 
 

@@ -10,7 +10,10 @@
 
 import type { Json } from '@nexus/host-bridge';
 
+import { callerSite, markLeafInternal } from './call-site.js';
 import { errorMessage } from './error-message.js';
+
+markLeafInternal(import.meta.url);
 
 /** 一個新契約插件：`apply` 的 handle 與設定型別由插件自己定。 */
 export interface LeafPlugin<Handles, Config> {
@@ -61,6 +64,8 @@ export interface LeafReportBody {
   readonly seq: number;
   readonly outcome: 'applied' | 'disposed' | 'failed';
   readonly message?: string;
+  /** 這一列登記 effect 的 TS 呼叫位置（套件內相對路徑加行號，設計第 6 節 A7）；沒登記過就不帶。 */
+  readonly sites?: readonly string[];
 }
 
 export interface KernelLeafOptions {
@@ -75,14 +80,10 @@ export interface KernelLeafOptions {
   readonly report: (body: LeafReportBody) => Promise<void>;
   /** 一列 `apply` 回傳的服務核過了、還沒報 `applied`。這一列沒宣告 `provides` 就不叫。 */
   readonly onProvide?: (scope: RowScope, services: readonly ProvidedService[]) => void;
-  /** 一列掛好、報 `applied` 之前叫（宿主在這裡翻那一列在樹上的狀態）。 */
+  /** 一列掛好、報 `applied` 之前叫（宿主在這裡截止那一列的登記）。 */
   readonly onApplied?: (plugin: string, row: number) => void;
-  /** 掛好過的列收掉時、跑 disposer 之前叫。 */
-  readonly onDisposed?: (plugin: string, row: number) => void;
-  /** 掛好過的列收掉、disposer 都跑完之後叫。 */
-  readonly onReleased?: (plugin: string, row: number) => void;
-  /** `apply` 拋了、已收回登記的東西之後叫，帶那個錯的訊息。 */
-  readonly onFailed?: (plugin: string, message: string) => void;
+  /** 一列的東西收完了（收掉或掛失敗），不管它登記過沒有。同一個列編號之後可能再掛一次，那是新的一份。 */
+  readonly onClosed?: (plugin: string, row: number) => void;
   readonly log: (line: string) => void;
 }
 
@@ -91,8 +92,8 @@ interface Row {
   readonly controller: AbortController;
   readonly disposers: (() => void | Promise<void>)[];
   readonly provided: Map<string, object>;
+  readonly sites: string[];
   closed: boolean;
-  applied: boolean;
 }
 
 function fail(message: string): never {
@@ -220,8 +221,8 @@ export class KernelLeaf {
     }
     const bindings = bindingsOf(fields.bindings);
     this.#enqueue(row, () =>
-      this.#run(row, era, seq, 'applied', () =>
-        this.#mount(row, plugin, fields.config ?? null, handles as string[], bindings),
+      this.#run(row, era, seq, 'applied', (sites) =>
+        this.#mount(row, plugin, fields.config ?? null, handles as string[], bindings, sites),
       ),
     );
     return null;
@@ -233,7 +234,9 @@ export class KernelLeaf {
     const row = intOf(fields, 'row', 'dispose');
     const era = intOf(fields, 'era', 'dispose');
     const seq = intOf(fields, 'seq', 'dispose');
-    this.#enqueue(row, () => this.#run(row, era, seq, 'disposed', () => this.#unmount(row)));
+    this.#enqueue(row, () =>
+      this.#run(row, era, seq, 'disposed', (sites) => this.#unmount(row, sites)),
+    );
     return null;
   }
 
@@ -250,15 +253,17 @@ export class KernelLeaf {
     era: number,
     seq: number,
     success: 'applied' | 'disposed',
-    work: () => Promise<void>,
+    work: (sites: string[]) => Promise<void>,
   ): Promise<void> {
     let body: LeafReportBody;
+    const sites: string[] = [];
     try {
-      await work();
+      await work(sites);
       body = { row, era, seq, outcome: success };
     } catch (error) {
       body = { row, era, seq, outcome: 'failed', message: errorMessage(error) };
     }
+    if (sites.length > 0) body = { ...body, sites };
     try {
       await this.#options.report(body);
     } catch (error) {
@@ -274,6 +279,7 @@ export class KernelLeaf {
     rawConfig: Json,
     handleNames: readonly string[],
     bindings: ReadonlyMap<string, number>,
+    sites: string[],
   ): Promise<void> {
     if (this.#rows.has(row))
       fail(`第 ${String(row)} 列已經掛著 ${this.#rows.get(row)?.plugin ?? ''}`);
@@ -283,7 +289,7 @@ export class KernelLeaf {
       disposers: [],
       provided: new Map(),
       closed: false,
-      applied: false,
+      sites,
     };
     this.#rows.set(row, scope);
     try {
@@ -298,6 +304,8 @@ export class KernelLeaf {
         defer: (dispose) => {
           if (scope.closed) fail(`${plugin} 這一列已經收掉，handle 回 Expired`);
           scope.disposers.push(dispose);
+          const site = callerSite(new Error().stack);
+          if (site !== undefined && !sites.includes(site)) sites.push(site);
         },
       };
       const handles: Record<string, unknown> = {};
@@ -321,12 +329,11 @@ export class KernelLeaf {
         for (const { name, value } of services) scope.provided.set(name, value);
         this.#options.onProvide?.(rowScope, services);
       }
-      scope.applied = true;
       this.#options.onApplied?.(plugin, row);
     } catch (error) {
       await this.#release(scope);
       this.#rows.delete(row);
-      this.#options.onFailed?.(plugin, errorMessage(error));
+      this.#options.onClosed?.(plugin, row);
       throw error;
     }
   }
@@ -352,17 +359,17 @@ export class KernelLeaf {
     return Object.hasOwn(plugins, plugin) ? plugins[plugin] : undefined;
   }
 
-  async #unmount(row: number): Promise<void> {
+  async #unmount(row: number, sites: string[]): Promise<void> {
     const scope = this.#rows.get(row);
     if (scope === undefined) return;
+    sites.push(...scope.sites);
     this.#rows.delete(row);
-    if (scope.applied) this.#options.onDisposed?.(scope.plugin, row);
     const registered = scope.disposers.length;
     const errors = await this.#release(scope);
+    this.#options.onClosed?.(scope.plugin, row);
     this.#options.log(
       `[葉子薄層] 收掉 ${scope.plugin}（第 ${String(row)} 列）：signal ${scope.controller.signal.aborted ? '已 abort' : '沒有 abort'}，收回 ${String(registered)} 筆登記`,
     );
-    if (scope.applied) this.#options.onReleased?.(scope.plugin, row);
     if (errors.length > 0) throw new Error(errors.join('；'));
   }
 

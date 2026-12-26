@@ -9,6 +9,7 @@
  * `--recall` 帶著 `history_read`／`history_search` 答題：每題 1 到
  * `FIDELITY_RECALL_MAX_REQUESTS` 個請求，看模型叫不叫工具，`--count` 印的是下限與上限。
  * `--paired`（要配 `--recall`）每題另外不帶工具問一次，同一份摘要上比有沒有工具的差別。
+ * `--probe` 只跑 `quad`、不答題，量摘要之後主請求的前綴快取命中（見 [`probe.ts`](./probe.ts)）。
  * 摘要與答題用同一顆模型（出貨預設那顆）；摘要器是出貨的那一顆，prompt、切點、重試都沒有另外寫。
  *
  * **這裡不設 `LANGSMITH_TRACING`，也不要在跑它的 shell 裡設。** 題庫的對話、摘要與答案會跟著 trace 出境。
@@ -19,15 +20,15 @@ import type { NexusTool } from '@nexus/tools';
 import { retryModelCall } from '@nexus/core';
 import { createLiveModel, DEFAULT_LIVE_MODEL_ID } from '../../live-model.js';
 import { liveModelConfigForModel } from '../../live-model-config.js';
-import { parseSamples } from '../cli-args.js';
 import { EVAL_RETRY_POLICY, prepareEvalLaunch } from '../live-launch.js';
 import { ALL_FIDELITY_VARIANTS, DETAIL_VARIANTS, FIDELITY_VARIANTS } from './dataset.js';
-import type { FidelityVariant } from './dataset.js';
-import { formatFidelityReport } from './report.js';
+import { parseFidelityOptions, requestsOf } from './options.js';
+import { createProbeSend } from './probe.js';
+import { formatFidelityReport, formatProbeReport } from './report.js';
 import { FIDELITY_RECALL_MAX_REQUESTS, runFidelityVariant } from './runner.js';
 import type { FidelityVariantResult } from './runner.js';
 
-const USAGE = `用法：eval:summary-fidelity [--samples <n>] [--variants <id,...>] [--summary-call <template|replay>] [--recall [--paired]] [--answers] [--count]
+const USAGE = `用法：eval:summary-fidelity [--samples <n>] [--variants <id,...>] [--summary-call <template|replay>] [--recall [--paired]] [--answers] [--probe] [--count]
 
   --samples <n>        每個變體重複幾次，預設 1。摘要是取樣出來的，每次不同。
   --variants <id,...>  只跑指定的變體。預設是量摘要保真度的五個：
@@ -41,64 +42,26 @@ const USAGE = `用法：eval:summary-fidelity [--samples <n>] [--variants <id,..
   --paired             配 --recall：每題先不帶工具問一次（多一個請求），同一份摘要上比有沒有工具。
   --answers            報表之後逐題印出每一輪：摘要裡有沒有答案、得分與答案；--recall 時加印叫了幾次讀回工具，
                        --paired 時加印不帶工具那一次。
+  --probe              只跑 quad、不答題：第二次起每次摘要之後送一對只生成 1 個 token 的探針，印兩組的
+                       cacheReadTokens、差值、理論值與耗時。摘要固定走 replay；不能配 --recall、--paired、--answers。
   --count              只印這一輪會送幾個模型請求，不跑、不需要金鑰。
 
 需要環境變數 NVIDIA_API_KEY（見 .env.example）。`;
-
-function parseVariants(argv: readonly string[]): readonly FidelityVariant[] {
-  const at = argv.indexOf('--variants');
-  if (at < 0) return FIDELITY_VARIANTS;
-  const wanted = (argv[at + 1] ?? '').split(',').filter((id) => id !== '');
-  const unknown = wanted.filter(
-    (id) => !ALL_FIDELITY_VARIANTS.some((variant) => variant.id === id),
-  );
-  if (wanted.length === 0 || unknown.length > 0) {
-    throw new Error(
-      `--variants 認不得 ${unknown.join(', ') || '（空的）'}；可用的是 ${ALL_FIDELITY_VARIANTS.map((variant) => variant.id).join(', ')}`,
-    );
-  }
-  return ALL_FIDELITY_VARIANTS.filter((variant) => wanted.includes(variant.id));
-}
-
-function parseSummaryCall(argv: readonly string[]): 'template' | 'replay' {
-  const at = argv.indexOf('--summary-call');
-  if (at < 0) return 'template';
-  const value = argv[at + 1];
-  if (value !== 'template' && value !== 'replay') {
-    throw new Error(`--summary-call 認不得 ${value ?? '（空的）'}；可用的是 template、replay`);
-  }
-  return value;
-}
-
-/**
- * 一個變體跑一次送幾個模型請求：每段兩次摘要（索引條目、現況），每題一次（帶 `--recall` 時這是下限）。不含重試、索引條目不成立或現況超過上限時多叫的那一次，
- * 也不含摘要器的重摘。
- */
-function requestsOf(variant: FidelityVariant): number {
-  return variant.segments.length * 2 + variant.questions.length;
-}
 
 async function main(argv: readonly string[]): Promise<void> {
   if (argv.includes('--help') || argv.includes('-h')) {
     console.log(USAGE);
     return;
   }
-  const samples = parseSamples(argv);
-  const variants = parseVariants(argv);
-  const summaryCall = parseSummaryCall(argv);
-  const recall = argv.includes('--recall');
-  const paired = argv.includes('--paired');
-  if (paired && !recall) throw new Error('--paired 要配 --recall');
+  const { samples, variants, summaryCall, recall, paired, probe, requests } =
+    parseFidelityOptions(argv);
   const questions = variants.reduce((sum, variant) => sum + variant.questions.length, 0) * samples;
-  const requests =
-    variants.reduce((sum, variant) => sum + requestsOf(variant), 0) * samples +
-    (paired ? questions : 0);
   const total = recall
     ? `${requests} 到 ${requests + questions * (FIDELITY_RECALL_MAX_REQUESTS - 1)} 個模型請求（帶讀回工具，每題 1 到 ${FIDELITY_RECALL_MAX_REQUESTS} 個${paired ? '，另加不帶工具的一個' : ''}；`
     : `${requests} 個模型請求（`;
   console.log(
     `交接保真度評估：${variants.length}/${ALL_FIDELITY_VARIANTS.length} 個變體 × ${samples} 次，` +
-      `共 ${total}不含重試；${variants.map((variant) => `${variant.id} ${requestsOf(variant)}`).join('、')}）。模型 ${DEFAULT_LIVE_MODEL_ID}，生摘要的請求形狀 ${summaryCall}。`,
+      `共 ${total}不含重試；${variants.map((variant) => `${variant.id} ${requestsOf(variant, probe)}`).join('、')}）。模型 ${DEFAULT_LIVE_MODEL_ID}，生摘要的請求形狀 ${summaryCall}。`,
   );
   if (argv.includes('--count')) return;
 
@@ -109,6 +72,15 @@ async function main(argv: readonly string[]): Promise<void> {
     undefined,
     credentials,
   );
+  // 探針量的是前綴快取讀與耗時，不看回覆內容，輸出壓到 1 個 token。
+  const send = probe
+    ? createProbeSend(
+        createLiveModel(liveModelConfigForModel(DEFAULT_LIVE_MODEL_ID), undefined, credentials, {
+          maxOutputTokens: 1,
+        }),
+        EVAL_RETRY_POLICY,
+      )
+    : undefined;
   const ask = (messages: readonly BaseMessage[]) =>
     retryModelCall(EVAL_RETRY_POLICY, {}, async () => (await model.invoke([...messages])).text);
   const answerStep = (messages: readonly BaseMessage[], tools: readonly NexusTool[]) =>
@@ -142,8 +114,15 @@ async function main(argv: readonly string[]): Promise<void> {
           retry: EVAL_RETRY_POLICY,
           summaryCall,
           ...(recall && { answerStep, paired }),
+          ...(send !== undefined && { probe: { send, sample } }),
         });
         round.push(result);
+        if (probe) {
+          console.log(
+            `  · 第 ${sample + 1} 次 ${result.variantId} 探針 ${result.probes?.length ?? 0} 對`,
+          );
+          continue;
+        }
         console.log(
           `  · 第 ${sample + 1} 次 ${variant.id} 得分 ${result.score?.toFixed(2) ?? '—'}` +
             (result.scoreWithoutTools === undefined
@@ -166,7 +145,7 @@ async function main(argv: readonly string[]): Promise<void> {
     rounds.push(round);
   }
 
-  console.log(`\n${formatFidelityReport(rounds)}`);
+  console.log(`\n${probe ? formatProbeReport(rounds) : formatFidelityReport(rounds)}`);
   if (failed > 0) console.log(`\n失敗 ${failed} 次（沒量到，不進平均）。`);
   if (argv.includes('--answers')) {
     console.log('\n答案');

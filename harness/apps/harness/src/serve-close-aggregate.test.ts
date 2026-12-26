@@ -52,6 +52,7 @@ import { useCleanup } from './fixtures.js';
 import { listenHttp } from './fake-openai.testkit.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 let running: RunningServe | undefined;
 afterEach(async () => {
@@ -64,19 +65,23 @@ afterEach(async () => {
 const { defer } = useCleanup();
 
 describe('serve 收尾序列（#1511）', () => {
-  it('handler.close() 拒絕：running.close() 也拒絕，而且後面的 failureRecorder.flush() 照跑', async () => {
-    const started = await runServe({ argv: ['--port', '0'], log: () => undefined, env: {} });
-    if (started === undefined) throw new Error('runServe 沒有起來');
-    running = started;
-    const before = hooks.recorderFlushes;
-    hooks.handlerCloseError = new Error('thread "t" 收尾失敗：磁碟滿了');
+  it(
+    'handler.close() 拒絕：running.close() 也拒絕，而且後面的 failureRecorder.flush() 照跑',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const started = await runServe({ argv: ['--port', '0'], log: () => undefined, env: {} });
+      if (started === undefined) throw new Error('runServe 沒有起來');
+      running = started;
+      const before = hooks.recorderFlushes;
+      hooks.handlerCloseError = new Error('thread "t" 收尾失敗：磁碟滿了');
 
-    await expect(started.close()).rejects.toThrow('磁碟滿了');
+      await expect(started.close()).rejects.toThrow('磁碟滿了');
 
-    expect(hooks.handlerCloses).toBe(1);
-    expect(hooks.recorderFlushes).toBeGreaterThan(before);
-    running = undefined;
-  });
+      expect(hooks.handlerCloses).toBe(1);
+      expect(hooks.recorderFlushes).toBeGreaterThan(before);
+      running = undefined;
+    },
+  );
 
   it('啟動失敗（port 被占）而且 handler.close() 也拒絕：浮上來的是原本的啟動錯誤，不是收尾的錯', async () => {
     const { port, close } = await listenHttp();

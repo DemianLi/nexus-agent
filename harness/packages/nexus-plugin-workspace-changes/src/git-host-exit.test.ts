@@ -1,7 +1,7 @@
 /**
  * 行程被強制結束時，還在跑的 git 跟著被收掉。
  *
- * **另起一個子行程當「serve」**：它用 {@link GitRunner} 起一支假 git（忽略 SIGTERM、一直掛著），等假 git 起來就 `process.exit(0)`
+ * **另起一個子行程當「serve」**：它用 {@link GitRunner} 起一支假 git（忽略 SIGTERM、掛到 vitest worker 結束），等假 git 起來就 `process.exit(0)`
  * ——強制結束的三條路（第二次訊號、收尾逾時、致命退出）最後都走這一步。父測試等它結束，看假 git 還在不在。
  *
  * 對照組用裸 `spawn` 起同一支假 git：Node 不替你收子行程，它要還活著，「GitRunner 起的不在了」才有意義。
@@ -17,13 +17,18 @@ import { promisify } from 'node:util';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { isAlive, readPidFile, signalPid } from '@nexus/core/src/test-pids.fixture.js';
+import {
+  exitWhenGoneSource,
+  isAlive,
+  readPidFile,
+  signalPid,
+} from '@nexus/core/src/test-pids.fixture.js';
 
 const run = promisify(execFile);
 const GIT_SOURCE = fileURLToPath(new URL('./git.ts', import.meta.url));
 const PACKAGE_DIR = fileURLToPath(new URL('..', import.meta.url));
 
-/** 假 git：把 pid 寫進檔、忽略 SIGTERM、一直掛著；`FAKE_GIT_QUICK=1` 時寫完就結束。 */
+/** 假 git：把 pid 寫進檔、忽略 SIGTERM、掛到 vitest worker 結束；`FAKE_GIT_QUICK=1` 時寫完就結束。 */
 const FAKE_GIT = `#!${process.execPath}
 // 寫暫存檔再 rename：pid 檔一出現就是完整的（直接 writeFileSync 會先建出空檔，#1712）。
 const fs = require('node:fs');
@@ -31,7 +36,7 @@ fs.writeFileSync(process.env.FAKE_GIT_PID_FILE + '.tmp', String(process.pid));
 fs.renameSync(process.env.FAKE_GIT_PID_FILE + '.tmp', process.env.FAKE_GIT_PID_FILE);
 if (process.env.FAKE_GIT_QUICK === '1') process.exit(0);
 process.on('SIGTERM', () => {});
-setInterval(() => {}, 1000);
+${exitWhenGoneSource(process.pid)}
 `;
 
 /** 當「serve」的子行程：`tracked` 經 GitRunner 起假 git，`bare` 用裸 spawn，`completed` 等 GitRunner 跑完才結束。 */

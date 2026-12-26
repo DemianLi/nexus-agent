@@ -333,7 +333,8 @@ describe('subagent 那側', () => {
           toolCalls: [{ name: 'task', args: { description: '幹活', subagent_type: 'worker' } }],
         },
         // 每圈約 600 token，四五圈就越得過門檻。
-        ...Array.from({ length: 10 }, () => ({
+        // 子代理頭兩次摘要不比原文小、退避 2 步，輪數要夠它走到再試的那一步。
+        ...Array.from({ length: 12 }, () => ({
           content: BIG_BODY,
           toolCalls: [{ name: 'ls', args: {} }],
         })),

@@ -26,6 +26,7 @@ import {
   SERVER_CLOSING,
   SUBAGENT_SEND_METHOD,
   THREAD_AT_CAPACITY,
+  THREAD_PROCESS_DOWN,
   type ThreadActivityKind,
 } from '@nexus/wire';
 
@@ -41,12 +42,15 @@ import {
   FRONT_CLOSING_HEADER,
   principalHeaders,
 } from './forwarded-principal.js';
+import { threadDeathCause, type FrontDownlinks } from './front-downlinks.js';
 import type { FrontForwarder } from './front-forward.js';
 import { isRecord } from './is-record.js';
 import type { StoredThreadAccess } from './session-list.js';
 import { StreamCutError } from './sse-response.js';
 import type { EnsureOutcome, SupervisorClient } from './supervisor-client.js';
 import type { OpenMode } from './supervisor-protocol.js';
+import { parseBackfillResult, parseCorrectResult } from './turn-labels/turn-label-writer.js';
+import type { TurnLabelWriter } from './turn-labels/turn-label-writer.js';
 import {
   internalThreadPath,
   json,
@@ -59,12 +63,19 @@ import type { EmbedPrincipal, WirePrincipal } from './wire-principal.js';
 import { parsePath } from './thread-route.js';
 import type { ThreadRoute as Route } from './thread-route.js';
 
+/**
+ * 交一筆更正給對話行程的時限。補標不另設：對話行程那一側每個分類請求都有自己那一列的排隊與呼叫時限，
+ * 一條 thread 補完的時間有上限；行程死了 socket 會斷，照樣回 `unavailable`。
+ */
+const LABEL_CORRECT_TIMEOUT_MS = 60_000;
+
 /** 用 `read-only` 打開的路由：監督行程給它較短的閒置時間（`--read-only-idle-ms`），名額滿時先逐出（設計 §7-3）。 */
 const READ_ONLY_KINDS: ReadonlySet<Route['kind']> = new Set([
   'stream',
   'history',
   'subagent-history',
   'trajectory-turn',
+  'events',
   'file-references',
   'attachment',
   'changes-summary',
@@ -76,6 +87,8 @@ export interface FrontWireOptions {
   readonly local: IdleSweepingWireHandler;
   readonly supervisor: SupervisorClient;
   readonly forwarder: FrontForwarder;
+  /** 轉送中的 thread 下行；監督行程的 `down` 要接到它（{@link FrontDownlinks.down}）。 */
+  readonly downlinks: FrontDownlinks;
   /** 前台的驗證（會話 cookie 與嵌入 cookie）；`admit` 過了之後拿它取身分往下傳。 */
   readonly auth: WireAuth;
   /** 同本地那支的 `embedStreams`；缺席就是沒有嵌入方，嵌入身分不會出現。 */
@@ -85,6 +98,8 @@ export interface FrontWireOptions {
   readonly warn?: (message: string) => void;
   /** 回答是核准時先經監督行程告訴組合行程（{@link SupervisorClient.approve}）。省略是不送。 */
   readonly recordApprovals?: boolean;
+  /** 這條 thread 的可寫根是不是 `--workspace`（舊 thread，`thread-roots.ts` 的 `createSharedRootLookup`）：要起它的行程時一併告訴監督行程。省略是都不是。 */
+  readonly usesSharedRoot?: (threadId: string) => Promise<boolean>;
   /** 分叉出來的子 thread 的 id；省略用 `randomUUID`（測試給固定的）。 */
   readonly newThreadId?: () => string;
 }
@@ -157,14 +172,16 @@ function outcomeFailure(
       ),
     );
   }
-  if (outcome.cause === 'shutdown') return serverClosing(id);
-  return json(
-    errorResponse(
+  const cause = threadDeathCause(outcome.cause);
+  if (cause === undefined) return serverClosing(id);
+  return json({
+    ...errorResponse(
       id,
-      'unknown_error',
-      `thread "${threadId}" 的對話行程沒起來（${outcome.cause}），原因記在監督行程的稽核檔。`,
+      THREAD_PROCESS_DOWN,
+      `thread "${threadId}" 的對話行程沒起來（${cause}）。行程結束前印的錯誤在 serve 的日誌；監督行程的稽核檔記死因與結束碼。`,
     ),
-  );
+    cause,
+  });
 }
 
 /**
@@ -172,7 +189,7 @@ function outcomeFailure(
  * 轉送器由入口收。
  */
 export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingWireHandler {
-  const { local, supervisor, forwarder, auth, embedStreams: guard } = options;
+  const { local, supervisor, forwarder, downlinks: held, auth, embedStreams: guard } = options;
   const warn = options.warn ?? (() => {});
   const streams = new Set<ForwardedEmbedStream>();
   let scan: ReturnType<typeof setInterval> | undefined;
@@ -379,16 +396,19 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
     return new Response(body, { status: response.status, headers: response.headers });
   }
 
+  const usesSharedRoot = options.usesSharedRoot ?? (() => Promise.resolve(false));
+
   /** 監督行程替這條 thread 開好行程，回它的 socket；開不了回要回給客戶端的那一份。 */
   async function socketFor(
     threadId: string,
     open: OpenMode,
     id: number | null,
     signal: AbortSignal,
+    sharedRoot: boolean,
   ): Promise<string | Response> {
     let outcome: EnsureOutcome;
     try {
-      outcome = await supervisor.ensure(threadId, open, signal);
+      outcome = await supervisor.ensure(threadId, open, signal, sharedRoot);
     } catch (error) {
       if (signal.aborted) throw error;
       return json(
@@ -402,7 +422,7 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
   async function internalPost(
     threadId: string,
     socket: string,
-    action: 'fork-seed' | 'fork-adopt',
+    action: 'fork-seed' | 'fork-adopt' | 'label-correct' | 'label-backfill',
     body: string,
     signal: AbortSignal,
   ): Promise<Response | undefined> {
@@ -439,7 +459,14 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
     const body = await request.text();
     const unreachable = (threadId: string): Response =>
       json(errorResponse(id, 'unknown_error', `thread "${threadId}" 的對話行程連不上，請重試。`));
-    const source = await socketFor(route.threadId, 'read-only', id, request.signal);
+    const sourceSharedRoot = await usesSharedRoot(route.threadId);
+    const source = await socketFor(
+      route.threadId,
+      'read-only',
+      id,
+      request.signal,
+      sourceSharedRoot,
+    );
     if (source instanceof Response) return source;
     const seeded = await internalPost(route.threadId, source, 'fork-seed', body, request.signal);
     if (seeded === undefined) return unreachable(route.threadId);
@@ -450,7 +477,7 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
     const result = (await seeded.json()) as { fork?: unknown; answer?: unknown };
     if (result.fork === undefined) return json(result.answer);
     const childId = options.newThreadId?.() ?? randomUUID();
-    const child = await socketFor(childId, 'run', id, request.signal);
+    const child = await socketFor(childId, 'run', id, request.signal, sourceSharedRoot);
     if (child instanceof Response) return child;
     const adopted = await internalPost(
       childId,
@@ -488,7 +515,12 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
     const id = await envelopeId(request, route);
     let outcome: EnsureOutcome;
     try {
-      outcome = await supervisor.ensure(route.threadId, open, request.signal);
+      outcome = await supervisor.ensure(
+        route.threadId,
+        open,
+        request.signal,
+        await usesSharedRoot(route.threadId),
+      );
     } catch (error) {
       if (request.signal.aborted) throw error;
       return json(
@@ -516,11 +548,10 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
       embedded && route.kind === 'stream' && principal.kind === 'embed' && guard !== undefined;
     // 嵌入版下行要能從這一側切：另開一支 signal，客戶端斷線或掃描切掉都中止往對話行程的那條。
     const upstream = new AbortController();
+    // 這條線收掉的訊號。下行登記要聽它本身，不能聽 `outgoing.signal`：Request 用弱參照轉來源的中止，回收之後就傳不到了。
+    const severed = guarded ? AbortSignal.any([request.signal, upstream.signal]) : request.signal;
     const outgoing = guarded
-      ? new Request(request, {
-          signal: AbortSignal.any([request.signal, upstream.signal]),
-          duplex: 'half',
-        } as RequestInit)
+      ? new Request(request, { signal: severed, duplex: 'half' } as RequestInit)
       : request;
     let response: Response;
     try {
@@ -540,16 +571,20 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
         errorResponse(id, 'unknown_error', `thread "${route.threadId}" 的對話行程連不上，請重試。`),
       );
     }
+    const eventStream =
+      route.kind === 'stream' &&
+      response.body !== null &&
+      (response.headers.get('content-type') ?? '').startsWith('text/event-stream');
+    // 緊接著轉送回來就包（中間沒有 `await`），嵌入版的那一層包在外面，稽核照常記 `closed`。
+    if (eventStream) {
+      response = held.wrap(route.threadId, outcome.socket, response, severed);
+    }
     options.onForwarded?.(route.threadId);
     const refused = response.headers.get(EMBED_REFUSED_HEADER);
     if (refused !== null) {
       response.headers.delete(EMBED_REFUSED_HEADER);
       if (principal.kind === 'embed') await recordAccess(principal, route.threadId, route, refused);
     }
-    const eventStream =
-      route.kind === 'stream' &&
-      response.body !== null &&
-      (response.headers.get('content-type') ?? '').startsWith('text/event-stream');
     if (!eventStream) return response;
     return countDownlink(
       route.threadId,
@@ -559,14 +594,57 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
     );
   }
 
+  /**
+   * 人工更正與補標（#3950）交給那條 thread 的對話行程：前台驗完權限、記完稽核才叫這裡。監督行程替它開好行程（`run`，同寫入的路由），
+   * 打內部路由 `label-correct`／`label-backfill`；開不了、連不上、回的不是 2xx 都當 `unavailable`。
+   * 補標不設時限，`stop` 是交件匣停止收件的 signal：中止時前台不再等那條 thread，回 `unavailable`。
+   */
+  async function viaThreadProcess(
+    threadId: string,
+    action: 'label-correct' | 'label-backfill',
+    body: unknown,
+    stop?: AbortSignal,
+  ): Promise<unknown> {
+    const unavailable = { ok: false, error: 'unavailable' };
+    try {
+      const signal =
+        action === 'label-correct'
+          ? AbortSignal.timeout(LABEL_CORRECT_TIMEOUT_MS)
+          : (stop ?? new AbortController().signal);
+      const socket = await socketFor(threadId, 'run', null, signal, await usesSharedRoot(threadId));
+      if (socket instanceof Response) {
+        await socket.body?.cancel();
+        return unavailable;
+      }
+      const response = await internalPost(threadId, socket, action, JSON.stringify(body), signal);
+      if (response === undefined) return unavailable;
+      if (!response.ok) {
+        await response.body?.cancel();
+        return unavailable;
+      }
+      return (await response.json()) as unknown;
+    } catch {
+      return unavailable;
+    }
+  }
+
+  const turnLabels: TurnLabelWriter = {
+    correct: async (threadId, input) =>
+      parseCorrectResult(await viaThreadProcess(threadId, 'label-correct', input)),
+    backfill: async (threadId, from, to, signal) =>
+      parseBackfillResult(await viaThreadProcess(threadId, 'label-backfill', { from, to }, signal)),
+  };
+
   return {
     ...local,
+    turnLabels,
     stopAdmission: () => {
       admissionStopped = true;
       local.stopAdmission();
     },
     close: async () => {
       closed = true;
+      held.close();
       for (const entry of [...streams]) entry.close();
       await local.close();
     },
@@ -585,6 +663,8 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
         if (refusal !== undefined) return refusal;
         if (!EMBED_ROUTE_KINDS.has(route.kind)) return new Response('not found', { status: 404 });
       }
+      // 會話日誌下載：要查帳號簿、寫帳號稽核，兩樣都只在前台；權限跟打不打得開不同，所以排在下面那道之前，不轉給對話行程。
+      if (route.kind === 'log') return local.handle(request);
       // 帳號：那條 thread 要是這個帳號的。在 `ensure` 之前擋，不為一條會被拒的 thread 起對話行程；對話行程收到之後照樣再核一次。
       if (principal.kind === 'account') {
         const notYours = await local.accountRefusal(pathname, principal);

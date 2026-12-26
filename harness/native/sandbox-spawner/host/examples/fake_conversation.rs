@@ -3,7 +3,7 @@
 //! 編在 `nexus-host` 這個 package（要用 `nexus_host::host_protocol`），由 spawner 的 `tests/supervisor.rs` 從共用的 target 目錄起。
 //!
 //! ```text
-//! fake_conversation [--die-before-ready] [--ready-after-ms <毫秒>] [--hello-version <版本>] [--no-loop] [--skip-hello] --socket <路徑> [--host-socket <路徑>]
+//! fake_conversation [--die-before-ready] [--ready-after-ms <毫秒>] [--hello-version <版本>] [--no-loop] [--skip-hello] [--log-dir <目錄>] --socket <路徑> [--host-socket <路徑>]
 //!                   [--pair-socket <路徑> [--no-register] [--ready-before-register] [--die-on-attach | --refuse-attach | --ignore-attach] [--heartbeat-early]]
 //! ```
 //!
@@ -37,6 +37,9 @@
 //! - 緊接在名字後面的 `idle:<毫秒>` 例外，在 `bound` 之前送：監督行程照順序讀同一條管線，前台收到 `up` 時它已經讀到這幾個 `idle`。
 //! - 收到 `drain` 預設回 `drained`，記一行 `drain`。
 //! - 收到 `bind` 起就有一條執行緒每 [`HEARTBEAT`] 送一次 `heartbeat`，跟真的對話行程一樣一綁上就一直送。
+//! - 寫檔類動作（Landlock 的測試用；路徑裡不能有逗號）：`write:<路徑>`（建或追加開檔）、`unlink:<路徑>`、`bind:<路徑>`（在那裡收 Unix socket）、
+//!   `tmpdir`（記一行 `tmpdir <TMPDIR>`，再寫 `<TMPDIR>/probe`），各記一行 `<動作> <路徑> ok` 或 `<動作> <路徑> errno <號>`。
+//! - `--log-dir <目錄>`：記錄寫到 `<目錄>/<socket 檔名>.log`，不寫在 socket 旁邊（run 目錄只准建 socket 時用）。
 //! - 每件事記一行到 `<socket 路徑>.log`：`pid <n>`、`bind <thread>`、`grandchild <n>`、`idle`（送出之後）、`drain`、`eof`、`sigterm`。
 
 // 這支假行程故意設訊號處置（`ignore-term` 等）；`clippy.toml` 禁 `signal` 是為了擋宿主設 SIGCHLD，這裡不是宿主。
@@ -302,6 +305,13 @@ fn run_bridge(path: String, go: Option<String>, on_attach: OnAttach) {
     });
 }
 
+fn outcome(result: std::io::Result<()>) -> String {
+    match result {
+        Ok(()) => "ok".into(),
+        Err(err) => format!("errno {}", err.raw_os_error().unwrap_or(-1)),
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--die-before-ready") {
@@ -318,10 +328,24 @@ fn main() {
         .position(|a| a == "--host-socket")
         .and_then(|i| args.get(i + 1))
         .map(std::path::PathBuf::from);
+    let log_path = match args
+        .iter()
+        .position(|a| a == "--log-dir")
+        .and_then(|i| args.get(i + 1))
+    {
+        Some(dir) => format!(
+            "{dir}/{}.log",
+            std::path::Path::new(&socket)
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+        ),
+        None => format!("{socket}.log"),
+    };
     let file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(format!("{socket}.log"))
+        .open(log_path)
         .unwrap();
     LOG_FD.store(std::os::fd::IntoRawFd::into_raw_fd(file), Ordering::SeqCst);
     // SAFETY：不留 core 檔（`signal:6`、`heap` 會 abort）。
@@ -669,6 +693,33 @@ fn main() {
                             // SAFETY：等訊號。
                             unsafe { libc::pause() };
                         }
+                    }
+                    ("write", path) => log(&format!(
+                        "write {path} {}",
+                        outcome(
+                            std::fs::OpenOptions::new()
+                                .create(true)
+                                .append(true)
+                                .open(path)
+                                .map(drop)
+                        )
+                    )),
+                    ("unlink", path) => log(&format!(
+                        "unlink {path} {}",
+                        outcome(std::fs::remove_file(path))
+                    )),
+                    ("bind", path) => log(&format!(
+                        "bind {path} {}",
+                        outcome(UnixListener::bind(path).map(drop))
+                    )),
+                    ("tmpdir", _) => {
+                        let dir = std::env::var("TMPDIR").unwrap_or_default();
+                        log(&format!("tmpdir {dir}"));
+                        let path = format!("{dir}/probe");
+                        log(&format!(
+                            "write {path} {}",
+                            outcome(std::fs::write(&path, b"x"))
+                        ));
                     }
                     (other, _) => panic!("不認得的動作 {other}"),
                 }

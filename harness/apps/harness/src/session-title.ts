@@ -12,6 +12,9 @@
  *
  * 人打的字＝`turn/start` 的 `kind: 'message'`；`goal` 那一種是機器排的，不算。清完是空的那則也不算：第一則**合格的**才是第一則。
  *
+ * **只放附件、沒打字**：一則合格的人話都沒有時，取第一則帶附件那句的第一個附件名（沒有名字寫「附件」），
+ * 只套 `maxBytes`、不套詞數上限（檔名裡的空白不是詞的分界）。這種標題是**暫時的**：之後打了字，退回標題與模型標題照常寫，蓋掉它。
+ *
  * **兩個上限都是必填參數，沒有預設值**。值由清單上 `#settings/thread-title` 那一列講，兩個入口在起動期解一次、往下傳進來。
  *
  * ## 誰寫、什麼時候寫
@@ -101,6 +104,15 @@ export function fallbackThreadTitle(input: string, limits: ThreadTitleLimits): s
   return utf8Head(words.join(' '), limits.maxBytes).trimEnd();
 }
 
+const UNNAMED_ATTACHMENT_TITLE = '附件';
+
+function attachmentTitle(attachments: unknown, maxBytes: number): string | undefined {
+  if (!Array.isArray(attachments) || attachments.length === 0) return undefined;
+  const name = (attachments[0] as { readonly name?: unknown } | null)?.name;
+  const title = typeof name === 'string' ? normalizeThreadTitle(name, maxBytes) : '';
+  return title === '' ? UNNAMED_ATTACHMENT_TITLE : title;
+}
+
 /**
  * 任何來源的標題正規化：清掉控制字元、空白收成一格、截到 `maxBytes` 個 UTF-8 位元組。跟 {@link fallbackThreadTitle} 差在沒有詞數上限——模型產生的標題走這一支。
  *
@@ -155,17 +167,35 @@ export function renameThreadTitle(
   return { title: normalized, seq: event.seq };
 }
 
-/** 第一則合格的人話推出來的標題，與那一顆 `turn/start` 的 `seq`。一則都沒有是 `undefined`。 */
 function firstFallback(
   events: readonly SessionEvent[],
   limits: ThreadTitleLimits,
-): { readonly title: string; readonly seq: number } | undefined {
+): { readonly title: string; readonly seq: number; readonly fromAttachment: boolean } | undefined {
+  let attached: { title: string; seq: number; fromAttachment: true } | undefined;
   for (const event of events) {
     if (event.type !== 'turn/start' || event.data.kind !== 'message') continue;
     const title = fallbackThreadTitle(event.data.text, limits);
-    if (title !== '') return { title, seq: event.seq };
+    if (title !== '') return { title, seq: event.seq, fromAttachment: false };
+    if (attached !== undefined) continue;
+    const named = attachmentTitle(event.data.attachments, limits.maxBytes);
+    if (named !== undefined) attached = { title: named, seq: event.seq, fromAttachment: true };
   }
-  return undefined;
+  return attached;
+}
+
+/** 是不是只有附件時寫的暫時標題：之後的退回標題與模型標題都可以蓋掉它。 */
+export function isAttachmentTitle(
+  events: readonly SessionEvent[],
+  title: SessionEvent<'session/title'>,
+  limits: ThreadTitleLimits,
+): boolean {
+  if (title.data.source.kind !== 'fallback') return false;
+  const start = events.find((event) => event.seq === title.data.messageSeqs[0]);
+  return (
+    start?.type === 'turn/start' &&
+    start.data.kind === 'message' &&
+    fallbackThreadTitle(start.data.text, limits) === ''
+  );
 }
 
 /**
@@ -186,7 +216,7 @@ export function threadTitleOf(
 }
 
 /**
- * 這條會話還沒有標題的話，從整份日誌裡第一則合格的人話推一個，寫進去。已經有了、或還沒有合格的人話，就不寫。
+ * 這條會話還沒有標題（或只有附件的暫時標題）的話，照檔頭「規則」從整份日誌推一個，寫進去。已經有了、或推不出更好的，就不寫。
  *
  * 叫的人在剛寫下一顆 `turn/start {kind:'message'}` 之後叫，見檔頭「誰寫、什麼時候寫」。
  *
@@ -194,9 +224,12 @@ export function threadTitleOf(
  * @throws 上限不是正整數——叫的人應該已經在起動期驗過（{@link assertThreadTitleLimits}）。
  */
 export function ensureFallbackTitle(log: SessionLog, limits: ThreadTitleLimits): void {
-  if (log.events.some((event) => event.type === 'session/title')) return;
+  const last = log.events.findLast(
+    (event): event is SessionEvent<'session/title'> => event.type === 'session/title',
+  );
+  if (last !== undefined && !isAttachmentTitle(log.events, last, limits)) return;
   const first = firstFallback(log.events, limits);
-  if (first === undefined) return;
+  if (first === undefined || (last !== undefined && first.fromAttachment)) return;
   log.append('session/title', {
     title: first.title,
     messageSeqs: [first.seq],

@@ -68,6 +68,9 @@ class PlanShapesTest(unittest.TestCase):
         for path in ('nexus/harness/src/a.ts', 'harness/elsewhere/a.ts', 'brand-new-dir/a.rs'):
             self.assertEqual(self.plan([path]), {'mode': 'full', 'ts': 'true', 'rust': 'true', 'pack': 'true'}, path)
 
+    def test_docker_check_inputs_under_github_run_everything(self) -> None:
+        self.assertEqual(self.plan(['.github/docker/seccomp-no-landlock.json'])['mode'], 'full')
+
     def test_known_source_path_in_a_feature_pr_stays_light(self) -> None:
         for path in ('harness/packages/nexus-core/src/a.ts', 'packages/nexus-core/src/a.ts', 'web/src/a.tsx'):
             self.assertEqual(self.plan([path])['mode'], 'light', path)
@@ -117,6 +120,7 @@ PACK_PATHS = [
     'harness/apps/harness/src/process-launcher.ts',
     'harness/apps/harness/src/server-log-line.ts',
     'harness/apps/harness/src/sandbox-protocol.ts',
+    'harness/apps/harness/src/docker-check.ts',
     'harness/packages/nexus-core/src/session-filename.ts',
     'harness/native/sandbox-spawner/Cargo.lock',
     'harness/native/sandbox-spawner/rust-toolchain.toml',
@@ -216,6 +220,7 @@ GUARD_INPUT_CASES: dict[str, set[str]] = {
     'harness/native/sandbox-spawner/licenses/musl-1.2.5/COPYRIGHT': guards('release-scripts', 'third-party-notices'),
     'docs/operations.md': guards('release-scripts'),
     'docs/tool-catalog.md': guards('tool-catalog'),
+    'docs/persistence-catalog.md': guards('persistence-schema'),
     'docs/persistence-schema.json': guards('persistence-changes', 'persistence-schema'),
     'docs/persistence-changes/2026-10-23-initial.md': guards('persistence-changes'),
     'harness/apps/harness/src/fixtures/session-format/v2/expected.json': guards('history-source-log-default'),
@@ -353,8 +358,29 @@ class SplitTestsTest(unittest.TestCase):
         return {'harness/apps/harness': [f'src/t{i:04}.test.ts' for i in range(n - 1)], 'web': ['src/w.test.ts']}
 
     def test_below_the_threshold_stays_in_plan(self) -> None:
-        self.assertEqual(plan_ci.split_tests(self.selection(plan_ci.SHARD_THRESHOLD - 1)), [])
+        other = {'harness/packages/nexus-core': [f'src/t{i:04}.test.ts' for i in range(plan_ci.SHARD_THRESHOLD - 1)]}
+        self.assertEqual(plan_ci.split_tests(other), [])
         self.assertEqual(plan_ci.split_tests({}), [])
+
+    def test_other_packages_are_sharded_from_the_threshold_on(self) -> None:
+        other = {'harness/packages/nexus-core': [f'src/t{i:04}.test.ts' for i in range(plan_ci.SHARD_THRESHOLD)]}
+        self.assertEqual(len(plan_ci.split_tests(other)), plan_ci.SHARD_COUNT)
+
+    def test_harness_tests_are_sharded_however_few(self) -> None:
+        shards = plan_ci.split_tests({plan_ci.NEEDS_COMPOSITION_DIR: ['src/a.test.ts']})
+        self.assertEqual(shards, [{plan_ci.NEEDS_COMPOSITION_DIR: ['src/a.test.ts']}, {}])
+
+    def test_an_empty_shard_is_marked_so_the_job_does_not_fail(self) -> None:
+        scope = {'typecheck': [], 'format': [], 'lint': {}, 'tests': {plan_ci.NEEDS_COMPOSITION_DIR: ['src/a.test.ts']}, 'e2e': False}
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / 'output'
+            with mock.patch.object(plan_ci, 'light_scope', return_value=scope), \
+                    mock.patch.object(plan_ci, 'read_changed', return_value=[]), \
+                    mock.patch.dict(os.environ, {'GITHUB_OUTPUT': str(output)}), \
+                    mock.patch('sys.stdout'):
+                self.assertEqual(plan_ci.main(['plan_ci.py', 'light', str(Path(tmp) / 'light')]), 0)
+            lines = dict(line.split('=', 1) for line in output.read_text().splitlines())
+        self.assertEqual(json.loads(lines['test_shards']), ['harness/apps/harness\tsrc/a.test.ts\n', '-'])
 
     def test_shards_partition_the_selection(self) -> None:
         tests = self.selection(plan_ci.SHARD_THRESHOLD)

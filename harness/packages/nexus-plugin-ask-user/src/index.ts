@@ -23,7 +23,7 @@
  * 不是這裡自己再算一次。
  *
  * **它量得到的與量不到的**：`policy-never`（這個 session 沒有人在）與 `no-channel`
- * （沒有 checkpointer，`interrupt()` 會當場拋 `No checkpointer set`）都擋得下來；
+ * （langgraph 沒有 checkpointer，`interrupt()` 會當場拋 `No checkpointer set`；native 是這一次呼叫沒有人可以回答）都擋得下來；
  * **「瀏覽器到底有沒有接上來」它量不到**。那是核准閘門今天就有的同一個盲點
  * （`channel.kind === 'human'` 在那邊也不代表有人真的看得到卡片），這一刀把它原樣繼承，
  * 沒有把它擴大，也沒有只為問答這條路補一半。
@@ -38,7 +38,8 @@
  * 新契約（`@nexus/sdk/v2`）：具名匯出 `manifest`（`contract: 'v2'`）、`apply(handles, config, signal)` 與 `plugin`，**沒有 default**；
  * `src` 不 import `@nexus/core`（套 #1420 的 lint 設定）。要的兩個 handle 由宿主給：
  *
- * - `tools`（`@nexus/tools`，契約 `^2.1.0`）：登記工具，**帶 `rootOnly` 與 `outputSchema` 兩個選項**；工具本體用 `exec.interrupt()`（`2.1.0` 起）。
+ * - `tools`（`@nexus/tools`，契約 `^2.13.0`）：登記工具，**帶 `rootOnly` 與 `outputSchema` 兩個選項**；工具本體用 `exec.interrupt()`，
+ *   工具宣告帶 `repairArguments`（`2.13.0` 起）。
  * - `approvalChannel`（`@nexus/approval-channel`，契約 `^1.0.0`）：行程級的預設答題管道。**在 `apply` 當下抓進閉包**，
  *   呼叫當下才問它的 `current()`：抓住的那份在列卸載之後仍可呼叫，所以「這一列停用之後，開著的 thread 照樣問得到」。
  *
@@ -105,6 +106,47 @@ const askSchema = z.object({
   questions: z.array(questionSchema),
 });
 
+function isRecord(value: JsonValue | undefined): value is { readonly [key: string]: JsonValue } {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * 模型常寫錯而意圖清楚的兩種參數改回正確格式，在照 {@link askSchema} 驗證之前跑：`questions` 是解得出陣列的
+ * JSON 字串、`options` 裡的純字串是選項文字（原字就是 `label`）。其餘原樣交回，由驗證擋下。
+ *
+ * **只改這兩格**：`id`、`question` 本來就是文字，內容像 JSON 也不解。會話日誌與工具卡留的是模型送出的原文，
+ * 所以 web 的 `questionsOf` 認同樣兩種寫法；兩邊讀同一份 `@nexus/wire` 的 `ask-user-argument-shapes.fixture.json` 測。
+ *
+ * 純函式：`langgraph` 恢復時對同一份原參數再跑一次，要得到同一份題目。
+ *
+ * @param args - 模型給的參數。
+ * @returns 改過的副本，或原樣的 `args`。
+ */
+export function repairAskArguments(args: JsonValue): JsonValue {
+  if (!isRecord(args)) return args;
+  let { questions } = args;
+  if (typeof questions === 'string') {
+    try {
+      questions = JSON.parse(questions) as JsonValue;
+    } catch {
+      return args;
+    }
+  }
+  if (!Array.isArray(questions)) return args;
+  return {
+    ...args,
+    questions: (questions as readonly JsonValue[]).map((question) => {
+      if (!isRecord(question) || !Array.isArray(question.options)) return question;
+      return {
+        ...question,
+        options: (question.options as readonly JsonValue[]).map((option) =>
+          typeof option === 'string' ? { label: option } : option,
+        ),
+      };
+    }),
+  };
+}
+
 /**
  * 成功那一條的輸出 schema，註冊時帶。
  * 四條錯誤出口都是 `status: 'error'`，校驗器不驗。
@@ -159,11 +201,20 @@ export const EMPTY_QUESTIONS_MESSAGE = `${ASK_USER_QUESTION_TOOL_NAME} 至少要
 export const NO_CHANNEL_MESSAGE = `這次組裝沒有指定問答管道，${ASK_USER_QUESTION_TOOL_NAME} 不知道該問誰，所以沒有問。這不是有人拒絕回答——是沒有被問到。你要嘛用手上已經有的資料繼續，要嘛說清楚缺了什麼。`;
 
 export function noAnswererMessage(channel: ApprovalChannel): string {
-  return channel.kind === 'policy-never'
-    ? `這個 session 沒有人在（關掉了人工核准），${ASK_USER_QUESTION_TOOL_NAME} 問不到任何人，所以沒有問。` +
-        `這不是有人拒絕回答——是沒有人被問到。你要嘛用手上已經有的資料繼續，要嘛說清楚缺了什麼。`
-    : `這次組裝沒有 checkpointer，問了之後接不回來，${ASK_USER_QUESTION_TOOL_NAME} 所以沒有問。` +
-        `這不是有人拒絕回答——是沒有可用的問答管道。`;
+  if (channel.kind === 'policy-never') {
+    return (
+      `這個 session 沒有人在（關掉了人工核准），${ASK_USER_QUESTION_TOOL_NAME} 問不到任何人，所以沒有問。` +
+      `這不是有人拒絕回答——是沒有人被問到。你要嘛用手上已經有的資料繼續，要嘛說清楚缺了什麼。`
+    );
+  }
+  const why =
+    channel.kind === 'no-channel' && channel.reason === 'unanswerable-call'
+      ? '這一次呼叫沒有人可以回答'
+      : '這次組裝沒有 checkpointer，問了之後接不回來';
+  return (
+    `${why}，${ASK_USER_QUESTION_TOOL_NAME} 所以沒有問。` +
+    `這不是有人拒絕回答——是沒有可用的問答管道。`
+  );
 }
 
 /**
@@ -186,6 +237,7 @@ export function createAskUserTool(
     name: ASK_USER_QUESTION_TOOL_NAME,
     description: ASK_USER_QUESTION_DESCRIPTION,
     schema: askSchema,
+    repairArguments: repairAskArguments,
     run: async ({ questions }, exec): Promise<NexusToolResult> => {
       // **回 `ok: false`，不是 `throw`。** 兩者在模型那頭
       // 看起來一樣，在執行期不一樣：這個工具的四條錯誤出口有一條發生在 **resume
@@ -219,7 +271,7 @@ export function createAskUserTool(
           AskUserAnswer | undefined;
       } catch (error) {
         if (isHumanInputUnavailable(error))
-          return refusal(noAnswererMessage({ kind: 'no-channel' }));
+          return refusal(noAnswererMessage({ kind: 'no-channel', reason: 'unanswerable-call' }));
         throw error;
       }
 
@@ -260,7 +312,7 @@ export type AskUserToolsHandle = Pick<ToolRegistry, 'register'>;
 
 export type AskUserChannelHandle = Pick<ApprovalChannelService, 'current'>;
 
-const tools = defineHandle<AskUserToolsHandle>()('tools', '^2.1.0');
+const tools = defineHandle<AskUserToolsHandle>()('tools', '^2.13.0');
 const approvalChannel = defineHandle<AskUserChannelHandle>()('approvalChannel', '^1.0.0');
 
 export const manifest = defineManifestV2({

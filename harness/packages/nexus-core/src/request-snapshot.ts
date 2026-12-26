@@ -148,7 +148,9 @@ import type { AgentMiddleware } from './base-types.js';
 import { currentModelCallHandle } from './model-call-scope.js';
 import type { ModelCallHandle } from './model-call-scope.js';
 import { bindModelConfig } from './model-binding.js';
+import { flushCheckpoint } from './session-checkpoint-policy.js';
 import type { CheckpointSessions } from './session-checkpoint-policy.js';
+import { TurnCancelledError, turnCancelSignalOf } from './turn-cancel.js';
 import { nestingExceeds } from './logged-message.js';
 import {
   SESSION_EVENT_MAX_DEPTH,
@@ -449,6 +451,7 @@ class RequestSnapshotHandler extends BaseCallbackHandler {
     private readonly call: ModelCallHandle | undefined,
     private readonly sessions: CheckpointSessions,
     private readonly flushBeforeDispatch: boolean,
+    private readonly signal: AbortSignal | undefined,
   ) {
     super();
   }
@@ -472,7 +475,13 @@ class RequestSnapshotHandler extends BaseCallbackHandler {
       ),
     );
     this.call?.ensureStarted();
-    if (this.flushBeforeDispatch) await this.sessions.flush(this.log);
+    // 停止先到就不送。這裡拋的錯由外層的 `turnCancelModelSignal` 照訊號收：root 中止、子代理回空訊息。
+    if (
+      this.flushBeforeDispatch &&
+      (await flushCheckpoint(this.sessions, this.log, this.signal)) === 'aborted'
+    ) {
+      throw new TurnCancelledError();
+    }
     noteSentRequest(this.log, messages, extraParams?.['options']);
   }
 }
@@ -617,7 +626,13 @@ export async function preRecordRequestSnapshot<T>(
   );
   recordRequestSnapshot(log, extracted);
   call?.ensureStarted();
-  if (deps.flushBeforeDispatch) await deps.sessions.flush(log);
+  if (deps.flushBeforeDispatch) {
+    const signal = turnCancelSignalOf({ configurable: request.runtime?.configurable });
+    // 只有 root 走這裡，往外拋中止是安全的。
+    if ((await flushCheckpoint(deps.sessions, log, signal)) === 'aborted') {
+      throw new TurnCancelledError();
+    }
+  }
   return preRecorded.run(extracted, next);
 }
 
@@ -657,7 +672,16 @@ export function createRequestSnapshotRecorder(
       const expected = preRecorded.getStore();
       const watcher =
         expected === undefined
-          ? new RequestSnapshotHandler(log, call, sessions, options.flushBeforeDispatch)
+          ? new RequestSnapshotHandler(
+              log,
+              call,
+              sessions,
+              options.flushBeforeDispatch,
+              turnCancelSignalOf({
+                configurable: (request as { runtime?: { configurable?: unknown } }).runtime
+                  ?.configurable,
+              }),
+            )
           : new RequestSnapshotCheckHandler(expected, log);
       return handler({
         ...request,

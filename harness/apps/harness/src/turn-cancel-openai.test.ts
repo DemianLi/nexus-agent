@@ -163,7 +163,7 @@ describe('真的 ChatOpenAI 串到一半按停止', () => {
 
       // 那半段在日誌裡沿用即時那則的 id（讓重新整理時補送與歷史對得上，不畫成兩則），但**不因此評得到**：
       // 評分的兩處讀方都明確排除 `interrupted`，web 的 `isRatable` 也照舊把被停下來的那則排掉。哪天排除被拿掉，下面的
-      // `target-not-found` 先紅。
+      // `target_not_found` 先紅。
       const stopped = frames
         .reduce(reduceConversation, emptyConversation())
         .entries.find((entry) => entry.kind === 'ai' && entry.stopped === true);
@@ -180,7 +180,7 @@ describe('真的 ChatOpenAI 串到一半按停止', () => {
             ifVersion: null,
           },
         ),
-      ).toEqual({ ok: false, error: { code: 'target-not-found', messageId } });
+      ).toEqual({ ok: false, error: { code: 'target_not_found', messageId } });
 
       // 下一輪：送出去的請求依序是那句話、那半段、這句話。
       await pump.submit({ kind: 'message', text: '繼續' });

@@ -47,6 +47,8 @@
  * @module
  */
 
+import type { UplinkResultOf } from './uplink-result-schema.js';
+
 /** 這個檔定義的八支 method（#2957 加了刪除與復原）。 */
 export const THREAD_MANAGEMENT_METHODS = [
   'thread.pin',
@@ -148,10 +150,10 @@ export type ThreadManagementCommand =
   | ThreadRestoreCommand;
 
 /** 沒有這條會話（dsh `session/not-found`）。 */
-export type ThreadNotFound = { readonly code: 'thread_not_found' };
+export type ThreadNotFound = Extract<ThreadPinError, { readonly code: 'thread_not_found' }>;
 
 /** 釘選失敗的原因：沒有這條會話，或它已經封存（封存的會話不能釘）。 */
-export type ThreadPinError = ThreadNotFound | { readonly code: 'thread_archived' };
+export type ThreadPinError = Extract<UplinkResultOf<'thread.pin'>, { readonly ok: false }>['error'];
 
 /**
  * 一條會話還有哪幾類工作在跑（dsh `SessionActivity` 的四個擁有者是 turn／job／subagent／schedule，我們對得上的是兩類）：
@@ -170,86 +172,68 @@ export type ThreadActivityKind = (typeof THREAD_ACTIVITY_KINDS)[number];
  * 封存失敗的原因：沒有這條會話，或它還在跑而且沒帶 `stopActivity`（dsh `workspace/session-active`）。
  * `activity` 照 dsh：它的 `session-active` 錯誤也帶著各 provider 回報的 activity，這裡同樣帶，讓畫面講得出「為什麼不能封存」。選填：舊的 server 沒有。
  */
-export type ThreadArchiveError =
-  | ThreadNotFound
-  | { readonly code: 'thread_active'; readonly activity?: readonly ThreadActivityKind[] };
+export type ThreadArchiveError = Extract<
+  UplinkResultOf<'thread.archive'>,
+  { readonly ok: false }
+>['error'];
 
 /** 改名失敗的原因：沒有這條會話，或標題不合法（dsh `session/title-invalid`）。 */
-export type ThreadRenameError =
-  ThreadNotFound | { readonly code: 'title_invalid'; readonly message?: string };
+export type ThreadRenameError = Extract<
+  UplinkResultOf<'thread.rename'>,
+  { readonly ok: false }
+>['error'];
 
 /** 釘選／取消釘選的結果：整個釘選集合。取消對不在集合裡的 id 也是 `ok`（冪等）。 */
-export type ThreadPinResult =
-  | { readonly ok: true; readonly value: Pick<ThreadListSets, 'pinnedThreadIds'> }
-  | { readonly ok: false; readonly error: ThreadPinError };
+export type ThreadPinResult = UplinkResultOf<'thread.pin'>;
 
 /** 取消釘選**不會失敗**：不在集合裡、甚至沒有這條會話都是 no-op（dsh `unpinSession` 不檢查）。 */
-export type ThreadUnpinResult = {
-  readonly ok: true;
-  readonly value: Pick<ThreadListSets, 'pinnedThreadIds'>;
-};
+export type ThreadUnpinResult = UplinkResultOf<'thread.unpin'>;
 
 /** 封存的結果：整個封存集合。 */
-export type ThreadArchiveResult =
-  | { readonly ok: true; readonly value: Pick<ThreadListSets, 'archivedThreadIds'> }
-  | { readonly ok: false; readonly error: ThreadArchiveError };
+export type ThreadArchiveResult = UplinkResultOf<'thread.archive'>;
 
 /** 取消封存的結果：整個封存集合。**不會失敗**，冪等（dsh `unarchiveSession` 不檢查）。 */
-export type ThreadUnarchiveResult = {
-  readonly ok: true;
-  readonly value: Pick<ThreadListSets, 'archivedThreadIds'>;
-};
+export type ThreadUnarchiveResult = UplinkResultOf<'thread.unarchive'>;
 
 /** 改名的結果：受理後的標題與記下它的那顆事件的 `seq`。 */
-export type ThreadRenameResult =
-  | { readonly ok: true; readonly value: { readonly title: string; readonly seq: number } }
-  | { readonly ok: false; readonly error: ThreadRenameError };
+export type ThreadRenameResult = UplinkResultOf<'thread.rename'>;
 
 /**
  * 分叉失敗的原因：沒有這條會話，或指名的那一則分不出去（dsh `session/fork-unavailable`）——它不是這條 thread 的 root 回覆
  * （使用者的話、子代理的回覆、找不到這個 `messageId`）、它那一輪還沒收尾，或那一輪是失敗收尾的（dsh 的分支鈕對失敗收尾的輪不給，
  * `turn-tail.ts` 的 `branchUnavailable`）。
  */
-export type ThreadForkError = ThreadNotFound | { readonly code: 'fork_unavailable' };
+export type ThreadForkError = Extract<
+  UplinkResultOf<'thread.fork'>,
+  { readonly ok: false }
+>['error'];
 
 /** 分叉的結果：新 thread 的 id（server 產生）。 */
-export type ThreadForkResult =
-  | { readonly ok: true; readonly value: { readonly threadId: string } }
-  | { readonly ok: false; readonly error: ThreadForkError };
+export type ThreadForkResult = UplinkResultOf<'thread.fork'>;
 
 /**
  * 刪除失敗的原因：沒有這條會話；它正在刪或正在復原（另一件還沒做完，
  * `thread_busy`）；它已經在已刪除存放區（`thread_deleted`）。
  */
-export type ThreadDeleteError =
-  ThreadNotFound | { readonly code: 'thread_busy' } | { readonly code: 'thread_deleted' };
+export type ThreadDeleteError = Extract<
+  UplinkResultOf<'thread.delete'>,
+  { readonly ok: false }
+>['error'];
 
 /** 刪除的結果：刪除後這條會話的寬限期（毫秒時間戳）。 */
-export type ThreadDeleteResult =
-  | {
-      readonly ok: true;
-      readonly value: {
-        readonly threadId: string;
-        readonly deletedAt: number;
-        readonly expiresAt: number;
-      };
-    }
-  | { readonly ok: false; readonly error: ThreadDeleteError };
+export type ThreadDeleteResult = UplinkResultOf<'thread.delete'>;
 
 /**
  * 復原失敗的原因。**寬限期過了**（`restore_expired`）與**原處已有同 id**（`restore_conflict`）分開回，畫面才講得出是哪一種；
  * 檔案都留著，不覆寫。
  */
-export type ThreadRestoreError =
-  | { readonly code: 'thread_not_deleted' }
-  | { readonly code: 'thread_busy' }
-  | { readonly code: 'restore_expired' }
-  | { readonly code: 'restore_conflict' };
+export type ThreadRestoreError = Extract<
+  UplinkResultOf<'thread.restore'>,
+  { readonly ok: false }
+>['error'];
 
 /** 復原的結果。 */
-export type ThreadRestoreResult =
-  | { readonly ok: true; readonly value: { readonly threadId: string } }
-  | { readonly ok: false; readonly error: ThreadRestoreError };
+export type ThreadRestoreResult = UplinkResultOf<'thread.restore'>;
 
 /**
  * 已刪除清單的一列（`GET /threads/deleted`，全域，只列這個專案格的）。`expiresAt` 是寬限期到期的毫秒時間戳，過了就不能復原。

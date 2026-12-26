@@ -213,7 +213,7 @@ export type TurnAbortCause =
  *   判法見 {@link ./max-tokens.ts}。中止蓋過它（`agent.ts:349-355`）。
  * - **`max-turns`**：這一輪撞到輪數上限收掉（[#2416](https://github.com/DemianLi/nexus-agent/issues/2416)）。
  *   寫它的只有 native 下的背景子代理（撞到規格的 `maxTurns`，`harness/apps/harness/src/background-subagents.ts`）；讀盤驗證、對話史與軌跡、
- *   token-meter 的 `endOf` 都認得它。
+ *   token-meter 的 `turnEndKindOf` 都認得它。
  * - **`interrupted`**：行程在這一輪中間死了，**續接時補寫的收尾**（[#721](https://github.com/DemianLi/nexus-agent/issues/721)，
  *   {@link ./interrupted-turn.ts}）。照 dsh 的 `interrupted`（`packages/core/session/src/types.ts:215-221`，`477b4f4`）。
  *   它由續接那一刻的 agent 層寫，不是那一輪自己寫的：行程活著的時候沒有人寫得出它。**讀者把它當「這一輪不是正常
@@ -281,7 +281,7 @@ export interface SessionTitleModelIdentity {
  * - `provider`：模型依第一則合格的人話產生的（#650）。`provider` 是產生器的身分，`model` 是那一次走的路由。
  *
  * - `user`：使用者改的名（[#633](https://github.com/DemianLi/nexus-agent/issues/633)，dsh `rename` 寫的那一種）。**釘住這個標題**：
- *   之後不會再有自動產生的標題蓋過它（退回標題本來就只在沒有標題時寫；模型標題在寫入前看到最後一顆是 `user` 就放棄）。`messageSeqs`
+ *   之後不會再有自動產生的標題蓋過它（退回標題本來就只在沒有標題、或只有附件的暫時標題時寫；模型標題在寫入前看到最後一顆是 `user` 就放棄）。`messageSeqs`
  *   是空陣列——沒有哪幾則人話推出它。
  */
 export type SessionTitleSource =
@@ -740,6 +740,14 @@ export interface SessionEventMap {
    */
   'model/start': { readonly route?: ModelRoute };
   /**
+   * 這次呼叫第一段非空的文字或推理到了（[#3460](https://github.com/DemianLi/nexus-agent/issues/3460)）：這顆的 `time` 就是首字時刻。
+   * `modelCall` 指它的 `model/start`，一次呼叫最多一筆（寫入點見 `model-call-scope.ts` 的 `beginFirstToken`）。只帶工具呼叫的回覆、
+   * 非串流的呼叫與沒有這個事件的舊日誌都沒有它，讀的人當「沒記」，不是 0。
+   *
+   * 標 `ignorable`：它不進模型也不左右重建，舊 runtime 略過它是對的，所以不升格式版本。
+   */
+  'model/first-token': { readonly modelCall: number };
+  /**
    * 使用者替這條會話選了下一步起用的模型與推理強度（[#723](https://github.com/DemianLi/nexus-agent/issues/723)）。
    *
    * 照 dsh 的 `model/selection`（`packages/api/session-controller/src/agent.ts:333-336`，`5badb15`）：通過型錄驗證之後才寫，**記意圖**；
@@ -867,8 +875,8 @@ export interface SessionEventMap {
    * ## 對 dsh 的三處偏離
    *
    * - **沒有 `stream`**（逐字的時間紀錄）。dsh 重播用的是整則訊息；`stream` 只在串流中途斷線、要把
-   *   還在跑的那次接回來時用，而我們沒有中途重接（wire 拒收 `since`）。寫入點也看不到逐字片段：v3 的
-   *   逐字片段不走模型層的回呼，只有 pump 看得到（native 下模型的殼把串流事件餵給起訖紀錄器，累積的是半段回覆，不是逐字時間紀錄）。
+   *   還在跑的那次接回來時用，而我們沒有中途重接（wire 拒收 `since`）。模型殼看得到逐字片段，
+   *   但只記首字時刻（`model/first-token`），native 下另累積半段回覆；兩者都不是逐字時間紀錄。
    * - **`assistant/attempt` 只在串流中途失敗又整次重打時才有**（#520，見下一格）。其餘失敗、沒產出看得見內容的那一次，
    *   dsh 記下它的串流；我們沒有 `stream` 可記，那一次在日誌上是一對中間沒有 `assistant/message` 的 `model/start`／`model/end`。
    * - **沒有 `turn`，也沒有 `usage`**。`turn` 同 `tool/call`（由 `seq` 推）；`step` 的對應物是 `modelCall`（#1021，
@@ -1340,7 +1348,7 @@ export interface SessionEventMap {
    *
    * ## 同一個 `callId` 可能有兩顆
    *
-   * 被核准閘門中斷的那次，resume 之後以同一個 `callId` 再進一次（實測；同批沒被擋的不重跑）。
+   * 被核准閘門中斷的那次，resume 之後以同一個 `callId` 再進一次（實測；同批已經做完的不重跑，子代理裡靠 `tool-barrier.ts`）。
    * native loop 不重進：接回時圍堵替每一顆還停在提問上的呼叫補記同一顆
    * （`containment.ts`，`human-input.ts` 的 `onResumed`），日誌一樣。
    * 所以暫停那一輪留一顆沒配對的、後面跟著 `interrupt/raised`，resume 那一輪再一對——
@@ -1710,7 +1718,7 @@ const TURN_ABORT_CAUSE_KINDS: ReadonlySet<string> = new Set(
 
 /**
  * `turn/end` 的 `reason` 只准 {@link TurnEndReason} 的成員。不認得的理由要拒：有讀方把不認得的理由當成正常完成
- * （`@nexus/plugin-trajectory` 與 `@nexus/plugin-token-meter` 的 `endOf`），新版寫的理由給舊讀方讀就會靜靜讀錯。
+ * （`@nexus/plugin-trajectory` 與 `@nexus/plugin-token-meter` 讀 `turnEndKindOf` 的退路），新版寫的理由給舊讀方讀就會靜靜讀錯。
  * {@link TurnEndReason} 是封閉聯集，所以驗得了。
  */
 function validateTurnEndReason(reason: unknown, subject: string): void {
@@ -2672,25 +2680,6 @@ export class SessionLog implements SessionLogView {
  */
 export function currentTurnStart(events: readonly SessionEvent[]): number {
   return latestTurnView(events).start;
-}
-
-/**
- * 當前這一段物理輪次**還開著**的話，它的 `turn/start` 的位置；已經收工（`turn/end` 或 `turn/failed`）或根本沒有
- * 就是 `-1`（[#953](https://github.com/DemianLi/nexus-agent/issues/953)）。
- *
- * 「開著」＝這一輪正在跑：`turn/start` 在 `try` 之前 append（見 `harness/apps/harness` 的 `goal-driver.ts` `turnClosed` 那段），所以日誌上
- * 開著的那一輪不會是「跑過但沒有頭」，也不會是上一個行程留下的——續接時補寫 `turn/end { interrupted }`、舊檔補
- * `session/end-seed`，{@link currentTurnStart} 本來就停在那顆。**停在核准點的那一輪有 `turn/end`**，所以不算開著。
- *
- * 讀它的人是**畫面那一側**要知道「日誌尾巴上有一輪還沒寫完」：它的回覆還沒落盤，不是缺。續行排程器的就緒判準
- * （`turnClosed`）要的是為什麼收工的原因，不只是有沒有，所以不共用這個。
- *
- * @param events - 一份會話日誌到目前為止的全部事件，照 `seq` 排。
- * @returns 開著的那一輪的 `turn/start` 索引；沒有開著的是 `-1`。
- */
-export function openTurnStart(events: readonly SessionEvent[]): number {
-  const view = latestTurnView(events);
-  return view.phase === 'open' ? view.start : -1;
 }
 
 /** 開新的邏輯輪的那一種 `turn/start`：`kind` 收窄成不是 `resume`。守衛的假支不會被誤收窄掉整個 `turn/start`。 */

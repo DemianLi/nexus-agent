@@ -19,7 +19,7 @@ export function PlanPreviewTab({ plan, ref }: { plan: PlanDocument; ref?: Ref<HT
       tabIndex={0}
     >
       <div className="text-body mx-auto max-w-3xl">
-        <MarkdownText text={plan.markdown} />
+        <MarkdownText text={plan.markdown} headingBase={1} />
       </div>
     </section>
   );

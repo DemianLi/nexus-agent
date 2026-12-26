@@ -1,6 +1,7 @@
-import type { Event, WireClient } from '@nexus/wire';
+import type { Event } from '@nexus/wire';
 import { act } from '@testing-library/react';
 import { vi } from 'vitest';
+import { stubClient, type StubMethods } from './stub-client';
 
 interface Line {
   push(...events: Event[]): void;
@@ -8,7 +9,7 @@ interface Line {
   fail(failure: string | Error): void;
 }
 
-export function scriptedClient(extra: Record<string, unknown> = {}) {
+export function scriptedClient(extra: StubMethods = {}) {
   const lines: Line[] = [];
   let failOpen: string | Error | undefined;
   const openEvents = vi.fn(async () => {
@@ -40,7 +41,7 @@ export function scriptedClient(extra: Record<string, unknown> = {}) {
       }
     })();
   });
-  const client = {
+  const client = stubClient({
     openEvents,
     threadHistory: async () => ({
       kind: 'ok',
@@ -48,7 +49,7 @@ export function scriptedClient(extra: Record<string, unknown> = {}) {
     }),
     slashList: async () => ({ kind: 'ok', commands: [] }),
     ...extra,
-  } as unknown as WireClient;
+  });
   return {
     client,
     openEvents,

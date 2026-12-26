@@ -192,6 +192,89 @@ describe('附件列', () => {
     expect(screen.queryByTestId('attachment-rail')).toBeNull();
   });
 
+  describe('移除之後焦點落在哪（web-ui §8：焦點本來會丟掉時才搬）', () => {
+    const three = () => {
+      render(<Host />);
+      fireEvent.paste(textarea(), {
+        clipboardData: {
+          files: [pdf('a.pdf'), pdf('b.pdf'), pdf('c.pdf')],
+          types: ['Files'],
+          getData: () => '',
+        },
+      });
+    };
+    const removeButton = (name: string) => screen.getByRole('button', { name: `移除 ${name}` });
+    const press = (name: string) => {
+      removeButton(name).focus();
+      fireEvent.click(removeButton(name));
+    };
+
+    it('移掉中間那個：交給下一個的移除鈕', () => {
+      three();
+      press('b.pdf');
+      expect(document.activeElement).toBe(removeButton('c.pdf'));
+    });
+
+    it('移掉最後一個：交給上一個的移除鈕', () => {
+      three();
+      press('c.pdf');
+      expect(document.activeElement).toBe(removeButton('b.pdf'));
+    });
+
+    it('移掉唯一一個：交給輸入框', () => {
+      render(<Host />);
+      fireEvent.paste(textarea(), {
+        clipboardData: { files: [pdf('a.pdf')], types: ['Files'], getData: () => '' },
+      });
+      press('a.pdf');
+      expect(document.activeElement).toBe(textarea());
+    });
+
+    it('焦點本來不在那張卡上：不搶', () => {
+      three();
+      const add = screen.getByRole('button', { name: '加入附件' });
+      add.focus();
+      fireEvent.click(removeButton('b.pdf'));
+      expect(chips()).toHaveLength(2);
+      expect(document.activeElement).toBe(add);
+    });
+
+    it('鎖住時移不掉：焦點留在原本的移除鈕', () => {
+      const items: DraftAttachment[] = [
+        { id: 'a', file: pdf('a.pdf'), kind: 'file' },
+        { id: 'b', file: pdf('b.pdf'), kind: 'file' },
+      ];
+      const onRemove = vi.fn();
+      render(
+        <Composer
+          draft=""
+          onDraftChange={() => {}}
+          placeholder=""
+          canSend={false}
+          onSubmit={() => {}}
+          commands={[]}
+          onRunCommand={() => true}
+          stoppable={false}
+          stopDisabled={false}
+          onStop={() => {}}
+          removalLocked
+          attachments={{ items, onAdd: () => {}, onRemove }}
+        />,
+      );
+      press('a.pdf');
+      expect(onRemove).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(removeButton('a.pdf'));
+    });
+  });
+
+  it('附件列是一個有名字的 group', () => {
+    render(<Host />);
+    fireEvent.paste(textarea(), {
+      clipboardData: { files: [pdf()], types: ['Files'], getData: () => '' },
+    });
+    expect(screen.getByRole('group', { name: '附件' })).toBe(screen.getByTestId('attachment-rail'));
+  });
+
   it('移除鈕手機上（沒有 hover 的裝置）一直看得到，滑鼠才在移上去時才顯示', () => {
     render(<Host />);
     fireEvent.paste(textarea(), {

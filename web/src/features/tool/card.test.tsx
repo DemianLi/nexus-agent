@@ -1295,7 +1295,9 @@ describe('換成 SG 之後每一項資訊都還在（#1682 B2）', () => {
     renderEntry: () => null,
     history: () => new Promise(() => {}),
     stateOf: () => 'running',
+    pendingOf: () => ({ total: 0, messageIds: [] }),
     echoesOf: () => [],
+    runningToolsOf: () => [],
     send: () => new Promise(() => {}),
     interrupt: () => new Promise(() => {}),
   };
@@ -1329,11 +1331,12 @@ describe('換成 SG 之後每一項資訊都還在（#1682 B2）', () => {
     ['同一類共用標題', 'read_file'],
     ['MCP 工具', 'mcp__files__stat'],
     ['宿主頁工具', 'page__pick_date'],
-  ])('標題不是專屬的（%s）：工具名在列上（sm 以上）', (_, name) => {
+  ])('標題不是專屬的（%s）：工具名在列上（卡夠寬時）', (_, name) => {
     render(<ToolCard entry={tool({ name })} />);
     const code = within(trigger()).getByText(name);
     expect(code.tagName).toBe('CODE');
-    expect(code.className).toContain('sm:inline');
+    expect(code.className).toContain('@xl/tool:inline');
+    expect(code.closest('.\\@container\\/tool')).not.toBeNull();
   });
 
   it('失敗的狀態字是 destructive', () => {
@@ -1341,20 +1344,20 @@ describe('換成 SG 之後每一項資訊都還在（#1682 B2）', () => {
     expect(within(trigger()).getByText('失敗').getAttribute('data-variant')).toBe('destructive');
   });
 
-  it('歸屬：sm 以上在列上，手機在展開區', () => {
+  it('歸屬：卡夠寬時在列上，窄時在展開區', () => {
     render(
       <ToolCard
         entry={tool({ attribution: { kind: 'subagent', name: 'writer', callId: 'c0' } })}
       />,
     );
     expect(
-      within(trigger()).getByText('子代理 writer').closest('.sm\\:inline-flex'),
+      within(trigger()).getByText('子代理 writer').closest('.\\@xl\\/tool\\:inline-flex'),
     ).not.toBeNull();
     const area = expanded();
     expect(
       within(area as HTMLElement)
         .getByText('子代理 writer')
-        .closest('.sm\\:hidden'),
+        .closest('.\\@xl\\/tool\\:hidden'),
     ).not.toBeNull();
   });
 
@@ -1371,7 +1374,9 @@ describe('換成 SG 之後每一項資訊都還在（#1682 B2）', () => {
     );
     const area = expanded() as HTMLElement;
     expect(diffLines(area)).toEqual(['diff --git a/a.ts b/a.ts', '@@', '-a', '+b']);
-    expect(within(area).getByText('子代理 writer').closest('.sm\\:hidden')).not.toBeNull();
+    expect(
+      within(area).getByText('子代理 writer').closest('.\\@xl\\/tool\\:hidden'),
+    ).not.toBeNull();
   });
 
   it('寫檔：行數在列上，diff 在展開區，沒有 SG 的結果框', () => {
@@ -1482,5 +1487,25 @@ describe('換成 SG 之後每一項資訊都還在（#1682 B2）', () => {
     const area = expanded() as HTMLElement;
     expect(area.querySelector('[data-subagent-model]')?.textContent).toBe('模型：m');
     expect(within(area).getByRole('button', { name: '只停這個子代理' })).toBeTruthy();
+  });
+});
+
+describe('執行時間（#3926）', () => {
+  const timed = tool({ status: 'done', startedAt: 1000, approvedAt: 4000, settledAt: 4250 });
+
+  it('一列一句、已完成：列尾寫「執行」，從核准通過算起', () => {
+    render(<ToolCard entry={timed} line />);
+    expect(screen.getByTestId('tool-exec-time').textContent).toBe('，執行 250 ms');
+  });
+
+  it('不是一列一句（觀測分頁、照舊畫卡的）：不畫', () => {
+    render(<ToolCard entry={timed} />);
+    expect(screen.queryByTestId('tool-exec-time')).toBeNull();
+  });
+
+  it('執行中（沒有收尾時刻）：不畫', () => {
+    const { settledAt: _settled, ...running } = timed;
+    render(<ToolCard entry={{ ...running, status: 'running' }} line />);
+    expect(screen.queryByTestId('tool-exec-time')).toBeNull();
   });
 });

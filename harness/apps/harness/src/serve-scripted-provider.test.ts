@@ -103,6 +103,6 @@ describe('serve：patch 換掉提供者之後，腳本回合跑在真的組裝�
     maxBytes: 64
 `);
     if (result.ok) throw new Error('上限調成 64 位元組，卻讀到了 200 位元組的那一行');
-    expect(result.error.code).toBe('deliverable/too-large');
+    expect(result.error.code).toBe('deliverable_too_large');
   }, 60000);
 });

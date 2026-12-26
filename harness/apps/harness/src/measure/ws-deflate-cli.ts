@@ -7,6 +7,8 @@
  * ```bash
  * # 一條連線的位元組與各組壓縮參數的比較
  * pnpm --filter @nexus/harness exec node --import tsx src/measure/ws-deflate-cli.ts bytes
+ * # 信封逐欄位的組成，與去掉重複編號、增量合併各省多少（壓縮關、開各錄一輪）
+ * pnpm --filter @nexus/harness exec node --import tsx src/measure/ws-deflate-cli.ts envelope --token-delay 20
  * # N 條連線看同一輪回覆：serve 的記憶體、CPU、送完的時間
  * pnpm --filter @nexus/harness exec node --import tsx src/measure/ws-deflate-cli.ts load --connections 1024 --chars 300 --token-delay 60 --repeat 3
  * # 同一個 serve 行程跑 20 輪，看記憶體有沒有逐輪往上爬；`--reconnect` 每輪換一批新連線
@@ -19,14 +21,18 @@
 import { parseArgs } from 'node:util';
 import {
   breakdown,
+  composeEnvelope,
   drainTurn,
   hostCpu,
   openViewer,
+  plainWireBytes,
   serveUsage,
   simulateDeflate,
+  slimFrames,
   startMeasuredServe,
 } from './ws-deflate.js';
-import type { Viewer } from './ws-deflate.js';
+import type { Slimming, Viewer } from './ws-deflate.js';
+import { MUX_DEFLATE } from '../wire-mux.js';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -38,6 +44,7 @@ const { values, positionals } = parseArgs({
     rounds: { type: 'string', default: '1' },
     reconnect: { type: 'boolean', default: false },
     modes: { type: 'string', default: 'off,on' },
+    windows: { type: 'string', default: '16,33,50,100,200' },
   },
 });
 const replyChars = Number(values.chars);
@@ -103,6 +110,96 @@ async function bytes(compression: boolean): Promise<void> {
     viewer.close();
     await serve.close();
   }
+}
+
+/** 一輪回覆錄下的下行訊息與上線位元組。 */
+async function record(compression: boolean) {
+  const serve = await startMeasuredServe({ compression, replyChars, tokenDelayMs });
+  const viewer = openViewer(serve, { recordMessages: true });
+  try {
+    const events = await viewer.client.openEvents(THREAD);
+    await viewer.client.runStart(THREAD, '請說明本案的採購程序。');
+    await drainTurn(events);
+    await sleep(500);
+    const raws = viewer.messages.map((message) => message.raw);
+    const recorded = { raws, wire: viewer.wireBytes(), negotiated: viewer.extensions() };
+    await events.return?.(undefined);
+    return recorded;
+  } finally {
+    viewer.close();
+    await serve.close();
+  }
+}
+
+/** 出貨參數下模擬壓縮後的位元組。保留字典時 `ws` 每顆都壓，所以門檻是 0。 */
+const shippingDeflate = (raws: readonly string[]): Promise<number> =>
+  simulateDeflate(raws, {
+    level: MUX_DEFLATE.zlibDeflateOptions.level,
+    windowBits: MUX_DEFLATE.serverMaxWindowBits,
+    memLevel: MUX_DEFLATE.zlibDeflateOptions.memLevel,
+    skipDeflateAndDictionaryBelowBytes: 0,
+  });
+
+async function envelope(): Promise<void> {
+  const off = await record(false);
+  const on = await record(true);
+  const composition = composeEnvelope(off.raws);
+  console.log(
+    JSON.stringify({
+      replyChars,
+      tokenDelayMs,
+      messages: composition.messages,
+      deltas: composition.deltas,
+      // 兩組「實收／算出」用來核對算法：不壓要一位元組不差，壓的是模擬值。
+      off: { wire: off.wire, computed: plainWireBytes(off.raws) },
+      on: { negotiated: on.negotiated, wire: on.wire, simulated: await shippingDeflate(on.raws) },
+    }),
+  );
+  const total = plainWireBytes(off.raws);
+  console.log('\n| 欄位 | byte | 占比 | 每顆增量 |\n| --- | ---: | ---: | ---: |');
+  for (const [field, size] of Object.entries(composition.fields).sort((a, b) => b[1] - a[1])) {
+    const perDelta = field.includes('以外') ? '—' : (size / composition.deltas).toFixed(1);
+    console.log(`| ${field} | ${size} | ${((size / total) * 100).toFixed(1)}% | ${perDelta} |`);
+  }
+  const dedup: Slimming = { dropIdLine: true, dropEventId: true };
+  const variants: [string, Slimming][] = [
+    ['現況', {}],
+    ['去 `id:` 行', { dropIdLine: true }],
+    ['去 `event_id`', { dropEventId: true }],
+    ['去重複編號（兩者）', dedup],
+    ['去重複編號＋`event:` 行', { ...dedup, dropEventLine: true }],
+    ...values.windows.split(',').flatMap((text): [string, Slimming][] => [
+      [`合併 ${text} ms`, { windowMs: Number(text) }],
+      [`合併 ${text} ms＋去重複編號`, { ...dedup, windowMs: Number(text) }],
+    ]),
+  ];
+  const deflated = await shippingDeflate(off.raws);
+  console.log(
+    '\n| 做法 | 訊息數 | 不壓 byte | 省 | 壓 byte | 省 | 多等 p50／p95／max ms（推算） |\n| --- | ---: | ---: | ---: | ---: | ---: | --- |',
+  );
+  const saved = (now: number, base: number): string => `${((1 - now / base) * 100).toFixed(1)}%`;
+  for (const [name, slimming] of variants) {
+    const { raws, addedDelaysMs } = slimFrames(off.raws, slimming);
+    const plain = plainWireBytes(raws);
+    const compressed = await shippingDeflate(raws);
+    const delays = [...addedDelaysMs].sort((a, b) => a - b);
+    const delay =
+      slimming.windowMs === undefined
+        ? '—'
+        : [percentile(delays, 0.5), percentile(delays, 0.95), delays.at(-1)].join('／');
+    console.log(
+      `| ${name} | ${raws.length} | ${plain} | ${saved(plain, total)} | ${compressed} | ${saved(compressed, deflated)} | ${delay} |`,
+    );
+  }
+  const stamps = off.raws.flatMap((raw) => {
+    const found = /\\"timestamp\\":(\d+)/u.exec(raw);
+    return found === null ? [] : [Number(found[1])];
+  });
+  const gaps = stamps
+    .slice(1)
+    .map((at, index) => at - stamps[index]!)
+    .sort((a, b) => a - b);
+  console.log(`\n事件時間戳間隔 p50 ${percentile(gaps, 0.5)} ms、p95 ${percentile(gaps, 0.95)} ms`);
 }
 
 async function assembleThreadBeforeBaseline(viewer: Viewer, thread: string) {
@@ -196,6 +293,10 @@ async function load(compression: boolean, connections: number): Promise<void> {
 }
 
 const mode = positionals[0] ?? 'bytes';
+if (mode === 'envelope') {
+  for (let round = 0; round < Number(values.repeat); round += 1) await envelope();
+  process.exit(0);
+}
 for (let round = 0; round < Number(values.repeat); round += 1) {
   for (const compression of values.modes.split(',').map((name) => name === 'on')) {
     if (mode === 'load') await load(compression, Number(values.connections));

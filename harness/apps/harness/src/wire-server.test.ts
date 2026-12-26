@@ -329,6 +329,32 @@ describe('最後一道防線', () => {
   });
 });
 
+describe('nosniff（#3937）', () => {
+  it('handler 的回應、413、最後一道防線的 400 都帶', async () => {
+    running = await startWireServer({
+      handler: {
+        handle: async (request) => {
+          if (new URL(request.url).pathname === '/boom') throw new Error('壞了');
+          return new Response('ok');
+        },
+        close: async () => undefined,
+      },
+      maxRequestBodyBytes: 8,
+      warn: () => undefined,
+    });
+    const answers = [
+      await fetch(`${running.url}/ok`),
+      await fetch(`${running.url}/big`, { method: 'POST', body: 'x'.repeat(64) }),
+      await fetch(`${running.url}/boom`),
+    ];
+    expect(answers.map((r) => [r.status, r.headers.get('x-content-type-options')])).toEqual([
+      [200, 'nosniff'],
+      [413, 'nosniff'],
+      [400, 'nosniff'],
+    ]);
+  });
+});
+
 /**
  * 選用的 gzip 壓縮。
  *

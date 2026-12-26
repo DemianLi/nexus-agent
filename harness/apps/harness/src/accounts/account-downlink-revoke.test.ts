@@ -13,7 +13,7 @@ import WebSocket from 'ws';
 import { runAccountCli } from '../account-cli.js';
 import { bodyLog } from '../fixtures.js';
 import { HARNESS_HOME_ENV } from '../harness-home.js';
-import { startServeUnderTest } from '../serve-under-test.fixture.js';
+import { startServeUnderTest, SERVE_TEST_TIMEOUT_MS } from '../serve-under-test.fixture.js';
 import type { ServeUnderTest } from '../serve-under-test.fixture.js';
 import { useTempDirs } from '../temp-dirs.testkit.js';
 
@@ -153,70 +153,88 @@ async function stillOpen(socket: WebSocket): Promise<void> {
 }
 
 describe('登入被撤銷，serve 關掉這個登入開著的下行（#3845）', () => {
-  it('登出：這個登入的 mux 與 SSE 都斷，同帳號的另一個登入與別的帳號照常', async () => {
-    const server = await serveWith([
-      ['admin', 'developer-admin'],
-      ['buyer', 'buyer-admin'],
-    ]);
-    const first = await signIn(server, 'admin');
-    const second = await signIn(server, 'admin');
-    const other = await signIn(server, 'buyer');
-    const firstMux = await openMux(server, first);
-    const firstSse = await openSse(server, first);
-    const secondMux = await openMux(server, second);
-    const otherMux = await openMux(server, other);
+  it(
+    '登出：這個登入的 mux 與 SSE 都斷，同帳號的另一個登入與別的帳號照常',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const server = await serveWith([
+        ['admin', 'developer-admin'],
+        ['buyer', 'buyer-admin'],
+      ]);
+      const first = await signIn(server, 'admin');
+      const second = await signIn(server, 'admin');
+      const other = await signIn(server, 'buyer');
+      const firstMux = await openMux(server, first);
+      const firstSse = await openSse(server, first);
+      const secondMux = await openMux(server, second);
+      const otherMux = await openMux(server, other);
 
-    expect((await post(server, '/auth/logout', {}, first)).status).toBe(200);
+      expect((await post(server, '/auth/logout', {}, first)).status).toBe(200);
 
-    await within(closed(firstMux), '登出的那個登入的 mux 被關');
-    await within(firstSse.ended, '登出的那個登入的 SSE 被關');
-    await stillOpen(secondMux);
-    await stillOpen(otherMux);
-  });
+      await within(closed(firstMux), '登出的那個登入的 mux 被關');
+      await within(firstSse.ended, '登出的那個登入的 SSE 被關');
+      await stillOpen(secondMux);
+      await stillOpen(otherMux);
+    },
+  );
 
-  it('改密碼：同帳號其他登入的下行斷，改密碼的這一個照常', async () => {
-    const server = await serveWith([['admin', 'developer-admin']]);
-    const keeper = await signIn(server, 'admin');
-    const stale = await signIn(server, 'admin');
-    const keeperMux = await openMux(server, keeper);
-    const staleMux = await openMux(server, stale);
-    const staleSse = await openSse(server, stale);
+  it(
+    '改密碼：同帳號其他登入的下行斷，改密碼的這一個照常',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const server = await serveWith([['admin', 'developer-admin']]);
+      const keeper = await signIn(server, 'admin');
+      const stale = await signIn(server, 'admin');
+      const keeperMux = await openMux(server, keeper);
+      const staleMux = await openMux(server, stale);
+      const staleSse = await openSse(server, stale);
 
-    const changed = await post(
-      server,
-      ACCOUNT_PASSWORD_PATH,
-      { password: 'second-admin-password-02' },
-      keeper,
-    );
-    expect(changed.status).toBe(200);
+      const changed = await post(
+        server,
+        ACCOUNT_PASSWORD_PATH,
+        { password: 'second-admin-password-02' },
+        keeper,
+      );
+      expect(changed.status).toBe(200);
 
-    await within(closed(staleMux), '被作廢的登入的 mux 被關');
-    await within(staleSse.ended, '被作廢的登入的 SSE 被關');
-    await stillOpen(keeperMux);
-  });
+      await within(closed(staleMux), '被作廢的登入的 mux 被關');
+      await within(staleSse.ended, '被作廢的登入的 SSE 被關');
+      await stillOpen(keeperMux);
+    },
+  );
 
-  it('停用帳號：那個帳號的下行斷，重新啟用之後舊 cookie 也不復活；動手的管理員與啟用後的新登入照常', async () => {
-    const server = await serveWith([
-      ['admin', 'developer-admin'],
-      ['buyer', 'buyer-admin'],
-    ]);
-    const admin = await signIn(server, 'admin');
-    const target = await signIn(server, 'buyer');
-    const adminMux = await openMux(server, admin);
-    const targetMux = await openMux(server, target);
+  it(
+    '停用帳號：那個帳號的下行斷，重新啟用之後舊 cookie 也不復活；動手的管理員與啟用後的新登入照常',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const server = await serveWith([
+        ['admin', 'developer-admin'],
+        ['buyer', 'buyer-admin'],
+      ]);
+      const admin = await signIn(server, 'admin');
+      const target = await signIn(server, 'buyer');
+      const adminMux = await openMux(server, admin);
+      const targetMux = await openMux(server, target);
 
-    expect((await post(server, accountActionPath('buyer', 'disable'), {}, admin)).status).toBe(200);
+      expect((await post(server, accountActionPath('buyer', 'disable'), {}, admin)).status).toBe(
+        200,
+      );
 
-    await within(closed(targetMux), '停用帳號的 mux 被關');
-    await stillOpen(adminMux);
-    expect((await post(server, accountActionPath('buyer', 'enable'), {}, admin)).status).toBe(200);
-    const revived = await fetch(`${server.url}/threads`, {
-      headers: { 'content-type': 'application/json', cookie: target },
-    });
-    expect(revived.status).toBe(401);
+      await within(closed(targetMux), '停用帳號的 mux 被關');
+      await stillOpen(adminMux);
+      expect((await post(server, accountActionPath('buyer', 'enable'), {}, admin)).status).toBe(
+        200,
+      );
+      const revived = await fetch(`${server.url}/threads`, {
+        headers: { 'content-type': 'application/json', cookie: target },
+      });
+      expect(revived.status).toBe(401);
 
-    const fresh = await openMux(server, await signIn(server, 'buyer'));
-    expect((await post(server, accountActionPath('buyer', 'enable'), {}, admin)).status).toBe(200);
-    await stillOpen(fresh);
-  });
+      const fresh = await openMux(server, await signIn(server, 'buyer'));
+      expect((await post(server, accountActionPath('buyer', 'enable'), {}, admin)).status).toBe(
+        200,
+      );
+      await stillOpen(fresh);
+    },
+  );
 });

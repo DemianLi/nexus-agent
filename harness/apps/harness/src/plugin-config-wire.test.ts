@@ -35,6 +35,7 @@ import { ScriptedChatModel } from './scripted-model.js';
 import { parseServeArgs, runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 const temps = useTempDirs();
 
@@ -289,71 +290,79 @@ describe('serve 在啟動時就把清單組過一次', () => {
    * 同一份壞設定，serve 起得來、綁 port 之前伺服器日誌有**跟 CLI 同一段**警告，而且只印那一次——開兩條對話
    * 都不再印。「綁 port 之前」量的是順序：警告排在印網址那一行前面，而網址那一行是 `listen` 之後才印的。
    */
-  it('值不合法的設定：serve 起得來，綁 port 之前印跟 CLI 同一段警告，開兩條對話也只印那一次', async () => {
-    const home = privateHome();
-    writePatch(home, 'cordis.patch.yml', BAD_CONFIG);
-    const env = { [HARNESS_HOME_ENV]: home };
-    const cli = await cliErrors(['說點什麼'], env);
+  it(
+    '值不合法的設定：serve 起得來，綁 port 之前印跟 CLI 同一段警告，開兩條對話也只印那一次',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const home = privateHome();
+      writePatch(home, 'cordis.patch.yml', BAD_CONFIG);
+      const env = { [HARNESS_HOME_ENV]: home };
+      const cli = await cliErrors(['說點什麼'], env);
 
-    const lines: string[] = [];
-    const server = (await runServe({
-      argv: ['--port', '0'],
-      log: bodyLog(lines),
-      env,
-    })) as RunningServe;
-    running = server;
-    const client = await serveClient(server);
-    for (const thread of ['a', 'b']) {
-      const events = await client.openEvents(thread);
-      await client.runStart(thread, '說點什麼');
-      await foldTurn(events);
-      await events.return?.(undefined);
-    }
+      const lines: string[] = [];
+      const server = (await runServe({
+        argv: ['--port', '0'],
+        log: bodyLog(lines),
+        env,
+      })) as RunningServe;
+      running = server;
+      const client = await serveClient(server);
+      for (const thread of ['a', 'b']) {
+        const events = await client.openEvents(thread);
+        await client.runStart(thread, '說點什麼');
+        await foldTurn(events);
+        await events.return?.(undefined);
+      }
 
-    const warning = lines.filter((line) => line.startsWith('警告：') || TODO_DROPPED.test(line));
-    expect(warning).toEqual(cli);
-    const url = lines.findIndex((line) => line.includes(server.url));
-    expect(url).toBeGreaterThan(lines.indexOf(cli[0] ?? ''));
-    // 啟動那幾行裡的「plugin：」不列掉了的列。
-    const listed = lines.find((line) => line.startsWith('plugin：'));
-    expect(listed).not.toMatch(/[：、]todo(、|$)/u);
-    expect(listed).toMatch(/[：、]plan-mode(、|$)/u);
-  });
+      const warning = lines.filter((line) => line.startsWith('警告：') || TODO_DROPPED.test(line));
+      expect(warning).toEqual(cli);
+      const url = lines.findIndex((line) => line.includes(server.url));
+      expect(url).toBeGreaterThan(lines.indexOf(cli[0] ?? ''));
+      // 啟動那幾行裡的「plugin：」不列掉了的列。
+      const listed = lines.find((line) => line.startsWith('plugin：'));
+      expect(listed).not.toMatch(/[：、]todo(、|$)/u);
+      expect(listed).toMatch(/[：、]plan-mode(、|$)/u);
+    },
+  );
 
   /**
    * **`apply` 裡才驗的值也在啟動時報出來**，組裝那一次判定：那一列掉了、照樣起來，兩個入口印同一段警告，serve
    * 那段在綁 port 之前（排在網址那一行前面）。
    */
-  it('`apply` 裡才驗的值：設定格式過得了、`apply` 拋的那一類也在啟動時報出來，那一列掉了、照樣起來', async () => {
-    // 頭＋標記＋尾不能大於門檻，這條檢查刻意只放在 `apply` 裡（`tool-result-pruner.ts`），不在設定格式裡。
-    const home = privateHome();
-    writePatch(
-      home,
-      'cordis.patch.yml',
-      '- id: tool-result-pruner\n  config:\n    thresholdChars: 10\n',
-    );
-    const env = { [HARNESS_HOME_ENV]: home };
-    const cli = await cliErrors(['說點什麼'], env);
-    expect(cli).toHaveLength(2);
-    expect(cli[0]).toBe('警告：1 列沒有掛上，其餘照樣起來：');
-    expect(cli[1]).toMatch(
-      /^ {2}tool-result-pruner（@nexus\/plugin-tool-result-pruner）掛上時失敗：.*工具結果預算不成立/u,
-    );
+  it(
+    '`apply` 裡才驗的值：設定格式過得了、`apply` 拋的那一類也在啟動時報出來，那一列掉了、照樣起來',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      // 頭＋標記＋尾不能大於門檻，這條檢查刻意只放在 `apply` 裡（`tool-result-pruner.ts`），不在設定格式裡。
+      const home = privateHome();
+      writePatch(
+        home,
+        'cordis.patch.yml',
+        '- id: tool-result-pruner\n  config:\n    thresholdChars: 10\n',
+      );
+      const env = { [HARNESS_HOME_ENV]: home };
+      const cli = await cliErrors(['說點什麼'], env);
+      expect(cli).toHaveLength(2);
+      expect(cli[0]).toBe('警告：1 列沒有掛上，其餘照樣起來：');
+      expect(cli[1]).toMatch(
+        /^ {2}tool-result-pruner（@nexus\/plugin-tool-result-pruner）掛上時失敗：.*工具結果預算不成立/u,
+      );
 
-    const lines: string[] = [];
-    const server = (await runServe({
-      argv: ['--port', '0'],
-      log: bodyLog(lines),
-      env,
-    })) as RunningServe;
-    running = server;
-    const start = lines.indexOf(cli[0] ?? '');
-    expect(lines.slice(start, start + 2)).toEqual(cli);
-    expect(lines.findIndex((line) => line.includes(server.url))).toBeGreaterThan(start);
-    expect(lines.find((line) => line.startsWith('plugin：'))).not.toMatch(
-      /[：、]tool-result-pruner(、|$)/u,
-    );
-  });
+      const lines: string[] = [];
+      const server = (await runServe({
+        argv: ['--port', '0'],
+        log: bodyLog(lines),
+        env,
+      })) as RunningServe;
+      running = server;
+      const start = lines.indexOf(cli[0] ?? '');
+      expect(lines.slice(start, start + 2)).toEqual(cli);
+      expect(lines.findIndex((line) => line.includes(server.url))).toBeGreaterThan(start);
+      expect(lines.find((line) => line.startsWith('plugin：'))).not.toMatch(
+        /[：、]tool-result-pruner(、|$)/u,
+      );
+    },
+  );
 
   /**
    * **檢查排在建瀏覽器會話密鑰之前**：起不來的那一次，home 底下沒有密鑰檔。用「`--live` 而環境裡沒有金鑰」測，
@@ -361,93 +370,113 @@ describe('serve 在啟動時就把清單組過一次', () => {
    *
    * **`.env` 兩層都指到暫存資料夾**：目前資料夾與 home 都是空的，讀不到這台機器上任何真的檔。
    */
-  it('`--live` 沒有金鑰：起不來、講缺哪一個，密鑰檔還沒建；對照：有金鑰就起得來、密鑰檔建了', async () => {
-    const home = privateHome();
-    const cwd = privateHome();
-    const env = { [HARNESS_HOME_ENV]: home };
-    const secret = join(home, BROWSER_SESSION_SECRET_FILE);
+  it(
+    '`--live` 沒有金鑰：起不來、講缺哪一個，密鑰檔還沒建；對照：有金鑰就起得來、密鑰檔建了',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const home = privateHome();
+      const cwd = privateHome();
+      const env = { [HARNESS_HOME_ENV]: home };
+      const secret = join(home, BROWSER_SESSION_SECRET_FILE);
 
-    vi.stubEnv(LIVE_API_KEY_ENV, undefined);
-    await expect(
-      runServe({ argv: ['--port', '0', '--live'], log: () => undefined, env, cwd }),
-    ).rejects.toThrow(`缺少環境變數 ${LIVE_API_KEY_ENV}`);
-    expect(existsSync(secret)).toBe(false);
+      vi.stubEnv(LIVE_API_KEY_ENV, undefined);
+      await expect(
+        runServe({ argv: ['--port', '0', '--live'], log: () => undefined, env, cwd }),
+      ).rejects.toThrow(`缺少環境變數 ${LIVE_API_KEY_ENV}`);
+      expect(existsSync(secret)).toBe(false);
 
-    vi.stubEnv(LIVE_API_KEY_ENV, 'nvapi-fake-key-for-tests');
-    running = await runServe({ argv: ['--port', '0', '--live'], log: () => undefined, env, cwd });
-    expect(existsSync(secret)).toBe(true);
-  });
+      vi.stubEnv(LIVE_API_KEY_ENV, 'nvapi-fake-key-for-tests');
+      running = await runServe({ argv: ['--port', '0', '--live'], log: () => undefined, env, cwd });
+      expect(existsSync(secret)).toBe(true);
+    },
+  );
 
   /**
    * **兩層 `.env` 走真的入口**：key 只放在 harness home 的 `.env`，`--live` 起得來，
    * 而且值進了行程的環境變數（模型從那裡讀）。
    */
-  it('`--live`：key 只在 harness home 的 .env 也起得來', async () => {
-    const home = privateHome();
-    const cwd = privateHome();
-    writeFileSync(join(home, '.env'), `${LIVE_API_KEY_ENV}=nvapi-from-home-env\n`);
-    vi.stubEnv(LIVE_API_KEY_ENV, undefined);
+  it(
+    '`--live`：key 只在 harness home 的 .env 也起得來',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const home = privateHome();
+      const cwd = privateHome();
+      writeFileSync(join(home, '.env'), `${LIVE_API_KEY_ENV}=nvapi-from-home-env\n`);
+      vi.stubEnv(LIVE_API_KEY_ENV, undefined);
 
-    running = await runServe({
-      argv: ['--port', '0', '--live'],
-      log: () => undefined,
-      env: { [HARNESS_HOME_ENV]: home },
-      cwd,
-    });
-
-    expect(process.env[LIVE_API_KEY_ENV]).toBe('nvapi-from-home-env');
-  });
-
-  /**
-   * **受管憑證檔走真的入口**：key 只放在 harness home 的受管檔，`--live` 起得來，
-   * 而且值**不進**行程的環境變數 —— 這是受管檔存在的意義。
-   */
-  it('`--live`：key 只在受管憑證檔也起得來，且不進 process.env', async () => {
-    const home = privateHome();
-    const cwd = privateHome();
-    const file = join(home, CREDENTIALS_FILE);
-    writeFileSync(file, `version: 1\nrefs:\n  ${LIVE_API_KEY_ENV}: nvapi-only-in-managed-file\n`, {
-      mode: 0o600,
-    });
-    chmodSync(file, 0o600);
-    vi.stubEnv(LIVE_API_KEY_ENV, undefined);
-    delete process.env[LIVE_API_KEY_ENV];
-
-    running = await runServe({
-      argv: ['--port', '0', '--live'],
-      log: () => undefined,
-      env: { [HARNESS_HOME_ENV]: home },
-      cwd,
-    });
-
-    expect(process.env[LIVE_API_KEY_ENV]).toBeUndefined();
-  });
-
-  /** 權限放太寬：起動就擋，訊息帶 `chmod 600` 與路徑，密鑰檔還沒建。對照：改成 0600 就起得來。 */
-  it('`--live`：受管憑證檔 0644：起不來，講 chmod 600；改成 0600 起得來', async () => {
-    const home = privateHome();
-    const cwd = privateHome();
-    const file = join(home, CREDENTIALS_FILE);
-    writeFileSync(file, `version: 1\nrefs:\n  ${LIVE_API_KEY_ENV}: nvapi-only-in-managed-file\n`);
-    chmodSync(file, 0o644);
-    vi.stubEnv(LIVE_API_KEY_ENV, undefined);
-    delete process.env[LIVE_API_KEY_ENV];
-    const start = () =>
-      runServe({
+      running = await runServe({
         argv: ['--port', '0', '--live'],
         log: () => undefined,
         env: { [HARNESS_HOME_ENV]: home },
         cwd,
       });
 
-    const failure = start();
-    await expect(failure).rejects.toThrow(`chmod 600 ${file}`);
-    expect(existsSync(join(home, BROWSER_SESSION_SECRET_FILE))).toBe(false);
+      expect(process.env[LIVE_API_KEY_ENV]).toBe('nvapi-from-home-env');
+    },
+  );
 
-    chmodSync(file, 0o600);
-    running = await start();
-    expect(existsSync(join(home, BROWSER_SESSION_SECRET_FILE))).toBe(true);
-  });
+  /**
+   * **受管憑證檔走真的入口**：key 只放在 harness home 的受管檔，`--live` 起得來，
+   * 而且值**不進**行程的環境變數 —— 這是受管檔存在的意義。
+   */
+  it(
+    '`--live`：key 只在受管憑證檔也起得來，且不進 process.env',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const home = privateHome();
+      const cwd = privateHome();
+      const file = join(home, CREDENTIALS_FILE);
+      writeFileSync(
+        file,
+        `version: 1\nrefs:\n  ${LIVE_API_KEY_ENV}: nvapi-only-in-managed-file\n`,
+        {
+          mode: 0o600,
+        },
+      );
+      chmodSync(file, 0o600);
+      vi.stubEnv(LIVE_API_KEY_ENV, undefined);
+      delete process.env[LIVE_API_KEY_ENV];
+
+      running = await runServe({
+        argv: ['--port', '0', '--live'],
+        log: () => undefined,
+        env: { [HARNESS_HOME_ENV]: home },
+        cwd,
+      });
+
+      expect(process.env[LIVE_API_KEY_ENV]).toBeUndefined();
+    },
+  );
+
+  /** 權限放太寬：起動就擋，訊息帶 `chmod 600` 與路徑，密鑰檔還沒建。對照：改成 0600 就起得來。 */
+  it(
+    '`--live`：受管憑證檔 0644：起不來，講 chmod 600；改成 0600 起得來',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const home = privateHome();
+      const cwd = privateHome();
+      const file = join(home, CREDENTIALS_FILE);
+      writeFileSync(file, `version: 1\nrefs:\n  ${LIVE_API_KEY_ENV}: nvapi-only-in-managed-file\n`);
+      chmodSync(file, 0o644);
+      vi.stubEnv(LIVE_API_KEY_ENV, undefined);
+      delete process.env[LIVE_API_KEY_ENV];
+      const start = () =>
+        runServe({
+          argv: ['--port', '0', '--live'],
+          log: () => undefined,
+          env: { [HARNESS_HOME_ENV]: home },
+          cwd,
+        });
+
+      const failure = start();
+      await expect(failure).rejects.toThrow(`chmod 600 ${file}`);
+      expect(existsSync(join(home, BROWSER_SESSION_SECRET_FILE))).toBe(false);
+
+      chmodSync(file, 0o600);
+      running = await start();
+      expect(existsSync(join(home, BROWSER_SESSION_SECRET_FILE))).toBe(true);
+    },
+  );
 
   /** 目前資料夾那份 `.env` 想改行程怎麼起：server 起來之前就失敗，訊息指名檔案與變數，密鑰檔也還沒建。 */
   it('`--live`：目前資料夾的 .env 設了 NODE_OPTIONS：起不來，指名檔案與變數', async () => {
@@ -487,27 +516,31 @@ describe('serve 在啟動時就把清單組過一次', () => {
     ).resolves.toBeUndefined();
   });
 
-  it('反面：`disabled: true` 的那一列設定再壞也不驗，serve 起得來、開得了對話', async () => {
-    const home = privateHome();
-    writePatch(
-      home,
-      'cordis.patch.yml',
-      "- id: todo\n  disabled: true\n  config:\n    allowParallelInProgress: '不是布林'\n",
-    );
-    const server = await runServe({
-      argv: ['--port', '0'],
-      log: () => undefined,
-      env: { [HARNESS_HOME_ENV]: home },
-    });
-    running = server;
-    const client = await serveClient(server as RunningServe);
-    const events = await client.openEvents('t');
-    await client.runStart('t', '說點什麼');
-    await foldTurn(events);
-    await events.return?.(undefined);
-  });
+  it(
+    '反面：`disabled: true` 的那一列設定再壞也不驗，serve 起得來、開得了對話',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const home = privateHome();
+      writePatch(
+        home,
+        'cordis.patch.yml',
+        "- id: todo\n  disabled: true\n  config:\n    allowParallelInProgress: '不是布林'\n",
+      );
+      const server = await runServe({
+        argv: ['--port', '0'],
+        log: () => undefined,
+        env: { [HARNESS_HOME_ENV]: home },
+      });
+      running = server;
+      const client = await serveClient(server as RunningServe);
+      const events = await client.openEvents('t');
+      await client.runStart('t', '說點什麼');
+      await foldTurn(events);
+      await events.return?.(undefined);
+    },
+  );
 
-  it('遙測披露印在啟動時，不等第一條 thread', async () => {
+  it('遙測披露印在啟動時，不等第一條 thread', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
     const home = privateHome();
     const lines: string[] = [];
     running = await runServe({

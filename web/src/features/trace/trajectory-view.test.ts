@@ -30,10 +30,10 @@ describe('格式化：缺席寫「—」，永遠不補 0', () => {
     expect(durationText(undefined)).toBe(ABSENT);
     expect(durationText(0)).toBe('0 ms');
     expect(durationText(999)).toBe('999 ms');
-    expect(durationText(1000)).toBe('1.0 秒');
-    expect(durationText(59_949)).toBe('59.9 秒');
-    expect(durationText(60_000)).toBe('1 分 0 秒');
-    expect(durationText(125_400)).toBe('2 分 5 秒');
+    expect(durationText(1000)).toBe('1 秒');
+    expect(durationText(59_949)).toBe('59 秒');
+    expect(durationText(60_000)).toBe('1 分 00 秒');
+    expect(durationText(125_400)).toBe('2 分 05 秒');
   });
 
   it('時刻寫本地的 HH:MM:SS；token 加千分位；缺席都是 —', () => {
@@ -73,7 +73,7 @@ describe('signalText：只讀結構化欄位', () => {
       decision('interrupt', 1, {
         approval: { tool: 'bash', outcome: 'rejected', decidedAt: 1_700_000_000_001 + 12_000 },
       }),
-      '核准 bash：已拒絕（等了 12.0 秒）',
+      '核准 bash：已拒絕（等了 12 秒）',
     ],
     [
       decision('interrupt', 1, { approval: { tool: 'bash', outcome: 'cancelled' } }),

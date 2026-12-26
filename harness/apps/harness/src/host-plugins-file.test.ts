@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { hostPluginRows, writeHostPluginsFile } from './host-plugins-file.js';
+import { hostPluginRows, writeHostPluginsFile, type HostMcpNames } from './host-plugins-file.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();
@@ -79,6 +79,7 @@ interface PluginVectors {
   readonly cases: readonly {
     readonly name: string;
     readonly env: Record<string, string>;
+    readonly names?: HostMcpNames;
     readonly file: readonly unknown[];
   }[];
 }
@@ -94,8 +95,8 @@ describe('共用樣本 host-plugins-vectors.json（宿主的 plugins::parse 讀�
   it('每個案例的產出等於樣本，寫成檔再讀回也一樣', async () => {
     expect(vectors.cases.length).toBeGreaterThan(0);
     const dir = await tempDir();
-    for (const { name, env, file } of vectors.cases) {
-      const rows = hostPluginRows(env, vectors.cwd);
+    for (const { name, env, names, file } of vectors.cases) {
+      const rows = hostPluginRows(env, vectors.cwd, undefined, names);
       expect(rows, name).toEqual(file);
       const path = join(dir, 'host-plugins.json');
       writeHostPluginsFile(path, rows);

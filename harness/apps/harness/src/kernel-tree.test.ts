@@ -15,7 +15,7 @@ import {
 
 describe('組合行程的期望樹', () => {
   it('列的依賴逐項取自插件 manifest 的 consumes，不另寫第二份', () => {
-    const row = kernelRowOf(echoManifest, { prefix: '甲' });
+    const row = kernelRowOf(echoManifest, { prefix: '甲' }, echoManifest.id);
     expect(row.manifest).toEqual({
       name: echoManifest.id,
       inject: echoManifest.consumes.map((consume) => ({
@@ -27,8 +27,14 @@ describe('組合行程的期望樹', () => {
   });
 
   it('列的 config 照清單帶進去，不是寫死的 {}；清單沒寫設定才是 {}', () => {
-    expect(kernelRowOf(echoManifest, { prefix: '甲' }).config).toEqual({ prefix: '甲' });
-    expect(kernelRowOf(echoManifest, undefined).config).toEqual({});
+    expect(kernelRowOf(echoManifest, { prefix: '甲' }, echoManifest.id).config).toEqual({
+      prefix: '甲',
+    });
+    expect(kernelRowOf(echoManifest, undefined, echoManifest.id).config).toEqual({});
+  });
+
+  it('內核裡的名字是列 id：同一個插件的第二列不跟第一列同名（#3891）', () => {
+    expect(kernelRowOf(echoManifest, {}, 'echo-2').manifest.name).toBe('echo-2');
   });
 
   it('manifest 多了一項依賴，期望樹就跟著多一項（對不上會紅）', () => {

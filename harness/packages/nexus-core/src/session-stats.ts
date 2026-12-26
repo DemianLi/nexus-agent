@@ -15,11 +15,12 @@
  *   模型請求——所以 `steps` 照 dsh 的意思數；`llmMs` 也同義：dsh 量 `step/start` →
  *   `assistant/message`，一樣是請求開始到回應組好。**脈絡溢出的那一輪例外**：摘要器重叫一次
  *   模型，算兩步（`model-calls.ts` 的偏離那一節）。
- * - **失敗與中止的呼叫也計時。** dsh 被取消的步不計時（沒有組好的訊息），我們的 `model/end`
- *   不帶結果，分不出來，所以那段牆鐘照算進 `llmMs`。步數兩邊一樣都算。
- * - **首字延遲與解碼（`ttftMs`／`ttftSteps`、`decodeMs`／`decodeTokens`）整組不做。** 我們沒有
- *   記串流第一個 token 的時間。給 0 會被讀成「瞬間就回」；單留 `decodeTokens` 會被拿去算
- *   每秒 token 數。沒有載體就沒有欄位，不發明替代量。
+ * - **失敗與中止的呼叫也計時。** dsh 被取消的步不計時（沒有組好的訊息）；我們的 `llmMs` 不看
+ *   `model/end` 的 `outcome`，那段牆鐘照算。步數兩邊一樣都算。
+ * - **首字延遲與解碼（`ttftMs`／`ttftSteps`、`decodeMs`／`decodeTokens`）叫法同上面那個單元。** 首字時刻是
+ *   `model/first-token`。一次呼叫在它的 `model/end` 才進帳：有首字就算 TTFT（首字減 `model/start`）；解碼（`model/end` 減首字）
+ *   另外要有用量、而且正常回來（`model/end` 沒有 `outcome`）。一次都沒有的日誌，這幾格**缺席**，不是 0：0 會被讀成
+ *   「瞬間就回」。輸出速度是 `decodeTokens ÷ decodeMs`，讀的那一側算（`@nexus/wire` 的 `outputTokensPerSecondOf`）。
  *
  * ## 輪怎麼數：沒有輪號，靠位置
  *
@@ -52,7 +53,7 @@
 import type { SessionEvent } from './session-log.js';
 import { isTurnCloser, startsLogicalTurn, startsSegment } from './turn-fold.js';
 
-/** 整份日誌的數字。每一格在第一個有貢獻的事件之前都是 0。 */
+/** 整份日誌的數字。必填的四格在第一個有貢獻的事件之前是 0，選填的四格是缺席。 */
 export interface SessionStats {
   /** 至少叫過一次模型的輪。`resume` 併回前一輪。 */
   readonly turns: number;
@@ -62,16 +63,52 @@ export interface SessionStats {
   readonly llmMs: number;
   /** 配對到的 `tool/call` → `tool/result` 牆鐘總和，ms。 */
   readonly toolMs: number;
+  /** `model/start` → `model/first-token` 的總和，ms。缺席＝沒有一次呼叫記過首字；與 `ttftSteps` 同在同缺。 */
+  readonly ttftMs?: number;
+  /** 算進 `ttftMs` 的呼叫數。 */
+  readonly ttftSteps?: number;
+  /** `model/first-token` → `model/end` 的總和，ms。只算有首字、有用量、正常回來的呼叫；與 `decodeTokens` 同在同缺。 */
+  readonly decodeMs?: number;
+  /** 算進 `decodeMs` 的那些呼叫的輸出 token 總和。 */
+  readonly decodeTokens?: number;
 }
 
 /** 折疊狀態：數字加上還在路上的邊界。純 JSON。 */
 export interface SessionStatsState extends SessionStats {
   /** 目前這一輪已經算進 `turns` 了沒。 */
   readonly turnCounted: boolean;
-  /** 還沒結束的那次模型呼叫的開始時間。 */
-  readonly openModelCall: number | null;
+  /** 還沒結束的那次模型呼叫。 */
+  readonly openModelCall: OpenModelCall | null;
   /** 還沒落定的工具呼叫的派發時間，以 `callId` 為鍵。 */
   readonly pendingCalls: Readonly<Record<string, number>>;
+}
+
+/** 一次還在路上的模型呼叫已經看到的東西。 */
+interface OpenModelCall {
+  /** 它的 `model/start` 的 `seq`，首字與用量靠它認是不是自己的。 */
+  readonly seq: number;
+  readonly startedAt: number;
+  readonly firstTokenAt?: number;
+  readonly outputTokens?: number;
+}
+
+/** 一次呼叫結束時，首字延遲與解碼兩組各加多少；沒有東西可加的那一組不放 key。 */
+function timingsAfter(
+  state: SessionStatsState,
+  open: OpenModelCall | null,
+  end: SessionEvent<'model/end'>,
+): Pick<SessionStats, 'ttftMs' | 'ttftSteps' | 'decodeMs' | 'decodeTokens'> {
+  if (open?.firstTokenAt === undefined) return {};
+  const ttft = {
+    ttftMs: (state.ttftMs ?? 0) + Math.max(0, open.firstTokenAt - open.startedAt),
+    ttftSteps: (state.ttftSteps ?? 0) + 1,
+  };
+  if (open.outputTokens === undefined || end.data.outcome !== undefined) return ttft;
+  return {
+    ...ttft,
+    decodeMs: (state.decodeMs ?? 0) + Math.max(0, end.time - open.firstTokenAt),
+    decodeTokens: (state.decodeTokens ?? 0) + open.outputTokens,
+  };
 }
 
 /** 空的 `pendingCalls`，換新的時候不必每次配一個。 */
@@ -84,7 +121,7 @@ const NO_PENDING: Readonly<Record<string, number>> = Object.freeze({});
  */
 export const sessionStatsUnit = {
   key: 'session-stats',
-  stateVersion: 1,
+  stateVersion: 2,
   init: (): SessionStatsState => ({
     turns: 0,
     steps: 0,
@@ -110,14 +147,26 @@ export const sessionStatsUnit = {
     }
     switch (event.type) {
       case 'model/start':
-        return { ...state, openModelCall: event.time };
+        return { ...state, openModelCall: { seq: event.seq, startedAt: event.time } };
+      case 'model/first-token': {
+        const open = state.openModelCall;
+        if (open === null || open.seq !== event.data.modelCall) return state;
+        return { ...state, openModelCall: { ...open, firstTokenAt: event.time } };
+      }
+      case 'model/usage': {
+        const open = state.openModelCall;
+        if (open === null || open.seq !== event.data.modelCall) return state;
+        return { ...state, openModelCall: { ...open, outputTokens: event.data.outputTokens } };
+      }
       case 'model/end': {
-        const started = state.openModelCall;
+        const open = state.openModelCall;
         return {
           ...state,
+          ...timingsAfter(state, open, event),
           turns: state.turnCounted ? state.turns : state.turns + 1,
           steps: state.steps + 1,
-          llmMs: started === null ? state.llmMs : state.llmMs + Math.max(0, event.time - started),
+          llmMs:
+            open === null ? state.llmMs : state.llmMs + Math.max(0, event.time - open.startedAt),
           turnCounted: true,
           openModelCall: null,
         };
@@ -151,6 +200,10 @@ export const sessionStatsUnit = {
     steps: state.steps,
     llmMs: state.llmMs,
     toolMs: state.toolMs,
+    ...(state.ttftMs === undefined ? {} : { ttftMs: state.ttftMs, ttftSteps: state.ttftSteps! }),
+    ...(state.decodeMs === undefined
+      ? {}
+      : { decodeMs: state.decodeMs, decodeTokens: state.decodeTokens! }),
   }),
 };
 

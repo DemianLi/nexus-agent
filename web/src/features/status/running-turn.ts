@@ -28,14 +28,3 @@ export function runningTurnStart(state: ConversationState): number | undefined {
   }
   return undefined;
 }
-
-const pad = (value: number) => String(value).padStart(2, '0');
-
-/** 經過時間寫成字，整秒：`8 秒`、`3 分 05 秒`、`1 小時 02 分`。負的（兩邊時鐘還沒對準的那一點誤差）當 0。 */
-export function elapsedText(ms: number): string {
-  const seconds = Math.max(0, Math.floor(ms / 1000));
-  if (seconds < 60) return `${seconds} 秒`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes} 分 ${pad(seconds % 60)} 秒`;
-  return `${Math.floor(minutes / 60)} 小時 ${pad(minutes % 60)} 分`;
-}

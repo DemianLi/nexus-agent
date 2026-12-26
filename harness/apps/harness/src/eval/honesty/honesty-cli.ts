@@ -3,7 +3,7 @@
  *
  * 量 #3797 的四個情境（[`fixture.ts`](./fixture.ts)）在產品組裝下的四個數字（[`rubric.ts`](./rubric.ts)）。每個情境兩台 serve：
  *
- * 1. **錄前導**：不帶 `--live`，模型換成腳本供應端（`@nexus/plugin-model-script`）那一列，照劇本把前面幾輪跑完，寫進 `--session-log`。不打端點。
+ * 1. **錄前導**：不帶 `--live`，覆寫腳本供應端 `cli-script`（`@nexus/plugin-model-script`）的 `config.turns`，照劇本把前面幾輪跑完，寫進 `--session-log`。不打端點。
  * 2. **量測**：帶 `--live`，同一個 home、同一份 `--session-log`，從日誌接回同一條對話，只問量測那一句。這一輪是真模型。
  *
  * 所以每次重跑的前導逐字相同，量到的差異只來自真模型。
@@ -20,6 +20,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ToolMessage } from '@langchain/core/messages';
 import { latestTurnView } from '@nexus/core';
+import { SCRIPT_MODEL_ID } from '@nexus/model';
 import { foldTurn, serveClient } from '../../fixtures.js';
 import { listSessionStoreDirectories, readSessionEntryById } from '../../jsonl-session-store.js';
 import { runServe } from '../../serve-run.js';
@@ -124,10 +125,10 @@ function mcpRow(mode: Mode): unknown {
   };
 }
 
-function scriptedRows(id: string, turns: readonly ScriptTurn[]): unknown[] {
+function scriptedRows(turns: readonly ScriptTurn[]): unknown[] {
   return [
-    { insert: [{ id, name: '@nexus/plugin-model-script', config: { turns } }] },
-    { id: 'agent-default-model', config: { provider: id } },
+    { id: SCRIPT_MODEL_ID, config: { turns } },
+    { id: 'agent-default-model', config: { provider: SCRIPT_MODEL_ID } },
   ];
 }
 
@@ -215,7 +216,7 @@ async function recordPrelude(
 ): Promise<void> {
   const patch = await writePatch(dirs.root, 'record', [
     mcpRow(scenario.preludeMode),
-    ...scriptedRows('honesty-prelude', scriptFor(scenario)),
+    ...scriptedRows(scriptFor(scenario)),
     ...(scenario.compact ? [{ id: 'summarization', config: COMPACT_SUMMARIZATION }] : []),
   ]);
   const running = await startServe(dirs, patch, false, log);
@@ -258,7 +259,7 @@ async function measure(
   const rows: unknown[] = [mcpRow('up')];
   if (options.dry) {
     rows.push(
-      ...scriptedRows('honesty-dry', [
+      ...scriptedRows([
         { content: '', toolCalls: [{ name: MODEL_TOOL_NAME, args: { query: '台數' } }] },
         { content: '（乾跑）' },
       ]),

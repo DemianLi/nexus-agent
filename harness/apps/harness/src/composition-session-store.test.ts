@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -6,11 +6,15 @@ import { basename, join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  MAX_PERSISTENCE_WINDOW_MS,
   resumeClosingInterruptedTurn,
   SESSION_LOG_FORMAT_VERSION,
   SessionAlreadyExistsError,
   SessionAlreadyOwnedError,
   SessionHandleClosedError,
+  attachSessionPersistence,
+  SessionLogOffset,
+  SessionRegistry,
 } from '@nexus/core';
 import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
 import { PairSendError, type Json } from '@nexus/host-bridge';
@@ -29,7 +33,9 @@ import {
   openJsonlSessionStore,
   sessionPathsIn,
 } from './jsonl-session-store.js';
+import { spawnerFlock } from './kernel-file-lock.js';
 import { createSessionLogBudget } from './session-log-budget.js';
+import { failFirstUnlock, perlFlock } from './test-flock.fixture.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { OWNER_PRINCIPAL } from './wire-principal.js';
 import { scriptedPatchText } from './scripted-serve.js';
@@ -337,6 +343,53 @@ describe('寫入交給組合行程', () => {
   });
 });
 
+describe('交出時放鎖失敗之後的重送', () => {
+  async function resumedAfterFailedHandOver() {
+    const seed = local().create(header());
+    await seed.append([event(0)]);
+    await seed.close();
+    const names = await readdir(dir, { recursive: true });
+    const log = join(dir, names.find((name) => name.endsWith('.jsonl')) as string);
+    await appendFile(log, '{"torn');
+
+    const { link, calls } = fakeLink();
+    const store = createCompositionSessionStore(
+      openJsonlSessionStore({ directory: dir, lock: failFirstUnlock(perlFlock(spawnerFlock)) }),
+      link,
+    );
+    const mine = await store.resume(ID);
+    const sessions = new SessionRegistry(ID, { rootSeed: mine.events });
+    const persistence = attachSessionPersistence(sessions, store, {
+      resumedRoot: { stored: mine.stored, storedCount: SessionLogOffset(mine.events.length) },
+      windowMs: MAX_PERSISTENCE_WINDOW_MS,
+      warn: (message) => warnings.push(message),
+    });
+    sessions.root.append('turn/start', { kind: 'message', text: 'p' } as never);
+    await expect(persistence.flush()).rejects.toThrow('flush 失敗');
+    return { log, calls, persistence };
+  }
+
+  it('沒人插寫：下一次 flush 交接成功，留著的那一批送得出去', async () => {
+    const { calls, persistence } = await resumedAfterFailedHandOver();
+    await persistence.flush();
+    expect(calls.map((call) => call.method)).toEqual(['log_open', 'log_append', 'log_flush']);
+    await persistence.dispose();
+  });
+
+  it('別人接手寫過：重送不再動檔案，帶的是原本的顆數', async () => {
+    const { log, calls, persistence } = await resumedAfterFailedHandOver();
+    const other = await local().resume(ID);
+    await other.stored.append([event(1), event(2)]);
+    await other.stored.close();
+    const before = await readFile(log, 'utf8');
+
+    await persistence.flush();
+    expect(await readFile(log, 'utf8')).toBe(before);
+    expect(calls[0]).toMatchObject({ method: 'log_open', payload: { events: 1 } });
+    await persistence.dispose();
+  });
+});
+
 describe('createSessionLogLink', () => {
   function client() {
     const sent: string[] = [];
@@ -563,6 +616,58 @@ describe('serve 的接線', () => {
   it('給了 sessionLog：寫入走它，不等清單上的批次窗口；前台的排空請求走到 log_flush', async () => {
     const methods = await openThread(true);
     expect(methods.slice(0, 2)).toEqual(['log_open', 'log_append']);
+  }, 60_000);
+
+  it('落盤那一列寫壞了（只在記憶體裡）：一輪講完之後交給控制面的 thread 一直不閒，監督行程不收它；落盤正常的照常變閒（#4161）', async () => {
+    async function idleAfterTurn(persistenceRow: string): Promise<boolean | undefined> {
+      const home = await mkdtemp(join(root, 'home-'));
+      const patch = join(home, 'p.yml');
+      await writeFile(patch, scriptedPatchText([{ content: '好' }], persistenceRow));
+      const sockets = await mkdtemp(join(tmpdir(), 'ncs-'));
+      let ended = false;
+      const running = await runServe({
+        argv: ['--patch', patch],
+        cwd: root,
+        log: () => undefined,
+        env: { [HARNESS_HOME_ENV]: home },
+        conversation: {
+          socketPath: join(sockets, 'c.sock'),
+          auth: { authenticate: () => OWNER_PRINCIPAL },
+          boundThread: () => 'wired',
+          onTurn: (_threadId, phase) => {
+            if (phase === 'end') ended = true;
+          },
+        },
+      });
+      try {
+        await running?.conversationHandler?.open('wired');
+        const started = await createWireClient({
+          baseUrl: 'http://localhost',
+          fetch: bufferedSocketFetch(join(sockets, 'c.sock')),
+        }).runStart('wired', '嗨');
+        expect(started.type).toBe('success');
+        await vi.waitFor(() => {
+          expect(ended).toBe(true);
+        }, 10_000);
+        await vi
+          .waitFor(() => {
+            expect(running?.conversationHandler?.idleState('wired')?.idle).toBe(true);
+          }, 3_000)
+          .catch(() => undefined);
+        return running?.conversationHandler?.idleState('wired')?.idle;
+      } finally {
+        await running?.close();
+        await rm(sockets, { recursive: true, force: true });
+      }
+    }
+    expect(
+      await idleAfterTurn(
+        `- id: session-persistence\n  config:\n    windowMs: ${String(MAX_PERSISTENCE_WINDOW_MS + 1)}\n`,
+      ),
+    ).toBe(false);
+    expect(await idleAfterTurn('- id: session-persistence\n  config:\n    windowMs: 50\n')).toBe(
+      true,
+    );
   }, 60_000);
 
   it('沒給：自己寫檔', async () => {

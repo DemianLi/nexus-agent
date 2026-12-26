@@ -1,12 +1,15 @@
+import { getEventListeners } from 'node:events';
 import { PassThrough } from 'node:stream';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { SupervisorClient, SupervisorGoneError } from './supervisor-client.js';
 import {
   decodeFrontRequest,
   encodeFrontEvent,
+  encodeFrontRequest,
   frame,
+  MAX_FRAME,
   PROTOCOL_VERSION,
   takeFrames,
   type DeathCause,
@@ -78,7 +81,7 @@ describe('SupervisorClient', () => {
     const h = harness();
     const ensured = h.client.ensure('t1', 'run');
     await tick();
-    expect(h.sent).toEqual([{ type: 'ensure', threadId: 't1', open: 'run' }]);
+    expect(h.sent).toEqual([{ type: 'ensure', threadId: 't1', open: 'run', sharedRoot: false }]);
     h.emit({ type: 'up', threadId: 't1', socket: '/run/c1.sock' });
     await expect(ensured).resolves.toEqual({ type: 'up', socket: '/run/c1.sock' });
     expect(h.client.socketOf('t1')).toBe('/run/c1.sock');
@@ -92,8 +95,8 @@ describe('SupervisorClient', () => {
     const d = h.client.ensure('t1', 'run');
     await tick();
     expect(h.sent).toEqual([
-      { type: 'ensure', threadId: 't1', open: 'read-only' },
-      { type: 'ensure', threadId: 't1', open: 'run' },
+      { type: 'ensure', threadId: 't1', open: 'read-only', sharedRoot: false },
+      { type: 'ensure', threadId: 't1', open: 'run', sharedRoot: false },
     ]);
     h.emit({ type: 'capacity', threadId: 't1', current: 4, limit: 4 });
     const outcome = { type: 'capacity', current: 4, limit: 4 };
@@ -125,6 +128,21 @@ describe('SupervisorClient', () => {
     await expect(ensured).resolves.toEqual({ type: 'down', cause: 'crash' });
   });
 
+  it('舊 thread 的 sharedRoot：升成 run 與 down 之後重送的那一框照帶', async () => {
+    const h = harness();
+    h.emit({ type: 'up', threadId: 't1', socket: '/run/c1.sock' });
+    await tick();
+    void h.client.ensure('t1', 'read-only', undefined, true);
+    void h.client.ensure('t1', 'run');
+    h.emit({ type: 'down', threadId: 't1', cause: 'crash' });
+    await tick();
+    expect(h.sent.map((r) => r.type === 'ensure' && [r.open, r.sharedRoot])).toEqual([
+      ['read-only', true],
+      ['run', true],
+      ['run', true],
+    ]);
+  });
+
   it('舊行程的 down 在 ensure 之後才到：不了結、重送一次 ensure，接著的 up 才是回答', async () => {
     const h = harness();
     h.emit({ type: 'up', threadId: 't1', socket: '/run/c1.sock' });
@@ -137,8 +155,8 @@ describe('SupervisorClient', () => {
     await tick();
     expect(settled).toBe(false);
     expect(h.sent).toEqual([
-      { type: 'ensure', threadId: 't1', open: 'run' },
-      { type: 'ensure', threadId: 't1', open: 'run' },
+      { type: 'ensure', threadId: 't1', open: 'run', sharedRoot: false },
+      { type: 'ensure', threadId: 't1', open: 'run', sharedRoot: false },
     ]);
     h.emit({ type: 'up', threadId: 't1', socket: '/run/c2.sock' });
     await expect(ensured).resolves.toEqual({ type: 'up', socket: '/run/c2.sock' });
@@ -221,9 +239,9 @@ describe('SupervisorClient', () => {
     h.emit({ type: 'down', threadId: 't1', cause: 'crash' });
     await tick();
     expect(h.sent).toEqual([
-      { type: 'ensure', threadId: 't1', open: 'read-only' },
-      { type: 'ensure', threadId: 't1', open: 'run' },
-      { type: 'ensure', threadId: 't1', open: 'run' },
+      { type: 'ensure', threadId: 't1', open: 'read-only', sharedRoot: false },
+      { type: 'ensure', threadId: 't1', open: 'run', sharedRoot: false },
+      { type: 'ensure', threadId: 't1', open: 'run', sharedRoot: false },
     ]);
   });
 
@@ -311,6 +329,43 @@ describe('SupervisorClient', () => {
     expect(settled).toEqual(['second']);
     h.emit({ type: 'approved', request: 1, recorded: true });
     await first;
+  });
+
+  it('編出來超過一框的 approve 不送、丟錯；剛好一框的照送（超框的監督行程會殺掉前台）', async () => {
+    const h = harness();
+    const overhead = encodeFrontRequest({
+      type: 'approve',
+      request: 1,
+      threadId: 't1',
+      interruptId: '',
+    }).length;
+    await expect(h.client.approve('t1', 'x'.repeat(MAX_FRAME - overhead + 1))).rejects.toThrow(
+      '超過一框',
+    );
+    await expect(h.client.approve('長'.repeat(MAX_FRAME / 2), 'i')).rejects.toThrow('超過一框');
+    await tick();
+    expect(h.sent).toEqual([]);
+    expect(h.warnings).toHaveLength(2);
+    expect(h.warnings.join('')).not.toContain('xx');
+
+    const fits = 'x'.repeat(MAX_FRAME - overhead);
+    void h.client.approve('t1', fits).catch(() => undefined);
+    await tick();
+    expect(h.sent.map((request) => request.type)).toEqual(['approve']);
+  });
+
+  it('超框而拒絕的 approve 收掉自己：abort 監聽拆了，之後的 down 找不到它（#4261）', async () => {
+    const h = harness();
+    const controller = new AbortController();
+    await expect(h.client.approve('t1', 'x'.repeat(MAX_FRAME), controller.signal)).rejects.toThrow(
+      '超過一框',
+    );
+    expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
+
+    const removed = vi.spyOn(controller.signal, 'removeEventListener');
+    h.emit({ type: 'down', threadId: 't1', cause: 'crash' });
+    await tick();
+    expect(removed).not.toHaveBeenCalled();
   });
 
   it('那條 thread 先 down 的 approve 丟錯，別條的照等', async () => {
@@ -445,6 +500,15 @@ describe('hello', () => {
   });
 });
 
+describe('ready', () => {
+  it('送一顆 ready', async () => {
+    const h = harness();
+    h.client.ready();
+    await tick();
+    expect(h.sent).toEqual([{ type: 'ready' }]);
+  });
+});
+
 describe('stop-admission', () => {
   it('先停收，再回 admission-stopped', async () => {
     const order: string[] = [];
@@ -453,6 +517,32 @@ describe('stop-admission', () => {
     await tick();
     expect(order).toEqual(['stopped']);
     expect(h.sent).toEqual([{ type: 'admission-stopped' }]);
+  });
+
+  it('onStopAdmission 回的 Promise 落定之前不回 admission-stopped', async () => {
+    let finish!: () => void;
+    const h = harness(undefined, {
+      onStopAdmission: () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    });
+    h.emit({ type: 'stop-admission' });
+    await tick();
+    expect(h.sent).toEqual([]);
+    finish();
+    await tick();
+    expect(h.sent).toEqual([{ type: 'admission-stopped' }]);
+  });
+
+  it('onStopAdmission 失敗照樣回，不讓監督行程等到逾時', async () => {
+    const h = harness(undefined, {
+      onStopAdmission: () => Promise.reject(new Error('關不掉')),
+    });
+    h.emit({ type: 'stop-admission' });
+    await tick();
+    expect(h.sent).toEqual([{ type: 'admission-stopped' }]);
+    expect(h.warnings).toEqual([expect.stringContaining('關不掉')]);
   });
 
   it('沒給 onStopAdmission 也照回', async () => {

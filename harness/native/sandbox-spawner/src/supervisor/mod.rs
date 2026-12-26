@@ -5,7 +5,7 @@
 //!
 //! 啟動：擋下 SIGINT／SIGTERM／SIGHUP／SIGCHLD 改由 signalfd 收；設 `PR_SET_CHILD_SUBREAPER`（子行程的後代成了孤兒也掛回這裡收）；
 //! 準備 `--run-dir`（0700）；開稽核紀錄。前四步任一失敗就結束、回 1。接著先補預熱池再起前台，前台送出的第一則 `stats` 才數得到池裡的；
-//! 前台起不來就寫稽核，隔 `--front-restart-ms` 再起。
+//! 前台起不來就寫稽核，隔 `--front-restart-ms` 再起（起好過之前有次數上限，見下）。
 //!
 //! 前台的控制通道是它的 stdin／stdout：
 //!
@@ -22,6 +22,8 @@
 //! - 前台結束（不是停機）：寫稽核，隔 `--front-restart-ms` 重起；重起之後對每條已經 `up` 的對話行程再送一次 `up`。
 //!   例外是前台以 [`FRONT_EXIT_START`] 結束（serve 起好之前就失敗，設定或環境錯），而它是這個監督行程第一個結束的前台（沒起成的不算）：
 //!   重起也一樣起不來，所以不重起，整台停機、回 6；錯誤是前台自己印在 stderr 上的那一句。有前台以別的方式結束過之後的照舊重起。
+//!   從沒有前台送過 `ready`（serve 起好、在聽了）時，前台結束與沒起成的累到 [`FRONT_START_FAILURES`] 次也整台停機、回 6；
+//!   起好過一次之後不再算。
 //!   前台不在的期間要給它的訊息丟掉。
 //!
 //! 容量：同時活著的對話行程（含預熱池、起動中與正在收的）最多 `--capacity` 個，沒給就照記憶體上限算
@@ -67,7 +69,7 @@
 //! 不會讓整台結束：在 `ready` 之前宿主還沒開始收連線，那之前的失敗一定是它自己（執行檔、設定、環境）的問題，之後的可能是客戶端觸發的。
 //!
 //! 停機：收到 SIGINT／SIGTERM／SIGHUP，順序是 ① 送前台 `stop-admission`，等它回答最多 `--admission-timeout-ms`（前台不在、或在等的時候結束了就不等）；
-//! ② 所有對話行程走拆除梯度；③ 全部收完之後宿主走一次；④ 宿主收完之後前台走一次；前台收完就回 0（停機是 `hello` 對不上、宿主起不來、宿主設定壞了或前台起動就失敗造成的，回 3、4、5 或 6）。
+//! ② 所有對話行程走拆除梯度（還沒 `ready` 的，成對時看組合行程的 `ready`，沒收過 `bind`：跳過 EOF 那一步，關 stdin 的同時送 SIGTERM）；③ 全部收完之後宿主走一次；④ 宿主收完之後前台走一次；前台收完就回 0（停機是 `hello` 對不上、宿主起不來、宿主設定壞了或前台起動就失敗或起好之前連續失敗造成的，回 3、4、5 或 6）。
 //! 停機中再收到一次這些訊號，所有對話行程與宿主的群組當場 SIGKILL。「再一次」指第二輪外部停止訊號：停機若是內部開始的（上面回 3–6 的那幾種），第一輪外部訊號只在 stderr 記一行、照拆除梯度的順序走，第二輪才殺。被殺的對話行程與組合行程也算停機收的（還沒有死因的記 `shutdown`，在 ① 還沒等完時也一樣）；前台照樣先收到它們的 `down`（排著的框寫完才關它的 stdin），① 等完之後再走拆除梯度。
 //!
 //! 一對（`--composition`；沒給就是上面的一條對話一個行程）：每條對話是組合行程
@@ -111,7 +113,7 @@ use composition::Composition;
 use composition::PairState;
 use memory::OomCounter;
 use process::{Chan, StderrTap};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
@@ -124,11 +126,23 @@ const LOG: &str = "[nexus-supervisor]";
 const LONGEST_SOCKET_NAME: &str = "/c18446744073709551615.sock";
 /// 成對時最長的是橋與葉子的那兩個（`.p.sock`、`.l.sock`）。
 const LONGEST_PAIR_SOCKET_NAME: &str = "/c18446744073709551615.p.sock";
+/// 對話行程在自己的暫存目錄（`<--run-dir>/t<序號>`，序號是 u64）裡最長的 socket：spawner 的控制 socket 是 `<TMPDIR>/s<6 碼>/s`
+/// （`sandbox-spawner-client.ts` 的 `privateSocketDir`）。`--run-dir` 加上它也要放得進 `sun_path`，對話行程就不必退到系統暫存目錄。
+const LONGEST_TMP_SOCKET_NAME: &str = "/t18446744073709551615/sXXXXXX/s";
+/// 監督行程設給前台的環境變數：對話行程的 Landlock 用的 ABI（0 是沒上）；沒有 `--conversation-write` 就不設。前台起動時那一行沙箱狀態讀它。
+pub const CONVERSATION_LANDLOCK_ENV: &str = "NEXUS_CONVERSATION_LANDLOCK_ABI";
+
+/// 對話行程的 `TMPDIR` 換成自己的暫存目錄之前、監督行程自己的那一個（沒設是空字串）。經宿主起的 MCP server 是共用的、活得比對話行程久，
+/// 對話行程交給宿主的環境照它換回來，不帶自己的暫存目錄。
+pub const SERVE_TMPDIR_ENV: &str = "NEXUS_SERVE_TMPDIR";
 /// `sockaddr_un.sun_path` 的長度，含結尾的 NUL。
 const SUN_PATH: usize = 108;
 /// 收屍時 stderr 最多再讀多少：還握著寫端的後代一直寫，也不會卡住收屍。1 MiB 是 Linux `pipe-max-size` 的預設值，
 /// 管線沒被調得比它大時，leader 死前留在管線裡的一定讀得完。
 const STDERR_DRAIN: usize = 1 << 20;
+/// `poll` 失敗要結束時，收屍最多等多久、隔多久看一次。
+const FAILED_POLL_REAP_LIMIT: Duration = Duration::from_secs(5);
+const FAILED_POLL_REAP_RETRY: Duration = Duration::from_millis(10);
 
 /// 拆除梯度走到哪一步。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,6 +178,14 @@ impl Proc {
         if self.stop.is_none() {
             self.chan.finish();
             self.stop = Some((Step::Eof, Some(now + eof_grace)));
+        }
+    }
+
+    fn stop_from_sigterm(&mut self, now: Instant, term_grace: Duration) {
+        if self.stop.is_none() {
+            self.chan.finish();
+            process::signal_group(self.pid, libc::SIGTERM);
+            self.stop = Some((Step::Term, Some(now + term_grace)));
         }
     }
 
@@ -249,6 +271,7 @@ struct Conversation {
     leaf_socket: Option<PathBuf>,
     /// 組合行程先死、被連帶收掉的：稽核記 `peer`，不回 `down`、不進死因累計。
     peer: bool,
+    tmpdir: PathBuf,
 }
 
 impl Conversation {
@@ -270,6 +293,15 @@ impl Conversation {
     fn begin_stop(&mut self, now: Instant, eof_grace: Duration) {
         self.release(now);
         self.proc.begin_stop(now, eof_grace);
+    }
+
+    fn begin_shutdown_stop(&mut self, now: Instant, eof_grace: Duration, term_grace: Duration) {
+        if self.phase == Phase::Starting {
+            self.release(now);
+            self.proc.stop_from_sigterm(now, term_grace);
+        } else {
+            self.begin_stop(now, eof_grace);
+        }
     }
 
     fn release(&mut self, now: Instant) {
@@ -337,10 +369,37 @@ const EXIT_PROTOCOL: i32 = 3;
 const EXIT_HOST_FAILED: i32 = 4;
 /// 這個監督行程起來之後宿主一次都還沒 `ready` 過、插件清單就壞了（宿主報 `config-broken` 或回 [`crate::supervisor_protocol::HOST_EXIT_CONFIG`]）而停機時的結束碼。
 const EXIT_HOST_CONFIG: i32 = 5;
-/// 這個監督行程第一個結束的前台就以 [`FRONT_EXIT_START`] 結束（前台起動就失敗）而停機時的結束碼。
+/// 前台起不起來而停機時的結束碼：第一個結束的前台就以 [`FRONT_EXIT_START`] 結束，或起好之前失敗累到上限。
 const EXIT_FRONT_START: i32 = 6;
+const FRONT_START_FAILURES: u32 = 5;
 /// 撤銷寫進宿主控制通道最多等這麼久；收屍會等它，所以要短。
 const REVOKE_WRITE_LIMIT: Duration = Duration::from_millis(500);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ShutdownStage {
+    Conversation,
+    Composition,
+    Host,
+    Front,
+}
+
+impl ShutdownStage {
+    fn waits_per_pair(self) -> bool {
+        self == Self::Composition
+    }
+}
+
+const SHUTDOWN_LADDER: [ShutdownStage; 3] = [
+    ShutdownStage::Conversation,
+    ShutdownStage::Host,
+    ShutdownStage::Front,
+];
+const PAIRED_SHUTDOWN_LADDER: [ShutdownStage; 4] = [
+    ShutdownStage::Conversation,
+    ShutdownStage::Composition,
+    ShutdownStage::Host,
+    ShutdownStage::Front,
+];
 
 /// 一條 thread 最近的連續失敗，見 [`Supervisor::thread_backoff`]。
 struct ThreadBackoff {
@@ -364,12 +423,18 @@ struct Supervisor {
     sigfd: libc::c_int,
     front: Option<Proc>,
     front_restart_at: Option<Instant>,
+    front_ever_ready: bool,
+    front_start_failures: u32,
     /// 有前台以 [`FRONT_EXIT_START`] 以外的方式結束過。
     front_exited_otherwise: bool,
     conversations: Vec<Conversation>,
     /// 有給 `--composition` 才會有。
     compositions: Vec<Composition>,
     next_socket: u64,
+    next_tmpdir: u64,
+    conversation_abi: i32,
+    oom_score_adj_path: std::ffi::CString,
+    shared_threads: HashSet<Vec<u8>>,
     shutting_down: bool,
     oom: OomCounter,
     rss_poll_at: Instant,
@@ -420,7 +485,7 @@ struct Supervisor {
 }
 
 /// 執行檔的入口。回 0：停機完成；1：起不來（signalfd、`PR_SET_CHILD_SUBREAPER`、`--run-dir`、`--audit`），
-/// 或執行中 poll 失敗（先殺掉所有群組）；2：參數錯；3：前台或宿主的 `hello` 對不上，停機完成；4：宿主 `ready` 之前連續失敗到上限，停機完成；
+/// 或執行中 poll 失敗（先殺掉它起的行程群組，再收屍、掃宿主的 session，最多等 [`FAILED_POLL_REAP_LIMIT`]）；2：參數錯；3：前台或宿主的 `hello` 對不上，停機完成；4：宿主 `ready` 之前連續失敗到上限，停機完成；
 /// 5：宿主一次都還沒 `ready` 過、插件清單就壞了，停機完成。
 pub fn run(argv: Vec<OsString>) -> i32 {
     let args = match args::parse(&argv) {
@@ -449,7 +514,10 @@ fn start(args: args::Args) -> Result<Supervisor, String> {
     let audit = Audit::open(&args.audit)
         .map_err(|err| format!("稽核紀錄 {}：{err}", args.audit.display()))?;
     let capacity = match args.capacity {
-        Some(capacity) => capacity,
+        Some(capacity) => {
+            say!("容量 {capacity} 個對話行程（--capacity 給的，不照記憶體算）");
+            capacity
+        }
         None => {
             let (capacity, limit) = memory::auto_capacity();
             match limit {
@@ -471,6 +539,8 @@ fn start(args: args::Args) -> Result<Supervisor, String> {
         None => say!("模型請求並行上限：不限"),
     }
     let mut supervisor = Supervisor::assemble(args, audit, sigfd, capacity);
+    supervisor.announce_conversation_landlock();
+    supervisor.announce_conversation_oom_score_adj();
     supervisor.fill_warm();
     supervisor.start_host();
     supervisor.start_front();
@@ -490,16 +560,23 @@ impl Supervisor {
             .model_requests
             .as_ref()
             .map(|m| gate::Gate::new(m.limit, m.wait));
+        let args_conversation_write = args.conversation_write.clone();
         Supervisor {
             args,
             audit,
             sigfd,
             front: None,
             front_restart_at: None,
+            front_ever_ready: false,
+            front_start_failures: 0,
             front_exited_otherwise: false,
             conversations: Vec::new(),
             compositions: Vec::new(),
             next_socket: 0,
+            next_tmpdir: 0,
+            conversation_abi: conversation_abi(&args_conversation_write),
+            oom_score_adj_path: process::oom_score_adj_path(),
+            shared_threads: HashSet::new(),
             shutting_down: false,
             oom: OomCounter::open(),
             rss_poll_at: Instant::now(),
@@ -581,8 +658,10 @@ fn prepare_run_dir(dir: &Path, paired: bool) -> Result<(), String> {
         LONGEST_PAIR_SOCKET_NAME
     } else {
         LONGEST_SOCKET_NAME
-    };
-    if dir.as_os_str().len() + longest.len() >= SUN_PATH {
+    }
+    .len()
+    .max(LONGEST_TMP_SOCKET_NAME.len());
+    if dir.as_os_str().len() + longest >= SUN_PATH {
         return Err(format!(
             "--run-dir 太長，socket 路徑放不進 {SUN_PATH} bytes：{}",
             dir.display()
@@ -610,7 +689,37 @@ fn prepare_run_dir(dir: &Path, paired: bool) -> Result<(), String> {
             meta.mode() & 0o777
         ));
     }
+    sweep_stale_tmpdirs(dir);
     Ok(())
+}
+
+fn sweep_stale_tmpdirs(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.as_bytes();
+        if name.len() > 1 && name[0] == b't' && name[1..].iter().all(u8::is_ascii_digit) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn conversation_abi(write: &[PathBuf]) -> i32 {
+    if write.is_empty() {
+        return 0;
+    }
+    crate::landlock::effective_abi(
+        crate::landlock::kernel_abi(),
+        crate::landlock::test_abi_cap(),
+    )
+}
+
+#[cfg(not(target_os = "linux"))]
+fn conversation_abi(_write: &[PathBuf]) -> i32 {
+    0
 }
 
 #[cfg(target_os = "linux")]
@@ -708,6 +817,21 @@ fn test_stop(name: &str) {
 #[cfg(not(feature = "test-hooks"))]
 fn test_stop(_name: &str) {}
 
+/// 只給整合測試（`test-hooks`）：`NEXUS_SUPERVISOR_TEST_FAIL_POLL` 指的檔案存在時刪掉它，回一個超過任何 `RLIMIT_NOFILE` 的 `nfds`，
+/// 這一次 `poll` 由核心回 `EINVAL`。
+#[cfg(feature = "test-hooks")]
+fn test_poll_nfds(nfds: libc::nfds_t) -> libc::nfds_t {
+    match std::env::var_os("NEXUS_SUPERVISOR_TEST_FAIL_POLL") {
+        Some(path) if std::fs::remove_file(&path).is_ok() => libc::nfds_t::MAX,
+        _ => nfds,
+    }
+}
+
+#[cfg(not(feature = "test-hooks"))]
+fn test_poll_nfds(nfds: libc::nfds_t) -> libc::nfds_t {
+    nfds
+}
+
 impl Supervisor {
     fn run(&mut self) -> i32 {
         loop {
@@ -793,8 +917,9 @@ impl Supervisor {
                 millis.min(i32::MAX as u128) as i32
             });
             let allowed = u64::try_from(timeout).ok().map(Duration::from_millis);
-            // SAFETY：fds 在這次呼叫期間有效。
-            let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout) };
+            let nfds = test_poll_nfds(fds.len() as libc::nfds_t);
+            // SAFETY：fds 在這次呼叫期間有效；`nfds` 超過 `fds` 長度只出現在測試建置，那時核心先比上限就回錯、不讀 `fds`。
+            let n = unsafe { libc::poll(fds.as_mut_ptr(), nfds, timeout) };
             let woke = Instant::now();
             let late = self.pace.lap(woke, allowed);
             self.check_resumed(woke, late);
@@ -803,10 +928,11 @@ impl Supervisor {
                     continue;
                 }
                 say!(
-                    "poll 失敗：{}；殺掉所有群組後結束",
+                    "poll 失敗：{}；殺掉所有群組、收屍後結束",
                     std::io::Error::last_os_error()
                 );
                 self.kill_everything();
+                self.reap_before_giving_up(FAILED_POLL_REAP_LIMIT);
                 return 1;
             }
             let mut signals = false;
@@ -863,6 +989,29 @@ impl Supervisor {
                 self.on_signals();
             }
             test_stop("NEXUS_SUPERVISOR_TEST_STOP_AFTER_EVENTS");
+        }
+    }
+
+    /// `poll` 壞了之後的收尾：它起的行程群組已經全部 SIGKILL（[`Self::kill_everything`]），照 [`Self::reap`] 收掉、掃宿主的 session、記稽核。
+    /// 不靠 `poll`，隔 [`FAILED_POLL_REAP_RETRY`] 收一次；過了 `limit` 還有收不到的就放棄，那一個的稽核與掃描也就沒有。
+    fn reap_before_giving_up(&mut self, limit: Duration) {
+        // 收屍途中不補行程，也不重起宿主與前台。
+        self.shutting_down = true;
+        let deadline = Instant::now() + limit;
+        loop {
+            self.reap();
+            if self.host.is_none()
+                && self.front.is_none()
+                && self.conversations.is_empty()
+                && self.compositions.is_empty()
+            {
+                return;
+            }
+            if Instant::now() >= deadline {
+                say!("{} ms 內收不完子行程，不等了", limit.as_millis());
+                return;
+            }
+            std::thread::sleep(FAILED_POLL_REAP_RETRY);
         }
     }
 
@@ -1220,9 +1369,27 @@ impl Supervisor {
                     exit: Exit::NOT_STARTED,
                     error: Some(&error),
                 });
-                self.front_restart_at = Some(Instant::now() + self.args.front_restart);
+                if !self.count_front_start_failure() {
+                    self.front_restart_at = Some(Instant::now() + self.args.front_restart);
+                }
             }
         }
+    }
+
+    fn count_front_start_failure(&mut self) -> bool {
+        if self.front_ever_ready || self.shutting_down {
+            return false;
+        }
+        self.front_start_failures += 1;
+        if self.front_start_failures < FRONT_START_FAILURES {
+            return false;
+        }
+        say!(
+            "前台起好之前連續失敗 {} 次，整台停機",
+            self.front_start_failures
+        );
+        self.begin_shutdown(EXIT_FRONT_START);
+        true
     }
 
     fn tell_front(&mut self, event: &FrontEvent) {
@@ -1267,7 +1434,16 @@ impl Supervisor {
                 }
             }
             match request {
-                Ok(FrontRequest::Ensure { thread_id, open }) => self.ensure(thread_id, open),
+                Ok(FrontRequest::Ensure {
+                    thread_id,
+                    open,
+                    shared_root,
+                }) => {
+                    if shared_root {
+                        self.note_shared(&thread_id);
+                    }
+                    self.ensure(thread_id, open);
+                }
                 Ok(FrontRequest::Release { thread_id }) => self.release(&thread_id),
                 Ok(FrontRequest::Approve {
                     request,
@@ -1275,6 +1451,7 @@ impl Supervisor {
                     interrupt_id,
                 }) => self.approve(request, &thread_id, interrupt_id),
                 Ok(FrontRequest::McpProbe { request, name }) => self.mcp_probe(request, name),
+                Ok(FrontRequest::Ready) => self.front_ever_ready = true,
                 Ok(FrontRequest::AdmissionStopped) => self.admission_until = None,
                 Ok(FrontRequest::Hello { .. }) => {}
                 Err(err) => {
@@ -1285,6 +1462,12 @@ impl Supervisor {
                     return;
                 }
             }
+        }
+    }
+
+    fn note_shared(&mut self, thread: &[u8]) {
+        if self.args.shared_write.is_some() && self.conversation_abi >= 1 {
+            self.shared_threads.insert(thread.to_vec());
         }
     }
 
@@ -1416,6 +1599,10 @@ impl Supervisor {
 
     /// 把預熱池裡的一個指派給 `thread`，先挑已經 `ready` 的。還沒 `ready` 的等它 `ready` 再送 `bind`。
     fn take_warm(&mut self, thread: &[u8], open: OpenMode) -> bool {
+        // 預熱的起的時候沒有給 `--shared-write`，起了就加不上。
+        if self.shared_threads.contains(thread) {
+            return false;
+        }
         if self.args.composition.is_some() {
             return self.take_warm_pair(thread, open);
         }
@@ -1461,7 +1648,6 @@ impl Supervisor {
         })
     }
 
-    /// 排著的每一條都要有一個正在收、或在等 `drain` 回答的行程讓出名額：不夠就挑閒置最久的送 `drain`（只讀的先），挑不到的從最晚排進來的起回 `capacity`。
     /// 在等自己 `drain` 回答的那條與它自己的行程互抵，兩邊都不算，也不回 `capacity`。
     fn make_room(&mut self) {
         let needed = self
@@ -1481,6 +1667,10 @@ impl Supervisor {
             if let Some(composition) = leafless {
                 say!("名額滿，先收沒有葉子的組合行程 {}", composition.proc.pid);
                 composition.collect(Instant::now(), self.args.eof_grace);
+                freeing += 1;
+                continue;
+            }
+            if self.collect_warm() {
                 freeing += 1;
                 continue;
             }
@@ -1513,6 +1703,35 @@ impl Supervisor {
                 limit,
             });
         }
+    }
+
+    fn collect_warm(&mut self) -> bool {
+        let (now, grace) = (Instant::now(), self.args.eof_grace);
+        if self.args.composition.is_some() {
+            let Some(index) = self
+                .compositions
+                .iter()
+                .position(|p| self.free_warm_pair(p))
+            else {
+                return false;
+            };
+            let composition = &mut self.compositions[index];
+            say!("名額滿，收掉預熱的組合行程 {}", composition.proc.pid);
+            composition.collect(now, grace);
+            // 葉子可能比組合行程先結束：先記成連帶收的，不然那一次會記成預熱失敗。
+            let serial = Some(composition.serial);
+            for leaf in self.conversations.iter_mut().filter(|c| c.pair == serial) {
+                leaf.peer = true;
+            }
+            return true;
+        }
+        let Some(conversation) = self.conversations.iter_mut().find(|c| c.warm()) else {
+            return false;
+        };
+        say!("名額滿，收掉預熱的對話行程 {}", conversation.proc.pid);
+        conversation.cause = Some(DeathCause::Evicted);
+        conversation.begin_stop(now, grace);
+        true
     }
 
     fn drain(conversation: &mut Conversation) {
@@ -1777,6 +1996,105 @@ impl Supervisor {
         *slot = slot.saturating_add(1);
     }
 
+    fn announce_conversation_landlock(&mut self) {
+        if self.args.conversation_write.is_empty() {
+            return;
+        }
+        let abi = self.conversation_abi;
+        // 還沒起任何子行程、也還沒有別的執行緒：改自己的環境是安全的，之後起的前台繼承它。
+        std::env::set_var(CONVERSATION_LANDLOCK_ENV, abi.to_string());
+        let wanted = crate::LANDLOCK_WANTED_ABI;
+        if abi >= wanted {
+            say!("對話行程：寫入受 Landlock 限制（ABI {abi}）");
+            return;
+        }
+        let status = if abi == 0 { "none" } else { "partial" };
+        if abi == 0 {
+            say!("對話行程：這台沒有 Landlock，對話行程沒有核心級的寫入限制，照起");
+        } else {
+            say!("對話行程：Landlock ABI {abi}，寫入限制只有部分（完整要 ABI {wanted}），照起");
+        }
+        self.audit
+            .record(&Record::ConversationLandlock { abi, status });
+    }
+
+    #[cfg(target_os = "linux")]
+    fn announce_conversation_oom_score_adj(&mut self) {
+        let Err(errno) = process::probe_oom_score_adj(&self.oom_score_adj_path) else {
+            return;
+        };
+        say!(
+            "對話行程：oom_score_adj 寫不進去（errno {errno}），記憶體不夠時核心不會先挑對話行程，照起"
+        );
+        self.audit
+            .record(&Record::ConversationOomScoreAdj { errno });
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn announce_conversation_oom_score_adj(&mut self) {}
+
+    fn spawn_confined(
+        &self,
+        args: &[OsString],
+        tmpdir: &Path,
+        shared: bool,
+    ) -> std::io::Result<(libc::pid_t, process::Chan, Option<process::StderrTap>)> {
+        let _ = std::fs::remove_dir_all(tmpdir);
+        std::fs::DirBuilder::new().mode(0o700).create(tmpdir)?;
+        let ruleset = self.conversation_ruleset(tmpdir, shared)?;
+        process::spawn_confined(
+            &self.args.conversation,
+            args,
+            &process::Confine {
+                tmpdir: Some(tmpdir),
+                ruleset: ruleset.as_ref().map(std::os::fd::AsRawFd::as_raw_fd),
+                oom_score_adj: Some(&self.oom_score_adj_path),
+            },
+        )
+    }
+
+    #[cfg(target_os = "linux")]
+    fn conversation_ruleset(
+        &self,
+        tmpdir: &Path,
+        shared: bool,
+    ) -> std::io::Result<Option<std::os::fd::OwnedFd>> {
+        if self.args.conversation_write.is_empty() || self.conversation_abi < 1 {
+            return Ok(None);
+        }
+        let bytes = |p: &Path| p.as_os_str().as_bytes().to_vec();
+        let writable: Vec<Vec<u8>> = self
+            .args
+            .conversation_write
+            .iter()
+            .map(|p| bytes(p))
+            .chain(
+                self.args
+                    .shared_write
+                    .iter()
+                    .filter(|_| shared)
+                    .map(|p| bytes(p)),
+            )
+            .chain(std::iter::once(bytes(tmpdir)))
+            .collect();
+        crate::landlock::write_ruleset(
+            self.conversation_abi,
+            &writable,
+            &[bytes(&self.args.run_dir)],
+        )
+        .map(Some)
+        .map_err(|err| std::io::Error::other(format!("對話行程的 Landlock 規則建不起來：{err}")))
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn conversation_ruleset(
+        &self,
+        _tmpdir: &Path,
+        _shared: bool,
+    ) -> std::io::Result<Option<std::os::fd::OwnedFd>> {
+        Ok(None)
+    }
+
     fn start_conversation(&mut self, thread: Option<Vec<u8>>, open: OpenMode) {
         if self.args.composition.is_some() {
             self.start_pair(thread, open);
@@ -1800,6 +2118,8 @@ impl Supervisor {
         pair: Option<(u64, PathBuf, PathBuf)>,
     ) -> Option<libc::pid_t> {
         let _ = std::fs::remove_file(&socket);
+        self.next_tmpdir += 1;
+        let tmpdir = self.args.run_dir.join(format!("t{}", self.next_tmpdir));
         let mut args = self.args.conversation_args.clone();
         args.push("--socket".into());
         args.push(socket.clone().into_os_string());
@@ -1816,8 +2136,11 @@ impl Supervisor {
             args.push("--host-socket".into());
             args.push(self.host_socket().into_os_string());
         }
+        let shared = thread
+            .as_ref()
+            .is_some_and(|t| self.shared_threads.contains(t));
         match new_token()
-            .and_then(|token| Ok((process::spawn(&self.args.conversation, &args, true)?, token)))
+            .and_then(|token| Ok((self.spawn_confined(&args, &tmpdir, shared)?, token)))
         {
             Ok(((pid, chan, stderr), token)) => {
                 let generation = self.next_generation();
@@ -1847,6 +2170,7 @@ impl Supervisor {
                     pair: serial,
                     leaf_socket,
                     peer: false,
+                    tmpdir,
                 });
                 // 先登記、再交 token：同 `start_front`。
                 self.regrant(pid);
@@ -1877,6 +2201,7 @@ impl Supervisor {
             }
             Err(err) => {
                 say!("對話行程起不來：{err}");
+                let _ = std::fs::remove_dir_all(&tmpdir);
                 let error = err.to_string();
                 self.audit.record(&Record::Conversation {
                     pair: serial.map(|serial| audit::Pair {
@@ -2241,33 +2566,64 @@ impl Supervisor {
             return None;
         }
         self.admission_until = None;
-        if !self.conversations.is_empty() || !self.compositions.is_empty() {
-            for conversation in &mut self.conversations {
-                conversation.cause.get_or_insert(DeathCause::Shutdown);
-                conversation.begin_stop(now, self.args.eof_grace);
+        let ladder: &[ShutdownStage] = if self.args.composition.is_some() {
+            &PAIRED_SHUTDOWN_LADDER
+        } else {
+            &SHUTDOWN_LADDER
+        };
+        let mut earlier_left = false;
+        for &stage in ladder {
+            if earlier_left && !stage.waits_per_pair() {
+                return None;
             }
-            // 先葉子後組合行程：還有葉子的，等葉子收完才收（[`Self::on_leaf_gone`]）。
-            for index in 0..self.compositions.len() {
-                if !self.has_leaf(self.compositions[index].serial) {
-                    let composition = &mut self.compositions[index];
-                    if composition.proc.stop.is_none() {
-                        composition.cause.get_or_insert(DeathCause::Shutdown);
-                        composition.proc.begin_stop(now, self.args.eof_grace);
+            earlier_left |= self.begin_shutdown_stage_has_left(stage, now);
+        }
+        if earlier_left {
+            None
+        } else {
+            Some(self.exit_code)
+        }
+    }
+
+    fn begin_shutdown_stage_has_left(&mut self, stage: ShutdownStage, now: Instant) -> bool {
+        match stage {
+            ShutdownStage::Conversation => {
+                for conversation in &mut self.conversations {
+                    conversation.cause.get_or_insert(DeathCause::Shutdown);
+                    conversation.begin_shutdown_stop(
+                        now,
+                        self.args.eof_grace,
+                        self.args.term_grace,
+                    );
+                }
+                !self.conversations.is_empty()
+            }
+            ShutdownStage::Composition => {
+                for index in 0..self.compositions.len() {
+                    if !self.has_leaf(self.compositions[index].serial) {
+                        let composition = &mut self.compositions[index];
+                        if composition.proc.stop.is_none() {
+                            composition.cause.get_or_insert(DeathCause::Shutdown);
+                            composition.proc.begin_stop(now, self.args.eof_grace);
+                        }
                     }
                 }
+                !self.compositions.is_empty()
             }
-            return None;
-        }
-        if let Some(host) = self.host.as_mut() {
-            host.proc.begin_stop(now, self.args.eof_grace);
-            return None;
-        }
-        match self.front.as_mut() {
-            None => Some(self.exit_code),
-            Some(front) => {
-                front.begin_stop(now, self.args.eof_grace);
-                None
-            }
+            ShutdownStage::Host => match self.host.as_mut() {
+                None => false,
+                Some(host) => {
+                    host.proc.begin_stop(now, self.args.eof_grace);
+                    true
+                }
+            },
+            ShutdownStage::Front => match self.front.as_mut() {
+                None => false,
+                Some(front) => {
+                    front.begin_stop(now, self.args.eof_grace);
+                    true
+                }
+            },
         }
     }
 
@@ -2769,6 +3125,9 @@ impl Supervisor {
                 return;
             }
             self.front_exited_otherwise |= !start_failed;
+            if self.count_front_start_failure() {
+                return;
+            }
             if !self.shutting_down {
                 say!(
                     "前台結束了（{exit:?}），{} ms 後重起",
@@ -2828,6 +3187,7 @@ impl Supervisor {
                 .as_ref()
                 .unwrap_or(&conversation.socket),
         );
+        let _ = std::fs::remove_dir_all(&conversation.tmpdir);
         if conversation.peer {
             // 組合行程先死：`down` 與死因累計在它那邊算過了。
             self.serve_pending();
@@ -2836,7 +3196,7 @@ impl Supervisor {
         self.count_death(cause);
         match conversation.thread {
             Some(thread) => self.thread_down(thread, cause),
-            None if cause != DeathCause::Shutdown => {
+            None if !matches!(cause, DeathCause::Shutdown | DeathCause::Evicted) => {
                 let now = Instant::now();
                 let settled = conversation.phase != Phase::Starting
                     && now.duration_since(conversation.started_at) >= args::WARM_STABLE;
@@ -2901,6 +3261,7 @@ mod tests {
             pair: None,
             leaf_socket: None,
             peer: false,
+            tmpdir: PathBuf::new(),
         }
     }
 
@@ -3158,6 +3519,164 @@ mod tests {
             .lines()
             .map(String::from)
             .collect()
+    }
+
+    fn walk_shutdown(supervisor: &mut Supervisor) -> Vec<ShutdownStage> {
+        const HOST: libc::pid_t = libc::pid_t::MAX - 4;
+        const CLEAN: Exit = Exit {
+            code: Some(0),
+            signal: None,
+        };
+        front_events(supervisor);
+        let (read, write) = std::os::unix::net::UnixStream::pair().unwrap();
+        supervisor.host = Some(Host {
+            proc: Proc::new(
+                HOST,
+                process::Chan::from_fds(
+                    std::os::fd::OwnedFd::from(read),
+                    std::os::fd::OwnedFd::from(write),
+                    1024,
+                ),
+            ),
+            ready: true,
+            started: Instant::now(),
+            timed_out: false,
+            config_broken: None,
+        });
+        supervisor.begin_shutdown(0);
+        let after_admission = Instant::now() + supervisor.args.admission_timeout * 2;
+        let mut walked = Vec::new();
+        for _ in 0..8 {
+            if let Some(code) = supervisor.advance_shutdown(after_admission) {
+                assert_eq!(code, 0);
+                assert!(
+                    supervisor.conversations.is_empty()
+                        && supervisor.compositions.is_empty()
+                        && supervisor.host.is_none()
+                        && supervisor.front.is_none(),
+                    "還有行程沒收就結束：已走 {walked:?}"
+                );
+                return walked;
+            }
+            let mut stopping: Vec<(ShutdownStage, Vec<libc::pid_t>)> = Vec::new();
+            let conversations: Vec<_> = supervisor
+                .conversations
+                .iter()
+                .filter(|c| c.proc.stop.is_some())
+                .map(|c| c.proc.pid)
+                .collect();
+            let compositions: Vec<_> = supervisor
+                .compositions
+                .iter()
+                .filter(|c| c.proc.stop.is_some())
+                .map(|c| c.proc.pid)
+                .collect();
+            for (stage, pids) in [
+                (ShutdownStage::Conversation, conversations),
+                (ShutdownStage::Composition, compositions),
+            ] {
+                if !pids.is_empty() {
+                    stopping.push((stage, pids));
+                }
+            }
+            if let Some(host) = supervisor.host.as_ref().filter(|h| h.proc.stop.is_some()) {
+                stopping.push((ShutdownStage::Host, vec![host.proc.pid]));
+            }
+            if let Some(front) = supervisor.front.as_ref().filter(|f| f.stop.is_some()) {
+                stopping.push((ShutdownStage::Front, vec![front.pid]));
+            }
+            let [(stage, pids)] = stopping.as_slice() else {
+                panic!("一輪要剛好在收一段：{stopping:?}，已走 {walked:?}");
+            };
+            walked.push(*stage);
+            for &pid in pids {
+                supervisor.on_exit(pid, CLEAN);
+            }
+        }
+        panic!("停不完：已走 {walked:?}");
+    }
+
+    #[test]
+    fn a_paired_shutdown_walks_the_paired_ladder() {
+        let (mut supervisor, ..) = with_a_pair("ladder-paired", PairState::Bound);
+        assert_eq!(walk_shutdown(&mut supervisor), PAIRED_SHUTDOWN_LADDER);
+    }
+
+    #[test]
+    fn a_composition_without_a_leaf_does_not_wait_for_other_pairs_leaves() {
+        let (mut supervisor, ..) = with_a_pair("ladder-leafless", PairState::Bound);
+        let (read, write) = std::os::unix::net::UnixStream::pair().unwrap();
+        let mut starting = Composition::staged(
+            Proc::new(
+                libc::pid_t::MAX - 5,
+                process::Chan::from_fds(
+                    std::os::fd::OwnedFd::from(read),
+                    std::os::fd::OwnedFd::from(write),
+                    1024,
+                ),
+            ),
+            None,
+            PairState::Starting {
+                since: Instant::now(),
+            },
+        );
+        starting.serial = 2;
+        supervisor.compositions.push(starting);
+        supervisor.check_pairs();
+        supervisor.begin_shutdown(0);
+        assert!(supervisor.advance_shutdown(Instant::now()).is_none());
+        assert!(supervisor.conversations[0].proc.stop.is_some());
+        assert!(supervisor.compositions[0].proc.stop.is_none());
+        assert!(supervisor.compositions[1].proc.stop.is_some());
+    }
+
+    #[test]
+    fn shutdown_leaves_the_cause_of_a_composition_already_collected() {
+        let (mut supervisor, ..) = with_a_pair(
+            "ladder-collected",
+            PairState::Starting {
+                since: Instant::now(),
+            },
+        );
+        supervisor.conversations.clear();
+        let earlier = Instant::now();
+        supervisor.compositions[0].collect(earlier, supervisor.args.eof_grace);
+        supervisor.begin_shutdown(0);
+        assert!(supervisor.advance_shutdown(Instant::now()).is_none());
+        let composition = &supervisor.compositions[0];
+        assert!(composition.peer && composition.cause.is_none());
+        assert_eq!(
+            composition.proc.stop,
+            Some((Step::Eof, Some(earlier + supervisor.args.eof_grace)))
+        );
+    }
+
+    #[test]
+    fn an_unpaired_shutdown_walks_the_unpaired_ladder() {
+        let dir = temp("ladder-unpaired");
+        let mut supervisor = assembled("r", "/bin/true", &[], &dir.join("audit.jsonl"));
+        supervisor.conversations.push(conversation(LEAF, 1, false));
+        assert_eq!(walk_shutdown(&mut supervisor), SHUTDOWN_LADDER);
+    }
+
+    #[test]
+    fn shutdown_skips_eof_only_for_a_conversation_still_starting() {
+        let since = Instant::now();
+        let step = |s: &Supervisor| s.conversations[0].proc.stop;
+
+        let (mut starting, _, _) = with_a_pair("term-starting", PairState::Starting { since });
+        starting.shutting_down = true;
+        let term = Some((Step::Term, Some(since + starting.args.term_grace)));
+        starting.advance_shutdown(since);
+        assert_eq!(step(&starting), term);
+        starting.advance_shutdown(since + Duration::from_millis(1));
+        assert_eq!(step(&starting), term);
+
+        let (mut ready, _, _) = with_a_pair("term-ready", PairState::Ready);
+        ready.shutting_down = true;
+        ready.advance_shutdown(since);
+        let eof = Some((Step::Eof, Some(since + ready.args.eof_grace)));
+        assert_eq!(step(&ready), eof);
     }
 
     /// 葉子被核心 OOM kill、組合行程接著被連帶收掉（最後也是 SIGKILL）：那一次 `oom_kill` 記在葉子，連帶收的那一行是 `peer`、不進死因累計。
@@ -3690,6 +4209,76 @@ mod tests {
         supervisor.on_conversation_readable(0);
     }
 
+    #[test]
+    fn make_room_does_not_count_a_dying_warm_pair_twice() {
+        let (mut supervisor, _, _) = with_a_pair("dying-warm-pair", PairState::Ready);
+        front_events(&mut supervisor);
+        supervisor.capacity = 1;
+        supervisor.conversations[0].proc.kill_now();
+        supervisor.pending.push((b"u".to_vec(), OpenMode::Run));
+        supervisor.pending.push((b"v".to_vec(), OpenMode::Run));
+        supervisor.make_room();
+        assert_eq!(
+            front_events(&mut supervisor),
+            [FrontEvent::Capacity {
+                thread_id: b"v".to_vec(),
+                current: 1,
+                limit: 1,
+            }]
+        );
+        assert_eq!(supervisor.pending, [(b"u".to_vec(), OpenMode::Run)]);
+    }
+
+    #[test]
+    fn a_leaf_of_a_collected_warm_pair_is_not_a_warm_failure() {
+        let (mut supervisor, _, _) = with_a_pair("collected-warm-leaf-first", PairState::Ready);
+        front_events(&mut supervisor);
+        supervisor.capacity = 1;
+        supervisor.pending.push((b"u".to_vec(), OpenMode::Run));
+        supervisor.make_room();
+        supervisor.on_exit(
+            LEAF,
+            Exit {
+                code: Some(0),
+                signal: None,
+            },
+        );
+        assert!(supervisor.warm_retry_at.is_none());
+        assert_eq!(supervisor.deaths, [0; DEATH_CAUSES]);
+    }
+
+    #[test]
+    fn collecting_a_warm_pair_leaves_other_leaves_alone() {
+        let (mut supervisor, _, _) = with_a_pair("warm-pair-other-leaf", PairState::Ready);
+        front_events(&mut supervisor);
+        let (read, write) = std::os::unix::net::UnixStream::pair().unwrap();
+        let mut bound = Composition::staged(
+            Proc::new(
+                COMPOSITION - 10,
+                process::Chan::from_fds(
+                    std::os::fd::OwnedFd::from(read),
+                    std::os::fd::OwnedFd::from(write),
+                    1024,
+                ),
+            ),
+            Some(b"b".to_vec()),
+            PairState::Bound,
+        );
+        bound.serial = 2;
+        supervisor.compositions.push(bound);
+        let mut other = conversation(LEAF - 10, 1, false);
+        other.pair = Some(2);
+        other.thread = Some(b"b".to_vec());
+        other.phase = Phase::Up;
+        supervisor.conversations.push(other);
+        supervisor.check_pairs();
+        supervisor.capacity = 2;
+        supervisor.pending.push((b"u".to_vec(), OpenMode::Run));
+        supervisor.make_room();
+        assert!(supervisor.conversations[0].peer);
+        assert!(!supervisor.conversations[1].peer);
+    }
+
     /// 組合行程被當場殺、還沒收屍：名額不夠時不選這一對的葉子逐出（它不會騰出名額，`drain` 只會多一個沒人收的等待）。
     #[test]
     fn make_room_does_not_evict_a_leaf_whose_composition_is_being_collected() {
@@ -4067,6 +4656,7 @@ mod tests {
         let events = dir.join("memory.events");
         std::fs::write(&events, "oom_kill 0\n").unwrap();
         let run = dir.join("run");
+        std::fs::DirBuilder::new().mode(0o700).create(&run).unwrap();
         let mut supervisor =
             assembled(run.to_str().unwrap(), "/bin/true", &["--warm", "0"], &audit);
         supervisor.oom = OomCounter::at(Some(events));
@@ -4671,6 +5261,29 @@ mod tests {
             "d".repeat(SUN_PATH - LONGEST_SOCKET_NAME.len())
         ));
         assert!(prepare_run_dir(&long, false).unwrap_err().contains("太長"));
+        let long = PathBuf::from(format!(
+            "/{}",
+            "d".repeat(SUN_PATH - LONGEST_TMP_SOCKET_NAME.len())
+        ));
+        assert!(long.as_os_str().len() + LONGEST_PAIR_SOCKET_NAME.len() < SUN_PATH);
+        assert!(prepare_run_dir(&long, true).unwrap_err().contains("太長"));
+    }
+
+    #[test]
+    fn stale_tmpdirs_are_swept_at_start_and_nothing_else() {
+        let base = temp("sweep-tmp");
+        let run = base.join("run");
+        std::fs::DirBuilder::new().mode(0o700).create(&run).unwrap();
+        std::fs::create_dir_all(run.join("t7/s123456")).unwrap();
+        std::fs::write(run.join("t7/s123456/s"), b"").unwrap();
+        std::fs::create_dir(run.join("t")).unwrap();
+        std::fs::create_dir(run.join("tx1")).unwrap();
+        std::fs::write(run.join("c1.sock"), b"").unwrap();
+        prepare_run_dir(&run, false).unwrap();
+        assert!(!run.join("t7").exists());
+        assert!(run.join("t").exists());
+        assert!(run.join("tx1").exists());
+        assert!(run.join("c1.sock").exists());
     }
 
     fn entry<'a>(supervisor: &'a Supervisor, thread: &[u8]) -> &'a ThreadBackoff {

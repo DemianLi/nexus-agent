@@ -73,6 +73,27 @@ describe('ModifiedOrderCompositeBackend', () => {
     expect((result.files ?? []).map((each) => each.path)).toEqual(['/a.ts', '/b.ts', '/c.ts']);
   });
 
+  it('有值、缺值、空字串混在一起：有值的舊到新，其餘排最後照路徑序，backend 交回的先後不影響', async () => {
+    const files = [
+      entry('/a.ts', '2023-01-01T00:00:00.000Z'),
+      entry('/b.ts'),
+      entry('/c.ts', '2021-01-01T00:00:00.000Z'),
+      entry('/d.ts', ''),
+      entry('/e.ts'),
+    ];
+    for (const given of [files, [...files].reverse()]) {
+      const backend = new ModifiedOrderCompositeBackend(fake({ files: given }), {});
+      const result = await backend.glob('*.ts');
+      expect((result.files ?? []).map((each) => each.path)).toEqual([
+        '/c.ts',
+        '/a.ts',
+        '/b.ts',
+        '/d.ts',
+        '/e.ts',
+      ]);
+    }
+  });
+
   it('錯誤與 truncated 原樣帶出，不排序', async () => {
     const failing = new ModifiedOrderCompositeBackend(fake({ error: 'boom' }), {});
     expect(await failing.glob('*')).toEqual({ error: 'boom' });

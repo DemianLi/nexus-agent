@@ -28,7 +28,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Context } from '@nexus/cordis';
 import Loader from '@nexus/cordis-plugin-loader';
-import { createRegistry, loadPlugins, SessionRegistry } from '@nexus/core';
+import {
+  createRegistry,
+  filesystemToolDescriptions,
+  loadPlugins,
+  SEARCH_PARAMETER_DESCRIPTIONS,
+  SessionRegistry,
+} from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
 import { langChainToolOf, toLangChainTool } from '@nexus/tool-adapter';
 import type { NexusTool } from '@nexus/tools';
@@ -294,9 +300,40 @@ function boundCatalogTools(bound: readonly unknown[]): Map<string, CatalogTool> 
 /**
  * 說法跟著 backend 走的工具：給了 `--workspace` 才講 ripgrep 的語意（`grep` 是正規式、`glob` 是基名規則與修改時間序），
  * 沒給時 default 是記憶體裡的 `StateBackend`，留基座原說法（字面比對）。目錄列**給了 `--workspace` 的那一份**——那是會碰到檔案的實際用法；
- * 沒給 `--workspace` 的說法見該工具的來源（`search-descriptions.ts`、`fs-tool-descriptions.ts`）。除了這幾個，兩種組裝不同一律失敗。
+ * 沒給 `--workspace` 的說法見該工具的來源（`search-descriptions.ts`、`fs-tool-descriptions.ts`）。
  */
-const WORKSPACE_WORDING_TOOLS: ReadonlySet<string> = new Set(['grep', 'glob']);
+const WORKSPACE_WORDING: Readonly<Record<string, string | undefined>> = (() => {
+  const descriptions = filesystemToolDescriptions({
+    readContinuation: true,
+    searchDescriptions: true,
+  });
+  return { grep: descriptions.grep, glob: descriptions.glob };
+})();
+
+/**
+ * 把 `--workspace` 那份工具裡**已知的**措辭（工具描述、{@link SEARCH_PARAMETER_DESCRIPTIONS} 那幾格參數說明）換回沒有工作區那份的，
+ * 回傳值拿去跟那一份逐位元組比。換上去的字不是已知的那一句就原樣留著，比對照樣不同；`grep`、`glob` 以外的工具原樣回傳。
+ */
+export function withPlainWording(worded: CatalogTool, plain: CatalogTool): CatalogTool {
+  const known = WORKSPACE_WORDING[worded.name];
+  if (known === undefined) return worded;
+  type Parameters = { properties?: Record<string, { description?: string }> };
+  const parameters = worded.parameters as Parameters;
+  const plainProperties = (plain.parameters as Parameters).properties ?? {};
+  const properties = { ...parameters.properties };
+  for (const [key, text] of Object.entries(SEARCH_PARAMETER_DESCRIPTIONS[worded.name] ?? {})) {
+    const property = properties[key];
+    if (property?.description !== text) continue;
+    const description = plainProperties[key]?.description;
+    const { description: _known, ...rest } = property;
+    properties[key] = description === undefined ? rest : { ...property, description };
+  }
+  return {
+    ...worded,
+    description: worded.description === known ? plain.description : worded.description,
+    parameters: { ...parameters, properties },
+  };
+}
 
 /** 腳本模型答一句就收，只為了讓基座對模型 `bindTools` 一次。 */
 const scripted = () => new ScriptedChatModel({ turns: [{ content: '好。' }] });
@@ -352,9 +389,21 @@ async function shippedTools(tempRoot: string): Promise<{
 }> {
   const shipped = await shippedPluginsWithOptionalRows();
   const bound = new Map<string, CatalogTool>();
+  /** 沒有工作區那一份：下面 `serve` 的兩組組裝也沒有工作區，拿它們逐位元組比。 */
+  const plain = new Map<string, CatalogTool>();
   for (const workspace of [undefined, tempRoot]) {
     const assembled = await createCliAgent(
-      { live: false, ...(workspace !== undefined && { workspace }) },
+      {
+        live: false,
+        // 給工具結果暫存：出廠有會話日誌，`/large_tool_results/` 不是記憶體，`grep` 的說明才是出廠那一份。
+        ...(workspace !== undefined && {
+          workspace,
+          toolResultStash: {
+            rootDir: join(tempRoot, 'tool-results'),
+            session: join(tempRoot, 'session'),
+          },
+        }),
+      },
       shipped,
       tempRoot,
     );
@@ -369,13 +418,13 @@ async function shippedTools(tempRoot: string): Promise<{
         const seen = bound.get(name);
         if (
           seen !== undefined &&
-          JSON.stringify(seen) !== JSON.stringify(tool) &&
-          !WORKSPACE_WORDING_TOOLS.has(name)
+          JSON.stringify(seen) !== JSON.stringify(withPlainWording(tool, seen))
         ) {
           throw new Error(
             `工具 ${name} 在有無 --workspace 兩種組裝下描述或 schema 不同，目錄只能列一個`,
           );
         }
+        if (workspace === undefined) plain.set(name, tool);
         bound.set(name, tool);
       }
     } finally {
@@ -400,9 +449,9 @@ async function shippedTools(tempRoot: string): Promise<{
   );
   const background = new Map<string, CatalogTool>();
   for (const [name, tool] of serveBound) {
-    const seen = bound.get(name);
+    const seen = plain.get(name) ?? bound.get(name);
     if (seen === undefined) background.set(name, tool);
-    else if (JSON.stringify(seen) !== JSON.stringify(tool) && !WORKSPACE_WORDING_TOOLS.has(name)) {
+    else if (JSON.stringify(seen) !== JSON.stringify(tool)) {
       throw new Error(
         `工具 ${name} 在 CLI 與 serve（背景續行）兩種組裝下描述或 schema 不同，目錄只能列一個`,
       );
@@ -415,7 +464,7 @@ async function shippedTools(tempRoot: string): Promise<{
   for (const [name, tool] of optionalBound) {
     const seen = serveBound.get(name) ?? bound.get(name);
     if (seen === undefined) optional.set(name, tool);
-    else if (JSON.stringify(seen) !== JSON.stringify(tool) && !WORKSPACE_WORDING_TOOLS.has(name)) {
+    else if (JSON.stringify(seen) !== JSON.stringify(tool)) {
       optionalVariants.set(name, tool);
     }
   }

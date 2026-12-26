@@ -252,7 +252,7 @@
               },
               {
                 "name": "grep",
-                "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. Use glob for file names, read_file for a file you already know.",
+                "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`, `/large_tool_results/`); skips symlink dirs. Use glob for file names, read_file for a known file.",
                 "parameters": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
                   "type": "object",
@@ -576,7 +576,7 @@
             "type": "function",
             "function": {
               "name": "grep",
-              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. Use glob for file names, read_file for a file you already know.",
+              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`, `/large_tool_results/`); skips symlink dirs. Use glob for file names, read_file for a known file.",
               "parameters": {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
@@ -925,7 +925,7 @@
             "type": "function",
             "function": {
               "name": "grep",
-              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. Use glob for file names, read_file for a file you already know.",
+              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`, `/large_tool_results/`); skips symlink dirs. Use glob for file names, read_file for a known file.",
               "parameters": {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
@@ -1296,7 +1296,7 @@
               },
               {
                 "name": "grep",
-                "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. Use glob for file names, read_file for a file you already know.",
+                "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`, `/large_tool_results/`); skips symlink dirs. Use glob for file names, read_file for a known file.",
                 "parameters": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
                   "type": "object",
@@ -1620,7 +1620,7 @@
             "type": "function",
             "function": {
               "name": "grep",
-              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. Use glob for file names, read_file for a file you already know.",
+              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`, `/large_tool_results/`); skips symlink dirs. Use glob for file names, read_file for a known file.",
               "parameters": {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
@@ -1969,7 +1969,7 @@
             "type": "function",
             "function": {
               "name": "grep",
-              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. Use glob for file names, read_file for a file you already know.",
+              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`, `/large_tool_results/`); skips symlink dirs. Use glob for file names, read_file for a known file.",
               "parameters": {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
@@ -2326,7 +2326,7 @@
             "type": "function",
             "function": {
               "name": "grep",
-              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. Use glob for file names, read_file for a file you already know.",
+              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`, `/large_tool_results/`); skips symlink dirs. Use glob for file names, read_file for a known file.",
               "parameters": {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
@@ -2686,7 +2686,7 @@
               },
               {
                 "name": "grep",
-                "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. Use glob for file names, read_file for a file you already know.",
+                "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`, `/large_tool_results/`); skips symlink dirs. Use glob for file names, read_file for a known file.",
                 "parameters": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
                   "type": "object",
@@ -3010,7 +3010,7 @@
             "type": "function",
             "function": {
               "name": "grep",
-              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. Use glob for file names, read_file for a file you already know.",
+              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`, `/large_tool_results/`); skips symlink dirs. Use glob for file names, read_file for a known file.",
               "parameters": {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
@@ -3351,7 +3351,7 @@
               },
               {
                 "name": "grep",
-                "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. Use glob for file names, read_file for a file you already know.",
+                "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`, `/large_tool_results/`); skips symlink dirs. Use glob for file names, read_file for a known file.",
                 "parameters": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
                   "type": "object",
@@ -3675,7 +3675,7 @@
             "type": "function",
             "function": {
               "name": "grep",
-              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. Use glob for file names, read_file for a file you already know.",
+              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`, `/large_tool_results/`); skips symlink dirs. Use glob for file names, read_file for a known file.",
               "parameters": {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
@@ -4019,7 +4019,7 @@
               },
               {
                 "name": "grep",
-                "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. Use glob for file names, read_file for a file you already know.",
+                "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`, `/large_tool_results/`); skips symlink dirs. Use glob for file names, read_file for a known file.",
                 "parameters": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
                   "type": "object",
@@ -4343,7 +4343,7 @@
             "type": "function",
             "function": {
               "name": "grep",
-              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. Use glob for file names, read_file for a file you already know.",
+              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`, `/large_tool_results/`); skips symlink dirs. Use glob for file names, read_file for a known file.",
               "parameters": {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
@@ -4689,7 +4689,7 @@
             "type": "function",
             "function": {
               "name": "grep",
-              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. Use glob for file names, read_file for a file you already know.",
+              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`, `/large_tool_results/`); skips symlink dirs. Use glob for file names, read_file for a known file.",
               "parameters": {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
@@ -5065,7 +5065,7 @@
               },
               {
                 "name": "grep",
-                "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. Use glob for file names, read_file for a file you already know.",
+                "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`, `/large_tool_results/`); skips symlink dirs. Use glob for file names, read_file for a known file.",
                 "parameters": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
                   "type": "object",
@@ -5415,7 +5415,7 @@
             "type": "function",
             "function": {
               "name": "grep",
-              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. Use glob for file names, read_file for a file you already know.",
+              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`, `/large_tool_results/`); skips symlink dirs. Use glob for file names, read_file for a known file.",
               "parameters": {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
@@ -5780,7 +5780,7 @@
             "type": "function",
             "function": {
               "name": "grep",
-              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. Use glob for file names, read_file for a file you already know.",
+              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`, `/large_tool_results/`); skips symlink dirs. Use glob for file names, read_file for a known file.",
               "parameters": {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
@@ -6117,7 +6117,7 @@
               },
               {
                 "name": "grep",
-                "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. Use glob for file names, read_file for a file you already know.",
+                "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`, `/large_tool_results/`); skips symlink dirs. Use glob for file names, read_file for a known file.",
                 "parameters": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
                   "type": "object",
@@ -6422,7 +6422,7 @@
             "type": "function",
             "function": {
               "name": "grep",
-              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. Use glob for file names, read_file for a file you already know.",
+              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`, `/large_tool_results/`); skips symlink dirs. Use glob for file names, read_file for a known file.",
               "parameters": {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
@@ -6767,7 +6767,7 @@
               },
               {
                 "name": "grep",
-                "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. Use glob for file names, read_file for a file you already know.",
+                "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`, `/large_tool_results/`); skips symlink dirs. Use glob for file names, read_file for a known file.",
                 "parameters": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
                   "type": "object",
@@ -7091,7 +7091,7 @@
             "type": "function",
             "function": {
               "name": "grep",
-              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. Use glob for file names, read_file for a file you already know.",
+              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`, `/large_tool_results/`); skips symlink dirs. Use glob for file names, read_file for a known file.",
               "parameters": {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
@@ -7437,7 +7437,7 @@
             "type": "function",
             "function": {
               "name": "grep",
-              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. Use glob for file names, read_file for a file you already know.",
+              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`, `/large_tool_results/`); skips symlink dirs. Use glob for file names, read_file for a known file.",
               "parameters": {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
@@ -7747,7 +7747,7 @@
             "type": "function",
             "function": {
               "name": "grep",
-              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. Use glob for file names, read_file for a file you already know.",
+              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`, `/large_tool_results/`); skips symlink dirs. Use glob for file names, read_file for a known file.",
               "parameters": {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
@@ -8092,7 +8092,7 @@
               },
               {
                 "name": "grep",
-                "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. Use glob for file names, read_file for a file you already know.",
+                "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`, `/large_tool_results/`); skips symlink dirs. Use glob for file names, read_file for a known file.",
                 "parameters": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
                   "type": "object",
@@ -8397,7 +8397,7 @@
             "type": "function",
             "function": {
               "name": "grep",
-              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. Use glob for file names, read_file for a file you already know.",
+              "description": "Search file contents with a ripgrep regular expression (literal under `/conversation_history/`, `/large_tool_results/`); skips symlink dirs. Use glob for file names, read_file for a known file.",
               "parameters": {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",

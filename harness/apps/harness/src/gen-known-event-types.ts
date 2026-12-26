@@ -7,7 +7,7 @@
  * @module
  */
 
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   collectSessionEventTypes,
@@ -16,6 +16,12 @@ import {
   renderKnownEventTypes,
 } from './known-event-types-catalog.js';
 import { repositoryRoot } from './repository-root.js';
+import {
+  CLOSERS_VECTORS_PATH,
+  renderClosersVectors,
+  type ClosersVectors,
+} from './session-log-closers-vectors.js';
+import { CLOSERS_TABLE_PATH, renderClosersTable } from './session-log-closers-table.js';
 import { renderSessionLogSpec, SESSION_LOG_SPEC_PATH } from './session-log-spec.js';
 
 const root = repositoryRoot();
@@ -34,5 +40,14 @@ writeFileSync(
 writeFileSync(
   join(root, SESSION_LOG_SPEC_PATH),
   renderSessionLogSpec(events.map((event) => event.name)),
+);
+const vectorsPath = join(root, CLOSERS_VECTORS_PATH);
+writeFileSync(
+  vectorsPath,
+  renderClosersVectors(JSON.parse(readFileSync(vectorsPath, 'utf8')) as ClosersVectors),
+);
+writeFileSync(
+  join(root, CLOSERS_TABLE_PATH),
+  renderClosersTable(events.map((event) => event.name)),
 );
 console.log(`gen-known-event-types：寫入 ${KNOWN_EVENT_TYPES_PATH}（${events.length} 種事件）。`);

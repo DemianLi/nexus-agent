@@ -106,7 +106,7 @@ export interface SpillPolicyOptions {
   readonly store: SpillStore;
   /** 保留原結果時講一聲。缺席就不講。 */
   readonly warn?: (message: string) => void;
-  /** 算預覽最多花多久（毫秒），超過就保留原結果。預設 3000；測試用它逼出那條路。 */
+  /** 算預覽最多花多久（毫秒，不含存檔），超過就保留原結果。預設 3000；測試用它逼出那條路。 */
   readonly timeBudgetMs?: number;
 }
 
@@ -150,13 +150,13 @@ function fitEnd(
   budget: number,
   tail: boolean,
   density: number,
-  deadline: Deadline,
+  computeBudget: ComputeBudget,
 ): string {
   if (budget <= 0 || text.length === 0) return '';
   let length = Math.min(text.length, Math.max(1, Math.floor(budget * density)));
   let best = '';
   for (let round = 0; round < 5; round += 1) {
-    deadline.check();
+    computeBudget.check();
     const candidate = sliceEnd(text, length, tail);
     const cost = estimateTextTokens(candidate);
     if (cost <= budget) {
@@ -171,7 +171,7 @@ function fitEnd(
   }
   // 沒貼近也沒關係，只要不超過：從 best 或更短的長度收尾。
   while (best.length === 0 && length > 0) {
-    deadline.check();
+    computeBudget.check();
     length = Math.floor(length * 0.8);
     const candidate = sliceEnd(text, length, tail);
     if (candidate.length > 0 && estimateTextTokens(candidate) <= budget) best = candidate;
@@ -185,29 +185,48 @@ interface Retained {
 }
 
 /** 頭尾各半的預覽，`budget` 是兩段合起來的 token 上限；`density` 是每個 token 約幾個字元。 */
-function retain(text: string, budget: number, density: number, deadline: Deadline): Retained {
+function retain(
+  text: string,
+  budget: number,
+  density: number,
+  computeBudget: ComputeBudget,
+): Retained {
   const headBudget = Math.ceil(budget / 2);
-  const head = fitEnd(text, headBudget, false, density, deadline);
-  const tail = fitEnd(text.slice(head.length), Math.floor(budget / 2), true, density, deadline);
+  const head = fitEnd(text, headBudget, false, density, computeBudget);
+  const tail = fitEnd(
+    text.slice(head.length),
+    Math.floor(budget / 2),
+    true,
+    density,
+    computeBudget,
+  );
   return { head, tail };
 }
 
 /**
  * 一場外溢最多花多久算預覽。o200k 對某些病態內容（幾十萬字元的空白、代理對）是平方級的慢（見 `token-estimate.ts` 的
  * `MAX_RUN`），這一層在工具呼叫的路徑上，不能讓一則怪結果把整輪卡住：超過就拋，呼叫端照 dsh 保留原結果。
+ *
+ * 只管算的時間，等存檔的那一段不算：存得慢而放棄預覽，過大的原文就整份進模型的上下文（#4265）。
  */
 const DEFAULT_TIME_BUDGET_MS = 3_000;
 
 /** 全文要抽樣的門檻：超過這麼多字元就只量開頭一段的密度、按比例推整則。 */
 const SAMPLE_CHARS = 20_000;
 
-class Deadline {
-  readonly #until: number;
+class ComputeBudget {
+  #until: number;
   constructor(budgetMs: number) {
     this.#until = performance.now() + budgetMs;
   }
   check(): void {
     if (performance.now() > this.#until) throw new Error('算預覽花太久');
+  }
+  async excluding<T>(work: () => Promise<T>): Promise<T> {
+    const started = performance.now();
+    const value = await work();
+    this.#until += performance.now() - started;
+    return value;
   }
 }
 
@@ -237,11 +256,11 @@ async function spill(
   const max = options.maxInlineTokens;
   // 一個 UTF-16 字元最多三個 token（UTF-8 最多三個位元組）：短到這個地步的不用量。
   if (text.length * 3 <= max) return undefined;
-  const deadline = new Deadline(options.timeBudgetMs ?? DEFAULT_TIME_BUDGET_MS);
+  const computeBudget = new ComputeBudget(options.timeBudgetMs ?? DEFAULT_TIME_BUDGET_MS);
   const { tokens, density } = measure(text);
   if (tokens <= max) return undefined;
-  deadline.check();
-  const ref = await options.store.saveText(request);
+  computeBudget.check();
+  const ref = await computeBudget.excluding(() => options.store.saveText(request));
   const totalBytes = Buffer.byteLength(text, 'utf8');
   const worstNotice = formatSpillNotice(totalBytes, ref);
   const reserved = estimateTextTokens(GAP + worstNotice);
@@ -251,8 +270,8 @@ async function spill(
   // 整則量一次；超過就整體縮，直到不超過為止（o200k 的前綴不單調，見 fitEnd）。
   let budget = Math.max(0, max - reserved);
   for (let attempt = 0; attempt < 6; attempt += 1) {
-    deadline.check();
-    const { head, tail } = retain(text, budget, density, deadline);
+    computeBudget.check();
+    const { head, tail } = retain(text, budget, density, computeBudget);
     const omitted = totalBytes - Buffer.byteLength(head, 'utf8') - Buffer.byteLength(tail, 'utf8');
     const notice = formatSpillNotice(omitted, ref);
     const result = head.length + tail.length === 0 ? notice : `${head}${GAP}${tail}\n\n${notice}`;

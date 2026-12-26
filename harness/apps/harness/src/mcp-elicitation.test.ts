@@ -232,11 +232,10 @@ async function rig(turns: ScriptedTurn[], channel: 'human' | 'none' = 'human'): 
       ['messages', 'tools', 'lifecycle', 'input'],
       line.signal,
     )) {
-      const event = frame as { method: string; params: { namespace: string[]; data: unknown } };
       frames.push({
-        method: event.method,
-        namespace: event.params.namespace,
-        data: event.params.data,
+        method: frame.method,
+        namespace: frame.params.namespace,
+        data: frame.params.data,
       });
     }
   })();

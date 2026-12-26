@@ -5,7 +5,7 @@
  *
  * 框（長度前綴）與 spawner 的控制通道同一個格式，用 {@link frame}、{@link takeFrames}。四個方向各一對編解碼，種類 byte 在四個方向之間不重複：
  * 這兩條通道之間框送錯方向時，解碼器丟「不認得的種類」。跟 spawner 控制通道的種類 byte 有重疊（`R`、`E`），那條通道的框不在保證內。
- * 監督行程與宿主之間的兩個方向只在 Rust 那一側，這裡沒有。
+ * 監督行程與宿主之間：CLI 自己當宿主的監督行程（`cli-composition.ts`），所以這裡只有編 {@link HostCommand}、解 {@link HostReport} 兩個方向；另兩個方向在 Rust 那一側。
  *
  * 每條通道的第一框都是 `hello`，帶 {@link PROTOCOL_VERSION}：監督行程一起起子行程就先送它的（帶這個行程連宿主用的 token），子行程送的第一框
  * 也要是 `hello`。版本要完全相等：兩邊一起出貨，對不上就是裝錯了。
@@ -21,7 +21,7 @@ export { MAX_FRAME, frame, takeFrames } from './sandbox-protocol.js';
 import { Reader } from './sandbox-protocol.js';
 
 /** 控制面協定的版本，跟 `supervisor_protocol.rs` 的 `PROTOCOL_VERSION` 與向量檔的 `protocolVersion` 相同。 */
-export const PROTOCOL_VERSION = 10;
+export const PROTOCOL_VERSION = 12;
 
 /**
  * 前台在 serve 起好之前就失敗（設定或環境錯）時的結束碼，跟 `supervisor_protocol.rs` 的 `FRONT_EXIT_START` 與向量檔的 `frontExitStart` 相同。
@@ -98,8 +98,16 @@ export type OpenMode = 'run' | 'read-only';
 export type FrontRequest =
   /** 第一框。版本不對或第一框不是它，監督行程整台停機、結束碼 3。 */
   | { readonly type: 'hello'; readonly version: number }
-  | { readonly type: 'ensure'; readonly threadId: string; readonly open: OpenMode }
+  | {
+      readonly type: 'ensure';
+      readonly threadId: string;
+      readonly open: OpenMode;
+      /** 這條 thread 的可寫根就是 `--workspace`（舊 thread）：行程要多給那一處的寫權；監督行程上得了這份限制時不拿預熱的給它。 */
+      readonly sharedRoot: boolean;
+    }
   | { readonly type: 'release'; readonly threadId: string }
+  /** serve 起好、在聽了；`hello` 在這之前就送。 */
+  | { readonly type: 'ready' }
   /** 回 `stop-admission`：不再收新的請求了。 */
   | { readonly type: 'admission-stopped' }
   /** 人核准了這條 thread 的一顆中斷。回 `approved`：記它的組合行程回了，或沒有組合行程可記（監督行程直接回，`recorded` 是 `false`）。 */
@@ -130,7 +138,7 @@ export type DeathCause = (typeof DEATH_CAUSES)[number];
 export type FrontEvent =
   /** 第一框，帶前台連宿主用的 token。 */
   | { readonly type: 'hello'; readonly version: number; readonly token: string }
-  /** 停機的第一步：停收新的請求，停好了回 `admission-stopped`。監督行程等它回答（有上限），之後才收對話行程。 */
+  /** 停機的第一步：停收新的請求、關掉 listener 與下行，收好了回 `admission-stopped`。監督行程等它回答（有上限），之後才收對話行程。 */
   | { readonly type: 'stop-admission' }
   /** 這條 thread 的對話行程在 `socket` 上聽，前台直接連。 */
   | { readonly type: 'up'; readonly threadId: string; readonly socket: string }
@@ -181,6 +189,7 @@ const REQ_HELLO = 0x46; // F
 const REQ_ENSURE = 0x45; // E
 const REQ_RELEASE = 0x4c; // L
 const REQ_ADMISSION_STOPPED = 0x53; // S
+const REQ_READY = 0x4f; // O
 const REQ_APPROVE = 0x41; // A
 const REQ_MCP_PROBE = 0x4a; // J
 const EV_HELLO = 0x66; // f
@@ -399,9 +408,16 @@ export function encodeFrontRequest(request: FrontRequest): Buffer {
     case 'hello':
       return w.u8(REQ_HELLO).u32(request.version).done();
     case 'ensure':
-      return w.u8(REQ_ENSURE).text(request.threadId).u8(OPEN_MODES.indexOf(request.open)).done();
+      return w
+        .u8(REQ_ENSURE)
+        .text(request.threadId)
+        .u8(OPEN_MODES.indexOf(request.open))
+        .u8(request.sharedRoot ? 1 : 0)
+        .done();
     case 'release':
       return w.u8(REQ_RELEASE).text(request.threadId).done();
+    case 'ready':
+      return w.u8(REQ_READY).done();
     case 'admission-stopped':
       return w.u8(REQ_ADMISSION_STOPPED).done();
     case 'approve':
@@ -420,10 +436,16 @@ export function encodeFrontRequest(request: FrontRequest): Buffer {
 export function decodeFrontRequest(payload: Buffer): FrontRequest {
   return decoded<FrontRequest>(payload, (r, kind) => {
     if (kind === REQ_ENSURE) {
-      return { type: 'ensure', threadId: r.text(), open: r.pick(OPEN_MODES, 0, '打開方式') };
+      return {
+        type: 'ensure',
+        threadId: r.text(),
+        open: r.pick(OPEN_MODES, 0, '打開方式'),
+        sharedRoot: r.pick(BOOLEANS, 0, '可寫根種類'),
+      };
     }
     if (kind === REQ_RELEASE) return { type: 'release', threadId: r.text() };
     if (kind === REQ_HELLO) return { type: 'hello', version: r.u32() };
+    if (kind === REQ_READY) return { type: 'ready' };
     if (kind === REQ_ADMISSION_STOPPED) return { type: 'admission-stopped' };
     if (kind === REQ_APPROVE) {
       return { type: 'approve', request: r.u32(), threadId: r.text(), interruptId: r.text() };
@@ -497,5 +519,106 @@ export function decodeFrontEvent(payload: Buffer): FrontEvent {
       default:
         return undefined;
     }
+  });
+}
+
+/** 宿主身分表上的角色，跟 `supervisor_protocol.rs` 的 `Role` 同順序。 */
+export type HostRole = 'front' | 'conversation' | 'composition';
+const HOST_ROLES: readonly HostRole[] = ['front', 'conversation', 'composition'];
+
+/** 監督行程 → 宿主：第一框 `hello`、身分表（`grant`／`revoke`）、表送完的 `synced`。格式與語意見 `supervisor_protocol.rs` 的 `HostCommand`。 */
+export type HostCommand =
+  | { readonly type: 'hello'; readonly version: number }
+  | {
+      readonly type: 'grant';
+      readonly pid: number;
+      readonly generation: number;
+      readonly token: string;
+      readonly role: HostRole;
+      readonly thread: string;
+    }
+  | { readonly type: 'revoke'; readonly pid: number }
+  | { readonly type: 'synced' };
+
+/** 宿主 → 監督行程，格式與語意見 `supervisor_protocol.rs` 的 `HostReport`。 */
+export type HostReport =
+  | { readonly type: 'hello'; readonly version: number }
+  | { readonly type: 'ready' }
+  | {
+      readonly type: 'violation';
+      readonly pid: number;
+      readonly generation: number;
+      readonly reason: string;
+    }
+  | {
+      readonly type: 'unregistered';
+      readonly pid: number;
+      readonly conn: number;
+      readonly reason: string;
+    }
+  | { readonly type: 'config-broken'; readonly reason: string }
+  | {
+      readonly type: 'denied';
+      readonly pid: number;
+      readonly generation: number;
+      readonly service: string;
+      readonly method: string;
+    };
+
+const HCMD_HELLO = 0x6b; // k
+const HCMD_GRANT = 0x61; // a
+const HCMD_REVOKE = 0x72; // r
+const HCMD_SYNCED = 0x79; // y
+const HREP_HELLO = 0x4b; // K
+const HREP_READY = 0x51; // Q
+const HREP_VIOLATION = 0x50; // P
+const HREP_UNREGISTERED = 0x4e; // N
+const HREP_CONFIG_BROKEN = 0x47; // G
+const HREP_DENIED = 0x44; // D
+
+/** 編一則給宿主的命令（不含長度前綴，用 {@link frame} 加）。 */
+export function encodeHostCommand(command: HostCommand): Buffer {
+  const w = new Writer();
+  switch (command.type) {
+    case 'hello':
+      return w.u8(HCMD_HELLO).u32(command.version).done();
+    case 'grant':
+      return w
+        .u8(HCMD_GRANT)
+        .u32(command.pid)
+        .u32(command.generation)
+        .text(command.token)
+        .u8(HOST_ROLES.indexOf(command.role))
+        .text(command.thread)
+        .done();
+    case 'revoke':
+      return w.u8(HCMD_REVOKE).u32(command.pid).done();
+    case 'synced':
+      return w.u8(HCMD_SYNCED).done();
+  }
+}
+
+/** 解一框宿主的回報。截斷、框尾多出來、不認得的種類都丟 {@link SupervisorProtocolError}。 */
+export function decodeHostReport(payload: Buffer): HostReport {
+  return decoded<HostReport>(payload, (r, kind) => {
+    if (kind === HREP_HELLO) return { type: 'hello', version: r.u32() };
+    if (kind === HREP_READY) return { type: 'ready' };
+    if (kind === HREP_VIOLATION) {
+      return { type: 'violation', pid: r.u32(), generation: r.u32(), reason: r.text() };
+    }
+    if (kind === HREP_UNREGISTERED) {
+      return { type: 'unregistered', pid: r.u32(), conn: r.u32(), reason: r.text() };
+    }
+    if (kind === HREP_CONFIG_BROKEN) return { type: 'config-broken', reason: r.text() };
+    if (kind === HREP_DENIED) {
+      return {
+        type: 'denied',
+        pid: r.u32(),
+        generation: r.u32(),
+        service: r.text(),
+        method: r.text(),
+      };
+    }
+    return undefined;
   });
 }

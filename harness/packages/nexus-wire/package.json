@@ -1,6 +1,6 @@
 {
   "name": "@nexus/wire",
-  "version": "0.6.5",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "main": "lib/index.js",
@@ -34,6 +34,6 @@
     "vitest": "^4.1.11"
   },
   "dependencies": {
-    "@langchain/protocol": "^0.0.18"
+    "zod": "^4.6.7"
   }
 }

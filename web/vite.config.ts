@@ -6,6 +6,7 @@ import { defineConfig } from 'vite';
 import type { Plugin } from 'vite';
 import tsconfigPaths from 'vite-tsconfig-paths';
 
+import { bundleBudget } from './bundle-budget';
 import { fontLicenses } from './font-licenses';
 import { RESOLVE_ALIAS } from './resolve-alias';
 
@@ -23,7 +24,7 @@ import { RESOLVE_ALIAS } from './resolve-alias';
  */
 const STANDALONE_ERROR =
   'web 不由 Vite 服務（#426）：dev 與 preview 會把檔案交給同機任何人。' +
-  '改用 `pnpm dev`（vite build --watch，建成 web/dist），另開 `pnpm --filter @nexus/harness run serve`，' +
+  '改用 `pnpm dev`（vite build --watch，建成 web/dist），另開 `pnpm --filter @nexus/harness run serve --process-model single`，' +
   '開它印出的網址；改了網頁等重建完、手動重新整理。';
 
 export function rejectStandaloneServe(): Plugin {
@@ -45,10 +46,13 @@ export default defineConfig({
     tailwindcss(),
     tsconfigPaths({ projects: ['../tsconfig.base.json'] }),
     fontLicenses(),
+    bundleBudget(),
   ],
   resolve: { alias: RESOLVE_ALIAS },
   // 兩頁：對話（`index.html`）與登入（`login.html`），建成 `dist/` 同一層，資源都照上面的 `base` 寫成相對的。
   build: {
+    // 瀏覽器門檻（`docs/web-ui.md` §3，#3928）。對應的瀏覽器版本隨 Vite 的 major 版本變。
+    target: 'baseline-widely-available',
     rollupOptions: {
       input: {
         index: fileURLToPath(new URL('./index.html', import.meta.url)),

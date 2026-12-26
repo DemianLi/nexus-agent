@@ -111,9 +111,9 @@ function PlanSummary({
     <div className="flex flex-col gap-1 px-3 py-2">
       <div className="flex min-w-0 items-center gap-2">
         {leading}
-        <h3 className="min-w-0 flex-1 text-body font-medium break-words" data-testid="plan-title">
+        <h2 className="min-w-0 flex-1 text-body font-medium break-words" data-testid="plan-title">
           {plan.title}
-        </h3>
+        </h2>
         {trailing}
         {/* 沒有右側欄時不給這顆：按了沒反應比不給更糟（同交付卡）。 */}
         {sidebar !== undefined && (

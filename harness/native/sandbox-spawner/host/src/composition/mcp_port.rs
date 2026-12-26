@@ -4,7 +4,7 @@
 //! | method | 方向 | payload | 塊 | 結果 |
 //! | --- | --- | --- | --- | --- |
 //! | `mcp_open` | 葉子 → 組合行程 | `{ name, elicitation? }` | 宿主 `open` 的字串塊（清單文件的 JSON 文字，照宿主切好的塊原樣轉） | `{ binding, ready: { chunks, bytes } }` |
-//! | `mcp_call` | 葉子 → 組合行程 | `{ binding, method, params }`（`params` 是 JSON 文字） | 結果的 JSON 文字，宿主切好的塊原樣轉 | 宿主 `call` 收尾的 `{ chunks, bytes }` |
+//! | `mcp_call` | 葉子 → 組合行程 | `{ binding, method, params, callId? }`（`params` 是 JSON 文字；`callId` 是發起它的那顆工具呼叫，不轉給宿主） | 結果的 JSON 文字，宿主切好的塊原樣轉 | 宿主 `call` 收尾的 `{ chunks, bytes }` |
 //! | `mcp_watch` | 葉子 → 組合行程 | `{ binding }` | 工具藏起來或放回來時一塊 `"hidden"` 或 `"shown"` | 綁定結束時 `null` |
 //! | `mcp_release` | 葉子 → 組合行程 | `{ binding }` | 無 | `null` |
 //!
@@ -20,6 +20,8 @@
 use std::collections::{HashMap, VecDeque};
 
 use super::host_link::{HostEvent, HostLink, HostSendError};
+use super::mcp_approval::Approvals;
+use super::mcp_check::Check;
 use crate::host_protocol::{CallError, ErrorCode};
 use crate::json::Value;
 use crate::mcp::service::SERVICE;
@@ -48,6 +50,7 @@ enum Route {
 }
 
 struct Binding {
+    server: String,
     /// 宿主那一次 `open` 的呼叫編號；`call` 要指到它。
     host_open: u64,
     ready: bool,
@@ -65,6 +68,8 @@ pub struct McpPort {
     bindings: HashMap<u64, Binding>,
     next_binding: u64,
     out: VecDeque<Out>,
+    approvals: Approvals,
+    check: Option<Check>,
 }
 
 /// payload 要是物件，而且只有 `allowed` 裡的欄位。
@@ -109,6 +114,38 @@ fn send_error(err: HostSendError) -> CallError {
 }
 
 impl McpPort {
+    pub fn with_approvals(approvals: Approvals) -> McpPort {
+        McpPort {
+            approvals,
+            ..McpPort::default()
+        }
+    }
+
+    pub fn enable_check(&mut self) {
+        self.check = Some(Check::default());
+    }
+
+    pub fn checks(&self) -> bool {
+        self.check.is_some()
+    }
+
+    pub fn approved(&mut self, id: &[u8]) {
+        if let (Some(check), Ok(id)) = (self.check.as_mut(), std::str::from_utf8(id)) {
+            check.approved(id);
+        }
+    }
+
+    pub fn record_audit_line(&mut self, line: &[u8]) {
+        if let Some(check) = self.check.as_mut() {
+            check.record(line);
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn approvals(&self) -> &Approvals {
+        &self.approvals
+    }
+
     /// 葉子發來的一次呼叫（`id` 是本地代號）。回覆與塊都排進 [`McpPort::pump`]。
     pub fn call(&mut self, id: u64, method: &str, payload: &Value, link: &mut HostLink) {
         let result = match method {
@@ -157,6 +194,7 @@ impl McpPort {
         self.bindings.insert(
             binding,
             Binding {
+                server: name.to_string(),
                 host_open: host_id,
                 ready: false,
                 states: VecDeque::new(),
@@ -180,7 +218,7 @@ impl McpPort {
         payload: &Value,
         link: &mut HostLink,
     ) -> Option<Result<Value, CallError>> {
-        let fields = match fields(payload, &["binding", "method", "params"]) {
+        let fields = match fields(payload, &["binding", "method", "params", "callId"]) {
             Ok(fields) => fields,
             Err(err) => return Some(Err(err)),
         };
@@ -194,12 +232,16 @@ impl McpPort {
         let Some(params) = fields.get("params").and_then(Value::as_str) else {
             return Some(Err(error(ErrorCode::BadPayload, "params 要是 JSON 文字")));
         };
-        let host_open = match self.bindings.get(&binding) {
+        if !matches!(fields.get("callId"), None | Some(Value::String(_))) {
+            return Some(Err(error(ErrorCode::BadPayload, "callId 要是字串")));
+        }
+        let (host_open, server) = match self.bindings.get(&binding) {
             Some(Binding {
                 ready: true,
                 host_open,
+                server,
                 ..
-            }) => *host_open,
+            }) => (*host_open, server),
             _ => {
                 return Some(Err(error(
                     ErrorCode::BadPayload,
@@ -207,6 +249,16 @@ impl McpPort {
                 )))
             }
         };
+        if let Some(check) = self.check.as_mut() {
+            let call = fields.get("callId").and_then(Value::as_str);
+            if let Err(why) = check.admit(&self.approvals, server, method, params, call) {
+                say!("拒絕 mcp_call（{server:?}）：{why}");
+                return Some(Err(error(
+                    ErrorCode::ServiceError,
+                    format!("組合行程拒絕這次 MCP 呼叫：{why}。核准設定照 serve 啟動時的值判，改過 `approval` 要重啟才生效"),
+                )));
+            }
+        }
         let host_id = match link.call(
             SERVICE,
             "call",
@@ -330,6 +382,8 @@ impl McpPort {
         }
         *self = McpPort {
             next_binding: self.next_binding,
+            approvals: std::mem::take(&mut self.approvals),
+            check: self.check.is_some().then(Check::default),
             ..McpPort::default()
         };
     }
@@ -633,6 +687,11 @@ mod tests {
             ),
             (
                 METHOD_CALL,
+                json!({ "binding": 1, "method": "m", "params": "{}", "callId": 5 }),
+                "callId 要是字串",
+            ),
+            (
+                METHOD_CALL,
                 json!({ "binding": 1, "method": "m", "params": "{}", "url": "x" }),
                 "不認得的欄位 url",
             ),
@@ -686,10 +745,11 @@ mod tests {
             &mut link,
             100,
             METHOD_CALL,
-            json!({ "binding": 1, "method": "tools/list", "params": "{}" }),
+            json!({ "binding": 1, "method": "tools/list", "params": "{}", "callId": "c1" }),
         );
         let (_, sent) = expect_call(&mut host, "call");
         assert_eq!(sent["method"], "tools/list");
+        assert_eq!(sent.get("callId"), None, "宿主的 call 不收 callId");
         call(
             &mut port,
             &mut link,
@@ -984,6 +1044,23 @@ mod tests {
             ErrorCode::BadPayload,
             "那個綁定沒了"
         );
+    }
+
+    #[test]
+    fn a_binding_remembers_which_server_it_was_opened_on() {
+        let (mut link, mut host) = up("mcp-binding-server");
+        let mut port = McpPort::default();
+        let (binding, _) = open_ready(&mut port, &mut link, &mut host, 1);
+        assert_eq!(port.bindings[&binding].server, "docs");
+    }
+
+    #[test]
+    fn a_disconnected_leaf_does_not_take_the_approval_settings_with_it() {
+        let (mut link, _host) = up("mcp-approval-kept");
+        let given = crate::composition::mcp_approval::parse(r#"{"a":{}}"#).unwrap();
+        let mut port = McpPort::with_approvals(given);
+        port.disconnected(&mut link);
+        assert!(port.approvals.contains_key("a"));
     }
 
     #[test]

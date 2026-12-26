@@ -41,6 +41,7 @@ import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { ThreadPump } from './thread-pump.js';
 import { fakePumpAgent } from './fake-agent.fixture.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 const TOY = fileURLToPath(new URL('./projection-toy.patch.yml', import.meta.url));
 const TOY_DISABLED = fileURLToPath(new URL('./projection-toy-disabled.patch.yml', import.meta.url));
@@ -97,86 +98,98 @@ async function untilProjectionFrames(frames: readonly Event[], count: number): P
 }
 
 describe('玩具投影端到端', () => {
-  it('baseline 在任何相關事件之前就有；每打一次命令即時多一顆；重新整理長出同一份', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'nexus-projection-'));
-    const server = await start(root, TOY);
-    const client = await serveClient(server);
-    const live = await follow(client, 't');
+  it(
+    'baseline 在任何相關事件之前就有；每打一次命令即時多一顆；重新整理長出同一份',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), 'nexus-projection-'));
+      const server = await start(root, TOY);
+      const client = await serveClient(server);
+      const live = await follow(client, 't');
 
-    // 前提：一個命令都還沒打。歷史（= baseline）已經帶了這個 key、初值、版本。
-    const baseline = await refreshed(client, 't');
-    expect(baseline).toEqual({
-      [TOY_PROJECTION_KEY]: {
-        version: TOY_PROJECTION_VERSION,
-        view: { commands: 0, label: '玩具' },
-      },
-    });
-    // 對照：即時這一側不在 subscribe 時補 baseline（值由歷史的最新一頁送）。
-    expect(projectionPayloads(live)).toEqual([]);
+      // 前提：一個命令都還沒打。歷史（= baseline）已經帶了這個 key、初值、版本。
+      const baseline = await refreshed(client, 't');
+      expect(baseline).toEqual({
+        [TOY_PROJECTION_KEY]: {
+          version: TOY_PROJECTION_VERSION,
+          view: { commands: 0, label: '玩具' },
+        },
+      });
+      // 對照：即時這一側不在 subscribe 時補 baseline（值由歷史的最新一頁送）。
+      expect(projectionPayloads(live)).toEqual([]);
 
-    await client.slashRun('t', `/${PLAN_COMMAND_NAME}`);
-    await untilProjectionFrames(live, 1);
-    expect(projectionPayloads(live)).toEqual([
-      { key: TOY_PROJECTION_KEY, version: 3, view: { commands: 1, label: '玩具' } },
-    ]);
-    expect(projectionsOf(live)).toEqual(await refreshed(client, 't'));
+      await client.slashRun('t', `/${PLAN_COMMAND_NAME}`);
+      await untilProjectionFrames(live, 1);
+      expect(projectionPayloads(live)).toEqual([
+        { key: TOY_PROJECTION_KEY, version: 3, view: { commands: 1, label: '玩具' } },
+      ]);
+      expect(projectionsOf(live)).toEqual(await refreshed(client, 't'));
 
-    await client.slashRun('t', `/${PLAN_COMMAND_NAME} off`);
-    await untilProjectionFrames(live, 2);
-    expect(projectionsOf(live)[TOY_PROJECTION_KEY]).toEqual({
-      version: 3,
-      view: { commands: 2, label: '玩具' },
-    });
-    expect(projectionsOf(live)).toEqual(await refreshed(client, 't'));
-  });
+      await client.slashRun('t', `/${PLAN_COMMAND_NAME} off`);
+      await untilProjectionFrames(live, 2);
+      expect(projectionsOf(live)[TOY_PROJECTION_KEY]).toEqual({
+        version: 3,
+        view: { commands: 2, label: '玩具' },
+      });
+      expect(projectionsOf(live)).toEqual(await refreshed(client, 't'));
+    },
+  );
 
-  it('冷 thread：server 重開之後，第一次開歷史就有目前的值', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'nexus-projection-cold-'));
-    const first = await start(root, TOY);
-    const before = await serveClient(first);
-    await before.slashRun('t', `/${PLAN_COMMAND_NAME}`);
-    await before.slashRun('t', `/${PLAN_COMMAND_NAME} off`);
-    await first.close();
-    running = undefined;
+  it(
+    '冷 thread：server 重開之後，第一次開歷史就有目前的值',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), 'nexus-projection-cold-'));
+      const first = await start(root, TOY);
+      const before = await serveClient(first);
+      await before.slashRun('t', `/${PLAN_COMMAND_NAME}`);
+      await before.slashRun('t', `/${PLAN_COMMAND_NAME} off`);
+      await first.close();
+      running = undefined;
 
-    // 另一台 server、另一個行程狀態：還沒有任何即時 frame，歷史就要帶目前的值（包含續接前那一段）。
-    const second = await start(root, TOY);
-    const after = await serveClient(second);
-    expect(await refreshed(after, 't')).toEqual({
-      [TOY_PROJECTION_KEY]: { version: 3, view: { commands: 2, label: '玩具' } },
-    });
+      // 另一台 server、另一個行程狀態：還沒有任何即時 frame，歷史就要帶目前的值（包含續接前那一段）。
+      const second = await start(root, TOY);
+      const after = await serveClient(second);
+      expect(await refreshed(after, 't')).toEqual({
+        [TOY_PROJECTION_KEY]: { version: 3, view: { commands: 2, label: '玩具' } },
+      });
 
-    // 接上之後的第一顆命令接著數，不是從 0 起跳（pump 接上日誌時 seed，不發 frame）。
-    const live = await follow(after, 't');
-    await after.slashRun('t', `/${PLAN_COMMAND_NAME}`);
-    await untilProjectionFrames(live, 1);
-    expect(projectionPayloads(live)).toEqual([
-      { key: TOY_PROJECTION_KEY, version: 3, view: { commands: 3, label: '玩具' } },
-    ]);
-  });
+      // 接上之後的第一顆命令接著數，不是從 0 起跳（pump 接上日誌時 seed，不發 frame）。
+      const live = await follow(after, 't');
+      await after.slashRun('t', `/${PLAN_COMMAND_NAME}`);
+      await untilProjectionFrames(live, 1);
+      expect(projectionPayloads(live)).toEqual([
+        { key: TOY_PROJECTION_KEY, version: 3, view: { commands: 3, label: '玩具' } },
+      ]);
+    },
+  );
 
-  it('disabled: true：投影整個消失，命令與其他 frame 照舊', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'nexus-projection-off-'));
-    const server = await start(root, TOY_DISABLED);
-    const client = await serveClient(server);
-    const live = await follow(client, 't');
+  it(
+    'disabled: true：投影整個消失，命令與其他 frame 照舊',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), 'nexus-projection-off-'));
+      const server = await start(root, TOY_DISABLED);
+      const client = await serveClient(server);
+      const live = await follow(client, 't');
 
-    expect(await refreshed(client, 't')).toEqual({});
-    const ran = await client.slashRun('t', `/${PLAN_COMMAND_NAME}`);
-    // 對照：產品路徑沒壞——命令照常跑，計劃模式的 frame 照常來。
-    expect(ran.kind).not.toBe('error');
-    for (
-      let tries = 0;
-      tries < 400 && reduceAll(emptyConversation(), live).planMode === null;
-      tries += 1
-    ) {
-      await settle();
-    }
-    expect(projectionPayloads(live)).toEqual([]);
-    expect(projectionsOf(live)).toEqual({});
-    expect(reduceAll(emptyConversation(), live).planMode).toEqual({ active: true });
-    expect(await refreshed(client, 't')).toEqual({});
-  });
+      expect(await refreshed(client, 't')).toEqual({});
+      const ran = await client.slashRun('t', `/${PLAN_COMMAND_NAME}`);
+      // 對照：產品路徑沒壞——命令照常跑，計劃模式的 frame 照常來。
+      expect(ran.kind).not.toBe('error');
+      for (
+        let tries = 0;
+        tries < 400 && reduceAll(emptyConversation(), live).planMode === null;
+        tries += 1
+      ) {
+        await settle();
+      }
+      expect(projectionPayloads(live)).toEqual([]);
+      expect(projectionsOf(live)).toEqual({});
+      expect(reduceAll(emptyConversation(), live).planMode).toEqual({ active: true });
+      expect(await refreshed(client, 't')).toEqual({});
+    },
+  );
 });
 
 /** 在 `command/run` 上拋的單元。 */

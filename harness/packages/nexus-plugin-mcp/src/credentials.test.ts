@@ -10,7 +10,7 @@ import { loadPlugins, mcpEntry } from './load-with-adapter.js';
 import type { PluginEntry, PluginRegistry } from '@nexus/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startModernHttp } from './http-fixtures.js';
-import { CREDENTIAL_REF_PATTERN, McpConnectionPool } from '@nexus/mcp-pool';
+import { CREDENTIAL_REF_PATTERN, McpConnectionPool, McpUnreachableError } from '@nexus/mcp-pool';
 import { MCP_CREDENTIALS_SERVICE, MCP_POOL_SERVICE, mcpConfigSchema } from './index.js';
 import type { McpCredentialUse, McpCredentials, McpPluginOptions } from './index.js';
 import { withoutNotice } from '@nexus/mcp-pool/src/untrusted-fixtures.js';
@@ -111,13 +111,13 @@ describe('stdio 的 env 引用憑證', () => {
     expect(warning).toContain(reason);
   });
 
-  it('寫了 failOnStartupError：解析不了就讓那一列失敗', async () => {
-    await expect(
-      loadPlugins([
-        createHostServicesPlugin({ [MCP_CREDENTIALS_SERVICE]: credentials({}).service }),
-        mcpEntry(stdioRow({ failOnStartupError: true })),
-      ]),
-    ).rejects.toThrow('引用的憑證 "GITHUB_PAT" 沒有值');
+  it('寫了 failOnStartupError：解析不了就讓那一列失敗，拋「起不來」那一型', async () => {
+    const loading = loadPlugins([
+      createHostServicesPlugin({ [MCP_CREDENTIALS_SERVICE]: credentials({}).service }),
+      mcpEntry(stdioRow({ failOnStartupError: true })),
+    ]);
+    await expect(loading).rejects.toThrow('引用的憑證 "GITHUB_PAT" 沒有值');
+    await expect(loading).rejects.toMatchObject({ cause: expect.any(McpUnreachableError) });
   });
 
   it('沒有引用的列不碰憑證服務', async () => {

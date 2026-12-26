@@ -47,7 +47,7 @@ async function join(composition: Composition): Promise<Joined> {
       await bridge.client?.call('report', { ...body });
     },
     async (rows) => {
-      await bridge.client?.call('tree', { rows: rows as never });
+      return bridge.client?.call('tree', { rows: rows as never });
     },
     () => undefined,
     plugins,

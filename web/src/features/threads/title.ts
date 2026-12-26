@@ -3,7 +3,7 @@ import type { ThreadSummary } from '@nexus/wire';
 /**
  * 一條會話叫什麼：側欄列表、會話標頭與瀏覽器分頁標題講同一句（[#655](https://github.com/DemianLi/nexus-agent/issues/655)）。
  * 標題由 harness 推（`ConversationState.title`，#647／#649），第一句人話開跑時到；之後模型產生的標題會再推一次，
- * 後到的取代先到的。
+ * 後到的取代先到的。只送附件、沒打字的會話也有標題：第一個附件的檔名（沒有名字的檔是 `file`），第一句字到了就換掉。
  *
  * @module
  */
@@ -14,11 +14,10 @@ export const PRODUCT_TITLE = 'nexus-agent';
 /** 還是空白的會話。照 dsh 的 `session.new`（「新会话」），不帶時間。 */
 export const BLANK_THREAD_LABEL = '新會話';
 
-/** 有輪次，但沒有人打過字——全是目標排的。這是名字，用在側欄列、會話標頭與確認框標題，所以寫成名詞不寫成句子。 */
+/** 有輪次，但沒有標題：沒有人打過字，也沒送過附件——全是目標排的。這是名字（側欄列、會話標頭、確認框標題），所以寫成名詞。 */
 export const UNTITLED_THREAD_LABEL = '（目標排程）';
 
 /**
- * 畫面上寫的名字：有標題寫標題；沒有的話分空白與「有輪次但沒人打過字」兩種，照講。
  * dsh 退回工作區資料夾名、再退回會話 id；我們沒有 `--workspace` 時沒得退，而且列表早就這樣講，標頭跟著講同一句。
  */
 export function threadLabel(title: string | null | undefined, blank: boolean): string {

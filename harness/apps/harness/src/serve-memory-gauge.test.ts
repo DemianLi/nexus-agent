@@ -8,12 +8,28 @@
  * **零憑證、零外部連線**：模型是腳本。
  */
 
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
+
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { FrontDownlinks } from './front-downlinks.js';
+import { FrontFeed } from './front-feed.js';
+import { FrontForwarder } from './front-forward.js';
+import { FrontPluginFailures } from './front-plugin-failures.js';
+import { FrontPluginBindings } from './front-plugins.js';
+import { FrontTurnFailures } from './front-turn-failures.js';
 import { bodyLog, foldTurn, serveClient } from './fixtures.js';
 import type { MemoryGaugeDeps } from './memory-gauge.js';
-import { startScriptedServe } from './scripted-serve.js';
+import { scriptedPatchText, startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
+import { runServe } from './serve-run.js';
+import type { ConversationProcessMode, FrontProcessMode, RunningServe } from './serve-run.js';
+import { SupervisorClient } from './supervisor-client.js';
+import { OWNER_PRINCIPAL } from './wire-principal.js';
+import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 
 let serve: ScriptedServe | undefined;
 
@@ -34,33 +50,41 @@ async function until(predicate: () => boolean, ms = 5000): Promise<void> {
 }
 
 describe('記憶體量具，從 serve 組裝起（#1490 驗收 B、C）', () => {
-  it('出廠（預設關閉）：日誌裡一行記憶體都沒有，過了一段時間也沒有', async () => {
-    const lines: string[] = [];
-    serve = await startScriptedServe(TURNS, { log: bodyLog(lines) });
-    await new Promise((resolve) => setTimeout(resolve, 1200));
-    expect(lines.filter((line) => GAUGE_LINE.test(line))).toEqual([]);
-  });
+  it(
+    '出廠（預設關閉）：日誌裡一行記憶體都沒有，過了一段時間也沒有',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const lines: string[] = [];
+      serve = await startScriptedServe(TURNS, { log: bodyLog(lines) });
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      expect(lines.filter((line) => GAUGE_LINE.test(line))).toEqual([]);
+    },
+  );
 
-  it('打開：起動就有一行，之後每個間隔一行，三個來源都寫在行上', async () => {
-    const lines: string[] = [];
-    serve = await startScriptedServe(TURNS, {
-      extraRows: '- id: memory-gauge\n  config:\n    reportIntervalMs: 1000\n',
-      log: bodyLog(lines),
-    });
-    await until(() => lines.filter((line) => GAUGE_LINE.test(line)).length >= 2, 4000);
-    const gauge = lines.filter((line) => GAUGE_LINE.test(line));
-    expect(gauge.length).toBeGreaterThanOrEqual(2);
-    for (const line of gauge) {
-      expect(line).toMatch(/heap .*MiB.*cgroup .*主機/u);
-    }
-    // 起動那一行排在**所有**起動披露之後、不夾在中間：緊接在最後一條披露（已儲存 vs 執行中的對照，`serve-run.ts` 披露段的最後一行）後面。
-    const index = lines.findIndex((line) => GAUGE_LINE.test(line));
-    const lastDisclosure = lines.findIndex((line) => line.startsWith('[對照快照]'));
-    expect(lastDisclosure).toBeGreaterThanOrEqual(0);
-    expect(index).toBe(lastDisclosure + 1);
-  });
+  it(
+    '打開：起動就有一行，之後每個間隔一行，三個來源都寫在行上',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const lines: string[] = [];
+      serve = await startScriptedServe(TURNS, {
+        extraRows: '- id: memory-gauge\n  config:\n    reportIntervalMs: 1000\n',
+        log: bodyLog(lines),
+      });
+      await until(() => lines.filter((line) => GAUGE_LINE.test(line)).length >= 2, 4000);
+      const gauge = lines.filter((line) => GAUGE_LINE.test(line));
+      expect(gauge.length).toBeGreaterThanOrEqual(2);
+      for (const line of gauge) {
+        expect(line).toMatch(/heap .*MiB.*cgroup .*主機/u);
+      }
+      // 起動那一行排在**所有**起動披露之後、不夾在中間：緊接在最後一條披露（已儲存 vs 執行中的對照，`serve-run.ts` 披露段的最後一行）後面。
+      const index = lines.findIndex((line) => GAUGE_LINE.test(line));
+      const lastDisclosure = lines.findIndex((line) => line.startsWith('[對照快照]'));
+      expect(lastDisclosure).toBeGreaterThanOrEqual(0);
+      expect(index).toBe(lastDisclosure + 1);
+    },
+  );
 
-  it('close() 之後計時器收掉：不再有新的一行', async () => {
+  it('close() 之後計時器收掉：不再有新的一行', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
     const lines: string[] = [];
     serve = await startScriptedServe(TURNS, {
       extraRows: '- id: memory-gauge\n  config:\n    reportIntervalMs: 1000\n',
@@ -76,18 +100,22 @@ describe('記憶體量具，從 serve 組裝起（#1490 驗收 B、C）', () => 
     expect(lines.filter((line) => GAUGE_LINE.test(line))).toHaveLength(countAtClose);
   });
 
-  it('間隔寫 500（低於下限）：那一列在載入期被丟掉（#751），量具不啟動，日誌講出來是哪一列', async () => {
-    const lines: string[] = [];
-    serve = await startScriptedServe(TURNS, {
-      extraRows: '- id: memory-gauge\n  config:\n    reportIntervalMs: 500\n',
-      log: bodyLog(lines),
-    });
-    await new Promise((resolve) => setTimeout(resolve, 1200));
-    expect(lines.filter((line) => GAUGE_LINE.test(line))).toEqual([]);
-    expect(lines.some((line) => line.includes('memory-gauge') && line.includes('設定驗不過'))).toBe(
-      true,
-    );
-  });
+  it(
+    '間隔寫 500（低於下限）：那一列在載入期被丟掉（#751），量具不啟動，日誌講出來是哪一列',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const lines: string[] = [];
+      serve = await startScriptedServe(TURNS, {
+        extraRows: '- id: memory-gauge\n  config:\n    reportIntervalMs: 500\n',
+        log: bodyLog(lines),
+      });
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      expect(lines.filter((line) => GAUGE_LINE.test(line))).toEqual([]);
+      expect(
+        lines.some((line) => line.includes('memory-gauge') && line.includes('設定驗不過')),
+      ).toBe(true);
+    },
+  );
 });
 
 const MIB = 1024 * 1024;
@@ -128,17 +156,21 @@ const WARNING = /^\[記憶體\] 警告：/u;
 const RECOVERED = /^\[記憶體\] 已恢復：/u;
 
 describe('記憶體用量警告，從 serve 組裝起（#1493 驗收 C、F）', () => {
-  it('取樣關著（出廠）：就算讀數是 99%，日誌裡沒有任何 [記憶體] 行（驗收 C）', async () => {
-    const lines: string[] = [];
-    serve = await startScriptedServe(TURNS, {
-      memoryGaugeDeps: fakeCgroup(() => 99),
-      log: bodyLog(lines),
-    });
-    await new Promise((resolve) => setTimeout(resolve, 1300));
-    expect(lines.filter((line) => line.startsWith('[記憶體]') || GAUGE_LINE.test(line))).toEqual(
-      [],
-    );
-  });
+  it(
+    '取樣關著（出廠）：就算讀數是 99%，日誌裡沒有任何 [記憶體] 行（驗收 C）',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const lines: string[] = [];
+      serve = await startScriptedServe(TURNS, {
+        memoryGaugeDeps: fakeCgroup(() => 99),
+        log: bodyLog(lines),
+      });
+      await new Promise((resolve) => setTimeout(resolve, 1300));
+      expect(lines.filter((line) => line.startsWith('[記憶體]') || GAUGE_LINE.test(line))).toEqual(
+        [],
+      );
+    },
+  );
 
   it('取樣開著、門檻預設 75：70% → 80% → 69% → 80%，警告、已恢復、再警告；警告帶現在的 thread 數與上限（驗收 F）', async () => {
     let used = 70;
@@ -217,32 +249,40 @@ describe('記憶體用量警告，從 serve 組裝起（#1493 驗收 C、F）', 
     expect(raw.filter((line) => /記憶體：/u.test(line) && !line.includes('警告'))).toEqual([]);
   }, 20_000);
 
-  it('warnAtPercent 真的是 serve 傳進去的那個值：門檻 50，60% 就警告（拿掉傳門檻那行會紅）', async () => {
-    const lines: string[] = [];
-    serve = await startScriptedServe(TURNS, {
-      extraRows:
-        '- id: memory-gauge\n  config:\n    reportIntervalMs: 1000\n    warnAtPercent: 50\n',
-      memoryGaugeDeps: fakeCgroup(() => 60),
-      log: bodyLog(lines),
-    });
-    await until(() => lines.some((line) => WARNING.test(line)));
-    expect(lines.find((line) => WARNING.test(line))).toContain('門檻 50%');
-  });
+  it(
+    'warnAtPercent 真的是 serve 傳進去的那個值：門檻 50，60% 就警告（拿掉傳門檻那行會紅）',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const lines: string[] = [];
+      serve = await startScriptedServe(TURNS, {
+        extraRows:
+          '- id: memory-gauge\n  config:\n    reportIntervalMs: 1000\n    warnAtPercent: 50\n',
+        memoryGaugeDeps: fakeCgroup(() => 60),
+        log: bodyLog(lines),
+      });
+      await until(() => lines.some((line) => WARNING.test(line)));
+      expect(lines.find((line) => WARNING.test(line))).toContain('門檻 50%');
+    },
+  );
 
-  it('門檻寫 100（超出範圍）：那一列在載入期被丟掉，量具不啟動，日誌講出來是哪一列', async () => {
-    const lines: string[] = [];
-    serve = await startScriptedServe(TURNS, {
-      extraRows:
-        '- id: memory-gauge\n  config:\n    reportIntervalMs: 1000\n    warnAtPercent: 100\n',
-      memoryGaugeDeps: fakeCgroup(() => 99),
-      log: bodyLog(lines),
-    });
-    await new Promise((resolve) => setTimeout(resolve, 1300));
-    expect(lines.filter((line) => GAUGE_LINE.test(line) || WARNING.test(line))).toEqual([]);
-    expect(lines.some((line) => line.includes('memory-gauge') && line.includes('設定驗不過'))).toBe(
-      true,
-    );
-  });
+  it(
+    '門檻寫 100（超出範圍）：那一列在載入期被丟掉，量具不啟動，日誌講出來是哪一列',
+    { timeout: SERVE_TEST_TIMEOUT_MS },
+    async () => {
+      const lines: string[] = [];
+      serve = await startScriptedServe(TURNS, {
+        extraRows:
+          '- id: memory-gauge\n  config:\n    reportIntervalMs: 1000\n    warnAtPercent: 100\n',
+        memoryGaugeDeps: fakeCgroup(() => 99),
+        log: bodyLog(lines),
+      });
+      await new Promise((resolve) => setTimeout(resolve, 1300));
+      expect(lines.filter((line) => GAUGE_LINE.test(line) || WARNING.test(line))).toEqual([]);
+      expect(
+        lines.some((line) => line.includes('memory-gauge') && line.includes('設定驗不過')),
+      ).toBe(true);
+    },
+  );
 
   it('macOS 形狀（沒有 cgroup、沒有 /proc/meminfo，只有 os.freemem 且顯示 99% 用掉）：不警告，只講一次讀不到', async () => {
     const lines: string[] = [];
@@ -281,4 +321,119 @@ describe('記憶體用量警告，從 serve 組裝起（#1493 驗收 C、F）', 
     expect(lines.filter((line) => WARNING.test(line))).toEqual([]);
     expect(lines.filter((line) => /^\[記憶體\] 記憶體用量讀不到/u.test(line))).toHaveLength(1);
   }, 15_000);
+});
+
+describe('記憶體警告，per-thread 的前台與對話行程各自接線', () => {
+  let running: RunningServe | undefined;
+  let directory: string | undefined;
+
+  afterEach(async () => {
+    await running?.close();
+    running = undefined;
+    if (directory !== undefined) await rm(directory, { recursive: true, force: true });
+    directory = undefined;
+  });
+
+  async function start(
+    role: 'front' | 'conversation',
+    deps: MemoryGaugeDeps,
+    lines: string[],
+  ): Promise<void> {
+    directory = await mkdtemp(join(tmpdir(), 'nx-gauge-'));
+    const patch = join(directory, 'scripted.patch.yml');
+    await writeFile(
+      patch,
+      scriptedPatchText(TURNS, '- id: memory-gauge\n  config:\n    reportIntervalMs: 1000\n'),
+      'utf8',
+    );
+    const common = {
+      argv: ['--port', '0', '--patch', patch],
+      log: bodyLog(lines),
+      env: {},
+      memoryGaugeDeps: deps,
+    };
+    if (role === 'conversation') {
+      const conversation: ConversationProcessMode = {
+        socketPath: join(directory, 's'),
+        auth: { authenticate: () => OWNER_PRINCIPAL },
+        boundThread: () => undefined,
+        onTurn: () => undefined,
+      };
+      running = (await runServe({ ...common, conversation })) as RunningServe;
+      return;
+    }
+    const warn = (): void => undefined;
+    const forwarder = new FrontForwarder();
+    const front: FrontProcessMode = {
+      supervisor: new SupervisorClient({
+        input: new PassThrough(),
+        output: new PassThrough(),
+        warn,
+      }),
+      forwarder,
+      downlinks: new FrontDownlinks({ socketOf: () => undefined }),
+      feed: new FrontFeed({ forwarder, warn }),
+      plugins: new FrontPluginBindings({ forwarder, warn }),
+      turnFailures: new FrontTurnFailures({ forwarder, warn }),
+      pluginFailures: new FrontPluginFailures({ forwarder, warn }),
+      recordApprovals: false,
+    };
+    running = (await runServe({ ...common, front })) as RunningServe;
+  }
+
+  it('前台：cgroup 80% 的警告用 per-thread 的字，不寫「上限」、不叫人調 maxThreads', async () => {
+    const lines: string[] = [];
+    await start(
+      'front',
+      fakeCgroup(() => 80),
+      lines,
+    );
+    await until(() => lines.some((line) => WARNING.test(line)));
+    const warning = lines.find((line) => WARNING.test(line));
+    expect(warning).toContain('記憶體用量（cgroup v2 /）80.0%');
+    expect(warning).toContain('serve 現在有 0 條 thread。');
+    expect(warning).toContain('調低 thread-capacity 的 maxProcesses、縮短 idleEvictAfterMs');
+    expect(warning).not.toContain('（上限');
+    expect(warning).not.toContain('調低 thread-capacity 的 maxThreads');
+  }, 20_000);
+
+  it('前台：heap 90% 的警告講 --max-old-space-size，不叫人縮短閒置逐出', async () => {
+    const lines: string[] = [];
+    await start(
+      'front',
+      fakeCgroup(
+        () => 60,
+        () => 90,
+      ),
+      lines,
+    );
+    await until(() => lines.some((line) => WARNING.test(line)));
+    const warning = lines.find((line) => WARNING.test(line));
+    expect(warning).toContain('V8 heap 用量（V8 heap_size_limit）90.0%');
+    expect(warning).toContain('調高 --max-old-space-size');
+    expect(warning).not.toContain('調低 thread-capacity 的 maxProcesses');
+  }, 20_000);
+
+  it('對話行程：cgroup 80% 不警告（前台講了），heap 90% 警告、不寫 thread 現況', async () => {
+    const lines: string[] = [];
+    let heap = 4;
+    await start(
+      'conversation',
+      fakeCgroup(
+        () => 80,
+        () => heap,
+      ),
+      lines,
+    );
+    const seen = (): number => lines.filter((line) => GAUGE_LINE.test(line)).length;
+    await until(() => seen() >= 2, 4000);
+    expect(lines.filter((line) => WARNING.test(line))).toEqual([]);
+    heap = 90;
+    await until(() => lines.some((line) => WARNING.test(line)));
+    const warnings = lines.filter((line) => WARNING.test(line));
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('V8 heap 用量');
+    expect(warnings[0]).toContain('調高 --max-old-space-size');
+    expect(warnings[0]).not.toContain('serve 現在有');
+  }, 20_000);
 });

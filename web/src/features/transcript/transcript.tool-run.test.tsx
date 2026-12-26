@@ -203,3 +203,56 @@ describe('連續完成的工具呼叫收成一列（#1309）', () => {
     expect(titles).toEqual(['思考了 3 秒', '思考過程']);
   });
 });
+
+describe('執行與活動用時（#3926）', () => {
+  /** 兩步：思考 1000–1400、讀檔 1500–2000；思考 2100–2300、寫檔 2300 開始、2800 核准、3300 收尾。 */
+  const TIMES: Record<string, { startedAt: number; settledAt: number; approvedAt?: number }> = {
+    r1: { startedAt: 1000, settledAt: 1400 },
+    'tool-c1': { startedAt: 1500, settledAt: 2000 },
+    r2: { startedAt: 2100, settledAt: 2300 },
+    'tool-c2': { startedAt: 2300, settledAt: 3300, approvedAt: 2800 },
+  };
+  const timed = (state: ReturnType<typeof turn>) => ({
+    ...state,
+    entries: state.entries.map((entry) => {
+      const times = TIMES[entry.id];
+      return times === undefined || (entry.kind !== 'ai' && entry.kind !== 'tool')
+        ? entry
+        : { ...entry, ...times };
+    }),
+  });
+
+  it('收合列的名稱就是畫面上的字：計數句接「活動用時」，核准等待與空檔不算', () => {
+    const state = timed(turn({ steps: 2 }));
+    expect(state.entries.some((entry) => entry.id === 'tool-c2')).toBe(true);
+    show(state);
+    // 400 + 500 + 200 + 500 = 1600 ms
+    const button = runButton();
+    expect(button.textContent).toBe('讀取了 1 個檔案、寫入了 1 個檔案，活動用時 1 秒');
+    expect(screen.getByRole('button', { name: /活動用時 1 秒/ })).toBe(button);
+    expect(screen.getByTestId('tool-run').querySelector('[aria-live],[role=status]')).toBeNull();
+  });
+
+  it('點開：每顆「已…」列尾寫「執行」，算進按鈕名稱；核准前等的那段不算', () => {
+    show(timed(turn({ steps: 2 })));
+    fireEvent.click(runButton());
+    const [read, write] = rows();
+    expect(read!.textContent).toContain('執行 500 ms');
+    expect(write!.textContent).toContain('執行 500 ms');
+    expect(screen.getAllByRole('button', { name: /^已.*，執行 500 ms$/ })).toHaveLength(2);
+  });
+
+  it('只有一顆的段（StepRow 那條路）一樣接活動用時', () => {
+    show(timed(turn({ steps: 1, reply: false })));
+    expect(screen.getByRole('button', { name: /個檔案，活動用時/ }).textContent).toBe(
+      '寫入了 1 個檔案，活動用時 900 ms',
+    );
+  });
+
+  it('沒帶時刻（frame 的時刻都一樣）：兩種時間都不畫', () => {
+    show(turn({ steps: 2 }));
+    expect(runButton().textContent).not.toContain('活動用時');
+    fireEvent.click(runButton());
+    expect(screen.queryAllByTestId('tool-exec-time')).toHaveLength(0);
+  });
+});

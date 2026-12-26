@@ -3,7 +3,7 @@
 use super::memory::{HEAP_LINE_PREFIX, HEAP_MARKER, HEAP_TAIL};
 use crate::protocol::{frame, take_frame_within, DecodeError, MAX_FRAME};
 use crate::sys::{errno, pollfd};
-use std::ffi::OsString;
+use std::ffi::{CStr, CString, OsString};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
@@ -31,7 +31,106 @@ pub fn spawn(
     args: &[OsString],
     tap_stderr: bool,
 ) -> std::io::Result<(libc::pid_t, Chan, Option<StderrTap>)> {
-    spawn_with(program, args, tap_stderr, false)
+    spawn_with(program, args, tap_stderr, false, &Confine::default())
+}
+
+/// 對話行程多加的限制：自己的暫存目錄（設成 `TMPDIR`）、exec 之前套用的 Landlock 規則（`crate::landlock::write_ruleset` 建好的 fd），
+/// 與要調高的 `oom_score_adj` 檔（[`OOM_SCORE_ADJ_PATH`]，測試建置可換）。
+#[derive(Default)]
+pub struct Confine<'a> {
+    pub tmpdir: Option<&'a std::path::Path>,
+    pub ruleset: Option<std::os::fd::RawFd>,
+    pub oom_score_adj: Option<&'a CStr>,
+}
+
+/// 對話行程（葉子）與宿主起的 stdio MCP server exec 之前把自己的 `oom_score_adj` 調到這個值：記憶體不夠時核心先挑它們，不挑監督行程、宿主、前台與組合行程。
+/// 核心的分數約是「RSS 佔可用記憶體的千分比加 `oom_score_adj`」，加 800 之後，沒調過的行程要佔掉八成以上的記憶體才排得到調過的前面。
+/// 調過的（葉子、stdio server 與它們的子行程）之間仍照 RSS 比，吃最多的先死。
+pub const KILL_FIRST_OOM_SCORE_ADJ: i32 = 800;
+/// [`KILL_FIRST_OOM_SCORE_ADJ`] 寫進檔的樣子：`pre_exec` 裡不配置記憶體，不能當場轉字串。
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const KILL_FIRST_OOM_SCORE_ADJ_BYTES: &[u8] = b"800";
+pub const OOM_SCORE_ADJ_PATH: &CStr = c"/proc/self/oom_score_adj";
+
+/// 調高 `oom_score_adj` 寫的檔。測試建置可用 `NEXUS_SPAWNER_TEST_OOM_SCORE_ADJ_PATH` 換成寫不進去的路徑。
+#[cfg(feature = "test-hooks")]
+pub fn oom_score_adj_path() -> CString {
+    std::env::var_os("NEXUS_SPAWNER_TEST_OOM_SCORE_ADJ_PATH")
+        .and_then(|path| CString::new(std::os::unix::ffi::OsStringExt::into_vec(path)).ok())
+        .unwrap_or_else(|| OOM_SCORE_ADJ_PATH.to_owned())
+}
+
+#[cfg(not(feature = "test-hooks"))]
+pub fn oom_score_adj_path() -> CString {
+    OOM_SCORE_ADJ_PATH.to_owned()
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn parse_oom_score_adj(bytes: &[u8]) -> Option<i32> {
+    let bytes = bytes.strip_suffix(b"\n").unwrap_or(bytes);
+    let (negative, digits) = match bytes.split_first() {
+        Some((b'-', rest)) => (true, rest),
+        _ => (false, bytes),
+    };
+    if digits.is_empty() || digits.len() > 4 {
+        return None;
+    }
+    let mut value = 0i32;
+    for &b in digits {
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        value = value * 10 + i32::from(b - b'0');
+    }
+    Some(if negative { -value } else { value })
+}
+
+/// 把自己的 `oom_score_adj` 調到 [`KILL_FIRST_OOM_SCORE_ADJ`]；繼承的值已經到了就不寫。寫不進去什麼都不做，要講的人另用 [`probe_oom_score_adj`]。
+///
+/// # Safety
+///
+/// 在 fork 之後、exec 之前呼叫：只做系統呼叫、讀進堆疊上的緩衝區，不配置記憶體。
+#[cfg(target_os = "linux")]
+pub unsafe fn raise_oom_score_adj(path: &CStr) {
+    let fd = libc::open(path.as_ptr(), libc::O_RDWR | libc::O_CLOEXEC);
+    if fd < 0 {
+        return;
+    }
+    let mut buf = [0u8; 16];
+    let n = libc::pread(fd, buf.as_mut_ptr().cast(), buf.len(), 0);
+    let inherited = usize::try_from(n)
+        .ok()
+        .and_then(|n| parse_oom_score_adj(&buf[..n]));
+    if !inherited.is_some_and(|value| value >= KILL_FIRST_OOM_SCORE_ADJ) {
+        libc::pwrite(
+            fd,
+            KILL_FIRST_OOM_SCORE_ADJ_BYTES.as_ptr().cast(),
+            KILL_FIRST_OOM_SCORE_ADJ_BYTES.len(),
+            0,
+        );
+    }
+    libc::close(fd);
+}
+
+/// `path` 開不開得了寫；開不了回 errno。
+#[cfg(target_os = "linux")]
+pub fn probe_oom_score_adj(path: &CStr) -> Result<(), i32> {
+    // SAFETY：`path` 以 NUL 結尾；開成功的 fd 立刻關掉。
+    let fd = unsafe { libc::open(path.as_ptr(), libc::O_WRONLY | libc::O_CLOEXEC) };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error().raw_os_error().unwrap_or(0));
+    }
+    unsafe { libc::close(fd) };
+    Ok(())
+}
+
+/// 同 [`spawn`]，stderr 接到監督行程，另照 `confine` 加限制。給對話行程用。
+pub fn spawn_confined(
+    program: &OsString,
+    args: &[OsString],
+    confine: &Confine<'_>,
+) -> std::io::Result<(libc::pid_t, Chan, Option<StderrTap>)> {
+    spawn_with(program, args, true, false, confine)
 }
 
 /// 同 [`spawn`]，但子行程自成一個 session（兼一組，pgid＝sid＝pid）而不只是一組：它底下不論再分成幾組都還在這個 session 裡，
@@ -40,7 +139,7 @@ pub fn spawn_in_session(
     program: &OsString,
     args: &[OsString],
 ) -> std::io::Result<(libc::pid_t, Chan, Option<StderrTap>)> {
-    spawn_with(program, args, false, true)
+    spawn_with(program, args, false, true, &Confine::default())
 }
 
 fn spawn_with(
@@ -48,10 +147,20 @@ fn spawn_with(
     args: &[OsString],
     tap_stderr: bool,
     session: bool,
+    confine: &Confine<'_>,
 ) -> std::io::Result<(libc::pid_t, Chan, Option<StderrTap>)> {
     let parent = std::process::id() as libc::pid_t;
+    let ruleset = confine.ruleset;
+    let oom_score_adj = confine.oom_score_adj.map(CStr::to_owned);
     let mut cmd = Command::new(program);
     cmd.args(args).stdin(Stdio::piped()).stdout(Stdio::piped());
+    if let Some(tmpdir) = confine.tmpdir {
+        cmd.env(
+            super::SERVE_TMPDIR_ENV,
+            std::env::var_os("TMPDIR").unwrap_or_default(),
+        );
+        cmd.env("TMPDIR", tmpdir);
+    }
     cmd.stderr(if tap_stderr {
         Stdio::piped()
     } else {
@@ -78,6 +187,18 @@ fn spawn_with(
             if libc::getppid() != parent {
                 return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
             }
+            #[cfg(target_os = "linux")]
+            if let Some(path) = &oom_score_adj {
+                raise_oom_score_adj(path);
+            }
+            #[cfg(not(target_os = "linux"))]
+            let _ = &oom_score_adj;
+            #[cfg(target_os = "linux")]
+            if let Some(ruleset) = ruleset {
+                crate::landlock::enforce(ruleset).map_err(std::io::Error::from_raw_os_error)?;
+            }
+            #[cfg(not(target_os = "linux"))]
+            let _ = ruleset;
             Ok(())
         });
     }
@@ -463,6 +584,27 @@ mod tests {
     use super::*;
     use std::io::{Read, Write};
     use std::os::fd::FromRawFd;
+
+    #[test]
+    fn the_written_bytes_are_the_constant() {
+        assert_eq!(
+            KILL_FIRST_OOM_SCORE_ADJ_BYTES,
+            KILL_FIRST_OOM_SCORE_ADJ.to_string().as_bytes(),
+            "改常數要連同寫進檔的位元組一起改"
+        );
+    }
+
+    #[test]
+    fn oom_score_adj_parses_what_proc_gives() {
+        assert_eq!(parse_oom_score_adj(b"0\n"), Some(0));
+        assert_eq!(parse_oom_score_adj(b"900\n"), Some(900));
+        assert_eq!(parse_oom_score_adj(b"-1000\n"), Some(-1000));
+        assert_eq!(parse_oom_score_adj(b"1000"), Some(1000));
+        assert_eq!(parse_oom_score_adj(b""), None);
+        assert_eq!(parse_oom_score_adj(b"-\n"), None);
+        assert_eq!(parse_oom_score_adj(b"8x0\n"), None);
+        assert_eq!(parse_oom_score_adj(b"99999\n"), None);
+    }
 
     #[test]
     fn finish_writes_what_is_queued_before_eof() {

@@ -217,6 +217,7 @@ describe('有一輪在跑', () => {
       'request/system',
       'request/header',
       'model/start',
+      'model/first-token',
       'assistant/message',
       'model/end',
       'context/measure',
@@ -363,7 +364,7 @@ describe('線上', () => {
     defer(() => handler.close());
     await expect(client.runCancel('cancel-thread')).resolves.toMatchObject({
       type: 'success',
-      result: { accepted: true },
+      result: { ok: true, value: { accepted: true } },
     });
     // **沒人開過的 thread 不為了中止而建**：建了就是一個 agent（連 MCP 子行程）憑空出生。
     expect(created).toBe(0);
@@ -372,7 +373,7 @@ describe('線上', () => {
     expect(created).toBe(1);
     await expect(client.runCancel('cancel-thread')).resolves.toMatchObject({
       type: 'success',
-      result: { accepted: true },
+      result: { ok: true, value: { accepted: true } },
     });
     expect(created).toBe(1);
   });

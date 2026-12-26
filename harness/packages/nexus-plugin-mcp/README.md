@@ -104,7 +104,7 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
   **這台 server 一個工具都沒有**，並經 `thread.logger` 交出一則警告。出貨的啟動程式把它印在
   啟動時那段警告裡（「警告：N 則外掛掛上時交出的話」）。`serve` 的連線池照 dsh 在背景照 `reconnect` 退避重試，
   還沒連上的期間組的對話沒有工具、在伺服器日誌記一行 `[組裝] thread "…" 警告：…`，連上之後組的對話就有；CLI 不重試。
-  第一次連線由第一條取用的對話起頭、等它落定；同一份設定的其餘對話**最多等 5 秒**（`FIRST_CONNECT_WAIT_MS`），握手卡住時到期就照
+  第一次連線由第一條取用的對話起頭、等它落定（經宿主連的路徑，例如出廠的 `per-thread`，這一條也最多等 5 秒）；同一份設定的其餘對話**最多等 5 秒**（`FIRST_CONNECT_WAIT_MS`），握手卡住時到期就照
   「連不上」組下去（沒有工具、警告寫 `still connecting after 5000ms`），連線照樣在背景繼續，不讓一次卡住的握手拖住後面每一條對話。
 - **掛上之後掉了線會自動重連，照 dsh**（[#1099](https://github.com/DemianLi/nexus-agent/issues/1099)）：500 ms 起每次連續失敗加倍、
   上限 30000 ms；同一次中斷連續失敗 10 次就放棄；連上之後撐過 30000 ms 才又掉線，失敗次數歸零。**斷線期間工具照樣列在
@@ -119,7 +119,9 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
   失敗且錯誤是 `Not connected`／`Connection closed`（沒掛 `onclose` 的傳輸也能觸發）；HTTP 帶 session id 的請求回 404（下面那條）。
 - **`failOnStartupError: true` 讓這一列失敗。** 同樣三件事改成在 `apply` 裡拋：清單上的這一列
   掉了（啟動時的警告指名它），手搭清單則整個載入失敗。`serve` 啟動時就掉了的列之後每條對話都
-  算沒掛、不再重連，要到重啟。
+  算沒掛、不再重連，要到重啟。組合模式下這個插件屬於擋得住工具的列（裝不上時對話不開）。例外只有 server
+  起不來（連不上、逾時、憑證或沙箱包不起來、列不出工具）：只掉那一列、對話照開。server 活著而註冊不上（撞名、
+  登記閘門失敗）不算例外，對話不開。
 - **關機收線。** plugin 經 `thread.onDispose()` 登記關閉連線，這條 thread 收掉時觸發。stdio 子行程的 pipe 是活的 handle，沒收掉的話行程不會退出。`serve` 的連線屬於池，對話撤掉只撤登記，
   `serve` 收掉（或起不來）時才整池關。
 - **組裝中途失敗自己收拾。** 連線開了但註冊撞名時，plugin 先關掉 client 再收成警告或
@@ -241,6 +243,8 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
   `url` 與子代理（前景、背景）一律由系統回絕並記 `interrupt/system-answered`。「關著」這條有人守（#1095）：新協議（`2026-07-28`）
   的測試 server 起了 stdio 與 HTTP 兩台，server 端量到沒有 channel 時 client 沒宣告 elicitation；
   把任一行改成恆為 `true` 都有測試紅。
+  **一顆呼叫最多回答 10 輪反問**，兩個 agent loop 與經宿主的路徑都一樣；server 第 11 次還要問，這顆呼叫就以工具錯誤收尾，
+  訊息帶 server 名、工具名與輪數。限的是輪數不是總時間，人回答花多久不算。常數在 `@nexus/mcp-pool` 的 `src/tool-call.ts`，沒有設定鍵。
 - **工具的參數 schema 原樣送給模型。** 不簡化 server 公告的 JSON Schema（工具宣告 `rawParameters`），`anyOf`、可為 null 與
   `$schema` 都會帶到供應商。收不收由供應商決定。實跑（#1074、#1095）：NVIDIA 端點上六個家族共七顆模型
   （OpenAI、NVIDIA、Meta、智譜、Poolside、DeepSeek）都收，沒有被拒收的；**沒有驗到 NVIDIA 以外的端點**，

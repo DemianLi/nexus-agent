@@ -20,6 +20,7 @@ import {
   forwardedPrincipal,
   PRINCIPAL_HEADER,
 } from './forwarded-principal.js';
+import { FrontDownlinks } from './front-downlinks.js';
 import { FrontForwarder } from './front-forward.js';
 import { loopbackRequest } from './fixtures.js';
 import {
@@ -47,7 +48,7 @@ const HELLO = frame(
   }),
 );
 import { ThreadOrganization } from './thread-organization.js';
-import { createWireHandler } from './wire-handler.js';
+import { createWireHandler, internalThreadPath } from './wire-handler.js';
 import type { IdleSweepingWireHandler } from './wire-handler.js';
 import { OWNER_PRINCIPAL } from './wire-principal.js';
 import type { AccountPrincipal, EmbedPrincipal, WirePrincipal } from './wire-principal.js';
@@ -61,6 +62,8 @@ const ALICE: EmbedPrincipal = {
 };
 
 const cleanups: (() => Promise<void> | void)[] = [];
+
+const noHold = () => new FrontDownlinks({ socketOf: () => undefined });
 
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
@@ -92,6 +95,7 @@ function supervisorAnswering(
   ensured: string[] = [],
   modes: string[] = [],
   released: string[] = [],
+  shared: boolean[] = [],
 ): SupervisorClient {
   const input = new PassThrough();
   const output = new PassThrough();
@@ -104,6 +108,7 @@ function supervisorAnswering(
       if (request.type === 'ensure') {
         ensured.push(request.threadId);
         modes.push(request.open);
+        shared.push(request.sharedRoot);
         input.write(frame(encodeFrontEvent({ type: 'up', threadId: request.threadId, socket })));
       }
       if (request.type === 'release') released.push(request.threadId);
@@ -138,6 +143,7 @@ function front(
     stopAdmission: () => {},
   } as unknown as IdleSweepingWireHandler;
   const handler = createFrontWireHandler({
+    downlinks: noHold(),
     local,
     supervisor: supervisorAnswering(socket, ensured, modes, released),
     forwarder,
@@ -247,6 +253,59 @@ describe('createFrontWireHandler 的打開方式', () => {
       }),
     );
     expect(modes).toEqual(['read-only', 'read-only', 'run']);
+  });
+});
+
+describe('createFrontWireHandler 的可寫根', () => {
+  it('開行程時照 usesSharedRoot 逐條帶 sharedRoot', async () => {
+    const upstream = await conversation((_request, response) => response.end('{}'));
+    const shared: boolean[] = [];
+    const forwarder = new FrontForwarder();
+    cleanups.push(() => forwarder.close());
+    const handler = createFrontWireHandler({
+      downlinks: noHold(),
+      local: {
+        admit: () => undefined,
+        embedRefusal: async () => undefined,
+        accountRefusal: async () => undefined,
+        handle: async () => new Response('local', { status: 418 }),
+        close: async () => {},
+        stopAdmission: () => {},
+      } as unknown as IdleSweepingWireHandler,
+      supervisor: supervisorAnswering(upstream.socket, [], [], [], shared),
+      forwarder,
+      auth: { authenticate: () => OWNER_PRINCIPAL },
+      usesSharedRoot: async (threadId) => threadId === 'old',
+    });
+    for (const thread of ['old', 'new']) {
+      await (
+        await handler.handle(new Request(`http://nexus.test/threads/${thread}/history`))
+      ).text();
+    }
+    expect(shared).toEqual([true, false]);
+  });
+
+  it('沒給 usesSharedRoot：每一條都不是舊對話', async () => {
+    const upstream = await conversation((_request, response) => response.end('{}'));
+    const shared: boolean[] = [];
+    const forwarder = new FrontForwarder();
+    cleanups.push(() => forwarder.close());
+    const handler = createFrontWireHandler({
+      downlinks: noHold(),
+      local: {
+        admit: () => undefined,
+        embedRefusal: async () => undefined,
+        accountRefusal: async () => undefined,
+        handle: async () => new Response('local', { status: 418 }),
+        close: async () => {},
+        stopAdmission: () => {},
+      } as unknown as IdleSweepingWireHandler,
+      supervisor: supervisorAnswering(upstream.socket, [], [], [], shared),
+      forwarder,
+      auth: { authenticate: () => OWNER_PRINCIPAL },
+    });
+    await (await handler.handle(new Request('http://nexus.test/threads/t/history'))).text();
+    expect(shared).toEqual([false]);
   });
 });
 
@@ -369,7 +428,12 @@ describe('createFrontWireHandler 的分叉（設計 §4-3）', () => {
     });
   }
 
-  function forkFront(socket: string, ensured: string[]) {
+  function forkFront(
+    socket: string,
+    ensured: string[],
+    shared: boolean[] = [],
+    usesSharedRoot?: (threadId: string) => Promise<boolean>,
+  ) {
     const forwarder = new FrontForwarder();
     cleanups.push(() => forwarder.close());
     const modes: string[] = [];
@@ -382,8 +446,10 @@ describe('createFrontWireHandler 的分叉（設計 §4-3）', () => {
     } as unknown as IdleSweepingWireHandler;
     const onForwarded: string[] = [];
     const handler = createFrontWireHandler({
+      downlinks: noHold(),
       local,
-      supervisor: supervisorAnswering(socket, ensured, modes),
+      supervisor: supervisorAnswering(socket, ensured, modes, [], shared),
+      ...(usesSharedRoot !== undefined && { usesSharedRoot }),
       forwarder,
       auth: { authenticate: () => OWNER_PRINCIPAL },
       newThreadId: () => 'child-1',
@@ -412,6 +478,19 @@ describe('createFrontWireHandler 的分叉（設計 §4-3）', () => {
     expect(JSON.parse(calls[1]!.body)).toEqual({ id: 9, fork: FORK });
     expect(calls.map(({ principal }) => principal)).toEqual([undefined, undefined]);
     expect(onForwarded).toEqual(['child-1']);
+  });
+
+  it('舊 thread 的分叉：子 thread 還沒有 header，照抄來源的判斷開它的行程', async () => {
+    const { upstream } = await forkingConversation({ fork: FORK });
+    const shared: boolean[] = [];
+    const asked: string[] = [];
+    const { handler } = forkFront(upstream.socket, [], shared, async (threadId) => {
+      asked.push(threadId);
+      return threadId === 'src';
+    });
+    await (await handler.handle(forkRequest())).text();
+    expect(shared).toEqual([true, true]);
+    expect(asked).toEqual(['src']);
   });
 
   it('分不出去：原樣回來源行程的那一份，不替子 thread 開行程', async () => {
@@ -579,6 +658,7 @@ describe('createFrontWireHandler 的收尾（#1787）', () => {
     const forwarder = new FrontForwarder();
     cleanups.push(() => forwarder.close());
     const handler = createFrontWireHandler({
+      downlinks: noHold(),
       local: {
         admit: () => undefined,
         stopAdmission: () => {},
@@ -857,6 +937,7 @@ describe('createFrontWireHandler 的核准', () => {
       return forwarder.close();
     });
     const handler = createFrontWireHandler({
+      downlinks: noHold(),
       local: { admit: () => undefined } as unknown as IdleSweepingWireHandler,
       supervisor,
       forwarder,
@@ -969,6 +1050,7 @@ describe('createFrontWireHandler 的帳號隔離（#3755）', () => {
       stopAdmission: () => {},
     } as unknown as IdleSweepingWireHandler;
     return createFrontWireHandler({
+      downlinks: noHold(),
       local,
       supervisor: supervisorAnswering(socket, ensured),
       forwarder,
@@ -1079,7 +1161,13 @@ describe('createFrontWireHandler 的帳號隔離（#3755）', () => {
       threadOrganization: org,
       threadAccessElsewhere: threadAccessOverSocket(client, forwarder),
     });
-    const handler = createFrontWireHandler({ local, supervisor: client, forwarder, auth });
+    const handler = createFrontWireHandler({
+      downlinks: noHold(),
+      local,
+      supervisor: client,
+      forwarder,
+      auth,
+    });
     cleanups.push(() => handler.close());
     const run = async (method: string) =>
       (
@@ -1140,5 +1228,228 @@ describe('createFrontWireHandler 的帳號隔離（#3755）', () => {
       ['GET', '/internal/threads/blank/access'],
       ['GET', '/internal/threads/odd/access'],
     ]);
+  });
+});
+
+describe('前台把每輪標籤的更正與補標交給對話行程（#3950）', () => {
+  const INPUT = {
+    turnSeq: 3,
+    topic: 'policy',
+    status: 'answered' as const,
+    topicsVersion: 1,
+    by: 'dev',
+  };
+
+  async function bodyOf(request: IncomingMessage): Promise<unknown> {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk as Buffer);
+    return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
+  }
+
+  it('以 run 開那條 thread 的行程，本文原樣 POST 到內部路由，回答原樣讀回', async () => {
+    const bodies: unknown[] = [];
+    const upstream = await conversation((request, response) => {
+      void bodyOf(request).then((body) => {
+        bodies.push(body);
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(
+          request.url === internalThreadPath('t1', 'label-correct')
+            ? JSON.stringify({
+                ok: true,
+                label: { turnSeq: 3, topic: 'policy', status: 'answered', topicsVersion: 1 },
+              })
+            : JSON.stringify({ ok: true, counts: { labeled: 2, skipped: 1, failed: 0 } }),
+        );
+      });
+    });
+    const ensured: string[] = [];
+    const { handler, modes } = front(
+      upstream.socket,
+      () => ({ ok: false, reason: 'expired' }) as never,
+      ensured,
+    );
+    expect(await handler.turnLabels.correct('t1', INPUT)).toEqual({
+      ok: true,
+      label: { turnSeq: 3, topic: 'policy', status: 'answered', topicsVersion: 1 },
+    });
+    expect(await handler.turnLabels.backfill('t1', 10, 20)).toEqual({
+      ok: true,
+      counts: { labeled: 2, skipped: 1, failed: 0 },
+    });
+    expect(upstream.seen.map((request) => [request.method, request.url])).toEqual([
+      ['POST', internalThreadPath('t1', 'label-correct')],
+      ['POST', internalThreadPath('t1', 'label-backfill')],
+    ]);
+    expect(bodies).toEqual([INPUT, { from: 10, to: 20 }]);
+    expect(ensured).toEqual(['t1', 't1']);
+    expect(modes).toEqual(['run', 'run']);
+  });
+
+  it('回的不是 2xx 時，本文看起來像成功也不算', async () => {
+    const upstream = await conversation((_request, response) => {
+      response.writeHead(500, { 'content-type': 'application/json' });
+      response.end(
+        JSON.stringify({
+          ok: true,
+          label: { turnSeq: 3, topic: 'policy', status: 'answered', topicsVersion: 1 },
+        }),
+      );
+    });
+    const { handler } = front(upstream.socket, () => ({ ok: false, reason: 'expired' }) as never);
+    expect(await handler.turnLabels.correct('t1', INPUT)).toEqual({
+      ok: false,
+      error: 'unavailable',
+    });
+  });
+
+  it('更正有 60 秒的時限，補標不設', async () => {
+    const upstream = await conversation((_request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ ok: false, error: 'turn_not_found' }));
+    });
+    const { handler } = front(upstream.socket, () => ({ ok: false, reason: 'expired' }) as never);
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    try {
+      await handler.turnLabels.backfill('t1', 0, 1);
+      expect(timeout).not.toHaveBeenCalled();
+      await handler.turnLabels.correct('t1', INPUT);
+      expect(timeout.mock.calls).toEqual([[60_000]]);
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
+  it('補標交過去之後中止（serve 收尾停交件匣）：不等對話行程補完，回 unavailable', async () => {
+    const upstream = await conversation(() => {
+      // 對話行程一直不回：補標還在做。
+    });
+    const { handler } = front(upstream.socket, () => ({ ok: false, reason: 'expired' }) as never);
+    const stopping = new AbortController();
+    const pending = handler.turnLabels.backfill('t1', 0, 1, stopping.signal);
+    const end = Date.now() + 5000;
+    while (upstream.seen.length === 0 && Date.now() < end) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    expect(upstream.seen).toHaveLength(1);
+    stopping.abort();
+    expect(await pending).toEqual({ ok: false, error: 'unavailable' });
+  }, 10_000);
+
+  it('對話行程回錯誤碼或讀不懂的本文：一律 unavailable，不拋', async () => {
+    let reply: 'error' | 'garbage' = 'error';
+    const upstream = await conversation((_request, response) => {
+      if (reply === 'error') {
+        response.writeHead(500);
+        response.end('boom');
+        return;
+      }
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end('不是 JSON');
+    });
+    const { handler } = front(upstream.socket, () => ({ ok: false, reason: 'expired' }) as never);
+    expect(await handler.turnLabels.correct('t1', INPUT)).toEqual({
+      ok: false,
+      error: 'unavailable',
+    });
+    reply = 'garbage';
+    expect(await handler.turnLabels.backfill('t1', 0, 1)).toEqual({
+      ok: false,
+      error: 'unavailable',
+    });
+  });
+});
+
+describe('createFrontWireHandler 的會話日誌下載與原始事件（#3946）', () => {
+  const BUYER: AccountPrincipal = {
+    kind: 'account',
+    accountId: 'buyer',
+    role: 'buyer-admin',
+    loginId: 'login-buyer',
+  };
+
+  function accountFront(socket: string, ensured: string[], modes: string[]) {
+    const refusals: string[] = [];
+    const forwarder = new FrontForwarder();
+    cleanups.push(() => forwarder.close());
+    const local = {
+      admit: () => undefined,
+      embedRefusal: async () => undefined,
+      // 買方管理員打不開這條（不是他開的）：打不打得開那一道一律拒
+      accountRefusal: async (pathname: string) => {
+        refusals.push(pathname);
+        return Response.json({ type: 'error', error: THREAD_NOT_OWNED, message: '不是你的' });
+      },
+      handle: async () => new Response('local', { status: 418 }),
+      close: async () => {},
+      stopAdmission: () => {},
+    } as unknown as IdleSweepingWireHandler;
+    const handler = createFrontWireHandler({
+      downlinks: noHold(),
+      local,
+      supervisor: supervisorAnswering(socket, ensured, modes),
+      forwarder,
+      auth: { authenticate: () => BUYER },
+    });
+    return { handler, refusals };
+  }
+
+  it('/log 留在前台本地答，排在打不打得開那一道之前，不為它起對話行程', async () => {
+    const upstream = await conversation((_request, response) => response.end('{}'));
+    const ensured: string[] = [];
+    const { handler, refusals } = accountFront(upstream.socket, ensured, []);
+    const response = await handler.handle(
+      new Request('http://nexus.test/threads/t1/log', {
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    expect(response.status).toBe(418);
+    expect(refusals).toEqual([]);
+    expect(ensured).toEqual([]);
+    expect(upstream.seen).toEqual([]);
+  });
+
+  it('嵌入路由打 /log：404，不到本地那支', async () => {
+    const upstream = await conversation((_request, response) => response.end('{}'));
+    const ensured: string[] = [];
+    const { handler } = front(upstream.socket, () => ({ ok: true, principal: ALICE }), ensured);
+    const response = await handler.handle(
+      new Request('http://nexus.test/embed/threads/t1/log', {
+        headers: { cookie: 'nexus_embed=x' },
+      }),
+    );
+    expect(response.status).toBe(404);
+    expect(ensured).toEqual([]);
+  });
+
+  it('/events 過打不打得開那一道；過了用 read-only 轉給對話行程', async () => {
+    const upstream = await conversation((_request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ type: 'success', result: { events: [], next: null } }));
+    });
+    const ensured: string[] = [];
+    const modes: string[] = [];
+    const { handler, refusals } = accountFront(upstream.socket, ensured, modes);
+    const refused = await handler.handle(
+      new Request('http://nexus.test/threads/t1/events?from=0', {
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    expect(((await refused.json()) as { error: string }).error).toBe(THREAD_NOT_OWNED);
+    expect(refusals).toEqual(['/threads/t1/events']);
+    expect(ensured).toEqual([]);
+
+    const { handler: plain, modes: plainModes } = front(
+      upstream.socket,
+      () => ({ ok: true, principal: ALICE }),
+      ensured,
+    );
+    const forwarded = await plain.handle(
+      new Request('http://nexus.test/threads/t1/events?from=0', {
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    expect(forwarded.status).toBe(200);
+    expect(ensured).toEqual(['t1']);
+    expect(plainModes).toEqual(['read-only']);
   });
 });
