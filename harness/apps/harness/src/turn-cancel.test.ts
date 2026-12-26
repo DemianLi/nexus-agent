@@ -217,6 +217,7 @@ describe('有一輪在跑', () => {
       'request/system',
       'request/header',
       'model/start',
+      'model/first-token',
       'assistant/message',
       'model/end',
       'context/measure',

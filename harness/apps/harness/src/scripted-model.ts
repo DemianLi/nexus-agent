@@ -5,7 +5,7 @@ import { AIMessage, AIMessageChunk } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import type { CallbackManagerForLLMRun } from '@langchain/core/callbacks/manager';
 import type { ChatGenerationChunk, ChatResult } from '@langchain/core/outputs';
-import { assertImageBudget, IMAGE_BUDGET_PROPERTY } from '@nexus/core';
+import { assertImageBudget, beginFirstToken, IMAGE_BUDGET_PROPERTY } from '@nexus/core';
 import type { ImageBudget } from '@nexus/core';
 
 import type { ModelDescription, ModelPort, ModelRequest, ModelStreamChunk } from '@nexus/model';
@@ -311,6 +311,7 @@ export class ScriptedChatModel extends BaseChatModel implements ModelPort {
     options?: this['ParsedCallOptions'],
     runManager?: CallbackManagerForLLMRun,
   ): AsyncGenerator<ChatGenerationChunk> {
+    const noteFirstToken = beginFirstToken();
     this.record(messages);
     const turn = this.nextTurn();
     const message = this.toMessage(turn);
@@ -322,6 +323,7 @@ export class ScriptedChatModel extends BaseChatModel implements ModelPort {
       if (turn.tokenDelayMs !== undefined) {
         await new Promise((resolve) => setTimeout(resolve, turn.tokenDelayMs));
       }
+      noteFirstToken?.(token);
       await runManager?.handleLLMNewToken(token);
       yield {
         text: token,
