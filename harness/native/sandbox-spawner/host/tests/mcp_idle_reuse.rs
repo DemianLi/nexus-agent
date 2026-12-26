@@ -9,10 +9,12 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use common::fake_mcp::{handler, FakeMcp};
-use common::{client, read_request, Handler};
+use common::{client, fixture, read_request, Handler};
 use nexus_host::mcp::config::Server;
 use nexus_host::mcp::connection::connect;
 use nexus_host::mcp::pool::Log;
+use nexus_host::proxy::ProxyPolicy;
+use nexus_host::tls::{client_config, http_client};
 use rmcp::model::CallToolRequestParams;
 use serde_json::{json, Value};
 
@@ -57,21 +59,21 @@ fn serve(inner: Handler, calls: Calls) -> u16 {
     port
 }
 
-#[tokio::test]
-async fn tools_call_不送在重用的連線上() {
+/// 假 server 起在 `calls` 上，用 `client` 連 `url(埠)`、呼叫一次工具：要成功，而且是那條連線上的第一個請求。
+async fn call_once(client: impl Fn(u16) -> reqwest::Client, url: impl Fn(u16) -> String) {
     let calls: Calls = Arc::default();
     let fake = FakeMcp::with_tools(true, &["a"]);
     let port = serve(handler(fake, Arc::default()), Arc::clone(&calls));
     let server = Server::parse(&json!({
         "serverName": "fake",
-        "connection": { "transport": "http", "url": format!("http://127.0.0.1:{port}/mcp") },
+        "connection": { "transport": "http", "url": url(port) },
     }))
     .expect("設定");
     let quiet = Log {
         info: Arc::new(|_: &str| {}),
         error: Arc::new(|_: &str| {}),
     };
-    let generation = connect(&server, &client(), &server.secrets(), &quiet)
+    let generation = connect(&server, &client(port), &server.secrets(), &quiet)
         .await
         .expect("連得上");
 
@@ -83,4 +85,26 @@ async fn tools_call_不送在重用的連線上() {
 
     assert!(result.is_ok(), "{result:?}");
     assert_eq!(*calls.lock().expect("鎖"), [0]);
+}
+
+#[tokio::test]
+async fn tools_call_不送在重用的連線上() {
+    call_once(|_| client(), |port| format!("http://127.0.0.1:{port}/mcp")).await;
+}
+
+/// 假 server 當 http 代理：目標是解析不到的保留網域，連得上就表示走了代理。
+#[tokio::test]
+async fn 走代理時_tools_call_也不送在重用的連線上() {
+    call_once(
+        |port| {
+            let policy =
+                serde_json::from_str(&format!(r#"{{"httpProxy":"http://127.0.0.1:{port}"}}"#))
+                    .expect("JSON");
+            let policy = ProxyPolicy::parse(&policy).expect("政策");
+            let config = client_config(&fixture("ca-a.pem")).expect("根");
+            http_client(config, &policy).expect("客戶端")
+        },
+        |_| "http://mcp.nexus.test/mcp".into(),
+    )
+    .await;
 }
