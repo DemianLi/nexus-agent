@@ -81,6 +81,13 @@ describe('屏障：接回時交回做完的結果', () => {
     expect(await step.replayFirst()).toEqual({ content: '舊的', ran: false });
   });
 
+  it('沒中斷過的步做完就刪紀錄：同一顆 task 再進來照跑', async () => {
+    const step = stepOf(createToolBarrierMiddleware(), 'A', 's1', 'm1');
+    await step.replayFirst();
+    await step.finishSecond();
+    expect((await step.replayFirst()).ran).toBe(true);
+  });
+
   it('停在中斷上的步超過 256 筆：最舊那一步的紀錄被丟掉，接回時再跑一次', async () => {
     const barrier = createToolBarrierMiddleware();
     const steps = Array.from({ length: 257 }, (_, at) => stepOf(barrier, 'A', `s${at}`, `m${at}`));
@@ -145,4 +152,26 @@ it('接回時照原順序再送一次寫入；跑完把原本的 `__pregel_send`
   const writes = [[['files', '甲']], [['files', '乙']]];
   expect(await enter((send) => writes.forEach(send))).toEqual(writes);
   expect(await enter(() => expect.unreachable())).toEqual(writes);
+});
+
+it.each([
+  ['configurable 沒有 __pregel_send', { configurable: { checkpoint_ns: 'tools:A|tools:s1-r1' } }],
+  ['連 configurable 都沒有', {}],
+])('%s：照跑，不替它造一個送出口', async (_name, runtime) => {
+  const barrier = createToolBarrierMiddleware();
+  let inside: unknown = '沒跑';
+  const got = (await barrier.wrapToolCall!(
+    {
+      toolCall: { id: 'r1', name: 'write_file', args: {} },
+      tool: undefined,
+      state: { messages: [{ id: 'm1', tool_calls: [{ id: 'r1' }, { id: 'r2' }] }] },
+      runtime,
+    } as never,
+    (async () => {
+      inside = (runtime as { configurable?: { __pregel_send?: unknown } }).configurable
+        ?.__pregel_send;
+      return new ToolMessage({ content: 'ok', tool_call_id: 'r1' });
+    }) as never,
+  )) as ToolMessage;
+  expect([got.content, inside]).toEqual(['ok', undefined]);
 });

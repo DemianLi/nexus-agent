@@ -24,6 +24,7 @@ import { FULL_ACCESS_PATCH, serveClient } from './fixtures.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
+import { settledSessionEvents } from './session-files.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();
@@ -72,6 +73,8 @@ const delegated = (batch: Call[], before: Call[] = []): ScriptedTurn[] => [
 ];
 
 let served: ScriptedServe | undefined;
+/** 上一次 {@link run} 的會話日誌根目錄。 */
+let logs = '';
 /** 上一次 {@link run} 收尾時的對話。 */
 let last: ConversationState = emptyConversation();
 afterEach(async () => {
@@ -88,12 +91,15 @@ async function run(
   extraRows = '',
 ): Promise<string[]> {
   const callLog = join(temps.tempDir('nexus-resume-calls-'), 'calls.log');
+  logs = temps.tempDir('nexus-resume-logs-');
   served = await startScriptedServe(turns, {
     extraRows: mcpRow(callLog) + extraRows,
     ...(workspace === undefined ? {} : { workspaceRootOf: () => workspace }),
     argv: [
       '--agent-loop',
       loop,
+      '--session-log',
+      logs,
       ...(workspace === undefined ? [] : ['--workspace', workspace, '--patch', FULL_ACCESS_PATCH]),
     ],
   });
@@ -171,10 +177,13 @@ describe.each(['langgraph', 'native'])('子代理同一批接回（%s）', (loop
       'approve',
     ]);
     expect(calls).toEqual(['record_order', 'record_order']);
-    const results = last.entries.filter((entry) => entry.kind === 'tool');
-    for (const callId of ['r1', 'r2', 'r3']) {
-      expect(results.filter((entry) => entry.callId === callId)).toHaveLength(1);
-    }
+    const settled = (events: readonly { type: string; data: unknown }[]) =>
+      events
+        .filter((event) => event.type === 'tool/result')
+        .map((event) => (event.data as { callId: string }).callId)
+        .sort();
+    const events = await settledSessionEvents(logs, (all) => settled(all).includes('task'));
+    expect(settled(events)).toEqual(['r1', 'r2', 'r3', 'task']);
   }, 60_000);
 
   it('虛擬檔案系統：write_file 加要問的，寫的檔還在', async () => {
