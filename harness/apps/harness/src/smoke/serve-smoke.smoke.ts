@@ -1,11 +1,17 @@
 /**
- * 每晚真模型冒煙回歸：真 `runServe --live`、真 NVIDIA 端點。
+ * 每晚真模型冒煙回歸：真 `serve --live`、真 NVIDIA 端點。
  *
  * 涵蓋寫檔、多輪、工具呼叫、串流中途取消，加上 serve 的串流。
  * 驗證**從外面重讀檔案**，不看 agent 自己怎麼說；哨兵檔逐位元組比對。
  *
  * 不進一般測試：檔名是 `.smoke.ts`，一般的 `vitest.config.ts` 只收 `.test.ts`；用 `pnpm --filter @nexus/harness smoke` 跑，
  * 設定在 `vitest.smoke.config.ts`。**缺金鑰直接拋，不跳過**——跳過的真模型測試在金鑰沒設好時會以全綠過關。
+ *
+ * ## 行程模型
+ *
+ * 經 {@link startServeUnderTest} 起：沒設環境變數是 `single`；`NEXUS_E2E_PROCESS_MODEL=per-thread`、`NEXUS_E2E_COMPOSITION=1`
+ * 加 `NEXUS_SUPERVISOR_BIN` 是出貨的 per-thread 加組合模式。per-thread 這一輪要在收掉之前於 `/proc` 看到
+ * {@link expectedProcesses} 那幾支行程，看不到就判失敗。
  *
  * ## 請求上限
  *
@@ -19,10 +25,10 @@
  * @module
  */
 
-import { appendFile, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises';
+import { appendFile, mkdtemp, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import type { SessionEvent } from '@nexus/core';
 import type { Event } from '@nexus/wire';
@@ -31,8 +37,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { serveClient } from '../fixtures.js';
 import { projectKey, sessionPathsIn } from '../jsonl-session-store.js';
 import { DEFAULT_LIVE_BASE_URL } from '../live-model.js';
-import { runServe } from '../serve-run.js';
-import type { RunningServe } from '../serve-run.js';
+import {
+  COMPOSITION_UNDER_TEST,
+  PROCESS_MODEL_UNDER_TEST,
+  startServeUnderTest,
+} from '../serve-under-test.fixture.js';
+import type { ServeUnderTest } from '../serve-under-test.fixture.js';
 import { liveModelConfigSchema } from '../live-model-config.js';
 import { startCountingProxy } from './counting-proxy.js';
 import type { CountingProxy } from './counting-proxy.js';
@@ -58,7 +68,7 @@ const records: CaseRecord[] = [];
 const nonce = (): string => randomBytes(6).toString('hex');
 
 let proxy: CountingProxy;
-let server: RunningServe | undefined;
+let server: ServeUnderTest | undefined;
 let workspace: string;
 let logRoot: string;
 let stopped = false;
@@ -82,7 +92,7 @@ beforeAll(async () => {
     ['- id: live-model', '  config:', `    baseUrl: '${proxy.baseUrl}'`, ''].join('\n'),
     'utf8',
   );
-  server = (await runServe({
+  server = await startServeUnderTest({
     argv: [
       '--port',
       '0',
@@ -96,7 +106,7 @@ beforeAll(async () => {
     ],
     log: () => undefined,
     env: process.env,
-  })) as RunningServe;
+  });
 });
 
 afterAll(async () => {
@@ -165,6 +175,33 @@ function record(entry: Omit<CaseRecord, 'passed' | 'extra'>): CaseRecord {
   const created: CaseRecord = { ...entry, passed: false, extra: [] };
   records.push(created);
   return created;
+}
+
+/** 這一輪該在跑的原生行程；`single` 一支都不要求。 */
+const expectedProcesses: readonly string[] =
+  PROCESS_MODEL_UNDER_TEST === 'single'
+    ? []
+    : ['nexus-supervisor', ...(COMPOSITION_UNDER_TEST ? ['nexus-host', 'nexus-composition'] : [])];
+
+/** 本行程的子孫裡，{@link expectedProcesses} 中正在跑的那幾支（看 `argv[0]` 的檔名）。 */
+async function runningProcesses(): Promise<string[]> {
+  if (expectedProcesses.length === 0) return [];
+  const parents = new Map<number, number>();
+  const names = new Map<number, string>();
+  for (const entry of await readdir('/proc')) {
+    if (!/^\d+$/u.test(entry)) continue;
+    const stat = await readIfExists(`/proc/${entry}/stat`);
+    const cmdline = await readIfExists(`/proc/${entry}/cmdline`);
+    if (stat === undefined || cmdline === undefined) continue;
+    parents.set(Number(entry), Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]));
+    names.set(Number(entry), basename(cmdline.split('\0')[0]!));
+  }
+  const descends = (pid: number): boolean => {
+    const parent = parents.get(pid);
+    return parent !== undefined && (parent === process.pid || descends(parent));
+  };
+  const seen = new Set([...names].filter(([pid]) => descends(pid)).map(([, name]) => name));
+  return expectedProcesses.filter((name) => seen.has(name));
 }
 
 describe('真模型冒煙（serve --live）', () => {
@@ -258,7 +295,8 @@ describe('真模型冒煙（serve --live）', () => {
     expect(proxy.forwardedPosts()).toBe(afterSettle);
   });
 
-  it('請求數：整組沒超過上限；過程違反量測（只報數）', async () => {
+  it('請求數：整組沒超過上限；行程模型對得上；過程違反量測（只報數）', async () => {
+    const processes = await runningProcesses();
     await server!.close();
     stopped = true;
 
@@ -309,6 +347,9 @@ describe('真模型冒煙（serve --live）', () => {
     const summary = [
       '## 真模型冒煙回歸',
       '',
+      `- 行程模型：${PROCESS_MODEL_UNDER_TEST}${COMPOSITION_UNDER_TEST ? ' 加組合模式' : ''}${
+        processes.length === 0 ? '' : `（在跑：${processes.join('、')}）`
+      }`,
       `- 轉出的請求：${String(proxy.forwardedPosts())} / ${String(REQUEST_CAP)}${proxy.overflowed() ? '（**有請求被上限擋下**）' : ''}`,
       `- 對帳：日誌上的 model/start＋標題請求＋重試 ${String(logged)} 筆`,
       `- 外部檢查判成功 ${String(passedCount)} 件，其中過程違反 ${String(violatedCount)} 件`,
@@ -322,6 +363,7 @@ describe('真模型冒煙（serve --live）', () => {
     const target = process.env['GITHUB_STEP_SUMMARY'];
     if (target !== undefined && target !== '') await appendFile(target, `${summary}\n`);
 
+    expect(processes).toEqual(expectedProcesses);
     expect(proxy.forwardedPosts()).toBe(logged);
     expect(proxy.overflowed()).toBe(false);
     expect(proxy.forwardedPosts()).toBeLessThanOrEqual(REQUEST_CAP);
