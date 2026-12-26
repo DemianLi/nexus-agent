@@ -63,6 +63,17 @@ script 判不了、要自己守的：
 
 程式碼裡的 dsh 引用數、註解裡的變更敘事用語，與 `harness/` 下 import `@nexus/cordis*` 的 TS／JS 檔數（檔名結尾 `.test.<副檔名>`、`.fixture.<副檔名>` 的不算，`*.test.helper.ts` 照算；不含 vendor）只降不升，由 [`.github/scripts/check_ratchets.py`](../.github/scripts/check_ratchets.py) 擋，基準在 [`.github/ratchets/`](../.github/ratchets/)；清掉引用的 PR 要在同一張把基準調低（`python3 .github/scripts/check_ratchets.py --write`），基準不能調高。
 
+## 文件放哪裡
+
+新增文件前看 [`layout.json`](layout.json)：`places` 列每個位置的路徑樣式、種類與放什麼，`known` 是現在還沒符合的檔，只能少不能多。文件要能從根目錄的 `README.md` 沿著相對連結走到。
+
+本機檢查（只看已經 `git add` 的檔）：
+
+```sh
+python3 .github/scripts/check_docs_layout.py --base "$(git merge-base origin/develop HEAD)"
+python3 .github/scripts/check_md_links.py
+```
+
 ## 查 e2e 偶發紅
 
 PR 上的 CI 只在動到 web、wire 或 serve 的登入與路由時把整組 e2e 跑一次（[`plan_ci.py`](../.github/scripts/plan_ci.py) 的 `E2E_TRIGGER_RE`），per-thread 與 native 只在完整一輪（[`post-merge.yml`](../.github/workflows/post-merge.yml)，排隊合併在合併前跑）跑。要在 CI 上重複跑某一支，用手動觸發的 [`e2e-manual.yml`](../.github/workflows/e2e-manual.yml)，不改 `ci.yml`：
