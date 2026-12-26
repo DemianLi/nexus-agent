@@ -2,7 +2,7 @@
 
 mod common;
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -115,7 +115,7 @@ fn assert_gives_up(modern: bool, resume: Resume) -> Vec<Option<String>> {
     let bridge = open(&tls);
     let started = Instant::now();
     assert_eq!(call(&bridge), Err(CUT_CALL.into()), "{resume:?}");
-    // 第一次續傳不等，之後每次至少隔 1 秒。
+    // 第一次之後每次至少隔 1 秒（第一次不等由 `續傳的間隔_中途斷線` 守）。
     let waited = started.elapsed();
     assert!(
         waited >= Duration::from_secs(MAX_RESUMES as u64 - 1),
@@ -157,7 +157,9 @@ fn 上限之內接得回來的續傳照收() {
         let bridge = open(&tls);
         let result = call(&bridge).expect("接得回來");
         assert!(result.contains("done"), "{result}");
-        assert_eq!(gets.lock().expect("鎖").len(), 3);
+        // 中間收到的事件沒帶 id，不能把原本的 id 蓋掉。
+        let gets = gets.lock().expect("鎖").clone();
+        assert_eq!(gets, vec![Some("a:7".to_string()); 3]);
     }
 }
 
@@ -171,9 +173,14 @@ fn 沒有對應請求的串流一直斷_重開有上限() {
     let inner = handler(fake, Arc::default());
     let gets = Arc::new(AtomicUsize::new(0));
     let seen = Arc::clone(&gets);
+    let with_id = Arc::new(AtomicUsize::new(0));
+    let sent_id = Arc::clone(&with_id);
     let tls = TlsServer::start(Arc::new(move |request: &Request| {
         if request.method == "GET" {
             seen.fetch_add(1, Ordering::SeqCst);
+            if request.header("last-event-id").is_some() {
+                sent_id.fetch_add(1, Ordering::SeqCst);
+            }
             return events(String::new(), true);
         }
         inner(request)
@@ -187,4 +194,94 @@ fn 沒有對應請求的串流一直斷_重開有上限() {
     }
     thread::sleep(Duration::from_millis(1500));
     assert_eq!(gets.load(Ordering::SeqCst), most);
+    // server 沒給過 event id，重開就不帶 `Last-Event-ID`，空的也不帶。
+    assert_eq!(with_id.load(Ordering::SeqCst), 0);
+}
+
+/// `tools/call` 與續傳的每一段都給 `retry: <retry_ms>`，第 3 次續傳回最後的回應。回相鄰兩次請求之間隔幾秒。
+fn resume_gaps(cut: bool, retry_ms: u64) -> Vec<f64> {
+    let inner = handler(FakeMcp::with_tools(false, &["x"]), Arc::default());
+    let at: Arc<Mutex<Vec<Instant>>> = Arc::default();
+    let seen = Arc::clone(&at);
+    let call_id: Mutex<Value> = Mutex::new(Value::Null);
+    let tls = TlsServer::start(Arc::new(move |request: &Request| {
+        let message = serde_json::from_slice::<Value>(&request.body).unwrap_or_default();
+        let resume = request.header("last-event-id").is_some();
+        if !resume && message["method"] != "tools/call" {
+            return inner(request);
+        }
+        let mut at = seen.lock().expect("鎖");
+        at.push(Instant::now());
+        if !resume {
+            *call_id.lock().expect("鎖") = message["id"].clone();
+        } else if at.len() == 4 {
+            let result = json!({ "content": [{ "type": "text", "text": "done" }] });
+            let id = call_id.lock().expect("鎖").clone();
+            let message = json!({ "jsonrpc": "2.0", "id": id, "result": result });
+            return events(format!("data: {message}\n\n"), false);
+        }
+        events(format!("id: a\nretry: {retry_ms}\ndata: \n\n"), cut)
+    }));
+    let bridge = open(&tls);
+    call(&bridge).expect("接得回來");
+    let at = at.lock().expect("鎖").clone();
+    at.windows(2).map(|w| (w[1] - w[0]).as_secs_f64()).collect()
+}
+
+/// 中途斷線不看 `retry:`（這裡給 3 秒）：第一次立刻接，之後隔 1 秒。
+#[test]
+fn 續傳的間隔_中途斷線() {
+    let gaps = resume_gaps(true, 3000);
+    assert!(gaps[0] < 0.9, "{gaps:?}");
+    assert!(
+        gaps[1..].iter().all(|gap| (0.9..2.5).contains(gap)),
+        "{gaps:?}"
+    );
+}
+
+/// 正常收尾先等 `retry:`（這裡給 1.5 秒），第二次起再多等 1 秒。
+#[test]
+fn 續傳的間隔_正常收尾() {
+    let gaps = resume_gaps(false, 1500);
+    assert!((1.4..2.3).contains(&gaps[0]), "{gaps:?}");
+    assert!(gaps[1..].iter().all(|gap| *gap >= 2.4), "{gaps:?}");
+}
+
+/// 沒有請求 id 的 `POST`（client 回 server 的 ping）收到 SSE 回應，斷線後的續傳照同一個上限。
+#[test]
+fn 沒有請求編號的_post_回應串流_續傳有上限() {
+    let fake = FakeMcp {
+        sessions: Some(Arc::new(Sessions::default())),
+        ..FakeMcp::with_tools(false, &["x"])
+    };
+    let inner = handler(fake, Arc::default());
+    let gets = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::clone(&gets);
+    let pinged = AtomicBool::new(false);
+    let tls = TlsServer::start(Arc::new(move |request: &Request| {
+        if request.method == "GET" {
+            if request.header("last-event-id").is_some() {
+                seen.fetch_add(1, Ordering::SeqCst);
+                return events(String::new(), true);
+            }
+            if pinged.swap(true, Ordering::SeqCst) {
+                return Response::empty(405);
+            }
+            let ping = json!({ "jsonrpc": "2.0", "id": 99, "method": "ping" });
+            return events(format!("data: {ping}\n\n"), false);
+        }
+        let message = serde_json::from_slice::<Value>(&request.body).unwrap_or_default();
+        if message["id"] == 99 && message["method"].is_null() {
+            return events("id: p\ndata: \n\n".into(), true);
+        }
+        inner(request)
+    }));
+    let _bridge = open(&tls);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while gets.load(Ordering::SeqCst) < MAX_RESUMES {
+        assert!(Instant::now() < deadline, "{}", gets.load(Ordering::SeqCst));
+        thread::sleep(Duration::from_millis(50));
+    }
+    thread::sleep(Duration::from_millis(1500));
+    assert_eq!(gets.load(Ordering::SeqCst), MAX_RESUMES);
 }

@@ -706,3 +706,19 @@ pub fn instructions_of(raw: Option<&str>, server: &Server) -> Result<String, Str
     }
     Ok(attributed)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_counted_id, MAX_RESUMES};
+
+    #[test]
+    fn 帶次數的_event_id_拆回次數與原_id() {
+        let id = |s: &str| Some(s.to_string());
+        assert_eq!(parse_counted_id(None), (0, None));
+        assert_eq!(parse_counted_id(Some("沒有冒號")), (0, None));
+        assert_eq!(parse_counted_id(Some("3:a:7")), (3, id("a:7")));
+        assert_eq!(parse_counted_id(Some("2:")), (2, None));
+        // 次數讀不出來當作用完，不重開。
+        assert_eq!(parse_counted_id(Some("x:a")), (MAX_RESUMES, id("a")));
+    }
+}
