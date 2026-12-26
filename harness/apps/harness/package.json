@@ -46,7 +46,7 @@
     "plugin": "tsx --tsconfig ../../../tsconfig.runtime.json src/plugin-cli.ts",
     "serve": "tsx --tsconfig ../../../tsconfig.runtime.json src/serve.ts",
     "serve:live": "tsx --tsconfig ../../../tsconfig.runtime.json src/serve.ts --live",
-    "smoke": "vitest run --config vitest.smoke.config.ts",
+    "smoke": "bash smoke-per-thread.sh",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
