@@ -21,8 +21,39 @@
 
 打包與安裝驗證在每個合進 `develop` 的 commit、改到 TypeScript 相關檔或打包讀的檔的 `develop → main` PR，以及改到打包讀的檔的功能 PR 上都會跑（`ci.yml` 的 `packed-install`），所以 Release 當天不會是第一次試。
 
-版號規則在 1.0 之前從簡：**完成一個 Phase 跳 minor，其餘一律 patch**。1.0 之前 semver 本來就不承諾
-相容性，此刻套用完整規則只是徒增判斷成本。
+### 版號規則
+
+版號 `vX.Y.Z` 告訴營運者升級要不要動手改東西。
+
+| 級別 | 1.0 之前 | 1.0 之後 | 營運者要做的 |
+| --- | --- | --- | --- |
+| patch（Z） | 修正、加速、純新增的功能 | 只有修正與加速 | 換上新版 |
+| minor（Y） | 有升級指南、會話日誌格式升版，或完成一個 Phase | 有純新增的功能 | 1.0 之前先照升級指南改；1.0 之後換上新版 |
+| major（X） | 只用在 1.0.0 | 有升級指南，或會話日誌格式升版 | 照升級指南改 |
+
+- 同時符合多級取最高的，後面的碼歸零。
+- 「有升級指南」指 `docs/upgrade-guide/v<上一個 tag>/` 底下有 `guide.md`；「純新增」照下面〈升級指南〉的範圍判。
+- 1.0 之後要拿掉的東西，至少提前一個 minor 標示停用。
+- 已發出的版本不改內容，有錯就發下一版。只維護最新一版，不補舊版。
+- 1.0.0 由 operator 決定，下面要全部成立：
+  - 有正式環境在用；
+  - 零 LangChain（[#2362](https://github.com/DemianLi/nexus-agent/issues/2362)）；
+  - 零 Cordis（[#3030](https://github.com/DemianLi/nexus-agent/issues/3030)）；
+  - 正式規格上的記憶體與速度量過（[#2342](https://github.com/DemianLi/nexus-agent/issues/2342)）；
+  - 升級與回滾演練通過。
+
+什麼時候該發：
+
+| 情況 | 時機 |
+| --- | --- |
+| 已發出的版本會遺失資料、繞過權限或起不來，修正已合 | 立刻 |
+| 下一版是 patch | 距上一版滿 14 天 |
+| 下一版是 minor 或 major | 距上一版滿 28 天，或剛完成一個 Phase |
+| 上一版之後只有文件、測試、重構、CI | 不發 |
+
+- 還有開著的 `release-blocker` 卡就先解掉。
+- 這些只是建議，發版要 operator 說。
+- 急修：照常進 `develop`，再 `develop → main` 立刻發版，版號照上面的表判（1.0 之前，`develop` 已有升級指南就是 minor）。只發修正、不帶其他變更，現在做不到（[#4531](https://github.com/DemianLi/nexus-agent/issues/4531)）。
 
 不維護手寫的 CHANGELOG。release notes 由 `--generate-notes` 依 PR 標題自動生成，而 PR 標題規範已經
 強制每個變更都有一句可讀的中文描述 —— 那就是 changelog 的原料。
