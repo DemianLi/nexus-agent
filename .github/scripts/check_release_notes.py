@@ -5,20 +5,31 @@
 - `check_release_notes.py v<版號>`：發版用。那一版的檔要在、格式要對，上一個 tag 取版本順序上比它小的最大 `v*` tag，
   一個都沒有就失敗。
 - `check_release_notes.py`：檢查目錄裡現有的每一份。checkout 沒帶 tags 時（CI 的淺 clone），上一個 tag 改取
-  檔裡「完整清單」連結寫的那一個，只驗它比這一版小；發版那一步有 tags，以 tags 為準。
+  檔裡 `Why` 段的比較連結寫的那一個，只驗它比這一版小；發版那一步有 tags，以 tags 為準。
 
 規則：
 
 - 目錄裡只放 `v<semver>.md`；整份 40 行以內；
-- `##` 標題只有 `SECTIONS` 那四個、照順序、各至多一次、段落不留空，「完整清單」一定要有；第一個標題之前沒有內容；
-- 行只收這幾種，其餘一律擋：四個 `## ` 標題、空行、頂格的文字行、頂格「- 」開頭的清單項（一層）。文字行與清單項的
+- `##` 標題只有 `SECTIONS` 那五個、照順序、各至多一次、段落不留空，`REQUIRED` 那三個一定要有；第一個標題之前沒有內容；
+- 行只收這幾種，其餘一律擋：五個 `## ` 標題、空行、頂格的文字行、頂格「- 」開頭的清單項（一層）。文字行與清單項的
   內容以文字、數字、`（「『《`、反引號或 `[` 開頭，不是有序清單；
 - 行內只准三種東西接成整行：一對單反引號的 code；`[有字](https://…)`（文字不含反引號與方括號，網址不含空白、反引號、
   `<>`、圓括號與反斜線，沒有標題）；一般文字（不含反引號、`<>`、方括號、反斜線、`://`、`www.`、圖片的 `![`）；
-- 「這版改了什麼」每個非空行是一條清單項，最多 10 條；
-- 「完整清單」整段就是 `compare/v<上一個 tag>...v<版號>` 那一行網址，直接寫；
-- 上一個 tag 有升級指南目錄就要有「升級前必讀」，有寫這一段就要在段內連到那個目錄與〈升級與回滾〉；
+- `What changed` 每個非空行是一條清單項，最多 10 條；
+- `Why` 要有一個行內連結，網址整條是 `compare/v<上一個 tag>...v<版號>`；有 `Blast Radius` 段時，`Why` 去掉行內 code
+  與連結網址後要出現 `Blast Radius`；
+- 上一個 tag 有升級指南目錄就要有 `Blast Radius`，有寫這一段就要在段內連到那個目錄與〈升級與回滾〉；
 - 指到本 repo 檔案的連結（`blob`、`tree`、`raw`、`blame` 等）固定在這一版的 tag。
+
+用字規則，套用在 `##` 標題以外的每一行。先拿掉行內 code、連結網址、「」連同裡面的字、句尾的編號再判：
+
+- 一行最多 `MAX_SENTENCES` 句，一句最多 `MAX_SENTENCE_CHARS` 個字元，句子以「。」分；
+- 文字行不接在另一個非空、不是標題的行後面（一條不折成兩行）；
+- 不用分號；冒號（全形、半形）只能在行尾；
+- 不用 `BANNED` 裡的內部詞，`COMMON` 裡的常見中文剛好含到的不算；
+- 英文詞要在 `ENGLISH` 裡，版號（`v0.6.5`）不用登記。
+
+通過只代表格式與用字，不代表內容正確或好讀。
 
 只用標準函式庫。
 """
@@ -34,12 +45,43 @@ ROOT = Path(__file__).resolve().parents[2]
 NOTES_ROOT = 'docs/release-notes'
 GUIDE_ROOT = 'docs/upgrade-guide'
 REPO_URL = 'https://github.com/DemianLi/nexus-agent'
-UPGRADE, CHANGES, KNOWN, FULL = '升級前必讀', '這版改了什麼', '已知問題', '完整清單'
-SECTIONS = [UPGRADE, CHANGES, KNOWN, FULL]
+SECTIONS = ['Why', 'What changed', 'Scope', 'Blast Radius', 'Verification']
+WHY, CHANGES, SCOPE, BLAST, VERIFICATION = SECTIONS
+REQUIRED = [WHY, CHANGES, VERIFICATION]
 MAX_LINES = 40
 MAX_CHANGES = 10
 SEMVER = r'(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?'
 VERSION = re.compile(rf'v{SEMVER}')
+
+MAX_SENTENCES = 3
+MAX_SENTENCE_CHARS = 50
+# 內部詞與該改寫成什麼。
+BANNED = {
+    '起動': '啟動',
+    '出廠': '預設',
+    '出貨': '預設',
+    '收掉': '關閉',
+    '黏著': '固定連到同一台',
+    '續傳': '重新連上後接著收',
+    '接回': '重新連上',
+    '現起': '當場啟動',
+    '起得': '啟動得',
+    '名額': '能同時開幾條',
+    '落地': '寫進檔案',
+    '對話行程': '每條對話自己的行程',
+    '監督行程': '主程式',
+    '組合行程': '服務程式',
+    '組合模式': '啟動方式',
+}
+# 說明裡准用的英文詞。要用新的，在版號 PR 裡加進來。
+ENGLISH = frozenset({'Blast', 'Docker', 'GiB', 'Linux', 'MCP', 'Radius', 'cgroup', 'server', 'systemd', 'v1'})
+# 剛好含到內部詞的常見中文。
+COMMON = re.compile('直接回|繼續傳|持續傳|一起動|一起得')
+QUOTED = re.compile(r'「[^「」]*」')
+ISSUES = re.compile(r'\s*[（(]\s*#\d+(?:\s*[,，、]\s*#\d+)*\s*[)）](?=\s*(?:。|$))')
+WORD = re.compile(r'[A-Za-z][A-Za-z0-9]*(?:[._/+-][A-Za-z0-9]+)*')
+# 直接寫的網址。格式規則本來就擋，用字規則也不判；只吃 ASCII，後面接的中文照判。
+BARE_URL = re.compile(r'https?://[!-~]+')
 
 HEADINGS = [f'## {name}' for name in SECTIONS]
 # 文字行與清單項內容的開頭。`>`、`#`、`-`、`*`、`|`、`~`、`<` 與空白不在內，引言、標題、巢狀清單、表格、縮排程式碼都起不了頭。
@@ -76,10 +118,13 @@ def compare_url(prev: str, version: str) -> str:
 
 
 def linked_previous(text: str, version: str) -> str | None:
-    """沒有 tags 可查時，取「完整清單」連結寫的上一版。"""
-    match = re.search(rf'{re.escape(REPO_URL)}/compare/(v{SEMVER})\.\.\.{re.escape(version)}(?![0-9A-Za-z.-])', text)
-    if match and version_key(match.group(1)) < version_key(version):
-        return match.group(1)
+    """沒有 tags 可查時，取 `Why` 段比較連結寫的上一版。"""
+    sections, _ = split_sections(text.splitlines(), version)
+    for line in dict(sections).get(WHY, []):
+        for url in links(line):
+            match = re.fullmatch(rf'{re.escape(REPO_URL)}/compare/(v{SEMVER})\.\.\.{re.escape(version)}', url)
+            if match and version_key(match.group(1)) < version_key(version):
+                return match.group(1)
     return None
 
 
@@ -102,6 +147,65 @@ def inline_violations(line: str, version: str) -> list[str]:
     return violations
 
 
+def shown(line: str) -> str:
+    """清單與標題記號、行內 code、連結網址拿掉之後的字。"""
+
+    def visible(match: re.Match[str]) -> str:
+        if match.group('url'):
+            return match.group()[1 : match.group().index('](')]
+        return '' if len(match.group()) > 1 else match.group()
+
+    content = line.rstrip().removeprefix('## ').removeprefix('- ')
+    return BARE_URL.sub('', TOKEN.sub(visible, content))
+
+
+def prose(line: str) -> str:
+    """用字規則看的內容：`shown` 再拿掉「」與句尾編號。"""
+    return ISSUES.sub('', QUOTED.sub('', shown(line))).strip()
+
+
+def prose_violations(line: str) -> list[str]:
+    text = prose(line)
+    sentences = [s.strip() for s in text.split('。') if s.strip()]
+    violations: list[str] = []
+    if len(sentences) > MAX_SENTENCES:
+        violations.append(f'違反「一條最多三句」：這行有 {len(sentences)} 句，拆成多條或刪掉次要的')
+    for sentence in sentences:
+        if len(sentence) > MAX_SENTENCE_CHARS:
+            violations.append(
+                f'違反「一句最多 {MAX_SENTENCE_CHARS} 字」：{len(sentence)} 字的 {sentence!r}，拆成幾句短的'
+            )
+    if '；' in text or ';' in text:
+        violations.append('違反「一句一件事」：有分號，改成「。」分開的兩句')
+    if '：' in text[:-1] or ':' in text[:-1]:
+        violations.append('違反「一句一件事」：「：」只能在行尾，改成兩句')
+    # 換成別的字而不是刪掉，前後的字才不會湊成內部詞。
+    uncommon = COMMON.sub('\0', text)
+    for word, better in BANNED.items():
+        if word in uncommon:
+            violations.append(f'違反「不用內部詞」：{word!r} 改寫成「{better}」')
+    for word in dict.fromkeys(WORD.findall(text)):
+        if word not in ENGLISH and not VERSION.fullmatch(word):
+            violations.append(
+                f'違反「英文詞要登記」：{word!r} 改用中文，非用不可就加進 check_release_notes.py 的 ENGLISH'
+            )
+    return violations
+
+
+def wording_violations(lines: list[str]) -> list[str]:
+    violations: list[str] = []
+    previous = ''
+    for number, line in enumerate(lines, 1):
+        text = line.rstrip()
+        above, previous = previous, text
+        if text in HEADINGS:
+            continue
+        if text and not text.startswith('- ') and above and above not in HEADINGS:
+            violations.append(f'第 {number} 行：違反「一條最多三句」：這行接在上一行後面，併成一行或中間空一行')
+        violations.extend(f'第 {number} 行：{v}' for v in prose_violations(line))
+    return violations
+
+
 def split_sections(lines: list[str], version: str) -> tuple[list[tuple[str, list[str]]], list[str]]:
     # 回傳 (各段的名稱與非空行, 違規)。
     sections: list[tuple[str, list[str]]] = []
@@ -116,23 +220,21 @@ def split_sections(lines: list[str], version: str) -> tuple[list[tuple[str, list
         if not sections:
             violations.append(f'第 {number} 行：第一個「##」標題之前不放內容')
             continue
-        name, body = sections[-1]
-        body.append(text)
+        sections[-1][1].append(text)
         content = text.removeprefix('- ')
         if not TEXT_START.match(content):
             violations.append(
                 f'第 {number} 行：標題只能是「{"」「".join(HEADINGS)}」，其餘只收空行、頂格的文字行與「- 」清單項，'
                 f'開頭要是文字、數字、（「『《、反引號或 [，不是有序清單；這行是 {text!r}'
             )
-        # 「完整清單」整段另外比對成固定的那一行網址。
-        if name != FULL:
-            violations.extend(f'第 {number} 行：{v}' for v in inline_violations(content, version))
+        violations.extend(f'第 {number} 行：{v}' for v in inline_violations(content, version))
     return sections, violations
 
 
 def note_violations(text: str, version: str, prev: str, has_guide: bool) -> list[str]:
     lines = text.splitlines()
     sections, violations = split_sections(lines, version)
+    violations.extend(wording_violations(lines))
     if len(lines) > MAX_LINES:
         violations.append(f'整份要在 {MAX_LINES} 行以內，實際 {len(lines)} 行')
 
@@ -150,25 +252,26 @@ def note_violations(text: str, version: str, prev: str, has_guide: bool) -> list
     if len(changes) > MAX_CHANGES:
         violations.append(f'「{CHANGES}」最多 {MAX_CHANGES} 條，實際 {len(changes)} 條')
 
-    url = compare_url(prev, version)
-    if FULL not in bodies:
-        violations.append(f'缺「## {FULL}」')
-    else:
-        if bodies[FULL] != [url]:
-            violations.append(f'「{FULL}」整段就是這一行網址：{url}')
+    violations.extend(f'缺「## {name}」' for name in REQUIRED if name not in bodies)
+    if WHY in bodies:
+        url = compare_url(prev, version)
+        if url not in {target for line in bodies[WHY] for target in links(line)}:
+            violations.append(f'「{WHY}」要有連到完整清單的行內連結，網址整條是 {url}')
+        if BLAST in bodies and not any(BLAST in shown(line) for line in bodies[WHY]):
+            violations.append(f'有「## {BLAST}」，「{WHY}」要提到 {BLAST}，提醒先看那一段')
 
-    if UPGRADE in bodies:
-        targets = {url for line in bodies[UPGRADE] for url in links(line)}
+    if BLAST in bodies:
+        targets = {url for line in bodies[BLAST] for url in links(line)}
         guide = f'{REPO_URL}/tree/{version}/{GUIDE_ROOT}/{prev}'
         rollback = f'{REPO_URL}/blob/{version}/docs/operations.md#升級與回滾'
         if not has_guide:
-            violations.append(f'寫了「{UPGRADE}」，但沒有 {GUIDE_ROOT}/{prev}/：不相容變更要先寫升級指南')
+            violations.append(f'寫了「{BLAST}」，但沒有 {GUIDE_ROOT}/{prev}/：不相容變更要先寫升級指南')
         if not targets & {guide, f'{guide}/'}:
-            violations.append(f'「{UPGRADE}」要連到升級指南：{guide}/')
+            violations.append(f'「{BLAST}」要連到升級指南：{guide}/')
         if rollback not in targets:
-            violations.append(f'「{UPGRADE}」要連到〈升級與回滾〉：{rollback}')
-    if UPGRADE not in bodies and has_guide:
-        violations.append(f'有 {GUIDE_ROOT}/{prev}/，要寫「## {UPGRADE}」')
+            violations.append(f'「{BLAST}」要連到〈升級與回滾〉：{rollback}')
+    if BLAST not in bodies and has_guide:
+        violations.append(f'有 {GUIDE_ROOT}/{prev}/，要寫「## {BLAST}」')
     return violations
 
 
@@ -182,7 +285,7 @@ def file_violations(root: Path, version: str, tags: set[str], require_tags: bool
         missing = f'找不到比 {version} 舊的 v* tag；checkout 要帶 tags'
     else:
         prev = linked_previous(text, version)
-        missing = f'「{FULL}」要有 {REPO_URL}/compare/v<上一個 tag>...{version}'
+        missing = f'「{WHY}」要有行內連結 [有字]({REPO_URL}/compare/v<上一個 tag>...{version})'
     if prev is None:
         return [f'{path}：{missing}']
     has_guide = (root / GUIDE_ROOT / prev).is_dir()
@@ -221,9 +324,9 @@ def main(argv: list[str]) -> int:
     for violation in violations:
         print(f'::error::{violation}')
     if violations:
-        print('發版說明的格式不對，規則見 docs/release.md〈發版說明〉。')
+        print('發版說明的格式或用字不對，規則見 docs/release.md〈發版說明〉。')
         return 1
-    print('發版說明格式通過。')
+    print('發版說明的格式與用字通過。這只代表格式與用字，不代表內容正確或好讀。')
     return 0
 
 
