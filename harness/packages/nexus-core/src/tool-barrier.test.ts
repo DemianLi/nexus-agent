@@ -101,3 +101,48 @@ describe('屏障：接回時交回做完的結果', () => {
     expect(await waiting.replayFirst()).toEqual({ content: '還在等', ran: false });
   });
 });
+
+it('沒有 checkpoint_ns 的兩顆呼叫：各自執行，不拿別顆的結果', async () => {
+  const barrier = createToolBarrierMiddleware();
+  const message = { id: 'm1', tool_calls: [{ id: 'r1' }, { id: 'r2' }] };
+  const enter = async (callId: string): Promise<unknown> =>
+    (
+      (await barrier.wrapToolCall!(
+        {
+          toolCall: { id: callId, name: 'write_file', args: {} },
+          tool: undefined,
+          state: { messages: [message] },
+          runtime: { configurable: {} },
+        } as never,
+        (async () => new ToolMessage({ content: callId, tool_call_id: callId })) as never,
+      )) as ToolMessage
+    ).content;
+  expect([await enter('r1'), await enter('r2')]).toEqual(['r1', 'r2']);
+});
+
+it('接回時照原順序再送一次寫入；跑完把原本的 `__pregel_send` 換回去', async () => {
+  const barrier = createToolBarrierMiddleware();
+  const message = { id: 'm1', tool_calls: [{ id: 'r1' }, { id: 'r2' }] };
+  const enter = async (body: (send: (writes: unknown) => void) => void): Promise<unknown[]> => {
+    const sent: unknown[] = [];
+    const send = (writes: unknown): void => void sent.push(writes);
+    const configurable = { checkpoint_ns: 'tools:A|tools:s1-r1', __pregel_send: send };
+    await barrier.wrapToolCall!(
+      {
+        toolCall: { id: 'r1', name: 'write_file', args: {} },
+        tool: undefined,
+        state: { messages: [message] },
+        runtime: { configurable },
+      } as never,
+      (async () => {
+        body(configurable.__pregel_send);
+        return new ToolMessage({ content: 'r1', tool_call_id: 'r1' });
+      }) as never,
+    );
+    expect(configurable.__pregel_send).toBe(send);
+    return sent;
+  };
+  const writes = [[['files', '甲']], [['files', '乙']]];
+  expect(await enter((send) => writes.forEach(send))).toEqual(writes);
+  expect(await enter(() => expect.unreachable())).toEqual(writes);
+});
