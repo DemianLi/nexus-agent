@@ -409,6 +409,32 @@ class BlastRadius(Base):
         self.assertReports(check(UPGRADED.replace(ROLLBACK_LINK, COMPARE), guide=True), '要連到〈升級與回滾〉')
 
 
+class BlastMention(Base):
+    REMOVE = 'docs/release-notes/v0.7.0.md：沒有「## Blast Radius」，「Why」裡提到 Blast Radius 的那句要拿掉'
+
+    def test_mention_without_the_section_is_rejected(self) -> None:
+        link = f'[Blast Radius]({COMPARE})'
+        for text in (
+            WHY_BLAST + CHANGES + VERIFICATION,
+            GOOD.replace(f'[比較]({COMPARE})', link),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(check(text), [self.REMOVE])
+
+    def test_mention_that_does_not_count_passes(self) -> None:
+        for mention in ('`Blast Radius`', '[說明](https://example.com/Blast%20Radius)'):
+            with self.subTest(mention=mention):
+                self.assertEqual(check(GOOD.replace('幾件事。', f'幾件事。見{mention}。')), [])
+        # 別段提到不管。
+        self.assertEqual(check(WHY + '## What changed\n\n- 見 Blast Radius\n\n' + VERIFICATION), [])
+
+    def test_missing_section_with_a_guide_only_asks_to_write_it(self) -> None:
+        violations = check(WHY_BLAST + CHANGES + VERIFICATION, guide=True)
+        self.assertEqual(
+            violations, ['docs/release-notes/v0.7.0.md：有 docs/upgrade-guide/v0.6.5/，要寫「## Blast Radius」']
+        )
+
+
 class PreviousTag(Base):
     def test_semver_order(self) -> None:
         tags = {'v0.6.9', 'v0.6.10', 'v0.6.10.1', 'v0.7.0-rc.2', 'v0.7.0-rc.10', 'v0.7.0', 'nightly'}
@@ -653,7 +679,7 @@ class Help(unittest.TestCase):
         self.assertIn('最多 74 條', module.help_text())
 
     def test_removed_section_takes_its_mention_with_it(self) -> None:
-        self.assertIn('沒有「## Blast Radius」時，Why 裡提到它的那句也拿掉', printed_help())
+        self.assertIn('沒有「## Blast Radius」時，Why 不能提到 Blast Radius', printed_help())
 
     def test_link_placeholders_match_the_tag_definition(self) -> None:
         text = printed_help()
@@ -669,10 +695,12 @@ class Help(unittest.TestCase):
     def test_marks_what_the_program_does_not_check(self) -> None:
         text = printed_help()
         self.assertIn('標「（人看）」的程式不擋', text)
-        for needle in ('句尾附 PR 號', '附卡號', '內文用中文', '提到它的那句也拿掉'):
+        for needle in ('句尾附 PR 號', '附卡號', '內文用中文'):
             with self.subTest(needle=needle):
                 line = next(line for line in text.splitlines() if needle in line)
                 self.assertIn('（人看）', line)
+        line = next(line for line in text.splitlines() if '不能提到 Blast Radius' in line)
+        self.assertNotIn('（人看）', line)
 
     def test_follows_the_tables(self) -> None:
         module = check_release_notes

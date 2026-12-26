@@ -25,7 +25,7 @@ SECTION_TABLE = (
         '（人看）這版為什麼值得升級。',
         '用行內連結帶完整清單。',
         f'有「## {BLAST}」時，這段要提到 {BLAST}（行內 code 與連結網址裡的不算），提醒先看那一段。',
-        f'（人看）沒有「## {BLAST}」時，{WHY} 裡提到它的那句也拿掉。',
+        f'沒有「## {BLAST}」時，{WHY} 不能提到 {BLAST}（行內 code 與連結網址裡的不算）。',
     )),
     (CHANGES, True, (
         f'每個非空行是一條「- 」清單項，不分行，最多 {MAX_CHANGES} 條。',
@@ -223,6 +223,10 @@ def split_sections(lines: list[str], version: str) -> tuple[list[tuple[str, list
     return sections, violations
 
 
+def mentions_blast(body: list[str]) -> bool:
+    return any(BLAST in shown(line) for line in body)
+
+
 def note_violations(text: str, version: str, prev: str, has_guide: bool) -> list[str]:
     lines = text.splitlines()
     sections, violations = split_sections(lines, version)
@@ -250,7 +254,9 @@ def note_violations(text: str, version: str, prev: str, has_guide: bool) -> list
         url = compare_url(prev, version)
         if url not in {target for line in bodies[WHY] for target in links(line)}:
             violations.append(f'「{WHY}」要有連到完整清單的行內連結，網址整條是 {url}')
-        if BLAST in bodies and not any(BLAST in shown(line) for line in bodies[WHY]):
+        if BLAST not in bodies and not has_guide and mentions_blast(bodies[WHY]):
+            violations.append(f'沒有「## {BLAST}」，「{WHY}」裡提到 {BLAST} 的那句要拿掉')
+        if BLAST in bodies and not mentions_blast(bodies[WHY]):
             violations.append(f'有「## {BLAST}」，「{WHY}」要提到 {BLAST}（行內 code 與連結網址裡的不算），提醒先看那一段')
 
     if BLAST in bodies:
