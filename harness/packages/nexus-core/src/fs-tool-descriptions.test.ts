@@ -89,7 +89,7 @@ describe('filesystemToolDescriptions', () => {
       searchDescriptions: true,
       literalToolResults: true,
     }).grep;
-    expect(grep).toContain('(literal under `/conversation_history/` and `/large_tool_results/`)');
+    expect(grep).toContain('(literal under `/conversation_history/`, `/large_tool_results/`)');
   });
 
   it('基座第一句改了就拋', async () => {
