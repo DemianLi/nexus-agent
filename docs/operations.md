@@ -2059,7 +2059,7 @@ nexus-serve --process-model single   # tar.gz 安裝樹是 node <安裝樹>/lib/
   只讀打開（開了 thread 沒講話、看歷史、附件）的行程閒置 5 分鐘就收，不吃這一格，名額滿時閒置的只讀行程也先收；開著的下行不算閒置，最後一條下行關掉時前台請監督行程先收，行程一回報閒置（約 1 秒內）就收，不等 5 分鐘。落盤那一列關掉或設定驗不過（對話只在記憶體裡）時，啟動器交給監督行程的是 `0`（不照時間收），記憶體裡有對話內容的行程也不回報閒置：不照時間收，名額滿時也不挑它（收掉的行程不留日誌，同 `single` 沒落盤時不逐出），名額滿又沒有別的可收時新對話開不起來；只讀打開、還沒有內容的照上面的時間收。只讀打開的閒置時間可以用同一列的 `readOnlyIdleEvictAfterMs` 改（見下一條的「覆寫」）。`maxThreads` 在 `per-thread` 下不管用，名額見下一條。
 - **名額：同時活著的對話行程數**（[#4286](https://github.com/DemianLi/nexus-agent/issues/4286)）：
   - 數的是對話行程，組合模式下一對（組合行程加葉子）算一個；含預熱池、起動中與正在收的，只讀打開的也佔一個。**只數行程，不看每個行程實際用了多少記憶體。**
-  - **出廠照記憶體上限算**：上限取 `/proc/self/cgroup` 指到的 cgroup v2 那一層與它每一層上層的 `memory.max`，加上 `/proc/meminfo` 的 `MemTotal`，取最小的（沒給 `-m` 的 Docker 容器就是主機的總量）。
+  - **出廠照記憶體上限算**：上限取 `/proc/self/cgroup` 指到的 cgroup v2 那一層與它每一層上層的 `memory.max`，加上 `/proc/meminfo` 的 `MemTotal`，取最小的（沒給 `-m` 的 Docker 容器就是主機的總量）。記憶體控制器在 cgroup v1 的主機讀不到 cgroup 的上限，會拿整台主機的記憶體算（[#4537](https://github.com/DemianLi/nexus-agent/issues/4537)）。
     公式是 ⌊（上限 MiB − 上限的一半 − 19 − 150）÷ 209⌋，最少 1（`harness/native/sandbox-spawner/src/supervisor/memory.rs` 的 `capacity_for`）：留一半給主機上的其他人（**假設**，不是量的，同 `single` 的 500），
     19 MiB 是監督行程、150 MiB 是前台（估的；量到最小的轉送前台 68–69 MB），209 MiB 是每個對話行程的峰值。
   - **常數的出處**：11 月量 Node 單一對話行程的數字，**還沒照出貨形狀重量**（組合模式一對兩個行程、連著宿主）；照出貨形狀重量、重定常數與對話行程的 heap／RSS 上限在 [#2342](https://github.com/DemianLi/nexus-agent/issues/2342)。
@@ -2709,7 +2709,7 @@ home 是 `NEXUS_AGENT_HOME`，沒設就是 `~/.nexus-agent`（systemd 的設法�
 | `supervisor-audit.jsonl` | 監督行程的稽核紀錄（行程結束、被拒的呼叫等，一件一行） | `per-thread` 才有；**只增不減**，serve 不輪替也不清，要清就停 serve 之後搬走或刪掉（起動時重建，那段紀錄就沒了）；已有的檔要是 serve 使用者的、`0600`，否則 serve 起不來 |
 | `serve.lock` | 「一個 home 一個 serve」的鎖檔 | 備份可以帶，還原時不必 |
 
-備份檔裡有秘密。要用跟 home 一樣的權限保管（擁有者是跑 serve 的那個使用者、`0600`），不要放進別人讀得到的地方。
+備份檔裡有秘密。要用跟 home 一樣的權限保管（擁有者是 root 或跑 serve 的那個使用者、`0600`），不要放進別人讀得到的地方。
 
 ### home 底下的狀態檔壞了怎麼辦
 
@@ -2754,7 +2754,7 @@ tar.gz 安裝樹、`serve.lock`、`--version`、變更紀錄都是 v0.5.19 之�
 
 1. **讀升級指南**：Release 說明開頭有連結。也可以直接看 repo 的 `docs/upgrade-guide/v<目前在跑的版本>/`；每一份的「遷移」都要做。
 2. **停 serve，確認沒有行程還在寫這個 home**：`sudo systemctl stop nexus-agent`（或對 serve 的 node 行程送 `SIGTERM`；別對 `pnpm` 送，它會把訊號吃掉）。
-   - **停之前先把停在等核准的對話答完**。停掉 serve 之後，那張卡變成「這一輪已經結束，這次呼叫沒有結果」，那次呼叫沒有送出去；對話之後照樣講得下去。
+   - **停之前先把停在等核准的對話答完**。停掉 serve 之後，那張卡變成「這一輪已經結束，這次呼叫沒有結果」，那次呼叫沒有送出去；對話之後照樣講得下去。前景子代理一批裡已經核准的那幾個已經做了，重起後畫面不會顯示。
    - 有 `serve.lock` 的版本：跑著的 serve 對 `<home>/serve.lock` 握著 `flock(2)` 的排他鎖（`harness/apps/harness/src/home-lock.ts`）。
      CLI、`plugin` 指令與 `nexus-account` 不拿這把鎖（照 dsh 共用 home），備份前另外確認它們沒在跑：
 
