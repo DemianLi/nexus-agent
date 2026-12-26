@@ -29,6 +29,7 @@ import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { ThreadPump } from './thread-pump.js';
 import type { TurnClock } from './turn-clock.js';
 import { createWireHandler } from './wire-handler.js';
 
@@ -196,6 +197,7 @@ async function open(options: {
     every: (): readonly SessionEvent[] =>
       sessions?.list().flatMap((entry) => [...entry.log.events]) ?? [],
     /** root 的收尾 frame 到畫面幾顆。 */
+    frames: (): readonly Event[] => frames,
     closings: () =>
       frames.filter(
         (frame) =>
@@ -258,6 +260,12 @@ describe('flush 不回時按停止', () => {
         expect(session.calls()).toEqual([]);
         if (point === 'model' || point === 'dispatch') {
           expect(session.model.prompts).toHaveLength(0);
+        }
+        if (point === 'model') {
+          // 停在叫模型前就收：沒送出去的請求不寫快照。少了這一處，送出前那一次照樣接得住停止，只差這兩顆。
+          const types = session.root().map((event) => event.type);
+          expect(types).not.toContain('request/system');
+          expect(types).not.toContain('request/header');
         }
         if (point === 'resume') {
           expect(session.state().pendings.filter(isApprovalPending)).toEqual([]);
@@ -447,6 +455,16 @@ describe('前景子代理卡在自己的等待點', () => {
           data: { reason: { kind: 'aborted', cause: { kind: 'user' } } },
         });
         expect(session.calls()).toEqual([]);
+        // 子代理那一層正常收尾、不往外拋：拋的話畫面會收到一顆 `tool-error`。
+        expect(
+          session
+            .frames()
+            .filter(
+              (frame) =>
+                frame.method === 'tools' &&
+                (frame.params.data as { event: string }).event === 'tool-error',
+            ),
+        ).toEqual([]);
         session.disk.settle(new Error('磁碟滿了'));
         // 沒接住的 rejection 由 vitest 收，會讓整個檔紅。
         await pause(200);
@@ -457,4 +475,47 @@ describe('前景子代理卡在自己的等待點', () => {
     },
     60_000,
   );
+});
+
+describe('沒有接回前的落盤點', () => {
+  it('`ThreadPump` 沒給 `setFlushBeforeResume`：照樣接回，不記警告', async () => {
+    const callLog = join(temps.tempDir('nexus-flush-calls-'), 'calls.log');
+    const rows = await mcpRows({
+      serverName: 'crm',
+      connection: stdioConnection(SERVER, { FIXTURE_CALL_LOG: callLog }),
+    });
+    const built = await createNexusAgent({
+      model: new ScriptedChatModel({ turns: [ORDER, DONE] }),
+      checkpointer: new MemorySaver(),
+      plugins: [...rows],
+    });
+    const warnings: string[] = [];
+    const pump = new ThreadPump(
+      built.agent,
+      THREAD,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (line) => warnings.push(line),
+    );
+    const detach = built.attachSession(pump.sessions);
+    try {
+      await pump.submit({ kind: 'message', text: '登記' });
+      await poll(() => pump.awaitingInput);
+      await pump.whenIdle();
+      await pump.submit({
+        kind: 'resume',
+        interruptId: pump.pendings[0]!.interruptId,
+        response: { decisions: [{ type: 'approve' }] },
+      });
+      await pump.whenIdle();
+      expect(readFileSync(callLog, 'utf8').split('\n').filter(Boolean)).toEqual(['record_order']);
+      expect(warnings).toEqual([]);
+    } finally {
+      pump.close();
+      detach();
+      await built.dispose();
+    }
+  }, 60_000);
 });

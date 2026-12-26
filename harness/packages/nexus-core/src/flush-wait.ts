@@ -13,8 +13,9 @@
  * 一次落盤最多等多久。
  *
  * 健康的 flush 是一批 `write` 加 `fsync`，毫秒級。網路磁碟卡一下的量級是一次重送逾時（Linux NFS over TCP 的
- * `timeo` 預設 60 秒，`nfs(5)`），取它的兩倍。一次核准之後最多依序等三次（接回前、動工具前、下一次叫模型前），
- * 合計 6 分鐘，仍遠小於一輪的時鐘（出廠 30 分鐘），所以使用者看到的是落盤的原因，不是時鐘到點。
+ * `timeo` 預設 60 秒，`nfs(5)`），取它的兩倍。
+ *
+ * 這是**每個等待點各一次**的上限，一輪的總等待隨子代理與同一步的工具數增加。單次遠小於一輪的時鐘（出廠 30 分鐘）。
  */
 export const SESSION_FLUSH_DEADLINE_MS = 120_000;
 
@@ -61,7 +62,8 @@ export function waitForFlush(
       },
       (error: unknown) => {
         release();
-        reject(error instanceof Error ? error : new Error(String(error), { cause: error }));
+        // 失敗原樣往外拋，跟直接 `await` 一樣。
+        reject(error as Error);
       },
     );
     if (signal?.aborted === true) {

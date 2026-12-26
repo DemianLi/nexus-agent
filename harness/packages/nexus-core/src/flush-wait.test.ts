@@ -12,6 +12,7 @@ import {
 } from './flush-wait.js';
 import { flushCheckpoint } from './session-checkpoint-policy.js';
 import type { CheckpointSessions } from './session-checkpoint-policy.js';
+import { loadPlugins } from './load.js';
 import { SessionRegistry } from './session-registry.js';
 
 const hung = () => new Promise<void>(() => undefined);
@@ -31,6 +32,14 @@ describe('waitForFlush', () => {
     await expect(waitForFlush(Promise.resolve(), undefined)).resolves.toBe('flushed');
     const failure = new Error('磁碟滿了');
     await expect(waitForFlush(Promise.reject(failure), undefined)).rejects.toBe(failure);
+  });
+
+  it('失敗值不是 Error 也原樣往外拋', async () => {
+    const failure = { code: 'EIO' };
+    const flush = Promise.resolve().then(() => {
+      throw failure;
+    });
+    await expect(waitForFlush(flush, undefined)).rejects.toBe(failure);
   });
 
   it('停止先到回 aborted：已經舉起的與之後舉起的都算', async () => {
@@ -108,6 +117,17 @@ describe('flushCheckpoint 的伺服器日誌', () => {
     };
     await expect(flushCheckpoint(sessions, log(), undefined)).rejects.toThrow();
     expect(lines).toEqual([]);
+  });
+
+  it('`sessions.warn` 只交給擁有那一份的註冊表', async () => {
+    const { registry } = await loadPlugins([]);
+    const lines: Record<'a' | 'b', string[]> = { a: [], b: [] };
+    const a = new SessionRegistry('a', { warn: (line) => lines.a.push(line) });
+    const b = new SessionRegistry('b', { warn: (line) => lines.b.push(line) });
+    registry.sessions.bind(a);
+    registry.sessions.bind(b);
+    registry.sessions.warn(b.root, '一行');
+    expect(lines).toEqual({ a: [], b: ['一行'] });
   });
 
   it('註冊表給了 warn 就用它，沒給走 console.warn', () => {

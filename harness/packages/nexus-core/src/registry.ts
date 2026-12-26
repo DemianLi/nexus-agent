@@ -1725,11 +1725,10 @@ export function createRegistry(options: CreateRegistryOptions = {}): InternalPlu
       await Promise.all([...boundSessions].map((sessions) => sessions.flush(log)));
     },
     warn(log, message) {
-      const owner = [...boundSessions].find((sessions) =>
-        sessions.list().some((entry) => entry.log === log),
-      );
-      if (owner === undefined) console.warn(message);
-      else owner.warn(message);
+      // 只交給擁有這一份的那張：綁了第二張時不重複記。
+      for (const sessions of boundSessions) {
+        if (sessions.list().some((entry) => entry.log === log)) sessions.warn(message);
+      }
     },
     expectSpawn(runId, link) {
       expectedSpawns.set(runId, link);
