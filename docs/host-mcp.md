@@ -173,7 +173,8 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 `connection.rs` 照 TS `connection.ts`，三步都過才算連上一代：握手、`tools/list` 分頁走完、查指引上限。
 
 - HTTP 的 transport 是 rmcp 的 Streamable HTTP，客戶端由呼叫方傳入，要用 `tls::http_client` 建，TLS 與代理才會照下面〈TLS 與代理〉。設定的 header 每個請求都帶。
-- rmcp 的重試設定是關的（SSE 用 `NeverRetry`、session 過期不重建），掉線重連交給監督者。SSE 續傳是例外：串流出錯而 server 給過 event id，或串流收尾而 server 給過 `retry:`，rmcp 不看那個設定，用 `GET` 帶 `Last-Event-ID` 接回去。`connection.rs` 給每條串流各自的上限：
+- `tls::http_client` 建的客戶端不留閒置連線：server 收掉閒置連線時，剛好送在上面的 `tools/call` 會失敗，而呼叫可能有副作用，失敗後不重送。代價是每次請求都重新建 TCP 連線，https 還要重做 TLS 握手，走代理時 CONNECT 隧道也要重建。有 session 的舊協定 server 開多台時，前面的分流要黏著（同一個 session 或來源固定到同一台）：沒設的話，帶著 session id 的請求會落到不認得它的那一台、回 404，宿主判掉線重連，工具呼叫失敗，或那條對話沒有這一台的工具。
+- rmcp 的重試設定是關的（SSE 用 `NeverRetry`、session 過期不重建），掉線重連交給監督者。SSE 續傳是例外：串流出錯而 server 給過 event id，或串流收尾而 server 給過 event id 與 `retry:`，rmcp 不看那個設定，用 `GET` 帶 `Last-Event-ID` 接回去。`connection.rs` 給每條串流各自的上限：
   - 最多接 10 次（`MAX_RESUMES`）。次數不因串流撐得久或有進展而歸零，所以斷滿 10 次的長工具也不再接。
   - 中途斷線：第一次立刻接，之後固定隔 1 秒（`RESUME_INTERVAL`），不看 server 給的 `retry:`。
   - 正常收尾：先等 server 給的 `retry:`，第二次起再多等 1 秒。rmcp 用掉 `retry:` 就丟，所以 server 每一段都重給才接得滿 10 次；只在開頭給一次的（官方 TypeScript SDK 就是），第二次收尾就失敗。
