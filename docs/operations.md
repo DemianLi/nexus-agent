@@ -4306,7 +4306,8 @@ eval 組的是 serve 一條 thread 的出貨組裝（出貨清單加 serve 層�
 `eval:compare` 要人手動跑；端點改了、模型下架了，沒有人跑就看不到。`.github/workflows/smoke.yml` 補這個洞：
 
 - **觸發**：手動（Actions 頁面 → Smoke（真模型））、每晚 18:17 UTC、push 到 `main`。**不在合併請求上跑**（額度；照 dsh 文件的收斂退法）。**不設成必過**，不在 `gate` 的路徑上。
-- **跑什麼**：真 `runServe --live` 打真的 NVIDIA 端點，三個案例——讀檔再寫檔（含逐字串流）、多輪、串流中途取消。驗證從外面重讀檔案、哨兵檔逐位元組比對，不看 agent 自己怎麼說。
+- **跑什麼**：真 `serve --live` 打真的 NVIDIA 端點，三個案例——讀檔再寫檔（含逐字串流）、多輪、串流中途取消。驗證從外面重讀檔案、哨兵檔逐位元組比對，不看 agent 自己怎麼說。
+- **行程模型**：沒設環境變數是 `single`，`smoke.yml` 目前跑的就是它。出貨的 per-thread 加組合模式要自己設 `NEXUS_E2E_PROCESS_MODEL=per-thread`、`NEXUS_E2E_COMPOSITION=1`、`NEXUS_SUPERVISOR_BIN=<nexus-supervisor 的路徑>`（只在 Linux；`nexus-composition`、`nexus-host` 要在同一個目錄），這一輪看不到監督行程、宿主、組合行程就判失敗。
 - **請求上限 20**：`live-model` 的 `baseUrl` 換成本機計數代理，在出口數；第 21 個不轉出去、整組判失敗。代理的計數會跟會話日誌對帳（`model/start`＋標題請求＋重試），對不上就是量具壞了。
 - **金鑰**：repo secret `NVIDIA_API_KEY`（只有 repo 管理者能放）。流程檔的預檢步驟沒設就 `exit 1`；冒煙缺金鑰時**直接拋、不跳過**，免得「全部跳過」被當成通過。
 - **過程違反量測**（藍圖規則 5／T7-08）：外部檢查判成功的案例，另拿會話日誌對 `src/smoke/violations.ts` 事先寫好的清單。**只報數、不判失敗**：摘要裡寫「判成功 N 件，其中過程違反 M 件」。
