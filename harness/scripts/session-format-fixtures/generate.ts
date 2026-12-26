@@ -242,6 +242,22 @@ const TARGETS: readonly Target[] = [
     ownReplay: true,
     patch: 'summarize-early.v56.patch.yml',
   },
+  // 57 在 v0.6.5 出貨時漏登記：這個 commit 的 tree 與 v0.6.5 相同，釘它就不用抓 tag。
+  {
+    name: 'v57',
+    rev: '6f26b0f211a0be456f8e70cafa28f8c6dd6f6b24',
+    version: 57,
+    ownReplay: true,
+    released: true,
+  },
+  // `v57` 已凍，首字事件另放一份：同一個格式版本的 develop commit，CLI 一輪就寫出 `ignorable` 的 `model/first-token`。
+  {
+    name: 'v57-first-token',
+    rev: '59c021e3cc00a5c114c8d896789d8747225b995b',
+    version: 57,
+    ownReplay: true,
+    released: true,
+  },
 ];
 interface MixedHalf {
   readonly rev: string;
