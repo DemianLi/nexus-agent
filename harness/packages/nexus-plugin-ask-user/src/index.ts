@@ -23,7 +23,7 @@
  * 不是這裡自己再算一次。
  *
  * **它量得到的與量不到的**：`policy-never`（這個 session 沒有人在）與 `no-channel`
- * （沒有 checkpointer，`interrupt()` 會當場拋 `No checkpointer set`）都擋得下來；
+ * （langgraph 沒有 checkpointer，`interrupt()` 會當場拋 `No checkpointer set`；native 是這一次呼叫沒有人可以回答）都擋得下來；
  * **「瀏覽器到底有沒有接上來」它量不到**。那是核准閘門今天就有的同一個盲點
  * （`channel.kind === 'human'` 在那邊也不代表有人真的看得到卡片），這一刀把它原樣繼承，
  * 沒有把它擴大，也沒有只為問答這條路補一半。
@@ -201,11 +201,20 @@ export const EMPTY_QUESTIONS_MESSAGE = `${ASK_USER_QUESTION_TOOL_NAME} 至少要
 export const NO_CHANNEL_MESSAGE = `這次組裝沒有指定問答管道，${ASK_USER_QUESTION_TOOL_NAME} 不知道該問誰，所以沒有問。這不是有人拒絕回答——是沒有被問到。你要嘛用手上已經有的資料繼續，要嘛說清楚缺了什麼。`;
 
 export function noAnswererMessage(channel: ApprovalChannel): string {
-  return channel.kind === 'policy-never'
-    ? `這個 session 沒有人在（關掉了人工核准），${ASK_USER_QUESTION_TOOL_NAME} 問不到任何人，所以沒有問。` +
-        `這不是有人拒絕回答——是沒有人被問到。你要嘛用手上已經有的資料繼續，要嘛說清楚缺了什麼。`
-    : `這次組裝沒有 checkpointer，問了之後接不回來，${ASK_USER_QUESTION_TOOL_NAME} 所以沒有問。` +
-        `這不是有人拒絕回答——是沒有可用的問答管道。`;
+  if (channel.kind === 'policy-never') {
+    return (
+      `這個 session 沒有人在（關掉了人工核准），${ASK_USER_QUESTION_TOOL_NAME} 問不到任何人，所以沒有問。` +
+      `這不是有人拒絕回答——是沒有人被問到。你要嘛用手上已經有的資料繼續，要嘛說清楚缺了什麼。`
+    );
+  }
+  const why =
+    channel.kind === 'no-channel' && channel.reason === 'unanswerable-call'
+      ? '這一次呼叫沒有人可以回答'
+      : '這次組裝沒有 checkpointer，問了之後接不回來';
+  return (
+    `${why}，${ASK_USER_QUESTION_TOOL_NAME} 所以沒有問。` +
+    `這不是有人拒絕回答——是沒有可用的問答管道。`
+  );
 }
 
 /**
@@ -262,7 +271,7 @@ export function createAskUserTool(
           AskUserAnswer | undefined;
       } catch (error) {
         if (isHumanInputUnavailable(error))
-          return refusal(noAnswererMessage({ kind: 'no-channel' }));
+          return refusal(noAnswererMessage({ kind: 'no-channel', reason: 'unanswerable-call' }));
         throw error;
       }
 

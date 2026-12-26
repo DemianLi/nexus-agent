@@ -255,3 +255,22 @@ python3.12 .github/scripts/inventory_verbatim_scan.py declared '--source=dsh=\bd
 - 每列有所屬與出處、沒有「未知」：同一個 `--check`。
 - 逐字照抄的掃描：第二節與 `verbatim-scan.json`；值表另由 `check_provenance.py` 對指紋，`test_check_provenance.py` 證明沒登記的照抄、登記了卻找不到、照抄條目沒指紋都會失敗。
 - import 重數：第三節與 `cordis-imports.json`。
+
+## 上游出處清單
+
+[`upstream-sources.json`](upstream-sources.json) 記從 dsh 搬來或改寫的檔，一列一個「nexus 檔 × 上游路徑 × sha」（同一個檔的不同段落照不同版本搬，就各列一列）：
+
+| 欄 | 內容 |
+| --- | --- |
+| `nexus` | 本 repo 根起算的路徑 |
+| `source` | dsh repo 根起算的檔或目錄，不帶行號；查不出來填 `未知` |
+| `sha` | 搬的時候照的 dsh commit；沒有紀錄填 `未知`，不猜 |
+| `mode` | `照搬` 或 `改寫` |
+
+查上游後來改了什麼，對本機的 dsh clone 跑（只讀、不 fetch，要更新先自己在 clone 裡做）：
+
+```sh
+python3 .github/scripts/check_dsh_sources.py --clone references/deepseek-harness
+```
+
+輸出落後的列與那些 commit 的標題；`source` 或 `sha` 是 `未知` 的列只計數、不比。`--rev <版本>` 比到指定版本。clone 要有完整歷史，淺層 clone 會直接報錯（落後數會少算）。上游把檔改名的話，只列到改名那個 commit，之後的要到新路徑看，並把那一列的 `source` 改過去。CI 的 `unittest discover` 會查清單上的 `nexus` 路徑都還存在（`--check` 是同一個檢查），所以搬走或刪掉一個檔時，同一張 PR 改清單。

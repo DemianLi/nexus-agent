@@ -6,7 +6,10 @@ import { join } from 'node:path';
 import {
   APPROVAL_NO_CHANNEL,
   APPROVAL_POLICY_NEVER,
+  createApprovalGateMiddleware,
   gateRulesListener,
+  HUMAN_INPUT_CONFIG_KEY,
+  NO_HUMAN_INPUT,
   type ApprovalChannel,
   type ApprovalJudgeFactory,
   type PreToolListener,
@@ -84,6 +87,36 @@ describe('組合模式的核准判斷', () => {
       recheck: true,
       channel: 'human',
       humanUnavailable: false,
+      policy: 'ask',
+    });
+  });
+
+  it('判回沒有管道、這次呼叫沒人可問時，理由說的是呼叫；送出去的請求不變', async () => {
+    const { link, sent } = fakeLink((method) =>
+      method === 'approval_gates' ? null : { kind: 'refuse', cause: 'no-channel', because: '看看' },
+    );
+    const judge = createCompositionApprovalJudge(link, () => undefined)([rules], () => undefined);
+    const ran = vi.fn();
+    const wrap = createApprovalGateMiddleware([rules], HUMAN, undefined, undefined, judge)
+      .wrapToolCall as unknown as (request: unknown, handler: unknown) => Promise<unknown>;
+    const result = await wrap(
+      {
+        toolCall: { name: 'rm', args: EXEC.args, id: 'c' },
+        runtime: { configurable: { [HUMAN_INPUT_CONFIG_KEY]: NO_HUMAN_INPUT } },
+      },
+      ran,
+    );
+
+    expect(ran).not.toHaveBeenCalled();
+    expect(JSON.stringify(result)).toContain(
+      '看看，但這一次呼叫沒有人可以回答，所以沒有執行。這不是有人拒絕了它——是沒有可用的核准管道。',
+    );
+    expect(sent[1]![1]).toEqual({
+      chain: 1,
+      name: 'rm',
+      callId: 'c',
+      channel: 'human',
+      humanUnavailable: true,
       policy: 'ask',
     });
   });

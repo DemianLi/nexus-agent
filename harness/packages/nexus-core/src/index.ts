@@ -1006,6 +1006,7 @@ export {
 export type {
   SessionTelemetryCapture,
   SessionTelemetryCoordinatorOptions,
+  SessionTelemetryHeader,
 } from './session-telemetry-coordinator.js';
 export { SessionTelemetryCoordinator } from './session-telemetry-coordinator.js';
 
