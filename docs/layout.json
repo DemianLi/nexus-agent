@@ -601,8 +601,6 @@
       "docs/tool-catalog.md",
       "web/tokengen/token-table.md"
     ],
-    "mixed": [
-      "docs/embed-chat.md"
-    ]
+    "mixed": ["docs/embed-chat.md"]
   }
 }
