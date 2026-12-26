@@ -91,7 +91,7 @@ class BodyTest(unittest.TestCase):
         self.assertPasses(full(WHY, CHANGED, BLAST, VERIFY, '## 基準檔變更\n\n`a`\n'))
 
     def test_空段落與只剩註解的段落就擋(self) -> None:
-        for content in ('', '\n\n', '\n<!-- 說明 -->\n', '\n<!--\n## Why\n多行\n-->\n'):
+        for content in ('', '\n\n', '\n<!-- 說明 -->\n', '\n<!--\n## Why\n多行\n-->\n', '\n<!--\n```\n例\n```\n-->\n'):
             with self.subTest(content=content):
                 self.assertBlocked(full(WHY, CHANGED, '## Scope\n' + content, BLAST, VERIFY), '## Scope 一節是空的')
 
@@ -116,6 +116,11 @@ class BodyTest(unittest.TestCase):
         ):
             with self.subTest(content=content):
                 self.assertBlocked(full(WHY, CHANGED, f'## Blast Radius\n\n{content}\n', VERIFY), '沒有 Door 那一行')
+
+    def test_空內文報缺段落而不是當掉(self) -> None:
+        for text in ('', '\n\n', '---\n'):
+            with self.subTest(text=text):
+                self.assertTrue(any('缺少段落' in e for e in errors_of(text)))
 
     def test_進develop的第一行要是Refs(self) -> None:
         for first in ('', '說明', 'Refs #', 'Refs #abc', 'refs: #1', '\nRefs #1'):
@@ -321,6 +326,16 @@ class MainTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn('PR 標題不符格式', result.stdout)
         self.assertIn('缺少段落', result.stdout)
+
+    def test_本機的base給main就不要求Refs(self) -> None:
+        self.write('body.md', full(first=''))
+        args = ('--body-file', 'body.md', '--title', 'ci: 基準檔變更要在內文點名')
+        self.assertEqual(self.run_local(*args).returncode, 1)
+        result = self.run_local(*args, '--base', 'main')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_算不出分歧點就不當清理PR(self) -> None:
+        self.assertFalse(check_pr.is_dsh_cleanup('nope'))
 
     def test_本機兩個參數要一起給(self) -> None:
         for args in (('--body-file', 'body.md'), ('--title', 'x'), ('--base', 'main')):

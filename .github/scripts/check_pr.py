@@ -191,13 +191,8 @@ def counted_lines(lines: list[str]) -> int:
     while end and SIGNATURE_RE.fullmatch(lines[end - 1]):
         end -= 1
     lines = lines[:end]
-    found = headings(lines)
     baseline = REQUEST_BASELINE_HEADING.removeprefix('## ')
-    for n, (start, name) in enumerate(found):
-        if name == baseline:
-            stop = found[n + 1][0] if n + 1 < len(found) else len(lines)
-            return len(lines) - (stop - start)
-    return len(lines)
+    return next((start for start, name in headings(lines) if name == baseline), len(lines))
 
 
 def is_dsh_cleanup(base: str) -> bool:
@@ -282,7 +277,7 @@ def rules_text() -> str:
 {'、'.join(BOT_ACTORS)} 開的 PR 不查標題與內文格式，個人路徑與基準檔點名照查。"""
 
 
-def parse_args(argv: list[str]) -> argparse.Namespace:
+def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description='檢查 PR 標題與內文。', epilog=rules_text(), formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -298,10 +293,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = parse_args(sys.argv[1:] if argv is None else argv)
+    args = parse_args(argv)
     if args.body_file is None:
         title = os.environ.get('TITLE', '')
-        body = os.environ.get('BODY') or ''
+        body = os.environ.get('BODY', '')
         base = os.environ.get('BASE', '')
         actor = os.environ.get('ACTOR', '')
     else:
