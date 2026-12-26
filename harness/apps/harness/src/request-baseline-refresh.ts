@@ -15,7 +15,8 @@
  * node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json src/request-baseline-refresh.ts
  * ```
  *
- * 故意改了請求的形狀（例如摘要請求的重播）時重跑這支，`git diff --stat` 與每一份差異的原因貼在 PR 的一則留言、內文連過去。
+ * 故意改了請求的形狀（例如摘要請求的重播）時重跑這支，`git diff --stat` 貼在 PR 的一則留言、內文連過去；
+ * 動到的檔與原因寫在內文的 `## 基準檔變更` 一節。
  *
  * @module
  */
