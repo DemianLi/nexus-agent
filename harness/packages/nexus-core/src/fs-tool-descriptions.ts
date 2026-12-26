@@ -66,15 +66,14 @@ const GLOB =
   'Find files (not directories) by path pattern, including hidden and ignored files, in modification-time order ' +
   '(oldest first); skips symlinked directories. Use grep to search contents.';
 
-function grepDescription(literalToolResults: boolean): string {
-  const literal = literalToolResults
-    ? '`/conversation_history/` and `/large_tool_results/`'
-    : '`/conversation_history/`';
-  return (
-    `Search file contents with a ripgrep regular expression (literal under ${literal}); skips symlinked directories. ` +
-    'Use glob for file names, read_file for a file you already know.'
-  );
-}
+const GREP =
+  'Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. ' +
+  'Use glob for file names, read_file for a file you already know.';
+
+/** 沒有工具結果暫存時那一版：多一格字面比對，其餘寫短，完整版的工具 schema 才不超過固定佔用上限（`context-budget.test.ts`）。 */
+const GREP_LITERAL_TOOL_RESULTS =
+  'Search file contents with a ripgrep regular expression (literal under `/conversation_history/`, `/large_tool_results/`); skips symlink dirs. ' +
+  'Use glob for file names, read_file for a known file.';
 
 function readFileDescription(readLimit: number): string {
   return (
@@ -127,7 +126,7 @@ export function filesystemToolDescriptions(
       read_file: replace('read_file', readFileDescription(options?.readLimit ?? READ_LIMIT)),
     }),
     ...(search && {
-      grep: replace('grep', grepDescription(mounted.literalToolResults === true)),
+      grep: replace('grep', mounted.literalToolResults === true ? GREP_LITERAL_TOOL_RESULTS : GREP),
       glob: replace('glob', GLOB),
     }),
   };

@@ -439,7 +439,7 @@ describe('沒有工具結果暫存時 /large_tool_results/ 是字面比對（#19
     const { grep, results } = await run(calls, { plugins: [], root });
 
     expect(grep?.description).toContain(
-      '(literal under `/conversation_history/` and `/large_tool_results/`)',
+      '(literal under `/conversation_history/`, `/large_tool_results/`)',
     );
     expect(textOf(results[1])).toContain('No matches found');
     expect(textOf(results[2])).toContain('/large_tool_results/x.txt');
