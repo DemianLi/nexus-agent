@@ -53,7 +53,7 @@
 
 - 還有開著的 `release-blocker` 卡就先解掉。
 - 這些只是建議，發版要 operator 說。
-- 急修：照常進 `develop`，再 `develop → main` 立刻發版，版號照上面的表判（`develop` 已有升級指南就是 minor）。只發修正、不帶其他變更，現在做不到（[#4531](https://github.com/DemianLi/nexus-agent/issues/4531)）。
+- 急修：照常進 `develop`，再 `develop → main` 立刻發版，版號照上面的表判（1.0 之前，`develop` 已有升級指南就是 minor）。只發修正、不帶其他變更，現在做不到（[#4531](https://github.com/DemianLi/nexus-agent/issues/4531)）。
 
 不維護手寫的 CHANGELOG。release notes 由 `--generate-notes` 依 PR 標題自動生成，而 PR 標題規範已經
 強制每個變更都有一句可讀的中文描述 —— 那就是 changelog 的原料。
