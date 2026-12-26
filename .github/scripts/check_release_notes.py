@@ -11,13 +11,14 @@
 
 - 目錄裡只放 `v<semver>.md`；整份 40 行以內；
 - `##` 標題只有 `SECTIONS` 那四個、照順序、各至多一次、段落不留空，「完整清單」一定要有；第一個標題之前沒有內容；
-- 行只收這幾種，其餘一律擋：四個 `## ` 標題、空行、頂格的文字行、頂格「- 」開頭的清單項（一層），以及「完整清單」的
-  `<網址>` 行。文字行與清單項的內容以文字、數字、`（「『《`、反引號或 `[` 開頭，不是有序清單；
+- 行只收這幾種，其餘一律擋：四個 `## ` 標題、空行、頂格的文字行、頂格「- 」開頭的清單項（一層）。文字行與清單項的
+  內容以文字、數字、`（「『《`、反引號或 `[` 開頭，不是有序清單；
+- 行內只准三種東西接成整行：一對單反引號的 code；`[有字](https://…)`（文字不含反引號與方括號，網址不含空白、反引號、
+  `<>`、圓括號與反斜線，沒有標題）；一般文字（不含反引號、`<>`、方括號、反斜線、`://`、`www.`、圖片的 `![`）；
 - 「這版改了什麼」每個非空行是一條清單項，最多 10 條；
-- 「完整清單」只放 `compare/v<上一個 tag>...v<版號>` 這一個連結；
-- 上一個 tag 有升級指南目錄就要有「升級前必讀」，有寫這一段就要在段內、行內 code 之外連到那個目錄與〈升級與回滾〉；
-- 行內 code 在同一行成對，不收跳脫反引號、HTML、參照式連結定義；
-- 連結一律是 `https://` 完整網址，指到本 repo 檔案的（`blob`、`tree`、`raw`、`blame` 等）固定在這一版的 tag。
+- 「完整清單」整段就是 `compare/v<上一個 tag>...v<版號>` 那一行網址，直接寫；
+- 上一個 tag 有升級指南目錄就要有「升級前必讀」，有寫這一段就要在段內連到那個目錄與〈升級與回滾〉；
+- 指到本 repo 檔案的連結（`blob`、`tree`、`raw`、`blame` 等）固定在這一版的 tag。
 
 只用標準函式庫。
 """
@@ -43,13 +44,17 @@ VERSION = re.compile(rf'v{SEMVER}')
 HEADINGS = [f'## {name}' for name in SECTIONS]
 # 文字行與清單項內容的開頭。`>`、`#`、`-`、`*`、`|`、`~`、`<` 與空白不在內，引言、標題、巢狀清單、表格、縮排程式碼都起不了頭。
 TEXT_START = re.compile(r'(?!\d+[.)](?:\s|$))(?:[^\W_]|[（「『《`\[])')
-AUTOLINK_LINE = re.compile(r'<https://[^<>\s]+>')
-CODE_RUN = re.compile(r'`+')
-HTML = re.compile(r'<(?!https://)[A-Za-z!/?]')
-LINK_TARGET = re.compile(r'\]\(\s*<?([^)\s>]*)')
+TEXT_CHAR = r'(?:(?!://|[Ww]{3}\.|!\[)[^`<>\[\]\\])'
+# 前面不接反引號：連著的反引號串一律不收，跟 CommonMark 的配對就不會錯開。
+CODE = r'(?<!`)`[^`]+`'
+LINK = rf'\[(?!\s*\]){TEXT_CHAR}+\]\((?P<url>https://[^\s`<>()\\]+)\)'
+TOKEN = re.compile(rf'{CODE}|{LINK}|{TEXT_CHAR}')
+LINE = re.compile(rf'(?:{TOKEN.pattern})*')
+# 訊息裡指名不收的是什麼：比對停下來的那個字，三種多字的寫法整個列出。
+OFFENDING = re.compile(r'!\[|://|[Ww]{3}\.|.')
 REPO_REF = re.compile(
     r'(?:github\.com(?::\d+)?/DemianLi/nexus-agent/(?:blob|tree|raw|blame|edit|commits)'
-    r'|raw\.githubusercontent\.com/DemianLi/nexus-agent)/([^/\s)>#?"]*)',
+    r'|raw\.githubusercontent\.com/DemianLi/nexus-agent)/([^/?#]*)',
     re.IGNORECASE,
 )
 
@@ -78,43 +83,28 @@ def linked_previous(text: str, version: str) -> str | None:
     return None
 
 
-def strip_code(line: str) -> tuple[str, bool]:
-    # 回傳 (行內 code 換成空白後的行, 有沒有不成對的反引號)。成對照 CommonMark：下一個一樣長的反引號串。
-    runs = list(CODE_RUN.finditer(line))
-    prose, end, unpaired, at = '', 0, False, 0
-    while at < len(runs):
-        opener = runs[at]
-        closer = next((i for i in range(at + 1, len(runs)) if len(runs[i].group()) == len(opener.group())), None)
-        if closer is None:
-            unpaired, at = True, at + 1
-            continue
-        prose += line[end:opener.start()] + ' '
-        end, at = runs[closer].end(), closer + 1
-    return prose + line[end:], unpaired
+def links(line: str) -> list[str]:
+    return [m.group('url') for m in TOKEN.finditer(line) if m.group('url')]
 
 
-def inline_violations(line: str, prose: str, unpaired: bool, version: str) -> list[str]:
+def inline_violations(line: str, version: str) -> list[str]:
     violations: list[str] = []
-    if unpaired:
-        violations.append('行內 code 的反引號要在同一行成對')
-    if '\\`' in line:
-        violations.append('不收跳脫反引號')
-    if HTML.search(prose):
-        violations.append('不收 HTML')
-    if ']:' in prose:
-        violations.append('不收參照式連結定義，網址直接寫在連結裡')
-    for target in LINK_TARGET.findall(prose):
-        if not target.startswith('https://'):
-            violations.append(f'連結要用 https:// 開頭的完整網址：{target!r}')
-    for ref in REPO_REF.findall(prose):
-        if ref != version:
-            violations.append(f'指到本 repo 檔案的連結要固定在 {version}，不是 {ref}')
+    stop = LINE.match(line).end()
+    if stop < len(line):
+        violations.append(
+            f'行內不收 {OFFENDING.match(line, stop).group()!r}（從 {line[stop:stop + 30]!r} 起）；只准一般文字、'
+            '一對單反引號的 code、[有字](https://…)，一般文字不含 ` < > [ ] \\、直接寫的網址與圖片'
+        )
+    for url in links(line):
+        for ref in REPO_REF.findall(url):
+            if ref != version:
+                violations.append(f'指到本 repo 檔案的連結要固定在 {version}，不是 {ref}')
     return violations
 
 
-def split_sections(lines: list[str], version: str) -> tuple[list[tuple[str, list[tuple[str, str]]]], list[str]]:
-    # 回傳 (各段的名稱與非空行, 違規)。每一行是 (原文, 拿掉行內 code 的文字)。
-    sections: list[tuple[str, list[tuple[str, str]]]] = []
+def split_sections(lines: list[str], version: str) -> tuple[list[tuple[str, list[str]]], list[str]]:
+    # 回傳 (各段的名稱與非空行, 違規)。
+    sections: list[tuple[str, list[str]]] = []
     violations: list[str] = []
     for number, line in enumerate(lines, 1):
         text = line.rstrip()
@@ -127,15 +117,16 @@ def split_sections(lines: list[str], version: str) -> tuple[list[tuple[str, list
             violations.append(f'第 {number} 行：第一個「##」標題之前不放內容')
             continue
         name, body = sections[-1]
-        prose, unpaired = strip_code(text)
-        body.append((text, prose))
-        autolink = name == FULL and AUTOLINK_LINE.fullmatch(text)
-        if not (TEXT_START.match(text.removeprefix('- ')) or autolink):
+        body.append(text)
+        content = text.removeprefix('- ')
+        if not TEXT_START.match(content):
             violations.append(
-                f'第 {number} 行：標題只能是「{"」「".join(HEADINGS)}」，其餘只收空行、頂格的文字行與「- 」清單項；'
-                f'這行是 {text!r}'
+                f'第 {number} 行：標題只能是「{"」「".join(HEADINGS)}」，其餘只收空行、頂格的文字行與「- 」清單項，'
+                f'開頭要是文字、數字、（「『《、反引號或 [，不是有序清單；這行是 {text!r}'
             )
-        violations.extend(f'第 {number} 行：{v}' for v in inline_violations(text, prose, unpaired, version))
+        # 「完整清單」整段另外比對成固定的那一行網址。
+        if name != FULL:
+            violations.extend(f'第 {number} 行：{v}' for v in inline_violations(content, version))
     return sections, violations
 
 
@@ -154,7 +145,7 @@ def note_violations(text: str, version: str, prev: str, has_guide: bool) -> list
     bodies = dict(sections)
 
     changes = bodies.get(CHANGES, [])
-    if any(not line.startswith('- ') for line, _ in changes):
+    if any(not line.startswith('- ') for line in changes):
         violations.append(f'「{CHANGES}」每一行是一條「- 」清單項，不分行、不巢狀')
     if len(changes) > MAX_CHANGES:
         violations.append(f'「{CHANGES}」最多 {MAX_CHANGES} 條，實際 {len(changes)} 條')
@@ -163,13 +154,11 @@ def note_violations(text: str, version: str, prev: str, has_guide: bool) -> list
     if FULL not in bodies:
         violations.append(f'缺「## {FULL}」')
     else:
-        full = [line for line, _ in bodies[FULL]]
-        forms = rf'(?:\[[^\]]+\]\({re.escape(url)}\)|<{re.escape(url)}>|{re.escape(url)})'
-        if len(full) != 1 or not re.fullmatch(forms, full[0]):
-            violations.append(f'「{FULL}」只放一個連結：{url}')
+        if bodies[FULL] != [url]:
+            violations.append(f'「{FULL}」整段就是這一行網址：{url}')
 
     if UPGRADE in bodies:
-        targets = {t for _, prose in bodies[UPGRADE] for t in LINK_TARGET.findall(prose)}
+        targets = {url for line in bodies[UPGRADE] for url in links(line)}
         guide = f'{REPO_URL}/tree/{version}/{GUIDE_ROOT}/{prev}'
         rollback = f'{REPO_URL}/blob/{version}/docs/operations.md#升級與回滾'
         if not has_guide:
