@@ -307,7 +307,7 @@ class PluginImportTest(unittest.TestCase):
         heads = [
             f'{word} ' for word in 'return typeof case in of do else void delete throw new yield await instanceof'.split()
         ]
-        heads += ['return /* c */ ', 'if (ok) ', 'while (ok) ', 'for (;;) ', 'with (o) ', 'if (f(a)) ', 'if (s) !']
+        heads += ['return /* c */ ', 'export default ', 'if (ok) ', 'while (ok) ', 'for (;;) ', 'with (o) ', 'if (f(a)) ', 'if (s) !']
         for head in heads:
             with self.subTest(head=head):
                 regex = head + "/'/.test(s);"
@@ -323,6 +323,7 @@ class PluginImportTest(unittest.TestCase):
             'returned',
             'a_in',
             'a$in',
+            'x1in',
             'o.if(a)',
             'f(a)',
             'if ((a)',

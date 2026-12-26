@@ -192,7 +192,7 @@ def string_literals(text: str, comments: list[tuple[int, int]] | None = None) ->
 
     regex_before = set('(,=:[!&|?{};+-*%<>~^')
     # 這些字，以及這些陳述式頭的 `)`，後面的 `/` 是 regex；成員名（`a.in`）不算。
-    regex_words = set('return typeof case in of do else void delete throw new yield await instanceof'.split())
+    regex_words = set('return typeof case in of do else void delete throw new yield await instanceof default'.split())
     head_words = {'if', 'while', 'for', 'with'}
     word = ''
     parens: list[bool] = []
