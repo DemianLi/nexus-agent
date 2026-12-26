@@ -133,14 +133,15 @@ class PrBodyTest(unittest.TestCase):
         self.assertEqual(check_pr.errors, [])
 
     def test_main_reads_body_from_env_for_every_base(self) -> None:
+        sections = '## Why\n\nx\n\n## What changed\n\nx\n\n## Blast Radius\n\n**Door:** two-way\n\n## Verification\n\n'
         for base in ('develop', 'main'):
-            for body, code in ((f'## 變更內容\n## 驗證方式\n{REAL["home"]}', 1), ('## 變更內容\n## 驗證方式\n/home/you/a', 0)):
+            for body, code in ((f'Refs #1\n\n{sections}{REAL["home"]}', 1), (f'Refs #1\n\n{sections}/home/you/a', 0)):
                 with self.subTest(base=base, code=code):
                     check_pr.errors.clear()
                     env = {'TITLE': 'ci: 擋個人絕對路徑的檢查接進閘門', 'BASE': base, 'BODY': body, 'ACTOR': ''}
                     with mock.patch.dict(os.environ, env), mock.patch.object(check_pr, 'changed_files', return_value=[]), \
                             contextlib.redirect_stdout(io.StringIO()):
-                        self.assertEqual(check_pr.main(), code)
+                        self.assertEqual(check_pr.main([]), code)
 
 
 if __name__ == '__main__':
