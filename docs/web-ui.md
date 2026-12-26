@@ -516,9 +516,16 @@
 - `message-scroller` 的一個坑：item 帶 `content-visibility:auto`（paint containment），會把卡片外陰影與面板光暈切成直角。vendor 的 `message-scroller.tsx` 仍帶它；改它時長列表的效能與陰影要一起顧。
 - **捲動**（[#3547](https://github.com/DemianLi/nexus-agent/issues/3547)）：整頁不捲動，版面固定在視窗內。只有對話區、側欄、面板這些區塊各自捲。
   - 可以捲動的區塊一律用細捲軸，由全域預設提供（`web/src/styles/scrollbar.css`），顏色用 `--scrollbar-thumb`（§5）。SG 的 `.scrollbar-thin` 畫的是 `--border`，同一檔在 utilities layer 把它蓋成 `--scrollbar-thumb`（vendor README 本地修改第 89 條）。
-  - nexus 的元件不另外寫捲軸，也不藏捲軸。vendor 藏捲軸的 class 用 patch 拿掉（vendor README 本地修改第 88 條）。例外只有一個：對話區自動捲動時，捲軸換成透明。
+  - nexus 的元件不另外寫捲軸，也不藏捲軸。vendor 藏捲軸的 class 用 patch 拿掉（vendor README 本地修改第 88 條）。例外有兩個：
+    - 對話區自動捲動時，捲軸換成透明。
+    - **對話捲軸的 thumb 上蓋一條透明把手，由它接拖曳**（[#4292](https://github.com/DemianLi/nexus-agent/issues/4292)，`features/transcript/scroll-thumb-grip.tsx`）：Chrome 原生的 thumb 拖曳，兩次移動之間捲動範圍變了就丟掉下一次移動；串流中拖一步停一下，之後就拖不動。
+      - 畫面上仍是原生捲軸，軌道翻頁、箭頭鈕也是原生的。滑鼠移上 thumb 或按住時，thumb 不變色。
+      - 在 thumb 上滾滾輪也交給瀏覽器捲：把手裡放一個高度、長度、位置都照抄捲動區（動畫到頂端與底部才收得跟原生一樣）、不畫捲軸、裁到把手大小的捲動盒，它捲掉多少就轉給捲動區，平滑動畫與 Shift 轉橫向跟原生一樣。例外有兩種，都在平滑動畫還沒停時：上方內容長高（自動載入更早的對話也算），停的位置會少捲幾十 px；按住 thumb 不會立刻停，會把剩下的捲完。這個盒子（`data-slot="scroll-thumb-grip-roller"`）是「可以捲動的區塊一律用細捲軸、不藏捲軸」唯一的例外：它只用來接滾輪，裡面沒有內容，畫出捲軸會在 thumb 上多出一條。例外只認這一個元素，`web/guard/` 照 `data-slot` 認它，別的捲動區照舊。右鍵選單一開，讓開中的把手就回來：放開的事件給了選單。
+      - thumb 的位置照捲動區的尺寸算（`scroll-thumb.ts`）；箭頭鈕高與 thumb 最短長度照捲軸寬推算，倍數在 Windows、Linux 與 mac 的 Chrome 量的。Chrome 改了細捲軸的長相，要重量。
+      - 捲軸不佔寬（浮層捲軸）或不是 Chromium 時，把手不出現，拖曳照原生。
+      - `web/e2e/scroll-thumb-drag.e2e.ts` 守著每步停 300ms 的拖曳、開過右鍵選單之後的拖曳、thumb 上的滾輪交給瀏覽器捲、把手對準畫出來的 thumb、軌道翻頁，以及按住時版面變了讀到的位置不動。平滑動畫沒有自動測試：CDP 送的滾輪本來就沒有動畫。
   - **開對話落在最新一則**。定位好之前不顯示（vendor `message-scroller` 的 `data-pending-scroll:invisible`），不先閃一下頂端。
-  - **串流中貼底時，任何讓位置往上移的操作（滾輪、觸控、按鍵、拖捲軸、頁內尋找、焦點帶動）都停止貼底**；捲回底部或按「捲到最新」才重新貼底。`web/e2e/scroll-follow.e2e.ts` 守著滾輪、按鍵、拖捲軸、頁內尋找（以 `scrollIntoView` 代替）、焦點帶動，以及按「捲到最新」重新貼底。觸控與手動捲回底部沒有測試。
+  - **串流中貼底時，任何讓位置往上移的操作（滾輪、觸控、按鍵、拖捲軸、頁內尋找、焦點帶動）都停止貼底**；捲回底部或按「捲到最新」才重新貼底。`web/e2e/scroll-follow.e2e.ts` 守著滾輪、按鍵、拖捲軸、頁內尋找（以 `scrollIntoView` 代替）、焦點帶動，以及按「捲到最新」重新貼底；`web/e2e/scroll-thumb-drag.e2e.ts` 守著用捲軸拖回底部重新貼底，以及在 thumb 上往上滾停止貼底。沒有測試的：用觸控往上捲停止貼底，以及用觸控、滾輪或按鍵捲回底部重新貼底。
   - **程式捲動一律瞬間到位、捲完才標示與聚焦**。聚焦帶 `preventScroll`，不再捲一次：定位訊息（`features/transcript/locate.ts`）、觀測分頁（`features/trace/panel.tsx`、`groups.tsx`）。smooth 的例外見 §7。
   - **閱讀中不移動內容**：往前翻接上更早的內容時，保住原本的位置（`features/transcript/earlier-pager.tsx`）。圖片與圖表先帶寬高留位（`features/figure/card.tsx`）。
   - **捲動觸發的動作要有同等的按鈕**：往前翻在往上捲到頂端附近時自動載入；同一個位置一直有看得見的「載入更早的對話」鈕，失敗換成「再試一次」。自動載入只認往上的滾輪、手指或按鍵；捲軸位置本身不算（`earlier-pager.tsx`）。

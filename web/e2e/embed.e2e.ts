@@ -19,6 +19,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { THREADS_PATH } from '@nexus/wire';
 import { EMBED_UNAUTHORIZED_TEXT } from '../src/shared/connection/embed-unauthorized';
 
+import { launchWithClassicScrollbars } from './classic-scrollbar';
 import { startE2eServe, SUBMIT_RECORD_ROW, type E2eServe, type ScriptTurn } from './serve';
 import { shot as saveShot } from './shot';
 
@@ -71,9 +72,10 @@ async function openDemo(
   viewport = { width: 1100, height: 760 },
   beforeDemo?: (page: Page) => Promise<void>,
   extraRows?: string,
+  chrome = browser,
 ): Promise<Page> {
   serve = await startE2eServe(turns, `${SUBMIT_RECORD_ROW}${extraRows ?? ''}`);
-  const page = await browser.newPage({ viewport });
+  const page = await chrome.newPage({ viewport });
   await serve.signIn(page);
   await page.goto(serve.url);
   await beforeDemo?.(page);
@@ -1795,5 +1797,83 @@ describe('換票登入（#2370）', () => {
       );
     }, used);
     expect(failure).toEqual({ name: 'NexusSignInError', code: 'ticket_invalid' });
+  });
+});
+
+describe('對話捲軸的把手（#4292）', () => {
+  test('元件頂端捲出宿主頁的畫面時，在 thumb 上按一下：讀的位置不動，也不變成貼底', async () => {
+    const chrome = await launchWithClassicScrollbars();
+    try {
+      const paragraphs = (label: string) =>
+        Array.from({ length: 20 }, (_, i) => `${label} 第 ${String(i)} 段。`).join('\n\n');
+      const figure = {
+        name: 'diagram',
+        args: {
+          type: 'line',
+          title: '月趨勢',
+          data: { labels: ['1月', '2月'], series: [{ name: 'A', values: [3, 5] }] },
+        },
+      };
+      const page = await openDemo(
+        [
+          { content: '', toolCalls: [figure] },
+          ...['甲', '乙', '丙', '丁'].map((label) => ({ content: paragraphs(label) })),
+        ],
+        undefined,
+        undefined,
+        undefined,
+        chrome,
+      );
+      for (const label of ['甲', '乙', '丙', '丁']) {
+        await send(page, `要${label}`);
+        await transcript(page).getByText(`${label} 第 19 段。`).waitFor({ timeout: 30_000 });
+        await settled(page);
+      }
+      await page.evaluate(() => {
+        const chat = document.querySelector<HTMLElement>('nexus-chat')!;
+        chat.style.cssText = 'position:absolute;left:0;top:0;width:600px;height:700px;z-index:99';
+        document.body.append(chat);
+        const tall = document.createElement('div');
+        tall.style.height = '3000px';
+        document.body.append(tall);
+        for (const each of [document.documentElement, document.body]) {
+          each.style.height = 'auto';
+          each.style.overflow = 'visible';
+        }
+        window.scrollTo(0, 200);
+      });
+      await page.waitForTimeout(800);
+      const viewport = page.locator('nexus-chat [data-slot="message-scroller-viewport"]');
+      await viewport.evaluate((el) => {
+        el.scrollTop = el.scrollHeight - el.clientHeight - 500;
+      });
+      await page.waitForTimeout(400);
+      const read = () =>
+        viewport.evaluate((el) => ({
+          top: el.scrollTop,
+          distance: el.scrollHeight - el.clientHeight - el.scrollTop,
+        }));
+      const before = await read();
+      const { x, y, edge } = await viewport.evaluate((node) => {
+        const el = node as HTMLElement;
+        const box = el.getBoundingClientRect();
+        const scale = box.height / el.scrollHeight;
+        return {
+          x: box.right - (el.offsetWidth - el.clientWidth) / 2,
+          y: box.top + (el.scrollTop + el.clientHeight / 2) * scale,
+          edge: box.top,
+        };
+      });
+      expect(edge, '元件頂端要在畫面外').toBeLessThan(0);
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.waitForTimeout(300);
+      expect.soft(await read(), '按住時').toEqual(before);
+      await page.mouse.up();
+      await page.waitForTimeout(500);
+      expect.soft(await read(), '放開後').toEqual(before);
+    } finally {
+      await chrome.close();
+    }
   });
 });

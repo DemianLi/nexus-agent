@@ -102,6 +102,7 @@ import {
 } from '@/features/threads';
 import { RetryNotice } from '@/features/transcript/retry-notice';
 import { handOffFocus, useFocusHandoff } from '@/shared/lib/use-focus-handoff';
+import { ScrollThumbGrip } from '@/features/transcript/scroll-thumb-grip';
 import { useScrollButtonClearance } from '@/features/transcript/use-scroll-button-clearance';
 import {
   STOPPED_FOOTER_TEXT,
@@ -806,6 +807,7 @@ export function Transcript({
             ))}
           </MessageScrollerContent>
         </MessageScrollerViewport>
+        <ScrollThumbGrip viewport={viewport} />
         {/* 壓到對話裡的輸入區（子代理面板）就藏起來（#1295，`use-scroll-button-clearance.ts`）。 */}
         <MessageScrollerButton
           className="size-11 data-[obscuring]:invisible lg:size-7"
