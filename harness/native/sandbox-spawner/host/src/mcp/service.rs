@@ -9,6 +9,7 @@
 //! | `open` | 串流 | `{ "server": <一台 server 的設定> 或 "name": <`servers` 表裡的名字>, "elicitation"?: bool }`（兩個只能給一個；`namesOnly` 時只收 `name`） | 向池取這份設定的連線，送清單，之後一直掛著當綁定 |
 //! | `call` | 串流 | `{ "open": <同一條連線上 open 的呼叫編號>, "method": <方法>, "params": <JSON 文字> }` | 送一次請求到那份連線，送回結果 |
 //! | `control` | 單次 | `{ "server": <serverName>, "action": "status" \| "reconnect" \| "disable" \| "enable" }` | 對池裡叫這個名字的每一份做那個動作（[`Command::Control`]），回 `[{"label","status","attempt","maxAttempts"}]`。宿主只放行前台（`crate::host::calls::FRONT_ONLY`） |
+//! | `probe` | 單次 | `{ "name": <`servers` 表裡的名字>, "elicitation"?: bool }` | 試連：向池取一次這份連線、不留綁定（[`Command::Probe`]），回 `{"warning": <原因> \| null}`；寫了 `failOnStartupError` 的列取用失敗以服務的錯收尾。宿主只放行前台 |
 //!
 //! **MCP 的酬載一律是 JSON 文字**，切成字串塊送：宿主的框有巢狀與大小上限，MCP 的酬載不受它們限。
 //!
@@ -134,6 +135,7 @@ struct Request {
     phase: CallPhase,
 }
 
+/// 單次回答的呼叫（`control`、`probe`）。
 struct Control {
     bridge: u64,
     result: Option<Result<String, String>>,
@@ -190,10 +192,9 @@ impl Client {
     }
 
     fn start_open(&mut self, key: CallKey, payload: &Value) -> Progress {
-        let elicitation = match payload.get("elicitation") {
-            None | Some(Value::Null) => false,
-            Some(Value::Bool(b)) => *b,
-            Some(_) => return Progress::Err(Fault::BadPayload, "elicitation 要是布林".into()),
+        let elicitation = match elicitation_of(payload) {
+            Ok(elicitation) => elicitation,
+            Err(refused) => return refused,
         };
         if let Some(extra) = unknown_field(payload, &["server", "name", "elicitation"]) {
             return Progress::Err(Fault::BadPayload, format!("open 不認得的欄位 {extra}"));
@@ -359,6 +360,41 @@ impl Client {
         Progress::Pending
     }
 
+    fn start_probe(&mut self, key: CallKey, payload: &Value) -> Progress {
+        let elicitation = match elicitation_of(payload) {
+            Ok(elicitation) => elicitation,
+            Err(refused) => return refused,
+        };
+        if let Some(extra) = unknown_field(payload, &["name", "elicitation"]) {
+            return Progress::Err(Fault::BadPayload, format!("probe 不認得的欄位 {extra}"));
+        }
+        let Some(name) = payload.get("name") else {
+            return Progress::Err(Fault::BadPayload, "缺少 name".into());
+        };
+        let server = match self.by_name(name) {
+            Ok(server) => Box::new(server),
+            Err((fault, error)) => return Progress::Err(fault, error),
+        };
+        if let Some(refusal) = refuse_https(&server, &self.trust, &self.proxy) {
+            return Progress::Err(Fault::Failed, refusal);
+        }
+        let elicitation = elicitation && server.elicitation;
+        let id = self.next_id(key);
+        self.bridge.send(Command::Probe {
+            id,
+            server,
+            elicitation,
+        });
+        self.controls.insert(
+            key,
+            Control {
+                bridge: id,
+                result: None,
+            },
+        );
+        Progress::Pending
+    }
+
     fn poll_control(&mut self, key: CallKey) -> Progress {
         if self.controls.get(&key).is_some_and(|c| c.result.is_none()) {
             return Progress::Pending;
@@ -496,6 +532,18 @@ fn document(opened: &Opened) -> String {
     )
 }
 
+/// `elicitation` 欄位：沒給是 `false`。
+fn elicitation_of(payload: &Value) -> Result<bool, Progress> {
+    match payload.get("elicitation") {
+        None | Some(Value::Null) => Ok(false),
+        Some(Value::Bool(b)) => Ok(*b),
+        Some(_) => Err(Progress::Err(
+            Fault::BadPayload,
+            "elicitation 要是布林".into(),
+        )),
+    }
+}
+
 fn unknown_field<'a>(payload: &'a Value, known: &[&str]) -> Option<&'a str> {
     payload
         .as_object()?
@@ -508,7 +556,7 @@ impl Remote for Client {
     fn method(&self, name: &str) -> Option<MethodKind> {
         match name {
             "open" | "call" => Some(MethodKind::Stream),
-            "control" => Some(MethodKind::Unary),
+            "control" | "probe" => Some(MethodKind::Unary),
             _ => None,
         }
     }
@@ -528,6 +576,7 @@ impl Remote for Client {
             "open" => self.start_open(key, &payload),
             "call" => self.start_call(key, &payload),
             "control" => self.start_control(key, &payload),
+            "probe" => self.start_probe(key, &payload),
             _ => Progress::Err(Fault::Failed, "沒有這個方法".into()),
         }
     }
