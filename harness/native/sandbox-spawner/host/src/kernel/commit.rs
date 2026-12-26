@@ -38,8 +38,8 @@ use super::binding::Subject;
 use super::fiber::{Entry, Placement};
 use super::service::Impl;
 use super::{
-    ConfigError, FiberId, Health, Kernel, KernelError, KernelEvent, Plugin, Reject, Rejected, Row,
-    Spec,
+    ConfigError, FiberId, FiberReport, Health, Kernel, KernelError, KernelEvent, Plugin, Reject,
+    Rejected, Row, Spec,
 };
 use crate::json::Value;
 
@@ -139,6 +139,27 @@ impl Kernel {
                 Err(error)
             }
         }
+    }
+
+    /// 在跑的那次提交切換後要收掉的 fiber（換掉的與拿掉的）；沒有提交是空的。
+    pub fn replaced_by_commit(&self) -> Vec<FiberId> {
+        self.commit
+            .as_ref()
+            .map_or_else(Vec::new, |c| c.doomed.clone())
+    }
+
+    /// 根底下現在算數的列：提交管著、還要掛著、不是候選。
+    pub fn formal_rows(&self) -> Vec<FiberReport> {
+        let formal: HashSet<FiberId> = self.managed_children(self.root).into_iter().collect();
+        self.report()
+            .into_iter()
+            .filter(|fiber| formal.contains(&fiber.id))
+            .collect()
+    }
+
+    /// 還有記下來沒做的轉換。
+    pub fn has_pending_steps(&self) -> bool {
+        !self.dirty.is_empty()
     }
 
     fn begin_commit(&mut self, tree: &Tree) -> Result<CommitId, CommitError> {

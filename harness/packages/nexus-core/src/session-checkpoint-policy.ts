@@ -159,7 +159,8 @@ export function createSessionCheckpointMiddleware(sessions: CheckpointSessions):
  * 因此**沒有 `config`**：寫了也沒有作用（`parseEntryConfig` 照 dsh 原樣交下去、不驗，產品路徑上啟動時印警告）。
  *
  * **關掉它之後**：日誌只在寫回窗口到期與收尾時落地。正常收尾一樣完整，但收尾被打斷時，
- * 丟的可能是整輪（見檔頭「為什麼要有它」）。沒有任何測試會因此紅——那正是要寫下來的理由。
+ * 丟的可能是整輪（見檔頭「為什麼要有它」）。模型被叫那一刻前面的事件已經落盤，由 `harness/apps/harness` 的
+ * `session-checkpoint-before-model.test.ts` 守著。
  */
 export const sessionCheckpointPlugin: NexusPlugin = {
   name: SESSION_CHECKPOINT_PLUGIN_NAME,

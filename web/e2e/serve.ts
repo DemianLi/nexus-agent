@@ -19,8 +19,10 @@ import { onTestFinished } from 'vitest';
  *   `harness/packages/nexus-plugin-model-script/src/index.ts` 檔頭。呼叫方可在前面多接幾列（`extraRows`）。
  * - **不比呼叫端活得久**：serve 經 harness 的看守程式（`serve-leash.mjs`，用路徑執行、不 import）起。呼叫端行程結束、
  *   父行程不在了（vitest 主行程被殺）或在一支測試裡起的那支測試結束（含逾時），serve 都收掉。
- * - **零憑證**：子行程的環境只有 `PATH`、`TSX_TSCONFIG_PATH` 與暫存的 `HOME`、`NEXUS_AGENT_HOME`，不繼承呼叫端的環境；cwd 與 home 都是暫存目錄，
- *   讀不到任何 `.env`，key 進不來。模型是行程內的腳本，不打模型端點。
+ * - **零憑證**：子行程（帳號 CLI 與 serve）的環境只有 `PATH`、`TSX_TSCONFIG_PATH`、`TSX_DISABLE_CACHE` 與暫存的 `HOME`、
+ *   `NEXUS_AGENT_HOME`，不繼承呼叫端的環境；cwd 與 home 都是暫存目錄，讀不到任何 `.env`，key 進不來。模型是行程內的腳本，不打模型端點。
+ * - **不寫共用暫存區**：子行程沒有 `TMPDIR`，tsx 寫進暫存區的東西會落在共用的 `tsx-<uid>/`。所以用 `node --import` 載入它
+ *   （`tsx` 指令另開一條 IPC pipe），並以 `TSX_DISABLE_CACHE` 關掉轉譯快取。
  * - **行程模型**：跑 e2e 的環境設了 `NEXUS_E2E_PROCESS_MODEL=per-thread` 就用 per-thread 起（#2341，只在 Linux
  *   起得來），監督行程的路徑由 `NEXUS_SUPERVISOR_BIN` 給。
  * - **agent loop**：設了 `NEXUS_E2E_AGENT_LOOP` 就照它帶 `--agent-loop`，沒設是 serve 的預設 `langgraph`。
@@ -31,10 +33,9 @@ const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const LEASH = fileURLToPath(
   new URL('../../harness/apps/harness/src/serve-leash.mjs', import.meta.url),
 );
-const TSX = join(ROOT, 'node_modules', '.bin', 'tsx');
 const SERVE = join(ROOT, 'harness', 'apps', 'harness', 'src', 'serve.ts');
 const TSCONFIG = join(ROOT, 'tsconfig.runtime.json');
-/** 給看守程式起的 `node --import`：serve 的 cwd 是暫存目錄，裸名解析不到。 */
+/** 子行程的 `node --import`：它們的 cwd 是暫存目錄，裸名解析不到。 */
 const TSX_LOADER = import.meta.resolve('tsx');
 
 export const SUBMIT_RECORD_ROW = '- id: submit-record\n  disabled: false\n';
@@ -194,6 +195,17 @@ ${composition === '1' ? '    composition: true\n' : ''}${rows}`,
   };
 }
 
+/** 子行程的整份環境。 */
+function childEnv(home: string, harnessHome: string): Record<string, string | undefined> {
+  return {
+    PATH: process.env.PATH,
+    HOME: home,
+    NEXUS_AGENT_HOME: harnessHome,
+    TSX_TSCONFIG_PATH: TSCONFIG,
+    TSX_DISABLE_CACHE: '1',
+  };
+}
+
 function exited(child: ChildProcess): Promise<void> {
   return child.exitCode !== null || child.signalCode !== null
     ? Promise.resolve()
@@ -278,12 +290,7 @@ export async function startE2eServeFrom(
     }
     const leash = spawn(process.execPath, [LEASH, '--import', TSX_LOADER, ...next.args], {
       cwd: dir,
-      env: {
-        PATH: process.env.PATH,
-        HOME: home,
-        NEXUS_AGENT_HOME: harnessHome,
-        TSX_TSCONFIG_PATH: TSCONFIG,
-      },
+      env: childEnv(home, harnessHome),
       // 自成一組：呼叫端整組被殺時看守程式要活下來收 serve。
       detached: true,
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -370,13 +377,9 @@ async function addAccount(
   harnessHome: string,
 ): Promise<void> {
   const child = spawn(
-    TSX,
-    ['--tsconfig', TSCONFIG, accountCli, 'add', '--id', account.id, '--role', 'developer-admin'],
-    {
-      cwd,
-      env: { PATH: process.env.PATH ?? '', HOME: home, NEXUS_AGENT_HOME: harnessHome },
-      stdio: ['pipe', 'pipe', 'pipe'],
-    },
+    process.execPath,
+    ['--import', TSX_LOADER, accountCli, 'add', '--id', account.id, '--role', 'developer-admin'],
+    { cwd, env: childEnv(home, harnessHome), stdio: ['pipe', 'pipe', 'pipe'] },
   );
   let output = '';
   child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));

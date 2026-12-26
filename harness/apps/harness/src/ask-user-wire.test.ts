@@ -30,6 +30,7 @@ import {
   isQuestionPending,
   reduceConversation,
 } from '@nexus/wire';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PrunedMemorySaver } from './pruned-memory-saver.js';
@@ -62,13 +63,18 @@ interface Session {
   close(): Promise<void>;
 }
 
-async function open(threadId: string): Promise<Session> {
+async function open(
+  threadId: string,
+  args: Record<string, unknown> = { questions: QUESTIONS },
+  agentLoop?: 'langgraph' | 'native',
+): Promise<Session> {
   const built = await createNexusAgent({
+    ...(agentLoop !== undefined && { agentLoop }),
     model: new ScriptedChatModel({
       turns: [
         {
           content: '我先問一下。',
-          toolCalls: [{ name: ASK_USER_QUESTION_TOOL_NAME, args: { questions: QUESTIONS } }],
+          toolCalls: [{ name: ASK_USER_QUESTION_TOOL_NAME, args }],
         },
         { content: '收工。' },
         { content: '再收一次工。' },
@@ -353,6 +359,70 @@ describe('停在提問時按停止：碼跨線（#667）', () => {
       .reduce(reduceConversation, emptyConversation())
       .entries.filter((entry) => entry.kind === 'tool');
     expect(replayed.at(-1)).toMatchObject({ status: 'failed', errorCode: STOPPED_ON_QUESTION });
+    await session.close();
+  });
+});
+
+/** 模型寫錯格式的參數，web 的提問卡測試讀同一份（`features/question/view.test.ts`）。 */
+const SHAPES = JSON.parse(
+  readFileSync(
+    new URL(
+      '../../../packages/nexus-wire/src/ask-user-argument-shapes.fixture.json',
+      import.meta.url,
+    ),
+    'utf8',
+  ),
+) as {
+  accepted: {
+    name: string;
+    args: Record<string, unknown>;
+    canonical: { questions: Array<Record<string, unknown> & { id: string }> };
+  }[];
+  rejected: { name: string; args: Record<string, unknown> }[];
+};
+
+describe.each(['langgraph', 'native'] as const)('模型寫錯格式的參數：%s', (agentLoop) => {
+  it.each(SHAPES.accepted)('$name：提問卡、交回模型的答案都跟正確格式一樣', async (shape) => {
+    const session = await open('shape', shape.args, agentLoop);
+    await pullUntil(session, (s) => s.state.status === 'awaiting-input');
+    const pending = session.state.pendings[0];
+    if (pending === undefined || !isQuestionPending(pending)) {
+      throw new Error(`掛著的不是問答：${JSON.stringify(pending)}`);
+    }
+    expect(pending.questions).toEqual(
+      shape.canonical.questions.map(({ multi_select, ...rest }) => ({
+        ...rest,
+        ...(multi_select !== undefined && { multiSelect: multi_select }),
+      })),
+    );
+
+    const answers = shape.canonical.questions.map(({ id }) => ({ id, selected: ['一樓'] }));
+    session.state = appendAnswers(session.state, pending.interruptId, answers);
+    await session.client.inputRespond('shape', {
+      namespace: [...pending.namespace],
+      interrupt_id: pending.interruptId,
+      response: answerResponse(answers),
+    });
+    await pullUntil(session, (s) => settled(2)(s.state));
+
+    const message = toolMessageOf(session);
+    expect(message.status).toBe('success');
+    expect(JSON.parse(String(message.content))).toEqual({ answers });
+    // 日誌與卡上留的是模型送出的原文。
+    expect(JSON.parse(lastToolEntry(session).input)).toEqual(shape.args);
+    const replayed = historyFrames(session.log(), DEFAULT_TOOL_TEXT_MAX_BYTES)
+      .reduce(reduceConversation, emptyConversation())
+      .entries.filter((entry) => entry.kind === 'tool');
+    expect(replayed).toHaveLength(1);
+    expect(replayed[0]?.kind === 'tool' && JSON.parse(replayed[0].input)).toEqual(shape.args);
+    await session.close();
+  });
+
+  it.each(SHAPES.rejected)('$name：照樣拒絕，沒有問任何人', async (shape) => {
+    const session = await open('shape', shape.args, agentLoop);
+    await pullUntil(session, (s) => settled(1)(s.state));
+    expect(session.frames.some((frame) => frame.method === 'input.requested')).toBe(false);
+    expect(toolMessageOf(session).status).toBe('error');
     await session.close();
   });
 });

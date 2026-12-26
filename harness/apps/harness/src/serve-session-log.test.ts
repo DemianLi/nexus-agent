@@ -27,6 +27,7 @@ import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import {
   closedSessionEvents,
+  orphanLogsUnder,
   rewriteSessionHeader,
   sessionEventsOf,
   sessionHeaderOf,
@@ -433,6 +434,7 @@ describe('重開 server 之後接得回同一條 thread', () => {
       expect(events.map((event) => event.seq)).toEqual(events.map((_, index) => index));
       expect(count(events, 'session/end-seed')).toBe(1);
       expect(count(events, 'turn/start')).toBe(2);
+      expect(await orphanLogsUnder(root)).toEqual([]);
     },
   );
 

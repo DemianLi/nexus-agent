@@ -216,7 +216,7 @@ describe('過期：續上的不切，沒續上的切（#1827 D239 Q5 (c)）', ()
     const renewing = embed('alice', 'r'.repeat(64));
     const lapsing = embed('alice', 'l'.repeat(64));
     const pairOf = (who: EmbedPrincipal) =>
-      cookies.issue('localhost', who).setCookie.split(';', 1)[0]!;
+      cookies.issue('localhost', who, false).setCookie.split(';', 1)[0]!;
     const oldRenewing = pairOf(renewing);
     const oldLapsing = pairOf(lapsing);
     const { handler, streams } = rig({
@@ -231,7 +231,7 @@ describe('過期：續上的不切，沒續上的切（#1827 D239 Q5 (c)）', ()
 
     // 到期前 60 秒續期：同一條登入換到一顆新的（兌換成功時 `embed/session.ts` 叫這一支）。
     clock += 840_000;
-    cookies.recordRenewal(renewing, cookies.issue('localhost', renewing).expiresAt);
+    cookies.recordRenewal(renewing, cookies.issue('localhost', renewing, false).expiresAt);
     clock += 60_001;
 
     await expect(dropped.next()).rejects.toThrow('重驗沒過');

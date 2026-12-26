@@ -292,6 +292,14 @@ function pageStarts(events: readonly SessionEvent[]): readonly boolean[] {
 }
 
 /**
+ * 送上 wire 的呼叫 id。wire 只收字串，已存的日誌裡可能是數字、布林或 `null`：換成 JSON 文字，跟寫入時的轉換與 web 用樣板字串組卡片
+ * 鍵的結果相同。畫面上因此不分 `1` 與 `"1"`，同供應商重用編號。
+ */
+function wireCallId(callId: string): string {
+  return typeof callId === 'string' ? callId : JSON.stringify(callId);
+}
+
+/**
  * **不帶 `seq`**。帶了的話之後的即時 frame 全被當成重複丟掉，見 `@nexus/wire` 的 `historyPath`。namespace 一律
  * 是 root：讀的是 root 那份日誌，子代理的在它自己那份（列表也不列子代理）。
  */
@@ -353,7 +361,7 @@ export function deliverablesData(
   readonly payload: DeliverablesPresentedPayload;
 } {
   const payload: DeliverablesPresentedPayload = {
-    callId: presented.callId,
+    callId: wireCallId(presented.callId),
     seq,
     files: presented.files.map((file) => ({ ...file })),
   };
@@ -628,7 +636,7 @@ export function subagentCatalogData(catalog: SessionEventMap['subagent/catalog']
 } {
   return {
     name: SUBAGENT_CATALOG,
-    payload: { childId: catalog.childId, callId: catalog.callId, mode: catalog.mode },
+    payload: { childId: catalog.childId, callId: wireCallId(catalog.callId), mode: catalog.mode },
   };
 }
 
@@ -1024,7 +1032,7 @@ export function historyFrames(
         frames.push(
           toolsFrame(event.time, {
             event: 'tool-started',
-            tool_call_id: event.data.callId,
+            tool_call_id: wireCallId(event.data.callId),
             tool_name: event.data.name,
             input: event.data.arguments,
           }),
@@ -1065,7 +1073,7 @@ export function historyFrames(
         frames.push(
           toolsFrame(event.time, {
             event: 'tool-finished',
-            tool_call_id: event.data.callId,
+            tool_call_id: wireCallId(event.data.callId),
             failed: event.data.isError,
             ...(reason !== undefined ? { message: reason } : {}),
             ...(meta !== undefined ? { meta } : {}),
@@ -1108,7 +1116,9 @@ export function historyFrames(
         const callId = approvalCalls.get(event.data.id);
         approvalCalls.delete(event.data.id);
         if (event.data.outcome === 'allowed-once' && callId !== undefined) {
-          frames.push(toolsFrame(event.time, { event: 'tool-approved', tool_call_id: callId }));
+          frames.push(
+            toolsFrame(event.time, { event: 'tool-approved', tool_call_id: wireCallId(callId) }),
+          );
         }
         break;
       }
@@ -1161,7 +1171,9 @@ export function historyFrames(
       for (const [callId, name] of unsettled) {
         // 停在核准上的那顆不發：`tool-started` 開的卡本來就是執行中，同即時。
         if (awaitingInput.gatedTools.has(name)) continue;
-        frames.push(toolsFrame(last.time, { event: 'tool-suspended', tool_call_id: callId }));
+        frames.push(
+          toolsFrame(last.time, { event: 'tool-suspended', tool_call_id: wireCallId(callId) }),
+        );
       }
       // 不收：那一輪在 server 上還停在那裡，畫面停在忙著，「停止」就是收回那幾顆。
     }

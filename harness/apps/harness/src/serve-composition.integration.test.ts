@@ -1,4 +1,4 @@
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, type ChildProcess } from 'node:child_process';
 import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { connect, createServer } from 'node:net';
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
 import { createWireClient } from '@nexus/wire';
 import type { AiEntry, ConversationState } from '@nexus/wire';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { HOST_FORCED } from './cli-composition.js';
 import { fetchWithCookie, foldTurn, loginToServe } from './fixtures.js';
@@ -17,8 +17,10 @@ import { freePort } from './free-port.fixture.js';
 import { DEV_ONLY_NOTICE } from './process-launcher.js';
 import { PROCESS_SHUTDOWN_TIMEOUT_MS } from './process-shutdown.js';
 import { PAIR_KILLED_ON_EXIT } from './serve-composition.js';
+import { EXIT_PROBE, ownExitCode } from './serve-exit-probe.fixture.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { scriptedPatchText } from './scripted-serve.js';
+import { servePid, spawnServe } from './spawn-serve.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();
@@ -29,20 +31,17 @@ const TSX = import.meta.resolve('tsx');
 const LISTENING_URL = /nexus-agent 在 (http:\/\/127\.0\.0\.1:\d+)\//u;
 const CORDIS_LOADED = '[模組圖] 載到 Cordis';
 
-const children: ChildProcess[] = [];
+const children: { readonly child: ChildProcess; readonly pid: number }[] = [];
 const strays: number[] = [];
 
 afterEach(async () => {
   for (const pid of strays.splice(0)) {
     if (alive(pid)) signalPid(pid, 'SIGKILL');
   }
-  for (const child of children.splice(0)) {
+  for (const { child, pid: serve } of children.splice(0)) {
     if (child.exitCode === null && child.signalCode === null) {
-      const pair =
-        child.pid === undefined
-          ? []
-          : [...pidsOf('nexus-host', child.pid), ...pidsOf('nexus-composition', child.pid)];
-      child.kill('SIGKILL');
+      const pair = [...pidsOf('nexus-host', serve), ...pidsOf('nexus-composition', serve)];
+      signalPid(serve, 'SIGKILL');
       await new Promise((resolve) => child.once('exit', resolve));
       for (const pid of pair) {
         if (!(await gone(pid))) {
@@ -55,7 +54,10 @@ afterEach(async () => {
 });
 
 interface Started {
+  /** 看守程式；它的結束碼是 serve 的。訊號不送給它。 */
   readonly child: ChildProcess;
+  /** serve 本身的 pid。 */
+  readonly pid: number;
   readonly home: string;
   readonly dir: string;
   readonly tmp: string;
@@ -68,8 +70,6 @@ interface StartOptions {
   readonly extraRows?: string;
   readonly wrap?: (dir: string, binary: string) => string;
   readonly withoutCompositionEnv?: boolean;
-  /** serve 自己當組長（模擬終端的前景行程組），送給「整組」的訊號才不會打到 vitest。 */
-  readonly groupLeader?: boolean;
   readonly path?: string;
   readonly port?: number;
 }
@@ -96,9 +96,19 @@ async function start(
   const tmp = await mkdtemp(join(tmpdir(), 'ns-'));
   temps.trackTemp(tmp);
   const port = options.port ?? (await freePort());
-  const child = spawn(
-    process.execPath,
-    ['--import', TSX, FIXTURE, '--port', String(port), '--patch', patch, ...serveArgs],
+  const child = spawnServe(
+    [
+      '--import',
+      EXIT_PROBE,
+      '--import',
+      TSX,
+      FIXTURE,
+      '--port',
+      String(port),
+      '--patch',
+      patch,
+      ...serveArgs,
+    ],
     {
       cwd: dir,
       env: {
@@ -112,16 +122,16 @@ async function start(
           TSX_TSCONFIG_PATH: process.env.TSX_TSCONFIG_PATH,
         }),
       },
-      stdio: ['ignore', 'pipe', 'pipe'],
-      detached: options.groupLeader === true,
     },
   );
-  children.push(child);
+  const served = servePid(child);
   let log = '';
   child.stdout?.on('data', (chunk: Buffer) => (log += chunk.toString('utf8')));
   child.stderr?.on('data', (chunk: Buffer) => (log += chunk.toString('utf8')));
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
-  return { child, home, dir, tmp, log: () => log, exited };
+  const pid = await served;
+  children.push({ child, pid });
+  return { child, pid, home, dir, tmp, log: () => log, exited };
 }
 
 function script(dir: string, lines: readonly string[]): string {
@@ -265,7 +275,7 @@ async function listenerClosed(url: string): Promise<void> {
 
 async function pairOf(started: Started): Promise<{ host: number; composition: number }> {
   await turnIn(started, 'thread-p');
-  const serve = started.child.pid!;
+  const serve = started.pid;
   const [host] = pidsOf('nexus-host', serve);
   const [composition] = pidsOf('nexus-composition', serve);
   expect(host).toBeDefined();
@@ -369,7 +379,7 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
     const logged = readdirSync(sessions, { recursive: true }).map(String);
     expect(logged.some((path) => path.includes('thread-a'))).toBe(true);
 
-    started.child.kill('SIGTERM');
+    signalPid(started.pid, 'SIGTERM');
     expect(await started.exited).toBe(0);
   }, 180_000);
 
@@ -454,7 +464,7 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
     expect(dirname(pairDir!)).toBe(started.tmp);
     expect(existsSync(pairDir!)).toBe(true);
 
-    started.child.kill('SIGTERM');
+    signalPid(started.pid, 'SIGTERM');
     expect(await started.exited).toBe(0);
     expect(started.log()).not.toContain(PAIR_KILLED_ON_EXIT);
     expect(alive(composition)).toBe(false);
@@ -484,7 +494,7 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
     expect(pairDir).toBeDefined();
     // 先停住組合行程：serve 收尾時的日誌 flush 等不到回覆，不會搶在它死掉之前收完。
     signalPid(composition, 'SIGSTOP');
-    started.child.kill('SIGTERM');
+    signalPid(started.pid, 'SIGTERM');
     // listener 關了才殺：此時收尾確實開始了。橋斷 `BRIDGE_LOST_POLL_MS` 之後葉子仍會以 70 結束，除非那之前收尾已失敗、走到收一對。
     await listenerClosed(url);
     signalPid(composition, 'SIGKILL');
@@ -502,7 +512,7 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
     const pairDir = /--plugins (\S+)\/host-plugins\.json/u.exec(argsOf(host))?.[1];
     expect(pairDir).toBeDefined();
     signalPid(composition, 'SIGSTOP');
-    started.child.kill('SIGTERM');
+    signalPid(started.pid, 'SIGTERM');
     expect(await started.exited).toBe(0);
     expect(started.log()).toContain(PAIR_KILLED_ON_EXIT);
     expect(await gone(composition)).toBe(true);
@@ -511,9 +521,10 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
   }, 180_000);
 
   it('終端按 Ctrl-C（整組 SIGINT）：一對不在 serve 的行程組，serve 照順序收完、以 130 結束，不報收尾失敗', async () => {
-    const started = await start([], COMPOSITION, { groupLeader: true });
+    // serve 自成一組（看守程式起的），同終端的前景行程組：送給「整組」的訊號不會打到 vitest。
+    const started = await start();
     const { host, composition } = await pairOf(started);
-    const serve = started.child.pid!;
+    const serve = started.pid;
     strays.push(composition, host);
     const pairDir = /--plugins (\S+)\/host-plugins\.json/u.exec(argsOf(host))?.[1];
     expect(pairDir).toBeDefined();
@@ -521,6 +532,8 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
     const hit = signalGroup(serve, 'SIGINT');
     expect(hit).toContain(serve);
     expect(await started.exited).toBe(130);
+    // 看守程式把「被 SIGINT 殺掉」也回 130：這一行才證明是 serve 自己收完結束的。
+    await vi.waitFor(() => expect(ownExitCode(started.log())).toBe(130));
     expect(started.log()).not.toContain('收尾失敗');
     expect(started.log()).not.toContain(PAIR_KILLED_ON_EXIT);
     expect(await gone(composition)).toBe(true);
@@ -538,7 +551,7 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
     const pairDir = /--plugins (\S+)\/host-plugins\.json/u.exec(argsOf(host))?.[1];
     expect(pairDir).toBeDefined();
     signalPid(host, 'SIGSTOP');
-    started.child.kill('SIGTERM');
+    signalPid(started.pid, 'SIGTERM');
     expect(await started.exited).toBe(0);
     expect(started.log()).not.toContain('serve 收尾逾時');
     expect(await gone(host)).toBe(true);
@@ -558,7 +571,7 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
     const stubborn = await stubbornPids(pidsFile);
     strays.push(composition, host, ...stubborn);
     const at = Date.now();
-    started.child.kill('SIGTERM');
+    signalPid(started.pid, 'SIGTERM');
     expect(await started.exited).toBe(0);
     expect(Date.now() - at).toBeLessThan(5_000);
     expect(started.log()).not.toContain('serve 收尾逾時');
@@ -579,7 +592,7 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
     const stubborn = await stubbornPids(pidsFile);
     strays.push(composition, host, ...stubborn);
     signalPid(host, 'SIGSTOP');
-    started.child.kill('SIGTERM');
+    signalPid(started.pid, 'SIGTERM');
     expect(await started.exited).toBe(0);
     expect(started.log()).not.toContain('serve 收尾逾時');
     expect(started.log()).toContain(HOST_FORCED);
@@ -600,7 +613,7 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
     const stubborn = await stubbornPids(pidsFile);
     strays.push(composition, host, ...stubborn);
     signalPid(host, 'SIGSTOP');
-    started.child.kill('SIGTERM');
+    signalPid(started.pid, 'SIGTERM');
     expect(await started.exited).toBe(0);
     expect(started.log()).toContain(HOST_FORCED);
     expect(await gone(host)).toBe(true);
@@ -621,9 +634,9 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
     const pairDir = /--plugins (\S+)\/host-plugins\.json/u.exec(argsOf(host))?.[1];
     expect(pairDir).toBeDefined();
     signalPid(host, 'SIGSTOP');
-    started.child.kill('SIGTERM');
+    signalPid(started.pid, 'SIGTERM');
     await new Promise((resolve) => setTimeout(resolve, 50));
-    started.child.kill('SIGTERM');
+    signalPid(started.pid, 'SIGTERM');
     expect(await started.exited).toBe(0);
     expect(started.log()).toContain(PAIR_KILLED_ON_EXIT);
     expect(await gone(composition)).toBe(true);
@@ -638,7 +651,7 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
     strays.push(composition, host);
     const pairDir = /--plugins (\S+)\/host-plugins\.json/u.exec(argsOf(host))?.[1];
     expect(pairDir).toBeDefined();
-    started.child.kill('SIGHUP');
+    signalPid(started.pid, 'SIGHUP');
     expect(await started.exited).toBe(0);
     expect(await gone(composition)).toBe(true);
     expect(await gone(host)).toBe(true);
@@ -715,7 +728,7 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
     const state = await turnIn(started, 'thread-m');
     const tools = JSON.stringify(state.entries.filter((entry) => entry.kind === 'tool'));
     expect(tools).toContain('已登記：x');
-    const serve = started.child.pid!;
+    const serve = started.pid;
     const [host] = pidsOf('nexus-host', serve);
     expect(host).toBeDefined();
     const servers = pidsOf(marker);

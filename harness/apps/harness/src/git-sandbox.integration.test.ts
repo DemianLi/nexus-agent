@@ -12,6 +12,7 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -308,16 +309,23 @@ describe.skipIf(BINARY === undefined)('真的 spawner 跑 git', () => {
   });
 
   it('後代脫離行程群組還抓著 stdout：逾時之內結算，不等它', async () => {
+    // leader 結束時 spawner 殺整個行程群組，所以要等後代 `setsid` 之後寫出記號檔才結束。
+    const detached = join(scratch, 'detached');
     writeFileSync(
       join(repo, '.git/config'),
-      "[alias]\n\tbg = !setsid sh -c 'sleep 30' & sleep 0.2\n",
+      `[alias]\n\tbg = "!setsid sh -c ': >${detached}; sleep 30' & while [ ! -e ${detached} ]; do sleep 0.01; done"\n`,
     );
     const git = runner();
     const started = Date.now();
-    const result = await git.run(['bg'], { cwd: repo, signal: new AbortController().signal });
+    const result = await git.run(['bg'], {
+      cwd: repo,
+      writable: [scratch],
+      signal: new AbortController().signal,
+    });
     expect(result.exitCode).toBe(0);
-    const elapsed = Date.now() - started;
-    expect(elapsed).toBeGreaterThanOrEqual(1_500);
-    expect(elapsed).toBeLessThan(10_000);
+    const settled = Date.now();
+    // 下限從記號檔寫出起算：等後代 `setsid` 的時間不能算成排空的時間。
+    expect(settled - statSync(detached).mtimeMs).toBeGreaterThanOrEqual(1_500);
+    expect(settled - started).toBeLessThan(10_000);
   });
 });

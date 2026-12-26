@@ -10,11 +10,13 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { isAlive } from '@nexus/core/src/test-pids.fixture.js';
+import { exitWithParentArgv } from './exit-with-parent.fixture.js';
 import { startEmbedServeFrom } from './eval/embed-serve.js';
 import { startMeasuredServeFrom } from './measure/ws-deflate.js';
 import { listening, useFakes } from './serve-leash.fixture.js';
 import { startPerThreadFrom } from './serve-under-test.fixture.js';
-import { spawnServe, stopServe } from './spawn-serve.js';
+import { ownExitCode } from './serve-exit-probe.fixture.js';
+import { signalServe, spawnServe, stopServe, servePid } from './spawn-serve.js';
 
 const fakes = useFakes();
 const WAIT_MS = 8_000;
@@ -218,10 +220,14 @@ describe('spawnServe：呼叫端不在了', () => {
        });
        ${start(serve.script)};`,
     );
-    const caller = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), driver], {
-      detached: true,
-      stdio: ['ignore', 'pipe', 'inherit', 'ipc'],
-    });
+    const caller = spawn(
+      process.execPath,
+      [...exitWithParentArgv(), '--import', import.meta.resolve('tsx'), driver],
+      {
+        detached: true,
+        stdio: ['ignore', 'pipe', 'inherit', 'ipc'],
+      },
+    );
     callers.push(caller);
     let output = '';
     caller.stdout!.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
@@ -262,4 +268,60 @@ describe('spawnServe：呼叫端不在了', () => {
     },
     TEST_MS,
   );
+});
+
+describe('ownExitCode', () => {
+  it('serve 自己結束印了碼就讀得到，沒印（被訊號殺掉）是 undefined', () => {
+    expect(ownExitCode('log\nSERVE-EXIT:130\n')).toBe(130);
+    expect(ownExitCode('log\nSERVE-EXIT:\n')).toBeUndefined();
+    expect(ownExitCode('')).toBeUndefined();
+    expect(ownExitCode('echo SERVE-EXIT:130')).toBeUndefined();
+    expect(ownExitCode('SERVE-EXIT:130ms')).toBeUndefined();
+  });
+});
+
+describe('signalServe', () => {
+  it.each([undefined, 0, 1, -5, 1.5])('pid 是 %s：不送任何訊號', (pid) => {
+    const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+    signalServe(pid, 'SIGKILL');
+    expect(kill).not.toHaveBeenCalled();
+    kill.mockRestore();
+  });
+
+  it('送給那個 pid；已經不在（ESRCH）不算錯，其他錯照丟', () => {
+    const kill = vi.spyOn(process, 'kill');
+    const failWith = (code: string) =>
+      kill.mockImplementationOnce(() => {
+        throw Object.assign(new Error(code), { code });
+      });
+    kill.mockReturnValueOnce(true);
+    signalServe(4242, 'SIGTERM');
+    expect(kill).toHaveBeenCalledWith(4242, 'SIGTERM');
+    failWith('ESRCH');
+    expect(() => signalServe(4242, 'SIGTERM')).not.toThrow();
+    failWith('EPERM');
+    expect(() => signalServe(4242, 'SIGTERM')).toThrow('EPERM');
+    kill.mockRestore();
+  });
+});
+
+describe('servePid', () => {
+  it('看守程式沒回 pid 就結束：reject，不掛著', async () => {
+    const leash = spawnServe(['-e', ''], {
+      cwd: process.cwd(),
+      env: { ...process.env, NODE_OPTIONS: '--require=/nonexistent-nexus-preload' },
+    });
+    await expect(servePid(leash)).rejects.toThrow('沒回 serve 的 pid');
+  }, 20_000);
+
+  it('呼叫端沒等 pid 就放手：不算未處理的 rejection', async () => {
+    const leash = spawnServe(['-e', ''], {
+      cwd: process.cwd(),
+      env: { ...process.env, NODE_OPTIONS: '--require=/nonexistent-nexus-preload' },
+    });
+    void servePid(leash);
+    await new Promise((resolve) => leash.once('close', resolve));
+    // 未處理的 rejection 要過一輪事件迴圈才會報。
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }, 20_000);
 });

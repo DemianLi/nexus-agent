@@ -54,6 +54,7 @@ async function loadInLeaf(url: string): Promise<{
   tree.bindKernelSink({
     commit: async (rows) => {
       committed.push(...rows);
+      return new Map(rows.map((row) => [row.manifest.name, { kind: 'active' }]));
     },
   });
   const loaded = await loadPluginConfig({ overlays: [patchFor(url)] }, { tree });

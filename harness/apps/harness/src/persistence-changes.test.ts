@@ -804,6 +804,21 @@ describe('持久化變更的分類', () => {
     ).toBe(true);
     expect(classifyPersistenceChange(added, null)[0]?.requiresCompatibilityReview).toBe(true);
   });
+
+  it.each(['SessionHeader', 'SessionEventEnvelope'])('%s 的屬性必填改選填要審查', (key) => {
+    expect(
+      classifyPersistenceChange(
+        typeRoot(key, { id: 'string' }),
+        typeRoot(key, { 'id?': 'string' }),
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        path: `${key}.id`,
+        kind: 'property-made-optional',
+        requiresCompatibilityReview: true,
+      }),
+    ]);
+  });
 });
 
 describe('紀錄歷史的驗證', () => {

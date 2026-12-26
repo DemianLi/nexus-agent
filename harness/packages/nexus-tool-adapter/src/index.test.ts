@@ -520,3 +520,65 @@ describe('interrupt：讀得到等人服務就問它，否則 LangGraph 的 inte
     await expect(toLangChainTool(asking).invoke(call({ message: 'x' }))).rejects.toThrow();
   });
 });
+
+describe('NexusTool.repairArguments', () => {
+  const parameters = {
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    type: 'object',
+    properties: { items: { type: 'array', items: { type: 'string' } } },
+    required: ['items'],
+  } as const;
+  const listTool = (extra: Partial<NexusTool> = {}) => {
+    const seen: unknown[] = [];
+    const built: NexusTool = {
+      name: 'tiny',
+      description: 'd',
+      parameters,
+      execute: (args) => {
+        seen.push(args);
+        return Promise.resolve({ ok: true, content: 'ok' });
+      },
+      ...extra,
+    };
+    return { built, seen };
+  };
+  const split: NexusTool['repairArguments'] = (args) => {
+    const { items } = args as { items?: unknown };
+    return typeof items === 'string' ? { items: items.split(',') } : args;
+  };
+
+  it('沒宣告的工具收到字串形狀的陣列照舊拒絕，不跑本體', async () => {
+    const { built, seen } = listTool();
+    const result = await outcome(() => toLangChainTool(built).invoke(call({ items: '["a"]' })));
+    expect(result).toMatchObject({ threw: 'ToolInputParsingException' });
+    expect(seen).toEqual([]);
+  });
+
+  it('宣告了的先改寫再驗，本體拿到改過的；呼叫端的參數不動', async () => {
+    const { built, seen } = listTool({ repairArguments: split });
+    const input = call({ items: 'a,b' });
+    await toLangChainTool(built).invoke(input);
+    expect(seen).toEqual([{ items: ['a', 'b'] }]);
+    expect(input.args).toEqual({ items: 'a,b' });
+  });
+
+  it('改寫完仍不合的照樣拒絕', async () => {
+    const { built, seen } = listTool({ repairArguments: split });
+    const result = await outcome(() => toLangChainTool(built).invoke(call({ items: 3 })));
+    expect(result).toMatchObject({ threw: 'ToolInputParsingException' });
+    expect(seen).toEqual([]);
+  });
+
+  it('送上線的工具定義跟沒宣告時逐字相同', () => {
+    expect(
+      JSON.stringify(
+        convertToOpenAITool(toLangChainTool(listTool({ repairArguments: split }).built)),
+      ),
+    ).toBe(JSON.stringify(convertToOpenAITool(toLangChainTool(listTool().built))));
+  });
+
+  it('跟 rawParameters 併用在轉換時就拋', () => {
+    const { built } = listTool({ repairArguments: split, rawParameters: true });
+    expect(() => toLangChainTool(built)).toThrow();
+  });
+});

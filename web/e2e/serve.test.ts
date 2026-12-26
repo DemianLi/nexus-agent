@@ -1,11 +1,14 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { e2eServeInvocation } from './serve';
+import { e2eServeInvocation, SHIPPED_ENTRY, startE2eServeFrom } from './serve';
 
 /**
- * e2e 的 serve 怎麼起：不起 serve、不開瀏覽器，只看組出來的參數、patch 與要不要先建 home。
- * 環境明確傳進去，不讀 `process.env`，跑測試的環境設了 `NEXUS_E2E_PROCESS_MODEL` 也不影響這裡。
+ * e2e 的 serve 怎麼起：不起真的 serve、不開瀏覽器，只看組出來的參數、patch、要不要先建 home，與子行程怎麼被起。
+ * `e2eServeInvocation` 的環境明確傳進去，不讀 `process.env`，跑測試的環境設了 `NEXUS_E2E_PROCESS_MODEL` 也不影響這裡。
  */
 
 const TURNS = [{ content: '你好。' }];
@@ -167,4 +170,39 @@ describe('e2eServeInvocation：NEXUS_E2E_PROCESS_MODEL 是別的值', () => {
       invoke({ NEXUS_E2E_PROCESS_MODEL: value, NEXUS_SUPERVISOR_BIN: SUPERVISOR }),
     ).toThrow(/NEXUS_E2E_PROCESS_MODEL/u);
   });
+});
+
+describe('子行程怎麼起', () => {
+  it('帳號 CLI 與 serve 都用 node --import 載入 tsx、關掉轉譯快取，不繼承呼叫端環境', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nexus-fake-entry-'));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const record = (name: string): string =>
+      `import { writeFileSync } from 'node:fs';
+       writeFileSync(${JSON.stringify(join(dir, name))}, JSON.stringify({ execArgv: process.execArgv, env: process.env }));`;
+    const accountCli = join(dir, 'account.mjs');
+    const serve = join(dir, 'serve.mjs');
+    writeFileSync(accountCli, `${record('account.json')} process.stdin.resume();`);
+    writeFileSync(
+      serve,
+      `${record('serve.json')}
+       setTimeout(() => process.exit(99), 40_000);
+       console.log('模型：假模型（ScriptedChatModel）\\nnexus-agent 在 http://127.0.0.1:1/');`,
+    );
+    vi.stubEnv('NEXUS_E2E_CALLER_ONLY', '1');
+    onTestFinished(() => void vi.unstubAllEnvs());
+
+    const server = await startE2eServeFrom({ ...SHIPPED_ENTRY, accountCli, serve }, TURNS);
+    await server.close();
+
+    for (const name of ['account.json', 'serve.json']) {
+      const child = JSON.parse(readFileSync(join(dir, name), 'utf8')) as {
+        execArgv: string[];
+        env: Record<string, string>;
+      };
+      // 經 `tsx` 指令起的話，多一個 preflight 的 `--require`。
+      expect(child.execArgv, name).toEqual(['--import', import.meta.resolve('tsx')]);
+      expect(child.env.TSX_DISABLE_CACHE, name).toBe('1');
+      expect(child.env.NEXUS_E2E_CALLER_ONLY, name).toBeUndefined();
+    }
+  }, 30_000);
 });
