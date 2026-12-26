@@ -87,7 +87,7 @@ class Lines(Base):
             '## 其他', '# v0.7.0', '### 小節', '#### 小節', '##', '  ## 已知問題', '##已知問題', '> ## 引言', '- ## 清單',
             '1. ## 小節', '- 1. ## 小節', '10. 有序', '**粗體**開頭', '- 〈括號〉開頭', '- > ## 偷渡標題', '> 引言', '- > 引言', '- - 巢狀', '  - 巢狀', '    npm run x', '  接上一行',
             '\t縮排', '\u3000全形空白', '-  兩個空白', '-     五個空白的程式碼', '-無空白', '* 星號項目', '+ 加號項目', '1. 有序', '2) 有序',
-            '-', '---', '===', '***', '* * *', '___', '~~~', '| 表 |', ':-|', '<!-- 註解 -->', '!圖', '_底線開頭',
+            '-', '1.', '---', '===', '***', '* * *', '___', '~~~', '| 表 |', ':-|', '<!-- 註解 -->', '!圖', '_底線開頭',
         ):
             with self.subTest(line=line):
                 self.assertReports(check(f'## 已知問題\n\n{line}\n\n{FULL}'), '第 3 行：標題只能是')
@@ -175,7 +175,7 @@ class Inline(Base):
 
     def test_other_link_forms(self) -> None:
         for content, offending in (
-            ('[](https://example.com)', '['), ('[ ](https://example.com)', '['), ('![圖](https://example.com)', '!['),
+            ('[](https://example.com)', '['), ('[ ](https://example.com)', '['), ('[  ](https://example.com)', '['), ('[a](https://)', '['), ('![圖](https://example.com)', '!['),
             ('[a](http://example.com)', '['), ('[a](../operations.md)', '['), ('[a](<https://example.com>)', '['),
             ('[a]( https://example.com)', '['), ('[a](https://x.y "`") [b](../c.md) `d', '['), ('[a](https://example.com "標題")', '['),
             ('[a](https://example.com/`)', '['), ('[a](https://example.com/<)', '['), ('[a](https://example.com/>)', '['),
@@ -219,7 +219,7 @@ class Links(Base):
             f'{REPO}/blame/develop/docs/a.md', f'{REPO}/edit/develop/docs/a.md', f'{REPO}/commits/develop', f'{other}/blob/develop/a.md',
             'https://www.github.com/DemianLi/nexus-agent/blob/develop/a.md', 'https://github.com:443/DemianLi/nexus-agent/blob/develop/a.md',
             'https://raw.githubusercontent.com/DemianLi/nexus-agent/develop/a.md', f'{REPO}/blob/develop?plain=1',
-            f'{REPO}/blob/v0.7.0-rc.1/docs/a.md',
+            f'{REPO}/blob/v0.7.0-rc.1/docs/a.md', f'{REPO}/blob//develop/docs/a.md',
         ):
             with self.subTest(url=url):
                 self.assertReports(check(f'## 已知問題\n\n- [a]({url})\n\n{FULL}'), '固定在 v0.7.0')
