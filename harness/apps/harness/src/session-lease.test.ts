@@ -3,11 +3,15 @@
  *
  * **搶鎖那幾條測的是真的 kernel 鎖**，沒有替身：同一個行程開兩次同一個鎖檔，flock 一樣互斥
  * （以 open file description 為單位），所以兩個把手就是兩個行程的縮影。
+ *
+ * **這個檔不等寫盤**：`node:fs/promises` 開出來的把手，`sync` 與 `datasync` 直接成功。這裡問的是誰拿得到鎖，
+ * 不問斷電；等寫盤的時間跟著磁碟當下有多忙走，撞得到測試逾時。檔案照樣真的寫。實體化的寫盤順序由
+ * `jsonl-session-store-materialize.test.ts` 守，每批追加的寫盤次數由 `jsonl-append-failure.test.ts` 守。
  */
 
 import { readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   SESSION_LOG_FORMAT_VERSION,
@@ -29,6 +33,19 @@ import { acquireSessionLease, SessionWriteLease } from './session-lease.js';
 import type { TryLock } from './session-lease.js';
 import { failFirstUnlock, lockWithFdCopy, perlFlock } from './test-flock.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...actual,
+    open: async (...args: Parameters<typeof actual.open>) => {
+      const handle = await actual.open(...args);
+      handle.sync = async () => {};
+      handle.datasync = async () => {};
+      return handle;
+    },
+  };
+});
 
 let dir: string;
 
