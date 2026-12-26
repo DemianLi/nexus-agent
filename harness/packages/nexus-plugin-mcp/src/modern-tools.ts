@@ -148,8 +148,8 @@ export function registerModernTools(server: McpServer): void {
   );
 
   // 要問使用者的工具。client 宣告了 elicitation 才會有人回答；沒宣告時，server 端的 SDK 拒絕這一輪、工具呼叫失敗。
-  // 收到 decline／cancel 就收尾、回報 server 收到什麼，不再重問：沒有人可問的 client 每輪都回 decline，client 端又沒有
-  // 輪數上限，重問的話這顆呼叫要等到工具時限才收尾。
+  // 收到 decline／cancel 就收尾、回報 server 收到什麼，不再重問：沒有人可問的 client 每輪都回 decline，重問的話這顆呼叫
+  // 會一路問到 client 的輪數上限、以工具錯誤收尾。
   server.registerTool(
     'ask',
     { description: '要先問使用者一個是非題才做事。', inputSchema: z.object({}) },
