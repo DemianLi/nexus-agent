@@ -2481,8 +2481,8 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
           // 背景子代理的每一輪也有時鐘，同一列的值。
           ...(options.turnClock !== undefined && { turnClock: options.turnClock }),
         }));
-        // **接在最後，理由同 `cli.ts`**：上面那個口接的三件事是觀察者，落盤不改變任何人看得到什麼，
-        // 所以順序在功能上沒有差別；排最後是為了讓讀的人看到的因果跟實際一致。
+        // **接在最後，理由同 `cli.ts`**：上面那個口接的三件事是觀察者，落盤排在它們後面，順序承重：
+        // 排在前面的話，後面的訂閱者拋錯、子日誌撤掉重建時，落盤會撞名。
         const persistence = (attached.persistence = threadAgent.attachPersistence?.(pump.sessions));
         // **沒開落盤時 `flush` 就整個缺席**，而不是一個假裝成功的 no-op：`late.flush?.()`
         // 的缺席語意就是「這條路上沒有耐久檢查點」，同 `attachPersistence` 自己的規矩。

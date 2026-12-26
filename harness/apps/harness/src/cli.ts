@@ -1333,9 +1333,9 @@ async function runLaunched(
   }
   const { agent, commands, dispose, goals, sessions, sessionLog, telemetrySharing, workspaceRoot } =
     built;
-  // **接在最後，而且是四個裡唯一一個出口。** 前三個是觀察者，落盤不改變任何人看得到
-  // 什麼，所以順序在功能上沒有差別；排在最後是為了讓讀的人看到的因果跟實際一致——
-  // 先被檢查、被參與者看過，才寫下去。
+  // **接在最後，而且是四個裡唯一一個出口。** 前三個是觀察者。**順序承重**：開子日誌時排在後面的
+  // 訂閱者拋錯，`SessionRegistry.open` 撤掉這一份、下次重建；落盤排在前面的話，撤掉的那份已經在 store 建過同一個 id，重建時撞名。
+  // 排在最後，讀起來也是先被檢查、被參與者看過，才寫下去。
   //
   // 落盤關掉就不接：一個 store 都沒建，日誌只在註冊表的記憶體裡。
   //
