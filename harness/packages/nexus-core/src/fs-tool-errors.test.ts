@@ -6,6 +6,7 @@
 
 import { ToolMessage } from '@langchain/core/messages';
 import { describe, expect, it } from 'vitest';
+import { EventBus } from './events.js';
 import { wrapperOf } from './hooks.fixture.js';
 import {
   currentToolCallSignal,
@@ -19,6 +20,7 @@ import {
 } from './fs-tool-errors.js';
 import { markToolError, toolErrorOf } from './tool-events.js';
 import { createToolExecuteMiddleware } from './tool-pipeline.js';
+import type { PipelineResult } from './tool-pipeline.js';
 
 /** 正式組裝裡它住的位置：`tools/execute` 的內層。 */
 function createFsToolErrorsMiddleware(): unknown {
@@ -486,5 +488,82 @@ describe('搜尋成功但有路徑讀不到：把「略過幾條」接在結果�
 
   it('不在工具呼叫裡時 noteSearchSkipped 什麼都不做', () => {
     expect(() => noteSearchSkipped(2)).not.toThrow();
+  });
+});
+
+describe('改了文字的結果：外側監聽者讀到的 `blocks` 跟 `content` 一致（#2584）', () => {
+  /** 本體叫這個 backend（`/broken` 回錯，或記一次略過），回 `content`；外側監聽者照 `reshape` 交回。 */
+  async function run(
+    scenario: 'failed' | 'skipped',
+    content: ToolMessage['content'],
+    reshape: (result: PipelineResult) => PipelineResult = (result) => result,
+  ): Promise<{ message: ToolMessage; seen: PipelineResult; body: ToolMessage }> {
+    const backend = recordBackendOutcomes(new FakeBackend());
+    const bus = new EventBus();
+    let seen: PipelineResult | undefined;
+    bus.on('tools/execute', async (_exec, next) => {
+      seen = await next();
+      return reshape(seen);
+    });
+    const wrap = wrapperOf(createToolExecuteMiddleware(bus, { inner: [fsToolErrorsListener] }));
+    const name = scenario === 'failed' ? 'write_file' : 'grep';
+    const body = new ToolMessage({
+      content,
+      tool_call_id: 'call-1',
+      name,
+      id: 'body-id',
+      artifact: { kept: true },
+      additional_kwargs: { kept: true },
+    });
+    const message = (await wrap(requestFor(name), async () => {
+      if (scenario === 'failed') await backend.write('/broken', 'x');
+      else noteSearchSkipped(2);
+      return body;
+    })) as ToolMessage;
+    return { message, seen: seen as PipelineResult, body };
+  }
+
+  const NOTICE =
+    '\n\n(2 paths were unreadable (permission denied) and skipped; results cover only the readable files)';
+  const cases = [
+    { scenario: 'failed', expected: 'Error: 壞了' },
+    { scenario: 'skipped', expected: `壞了${NOTICE}` },
+  ] as const;
+
+  describe.each(cases)('$scenario', ({ scenario, expected }) => {
+    it.each([
+      { shape: 'text', content: '壞了', landed: expected },
+      {
+        shape: 'blocks',
+        content: [{ type: 'text', text: '壞了' }],
+        landed: [{ type: 'text', text: expected }],
+      },
+    ])(
+      '本體是 $shape：`blocks` 是改過的那段文字，落地照本體形狀、其餘欄位沿用',
+      async ({ shape, content, landed }) => {
+        const { message, seen } = await run(scenario, content);
+        expect(seen).toMatchObject({ content: expected, shape });
+        expect(seen.blocks).toEqual([{ type: 'text', text: expected }]);
+        expect(message.content).toEqual(landed);
+        expect(message.id).toBe('body-id');
+        expect(message.artifact).toEqual({ kept: true });
+        expect(message.additional_kwargs).toEqual({ kept: true });
+      },
+    );
+
+    it('外側只改別的欄位、或只換 `content`：形狀仍照本體', async () => {
+      const content = [{ type: 'text', text: '壞了' }];
+      const flagged = await run(scenario, content, (result) => ({ ...result, isError: true }));
+      expect(flagged.message.content).toEqual([{ type: 'text', text: expected }]);
+      const renamed = await run(scenario, '壞了', (result) => ({ ...result, content: '外側改的' }));
+      expect(renamed.message.content).toBe('外側改的');
+    });
+
+    it('外側把 `blocks` 複製一份再交回：落成陣列，文字是改過的那段', async () => {
+      const { message } = await run(scenario, '壞了', (result) =>
+        result.kind === 'message' ? { ...result, blocks: [...result.blocks!] } : result,
+      );
+      expect(message.content).toEqual([{ type: 'text', text: expected }]);
+    });
   });
 });

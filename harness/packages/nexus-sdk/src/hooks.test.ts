@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { v2WidgetManifest } from './fixtures/v2-widget-plugin.js';
 import { widgetManifest } from './fixtures/registry.js';
-import { HOOKS, NO_VALUE, defineHooks } from './hooks.js';
+import { HOOKS, HOOK_RESTRICTS, NO_VALUE, defineHooks } from './hooks.js';
 import type { HookName } from './hooks.js';
 import { ManifestError, validateManifest } from './manifest.js';
 
@@ -311,5 +311,11 @@ describe('manifest 的 hooks', () => {
 
   it('沒寫 hooks 時結果裡沒有這個鍵', () => {
     expect('hooks' in validateManifest(base, 'row-1')).toBe(false);
+  });
+});
+
+describe('接法分類', () => {
+  it('每種接法都分過類：多一種沒分就紅', () => {
+    expect(Object.keys(HOOK_RESTRICTS).sort()).toEqual(Object.keys(HOOKS).sort());
   });
 });

@@ -280,6 +280,7 @@ function toSpan(sp: Sp): TokenMeterSpan {
     inputTokens: n.inputTokens,
     outputTokens: n.outputTokens,
     uncachedInputTokens: n.inputTokens,
+    totalTokens: n.inputTokens + n.cacheReadTokens + n.cacheWriteTokens + n.outputTokens,
     ...(n.usages > 0 && n.cacheReadReports === n.usages
       ? { cacheReadTokens: n.cacheReadTokens }
       : {}),

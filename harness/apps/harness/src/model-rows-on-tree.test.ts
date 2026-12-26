@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { HEADLESS_APPROVALS } from './agent-factory.js';
 import { entryApprovalChannel } from './assembly-host.js';
-import { compositionRoots } from './composition-root.testkit.js';
+import { COMPOSITION_CLOSE_HOOK_MS, compositionRoots } from './composition-root.testkit.js';
 import { withScriptedModel } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { loadDefaultPlugins, modelRowOf } from './plugin-config.js';
@@ -21,7 +21,7 @@ import { useTempDirs } from './temp-dirs.testkit.js';
 const temps = useTempDirs();
 const roots = compositionRoots();
 
-afterEach(() => roots.close());
+afterEach(() => roots.close(), COMPOSITION_CLOSE_HOOK_MS);
 
 const warnNothing = (): void => {};
 

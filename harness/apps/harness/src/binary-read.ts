@@ -7,6 +7,8 @@
  * `binary file`，不是合法 UTF-8 是 `invalid UTF-8 text`，兩句都帶 `FS_NOT_TEXT`（nexus 兩個 backend 也都記這個碼）。圖片另走 `read_image`，要掛了附件
  * 儲存才有。
  *
+ * 讀不存在的檔記 `FS_NOT_FOUND`，跟落磁碟的 backend 同一個碼。
+ *
  * 落磁碟的 `ContainedFilesystemBackend`（`contained-backend.ts`）自己讀檔、自己建頁，取樣長度用這裡的 {@link BINARY_SAMPLE_BYTES}。
  * 這份檔判的是沒給 `--workspace` 時墊底的 {@link TextOnlyStateBackend}：state 裡的位元組內容沒有「看內容」的餘地，基座判成非文字的一律拒絕。
  * 回 `{ error }` 就走基座既有的錯誤路：`read_file` 回 `Error: …`。子代理拿的是同一個 backend，一併涵蓋。
@@ -15,7 +17,7 @@
  */
 
 import { extname } from 'node:path';
-import { FS_NOT_TEXT, noteFsError } from '@nexus/core';
+import { FS_NOT_FOUND, FS_NOT_TEXT, noteFsError } from '@nexus/core';
 import { StateBackend } from 'deepagents';
 import type { ReadResult, WriteResult } from 'deepagents';
 
@@ -71,6 +73,8 @@ export const NON_TEXT_EXTENSIONS: ReadonlySet<string> = new Set([
 export class TextOnlyStateBackend extends StateBackend {
   override read(filePath: string, offset?: number, limit?: number): ReadResult {
     const result = super.read(filePath, offset, limit);
+    // 基座只回文字、不給碼。整句比對：路徑是模型給的，檔名本身可以含 `not found`。
+    if (result.error === `File '${filePath}' not found`) noteFsError(FS_NOT_FOUND);
     if (result.error !== undefined || typeof result.content === 'string') return result;
     const content = result.content as unknown;
     const bytes =

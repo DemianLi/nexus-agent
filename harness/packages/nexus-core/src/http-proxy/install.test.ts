@@ -13,6 +13,7 @@ import type { AddressInfo } from 'node:net';
 import { getGlobalDispatcher } from 'undici';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
+import { answerFakeHostNames } from '../fake-host-names.fixture.js';
 import { installProxyFromEnvironment, proxyEnvironmentForChild } from './install.js';
 import { POLICY_ENV_NAMES, proxyForUrl, resolveProxyPolicy } from './policy.js';
 import type { EnvLookup } from './policy.js';
@@ -23,6 +24,7 @@ let proxy: Server;
 let origin: Server;
 let proxyUrl: string;
 let originUrl: string;
+let names: ReturnType<typeof answerFakeHostNames>;
 
 /**
  * 每個「走隧道」斷言的目標。**刻意不是本機**：任何政策都不會讓本機走代理，本機目標只能證明直連。
@@ -54,6 +56,7 @@ function close(server: Server): Promise<void> {
 }
 
 beforeAll(async () => {
+  names = answerFakeHostNames();
   proxy = createServer((request, response) => {
     proxied.push(`${request.method ?? ''} ${request.url ?? ''}`);
     response.writeHead(200, { 'content-type': 'text/plain' });
@@ -72,11 +75,13 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  names.restore();
   await Promise.all([close(proxy), close(origin)]);
 });
 
 afterEach(() => {
   proxied = [];
+  names.asked.length = 0;
 });
 
 /** 從不撥號的第二個代理網址：只需要在斷言裡跟 {@link proxyUrl} 不同。 */
@@ -455,9 +460,14 @@ describe('放行比對器與真的 fetch 一致', () => {
           .then((response) => response.text())
           .catch(() => undefined);
         const agentProxied = proxied.length > 0;
-        expect({ ours: proxyForUrl(policy, url) !== undefined, agent: agentProxied }).toEqual({
+        expect({
+          ours: proxyForUrl(policy, url) !== undefined,
+          agent: agentProxied,
+          direct: names.asked.includes(url.hostname),
+        }).toEqual({
           ours: !bypassed,
           agent: !bypassed,
+          direct: bypassed,
         });
       } finally {
         await dispose();

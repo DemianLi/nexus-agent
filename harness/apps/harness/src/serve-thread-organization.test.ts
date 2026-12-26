@@ -9,15 +9,23 @@
  * 3. **封存的會話冷啟動也不跑模型**：重啟之後第一句話送到封存的會話，日誌上沒有新的 `turn/start`；取消封存就恢復。
  */
 
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { generationLogFilename, sessionDirectoryName } from '@nexus/core';
+import {
+  generationLogFilename,
+  SESSION_LOG_FORMAT_VERSION,
+  sessionDirectoryName,
+} from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { serveClient } from './fixtures.js';
 import { projectKey } from './jsonl-session-store.js';
-import { sessionEventsOf, writeGenerationFile } from './session-files.fixture.js';
+import {
+  sessionEventsOf,
+  settledSessionEvents,
+  writeGenerationFile,
+} from './session-files.fixture.js';
 import {
   startServeUnderTest,
   driveTurn,
@@ -50,20 +58,27 @@ function readEvents(root: string, threadId: string): Promise<readonly SessionEve
   return sessionEventsOf(join(root, projectKey(process.cwd())), threadId);
 }
 
-async function blockedEnds(root: string, threadId: string): Promise<number> {
-  return (await readEvents(root, threadId)).filter(
+function countBlockedEnds(events: readonly SessionEvent[]): number {
+  return events.filter(
     (event) =>
       event.type === 'turn/end' &&
       (event.data as { reason?: { kind?: string } }).reason?.kind === 'blocked',
   ).length;
 }
 
-async function until(predicate: () => Promise<boolean>, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!(await predicate())) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
+async function blockedEnds(root: string, threadId: string): Promise<number> {
+  return countBlockedEnds(await readEvents(root, threadId));
+}
+
+/** serve 還開著時等 `blocked` 的收尾落盤：寫到一半的行當成還沒到。 */
+async function untilBlockedEnd(root: string, ms = 5000): Promise<void> {
+  const events = await settledSessionEvents(
+    join(root, projectKey(process.cwd())),
+    (soFar) => countBlockedEnds(soFar) === 1,
+    ms,
+  );
+  // 到時限而沒有半行時照樣回，所以筆數要再量一次。
+  expect(countBlockedEnds(events)).toBe(1);
 }
 
 async function turnStarts(root: string, threadId: string): Promise<number> {
@@ -174,7 +189,7 @@ describe('serve 上的釘選與封存', () => {
       const events = await client.openEvents('alpha');
       await client.runStart('alpha', '封存之後的話');
       // 正向訊號：日誌上出現 blocked 的 turn/end——等到它，之後才數「模型沒被叫」是真的擋下，而不是還沒輪到。
-      await until(async () => (await blockedEnds(root, 'alpha')) === 1);
+      await untilBlockedEnd(root);
       await events.return?.(undefined);
       await stop(second);
       expect(await turnStarts(root, 'alpha')).toBe(2);
@@ -193,4 +208,45 @@ describe('serve 上的釘選與封存', () => {
       expect(await blockedEnds(root, 'alpha')).toBe(1);
     },
   );
+});
+
+describe('輪詢 blocked 收尾的讀法', () => {
+  const line = `${JSON.stringify({ type: 'turn/end', data: { reason: { kind: 'blocked' } } })}\n`;
+  const next = `${JSON.stringify({ type: 'turn/start', data: {} })}\n`;
+
+  async function logWith(body: string): Promise<{ root: string; path: string }> {
+    const root = await mkdtemp(join(tmpdir(), 'nexus-serve-org-torn-'));
+    const directory = join(root, projectKey(process.cwd()));
+    const path = await writeGenerationFile(directory, 'alpha', SESSION_LOG_FORMAT_VERSION, body);
+    return { root, path };
+  }
+
+  it.each([
+    ['收尾還沒開始寫', '', line],
+    ['收尾那一行只寫了一半', line.slice(0, 20), line.slice(20)],
+    ['收尾寫完了、下一行只寫了一半', `${line}${next.slice(0, 10)}`, next.slice(10)],
+  ])('%s：等它補完', async (_name, before, after) => {
+    const { root, path } = await logWith(before);
+    let completed = false;
+    const rest = new Promise((resolve) => setTimeout(resolve, 100)).then(async () => {
+      completed = true;
+      await appendFile(path, after);
+    });
+    try {
+      await untilBlockedEnd(root);
+      expect(completed).toBe(true);
+    } finally {
+      await rest;
+    }
+  });
+
+  it('半行一直沒補完，到時限就失敗', async () => {
+    const { root } = await logWith(line.slice(0, 20));
+    await expect(untilBlockedEnd(root, 100)).rejects.toThrow('到逾時都只寫了一半');
+  });
+
+  it('行都寫完了但沒有收尾，到時限也失敗', async () => {
+    const { root } = await logWith('');
+    await expect(untilBlockedEnd(root, 100)).rejects.toMatchObject({ actual: 0, expected: 1 });
+  });
 });

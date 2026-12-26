@@ -46,6 +46,7 @@ import {
   expectTexts,
   open,
   openOverlay,
+  overlayReady,
   report,
   round,
   scrimDimming,
@@ -726,7 +727,7 @@ const OVERLAY_NAMES = [
 
 /**
  * axe 掃每個子頁：上面那一組只掃總覽，浮層開著、選單展開的樣子都在子頁上。
- * 每頁亮暗各掃一次；違規照「規則 元素」合起來比，不分是哪一頁的。問整份文件結構的規則不跑（`AXE_PAGE_RULES`）。
+ * 每頁亮暗各掃一次，掃之前先等那一頁的 ready 選擇器（{@link overlayReady}）；違規照「規則 元素」合起來比，不分是哪一頁的。問整份文件結構的規則不跑（`AXE_PAGE_RULES`）。
  */
 describe.each<Theme>(['light', 'dark'])('axe 掃每個子頁（#2765）：%s', (theme) => {
   /** 一次開幾頁。 */
@@ -741,7 +742,7 @@ describe.each<Theme>(['light', 'dark'])('axe 掃每個子頁（#2765）：%s', (
       const batch = OVERLAY_NAMES.slice(i, i + BATCH);
       const results = await Promise.all(
         batch.map(async (name) => {
-          const page = await openOverlay(name, theme, { marks: {} });
+          const page = await openOverlay(name, theme, { marks: {}, ready: overlayReady(name) });
           try {
             return await collectAxe(page, AXE_PAGE_RULES);
           } finally {

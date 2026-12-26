@@ -32,6 +32,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useTempDirs } from '../temp-dirs.testkit.js';
 import { loginToServe, fetchWithCookie } from '../fixtures.js';
+import { firstTailId, forkOk } from '../serve-under-test.fixture.js';
 import { ScriptedChatModel } from '../scripted-model.js';
 import type { ScriptedTurn } from '../scripted-model.js';
 import { startScriptedServe } from '../scripted-serve.js';
@@ -363,6 +364,40 @@ describe('設定檔綁在 thread 上', () => {
     expect(await again.full.slashList('e1')).toEqual({ kind: 'ok', commands: [] });
     // 嵌入連線照樣接得回來。
     await say(again.embed, 'e1');
+  }, 60_000);
+
+  it('嵌入版對話從獨立頁面分叉出來的照樣是嵌入版，重啟之後也是；嵌入連線不能分叉', async () => {
+    const first = await start([hello, hello]);
+    await say(first.embed, 'e1');
+    const messageId = await firstTailId(first.full, 'e1');
+    expect(await first.embed.threadFork('e1', messageId)).toMatchObject({
+      kind: 'rejected',
+      code: 'not_supported',
+    });
+    const child = await forkOk(first.full, 'e1', messageId);
+    expect((await sessionOf(first.logs, child)).header).toMatchObject({
+      profile: 'embed',
+      parentSession: 'e1',
+    });
+
+    /** 打的都是獨立頁面的連線：嵌入連線本來就拒，看不出是對話自己的限制。 */
+    async function expectEmbedded(full: WireClient): Promise<void> {
+      expect(await full.slashList(child)).toEqual({ kind: 'ok', commands: [] });
+      expect(await full.slashRun(child, '/plan 寫一份計劃')).toMatchObject({
+        kind: 'rejected',
+        code: 'not_supported',
+      });
+      const calls = bound.length;
+      await say(full, child);
+      expect(bound.length).toBeGreaterThan(calls);
+      expect(bound.at(-1)).toContain('read_file');
+      expect(bound.at(-1)).not.toContain('task');
+      expect(bound.at(-1)).not.toContain('subagent');
+    }
+
+    await expectEmbedded(first.full);
+    const again = await start([hello, hello], { logs: first.logs });
+    await expectEmbedded(again.full);
   }, 60_000);
 });
 

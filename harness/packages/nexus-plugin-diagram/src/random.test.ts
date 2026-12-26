@@ -203,6 +203,30 @@ function parallelData(next: () => number) {
   };
 }
 
+function parallelLongData(next: () => number) {
+  const count = 2 + Math.floor(next() * 5);
+  const ids = Array.from({ length: count }, (_, i) => `n${i}`);
+  const long = (min: number): string => {
+    let out = name(next, 6);
+    while (out.length < min) out += name(next, 6);
+    return out;
+  };
+  const edges = ids.slice(1).map((to, i) => ({ from: ids[i]!, to, label: long(7) }));
+  const a = Math.floor(next() * (count - 1));
+  for (let k = 0; k < 2 + Math.floor(next() * 3); k += 1)
+    edges.push({ from: ids[a]!, to: ids[a + 1]!, label: long(12) });
+  if (next() < 0.7) edges.push({ from: ids[a + 1]!, to: ids[a]!, label: long(7) });
+  return {
+    direction: 'right',
+    nodes: ids.map((id) => ({
+      id,
+      label: name(next, 12),
+      ...(next() < 0.3 ? { shape: 'decision' } : {}),
+    })),
+    edges,
+  };
+}
+
 describe('隨機結構：sequence 與 flow 的角色、訊息、節點、連線都變動', () => {
   it.each([
     ['sequence', sequenceData, 11],
@@ -211,6 +235,7 @@ describe('隨機結構：sequence 與 flow 的角色、訊息、節點、連線�
     ['flow', backEdgeData, 19],
     ['flow', parallelData, 23],
     ['flow', terminalData, 29],
+    ['flow', parallelLongData, 31],
   ] as const)('%s：固定種子 300 筆', (type, make, seed) => {
     const next = rng(seed);
     const bad: string[] = [];
