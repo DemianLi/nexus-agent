@@ -24,7 +24,7 @@ from project_paths import HARNESS_DIR, WEB_DIR, actual, canonical, tracked, unkn
 ROOT = Path(__file__).resolve().parents[2]
 
 # 有這些異動才值得掃 TypeScript。非 TypeScript 的檔名是刻意的窄例外（「測試會讀這個檔」）：
-# `docs/operations.md`、`docs/operations/`、`docs/reference/`、部署用的 `deploy/`，與 `docs/persistence-changes/`（#1856）、`apps/harness/cordis.yml`、`apps/harness/cordis.serve.yml`、`apps/harness/src/*.patch.yml`，
+# `docs/operations/`、`docs/reference/`、部署用的 `deploy/`，與 `docs/persistence-changes/`（#1856）、`apps/harness/cordis.yml`、`apps/harness/cordis.serve.yml`、`apps/harness/src/*.patch.yml`，
 # 以及 web 的樣式（#1512）：`apps/web` 底下的 `.css`（讀 cascade 的護欄、build 後的 check-built-css 與瀏覽器護欄都量它）、
 # 產生顏色 token 的 `tokengen/`、build 後檢查產物的 `scripts/*.mjs`、瀏覽器護欄的測試頁 `guard/`，以及 `apps/web/index.html`
 # （內嵌的主題腳本：`src/lib/theme.test.tsx` 讀它、瀏覽器護欄的測試頁照抄它）。少了這幾條，
@@ -33,7 +33,7 @@ ROOT = Path(__file__).resolve().parents[2]
 TS_RE = re.compile(
     r'\.(ts|tsx|mts|cts)$'
     r'|^package\.json$|^pnpm-lock\.yaml$|^tsconfig.*\.json$'
-    r'|^docs/operations(/.*)?\.md$'
+    r'|^docs/operations/'
     r'|^docs/reference/'
     r'|^deploy/'
     r'|^docs/persistence-changes/'
@@ -257,9 +257,10 @@ _PACKAGE_CONFIG_TS = r'^packages/[^/]+/(?!src/).*\.tsx?$'
 _PACKAGE_CONFIG_SOURCE = r'^packages/[^/]+/(?!src/).*\.(tsx?|mts|cts|[cm]?js)$'
 _PERSISTENCE_SCHEMA = r'^docs/reference/persistence-schema\.json$'
 _PERSISTENCE_CATALOG = r'^docs/reference/persistence-catalog\.md$'
+_TOOL_CATALOG = r'^docs/reference/tool-catalog\.md$'
 _SPAWNER_CARGO_LOCK = r'^native/sandbox-spawner/Cargo\.lock$'
 _SPAWNER_LICENSES = r'^native/sandbox-spawner/licenses/'
-_MANUAL = r'^docs/(operations(/.*)?|reference/(docker|home-files|release-files|systemd))\.md$'
+_MANUAL = r'^docs/(operations/.*|reference/(docker|home-files|release-files|systemd))\.md$'
 
 HARNESS_SCAN_INPUTS: dict[str, tuple[str, ...]] = {
     'apps/harness/src/composition-inventory.test.ts': (
@@ -331,7 +332,7 @@ HARNESS_SCAN_INPUTS: dict[str, tuple[str, ...]] = {
         r'^apps/web/src/.*\.css$',
         r'^apps/web/src/vendor/',
     ),
-    'apps/harness/src/tool-catalog.test.ts': (r'^docs/tool-catalog\.md$', _CORDIS_YML),
+    'apps/harness/src/tool-catalog.test.ts': (_TOOL_CATALOG, _CORDIS_YML),
     'apps/harness/src/tool-error-prefix.test.ts': (_PACKAGE_CONFIG_TS,),
     'apps/harness/src/turn-event-literals.test.ts': (
         _SCRIPTS_SOURCE,
@@ -353,6 +354,18 @@ HARNESS_SCAN_INPUTS: dict[str, tuple[str, ...]] = {
     'packages/nexus-plugin-system-prompt/src/boundary.test.ts': (
         r'^packages/nexus-plugin-system-prompt/src/[^/]+\.test\.ts$',
     ),
+}
+
+# 讀某一份文件、但不是全樹守衛的測試：只在那份文件改了才由這張表選到。文件換位置時，這裡跟測試裡的路徑一起改。
+_PERMISSIONS_DOC = r'^docs/operations/permissions\.md$'
+DOC_READERS: dict[str, tuple[str, ...]] = {
+    'apps/harness/src/cli.test.ts': (_PERMISSIONS_DOC,),
+    'apps/harness/src/documented-fixture.test.ts': (_PERMISSIONS_DOC,),
+    'apps/harness/src/operations-mcp-container.test.ts': (r'^docs/operations/shared-host\.md$',),
+    'apps/harness/src/prompt-translations.test.ts': (r'^docs/reference/tool-catalog(\.zh)?\.md$',),
+    'apps/harness/src/serve.test.ts': (_PERMISSIONS_DOC,),
+    'apps/harness/src/wire-harness-facts.test.ts': (_TOOL_CATALOG,),
+    'packages/nexus-core/src/injection-budget.test.ts': (r'^docs/reference/session-log\.md$',),
 }
 
 
@@ -527,6 +540,9 @@ def light(
         reads_changed = any(re.search(rx, p) for rx in HARNESS_SCAN_INPUTS.get(guard, ()) for p in changed)
         if (every_guard or reads_changed) and (d := project(guard)) and is_present(guard):
             tests.setdefault(d, set()).add(guard[len(d) + 1:])
+    for test, inputs in DOC_READERS.items():
+        if any(re.search(rx, p) for rx in inputs for p in changed) and (d := project(test)) and is_present(test):
+            tests.setdefault(d, set()).add(test[len(d) + 1:])
     if design_guards and WEB in names and any(WEB_DESIGN_TRIGGER_RE.search(p) for p in changed):
         tests.setdefault(WEB, set()).update(g[len(WEB) + 1:] for g in design_guards)
     if WEB in names and any(WEB_STRUCTURE_TRIGGER_RE.search(p) for p in changed):
