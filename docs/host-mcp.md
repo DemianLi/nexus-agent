@@ -31,7 +31,7 @@ per-thread 的前台與對話行程啟動時的試組都不連線（`mcp-trial-h
 | `control` | `{ server: <serverName>, action: "status" \| "reconnect" \| "disable" \| "enable" }` | 無 | 做完之後池裡叫這個名字的每一份 `[{label, status, attempt, maxAttempts}]`（見〈連線池〉） |
 | `probe` | `{ name: <servers 表裡的名字>, elicitation?: bool }` | 無 | 試連：取用一次那一份、不留綁定，回 `{"warning": <原因> \| null}`；寫了 `failOnStartupError` 的列取用失敗以服務的錯收尾 |
 
-**`control` 與 `probe` 只收前台**（`host/src/host/calls.rs` 的 `FRONT_ONLY`）：連線是整台主機共用的，誰能管由前台的角色閘決定（只給 `developer-admin`，見 [`operations.md`〈MCP 連線管理〉](operations.md#mcp-連線管理)）。對話行程、組合行程叫它們回 `denied`、回報監督行程寫稽核，帶不帶 `--mcp-composition-only` 都一樣；`--mcp-composition-only` 擋的是 `open`、`call`，前台叫得到 `control`、`probe`，叫不到 `open`。
+**`control` 與 `probe` 只收前台**（`host/src/host/calls.rs` 的 `FRONT_ONLY`）：連線是整台主機共用的，誰能管由前台的角色閘決定（只給 `developer-admin`，見 [MCP 連線查閱表](reference/mcp-connections.md)）。對話行程、組合行程叫它們回 `denied`、回報監督行程寫稽核，帶不帶 `--mcp-composition-only` 都一樣；`--mcp-composition-only` 擋的是 `open`、`call`，前台叫得到 `control`、`probe`，叫不到 `open`。
 
 **只收名字（`servers` 表，#2699）**：`open{ name }` 由宿主查 `servers` 表，組合行程送不進任意的 command、網址或憑證。表是 `名字 → { server: <範本>, wrap?: "sandbox" | "guard", sandbox?: { readable?, writable? } }`（`sandbox` 只跟 `wrap: "sandbox"` 一起），名字照 `serverName` 的規則。
 
@@ -188,7 +188,7 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 - 錯誤訊息的英文同 TS（`Failed to connect to streamable HTTP server …`、`Failed to load tools from server …`），網址不帶 query，這一列的秘密換成 `[redacted]`。
 - 掉線：transport 關了，或呼叫端判斷線（`Live::lost`）。收一代時 rmcp 對有 session 的 server 送 `DELETE` 刪掉 session。
 - stdio：握手、列工具、指引檢查的訊息同 HTTP，只是開頭是 `Failed to connect to stdio server …`；起行程到列完工具最久 30 秒（`STDIO_STARTUP_TIMEOUT`），逾時殺掉子行程、回連線失敗。HTTP 沒有這個上限。
-- HTTP 接了連線卻不回 `initialize` 時，那一次嘗試不會自己結束：server 回話或關掉連線就照結果走；都沒有的，那一份停在「還在連」，取用各等 5 秒，之後就算 server 對新請求恢復回應也不會重送，要管理者 `reconnect`（[`operations.md`〈MCP 連線管理〉](operations.md#mcp-連線管理)）或重起宿主。
+- HTTP 接了連線卻不回 `initialize` 時，那一次嘗試不會自己結束：server 回話或關掉連線就照結果走；都沒有的，那一份停在「還在連」，取用各等 5 秒，之後就算 server 對新請求恢復回應也不會重送，要管理者 `reconnect`（[MCP 連線查閱表](reference/mcp-connections.md)）或重起宿主。
 - 池經 `Http`（`pool::Connector`，名字是歷史遺留，兩種連線都管）拿一代，同一個池的每一代共用一個客戶端（HTTP 用）。
 
 ## 監督者
