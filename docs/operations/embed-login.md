@@ -158,7 +158,20 @@ serve 只在有人用嵌入版時才重讀表，所以日誌沒有錯誤，不�
 
 ## 關掉一個嵌入方
 
-1. 從 `--patch` 檔的 `embedders` 刪掉它。
+1. 從設定拿掉它。這一步要到重啟才生效。
+
+   寫在 `--patch` 檔的，從檔案的 `embedders` 刪掉它。
+
+   用 `plugin config set` 加的，還有別的嵌入方要留時，照[開通一個嵌入方](#開通一個嵌入方)第 1 步的指令重寫整份，不寫這一個。一個都不留時，執行：
+
+   ```bash
+   sudo -u nexus-agent env NEXUS_AGENT_HOME=/var/lib/nexus-agent \
+     node /opt/nexus-agent/current/lib/plugin-cli.js config reset embed-login \
+     --workspace /srv/nexus-agent/workspace
+   ```
+
+   兩種都用過的，兩邊都要拿掉。只拿掉 `--patch` 檔那一列時，`plugin config set` 寫的那一份會重新生效。
+
 2. 從對應表刪掉它的每一筆。留著的話，serve 會因為不認得這個嵌入方而起不來。
 3. 重啟 serve。它簽出去的登入都會失效。
 
