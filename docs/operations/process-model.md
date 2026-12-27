@@ -33,6 +33,8 @@
   sudo install -m 0600 -o nexus-agent -g nexus-agent patch.yml /etc/nexus-agent/patch.yml
   ```
 
+- `--patch` 檔不能是空的，也不能只剩註解，不然 `serve` 起不來。最後一列也拿掉時，內容寫 `[]`。要刪掉檔案，先從啟動指令拿掉 `--patch`。
+
 ## 換成 `single`
 
 1. 在啟動旗標加上 `--process-model single`，照[你的部署方式](#照你的部署方式做)重啟。原本的旗標和環境變數都要留著，不然起來的是另一台空的 `serve`。

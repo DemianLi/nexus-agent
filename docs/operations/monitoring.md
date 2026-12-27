@@ -4,7 +4,7 @@
 
 下面的改設定都要重啟 `serve`。重啟會斷開進行中的對話，先挑沒有人在用的時候做。
 
-怎麼重啟、怎麼帶 `--patch` 檔、`$NEXUS_AGENT_HOME` 在哪、怎麼用 `serve` 的帳號執行，systemd、Docker 和自己在終端機起的都不同，見[照你的部署方式做](process-model.md#照你的部署方式做)。patch 檔的格式見 [plugin 清單](../operations.md#plugin-清單)。
+怎麼重啟、怎麼帶 `--patch` 檔、`$NEXUS_AGENT_HOME` 在哪、怎麼用 `serve` 的帳號執行，systemd、Docker 和自己在終端機起的都不同，見[照你的部署方式做](process-model.md#照你的部署方式做)。patch 檔的格式見 [plugin 清單](../operations.md#plugin-清單)。檔裡最後一列也拿掉時，內容要寫 `[]`，留空檔或只剩註解 `serve` 會起不來。要刪掉檔案，先從啟動指令拿掉 `--patch`。
 
 ## 看伺服器日誌
 
