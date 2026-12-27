@@ -1,35 +1,4 @@
-"""檢查 `docs/release-notes/` 的發版說明（#4516）。規則與範本見 docs/release.md〈發版說明〉。
-
-用法：
-
-- `check_release_notes.py v<版號>`：發版用。那一版的檔要在、格式要對，上一個 tag 取版本順序上比它小的最大 `v*` tag，
-  一個都沒有就失敗。
-- `check_release_notes.py`：檢查目錄裡現有的每一份。checkout 沒帶 tags 時（CI 的淺 clone），上一個 tag 改取
-  檔裡 `Why` 段的比較連結寫的那一個，只驗它比這一版小；發版那一步有 tags，以 tags 為準。
-
-規則：
-
-- 目錄裡只放 `v<semver>.md`；整份 40 行以內；
-- `##` 標題只有 `SECTIONS` 那五個、照順序、各至多一次、段落不留空，`REQUIRED` 那三個一定要有；第一個標題之前沒有內容；
-- 行只收這幾種，其餘一律擋：五個 `## ` 標題、空行、頂格的文字行、頂格「- 」開頭的清單項（一層）。文字行與清單項的
-  內容以文字、數字、`（「『《`、反引號或 `[` 開頭，不是有序清單；
-- 行內只准三種東西接成整行：一對單反引號的 code；`[有字](https://…)`（文字不含反引號與方括號，網址不含空白、反引號、
-  `<>`、圓括號與反斜線，沒有標題）；一般文字（不含反引號、`<>`、方括號、反斜線、`://`、`www.`、圖片的 `![`）；
-- `What changed` 每個非空行是一條清單項，最多 10 條；
-- `Why` 要有一個行內連結，網址整條是 `compare/v<上一個 tag>...v<版號>`；有 `Blast Radius` 段時，`Why` 去掉行內 code
-  與連結網址後要出現 `Blast Radius`；
-- 上一個 tag 有升級指南目錄就要有 `Blast Radius`，有寫這一段就要在段內連到那個目錄與〈升級與回滾〉；
-- 指到本 repo 檔案的連結（`blob`、`tree`、`raw`、`blame` 等）固定在這一版的 tag。
-
-用字規則，套用在 `##` 標題以外的每一行。先拿掉行內 code、連結網址、「」連同裡面的字、句尾的編號再判：
-
-- 一行最多 `MAX_SENTENCES` 句，一句最多 `MAX_SENTENCE_CHARS` 個字元，句子以「。」分；
-- 文字行不接在另一個非空、不是標題的行後面（一條不折成兩行）；
-- 不用分號；冒號（全形、半形）只能在行尾；
-- 不用 `BANNED` 裡的內部詞，`COMMON` 裡的常見中文剛好含到的不算；
-- 英文詞要在 `ENGLISH` 裡，版號（`v0.6.5`）不用登記。
-
-通過只代表格式與用字，不代表內容正確或好讀。
+"""檢查 `docs/release-notes/` 的發版說明（#4516）。用法與全部規則由 `check_release_notes.py -h` 印出。
 
 只用標準函式庫。
 """
@@ -45,13 +14,35 @@ ROOT = Path(__file__).resolve().parents[2]
 NOTES_ROOT = 'docs/release-notes'
 GUIDE_ROOT = 'docs/upgrade-guide'
 REPO_URL = 'https://github.com/DemianLi/nexus-agent'
-SECTIONS = ['Why', 'What changed', 'Scope', 'Blast Radius', 'Verification']
-WHY, CHANGES, SCOPE, BLAST, VERIFICATION = SECTIONS
-REQUIRED = [WHY, CHANGES, VERIFICATION]
+WHY, CHANGES, SCOPE, BLAST, VERIFICATION = 'Why', 'What changed', 'Scope', 'Blast Radius', 'Verification'
 MAX_LINES = 40
 MAX_CHANGES = 10
 SEMVER = r'(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?'
 VERSION = re.compile(rf'v{SEMVER}')
+# 段名、一定要有嗎、寫什麼；順序就是說明裡的順序。
+SECTION_TABLE = (
+    (WHY, True, (
+        '（人看）這版為什麼值得升級。',
+        '用行內連結帶完整清單。',
+        f'有「## {BLAST}」時，這段要提到 {BLAST}（行內 code 與連結網址裡的不算），提醒先看那一段。',
+        f'沒有「## {BLAST}」時，{WHY} 不能提到 {BLAST}（行內 code 與連結網址裡的不算）。',
+    )),
+    (CHANGES, True, (
+        f'每個非空行是一條「- 」清單項，不分行，最多 {MAX_CHANGES} 條。',
+        '（人看）只寫使用者或管理員感覺得到的，一條一件事。相關的 PR 併成一條，句尾附 PR 號。',
+        '（人看）重構、測試、CI、文件、撤回後重做的不寫。',
+    )),
+    (SCOPE, False, ('（人看）已知問題：升上來會碰到的，附卡號。',)),
+    (BLAST, False, (
+        '（人看）升級前要備份、要檢查的事。有不相容變更才寫。',
+        f'上一個 tag 有 {GUIDE_ROOT}/<上一個 tag>/ 時必寫，沒有那個目錄就不能寫。',
+        f'要連到 {REPO_URL}/tree/v<版號>/{GUIDE_ROOT}/<上一個 tag>/',
+        f'與〈升級與回滾〉{REPO_URL}/blob/v<版號>/docs/operations.md#升級與回滾',
+    )),
+    (VERIFICATION, True, ('（人看）實際驗過什麼、哪些沒驗到。',)),
+)
+SECTIONS = [name for name, _, _ in SECTION_TABLE]
+REQUIRED = [name for name, required, _ in SECTION_TABLE if required]
 
 MAX_SENTENCES = 3
 MAX_SENTENCE_CHARS = 50
@@ -76,7 +67,8 @@ BANNED = {
 # 說明裡准用的英文詞。要用新的，在版號 PR 裡加進來。
 ENGLISH = frozenset({'Blast', 'Docker', 'GiB', 'Linux', 'MCP', 'Radius', 'cgroup', 'server', 'systemd', 'v1'})
 # 剛好含到內部詞的常見中文。
-COMMON = re.compile('直接回|繼續傳|持續傳|一起動|一起得')
+COMMON_PHRASES = ('直接回', '繼續傳', '持續傳', '一起動', '一起得')
+COMMON = re.compile('|'.join(COMMON_PHRASES))
 QUOTED = re.compile(r'「[^「」]*」')
 ISSUES = re.compile(r'\s*[（(]\s*#\d+(?:\s*[,，、]\s*#\d+)*\s*[)）](?=\s*(?:。|$))')
 WORD = re.compile(r'[A-Za-z][A-Za-z0-9]*(?:[._/+-][A-Za-z0-9]+)*')
@@ -169,7 +161,7 @@ def prose_violations(line: str) -> list[str]:
     sentences = [s.strip() for s in text.split('。') if s.strip()]
     violations: list[str] = []
     if len(sentences) > MAX_SENTENCES:
-        violations.append(f'違反「一條最多三句」：這行有 {len(sentences)} 句，拆成多條或刪掉次要的')
+        violations.append(f'違反「一條最多 {MAX_SENTENCES} 句」：這行有 {len(sentences)} 句，拆成多條或刪掉次要的')
     for sentence in sentences:
         if len(sentence) > MAX_SENTENCE_CHARS:
             violations.append(
@@ -201,7 +193,7 @@ def wording_violations(lines: list[str]) -> list[str]:
         if text in HEADINGS:
             continue
         if text and not text.startswith('- ') and above and above not in HEADINGS:
-            violations.append(f'第 {number} 行：違反「一條最多三句」：這行接在上一行後面，併成一行或中間空一行')
+            violations.append(f'第 {number} 行：違反「一條最多 {MAX_SENTENCES} 句」：這行接在上一行後面，併成一行或中間空一行')
         violations.extend(f'第 {number} 行：{v}' for v in prose_violations(line))
     return violations
 
@@ -231,6 +223,10 @@ def split_sections(lines: list[str], version: str) -> tuple[list[tuple[str, list
     return sections, violations
 
 
+def mentions_blast(body: list[str]) -> bool:
+    return any(BLAST in shown(line) for line in body)
+
+
 def note_violations(text: str, version: str, prev: str, has_guide: bool) -> list[str]:
     lines = text.splitlines()
     sections, violations = split_sections(lines, version)
@@ -243,7 +239,8 @@ def note_violations(text: str, version: str, prev: str, has_guide: bool) -> list
         violations.append(f'「##」標題各至多一次，順序是 {"、".join(SECTIONS)}；實際是 {"、".join(names)}')
     for name, body in sections:
         if not body:
-            violations.append(f'「{name}」沒有內容，整段省略')
+            needed = name in REQUIRED or (name == BLAST and has_guide)
+            violations.append(f'「{name}」沒有內容，{"補上內容" if needed else "整段省略"}')
     bodies = dict(sections)
 
     changes = bodies.get(CHANGES, [])
@@ -257,8 +254,10 @@ def note_violations(text: str, version: str, prev: str, has_guide: bool) -> list
         url = compare_url(prev, version)
         if url not in {target for line in bodies[WHY] for target in links(line)}:
             violations.append(f'「{WHY}」要有連到完整清單的行內連結，網址整條是 {url}')
-        if BLAST in bodies and not any(BLAST in shown(line) for line in bodies[WHY]):
-            violations.append(f'有「## {BLAST}」，「{WHY}」要提到 {BLAST}，提醒先看那一段')
+        if BLAST not in bodies and not has_guide and mentions_blast(bodies[WHY]):
+            violations.append(f'沒有「## {BLAST}」，「{WHY}」裡提到 {BLAST} 的那句要拿掉')
+        if BLAST in bodies and not mentions_blast(bodies[WHY]):
+            violations.append(f'有「## {BLAST}」，「{WHY}」要提到 {BLAST}（行內 code 與連結網址裡的不算），提醒先看那一段')
 
     if BLAST in bodies:
         targets = {url for line in bodies[BLAST] for url in links(line)}
@@ -316,15 +315,77 @@ def release_tags(root: Path) -> set[str]:
     return set(out.split())
 
 
+USAGE = '用法：check_release_notes.py [-h | v<版號>]'
+
+
+def help_text() -> str:
+    sections = '\n'.join(
+        f'  ## {name}（{"一定要有" if required else "沒內容就整段省略"}）\n' + '\n'.join(f'      {line}' for line in guide)
+        for name, required, guide in SECTION_TABLE
+    )
+    banned = '\n'.join(f'      {word} → {better}' for word, better in BANNED.items())
+    return f'''{USAGE}
+
+  v<版號>   發版用。那一版的檔要在、格式要對；找不到比它舊的 v* tag 就失敗。
+  不給版號  檢查 {NOTES_ROOT}/ 裡現有的每一份。checkout 沒帶 tags 時（CI 的淺 clone），上一個 tag
+            改取檔裡 {WHY} 段的比較連結寫的那一個，只驗它比這一版小。有 tags 時以 tags 為準。
+
+「上一個 tag」是版本順序上比這一版小的最大 v* tag，預發版（v0.7.0-rc.1）也算。
+
+檔案
+
+  一版一個檔 {NOTES_ROOT}/v<版號>.md，目錄裡只放這種檔。整份 {MAX_LINES} 行以內。
+  （人看）寫給使用者與管理員看。「##」標題像 PR 一樣用英文，內文用中文。
+
+段落
+
+「##」標題只有下面這些，照這個順序、各至多一次、不留空段落，沒有 ## Tradeoffs。第一個標題之前不放內容。
+
+{sections}
+
+連結
+
+  {WHY} 要有一個行內連結，網址整條是 {compare_url('<上一個 tag>', 'v<版號>')}，後面不加東西。
+  指到本 repo 檔案的連結（blob、tree、raw、blame 等）固定在這一版的 tag。
+
+行的寫法
+
+  行只收這幾種，其餘一律擋：上面的「##」標題、空行、頂格的文字行、頂格「- 」開頭的清單項（一層）。
+  文字行與清單項的內容以文字、數字、（「『《、反引號或 [ 開頭，不是有序清單。
+  行內只收這三種：
+    一對單反引號的 code
+    [有字](https://…)：文字的限制跟一般文字一樣；網址裡沒有空白與圓括號，不加連結標題
+    一般文字：不含反引號、<>、方括號、反斜線，不直接寫網址、不放圖片
+
+用字
+
+  套用在「##」標題以外的每一行。判之前先拿掉行內 code、連結網址、「」連同裡面的字（留給引用程式輸出）、句尾的編號。
+  句子以「。」分。
+
+  一條最多 {MAX_SENTENCES} 句：一行最多 {MAX_SENTENCES} 句；一條不折成兩行（文字行不接在另一個非空、不是標題的行後面）。
+  一句最多 {MAX_SENTENCE_CHARS} 字：按字元算。
+  一句一件事：不用「；」或 ;。「：」或 : 只能在行尾。
+  不用內部詞：
+{banned}
+    常見中文剛好含到的不算：{'、'.join(COMMON_PHRASES)}。
+  英文詞要登記：只准下面這些，版號（v0.6.5）不用登記。要用新的詞，在版號 PR 裡加進 check_release_notes.py 的 ENGLISH。
+      {'、'.join(sorted(ENGLISH, key=str.lower))}
+
+標「（人看）」的程式不擋，要人核對。通過只代表格式與用字，不代表內容正確或好讀。'''
+
+
 def main(argv: list[str]) -> int:
+    if argv in (['-h'], ['--help']):
+        print(help_text())
+        return 0
     if len(argv) > 1:
-        print('用法：check_release_notes.py [v<版號>]')
+        print(USAGE)
         return 2
     violations = collect_violations(ROOT, release_tags(ROOT), argv[0] if argv else None)
     for violation in violations:
         print(f'::error::{violation}')
     if violations:
-        print('發版說明的格式或用字不對，規則見 docs/release.md〈發版說明〉。')
+        print('發版說明的格式或用字不對，規則見 python3 .github/scripts/check_release_notes.py -h。')
         return 1
     print('發版說明的格式與用字通過。這只代表格式與用字，不代表內容正確或好讀。')
     return 0
