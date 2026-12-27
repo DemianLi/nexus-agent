@@ -29,7 +29,7 @@
 
 ## 2. 讓 serve 改聽 socket
 
-1. 改 serve 的啟動指令。用 systemd 的，把 `ExecStart` 的 `--port 8787` 換成這四個旗標，原本有的其他旗標（例如 `--patch`）留著。
+1. 改 serve 的啟動指令。用 systemd 的，把 `ExecStart` 的 `--port 8787` 換成這四個旗標，原本有的其他旗標（例如 `--patch`）留著。原本直接綁內網位址的，拿掉 `--host` 和兩個 `--tls-*`，不然 serve 起不來。
 
    ```bash
    serve --unix-socket /run/nexus-agent/serve.sock --socket-group <代理群組的 gid> \

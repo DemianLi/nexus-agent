@@ -14,7 +14,9 @@
 
    跳過好幾版時，中間每一版的指南都要做。[目前的指南](../upgrade-guide/)只留最新一版。`v0.6.5` 以前的在 [`v0.7.0` 標籤](https://github.com/DemianLi/nexus-agent/tree/v0.7.0/docs/upgrade-guide)，之後每一版的在它下一版的標籤。
 
-2. 下載新版的 `tar.gz`、`.cdx.json` 和這兩個檔的 `.sha256`，照[核對安裝內容](verify-install.md)核對。
+   資料夾名是升級前的版本，例如從 `v0.7.0` 升上來的看 `v0.7.0/`。目前的指南和標籤裡都沒有那個資料夾，就是那一版沒有要做的遷移。
+
+2. 下載新版的 `tar.gz`、`.cdx.json` 和這兩個檔的 `.sha256`，照[核對安裝內容](verify-install.md)第 1 步核對雜湊。先不要換 `current`，備份之前 serve 要是自己重啟，會用新版改到資料目錄。
 3. 挑沒有人在用的時間。先把停在等核准的對話都答完。停掉 serve 之後，那次呼叫不會送出，畫面會寫沒有結果。
 
 ## 升級 systemd 部署
@@ -37,19 +39,25 @@
 
    不要用「再啟動一台試試看」來確認。新版一啟動就會改資料目錄，等於在備份之前就改掉了。
 
-3. 備份整個資料目錄。第二行開頭要是 `600`。
+3. 備份整個資料目錄。最後印的那一行開頭要是 `600`。
 
    ```bash
+   sudo mkdir -p /var/backups
    sudo sh -c 'umask 077; tar -cpf /var/backups/nexus-agent-home-<日期>.tar -C /var/lib nexus-agent'
    sudo stat -c '%a %n' /var/backups/nexus-agent-home-<日期>.tar
    ```
 
    備份裡有密碼雜湊和 API key，不要放到別人讀得到的地方。把資料放在別處的，也要一起備份，見[不在資料目錄裡的檔](../reference/home-files.md#不在資料目錄裡的檔)。
 
-4. 解開新版，換掉 `current`。舊版的目錄留著，退回時要用。
+4. 解開新版，從[核對安裝內容](verify-install.md)第 2 步做完。
 
    ```bash
    sudo tar --no-same-owner -xzf nexus-agent-<版本>-linux-x64.tar.gz -C /opt/nexus-agent
+   ```
+
+   核對沒問題，再換掉 `current`。舊版的目錄留著，退回時要用。
+
+   ```bash
    sudo ln -sfn /opt/nexus-agent/nexus-agent-<版本>-linux-x64 /opt/nexus-agent/current
    ```
 
@@ -72,7 +80,7 @@
 ## 升級 Docker 部署
 
 1. 照[用 Docker 安裝](docker.md)建新版的映像，跑一次驗證沙箱。舊的映像留著，退回時要用。
-2. 停掉並移除容器。資料在 volume 裡，不會不見。
+2. 停掉並移除容器。移除之前，先照[第一次加覆寫檔](accounts.md#第一次加覆寫檔)第 3 步看掛載、存下容器的設定：資料目錄或工作區沒掛在 volume 或主機目錄上時，移除容器會讓資料一起不見；原本的 `docker run` 參數忘了，移除之後也查不到。
 
    ```bash
    docker stop -t 45 nexus-agent

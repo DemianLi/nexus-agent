@@ -203,7 +203,13 @@ nexus-plugin config reset thread-title
          name: './my-probe.mjs'
    ```
 
-   `my-probe.mjs` 放在同一個目錄，要用 `export default` 匯出插件。它的擁有者也要是 `nexus-agent`，可以用 `sudo install -m 600 -o nexus-agent -g nexus-agent my-probe.mjs /etc/nexus-agent/plugins/` 放進去。
+   `my-probe.mjs` 放在同一個目錄，要用 `export default` 匯出插件。只想試一次步驟的，用這個什麼都不做的：
+
+   ```js
+   export default { name: 'my-probe', apply() {} };
+   ```
+
+   它的擁有者也要是 `nexus-agent`，可以用 `sudo install -m 600 -o nexus-agent -g nexus-agent my-probe.mjs /etc/nexus-agent/plugins/` 放進去。
 
 3. 把裡面的檔案設成只有那個帳號能讀寫。別人寫得動的話，serve 會拒絕啟動。
 
@@ -218,7 +224,7 @@ nexus-plugin config reset thread-title
    nexus-dump --patch /etc/nexus-agent/plugins/extra.yml | tail -n 20
    ```
 
-6. [重啟 serve](#重啟-serve)。第 4 步改了啟動參數，照那一節開頭的做法。
+6. [重啟 serve](#重啟-serve)。第 4 步改了啟動參數，照那一節開頭的做法。日誌要有 `有未稽核的覆蓋層在作用`，後面寫著你的檔和 `my-probe`。那是提醒，不是錯誤。沒有 `列沒有掛上`，就是生效了。
 
 Docker 的 patch 檔要放進映像，擁有者是 uid 10001，做法見[加 patch 或 MCP server](docker.md#加-patch-或-mcp-server)。
 

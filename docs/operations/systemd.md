@@ -19,7 +19,7 @@
 
    最後一行印的不是 `cgroup2fs` 時，做完第 6 步先照[限制同時開幾條對話](#限制同時開幾條對話)設定，再做第 7 步。
 
-2. 下載 `nexus-agent-<版本>-linux-x64.tar.gz`、`nexus-agent-<版本>-linux-x64.cdx.json` 和這兩個檔的 `.sha256`，照[核對安裝內容](verify-install.md)第 1 步核對雜湊。
+2. 下載 `nexus-agent-<版本>-linux-x64.tar.gz`、`nexus-agent-<版本>-linux-x64.cdx.json` 和這兩個檔的 `.sha256`，照[核對安裝內容](verify-install.md)第 1 步核對雜湊。第 2 步起要等這裡的第 5 步解開之後才做得了。
 
 3. 建系統帳號、資料目錄和工作區。
 
@@ -30,7 +30,7 @@
    sudo chown nexus-agent:nexus-agent /srv/nexus-agent/workspace
    ```
 
-4. 放模型的 API key。先建一個只有這個帳號讀得到的空檔，再用編輯器填。
+4. 放模型的 API key。先建一個只有這個帳號讀得到的空檔，再用編輯器填。檔案已經存在時不要跑第一行，它會把檔案清空，裡面的憑證全部不見。
 
    ```bash
    sudo -u nexus-agent install -m 600 /dev/null /var/lib/nexus-agent/.credentials.yaml
@@ -54,7 +54,9 @@
    sudo ln -sfn /opt/nexus-agent/nexus-agent-<版本>-linux-x64 /opt/nexus-agent/current
    ```
 
-6. 把[單元檔](../../harness/deploy/nexus-agent.service)存成 `/etc/systemd/system/nexus-agent.service`。`node` 不在 `/usr/bin` 時，`ExecStart` 換成 `which node` 印的路徑。然後檢查一次，沒有輸出就是沒問題。
+   接著從[核對安裝內容](verify-install.md)第 2 步做完。
+
+6. 把[單元檔](../../harness/deploy/nexus-agent.service)存成 `/etc/systemd/system/nexus-agent.service`。`node` 不在 `/usr/bin` 時，`ExecStart` 換成 `which node` 印的路徑。之後的 `sudo … node` 指令說找不到 `node` 時，也換成那個路徑。然後檢查一次，沒有輸出就是沒問題。
 
    ```bash
    systemd-analyze verify /etc/systemd/system/nexus-agent.service
