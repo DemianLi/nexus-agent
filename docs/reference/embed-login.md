@@ -28,7 +28,7 @@
 | `embed-credential-<id>` | 服務憑證，43 個字元加換行 | serve，沒有就建 |
 | `embed-audit.jsonl` | 稽核紀錄，只增不改 | serve |
 
-其他人讀得到，或內容認不得時，serve 起不來。憑證檔的資料夾不存在時，serve 會建一個，權限 `0700`。
+三個檔只要有一個讓其他人讀得到，serve 就起不來。對應表和憑證檔的內容認不得時也起不來。稽核紀錄只看權限，不檢查內容。憑證檔的資料夾不存在時，serve 會建一個，權限 `0700`。
 
 ## 身分對應表
 
@@ -59,7 +59,7 @@
 | --- | --- | --- | --- |
 | 拿掉一個人，或改成別的 `userId` | 回 `403` | 最多 1 秒後，下一個請求回 `401` | 最多 2 秒後切掉 |
 | 表不合規、權限變寬、被刪掉 | 一律回 `403` | 一律回 `401` | 全部切掉 |
-| 修好 | 自動恢復 | 登入還沒到期就能繼續用 | 要重新連上 |
+| 修好 | 自動恢復 | 登入還沒到期就能繼續用 | 不會自己接回，要重新整理，或由宿主頁再 `signIn` 一次 |
 
 ## 換票
 
@@ -81,14 +81,24 @@ Content-Type: application/json
 | `400` | `{ error: "bad_request", reason }` | 本文不合格式，`reason` 見[本文不合格式的原因](#本文不合格式的原因) |
 | `401` | `unauthorized` | 沒帶憑證、憑證錯或形狀不對，回應都一樣 |
 | `403` | `{ error: "identity_rejected" }` | 這個帳號不在對應表上，或對應表壞了 |
-| `403` | `untrusted host or origin` | 來源不受信任 |
+| `403` | `untrusted host or origin` | [來源不受信任](#來源不受信任) |
 | `405` | `method not allowed` | 不是 `POST` |
 | `500` | `audit unavailable` | 稽核紀錄寫不進去，沒有發票 |
 | `503` | `{ error: "capacity" }` | 還沒用掉也還沒過期的票已經有 1024 張 |
 
 票只能用一次。serve 重啟後，還沒用的票全部作廢。
 
-服務憑證只能換票，不能打對話和指標端點。
+服務憑證只能換票，不能打對話和指標端點。反過來，瀏覽器的登入 cookie 換不到票，沒帶服務憑證就是 `401`。
+
+### 來源不受信任
+
+換票和兌換都會先檢查來源。有下面任何一種就回純文字的 `403`：
+
+- `Host` 不是 loopback、不是 `--host` 綁的 IP，也不是 `--trusted-host` 指名的。
+- 帶了 `Sec-Fetch-Site: cross-site`。
+- 帶了 `Origin`，而且跟 `Host` 不同源。
+
+經反向代理換票時，對外的主機名要用 `--trusted-host` 指名，見[放在反向代理後面](../operations.md#放在反向代理後面)。
 
 ## 兌換
 
@@ -110,7 +120,7 @@ Content-Type: application/json
 | `401` | `{ error: "ticket_invalid" }` | 沒有這張票、用過了，或 serve 重啟過 |
 | `401` | `{ error: "ticket_expired" }` | 票過期了 |
 | `403` | `{ error: "identity_rejected" }` | 換票之後，這個人從對應表上被拿掉、改到別的 `userId`，或對應表壞了 |
-| `403` | `untrusted host or origin` | 來源不受信任 |
+| `403` | `untrusted host or origin` | [來源不受信任](#來源不受信任) |
 | `405` | `method not allowed` | 不是 `POST` |
 | `500` | `audit unavailable` | 稽核紀錄寫不進去，沒有設 cookie |
 

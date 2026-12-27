@@ -81,6 +81,8 @@
          exempt: [focus_device]
    ```
 
+   這一列整份取代，沒寫的欄位回到出廠值。之前改過 `timeoutMs` 的話要一起寫，不然會回到 30 秒。
+
 中途改 `hostTools`，下一句話才生效。
 
 ## 避免打字觸發快捷鍵
@@ -247,6 +249,8 @@
    不要改寫 `Host` 和 `Origin`，改了哪一個，API 和 WebSocket 都會回 `403`。
 
 2. 起 serve 的 `docker run` 加上 `-p <主機的區網 IP>:18080:8080`。轉送代理跟 serve 共用網路，所以 port 要開在 serve 的容器上。
+
+   容器已經在跑時，`docker restart` 不會加上 port。要移除容器，帶著原本的參數和掛載重新 `docker run`。以後每次重建 serve 的容器，也要移除轉送代理的容器，再做一次第 3 步。
 3. 起轉送代理。serve 的 port 不是 8787 時，加 `-e SERVE_PORT=<port>`。
 
    ```bash
