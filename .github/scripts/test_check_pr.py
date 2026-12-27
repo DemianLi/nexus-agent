@@ -171,6 +171,7 @@ class BodyTest(unittest.TestCase):
             ('1) 清單同一行', '1) ```sh\n   pnpm test\n   ```'),
             ('九位數編號清單', '123456789. ```\n           <!--\n           ```'),
             ('收尾圍欄後面帶空白', '```sh\npnpm test\n``` '),
+            ('兩層清單後的圍欄', '- a\n  - b\n\n```sh\npnpm test\n```'),
         ):
             with self.subTest(label=label):
                 self.assertPasses(full(WHY, f'## What changed\n\n{content}\n', BLAST, VERIFY))
@@ -535,6 +536,13 @@ class MainTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn('PR 標題不符格式', result.stdout)
         self.assertIn('缺少段落', result.stdout)
+
+    def test_環境變數進來的CRLF內文照過(self) -> None:
+        self.write(DIR + TOOLS, '[1]')
+        self.commit()
+        text = full(WHY, CHANGED, BLAST, VERIFY, f'## 基準檔變更\n\n`{TOOLS}`：加了工具\n')
+        result = self.run_main(text.replace('\n', '\r\n'))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_本機的base給main就不要求Refs(self) -> None:
         self.write('body.md', full(first=''))
