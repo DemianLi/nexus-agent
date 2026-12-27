@@ -5,6 +5,7 @@
 - `<日期>` 換成實際的值，例如 `20261228`。同一天備份第二次就用別的，例如 `20261228-2`。還原時填當初備份用的那個。
 - 備份裡有密碼雜湊和 API key，不要放到別人讀得到的地方。
 - 工作區和 `--patch` 檔不在資料目錄，這一頁不處理，要自己備份。
+- 用 systemd 部署而資料目錄不是 `/var/lib/nexus-agent` 的，指令裡 `serve.lock` 的路徑也要換成你的，不然看不出 serve 還在跑。
 
 ## 先準備指令
 
@@ -27,14 +28,14 @@
    nexus-files() (
      stop() { echo "停：$1"; exit 1; }
      test $# = 2 || stop "只能填一個路徑。路徑裡有空白時，前後要加引號"
-     i=$(docker inspect --format '{{.Image}}' nexus-agent) || stop "沒有 nexus-agent 這個容器"
-     test "$(docker inspect --format '{{.State.Running}}' nexus-agent)" = false || stop "serve 還在跑"
-     ! docker inspect nexus-files >/dev/null 2>&1 || stop "上一次的指令還在跑，等它結束再做"
+     i=$(docker container inspect --format '{{.Image}}' nexus-agent) || stop "沒有 nexus-agent 這個容器"
+     test "$(docker container inspect --format '{{.State.Running}}' nexus-agent)" = false || stop "serve 還在跑"
+     ! docker container inspect nexus-files >/dev/null 2>&1 || stop "上一次的指令還在跑，等它結束再做"
      p=${2%"${2##*[!/]}"} s='' t=''
      while IFS='|' read -r m v; do
        case "$p/" in "$m"/*) test ${#m} -gt ${#t} && t=$m s=$v ;; esac
        case "$m" in "$p"/*) echo "注意：$m 是另外掛的，這一次不包含它，要自己再做一次" ;; esac
-     done < <(docker inspect --format '{{range .Mounts}}{{.Destination}}|{{or .Name .Source}}{{println}}{{end}}' nexus-agent)
+     done < <(docker container inspect --format '{{range .Mounts}}{{.Destination}}|{{or .Name .Source}}{{println}}{{end}}' nexus-agent)
      test -n "$t" || stop "$2 沒有掛 volume 或主機目錄"
      docker run --rm --init --name nexus-files --user 0 --entrypoint sh \
        -v "$s:$t" -v /var/backups:/var/backups "$i" \
@@ -177,7 +178,7 @@
 
 要備份的資料夾底下，有一部分是另一顆磁碟或另一個掛載時，掛載的那個路徑要自己當成一個資料夾，各做一次備份、各做一次還原。
 
-用 Docker 部署的不用多做什麼：指令每次只碰一個掛載，照 `注意` 列出的路徑再做一次就好。印 `停：… 底下另外掛了` 的，是掛進容器的主機目錄底下還有別的磁碟，照下面在主機上卸載。
+用 Docker 部署的不用多做什麼：指令每次只碰一個掛載，照 `注意` 列出的路徑再做一次就好。印 `停：… 底下另外掛了` 的，是掛進容器的主機目錄底下還有別的磁碟，照下面在主機上卸載。訊息列的是容器裡的路徑，`<掛載點>` 要換成它在主機上的路徑。
 
 用 systemd 部署的，備份和還原都照這個順序。`<掛載點>` 換成訊息列出的路徑：
 
