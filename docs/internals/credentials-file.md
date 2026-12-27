@@ -209,7 +209,7 @@ MCP 那一列用 `{ credential: <名字> }` 引用的值，會代進 server 的�
   - stdio：`connection.credentialEnv` 標的那幾個環境變數的值，**只有這些**。TS 看得到每個值的來源（`harness/apps/harness/src/mcp-host-stdio-row.ts`），所以 stdio 只收明列的，不像 query 那樣「分不出來就全收」：`PATH`、`HOME` 這類清洗後的父環境與字面值都不進，成功結果不會被遮壞。每個值照上面的值檢查。
 
   憑證值（stdio 的 `credentialEnv`、HTTP 的 `credentialHeaders`）都走同一個入口。**query：** 宿主收到的是 TS 解好的成品，分不出一個值是憑證還是設定裡寫死的字面值，所以 query 值一律當秘密收（設定格式裡網址沒有憑證引用），字面值也會被遮；header 只收 `credentialHeaders` 標的。
-  網址的 `user:password@` 設定時就拒（見 `docs/host-mcp.md`），不進入口；遮蔽器本身不分來源，帶 userinfo 的字串照樣遮（樣本「網址 userinfo 的帳密」）。
+  網址的 `user:password@` 設定時就拒（見 [`mcp-host.md`](mcp-host.md#設定)），不進入口；遮蔽器本身不分來源，帶 userinfo 的字串照樣遮（樣本「網址 userinfo 的帳密」）。
 - **形式**：每個值收原值、`encodeURIComponent`、form 編碼（空白寫成 `+`，保留的字元也不同）、JSON 字串裡的跳脫（`"`、`\`、控制字元；非 ASCII 另收 `\uXXXX`，補充平面用代理對；也收把 `/` 寫成 `\/` 的）。
   百分號與 `\u` 的十六進位只收全大寫與全小寫，不收同一段裡大小寫混用的。
 - **替換**：在原文上找出所有值、所有形式的命中區間，合併重疊與相鄰的，一次換成 `[redacted]`。不是逐值各換一次，所以兩個重疊的值不會漏，占位字串也不會被後面的值打中。

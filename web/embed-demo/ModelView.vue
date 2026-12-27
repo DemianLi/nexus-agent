@@ -82,7 +82,7 @@ function onWheel(event: WheelEvent): void {
 
 /**
  * 焦點是不是在可輸入的元素上。`<nexus-chat>` 的 shadow root 冒出來的事件，`target` 會被換成元素本身，所以看
- * `composedPath()[0]`（`docs/embed-chat.md`〈宿主頁的快捷鍵與指標操作〉）。
+ * `composedPath()[0]`（`docs/operations/embed-chat.md`〈避免打字觸發快捷鍵〉）。
  */
 function typing(event: KeyboardEvent): boolean {
   const origin = event.composedPath()[0];

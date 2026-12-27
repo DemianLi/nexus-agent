@@ -13,7 +13,7 @@ import { HostClient, createHostBridge, type HostBridgeHandle } from '@nexus/host
 
 /**
  * 對話行程重連宿主的間隔上限（毫秒）：連不上時的等待從 200 毫秒起加倍，封頂在這裡，所以宿主回來之後最多晚這麼久連上。
- * `HostClient` 預設的封頂是 5 秒，一次重起就可能吃掉整個 MCP 等待額度 W（見 `docs/host-mcp.md`）。
+ * `HostClient` 預設的封頂是 5 秒，一次重起就可能吃掉整個 MCP 等待額度 W（見 `docs/internals/mcp-host.md`）。
  */
 export const HOST_RECONNECT_MAX_MS = 1_000;
 

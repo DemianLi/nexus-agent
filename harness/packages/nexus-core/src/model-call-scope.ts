@@ -111,7 +111,7 @@ interface CallProbe {
   readonly parent: CallProbe | undefined;
 }
 
-/** 範圍與格子共用一個 `AsyncLocalStorage`，各自巢狀互不覆蓋：行程裡啟用的個數有門檻，見 `docs/host-mcp.md`。 */
+/** 範圍與格子共用一個 `AsyncLocalStorage`，各自巢狀互不覆蓋：行程裡啟用的個數有門檻，見 `docs/internals/mcp-host.md`。 */
 interface Frame {
   readonly scope?: CallScope;
   readonly probe?: CallProbe;

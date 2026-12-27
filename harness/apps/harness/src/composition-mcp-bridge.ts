@@ -1,6 +1,6 @@
 /**
  * 組合模式下葉子的 MCP 出口（#2699）：連線與呼叫由 Rust 組合行程經它自己在宿主上的連線代發，葉子只經橋叫
- * `mcp_open`、`mcp_call`、`mcp_watch`、`mcp_release`（`host/src/composition/mcp_port.rs`，`docs/host-mcp.md`〈組合行程代發〉），
+ * `mcp_open`、`mcp_call`、`mcp_watch`、`mcp_release`（`host/src/composition/mcp_port.rs`，`docs/internals/mcp-host.md`〈組合行程代發〉），
  * 送的只有 server 的名字。
  *
  * 外掛（`@nexus/plugin-mcp` 的 `host-pool.ts`）看到的仍是宿主門面那一面：`mcp/client` 的 `open` 是掛著的綁定、`call` 指到 `open` 的編號。
