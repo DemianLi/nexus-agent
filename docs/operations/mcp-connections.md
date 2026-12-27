@@ -31,14 +31,40 @@
 
 重啟會斷開進行中的對話，所有人也要重新登入。先挑沒有人在用的時候做。
 
-1. 在 serve 的 `--patch` 檔加上下面這段。`mcp-crm` 換成掛那台 server 的那一列的 `id`，它不一定跟畫面上的名稱一樣。那一列是在同一個檔用 `insert` 加的話，這段寫在 `insert` 後面。
+1. 查那台 server 的 `id`，它不一定跟畫面上的名稱一樣。下面的指令印出整份清單，找 `serverName` 是畫面上那個名稱的那一列，看它的 `id`。serve 啟動時帶了 `--patch` 的話，指令最後要加同一組 `--patch`，不然看不到寫在那些檔裡的列。
+
+   用 systemd 部署：
+
+   ```bash
+   sudo -u nexus-agent env NEXUS_AGENT_HOME=/var/lib/nexus-agent node /opt/nexus-agent/current/lib/serve.js --dump-config
+   ```
+
+   用 Docker 部署：
+
+   ```bash
+   docker exec nexus-agent node /opt/nexus-agent/current/lib/serve.js --dump-config
+   ```
+
+   在原始碼目錄開發：
+
+   ```bash
+   pnpm --filter @nexus/harness run serve --dump-config
+   ```
+
+2. 在 serve 的 `--patch` 檔加上下面這段。`mcp-crm` 換成剛查到的 `id`。那一列是在同一個檔用 `insert` 加的話，這段寫在 `insert` 後面。
 
    ```yaml
    - id: mcp-crm
      disabled: true
    ```
 
-2. 重啟 serve，做法照[改密碼和登入規則](accounts.md#改密碼和登入規則)的第 2 步。serve 還沒帶 `--patch` 時，改照[第一次加覆寫檔](accounts.md#第一次加覆寫檔)做。
-3. 打開 **MCP 連線**，確認那台不在清單上。`id` 打錯時 serve 只印警告，照樣起來。
+3. 重啟 serve，做法照[改密碼和登入規則](accounts.md#改密碼和登入規則)的第 2 步。serve 還沒帶 `--patch` 時，改照[第一次加覆寫檔](accounts.md#第一次加覆寫檔)做。
+4. 打開 **MCP 連線**，確認那台不在清單上。`id` 打錯時 serve 只印警告，照樣起來。
+
+要恢復時：
+
+1. 從 `--patch` 檔刪掉第 2 步加的那兩行。檔裡沒有別的列時，內容寫 `[]`。空檔或只有註解的檔案，serve 起不來。
+2. 重啟 serve，做法照[改密碼和登入規則](accounts.md#改密碼和登入規則)的第 2 步。
+3. 打開 **MCP 連線**，確認那台回到清單上。
 
 狀態、端點和錯誤碼見 [MCP 連線查閱表](../reference/mcp-connections.md)。

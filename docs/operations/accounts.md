@@ -106,7 +106,7 @@ serve 啟動時帶了 `--patch`，這個指令也要帶同一組 `--patch`，才
    docker restart -t 45 nexus-agent
    ```
 
-   用 Docker 部署，覆寫檔是建映像時用 `COPY` 放進去的：重建映像，再照[第一次加覆寫檔](#第一次加覆寫檔)的 Docker 步驟換掉容器。只做 `docker restart` 讀到的還是舊檔。
+   用 Docker 部署，覆寫檔是建映像時用 `COPY` 放進去的：重建映像，再照[第一次加覆寫檔](#第一次加覆寫檔)第 3 步的 Docker 部分和第 4 步換掉容器。映像換成新建的那個，`--patch` 照原本的寫，不要加掛載覆寫檔的那個 `-v`。主機上沒有那個檔時，Docker 會建一個同名的資料夾，容器就起不來。只做 `docker restart` 讀到的還是舊檔。
 
 可以改的欄位見[設定](../reference/accounts.md#設定)。欄位寫錯時，serve 會起不來。要拿掉所有列時，檔案內容寫 `[]`。空檔或只有註解的檔案，serve 也起不來。
 
@@ -149,6 +149,12 @@ serve 啟動時還沒帶 `--patch` 才做這一節。下面的檔案放在 `/etc
    docker inspect --format '{{json .Mounts}}' nexus-agent
    ```
 
+   再把容器現在的設定存成檔。移除容器之後，就不能用 `docker inspect` 查原本的環境變數、網路、port 和映像版本了。檔案裡可能有金鑰，照下面的寫法，它一建立就是 `0600`。檔案已經存在時指令會失敗，不會蓋掉舊的。指令報錯就停在這裡，不要移除容器。
+
+   ```bash
+   (umask 077; set -C; docker inspect nexus-agent > ~/nexus-agent-inspect.json)
+   ```
+
    再停掉並移除容器：
 
    ```bash
@@ -156,7 +162,9 @@ serve 啟動時還沒帶 `--patch` 才做這一節。下面的檔案放在 `/etc
    docker rm nexus-agent
    ```
 
-   照你當初的 `docker run` 重跑，加兩處：一個 `-v` 掛載覆寫檔，和指令最後的 `--patch`。`--live`、`--env-file` 這類原本有的參數都要帶。下面以[在 Docker 裡跑](../operations.md#在-docker-裡跑)的例子為底：
+   照你當初的 `docker run` 重跑，加兩處：一個 `-v` 掛載覆寫檔，和指令最後的 `--patch`。`--live`、`--env-file` 這類原本有的參數都要帶。忘了的從剛存的檔查：映像是 `Config.Image`，serve 的參數是 `Config.Cmd`，環境變數是 `Config.Env`，volume 是 `Mounts`，port 是 `HostConfig.PortBindings`，網路和 IP 是 `NetworkSettings.Networks`。
+
+   下面以[在 Docker 裡跑](../operations.md#在-docker-裡跑)的例子為底。映像版本、volume 名稱、網路和 port 要換成你原本的。照抄可能會用到別的版本，或掛上空的 volume。
 
    ```bash
    docker run -d --name nexus-agent --init --stop-timeout 45 --restart on-failure \
@@ -177,6 +185,12 @@ serve 啟動時還沒帶 `--patch` 才做這一節。下面的檔案放在 `/etc
    在原始碼目錄開發：停掉 serve，在啟動指令加 `--patch <檔的絕對路徑>` 再起。檔案擁有者是你自己。
 
 4. 確認 serve 起來了。systemd 用 `systemctl status nexus-agent`，Docker 用 `docker logs nexus-agent`。起不來時，原因在 `journalctl -u nexus-agent` 或 `docker logs` 裡。
+
+   用 Docker 部署：serve 起來之後，刪掉第 3 步存的檔。
+
+   ```bash
+   rm ~/nexus-agent-inspect.json
+   ```
 
 ## 查誰做了什麼
 
