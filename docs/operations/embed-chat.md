@@ -299,7 +299,7 @@
 
    Vite 只驗過開發伺服器，沒驗過 `vite preview`。
 
-   key 要用 `^` 開頭。沒有的話，路徑裡別的地方有這幾個字也會被轉走。
+   key 要用 `^` 開頭，照正規表示式比。沒有 `^` 時，Vite 只比路徑的開頭，Vue CLI 連路徑中間有這幾個字也會轉走。
 
 2. 網頁載入 `/nexus/embed.js`。不要改掛在 `/embed.js`，元件的字型會跟宿主頁自己的 `/assets` 撞路徑。
 3. 開 `http://localhost:<port>/nexus/`，用拿到的帳號登入，看到 serve 的對話頁。
