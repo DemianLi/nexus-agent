@@ -48,7 +48,7 @@ runs:
         fi
         echo "PR 來源為 develop，通過。"
 
-    # 規則與可用 type 見 docs/development/contributing.md，實作見 .github/scripts/check_pr.py。
+    # 規則與可用 type 由 `.github/scripts/check_pr.py -h` 印出。
     # 標題、內文、base 從 API 讀當下的值：rerun 沿用觸發時的事件，改標題後由 pr-edited.yml 重跑這一輪，事件裡的還是舊標題。
     # 標題與內文是外部輸入，只經環境變數交給腳本，不經 shell 展開。
     - name: 檢查 PR 標題與內文
@@ -87,7 +87,6 @@ runs:
       shell: bash
       run: python3 .github/scripts/check_upgrade_guides.py
 
-    # 自寫 Markdown 的相對連結（#1537）。
     - name: 檢查 Markdown 相對連結
       shell: bash
       run: python3 .github/scripts/check_md_links.py

@@ -30,7 +30,7 @@ runs:
     # runner 映像混著同一個主版本的不同修補版，確切版本會把同一份快取拆成好幾份；原生模組的 ABI 在主版本內不變。
     # vendor 的宣告檔由 `prepare`（`tsc -p tsconfig.json`）從 harness/vendor/*/src 產生，所以鍵另含 vendor 的 src 與 tsconfig：
     # 改了 vendor 原始碼就不命中，照跑 `prepare`，它同時是 vendor 原始碼的型別檢查（harness/vendor/README.md）。
-    # ~/setup-pnpm 是 pnpm/action-setup 預設的安裝位置。型別檢查的快取也在 node_modules 底下，由 ci.yml 另外存取，這裡排除。
+    # ~/setup-pnpm 是 pnpm/action-setup 預設的安裝位置。型別檢查的快取也在 node_modules 底下，由 develop-cache.yml 另外存、ci.yml 取，這裡排除。
     - uses: actions/cache/restore@v6
       id: modules
       with:
