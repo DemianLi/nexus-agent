@@ -1,0 +1,32 @@
+name: issue 格式
+
+# 開卡、改卡、重開時查正文的格式（.github/scripts/check_issue.py），不對就貼標籤並留言，改對了收回。
+# 正文由腳本從 API 讀當下的值，不經 workflow 的算式：它是外部輸入。格式不對時這一輪仍是綠的，只有檢查本身出錯才紅。
+on:
+  issues:
+    types: [opened, edited, reopened]
+
+permissions:
+  contents: read
+  issues: write
+
+# 同一張卡同時只跑一輪。跑的那一輪不取消；排隊中的被後來的頂掉沒關係，每一輪都讀當下的值。
+concurrency:
+  group: issue-format-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: issue 格式
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: 查格式
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}
+          REPO: ${{ github.repository }}
+        run: python3 .github/scripts/check_issue.py --sync "$NUMBER" --repo "$REPO"
