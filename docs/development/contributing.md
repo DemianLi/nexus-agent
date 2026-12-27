@@ -8,7 +8,7 @@ PR 標題與內文、分支、技術實現標準、ADR 與註解的規則。程�
 feature/*  --squash-->  develop  --merge commit-->  main  --workflow_dispatch-->  Release
 ```
 
-兩條分支都只走 PR、`gate` 綠才能合，禁止 force push 與刪除，無人可繞過；兩條都不要求 strict（`develop` 要不要同步由 `merge_check.py` 判）。規則快照見 [`.github/rulesets/README.md`](../../.github/rulesets/README.md)。分支命名 `<type>/<kebab-case>`，type 同 PR 標題。
+兩條分支都只走 PR、`gate` 綠才能合，禁止 force push 與刪除，無人可繞過；兩條都不要求 strict（落後 `develop` 的 PR 由排隊合併退回，見下）。規則快照見 [`.github/rulesets/README.md`](../../.github/rulesets/README.md)。分支命名 `<type>/<kebab-case>`，type 同 PR 標題。
 
 feature PR 合進 `develop` 可以走排隊合併：掛 `queue` 標籤後跑 `gh workflow run queue.yml`（`pr` 留空、不帶 `--ref`），只掛標籤不會觸發。它在合併前先在 PR 的分支上跑一次完整一輪（[`post-merge.yml`](../../.github/workflows/post-merge.yml)，約 30 分鐘），綠了才合，一次只處理一張。完整一輪跑的期間 `develop` 前進了（例如有人手動合了別的 PR），它會取消那一輪、拿掉標籤並退回 PR，不自己同步也不重跑：在本機同步、push 之後再排一次。核對哪些事、什麼時候退回見 [`queue_merge.py`](../../.github/scripts/queue_merge.py)。
 
@@ -25,7 +25,7 @@ python3 .github/scripts/check_pr.py -h
 python3 .github/scripts/check_pr.py --body-file <檔> --title '<標題>'
 ```
 
-`gate` 用同一支查。進 `develop` 的 PR 改內文不會重跑 CI：被擋後改了內文要推一個 commit 才會重驗（清 dsh 對照的 PR 例外，見〈對照 dsh〉）。進 `main` 的 PR 改內文會重跑。
+`gate` 用同一支查。進 `develop` 的 PR 改內文不會自動重跑 CI：被擋後改了內文，重跑那一輪就會重驗（清 dsh 對照的 PR 會自動重跑，見〈對照 dsh〉）。進 `main` 的 PR 改內文會重跑。
 
 script 判不了、要自己守的：
 
