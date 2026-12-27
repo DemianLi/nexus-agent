@@ -1,5 +1,5 @@
 /**
- * `docs/operations.md`〈多人共用主機的部署清單〉第 5 條那份 MCP 容器範例的紅燈。
+ * `docs/operations/shared-host.md`〈放進 rootless 容器〉那份 MCP 容器範例的紅燈。
  *
  * 範例是文件裡的一段 YAML，沒人載入它，就沒人知道它跟 MCP 設定的 schema 漂開了。這裡把它讀出來，交給管理者真的會走的那條路：
  * `parsePatchList` 讀 patch、`applyEntryPatches` 疊、
@@ -24,7 +24,7 @@ import {
 
 const operationsDoc = join(
   dirname(fileURLToPath(import.meta.url)),
-  '../../../../docs/operations.md',
+  '../../../../docs/operations/shared-host.md',
 );
 
 const BEGIN = '<!-- mcp-container-example:begin';
@@ -37,7 +37,7 @@ function extractMcpContainerExample(markdown: string): string {
   const blocks = [...markdown.matchAll(FENCE)];
   if (begins !== 1 || blocks.length !== 1 || blocks[0]?.[1] === undefined) {
     throw new Error(
-      `operations.md 要剛好有一段 mcp-container-example 標記包住的 yaml 區塊，實際 ${String(begins)} 個標記、${String(blocks.length)} 段`,
+      `shared-host.md 要剛好有一段 mcp-container-example 標記包住的 yaml 區塊，實際 ${String(begins)} 個標記、${String(blocks.length)} 段`,
     );
   }
   return blocks[0][1];
@@ -45,7 +45,7 @@ function extractMcpContainerExample(markdown: string): string {
 
 /** 範例走一遍載入：patch → 條目 → 模組 → 設定驗證。回驗過的設定。 */
 async function loadExample(yaml: string): Promise<{ plugin: { name: string }; config: unknown }[]> {
-  const label = 'operations.md 的 MCP 容器範例';
+  const label = 'shared-host.md 的 MCP 容器範例';
   const rows = applyEntryPatches([], parsePatchList(yaml, label));
   const entries = await Promise.all(
     validateEntries(rows, label).map((entry) => resolveEntryModule(entry)),
@@ -58,7 +58,7 @@ async function loadExample(yaml: string): Promise<{ plugin: { name: string }; co
 
 const example = extractMcpContainerExample(readFileSync(operationsDoc, 'utf8'));
 
-describe('operations.md 的 MCP 容器範例', () => {
+describe('shared-host.md 的 MCP 容器範例', () => {
   it('是一條載得進來的設定：patch、條目與 MCP 的 schema 都過', async () => {
     const loaded = await loadExample(example);
     expect(loaded).toHaveLength(1);
@@ -75,7 +75,7 @@ describe('operations.md 的 MCP 容器範例', () => {
       loaded?.config as { connection: { args?: string[]; env?: Record<string, string> } }
     ).connection;
     const args = connection.args ?? [];
-    // podman 的儲存預設落在 $HOME；不給專用的 HOME，就會寫進 harness home（第 2 條的 find 會掃出幾萬筆）
+    // podman 的儲存預設落在 $HOME；不給專用的 HOME，就會寫進 harness home（第 2 節的 find 會掃出幾萬筆）
     expect(connection.env?.HOME).toBe('/var/lib/nexus-agent-podman');
     expect(args[0]).toBe('run');
     expect(args).toContain('-i');
