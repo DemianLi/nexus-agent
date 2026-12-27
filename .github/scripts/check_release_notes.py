@@ -16,6 +16,8 @@ GUIDE_ROOT = 'docs/upgrade-guide'
 REPO_URL = 'https://github.com/DemianLi/nexus-agent'
 WHY, CHANGES, SCOPE, BLAST, VERIFICATION = 'Why', 'What changed', 'Scope', 'Blast Radius', 'Verification'
 MAX_LINES = 40
+# 這一版以前（含）的手冊是一份 docs/operations.md，發出的說明連的是它。
+LAST_SINGLE_MANUAL = 'v0.7.0'
 MAX_CHANGES = 10
 SEMVER = r'(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?'
 VERSION = re.compile(rf'v{SEMVER}')
@@ -40,7 +42,8 @@ SECTION_TABLE = (
         '已經發出的版本照樣可以寫，它的指南目錄日後會換成新版的。',
         f'「已經發出」看這一版的 tag 在不在；沒有 tags 時看 {GUIDE_ROOT}/ 有沒有版號不小於這一版的目錄。',
         f'要連到 {REPO_URL}/tree/v<版號>/{GUIDE_ROOT}/<上一個 tag>/',
-        f'與〈升級與回滾〉{REPO_URL}/blob/v<版號>/docs/operations.md#升級與回滾',
+        f'與〈升級與回滾〉{REPO_URL}/blob/v<版號>/docs/operations/upgrade.md',
+        f'{LAST_SINGLE_MANUAL} 以前（含）的說明，〈升級與回滾〉連 {REPO_URL}/blob/v<版號>/docs/operations.md#升級與回滾',
     )),
     (VERIFICATION, True, ('（人看）實際驗過什麼、哪些沒驗到。',)),
 )
@@ -117,6 +120,11 @@ def is_released(root: Path, version: str, tags: set[str]) -> bool:
         p.is_dir() and VERSION.fullmatch(p.name) is not None and version_key(p.name) >= version_key(version)
         for p in directory.iterdir()
     )
+
+
+def rollback_url(version: str) -> str:
+    old = version_key(version) <= version_key(LAST_SINGLE_MANUAL)
+    return f'{REPO_URL}/blob/{version}/docs/' + ('operations.md#升級與回滾' if old else 'operations/upgrade.md')
 
 
 def compare_url(prev: str, version: str) -> str:
@@ -276,7 +284,7 @@ def note_violations(text: str, version: str, prev: str, has_guide: bool, release
     if BLAST in bodies:
         targets = {url for line in bodies[BLAST] for url in links(line)}
         guide = f'{REPO_URL}/tree/{version}/{GUIDE_ROOT}/{prev}'
-        rollback = f'{REPO_URL}/blob/{version}/docs/operations.md#升級與回滾'
+        rollback = rollback_url(version)
         if not has_guide and not released:
             violations.append(f'寫了「{BLAST}」，但沒有 {GUIDE_ROOT}/{prev}/：不相容變更要先寫升級指南')
         if not targets & {guide, f'{guide}/'}:

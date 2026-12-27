@@ -64,6 +64,21 @@ class PlanShapesTest(unittest.TestCase):
         self.assertEqual(self.plan(['harness/vendor/cordis/README.md'], 'pull_request', 'main')['ts'], 'true')
         self.assertEqual(self.plan(['docs/a.md'], 'pull_request', 'main')['ts'], 'false')
 
+    def test_manual_and_deploy_files_scan_on_the_way_to_main(self) -> None:
+        for path in (
+            'docs/operations.md',
+            'docs/operations/verify-install.md',
+            'docs/reference/systemd.md',
+            'docs/reference/persistence-schema.json',
+            'harness/deploy/Dockerfile',
+            'harness/deploy/nexus-agent.service',
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.plan([path], 'pull_request', 'main')['ts'], 'true')
+        for path in ('docs/README.md', 'docs/operationsx.md', 'docs/development/eval.md'):
+            with self.subTest(path=path):
+                self.assertEqual(self.plan([path], 'pull_request', 'main')['ts'], 'false')
+
     def test_unrecognized_source_path_runs_everything(self) -> None:
         for path in ('nexus/harness/src/a.ts', 'harness/elsewhere/a.ts', 'brand-new-dir/a.rs'):
             self.assertEqual(self.plan([path]), {'mode': 'full', 'ts': 'true', 'rust': 'true', 'pack': 'true'}, path)
@@ -122,6 +137,7 @@ PACK_PATHS = [
     'harness/apps/harness/src/sandbox-protocol.ts',
     'harness/apps/harness/src/docker-check.ts',
     'harness/packages/nexus-core/src/session-filename.ts',
+    'harness/deploy/Dockerfile',
     'harness/native/sandbox-spawner/Cargo.lock',
     'harness/native/sandbox-spawner/rust-toolchain.toml',
     'harness/native/sandbox-spawner/bundle.sh',
@@ -150,6 +166,8 @@ class PackTest(unittest.TestCase):
         for path in (
             'README.md',
             'docs/operations.md',
+            'docs/operations/docker.md',
+            'harness/deploy/nexus-agent.service',
             'docs/ownership/README.md',
             'harness/apps/harness/src/eval/runner.ts',
             'harness/apps/harness/src/process-launcher.test.ts',
@@ -219,6 +237,16 @@ GUARD_INPUT_CASES: dict[str, set[str]] = {
     'harness/native/sandbox-spawner/rust-toolchain.toml': guards('third-party-notices'),
     'harness/native/sandbox-spawner/licenses/musl-1.2.5/COPYRIGHT': guards('release-scripts', 'third-party-notices'),
     'docs/operations.md': guards('release-scripts'),
+    'docs/operations/docker.md': guards('release-scripts'),
+    'docs/operations/systemd.md': guards('release-scripts'),
+    'docs/operations/upgrade.md': guards('release-scripts'),
+    'docs/operations/verify-install.md': guards('release-scripts'),
+    'docs/reference/docker.md': guards('release-scripts'),
+    'docs/reference/home-files.md': guards('release-scripts'),
+    'docs/reference/release-files.md': guards('release-scripts'),
+    'docs/reference/systemd.md': guards('release-scripts'),
+    'harness/deploy/nexus-agent.service': guards('release-scripts', 'systemd-unit'),
+    'harness/deploy/Dockerfile': guards('release-scripts'),
     'docs/tool-catalog.md': guards('tool-catalog'),
     'docs/reference/persistence-catalog.md': guards('persistence-schema'),
     'docs/reference/persistence-schema.json': guards('persistence-changes', 'persistence-schema'),

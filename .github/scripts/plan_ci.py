@@ -24,7 +24,7 @@ from project_paths import HARNESS_DIR, WEB_DIR, actual, canonical, tracked, unkn
 ROOT = Path(__file__).resolve().parents[2]
 
 # 有這些異動才值得掃 TypeScript。非 TypeScript 的檔名是刻意的窄例外（「測試會讀這個檔」）：
-# `docs/operations.md`、`docs/reference/persistence-schema.json` 與 `docs/persistence-changes/`（#1856）、`docs/reference/persistence-catalog.md`、`apps/harness/cordis.yml`、`apps/harness/cordis.serve.yml`、`apps/harness/src/*.patch.yml`，
+# `docs/operations.md`、`docs/operations/`、`docs/reference/`、部署用的 `deploy/`，與 `docs/persistence-changes/`（#1856）、`apps/harness/cordis.yml`、`apps/harness/cordis.serve.yml`、`apps/harness/src/*.patch.yml`，
 # 以及 web 的樣式（#1512）：`apps/web` 底下的 `.css`（讀 cascade 的護欄、build 後的 check-built-css 與瀏覽器護欄都量它）、
 # 產生顏色 token 的 `tokengen/`、build 後檢查產物的 `scripts/*.mjs`、瀏覽器護欄的測試頁 `guard/`，以及 `apps/web/index.html`
 # （內嵌的主題腳本：`src/lib/theme.test.tsx` 讀它、瀏覽器護欄的測試頁照抄它）。少了這幾條，
@@ -33,9 +33,9 @@ ROOT = Path(__file__).resolve().parents[2]
 TS_RE = re.compile(
     r'\.(ts|tsx|mts|cts)$'
     r'|^package\.json$|^pnpm-lock\.yaml$|^tsconfig.*\.json$'
-    r'|^docs/operations\.md$'
-    r'|^docs/reference/persistence-schema\.json$'
-    r'|^docs/reference/persistence-catalog\.md$'
+    r'|^docs/operations(/.*)?\.md$'
+    r'|^docs/reference/'
+    r'|^deploy/'
     r'|^docs/persistence-changes/'
     r'|^apps/harness/cordis(\.serve)?\.yml$'
     r'|^apps/harness/src/.*\.patch\.yml$'
@@ -97,7 +97,7 @@ RUST_RE = re.compile(
 # 兩支腳本：它們相互 import 的 `scripts/`，直接 import 的 `src` 模組（只算第一層，再往下就是整個產品的原始碼），
 # 與讀進或複製進產物的資料檔、`pnpm deploy` 讀的 manifest、lockfile 與根目錄 pnpm 設定、pack 跑的 `build:lib` 與 web build 的設定。產品原始碼本身不算。
 # `docs/ownership/direct-deps.json` 兩支腳本不讀；它跟著出貨的相依改，所以也算打包輸入。`docker-check.ts` 是 packed-install 在官方映像裡跑的驗證腳本（#4152）。
-# 那一步建映像用的 Dockerfile 在 `docs/operations.md`，文件常改，不算進來：改了它的功能 PR 等排隊的完整一輪才建得到映像。
+# 那一步建映像用的是 `deploy/Dockerfile`。
 PACK_RE = re.compile(
     r'^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|\.pnpmfile\.cjs|tsconfig[^/]*\.json|tsdown\.config\.ts)$'
     r'|^(packages/[^/]+|apps/harness|apps/web|vendor/[^/]+)/package\.json$'
@@ -107,6 +107,7 @@ PACK_RE = re.compile(
     r'|^apps/harness/cordis(\.serve)?\.yml$'
     r'|^apps/harness/src/(process-launcher|server-log-line|sandbox-protocol|docker-check)\.ts$'
     r'|^packages/nexus-core/src/session-filename\.ts$'
+    r'|^deploy/Dockerfile$'
     r'|^native/sandbox-spawner/(Cargo\.lock$|rust-toolchain\.toml$|bundle\.sh$|licenses/)'
     r'|^apps/web/(index\.html|vite\.config\.ts|vite\.embed\.config\.ts|font-licenses\.ts|embed-shadow-css\.ts|resolve-alias\.ts)$'
     r'|^apps/web/scripts/'
@@ -219,6 +220,7 @@ HARNESS_SCAN_GUARDS: list[str] = [
     'apps/harness/src/known-event-types.test.ts',
     'apps/harness/src/lib-manifests.test.ts',
     'apps/harness/src/switch-gate.test.ts',
+    'apps/harness/src/systemd-unit.test.ts',
     'apps/harness/src/no-bare-dispatcher.test.ts',
     'apps/harness/src/no-group-signal.test.ts',
     'apps/harness/src/peer-socket-auth.test.ts',
@@ -257,6 +259,7 @@ _PERSISTENCE_SCHEMA = r'^docs/reference/persistence-schema\.json$'
 _PERSISTENCE_CATALOG = r'^docs/reference/persistence-catalog\.md$'
 _SPAWNER_CARGO_LOCK = r'^native/sandbox-spawner/Cargo\.lock$'
 _SPAWNER_LICENSES = r'^native/sandbox-spawner/licenses/'
+_MANUAL = r'^docs/(operations(/.*)?|reference/(docker|home-files|release-files|systemd))\.md$'
 
 HARNESS_SCAN_INPUTS: dict[str, tuple[str, ...]] = {
     'apps/harness/src/composition-inventory.test.ts': (
@@ -296,7 +299,8 @@ HARNESS_SCAN_INPUTS: dict[str, tuple[str, ...]] = {
     'apps/harness/src/release-scripts.test.ts': (
         r'^(package\.json|pnpm-workspace\.yaml|LICENSE)$',
         r'^licenses/',
-        r'^docs/operations\.md$',
+        _MANUAL,
+        r'^deploy/',
         _CORDIS_YML,
         _CORDIS_SERVE_YML,
         _HARNESS_MANIFEST,
@@ -310,6 +314,7 @@ HARNESS_SCAN_INPUTS: dict[str, tuple[str, ...]] = {
     'apps/harness/src/session-files-single-owner.test.ts': (_SCRIPTS_SOURCE, _PACKAGE_CONFIG_SOURCE),
     'apps/harness/src/session-resume-doors.test.ts': (_PACKAGE_CONFIG_TS,),
     'apps/harness/src/state-readers.test.ts': (_PACKAGE_CONFIG_TS,),
+    'apps/harness/src/systemd-unit.test.ts': (r'^deploy/nexus-agent\.service$',),
     'apps/harness/src/third-party-notices.test.ts': (
         r'^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|THIRD_PARTY_NOTICES\.md)$',
         r'^licenses/',
