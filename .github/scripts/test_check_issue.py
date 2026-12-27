@@ -11,7 +11,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import yaml
+
 import check_issue as ci
+
+WORKFLOW = Path(__file__).resolve().parents[1] / 'workflows' / 'issue-format.yml'
+# 寫死字面值，不取自被測物：workflow 的留言作者，與 GitHub 的分頁（沒帶 per_page 給 30，最多 100）。
+BOT = 'github-actions[bot]'
 
 SIX = ('## Why\n壞了。\n\n## What to change\n修。\n\n## Scope\n- 不做甲\n\n## Tradeoffs\n- 沒選乙\n\n'
        '## Acceptance\n- [ ] 有測試\n\n## Fail if\n- 沒測試\n')
@@ -188,6 +194,27 @@ class BodyFile(unittest.TestCase):
             self.assertIn(what, done.stdout)
 
 
+class LongBodies(unittest.TestCase):
+    """GitHub 正文上限 65536 字。另起行程跑，太慢的寫法會在時限到時紅，不會卡住整輪。"""
+
+    def test_every_long_body_finishes(self):
+        bodies = {
+            '空行、圍欄、空行': '\n' * 32000 + '```\n' + '\n' * 32000,
+            '沒關的兩種圍欄後很多空行': '```\n~~~\n' + '\n' * 65000,
+            '標題中間很多空白': '## a' + ' ' * 65531 + 'b',
+            '很多清單記號': '- ' * 32767 + 'x',
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'card.md'
+            for name, body in bodies.items():
+                with self.subTest(name=name):
+                    self.assertLessEqual(len(body), 65536)
+                    path.write_bytes(body.encode())
+                    done = subprocess.run([sys.executable, ci.__file__, '--body-file', str(path)],
+                                          capture_output=True, timeout=10)
+                    self.assertEqual(done.returncode, 1)
+
+
 class Fake:
     """一張卡的 GitHub：照 REST 路徑讀寫，記下每一次寫入。"""
 
@@ -207,9 +234,10 @@ class Fake:
             self.writes.append((method, path))
         route, _, query = path.removeprefix('repos/o/r/issues/').partition('?')
         if query:
-            page = int(re.search(r'(?<![_])page=(\d+)', query)[1])
+            asked = dict(x.split('=', 1) for x in query.split('&'))
+            size, page = min(int(asked.get('per_page', 30)), 100), int(asked.get('page', 1))
             rows = [{'name': x} for x in self.labels] if route == '7/labels' else self.comments
-            return [dict(x) for x in rows[(page - 1) * ci.PAGE:page * ci.PAGE]]
+            return [dict(x) for x in rows[(page - 1) * size:page * size]]
         if (method, route) == ('GET', '7'):
             return self.issue
         if (method, route) == ('POST', '7/labels'):
@@ -218,7 +246,7 @@ class Fake:
             self.labels.remove(route.removeprefix('7/labels/'))
         elif (method, route) == ('POST', '7/comments'):
             number = max([x['id'] for x in self.comments], default=0) + 1
-            self.comments.append({'id': number, 'body': payload['body'], 'user': {'login': ci.BOT}})
+            self.comments.append({'id': number, 'body': payload['body'], 'user': {'login': BOT}})
         elif method in ('PATCH', 'DELETE') and route.startswith('comments/'):
             found = next(x for x in self.comments if x['id'] == int(route.removeprefix('comments/')))
             if method == 'PATCH':
@@ -230,8 +258,8 @@ class Fake:
 
 
 BAD = without('Fail if')
-OTHERS = (('someone', ci.COMMENT_MARKER + '\n別人貼了同樣的標記'), (ci.BOT, '另一支 workflow 的留言'),
-          (ci.BOT, '引用 ' + ci.COMMENT_MARKER), ('someone', '一般留言'))
+OTHERS = (('someone', ci.COMMENT_MARKER + '\n別人貼了同樣的標記'), (BOT, '另一支 workflow 的留言'),
+          (BOT, '引用 ' + ci.COMMENT_MARKER), ('someone', '一般留言'))
 
 
 class Sync(unittest.TestCase):
@@ -278,32 +306,46 @@ class Sync(unittest.TestCase):
         self.untouched(fake)
 
     def test_log_says_what_it_found(self):
-        for body, expected in ((BAD, ['#7 格式不對', '格式：缺「## Fail if」']), (SIX, ['#7 格式沒有問題'])):
+        for body, expected in ((BAD, ['#7 格式不對 1 處']), (without('Why') + '\n## 甲\n乙', ['#7 格式不對 2 處']),
+                               (SIX, ['#7 格式沒有問題'])):
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 ci.main(['--sync', '7', '--repo', 'o/r'], run=Fake(body))
             self.assertEqual(out.getvalue().splitlines(), expected)
 
+    def test_log_has_no_text_from_the_body(self):
+        for head in ('a ##[error]x', '::error::x'):
+            with self.subTest(head=head):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    ci.main(['--sync', '7', '--repo', 'o/r'], run=Fake(f'{SIX}\n## {head}\n內容'))
+                self.assertEqual(out.getvalue(), '#7 格式不對 1 處\n')
+
     def test_closed_issues_and_pull_requests_are_left_alone(self):
         for fake in (Fake(BAD, state='closed'), Fake(BAD, pull_request=True),
-                     Fake(SIX, state='closed', labels=('format-invalid',), comments=((ci.BOT, ci.COMMENT_MARKER),))):
+                     Fake(SIX, state='closed', labels=('format-invalid',), comments=((BOT, ci.COMMENT_MARKER),))):
             with self.subTest(issue=fake.issue):
                 self.assertEqual(self.run_sync(fake), [])
 
     def test_converges_from_a_half_done_run(self):
         fake = Fake(BAD, labels=('format-invalid',))
         self.assertEqual(self.run_sync(fake), ['POST'])
-        fake = Fake(BAD, comments=((ci.BOT, ci.comment_body(ci.layout(BAD)).replace('\n', '\r\n')),))
+        fake = Fake(BAD, comments=((BOT, ci.comment_body(ci.layout(BAD)).replace('\n', '\r\n')),))
         self.assertEqual(self.run_sync(fake), ['POST'])
         self.assertEqual(len(fake.comments), 1)
-        fake = Fake(BAD, comments=((ci.BOT, ci.COMMENT_MARKER + '\n舊'), (ci.BOT, ci.COMMENT_MARKER + '\n重複')))
+        fake = Fake(BAD, comments=((BOT, ci.COMMENT_MARKER + '\n舊'), (BOT, ci.COMMENT_MARKER + '\n重複')))
         self.run_sync(fake)
         self.assertEqual([x['body'] for x in fake.comments], [ci.comment_body(ci.layout(BAD))])
 
+    def test_a_fixed_card_loses_every_comment_of_mine(self):
+        fake = Fake(SIX, comments=((BOT, ci.COMMENT_MARKER + '\n舊'), (BOT, ci.COMMENT_MARKER + '\n重複')))
+        self.assertEqual(self.run_sync(fake), ['DELETE', 'DELETE'])
+        self.assertEqual(fake.comments, [])
+
     def test_reads_every_page(self):
-        filler = tuple(('someone', f'第 {n} 則') for n in range(ci.PAGE))
-        fake = Fake(BAD, labels=(*(f'l{n}' for n in range(ci.PAGE)), 'format-invalid'),
-                    comments=(*filler, (ci.BOT, ci.COMMENT_MARKER + '\n舊')))
+        filler = tuple(('someone', f'第 {n} 則') for n in range(100))
+        fake = Fake(BAD, labels=(*(f'l{n}' for n in range(100)), 'format-invalid'),
+                    comments=(*filler, (BOT, ci.COMMENT_MARKER + '\n舊')))
         self.assertEqual(self.run_sync(fake), ['PATCH'])
 
     def test_an_api_error_is_not_a_pass(self):
@@ -312,7 +354,7 @@ class Sync(unittest.TestCase):
                              (SIX, ('DELETE', '/comments'))):
             with self.subTest(broken=broken):
                 fake = Fake(body, labels=('format-invalid',) if body == SIX or broken[0] != 'POST' else (),
-                            comments=((ci.BOT, ci.COMMENT_MARKER),) if body == SIX else ())
+                            comments=((BOT, ci.COMMENT_MARKER),) if body == SIX else ())
                 fake.broken = (broken,)
                 with self.assertRaises(RuntimeError), contextlib.redirect_stdout(io.StringIO()):
                     ci.main(['--sync', '7', '--repo', 'o/r'], run=fake)
@@ -333,8 +375,14 @@ class Sync(unittest.TestCase):
         self.assertEqual((run.call_args.args[0], run.call_args.kwargs['input']), (['gh', 'api', '--method', 'GET', 'x'], None))
 
     def test_a_comment_without_a_body_is_not_mine(self):
-        fake = Fake(SIX, comments=((ci.BOT, None),))
+        fake = Fake(SIX, comments=((BOT, None),))
         self.assertEqual(self.run_sync(fake), [])
+
+    def test_a_comment_without_a_user_is_not_mine(self):
+        fake = Fake(BAD, comments=(('someone', ci.COMMENT_MARKER + '\n無主'),))
+        fake.comments[0]['user'] = None
+        self.assertEqual(self.run_sync(fake), ['POST', 'POST'])
+        self.assertEqual(fake.comments[0]['body'], ci.COMMENT_MARKER + '\n無主')
 
     def test_payload_goes_through_stdin(self):
         done = subprocess.CompletedProcess([], 0, '', '')
@@ -342,6 +390,34 @@ class Sync(unittest.TestCase):
             ci.gh('POST', 'x', {'body': '$(id) `id`'})
         self.assertEqual(run.call_args.args[0], ['gh', 'api', '--method', 'POST', 'x', '--input', '-'])
         self.assertEqual(json.loads(run.call_args.kwargs['input']), {'body': '$(id) `id`'})
+
+
+class Workflow(unittest.TestCase):
+    """`issue-format.yml` 改錯了不會有別的東西紅。"""
+
+    def setUp(self):
+        self.doc = yaml.safe_load(WORKFLOW.read_text(encoding='utf-8'))
+        self.jobs = self.doc['jobs'].values()
+
+    def test_run_takes_nothing_from_the_event_and_hides_no_failure(self):
+        runs = [step['run'] for job in self.jobs for step in job['steps'] if 'run' in step]
+        self.assertTrue(runs)
+        for run in runs:
+            self.assertNotIn('${{', run)
+            self.assertNotIn('||', run)
+
+    def test_triggers(self):
+        # YAML 1.1 把 `on` 讀成 True。
+        self.assertEqual(list(self.doc[True]), ['issues'])
+        self.assertEqual(sorted(self.doc[True]['issues']['types']), ['edited', 'opened', 'reopened'])
+
+    def test_permissions(self):
+        self.assertEqual(self.doc['permissions'], {'contents': 'read', 'issues': 'write'})
+        for job in self.jobs:
+            self.assertNotIn('permissions', job)
+
+    def test_one_run_per_card(self):
+        self.assertIn('github.event.issue.number', self.doc['concurrency']['group'])
 
 
 class Quoting(unittest.TestCase):

@@ -46,19 +46,39 @@ DESCRIPTION = f'''判斷 issue 正文的格式。
 
 {RULES}'''
 
-H2 = re.compile(r' {0,3}##(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$')
+# 樣式要在整份長正文上跑得快，test_check_issue.py 有耗時測試。
+# H2 只吃去掉行尾空白的行。
+H2 = re.compile(r' {0,3}##(?:[ \t]+(.*?))?(?:(?<![ \t])[ \t]+#+)?$')
 ANY_HEADING = re.compile(r' {0,3}#{1,6}(?:[ \t]|$)')
 OPENING = re.compile(r'(`{3,}(?!.*`)|~{3,})')
-MARKER = re.compile(r'(?!([-*])(?:\s*\1){2,}\s*$)(?:[-*+]|\d{1,9}[.)])(?=\s|$)')
+MARKER = re.compile(r'(?:[-*+]|\d{1,9}[.)])(?=\s|$)')
+# 圍欄那一行前面可以有的東西：引用記號與同一行的空白。
+PREFIX = r'^(?:[^\S\n]|>)*'
 
 
 def normalize(body: str | None) -> list[str]:
     text = '\n'.join((body or '').splitlines())
-    spans = r'<!--.*?-->|^[\s>]*(```|~~~).*?^[\s>]*\1|`[^`\n]*`'
+    spans = rf'<!--.*?-->|{PREFIX}(```|~~~).*?{PREFIX}\1|`[^`\n]*`'
     for found in reversed(list(re.finditer(spans, text, flags=re.S | re.M))):
         if found[0].startswith('<!--'):
             text = text[:found.start()] + '\n' * found[0].count('\n') + text[found.end():]
     return text.split('\n')
+
+
+def rule_starts(line: str) -> range:
+    """分隔線（`- - -`、`***`）可以從哪些位置起算；那些位置的記號不是清單記號。"""
+    text = line.rstrip()
+    mark = text[-1:]
+    if mark not in ('-', '*'):
+        return range(0)
+    start, third, count = len(text), -1, 0
+    while start and (text[start - 1] == mark or text[start - 1].isspace()):
+        start -= 1
+        if text[start] == mark:
+            count += 1
+            if count == 3:
+                third = start
+    return range(start, third + 1)
 
 
 def fenced(lines: list[str]) -> set[int]:
@@ -76,7 +96,8 @@ def fenced(lines: list[str]) -> set[int]:
         opened = ''
         while text and column < items[-1]:
             items.pop()
-        while column < items[-1] + 4 and (m := MARKER.match(text)):
+        rules = rule_starts(line)
+        while column < items[-1] + 4 and column not in rules and (m := MARKER.match(text)):
             rest = text[m.end():].lstrip()
             space = len(text) - m.end() - len(rest)
             items.append(column + m.end() + (space if rest and space < 5 else 1))
@@ -97,7 +118,7 @@ def parse(body: str | None) -> tuple[list[str], set[int], list[Section]]:
     """(行, 程式碼區塊的行號, 二級標題各自的段落)。段落的行不含空行、署名行與小標。"""
     lines = normalize(body)
     code = fenced(lines)
-    heads = [(at, m[1] or '') for at, line in enumerate(lines) if at not in code and (m := H2.match(line))]
+    heads = [(at, m[1] or '') for at, line in enumerate(lines) if at not in code and (m := H2.match(line.rstrip(' \t')))]
     ends = [at for at, _ in heads[1:]] + [len(lines)]
     return lines, code, [
         Section(at, name, [x for x in range(at + 1, end) if lines[x].strip() and 'Generated with' not in lines[x]
@@ -164,7 +185,7 @@ def sync(number: int, repo: str, run: Callable) -> str:
     found = layout(issue['body'])
     labeled = any(x['name'] == LABEL for x in read_all(run, f'{base}/{number}/labels'))
     own = [x for x in read_all(run, f'{base}/{number}/comments')
-           if x['user']['login'] == BOT and (x['body'] or '').startswith(COMMENT_MARKER)]
+           if (x['user'] or {}).get('login') == BOT and (x['body'] or '').startswith(COMMENT_MARKER)]
     if found:
         if not labeled:
             run('POST', f'{base}/{number}/labels', {'labels': [LABEL]})
@@ -180,7 +201,7 @@ def sync(number: int, repo: str, run: Callable) -> str:
         extra = own
     for comment in extra:
         run('DELETE', f"{base}/comments/{comment['id']}")
-    return f'#{number} ' + '\n'.join(['格式不對', *found] if found else ['格式沒有問題'])
+    return f'#{number} ' + (f'格式不對 {len(found)} 處' if found else '格式沒有問題')
 
 
 def main(argv: list[str] | None = None, run: Callable = gh) -> int:
@@ -202,7 +223,6 @@ def main(argv: list[str] | None = None, run: Callable = gh) -> int:
         return 1 if found else 0
     if not args.repo:
         parser.error('--sync 要加 --repo')
-    # 引用的正文標題前面一定有字，不會落在行首被當成 workflow 指令。
     print(sync(args.sync, args.repo, run))
     return 0
 
