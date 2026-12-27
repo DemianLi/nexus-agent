@@ -75,6 +75,7 @@ FULL_RE = re.compile(r'^\.github/(workflows|scripts|actions|docker)/')
 
 # 沙箱 spawner 的 Rust（#1946）在這幾種情況編：動到它、TS 那一側的接縫與 client（含 `nexus-host-bridge`：per-thread 整合測試的對話行程用它連真的 nexus-host）、CI 自己、packed-install 要跑的一輪（包裡的 spawner 是 sandbox-spawner
 # 那個 job 編的；`plan()` 讓 `pack` 帶上 `rust`）、排隊的完整一輪（#1827 D55）。跟模式無關，輕的模式也編。
+# 例外：功能 PR 的異動全是 `CHECK_ONLY_FILES` 與文件、又沒有一個符合 `RUST_RE` 或 `PACK_RE` 時，不編也不打包（#4572）。
 # per-thread 行程模型（#2341）在 TS 那一側的檔也算接縫（清單見下面 regex 的最後一行）：sandbox-spawner 那個 job 拿同一個 crate 編出的監督行程
 # 跑 `per-thread.integration.test.ts`。serve.ts 與 wire-handler.ts 刻意不算：這兩支常被碰到（量測：2026-11-07 往前 30 天，origin/develop 上碰
 # apps/harness/src 的 434 個 commit 裡 134 個碰到其一），算進來這些 PR 都要編 Rust；只改它們的功能 PR 要等排隊的完整一輪才測得到。
@@ -112,6 +113,29 @@ PACK_RE = re.compile(
 )
 
 
+# 只查文件與格式的腳本：跟沙箱與打包無關。明列檔名，不用萬用字元或前綴；沒列到的檔照跑，漏加只是慢。
+CHECK_ONLY_FILES = frozenset(
+    f'.github/scripts/{name}'
+    for name in (
+        'check_adrs.py',
+        'check_docs_layout.py',
+        'docs_layout.py',
+        'check_md_links.py',
+        'check_pr.py',
+        'check_release_notes.py',
+        'check_upgrade_guides.py',
+        'test_check_adrs.py',
+        'test_check_docs_layout.py',
+        'test_check_md_links.py',
+        'test_check_pr.py',
+        'test_check_release_notes.py',
+        'test_check_upgrade_guides.py',
+        'fixtures/release_notes_original_v0.7.0.md',
+    )
+)
+DOC_RE = re.compile(r'^docs/|\.md$')
+
+
 def plan(changed: list[str], event: str, base_ref: str, force_full: bool = False) -> dict[str, str]:
     """`force_full` 是完整一輪（`post-merge.yml` 呼叫 ci.yml 時帶 `full: true`）：不看異動，一律全跑。"""
     unrecognized = any(unknown_source(p) for p in changed)
@@ -125,6 +149,13 @@ def plan(changed: list[str], event: str, base_ref: str, force_full: bool = False
         mode = 'full'
         scan = force_full or unrecognized or any(TS_RE.search(p) or any(rx.search(p) for rx in SCAN_RES) for p in changed)
         pack, rust = pack or scan, rust or scan
+        if (
+            feature_pr
+            and not force_full
+            and all(p in CHECK_ONLY_FILES or DOC_RE.search(p) for p in changed)
+            and not any(RUST_RE.search(p) or PACK_RE.search(p) for p in changed)
+        ):
+            pack, rust = False, False
     flag = {True: 'true', False: 'false'}
     return {'mode': mode, 'ts': flag[scan], 'rust': flag[rust], 'pack': flag[pack]}
 

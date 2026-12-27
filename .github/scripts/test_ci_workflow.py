@@ -343,6 +343,27 @@ class PackedInstallGate(unittest.TestCase):
 
 
 
+class CheckOnlyGate(unittest.TestCase):
+    """只改文件或格式檢查腳本的 PR（#4572）：全跑、要掃，但沙箱與打包都不跑。"""
+
+    def run_gate(self, **env: str) -> int:
+        step = next(s for s in load(CI)['jobs']['gate']['steps'] if s.get('name') == '彙總')
+        base = {key: 'skipped' for key in step['env']}
+        base.update(PLAN='success', MODE='full', TS='true', RUST='false', PACK='false', FULL='false', SHARDED='false',
+                    STATIC='success', TYPECHECK='success', TEST_PACKAGES='success', TEST_WEB='success',
+                    TEST_HARNESS='success', NODE_COMPAT='success', COMPOSITION_BIN='success',
+                    GITHUB_STEP_SUMMARY=os.devnull, PATH=os.environ['PATH'])
+        base.update(env)
+        return subprocess.run(['bash', '-c', step['run']], env=base, capture_output=True).returncode
+
+    def test_passes_only_with_the_spawner_and_packing_skipped(self) -> None:
+        self.assertEqual(self.run_gate(), 0)
+        for job in ('SANDBOX_SPAWNER', 'PACKED_INSTALL'):
+            for result in ('success', 'failure', 'cancelled'):
+                with self.subTest(job=job, result=result):
+                    self.assertNotEqual(self.run_gate(**{job: result}), 0)
+
+
 class TestLight(unittest.TestCase):
     def setUp(self) -> None:
         self.ci = load(CI)
