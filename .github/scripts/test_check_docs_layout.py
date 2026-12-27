@@ -269,8 +269,56 @@ class Rules(Repo):
         long = '字\n' * (MAX_LINES['查閱'] + 1)
         links = ''.join(f'[x]({path})\n' for path in GENERATED)
         places = [*PLACES, ('docs/reference/*.md', '查閱')]
-        self.put({**dict.fromkeys(GENERATED, long), 'README.md': GOOD['README.md'] + links, 'docs/layout.json': layout(places=places)})
+        listed = ''.join(f'[x]({path.removeprefix("docs/")})\n' for path in GENERATED)
+        self.put({**dict.fromkeys(GENERATED, long), 'docs/README.md': listed,
+                  'README.md': GOOD['README.md'] + links + '[地圖](docs/README.md)\n', 'docs/layout.json': layout(places=places)})
         self.assert_green()
+
+
+class Mapped(Repo):
+    PAGE = 'docs/operations/a.md'
+
+    def setUp(self) -> None:
+        super().setUp()
+        places = [*PLACES, ('docs/operations/**/*.md', '操作步驟'), ('docs/reference/**/*.md', '查閱')]
+        self.put({
+            'docs/layout.json': layout(places=places),
+            'README.md': GOOD['README.md'] + '[地圖](docs/README.md)\n',
+            'docs/README.md': '[甲](operations/a.md#步驟)、[乙](<reference/子/b.md>)\n',
+            self.PAGE: '1. 執行。\n',
+            'docs/reference/子/b.md': '值是 1。\n',
+        })
+
+    def test_every_page_listed_in_the_map_is_green(self) -> None:
+        self.assert_green()
+
+    def test_a_missing_row_in_either_folder(self) -> None:
+        for gone, path in (('[甲](operations/a.md#步驟)', self.PAGE), ('[乙](<reference/子/b.md>)', 'docs/reference/子/b.md')):
+            with self.subTest(path):
+                original = (self.root / 'docs/README.md').read_text(encoding='utf-8')
+                self.put({'docs/README.md': original.replace(gone, '')})
+                self.assert_red(path, '地圖直接列出')
+                self.put({'docs/README.md': original})
+
+    def test_a_link_from_another_document_is_not_enough(self) -> None:
+        self.put({'docs/README.md': '[乙](<reference/子/b.md>)\n', 'docs/reference/子/b.md': '[甲](../../operations/a.md)\n',
+                  'README.md': GOOD['README.md'] + '[地圖](docs/README.md)、[甲](docs/operations/a.md)\n'})
+        self.assert_red(self.PAGE, '地圖直接列出')
+
+    def test_a_folder_link_is_not_enough(self) -> None:
+        self.put({'docs/README.md': '[操作](operations/)、[乙](<reference/子/b.md>)\n'})
+        self.assert_red(self.PAGE, '地圖直接列出')
+
+    def test_links_in_code_and_comments_do_not_count(self) -> None:
+        link = '[甲](operations/a.md)'
+        for hidden in (f'```\n{link}\n```\n', f'`{link}`\n', f'<!-- {link} -->\n'):
+            with self.subTest(hidden):
+                self.put({'docs/README.md': f'[乙](<reference/子/b.md>)\n\n{hidden}'})
+                self.assert_red(self.PAGE, '地圖直接列出')
+
+    def test_without_a_map_every_page_is_red(self) -> None:
+        self.remove('docs/README.md')
+        self.assert_red(self.PAGE, '地圖直接列出')
 
 
 class Known(Repo):

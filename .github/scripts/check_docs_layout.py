@@ -13,6 +13,7 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -30,7 +31,11 @@ RULES = {
     'history': '不寫經過',
     'mixed': '種類不混',
     'length': '單份不過長',
+    'mapped': '地圖直接列出',
 }
+MAP = 'docs/README.md'
+# 這些資料夾的每份 Markdown 都要從地圖直接連到。
+MAPPED = ('docs/operations/', 'docs/reference/')
 # 每種文件最多幾行，空行與程式碼區塊都算。要加內容而超過時，拆成兩份，不調高。
 MAX_LINES = {
     '地圖': 150,
@@ -45,7 +50,7 @@ MAX_LINES = {
 # 程式產生的，長度跟著程式走，拆不了。
 GENERATED = ('docs/reference/persistence-catalog.md', 'docs/reference/tool-catalog.md')
 CODE_SUFFIXES = ('.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.rs', '.py', '.sh', '.css', '.html', '.vue')
-TOP_LEVEL = ('docs/README.md', LAYOUT)
+TOP_LEVEL = (MAP, LAYOUT)
 # 整理後才會有檔的位置，清單裡可以先列著。
 PLANNED = (
     'docs/README.md',
@@ -79,6 +84,14 @@ def is_document(layout: Layout, path: str) -> bool:
     return path.endswith('.md') and layout.kind_of(path) in DOC_KINDS
 
 
+def linked_paths(root: Path, page: str) -> Iterator[str]:
+    """一份 Markdown 的每個連結指到的路徑，相對於 `root`。"""
+    for _, url in link_targets((root / page).read_text(encoding='utf-8')):
+        raw = re.sub(r'[#?].*$', '', url)
+        if raw:
+            yield os.path.normpath(os.path.join(os.path.dirname(page), unquote(raw))).replace(os.sep, '/')
+
+
 def reachable(root: Path, layout: Layout, files: set[str]) -> set[str]:
     folders: dict[str, list[str]] = {}
     for path in files:
@@ -94,11 +107,7 @@ def reachable(root: Path, layout: Layout, files: set[str]) -> set[str]:
         seen.add(page)
         if not page.endswith('.md'):
             continue
-        for _, url in link_targets((root / page).read_text(encoding='utf-8')):
-            raw = re.sub(r'[#?].*$', '', url)
-            if not raw:
-                continue
-            target = os.path.normpath(os.path.join(os.path.dirname(page), unquote(raw))).replace(os.sep, '/')
+        for target in linked_paths(root, page):
             if target in files:
                 todo.append(target)
             elif f'{target}/README.md' in files:
@@ -132,6 +141,7 @@ def step_line(source: str) -> int | None:
 def measure(root: Path, layout: Layout, files: list[str]) -> Violations:
     found: Violations = {rule: {} for rule in RULES}
     walked = reachable(root, layout, set(files))
+    mapped = set(linked_paths(root, MAP)) if MAP in files else set()
     for path in files:
         code = path.endswith(CODE_SUFFIXES)
         if code and path.startswith('docs/'):
@@ -141,6 +151,8 @@ def measure(root: Path, layout: Layout, files: list[str]) -> Violations:
         parent, _, _ = path.rpartition('/')
         if parent == 'docs' and path not in TOP_LEVEL:
             found['top_level'][path] = '`docs/` 最上層只放 README.md 與 layout.json，搬進子資料夾。'
+        if path.startswith(MAPPED) and path.endswith('.md') and path not in mapped:
+            found['mapped'][path] = f'{MAP} 沒有直接連到它。在地圖加一條連到這份檔的連結。'
         if not is_document(layout, path):
             continue
         if path not in walked:

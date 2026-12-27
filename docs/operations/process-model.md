@@ -254,7 +254,7 @@ macOS 只給開發和試用，不能拿來部署。所有對話共用一個行�
 
 CLI 出廠是一個 Node 行程。加 `--composition` 會改用跟 `serve` 組合模式一樣的方式載入插件和連 MCP。
 
-1. 照[在 macOS 上試用](#在-macos-上試用)的第 1 步編執行檔，並設好 `NEXUS_COMPOSITION_BIN`。Linux 也一樣。
+1. 照[在 macOS 上試用](#在-macos-上試用)的第 1 步編執行檔，再照第 2 步的 `export` 設好 `NEXUS_COMPOSITION_BIN`。Linux 也一樣。
 2. 執行：
 
    ```bash
