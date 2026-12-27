@@ -359,7 +359,7 @@ writeFileSync(
 const f = (x) => x.toFixed(2);
 const theme2 = (theme) => (theme === 'light' ? '亮' : '暗');
 let md = `## 目標\n\n| 目標 | 值 | 出處 |\n| --- | --- | --- |\n`;
-md += `| 文字 | ${f(T.text)} | Q5 |\n| 狀態色對頁面 | ${f(T.status)} | Q5；SG 的 status-* 也套（#1512） |\n| 表面亮暗差 | ≤ ${T.surfaceDiff} | Q5 |\n`;
+md += `| 文字 | ${f(T.text)} | Q5 |\n| 狀態色對頁面 | ${f(T.status)} | Q5；SG 的 status-* 也套 |\n| 表面亮暗差 | ≤ ${T.surfaceDiff} | Q5 |\n`;
 md += `| stage（\`--hover-faint\`）對 卡片 | ${f(T.stage)} | 原型 eb800a1，亮暗取強 |\n`;
 md += `\n顏色的對比疊在最差的那一疊底上算：SG 底色＋每個漸層停點；卡片是半透明的面再疊上去；stage 是 \`--hover-faint\` 再疊在頁面與卡片上。表面鑑別度只疊在底色上。\n`;
 md += `\n## 顏色（取最差的一疊）\n\n| token | 主題 | SG | 產物 | 對頁面 | 對卡片 | 對 stage |\n| --- | --- | --- | --- | --- | --- | --- |\n`;

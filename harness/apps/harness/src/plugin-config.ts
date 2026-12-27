@@ -769,7 +769,7 @@ export function serveShippedConfigPath(): string {
  *
  * **射程只到那一個檔**：模組自己再 import 的旁邊檔案不逐一檢查。祖先鏈擋得住別人換掉那個目錄裡的檔，擋不住
  * 旁邊一個 `0664` 的檔被改內容；要逐檔檢查得掛 loader hook，這裡不做。所以放 plugin 的目錄要整個
- * 私有（`docs/operations.md`）。
+ * 私有（`docs/reference/plugin-files.md`〈檔案權限〉）。
  *
  * @param entry - 驗過的一列。
  * @param composition - 這一次讀清單的樹開著組合模式。

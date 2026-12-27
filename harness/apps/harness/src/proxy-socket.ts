@@ -3,7 +3,7 @@
  *
  * 主機多人共用，綁 loopback 的 port 誰都連得到；改聽 socket 之後，**誰連得進來由 socket 所在目錄的權限決定**：
  * 目錄是 serve 的使用者自己的、群組是代理那個群組、權限恰好 0750 或 0710（other 一律 0），所以只有 serve 自己與代理群組的成員走得到 socket。
- * 建目錄、設群組是管理者的事（`docs/operations.md`〈放在反向代理後面〉），serve 只在起動時驗，不合就起不來，不改目錄的權限。
+ * 建目錄、設群組是管理者的事（`docs/operations/reverse-proxy.md`），serve 只在起動時驗，不合就起不來，不改目錄的權限。
  *
  * socket 檔本身在 listen 之後改成 0666：umask 給的權限沒有寫位元，Linux 上 connect socket 要寫權限；而 socket 檔的群組不保證是代理的
  * （Linux 取行程的有效 gid，目錄設了 setgid 才取目錄的；macOS 取目錄的），所以寫位元開到 other。

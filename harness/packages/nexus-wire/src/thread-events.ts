@@ -4,7 +4,7 @@
  * - `GET /threads/:id/events?from=&limit=`（{@link threadEventsPath}）：依 `seq` 範圍回日誌上的事件，原樣，不經投影單元。權限同其他指名
  *   thread 的路由（打得開這條 thread 就讀得到）。
  * - `GET /threads/:id/log`（{@link threadLogPath}）：這條 thread 目前那個世代的會話日誌檔，位元組原樣。只給管理員，每次下載記一筆帳號稽核；
- *   `HEAD` 同一條路徑只問「能不能下載」，不送內容、不記稽核。誰能下載見 `docs/operations.md`〈帳號管理與角色〉。
+ *   `HEAD` 同一條路徑只問「能不能下載」，不送內容、不記稽核。誰能下載見 `docs/reference/accounts.md`〈角色〉。
  *
  * 回應形狀由這裡的 zod 宣告（{@link ThreadEventsPageSchema}）導出：嚴格那份給 harness 與向量（`thread-events-vectors.json`），
  * 寬鬆那份給 web 的讀方（{@link readThreadEventsPage}）。事件的 `data` 一律 `unknown`：寬鬆模式也不剝它裡面的欄位，畫面拿到的是原樣。

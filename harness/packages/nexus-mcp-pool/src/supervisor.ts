@@ -32,7 +32,7 @@
  *      跟 {@link GENERATION_CLOSE_TIMEOUT_MS} 賽跑，到期就照常回來。被丟下的嘗試落定之後照樣收（連上了就關、
  *      失敗了 `connection.ts` 當場收掉 client 與 transport），所以那個子行程比 dispose 多活一段，最久到握手逾時（版本協商 `auto` 兩輪各 60 秒，60 秒時
  *      會換一個子行程）。行程先結束的話（寫入口 `plugin-cli.ts` 排空輸出就 exit）沒有人收，子行程只能靠 stdin 的 EOF
- *      自己退出；掛著 `--guard` 的跟著行程走，其餘不理 EOF 的會留成孤兒（`docs/operations.md`〈孤兒行程〉）。
+ *      自己退出；掛著 `--guard` 的跟著行程走，其餘不理 EOF 的會留成孤兒（`docs/operations/plugins.md`〈清掉留下來的 MCP server〉）。
  *    - **失敗的嘗試當場收掉**（{@link SupervisorHooks.abandon}），期限內確認關掉了才排下一次。握手就失敗時 `connection.ts`
  *      當場收掉 client 與 transport，不交出 close 訊號（`connectGeneration` 連上之後才交），這類嘗試
  *      沒有屏障，靠 SDK stdio 自帶的兩段 2 秒寬限之後 SIGKILL；握手之後才失敗的（例如指引超過上限）等得到。已連上的那一代

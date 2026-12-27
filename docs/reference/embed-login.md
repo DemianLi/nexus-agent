@@ -98,7 +98,7 @@ Content-Type: application/json
 - 帶了 `Sec-Fetch-Site: cross-site`。
 - 帶了 `Origin`，而且跟 `Host` 不同源。
 
-經反向代理換票時，對外的主機名要用 `--trusted-host` 指名，見[放在反向代理後面](../operations.md#放在反向代理後面)。
+經反向代理換票時，對外的主機名要用 `--trusted-host` 指名，見[放在反向代理後面](../operations/reverse-proxy.md)。
 
 ## 兌換
 
@@ -193,7 +193,7 @@ serve 重啟不會讓它失效。照範本架反向代理時，代理會把 `Pat
 
 - 從嵌入登入開的新對話，會記下 `userId`、嵌入方和是哪一次登入，之後不改。
 - 開發者管理員在元件裡開的對話不記擁有者，每個開發者管理員都打得開。
-- 不是自己的對話回 `thread_not_owned`，訊息不說是誰的。
+- 不是自己的對話回 `thread_not_owned`，訊息不說是誰的。元件顯示「這不是你的對話」，請使用者按「新對話」，不會自動重試。
 - 不是在元件裡開的對話回 `thread_not_embedded`。
 - 兩個人同時用同一個新編號開對話，先建好的人擁有它，另一個人收到 `thread_not_owned`。
 

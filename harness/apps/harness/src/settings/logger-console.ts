@@ -20,7 +20,7 @@
  *
  * nexus 要把 serve 的 stdout 經 journald
  * 交給內網的日誌平台，所以多一個一行一個 JSON 物件的格式，判準取 JSON Lines；欄位名取 OTel Logs 資料模型的慣用語意，**不引入 OTel SDK、不送出去**。
- * 欄位表見 `docs/operations.md`「伺服器日誌的等級與格式」。
+ * 欄位表見 `docs/reference/monitoring.md`〈JSON 格式〉。
  *
  * 一輪對話失敗的那一行（#1536）另外帶 `thread_id`、`run_id`、`session_id`（背景子代理才有）、`seq`、`code`、`status`、`provider_request_id` 幾個鍵，文字格式的行不看它們；
  * 其他行沒有這幾個鍵。這幾個鍵是同一個偏離的一部分。

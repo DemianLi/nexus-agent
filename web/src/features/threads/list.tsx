@@ -501,7 +501,7 @@ export function ThreadList({
               )}
             </>
           )}
-          {/* 原因寫在 `docs/operations.md`「N 份無法顯示」那一條，畫面上只講數量。 */}
+          {/* 原因寫在 `docs/reference/http.md`〈「N 份無法顯示」〉，畫面上只講數量。 */}
           {listing.result.unreadable > 0 && (
             <p className="text-muted-foreground px-2 text-tip">
               {listing.result.unreadable} 份無法顯示

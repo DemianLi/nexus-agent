@@ -187,7 +187,7 @@ token 檔：
 - `per-thread` 的對話行程突然死掉，或跟前台的連線剛好斷掉時，`nexus_turn_failures_total` 可能少算。
 - 標籤不帶對話編號、使用者或路徑。
 - 沒有每個請求的延遲分布，也沒有推送。
-- 記憶體用量的警告不在指標裡，由 `memory-gauge` 寫進日誌，見 [plugin 清單](../operations.md#plugin-清單)。
+- 記憶體用量的警告不在指標裡，由 `memory-gauge` 寫進日誌，見[記憶體讀數與警告](capacity.md#記憶體讀數與警告)。
 
 ## 關機時會拒絕的請求
 

@@ -381,7 +381,7 @@ describe('ThreadPluginReader.bindThread', () => {
     await list.bindThread('t2', second, []);
     const live = published.at(-1)?.rows.find((row) => row.id === 'todo')?.live;
     expect(live).toMatchObject([{ current: false, threads: ['t1'] }]);
-    // operations.md 的那行 jq：`select(.current | not) | .threads[]`。
+    // docs/operations/plugins.md 的那行 jq：`select(.current | not) | .threads[]`。
     expect(live?.filter((entry) => !entry.current).flatMap((entry) => entry.threads)).toEqual([
       't1',
     ]);

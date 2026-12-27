@@ -28,7 +28,7 @@
 
    | 原因裡寫 | 怎麼做 |
    | --- | --- |
-   | `這台主機沒有 Landlock` | 在主機上（不是容器裡）看 `/sys/kernel/security/lsm` 有沒有 `landlock`。沒有就要在核心打開它。有的話，確認 Docker 沒有用自訂的 seccomp 設定 |
+   | `這台主機沒有 Landlock` | 在主機上（不是容器裡）看 `/sys/kernel/security/lsm` 有沒有 `landlock`。沒有就要在核心打開它，見[主機條件](../reference/permissions.md#主機條件)。有的話，確認 Docker 沒有用自訂的 seccomp 設定 |
    | `只有部分強制` | 主機的核心太舊，要升級到 6.12 以上 |
    | `spawner 起不來` | 看輸出裡 `不通過` 上方，`沙箱 spawner 起不來：` 後面的原因。原因是 `seccomp: Invalid argument`，而且主機是 Apple 晶片的 Mac，就是不支援 |
 
@@ -126,7 +126,7 @@
 
 - 找不到 key 時，serve 拒絕啟動。
 - key 不要寫進映像。用 `--env-file` 傳也可以，但能用 Docker 的人用 `docker inspect` 看得到。
-- 要改成公司內部的模型閘道，用 patch 改 `live-model` 那一列的 `baseUrl`，做法見下一節。key 的其他放法見[金鑰放哪裡](../operations.md#金鑰放哪裡)。
+- 要改成公司內部的模型閘道，用 patch 改 `live-model` 那一列的 `baseUrl`，做法見下一節。key 的其他放法見[放金鑰](credentials.md)。
 
 ## 加 patch 或 MCP server
 

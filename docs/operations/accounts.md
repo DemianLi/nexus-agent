@@ -164,7 +164,7 @@ serve 啟動時還沒帶 `--patch` 才做這一節。下面的檔案放在 `/etc
 
    照你當初的 `docker run` 重跑，加兩處：一個 `-v` 掛載覆寫檔，和指令最後的 `--patch`。`--live`、`--env-file` 這類原本有的參數都要帶。忘了的從剛存的檔查：映像是 `Config.Image`，serve 的參數是 `Config.Cmd`，環境變數是 `Config.Env`，volume 是 `Mounts`，port 是 `HostConfig.PortBindings`，網路和 IP 是 `NetworkSettings.Networks`。
 
-   下面以[在 Docker 裡跑](../operations.md#在-docker-裡跑)的例子為底。映像版本、volume 名稱、網路和 port 要換成你原本的。照抄可能會用到別的版本，或掛上空的 volume。
+   下面以[用 Docker 安裝](docker.md)的例子為底。映像版本、volume 名稱、網路和 port 要換成你原本的。照抄可能會用到別的版本，或掛上空的 volume。
 
    ```bash
    docker run -d --name nexus-agent --init --stop-timeout 45 --restart on-failure \

@@ -7,13 +7,13 @@
 | `per-thread`（出貨） | 只斷那一條 | 正式部署 |
 | `single` | 所有對話一起斷 | 開發，或沒有監督行程的環境 |
 
-正式部署一律用 [Docker 映像](../operations.md#在-docker-裡跑)。
+正式部署一律用 [Docker 映像](docker.md)。
 
 下面的改設定都要重啟 `serve`。重啟會斷開進行中的對話，先挑沒有人在用的時候做。
 
 ## 照你的部署方式做
 
-後面說重啟、改 `--patch` 檔、用 `serve` 的帳號執行時，照這張表做。systemd 和 Docker 的名稱與路徑，照[用 systemd 常駐](../operations.md#用-systemd-常駐)和[在 Docker 裡跑](../operations.md#在-docker-裡跑)的範例。
+後面說重啟、改 `--patch` 檔、用 `serve` 的帳號執行時，照這張表做。systemd 和 Docker 的名稱與路徑，照[用 systemd 安裝](systemd.md)和[用 Docker 安裝](docker.md)的範例。
 
 | 要做的事 | systemd | Docker | 自己在終端機起的 |
 | --- | --- | --- | --- |
@@ -115,7 +115,7 @@
 
 3. 修好再[重啟](#照你的部署方式做)。systemd 連續失敗太多次就不再重試，要先執行 `sudo systemctl reset-failed nexus-agent`。
 
-訊息說執行檔不能帶 setuid 或 setgid，或 node 不能帶 capability 時，把那個權限拿掉。要用 1024 以下的 port，改[放在反向代理後面](../operations.md#放在反向代理後面)。
+訊息說執行檔不能帶 setuid 或 setgid，或 node 不能帶 capability 時，把那個權限拿掉。要用 1024 以下的 port，改[放在反向代理後面](reverse-proxy.md)。
 
 訊息是 `--run-dir 太長` 時，把 `NEXUS_AGENT_HOME` 換到比較短的路徑：
 
@@ -140,7 +140,7 @@
 4. `cause` 是 `host-oom` 時，調低[名額](#調整能同時開幾條對話)，或加記憶體。
 5. `cause` 是 `heap` 時，是那個 Node 行程用完了自己的 heap。調低名額或只加記憶體都沒有用，要調高 `--max-old-space-size`，再照[改啟動旗標](#照你的部署方式做)那一列重啟。每個對話行程各有一份這個上限，調高後整台可能用更多記憶體。
 
-   - systemd：改 `ExecStart` 裡的數字，跟 `MemoryMax` 一起調。算法見[用 systemd 常駐](../operations.md#用-systemd-常駐)。
+   - systemd：改 `ExecStart` 裡的數字，跟 `MemoryMax` 一起調。算法見[用 systemd 安裝](systemd.md)。
    - Docker：改 Dockerfile 的 `ENTRYPOINT`，重建映像。有設 `--memory` 的一起調。
    - 自己在終端機起的：加在 `node` 後面，或啟動前設 `NODE_OPTIONS=--max-old-space-size=<MiB>`。
 
@@ -192,9 +192,9 @@
 
 ## MCP server 被核心殺掉之後沒有回來
 
-stdio 的 MCP server 吃光記憶體被殺掉時，會照那一列的 `reconnect` 設定自己重連，出廠是連續失敗 10 次就放棄，細節見[宿主的 MCP 連線](../host-mcp.md#stdio)。主行程死了、它的子行程還在時，狀態可能一直是「已連線」，但叫不動。
+stdio 的 MCP server 吃光記憶體被殺掉時，會照那一列的 `reconnect` 設定自己重連，出廠是連續失敗 10 次就放棄，細節見[宿主的 MCP 連線](../internals/mcp-host.md#stdio)。主行程死了、它的子行程還在時，狀態可能一直是「已連線」，但叫不動。
 
-1. 用開發者管理員登入，照 [MCP 連線管理](../operations.md#mcp-連線管理)按那一台的重連。
+1. 用開發者管理員登入，照[處理 MCP 連線問題](mcp-connections.md)按那一台的重連。
 
 ## 清監督行程的稽核檔
 

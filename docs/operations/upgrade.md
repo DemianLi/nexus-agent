@@ -346,7 +346,7 @@ serve 起不來，而且訊息指名資料目錄裡的某個檔時，照下面�
      /var/lib/nexus-agent/<檔>
    ```
 
-   `plugin-journal.jsonl` 不能只刪一行。把訊息指名的那一行和後面全部移到別的檔，再用 `plugin` 指令重做移走的改動，做法見 [plugin 清單](../operations.md#plugin-清單)。
+   `plugin-journal.jsonl` 不能只刪一行。把訊息指名的那一行和後面全部移到別的檔，再用 `plugin` 指令重做移走的改動，做法見[變更紀錄壞了](plugins.md#變更紀錄壞了)。
 
 4. 啟動。
 

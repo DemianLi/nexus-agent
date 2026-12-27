@@ -50,7 +50,7 @@ export const DEFAULT_MUX_WINDOW_CHARS = 1024 * 1024;
 export const DEFAULT_MUX_COMPRESSION = false;
 
 /**
- * `permessage-deflate` 的參數。量測在 `docs/operations.md`〈下行 WebSocket 的壓縮〉。
+ * `permessage-deflate` 的參數。量測在 `docs/reference/http.md`〈壓縮下行 WebSocket〉。
  *
  * - **每顆都壓，保留字典**：下行的位元組幾乎都在幾百 byte 的逐顆 frame，重複的信封要靠前面訊息的字典才壓得掉。
  *   `ws` 在保留字典時也不看 `threshold`。

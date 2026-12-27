@@ -77,7 +77,7 @@ interface Home {
 function home(failUnlessOk = false): Home {
   const dir = tempDir('nexus-thread-reread-');
   chmodSync(dir, 0o700);
-  // per-thread 的對話行程寫不到 home 那一層（docs/operations.md〈行程模型：`single` 與 `per-thread`〉），紀錄檔放進寫根之一的 `cache/`。
+  // per-thread 的對話行程寫不到 home 那一層（docs/reference/process-model.md〈對話行程能寫哪裡〉），紀錄檔放進寫根之一的 `cache/`。
   const written = join(dir, 'cache');
   mkdirSync(written, { mode: 0o700 });
   const appliedPath = join(written, 'applied.txt');
@@ -186,7 +186,7 @@ function listLines(lines: readonly string[]): string[] {
 const PER_THREAD = PROCESS_MODEL_UNDER_TEST === 'per-thread';
 
 /**
- * per-thread 下照行程分的 `apply`（docs/operations.md〈行程模型：`single` 與 `per-thread`〉：每個行程各自求值、各自試組、各自記得試組掉了的列）。
+ * per-thread 下照行程分的 `apply`（docs/internals/process-model.md〈插件模組與試組〉：每個行程各自求值、各自試組、各自記得試組掉了的列）。
  * 暖池的行程什麼時候起不一定，只斷言跟它無關的：每個行程模組求值一次；`apply` 最多兩次（起動試組、綁到的那一條組裝）；
  * `bad` 裡的壞值同一個行程不試第二次。
  */

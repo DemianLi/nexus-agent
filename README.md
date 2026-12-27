@@ -33,7 +33,7 @@ pnpm workspace，Node 要 22.19 以上的 22.x，或 24 以上（23 已 EOL，�
 **開箱就有**，patch 也關不掉（CLI 與 serve 共用同一個組裝函式）：給了 `--workspace` 才掛的檔案圍堵與
 `/permission`（權限組合）、工作區改動紀錄。`ask_user_question` 與 `submit_record` 是清單上的列，跟其他列一樣看得見、關得掉（`submit_record` 出廠停用）。
 
-**在出貨的清單裡**（[`harness/apps/harness/cordis.yml`](harness/apps/harness/cordis.yml)，用 patch 檔改，見 [`docs/operations.md`](docs/operations.md#plugin-清單)）：
+**在出貨的清單裡**（[`harness/apps/harness/cordis.yml`](harness/apps/harness/cordis.yml)，用 patch 檔改，見[管理插件清單](docs/operations/plugins.md)）：
 
 | 能力 | 一句話 | 細節在 `harness/packages/` |
 | --- | --- | --- |
@@ -85,9 +85,9 @@ pnpm --filter @nexus/harness run serve --process-model single   # 印出「nexus
 ```
 
 `--process-model single` 要寫：出貨是 `per-thread`，Linux 上沒給旗標就要找監督行程，原始碼樹沒編它就起不來
-（`per-thread` 怎麼起見 [`docs/operations.md`](docs/operations.md)〈行程模型：`single` 與 `per-thread`〉）。
+（`per-thread` 怎麼起見[管理行程模型](docs/operations/process-model.md)）。
 
-開它**印出來的那個網址**，用上面建的帳號登入（沒登入會被轉到登入頁）。帳號、角色與登入規則見 [`docs/operations.md`](docs/operations.md)〈帳號密碼登入〉。
+開它**印出來的那個網址**，用上面建的帳號登入（沒登入會被轉到登入頁）。帳號、角色與登入規則見[管理帳號](docs/operations/accounts.md)與[帳號查閱表](docs/reference/accounts.md)。
 **不要用 `vite` 或 `vite preview`**，它們被刻意做成拒絕啟動；網頁一律由 `serve` 服務。
 **要檔案圍堵就得給 `--workspace`**：沒給的話那道 fence 根本不在路徑上，而畫面看起來一模一樣。
 
@@ -106,12 +106,12 @@ pnpm run build        # vite build
 
 CI 只有 `gate` 一個 required status check，無條件觸發，`gate` 只是把其他 job 的結果收斂成單一燈號。
 功能分支 → `develop` 的 PR 走輕的模式：`plan` job 只做擋樹的檢查（PR 標題與格式、CI 腳本的測試、lockfile 新版本的發布年齡、受影響套件的型別檢查、異動檔的
-format 與 lint、改到的測試檔加上同名測試檔；改到特定輸入時另加幾組守衛測試，例如改到 `harness/apps/harness/src` 或 `harness/packages/*/src` 的非測試 `.ts` 就跑全樹掃描守衛，改到某支守衛另外讀的檔就跑那一支），沒東西可查時不安裝相依——純文件的 PR 不會卡住（`LICENSE`、`THIRD_PARTY_NOTICES.md`、`licenses/` 是打包讀的檔，改它們不算純文件；守衛會讀的文件如 `docs/operations.md`、`docs/tool-catalog.md` 也一樣，清單見 `plan_ci.py` 的 `HARNESS_SCAN_INPUTS`）。
+format 與 lint、改到的測試檔加上同名測試檔；改到特定輸入時另加幾組守衛測試，例如改到 `harness/apps/harness/src` 或 `harness/packages/*/src` 的非測試 `.ts` 就跑全樹掃描守衛，改到某支守衛另外讀的檔就跑那一支），沒東西可查時不安裝相依——純文件的 PR 不會卡住（`LICENSE`、`THIRD_PARTY_NOTICES.md`、`licenses/` 是打包讀的檔，改它們不算純文件；測試會讀的文件如 `docs/operations/permissions.md`、`docs/reference/tool-catalog.md` 也一樣，清單見 `plan_ci.py` 的 `HARNESS_SCAN_INPUTS` 與 `DOC_READERS`）。
 改到打包讀的檔的功能 PR，另外跑 `sandbox-spawner` 與 `packed-install`。全套測試與其餘的全跑檢查
 在合併進 `develop` 之後的那一輪跑。動到 `.github/workflows|scripts|actions` 的功能 PR、`develop → main` 的 PR 與
 `main` 的 push 一律全跑（判斷邏輯見 [`.github/scripts/plan_ci.py`](.github/scripts/plan_ci.py)）。
 全跑時以 `git diff` 決定要不要掃 TypeScript；有幾個非 TypeScript 的檔會觸發掃描，共通點是「測試會讀這個檔」：
-`docs/operations.md`（測試從它讀核准 fixture 的參數，[#490](https://github.com/DemianLi/nexus-agent/issues/490)）、
+`docs/operations/` 與 `docs/reference/`（例如測試從 `docs/operations/permissions.md` 讀核准 fixture 的參數，[#490](https://github.com/DemianLi/nexus-agent/issues/490)）、
 `harness/apps/harness/cordis.yml`（出貨的 plugin 清單，十七個測試檔真的拿它組 agent，
 [#454](https://github.com/DemianLi/nexus-agent/issues/454)）
 與 `harness/apps/harness/src/*.patch.yml`（patch 檔案，測試疊在出貨清單上組 agent，[#455](https://github.com/DemianLi/nexus-agent/issues/455)）。

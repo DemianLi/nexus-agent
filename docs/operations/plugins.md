@@ -154,7 +154,7 @@ nexus-plugin config reset thread-title
 改了啟動參數（例如加 `--patch`、`--live`）、環境變數、掛載或記憶體上限時，只重啟不夠：
 
 - 用 systemd 部署：改單元檔，執行 `sudo systemctl daemon-reload`，再做下面的重啟。
-- 用 Docker 部署：`docker restart` 沿用當初 `docker run` 的參數。要用 `docker stop -t 45 nexus-agent` 停掉、`docker rm nexus-agent` 移除，再照[在 Docker 裡跑](../operations.md#在-docker-裡跑)帶新參數重新 `docker run`。移除前先確認 home 和工作區都掛在 volume 上，不然資料會跟著不見。
+- 用 Docker 部署：`docker restart` 沿用當初 `docker run` 的參數。要用 `docker stop -t 45 nexus-agent` 停掉、`docker rm nexus-agent` 移除，再照[加 patch 或 MCP server](docker.md#加-patch-或-mcp-server)帶新參數重新 `docker run`。移除前先確認 home 和工作區都掛在 volume 上，不然資料會跟著不見。
 
 1. 重啟。
 
@@ -220,7 +220,7 @@ nexus-plugin config reset thread-title
 
 6. [重啟 serve](#重啟-serve)。第 4 步改了啟動參數，照那一節開頭的做法。
 
-Docker 的 patch 檔要放進映像，擁有者是 uid 10001，做法見[在 Docker 裡跑](../operations.md#在-docker-裡跑)。
+Docker 的 patch 檔要放進映像，擁有者是 uid 10001，做法見[加 patch 或 MCP server](docker.md#加-patch-或-mcp-server)。
 
 patch 檔的改動不會記進變更紀錄。能用 `nexus-plugin` 改的，就不要寫在 patch 檔。
 
@@ -267,7 +267,7 @@ patch 檔的改動不會記進變更紀錄。能用 `nexus-plugin` 改的，就�
    ```
 
 2. 決定哪些工具不用先問人，寫進 `exempt`。只列只讀資料的工具，名字照 server 公告的寫。沒列的每次都會先問。
-3. server 需要金鑰時，不要寫在這個檔，做法見[多人共用主機的部署清單](../operations.md#多人共用主機的部署清單)。
+3. server 需要金鑰時，不要寫在這個檔，做法見[把憑證交給 MCP server](shared-host.md#把憑證交給-mcp-server)。
 4. 在啟動指令加上 `--patch`，再照[重啟 serve](#重啟-serve)開頭的做法讓它生效。
 5. 開一條新對話，請模型用那台的工具。沒有工具的話，在伺服器日誌找 `mcp-client(crm)` 或 `警告：`。server 當時沒起來的話，起來之後開新對話就有工具，不用重啟 serve。
 
@@ -318,38 +318,6 @@ patch 檔的改動不會記進變更紀錄。能用 `nexus-plugin` 改的，就�
 3. 開一條新對話，問模型有哪些技能，確認有 `judgment-method`。
 
 工作區有任何一份技能時，系統提示詞會多一段技能的說明。
-
-## 開每輪標籤
-
-每輪標籤替每一題貼上主題和「答了沒」，給統計用。每一題會多一次模型請求，先確認額度夠。
-
-1. 打開這一列。
-
-   ```bash
-   nexus-plugin enable turn-label-llm
-   ```
-
-2. 確認 serve 的啟動指令有 `--live`。
-3. [重啟 serve](#重啟-serve)。上一步才加 `--live` 的，照那一節開頭的做法。
-
-改主題清單和更正標籤，見[每輪標籤查閱表](../reference/turn-labels.md#端點)。
-
-### 補以前的標籤
-
-要先有一個開了每輪標籤的 serve 在跑。
-
-1. 先試算要送幾個請求。
-
-   ```bash
-   sudo -u nexus-agent env NEXUS_AGENT_HOME=/var/lib/nexus-agent node /opt/nexus-agent/current/lib/label-backfill-cli.js --from 2026-12-01 --to 2026-12-08 --dry-run
-   ```
-
-   Docker 把 `sudo` 到 `node` 換成 `docker exec -i nexus-agent node`。原始碼目錄用 `pnpm --filter @nexus/harness run label-backfill`。
-
-2. 請求數可以接受，就拿掉 `--dry-run` 再跑一次。
-3. 看最後的結果。失敗的可以用同樣的指令再跑，已經貼好的不會重送。
-
-等的時候 serve 停了也沒關係，它再起來會接著做。日期照 UTC 算，要用台灣時間就寫成 `2026-12-01T00:00:00+08:00`。
 
 ## 找出還在用舊設定的對話
 
@@ -430,7 +398,7 @@ serve 起不來，訊息寫 `plugin-journal.jsonl 第 N 行` 時：
 
 ### 換回舊版之後讀不懂變更紀錄
 
-整台退回舊版時，還原升級前的 home 備份就好，見[升級與回滾](../operations.md#升級與回滾)。沒有備份時：
+整台退回舊版時，還原升級前的 home 備份就好，見[退回舊版](upgrade.md#退回舊版)。沒有備份時：
 
 1. 看訊息指的第幾行，通常是舊版不認得的 `op`。
 2. 列出每一筆，記下從那一行開始有哪些 `disable`、`enable`、`config-set` 和 `config-reset`。它們會一起被刪掉。

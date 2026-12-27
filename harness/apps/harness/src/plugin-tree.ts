@@ -771,7 +771,7 @@ function detachedEvents(
  * 不經產品的樹，把一顆函式插件單獨掛一次、取出它登記的十二格（{@link RowContributions}）、立刻卸載。
  *
  * 給**沒有樹的呼叫端**用：手搭 `PluginEntry` 清單、直接 `createCliAgent` 的測試與基準任務，以及 `shippedPlugins()`、`tool-catalog.ts`（產生
- * `docs/tool-catalog.md`）。走的是跟產品同一條路（真的 Loader、真的內建列的提供者、真的 `ctx.effect`），差別只在樹是用完即丟的。
+ * `docs/reference/tool-catalog.md`）。走的是跟產品同一條路（真的 Loader、真的內建列的提供者、真的 `ctx.effect`），差別只在樹是用完即丟的。
  * **產品路徑不走這裡**：`cli.ts`／`serve-run.ts` 把 {@link PluginTree} 交給 `loadDefaultPlugins`，貢獻從那棵長壽的樹來。
  *
  * **只有樹有 `include` 與 `session-durability` 兩列**：
