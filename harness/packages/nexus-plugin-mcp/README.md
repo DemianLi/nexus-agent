@@ -61,7 +61,7 @@ server-qualified 形狀。（**只有乾淨的名字對得上**，被正規化�
 的值寫成 `{ credential: <名字> }`（標頭可以加 `prefix`，例如 `'Bearer '`）。建連線那一刻向宿主的 `mcp.credentials@1` 服務要值、代入；
 設定、`--dump-config`、池鍵、錯誤訊息裡都只有名字。名字是環境變數形狀（`[A-Za-z_][A-Za-z0-9_]*`）。宿主沒提供服務、名字沒有值、
 服務拋錯，這一列都算連不上（同 `failOnStartupError`）。serve 與 CLI 從哪裡找值見
-[`docs/operations.md`〈MCP server 要的憑證〉](../../../docs/operations.md#mcp-server-要的憑證)。
+[〈把憑證交給 MCP server〉](../../../docs/operations/shared-host.md#把憑證交給-mcp-server)。
 
 **stdio server 的環境照 dsh 以清洗過的父環境為底**（[#726](https://github.com/DemianLi/nexus-agent/issues/726)）：
 子行程拿到的是 nexus 這個行程的環境，扣掉名字像憑證的（`/KEY|PASSWORD|SECRET|TOKEN/i`，不分大小寫）與
