@@ -238,35 +238,9 @@ class BaselineAtTest(RepoTest):
         rev = commit(self.root, {baseline_path('apps/web'): entry(3), SCRIPT: ''})
         self.assertEqual(baseline_at(self.root, rev), {'dsh': {'apps/web': 3}, 'narrative': {}})
 
-    def test_legacy_file_when_folder_is_absent(self) -> None:
-        legacy = json.dumps({'dsh': {'apps/web': 3}, 'narrative': {'apps/web': 1}})
-        rev = commit(self.root, {LEGACY_BASELINE: legacy, SCRIPT: ''})
-        self.assertEqual(baseline_at(self.root, rev), {'dsh': {'apps/web': 3}, 'narrative': {'apps/web': 1}})
-
-    def test_legacy_file_without_a_rule_counts_as_zero(self) -> None:
-        rev = commit(self.root, {LEGACY_BASELINE: json.dumps({'dsh': {'apps/web': 3}}), SCRIPT: ''})
-        self.assertEqual(baseline_at(self.root, rev), {'dsh': {'apps/web': 3}, 'narrative': {}})
-
     def test_script_with_every_baseline_at_zero_counts_as_zero(self) -> None:
         rev = commit(self.root, {SCRIPT: 'BASELINE_DIR = 1\n'})
         self.assertEqual(baseline_at(self.root, rev), {'dsh': {}, 'narrative': {}})
-
-    def test_leftover_legacy_file_cannot_stand_in_for_a_folder_that_reached_zero(self) -> None:
-        rev = commit(self.root, {
-            LEGACY_BASELINE: json.dumps({'dsh': {'apps/web': 99}, 'narrative': {}}),
-            SCRIPT: 'BASELINE_DIR = 1\n',
-        })
-        with self.assertRaises(BaselineError):
-            baseline_at(self.root, rev)
-
-    def test_folder_and_legacy_file_together_are_an_error(self) -> None:
-        rev = commit(self.root, {
-            baseline_path('apps/web'): entry(3),
-            LEGACY_BASELINE: json.dumps({'dsh': {'apps/web': 99}, 'narrative': {}}),
-            SCRIPT: '',
-        })
-        with self.assertRaises(BaselineError):
-            baseline_at(self.root, rev)
 
     def test_non_ascii_directory_names_are_read(self) -> None:
         rev = commit(self.root, {baseline_path('apps/測試'): entry(3), SCRIPT: ''})
@@ -318,11 +292,9 @@ class BaselineAtTest(RepoTest):
 
     def test_broken_baseline_is_an_error(self) -> None:
         commit(self.root, {SCRIPT: ''})
-        for files in ({baseline_path('apps/web'): '{'}, {LEGACY_BASELINE: '{'}):
-            rev = commit(self.root, files)
-            with self.assertRaises(BaselineError):
-                baseline_at(self.root, rev)
-            git(self.root, 'reset', '-q', '--hard', 'HEAD~1')
+        rev = commit(self.root, {baseline_path('apps/web'): '{'})
+        with self.assertRaises(BaselineError):
+            baseline_at(self.root, rev)
 
     def test_no_script_skips_and_says_why(self) -> None:
         rev = commit(self.root, {'README.md': 'x'})
@@ -342,11 +314,6 @@ class BaselineAtTest(RepoTest):
         commit(self.root, {'README.md': 'x'})
         with self.assertRaises(BaselineError):
             baseline_at(self.root, 'no-such-rev')
-
-    def test_moving_the_file_without_raising_passes(self) -> None:
-        rev = commit(self.root, {LEGACY_BASELINE: json.dumps({'dsh': {'apps/web': 3}, 'narrative': {}}), SCRIPT: ''})
-        same = {'dsh': {'apps/web': 3}, 'narrative': {}}
-        self.assertEqual(compare(same, same, baseline_at(self.root, rev)), [])
 
 
 class MainEntryTest(RepoTest):
@@ -440,22 +407,12 @@ class MainEntryTest(RepoTest):
             self.assertIn('--base 是空字串', result.stdout)
 
     def test_broken_baseline_at_base_fails(self) -> None:
-        cases = (
-            ({baseline_path('apps/web'): '{'}, False),
-            ({LEGACY_BASELINE: '{'}, True),
-            ({LEGACY_BASELINE: '[]'}, True),
-            ({LEGACY_BASELINE: json.dumps({'dsh': [['apps/web', 5]], 'narrative': {}})}, True),
-            ({LEGACY_BASELINE: json.dumps({'dsh': {}, 'narrative': 3})}, True),
-        )
-        for files, old_script in cases:
-            git(self.root, 'rm', '-rq', '--ignore-unmatch', '.github/ratchets', LEGACY_BASELINE)
-            base = commit(self.root, {**self.script, **({SCRIPT: ''} if old_script else {}), **files})
-            git(self.root, 'rm', '-rq', '--ignore-unmatch', '.github/ratchets', LEGACY_BASELINE)
-            self.land({baseline_path('apps/web'): entry(0)})
-            result = self.run_main('--base', base)
-            self.assertEqual(result.returncode, 1, files)
-            self.assertIn('::error::', result.stdout, files)
-            self.assertNotIn('Traceback', result.stderr, files)
+        base = self.land({baseline_path('apps/web'): '{'})
+        self.land({baseline_path('apps/web'): entry(0)})
+        result = self.run_main('--base', base)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('::error::', result.stdout)
+        self.assertNotIn('Traceback', result.stderr)
 
     def test_symlinked_baseline_folder_in_the_working_tree_fails(self) -> None:
         self.land({'elsewhere/apps__web.json': entry(0)})
@@ -477,25 +434,6 @@ class MainEntryTest(RepoTest):
         )
         result = self.run_main('--base', base)
         self.assertEqual(result.returncode, 1)
-
-    def test_legacy_file_at_base_is_compared(self) -> None:
-        base = commit(self.root, {**self.script, SCRIPT: '', LEGACY_BASELINE: json.dumps({'dsh': {'apps/web': 1}, 'narrative': {}})})
-        self.land({
-            LEGACY_BASELINE: None, 'apps/web/a.ts': '// dsh\n// dsh\n', baseline_path('apps/web'): entry(2),
-        })
-        result = self.run_main('--base', base)
-        self.assertEqual(result.returncode, 1)
-        self.assertIn('基準只能降', result.stdout)
-
-    def test_folder_and_legacy_file_together_at_base_fail(self) -> None:
-        base = self.land({
-            baseline_path('apps/web'): entry(0),
-            LEGACY_BASELINE: json.dumps({'dsh': {'apps/web': 99}, 'narrative': {}}),
-        })
-        self.land({LEGACY_BASELINE: None})
-        result = self.run_main('--base', base)
-        self.assertEqual(result.returncode, 1)
-        self.assertIn('並存', result.stdout)
 
     def test_everything_at_zero_at_base_is_not_an_error(self) -> None:
         base = self.land({'apps/web/a.ts': '// 無\n'})

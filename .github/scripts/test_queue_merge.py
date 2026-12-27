@@ -17,7 +17,6 @@ from queue_merge import (
     PR_WORST_SECONDS,
     RUN_BUDGET_SECONDS,
     Queue,
-    Returned,
     gate_state,
     main,
 )
