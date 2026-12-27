@@ -37,6 +37,10 @@ script 判不了、要自己守的：
 - `## 基準檔變更` 裡每個檔要寫為什麼變，基準檔才不會悄悄跟著改；script 只查有沒有點名。
 - 開 PR 與每次推更新之前，對 diff 找出變更敘事的註解並刪掉（見〈註解〉），刪掉的列在 PR 的一則留言、內文連過去。
 
+## issue 格式
+
+issue 正文的格式由 [`check_issue.py`](../../.github/scripts/check_issue.py) 檢查，規則用 `-h` 看，開卡前用 `--body-file <檔>` 查草稿。開卡、改卡、重開時 [`issue-format.yml`](../../.github/workflows/issue-format.yml) 跑同一支，格式不對就貼 `format-invalid` 標籤並留言，改對後收掉。
+
 ## 技術實現標準
 
 技術實現以 [deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)（dsh）為參照：先讀懂它怎麼做、為什麼，再比過至少一種別的做法，選對 nexus 最好的；目標是超越，不是複製。原始碼 clone 在 `references/deepseek-harness`（唯讀，不進版控）。web 的 UI/UX 照 [`web-ui.md`](web-ui.md)，會動到執行語意的介面行為仍照這一節。
