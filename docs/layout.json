@@ -326,6 +326,16 @@
       "holds": "工具、CI 與程式讀的設定與資料"
     },
     {
+      "pattern": "harness/deploy/Dockerfile",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "harness/deploy/nexus-agent.service",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
       "pattern": "harness/**/*.patch.yml",
       "kind": "設定檔",
       "holds": "工具、CI 與程式讀的設定與資料"

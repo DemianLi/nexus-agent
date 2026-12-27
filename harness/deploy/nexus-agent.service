@@ -1,0 +1,47 @@
+# nexus-agent 的 systemd 單元檔，存成 /etc/systemd/system/nexus-agent.service。
+# 安裝步驟見 docs/operations/systemd.md，每個值的意思見 docs/reference/systemd.md。
+# harness/apps/harness/src/systemd-unit.test.ts 讀這一份。
+
+[Unit]
+Description=nexus-agent serve
+Documentation=https://github.com/DemianLi/nexus-agent/blob/develop/docs/operations/systemd.md
+After=network-online.target
+Wants=network-online.target
+# 起不來時不要無限重啟：60 秒內 5 次就停手。
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=nexus-agent
+Group=nexus-agent
+
+# 資料目錄：會話日誌、帳號簿、瀏覽器會話密鑰、受管憑證檔都在這裡。systemd 替這個使用者建出 /var/lib/nexus-agent。
+# 它不能跟 --workspace 重疊，重疊了 serve 起不來。
+StateDirectory=nexus-agent
+StateDirectoryMode=0700
+Environment=NEXUS_AGENT_HOME=/var/lib/nexus-agent
+WorkingDirectory=/var/lib/nexus-agent
+
+# MemoryMax 是整個單元的記憶體上限，serve、MCP 子行程、rg 都算在內。
+# --max-old-space-size（MiB）取 MemoryMax 的 70%，改一個要一起改另一個。
+MemoryMax=4G
+# 單元裡有行程被 OOM killer 殺掉時，服務繼續跑。不寫的話，systemd 預設停掉整個服務，所有對話一起斷。
+OOMPolicy=continue
+
+# 直接執行 node，不經 pnpm：經 pnpm 的話，停止時 serve 的結束碼傳不出來，沒收好也會被當成正常停止。
+# 要寫絕對路徑。node 不在 /usr/bin 就改成 which node 印出來的那個。
+ExecStart=/usr/bin/node --max-old-space-size=2867 /opt/nexus-agent/current/lib/serve.js --live --workspace /srv/nexus-agent/workspace --port 8787
+
+# mixed：SIGTERM 只送給主行程，由它照順序收其他行程。預設的 control-group 會同時送給每個行程，打亂停機順序。
+# 主行程結束或 TimeoutStopSec 到了，剩下的行程會收到 SIGKILL。照預設組態，停機最壞要 41 秒，所以給 45。
+KillSignal=SIGTERM
+KillMode=mixed
+TimeoutStopSec=45
+
+# 只在失敗時重啟：正常停止是結束碼 0，不會被拉起來。
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
