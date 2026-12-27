@@ -6,7 +6,7 @@
 
 ## 放進網頁
 
-1. 請主機管理者在宿主頁前面架反向代理，把 `/nexus/` 底下的請求去掉前綴後轉給 serve。範本見[放在反向代理後面](../operations.md#放在反向代理後面)。宿主頁和 serve 要同源，元件才連得上。
+1. 請主機管理者在宿主頁前面架反向代理，把 `/nexus/` 底下的請求去掉前綴後轉給 serve。範本見[放在反向代理後面](reverse-proxy.md)。宿主頁和 serve 要同源，元件才連得上。
 2. 確認宿主頁自己的會話 cookie 有標 `HttpOnly`。serve 的頁面跟宿主頁同源，讀得到沒標的 cookie 和 `localStorage`。
 3. 在網頁載入元件，放進有高度的容器。
 
@@ -250,7 +250,7 @@
 
 2. 起 serve 的 `docker run` 加上 `-p <主機的區網 IP>:18080:8080`。轉送代理跟 serve 共用網路，所以 port 要開在 serve 的容器上。
 
-   容器已經在跑時，`docker restart` 不會加上 port。要移除容器，帶著原本的參數和掛載重新 `docker run`。以後每次重建 serve 的容器，也要移除轉送代理的容器，再做一次第 3 步。
+   容器已經在跑時，`docker restart` 不會加上 port。要移除容器，帶著原本的參數和掛載重新 `docker run`。移除之前，先照[第一次加覆寫檔](accounts.md#第一次加覆寫檔)第 3 步的 Docker 部分核對掛載、存下設定。沒有掛 volume 就移除，帳號和對話會不見。以後每次重建 serve 的容器，也要移除轉送代理的容器，再做一次第 3 步。
 3. 起轉送代理。serve 的 port 不是 8787 時，加 `-e SERVE_PORT=<port>`。
 
    ```bash
@@ -259,7 +259,7 @@
    ```
 
 4. 防火牆放行 18080。
-5. 建一個[開發者管理員帳號](../operations.md#帳號密碼登入)交給工程師。
+5. 建一個[開發者管理員帳號](accounts.md#建其他人的帳號)交給工程師。
 
 ### 在自己的電腦
 
@@ -294,6 +294,8 @@
      },
    },
    ```
+
+   `changeOrigin` 要是 `false`，也不要用只寫網址的簡寫。`Host` 被改掉時，API 和 WebSocket 都會回 `403`。
 
    Vite 只驗過開發伺服器，沒驗過 `vite preview`。
 

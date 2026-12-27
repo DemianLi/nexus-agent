@@ -160,7 +160,7 @@ describe('紅燈 1：只列人叫得到的、依名字排序、不帶正文', ()
 
 describe('產品路徑的 placer（不給 workspaceRootOf）', () => {
   it('新 thread、一句話都還沒說：列的是 `--workspace/skills/`，路徑在 `/shared/skills/` 底下', async () => {
-    // 新 thread 配私有根、`--workspace` 退成唯讀的 `/shared`（`docs/operations.md`〈私有根〉）。出廠來源 `/skills/` 在這種 thread 上
+    // 新 thread 配私有根、`--workspace` 退成唯讀的 `/shared`（`docs/internals/sandbox.md`〈每條對話一個私有根〉）。出廠來源 `/skills/` 在這種 thread 上
     // 換成 `/shared/skills/`，模型清單與 `/名字` 見 `skills-shared-workspace.test.ts`。
     const { list, lines } = await serveOn(workspace(STANDARD), '', { productPlacer: true });
     const raw = (await list('t-placer')) as {

@@ -6,7 +6,7 @@
  *   （{@link compositionProbeBridge}、{@link hostProbeAsk}）。不需要組合行程，預熱池是 0 也當場報。只報一次由前台保證：前台只組這一次。
  *
  * **跟 single 的差別**：single 在開始聽之前報，這裡在之後；宿主的取用最多等 5 秒，慢起的 server 報的是 `still connecting`。
- * 見 `docs/operations.md`〈行程模型：`single` 與 `per-thread`〉。
+ * 見 `docs/internals/process-model.md`〈啟動後報告 MCP server〉。
  *
  * @module
  */
@@ -56,7 +56,7 @@ export function mcpReportLines(
 
 const SHIPPED_ROW_IDS: ReadonlySet<string> = new Set(ROW_RULES.map((rule) => rule.id));
 
-/** 報告那一次組裝的清單：前台的 `apply` 只該有起動試組那一次，試組掉的列同一個行程裡不再試（`docs/operations.md`〈行程模型〉）。 */
+/** 報告那一次組裝的清單：前台的 `apply` 只該有起動試組那一次，試組掉的列同一個行程裡不再試（`docs/internals/process-model.md`〈插件模組與試組〉）。 */
 export function mcpProbePlugins(
   loaded: Pick<LoadedPluginConfig, 'rows'>,
   plugins: readonly PluginEntry[],

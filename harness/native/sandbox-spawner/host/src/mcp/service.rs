@@ -22,7 +22,7 @@
 //!   （控制字元寫成 `\u00XX`）加上框頭，仍小於一框；一步四塊仍小於宿主一步的上限（`crate::host::calls::OUTBOX_PAUSE`）。
 //! - 一份 JSON 文字最多 [`MAX_TEXT_BYTES`]，跟 server 一則回應的上限相同；超過的以服務的錯收尾，不送任何塊。
 //! - 橋的日誌（監督者的進度與放棄）寫 stderr，前綴 `nexus-host: mcp`。
-//! - 卸載時丟掉橋：送收橋、不等它收完（宿主結束時不卸載插件，連線隨行程結束）。
+//! - 丟掉橋（宿主結束時也會）就收掉所有連線，等橋收完，最多 [`super::bridge::CLOSE_WAIT`]。
 
 use std::collections::{HashMap, VecDeque};
 use std::os::fd::RawFd;

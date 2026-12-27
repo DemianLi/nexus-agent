@@ -109,8 +109,8 @@
 
 - `/login` 和 `dist` 底下 `index.html` 以外的靜態檔。
 - `/auth/login`、`/auth/token-login` 和 `/auth/logout`。
-- `/livez` 和 `/readyz`，見[探針與指標](../operations.md#探針與指標)。
-- 設定了 `embed-login` 時的 `/embed/exchange` 和 `/embed/session`，見[嵌入方換票登入](../operations.md#嵌入方換票登入)。
+- `/livez` 和 `/readyz`，見[監看查閱表](monitoring.md#端點)。
+- 設定了 `embed-login` 時的 `/embed/exchange` 和 `/embed/session`，見[兌換](embed-login.md#兌換)。
 
 沒登入時，`/` 和 `/index.html` 回 `303` 到 `./login`，`/threads` 底下回 `401`。要先改密碼的登入，在這幾條路徑上當作沒登入。`/metrics` 只認自己的 bearer token。
 
@@ -219,7 +219,7 @@
 | `log_download` | 下載會話日誌 | `threadId`、`bytes`、`by`、`byLoginId`。不是帳號下載的只有 `byHostOwner` |
 | `mcp_control` | 要對 MCP 連線做動作 | `server`、`action`、`by`、`byLoginId`。查狀態的 `action` 是 `status` |
 | `mcp_control_result` | MCP 動作做完 | 同上，加 `outcome`。`ok` 有 `connections`，`refused` 和 `unavailable` 有 `message` |
-| `turn_topics_update`、`turn_label_correct`、`turn_label_backfill` | 改每輪標籤 | 見[每輪標籤](../operations.md#plugin-清單) |
+| `turn_topics_update`、`turn_label_correct`、`turn_label_backfill` | 改每輪標籤 | 見[每輪標籤查閱表](turn-labels.md#端點) |
 
 - `id` 是被改的帳號，`by` 是動手的帳號，`loginId` 和 `byLoginId` 是哪一次登入。
 - `method` 是 `password` 或 `token`。

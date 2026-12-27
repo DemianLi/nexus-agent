@@ -486,7 +486,7 @@ describe('CLI：寫上磁碟的 header', () => {
   /**
    * **header 記的是宣告值，不是實際掛上的樣子**：啟動時才掉的列（這裡是設定驗不過）
    * 照宣告的樣子留著，跟 `--dump-config` 一致；「這一列實際沒掛」只在啟動警告裡。哪天 header 改成記實際值，這條會紅——
-   * 那時要連 `docs/operations.md` 的說法與格式版本一起改。
+   * 那時要連 `docs/reference/session-log.md`〈header 的欄位〉的說法與格式版本一起改。
    */
   it('啟動時才掉的列照宣告值記：header 仍是沒停用，跟 `--dump-config` 一致，掉了只在啟動警告裡', async () => {
     const home = privateDir('nexus-hdr-home-');

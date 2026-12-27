@@ -1,6 +1,6 @@
 /**
  * 工具 schema 目錄的產生器：把**模型實際收到的**每個工具的
- * 名稱、描述、參數 schema 列成一份提交進 repo 的 `docs/tool-catalog.md`。描述一改，review 時 diff 裡就看得到；
+ * 名稱、描述、參數 schema 列成一份提交進 repo 的 `docs/reference/tool-catalog.md`。描述一改，review 時 diff 裡就看得到；
  * 目錄過期，[`tool-catalog.test.ts`](./tool-catalog.test.ts) 在 CI 裡就紅。
  *
  * **不從原始碼靜態推**——schema 靜態看不出來（拼接的描述、由
@@ -657,7 +657,7 @@ export async function collectToolCatalog(repoRoot: string): Promise<readonly Cat
   if (optional.size > 0) {
     sections.push({
       source: OPTIONAL_SOURCE,
-      note: '出廠關著，設定打開才有（`subagent-model-selection` 的授權清單，#877）：新增這一個工具；同時 `subagent` 會多出選模型的兩格，那個版本接在 `subagent` 底下。',
+      note: '出廠關著，設定打開才有（`subagent-model-selection` 的授權清單）：新增這一個工具；同時 `subagent` 會多出選模型的兩格，那個版本接在 `subagent` 底下。',
       tools: [...optional.values()].sort(byName),
     });
   }
@@ -711,7 +711,7 @@ export function renderToolCatalog(sections: readonly CatalogSection[]): string {
     '```',
     '',
     '`harness/apps/harness/src/tool-catalog.test.ts` 在 CI 裡驗它沒有過期；改了工具的名稱、描述或參數，重新產生並一起提交，',
-    'review 時就看得到模型看到的字變了什麼。範圍與做法見 `harness/apps/harness/src/tool-catalog.ts` 的檔頭（#442）。',
+    'review 時就看得到模型看到的字變了什麼。範圍與做法見 `harness/apps/harness/src/tool-catalog.ts` 的檔頭。',
     '',
   ];
   for (const section of sections) {

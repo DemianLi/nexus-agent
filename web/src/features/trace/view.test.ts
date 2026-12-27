@@ -131,7 +131,7 @@ describe('切輪', () => {
     ]);
   });
 
-  it('目標自己排的輪次沒有人話，列黏在前一輪後面（docs/operations.md 記為已知限制）', () => {
+  it('目標自己排的輪次沒有人話，列黏在前一輪後面（docs/reference/usage-pages.md 記為已知限制）', () => {
     const script = new Script();
     const state = reduceAll(emptyConversation(), [
       script.running(),

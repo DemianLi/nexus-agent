@@ -225,7 +225,7 @@ export const MAX_GUIDANCE_BYTES = 16384;
 /**
  * `exit_plan_mode` 給模型看的描述。
  *
- * 照 dsh 的 schema（`docs/tool-catalog.zh.md` 的 `@deepseek-ai/dsh-plan-mode` 條目）：
+ * 照 dsh 的 schema（`docs/reference/tool-catalog.zh.md` 的 `@deepseek-ai/dsh-plan-mode` 條目）：
  * 只在計劃模式下用、送完整的 markdown、以一個為計劃命名的 `#` 標題開頭、被要求繼續
  * 規劃時反饋會從工具結果回來。
  */
@@ -335,8 +335,8 @@ export const planModeConfigSchema = z.strictObject({
    * 從沒切過模式的會話（例如 v3 寫的檔）也從它起算；**一份日誌上有過 `plan/mode` 的會話，
    * 最後那一顆說了算，這一格管不到**。沒接會話日誌的組裝，模式就一直是這一格。
    *
-   * **在沒有人可以回答的入口把它打開，模型交不出計劃。** `exit_plan_mode` 要問人，而 CLI 與
-   * `eval/runner.ts` 傳的是 `HEADLESS_APPROVALS`，答題管道在那裡是 `policy-never`，工具確定性地拒絕、請使用者自己切模式。
+   * **在沒有人可以回答的入口把它打開，模型交不出計劃。** `exit_plan_mode` 要問人，而 CLI
+   * 傳的是 `HEADLESS_APPROVALS`，答題管道在那裡是 `policy-never`，工具確定性地拒絕、請使用者自己切模式。
    * 唯一出去的路是人打 `/plan off`。在 web 上打開則是「提了計劃、有人按同意」那條正路。
    *
    * **這一格今天剩下的用途是測試**：要走真的那條路而不是直接往日誌裡寫。

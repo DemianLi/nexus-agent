@@ -1,6 +1,6 @@
 # 容量與記憶體怎麼運作
 
-這一頁給改這段程式的人。設定見[容量與記憶體查閱表](../reference/capacity.md)。`per-thread` 的名額和騰位子的順序在監督行程，見[行程模型](../operations.md#行程模型single-與-per-thread)。
+這一頁給改這段程式的人。設定見[容量與記憶體查閱表](../reference/capacity.md)。`per-thread` 的名額和騰位子的順序在監督行程，見[名額滿了怎麼騰](process-model.md#名額滿了怎麼騰)。
 
 ## 哪個檔負責什麼
 

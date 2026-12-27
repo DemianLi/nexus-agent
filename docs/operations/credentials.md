@@ -41,7 +41,7 @@
 4. 用 `--live` 起 serve。已經帶 `--live` 在跑的話就重啟它；原本沒帶的，加旗標是改啟動指令，見[改了設定之後怎麼重啟](permissions.md#改了設定之後怎麼重啟)。
 5. 在伺服器日誌找 `NVIDIA_API_KEY：來自受管檔 …`。systemd 用 `journalctl -u nexus-agent`，Docker 用 `docker logs nexus-agent`。
 
-Docker 的做法見[在 Docker 裡跑](../operations.md#在-docker-裡跑)。
+Docker 的做法見[用 Docker 安裝](docker.md)。
 
 ## 換一把金鑰
 

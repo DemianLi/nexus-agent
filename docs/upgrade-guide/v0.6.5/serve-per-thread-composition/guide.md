@@ -28,7 +28,7 @@ description: serve 出貨改成 `per-thread` 加組合模式：Linux 上每條�
 
 1. 要留在 `single` 的：起 serve 時加 `--process-model single`，或在自己的 `--patch` 寫 `- id: process-model` 與 `config: { mode: single }`。Docker 部署要留在 `single` 的，把這個旗標寫進映像的 `CMD`；`docker run` 後面給了參數會蓋掉 `CMD`，那時寫在 `docker run` 的參數裡。
 2. patch 改過 `process-model` 列、要走出貨模式的：把 `mode: per-thread` 與 `composition: true` 都寫上。
-3. 改走 `per-thread` 的，照 [`operations.md`](../../../operations.md)〈行程模型：`single` 與 `per-thread`〉核對：
+3. 改走 `per-thread` 的，照 [`operations.md`](https://github.com/DemianLi/nexus-agent/blob/v0.7.0/docs/operations.md)〈行程模型：`single` 與 `per-thread`〉核對：
    - `native/` 底下有 `nexus-supervisor`、`nexus-host`、`nexus-composition`；
    - 執行檔沒有 setuid／setgid，node 沒做過 `setcap`；要綁 1024 以下的 port 就放在反向代理後面；
    - MCP 要的憑證都寫進受管憑證檔；
@@ -36,9 +36,9 @@ description: serve 出貨改成 `per-thread` 加組合模式：Linux 上每條�
    - 監控與沙箱白名單放行這幾支子行程；
    - systemd 的 `TimeoutStopSec` 不小於 41 秒（範例是 45，見〈用 systemd 常駐〉）；
    - systemd 的單元有 `OOMPolicy=continue`（見〈用 systemd 常駐〉）。
-4. macOS 開發機：要照舊走 `single` 的加 `--process-model single`；要走組合路徑的，在 `harness/native/sandbox-spawner` 編好 `nexus-composition` 與 `nexus-host`（`cargo build --workspace --bins`），用 `NEXUS_COMPOSITION_BIN`、`NEXUS_HOST_BIN` 指過去。Windows 原生跑 serve 的改用 Docker 映像（[`operations.md`](../../../operations.md)〈在 Docker 裡跑〉），只是要試就加 `--process-model single`。
-5. Docker 部署改走 `per-thread` 的，照 [`operations.md`](../../../operations.md)〈在 Docker 裡跑〉重建映像（`CMD` 不寫 `--process-model single`），部署前先跑〈驗證沙箱〉那一行，通過再換；不通過照那一段的「怎麼處理」查，查好之前留在 `single`。哪些主機驗過，見同一節的〈主機的支援狀態〉。
-6. 有 HTTP 的 MCP 工具一次回超過 16 MiB 的：在 MCP server 那邊分頁或縮小回傳（[`operations.md`](../../../operations.md)〈行程模型：`single` 與 `per-thread`〉的已知限制），或照第 1 步留在 `single`。
+4. macOS 開發機：要照舊走 `single` 的加 `--process-model single`；要走組合路徑的，在 `harness/native/sandbox-spawner` 編好 `nexus-composition` 與 `nexus-host`（`cargo build --workspace --bins`），用 `NEXUS_COMPOSITION_BIN`、`NEXUS_HOST_BIN` 指過去。Windows 原生跑 serve 的改用 Docker 映像（[`operations.md`](https://github.com/DemianLi/nexus-agent/blob/v0.7.0/docs/operations.md)〈在 Docker 裡跑〉），只是要試就加 `--process-model single`。
+5. Docker 部署改走 `per-thread` 的，照 [`operations.md`](https://github.com/DemianLi/nexus-agent/blob/v0.7.0/docs/operations.md)〈在 Docker 裡跑〉重建映像（`CMD` 不寫 `--process-model single`），部署前先跑〈驗證沙箱〉那一行，通過再換；不通過照那一段的「怎麼處理」查，查好之前留在 `single`。哪些主機驗過，見同一節的〈主機的支援狀態〉。
+6. 有 HTTP 的 MCP 工具一次回超過 16 MiB 的：在 MCP server 那邊分頁或縮小回傳（[`operations.md`](https://github.com/DemianLi/nexus-agent/blob/v0.7.0/docs/operations.md)〈行程模型：`single` 與 `per-thread`〉的已知限制），或照第 1 步留在 `single`。
 7. 確認：
    - Linux 上起 serve 後 `ps` 看得到 `nexus-supervisor`、`nexus-host` 與 `nexus-composition`（監督行程預熱一對，不必開對話）。
    - macOS 原生的起動輸出有「macOS 原生 serve 只給開發與試用，不能拿來部署」那一行，`ps` 看得到 `nexus-composition` 與 `nexus-host`、看不到 `nexus-supervisor`；明寫了 `--process-model single` 的沒有這一行，`ps` 也看不到這幾支。

@@ -283,7 +283,7 @@ describe('活著的設定版本（#1442）', () => {
       const live = rowOf(snapshot, id).live;
       // t2 沒掛上這一列，所以沒有新的一版；t1 握著的那一版不是下一條新對話會拿到的。
       expect(live, id).toMatchObject([{ current: false, threads: ['t1'] }]);
-      // operations.md 的 jq：`select(.current | not) | .threads[]`。
+      // docs/operations/plugins.md 的 jq：`select(.current | not) | .threads[]`。
       expect(
         live?.filter((entry) => !entry.current).flatMap((entry) => entry.threads),
         id,

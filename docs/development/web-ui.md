@@ -213,7 +213,7 @@
 
 ### 4.5 觀測分頁的總覽與執行時間線
 
-[#3944](https://github.com/DemianLi/nexus-agent/issues/3944)。數字的來源與口徑在 [`operations.md`〈成本與觀測分頁的口徑與限制〉](../operations.md#成本與觀測分頁的口徑與限制)，這裡只寫畫法。時間一律用 `durationText`、`clockText`（`features/trace/trajectory-view.ts`）。
+[#3944](https://github.com/DemianLi/nexus-agent/issues/3944)。數字的來源與口徑在[成本與觀測分頁查閱表](../reference/usage-pages.md)，這裡只寫畫法。時間一律用 `durationText`、`clockText`（`features/trace/trajectory-view.ts`）。
 
 - **總覽**（`features/trace/overview-view.tsx`）：分頁最上方一塊 `<dl>`：輪數、模型呼叫、模型時間、工具時間（加總）、工具呼叫、核准等待。拿不到的那幾項不畫，不補 0；兩份來源都沒有就整塊不畫。不放 token；有右側欄時底部一顆 ghost 鈕「到成本分頁」，按下去打開成本分頁。
 - **時間線**（`features/trace/timeline-view.tsx`）：每組標頭下面一個可收合的區塊，標頭是 `RowTrigger`＋`Chevron`，字是「執行時間線」。只有細節已載入、而且至少有一段的組畫；只有摘要的組與沒有任何段的組不畫。
@@ -727,7 +727,7 @@
 - 讀屏專用的名稱（`aria-label`、`sr-only`）。不占畫面，結構也代替不了。可見的字拿掉之後，原本靠它當名稱的元件要把名稱改放到這裡。
 - 規格 [§8](#8-無障礙) 要求的字，例如工具卡「狀態一定有字」、空內容列的 emptyNote。這些可以縮短、改位置，但不能拿掉。
 - 錯誤訊息裡告訴使用者下一步怎麼辦的那句。只檢查重複，不檢查長度。
-- 給開發或維運的人看的說明（版本、限制、數字口徑）不在這條的豁免範圍。它們不應該常駐在使用者的畫面上：搬到 [`operations.md`](../operations.md)，或收進按了才展開的地方。
+- 給開發或維運的人看的說明（版本、限制、數字口徑）不在這條的豁免範圍。它們不應該常駐在使用者的畫面上：搬到 [`docs/operations/`](../README.md) 或 `docs/reference/` 底下那個主題的文件，或收進按了才展開的地方。
 
 改用結構時，要是需要的圖示或 token 設計系統還沒有，記到 [#2916](https://github.com/DemianLi/nexus-agent/issues/2916)，不要在元件裡自己加。
 
@@ -735,7 +735,7 @@
 
 ## 15. 登入與帳號
 
-獨立頁面用帳號密碼登入；serve 那一側的規則見 [`operations.md`〈帳號密碼登入〉](../operations.md#帳號密碼登入)。程式在 `web/src/features/account/`，入口在 `web/login.html` 與 `web/src/app/login/main.tsx`。嵌入版 `<nexus-chat>` 的登入由宿主頁管，這一節不適用。
+獨立頁面用帳號密碼登入；serve 那一側的規則見[帳號查閱表](../reference/accounts.md)。程式在 `web/src/features/account/`，入口在 `web/login.html` 與 `web/src/app/login/main.tsx`。嵌入版 `<nexus-chat>` 的登入由宿主頁管，這一節不適用。
 
 **登入頁**（`login.html`，Vite 的第二個入口，`base: './'`，資源網址相對）：
 

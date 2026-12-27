@@ -450,11 +450,11 @@ describe('/goal 之後的續行', () => {
  */
 describe('核准那份清單', () => {
   it(
-    'docs/operations.md 寫的那道指令真的停得下來，也接得回去',
+    'docs/operations/permissions.md 寫的那道指令真的停得下來，也接得回去',
     { timeout: SERVE_TEST_TIMEOUT_MS },
     async () => {
       running = await runServe({
-        // **fixture 是從 `docs/operations.md` 讀進來的，不是抄的**——文件教人跑的那道
+        // **fixture 是從 `docs/operations/permissions.md` 讀進來的，不是抄的**——文件教人跑的那道
         // 指令改了路徑，這一條會當場紅。預設清單不觸發
         // 任何中斷，少了它「核准工具」那半句在瀏覽器裡跑不出來。
         argv: ['--port', '0', ...OPTIONAL_ARGV, '--patch', documentedFixture()],

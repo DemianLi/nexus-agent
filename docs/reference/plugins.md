@@ -39,11 +39,11 @@
 | `session-reference` | 用 `@` 引用別的對話時的上限 | 開 | 關不掉 | 重啟 | 起不來 |
 | `thread-capacity` | 對話數、閒置時間和會話日誌的上限，見[容量與記憶體](capacity.md) | 開 | 關不掉 | 重啟 | `per-thread` 起不來，`single` 回到出廠值 |
 | `memory-gauge` | 把記憶體用量寫進伺服器日誌，見[容量與記憶體](capacity.md#記憶體讀數與警告) | 開 | 可以 | 重啟 | 當作沒寫 |
-| `ops-endpoints` | 探針和指標端點，見[探針與指標](../operations.md#探針與指標) | 開 | 可以 | 重啟 | 當作沒寫 |
-| `embed-login` | 嵌入方換票登入，見[嵌入方換票登入](../operations.md#嵌入方換票登入) | 開 | 可以 | 重啟 | 當作沒寫 |
+| `ops-endpoints` | 探針和指標端點，見[監看查閱表](monitoring.md#端點) | 開 | 可以 | 重啟 | 當作沒寫 |
+| `embed-login` | 嵌入方換票登入，見[嵌入換票查閱表](embed-login.md) | 開 | 可以 | 重啟 | 當作沒寫 |
 | `browser-session` | 沒有作用。登入時效看 `account-session` | 開 | 關不掉 | 重啟 | 起不來 |
-| `account-policy` | 密碼、鎖定和閒置停用的規則，見[帳號密碼登入](../operations.md#帳號密碼登入) | 開 | 關不掉 | 重啟 | 起不來 |
-| `account-session` | 登入時效和登入次數上限，見[帳號密碼登入](../operations.md#帳號密碼登入) | 開 | 關不掉 | 重啟 | 起不來 |
+| `account-policy` | 密碼、鎖定和閒置停用的規則，見[帳號查閱表](accounts.md#設定) | 開 | 關不掉 | 重啟 | 起不來 |
+| `account-session` | 登入時效和登入次數上限，見[帳號查閱表](accounts.md#設定) | 開 | 關不掉 | 重啟 | 起不來 |
 | `deliverable-files` | 網頁看交付檔時的大小上限 | 開 | 關不掉 | 重啟 | 當作沒寫 |
 | `tool-text` | 送到網頁的工具資料和摘要的大小上限 | 開 | 關不掉 | 重啟 | 當作沒寫 |
 | `projection-flush` | 一輪跑到一半時，多久更新一次用量、軌跡這類畫面 | 開 | 關不掉 | 重啟 | 當作沒寫 |
@@ -52,23 +52,23 @@
 | `spill-policy` | 工具結果超過多少 token 就改存成檔案，只給模型看頭尾 | 開 | 可以 | 重啟 | 當作沒寫 |
 | `tool-fs-search` | 搜尋檔案工具的結果上限 | 開 | 可以 | 新對話 | 這一列不掛 |
 | `tool-fs` | 檔案工具的開關和讀檔上限 | 開 | 關不掉 | 新對話 | 當作沒寫 |
-| `background-subagents` | 背景子代理，見[背景子代理](../operations.md#背景子代理) | 開 | 可以 | 重啟 | 起不來 |
-| `subagent-model-selection` | 准不准模型替子代理挑模型，見[背景子代理](../operations.md#背景子代理) | 開 | 可以 | 重啟 | 當作沒寫 |
+| `background-subagents` | 背景子代理，見[子代理查閱表](subagents.md) | 開 | 可以 | 重啟 | 起不來 |
+| `subagent-model-selection` | 准不准模型替子代理挑模型，見[`subagent-model-selection`](subagents.md#subagent-model-selection) | 開 | 可以 | 重啟 | 當作沒寫 |
 | `live-model` | 帶 `--live` 時的端點、金鑰名字和模型，見[模型連線](live-model.md) | 開 | 可以 | 重啟 | 帶 `--live` 起不來 |
 | `agent-default-model` | 沒帶 `--live` 時用哪個假模型 | 開 | 關不掉 | 新對話 | 當作沒寫 |
 | `cli-script` | 假模型照著念的腳本 | 開 | 可以 | 新對話 | 這一列不掛 |
-| `recursion-limit` | 一輪最多跑幾步，見[執行上限](../operations.md#執行上限) | 開 | 關不掉 | 新對話 | 當作沒寫 |
-| `turn-timeout` | 一輪最多跑多久，見[執行上限](../operations.md#執行上限) | 開 | 可以 | 重啟 | 起不來 |
+| `recursion-limit` | 一輪最多跑幾步，見[執行上限查閱表](limits.md) | 開 | 關不掉 | 新對話 | 當作沒寫 |
+| `turn-timeout` | 一輪最多跑多久，見[一輪的時間](limits.md#一輪的時間) | 開 | 可以 | 重啟 | 起不來 |
 | `goal-round-cap` | 長期目標自動續行的輪數上限 | 開 | 可以 | 重啟 | 起不來 |
-| `thread-deletion-store` | 刪掉的對話放哪裡、多久內能還原，見[已刪除存放區](../operations.md#已刪除存放區) | 開 | 可以 | 重啟 | 當作沒寫 |
+| `thread-deletion-store` | 刪掉的對話放哪裡、多久內能還原，見[改存放區的位置或期限](../operations/session-log.md#改存放區的位置或期限) | 開 | 可以 | 重啟 | 當作沒寫 |
 | `agent-loop` | 同時執行的工具呼叫上限 | 開 | 關不掉 | 新對話 | 當作沒寫 |
-| `sandbox-policy` | 把檔案限制告訴模型，並處理放寬的請求，見[檔案圍堵](../operations.md#檔案圍堵) | 開 | 沒有 `--workspace` 才能關 | 新對話 | — |
-| `permission-presets` | `/permission` 的權限組合，見[檔案圍堵](../operations.md#檔案圍堵) | 開 | 沒有 `--workspace` 才能關 | 新對話 | 起不來 |
+| `sandbox-policy` | 把檔案限制告訴模型，並處理放寬的請求，見[升級](permissions.md#升級request_sandbox_escalation) | 開 | 沒有 `--workspace` 才能關 | 新對話 | — |
+| `permission-presets` | `/permission` 的權限組合，見[設定](permissions.md#設定permission-presets) | 開 | 沒有 `--workspace` 才能關 | 新對話 | 起不來 |
 | `workspace-changes`（serve） | 記下每一輪改了工作區哪些檔 | 開 | 可以 | 新對話 | 這一列不掛 |
-| `logger-console`（serve） | 伺服器日誌的等級和格式，見[伺服器日誌](../operations.md#伺服器日誌的等級與格式) | 開 | 關不掉 | 重啟 | 當作沒寫 |
+| `logger-console`（serve） | 伺服器日誌的等級和格式，見[監看查閱表](monitoring.md#日誌的設定) | 開 | 關不掉 | 重啟 | 當作沒寫 |
 | `attachment-images`（serve） | 同時轉換幾張附件圖片 | 開 | 關不掉 | 重啟 | 當作沒寫 |
 | `host-tools`（serve） | 嵌入時，宿主頁提供的工具 | 開 | 可以 | 重啟 | 當作沒寫 |
-| `process-model`（serve） | 對話跑在同一個行程，還是一條一個行程，見[行程模型](../operations.md#行程模型single-與-per-thread) | 開 | 可以 | 重啟 | 當作沒寫 |
+| `process-model`（serve） | 對話跑在同一個行程，還是一條一個行程，見[行程模型查閱表](process-model.md) | 開 | 可以 | 重啟 | 當作沒寫 |
 
 - **關閉**：「關不掉」的列寫了 `disabled: true`，serve 會起不來。關掉這種列不會關掉功能，只會讓值回到「沒寫時」那一欄，所以直接擋下。
 - **改了生效**：「新對話」是下一條新對話就用新設定。「重啟」是要重啟 serve。`per-thread` 時，之後才起來的對話行程會先用到新值，已經起來的不會。改了「重啟」的列，下一次開新對話時伺服器日誌記一行 `[清單] 「…」改了，已儲存，待重啟：…`。
@@ -313,7 +313,7 @@
 | --- | --- | --- | --- | --- |
 | `heartbeatIntervalMs` | 2,000 | 2,000 | 整數，1 到 2,147,483,647 | 心跳間隔。連兩次送不出去就斷線重連 |
 | `maxQueuedBytes` | 2,097,152 | 2,097,152 | 整數，至少 1 | 一條連線排隊超過這麼多位元組就斷線重連 |
-| `webSocketCompression` | `false` | `false` | `true`、`false` | 要不要壓縮，見[下行 WebSocket 的壓縮](../operations.md#下行-websocket-的壓縮) |
+| `webSocketCompression` | `false` | `false` | `true`、`false` | 要不要壓縮，見[壓縮下行 WebSocket](http.md#壓縮下行-websocket) |
 
 ### `tool-result-stash`
 
