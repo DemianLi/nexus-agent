@@ -144,6 +144,10 @@ class Layout(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(ci.layout(SIX.replace('壞了。', f'壞了。\n{text}\n')), [])
 
+    def test_code_lines_are_section_content(self):
+        _, _, sections = ci.parse('## Why\n```\n# 指令\n```\n### 小標')
+        self.assertEqual(sections[0].body, [1, 2, 3])
+
     def test_help_lists_the_sections_in_order(self):
         rows = re.findall(r'^  ## (.+?)（(必寫|沒有就省略)）', ci.DESCRIPTION, re.M)
         self.assertEqual(rows, [('Why', '必寫'), ('What to change', '必寫'), ('Scope', '沒有就省略'),
@@ -322,6 +326,16 @@ class Sync(unittest.TestCase):
         with mock.patch.object(ci.subprocess, 'run', return_value=done), self.assertRaises(RuntimeError):
             ci.gh('GET', 'x')
 
+    def test_no_payload_sends_no_stdin(self):
+        done = subprocess.CompletedProcess([], 0, '', '')
+        with mock.patch.object(ci.subprocess, 'run', return_value=done) as run:
+            ci.gh('GET', 'x')
+        self.assertEqual((run.call_args.args[0], run.call_args.kwargs['input']), (['gh', 'api', '--method', 'GET', 'x'], None))
+
+    def test_a_comment_without_a_body_is_not_mine(self):
+        fake = Fake(SIX, comments=((ci.BOT, None),))
+        self.assertEqual(self.run_sync(fake), [])
+
     def test_payload_goes_through_stdin(self):
         done = subprocess.CompletedProcess([], 0, '', '')
         with mock.patch.object(ci.subprocess, 'run', return_value=done) as run:
@@ -354,6 +368,10 @@ class Quoting(unittest.TestCase):
                 self.assertIn(first, '\n'.join(inside))
                 self.assertNotIn(first, outside.replace('```', ''))
                 self.assertNotIn('@', outside)
+
+    def test_short_lines_are_quoted_whole(self):
+        _, inside, _ = self.block(without('Fail if'))
+        self.assertEqual(inside, ['格式：缺「## Fail if」'])
 
     def test_no_line_reads_as_a_dispatch_comment(self):
         text = ci.comment_body(ci.layout(f'{SIX}\n## 派工等\n甲\n## 指派：乙\n丙'))
