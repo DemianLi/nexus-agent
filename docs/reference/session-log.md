@@ -10,6 +10,7 @@
 | --- | --- |
 | `sessions/` | 會話日誌。`--session-log <目錄>` 可以換位置 |
 | `sessions-deleted/` | 刪掉的對話。可以用 `thread-deletion-store` 的 `path` 換位置 |
+| `thread-roots/thread-<雜湊>/` | `serve` 有給 `--workspace` 時，每條對話自己的檔案。刪除對話不會搬走它 |
 | `thread-deletions.json` | 刪掉了哪些對話 |
 | `thread-deletions.log.jsonl` | 每次刪除與復原的紀錄 |
 | `tool-results/` | 太長的工具結果全文 |
@@ -34,6 +35,7 @@ harness home 與會話日誌的目錄都不能在 `--workspace` 底下，否則�
 - 目錄名裡的特殊字元寫成 `~` 加四位十六進位。太長的名字會截短，後面加一段摘要。空的 id 是 `~`。
 - 比現在新的格式拒讀，也不會改讀同一個目錄裡較舊的檔。舊版程式打不開被新版寫過的對話。
 - v0.5.19 以前的格式（`<會話>.header.json` 與 `<會話>.jsonl` 兩個檔）不再讀。
+- 同一個編號的新格式檔與舊兩檔同時存在時，算讀不懂：列表兩份都不列，打開會失敗。
 
 ## 設定
 
@@ -46,7 +48,9 @@ harness home 與會話日誌的目錄都不能在 `--workspace` 底下，否則�
 | `thread-deletion-store` | `path` | `sessions-deleted/` | 存放區，要寫絕對路徑 |
 | `thread-deletion-store` | `graceDays` | 30 | 幾天內可以復原，1 到 3650 |
 
-`session-persistence` 設成 `disabled: true` 時，對話不寫到磁碟。這時給 `--resume` 或 `--session-log` 會啟動失敗，`GET /threads` 與刪除回 `not_supported`。
+`session-persistence` 設成 `disabled: true` 時，對話不寫到磁碟。這時給 `--resume` 或 `--session-log` 會啟動失敗，`serve` 給 `--sandbox` 也會啟動失敗，`GET /threads` 與刪除回 `not_supported`。
+
+有給 `--workspace` 的 `serve`，這時每條對話的可寫根只在記憶體裡，模型寫的檔案重啟就沒了。`--workspace` 掛成唯讀的 `/shared`。`present`、`@` 列檔、改動摘要與 `/permission` 的檔案政策不適用。
 
 一次讀進記憶體的日誌總量由 `thread-capacity` 決定，見[plugin 清單](../operations.md#plugin-清單)。
 
@@ -58,7 +62,7 @@ harness home 與會話日誌的目錄都不能在 `--workspace` 底下，否則�
 | 插件清單 | 每一列的 `name`、`id` 與是否停用。不含設定內容 |
 | 設定雜湊 | 整份設定的雜湊。只能跟同一個 home 寫的日誌比，看不出設定的值 |
 | 模型 | 主對話用的模型 `id`。只有 `--live` 才有 |
-| 執行目錄、工作區 | 接續時要對得上 |
+| 執行目錄、工作區 | 接續時拿來比對，見下一節。`serve` 新對話的工作區記的是它自己的根 |
 
 - 接續時不改這些欄位，一直是最初那一次的值。
 - 刪掉 `config-hash-key.json` 再重啟，之後的雜湊就換一套，跟以前的比不起來。
@@ -69,7 +73,8 @@ harness home 與會話日誌的目錄都不能在 `--workspace` 底下，否則�
 | 條件 | 對不上時 |
 | --- | --- |
 | 執行目錄相同 | 拒絕。日誌沒有記也拒絕 |
-| 工作區相同 | 拒絕，訊息會寫該用哪一個。日誌沒有記就放行 |
+| CLI：工作區相同 | 拒絕，訊息會寫該用哪一個。日誌沒有記就放行 |
+| `serve`，有給 `--workspace`：日誌記的根是這個 `--workspace`，或在這個 harness home 的 `thread-roots/` 底下。日誌沒有記就放行 | 拒絕，訊息會寫出兩個根 |
 | 日誌記著沙箱模式時，這次有給 `--workspace` | 拒絕 |
 | 沒有別的行程正在寫 | 拒絕 |
 
@@ -77,7 +82,11 @@ harness home 與會話日誌的目錄都不能在 `--workspace` 底下，否則�
 | --- | --- |
 | 對話內容、沙箱模式、核准政策、計劃模式、目標、太長的工具結果 | 沒有給 `--workspace` 時模型寫的檔案、停在核准還沒答的卡 |
 
+太長的工具結果只在日誌目錄沒換過時讀得回來。換過 `--session-log` 之後，讀它會得到 `FS_NOT_FOUND`。
+
 目標回來後是停著的，要打 `/goal resume`。
+
+`serve` 的新對話各有自己的根（`thread-roots/thread-<雜湊>`），日誌記的是它。換了 `--workspace` 再打開，這種對話照樣接上，`/shared` 變成這一次的工作區。會被拒絕的是換過 harness home 的對話，以及以 `--workspace` 本身當根的舊對話。沒給 `--workspace` 的 `serve` 不比對工作區。
 
 網頁一次顯示最後 50 則，按**載入更早的對話**往前翻。資料很大時，一頁會少於 50 則。
 
@@ -86,7 +95,7 @@ harness home 與會話日誌的目錄都不能在 `--workspace` 底下，否則�
 | 錯誤碼 | 意思 |
 | --- | --- |
 | `thread_writer_held` | 另一個行程正開著這條對話。它關掉之後再試 |
-| `thread_root_mismatch` | 對話屬於另一個 harness home 或另一個 `--workspace`。要用原本的那個打開，重試沒有用 |
+| `thread_root_mismatch` | 對話屬於另一個 harness home，或它以另一個 `--workspace` 本身當根（舊對話）。要用原本的那個打開，重試沒有用 |
 | `thread_history_too_deep` | 日誌裡有一筆資料超過 600 層巢狀，訊息會寫第幾筆。重試沒有用 |
 | `thread_log_too_large` | 日誌比額度大 |
 | `thread_log_busy` | 額度被別的對話占滿，稍後再試 |
@@ -138,7 +147,7 @@ harness home 與會話日誌的目錄都不能在 `--workspace` 底下，否則�
 
 | 標準錯誤的訊息 | 意思 |
 | --- | --- |
-| `serve 收尾逾時（5000 毫秒）：還有沒排空的…` | 時間到了還沒寫完 |
+| `serve 收尾逾時（5000 毫秒）：還有沒排空的…` | 時間到了還沒寫完。同一行也以 `warn` 記進伺服器日誌；日誌門檻調到 `error` 時只剩標準錯誤這一行 |
 | `停機中又收到停止訊號，所有對話行程與宿主當場 SIGKILL` | 停止途中又收到訊號 |
 | `nexus-agent serve: fatal load failure: …` | 沒有處理的 rejection |
 | `nexus-agent serve: fatal uncaught exception: …` | 沒有接住的例外 |

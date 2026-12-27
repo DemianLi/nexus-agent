@@ -4,6 +4,8 @@
 
 指令裡的 `/var/lib/nexus-agent` 是 systemd 部署的 harness home。你的 `NEXUS_AGENT_HOME` 不同時，換成你的。
 
+下面的 `systemctl`、`journalctl`、`sudo` 指令與主機上的資料夾路徑只適用 systemd 部署。[Docker 部署](../operations.md#在-docker-裡跑)用 `docker stop -t 45 nexus-agent` 停、`docker start nexus-agent` 起、`docker logs nexus-agent` 看日誌。`docker restart` 沿用當初 `docker run` 的參數：要改啟動參數、環境變數或掛載，得 `docker rm` 後重新 `docker run`。`--patch` 檔做進映像的，改了要重建映像，再重新建容器。
+
 打開遙測時，這些內容也會原樣送出去。部署的脫敏規則只改送出去的那一份，主機上的日誌仍是原文。
 
 ## 換日誌的位置
@@ -20,7 +22,13 @@
    sudo install -d -m 0700 -o nexus-agent -g nexus-agent /srv/nexus-agent/session-logs
    ```
 
-3. 要保留舊對話，就把 `/var/lib/nexus-agent/sessions/` 裡的東西搬進新資料夾，擁有者和權限不變。
+3. 要保留舊對話，就把 `/var/lib/nexus-agent/sessions/` 裡的東西搬進新資料夾，擁有者和權限不變。`*` 要在 root 的 shell 裡展開：
+
+   ```bash
+   sudo sh -c 'mv /var/lib/nexus-agent/sessions/* /srv/nexus-agent/session-logs/'
+   ```
+
+   換了日誌目錄之後，舊對話裡存成檔的長工具結果就讀不到了，模型會收到 `FS_NOT_FOUND`。對話本身照樣接得上。`tool-results/` 裡的檔還在，但它的資料夾名是照日誌目錄算的，對不上新位置。
 4. 在 serve 的啟動指令加 `--session-log /srv/nexus-agent/session-logs`。
 5. 啟動 serve。
 
@@ -35,7 +43,9 @@
 
 關掉之後，對話只在記憶體裡。serve 重啟後對話就沒了，網頁也列不出對話、不能刪除和復原。
 
-1. 確認啟動指令沒有 `--session-log`。有的話 serve 會起不來。
+有給 `--workspace` 的 serve，模型寫的檔案也只在記憶體裡，重啟就沒了。`--workspace` 變成唯讀共用區 `/shared`。檔案不落磁碟、沒有圍堵：`present`、`@` 列檔、改動摘要與檔案政策（`--sandbox`、`/permission`）都不適用。
+
+1. 確認啟動指令沒有 `--session-log`，也沒有 `--sandbox`。有任何一個，serve 都起不來。systemd 單元改過的話，先跑 `sudo systemctl daemon-reload`。
 2. 在 serve 的 `--patch` 檔加上：
 
    ```yaml
@@ -61,7 +71,7 @@
    sudo systemctl stop nexus-agent
    ```
 
-2. 在伺服器日誌找 `serve 收尾逾時` 和其他收尾錯誤。有的話，最後幾筆對話可能沒有寫進磁碟。
+2. 在伺服器日誌找 `serve 收尾逾時` 和其他收尾錯誤。日誌門檻是 `error` 時，前者只印在標準錯誤。有的話，最後幾筆對話可能沒有寫進磁碟。
 
 出廠設定最久要 41 秒才停完，所以監管程式的停止逾時要大於 41 秒。不要連送兩次訊號，第二次會強制結束對話行程，還沒寫完的內容會丟掉。
 
@@ -70,6 +80,8 @@
 ## 接著上一次的對話
 
 網頁的對話不用做任何事，重啟後打開就會接上。停在核准或提問時重啟，那張卡就不會回來。
+
+重啟時換過 `--workspace` 的話，舊對話照樣接上，不會擋，`/shared` 變成新的工作區。哪些對話會被擋見[接續對話的條件](../reference/session-log.md#接續對話的條件)。
 
 CLI 要自己指定：
 
@@ -144,14 +156,26 @@ serve 不會永久刪除存放區裡的東西。要釋放空間，得自己處�
    sudo systemctl stop nexus-agent
    ```
 
-3. 把舊位置裡的東西全部搬到新位置。serve 不會自動搬。
-4. 啟動 serve。
+3. 建新的資料夾，擁有者是 serve 的執行帳號，權限 0700。一定要先建：serve 建不了上層屬於 root 的資料夾，`sudo mkdir` 建的資料夾它又寫不進去。這兩種情形 serve 照樣起得來，到刪除對話時才失敗，而且下次啟動會停在 `EACCES`。
+
+   ```bash
+   sudo install -d -m 0700 -o nexus-agent -g nexus-agent /srv/nexus-agent/deleted-threads
+   ```
+
+   已經遇到 `EACCES` 的，照這一步建好資料夾再啟動 serve，它會把做到一半的刪除做完。
+4. 把舊位置裡的東西全部搬到新位置。serve 不會自動搬。從出廠位置搬的話（舊位置是空的或不存在就跳過）：
+
+   ```bash
+   sudo sh -c 'mv /var/lib/nexus-agent/sessions-deleted/* /srv/nexus-agent/deleted-threads/'
+   ```
+
+5. 啟動 serve。
 
    ```bash
    sudo systemctl start nexus-agent
    ```
 
-出廠位置還有檔時，啟動輸出會警告並附上搬移指令。從一個自訂位置換到另一個，或換回出廠位置，都不會警告。
+出廠位置還有檔時，啟動輸出會警告並附上搬移指令。那個指令裡的 `*` 也要照第 4 步包在 `sudo sh -c` 裡。從一個自訂位置換到另一個，或換回出廠位置，都不會警告。
 
 ## 對話打不開
 
@@ -167,7 +191,9 @@ serve 不會永久刪除存放區裡的東西。要釋放空間，得自己處�
 
 ## 修好壞掉的附件
 
-伺服器日誌寫著 `內容對不上它的雜湊` 時，存下來的檔案壞了。
+伺服器日誌寫著 `內容對不上它的雜湊` 或 `圖片的大小對不上參照` 時，存下來的檔案壞了，照下面做。做完還是一樣，就請對方重新附上。
+
+寫的是 `圖片的檔頭對不上參照` 時，檔案內容是好的，是日誌記的圖片格式或寬高對不上。移檔重傳修不好舊對話，請對方在對話裡重新附上。
 
 1. 從那一行抄下 `sha256:` 後面的雜湊。只有模型說圖「no longer available」時，它附的是前八碼，用前八碼找檔。
 2. 把壞掉的檔移走。`<雜湊>` 換成完整的雜湊，`<前兩碼>` 換成它的前兩碼。
@@ -187,7 +213,7 @@ serve 不會永久刪除存放區裡的東西。要釋放空間，得自己處�
 1. 看哪一個資料夾最大。
 
    ```bash
-   sudo du -sh /var/lib/nexus-agent/*
+   sudo sh -c 'du -sh /var/lib/nexus-agent/*'
    ```
 
 2. 照下表處理。
@@ -199,6 +225,7 @@ serve 不會永久刪除存放區裡的東西。要釋放空間，得自己處�
    | `attachments/` | 不會自動清。刪掉後，用到它的對話會讀不到那個檔 |
    | `sessions-deleted/` | 不會自動清。刪掉後就不能復原 |
    | `sessions/` | 不要手動刪，請從網頁刪除對話 |
+   | `thread-roots/` | 不要刪。裡面是每條對話的檔案，刪掉就沒了。從網頁刪除對話也不會搬走或清掉它 |
 
 會話資料夾裡結尾是 `.tmp` 的檔是當機留下的，停掉 serve 之後可以刪。
 
@@ -206,7 +233,7 @@ serve 不會永久刪除存放區裡的東西。要釋放空間，得自己處�
 
 日誌的第一行記著寫它的程式版本和插件清單。
 
-1. 在原始碼目錄掃描日誌。它只讀，每份日誌印一行。
+1. 在原始碼目錄掃描日誌。它只讀，每份日誌印一行。執行的帳號要讀得到日誌。
 
    ```bash
    pnpm --filter @nexus/harness eval:sessions scan <目錄>
@@ -215,7 +242,7 @@ serve 不會永久刪除存放區裡的東西。要釋放空間，得自己處�
 2. 用同一組 `--patch`，印出現在的設定。
 
    ```bash
-   sudo -u nexus-agent env NEXUS_AGENT_HOME=/var/lib/nexus-agent node /opt/nexus-agent/current/lib/serve.js --dump-config
+   sudo -u nexus-agent env NEXUS_AGENT_HOME=/var/lib/nexus-agent node /opt/nexus-agent/current/lib/serve.js --dump-config   # serve 有給 --patch 的，這裡加同樣的 --patch
    ```
 
 3. 比對每一列的 `name` 和 `id`。不要拿啟動輸出的 `plugin：` 那一行來比，那是另一種名字。

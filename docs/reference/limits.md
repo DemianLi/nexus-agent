@@ -33,7 +33,7 @@
 | --- | --- |
 | `turn-timeout` | 一輪不限時間 |
 | `goal-round-cap` | 只剩目標自己的上限 |
-| `spill-policy` | 不外溢。見[工具結果](#工具結果) |
+| `spill-policy` | 不外溢。`config` 裡沒寫 `maxInlineTokens`（例如 `config: {}`）也一樣。見[工具結果](#工具結果) |
 | `tool-fs-search` | 三個搜尋上限都失效。結果超過 80,000 字元時截掉，原文不留 |
 | `background-subagents` | 沒有背景子代理。`toolFilter` 也一起失效 |
 | `recursion-limit`、`agent-loop`、`tool-fs`、`tool-result-stash`、`attachment-images` | 啟動失敗。這幾列不能關 |
@@ -232,6 +232,9 @@
 
 - 出廠型錄只有 `meta/llama-3.2-90b-vision-instruct` 收圖，一次請求最多 1 張。
 - 出廠預設的 live 模型只收文字。送圖給它會回 `model_does_not_support_images`。
+- 型錄沒有宣告 `input` 的模型，上傳與送出都照收圖。
+- 對話中途換成型錄宣告只收文字的模型時，歷史裡的舊圖換成佔位字再送。
+- 啟動輸出的 `圖片轉碼併發：N 張（超過的排隊）` 寫這一次的 `imageCompressionConcurrency`。
 - 圖超過 `imageBudget` 時，最舊的先省略，模型會看到 `[image omitted to fit request image limits; …]`。
 - `imageCompressionConcurrency` 是每個行程各一份。`per-thread` 時每條對話各有自己的名額，整台主機沒有總上限。
 - 轉一張圖最多可能用到約 600 MiB 記憶體。這是 8192×8192、16-bit 帶透明度的 PNG 的實測值，一般 8-bit 照片約 280 MiB。

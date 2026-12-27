@@ -76,7 +76,7 @@ native agent loop 時，組合行程會核對核准事件。對不上的一批�
 
 同一份會話同一時間只有一個寫入者，用 `<會話>/session.lock` 的 `flock` 保證。接續時先拿租約再碰日誌，關檔時放掉。拿不到時回 `thread_writer_held`，檔案一個位元組都不動。
 
-同一個 home 有 `serve.lock`，起不了第二台 serve。兩台用不同 home、同一個 `--session-log` 時才會撞到租約。租約放掉之後，還是會因為對話的工作區在另一個 home，回 `thread_root_mismatch`。
+同一個 home 有 `serve.lock`，起不了第二台 serve。兩台用不同 home、同一個 `--session-log` 時才會撞到租約。有給 `--workspace` 時，租約放掉之後還是會因為對話的根在另一個 home，回 `thread_root_mismatch`。
 
 TypeScript 寫入時，只有 Linux 鎖得到，而且要有 spawner。鎖不到時照樣寫，印一次提醒。組合行程直接用 `flock`，不靠 spawner。
 
