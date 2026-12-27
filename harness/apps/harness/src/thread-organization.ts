@@ -14,7 +14,7 @@
  * - 讀之前先確認只有擁有者讀得到（`owner-only.ts`）。
  * - **開檔在啟動時**（`serve-run.ts`），壞檔就讓 serve 起不來，而不是第一個釘選請求才失敗——跟瀏覽器密鑰那一把一樣。
  *
- * **不建通用 storage domain**：這是專案的決定，不是 docs/plugin-contract.md〈偏離〉 偏離規則的理由 1 或 2。
+ * **不建通用 storage domain**：這是專案的決定，不是 docs/internals/plugin-contract.md〈偏離〉 偏離規則的理由 1 或 2。
  * 通用 storage domain 會做的事（單一寫入鏈、先落盤再換記憶體、
  * 鏈上讀改寫、open 驗證）本檔都手寫了；home 底下被讀回來的狀態檔裡，形狀是 domain 的 global／kv 的只有這一個消費者，
  * 建一層抽象沒有第二個使用者。重開條件（任一成立）：出現第二個 kv／global 形狀的耐久狀態（排程、投影快取、workspace registry）；

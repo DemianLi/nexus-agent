@@ -3,7 +3,7 @@
  *
  * 合成一個只有型別別名的根檔（header、`keyof SessionEventMap`、
  * 每一種 `SessionEvent<"名字">`），跟產品原始碼一起建一個 program，再把每個根的型別轉成 JSON 型別圖
- * （`persistence-schema-model.ts`），算出標準指紋。生成物是 `docs/persistence-schema.json`
+ * （`persistence-schema-model.ts`），算出標準指紋。生成物是 `docs/reference/persistence-schema.json`
  * （`gen-persistence-schema.ts`）。偵測不比 git diff：加一個選填欄位、把必填改選填、改 header，指紋都會變。
  *
  * ## 根
@@ -69,7 +69,7 @@ import {
 } from './persistence-schema-model.js';
 
 /** 生成物的位置，相對於 repo 根。 */
-export const PERSISTENCE_SCHEMA_PATH = 'docs/persistence-schema.json';
+export const PERSISTENCE_SCHEMA_PATH = 'docs/reference/persistence-schema.json';
 
 /** 重新生成的指令：新鮮度測試失敗時印出來。 */
 export const PERSISTENCE_SCHEMA_REGENERATE =

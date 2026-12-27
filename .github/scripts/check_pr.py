@@ -1,4 +1,4 @@
-"""檢查 PR 標題與內文格式。規範見 docs/contributing.md。
+"""檢查 PR 標題與內文格式。規範見 docs/development/contributing.md。
 
 標題與內文是外部輸入，一律從環境變數讀取，不經 shell 展開。
 """
@@ -71,13 +71,13 @@ def check_body(body: str) -> None:
     if missing:
         fail(
             f'develop → main 的 PR 內文缺少段落：{"、".join(missing)}',
-            '這種 PR 的內文會成為 main 上的 commit message，見 docs/contributing.md〈PR 內文〉',
+            '這種 PR 的內文會成為 main 上的 commit message，見 docs/development/contributing.md〈PR 內文〉',
         )
 
 
 def check_personal_paths(body: str) -> None:
     for violation in text_violations(body, 'PR 內文'):
-        fail(violation, '規則與佔位名清單見 .github/scripts/check_personal_paths.py，docs/contributing.md〈PR 內文〉。')
+        fail(violation, '規則與佔位名清單見 .github/scripts/check_personal_paths.py，docs/development/contributing.md〈PR 內文〉。')
 
 
 def code_lines(lines: list[str]) -> list[bool]:
@@ -121,7 +121,7 @@ def check_request_baseline(changed: list[str], body: str) -> None:
     fail(
         f'動到請求基準檔，{where}：{"、".join(missing)}',
         f'在內文加 {REQUEST_BASELINE_HEADING} 一節，逐一用反引號寫出動到的檔（{REQUEST_BASELINE_DIR} 底下的相對路徑，例如 `_tools.json`）與為什麼變；'
-        '規則見 docs/contributing.md〈PR 內文〉。改內文不會重跑 CI，改完要推一個 commit。',
+        '規則見 docs/development/contributing.md〈PR 內文〉。改內文不會重跑 CI，改完要推一個 commit。',
     )
 
 

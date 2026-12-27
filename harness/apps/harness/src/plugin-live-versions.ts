@@ -3,7 +3,7 @@
  *
  * ## 回答什麼
  *
- * 改了設定之後，進行中的舊 thread 還握著組裝當下那一份宣告，新 thread 才用新的（`docs/plugin-contract.md`）。
+ * 改了設定之後，進行中的舊 thread 還握著組裝當下那一份宣告，新 thread 才用新的（`docs/internals/plugin-contract.md`）。
  * 這張表回答「哪些 thread 還在用舊設定」，是 serve 行程記憶體裡的一份對照：
  * **列 id → 宣告的簽章 → 綁著它的 thread id**，經快照檔（`plugin-snapshot.ts` 每列的 `live`）列給管理員。
  *

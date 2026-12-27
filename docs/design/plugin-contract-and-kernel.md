@@ -10,7 +10,7 @@
 | Cordis 參考 | `references/cordis`，`01b39624`（`v4.0.0-rc.12`） |
 | rutis 參考 | `references/rutis`，`921892d9`（核心 crate 0.19.2） |
 | 對照表 | [`docs/design/cordis-rutis-comparison.md`](cordis-rutis-comparison.md)（以下「表」，列號 A1–A16、B1–B19、C1–C21，引用以「demian 拍板」欄為準） |
-| 內核語意文件 | [`docs/kernel-semantics.md`](../kernel-semantics.md)（第 6 題） |
+| 內核語意文件 | [`docs/internals/kernel-semantics.md`](../internals/kernel-semantics.md)（第 6 題） |
 | ADR | [`docs/adr/0008-conversation-container-in-rust.md`](../adr/0008-conversation-container-in-rust.md) |
 | A10 原型 | 已從版控移除，最後一版在 `52785d5bf` 的 `docs/design/a10-prototype/`（第 16 節） |
 
@@ -226,7 +226,7 @@ Q21（`archive/docs-2026-11` tag 裡的 `.docs/nexus-cordis-full-rust-2026-11-02
 
 ## 8. 內核語意文件（第 6 題）
 
-寫在 [`docs/kernel-semantics.md`](../kernel-semantics.md)：用自己的話描述已合併內核的行為，附一張跟 Cordis、rutis 的對照與偏離表，每列指回表的列號；涵蓋 `docs/ownership/README.md:246-256` 的 5 處、服務通知的時機與 update、K17 的只增事件紀錄、「訂閱是綁定圖上的邊」。跟出處清單 `docs/ownership/provenance.json`（#3393 已合）互指：語意文件的對照表下方列出清單裡跟內核對得上的條目，清單那一側不改。驗法照 A15（第 16 節）：主力是確定性模擬測試。
+寫在 [`docs/internals/kernel-semantics.md`](../internals/kernel-semantics.md)：用自己的話描述已合併內核的行為，附一張跟 Cordis、rutis 的對照與偏離表，每列指回表的列號；涵蓋 `docs/ownership/README.md:246-256` 的 5 處、服務通知的時機與 update、K17 的只增事件紀錄、「訂閱是綁定圖上的邊」。跟出處清單 `docs/ownership/provenance.json`（#3393 已合）互指：語意文件的對照表下方列出清單裡跟內核對得上的條目，清單那一側不改。驗法照 A15（第 16 節）：主力是確定性模擬測試。
 
 ## 9. 先後（第 7 題，已拍板：選項 B）
 
@@ -473,7 +473,7 @@ demian 2026-11-30 先定「由設計量完容量與記憶體之後再選」，�
 3. 打包清單：加 `nexus-composition`。
 4. 出貨清單上每一列的 `contract` 欄全為 `v2`，gate 綠。
 5. `docs/operations.md` 講行程模型的段落（`## 行程模型：single 與 per-thread`）與停機順序段落。
-6. 升級指南（行為有變的地方，照 `docs/release.md`）。
+6. 升級指南（行為有變的地方，照 `docs/development/release.md`）。
 7. 之後 #3030 才刪 vendor 的 Cordis 與 `cosmokit`，拆相容層，CI 擋回流。
 
 ## 15. 設計時一併收的結構問題

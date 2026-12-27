@@ -17,7 +17,7 @@
  * **鎖檔是空的，不寫 PID**：PID 只是拿到鎖那一刻的事實，`lsof <鎖檔>` 查的是
  * kernel 現在的答案，不會被 PID 回收誤導。也因此開檔方式能和會話租約共用（`'w'` 會把內容截掉）。
  *
- * ## 偏離（照 docs/plugin-contract.md〈偏離〉登記）
+ * ## 偏離（照 docs/internals/plugin-contract.md〈偏離〉登記）
  *
  * - **偏離 1（基座表達不出來）**：serve 是純 Node 行程，沒有 Electron 的 `requestSingleInstanceLock()`。退到最接近的
  *   實作：跟會話租約同一顆 `flock`（`kernel-file-lock.ts`）對 home 底下一個鎖檔取排他鎖。語意對齊

@@ -33,7 +33,7 @@
  *   服務（list／put／delete），評語是另一顆套件 `command-feedback` 提供的 `sessionFeedback` 服務（`record`）。{@link FeedbackService}
  *   把 `record` 併成第四個方法，一顆 `@nexus/plugin-feedback` 套件提供。**撤除條件**：要拆時
  *   另開卡，連同 home 變更紀錄裡 `feedback` 列 id 的遷移一起處理（紀錄裡找不到 id 的 patch 只警告就跳過，停用過的列會靜靜
- *   重新啟用）。完整的偏離表在 `docs/plugin-contract.md`。
+ *   重新啟用）。完整的偏離表在 `docs/internals/plugin-contract.md`。
  */
 
 import type { LoggedMessage } from './logged-message.js';

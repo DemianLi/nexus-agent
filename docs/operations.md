@@ -1,7 +1,7 @@
 # 操作指南
 
 跑起來之後會撞到的事：圍堵、會話日誌、瀏覽器會話的安全約束、執行上限、評測。
-怎麼安裝與怎麼起一條 agent 見 [README.md](../README.md)；提交規則見 [contributing.md](contributing.md)。
+怎麼安裝與怎麼起一條 agent 見 [README.md](../README.md)；提交規則見 [contributing.md](development/contributing.md)。
 
 ## 檔案圍堵
 
@@ -1087,7 +1087,7 @@ pnpm --filter @nexus/harness account add --id admin --role developer-admin
 
 ### MCP 連線管理
 
-[#3608](https://github.com/DemianLi/nexus-agent/issues/3608)。`per-thread` 下 MCP 連線在宿主的連線池裡，整台主機共用（[`host-mcp.md`](host-mcp.md)〈連線池〉）。開發者管理員可以看每台 server 的狀態、重連、停用、啟用；開著的對話不用重開：停用時工具從模型請求裡藏起來，啟用、連上之後放回來。網頁的入口在頂列（[`web-ui.md`](web-ui.md) §15〈MCP 連線〉）。
+[#3608](https://github.com/DemianLi/nexus-agent/issues/3608)。`per-thread` 下 MCP 連線在宿主的連線池裡，整台主機共用（[`host-mcp.md`](host-mcp.md)〈連線池〉）。開發者管理員可以看每台 server 的狀態、重連、停用、啟用；開著的對話不用重開：停用時工具從模型請求裡藏起來，啟用、連上之後放回來。網頁的入口在頂列（[`web-ui.md`](development/web-ui.md) §15〈MCP 連線〉）。
 
 端點（過信任圍欄；要登入；只給開發者管理員，其他角色 `403 forbidden`；都要帶 `content-type: application/json`；型別在 `@nexus/wire` 的 `mcp-admin.ts`）：
 
@@ -1513,7 +1513,7 @@ refs:
   NVIDIA_API_KEY: nvapi-...
 ```
 
-檔案格式的完整規格（哪些寫法收、哪些拒絕、怎麼重讀）見 [`credentials-file.md`](credentials-file.md)。
+檔案格式的完整規格（哪些寫法收、哪些拒絕、怎麼重讀）見 [`credentials-file.md`](internals/credentials-file.md)。
 
 - **從舊版升上來的遷移（受管檔現在優先於環境變數）**：以前啟動環境排在受管檔前面，兩邊都有同名 key 時用的是環境那一把；
   現在 serve 改成用受管檔那一把，**沒有執行期警告、也沒有退回舊序的開關**（dsh 否決過「蓋掉時警告」）。受影響的是：
@@ -2744,7 +2744,7 @@ serve 啟動時會讀 home 底下幾份狀態檔（[#1507](https://github.com/De
 `.env` 是設定、不是狀態檔，寫壞了同樣起不來（見〈金鑰放哪裡〉）。
 `sessions/` 與 `attachments/` 用到才讀，各有自己的處置，見〈會話日誌〉與〈接著上一次跑下去〉。
 
-之後改這幾份檔的 schema 或版本時，同一張 PR 要留著 v1 的夾具，並證明舊檔怎麼處置（`docs/standards.md` 的〈home 底下的狀態檔〉）。
+之後改這幾份檔的 schema 或版本時，同一張 PR 要留著 v1 的夾具，並證明舊檔怎麼處置（`docs/development/standards.md` 的〈home 底下的狀態檔〉）。
 
 ### 升級
 
@@ -3212,7 +3212,7 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
   「[清單] 這一列沒掛上」）；啟動時沒掉、某一條對話組裝時才掉的列，只在那條對話裡不掛，
   伺服器日誌記一行「[組裝] thread "…" 這一條沒掛上」。
   **組合模式下還有一種列掉了不照開：限制類的列**（[#4401](https://github.com/DemianLi/nexus-agent/issues/4401)）。manifest 的 `hooks`
-  宣告了擋得住或藏得掉工具呼叫的接法（清單見 [`plugin-contract.md`](plugin-contract.md) 的 `hooks` 那一格；出貨的有 `mcp`、`submit-record`、
+  宣告了擋得住或藏得掉工具呼叫的接法（清單見 [`plugin-contract.md`](internals/plugin-contract.md) 的 `hooks` 那一格；出貨的有 `mcp`、`submit-record`、
   `workspace-changes`、`sandbox-policy`，部署方自己的也算）而裝不上時，整條對話不開，不是只少那一列。日誌指名那一列：
   啟動時或內核裝列那一步掉的印「起不來：N 列必掛的沒有掛上」，組這條對話時才掉的印「[thread] "…" 建不起來：組裝失敗」。
   讀清單那一步就掉的（模組載不進來、設定驗不過）仍照上面。唯一的例外是出貨的 `mcp` 寫了 `failOnStartupError: true`
@@ -3506,7 +3506,7 @@ single 與沒開 `composition` 的 per-thread 下也可以 `insert` 另一列 `@
   把 `HTTP_422` 之類加進 `retryableCodes` 就會重打它。標題、摘要器與 eval 的呼叫不經過「空回覆算失敗」那一步（它們沒有「這一步沒有答案就失敗」的語意）。
   供應商給的 `retry-after` 不超過 `maxDelayMs` 就照它等（不加抖動），**超過就直接放棄**、不重打；每次等待是 `initialDelayMs` 倍增、
   封頂 `maxDelayMs`，抖動之後再夾到上限。**`mode: always`（無限重試）拒收**：這是對 dsh 的登記偏離——一輪沒有盡頭、中段失敗每次重付整個回覆，
-  撤除條件是需要無限重試的情境（`docs/plugin-contract.md` 偏離表）。
+  撤除條件是需要無限重試的情境（`docs/internals/plugin-contract.md` 偏離表）。
   **舊欄位大聲失敗，不自動轉換**：頂層 `maxRetries`（舊 SDK 層次數，預設 6）與 `streamRetry`（舊串流中段，預設 2）都已拿掉，寫了會讓 `--live` 起不來，
   訊息指名舊欄位與 `retryPolicy`。兩個舊數字沒有無損的合併方式，請自己決定新的次數。**從 `plugin config set live-model --file -` 寫的可以直接改；
   寫在 `--patch` 檔裡的舊值寫入口蓋不掉，要自己改那個檔。**
@@ -3793,7 +3793,7 @@ pnpm --filter @nexus/harness run label-backfill --from 2026-12-01 --to 2026-12-0
 - **開著頁籤的 thread 不會被撤**：「沒有下行訂閱者」是閒置條件之一，使用者的頁籤只要沒關，那條 thread 就一直佔著記憶體。逐出回收的是**沒人看著**的 thread（關掉頁籤、離開的人），不是所有閒著的 thread。
 - **只有開了落盤才生效**：沒有 `session-persistence` 時日誌只在記憶體裡，撤了就沒了，T 不會傳下去；啟動日誌那一行說「沒有落盤，不逐出」。
 - **已知限制（決策：接受「等價於重啟」的退化）**：被撤的 thread 再開，就是**重啟 serve 之後再開**——歷史、權限模式、停住的佇列、冷的背景子代理照磁碟上的日誌重組；
-  **行程記憶體裡的東西不在了**：上傳收據（舊的收據要重新上傳）、`present` 的等待交付表（見 `docs/plugin-contract.md`）、插件快照裡它那一列；
+  **行程記憶體裡的東西不在了**：上傳收據（舊的收據要重新上傳）、`present` 的等待交付表（見 `docs/internals/plugin-contract.md`）、插件快照裡它那一列；
   **重組時吃當下的設定與插件版本**（見上面「後台改清單」的第三個已知限制）。web 的下行會斷，重連時 thread 重新組裝。
 - **起動時讀一次，改了要重啟**。`maxThreads` 與 `idleEvictAfterMs` 可以只設其中一個，另一個留在出廠值。
 - **要在整段對話裡釘住組裝它的那一版**（見「後台改清單」的第三個已知限制），設 `idleEvictAfterMs: 0`。
@@ -4097,7 +4097,7 @@ pnpm --filter @nexus/harness run plugin -- config reset thread-title
   那是環境變數，不是身分認證；**要能追責，靠主機本身的存取控制**（誰能登入、誰能 `sudo`）。
 - **加一列原本不在清單裡的 plugin（`insert`）只能用 `--patch`**，寫入口不做這件事。
 - **舊插件一行不改**：清單上的列仍在相容層裡掛，變更紀錄只是清單的來源。
-- **函式插件（遷出了哪幾顆見 [`docs/plugin-contract.md`](plugin-contract.md) 的「接進清單」；[#1416](https://github.com/DemianLi/nexus-agent/issues/1416)、[#1458](https://github.com/DemianLi/nexus-agent/issues/1458)）怎麼改都一樣**：停用、啟用、換設定
+- **函式插件（遷出了哪幾顆見 [`docs/internals/plugin-contract.md`](internals/plugin-contract.md) 的「接進清單」；[#1416](https://github.com/DemianLi/nexus-agent/issues/1416)、[#1458](https://github.com/DemianLi/nexus-agent/issues/1458)）怎麼改都一樣**：停用、啟用、換設定
   照同一個寫入口與同一份變更紀錄，操作者看不出差別。差別只在內部：這一類的列在 Cordis 的樹上，寫入口寫了紀錄之後，
   下一條新對話讀清單時把折出來的 patch 推給樹，樹上那一列卸載或重掛。**不會有任何檔被這條路寫**（`cordis.yml` 與
   home 底下的檔，位元組都不變）；開著的對話手上的工具照舊能叫，只有新對話看到新的。
@@ -4346,7 +4346,7 @@ CI 那條（`pnpm --filter @nexus/harness exec vitest run src/eval`）同時擋�
 
 這幾題上的分數**當上限、不當實力**（設定與題目是同一批挑的），要拿它挑改動就得在新題上驗過；
 LLM 評審與使用者模擬器的準入規則、暫緩項與重開條件見
-[`harness/apps/harness/docs/eval-measurement.md`](../harness/apps/harness/docs/eval-measurement.md)。
+[`docs/development/eval.md`](development/eval.md)。
 
 ### τ²-bench airline（`eval:tau2`）
 
@@ -4370,7 +4370,7 @@ pnpm --filter @nexus/harness run eval:tau2 --help
 - 跟出貨組裝的差別：拿掉 `time-context`（τ² 的「現在」固定）與 `ask-user`，領域 MCP 的核准設成放行。
 - 報告：token（系統提示詞、內建工具、領域工具分開）、pass^1 與逐次值、終態通過但過程違規的比例、非繁中回覆比例。過程違規有三種：沒先取得同意就寫入是字面規則（寫入工具照 τ² 的 `ToolType.WRITE`），邊說話邊呼叫、一次多支呼叫是照模型回覆的結構數。「同意」與語言判定（`src/eval/tau2/metrics.ts`）會錯判。
 - `--without-policy-skill` 是突變：不放政策 skill，pass^1 應該明顯下降。
-- 模擬使用者是量具，不是真人的替身（[量測規矩](../harness/apps/harness/docs/eval-measurement.md)第一節）。
+- 模擬使用者是量具，不是真人的替身（[量測規矩](development/eval.md)第一節）。
 
 ## 點名子代理
 
