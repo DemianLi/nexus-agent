@@ -9,7 +9,7 @@ import { rejectStandaloneServe } from '../vite.config';
  *
  * 資源掛在 `/vue-demo/` 底下，跟 serve 同源：`embed.e2e.ts` 開 serve 的 `/livez` 寫成這一頁，只有 `/vue-demo/assets/**` 用 `page.route` 供應；
  * `public-mount.e2e.ts` 由測試自己的代理供應。`embed.js` 由 serve 供應。`<nexus-chat>` 要告訴 Vue
- * 它是自訂元素，接入說明見 `docs/embed-chat.md`。
+ * 它是自訂元素，接入說明見 `docs/operations/embed-chat.md`。
  */
 export default defineConfig({
   root: import.meta.dirname,

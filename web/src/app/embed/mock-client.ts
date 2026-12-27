@@ -23,7 +23,7 @@ export type MockTurnInput = globalThis.NexusChatMockTurnInput;
 export type NexusChatMock = globalThis.NexusChatMock;
 
 export const MOCK_DEFAULT_REPLY =
-  '（模擬模式）劇本用完了，見 docs/embed-chat.md 的〈本機模擬模式〉。';
+  '（模擬模式）劇本用完了，見 docs/operations/embed-chat.md 的〈沒有 serve 時先開發〉。';
 export const MOCK_UNSUPPORTED = '模擬模式不支援';
 /** 宿主頁工具沒在期限內交回時工具卡上的字；期限同 serve 出廠的 `host-tools` `timeoutMs`。 */
 export const MOCK_HOST_TIMEOUT = '宿主頁沒在期限內交回';

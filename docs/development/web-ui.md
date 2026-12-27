@@ -506,7 +506,7 @@
 ## 9. 版面與 RWD
 
 - **驗收寬度 375／768／1280**。
-- **嵌入版的窄框是元件寬不到 480**（[#3568](https://github.com/DemianLi/nexus-agent/issues/3568)）：對話欄與輸入區左右留白縮小，表格的代碼類短值整格不斷行。寬框與獨立頁面不套。宿主頁開放的版面參數見 [`embed-chat.md`](../embed-chat.md)。規則在 `web/src/app/embed/layout.ts`，`web/e2e/embed.e2e.ts` 守著。
+- **嵌入版的窄框是元件寬不到 480**（[#3568](https://github.com/DemianLi/nexus-agent/issues/3568)）：對話欄與輸入區左右留白縮小，表格的代碼類短值整格不斷行。寬框與獨立頁面不套。宿主頁開放的版面參數見 [嵌入版對話框查閱表](../reference/embed-chat.md)。規則在 `web/src/app/embed/layout.ts`，`web/e2e/embed.e2e.ts` 守著。
 - **嵌入版的浮層掛在 shadow root 裡**（`PortalContainerContext`，vendor README 本地修改第 82 條）：掛到 `document.body` 就吃不到樣式。
   - dialog、popover、tooltip 接了這個掛載點。
   - vendor 的 dropdown-menu、alert-dialog、sheet 沒接，一律掛 body，嵌入版畫面上不能用。`web/src/app/embed/body-overlays.test.tsx` 走一遍開場與送出守著。

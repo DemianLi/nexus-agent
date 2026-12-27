@@ -5498,7 +5498,7 @@ fn a_host_killed_before_ready_is_still_swept() {
     finish(h);
 }
 
-/// 自己 `setsid` 的後代掃不到，這是已知的界線（`docs/host-mcp.md`）；這條釘住它，改了要連文件一起改。
+/// 自己 `setsid` 的後代掃不到，這是已知的界線（`docs/internals/mcp-host.md`）；這條釘住它，改了要連文件一起改。
 /// 殺宿主之前先等孫行程的 session 欄真的換掉，不靠 pid 檔出現：腳本是先寫 pid、`setsid` 才換，不等的話孫行程可能還在宿主的 session 裡、被掃掉，測試就靠運氣才綠。
 /// 腳本另外先起一個留在 session 裡的 `sleep`（`$1.kept`）：它一定被掃到，`signalled` 有它、沒有自己換 session 的那個，
 /// 這樣「掃描有跑、只是這個後代不在範圍」不靠領頭有沒有先被 `PR_SET_PDEATHSIG` 殺掉來證明。
