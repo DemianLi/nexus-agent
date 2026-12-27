@@ -273,6 +273,13 @@ class Sync(unittest.TestCase):
         self.assertEqual(self.run_sync(fake), [])
         self.untouched(fake)
 
+    def test_log_says_what_it_found(self):
+        for body, expected in ((BAD, ['#7 格式不對', '格式：缺「## Fail if」']), (SIX, ['#7 格式沒有問題'])):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                ci.main(['--sync', '7', '--repo', 'o/r'], run=Fake(body))
+            self.assertEqual(out.getvalue().splitlines(), expected)
+
     def test_closed_issues_and_pull_requests_are_left_alone(self):
         for fake in (Fake(BAD, state='closed'), Fake(BAD, pull_request=True),
                      Fake(SIX, state='closed', labels=('format-invalid',), comments=((ci.BOT, ci.COMMENT_MARKER),))):
