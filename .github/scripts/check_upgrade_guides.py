@@ -217,11 +217,11 @@ def collect_violations(root: Path, tags: set[str]) -> list[str]:
         )
     elif len(versions) > 1:
         older = '、'.join(f'{GUIDE_ROOT}/{version}/' for version in versions[:-1])
-        older_args = ' '.join(f'{GUIDE_ROOT}/{version}/' for version in versions[:-1])
+        older_args = ' '.join(f':/{GUIDE_ROOT}/{version}/' for version in versions[:-1])
         violations.append(
             f'{GUIDE_ROOT} 只留最新一版，現在有 {"、".join(versions)}：在同一張 PR 刪掉較舊的 {older}。'
             f'刪之前跑 `git diff --stat {versions[-1]} -- {older_args}`：沒有輸出就照刪；'
-            f'列出的檔是跟 `{versions[-1]}` 標籤不一樣的，標籤裡沒有的指南與內容搬進 {GUIDE_ROOT}/{versions[-1]}/。'
+            f'列出的檔是跟 `{versions[-1]}` 標籤不一樣的，標籤裡沒有的指南與內容搬進 {GUIDE_ROOT}/{versions[-1]}/，只有連結不同的不用搬。'
             '舊的指南到 Release 的 tag 裡看'
         )
     for file in files:
