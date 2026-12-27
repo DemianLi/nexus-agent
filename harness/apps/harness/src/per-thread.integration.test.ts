@@ -3221,7 +3221,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         const notified = fixture.requests.some((request) =>
           request.rpcMethods.includes('notifications/cancelled'),
         );
-        // 舊協定 server 收得到取消通知；新協定只看得到那則 POST 被中止（docs/host-mcp.md〈跟 TS 的差距〉的取消那一條）。
+        // 舊協定 server 收得到取消通知；新協定只看得到那則 POST 被中止（docs/internals/mcp-host.md〈跟 TS 的差距〉的取消那一條）。
         if (protocol === 'legacy') expect(notified).toBe(true);
         console.log(
           `[#2699 取消] ${protocol}：那則 tools/call 被中止，server 收到取消通知：${String(notified)}`,

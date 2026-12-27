@@ -8,7 +8,7 @@ import { HumanInputUnavailable } from '@nexus/tools';
 import type { ToolExec } from '@nexus/tools';
 import { isConnectionLost } from './index.js';
 
-/** 照 `docs/host-mcp.md` 切塊：字串塊加摘要。 */
+/** 照 `docs/internals/mcp-host.md` 切塊：字串塊加摘要。 */
 function pieces(
   text: string,
   size = 7,
