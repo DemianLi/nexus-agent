@@ -334,6 +334,13 @@ class ScanGuardTest(unittest.TestCase):
                 for rx in inputs:
                     self.assertTrue(any(re.search(rx, p) for p in tracked(plan_ci.ROOT)), rx)
 
+    def test_a_document_reader_that_is_gone_is_not_selected(self) -> None:
+        document = 'docs/reference/session-log.md'
+        for exists, selected in ((lambda p: True, True), (lambda p: p == document, False)):
+            with self.subTest(selected=selected):
+                scope = plan_ci.light([document], self.names, exists, None, self.dirs)
+                self.assertEqual('injection-budget.test.ts' in json.dumps(scope), selected)
+
     def test_inputs_are_listed_only_for_listed_guards(self) -> None:
         self.assertLessEqual(set(plan_ci.HARNESS_SCAN_INPUTS), set(plan_ci.HARNESS_SCAN_GUARDS))
 
