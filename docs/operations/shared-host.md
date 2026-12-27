@@ -4,7 +4,7 @@
 
 照下面七節做完再開放使用。安裝步驟見[用 systemd 常駐](../operations.md#用-systemd-常駐)，要做完才有這裡用到的帳號和目錄。指令以 Debian、Ubuntu 為準，其他發行版換成對應的指令。
 
-這一頁的 `systemctl`、`journalctl` 和 `systemd-tmpfiles` 指令只適用 systemd 裝的主機。用 Docker 跑的見[在 Docker 裡跑](../operations.md#在-docker-裡跑)：要換啟動參數、環境變數或掛載時，移除容器再重新 `docker run`。`docker restart` 沿用原本的參數。
+這一頁的 `systemctl`、`journalctl` 和 `systemd-tmpfiles` 指令只適用 systemd 裝的主機。用 Docker 跑的見[在 Docker 裡跑](../operations.md#在-docker-裡跑)：要換啟動參數、環境變數或掛載時，移除容器再重新 `docker run`。`docker restart` 沿用原本的參數。移除前先確認 home（`/var/lib/nexus-agent`）和工作區（`/srv/nexus-agent/workspace`）都掛了 volume 或主機目錄。沒掛的話，對話、帳號和金鑰會跟著容器一起不見。
 
 先知道三個限制：
 
@@ -396,6 +396,8 @@ serve 自己走 HTTPS，使用者開 `https://<主機 IP>:<port>`。
    echo ls | sftp <帳號>@<主機>                   # 失敗
    ```
 
+不再用這個主機帳號時，先停用它（`sudo usermod --expiredate 1 <帳號>`），再拿掉 `Match User` 那一段；順序反過來，這個帳號會有一段時間不受限，可能拿得到 shell。
+
 使用者也可以在自己的 `~/.ssh/config` 設 `ServerAliveInterval`，斷線會更早發現。
 
 ## 7. 不要開放全權模式
@@ -424,7 +426,7 @@ sudo rm /var/lib/nexus-agent/browser-session.json
 sudo systemctl start nexus-agent
 ```
 
-用 Docker 的：
+用 Docker 的，把 `nexus-home` 換成你掛在 home 的 volume 名或主機目錄，`nexus-agent:0.7.0` 換成你的映像標籤。`rm` 那一行失敗就不要往下做：密鑰還沒刪掉，照樣啟動的話，嵌入元件的舊 cookie 仍然有效。
 
 ```bash
 docker stop -t 45 nexus-agent

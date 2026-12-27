@@ -2,7 +2,7 @@
 
 這一頁給主機管理者。主機要經公司的代理才能連外時照著做。模型請求和走 HTTP 的 MCP server 都會走這個代理。
 
-這一頁的 `systemctl`、`journalctl` 和 `systemd-tmpfiles` 指令只適用 systemd 裝的主機。用 Docker 跑的見[在 Docker 裡跑](../operations.md#在-docker-裡跑)：要換啟動參數、環境變數或掛載時，移除容器再重新 `docker run`。`docker restart` 沿用原本的參數。
+這一頁的 `systemctl`、`journalctl` 和 `systemd-tmpfiles` 指令只適用 systemd 裝的主機。用 Docker 跑的見[在 Docker 裡跑](../operations.md#在-docker-裡跑)：要換啟動參數、環境變數或掛載時，移除容器再重新 `docker run`。`docker restart` 沿用原本的參數。移除前先確認 home（`/var/lib/nexus-agent`）和工作區（`/srv/nexus-agent/workspace`）都掛了 volume 或主機目錄。沒掛的話，對話、帳號和金鑰會跟著容器一起不見。
 
 ## 設定代理
 

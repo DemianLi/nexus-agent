@@ -2,7 +2,7 @@
 
 這一頁給主機管理者。照著做完，使用者開 `https://app.example/nexus/` 就能用 nexus-agent。
 
-這一頁的 `systemctl`、`journalctl` 和 `systemd-tmpfiles` 指令只適用 systemd 裝的主機。用 Docker 跑的見[在 Docker 裡跑](../operations.md#在-docker-裡跑)：要換啟動參數、環境變數或掛載時，移除容器再重新 `docker run`。`docker restart` 沿用原本的參數。
+這一頁的 `systemctl`、`journalctl` 和 `systemd-tmpfiles` 指令只適用 systemd 裝的主機。用 Docker 跑的見[在 Docker 裡跑](../operations.md#在-docker-裡跑)：要換啟動參數、環境變數或掛載時，移除容器再重新 `docker run`。`docker restart` 沿用原本的參數。移除前先確認 home（`/var/lib/nexus-agent`）和工作區（`/srv/nexus-agent/workspace`）都掛了 volume 或主機目錄。沒掛的話，對話、帳號和金鑰會跟著容器一起不見。
 
 代理要跟 serve 在同一台主機上。serve 改聽一個 Unix socket，只有代理連得進來。網域名稱、TLS 和 `/nexus/` 這段路徑都由代理處理。範例用 nginx，網域是 `app.example`，照你的環境換掉。
 
