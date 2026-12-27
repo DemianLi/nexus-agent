@@ -78,7 +78,7 @@ export function inheritedStashNames(events: readonly SessionEvent[]): ReadonlySe
 /**
  * 冷讀祖先的 header 時，活的目錄找不到就退回已刪除存放區。
  *
- * 祖先被刪之後它的日誌搬進了存放區；分叉出來的子會話還要沿它往上找外溢檔（外溢檔本身不搬，見 `operations.md`），
+ * 祖先被刪之後它的日誌搬進了存放區；分叉出來的子會話還要沿它往上找外溢檔（外溢檔本身不搬，見 `docs/internals/session-log.md`〈刪除與復原〉），
  * 所以 header 也要找得到，不然祖先鏈在那一格斷掉、更早的外溢檔就讀不到。兩處都找不到（`SessionNotFoundError`）回 undefined；
  * 讀壞了照拋，不當成沒有。
  *

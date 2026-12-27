@@ -1,13 +1,13 @@
 /**
  * 右側欄的「成本」分頁：這條對話累計燒了多少、每一輪各燒了多少、
  * 現在離自動摘要多遠，加上子代理各自的用量。投影在 `features/cost/token-meter-view.ts`（含每格口徑）與 `features/cost/view.ts`（沒有用量投影時走這份）；整體限制在
- * `docs/operations.md`〈成本與觀測分頁的口徑與限制〉，這裡只畫。
+ * `docs/reference/usage-pages.md`，這裡只畫。
  *
  * **有用量投影時**（#1028，`projections['token-meter']`）整個畫面改走 {@link StructuredCost}：
  * - **數字只有一個來源**：累計、逐輪、子代理全部取自投影，不再混 `sessionStats`（它的 `llmMs` 沒扣重試退避，兩個來源會差一截）。
  *   累計之外畫「更早合併的」「逐輪」「不在任何輪裡的」三段，加起來就是累計。
  * - **每個數字附口徑**：每一格帶 `data-field`，底下一個摺起來的「每個數字的口徑」逐項列出 `TOKEN_METER_CALIBER` 的句子，是畫面上
- *   唯一的口徑入口；整體的限制在 `docs/operations.md`〈成本與觀測分頁的口徑與限制〉。沒報用量的呼叫讓 token 標「下限」，殘差為負照實寫。
+ *   唯一的口徑入口；整體的限制在 `docs/reference/usage-pages.md`。沒報用量的呼叫讓 token 標「下限」，殘差為負照實寫。
  * - **子代理含前景**：從 root 的 `links` 接回 `subagentProjections[runId]`，投影還沒到寫「還沒有資料」；不呼叫 `subagentHistory`。
  * - **「在觀測分頁看這一輪」**：呼叫右側欄的 `revealTurn(seq)`，`seq` 是 `TokenMeterTurn.seq`（等於觀測分頁那一組的 `turn-<seq>`）；
  *   觀測分頁已經沒有那一輪的資料時鈕停用並講原因。
@@ -18,7 +18,7 @@
  *   數字取自 `subagentHistory` 那一頁的兩顆總帳（`features/cost/subagent-usage.ts`）。
  * - **只在看得見時訂閱與讀取**：主對話走 `useVisibleSnapshot`、子代理走 `useSubagentUsages`，分頁藏起來時串流的逐字片段不重算、
  *   也不發請求。內容那一層 `memo`：看得見時逐字片段會讓這裡重新取快照，但總帳的身分只在值變了才換，所以表不重畫。
- * - 口徑不在畫面上（見 `docs/operations.md`）；版型沿用用量鈕的 `Rows`（`dl` 兩欄、`tabular-nums`），不畫圖表。
+ * - 口徑不在畫面上（見 `docs/reference/usage-pages.md`）；版型沿用用量鈕的 `Rows`（`dl` 兩欄、`tabular-nums`），不畫圖表。
  *
  * 375／768 單欄，觸控目標 44px（`min-h-11`）。
  */

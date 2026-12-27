@@ -20,10 +20,10 @@
 #
 # 疊完之後這台機器上實際長什麼樣，用 `--dump-config` 看（cli 與 serve 都收）：它印出啟動
 # 會掛的那份清單（上面由程式碼掛的那一顆不在內；serve 的包含 `cordis.serve.yml` 那一層），每一段前面標明那幾列來自哪個檔、被哪幾層改過；指到不存在 id 的 patch
-# 會連同它那一層的標籤報到 stderr。用法見 docs/operations.md 的「plugin 清單」一節。
+# 會連同它那一層的標籤報到 stderr。用法見 docs/operations/plugins.md 的「看現在的清單」一節。
 #
 # 要事先知道某一列收哪些欄位（寫覆寫檔用），用 `--dump-config-schema`：印出一份 JSON Schema，
-# 用法見 docs/operations.md 的「寫覆寫檔之前先看欄位規格表」。
+# 用法見 docs/reference/plugin-files.md 的「印出清單的旗標」。
 #
 # 順序不承載語意，分組是給人看的。兩件事今天靠組裝的現況成立、沒有機制擋，各有絆索：
 #
@@ -421,7 +421,7 @@
 # 每輪標籤（#3950）：一題問答收尾後另外打一次旁路模型，貼上「主題」與「答了沒」（`turn/label`），給問題類型統計用；管理員可以人工更正，
 # 主題清單在 home 底下的 `turn-topics.json`，由管理員經 `PUT /admin/turn-topics` 改。只在 `--live` 時才跑，不進主模型的上下文、不佔主模型的請求名額。
 #
-# **出廠是關的**（`disabled: true`）：每一題多送一個模型請求，要不要多背這份負擔由部署決定。打開的寫法見 docs/operations.md。
+# **出廠是關的**（`disabled: true`）：每一題多送一個模型請求，要不要多背這份負擔由部署決定。打開的寫法見 docs/operations/turn-labels.md。
 # 模型與推理等級的挑法同上面那一列（`modelId` 不寫就是沿用 `live-model` 的預設模型）。`maxInputBytes` 超過時截掉回答的尾端再送；
 # `maxConcurrent` 是全機同時進行的分類請求數（線上貼標與補標共用），排隊超過 `timeoutMs` 就跳過、留成未標記，之後可以用 `label-backfill` 補。
 - id: turn-label-llm
@@ -434,7 +434,7 @@
 
 # 按內容搜尋以前的會話（#631），側欄的搜尋框用它。**出廠不開**（`openAt: never`）：要不要多背一份索引是部署自己的選擇。不開的時候側欄
 # 只比標題，同今天。要用的人在自己的 `--patch <檔>`（或 `plugin config set`）把這一列改成 `openAt: first-search`（第一次搜才
-# 載入）或 `startup`（serve 起動就載入），寫法見 docs/operations.md。
+# 載入）或 `startup`（serve 起動就載入），寫法見 docs/reference/plugins.md 的「thread-search」。
 #
 # **這一列關得掉，而且關掉跟 `never` 不一樣**：`disabled: true` 是沒掛，搜尋一律回失敗；`never` 是掛了不開，沒有
 # 會話可搜時照樣回空。**schema 的預設是 `startup`**，所以把 `config:` 整段拿掉的 patch 會把它打開。
@@ -451,7 +451,7 @@
 #
 # **出廠的比例是 0.1，不是 schema 預設的 0.2；偏離登記：理由 2（產品需求），demian 2026-10-17 拍板 Q4 (b)。**
 # 0.2 與「每 token 4 位元組」是照英文調的。本產品以中文為主：用 nexus 自己的估算器
-# （o200k，`token-estimate.ts`）量中文是約 0.31 token／位元組（2026-10-24 量 `AGENTS.md`、`docs/operations.md`、`docs/development/standards.md`、
+# （o200k，`token-estimate.ts`）量中文是約 0.31 token／位元組（2026-10-24 量 `AGENTS.md`、當時的操作手冊、`docs/development/standards.md`、
 # https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/development-plan.md：混排 0.3100、只留中日韓字元 0.3114）。出廠模型窗口 784,369：比例 0.2 時每條 627,495 位元組，
 # 三條約 587k–598k token，是摘要門檻 627,495 的 94%–95%，乘上實測的真實÷o200k（中文 1.10，`token-estimate.ts:41`）就超過；
 # 比例 0.1 時每條 313,747 位元組，三條約 294k–301k token，占門檻 47%–48%（乘 1.10 約 51%–53%），留下一半給 system prompt、
@@ -472,13 +472,13 @@
 # 值的家在 schema（`src/settings/thread-capacity.ts`），這裡照抄同一組讓人看得到；patch 是整份替換 `config`，只寫一格的話另一格由 schema 補。
 # 到了上限，新 thread（含讀歷史、續聊磁碟上的舊 thread）回 `thread_at_capacity`，已在行程裡的照常；閒置條件全成立滿 2 小時的 thread
 # 會被撤出記憶體、還名額（只有開了落盤才生效）。**要放寬，在自己的 `--patch <檔>`（或 `plugin config set`）把數值調大**；
-# 要關逐出（例如要在整段對話裡釘住組裝它的那一版），設 `idleEvictAfterMs: 0`。寫法、推法與代價見 docs/operations.md。起動期讀一次、改了要重啟。
+# 要關逐出（例如要在整段對話裡釘住組裝它的那一版），設 `idleEvictAfterMs: 0`。寫法與代價見 docs/reference/capacity.md。起動期讀一次、改了要重啟。
 # **偏離登記：thread 數上限與閒置逐出都是產品需求**，逐點見 `src/settings/thread-capacity.ts` 的檔頭。
 # **這一列關不掉**：兩格都有 schema 預設，關掉只會回到同一組值，讀起來卻像拆了保險絲，所以在 `PROTECTED_ENTRY_NAMES` 上（同 `downlink`）。
 # **`maxThreads` 只管 `single`**。`per-thread` 下名額在監督行程、數的是對話行程，出廠照記憶體上限算（2 GiB 的容器 4 個，含一個預熱的）；
 # `config` 另有三格蓋掉它（#4286），**不寫就照監督行程的**，沒有 schema 預設：`maxProcesses` 同時活著的對話行程數（不沿用 500，小容器會 OOM）、
 # `warmProcesses` 預熱池大小（算進 `maxProcesses`，不寫是 1）、`readOnlyIdleEvictAfterMs` 只讀開啟的閒置多久收（不寫是 5 分鐘，0 不收）。
-# 公式、各記憶體的條數與滿了怎麼騰見 docs/operations.md〈行程模型〉。
+# 公式、各記憶體的條數與滿了怎麼騰見 docs/reference/process-model.md〈名額〉。
 - id: thread-capacity
   name: '#settings/thread-capacity'
   config:
@@ -719,7 +719,7 @@
   config:
     baseUrl: 'https://integrate.api.nvidia.com/v1'
     # 金鑰的名字（#1604）：**名字**在這裡，**值**不在——值每次請求前由憑證服務按這個名字解析
-    # （受管憑證檔 `refs:`、啟動環境、`.env`，見 docs/operations.md〈金鑰放哪裡〉）。把 `baseUrl` 指到公司內部閘道時改成 `GATEWAY_KEY` 之類，
+    # （受管憑證檔 `refs:`、啟動環境、`.env`，見 docs/reference/credentials.md）。把 `baseUrl` 指到公司內部閘道時改成 `GATEWAY_KEY` 之類，
     # 受管檔與環境裡就用那個名字；環境變數形狀。出廠就是 NVIDIA 端點的名字，不改行為。
     apiKeyEnv: 'NVIDIA_API_KEY'
     modelId: 'nvidia/nemotron-3.5-lightning-30b-a3b'
@@ -922,7 +922,7 @@
 # **把「檔案政策」與「核准政策」兩顆旋鈕捆成具名組合，並且是切換它們的唯一入口 `/permission`。** 出廠兩組 `read-only`／`workspace-write`。
 # **出廠不給第三組 `danger-full-access`**（#1621，理由 2：多人共用一台主機，
 # 登入這台 serve 的每個人都切得到；CLI 也跟著少這一組，屬理由 1：出貨層只有一份表）。部署方要全開，用 patch 把整張表
-# 重寫一份、加回這一組，值是沙箱 `danger-full-access`、核准 `never`。範例見 `docs/operations.md`「設定」那條。
+# 重寫一份、加回這一組，值是沙箱 `danger-full-access`、核准 `never`。範例見 `docs/operations/permissions.md`〈開放全開權限〉。
 #
 # 沒加回就給 `--sandbox danger-full-access`，起始值對不上表裡任何一組，起動當場失敗。
 #

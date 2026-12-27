@@ -725,7 +725,7 @@ resume 之後同一個 `callId` 覆寫那一筆、只交付一次（`harness/pac
   整份 patch 當後盾。第三道在 vendor 的 Include（`harness/vendor/README.md` 本地修改第 11 條，#1461）：它讀完出貨檔、疊完 patch、
   交給 Loader 之前，掃那份真正會被 eval 的樹，有就整份拒絕（`PluginTree.sync` 報成 `PluginTreeError`）。rc.11 起 Loader
   連 `disabled` 都會 eval，而出貨檔那一列不經 patch，前兩道看不到它。
-- **沒有樹的呼叫端**（手搭 `PluginEntry` 清單的測試、基準任務、`shippedPlugins()`、產生 `docs/tool-catalog.md` 的 `tool-catalog.ts`）：橋接列在組裝時單獨掛一次（`mountDetached`）、取十二格、
+- **沒有樹的呼叫端**（手搭 `PluginEntry` 清單的測試、基準任務、`shippedPlugins()`、產生 `docs/reference/tool-catalog.md` 的 `tool-catalog.ts`）：橋接列在組裝時單獨掛一次（`mountDetached`）、取十二格、
   立刻卸載，走的是同一個 Loader 與同一份內建列清單（`builtin-rows.ts`）的提供者。產品路徑（`cli.ts`、`serve-run.ts`）不走這條。
   **只有樹有 `include` 與 `session-durability` 兩列**：落盤確認要樹跨過一次次組裝、有個落盤的 store 可以對，這裡的掛載用完即丟、沒有落盤，要它的列（feedback 的評分）存不住（`feedback-on-tree.test.ts` 釘住）。
   **跟樹上的分配有幾處不同**：沒有「只交給一列」的投影（每一列各掛一次，兩列登記同一個 key 時第二列折進 thread 的註冊表就撞上重複拒絕，`plugin-fold-tree.test.ts` 重現）、列沒起來與契約版本不合都是拋錯、`threadSources` 的服務授權一律是出廠那一份。

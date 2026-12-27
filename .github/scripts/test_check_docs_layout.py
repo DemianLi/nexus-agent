@@ -12,8 +12,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from check_docs_layout import PLANNED, ROOT, main, unused_patterns
-from docs_layout import load, translate
+from check_docs_layout import GENERATED, MAX_LINES, PLANNED, ROOT, main, unused_patterns
+from docs_layout import DOC_KINDS, load, translate
 from project_paths import tracked
 from testsupport import write
 
@@ -245,6 +245,97 @@ class Rules(Repo):
         self.put({'docs/操作/安裝 步驟.md': '1. 做\n'})
         self.assert_green()
 
+    def test_every_kind_has_its_own_line_limit(self) -> None:
+        self.assertEqual(set(MAX_LINES), set(DOC_KINDS))
+        for kind, limit in MAX_LINES.items():
+            with self.subTest(kind=kind):
+                path = 'docs/長/檔.md'
+                self.put({'docs/layout.json': layout(places=[*PLACES, ('docs/長/*.md', kind)]),
+                          'README.md': GOOD['README.md'] + f'[長]({path})\n'})
+                first = '1. 做\n' if kind == '操作步驟' else '字\n'
+                self.put({path: first + '\n' * (limit - 1)})
+                self.assert_green()
+                self.put({path: first + '\n' * limit})
+                self.assert_red(path, '單份不過長')
+
+    def test_code_blocks_count_and_files_that_are_not_documents_do_not(self) -> None:
+        long = '```\n' + 'x\n' * MAX_LINES['查閱'] + '```\n'
+        self.put({'docs/查閱/欄位.md': long})
+        self.assert_red('docs/查閱/欄位.md', '單份不過長')
+        self.put({'docs/查閱/欄位.md': GOOD['docs/查閱/欄位.md'], 'src/長.py': 'x\n' * 2000})
+        self.assert_green()
+
+    def test_generated_documents_have_no_line_limit(self) -> None:
+        long = '字\n' * (MAX_LINES['查閱'] + 1)
+        links = ''.join(f'[x]({path})\n' for path in GENERATED)
+        places = [*PLACES, ('docs/reference/*.md', '查閱')]
+        listed = ''.join(f'[x]({path.removeprefix("docs/")})\n' for path in GENERATED)
+        self.put({**dict.fromkeys(GENERATED, long), 'docs/README.md': listed,
+                  'README.md': GOOD['README.md'] + links + '[地圖](docs/README.md)\n', 'docs/layout.json': layout(places=places)})
+        self.assert_green()
+
+
+class Mapped(Repo):
+    PAGE = 'docs/operations/a.md'
+
+    def setUp(self) -> None:
+        super().setUp()
+        places = [*PLACES, ('docs/operations/**/*.md', '操作步驟'), ('docs/reference/**/*.md', '查閱')]
+        self.put({
+            'docs/layout.json': layout(places=places),
+            'README.md': GOOD['README.md'] + '[地圖](docs/README.md)\n',
+            'docs/README.md': '[甲](operations/a.md#步驟)、[乙](<reference/子/b.md>)\n',
+            self.PAGE: '1. 執行。\n',
+            'docs/reference/子/b.md': '值是 1。\n',
+        })
+
+    def test_every_page_listed_in_the_map_is_green(self) -> None:
+        self.assert_green()
+
+    def test_a_missing_row_in_either_folder(self) -> None:
+        for gone, path in (('[甲](operations/a.md#步驟)', self.PAGE), ('[乙](<reference/子/b.md>)', 'docs/reference/子/b.md')):
+            with self.subTest(path):
+                original = (self.root / 'docs/README.md').read_text(encoding='utf-8')
+                self.put({'docs/README.md': original.replace(gone, '')})
+                self.assert_red(path, '地圖直接列出')
+                self.put({'docs/README.md': original})
+
+    def test_a_link_from_another_document_is_not_enough(self) -> None:
+        self.put({'docs/README.md': '[乙](<reference/子/b.md>)\n', 'docs/reference/子/b.md': '[甲](../../operations/a.md)\n',
+                  'README.md': GOOD['README.md'] + '[地圖](docs/README.md)、[甲](docs/operations/a.md)\n'})
+        self.assert_red(self.PAGE, '地圖直接列出')
+
+    def test_a_file_that_is_not_markdown_need_not_be_listed(self) -> None:
+        places = [*PLACES, ('docs/operations/**/*.md', '操作步驟'), ('docs/reference/**/*.md', '查閱'),
+                  ('docs/reference/**/*.json', '設定檔')]
+        self.put({'docs/layout.json': layout(places=places), 'docs/reference/子/c.json': '{}\n'})
+        self.assert_green()
+
+    def test_markdown_that_is_not_a_document_must_be_listed_too(self) -> None:
+        places = [*PLACES, ('docs/reference/夾/*.md', '夾具'), ('docs/operations/**/*.md', '操作步驟'),
+                  ('docs/reference/**/*.md', '查閱')]
+        self.put({'docs/layout.json': layout(places=places), 'docs/reference/夾/d.md': '字\n'})
+        self.assert_red('docs/reference/夾/d.md', '地圖直接列出')
+
+    def test_links_with_an_anchor_or_brackets_list_only_their_own_target(self) -> None:
+        self.put({'docs/README.md': '[乙](<reference/子/b.md>)、[乙](reference/子/b.md#值)、[乙](<reference/子/b.md#值>)\n'})
+        self.assert_red(self.PAGE, '地圖直接列出')
+
+    def test_a_folder_link_is_not_enough(self) -> None:
+        self.put({'docs/README.md': '[操作](operations/)、[乙](<reference/子/b.md>)\n'})
+        self.assert_red(self.PAGE, '地圖直接列出')
+
+    def test_links_in_code_and_comments_do_not_count(self) -> None:
+        link = '[甲](operations/a.md)'
+        for hidden in (f'```\n{link}\n```\n', f'`{link}`\n', f'<!-- {link} -->\n'):
+            with self.subTest(hidden):
+                self.put({'docs/README.md': f'[乙](<reference/子/b.md>)\n\n{hidden}'})
+                self.assert_red(self.PAGE, '地圖直接列出')
+
+    def test_without_a_map_every_page_is_red(self) -> None:
+        self.remove('docs/README.md')
+        self.assert_red(self.PAGE, '地圖直接列出')
+
 
 class Known(Repo):
     BAD = 'docs/查閱/欄位.md'
@@ -256,7 +347,7 @@ class Known(Repo):
         self.assert_red(self.BAD, '種類不混')
 
     def test_a_fixed_entry_must_be_removed(self) -> None:
-        for rule in ('place', 'reachable', 'top_level', 'history', 'mixed'):
+        for rule in ('place', 'reachable', 'top_level', 'history', 'mixed', 'length'):
             with self.subTest(rule=rule):
                 self.put({'docs/layout.json': layout({rule: [self.BAD]})})
                 self.assert_red(self.BAD, f'known.{rule}')
@@ -273,6 +364,15 @@ class Known(Repo):
         self.assert_green()
         self.assert_red(self.BAD, '比分歧點多了', '--base', base)
         self.put({self.BAD: GOOD[self.BAD], 'docs/layout.json': layout()})
+        self.assert_green('--base', base)
+
+    def test_a_base_from_before_a_rule_existed_still_compares(self) -> None:
+        base = self.commit()
+        self.put({self.BAD: '字\n' * (MAX_LINES['查閱'] + 1), 'docs/layout.json': layout({'length': []})})
+        self.assert_red(self.BAD, '單份不過長', '--base', base)
+        self.put({'docs/layout.json': layout({'length': [self.BAD]})})
+        self.assert_red(self.BAD, '比分歧點多了', '--base', base)
+        self.put({self.BAD: GOOD[self.BAD], 'docs/layout.json': layout({'length': []})})
         self.assert_green('--base', base)
 
     def test_swapping_one_entry_for_another_is_red(self) -> None:
@@ -384,6 +484,15 @@ class Shipped(unittest.TestCase):
     def test_planned_is_exactly_the_places_in_the_table(self) -> None:
         listed = {place.pattern for place in load(ROOT).places if place.pattern.startswith(self.TABLE)}
         self.assertEqual(set(PLANNED), listed)
+
+    def test_nothing_is_waived(self) -> None:
+        self.assertEqual({path for paths in load(ROOT).known.values() for path in paths}, set())
+
+    def test_generated_documents_are_the_ones_over_the_limit(self) -> None:
+        for path in GENERATED:
+            with self.subTest(path=path):
+                lines = len((ROOT / path).read_text(encoding='utf-8').splitlines())
+                self.assertGreater(lines, MAX_LINES[load(ROOT).kind_of(path)])
 
     def test_every_folder_in_the_table_may_be_empty(self) -> None:
         layout = load(ROOT)

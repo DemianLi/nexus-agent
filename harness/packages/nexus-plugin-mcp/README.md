@@ -23,7 +23,7 @@
           args: ['-y', '@modelcontextprotocol/server-github']
 ```
 
-完整的 patch 寫法見 [`docs/operations.md`](../../../docs/operations.md)。
+完整的 patch 寫法見[接一台 MCP server](../../../docs/operations/plugins.md#接一台-mcp-server)。
 
 `apply(handles, config, signal)` 只經 `tools` handle 登記一個逐條 thread 的工具來源（`threadSource`，要 `tools` `^2.6.0`）；工具、閘門、隱藏規則與 hub 都在組每一條
 thread 時由 `mountServer` 建，每條 thread 各一份；連線在 CLI 是每條 thread 自己開，serve 向連線池取用、同一份設定整台共用一份。它讀的五個宿主服務（`channel`、`mcp.pool@1`、`mcp.credentials@1`、`mcp.sandbox-wrapper@1`、`mcp.guard-wrapper@1`）
@@ -45,7 +45,7 @@ server-qualified 形狀。（**只有乾淨的名字對得上**，被正規化�
 | `connection.args`      | stdio     | 否   | 參數                                                                                       |
 | `connection.env`       | stdio     | 否   | 額外的環境變數，疊在清洗過的父環境上（見下）；值可以寫 `{ credential: <名字> }`（見憑證）  |
 | `connection.cwd`       | stdio     | 否   | 子行程的工作目錄                                                                           |
-| `connection.sandbox`   | stdio     | 否   | 要套沙箱：鍵存在就套，`{}` 也算；`readable`、`writable` 見 `docs/operations.md`            |
+| `connection.sandbox`   | stdio     | 否   | 要套沙箱：鍵存在就套，`{}` 也算；`readable`、`writable` 見 `docs/reference/permissions.md` |
 | `connection.url`       | http      | 是   | server 網址                                                                                |
 | `connection.headers`   | http      | 否   | 額外標頭（授權用）；值可以寫 `{ credential: <名字>, prefix?: <前綴> }`（見憑證）           |
 | `toolCallTimeoutMs`    | 兩者      | 否   | 一次 `tools/call` 的逾時，預設 60000                                                       |
@@ -154,7 +154,7 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
 - **問人之後的事不歸這一列**，全在核准中介層，跟 `submit_record` 同一條路、同一組碼：
   - 人按不允許：`APPROVAL_REJECTED_BY_USER`。
   - 核准政策是 `never`：不問、一律回絕，`APPROVAL_POLICY_NEVER`。出廠的兩組權限組核准都是 `ask`，要 `never` 得用 `--patch`
-    改 `permission-presets` 那一列（只在有 `--workspace` 時生效，見 [`docs/operations.md`](../../../docs/operations.md)）。
+    改 `permission-presets` 那一列（只在有 `--workspace` 時生效，見[權限查閱表](../../../docs/reference/permissions.md#設定permission-presets)）。
   - **背景子代理**叫到：背後沒有人，一律回絕（`APPROVAL_POLICY_NEVER`）。前景子代理照 #328 問 root 的人。
   - **CLI**（一次性與 REPL 都是）：這個入口沒有核准管道（`HEADLESS_APPROVALS`），沒宣告免問的工具一律回絕，`APPROVAL_POLICY_NEVER`。
     要在 CLI 用 MCP 工具，那幾支得列進 `exempt` 或整台 `default: allow`。
@@ -198,7 +198,7 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
   `permissions` 也不經過 backend——deepagents 明文「custom tools from the agent or other
   middleware are left untouched」。harness 管得住的是「MCP 讀來的資料經由內建 `write_file`
   寫進虛擬 FS」那條路。沒宣告 `connection.sandbox` 的 server 不受管束，宣告了見
-  [`docs/operations.md`](../../../docs/operations.md)。其他圍堵方式（容器）不在 Phase 2 範圍（[#34](https://github.com/DemianLi/nexus-agent/issues/34)）。
+  [MCP server 的沙箱](../../../docs/reference/permissions.md#mcp-server-的沙箱)。其他圍堵方式（容器）不在 Phase 2 範圍（[#34](https://github.com/DemianLi/nexus-agent/issues/34)）。
 - **Prompts 不橋接。** dsh 也不支援 MCP prompt templates；工具、指引與資源見上一節。
 - **`tools/list_changed` 不處理，重連也不改工具集合。** dsh 在 server 通知工具清單變了、或重連之後會重新同步並換掉註冊的工具；
   deepagents 建好之後工具集合不可變，註冊表上的工具換不掉。所以：新工具要到下一次組裝才有；重連回來的新一代若少了某個原本有的

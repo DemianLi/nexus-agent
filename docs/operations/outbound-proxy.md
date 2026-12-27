@@ -2,7 +2,7 @@
 
 這一頁給主機管理者。主機要經公司的代理才能連外時照著做。模型請求和走 HTTP 的 MCP server 都會走這個代理。
 
-這一頁的 `systemctl`、`journalctl` 和 `systemd-tmpfiles` 指令只適用 systemd 裝的主機。用 Docker 跑的見[用 Docker 安裝](docker.md)：要換啟動參數、環境變數或掛載時，移除容器再重新 `docker run`。`docker restart` 沿用原本的參數。移除前先確認 home（`/var/lib/nexus-agent`）和工作區（`/srv/nexus-agent/workspace`）都掛了 volume 或主機目錄。沒掛的話，對話、帳號和金鑰會跟著容器一起不見。
+這一頁的 `systemctl`、`journalctl` 和 `systemd-tmpfiles` 指令只適用 systemd 裝的主機。用 Docker 跑的見[用 Docker 安裝](docker.md)：要換啟動參數、環境變數或掛載時，移除容器再重新 `docker run`，原本有的參數和掛載都要帶。`docker restart` 沿用原本的參數。移除前先確認 home（`/var/lib/nexus-agent`）和工作區（`/srv/nexus-agent/workspace`）都掛了 volume 或主機目錄。沒掛的話，對話、帳號和金鑰會跟著容器一起不見。
 
 ## 設定代理
 
@@ -26,7 +26,7 @@
    export NODE_EXTRA_CA_CERTS=/path/to/corporate-ca.pem
    ```
 
-   那個檔要讓 serve 的帳號讀得到。用 systemd 的，在單元的 `[Service]` 加 `Environment=NODE_EXTRA_CA_CERTS=/path/to/corporate-ca.pem`。用 Docker 的，移除容器，重新 `docker run`，加上 `-e NODE_EXTRA_CA_CERTS=…` 和掛進憑證檔的 `-v`。
+   那個檔要讓 serve 的帳號讀得到。用 systemd 的，在單元的 `[Service]` 加 `Environment=NODE_EXTRA_CA_CERTS=/path/to/corporate-ca.pem`。用 Docker 的，移除容器，帶著原本的參數和掛載重新 `docker run`，另外加上 `-e NODE_EXTRA_CA_CERTS=…` 和掛進憑證檔的 `-v`。
 4. 重啟 serve。代理只在啟動時讀一次。用 systemd 的，改過單元檔要先 `daemon-reload`。
 
    ```bash

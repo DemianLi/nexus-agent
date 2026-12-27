@@ -141,7 +141,7 @@ describe('觀測分頁：內容', () => {
     expect(reply.textContent).not.toContain('接下來改寫');
   });
 
-  // 刻意的限制，不是 bug：說明在 docs/operations.md〈成本與觀測分頁的口徑與限制〉。
+  // 刻意的限制，不是 bug：說明在 docs/reference/usage-pages.md。
   it('決定只存本地：重新整理之後決定那一列不見，被拒的工具卡還在', async () => {
     const { unmount } = mount(conversation(true));
     await act(async () => {});

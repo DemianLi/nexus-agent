@@ -1,6 +1,6 @@
 # MCP 工具查閱表
 
-這一頁說明接上的 MCP server 在 agent 裡怎麼表現。怎麼加一台，見[接一台 MCP server](../operations/plugins.md#接一台-mcp-server)。連線欄位見[插件的說明](../../harness/packages/nexus-plugin-mcp/README.md#設定)，在網頁重連或停用一台，見[帳號密碼登入](../operations.md#帳號密碼登入)那一節的 MCP 連線管理。
+這一頁說明接上的 MCP server 在 agent 裡怎麼表現。怎麼加一台，見[接一台 MCP server](../operations/plugins.md#接一台-mcp-server)。連線欄位見[插件的說明](../../harness/packages/nexus-plugin-mcp/README.md#設定)，在網頁重連或停用一台，見[處理 MCP 連線問題](../operations/mcp-connections.md)。
 
 ## 核准
 

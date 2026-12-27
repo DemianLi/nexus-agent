@@ -24,7 +24,7 @@
  * 「排過隊之後才完成的寫入」＝ `'drain'`，另外**緩衝縮小也算活著**（對方有在收，只是慢）。只有寫入緩衝裡有位元組卡著
  * （`writableLength > 0`）、又沒有任何進展的那一拍算漏拍；閒著、緩衝是空的線不算漏拍，不然健康的閒置線閒過兩個間隔就被殺。
  * **代價**：沒有 frame 在流、緩衝是空的死線，serve 判不出來——TCP 的對端是 sshd 不是使用者的機器，這一段要靠 sshd 的
- * `ClientAliveInterval` 收（`docs/operations.md`）。
+ * `ClientAliveInterval` 收（`docs/operations/shared-host.md`〈用 SSH 轉 port〉）。
  *
  * 另外兩條偏離（偏離 B：事件下行加位元組上限；偏離 C：超限或死線只斷線、不送終止 frame）登記在
  * [`bounded-event-queue.ts`](./bounded-event-queue.ts)；C 在這裡的落點是 `destroy()` 前只記一行 warn、不寫任何 frame。
@@ -55,7 +55,7 @@ import { wireRequestBodyMode } from './wire-handler.js';
 import { MAX_TIMER_DELAY_MS } from '@nexus/timeout';
 
 /**
- * 先收完整份的路由（JSON 路由）的本文上限：300 MiB。**串流路由（上傳）不受這個上限管**——儲存配額歸路由管，目前沒有配額。見 `docs/operations.md`。
+ * 先收完整份的路由（JSON 路由）的本文上限：300 MiB。**串流路由（上傳）不受這個上限管**——儲存配額歸路由管，目前沒有配額。見 `docs/reference/limits.md`〈附件與圖片〉。
  */
 export const DEFAULT_MAX_REQUEST_BODY_BYTES = 300 * 1024 * 1024;
 

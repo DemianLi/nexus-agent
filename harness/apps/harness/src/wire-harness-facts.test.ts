@@ -83,10 +83,10 @@ describe('wire 的 harness 事實：字', () => {
 });
 
 describe('wire 的 harness 事實：工具目錄', () => {
-  const text = read('docs/tool-catalog.md');
+  const text = read('docs/reference/tool-catalog.md');
   const names = [...text.matchAll(/^### `([^`]+)`$/gmu)].map((match) => match[1] ?? '');
 
-  it('名單與 docs/tool-catalog.md 的 `###` 標題一致（含順序）', () => {
+  it('名單與 docs/reference/tool-catalog.md 的 `###` 標題一致（含順序）', () => {
     expect(names.length).toBeGreaterThan(0);
     expect([...MODEL_TOOL_NAMES]).toEqual(names);
   });

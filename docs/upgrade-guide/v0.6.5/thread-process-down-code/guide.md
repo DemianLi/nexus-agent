@@ -19,4 +19,4 @@ description: "`per-thread` 下對話行程沒起來時，wire 的錯誤碼從 `u
 
 1. 客戶端裡靠 `unknown_error` 處理這個情形的地方改認 `thread_process_down`；`unknown_error` 的處理留著，監督行程不在、請求轉送途中行程死掉時仍回它。下行收到 `thread_process_down`（或 `process/down` 框）時，不要自動重連：行程很可能照原樣再死，讓使用者決定要不要再開。
 2. 比對「對話行程沒起來（…），原因記在監督行程的稽核檔」的腳本，改讀 `cause` 欄位。
-3. 確認改好：在 `per-thread` 下讓一條 thread 的行程起不來，檢查客戶端收到 `thread_process_down` 之後停下來、沒有反覆重開。欄位與框的形狀見 [`operations.md`](../../../operations.md)〈行程模型：`single` 與 `per-thread`〉。
+3. 確認改好：在 `per-thread` 下讓一條 thread 的行程起不來，檢查客戶端收到 `thread_process_down` 之後停下來、沒有反覆重開。欄位與框的形狀見 [`operations.md`](https://github.com/DemianLi/nexus-agent/blob/v0.7.0/docs/operations.md)〈行程模型：`single` 與 `per-thread`〉。

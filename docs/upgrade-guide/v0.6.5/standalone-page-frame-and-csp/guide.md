@@ -22,4 +22,4 @@ description: serve 的獨立頁與登入頁不能再放進 iframe；代理插進
 3. 確認：
    - `curl -sI https://<對外網域>/<掛載路徑>/login`，回應有 `x-frame-options: DENY` 與 `content-security-policy`。沒登入時首頁只回 303，不帶這兩個標頭，所以查登入頁。
    - 登入後開獨立頁，瀏覽器 console 沒有 CSP violation。
-   - 各標頭的內容見 [`operations.md`](../../../operations.md)〈放在反向代理後面〉的「安全標頭」一條。
+   - 各標頭的內容見 [`operations.md`](https://github.com/DemianLi/nexus-agent/blob/v0.7.0/docs/operations.md)〈放在反向代理後面〉的「安全標頭」一條。

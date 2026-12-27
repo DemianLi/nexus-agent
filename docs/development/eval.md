@@ -29,7 +29,7 @@
 
 - 請求數跟題數 × 模型數 × 取樣數一起增加。先用 `--cases` 和 `--models` 挑一小部分試跑。一次執行最多 300 秒。
 - `--help` 列出全部旗標、題目和模型的短名。
-- 金鑰只從啟動環境和 `.env` 讀，名字一律是 `NVIDIA_API_KEY`。做法見[金鑰放哪裡](../operations.md#金鑰放哪裡)。
+- 金鑰只從啟動環境和 `.env` 讀，名字一律是 `NVIDIA_API_KEY`。做法見[用命令列或評測跑一次](../operations/credentials.md#用命令列或評測跑一次)。
 - **不要在 CI 或跑評測的 shell 設 `LANGSMITH_TRACING`。** 評測跑的是真的 agent，題目和工具參數會跟著 trace 送出去。它跟 `langsmith/vitest` 自己的上傳是兩個獨立的開關，`LANGSMITH_TEST_TRACKING=false` 只管得住後者。
 - 量過的結論與模型盤點在 [`model-inventory.md（封存）`](https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/model-inventory.md)。
 
@@ -275,7 +275,7 @@ UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT="$PWD/tau2-venv" uv sync --proj
 ## 附：永遠逾時的模型怎麼估時間
 
 這一節不是「現在不建」的決定，是估時的事實。[#1251](https://github.com/DemianLi/nexus-agent/issues/1251) 把 `live-model` 的
-首事件逾時 `timeoutMs` 從 90 秒放寬到 180 秒（細節見 operations.md 的 `live-model` 一節），
+首事件逾時 `timeoutMs` 從 90 秒放寬到 180 秒（細節見[模型連線查閱表](../reference/live-model.md#設定)），
 對 `eval:compare`／`eval:survey` 碰到「端點開了線卻一個位元組都不吐」的模型有影響：
 
 - **產品路徑**：一次呼叫最壞 180 秒 × 7 次加退避，約 22–23 分鐘（以前約 12 分鐘）。

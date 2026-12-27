@@ -6,7 +6,7 @@
 
 ## 建映像
 
-1. 下載 `nexus-agent-0.7.0-linux-x64.tar.gz`，照[核對安裝內容](verify-install.md)第 1 步核對雜湊。
+1. 下載 `nexus-agent-0.7.0-linux-x64.tar.gz`、`nexus-agent-0.7.0-linux-x64.cdx.json` 和這兩個檔的 `.sha256`，照[核對安裝內容](verify-install.md)第 1 步核對雜湊。
 2. 開一個空目錄，放進 `tar.gz` 和 [`Dockerfile`](../../harness/deploy/Dockerfile)。安裝檔裡沒有 `Dockerfile`，要另外下載。
 3. 在那個目錄建映像。
 
@@ -28,7 +28,7 @@
 
    | 原因裡寫 | 怎麼做 |
    | --- | --- |
-   | `這台主機沒有 Landlock` | 在主機上（不是容器裡）看 `/sys/kernel/security/lsm` 有沒有 `landlock`。沒有就要在核心打開它。有的話，確認 Docker 沒有用自訂的 seccomp 設定 |
+   | `這台主機沒有 Landlock` | 在主機上（不是容器裡）看 `/sys/kernel/security/lsm` 有沒有 `landlock`。沒有就要在核心打開它，見[主機條件](../reference/permissions.md#主機條件)。有的話，確認 Docker 沒有用自訂的 seccomp 設定 |
    | `只有部分強制` | 主機的核心太舊，要升級到 6.12 以上 |
    | `spawner 起不來` | 看輸出裡 `不通過` 上方，`沙箱 spawner 起不來：` 後面的原因。原因是 `seccomp: Invalid argument`，而且主機是 Apple 晶片的 Mac，就是不支援 |
 
@@ -122,11 +122,11 @@
    docker rm nexus-agent
    ```
 
-3. 用[啟動](#啟動)第 3 步的指令再啟動一次，最後加上 `--live`。
+3. 用[啟動](#啟動)第 3 步的指令再啟動一次，最後加上 `--live`。原本另外加過的參數和掛載（例如 `--patch`、`--env-file`、`-e`、`-p`）也要帶。
 
 - 找不到 key 時，serve 拒絕啟動。
 - key 不要寫進映像。用 `--env-file` 傳也可以，但能用 Docker 的人用 `docker inspect` 看得到。
-- 要改成公司內部的模型閘道，用 patch 改 `live-model` 那一列的 `baseUrl`，做法見下一節。key 的其他放法見[金鑰放哪裡](../operations.md#金鑰放哪裡)。
+- 要改成公司內部的模型閘道，用 patch 改 `live-model` 那一列的 `baseUrl`，做法見下一節。key 的其他放法見[放金鑰](credentials.md)。
 
 ## 加 patch 或 MCP server
 
@@ -143,7 +143,7 @@
    檔案內容不能是空的，也不能只剩註解，否則 serve 起不來。拿掉最後一列時，內容要寫 `[]`。要刪掉檔案，先從啟動指令拿掉 `--patch`。
 
 2. 在容器裡執行的（stdio）MCP server，它的程式和相依也要放進映像。patch 裡的 `command` 寫絕對路徑，例如 `/usr/local/bin/node`。
-3. 重建映像，照[接真實模型](#接真實模型)第 2 步移除容器，再啟動一次，最後加上 `--patch /etc/nexus-agent/nexus.patch.yml`。
+3. 重建映像，照[接真實模型](#接真實模型)第 2 步移除容器，再用[啟動](#啟動)第 3 步的指令啟動一次，最後加上 `--patch /etc/nexus-agent/nexus.patch.yml`。原本另外加過的參數和掛載（例如 `--live`、`--env-file`、`-e`、`-p`）也要帶。
 
 需要新目錄時，先用 `RUN install -d` 建好再 `COPY`。`COPY --chmod=644` 順便建的目錄也會是 644，serve 進不去。
 

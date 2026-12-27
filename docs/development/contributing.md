@@ -69,7 +69,7 @@ issue 正文的格式由 [`check_issue.py`](../../.github/scripts/check_issue.py
 
 ## 文件放哪裡
 
-新增文件前看 [`layout.json`](../layout.json)：`places` 列每個位置的路徑樣式、種類與放什麼，`known` 是現在還沒符合的檔，只能少不能多。文件要能從根目錄的 `README.md` 沿著相對連結走到。
+新增文件前看 [`layout.json`](../layout.json)：`places` 列每個位置的路徑樣式、種類與放什麼，`known` 是現在還沒符合的檔，只能少不能多。文件要能從根目錄的 `README.md` 沿著相對連結走到，新的操作步驟與查閱要列進[地圖](../README.md)。每種文件有行數上限，在 [`check_docs_layout.py`](../../.github/scripts/check_docs_layout.py) 的 `MAX_LINES`，超過就按主題拆成兩份。
 
 本機檢查（只看已經 `git add` 的檔）：
 

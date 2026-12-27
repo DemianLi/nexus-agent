@@ -1,6 +1,6 @@
 /**
  * 工具 schema 目錄（[#442](https://github.com/DemianLi/nexus-agent/issues/442)）的驗收：**提交進 repo 的
- * `docs/tool-catalog.md` 不能落後於模型實際收到的工具**，而且套件清單要完整。
+ * `docs/reference/tool-catalog.md` 不能落後於模型實際收到的工具**，而且套件清單要完整。
  *
  * 新鮮度是在這個測試裡驗的，不是 CI 另開一個 step：它跑在 `test-harness` 裡。
  */
@@ -33,10 +33,10 @@ import { useTempDirs } from './temp-dirs.testkit.js';
 const temps = useTempDirs();
 
 const root = repositoryRoot();
-const CATALOG_PATH = join(root, 'docs', 'tool-catalog.md');
+const CATALOG_PATH = join(root, 'docs', 'reference', 'tool-catalog.md');
 const TIMEOUT = 60_000;
 
-describe('docs/tool-catalog.md', () => {
+describe('docs/reference/tool-catalog.md', () => {
   it(
     '沒有過期：重新產生的內容與提交進 repo 的那份逐字相同',
     async () => {
@@ -45,7 +45,7 @@ describe('docs/tool-catalog.md', () => {
       // 不用 `toBe`：兩份各幾百行，差異淹在訊息裡。紅的時候要的是「怎麼修」那一句。
       if (fresh !== committed) {
         throw new Error(
-          `docs/tool-catalog.md 與模型實際收到的工具不一致。重新產生並一起提交：\n  ${CATALOG_REGEN_COMMAND}`,
+          `docs/reference/tool-catalog.md 與模型實際收到的工具不一致。重新產生並一起提交：\n  ${CATALOG_REGEN_COMMAND}`,
         );
       }
     },

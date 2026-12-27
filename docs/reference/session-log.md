@@ -52,7 +52,7 @@ harness home 與會話日誌的目錄都不能在 `--workspace` 底下，否則�
 
 有給 `--workspace` 的 `serve`，這時每條對話的可寫根只在記憶體裡，模型寫的檔案重啟就沒了。`--workspace` 掛成唯讀的 `/shared`。`present`、`@` 列檔、改動摘要與 `/permission` 的檔案政策不適用。
 
-一次讀進記憶體的日誌總量由 `thread-capacity` 決定，見[plugin 清單](../operations.md#plugin-清單)。
+一次讀進記憶體的日誌總量由 `thread-capacity` 決定，見[會話日誌額度](capacity.md#會話日誌額度)。
 
 ## header 的欄位
 

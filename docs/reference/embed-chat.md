@@ -157,7 +157,7 @@ nexus-chat {
 
 - nexus 寫進 `localStorage` 的鍵都以 `nexus.` 開頭。
 - nexus 的頁面不寫 cookie，cookie 都由 serve 設，而且標了 `HttpOnly`。
-- serve 發的 cookie 是 `Path=/`。照[反向代理的範本](../operations.md#放在反向代理後面)架設時，代理會改成 `/nexus/`，宿主頁自己的路徑收不到。開發伺服器不會改。
+- serve 發的 cookie 是 `Path=/`。照[反向代理的範本](../operations/reverse-proxy.md#3-設定-nginx)架設時，代理會改成 `/nexus/`，宿主頁自己的路徑收不到。開發伺服器不會改。
 - 元件只在宿主頁的 `<head>` 放一份樣式，內容是 `@font-face` 和 `@property`。
 
 ## 模擬模式

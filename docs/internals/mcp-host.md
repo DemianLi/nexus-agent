@@ -2,7 +2,7 @@
 
 這一頁給改 Rust 宿主 MCP 連線的人。程式在 `harness/native/sandbox-spawner/host/src/`，下面的 Rust 路徑都從那裡算，TypeScript 的路徑從 repo 根目錄算。
 
-管理者怎麼設一列 MCP，見[plugin 清單](../operations.md#plugin-清單)。查狀態、重連、停用的步驟見[帳號密碼登入](../operations.md#帳號密碼登入)那一節的 MCP 連線管理。
+管理者怎麼設一列 MCP，見[接一台 MCP server](../operations/plugins.md#接一台-mcp-server)。查狀態、重連、停用的步驟見[處理 MCP 連線問題](../operations/mcp-connections.md)。
 
 ## 誰連、什麼時候連
 
@@ -91,7 +91,7 @@
 | 情況 | 結果 |
 | --- | --- |
 | `servers` 不是物件，或有名字不合規則 | 整份設定被拒 |
-| 一列的範本、`wrap` 或 `sandbox` 寫錯，或 http 的列帶 `wrap` | 建表時印警告，其他列照常。`open` 這一列回 `service_error` |
+| 一列的範本、`wrap` 或 `sandbox` 寫錯（`sandbox` 只能跟 `wrap: "sandbox"` 一起），或 http 的列帶 `wrap` | 建表時印警告，其他列照常。`open` 這一列回 `service_error` |
 | 包不了沙箱列 | `open` 回 `service_error`，訊息是 `servers.<name>：<原因>` |
 | 名字不在表裡 | `bad_payload` |
 | `namesOnly` 時送整列 `server` | `bad_payload` |
@@ -121,6 +121,7 @@
 - 多的欄位回 `bad_payload`。`callId` 是發起它的工具呼叫，不轉給宿主，只給核准檢查用。
 - `binding` 由組合行程編，只在這條橋上有效，同時最多 32 個。
 - `mcp_open` 在宿主送完 `ready` 就收尾。宿主那一次 `open` 留著，`mcp_release` 或葉子斷線才取消。
+- 葉子取消一次 `mcp_call` 或 `mcp_open`，宿主那邊對應的呼叫也取消。取消 `mcp_watch` 不會放掉綁定。
 - 宿主一塊最多 32 KiB，橋一塊最多 128 KiB。塊不整份緩衝。橋排太多時，組合行程就不再讀宿主，一路擋回 server。葉子 30 秒（`STALL_TIMEOUT`）都不讀時，橋斷線並取消宿主那邊的呼叫。
 - 錯誤碼原樣帶宿主的。組合行程沒連上宿主回 `service_error`，宿主那條連線忙回 `busy`，也就是已經有 64 個呼叫在跑，或排著的寫不出去。
 - 宿主斷線時所有綁定作廢，還在跑的呼叫各回一次 `service_error`。重連之後不會自動重開綁定。
@@ -163,7 +164,7 @@
 
 ### 核准檢查
 
-組合行程同時帶 `--session-log-root` 和 `--mcp-approval` 時，轉 `mcp_call` 之前先查有沒有人核准（`composition/mcp_check.rs`）。啟動器在這三件事都成立時才給 `--mcp-approval`：`per-thread` 加組合模式、解得出會話日誌的位置、啟動時 `session-persistence` 那一列有掛上。
+組合行程同時帶 `--session-log-root` 和 `--mcp-approval` 時，轉 `mcp_call` 之前先查有沒有人核准（`composition/mcp_check.rs`）。啟動器在這三件事都成立時才給 `--mcp-approval`：`per-thread` 加組合模式、解得出會話日誌的位置、啟動時 `session-persistence` 那一列有掛上。跟 `--agent-loop` 選哪一種無關。
 
 不查的情況：沒開會話日誌、macOS 原生 serve、CLI、`single`。
 
@@ -185,9 +186,9 @@
 
 - 一顆核准綁住第一次用它的工具名和 `arguments` 原文。同一次呼叫的反問後續、換綁定重送照放，內容換了就拒。
 - 同一個 `id` 的兩行 `approval/asked` 內容不同時，那顆作廢。
-- 不是整台放行的 server，`params` 有下面任何一種就拒，`exempt` 的工具也一樣：不是物件、沒有字串 `name`、任何一層有重複的鍵、頂層有 `name`、`arguments`、`inputResponses`、`requestState` 以外的鍵（大小寫不同也算）、`arguments` 不是物件。
-- `approval/decided` 不是回條。它的 `outcome` 不是 `allowed-once` 時，同 `id` 還沒配上回條的 `asked` 失效。
-- 同一個 `serverName` 寫了兩列時，組合行程照最嚴的判，對話行程只掛第一列。第一列放行、第二列要問時，那台的呼叫會被拒。拿掉多的那列就好。
+- 不是整台放行的 server，`params` 有下面任何一種就拒，`exempt` 的工具也一樣：不是物件、沒有字串 `name`、任何一層有重複的鍵、頂層有 `name`、`arguments`、`inputResponses`、`requestState` 以外的鍵（大小寫不同也算）、有 `arguments` 卻不是物件。沒給 `arguments` 照收。
+- `approval/decided` 不是回條。它的 `outcome` 不是 `allowed-once` 時，同 `id` 還沒配上回條的 `asked` 失效。之後只來回條仍然拒，回條來之前同樣的內容再問一次才重新算。已經配上回條的不受影響。
+- 同一個 `serverName` 寫了兩列時，組合行程照最嚴的判，對話行程只掛第一列。第一列放行、第二列要問時，那台的呼叫會被拒。兩列都要問時，`exempt` 只留兩邊都有的工具。啟動時會警告「同一個 serverName 不能掛兩次」。拿掉多的那列就好。
 - 核准設定照 serve 啟動時的 `approval`，改了要重啟。寫法認不得時當成全部都要問。
 - 回條和還沒等到回條的 `asked` 各留 256 顆，葉子斷線時全部清掉。
 
@@ -315,10 +316,10 @@ stdio 的 `connection`：
 | 欄位 | 內容 |
 | --- | --- |
 | `transport` | `stdio` |
-| `command` | 必填，絕對路徑。包過沙箱的是包裝程式 |
-| `args` | 字串陣列，預設空 |
-| `cwd` | 絕對路徑，省略就用宿主的工作目錄 |
-| `env` | 必填，子行程的整份環境。宿主不加自己的 |
+| `command` | 必填，絕對路徑，不能含 NUL。包過沙箱的是包裝程式 |
+| `args` | 字串陣列，預設空。每個都不能含 NUL |
+| `cwd` | 絕對路徑，不能含 NUL，省略就用宿主的工作目錄 |
+| `env` | 必填，子行程的整份環境。宿主不加自己的。名字和值都不能含 NUL，名字也不能是空的或含 `=` |
 | `credentialEnv` | 必填，`env` 裡值來自憑證的名字，沒有就給 `[]`。值要過 `check_value` |
 
 宿主抓不到「送了 `[]` 但其實有憑證」。
@@ -332,7 +333,7 @@ stdio 的 `connection`：
 - stdio：只有 `credentialEnv` 標的值。`PATH`、`HOME` 這類不收，成功的結果才不會被遮壞。
 - 代理的帳密。
 
-出現在送回對話行程的文字裡時，換成 `[redacted]`。收集的入口只有 `Redactor::new`。每個值連同百分號、form 和 JSON 跳脫的形式一起比對。8 個字以上的在所有輸出都遮，更短的只遮錯誤和診斷。
+出現在送回對話行程的文字裡時，換成 `[redacted]`。收集的入口只有 `Redactor::new`。每個值連同百分號、form 和 JSON 跳脫的形式一起比對。8 個字以上的在所有輸出都遮，更短的只遮錯誤和診斷。`Server` 和 `Redactor` 的 `Debug` 也不印這些值。
 
 ## 一代連線
 
@@ -387,6 +388,9 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 - 池收得慢時，宿主會先放行結束，剩下的由 `PR_SET_PDEATHSIG` 和監督行程的掃描收。
 - 已經開始的主機名解析會讓橋晚結束，所以連線都收完了也可能等滿 5.5 秒、記一行錯誤。
 - 沒收完的由 `Pool::close` 記一行，帶出是哪幾份。`Bridge` 丟掉時會把收件匣裡剩下的日誌寫到 stderr。
+- 橋沒在 `CLOSE_WAIT` 內收完，只在 stderr 記一行，宿主的結束碼不變。
+- 關池時同時收每一份，包含被取代的和還在連第一次的，不等卡住的握手。
+- 4.5 秒的預算不含「等 rmcp 服務迴圈結束」。那一段卡住時，5 秒到了的錯誤訊息分不出卡在哪一段。
 
 `Bridge` 的 `Drop` 會阻塞。宿主迴圈還在跑時不要丟它，也不能在橋自己的執行緒裡丟，會自己等自己。
 
@@ -395,7 +399,7 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 **一份設定一份連線**，整個池共用。鍵是整份設定，加上實際的 elicitation 旗標（`open` 帶的，而且那一列沒關）。
 
 - 鍵先填好預設值，數字當浮點數，物件的鍵排序。所以省略欄位跟寫出預設值、`500` 跟 `500.0` 都是同一份。`headers` 寫空物件跟沒寫是兩份。
-- 鍵包含憑證的值。換了憑證就是另一份。
+- 鍵包含憑證的值。換了憑證就是另一份。`credentialEnv` 也算在鍵裡，順序和重複不影響。`credentialHeaders` 是空的跟沒給一樣。
 - **池不回收**。不數使用者，舊的留到池關。stdio 每組「憑證和 server」各有一個常駐子行程，換了憑證之後，舊的帶著舊值繼續跑。
 
 ### 取用等多久
@@ -436,6 +440,7 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 ## TLS 與代理
 
 - 只信 `roots` 指的 PEM 檔，不讀系統的信任庫。密碼學實作固定用 ring。
+- HTTP 客戶端一律用 `tls::http_client` 建，TLS 和代理的設定才會生效。
 - 沒設 `roots` 或它不能用時，https 的 server、走 https 代理的 http server 都在 `open` 時被拒，錯誤會說是沒設還是壞了。其他 http 和 stdio 不受影響。
 - 測試擋不到「除了設定的根，又信了系統的信任庫」，因為測試的 CA 在哪裡都不受信任。這種退化只靠掃原始碼擋。
 - 代理政策 `{ httpProxy?, httpsProxy?, noProxy? }` 由呼叫端解析好交進來。宿主不讀環境變數，環境的 `NO_PROXY` 也不會讓請求繞過它。只收 `http:` 和 `https:` 的代理，不收 SOCKS。
@@ -469,7 +474,9 @@ TypeScript 自己連的那條路用同一套規則，兩邊跑 `credentials-vect
 
 兩段等待都只看領頭。領頭一結束，組裡剩下的子孫立刻收到 SIGKILL，沒有收尾的機會。
 
-三種情況不走梯度，直接 SIGKILL，server 沒有機會清理暫存：監督者 5 秒到了放手的、沒走 `close` 就被丟下的、關池逾時放手的，而且橋的執行環境正在拆掉。這是取捨，讓關橋的時間有上限。
+查不到領頭的狀態時，只殺領頭，不對整組送訊號，因為那個組的編號可能已經被別的行程用了。
+
+四種情況不走梯度，直接 SIGKILL，server 沒有機會清理暫存：stdio 握手完成前就被丟下的（例如 30 秒啟動逾時）、監督者 5 秒到了放手的、沒走 `close` 就被丟下的、關池逾時放手的，而且橋的執行環境正在拆掉。這是取捨，讓關橋的時間有上限。
 
 宿主的兩個選用參數給不經監督行程起宿主的情況用：
 
@@ -487,7 +494,7 @@ TypeScript 自己連的那條路用同一套規則，兩邊跑 `credentials-vect
 | 同一組的子孫 | 收得到 |
 | 子孫換了組，沒換 session | 正常收線收不到。宿主死掉時，監督行程掃得到 |
 | 子孫自己 `setsid` | 收不到，有測試釘住這個限制 |
-| 宿主死掉，有監督行程 | 監督行程掃同一個 session，最多 8 輪，各送 SIGKILL。有送過、送不成或列不出行程時，監督行程的稽核記一筆 `event:"sweep"`。領頭另有 `PR_SET_PDEATHSIG` |
+| 宿主死掉，有監督行程 | 監督行程掃同一個 session，最多 8 輪，各送 SIGKILL。有送過、送不成或列不出行程時，監督行程的稽核記一筆 `event:"sweep"`。領頭可能在掃之前就死了，所以稽核的 `signalled` 不一定有它。領頭另有 `PR_SET_PDEATHSIG` |
 | 宿主死掉，沒有監督行程，或監督行程也被殺 | 只有領頭會死，子孫可能留著 |
 
 - `PR_SET_PDEATHSIG` 只在 Linux 有，綁的是起行程的執行緒。只有橋的執行緒起 stdio server，它在關完池之後才結束，所以正常收線不會被搶先殺掉。
@@ -495,7 +502,7 @@ TypeScript 自己連的那條路用同一套規則，兩邊跑 `credentials-vect
 - 終端機的 Ctrl-C 和監督行程對宿主那一組送的訊號，都打不到子行程。
 - `panic = "abort"` 只在 release。開發建置裡橋 panic 時，只有那條執行緒結束，領頭同樣被殺。
 
-被 spawner 的 `--exec` 包起來的 server，要在沒有控制終端的 session 裡才起得來，否則結束碼是 125，因為 server 讀寫得到那個終端。經監督行程起的宿主沒有控制終端。從終端機手動起宿主時用 `setsid`。`cargo test` 裡對應的那一條，在終端機會自己跳過，要跑用 `setsid cargo test`。
+被 spawner 的 `--exec` 包起來的 server，要在沒有控制終端的 session 裡才起得來，否則結束碼是 125，因為 server 讀寫得到那個終端。判斷讀 `/proc/self/stat` 的 `tty_nr`，不開 `/dev/tty`。讀不到或解不開也拒絕，訊息不同。經監督行程起的宿主沒有控制終端。從終端機手動起宿主時用 `setsid`。`cargo test` 裡對應的那一條，在終端機會自己跳過，要跑用 `setsid cargo test`。
 
 ### 不能收別人的子行程
 
@@ -507,7 +514,7 @@ TypeScript 自己連的那條路用同一套規則，兩邊跑 `credentials-vect
 
 監督行程起的宿主在 Linux 上，把子行程的 `oom_score_adj` 調到 800，跟對話行程一樣，子孫會繼承。原本更高的不往下調。寫不進去照起，記一行。帶 `--mcp-groups-file` 的宿主不調。
 
-沒有硬上限。server 吃記憶體時，在 OOM 之前沒有東西擋它，先死的也可能是對話行程。量測和限制見[行程模型](../operations.md#行程模型single-與-per-thread)。
+沒有硬上限。server 吃記憶體時，在 OOM 之前沒有東西擋它，先死的也可能是對話行程。量測和限制見[記憶體不夠時先殺誰](../reference/process-model.md#記憶體不夠時先殺誰)。
 
 ### 被殺之後
 
@@ -522,9 +529,9 @@ transport 關了才算掉線。在跑的呼叫回錯，不重送，之後照監�
 
 ### 共用一個子行程的前提
 
-不同對話交出的設定要一模一樣，才會共用同一份。現在成立，因為所有對話行程繼承同一份環境，執行期只有代理安裝會改 `process.env`，也是整個行程一樣。
+不同對話交出的設定要一模一樣，才會共用同一份。現在成立：對話行程繼承的環境只有 `TMPDIR` 每個不同，交給宿主前會換回監督行程的那一個（`mcp-host-stdio-row.ts`）。執行期只有代理安裝會改 `process.env`，每個對話行程改的都一樣。
 
-以後如果有每條對話不同的環境變數要進 `scrubbedParentEnv()`，要在交出之前排除，否則每條對話都會各起一個子行程。
+以後如果有別的每條對話不同的環境變數要進 `scrubbedParentEnv()`，要在交出之前排除，否則每條對話都會各起一個子行程。
 
 ### stdio 的包裝
 
@@ -571,6 +578,8 @@ CLI 的組合模式帶 `--live` 時，`parentEnv` 包含兩層 `.env` 的值，�
 | `taskSupport: 'required'` 的工具 | 擋不到，rmcp 沒有這一欄。只影響舊協定 | 呼叫前先擋 |
 | 短的 query 值 | 在錯誤裡會遮 | 不到 8 個字的不收 |
 | resources 的錯誤 | 會遮 | 還沒遮 |
+
+宿主每一條錯誤出口是不是都遮過，沒有逐條量過。
 
 選「在同一份上重起」的理由見 [ADR 0009](../adr/0009-mcp-open-conversations-recover.md)。`until the plugin is assembled again` 這類訊息跟 TypeScript 一樣，但在宿主上，開新對話或手動重連就會恢復。
 
