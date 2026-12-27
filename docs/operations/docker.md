@@ -103,7 +103,7 @@
 
 ## 接真實模型
 
-1. 把 API key 寫進資料目錄的 `.credentials.yaml`。輸入指令後貼上三行內容，按 Ctrl-D 結束。
+1. 把 API key 寫進資料目錄的 `.credentials.yaml`。輸入指令後貼上三行內容，按 Ctrl-D 結束。它會蓋掉整個檔，裡面已經有別的憑證時，要一起貼進去。
 
    ```bash
    docker exec -i nexus-agent sh -c 'umask 077; cat > /var/lib/nexus-agent/.credentials.yaml'

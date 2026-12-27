@@ -14,7 +14,9 @@
 
    跳過好幾版時，中間每一版的指南都要做。[目前的指南](../upgrade-guide/)只留最新一版。`v0.6.5` 以前的在 [`v0.7.0` 標籤](https://github.com/DemianLi/nexus-agent/tree/v0.7.0/docs/upgrade-guide)，之後每一版的在它下一版的標籤。
 
-2. 下載新版的 `tar.gz`、`.cdx.json` 和這兩個檔的 `.sha256`，照[核對安裝內容](verify-install.md)核對。
+   資料夾名是升級前的版本，例如從 `v0.7.0` 升上來的看 `v0.7.0/`。目前的指南和標籤裡都沒有那個資料夾，就是那一版沒有要做的遷移。
+
+2. 下載新版的 `tar.gz`、`.cdx.json` 和這兩個檔的 `.sha256`，照[核對安裝內容](verify-install.md)第 1 步核對雜湊。先不要換 `current`，備份之前 serve 要是自己重啟，會用新版改到資料目錄。
 3. 挑沒有人在用的時間。先把停在等核准的對話都答完。停掉 serve 之後，那次呼叫不會送出，畫面會寫沒有結果。
 
 ## 升級 systemd 部署
@@ -37,26 +39,24 @@
 
    不要用「再啟動一台試試看」來確認。新版一啟動就會改資料目錄，等於在備份之前就改掉了。
 
-3. 備份整個資料目錄。第二行開頭要是 `600`。
+3. 照[先準備指令](backup.md#先準備指令)貼好指令，再照[備份](backup.md#備份)第 2 步備份資料目錄，和放在別處的每一個目錄。每一個都要印 `備份好了 root 600`。沒印就不要往下做，照那一步處理。現在處理不了，就用 `sudo systemctl start nexus-agent` 啟動原本的版本，改天再升。
 
-   ```bash
-   sudo sh -c 'umask 077; tar -cpf /var/backups/nexus-agent-home-<日期>.tar -C /var/lib nexus-agent'
-   sudo stat -c '%a %n' /var/backups/nexus-agent-home-<日期>.tar
-   ```
-
-   備份裡有密碼雜湊和 API key，不要放到別人讀得到的地方。把資料放在別處的，也要一起備份，見[不在資料目錄裡的檔](../reference/home-files.md#不在資料目錄裡的檔)。
-
-4. 解開新版，換掉 `current`。舊版的目錄留著，退回時要用。
+4. 解開新版，從[核對安裝內容](verify-install.md)第 2 步做完。
 
    ```bash
    sudo tar --no-same-owner -xzf nexus-agent-<版本>-linux-x64.tar.gz -C /opt/nexus-agent
+   ```
+
+   核對沒問題，再換掉 `current`。舊版的目錄留著，退回時要用。
+
+   ```bash
    sudo ln -sfn /opt/nexus-agent/nexus-agent-<版本>-linux-x64 /opt/nexus-agent/current
    ```
 
-5. 先留一份現在的單元檔，退回時要用。
+5. 先留一份現在的單元檔，退回時要用。要印 `備份好了` 才往下做。
 
    ```bash
-   sudo cp -p /etc/systemd/system/nexus-agent.service /var/backups/nexus-agent.service-<日期>
+   sudo cp -p /etc/systemd/system/nexus-agent.service /var/backups/nexus-agent.service-<日期> && echo 備份好了
    ```
 
    再拿新版的[單元檔](../../harness/deploy/nexus-agent.service)比對 `/etc/systemd/system/nexus-agent.service`，補上缺的設定。`WorkingDirectory`、`NEXUS_AGENT_HOME`、`--workspace` 三個值不要改，改了會接不回舊對話，見[接不回舊對話](#接不回舊對話)。
@@ -72,27 +72,25 @@
 ## 升級 Docker 部署
 
 1. 照[用 Docker 安裝](docker.md)建新版的映像，跑一次驗證沙箱。舊的映像留著，退回時要用。
-2. 停掉並移除容器。資料在 volume 裡，不會不見。
+2. 照[第一次加覆寫檔](accounts.md#第一次加覆寫檔)第 3 步看掛載、存下容器的設定，做到存檔為止。資料目錄或工作區沒掛在 volume 或主機目錄上時，移除容器會讓資料一起不見。原本的 `docker run` 參數忘了，移除之後也查不到。
+3. 停掉容器。
 
    ```bash
    docker stop -t 45 nexus-agent
+   ```
+
+4. 照[先準備指令](backup.md#先準備指令)貼好指令，再照[備份](backup.md#備份)第 2 步備份資料目錄，和放在別處的每一個目錄。每一個都要印 `備份好了 root 600`。沒印就不要往下做，照那一步處理。現在處理不了，就用 `docker start nexus-agent` 啟動原本的版本，改天再升。
+5. 移除容器，用原本的 `docker run` 指令啟動，只把映像換成新版。`--workspace` 和掛載的位置不要改。
+
+   ```bash
    docker rm nexus-agent
    ```
 
-3. 備份資料目錄。第二行開頭要是 `600`。
+6. 照[升級之後確認](#升級之後確認)檢查。都沒問題，就刪掉第 2 步存的檔，裡面可能有金鑰。
 
    ```bash
-   docker run --rm --user 0 --entrypoint sh \
-     -v nexus-home:/var/lib/nexus-agent:ro -v /var/backups:/backup \
-     nexus-agent:<舊版本> \
-     -c 'umask 077; tar -cpf /backup/nexus-agent-home-<日期>.tar -C /var/lib nexus-agent'
-   sudo stat -c '%a %n' /var/backups/nexus-agent-home-<日期>.tar
+   rm ~/nexus-agent-inspect.json
    ```
-
-   備份裡有密碼雜湊和 API key，不要放到別人讀得到的地方。把資料放在別處的，也要一起備份，見[不在資料目錄裡的檔](../reference/home-files.md#不在資料目錄裡的檔)。
-
-4. 用原本的 `docker run` 指令啟動，只把映像換成新版。`--workspace` 和掛載的位置不要改。
-5. 照[升級之後確認](#升級之後確認)檢查。
 
 ## 升級之後確認
 
@@ -197,14 +195,7 @@
    sudo systemctl stop nexus-agent
    ```
 
-2. 把現在的資料目錄移開，還原備份。移開的那一份留著，裡面是升級之後的新資料，只有新版讀得了。
-
-   ```bash
-   sudo mv /var/lib/nexus-agent /var/lib/nexus-agent.after-upgrade-<日期>
-   sudo tar -xpf /var/backups/nexus-agent-home-<日期>.tar -C /var/lib
-   ```
-
-   升級時另外備份過別處的資料，也一起還原。
+2. 照[先準備指令](backup.md#先準備指令)貼好指令，再照[還原](backup.md#還原)第 2、3 步還原升級時備份過的每一個目錄。`<日期>` 填升級時用的那個。每一個都要印 `還原好了`，沒印就不要往下做。升級之後的新資料會另外留在 `before-restore` 檔裡，只有新版讀得了。
 
 3. 把 `current` 指回舊版，單元檔換回升級時留的那一份。
 
@@ -219,45 +210,24 @@
 
 ### Docker 部署
 
-在用的 volume 一直是 `nexus-home`，備份和啟動的指令都不用換名字。
-
-1. 停掉並移除新版的容器。
+1. 照[升級 Docker 部署](#升級-docker-部署)第 2 步看掛載、存下容器的設定，再停掉容器。
 
    ```bash
    docker stop -t 45 nexus-agent
+   ```
+
+2. 照[先準備指令](backup.md#先準備指令)貼好指令，再照[還原](backup.md#還原)第 2、3 步還原升級時備份過的每一個目錄。`<日期>` 填升級時用的那個。每一個都要印 `還原好了`，沒印就不要往下做。升級之後的新資料會另外留在 `before-restore` 檔裡，只有新版讀得了。
+3. 移除容器，用原本的 `docker run` 指令啟動，只把映像換回舊版。
+
+   ```bash
    docker rm nexus-agent
    ```
 
-2. 把現在的資料另外留一份，裡面是升級之後的新資料，只有新版讀得了。
+4. 照[升級之後確認](#升級之後確認)檢查，版號要是舊版。都沒問題，就刪掉第 1 步存的檔。
 
    ```bash
-   docker run --rm --user 0 --entrypoint sh \
-     -v nexus-home:/var/lib/nexus-agent:ro -v /var/backups:/backup \
-     nexus-agent:<舊版本> \
-     -c 'umask 077; f=/backup/nexus-agent-home-<日期>.after-upgrade.tar
-       test ! -e $f && tar -cpf $f -C /var/lib nexus-agent && tar -df $f -C /var/lib && echo 留好了'
-   sudo stat -c '%U %a %n' /var/backups/nexus-agent-home-<日期>.after-upgrade.tar
+   rm ~/nexus-agent-inspect.json
    ```
-
-   要印 `留好了`，下一行開頭要是 `root 600`。沒有就停在這裡，`nexus-home` 還沒動過。檔案已經在的話不會覆蓋，也不會印。先處理原因，刪掉只留到一半的檔，再重做這一步。
-
-3. 清空 `nexus-home`，把升級前的備份還原進去。備份讀不完整時，不會清空。
-
-   ```bash
-   docker run --rm --user 0 --entrypoint sh \
-     -v nexus-home:/var/lib/nexus-agent -v /var/backups:/backup:ro \
-     nexus-agent:<舊版本> \
-     -c 'f=/backup/nexus-agent-home-<日期>.tar
-       tar -tf $f >/dev/null && find /var/lib/nexus-agent -mindepth 1 -delete \
-         && tar -xpf $f -C /var/lib && stat -c "還原好了 %u %a" /var/lib/nexus-agent'
-   ```
-
-   要印 `還原好了 10001 700`，是資料目錄的擁有者和權限。沒有就先不要啟動。兩份備份檔都還在，處理好原因，只重做這一步。
-
-   升級時另外備份過別處的資料，也一起還原。
-
-4. 用原本的 `docker run` 指令啟動，只把映像換回舊版。
-5. 照[升級之後確認](#升級之後確認)檢查，版號要是舊版。
 
 ## 接不回舊對話
 
@@ -296,12 +266,12 @@
 
 serve 起不來，而且訊息指名資料目錄裡的某個檔時，照下面做。Docker 部署的資料在 volume 裡，主機上沒有 `/var/lib/nexus-agent`，要另外開一個容器進去改。
 
-1. 備份那個檔。
+1. 備份那個檔。要印 `備份好了` 才往下做。
 
    systemd 部署：
 
    ```bash
-   sudo cp -p /var/lib/nexus-agent/<檔> /var/lib/nexus-agent/<檔>.bak-$(date +%s)
+   sudo cp -p /var/lib/nexus-agent/<檔> /var/lib/nexus-agent/<檔>.bak-$(date +%s) && echo 備份好了
    ```
 
    Docker 部署，先停掉一直重啟的容器：
@@ -309,7 +279,7 @@ serve 起不來，而且訊息指名資料目錄裡的某個檔時，照下面�
    ```bash
    docker stop nexus-agent
    docker run --rm --user 0 --entrypoint cp -v nexus-home:/var/lib/nexus-agent nexus-agent:<版本> \
-     -p /var/lib/nexus-agent/<檔> /var/lib/nexus-agent/<檔>.bak-$(date +%s)
+     -p /var/lib/nexus-agent/<檔> /var/lib/nexus-agent/<檔>.bak-$(date +%s) && echo 備份好了
    ```
 
 2. 訊息寫「其他使用者讀得到」的，改權限就好。
@@ -329,11 +299,11 @@ serve 起不來，而且訊息指名資料目錄裡的某個檔時，照下面�
 
 3. 其他的照訊息修那一處。修不好就查[檔案壞了會怎樣](../reference/home-files.md#檔案壞了會怎樣)的「刪掉的後果」，能接受才刪。改完之後，檔案的擁有者要還是 `nexus-agent`，權限要是 `600`。
 
-   Docker 部署先把檔案拿到主機上改，再寫回去。寫回去不會動到擁有者和權限。主機上的那一份可能有秘密，改完刪掉。
+   Docker 部署先把檔案拿到主機上改，再寫回去。寫回去不會動到擁有者和權限。主機上的那一份可能有秘密，改完刪掉。沒印 `拿出來了` 就不要往下做，寫回去會蓋掉原本的內容。
 
    ```bash
    (umask 077; docker run --rm --user 0 --entrypoint cat -v nexus-home:/var/lib/nexus-agent nexus-agent:<版本> \
-     /var/lib/nexus-agent/<檔> > <檔>)
+     /var/lib/nexus-agent/<檔> > <檔>) && echo 拿出來了
    "${EDITOR:-vi}" <檔>
    docker run --rm -i --user 0 --entrypoint sh -v nexus-home:/var/lib/nexus-agent nexus-agent:<版本> \
      -c 'cat > /var/lib/nexus-agent/<檔>' < <檔>

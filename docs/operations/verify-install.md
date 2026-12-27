@@ -16,13 +16,20 @@
    sha256sum -c nexus-agent-<版本>-linux-x64.tar.gz.sha256 nexus-agent-<版本>-linux-x64.cdx.json.sha256
    ```
 
-2. 解開 `tar.gz` 之後，回到放下載檔的目錄，確認裡面的套件清單就是 Release 附的那一份。沒有輸出就是相同。
+2. 還沒解開的先解開。這只多一個資料夾，不會換掉正在用的版本。
+
+   ```bash
+   sudo mkdir -p /opt/nexus-agent
+   sudo tar --no-same-owner -xzf nexus-agent-<版本>-linux-x64.tar.gz -C /opt/nexus-agent
+   ```
+
+   在放下載檔的目錄，確認裡面的套件清單就是 Release 附的那一份。沒有輸出就是相同。
 
    ```bash
    cmp /opt/nexus-agent/nexus-agent-<版本>-linux-x64/sbom.cdx.json nexus-agent-<版本>-linux-x64.cdx.json
    ```
 
-   解開的步驟見[用 systemd 安裝](systemd.md)。用 Docker 部署的在主機上另外解開一份來核對，路徑換成你解開的位置。
+   用 Docker 部署的在主機上另外解開一份來核對，路徑換成你解開的位置。
 
 3. 列出每一顆套件的名字、版本和授權，拿去對機關的弱點資料庫。
 

@@ -329,7 +329,7 @@ serve 自己走 HTTPS，使用者開 `https://<主機 IP>:<port>`。
    sudo install -m 0640 -o root -g nexus-agent server-chain.pem server-key.pem /etc/nexus-agent/tls/
    ```
 
-3. 改 serve 的啟動指令。用 systemd 的，把 `ExecStart` 結尾的 `--port 8787` 換成 `--host`、`--port` 和兩個 `--tls-*` 旗標，前面的 `node` 與 `serve.js` 路徑不動，原本有的其他旗標（例如 `--patch`）留著。整組旗標長這樣：
+3. 改 serve 的啟動指令。用 systemd 的，把 `ExecStart` 結尾的 `--port 8787` 換成 `--host`、`--port` 和兩個 `--tls-*` 旗標，前面的 `node` 與 `serve.js` 路徑不動，原本有的其他旗標（例如 `--patch`）留著。原本走反向代理的，拿掉 `--unix-socket` 和 `--socket-group`，不然 serve 起不來，`--public-url` 也拿掉。整組旗標長這樣：
 
    ```bash
    serve --host 10.0.0.7 --port 8787 \

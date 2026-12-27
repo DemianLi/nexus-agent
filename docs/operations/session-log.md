@@ -12,6 +12,10 @@
 
 打開遙測時，這些內容也會原樣送出去。部署的脫敏規則只改送出去的那一份，主機上的日誌仍是原文。
 
+## 備份與還原
+
+照[備份與還原](backup.md)做。日誌換過位置的，那個目錄也要一起備份、一起還原。
+
 ## 換日誌的位置
 
 1. 停掉 serve。
@@ -152,7 +156,12 @@ CLI 要自己指定：
    sudo systemctl stop nexus-agent
    ```
 
-2. 備份 `/var/lib/nexus-agent/thread-deletions.json`。
+2. 備份那份索引。要印 `備份好了` 才往下做。
+
+   ```bash
+   sudo cp -p /var/lib/nexus-agent/thread-deletions.json /var/lib/nexus-agent/thread-deletions.json.bak-$(date +%s) && echo 備份好了
+   ```
+
 3. 打開這個檔，在 `deleted` 找到那條對話。它的 `items` 是要搬的檔名和資料夾名。
 4. 把這些項目從 `sessions-deleted/<專案格>/` 搬回 `sessions/<專案格>/`。有給 `--session-log` 的話，搬回那個目錄底下的 `<專案格>/`。
 5. 從 `deleted` 刪掉那一筆，存檔。只搬檔案不改這一筆，對話不會回來。

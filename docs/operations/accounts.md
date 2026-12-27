@@ -41,7 +41,7 @@ serve 啟動時帶了 `--patch`，這個指令也要帶同一組 `--patch`，才
 2. 按**建立帳號**，填帳號、角色和初始密碼，再按**建立**。
 3. 把帳號和初始密碼交給使用的人。那個人第一次登入時，要先換密碼。
 
-買方管理員只能建一般使用者。開發者管理員只能建兩種管理員。
+買方管理員只能建一般使用者。開發者管理員只能建兩種管理員。所以剛建好第一個帳號時，先用它建一個買方管理員，再用買方管理員登入，建一般使用者。
 
 ## 有人忘記密碼
 
@@ -90,7 +90,7 @@ serve 啟動時帶了 `--patch`，這個指令也要帶同一組 `--patch`，才
        idleDisableDays: 180
    ```
 
-   看有沒有帶 `--patch`：systemd 用 `systemctl cat nexus-agent` 看 `ExecStart`，Docker 用 `docker inspect --format '{{json .Config.Cmd}}' nexus-agent`。沒帶的話，改照[第一次加覆寫檔](#第一次加覆寫檔)做。那一節做完就生效了，不用做第 2 步。
+   看有沒有帶 `--patch`：systemd 用 `systemctl cat nexus-agent` 看 `ExecStart`，Docker 用 `docker container inspect --format '{{json .Config.Cmd}}' nexus-agent`。沒帶的話，改照[第一次加覆寫檔](#第一次加覆寫檔)做。那一節做完就生效了，不用做第 2 步。
 
 2. 重啟 serve。
 
@@ -146,13 +146,13 @@ serve 啟動時還沒帶 `--patch` 才做這一節。下面的檔案放在 `/etc
    先看現在的掛載。清單裡要有 `/var/lib/nexus-agent` 和 `/srv/nexus-agent/workspace`，而且來源是你認得的 volume 或主機目錄。缺任何一個就停在這裡，因為移除容器會讓那裡的資料跟著不見。
 
    ```bash
-   docker inspect --format '{{json .Mounts}}' nexus-agent
+   docker container inspect --format '{{json .Mounts}}' nexus-agent
    ```
 
-   再把容器現在的設定存成檔。移除容器之後，就不能用 `docker inspect` 查原本的環境變數、網路、port 和映像版本了。檔案裡可能有金鑰，照下面的寫法，它一建立就是 `0600`。檔案已經存在時指令會失敗，不會蓋掉舊的。指令報錯就停在這裡，不要移除容器。
+   再把容器現在的設定存成檔。移除容器之後，就不能用 `docker inspect` 查原本的環境變數、網路、port 和映像版本了。檔案裡可能有金鑰，照下面的寫法，它一建立就是 `0600`。檔案已經存在時指令會失敗，不會蓋掉舊的。指令報錯就停在這裡，不要移除容器。印 `cannot overwrite existing file` 或 `File exists` 的，是上次留下來的。先執行 `docker container inspect nexus-agent`：印得出設定，才用 `rm ~/nexus-agent-inspect.json` 刪掉舊的，再存一次。印 `[]` 的是容器已經移除，舊的那一份是唯一的紀錄，不要刪，直接照它重新 `docker run`。
 
    ```bash
-   (umask 077; set -C; docker inspect nexus-agent > ~/nexus-agent-inspect.json)
+   (umask 077; set -C; docker container inspect nexus-agent > ~/nexus-agent-inspect.json)
    ```
 
    再停掉並移除容器：
