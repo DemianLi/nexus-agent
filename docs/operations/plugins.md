@@ -100,8 +100,8 @@ docker exec -i nexus-agent node /opt/nexus-agent/current/lib/plugin-cli.js enabl
 
 ```bash
 docker stop -t 45 nexus-agent
-docker run --rm -v nexus-home:/var/lib/nexus-agent --entrypoint node nexus-agent:0.7.0 /opt/nexus-agent/current/lib/plugin-cli.js enable sandbox-policy
-docker run --rm -v nexus-home:/var/lib/nexus-agent --entrypoint node nexus-agent:0.7.0 /opt/nexus-agent/current/lib/plugin-cli.js enable permission-presets
+docker run --rm -v nexus-home:/var/lib/nexus-agent --entrypoint node nexus-agent:0.8.0 /opt/nexus-agent/current/lib/plugin-cli.js enable sandbox-policy
+docker run --rm -v nexus-home:/var/lib/nexus-agent --entrypoint node nexus-agent:0.8.0 /opt/nexus-agent/current/lib/plugin-cli.js enable permission-presets
 ```
 
 serve 還在跑的話，新對話就開得起來。已經起不來的話，再[重啟 serve](#重啟-serve)。
