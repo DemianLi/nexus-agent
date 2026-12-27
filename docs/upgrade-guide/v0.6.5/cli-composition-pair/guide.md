@@ -14,7 +14,7 @@ description: CLI 多了 `--composition`：打開時多起一個 `nexus-compositi
   - 只有 v2 契約的插件掛得上；不是 `contract: 'v2'` 的列（舊契約的函式插件）在這個模式下沒有掛上。
   - 會話日誌與 MCP 照舊在 Node 行程裡。
   - 組合行程先死時 CLI 以 70 結束；CLI 結束時組合行程跟著結束。
-  - 行程模型與開銷見 [`operations.md`](../../../operations.md)〈CLI 的行程模型：`--composition`〉。
+  - 行程模型與開銷見 [行程模型查閱表](../../../reference/process-model.md#cli-的組合模式)〈CLI 的組合模式〉。
 
 受影響的是：想用 `--composition` 的人，與用行程數、子行程名稱做監控或沙箱白名單的部署（開了旗標的 CLI 會多一個 `nexus-composition` 子行程，並在系統暫存目錄建一個 `nxc-` 開頭的資料夾放它的 socket 與期望樹檔；跑完、跑壞、起動失敗或以 70、71 結束時移除，CLI 被 SIGKILL 時留下）。
 
