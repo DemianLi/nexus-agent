@@ -357,6 +357,80 @@ class CompositionTest(unittest.TestCase):
         self.assertEqual(feature([path]), {'mode': 'light', 'ts': 'false', 'rust': 'false', 'pack': 'false'})
 
 
+CHECKS = '.github/scripts/'
+# 期望的清單寫成字面值：拿 `CHECK_ONLY_FILES` 自己當輸入，多列或少列一個檔都看不出來。
+LISTED = frozenset(
+    CHECKS + name
+    for name in (
+        'check_adrs.py',
+        'check_docs_layout.py',
+        'docs_layout.py',
+        'check_md_links.py',
+        'check_pr.py',
+        'check_release_notes.py',
+        'check_upgrade_guides.py',
+        'test_check_adrs.py',
+        'test_check_docs_layout.py',
+        'test_check_md_links.py',
+        'test_check_pr.py',
+        'test_check_release_notes.py',
+        'test_check_upgrade_guides.py',
+        'fixtures/release_notes_original_v0.7.0.md',
+    )
+)
+SKIPPED_BUILD = {'mode': 'full', 'ts': 'true', 'rust': 'false', 'pack': 'false'}
+EVERYTHING = {'mode': 'full', 'ts': 'true', 'rust': 'true', 'pack': 'true'}
+
+
+class CheckOnlyTest(unittest.TestCase):
+    def test_the_list_is_exactly_these_files(self) -> None:
+        self.assertEqual(plan_ci.CHECK_ONLY_FILES, LISTED)
+
+    def test_every_listed_file_exists(self) -> None:
+        for path in sorted(plan_ci.CHECK_ONLY_FILES):
+            with self.subTest(path=path):
+                self.assertTrue((plan_ci.ROOT / path).is_file())
+
+    def test_listed_files_alone_or_with_documents_build_nothing(self) -> None:
+        for path in sorted(LISTED):
+            with self.subTest(path=path):
+                self.assertEqual(feature([path]), SKIPPED_BUILD)
+        for document in ('docs/a.md', 'docs/persistence-schema.json', 'README.md', 'harness/packages/nexus-core/README.md'):
+            with self.subTest(document=document):
+                self.assertEqual(feature([CHECKS + 'check_pr.py', document]), SKIPPED_BUILD)
+
+    def test_any_other_file_keeps_everything(self) -> None:
+        for other in (
+            'harness/packages/nexus-core/src/index.ts',
+            CHECKS + 'plan_ci.py',
+            CHECKS + 'check_audit.py',
+            CHECKS + 'check_pr.py.bak',
+            CHECKS + 'fixtures/other.json',
+            '.github/workflows/ci.yml',
+            'unknown.bin',
+            'nexus/harness/src/a.ts',
+            # 只有「`docs/` 開頭」或「`.md` 結尾」算文件。
+            'web/docs/a.css',
+            'docsx/a.css',
+            'a.md.py',
+            'amd',
+        ):
+            with self.subTest(other=other):
+                self.assertEqual(feature([CHECKS + 'check_pr.py', other]), EVERYTHING)
+
+    def test_documents_that_build_inputs_keep_everything(self) -> None:
+        for document in ('THIRD_PARTY_NOTICES.md', 'docs/ownership/direct-deps.json', 'licenses/a.md'):
+            with self.subTest(document=document):
+                self.assertEqual(feature([CHECKS + 'check_pr.py', document]), EVERYTHING)
+        self.assertEqual(feature([CHECKS + 'check_pr.py', 'harness/native/sandbox-spawner/README.md']), EVERYTHING)
+
+    def test_other_runs_keep_everything(self) -> None:
+        changed = [CHECKS + 'check_pr.py']
+        self.assertEqual(plan_ci.plan(changed, 'pull_request', 'develop', force_full=True), EVERYTHING)
+        self.assertEqual(plan_ci.plan(changed, 'pull_request', 'main'), EVERYTHING)
+        self.assertEqual(plan_ci.plan(changed, 'push', ''), EVERYTHING)
+
+
 # #3821 表上前四例：PR head 的異動清單（`gh pr diff --name-only`），與合併後那一輪紅在哪些檔。圖是在這一版的樹上建的，不是各自的 head：
 # 之後重構切斷了 import 鏈，這裡會紅，要重新核那個例子還選不選得到。
 EXAMPLES = json.loads((Path(__file__).with_name('plan_ci_examples.json')).read_text(encoding='utf-8'))

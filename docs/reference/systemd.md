@@ -84,7 +84,7 @@ systemd 小於 243 的主機（RHEL／Rocky 8 是 239，Debian 10 是 241）會�
 
 用 stdio 的 MCP server 是另外的子行程。一份設定一個子行程，各對話共用，兩種行程模型都一樣，不隨對話數增加。
 
-記憶體警告出廠是關的。要先把 `memory-gauge` 那一列的 `reportIntervalMs` 設成例如 `60000`，再重啟 serve，用量超過門檻（預設 75%）時日誌才會印。寫法見 [plugin 清單](../operations.md#plugin-清單)。
+記憶體警告出廠是關的。要先把 `memory-gauge` 那一列的 `reportIntervalMs` 設成例如 `60000`，再重啟 serve，用量超過門檻（預設 75%）時日誌才會印。欄位見[記憶體讀數與警告](capacity.md#記憶體讀數與警告)，怎麼改見[管理插件](../operations/plugins.md)。
 
 - 不給 `--max-old-space-size` 時，node 自己推的上限大約是容器上限的一半。
 - 打開記憶體警告之後，警告裡的 heap 上限會比旗標大一點，例如 2867 印 `2915.0 MiB`。

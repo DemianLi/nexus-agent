@@ -74,7 +74,7 @@
    sudo journalctl -u nexus-agent | grep 'nexus-agent 在 http' | tail -n 1
    ```
 
-9. [建第一個帳號](../operations.md#帳號密碼登入)，再打開網址登入。serve 每次重啟，所有人都要重新登入。
+9. [建第一個帳號](accounts.md#建第一個帳號)，再打開網址登入。serve 每次重啟，所有人都要重新登入。
 
 多人共用這台主機的，接著照[多人共用主機的部署清單](../operations.md#多人共用主機的部署清單)檢查一遍。
 

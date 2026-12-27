@@ -6,8 +6,10 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import check_dsh_cleanup as mod
+import check_pr
 from check_dsh_cleanup import analyze, core_of, names, norm, scan, terms_of, units, verify
 from testsupport import commit, git
 
@@ -471,6 +473,18 @@ class CommandLineTest(unittest.TestCase):
         r = self.cli()
         self.assertEqual(r.returncode, 0)
         self.assertIn('規則 1：改寫與新增的註解句', r.stdout)
+
+    def test_printed_rows_pasted_whole_pass_the_body_format(self) -> None:
+        printed = self.cli('--print').stdout
+        text = (
+            'Refs #1\n\n## Why\n\n原因\n\n## What changed\n\n改了\n\n## Blast Radius\n\n**Door:** two-way\n\n'
+            f'## Verification\n\n{printed}'
+        )
+        check_pr.errors.clear()
+        self.addCleanup(check_pr.errors.clear)
+        with mock.patch.object(check_pr, 'is_dsh_cleanup', return_value=True):
+            check_pr.check_body(text, 'develop')
+        self.assertEqual(check_pr.errors, [])
 
     def test_in_scope_answers_true_and_false(self) -> None:
         self.assertEqual(self.cli('--in-scope').stdout.strip(), 'true')

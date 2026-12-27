@@ -24,12 +24,12 @@ runs:
         if [ "$EVENT_NAME" = "pull_request" ]; then
           git fetch --no-tags origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
           # three-dot：只看本分支相對於分歧點的異動，不含 base 上的新 commit
-          git diff --name-only "origin/$BASE_REF...HEAD" > changed.txt
+          git diff --no-renames --name-only "origin/$BASE_REF...HEAD" > changed.txt
         elif [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] \
              && git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
-          git diff --name-only "$BEFORE_SHA" "$SHA" > changed.txt
+          git diff --no-renames --name-only "$BEFORE_SHA" "$SHA" > changed.txt
         else
-          git show --pretty="" --name-only "$SHA" > changed.txt
+          git show --no-renames --pretty="" --name-only "$SHA" > changed.txt
         fi
         echo "--- 異動檔案 ---"
         cat changed.txt
