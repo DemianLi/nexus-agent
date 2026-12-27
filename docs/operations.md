@@ -96,7 +96,7 @@
 - **技能目錄裡有一條往外指的連結，全部技能都會消失。** 技能掃描讀不到任何一份就算不完整，不完整時一份都不列：
   模型清單、`/名字`、web 的技能清單都是空的，serve 記含 `掃描不完整` 的 warn。例外是名字含 `..` 的技能目錄：它本來就讀不到，
   只跳過那一個，其他照列，serve 記一行指出它的 warn。技能要放在工作區裡，不要用連結指到外面
-  （遷移見 `docs/upgrade-guide/v0.5.19/read-outward-symlinks-refused/guide.md`）。
+  （遷移見 `v0.7.0` 標籤的 [`read-outward-symlinks-refused`](https://github.com/DemianLi/nexus-agent/blob/v0.7.0/docs/upgrade-guide/v0.5.19/read-outward-symlinks-refused/guide.md)）。
 - **指向工作區裡的目錄連結照常讀。**
 - **路徑寫法本身擋掉的兩種：**
   - 路徑含 `..` 或以 `~` 開頭 → `Path traversal not allowed`；
@@ -105,7 +105,7 @@
 - 這幾條由 `harness/apps/harness/src/contained-backend.test.ts` 的〈讀取面的圍堵〉釘住，工具層與日誌上的樣子在
   `harness/apps/harness/src/read-containment-tools.test.ts`。
 - 這是 policy fence，不是 kernel boundary：檢查與開檔之間，祖先目錄被換成連結的那一瞬間（TOCTOU）擋不到。要擋惡意的程式，用作業系統層的隔離。
-- 出貨的設定沒有能寫 deny 規則的列，營運者擋不了根內的單一路徑：不要模型讀寫的檔，就不要放進工作區。deny 規則只有插件能在 `apply` 裡呼叫 `registry.permissions.deny()` 加，出貨沒有這樣的插件。插件加的規則也比經符號連結解開之後的位置：連結指到被擋的路徑，經連結讀、寫、改、刪，以及經目錄連結列目錄與搜尋，同樣被拒（[#2260](https://github.com/DemianLi/nexus-agent/issues/2260)；遷移見 `docs/upgrade-guide/v0.6.0/deny-rules-follow-symlinks/guide.md`）。
+- 出貨的設定沒有能寫 deny 規則的列，營運者擋不了根內的單一路徑：不要模型讀寫的檔，就不要放進工作區。deny 規則只有插件能在 `apply` 裡呼叫 `registry.permissions.deny()` 加，出貨沒有這樣的插件。插件加的規則也比經符號連結解開之後的位置：連結指到被擋的路徑，經連結讀、寫、改、刪，以及經目錄連結列目錄與搜尋，同樣被拒（[#2260](https://github.com/DemianLi/nexus-agent/issues/2260)；遷移見 `v0.7.0` 標籤的 [`deny-rules-follow-symlinks`](https://github.com/DemianLi/nexus-agent/blob/v0.7.0/docs/upgrade-guide/v0.6.0/deny-rules-follow-symlinks/guide.md)）。
 
 **2. 以 stdio 起的 MCP server 子行程不在 fence 底下。** 它們是外部程序，走自己的檔案系統，既不經過 `permissions` 也不經過
 backend；`read-only` 也攔不住它們寫檔。harness 管得住的只有「MCP 讀來的資料經由內建 `write_file` 寫進工作區」那一條。
@@ -330,7 +330,7 @@ serve 啟動時「會話日誌：」那一行印的目錄，要在這個 home �
 
 ```bash
 sudo find /srv/nexus-agent/workspace -perm /022 -print                                # 沒有輸出
-sudo find /srv/nexus-agent/workspace -type l -exec readlink -f {} +                   # 落在工作區外的，模型讀不到；要它讀見升級指南 read-outward-symlinks-refused
+sudo find /srv/nexus-agent/workspace -type l -exec readlink -f {} +                   # 落在工作區外的，模型讀不到；要它讀見 v0.7.0 標籤的升級指南 v0.5.19/read-outward-symlinks-refused
 realpath /srv/nexus-agent/workspace /var/lib/nexus-agent                              # 互不包含
 ```
 
@@ -622,7 +622,7 @@ CLI 每一次啟動各自一個 run 目錄，一份會話一個會話目錄：`<
 目錄名把 `/` 這類字元編成 `~` 加四位十六進位，太長的截短後接一段摘要；空的 id 是 `~`。v0.5.19 以前寫的舊兩檔
 （`<會話>.header.json`、`<會話>.jsonl`，header 版本 51 以下）**不再讀、也不再遷**：列表算進「讀不懂」，開啟與續接拒成「這份會話是舊版寫的」，
 同一個 id 的世代檔與舊兩檔並存時報讀不懂；來源檔一個位元組都不動。要接這種會話，先用 v0.6.x 續接一次遷成世代檔（見
-`docs/upgrade-guide/v0.6.3/drop-two-file-session-layout/guide.md`）。比這一版舊的**世代檔**照讀，續接時遷成這一版的世代檔；唯讀打開不遷。
+`v0.7.0` 標籤的 [`drop-two-file-session-layout`](https://github.com/DemianLi/nexus-agent/blob/v0.7.0/docs/upgrade-guide/v0.6.3/drop-two-file-session-layout/guide.md)）。比這一版舊的**世代檔**照讀，續接時遷成這一版的世代檔；唯讀打開不遷。
 舊路徑的 header 是墓碑（第一行是 `"type":"session"`、版本 52 以上）的會話，v0.6.x 遷移時留下的舊 `<會話>.jsonl` 可以手動刪掉。
 `serve` 吃同一個旗標、同一個預設，
 會話根按目錄分，底下一條 thread 一個檔——**所以重開 `serve` 之後，網頁的 thread 清單會帶回同一個目錄底下以前的對話**。
@@ -713,7 +713,7 @@ thread id、截到第幾個位元組、丟了幾個位元組。**截掉的位元
 事件之間的關係（規則）：…」（標題來源不對時是「第 N 行的 session/title …」）；
 serve 上那條對話建不起來，回應與伺服器日誌照上面「對話建不起來、又沒有專用碼時」那一段。出貨過的寫入器寫得出的形狀都照常讀回，會被拒的是手改、拼接或寫壞的日誌。
 列表、搜尋走撿回，不跑這一道；離線掃描也不跑。升級時要做什麼見
-[`upgrade-guide/v0.6.0/session-log-relationships-on-read`](upgrade-guide/v0.6.0/session-log-relationships-on-read/guide.md)。
+[`upgrade-guide/v0.6.0/session-log-relationships-on-read`](https://github.com/DemianLi/nexus-agent/blob/v0.7.0/docs/upgrade-guide/v0.6.0/session-log-relationships-on-read/guide.md)。
 
 **日誌寫不下去時，下一個模型或工具呼叫就不做了**（同上，#599）。以前是背景寫入被拒就 warn 一行、
 暫停自動寫入、這一輪照跑，等到收尾才響亮地失敗；現在檢查點排空被拒時：模型不被叫，這一輪以失敗
@@ -859,7 +859,7 @@ CLI 用 `--resume <run 目錄>` 讀回那個目錄裡 root 的那一份日誌、
 
 **搜尋結果看筆數、不看字數**：`grep` 命中超過 `tool-fs-search` 那一列的 `grepMaxMatches`（出貨 250）、`glob` 或 `ls` 超過 `globMaxResults`（出貨 100）時，模型只收到前段，結尾一句帶路徑的定位（`Full grep result stored at: …`），完整結果存進上面那個暫存目錄，用 `read_file` 照路徑讀。`grep` 只管逐行命中（`content`）那種輸出，`count`／`files_with_matches` 照原樣。暫存目錄寫不進去、或沒有會話日誌時照樣只留前段，結尾改講沒存到，搜尋不算失敗。把那一列標成 `disabled: true` 就回到基座原樣：超過 80,000 字元由工具自己截掉，原文不留。
 
-**`glob` 與 `grep` 的語意、檔案工具組態**（[#1605](https://github.com/DemianLi/nexus-agent/issues/1605)）：`glob` 跟 `grep` 一樣走內附 ripgrep（`rg --files`，`--no-ignore --hidden`），不列 `.git`、`.svn`、`.hg`、`.bzr`、`.jj`、`.sl` 底下的任何內容，結果照修改時間排序（舊的在前），不跟 symlink；沒有 `/` 的 pattern 比檔名、任何深度，帶 `/` 的從工作區根錨定。`grep` 的 `pattern` 是 ripgrep 正規式，`glob` 參數是一個檔案過濾（不收空字串、`!` 否定、逗號清單），不合法回 `SEARCH_INVALID_PATTERN`；每一行命中文字限在 `tool-fs-search` 那一列的 `grepMaxLineBytes`（出貨 2000）位元組內，在 UTF-8 邊界上切並加 ` (line truncated)`。`tool-fs` 那一列（出貨全開）：`write: false` 關掉 `write_file` 與 `delete`、`edit: false` 關掉 `edit_file`，關掉的工具不進模型的工具清單（`edit_file` 描述裡那句先讀後改跟著工具一起不出現）；`readLimit`、`readMaxLineLength`、`readMaxBytes`、`readStreamMinSize` 調讀檔的上限（正整數）；`read: false` 載入就失敗（基座要求 `read_file` 在清單裡）。這一列**關不掉**：標成 `disabled: true` 啟動就失敗（關掉它只會讓所有檔案工具全開，原本寫了 `write: false` 的部署反而把寫檔放回來）。這一列管的是模型看得到什麼，圍堵（`read-only` 之類）管叫了會怎樣，兩者可以疊用。升級的差異見 [`docs/upgrade-guide/v0.5.19/file-search-and-tool-fs/guide.md`](upgrade-guide/v0.5.19/file-search-and-tool-fs/guide.md)。
+**`glob` 與 `grep` 的語意、檔案工具組態**（[#1605](https://github.com/DemianLi/nexus-agent/issues/1605)）：`glob` 跟 `grep` 一樣走內附 ripgrep（`rg --files`，`--no-ignore --hidden`），不列 `.git`、`.svn`、`.hg`、`.bzr`、`.jj`、`.sl` 底下的任何內容，結果照修改時間排序（舊的在前），不跟 symlink；沒有 `/` 的 pattern 比檔名、任何深度，帶 `/` 的從工作區根錨定。`grep` 的 `pattern` 是 ripgrep 正規式，`glob` 參數是一個檔案過濾（不收空字串、`!` 否定、逗號清單），不合法回 `SEARCH_INVALID_PATTERN`；每一行命中文字限在 `tool-fs-search` 那一列的 `grepMaxLineBytes`（出貨 2000）位元組內，在 UTF-8 邊界上切並加 ` (line truncated)`。`tool-fs` 那一列（出貨全開）：`write: false` 關掉 `write_file` 與 `delete`、`edit: false` 關掉 `edit_file`，關掉的工具不進模型的工具清單（`edit_file` 描述裡那句先讀後改跟著工具一起不出現）；`readLimit`、`readMaxLineLength`、`readMaxBytes`、`readStreamMinSize` 調讀檔的上限（正整數）；`read: false` 載入就失敗（基座要求 `read_file` 在清單裡）。這一列**關不掉**：標成 `disabled: true` 啟動就失敗（關掉它只會讓所有檔案工具全開，原本寫了 `write: false` 的部署反而把寫檔放回來）。這一列管的是模型看得到什麼，圍堵（`read-only` 之類）管叫了會怎樣，兩者可以疊用。升級的差異見 [`docs/upgrade-guide/v0.5.19/file-search-and-tool-fs/guide.md`](https://github.com/DemianLi/nexus-agent/blob/v0.7.0/docs/upgrade-guide/v0.5.19/file-search-and-tool-fs/guide.md)。
 
 **模型照抄檔案不保證逐字**（[#2286](https://github.com/DemianLi/nexus-agent/issues/2286)）：`read_file` 每行前面帶右靠齊的行號與 tab，工具描述叫模型不要把它們放進 `write_file` 或 `edit_file`，但這只是提示，寫入時沒有檢查，`write_file` 帶著前綴不會出錯。2026-11-02 用出廠預設模型複製一份 8 行檔，更正描述前後各 5 次都沒有一次逐字相符，有行號前綴寫進檔案，也有開頭空白走樣，沒有量到更正帶來改善。要逐字複製重要內容時，從外面核對結果；根因追在 [#2289](https://github.com/DemianLi/nexus-agent/issues/2289)。
 
@@ -1037,7 +1037,7 @@ pnpm --filter @nexus/harness account add --id admin --role developer-admin
 - **對話按人隔離**（[#3755](https://github.com/DemianLi/nexus-agent/issues/3755)）：帳號開的對話，session log header 記 `owner:{userId:<帳號 id>}`（帳號沒有 `embedOrigin`、`profile`）；每個帳號只看得到、打得開自己的：列表、搜尋、`@` 引用、全域下行、開對話／歷史／下行／送話、fork、改名、釘選與封存、刪除與還原、子代理與軌跡、附件，都先過這一道，不是自己的回 `thread_not_owned`，列表上直接不出現。
   開發者管理員也一樣打不開別人的（[ADR 0004](adr/0004-enterprise-identity-roles-audit.md) 已改成開發者管理員可以唯讀讀取所有人的對話、每讀一次別人的記一筆稽核；唯讀檢視在 [#3952](https://github.com/DemianLi/nexus-agent/issues/3952) 合併後生效；下載會話日誌另有一套權限，見下面〈原始事件與會話日誌下載〉）；沒有 `owner` 的舊對話只有開發者管理員打得開。fork 出來的歸 fork 的人。嵌入身分與帳號互不相通：嵌入身分打不開帳號的對話，帳號打不開嵌入身分開的。
   擁有者身分（宿主與內部）不受這一道限制，仍看得到全部。刪除記錄帶 `deletedBy`，已刪清單與還原也只給刪的那個帳號。
-  每條路由哪些角色打得到見下面〈帳號管理與角色〉；能不能發版看開著、帶 `release-blocker` 標籤的卡。session log 格式 56→57，升級指南見 `docs/upgrade-guide/v0.6.3/account-thread-owner/`。
+  每條路由哪些角色打得到見下面〈帳號管理與角色〉；能不能發版看開著、帶 `release-blocker` 標籤的卡。session log 格式 56→57，升級指南見 `v0.7.0` 標籤的 [`account-thread-owner`](https://github.com/DemianLi/nexus-agent/blob/v0.7.0/docs/upgrade-guide/v0.6.3/account-thread-owner/guide.md)。
 - **原始事件與會話日誌下載**（[#3946](https://github.com/DemianLi/nexus-agent/issues/3946)）：
   - `GET /threads/<id>/events?from=<seq>&limit=<n>` 原樣回這條對話日誌裡的事件（`{ events, next }`），從 `from` 那個位置起、一頁最多 500 筆；
     `next` 是下一頁的 `from`，讀到尾是 `null`。`from` 必填。打不打得開照上一條，網頁觀測分頁的「事件」區用它。
@@ -2754,6 +2754,7 @@ tar.gz 安裝樹、`serve.lock`、`--version`、變更紀錄都是 v0.5.19 之�
 **從 v0.5.19 升上來的，舊版是原始碼 checkout**（用 `pnpm --filter @nexus/harness run serve` 起，home 預設是起它那個使用者的 `~/.nexus-agent`）。各步照標「v0.5.19」的那一條做。
 
 1. **讀升級指南**：Release 說明開頭有連結。也可以直接看 repo 的 `docs/upgrade-guide/v<目前在跑的版本>/`；每一份的「遷移」都要做。
+   跳過好幾版升級的，中間每一版的指南都要做：`develop` 上只留最新一版，`v0.6.5` 以前的在 `v0.7.0` 標籤看，之後的到下一版的標籤看。
 2. **停 serve，確認沒有行程還在寫這個 home**：`sudo systemctl stop nexus-agent`（或對 serve 的 node 行程送 `SIGTERM`；別對 `pnpm` 送，它會把訊號吃掉）。
    - **停之前先把停在等核准的對話答完**。停掉 serve 之後，那張卡變成「這一輪已經結束，這次呼叫沒有結果」，那次呼叫沒有送出去；對話之後照樣講得下去。前景子代理一批裡已經核准的那幾個已經做了，重起後畫面不會顯示。
    - 有 `serve.lock` 的版本：跑著的 serve 對 `<home>/serve.lock` 握著 `flock(2)` 的排他鎖（`harness/apps/harness/src/home-lock.ts`）。
@@ -2903,7 +2904,7 @@ tar.gz 安裝樹、`serve.lock`、`--version`、變更紀錄都是 v0.5.19 之�
 **要核准的工具因此一次只問一顆**：同一步裡排前面的先問，後面的等它答完才開卡。
 
 **目標功能出廠停用**：`goal` 那一列在清單裡但 `disabled: true`，打開它（例如在 `--patch` 覆寫檔寫 `disabled: false`，或 `plugin enable goal`）才有目標、`/goal` 與續行
-（[升級指南](upgrade-guide/v0.6.2/builtin-tools-trim/guide.md)）。以下講的是打開之後。
+（[升級指南](https://github.com/DemianLi/nexus-agent/blob/v0.7.0/docs/upgrade-guide/v0.6.2/builtin-tools-trim/guide.md)）。以下講的是打開之後。
 
 **目標自己往下走與否，CLI 與 `serve` 的預設相反**（[#445](https://github.com/DemianLi/nexus-agent/issues/445)）。
 開著的時候，一個 active 的目標在每一輪落定時會自己再開一輪，直到它被完成、被擋住、用完自己的
@@ -3235,7 +3236,7 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
   開著的照舊用舊的，**舊的一份留到重啟**——重啟之前出現過幾種設定，最多就有幾個子行程（只改 `approval` 不算）。掉線重連的進度記在
   伺服器日誌的 `mcp` logger，本文是 `mcp-client(<serverName>): …`，不再掛在哪一條對話底下。**前提**：同一台 server 由所有使用者
   共用一條連線，server 記在連線上的狀態會跨人共用；接 server 之前確認它沒有連線級的狀態，或自己隔開。升上來之前的行為見升級指南
-  [`mcp-connection-shared`](upgrade-guide/v0.5.19/mcp-connection-shared/guide.md)。
+  [`mcp-connection-shared`](https://github.com/DemianLi/nexus-agent/blob/v0.7.0/docs/upgrade-guide/v0.5.19/mcp-connection-shared/guide.md)。
 - **MCP 的工具預設都要人核准**（[#1622](https://github.com/DemianLi/nexus-agent/issues/1622)，超出 dsh）：模型叫到時先跳核准面板，
   人按允許之前伺服器收不到呼叫。那一列寫 `approval` 改它：`{ default: allow }` 整台不問（唯讀的伺服器這樣寫），
   `{ exempt: [<名字>…] }` 只讓這幾支不問，名字寫**伺服器自己公告的**，不是模型看到的 `mcp__…`。`default: allow` 又寫 `exempt`
@@ -3252,7 +3253,7 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
   不問就送的呼叫。
   三支資源工具（`list_mcp_resources`、`list_mcp_resource_templates`、`read_mcp_resource`）不經這個閘門，`approval` 管不到讀資源。
   **這是行為改變**：升上來之前插了 MCP 列的部署方，見升級指南
-  [`mcp-tools-need-approval`](upgrade-guide/v0.5.19/mcp-tools-need-approval/guide.md)。寫法細節見
+  [`mcp-tools-need-approval`](https://github.com/DemianLi/nexus-agent/blob/v0.7.0/docs/upgrade-guide/v0.5.19/mcp-tools-need-approval/guide.md)。寫法細節見
   [`harness/packages/nexus-plugin-mcp/README.md`](../harness/packages/nexus-plugin-mcp/README.md)〈核准〉。
 - **按停止時，跑到一半的 MCP 呼叫在伺服器那一側也被取消**（[#1985](https://github.com/DemianLi/nexus-agent/issues/1985)）：
   工具呼叫（`tools/call`）與三支資源工具的讀取，都帶著這一輪的停止訊號。人按停止、或 `turn-timeout` 到點，client 送
@@ -3432,7 +3433,7 @@ single 與沒開 `composition` 的 per-thread 下也可以 `insert` 另一列 `@
   root 與子代理各從自己的日誌推：日誌上沒有的不會送出去；找不到日誌或推不出來時，那一輪以錯誤結束，不退回 state。
   CLI 的 `--history-source` 只收 `log`（跟不給一樣），`state`、`shadow` 拒收；patch 或變更紀錄指到 `history-source` 那一列，警告一句、照樣跳過。
   老日誌（推不回模型歷史的）續接，第一次模型呼叫會失敗，訊息點名原因，出路只有另開一條對話。
-  升級前設了 `history-source` 的人怎麼辦見 `docs/upgrade-guide/v0.6.4/history-source-state-shadow-removed/guide.md`。
+  升級前設了 `history-source` 的人怎麼辦見 `v0.7.0` 標籤的 [`history-source-state-shadow-removed`](https://github.com/DemianLi/nexus-agent/blob/v0.7.0/docs/upgrade-guide/v0.6.4/history-source-state-shadow-removed/guide.md)。
 
 **這十列裡關得掉的有三列。** `session-persistence`（[#612](https://github.com/DemianLi/nexus-agent/issues/612)）
 代表落盤本身，關掉就是不落盤（見上面「會話日誌」一節）；它曾經也關不掉，那時它只講批次窗口、

@@ -9,9 +9,12 @@ import re
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
+import check_release_notes
 from check_release_notes import ROOT, collect_violations, main, previous_tag, release_tags
 from testsupport import commit, git, write
 
@@ -162,6 +165,20 @@ class Sections(Base):
             with self.subTest(name=name):
                 text = ''.join(f'## {other}\n\n' if other == name else block for other, block in self.blocks().items())
                 self.assertReports(check(text, guide=True), f'「{name}」沒有內容')
+
+    def test_empty_section_says_what_to_do(self) -> None:
+        cases = (
+            ('Why', True, '補上內容'),
+            ('What changed', True, '補上內容'),
+            ('Scope', True, '整段省略'),
+            ('Blast Radius', True, '補上內容'),
+            ('Blast Radius', False, '整段省略'),
+            ('Verification', True, '補上內容'),
+        )
+        for name, guide, advice in cases:
+            with self.subTest(name=name, guide=guide):
+                text = ''.join(f'## {other}\n\n' if other == name else block for other, block in self.blocks().items())
+                self.assertIn(f'docs/release-notes/v0.7.0.md：「{name}」沒有內容，{advice}', check(text, guide=guide))
 
     def test_old_and_unknown_headings(self) -> None:
         for heading in ('升級前必讀', '這版改了什麼', '已知問題', '完整清單', 'Tradeoffs', 'why', 'Blast radius'):
@@ -392,6 +409,72 @@ class BlastRadius(Base):
         self.assertReports(check(UPGRADED.replace(ROLLBACK_LINK, COMPARE), guide=True), '要連到〈升級與回滾〉')
 
 
+class GuideDirectoryRemovedAfterRelease(Base):
+    NEEDLE = '不相容變更要先寫升級指南'
+    FILES = {'docs/release-notes/v0.7.0.md': UPGRADED}
+
+    def test_released_version_may_lose_its_guide_directory(self) -> None:
+        files = {**self.FILES, 'docs/upgrade-guide/v0.7.0/item/guide.md': 'x'}
+        for tags in (TAGS | {'v0.7.0'}, set()):
+            with self.subTest(tags=tags):
+                self.assertEqual(run(files, None, tags), [])
+        self.assertEqual(run(self.FILES, None, TAGS | {'v0.7.0'}), [])
+
+    def test_unreleased_version_still_needs_it(self) -> None:
+        self.assertReports(run(self.FILES, None, TAGS), self.NEEDLE)
+        self.assertReports(run(self.FILES, 'v0.7.0', TAGS), self.NEEDLE)
+        self.assertReports(run(self.FILES, None, set()), self.NEEDLE)
+
+    def test_tags_decide_when_present(self) -> None:
+        files = {**self.FILES, 'docs/upgrade-guide/v0.7.0/item/guide.md': 'x'}
+        self.assertReports(run(files, None, TAGS), self.NEEDLE)
+
+    def test_without_tags_only_a_directory_not_older_than_this_version_counts(self) -> None:
+        for name, passes in (('v0.6.4', False), ('v0.7.0-rc.1', False), ('v0.7.0', True), ('v0.7.1', True), ('v0.10.0', True), ('notes', False)):
+            with self.subTest(name=name):
+                violations = run({**self.FILES, f'docs/upgrade-guide/{name}/item/guide.md': 'x'}, None, set())
+                self.assertEqual(not any(self.NEEDLE in v for v in violations), passes, violations)
+
+    def test_without_tags_a_plain_file_is_not_a_guide_directory(self) -> None:
+        files = {**self.FILES, 'docs/upgrade-guide/v0.8.0': 'x'}
+        self.assertReports(run(files, None, set()), self.NEEDLE)
+
+    def test_released_version_still_needs_the_links(self) -> None:
+        text = UPGRADED.replace(GUIDE_LINK, COMPARE)
+        self.assertReports(run({'docs/release-notes/v0.7.0.md': text}, None, TAGS | {'v0.7.0'}), '要連到升級指南')
+
+
+class BlastMention(Base):
+    REMOVE = 'docs/release-notes/v0.7.0.md：沒有「## Blast Radius」，「Why」裡提到 Blast Radius 的那句要拿掉'
+
+    def test_mention_without_the_section_is_rejected(self) -> None:
+        link = f'[Blast Radius]({COMPARE})'
+        for text in (
+            WHY_BLAST + CHANGES + VERIFICATION,
+            GOOD.replace(f'[比較]({COMPARE})', link),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(check(text), [self.REMOVE])
+
+    def test_mention_that_does_not_count_passes(self) -> None:
+        for mention in ('`Blast Radius`', '[說明](https://example.com/Blast%20Radius)'):
+            with self.subTest(mention=mention):
+                self.assertEqual(check(GOOD.replace('幾件事。', f'幾件事。見{mention}。')), [])
+        # 別段提到不管。
+        self.assertEqual(check(WHY + '## What changed\n\n- 見 Blast Radius\n\n' + VERIFICATION), [])
+
+    def test_section_present_without_a_guide_keeps_the_mention(self) -> None:
+        violations = check(UPGRADED)
+        self.assertNotIn(self.REMOVE, violations)
+        self.assertReports(violations, '不相容變更要先寫升級指南')
+
+    def test_missing_section_with_a_guide_only_asks_to_write_it(self) -> None:
+        violations = check(WHY_BLAST + CHANGES + VERIFICATION, guide=True)
+        self.assertEqual(
+            violations, ['docs/release-notes/v0.7.0.md：有 docs/upgrade-guide/v0.6.5/，要寫「## Blast Radius」']
+        )
+
+
 class PreviousTag(Base):
     def test_semver_order(self) -> None:
         tags = {'v0.6.9', 'v0.6.10', 'v0.6.10.1', 'v0.7.0-rc.2', 'v0.7.0-rc.10', 'v0.7.0', 'nightly'}
@@ -437,10 +520,10 @@ class PreviousTag(Base):
 
 ORIGINAL = Path(__file__).parent / 'fixtures/release_notes_original_v0.7.0.md'
 REWRITE = ROOT / 'docs/release-notes/v0.7.0.md'
-RULES = ('一條最多三句', '一句最多 50 字', '一句一件事', '不用內部詞', '英文詞要登記')
+RULES = ('一條最多 3 句', '一句最多 50 字', '一句一件事', '不用內部詞', '英文詞要登記')
 # (規則, 插進去的字, 訊息要有的開頭)。每一行的行首、行中、行尾各插一次。
 INJECTIONS = (
-    ('一條最多三句', '。甲。乙。丙。丁。', '這行有'),
+    ('一條最多 3 句', '。甲。乙。丙。丁。', '這行有'),
     ('一句最多 50 字', '。' + '長' * 51 + '。', ''),
     ('一句一件事', '；甲', '有分號'),
     ('一句一件事', ';甲', '有分號'),
@@ -523,7 +606,7 @@ class Wording(Base):
                 self.assertReports(known(f'- 對話變少了{colon} 能開 4 條'), f'第 {AT} 行：違反「一句一件事」：「：」')
 
     def test_text_line_cannot_continue_the_line_above(self) -> None:
-        folded = '違反「一條最多三句」：這行接在上一行後面'
+        folded = '違反「一條最多 3 句」：這行接在上一行後面'
         for content in ('- 甲。乙。丙。\n丁。', '甲\n乙', '- 甲\n乙  '):
             with self.subTest(content=content):
                 self.assertReports(known(content), f'第 {AT + 1} 行：{folded}')
@@ -598,15 +681,133 @@ class Wording(Base):
         self.assertIn('不代表內容正確或好讀', out.getvalue())
 
 
+def printed_help(flag: str = '-h') -> str:
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        assert main([flag]) == 0
+    return out.getvalue()
+
+
+class Help(unittest.TestCase):
+    def test_sections_in_order_with_required_mark(self) -> None:
+        for flag in ('-h', '--help'):
+            with self.subTest(flag=flag):
+                self.assertEqual(
+                    re.findall(r'^  ## (.+?)（(.+?)）$', printed_help(flag), re.M),
+                    [
+                        ('Why', '一定要有'),
+                        ('What changed', '一定要有'),
+                        ('Scope', '沒內容就整段省略'),
+                        ('Blast Radius', '沒內容就整段省略'),
+                        ('Verification', '一定要有'),
+                    ],
+                )
+
+    def test_wording_lists(self) -> None:
+        text = printed_help()
+        self.assertEqual(tuple(re.findall(r'^      (\S+) → (\S+)$', text, re.M)), INTERNAL_WORDS)
+        self.assertIn('常見中文剛好含到的不算：直接回、繼續傳、持續傳、一起動、一起得。', text)
+        self.assertIn('\n      Blast、cgroup、Docker、GiB、Linux、MCP、Radius、server、systemd、v1\n', text)
+
+    def test_change_limit_follows_the_constant(self) -> None:
+        # 段落表在載入時就組好字串，所以改原始碼裡的常數、另外載入一份。
+        source = Path(check_release_notes.__file__).read_text(encoding='utf-8')
+        self.assertIn('\nMAX_CHANGES = 10\n', source)
+        module = types.ModuleType('changed')
+        module.__file__ = check_release_notes.__file__
+        exec(compile(source.replace('\nMAX_CHANGES = 10\n', '\nMAX_CHANGES = 74\n'), 'changed', 'exec'), module.__dict__)
+        self.assertIn('最多 74 條', module.help_text())
+
+    def test_removed_section_takes_its_mention_with_it(self) -> None:
+        self.assertIn('沒有「## Blast Radius」時，Why 不能提到 Blast Radius', printed_help())
+
+    def test_missing_guide_blocks_only_unreleased_versions_and_says_so(self) -> None:
+        text = printed_help()
+        for needle in (
+            '沒有那個目錄時，還沒發出的版本不能寫。',
+            '已經發出的版本照樣可以寫',
+            '沒有 tags 時看 docs/upgrade-guide/ 有沒有版號不小於這一版的目錄。',
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, text)
+        self.assertNotIn('沒有那個目錄就不能寫', text)
+
+    def test_link_placeholders_match_the_tag_definition(self) -> None:
+        text = printed_help()
+        self.assertIn('/compare/<上一個 tag>...v<版號>', text)
+        self.assertNotIn('v<上一個 tag>', text)
+
+    def test_mention_in_code_does_not_count_and_both_places_say_so(self) -> None:
+        violations = check(UPGRADED.replace('先看 Blast Radius', '先看 `Blast Radius`'), guide=True)
+        self.assertEqual(len(violations), 1, violations)
+        self.assertIn('行內 code 與連結網址裡的不算', violations[0])
+        self.assertIn('行內 code 與連結網址裡的不算', printed_help())
+
+    def test_marks_what_the_program_does_not_check(self) -> None:
+        text = printed_help()
+        self.assertIn('標「（人看）」的程式不擋', text)
+        for needle in ('句尾附 PR 號', '附卡號', '內文用中文'):
+            with self.subTest(needle=needle):
+                line = next(line for line in text.splitlines() if needle in line)
+                self.assertIn('（人看）', line)
+        line = next(line for line in text.splitlines() if '不能提到 Blast Radius' in line)
+        self.assertNotIn('（人看）', line)
+
+    def test_follows_the_tables(self) -> None:
+        module = check_release_notes
+        with (
+            mock.patch.object(module, 'SECTION_TABLE', (('Extra', False, ('新的一段。',)),)),
+            mock.patch.object(module, 'BANNED', {'甲詞': '乙詞'}),
+            mock.patch.object(module, 'ENGLISH', frozenset({'zzz'})),
+            mock.patch.object(module, 'COMMON_PHRASES', ('丙丁',)),
+            mock.patch.object(module, 'MAX_LINES', 71),
+            mock.patch.object(module, 'MAX_SENTENCES', 72),
+            mock.patch.object(module, 'MAX_SENTENCE_CHARS', 73),
+        ):
+            text = printed_help()
+        for needle in (
+            '  ## Extra（沒內容就整段省略）\n      新的一段。\n', '甲詞 → 乙詞', '\n      zzz\n', '不算：丙丁。',
+            '71 行以內', '一條最多 72 句：一行最多 72 句', '一句最多 73 字',
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, text)
+        self.assertNotIn('## Why', text)
+        self.assertNotIn('起動', text)
+
+    def test_failure_message_points_to_help(self) -> None:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(main(['v999.0.0']), 1)
+        self.assertIn('check_release_notes.py -h', out.getvalue())
+
+
 class Repo(unittest.TestCase):
     def test_existing_notes(self) -> None:
         self.assertEqual(collect_violations(ROOT, release_tags(ROOT)), [])
 
-    def test_template_in_release_doc(self) -> None:
-        doc = (ROOT / 'docs/release.md').read_text(encoding='utf-8')
-        blocks = re.findall(r'^```markdown\n(## Why\n.*?)^```$', doc, re.M | re.S)
-        self.assertEqual(len(blocks), 1)
-        self.assertEqual(run({'docs/release-notes/v0.7.0.md': blocks[0], **GUIDE}), [])
+    def test_handwritten_example(self) -> None:
+        example = f'''## Why
+
+這版讓對話清單好整理了，也修好附件沒有提示的問題。升級前先看 Blast Radius。完整清單見[v0.6.5 到 v0.7.0 的比較]({COMPARE})。
+
+## What changed
+
+- 對話清單可以依資料夾分組 (#1201, #1207)
+- 修好附件超過上限時畫面沒有提示 (#1215)
+
+## Scope
+
+- 舊分頁要重新整理才看得到新的分組 (#1220)
+
+## Blast Radius
+
+- 先備份資料目錄，再照[升級指南]({GUIDE_LINK})和[〈升級與回滾〉]({ROLLBACK_LINK})升級。
+
+## Verification
+
+- 在測試機升級再退回過一次。沒有用 Docker 部署的主機試過。
+'''
+        self.assertEqual(check(example, guide=True), [])
 
     def test_release_tags_lists_v_tags_only(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

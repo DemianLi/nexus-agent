@@ -12,7 +12,7 @@ description: "撞到步數上限時，`turn/failed` 與 wire 上的失敗訊息�
 - **舊行為**：`turn/failed` 的 `message`、`error.message` 與失敗的 `lifecycle` frame 是 `Recursion limit of N reached without hitting a stop condition. …`（`langgraph` 另接排錯網址）。背景子代理撞到上限時，給主對話的通知是 `Background subagent <id> failed before it finished.`。
 - **新行為**：三處訊息都是「步數用完了，還沒整理出回答就停了下來。查詢結果可能不完整，不能當成結論；可以接著問，或把範圍縮小再試。」，失敗碼仍是 `UNKNOWN`。英文原文只進伺服器日誌。背景子代理的通知改成 `Background subagent <id> ran out of steps before it finished.`。
 
-受影響的：用訊息開頭的 `Recursion limit of` 認這種失敗的腳本與客戶端（[native 步數上限的錯誤碼改名](../../v0.6.2/native-step-limit-code/guide.md)的遷移步驟就是這樣教的）。
+受影響的：用訊息開頭的 `Recursion limit of` 認這種失敗的腳本與客戶端（[native 步數上限的錯誤碼改名](https://github.com/DemianLi/nexus-agent/blob/v0.7.0/docs/upgrade-guide/v0.6.2/native-step-limit-code/guide.md)的遷移步驟就是這樣教的）。
 
 ## 遷移
 

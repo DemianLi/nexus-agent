@@ -242,15 +242,15 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
   沒寫的收下丟掉；用 zod 寫的插件用 `@nexus/tools` 的 `zodTool` 宣告（`schema` 與 `run(args, exec)`）：它經 `z.toJSONSchema(schema, { io: 'input' })` 產 `parameters`，`execute` 先 `safeParse`，驗不過回 `ok: false` 加 `z.prettifyError` 的輸出、不拋錯；預期中的拒絕用同一個套件的 `refusal(content, error?)`。**`parameters` 是 input 模式；送上線時，沒寫 `additionalProperties` 的物件補 `false`**，
   與遷移前的 zod 工具逐字相同。補的是**宿主**：轉接器在 `harness/packages/nexus-tool-adapter`（`@nexus/tool-adapter`），把 `NexusTool` 轉成 LangChain 工具，
   只有宿主 import 它，SDK 的 lint 擋插件原始碼 import；插件不碰 LangChain。主版號跳 major，宣告 `^1.x` 的消費者停在 PENDING，
-  樹上的消費者宣告 `^2.0.0`，goal（要 `deferContext`）宣告 `^2.1.0`，ask-user 宣告 `^2.13.0`（升級指南 [`tools-contract-2`](upgrade-guide/v0.6.0/tools-contract-2/guide.md)）。
+  樹上的消費者宣告 `^2.0.0`，goal（要 `deferContext`）宣告 `^2.1.0`，ask-user 宣告 `^2.13.0`（升級指南 [`tools-contract-2`](https://github.com/DemianLi/nexus-agent/blob/v0.7.0/docs/upgrade-guide/v0.6.0/tools-contract-2/guide.md)）。
   一致性套件多一格 `schema-json`。
   `2.2.0`（#2353）起 `NexusTool` 多一格選填的 `concludesTurn`：宣告「這顆工具可能在本體裡呼叫 `exec.concludeTurn()` 收這一輪」，轉接器把它轉成
   LangChain 工具的 `returnDirect`。`concludeTurn()` 只對宣告了的工具有效，宣告了也只有呼叫了才收（升級指南
-  [`nexus-tool-concludes-turn`](upgrade-guide/v0.6.0/nexus-tool-concludes-turn/guide.md)）。這一格是基座的產物：基座的 tools 路由只認靜態的
+  [`nexus-tool-concludes-turn`](https://github.com/DemianLi/nexus-agent/blob/v0.7.0/docs/upgrade-guide/v0.6.0/nexus-tool-concludes-turn/guide.md)）。這一格是基座的產物：基座的 tools 路由只認靜態的
   `returnDirect` 名單，dsh 的迴圈在整批工具跑完之後才判，不需要事先宣告；換掉基座（#2356）之後拿掉。
   **相容層的 `registry.tools.register` 也收 `NexusTool`**（#2353）：註冊當下經組裝點交給 `createRegistry` 的 `adaptTool`（產品路徑上是轉接器的
   `toLangChainTool`）轉成 LangChain 工具，表裡放轉出來的那一顆；沒交 `adaptTool` 就在註冊當下拋。plan-mode 的 `exit_plan_mode` 走這條：插件留在相容層，工具本體是 `NexusTool`。
-  `2.3.0`（#2353）起再多三格選填的欄位（主要給 MCP 工具），不宣告的工具行為不變（升級指南 [`tools-contract-2-3`](upgrade-guide/v0.6.0/tools-contract-2-3/guide.md)）。
+  `2.3.0`（#2353）起再多三格選填的欄位（主要給 MCP 工具），不宣告的工具行為不變（升級指南 [`tools-contract-2-3`](https://github.com/DemianLi/nexus-agent/blob/v0.7.0/docs/upgrade-guide/v0.6.0/tools-contract-2-3/guide.md)）。
   **`rawParameters: true`**：`parameters` 是外部給的 JSON Schema（`$ref`、`anyOf`、`format` 都可能有），原樣送上線、照 JSON Schema 驗，
   不補 `additionalProperties`，根物件沒有 `properties` 時補一個空的，沒寫 `additionalProperties: false` 的多帶鍵原樣交給 `execute`；錯誤句是 LangChain 那一層的「Received tool input did not match expected schema」。
   **`timeoutMs`**：一次呼叫的預算，照 dsh 的 `ToolDefinition.timeoutMs`；轉接器轉成 LangChain 的 `defaultConfig.timeout`，到期舉起 `exec.signal`，逾時句講出這個數字。
@@ -258,7 +258,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
 - **工具接縫 2.6.1：`tools/execute` 交回結果的內容形狀**（`@nexus/tools`，#2416）。監聽者交回改過的 `message` 結果時：給了新的 `blocks`（跟工具本體那則造出的視圖不是同一個參照）就照 `blocks`；
   `blocks` 還是那一份（`{ ...view, … }` 一路展開帶過去的也算）時，形狀照本體回的那則——`content` 沒換就沿用原本的內容，換了就照原本是字串或陣列給新的文字，
   陣列裡的圖之類的非文字塊這時不留，要留就自己給新的 `blocks`。這時換上的 `content` 要是字串（省略也算換了），不是就拋 `TypeError`。修補號：介面不變，消費者的範圍不用改。
-- **工具接縫 2.9.0：`shape`、`command` 視圖的內容與行為改變**（`@nexus/tools`，#2575；升級指南 [`tools-contract-2-9`](upgrade-guide/v0.6.0/tools-contract-2-9/guide.md)）。
+- **工具接縫 2.9.0：`shape`、`command` 視圖的內容與行為改變**（`@nexus/tools`，#2575；升級指南 [`tools-contract-2-9`](https://github.com/DemianLi/nexus-agent/blob/v0.7.0/docs/upgrade-guide/v0.6.0/tools-contract-2-9/guide.md)）。
   `@nexus/tools` 自己的型別不變，改的是 `@nexus/core` 的工具事件契約（`tools/execute`、`tools/post-execute`、`tools/result`），經 `registry.events.on` 登記的監聽者看得到；
   `ToolThread.on('tools/execute', …)`（2.7.0）拿到的是不透明的 `ToolExecuteOutcome`，只有時刻改變。要用新欄位的消費者宣告 `^2.9.0`，不用的不必改範圍；受行為改變影響的見下面。
   - **新增**（向後相容）：
