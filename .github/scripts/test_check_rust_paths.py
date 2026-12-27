@@ -33,9 +33,6 @@ class Tree:
         assert old in text, (rel, old)
         path.write_text(text.replace(old, new, count), encoding='utf-8')
 
-    def move(self, rel: str, old: str, new: str) -> None:
-        self.edit(rel, old, new)
-
 
 class RealRepoTest(unittest.TestCase):
     def test_this_repo_passes(self) -> None:

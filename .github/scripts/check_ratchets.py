@@ -15,7 +15,6 @@ ROOT = Path(__file__).resolve().parents[2]
 BASELINE_DIR = '.github/ratchets'
 LEGACY_BASELINE = '.github/ratchets.json'
 SCRIPT = '.github/scripts/check_ratchets.py'
-FOLDER_AWARE = 'BASELINE_DIR'
 REGULAR_MODES = ('100644', '100755')
 EXTENSIONS = ('.ts', '.tsx', '.js', '.mjs', '.cjs', '.rs', '.py', '.sh', '.yml', '.yaml', '.css', '.toml')
 EXCLUDED_PREFIXES = ('references/', 'vendor/', 'apps/web/src/vendor/', 'docs/')
@@ -242,16 +241,9 @@ def baseline_at(root: Path, rev: str) -> Counts | None:
 
 def _baseline_at(root: Path, rev: str) -> Counts | None:
     folder = tree_entries(root, rev, BASELINE_DIR)
-    legacy = tree_entries(root, rev, LEGACY_BASELINE)
     script = git(root, 'show', f'{rev}:{SCRIPT}')
     if folder and (folder[0][1] != 'tree' or folder[0][0] != '040000'):
         raise BaselineError(f'{rev}:{BASELINE_DIR} 不是資料夾（模式 {folder[0][0]}），基準只收一般資料夾。')
-    if folder and legacy:
-        raise BaselineError(f'{rev} 的 {BASELINE_DIR}/ 與 {LEGACY_BASELINE} 並存，只能留一份。')
-    if legacy:
-        if script.returncode == 0 and FOLDER_AWARE in script.stdout.decode('utf-8', 'replace'):
-            raise BaselineError(f'{rev} 的 {SCRIPT} 讀的是 {BASELINE_DIR}/，不該還有 {LEGACY_BASELINE}。')
-        return parse_legacy(rev, regular_blob(root, rev, legacy[0]))
     if folder:
         entries = [e for e in tree_entries(root, rev, f'{BASELINE_DIR}/') if e[2].endswith('.json')]
         return assemble({path: regular_blob(root, rev, (mode, kind, path)) for mode, kind, path in entries})
@@ -259,16 +251,6 @@ def _baseline_at(root: Path, rev: str) -> Counts | None:
         return {rule: {} for rule in RULES}
     print(f'{rev} 還沒有 {SCRIPT}，略過「基準只能降」的比對。')
     return None
-
-
-def parse_legacy(rev: str, text: str) -> Counts:
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError as e:
-        raise BaselineError(f'{rev}:{LEGACY_BASELINE} 不是合法的 JSON：{e}') from e
-    if not isinstance(data, dict) or not all(isinstance(data.get(rule, {}), dict) for rule in RULES):
-        raise BaselineError(f'{rev}:{LEGACY_BASELINE} 的格式不對。')
-    return {rule: dict(data.get(rule, {})) for rule in RULES}
 
 
 def main() -> int:
