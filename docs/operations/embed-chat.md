@@ -250,7 +250,7 @@
 
 2. 起 serve 的 `docker run` 加上 `-p <主機的區網 IP>:18080:8080`。轉送代理跟 serve 共用網路，所以 port 要開在 serve 的容器上。
 
-   容器已經在跑時，`docker restart` 不會加上 port。要移除容器，帶著原本的參數和掛載重新 `docker run`。移除之前，先照[第一次加覆寫檔](accounts.md#第一次加覆寫檔)第 3 步的 Docker 部分核對掛載、存下設定。沒有掛 volume 就移除，帳號和對話會不見。以後每次重建 serve 的容器，也要移除轉送代理的容器，再做一次第 3 步。
+   容器已經在跑時，`docker restart` 不會加上 port。要移除容器，帶著原本的參數和掛載重新 `docker run`。移除之前，先照[第一次加覆寫檔](accounts.md#第一次加覆寫檔)第 3 步的 Docker 部分核對掛載、存下設定。沒有掛 volume 就移除，帳號和對話會不見。serve 起來之後，照那一節第 4 步刪掉存的檔。檔案裡可能有金鑰，而且沒刪的話，下次存設定會失敗。以後每次重建 serve 的容器，也要移除轉送代理的容器，再做一次第 3 步。
 3. 起轉送代理。serve 的 port 不是 8787 時，加 `-e SERVE_PORT=<port>`。
 
    ```bash

@@ -162,7 +162,7 @@
    - 存放區：`thread-deletion-store` 那一列的 `path`，沒寫就是 `<home>/sessions-deleted`。`grep` 說找不到這個資料夾，代表還沒有對話被刪到這裡。
 3. 看列出來的日誌，路徑裡有對話的編號。除了確定不要的那幾條對話，還有別的日誌提到它，就不能刪。
    - 分支出來的對話跟原本的對話共用同一個資料夾，每一條都不用了才能刪。
-   - 在存放區的是[復原刪掉的對話](session-log.md#復原刪掉的對話)，寬限期內還可以復原。私有資料夾刪了就沒了，復原對話也拿不回裡面的檔。
+   - 在存放區的是[已刪除的對話](session-log.md#復原刪掉的對話)，寬限期內還可以復原。私有資料夾刪了就沒了，復原對話也拿不回裡面的檔。
    - 一份都沒列出來也先不要刪，回頭核對名字和兩個位置。
 4. 刪掉 `$NEXUS_AGENT_HOME/thread-roots/` 底下對應的那一個。刪了救不回來。systemd 部署：`sudo -u nexus-agent rm -r /var/lib/nexus-agent/thread-roots/thread-<編號>`。Docker：`docker exec nexus-agent rm -r /var/lib/nexus-agent/thread-roots/thread-<編號>`。
 

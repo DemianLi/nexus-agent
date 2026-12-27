@@ -225,7 +225,7 @@ export const MAX_GUIDANCE_BYTES = 16384;
 /**
  * `exit_plan_mode` 給模型看的描述。
  *
- * 照 dsh 的 schema（`docs/reference/tool-catalog.zh.md` 的 `@deepseek-ai/dsh-plan-mode` 條目）：
+ * 照 dsh 的 schema（它自己的 `docs/tool-catalog.zh.md` 的 `@deepseek-ai/dsh-plan-mode` 條目）：
  * 只在計劃模式下用、送完整的 markdown、以一個為計劃命名的 `#` 標題開頭、被要求繼續
  * 規劃時反饋會從工具結果回來。
  */
