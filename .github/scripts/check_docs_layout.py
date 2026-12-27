@@ -29,7 +29,21 @@ RULES = {
     'top_level': '最上層只有地圖',
     'history': '不寫經過',
     'mixed': '種類不混',
+    'length': '單份不過長',
 }
+# 每種文件最多幾行，空行與程式碼區塊都算。要加內容而超過時，拆成兩份，不調高。
+MAX_LINES = {
+    '地圖': 150,
+    '操作步驟': 450,
+    '查閱': 500,
+    '內部說明': 800,
+    '開發規則': 900,
+    '決策': 50,
+    '設計': 650,
+    '紀錄': 300,
+}
+# 程式產生的，長度跟著程式走，拆不了。
+GENERATED = ('docs/reference/persistence-catalog.md', 'docs/reference/tool-catalog.md')
 CODE_SUFFIXES = ('.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.rs', '.py', '.sh', '.css', '.html', '.vue')
 TOP_LEVEL = ('docs/README.md', LAYOUT)
 # 整理後才會有檔的位置，清單裡可以先列著。
@@ -132,9 +146,12 @@ def measure(root: Path, layout: Layout, files: list[str]) -> Violations:
         if path not in walked:
             found['reachable'][path] = '從根目錄 README.md 沿著相對連結走不到，在地圖或上一層文件加連結。'
         kind = layout.kind_of(path)
+        source = (root / path).read_text(encoding='utf-8')
+        lines = len(source.splitlines())
+        if path not in GENERATED and lines > MAX_LINES[kind]:
+            found['length'][path] = f'共 {lines} 行，{kind}類最多 {MAX_LINES[kind]} 行。按主題拆成兩份。'
         if kind not in (PROCEDURE, LOOKUP):
             continue
-        source = (root / path).read_text(encoding='utf-8')
         card = history_line(source)
         if card is not None:
             found['history'][path] = f'第 {card} 行寫了卡號或 issue、PR 網址。{kind}類只寫現況，拿掉，或移到〈{KNOWN_ISSUES}〉那一節。'
