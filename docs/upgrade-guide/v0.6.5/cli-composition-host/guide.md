@@ -14,7 +14,7 @@ description: CLI 的 `--composition` 多起一個 `nexus-host`，MCP 與會話�
   - 會話日誌由組合行程寫（帶 `--session-log-root`）；讀、續接照舊在 Node 行程，檔案格式不變，serve 與 CLI 寫的同一條對話可以互讀。
   - 宿主的位置：環境變數 `NEXUS_HOST_BIN`，沒設就找 `nexus-composition` 旁邊的 `nexus-host`；找不到或起不來，CLI 起不來（退出碼 1）。
   - 不加 `--composition` 的 CLI 行為不變。
-  - 行程模型見 [`operations.md`](../../../operations.md)〈CLI 的行程模型：`--composition`〉。
+  - 行程模型見 [行程模型查閱表](../../../reference/process-model.md#cli-的組合模式)〈CLI 的組合模式〉。
 
 受影響的是：用 `--composition` 的人，與用行程數、子行程名稱做監控或沙箱白名單的部署（開了旗標的 CLI 多一個 `nexus-host` 子行程；暫存目錄的 `nxc-` 資料夾多放宿主的清單與 socket）。
 
