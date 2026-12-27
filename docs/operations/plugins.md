@@ -78,7 +78,33 @@ sudo jq '.rows[] | select(.sync != "same")' /var/lib/nexus-agent/plugin-snapshot
 
 一次可能要等幾秒，因為寫進去之前會先試掛一次。有 MCP server 連不上時會更久。
 
-帶 `--workspace` 的 serve 不能停用 `sandbox-policy` 和 `permission-presets`。`nexus-plugin` 帶著同一個 `--workspace` 時會拒絕，什麼都不寫。漏帶 `--workspace` 時只會警告、照樣寫進去，之後每條新對話都開不起來，重啟後 serve 也起不來。用 `nexus-plugin enable <id>` 救回。
+帶 `--workspace` 的 serve 不能停用 `sandbox-policy` 和 `permission-presets`。`nexus-plugin` 帶著同一個 `--workspace` 時會拒絕，什麼都不寫。漏帶 `--workspace` 時只會警告、照樣寫進去，之後每條新對話都開不起來，重啟後 serve 也起不來。
+
+救回時，指令要拿掉 `--workspace`，不然兩列都停用時，啟用哪一列都會被拒絕。下面兩道都跑，本來就啟用的那一列不會變。
+
+用 systemd 部署：
+
+```bash
+sudo -u nexus-agent env NEXUS_AGENT_HOME=/var/lib/nexus-agent node /opt/nexus-agent/current/lib/plugin-cli.js enable sandbox-policy
+sudo -u nexus-agent env NEXUS_AGENT_HOME=/var/lib/nexus-agent node /opt/nexus-agent/current/lib/plugin-cli.js enable permission-presets
+```
+
+用 Docker 部署，容器還在跑：
+
+```bash
+docker exec -i nexus-agent node /opt/nexus-agent/current/lib/plugin-cli.js enable sandbox-policy
+docker exec -i nexus-agent node /opt/nexus-agent/current/lib/plugin-cli.js enable permission-presets
+```
+
+用 Docker 部署，容器已經起不來：先停掉它，再用同一個映像和同一個 home volume 跑。映像和 volume 的名字換成你的。
+
+```bash
+docker stop -t 45 nexus-agent
+docker run --rm -v nexus-home:/var/lib/nexus-agent --entrypoint node nexus-agent:0.7.0 /opt/nexus-agent/current/lib/plugin-cli.js enable sandbox-policy
+docker run --rm -v nexus-home:/var/lib/nexus-agent --entrypoint node nexus-agent:0.7.0 /opt/nexus-agent/current/lib/plugin-cli.js enable permission-presets
+```
+
+serve 還在跑的話，新對話就開得起來。已經起不來的話，再[重啟 serve](#重啟-serve)。
 
 ## 改一列的設定
 
@@ -198,6 +224,29 @@ Docker 的 patch 檔要放進映像，擁有者是 uid 10001，做法見[在 Doc
 
 patch 檔的改動不會記進變更紀錄。能用 `nexus-plugin` 改的，就不要寫在 patch 檔。
 
+### 拿掉用 patch 檔加的一列
+
+先拿掉 `--patch`，再刪檔。順序反了，清單會讀不起來，serve 也起不來。
+
+檔裡還有別的列要留時，不要照下面做：只從檔裡刪掉那一列，留著 `--patch`，再重啟 serve。
+
+1. 從 serve 的啟動指令拿掉 `--patch /etc/nexus-agent/plugins/extra.yml`。
+2. [重啟 serve](#重啟-serve)。上一步改了啟動參數，照那一節開頭的做法。
+3. `nexus-plugin` 和 `nexus-dump` 裡加過這個 `--patch` 的話，也拿掉。
+4. 印一次清單，確認那一列不在了。沒有印出東西才對。
+
+   ```bash
+   nexus-dump | grep 'id: my-probe$'
+   ```
+
+5. 刪掉 patch 檔和它的模組檔。
+
+   ```bash
+   sudo rm /etc/nexus-agent/plugins/extra.yml /etc/nexus-agent/plugins/my-probe.mjs
+   ```
+
+用 Docker 部署時，檔在映像裡，第 5 步改成從 Dockerfile 拿掉放這些檔的 `COPY`，下次建映像就沒有。檔裡還有別的列要留時，改完檔要重建映像，再照[重啟 serve](#重啟-serve)開頭的做法用新映像重新 `docker run`。
+
 ## 接一台 MCP server
 
 同一台 server 由所有使用者共用一條連線。先確認它不會把某個人的登入或資料留在連線上。
@@ -221,6 +270,11 @@ patch 檔的改動不會記進變更紀錄。能用 `nexus-plugin` 改的，就�
 3. server 需要金鑰時，不要寫在這個檔，做法見[多人共用主機的部署清單](../operations.md#多人共用主機的部署清單)。
 4. 在啟動指令加上 `--patch`，再照[重啟 serve](#重啟-serve)開頭的做法讓它生效。
 5. 開一條新對話，請模型用那台的工具。沒有工具的話，在伺服器日誌找 `mcp-client(crm)` 或 `警告：`。server 當時沒起來的話，起來之後開新對話就有工具，不用重啟 serve。
+
+要撤掉 `exempt`，讓工具恢復成先問人：
+
+1. 在 patch 檔的 `exempt` 刪掉那個工具的名字。一個都不留時，整個 `approval` 刪掉。
+2. [重啟 serve](#重啟-serve)。重啟之前，已經開著的對話用那個工具還是不會問。用 Docker 部署時，改完檔要重建映像，再照那一節開頭的做法用新映像重新 `docker run`。
 
 核准、重連和時限的規則，見 [MCP 工具查閱表](../reference/mcp-tools.md)。
 

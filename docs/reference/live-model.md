@@ -75,6 +75,7 @@ compat:
 - 有 `off` 和 `default` 以外的等級時，`chatTemplateKwargs` 一定要有一格寫 `{ $var: thinking.effort }`。
 - 不會推理的模型寫 `reasoningEfforts: false`，或整格不寫。
 - 沒選等級時，模型推不推理看它自己的預設。
+- 沒有 `compat.chatTemplateKwargs` 時，選了 `off` 也什麼都不送，推理不會因此關掉。
 - 換一顆不認得 `chat_template_kwargs` 的模型時，那一筆不要寫 `compat`（`reasoningEfforts` 只留 `off`、`default`，或寫 `false`），或另外量它自己的寫法。不認得的參數可能讓請求整個 400，也可能靜靜沒效果。
 - `defaultEffort` 要逐顆量過才寫。量過有模型開了推理之後，大多不呼叫工具。
 - 換模型之後，看回覆的推理 token 確認推理有沒有照你寫的開關。
