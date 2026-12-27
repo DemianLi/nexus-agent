@@ -75,10 +75,10 @@ class ClassifyTest(unittest.TestCase):
             self.assertTrue(classify([path], [path], False, 0).sync, path)
 
     def test_md_only_overlap_skips(self) -> None:
-        self.assertFalse(classify(['docs/operations.md'], ['docs/operations.md', 'a.ts'], False, 0).sync)
+        self.assertFalse(classify(['docs/operations/upgrade.md'], ['docs/operations/upgrade.md', 'a.ts'], False, 0).sync)
 
     def test_md_overlap_plus_code_overlap_needs_sync(self) -> None:
-        self.assertTrue(classify(['docs/operations.md', 'a.ts'], ['docs/operations.md', 'a.ts'], False, 0).sync)
+        self.assertTrue(classify(['docs/operations/upgrade.md', 'a.ts'], ['docs/operations/upgrade.md', 'a.ts'], False, 0).sync)
 
     def test_upper_case_md_is_still_a_doc(self) -> None:
         self.assertFalse(classify(['README.MD'], ['README.MD'], False, 0).sync)

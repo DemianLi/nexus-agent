@@ -107,7 +107,7 @@ class WebTest(unittest.TestCase):
         self.assertIn('harness/apps/harness/src/x.ts', errors[0])
 
     def test_relative_path_into_other_package_or_docs_fails(self) -> None:
-        for path in ('../../../harness/packages/nexus-core/src/a.ts', '../../../docs/tool-catalog.md'):
+        for path in ('../../../harness/packages/nexus-core/src/a.ts', '../../../docs/reference/tool-catalog.md'):
             with self.subTest(path=path):
                 self.assertEqual(len(run({'web/src/features/a.test.ts': f"new URL('{path}', import.meta.url);\n"})), 1)
 
