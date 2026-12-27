@@ -1,7 +1,7 @@
 /**
- * `docs/operations.md`〈用 systemd 常駐〉那份單元檔範本的紅燈。
+ * `harness/deploy/nexus-agent.service` 的紅燈。
  *
- * 範本是文件裡的一段文字，沒人跑它就沒人知道它跟程式碼脫鉤了。這裡把它讀出來，釘住六件會靜靜壞掉的事：
+ * 沒人跑這份單元檔就沒人知道它跟程式碼脫鉤了。這裡把它讀出來，釘住會靜靜壞掉的事：
  * `TimeoutStopSec` 要比 serve 自己的收尾上限與 per-thread 監督行程的最壞停機都大、`KillMode` 是 `mixed`、
  * `ExecStart` 直接 exec node 且旗標是 serve 真的收的、
  * home 與工作區不重疊（重疊會讓 serve 起不來）、key 不寫進單元檔、
@@ -17,7 +17,7 @@ import { PROCESS_SHUTDOWN_TIMEOUT_MS } from './process-shutdown.js';
 import { parseServeArgs } from './serve-run.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const operationsDoc = join(here, '../../../../docs/operations.md');
+const unitFile = join(here, '../../../deploy/nexus-agent.service');
 const supervisorArgs = join(here, '../../../native/sandbox-spawner/src/supervisor/args.rs');
 const supervisorMod = join(here, '../../../native/sandbox-spawner/src/supervisor/mod.rs');
 
@@ -40,17 +40,6 @@ function supervisorLadderLength(name: string): number {
 }
 
 type Unit = Record<string, Record<string, string[]>>;
-
-/** 取出文件裡兩個標記之間的 ini 區塊。標記不在就丟錯，不回空字串。 */
-function extractUnitText(markdown: string): string {
-  const match =
-    /<!-- systemd-unit:begin[^>]*-->\s*```ini\n([\s\S]*?)\n```\s*<!-- systemd-unit:end -->/u.exec(
-      markdown,
-    );
-  if (match?.[1] === undefined)
-    throw new Error('operations.md 找不到 systemd-unit 標記包住的 ini 區塊');
-  return match[1];
-}
 
 /** 最小的 ini 解析：`[段]`、`鍵=值`（同鍵可重複）、`#` 開頭是註解。 */
 function parseUnit(text: string): Unit {
@@ -81,7 +70,7 @@ function one(unit: Unit, section: string, key: string): string {
   return values[0];
 }
 
-const unitText = extractUnitText(readFileSync(operationsDoc, 'utf8'));
+const unitText = readFileSync(unitFile, 'utf8');
 const unit = parseUnit(unitText);
 const execStart = one(unit, 'Service', 'ExecStart').split(/\s+/u);
 // node 後面、入口 .js 之前的是 node 自己的旗標（例如 --max-old-space-size）；入口之後才是 serve 的旗標。
@@ -89,7 +78,7 @@ const entryIndex = execStart.findIndex((arg, i) => i > 0 && !arg.startsWith('-')
 const nodeFlags = execStart.slice(1, entryIndex);
 const serveArgs = execStart.slice(entryIndex + 1);
 
-describe('operations.md 的 systemd 單元檔範本', () => {
+describe('nexus-agent.service', () => {
   it('KillSignal 是 SIGTERM，TimeoutStopSec 比 serve 的收尾上限大', () => {
     expect(one(unit, 'Service', 'KillSignal')).toBe('SIGTERM');
     const seconds = Number(one(unit, 'Service', 'TimeoutStopSec'));
@@ -172,11 +161,7 @@ describe('operations.md 的 systemd 單元檔範本', () => {
   });
 });
 
-describe('extractUnitText／parseUnit', () => {
-  it('標記不在就丟錯，不回空字串', () => {
-    expect(() => extractUnitText('# 沒有範本')).toThrow(/找不到/u);
-  });
-
+describe('parseUnit', () => {
   it('同鍵重複與認不得的行都不吞掉', () => {
     expect(parseUnit('[A]\nk=1\nk=2').A?.k).toEqual(['1', '2']);
     expect(() => parseUnit('k=1')).toThrow(/認不得/u);
