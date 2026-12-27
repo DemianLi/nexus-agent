@@ -87,7 +87,7 @@ class TreeTest(unittest.TestCase):
             'web/e2e/scroll-follow.e2e.ts',
             'web/e2e/my-zz-probe.ts',
             'web/src/zz-probe.ts',
-            'docs/operations.md',
+            'docs/operations/upgrade.md',
             '.github/scripts/test_check_e2e_diagnostics.py',
         ):
             with self.subTest(path=path):

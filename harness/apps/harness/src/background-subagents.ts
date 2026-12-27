@@ -191,7 +191,7 @@ export interface BackgroundParentPort {
 export interface BackgroundTurnFailure {
   /** 子代理的 run id。 */
   readonly runId: string;
-  /** `seq` 所在的那份日誌的 id：子代理自己的，`<主對話的 thread id>/<runId>`（落盤的檔名見 `docs/operations.md`〈從回報追到請求〉）。 */
+  /** `seq` 所在的那份日誌的 id：子代理自己的，`<主對話的 thread id>/<runId>`（落盤的檔名見 `docs/reference/session-log.md`〈檔案位置〉）。 */
   readonly sessionId: string;
   readonly seq: number;
   readonly code: string;

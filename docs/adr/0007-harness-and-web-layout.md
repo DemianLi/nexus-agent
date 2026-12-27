@@ -1,6 +1,6 @@
 # 項目倉庫分成 harness 與 web 兩個頂層目錄
 
-2026-11-23 的決定（類別：項目）。倉庫根只留 `harness/`、`web/`、`docs/`、`.github/` 與兩邊共用的 workspace、lockfile、tsconfig、eslint、prettier、tsdown、vitest 設定。`web/` 本身就是 web 套件；`harness/` 底下是 `apps/harness/`、`packages/`、`native/`、`vendor/`、`scripts/`，也就是原本放在根目錄的 `apps/harness`、`packages/`、`native/`、`vendor/`、`scripts/`。只搬檔與改路徑，行為不變；`.env` 往上找的層數、spawner 的搜尋範圍與發版成員的算法這三處跟著搬家改，各自在 [`operations.md`](../operations.md) 與測試裡說明。
+2026-11-23 的決定（類別：項目）。倉庫根只留 `harness/`、`web/`、`docs/`、`.github/` 與兩邊共用的 workspace、lockfile、tsconfig、eslint、prettier、tsdown、vitest 設定。`web/` 本身就是 web 套件；`harness/` 底下是 `apps/harness/`、`packages/`、`native/`、`vendor/`、`scripts/`，也就是原本放在根目錄的 `apps/harness`、`packages/`、`native/`、`vendor/`、`scripts/`。只搬檔與改路徑，行為不變；`.env` 往上找的層數、spawner 的搜尋範圍與發版成員的算法這三處跟著搬家改，各自在[舊位置的 `.env`](../reference/credentials.md#舊位置的-env)、[沙箱怎麼起外部程式](../internals/sandbox.md#沙箱怎麼起外部程式)與測試裡說明。
 
 為什麼這樣切：web 只相依 `@nexus/wire`，harness 與 `harness/scripts/` 不讀也不 import web（`.github/scripts/check_boundary.py` 擋），兩邊的邊界已經由 gate 守住；頂層目錄把這條邊界變成目錄結構，看目錄就知道哪一邊是前端。協作用的檔（agent 設定、協作流程文件與它的 hook 與測試）不屬於產品，移出項目倉庫，由外層的本地 git 管，項目倉庫單獨 clone 就是完整的產品原始碼與規範。
 

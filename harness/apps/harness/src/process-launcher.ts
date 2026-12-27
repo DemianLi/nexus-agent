@@ -590,11 +590,11 @@ export interface LaunchContext {
 export type LaunchMode = ProcessModel | 'composition';
 
 export const DEV_ONLY_NOTICE =
-  'macOS 原生 serve 只給開發與試用，不能拿來部署：走單一組合行程加宿主（不經 Cordis、不起監督行程），所有對話共用一個行程，沒有每條對話的行程隔離。正式部署用 Docker 映像（docs/operations.md〈在 Docker 裡跑〉）';
+  'macOS 原生 serve 只給開發與試用，不能拿來部署：走單一組合行程加宿主（不經 Cordis、不起監督行程），所有對話共用一個行程，沒有每條對話的行程隔離。正式部署用 Docker 映像（docs/operations/docker.md）';
 
 function unsupportedPlatform(platform: NodeJS.Platform): Error {
   return new Error(
-    `serve 不支援在 ${platform} 原生跑：出貨的 per-thread 只在 Linux 起得來（監督行程要 signalfd、/proc 與 PR_SET_PDEATHSIG），原生的開發路徑只有 macOS。請用 Docker 映像跑（docs/operations.md〈在 Docker 裡跑〉）；只是要試，明講 --process-model single`,
+    `serve 不支援在 ${platform} 原生跑：出貨的 per-thread 只在 Linux 起得來（監督行程要 signalfd、/proc 與 PR_SET_PDEATHSIG），原生的開發路徑只有 macOS。請用 Docker 映像跑（docs/operations/docker.md）；只是要試，明講 --process-model single`,
   );
 }
 

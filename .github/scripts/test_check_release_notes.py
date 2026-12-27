@@ -304,12 +304,12 @@ class Inline(Base):
         for content, offending in (
             ('[](https://example.com)', '['), ('[ ](https://example.com)', '['), ('[  ](https://example.com)', '['), ('[a](https://)', '['),
             ('[\u3000](https://example.com)', '['), ('[a[b](https://example.com)', '['), ('[a](https://example.com)[)', '['), ('![圖](https://example.com)', '!['),
-            ('[a](http://example.com)', '['), ('[a](../operations.md)', '['), ('[a](<https://example.com>)', '['),
+            ('[a](http://example.com)', '['), ('[a](../operations/upgrade.md)', '['), ('[a](<https://example.com>)', '['),
             ('[a]( https://example.com)', '['), ('[a](https://x.y "`") [b](../c.md) `d', '['), ('[a](https://example.com "標題")', '['),
             ('[a](https://example.com/`)', '['), ('[a](https://example.com/<)', '['), ('[a](https://example.com/>)', '['),
             ('[a](https://example.com/()', '['), ('[a](https://example.com/\\)', '['), ('[a](https://example.com', '['),
             ('[`code`](https://example.com)', '['), ('[<b>](https://example.com)', '['), ('[a[b]](https://example.com)', '['),
-            ('[http://x](https://example.com)', '['), ('[指南][g]', '['), ('[g]: ../operations.md', '['), ('多一個 ]', ']'), ('《a](https://example.com)', ']'),
+            ('[http://x](https://example.com)', '['), ('[指南][g]', '['), ('[g]: ../operations/upgrade.md', '['), ('多一個 ]', ']'), ('《a](https://example.com)', ']'),
         ):
             with self.subTest(content=content):
                 self.rejected(content, offending)

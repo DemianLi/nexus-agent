@@ -2,7 +2,7 @@
 
 這一頁給使用者和主機管理者。每個值的意思見[權限查閱表](../reference/permissions.md)，沙箱怎麼擋見[檔案圍堵與沙箱怎麼運作](../internals/sandbox.md)。
 
-**檔案權限防的是模型失手，不是惡意程式。** 多人共用主機要另外加帳號或容器隔離，做法見[多人共用主機的部署清單](../operations.md#多人共用主機的部署清單)。
+**檔案權限防的是模型失手，不是惡意程式。** 多人共用主機要另外加帳號或容器隔離，做法見[在多人共用的主機上部署](shared-host.md)。
 
 ## 改了設定之後怎麼重啟
 
@@ -11,7 +11,7 @@
 | 改了什麼 | systemd 部署 | Docker 部署 |
 | --- | --- | --- |
 | 只改檔的內容：`--patch` 檔、`.env`、用 `plugin` 指令寫的設定 | `sudo systemctl restart nexus-agent` | `docker restart nexus-agent`。放在映像裡的 `--patch` 檔要重建映像，再照下一列移除容器重開 |
-| 改啟動旗標、環境變數或掛載 | 改單元檔（用 `EnvironmentFile=` 的話改那個檔），`sudo systemctl daemon-reload`，再 `sudo systemctl restart nexus-agent` | `docker stop -t 45 nexus-agent`、`docker rm nexus-agent`，再用新的參數 `docker run`。`docker restart` 沿用舊參數。移除前先確認 home 和工作區都有掛 volume |
+| 改啟動旗標、環境變數或掛載 | 改單元檔（用 `EnvironmentFile=` 的話改那個檔），`sudo systemctl daemon-reload`，再 `sudo systemctl restart nexus-agent` | `docker stop -t 45 nexus-agent`、`docker rm nexus-agent`，再用改好的整份參數 `docker run`，原本有的參數和掛載都要帶。`docker restart` 沿用舊參數。移除前先確認 home 和工作區都有掛 volume |
 
 - systemd 的服務連續起不來而停在 `failed` 時，修好原因後先 `sudo systemctl reset-failed nexus-agent`，再 `sudo systemctl start nexus-agent`。
 - `--patch` 檔的擁有者要是 serve 的帳號，群組和其他人不能寫，它上面的每一層目錄也一樣，否則 serve 起不來。用 `sudo` 放檔的例子：`sudo install -m 0600 -o nexus-agent -g nexus-agent permissions.yml /etc/nexus-agent/permissions.yml`。`/etc/nexus-agent` 要先建好。
@@ -96,7 +96,7 @@
 
 3. [重啟 serve](#改了設定之後怎麼重啟)。新對話不重啟也會拿到新設定，開著的對話要重啟才換。
 
-其他說明見 [plugin 清單](../operations.md#plugin-清單)。
+其他說明見[改一列的設定](plugins.md#改一列的設定)。
 
 ### 收回全開
 
@@ -162,7 +162,7 @@
    - 存放區：`thread-deletion-store` 那一列的 `path`，沒寫就是 `<home>/sessions-deleted`。`grep` 說找不到這個資料夾，代表還沒有對話被刪到這裡。
 3. 看列出來的日誌，路徑裡有對話的編號。除了確定不要的那幾條對話，還有別的日誌提到它，就不能刪。
    - 分支出來的對話跟原本的對話共用同一個資料夾，每一條都不用了才能刪。
-   - 在存放區的是[已刪除的對話](../operations.md#已刪除存放區)，寬限期內還可以復原。私有資料夾刪了就沒了，復原對話也拿不回裡面的檔。
+   - 在存放區的是[已刪除的對話](session-log.md#復原刪掉的對話)，寬限期內還可以復原。私有資料夾刪了就沒了，復原對話也拿不回裡面的檔。
    - 一份都沒列出來也先不要刪，回頭核對名字和兩個位置。
 4. 刪掉 `$NEXUS_AGENT_HOME/thread-roots/` 底下對應的那一個。刪了救不回來。systemd 部署：`sudo -u nexus-agent rm -r /var/lib/nexus-agent/thread-roots/thread-<編號>`。Docker：`docker exec nexus-agent rm -r /var/lib/nexus-agent/thread-roots/thread-<編號>`。
 
@@ -226,7 +226,7 @@ serve 說執行檔在舊位置時，照訊息搬到 `harness/native/`。
 
 出廠清單沒有要核准的工具。這個範例把 `write_file` 標成要核准，用假模型，不需要 key。
 
-1. 先[建一個帳號](../operations.md#帳號密碼登入)，再跑一次 `pnpm build`。
+1. 先[建一個帳號](accounts.md#建第一個帳號)，再跑一次 `pnpm build`。
 2. 在 repo 根目錄起 serve：
 
    ```bash

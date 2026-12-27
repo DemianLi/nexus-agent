@@ -167,7 +167,7 @@ export const USAGE = `用法：cli [選項] [要說的話...]
   --agent-loop <langgraph|native>
                        驅動 middleware 的迴圈（預設 langgraph）；CLI 沒有人可問，兩種都一樣：要核准、要問人的工具一律回絕，不停下來等
   --composition        換成組合模式：起一個組合行程（nexus-composition），這個行程自己當葉子，插件經內核組裝，不經 Cordis 樹
-                       組合行程找 $NEXUS_COMPOSITION_BIN，沒設就找監督行程旁邊那一支；只有 v2 契約的插件掛得上（預設關，行程模型見 docs/operations.md）
+                       組合行程找 $NEXUS_COMPOSITION_BIN，沒設就找監督行程旁邊那一支；只有 v2 契約的插件掛得上（預設關，行程模型見 docs/reference/process-model.md）
   --dump-config        把三層疊完的 plugin 設定印出來就退出（一個 plugin 都不載）
                        每一段前面的 # == 註解標明那幾列來自哪個檔、被哪幾層改過
                        不能配 --resume 或要說的話（印設定不跑任何一輪）

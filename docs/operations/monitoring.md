@@ -4,7 +4,7 @@
 
 下面的改設定都要重啟 `serve`。重啟會斷開進行中的對話，先挑沒有人在用的時候做。
 
-怎麼重啟、怎麼帶 `--patch` 檔、`$NEXUS_AGENT_HOME` 在哪、怎麼用 `serve` 的帳號執行，systemd、Docker 和自己在終端機起的都不同，見[照你的部署方式做](process-model.md#照你的部署方式做)。patch 檔的格式見 [plugin 清單](../operations.md#plugin-清單)。檔裡最後一列也拿掉時，內容要寫 `[]`，留空檔或只剩註解 `serve` 會起不來。要刪掉檔案，先從啟動指令拿掉 `--patch`。
+怎麼重啟、怎麼帶 `--patch` 檔、`$NEXUS_AGENT_HOME` 在哪、怎麼用 `serve` 的帳號執行，systemd、Docker 和自己在終端機起的都不同，見[照你的部署方式做](process-model.md#照你的部署方式做)。patch 檔的格式見[用 patch 檔加一列](plugins.md#用-patch-檔加一列)。檔裡最後一列也拿掉時，內容要寫 `[]`，留空檔或只剩註解 `serve` 會起不來。要刪掉檔案，先從啟動指令拿掉 `--patch`。
 
 ## 看伺服器日誌
 
@@ -91,7 +91,7 @@ printf 'format: json\nlevels:\n  default: warn\n' | node <安裝樹>/lib/plugin-
 ls -d "$NEXUS_AGENT_HOME"/sessions/*/t1~002Fbg-1*
 ```
 
-會話日誌有使用者的內容，誰能讀照[會話日誌](../operations.md#會話日誌)的規矩。
+會話日誌有使用者的內容，誰能讀照[保管會話日誌](session-log.md)的規矩。
 
 ## 用探針看 serve 活著沒
 
@@ -102,7 +102,7 @@ ls -d "$NEXUS_AGENT_HOME"/sessions/*/t1~002Fbg-1*
    curl -i http://127.0.0.1:8787/readyz
    ```
 
-   用 `--host` 加 TLS 的，`127.0.0.1` 打不通，[在 Docker 裡跑](../operations.md#在-docker-裡跑)的做法就是這種。網址換成瀏覽器開的那個，並指定內網 CA 的根憑證：
+   用 `--host` 加 TLS 的，`127.0.0.1` 打不通，[用 Docker 安裝](docker.md)的做法就是這種。網址換成瀏覽器開的那個，並指定內網 CA 的根憑證：
 
    ```bash
    curl -i --cacert <根憑證> https://nexus.example.internal:8787/livez
@@ -111,11 +111,11 @@ ls -d "$NEXUS_AGENT_HOME"/sessions/*/t1~002Fbg-1*
 
 2. 把 `/livez` 接到會重啟 `serve` 的監控，用第 1 步打得通的網址。它連不上或逾時，就該重啟。網址寫錯的話，健康的 `serve` 會一直被重啟。
 3. 把 `/readyz` 接到決定能不能送新請求的監控。它不是 `200`，就先別送。
-4. 不想讓網路上的人看到探針，就不要用 `--host`，改走[反向代理](../operations.md#放在反向代理後面)，在代理擋掉這兩個路徑。
+4. 不想讓網路上的人看到探針，就不要用 `--host`，改走[反向代理](reverse-proxy.md)，在代理擋掉這兩個路徑。
 
 對話數到上限時，`/readyz` 照樣回 `200`。要看有沒有到上限，用[指標](#打開指標)。
 
-用 Unix socket 接反向代理時，探針的打法見[放在反向代理後面](../operations.md#放在反向代理後面)。
+用 Unix socket 接反向代理時，探針的打法見[反向代理的〈確認〉](reverse-proxy.md#4-確認)。
 
 ## 讓監控看得到正在關機
 

@@ -24,7 +24,7 @@
 - 檔案政策只管內建的檔案工具，不管網路，也不管 MCP server。
 - `danger-full-access` 仍然擋含 `..` 的路徑。
 - `/shared` 在每一種政策下都是唯讀。
-- `per-thread` 時，對話行程另有核心的寫入限制，`danger-full-access` 也受它管。見[行程模型](../operations.md#行程模型single-與-per-thread)。
+- `per-thread` 時，對話行程另有核心的寫入限制，`danger-full-access` 也受它管。見[對話行程能寫哪裡](process-model.md#對話行程能寫哪裡)。
 
 ### 核准政策
 
@@ -108,7 +108,7 @@
 
 - 出廠清單沒有任何工具要核准。
 - 前景子代理照主對話當下的核准政策。背景子代理一律 `never`。
-- 前景子代理的細節見[前景子代理的核准](../operations.md#前景子代理的核准)。
+- 前景子代理的細節見[前景子代理怎麼運作](../internals/subagents.md#前景子代理)。
 - 一批有多個工具要核准時，一個決定套用到整批。
 - `exit_plan_mode` 不走核准。它問一題「同意這份計劃並離開計劃模式？」，選「繼續規劃」可以寫意見。CLI 沒有人回答，所以會拒絕，要改打 `/plan off`。
 

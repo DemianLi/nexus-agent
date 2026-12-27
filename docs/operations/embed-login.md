@@ -41,7 +41,9 @@ serve 重啟會斷開進行中的對話，用帳號密碼登入的人也要重�
    YAML
    ```
 
-   用 Docker 部署時，前兩行換成 `docker exec -i nexus-agent node /opt/nexus-agent/current/lib/plugin-cli.js config set embed-login --file - \`。想改用 `--patch` 檔，見[第一次加 `--patch` 檔](#第一次加---patch-檔)。
+   用 Docker 部署時，前兩行換成 `docker exec -i nexus-agent node /opt/nexus-agent/current/lib/plugin-cli.js config set embed-login --file - \`。
+
+   想改用 `--patch` 檔，先做第 2 步寫好對應表，再照[第一次加覆寫檔](accounts.md#第一次加覆寫檔)把上面那段 `embed-login` 寫進去。那一節會重啟 serve，做完直接到第 4 步。對應表還沒寫好就重啟，serve 會起不來。
 
 2. 寫身分對應表。`subject` 是嵌入方那邊的帳號，`userId` 是 nexus 這邊的使用者代號。
 
@@ -77,28 +79,6 @@ serve 重啟會斷開進行中的對話，用帳號密碼登入的人也要重�
 5. 把 `/var/lib/nexus-agent/embed-credential-crm` 的內容交給嵌入方的後端工程師。這是服務憑證，serve 第一次啟動時產生。
 
 拿到服務憑證的人可以冒充表上這個嵌入方的任何人。它只能放在後端，不能進瀏覽器，也不要寄在聊天訊息裡。
-
-### 第一次加 `--patch` 檔
-
-檔案的擁有者要是執行 serve 的帳號。檔案和每一層上層資料夾都不能讓群組或其他人寫，否則 serve 起不來。也不能放在 `--workspace` 的資料夾裡。下面只適用 systemd 部署。
-
-1. 建資料夾和檔案。資料夾屬於 root，權限要是 `0755`，不是的話執行 `sudo chmod 755 /etc/nexus-agent`。檔案已經存在時不要跑 `install`，它會把檔案清空。
-
-   ```bash
-   sudo mkdir -p /etc/nexus-agent
-   sudo install -m 0600 -o nexus-agent -g nexus-agent /dev/null /etc/nexus-agent/patch.yml
-   ```
-
-2. 用 `sudoedit /etc/nexus-agent/patch.yml` 寫進上面那段 `embed-login`。空的檔案會讓 serve 起不來。
-3. 用 `sudoedit /etc/systemd/system/nexus-agent.service`，在 `ExecStart` 那一行最後加 `--patch /etc/nexus-agent/patch.yml`，再讓 systemd 重讀單元檔。
-
-   ```bash
-   sudo systemctl daemon-reload
-   ```
-
-4. 回到[開通一個嵌入方](#開通一個嵌入方)第 2 步，寫對應表再重啟。
-
-用 Docker 部署時，`docker restart` 沿用舊的啟動參數，要移除容器，再加上 `--patch` 重新 `docker run`，原本的參數和掛載都要照帶。檔案怎麼放進容器，見[在 Docker 裡跑](../operations.md#在-docker-裡跑)。
 
 ## 加一個人或拿掉一個人
 
@@ -242,4 +222,4 @@ serve 回 `403 identity_rejected` 時，再試也一樣，請主機管理者查�
 
 登入成功卻看到「這不是你的對話」時，先開 `/nexus/` 登出。同一個瀏覽器還留著 nexus 的帳號登入時，serve 會先認帳號，不認票。
 
-票不要寫進元素的屬性或 `localStorage`。頁面上的任何腳本都讀得到那些地方。
+票不要寫進元素的屬性或 `localStorage`。頁面上的任何腳本都讀得到那些地方。元件自己也不存票。

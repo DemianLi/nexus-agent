@@ -468,7 +468,7 @@ describe('resolveProcessModel', () => {
         }
         expect(thrown).toBeInstanceOf(Error);
         const message = (thrown as Error).message;
-        for (const word of [platform, '只在 Linux', 'Docker 映像', '在 Docker 裡跑']) {
+        for (const word of [platform, '只在 Linux', 'Docker 映像', 'docs/operations/docker.md']) {
           expect(message).toContain(word);
         }
       }

@@ -472,7 +472,7 @@ demian 2026-11-30 先定「由設計量完容量與記憶體之後再選」，�
 2. serve 起監督行程的參數（`supervisorLaunch`）：預設帶 `--composition`。
 3. 打包清單：加 `nexus-composition`。
 4. 出貨清單上每一列的 `contract` 欄全為 `v2`，gate 綠。
-5. `docs/operations.md` 講行程模型的段落（`## 行程模型：single 與 per-thread`）與停機順序段落。
+5. 三份行程模型的文件：[操作](../operations/process-model.md)、[查閱](../reference/process-model.md)、[內部](../internals/process-model.md)（停機順序在內部那一份的〈關機的順序〉）。
 6. 升級指南（行為有變的地方，照 `docs/development/release.md`）。
 7. 之後 #3030 才刪 vendor 的 Cordis 與 `cosmokit`，拆相容層，CI 擋回流。
 

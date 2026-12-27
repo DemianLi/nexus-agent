@@ -8,7 +8,7 @@ description: per-thread 的對話行程上了只管寫的 Landlock、改用自�
 ## 變更
 
 - 舊行為：`--process-model per-thread` 時，對話行程沒有任何核心級限制，寫得到 harness home 那一層（稽核紀錄、憑證、`plugin-journal.jsonl`、`config-hash-key.json`）、系統的 `/tmp` 與這個使用者寫得到的任何地方；`TMPDIR` 照 serve 的。
-- 新行為（[#2698](https://github.com/DemianLi/nexus-agent/issues/2698)）：監督行程在 exec 之前替每個對話行程上一份 Landlock，只管寫。准寫的只有 home 底下的 `thread-roots/`、`attachments/`、`cache/`，會話日誌的根，工具結果暫存的根，`/dev/null` 與它自己的暫存目錄（`run/t<序號>`，設成 `TMPDIR`）；`run/` 底下只准建 socket。`--workspace` 只給舊對話（header 沒記根、或記的就是這一次的 `--workspace`）的行程，上得了 Landlock 時，新對話的行程寫不到它。清單與細節見 [`operations.md`](../../../operations.md)〈行程模型：`single` 與 `per-thread`〉。
+- 新行為（[#2698](https://github.com/DemianLi/nexus-agent/issues/2698)）：監督行程在 exec 之前替每個對話行程上一份 Landlock，只管寫。准寫的只有 home 底下的 `thread-roots/`、`attachments/`、`cache/`，會話日誌的根，工具結果暫存的根，`/dev/null` 與它自己的暫存目錄（`run/t<序號>`，設成 `TMPDIR`）；`run/` 底下只准建 socket。`--workspace` 只給舊對話（header 沒記根、或記的就是這一次的 `--workspace`）的行程，上得了 Landlock 時，新對話的行程寫不到它。清單與細節見 [`operations.md`](https://github.com/DemianLi/nexus-agent/blob/v0.7.0/docs/operations.md)〈行程模型：`single` 與 `per-thread`〉。
   - 對話行程起的子行程繼承這份限制，也繼承 `TMPDIR`：`danger-full-access` 模式跑的工具、改動卡的 git，寫到寫根以外都會失敗（`EACCES`，Linux 的 `Permission denied`）。stdio 的 MCP server 在 `per-thread` 下由宿主起，不是對話行程的子行程，不受這份限制，`TMPDIR` 照 serve 的。上 Landlock 會先設 `no_new_privs`，對話行程底下跑 `sudo` 這類 setuid 程式不再提權。
   - 核心上得了 Landlock 時，舊對話的行程不用預熱池，每次要起行程都現起（第一次打開、閒置被收掉後再打開都是），所以預熱池有現成的時候，舊對話比新對話多等一次行程起動。
   - 名額滿、要騰名額時，監督行程先收掉預熱的行程，沒有才逐出閒置的對話；不論有沒有 `--workspace`。

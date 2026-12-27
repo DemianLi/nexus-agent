@@ -22,7 +22,7 @@ description: serve 出貨改成 `per-thread` 之後，同時開著的對話數�
 
 ## 遷移
 
-1. 照 [`operations.md`](../../../operations.md)〈行程模型：`single` 與 `per-thread`〉的「名額」那一條，用容器（或主機）的記憶體上限算出新版的條數，對照同時在線、開著頁籤的人數。
+1. 照 [`operations.md`](https://github.com/DemianLi/nexus-agent/blob/v0.7.0/docs/operations.md)〈行程模型：`single` 與 `per-thread`〉的「名額」那一條，用容器（或主機）的記憶體上限算出新版的條數，對照同時在線、開著頁籤的人數。
 2. 設了記憶體上限而主機是 cgroup v1 的，一定要寫 `maxProcesses`；`stat -fc %T /sys/fs/cgroup` 印的不是 `cgroup2fs` 就是。不夠的，擇一：
    - 調高容器的記憶體上限（照公式，每多一條約要多 418 MiB 的上限：209 MiB 再加上保留的一半）；
    - 或在自己的 `--patch <檔>`（或 `plugin config set thread-capacity --file -`）寫 `maxProcesses`。`config` 是整份替換，`maxThreads` 與 `idleEvictAfterMs` 沒寫的由 schema 補出廠值：

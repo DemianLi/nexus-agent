@@ -1,6 +1,6 @@
 # MCP 連線查閱表
 
-操作步驟見[處理 MCP 連線問題](../operations/mcp-connections.md)。
+操作步驟見[處理 MCP 連線問題](../operations/mcp-connections.md)，宿主怎麼連、怎麼重試見[宿主怎麼連 MCP server](../internals/mcp-host.md)。
 
 ## 狀態
 

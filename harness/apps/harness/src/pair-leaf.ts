@@ -7,7 +7,7 @@
  * - 橋斷了：還沒 `attach` 成功就立刻結束；已綁就 `stopAdmission`，閒了結束，{@link BRIDGE_LOST_GRACE_MS} 到了強制結束。
  *   結束碼 {@link BRIDGE_LOST_EXIT_CODE}。連不上橋（{@link PAIR_STARTUP_DEADLINE_MS} 內）結束碼 {@link BRIDGE_UNREACHABLE_EXIT_CODE}。
  *
- * 理由、結束碼表與已知限制見 docs/operations.md〈成對執行：對話行程連組合行程的橋〉。
+ * 理由見 docs/internals/process-model.md〈對話行程連組合行程的橋〉，結束碼表見 docs/reference/process-model.md〈對話行程的死因〉。
  *
  * @module
  */
