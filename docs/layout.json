@@ -106,11 +106,6 @@
       "holds": "這個值是什麼"
     },
     {
-      "pattern": "docs/persistence-catalog.md",
-      "kind": "查閱",
-      "holds": "這個值是什麼"
-    },
-    {
       "pattern": "docs/tool-catalog.md",
       "kind": "查閱",
       "holds": "這個值是什麼"
@@ -136,42 +131,12 @@
       "holds": "程式怎麼運作"
     },
     {
-      "pattern": "docs/compaction-vs-dsh.md",
-      "kind": "內部說明",
-      "holds": "程式怎麼運作"
-    },
-    {
-      "pattern": "docs/conversation-replay-vs-dsh.md",
-      "kind": "內部說明",
-      "holds": "程式怎麼運作"
-    },
-    {
-      "pattern": "docs/interrupted-turn-and-invariant-vs-dsh.md",
-      "kind": "內部說明",
-      "holds": "程式怎麼運作"
-    },
-    {
-      "pattern": "docs/credentials-file.md",
-      "kind": "內部說明",
-      "holds": "程式怎麼運作"
-    },
-    {
       "pattern": "docs/host-mcp.md",
       "kind": "內部說明",
       "holds": "程式怎麼運作"
     },
     {
-      "pattern": "docs/kernel-semantics.md",
-      "kind": "內部說明",
-      "holds": "程式怎麼運作"
-    },
-    {
       "pattern": "web/ARCHITECTURE.md",
-      "kind": "內部說明",
-      "holds": "程式怎麼運作"
-    },
-    {
-      "pattern": "harness/apps/harness/docs/*.md",
       "kind": "內部說明",
       "holds": "程式怎麼運作"
     },
@@ -192,31 +157,6 @@
     },
     {
       "pattern": "docs/development/**/*.md",
-      "kind": "開發規則",
-      "holds": "改這個專案要守什麼"
-    },
-    {
-      "pattern": "docs/contributing.md",
-      "kind": "開發規則",
-      "holds": "改這個專案要守什麼"
-    },
-    {
-      "pattern": "docs/standards.md",
-      "kind": "開發規則",
-      "holds": "改這個專案要守什麼"
-    },
-    {
-      "pattern": "docs/release.md",
-      "kind": "開發規則",
-      "holds": "改這個專案要守什麼"
-    },
-    {
-      "pattern": "docs/plugin-contract.md",
-      "kind": "開發規則",
-      "holds": "改這個專案要守什麼"
-    },
-    {
-      "pattern": "docs/web-ui.md",
       "kind": "開發規則",
       "holds": "改這個專案要守什麼"
     },
@@ -301,7 +241,7 @@
       "holds": "工具、CI 與程式讀的設定與資料"
     },
     {
-      "pattern": "docs/persistence-schema.json",
+      "pattern": "docs/reference/persistence-schema.json",
       "kind": "設定檔",
       "holds": "工具、CI 與程式讀的設定與資料"
     },
@@ -423,63 +363,13 @@
   ],
   "known": {
     "place": [],
-    "reachable": [
-      "docs/adr/0003-no-web-search-no-office-to-pdf.md",
-      "docs/adr/0005-jev-not-landed.md",
-      "docs/adr/0007-harness-and-web-layout.md",
-      "docs/adr/0010-model-port-stream-only.md",
-      "docs/compaction-vs-dsh.md",
-      "docs/conversation-replay-vs-dsh.md",
-      "docs/interrupted-turn-and-invariant-vs-dsh.md",
-      "docs/persistence-catalog.md",
-      "docs/persistence-changes/2026-10-23-fork-prefix-session-log.md",
-      "docs/persistence-changes/2026-10-23-initial.md",
-      "docs/persistence-changes/2026-10-23-skill-invocation-source.md",
-      "docs/persistence-changes/2026-10-24-context-measure-breakdown.md",
-      "docs/persistence-changes/2026-10-24-title-llm-request-reasoning-effort.md",
-      "docs/persistence-changes/2026-10-26-image-original-dimensions.md",
-      "docs/persistence-changes/2026-10-27-plugin-source-form.md",
-      "docs/persistence-changes/2026-10-30-session-generation-layout.md",
-      "docs/persistence-changes/2026-11-01-settle-notice-cause.md",
-      "docs/persistence-changes/2026-11-03-embed-profile-page-context.md",
-      "docs/persistence-changes/2026-11-04-host-tools-declared.md",
-      "docs/persistence-changes/2026-11-06-embed-thread-owner.md",
-      "docs/persistence-changes/2026-11-08-request-snapshot-before-model-start.md",
-      "docs/persistence-changes/2026-11-10-mention-delegation-tool.md",
-      "docs/persistence-changes/2026-11-14-compaction-summary-duration.md",
-      "docs/persistence-changes/2026-11-14-context-measure-message-parts.md",
-      "docs/persistence-changes/2026-11-15-context-measure-summary-index.md",
-      "docs/persistence-changes/2026-11-16-context-measure-deferred-bytes.md",
-      "docs/persistence-changes/2026-11-16-context-measure-sources.md",
-      "docs/persistence-changes/2026-12-07-account-thread-owner.md",
-      "docs/persistence-changes/2026-12-07-title-llm-response.md",
-      "docs/persistence-changes/2026-12-17-turn-labels.md",
-      "docs/persistence-changes/2026-12-26-model-first-token.md",
-      "docs/persistence-changes/README.md",
-      "docs/tool-catalog.md",
-      "docs/tool-catalog.zh.md",
-      "harness/apps/harness/src/fixtures/request-baseline/README.md",
-      "harness/native/sandbox-spawner/host/tests/fixtures/tls/README.md",
-      "web/tokengen/token-table.md"
-    ],
+    "reachable": [],
     "top_level": [
-      "docs/compaction-vs-dsh.md",
-      "docs/contributing.md",
-      "docs/conversation-replay-vs-dsh.md",
-      "docs/credentials-file.md",
       "docs/embed-chat.md",
       "docs/host-mcp.md",
-      "docs/interrupted-turn-and-invariant-vs-dsh.md",
-      "docs/kernel-semantics.md",
       "docs/operations.md",
-      "docs/persistence-catalog.md",
-      "docs/persistence-schema.json",
-      "docs/plugin-contract.md",
-      "docs/release.md",
-      "docs/standards.md",
       "docs/tool-catalog.md",
-      "docs/tool-catalog.zh.md",
-      "docs/web-ui.md"
+      "docs/tool-catalog.zh.md"
     ],
     "history": [
       "docs/embed-chat.md",

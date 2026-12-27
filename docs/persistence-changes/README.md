@@ -15,6 +15,7 @@ description: "審查與維護會話持久化型別變更的確認紀錄、對應
 - [檔案與職責](#files-and-ownership)
 - [相容規則](#compatibility-rules)
 - [歷史與限制](#history-and-limitations)
+- [紀錄清單](#records)
 - [開發備註](#dev-note)
 
 -----
@@ -73,6 +74,33 @@ pnpm --filter @nexus/harness run persistence-changes --record 2026-10-23-slug --
 已接受的紀錄描述歷史上的轉換；加後繼時要保留它的機器聲明與型別圖快照。還沒有後繼的末端紀錄可以明確刷新（`--update`）；命令在產生檔案之前就拒絕基線與已有後繼的紀錄。基線不依賴 Git 參照、遠端服務或已發行版本的 checkout。
 
 摘要描述宣告的持久化型別，不描述執行期的驗證或行為。一般註解、原始碼位置、別名與不改語意的宣告重排都不影響摘要。物件欄位、聯集分支、交集運算元與索引簽名，在解析出的型別不變時可以重排；tuple 位置與數字列舉值照樣影響摘要。生成物的 `sources` 只記檔、不記行號：增刪註解、在同檔內搬動或重排宣告造成的行號位移，不會讓它過期。其他內容變了（例如指紋、型別名、宣告所在的檔或同檔的宣告個數）照樣過期；過期就重新生成，摘要沒變就不必加確認紀錄。`unknown` 這類不透明型別沒有可比較的內部結構。純行為變更與藏在不透明值裡的結構不在這套機制的範圍內。
+
+<a id="records"></a>
+## 紀錄清單
+
+- [2026-10-23-fork-prefix-session-log](2026-10-23-fork-prefix-session-log.md)
+- [2026-10-23-initial](2026-10-23-initial.md)
+- [2026-10-23-skill-invocation-source](2026-10-23-skill-invocation-source.md)
+- [2026-10-24-context-measure-breakdown](2026-10-24-context-measure-breakdown.md)
+- [2026-10-24-title-llm-request-reasoning-effort](2026-10-24-title-llm-request-reasoning-effort.md)
+- [2026-10-26-image-original-dimensions](2026-10-26-image-original-dimensions.md)
+- [2026-10-27-plugin-source-form](2026-10-27-plugin-source-form.md)
+- [2026-10-30-session-generation-layout](2026-10-30-session-generation-layout.md)
+- [2026-11-01-settle-notice-cause](2026-11-01-settle-notice-cause.md)
+- [2026-11-03-embed-profile-page-context](2026-11-03-embed-profile-page-context.md)
+- [2026-11-04-host-tools-declared](2026-11-04-host-tools-declared.md)
+- [2026-11-06-embed-thread-owner](2026-11-06-embed-thread-owner.md)
+- [2026-11-08-request-snapshot-before-model-start](2026-11-08-request-snapshot-before-model-start.md)
+- [2026-11-10-mention-delegation-tool](2026-11-10-mention-delegation-tool.md)
+- [2026-11-14-compaction-summary-duration](2026-11-14-compaction-summary-duration.md)
+- [2026-11-14-context-measure-message-parts](2026-11-14-context-measure-message-parts.md)
+- [2026-11-15-context-measure-summary-index](2026-11-15-context-measure-summary-index.md)
+- [2026-11-16-context-measure-deferred-bytes](2026-11-16-context-measure-deferred-bytes.md)
+- [2026-11-16-context-measure-sources](2026-11-16-context-measure-sources.md)
+- [2026-12-07-account-thread-owner](2026-12-07-account-thread-owner.md)
+- [2026-12-07-title-llm-response](2026-12-07-title-llm-response.md)
+- [2026-12-17-turn-labels](2026-12-17-turn-labels.md)
+- [2026-12-26-model-first-token](2026-12-26-model-first-token.md)
 
 <a id="dev-note"></a>
 ## 開發備註
