@@ -2,6 +2,8 @@
 
 這一頁給主機管理者。照著做完，使用者開 `https://app.example/nexus/` 就能用 nexus-agent。
 
+這一頁的 `systemctl`、`journalctl` 和 `systemd-tmpfiles` 指令只適用 systemd 裝的主機。用 Docker 跑的見[在 Docker 裡跑](../operations.md#在-docker-裡跑)：要換啟動參數、環境變數或掛載時，移除容器再重新 `docker run`。`docker restart` 沿用原本的參數。
+
 代理要跟 serve 在同一台主機上。serve 改聽一個 Unix socket，只有代理連得進來。網域名稱、TLS 和 `/nexus/` 這段路徑都由代理處理。範例用 nginx，網域是 `app.example`，照你的環境換掉。
 
 要把 `<nexus-chat>` 嵌進別的系統時，也是這樣架：`/nexus/` 轉給 serve，其餘路徑轉給那個系統的伺服器。元件怎麼放見 [`embed-chat.md`](../embed-chat.md)。

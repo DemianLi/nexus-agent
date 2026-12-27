@@ -4,6 +4,8 @@
 
 照下面七節做完再開放使用。安裝步驟見[用 systemd 常駐](../operations.md#用-systemd-常駐)，要做完才有這裡用到的帳號和目錄。指令以 Debian、Ubuntu 為準，其他發行版換成對應的指令。
 
+這一頁的 `systemctl`、`journalctl` 和 `systemd-tmpfiles` 指令只適用 systemd 裝的主機。用 Docker 跑的見[在 Docker 裡跑](../operations.md#在-docker-裡跑)：要換啟動參數、環境變數或掛載時，移除容器再重新 `docker run`。`docker restart` 沿用原本的參數。
+
 先知道三個限制：
 
 - serve 起的每個子行程都用 serve 的帳號，包括 git、`rg` 和用 stdio 起的 MCP server。[檔案圍堵](../operations.md#檔案圍堵)防的是模型失手，擋不住惡意的程式。要隔離就靠下面的做法。
@@ -50,7 +52,7 @@ home 是 `NEXUS_AGENT_HOME` 指的目錄。會話日誌、帳號、金鑰和所�
    sudo install -d -m 0700 -o nexus-agent -g nexus-agent /var/lib/nexus-agent
    ```
 
-3. 金鑰寫進受管憑證檔，並設成 `chmod 600`，做法見[金鑰放哪裡](../operations.md#金鑰放哪裡)。不要放 `.env`，也不要放 serve 的啟動環境。serve 讀 `.env` 時不檢查權限。
+3. 金鑰寫進受管憑證檔。擁有者是 serve 的帳號，權限 `chmod 600`。用 `sudo` 直接建的檔屬於 root，serve 讀不到。做法見[金鑰放哪裡](../operations.md#金鑰放哪裡)。不要放 `.env`，也不要放 serve 的啟動環境。serve 讀 `.env` 時不檢查權限。
 4. 要加外掛，優先裝成套件，用套件名引用。要用檔案路徑引用的模組和 `--patch` 檔，放在 home 與工作區以外的專用目錄。檔案的擁有者要是 serve 的帳號。檔案和每一層上層目錄，群組與其他人都不能寫，否則 serve 起不來。
 5. 確認權限。
 
@@ -156,6 +158,8 @@ MCP server 是你接上的外部程式。serve 會從它的環境拿掉名字像
    sudo -u nexus-agent env HOME=/var/lib/nexus-agent-podman podman pull <映像>
    ```
 
+   沒有映像庫時，改用 `podman load -i <檔>` 載入。那個檔要讓 serve 的帳號讀得到。
+
    每個 podman 指令都要帶這個 `HOME`。不帶的話，看到的是另一份空的儲存，還會在 nexus-agent 的 home 裡留下新目錄。
 4. 在 serve 的 `--patch` 檔加一列。
 
@@ -187,6 +191,7 @@ MCP server 是你接上的外部程式。serve 會從它的環境拿掉名字像
 <!-- mcp-container-example:end -->
 
    - `--rm` 和 `-i` 一定要有。不要加 `-t`，加了之後 server 讀不到乾淨的輸入。
+   - `--rm` 只在 server 結束時清掉容器，所以 server 要在標準輸入關掉時自己結束。
    - `--network=none` 給不用網路的 server。要連內部系統的，改成只通到那個系統的容器網路。防火牆也要放行那個系統，見第 4 節。
    - 容器只拿得到 `-e` 點名的環境變數。`-e LANG` 只是示範寫法。
    - `--http-proxy=false` 不讓 podman 把代理設定帶進容器，代理網址裡可能有密碼。server 要用代理時，用 `-e` 點名。
@@ -230,7 +235,14 @@ MCP server 是你接上的外部程式。serve 會從它的環境拿掉名字像
 
 後端只看得到這一把憑證，分不出是哪位使用者在查。這把憑證看得到的資料，每個能用這台 serve 的人都查得到。**所以憑證的權限只能開到所有使用者都可以看的範圍。**
 
-1. 把值寫進受管憑證檔 `<home>/.credentials.yaml`，權限是 `chmod 600`。
+1. 把值寫進受管憑證檔 `<home>/.credentials.yaml`。擁有者是 serve 的帳號，權限是 `chmod 600`。檔還不在時，用那個帳號建：
+
+   ```bash
+   sudo -u nexus-agent install -m 600 /dev/null /var/lib/nexus-agent/.credentials.yaml
+   sudo -u nexus-agent "${EDITOR:-vi}" /var/lib/nexus-agent/.credentials.yaml
+   ```
+
+   內容長這樣：
 
    ```yaml
    version: 1
@@ -266,6 +278,8 @@ MCP server 是你接上的外部程式。serve 會從它的環境拿掉名字像
 
 **換值**：改受管憑證檔就好，之後的新對話會用新值。開著的對話照舊用舊值，舊的連線留到 serve 重啟。要讓舊值馬上沒人用，就重啟 serve。
 
+改壞受管憑證檔不會讓舊值失效。serve 讀成功過之後，檔案的格式或權限才壞掉，會繼續用上一份可用的內容，並印一次 `credentials: 重載失敗` 警告。改完要看日誌有沒有這一行。
+
 值有這些限制。不合的那一列連不上，日誌會寫是哪一把，不會寫出值。
 
 - 頭尾的空白和換行會自動拿掉。拿掉之後不能是空的，至少要 8 個字元。
@@ -299,13 +313,21 @@ serve 預設只聽 `127.0.0.1:8787`，別台電腦連不到。同一台主機的
 1. 每個人各用一個帳號，不要共用。建帳號見[帳號密碼登入](../operations.md#帳號密碼登入)。還沒有帳號之前，沒有人登得進去。
 2. serve 的輸出只讓管理者讀得到。輸出不含憑證，但有路徑和錯誤訊息。
 
+serve 沒在跑的時候，同一台主機的別的帳號可以先佔住同一個 port，收到瀏覽器送來的 cookie。帳號登入的 cookie 對重開的 serve 無效；嵌入用的 cookie 到期前仍然有效。懷疑被收走時，照[強制登出所有人](#強制登出所有人)換掉密鑰。
+
 ### 直接綁內網位址
 
 serve 自己走 HTTPS，使用者開 `https://<主機 IP>:<port>`。
 
 1. 請內網的 CA 簽一張憑證。憑證的 SAN 要有使用者在網址列打的 IP 或名字，不然瀏覽器會擋。serve 不會自己產生憑證，也不會續期。
-2. 把憑證鏈和私鑰放在 serve 的帳號讀得到的地方，都是 PEM 格式。私鑰不能加密。
-3. 把 serve 的啟動指令改成這樣。用 systemd 的，改 `ExecStart` 那一行。
+2. 把憑證鏈和私鑰放在 serve 的帳號讀得到的地方，都是 PEM 格式。私鑰不能加密。例如放在 root 擁有、serve 的群組讀得到的目錄：
+
+   ```bash
+   sudo install -d -m 0750 -o root -g nexus-agent /etc/nexus-agent/tls
+   sudo install -m 0640 -o root -g nexus-agent server-chain.pem server-key.pem /etc/nexus-agent/tls/
+   ```
+
+3. 改 serve 的啟動指令。用 systemd 的，把 `ExecStart` 結尾的 `--port 8787` 換成 `--host`、`--port` 和兩個 `--tls-*` 旗標，前面的 `node` 與 `serve.js` 路徑不動。整組旗標長這樣：
 
    ```bash
    serve --host 10.0.0.7 --port 8787 \
@@ -315,9 +337,11 @@ serve 自己走 HTTPS，使用者開 `https://<主機 IP>:<port>`。
 
    `--host` 只收一個具體的 IP。使用者要用名字連，就再加 `--trusted-host <名字>`。各旗標的規則見[監聽的旗標](../reference/http.md#監聽的旗標)。
 4. 在防火牆只放行需要的內網段連這個 port。`--host` 只決定綁哪一張網卡，不管誰連得到。
-5. 重啟 serve，再確認。
+5. 重啟 serve，再確認。用 systemd 的，改過單元檔要先 `daemon-reload`，不然 systemd 照舊的單元起。
 
    ```bash
+   sudo systemctl daemon-reload
+   sudo systemctl restart nexus-agent
    curl --cacert <內網 CA 的根憑證> -sS -o /dev/null -w '%{http_code}\n' https://10.0.0.7:8787/   # 303：轉到登入頁
    curl --cacert <內網 CA 的根憑證> https://10.0.0.7:8787/livez                                       # ok
    ```
@@ -386,12 +410,28 @@ serve 自己走 HTTPS，使用者開 `https://<主機 IP>:<port>`。
 
 ## 強制登出所有人
 
-要讓所有登入馬上失效，重啟 serve 就好。登入狀態只在 serve 的記憶體裡。
+重啟 serve 只會登出用帳號登入的人，他們的登入狀態在 serve 的記憶體裡。**嵌入元件（`<nexus-chat>`）的 cookie 重啟後仍然有效**，它靠 `<home>/browser-session.json` 的密鑰簽章，到期才失效。期限是 `embed-login` 的 `cookieMaxAgeSeconds`，出廠 900 秒，最多 86400。
 
-懷疑簽章密鑰外洩時，連密鑰一起換：
+沒有嵌入別的系統時，重啟 serve 就好。
 
-1. 停掉 serve。
-2. 刪掉 `<home>/browser-session.json`。
-3. 啟動 serve。它會產生新的密鑰，嵌入用的 cookie 也會一起失效。
+有嵌入，或懷疑簽章密鑰外洩時，停掉 serve、刪掉密鑰、再啟動。所有 cookie 一起失效。
+
+用 systemd 的：
+
+```bash
+sudo systemctl stop nexus-agent
+sudo rm /var/lib/nexus-agent/browser-session.json
+sudo systemctl start nexus-agent
+```
+
+用 Docker 的：
+
+```bash
+docker stop -t 45 nexus-agent
+docker run --rm -v nexus-home:/var/lib/nexus-agent --entrypoint rm nexus-agent:0.7.0 /var/lib/nexus-agent/browser-session.json
+docker start nexus-agent
+```
+
+serve 啟動時會產生新的密鑰。對方系統仍然認得的使用者，可以再換一張登入票進來。要擋某一位嵌入使用者，從[身分對應表](../operations.md#身分對應表)拿掉那一筆，不用重啟。
 
 serve 起不來，訊息說這個檔其他使用者讀得到時，照訊息跑 `chmod 600`。

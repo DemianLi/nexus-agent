@@ -2,6 +2,8 @@
 
 這一頁給主機管理者。主機要經公司的代理才能連外時照著做。模型請求和走 HTTP 的 MCP server 都會走這個代理。
 
+這一頁的 `systemctl`、`journalctl` 和 `systemd-tmpfiles` 指令只適用 systemd 裝的主機。用 Docker 跑的見[在 Docker 裡跑](../operations.md#在-docker-裡跑)：要換啟動參數、環境變數或掛載時，移除容器再重新 `docker run`。`docker restart` 沿用原本的參數。
+
 ## 設定代理
 
 1. 在 home 的 `.env` 寫代理網址。用 systemd 部署的是 `/var/lib/nexus-agent/.env`，本機是 `~/.nexus-agent/.env`。
@@ -11,6 +13,8 @@
    HTTP_PROXY=http://proxy.example.internal:8080
    NO_PROXY=example.internal
    ```
+
+   這個檔要讓 serve 的帳號讀得到。網址帶密碼時，擁有者設成 serve 的帳號，權限 `chmod 600`。
 
    沒帶 `--live` 的 serve 不讀 `.env`，要改在啟動環境 `export`。兩邊都有時，啟動環境的優先。
 
@@ -22,8 +26,14 @@
    export NODE_EXTRA_CA_CERTS=/path/to/corporate-ca.pem
    ```
 
-   用 systemd 的，在單元的 `[Service]` 加 `Environment=NODE_EXTRA_CA_CERTS=/path/to/corporate-ca.pem`。
-4. 重啟 serve。代理只在啟動時讀一次。
+   那個檔要讓 serve 的帳號讀得到。用 systemd 的，在單元的 `[Service]` 加 `Environment=NODE_EXTRA_CA_CERTS=/path/to/corporate-ca.pem`。用 Docker 的，移除容器，重新 `docker run`，加上 `-e NODE_EXTRA_CA_CERTS=…` 和掛進憑證檔的 `-v`。
+4. 重啟 serve。代理只在啟動時讀一次。用 systemd 的，改過單元檔要先 `daemon-reload`。
+
+   ```bash
+   sudo systemctl daemon-reload
+   sudo systemctl restart nexus-agent
+   ```
+
 5. 看啟動輸出有沒有 `代理：` 開頭的警告。有的話，那個變數的值用不了，那個協定會改成直連。
 6. 確認。用 `--live` 的 serve 送一則訊息，同時看代理的連線紀錄。
 
@@ -45,7 +55,7 @@
 
 1. 看伺服器日誌。`沒設 NODE_EXTRA_CA_CERTS` 就是這個原因。
 2. 把簽那台 server（或代理）的根憑證放進一個 PEM 檔。
-3. 照[設定代理](#設定代理)第 3 步設好，重啟 serve。
+3. 照[設定代理](#設定代理)第 3、4 步設好並重啟 serve。
 
 ## 變數
 
