@@ -145,19 +145,26 @@
 
 刪除對話不會刪它的私有資料夾，因為裡面是使用者的產出。
 
-1. 在會話日誌的第一行找 `workspaceRoot`，那就是這條對話的私有資料夾。下面列出每一份日誌記的資料夾：
+1. 在 `$NEXUS_AGENT_HOME/thread-roots/` 底下選定準備刪的資料夾，名字是 `thread-<編號>`。要從對話找的話，看它的會話日誌第一行的 `workspaceRoot`。
+2. 用這個名字，在會話日誌的根和已刪除對話的存放區都搜一次。`<編號>` 換成實際的值：
 
    ```bash
    # systemd
-   sudo -u nexus-agent grep -r -o -m1 '"workspaceRoot":"[^"]*"' /var/lib/nexus-agent/sessions
+   sudo -u nexus-agent grep -rl 'thread-<編號>' /var/lib/nexus-agent/sessions /var/lib/nexus-agent/sessions-deleted
 
    # Docker
-   docker exec nexus-agent grep -r -o -m1 '"workspaceRoot":"[^"]*"' /var/lib/nexus-agent/sessions
+   docker exec nexus-agent grep -rl 'thread-<編號>' /var/lib/nexus-agent/sessions /var/lib/nexus-agent/sessions-deleted
    ```
 
-   其他部署把路徑換成 serve 起動時 `會話日誌：…` 那一行印的目錄。
-2. 確認沒有人還要裡面的檔。分支出來的對話跟原本的對話共用同一個資料夾，兩條都不用了才能刪。
-3. 刪掉 `$NEXUS_AGENT_HOME/thread-roots/` 底下對應的那一個。刪了救不回來。systemd 部署：`sudo -u nexus-agent rm -r /var/lib/nexus-agent/thread-roots/thread-<編號>`。Docker：`docker exec nexus-agent rm -r /var/lib/nexus-agent/thread-roots/thread-<編號>`。
+   兩個位置都可能改過，改過就換掉上面的路徑。改之前的位置還有檔的話，也要一起搜。
+
+   - 會話日誌的根：`--session-log` 給的目錄，沒給就是 `<home>/sessions`。serve 起動時 `會話日誌：…` 那一行只印其中一個工作目錄的子資料夾，不能拿來當根。
+   - 存放區：`thread-deletion-store` 那一列的 `path`，沒寫就是 `<home>/sessions-deleted`。`grep` 說找不到這個資料夾，代表還沒有對話被刪到這裡。
+3. 看列出來的日誌，路徑裡有對話的編號。除了確定不要的那幾條對話，還有別的日誌提到它，就不能刪。
+   - 分支出來的對話跟原本的對話共用同一個資料夾，每一條都不用了才能刪。
+   - 在存放區的是[已刪除的對話](../operations.md#已刪除存放區)，寬限期內還可以復原。私有資料夾刪了就沒了，復原對話也拿不回裡面的檔。
+   - 一份都沒列出來也先不要刪，回頭核對名字和兩個位置。
+4. 刪掉 `$NEXUS_AGENT_HOME/thread-roots/` 底下對應的那一個。刪了救不回來。systemd 部署：`sudo -u nexus-agent rm -r /var/lib/nexus-agent/thread-roots/thread-<編號>`。Docker：`docker exec nexus-agent rm -r /var/lib/nexus-agent/thread-roots/thread-<編號>`。
 
 ## serve 說路徑重疊、起不來
 
