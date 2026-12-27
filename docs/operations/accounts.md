@@ -149,7 +149,7 @@ serve 啟動時還沒帶 `--patch` 才做這一節。下面的檔案放在 `/etc
    docker inspect --format '{{json .Mounts}}' nexus-agent
    ```
 
-   再把容器現在的設定存成檔。移除容器之後，就不能用 `docker inspect` 查原本的環境變數、網路、port 和映像版本了。檔案裡可能有金鑰，照下面的寫法，它一建立就是 `0600`。檔案已經存在時指令會失敗，不會蓋掉舊的。指令報錯就停在這裡，不要移除容器。
+   再把容器現在的設定存成檔。移除容器之後，就不能用 `docker inspect` 查原本的環境變數、網路、port 和映像版本了。檔案裡可能有金鑰，照下面的寫法，它一建立就是 `0600`。檔案已經存在時指令會失敗，不會蓋掉舊的。指令報錯就停在這裡，不要移除容器。印 `cannot overwrite existing file` 或 `File exists` 的，是上次留下來的。容器還在，要的設定都能重新存，所以先用 `rm ~/nexus-agent-inspect.json` 刪掉，再存一次。
 
    ```bash
    (umask 077; set -C; docker inspect nexus-agent > ~/nexus-agent-inspect.json)

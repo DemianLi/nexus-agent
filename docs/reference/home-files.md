@@ -2,7 +2,7 @@
 
 資料目錄（home）是 `NEXUS_AGENT_HOME`，沒設就是 `~/.nexus-agent`。照 [systemd](../operations/systemd.md) 或 [Docker](../operations/docker.md) 的步驟安裝的是 `/var/lib/nexus-agent`。
 
-備份、還原和修檔的步驟見[升級與回滾](../operations/upgrade.md)。備份時整個目錄一起打包，不要挑檔。
+備份和還原的步驟見[備份與還原](../operations/backup.md)，修檔的步驟見[修好壞掉的狀態檔](../operations/upgrade.md#修好壞掉的狀態檔)。備份時整個目錄一起打包，不要挑檔。
 
 ## 要保護的檔
 

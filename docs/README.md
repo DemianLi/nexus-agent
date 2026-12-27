@@ -39,7 +39,7 @@
 
 | 主題 | 怎麼做 | 查閱 | 內部 |
 | --- | --- | --- | --- |
-| 會話日誌 | [保管會話日誌](operations/session-log.md)、[備份與還原](operations/session-log.md#備份與還原) | [會話日誌查閱表](reference/session-log.md)、[持久化型別目錄](reference/persistence-catalog.md)、[型別圖](reference/persistence-schema.json) | [會話日誌怎麼運作](internals/session-log.md) |
+| 會話日誌 | [保管會話日誌](operations/session-log.md)、[備份與還原](operations/backup.md) | [會話日誌查閱表](reference/session-log.md)、[持久化型別目錄](reference/persistence-catalog.md)、[型別圖](reference/persistence-schema.json) | [會話日誌怎麼運作](internals/session-log.md) |
 | 接續對話 | [接著上一次的對話](operations/session-log.md#接著上一次的對話) | [接續對話的條件](reference/session-log.md#接續對話的條件) | [送話時的時區與請求編號](internals/client-requests.md)、[重放的對照](internals/vs-dsh/conversation-replay-vs-dsh.md)、[中斷回合的對照](internals/vs-dsh/interrupted-turn-and-invariant-vs-dsh.md) |
 | 刪除與復原 | [復原刪掉的對話](operations/session-log.md#復原刪掉的對話) | [刪除與復原的錯誤碼](reference/session-log.md#刪除與復原的錯誤碼) | [刪除與復原怎麼運作](internals/session-log.md#刪除與復原) |
 | 壓縮對話 | | | [壓縮的對照](internals/vs-dsh/compaction-vs-dsh.md) |

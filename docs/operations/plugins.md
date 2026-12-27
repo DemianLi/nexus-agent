@@ -373,10 +373,10 @@ serve 起不來，訊息寫 `plugin-journal.jsonl 第 N 行` 時：
    sudo systemctl stop nexus-agent
    ```
 
-2. 備份整個檔。
+2. 備份整個檔。要印 `備份好了` 才往下做。
 
    ```bash
-   sudo cp -p /var/lib/nexus-agent/plugin-journal.jsonl /var/lib/nexus-agent/plugin-journal.jsonl.bak-$(date +%s)
+   sudo cp -p /var/lib/nexus-agent/plugin-journal.jsonl /var/lib/nexus-agent/plugin-journal.jsonl.bak-$(date +%s) && echo 備份好了
    ```
 
 3. 看從壞掉那一行開始有哪些改動，等一下要重做。`N` 換成訊息裡的行號。

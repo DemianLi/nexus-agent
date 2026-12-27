@@ -14,60 +14,7 @@
 
 ## 備份與還原
 
-日誌要跟附件、每條對話的檔案和刪除紀錄對得上，所以備份整個資料目錄，不要只挑 `sessions/`。用設定搬到別處的目錄也要一起備份，見[不在資料目錄裡的檔](../reference/home-files.md#不在資料目錄裡的檔)。
-
-`<日期>` 換成實際的值。不同次要用不同的，否則會蓋掉上一次的備份。備份裡有密碼雜湊和 API key，不要放到別人讀得到的地方。
-
-### 備份
-
-1. 停掉 serve，確認沒有東西還在寫。要印「沒有 serve」。
-
-   ```bash
-   sudo systemctl stop nexus-agent
-   sudo -u nexus-agent flock -n /var/lib/nexus-agent/serve.lock true && echo 沒有 serve
-   ```
-
-2. 打包。最後印的那一行開頭要是 `600`。
-
-   ```bash
-   sudo mkdir -p /var/backups
-   sudo sh -c 'umask 077; tar -cpf /var/backups/nexus-agent-home-<日期>.tar -C /var/lib nexus-agent'
-   sudo stat -c '%a %n' /var/backups/nexus-agent-home-<日期>.tar
-   ```
-
-3. 啟動 serve。
-
-   ```bash
-   sudo systemctl start nexus-agent
-   ```
-
-Docker 部署：用 `docker stop -t 45 nexus-agent` 停掉，照[升級 Docker 部署](upgrade.md#升級-docker-部署)第 3 步打包，`<舊版本>` 填現在用的版本，再用 `docker start nexus-agent` 啟動。
-
-### 還原
-
-**備份之後新寫的對話、帳號和設定都會不見。** 只想救回刪掉的對話，照[復原刪掉的對話](#復原刪掉的對話)。程式要跟備份時同一版，不同版的照[退回舊版](upgrade.md#退回舊版)。
-
-1. 停掉 serve。
-
-   ```bash
-   sudo systemctl stop nexus-agent
-   ```
-
-2. 把現在的資料目錄移開留著，再解開備份。要印 `還原好了 nexus-agent 700`。沒有就先不要啟動：移開失敗的，換一個 `<今天>` 再做這一步；移開了才失敗的，處理好原因，只重跑 `sudo tar` 和 `sudo stat` 那兩道指令。
-
-   ```bash
-   sudo mv -T /var/lib/nexus-agent /var/lib/nexus-agent.before-restore-<今天> \
-     && sudo tar -xpf /var/backups/nexus-agent-home-<日期>.tar -C /var/lib \
-     && sudo stat -c '還原好了 %U %a' /var/lib/nexus-agent
-   ```
-
-3. 啟動 serve，打開一條備份之前的對話，內容要在，送一句話要有回覆。
-
-   ```bash
-   sudo systemctl start nexus-agent
-   ```
-
-Docker 部署：用 `docker stop -t 45 nexus-agent` 停掉，照[退回舊版的 Docker 部署](upgrade.md#docker-部署)第 2、3 步做，`<舊版本>` 填現在用的版本，再用 `docker start nexus-agent` 啟動。
+照[備份與還原](backup.md)做。日誌換過位置的，那個目錄也要一起備份、一起還原。
 
 ## 換日誌的位置
 
@@ -209,7 +156,12 @@ CLI 要自己指定：
    sudo systemctl stop nexus-agent
    ```
 
-2. 備份 `/var/lib/nexus-agent/thread-deletions.json`。
+2. 備份那份索引。要印 `備份好了` 才往下做。
+
+   ```bash
+   sudo cp -p /var/lib/nexus-agent/thread-deletions.json /var/lib/nexus-agent/thread-deletions.json.bak-$(date +%s) && echo 備份好了
+   ```
+
 3. 打開這個檔，在 `deleted` 找到那條對話。它的 `items` 是要搬的檔名和資料夾名。
 4. 把這些項目從 `sessions-deleted/<專案格>/` 搬回 `sessions/<專案格>/`。有給 `--session-log` 的話，搬回那個目錄底下的 `<專案格>/`。
 5. 從 `deleted` 刪掉那一筆，存檔。只搬檔案不改這一筆，對話不會回來。
