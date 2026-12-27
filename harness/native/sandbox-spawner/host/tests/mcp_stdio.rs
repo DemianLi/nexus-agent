@@ -1485,7 +1485,7 @@ mod group {
     #[test]
     fn reap_收掉被_spawner_exec_包起來的整組() {
         // 測試行程自己有控制終端時（從終端機直接跑 `cargo test`），spawner 照設計拒絕：跳過並說明原因。
-        // `CI` 有設就不跳過、直接往下跑到紅，免得 CI 上靜靜跳過；要在終端機跑它用 `setsid cargo test`（`docs/host-mcp.md`）。
+        // `CI` 有設就不跳過、直接往下跑到紅，免得 CI 上靜靜跳過；要在終端機跑它用 `setsid cargo test`（`docs/internals/mcp-host.md`）。
         if has_controlling_terminal() {
             assert!(
                 std::env::var_os("CI").is_none(),
@@ -1540,7 +1540,7 @@ mod group {
         let _ = std::fs::remove_file(&file);
     }
 
-    /// 負向：孫行程自己 `setsid` 換了組，收不到。這是接受的限制（`docs/host-mcp.md` 寫明），測試釘住行為，也防止哪天誤以為收得到。
+    /// 負向：孫行程自己 `setsid` 換了組，收不到。這是接受的限制（`docs/internals/mcp-host.md` 寫明），測試釘住行為，也防止哪天誤以為收得到。
     /// `setsid` 不在 PATH 上時紅（[`read_grandchild`] 等不到 pid），不跳過。
     #[test]
     fn reap_孫行程自己_setsid_收不到() {

@@ -408,6 +408,19 @@ class BlastRadius(Base):
         self.assertReports(check(UPGRADED.replace(GUIDE_LINK, COMPARE), guide=True), '要連到升級指南')
         self.assertReports(check(UPGRADED.replace(ROLLBACK_LINK, COMPARE), guide=True), '要連到〈升級與回滾〉')
 
+    def test_rollback_link_follows_the_manual_of_that_version(self) -> None:
+        old, new = 'docs/operations.md#升級與回滾', 'docs/operations/upgrade.md'
+        for version, right, wrong in (
+            ('v0.6.6', old, new), ('v0.7.0-rc.1', old, new), ('v0.7.0', old, new),
+            ('v0.7.1', new, old), ('v0.8.0-rc.1', new, old), ('v0.8.0', new, old),
+        ):
+            for link, reported in ((right, False), (wrong, True)):
+                with self.subTest(version=version, link=link):
+                    text = UPGRADED.replace('v0.7.0', version).replace(old, link)
+                    found = run({f'docs/release-notes/{version}.md': text, **GUIDE}, version)
+                    self.assertEqual(any('要連到〈升級與回滾〉' in v for v in found), reported, found)
+                    self.assertEqual(len(found), int(reported), found)
+
 
 class GuideDirectoryRemovedAfterRelease(Base):
     NEEDLE = '不相容變更要先寫升級指南'

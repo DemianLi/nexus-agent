@@ -506,7 +506,7 @@
 ## 9. 版面與 RWD
 
 - **驗收寬度 375／768／1280**。
-- **嵌入版的窄框是元件寬不到 480**（[#3568](https://github.com/DemianLi/nexus-agent/issues/3568)）：對話欄與輸入區左右留白縮小，表格的代碼類短值整格不斷行。寬框與獨立頁面不套。宿主頁開放的版面參數見 [`embed-chat.md`](../embed-chat.md)。規則在 `web/src/app/embed/layout.ts`，`web/e2e/embed.e2e.ts` 守著。
+- **嵌入版的窄框是元件寬不到 480**（[#3568](https://github.com/DemianLi/nexus-agent/issues/3568)）：對話欄與輸入區左右留白縮小，表格的代碼類短值整格不斷行。寬框與獨立頁面不套。宿主頁開放的版面參數見 [嵌入版對話框查閱表](../reference/embed-chat.md)。規則在 `web/src/app/embed/layout.ts`，`web/e2e/embed.e2e.ts` 守著。
 - **嵌入版的浮層掛在 shadow root 裡**（`PortalContainerContext`，vendor README 本地修改第 82 條）：掛到 `document.body` 就吃不到樣式。
   - dialog、popover、tooltip 接了這個掛載點。
   - vendor 的 dropdown-menu、alert-dialog、sheet 沒接，一律掛 body，嵌入版畫面上不能用。`web/src/app/embed/body-overlays.test.tsx` 走一遍開場與送出守著。
@@ -784,7 +784,7 @@
 
 **登出**：頂列主題鈕右邊的圖示鈕（`aria-label="登出"`，`size-11 rounded-md lg:size-9`，同頂列其他圖示鈕）。按下去送 `auth/logout`；成功或失敗都 `location.replace('./login')`。頁面從 bfcache 還原（`pageshow` 的 `persisted`）時重新載入：登出後按上一頁看不到對話。
 
-**帳號管理**（程式在 `web/src/features/account-admin/`；serve 那一側的端點與「誰能動誰」見 [`operations.md`〈帳號管理與角色〉](../operations.md#帳號管理與角色)）：
+**帳號管理**（程式在 `web/src/features/account-admin/`；serve 那一側的端點與「誰能動誰」見 [帳號查閱表](../reference/accounts.md)）：
 
 - **入口**：頂列主題鈕左邊的圖示鈕（`aria-label="帳號管理"`，尺寸同登出鈕）。對話頁載入時讀一次 `GET auth/accounts`；拿得到清單（兩種管理員）才畫這顆鈕。一般使用者被角色閘擋成 403，頂列上沒有它。serve 沒有「我是誰」的端點，畫面也不另記角色。
 - **對話框**：SG `Dialog`，寬到 `sm:max-w-2xl`，高度到視窗減 2rem，清單在裡面捲。每次打開都重讀清單，關掉就整個卸載。
@@ -806,7 +806,7 @@
   - `navigator.clipboard` 只在安全來源有。用 http 開的內網拿不到時：焦點移到欄位、字選好，欄位 `aria-describedby` 指的說明換成請人自己按複製鍵的那一句。
 - **登入失效**：帳號管理對話框裡任何一個請求回 401，走上面〈對話中途登入失效〉同一條路（`App` 的 `onSignedOut`）。
 
-**MCP 連線**（程式在 `web/src/features/mcp-admin/`；serve 那一側的端點、稽核與 `single` 見 [`operations.md`〈MCP 連線管理〉](../operations.md#mcp-連線管理)）：
+**MCP 連線**（程式在 `web/src/features/mcp-admin/`；serve 那一側的端點、稽核與 `single` 見 [MCP 連線查閱表](../reference/mcp-connections.md)）：
 
 - **入口**：頂列帳號管理鈕左邊的圖示鈕（lucide `Server`，`aria-label="MCP 連線"`，尺寸同登出鈕）。對話頁載入時送一次 `HEAD admin/mcp-servers`；回 204（開發者管理員，而且有宿主）才畫這顆鈕。其他角色 403、`single` 409，頂列上沒有它。這一下不碰宿主、不記稽核。
 - **對話框**：同帳號管理（SG `Dialog`，寬到 `sm:max-w-2xl`，清單在裡面捲）。每次打開讀一次狀態（serve 逐台查、逐台記稽核），不自動輪詢；關掉就整個卸載。說明一句：連線整台主機共用，操作會影響所有對話。

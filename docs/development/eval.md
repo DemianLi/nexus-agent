@@ -1,11 +1,9 @@
 # 評估工具層的量測規矩
 
 `harness/apps/harness/src/eval/` 這一層（基準任務、評分器、`eval:compare`、`eval:survey`、`eval:sessions`）怎麼量、
-量出來的數字能拿去做什麼、哪些量法**現在不建**以及哪天要建。詞彙見 [`GLOSSARY.md`](../../harness/apps/harness/GLOSSARY.md)；
-怎麼跑、報表怎麼讀見 [`docs/operations.md`](../operations.md) 的 eval 一節。
+量出來的數字能拿去做什麼、哪些量法**現在不建**以及哪天要建。詞彙見 [`GLOSSARY.md`](../../harness/apps/harness/GLOSSARY.md)。
 
-**這一份記「現在不建」的決定，以及量任何分數之前先守的七條紀律（〈四〉）。** 已經落地的（結果落檔並記版本、「這題成功」判準與平凡地板、
-以題目為單位的區間）寫在 operations.md，不在這裡重複；準入規則的對象已經出現時，它過了哪些關記在〈一〉。
+前半是怎麼跑、報表怎麼讀。〈一〉到〈三〉記「現在不建」的決定，〈四〉是量任何分數之前先守的七條紀律。準入規則的對象已經出現時，它過了哪些關記在〈一〉。
 
 來源：地圖 [#994](https://github.com/DemianLi/nexus-agent/issues/994) 與它的對談票
 [#997](https://github.com/DemianLi/nexus-agent/issues/997)。證據是兩份對照表：
@@ -17,6 +15,126 @@
 
 **這些不是偏離 dsh。** dsh 的開源 repo 在產品路徑上沒有任何評估機制（「dsh 沒有」只對開源 repo
 成立），所以這一層是「dsh 沒有，做在評估工具層」，不碰產品路徑。
+
+## 怎麼跑
+
+以下省略 `harness/apps/harness/`。題目在 `src/eval/dataset.ts`，評分器在 `src/eval/scorers.ts`，跑一題的程式在 `src/eval/runner.ts`。模型是 `runner.ts` 的參數，所以假模型和真模型跑的是同一份題目、同一組評分器。
+
+| 指令 | 用途 | 要 key |
+| --- | --- | --- |
+| `pnpm --filter @nexus/harness exec vitest run src/eval` | CI 跑的那一條，用假模型 | 不用 |
+| `pnpm --filter @nexus/harness run eval:compare --floor-only` | 只看地板，不連外 | 不用 |
+| `pnpm --filter @nexus/harness run eval:compare --samples 2` | 比較量過的模型 | 要，會花錢 |
+| `pnpm --filter @nexus/harness run eval:survey` | 掃過所有候選模型 | 要，會花錢 |
+
+- 請求數跟題數 × 模型數 × 取樣數一起增加。先用 `--cases` 和 `--models` 挑一小部分試跑。一次執行最多 300 秒。
+- `--help` 列出全部旗標、題目和模型的短名。
+- 金鑰只從啟動環境和 `.env` 讀，名字一律是 `NVIDIA_API_KEY`。做法見[金鑰放哪裡](../operations.md#金鑰放哪裡)。
+- **不要在 CI 或跑評測的 shell 設 `LANGSMITH_TRACING`。** 評測跑的是真的 agent，題目和工具參數會跟著 trace 送出去。它跟 `langsmith/vitest` 自己的上傳是兩個獨立的開關，`LANGSMITH_TEST_TRACKING=false` 只管得住後者。
+- 量過的結論與模型盤點在 [`model-inventory.md（封存）`](https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/model-inventory.md)。
+
+CI 那一條同時擋兩個方向：三個平凡 agent 不准被判成功（`floor.test.ts`），每題的標準解一定要被判成功（`eval.test.ts`）。
+
+### 量的是哪一份組裝
+
+`src/eval/assembly.ts` 用 serve 一條對話的出貨組裝：出貨清單加 serve 那一層、一樣的組裝程式、出廠的核准政策。私有根和 `/shared` 用暫存目錄。會話日誌只留在行程裡，不寫到磁碟，模型歷史照樣從日誌推。
+
+### 結果檔
+
+`eval:compare` 和 `eval:survey` 每次都寫一份 JSON Lines，放在 `eval-results/`（不進版控）。`--out <目錄>` 可以換位置。
+
+| 行 | 內容 |
+| --- | --- |
+| 第一行 | 這一輪的條件：commit、有沒有未提交的改動、題庫版本、評分程式版本、取樣溫度與 topP、迴圈與時鐘上限、每個模型的系統提示詞雜湊（`settings.systemPromptVersions`） |
+| 中間 | 一次執行一行，含評分器看到的原始觀測，和每次模型呼叫的 `request/system`、工具名稱與雜湊、token |
+| 最後一行 | footer。沒有 footer 就是沒跑完 |
+
+- 比較兩份檔的數字之前，先看題庫版本和評分程式版本一不一樣。
+- 系統提示詞裡有模型的 id，所以每個模型的雜湊不同。
+- 格式和讀法在 [`src/eval/result-file.ts`](../../harness/apps/harness/src/eval/result-file.ts)。
+
+## 報表怎麼讀
+
+| 欄位 | 意思 |
+| --- | --- |
+| 這題成功 | 「工具成功率」「參數正確性」「回覆提到」裡判得動的都是 1.00，而且多叫的次數沒超過那一題的 `maxExtraToolCalls`（沒寫就是 0） |
+| 地板 | 三個不用模型的平凡 agent 在同一份題目上的成功題數：什麼都不做、固定亂吐、隨機合法動作。正常全是 `0/題數`，不是 0 就代表評分器放寬了，這一輪的「這題成功」不可信 |
+| 範圍 | 最小到最大。不是誤差棒 |
+| 區間 | 95% 的 bootstrap 區間，旁邊印題均。每題先把自己的執行取平均，再以題為單位抽 2000 次。種子固定，同一份資料永遠同一個區間 |
+| 一題 = X 個百分點 | 一題從 1 掉到 0，這一欄動多少。取樣不止一次時，另外印一次執行等於多少 |
+| token 合計 | 評到分的和失敗的分開。失敗那次最後一個被中止的呼叫量不到，所以失敗那一欄是下限 |
+
+- 題數少時區間很寬，這是對的。少於兩題抽不出區間。
+- 所有題目同值時，區間會塌成一點。那不代表沒有不確定度，報表會寫明。
+
+## 每晚真模型冒煙
+
+`.github/workflows/smoke.yml` 用真的 `serve --live` 打 NVIDIA 端點，抓端點改動和模型下架。
+
+- **觸發**：手動、每晚 18:17 UTC、push 到 `main`。不在合併請求上跑，也不是必過，因為用的是額度。
+- **跑什麼**：讀檔再寫檔（含逐字串流）、多輪、串流中途取消。結果從外面重讀檔案，哨兵檔逐位元組比對，不看 agent 自己怎麼說。
+- **請求上限**：20 個，由本機代理在出口數。第 21 個不轉出去，整組判失敗。代理的計數要等於會話日誌的 `model/start` 加標題請求加重試，不相等也判失敗。
+- **金鑰**：repo secret `NVIDIA_API_KEY`，只有 repo 管理者能放。沒設就直接失敗，不跳過，免得「全部跳過」被當成通過。
+- **過程違反**：判成功的案例，另外拿會話日誌比對 `src/smoke/violations.ts` 的清單。只報數，不判失敗。
+- **行程模型**：預設是 `single`，`smoke.yml` 跑的也是它。
+- **失敗通知**：GitHub 通知最後改過這份 cron 的人，沒有另外接。排程只在預設分支跑，repo 六十天沒有動靜時 GitHub 會停掉它。
+
+要量出貨的 `per-thread` 加組合模式，在 Linux 上設這三個環境變數。看不到監督行程、宿主或組合行程就判失敗。
+
+| 環境變數 | 值 |
+| --- | --- |
+| `NEXUS_E2E_PROCESS_MODEL` | `per-thread` |
+| `NEXUS_E2E_COMPOSITION` | `1` |
+| `NEXUS_SUPERVISOR_BIN` | `nexus-supervisor` 的路徑。`nexus-composition` 和 `nexus-host` 要在同一個目錄 |
+
+在本機跑時，先把 `NVIDIA_API_KEY` 放進環境變數，不要寫在指令列。它不讀 `.env`。然後執行 `pnpm --filter @nexus/harness run smoke`。
+
+## τ²-bench airline
+
+`eval:tau2` 用出貨組裝當客服，跑 [τ²-bench](https://github.com/sierra-research/tau2-bench) 的 airline 題。模擬使用者講繁體中文，成敗由 τ² 自己的程式判。只有 `communicate_info` 改用它內建的子字串比對，因為預設的評審要另外打 OpenAI 的模型。
+
+這支指令不進 CI，只有轉接層的單元測試照常跑。`--run` 要 key、會花錢。
+
+### 準備
+
+τ² 不在這個 repo 裡。要另外放 `v2.0.0` 的原始碼 `tau2-bench`，再在它的上一層照它的 `uv.lock` 建環境。這一步會下載：
+
+```bash
+UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT="$PWD/tau2-venv" uv sync --project tau2-bench --frozen --no-dev --no-install-project --no-build --python python3.12
+```
+
+位置用 `--tau2-root` 和 `--python` 給，或設 `NEXUS_TAU2_ROOT` 和 `NEXUS_TAU2_PYTHON`。
+
+### 模式
+
+用 `pnpm --filter @nexus/harness run eval:tau2 <模式>` 跑。`--help` 列出全部選項。
+
+| 模式 | 做什麼 | 連外 |
+| --- | --- | --- |
+| `--compose`（預設） | 印系統提示詞與工具 schema 的大小 | 否 |
+| `--count` | 估請求數 | 否 |
+| `--report <結果檔>` | 重印報告 | 否 |
+| `--run --approved-requests <N>` | 打端點 | 是 |
+
+- `N` 是 POST 的上限，agent、模擬使用者、量 token 的 4 個和重試合在一起算。用完就停，被擋到的那一題不算成敗。
+- agent 固定用出貨的預設模型。
+- `--tasks tune` 是 30 題，改提示詞只看這組。`--tasks holdout`（預設）是 20 題，用來量基準線和決定要不要採用。題號寫死在 `src/eval/tau2/splits.ts`。
+- `--without-policy-skill` 不放政策 skill。pass^1 應該明顯下降，沒有就表示量不出差別。
+
+### 跟出貨組裝的差別
+
+- 領域工具走 MCP，核准設成放行。
+- 政策是 `/shared/skills/airline-policy` 這份 skill。
+- 領域包放摘要、什麼時候讀政策、固定的「現在時間」，和寫入前要得到明確同意。
+- 拿掉 `time-context`，因為 τ² 的「現在」是固定的。
+- 拿掉 `ask-user`，因為模擬使用者看不到它的提問。
+
+### 報告
+
+- 列出 token（系統提示詞、內建工具、領域工具分開）、pass^1 與每次的值、終態通過但過程違規的比例、非繁體中文回覆的比例。
+- 過程違規有三種：沒先得到同意就寫入、邊說話邊呼叫工具、一次呼叫多個工具。
+- 「同意」和語言的判定（`src/eval/tau2/metrics.ts`）會出錯。
+- 模擬使用者是量具，不是真人的替身，限制見下面第一節。
 
 ## 一、準入規則：量測對象出現時要先過的關
 

@@ -2,11 +2,11 @@
 
 這一頁給主機管理者。照著做完，使用者開 `https://app.example/nexus/` 就能用 nexus-agent。
 
-這一頁的 `systemctl`、`journalctl` 和 `systemd-tmpfiles` 指令只適用 systemd 裝的主機。用 Docker 跑的見[在 Docker 裡跑](../operations.md#在-docker-裡跑)：要換啟動參數、環境變數或掛載時，移除容器再重新 `docker run`。`docker restart` 沿用原本的參數。移除前先確認 home（`/var/lib/nexus-agent`）和工作區（`/srv/nexus-agent/workspace`）都掛了 volume 或主機目錄。沒掛的話，對話、帳號和金鑰會跟著容器一起不見。
+這一頁的 `systemctl`、`journalctl` 和 `systemd-tmpfiles` 指令只適用 systemd 裝的主機。用 Docker 跑的見[用 Docker 安裝](docker.md)：要換啟動參數、環境變數或掛載時，移除容器再重新 `docker run`。`docker restart` 沿用原本的參數。移除前先確認 home（`/var/lib/nexus-agent`）和工作區（`/srv/nexus-agent/workspace`）都掛了 volume 或主機目錄。沒掛的話，對話、帳號和金鑰會跟著容器一起不見。
 
 代理要跟 serve 在同一台主機上。serve 改聽一個 Unix socket，只有代理連得進來。網域名稱、TLS 和 `/nexus/` 這段路徑都由代理處理。範例用 nginx，網域是 `app.example`，照你的環境換掉。
 
-要把 `<nexus-chat>` 嵌進別的系統時，也是這樣架：`/nexus/` 轉給 serve，其餘路徑轉給那個系統的伺服器。元件怎麼放見 [`embed-chat.md`](../embed-chat.md)。
+要把 `<nexus-chat>` 嵌進別的系統時，也是這樣架：`/nexus/` 轉給 serve，其餘路徑轉給那個系統的伺服器。元件怎麼放見[把對話框放進自己的網頁](embed-chat.md)。
 
 ## 1. 建 socket 的目錄
 
@@ -164,8 +164,8 @@ server {
    journalctl -u nexus-agent | grep 'nexus-agent 在 http' | tail -n 1   # https://app.example/nexus/
    ```
 
-   `readyz` 也可能回 `closing` 或 `storage-full`，意思見[探針與指標](../operations.md#探針與指標)。
-2. 用瀏覽器開 `https://app.example/nexus/`，用帳號登入。還沒有帳號，先照[帳號密碼登入](../operations.md#帳號密碼登入)建一個。
+   `readyz` 也可能回 `closing` 或 `storage-full`，意思見[監看查閱表](../reference/monitoring.md#端點)。
+2. 用瀏覽器開 `https://app.example/nexus/`，用帳號登入。還沒有帳號，先照[建第一個帳號](accounts.md#建第一個帳號)建一個。
 
 外面也打得到 `https://app.example/nexus/livez` 和 `/nexus/readyz`。不想給外面看，就在 nginx 擋掉這兩個路徑。
 
@@ -176,7 +176,7 @@ server {
 1. 請對方用 `X-Forwarded-Proto` 判斷 `https`，用 `X-Forwarded-For` 取得使用者的位址。`X-Forwarded-For` 由 nginx 覆寫，使用者偽造不了。前面還有別層代理時，這裡拿到的是那一層的位址。
 2. 請對方檢查自己產生的完整網址和轉址。照 `Host` 和協定組網址的，可能組出 `http://`。`Location` 用相對路徑，或照 `X-Forwarded-Proto` 組，就沒有問題。
 3. 把 `location /` 的 `client_max_body_size` 改成對方系統自己的上限。
-4. 對方的 cookie 是 `Path=/` 時，也會送到 `/nexus/`，serve 不讀它。反過來，serve 的頁面看得到宿主頁的哪些東西，見 [`embed-chat.md`](../embed-chat.md#載入)。
+4. 對方的 cookie 是 `Path=/` 時，也會送到 `/nexus/`，serve 不讀它。反過來，serve 的頁面看得到宿主頁的哪些東西，見[放進網頁](embed-chat.md#放進網頁)。
 
 `location /` 的 `proxy_read_timeout 1h`，是為了讓對方沒有心跳的長連線不會在閒置 60 秒時斷掉。`proxy_request_buffering off` 讓對方在上傳途中就收得到資料。
 
