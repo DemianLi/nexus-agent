@@ -1,5 +1,5 @@
 /**
- * 把持久化型別圖排成給人讀的中文目錄 `docs/persistence-catalog.md`。
+ * 把持久化型別圖排成給人讀的中文目錄 `docs/reference/persistence-catalog.md`。
  *
  * 內容只取自型別圖。每個根一節，型別用接近 TypeScript 的寫法整個展開在程式碼區塊裡（區塊裡的 `|` 不會被當成表格分隔）；
  * 具名型別另列摘要與宣告檔。傳進來的是精簡清單，宣告位置沒有行號，原始碼增刪註解不會讓目錄過期。
@@ -16,7 +16,7 @@ import type {
 } from './persistence-schema-model.js';
 
 /** 生成物的位置，相對於 repo 根。 */
-export const PERSISTENCE_CATALOG_PATH = 'docs/persistence-catalog.md';
+export const PERSISTENCE_CATALOG_PATH = 'docs/reference/persistence-catalog.md';
 
 /** 重新生成的指令：新鮮度測試與 `--check` 失敗時印出來。 */
 export const PERSISTENCE_CATALOG_REGENERATE =
@@ -35,7 +35,7 @@ export function renderPersistenceCatalog(snapshot: PersistenceSchemaSnapshot): s
   const lines = [
     '# 持久化型別目錄',
     '',
-    `這份檔是程式從型別圖產生的，不要手改。重新產生：\`${PERSISTENCE_CATALOG_REGENERATE}\`。機器讀的版本是 [型別圖](persistence-schema.json)，變更紀錄見 [persistence-changes](persistence-changes/README.md)。`,
+    `這份檔是程式從型別圖產生的，不要手改。重新產生：\`${PERSISTENCE_CATALOG_REGENERATE}\`。機器讀的版本是 [型別圖](persistence-schema.json)，變更紀錄見 [persistence-changes](../persistence-changes/README.md)。`,
     '',
     '讀法：',
     '',

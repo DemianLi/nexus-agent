@@ -79,7 +79,7 @@ export interface PersistenceTypeIndex extends Omit<PersistenceType, 'schema'> {
   readonly schema?: CanonicalSchema;
 }
 
-/** 精簡過的清單（`docs/persistence-schema.json` 的形狀）；`formatVersion` 一樣釘住正規化。 */
+/** 精簡過的清單（`docs/reference/persistence-schema.json` 的形狀）；`formatVersion` 一樣釘住正規化。 */
 export interface PersistenceSchemaSnapshot {
   readonly formatVersion: PersistenceSchemaInventory['formatVersion'];
   readonly roots: readonly PersistenceRoot[];

@@ -1,4 +1,4 @@
-"""檢查 `docs/upgrade-guide/` 的升級指南：路徑形狀、frontmatter、段落（#1537）。規則見 docs/release.md〈升級指南〉。
+"""檢查 `docs/upgrade-guide/` 的升級指南：路徑形狀、frontmatter、段落（#1537）。規則見 docs/development/release.md〈升級指南〉。
 
 規則：
 
@@ -10,7 +10,7 @@
 另外多驗一條：版本目錄的 `v<版號>` 必須是已存在的 git tag。`<版號>` 是讀者正在跑的那一版、也就是上一個
 發出的版本，不能直接讀根 `package.json`：本 repo 的 manifest 今天還是 0.0.0，對不上已發出的 tag；
 版號 PR 合進去到 Release 發出之間，manifest 又是還沒發的那一版。所以改取最近一個 Release tag，並由這裡擋住寫錯的目錄
-（#1537 偏離 2，理由 1；撤除條件見 docs/release.md「升級指南」）。這裡只驗 tag 存在，不驗是不是最近一個。
+（#1537 偏離 2，理由 1；撤除條件見 docs/development/release.md「升級指南」）。這裡只驗 tag 存在，不驗是不是最近一個。
 
 指南裡的相對連結不在這裡驗：由 `check_md_links.py` 管，`docs/**` 在它的範圍裡。
 
@@ -240,7 +240,7 @@ def main() -> int:
     for violation in violations:
         print(f'::error::{violation}')
     if violations:
-        print('升級指南的格式不對，規則見 docs/release.md〈升級指南〉。')
+        print('升級指南的格式不對，規則見 docs/development/release.md〈升級指南〉。')
         return 1
     print('升級指南格式通過。')
     return 0

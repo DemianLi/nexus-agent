@@ -9,7 +9,7 @@
  * 型別維持今天的來源（各 vendor 套件 `prepare` 產的 `lib/types/*.d.ts`）。`tsconfig.runtime.json`（tsx、vitest 用）含全部、
  * 並關掉 `verbatimModuleSyntax`（vendor 原始碼有未標 `type` 的型別 import，esbuild 在該旗標下會留著而載入失敗，例如 cosmokit 的 `Dict`），
  * 載進來的是 `src/`——不然 vendor 要先建置才跑得了開發環境，改了原始碼卻跑到舊的 `lib/`。
- * **撤除條件**：nexus 改用 project references 隔開 vendor 的嚴格度。登記在 `docs/plugin-contract.md` 的偏離表。
+ * **撤除條件**：nexus 改用 project references 隔開 vendor 的嚴格度。登記在 `docs/internals/plugin-contract.md` 的偏離表。
  *
  * 套件的 `main`／`exports` 直接指 `lib/`（裝進 `node_modules` 之後 Node 要載的是編好的 JS），所以在原始碼樹裡 tsc、tsx 與 vitest
  * 都要靠這份 `paths` 才解得到 `src/`。`--check` 只報漂移不寫檔，接在 gate：新增套件或 subpath 忘了重新產生，CI 當場紅。

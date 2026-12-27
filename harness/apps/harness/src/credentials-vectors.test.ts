@@ -1,6 +1,6 @@
 /**
  * 受管憑證檔的共用樣本：TS 用 `parseCredentialsDocument` 跑 `harness/native/sandbox-spawner/credentials-vectors.json`，
- * Rust 端若自己解析，跑同一份。契約見 `docs/credentials-file.md`。
+ * Rust 端若自己解析，跑同一份。契約見 `docs/internals/credentials-file.md`。
  */
 
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';

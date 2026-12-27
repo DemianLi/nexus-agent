@@ -36,7 +36,7 @@
  *    規則測試的錨點表登記那一整行（去頭尾空白；縮排也要分辨時保留縮排）。那一行在檔內只能出現一次，註解裡寫了同一句也算；兩條邊不能登記同一個檔、去頭尾空白後相同的錨點。
  * 4. 要發的版本格式版本是新的，**發版前**另開一張進 `develop` 的 PR，把它加進 {@link RELEASED_SESSION_FORMAT_VERSIONS}，
  *    並用當下 `develop` 那個 commit 的寫入器凍一份夾具（產生器在 `harness/scripts/session-format-fixtures/`；細節見
- *    `docs/standards.md`〈會話日誌格式〉）。`develop → main` 的 PR 不另加 commit、tag 要發完才有，所以不能留到那一步。
+ *    `docs/development/standards.md`〈會話日誌格式〉）。`develop → main` 的 PR 不另加 commit、tag 要發完才有，所以不能留到那一步。
  *
  * ## 同一版之內新增、沒有升版的欄位
  *

@@ -9,10 +9,10 @@
  * （`harness/scripts/release/bump.ts` 寫版號後 `install --lockfile-only`，再 `git add`／`git commit`）。這裡：
  * (1) lockfile：本 repo 的 `pnpm-lock.yaml` 不記 workspace 套件自己的版號（workspace 相依是 `link:`），實測 `release:bump patch`
  * 改了 40 份 manifest 之後 `pnpm install --lockfile-only --offline` 的 lockfile 與改之前逐位元相同，所以沒有東西要跟；
- * (2) commit：`develop` 禁止直接 push、一律走 PR，squash 後的 commit 標題是 PR 標題（`docs/contributing.md`「PR 標題」），本地 commit
+ * (2) commit：`develop` 禁止直接 push、一律走 PR，squash 後的 commit 標題是 PR 標題（`docs/development/contributing.md`「PR 標題」），本地 commit
  * 訊息會被丟掉；所以這支只改檔，commit 與 PR 標題（`chore: …`；`release` 只給 develop → main 的同步 PR）由人下。撤除條件：之後 workspace 版號進了 lockfile 就補 install。
  *
- * 用法：`pnpm run release:bump <major|minor|patch|x.y.z>`；加 `--dry-run` 只印不寫。1.0 之前的規則見 docs/release.md「發版」。
+ * 用法：`pnpm run release:bump <major|minor|patch|x.y.z>`；加 `--dry-run` 只印不寫。1.0 之前的規則見 docs/development/release.md「發版」。
  *
  * 目前的會話日誌格式版本要在 `RELEASED_SESSION_FORMAT_VERSIONS` 裡，否則兩種模式都在寫任何 manifest 之前報錯：
  * 清單裡的版本才有夾具保護（`harness/packages/nexus-core/src/session-format.ts`）。

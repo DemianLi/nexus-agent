@@ -5,21 +5,21 @@
 一致性套件，以及強制它們的 lint 與 gate（[#1420](https://github.com/DemianLi/nexus-agent/issues/1420)）。
 capabilities 的執行、版本路由與兩版並存不在這一刀，見文末。
 
-決議出處是 [`ADR 0001`](adr/0001-vendor-cordis-and-plugin-contract.md)；原文 [§3-4](https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/decisions-2026-10-11.md) 逐題紀錄在 tag。程式碼在
-[`harness/packages/nexus-sdk`](../harness/packages/nexus-sdk)（`@nexus/sdk`）與
-[`harness/packages/nexus-tools`](../harness/packages/nexus-tools)（`@nexus/tools`，第一個服務定義套件）與
-[`harness/packages/nexus-projections`](../harness/packages/nexus-projections)（`@nexus/projections`，第二個，#1421）與
-[`harness/packages/nexus-skills`](../harness/packages/nexus-skills)（`@nexus/skills`，第三個，#1446）、
-[`harness/packages/nexus-commands`](../harness/packages/nexus-commands)（`@nexus/commands`，第四個，#1456）與
-[`harness/packages/nexus-feedback`](../harness/packages/nexus-feedback)（`@nexus/feedback`，第五個，#1456，**第一個由插件提供、宿主消費的服務**）、
-[`harness/packages/nexus-approval-channel`](../harness/packages/nexus-approval-channel)（`@nexus/approval-channel`，第六個，#1458，**宿主在建樹時給值的預設答題管道**）與
-[`harness/packages/nexus-tool-result`](../harness/packages/nexus-tool-result)（`@nexus/tool-result`，#1458，工具回結果的三個寫法，**不是接縫**，只是單向轉出）與
-[`harness/packages/nexus-subprocess`](../harness/packages/nexus-subprocess)（`@nexus/subprocess`，#2544，插件起子行程要用的兩支宿主函式，**不是接縫**，只是單向轉出）與
-[`harness/packages/nexus-session`](../harness/packages/nexus-session)（`@nexus/session`，#1435 起單向轉出會話日誌的讀法，**#1463 起多一個接縫：第七個，會話查找**，宿主在樹上提供「這次呼叫的會話」）與
-[`harness/packages/nexus-fs`](../harness/packages/nexus-fs)（`@nexus/fs`，第八個，#1466，宿主在樹上提供「這次呼叫的那條 thread 的 fs 把手」）與
-[`harness/packages/nexus-system-prompt`](../harness/packages/nexus-system-prompt)（`@nexus/system-prompt`，#1477，**第二個由插件提供、宿主消費的服務**：系統提示詞的各段與變數名）與
-[`harness/packages/nexus-goal`](../harness/packages/nexus-goal)（`@nexus/goal`，#1486，**第三個由插件提供、宿主消費的服務**：每份 root 日誌上的 goal 域，查找時才建）與
-[`harness/packages/nexus-permission-presets`](../harness/packages/nexus-permission-presets)（`@nexus/permission-presets`，#1491，**第四個由插件提供、宿主消費的服務**：組一條 thread 時決定權限組合的起始值與目錄）。
+決議出處是 [`ADR 0001`](../adr/0001-vendor-cordis-and-plugin-contract.md)；原文 [§3-4](https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/decisions-2026-10-11.md) 逐題紀錄在 tag。程式碼在
+[`harness/packages/nexus-sdk`](../../harness/packages/nexus-sdk)（`@nexus/sdk`）與
+[`harness/packages/nexus-tools`](../../harness/packages/nexus-tools)（`@nexus/tools`，第一個服務定義套件）與
+[`harness/packages/nexus-projections`](../../harness/packages/nexus-projections)（`@nexus/projections`，第二個，#1421）與
+[`harness/packages/nexus-skills`](../../harness/packages/nexus-skills)（`@nexus/skills`，第三個，#1446）、
+[`harness/packages/nexus-commands`](../../harness/packages/nexus-commands)（`@nexus/commands`，第四個，#1456）與
+[`harness/packages/nexus-feedback`](../../harness/packages/nexus-feedback)（`@nexus/feedback`，第五個，#1456，**第一個由插件提供、宿主消費的服務**）、
+[`harness/packages/nexus-approval-channel`](../../harness/packages/nexus-approval-channel)（`@nexus/approval-channel`，第六個，#1458，**宿主在建樹時給值的預設答題管道**）與
+[`harness/packages/nexus-tool-result`](../../harness/packages/nexus-tool-result)（`@nexus/tool-result`，#1458，工具回結果的三個寫法，**不是接縫**，只是單向轉出）與
+[`harness/packages/nexus-subprocess`](../../harness/packages/nexus-subprocess)（`@nexus/subprocess`，#2544，插件起子行程要用的兩支宿主函式，**不是接縫**，只是單向轉出）與
+[`harness/packages/nexus-session`](../../harness/packages/nexus-session)（`@nexus/session`，#1435 起單向轉出會話日誌的讀法，**#1463 起多一個接縫：第七個，會話查找**，宿主在樹上提供「這次呼叫的會話」）與
+[`harness/packages/nexus-fs`](../../harness/packages/nexus-fs)（`@nexus/fs`，第八個，#1466，宿主在樹上提供「這次呼叫的那條 thread 的 fs 把手」）與
+[`harness/packages/nexus-system-prompt`](../../harness/packages/nexus-system-prompt)（`@nexus/system-prompt`，#1477，**第二個由插件提供、宿主消費的服務**：系統提示詞的各段與變數名）與
+[`harness/packages/nexus-goal`](../../harness/packages/nexus-goal)（`@nexus/goal`，#1486，**第三個由插件提供、宿主消費的服務**：每份 root 日誌上的 goal 域，查找時才建）與
+[`harness/packages/nexus-permission-presets`](../../harness/packages/nexus-permission-presets)（`@nexus/permission-presets`，#1491，**第四個由插件提供、宿主消費的服務**：組一條 thread 時決定權限組合的起始值與目錄）。
 
 ## 這份規範管誰
 
@@ -140,7 +140,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
 
 八個內建登記處（`tools`、`projections`、`skills`、`commands`、`approval-channel`、`session`、`fs`、`agent-loop`）與 `system-prompt` 的
 提供者分兩層（#3622）：邏輯是定義套件 `./provider`（`system-prompt` 是插件套件本身）裡不依 Cordis 的類別；繼承 `ContractService`、讓登記隨登記者
-那一列撤的薄轉接層在 [`apps/harness`](../harness/apps/harness/src/cordis-registries.ts)（`cordis-registries.ts` 的 `createXxxProvider()`、
+那一列撤的薄轉接層在 [`apps/harness`](../../harness/apps/harness/src/cordis-registries.ts)（`cordis-registries.ts` 的 `createXxxProvider()`、
 `cordis-system-prompt.ts`），隨 #3469、#3470 刪。下文寫「提供者放某套件的 `./provider`」指邏輯那一層。
 
 - token 是一個值：`defineToken<ToolRegistry>('tools', '1.0.0')`。名字與型別綁在一起、由定義套件擁有，打錯名字或拿錯型別
@@ -523,7 +523,7 @@ ctx.effect(() => {
 
 形狀照 dsh 的 verify gate（`scripts/verify-*.ts`，例如 `scripts/verify-cordis-config.ts:337` 回錯誤字串陣列），純函式加讀檔，由
 `switch-gate.test.ts` 在 `pnpm -r run test` 裡跑，CI 不必多一個 step。它是出貨切到新容器的門檻（#3383，判斷表是
-[設計 14.2](design/plugin-contract-and-kernel.md)）：逐顆看 `harness/packages/nexus-plugin-*`，逐列看 `cordis.yml` 與 `cordis.serve.yml`，
+[設計 14.2](../design/plugin-contract-and-kernel.md)）：逐顆看 `harness/packages/nexus-plugin-*`，逐列看 `cordis.yml` 與 `cordis.serve.yml`，
 每一格的意思只寫在 `switch-gate.ts` 的檔頭。插件那一半它依檔案路徑 import 每顆的入口（新插件不一定在 harness 的相依裡；
 載不進來是違規，不跳過）。對遷出的與新契約的每一顆查：
 
@@ -620,7 +620,7 @@ resume 之後同一個 `callId` 覆寫那一筆、只交付一次（`harness/pac
 
 | 偏離 dsh 的什麼 | 理由類別 | 說明 |
 | --- | --- | --- |
-| 宿主的 MCP 連線放棄後在同一份上重起、開著的對話跟著恢復，推翻 Q5 (b)（#3607，[ADR 0009](adr/0009-mcp-open-conversations-recover.md)） | 產品需求超出 dsh | dsh（`8bd0733`）的 `mcp-client` 放棄時撤掉工具、不再重連（`packages/mcp/mcp-client/src/connection.ts:210-215`）；復活靠 `mcp-manager` 的 `restart` 換掉整個實例（`packages/mcp/mcp-manager/src/index.ts:348`），工具先撤再重掛。我們一條對話組好之後不換工具集，所以保留同一個連線物件、只藏與放回工具。收線確認不了時拒絕重起，照 dsh（`restart` 經 `remount`，`index.ts:483-484`）。 |
+| 宿主的 MCP 連線放棄後在同一份上重起、開著的對話跟著恢復，推翻 Q5 (b)（#3607，[ADR 0009](../adr/0009-mcp-open-conversations-recover.md)） | 產品需求超出 dsh | dsh（`8bd0733`）的 `mcp-client` 放棄時撤掉工具、不再重連（`packages/mcp/mcp-client/src/connection.ts:210-215`）；復活靠 `mcp-manager` 的 `restart` 換掉整個實例（`packages/mcp/mcp-manager/src/index.ts:348`），工具先撤再重掛。我們一條對話組好之後不換工具集，所以保留同一個連線物件、只藏與放回工具。收線確認不了時拒絕重起，照 dsh（`restart` 經 `remount`，`index.ts:483-484`）。 |
 | vitest worker 的 `execArgv` 裝 tsx 的 ESM hook，`TSX_TSCONFIG_PATH` 指 `tsconfig.runtime.json`（#1502，PM 改判 A） | 表達不出來（理由 1） | dsh 處理 workspace 裸名插件只有兩種做法：開子行程（`packages/test-support/loader-smoke/src/index.ts:100-127`），或在 `mkdtemp` 底下手寫 `node_modules`（`app-boot.spec.ts` 約 `:934-990`）。兩種都表達不出 `harness/apps/harness` 99 個測試檔（424 檔中，#1650 在 `959e9af7` 實測）對行程內物件的斷言（函式身分 `toBe(applyX)`、樹上的列、middleware 鏈、ctx 服務物件）；`plugin-tree.ts` 的 `resolveBareSpecifier` 是 Node 原生的 `import.meta.resolve`，看不到 vite 的 paths 外掛，要經 tsx 的 resolve hook。退到：只在 worker 的 `execArgv` 裝 ESM hook（dsh source-launch 筆記的機制），子行程的**啟動指令**不動；但 hook 的 `TSX_TSCONFIG_PATH` 是在 vitest 主行程設的，測試裡開的每個 `node --import tsx` 子行程（例如沒傳 `env` 的 `entry-main.test.ts`）都會繼承，實際解析因此也改走 runtime 那份 tsconfig。撤除條件：這批測試改走子行程或 `lib` 模式。不違反 `docs/testing.md:49`（那條管載入 Cordis 設定的子行程）。**已盤點、撤不掉（#1650）**：不裝 hook，99 檔會紅；分類見 #1650 的表——85 檔只靠 `plugin-tree.ts` 的 `resolveBareSpecifier`（其中 68 檔經 `runServe`／`serveClient`），4 檔自己呼叫 `import.meta.resolve`，2 檔的 `toBe(applyX)` 在先建 `lib` 之後仍紅（src／lib 各一份模組），1 檔（`switch-gate`）在行程內載 ESLint 設定，7 檔開 `node --import tsx` 子行程。dsh 的兩種做法都套不上：`mkdtemp` 底下的 `node_modules` 只有錨在它裡面的檔看得到（實跑：`import.meta.resolve('@nexus/plugin-echo')` 從 `mkdtemp` 內的檔得到該目錄，從 `harness/apps/harness/src` 的檔得到 `harness/apps/harness/node_modules/@nexus/plugin-echo/lib/index.js`），而 `resolveBareSpecifier` 的錨固定在 `plugin-tree.ts`，要讓測試改錨得動產品碼；子行程做法要改子行程的啟動指令，超出 #1502 Q-C 的界線。撤除條件不變 |
 | `tsconfig.runtime.json` 第二份 tsconfig（#1502） | 表達不出來（理由 1） | dsh 只有一份 `tsconfig.base.json`（`:100-108` 把 vendor 也映到 `src`），嚴格度靠 project references 隔開，base 本身就是 `verbatimModuleSyntax: false`（`:18`）。nexus 的 base 是嚴格單檔、沒有 project references：vendor 放進去 `tsc` 多出 186 個錯，所以分兩份（base 不含 vendor、runtime 含 vendor 並關 `verbatimModuleSyntax`，後者因 cosmokit `Dict` 這類未標 `type` 的 import 在 tsx 下載入失敗），由同一支 `scripts/gen-tsconfig-paths.ts` 寫、`--check` 同查。撤除條件：改用 project references 隔開 vendor |
 | tsdown 的 `deps.neverBundle: true`（#1502） | 表達不出來（理由 1） | dsh 靠 tsdown 預設只外掛 `dependencies`／`peerDependencies`，再用 `scripts/check-workspace-constraints.ts:513-521` 強制每個套件把 cordis 同時列進 peer 與 dev。nexus 沒有那支約束檢查，devDependencies 裡的 workspace 套件（例如 `@nexus/cordis`）預設會被內嵌成第二份、單例就壞了，所以退到 `neverBundle`：效果相同（套件之間不內嵌）。撤除條件：補上那支約束檢查 |

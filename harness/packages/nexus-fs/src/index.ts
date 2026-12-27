@@ -33,7 +33,7 @@
  * 行程級的查找在**只剩一筆**登記時，呼叫帶了 `thread_id` 而那一筆不擁有它，回 `ambiguous`，不把唯一剩下的另一條 thread 當成它的主人
  * ——**對 fs 這是安全邊界**：fence 是每條 thread 各一顆，一條 thread 收尾途中還在飛的工具若被挑到別人身上，會寫進別人的 backend、
  * 套用別人的 fence。沒帶 `thread_id` 的呼叫與相容層的 `registry.sessions.forCall` 維持「只有一筆就是它」。挑法仍只寫在 core 的
- * `pickBoundForCall`；細節與收尾順序見 `docs/plugin-contract.md`。
+ * `pickBoundForCall`；細節與收尾順序見 `docs/internals/plugin-contract.md`。
  *
  * @module
  */

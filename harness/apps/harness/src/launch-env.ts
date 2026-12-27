@@ -15,7 +15,7 @@
  * ## 舊位置
  *
  * **程式碼資料夾根目錄**的 `.env` 是舊位置，不讀（`pnpm --filter` 起 `cli:live` 與 `serve:live` 時目前資料夾是
- * `harness/apps/harness`，不是那裡）。**不偷偷讀舊位置當退路**（[docs/standards.md](../../../../docs/standards.md)
+ * `harness/apps/harness`，不是那裡）。**不偷偷讀舊位置當退路**（[docs/development/standards.md](../../../../docs/development/standards.md)
  * 的「不得 fallback」）；也不能默默失效——舊檔還在、而需要的名字又沒有值時，直接失敗並指名搬去哪裡
  * （{@link legacyEnvMovedError}）。
  *

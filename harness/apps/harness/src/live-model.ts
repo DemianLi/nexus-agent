@@ -1592,7 +1592,7 @@ function credentialRejection(
  * 真實供應商的 model。
  *
  * key **每次請求前才向憑證服務取**（`credentials.ts`），缺少時直接失敗，沒有預設值也不 fallback
- * （[docs/standards.md](../../../../docs/standards.md) 的秘密處理規則）。
+ * （[docs/development/standards.md](../../../../docs/development/standards.md) 的秘密處理規則）。
  *
  * @param config - 連線值與型錄（`@nexus/model` 的 `src/live/config.ts`）。**必填，沒有預設參數**：
  *   一個預設參數會讓「呼叫端忘了傳」跟「設定就是這個」長得一模一樣。產品路徑（CLI、serve）
