@@ -8,12 +8,12 @@
 
 | 平台 | 怎麼跑 |
 | --- | --- |
-| Linux、Docker | 照 `process-model` 那一列，出貨是 `per-thread` 加組合模式 |
+| Linux、Docker | 照 `process-model` 那一列，出貨是 `per-thread` 加組合模式。這一列寫壞時不會停下，改跑 `single`，啟動日誌有一則「設定驗不過」的警告 |
 | macOS | 設定列是出貨的樣子時，起一個組合行程加一個宿主。只給開發用，對話之間沒有隔離，啟動時會印一行提醒。`composition` 關著或設定列寫壞就停下，結束碼 1 |
 | Windows 和其他平台 | 停下，結束碼 1 |
 
 - `--process-model single` 在每個平台都能用。
-- `--process-model per-thread` 只有 Linux 能用，其他平台停下並寫出原因。
+- `--process-model per-thread` 只有 Linux 能用，其他平台停下並寫出原因。帶了這個旗標而設定列寫壞時，也會停下，結束碼 1。
 - 旗標蓋過設定列。停用 `process-model` 那一列等於 `single`。
 
 ## 行程
@@ -50,7 +50,7 @@ macOS 和 CLI 找執行檔的順序：
 
 執行檔的限制：
 
-- 監督行程和宿主不能帶 setuid 或 setgid，Node 行程不能帶 capability，否則拒絕啟動。用 root 跑時不檢查 capability。
+- 監督行程、宿主、組合行程和 Node 的執行檔不能帶 setuid 或 setgid，Node 行程不能帶 capability，否則拒絕啟動。用 root 跑時不檢查 capability。
 - 不要對監督行程執行檔做 `setcap`。這一項檢查不到，不會擋，但監督行程被強制結束時會留下沒人管的行程。
 
 ## 名額
@@ -123,7 +123,7 @@ macOS 和 CLI 找執行檔的順序：
 
 | 結束碼 | 意思 |
 | --- | --- |
-| 1 | 啟動前就停下：平台不支援、找不到執行檔、設定列寫壞。監督行程開不了 `run/` 或稽核檔。macOS 上組合行程或宿主起不來也是 |
+| 1 | 啟動前就停下：平台不支援、找不到執行檔、`thread-capacity` 寫壞。macOS 上，或旗標明講 `per-thread` 時，`process-model` 寫壞也是。監督行程開不了 `run/` 或稽核檔。macOS 上組合行程或宿主起不來也是 |
 | 2 | 監督行程不認得參數，通常是只換了其中一支執行檔 |
 | 3 | 前台或宿主的協定版本不同，通常是只換了其中一支執行檔 |
 | 4 | 宿主還沒準備好就連續失敗 5 次 |
@@ -243,7 +243,17 @@ macOS 和 CLI 找執行檔的順序：
 - stdio server 在背景連線最久 30 秒。HTTP server 收下請求卻一直不回的沒有上限，要按重連或重啟 `serve`。
 - 寫了 `failOnStartupError: true` 的，第一次失敗後不在背景重試，下一條新對話才再試。
 - 好幾台都連不上時一台一台等，時間會加起來。
+- macOS 沒給旗標時起的 `serve`，憑證也只讀 `$NEXUS_AGENT_HOME/.credentials.yaml`。
 - 組合模式改了 MCP 那一列的設定，要重啟 `serve` 才會連到新的。
+
+宣告了 `sandbox` 的 stdio server 包不起沙箱時就連不上，日誌會寫原因：
+
+| 訊息 | 意思 |
+| --- | --- |
+| `這台主機沒有沙箱，宣告了 sandbox 的 server 不連線` | 不是 Linux，或找不到沙箱的執行檔 |
+| `找不到可執行的 …` | `command` 指的程式不存在，或不能執行 |
+| `sandbox 的路徑不存在：…` | `sandbox` 列的路徑不存在 |
+| `sandbox 不能開這個路徑：…` | `sandbox` 列的路徑是 `serve` 的資料夾、在它裡面，或在它上層。使用者的家目錄和它的上層也不行 |
 
 回應超過 16 MiB 時：
 
@@ -256,7 +266,7 @@ macOS 和 CLI 找執行檔的順序：
 
 ## 宿主的插件清單
 
-`$NEXUS_AGENT_HOME/host-plugins.json`，權限 `0600`。每次啟動 `serve` 整份重寫，手改的不會留下。
+`$NEXUS_AGENT_HOME/host-plugins.json`，權限 `0600`，因為裡面可能有代理的帳密和 MCP 網址裡的 token，不要外傳。每次啟動 `serve` 整份重寫，手改的不會留下。
 
 | 欄位 | 說明 |
 | --- | --- |
@@ -269,7 +279,7 @@ macOS 和 CLI 找執行檔的順序：
 | 欄位 | 什麼時候有 |
 | --- | --- |
 | `roots` | 設了 `NODE_EXTRA_CA_CERTS`。宿主只信任這個檔裡的憑證，不讀系統的 |
-| `proxy` | 解得出代理設定。帶 `--live` 時也看 `.env` |
+| `proxy` | 解得出代理設定。帶 `--live` 時也看 `$NEXUS_AGENT_HOME/.env`。目前資料夾是別處時，那裡的 `.env` 設了代理，`serve` 就拒絕啟動 |
 | `servers`、`credentials`、`stdioHost` | 組合模式 |
 
 檔案有問題時：
@@ -278,7 +288,7 @@ macOS 和 CLI 找執行檔的順序：
 | --- | --- |
 | 檔案不存在 | 宿主照常啟動，沒有插件 |
 | 讀不了、超過 1 MiB、不是 JSON、有不認得的欄位或插件名 | 宿主起不來。第一次啟動就這樣，整台停下，結束碼 5；之前成功過，就一直重試，對話照常 |
-| 插件不收它的 `config` | 只有那一列沒掛 |
+| 插件不收它的 `config` | 只有那一列沒掛。`mcp` 沒掛上時，`per-thread` 的 MCP 工具都連不上，對話行程不會改成自己連 |
 | `NODE_EXTRA_CA_CERTS` 的檔讀不了或格式不對 | MCP 照常掛上，但 `https` 的 server 和要走 `https` 代理的 server 連不上 |
 
 不支援 `intercept` 欄位，寫了算清單壞掉。
@@ -315,6 +325,7 @@ macOS 和 CLI 找執行檔的順序：
 | 行程 | 一個 Node | Node 加組合行程和宿主 |
 | 插件 | 都能掛 | 只有 `contract: 'v2'` 的能掛，其他的在標準錯誤寫沒有掛上 |
 | MCP 第一次連線 | 沒有上限 | 最多 5 秒。`failOnStartupError: true` 的整列不掛 |
+| MCP 的憑證 | 讀環境變數，帶 `--live` 時也讀 `.env` | 只讀 `$NEXUS_AGENT_HOME/.credentials.yaml` |
 | 會話日誌 | Node 寫 | 組合行程寫，格式相同 |
 
 | 結束碼 | 意思 |

@@ -2,9 +2,9 @@
 
 這一頁給主機管理者。欄位、狀態碼與指標名稱見[監看查閱表](../reference/monitoring.md)。
 
-下面的改設定都要重啟 `serve`。重啟會斷開進行中的對話，先挑沒有人在用的時候做。patch 檔怎麼帶給 `serve`，見 [plugin 清單](../operations.md#plugin-清單)。
+下面的改設定都要重啟 `serve`。重啟會斷開進行中的對話，先挑沒有人在用的時候做。
 
-指令裡的 `$NEXUS_AGENT_HOME` 是 `serve` 的資料夾，用 systemd 部署時是 `/var/lib/nexus-agent`。沒設定過就是 `~/.nexus-agent`。裡面的檔只有跑 `serve` 的使用者讀得到，要用那個使用者執行。
+怎麼重啟、怎麼帶 `--patch` 檔、`$NEXUS_AGENT_HOME` 在哪、怎麼用 `serve` 的帳號執行，systemd、Docker 和自己在終端機起的都不同，見[照你的部署方式做](process-model.md#照你的部署方式做)。patch 檔的格式見 [plugin 清單](../operations.md#plugin-清單)。
 
 ## 看伺服器日誌
 
@@ -38,8 +38,18 @@
        showTime: ''      # 文字格式不印時間，用在 journald 已經有時間的主機
    ```
 
-2. 重啟 `serve`。
+2. [重啟 `serve`](process-model.md#照你的部署方式做)。
 3. 看啟動日誌有沒有 `logger-console` 的「設定驗不過」。有的話整列沒有生效，日誌照出廠值印。最常見的是等級寫錯，例如 `warning` 要寫成 `warn`。
+
+也可以不用 `--patch` 檔，改用 `plugin config set`。[用 `serve` 的帳號執行](process-model.md#照你的部署方式做)，再重啟。`<安裝樹>` 在 systemd 和 Docker 是 `/opt/nexus-agent/current`：
+
+```bash
+printf 'format: json\nlevels:\n  default: warn\n' | node <安裝樹>/lib/plugin-cli.js config set logger-console --file -
+```
+
+- 輸入的是整份 `config`，沒寫的欄位一樣回到出廠值。
+- `serve` 帶了 `--patch` 或 `--workspace` 的，這裡也要帶同一組。`--patch` 檔已經有這一列時會被拒絕。
+- 這樣改的設定記在 `$NEXUS_AGENT_HOME`，從 `--patch` 檔拿掉這一列不會收回。要收回，執行 `node <安裝樹>/lib/plugin-cli.js config reset logger-console`，再重啟。
 
 要從日誌找網址，就把 `serve` 或 `default` 留在 `info`。門檻設成 `warn` 之後，網址那一行也不印。
 
@@ -55,7 +65,7 @@
    2026-10-20 10:00:00 [W] serve [回合] thread "t1" run "9f0c…" 失敗（日誌第 4 筆）：SERVER status=502 request_id=gw-123
    ```
 
-2. 找到那條對話的會話日誌。資料夾裡有好幾個 `session.v<N>.jsonl` 時，用 `N` 最大的那個。
+2. 找到那條對話的會話日誌。這一步到第 4 步都[用 `serve` 的帳號執行](process-model.md#照你的部署方式做)。資料夾裡有好幾個 `session.v<N>.jsonl` 時，用 `N` 最大的那個。
 
    ```bash
    ls "$NEXUS_AGENT_HOME"/sessions/*/t1/
@@ -75,7 +85,7 @@
 
 5. 拿 `request_id` 去問模型閘道是哪一次請求。
 
-那一行寫的是 `子代理日誌 "t1/bg-1" 第 N 筆` 時，第 2 步改找子代理自己的資料夾。資料夾名稱把 `/` 寫成 `~002F`，太長的會截短，所以照開頭找：
+那一行寫的是 `子代理日誌 "t1/bg-1" 第 N 筆` 時，第 2 步改找子代理自己的資料夾。資料夾名稱把 `/` 寫成 `~002F`，太長的會截短，所以照開頭找，一樣[用 `serve` 的帳號執行](process-model.md#照你的部署方式做)：
 
 ```bash
 ls -d "$NEXUS_AGENT_HOME"/sessions/*/t1~002Fbg-1*
@@ -85,14 +95,21 @@ ls -d "$NEXUS_AGENT_HOME"/sessions/*/t1~002Fbg-1*
 
 ## 用探針看 serve 活著沒
 
-1. 在主機上打兩個探針。不用登入。
+1. 打兩個探針。不用登入。下面的網址只適用同一台主機、沒開 TLS 的 `serve`：
 
    ```bash
    curl -i http://127.0.0.1:8787/livez
    curl -i http://127.0.0.1:8787/readyz
    ```
 
-2. 把 `/livez` 接到會重啟 `serve` 的監控。它連不上或逾時，就該重啟。
+   用 `--host` 加 TLS 的，`127.0.0.1` 打不通，[在 Docker 裡跑](../operations.md#在-docker-裡跑)的做法就是這種。網址換成瀏覽器開的那個，並指定內網 CA 的根憑證：
+
+   ```bash
+   curl -i --cacert <根憑證> https://nexus.example.internal:8787/livez
+   curl -i --cacert <根憑證> https://nexus.example.internal:8787/readyz
+   ```
+
+2. 把 `/livez` 接到會重啟 `serve` 的監控，用第 1 步打得通的網址。它連不上或逾時，就該重啟。網址寫錯的話，健康的 `serve` 會一直被重啟。
 3. 把 `/readyz` 接到決定能不能送新請求的監控。它不是 `200`，就先別送。
 4. 不想讓網路上的人看到探針，就不要用 `--host`，改走[反向代理](../operations.md#放在反向代理後面)，在代理擋掉這兩個路徑。
 
@@ -113,9 +130,9 @@ ls -d "$NEXUS_AGENT_HOME"/sessions/*/t1~002Fbg-1*
          drainMs: 2000
    ```
 
-   已經打開指標的，`metrics` 那幾行也要留著。
+   `config` 是整份取代，`probes` 和 `metrics` 要寫在同一列。已經打開指標的，`metrics` 那幾行也要留著，不然指標會關掉。
 
-2. 重啟 `serve`。
+2. [重啟 `serve`](process-model.md#照你的部署方式做)。
 
 這段時間也算在收尾的 5 秒上限裡。抓取間隔是 5 秒的監控，調到最長還是可能漏掉。
 
@@ -140,12 +157,20 @@ ls -d "$NEXUS_AGENT_HOME"/sessions/*/t1~002Fbg-1*
          enabled: true
    ```
 
-2. 重啟 `serve`。它會自動建立 `$NEXUS_AGENT_HOME/metrics-token`，裡面是抓指標要用的 token。
+   `config` 是整份取代，`probes` 和 `metrics` 要寫在同一列。已經改過 `probes` 的，那幾行也要留著，不然 `drainMs` 會回到 500，關掉的探針會重新打開。
+
+2. [重啟 `serve`](process-model.md#照你的部署方式做)。它會自動建立 `$NEXUS_AGENT_HOME/metrics-token`，裡面是抓指標要用的 token。
 3. 看啟動日誌。有 `指標：開 /metrics` 就是開了，那一行也寫了 token 檔在哪裡。
-4. 抓一次試試：
+4. 抓一次試試。同一台主機、沒開 TLS 的，[用 `serve` 的帳號執行](process-model.md#照你的部署方式做)：
 
    ```bash
-   curl -s -H @<(printf 'Authorization: Bearer %s\n' "$(cat /var/lib/nexus-agent/metrics-token)") http://127.0.0.1:8787/metrics
+   curl -s -H @<(printf 'Authorization: Bearer %s\n' "$(cat "$NEXUS_AGENT_HOME/metrics-token")") http://127.0.0.1:8787/metrics
+   ```
+
+   開了 TLS 的，網址和根憑證同[探針](#用探針看-serve-活著沒)。Docker 的在主機上執行：
+
+   ```bash
+   curl -s --cacert <根憑證> -H @<(printf 'Authorization: Bearer %s\n' "$(docker exec nexus-agent cat /var/lib/nexus-agent/metrics-token)") https://nexus.example.internal:8787/metrics
    ```
 
 不要把 token 直接寫在 `-H "Authorization: …"`，同一台主機的人用 `ps` 看得到。上面的寫法要用 bash 或 zsh。別的 shell 就把那一行標頭寫進一個 `0600` 的檔，再用 `curl -H @標頭檔`。
@@ -154,14 +179,23 @@ ls -d "$NEXUS_AGENT_HOME"/sessions/*/t1~002Fbg-1*
 
 token 檔只有跑 `serve` 的使用者讀得到。放寬權限的話，`serve` 會拒絕啟動。
 
-1. Prometheus 用同一個使用者跑時，跳到第 3 步。
-2. Prometheus 用別的使用者跑時，複製一份給它：
+下面的步驟適用 Prometheus 跟 `serve` 在同一台主機上。
+
+1. `serve` 不在 Docker 裡，Prometheus 又用同一個使用者跑時，跳到第 3 步。
+2. Prometheus 用別的使用者跑，或 `serve` 在 Docker 裡時，複製一份給它。複本只給 Prometheus 的使用者讀。systemd：
 
    ```bash
    sudo install -m 0600 -o prometheus /var/lib/nexus-agent/metrics-token /etc/prometheus/nexus-agent-token
    ```
 
-3. 在 Prometheus 的設定加上這一段。第 2 步有複製的，`credentials_file` 改成複本的路徑。
+   Docker 的 token 檔在容器裡，先建好空檔再接出來：
+
+   ```bash
+   sudo install -m 0600 -o prometheus /dev/null /etc/prometheus/nexus-agent-token
+   docker exec nexus-agent cat /var/lib/nexus-agent/metrics-token | sudo tee /etc/prometheus/nexus-agent-token > /dev/null
+   ```
+
+3. 在 Prometheus 的設定加上這一段。這是 systemd、沒開 TLS 的寫法。第 2 步有複製的，`credentials_file` 改成複本的路徑。自己在終端機起 `serve` 的，token 檔在自己的 `$NEXUS_AGENT_HOME` 裡，第 2 步和這裡的路徑都要換。
 
    ```yaml
    scrape_configs:
@@ -174,17 +208,25 @@ token 檔只有跑 `serve` 的使用者讀得到。放寬權限的話，`serve` 
          - targets: ['127.0.0.1:8787']
    ```
 
+   用 `--host` 加 TLS 的，`targets` 改成瀏覽器開的主機名和 port，並在 `metrics_path` 同一層加上：
+
+   ```yaml
+       scheme: https
+       tls_config:
+         ca_file: <內網 CA 的根憑證>
+   ```
+
 4. 重新載入 Prometheus，確認這個目標是 `UP`。
 
 告警規則和門檻寫在 Prometheus 那一側。
 
 ## 換指標的 token
 
-1. 刪掉 token 檔：
+1. 刪掉 token 檔，[用 `serve` 的帳號執行](process-model.md#照你的部署方式做)：
 
    ```bash
-   sudo rm /var/lib/nexus-agent/metrics-token
+   rm "$NEXUS_AGENT_HOME/metrics-token"
    ```
 
-2. 重啟 `serve`，它會建一個新的。
+2. [重啟 `serve`](process-model.md#照你的部署方式做)，它會建一個新的。
 3. 有複本的，照[接上 Prometheus](#接上-prometheus) 第 2 步再複製一次。沒換的話，Prometheus 會一直收到 `401`。
