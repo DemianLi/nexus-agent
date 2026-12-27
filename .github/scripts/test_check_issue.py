@@ -401,6 +401,9 @@ class Workflow(unittest.TestCase):
         self.jobs = self.doc['jobs'].values()
 
     def test_run_takes_nothing_from_the_event_and_hides_no_failure(self):
+        for job in self.jobs:
+            for scope in (job, *job['steps']):
+                self.assertNotIn('continue-on-error', scope)
         runs = [step['run'] for job in self.jobs for step in job['steps'] if 'run' in step]
         self.assertTrue(runs)
         for run in runs:
@@ -419,6 +422,7 @@ class Workflow(unittest.TestCase):
 
     def test_one_run_per_card(self):
         self.assertIn('github.event.issue.number', self.doc['concurrency']['group'])
+        self.assertIs(self.doc['concurrency']['cancel-in-progress'], False)
 
 
 class Quoting(unittest.TestCase):

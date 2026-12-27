@@ -1,13 +1,13 @@
 name: PR 編輯後重驗
 
-# ci.yml 不收 `edited`：只改 PR 內文時 CI 不重跑，也不取消正在跑的那一輪。這支只處理 gate 會看的那幾種編輯，
+# ci.yml 不收 `edited`：只改 PR 內文時 CI 不重跑，也不取消正在跑的那一輪。這支替下面幾種編輯，
 # 對這個 head 最新的那一輪 CI 做 rerun。rerun 沿用觸發時的事件，所以 ci.yml 的標題、內文、base 從 API 讀當下的值。
 #   - 改標題：gate 驗標題。
 #   - 改 base：gate 驗 base 跟這一輪決定範圍時的一樣，不一樣就紅，要推一個 commit 或關閉再打開 PR 重新觸發。
 #   - develop → main 的 PR 改內文：gate 驗內文的段落。
-#   - 功能 PR 改內文：只有清外部對照的 PR（只動註解與字串內容、對照詞計數下降，.github/scripts/check_dsh_cleanup.py 判）的 gate 讀內文，
-#     所以先用同一支腳本判範圍，在範圍內才重跑；其餘功能 PR 改內文照舊不重跑。
-#     例外：check_pr.py 對每張 PR 的內文查個人絕對路徑（check_personal_paths.py），這一項改內文不會重跑，要推一個 commit 才重驗。
+#   - 功能 PR 改內文：只有清外部對照的 PR（只動註解與字串內容、對照詞計數下降，.github/scripts/check_dsh_cleanup.py 判）重跑，
+#     所以先用同一支腳本判範圍。其餘功能 PR 改內文不自動重跑；gate 的 check_pr.py 也查它們的內文（`check_pr.py -h`），
+#     讀的是當下的值，改完內文重跑那一輪 CI 就會重驗。
 #
 # job 不能叫 gate：這支的 job 或步驟在不用重跑時會被跳過（例如範圍外的內文編輯只跳過 rerun 那一步），跳過的 required check 算成通過。
 on:

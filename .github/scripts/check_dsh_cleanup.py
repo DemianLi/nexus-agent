@@ -33,7 +33,7 @@ from project_paths import canonical  # noqa: E402
 SLASH = ('.ts', '.tsx', '.js', '.mjs', '.cjs', '.rs', '.css')
 HASH = ('.py', '.sh', '.yml', '.yaml', '.toml', '.txt')
 LANGS = SLASH + HASH
-IGNORED_PREFIXES = EXCLUDED_PREFIXES + ('.github/ratchets/', '.github/ratchets.json')
+IGNORED_PREFIXES = EXCLUDED_PREFIXES + ('.github/ratchets/',)
 SEARCH_EXCLUDED = ('references/', '.github/ratchets/', 'vendor/', 'apps/web/src/vendor/')
 SEARCH_EXCLUDED_NAMES = ('pnpm-lock.yaml', 'Cargo.lock')
 

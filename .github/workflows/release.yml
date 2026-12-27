@@ -81,7 +81,7 @@ jobs:
             exit 1
           fi
 
-      # 說明檔缺了或格式不對就停在打包之前。規則見 docs/development/release.md〈發版說明〉；上一個 tag 從 tags 算，所以上面的 checkout 要 fetch-depth: 0。
+      # 說明檔缺了或格式不對就停在打包之前。規則由 `check_release_notes.py -h` 印出；上一個 tag 從 tags 算，所以上面的 checkout 要 fetch-depth: 0。
       - name: 檢查發版說明
         env:
           VERSION: ${{ inputs.version }}
@@ -133,7 +133,7 @@ jobs:
 
       # 不自己 git tag：runner 沒有 committer 身分，git tag -a 會 exit 128。
       # gh release create 會依 --target 自行建立 tag，少一段 git 操作也少一個失敗點。
-      # 產物（tar.gz、SBOM 的 .cdx.json、漏洞掃描結果的 -audit.json，各配一份 .sha256，#1545）附在 Release 上；沒有 npm publish（理由 2：完全內網，沒有 registry 可用）。
+      # 產物（tar.gz、SBOM 的 .cdx.json、漏洞掃描結果的 -audit.json，各配一份 .sha256，#1545）附在 Release 上；沒有 npm publish（完全內網，沒有 registry 可用）。
       # Release 的說明就是上面檢查過的那份檔。
       - name: 建立 tag 與 GitHub Release
         env:
