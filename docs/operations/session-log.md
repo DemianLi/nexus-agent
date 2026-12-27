@@ -6,6 +6,8 @@
 
 下面的 `systemctl`、`journalctl`、`sudo` 指令與主機上的資料夾路徑只適用 systemd 部署。[Docker 部署](../operations.md#在-docker-裡跑)用 `docker stop -t 45 nexus-agent` 停、`docker start nexus-agent` 起、`docker logs nexus-agent` 看日誌。`docker restart` 沿用當初 `docker run` 的參數：要改啟動參數、環境變數或掛載，得 `docker rm` 後重新 `docker run`。`--patch` 檔做進映像的，改了要重建映像，再重新建容器。
 
+在 Docker 裡把日誌或存放區放到 `/var/lib/nexus-agent` 以外時，那個位置也要掛 volume，否則移除容器會連資料一起刪掉。掛進去的資料夾要屬於 uid 10001，權限 0700。
+
 打開遙測時，這些內容也會原樣送出去。部署的脫敏規則只改送出去的那一份，主機上的日誌仍是原文。
 
 ## 換日誌的位置
@@ -38,6 +40,40 @@
    ```
 
 6. 看啟動輸出的 `會話日誌：` 那一行，確認是新位置。
+
+### 把日誌換回出廠位置
+
+只拿掉 `--session-log` 的話，serve 照樣起得來，但搬出去的對話不會出現在對話列表。要先把日誌搬回來：
+
+1. 停掉 serve。
+
+   ```bash
+   sudo systemctl stop nexus-agent
+   ```
+
+2. 把日誌搬回 `sessions/`。
+
+   ```bash
+   sudo install -d -m 0700 -o nexus-agent -g nexus-agent /var/lib/nexus-agent/sessions
+   sudo sh -c 'mv /srv/nexus-agent/session-logs/* /var/lib/nexus-agent/sessions/'
+   ```
+
+   出現 `Directory not empty` 時，`sessions/` 裡已經有同名的專案格，改搬那一格裡面的東西：
+
+   ```bash
+   sudo sh -c 'mv /srv/nexus-agent/session-logs/<專案格>/* /var/lib/nexus-agent/sessions/<專案格>/'
+   ```
+
+   日誌放在新位置時存成檔的長工具結果，搬回來之後會讀不到，模型會收到 `FS_NOT_FOUND`。
+3. 從 serve 的啟動指令拿掉 `--session-log`。
+4. 啟動 serve。
+
+   ```bash
+   sudo systemctl daemon-reload
+   sudo systemctl start nexus-agent
+   ```
+
+5. 看啟動輸出的 `會話日誌：` 那一行，確認位置在 `/var/lib/nexus-agent/sessions/` 底下。
 
 ## 不把對話寫到磁碟
 
@@ -176,6 +212,31 @@ serve 不會永久刪除存放區裡的東西。要釋放空間，得自己處�
    ```
 
 出廠位置還有檔時，啟動輸出會警告並附上搬移指令。那個指令裡的 `*` 也要照第 4 步包在 `sudo sh -c` 裡。從一個自訂位置換到另一個，或換回出廠位置，都不會警告。
+
+### 把存放區換回出廠位置
+
+只拿掉 `path` 的話，**最近刪除**照樣列著以前刪的對話，按**復原**也會回成功，但檔案不會搬回來，對話會從兩邊的清單消失。要先把檔案搬回來：
+
+1. 停掉 serve。
+
+   ```bash
+   sudo systemctl stop nexus-agent
+   ```
+
+2. 把存放區裡的東西搬回 `sessions-deleted/`。存放區是空的就跳過。
+
+   ```bash
+   sudo install -d -m 0700 -o nexus-agent -g nexus-agent /var/lib/nexus-agent/sessions-deleted
+   sudo sh -c 'mv /srv/nexus-agent/deleted-threads/* /var/lib/nexus-agent/sessions-deleted/'
+   ```
+
+   出現 `Directory not empty` 時，照[把日誌換回出廠位置](#把日誌換回出廠位置)第 2 步的做法，改搬專案格裡面的東西。
+3. 從 `--patch` 檔的 `thread-deletion-store` 那一列拿掉 `path`。`config` 裡只有 `path`，或期限也要回到 30 天的話，整列拿掉。檔裡沒有別的列時要寫成 `[]`，空檔會讓 serve 起不來。
+4. 啟動 serve。
+
+   ```bash
+   sudo systemctl start nexus-agent
+   ```
 
 ## 對話打不開
 

@@ -74,7 +74,7 @@ harness home 與會話日誌的目錄都不能在 `--workspace` 底下，否則�
 | --- | --- |
 | 執行目錄相同 | 拒絕。日誌沒有記也拒絕 |
 | CLI：工作區相同 | 拒絕，訊息會寫該用哪一個。日誌沒有記就放行 |
-| `serve`，有給 `--workspace`：日誌記的根是這個 `--workspace`，或在這個 harness home 的 `thread-roots/` 底下。日誌沒有記就放行 | 拒絕，訊息會寫出兩個根 |
+| `serve`，有給 `--workspace`：日誌記的根是這個 `--workspace`，或在這個 harness home 的 `thread-roots/` 底下。日誌沒有記就放行 | 拒絕，回應只有 `thread_root_mismatch`。兩個根寫在伺服器日誌 |
 | 日誌記著沙箱模式時，這次有給 `--workspace` | 拒絕 |
 | 沒有別的行程正在寫 | 拒絕 |
 
