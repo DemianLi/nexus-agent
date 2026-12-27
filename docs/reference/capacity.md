@@ -22,6 +22,7 @@
 - 名額照記憶體怎麼算，見[行程模型](../operations.md#行程模型single-與-per-thread)。
 - 調大 `maxProcesses` 之前先算記憶體。一個對話行程約用 209 MiB，長對話會更多。
 - 寫了 `maxProcesses` 之後，啟動時會印 `容量 N 個對話行程（--capacity 給的，不照記憶體算）`。看這一行確認有沒有生效。
+- `maxThreads` 看啟動時的 `thread 上限：N`（只有 `single` 印）。`idleEvictAfterMs` 看 `thread 閒置逐出：…`，它會寫閒置幾毫秒後收掉，或為什麼不收。
 
 ## 對話數到上限
 

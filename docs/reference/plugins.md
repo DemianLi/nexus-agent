@@ -35,7 +35,7 @@
 | `thread-title` | 對話標題的長度上限 | 開 | 關不掉 | 重啟 | 當作沒寫 |
 | `thread-title-llm` | 帶 `--live` 時由模型產生標題，見[模型連線](live-model.md#標題) | 開 | 可以 | 重啟 | 不產生標題 |
 | `turn-label-llm` | 帶 `--live` 時替每一題貼主題和「答了沒」，見[每輪標籤](turn-labels.md) | 關 | 可以 | 重啟 | 不貼標籤 |
-| `thread-search` | 側欄按內容搜尋以前的對話 | 開 | 可以 | 重啟 | 搜尋一律失敗 |
+| `thread-search` | 側欄按內容搜尋以前的對話。出廠 `openAt: never`，沒在搜，見[下面](#thread-search) | 開 | 可以 | 重啟 | 搜尋一律失敗 |
 | `session-reference` | 用 `@` 引用別的對話時的上限 | 開 | 關不掉 | 重啟 | 起不來 |
 | `thread-capacity` | 對話數、閒置時間和會話日誌的上限，見[容量與記憶體](capacity.md) | 開 | 關不掉 | 重啟 | `per-thread` 起不來，`single` 回到出廠值 |
 | `memory-gauge` | 把記憶體用量寫進伺服器日誌，見[容量與記憶體](capacity.md#記憶體讀數與警告) | 開 | 可以 | 重啟 | 當作沒寫 |
@@ -71,7 +71,7 @@
 | `process-model`（serve） | 對話跑在同一個行程，還是一條一個行程，見[行程模型](../operations.md#行程模型single-與-per-thread) | 開 | 可以 | 重啟 | 當作沒寫 |
 
 - **關閉**：「關不掉」的列寫了 `disabled: true`，serve 會起不來。關掉這種列不會關掉功能，只會讓值回到「沒寫時」那一欄，所以直接擋下。
-- **改了生效**：「新對話」是下一條新對話就用新設定。「重啟」是要重啟 serve。`per-thread` 時，之後才起來的對話行程會先用到新值，已經起來的不會。
+- **改了生效**：「新對話」是下一條新對話就用新設定。「重啟」是要重啟 serve。`per-thread` 時，之後才起來的對話行程會先用到新值，已經起來的不會。改了「重啟」的列，下一次開新對話時伺服器日誌記一行 `[清單] 「…」改了，已儲存，待重啟：…`。
 - **設定寫錯**：「當作沒寫」和「這一列不掛」都只在啟動時印警告，其他功能照常。
 - 帶 `--workspace` 時，`sandbox-policy` 或 `permission-presets` 沒掛上，新對話一律開不起來。
 - 自己用 `insert` 加的列可以關。設定改了，新對話就生效；寫錯只有那一列不掛。
@@ -185,7 +185,7 @@
 | 欄位 | 出廠值 | 沒寫時 | 可填 | 說明 |
 | --- | --- | --- | --- | --- |
 | `trigger` | `[{type: tokens, value: 100000}, {type: messages, value: 60}]` | `[{type: tokens, value: 100000}, {type: messages, value: 60}]` | 清單 | 幾道門檻，到了任何一道就摘要。模型窗口較小時，`tokens` 那一道會自動降到窗口裝得下的數 |
-| `retainRatio` | 0.16 | — | 數字 | 摘要後原文保留多少，用窗口的比例算。跟 `retainTokens` 只能寫一個 |
+| `retainRatio` | 0.16 | 0.16（`retainTokens` 也沒寫時） | 數字 | 摘要後原文保留多少，用窗口的比例算。跟 `retainTokens` 只能寫一個 |
 | `retainTokens` | — | — | 數字 | 同上，直接寫 token 數 |
 | `truncateArgs` | `{trigger: {type: messages, value: 20}, keep: {type: messages, value: 20}}` | `{trigger: {type: messages, value: 20}, keep: {type: messages, value: 20}}` | 表 | 截短舊的工具參數。寫了就要把 `trigger` 和 `keep` 都寫出來 |
 | `historyPathPrefix` | `/conversation_history` | `/conversation_history` | 字串 | 被換掉的原文存在哪個目錄 |
@@ -216,7 +216,7 @@
 | --- | --- | --- | --- | --- |
 | `openAt` | `never` | `startup` | `startup`、`first-search`、`never` | `never` 不開；`first-search` 第一次搜尋才建索引；`startup` 啟動時就建 |
 
-- 要 Node 22.13 以上。
+- 要 Node 22.13 以上。Node 太舊時，`startup` 會讓 `serve` 起不來；`first-search` 只有搜尋失敗。
 - 索引放在記憶體，serve 重啟後第一次搜尋會重建。1,000 條對話、日誌共 343 MB 時，約多用 350 MB 記憶體。
 - 搜得到使用者的話、模型的回覆、工具名字和參數、摘要。搜不到推理、工具結果、標題和已經被摘要換掉的訊息。
 - 英文不分大小寫，連續空白算一個。

@@ -78,7 +78,7 @@ sudo jq '.rows[] | select(.sync != "same")' /var/lib/nexus-agent/plugin-snapshot
 
 一次可能要等幾秒，因為寫進去之前會先試掛一次。有 MCP server 連不上時會更久。
 
-帶 `--workspace` 的 serve 不要停用 `sandbox-policy` 和 `permission-presets`。指令會照做，但之後每條新對話都開不起來。
+帶 `--workspace` 的 serve 不能停用 `sandbox-policy` 和 `permission-presets`。`nexus-plugin` 帶著同一個 `--workspace` 時會拒絕，什麼都不寫。漏帶 `--workspace` 時只會警告、照樣寫進去，之後每條新對話都開不起來，重啟後 serve 也起不來。用 `nexus-plugin enable <id>` 救回。
 
 ## 改一列的設定
 
@@ -124,6 +124,11 @@ nexus-plugin config reset thread-title
 ## 重啟 serve
 
 重啟會斷開進行中的對話，所有人也要重新登入。先挑沒有人在用的時候做。
+
+改了啟動參數（例如加 `--patch`、`--live`）、環境變數、掛載或記憶體上限時，只重啟不夠：
+
+- 用 systemd 部署：改單元檔，執行 `sudo systemctl daemon-reload`，再做下面的重啟。
+- 用 Docker 部署：`docker restart` 沿用當初 `docker run` 的參數。要用 `docker stop -t 45 nexus-agent` 停掉、`docker rm nexus-agent` 移除，再照[在 Docker 裡跑](../operations.md#在-docker-裡跑)帶新參數重新 `docker run`。移除前先確認 home 和工作區都掛在 volume 上，不然資料會跟著不見。
 
 1. 重啟。
 
@@ -172,7 +177,7 @@ nexus-plugin config reset thread-title
          name: './my-probe.mjs'
    ```
 
-   `my-probe.mjs` 放在同一個目錄，要用 `export default` 匯出插件。
+   `my-probe.mjs` 放在同一個目錄，要用 `export default` 匯出插件。它的擁有者也要是 `nexus-agent`，可以用 `sudo install -m 600 -o nexus-agent -g nexus-agent my-probe.mjs /etc/nexus-agent/plugins/` 放進去。
 
 3. 把裡面的檔案設成只有那個帳號能讀寫。別人寫得動的話，serve 會拒絕啟動。
 
@@ -187,7 +192,7 @@ nexus-plugin config reset thread-title
    nexus-dump --patch /etc/nexus-agent/plugins/extra.yml | tail -n 20
    ```
 
-6. [重啟 serve](#重啟-serve)。改的是 systemd 的單元檔時，先執行 `sudo systemctl daemon-reload`。
+6. [重啟 serve](#重啟-serve)。第 4 步改了啟動參數，照那一節開頭的做法。
 
 Docker 的 patch 檔要放進映像，擁有者是 uid 10001，做法見[在 Docker 裡跑](../operations.md#在-docker-裡跑)。
 
@@ -214,8 +219,8 @@ patch 檔的改動不會記進變更紀錄。能用 `nexus-plugin` 改的，就�
 
 2. 決定哪些工具不用先問人，寫進 `exempt`。只列只讀資料的工具，名字照 server 公告的寫。沒列的每次都會先問。
 3. server 需要金鑰時，不要寫在這個檔，做法見[多人共用主機的部署清單](../operations.md#多人共用主機的部署清單)。
-4. 加上 `--patch`，再[重啟 serve](#重啟-serve)。
-5. 開一條新對話，請模型用那台的工具。沒有工具的話，在伺服器日誌找 `mcp-client(crm)` 或 `警告：`。
+4. 在啟動指令加上 `--patch`，再照[重啟 serve](#重啟-serve)開頭的做法讓它生效。
+5. 開一條新對話，請模型用那台的工具。沒有工具的話，在伺服器日誌找 `mcp-client(crm)` 或 `警告：`。server 當時沒起來的話，起來之後開新對話就有工具，不用重啟 serve。
 
 核准、重連和時限的規則，見 [MCP 工具查閱表](../reference/mcp-tools.md)。
 
@@ -271,7 +276,7 @@ patch 檔的改動不會記進變更紀錄。能用 `nexus-plugin` 改的，就�
    ```
 
 2. 確認 serve 的啟動指令有 `--live`。
-3. [重啟 serve](#重啟-serve)。
+3. [重啟 serve](#重啟-serve)。上一步才加 `--live` 的，照那一節開頭的做法。
 
 改主題清單和更正標籤，見[每輪標籤查閱表](../reference/turn-labels.md#端點)。
 
