@@ -82,11 +82,18 @@ systemd 小於 243 的主機（RHEL／Rocky 8 是 239，Debian 10 是 241）會�
 
 `--max-old-space-size` ＝ `MemoryMax`（MiB）× 0.7，小數捨去。剩下的三成給 heap 以外的東西，例如檔案快取、`rg` 和 MCP 子行程。
 
+用 stdio 的 MCP server 是另外的子行程：
+
+- `single`：每條對話各起一份。開兩台 server 時，量到每條對話約多 43.5 MiB。
+- `per-thread`：各對話共用一份，不會隨對話數增加。
+
 - 不給 `--max-old-space-size` 時，node 自己推的上限大約是容器上限的一半。
 - 記憶體用量警告裡的 heap 上限會比旗標大一點，例如 2867 印 `2915.0 MiB`。
 - 預設的 `per-thread` 下，這是每個行程各自的上限，不是合計。七成是用 `single` 量出來的，`per-thread` 還沒量過。
 
-量測結果，用假模型一條一條開對話，直到 serve 停掉。沒有開 MCP，開了會更早用完。
+量測結果，用假模型一條一條開對話，直到 serve 停掉。每一組在停掉之前，日誌都先印過至少一行 `[記憶體] 警告`。
+
+這組量測沒有開 MCP。開了之後，heap 以外的用量長得比這張表快。看警告裡 `記憶體用量` 那一種，不夠就加大 `MemoryMax`，或把 `--max-old-space-size` 往下調。
 
 | 容器 | `--max-old-space-size` | 停掉前的記憶體用量 | 開到幾條 |
 | --- | --- | --- | --- |

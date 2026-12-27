@@ -30,7 +30,7 @@
    | --- | --- |
    | `這台主機沒有 Landlock` | 在主機上（不是容器裡）看 `/sys/kernel/security/lsm` 有沒有 `landlock`。沒有就要在核心打開它。有的話，確認 Docker 沒有用自訂的 seccomp 設定 |
    | `只有部分強制` | 主機的核心太舊，要升級到 6.12 以上 |
-   | `spawner 起不來` | 看啟動日誌裡 `沙箱 spawner 起不來：` 後面的原因。原因是 `seccomp: Invalid argument`，而且主機是 Apple 晶片的 Mac，就是不支援 |
+   | `spawner 起不來` | 看輸出裡 `不通過` 上方，`沙箱 spawner 起不來：` 後面的原因。原因是 `seccomp: Invalid argument`，而且主機是 Apple 晶片的 Mac，就是不支援 |
 
 不要為了通過加 `--privileged`、`--cap-add` 或 `seccomp=unconfined`，也不要改用 root。
 
@@ -130,11 +130,17 @@
 
 ## 加 patch 或 MCP server
 
-1. 在 `Dockerfile` 的 `USER nexus-agent` 前面，把 patch 檔放進映像。擁有者一定要是 `nexus-agent`，否則 serve 拒絕啟動。
+1. 在 `Dockerfile` 的 `USER nexus-agent` 前面，把 patch 檔放進映像。擁有者一定要是 `nexus-agent`，而且群組和其他人不能寫，否則 serve 拒絕啟動。`COPY` 會沿用主機上的權限，所以建映像之前先改好。
+
+   ```bash
+   chmod 600 nexus.patch.yml
+   ```
 
    ```dockerfile
    COPY --chown=nexus-agent:nexus-agent nexus.patch.yml /etc/nexus-agent/nexus.patch.yml
    ```
+
+   檔案內容不能是空的，也不能只剩註解，否則 serve 起不來。拿掉最後一列時，內容要寫 `[]`。要刪掉檔案，先從啟動指令拿掉 `--patch`。
 
 2. 在容器裡執行的（stdio）MCP server，它的程式和相依也要放進映像。patch 裡的 `command` 寫絕對路徑，例如 `/usr/local/bin/node`。
 3. 重建映像，照[接真實模型](#接真實模型)第 2 步移除容器，再啟動一次，最後加上 `--patch /etc/nexus-agent/nexus.patch.yml`。

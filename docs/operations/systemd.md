@@ -98,7 +98,13 @@ serve 預設只聽 `127.0.0.1`，其他機器連不到。三種做法選一種�
 
 主機是 cgroup v1 時一定要做。serve 在這種主機上看不到 `MemoryMax`，會照整台主機的記憶體算，開太多就會被系統殺掉。
 
-1. 寫一個 patch 檔，例如 `/etc/nexus-agent/nexus.patch.yml`。`maxProcesses` 是同時活著的對話行程數，預先開好的那一個也算。數字怎麼估見[行程模型](../operations.md#行程模型single-與-per-thread)。
+1. 建資料夾。它屬於 root，serve 只要讀得到就好。
+
+   ```bash
+   sudo install -d -m 0755 /etc/nexus-agent
+   ```
+
+2. 寫一個 patch 檔，例如 `/etc/nexus-agent/nexus.patch.yml`。`maxProcesses` 是同時活著的對話行程數，預先開好的那一個也算。數字怎麼估見[行程模型](../operations.md#行程模型single-與-per-thread)。
 
    ```yaml
    - id: thread-capacity
@@ -106,15 +112,17 @@ serve 預設只聽 `127.0.0.1`，其他機器連不到。三種做法選一種�
        maxProcesses: 8
    ```
 
-2. 檔案和它的目錄都不能讓別人改，檔案的擁有者要是 `nexus-agent`，否則 serve 拒絕啟動。
+   檔案內容不能是空的，也不能只剩註解，否則 serve 起不來。拿掉最後一列時，內容要寫 `[]`。要刪掉檔案，先從啟動指令拿掉 `--patch`。
+
+3. 檔案和它的目錄都不能讓別人改，檔案的擁有者要是 `nexus-agent`，否則 serve 拒絕啟動。
 
    ```bash
    sudo chown nexus-agent:nexus-agent /etc/nexus-agent/nexus.patch.yml
    sudo chmod 600 /etc/nexus-agent/nexus.patch.yml
    ```
 
-3. 在 `ExecStart` 最後加上 `--patch /etc/nexus-agent/nexus.patch.yml`。
-4. 還沒啟動過的，接著做[安裝](#安裝)第 7 步。已經在跑的，照[改單元檔之後](#改單元檔之後)套用。
+4. 在 `ExecStart` 最後加上 `--patch /etc/nexus-agent/nexus.patch.yml`。
+5. 還沒啟動過的，接著做[安裝](#安裝)第 7 步。已經在跑的，照[改單元檔之後](#改單元檔之後)套用。
 
 ## 改用單一行程
 
