@@ -238,6 +238,11 @@ class BaselineAtTest(RepoTest):
         rev = commit(self.root, {baseline_path('apps/web'): entry(3), SCRIPT: ''})
         self.assertEqual(baseline_at(self.root, rev), {'dsh': {'apps/web': 3}, 'narrative': {}})
 
+    def test_a_baseline_equal_to_the_base_passes(self) -> None:
+        rev = commit(self.root, {baseline_path('apps/web'): entry(3), SCRIPT: ''})
+        same = {'dsh': {'apps/web': 3}, 'narrative': {}}
+        self.assertEqual(compare(same, same, baseline_at(self.root, rev)), [])
+
     def test_script_with_every_baseline_at_zero_counts_as_zero(self) -> None:
         rev = commit(self.root, {SCRIPT: 'BASELINE_DIR = 1\n'})
         self.assertEqual(baseline_at(self.root, rev), {'dsh': {}, 'narrative': {}})

@@ -6,8 +6,8 @@ name: PR 編輯後重驗
 #   - 改 base：gate 驗 base 跟這一輪決定範圍時的一樣，不一樣就紅，要推一個 commit 或關閉再打開 PR 重新觸發。
 #   - develop → main 的 PR 改內文：gate 驗內文的段落。
 #   - 功能 PR 改內文：只有清外部對照的 PR（只動註解與字串內容、對照詞計數下降，.github/scripts/check_dsh_cleanup.py 判）重跑，
-#     所以先用同一支腳本判範圍。其餘功能 PR 改內文不重跑；gate 的 check_pr.py 對每張 PR 的內文也有檢查（`check_pr.py -h`），
-#     被那些擋下後改了內文，要推一個 commit 才重驗。
+#     所以先用同一支腳本判範圍。其餘功能 PR 改內文不自動重跑；gate 的 check_pr.py 也查它們的內文（`check_pr.py -h`），
+#     讀的是當下的值，改完內文重跑那一輪 CI 就會重驗。
 #
 # job 不能叫 gate：這支的 job 或步驟在不用重跑時會被跳過（例如範圍外的內文編輯只跳過 rerun 那一步），跳過的 required check 算成通過。
 on:

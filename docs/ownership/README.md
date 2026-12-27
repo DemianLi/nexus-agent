@@ -128,7 +128,12 @@
 2. **自己寫明的來源**：一行同時有「逐字／照搬／照抄／抄自／搬自／抄而不是／verbatim／copied from／ported from」與外部專案名（dsh、`@langchain/*`、`deepagents`／「基座」、cordis、rutis），而且不是「原樣交／轉／拋／傳／留／送／往」這類轉手的行；不限註解行，所以字串與程式碼裡的行也可能中。這是自述的清單，不是比對出來的：沒寫來源的照抄這裡看不到；dsh、`@langchain/*`、`deepagents` 沒有跟它們的原始碼比。
 3. **vendor**：`harness/vendor/` 的 68 個檔本來就是上游原樣加登記的修改，不在上面兩種裡；與上游的差異以 `sync.mjs --check` 為準。
 
-`verbatim-scan.json` 是 `9fd5c97b95`（#3386）的紀錄，不隨 repo 更新；`ref_hits` 每筆的 `what` 說明是手工寫的。掃描腳本在同一個 commit 裡：`git show 9fd5c97b95:.github/scripts/inventory_verbatim_scan.py`。
+`verbatim-scan.json` 是 `9fd5c97b95`（#3386）的紀錄，不隨 repo 更新。重做要在那個 commit 上跑（腳本在那裡）；兩個子命令各印自己的 JSON，`verbatim-scan.json` 是兩份輸出加上 `ref_hits` 每筆的 `what` 說明手工合在一起的：
+
+```bash
+python3.12 .github/scripts/inventory_verbatim_scan.py refs <外層>/references/cordis <外層>/references/rutis
+python3.12 .github/scripts/inventory_verbatim_scan.py declared '--source=dsh=\bdsh\b|deepseek-ai|DeepSeek 轉接器'
+```
 
 ### 跟 Cordis、rutis 比的結果
 
@@ -210,7 +215,7 @@
 | `harness/packages/nexus-skills/src/provider.ts` | — | 30 |
 | `harness/packages/nexus-tools/src/provider.ts` | — | 18 |
 
-`cordis-imports.json` 是 `a9c54c3efe`（#3577）時的紀錄，不隨 repo 更新；依「測試檔／vendor／其餘」分組、加上 `summary`。產生它的腳本：`git show 9fd5c97b95:.github/scripts/count_cordis_imports.cjs`。
+`cordis-imports.json` 是 `a9c54c3efe`（#3577）時的紀錄，不隨 repo 更新；逐筆的 `{f, spec, kind, lines}` 由 `git show 9fd5c97b95:.github/scripts/count_cordis_imports.cjs` 這支印出（參數是 typescript 套件目錄）；依「測試檔／vendor／其餘」分組與 `summary` 不是它印的，沒有另外的 script。
 
 ## 四、必答題：Cordis 的語意參考與版權聲明（交 demian 定）
 

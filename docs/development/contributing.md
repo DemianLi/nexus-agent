@@ -25,7 +25,7 @@ python3 .github/scripts/check_pr.py -h
 python3 .github/scripts/check_pr.py --body-file <檔> --title '<標題>'
 ```
 
-`gate` 用同一支查。進 `develop` 的 PR 改內文不會重跑 CI：被擋後改了內文要推一個 commit 才會重驗（清 dsh 對照的 PR 例外，見〈對照 dsh〉）。進 `main` 的 PR 改內文會重跑。
+`gate` 用同一支查。進 `develop` 的 PR 改內文不會自動重跑 CI：被擋後改了內文，重跑那一輪就會重驗（清 dsh 對照的 PR 會自動重跑，見〈對照 dsh〉）。進 `main` 的 PR 改內文會重跑。
 
 script 判不了、要自己守的：
 

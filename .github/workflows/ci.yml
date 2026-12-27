@@ -28,7 +28,7 @@ permissions:
 
 # 兩種模式，都收斂成 required check `gate`（ruleset 綁的名稱，永遠不要改）。模式由 plan 依異動決定（.github/scripts/plan_ci.py）：
 #
-#   - 輕的：功能分支 → develop 的 PR。擋合併所需的檢查都在 plan 這一個 job 裡跑完：
+#   - 輕的：功能分支 → develop 的 PR。除了 sandbox-spawner、packed-install、composition-bin 與 test-light（看 plan 的 rust、pack、sharded），擋合併所需的檢查都在 plan 這一個 job 裡跑完：
 #       異動與格式檢查（PR 標題、升級指南、Markdown 連結、大檔等）、CI 腳本的測試、lockfile 新版本的發布年齡、
 #       受影響套件的型別檢查（改到的與下游，讀 develop-cache.yml 存的快取）、異動檔的 format 與 lint、
 #       這次改到的測試檔、改到的原始檔同名的測試檔，加上 import 鏈上用到改動檔的測試檔（#3821）；改到重放快照的輸入（含 cordis(.serve).yml）時加跑快照測試（#1556）；
@@ -66,8 +66,8 @@ permissions:
 # ＋ e2e-per-thread 1 ＝ 13。plan 在它之前、gate 在它之後，不同時。
 # 排隊的完整一輪由 post-merge.yml 呼叫，它另有 native agent loop 4 片（前面接自己的 native-composition-bin，不同時），跟這一段同時跑；排隊合併（queue.yml）自己那一個 job
 # 在旁邊等這一輪跑完，也佔一格。
-# 輕的一輪是 plan，plan 沒成功、rust 為 true 或分片時才接 gate（rust 為 true 時中間多一個 sandbox-spawner，pack 為 true 時再接 packed-install），依序跑，同時只有 1 個；
-# 選到的測試多或含 harness/apps/harness 時 plan 之後是 composition-bin 接 test-light 兩片（rust 也為 true 時再加 sandbox-spawner，三個）。
+# 輕的一輪是 plan，plan 沒成功、rust 為 true 或分片時才接 gate。不分片時依序跑，同時只有 1 個（rust 為 true 時中間多一個 sandbox-spawner，pack 為 true 時再接 packed-install）；
+# 分片（選到的測試多或含 harness/apps/harness）時 plan 之後是 composition-bin 接 test-light 兩片（rust 也為 true 時再加 sandbox-spawner，同時三個）。
 # 算式取一張分片的功能 PR：排隊 1 ＋ 完整一輪 13 ＋ native 4 ＋ 功能 PR 2 ＝ 20，在 20 之內。
 # 第二張功能 PR、兩張都分片（或分片又動到 spawner），以及合併後 develop-cache.yml 的那一個 job，超出時排隊等空位，不會失敗，只是那一輪慢。
 # 這兩個算式由 .github/scripts/test_ci_workflow.py 釘住：ci.yml 加 job、加矩陣格、native agent loop 加片，或 post-merge.yml、queue.yml
@@ -706,8 +706,8 @@ jobs:
           NEXUS_COMPOSITION_HOOKS_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/debug/nexus-composition
 
   # 真瀏覽器的對話 e2e（#1602）：子行程起真的 serve（模型是腳本，不帶 key、不打模型端點），供應這裡 build 出來的 dist，Chrome 開它。
-  # 這個 job 只在完整一輪跑（#1602）：PR 與 main 的 push 上 skipped，gate 照 inputs.full 判。功能 PR 動到 plan_ci.py 的 E2E_TRIGGER_RE 時，
-  # 同一組指令在 plan 裡跑、紅了擋 gate（#3821）。
+  # 這個 job 只在完整一輪跑（#1602）：PR 與 main 的 push 上 skipped，gate 照 inputs.full 判。功能 PR 是輕的模式且動到 plan_ci.py 的 E2E_TRIGGER_RE 時，
+  # 同一組指令在 plan 裡跑、紅了擋 gate（#3821）；全跑的功能 PR 自己那一輪沒有 e2e，走排隊合併時由合併前的完整一輪跑（queue.yml → post-merge.yml）。
   # 自己 build、不從 static 拿產物：needs 是 job 層級，等 static 就不平行了（#2517）。前置條件是 build:lib 與 web build：
   # 只有這個組合驗證過；e2e 用不用得到 lib 沒查。
   e2e-single:

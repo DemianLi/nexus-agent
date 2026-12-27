@@ -277,7 +277,7 @@ def check_request_baseline(changed: list[str], body: str) -> None:
     fail(
         f'動到請求基準檔，{where}：{"、".join(missing)}',
         f'在內文加 {REQUEST_BASELINE_HEADING} 一節，逐一用反引號寫出動到的檔（{REQUEST_BASELINE_DIR} 底下的相對路徑，例如 `_tools.json`）與為什麼變；'
-        '改內文不會重跑 CI，改完要推一個 commit。',
+        '改內文不會自動重跑 CI，改完要重跑那一輪。',
     )
 
 
