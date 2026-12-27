@@ -409,6 +409,41 @@ class BlastRadius(Base):
         self.assertReports(check(UPGRADED.replace(ROLLBACK_LINK, COMPARE), guide=True), '要連到〈升級與回滾〉')
 
 
+class GuideDirectoryRemovedAfterRelease(Base):
+    NEEDLE = '不相容變更要先寫升級指南'
+    FILES = {'docs/release-notes/v0.7.0.md': UPGRADED}
+
+    def test_released_version_may_lose_its_guide_directory(self) -> None:
+        files = {**self.FILES, 'docs/upgrade-guide/v0.7.0/item/guide.md': 'x'}
+        for tags in (TAGS | {'v0.7.0'}, set()):
+            with self.subTest(tags=tags):
+                self.assertEqual(run(files, None, tags), [])
+        self.assertEqual(run(self.FILES, None, TAGS | {'v0.7.0'}), [])
+
+    def test_unreleased_version_still_needs_it(self) -> None:
+        self.assertReports(run(self.FILES, None, TAGS), self.NEEDLE)
+        self.assertReports(run(self.FILES, 'v0.7.0', TAGS), self.NEEDLE)
+        self.assertReports(run(self.FILES, None, set()), self.NEEDLE)
+
+    def test_tags_decide_when_present(self) -> None:
+        files = {**self.FILES, 'docs/upgrade-guide/v0.7.0/item/guide.md': 'x'}
+        self.assertReports(run(files, None, TAGS), self.NEEDLE)
+
+    def test_without_tags_only_a_directory_not_older_than_this_version_counts(self) -> None:
+        for name, passes in (('v0.6.4', False), ('v0.7.0-rc.1', False), ('v0.7.0', True), ('v0.7.1', True), ('v0.10.0', True), ('notes', False)):
+            with self.subTest(name=name):
+                violations = run({**self.FILES, f'docs/upgrade-guide/{name}/item/guide.md': 'x'}, None, set())
+                self.assertEqual(not any(self.NEEDLE in v for v in violations), passes, violations)
+
+    def test_without_tags_a_plain_file_is_not_a_guide_directory(self) -> None:
+        files = {**self.FILES, 'docs/upgrade-guide/v0.8.0': 'x'}
+        self.assertReports(run(files, None, set()), self.NEEDLE)
+
+    def test_released_version_still_needs_the_links(self) -> None:
+        text = UPGRADED.replace(GUIDE_LINK, COMPARE)
+        self.assertReports(run({'docs/release-notes/v0.7.0.md': text}, None, TAGS | {'v0.7.0'}), '要連到升級指南')
+
+
 class BlastMention(Base):
     REMOVE = 'docs/release-notes/v0.7.0.md：沒有「## Blast Radius」，「Why」裡提到 Blast Radius 的那句要拿掉'
 
@@ -685,6 +720,17 @@ class Help(unittest.TestCase):
 
     def test_removed_section_takes_its_mention_with_it(self) -> None:
         self.assertIn('沒有「## Blast Radius」時，Why 不能提到 Blast Radius', printed_help())
+
+    def test_missing_guide_blocks_only_unreleased_versions_and_says_so(self) -> None:
+        text = printed_help()
+        for needle in (
+            '沒有那個目錄時，還沒發出的版本不能寫。',
+            '已經發出的版本照樣可以寫',
+            '沒有 tags 時看 docs/upgrade-guide/ 有沒有版號不小於這一版的目錄。',
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, text)
+        self.assertNotIn('沒有那個目錄就不能寫', text)
 
     def test_link_placeholders_match_the_tag_definition(self) -> None:
         text = printed_help()

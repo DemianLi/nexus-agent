@@ -18,7 +18,12 @@ import {
   loadDefaultPlugins,
   REMOVED_ENTRY_IDS,
 } from './plugin-config.js';
-import { appendRaw, journalPathOf, writeJournalText } from './plugin-journal.fixture.js';
+import {
+  appendRaw,
+  journalPathOf,
+  readJournalText,
+  writeJournalText,
+} from './plugin-journal.fixture.js';
 import { foldJournal, readJournal } from './plugin-journal.js';
 import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
 import type { ScriptedChatModel } from './scripted-model.js';
@@ -135,6 +140,48 @@ describe('停用、啟用（驗收 A）', () => {
       expect(readFileSync(journalPathOf(dir)).equals(bytes)).toBe(true);
     },
   );
+
+  it('沒有任何條目也沒有紀錄檔時停用已移除的列：講「有就刪掉」與舊筆不用動，紀錄一筆都沒寫', async () => {
+    const { dir, env } = home();
+    const result = await changePlugin({ op: 'disable', id: 'quickjs' }, { env });
+    expect(result.outcome).toBe('unchanged');
+    expect(result.notes).toEqual([
+      '`quickjs` 這一列已移除，`run_javascript` 工具不再提供（#3736）。' +
+        'patch 檔裡有指到它的條目就刪掉，`insert` 它的那一列也一樣。' +
+        '變更紀錄 plugin-journal.jsonl 裡的舊筆不用動、也不要手刪，只是每次啟動多一行警告。' +
+        '完整說明在 `v0.7.0` 標籤的 docs/upgrade-guide/v0.6.3/quickjs-plugin-removed/guide.md。沒有寫。',
+    ]);
+    expect(readJournalText(dir)).toBe('');
+  });
+
+  it('舊版在變更紀錄裡留下已移除的列、沒有 patch 檔：照樣起得來，一列一行警告，講明舊筆不用動', async () => {
+    const { dir, env } = home();
+    await appendRaw(dir, {
+      op: 'disable',
+      id: 'todo-invariant',
+      name: '@nexus/plugin-todo-invariant',
+      before: false,
+      after: true,
+    });
+    await appendRaw(dir, {
+      op: 'config-set',
+      id: 'history-source',
+      name: '@nexus/plugin-history-source',
+      before: null,
+      after: { source: 'state' },
+    });
+    const bytes = readFileSync(journalPathOf(dir));
+    const said: string[] = [];
+    composeEntries(defaultSources({ serve: true, env, warn: (m) => said.push(m) }));
+    expect(said).toHaveLength(2);
+    for (const line of said) {
+      expect(line).toContain(
+        '變更紀錄 plugin-journal.jsonl 裡的舊筆不用動、也不要手刪，只是每次啟動多一行警告。',
+      );
+      expect(line).not.toContain('把 patch 檔');
+    }
+    expect(readFileSync(journalPathOf(dir)).equals(bytes)).toBe(true);
+  });
 });
 
 describe('改設定、恢復成繼承值（驗收 B、C）', () => {

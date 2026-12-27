@@ -162,7 +162,8 @@ export const USAGE = `用法：cli [選項] [要說的話...]
                        一次性模式撞到時退出碼是 2，其他失敗是 1
   --history-source <log>
                        模型歷史從哪裡來，只收 log（也是不給時的值）：送日誌推出來的；推不出來這一輪就失敗
-                       state、shadow 已拿掉，見 docs/upgrade-guide/v0.6.4/history-source-state-shadow-removed/guide.md
+                       state、shadow 已拿掉，這個旗標不用帶；說明在 v0.7.0 標籤的
+                       docs/upgrade-guide/v0.6.4/history-source-state-shadow-removed/guide.md
   --agent-loop <langgraph|native>
                        驅動 middleware 的迴圈（預設 langgraph）；CLI 沒有人可問，兩種都一樣：要核准、要問人的工具一律回絕，不停下來等
   --composition        換成組合模式：起一個組合行程（nexus-composition），這個行程自己當葉子，插件經內核組裝，不經 Cordis 樹
@@ -382,18 +383,19 @@ function parsePositiveInteger(flag: string, raw: string | undefined): number | u
 }
 
 /**
- * `--history-source` 的值：只收 `log`；`state`、`shadow` 產品入口不收，拒收訊息指到升級指南。
+ * `--history-source` 的值：只收 `log`；`state`、`shadow` 產品入口不收，拒收訊息講要怎麼改，再指到 `v0.7.0` 標籤裡的升級指南。
  *
  * @param raw - 命令列上那串字，沒給就是 `undefined`。
  * @returns `log`，或沒給時的 `undefined`。
- * @throws 不是 `log`——訊息指到升級指南並接上用法。
+ * @throws 不是 `log`——訊息講要怎麼改、完整說明在哪，並接上用法。
  */
 function parseHistorySource(raw: string | undefined): HistorySource | undefined {
   if (raw === undefined) return undefined;
   if (raw.trim() !== 'log') {
     throw new Error(
-      `--history-source 只收 log（拿到 ${JSON.stringify(raw)}）；state、shadow 已拿掉，` +
-        `見 docs/upgrade-guide/v0.6.4/history-source-state-shadow-removed/guide.md。\n\n${USAGE}`,
+      `--history-source 只收 log（拿到 ${JSON.stringify(raw)}）；state、shadow 已拿掉。` +
+        `把指令與腳本裡的 --history-source 拿掉，或改成 --history-source log。` +
+        `完整說明在 v0.7.0 標籤的 docs/upgrade-guide/v0.6.4/history-source-state-shadow-removed/guide.md。\n\n${USAGE}`,
     );
   }
   return 'log';

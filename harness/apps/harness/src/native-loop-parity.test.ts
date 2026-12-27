@@ -1230,7 +1230,7 @@ describe('native 的多輪、接回日誌上的幾則與上限，對照 LangGrap
     const graph = await run('langgraph');
     const native = await run('native');
     expect(graph.failure).toContain(`Recursion limit of ${limit} reached`);
-    // 差別只有 LangGraph 的建構子在訊息後面接的排錯網址：native 的碼是自己的，那個網址沒有頁面，所以不接（升級指南 native-step-limit-code）。
+    // 差別只有 LangGraph 的建構子在訊息後面接的排錯網址：native 的碼是自己的，那個網址沒有頁面，所以不接（升級指南在 `v0.7.0` 標籤的 docs/upgrade-guide/v0.6.2/native-step-limit-code/guide.md）。
     const troubleshooting = /\n\nTroubleshooting URL: \S+\n$/;
     expect(graph.failure).toMatch(troubleshooting);
     expect(native.failure).not.toMatch(/Troubleshooting URL/);
