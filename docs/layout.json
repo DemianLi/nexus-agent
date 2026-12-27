@@ -91,27 +91,7 @@
       "holds": "這件事怎麼做"
     },
     {
-      "pattern": "docs/operations.md",
-      "kind": "操作步驟",
-      "holds": "這件事怎麼做"
-    },
-    {
-      "pattern": "docs/embed-chat.md",
-      "kind": "操作步驟",
-      "holds": "這件事怎麼做"
-    },
-    {
       "pattern": "docs/reference/**/*.md",
-      "kind": "查閱",
-      "holds": "這個值是什麼"
-    },
-    {
-      "pattern": "docs/tool-catalog.md",
-      "kind": "查閱",
-      "holds": "這個值是什麼"
-    },
-    {
-      "pattern": "docs/tool-catalog.zh.md",
       "kind": "查閱",
       "holds": "這個值是什麼"
     },
@@ -127,11 +107,6 @@
     },
     {
       "pattern": "docs/internals/**/*.md",
-      "kind": "內部說明",
-      "holds": "程式怎麼運作"
-    },
-    {
-      "pattern": "docs/host-mcp.md",
       "kind": "內部說明",
       "holds": "程式怎麼運作"
     },
@@ -374,19 +349,8 @@
   "known": {
     "place": [],
     "reachable": [],
-    "top_level": [
-      "docs/embed-chat.md",
-      "docs/host-mcp.md",
-      "docs/operations.md",
-      "docs/tool-catalog.md",
-      "docs/tool-catalog.zh.md"
-    ],
-    "history": [
-      "docs/embed-chat.md",
-      "docs/operations.md",
-      "docs/tool-catalog.md",
-      "web/tokengen/token-table.md"
-    ],
-    "mixed": ["docs/embed-chat.md"]
+    "top_level": [],
+    "history": [],
+    "mixed": []
   }
 }

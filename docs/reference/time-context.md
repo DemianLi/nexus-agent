@@ -40,4 +40,4 @@ When the user gives a date without a year, infer the year from the timestamp abo
 - 讀數放在請求的最後，不改系統提示詞。
 - 讀數記在會話日誌裡，接續對話時照原文送給模型。
 - 網頁的對話畫面不顯示讀數。
-- 這一列每次會用掉一步執行上限，見[執行上限](../operations.md#執行上限)。
+- 這一列每次會用掉一步執行上限，見[步數](limits.md#步數)。

@@ -189,7 +189,7 @@ nexus-plugin config reset thread-title
 
 6. [重啟 serve](#重啟-serve)。改的是 systemd 的單元檔時，先執行 `sudo systemctl daemon-reload`。
 
-Docker 的 patch 檔要放進映像，擁有者是 uid 10001，做法見[在 Docker 裡跑](../operations.md#在-docker-裡跑)。
+Docker 的 patch 檔要放進映像，擁有者是 uid 10001，做法見[加 patch 或 MCP server](docker.md#加-patch-或-mcp-server)。
 
 patch 檔的改動不會記進變更紀錄。能用 `nexus-plugin` 改的，就不要寫在 patch 檔。
 
@@ -213,7 +213,7 @@ patch 檔的改動不會記進變更紀錄。能用 `nexus-plugin` 改的，就�
    ```
 
 2. 決定哪些工具不用先問人，寫進 `exempt`。只列只讀資料的工具，名字照 server 公告的寫。沒列的每次都會先問。
-3. server 需要金鑰時，不要寫在這個檔，做法見[多人共用主機的部署清單](../operations.md#多人共用主機的部署清單)。
+3. server 需要金鑰時，不要寫在這個檔，做法見[把憑證交給 MCP server](shared-host.md#把憑證交給-mcp-server)。
 4. 加上 `--patch`，再[重啟 serve](#重啟-serve)。
 5. 開一條新對話，請模型用那台的工具。沒有工具的話，在伺服器日誌找 `mcp-client(crm)` 或 `警告：`。
 
@@ -371,7 +371,7 @@ serve 起不來，訊息寫 `plugin-journal.jsonl 第 N 行` 時：
 
 ### 換回舊版之後讀不懂變更紀錄
 
-整台退回舊版時，還原升級前的 home 備份就好，見[升級與回滾](../operations.md#升級與回滾)。沒有備份時：
+整台退回舊版時，還原升級前的 home 備份就好，見[退回舊版](upgrade.md#退回舊版)。沒有備份時：
 
 1. 看訊息指的第幾行，通常是舊版不認得的 `op`。
 2. 列出每一筆，記下從那一行開始有哪些 `disable`、`enable`、`config-set` 和 `config-reset`。它們會一起被刪掉。

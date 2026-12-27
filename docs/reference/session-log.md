@@ -48,7 +48,7 @@ harness home 與會話日誌的目錄都不能在 `--workspace` 底下，否則�
 
 `session-persistence` 設成 `disabled: true` 時，對話不寫到磁碟。這時給 `--resume` 或 `--session-log` 會啟動失敗，`GET /threads` 與刪除回 `not_supported`。
 
-一次讀進記憶體的日誌總量由 `thread-capacity` 決定，見[plugin 清單](../operations.md#plugin-清單)。
+一次讀進記憶體的日誌總量由 `thread-capacity` 決定，見[會話日誌額度](capacity.md#會話日誌額度)。
 
 ## header 的欄位
 

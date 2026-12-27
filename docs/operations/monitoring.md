@@ -2,7 +2,7 @@
 
 這一頁給主機管理者。欄位、狀態碼與指標名稱見[監看查閱表](../reference/monitoring.md)。
 
-下面的改設定都要重啟 `serve`。重啟會斷開進行中的對話，先挑沒有人在用的時候做。patch 檔怎麼帶給 `serve`，見 [plugin 清單](../operations.md#plugin-清單)。
+下面的改設定都要重啟 `serve`。重啟會斷開進行中的對話，先挑沒有人在用的時候做。patch 檔怎麼帶給 `serve`，見[用 patch 檔加一列](plugins.md#用-patch-檔加一列)。
 
 指令裡的 `$NEXUS_AGENT_HOME` 是 `serve` 的資料夾，用 systemd 部署時是 `/var/lib/nexus-agent`。沒設定過就是 `~/.nexus-agent`。裡面的檔只有跑 `serve` 的使用者讀得到，要用那個使用者執行。
 
@@ -81,7 +81,7 @@
 ls -d "$NEXUS_AGENT_HOME"/sessions/*/t1~002Fbg-1*
 ```
 
-會話日誌有使用者的內容，誰能讀照[會話日誌](../operations.md#會話日誌)的規矩。
+會話日誌有使用者的內容，誰能讀照[保管會話日誌](session-log.md)的規矩。
 
 ## 用探針看 serve 活著沒
 
@@ -94,11 +94,11 @@ ls -d "$NEXUS_AGENT_HOME"/sessions/*/t1~002Fbg-1*
 
 2. 把 `/livez` 接到會重啟 `serve` 的監控。它連不上或逾時，就該重啟。
 3. 把 `/readyz` 接到決定能不能送新請求的監控。它不是 `200`，就先別送。
-4. 不想讓網路上的人看到探針，就不要用 `--host`，改走[反向代理](../operations.md#放在反向代理後面)，在代理擋掉這兩個路徑。
+4. 不想讓網路上的人看到探針，就不要用 `--host`，改走[反向代理](reverse-proxy.md)，在代理擋掉這兩個路徑。
 
 對話數到上限時，`/readyz` 照樣回 `200`。要看有沒有到上限，用[指標](#打開指標)。
 
-用 Unix socket 接反向代理時，探針的打法見[放在反向代理後面](../operations.md#放在反向代理後面)。
+用 Unix socket 接反向代理時，探針的打法見[反向代理的〈確認〉](reverse-proxy.md#4-確認)。
 
 ## 讓監控看得到正在關機
 

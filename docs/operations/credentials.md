@@ -41,7 +41,7 @@
 4. 用 `--live` 起 serve，或重啟它。
 5. 在伺服器日誌找 `NVIDIA_API_KEY：來自受管檔 …`。
 
-Docker 的做法見[在 Docker 裡跑](../operations.md#在-docker-裡跑)。
+Docker 的做法見[用 Docker 安裝](docker.md)。
 
 ## 換一把金鑰
 

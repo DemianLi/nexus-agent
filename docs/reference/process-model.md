@@ -69,7 +69,7 @@ macOS 和 CLI 找執行檔的順序：
 - 啟動時讀一次，改了要重啟。寫壞了，`per-thread` 會停下，結束碼 1。
 - `maxThreads` 在 `per-thread` 沒有作用。
 - 會話日誌不落盤時，`idleEvictAfterMs` 沒有作用，有內容的對話不會被收。
-- 這一列的其他欄位見 [plugin 清單](../operations.md#plugin-清單)。
+- 這一列的其他欄位見[容量與記憶體查閱表](capacity.md)。
 
 照記憶體算的公式，單位 MiB，結果無條件捨去，最少 1：
 
@@ -211,7 +211,7 @@ macOS 和 CLI 找執行檔的順序：
 | `--workspace` | 只有舊對話，也就是會話日誌沒記工作資料夾、或記的就是這個 `--workspace` 的 |
 
 - 憑證、`.env`、稽核檔、`serve.lock`、`plugin-journal.jsonl` 和 `config-hash-key.json` 都寫不到，但**讀得到**。別條對話的日誌也讀得到。
-- 對話之間在這一層沒有分開，寫得到別條對話的工作資料夾。行程裡的[檔案圍堵](../operations.md#檔案圍堵)仍然分開。
+- 對話之間在這一層沒有分開，寫得到別條對話的工作資料夾。行程裡的[檔案圍堵](../internals/sandbox.md#檔案圍堵)仍然分開。
 - 核心沒有 Landlock，或版本在 6.12 以前時，對話行程照樣啟動，但沒有限制或只有部分限制。啟動日誌和稽核檔會寫。
 - 可寫的資料夾在啟動後被刪掉，新的對話行程就起不來。
 - `--workspace` 要在啟動 `serve` 之前就存在，之後才建的要重啟。
@@ -237,7 +237,7 @@ macOS 和 CLI 找執行檔的順序：
 | 第一次連線等多久 | 等到連上或失敗 | 最多 5 秒，之後在背景繼續連 |
 | `failOnStartupError: true` 連不上 | 之後的新對話都沒有它，要重啟或改設定 | 每條新對話各試一次 |
 | HTTP 回應大小 | 不設上限 | 一則最多 16 MiB，不能調 |
-| 憑證 | 見[金鑰放哪裡](../operations.md#金鑰放哪裡) | 組合模式只讀 `$NEXUS_AGENT_HOME/.credentials.yaml`，不讀環境變數和 `.env` |
+| 憑證 | 見[金鑰查閱表](credentials.md) | 組合模式只讀 `$NEXUS_AGENT_HOME/.credentials.yaml`，不讀環境變數和 `.env` |
 
 - 超過 5 秒時，啟動報告寫 `still connecting after <ms>ms`。連上之後，下一條新對話就有它的工具。
 - stdio server 在背景連線最久 30 秒。HTTP server 收下請求卻一直不回的沒有上限，要按重連或重啟 `serve`。

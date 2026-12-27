@@ -709,7 +709,7 @@ export class ThreadDeletions {
    * 存放區路徑不是預設、而預設路徑底下還有檔時回一行警告（附搬移指令）；否則 `undefined`。
    *
    * 不記上一次的路徑：只比「這次設定的」與「預設的」。代價是兩個非預設路徑之間換來換去時不會警告，
-   * 那個情形要人自己搬（見 `docs/operations.md`）。設定改了不自動搬。
+   * 那個情形要人自己搬（見 `docs/operations/session-log.md`〈改存放區的位置或期限〉）。設定改了不自動搬。
    *
    * @param defaultRoot - 出廠預設的存放區（`<home>/sessions-deleted`）。
    */

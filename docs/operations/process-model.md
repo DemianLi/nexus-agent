@@ -7,7 +7,7 @@
 | `per-thread`（出貨） | 只斷那一條 | 正式部署 |
 | `single` | 所有對話一起斷 | 開發，或沒有監督行程的環境 |
 
-正式部署一律用 [Docker 映像](../operations.md#在-docker-裡跑)。
+正式部署一律用 [Docker 映像](docker.md)。
 
 下面的改設定都要重啟 `serve`。重啟會斷開進行中的對話，先挑沒有人在用的時候做。指令裡的 `$NEXUS_AGENT_HOME` 是 `serve` 的資料夾，沒設定過就是 `~/.nexus-agent`。
 
@@ -86,7 +86,7 @@
 
 3. 修好再啟動。
 
-訊息說執行檔不能帶 setuid 或 setgid，或 node 不能帶 capability 時，把那個權限拿掉。要用 1024 以下的 port，改[放在反向代理後面](../operations.md#放在反向代理後面)。
+訊息說執行檔不能帶 setuid 或 setgid，或 node 不能帶 capability 時，把那個權限拿掉。要用 1024 以下的 port，改[放在反向代理後面](reverse-proxy.md)。
 
 訊息是 `--run-dir 太長` 時，把 `NEXUS_AGENT_HOME` 換到比較短的路徑。
 
@@ -140,7 +140,7 @@
 
 stdio 的 MCP server 吃光記憶體被殺掉時，通常會自己重連。主行程死了、它的子行程還在時，狀態可能一直是「已連線」，但叫不動。
 
-1. 用開發者管理員登入，照 [MCP 連線管理](../operations.md#mcp-連線管理)按那一台的重連。
+1. 用開發者管理員登入，照[處理 MCP 連線問題](mcp-connections.md)按那一台的重連。
 
 ## 清監督行程的稽核檔
 

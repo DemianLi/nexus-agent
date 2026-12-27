@@ -1,6 +1,6 @@
 # HTTP 查閱表
 
-serve 監聽、標頭、下行連線、壓縮和對話列表的值。操作步驟見[在多人共用的主機上部署](../operations/shared-host.md)和[放在反向代理後面](../operations/reverse-proxy.md)。帳號和登入端點見[帳號密碼登入](../operations.md#帳號密碼登入)，`/livez`、`/readyz` 和 `/metrics` 見[探針與指標](../operations.md#探針與指標)。
+serve 監聽、標頭、下行連線、壓縮和對話列表的值。操作步驟見[在多人共用的主機上部署](../operations/shared-host.md)和[放在反向代理後面](../operations/reverse-proxy.md)。帳號和登入端點見[帳號查閱表](accounts.md#登入端點)，`/livez`、`/readyz` 和 `/metrics` 見[監看查閱表](monitoring.md#端點)。
 
 ## 監聽的旗標
 
@@ -229,8 +229,8 @@ serve 啟動後會把會話日誌讀一遍，建好之前打開側欄要等。�
 | 原因 | 處理 |
 | --- | --- |
 | 日誌的格式比這台 serve 新，通常是升級後又退回舊版 | 換回寫它的版本，或更新的版本 |
-| 檔案開頭壞了 | 見[升級與回滾](../operations.md#升級與回滾) |
-| `sessions/` 底下的檔名跟內容對不上，例如手動改過名字，或同一條對話有新舊兩種放法 | 見[升級與回滾](../operations.md#升級與回滾) |
+| 檔案開頭壞了 | 見[對話打不開](../operations/session-log.md#對話打不開) |
+| `sessions/` 底下的檔名跟內容對不上，例如手動改過名字，或同一條對話有新舊兩種放法 | 見[對話打不開](../operations/session-log.md#對話打不開) |
 
 ## 釘選、封存與改名
 

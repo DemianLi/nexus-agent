@@ -12,4 +12,4 @@
 
 - 內網真有搜尋需求時走 MCP，不改核心。
 - 重開條件：web 的預覽要能看 Office 檔時，再為 Office 轉 PDF 開卡。
-- 這份只取代原文的第 1、11 題；其餘十題今天都已有對應的實作與現行文件（例如出貨清單 `harness/apps/harness/cordis.yml` 的 `skills`、`present`、`session-checkpoint-policy`、`session-reference` 列與 `cordis.serve.yml` 的 workspace-changes、`docs/tool-catalog.md`、`docs/operations.md`〈會話日誌〉、`docs/development/web-ui.md` 的 `@` 選單），原文在 tag `archive/docs-2026-11`。
+- 這份只取代原文的第 1、11 題；其餘十題今天都已有對應的實作與現行文件（例如出貨清單 `harness/apps/harness/cordis.yml` 的 `skills`、`present`、`session-checkpoint-policy`、`session-reference` 列與 `cordis.serve.yml` 的 workspace-changes、`docs/reference/tool-catalog.md`、`docs/reference/session-log.md`、`docs/development/web-ui.md` 的 `@` 選單），原文在 tag `archive/docs-2026-11`。

@@ -41,7 +41,7 @@ export const PLAN_KEEP_PLANNING_MESSAGE = '使用者選擇繼續規劃；修改�
 /** 選了繼續規劃、寫了意見時，意見前面的那一段；後面直接接使用者寫的字。 */
 export const PLAN_FEEDBACK_PREFIX = '使用者選擇繼續規劃；使用者的意見：';
 
-/** 模型實際收到的每一個工具名（`docs/tool-catalog.md` 的 `###` 標題，同順序）。 */
+/** 模型實際收到的每一個工具名（`docs/reference/tool-catalog.md` 的 `###` 標題，同順序）。 */
 export const MODEL_TOOL_NAMES: readonly string[] = [
   'delete',
   'edit_file',

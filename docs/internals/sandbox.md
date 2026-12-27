@@ -137,7 +137,7 @@ spawner 從程式所在的目錄往上找 `native/nexus-sandbox-spawner`。原�
 | 沒有，在 Linux 上 | `spawner --guard`：不上沙箱，只讓 server 跟著 serve 一起結束 |
 | 沒有，不是 Linux 或沒有 spawner | 直接起。serve 被強制結束時可能留下孤兒 |
 
-- `--guard` 不改 pid、`PATH`、環境、`cwd` 和 stdio。找不到程式，或開頭不是 ELF 或 `#!` 時不包，照原本的方式起並報錯。連上之後程式才被移走，重連時會看到結束碼 127。孤兒的例外見 [plugin 清單](../operations.md#plugin-清單)的「孤兒行程」。
+- `--guard` 不改 pid、`PATH`、環境、`cwd` 和 stdio。找不到程式，或開頭不是 ELF 或 `#!` 時不包，照原本的方式起並報錯。連上之後程式才被移走，重連時會看到結束碼 127。孤兒的例外見[清掉留下來的 MCP server](../operations/plugins.md#清掉留下來的-mcp-server)。
 - `--exec` 上不了沙箱時以 125 結束，變成連線失敗。原因在伺服器日誌那筆錯誤附的 stderr 尾段。
 - 路徑先解開連結再交給 spawner。重連時若有路徑被換成連結，spawner 會拒絕，這台就連不回來。`command` 自己是連結時，改指向不會被拒，但仍受讀權限制。下次組裝重新檢查。
 - seccomp 是黑名單。serve 以 root 或帶 `CAP_NET_RAW` 跑時，`AF_PACKET` 開得起來。
@@ -149,4 +149,4 @@ spawner 從程式所在的目錄往上找 `native/nexus-sandbox-spawner`。原�
 
 `exit_plan_mode` 走提問，不走核准，所以核准政策是 `never` 時照樣會問。假模型的腳本不會呼叫它，要看完整流程得用 `serve --live`。
 
-`operations.md`〈核准〉的 `run serve --patch` 指令由 `documented-fixture.ts` 讀出來，餵給 `serve.test.ts` 和 `cli.test.ts`。那份檔只能有一道這種指令。
+`docs/operations/permissions.md`〈試一次核准〉的 `run serve --patch` 指令由 `documented-fixture.ts` 讀出來，餵給 `serve.test.ts` 和 `cli.test.ts`。那份檔只能有一道這種指令。

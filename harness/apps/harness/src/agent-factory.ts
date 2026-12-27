@@ -449,18 +449,17 @@ export interface CreateNexusAgentOptions {
 }
 
 /**
- * 沒有人在的那些入口用的核准政策。
+ * 沒有人在的入口（CLI）用的核准政策。
  *
  * **這是入口層的一個事實，不是一個偏好。** 一個收不了核准決定的入口把 `enabled` 留在
- * 預設的 `true`，等於保證每次碰到核准點都停在那裡等一個不會來的答案 —— CLI 是整輪
- * 作廢，eval 是一條基準任務作廢。關掉之後 agent 照樣跑得完：不需要核准的照跑，需要
+ * 預設的 `true`，等於保證每次碰到核准點都停在那裡等一個不會來的答案，整輪作廢。關掉之後 agent 照樣跑得完：不需要核准的照跑，需要
  * 核准的回一則說明是「沒有人被問到」的 * 拒絕（不加旗標：旗標是為了讓人選，而這裡沒有第二個值得選的行為）。
  *
  * `ApprovalChannel` 只從 checkpointer 在不在推出 `no-channel`，所以「有 resume
  * 管道但沒有介面」沒有表示法，退到 `never`。
  *
  * **不是每個入口都該用它。** `serve-run.ts` 那條刻意維持預設的 `true`：瀏覽器那端真的按得
- * 下去，關掉它會把一個做得出來的功能關掉。三個入口三個答案，這是選的不是漏的。
+ * 下去，關掉它會把一個做得出來的功能關掉。eval 照 serve 的組裝量（`eval/assembly.ts`），所以也不關。
  */
 export const HEADLESS_APPROVALS: ApprovalPolicy = { enabled: false };
 

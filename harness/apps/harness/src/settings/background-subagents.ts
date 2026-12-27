@@ -16,7 +16,7 @@
  *
  * **這一顆不裝功能，只講設定**，`apply` 是空的，同 `spill-policy`。消費點在起動期：`runServe` 解一次，往下傳給
  * 組裝點（`agent-factory.ts` 的 `backgroundSubagents`）。**`runCli` 不讀它**：REPL 一行一輪、一次性模式答完就退出，
- * 都沒有可以被叫醒的一輪，背景子代理的結果送不回來（見 `docs/operations.md`）。
+ * 都沒有可以被叫醒的一輪，背景子代理的結果送不回來（見 `docs/internals/subagents.md`〈背景子代理〉）。
  *
  * @module
  */

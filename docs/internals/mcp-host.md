@@ -2,7 +2,7 @@
 
 這一頁給改 Rust 宿主 MCP 連線的人。程式在 `harness/native/sandbox-spawner/host/src/`，下面的 Rust 路徑都從那裡算，TypeScript 的路徑從 repo 根目錄算。
 
-管理者怎麼設一列 MCP，見[plugin 清單](../operations.md#plugin-清單)。查狀態、重連、停用的步驟見[帳號密碼登入](../operations.md#帳號密碼登入)那一節的 MCP 連線管理。
+管理者怎麼設一列 MCP，見[接一台 MCP server](../operations/plugins.md#接一台-mcp-server)。查狀態、重連、停用的步驟見[處理 MCP 連線問題](../operations/mcp-connections.md)。
 
 ## 誰連、什麼時候連
 
@@ -507,7 +507,7 @@ TypeScript 自己連的那條路用同一套規則，兩邊跑 `credentials-vect
 
 監督行程起的宿主在 Linux 上，把子行程的 `oom_score_adj` 調到 800，跟對話行程一樣，子孫會繼承。原本更高的不往下調。寫不進去照起，記一行。帶 `--mcp-groups-file` 的宿主不調。
 
-沒有硬上限。server 吃記憶體時，在 OOM 之前沒有東西擋它，先死的也可能是對話行程。量測和限制見[行程模型](../operations.md#行程模型single-與-per-thread)。
+沒有硬上限。server 吃記憶體時，在 OOM 之前沒有東西擋它，先死的也可能是對話行程。量測和限制見[記憶體不夠時先殺誰](../reference/process-model.md#記憶體不夠時先殺誰)。
 
 ### 被殺之後
 

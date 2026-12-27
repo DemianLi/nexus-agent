@@ -10,9 +10,9 @@
 
 | 檔 | 內容 |
 | --- | --- |
-| `.credentials.yaml` | API key 和 MCP 憑證，見[金鑰放哪裡](../operations.md#金鑰放哪裡) |
+| `.credentials.yaml` | API key 和 MCP 憑證，見[受管憑證檔](credentials.md#受管憑證檔) |
 | `.env` | 代理設定等環境變數，可能有 key |
-| `accounts.json` | 帳號、角色、密碼雜湊和鎖定狀態，見[帳號密碼登入](../operations.md#帳號密碼登入) |
+| `accounts.json` | 帳號、角色、密碼雜湊和鎖定狀態，見[帳號查閱表](accounts.md#檔案) |
 | `browser-session.json` | 登入 cookie 的簽章密鑰 |
 | `config-hash-key.json` | 會話日誌裡設定雜湊的密鑰 |
 | `metrics-token` | 抓指標用的 token。打開指標才有 |
@@ -22,12 +22,12 @@
 
 | 檔或目錄 | 內容 |
 | --- | --- |
-| `sessions/` | 會話日誌，每條對話一份，見[會話日誌](../operations.md#會話日誌) |
+| `sessions/` | 會話日誌，每條對話一份，見[檔案位置](session-log.md#檔案位置) |
 | `attachments/` | 上傳的檔案和圖。會話日誌只記它的編號 |
 | `tool-results/` | 太長的工具結果原文，預設留 30 天 |
 | `thread-roots/` | 每條對話自己的可寫目錄。不會自動清 |
 | `thread-organization.json` | 側欄的釘選和封存 |
-| `sessions-deleted/` | 刪掉的對話，見[已刪除存放區](../operations.md#已刪除存放區) |
+| `sessions-deleted/` | 刪掉的對話，見[復原刪掉的對話](../operations/session-log.md#復原刪掉的對話) |
 | `thread-deletions.json` | 已刪除對話的索引。跟 `sessions-deleted/` 是一對，不要只還原其中一個 |
 | `thread-deletions.log.jsonl` | 刪除和復原的紀錄，只增不改 |
 | `plugin-journal.jsonl` | 插件清單的變更紀錄。`plugin-journal.jsonl.lock` 是它的鎖檔 |

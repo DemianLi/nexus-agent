@@ -34,7 +34,7 @@ description: 掛了遙測的部署，收端每筆會話事件多三格識別屬�
    };
    ```
 
-   在 `--patch` 覆寫檔掛上它（`name` 是那個檔的絕對路徑；檔案的擁有者與權限要求見 [`operations.md`](../../../operations.md)）：
+   在 `--patch` 覆寫檔掛上它（`name` 是那個檔的絕對路徑；檔案的擁有者與權限要求見 [`operations.md`](https://github.com/DemianLi/nexus-agent/blob/v0.7.0/docs/operations.md)）：
 
    ```yaml
    - insert:

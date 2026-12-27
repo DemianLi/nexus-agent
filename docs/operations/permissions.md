@@ -2,7 +2,7 @@
 
 這一頁給使用者和主機管理者。每個值的意思見[權限查閱表](../reference/permissions.md)，沙箱怎麼擋見[檔案圍堵與沙箱怎麼運作](../internals/sandbox.md)。
 
-**檔案權限防的是模型失手，不是惡意程式。** 多人共用主機要另外加帳號或容器隔離，做法見[多人共用主機的部署清單](../operations.md#多人共用主機的部署清單)。
+**檔案權限防的是模型失手，不是惡意程式。** 多人共用主機要另外加帳號或容器隔離，做法見[在多人共用的主機上部署](shared-host.md)。
 
 ## 切換一條對話的權限
 
@@ -62,7 +62,7 @@
 3. 重啟 serve。
 4. 在對話裡切到 `danger-full-access`，並在確認視窗按確認。
 
-也可以不改 `--patch` 檔，用 `plugin config set permission-presets --file -` 寫進去。用法見 [plugin 清單](../operations.md#plugin-清單)。
+也可以不改 `--patch` 檔，用 `plugin config set permission-presets --file -` 寫進去。用法見[改一列的設定](plugins.md#改一列的設定)。
 
 要收回時拿掉這一段，再重啟 serve。已經在全開的對話，下次打開會自動收回到預設組，伺服器日誌會有一行 `[權限]`。用 `--sandbox read-only` 起的 serve 要讓它們收到 `read-only`，就在同一列設 `defaultPreset: read-only`。
 
@@ -153,7 +153,7 @@ serve 說執行檔在舊位置時，照訊息搬到 `harness/native/`。
 
 出廠清單沒有要核准的工具。這個範例把 `write_file` 標成要核准，用假模型，不需要 key。
 
-1. 先[建一個帳號](../operations.md#帳號密碼登入)，再跑一次 `pnpm build`。
+1. 先[建一個帳號](accounts.md#建第一個帳號)，再跑一次 `pnpm build`。
 2. 在 repo 根目錄起 serve：
 
    ```bash

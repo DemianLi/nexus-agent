@@ -358,7 +358,7 @@ export interface ConversationTurn {
    *
    * `requestId` 是這一句的請求編號（#1335，`shared/connection/request-id.ts`）：**每一次 `run.start` 都帶**，沒給就這一次現產一個。
    * 草稿沒送出去時呼叫端要留著它，原樣重送同一句時傳回來——第一次其實已經到了的話，伺服器認得、不再排。斜線命令不看它
-   * （`slash.run` 沒有編號，見 `docs/operations.md`）。
+   * （`slash.run` 沒有編號，見 `docs/internals/client-requests.md`〈沒有請求編號的方法〉）。
    *
    * `context` 是嵌入的對話框附的畫面情境，放進 `run.start`；斜線命令不看它。只有嵌入版開的 thread 收。
    *

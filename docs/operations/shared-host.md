@@ -2,17 +2,17 @@
 
 這一頁給主機管理者。部署的樣子是一台 serve、一個專屬帳號，很多人用瀏覽器連進來。
 
-照下面七節做完再開放使用。安裝步驟見[用 systemd 常駐](../operations.md#用-systemd-常駐)，要做完才有這裡用到的帳號和目錄。指令以 Debian、Ubuntu 為準，其他發行版換成對應的指令。
+照下面七節做完再開放使用。安裝步驟見[用 systemd 安裝](systemd.md)，要做完才有這裡用到的帳號和目錄。指令以 Debian、Ubuntu 為準，其他發行版換成對應的指令。
 
 先知道三個限制：
 
-- serve 起的每個子行程都用 serve 的帳號，包括 git、`rg` 和用 stdio 起的 MCP server。[檔案圍堵](../operations.md#檔案圍堵)防的是模型失手，擋不住惡意的程式。要隔離就靠下面的做法。
-- 作業系統分不出網頁上的使用者。誰能看哪些對話，由[帳號與角色](../operations.md#帳號密碼登入)決定。
-- 這一頁不管記憶體上限。做法見[用 systemd 常駐](../operations.md#用-systemd-常駐)。
+- serve 起的每個子行程都用 serve 的帳號，包括 git、`rg` 和用 stdio 起的 MCP server。[檔案圍堵](../internals/sandbox.md#兩層各擋什麼)防的是模型失手，擋不住惡意的程式。要隔離就靠下面的做法。
+- 作業系統分不出網頁上的使用者。誰能看哪些對話，由[帳號與角色](../reference/accounts.md#角色)決定。
+- 這一頁不管記憶體上限。做法見[改記憶體上限](systemd.md#改記憶體上限)。
 
 ## 1. 用專屬帳號跑 serve
 
-這個帳號只給 serve 用。它沒有密碼，也不能登入。照[用 systemd 常駐](../operations.md#用-systemd-常駐)安裝的，帳號已經建好，從第 3 步確認起。
+這個帳號只給 serve 用。它沒有密碼，也不能登入。照[用 systemd 安裝](systemd.md)安裝的，帳號已經建好，從第 3 步確認起。
 
 1. 建帳號。不要用 root，也不要跟別的服務共用。
 
@@ -41,7 +41,7 @@
 
 ## 2. 收好 home
 
-home 是 `NEXUS_AGENT_HOME` 指的目錄。會話日誌、帳號、金鑰和所有人的附件都在裡面。照[用 systemd 常駐](../operations.md#用-systemd-常駐)安裝的，前兩步已經做好。
+home 是 `NEXUS_AGENT_HOME` 指的目錄。會話日誌、帳號、金鑰和所有人的附件都在裡面。照[用 systemd 安裝](systemd.md)安裝的，前兩步已經做好。
 
 1. 設定 `NEXUS_AGENT_HOME`。不設的話，home 會是帳號家目錄底下的 `.nexus-agent`，而系統帳號可能沒有家目錄。
 2. 先用 `0700` 建好 home。**serve 不會收緊已經存在的目錄**，建成 `0755` 就會一直是 `0755`。
@@ -50,7 +50,7 @@ home 是 `NEXUS_AGENT_HOME` 指的目錄。會話日誌、帳號、金鑰和所�
    sudo install -d -m 0700 -o nexus-agent -g nexus-agent /var/lib/nexus-agent
    ```
 
-3. 金鑰寫進受管憑證檔，並設成 `chmod 600`，做法見[金鑰放哪裡](../operations.md#金鑰放哪裡)。不要放 `.env`，也不要放 serve 的啟動環境。serve 讀 `.env` 時不檢查權限。
+3. 金鑰寫進受管憑證檔，並設成 `chmod 600`，做法見[放金鑰](credentials.md)。不要放 `.env`，也不要放 serve 的啟動環境。serve 讀 `.env` 時不檢查權限。
 4. 要加外掛，優先裝成套件，用套件名引用。要用檔案路徑引用的模組和 `--patch` 檔，放在 home 與工作區以外的專用目錄。檔案的擁有者要是 serve 的帳號。檔案和每一層上層目錄，群組與其他人都不能寫，否則 serve 起不來。
 5. 確認權限。
 
@@ -127,13 +127,13 @@ nexus-agent 本身不限制 serve 連到哪裡，權限組合也不管網路。�
 
 ## 5. 圍住用 stdio 起的 MCP server
 
-MCP server 是你接上的外部程式。serve 會從它的環境拿掉名字像憑證的變數和 `NEXUS_*`，但不限制它讀哪些檔、連哪裡。[檔案圍堵](../operations.md#檔案圍堵)也管不到它。
+MCP server 是你接上的外部程式。serve 會從它的環境拿掉名字像憑證的變數和 `NEXUS_*`，但不限制它讀哪些檔、連哪裡。[檔案圍堵](../internals/sandbox.md#兩層各擋什麼)也管不到它。
 
 核准管的是一次呼叫送不送出去。這一節管的是 server 碰得到什麼。兩件都要做。
 
 **接上之前先確認**：同一台 server 由所有使用者共用一條連線，server 記在連線上的狀態會跨人共用。有這種狀態的 server，要先自己隔開。
 
-建議放進 rootless 容器，檔案和網路都限制得住。不能用容器時，改用[另一個帳號](#不能用容器時換一個帳號)。不用連網的 server，也可以改在 MCP 那一列寫 `connection.sandbox`，它會擋住檔案和網路，見[檔案圍堵](../operations.md#檔案圍堵)。
+建議放進 rootless 容器，檔案和網路都限制得住。不能用容器時，改用[另一個帳號](#不能用容器時換一個帳號)。不用連網的 server，也可以改在 MCP 那一列寫 `connection.sandbox`，它會擋住檔案和網路，見[讓 MCP server 跑在沙箱裡](permissions.md#讓-mcp-server-跑在沙箱裡)。
 
 ### 放進 rootless 容器
 
@@ -296,7 +296,7 @@ serve 預設只聽 `127.0.0.1:8787`，別台電腦連不到。同一台主機的
 
 不管用哪一種：
 
-1. 每個人各用一個帳號，不要共用。建帳號見[帳號密碼登入](../operations.md#帳號密碼登入)。還沒有帳號之前，沒有人登得進去。
+1. 每個人各用一個帳號，不要共用。建帳號見[管理帳號](accounts.md)。還沒有帳號之前，沒有人登得進去。
 2. serve 的輸出只讓管理者讀得到。輸出不含憑證，但有路徑和錯誤訊息。
 
 ### 直接綁內網位址

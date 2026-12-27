@@ -9,7 +9,7 @@
 | 欄位 | 出廠值 | 說明 |
 | --- | --- | --- |
 | `baseUrl` | `https://integrate.api.nvidia.com/v1` | 端點。要是 `http:` 或 `https:`，不能帶帳號密碼、`?` 或 `#`。用 `http:` 時，金鑰會以明文送出 |
-| `apiKeyEnv` | `NVIDIA_API_KEY` | 金鑰的名字，不是金鑰本身。只能用英文、數字和底線，開頭不能是數字。金鑰放哪裡見[金鑰放哪裡](../operations.md#金鑰放哪裡) |
+| `apiKeyEnv` | `NVIDIA_API_KEY` | 金鑰的名字，不是金鑰本身。只能用英文、數字和底線，開頭不能是數字。金鑰放哪裡見[金鑰查閱表](credentials.md) |
 | `modelId` | `nvidia/nemotron-3.5-lightning-30b-a3b` | 預設用哪個模型，一定要在 `models` 裡 |
 | `models` | 三個模型 | 可以用的模型，見[模型](#模型)。沒寫時只有預設那一個 |
 | `timeoutMs` | 180,000 | 從送出到收到第一段回覆，最多等幾毫秒 |

@@ -45,7 +45,7 @@
      NVIDIA_API_KEY: <你的 key>
    ```
 
-   key 不要寫在指令或單元檔裡。指令會留在 shell 的歷史紀錄，單元檔的內容用 `systemctl show` 就看得到。其他放法見[金鑰放哪裡](../operations.md#金鑰放哪裡)。
+   key 不要寫在指令或單元檔裡。指令會留在 shell 的歷史紀錄，單元檔的內容用 `systemctl show` 就看得到。其他放法見[放金鑰](credentials.md)。
 
 5. 解開安裝檔，把 `current` 指到這一版。
 
@@ -74,17 +74,17 @@
    sudo journalctl -u nexus-agent | grep 'nexus-agent 在 http' | tail -n 1
    ```
 
-9. [建第一個帳號](../operations.md#帳號密碼登入)，再打開網址登入。serve 每次重啟，所有人都要重新登入。
+9. [建第一個帳號](accounts.md#建第一個帳號)，再打開網址登入。serve 每次重啟，所有人都要重新登入。
 
-多人共用這台主機的，接著照[多人共用主機的部署清單](../operations.md#多人共用主機的部署清單)檢查一遍。
+多人共用這台主機的，接著照[在多人共用的主機上部署](shared-host.md)檢查一遍。
 
 ## 讓別人連得進來
 
 serve 預設只聽 `127.0.0.1`，其他機器連不到。三種做法選一種：
 
-1. 只有少數人用：用 SSH 轉 port，見[瀏覽器會話的安全約束](../operations.md#瀏覽器會話的安全約束)。
-2. 已經有反向代理：見[放在反向代理後面](../operations.md#放在反向代理後面)。
-3. 直接從內網連：見[直接綁內網位址](../operations.md#直接綁內網位址--host-加-tls)。
+1. 只有少數人用：用 SSH 轉 port，見[用 SSH 轉 port](shared-host.md#用-ssh-轉-port)。
+2. 已經有反向代理：見[放在反向代理後面](reverse-proxy.md)。
+3. 直接從內網連：見[直接綁內網位址](shared-host.md#直接綁內網位址)。
 
 ## 改記憶體上限
 
@@ -98,7 +98,7 @@ serve 預設只聽 `127.0.0.1`，其他機器連不到。三種做法選一種�
 
 主機是 cgroup v1 時一定要做。serve 在這種主機上看不到 `MemoryMax`，會照整台主機的記憶體算，開太多就會被系統殺掉。
 
-1. 寫一個 patch 檔，例如 `/etc/nexus-agent/nexus.patch.yml`。`maxProcesses` 是同時活著的對話行程數，預先開好的那一個也算。數字怎麼估見[行程模型](../operations.md#行程模型single-與-per-thread)。
+1. 寫一個 patch 檔，例如 `/etc/nexus-agent/nexus.patch.yml`。`maxProcesses` 是同時活著的對話行程數，預先開好的那一個也算。數字怎麼估見[名額](../reference/process-model.md#名額)。
 
    ```yaml
    - id: thread-capacity
@@ -142,7 +142,7 @@ serve 預設只聽 `127.0.0.1`，其他機器連不到。三種做法選一種�
 
 自己寫單元檔的，至少要有 `OOMPolicy=continue`、`KillMode=mixed`，`TimeoutStopSec` 要大於 41。少了 `OOMPolicy=continue`，一條對話用光記憶體，整個服務都會停。
 
-不要加 `ProtectSystem=`、`PrivateTmp=` 這類 systemd 沙箱設定。它們會改變 MCP server 和檔案工具看得到的路徑。一定要加，就先在自己的機器上試過。檔案的保護由 serve 自己做，見[檔案圍堵](../operations.md#檔案圍堵)。
+不要加 `ProtectSystem=`、`PrivateTmp=` 這類 systemd 沙箱設定。它們會改變 MCP server 和檔案工具看得到的路徑。一定要加，就先在自己的機器上試過。檔案的保護由 serve 自己做，見[檔案圍堵](../internals/sandbox.md#檔案圍堵)。
 
 ## 起不來或停下來了
 

@@ -163,7 +163,7 @@ stdio 的 MCP server 由宿主起，不受這份限制，`TMPDIR` 跟 `serve` �
 
 ### MCP
 
-啟動器把清單上的 MCP 列寫進宿主清單的 `servers`。對話行程開連線時只送名字，組合行程再用自己的宿主連線代發。細節見[組合行程代發](../host-mcp.md#組合行程代發)。
+啟動器把清單上的 MCP 列寫進宿主清單的 `servers`。對話行程開連線時只送名字，組合行程再用自己的宿主連線代發。細節見[組合行程代發](mcp-host.md#組合行程代發)。
 
 對話行程讀到的 `connection.url` 是占位值 `https://url-held-by-the-host.invalid/`，真的網址和帶在裡面的 token 都不會留在對話行程。所以同一份設定，組合模式開和關算出的 `configHash` 不同。
 
@@ -279,7 +279,7 @@ nexus-composition: 內核要殺世代 1 的葉子（整棵樹逾時），斷橋
 
 ### 宿主清單
 
-啟動器用原子替換寫 `host-plugins.json`。代理的解法和模型請求相同：行程環境優先，帶 `--live` 時再看目前資料夾和 `$NEXUS_AGENT_HOME` 的 `.env`。任何一份 `.env` 有不能設的名字，啟動器就停下。`.env` 的值不會放進監督行程和它起的行程的環境。例外是 stdio 的 MCP server：帶 `--live` 時它拿到的環境含 `.env` 的值，見[宿主的 MCP 連線](../host-mcp.md)。
+啟動器用原子替換寫 `host-plugins.json`。代理的解法和模型請求相同：行程環境優先，帶 `--live` 時再看目前資料夾和 `$NEXUS_AGENT_HOME` 的 `.env`。任何一份 `.env` 有不能設的名字，啟動器就停下。`.env` 的值不會放進監督行程和它起的行程的環境。例外是 stdio 的 MCP server：帶 `--live` 時它拿到的環境含 `.env` 的值，見[宿主的 MCP 連線](mcp-host.md)。
 
 `NODE_EXTRA_CA_CERTS` 的相對路徑照啟動時的工作目錄解。沒設或檔案不能用時，宿主用空的信任清單，標準錯誤記 `nexus-host: mcp 警告：…`，錯誤訊息會寫出檔名和原因。
 
@@ -294,7 +294,7 @@ nexus-composition: 內核要殺世代 1 的葉子（整棵樹逾時），斷橋
 - 名單和排版跟 `single` 一樣：`警告：N 則外掛掛上時交出的話：`，下面一行一台。底層的錯誤文字由宿主給，和 `single` 不同。
 - 連上過、正在重連的不報。放棄重連的會重試。停用中、之前沒連上過的，報 `server is disabled`。
 - 一個前台報一次，前台重起會再報一次。這時開的對話共用同一份連線。
-- 這一次就會把 stdio server 起起來，連線之後不會回收，見[宿主的 MCP 連線](../host-mcp.md)。
+- 這一次就會把 stdio server 起起來，連線之後不會回收，見[宿主的 MCP 連線](mcp-host.md)。
 - 宿主還沒準備好就等下一次，不會報成 server 連不上。宿主版本太舊時只印 `[MCP] 宿主做不了試連…`。
 - 宣告了 `sandbox` 的列，前台先自己包一次沙箱。包不起來就在這裡報，不去問宿主。
 

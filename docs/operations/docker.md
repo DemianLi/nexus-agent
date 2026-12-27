@@ -97,7 +97,7 @@
 
    回 `403` 是 `--trusted-host` 跟網址對不上。
 
-6. [建第一個帳號](../operations.md#帳號密碼登入)，再打開網址登入。
+6. [建第一個帳號](accounts.md#建第一個帳號)，再打開網址登入。
 
 這時用的是假模型，只會回固定的內容。
 
@@ -126,7 +126,7 @@
 
 - 找不到 key 時，serve 拒絕啟動。
 - key 不要寫進映像。用 `--env-file` 傳也可以，但能用 Docker 的人用 `docker inspect` 看得到。
-- 要改成公司內部的模型閘道，用 patch 改 `live-model` 那一列的 `baseUrl`，做法見下一節。key 的其他放法見[金鑰放哪裡](../operations.md#金鑰放哪裡)。
+- 要改成公司內部的模型閘道，用 patch 改 `live-model` 那一列的 `baseUrl`，做法見下一節。key 的其他放法見[放金鑰](credentials.md)。
 
 ## 加 patch 或 MCP server
 

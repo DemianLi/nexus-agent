@@ -7,7 +7,7 @@ pnpm --filter @nexus/harness run gen-tool-catalog
 ```
 
 `harness/apps/harness/src/tool-catalog.test.ts` 在 CI 裡驗它沒有過期；改了工具的名稱、描述或參數，重新產生並一起提交，
-review 時就看得到模型看到的字變了什麼。範圍與做法見 `harness/apps/harness/src/tool-catalog.ts` 的檔頭（#442）。
+review 時就看得到模型看到的字變了什麼。範圍與做法見 `harness/apps/harness/src/tool-catalog.ts` 的檔頭。
 
 ## 基座（deepagents）
 
@@ -608,7 +608,7 @@ Subagents run in the background unless `run_in_background` is false.
 
 ## 組裝點（harness）· 選配（出廠關著）
 
-出廠關著，設定打開才有（`subagent-model-selection` 的授權清單，#877）：新增這一個工具；同時 `subagent` 會多出選模型的兩格，那個版本接在 `subagent` 底下。
+出廠關著，設定打開才有（`subagent-model-selection` 的授權清單）：新增這一個工具；同時 `subagent` 會多出選模型的兩格，那個版本接在 `subagent` 底下。
 
 ### `list_subagent_models`
 

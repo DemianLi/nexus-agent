@@ -139,7 +139,7 @@ export async function startServeComposition(
       });
     } catch (error) {
       throw new Error(
-        `${error instanceof Error ? error.message : String(error)}\nmacOS 原生 serve 要 nexus-composition 與 nexus-host（docs/operations.md〈行程模型：single 與 per-thread〉）；沒編好就明講 --process-model single`,
+        `${error instanceof Error ? error.message : String(error)}\nmacOS 原生 serve 要 nexus-composition 與 nexus-host（docs/operations/process-model.md〈在 macOS 上試用〉）；沒編好就明講 --process-model single`,
         { cause: error },
       );
     }
