@@ -27,7 +27,7 @@ serve 開著或停著都能建，建好不用重啟。serve 開著時，先挑�
    ```
 
 2. 照提示輸入兩次密碼。畫面不會顯示密碼。預設最少 12 個字。
-3. 看到 `已建帳號 admin（developer-admin）。` 之後，到網頁登入一次。登不進去就回到第 1 步再建一次。
+3. 看到 `已建帳號 admin（developer-admin）。` 之後，到網頁登入一次。登不進去就回到第 1 步再建一次。指令說 `這個帳號已經存在` 時，帳號沒有不見，原因照[查誰做了什麼](#查誰做了什麼)查。查完還是登不進去，又沒有別的管理員能發重設符記，就換一個帳號名另建。
 
 serve 啟動時帶了 `--patch`，這個指令也要帶同一組 `--patch`，才會用到同一套密碼規則。
 
@@ -76,7 +76,7 @@ serve 啟動時帶了 `--patch`，這個指令也要帶同一組 `--patch`，才
 1. 先把不該再用的帳號停用。下一步調高天數之後，其他閒置帳號也能登入。
 2. 把 `account-policy` 的 `idleDisableDays` 調到比閒置天數大，做法見[改密碼和登入規則](#改密碼和登入規則)。
 3. 請帳號的主人登入一次。
-4. 把 `idleDisableDays` 改回原值，再重啟一次。
+4. 把 `idleDisableDays` 改回原值（原本沒改過就是 90），照同一節重啟一次。不要把覆寫檔清空。
 
 ## 改密碼和登入規則
 
@@ -90,7 +90,7 @@ serve 啟動時帶了 `--patch`，這個指令也要帶同一組 `--patch`，才
        idleDisableDays: 180
    ```
 
-   還沒有 `--patch` 檔，就建一個，再把 `--patch <檔>` 加到 serve 的啟動指令。檔案的擁有者要是執行 serve 的帳號，也不能放在 `--workspace` 的資料夾裡。
+   看有沒有帶 `--patch`：systemd 用 `systemctl cat nexus-agent` 看 `ExecStart`，Docker 用 `docker inspect --format '{{json .Config.Cmd}}' nexus-agent`。沒帶的話，改照[第一次加覆寫檔](#第一次加覆寫檔)做。那一節做完就生效了，不用做第 2 步。
 
 2. 重啟 serve。
 
@@ -100,13 +100,83 @@ serve 啟動時帶了 `--patch`，這個指令也要帶同一組 `--patch`，才
    sudo systemctl restart nexus-agent
    ```
 
-   用 Docker 部署：
+   用 Docker 部署，覆寫檔是從主機掛進容器的：
 
    ```bash
-   docker restart nexus-agent
+   docker restart -t 45 nexus-agent
    ```
 
-可以改的欄位見[設定](../reference/accounts.md#設定)。欄位寫錯時，serve 會起不來。
+   用 Docker 部署，覆寫檔是建映像時用 `COPY` 放進去的：重建映像，再照[第一次加覆寫檔](#第一次加覆寫檔)的 Docker 步驟換掉容器。只做 `docker restart` 讀到的還是舊檔。
+
+可以改的欄位見[設定](../reference/accounts.md#設定)。欄位寫錯時，serve 會起不來。要拿掉所有列時，檔案內容寫 `[]`。空檔或只有註解的檔案，serve 也起不來。
+
+## 第一次加覆寫檔
+
+serve 啟動時還沒帶 `--patch` 才做這一節。下面的檔案放在 `/etc/nexus-agent/patch.yml`。覆寫檔的擁有者要是執行 serve 的帳號，檔案和上層資料夾都不能讓群組或其他人寫，也不能放在 `--workspace` 的資料夾裡。
+
+1. 建資料夾和檔案。資料夾屬於 root，權限要是 `0755`，不是的話執行 `sudo chmod 755 /etc/nexus-agent`。檔案已經存在時不要跑 `install`，它會把檔案清空。
+
+   用 systemd 部署：
+
+   ```bash
+   sudo mkdir -p /etc/nexus-agent
+   sudo install -m 0600 -o nexus-agent -g nexus-agent /dev/null /etc/nexus-agent/patch.yml
+   ```
+
+   用 Docker 部署（`10001` 是映像裡 serve 的帳號）：
+
+   ```bash
+   sudo mkdir -p /etc/nexus-agent
+   sudo install -m 0600 -o 10001 -g 10001 /dev/null /etc/nexus-agent/patch.yml
+   ```
+
+2. 用 `sudoedit /etc/nexus-agent/patch.yml` 把要改的列寫進去。寫完再做下一步。
+
+3. 把覆寫檔接到 serve 上。
+
+   用 systemd 部署：用 `sudoedit /etc/systemd/system/nexus-agent.service`，在 `ExecStart` 那一行最後加 `--patch /etc/nexus-agent/patch.yml`，再讓 systemd 重讀單元檔並重啟。
+
+   ```bash
+   sudo systemctl daemon-reload
+   sudo systemctl restart nexus-agent
+   ```
+
+   用 Docker 部署：`docker restart` 沿用當初 `docker run` 的參數和掛載，所以要移除容器，重新 `docker run`。
+
+   先看現在的掛載。清單裡要有 `/var/lib/nexus-agent` 和 `/srv/nexus-agent/workspace`，而且來源是你認得的 volume 或主機目錄。缺任何一個就停在這裡，因為移除容器會讓那裡的資料跟著不見。
+
+   ```bash
+   docker inspect --format '{{json .Mounts}}' nexus-agent
+   ```
+
+   再停掉並移除容器：
+
+   ```bash
+   docker stop -t 45 nexus-agent
+   docker rm nexus-agent
+   ```
+
+   照你當初的 `docker run` 重跑，加兩處：一個 `-v` 掛載覆寫檔，和指令最後的 `--patch`。`--live`、`--env-file` 這類原本有的參數都要帶。下面以[在 Docker 裡跑](../operations.md#在-docker-裡跑)的例子為底：
+
+   ```bash
+   docker run -d --name nexus-agent --init --stop-timeout 45 --restart on-failure \
+     --network nexus-net --ip 172.30.65.10 \
+     -p 8787:8787 \
+     -v nexus-home:/var/lib/nexus-agent \
+     -v nexus-workspace:/srv/nexus-agent/workspace \
+     -v /etc/nexus-agent/tls:/etc/nexus-agent/tls:ro \
+     -v /etc/nexus-agent/patch.yml:/etc/nexus-agent/patch.yml:ro \
+     nexus-agent:0.7.0 \
+     --workspace /srv/nexus-agent/workspace --port 8787 \
+     --host 172.30.65.10 \
+     --tls-cert /etc/nexus-agent/tls/cert.pem --tls-key /etc/nexus-agent/tls/key.pem \
+     --trusted-host nexus.example.internal:8787 \
+     --patch /etc/nexus-agent/patch.yml
+   ```
+
+   在原始碼目錄開發：停掉 serve，在啟動指令加 `--patch <檔的絕對路徑>` 再起。檔案擁有者是你自己。
+
+4. 確認 serve 起來了。systemd 用 `systemctl status nexus-agent`，Docker 用 `docker logs nexus-agent`。起不來時，原因在 `journalctl -u nexus-agent` 或 `docker logs` 裡。
 
 ## 查誰做了什麼
 
@@ -114,8 +184,22 @@ serve 啟動時帶了 `--patch`，這個指令也要帶同一組 `--patch`，才
 
 1. 查一個帳號最近的紀錄。`amy` 換成你要查的帳號。
 
+   用 systemd 部署：
+
    ```bash
    sudo -u nexus-agent grep '"id":"amy"' /var/lib/nexus-agent/account-audit.jsonl | tail -n 20
+   ```
+
+   用 Docker 部署：
+
+   ```bash
+   docker exec nexus-agent grep '"id":"amy"' /var/lib/nexus-agent/account-audit.jsonl | tail -n 20
+   ```
+
+   在原始碼目錄開發：
+
+   ```bash
+   grep '"id":"amy"' "${NEXUS_AGENT_HOME:-$HOME/.nexus-agent}/account-audit.jsonl" | tail -n 20
    ```
 
 2. 看 `event` 是哪一種事件。登入失敗的原因在 `reason`。

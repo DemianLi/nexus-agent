@@ -25,6 +25,20 @@
 1. 按那一台的**停用**。模型會看不到它的工具。
 2. 要恢復時按**啟用**。連上之後，工具會回來。
 
-重啟 serve 後，停用會失效。要長期停用，在 serve 的 `--patch` 檔把那一列設成 `disabled: true`，再重啟 serve。
+重啟 serve 後，停用會失效。
+
+## 長期停用一台 server
+
+重啟會斷開進行中的對話，所有人也要重新登入。先挑沒有人在用的時候做。
+
+1. 在 serve 的 `--patch` 檔加上下面這段。`mcp-crm` 換成掛那台 server 的那一列的 `id`，它不一定跟畫面上的名稱一樣。那一列是在同一個檔用 `insert` 加的話，這段寫在 `insert` 後面。
+
+   ```yaml
+   - id: mcp-crm
+     disabled: true
+   ```
+
+2. 重啟 serve，做法照[改密碼和登入規則](accounts.md#改密碼和登入規則)的第 2 步。serve 還沒帶 `--patch` 時，改照[第一次加覆寫檔](accounts.md#第一次加覆寫檔)做。
+3. 打開 **MCP 連線**，確認那台不在清單上。`id` 打錯時 serve 只印警告，照樣起來。
 
 狀態、端點和錯誤碼見 [MCP 連線查閱表](../reference/mcp-connections.md)。
