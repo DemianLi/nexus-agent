@@ -451,7 +451,7 @@
 #
 # **出廠的比例是 0.1，不是 schema 預設的 0.2；偏離登記：理由 2（產品需求），demian 2026-10-17 拍板 Q4 (b)。**
 # 0.2 與「每 token 4 位元組」是照英文調的。本產品以中文為主：用 nexus 自己的估算器
-# （o200k，`token-estimate.ts`）量中文是約 0.31 token／位元組（2026-10-24 量 `AGENTS.md`、`docs/operations.md`、`docs/standards.md`、
+# （o200k，`token-estimate.ts`）量中文是約 0.31 token／位元組（2026-10-24 量 `AGENTS.md`、`docs/operations.md`、`docs/development/standards.md`、
 # https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/development-plan.md：混排 0.3100、只留中日韓字元 0.3114）。出廠模型窗口 784,369：比例 0.2 時每條 627,495 位元組，
 # 三條約 587k–598k token，是摘要門檻 627,495 的 94%–95%，乘上實測的真實÷o200k（中文 1.10，`token-estimate.ts:41`）就超過；
 # 比例 0.1 時每條 313,747 位元組，三條約 294k–301k token，占門檻 47%–48%（乘 1.10 約 51%–53%），留下一半給 system prompt、

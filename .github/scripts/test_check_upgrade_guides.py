@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import re
+import shlex
 import tempfile
 import unittest
 from pathlib import Path
 
-from check_upgrade_guides import collect_violations
-from testsupport import write
+from check_upgrade_guides import ROOT, collect_violations
+from testsupport import commit, git, write
 
 TAGS = {'v0.5.19'}
 
@@ -141,8 +143,8 @@ class OnlyLatest(unittest.TestCase):
             violations,
             [
                 'docs/upgrade-guide 只留最新一版，現在有 v0.5.19、v0.6.4：在同一張 PR 刪掉較舊的 docs/upgrade-guide/v0.5.19/。'
-                '刪之前跑 `git diff --stat v0.6.4 -- docs/upgrade-guide/v0.5.19/`：沒有輸出就照刪；'
-                '列出的檔是跟 `v0.6.4` 標籤不一樣的，標籤裡沒有的指南與內容搬進 docs/upgrade-guide/v0.6.4/。'
+                '刪之前跑 `git diff --stat v0.6.4 -- :/docs/upgrade-guide/v0.5.19/`：沒有輸出就照刪；'
+                '列出的檔是跟 `v0.6.4` 標籤不一樣的，標籤裡沒有的指南與內容搬進 docs/upgrade-guide/v0.6.4/，只有連結不同的不用搬。'
                 '舊的指南到 Release 的 tag 裡看'
             ],
         )
@@ -151,7 +153,25 @@ class OnlyLatest(unittest.TestCase):
         files = {f'{v}/item/guide.md': GOOD for v in ('v0.6.3', 'v0.6.4', 'v0.6.5')}
         violations = tree(files, {'v0.6.3', 'v0.6.4', 'v0.6.5'})
         self.assertEqual(len(violations), 1, violations)
-        self.assertIn('`git diff --stat v0.6.5 -- docs/upgrade-guide/v0.6.3/ docs/upgrade-guide/v0.6.4/`', violations[0])
+        self.assertIn('`git diff --stat v0.6.5 -- :/docs/upgrade-guide/v0.6.3/ :/docs/upgrade-guide/v0.6.4/`', violations[0])
+
+    def test_compare_command_typed_inside_docs_lists_what_the_tag_lacks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            git(root, 'init', '-q')
+            commit(root, {'docs/upgrade-guide/v0.5.19/old/guide.md': GOOD})
+            git(root, 'tag', 'v0.6.4')
+            commit(root, {'docs/upgrade-guide/v0.5.19/late/guide.md': GOOD, 'docs/upgrade-guide/v0.6.4/item/guide.md': GOOD})
+            violations = collect_violations(root, {'v0.5.19', 'v0.6.4'})
+            command = re.search(r'`(git diff --stat [^`]*)`', violations[0]).group(1)
+            listed = git(root / 'docs', *shlex.split(command)[1:])
+        self.assertIn('late/guide.md', listed)
+        self.assertNotIn('old/guide.md', listed)
+
+    def test_release_doc_gives_the_same_advice(self) -> None:
+        text = (ROOT / 'docs/development/release.md').read_text(encoding='utf-8')
+        self.assertIn('-- :/docs/upgrade-guide/<舊目錄>/`', text)
+        self.assertIn('只有連結不同的不用搬', text)
 
     def test_older_is_by_version_not_by_text(self) -> None:
         violations = tree({'v0.6.9/item/guide.md': GOOD, 'v0.6.10/item/guide.md': GOOD}, {'v0.6.9', 'v0.6.10'})

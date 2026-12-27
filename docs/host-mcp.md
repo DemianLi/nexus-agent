@@ -140,7 +140,7 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
   - 同一代撞到幾次都只換一次代：通知打的是那一代自己的訊號，不累積；換代之後才回來的舊錯誤打的是舊一代，打不到新一代。
   - 沒帶 session id 的 404（握手、網址錯、server 不發 session id）rmcp 不回 `SessionExpired`，照一般的失敗走，連線不動。新協定沒有 session，不會遇到。
   - 升 rmcp 時重看這條下轉型：`host/tests/mcp.rs` 的 `bridge::忘掉_session_這次失敗_下一次在新一代成功` 會紅。
-- 送回對話行程的文字先遮掉這一列的秘密，三條出口：結果與 resources（含 `isError`）走 `outgoing`、工具清單走 `outgoing_tools`，遮 JSON 值裡的字串再序列化；instructions 走 `Shared::redact_text`；錯誤走 `Shared::scrub`（連線診斷在 `connection::connect` 回錯前就 `scrub` 過）。物件的鍵、工具的 `name`、值是字串的 `uri`／`uriTemplate` 不遮。規則見 [`credentials-file.md`](credentials-file.md)〈MCP 憑證值的遮蔽〉。
+- 送回對話行程的文字先遮掉這一列的秘密，三條出口：結果與 resources（含 `isError`）走 `outgoing`、工具清單走 `outgoing_tools`，遮 JSON 值裡的字串再序列化；instructions 走 `Shared::redact_text`；錯誤走 `Shared::scrub`（連線診斷在 `connection::connect` 回錯前就 `scrub` 過）。物件的鍵、工具的 `name`、值是字串的 `uri`／`uriTemplate` 不遮。規則見 [`credentials-file.md`](internals/credentials-file.md)〈MCP 憑證值的遮蔽〉。
 
 ## 設定
 
@@ -317,7 +317,7 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 - 對話行程那一側的列由 harness 的 `mcp-host-row-service.ts` 產生（`MCP_HOST_ROW_SERVICE`，包 `hostHttpConnection`／`hostStdioConnection`，沒有斜線的 `command` 照 `PATH` 解成絕對路徑）：沒送 `credentialHeaders` 的 HTTP 列，帶任何 header 時在宿主這裡整列拒絕（見〈設定〉）。
 - 設定：`approval` 整列拒絕（TS 收下、不放進池的鍵）；`url` 只收 `http:`／`https:`（TS 只要求非空字串）。
 - 帶帳號或密碼的網址：宿主解設定時就拒；TS 收下設定，連線時才失敗（Node 的 `fetch` 不收帶帳密的網址）。
-- 連線之後的錯誤：TS 的工具呼叫錯誤、`tools/list` 錯誤與重連日誌也遮網址的 query（`withUrlScrubbing`）：query 的整串與每個值（原樣、解碼後）進遮蔽器，同宿主 `secrets()`，只差不到 8 個 code point 的值不收（整串、原樣、解碼後各自算，細節與後果見 `docs/credentials-file.md`〈收集〉）。宿主收 query 值讀碼可見（`config.rs` 的 `secrets()`）；沒量的是宿主每一條錯誤出口是否都過 `scrub`。TS 這邊 resources 的錯誤（`read_mcp_resource`、`list_mcp_resources`）還沒遮。
+- 連線之後的錯誤：TS 的工具呼叫錯誤、`tools/list` 錯誤與重連日誌也遮網址的 query（`withUrlScrubbing`）：query 的整串與每個值（原樣、解碼後）進遮蔽器，同宿主 `secrets()`，只差不到 8 個 code point 的值不收（整串、原樣、解碼後各自算，細節與後果見 `docs/internals/credentials-file.md`〈收集〉）。宿主收 query 值讀碼可見（`config.rs` 的 `secrets()`）；沒量的是宿主每一條錯誤出口是否都過 `scrub`。TS 這邊 resources 的錯誤（`read_mcp_resource`、`list_mcp_resources`）還沒遮。
 - `tools/list` 拿不到工具的 `execution.taskSupport`：rmcp 的工具型別沒有這一欄，解析時丟掉。所以 TS 對 `taskSupport: 'required'` 的工具在呼叫前先擋，宿主做不到；
   新協定本來就沒有 `execution`，影響只在舊協定。
 - rmcp 把回應解成自己的型別再序列化，認得的形狀會丟掉規格外的欄位：`tools/call` 的結果丟掉內容區塊多出的欄位與不認得的頂層欄位。

@@ -5,7 +5,7 @@
  * 嵌入 cookie（`embed/session.ts`）要能跨 serve 重啟；帳號登入 cookie 的簽章鑰從它衍生
  * （`accounts/login-sessions.ts`），登入本身的狀態在記憶體，重啟照樣要重登。
  *
- * ## 偏離（照 docs/plugin-contract.md〈偏離〉 的偏離規則登記）
+ * ## 偏離（照 docs/internals/plugin-contract.md〈偏離〉 的偏離規則登記）
  *
  * - **沒有 credentials seam，改成 home 底下一個專用檔。** 該有的規則一條一條立住：
  *   - 記錄帶版本（`{ version: 1, secret }`），密鑰是 32 bytes 的 base64url——

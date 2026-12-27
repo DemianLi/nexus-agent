@@ -8,7 +8,7 @@
  * `assistant/message`，工具結果在 `tool/result`，外掛塞進對話的在 `user/message`，壓縮的摘要在
  * `compaction/summary`），迴圈先用守衛 `isModelVisibleEvent` 分兩支：子聯集那一支逐種窮舉
  * （`default` 是 `satisfies never`，漏一種編不過），其餘那一支只做記帳、`default` 不管
- * （詞彙可以被別的套件擴充，不認得的事件不算錯）。跟 dsh 的對照見 docs/conversation-replay-vs-dsh.md。
+ * （詞彙可以被別的套件擴充，不認得的事件不算錯）。跟 dsh 的對照見 docs/internals/vs-dsh/conversation-replay-vs-dsh.md。
  *
  * ## 推出來的串要跟 graph state 一則對一則
  *
@@ -67,7 +67,7 @@
  * 日誌上那些，句子同一句。**沒記過 `tool/call` 的那種也寫回**：配對檢查放行這種合成結果（`session-relationships.ts` 的 `tool/result` 分支，認 `TOOL_NOT_STARTED` 碼）。
  * **記憶體裡補的 {@link closer}** 管的是另一種：一輪**收掉了**、結果卻沒到齊的那一批（停在核准點的輪，在我們的日誌上
  * 是收掉的——`interrupt/raised` 之後有 `turn/end`；一輪失敗、當場補寫也失敗的；以及舊檔），那種不在「開著的最後一輪」，
- * 不在寫回的射程。跟 dsh 的對照見 docs/conversation-replay-vs-dsh.md。
+ * 不在寫回的射程。跟 dsh 的對照見 docs/internals/vs-dsh/conversation-replay-vs-dsh.md。
  *
  * **補結可能落在 `session/end-seed` 之後**（舊檔「開著的輪＋end-seed、之後沒有新輪」，補結掃描在 end-seed 不重設，
  * 補結接在 end-seed 後面，見 `interrupted-turn.ts`）。所以 end-seed 不能立刻把還沒配齊的那一批補完——補寫的結果可能緊跟在後面，
@@ -134,14 +134,14 @@ export function isEmptyAssistant(message: NexusMessage): boolean {
 
 /**
  * 記過 `tool/call`、結果沒記下來的那次。
- * 這是模型讀得到的文字，措辭就是行為；改字前先讀 docs/conversation-replay-vs-dsh.md 第二節。
+ * 這是模型讀得到的文字，措辭就是行為；改字前先讀 docs/internals/vs-dsh/conversation-replay-vs-dsh.md 第二節。
  */
 export const TOOL_OUTCOME_UNKNOWN_TEXT =
   'The tool call was interrupted after it was recorded, but no result was durably recorded. Its outcome is unknown. Decide whether to retry from the tool semantics: retry only if the operation is read-only or idempotent; if it may have side effects, first verify external state or ask the user. Do not retry blindly.';
 
 /**
  * 回覆裡要了、還沒記到 `tool/call` 的那次。
- * 改字前先讀 docs/conversation-replay-vs-dsh.md 第二節。
+ * 改字前先讀 docs/internals/vs-dsh/conversation-replay-vs-dsh.md 第二節。
  */
 export const TOOL_NOT_STARTED_TEXT =
   'The tool call was interrupted before the Harness recorded it as started. Retry it if it is still needed.';

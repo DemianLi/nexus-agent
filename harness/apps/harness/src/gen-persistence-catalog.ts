@@ -1,5 +1,5 @@
 /**
- * 命令列入口：從原始碼抽型別圖，重新生成 `docs/persistence-catalog.md`。不寫變更紀錄。
+ * 命令列入口：從原始碼抽型別圖，重新生成 `docs/reference/persistence-catalog.md`。不寫變更紀錄。
  *
  * `--check` 只比對、不寫檔，過期或缺檔就以非零碼結束；`--root DIR` 換一個 repo 根。抽取失敗時不寫檔。
  *

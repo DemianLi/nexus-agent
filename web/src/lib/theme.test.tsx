@@ -9,7 +9,7 @@ import { applyTheme, readThemePreference, THEME_PREFERENCE_KEY } from '@/lib/the
 import { memoryStorage } from '@/test/memory-storage';
 
 /**
- * `docs/web-ui.md` §11 第 9–11 條。套用邏輯有三份（對話頁 `index.html`、登入頁 `login.html` 的內嵌腳本與 `lib/theme.ts`），
+ * `docs/development/web-ui.md` §11 第 9–11 條。套用邏輯有三份（對話頁 `index.html`、登入頁 `login.html` 的內嵌腳本與 `lib/theme.ts`），
  * 下面每一格三份都跑：key 對不上或判斷分岔時，畫面不會壞，只會每次開都閃一下，沒人會發現。
  */
 

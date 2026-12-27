@@ -53,7 +53,7 @@ export interface ConformanceTarget {
   readonly module: unknown;
   /**
    * 那一列的設定；省略就給 `{}`。Loader 對沒寫 `config` 的列交 `undefined`，`strictObject` 收不下它，
-   * 所以建列的宿主要補 `{}`（`docs/plugin-contract.md`）。
+   * 所以建列的宿主要補 `{}`（`docs/internals/plugin-contract.md`）。
    */
   readonly config?: unknown;
   /**

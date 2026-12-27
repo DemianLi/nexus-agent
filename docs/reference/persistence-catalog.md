@@ -1,6 +1,6 @@
 # 持久化型別目錄
 
-這份檔是程式從型別圖產生的，不要手改。重新產生：`pnpm --filter @nexus/harness run gen-persistence-catalog`。機器讀的版本是 [型別圖](persistence-schema.json)，變更紀錄見 [persistence-changes](persistence-changes/README.md)。
+這份檔是程式從型別圖產生的，不要手改。重新產生：`pnpm --filter @nexus/harness run gen-persistence-catalog`。機器讀的版本是 [型別圖](persistence-schema.json)，變更紀錄見 [persistence-changes](../persistence-changes/README.md)。
 
 讀法：
 

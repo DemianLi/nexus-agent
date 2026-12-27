@@ -55,7 +55,7 @@ server-qualified 形狀。（**只有乾淨的名字對得上**，被正規化�
 | `approval`             | 兩者      | 否   | 哪些工具要先讓人核准，預設 `{ default: ask }`：整台都問（見核准）                          |
 
 秘密一律從呼叫端的環境變數來，不寫進程式碼、設定檔或測試 fixture（見
-[`docs/standards.md`](../../../docs/standards.md)）。
+[`docs/development/standards.md`](../../../docs/development/standards.md)）。
 
 **憑證**（[#1989](https://github.com/DemianLi/nexus-agent/issues/1989)）：設定檔裡要給秘密時，`connection.env` 或 `connection.headers`
 的值寫成 `{ credential: <名字> }`（標頭可以加 `prefix`，例如 `'Bearer '`）。建連線那一刻向宿主的 `mcp.credentials@1` 服務要值、代入；
@@ -258,7 +258,7 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
 ## 與 dsh 的偏離
 
 技術實現以 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的
-`packages/mcp/mcp-client` 為標準（見 [contributing.md](../../../docs/contributing.md)）。這裡同 dsh 直接接
+`packages/mcp/mcp-client` 為標準（見 [contributing.md](../../../docs/development/contributing.md)）。這裡同 dsh 直接接
 SDK client（`@modelcontextprotocol/client`），每顆工具是一份 `NexusTool`（#2353）：原樣的 `inputSchema` 當參數上線
 （dsh `packages/mcp/mcp-client/src/tools.ts:260`），`taskSupport: 'required'` 當場拒絕（`:137`、`:280`）。結果的轉換與 elicitation
 跟 `@langchain/mcp-adapters` 2.0.0 同形，由 `harness/apps/harness/src/mcp-migration.test.ts` 的對照組釘住。重連是自己包的 supervisor（指數退避與穩定期重置照 dsh）。

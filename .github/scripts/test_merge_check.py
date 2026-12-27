@@ -71,7 +71,7 @@ class ClassifyTest(unittest.TestCase):
         self.assertTrue(classify(['a.ts', 'x.md'], ['a.ts'], False, 0).sync)
 
     def test_config_overlap_needs_sync(self) -> None:
-        for path in ('pnpm-lock.yaml', 'harness/apps/harness/package.json', 'docs/persistence-schema.json'):
+        for path in ('pnpm-lock.yaml', 'harness/apps/harness/package.json', 'docs/reference/persistence-schema.json'):
             self.assertTrue(classify([path], [path], False, 0).sync, path)
 
     def test_md_only_overlap_skips(self) -> None:

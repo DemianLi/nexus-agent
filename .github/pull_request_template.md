@@ -14,7 +14,7 @@ Refs #
 
 ## Tradeoffs
 
-<!-- 評審會問的沒選做法；有技術實現就寫「對照 dsh」（docs/contributing.md〈對照 dsh〉）。 -->
+<!-- 評審會問的沒選做法；有技術實現就寫「對照 dsh」（docs/development/contributing.md〈對照 dsh〉）。 -->
 
 ## Blast Radius
 

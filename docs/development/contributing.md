@@ -1,6 +1,6 @@
 # 提交規則
 
-PR 標題與內文、分支、技術實現標準、ADR 與註解的規則。程式碼怎麼寫見 [standards.md](standards.md)，發版與升級指南見 [release.md](release.md)，專案怎麼跑起來見 [README.md](../README.md)。
+PR 標題與內文、分支、技術實現標準、ADR 與註解的規則。程式碼怎麼寫見 [standards.md](standards.md)，發版與升級指南見 [release.md](release.md)，專案怎麼跑起來見 [README.md](../../README.md)。
 
 ## 分支
 
@@ -8,9 +8,9 @@ PR 標題與內文、分支、技術實現標準、ADR 與註解的規則。程�
 feature/*  --squash-->  develop  --merge commit-->  main  --workflow_dispatch-->  Release
 ```
 
-兩條分支都只走 PR、`gate` 綠才能合，禁止 force push 與刪除，無人可繞過；兩條都不要求 strict（`develop` 要不要同步由 `merge_check.py` 判）。規則快照見 [`.github/rulesets/README.md`](../.github/rulesets/README.md)。分支命名 `<type>/<kebab-case>`，type 同 PR 標題。
+兩條分支都只走 PR、`gate` 綠才能合，禁止 force push 與刪除，無人可繞過；兩條都不要求 strict（`develop` 要不要同步由 `merge_check.py` 判）。規則快照見 [`.github/rulesets/README.md`](../../.github/rulesets/README.md)。分支命名 `<type>/<kebab-case>`，type 同 PR 標題。
 
-feature PR 合進 `develop` 可以走排隊合併：掛 `queue` 標籤後跑 `gh workflow run queue.yml`（`pr` 留空、不帶 `--ref`），只掛標籤不會觸發。它在合併前先在 PR 的分支上跑一次完整一輪（[`post-merge.yml`](../.github/workflows/post-merge.yml)，約 30 分鐘），綠了才合，一次只處理一張。完整一輪跑的期間 `develop` 前進了（例如有人手動合了別的 PR），它會取消那一輪、拿掉標籤並退回 PR，不自己同步也不重跑：在本機同步、push 之後再排一次。核對哪些事、什麼時候退回見 [`queue_merge.py`](../.github/scripts/queue_merge.py)。
+feature PR 合進 `develop` 可以走排隊合併：掛 `queue` 標籤後跑 `gh workflow run queue.yml`（`pr` 留空、不帶 `--ref`），只掛標籤不會觸發。它在合併前先在 PR 的分支上跑一次完整一輪（[`post-merge.yml`](../../.github/workflows/post-merge.yml)，約 30 分鐘），綠了才合，一次只處理一張。完整一輪跑的期間 `develop` 前進了（例如有人手動合了別的 PR），它會取消那一輪、拿掉標籤並退回 PR，不自己同步也不重跑：在本機同步、push 之後再排一次。核對哪些事、什麼時候退回見 [`queue_merge.py`](../../.github/scripts/queue_merge.py)。
 
 ## PR 標題
 
@@ -18,7 +18,7 @@ PR 標題原封不動成為 `develop` 與 `main` 上的 commit 標題。`develop
 
 ## PR 內文
 
-開 PR 之前在本機查標題與內文，標題與內文的格式規則用 `-h` 看（`gh pr create --body` 不會套[範本](../.github/pull_request_template.md)，要自己照填）：
+開 PR 之前在本機查標題與內文，標題與內文的格式規則用 `-h` 看（`gh pr create --body` 不會套[範本](../../.github/pull_request_template.md)，要自己照填）：
 
 ```sh
 python3 .github/scripts/check_pr.py -h
@@ -29,7 +29,7 @@ python3 .github/scripts/check_pr.py --body-file <檔> --title '<標題>'
 
 script 判不了、要自己守的：
 
-- 內文寫中文，用語照 [`GLOSSARY-MAP.md`](../GLOSSARY-MAP.md)。
+- 內文寫中文，用語照 [`GLOSSARY-MAP.md`](../../GLOSSARY-MAP.md)。
 - `What changed` 放一張最小的圖（文字樹、呼叫樹或 diff 草圖）配一兩句話。
 - 有技術實現就在 `Tradeoffs` 寫「對照 dsh」（見下面〈對照 dsh〉）。
 - `Verification` **寫實際跑過的，沒跑過就寫沒跑過**。
@@ -51,9 +51,9 @@ script 判不了、要自己守的：
 
 比較結果寫在 PR 內文 `Tradeoffs` 的「對照 dsh」；符合下面 ADR 條件的寫成 ADR，「對照 dsh」只放一行連結。不寫進程式碼與註解。
 
-**搬來的檔記在清單**：照 dsh 搬或改寫一個檔，在同一張 PR 於 [`ownership/upstream-sources.json`](ownership/upstream-sources.json) 加一列，不在程式碼新增 dsh 對照；清掉檔頭的 dsh 對照之前，先確認那個檔在清單上。欄位與查上游改了什麼的指令見 [`ownership/README.md`](ownership/README.md#上游出處清單)。
+**搬來的檔記在清單**：照 dsh 搬或改寫一個檔，在同一張 PR 於 [`ownership/upstream-sources.json`](../ownership/upstream-sources.json) 加一列，不在程式碼新增 dsh 對照；清掉檔頭的 dsh 對照之前，先確認那個檔在清單上。欄位與查上游改了什麼的指令見 [`ownership/README.md`](../ownership/README.md#上游出處清單)。
 
-**清掉程式碼註解裡的 dsh 對照的 PR**（階段 1：dsh 計數下降，而且除了註解與字串內容，程式碼沒變）有三條規則，gate 會讀這張 PR 的內文（[`.github/scripts/check_dsh_cleanup.py`](../.github/scripts/check_dsh_cleanup.py)）：
+**清掉程式碼註解裡的 dsh 對照的 PR**（階段 1：dsh 計數下降，而且除了註解與字串內容，程式碼沒變）有三條規則，gate 會讀這張 PR 的內文（[`.github/scripts/check_dsh_cleanup.py`](../../.github/scripts/check_dsh_cleanup.py)）：
 
 1. 帶 dsh 對照的句子預設整句刪。要留或改寫，內文逐句附 nexus 實作的 `path:line`；改寫與新增的每一句，內文都要有一列四格的表格列：`| 整句 | 位置 | path:lo-hi | 原文片段 |`。第三格要有在 head 上存在的 `path:line` 或 `path:lo-hi`（句子跨到的每一行都不算）；第四格從那幾行抄一段原文（壓掉空白、反引號、反斜線、`|`、`*` 後比對，所以斷行、縮排不用照抄，也不必抄整行）。引的範圍去掉空白、括號與標點後什麼都不剩（空行、只有 `}` 之類），或抄的片段在那幾行裡找不到，gate 就紅，錯誤訊息會寫出那幾行實際的內容。script 只證明「引的行在 head 上，而且內容是你抄的那一段」；那幾行撐不撐得起那一句，由 verifier 判。
 2. 階段 1 不改段名（註解裡的 `##` 標題與表格的名稱格；含 dsh 的段名不在此限，括號裡的說明不算）。改名留給階段 2，跟所有指向它的地方同一張 PR 改。
@@ -61,11 +61,11 @@ script 判不了、要自己守的：
 
 本機跑 `python3 .github/scripts/check_dsh_cleanup.py` 印出第 1、3 條要填的列，貼進內文再補。補完內文不用推 commit，gate 會用新內文重判。
 
-程式碼裡的 dsh 引用數、註解裡的變更敘事用語，與 `harness/` 下 import `@nexus/cordis*` 的 TS／JS 檔數（檔名結尾 `.test.<副檔名>`、`.fixture.<副檔名>` 的不算，`*.test.helper.ts` 照算；不含 vendor）只降不升，由 [`.github/scripts/check_ratchets.py`](../.github/scripts/check_ratchets.py) 擋，基準在 [`.github/ratchets/`](../.github/ratchets/)；清掉引用的 PR 要在同一張把基準調低（`python3 .github/scripts/check_ratchets.py --write`），基準不能調高。
+程式碼裡的 dsh 引用數、註解裡的變更敘事用語，與 `harness/` 下 import `@nexus/cordis*` 的 TS／JS 檔數（檔名結尾 `.test.<副檔名>`、`.fixture.<副檔名>` 的不算，`*.test.helper.ts` 照算；不含 vendor）只降不升，由 [`.github/scripts/check_ratchets.py`](../../.github/scripts/check_ratchets.py) 擋，基準在 [`.github/ratchets/`](../../.github/ratchets/)；清掉引用的 PR 要在同一張把基準調低（`python3 .github/scripts/check_ratchets.py --write`），基準不能調高。
 
 ## 文件放哪裡
 
-新增文件前看 [`layout.json`](layout.json)：`places` 列每個位置的路徑樣式、種類與放什麼，`known` 是現在還沒符合的檔，只能少不能多。文件要能從根目錄的 `README.md` 沿著相對連結走到。
+新增文件前看 [`layout.json`](../layout.json)：`places` 列每個位置的路徑樣式、種類與放什麼，`known` 是現在還沒符合的檔，只能少不能多。文件要能從根目錄的 `README.md` 沿著相對連結走到。
 
 本機檢查（只看已經 `git add` 的檔）：
 
@@ -76,7 +76,7 @@ python3 .github/scripts/check_md_links.py
 
 ## 查 e2e 偶發紅
 
-PR 上的 CI 只在動到 web、wire 或 serve 的登入與路由時把整組 e2e 跑一次（[`plan_ci.py`](../.github/scripts/plan_ci.py) 的 `E2E_TRIGGER_RE`），per-thread 與 native 只在完整一輪（[`post-merge.yml`](../.github/workflows/post-merge.yml)，排隊合併在合併前跑）跑。要在 CI 上重複跑某一支，用手動觸發的 [`e2e-manual.yml`](../.github/workflows/e2e-manual.yml)，不改 `ci.yml`：
+PR 上的 CI 只在動到 web、wire 或 serve 的登入與路由時把整組 e2e 跑一次（[`plan_ci.py`](../../.github/scripts/plan_ci.py) 的 `E2E_TRIGGER_RE`），per-thread 與 native 只在完整一輪（[`post-merge.yml`](../../.github/workflows/post-merge.yml)，排隊合併在合併前跑）跑。要在 CI 上重複跑某一支，用手動觸發的 [`e2e-manual.yml`](../../.github/workflows/e2e-manual.yml)，不改 `ci.yml`：
 
 ```sh
 gh workflow run e2e-manual.yml --ref <分支> -f file=scroll-follow.e2e.ts -f repeat=10
@@ -88,8 +88,8 @@ gh workflow run e2e-manual.yml --ref <分支> -f file=scroll-follow.e2e.ts -f re
 
 三個條件都成立才寫：**難以撤回、少了背景會讓人意外、是真的取捨過的結果**。少一個就不寫，比較留在 PR 內文。
 
-- 全系統的決策放 [`adr/`](adr/)，單一 app 的放 `<app>/docs/adr/`（harness 是 `harness/apps/harness/docs/adr/`）；`harness/packages/*` 的歸到根目錄。
-- 檔名 `NNNN-<kebab-slug>.md`，四位數編號從 `0001` 起依序遞增、不跳號。第一行 `# <標題>`，正文一段話說清楚情境、決定與理由就夠；有價值時才加「Considered Options」與「Consequences」。位置、檔名、編號與標題行由 gate 檢查（[`.github/scripts/check_adrs.py`](../.github/scripts/check_adrs.py)）。
+- 全系統的決策放 [`adr/`](../adr/)，單一 app 的放 `<app>/docs/adr/`（harness 是 `harness/apps/harness/docs/adr/`）；`harness/packages/*` 的歸到根目錄。
+- 檔名 `NNNN-<kebab-slug>.md`，四位數編號從 `0001` 起依序遞增、不跳號。第一行 `# <標題>`，正文一段話說清楚情境、決定與理由就夠；有價值時才加「Considered Options」與「Consequences」。位置、檔名、編號與標題行由 gate 檢查（[`.github/scripts/check_adrs.py`](../../.github/scripts/check_adrs.py)）。
 - `docs/` 只寫現況；決策與取捨寫 ADR。
 
 ## 註解

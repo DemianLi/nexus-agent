@@ -81,7 +81,7 @@ jobs:
             exit 1
           fi
 
-      # 說明檔缺了或格式不對就停在打包之前。規則見 docs/release.md〈發版說明〉；上一個 tag 從 tags 算，所以上面的 checkout 要 fetch-depth: 0。
+      # 說明檔缺了或格式不對就停在打包之前。規則見 docs/development/release.md〈發版說明〉；上一個 tag 從 tags 算，所以上面的 checkout 要 fetch-depth: 0。
       - name: 檢查發版說明
         env:
           VERSION: ${{ inputs.version }}

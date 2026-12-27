@@ -8,7 +8,7 @@
 
 1. **版號 PR。** 版號寫在 repo 裡，不是 CI 裡推出來的（照 dsh `scripts/release/bump.ts`）。
    先看會話日誌格式：目前的格式版本不在 `RELEASED_SESSION_FORMAT_VERSIONS` 裡，就先另開一張進 `develop` 的 PR 補清單與夾具，
-   合了才往下做（照 [`session-format.ts`](../harness/packages/nexus-core/src/session-format.ts) 檔頭〈升版時要做的〉第 4 點）。
+   合了才往下做（照 [`session-format.ts`](../../harness/packages/nexus-core/src/session-format.ts) 檔頭〈升版時要做的〉第 4 點）。
    `release:bump` 遇到這種情形會報錯，一份 manifest 都不寫。
    接著跑
    `pnpm run release:bump <patch|minor|major|x.y.z>`，它把同一個版本寫進根、`apps/*`、`harness/packages/*` 的每一份
@@ -60,7 +60,7 @@
 ### 發版說明
 
 每一版一個檔 `docs/release-notes/v<版號>.md`，它的內容原樣就是 GitHub Release 的說明。
-範例看 [`release-notes/`](release-notes/) 裡版號最大的那一份。全部規則由這個指令印出：
+範例看 [`release-notes/`](../release-notes/) 裡版號最大的那一份。全部規則由這個指令印出：
 
 ```sh
 python3 .github/scripts/check_release_notes.py -h
@@ -82,7 +82,7 @@ PR 標題只說做了什麼，不說營運者要改哪個設定。所以**外部
     `browser-session.json`、`accounts.json`、`.credentials.yaml`、`config-hash-key.json`、`.env`、`serve.lock`；
   - `@nexus/sdk` 給外部插件的面；
   - 嵌入版 `<nexus-chat>` 給宿主頁的面：屬性與 property、方法、事件與它的 `detail`、`--nexus-*` 自訂屬性
-    （清單在 [`embed-chat.md`](embed-chat.md)，型別在 `web/src/app/embed/nexus-chat.d.ts`）；
+    （清單在 [`embed-chat.md`](../embed-chat.md)，型別在 `web/src/app/embed/nexus-chat.d.ts`）；
   - wire 協定裡 web 以外的客戶端會用到的部分。
 
   web 與 harness 在同一張 PR 一起改的 wire 變更不必寫：消費者同一張都改到了，同 dsh。純新增、而且不改既有預設行為的
@@ -94,9 +94,9 @@ PR 標題只說做了什麼，不說營運者要改哪個設定。所以**外部
   改那份指南；變更撤回就刪掉它。撤的是唯一一份時，同一張 PR 把上一版的目錄放回來：
   剛刪掉的那個版本目錄的前一個目錄，不是最近一個 tag 的（從刪掉它的那個 commit 的前一個取，不是從標籤取，
   標籤裡那份的連結是舊的）。發版之後舊目錄凍結，新的不相容變更寫進新 tag 的目錄。一份指南不跨兩版。
-- **只留最新一版**：[`upgrade-guide/`](upgrade-guide/) 底下只有一個版本目錄。發版後第一份新指南進來時，同一張 PR
-  刪掉舊目錄。刪之前跑 `git diff --stat <新目錄的標籤> -- docs/upgrade-guide/<舊目錄>/`，列出的檔裡標籤沒有的指南與內容
-  搬進新目錄（版號 PR 合了、標籤還沒打時寫進去或改過的就不在標籤裡）。
+- **只留最新一版**：[`upgrade-guide/`](../upgrade-guide/) 底下只有一個版本目錄。發版後第一份新指南進來時，同一張 PR
+  刪掉舊目錄。刪之前跑 `git diff --stat <新目錄的標籤> -- :/docs/upgrade-guide/<舊目錄>/`，列出的檔裡標籤沒有的指南與內容
+  搬進新目錄（版號 PR 合了、標籤還沒打時寫進去或改過的就不在標籤裡）。只有連結不同的不用搬。
   舊的到 Release 的標籤裡看：`v<版號>/` 在它的下一版標籤裡，`v0.6.5` 以前的全部在 `v0.7.0` 標籤。
 - **格式**：frontmatter 恰好 `kind: upgrade-guide` 與一句說「什麼壞了」的 `description`；一個 `#` 標題，之後恰好
   `## 變更`、`## 遷移` 兩段。「變更」寫舊行為、新行為、誰受影響；「遷移」是編號步驟，指名檔、鍵、指令，最後一步寫
@@ -105,10 +105,10 @@ PR 標題只說做了什麼，不說營運者要改哪個設定。所以**外部
   版本目錄是已存在的 tag、版本目錄剛好一個、frontmatter 與段落。tag 只驗存在，不驗是不是最近一個：發版之後還寫進
   舊目錄的，gate 擋不住，要靠審查。指南裡的相對連結由 `.github/scripts/check_md_links.py` 驗（同樣跑在 `plan-checks`，
   掃進版控的每一份 `.md`，
-  扣掉 [`layout.json`](layout.json) 標成夾具、授權、第三方的；目標檔要存在、`#片段` 要對到標題）。指到不進版控的 `references/` 的連結照查，CI 上沒有那份目錄，所以會紅。
+  扣掉 [`layout.json`](../layout.json) 標成夾具、授權、第三方的；目標檔要存在、`#片段` 要對到標題）。指到不進版控的 `references/` 的連結照查，CI 上沒有那份目錄，所以會紅。
 
 下一版的發版說明怎麼指到這裡的指南，見上面〈發版說明〉。升級前要備份什麼、怎麼確認、出事怎麼
-退回去，見 [`docs/operations.md`](operations.md)〈升級與回滾〉。
+退回去，見 [`docs/operations.md`](../operations.md)〈升級與回滾〉。
 
 和 dsh 不同的兩處：
 

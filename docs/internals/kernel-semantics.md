@@ -1,8 +1,8 @@
 # nexus 內核的語意
 
-描述已合併的插件樹內核（`harness/native/sandbox-spawner/host/src/kernel/`，#2569）今天的行為，以及設計（[`design/plugin-contract-and-kernel.md`](design/plugin-contract-and-kernel.md)，#3026）要它長成的樣子。對照的 develop 是 `1f89fed19`；Cordis 是 `references/cordis` 的 `01b39624`（`v4.0.0-rc.12`），rutis 是 `references/rutis` 的 `921892d9`。兩份參考都只用來對齊語意與演算法，這份文件用自己的話寫，沒有引用它們的程式碼；列號指 [#3381 對照表](design/cordis-rutis-comparison.md) 的列。
+描述已合併的插件樹內核（`harness/native/sandbox-spawner/host/src/kernel/`，#2569）今天的行為，以及設計（[`design/plugin-contract-and-kernel.md`](../design/plugin-contract-and-kernel.md)，#3026）要它長成的樣子。對照的 develop 是 `1f89fed19`；Cordis 是 `references/cordis` 的 `01b39624`（`v4.0.0-rc.12`），rutis 是 `references/rutis` 的 `921892d9`。兩份參考都只用來對齊語意與演算法，這份文件用自己的話寫，沒有引用它們的程式碼；列號指 [#3381 對照表](../design/cordis-rutis-comparison.md) 的列。
 
-「已合併」指 `develop` 上現在的行為；「設計」指 #3026 拍板後要做的、今天還沒有的行為，每一段開頭標明。Cordis 語意對齊的 5 處已登記在 [`docs/ownership/provenance.json`](ownership/provenance.json)（#3393），第 11 節的表下面列出對得上的條目；清單那一側不改。
+「已合併」指 `develop` 上現在的行為；「設計」指 #3026 拍板後要做的、今天還沒有的行為，每一段開頭標明。Cordis 語意對齊的 5 處已登記在 [`docs/ownership/provenance.json`](../ownership/provenance.json)（#3393），第 11 節的表下面列出對得上的條目；清單那一側不改。
 
 ## 1. 內核怎麼推進（已合併）
 
@@ -102,7 +102,7 @@
 
 時限只對「回還沒好」的工作有效：一次同步呼叫本身不會被打斷，插件不能在 apply、poll、listener 裡阻塞。到了時限先呼叫 `cancel`，算成逾時。計時器掛在 fiber 上，是那個 fiber 的 effect；fiber 進 Unloading 之後、開始收 effect 之前計時器照樣會響，輪到收時跟著取消。
 
-**葉子的時限（已合併；列 A5；程式在 `kernel/leaf.rs`）**：葉子上一列的 apply 逾時（[`Limits::apply`](../harness/native/sandbox-spawner/host/src/kernel/deadline.rs)）或收尾逾時（`Limits::dispose`），內核照上面的規則處理（apply 逾時算失敗、回滾；收尾逾時記 `DisposeFailed`，照樣卸完），另外向擁有橋的一方請求殺葉子（`LeafLink::take_kill`）；殺了之後換世代（第 12 節）。被取代（期望樹換了）不算逾時，也沒有另外的取消指令：在途的 apply 等它的回報，再發 dispose；這段等待算在收尾的時限裡，葉子一直不回報照樣請求殺葉子。數字沿用同一份 `Limits`，不另開一組。
+**葉子的時限（已合併；列 A5；程式在 `kernel/leaf.rs`）**：葉子上一列的 apply 逾時（[`Limits::apply`](../../harness/native/sandbox-spawner/host/src/kernel/deadline.rs)）或收尾逾時（`Limits::dispose`），內核照上面的規則處理（apply 逾時算失敗、回滾；收尾逾時記 `DisposeFailed`，照樣卸完），另外向擁有橋的一方請求殺葉子（`LeafLink::take_kill`）；殺了之後換世代（第 12 節）。被取代（期望樹換了）不算逾時，也沒有另外的取消指令：在途的 apply 等它的回報，再發 dispose；這段等待算在收尾的時限裡，葉子一直不回報照樣請求殺葉子。數字沿用同一份 `Limits`，不另開一組。
 
 **設計（A5、A7、A11）**：葉子 SDK 每次 apply 給專屬 `AbortSignal`（TS 這一側還沒做）；每筆 effect 一個時限加整棵樹一個時限，逾時輸出卡住的樹。
 

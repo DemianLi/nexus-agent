@@ -954,7 +954,7 @@
       "file": "web/src/features/deliverable/preview.tsx",
       "line": 17,
       "sources": ["dsh"],
-      "text": "* **dsh 在這裡沒有上限**，累積多少段就畫多少。這一處不照抄（UI 不在技術實現標準的射程內，見 docs/web-ui.md §14.1）："
+      "text": "* **dsh 在這裡沒有上限**，累積多少段就畫多少。這一處不照抄（UI 不在技術實現標準的射程內，見 docs/development/web-ui.md §14.1）："
     },
     {
       "file": "web/src/features/plan/review-view.ts",

@@ -94,7 +94,7 @@ export interface NativeAgentParams {
   /**
    * 前景子代理：由 root 的 `task` 呼叫叫起。每次從空的 state 跑、跑完不留；節點的命名空間接在那顆 `task` 呼叫的
    * `checkpoint_ns` 後面；工具的提問經那顆呼叫的委派（`suspension.ts` 的 {@link delegationOf}）交給 root 的使用者，那顆呼叫沒人可問時
-   * 子代理的呼叫也放 `NO_HUMAN_INPUT`；不派 `agent/pre-step`（`docs/plugin-contract.md`：只有 root 會派）與 `agent/turn-stopping`
+   * 子代理的呼叫也放 `NO_HUMAN_INPUT`；不派 `agent/pre-step`（`docs/internals/plugin-contract.md`：只有 root 會派）與 `agent/turn-stopping`
    * （`turn-stopping.ts`：只折進 root），`llm/stream`、`agent/request-error` 照派。
    */
   readonly subagent?: boolean;
