@@ -381,12 +381,7 @@
       "docs/tool-catalog.md",
       "docs/tool-catalog.zh.md"
     ],
-    "history": [
-      "docs/embed-chat.md",
-      "docs/operations.md",
-      "docs/tool-catalog.md",
-      "web/tokengen/token-table.md"
-    ],
+    "history": ["docs/embed-chat.md", "docs/tool-catalog.md", "web/tokengen/token-table.md"],
     "mixed": ["docs/embed-chat.md"]
   }
 }
