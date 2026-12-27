@@ -56,13 +56,22 @@ class Paths(unittest.TestCase):
 
     def test_no_version_directory_fails_and_says_how_to_restore(self) -> None:
         expected = [
-            'docs/upgrade-guide 底下一個版本目錄都沒有。撤回的是唯一一份指南時，在同一張 PR 把上一版的目錄放回來：'
+            'docs/upgrade-guide 底下一個版本目錄都沒有。撤回的是唯一一份指南時，在同一張 PR 把上一版的目錄放回來。'
+            '`v<上一版>` 是剛刪掉的那個版本目錄的前一個目錄，不是最近一個 tag：'
             '`git log -1 --diff-filter=D --format=%H -- docs/upgrade-guide/v<上一版>` 找出刪掉它的 commit，'
             '再 `git checkout <那個 commit>^ -- docs/upgrade-guide/v<上一版>/`。不要從標籤取，標籤裡那份的連結是舊的'
         ]
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(collect_violations(Path(tmp), TAGS), expected)
         self.assertEqual(tree({}), expected)
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'docs/upgrade-guide/v0.5.19').mkdir(parents=True)
+            self.assertEqual(collect_violations(Path(tmp), TAGS), expected)
+
+    def test_only_misnamed_files_do_not_ask_to_restore(self) -> None:
+        violations = tree({'v0.5.19/New_Item/guide.md': GOOD})
+        self.assertEqual(len(violations), 1, violations)
+        self.assertIn('只放 v<semver>', violations[0])
 
     def test_bad_path_shapes(self) -> None:
         for rel in (
@@ -132,10 +141,17 @@ class OnlyLatest(unittest.TestCase):
             violations,
             [
                 'docs/upgrade-guide 只留最新一版，現在有 v0.5.19、v0.6.4：在同一張 PR 刪掉較舊的 docs/upgrade-guide/v0.5.19/。'
-                '刪之前確認每一份都在 `v0.6.4` 標籤裡（`git ls-tree -r --name-only v0.6.4 -- docs/upgrade-guide/`），'
-                '不在的搬進 docs/upgrade-guide/v0.6.4/。舊的指南到 Release 的 tag 裡看'
+                '刪之前跑 `git diff --stat v0.6.4 -- docs/upgrade-guide/v0.5.19/`：沒有輸出就照刪；'
+                '列出的檔是跟 `v0.6.4` 標籤不一樣的，標籤裡沒有的指南與內容搬進 docs/upgrade-guide/v0.6.4/。'
+                '舊的指南到 Release 的 tag 裡看'
             ],
         )
+
+    def test_compare_command_lists_every_older_directory(self) -> None:
+        files = {f'{v}/item/guide.md': GOOD for v in ('v0.6.3', 'v0.6.4', 'v0.6.5')}
+        violations = tree(files, {'v0.6.3', 'v0.6.4', 'v0.6.5'})
+        self.assertEqual(len(violations), 1, violations)
+        self.assertIn('`git diff --stat v0.6.5 -- docs/upgrade-guide/v0.6.3/ docs/upgrade-guide/v0.6.4/`', violations[0])
 
     def test_older_is_by_version_not_by_text(self) -> None:
         violations = tree({'v0.6.9/item/guide.md': GOOD, 'v0.6.10/item/guide.md': GOOD}, {'v0.6.9', 'v0.6.10'})
