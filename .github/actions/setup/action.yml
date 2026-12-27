@@ -10,7 +10,7 @@ inputs:
     default: '24'
   save-cache:
     description: >-
-      node_modules 沒有命中快取時，裝好之後存一份。只給合併後完整一輪的一個 job 開：同一把鍵只存得進一次，
+      node_modules 沒有命中快取時，裝好之後存一份。只給 develop-cache.yml 的 cache job 開：同一把鍵只存得進一次，
       PR 上存的別的 PR 讀不到，上傳又排在關鍵路徑上。
     required: false
     default: 'false'

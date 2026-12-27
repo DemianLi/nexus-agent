@@ -1,7 +1,7 @@
 name: 異動與格式檢查
 description: >-
   算出這一輪的異動檔（寫進 changed.txt），再跑不用安裝相依的檢查：main 的 PR 來源、PR 標題與內文、升級指南、
-  Markdown 相對連結、文件位置、ADR 格式、web 與 harness 的邊界、沒撤的 e2e 診斷改動、個人絕對路徑、只降不升的計數、清外部對照 PR 的內文證據、大檔。兩種模式的 plan 都跑。checkout 要帶 `fetch-depth: 0`（比分歧點、升級指南要 tags）。
+  Markdown 相對連結、文件位置、ADR 格式、pnpm 篩選帶 --fail-if-no-match、Rust 產物與 vitest 結果檔的路徑、web 與 harness 的邊界、協作用的檔與舊路徑開頭的檔、沒撤的 e2e 診斷改動、個人絕對路徑、只降不升的計數、清外部對照 PR 的內文證據、大檔。兩種模式的 plan 都跑。checkout 要帶 `fetch-depth: 0`（比分歧點、升級指南要 tags）。
 
 outputs:
   count:
