@@ -45,7 +45,7 @@
  *
  * **不查 `channelForThread`**：管道在一個行程裡是常數（入口有沒有人在、有沒有 checkpointer），
  * 逐條 thread 的查詢一定落空。等出現真的逐條不同的答題者時，提供者與查詢一起加上
- * （`docs/plugin-contract.md` 的偏離表）。
+ * （`docs/internals/plugin-contract.md` 的偏離表）。
  *
  * **`NexusPlugin` 外殼在 `harness/apps/harness/src/ask-user.fixture.ts`**：還在相容層
  * 組裝的測試經它掛這顆工具，它與樹上這一列共用 {@link createAskUserTool}，所以兩邊的工具本體是同一份程式碼。

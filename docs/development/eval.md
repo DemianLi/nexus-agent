@@ -1,8 +1,8 @@
 # 評估工具層的量測規矩
 
 `harness/apps/harness/src/eval/` 這一層（基準任務、評分器、`eval:compare`、`eval:survey`、`eval:sessions`）怎麼量、
-量出來的數字能拿去做什麼、哪些量法**現在不建**以及哪天要建。詞彙見 [`GLOSSARY.md`](../GLOSSARY.md)；
-怎麼跑、報表怎麼讀見 [`docs/operations.md`](../../../../docs/operations.md) 的 eval 一節。
+量出來的數字能拿去做什麼、哪些量法**現在不建**以及哪天要建。詞彙見 [`GLOSSARY.md`](../../harness/apps/harness/GLOSSARY.md)；
+怎麼跑、報表怎麼讀見 [`docs/operations.md`](../operations.md) 的 eval 一節。
 
 **這一份記「現在不建」的決定，以及量任何分數之前先守的七條紀律（〈四〉）。** 已經落地的（結果落檔並記版本、「這題成功」判準與平凡地板、
 以題目為單位的區間）寫在 operations.md，不在這裡重複；準入規則的對象已經出現時，它過了哪些關記在〈一〉。
@@ -45,7 +45,7 @@
 
 ## 二、這幾題的分數當上限，不當實力
 
-[`dataset.ts`](../src/eval/dataset.ts) 那幾題（見 `GLOSSARY.md` 的「基準任務」）同時被拿來**挑設定**與**報成績**，
+[`dataset.ts`](../../harness/apps/harness/src/eval/dataset.ts) 那幾題（見 `GLOSSARY.md` 的「基準任務」）同時被拿來**挑設定**與**報成績**，
 中間沒有切開：
 
 - **預設模型**是在當時那七題上決選出來的（2026-09-04，七題 × 3 次，見
@@ -93,7 +93,7 @@
   baseline 表「規則 2」那一列。
 - **重開條件**：有人要調整其中任何一個門檻時，**先量再調**。
 - **動它們要先問 dsh。** 這幾個閘門的形狀是照 dsh 做的（提醒器門檻逐格照抄、限流分類照 dsh 認碼
-  不解析訊息、goal 門檻照 dsh 的閘門本體），所以調整它們適用 docs/contributing.md 的規則：先讀 dsh 的實際做法，
+  不解析訊息、goal 門檻照 dsh 的閘門本體），所以調整它們適用 docs/development/contributing.md 的規則：先讀 dsh 的實際做法，
   偏離要在決議或 PR 內文標註。
 
 ### 人工重判（T7-01 後半、T8-03）
@@ -165,4 +165,4 @@
   第二次嘗試在 300 秒那條線被切掉。2026-10-09 實測：本機假端點永不回話、時鐘設 1.5 秒，這一次執行在 1.5 秒收尾、端點只收到 1 個請求，
   結果記成 `budget`（不是 `transport`，也不是逾時）。拆分之前同樣是 300 秒封頂（90 秒逾時 3 次，第 4 次被切），所以**單次執行的上限沒有變**，變的是封頂前的嘗試次數。
 - **估時**：整份調查的最壞時間 ≈ 永遠逾時的候選數 × 題數 × 取樣次數 × 300 秒。CLI 沒有改時鐘的旗標；只有程式呼叫端把 `deadlineMs` 設成 `0`（不設時鐘）時，
-  每次執行才會落到上面產品路徑的 22–23 分鐘。要跑 `eval:survey` 先用 `--models` 排掉已知永遠逾時的候選（名單見 `src/eval/survey.ts` 檔頭）。
+  每次執行才會落到上面產品路徑的 22–23 分鐘。要跑 `eval:survey` 先用 `--models` 排掉已知永遠逾時的候選（名單見 `harness/apps/harness/src/eval/survey.ts` 檔頭）。

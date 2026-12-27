@@ -62,7 +62,7 @@ class LegacyRootsTest(unittest.TestCase):
             'harness/scripts/release/a.ts',
             'web/scripts/check-built-css.mjs',
             'web/src/vendor/solid-glass/README.md',
-            'docs/release.md',
+            'docs/development/release.md',
             '.github/scripts/check_legacy_paths.py',
             'package.json',
         ):

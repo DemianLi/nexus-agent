@@ -43,7 +43,7 @@
 
 1. 一句只講一件事。
 2. 規則寫成祈使句，主詞是做事的人或元件。
-3. 一個意思只用一個詞。詞的意思由 [`web/GLOSSARY.md`](../web/GLOSSARY.md) 管，這份不另列。
+3. 一個意思只用一個詞。詞的意思由 [`web/GLOSSARY.md`](../../web/GLOSSARY.md) 管，這份不另列。
 4. 不寫「視情況」「多半」「常常」這類含糊的詞，改寫條件、數字或例子。
 5. 只寫要做什麼、誰守著（測試、護欄）。取捨與查過的事實留在卡的留言（上表第一列）。理由是用來防止改錯的，換成守著它的測試；沒有測試守著，留一句理由。
 
@@ -78,9 +78,9 @@
 
 ### 4.1 加元件與更新
 
-（新增自己的元件、改樣式放哪一層、用哪些值、什麼會被擋：見 [`web/COMPONENTS.md`](../web/COMPONENTS.md)。）
+（新增自己的元件、改樣式放哪一層、用哪些值、什麼會被擋：見 [`web/COMPONENTS.md`](../../web/COMPONENTS.md)。）
 
-- **`components/ui/` 的元件來自 vendor 的 solid-glass（§3）**。加元件、更新上游照 [vendor README](../web/src/vendor/solid-glass/README.md) 的「清單」與「同步」（`sync.mjs`），不跑 `shadcn add`。`shadcn` 的 CLI 不加成相依。
+- **`components/ui/` 的元件來自 vendor 的 solid-glass（§3）**。加元件、更新上游照 [vendor README](../../web/src/vendor/solid-glass/README.md) 的「清單」與「同步」（`sync.mjs`），不跑 `shadcn add`。`shadcn` 的 CLI 不加成相依。
 - **`cn` 只從 `@/lib/utils` 取，自訂的字級與圓角名要登記**：見 `COMPONENTS.md`〈新增自訂 token 要登記 `cn`〉。
 
 **AI Elements 一律不裝**（`tool`、`message`、`question`、`reasoning`…），只參考它有哪些元件。`reasoning`／`message` 會把主 chunk 拉到約 2 MB（streamdown＋mermaid，tree-shake 不掉）。
@@ -213,7 +213,7 @@
 
 ### 4.5 觀測分頁的總覽與執行時間線
 
-[#3944](https://github.com/DemianLi/nexus-agent/issues/3944)。數字的來源與口徑在 [`operations.md`〈成本與觀測分頁的口徑與限制〉](operations.md#成本與觀測分頁的口徑與限制)，這裡只寫畫法。時間一律用 `durationText`、`clockText`（`features/trace/trajectory-view.ts`）。
+[#3944](https://github.com/DemianLi/nexus-agent/issues/3944)。數字的來源與口徑在 [`operations.md`〈成本與觀測分頁的口徑與限制〉](../operations.md#成本與觀測分頁的口徑與限制)，這裡只寫畫法。時間一律用 `durationText`、`clockText`（`features/trace/trajectory-view.ts`）。
 
 - **總覽**（`features/trace/overview-view.tsx`）：分頁最上方一塊 `<dl>`：輪數、模型呼叫、模型時間、工具時間（加總）、工具呼叫、核准等待。拿不到的那幾項不畫，不補 0；兩份來源都沒有就整塊不畫。不放 token；有右側欄時底部一顆 ghost 鈕「到成本分頁」，按下去打開成本分頁。
 - **時間線**（`features/trace/timeline-view.tsx`）：每組標頭下面一個可收合的區塊，標頭是 `RowTrigger`＋`Chevron`，字是「執行時間線」。只有細節已載入、而且至少有一段的組畫；只有摘要的組與沒有任何段的組不畫。
@@ -296,7 +296,7 @@
   - 可以點的小字、當標題的小字用 `text-ui`（13）。
   - 小字說明、附註、時間、計數用 `text-tip`（12）。
   - 內文，以及本來就是 14 的按鈕、選單項，用 `text-body`（14）。
-  - 逐處怎麼判與護欄只寫在 [`web/COMPONENTS.md`](../web/COMPONENTS.md)「字級的主次」。
+  - 逐處怎麼判與護欄只寫在 [`web/COMPONENTS.md`](../../web/COMPONENTS.md)「字級的主次」。
   - `text-micro`（11）只用在程式碼區塊的語言標籤（`markdown.css` 的 `.md-code-lang` 用 `var(--text-micro)`）。
 - **markdown 標題的字級看它在訊息裡的級，不看標籤**：
   - `shared/markdown/render.tsx` 給每個標題掛 `data-md-rank`（`#` 的個數）。`markdown.css` 的字級、字重、行高、上距都掛在它上面。
@@ -506,7 +506,7 @@
 ## 9. 版面與 RWD
 
 - **驗收寬度 375／768／1280**。
-- **嵌入版的窄框是元件寬不到 480**（[#3568](https://github.com/DemianLi/nexus-agent/issues/3568)）：對話欄與輸入區左右留白縮小，表格的代碼類短值整格不斷行。寬框與獨立頁面不套。宿主頁開放的版面參數見 [`embed-chat.md`](embed-chat.md)。規則在 `web/src/app/embed/layout.ts`，`web/e2e/embed.e2e.ts` 守著。
+- **嵌入版的窄框是元件寬不到 480**（[#3568](https://github.com/DemianLi/nexus-agent/issues/3568)）：對話欄與輸入區左右留白縮小，表格的代碼類短值整格不斷行。寬框與獨立頁面不套。宿主頁開放的版面參數見 [`embed-chat.md`](../embed-chat.md)。規則在 `web/src/app/embed/layout.ts`，`web/e2e/embed.e2e.ts` 守著。
 - **嵌入版的浮層掛在 shadow root 裡**（`PortalContainerContext`，vendor README 本地修改第 82 條）：掛到 `document.body` 就吃不到樣式。
   - dialog、popover、tooltip 接了這個掛載點。
   - vendor 的 dropdown-menu、alert-dialog、sheet 沒接，一律掛 body，嵌入版畫面上不能用。`web/src/app/embed/body-overlays.test.tsx` 走一遍開場與送出守著。
@@ -598,7 +598,7 @@
 - **依據是這份標準**。素材是 repo 的現況與引入的 shadcn、SG。SG 與標準不一致時照標準，用覆寫蓋掉。
 - **vendor 檔不動**（§3）。上游改了值而標準沒變時，釘住畫出來的值的測試會紅。預設做法是蓋回標準的值；要採用上游的新值，就改這份。
 - **token 的名字沿用 SG 與 shadcn 的**，只在它們沒有的地方加 nexus 的。
-- **成文在三份**：這份是規範。[`web/COMPONENTS.md`](../web/COMPONENTS.md) 是元件目錄與寫法。[`web/GLOSSARY.md`](../web/GLOSSARY.md) 管用語。
+- **成文在三份**：這份是規範。[`web/COMPONENTS.md`](../../web/COMPONENTS.md) 是元件目錄與寫法。[`web/GLOSSARY.md`](../../web/GLOSSARY.md) 管用語。
 
 ### 13.2 七個環節
 
@@ -674,28 +674,28 @@
 | 共用元件 | 兩處以上共用的自製積木（`COMPONENTS.md`「什麼時候抽共用元件」） | 文件、測試、目錄裡的預覽 |
 | 畫面專屬元件 | 只在一個畫面用的 | 遵守 token 與 §13.4 |
 
-前兩層的每一個元件，在 [`web/COMPONENTS.md`](../web/COMPONENTS.md)「共用元件一覽」有一列：用在哪、預覽在測試頁的哪一頁。`src/components/ui/components-doc.test.ts` 守著：`ui/` 的檔與列一一對應，預覽的子頁存在。新抽的共用元件沒加列時，測試擋不到：`ui/` 之外沒有固定的資料夾可以對。
+前兩層的每一個元件，在 [`web/COMPONENTS.md`](../../web/COMPONENTS.md)「共用元件一覽」有一列：用在哪、預覽在測試頁的哪一頁。`src/components/ui/components-doc.test.ts` 守著：`ui/` 的檔與列一一對應，預覽的子頁存在。新抽的共用元件沒加列時，測試擋不到：`ui/` 之外沒有固定的資料夾可以對。
 
 ### 13.6 治理
 
 - **要 demian 核可的**：token 的新增、刪除、改值；新增共用元件。
 - **dev session 自己決定的**：改既有元件的實作、畫面專屬元件。
-- **棄用**：token 或元件標記棄用後，保留一個 Release 再刪。步驟在 [`web/COMPONENTS.md`](../web/COMPONENTS.md)「棄用」。`<nexus-chat>` 給宿主頁的面，照[升級指南](../docs/release.md#升級指南)。
+- **棄用**：token 或元件標記棄用後，保留一個 Release 再刪。步驟在 [`web/COMPONENTS.md`](../../web/COMPONENTS.md)「棄用」。`<nexus-chat>` 給宿主頁的面，照[升級指南](release.md#升級指南)。
 
 ### 13.7 設計與程式同步
 
 - 以 repo 為準。
 - 設計稿放在 claude.ai 的 artifact（私有，只有 demian 的帳號打得開）。那裡存 token、元件的預覽、還沒實作的設計稿；規範文字不放那裡。
-- token 與元件預覽那一份由 repo 產出（做法在 [`web/COMPONENTS.md`](../web/COMPONENTS.md)「元件目錄」）。demian 上傳到 artifact。
+- token 與元件預覽那一份由 repo 產出（做法在 [`web/COMPONENTS.md`](../../web/COMPONENTS.md)「元件目錄」）。demian 上傳到 artifact。
 - 還沒實作的新設計，先在 artifact 出方案；demian 選過再實作（[#1468](https://github.com/DemianLi/nexus-agent/issues/1468#issuecomment-6221153573) Q15）。
 
 ### 13.8 視覺回歸
 
-視覺回歸由人擋，不由機器擋。合進 `develop` 之後的 `develop-cache.yml` 那一輪列出畫面有差的測試頁，在對應的 PR 留言；作者要回覆。它不紅、沒有基準圖，沒人回也不擋。做法與為什麼不放在 PR 上擋，見 [`web/COMPONENTS.md`](../web/COMPONENTS.md)「視覺差異」。
+視覺回歸由人擋，不由機器擋。合進 `develop` 之後的 `develop-cache.yml` 那一輪列出畫面有差的測試頁，在對應的 PR 留言；作者要回覆。它不紅、沒有基準圖，沒人回也不擋。做法與為什麼不放在 PR 上擋，見 [`web/COMPONENTS.md`](../../web/COMPONENTS.md)「視覺差異」。
 
 ## 14. 改 web 時的規則
 
-改 `web/` 時才用到的規則。程式放哪個資料夾、誰可以 import 誰，見 [`ARCHITECTURE.md`](../web/ARCHITECTURE.md)。怎麼加元件，見 [`COMPONENTS.md`](../web/COMPONENTS.md)。
+改 `web/` 時才用到的規則。程式放哪個資料夾、誰可以 import 誰，見 [`ARCHITECTURE.md`](../../web/ARCHITECTURE.md)。怎麼加元件，見 [`COMPONENTS.md`](../../web/COMPONENTS.md)。
 
 ### 14.1 UI/UX 的參照
 
@@ -727,7 +727,7 @@
 - 讀屏專用的名稱（`aria-label`、`sr-only`）。不占畫面，結構也代替不了。可見的字拿掉之後，原本靠它當名稱的元件要把名稱改放到這裡。
 - 規格 [§8](#8-無障礙) 要求的字，例如工具卡「狀態一定有字」、空內容列的 emptyNote。這些可以縮短、改位置，但不能拿掉。
 - 錯誤訊息裡告訴使用者下一步怎麼辦的那句。只檢查重複，不檢查長度。
-- 給開發或維運的人看的說明（版本、限制、數字口徑）不在這條的豁免範圍。它們不應該常駐在使用者的畫面上：搬到 [`operations.md`](operations.md)，或收進按了才展開的地方。
+- 給開發或維運的人看的說明（版本、限制、數字口徑）不在這條的豁免範圍。它們不應該常駐在使用者的畫面上：搬到 [`operations.md`](../operations.md)，或收進按了才展開的地方。
 
 改用結構時，要是需要的圖示或 token 設計系統還沒有，記到 [#2916](https://github.com/DemianLi/nexus-agent/issues/2916)，不要在元件裡自己加。
 
@@ -735,7 +735,7 @@
 
 ## 15. 登入與帳號
 
-獨立頁面用帳號密碼登入；serve 那一側的規則見 [`operations.md`〈帳號密碼登入〉](operations.md#帳號密碼登入)。程式在 `web/src/features/account/`，入口在 `web/login.html` 與 `web/src/app/login/main.tsx`。嵌入版 `<nexus-chat>` 的登入由宿主頁管，這一節不適用。
+獨立頁面用帳號密碼登入；serve 那一側的規則見 [`operations.md`〈帳號密碼登入〉](../operations.md#帳號密碼登入)。程式在 `web/src/features/account/`，入口在 `web/login.html` 與 `web/src/app/login/main.tsx`。嵌入版 `<nexus-chat>` 的登入由宿主頁管，這一節不適用。
 
 **登入頁**（`login.html`，Vite 的第二個入口，`base: './'`，資源網址相對）：
 
@@ -784,7 +784,7 @@
 
 **登出**：頂列主題鈕右邊的圖示鈕（`aria-label="登出"`，`size-11 rounded-md lg:size-9`，同頂列其他圖示鈕）。按下去送 `auth/logout`；成功或失敗都 `location.replace('./login')`。頁面從 bfcache 還原（`pageshow` 的 `persisted`）時重新載入：登出後按上一頁看不到對話。
 
-**帳號管理**（程式在 `web/src/features/account-admin/`；serve 那一側的端點與「誰能動誰」見 [`operations.md`〈帳號管理與角色〉](operations.md#帳號管理與角色)）：
+**帳號管理**（程式在 `web/src/features/account-admin/`；serve 那一側的端點與「誰能動誰」見 [`operations.md`〈帳號管理與角色〉](../operations.md#帳號管理與角色)）：
 
 - **入口**：頂列主題鈕左邊的圖示鈕（`aria-label="帳號管理"`，尺寸同登出鈕）。對話頁載入時讀一次 `GET auth/accounts`；拿得到清單（兩種管理員）才畫這顆鈕。一般使用者被角色閘擋成 403，頂列上沒有它。serve 沒有「我是誰」的端點，畫面也不另記角色。
 - **對話框**：SG `Dialog`，寬到 `sm:max-w-2xl`，高度到視窗減 2rem，清單在裡面捲。每次打開都重讀清單，關掉就整個卸載。
@@ -806,7 +806,7 @@
   - `navigator.clipboard` 只在安全來源有。用 http 開的內網拿不到時：焦點移到欄位、字選好，欄位 `aria-describedby` 指的說明換成請人自己按複製鍵的那一句。
 - **登入失效**：帳號管理對話框裡任何一個請求回 401，走上面〈對話中途登入失效〉同一條路（`App` 的 `onSignedOut`）。
 
-**MCP 連線**（程式在 `web/src/features/mcp-admin/`；serve 那一側的端點、稽核與 `single` 見 [`operations.md`〈MCP 連線管理〉](operations.md#mcp-連線管理)）：
+**MCP 連線**（程式在 `web/src/features/mcp-admin/`；serve 那一側的端點、稽核與 `single` 見 [`operations.md`〈MCP 連線管理〉](../operations.md#mcp-連線管理)）：
 
 - **入口**：頂列帳號管理鈕左邊的圖示鈕（lucide `Server`，`aria-label="MCP 連線"`，尺寸同登出鈕）。對話頁載入時送一次 `HEAD admin/mcp-servers`；回 204（開發者管理員，而且有宿主）才畫這顆鈕。其他角色 403、`single` 409，頂列上沒有它。這一下不碰宿主、不記稽核。
 - **對話框**：同帳號管理（SG `Dialog`，寬到 `sm:max-w-2xl`，清單在裡面捲）。每次打開讀一次狀態（serve 逐台查、逐台記稽核），不自動輪詢；關掉就整個卸載。說明一句：連線整台主機共用，操作會影響所有對話。

@@ -29,7 +29,7 @@ harness/apps/harness/src/fixtures/home-state/
 
 # 持久化型別圖（#1856）：`gen-persistence-schema` 照 dsh 寫成 JSON.stringify(…, null, 2)，Prettier 會把短陣列併成一行，
 # 重產就跟版控對不上；新鮮度由 `persistence-schema.test.ts` 逐字比。
-/docs/persistence-schema.json
+/docs/reference/persistence-schema.json
 # 確認紀錄的型別圖快照（#1856 ⓪b-2）：`persistence-changes` 同樣照 dsh 寫成 JSON.stringify(…, null, 2)，驗證器讀回比對摘要。
 /docs/persistence-changes/*.schema.json
 

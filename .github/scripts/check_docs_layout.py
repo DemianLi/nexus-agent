@@ -37,6 +37,7 @@ PLANNED = (
     'docs/README.md',
     'docs/operations/**/*.md',
     'docs/reference/**/*.md',
+    'docs/reference/persistence-schema.json',
     'docs/internals/**/*.md',
     'docs/development/**/*.md',
     'docs/adr/*.md',

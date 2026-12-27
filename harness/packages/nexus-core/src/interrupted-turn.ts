@@ -13,7 +13,7 @@
  * 續接時先拿寫所有權、冷讀，算補結，寫回，再以「已存的＋補結」當 seed。補結是最後那一輪沒配到的呼叫各一顆錯誤
  * `tool/result`，有開著的 `model/start` 補 `model/end`，最後補 `turn/end {reason:{kind:'interrupted'}}`。語意修復歸 agent 層、
  * 不歸存放層，所以這裡是一個獨立的 helper，不放進 `SessionStore.resume`。與 dsh 的對照見
- * docs/interrupted-turn-and-invariant-vs-dsh.md。
+ * docs/internals/vs-dsh/interrupted-turn-and-invariant-vs-dsh.md。
  *
  * 沒配到結果的呼叫補的那幾句也是一輪失敗時當場補的來源（{@link unansweredCallResults}，[#2029](https://github.com/DemianLi/nexus-agent/issues/2029)）：
  * 兩處共用一份句子與碼。
@@ -58,7 +58,7 @@ interface OpenTurnScan {
 
 /**
  * 掃一遍事件，看最後一輪開著沒有、還欠什麼。`turn/start`、`turn/end` 重設（我們的 `turn/failed` 也是收工）；
- * **`session/end-seed` 不重設**，見檔頭；與 dsh 的對照見 docs/interrupted-turn-and-invariant-vs-dsh.md 第二節。
+ * **`session/end-seed` 不重設**，見檔頭；與 dsh 的對照見 docs/internals/vs-dsh/interrupted-turn-and-invariant-vs-dsh.md 第二節。
  */
 function scanOpenTurn(events: readonly SessionEvent[]): OpenTurnScan {
   let turn = initialTurnFold();
@@ -81,7 +81,7 @@ function scanOpenTurn(events: readonly SessionEvent[]): OpenTurnScan {
     switch (event.type) {
       case 'model/start':
         if (open) {
-          // 新一次模型呼叫開始，代表上一批已經結清（或被基座在記憶體裡補掉了）：清掉待結的呼叫（與 dsh 的對照見 docs/interrupted-turn-and-invariant-vs-dsh.md 第二節）。
+          // 新一次模型呼叫開始，代表上一批已經結清（或被基座在記憶體裡補掉了）：清掉待結的呼叫（與 dsh 的對照見 docs/internals/vs-dsh/interrupted-turn-and-invariant-vs-dsh.md 第二節）。
           unanswered.clear();
           started.clear();
           openModelStarts.push(event.seq);

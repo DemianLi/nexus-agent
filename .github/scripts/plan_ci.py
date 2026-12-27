@@ -1,4 +1,4 @@
-"""決定這一輪 CI 要跑什麼。規範與取捨見 .github/workflows/ci.yml 檔頭與 docs/contributing.md。
+"""決定這一輪 CI 要跑什麼。規範與取捨見 .github/workflows/ci.yml 檔頭與 docs/development/contributing.md。
 
 兩個子指令：
 
@@ -24,7 +24,7 @@ from project_paths import HARNESS_DIR, WEB_DIR, actual, canonical, tracked, unkn
 ROOT = Path(__file__).resolve().parents[2]
 
 # 有這些異動才值得掃 TypeScript。非 TypeScript 的檔名是刻意的窄例外（「測試會讀這個檔」）：
-# `docs/operations.md`、`docs/persistence-schema.json` 與 `docs/persistence-changes/`（#1856）、`docs/persistence-catalog.md`、`apps/harness/cordis.yml`、`apps/harness/cordis.serve.yml`、`apps/harness/src/*.patch.yml`，
+# `docs/operations.md`、`docs/reference/persistence-schema.json` 與 `docs/persistence-changes/`（#1856）、`docs/reference/persistence-catalog.md`、`apps/harness/cordis.yml`、`apps/harness/cordis.serve.yml`、`apps/harness/src/*.patch.yml`，
 # 以及 web 的樣式（#1512）：`apps/web` 底下的 `.css`（讀 cascade 的護欄、build 後的 check-built-css 與瀏覽器護欄都量它）、
 # 產生顏色 token 的 `tokengen/`、build 後檢查產物的 `scripts/*.mjs`、瀏覽器護欄的測試頁 `guard/`，以及 `apps/web/index.html`
 # （內嵌的主題腳本：`src/lib/theme.test.tsx` 讀它、瀏覽器護欄的測試頁照抄它）。少了這幾條，
@@ -34,8 +34,8 @@ TS_RE = re.compile(
     r'\.(ts|tsx|mts|cts)$'
     r'|^package\.json$|^pnpm-lock\.yaml$|^tsconfig.*\.json$'
     r'|^docs/operations\.md$'
-    r'|^docs/persistence-schema\.json$'
-    r'|^docs/persistence-catalog\.md$'
+    r'|^docs/reference/persistence-schema\.json$'
+    r'|^docs/reference/persistence-catalog\.md$'
     r'|^docs/persistence-changes/'
     r'|^apps/harness/cordis(\.serve)?\.yml$'
     r'|^apps/harness/src/.*\.patch\.yml$'
@@ -253,8 +253,8 @@ _SCRIPTS_SOURCE = r'^scripts/(?!.*\.(test\.[cm]?[jt]sx?|d\.[cm]?ts)$).*\.(tsx?|m
 _HARNESS_TESTS = r'^(apps/harness|packages/[^/]+)/src/.*\.test\.tsx?$'
 _PACKAGE_CONFIG_TS = r'^packages/[^/]+/(?!src/).*\.tsx?$'
 _PACKAGE_CONFIG_SOURCE = r'^packages/[^/]+/(?!src/).*\.(tsx?|mts|cts|[cm]?js)$'
-_PERSISTENCE_SCHEMA = r'^docs/persistence-schema\.json$'
-_PERSISTENCE_CATALOG = r'^docs/persistence-catalog\.md$'
+_PERSISTENCE_SCHEMA = r'^docs/reference/persistence-schema\.json$'
+_PERSISTENCE_CATALOG = r'^docs/reference/persistence-catalog\.md$'
 _SPAWNER_CARGO_LOCK = r'^native/sandbox-spawner/Cargo\.lock$'
 _SPAWNER_LICENSES = r'^native/sandbox-spawner/licenses/'
 

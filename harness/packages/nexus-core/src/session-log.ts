@@ -608,7 +608,7 @@ export interface SessionEventMap {
    *
    * ## 誰寫它
    *
-   * 兩處（#1491 起，與 `docs/plugin-contract.md` 第十二接縫的寫入面一致）：**起始值**由
+   * 兩處（#1491 起，與 `docs/internals/plugin-contract.md` 第十二接縫的寫入面一致）：**起始值**由
    * `harness/packages/nexus-plugin-sandbox-policy/src/sandbox-mode.ts` 的 `SandboxModeController` 接上一份日誌的當下寫；
    * **之後每一次真的變了的切換**由 `/permission`（`harness/packages/nexus-plugin-permission-presets/src/index.ts` 的 `handler`）
    * 直接往 root 日誌 `append`，控制器訂閱日誌跟著，自己不再有寫入口。切到已經生效的那一格不寫

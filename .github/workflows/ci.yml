@@ -449,7 +449,7 @@ jobs:
       - name: Typecheck
         run: .github/scripts/typecheck.sh '--filter=./**/packages/*' '--filter=./**/apps/*' '--filter=./web'
 
-  # 沒有測試的套件照樣會紅（vitest 找不到測試檔就失敗，見 docs/standards.md）。
+  # 沒有測試的套件照樣會紅（vitest 找不到測試檔就失敗，見 docs/development/standards.md）。
   test-packages:
     name: test-packages
     needs: plan

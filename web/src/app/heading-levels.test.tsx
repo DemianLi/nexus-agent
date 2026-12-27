@@ -9,7 +9,7 @@ import { TurnHeader } from '@/features/trace/turn-head';
 import { MarkdownText } from '@/shared/markdown/text';
 
 /**
- * 頁面標題層級（`docs/web-ui.md` §8「標題層級」）：頁面標題是 h1，面板的標題 h2，面板底下的 markdown 再往下。
+ * 頁面標題層級（`docs/development/web-ui.md` §8「標題層級」）：頁面標題是 h1，面板的標題 h2，面板底下的 markdown 再往下。
  * axe 的 heading-order 對掃描範圍裡的第一個標題一律判過，所以這裡一次畫出 h1、會下降的面板標題與兩處 markdown，
  * 讓 h1 → h3 這種跳級掃得到。
  */

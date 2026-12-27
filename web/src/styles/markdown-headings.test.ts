@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { readCascade } from './css-cascade';
 
 /**
- * markdown 標題的字級看它在訊息裡的級（`data-md-rank`），不看輸出的標籤（`docs/web-ui.md` §5「字型」）：
+ * markdown 標題的字級看它在訊息裡的級（`data-md-rank`），不看輸出的標籤（`docs/development/web-ui.md` §5「字型」）：
  * 使用處要把標籤層級接在頁面的大綱底下時，換標籤不能連字級一起換掉。
  */
 

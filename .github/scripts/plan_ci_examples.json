@@ -1,8 +1,8 @@
 {
   "3768": [
     "docs/operations.md",
-    "docs/release.md",
-    "docs/standards.md",
+    "docs/development/release.md",
+    "docs/development/standards.md",
     "harness/apps/harness/cordis.yml",
     "harness/apps/harness/package.json",
     "harness/apps/harness/src/account-cli.test.ts",
@@ -65,7 +65,7 @@
     "docs/operations.md",
     "docs/persistence-changes/2026-12-07-account-thread-owner.md",
     "docs/persistence-changes/2026-12-07-account-thread-owner.schema.json",
-    "docs/persistence-schema.json",
+    "docs/reference/persistence-schema.json",
     "docs/upgrade-guide/v0.6.3/account-thread-owner/guide.md",
     "harness/apps/harness/src/account-thread-owner.test.ts",
     "harness/apps/harness/src/embed/embed-rig.fixture.ts",

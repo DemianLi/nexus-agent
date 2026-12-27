@@ -801,8 +801,8 @@ class NonCodeTestInputs(unittest.TestCase):
         'apps/harness/src/snapshot/scenarios/plain-reply/snapshot/session.v52.jsonl',
         'apps/harness/src/snapshot/scenarios/plain-reply/recorded.json',
         'apps/harness/src/snapshot/scenarios/approval-resume/patch.yml',
-        'docs/persistence-schema.json',
-        'docs/persistence-catalog.md',
+        'docs/reference/persistence-schema.json',
+        'docs/reference/persistence-catalog.md',
         'docs/persistence-changes/README.md',
         'docs/persistence-changes/2026-10-23-initial.schema.json',
     )
