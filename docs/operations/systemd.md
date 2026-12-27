@@ -19,7 +19,7 @@
 
    最後一行印的不是 `cgroup2fs` 時，做完第 6 步先照[限制同時開幾條對話](#限制同時開幾條對話)設定，再做第 7 步。
 
-2. 下載 `tar.gz`，照[核對安裝內容](verify-install.md)第 1 步核對雜湊。
+2. 下載 `nexus-agent-<版本>-linux-x64.tar.gz`、`nexus-agent-<版本>-linux-x64.cdx.json` 和這兩個檔的 `.sha256`，照[核對安裝內容](verify-install.md)第 1 步核對雜湊。
 
 3. 建系統帳號、資料目錄和工作區。
 

@@ -154,7 +154,7 @@ nexus-plugin config reset thread-title
 改了啟動參數（例如加 `--patch`、`--live`）、環境變數、掛載或記憶體上限時，只重啟不夠：
 
 - 用 systemd 部署：改單元檔，執行 `sudo systemctl daemon-reload`，再做下面的重啟。
-- 用 Docker 部署：`docker restart` 沿用當初 `docker run` 的參數。要用 `docker stop -t 45 nexus-agent` 停掉、`docker rm nexus-agent` 移除，再照[加 patch 或 MCP server](docker.md#加-patch-或-mcp-server)帶新參數重新 `docker run`。移除前先確認 home 和工作區都掛在 volume 上，不然資料會跟著不見。
+- 用 Docker 部署：`docker restart` 沿用當初 `docker run` 的參數。要用 `docker stop -t 45 nexus-agent` 停掉、`docker rm nexus-agent` 移除，再照[加 patch 或 MCP server](docker.md#加-patch-或-mcp-server)帶新參數重新 `docker run`，原本有的參數和掛載都要帶。移除前先確認 home 和工作區都掛在 volume 上，不然資料會跟著不見。
 
 1. 重啟。
 

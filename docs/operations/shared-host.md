@@ -4,7 +4,7 @@
 
 照下面七節做完再開放使用。安裝步驟見[用 systemd 安裝](systemd.md)，要做完才有這裡用到的帳號和目錄。指令以 Debian、Ubuntu 為準，其他發行版換成對應的指令。
 
-這一頁的 `systemctl`、`journalctl` 和 `systemd-tmpfiles` 指令只適用 systemd 裝的主機。用 Docker 跑的見[用 Docker 安裝](docker.md)：要換啟動參數、環境變數或掛載時，移除容器再重新 `docker run`。`docker restart` 沿用原本的參數。移除前先確認 home（`/var/lib/nexus-agent`）和工作區（`/srv/nexus-agent/workspace`）都掛了 volume 或主機目錄。沒掛的話，對話、帳號和金鑰會跟著容器一起不見。
+這一頁的 `systemctl`、`journalctl` 和 `systemd-tmpfiles` 指令只適用 systemd 裝的主機。用 Docker 跑的見[用 Docker 安裝](docker.md)：要換啟動參數、環境變數或掛載時，移除容器再重新 `docker run`，原本有的參數和掛載都要帶。`docker restart` 沿用原本的參數。移除前先確認 home（`/var/lib/nexus-agent`）和工作區（`/srv/nexus-agent/workspace`）都掛了 volume 或主機目錄。沒掛的話，對話、帳號和金鑰會跟著容器一起不見。
 
 `--patch` 檔裡一列都不剩時，內容要寫成 `[]`。空檔或只剩註解的檔會讓 serve 起不來。要刪掉整個檔的話，先從啟動指令拿掉 `--patch`。
 
@@ -329,7 +329,7 @@ serve 自己走 HTTPS，使用者開 `https://<主機 IP>:<port>`。
    sudo install -m 0640 -o root -g nexus-agent server-chain.pem server-key.pem /etc/nexus-agent/tls/
    ```
 
-3. 改 serve 的啟動指令。用 systemd 的，把 `ExecStart` 結尾的 `--port 8787` 換成 `--host`、`--port` 和兩個 `--tls-*` 旗標，前面的 `node` 與 `serve.js` 路徑不動。整組旗標長這樣：
+3. 改 serve 的啟動指令。用 systemd 的，把 `ExecStart` 結尾的 `--port 8787` 換成 `--host`、`--port` 和兩個 `--tls-*` 旗標，前面的 `node` 與 `serve.js` 路徑不動，原本有的其他旗標（例如 `--patch`）留著。整組旗標長這樣：
 
    ```bash
    serve --host 10.0.0.7 --port 8787 \

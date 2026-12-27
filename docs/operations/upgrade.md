@@ -14,7 +14,7 @@
 
    跳過好幾版時，中間每一版的指南都要做。[目前的指南](../upgrade-guide/)只留最新一版。`v0.6.5` 以前的在 [`v0.7.0` 標籤](https://github.com/DemianLi/nexus-agent/tree/v0.7.0/docs/upgrade-guide)，之後每一版的在它下一版的標籤。
 
-2. 下載新版，照[核對安裝內容](verify-install.md)核對。
+2. 下載新版的 `tar.gz`、`.cdx.json` 和這兩個檔的 `.sha256`，照[核對安裝內容](verify-install.md)核對。
 3. 挑沒有人在用的時間。先把停在等核准的對話都答完。停掉 serve 之後，那次呼叫不會送出，畫面會寫沒有結果。
 
 ## 升級 systemd 部署
@@ -285,7 +285,7 @@
 
    資料目錄搬過的，啟動之前用 `sudo mv` 搬回原本的路徑，擁有者和權限不會變。那裡已經有資料夾的，先把它移開。
 
-   Docker 部署的這些值是容器的啟動參數，`docker restart` 不會換。移除容器，再用改好的參數重新 `docker run`。
+   Docker 部署的這些值是容器的啟動參數，`docker restart` 不會換。移除容器，再用改好的整份參數重新 `docker run`，沒改的參數和掛載都要帶。
 
    ```bash
    docker stop -t 45 nexus-agent

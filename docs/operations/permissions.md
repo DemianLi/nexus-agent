@@ -11,7 +11,7 @@
 | 改了什麼 | systemd 部署 | Docker 部署 |
 | --- | --- | --- |
 | 只改檔的內容：`--patch` 檔、`.env`、用 `plugin` 指令寫的設定 | `sudo systemctl restart nexus-agent` | `docker restart nexus-agent`。放在映像裡的 `--patch` 檔要重建映像，再照下一列移除容器重開 |
-| 改啟動旗標、環境變數或掛載 | 改單元檔（用 `EnvironmentFile=` 的話改那個檔），`sudo systemctl daemon-reload`，再 `sudo systemctl restart nexus-agent` | `docker stop -t 45 nexus-agent`、`docker rm nexus-agent`，再用新的參數 `docker run`。`docker restart` 沿用舊參數。移除前先確認 home 和工作區都有掛 volume |
+| 改啟動旗標、環境變數或掛載 | 改單元檔（用 `EnvironmentFile=` 的話改那個檔），`sudo systemctl daemon-reload`，再 `sudo systemctl restart nexus-agent` | `docker stop -t 45 nexus-agent`、`docker rm nexus-agent`，再用改好的整份參數 `docker run`，原本有的參數和掛載都要帶。`docker restart` 沿用舊參數。移除前先確認 home 和工作區都有掛 volume |
 
 - systemd 的服務連續起不來而停在 `failed` 時，修好原因後先 `sudo systemctl reset-failed nexus-agent`，再 `sudo systemctl start nexus-agent`。
 - `--patch` 檔的擁有者要是 serve 的帳號，群組和其他人不能寫，它上面的每一層目錄也一樣，否則 serve 起不來。用 `sudo` 放檔的例子：`sudo install -m 0600 -o nexus-agent -g nexus-agent permissions.yml /etc/nexus-agent/permissions.yml`。`/etc/nexus-agent` 要先建好。

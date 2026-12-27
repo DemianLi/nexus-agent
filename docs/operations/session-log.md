@@ -4,7 +4,7 @@
 
 指令裡的 `/var/lib/nexus-agent` 是 systemd 部署的 harness home。你的 `NEXUS_AGENT_HOME` 不同時，換成你的。
 
-下面的 `systemctl`、`journalctl`、`sudo` 指令與主機上的資料夾路徑只適用 systemd 部署。[Docker 部署](docker.md)用 `docker stop -t 45 nexus-agent` 停、`docker start nexus-agent` 起、`docker logs nexus-agent` 看日誌。`docker restart` 沿用當初 `docker run` 的參數：要改啟動參數、環境變數或掛載，得 `docker rm` 後重新 `docker run`。`--patch` 檔做進映像的，改了要重建映像，再重新建容器。
+下面的 `systemctl`、`journalctl`、`sudo` 指令與主機上的資料夾路徑只適用 systemd 部署。[Docker 部署](docker.md)用 `docker stop -t 45 nexus-agent` 停、`docker start nexus-agent` 起、`docker logs nexus-agent` 看日誌。`docker restart` 沿用當初 `docker run` 的參數：要改啟動參數、環境變數或掛載，得 `docker rm` 後重新 `docker run`，原本有的參數和掛載都要帶。`--patch` 檔做進映像的，改了要重建映像，再重新建容器。
 
 在 Docker 裡把日誌或存放區放到 `/var/lib/nexus-agent` 以外時，那個位置也要掛 volume，否則移除容器會連資料一起刪掉。掛進去的資料夾要屬於 uid 10001，權限 0700。
 

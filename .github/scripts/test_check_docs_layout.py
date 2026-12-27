@@ -305,6 +305,22 @@ class Mapped(Repo):
                   'README.md': GOOD['README.md'] + '[地圖](docs/README.md)、[甲](docs/operations/a.md)\n'})
         self.assert_red(self.PAGE, '地圖直接列出')
 
+    def test_a_file_that_is_not_markdown_need_not_be_listed(self) -> None:
+        places = [*PLACES, ('docs/operations/**/*.md', '操作步驟'), ('docs/reference/**/*.md', '查閱'),
+                  ('docs/reference/**/*.json', '設定檔')]
+        self.put({'docs/layout.json': layout(places=places), 'docs/reference/子/c.json': '{}\n'})
+        self.assert_green()
+
+    def test_markdown_that_is_not_a_document_must_be_listed_too(self) -> None:
+        places = [*PLACES, ('docs/reference/夾/*.md', '夾具'), ('docs/operations/**/*.md', '操作步驟'),
+                  ('docs/reference/**/*.md', '查閱')]
+        self.put({'docs/layout.json': layout(places=places), 'docs/reference/夾/d.md': '字\n'})
+        self.assert_red('docs/reference/夾/d.md', '地圖直接列出')
+
+    def test_links_with_an_anchor_or_brackets_list_only_their_own_target(self) -> None:
+        self.put({'docs/README.md': '[乙](<reference/子/b.md>)、[乙](reference/子/b.md#值)、[乙](<reference/子/b.md#值>)\n'})
+        self.assert_red(self.PAGE, '地圖直接列出')
+
     def test_a_folder_link_is_not_enough(self) -> None:
         self.put({'docs/README.md': '[操作](operations/)、[乙](<reference/子/b.md>)\n'})
         self.assert_red(self.PAGE, '地圖直接列出')
