@@ -1,5 +1,5 @@
 // `<nexus-chat>` 給宿主頁用的型別。serve 跟 `embed.js` 一起供應這一份（`/nexus-chat.d.ts`），宿主頁的專案把它放進
-// `tsconfig` 的 `include` 就有元素的型別。接入說明見 `docs/embed-chat.md`。這裡也是 web 自己的型別：
+// `tsconfig` 的 `include` 就有元素的型別。接入說明見 `docs/operations/embed-chat.md`。這裡也是 web 自己的型別：
 // `nexus-chat-element.tsx` 的實作 `implements` 這個介面，形狀對不上 typecheck 就不過。
 
 /** 宿主頁目前選取的東西，畫成元件裡的情境標籤。 */
@@ -73,7 +73,7 @@ interface NexusChatElementEventMap extends HTMLElementEventMap {
  * - `hide`：空白分隔，`new-thread`（「新對話」鈕；伺服器拒絕打開這一條時照樣畫，單純連不上不算）、`context`（情境標籤，情境照樣送）、`feedback`（讚踩鈕）；
  * - `reasoning`：`full`（預設）或 `indicator`（只在想的時候畫「思考中」）。只是版面，思考內容照樣送到瀏覽器。
  *
- * 尺寸用元素上的 CSS 自訂屬性：`--nexus-gutter`、`--nexus-font-size`、`--nexus-approval-max-height`（`docs/embed-chat.md`）。
+ * 尺寸用元素上的 CSS 自訂屬性：`--nexus-gutter`、`--nexus-font-size`、`--nexus-approval-max-height`（`docs/reference/embed-chat.md`）。
  */
 interface NexusChatElement extends HTMLElement {
   /**

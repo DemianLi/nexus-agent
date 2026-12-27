@@ -17,7 +17,7 @@ description: serve 的獨立頁與登入頁不能再放進 iframe；代理插進
 
 ## 遷移
 
-1. 用 iframe 嵌獨立頁的，改用嵌入版 `<nexus-chat>`，或改成連結、開新分頁。嵌入版要宿主頁經反向代理跟 serve 同源，功能與登入方式也跟獨立頁不同，先看 [`embed-chat.md`](../../../embed-chat.md)。
+1. 用 iframe 嵌獨立頁的，改用嵌入版 `<nexus-chat>`，或改成連結、開新分頁。嵌入版要宿主頁經反向代理跟 serve 同源，功能與登入方式也跟獨立頁不同，先看 [把對話框放進自己的網頁](../../../operations/embed-chat.md)。
 2. 代理有插腳本或改寫 HTML 的，以及用 `proxy_hide_header`、`add_header` 動安全標頭的，拿掉這些設定。監控片段改放在宿主頁，用 `<nexus-chat>` 時由宿主頁載入。宿主頁上的腳本能以使用者的身分打 serve 的 API，只放信得過的。
 3. 確認：
    - `curl -sI https://<對外網域>/<掛載路徑>/login`，回應有 `x-frame-options: DENY` 與 `content-security-policy`。沒登入時首頁只回 303，不帶這兩個標頭，所以查登入頁。

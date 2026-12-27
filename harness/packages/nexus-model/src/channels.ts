@@ -32,7 +32,7 @@ export interface StreamFailure {
 /** 開一格新的用量格，交回餵它的函式。 */
 export type BeginAttemptReport = () => (usage: AttemptUsage) => void;
 
-/** 兩條通道共用一個 `AsyncLocalStorage`：行程裡啟用的個數有門檻，見 `docs/host-mcp.md`。 */
+/** 兩條通道共用一個 `AsyncLocalStorage`：行程裡啟用的個數有門檻，見 `docs/internals/mcp-host.md`。 */
 interface Channels {
   readonly begin?: BeginAttemptReport;
   readonly sink?: (failure: StreamFailure) => void;
