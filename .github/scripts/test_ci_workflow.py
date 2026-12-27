@@ -30,6 +30,7 @@ import yaml
 
 import check_rust_paths
 from project_paths import actual, tracked
+from testsupport import commit, git
 import plan_ci
 from node_compat import read_list
 
@@ -362,6 +363,43 @@ class CheckOnlyGate(unittest.TestCase):
             for result in ('success', 'failure', 'cancelled'):
                 with self.subTest(job=job, result=result):
                     self.assertNotEqual(self.run_gate(**{job: result}), 0)
+
+
+class ChangedFiles(unittest.TestCase):
+    """plan-checks 算異動清單：搬檔要新舊路徑都列。只列新路徑時，搬進 `docs/` 的檔會讓沙箱與打包跳過（#4572）。"""
+
+    MOVED = 'harness/native/sandbox-spawner/host/tests/fixtures/tls/ca-a.pem'
+    LISTED = '.github/scripts/docs_layout.py'
+    TARGET = 'docs/fixtures/ca-a.pem'
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        git(self.root, 'init', '-q', '-b', 'develop')
+        git(self.root, 'config', 'diff.renames', 'true')
+        git(self.root, 'remote', 'add', 'origin', str(self.root))
+        self.base = commit(self.root, {self.MOVED: 'cert\n' * 20, self.LISTED: 'a = 1\n'})
+        git(self.root, 'checkout', '-q', '-b', 'feature')
+        (self.root / self.TARGET).parent.mkdir(parents=True)
+        git(self.root, 'mv', self.MOVED, self.TARGET)
+        self.head = commit(self.root, {self.LISTED: 'a = 2\n'})
+
+    def test_a_move_lists_both_paths_and_builds_everything(self) -> None:
+        step = next(s for s in load(PLAN_CHECKS)['runs']['steps'] if s.get('id') == 'changes')
+        for name, event, before in (
+            ('pull_request', 'pull_request', ''),
+            ('push', 'push', self.base),
+            ('push 沒有前一個 commit', 'push', '0' * 40),
+        ):
+            with self.subTest(name):
+                env = {'PATH': os.environ['PATH'], 'EVENT_NAME': event, 'BASE_REF': 'develop', 'BEFORE_SHA': before,
+                       'SHA': self.head, 'GITHUB_OUTPUT': os.devnull}
+                subprocess.run(['bash', '-c', step['run']], cwd=self.root, env=env, capture_output=True, check=True)
+                changed = (self.root / 'changed.txt').read_text(encoding='utf-8').split()
+                self.assertEqual(set(changed), {self.MOVED, self.LISTED, self.TARGET})
+                built = plan_ci.plan(changed, 'pull_request', 'develop')
+                self.assertEqual((built['rust'], built['pack']), ('true', 'true'))
 
 
 class TestLight(unittest.TestCase):

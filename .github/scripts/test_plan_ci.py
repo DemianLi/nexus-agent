@@ -330,18 +330,41 @@ class CompositionTest(unittest.TestCase):
 
 
 CHECKS = '.github/scripts/'
+# 期望的清單寫成字面值：拿 `CHECK_ONLY_FILES` 自己當輸入，多列或少列一個檔都看不出來。
+LISTED = frozenset(
+    CHECKS + name
+    for name in (
+        'check_adrs.py',
+        'check_docs_layout.py',
+        'docs_layout.py',
+        'check_md_links.py',
+        'check_pr.py',
+        'check_release_notes.py',
+        'check_upgrade_guides.py',
+        'test_check_adrs.py',
+        'test_check_docs_layout.py',
+        'test_check_md_links.py',
+        'test_check_pr.py',
+        'test_check_release_notes.py',
+        'test_check_upgrade_guides.py',
+        'fixtures/release_notes_original_v0.7.0.md',
+    )
+)
 SKIPPED_BUILD = {'mode': 'full', 'ts': 'true', 'rust': 'false', 'pack': 'false'}
 EVERYTHING = {'mode': 'full', 'ts': 'true', 'rust': 'true', 'pack': 'true'}
 
 
 class CheckOnlyTest(unittest.TestCase):
+    def test_the_list_is_exactly_these_files(self) -> None:
+        self.assertEqual(plan_ci.CHECK_ONLY_FILES, LISTED)
+
     def test_every_listed_file_exists(self) -> None:
         for path in sorted(plan_ci.CHECK_ONLY_FILES):
             with self.subTest(path=path):
                 self.assertTrue((plan_ci.ROOT / path).is_file())
 
     def test_listed_files_alone_or_with_documents_build_nothing(self) -> None:
-        for path in sorted(plan_ci.CHECK_ONLY_FILES):
+        for path in sorted(LISTED):
             with self.subTest(path=path):
                 self.assertEqual(feature([path]), SKIPPED_BUILD)
         for document in ('docs/a.md', 'docs/persistence-schema.json', 'README.md', 'harness/packages/nexus-core/README.md'):
@@ -358,6 +381,11 @@ class CheckOnlyTest(unittest.TestCase):
             '.github/workflows/ci.yml',
             'unknown.bin',
             'nexus/harness/src/a.ts',
+            # 只有「`docs/` 開頭」或「`.md` 結尾」算文件。
+            'web/docs/a.css',
+            'docsx/a.css',
+            'a.md.py',
+            'amd',
         ):
             with self.subTest(other=other):
                 self.assertEqual(feature([CHECKS + 'check_pr.py', other]), EVERYTHING)
