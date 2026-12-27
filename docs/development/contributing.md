@@ -8,36 +8,34 @@ PR 標題與內文、分支、技術實現標準、ADR 與註解的規則。程�
 feature/*  --squash-->  develop  --merge commit-->  main  --workflow_dispatch-->  Release
 ```
 
-兩條分支都只走 PR、`gate` 綠才能合，禁止 force push 與刪除，無人可繞過；兩條都不要求 strict（`develop` 要不要同步由 `merge_check.py` 判）。規則快照見 [`.github/rulesets/README.md`](../../.github/rulesets/README.md)。分支命名 `<type>/<kebab-case>`，type 同下面的標題。
+兩條分支都只走 PR、`gate` 綠才能合，禁止 force push 與刪除，無人可繞過；兩條都不要求 strict（`develop` 要不要同步由 `merge_check.py` 判）。規則快照見 [`.github/rulesets/README.md`](../../.github/rulesets/README.md)。分支命名 `<type>/<kebab-case>`，type 同 PR 標題。
 
 feature PR 合進 `develop` 可以走排隊合併：掛 `queue` 標籤後跑 `gh workflow run queue.yml`（`pr` 留空、不帶 `--ref`），只掛標籤不會觸發。它在合併前先在 PR 的分支上跑一次完整一輪（[`post-merge.yml`](../../.github/workflows/post-merge.yml)，約 30 分鐘），綠了才合，一次只處理一張。完整一輪跑的期間 `develop` 前進了（例如有人手動合了別的 PR），它會取消那一輪、拿掉標籤並退回 PR，不自己同步也不重跑：在本機同步、push 之後再排一次。核對哪些事、什麼時候退回見 [`queue_merge.py`](../../.github/scripts/queue_merge.py)。
 
 ## PR 標題
 
-PR 標題原封不動成為 `develop` 與 `main` 上的 commit 標題：
-
-```
-<type>: <中文描述>
-```
-
-type：`feat` `fix` `refactor` `perf` `test` `docs` `ci` `chore`，`develop → main` 用 `release`。描述是中文祈使句、8 到 50 字、說「做了什麼」而不是改了哪個檔；至少一個中文字，套件名與指令名保留原文；不寫「更新」「調整」這類填充句。gate 檢查 type、字數、中文與填充句（[`.github/scripts/check_pr.py`](../../.github/scripts/check_pr.py)），擋下時改標題即可。
+PR 標題原封不動成為 `develop` 與 `main` 上的 commit 標題。`develop → main` 的 type 用 `release`。描述用祈使句，說「做了什麼」而不是改了哪個檔，套件名與指令名保留原文。
 
 ## PR 內文
 
-- **feature → develop**：照 [`.github/pull_request_template.md`](../../.github/pull_request_template.md)，段名與欄位名用英文、內文寫中文，用語照 [`GLOSSARY-MAP.md`](../../GLOSSARY-MAP.md)。第一行 `Refs #N`，不寫 Closes。`gh pr create --body` 不會套模板，要自己照填。`Verification` **寫實際跑過的，沒跑過就寫沒跑過**。一般功能 PR 的內文 gate 只查個人絕對路徑與請求基準檔的點名（見下面〈不寫個人絕對路徑〉〈請求基準檔〉兩條），別的不查，而且改內文不會重跑 CI：被擋後改了內文要推一個 commit 才會重驗；清掉註解裡 dsh 對照的 PR（階段 1，見下面〈對照 dsh〉）例外，內文要附逐句證據，本機跑 `python3 .github/scripts/check_dsh_cleanup.py` 印出要填的列。
-- **六段，照這個順序**，空的段落整段刪掉：
-  1. `## Why`：使用者或系統遇到什麼、為什麼要改，一兩句。
-  2. `## What changed`：一張最小的圖（文字樹、呼叫樹或 diff 草圖）配一兩句話。
-  3. `## Scope`：刻意沒做的、只做到哪、動到別人目錄的理由。
-  4. `## Tradeoffs`：沒選的做法裡評審會問的那幾個；有技術實現就在這裡寫「對照 dsh」（見下面〈對照 dsh〉）。
-  5. `## Blast Radius`：`**Door:** one-way 或 two-way`（one-way 是合了很難回頭，例如資料格式、落盤內容、出廠設定、對外協定），誰會受影響，不相容變更的升級指南路徑。
-  6. `## Verification`：實際跑過的改前與改後結果。
-- **整份 40 行以內**。判斷表、突變表、長輸出放 PR 留言，內文放連結。gate 要讀內文的兩種例外照樣留在內文，不算進 40 行：`## 基準檔變更`（接在 `## Verification` 後面）與清 dsh 對照的證據列。
-- **舊格式**：#4473 的 PR 合併之前開的 PR，內文段名照舊有效，不為格式重寫，也不因格式判 `FAIL`；之後開的一律用六段。用開 PR 的時間認，不用段名認。
+開 PR 之前在本機查標題與內文，標題與內文的格式規則用 `-h` 看（`gh pr create --body` 不會套[範本](../../.github/pull_request_template.md)，要自己照填）：
+
+```sh
+python3 .github/scripts/check_pr.py -h
+python3 .github/scripts/check_pr.py --body-file <檔> --title '<標題>'
+```
+
+`gate` 用同一支查。進 `develop` 的 PR 改內文不會重跑 CI：被擋後改了內文要推一個 commit 才會重驗（清 dsh 對照的 PR 例外，見〈對照 dsh〉）。進 `main` 的 PR 改內文會重跑。
+
+script 判不了、要自己守的：
+
+- 內文寫中文，用語照 [`GLOSSARY-MAP.md`](../../GLOSSARY-MAP.md)。
+- `What changed` 放一張最小的圖（文字樹、呼叫樹或 diff 草圖）配一兩句話。
+- 有技術實現就在 `Tradeoffs` 寫「對照 dsh」（見下面〈對照 dsh〉）。
+- `Verification` **寫實際跑過的，沒跑過就寫沒跑過**。
+- 判斷表、突變表、長輸出放 PR 留言，內文放連結。gate 要讀的內容（`## 基準檔變更`、清 dsh 對照的證據列）留在內文。
+- `## 基準檔變更` 裡每個檔要寫為什麼變，基準檔才不會悄悄跟著改；script 只查有沒有點名。
 - 開 PR 與每次推更新之前，對 diff 找出變更敘事的註解並刪掉（見〈註解〉），刪掉的列在 PR 的一則留言、內文連過去。
-- **不寫個人絕對路徑**：進版控的檔與 PR 內文不寫 `/Users/<名字>/`、`/home/<名字>/`、`/private/tmp/claude-<數字>/`、真的 `/var/folders/…` 暫存根；範例用佔位名。gate 檢查（[`.github/scripts/check_personal_paths.py`](../../.github/scripts/check_personal_paths.py)，佔位名清單只在那支裡）。只擋路徑，不擋 `darwin-arm64` 這類平台名。
-- **請求基準檔**：動到 `harness/apps/harness/src/fixtures/request-baseline/` 底下的檔（`README.md` 除外）時，內文要有 `## 基準檔變更` 一節，逐一用反引號寫出動到的檔（那個目錄底下的相對路徑，例如 `` `_tools.json` ``）與為什麼變，基準檔才不會悄悄跟著改。刪掉或搬出這個目錄也算動到，用原本的名字點名；程式碼區塊裡的 `#` 開頭行不算標題。gate 查每個動到的檔都在這一節點名（[`.github/scripts/check_pr.py`](../../.github/scripts/check_pr.py)），不查原因；develop → main 不查。
-- **develop → main**：內文要有 `## 變更內容` 與 `## 驗證方式`（gate 檢查）；驗證方式同樣只寫實際跑過的。
 
 ## 技術實現標準
 
