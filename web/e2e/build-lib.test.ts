@@ -1,5 +1,13 @@
 // @vitest-environment node
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,7 +16,21 @@ import e2eConfig from '../vitest.e2e.config';
 import setup from './build-lib.global-setup';
 
 /** `setup()` 看到的 repo 根、套件清單與 `pnpm run build:lib`：換成暫存目錄，不動真的 `lib/`。 */
-const fake = vi.hoisted(() => ({ root: '', build: vi.fn() }));
+const fake = vi.hoisted(() => ({
+  root: '',
+  build: vi.fn(),
+  /** 換掉某次 `statSync`：回 `undefined` 就照原本的讀。 */
+  stat: undefined as undefined | ((path: string, read: () => unknown) => unknown),
+}));
+
+vi.mock('node:fs', async (original) => {
+  const real = await original<typeof import('node:fs')>();
+  const statSync = (...args: Parameters<typeof real.statSync>) => {
+    const read = () => real.statSync(...args);
+    return fake.stat ? fake.stat(String(args[0]), read) : read();
+  };
+  return { ...real, statSync, default: { ...real, statSync } };
+});
 
 vi.mock('node:child_process', async (original) => ({
   ...(await original<typeof import('node:child_process')>()),
@@ -27,11 +49,12 @@ const STALE = [
   'app/lib/settings/renamed-away.js',
   'app/lib/chunk-old.js',
   'other/lib/index.js',
+  'app/lib/types-old.js',
 ];
 /** 這一輪編出來的：有的原本就在（內容沒變也重寫），有的是新的。 */
 const BUILT = ['app/lib/serve.js', 'app/lib/settings/kept.js', 'app/lib/chunk-new.js'];
 /** 不是 `tsdown` 寫的。 */
-const UNTOUCHED = ['app/lib/types/index.js', 'app/src/old.js'];
+const UNTOUCHED = ['app/lib/types/index.js', 'app/lib/serve.d.ts', 'app/src/old.js'];
 
 const at = (file: string): string => join(fake.root, file);
 
@@ -49,7 +72,11 @@ beforeEach(() => {
     utimesSync(at(file), past, past);
   }
   fake.build.mockReset();
-  return () => rmSync(fake.root, { recursive: true, force: true });
+  fake.stat = undefined;
+  return () => {
+    vi.useRealTimers();
+    rmSync(fake.root, { recursive: true, force: true });
+  };
 });
 
 describe('e2e 開跑前編 lib', () => {
@@ -62,6 +89,8 @@ describe('e2e 開跑前編 lib', () => {
     fake.build.mockImplementation(() => {
       presentAtBuild = STALE.map((file) => existsSync(at(file)));
       for (const file of BUILT) write(file);
+      // 等過檔案系統時間戳的刻度：開編時間若晚取（編完才取），剛寫的檔要比它舊。
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
     });
     setup();
     expect(fake.build).toHaveBeenCalledExactlyOnceWith(
@@ -72,6 +101,49 @@ describe('e2e 開跑前編 lib', () => {
     expect(presentAtBuild).toEqual(STALE.map(() => true));
     expect(STALE.filter((file) => existsSync(at(file)))).toEqual([]);
     expect([...BUILT, ...UNTOUCHED].filter((file) => !existsSync(at(file)))).toEqual([]);
+    expect(readdirSync(at('node_modules'))).toEqual([]);
+  });
+
+  it('開編時間取自檔案系統：行程的時鐘快了也不刪這一輪編出來的檔', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2100-01-01'));
+    fake.build.mockImplementation(() => {
+      for (const file of BUILT) write(file);
+    });
+    setup();
+    expect(BUILT.filter((file) => !existsSync(at(file)))).toEqual([]);
+  });
+
+  it('修改時間剛好等於開編時間的檔留著', () => {
+    let since: number | undefined;
+    fake.stat = (path, read) => {
+      if (path === at('app/lib/serve.js')) return { mtimeMs: since };
+      const stats = read() as { mtimeMs: number } | undefined;
+      if (path.startsWith(at('node_modules'))) since = stats?.mtimeMs;
+      return stats;
+    };
+    setup();
+    expect(since).toBeTypeOf('number');
+    expect(existsSync(at('app/lib/serve.js'))).toBe(true);
+  });
+
+  it.each(['讀修改時間之前', '讀完修改時間、刪之前'])('另一輪在%s刪掉舊檔，照樣編完', (when) => {
+    const gone = at('app/lib/chunk-old.js');
+    let hit = false;
+    fake.stat = (path, read) => {
+      if (path !== gone) return read();
+      hit = true;
+      if (when === '讀修改時間之前') {
+        rmSync(path);
+        return read();
+      }
+      const stats = read();
+      rmSync(path);
+      return stats;
+    };
+    expect(() => setup()).not.toThrow();
+    expect(hit).toBe(true);
+    expect(STALE.filter((file) => existsSync(at(file)))).toEqual([]);
   });
 
   it('編失敗就往外拋，什麼都不刪', () => {
