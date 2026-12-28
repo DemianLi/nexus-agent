@@ -2,7 +2,7 @@
  * 前景子代理一批多顆工具呼叫、停在核准再接回：已經做完的那幾顆不能再執行一次（[#4397](https://github.com/DemianLi/nexus-agent/issues/4397)）。
  *
  * 走產品的線：真的 `runServe`、模型換成腳本、patch 插一列 MCP。量的是外面的世界：server 收到幾次 `tools/call`
- * （`FIXTURE_CALL_LOG`）、workspace 裡那個檔的內容。出貨的行程模型在 `per-thread.integration.test.ts`。
+ * （`FIXTURE_CALL_LOG`）、workspace 裡那個檔的內容。出貨的行程模型在 `per-thread.integration.mcp-host.test.ts`。
  */
 
 import { existsSync, readFileSync } from 'node:fs';
