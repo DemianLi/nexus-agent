@@ -1,7 +1,10 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -292,6 +295,38 @@ describe('HostClient', () => {
     expect(host.connections()).toBe(2);
     expect(logs).toEqual(['[宿主] 連不上（宿主沒在時限內回 hello），重連中', '[宿主] 連上了']);
   }, 15_000);
+
+  it('宿主接了連線不回話時，等 hello 的計時器不撐住行程', async () => {
+    const { path } = setup();
+    const host = fakeHost(path, ['silent']);
+    cleanups.push(host.close);
+    await host.listening;
+    // 子行程自己只有 stdin 撐著：stdin 關了還活著，就是這條連線撐住它。
+    const script = `
+      import { HostClient } from ${JSON.stringify(new URL('./client.ts', import.meta.url).href)};
+      process.stdin.resume();
+      new HostClient({ socketPath: ${JSON.stringify(path)}, token: 'abc', log: () => {} });
+    `;
+    const child = spawn(
+      process.execPath,
+      ['--import', 'tsx', '--input-type=module', '-e', script],
+      {
+        cwd: fileURLToPath(new URL('..', import.meta.url)),
+        stdio: ['pipe', 'ignore', 'inherit'],
+      },
+    );
+    cleanups.push(() => {
+      child.kill('SIGKILL');
+    });
+    const exited = once(child, 'exit');
+    // `hello` 到了，計時器就已經起了。
+    await vi.waitUntil(() => host.hellos.length === 1, 20_000);
+    expect(child.exitCode).toBeNull();
+    const start = Date.now();
+    child.stdin.end();
+    expect(await exited).toEqual([0, null]);
+    expect(Date.now() - start).toBeLessThan(4_000);
+  }, 30_000);
 
   it('時限到點時回覆已經在緩衝區裡（事件迴圈被擋住）：照收，不砍掉好的連線', async () => {
     const { path, logs, client } = setup();

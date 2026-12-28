@@ -3747,7 +3747,7 @@ fn an_unregistered_report_for_a_quarantined_conversation_is_not_audited_again() 
 }
 
 /// 不是我們的 pid（這裡是 0：宿主讀不到連線的 pid，或對方 uid 跟它不同時報的）被報 `violation` 與 `unregistered`：兩筆都寫稽核、`role` 是 `unknown`，
-/// 不送 `revoke`、不記那行警告。假宿主接著對 a 報違規，a 的 `revoke` 出現時，排在它前面的 pid 0 那兩筆早就處理完了。
+/// 不送 `quarantine`、不記那行警告。假宿主接著對 a 報違規，a 的 `quarantine` 出現時，排在它前面的 pid 0 那兩筆早就處理完了。
 #[test]
 fn reports_for_a_pid_that_is_not_ours_send_no_quarantine() {
     let mut h = Harness::start(Options {
@@ -3843,6 +3843,68 @@ fn a_quarantined_conversation_is_left_out_of_the_table_sent_to_a_restarted_host(
         after_restart(&h)
     );
     assert!(!gone(a_pid), "被隔離的對話行程照跑");
+}
+
+/// `pid` 已經被假宿主報過違規：等它隔離，殺掉宿主，回重起的宿主在 `synced` 之前收到的整張表。
+fn table_resent_after_quarantining(h: &Harness, pid: u32) -> Vec<String> {
+    let quarantine = format!("quarantine {pid}");
+    assert!(
+        wait_until(|| host_log(h).contains(&quarantine)),
+        "{:?}",
+        host_log(h)
+    );
+    kill(running_fake_host(h).expect("宿主在跑"), libc::SIGKILL);
+    let resent = || {
+        let segments = host_segments(h);
+        let second = segments.get(1)?;
+        let end = second.iter().position(|l| l == "synced")?;
+        Some(second[..end].to_vec())
+    };
+    assert!(wait_until(|| resent().is_some()), "{:?}", host_log(h));
+    resent().unwrap()
+}
+
+/// 被隔離的前台：宿主重起之後重送的表裡沒有它的 `grant`，有它的 `quarantine`。
+#[test]
+fn a_quarantined_front_is_still_quarantined_on_a_restarted_host() {
+    let h = Harness::start(Options {
+        host: fake_host(&["--violate-role", "front"]),
+        ..Options::default()
+    });
+    let front = children(h.pid())
+        .into_iter()
+        .find(|&pid| String::from_utf8_lossy(&proc_file(pid, "cmdline")).contains("fake_front"))
+        .expect("假前台");
+    let table = table_resent_after_quarantining(&h, front);
+    assert_eq!(table, [format!("quarantine {front}")]);
+    assert!(!gone(front as i32), "被隔離的前台照跑");
+}
+
+/// 被隔離的組合行程：宿主重起之後重送的表裡沒有它的 `grant`，有它的 `quarantine`；同一對的葉子沒被隔離，照樣登記。
+#[test]
+fn a_quarantined_composition_is_still_quarantined_on_a_restarted_host() {
+    let mut h = Harness::start(Options {
+        host: fake_host(&["--violate-role", "composition"]),
+        ..paired()
+    });
+    let socket = h.up("a");
+    let composition = composition_pid(&h, &socket);
+    let leaf = last_leaf_pid(&leaf_socket(&socket));
+    let table = table_resent_after_quarantining(&h, composition);
+    assert!(
+        table.contains(&format!("quarantine {composition}")),
+        "{table:?}"
+    );
+    let regranted = format!("grant {composition} ");
+    assert!(
+        table.iter().all(|l| !l.starts_with(&regranted)),
+        "{table:?}"
+    );
+    assert!(
+        table.contains(&format!("grant {leaf} conversation a")),
+        "{table:?}"
+    );
+    assert!(!gone(composition as i32), "被隔離的組合行程照跑");
 }
 
 /// 真的宿主被殺掉重起：對話行程用原本的 token 重連得上，因為監督行程把整張表重送給新的宿主。
