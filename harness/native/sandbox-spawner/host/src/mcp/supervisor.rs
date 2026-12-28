@@ -149,7 +149,7 @@ impl Backoff {
         if self.failed > self.policy.max_attempts {
             return Next::Stop {
                 message: format!(
-                    "{label}: giving up after {} consecutive failed reconnect attempts — its tools are hidden; it is retried in the background while a conversation that connected to it is open",
+                    "{label}: giving up after {} consecutive failed reconnect attempts — its tools are hidden; it is retried in the background while a conversation that started with its tools is open",
                     self.policy.max_attempts
                 ),
             };

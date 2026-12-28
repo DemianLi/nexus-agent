@@ -793,7 +793,43 @@ pub fn instructions_of(raw: Option<&str>, server: &Server) -> Result<String, Str
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_counted_id, MAX_RESUMES};
+    use super::{parse_counted_id, AbandonOnDrop, AbandonableStream, MAX_RESUMES};
+    use futures_core::Stream as _;
+    use std::task::{Context, Poll, Waker};
+
+    /// 放棄之後串流馬上結束，再被 poll 也還是結束。
+    #[tokio::test]
+    async fn 放棄的串流結束_再_poll_也照樣結束() {
+        let (attempt, abandoned) = AbandonOnDrop::new();
+        let mut stream = Box::pin(AbandonableStream {
+            inner: Some(Box::pin(Silent)),
+            gone: abandoned.wait(),
+        });
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(stream.as_mut().poll_next(&mut cx).is_pending());
+        drop(attempt);
+        for _ in 0..2 {
+            assert!(matches!(
+                stream.as_mut().poll_next(&mut cx),
+                Poll::Ready(None)
+            ));
+        }
+        assert!(stream.inner.is_none(), "裡面那條回應要放掉");
+    }
+
+    /// 一直沒有事件的串流。
+    struct Silent;
+
+    impl futures_core::Stream for Silent {
+        type Item = Result<super::SseEvent, super::SseError>;
+
+        fn poll_next(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut Context<'_>,
+        ) -> Poll<Option<Self::Item>> {
+            Poll::Pending
+        }
+    }
 
     #[test]
     fn 帶次數的_event_id_拆回次數與原_id() {
