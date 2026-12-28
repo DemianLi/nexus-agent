@@ -2136,6 +2136,53 @@ mod http {
             wait_for(&bridge, |o| *o == Outcome::Closed);
         }
 
+        /// 沒有人取用、沒有人按重連、沒有人送請求：綁定自己收到「放回來」，下一次呼叫就成功。
+        #[test]
+        fn 放棄之後_server_恢復_沒有任何動作_開著的綁定自己恢復() {
+            for fail_on_startup_error in [false, true] {
+                let (port, _log, sessions) = with_sessions();
+                let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+                let config = server(
+                    port,
+                    json!({
+                        "failOnStartupError": fail_on_startup_error,
+                        "reconnect": { "initialDelayMs": 20, "maxDelayMs": 40, "maxAttempts": 2 },
+                    }),
+                );
+                let open = |id: u64| {
+                    bridge.send(Command::Open {
+                        open: id,
+                        server: Box::new(config.clone()),
+                        elicitation: false,
+                    });
+                };
+                open(1);
+                opened(&bridge, 1).expect("連得上");
+                let mut held = Held {
+                    bridge: &bridge,
+                    seen: Vec::new(),
+                };
+                sessions.reject_all();
+                sessions.forget();
+                held.call(10).expect_err("過期");
+                held.visibility(1, true);
+                // 中間有人開過新對話，也連不上。
+                open(2);
+                match held.wait(|o| matches!(o, Outcome::Opened { open: 2, .. })) {
+                    Outcome::Opened { result, .. } => {
+                        assert_eq!(result.is_err(), fail_on_startup_error)
+                    }
+                    _ => unreachable!(),
+                }
+
+                sessions.accept_again();
+                held.visibility(1, false);
+                held.call(30).expect("同一個綁定叫得動");
+                bridge.send(Command::Shutdown);
+                wait_for(&bridge, |o| *o == Outcome::Closed);
+            }
+        }
+
         fn open_fast(bridge: &Bridge, port: u16, max_attempts: u64) {
             bridge.send(Command::Open {
                 open: 1,
