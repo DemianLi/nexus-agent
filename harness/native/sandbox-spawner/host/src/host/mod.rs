@@ -27,20 +27,22 @@
 //!
 //! 違反協定（框太大、解不開、種類不認得、版本或 token 不對、重複的 `hello`，以及 [`calls`] 列的那幾種）：回 `rejected`、斷線，經控制通道回報監督行程
 //! （`violation`，它寫稽核），表上那個 pid 撤掉、它其他驗過身分的連線一起斷，還沒送 `hello` 的記成撤過。監督行程把那個身分隔離到行程結束：
-//! 之後重送的表裡不再有它；宿主 `ready` 而且沒在停的，再送一筆 `revoke`，蓋掉可能還排在監督行程那邊、沒寫出去的 `grant`（這一筆也照上面收 backlog）。
-//! `hello` 的 pid 不在表上的，與撤過的連線（送什麼都算），只回 `rejected`、斷線、回報 `unregistered`（算不算違規由監督行程判斷），不撤表上那一筆。
+//! 之後重送的表裡不再有它的 `grant`、有它的 `quarantine`；宿主 `ready` 而且沒在停的，當下就送一筆 `quarantine`，蓋掉可能還排在監督行程那邊、沒寫出去的 `grant`
+//! （這一筆也照上面收 backlog）。宿主記住 `quarantine` 的 pid 到收屍前的 `revoke`：給它的 `rejected` 帶 `quarantined`，客戶端看到就不再連。
+//! 違規當下表上有它那一筆的也回 `quarantined`；其餘的 `rejected` 是 `retry_later`。
+//! `hello` 的 pid 不在表上的，與撤過的連線（送什麼都算），只回 `rejected`（隔離的 pid 帶 `quarantined`）、斷線、回報 `unregistered`（算不算違規由監督行程判斷），不撤表上那一筆。
 //! 宿主自己不因為任何一條連線結束。
 //!
 //! 每種狀態的連線收到每種輸入時怎麼處理，整理成表在 `harness/native/sandbox-spawner/README.md`〈連線身分的狀態表〉，每一格附釘住它的測試或不測的原因。
 //!
-//! 連線數最多 [`MAX_CONNECTIONS`]（收監督行程的 `revoke` 時收 backlog 不受這個上限，見 `Host::sync`）；連上之後 [`HELLO_TIMEOUT`] 內沒送 `hello` 的斷掉。
+//! 連線數最多 [`MAX_CONNECTIONS`]（收監督行程的 `revoke`、`quarantine` 時收 backlog 不受這個上限，見 `Host::sync`）；連上之後 [`HELLO_TIMEOUT`] 內沒送 `hello` 的斷掉。
 
 pub mod plugins;
 #[cfg(feature = "test-hooks")]
 mod test_plugin;
 
 use crate::host_protocol::{
-    self, decode_client_message, encode_host_message, ClientMessage, HostMessage,
+    self, decode_client_message, encode_host_message, ClientMessage, HostMessage, RejectCode,
     HOST_PROTOCOL_VERSION,
 };
 use crate::kernel::{Booting, Kernel, KernelEvent, Limits};
@@ -49,7 +51,7 @@ use nexus_sandbox_spawner::supervisor_protocol::{
     decode_host_command, encode_host_report, HostCommand, HostReport, Role, PROTOCOL_VERSION,
 };
 use nexus_sandbox_spawner::sys::pollfd;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixListener;
@@ -120,6 +122,8 @@ struct Host {
     control: Chan,
     listener: UnixListener,
     grants: HashMap<u32, Grant>,
+    /// 監督行程說隔離了的 pid（`quarantine`），到它說撤銷（`revoke`，收屍前）為止：這段期間的拒絕回 `quarantined`。
+    quarantined: HashSet<u32>,
     conns: Vec<Conn>,
     /// 最後一條 accept 的連線的編號，還沒有是 0。
     last_conn: u32,
@@ -306,6 +310,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
         control,
         listener,
         grants: HashMap::new(),
+        quarantined: HashSet::new(),
         conns: Vec::new(),
         last_conn: 0,
         spare: open_spare(),
@@ -461,11 +466,17 @@ impl Host {
                         },
                     );
                 }
+                // 收屍前的 `revoke`（行程已死，它 `connect()` 的連線不是已經 accept 了，就是還排在 backlog 裡）與隔離的 `quarantine`，
+                // 都先把 backlog 收到空（不管連線數上限）才抓得齊，連線數可能暫時超過上限；沒送 `hello` 的 [`HELLO_TIMEOUT`] 內就斷。
                 Ok(HostCommand::Revoke { pid }) => {
-                    // 收屍前送的（行程已死，它 `connect()` 的連線不是已經 accept 了，就是還排在 backlog 裡）與隔離時補送的，
-                    // 都先把 backlog 收到空（不管連線數上限）才抓得齊，連線數可能暫時超過上限；沒送 `hello` 的 [`HELLO_TIMEOUT`] 內就斷。
                     self.accept(usize::MAX);
                     self.revoke(pid);
+                    self.quarantined.remove(&pid);
+                }
+                Ok(HostCommand::Quarantine { pid }) => {
+                    self.accept(usize::MAX);
+                    self.revoke(pid);
+                    self.quarantined.insert(pid);
                 }
                 Ok(HostCommand::Hello { .. }) => say!("監督行程又送了一次 hello，不理"),
                 Ok(HostCommand::Synced) if self.synced => {
@@ -761,11 +772,12 @@ impl Host {
     }
 
     /// 回 `rejected`，回傳要報給監督行程的 pid（讀不到是 0）；這條由呼叫方斷。
-    fn refuse(&mut self, i: usize, reason: &str) -> u32 {
+    fn refuse(&mut self, i: usize, code: RejectCode, reason: &str) -> u32 {
         let Some(conn) = self.conns.get_mut(i) else {
             return 0;
         };
         conn.chan.send(&encode_host_message(&HostMessage::Rejected {
+            code,
             reason: reason.to_string(),
         }));
         let pid = conn.pid.unwrap_or(0);
@@ -773,9 +785,22 @@ impl Host {
         pid
     }
 
+    /// 監督行程說過這條連線的 pid 隔離了。
+    fn is_quarantined(&self, i: usize) -> bool {
+        self.conns
+            .get(i)
+            .and_then(|conn| conn.pid)
+            .is_some_and(|pid| self.quarantined.contains(&pid))
+    }
+
     /// 回 `rejected`、報 `unregistered`，不撤任何身分；這條由呼叫方斷。
     fn unregistered(&mut self, i: usize, reason: &str) {
-        let pid = self.refuse(i, reason);
+        let code = if self.is_quarantined(i) {
+            RejectCode::Quarantined
+        } else {
+            RejectCode::RetryLater
+        };
+        let pid = self.refuse(i, code, reason);
         let conn = self.conns.get(i).map_or(0, |conn| conn.id);
         self.report(&HostReport::Unregistered {
             pid,
@@ -801,7 +826,18 @@ impl Host {
                 .map_or(0, |grant| grant.generation),
             None => 0,
         };
-        let pid = self.refuse(i, reason);
+        // 表上有那個 pid 的那一筆：監督行程會照序號隔離它。沒有的（身分還沒到）它不隔離。
+        let on_table = self
+            .conns
+            .get(i)
+            .and_then(|conn| conn.pid)
+            .is_some_and(|pid| self.grants.contains_key(&pid));
+        let code = if on_table || self.is_quarantined(i) {
+            RejectCode::Quarantined
+        } else {
+            RejectCode::RetryLater
+        };
+        let pid = self.refuse(i, code, reason);
         self.report(&HostReport::Violation {
             pid,
             generation,

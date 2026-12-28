@@ -1,7 +1,7 @@
 //! 監督行程整合測試用的假宿主：照控制通道的協定握手、記下收到的身分表，不收連線。真的宿主是 `nexus-host`。
 //!
 //! ```text
-//! fake_host [--version <n>] [--exit-before-ready <碼>] [--no-ready] [--crash-once <標記檔>] [--unregistered-once <標記檔>] [--violate-conversations] [--violate-twice] [--then-unregistered <理由>] [--report-strangers] [--stale-generation] [--zero-generation] [--then-zero-generation] [--deaf-on <thread>] [--close-stdout-on-eof] --socket <路徑>
+//! fake_host [--version <n>] [--exit-before-ready <碼>] [--no-ready] [--crash-once <標記檔>] [--unregistered-once <標記檔>] [--violate-conversations] [--violate-role <front|conversation|composition>] [--violate-twice] [--then-unregistered <理由>] [--report-strangers] [--stale-generation] [--zero-generation] [--then-zero-generation] [--deaf-on <thread>] [--close-stdout-on-eof] --socket <路徑>
 //! ```
 //!
 //! - 一起來送 `hello`（版本照 `--version`，預設 [`PROTOCOL_VERSION`]），等到監督行程的 `hello` 才往下。
@@ -9,17 +9,18 @@
 //! - `--crash-once`：送 `ready`、收到第一筆身分之後，標記檔不在就建它、以 9 結束；在就照常。
 //! - `--unregistered-once`：收到第一筆對話行程的身分之後，標記檔不在就建它、對那個 pid 回報 `unregistered`、以 9 結束；在就照常。
 //! - `--violate-conversations`：每收到一筆對話行程的身分，就對那個 pid 回報 `violation`（理由「測試違規」），照常跑下去。
-//! - `--violate-twice`：同上，但每一筆連報兩次。
+//! - `--violate-role`：只對這個角色第一筆收到的身分回報一次 `violation`（理由「測試違規」），同角色的其他身分不報。
+//! - `--violate-twice`：同 `--violate-conversations`，但每一筆連報兩次。
 //! - `--then-unregistered`：同 `--violate-conversations`，報完 `violation` 再對同一個 pid 報一筆 `unregistered`，理由照給的。
 //! - `--report-strangers`：同 `--violate-conversations`，但先對 pid 0 各報一筆 `violation`（理由「測試違規」）與 `unregistered`（理由「沒有登記」）。
 //! - `--stale-generation`：每收到一筆對話行程的身分，就對那個 pid 回報一筆序號比那一筆大 1 的 `violation`（理由「舊序號的違規」），照常跑下去。
 //! - `--zero-generation`：同 `--violate-conversations`，但那一筆 `violation` 帶序號 0（宿主表上沒有那個 pid 時，還沒送 `hello` 的連線報的就是 0）。
 //! - `--then-zero-generation`：同 `--violate-conversations`，報完 `violation` 再對同一個 pid 報一筆序號 0 的 `violation`（理由「表上沒有了」）：
-//!   撤銷之後宿主表上沒有它，還沒送 `hello` 的連線出事時報的就是 0。
+//!   隔離之後宿主表上沒有它，還沒送 `hello` 的連線出事時報的就是 0。
 //! - `--deaf-on`：收到綁那條 thread 的對話行程身分時關掉 stdin、記一行 `deaf`，之後一直睡到被殺：監督行程再寫控制通道就是 EPIPE。
 //! - `--close-stdout-on-eof`：讀到 stdin EOF 之後關掉 stdout，再活 1 秒才以 0 結束：監督行程停機時對宿主關掉 stdin，宿主自己收尾的那段，監督行程那頭讀到的 EOF 不是該動作的訊號。
 //! - 上面幾種之外的 `violation` 都帶那一筆的序號（pid 0 的帶 0）。
-//! - 每件事記一行到 `<socket 路徑>.log`：`start <pid>`、`grant <pid> <front|conversation|composition> <thread>`、`revoke <pid>`、`hello again`（監督行程又送了一次 `hello`）、`eof`、`deaf`、`mcp-composition-only`（argv 帶了 `--mcp-composition-only`，緊跟在 `start` 後面）、`mcp-groups-file`、`mcp-stop-grace-ms`（argv 帶了同名旗標）。
+//! - 每件事記一行到 `<socket 路徑>.log`：`start <pid>`、`grant <pid> <front|conversation|composition> <thread>`、`revoke <pid>`、`quarantine <pid>`、`hello again`（監督行程又送了一次 `hello`）、`eof`、`deaf`、`mcp-composition-only`（argv 帶了 `--mcp-composition-only`，緊跟在 `start` 後面）、`mcp-groups-file`、`mcp-stop-grace-ms`（argv 帶了同名旗標）。
 
 use nexus_sandbox_spawner::protocol::{frame, take_frame};
 use nexus_sandbox_spawner::supervisor_protocol::{
@@ -41,6 +42,7 @@ fn main() {
     let no_ready = args.iter().any(|a| a == "--no-ready");
     let crash_once = value("--crash-once");
     let unregistered_once = value("--unregistered-once");
+    let mut violate_role = value("--violate-role");
     let violate_twice = args.iter().any(|a| a == "--violate-twice");
     let then_unregistered = value("--then-unregistered");
     let report_strangers = args.iter().any(|a| a == "--report-strangers");
@@ -154,6 +156,14 @@ fn main() {
                             reason: "舊序號的違規".as_bytes().to_vec(),
                         });
                     }
+                    if violate_role.as_deref() == Some(role) {
+                        violate_role = None;
+                        report(&HostReport::Violation {
+                            pid,
+                            generation,
+                            reason: "測試違規".as_bytes().to_vec(),
+                        });
+                    }
                     if violate_conversations && role == "conversation" {
                         let generation = if zero_generation { 0 } else { generation };
                         for _ in 0..if violate_twice { 2 } else { 1 } {
@@ -200,6 +210,7 @@ fn main() {
                     }
                 }
                 HostCommand::Revoke { pid } => log(&format!("revoke {pid}")),
+                HostCommand::Quarantine { pid } => log(&format!("quarantine {pid}")),
                 HostCommand::Synced => log("synced"),
             }
         }

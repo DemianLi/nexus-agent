@@ -25,7 +25,7 @@
 //!   同一個群組）、`close-stdout`、`ignore-eof`（stdin EOF 之後不結束，心跳也停）、`ignore-term`（再加上不理 SIGTERM）、
 //!   `wrong-bound`（回別的 thread id，取代正常的 `bound`）、`flood`（之後不停往 stdout 寫 `heartbeat`，不再讀 stdin）、`stderr-flood`（之後不停往 stderr 寫填充，不再讀 stdin）、
 //!   `heap`（往 stderr 寫 V8 heap 用完的訊息再 SIGABRT）、`alloc:<MiB>`（配置並碰過這麼多記憶體，留著不放）、`garbage`（送一個超過上限的框長，取代正常的 `bound`）、
-//!   `wait-go`（等 `<socket 路徑>.go` 出現）、`stderr-junk:<KiB>`（stderr 的管線放大到 1 MiB，寫這麼多填充、以換行結尾；KiB ≤ 1024 時不等人讀）、
+//!   `wait-go`、`wait-go:<名字>`（等 `<socket 路徑>.go<名字>` 出現）、`stderr-junk:<KiB>`（stderr 的管線放大到 1 MiB，寫這麼多填充、以換行結尾；KiB ≤ 1024 時不等人讀）、
 //!   `hang`（停掉心跳，之後什麼都不做、不讀 stdin）、`silent:<毫秒>`（心跳停這麼久、主執行緒也睡這麼久，
 //!   之後恢復）、`spin:<毫秒>`（心跳停這麼久、主執行緒空轉這麼久，之後恢復；0 是一直轉）、`idle:<毫秒>`（送 `idle`，帶這個毫秒數）、`busy-on-drain`（收到 `drain` 回 `busy`）、`ignore-drain`（收到 `drain` 不回）、`slow-drain:<毫秒>`（收到 `drain` 等這麼久才回）、
 //!   `busy-then-idle`（第一次收到 `drain` 回 `busy`，接著送 `idle(0)`、記一行 `idle`；之後的照預設回 `drained`）、
@@ -662,8 +662,8 @@ fn main() {
                         libc::signal(libc::SIGABRT, libc::SIG_DFL);
                         libc::raise(libc::SIGABRT);
                     },
-                    ("wait-go", _) => {
-                        while !std::path::Path::new(&format!("{socket}.go")).exists() {
+                    ("wait-go", name) => {
+                        while !std::path::Path::new(&format!("{socket}.go{name}")).exists() {
                             std::thread::sleep(std::time::Duration::from_millis(10));
                         }
                     }
