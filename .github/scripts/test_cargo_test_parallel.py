@@ -42,9 +42,9 @@ class CargoTestParallel(unittest.TestCase):
             'executable': str(exe),
         })
 
-    def run_script(self, build: int = 0, doc: int = 0) -> tuple[int, str]:
+    def run_script(self, build: int = 0, doc: int = 0, noise: str = '') -> tuple[int, str]:
         listing = self.root / 'messages.json'
-        listing.write_text(''.join(json.dumps(m) + '\n' for m in self.messages), encoding='utf-8')
+        listing.write_text(noise + ''.join(json.dumps(m) + '\n' for m in self.messages), encoding='utf-8')
         self.script(self.root / 'bin' / 'cargo', (
             f'echo "$*" >> "{self.root}/calls"\n'
             f'case "$2" in\n--no-run) cat "{listing}"; exit {build};;\n--doc) exit {doc};;\nesac\nexit 99\n'
@@ -141,7 +141,7 @@ class CargoTestParallel(unittest.TestCase):
         self.add('library', kind='lib')
         self.messages[-1]['executable'] = None
         self.messages.append({'reason': 'build-finished', 'success': True})
-        code, output = self.run_script()
+        code, output = self.run_script(noise='proc macro 印的一行\n')
         self.assertEqual(code, 0, output)
         self.assertEqual(self.ran(), {'unit'})
 
