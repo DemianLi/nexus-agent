@@ -233,12 +233,14 @@
 
 ### stdio 的探活
 
-stdio 的請求逾時或被取消之後，橋在背景對同一代送一次 `tools/list`，最多等 `livenessTimeoutMs`，不擋原本那次請求。
+stdio 的請求逾時、被取消或送不出去（`Broken pipe` 之類）之後，橋在背景對同一代送一次 `tools/list`，最多等 `livenessTimeoutMs`，不擋原本那次請求。
 
-- 等滿還沒回應才算卡死，記 `<label>: server stopped responding; restarting it`，然後照掉線處理。任何回應都算活著，錯誤也算。
+- 兩種情況算卡死：等滿還沒回應；或這一則也送不出去，而再等 300 ms（`EOF_GRACE`）transport 還開著。記 `<label>: server stopped responding; restarting it`，然後照掉線處理。任何回應都算活著，錯誤也算。
+- 那 300 ms 留給正常的當機：`Broken pipe` 可能比 stdout 的 EOF 早一步。EOF 到了就照掉線走，日誌帶 stderr 尾段。
 - 同一代同時只探一個。判卡死時那一代已經換掉，就不理。
 - HTTP 不探。它沒有子行程可收，重連也救不了對端。
-- 連線整台共用，所以一條對話的逾時可能重起 server，別的對話正在跑的呼叫會收到連線關閉。
+- TypeScript 那份（`single`）的探活只認逾時，送不出去不算。
+- 連線整台共用，所以一條對話的逾時或送不出去可能重起 server，別的對話正在跑的呼叫會收到連線關閉。
 
 server 連 stdin 都不讀、管線積滿時，rmcp 的逾時回不來，因為它要先把取消通知寫進 stdin。所以另外有兩層：
 
@@ -518,14 +520,14 @@ TypeScript 自己連的那條路用同一套規則，兩邊跑 `credentials-vect
 
 ### 被殺之後
 
-transport 關了才算掉線。在跑的呼叫回錯，不重送，之後照監督者重連。放棄之後，開新對話、重啟 serve 或管理者重連才會再試。
+transport 關了算掉線，stdio 的[探活](#stdio-的探活)判卡死也照掉線走。在跑的呼叫回錯，不重送，之後照監督者重連。放棄之後，開新對話、重啟 serve 或管理者重連才會再試。
 
 主行程死了，但它的子行程還握著管線時：
 
 | 子行程還握著 | 結果 |
 | --- | --- |
-| stdout | 不會重連。在跑的呼叫逾時，之後每次回 `Transport send error`，狀態仍是 `connected`，要管理者重連 |
-| stdout 和 stdin | 等某一次呼叫逾時、探活也逾時才重連。預設是 60 秒加 15 秒 |
+| stdout | 下一次呼叫才發現：它送不出去或逾時，探活也送不出去，就重連。沒有呼叫之前狀態仍是 `connected` |
+| stdout 和 stdin | 等某一次呼叫逾時或被取消、探活也逾時才重連。走逾時那條路，預設是 60 秒加 15 秒 |
 
 ### 共用一個子行程的前提
 
