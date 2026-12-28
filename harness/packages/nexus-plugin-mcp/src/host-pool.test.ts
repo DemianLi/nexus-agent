@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { DEFAULT_REBIND_WAIT_MS, HostMcpClient, Reassembly } from './host-pool.js';
+import {
+  DEFAULT_REBIND_WAIT_MS,
+  HostMcpClient,
+  REPEAT_RETAKE_WAIT_MS,
+  unlessAborted,
+  Reassembly,
+} from './host-pool.js';
 import type { HostCallOptionsLike, HostCaller } from './host-pool.js';
 import { isRequestTimeout, NO_REDACTION, probeLiveness } from '@nexus/mcp-pool';
 import { toolCallOf } from '@nexus/mcp-pool/src/tool-call.js';
@@ -194,7 +200,7 @@ describe('HostMcpClient.retake', () => {
     expect(host.opens()).toHaveLength(1);
   });
 
-  it('藏著：再 open 一次，換成新綁定，舊的那一次放掉、它之後推的不算', async () => {
+  it('藏著：放掉舊的綁定再 open 一次，舊的之後推的不算', async () => {
     const doc = hiddenDoc();
     const host = fakeHost({ doc, onCall: (call) => answer(call, { resources: [] }) });
     const logs: string[] = [];
@@ -204,7 +210,12 @@ describe('HostMcpClient.retake', () => {
       log: (message) => logs.push(message),
     });
     doc.hidden = false;
-    await client.retake();
+    host.holdOpens();
+    const taking = client.retake();
+    // 新的還沒 ready，舊的已經放掉：同時取用好幾台也不多佔綁定。
+    expect(host.opens()[0]?.options.signal?.aborted).toBe(true);
+    host.releaseOpens();
+    await taking;
     const [first, second] = host.opens();
     expect(client.hidden).toBe(false);
     expect(first?.options.signal?.aborted).toBe(true);
@@ -246,7 +257,7 @@ describe('HostMcpClient.retake', () => {
     expect(host.calls.filter((call) => call.method === 'call')).toEqual([]);
   });
 
-  it('宿主回錯：舊綁定照留，還是藏著', async () => {
+  it('宿主回錯：還是藏著，下一次再開', async () => {
     const host = fakeHost({ doc: hiddenDoc() });
     const client = await HostMcpClient.open(host.caller, { server, elicitation: false });
     host.holdOpens();
@@ -254,9 +265,52 @@ describe('HostMcpClient.retake', () => {
     host.opens()[1]?.reject(new HostError('service_error', 'failOnStartupError'));
     await taking;
     expect(client.hidden).toBe(true);
-    expect(host.opens()[0]?.options.signal?.aborted).toBe(false);
-    host.opens()[0]?.options.onChunk?.({ state: { hidden: false } });
-    expect(client.hidden).toBe(false);
+    host.releaseOpens();
+    await client.retake();
+    expect(host.opens()).toHaveLength(3);
+  });
+
+  it('上一次回來還藏著：之後最多等一小段；宿主推放回過就照平常等', async () => {
+    const doc = hiddenDoc();
+    const host = fakeHost({ doc });
+    const client = await HostMcpClient.open(host.caller, { server, elicitation: false });
+    await client.retake();
+    vi.useFakeTimers();
+    try {
+      host.holdOpens();
+      let done = false;
+      const again = client.retake().then(() => {
+        done = true;
+      });
+      await vi.advanceTimersByTimeAsync(REPEAT_RETAKE_WAIT_MS - 1);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(done).toBe(true);
+      await again;
+      host.releaseOpens();
+      await vi.advanceTimersByTimeAsync(0);
+      // 放回又藏起來（另一次放棄）：這一次照平常等到 `ready`。
+      const bound = host.opens().at(-1);
+      bound?.options.onChunk?.({ state: { hidden: false } });
+      bound?.options.onChunk?.({ state: { hidden: true } });
+      host.holdOpens();
+      done = false;
+      const next = client.retake().then(() => {
+        done = true;
+      });
+      await vi.advanceTimersByTimeAsync(REPEAT_RETAKE_WAIT_MS * 4);
+      expect(done).toBe(false);
+      host.releaseOpens();
+      await next;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('unlessAborted：進來之前就中止的不等', async () => {
+    const abort = new AbortController();
+    abort.abort();
+    await unlessAborted(new Promise<void>(() => undefined), abort.signal);
   });
 
   it('關掉的 client 不 open', async () => {

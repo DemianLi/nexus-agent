@@ -3,7 +3,7 @@
 //! - 鍵是整份設定加實際的 elicitation 旗標（[`Server::pool_key`]）。
 //! - 舊的一份留到池關：不數使用者、不回收。
 //! - 建立那一份（與讓放棄的那一份重起）的取用等第一次連線落定，建池給了 `first_acquire_wait` 時最多等那麼久，寫了 `failOnStartupError` 的列也一樣；
-//!   其餘的取用最多等 [`FIRST_CONNECT_WAIT`]，放棄後重起的那一輪只等到重起後這麼久。到期或第一次失敗時，寫了 `failOnStartupError` 就回錯，否則錯誤放在 [`Acquired::error`]、照樣回。
+//!   其餘的取用最多等 [`FIRST_CONNECT_WAIT`]。到期或第一次失敗時，寫了 `failOnStartupError` 就回錯，否則錯誤放在 [`Acquired::error`]、照樣回。
 //!   在期限內就失敗、又寫了 `failOnStartupError` 的那一份池裡不留；到期的那一份留著，連線在背景繼續。
 //! - 斷線空窗裡 [`Shared::current`] 是 `None`，[`Shared::listed`] 回最近一代的清單。
 //! - 放棄重連之後，下一次取用在**同一份**上重起監督者、重新起算預算，握著它的綁定跟著恢復。
@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use tokio::sync::{oneshot, watch, Notify};
 use tokio::task::JoinHandle;
@@ -153,8 +153,6 @@ struct Control {
     /// 這一份的工具要不要對模型藏起來：停用或監督者停了就藏，連上一代才放回來。
     hidden: bool,
     closing: bool,
-    /// 放棄後由取用重起的那一輪，之後的取用最多等到這一刻；手動重連、啟用起的那一輪是 `None`。
-    join_deadline: Option<Instant>,
 }
 
 impl Control {
@@ -298,7 +296,6 @@ impl<G: Generation> Shared<G> {
                 outcome = Err(self.refusal(why));
                 return;
             }
-            let deadline = control.join_deadline.take();
             match decide(control) {
                 Ok(Change::Start { retry_first }) => {
                     control.wanted += 1;
@@ -307,11 +304,8 @@ impl<G: Generation> Shared<G> {
                     put(&self.current, None);
                     self.ready.send_replace(None);
                 }
-                Ok(Change::Keep) => control.join_deadline = deadline,
-                Err(why) => {
-                    control.join_deadline = deadline;
-                    outcome = Err(self.refusal(why));
-                }
+                Ok(Change::Keep) => {}
+                Err(why) => outcome = Err(self.refusal(why)),
             }
         });
         outcome
@@ -383,17 +377,6 @@ impl<G: Generation> Shared<G> {
             None => Some(wait.await),
             Some(limit) => tokio::time::timeout(limit, wait).await.ok(),
         }
-    }
-
-    /// 不是建立、也沒重起這一份的取用最多再等多久。放棄後重起的那一輪只等到重起後 [`FIRST_CONNECT_WAIT`]：
-    /// 那一輪還在重試時，工具對握著它的對話一直藏著，每一句都再取用，不能每一句都再等滿。
-    fn join_wait(&self) -> Duration {
-        self.control
-            .borrow()
-            .join_deadline
-            .map_or(FIRST_CONNECT_WAIT, |deadline| {
-                deadline.saturating_duration_since(Instant::now())
-            })
     }
 
     /// 停掉監督者，等它收完（它自己對每一代套收線期限），最多等 [`POOL_CLOSE_TIMEOUT`]。
@@ -733,24 +716,13 @@ impl<C: Connector> Pool<C> {
                 }
             }
         };
-        if restarted {
-            shared.control.send_modify(|control| {
-                control.join_deadline = Some(Instant::now() + FIRST_CONNECT_WAIT);
-            });
-        }
         let wait = if created || restarted {
             self.first_acquire_wait
         } else {
-            Some(shared.join_wait())
+            Some(FIRST_CONNECT_WAIT)
         };
         let Some(outcome) = shared.settled(wait).await else {
-            // 只剩部分時間的取用，訊息照樣講整段上限。
-            let limit = if created || restarted {
-                wait.unwrap_or_default()
-            } else {
-                FIRST_CONNECT_WAIT
-            };
-            let error = shared.still_connecting(limit);
+            let error = shared.still_connecting(wait.unwrap_or_default());
             if server.fail_on_startup_error {
                 return Err(error);
             }
@@ -829,7 +801,6 @@ impl<C: Connector> Pool<C> {
             unclosed: false,
             hidden: false,
             closing: false,
-            join_deadline: None,
         });
         let mut secrets = self.secrets.clone();
         secrets.extend(server.secrets());

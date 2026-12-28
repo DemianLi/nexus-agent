@@ -511,18 +511,36 @@ interface JoinedSession {
   ): void;
 }
 
-/** 這一筆是不是人送來的一句：開一輪的、插話送進佇列的、插話送進模型的。 */
-function saidByUser({ type, data }: { readonly type: string; readonly data: unknown }): boolean {
+/**
+ * 這一筆是人送來的一句時回它帶的訊息編號（開輪的那一種沒有，回空陣列），不是就回 `undefined`。一句插話會出現兩次：
+ * 送進佇列時、被領走時，兩次的編號相同。
+ */
+function sentenceIds({
+  type,
+  data,
+}: {
+  readonly type: string;
+  readonly data: unknown;
+}): readonly string[] | undefined {
   const fields = data as {
     readonly kind?: unknown;
     readonly target?: unknown;
-    readonly inserted?: readonly { readonly source: { readonly kind: string } }[];
+    readonly inserted?: readonly {
+      readonly id: string;
+      readonly source: { readonly kind: string };
+    }[];
     readonly source?: { readonly kind: string };
+    readonly message?: { readonly data?: { readonly id?: string } };
   };
-  if (type === 'turn/start') return fields.kind === 'message';
-  if (type === 'user/message') return fields.source?.kind === 'user';
-  if (type !== 'inbox/spliced' || fields.target !== 'next-step') return false;
-  return fields.inserted?.some((item) => item.source.kind === 'user') === true;
+  if (type === 'turn/start') return fields.kind === 'message' ? [] : undefined;
+  if (type === 'user/message') {
+    if (fields.source?.kind !== 'user') return undefined;
+    const id = fields.message?.data?.id;
+    return id === undefined ? [] : [id];
+  }
+  if (type !== 'inbox/spliced' || fields.target !== 'next-step') return undefined;
+  const ids = fields.inserted?.filter((item) => item.source.kind === 'user').map((item) => item.id);
+  return ids === undefined || ids.length === 0 ? undefined : ids;
 }
 
 /**
@@ -534,13 +552,18 @@ function saidByUser({ type, data }: { readonly type: string; readonly data: unkn
  */
 function retakeOnNextMessage(thread: ToolThread, client: HostMcpClient): (() => void)[] {
   let taking: Promise<void> | undefined;
+  /** 已經為它取用過的插話編號。 */
+  const taken = new Set<string>();
   return [
     thread.join!((raw) => {
       const subject = raw as JoinedSession;
       if (subject.address.kind !== 'root') return;
       const joinedAt = subject.log.length;
       subject.observe((event) => {
-        if (event.seq >= joinedAt && saidByUser(event)) taking = client.retake();
+        const ids = event.seq >= joinedAt ? sentenceIds(event) : undefined;
+        if (ids === undefined || (ids.length > 0 && ids.every((id) => taken.has(id)))) return;
+        if (client.hidden) for (const id of ids) taken.add(id);
+        taking = client.retake();
       });
     }),
     thread.on!('agent/pre-step', async ({ signal }) => {

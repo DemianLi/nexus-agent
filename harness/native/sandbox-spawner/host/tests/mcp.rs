@@ -972,35 +972,39 @@ mod pool {
         pool.close().await;
     }
 
-    /// 放棄後重起的那一輪還沒落定時，之後的取用只等到重起後 [`FIRST_CONNECT_WAIT`] 為止，過了就不等。
+    /// 放棄後重起的那一輪超過上限還沒落定時，之後才來的取用（開新對話）照樣等：那一輪一落定就回。
     #[tokio::test]
-    async fn 重起的那一輪過了上限_之後的取用不再等() {
-        let fake = Fake::new([Step::Fail("連不上"), Step::Hang, Step::Hang]);
-        let (log, _) = logs();
-        let pool = Pool::new(fake.clone(), Vec::new(), log, Some(FIRST_CONNECT_WAIT));
-        let s = server(json!({ "reconnect": { "enabled": false } }));
-        let first = pool.acquire(&s, true).await.expect("照樣回");
-        until("放棄", || first.shared.gave_up()).await;
-        let start = std::time::Instant::now();
-        pool.acquire(&s, true).await.expect("重起的那一次");
-        assert!(start.elapsed() >= FIRST_CONNECT_WAIT);
-        let start = std::time::Instant::now();
-        let later = pool.acquire(&s, true).await.expect("照樣回");
-        assert!(start.elapsed() < Duration::from_secs(1));
-        assert!(
-            later
-                .error
-                .as_deref()
-                .is_some_and(|e| e.contains("still connecting after 5000ms")),
-            "{:?}",
-            later.error
-        );
-        // 管理者重連起的那一輪不算：照平常等。
-        first.shared.reconnect().expect("重連");
-        let start = std::time::Instant::now();
-        pool.acquire(&s, true).await.expect("照樣回");
-        assert!(start.elapsed() >= FIRST_CONNECT_WAIT);
-        pool.close().await;
+    async fn 重起超過上限之後的取用照舊等() {
+        for fail_on_startup_error in [false, true] {
+            let gate = Arc::new(Notify::new());
+            let fake = Fake::new([
+                Step::Fail("連不上"),
+                Step::UpAfter(Arc::clone(&gate), &["a"]),
+            ]);
+            let (log, _) = logs();
+            let pool = Arc::new(Pool::new(
+                fake.clone(),
+                Vec::new(),
+                log,
+                Some(Duration::from_millis(100)),
+            ));
+            // 建立那一份時不寫 `failOnStartupError`，才留得在池裡。
+            let s = server(json!({ "reconnect": { "enabled": false } }));
+            let first = pool.acquire(&s, true).await.expect("照樣回");
+            until("放棄", || first.shared.gave_up()).await;
+            let mut strict = s.clone();
+            strict.fail_on_startup_error = fail_on_startup_error;
+            let restarting = pool.acquire(&strict, true).await;
+            assert_eq!(restarting.is_err(), fail_on_startup_error);
+            tokio::time::sleep(FIRST_CONNECT_WAIT).await;
+            let later = spawn_acquire(&pool, &s);
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            assert!(!later.is_finished(), "那一輪還沒落定，這一次要等著");
+            gate.notify_one();
+            let got = later.await.expect("task").expect("取得到");
+            assert_eq!(got.error, None);
+            pool.close().await;
+        }
     }
 
     #[tokio::test]

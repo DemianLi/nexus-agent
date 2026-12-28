@@ -49,6 +49,8 @@ afterEach(async () => {
 /** 舊協定、有 session 的假 server。`broken` 時每個 POST 回 404：握著 session 的呼叫因此算掉線，重新握手也失敗。 */
 async function startBreakable() {
   const state = { broken: false, sessions: 0, initializes: 0 };
+  /** `?n=<台號>` 列在這裡的那幾台照常回，蓋過 `broken`。 */
+  const healed = new Set<string>();
   const handle = (request: IncomingMessage, response: ServerResponse, body: unknown): void => {
     if (request.method !== 'POST') {
       response.writeHead(request.method === 'DELETE' ? 200 : 405).end();
@@ -56,7 +58,8 @@ async function startBreakable() {
     }
     const { id, method } = body as { id?: number; method?: string };
     if (method === 'initialize') state.initializes += 1;
-    if (state.broken) {
+    const server = new URL(request.url ?? '/', 'http://fixture').searchParams.get('n');
+    if (state.broken && !healed.has(server ?? '')) {
       response.writeHead(404).end();
       return;
     }
@@ -95,7 +98,7 @@ async function startBreakable() {
     },
     () => Promise.resolve(),
   );
-  return { url: fixture.url, close: () => fixture.close(), state };
+  return { url: fixture.url, close: () => fixture.close(), state, healed };
 }
 
 const CALL = { content: '', toolCalls: [{ name: TOOL, args: {} }] };
@@ -111,10 +114,14 @@ const SLOW_SECOND_TURN = [
   DONE,
 ];
 
+/** 第 `n` 台的工具名與那一列的 `serverName`；第 0 台是 `notes`。 */
+const serverName = (n: number): string => (n === 0 ? 'notes' : `s${String(n)}`);
+
 async function start(
   composition: boolean,
   url: string,
   script: Parameters<typeof scriptedPatchText>[0],
+  servers = 1,
 ) {
   const dir = await mkdtemp(join(tmpdir(), 'nexus-per-thread-mcp-giveup-'));
   temps.trackTemp(dir);
@@ -131,22 +138,20 @@ async function start(
   const home = join(dir, 'home');
   const harnessHome = join(home, 'harness-home');
   await mkdir(harnessHome, { recursive: true, mode: 0o700 });
-  const config = {
-    serverName: 'notes',
-    approval: { default: 'allow' },
-    connection: { transport: 'http', url },
-    reconnect: { initialDelayMs: 50, maxDelayMs: 100, maxAttempts: 2 },
-  };
-  seedHomePatch(
-    harnessHome,
-    [
-      '- insert:',
-      '    - id: mcp',
+  const rowsOfServers = Array.from({ length: servers }, (_, n) => {
+    const config = {
+      serverName: serverName(n),
+      approval: { default: 'allow' },
+      connection: { transport: 'http', url: servers === 1 ? url : `${url}?n=${String(n)}` },
+      reconnect: { initialDelayMs: 50, maxDelayMs: 100, maxAttempts: 2 },
+    };
+    return [
+      `    - id: mcp${String(n)}`,
       "      name: '@nexus/plugin-mcp'",
       `      config: ${JSON.stringify(config)}`,
-      '',
-    ].join('\n'),
-  );
+    ].join('\n');
+  });
+  seedHomePatch(harnessHome, ['- insert:', ...rowsOfServers, ''].join('\n'));
   const port = await freePort();
   const child = spawnServe(['--import', TSX, SERVE, '--port', String(port), '--patch', patch], {
     cwd: dir,
@@ -261,6 +266,39 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：放棄重連之後再送
 
       expect(lastTool(await folded)).toMatch(/^done .*回來了/su);
       await events.return?.(undefined);
+    },
+    240_000,
+  );
+
+  it.skipIf(COMPOSITION === undefined)(
+    '組合模式開著：超過 16 台都放棄、只有最後一台修好，下一句它照樣連得上',
+    async () => {
+      const count = 20;
+      const call = (ns: number[]) => ({
+        content: '',
+        toolCalls: ns.map((n) => ({ name: `mcp__${serverName(n)}__echo`, args: {} })),
+      });
+      const every = Array.from({ length: count }, (_, n) => n);
+      const server = await startBreakable();
+      onTestFinished(() => server.close());
+      const script = [call(every), DONE, call(every), DONE, call([count - 1]), DONE];
+      const running = await start(true, server.url, script, count);
+      onTestFailed(() => {
+        console.log(running.log().slice(-20_000));
+      });
+      await turn(running.client, 'many-thread', '查');
+
+      server.state.broken = true;
+      await turn(running.client, 'many-thread', '再查');
+      await expect
+        .poll(() => running.log().split('giving up after 2').length - 1, { timeout: 60_000 })
+        .toBe(count);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      server.healed.add(String(count - 1));
+
+      expect(lastTool(await turn(running.client, 'many-thread', '再試一次'))).toMatch(
+        /^done .*回來了/su,
+      );
     },
     240_000,
   );

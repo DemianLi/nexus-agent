@@ -196,7 +196,10 @@ describe('MCP 連線走宿主', () => {
 
 describe('放棄之後使用者送出下一句（#4603）', () => {
   /** `open` 的次數數得到；宿主推藏走第一次 `open` 的塊。 */
-  async function thread(seed: (log: SessionLog) => void = () => undefined) {
+  async function thread(
+    seed: (log: SessionLog) => void = () => undefined,
+    hiddenFromStart = false,
+  ) {
     let opens = 0;
     let push: ((chunk: unknown) => void) | undefined;
     let held: (() => void) | undefined;
@@ -207,7 +210,12 @@ describe('放棄之後使用者送出下一句（#4603）', () => {
         opens += 1;
         push ??= callOptions.onChunk;
         const { chunks, summary } = chunked(
-          JSON.stringify({ tools: [], instructions: '', warning: null, hidden: opens > 1 }),
+          JSON.stringify({
+            tools: [],
+            instructions: '',
+            warning: null,
+            hidden: hiddenFromStart || opens > 1,
+          }),
         );
         const ready = (): void => {
           for (const chunk of chunks) callOptions.onChunk?.(chunk);
@@ -297,6 +305,51 @@ describe('放棄之後使用者送出下一句（#4603）', () => {
     host.release();
     await step;
     expect(stepped).toBe(true);
+  });
+
+  it('插話送進佇列時還沒藏、被領走時藏了：領走那一刻取用', async () => {
+    const host = await thread();
+    host.root.append('inbox/spliced', {
+      target: 'next-step',
+      start: 0,
+      inserted: [{ id: 'a', text: '再試一次', source: { kind: 'user' } }],
+    } as never);
+    expect(host.opens()).toBe(1);
+    host.giveUp();
+    host.root.append('user/message', {
+      message: { type: 'human', data: { content: '再試一次', id: 'a' } },
+      source: { kind: 'user' },
+    } as never);
+    expect(host.opens()).toBe(2);
+  });
+
+  it('接上之前就在日誌裡的句子：就算工具正藏著也不取用', async () => {
+    const host = await thread(said, true);
+    expect(host.opens()).toBe(1);
+  });
+
+  it('一句插話進佇列、被領走各出現一次，只取用一次', async () => {
+    const host = await thread();
+    host.giveUp();
+    const steer = (id: string): void => {
+      host.root.append('inbox/spliced', {
+        target: 'next-step',
+        start: 0,
+        inserted: [{ id, text: '再試一次', source: { kind: 'user' } }],
+      } as never);
+    };
+    const taken = (id: string): void => {
+      host.root.append('user/message', {
+        message: { type: 'human', data: { content: '再試一次', id } },
+        source: { kind: 'user' },
+      } as never);
+    };
+    steer('a');
+    await host.step();
+    taken('a');
+    expect(host.opens()).toBe(2);
+    steer('b');
+    expect(host.opens()).toBe(3);
   });
 
   it('那一輪中止就不等取用', async () => {
