@@ -176,6 +176,22 @@ function neutralText(text: string): string {
     .replace(/MCP error -32000/gu, 'MCP error (-32000)');
 }
 
+/** 等 `work` 落定；`signal` 中止就不再等。 */
+export async function unlessAborted(work: Promise<void>, signal?: AbortSignal): Promise<void> {
+  if (signal === undefined) return work;
+  if (signal.aborted) return;
+  let stop: (() => void) | undefined;
+  const aborted = new Promise<void>((resolve) => {
+    stop = resolve;
+    signal.addEventListener('abort', stop, { once: true });
+  });
+  try {
+    await Promise.race([work, aborted]);
+  } finally {
+    signal.removeEventListener('abort', stop!);
+  }
+}
+
 /** 長得像 SDK `Client`、底下是宿主綁定的連線。結構上夠 {@link attemptsOn} 與 {@link toolCallOf} 用。 */
 export class HostMcpClient {
   /** 只在自己 `close()` 時叫一次；宿主重起、server 掉線都不叫（宿主自己重連，這一側的重新 `open` 不算掉線）。 */
@@ -320,21 +336,13 @@ export class HostMcpClient {
 
   /**
    * 工具藏著時向宿主再取用一次：再 `open` 一份、換掉舊的綁定。放棄重連的那一份因此重起（宿主 `Pool::acquire`），停用的照樣停用；
-   * 沒藏著（含正在重試）不做事。等到新的 `ready`（宿主讓重起的取用最多等第一次連線 5 秒）或 `signal` 中止才回。失敗只記錄、舊綁定照留。
+   * 沒藏著（含放棄之前的正在重試）不做事。等到新的 `ready` 才回：宿主讓重起的取用最多等第一次連線 5 秒，重起的那一輪過了這 5 秒
+   * 還在重試時當場回。失敗只記錄、舊綁定照留。在飛的那一次由呼叫共用，{@link HostMcpClient.callTool} 這類請求也先等它。
    */
-  async retake(signal: AbortSignal): Promise<void> {
-    if (this.#closed || !this.#hidden || signal.aborted) return;
+  retake(): Promise<void> {
+    if (this.#closed || !this.#hidden) return Promise.resolve();
     if (this.#rebinding === undefined) this.#reopen();
-    let stop: (() => void) | undefined;
-    const aborted = new Promise<void>((resolve) => {
-      stop = resolve;
-      signal.addEventListener('abort', stop, { once: true });
-    });
-    try {
-      await Promise.race([this.#rebinding, aborted]);
-    } finally {
-      signal.removeEventListener('abort', stop!);
-    }
+    return this.#rebinding ?? Promise.resolve();
   }
 
   #reopen(): void {
@@ -391,6 +399,10 @@ export class HostMcpClient {
    * 送出之後（`onId` 叫過）W 不再計，工具逾時由宿主算（`toolCallTimeoutMs`），這裡只留一個比它晚 W 的保險計時。
    */
   async #request(method: string, params: unknown, options: CallOptions = {}): Promise<unknown> {
+    // 換綁定在飛（{@link HostMcpClient.retake}）時先等它：插話觸發的那一次之後不一定有人等。不算進 W。
+    if (this.#bound !== undefined && this.#rebinding !== undefined) {
+      await unlessAborted(this.#rebinding, options.signal);
+    }
     const waitMs = this.#options.rebindWaitMs ?? DEFAULT_REBIND_WAIT_MS;
     const abort = new AbortController();
     const forward = (): void => {

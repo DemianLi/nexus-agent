@@ -60,7 +60,7 @@ import type {
   SdkClient,
 } from '@nexus/mcp-pool';
 import { asAbort, ensureHub } from './hub.js';
-import { HostMcpClient } from './host-pool.js';
+import { HostMcpClient, unlessAborted } from './host-pool.js';
 import type { HostCaller } from './host-pool.js';
 import type { McpResourceRequest, McpSource } from './hub.js';
 
@@ -225,7 +225,8 @@ export const mcpConfigSchema = z.strictObject({
   toolCallTimeoutMs: z.number().int().positive().default(DEFAULT_TOOL_CALL_TIMEOUT_MS),
   /**
    * HTTP 的一次連線嘗試（從開始連到列完工具）最久幾毫秒，到了算那次失敗、照 `reconnect` 退避。省略即宿主的預設 30000。
-   * **只有宿主連（`per-thread`）看它**；`single` 與 CLI 由 SDK 自己的 60 秒逾時管，stdio 固定 30 秒。
+   * **只有宿主連時看它**（`per-thread` 的 serve，與帶 `--composition` 的 CLI）；`single` 與不帶 `--composition` 的 CLI 由 SDK 自己的 60 秒
+   * 逾時管，stdio 固定 30 秒。
    */
   connectTimeoutMs: z.number().int().positive().max(MAX_LIVENESS_TIMEOUT_MS).optional(),
   /**
@@ -510,28 +511,43 @@ interface JoinedSession {
   ): void;
 }
 
+/** 這一筆是不是人送來的一句：開一輪的、插話送進佇列的、插話送進模型的。 */
+function saidByUser({ type, data }: { readonly type: string; readonly data: unknown }): boolean {
+  const fields = data as {
+    readonly kind?: unknown;
+    readonly target?: unknown;
+    readonly inserted?: readonly { readonly source: { readonly kind: string } }[];
+    readonly source?: { readonly kind: string };
+  };
+  if (type === 'turn/start') return fields.kind === 'message';
+  if (type === 'user/message') return fields.source?.kind === 'user';
+  if (type !== 'inbox/spliced' || fields.target !== 'next-step') return false;
+  return fields.inserted?.some((item) => item.source.kind === 'user') === true;
+}
+
 /**
- * 走宿主的那一列：使用者送出下一句之後、叫模型之前，工具藏著就向宿主再取用一次（{@link HostMcpClient.retake}）。
- * 只認 root 日誌上人送的那一種輪（`turn/start` 的 `kind: 'message'`），接續既有日誌時重播出來的不算。
+ * 走宿主的那一列：使用者送出一句（含插話），工具藏著就向宿主再取用一次（{@link HostMcpClient.retake}）。送出當下就開始，
+ * 好幾台因此一起等；叫模型之前（`agent/pre-step`）等它落定。插話不一定經過 `agent/pre-step`，那一次的工具呼叫自己等。
+ * 只認 root 日誌，接續既有日誌時重播出來的不算。
  *
  * @returns 兩個登記的 disposer。
  */
 function retakeOnNextMessage(thread: ToolThread, client: HostMcpClient): (() => void)[] {
-  let said = false;
+  let taking: Promise<void> | undefined;
   return [
     thread.join!((raw) => {
       const subject = raw as JoinedSession;
       if (subject.address.kind !== 'root') return;
       const joinedAt = subject.log.length;
       subject.observe((event) => {
-        if (event.seq < joinedAt || event.type !== 'turn/start') return;
-        if ((event.data as { kind?: unknown }).kind === 'message') said = true;
+        if (event.seq >= joinedAt && saidByUser(event)) taking = client.retake();
       });
     }),
     thread.on!('agent/pre-step', async ({ signal }) => {
-      if (!said) return;
-      said = false;
-      await client.retake(signal);
+      const current = taking;
+      if (current === undefined) return;
+      taking = undefined;
+      await unlessAborted(current, signal);
     }),
   ];
 }
@@ -738,7 +754,7 @@ export const manifest = defineManifestV2({
   version: '0.6.0',
   owner: '平台團隊',
   contract: 'v2',
-  hooks: defineHooks('tools:gateRules', 'thread:admit', 'thread:section'),
+  hooks: defineHooks('tools:gateRules', 'thread:admit', 'thread:section', 'thread:agent/pre-step'),
   provides: [],
   consumes: [tools, hostPool, hostRowInterface, hostCredentials, hostSandbox, hostGuard],
   config: mcpConfigSchema,

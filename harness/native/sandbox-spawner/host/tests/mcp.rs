@@ -199,7 +199,9 @@ mod pool {
     use std::sync::{Arc, Mutex};
 
     use super::*;
-    use nexus_host::mcp::pool::{Acquired, Connector, Generation, Log, Pool, Status};
+    use nexus_host::mcp::pool::{
+        Acquired, Connector, Generation, Log, Pool, Status, FIRST_CONNECT_WAIT,
+    };
     use nexus_host::mcp::supervisor::{State, GENERATION_CLOSE_TIMEOUT};
     use tokio::sync::Notify;
 
@@ -970,6 +972,37 @@ mod pool {
         pool.close().await;
     }
 
+    /// 放棄後重起的那一輪還沒落定時，之後的取用只等到重起後 [`FIRST_CONNECT_WAIT`] 為止，過了就不等。
+    #[tokio::test]
+    async fn 重起的那一輪過了上限_之後的取用不再等() {
+        let fake = Fake::new([Step::Fail("連不上"), Step::Hang, Step::Hang]);
+        let (log, _) = logs();
+        let pool = Pool::new(fake.clone(), Vec::new(), log, Some(FIRST_CONNECT_WAIT));
+        let s = server(json!({ "reconnect": { "enabled": false } }));
+        let first = pool.acquire(&s, true).await.expect("照樣回");
+        until("放棄", || first.shared.gave_up()).await;
+        let start = std::time::Instant::now();
+        pool.acquire(&s, true).await.expect("重起的那一次");
+        assert!(start.elapsed() >= FIRST_CONNECT_WAIT);
+        let start = std::time::Instant::now();
+        let later = pool.acquire(&s, true).await.expect("照樣回");
+        assert!(start.elapsed() < Duration::from_secs(1));
+        assert!(
+            later
+                .error
+                .as_deref()
+                .is_some_and(|e| e.contains("still connecting after 5000ms")),
+            "{:?}",
+            later.error
+        );
+        // 管理者重連起的那一輪不算：照平常等。
+        first.shared.reconnect().expect("重連");
+        let start = std::time::Instant::now();
+        pool.acquire(&s, true).await.expect("照樣回");
+        assert!(start.elapsed() >= FIRST_CONNECT_WAIT);
+        pool.close().await;
+    }
+
     #[tokio::test]
     async fn 建立那一份的等待上限() {
         let fake = Fake::new([Step::Hang]);
@@ -1142,6 +1175,33 @@ mod http {
                 config[k] = v.clone();
             }
             Server::parse(&config).expect("設定")
+        }
+    }
+
+    /// 逾時的訊息跟別的連線錯誤一樣：網址不帶 query，秘密換掉（含出現在路徑裡的）。
+    #[tokio::test]
+    async fn 逾時的訊息不帶網址的_query_與秘密() {
+        let server_side = SilentServer::start(Silence::NoResponse);
+        let port = server_side.port;
+        let s = Server::parse(&json!({
+            "serverName": "silent",
+            "connection": {
+                "transport": "http",
+                "url": format!("http://127.0.0.1:{port}/hdr-41a-fake/mcp?token=q-77secret"),
+                "headers": { "X-Key": "hdr-41a-fake" },
+                "credentialHeaders": { "X-Key": "" },
+            },
+            "connectTimeoutMs": 100,
+        }))
+        .expect("設定");
+        let err = connect(&s, &client(), &s.secrets(), &quiet())
+            .await
+            .err()
+            .expect("要逾時");
+        assert!(err.contains("timed out after"), "{err}");
+        assert!(err.contains("/mcp\""), "網址不帶 query：{err}");
+        for secret in ["q-77secret", "hdr-41a-fake"] {
+            assert!(!err.contains(secret), "{err}");
         }
     }
 

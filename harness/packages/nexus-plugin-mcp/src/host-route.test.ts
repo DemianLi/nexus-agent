@@ -253,10 +253,10 @@ describe('放棄之後使用者送出下一句（#4603）', () => {
         holding = true;
       },
       release: () => held?.(),
-      step: () =>
+      step: (signal: AbortSignal = new AbortController().signal) =>
         (registry as InternalPluginRegistry).dispatch.waterfall(
           'agent/pre-step',
-          { threadId: 'root', step: 0, signal: new AbortController().signal },
+          { threadId: 'root', step: 0, signal },
           async () => ({ kind: 'continue' }),
         ),
     };
@@ -272,8 +272,9 @@ describe('放棄之後使用者送出下一句（#4603）', () => {
     await host.step();
     expect(host.opens()).toBe(1);
     said(host.root);
-    await host.step();
+    // 送出當下就開始，好幾台因此一起等。
     expect(host.opens()).toBe(2);
+    await host.step();
     await host.step();
     expect(host.opens()).toBe(2);
     // 下一句再試一輪。
@@ -296,6 +297,65 @@ describe('放棄之後使用者送出下一句（#4603）', () => {
     host.release();
     await step;
     expect(stepped).toBe(true);
+  });
+
+  it('那一輪中止就不等取用', async () => {
+    const host = await thread();
+    host.giveUp();
+    host.hold();
+    said(host.root);
+    const abort = new AbortController();
+    let stepped = false;
+    const step = host.step(abort.signal).then(() => {
+      stepped = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(stepped).toBe(false);
+    abort.abort();
+    await step;
+  });
+
+  it('插話：送進佇列當下就取用，不等叫模型之前', async () => {
+    const host = await thread();
+    host.giveUp();
+    host.root.append('inbox/spliced', {
+      target: 'next-step',
+      start: 0,
+      inserted: [{ id: 'a', text: '再試一次', source: { kind: 'user' } }],
+    } as never);
+    expect(host.opens()).toBe(2);
+  });
+
+  it('插話：送出時還沒藏、領走時藏了，領走那一刻取用', async () => {
+    const host = await thread();
+    host.giveUp();
+    host.root.append('user/message', {
+      message: { type: 'human', data: { content: '再試一次' } },
+      source: { kind: 'user' },
+    } as never);
+    expect(host.opens()).toBe(2);
+  });
+
+  it('不是人送的插話與排隊：不取用', async () => {
+    const host = await thread();
+    host.giveUp();
+    host.root.append('inbox/spliced', {
+      target: 'next-step',
+      start: 0,
+      inserted: [{ id: 'a', text: '結算', source: { kind: 'subagent-settled' } }],
+    } as never);
+    host.root.append('inbox/spliced', {
+      target: 'next-turn',
+      start: 0,
+      inserted: [{ id: 'b', text: '排著', source: { kind: 'user' } }],
+    } as never);
+    host.root.append('inbox/spliced', { target: 'next-step', start: 0, removedCount: 1 } as never);
+    host.root.append('user/message', {
+      message: { type: 'human', data: { content: '提醒' } },
+      source: { kind: 'plugin' },
+    } as never);
+    await host.step();
+    expect(host.opens()).toBe(1);
   });
 
   it('沒藏著時送一句：不取用', async () => {

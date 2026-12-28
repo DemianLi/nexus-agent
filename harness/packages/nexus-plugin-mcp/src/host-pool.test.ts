@@ -186,12 +186,11 @@ describe('HostMcpClient 的 hidden', () => {
 
 describe('HostMcpClient.retake', () => {
   const hiddenDoc = () => ({ tools: [], instructions: '', warning: null, hidden: true });
-  const live = new AbortController().signal;
 
   it('沒藏著（含正在重試）不再 open', async () => {
     const host = fakeHost({});
     const client = await HostMcpClient.open(host.caller, { server, elicitation: false });
-    await client.retake(live);
+    await client.retake();
     expect(host.opens()).toHaveLength(1);
   });
 
@@ -205,7 +204,7 @@ describe('HostMcpClient.retake', () => {
       log: (message) => logs.push(message),
     });
     doc.hidden = false;
-    await client.retake(live);
+    await client.retake();
     const [first, second] = host.opens();
     expect(client.hidden).toBe(false);
     expect(first?.options.signal?.aborted).toBe(true);
@@ -217,32 +216,41 @@ describe('HostMcpClient.retake', () => {
     expect(logs).toEqual([]);
   });
 
-  it('等新的 ready 才回；signal 中止就不等；同時兩次只發一次 open', async () => {
-    const host = fakeHost({ doc: hiddenDoc() });
+  it('等新的 ready 才回；同時兩次只發一次 open；工具呼叫也先等它', async () => {
+    const host = fakeHost({ doc: hiddenDoc(), onCall: (call) => answer(call, { resources: [] }) });
     const client = await HostMcpClient.open(host.caller, { server, elicitation: false });
     host.holdOpens();
     let done = 0;
     const count = (): void => {
       done += 1;
     };
-    const abort = new AbortController();
-    const aborted = client.retake(abort.signal).then(count);
-    const waiting = client.retake(live).then(count);
+    const taking = [client.retake().then(count), client.retake().then(count)];
+    const calling = client.listResources().then(count);
     await new Promise((resolve) => setTimeout(resolve, 5));
-    expect([done, host.opens().length]).toEqual([0, 2]);
-    abort.abort();
-    await aborted;
-    expect(done).toBe(1);
+    expect([done, host.opens().length, host.calls.length]).toEqual([0, 2, 2]);
     host.releaseOpens();
-    await waiting;
-    expect(done).toBe(2);
+    await Promise.all([...taking, calling]);
+    expect(done).toBe(3);
+    expect(host.calls.at(-1)?.payload).toMatchObject({ open: host.opens()[1]?.id });
+  });
+
+  it('呼叫端中止就不等換綁定', async () => {
+    const host = fakeHost({ doc: hiddenDoc() });
+    const client = await HostMcpClient.open(host.caller, { server, elicitation: false });
+    host.holdOpens();
+    void client.retake();
+    const abort = new AbortController();
+    const calling = client.listResources(undefined, { signal: abort.signal });
+    abort.abort();
+    await expect(calling).rejects.toThrow();
+    expect(host.calls.filter((call) => call.method === 'call')).toEqual([]);
   });
 
   it('宿主回錯：舊綁定照留，還是藏著', async () => {
     const host = fakeHost({ doc: hiddenDoc() });
     const client = await HostMcpClient.open(host.caller, { server, elicitation: false });
     host.holdOpens();
-    const taking = client.retake(live);
+    const taking = client.retake();
     host.opens()[1]?.reject(new HostError('service_error', 'failOnStartupError'));
     await taking;
     expect(client.hidden).toBe(true);
@@ -251,14 +259,11 @@ describe('HostMcpClient.retake', () => {
     expect(client.hidden).toBe(false);
   });
 
-  it('已經中止的 signal、關掉的 client：不 open', async () => {
+  it('關掉的 client 不 open', async () => {
     const host = fakeHost({ doc: hiddenDoc() });
     const client = await HostMcpClient.open(host.caller, { server, elicitation: false });
-    const abort = new AbortController();
-    abort.abort();
-    await client.retake(abort.signal);
     await client.close();
-    await client.retake(live);
+    await client.retake();
     expect(host.opens()).toHaveLength(1);
   });
 });

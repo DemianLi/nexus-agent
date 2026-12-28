@@ -405,7 +405,8 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 
 ### 取用等多久
 
-- 建立或重起那一份的取用，和其他取用，都最多等 5 秒。
+- 建立或重起那一份的取用，和其他取用，都最多等 5 秒。放棄後由取用重起的那一輪例外：之後的取用只等到重起後 5 秒，過了還在重試就當場回。
+- 使用者送出一句（含插話），工具藏著的每一台都同時取用一次，所以好幾台一起等。
 - 到期或第一次失敗時，寫了 `failOnStartupError` 的回錯，沒寫的把錯誤放在 `warning` 照樣回。
 - 到期還在連的那一份留著，在背景繼續連。
 - 寫了 `failOnStartupError`、在期限內就失敗的，從表裡拿掉並收掉，但留在關池的清單裡。反覆取用連不上的 server，這個清單會一直變長。
@@ -582,11 +583,11 @@ CLI 的組合模式帶 `--live` 時，`parentEnv` 包含兩層 `.env` 的值，�
 
 宿主每一條錯誤出口是不是都遮過，沒有逐條量過。
 
-選「在同一份上重起」的理由見 [ADR 0009](../adr/0009-mcp-open-conversations-recover.md)。`until the plugin is assembled again` 這類訊息跟 TypeScript 一樣，但在宿主上，開新對話或手動重連就會恢復。
+選「在同一份上重起」的理由見 [ADR 0009](../adr/0009-mcp-open-conversations-recover.md)。`until the plugin is assembled again` 這類訊息跟 TypeScript 一樣，但在宿主上，開新對話、手動重連，或在斷線前開的對話送出下一句就會恢復。
 
 discover 要 10 到 60 秒才回的 stdio 新協定 server，宿主會改走 `initialize`。那台 server 不收 `initialize` 的話，宿主連不上。HTTP server 的 discover 超過 10 秒才回時，宿主連不上：遲到的回應跟 `initialize` 的編號對不上，`connectTimeoutMs` 調大也一樣。10 秒是 rmcp 的私有常數，改不了。
 
-`connectTimeoutMs` 只有宿主看。`single` 與 CLI 收下但不用。
+`connectTimeoutMs` 只有宿主看：`per-thread` 的 `serve` 與帶 `--composition` 的 CLI。`single` 與不帶 `--composition` 的 CLI 收下但不用。
 
 TypeScript 的 `probeLiveness` 在宿主路徑上沒有作用，它問的是 `open` 當下的清單，不會送到 server。
 

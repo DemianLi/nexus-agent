@@ -98,12 +98,27 @@ async function startBreakable() {
   return { url: fixture.url, close: () => fixture.close(), state };
 }
 
-async function start(composition: boolean, url: string) {
+const CALL = { content: '', toolCalls: [{ name: TOOL, args: {} }] };
+const DONE = { content: '收工' };
+const EACH_TURN_CALLS = [CALL, DONE, CALL, DONE, CALL, DONE];
+/** 第二輪的收尾講得很慢（約 8 秒），放棄與修好都發生在它講話的時候。 */
+const SLOW_SECOND_TURN = [
+  CALL,
+  DONE,
+  CALL,
+  { content: '慢'.repeat(80), tokenDelayMs: 100 },
+  CALL,
+  DONE,
+];
+
+async function start(
+  composition: boolean,
+  url: string,
+  script: Parameters<typeof scriptedPatchText>[0],
+) {
   const dir = await mkdtemp(join(tmpdir(), 'nexus-per-thread-mcp-giveup-'));
   temps.trackTemp(dir);
   const patch = join(dir, 'script.patch.yml');
-  const call = { content: '', toolCalls: [{ name: TOOL, args: {} }] };
-  const done = { content: '收工' };
   const rows = [
     '- id: process-model',
     '  config:',
@@ -112,7 +127,7 @@ async function start(composition: boolean, url: string) {
     ...(composition ? ['    composition: true'] : []),
     '',
   ].join('\n');
-  await writeFile(patch, scriptedPatchText([call, done, call, done, call, done], rows), 'utf8');
+  await writeFile(patch, scriptedPatchText(script, rows), 'utf8');
   const home = join(dir, 'home');
   const harnessHome = join(home, 'harness-home');
   await mkdir(harnessHome, { recursive: true, mode: 0o700 });
@@ -191,7 +206,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：放棄重連之後再送
       if (composition && COMPOSITION === undefined) return;
       const server = await startBreakable();
       onTestFinished(() => server.close());
-      const running = await start(composition, server.url);
+      const running = await start(composition, server.url, EACH_TURN_CALLS);
       onTestFailed(() => {
         console.log(running.log().slice(-20_000));
       });
@@ -214,6 +229,38 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：放棄重連之後再送
         /^done .*回來了/su,
       );
       expect(server.state.initializes).toBe(before + 1);
+    },
+    240_000,
+  );
+
+  it.each([
+    ['組合模式關著', false],
+    ['組合模式開著（出貨）', true],
+  ])(
+    '%s：一輪跑著時插話，也重新連一輪',
+    async (_name, composition) => {
+      if (composition && COMPOSITION === undefined) return;
+      const server = await startBreakable();
+      onTestFinished(() => server.close());
+      const running = await start(composition, server.url, SLOW_SECOND_TURN);
+      onTestFailed(() => {
+        console.log(running.log().slice(-20_000));
+      });
+      const { client } = running;
+      await turn(client, 'steered-thread', '查');
+
+      server.state.broken = true;
+      const events = await client.openEvents('steered-thread');
+      const folded = foldTurn(events);
+      await client.runStart('steered-thread', '再查');
+      await expect
+        .poll(() => running.log(), { timeout: 30_000 })
+        .toContain('giving up after 2 consecutive failed reconnect attempts');
+      server.state.broken = false;
+      await client.runStart('steered-thread', '好了，再試一次', { mode: 'steer' });
+
+      expect(lastTool(await folded)).toMatch(/^done .*回來了/su);
+      await events.return?.(undefined);
     },
     240_000,
   );

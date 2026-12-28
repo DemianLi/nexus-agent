@@ -49,7 +49,7 @@ server-qualified 形狀。（**只有乾淨的名字對得上**，被正規化�
 | `connection.url`       | http      | 是   | server 網址                                                                                |
 | `connection.headers`   | http      | 否   | 額外標頭（授權用）；值可以寫 `{ credential: <名字>, prefix?: <前綴> }`（見憑證）           |
 | `toolCallTimeoutMs`    | 兩者      | 否   | 一次 `tools/call` 的逾時，預設 60000                                                       |
-| `connectTimeoutMs`     | http      | 否   | 一次連線嘗試（開始連到列完工具）最久幾毫秒，預設 30000；只有 `per-thread` 的宿主看它      |
+| `connectTimeoutMs`     | http      | 否   | 一次連線嘗試（開始連到列完工具）最久幾毫秒，預設 30000；只有宿主看它（`per-thread`、`--composition` 的 CLI）      |
 | `livenessTimeoutMs`    | stdio     | 否   | 呼叫逾時或被停止之後等探活回應多久，預設 15000，上限 2147483647；沒回應就收掉重連（見行為） |
 | `failOnStartupError`   | 兩者      | 否   | 掛上那一刻套不上沙箱、連不上、列不出工具或註冊不上時要不要讓這一列失敗，預設 `false`（見行為）         |
 | `maxInstructionBytes`  | 兩者      | 否   | server 指引**連同出處標頭**的 UTF-8 位元組上限，預設 32768；超過算連線失敗（同上，不截斷） |
@@ -113,7 +113,7 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
   清單登記同一批工具。連回來之後同一批工具物件又叫得動，工具定義逐位元組
   不變，提示詞前綴不會因重連失效。**放棄之後**那台的工具從每次模型請求的工具清單拿掉（註冊表上仍在，呼叫得到「已放棄重連」），
   要等重新組裝（`serve` 的下一條對話、或重啟）才恢復：`serve` 下一條對話取用時，池替那一份重開一個監督者、重新起算預算，開著的
-  對話照舊隱藏（`process-model: per-thread` 的連線在宿主，開著的對話跟著恢復，開著的對話送出下一句也會重起，另有手動重連、停用、啟用（管理者的入口還沒做，#3608），見
+  對話照舊隱藏（`process-model: per-thread` 的連線在宿主，開著的對話跟著恢復，斷線前開的對話送出下一句也會重起，另有手動重連、停用、啟用（管理者的入口還沒做，#3608），見
   [`docs/internals/mcp-host.md`](../../../docs/internals/mcp-host.md)〈連線池〉）。`reconnect.enabled: false` 關掉自動重連（工具照列、呼叫失敗，直到重新組裝）。重連的進度——掉線、第 n 次嘗試、
   放棄、連回來——CLI 交給 `thread.logger`（記在這一列名下，印到標準錯誤、帶 `[外掛]` 前綴）；`serve` 的連線
   不屬於哪一條對話，記進伺服器日誌的 `mcp` logger，本文是 `mcp-client(<名字>): …`。偵測的來源：SDK client 的 `onclose`（子行程被殺立刻觸發）；工具／資源呼叫
