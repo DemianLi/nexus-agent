@@ -162,7 +162,7 @@ nexus-host [--plugins <檔>] --socket <路徑>
 
 | 回報 | 活著、沒被隔離的前台、對話行程或組合行程 [n7] | 已隔離的 | 不是我們的（含 pid 0） |
 | --- | --- | --- | --- |
-| `violation` | 隔離到它結束；寫 `protocol` 稽核（`role` 是 `front`／`conversation`／`composition`）；宿主 `ready` 而且沒在停，就送 `quarantine`；不記警告 [s1][s2][n2]；宿主重起重送的表裡沒有它的 `grant`、有它的 `quarantine` [s9][s16][s17]；序號對不上的、序號 0 的照最右邊「不是我們的」那一格 [s10][s12][s13] | 稽核不再寫（每個身分只有剛隔離那一行），只記運作 log；只在剛隔離時送過那一次 `quarantine` [s3][s4]；序號 0 的也認得是它 [s11]；不記警告 [s4] | 寫稽核，`role` 是 `unknown`；不隔離、不記警告、不送 `quarantine` [s5][s8] |
+| `violation` | 隔離到它結束；寫 `protocol` 稽核（`role` 是 `front`／`conversation`／`composition`）；宿主 `ready` 而且沒在停，就送 `quarantine`；不記警告 [s1][s2][n2]；宿主重起重送的表裡沒有它的 `grant`、有它的 `quarantine`，其他行程的照樣是 `grant` [s9][s16][s17][s18]；序號對不上的、序號 0 的照最右邊「不是我們的」那一格 [s10][s12][s13] | 稽核不再寫（每個身分只有剛隔離那一行），只記運作 log；只在剛隔離時送過那一次 `quarantine` [s3][s4]；序號 0 的也認得是它 [s11]；不記警告 [s4] | 寫稽核，`role` 是 `unknown`；不隔離、不記警告、不送 `quarantine` [s5][s8] |
 | `unregistered` | 不隔離、不寫稽核；運作 log（監督行程的 stderr）記一行警告，帶 pid 與宿主的連線編號，不帶 token [s6] | 照 `violation` 那一格 [s4][s7] | 照 `violation` 那一格 [s5][s8] |
 
 **釘住各格的測試**（`host/tests/host.rs` 是 t，`tests/supervisor.rs` 與 `src/supervisor/mod.rs` 的單元測試是 s）
@@ -213,6 +213,7 @@ nexus-host [--plugins <檔>] --socket <路徑>
 - s15 `a_host_that_cannot_take_a_revoke_is_killed_once_per_reap_and_restarts`（同一輪收屍收到兩個身分、宿主收不下：只印一次、只殺一次，之後照退避重起）
 - s16 `a_quarantined_front_is_still_quarantined_on_a_restarted_host`
 - s17 `a_quarantined_composition_is_still_quarantined_on_a_restarted_host`
+- s18 `a_quarantined_conversation_is_the_only_one_quarantined_on_a_restarted_host`（s16、s17、s18 都是前台加兩對，只有一個違規，比對重送的整張表：違規的只有 `quarantine`，其他的只有 `grant`）
 
 **不測的格與原因**
 
@@ -222,7 +223,7 @@ nexus-host [--plugins <檔>] --socket <路徑>
 - n4 A⁺、A⁰、R 的 5 s 逾時：跟 A⁻ 同一行判斷（`retain` 只看有沒有送過 `hello` 與連上多久，不看表），只測 A⁻（t16）。
 - n5 B 的「accept 之後照 A」沒有專門的測試：每條測試的連線都先經過 backlog 才被 accept。新登記只改表、不碰連線，`hello` 驗的是驗那一刻的表（先讀乾淨控制通道），所以登記在 accept 之前或之後到，結果一樣；accept 不讀資料，EOF 照 A 那幾列的 `retain` 處理（讀碼）。
 - n6 已驗過身分的連線送重複的 `hello` 或壞框時，撤銷剛好已經寫進 pipe、宿主還沒讀：宿主先讀乾淨控制通道，這條連線先變成撤過，結果跟 R 那一列的壞框格一樣：回 `rejected`、報 `unregistered`，理由照違規（`重複的 hello` 或框的錯），不撤表上那一筆。窗口只有幾行程式，測試造不穩。
-- n7 前台的格跟對話行程走同一段程式（`role` 換成 `front`），監督行程這邊的測試只用對話行程。
+- n7 前台、對話行程與組合行程各有自己的分支：`on_violation` 認回報是誰的，`grant_of` 找它在表上的那一筆（`on_unregistered` 也靠它），`quarantined` 查它隔離了沒有。重送的表三種角色都測（s16、s17、s18，也守著沒違規的不會收到 `quarantine`）；其他格（序號、重複回報、`unregistered`）的測試只用對話行程。
 - n8 「撤 pid」的前三件在 `Host::revoke`；不收 backlog 是因為違規時 `violate` 直接呼叫它，收監督行程的 `revoke` 時才由 `Host::sync` 先 `accept(usize::MAX)` 再呼叫它。表上拿掉由 t1、t2、t3、t14 釘住；還沒送 `hello` 的記成撤過由 t13、t18；驗過身分的斷由 t2；不收 backlog 沒有測試，要讓連線停在 backlog 得先把連線數撐到上限（t8 的做法），沒另外造。
 - n9 U：`synced` 之前的 `revoke` 照常套用，但協定上它不會比 `synced` 早到（監督行程只對 `ready` 的宿主送 `revoke`，而設 `ready`、送表、送 `synced` 在同一段）；到齊之前連線的 fd 放 `-1`，所以對方先關掉的連線要等 5 s 逾時才收（不是 `POLLHUP` 空轉）；兩者測試都抓不到，靠讀碼。
 

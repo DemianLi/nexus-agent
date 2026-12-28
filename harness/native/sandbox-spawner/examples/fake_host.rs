@@ -1,7 +1,7 @@
 //! 監督行程整合測試用的假宿主：照控制通道的協定握手、記下收到的身分表，不收連線。真的宿主是 `nexus-host`。
 //!
 //! ```text
-//! fake_host [--version <n>] [--exit-before-ready <碼>] [--no-ready] [--crash-once <標記檔>] [--unregistered-once <標記檔>] [--violate-conversations] [--violate-role <front|composition>] [--violate-twice] [--then-unregistered <理由>] [--report-strangers] [--stale-generation] [--zero-generation] [--then-zero-generation] [--deaf-on <thread>] [--close-stdout-on-eof] --socket <路徑>
+//! fake_host [--version <n>] [--exit-before-ready <碼>] [--no-ready] [--crash-once <標記檔>] [--unregistered-once <標記檔>] [--violate-conversations] [--violate-role <front|conversation|composition>] [--violate-twice] [--then-unregistered <理由>] [--report-strangers] [--stale-generation] [--zero-generation] [--then-zero-generation] [--deaf-on <thread>] [--close-stdout-on-eof] --socket <路徑>
 //! ```
 //!
 //! - 一起來送 `hello`（版本照 `--version`，預設 [`PROTOCOL_VERSION`]），等到監督行程的 `hello` 才往下。
@@ -9,7 +9,7 @@
 //! - `--crash-once`：送 `ready`、收到第一筆身分之後，標記檔不在就建它、以 9 結束；在就照常。
 //! - `--unregistered-once`：收到第一筆對話行程的身分之後，標記檔不在就建它、對那個 pid 回報 `unregistered`、以 9 結束；在就照常。
 //! - `--violate-conversations`：每收到一筆對話行程的身分，就對那個 pid 回報 `violation`（理由「測試違規」），照常跑下去。
-//! - `--violate-role`：同上，但對象換成這個角色的身分，只報 `violation`。
+//! - `--violate-role`：只對這個角色第一筆收到的身分回報一次 `violation`（理由「測試違規」），同角色的其他身分不報。
 //! - `--violate-twice`：同 `--violate-conversations`，但每一筆連報兩次。
 //! - `--then-unregistered`：同 `--violate-conversations`，報完 `violation` 再對同一個 pid 報一筆 `unregistered`，理由照給的。
 //! - `--report-strangers`：同 `--violate-conversations`，但先對 pid 0 各報一筆 `violation`（理由「測試違規」）與 `unregistered`（理由「沒有登記」）。
@@ -42,7 +42,7 @@ fn main() {
     let no_ready = args.iter().any(|a| a == "--no-ready");
     let crash_once = value("--crash-once");
     let unregistered_once = value("--unregistered-once");
-    let violate_role = value("--violate-role");
+    let mut violate_role = value("--violate-role");
     let violate_twice = args.iter().any(|a| a == "--violate-twice");
     let then_unregistered = value("--then-unregistered");
     let report_strangers = args.iter().any(|a| a == "--report-strangers");
@@ -157,6 +157,7 @@ fn main() {
                         });
                     }
                     if violate_role.as_deref() == Some(role) {
+                        violate_role = None;
                         report(&HostReport::Violation {
                             pid,
                             generation,
