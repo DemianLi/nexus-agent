@@ -19,7 +19,7 @@
  * 宿主連線的協定版本，跟 `host_protocol.rs` 的 `HOST_PROTOCOL_VERSION` 與向量檔的 `protocolVersion` 相同。
  * 跟監督行程控制通道的版本各自獨立。
  */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 /** 一框最長多少，跟 `host_protocol.rs` 的 `MAX_FRAME` 相同。 */
 export const MAX_FRAME = 256 * 1024;
@@ -44,6 +44,14 @@ export const HOST_ERROR_CODES = [
 
 export type HostErrorCode = (typeof HOST_ERROR_CODES)[number];
 
+/**
+ * `rejected` 叫客戶端接下來怎麼做，跟 `host_protocol.rs` 的 `RejectCode` 相同：`retry_later` 照退避重連，`quarantined` 是這個行程到結束為止
+ * 都不會再被收。客戶端只看它，不看 `reason`。
+ */
+export const HOST_REJECT_CODES = ['retry_later', 'quarantined'] as const;
+
+export type HostRejectCode = (typeof HOST_REJECT_CODES)[number];
+
 export type Side = 'c' | 'h';
 
 /** 過橋的資料。型別是一般的 JSON 值；宿主收得比較少（見檔頭），由 {@link encodeClientMessage} 在送出前核。 */
@@ -64,7 +72,7 @@ export type ClientMessage =
 
 export type HostMessage =
   | { readonly type: 'hello'; readonly version: number }
-  | { readonly type: 'rejected'; readonly reason: string }
+  | { readonly type: 'rejected'; readonly code: HostRejectCode; readonly reason: string }
   | {
       readonly type: 'chunk';
       readonly side: Side;
@@ -191,6 +199,12 @@ function asString(value: unknown): string {
   return value;
 }
 
+function asRejectCode(value: unknown): HostRejectCode {
+  const code = HOST_REJECT_CODES.find((known) => known === value);
+  if (code === undefined) throw new HostProtocolError('不認得的拒絕碼');
+  return code;
+}
+
 function asSide(value: unknown): Side {
   if (value !== 'c' && value !== 'h') throw new HostProtocolError('side 要是 c 或 h');
   return value;
@@ -248,8 +262,12 @@ export function decodeHostMessage(payload: Buffer): HostMessage {
       return { type: 'hello', version };
     }
     case 'rejected':
-      exactFields(fields, ['reason']);
-      return { type: 'rejected', reason: asString(fields.reason) };
+      exactFields(fields, ['code', 'reason']);
+      return {
+        type: 'rejected',
+        code: asRejectCode(fields.code),
+        reason: asString(fields.reason),
+      };
     case 'chunk':
       exactFields(fields, ['side', 'id', 'seq', 'payload']);
       return {

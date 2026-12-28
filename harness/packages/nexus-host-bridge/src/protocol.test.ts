@@ -6,6 +6,7 @@ import { PairFrameReader } from './pair-protocol.js';
 import {
   FrameReader,
   HOST_ERROR_CODES,
+  HOST_REJECT_CODES,
   HostProtocolError,
   MAX_DEPTH,
   MAX_FRAME,
@@ -24,6 +25,7 @@ interface Vectors {
   readonly maxId: number;
   readonly maxDepth: number;
   readonly errorCodes: readonly string[];
+  readonly rejectCodes: readonly string[];
   readonly invalidHostMessages: readonly {
     readonly name: string;
     readonly json: string;
@@ -53,6 +55,7 @@ describe('宿主協定，跟 host_protocol.rs 對同一份向量檔', () => {
     expect(MAX_ID).toBe(vectors.maxId);
     expect(MAX_DEPTH).toBe(vectors.maxDepth);
     expect(HOST_ERROR_CODES).toEqual(vectors.errorCodes);
+    expect(HOST_REJECT_CODES).toEqual(vectors.rejectCodes);
   });
 
   it.each(vectors.invalidHostMessages)('宿主的訊息不合：$name', ({ json, error }) => {
@@ -95,7 +98,9 @@ describe('decodeHostMessage', () => {
     ['多出欄位', '{"type":"hello","version":3,"x":1}'],
     ['版本是負的', '{"type":"hello","version":-1}'],
     ['版本是小數', '{"type":"hello","version":1.5}'],
-    ['reason 不是字串', '{"type":"rejected","reason":1}'],
+    ['reason 不是字串', '{"type":"rejected","code":"retry_later","reason":1}'],
+    ['沒有 code', '{"type":"rejected","reason":"r"}'],
+    ['不認得的 code', '{"type":"rejected","code":"later","reason":"r"}'],
   ])('%s 丟 HostProtocolError', (_name, json) => {
     expect(() => decodeHostMessage(Buffer.from(json, 'utf8'))).toThrow(HostProtocolError);
   });

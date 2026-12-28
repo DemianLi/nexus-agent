@@ -173,7 +173,7 @@ describe('e2eServeInvocation：NEXUS_E2E_PROCESS_MODEL 是別的值', () => {
 });
 
 describe('子行程怎麼起', () => {
-  it('帳號 CLI 與 serve 都用 node --import 載入 tsx、關掉轉譯快取，不繼承呼叫端環境', async () => {
+  it('帳號 CLI 與 serve 都用純 node 起、不載入 tsx，不繼承呼叫端環境', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'nexus-fake-entry-'));
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     const record = (name: string): string =>
@@ -199,10 +199,10 @@ describe('子行程怎麼起', () => {
         execArgv: string[];
         env: Record<string, string>;
       };
-      // 經 `tsx` 指令起的話，多一個 preflight 的 `--require`。
-      expect(child.execArgv, name).toEqual(['--import', import.meta.resolve('tsx')]);
-      expect(child.env.TSX_DISABLE_CACHE, name).toBe('1');
-      expect(child.env.NEXUS_E2E_CALLER_ONLY, name).toBeUndefined();
+      expect(child.execArgv, name).toEqual([]);
+      // `__CF_USER_TEXT_ENCODING` 是 macOS 自己加的。
+      const keys = Object.keys(child.env).filter((key) => key !== '__CF_USER_TEXT_ENCODING');
+      expect(keys.sort(), name).toEqual(['HOME', 'NEXUS_AGENT_HOME', 'PATH']);
     }
   }, 30_000);
 });

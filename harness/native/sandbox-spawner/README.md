@@ -47,7 +47,7 @@ nexus-supervisor --run-dir <目錄> --audit <檔> --front <程式> [--front-arg 
 - 核准回條（#2572）：前台（harness 的啟動器在組合行程有會話日誌根時要它送）收到人的核准就送 `approve`（自己編的號、thread、interrupt id），拿到同號、`recorded` 為真的 `approved` 才把那個回答轉給對話行程。這條 thread 有送過 `hello`、沒在收的組合行程，就經控制通道轉給它，它回 `approved` 才轉回前台（`recorded` 為真）；沒有的（不成對、那一對不在、還沒送 `hello`、正在收）監督行程直接回假。組合行程在回之前結束，前台收到的是 `down`。
 - MCP 試連（#3814）：`mcp-probe` 是前台經監督行程請組合行程代開一列 MCP 的轉送（前台目前不送：起動時的試連改叫宿主的 `probe`，見 `docs/internals/mcp-host.md`〈起動時的試連〉）。前台送一則 `mcp-probe`（自己編的號、宿主 `servers` 表上的名字）時，監督行程另編自己的號（整個監督行程裡不重複；前台重起後從頭編，舊前台那幾次的回答才不會配上新前台同號的），交給一個送過 `hello`、沒在收、沒被隔離的組合行程，它回同號的 `mcp-probed`（`ready`、`warning` 帶原因、`failed` 帶宿主的錯誤碼與訊息）就換回前台的號、原樣轉回前台。沒有可交的組合行程時排著，下一個組合行程送 `hello` 就交；交出去的那個在回答之前收完屍，改交下一個；前台結束時排著的與交出去還沒回的一起清掉。沒給 `--composition` 當場回 `failed`（`service_error`）。
 - 拆除梯度：關 stdin → `--eof-grace-ms` → 群組 SIGTERM → `--term-grace-ms` → 群組 SIGKILL；leader 結束時再對它的群組送一次 SIGKILL。RSS 超過上限與心跳斷了太久的不走梯度，當場對群組送 SIGKILL。
-- 宿主（`--host`，#2569）：見下面〈宿主 `nexus-host`〉。argv 是 `<程式> <--host-arg>... --socket <--run-dir>/host.sock`，stdin／stdout 是控制通道，stderr 照監督行程的。它送 `ready` 之後，監督行程把身分表（每個前台、對話行程與組合行程一筆：pid、token、角色、綁的 thread）整張送過去；之後起的行程在 spawn 當下、把 token 交給它之前先送那一筆，指派 thread 時更新，收屍之前撤掉：宿主 `ready` 而且沒在停才送，撤銷寫進給宿主的 pipe 才收屍，500 ms 內寫不進去就殺掉宿主的群組。每一筆另帶一個序號：監督行程每 spawn 一個行程就發一個新的，pid 被重用之後的新行程不同。宿主回報某個 pid 違反協定（`violation`）時帶回那條連線所屬那一筆的序號；監督行程寫一行稽核，pid 與序號都對上現在的前台、對話行程或組合行程的，就隔離到它結束，宿主重起重送的表裡也不再有它；剛隔離時，宿主 `ready` 而且沒在停的，也經同一條通道再送一次 `revoke`，蓋掉可能還排在監督行程這邊、沒寫出去的那一筆 `grant`。序號對不上的，是同一個 pid 號碼上一個行程的回報，只寫稽核。序號 0 是宿主表上沒有那個 pid 時、還沒送 `hello` 的連線報的：已經隔離的（那一筆撤掉了）照它的身分記；沒被隔離的只寫稽核，因為上一個行程在收屍之前寫進 pipe 的 0，讀到時重用同一個 pid 的新行程正是沒被隔離的。代價是那一筆還沒寫進宿主 pipe 的活行程在 `hello` 之前送壞框不會被隔離：那條連線已經斷了，那一筆到了之後再犯就帶它自己的序號。回報 pid 不在宿主表上（`unregistered`）的，是活著、沒被隔離的前台、對話行程或組合行程就不算違規（那一筆還沒寫進宿主的 pipe：宿主剛起來或剛重起，或還排在監督行程這邊；或是撤銷之前就連上的連線：pid 被重用、同一個號碼上一個行程留下的，或重用得比宿主讀 pipe 快、新行程先連上的），只在監督行程的 stderr 記一行警告，帶 pid 與宿主的連線編號；其餘照違規記。宿主結束就照退避重起：第一次等 `--host-backoff-ms`，之後每次加倍到 `--host-backoff-max-ms`，活過 `--host-stable-ms` 才結束的回到起始。`ready` 之前的失敗（沒起成、`ready` 之前結束、`--host-ready-timeout-ms` 內沒 `ready`）連續 `--host-start-failures` 次，整台停機、回 4；`ready` 一次就歸零。`ready` 之後的失敗不算，只退避重起。宿主在 `ready` 之前報 `config-broken`，或回 4（插件清單壞了），稽核那一行的 `error` 是「宿主設定壞了：」接宿主報的那一句（沒收到 `config-broken` 就只有前半）。這個監督行程起來之後宿主還沒 `ready` 過的，設定錯每次重起都一樣，不重起，整台直接停機、回 5；`ready` 過的照退避重起（清單修好，下一次重起就接上），跟 `ready` 之後的失敗一樣不算進連續失敗的次數，不會讓整台停機。
+- 宿主（`--host`，#2569）：見下面〈宿主 `nexus-host`〉。argv 是 `<程式> <--host-arg>... --socket <--run-dir>/host.sock`，stdin／stdout 是控制通道，stderr 照監督行程的。它送 `ready` 之後，監督行程把身分表（每個前台、對話行程與組合行程一筆：pid、token、角色、綁的 thread）整張送過去；之後起的行程在 spawn 當下、把 token 交給它之前先送那一筆，指派 thread 時更新，收屍之前撤掉：宿主 `ready` 而且沒在停才送，撤銷寫進給宿主的 pipe 才收屍，500 ms 內寫不進去就殺掉宿主的群組。每一筆另帶一個序號：監督行程每 spawn 一個行程就發一個新的，pid 被重用之後的新行程不同。宿主回報某個 pid 違反協定（`violation`）時帶回那條連線所屬那一筆的序號；pid 與序號都對上現在的前台、對話行程或組合行程的，就隔離到它結束，只在剛隔離時寫一行稽核，宿主重起重送的表裡沒有它的 `grant`、有它的 `quarantine`；剛隔離時，宿主 `ready` 而且沒在停的，也經同一條通道送一次 `quarantine`，叫宿主記住它，並蓋掉可能還排在監督行程這邊、沒寫出去的那一筆 `grant`。序號對不上的，是同一個 pid 號碼上一個行程的回報，只寫稽核。序號 0 是宿主表上沒有那個 pid 時、還沒送 `hello` 的連線報的：已經隔離的（那一筆撤掉了）認得是它，不再寫稽核；沒被隔離的只寫稽核，因為上一個行程在收屍之前寫進 pipe 的 0，讀到時重用同一個 pid 的新行程正是沒被隔離的。代價是那一筆還沒寫進宿主 pipe 的活行程在 `hello` 之前送壞框不會被隔離：那條連線已經斷了，那一筆到了之後再犯就帶它自己的序號。回報 pid 不在宿主表上（`unregistered`）的，是活著、沒被隔離的前台、對話行程或組合行程就不算違規（那一筆還沒寫進宿主的 pipe：宿主剛起來或剛重起，或還排在監督行程這邊；或是撤銷之前就連上的連線：pid 被重用、同一個號碼上一個行程留下的，或重用得比宿主讀 pipe 快、新行程先連上的），只在監督行程的 stderr 記一行警告，帶 pid 與宿主的連線編號；其餘照違規記。宿主結束就照退避重起：第一次等 `--host-backoff-ms`，之後每次加倍到 `--host-backoff-max-ms`，活過 `--host-stable-ms` 才結束的回到起始。`ready` 之前的失敗（沒起成、`ready` 之前結束、`--host-ready-timeout-ms` 內沒 `ready`）連續 `--host-start-failures` 次，整台停機、回 4；`ready` 一次就歸零。`ready` 之後的失敗不算，只退避重起。宿主在 `ready` 之前報 `config-broken`，或回 4（插件清單壞了），稽核那一行的 `error` 是「宿主設定壞了：」接宿主報的那一句（沒收到 `config-broken` 就只有前半）。這個監督行程起來之後宿主還沒 `ready` 過的，設定錯每次重起都一樣，不重起，整台直接停機、回 5；`ready` 過的照退避重起（清單修好，下一次重起就接上），跟 `ready` 之後的失敗一樣不算進連續失敗的次數，不會讓整台停機。
 - 模型請求名額（`--model-requests`，#2581）：全機同時在跑的模型請求上限，計數與 FIFO 隊伍在監督行程（`src/supervisor/gate.rs`），語意照 single 的 `harness/apps/harness/src/request-gate.ts`。不給就沒有這道閘（出廠不限）。給對話行程與組合行程的 `hello` 帶這個上限（0 是不限），行程送請求前送 `acquire`（自己編的號），拿到同號的 `granted` 才送、送完回 `release`；等待中被中止送 `cancel`。名額空出來直接交給隊首；排了超過 `--model-request-wait-ms` 的回 `timed-out`（帶等了多久、在跑、連它自己在內排隊的數量與上限），請求不送出。沒有閘時 `acquire` 當場回 `granted`。行程結束時（收屍那一刻，葉子與組合行程都算，#1827 D278）它拿著的名額收回、交給隊首，它排著的撤掉；正在收或控制通道寫端已經關了的行程聽不到回答，它的 `acquire` 不理、排著的跳過，所以停機時排著的請求不拿名額（對話行程那邊讀到 EOF 就以 `LOCAL_CAPACITY` 結束、請求不送出）。起來時記一行上限（沒給就記「不限」）。`release`／`cancel` 不認得的號不理（冪等）。
 - 停機（SIGINT／SIGTERM／SIGHUP）：① 送前台 `stop-admission`，等它回 `admission-stopped` 最多 `--admission-timeout-ms`（前台不在、或等的時候結束了就不等）；② 所有對話行程走拆除梯度，還沒 `ready` 的例外（成對時看組合行程的 `ready`）：它沒收過 `bind`、沒有要收的工作，而且可能還在起動、沒在讀 stdin，所以關 stdin 的同時就送 SIGTERM，不等 `--eof-grace-ms`；③ 全部收完之後宿主走一次；④ 宿主收完之後前台走一次。停機中再收到一次這些訊號，所有對話行程與宿主的群組當場 SIGKILL。「再一次」指第二輪外部停止訊號：停機若是內部開始的（下面〈結束碼〉回 3–6 的那幾種），第一輪外部訊號只在 stderr 記一行、照拆除梯度的順序走，第二輪才殺。被殺的對話行程（成對時含組合行程）也算停機收的（死因 `shutdown`，已經有死因的不變），在 ① 還沒等完時也一樣。前台照舊等 ① 等完才走 ④。
 - 心跳：送出 `bind` 起開始計時，之後收到對話行程的任何一個框都算聽到。超過 `--stall-ms` 沒聽到就殺（死因 `stalled`；壓住期間只算放它跑的時間，見下一條）；判之前先讀一次它的控制通道，監督行程自己停住過時（fd 2 阻塞、被 SIGSTOP）回報可能還在管線裡。監督行程每一輪取兩次時間（迴圈開頭與 poll 回來），相鄰兩次之間比准許的晚了超過 `--stall-ms` 的一半時（poll 那一段准許等它的 timeout，其餘不准許），判定自己被停住過（通常是整棵樹一起被凍住：docker pause、cgroup freezer、VM 暫停），所有對話行程的沉默從那一刻重新算、記一行訊息；扣掉准許的時間之後，停頓落在一輪的哪裡都算得到。為了讓 poll 那一段准許的時間不蓋掉停頓，有已送出 `bind` 的對話行程時，最晚每 `--stall-ms` 的四分之一醒一次，心跳間隔要小於這個值。`ready` 之前不判。對話行程從收到 `bind` 起每 1 s 送一次 `heartbeat`（`harness/apps/harness/src/conversation-process.ts` 的 `HEARTBEAT_MS`），一直送到行程結束；`turn` 不參與判斷。`--stall-ms 0` 是不判。
@@ -115,8 +115,8 @@ nexus-host [--plugins <檔>] --socket <路徑>
 
 - 插件清單（`--plugins`，`host/src/host/plugins.rs`）：跟監督行程換完 `hello`、bind socket 之前讀。JSON 陣列，一列一個插件：`name`（必填，編進執行檔的插件名；出貨的建置只有 `mcp`，見 [`docs/internals/mcp-host.md`](../../../docs/internals/mcp-host.md)）、`config`（選填，原封不動交給插件，裡面的鍵由插件自己判）、`disabled`（選填，只收字面布林；`null` 當沒寫）。沒帶 `--plugins`，或檔案不存在，是空樹。檔案讀不了、超過 1 MiB、JSON 壞了（重複的鍵不算壞，取後者），或哪一列少了 `name`、是不認得的鍵、名字對不上、型別不對，整份拒絕：寫一行 stderr、送 `config-broken`（帶同一句錯誤）取代 `ready`、回 4，不 bind。`intercept` 不做，改用內核的綁定參數（#3407；清單裡還沒有設它的欄位），寫了一樣整份拒絕，錯誤指到那張卡。插件自己不收它的 `config` 的，只有那一列沒掛（寫一行 stderr），其他照掛。插件的每一筆事件（狀態轉換、apply 失敗…）寫一行 stderr。整合測試用的 `test-echo` 只在 `test-hooks` 的建置裡有。
 
-- 控制通道（stdin／stdout）：起來先送 `hello`，等到監督行程版本相等的 `hello` 才 bind socket（版本不對回 3，`hello` 之前 EOF 回 1）；bind 好送 `ready`；插件清單壞了的改送 `config-broken`，不 bind（見上一條）。之後收身分表：先是整張表的 `grant`，最後一筆 `synced`（表是空的也送；收到之前不讀客戶端連線），之後是增量的 `grant`／`revoke`；回報 `violation`／`unregistered`。stdin 讀到 EOF 或讀不下去（控制通道送來超長的框）就刪 socket、回 0。
-- 連線的框格式同控制通道（u32 LE 長度＋內容），內容是 JSON（`serde_json`：數字收小數；宿主編出來的 payload 裡，物件的鍵照碼位順序；解的時候任何一層重複的鍵都取後者），協定在 `host/src/host_protocol.rs`，向量檔 `host-vectors.json`。客戶端第一框送 `{"type":"hello","version":…,"token":"…"}`，宿主回 `{"type":"hello","version":…}` 或 `{"type":"rejected","reason":"…"}`。版本是 `HOST_PROTOCOL_VERSION`（4），跟控制通道的版本各自獨立；不用 3（那是控制通道的版本）：客戶端送 3 進來會被判版本不對。上限：一框 256 KiB、JSON 巢狀 32 層、一條連線最多緩衝 2 框；連線最多 1024 條（收監督行程的 `revoke` 時收 backlog 不受這個上限），宿主起來時把開檔數的軟上限拉到硬上限；連上 5 s 內沒送 `hello` 就斷。開檔數還是用完時，排著的連線接下來就關（宿主先留著一個 fd，用完時關掉它騰出位子），不留在 backlog、也不空轉；連那個 fd 都開不回來（整台主機的 fd 用完）、或 backlog 收空了，停 100 ms 不 poll listener 再試（收 `revoke` 時照樣收 backlog）；EMFILE、ENFILE 以外的 accept 錯也一樣停 100 ms。
+- 控制通道（stdin／stdout）：起來先送 `hello`，等到監督行程版本相等的 `hello` 才 bind socket（版本不對回 3，`hello` 之前 EOF 回 1）；bind 好送 `ready`；插件清單壞了的改送 `config-broken`，不 bind（見上一條）。之後收身分表：先是整張表的 `grant`，最後一筆 `synced`（表是空的也送；收到之前不讀客戶端連線），之後是增量的 `grant`／`revoke`／`quarantine`（`revoke` 是收屍前撤銷，宿主一併忘掉那個 pid 的隔離；`quarantine` 是隔離到行程結束，宿主記住它。整張表裡也帶上還活著、已隔離的 pid 的 `quarantine`，排在 `synced` 之前）；回報 `violation`／`unregistered`。stdin 讀到 EOF 或讀不下去（控制通道送來超長的框）就刪 socket、回 0。
+- 連線的框格式同控制通道（u32 LE 長度＋內容），內容是 JSON（`serde_json`：數字收小數；宿主編出來的 payload 裡，物件的鍵照碼位順序；解的時候任何一層重複的鍵都取後者），協定在 `host/src/host_protocol.rs`，向量檔 `host-vectors.json`。客戶端第一框送 `{"type":"hello","version":…,"token":"…"}`，宿主回 `{"type":"hello","version":…}` 或 `{"type":"rejected","code":"…","reason":"…"}`。`code` 只有兩種：`retry_later`（可能只是身分還沒到，客戶端照退避重連）與 `quarantined`（這個行程到結束為止都不會再被收，客戶端不再連）；`reason` 給人看，客戶端不比對它。回 `quarantined` 的是監督行程說隔離了的 pid，以及違規當下表上有它那一筆的 pid；其餘都是 `retry_later`。版本是 `HOST_PROTOCOL_VERSION`（5），跟控制通道的版本各自獨立；不用 3（那是控制通道的版本）：客戶端送 3 進來會被判版本不對。上限：一框 256 KiB、JSON 巢狀 32 層、一條連線最多緩衝 2 框；連線最多 1024 條（收監督行程的 `revoke`、`quarantine` 時收 backlog 不受這個上限），宿主起來時把開檔數的軟上限拉到硬上限；連上 5 s 內沒送 `hello` 就斷。開檔數還是用完時，排著的連線接下來就關（宿主先留著一個 fd，用完時關掉它騰出位子），不留在 backlog、也不空轉；連那個 fd 都開不回來（整台主機的 fd 用完）、或 backlog 收空了，停 100 ms 不 poll listener 再試（收 `revoke`、`quarantine` 時照樣收 backlog）；EMFILE、ENFILE 以外的 accept 錯也一樣停 100 ms。
 - 呼叫（`host/src/host/calls.rs`）：驗過身分之後，客戶端送 `call`（`side`、`id`、`service`、`method`、`payload`）與 `cancel`（`side`、`id`）；宿主回 `chunk`（`seq` 從 0 起）與 `result`（`ok` 或 `error{code,message}`），並主動推 `event`（`service`、`topic`、`payload`）給服務指名的那一條連線（它的某個呼叫所在的連線），不廣播。只傳資料。
   - 服務是插件用 `Cx::expose` 提供的（`host/src/kernel/remote.rs`），照服務名找；沒有就回 `unknown_service`，沒有那個方法回 `unknown_method`。
   - 宿主是單執行緒、不忙等：沒當場結束的呼叫，在服務要求的時限（`next_deadline`）或服務的喚醒 fd（`wake_fd`，`host/src/wake.rs` 的自管道，`O_CLOEXEC`、非阻塞，寫滿或讀端先關都不卡）可讀時再 poll；推了塊又回 `Pending` 的呼叫下一輪直接再 poll（連線暫停時等它恢復）。fd 可讀時宿主先叫服務的 `woken` 讓它讀乾淨。
@@ -144,7 +144,7 @@ nexus-host [--plugins <檔>] --socket <路徑>
 - **V**：已驗過身分。
 - **R**：撤過。驗過身分的連線一被撤就斷，所以留在這一格的都還沒送過 `hello`。
 
-宿主每驗一個 `hello`、每判一次違規，都先把控制通道讀乾淨，所以已經寫進 pipe 的 `revoke`／`grant` 一定先生效。表裡的「撤 pid」是宿主自己撤：表上拿掉那一筆，那個 pid 的連線全部記成撤過，驗過身分的當場斷，不收 backlog（這四件事各由哪條測試釘住見 [n8]）。
+宿主每驗一個 `hello`、每判一次違規，都先把控制通道讀乾淨，所以已經寫進 pipe 的 `revoke`／`quarantine`／`grant` 一定先生效。監督行程的 `quarantine` 撤法同 `revoke`（下表那一欄兩者一樣），另外記住那個 pid：之後給它的 `rejected` 帶 `quarantined`，到收屍前的 `revoke` 為止 [t29][t32]。隔離與撤銷都只算到那一個 pid 頭上，不動別的行程的登記、連線與 `code` [t30][t31][t32]。下表裡的 `rejected` 除了這種 pid 之外，報 `violation` 而且表上有它那一筆的帶 `quarantined`，其餘帶 `retry_later` [t2][t9][t13]。表裡的「撤 pid」是宿主自己撤：表上拿掉那一筆，那個 pid 的連線全部記成撤過，驗過身分的當場斷，不收 backlog（這四件事各由哪條測試釘住見 [n8]）。
 
 **宿主這邊**（方括號是釘住這一格的測試，n 開頭的是不測的原因，見下面的清單）
 
@@ -162,8 +162,8 @@ nexus-host [--plugins <檔>] --socket <路徑>
 
 | 回報 | 活著、沒被隔離的前台、對話行程或組合行程 [n7] | 已隔離的 | 不是我們的（含 pid 0） |
 | --- | --- | --- | --- |
-| `violation` | 隔離到它結束；寫 `protocol` 稽核（`role` 是 `front`／`conversation`／`composition`）；宿主 `ready` 而且沒在停，就補送 `revoke`；不記警告 [s1][s2][n2]；宿主重起重送的表裡沒有它 [s9]；序號對不上的、序號 0 的照最右邊「不是我們的」那一格 [s10][s12][s13] | 再寫一行稽核，只在剛隔離時送過那一次 `revoke` [s3]；序號 0 的也照它的身分記 [s11]；不記警告 [s4] | 寫稽核，`role` 是 `unknown`；不隔離、不記警告、不送 `revoke` [s5][s8] |
-| `unregistered` | 不隔離、不寫稽核；運作 log（監督行程的 stderr）記一行警告，帶 pid 與宿主的連線編號，不帶 token [s6] | 照 `violation` 那一格，稽核的理由是宿主回給連線的 [s4][s7] | 照 `violation` 那一格 [s5][s8] |
+| `violation` | 隔離到它結束；寫 `protocol` 稽核（`role` 是 `front`／`conversation`／`composition`）；宿主 `ready` 而且沒在停，就送 `quarantine`；不記警告 [s1][s2][n2]；宿主重起重送的表裡沒有它的 `grant`、有它的 `quarantine`，其他行程的照樣是 `grant` [s9][s16][s17][s18][s19]；序號對不上的、序號 0 的照最右邊「不是我們的」那一格 [s10][s12][s13][s19][s20] | 稽核不再寫（每個身分只有剛隔離那一行），只記運作 log；只在剛隔離時送過那一次 `quarantine` [s3][s4][s19]；序號 0 的也認得是它 [s11]；不記警告 [s4] | 寫稽核，`role` 是 `unknown`；不隔離、不記警告、不送 `quarantine` [s5][s8] |
+| `unregistered` | 不隔離、不寫稽核；運作 log（監督行程的 stderr）記一行警告，帶 pid 與宿主的連線編號，不帶 token [s6] | 照 `violation` 那一格 [s4][s7] | 照 `violation` 那一格 [s5][s8] |
 
 **釘住各格的測試**（`host/tests/host.rs` 是 t，`tests/supervisor.rs` 與 `src/supervisor/mod.rs` 的單元測試是 s）
 
@@ -174,7 +174,7 @@ nexus-host [--plugins <檔>] --socket <路徑>
 - t5 `a_revoke_leaves_connections_that_have_not_said_hello_to_be_rejected`
 - t6 `a_connection_from_before_a_revoke_is_not_verified_against_a_later_grant`
 - t7 `a_bad_frame_on_a_revoked_connection_leaves_a_later_grant_alone`
-- t8 `a_connection_still_in_the_backlog_at_a_revoke_is_not_verified_against_a_later_grant`
+- t8 `a_connection_still_in_the_backlog_at_a_revoke_is_not_verified_against_a_later_grant`（`revoke` 與 `quarantine` 各一輪）
 - t9 `unregistered_reports_number_each_connection`
 - t10 `the_host_raises_its_open_file_soft_limit_to_the_hard_limit`（n3 的前提）
 - t11 `a_regrant_replaces_the_token_and_keeps_verified_connections`
@@ -195,36 +195,47 @@ nexus-host [--plugins <檔>] --socket <路徑>
 - t26 `peer_pid_unreadable::a_bad_frame_is_a_violation_of_pid_0_with_nothing_to_revoke`（A⁰：`violation` 帶 pid 0、序號 0；沒有 pid 可撤見 n1）
 - t27 `peer_pid_unreadable::a_connection_that_closes_reports_nothing`（A⁰：先用一條連線送 `hello`，確認宿主讀不到 pid；另一條連線什麼都不送就斷，不報）
 - t28 `host::tests`（`host/src/host/mod.rs`，`judge_peer` 的單元測試：`getsockopt` 失敗、uid 不同、pid 0、pid 為負、正常）
-- s1 `a_violation_revokes_the_live_identity_on_the_host`
+- t29 `a_quarantined_pid_is_told_so_until_it_is_revoked`
+- t30 `a_pid_waiting_for_its_identity_is_not_judged_by_another_process`（兩個行程：別人登記了、隔離了，身分還沒到的這個照樣是 `retry_later`）
+- t31 `withdrawing_one_pid_leaves_the_other_ones_grant_and_connections`（三個行程：撤銷或隔離一個，另外兩個的登記與連線不動；其中一個違規，剩下那個照樣連得上）
+- t32 `a_quarantine_outlives_the_grants_and_revokes_of_other_pids`（三個行程：別人登記、隔離、收屍，都不會讓宿主忘掉這個的隔離；後來才隔離的那個也記得住）
+- s1 `a_violation_quarantines_the_live_identity_on_the_host`
 - s2 `conversations_reach_the_host_and_violations_are_audited_and_quarantined`
-- s3 `a_second_violation_for_a_quarantined_conversation_is_audited_but_not_revoked_again`（收屍之後數 `revoke`：隔離一次、收屍一次）
-- s4 `a_quarantined_conversation_is_audited_on_every_later_rejection`
+- s3 `a_second_violation_for_a_quarantined_conversation_is_neither_audited_nor_resent`（收屍之後數：`quarantine` 一次、`revoke` 一次；先等監督行程讀到第二則回報）
+- s4 `a_quarantined_conversation_is_audited_once_however_often_it_comes_back`（真宿主：宿主重起前 b 記下的四次、重起後它再連記下的兩次都回 `quarantined`，稽核只有一行；重起後的 `hello` 連送 1.5 秒，只記最後一次）
 - s5 `a_connection_from_a_pid_that_is_not_ours_is_audited_as_unknown`
 - s6 `an_unregistered_report_for_a_live_conversation_neither_quarantines_nor_audits`
-- s7 `an_unregistered_report_for_a_quarantined_conversation_is_audited_with_the_hosts_reason`（假宿主報的理由不是「沒有登記」，理由寫死就紅）
-- s8 `reports_for_a_pid_that_is_not_ours_send_no_revoke`（pid 0；非 0 的表外 pid 走同一道 `role` 判斷，讀碼）
+- s7 `an_unregistered_report_for_a_quarantined_conversation_is_not_audited_again`
+- s8 `reports_for_a_pid_that_is_not_ours_send_no_quarantine`（pid 0；非 0 的表外 pid 走同一道 `role` 判斷，讀碼）
 - s9 `a_quarantined_conversation_is_left_out_of_the_table_sent_to_a_restarted_host`
 - s10 `a_violation_with_a_stale_generation_neither_quarantines_nor_revokes`
-- s11 `a_zero_generation_violation_for_a_quarantined_conversation_keeps_its_role`（序號 0：撤銷之後宿主表上沒有它，還沒送 `hello` 的連線報的就是 0）
+- s11 `a_zero_generation_violation_for_a_quarantined_conversation_is_recognised`（序號 0：隔離之後宿主表上沒有它，還沒送 `hello` 的連線報的就是 0）
 - s12 `a_zero_generation_violation_for_a_conversation_that_is_not_quarantined_is_only_audited`（序號 0：宿主在上一個行程收屍之前回報的，或那一筆還沒寫進宿主 pipe 的活行程）
 - s13 `a_zero_generation_read_after_the_pid_is_reused_does_not_inherit_the_quarantine`（`src/supervisor/mod.rs` 的單元測試：pid 重用在整合測試造不出來，直接建監督行程，P1 隔離、收屍，P2 重用 pid 後讀到 0）
 - s14 `a_second_stop_signal_sends_no_revoke_to_the_host_it_just_killed`（收屍時宿主正在停：不送撤銷，寫端已經關了也不當成收不下而再殺一次）
 - s15 `a_host_that_cannot_take_a_revoke_is_killed_once_per_reap_and_restarts`（同一輪收屍收到兩個身分、宿主收不下：只印一次、只殺一次，之後照退避重起）
+- s16 `a_quarantined_front_is_still_quarantined_on_a_restarted_host`
+- s17 `a_quarantined_composition_is_still_quarantined_on_a_restarted_host`
+- s18 `a_quarantined_conversation_is_the_only_one_quarantined_on_a_restarted_host`（s16、s17、s18 都是前台加兩對，只有一個違規，比對重送的整張表：違規的只有 `quarantine`，其他的只有 `grant`；它結束時宿主收到它的 `revoke`）
+- s19 `a_report_quarantines_only_the_process_it_names_whatever_its_role`（`src/supervisor/mod.rs` 的單元測試：前台加兩對依序違規，每一步對每個行程與一個不是我們的 pid 都報一遍舊序號、序號 0、`unregistered`、重複回報，比對稽核、送給宿主的訊息與重送的整張表）
+- s20 `a_restarted_front_does_not_inherit_the_quarantine_or_the_generation`（同上的單元測試：前台的隔離與序號不在那個行程自己的紀錄上，重起時要換掉）
+- s21 `a_violation_sends_nothing_to_a_host_that_is_stopping`（同上的單元測試：宿主正在停、寫端還開著）
 
 **不測的格與原因**
 
 - n1 A⁰：核心真的回報另一個 uid 或另一個 pid namespace 的對端，要另一個 uid 的行程才造得出來，CI 的 `cargo test` 不用 root 跑（`ubuntu-latest` 與 `ubuntu-24.04-arm`、沒有 container）；測試也不另用 sudo 或容器開 uid，那是核心的行為，不是這裡要證的。測的是拿到 `None` 之後的分支（t24–t27，用 `test-hooks` 的 `NEXUS_HOST_TEST_NO_PEER_PID` 讓宿主讀不到任何連線的 pid；開關是整個宿主行程的，所以對照用的連線另開一個宿主），與什麼情況回 `None`（t28，`judge_peer`）。「壞框沒有 pid 可撤」不另測：開關開了之後後面的連線一樣是 A⁰，看不到表上那一筆有沒有被動；它靠 `violate` 裡 `pid` 是 `Option`、`None` 就 `return` 守著。正式環境裡 0700 的 run-dir 先擋掉一般的另一個 uid（`src/supervisor/mod.rs` 建 run-dir 的那一段），A⁰ 實際只會來自 root 或跨 pid namespace 的部署。
-- n2 宿主沒 `ready` 或正在停時不補送 `revoke`：`ready` 之前宿主還沒有 socket，不會有回報；正在停時，監督行程已經對宿主的 stdin 叫了 `finish`，或當場關了寫端並殺掉它的群組（`kill_now`）：就算送了，寫端關了之後補送的 `revoke` 也直接丟掉；只有 `finish` 當下還有排著沒寫完的，它會排在後面、在 EOF 之前被宿主讀到，宿主接著讀到 EOF 就結束。這段窗口測試造不穩。收屍時也一樣，宿主正在停就不送撤銷（s14 測的是停機時的 `kill_now`，s15 測的是收屍時自己 `kill_now` 之後那條）。
+- n2 宿主正在停時不送 `quarantine`（這個判斷由 s21 釘住；還沒 `ready` 時也不送，由 s19 釘住），送了宿主會怎樣不測：監督行程已經對宿主的 stdin 叫了 `finish`，或當場關了寫端並殺掉它的群組（`kill_now`）：就算送了，寫端關了之後送的 `quarantine` 也直接丟掉；只有 `finish` 當下還有排著沒寫完的，它會排在後面、在 EOF 之前被宿主讀到，宿主接著讀到 EOF 就結束。這段窗口測試造不穩。收屍時也一樣，宿主正在停就不送撤銷（s14 測的是停機時的 `kill_now`，s15 測的是收屍時自己 `kill_now` 之後那條）。
 - n3 開檔數用完：t20 把宿主的軟硬上限壓到 12 與 13（每條連線 2 個 fd，兩個相鄰的上限裡一定有一個走到 EMFILE），確認排著的連線被關掉、宿主 1 秒內用不到 20 個 tick、fd 空出來之後照常收連線。整台主機的 fd 用完、預留的 fd 開不回來的退避沒有測試：要把整台主機的 fd 用完。
 - n4 A⁺、A⁰、R 的 5 s 逾時：跟 A⁻ 同一行判斷（`retain` 只看有沒有送過 `hello` 與連上多久，不看表），只測 A⁻（t16）。
 - n5 B 的「accept 之後照 A」沒有專門的測試：每條測試的連線都先經過 backlog 才被 accept。新登記只改表、不碰連線，`hello` 驗的是驗那一刻的表（先讀乾淨控制通道），所以登記在 accept 之前或之後到，結果一樣；accept 不讀資料，EOF 照 A 那幾列的 `retain` 處理（讀碼）。
 - n6 已驗過身分的連線送重複的 `hello` 或壞框時，撤銷剛好已經寫進 pipe、宿主還沒讀：宿主先讀乾淨控制通道，這條連線先變成撤過，結果跟 R 那一列的壞框格一樣：回 `rejected`、報 `unregistered`，理由照違規（`重複的 hello` 或框的錯），不撤表上那一筆。窗口只有幾行程式，測試造不穩。
-- n7 前台的格跟對話行程走同一段程式（`role` 換成 `front`），監督行程這邊的測試只用對話行程。
-- n8 「撤 pid」的前三件在 `Host::revoke`；不收 backlog 是因為違規時 `violate` 直接呼叫它，收監督行程的 `revoke` 時才由 `Host::sync` 先 `accept(usize::MAX)` 再呼叫它。表上拿掉由 t1、t2、t3、t14 釘住；還沒送 `hello` 的記成撤過由 t13、t18；驗過身分的斷由 t2；不收 backlog 沒有測試，要讓連線停在 backlog 得先把連線數撐到上限（t8 的做法），沒另外造。
+- n7 前台、對話行程與組合行程各有自己的分支：`on_violation` 認回報是誰的，`grant_of` 找它在表上的那一筆（`on_unregistered` 也靠它），`quarantined` 查它隔離了沒有。隔離了誰、稽核寫幾行、送了什麼給宿主、重送的表，三種角色都由 s19 釘住。記不記警告只用對話行程測（s4、s6）：它只看 `grant_of` 有沒有那一筆，不看角色。宿主這邊不看角色，t 測試用哪個角色登記都一樣。
+- n8 「撤 pid」的前三件在 `Host::revoke`；不收 backlog 是因為違規時 `violate` 直接呼叫它，收監督行程的 `revoke`、`quarantine` 時才由 `Host::sync` 先 `accept(usize::MAX)` 再呼叫它。表上拿掉由 t1、t2、t3、t14 釘住；還沒送 `hello` 的記成撤過由 t13、t18；驗過身分的斷由 t2；只動那一個 pid 由 t31；不收 backlog 沒有測試，要讓連線停在 backlog 得先把連線數撐到上限（t8 的做法），沒另外造。
 - n9 U：`synced` 之前的 `revoke` 照常套用，但協定上它不會比 `synced` 早到（監督行程只對 `ready` 的宿主送 `revoke`，而設 `ready`、送表、送 `synced` 在同一段）；到齊之前連線的 fd 放 `-1`，所以對方先關掉的連線要等 5 s 逾時才收（不是 `POLLHUP` 空轉）；兩者測試都抓不到，靠讀碼。
 
 **已知限制**
 
+- 宿主判違規之後、監督行程的 `quarantine` 送到之前，同一個行程再連的回 `retry_later`；客戶端退避之後再連就是 `quarantined`。
 - pid 被重用得比宿主讀 pipe 還快時，新行程先連上的連線也會在收到 `revoke` 時被記成撤過，照 R 那一列被拒，要重連；它不會被隔離。
 - 收 `revoke` 時 accept 出錯、又沒能把那條連線接下來關掉（整台主機的 fd 用完，預留的 fd 開不回來；或 EMFILE、ENFILE 以外的錯）而留在 backlog 的連線，不會記成撤過，之後被 accept 時照當下的表驗。它若是死掉的行程留下、還被子孫拿著的，pid 被重用之後送舊 token，報的 `violation` 帶的是新行程那一筆的序號，會落在新行程頭上（還沒送 `hello` 的報 0，只寫稽核）。
 - 收屍時宿主還沒 `ready`（剛起來或剛重起、監督行程還沒處理它的 `ready`）就不送撤銷：新宿主 bind 之後連上、在監督行程處理它的 `ready` 之前就被收屍的行程，它留下的連線不會記成撤過。pid 被重用、新行程那一筆到了之後它才送舊 token 或壞框，報的 `violation` 帶新行程的序號，會落在新行程頭上。
@@ -256,7 +267,7 @@ nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑
 - `ready` 每個葉子送一次，三件事都到了才送：收到 `leaf{pid}`、那個 pid 的葉子在橋上驗過（交換了 `hello`）、葉子送了第一則 `register`。清單是空的也算，但**葉子一定要送 `register`**，不送就永遠不會 `ready`。換了葉子，新葉子 `register` 之後再送一則。第一則 `ready` 之前不收前台的連線（排在 backlog）。
 - `bind`：經橋對葉子發 `attach`（payload 是 `{"threadId": …}`），葉子回成功才送 `bound`。thread 記第一次的，之後每一則都要相同。葉子換過之後監督行程再送同一條 thread 的 `bind`，就對新葉子再 `attach` 一次、成功再送一次 `bound`；`bind` 比新葉子的 `register` 早到就留著，等 `register` 那一刻才 `attach`。葉子回 `attach` 錯、或 `attach` 送不出去（橋上排著的到了暫停線、或編出來超過一框），記一行、以 4 結束：監督行程不會再送 `bind`，留著只會讓這一對停在等 `bound`。葉子回之前斷線（或要送時已經不在橋上）只記一行，不送 `bound`、不自己重試，行程照活。
 - 心跳：收到第一則 `bind` 起每 1 s 一則（跟對話行程的間隔相同），之後不停。
-- 給了 `--host-socket` 就連宿主（#2699、#2583 第 6 點，`host/src/composition/host_link.rs`）：收到監督行程 `hello` 帶的 token 才開始連；連上送 `hello`（宿主連線的版本與那個 token），宿主回 `hello` 才算連上，記 `連上宿主（第 N 次）`。宿主不在、拒絕（`rejected`）、送來解不開的框、斷線、送了 `hello` 5 秒沒回，都只記一行、不結束行程，退避重連：第一次等 0.2 秒，之後加倍，最長 5 秒；宿主回 `hello` 之後回到 0.2 秒。連上之後這條線用來代葉子發 `mcp/client`（下一條）。沒給就不連。
+- 給了 `--host-socket` 就連宿主（#2699、#2583 第 6 點，`host/src/composition/host_link.rs`）：收到監督行程 `hello` 帶的 token 才開始連；連上送 `hello`（宿主連線的版本與那個 token），宿主回 `hello` 才算連上，記 `連上宿主（第 N 次）`。宿主不在、以 `retry_later` 拒絕、送來解不開的框、斷線、送了 `hello` 5 秒沒回，都只記一行、不結束行程，退避重連：第一次等 0.2 秒，之後加倍，最長 5 秒；宿主回 `hello` 之後回到 0.2 秒。帶 `quarantined` 的 `rejected`（連上之前或之後收到都算）是例外：這個行程不會再被收，記一行、不再連。連上之後這條線用來代葉子發 `mcp/client`（下一條）。沒給就不連。
 - 給了 `--host-socket` 時橋上另外收四個 method，由組合行程代發宿主的 `mcp/client`（#2699，`host/src/composition/mcp_port.rs`，細節見 `docs/internals/mcp-host.md`〈組合行程代發〉）：`mcp_open{name,elicitation?}`（宿主 `open` 的清單塊原樣轉，`ready` 時以 `{binding, ready}` 收尾；宿主那一次 `open` 繼續掛著當綁定）、`mcp_call{binding,method,params,callId?}`（結果塊原樣轉、不整份緩衝；`callId` 是發起它的工具呼叫，不轉給宿主）、`mcp_watch{binding}`（工具藏起來或放回來時一塊 `hidden` 或 `shown`）、`mcp_release{binding}`。葉子只送名字，沒有網址、command 與憑證值的欄位；`binding` 是組合行程自己編的，只在這條橋上有效。橋排滿就不再讀宿主（宿主那邊被核心擋住，一路擋回 server）；葉子取消或斷線，取消宿主那邊對應的呼叫與掛著的 `open`；宿主斷線，所有綁定作廢、還在跑的呼叫回 `service_error`（`宿主斷線`），葉子要重新 `mcp_open`。沒給 `--host-socket` 這四個 method 不存在（`unknown_method`）。
 - `drain`：loop 不在這裡，記一行、不理。
 - `approve`：記下這顆中斷收過人的核准（沒有會話日誌根、或 `--approval-ledger` 與 `--mcp-approval` 都沒帶，就不記），回 `approved`。監督行程把它轉成前台的 `approved`，`recorded` 為真（不記的時候也是）；沒有可交的組合行程時由監督行程直接回假。

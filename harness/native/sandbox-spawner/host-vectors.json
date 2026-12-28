@@ -1,5 +1,5 @@
 {
-  "protocolVersion": 4,
+  "protocolVersion": 5,
   "maxFrame": 262144,
   "maxId": 9007199254740991,
   "maxDepth": 32,
@@ -80,16 +80,18 @@
     {
       "value": {
         "type": "rejected",
+        "code": "retry_later",
         "reason": "沒有登記"
       },
-      "json": "{\"type\":\"rejected\",\"reason\":\"沒有登記\"}"
+      "json": "{\"type\":\"rejected\",\"code\":\"retry_later\",\"reason\":\"沒有登記\"}"
     },
     {
       "value": {
         "type": "rejected",
+        "code": "quarantined",
         "reason": "引號\"與\\反斜線\n換行\u0001"
       },
-      "json": "{\"type\":\"rejected\",\"reason\":\"引號\\\"與\\\\反斜線\\n換行\\u0001\"}"
+      "json": "{\"type\":\"rejected\",\"code\":\"quarantined\",\"reason\":\"引號\\\"與\\\\反斜線\\n換行\\u0001\"}"
     },
     {
       "value": {
@@ -362,6 +364,7 @@
       "error": "要是字串"
     }
   ],
+  "rejectCodes": ["retry_later", "quarantined"],
   "errorCodes": [
     "unknown_service",
     "unknown_method",
