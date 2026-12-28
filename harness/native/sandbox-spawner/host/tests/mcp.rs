@@ -789,6 +789,24 @@ mod pool {
         pool.close().await;
     }
 
+    /// 監督者被換掉或池在收，都不算停止重連：工具照樣給模型看。
+    #[tokio::test]
+    async fn 連著時手動重連與關池_工具都不藏() {
+        let gate = Arc::new(Notify::new());
+        let fake = Fake::new([Step::Up(&["a"]), Step::UpAfter(Arc::clone(&gate), &["a"])]);
+        let (pool, _) = pool(&fake);
+        let s = server(quick(json!({})));
+        let held = pool.acquire(&s, true).await.expect("取得到").shared;
+        held.reconnect().expect("收下");
+        until("起下一個", || fake.attempts() == 2).await;
+        assert!(!held.hidden(), "重連的空窗不藏");
+        gate.notify_one();
+        until("連上", || held.status() == Status::Connected).await;
+        pool.close().await;
+        assert_eq!(fake.alive(), 0);
+        assert!(!held.hidden(), "關池不藏");
+    }
+
     /// 連上一代、掉線、兩次重試都失敗而放棄的那一份；之後的嘗試照 `after`。
     async fn given_up(
         s: &Server,
