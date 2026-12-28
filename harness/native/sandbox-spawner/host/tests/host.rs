@@ -2344,6 +2344,8 @@ while IFS= read -r line; do
 done
 "#;
             let starts = temp_dir("nhost", "mcp-huge-list").join("starts");
+            // 目錄只用 pid 命名：同一個 pid 的舊檔還在，第一次起就會被數成第二次。
+            let _ = std::fs::remove_file(&starts);
             let mut row = json!({
                 "serverName": "fake",
                 "connection": {

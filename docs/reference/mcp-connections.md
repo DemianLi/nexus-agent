@@ -10,7 +10,7 @@
 | 連線中 | `connecting` | 還沒連上過，正在連或等著重試 |
 | 已連線 | `connected` | 可以用 |
 | 重連中 | `reconnecting` | 斷線後正在重試 |
-| 放棄重連 | `gave-up` | 重試次數用完，或沒開重連。次數用完，而開的時候拿到這台工具的對話還開著時，會[定時再試](mcp-tools.md#放棄之後)，試的期間也顯示這個，連上才變 |
+| 放棄重連 | `gave-up` | 重試次數用完；`reconnect.enabled` 是 `false` 而連不上或斷線；或設了 `failOnStartupError` 而沒連上，又不是上面的還沒連線。`reconnect.enabled` 沒關，而開的時候拿到這台工具的對話還開著時，會[定時再試](mcp-tools.md#放棄之後)，試的期間也顯示這個，連上才變 |
 | 沒關乾淨 | `unclosed` | 舊連線 5 秒內沒有收完。重連和啟用會被拒絕 |
 | 已停用 | `disabled` | 管理員停用。宿主重啟後失效 |
 
