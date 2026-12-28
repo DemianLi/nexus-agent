@@ -553,7 +553,7 @@ fn session_expired(err: &ServiceError) -> bool {
 /// 探活的 `tools/list` 送不出去之後，等這麼久再看 transport 關了沒：正常的當機裡 `Broken pipe` 可能比 stdout 的 EOF 早一步。
 const EOF_GRACE: Duration = Duration::from_millis(300);
 
-/// 一次請求逾時、被取消或送不出去之後，在背景探一次那一代還活不活著（同 TS `connection.ts` 的 `probeLiveness`），不擋那次請求回去。
+/// 一次請求逾時、被取消或送不出去之後，在背景探一次那一代還活不活著，不擋那次請求回去。
 /// 探的是 `tools/list`：新協定拿掉了 `ping`，而每台 server 都要回 `tools/list`。兩種情況判卡死（[`Shared::stalled`]）：
 /// 探活等滿 `livenessTimeoutMs`；或探活送不出去（[`ServiceError::TransportSend`]），等 [`EOF_GRACE`] 之後 transport 仍開著
 /// （主行程死了、它的子行程還握著 stdout）。任何回應都算活著，錯誤回應也是。transport 關了的失敗由掉線那條路管。同一代一次只探一個。
