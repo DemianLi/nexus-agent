@@ -2787,7 +2787,10 @@ fn conversations_reach_the_host_and_violations_are_audited_and_quarantined() {
     let a = h.up("a,host-retry:15000");
     wait_host_hello(&a);
 
-    let b = h.up("b,host-bad-token,host-hello");
+    let b = h.up("b,host-bad-token,wait-go,host-hello");
+    // 稽核那一行寫完，監督行程接著就送 `quarantine`；在那之前再連的回 `retry_later`。
+    let line = h.audit_line("token 不對");
+    std::fs::write(format!("{}.go", b.display()), b"").unwrap();
     assert!(wait_until(|| log(&b).len() >= 4), "{:?}", log(&b));
     assert_eq!(
         log(&b)[2..],
@@ -2796,13 +2799,12 @@ fn conversations_reach_the_host_and_violations_are_audited_and_quarantined() {
             "host rejected 沒有登記（quarantined）"
         ]
     );
-    let line = h.audit_line("token 不對");
     assert!(
         line.contains("\"event\":\"protocol\"") && line.contains("\"role\":\"conversation\""),
         "{line}"
     );
     assert!(
-        line.contains("\"thread\":\"b,host-bad-token,host-hello\""),
+        line.contains("\"thread\":\"b,host-bad-token,wait-go,host-hello\""),
         "{line}"
     );
 
@@ -2838,7 +2840,12 @@ fn a_quarantined_conversation_is_audited_once_however_often_it_comes_back() {
     // b 的第一個動作就是被拒的連線，不能前面加重試；先起 a 連到宿主收下，再起 b，那時宿主一定 bind 了。
     let a = h.up("a,host-retry:15000");
     wait_host_hello(&a);
-    let b = h.up("b,host-bad-token,host-garbage,host-hello,host-garbage,wait-go,host-retry:1500,host-garbage");
+    let b = h.up(
+        "b,host-bad-token,wait-go:1,host-garbage,host-hello,host-garbage,wait-go,host-retry:1500,host-garbage",
+    );
+    // 稽核那一行寫完，監督行程接著就送 `quarantine`；在那之前再連的回 `retry_later`。
+    h.audit_line("token 不對");
+    std::fs::write(format!("{}.go1", b.display()), b"").unwrap();
     assert!(wait_until(|| log(&b).len() >= 6), "{:?}", log(&b));
     let go = format!("{}.go", b.display());
     let first = [
