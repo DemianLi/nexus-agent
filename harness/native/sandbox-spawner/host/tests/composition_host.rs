@@ -8,7 +8,8 @@
 mod rig;
 
 use nexus_host::host_protocol::{
-    decode_client_message, encode_host_message, ClientMessage, HostMessage, HOST_PROTOCOL_VERSION,
+    decode_client_message, encode_host_message, ClientMessage, HostMessage, RejectCode,
+    HOST_PROTOCOL_VERSION,
 };
 use nexus_host::pair_protocol::PairMessage;
 use nexus_sandbox_spawner::protocol::{frame, take_frame};
@@ -147,6 +148,7 @@ fn it_reconnects_after_the_host_hangs_up_and_after_a_rejection() {
     answer(
         &mut host,
         &HostMessage::Rejected {
+            code: RejectCode::RetryLater,
             reason: "token 不對".to_string(),
         },
     );
@@ -175,6 +177,90 @@ fn it_reconnects_after_the_host_hangs_up_and_after_a_rejection() {
     );
     still_serving(&mut rig);
     assert!(rig.child.try_wait().unwrap().is_none());
+}
+
+/// 收到 `quarantined` 的那一條連線之前發生過什麼。
+#[derive(Debug, Clone, Copy)]
+enum Earlier {
+    Nothing,
+    /// 被 `retry_later` 拒過一次。
+    Rejected,
+    /// 連上過，斷線了。
+    HungUp,
+}
+
+fn stops_once(earlier: Earlier, greeted: bool) {
+    let case = format!("{earlier:?}，連上之後才收到：{greeted}");
+    let mut rig = launch("quarantined", Some("host.sock"));
+    let listener = UnixListener::bind(host_socket(&rig)).unwrap();
+    greet(&mut rig);
+    let (mut host, _) = accept_hello(&listener);
+    let mut ups = 0;
+    let mut up = |rig: &Rig, host: &mut UnixStream| {
+        ups += 1;
+        answer(host, &hello_ok());
+        assert!(
+            rig.wait_stderr(&format!("連上宿主（第 {ups} 次）")),
+            "{case}：{}",
+            rig.stderr_text()
+        );
+    };
+    match earlier {
+        Earlier::Nothing => {}
+        Earlier::Rejected => {
+            answer(
+                &mut host,
+                &HostMessage::Rejected {
+                    code: RejectCode::RetryLater,
+                    reason: "沒有登記".to_string(),
+                },
+            );
+            (host, _) = accept_hello(&listener);
+        }
+        Earlier::HungUp => {
+            up(&rig, &mut host);
+            drop(host);
+            (host, _) = accept_hello(&listener);
+        }
+    }
+    if greeted {
+        up(&rig, &mut host);
+    }
+    answer(
+        &mut host,
+        &HostMessage::Rejected {
+            code: RejectCode::Quarantined,
+            reason: "沒有登記".to_string(),
+        },
+    );
+    drop(host);
+    let line = "這個行程被隔離，不再連宿主（沒有登記）";
+    assert!(rig.wait_stderr(line), "{case}：{}", rig.stderr_text());
+    // 退避最多排到 400 ms：一秒夠它再連。
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(listener.accept().is_err(), "{case}：停下之後又連了");
+    let stderr = rig.stderr_text();
+    assert_eq!(stderr.matches(line).count(), 1, "{case}：{stderr}");
+    let retries = usize::from(!matches!(earlier, Earlier::Nothing));
+    assert_eq!(
+        stderr.matches("後重連").count(),
+        retries,
+        "{case}：{stderr}"
+    );
+    still_serving(&mut rig);
+}
+
+/// 宿主說這個行程被隔離了：記一行「不再連宿主」，之後不再連，照樣服務。第一條連線就收到、先失敗過、先連上又斷線過（宿主重起走的路），
+/// 每一種都在連上之前、連上之後各一輪。
+#[test]
+fn it_says_once_that_it_stops_connecting_after_a_quarantine() {
+    std::thread::scope(|scope| {
+        for earlier in [Earlier::Nothing, Earlier::Rejected, Earlier::HungUp] {
+            for greeted in [false, true] {
+                scope.spawn(move || stops_once(earlier, greeted));
+            }
+        }
+    });
 }
 
 #[test]

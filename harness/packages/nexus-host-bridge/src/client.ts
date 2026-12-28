@@ -2,8 +2,10 @@
  * 對話行程到宿主的一條連線：連上 socket 先送 `hello`（帶監督行程給的 token），
  * 宿主回版本相同的 `hello` 就算 ready。
  *
- * - 宿主不在、拒絕（例如監督行程那一筆身分還沒寫到宿主）、回的版本不同、斷線、送來解不開的框、`hello` 之前送來別種框，或 ready 之後又送來 `hello`／`rejected`，都關掉這條、隔一段時間重連：第一次等 `backoffMs`，
+ * - 宿主不在、以 `retry_later` 拒絕（例如監督行程那一筆身分還沒寫到宿主）、回的版本不同、斷線、送來解不開的框、`hello` 之前送來別種框，或 ready 之後又送來 `hello`／`rejected`，都關掉這條、隔一段時間重連：第一次等 `backoffMs`，
  *   之後每次加倍到 `backoffMaxMs`；ready 過一次就回到 `backoffMs`。宿主重起之後，監督行程把身分表整張重送，同一個 token 照樣有效。
+ * - 例外是帶 `quarantined` 的 `rejected`，ready 之前或之後收到都算：這個行程不會再被收。記一行，連線進 `closed`、不再連：`waitReady` 當場回 `false`、呼叫以 `host_absent` 結算，當時在跑的呼叫以 `host_lost` 結算。
+ * - 連上 socket 之後 {@link HELLO_WAIT_MS} 內宿主沒回 `hello`，關掉重連；到點時回覆已經在緩衝區裡的照收。
  * - 一段連不上的期間只記第一次失敗與重新連上，不每次重試都記。
  * - socket 與計時器都 `unref`：這條連線不撐住行程，serve 收尾時不用等它。
  * - {@link HostClient.waitReady} 是有上限的等待：ready 了回 `true`，到時限或 `close` 了回 `false`。
@@ -29,7 +31,7 @@ import {
   type Json,
 } from './protocol.js';
 
-/** `connecting` 包括正在連與等下一次重連（斷線之後也回到這裡）；`closed` 只由 {@link HostClient.close} 進入。 */
+/** `connecting` 包括正在連與等下一次重連（斷線之後也回到這裡）；`closed` 由 {@link HostClient.close}，或宿主回 `quarantined` 進入。 */
 export type HostConnectionState = 'connecting' | 'ready' | 'closed';
 
 export interface HostClientOptions {
@@ -79,8 +81,10 @@ interface InFlight {
 
 export const DEFAULT_BACKOFF_MS = 200;
 export const DEFAULT_BACKOFF_MAX_MS = 5_000;
+/** 連上 socket 之後等宿主回 `hello` 最久多久（毫秒），跟組合行程的 `HELLO_WAIT` 相同。 */
+export const HELLO_WAIT_MS = 5_000;
 
-/** 對話行程到宿主的一條連線。建構當下就開始連；斷了自己重連，直到 {@link HostClient.close}。 */
+/** 對話行程到宿主的一條連線。建構當下就開始連；斷了自己重連，直到 {@link HostClient.close} 或被隔離。 */
 export class HostClient {
   readonly #options: HostClientOptions;
   readonly #backoffMs: number;
@@ -279,11 +283,19 @@ export class HostClient {
     this.#socket = socket;
     socket.unref();
     let reason = '連線關了';
+    let helloTimer: NodeJS.Timeout | undefined;
     const fail = (why: string) => {
       reason = why;
       socket.destroy();
     };
     socket.on('connect', () => {
+      helloTimer = setTimeout(() => {
+        // 事件迴圈剛被擋住時計時器比 I/O 先跑：讓緩衝區裡的回覆先讀完（`setImmediate` 排在 I/O 之後）再判。
+        setImmediate(() => {
+          if (this.#state === 'connecting' && !socket.destroyed) fail('宿主沒在時限內回 hello');
+        });
+      }, HELLO_WAIT_MS);
+      helloTimer.unref();
       socket.write(
         frame(
           encodeClientMessage({
@@ -301,7 +313,9 @@ export class HostClient {
           // 否則後面的 hello 會讓關掉的連線、甚至已經 close 的 client 進 `#ready()`。
           if (socket.destroyed) return;
           const message = decodeHostMessage(payload);
-          if (this.#state === 'ready') {
+          if (message.type === 'rejected' && message.code === 'quarantined') {
+            this.#quarantined(message.reason);
+          } else if (this.#state === 'ready') {
             if (message.type === 'hello' || message.type === 'rejected') {
               fail(`ready 之後收到 ${message.type}`);
             } else if (message.type === 'event') {
@@ -317,6 +331,7 @@ export class HostClient {
           } else if (message.version !== PROTOCOL_VERSION) {
             fail(`宿主的版本是 ${String(message.version)}，這邊是 ${String(PROTOCOL_VERSION)}`);
           } else {
+            clearTimeout(helloTimer);
             this.#ready();
           }
         }
@@ -328,8 +343,15 @@ export class HostClient {
       reason = error.message;
     });
     socket.on('close', () => {
+      clearTimeout(helloTimer);
       this.#closed(socket, reason);
     });
+  }
+
+  /** 宿主說這個行程被隔離了：不再連。在跑的呼叫由 socket 的 `close` 結算。 */
+  #quarantined(reason: string): void {
+    this.#options.log(`[宿主] 這個行程被隔離，不再連宿主（${reason}）`);
+    this.close();
   }
 
   #ready(): void {
