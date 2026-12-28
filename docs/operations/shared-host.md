@@ -428,11 +428,11 @@ sudo rm /var/lib/nexus-agent/browser-session.json
 sudo systemctl start nexus-agent
 ```
 
-用 Docker 的，把 `nexus-home` 換成你掛在 home 的 volume 名或主機目錄，`nexus-agent:0.7.0` 換成你的映像標籤。`rm` 那一行失敗就不要往下做：密鑰還沒刪掉，照樣啟動的話，嵌入元件的舊 cookie 仍然有效。
+用 Docker 的，把 `nexus-home` 換成你掛在 home 的 volume 名或主機目錄，`nexus-agent:0.8.0` 換成你的映像標籤。`rm` 那一行失敗就不要往下做：密鑰還沒刪掉，照樣啟動的話，嵌入元件的舊 cookie 仍然有效。
 
 ```bash
 docker stop -t 45 nexus-agent
-docker run --rm -v nexus-home:/var/lib/nexus-agent --entrypoint rm nexus-agent:0.7.0 /var/lib/nexus-agent/browser-session.json
+docker run --rm -v nexus-home:/var/lib/nexus-agent --entrypoint rm nexus-agent:0.8.0 /var/lib/nexus-agent/browser-session.json
 docker start nexus-agent
 ```
 
