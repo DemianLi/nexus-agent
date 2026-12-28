@@ -432,7 +432,7 @@ demian 2026-11-30 先定「由設計量完容量與記憶體之後再選」，�
 
 - serve 起監督行程時（`process-launcher.ts` 的 `supervisorLaunch`，今天只帶 `--conversation`）能帶 `--composition`，預設仍走舊路徑；這一步放進 #3383 的第 1 點。
 - 組合行程進打包：今天打包照檔名只收 `nexus-supervisor` 與 `nexus-host`（`harness/native/sandbox-spawner/README.md:241`），加上 `nexus-composition`，`release:verify-packed-install` 驗它在。
-- 測試路徑的內容：相容葉（K14）只在測試路徑；新契約的一致性套件跑在組合行程加葉子上（`per-thread.integration.test.ts` 已有起一對的做法）。
+- 測試路徑的內容：相容葉（K14）只在測試路徑；新契約的一致性套件跑在組合行程加葉子上（`per-thread.integration.composition.test.ts` 已有起一對的做法）。
 
 ### 14.2 新契約的一致性套件與切換 gate 的判斷表
 
