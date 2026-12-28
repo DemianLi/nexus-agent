@@ -2,16 +2,16 @@
 
 這一頁給主機管理者。照著做，會用 Release 的 `tar.gz` 建一個映像，跑一台從內網用 `https` 連得到的 serve。
 
-先看[主機支援狀態](../reference/docker.md#主機支援狀態)。下面以 0.7.0 為例，版號換成你要裝的。
+先看[主機支援狀態](../reference/docker.md#主機支援狀態)。下面以 0.8.0 為例，版號換成你要裝的。
 
 ## 建映像
 
-1. 下載 `nexus-agent-0.7.0-linux-x64.tar.gz`、`nexus-agent-0.7.0-linux-x64.cdx.json` 和這兩個檔的 `.sha256`，照[核對安裝內容](verify-install.md)第 1 步核對雜湊。
+1. 下載 `nexus-agent-0.8.0-linux-x64.tar.gz`、`nexus-agent-0.8.0-linux-x64.cdx.json` 和這兩個檔的 `.sha256`，照[核對安裝內容](verify-install.md)第 1 步核對雜湊。
 2. 開一個空目錄，放進 `tar.gz` 和 [`Dockerfile`](../../harness/deploy/Dockerfile)。安裝檔裡沒有 `Dockerfile`，要另外下載。
 3. 在那個目錄建映像。
 
    ```bash
-   docker build --platform linux/amd64 --build-arg NEXUS_VERSION=0.7.0 -t nexus-agent:0.7.0 .
+   docker build --platform linux/amd64 --build-arg NEXUS_VERSION=0.8.0 -t nexus-agent:0.8.0 .
    ```
 
 ## 驗證沙箱
@@ -21,7 +21,7 @@
 1. 跑檢查。
 
    ```bash
-   docker run --rm --init --entrypoint node nexus-agent:0.7.0 /opt/nexus-agent/current/lib/docker-check.js
+   docker run --rm --init --entrypoint node nexus-agent:0.8.0 /opt/nexus-agent/current/lib/docker-check.js
    ```
 
 2. 印 `通過` 就可以部署。印 `不通過` 時，照第一條原因處理。
@@ -65,7 +65,7 @@
      -v nexus-home:/var/lib/nexus-agent \
      -v nexus-workspace:/srv/nexus-agent/workspace \
      -v /etc/nexus-agent/tls:/etc/nexus-agent/tls:ro \
-     nexus-agent:0.7.0 \
+     nexus-agent:0.8.0 \
      --workspace /srv/nexus-agent/workspace --port 8787 \
      --host 172.30.65.10 \
      --tls-cert /etc/nexus-agent/tls/cert.pem --tls-key /etc/nexus-agent/tls/key.pem \
