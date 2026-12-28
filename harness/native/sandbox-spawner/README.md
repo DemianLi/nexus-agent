@@ -198,7 +198,7 @@ nexus-host [--plugins <檔>] --socket <路徑>
 - t29 `a_quarantined_pid_is_told_so_until_it_is_revoked`
 - t30 `a_pid_waiting_for_its_identity_is_not_judged_by_another_process`（兩個行程：別人登記了、隔離了，身分還沒到的這個照樣是 `retry_later`）
 - t31 `withdrawing_one_pid_leaves_the_other_ones_grant_and_connections`（三個行程：撤銷或隔離一個，另外兩個的登記與連線不動；其中一個違規，剩下那個照樣連得上）
-- t32 `a_quarantine_outlives_the_grants_and_revokes_of_other_pids`（兩個行程：別人登記、隔離、收屍，都不會讓宿主忘掉這個的隔離）
+- t32 `a_quarantine_outlives_the_grants_and_revokes_of_other_pids`（三個行程：別人登記、隔離、收屍，都不會讓宿主忘掉這個的隔離；後來才隔離的那個也記得住）
 - s1 `a_violation_quarantines_the_live_identity_on_the_host`
 - s2 `conversations_reach_the_host_and_violations_are_audited_and_quarantined`
 - s3 `a_second_violation_for_a_quarantined_conversation_is_neither_audited_nor_resent`（收屍之後數：`quarantine` 一次、`revoke` 一次；先等監督行程讀到第二則回報）
@@ -219,11 +219,12 @@ nexus-host [--plugins <檔>] --socket <路徑>
 - s18 `a_quarantined_conversation_is_the_only_one_quarantined_on_a_restarted_host`（s16、s17、s18 都是前台加兩對，只有一個違規，比對重送的整張表：違規的只有 `quarantine`，其他的只有 `grant`；它結束時宿主收到它的 `revoke`）
 - s19 `a_report_quarantines_only_the_process_it_names_whatever_its_role`（`src/supervisor/mod.rs` 的單元測試：前台加兩對依序違規，每一步對每個行程與一個不是我們的 pid 都報一遍舊序號、序號 0、`unregistered`、重複回報，比對稽核、送給宿主的訊息與重送的整張表）
 - s20 `a_restarted_front_does_not_inherit_the_quarantine_or_the_generation`（同上的單元測試：前台的隔離與序號不在那個行程自己的紀錄上，重起時要換掉）
+- s21 `a_violation_sends_nothing_to_a_host_that_is_stopping`（同上的單元測試：宿主正在停、寫端還開著）
 
 **不測的格與原因**
 
 - n1 A⁰：核心真的回報另一個 uid 或另一個 pid namespace 的對端，要另一個 uid 的行程才造得出來，CI 的 `cargo test` 不用 root 跑（`ubuntu-latest` 與 `ubuntu-24.04-arm`、沒有 container）；測試也不另用 sudo 或容器開 uid，那是核心的行為，不是這裡要證的。測的是拿到 `None` 之後的分支（t24–t27，用 `test-hooks` 的 `NEXUS_HOST_TEST_NO_PEER_PID` 讓宿主讀不到任何連線的 pid；開關是整個宿主行程的，所以對照用的連線另開一個宿主），與什麼情況回 `None`（t28，`judge_peer`）。「壞框沒有 pid 可撤」不另測：開關開了之後後面的連線一樣是 A⁰，看不到表上那一筆有沒有被動；它靠 `violate` 裡 `pid` 是 `Option`、`None` 就 `return` 守著。正式環境裡 0700 的 run-dir 先擋掉一般的另一個 uid（`src/supervisor/mod.rs` 建 run-dir 的那一段），A⁰ 實際只會來自 root 或跨 pid namespace 的部署。
-- n2 宿主正在停時不送 `quarantine`（還沒 `ready` 時也不送，由 s19 釘住）：監督行程已經對宿主的 stdin 叫了 `finish`，或當場關了寫端並殺掉它的群組（`kill_now`）：就算送了，寫端關了之後送的 `quarantine` 也直接丟掉；只有 `finish` 當下還有排著沒寫完的，它會排在後面、在 EOF 之前被宿主讀到，宿主接著讀到 EOF 就結束。這段窗口測試造不穩。收屍時也一樣，宿主正在停就不送撤銷（s14 測的是停機時的 `kill_now`，s15 測的是收屍時自己 `kill_now` 之後那條）。
+- n2 宿主正在停時不送 `quarantine`（這個判斷由 s21 釘住；還沒 `ready` 時也不送，由 s19 釘住），送了宿主會怎樣不測：監督行程已經對宿主的 stdin 叫了 `finish`，或當場關了寫端並殺掉它的群組（`kill_now`）：就算送了，寫端關了之後送的 `quarantine` 也直接丟掉；只有 `finish` 當下還有排著沒寫完的，它會排在後面、在 EOF 之前被宿主讀到，宿主接著讀到 EOF 就結束。這段窗口測試造不穩。收屍時也一樣，宿主正在停就不送撤銷（s14 測的是停機時的 `kill_now`，s15 測的是收屍時自己 `kill_now` 之後那條）。
 - n3 開檔數用完：t20 把宿主的軟硬上限壓到 12 與 13（每條連線 2 個 fd，兩個相鄰的上限裡一定有一個走到 EMFILE），確認排著的連線被關掉、宿主 1 秒內用不到 20 個 tick、fd 空出來之後照常收連線。整台主機的 fd 用完、預留的 fd 開不回來的退避沒有測試：要把整台主機的 fd 用完。
 - n4 A⁺、A⁰、R 的 5 s 逾時：跟 A⁻ 同一行判斷（`retain` 只看有沒有送過 `hello` 與連上多久，不看表），只測 A⁻（t16）。
 - n5 B 的「accept 之後照 A」沒有專門的測試：每條測試的連線都先經過 backlog 才被 accept。新登記只改表、不碰連線，`hello` 驗的是驗那一刻的表（先讀乾淨控制通道），所以登記在 accept 之前或之後到，結果一樣；accept 不讀資料，EOF 照 A 那幾列的 `retain` 處理（讀碼）。

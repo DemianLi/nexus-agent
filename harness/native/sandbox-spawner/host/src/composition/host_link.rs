@@ -765,42 +765,111 @@ pub(crate) mod tests {
         held.len()
     }
 
-    #[test]
-    fn a_quarantine_before_or_after_the_hello_stops_the_link_for_good() {
-        for (tag, greeted) in [("q-before", false), ("q-after", true)] {
-            let dir = dir(tag);
-            let listener = UnixListener::bind(dir.join("h.sock")).unwrap();
-            let mut link = HostLink::new(dir.join("h.sock"));
-            link.set_token(b"t", Instant::now());
-            link.step(Instant::now());
+    /// 收到 `quarantined` 的那一條連線之前發生過什麼。
+    #[derive(Debug, Clone, Copy)]
+    enum Earlier {
+        Nothing,
+        /// 被 `retry_later` 拒過一次。
+        Rejected,
+        /// 連上過，斷線了。
+        HungUp,
+    }
+
+    fn quarantine_stops(earlier: Earlier, greeted: bool) {
+        let case = format!("{earlier:?}-{greeted}");
+        let dir = dir(&format!("q-{case}"));
+        let listener = UnixListener::bind(dir.join("h.sock")).unwrap();
+        let mut link = HostLink::new(dir.join("h.sock"));
+        link.set_token(b"t", Instant::now());
+        let accept = |link: &mut HostLink| {
+            pump(link, |l| matches!(l.state, State::Greeting { .. }));
             let (mut host, _) = listener.accept().unwrap();
             read_hello(&mut host);
-            if greeted {
+            host
+        };
+        let hello = HostMessage::Hello {
+            version: HOST_PROTOCOL_VERSION,
+        };
+        match earlier {
+            Earlier::Nothing => {}
+            Earlier::Rejected => {
+                let mut host = accept(&mut link);
                 send_host(
                     &mut host,
-                    &HostMessage::Hello {
-                        version: HOST_PROTOCOL_VERSION,
+                    &HostMessage::Rejected {
+                        code: RejectCode::RetryLater,
+                        reason: "沒有登記".into(),
                     },
                 );
-                pump(&mut link, HostLink::is_up);
-                link.call("mcp/client", "open", serde_json::json!({}))
-                    .unwrap();
+                pump(&mut link, |l| matches!(l.state, State::Idle { .. }));
             }
-            host.write_all(&frame_of(QUARANTINED)).unwrap();
-            let events = drain(&mut link);
+            Earlier::HungUp => {
+                let mut host = accept(&mut link);
+                send_host(&mut host, &hello);
+                pump(&mut link, HostLink::is_up);
+                drop(host);
+                pump(&mut link, |l| !l.is_up());
+                assert_eq!(link.take_events(), [HostEvent::Down], "{case}");
+            }
+        }
+        let mut host = accept(&mut link);
+        if greeted {
+            send_host(&mut host, &hello);
+            pump(&mut link, HostLink::is_up);
+            link.call("mcp/client", "open", serde_json::json!({}))
+                .unwrap();
+        }
+        host.write_all(&frame_of(QUARANTINED)).unwrap();
+        let events = drain(&mut link);
+        let expected: &[HostEvent] = if greeted { &[HostEvent::Down] } else { &[] };
+        assert_eq!(events, expected, "{case}");
+        assert_eq!(reconnects(&mut link, &listener), 0, "{case}");
+        assert_eq!(link.deadline(), None, "{case}: 沒有要醒來的時刻");
+        let mut fds = Vec::new();
+        link.poll_fds(&mut fds);
+        assert!(fds.is_empty(), "{case}");
+        assert_eq!(link.in_flight(), 0, "{case}");
+        assert_eq!(
+            link.call("mcp/client", "open", serde_json::json!({})),
+            Err(HostSendError::Down),
+            "{case}"
+        );
+    }
+
+    /// 第一條連線就收到、先失敗過、先連上又斷線過（宿主重起走的路），每一種都在 `hello` 之前與之後各收一次。
+    #[test]
+    fn a_quarantine_before_or_after_the_hello_stops_the_link_for_good() {
+        std::thread::scope(|scope| {
+            for earlier in [Earlier::Nothing, Earlier::Rejected, Earlier::HungUp] {
+                for greeted in [false, true] {
+                    scope.spawn(move || quarantine_stops(earlier, greeted));
+                }
+            }
+        });
+    }
+
+    /// `quarantined` 後面同一批還有解不開的框：不當成斷線，照樣不再連。
+    #[test]
+    fn frames_after_a_quarantine_in_the_same_batch_do_not_bring_the_link_back() {
+        for greeted in [false, true] {
+            let mut link = HostLink::new(dir("q-batch").join("h.sock"));
+            link.set_token(b"t", Instant::now());
+            let (near, _far) = UnixStream::pair().unwrap();
+            let chan = Chan::from_fds(near.try_clone().unwrap().into(), near.into(), MAX_FRAME);
+            let frames = vec![QUARANTINED.to_vec(), b"[".to_vec()];
+            if greeted {
+                link.state = State::Up { chan };
+                link.on_up(frames, Instant::now());
+            } else {
+                link.state = State::Greeting {
+                    chan,
+                    since: Instant::now(),
+                };
+                link.on_greeting(frames, Instant::now());
+            }
+            assert_eq!(link.deadline(), None, "連上之後：{greeted}");
             let expected: &[HostEvent] = if greeted { &[HostEvent::Down] } else { &[] };
-            assert_eq!(events, expected, "{tag}");
-            assert_eq!(reconnects(&mut link, &listener), 0, "{tag}");
-            assert_eq!(link.deadline(), None, "{tag}: 沒有要醒來的時刻");
-            let mut fds = Vec::new();
-            link.poll_fds(&mut fds);
-            assert!(fds.is_empty(), "{tag}");
-            assert_eq!(link.in_flight(), 0, "{tag}");
-            assert_eq!(
-                link.call("mcp/client", "open", serde_json::json!({})),
-                Err(HostSendError::Down),
-                "{tag}"
-            );
+            assert_eq!(link.take_events(), expected, "連上之後：{greeted}");
         }
     }
 
@@ -819,19 +888,25 @@ pub(crate) mod tests {
             host.write_all(&frame_of(retry_later)).unwrap();
             pump(&mut link, |l| matches!(l.state, State::Idle { .. }));
         }
+        // 身分到了就連上；連上之後才收到的、連上過再連還沒回 `hello` 就收到的，也都重連。
+        for greeted in [true, false, true, false] {
+            pump(&mut link, |l| matches!(l.state, State::Greeting { .. }));
+            let (mut host, _) = listener.accept().unwrap();
+            read_hello(&mut host);
+            if greeted {
+                send_host(
+                    &mut host,
+                    &HostMessage::Hello {
+                        version: HOST_PROTOCOL_VERSION,
+                    },
+                );
+                pump(&mut link, HostLink::is_up);
+            }
+            host.write_all(&frame_of(retry_later)).unwrap();
+            pump(&mut link, |l| matches!(l.state, State::Idle { .. }));
+        }
         pump(&mut link, |l| matches!(l.state, State::Greeting { .. }));
-        let (mut host, _) = listener.accept().unwrap();
-        read_hello(&mut host);
-        send_host(
-            &mut host,
-            &HostMessage::Hello {
-                version: HOST_PROTOCOL_VERSION,
-            },
-        );
-        pump(&mut link, HostLink::is_up);
-        // 連上之後才收到的也一樣。
-        host.write_all(&frame_of(retry_later)).unwrap();
-        pump(&mut link, |l| matches!(l.state, State::Greeting { .. }));
+        assert_eq!(link.ups(), 2);
     }
 
     pub(crate) fn host_quiet(host: &mut UnixStream) -> bool {

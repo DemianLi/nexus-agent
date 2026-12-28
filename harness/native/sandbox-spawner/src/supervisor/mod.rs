@@ -3634,6 +3634,24 @@ mod tests {
         }
     }
 
+    /// 宿主正在停：違規照樣隔離、照樣寫稽核，但不再往它送 `quarantine`。
+    #[test]
+    fn a_violation_sends_nothing_to_a_host_that_is_stopping() {
+        let audit = temp("stopping-host").join("audit.jsonl");
+        let mut supervisor = with_every_identity(&audit);
+        // 寫端留著沒關：送了就讀得到。
+        supervisor.host.as_mut().unwrap().proc.stop = Some((Step::Eof, None));
+        for who in &IDENTITIES {
+            supervisor.on_violation(who.pid as u32, Some(who.generation), "違規".as_bytes());
+            assert!(supervisor.quarantined(who.pid), "{}", who.pid);
+        }
+        assert_eq!(sent_to_host(&mut supervisor), []);
+        assert_eq!(
+            protocol_lines(&audit),
+            IDENTITIES.map(|who| protocol_line(who.pid, who.name, who.thread, "違規"))
+        );
+    }
+
     /// 前台重起：新的那個不繼承隔離，在身分表上有自己的一筆；上一個前台的序號對它來說是舊的。
     #[test]
     fn a_restarted_front_does_not_inherit_the_quarantine_or_the_generation() {

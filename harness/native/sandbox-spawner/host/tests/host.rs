@@ -828,6 +828,14 @@ fn a_quarantined_pid_is_told_so_until_it_is_revoked() {
     assert_eq!(unregistered(host.report()), Some((me(), "沒有登記".into())));
     host.grant(me(), OTHER, Role::Conversation, "b");
     assert_eq!(exchange(&socket, &hello_frame(OTHER)).1, accepted());
+
+    // 新行程自己再被隔離，跟第一次一樣。
+    host.command(&HostCommand::Quarantine { pid: me() });
+    assert_eq!(
+        exchange(&socket, &hello_frame(OTHER)).1,
+        quarantined("沒有登記")
+    );
+    assert_eq!(unregistered(host.report()), Some((me(), "沒有登記".into())));
 }
 
 /// 另一個 pid 的客戶端：起來先等 [`Other::hello`]，才連上、送 `hello`（token 是 [`OTHER`]）。
@@ -894,6 +902,11 @@ fn a_pid_waiting_for_its_identity_is_not_judged_by_another_process() {
     let pid = other.pid();
     assert_eq!(other.hello(), "host rejected 沒有登記（quarantined）");
     assert_eq!(unregistered(host.report()), Some((pid, "沒有登記".into())));
+    // 先前回過它 `retry_later`，不影響身分到了之後的違規。
+    assert_eq!(
+        bad_frame_code(&socket, &mut host, GRANTED),
+        RejectCode::Quarantined
+    );
 }
 
 /// 撤銷、隔離別的行程，不動這個行程的登記與連線（驗過身分的、還沒送 `hello` 的）；這個行程違規，也不動別人的登記。
@@ -927,13 +940,14 @@ fn withdrawing_one_pid_leaves_the_other_ones_grant_and_connections() {
     }
 }
 
-/// 隔離到自己的 `revoke` 為止：別的行程登記、收屍，都不會讓宿主忘掉它。
+/// 隔離到自己的 `revoke` 為止：別的行程登記、收屍，都不會讓宿主忘掉它。後來才隔離的也記得住。
 #[test]
 fn a_quarantine_outlives_the_grants_and_revokes_of_other_pids() {
     let (socket, mut host) = started("other-revoked");
-    let other = Other::start(&socket);
+    let (other, later) = (Other::start(&socket), Other::start(&socket));
     host.grant(me(), TOKEN, Role::Conversation, "a");
     host.command(&HostCommand::Quarantine { pid: me() });
+    host.command(&HostCommand::Quarantine { pid: later.pid() });
     for command in [
         HostCommand::Quarantine { pid: other.pid() },
         HostCommand::Revoke { pid: other.pid() },
@@ -952,6 +966,9 @@ fn a_quarantine_outlives_the_grants_and_revokes_of_other_pids() {
         RejectCode::Quarantined
     );
     assert_eq!(other.hello(), "host hello", "它自己的隔離撤掉了");
+    let pid = later.pid();
+    assert_eq!(later.hello(), "host rejected 沒有登記（quarantined）");
+    assert_eq!(unregistered(host.report()), Some((pid, "沒有登記".into())));
 }
 
 /// 連線自己斷（pid 不在表上的、還沒送 `hello` 的、驗過身分的、撤過的）：什麼都不報，表上那一筆不動。撤兩次跟撤一次一樣。
