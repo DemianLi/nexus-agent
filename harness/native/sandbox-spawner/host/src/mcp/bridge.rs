@@ -7,7 +7,7 @@
 //! - 一次請求（[`Command::Request`]）送到那份連線**當下**活著的一代：停用中回 `server is disabled`；空窗或放棄之後當場回 `server is disconnected`（同 TS `harness/packages/nexus-plugin-mcp/src/index.ts`）；
 //!   transport 已經關了的錯誤讓那一代判掉線，交給監督者重連。rmcp 3.9 的 HTTP transport 握手之後不會因 server 而關，所以另外認一種：帶著 session id 的請求收到 404（[`session_expired`]）
 //!   也讓那一代判掉線。單次請求失敗（逾時、server 回錯、回應太大、這一則的 SSE 串流斷掉）不算掉線。
-//! - stdio 的請求逾時或被取消之後探一次活（[`probe`]）：探活也沒回應才判那一代卡死，收掉子行程、重連。
+//! - stdio 的請求逾時、被取消或送不出去之後探一次活（[`probe`]）：探活也沒回應，或也送不出去而 transport 過一下還沒關，才判那一代卡死，收掉子行程、重連。
 //! - 結果以 JSON 文字交回：宿主的框有巢狀上限，MCP 的酬載不受它限。送回對話行程的文字有三條出口，都先遮蔽這一份的秘密（[`super::redact`]）：結果與工具清單在序列化成文字之前走 `outgoing`／`outgoing_tools`，instructions 走 `Shared::redact_text`，錯誤走 `Shared::scrub`。連線診斷在 `connection::connect` 回錯之前就 `scrub` 過。
 //! - [`Command::Shutdown`] 或宿主那一側丟掉 [`Bridge`]：取消還在跑的請求、關池（每一份照監督者的收線期限），最後交一則 [`Outcome::Closed`]。
 //!   丟掉 [`Bridge`] 會等橋收完（最多 [`CLOSE_WAIT`]），宿主才接著結束行程。
@@ -550,9 +550,13 @@ fn session_expired(err: &ServiceError) -> bool {
     )
 }
 
-/// 一次請求逾時或被取消之後，在背景探一次那一代還活不活著（同 TS `connection.ts` 的 `probeLiveness`），不擋那次請求回去。
-/// 探的是 `tools/list`：新協定拿掉了 `ping`，而每台 server 都要回 `tools/list`。只有探活本身等滿 `livenessTimeoutMs` 才判卡死
-/// （[`Shared::stalled`]）；任何回應都算活著，錯誤回應也是。transport 關了的失敗由掉線那條路管。同一代一次只探一個。
+/// 探活的 `tools/list` 送不出去之後，等這麼久再看 transport 關了沒：正常的當機裡 `Broken pipe` 可能比 stdout 的 EOF 早一步。
+const EOF_GRACE: Duration = Duration::from_millis(300);
+
+/// 一次請求逾時、被取消或送不出去之後，在背景探一次那一代還活不活著（同 TS `connection.ts` 的 `probeLiveness`），不擋那次請求回去。
+/// 探的是 `tools/list`：新協定拿掉了 `ping`，而每台 server 都要回 `tools/list`。兩種情況判卡死（[`Shared::stalled`]）：
+/// 探活等滿 `livenessTimeoutMs`；或探活送不出去（[`ServiceError::TransportSend`]），等 [`EOF_GRACE`] 之後 transport 仍開著
+/// （主行程死了、它的子行程還握著 stdout）。任何回應都算活著，錯誤回應也是。transport 關了的失敗由掉線那條路管。同一代一次只探一個。
 /// 只探 stdio：HTTP 沒有子行程可收，重連救不了對端。
 fn probe(shared: &Arc<Shared<Generation>>, live: &Arc<Live<Generation>>) {
     let Some(limit) = shared.server.liveness_timeout else {
@@ -575,12 +579,16 @@ fn probe(shared: &Arc<Shared<Generation>>, live: &Arc<Live<Generation>>) {
         };
         // 外面再套一層同樣的期限：rmcp 的逾時到了之後還要等取消通知寫進 stdin 才回，stdin 寫不進時它回不來。
         // 外層從送出前就起算，一定先到或同時到。
-        let silent = match tokio::time::timeout(limit, asked).await {
+        let stuck = match tokio::time::timeout(limit, asked).await {
             Err(_) | Ok(Err(ServiceError::Timeout { .. })) => true,
+            Ok(Err(ServiceError::TransportSend(_))) => {
+                tokio::time::sleep(EOF_GRACE).await;
+                !live.peer.peer.is_transport_closed()
+            }
             Ok(_) => false,
         };
         live.end_probe();
-        if silent {
+        if stuck {
             shared.stalled(&live);
         }
     });
@@ -696,7 +704,10 @@ async fn request(
                     shared.label
                 ));
             }
-            if matches!(err, ServiceError::Timeout { .. }) {
+            if matches!(
+                err,
+                ServiceError::Timeout { .. } | ServiceError::TransportSend(_)
+            ) {
                 probe(shared, &live);
             }
             let text = describe(&err);
