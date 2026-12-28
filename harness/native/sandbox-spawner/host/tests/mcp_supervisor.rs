@@ -33,7 +33,7 @@ fn 退避加倍到上限_同一次中斷最多_max_attempts_次() {
     assert_eq!(
         backoff.next(true, now),
         Next::Stop {
-            message: "mcp:x: giving up after 10 consecutive failed reconnect attempts — registered tools will fail until the plugin is assembled again".into()
+            message: "mcp:x: giving up after 10 consecutive failed reconnect attempts — its tools are hidden; it is retried in the background while a conversation that connected to it is open".into()
         }
     );
 }
@@ -69,7 +69,7 @@ fn 訊息逐字() {
     );
     assert_eq!(
         off.next(true, now),
-        Next::Stop { message: "mcp:y: connection lost and reconnect is disabled — registered tools will fail until the plugin is assembled again".into() }
+        Next::Stop { message: "mcp:y: connection lost and reconnect is disabled — its tools are hidden until a new conversation is started or an administrator reconnects it".into() }
     );
     assert_eq!(
         off.next(false, now),
@@ -385,7 +385,7 @@ fn 一直連不上就放棄() {
         assert_eq!(log.iter().filter(|l| l.contains("connection attempt failed")).count(), 4);
         assert_eq!(
             log.last().unwrap(),
-            "mcp:x: giving up after 3 consecutive failed reconnect attempts — registered tools will fail until the plugin is assembled again"
+            "mcp:x: giving up after 3 consecutive failed reconnect attempts — its tools are hidden; it is retried in the background while a conversation that connected to it is open"
         );
     });
 }

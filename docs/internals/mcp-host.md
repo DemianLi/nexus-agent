@@ -421,6 +421,7 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 - 每次只連一次，不走退避。間隔從上一次結束算起。
 - 試的期間狀態仍是 `gave-up`，工具仍藏著。連上才放回工具、推 `state`，之後掉線照平常的退避走。
 - 計時在 `pool.rs` 的 `control_loop`，一份一個，開著幾條對話都一樣多。
+- 綁定是連上過這台的對話握著的。開的時候就沒連上的對話會放掉綁定，對話行程閒置被收掉也會放掉，都不算。
 - 沒有綁定時不連，等下一次到期再看。池不回收，換過憑證留下的舊份才不會一直連。`probe` 不算綁定。
 - 停用、`unclosed`、`reconnect.enabled: false` 不試。
 - 失敗不記日誌，stdio 的 stderr 尾段也不記。連上記一行 `reconnected`。
@@ -534,7 +535,7 @@ TypeScript 自己連的那條路用同一套規則，兩邊跑 `credentials-vect
 
 ### 被殺之後
 
-transport 關了算掉線，stdio 的[探活](#stdio-的探活)判卡死也照掉線走。在跑的呼叫回錯，不重送，之後照監督者重連。放棄之後還有對話開著就[再試](#放棄之後再試)；開新對話或管理者重連會立刻重起一輪。
+transport 關了算掉線，stdio 的[探活](#stdio-的探活)判卡死也照掉線走。在跑的呼叫回錯，不重送，之後照監督者重連。放棄之後還有對話開著就[再試](#放棄之後再試)；開新對話或管理者重連會立刻重起一輪，stdio 正在再試時除外。
 
 主行程死了，但它的子行程還握著管線時：
 
@@ -580,6 +581,7 @@ CLI 的組合模式帶 `--live` 時，`parentEnv` 包含兩層 `.env` 的值，�
 | 項目 | 宿主 | TypeScript |
 | --- | --- | --- |
 | 放棄之後 | 有對話開著就[再試](#放棄之後再試)，在同一份上重起，開著的對話跟著恢復 | 不再試，開著的對話停在舊的，新對話才拿到新的 |
+| 停止重連的日誌、呼叫藏著的工具的錯誤 | 自己的句子，寫這裡會怎麼恢復 | `until the plugin is assembled again`、`assemble the plugin again to reconnect` |
 | 手動重連、停用、啟用 | 有 | 沒有 |
 | 建立那一份的取用 | 最多等 5 秒 | `single` 不設上限 |
 | 一則回應的大小 | 16 MiB | HTTP 不設上限 |
@@ -597,7 +599,7 @@ CLI 的組合模式帶 `--live` 時，`parentEnv` 包含兩層 `.env` 的值，�
 
 宿主每一條錯誤出口是不是都遮過，沒有逐條量過。
 
-選「在同一份上重起」的理由見 [ADR 0009](../adr/0009-mcp-open-conversations-recover.md)。`until the plugin is assembled again` 這類日誌跟 TypeScript 一樣，但在宿主上，有對話開著就會自己再試，開新對話或手動重連則立刻重試。呼叫藏著的工具時，回給模型的那一句是宿主自己的，寫的是這裡的行為。
+選「在同一份上重起」的理由見 [ADR 0009](../adr/0009-mcp-open-conversations-recover.md)。
 
 discover 要 10 到 60 秒才回的 stdio 新協定 server，宿主會改走 `initialize`。那台 server 不收 `initialize` 的話，宿主連不上。HTTP server 的 discover 超過 10 秒才回時，宿主連不上：遲到的回應跟 `initialize` 的編號對不上，`connectTimeoutMs` 調大也一樣。10 秒是 rmcp 的私有常數，改不了。
 

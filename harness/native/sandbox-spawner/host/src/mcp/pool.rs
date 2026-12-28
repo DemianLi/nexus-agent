@@ -677,15 +677,16 @@ enum Due {
     Retry(u64),
     /// 沒有綁定握著，等下一輪。
     Unused,
-    /// 停用、要起別的監督者，或在收了：不再試。
+    /// 收不乾淨，或已經排了別的監督者（含停用）：不再試。
     Moot,
 }
 
-/// 到期時再查一次該不該試；該試就把 `wanted` 與 `running` 一起往前推，[`Shared::status`] 因此一直是 [`Status::GaveUp`]。
+/// 到期時再查一次該不該試。停用一定同時讓 [`Control::pending`] 成立，池在收時起了也會在連線之前停下，所以兩者不另外查。
+/// 該試就把 `wanted` 與 `running` 一起往前推，[`Shared::status`] 因此一直是 [`Status::GaveUp`]。
 fn begin_retry<C: Connector>(wiring: &Wiring<C>) -> Due {
     let mut outcome = Due::Moot;
     wiring.control.send_if_modified(|c| {
-        if !c.enabled || c.unclosed || c.closing || c.pending() {
+        if c.unclosed || c.pending() {
             return false;
         }
         if c.bindings == 0 {

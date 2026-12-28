@@ -919,6 +919,19 @@ mod pool {
         tokio::join!(disabled, reconnect_off, unclosed);
     }
 
+    #[tokio::test]
+    async fn 再試的間隔照_max_delay_ms_還沒到就不試() {
+        let s = server(
+            json!({ "reconnect": { "initialDelayMs": 5, "maxDelayMs": 2500, "maxAttempts": 2 } }),
+        );
+        let (fake, pool, _, held) = given_up(&s, []).await;
+        let _in_use = held.hold();
+        sleep_ms(1800).await;
+        assert_eq!(fake.attempts(), 3, "還沒到 `maxDelayMs` 就再試了");
+        until("到了就試", || fake.attempts() == 4).await;
+        pool.close().await;
+    }
+
     /// `enable` 對啟用中的那一份什麼都不改，但會叫醒它的任務。
     #[tokio::test]
     async fn 再試的時間不因別的變動重算() {
@@ -2536,7 +2549,7 @@ mod http {
                 assert!(id < 400, "一直等不到放棄：{err}");
                 std::thread::sleep(Duration::from_millis(25));
             };
-            assert!(given_up.contains("reconnection was given up"), "{given_up}");
+            assert!(given_up.contains("retried in the background"), "{given_up}");
             let handshakes = count(&log, "initialize");
             assert!(handshakes >= 2, "放棄之前至少重連過：{handshakes}");
             // `maxDelayMs` 是 40，下限一秒：照 40 ms 試的話，這段時間會有幾十次。
@@ -2556,6 +2569,54 @@ mod http {
             let released = count(&log, "initialize");
             std::thread::sleep(Duration::from_millis(1500));
             assert_eq!(count(&log, "initialize"), released, "沒有人用就不再連");
+            bridge.send(Command::Shutdown);
+            wait_for(&bridge, |o| *o == Outcome::Closed);
+        }
+
+        /// 試連（`Probe`）不算有人用：只有它碰過的那一份放棄之後不再試；對話開了就算。
+        #[test]
+        fn 只有試連過的_放棄之後不再試() {
+            let (port, log, sessions) = with_sessions();
+            sessions.reject_all();
+            let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+            let config = server(
+                port,
+                json!({ "reconnect": { "initialDelayMs": 20, "maxDelayMs": 40, "maxAttempts": 2 } }),
+            );
+            let mut held = Held {
+                bridge: &bridge,
+                seen: Vec::new(),
+            };
+            let until_given_up = |held: &mut Held| {
+                let mut id = 100;
+                while held.control(id, Action::Status).expect("查得到")[0]["status"] != "gave-up"
+                {
+                    id += 1;
+                    assert!(id < 500, "一直等不到放棄");
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                count(&log, "initialize")
+            };
+            bridge.send(Command::Probe {
+                id: 1,
+                server: Box::new(config.clone()),
+                elicitation: false,
+            });
+            let probed = held.done(1).expect("連不上只帶警告");
+            assert!(!probed.contains("null"), "{probed}");
+            let given_up = until_given_up(&mut held);
+            std::thread::sleep(Duration::from_millis(1500));
+            assert_eq!(count(&log, "initialize"), given_up, "沒有對話開著就不再連");
+
+            bridge.send(Command::Open {
+                open: 1,
+                server: Box::new(config),
+                elicitation: false,
+            });
+            held.wait(|o| matches!(o, Outcome::Opened { open: 1, .. }));
+            let given_up = until_given_up(&mut held);
+            std::thread::sleep(Duration::from_millis(1500));
+            assert!(count(&log, "initialize") > given_up, "有對話開著就再試");
             bridge.send(Command::Shutdown);
             wait_for(&bridge, |o| *o == Outcome::Closed);
         }

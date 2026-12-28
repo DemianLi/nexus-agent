@@ -1,4 +1,4 @@
-//! 一台 MCP server 的連線監督者：連上、等它掉、照有上限的指數退避重連。退避、預算歸零、收連上過的一代的期限與記的訊息照 `harness/packages/nexus-mcp-pool/src/supervisor.ts`，訊息的英文逐字相同；`stop` 時直接丟下進行中的 [`Hooks::connect`]，不等它落定。
+//! 一台 MCP server 的連線監督者：連上、等它掉、照有上限的指數退避重連。退避、預算歸零、收連上過的一代的期限與記的訊息照 `harness/packages/nexus-mcp-pool/src/supervisor.ts`，訊息的英文逐字相同，只有放棄與沒開重連時掉線的兩句是宿主自己的，說這裡會怎麼恢復；`stop` 時直接丟下進行中的 [`Hooks::connect`]，不等它落定。
 //! 失敗的連線嘗試監督者不收也不設期限（TS 的 `abandon` 沒有對應，失敗的嘗試也就不會因收不乾淨而停止重連）：
 //! [`Hooks::connect`] 回錯之前要自己把開出來的東西真的關掉；`stop` 時被丟下的嘗試靠 drop 收。
 //!
@@ -132,7 +132,7 @@ impl Backoff {
         let label = &self.label;
         if !self.policy.enabled {
             let message = if lost_established {
-                format!("{label}: connection lost and reconnect is disabled — registered tools will fail until the plugin is assembled again")
+                format!("{label}: connection lost and reconnect is disabled — its tools are hidden until a new conversation is started or an administrator reconnects it")
             } else {
                 format!("{label}: connection failed and reconnect is disabled — no tools were registered; the next assembly connects again")
             };
@@ -149,7 +149,7 @@ impl Backoff {
         if self.failed > self.policy.max_attempts {
             return Next::Stop {
                 message: format!(
-                    "{label}: giving up after {} consecutive failed reconnect attempts — registered tools will fail until the plugin is assembled again",
+                    "{label}: giving up after {} consecutive failed reconnect attempts — its tools are hidden; it is retried in the background while a conversation that connected to it is open",
                     self.policy.max_attempts
                 ),
             };

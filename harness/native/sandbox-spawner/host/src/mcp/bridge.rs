@@ -612,6 +612,17 @@ async fn within<T>(
     }
 }
 
+/// 沒有活著的一代時回給模型的說明：每一種狀態寫它實際會怎麼恢復。`retries` 是有沒有開重連。
+fn disconnected(status: Status, retries: bool) -> &'static str {
+    match status {
+        Status::GaveUp if retries => "server is disconnected and reconnection was given up — it is retried in the background while a conversation is open, and its tools return once it reconnects",
+        Status::GaveUp => "server is disconnected and reconnection was given up — start a new conversation or have an administrator reconnect it",
+        // 這一份不會再連；新的取用另建一份。
+        Status::Unclosed => "server is disconnected and will not be reconnected in this conversation — start a new conversation to use it",
+        _ => "server is disconnected",
+    }
+}
+
 /// 一次請求：送到當下那一代，結果編成 JSON 文字。
 async fn request(
     shared: &Arc<Shared<Generation>>,
@@ -627,19 +638,11 @@ async fn request(
         return Err(format!("{}: server is disabled", shared.label));
     }
     let Some(live) = shared.current() else {
-        return Err(if shared.gave_up() {
-            let next = if shared.server.reconnect.enabled {
-                "it is retried in the background while a conversation is open, and its tools return once it reconnects"
-            } else {
-                "start a new conversation or have an administrator reconnect it"
-            };
-            format!(
-                "{}: server is disconnected and reconnection was given up — {next}",
-                shared.label
-            )
-        } else {
-            format!("{}: server is disconnected", shared.label)
-        });
+        return Err(format!(
+            "{}: {}",
+            shared.label,
+            disconnected(shared.status(), shared.server.reconnect.enabled)
+        ));
     };
     let request: ClientRequest =
         serde_json::from_value(serde_json::json!({ "method": method, "params": params }))
@@ -734,6 +737,26 @@ async fn request(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 模型照這一句告訴使用者該做什麼：會自己恢復的才說會，不會的要說開新對話。
+    #[test]
+    fn 斷線的說明照實際會怎麼恢復() {
+        let says = |status, retries| {
+            let text = disconnected(status, retries);
+            (
+                text.contains("retried in the background"),
+                text.contains("start a new conversation"),
+                text.contains("administrator reconnect"),
+            )
+        };
+        assert_eq!(says(Status::GaveUp, true), (true, false, false));
+        assert_eq!(says(Status::GaveUp, false), (false, true, true));
+        for retries in [true, false] {
+            assert_eq!(says(Status::Unclosed, retries), (false, true, false));
+            let waiting = Status::Reconnecting { attempt: 1 };
+            assert_eq!(says(waiting, retries), (false, false, false));
+        }
+    }
 
     #[test]
     fn 旗標沒設時等到上限回_false() {
