@@ -1493,6 +1493,13 @@ class WebE2e(unittest.TestCase):
         self.assertLess(build.index('pnpm run build:lib'), build.index('pnpm --filter @nexus/web --fail-if-no-match run build'))
         self.assertLess(self.names.index('建置 lib 與 web'), self.names.index('真瀏覽器 e2e'))
 
+    def test_every_step_runs_and_counts_wherever_the_job_runs(self) -> None:
+        """gate 只看 job 的結果：某一步帶 `if` 被跳過，或帶 `continue-on-error` 紅了不算，job 照樣是 success，e2e 沒跑也放行。"""
+        self.assertNotIn('continue-on-error', self.job)
+        for step in self.job['steps']:
+            with self.subTest(step=step.get('name') or step.get('uses')):
+                self.assertFalse({'if', 'continue-on-error'} & set(step))
+
     def test_not_serialized_in_static(self) -> None:
         runs = [step.get('run', '') for step in self.ci['jobs']['static']['steps']]
         self.assertFalse(any('test:e2e' in run for run in runs))
