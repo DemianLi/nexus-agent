@@ -49,7 +49,7 @@ class CargoTestParallel(unittest.TestCase):
             f'echo "$*" >> "{self.root}/calls"\n'
             f'case "$2" in\n--no-run) cat "{listing}"; exit {build};;\n--doc) exit {doc};;\nesac\nexit 99\n'
         ))
-        env = {**os.environ, 'PATH': f'{self.root}/bin:{os.environ["PATH"]}', 'PYTHONUTF8': '1'}
+        env = {**os.environ, 'PATH': f'{self.root}/bin:{os.environ["PATH"]}', 'PYTHONUTF8': '1', 'PYTHONUNBUFFERED': '1'}
         done = subprocess.run([sys.executable, str(SCRIPT), *ARGS], env=env, cwd=self.root, text=True, capture_output=True, timeout=60)
         return done.returncode, done.stdout + done.stderr
 
@@ -175,6 +175,16 @@ class CargoTestParallel(unittest.TestCase):
         code, output = self.run_script()
         self.assertEqual(code, 0, output)
         self.assertIn('1/1 支執行檔', output)
+
+    def test_every_line_stays_whole_while_four_print(self) -> None:
+        for index in range(120):
+            self.add(f't{index}')
+        code, output = self.run_script()
+        self.assertEqual(code, 0, output)
+        lines = output.splitlines()
+        self.assertEqual(sum(line.startswith('開始 ') for line in lines), 120)
+        self.assertEqual(sum(line.startswith('::group::綠 ') for line in lines), 120)
+        self.assertEqual(lines.count('::endgroup::'), 120)
 
     def test_the_slowest_start_first(self) -> None:
         for name in ('a', 'host', 'supervisor'):

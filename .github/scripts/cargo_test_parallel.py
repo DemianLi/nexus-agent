@@ -53,8 +53,14 @@ def test_binaries(messages: str) -> list[Binary]:
     return sorted(found, key=lambda b: rank.get(b.name.rsplit('/', 1)[1], len(rank)))
 
 
+def say(text: str) -> None:
+    # 換行跟內容一次寫出去：`print` 分兩次寫，別條執行緒插進來時 `::group::` 就不在行首，GitHub 不認。
+    sys.stdout.write(text + '\n')
+    sys.stdout.flush()
+
+
 def run_binary(binary: Binary) -> Outcome:
-    print(f'開始 {binary.name}', flush=True)
+    say(f'開始 {binary.name}')
     start = time.monotonic()
     # 寫進檔案而不是 pipe：測試留下的子行程握著 pipe 時會等不到 EOF。
     with tempfile.TemporaryFile() as log:
@@ -78,9 +84,9 @@ def run_all(binaries: list[Binary]) -> dict[Binary, Outcome]:
             binary, outcome = futures[future], future.result()
             outcomes[binary] = outcome
             if outcome.error:
-                print(f'紅 {binary.name}（{outcome.error}，{outcome.seconds:.1f} 秒）\n{outcome.output}', flush=True)
+                say(f'紅 {binary.name}（{outcome.error}，{outcome.seconds:.1f} 秒）\n{outcome.output}')
             else:
-                print(f'::group::綠 {binary.name}（{outcome.seconds:.1f} 秒）\n{outcome.output}\n::endgroup::', flush=True)
+                say(f'::group::綠 {binary.name}（{outcome.seconds:.1f} 秒）\n{outcome.output}\n::endgroup::')
     return outcomes
 
 
@@ -94,7 +100,7 @@ def problems(binaries: list[Binary], outcomes: dict[Binary, Outcome]) -> list[st
 def main(args: list[str]) -> int:
     build = subprocess.run(['cargo', 'test', '--no-run', '--message-format=json-render-diagnostics', *args], stdout=subprocess.PIPE, text=True)
     if build.returncode:
-        print('::error::測試編不過', flush=True)
+        say('::error::測試編不過')
         return 1
     binaries = test_binaries(build.stdout)
     start = time.monotonic()
@@ -105,9 +111,9 @@ def main(args: list[str]) -> int:
     if subprocess.run(['cargo', 'test', '--doc', *args]).returncode:
         errors.append('doctest 紅')
     passed, failed, ignored = (sum(int(m[i]) for o in outcomes.values() for m in RESULT.findall(o.output)) for i in range(3))
-    print(f'{len(outcomes)}/{len(binaries)} 支執行檔，{passed} passed、{failed} failed、{ignored} ignored（不含 doctest），{seconds:.1f} 秒', flush=True)
+    say(f'{len(outcomes)}/{len(binaries)} 支執行檔，{passed} passed、{failed} failed、{ignored} ignored（不含 doctest），{seconds:.1f} 秒')
     for error in errors:
-        print(f'::error::{error}', flush=True)
+        say(f'::error::{error}')
     return 1 if errors else 0
 
 
