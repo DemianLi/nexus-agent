@@ -308,12 +308,48 @@ mod tests {
     }
 
     #[test]
-    fn a_literal_authorization_header_is_still_refused_by_the_shared_parser() {
+    fn a_literal_authorization_header_is_refused_with_the_form_the_template_accepts() {
+        for header in ["Authorization", "Proxy-Authorization", "AUTHORIZATION"] {
+            let row = format!(
+                r#"{{"server":{{"serverName":"x","connection":{{"transport":"http","url":"https://example.test/mcp","headers":{{"{header}":"Bearer literal-token-0123"}}}}}}}}"#
+            );
+            let (table, warnings) =
+                parse_table(&value(&format!(r#"{{"docs":{row}}}"#))).expect("表");
+            let Entry::Unavailable(reason) = &table["docs"] else {
+                panic!("{header} 寫成字串要拒絕");
+            };
+            let form = format!("{header}: {{ credential: <名字>, prefix: 'Bearer ' }}");
+            assert!(reason.contains(&form), "{reason}");
+            for text in [reason, &warnings[0]] {
+                assert!(!text.contains("credentialHeaders"), "{text}");
+                assert!(!text.contains("literal-token"), "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_non_string_authorization_header_is_not_told_to_stop_writing_a_string() {
         let template = value(
-            r#"{"serverName":"x","connection":{"transport":"http","url":"https://example.test/mcp","headers":{"Authorization":"Bearer literal-token-0123"}}}"#,
+            r#"{"serverName":"x","connection":{"transport":"http","url":"https://example.test/mcp","headers":{"Authorization":5}}}"#,
         );
         let error = resolve(&template, &mut |_| None).expect_err("拒絕");
-        assert!(error.contains("credentialHeaders"), "{error}");
+        assert!(error.contains("要是字串"), "{error}");
+    }
+
+    #[test]
+    fn a_finished_row_that_left_out_the_listing_is_called_an_internal_error() {
+        for connection in [
+            r#""headers":{"Authorization":"Bearer literal-token-0123"},"credentialHeaders":{}"#,
+            r#""headers":{"Authorization":"Bearer literal-token-0123"}"#,
+        ] {
+            let error = Server::parse(&value(&format!(
+                r#"{{"serverName":"x","connection":{{"transport":"http","url":"https://example.test/mcp",{connection}}}}}"#
+            )))
+            .expect_err("拒絕");
+            assert!(error.starts_with("內部錯誤："), "{error}");
+            assert!(error.contains("credentialHeaders"), "{error}");
+            assert!(!error.contains("literal-token"), "{error}");
+        }
     }
 
     #[test]

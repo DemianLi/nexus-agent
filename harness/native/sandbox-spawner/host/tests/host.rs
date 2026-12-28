@@ -1863,6 +1863,59 @@ mod calls {
         }
 
         #[test]
+        fn 授權_header_寫成字串的列開不起來_照訊息改成憑證引用就連得上() {
+            for header in ["Authorization", "Proxy-Authorization"] {
+                let fake = fake(&["a"]);
+                let creds = credentials_file(
+                    "literal",
+                    "version: 1\nrefs:\n  FAKE_TOKEN: token-0123456789\n",
+                );
+                let row = |value: Value| {
+                    let mut row = named_row(fake.port);
+                    row["server"]["connection"]["headers"] = json!({ header: value });
+                    row
+                };
+                let (_host, socket) = composition_only_host_with(
+                    "mcp-names-literal",
+                    Role::Composition,
+                    json!({
+                        "servers": {
+                            "literal": row(json!("Bearer literal-token-0123")),
+                            "fixed": row(json!({ "credential": "FAKE_TOKEN", "prefix": "Bearer " })),
+                        },
+                        "credentials": creds,
+                    }),
+                );
+                let mut stream = connect(&socket);
+                let refused = open_refused(&mut stream, 1, &open_name("literal"));
+                assert_eq!(refused.code, ErrorCode::ServiceError, "{refused:?}");
+                let form = format!("{header}: {{ credential: <名字>, prefix: 'Bearer ' }}");
+                assert!(refused.message.contains(&form), "{refused:?}");
+                assert!(!refused.message.contains("literal-token"), "{refused:?}");
+                assert!(
+                    !refused.message.contains("credentialHeaders"),
+                    "{refused:?}"
+                );
+                assert!(fake.log.lock().unwrap().is_empty(), "被拒的列不該連線");
+
+                assert_eq!(
+                    open_with(&mut stream, 2, &open_name("fixed"))["tools"][0]["name"],
+                    "a"
+                );
+                let log = fake.log.lock().unwrap();
+                let sent: Vec<_> = log
+                    .iter()
+                    .filter_map(|r| r.header(&header.to_ascii_lowercase()))
+                    .collect();
+                assert!(!sent.is_empty(), "沒送 {header}");
+                assert!(
+                    sent.iter().all(|a| *a == "Bearer token-0123456789"),
+                    "{sent:?}"
+                );
+            }
+        }
+
+        #[test]
         fn 沒帶_mcp_composition_only_時_整列_server_與名字兩條路都通() {
             let fake = fake(&["a"]);
             let creds = credentials_file(
