@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { onTestFinished } from 'vitest';
 
 /**
- * e2e 用的 serve：子行程起真的 `harness/apps/harness/src/serve.ts`，模型換成腳本提供者，網頁是 serve 自己供應的
+ * e2e 用的 serve：子行程起編好的 `harness/apps/harness/lib/serve.js`（出貨那一份，整輪開始時由 `build-lib.global-setup.ts` 編），模型換成腳本提供者，網頁是 serve 自己供應的
  * 出貨 `dist/`（跟產品同源）。瀏覽器經帳號登入進去：起 serve 之前先用 B 的命令列子指令在它的 home 建一個帳號，
  *   測試再用 {@link E2eServe.signIn} 在頁面的 context 裡登入。
  *
@@ -19,10 +19,8 @@ import { onTestFinished } from 'vitest';
  *   `harness/packages/nexus-plugin-model-script/src/index.ts` 檔頭。呼叫方可在前面多接幾列（`extraRows`）。
  * - **不比呼叫端活得久**：serve 經 harness 的看守程式（`serve-leash.mjs`，用路徑執行、不 import）起。呼叫端行程結束、
  *   父行程不在了（vitest 主行程被殺）或在一支測試裡起的那支測試結束（含逾時），serve 都收掉。
- * - **零憑證**：子行程（帳號 CLI 與 serve）的環境只有 `PATH`、`TSX_TSCONFIG_PATH`、`TSX_DISABLE_CACHE` 與暫存的 `HOME`、
+ * - **零憑證**：子行程（帳號 CLI 與 serve）的環境只有 `PATH` 與暫存的 `HOME`、
  *   `NEXUS_AGENT_HOME`，不繼承呼叫端的環境；cwd 與 home 都是暫存目錄，讀不到任何 `.env`，key 進不來。模型是行程內的腳本，不打模型端點。
- * - **不寫共用暫存區**：子行程沒有 `TMPDIR`，tsx 寫進暫存區的東西會落在共用的 `tsx-<uid>/`。所以用 `node --import` 載入它
- *   （`tsx` 指令另開一條 IPC pipe），並以 `TSX_DISABLE_CACHE` 關掉轉譯快取。
  * - **行程模型**：跑 e2e 的環境設了 `NEXUS_E2E_PROCESS_MODEL=per-thread` 就用 per-thread 起（#2341，只在 Linux
  *   起得來），監督行程的路徑由 `NEXUS_SUPERVISOR_BIN` 給。
  * - **agent loop**：設了 `NEXUS_E2E_AGENT_LOOP` 就照它帶 `--agent-loop`，沒設是 serve 的預設 `langgraph`。
@@ -33,16 +31,13 @@ const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const LEASH = fileURLToPath(
   new URL('../../harness/apps/harness/src/serve-leash.mjs', import.meta.url),
 );
-const SERVE = join(ROOT, 'harness', 'apps', 'harness', 'src', 'serve.ts');
-const TSCONFIG = join(ROOT, 'tsconfig.runtime.json');
-/** 子行程的 `node --import`：它們的 cwd 是暫存目錄，裸名解析不到。 */
-const TSX_LOADER = import.meta.resolve('tsx');
+const SERVE = join(ROOT, 'harness', 'apps', 'harness', 'lib', 'serve.js');
 
 export const SUBMIT_RECORD_ROW = '- id: submit-record\n  disabled: false\n';
 
 /** 起動日誌裡 serve 說自己在哪的那個網址。 */
 const LISTENING_URL = /nexus-agent 在 (http:\/\/127\.0\.0\.1:\d+\/)/;
-const ACCOUNT_CLI = join(ROOT, 'harness', 'apps', 'harness', 'src', 'account-cli.ts');
+const ACCOUNT_CLI = join(ROOT, 'harness', 'apps', 'harness', 'lib', 'account-cli.js');
 /** e2e 用的帳號：只存在這台暫存的 serve 上。 */
 export const E2E_ACCOUNT = { id: 'e2e-user', password: 'e2e-password-0001' } as const;
 export const E2E_OTHER_ACCOUNT = { id: 'e2e-other', password: 'e2e-password-0002' } as const;
@@ -115,7 +110,7 @@ function scriptRows(turns: readonly ScriptTurn[]): string {
 `;
 }
 
-/** 起 serve 的命令列參數（serve 腳本起，`node --import tsx` 之後的部分）、patch 檔的內容，與起動之前要不要先建 home。 */
+/** 起 serve 的命令列參數（serve 腳本起，`node` 之後的部分）、patch 檔的內容，與起動之前要不要先建 home。 */
 export interface E2eServeInvocation {
   readonly args: readonly string[];
   readonly patch: string;
@@ -201,8 +196,6 @@ function childEnv(home: string, harnessHome: string): Record<string, string | un
     PATH: process.env.PATH,
     HOME: home,
     NEXUS_AGENT_HOME: harnessHome,
-    TSX_TSCONFIG_PATH: TSCONFIG,
-    TSX_DISABLE_CACHE: '1',
   };
 }
 
@@ -288,7 +281,7 @@ export async function startE2eServeFrom(
     if (closed || process.connected === false) {
       throw new Error('這台 serve 已經收掉，或父行程不在了，不起');
     }
-    const leash = spawn(process.execPath, [LEASH, '--import', TSX_LOADER, ...next.args], {
+    const leash = spawn(process.execPath, [LEASH, ...next.args], {
       cwd: dir,
       env: childEnv(home, harnessHome),
       // 自成一組：呼叫端整組被殺時看守程式要活下來收 serve。
@@ -378,7 +371,7 @@ async function addAccount(
 ): Promise<void> {
   const child = spawn(
     process.execPath,
-    ['--import', TSX_LOADER, accountCli, 'add', '--id', account.id, '--role', 'developer-admin'],
+    [accountCli, 'add', '--id', account.id, '--role', 'developer-admin'],
     { cwd, env: childEnv(home, harnessHome), stdio: ['pipe', 'pipe', 'pipe'] },
   );
   let output = '';
