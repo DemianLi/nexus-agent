@@ -21,7 +21,7 @@ export { MAX_FRAME, frame, takeFrames } from './sandbox-protocol.js';
 import { Reader } from './sandbox-protocol.js';
 
 /** 控制面協定的版本，跟 `supervisor_protocol.rs` 的 `PROTOCOL_VERSION` 與向量檔的 `protocolVersion` 相同。 */
-export const PROTOCOL_VERSION = 12;
+export const PROTOCOL_VERSION = 13;
 
 /**
  * 前台在 serve 起好之前就失敗（設定或環境錯）時的結束碼，跟 `supervisor_protocol.rs` 的 `FRONT_EXIT_START` 與向量檔的 `frontExitStart` 相同。
@@ -526,7 +526,7 @@ export function decodeFrontEvent(payload: Buffer): FrontEvent {
 export type HostRole = 'front' | 'conversation' | 'composition';
 const HOST_ROLES: readonly HostRole[] = ['front', 'conversation', 'composition'];
 
-/** 監督行程 → 宿主：第一框 `hello`、身分表（`grant`／`revoke`）、表送完的 `synced`。格式與語意見 `supervisor_protocol.rs` 的 `HostCommand`。 */
+/** 監督行程 → 宿主：第一框 `hello`、身分表（`grant`／`revoke`／`quarantine`）、表送完的 `synced`。格式與語意見 `supervisor_protocol.rs` 的 `HostCommand`。 */
 export type HostCommand =
   | { readonly type: 'hello'; readonly version: number }
   | {
@@ -538,6 +538,7 @@ export type HostCommand =
       readonly thread: string;
     }
   | { readonly type: 'revoke'; readonly pid: number }
+  | { readonly type: 'quarantine'; readonly pid: number }
   | { readonly type: 'synced' };
 
 /** 宿主 → 監督行程，格式與語意見 `supervisor_protocol.rs` 的 `HostReport`。 */
@@ -569,6 +570,7 @@ const HCMD_HELLO = 0x6b; // k
 const HCMD_GRANT = 0x61; // a
 const HCMD_REVOKE = 0x72; // r
 const HCMD_SYNCED = 0x79; // y
+const HCMD_QUARANTINE = 0x71; // q
 const HREP_HELLO = 0x4b; // K
 const HREP_READY = 0x51; // Q
 const HREP_VIOLATION = 0x50; // P
@@ -593,6 +595,8 @@ export function encodeHostCommand(command: HostCommand): Buffer {
         .done();
     case 'revoke':
       return w.u8(HCMD_REVOKE).u32(command.pid).done();
+    case 'quarantine':
+      return w.u8(HCMD_QUARANTINE).u32(command.pid).done();
     case 'synced':
       return w.u8(HCMD_SYNCED).done();
   }

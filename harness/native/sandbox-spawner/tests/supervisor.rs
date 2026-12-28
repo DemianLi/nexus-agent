@@ -2791,7 +2791,10 @@ fn conversations_reach_the_host_and_violations_are_audited_and_quarantined() {
     assert!(wait_until(|| log(&b).len() >= 4), "{:?}", log(&b));
     assert_eq!(
         log(&b)[2..],
-        ["host rejected token 不對", "host rejected 沒有登記"]
+        [
+            "host rejected token 不對（quarantined）",
+            "host rejected 沒有登記（quarantined）"
+        ]
     );
     let line = h.audit_line("token 不對");
     assert!(
@@ -2805,7 +2808,7 @@ fn conversations_reach_the_host_and_violations_are_audited_and_quarantined() {
 
     let g = h.up("g,host-garbage");
     assert!(
-        wait_until(|| log(&g).contains(&"host rejected 框太大".to_string())),
+        wait_until(|| log(&g).contains(&"host rejected 框太大（quarantined）".to_string())),
         "{:?}",
         log(&g)
     );
@@ -2824,10 +2827,10 @@ fn conversations_reach_the_host_and_violations_are_audited_and_quarantined() {
     );
 }
 
-/// 被隔離的對話行程之後每一次被拒都再寫一行稽核，`role` 仍是 `conversation`，身分不再回來：新連線送壞框（`violation`）
-/// 與再送 `hello`（`unregistered`）都一樣。它已經被隔離，所以不算「表還在路上」，不記那行警告。
+/// 被隔離的對話行程之後不管再連幾次、送對的還是壞的框，稽核裡都只有剛隔離的那一行。它照樣一直連（假客戶端不看 `code`），
+/// 所以一行不是靠客戶端停手。宿主把每一次都回成 `quarantined`，重起之後也是。它已經被隔離，所以不算「表還在路上」，不記那行警告。
 #[test]
-fn a_quarantined_conversation_is_audited_on_every_later_rejection() {
+fn a_quarantined_conversation_is_audited_once_however_often_it_comes_back() {
     let mut h = Harness::start(Options {
         host: real_host(),
         ..Options::default()
@@ -2835,31 +2838,52 @@ fn a_quarantined_conversation_is_audited_on_every_later_rejection() {
     // b 的第一個動作就是被拒的連線，不能前面加重試；先起 a 連到宿主收下，再起 b，那時宿主一定 bind 了。
     let a = h.up("a,host-retry:15000");
     wait_host_hello(&a);
-    let b = h.up("b,host-bad-token,host-garbage,host-hello");
-    assert!(wait_until(|| log(&b).len() >= 5), "{:?}", log(&b));
-    assert_eq!(
-        log(&b)[2..],
-        [
-            "host rejected token 不對",
-            "host rejected 框太大",
-            "host rejected 沒有登記"
-        ]
+    let b = h.up("b,host-bad-token,host-garbage,host-hello,host-garbage,wait-go,host-retry:1500,host-garbage");
+    assert!(wait_until(|| log(&b).len() >= 6), "{:?}", log(&b));
+    let go = format!("{}.go", b.display());
+    let first = [
+        "host rejected token 不對（quarantined）",
+        "host rejected 框太大（quarantined）",
+        "host rejected 沒有登記（quarantined）",
+        "host rejected 框太大（quarantined）",
+    ];
+    assert_eq!(log(&b)[2..6], first);
+
+    let old = running_host(&h).expect("宿主");
+    kill(old, libc::SIGKILL);
+    assert!(
+        wait_until(|| running_host(&h).is_some_and(|pid| pid != old)),
+        "宿主沒重起"
     );
+    // 新宿主 bind 了才讓 b 繼續：另起一條對話連到收下為止。
+    let c = h.up("c,host-retry:15000");
+    wait_host_hello(&c);
+    std::fs::write(&go, b"").unwrap();
+    let tail = [
+        "host rejected 沒有登記（quarantined）",
+        "host rejected 框太大（quarantined）",
+    ];
+    assert!(
+        wait_until(|| log(&b).ends_with(&tail.map(String::from))),
+        "{:?}",
+        log(&b)
+    );
+
+    // 讓監督行程讀完宿主的回報再數：另一個不是我們的壞框排在 b 的後面進稽核。
+    let mut stranger = UnixStream::connect(h.dir.join("run/host.sock")).expect("連得上");
+    stranger.write_all(&u32::MAX.to_le_bytes()).unwrap();
+    h.audit_line("\"role\":\"unknown\"");
     let pid = format!("\"pid\":{},", logged_pid(&b, "pid"));
-    let lines = || {
-        h.audit()
-            .into_iter()
-            .filter(|l| l.contains("\"event\":\"protocol\"") && l.contains(&pid))
-            .collect::<Vec<_>>()
-    };
-    assert!(wait_until(|| lines().len() == 3), "{:?}", h.audit());
-    for (line, reason) in lines().iter().zip(["token 不對", "框太大", "沒有登記"]) {
-        assert!(
-            line.contains("\"role\":\"conversation\"") && line.contains(reason),
-            "{line} / {:?}",
-            lines()
-        );
-    }
+    let lines: Vec<String> = h
+        .audit()
+        .into_iter()
+        .filter(|l| l.contains("\"event\":\"protocol\"") && l.contains(&pid))
+        .collect();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].contains("\"role\":\"conversation\"") && lines[0].contains("token 不對"),
+        "{lines:?}"
+    );
     assert!(
         !supervisor_stderr(&h).contains("警告：宿主拒了"),
         "{}",
@@ -3499,10 +3523,10 @@ fn an_unregistered_report_for_a_live_conversation_neither_quarantines_nor_audits
     );
 }
 
-/// 宿主對活著的對話行程回報 `violation`：監督行程寫稽核（`role` 是 `conversation`）、不殺它，並經控制通道對那個 pid 送 `revoke`；
-/// 行程還活著，所以這筆撤銷來自隔離，不是收屍前那一筆。撤銷排在還沒寫出去的 `grant` 後面，靠的是同一條通道先進先出，這裡沒有造出 `grant` 還排著的情況。
+/// 宿主對活著的對話行程回報 `violation`：監督行程寫稽核（`role` 是 `conversation`）、不殺它，並經控制通道對那個 pid 送 `quarantine`。
+/// 它排在還沒寫出去的 `grant` 後面，靠的是同一條通道先進先出，這裡沒有造出 `grant` 還排著的情況。
 #[test]
-fn a_violation_revokes_the_live_identity_on_the_host() {
+fn a_violation_quarantines_the_live_identity_on_the_host() {
     let mut h = Harness::start(Options {
         host: fake_host(&["--violate-conversations"]),
         ..Options::default()
@@ -3510,7 +3534,7 @@ fn a_violation_revokes_the_live_identity_on_the_host() {
     let a = h.up("a");
     let a_pid = logged_pid(&a, "pid");
     assert!(
-        wait_until(|| host_log(&h).contains(&format!("revoke {a_pid}"))),
+        wait_until(|| host_log(&h).contains(&format!("quarantine {a_pid}"))),
         "{:?}",
         host_log(&h)
     );
@@ -3519,8 +3543,8 @@ fn a_violation_revokes_the_live_identity_on_the_host() {
     assert!(!gone(a_pid), "被隔離的對話行程照跑");
 }
 
-/// 收掉對話行程 a，再起一條 b、等 b 那一筆 `grant` 進宿主：pipe 照順序，這時 a 的 `revoke` 都已經進宿主的 log。回 a 的 `revoke` 筆數。
-fn revokes_after_reaping(h: &mut Harness, a_pid: i32) -> usize {
+/// 收掉對話行程 a，再起一條 b、等 b 那一筆 `grant` 進宿主：pipe 照順序，這時 a 的 `quarantine` 與 `revoke` 都已經進宿主的 log。回這兩種各幾筆。
+fn quarantines_and_revokes_after_reaping(h: &mut Harness, a_pid: i32) -> (usize, usize) {
     kill(a_pid as u32, libc::SIGKILL);
     assert_eq!(h.down_of("a"), DeathCause::Crash);
     let b = h.up("b");
@@ -3530,13 +3554,16 @@ fn revokes_after_reaping(h: &mut Harness, a_pid: i32) -> usize {
         "{:?}",
         host_log(h)
     );
-    let revoke = format!("revoke {a_pid}");
-    host_log(h).iter().filter(|l| **l == revoke).count()
+    let count = |line: String| host_log(h).iter().filter(|l| **l == line).count();
+    (
+        count(format!("quarantine {a_pid}")),
+        count(format!("revoke {a_pid}")),
+    )
 }
 
-/// 已經隔離的對話行程又被報違規：再寫一行稽核，但不補送第二次 `revoke`：`revoke` 只有隔離那一次與收屍那一次。
+/// 已經隔離的對話行程又被報違規：稽核不再寫，也不補送第二次 `quarantine`。
 #[test]
-fn a_second_violation_for_a_quarantined_conversation_is_audited_but_not_revoked_again() {
+fn a_second_violation_for_a_quarantined_conversation_is_neither_audited_nor_resent() {
     let mut h = Harness::start(Options {
         host: fake_host(&["--violate-twice"]),
         ..Options::default()
@@ -3550,7 +3577,7 @@ fn a_second_violation_for_a_quarantined_conversation_is_audited_but_not_revoked_
             .filter(|l| l.contains("測試違規") && l.contains(&pid))
             .collect::<Vec<_>>()
     };
-    assert!(wait_until(|| lines().len() == 2), "{:?}", h.audit());
+    assert!(wait_until(|| !lines().is_empty()), "{:?}", h.audit());
     assert!(
         lines()
             .iter()
@@ -3560,11 +3587,17 @@ fn a_second_violation_for_a_quarantined_conversation_is_audited_but_not_revoked_
     );
     assert!(!gone(a_pid));
     assert_eq!(
-        revokes_after_reaping(&mut h, a_pid),
-        2,
+        quarantines_and_revokes_after_reaping(&mut h, a_pid),
+        (1, 1),
         "{:?}",
         host_log(&h)
     );
+    let count = h
+        .audit()
+        .into_iter()
+        .filter(|l| l.contains("測試違規") && l.contains(&pid))
+        .count();
+    assert_eq!(count, 1, "{:?}", h.audit());
 }
 
 /// 違規帶的序號不是現在那個行程的（同一個 pid 號碼上一個行程的回報，在號碼被重用之後才讀到）：只寫稽核、`role` 記 `unknown`，
@@ -3591,8 +3624,8 @@ fn a_violation_with_a_stale_generation_neither_quarantines_nor_revokes() {
         lines()
     );
     assert_eq!(
-        revokes_after_reaping(&mut h, a_pid),
-        1,
+        quarantines_and_revokes_after_reaping(&mut h, a_pid),
+        (0, 1),
         "{:?}",
         host_log(&h)
     );
@@ -3622,16 +3655,16 @@ fn a_zero_generation_violation_for_a_conversation_that_is_not_quarantined_is_onl
         lines()
     );
     assert_eq!(
-        revokes_after_reaping(&mut h, a_pid),
-        1,
+        quarantines_and_revokes_after_reaping(&mut h, a_pid),
+        (0, 1),
         "只有收屍那一次：{:?}",
         host_log(&h)
     );
 }
 
-/// 已經隔離的對話行程被報序號 0 的違規（撤銷之後宿主表上沒有它，還沒送 `hello` 的連線出事時就報 0）：照它的身分寫稽核，不補送第二次 `revoke`。
+/// 已經隔離的對話行程被報序號 0 的違規（隔離之後宿主表上沒有它，還沒送 `hello` 的連線出事時就報 0）：認得是它，稽核不再寫、不補送。
 #[test]
-fn a_zero_generation_violation_for_a_quarantined_conversation_keeps_its_role() {
+fn a_zero_generation_violation_for_a_quarantined_conversation_is_recognised() {
     let mut h = Harness::start(Options {
         host: fake_host(&["--then-zero-generation"]),
         ..Options::default()
@@ -3645,25 +3678,29 @@ fn a_zero_generation_violation_for_a_quarantined_conversation_keeps_its_role() {
             .filter(|l| l.contains("\"event\":\"protocol\"") && l.contains(&pid))
             .collect::<Vec<_>>()
     };
-    assert!(wait_until(|| lines().len() == 2), "{:?}", h.audit());
-    for (line, reason) in lines().iter().zip(["測試違規", "表上沒有了"]) {
-        assert!(
-            line.contains("\"role\":\"conversation\"") && line.contains(reason),
-            "{line} / {:?}",
-            lines()
-        );
-    }
+    // 監督行程的 stderr 照舊每次都記：第二則回報讀到了。
+    assert!(
+        wait_until(|| supervisor_stderr(&h).contains("表上沒有了")),
+        "{}",
+        supervisor_stderr(&h)
+    );
+    assert_eq!(lines().len(), 1, "{:?}", lines());
+    assert!(
+        lines()[0].contains("\"role\":\"conversation\"") && lines()[0].contains("測試違規"),
+        "{:?}",
+        lines()
+    );
     assert_eq!(
-        revokes_after_reaping(&mut h, a_pid),
-        2,
+        quarantines_and_revokes_after_reaping(&mut h, a_pid),
+        (1, 1),
         "隔離一次、收屍一次：{:?}",
         host_log(&h)
     );
 }
 
-/// 已經隔離的對話行程被報 `unregistered`：照違規寫稽核，理由是宿主回給那條連線的，不是寫死的「沒有登記」；不記那行警告。
+/// 已經隔離的對話行程被報 `unregistered`：認得是它，稽核不再寫，也不記那行警告。
 #[test]
-fn an_unregistered_report_for_a_quarantined_conversation_is_audited_with_the_hosts_reason() {
+fn an_unregistered_report_for_a_quarantined_conversation_is_not_audited_again() {
     let mut h = Harness::start(Options {
         host: fake_host(&["--then-unregistered", "框太大"]),
         ..Options::default()
@@ -3677,22 +3714,26 @@ fn an_unregistered_report_for_a_quarantined_conversation_is_audited_with_the_hos
             .filter(|l| l.contains("\"event\":\"protocol\"") && l.contains(&pid))
             .collect::<Vec<_>>()
     };
-    assert!(wait_until(|| lines().len() == 2), "{:?}", h.audit());
-    for (line, reason) in lines().iter().zip(["測試違規", "框太大"]) {
-        assert!(
-            line.contains("\"role\":\"conversation\"") && line.contains(reason),
-            "{line} / {:?}",
-            lines()
-        );
-    }
+    // 監督行程的 stderr 照舊每次都記：第二則回報讀到了。
+    assert!(
+        wait_until(|| supervisor_stderr(&h).contains("框太大")),
+        "{}",
+        supervisor_stderr(&h)
+    );
+    assert_eq!(lines().len(), 1, "{:?}", lines());
+    assert!(
+        lines()[0].contains("\"role\":\"conversation\"") && lines()[0].contains("測試違規"),
+        "{:?}",
+        lines()
+    );
     assert!(
         !supervisor_stderr(&h).contains("警告：宿主拒了"),
         "{}",
         supervisor_stderr(&h)
     );
     assert_eq!(
-        revokes_after_reaping(&mut h, a_pid),
-        2,
+        quarantines_and_revokes_after_reaping(&mut h, a_pid),
+        (1, 1),
         "隔離一次、收屍一次：{:?}",
         host_log(&h)
     );
@@ -3701,20 +3742,20 @@ fn an_unregistered_report_for_a_quarantined_conversation_is_audited_with_the_hos
 /// 不是我們的 pid（這裡是 0：宿主讀不到連線的 pid，或對方 uid 跟它不同時報的）被報 `violation` 與 `unregistered`：兩筆都寫稽核、`role` 是 `unknown`，
 /// 不送 `revoke`、不記那行警告。假宿主接著對 a 報違規，a 的 `revoke` 出現時，排在它前面的 pid 0 那兩筆早就處理完了。
 #[test]
-fn reports_for_a_pid_that_is_not_ours_send_no_revoke() {
+fn reports_for_a_pid_that_is_not_ours_send_no_quarantine() {
     let mut h = Harness::start(Options {
         host: fake_host(&["--report-strangers"]),
         ..Options::default()
     });
     let a = h.up("a");
-    let revoke = format!("revoke {}", logged_pid(&a, "pid"));
+    let quarantine = format!("quarantine {}", logged_pid(&a, "pid"));
     assert!(
-        wait_until(|| host_log(&h).contains(&revoke)),
+        wait_until(|| host_log(&h).contains(&quarantine)),
         "{:?}",
         host_log(&h)
     );
     assert!(
-        !host_log(&h).contains(&"revoke 0".to_string()),
+        !host_log(&h).contains(&"quarantine 0".to_string()),
         "{:?}",
         host_log(&h)
     );
@@ -3739,7 +3780,7 @@ fn reports_for_a_pid_that_is_not_ours_send_no_revoke() {
     );
 }
 
-/// 隔離到行程結束：宿主重起之後重送的表裡沒有它。之後才起的對話行程 c 那一筆排在整張表後面，它出現時表已經送完了。
+/// 隔離到行程結束：宿主重起之後重送的表裡沒有它的 `grant`，有它的 `quarantine`。之後才起的對話行程 c 那一筆排在整張表後面，它出現時表已經送完了。
 #[test]
 fn a_quarantined_conversation_is_left_out_of_the_table_sent_to_a_restarted_host() {
     let mut h = Harness::start(Options {
@@ -3749,7 +3790,7 @@ fn a_quarantined_conversation_is_left_out_of_the_table_sent_to_a_restarted_host(
     let a = h.up("a");
     let a_pid = logged_pid(&a, "pid");
     assert!(
-        wait_until(|| host_log(&h).contains(&format!("revoke {a_pid}"))),
+        wait_until(|| host_log(&h).contains(&format!("quarantine {a_pid}"))),
         "{:?}",
         host_log(&h)
     );
@@ -3782,6 +3823,11 @@ fn a_quarantined_conversation_is_left_out_of_the_table_sent_to_a_restarted_host(
             .any(|l| l.ends_with(" conversation c"))),
         "{:?}",
         host_log(&h)
+    );
+    assert!(
+        after_restart(&h).contains(&format!("quarantine {a_pid}")),
+        "{:?}",
+        after_restart(&h)
     );
     let regranted = format!("grant {a_pid} ");
     assert!(

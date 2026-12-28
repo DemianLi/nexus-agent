@@ -2771,9 +2771,15 @@ impl Supervisor {
                         .identities()
                         .filter_map(|pid| self.grant_of(pid))
                         .collect();
+                    let quarantines: Vec<HostCommand> = self
+                        .identities()
+                        .filter(|&pid| self.quarantined(pid))
+                        .filter_map(|pid| u32::try_from(pid).ok())
+                        .map(|pid| HostCommand::Quarantine { pid })
+                        .collect();
                     if let Some(host) = self.host.as_mut() {
-                        for grant in grants {
-                            host.proc.chan.send(&encode_host_command(&grant));
+                        for command in grants.into_iter().chain(quarantines) {
+                            host.proc.chan.send(&encode_host_command(&command));
                         }
                         // 表送完的記號：表是空的也送。宿主收到之前不讀客戶端的連線。
                         host.proc
@@ -2810,6 +2816,19 @@ impl Supervisor {
             .map(|front| front.pid)
             .chain(self.conversations.iter().map(|c| c.proc.pid))
             .chain(self.compositions.iter().map(|p| p.proc.pid))
+    }
+
+    /// 這個 pid 現在的前台、對話行程或組合行程是不是隔離了。
+    fn quarantined(&self, pid: libc::pid_t) -> bool {
+        (self.front_quarantined && self.front.as_ref().is_some_and(|front| front.pid == pid))
+            || self
+                .conversations
+                .iter()
+                .any(|c| c.proc.pid == pid && c.quarantined)
+            || self
+                .compositions
+                .iter()
+                .any(|p| p.proc.pid == pid && p.quarantined)
     }
 
     /// 這個 pid 在身分表上的那一筆：沒被隔離的前台、對話行程或組合行程才有。spawn 當下就有，`hello` 對不上的會被殺掉、收屍前撤掉。
@@ -2887,10 +2906,10 @@ impl Supervisor {
         self.on_violation(pid, None, reason);
     }
 
-    /// 宿主斷了一條違反協定的連線（或 `on_unregistered` 判成違規的）：寫稽核。那個 pid 是前台、對話行程或組合行程的，隔離到它結束：
-    /// 之後重送身分表時不再放進去；宿主 `ready` 而且沒在停的，也再送一次 `revoke`：它那一筆 `grant` 可能還排在這邊沒寫出去，
-    /// 撤銷排在它後面才蓋得掉。還沒 `ready` 的不必送：`ready` 時整張送的表本來就沒有它。只在剛隔離時送一次：隔離之後不會再送它的
-    /// `grant`，第一次那筆 `revoke` 就蓋得掉；每筆 `revoke` 都讓宿主把 backlog 收乾淨，重送只會讓違規的行程反覆觸發這件事。
+    /// 宿主斷了一條違反協定的連線（或 `on_unregistered` 判成違規的）。那個 pid 是前台、對話行程或組合行程的，隔離到它結束：
+    /// 稽核只在剛隔離時寫一行，之後同一個身分再被報只記 stderr；之後重送身分表時不再放進去；宿主 `ready` 而且沒在停的，送一次 `quarantine`：
+    /// 它那一筆 `grant` 可能還排在這邊沒寫出去，排在它後面才蓋得掉。還沒 `ready` 的不必送：`ready` 時整張送的表本來就沒有它的 `grant`、有它的
+    /// `quarantine`。只送一次：隔離之後不會再送它的 `grant`，每筆 `quarantine` 都讓宿主把 backlog 收乾淨，重送只會讓違規的行程反覆觸發這件事。
     /// 不是我們的 pid（含 0），或 `generation` 對不上現在那個行程的（同一個 pid 號碼上一個行程的回報，在它收屍、號碼被重用之後才讀到），
     /// 只寫稽核，`role` 記 `unknown`。序號 0 是宿主表上沒有那個 pid 時、還沒送 `hello` 的連線報的，只有已經隔離的照它的身分記：
     /// 它那一筆撤掉了，之後報的就是 0；而宿主在上一個行程收屍之前回報的 0，排在能讓重用同一個 pid 的新行程被隔離的任何回報前面
@@ -2945,12 +2964,14 @@ impl Supervisor {
         } else {
             say!("宿主斷了 pid {pid}（{role}）的連線：{reason}；這個身分隔離到它結束");
         }
-        self.audit.record(&Record::Protocol {
-            pid,
-            role,
-            thread: &thread,
-            reason: &reason,
-        });
+        if newly || role == "unknown" {
+            self.audit.record(&Record::Protocol {
+                pid,
+                role,
+                thread: &thread,
+                reason: &reason,
+            });
+        }
         if let (true, Ok(pid), Some(host)) = (
             newly,
             u32::try_from(pid),
@@ -2960,7 +2981,7 @@ impl Supervisor {
         ) {
             host.proc
                 .chan
-                .send(&encode_host_command(&HostCommand::Revoke { pid }));
+                .send(&encode_host_command(&HostCommand::Quarantine { pid }));
         }
     }
 
@@ -3008,7 +3029,7 @@ impl Supervisor {
             .chain(self.front.as_ref().map(|f| f.pid))
             .chain(self.host.as_ref().map(|h| h.proc.pid))
             .collect();
-        // 隔離中的也算：它那一筆 `grant` 與隔離時補送的 `revoke` 可能還排在這邊沒寫出去，收屍前要一起寫進 pipe。
+        // 隔離中的也算：它那一筆 `grant` 與 `quarantine` 可能還排在這邊沒寫出去，收屍前要一起寫進 pipe；這一筆 `revoke` 也叫宿主忘掉它的隔離。
         let identities: Vec<libc::pid_t> = self.identities().collect();
         let host = &mut self.host;
         let audit = &mut self.audit;

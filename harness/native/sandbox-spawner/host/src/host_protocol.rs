@@ -2,7 +2,7 @@
 //! 物件（[`crate::json`]），`type` 欄位分種類。兩邊從同一份向量檔 `host-vectors.json` 驗。
 //!
 //! 連上之後客戶端的第一框是 `hello`，帶協定版本（[`HOST_PROTOCOL_VERSION`]）與監督行程在控制通道上交給它的 token。宿主照 `SO_PEERCRED`
-//! 的 pid 查監督行程給的身分表：pid 對得上、token 相同、版本相等才回 `hello`；否則回 `rejected` 並斷線。
+//! 的 pid 查監督行程給的身分表：pid 對得上、token 相同、版本相等才回 `hello`；否則回 `rejected`（帶 [`RejectCode`] 與給人看的 `reason`）並斷線。
 //!
 //! 之後客戶端送 `call`（叫一個服務的一個方法）與 `cancel`（不要某一次了）；宿主回 `chunk`（串流的一塊）、`result`（一次呼叫的終點，
 //! 每個 `id` 剛好一框，取消的也有），並主動推 `event`。只傳資料。
@@ -18,7 +18,7 @@ use nexus_sandbox_spawner::protocol::DecodeError;
 
 /// 宿主連線的協定版本。跟監督行程控制通道的版本（[`nexus_sandbox_spawner::supervisor_protocol::PROTOCOL_VERSION`]）各自獨立。
 /// 不用 3：那是控制通道的版本，送 3 進來的客戶端判版本不對，不當成這一版。
-pub const HOST_PROTOCOL_VERSION: u32 = 4;
+pub const HOST_PROTOCOL_VERSION: u32 = 5;
 
 /// 宿主連線上一框最長多少。
 pub const MAX_FRAME: usize = 256 * 1024;
@@ -82,6 +82,33 @@ impl ErrorCode {
     }
 }
 
+/// `rejected` 叫客戶端接下來怎麼做。客戶端只看它，不看 `reason`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RejectCode {
+    /// 可能只是身分還沒到：照退避重連。
+    RetryLater,
+    /// 這個行程到結束為止都不會再被收：不要再連。
+    Quarantined,
+}
+
+impl RejectCode {
+    /// 順序跟向量檔的 `rejectCodes` 相同（兩邊的測試逐項比）。
+    pub const ALL: [RejectCode; 2] = [RejectCode::RetryLater, RejectCode::Quarantined];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RejectCode::RetryLater => "retry_later",
+            RejectCode::Quarantined => "quarantined",
+        }
+    }
+
+    fn parse(text: &str) -> Option<RejectCode> {
+        RejectCode::ALL
+            .into_iter()
+            .find(|code| code.as_str() == text)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CallError {
     pub code: ErrorCode,
@@ -116,6 +143,7 @@ pub enum HostMessage {
     },
     /// 不收這條連線，送完就斷。
     Rejected {
+        code: RejectCode,
         reason: String,
     },
     /// 串流的一塊；`seq` 每次呼叫從 0 起。
@@ -290,8 +318,12 @@ pub fn decode_host_message(payload: &[u8]) -> Result<HostMessage, DecodeError> {
             })
         }
         "rejected" => {
-            let [reason] = fields(&all, ["reason"], 1)?;
+            let [code, reason] = fields(&all, ["code", "reason"], 1)?;
             Ok(HostMessage::Rejected {
+                code: code
+                    .as_str()
+                    .and_then(RejectCode::parse)
+                    .ok_or(DecodeError("不認得的拒絕碼"))?,
                 reason: string(reason)?,
             })
         }
@@ -354,8 +386,9 @@ pub fn encode_host_message(message: &HostMessage) -> Vec<u8> {
             entry("type", Value::from("hello")),
             entry("version", Value::from(*version)),
         ],
-        HostMessage::Rejected { reason } => vec![
+        HostMessage::Rejected { code, reason } => vec![
             entry("type", Value::from("rejected")),
+            entry("code", Value::from(code.as_str())),
             entry("reason", Value::from(reason.as_str())),
         ],
         HostMessage::Chunk {
@@ -464,6 +497,16 @@ mod tests {
             assert_eq!(encode_host_message(&message), bytes);
             assert_eq!(&json::parse(bytes).unwrap(), entry.get("value").unwrap());
         }
+    }
+
+    #[test]
+    fn reject_codes_match_the_vector_file() {
+        let all = vectors();
+        let names: Vec<&str> = group(&all, "rejectCodes")
+            .iter()
+            .map(|code| code.as_str().unwrap())
+            .collect();
+        assert_eq!(names, RejectCode::ALL.map(RejectCode::as_str));
     }
 
     #[test]

@@ -3,13 +3,23 @@ import { createServer, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { HostClient } from './client.js';
 import { FrameReader, PROTOCOL_VERSION, frame } from './protocol.js';
+import { createHostBridge } from './service.js';
 
 type Reply =
-  'hello' | 'rejected' | 'wrong-version' | 'garbage' | 'result-first' | 'hello-then-event';
+  | 'hello'
+  | 'rejected'
+  | 'quarantined'
+  | 'wrong-version'
+  | 'garbage'
+  | 'result-first'
+  | 'hello-then-event'
+  | 'hello-then-quarantined'
+  | 'silent'
+  | 'hello-then-block';
 
 /** 假宿主：每條連線收到第一框之後照 `replies` 的第 n 個回答（用完就重複最後一個），收到的框都記下來。 */
 function fakeHost(path: string, replies: readonly Reply[]) {
@@ -47,8 +57,24 @@ function fakeHost(path: string, replies: readonly Reply[]) {
             ),
           );
         }
-        if (reply === 'rejected')
-          socket.end(frame(Buffer.from(JSON.stringify({ type: 'rejected', reason: '沒有登記' }))));
+        if (reply === 'rejected') socket.end(rejected('retry_later'));
+        if (reply === 'quarantined') socket.end(rejected('quarantined'));
+        if (reply === 'hello-then-quarantined') {
+          // 等呼叫送到了再隔離：在跑的呼叫與 ready 之後的那一支都走到。
+          if (hellos.length === 1)
+            socket.write(
+              frame(Buffer.from(JSON.stringify({ type: 'hello', version: PROTOCOL_VERSION }))),
+            );
+          else socket.end(rejected('quarantined'));
+        }
+        if (reply === 'hello-then-block') {
+          socket.write(
+            frame(Buffer.from(JSON.stringify({ type: 'hello', version: PROTOCOL_VERSION }))),
+          );
+          // 回覆已經進了核心的緩衝區，事件迴圈擋過客戶端的時限才放開。
+          const until = Date.now() + 5_300;
+          while (Date.now() < until);
+        }
       }
     });
     socket.on('error', () => undefined);
@@ -69,6 +95,10 @@ function fakeHost(path: string, replies: readonly Reply[]) {
         });
       }),
   };
+}
+
+function rejected(code: 'retry_later' | 'quarantined'): Buffer {
+  return frame(Buffer.from(JSON.stringify({ type: 'rejected', code, reason: '沒有登記' })));
 }
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -101,6 +131,8 @@ function setup(): { path: string; logs: string[]; client: (path?: string) => Hos
     },
   };
 }
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 async function eventually(check: () => boolean): Promise<void> {
   const until = Date.now() + 5_000;
@@ -202,5 +234,90 @@ describe('HostClient', () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(host.connections()).toBe(0);
     expect(await c.waitReady(10)).toBe(false);
+  });
+
+  it('宿主回 quarantined（連上之前）：停下不再連，只記一行，等待中的回 false、呼叫是 host_absent', async () => {
+    const { path, logs, client } = setup();
+    const host = fakeHost(path, ['quarantined', 'hello']);
+    cleanups.push(host.close);
+    await host.listening;
+    const c = client();
+    expect(await c.waitReady(1_000)).toBe(false);
+    // 退避是 10、20、40 毫秒：500 毫秒夠重連十次以上。
+    await sleep(500);
+    expect(host.connections()).toBe(1);
+    expect(logs).toEqual(['[宿主] 這個行程被隔離，不再連宿主（沒有登記）']);
+    const before = Date.now();
+    expect(await c.waitReady(5_000)).toBe(false);
+    expect(Date.now() - before).toBeLessThan(1_000);
+    await expect(c.call('s', 'm', null)).rejects.toMatchObject({ code: 'host_absent' });
+  });
+
+  it('連上之後收到 quarantined：在跑的呼叫是 host_lost，之後不再連、呼叫是 host_absent，只多記一行', async () => {
+    const { path, logs, client } = setup();
+    const host = fakeHost(path, ['hello-then-quarantined', 'hello']);
+    cleanups.push(host.close);
+    await host.listening;
+    const c = client();
+    expect(await c.waitReady(5_000)).toBe(true);
+    await expect(c.call('s', 'm', null)).rejects.toMatchObject({ code: 'host_lost' });
+    await sleep(500);
+    expect(host.connections()).toBe(1);
+    expect(await c.waitReady(5_000)).toBe(false);
+    await expect(c.call('s', 'm', null)).rejects.toMatchObject({ code: 'host_absent' });
+    expect(logs).toEqual(['[宿主] 連上了', '[宿主] 這個行程被隔離，不再連宿主（沒有登記）']);
+  });
+
+  it('經門面呼叫被隔離的連線：host_absent，不等', async () => {
+    const { path, client } = setup();
+    const host = fakeHost(path, ['quarantined', 'hello']);
+    cleanups.push(host.close);
+    await host.listening;
+    const handle = createHostBridge({ waitMs: 2_000 });
+    handle.attach(client());
+    await expect(handle.bridge.call('s', 'm', null)).rejects.toMatchObject({ code: 'host_absent' });
+  });
+
+  it('宿主接了連線不回話：5 秒左右斷線、記一行、再連；恢復回話就連上', async () => {
+    const { path, logs, client } = setup();
+    const host = fakeHost(path, ['silent', 'hello']);
+    cleanups.push(host.close);
+    await host.listening;
+    const start = Date.now();
+    const c = client();
+    await sleep(4_000);
+    expect(host.connections()).toBe(1);
+    expect(await c.waitReady(3_000)).toBe(true);
+    expect(Date.now() - start).toBeGreaterThanOrEqual(5_000);
+    expect(host.connections()).toBe(2);
+    expect(logs).toEqual(['[宿主] 連不上（宿主沒在時限內回 hello），重連中', '[宿主] 連上了']);
+  }, 15_000);
+
+  it('時限到點時回覆已經在緩衝區裡（事件迴圈被擋住）：照收，不砍掉好的連線', async () => {
+    const { path, logs, client } = setup();
+    const host = fakeHost(path, ['hello-then-block']);
+    cleanups.push(host.close);
+    await host.listening;
+    const c = client();
+    expect(await c.waitReady(10_000)).toBe(true);
+    await sleep(50);
+    expect(c.state).toBe('ready');
+    expect(host.connections()).toBe(1);
+    expect(logs).toEqual(['[宿主] 連上了']);
+  }, 20_000);
+
+  it('連上之後閒著沒有計時器', async () => {
+    const { path, client } = setup();
+    const host = fakeHost(path, ['hello']);
+    cleanups.push(host.close);
+    await host.listening;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const c = client();
+      while (c.state !== 'ready') await new Promise((resolve) => setImmediate(resolve));
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

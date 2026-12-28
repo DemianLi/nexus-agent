@@ -21,7 +21,7 @@ use crate::protocol::{DecodeError, Reader, Writer};
 
 /// 控制面的協定版本。兩邊各自的常數要跟 `supervisor-vectors.json` 的 `protocolVersion` 相等（兩邊的測試各自核對）；改了任何一則訊息的格式就加一。
 /// 宿主 socket 的協定版本另算（`nexus-host` 的 `HOST_PROTOCOL_VERSION`，向量檔 `host-vectors.json`）。
-pub const PROTOCOL_VERSION: u32 = 12;
+pub const PROTOCOL_VERSION: u32 = 13;
 
 /// 宿主的 `--plugins` 檔案讀不了或解析不過時的結束碼。監督行程看它判斷插件清單壞了，所以放在兩邊共用的協定這裡。
 pub const HOST_EXIT_CONFIG: i32 = 4;
@@ -276,13 +276,16 @@ pub enum HostCommand {
         role: Role,
         thread: Vec<u8>,
     },
-    /// 這個 pid 的身分作廢。監督行程在收屍之前送（那時 pid 還沒被收，不會被別的行程拿去用），隔離一個身分時也送。
+    /// 這個 pid 的身分作廢，而且行程結束了：監督行程在收屍之前送（那時 pid 還沒被收，不會被別的行程拿去用），宿主一併忘掉它的隔離。
     /// 宿主收到時先把 listen backlog 收完，再撤掉表上那一筆：它驗過身分的連線斷掉；還沒送 `hello` 的（含剛從 backlog 收進來的）
     /// 從此不管送什麼都只回 `rejected`、報 [`HostReport::Unregistered`]，同一個 pid 號碼之後再登記也不照新的那一筆驗。
     Revoke { pid: u32 },
-    /// 身分表送完了：宿主每次（重）起送出 [`HostReport::Ready`] 之後，監督行程把當下整張表的 [`HostCommand::Grant`] 都寫完，最後送這一筆；表是空的也送。
+    /// 這個 pid 的身分隔離到它結束：撤法同 [`HostCommand::Revoke`]，另外記住它，之後給它的 `rejected` 帶 `quarantined`，到收屍前的 `revoke` 為止。
+    /// 監督行程在隔離的當下送；宿主（重）起時，還活著、已隔離的 pid 也各送一筆，排在 `synced` 之前。
+    Quarantine { pid: u32 },
+    /// 身分表送完了：宿主每次（重）起送出 [`HostReport::Ready`] 之後，監督行程把當下整張表的 [`HostCommand::Grant`] 與 [`HostCommand::Quarantine`] 都寫完，最後送這一筆；表是空的也送。
     /// 宿主收到之前不讀任何客戶端連線（`hello` 留在核心的緩衝區），這樣剛起來的宿主不會在表還沒到時把合法的行程回成「沒有登記」。
-    /// 每個宿主行程一生只送一次；之後的 `grant`、`revoke` 都是增量，不再送。
+    /// 每個宿主行程一生只送一次；之後的 `grant`、`revoke`、`quarantine` 都是增量，不再送。
     Synced,
 }
 
@@ -366,6 +369,7 @@ const HCMD_HELLO: u8 = b'k';
 const HCMD_GRANT: u8 = b'a';
 const HCMD_REVOKE: u8 = b'r';
 const HCMD_SYNCED: u8 = b'y';
+const HCMD_QUARANTINE: u8 = b'q';
 const HREP_HELLO: u8 = b'K';
 const HREP_READY: u8 = b'Q';
 const HREP_VIOLATION: u8 = b'P';
@@ -802,6 +806,10 @@ pub fn encode_host_command(command: &HostCommand) -> Vec<u8> {
             w.u8(HCMD_REVOKE);
             w.u32(*pid);
         }
+        HostCommand::Quarantine { pid } => {
+            w.u8(HCMD_QUARANTINE);
+            w.u32(*pid);
+        }
         HostCommand::Synced => w.u8(HCMD_SYNCED),
     }
     w.0
@@ -824,6 +832,7 @@ pub fn decode_host_command(payload: &[u8]) -> Result<HostCommand, DecodeError> {
                 thread: r.bytes()?,
             },
             HCMD_REVOKE => HostCommand::Revoke { pid: r.u32()? },
+            HCMD_QUARANTINE => HostCommand::Quarantine { pid: r.u32()? },
             HCMD_SYNCED => HostCommand::Synced,
             _ => return Err(DecodeError("不認得的種類")),
         })
@@ -1126,6 +1135,7 @@ mod tests {
                 thread: T.to_vec(),
             },
             HostCommand::Revoke { pid: 4242 },
+            HostCommand::Quarantine { pid: 4242 },
             HostCommand::Synced,
         ]
     }
@@ -1316,7 +1326,13 @@ mod tests {
         );
         expect(
             "hostCommands",
-            &[HCMD_HELLO, HCMD_GRANT, HCMD_REVOKE, HCMD_SYNCED],
+            &[
+                HCMD_HELLO,
+                HCMD_GRANT,
+                HCMD_REVOKE,
+                HCMD_QUARANTINE,
+                HCMD_SYNCED,
+            ],
         );
         expect(
             "hostReports",
@@ -1391,6 +1407,7 @@ mod tests {
             HCMD_HELLO,
             HCMD_GRANT,
             HCMD_REVOKE,
+            HCMD_QUARANTINE,
             HCMD_SYNCED,
             HREP_HELLO,
             HREP_READY,

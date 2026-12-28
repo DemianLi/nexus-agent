@@ -4,6 +4,7 @@
 //!
 //! 宿主不在、拒絕這條連線（`rejected`）、送來解不開的框、斷線，都只記一行，然後退避重連，**不結束行程**：宿主不在模型請求的資料路徑上，
 //! 組合行程照常服務前台與葉子。退避同對話行程：第一次等 [`BACKOFF_START`]，之後每次加倍，最長 [`BACKOFF_MAX`]；收到宿主的 `hello` 之後回到起點。
+//! 例外是帶 `quarantined` 的 `rejected`（連上之前或之後收到都算）：這個行程不會再被收，記一行、不再連，呼叫照沒連上回。
 //! 單執行緒，跟組合行程的 poll 迴圈同一條：fd 與下一次重連的時刻由 [`HostLink::poll_fds`]、[`HostLink::deadline`] 交出去。
 
 use std::os::fd::{FromRawFd, OwnedFd};
@@ -13,8 +14,8 @@ use std::time::{Duration, Instant};
 use std::collections::HashSet;
 
 use crate::host_protocol::{
-    decode_host_message, encode_client_message, hello, CallError, ClientMessage, HostMessage, Side,
-    HOST_PROTOCOL_VERSION, MAX_FRAME,
+    decode_host_message, encode_client_message, hello, CallError, ClientMessage, HostMessage,
+    RejectCode, Side, HOST_PROTOCOL_VERSION, MAX_FRAME,
 };
 use crate::json::Value;
 use nexus_sandbox_spawner::supervisor::process::Chan;
@@ -66,6 +67,8 @@ enum State {
     Greeting { chan: Chan, since: Instant },
     /// 宿主回過 `hello`。
     Up { chan: Chan },
+    /// 宿主說這個行程被隔離了：不再連。
+    Quarantined,
 }
 
 pub struct HostLink {
@@ -186,14 +189,14 @@ impl HostLink {
         match &self.state {
             State::Idle { at } => self.token.as_ref().map(|_| *at),
             State::Greeting { since, .. } => Some(*since + HELLO_WAIT),
-            State::Up { .. } => None,
+            State::Up { .. } | State::Quarantined => None,
         }
     }
 
     pub fn poll_fds(&self, fds: &mut Vec<libc::pollfd>) {
         let chan = match &self.state {
             State::Greeting { chan, .. } | State::Up { chan } => chan,
-            State::Idle { .. } => return,
+            State::Idle { .. } | State::Quarantined => return,
         };
         let (read, write) = chan.poll_fds();
         if let Some(fd) = read.filter(|_| !(self.read_paused && self.is_up())) {
@@ -206,6 +209,7 @@ impl HostLink {
 
     pub fn step(&mut self, now: Instant) {
         let next = match &mut self.state {
+            State::Quarantined => Next::Nothing,
             State::Idle { at } => {
                 if self.token.is_some() && *at <= now {
                     Next::Connect
@@ -301,9 +305,7 @@ impl HostLink {
             Ok(HostMessage::Hello { version }) => {
                 self.drop_link(format!("宿主的 hello 是第 {version} 版"), now)
             }
-            Ok(HostMessage::Rejected { reason }) => {
-                self.drop_link(format!("宿主拒絕這條連線：{reason}"), now)
-            }
+            Ok(HostMessage::Rejected { code, reason }) => self.on_rejected(code, &reason, now),
             Ok(_) => self.drop_link("宿主的第一框不是 hello".to_string(), now),
             Err(err) => self.drop_link(format!("宿主送來解不開的訊息：{}", err.0), now),
         }
@@ -312,8 +314,8 @@ impl HostLink {
     fn on_up(&mut self, frames: Vec<Vec<u8>>, now: Instant) {
         for frame in frames {
             match decode_host_message(&frame) {
-                Ok(HostMessage::Rejected { reason }) => {
-                    self.drop_link(format!("宿主拒絕這條連線：{reason}"), now);
+                Ok(HostMessage::Rejected { code, reason }) => {
+                    self.on_rejected(code, &reason, now);
                     return;
                 }
                 Ok(HostMessage::Chunk {
@@ -336,6 +338,20 @@ impl HostLink {
                     self.drop_link(format!("宿主送來解不開的訊息：{}", err.0), now);
                     return;
                 }
+            }
+        }
+    }
+
+    fn on_rejected(&mut self, code: RejectCode, reason: &str, now: Instant) {
+        match code {
+            RejectCode::RetryLater => self.drop_link(format!("宿主拒絕這條連線：{reason}"), now),
+            RejectCode::Quarantined => {
+                if self.is_up() {
+                    self.in_flight.clear();
+                    self.events.push(HostEvent::Down);
+                }
+                say!("這個行程被隔離，不再連宿主（{reason}）");
+                self.state = State::Quarantined;
             }
         }
     }
@@ -707,6 +723,7 @@ pub(crate) mod tests {
         let (mut host, _) = listener.accept().unwrap();
         read_hello(&mut host);
         host.write_all(&frame_of(&encode_host_message(&HostMessage::Rejected {
+            code: RejectCode::RetryLater,
             reason: "token 不對".to_string(),
         })))
         .unwrap();
@@ -727,6 +744,92 @@ pub(crate) mod tests {
         pump(&mut link, |l| !l.is_up());
         pump(&mut link, |l| matches!(l.state, State::Greeting { .. }));
         assert_eq!(link.ups(), 1, "斷線之後重連，還沒回 hello 不算連上");
+    }
+
+    /// 宿主回的 `rejected` 原文：寫字面值，不經這一版的編碼器。
+    const QUARANTINED: &[u8] =
+        r#"{"type":"rejected","code":"quarantined","reason":"x"}"#.as_bytes();
+
+    /// 照事件迴圈的樣子一直 step 過好幾次退避的時間，數這段期間新連進來幾條。
+    fn reconnects(link: &mut HostLink, listener: &UnixListener) -> usize {
+        listener.set_nonblocking(true).unwrap();
+        let end = Instant::now() + BACKOFF_START * 8;
+        let mut held = Vec::new();
+        while Instant::now() < end {
+            link.step(Instant::now());
+            if let Ok((stream, _)) = listener.accept() {
+                held.push(stream);
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        held.len()
+    }
+
+    #[test]
+    fn a_quarantine_before_or_after_the_hello_stops_the_link_for_good() {
+        for (tag, greeted) in [("q-before", false), ("q-after", true)] {
+            let dir = dir(tag);
+            let listener = UnixListener::bind(dir.join("h.sock")).unwrap();
+            let mut link = HostLink::new(dir.join("h.sock"));
+            link.set_token(b"t", Instant::now());
+            link.step(Instant::now());
+            let (mut host, _) = listener.accept().unwrap();
+            read_hello(&mut host);
+            if greeted {
+                send_host(
+                    &mut host,
+                    &HostMessage::Hello {
+                        version: HOST_PROTOCOL_VERSION,
+                    },
+                );
+                pump(&mut link, HostLink::is_up);
+                link.call("mcp/client", "open", serde_json::json!({}))
+                    .unwrap();
+            }
+            host.write_all(&frame_of(QUARANTINED)).unwrap();
+            let events = drain(&mut link);
+            let expected: &[HostEvent] = if greeted { &[HostEvent::Down] } else { &[] };
+            assert_eq!(events, expected, "{tag}");
+            assert_eq!(reconnects(&mut link, &listener), 0, "{tag}");
+            assert_eq!(link.deadline(), None, "{tag}: 沒有要醒來的時刻");
+            let mut fds = Vec::new();
+            link.poll_fds(&mut fds);
+            assert!(fds.is_empty(), "{tag}");
+            assert_eq!(link.in_flight(), 0, "{tag}");
+            assert_eq!(
+                link.call("mcp/client", "open", serde_json::json!({})),
+                Err(HostSendError::Down),
+                "{tag}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_retry_later_keeps_reconnecting_until_the_identity_arrives() {
+        let dir = dir("retry-later");
+        let listener = UnixListener::bind(dir.join("h.sock")).unwrap();
+        let mut link = HostLink::new(dir.join("h.sock"));
+        link.set_token(b"t", Instant::now());
+        for _ in 0..3 {
+            pump(&mut link, |l| matches!(l.state, State::Greeting { .. }));
+            let (mut host, _) = listener.accept().unwrap();
+            read_hello(&mut host);
+            host.write_all(&frame_of(
+                r#"{"type":"rejected","code":"retry_later","reason":"沒有登記"}"#.as_bytes(),
+            ))
+            .unwrap();
+            pump(&mut link, |l| matches!(l.state, State::Idle { .. }));
+        }
+        pump(&mut link, |l| matches!(l.state, State::Greeting { .. }));
+        let (mut host, _) = listener.accept().unwrap();
+        read_hello(&mut host);
+        send_host(
+            &mut host,
+            &HostMessage::Hello {
+                version: HOST_PROTOCOL_VERSION,
+            },
+        );
+        pump(&mut link, HostLink::is_up);
     }
 
     pub(crate) fn host_quiet(host: &mut UnixStream) -> bool {
@@ -832,6 +935,7 @@ pub(crate) mod tests {
             (
                 "up-rej",
                 frame_of(&encode_host_message(&HostMessage::Rejected {
+                    code: RejectCode::RetryLater,
                     reason: "x".into(),
                 })),
             ),

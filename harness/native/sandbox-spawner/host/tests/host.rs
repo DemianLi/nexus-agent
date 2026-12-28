@@ -13,8 +13,8 @@ mod tls_common;
 use common::host::{example, unregistered, violation, HostProc, GRANTED};
 use common::{me, temp_dir};
 use nexus_host::host_protocol::{
-    decode_host_message, encode_client_message, hello, HostMessage, HOST_PROTOCOL_VERSION,
-    MAX_FRAME,
+    decode_host_message, encode_client_message, hello, HostMessage, RejectCode,
+    HOST_PROTOCOL_VERSION, MAX_FRAME,
 };
 use nexus_host::json::{self, Value};
 use nexus_sandbox_spawner::protocol::frame;
@@ -82,7 +82,7 @@ fn newer_hello_frame(token: &str) -> Vec<u8> {
 /// 壞框會撤掉測試行程的 pid，所以放在測試最後。`generation` 是那時表上測試行程那一筆的序號，沒有是 0。
 fn assert_nothing_reported_before_a_bad_frame(socket: &Path, host: &mut HostProc, generation: u32) {
     let (_, reply) = exchange(socket, &frame(&[0xff]));
-    let Some(HostMessage::Rejected { reason }) = reply else {
+    let Some(HostMessage::Rejected { reason, .. }) = reply else {
         panic!("{reply:?}")
     };
     assert_eq!(host.report(), Some(violation(me(), generation, &reason)));
@@ -90,6 +90,14 @@ fn assert_nothing_reported_before_a_bad_frame(socket: &Path, host: &mut HostProc
 
 fn rejected(reason: &str) -> Option<HostMessage> {
     Some(HostMessage::Rejected {
+        code: RejectCode::RetryLater,
+        reason: reason.into(),
+    })
+}
+
+fn quarantined(reason: &str) -> Option<HostMessage> {
+    Some(HostMessage::Rejected {
+        code: RejectCode::Quarantined,
         reason: reason.into(),
     })
 }
@@ -180,12 +188,12 @@ fn a_violation_carries_the_generation_of_the_grant_it_belongs_to() {
     assert_eq!(reply, accepted());
     host.grant_as(me(), 42, TOKEN, Role::Conversation, "a");
     stream.write_all(&hello_frame(TOKEN)).unwrap();
-    assert_eq!(read_message(&mut stream), rejected("重複的 hello"));
+    assert_eq!(read_message(&mut stream), quarantined("重複的 hello"));
     assert_eq!(host.report(), Some(violation(me(), 41, "重複的 hello")));
 
     host.grant_as(me(), 43, TOKEN, Role::Conversation, "a");
     let (_, reply) = exchange(&socket, &hello_frame(OTHER));
-    assert_eq!(reply, rejected("token 不對"));
+    assert_eq!(reply, quarantined("token 不對"));
     assert_eq!(host.report(), Some(violation(me(), 43, "token 不對")));
 }
 
@@ -292,7 +300,7 @@ fn a_granted_pid_with_its_token_gets_hello_and_a_second_hello_is_a_violation() {
     let (mut stream, reply) = exchange(&socket, &hello_frame(TOKEN));
     assert_eq!(reply, accepted());
     stream.write_all(&hello_frame(TOKEN)).unwrap();
-    assert_eq!(read_message(&mut stream), rejected("重複的 hello"));
+    assert_eq!(read_message(&mut stream), quarantined("重複的 hello"));
     assert!(closed(&mut stream));
     assert_eq!(
         host.report(),
@@ -314,7 +322,7 @@ fn a_wrong_token_or_version_quarantines_the_pid_and_drops_its_other_connections(
     assert_eq!(reply, accepted());
     assert_eq!(
         exchange(&socket, &hello_frame(OTHER)).1,
-        rejected("token 不對")
+        quarantined("token 不對")
     );
     assert_eq!(host.report(), Some(violation(me(), GRANTED, "token 不對")));
     assert!(closed(&mut first), "隔離時它其他驗過身分的連線要一起斷");
@@ -327,7 +335,7 @@ fn a_wrong_token_or_version_quarantines_the_pid_and_drops_its_other_connections(
     host.grant(me(), TOKEN, Role::Front, "");
     assert_eq!(
         exchange(&socket, &newer_hello_frame(TOKEN)).1,
-        rejected("版本不對")
+        quarantined("版本不對")
     );
     assert_eq!(host.report(), Some(violation(me(), GRANTED, "版本不對")));
     assert_eq!(
@@ -358,7 +366,7 @@ fn every_invalid_vector_is_rejected_and_the_host_keeps_serving() {
         host.grant(me(), TOKEN, Role::Conversation, "a");
         let reason = text(entry, "error");
         let (mut stream, reply) = exchange(&socket, &frame(&unhex(&text(entry, "hex"))));
-        assert_eq!(reply, rejected(&reason), "{}", text(entry, "name"));
+        assert_eq!(reply, quarantined(&reason), "{}", text(entry, "name"));
         assert!(closed(&mut stream));
         assert_eq!(host.report(), Some(violation(me(), GRANTED, &reason)));
         assert_eq!(
@@ -379,7 +387,7 @@ fn every_invalid_vector_is_rejected_and_the_host_keeps_serving() {
         }
         host.grant(me(), TOKEN, Role::Conversation, "a");
         let (_, reply) = exchange(&socket, &unhex(&text(entry, "hex")));
-        assert_eq!(reply, rejected("框太大"), "{}", text(entry, "name"));
+        assert_eq!(reply, quarantined("框太大"), "{}", text(entry, "name"));
         assert_eq!(host.report(), Some(violation(me(), GRANTED, "框太大")));
         assert_eq!(
             exchange(&socket, &hello_frame(TOKEN)).1,
@@ -485,9 +493,10 @@ fn a_bad_frame_on_a_revoked_connection_leaves_a_later_grant_alone() {
         assert!(closed(&mut live), "第 {round} 輪");
         host.grant(me(), OTHER, Role::Conversation, "b");
         pending.write_all(&frame(&[0xff])).unwrap();
-        let Some(HostMessage::Rejected { reason }) = read_message(&mut pending) else {
+        let Some(HostMessage::Rejected { code, reason }) = read_message(&mut pending) else {
             panic!("第 {round} 輪")
         };
+        assert_eq!(code, RejectCode::RetryLater);
         assert_eq!(
             unregistered(host.report()),
             Some((me(), reason)),
@@ -615,9 +624,10 @@ mod peer_pid_unreadable {
     /// 壞框：A⁰ 的 `violation` 帶 pid 0、序號 0（沒 `hello` 的連線用 pid 查表，查不到就是 0），也沒有 pid 可撤。
     fn assert_a_bad_frame_is_the_next_report(socket: &Path, host: &mut HostProc) {
         let (mut stream, reply) = exchange(socket, &frame(&[0xff]));
-        let Some(HostMessage::Rejected { reason }) = reply else {
+        let Some(HostMessage::Rejected { code, reason }) = reply else {
             panic!("{reply:?}")
         };
+        assert_eq!(code, RejectCode::RetryLater);
         assert_eq!(host.report(), Some(violation(0, 0, &reason)));
         assert!(closed(&mut stream));
     }
@@ -705,7 +715,7 @@ fn a_regrant_replaces_the_token_and_keeps_verified_connections() {
     );
     assert_eq!(
         exchange(&socket, &hello_frame(TOKEN)).1,
-        rejected("token 不對")
+        quarantined("token 不對")
     );
     assert_eq!(host.report(), Some(violation(me(), GRANTED, "token 不對")));
 }
@@ -739,9 +749,10 @@ fn a_bad_frame_from_a_pid_that_is_not_on_the_table_is_a_violation() {
     let mut pending = connect(&socket);
     // 這條拿到回答時，先連的 `pending` 已經 accept 了：宿主自己撤 pid 不收 backlog，還在 backlog 的不會記成撤過。
     let (mut stream, reply) = exchange(&socket, &frame(&[0xff]));
-    let Some(HostMessage::Rejected { reason }) = reply else {
+    let Some(HostMessage::Rejected { code, reason }) = reply else {
         panic!("{reply:?}")
     };
+    assert_eq!(code, RejectCode::RetryLater);
     assert!(closed(&mut stream));
     assert_eq!(host.report(), Some(violation(me(), 0, &reason)));
     // 表上沒有它可以拿掉；撤 pid 看得到的是同一個 pid 還沒送 `hello` 的連線記成撤過，之後登記了也不照那一筆驗。
@@ -749,6 +760,11 @@ fn a_bad_frame_from_a_pid_that_is_not_on_the_table_is_a_violation() {
     pending.write_all(&hello_frame(TOKEN)).unwrap();
     assert_eq!(read_message(&mut pending), rejected("沒有登記"));
     assert_eq!(unregistered(host.report()), Some((me(), "沒有登記".into())));
+    assert_eq!(
+        exchange(&socket, &hello_frame(TOKEN)).1,
+        accepted(),
+        "身分到了之後新的連線收"
+    );
 }
 
 /// 驗過身分之後送壞框：違規，那個 pid 撤掉，之後再連回 `沒有登記`。
@@ -759,9 +775,10 @@ fn a_bad_frame_after_hello_quarantines_the_pid() {
     let (mut stream, reply) = exchange(&socket, &hello_frame(TOKEN));
     assert_eq!(reply, accepted());
     stream.write_all(&frame(&[0xff])).unwrap();
-    let Some(HostMessage::Rejected { reason }) = read_message(&mut stream) else {
+    let Some(HostMessage::Rejected { code, reason }) = read_message(&mut stream) else {
         panic!()
     };
+    assert_eq!(code, RejectCode::Quarantined);
     assert!(closed(&mut stream));
     assert_eq!(host.report(), Some(violation(me(), GRANTED, &reason)));
     assert_eq!(
@@ -769,6 +786,40 @@ fn a_bad_frame_after_hello_quarantines_the_pid() {
         rejected("沒有登記")
     );
     assert_eq!(unregistered(host.report()), Some((me(), "沒有登記".into())));
+}
+
+/// 監督行程說隔離了（`quarantine`）：它驗過身分的連線斷掉，之後送什麼都回 `quarantined`；收屍前的 `revoke` 之後忘掉，同一個 pid 號碼的
+/// 新行程在自己的身分到之前連，回 `retry_later`，到了就連得上。
+#[test]
+fn a_quarantined_pid_is_told_so_until_it_is_revoked() {
+    let (socket, mut host) = started("quarantine");
+    host.grant(me(), TOKEN, Role::Conversation, "a");
+    let (mut live, reply) = exchange(&socket, &hello_frame(TOKEN));
+    assert_eq!(reply, accepted());
+    host.command(&HostCommand::Quarantine { pid: me() });
+    for _ in 0..3 {
+        assert_eq!(
+            exchange(&socket, &hello_frame(TOKEN)).1,
+            quarantined("沒有登記")
+        );
+        assert_eq!(unregistered(host.report()), Some((me(), "沒有登記".into())));
+    }
+    assert!(closed(&mut live));
+    let (_, reply) = exchange(&socket, &frame(&[0xff]));
+    let Some(HostMessage::Rejected { code, reason }) = reply else {
+        panic!("{reply:?}")
+    };
+    assert_eq!(code, RejectCode::Quarantined);
+    assert_eq!(host.report(), Some(violation(me(), 0, &reason)));
+
+    host.command(&HostCommand::Revoke { pid: me() });
+    assert_eq!(
+        exchange(&socket, &hello_frame(TOKEN)).1,
+        rejected("沒有登記")
+    );
+    assert_eq!(unregistered(host.report()), Some((me(), "沒有登記".into())));
+    host.grant(me(), OTHER, Role::Conversation, "b");
+    assert_eq!(exchange(&socket, &hello_frame(OTHER)).1, accepted());
 }
 
 /// 連線自己斷（pid 不在表上的、還沒送 `hello` 的、驗過身分的、撤過的）：什麼都不報，表上那一筆不動。撤兩次跟撤一次一樣。
@@ -834,7 +885,7 @@ fn a_hello_is_judged_by_the_connection_state_before_its_version_or_token() {
     // 這條拿到回答時，先連的 `pending` 已經 accept 了：宿主自己撤 pid 不收 backlog，還在 backlog 的不會記成撤過。
     assert_eq!(exchange(&socket, &hello_frame(TOKEN)).1, accepted());
     verified.write_all(&newer_hello_frame(OTHER)).unwrap();
-    assert_eq!(read_message(&mut verified), rejected("重複的 hello"));
+    assert_eq!(read_message(&mut verified), quarantined("重複的 hello"));
     assert_eq!(
         host.report(),
         Some(violation(me(), GRANTED, "重複的 hello"))
@@ -1035,7 +1086,7 @@ fn a_hello_with_the_control_channel_version_is_a_version_mismatch() {
             token: TOKEN.into(),
         },
     ));
-    assert_eq!(exchange(&socket, &old).1, rejected("版本不對"));
+    assert_eq!(exchange(&socket, &old).1, quarantined("版本不對"));
     assert_eq!(host.report(), Some(violation(me(), GRANTED, "版本不對")));
 }
 
@@ -1412,7 +1463,7 @@ mod calls {
     fn violates(tag: &str, script: impl FnOnce(&Path) -> UnixStream, reason: &str) {
         let (mut host, socket) = host(tag);
         let mut stream = script(&socket);
-        assert_eq!(read_message(&mut stream), rejected(reason));
+        assert_eq!(read_message(&mut stream), quarantined(reason));
         assert!(closed(&mut stream));
         assert_eq!(host.report(), Some(violation(me(), GRANTED, reason)));
     }

@@ -8,7 +8,8 @@
 mod rig;
 
 use nexus_host::host_protocol::{
-    decode_client_message, encode_host_message, ClientMessage, HostMessage, HOST_PROTOCOL_VERSION,
+    decode_client_message, encode_host_message, ClientMessage, HostMessage, RejectCode,
+    HOST_PROTOCOL_VERSION,
 };
 use nexus_host::pair_protocol::PairMessage;
 use nexus_sandbox_spawner::protocol::{frame, take_frame};
@@ -147,6 +148,7 @@ fn it_reconnects_after_the_host_hangs_up_and_after_a_rejection() {
     answer(
         &mut host,
         &HostMessage::Rejected {
+            code: RejectCode::RetryLater,
             reason: "token 不對".to_string(),
         },
     );
