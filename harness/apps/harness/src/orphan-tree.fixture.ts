@@ -1,6 +1,6 @@
 /**
  * 「vitest 主行程被 `SIGKILL` 之後不留行程」的量法：另起一次只跑一條測試的 vitest，等跑到指定的那一刻殺主行程，
- * 回報 10 秒後還活著的子孫。
+ * 回報 10 秒後還活著的子孫。指定了 {@link OrphanRun.intermediate} 時，10 秒從它結束起算。
  */
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -25,7 +25,15 @@ export interface OrphanRun {
   readonly testName: string;
   /** 到了要殺的那一刻沒有：`tree` 是 vitest 主行程的子孫，`files` 是那一輪暫存目錄底下的檔名。 */
   readonly ready: (tree: readonly Process[], files: readonly string[]) => boolean;
+  /**
+   * 殺主行程時還在載入的中間行程（引數裡認得出它的一段）。同步載入期間它查不到呼叫端不在了，
+   * 要多久看機器；它結束之後看守程式才開始收，所以先等它結束（上限 {@link NOTICE_MS}）。
+   */
+  readonly intermediate?: string;
 }
+
+/** 短於中間行程自己收手的時間（`smokeInstalledServe` 那一條給 60 秒）：它不理呼叫端時這裡要先到。 */
+const NOTICE_MS = 30_000;
 
 function processes(): Process[] {
   const { stdout } = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,stat=,args='], { encoding: 'utf8' });
@@ -98,6 +106,14 @@ export async function survivorsAfterKillingVitest(run: OrphanRun): Promise<strin
     main.kill('SIGKILL');
     known.delete(main.pid!);
     // 主行程的直接子行程已經收進 `known`，之後只從它們往下找。
+    const { intermediate } = run;
+    if (intermediate !== undefined) {
+      const noticed = Date.now() + NOTICE_MS;
+      const loading = (): boolean =>
+        descendants(known, scratch).some(({ args }) => args.includes(intermediate));
+      while (loading() && Date.now() < noticed) await sleep(200);
+    }
+    // 10 秒蓋得住看守程式的寬限（`serve-leash.mjs` 的 `GRACE_MS`，7 秒）。
     const gone = Date.now() + 10_000;
     let alive = descendants(known, scratch);
     while (alive.length > 0 && Date.now() < gone) {
