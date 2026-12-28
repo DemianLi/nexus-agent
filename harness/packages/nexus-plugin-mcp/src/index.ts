@@ -224,6 +224,11 @@ export const mcpConfigSchema = z.strictObject({
   /** 一次 `tools/call` 的逾時。省略即 {@link DEFAULT_TOOL_CALL_TIMEOUT_MS}。 */
   toolCallTimeoutMs: z.number().int().positive().default(DEFAULT_TOOL_CALL_TIMEOUT_MS),
   /**
+   * HTTP 的一次連線嘗試（從開始連到列完工具）最久幾毫秒，到了算那次失敗、照 `reconnect` 退避。省略即宿主的預設 30000。
+   * **只有宿主連（`per-thread`）看它**；`single` 與 CLI 由 SDK 自己的 60 秒逾時管，stdio 固定 30 秒。
+   */
+  connectTimeoutMs: z.number().int().positive().max(MAX_LIVENESS_TIMEOUT_MS).optional(),
+  /**
    * stdio 的呼叫逾時或被停止之後，等探活回應多久（毫秒）；沒回應就判定 server 卡死，收掉重連。省略即
    * {@link DEFAULT_LIVENESS_TIMEOUT_MS}。一次只處理一個請求的 server，把它調到比最長的呼叫還久。
    */
@@ -453,6 +458,7 @@ export async function mountServer(
         },
       ),
     );
+    if (hostClient !== undefined) registered.push(...retakeOnNextMessage(thread, hostClient));
     unregisterSource = ensureHub(thread).add(
       resourceSource(serverName, instructions, config.toolCallTimeoutMs, () => {
         const generation = current.current();
@@ -489,6 +495,45 @@ export async function mountServer(
     // 期限到了還在握手的嘗試，見 `@nexus/mcp-pool` 的 `supervisor.ts` 偏離 6。
     await supervisor.dispose();
   });
+}
+
+/** `thread.join` 交進來的會話參與者裡這一層讀的部分。結構型別：外掛不相依 `@nexus/session`。 */
+interface JoinedSession {
+  readonly address: { readonly kind: string };
+  readonly log: { readonly length: number };
+  observe(
+    listener: (event: {
+      readonly seq: number;
+      readonly type: string;
+      readonly data: unknown;
+    }) => void,
+  ): void;
+}
+
+/**
+ * 走宿主的那一列：使用者送出下一句之後、叫模型之前，工具藏著就向宿主再取用一次（{@link HostMcpClient.retake}）。
+ * 只認 root 日誌上人送的那一種輪（`turn/start` 的 `kind: 'message'`），接續既有日誌時重播出來的不算。
+ *
+ * @returns 兩個登記的 disposer。
+ */
+function retakeOnNextMessage(thread: ToolThread, client: HostMcpClient): (() => void)[] {
+  let said = false;
+  return [
+    thread.join!((raw) => {
+      const subject = raw as JoinedSession;
+      if (subject.address.kind !== 'root') return;
+      const joinedAt = subject.log.length;
+      subject.observe((event) => {
+        if (event.seq < joinedAt || event.type !== 'turn/start') return;
+        if ((event.data as { kind?: unknown }).kind === 'message') said = true;
+      });
+    }),
+    thread.on!('agent/pre-step', async ({ signal }) => {
+      if (!said) return;
+      said = false;
+      await client.retake(signal);
+    }),
+  ];
 }
 
 /**

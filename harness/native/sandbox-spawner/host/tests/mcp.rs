@@ -18,6 +18,7 @@ fn 設定_預設與拒絕() {
     }))
     .expect("最少的設定");
     assert_eq!(s.tool_call_timeout, Duration::from_secs(60));
+    assert_eq!(s.connect_timeout, Duration::from_secs(30));
     assert_eq!(s.max_instruction_bytes, 32_768);
     assert!(!s.fail_on_startup_error);
     assert!(s.elicitation);
@@ -57,6 +58,11 @@ fn 設定_預設與拒絕() {
     reject(json!({ "reconnect": { "maxAttempts": 0 } }), "maxAttempts");
     reject(json!({ "livenessTimeoutMs": -1 }), "livenessTimeoutMs");
     reject(json!({ "toolCallTimeoutMs": 1.5 }), "toolCallTimeoutMs");
+    reject(json!({ "connectTimeoutMs": 0 }), "connectTimeoutMs");
+    reject(
+        json!({ "connectTimeoutMs": 2_147_483_648_u64 }),
+        "connectTimeoutMs",
+    );
 
     // 整數欄位的上限同 zod：`int()` 只收安全整數，`livenessTimeoutMs` 另有 2^31−1。
     let safe = (1_u64 << 53) - 1;
@@ -96,6 +102,7 @@ fn 池的鍵_預設值與數字寫法不分() {
         "failOnStartupError": false,
         "livenessTimeoutMs": 15000.0,
         "toolCallTimeoutMs": 60000.0,
+        "connectTimeoutMs": 30000.0,
         "connection": { "url": "https://h/", "transport": "http" },
         "serverName": "a",
     }));
@@ -114,6 +121,7 @@ fn 池的鍵_預設值與數字寫法不分() {
         json!({ "serverName": "a", "connection": { "transport": "http", "url": "https://h/" } });
     for (field, value) in [
         ("toolCallTimeoutMs", json!(60001)),
+        ("connectTimeoutMs", json!(30001)),
         ("livenessTimeoutMs", json!(15001)),
         ("maxInstructionBytes", json!(1)),
         ("failOnStartupError", json!(true)),
@@ -713,6 +721,22 @@ mod pool {
         pool.close().await;
     }
 
+    /// 正在重試、還沒放棄時的取用不另起一輪，次數不歸零。
+    #[tokio::test]
+    async fn 重試中的取用不重起監督者() {
+        let fake = Fake::new([Step::Fail("refused"), Step::Fail("refused"), Step::Hang]);
+        let (pool, _) = pool(&fake);
+        let s = server(json!({ "reconnect": { "initialDelayMs": 5, "maxDelayMs": 10 } }));
+        let first = pool.acquire(&s, true).await.expect("取得到");
+        until("第三次嘗試", || fake.attempts() == 3).await;
+        let again = pool.acquire(&s, true).await.expect("取得到");
+        assert!(Arc::ptr_eq(&first.shared, &again.shared));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(fake.attempts(), 3, "取用沒有另起監督者");
+        assert_eq!(again.shared.status(), Status::Connecting { attempt: 2 });
+        pool.close().await;
+    }
+
     fn quick(extra: serde_json::Value) -> serde_json::Value {
         let mut config =
             json!({ "reconnect": { "initialDelayMs": 5, "maxDelayMs": 10, "maxAttempts": 2 } });
@@ -969,11 +993,13 @@ mod pool {
 }
 
 mod http {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::io::{BufReader, Read as _, Write as _};
+    use std::net::TcpListener;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
 
     use super::common::fake_mcp::{handler, stall_initialize, FakeMcp, Sessions};
-    use super::common::{client, wait_for};
+    use super::common::{client, read_request, wait_for};
     use super::common::{fixture, RefusedPort, Request, Response, TlsServer};
     use super::*;
     use nexus_host::mcp::connection::{
@@ -1025,6 +1051,193 @@ mod http {
             .await
             .expect("重新送的要連得上");
             pool.close().await;
+        }
+    }
+
+    /// 接了連線卻不回的三種樣子，加上握手完 `tools/list` 不回。
+    #[derive(Clone, Copy, Debug)]
+    enum Silence {
+        NoResponse,
+        JsonBodyUnfinished,
+        SseBodyUnfinished,
+        ToolsList,
+    }
+
+    /// 純 HTTP 的假 server：`stuck` 為真時，收到的請求照 `silence` 卡住、不再回，直到客戶端關掉那條連線。
+    struct SilentServer {
+        port: u16,
+        stuck: Arc<AtomicBool>,
+        /// 卡住過的請求數，與其中客戶端已經關掉連線的幾個。
+        hung: Arc<AtomicUsize>,
+        closed: Arc<AtomicUsize>,
+    }
+
+    impl SilentServer {
+        fn start(silence: Silence) -> SilentServer {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("綁埠");
+            let port = listener.local_addr().expect("位址").port();
+            let stuck = Arc::new(AtomicBool::new(true));
+            let hung = Arc::new(AtomicUsize::new(0));
+            let closed = Arc::new(AtomicUsize::new(0));
+            let answer = handler(FakeMcp::with_tools(false, &["a"]), Arc::default());
+            let (flag, hung_count, closed_count) =
+                (Arc::clone(&stuck), Arc::clone(&hung), Arc::clone(&closed));
+            std::thread::spawn(move || {
+                for stream in listener.incoming() {
+                    let Ok(stream) = stream else { continue };
+                    let (flag, hung, closed, answer) = (
+                        Arc::clone(&flag),
+                        Arc::clone(&hung_count),
+                        Arc::clone(&closed_count),
+                        Arc::clone(&answer),
+                    );
+                    std::thread::spawn(move || {
+                        let mut reader = BufReader::new(stream);
+                        while let Some(request) = read_request(&mut reader) {
+                            let listing =
+                                serde_json::from_slice::<serde_json::Value>(&request.body)
+                                    .is_ok_and(|m| m["method"] == "tools/list");
+                            let silent = flag.load(Ordering::SeqCst)
+                                && (listing || !matches!(silence, Silence::ToolsList));
+                            let out = reader.get_mut();
+                            if !silent {
+                                if answer(&request).write(out).is_err() {
+                                    return;
+                                }
+                                continue;
+                            }
+                            hung.fetch_add(1, Ordering::SeqCst);
+                            let head = |content_type: &str| {
+                                format!("HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: 999999\r\n\r\n")
+                            };
+                            let partial = match silence {
+                                Silence::JsonBodyUnfinished => head("application/json") + "{",
+                                Silence::SseBodyUnfinished => head("text/event-stream"),
+                                Silence::NoResponse | Silence::ToolsList => String::new(),
+                            };
+                            let _ = out.write_all(partial.as_bytes());
+                            // 讀到 EOF 或錯誤：客戶端放掉了這條連線。
+                            let mut byte = [0u8; 1];
+                            while matches!(reader.read(&mut byte), Ok(n) if n > 0) {}
+                            closed.fetch_add(1, Ordering::SeqCst);
+                            return;
+                        }
+                    });
+                }
+            });
+            SilentServer {
+                port,
+                stuck,
+                hung,
+                closed,
+            }
+        }
+
+        fn server(&self, extra: serde_json::Value) -> Server {
+            let mut config = json!({
+                "serverName": "silent",
+                "connection": { "transport": "http", "url": format!("http://127.0.0.1:{}/mcp", self.port) },
+            });
+            for (k, v) in extra.as_object().expect("物件") {
+                config[k] = v.clone();
+            }
+            Server::parse(&config).expect("設定")
+        }
+    }
+
+    const SILENCES: [Silence; 4] = [
+        Silence::NoResponse,
+        Silence::JsonBodyUnfinished,
+        Silence::SseBodyUnfinished,
+        Silence::ToolsList,
+    ];
+
+    async fn until_within(what: &str, mut done: impl FnMut() -> bool) {
+        tokio::time::timeout(Duration::from_secs(8), async {
+            while !done() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("等不到：{what}"));
+    }
+
+    #[tokio::test]
+    async fn http_server_接了不回_到期限算失敗_退避重試_用完就放棄() {
+        for silence in SILENCES {
+            let server_side = SilentServer::start(silence);
+            let pool = Pool::new(Http::new(client()), Vec::new(), quiet(), None);
+            let s = server_side.server(json!({
+                "connectTimeoutMs": 200,
+                "reconnect": { "initialDelayMs": 10, "maxDelayMs": 20, "maxAttempts": 2 },
+            }));
+            let got = tokio::time::timeout(Duration::from_secs(8), pool.acquire(&s, true))
+                .await
+                .unwrap_or_else(|_| panic!("{silence:?}：第一次嘗試沒有期限"))
+                .expect("沒寫 failOnStartupError");
+            let error = got.error.expect("第一次嘗試失敗");
+            assert!(error.contains("timed out after"), "{silence:?}：{error}");
+            until_within(&format!("{silence:?} 放棄"), || {
+                got.shared.status() == Status::GaveUp
+            })
+            .await;
+            assert_eq!(server_side.hung.load(Ordering::SeqCst), 3, "{silence:?}");
+            // 每一次放棄掉的嘗試都要把自己的連線放掉。
+            until_within(&format!("{silence:?} 關連線"), || {
+                server_side.closed.load(Ordering::SeqCst) == 3
+            })
+            .await;
+            pool.close().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn http_server_恢復正常_舊連線沒斷_不用重連就連上() {
+        for silence in SILENCES {
+            let server_side = SilentServer::start(silence);
+            let pool = Pool::new(
+                Http::new(client()),
+                Vec::new(),
+                quiet(),
+                Some(Duration::from_millis(100)),
+            );
+            let s = server_side.server(json!({
+                "connectTimeoutMs": 300,
+                "reconnect": { "initialDelayMs": 10, "maxDelayMs": 20 },
+            }));
+            let got = pool.acquire(&s, true).await.expect("取用");
+            until_within("第一個請求卡住", || {
+                server_side.hung.load(Ordering::SeqCst) >= 1
+            })
+            .await;
+            server_side.stuck.store(false, Ordering::SeqCst);
+            until_within(&format!("{silence:?} 自己連上"), || {
+                got.shared.status() == Status::Connected
+            })
+            .await;
+            pool.close().await;
+        }
+    }
+
+    /// 慢但在期限內回的照收：期限調大就救得回來。
+    #[tokio::test]
+    async fn http_慢但在期限內的_server_照樣連得上() {
+        let inner = handler(FakeMcp::with_tools(false, &["a"]), Arc::default());
+        let slow: super::common::Handler = Arc::new(move |request: &Request| {
+            std::thread::sleep(Duration::from_millis(150));
+            inner(request)
+        });
+        let server_side = TlsServer::start(slow);
+        for (limit, connects) in [(20_000, true), (200, false)] {
+            let s = server(server_side.port, json!({ "connectTimeoutMs": limit }));
+            let result = connect(&s, &client(), &s.secrets(), &quiet()).await;
+            match result {
+                Ok(generation) => {
+                    assert!(connects, "期限 {limit} 不該連得上");
+                    generation.close().await;
+                }
+                Err(error) => assert!(!connects, "期限 {limit}：{error}"),
+            }
         }
     }
 

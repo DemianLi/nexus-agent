@@ -290,6 +290,7 @@ HTTP 非 2xx 的主體另有 64 KiB 的上限，由 rmcp 固定。超過時照 r
 | `serverName` | 必填，1 到 32 個 `[A-Za-z0-9_-]` |
 | `connection` | 必填，HTTP 或 stdio，見下面兩張表 |
 | `toolCallTimeoutMs` | 正整數，預設 60000 |
+| `connectTimeoutMs` | 正整數，不大於 2^31−1，預設 30000。stdio 照收但不用 |
 | `livenessTimeoutMs` | 正整數，不大於 2^31−1，預設 15000。HTTP 照收但不用 |
 | `failOnStartupError` | 預設 `false` |
 | `maxInstructionBytes` | 正整數，預設 32768 |
@@ -345,9 +346,9 @@ stdio 的 `connection`：
 - **大小**：一則回應最多 16 MiB，JSON 和 SSE 的一個事件都一樣。巢狀最多 128 層。
 - **錯誤**：網址不帶 query，秘密換成 `[redacted]`。
 - **收線**：server 有 session 時，rmcp 送 `DELETE` 刪掉它。宿主正常結束時也會送。
-- **啟動期限**：stdio 從起行程到列完工具最多 30 秒，逾時殺掉子行程。HTTP 沒有這個期限。
+- **啟動期限**：一次嘗試從開始到列完工具有上限，到了算這次失敗，照監督者退避與放棄。stdio 從起行程算起固定 30 秒，逾時殺掉子行程。HTTP 照那一列的 `connectTimeoutMs`（預設 30000），逾時放掉那條連線。
 
-HTTP server 接了連線卻不回 `initialize` 時，那一次嘗試不會自己結束。那一份會停在連線中，之後的取用各等 5 秒，要管理者重連或重起宿主。
+HTTP server 接了連線卻不回時（什麼都不回、回了標頭但本文不結束、`tools/list` 不回），每一次嘗試到期限就失敗。對方恢復正常後，下一次嘗試就連得上，舊的連線斷不斷都一樣。rmcp 3.9.0 在握手階段不看取消訊號，丟掉嘗試不會放掉連線，所以 `connection.rs` 自己把放棄的訊號交給 HTTP 客戶端（`Abandoned`）。
 
 ### HTTP 不留閒置連線
 
@@ -563,13 +564,13 @@ CLI 的組合模式帶 `--live` 時，`parentEnv` 包含兩層 `.env` 的值，�
 
 | 項目 | 宿主 | TypeScript |
 | --- | --- | --- |
-| 放棄之後 | 在同一份上重起，開著的對話跟著恢復 | 開著的對話停在舊的，新對話才拿到新的 |
+| 放棄之後 | 在同一份上重起，開著的對話跟著恢復。開著的對話送出下一句也算取用 | 開著的對話停在舊的，新對話才拿到新的 |
 | 手動重連、停用、啟用 | 有 | 沒有 |
 | 建立那一份的取用 | 最多等 5 秒 | `single` 不設上限 |
 | 一則回應的大小 | 16 MiB | HTTP 不設上限 |
 | SSE 續傳 | 最多 10 次 | 不續傳 |
-| `server/discover` 沒回 | 10 秒後改走 `initialize` | 等 60 秒，stdio 才退回舊協定，HTTP 報錯 |
-| stdio 啟動期限 | 30 秒 | 不設上限 |
+| `server/discover` 沒回 | stdio 10 秒後改走 `initialize`。HTTP 不改走，那次嘗試到 `connectTimeoutMs` 失敗 | 等 60 秒，stdio 才退回舊協定，HTTP 報錯 |
+| 啟動期限 | stdio 30 秒；HTTP 預設 30 秒，可調（`connectTimeoutMs`） | stdio 不設上限；HTTP 只有每個請求的逾時 |
 | session 過期的錯誤 | 自己那一句 | SDK 的錯誤，帶 server 回的內容 |
 | `approval` | 整列拒絕 | 收下，不放進池的鍵 |
 | `url` | 只收 `http:` 和 `https:` | 只要求非空 |
@@ -583,7 +584,9 @@ CLI 的組合模式帶 `--live` 時，`parentEnv` 包含兩層 `.env` 的值，�
 
 選「在同一份上重起」的理由見 [ADR 0009](../adr/0009-mcp-open-conversations-recover.md)。`until the plugin is assembled again` 這類訊息跟 TypeScript 一樣，但在宿主上，開新對話或手動重連就會恢復。
 
-discover 要 10 到 60 秒才回的新協定 server，宿主會改走 `initialize`。那台 server 不收 `initialize` 的話，宿主連不上。10 秒是 rmcp 的私有常數，改不了。
+discover 要 10 到 60 秒才回的 stdio 新協定 server，宿主會改走 `initialize`。那台 server 不收 `initialize` 的話，宿主連不上。HTTP server 的 discover 超過 10 秒才回時，宿主連不上：遲到的回應跟 `initialize` 的編號對不上，`connectTimeoutMs` 調大也一樣。10 秒是 rmcp 的私有常數，改不了。
+
+`connectTimeoutMs` 只有宿主看。`single` 與 CLI 收下但不用。
 
 TypeScript 的 `probeLiveness` 在宿主路徑上沒有作用，它問的是 `open` 當下的清單，不會送到 server。
 

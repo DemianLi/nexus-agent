@@ -3,8 +3,18 @@
  * 宿主是假的：`open` 回清單與 `ready`，`call` 回固定結果；量的是外掛送了什麼、模型叫工具拿到什麼。
  */
 
-import { CHANNEL_SERVICE, createHostServicesPlugin } from '@nexus/core';
-import type { PluginRegistry } from '@nexus/core';
+import {
+  CHANNEL_SERVICE,
+  createHostServicesPlugin,
+  createSessionRunner,
+  SessionRegistry,
+} from '@nexus/core';
+import type {
+  InternalPluginRegistry,
+  PluginRegistry,
+  SessionAddress,
+  SessionLog,
+} from '@nexus/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { MCP_HOST_BRIDGE_SERVICE, MCP_HOST_ROW_SERVICE, MCP_POOL_SERVICE } from './index.js';
@@ -181,5 +191,128 @@ describe('MCP 連線走宿主', () => {
     await dispose();
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(host.seen.map((item) => item.method)).toEqual(['open']);
+  });
+});
+
+describe('放棄之後使用者送出下一句（#4603）', () => {
+  /** `open` 的次數數得到；宿主推藏走第一次 `open` 的塊。 */
+  async function thread(seed: (log: SessionLog) => void = () => undefined) {
+    let opens = 0;
+    let push: ((chunk: unknown) => void) | undefined;
+    let held: (() => void) | undefined;
+    let holding = false;
+    const caller: HostCaller = {
+      call(_service, _method, _payload, callOptions: HostCallOptionsLike = {}) {
+        callOptions.onId?.(7);
+        opens += 1;
+        push ??= callOptions.onChunk;
+        const { chunks, summary } = chunked(
+          JSON.stringify({ tools: [], instructions: '', warning: null, hidden: opens > 1 }),
+        );
+        const ready = (): void => {
+          for (const chunk of chunks) callOptions.onChunk?.(chunk);
+          callOptions.onChunk?.({ ready: summary });
+        };
+        if (holding) held = ready;
+        else ready();
+        return new Promise(() => undefined);
+      },
+      onReady: () => () => undefined,
+    };
+    const { registry } = await mounted({
+      [MCP_HOST_ROW_SERVICE]: (config: { serverName: string }) => ({
+        serverName: config.serverName,
+      }),
+      [MCP_HOST_BRIDGE_SERVICE]: caller,
+    });
+    const sessions = new SessionRegistry('root');
+    seed(sessions.root);
+    const address: SessionAddress = { kind: 'subagent', runId: 'child' };
+    const child = sessions.open(address);
+    for (const [who, log] of [
+      [{ kind: 'root' }, sessions.root],
+      [address, child],
+    ] as const) {
+      createSessionRunner({
+        address: who,
+        log,
+        rootLog: sessions.root,
+        installers: registry.sessions.installers(),
+        warn: (message) => {
+          throw new Error(message);
+        },
+      });
+    }
+    return {
+      root: sessions.root,
+      child,
+      giveUp: () => push?.({ state: { hidden: true } }),
+      opens: () => opens,
+      /** 之後的 `open` 不回 `ready`，等 `release`。 */
+      hold: () => {
+        holding = true;
+      },
+      release: () => held?.(),
+      step: () =>
+        (registry as InternalPluginRegistry).dispatch.waterfall(
+          'agent/pre-step',
+          { threadId: 'root', step: 0, signal: new AbortController().signal },
+          async () => ({ kind: 'continue' }),
+        ),
+    };
+  }
+
+  const said = (log: SessionLog): void => {
+    log.append('turn/start', { kind: 'message', text: '再試一次' });
+  };
+
+  it('藏著時送一句：叫模型之前向宿主再取用一次，同一輪之後的步驟不再取用', async () => {
+    const host = await thread();
+    host.giveUp();
+    await host.step();
+    expect(host.opens()).toBe(1);
+    said(host.root);
+    await host.step();
+    expect(host.opens()).toBe(2);
+    await host.step();
+    expect(host.opens()).toBe(2);
+    // 下一句再試一輪。
+    said(host.root);
+    await host.step();
+    expect(host.opens()).toBe(3);
+  });
+
+  it('取用落定之前不叫模型', async () => {
+    const host = await thread();
+    host.giveUp();
+    host.hold();
+    said(host.root);
+    let stepped = false;
+    const step = host.step().then(() => {
+      stepped = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect([host.opens(), stepped]).toEqual([2, false]);
+    host.release();
+    await step;
+    expect(stepped).toBe(true);
+  });
+
+  it('沒藏著時送一句：不取用', async () => {
+    const host = await thread();
+    said(host.root);
+    await host.step();
+    expect(host.opens()).toBe(1);
+  });
+
+  it('不是人送的輪、子代理日誌上的、接上之前就在日誌裡的：不取用', async () => {
+    const host = await thread(said);
+    host.giveUp();
+    await host.step();
+    host.root.append('turn/start', { kind: 'goal', text: '續行' } as never);
+    host.root.append('turn/end', {} as never);
+    said(host.child);
+    await host.step();
+    expect(host.opens()).toBe(1);
   });
 });

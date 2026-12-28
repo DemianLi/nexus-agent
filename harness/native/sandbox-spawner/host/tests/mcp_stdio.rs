@@ -1941,6 +1941,11 @@ fn 樣本_host_row_ts_交出的整份_server_宿主收得下_值對得上() {
             "{name}"
         );
         assert_eq!(
+            server.connect_timeout.as_millis() as u64,
+            row["connectTimeoutMs"].as_u64().unwrap_or(30_000),
+            "{name}"
+        );
+        assert_eq!(
             server.max_instruction_bytes as u64,
             row["maxInstructionBytes"]
                 .as_u64()

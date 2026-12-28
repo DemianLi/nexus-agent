@@ -10,7 +10,7 @@
 
 ## Consequences
 
-- 放棄不再是終局：下一次取用或手動重連都在同一份上重起監督者。
+- 放棄不再是終局：下一次取用或手動重連都在同一份上重起監督者。開新對話是取用；開著的對話在工具藏著時送出下一句也是（[#4603](https://github.com/DemianLi/nexus-agent/issues/4603)），停用的不因此啟用。
 - 每一份要自己保證同時最多一個監督者；收線確認不了的那一份拒絕重起。
 - 組裝時一次都沒連上的對話沒有那一台的工具，恢復後仍要重開；事後補新工具併進 [#2699](https://github.com/DemianLi/nexus-agent/issues/2699)。
 - 重連、停用、啟用只給管理者，入口在 [#3608](https://github.com/DemianLi/nexus-agent/issues/3608)；停用只記在宿主記憶體裡。

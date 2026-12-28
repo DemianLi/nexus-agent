@@ -113,10 +113,70 @@ impl Stream for CountingStream {
 /// 一代裡哪些請求的 SSE 回應超過上限。rmcp 把這種超限回成 `TransportClosed`，跟串流中途斷掉分不出來，原因只在串流吐出的錯裡。
 pub type Oversized = Arc<Mutex<HashSet<RequestId>>>;
 
+/// 一次連線嘗試放棄了沒。rmcp 3.9.0 的 worker 在握手階段直接 await POST 與它的 SSE 回應，不看取消訊號：丟掉嘗試的 future，
+/// 那條 HTTP 連線仍然掛著，直到對方回話。放棄的訊號由 [`OversizeRecordingClient`] 代看。
+#[derive(Clone)]
+struct Abandoned(watch::Receiver<bool>);
+
+impl Abandoned {
+    /// 放棄了才完成；嘗試成功的永遠不完成。
+    fn wait(&self) -> Pin<Box<dyn Future<Output = ()> + Send>> {
+        let mut signal = self.0.clone();
+        Box::pin(async move {
+            if signal.wait_for(|gone| *gone).await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        })
+    }
+}
+
+/// 握在嘗試的 future 裡：沒呼叫 [`AbandonOnDrop::keep`] 就被丟掉，算放棄。
+struct AbandonOnDrop(Option<watch::Sender<bool>>);
+
+impl AbandonOnDrop {
+    fn new() -> (AbandonOnDrop, Abandoned) {
+        let (tx, rx) = watch::channel(false);
+        (AbandonOnDrop(Some(tx)), Abandoned(rx))
+    }
+
+    fn keep(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for AbandonOnDrop {
+    fn drop(&mut self) {
+        if let Some(tx) = self.0.take() {
+            tx.send_replace(true);
+        }
+    }
+}
+
 #[derive(Clone)]
 struct OversizeRecordingClient {
     http: reqwest::Client,
     oversized: Oversized,
+    abandoned: Abandoned,
+}
+
+/// 嘗試放棄了就結束，連同裡面那條回應一起放掉。
+struct AbandonableStream {
+    inner: Option<BoxedSseResponse>,
+    gone: Pin<Box<dyn Future<Output = ()> + Send>>,
+}
+
+impl Stream for AbandonableStream {
+    type Item = Result<SseEvent, SseError>;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        if self.inner.is_some() && self.gone.as_mut().poll(cx).is_ready() {
+            self.inner = None;
+        }
+        match self.inner.as_mut() {
+            Some(inner) => inner.as_mut().poll_next(cx),
+            None => Poll::Ready(None),
+        }
+    }
 }
 
 struct OversizeRecordingStream<T> {
@@ -174,19 +234,25 @@ impl StreamableHttpClient for OversizeRecordingClient {
             JsonRpcMessage::Request(request) => Some(request.id.clone()),
             _ => None,
         };
-        let response = self
-            .http
-            .post_message_with_max_sse_event_size(
-                uri,
-                message,
-                session_id,
-                auth_header,
-                custom_headers,
-                max_sse_event_size,
-            )
-            .await?;
+        let post = self.http.post_message_with_max_sse_event_size(
+            uri,
+            message,
+            session_id,
+            auth_header,
+            custom_headers,
+            max_sse_event_size,
+        );
+        let response = tokio::select! {
+            biased;
+            () = self.abandoned.wait() => return Err(StreamableHttpError::TransportChannelClosed),
+            response = post => response?,
+        };
         Ok(match response {
             StreamableHttpPostResponse::Sse(inner, session) => {
+                let inner: BoxedSseResponse = Box::pin(AbandonableStream {
+                    inner: Some(inner),
+                    gone: self.abandoned.wait(),
+                });
                 let inner: BoxedSseResponse = match id {
                     Some(id) => Box::pin(OversizeRecordingStream {
                         inner,
@@ -469,7 +535,21 @@ pub async fn connect(
 ) -> Result<Generation, String> {
     match &server.connection {
         Connection::Http { url, headers, .. } => {
-            connect_http(server, url, headers, http, secrets).await
+            // 逾時把那個 future 丟掉：transport 隨它收掉，握手完的由 [`CancelOnDrop`] 收。
+            let attempt = connect_http(server, url, headers, http, secrets);
+            tokio::time::timeout(server.connect_timeout, attempt)
+                .await
+                .unwrap_or_else(|_| {
+                    Err(scrub(
+                        &format!(
+                            "Failed to connect to streamable HTTP server \"{}, url: {}\" in auto mode: timed out after {:?}",
+                            server.name,
+                            server.shown_url(),
+                            server.connect_timeout
+                        ),
+                        secrets,
+                    ))
+                })
         }
         Connection::Stdio(spec) => {
             // 尾段放在計時的 future 外面：逾時把那個 future 丟掉時，子行程被殺，尾段還留在這裡。
@@ -510,9 +590,11 @@ async fn connect_http(
     config.max_sse_event_size = MAX_RESPONSE_BYTES;
     config.custom_headers = headers.iter().cloned().collect::<HashMap<_, _>>();
     let oversized = Oversized::default();
+    let (attempt, abandoned) = AbandonOnDrop::new();
     let client = OversizeRecordingClient {
         http: http.clone(),
         oversized: Arc::clone(&oversized),
+        abandoned,
     };
     let transport = StreamableHttpClientTransport::with_client(client, config);
     let running = client_info()
@@ -528,7 +610,9 @@ async fn connect_http(
         })?;
     let mut generation = assemble(running, None);
     generation.caller.oversized = oversized;
-    fill(server, generation).await.map_err(fail)
+    let generation = fill(server, generation).await.map_err(fail)?;
+    attempt.keep();
+    Ok(generation)
 }
 
 async fn connect_stdio(
