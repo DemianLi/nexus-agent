@@ -1,4 +1,4 @@
-"""決定這一輪 CI 要跑什麼。規範與取捨見 .github/workflows/ci.yml 檔頭與 docs/contributing.md。
+"""決定這一輪 CI 要跑什麼。規範與取捨見 .github/workflows/ci.yml 檔頭與 docs/development/contributing.md。
 
 兩個子指令：
 
@@ -24,7 +24,7 @@ from project_paths import HARNESS_DIR, WEB_DIR, actual, canonical, tracked, unkn
 ROOT = Path(__file__).resolve().parents[2]
 
 # 有這些異動才值得掃 TypeScript。非 TypeScript 的檔名是刻意的窄例外（「測試會讀這個檔」）：
-# `docs/operations.md`、`docs/persistence-schema.json` 與 `docs/persistence-changes/`（#1856）、`docs/persistence-catalog.md`、`apps/harness/cordis.yml`、`apps/harness/cordis.serve.yml`、`apps/harness/src/*.patch.yml`，
+# `docs/operations/`、`docs/reference/`、部署用的 `deploy/`，與 `docs/persistence-changes/`（#1856）、`apps/harness/cordis.yml`、`apps/harness/cordis.serve.yml`、`apps/harness/src/*.patch.yml`，
 # 以及 web 的樣式（#1512）：`apps/web` 底下的 `.css`（讀 cascade 的護欄、build 後的 check-built-css 與瀏覽器護欄都量它）、
 # 產生顏色 token 的 `tokengen/`、build 後檢查產物的 `scripts/*.mjs`、瀏覽器護欄的測試頁 `guard/`，以及 `apps/web/index.html`
 # （內嵌的主題腳本：`src/lib/theme.test.tsx` 讀它、瀏覽器護欄的測試頁照抄它）。少了這幾條，
@@ -33,9 +33,9 @@ ROOT = Path(__file__).resolve().parents[2]
 TS_RE = re.compile(
     r'\.(ts|tsx|mts|cts)$'
     r'|^package\.json$|^pnpm-lock\.yaml$|^tsconfig.*\.json$'
-    r'|^docs/operations\.md$'
-    r'|^docs/persistence-schema\.json$'
-    r'|^docs/persistence-catalog\.md$'
+    r'|^docs/operations/'
+    r'|^docs/reference/'
+    r'|^deploy/'
     r'|^docs/persistence-changes/'
     r'|^apps/harness/cordis(\.serve)?\.yml$'
     r'|^apps/harness/src/.*\.patch\.yml$'
@@ -75,6 +75,7 @@ FULL_RE = re.compile(r'^\.github/(workflows|scripts|actions|docker)/')
 
 # 沙箱 spawner 的 Rust（#1946）在這幾種情況編：動到它、TS 那一側的接縫與 client（含 `nexus-host-bridge`：per-thread 整合測試的對話行程用它連真的 nexus-host）、CI 自己、packed-install 要跑的一輪（包裡的 spawner 是 sandbox-spawner
 # 那個 job 編的；`plan()` 讓 `pack` 帶上 `rust`）、排隊的完整一輪（#1827 D55）。跟模式無關，輕的模式也編。
+# 例外：功能 PR 的異動全是 `CHECK_ONLY_FILES` 與文件、又沒有一個符合 `RUST_RE` 或 `PACK_RE` 時，不編也不打包（#4572）。
 # per-thread 行程模型（#2341）在 TS 那一側的檔也算接縫（清單見下面 regex 的最後一行）：sandbox-spawner 那個 job 拿同一個 crate 編出的監督行程
 # 跑 `per-thread.integration.test.ts`。serve.ts 與 wire-handler.ts 刻意不算：這兩支常被碰到（量測：2026-11-07 往前 30 天，origin/develop 上碰
 # apps/harness/src 的 434 個 commit 裡 134 個碰到其一），算進來這些 PR 都要編 Rust；只改它們的功能 PR 要等排隊的完整一輪才測得到。
@@ -96,7 +97,7 @@ RUST_RE = re.compile(
 # 兩支腳本：它們相互 import 的 `scripts/`，直接 import 的 `src` 模組（只算第一層，再往下就是整個產品的原始碼），
 # 與讀進或複製進產物的資料檔、`pnpm deploy` 讀的 manifest、lockfile 與根目錄 pnpm 設定、pack 跑的 `build:lib` 與 web build 的設定。產品原始碼本身不算。
 # `docs/ownership/direct-deps.json` 兩支腳本不讀；它跟著出貨的相依改，所以也算打包輸入。`docker-check.ts` 是 packed-install 在官方映像裡跑的驗證腳本（#4152）。
-# 那一步建映像用的 Dockerfile 在 `docs/operations.md`，文件常改，不算進來：改了它的功能 PR 等排隊的完整一輪才建得到映像。
+# 那一步建映像用的是 `deploy/Dockerfile`。
 PACK_RE = re.compile(
     r'^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|\.pnpmfile\.cjs|tsconfig[^/]*\.json|tsdown\.config\.ts)$'
     r'|^(packages/[^/]+|apps/harness|apps/web|vendor/[^/]+)/package\.json$'
@@ -106,10 +107,34 @@ PACK_RE = re.compile(
     r'|^apps/harness/cordis(\.serve)?\.yml$'
     r'|^apps/harness/src/(process-launcher|server-log-line|sandbox-protocol|docker-check)\.ts$'
     r'|^packages/nexus-core/src/session-filename\.ts$'
+    r'|^deploy/Dockerfile$'
     r'|^native/sandbox-spawner/(Cargo\.lock$|rust-toolchain\.toml$|bundle\.sh$|licenses/)'
     r'|^apps/web/(index\.html|vite\.config\.ts|vite\.embed\.config\.ts|font-licenses\.ts|embed-shadow-css\.ts|resolve-alias\.ts)$'
     r'|^apps/web/scripts/'
 )
+
+
+# 只查文件與格式的腳本：跟沙箱與打包無關。明列檔名，不用萬用字元或前綴；沒列到的檔照跑，漏加只是慢。
+CHECK_ONLY_FILES = frozenset(
+    f'.github/scripts/{name}'
+    for name in (
+        'check_adrs.py',
+        'check_docs_layout.py',
+        'docs_layout.py',
+        'check_md_links.py',
+        'check_pr.py',
+        'check_release_notes.py',
+        'check_upgrade_guides.py',
+        'test_check_adrs.py',
+        'test_check_docs_layout.py',
+        'test_check_md_links.py',
+        'test_check_pr.py',
+        'test_check_release_notes.py',
+        'test_check_upgrade_guides.py',
+        'fixtures/release_notes_original_v0.7.0.md',
+    )
+)
+DOC_RE = re.compile(r'^docs/|\.md$')
 
 
 def plan(changed: list[str], event: str, base_ref: str, force_full: bool = False) -> dict[str, str]:
@@ -125,6 +150,13 @@ def plan(changed: list[str], event: str, base_ref: str, force_full: bool = False
         mode = 'full'
         scan = force_full or unrecognized or any(TS_RE.search(p) or any(rx.search(p) for rx in SCAN_RES) for p in changed)
         pack, rust = pack or scan, rust or scan
+        if (
+            feature_pr
+            and not force_full
+            and all(p in CHECK_ONLY_FILES or DOC_RE.search(p) for p in changed)
+            and not any(RUST_RE.search(p) or PACK_RE.search(p) for p in changed)
+        ):
+            pack, rust = False, False
     flag = {True: 'true', False: 'false'}
     return {'mode': mode, 'ts': flag[scan], 'rust': flag[rust], 'pack': flag[pack]}
 
@@ -188,6 +220,7 @@ HARNESS_SCAN_GUARDS: list[str] = [
     'apps/harness/src/known-event-types.test.ts',
     'apps/harness/src/lib-manifests.test.ts',
     'apps/harness/src/switch-gate.test.ts',
+    'apps/harness/src/systemd-unit.test.ts',
     'apps/harness/src/no-bare-dispatcher.test.ts',
     'apps/harness/src/no-group-signal.test.ts',
     'apps/harness/src/peer-socket-auth.test.ts',
@@ -222,10 +255,12 @@ _SCRIPTS_SOURCE = r'^scripts/(?!.*\.(test\.[cm]?[jt]sx?|d\.[cm]?ts)$).*\.(tsx?|m
 _HARNESS_TESTS = r'^(apps/harness|packages/[^/]+)/src/.*\.test\.tsx?$'
 _PACKAGE_CONFIG_TS = r'^packages/[^/]+/(?!src/).*\.tsx?$'
 _PACKAGE_CONFIG_SOURCE = r'^packages/[^/]+/(?!src/).*\.(tsx?|mts|cts|[cm]?js)$'
-_PERSISTENCE_SCHEMA = r'^docs/persistence-schema\.json$'
-_PERSISTENCE_CATALOG = r'^docs/persistence-catalog\.md$'
+_PERSISTENCE_SCHEMA = r'^docs/reference/persistence-schema\.json$'
+_PERSISTENCE_CATALOG = r'^docs/reference/persistence-catalog\.md$'
+_TOOL_CATALOG = r'^docs/reference/tool-catalog\.md$'
 _SPAWNER_CARGO_LOCK = r'^native/sandbox-spawner/Cargo\.lock$'
 _SPAWNER_LICENSES = r'^native/sandbox-spawner/licenses/'
+_MANUAL = r'^docs/(operations/.*|reference/(docker|home-files|release-files|systemd))\.md$'
 
 HARNESS_SCAN_INPUTS: dict[str, tuple[str, ...]] = {
     'apps/harness/src/composition-inventory.test.ts': (
@@ -265,7 +300,8 @@ HARNESS_SCAN_INPUTS: dict[str, tuple[str, ...]] = {
     'apps/harness/src/release-scripts.test.ts': (
         r'^(package\.json|pnpm-workspace\.yaml|LICENSE)$',
         r'^licenses/',
-        r'^docs/operations\.md$',
+        _MANUAL,
+        r'^deploy/',
         _CORDIS_YML,
         _CORDIS_SERVE_YML,
         _HARNESS_MANIFEST,
@@ -279,6 +315,7 @@ HARNESS_SCAN_INPUTS: dict[str, tuple[str, ...]] = {
     'apps/harness/src/session-files-single-owner.test.ts': (_SCRIPTS_SOURCE, _PACKAGE_CONFIG_SOURCE),
     'apps/harness/src/session-resume-doors.test.ts': (_PACKAGE_CONFIG_TS,),
     'apps/harness/src/state-readers.test.ts': (_PACKAGE_CONFIG_TS,),
+    'apps/harness/src/systemd-unit.test.ts': (r'^deploy/nexus-agent\.service$',),
     'apps/harness/src/third-party-notices.test.ts': (
         r'^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|THIRD_PARTY_NOTICES\.md)$',
         r'^licenses/',
@@ -295,7 +332,7 @@ HARNESS_SCAN_INPUTS: dict[str, tuple[str, ...]] = {
         r'^apps/web/src/.*\.css$',
         r'^apps/web/src/vendor/',
     ),
-    'apps/harness/src/tool-catalog.test.ts': (r'^docs/tool-catalog\.md$', _CORDIS_YML),
+    'apps/harness/src/tool-catalog.test.ts': (_TOOL_CATALOG, _CORDIS_YML),
     'apps/harness/src/tool-error-prefix.test.ts': (_PACKAGE_CONFIG_TS,),
     'apps/harness/src/turn-event-literals.test.ts': (
         _SCRIPTS_SOURCE,
@@ -317,6 +354,18 @@ HARNESS_SCAN_INPUTS: dict[str, tuple[str, ...]] = {
     'packages/nexus-plugin-system-prompt/src/boundary.test.ts': (
         r'^packages/nexus-plugin-system-prompt/src/[^/]+\.test\.ts$',
     ),
+}
+
+# 讀某一份文件、但不是全樹守衛的測試：只在那份文件改了才由這張表選到。文件換位置時，這裡跟測試裡的路徑一起改。
+_PERMISSIONS_DOC = r'^docs/operations/permissions\.md$'
+DOC_READERS: dict[str, tuple[str, ...]] = {
+    'apps/harness/src/cli.test.ts': (_PERMISSIONS_DOC,),
+    'apps/harness/src/documented-fixture.test.ts': (_PERMISSIONS_DOC,),
+    'apps/harness/src/operations-mcp-container.test.ts': (r'^docs/operations/shared-host\.md$',),
+    'apps/harness/src/prompt-translations.test.ts': (r'^docs/reference/tool-catalog(\.zh)?\.md$',),
+    'apps/harness/src/serve.test.ts': (_PERMISSIONS_DOC,),
+    'apps/harness/src/wire-harness-facts.test.ts': (_TOOL_CATALOG,),
+    'packages/nexus-core/src/injection-budget.test.ts': (r'^docs/reference/session-log\.md$',),
 }
 
 
@@ -491,6 +540,9 @@ def light(
         reads_changed = any(re.search(rx, p) for rx in HARNESS_SCAN_INPUTS.get(guard, ()) for p in changed)
         if (every_guard or reads_changed) and (d := project(guard)) and is_present(guard):
             tests.setdefault(d, set()).add(guard[len(d) + 1:])
+    for test, inputs in DOC_READERS.items():
+        if any(re.search(rx, p) for rx in inputs for p in changed) and (d := project(test)) and is_present(test):
+            tests.setdefault(d, set()).add(test[len(d) + 1:])
     if design_guards and WEB in names and any(WEB_DESIGN_TRIGGER_RE.search(p) for p in changed):
         tests.setdefault(WEB, set()).update(g[len(WEB) + 1:] for g in design_guards)
     if WEB in names and any(WEB_STRUCTURE_TRIGGER_RE.search(p) for p in changed):

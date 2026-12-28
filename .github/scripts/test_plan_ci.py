@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,7 +10,7 @@ from unittest import mock
 
 import plan_ci
 from testsupport import commit, git
-from project_paths import actual, canonical, unknown_source
+from project_paths import actual, canonical, tracked, unknown_source
 
 PAIRS = [
     ('packages/nexus-core/src/a.ts', 'harness/packages/nexus-core/src/a.ts'),
@@ -63,6 +64,23 @@ class PlanShapesTest(unittest.TestCase):
         self.assertEqual(self.plan(['web/src/a.css'], 'pull_request', 'main')['ts'], 'true')
         self.assertEqual(self.plan(['harness/vendor/cordis/README.md'], 'pull_request', 'main')['ts'], 'true')
         self.assertEqual(self.plan(['docs/a.md'], 'pull_request', 'main')['ts'], 'false')
+
+    def test_manual_and_deploy_files_scan_on_the_way_to_main(self) -> None:
+        for path in (
+            'docs/operations/verify-install.md',
+            'docs/operations/shared-host.md',
+            'docs/reference/systemd.md',
+            'docs/reference/session-log.md',
+            'docs/reference/tool-catalog.md',
+            'docs/reference/persistence-schema.json',
+            'harness/deploy/Dockerfile',
+            'harness/deploy/nexus-agent.service',
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.plan([path], 'pull_request', 'main')['ts'], 'true')
+        for path in ('docs/README.md', 'docs/operationsx.md', 'docs/development/eval.md'):
+            with self.subTest(path=path):
+                self.assertEqual(self.plan([path], 'pull_request', 'main')['ts'], 'false')
 
     def test_unrecognized_source_path_runs_everything(self) -> None:
         for path in ('nexus/harness/src/a.ts', 'harness/elsewhere/a.ts', 'brand-new-dir/a.rs'):
@@ -122,6 +140,7 @@ PACK_PATHS = [
     'harness/apps/harness/src/sandbox-protocol.ts',
     'harness/apps/harness/src/docker-check.ts',
     'harness/packages/nexus-core/src/session-filename.ts',
+    'harness/deploy/Dockerfile',
     'harness/native/sandbox-spawner/Cargo.lock',
     'harness/native/sandbox-spawner/rust-toolchain.toml',
     'harness/native/sandbox-spawner/bundle.sh',
@@ -149,7 +168,9 @@ class PackTest(unittest.TestCase):
     def test_other_changes_do_not_pack(self) -> None:
         for path in (
             'README.md',
-            'docs/operations.md',
+            'docs/operations/permissions.md',
+            'docs/operations/docker.md',
+            'harness/deploy/nexus-agent.service',
             'docs/ownership/README.md',
             'harness/apps/harness/src/eval/runner.ts',
             'harness/apps/harness/src/process-launcher.test.ts',
@@ -218,10 +239,24 @@ GUARD_INPUT_CASES: dict[str, set[str]] = {
     'harness/native/sandbox-spawner/Cargo.lock': guards('release-scripts', 'third-party-notices'),
     'harness/native/sandbox-spawner/rust-toolchain.toml': guards('third-party-notices'),
     'harness/native/sandbox-spawner/licenses/musl-1.2.5/COPYRIGHT': guards('release-scripts', 'third-party-notices'),
-    'docs/operations.md': guards('release-scripts'),
-    'docs/tool-catalog.md': guards('tool-catalog'),
-    'docs/persistence-catalog.md': guards('persistence-schema'),
-    'docs/persistence-schema.json': guards('persistence-changes', 'persistence-schema'),
+    'docs/operations/docker.md': guards('release-scripts'),
+    'docs/operations/permissions.md': guards('release-scripts', 'cli', 'documented-fixture', 'serve'),
+    'docs/operations/shared-host.md': guards('release-scripts', 'operations-mcp-container'),
+    'docs/operations/systemd.md': guards('release-scripts'),
+    'docs/operations/upgrade.md': guards('release-scripts'),
+    'docs/operations/verify-install.md': guards('release-scripts'),
+    'docs/reference/docker.md': guards('release-scripts'),
+    'docs/reference/home-files.md': guards('release-scripts'),
+    'docs/reference/release-files.md': guards('release-scripts'),
+    'docs/reference/systemd.md': guards('release-scripts'),
+    'harness/deploy/nexus-agent.service': guards('release-scripts', 'systemd-unit'),
+    'harness/deploy/Dockerfile': guards('release-scripts'),
+    'docs/reference/session-log.md': guards('packages/nexus-core/src/injection-budget.test.ts'),
+    'docs/reference/tool-catalog.md': guards('tool-catalog', 'prompt-translations', 'wire-harness-facts'),
+    'docs/reference/tool-catalog.zh.md': guards('prompt-translations'),
+    'docs/reference/limits.md': set(),
+    'docs/reference/persistence-catalog.md': guards('persistence-schema'),
+    'docs/reference/persistence-schema.json': guards('persistence-changes', 'persistence-schema'),
     'docs/persistence-changes/2026-10-23-initial.md': guards('persistence-changes'),
     'harness/apps/harness/src/fixtures/session-format/v2/expected.json': guards('history-source-log-default'),
     'eslint.config.js': ESLINT_READERS,
@@ -292,6 +327,24 @@ class ScanGuardTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.selected([path]), expected)
 
+    def test_document_readers_and_their_documents_exist(self) -> None:
+        for test, inputs in plan_ci.DOC_READERS.items():
+            with self.subTest(test=test):
+                self.assertTrue((plan_ci.ROOT / actual(test, lambda p: (plan_ci.ROOT / p).is_file())).is_file())
+                for rx in inputs:
+                    self.assertTrue(any(re.search(rx, p) for p in tracked(plan_ci.ROOT)), rx)
+
+    def test_a_document_reader_is_selected_only_for_its_document_and_while_it_exists(self) -> None:
+        document = 'docs/reference/session-log.md'
+        for changed, exists, selected in (
+            (document, lambda p: True, True),
+            (document, lambda p: p == document, False),
+            ('docs/a.md', lambda p: True, False),
+        ):
+            with self.subTest(changed=changed, selected=selected):
+                scope = plan_ci.light([changed], self.names, exists, None, self.dirs)
+                self.assertEqual('injection-budget.test.ts' in json.dumps(scope), selected)
+
     def test_inputs_are_listed_only_for_listed_guards(self) -> None:
         self.assertLessEqual(set(plan_ci.HARNESS_SCAN_INPUTS), set(plan_ci.HARNESS_SCAN_GUARDS))
 
@@ -327,6 +380,80 @@ class CompositionTest(unittest.TestCase):
     def test_composition_inventory_testkit_does_not_build_the_spawner(self) -> None:
         path = 'harness/apps/harness/src/composition-inventory.testkit.ts'
         self.assertEqual(feature([path]), {'mode': 'light', 'ts': 'false', 'rust': 'false', 'pack': 'false'})
+
+
+CHECKS = '.github/scripts/'
+# 期望的清單寫成字面值：拿 `CHECK_ONLY_FILES` 自己當輸入，多列或少列一個檔都看不出來。
+LISTED = frozenset(
+    CHECKS + name
+    for name in (
+        'check_adrs.py',
+        'check_docs_layout.py',
+        'docs_layout.py',
+        'check_md_links.py',
+        'check_pr.py',
+        'check_release_notes.py',
+        'check_upgrade_guides.py',
+        'test_check_adrs.py',
+        'test_check_docs_layout.py',
+        'test_check_md_links.py',
+        'test_check_pr.py',
+        'test_check_release_notes.py',
+        'test_check_upgrade_guides.py',
+        'fixtures/release_notes_original_v0.7.0.md',
+    )
+)
+SKIPPED_BUILD = {'mode': 'full', 'ts': 'true', 'rust': 'false', 'pack': 'false'}
+EVERYTHING = {'mode': 'full', 'ts': 'true', 'rust': 'true', 'pack': 'true'}
+
+
+class CheckOnlyTest(unittest.TestCase):
+    def test_the_list_is_exactly_these_files(self) -> None:
+        self.assertEqual(plan_ci.CHECK_ONLY_FILES, LISTED)
+
+    def test_every_listed_file_exists(self) -> None:
+        for path in sorted(plan_ci.CHECK_ONLY_FILES):
+            with self.subTest(path=path):
+                self.assertTrue((plan_ci.ROOT / path).is_file())
+
+    def test_listed_files_alone_or_with_documents_build_nothing(self) -> None:
+        for path in sorted(LISTED):
+            with self.subTest(path=path):
+                self.assertEqual(feature([path]), SKIPPED_BUILD)
+        for document in ('docs/a.md', 'docs/persistence-schema.json', 'README.md', 'harness/packages/nexus-core/README.md'):
+            with self.subTest(document=document):
+                self.assertEqual(feature([CHECKS + 'check_pr.py', document]), SKIPPED_BUILD)
+
+    def test_any_other_file_keeps_everything(self) -> None:
+        for other in (
+            'harness/packages/nexus-core/src/index.ts',
+            CHECKS + 'plan_ci.py',
+            CHECKS + 'check_audit.py',
+            CHECKS + 'check_pr.py.bak',
+            CHECKS + 'fixtures/other.json',
+            '.github/workflows/ci.yml',
+            'unknown.bin',
+            'nexus/harness/src/a.ts',
+            # 只有「`docs/` 開頭」或「`.md` 結尾」算文件。
+            'web/docs/a.css',
+            'docsx/a.css',
+            'a.md.py',
+            'amd',
+        ):
+            with self.subTest(other=other):
+                self.assertEqual(feature([CHECKS + 'check_pr.py', other]), EVERYTHING)
+
+    def test_documents_that_build_inputs_keep_everything(self) -> None:
+        for document in ('THIRD_PARTY_NOTICES.md', 'docs/ownership/direct-deps.json', 'licenses/a.md'):
+            with self.subTest(document=document):
+                self.assertEqual(feature([CHECKS + 'check_pr.py', document]), EVERYTHING)
+        self.assertEqual(feature([CHECKS + 'check_pr.py', 'harness/native/sandbox-spawner/README.md']), EVERYTHING)
+
+    def test_other_runs_keep_everything(self) -> None:
+        changed = [CHECKS + 'check_pr.py']
+        self.assertEqual(plan_ci.plan(changed, 'pull_request', 'develop', force_full=True), EVERYTHING)
+        self.assertEqual(plan_ci.plan(changed, 'pull_request', 'main'), EVERYTHING)
+        self.assertEqual(plan_ci.plan(changed, 'push', ''), EVERYTHING)
 
 
 # #3821 表上前四例：PR head 的異動清單（`gh pr diff --name-only`），與合併後那一輪紅在哪些檔。圖是在這一版的樹上建的，不是各自的 head：

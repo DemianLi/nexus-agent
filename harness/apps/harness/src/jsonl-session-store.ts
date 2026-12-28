@@ -75,7 +75,7 @@
  *
  * - **不讀舊兩檔**：v0.5.19 以前寫的 `<base>.header.json`＋`<base>.jsonl`（header 版本 51 以下）不再讀、不再遷。
  *   `open`、`resume` 與 `list` 碰到它都拒讀（{@link legacyTwoFileUnsupported}，{@link SessionFormatUnsupportedError}：檔案沒有壞，訊息講明最低可升版本是 v0.6）；列表算進
- *   `unreadable`。要讀回來的，先用 v0.6.x 續接一次，讓它遷成世代檔（升級指南 `docs/upgrade-guide/v0.6.3/drop-two-file-session-layout/`）。
+ *   `unreadable`。要讀回來的，先用 v0.6.x 續接一次，讓它遷成世代檔（升級指南在 `v0.7.0` 標籤的 docs/upgrade-guide/v0.6.3/drop-two-file-session-layout/guide.md）。
  * - **續接時遷移比這一版舊的世代，唯讀不遷**：續接比這一版舊的世代，先遷成這一版的世代檔再交把手（{@link migrateToCurrentGeneration}）。
  *   來源的已接受前綴**原樣複製**、讀回來比位元組數
  *   與雜湊、照這一版解析，來源沒變才 `link` 發佈。失敗時來源不動。唯讀打開（`list`、`open(id, 'read')`）照讀舊的，不發佈。

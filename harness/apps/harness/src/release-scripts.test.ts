@@ -1000,6 +1000,15 @@ describe('verify-packed-install 的第二台 serve（#2253）', () => {
   });
 });
 
+/** `docs/operations/verify-install.md` 第 n 步的 `node -e` 程式原文。 */
+function verifyInstallStep(n: number): string {
+  const doc = readFileSync(join(ROOT, 'docs/operations/verify-install.md'), 'utf8');
+  const step = new RegExp(`^${String(n)}\\. [\\s\\S]*?(?=^\\S|$(?![\\s\\S]))`, 'mu').exec(doc)?.[0];
+  const script = / node -e '([^']*)'/u.exec(step ?? '')?.[1];
+  if (script === undefined) throw new Error(`文件裡找不到第 ${String(n)} 步的 node -e`);
+  return script;
+}
+
 describe('SBOM（#1545 步驟 4、驗收 6）', () => {
   let root: string;
   beforeEach(() => void (root = mkdtempSync(join(tmpdir(), 'release-sbom-'))));
@@ -1253,26 +1262,14 @@ describe('SBOM（#1545 步驟 4、驗收 6）', () => {
     ]);
   });
 
-  it('docs/operations.md〈核對安裝內容〉第 3、4 步原樣在夾具上跑：一致印顆數、0 結束；漏一顆就列出來、1 結束', () => {
-    const doc = readFileSync(join(ROOT, 'docs/operations.md'), 'utf8');
-    const block = /<!-- verify-install:start -->([\s\S]*?)<!-- verify-install:end -->/u.exec(
-      doc,
-    )?.[1];
-    const step = (n: number): string => {
-      const script = new RegExp(
-        `^# ${String(n)}\\.[^\\n]*\\n(?:cd [^\\n]*\\n)?node -e '([^']*)'`,
-        'mu',
-      ).exec(block ?? '')?.[1];
-      if (script === undefined) throw new Error(`文件裡找不到第 ${String(n)} 步的 node -e`);
-      return script;
-    };
+  it('docs/operations/verify-install.md 第 3、4 步原樣在夾具上跑：一致印顆數、0 結束；漏一顆就列出來、1 結束', () => {
     const run = (script: string) =>
       spawnSync(process.execPath, ['-e', script], { cwd: root, encoding: 'utf8' });
 
     const bom = buildSbom(root, { firstPartyLicense: 'MIT' });
     writeFileSync(join(root, SBOM_FILE), renderSbom(bom));
-    expect(run(step(3)).stdout.split('\n')).toContain('a@1.0.0\tMIT');
-    const same = run(step(4));
+    expect(run(verifyInstallStep(3)).stdout.split('\n')).toContain('a@1.0.0\tMIT');
+    const same = run(verifyInstallStep(4));
     expect([same.status, same.stdout.trim()]).toEqual([0, '一致：4 顆']);
 
     writeFileSync(
@@ -1282,7 +1279,7 @@ describe('SBOM（#1545 步驟 4、驗收 6）', () => {
         components: bom.components.filter((entry) => entry.name !== 'native-linux'),
       }),
     );
-    const missing = run(step(4));
+    const missing = run(verifyInstallStep(4));
     expect([missing.status, missing.stdout.trim()]).toEqual([
       1,
       'SBOM 漏了：native-linux@2.0.0\nSBOM 多了：',
@@ -1545,12 +1542,8 @@ describe('SBOM（#1545 步驟 4、驗收 6）', () => {
       expect(sbomProblems(root)).toEqual(expected);
     });
 
-    it('docs/operations.md〈核對安裝內容〉第 4 步認得 spawner 那一側：一致；漏一個 crate 就列出來', () => {
-      const block = /<!-- verify-install:start -->([\s\S]*?)<!-- verify-install:end -->/u.exec(
-        readFileSync(join(ROOT, 'docs/operations.md'), 'utf8'),
-      )?.[1];
-      const script = /^# 4\.[^\n]*\nnode -e '([^']*)'/mu.exec(block ?? '')?.[1];
-      if (script === undefined) throw new Error('文件裡找不到第 4 步的 node -e');
+    it('docs/operations/verify-install.md 第 4 步認得 spawner 那一側：一致；漏一個 crate 就列出來', () => {
+      const script = verifyInstallStep(4);
       const run = () =>
         spawnSync(process.execPath, ['-e', script], { cwd: root, encoding: 'utf8' });
       const bom = buildSbom(root, options);

@@ -1,8 +1,6 @@
 """檢查 repo 自寫 Markdown 的相對連結：目標檔要存在，指向 .md 的 `#片段` 要對到那份的標題 slug 或 `<a id>`（#1537）。
 
-- 掃的檔是 `PATTERNS` 列的自寫 Markdown（#1755）。vendor 只掃本地寫的兩份 README（`harness/vendor/README.md` 與
-  `web/src/vendor/solid-glass/README.md`，舊路徑 `vendor/README.md`、`apps/web/src/vendor/solid-glass/README.md`
-  並列在 `GROUPS`），其餘是原樣搬來的，不掃。
+- 掃的檔是進版控的每一份 `.md`，扣掉 `docs/layout.json` 標成夾具、授權、第三方的（原樣搬來的或刻意造的）。還沒有位置的照掃。
 - 網址（帶 scheme）、`//` 與 `/` 開頭的不查，純 `#片段` 對本檔查；`?query` 不影響解析；路徑與片段先做百分比解碼。
 - 片段只對指向 .md 的判，指向原始碼的 `#L10` 這類不判。
 
@@ -28,19 +26,12 @@ from collections.abc import Iterator
 from pathlib import Path
 from urllib.parse import unquote
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import docs_layout  # noqa: E402
+from docs_layout import UNCHECKED_LINK_KINDS, LayoutError  # noqa: E402
+from project_paths import tracked  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
-GROUPS: list[tuple[str, list[str], int]] = [
-    ('README', ['README.md'], 1),
-    ('docs', ['docs/**/*.md'], 1),
-    ('packages', ['packages/*.md', 'packages/*/*.md', 'packages/*/*/*.md',
-                  'harness/packages/*.md', 'harness/packages/*/*.md', 'harness/packages/*/*/*.md'], 1),
-    ('apps', ['apps/*/*.md', 'apps/*/*/*.md', 'harness/apps/*/*.md', 'harness/apps/*/*/*.md', 'web/*.md', 'web/*/*.md'], 1),
-    ('harness-vendor', ['vendor/README.md', 'harness/vendor/README.md'], 1),
-    ('web-vendor', ['apps/web/src/vendor/solid-glass/README.md', 'web/src/vendor/solid-glass/README.md'], 1),
-    ('GLOSSARY-MAP', ['GLOSSARY-MAP.md'], 1),
-    ('.github', ['.github/**/*.md'], 1),
-]
-PATTERNS = [pattern for _, patterns, _ in GROUPS for pattern in patterns]
 FRONTMATTER = re.compile(r'^---\r?\n([\s\S]*?)\r?\n---\r?\n')
 # 引言符號：最多 3 格縮排、`>`、可有一格空白，可以疊好幾層。
 QUOTE = re.compile(r'^ {0,3}> ?')
@@ -51,35 +42,12 @@ LINK_DEFINITION = re.compile(r'^ {0,3}\[[^\]]+\]:\s*<?(\S+?)>?(?:\s+.*)?$')
 INLINE_CODE = re.compile(r'`+[^`]*`+')
 
 
-def visible_matches(root: Path, pattern: str) -> list[Path]:
-    found = [root / pattern] if '*' not in pattern else sorted(root.glob(pattern))
-    literal = len(pattern.split('*', 1)[0].split('/')) - 1
-    return [
-        path for path in found
-        if path.is_file() and not any(part.startswith('.') for part in path.relative_to(root).parts[literal:])
-    ]
-
-
 def source_paths(root: Path) -> list[Path]:
-    seen: set[str] = set()
-    found: list[Path] = []
-    for pattern in PATTERNS:
-        for path in visible_matches(root, pattern):
-            real = os.path.realpath(path)
-            if real in seen:
-                continue
-            seen.add(real)
-            found.append(path)
-    return sorted(found)
-
-
-def empty_groups(root: Path) -> list[str]:
-    errors = []
-    for name, patterns, floor in GROUPS:
-        count = len({os.path.realpath(path) for pattern in patterns for path in visible_matches(root, pattern)})
-        if count < floor:
-            errors.append(f'「{name}」這一組在 {root} 底下掃到 {count} 份，至少要 {floor} 份：{"、".join(patterns)}。')
-    return errors
+    layout = docs_layout.load(root)
+    paths = (root / p for p in tracked(root) if p.endswith('.md') and layout.kind_of(p) not in UNCHECKED_LINK_KINDS)
+    # 符號連結與它指的檔只掃一次。
+    unique = {os.path.realpath(path): path for path in paths if path.is_file()}
+    return sorted(unique.values())
 
 
 def github_slug(heading: str) -> str:
@@ -192,16 +160,20 @@ def collect(root: Path, only: list[Path] | None = None) -> tuple[list[Path], int
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description='檢查 Markdown 相對連結。')
     parser.add_argument('--root', type=Path, default=ROOT, help='連結的根；預設是這個項目倉庫自己')
-    parser.add_argument('--files', nargs='+', type=Path, help='只掃這些檔（相對於 --root）；不給就掃 PATTERNS，並要求每一組掃到的份數不低於 floor')
+    parser.add_argument('--files', nargs='+', type=Path, help='只掃這些檔（相對於 --root）；不給就照 docs/layout.json 掃，一份都沒掃到算紅')
     args = parser.parse_args(argv)
     root = args.root.resolve()
-    errors = [] if args.files else empty_groups(root)
     missing = [f'{f}：指定要掃的檔不存在' for f in args.files or [] if not (root / f).is_file()]
-    files, links, violations = collect(root, None if missing else args.files)
+    try:
+        files, links, violations = collect(root, None if missing else args.files)
+    except LayoutError as e:
+        print(f'::error::{e}')
+        return 1
+    errors = [] if files else [f'{root} 底下一份 Markdown 都沒掃到。']
     for violation in [*errors, *missing, *violations]:
         print(f'::error::{violation}')
     if errors or missing or violations:
-        print('Markdown 有壞掉的相對連結，或掃到的文件比該有的少。')
+        print('Markdown 有壞掉的相對連結，或沒掃到該掃的檔。')
         return 1
     print(f'Markdown 相對連結通過：{len(files)} 份檔、{links} 條相對連結。')
     return 0

@@ -1,7 +1,7 @@
 name: 異動與格式檢查
 description: >-
   算出這一輪的異動檔（寫進 changed.txt），再跑不用安裝相依的檢查：main 的 PR 來源、PR 標題與內文、升級指南、
-  Markdown 相對連結、ADR 格式、web 與 harness 的邊界、沒撤的 e2e 診斷改動、個人絕對路徑、只降不升的計數、清外部對照 PR 的內文證據、大檔。兩種模式的 plan 都跑。checkout 要帶 `fetch-depth: 0`（比分歧點、升級指南要 tags）。
+  Markdown 相對連結、文件位置、ADR 格式、pnpm 篩選帶 --fail-if-no-match、Rust 產物與 vitest 結果檔的路徑、web 與 harness 的邊界、協作用的檔與舊路徑開頭的檔、沒撤的 e2e 診斷改動、個人絕對路徑、只降不升的計數、清外部對照 PR 的內文證據、大檔。兩種模式的 plan 都跑。checkout 要帶 `fetch-depth: 0`（比分歧點、升級指南要 tags）。
 
 outputs:
   count:
@@ -24,12 +24,12 @@ runs:
         if [ "$EVENT_NAME" = "pull_request" ]; then
           git fetch --no-tags origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
           # three-dot：只看本分支相對於分歧點的異動，不含 base 上的新 commit
-          git diff --name-only "origin/$BASE_REF...HEAD" > changed.txt
+          git diff --no-renames --name-only "origin/$BASE_REF...HEAD" > changed.txt
         elif [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] \
              && git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
-          git diff --name-only "$BEFORE_SHA" "$SHA" > changed.txt
+          git diff --no-renames --name-only "$BEFORE_SHA" "$SHA" > changed.txt
         else
-          git show --pretty="" --name-only "$SHA" > changed.txt
+          git show --no-renames --pretty="" --name-only "$SHA" > changed.txt
         fi
         echo "--- 異動檔案 ---"
         cat changed.txt
@@ -48,7 +48,7 @@ runs:
         fi
         echo "PR 來源為 develop，通過。"
 
-    # 規則與可用 type 見 docs/contributing.md，實作見 .github/scripts/check_pr.py。
+    # 規則與可用 type 由 `.github/scripts/check_pr.py -h` 印出。
     # 標題、內文、base 從 API 讀當下的值：rerun 沿用觸發時的事件，改標題後由 pr-edited.yml 重跑這一輪，事件裡的還是舊標題。
     # 標題與內文是外部輸入，只經環境變數交給腳本，不經 shell 展開。
     - name: 檢查 PR 標題與內文
@@ -82,15 +82,28 @@ runs:
         BODY=$(jq -r '.body // ""' "$RUNNER_TEMP/pr.json") \
           python3 .github/scripts/check_dsh_cleanup.py --base "$(git merge-base "origin/$BASE_REF" HEAD)"
 
-    # 升級指南的格式（#1537，規則見 docs/release.md〈升級指南〉）。版本目錄要對到已存在的 tag，靠 checkout 的 `fetch-depth: 0` 連 tags 一起拉下來。
+    # 升級指南的格式（#1537，規則見 docs/development/release.md〈升級指南〉）。版本目錄要對到已存在的 tag，靠 checkout 的 `fetch-depth: 0` 連 tags 一起拉下來。
     - name: 檢查升級指南
       shell: bash
       run: python3 .github/scripts/check_upgrade_guides.py
 
-    # 自寫 Markdown 的相對連結（#1537）。
     - name: 檢查 Markdown 相對連結
       shell: bash
       run: python3 .github/scripts/check_md_links.py
+
+    # 位置清單在 docs/layout.json；PR 上另外擋 `known` 變多。
+    - name: 檢查文件位置
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        BASE_REF: ${{ github.base_ref }}
+      run: |
+        set -euo pipefail
+        if [ "$EVENT_NAME" = "pull_request" ]; then
+          python3 .github/scripts/check_docs_layout.py --base "$(git merge-base "origin/$BASE_REF" HEAD)"
+        else
+          python3 .github/scripts/check_docs_layout.py
+        fi
 
     - name: 檢查 ADR 格式
       shell: bash

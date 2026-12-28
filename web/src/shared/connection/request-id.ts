@@ -1,6 +1,6 @@
 /**
- * `run.start` 的請求編號（[#1335](https://github.com/DemianLi/nexus-agent/issues/1335)，協定見 `docs/operations.md`
- * 「重送同一句話（請求編號）」）。
+ * `run.start` 的請求編號（[#1335](https://github.com/DemianLi/nexus-agent/issues/1335)，協定見 `docs/internals/client-requests.md`
+ * 〈請求編號〉）。
  *
  * 請求到了伺服器、回應卻斷在半路時，畫面說「沒送出去」、草稿放回輸入框，使用者會再按一次送出。帶著**同一個編號**重送，
  * 伺服器認得這一句收過了，回原本那一件的 `run_id`、不再排——模型只看到一次，收件匣也不會多一件，所以畫面不必另外對。

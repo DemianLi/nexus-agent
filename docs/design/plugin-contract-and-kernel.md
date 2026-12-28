@@ -10,7 +10,7 @@
 | Cordis 參考 | `references/cordis`，`01b39624`（`v4.0.0-rc.12`） |
 | rutis 參考 | `references/rutis`，`921892d9`（核心 crate 0.19.2） |
 | 對照表 | [`docs/design/cordis-rutis-comparison.md`](cordis-rutis-comparison.md)（以下「表」，列號 A1–A16、B1–B19、C1–C21，引用以「demian 拍板」欄為準） |
-| 內核語意文件 | [`docs/kernel-semantics.md`](../kernel-semantics.md)（第 6 題） |
+| 內核語意文件 | [`docs/internals/kernel-semantics.md`](../internals/kernel-semantics.md)（第 6 題） |
 | ADR | [`docs/adr/0008-conversation-container-in-rust.md`](../adr/0008-conversation-container-in-rust.md) |
 | A10 原型 | 已從版控移除，最後一版在 `52785d5bf` 的 `docs/design/a10-prototype/`（第 16 節） |
 
@@ -176,7 +176,7 @@ Q21（`archive/docs-2026-11` tag 裡的 `.docs/nexus-cordis-full-rust-2026-11-02
 - **A5**：葉子 SDK 每次 apply 給一個專屬的 `AbortSignal`。被取代（期望樹換了）不算失敗，這條規則從 apply 擴到 dispose 與 restart；宿主保留 cancel。**逾時不理會就殺葉子**，所以 JS 這一側的 effect 不可能無限期卡住整棵樹。
 - **A7**：葉子 SDK 登記 effect 與 plugin 時記下 TS 呼叫位置（`<套件名>/<套件內相對路徑>:<行>`），進葉子回報與卡住診斷；Rust 這一側維持標籤。plugin 的位置是 `defineManifestV2` 被呼叫的那一行，隨 `tree` 的列送；effect 的位置是 `defer` 的呼叫者，隨那一列的回報送；組合行程按列在內核裡的名字留最近一則回報帶的位置。
 - **A11**：每筆 effect 一個時限，加整棵樹一個時限；逾時時輸出卡住的樹（fiber、effect 標籤、登記位置），收不完就殺葉子。crash-only 資源規則：插件的外部資源只開在葉子行程群組裡，組合行程的 effect 限記憶體內且有上限；所以殺葉子等於收掉外部資源，不必靠 effect 一個個收乾淨。
-- 時限的數字：Rust 內核已有（`kernel/deadline.rs` 的 `Limits`）；葉子那一側沿用，不另開一組數字。整棵樹的時限是 `Limits::tree`：從組合行程第一次填樹或內核接受一則 `tree`（含補上的葉子啟動時送的那一則）起算到收斂，量的是其中多久沒有任何一列第一次進到某個狀態，有進展就重新起算、被新的 `tree` 取代也重新起算；逾時送一筆 `KernelEvent::TreeStuck`、寫到組合行程的 stderr，再殺葉子（出廠值與日誌格式見 [`operations.md`](../operations.md)〈插件樹的時限：整棵樹一個上限〉）。
+- 時限的數字：Rust 內核已有（`kernel/deadline.rs` 的 `Limits`）；葉子那一側沿用，不另開一組數字。整棵樹的時限是 `Limits::tree`：從組合行程第一次填樹或內核接受一則 `tree`（含補上的葉子啟動時送的那一則）起算到收斂，量的是其中多久沒有任何一列第一次進到某個狀態，有進展就重新起算、被新的 `tree` 取代也重新起算；逾時送一筆 `KernelEvent::TreeStuck`、寫到組合行程的 stderr，再殺葉子（出廠值與日誌格式見[插件樹的時限](../internals/process-model.md#插件樹的時限)）。
 
 ## 7. 改寫量與 #3029 的拆法（第 5 題）
 
@@ -226,7 +226,7 @@ Q21（`archive/docs-2026-11` tag 裡的 `.docs/nexus-cordis-full-rust-2026-11-02
 
 ## 8. 內核語意文件（第 6 題）
 
-寫在 [`docs/kernel-semantics.md`](../kernel-semantics.md)：用自己的話描述已合併內核的行為，附一張跟 Cordis、rutis 的對照與偏離表，每列指回表的列號；涵蓋 `docs/ownership/README.md:246-256` 的 5 處、服務通知的時機與 update、K17 的只增事件紀錄、「訂閱是綁定圖上的邊」。跟出處清單 `docs/ownership/provenance.json`（#3393 已合）互指：語意文件的對照表下方列出清單裡跟內核對得上的條目，清單那一側不改。驗法照 A15（第 16 節）：主力是確定性模擬測試。
+寫在 [`docs/internals/kernel-semantics.md`](../internals/kernel-semantics.md)：用自己的話描述已合併內核的行為，附一張跟 Cordis、rutis 的對照與偏離表，每列指回表的列號；涵蓋 `docs/ownership/README.md:246-256` 的 5 處、服務通知的時機與 update、K17 的只增事件紀錄、「訂閱是綁定圖上的邊」。跟出處清單 `docs/ownership/provenance.json`（#3393 已合）互指：語意文件的對照表下方列出清單裡跟內核對得上的條目，清單那一側不改。驗法照 A15（第 16 節）：主力是確定性模擬測試。
 
 ## 9. 先後（第 7 題，已拍板：選項 B）
 
@@ -472,8 +472,8 @@ demian 2026-11-30 先定「由設計量完容量與記憶體之後再選」，�
 2. serve 起監督行程的參數（`supervisorLaunch`）：預設帶 `--composition`。
 3. 打包清單：加 `nexus-composition`。
 4. 出貨清單上每一列的 `contract` 欄全為 `v2`，gate 綠。
-5. `docs/operations.md` 講行程模型的段落（`## 行程模型：single 與 per-thread`）與停機順序段落。
-6. 升級指南（行為有變的地方，照 `docs/release.md`）。
+5. 三份行程模型的文件：[操作](../operations/process-model.md)、[查閱](../reference/process-model.md)、[內部](../internals/process-model.md)（停機順序在內部那一份的〈關機的順序〉）。
+6. 升級指南（行為有變的地方，照 `docs/development/release.md`）。
 7. 之後 #3030 才刪 vendor 的 Cordis 與 `cosmokit`，拆相容層，CI 擋回流。
 
 ## 15. 設計時一併收的結構問題

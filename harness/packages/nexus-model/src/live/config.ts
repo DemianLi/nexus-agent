@@ -60,7 +60,7 @@
  *
  * **偏離：`mode` 只收 `normal`，`always`（對每一次失敗無限重試）拒收。** 我們是企業內部聊天機器人，一輪沒有
  * 盡頭，中段失敗每次都重付整個回覆，無限重試會無限重付。**撤除條件**：demian 提出需要無限
- * 重試的情境。也登記在 `docs/plugin-contract.md` 的偏離表。
+ * 重試的情境。也登記在 `docs/internals/plugin-contract.md` 的偏離表。
  *
  * **舊欄位（頂層 `maxRetries`、`streamRetry`）大聲失敗**，不自動轉換：兩個舊數字沒有無損的合併方式（見
  * `legacyRetryKeysMessage`）。`--live` 起不來並指名這一列；寫入口 `plugin config set live-model` 整份替換可以改，

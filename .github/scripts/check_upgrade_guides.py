@@ -1,16 +1,16 @@
-"""檢查 `docs/upgrade-guide/` 的升級指南：路徑形狀、frontmatter、段落（#1537）。規則見 docs/release.md〈升級指南〉。
+"""檢查 `docs/upgrade-guide/` 的升級指南：路徑形狀、frontmatter、段落（#1537）。規則見 docs/development/release.md〈升級指南〉。
 
 規則：
 
 - 目錄裡只准有 `v<semver>/<kebab-case>/guide.md`，其他檔一律報；
 - frontmatter 的鍵恰好是 `description` 與 `kind`，`kind` 是 `upgrade-guide`，`description` 是非空字串；
 - 深度 ≤ 2 的標題恰好是一個 `#` 標題，接著 `## 變更`、`## 遷移`，順序不能換；
-- 目錄不存在就沒有違規。
+- 只留最新一版：版本目錄剛好一個，舊的到 Release 的 tag 裡看。
 
 另外多驗一條：版本目錄的 `v<版號>` 必須是已存在的 git tag。`<版號>` 是讀者正在跑的那一版、也就是上一個
 發出的版本，不能直接讀根 `package.json`：本 repo 的 manifest 今天還是 0.0.0，對不上已發出的 tag；
 版號 PR 合進去到 Release 發出之間，manifest 又是還沒發的那一版。所以改取最近一個 Release tag，並由這裡擋住寫錯的目錄
-（#1537 偏離 2，理由 1；撤除條件見 docs/release.md「升級指南」）。這裡只驗 tag 存在，不驗是不是最近一個。
+（#1537 偏離 2，理由 1；撤除條件見 docs/development/release.md「升級指南」）。這裡只驗 tag 存在，不驗是不是最近一個。
 
 指南裡的相對連結不在這裡驗：由 `check_md_links.py` 管，`docs/**` 在它的範圍裡。
 
@@ -32,6 +32,8 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+
+from check_release_notes import version_key
 
 ROOT = Path(__file__).resolve().parents[2]
 GUIDE_ROOT = 'docs/upgrade-guide'
@@ -196,16 +198,32 @@ def release_tags(root: Path) -> set[str]:
 
 def collect_violations(root: Path, tags: set[str]) -> list[str]:
     directory = root / GUIDE_ROOT
-    if not directory.exists():
-        return []
     violations: list[str] = []
-    for version in sorted(p.name for p in directory.iterdir() if p.is_dir()):
+    for version in sorted(p.name for p in directory.glob('*') if p.is_dir()):
         if GUIDE_PATH.match(f'{version}/x/guide.md') and version not in tags:
             violations.append(
                 f'{GUIDE_ROOT}/{version}：沒有這個 tag。版本目錄取最近一個 Release 的 tag（讀者正在跑的那一版），'
                 '不是 package.json 的版號；CI 的 checkout 要帶 tags'
             )
     files = sorted(p.relative_to(directory).as_posix() for p in directory.rglob('*') if not p.is_dir())
+    versions = sorted({file.split('/')[0] for file in files if GUIDE_PATH.match(file)}, key=version_key)
+    # 只有放錯名字的檔時只報路徑：指南還在，不是撤回了。
+    if not files:
+        violations.append(
+            f'{GUIDE_ROOT} 底下一個版本目錄都沒有。撤回的是唯一一份指南時，在同一張 PR 把上一版的目錄放回來。'
+            '`v<上一版>` 是剛刪掉的那個版本目錄的前一個目錄，不是最近一個 tag：'
+            f'`git log -1 --diff-filter=D --format=%H -- {GUIDE_ROOT}/v<上一版>` 找出刪掉它的 commit，'
+            f'再 `git checkout <那個 commit>^ -- {GUIDE_ROOT}/v<上一版>/`。不要從標籤取，標籤裡那份的連結是舊的'
+        )
+    elif len(versions) > 1:
+        older = '、'.join(f'{GUIDE_ROOT}/{version}/' for version in versions[:-1])
+        older_args = ' '.join(f':/{GUIDE_ROOT}/{version}/' for version in versions[:-1])
+        violations.append(
+            f'{GUIDE_ROOT} 只留最新一版，現在有 {"、".join(versions)}：在同一張 PR 刪掉較舊的 {older}。'
+            f'刪之前跑 `git diff --stat {versions[-1]} -- {older_args}`：沒有輸出就照刪；'
+            f'列出的檔是跟 `{versions[-1]}` 標籤不一樣的，標籤裡沒有的指南與內容搬進 {GUIDE_ROOT}/{versions[-1]}/，只有連結不同的不用搬。'
+            '舊的指南到 Release 的 tag 裡看'
+        )
     for file in files:
         path = f'{GUIDE_ROOT}/{file}'
         if not GUIDE_PATH.match(file):
@@ -222,7 +240,7 @@ def main() -> int:
     for violation in violations:
         print(f'::error::{violation}')
     if violations:
-        print('升級指南的格式不對，規則見 docs/release.md〈升級指南〉。')
+        print('升級指南的格式不對，規則見 docs/development/release.md〈升級指南〉。')
         return 1
     print('升級指南格式通過。')
     return 0

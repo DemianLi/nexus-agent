@@ -7,9 +7,9 @@
 | 檔 | 內容 | 誰產生、誰檢查 |
 | --- | --- | --- |
 | [`direct-deps.json`](direct-deps.json) | 每個直接相依一列：用到它的 manifest 與段落、是否出貨、授權、所屬、出處 | `.github/scripts/inventory_direct_deps.py --write` 產生（同時重寫本檔的表）；`--check` 對 manifest 對帳，也比對本檔的表與清單（#3030 的 CI 讀這份，跑 `--check` 即可） |
-| [`verbatim-scan.json`](verbatim-scan.json) | 逐字照抄的兩種證據：跟 Cordis、rutis 比出來的相同行，與程式碼註解自己寫明的來源 | `.github/scripts/inventory_verbatim_scan.py` |
+| [`verbatim-scan.json`](verbatim-scan.json) | 逐字照抄的兩種證據：跟 Cordis、rutis 比出來的相同行，與程式碼註解自己寫明的來源 | `9fd5c97b95`（#3386）的紀錄，沒有現行的產生器 |
 | [`provenance.json`](provenance.json) | 逐字取自 Cordis 的值表與跟 Cordis 名稱、語意對應的 Rust 內核：種類、nexus 的位置、來源專案、來源的位置、說明；頂層記 Cordis 與 rutis 的 SHA | 人維護（沒有產生器）；逐字照抄的值表記 `fingerprint`，`.github/scripts/check_provenance.py` 掃 repo 對它，指紋相同卻沒登記的值表就擋 |
-| [`cordis-imports.json`](cordis-imports.json) | `@nexus/cordis*` 的 import 逐檔逐行 | `.github/scripts/count_cordis_imports.cjs` |
+| [`cordis-imports.json`](cordis-imports.json) | `@nexus/cordis*` 的 import 逐檔逐行 | `a9c54c3efe`（#3577）的紀錄，沒有現行的產生器 |
 
 ## 一、直接相依與所屬
 
@@ -128,7 +128,7 @@
 2. **自己寫明的來源**：一行同時有「逐字／照搬／照抄／抄自／搬自／抄而不是／verbatim／copied from／ported from」與外部專案名（dsh、`@langchain/*`、`deepagents`／「基座」、cordis、rutis），而且不是「原樣交／轉／拋／傳／留／送／往」這類轉手的行；不限註解行，所以字串與程式碼裡的行也可能中。這是自述的清單，不是比對出來的：沒寫來源的照抄這裡看不到；dsh、`@langchain/*`、`deepagents` 沒有跟它們的原始碼比。
 3. **vendor**：`harness/vendor/` 的 68 個檔本來就是上游原樣加登記的修改，不在上面兩種裡；與上游的差異以 `sync.mjs --check` 為準。
 
-重跑（在 repo 根目錄；兩個子命令各印自己的 JSON，`verbatim-scan.json` 是兩份輸出加上 `ref_hits` 每筆的 `what` 說明手工合在一起的）：
+`verbatim-scan.json` 是 `9fd5c97b95`（#3386）的紀錄，不隨 repo 更新。重做要在那個 commit 上跑（腳本在那裡）；兩個子命令各印自己的 JSON，`verbatim-scan.json` 是兩份輸出加上 `ref_hits` 每筆的 `what` 說明手工合在一起的：
 
 ```bash
 python3.12 .github/scripts/inventory_verbatim_scan.py refs <外層>/references/cordis <外層>/references/rutis
@@ -215,7 +215,7 @@ python3.12 .github/scripts/inventory_verbatim_scan.py declared '--source=dsh=\bd
 | `harness/packages/nexus-skills/src/provider.ts` | — | 30 |
 | `harness/packages/nexus-tools/src/provider.ts` | — | 18 |
 
-重跑（在 repo 根目錄）：`node .github/scripts/count_cordis_imports.cjs <typescript 套件目錄>` 印出逐筆的 `{f, spec, kind, lines}`。`cordis-imports.json` 是把這份輸出依「測試檔／vendor／其餘」分組、加上 `summary` 之後存的，分組與加總沒有另外的 script。
+`cordis-imports.json` 是 `a9c54c3efe`（#3577）時的紀錄，不隨 repo 更新；逐筆的 `{f, spec, kind, lines}` 由 `git show 9fd5c97b95:.github/scripts/count_cordis_imports.cjs` 這支印出（參數是 typescript 套件目錄）；依「測試檔／vendor／其餘」分組與 `summary` 不是它印的，沒有另外的 script。
 
 ## 四、必答題：Cordis 的語意參考與版權聲明（交 demian 定）
 

@@ -1,14 +1,14 @@
 /**
  * 觀測分頁（[#1033](https://github.com/DemianLi/nexus-agent/issues/1033)、[#1034](https://github.com/DemianLi/nexus-agent/issues/1034)
  * 觀測那一半）怎麼把對話投成「一輪一組、依序一列一列」。UI/UX 的數值以 solid-glass 為準、Libraries.dev 只當元件多樣性與
- * 交互模式的參考，**不是照 dsh 的 `ui-trajectory` 畫時間線**（docs/web-ui.md §14.1）。
+ * 交互模式的參考，**不是照 dsh 的 `ui-trajectory` 畫時間線**（docs/development/web-ui.md §14.1）。
  *
  * ## 兩種模式
  *
  * - **結構化**：有軌跡投影（#1027，`projections.trajectory`，閘門見 `trajectory-view.ts`）時，輪界、模型呼叫、重試、重複呼叫
  *   提醒、時刻與耗時都讀它。**條目（`entries`）仍是內文的來源**，投影只帶結構、不帶內文，用鍵指回來。
  * - **第 0 版**：沒有投影（舊伺服器、插件關了、拋過、版本不認得）時完全照 #1033 的做法：只有順序、以人那一句切輪；
- *   限制見 `docs/operations.md`〈成本與觀測分頁的口徑與限制〉。
+ *   限制見 `docs/reference/usage-pages.md`。
  *
  * ## 結構化模式怎麼把條目歸到輪（探針量過，即時與重新整理後各一次）
  *

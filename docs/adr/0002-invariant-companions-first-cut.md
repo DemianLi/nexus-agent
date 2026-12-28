@@ -18,6 +18,6 @@ dsh 已於 `f028f25667d`（2026-09-30）把整套運行時不變量移除，拿�
 
 ## Consequences
 
-- 沒有 `invariant-log.jsonl`、沒有 `invariant` logger 的違規行；升級要做什麼見 [升級指南](../upgrade-guide/v0.6.3/invariant-companions-removed/guide.md)。
+- 沒有 `invariant-log.jsonl`、沒有 `invariant` logger 的違規行；升級要做什麼見 [升級指南](https://github.com/DemianLi/nexus-agent/blob/v0.7.0/docs/upgrade-guide/v0.6.3/invariant-companions-removed/guide.md)。
 - 新增跨筆關係時寫成測試，不再發布配套入口。
 - 第一刀時的八個檢查清單與當時量到的事實，在 tag [`archive/docs-2026-11`](https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/invariant-companions-decision-2026-10-03.md) 的原文。

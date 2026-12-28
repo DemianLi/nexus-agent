@@ -1,5 +1,5 @@
 /*
- * 捲軸的顏色是 `--scrollbar-thumb`（產生器解的，對捲動區所在的每個面 ≥ 3，`docs/web-ui.md` §5、§9）。
+ * 捲軸的顏色是 `--scrollbar-thumb`（產生器解的，對捲動區所在的每個面 ≥ 3，`docs/development/web-ui.md` §5、§9）。
  *
  * `scrollbar-width` 不繼承，所以寫在 `*` 上。寫在 base layer：對話區自動捲動時把捲軸換成透明的 `data-autoscrolling:` utility
  * 才蓋得過它（沒有 layer 的規則永遠贏過有 layer 的）。

@@ -1,0 +1,358 @@
+{
+  "places": [
+    {
+      "pattern": "harness/vendor/*/README.md",
+      "kind": "第三方",
+      "holds": "原樣搬來的上游說明"
+    },
+    {
+      "pattern": "**/fixtures/**/README.md",
+      "kind": "內部說明",
+      "holds": "夾具旁邊講它怎麼用的說明"
+    },
+    {
+      "pattern": "**/fixtures/**",
+      "kind": "夾具",
+      "holds": "測試讀的固定資料"
+    },
+    {
+      "pattern": "**/*.fixture.json",
+      "kind": "夾具",
+      "holds": "測試讀的固定資料"
+    },
+    {
+      "pattern": "**/snapshot/scenarios/**",
+      "kind": "夾具",
+      "holds": "測試讀的固定資料"
+    },
+    {
+      "pattern": "**/*.baseline.json",
+      "kind": "夾具",
+      "holds": "測試讀的固定資料"
+    },
+    {
+      "pattern": "harness/native/sandbox-spawner/*-vectors.json",
+      "kind": "夾具",
+      "holds": "測試讀的固定資料"
+    },
+    {
+      "pattern": "harness/packages/nexus-wire/*-vectors.json",
+      "kind": "夾具",
+      "holds": "測試讀的固定資料"
+    },
+    {
+      "pattern": "**/LICENSE",
+      "kind": "授權",
+      "holds": "授權條文與第三方聲明"
+    },
+    {
+      "pattern": "**/LICENSE.TXT",
+      "kind": "授權",
+      "holds": "授權條文與第三方聲明"
+    },
+    {
+      "pattern": "**/LICENSE.md",
+      "kind": "授權",
+      "holds": "授權條文與第三方聲明"
+    },
+    {
+      "pattern": "**/COPYRIGHT",
+      "kind": "授權",
+      "holds": "授權條文與第三方聲明"
+    },
+    {
+      "pattern": "licenses/*.txt",
+      "kind": "授權",
+      "holds": "授權條文與第三方聲明"
+    },
+    {
+      "pattern": "THIRD_PARTY_NOTICES.md",
+      "kind": "授權",
+      "holds": "授權條文與第三方聲明"
+    },
+    {
+      "pattern": "README.md",
+      "kind": "地圖",
+      "holds": "指到該看哪一份"
+    },
+    {
+      "pattern": "docs/README.md",
+      "kind": "地圖",
+      "holds": "指到該看哪一份"
+    },
+    {
+      "pattern": "GLOSSARY-MAP.md",
+      "kind": "地圖",
+      "holds": "指到該看哪一份"
+    },
+    {
+      "pattern": "docs/operations/**/*.md",
+      "kind": "操作步驟",
+      "holds": "這件事怎麼做"
+    },
+    {
+      "pattern": "docs/reference/**/*.md",
+      "kind": "查閱",
+      "holds": "這個值是什麼"
+    },
+    {
+      "pattern": "**/GLOSSARY.md",
+      "kind": "查閱",
+      "holds": "這個值是什麼"
+    },
+    {
+      "pattern": "web/tokengen/token-table.md",
+      "kind": "查閱",
+      "holds": "這個值是什麼"
+    },
+    {
+      "pattern": "docs/internals/**/*.md",
+      "kind": "內部說明",
+      "holds": "程式怎麼運作"
+    },
+    {
+      "pattern": "web/ARCHITECTURE.md",
+      "kind": "內部說明",
+      "holds": "程式怎麼運作"
+    },
+    {
+      "pattern": "harness/native/sandbox-spawner/README.md",
+      "kind": "內部說明",
+      "holds": "程式怎麼運作"
+    },
+    {
+      "pattern": "harness/packages/*/README.md",
+      "kind": "內部說明",
+      "holds": "程式怎麼運作"
+    },
+    {
+      "pattern": ".github/rulesets/README.md",
+      "kind": "內部說明",
+      "holds": "程式怎麼運作"
+    },
+    {
+      "pattern": "docs/development/**/*.md",
+      "kind": "開發規則",
+      "holds": "改這個專案要守什麼"
+    },
+    {
+      "pattern": "web/COMPONENTS.md",
+      "kind": "開發規則",
+      "holds": "改這個專案要守什麼"
+    },
+    {
+      "pattern": "docs/adr/*.md",
+      "kind": "決策",
+      "holds": "為什麼這樣選"
+    },
+    {
+      "pattern": "docs/design/*.md",
+      "kind": "設計",
+      "holds": "還沒做完的設計長什麼樣"
+    },
+    {
+      "pattern": "docs/upgrade-guide/**/guide.md",
+      "kind": "紀錄",
+      "holds": "版本、格式與來源的紀錄"
+    },
+    {
+      "pattern": "docs/release-notes/*.md",
+      "kind": "紀錄",
+      "holds": "版本、格式與來源的紀錄"
+    },
+    {
+      "pattern": "docs/persistence-changes/*.md",
+      "kind": "紀錄",
+      "holds": "版本、格式與來源的紀錄"
+    },
+    {
+      "pattern": "docs/persistence-changes/*.schema.json",
+      "kind": "紀錄",
+      "holds": "版本、格式與來源的紀錄"
+    },
+    {
+      "pattern": "docs/ownership/*.md",
+      "kind": "紀錄",
+      "holds": "版本、格式與來源的紀錄"
+    },
+    {
+      "pattern": "harness/vendor/README.md",
+      "kind": "紀錄",
+      "holds": "版本、格式與來源的紀錄"
+    },
+    {
+      "pattern": "web/src/vendor/solid-glass/README.md",
+      "kind": "紀錄",
+      "holds": "版本、格式與來源的紀錄"
+    },
+    {
+      "pattern": "harness/vendor/patches/*.patch",
+      "kind": "紀錄",
+      "holds": "版本、格式與來源的紀錄"
+    },
+    {
+      "pattern": "harness/apps/harness/prompts/*.md",
+      "kind": "程式會讀的文字",
+      "holds": "提示詞、SKILL.md 與範本"
+    },
+    {
+      "pattern": "harness/packages/*/core/*.md",
+      "kind": "程式會讀的文字",
+      "holds": "提示詞、SKILL.md 與範本"
+    },
+    {
+      "pattern": "harness/packages/*/skills/*/SKILL.md",
+      "kind": "程式會讀的文字",
+      "holds": "提示詞、SKILL.md 與範本"
+    },
+    {
+      "pattern": ".github/pull_request_template.md",
+      "kind": "程式會讀的文字",
+      "holds": "提示詞、SKILL.md 與範本"
+    },
+    {
+      "pattern": "docs/layout.json",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "docs/reference/persistence-schema.json",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "docs/ownership/*.json",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "**/package.json",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "**/tsconfig*.json",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "**/Cargo.toml",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "**/Cargo.lock",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "**/clippy.toml",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "**/rust-toolchain.toml",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "**/.gitattributes",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": ".gitignore",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": ".prettierignore",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": ".env.example",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "pnpm-lock.yaml",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "pnpm-workspace.yaml",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": ".github/**/*.yml",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": ".github/**/*.json",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": ".github/scripts/*.txt",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "harness/deploy/Dockerfile",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "harness/deploy/nexus-agent.service",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "harness/**/*.patch.yml",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "harness/apps/harness/cordis.yml",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "harness/apps/harness/cordis.serve.yml",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "patches/*.patch",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "web/src/vendor/solid-glass/patches/*.patch",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "web/src/vendor/solid-glass/manifest.json",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "harness/native/sandbox-spawner/session-log-*.json",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    }
+  ],
+  "known": {
+    "place": [],
+    "reachable": [],
+    "top_level": [],
+    "history": [],
+    "mixed": [],
+    "length": [],
+    "mapped": []
+  }
+}

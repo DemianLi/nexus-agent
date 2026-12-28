@@ -1405,7 +1405,7 @@ function sourceTree(payload: string): string {
   return root;
 }
 
-/** 照真的流程重新生成 `docs/persistence-schema.json`（同 `gen-persistence-schema`）。 */
+/** 照真的流程重新生成 `docs/reference/persistence-schema.json`（同 `gen-persistence-schema`）。 */
 function regenerate(root: string): void {
   writeFileSync(
     join(root, PERSISTENCE_SCHEMA_PATH),

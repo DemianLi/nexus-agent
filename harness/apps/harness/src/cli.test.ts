@@ -98,13 +98,16 @@ describe('parseCliArgs', () => {
     }
   });
 
-  it('--history-source 只收 log，state、shadow 與別的值拒收並指到升級指南，省略即不設', () => {
+  it('--history-source 只收 log，state、shadow 與別的值拒收並講要怎麼改，省略即不設', () => {
     expect(parseCliArgs(['--history-source', 'log']).historySource).toBe('log');
     expect(parseCliArgs([])).not.toHaveProperty('historySource');
     for (const raw of ['state', 'shadow', 'Log', '']) {
       expect(() => parseCliArgs([`--history-source=${raw}`])).toThrow(
-        /--history-source 只收 log[\s\S]*history-source-state-shadow-removed\/guide\.md[\s\S]*用法/,
+        `--history-source 只收 log（拿到 ${JSON.stringify(raw)}）；state、shadow 已拿掉。` +
+          '把指令與腳本裡的 --history-source 拿掉，或改成 --history-source log。' +
+          '完整說明在 v0.7.0 標籤的 docs/upgrade-guide/v0.6.4/history-source-state-shadow-removed/guide.md。\n\n',
       );
+      expect(() => parseCliArgs([`--history-source=${raw}`])).toThrow('用法');
     }
   });
 });
@@ -202,6 +205,10 @@ describe('一次性模式', () => {
     });
     expect(stdout()).toContain('用法：');
     expect(stdout()).not.toContain('模型：');
+    expect(stdout()).toContain(
+      'state、shadow 已拿掉，這個旗標不用帶；說明在 v0.7.0 標籤的\n' +
+        '                       docs/upgrade-guide/v0.6.4/history-source-state-shadow-removed/guide.md\n',
+    );
   });
 
   it('預設清單是十五顆功能 ＋ 八列 core 設定 ＋ 二十七列 harness 設定', async () => {
@@ -585,7 +592,7 @@ describe('CLI 的核准政策', () => {
   it('標了核准的清單也跑得完一整輪——被擋的沒跑，理由是「沒有人被問到」', async () => {
     const { printer, stdout } = recorder();
     await runCli({
-      // **fixture 是從 `docs/operations.md` 讀進來的**，跟 `serve.test.ts` 同一份：
+      // **fixture 是從 `docs/operations/permissions.md` 讀進來的**，跟 `serve.test.ts` 同一份：
       // `echo` 與 `write_file` 都標了要核准，而假模型的腳本兩個都會叫。
       argv: ['--patch', documentedFixture(), '動手'],
       ...silentIo(),

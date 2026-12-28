@@ -1470,7 +1470,7 @@ async function startServer(
   //
   // **已儲存 vs 執行中的對照寫成 home 底下一份 JSON 檔**：啟動時一次、之後每次重讀一次。不開 wire 路由——
   // 還沒有管理員身分，`/threads` 底下每個登入的人都看得到。檔裡不帶設定值也不帶 drop 原文，理由與偏離登記見
-  // `plugin-snapshot.ts`；路徑與讀法見 `docs/operations.md`。
+  // `plugin-snapshot.ts`；路徑與讀法見 `docs/reference/plugin-files.md`〈對照快照〉。
   const snapshotWriter = createPluginSnapshotWriter({ path: pluginSnapshotPath(env), log, warn });
   // **活著的設定版本的版本字串用 `config-hash-key.json` 那把鍵**，跟會話日誌 header 的 `configHash` 同一把：
   // 設定值不進檔，改了又改回來是同一版。**落盤關掉就不取**（同 `headerMetadataOf`：關掉落盤的啟動不該在 home 底下建鍵檔），
@@ -2721,7 +2721,7 @@ async function startServer(
   );
   if (listening.kind === 'front' && listening.accounts.store.size === 0) {
     log(
-      '還沒有任何帳號，登入不了：先用命令列建一個（`account add`，見 docs/operations.md〈帳號密碼登入〉）。',
+      '還沒有任何帳號，登入不了：先用命令列建一個（`account add`，見 docs/operations/accounts.md〈建第一個帳號〉）。',
     );
   }
   // **起動披露只由前台印**：對話行程是同一台主機、同一份設定起的，每個行程各印一份只是把同樣的話重複 N 次。

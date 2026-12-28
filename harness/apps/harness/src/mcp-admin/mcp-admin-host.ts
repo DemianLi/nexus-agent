@@ -1,5 +1,5 @@
 /**
- * 宿主 `mcp/client` 的 `control` 只放行前台這個角色（`docs/host-mcp.md`〈插件與服務〉），所以用前台自己的宿主連線，不經監督行程或組合行程。
+ * 宿主 `mcp/client` 的 `control` 只放行前台這個角色（`docs/internals/mcp-host.md`〈插件與服務〉），所以用前台自己的宿主連線，不經監督行程或組合行程。
  *
  * @module
  */

@@ -1,4 +1,4 @@
-"""清外部對照的 PR（階段 1）的證據檢查，規則見 docs/contributing.md 裡清外部對照 PR 的那一段與 #3125。
+"""清外部對照的 PR（階段 1）的證據檢查，規則見 docs/development/contributing.md 裡清外部對照 PR 的那一段與 #3125。
 
 只對「階段 1 那種 PR」生效：對照詞計數下降，而且除了註解與字串內容，程式碼沒變。三條規則：
 
@@ -33,7 +33,7 @@ from project_paths import canonical  # noqa: E402
 SLASH = ('.ts', '.tsx', '.js', '.mjs', '.cjs', '.rs', '.css')
 HASH = ('.py', '.sh', '.yml', '.yaml', '.toml', '.txt')
 LANGS = SLASH + HASH
-IGNORED_PREFIXES = EXCLUDED_PREFIXES + ('.github/ratchets/', '.github/ratchets.json')
+IGNORED_PREFIXES = EXCLUDED_PREFIXES + ('.github/ratchets/',)
 SEARCH_EXCLUDED = ('references/', '.github/ratchets/', 'vendor/', 'apps/web/src/vendor/')
 SEARCH_EXCLUDED_NAMES = ('pnpm-lock.yaml', 'Cargo.lock')
 
@@ -607,18 +607,18 @@ def span(u: Unit) -> str:
 def report(a: Analysis) -> str:
     pipe = '\\|'
     lines = [
-        '## 規則 1：改寫與新增的註解句（貼進內文，整句放第一格；第三格補 nexus 實作的 path:line 或 path:lo-hi，第四格從那幾行抄一段原文，不用改位置那格）',
+        '### 規則 1：改寫與新增的註解句（貼進內文，整句放第一格；第三格補 nexus 實作的 path:line 或 path:lo-hi，第四格從那幾行抄一段原文，不用改位置那格）',
         '',
         '| 句子 | 位置 | nexus 實作的 path:line | 那幾行的原文片段 |',
         '| --- | --- | --- | --- |',
     ]
     lines += [f'| {u.text.replace("|", pipe)} | {path} 第 {span(u)} 行 | {PLACEHOLDER}：path:line> | {PLACEHOLDER}：原文片段> |' for path, u in a.sentences] or ['| （沒有） | | | |']
-    lines += ['', '## 規則 2：消失的段名', '']
+    lines += ['', '### 規則 2：消失的段名', '']
     lines += [
         f'- {path}:{n.line}「{n.text}」' + ('' if blocking else '（含對照詞或是文件標題，不擋，改走規則 3）')
         for path, n, blocking in a.vanished
     ] or ['- （沒有）']
-    lines += ['', '## 規則 3：可能指向動過的地方（消失的段名、漂移的行號、「檔頭」）（每一個要改掉，或在內文留一列，最後一格寫為什麼仍成立）', '', '| 位置 | 命中的詞 | 為什麼仍成立 |', '| --- | --- | --- |']
+    lines += ['', '### 規則 3：可能指向動過的地方（消失的段名、漂移的行號、「檔頭」）（每一個要改掉，或在內文留一列，最後一格寫為什麼仍成立）', '', '| 位置 | 命中的詞 | 為什麼仍成立 |', '| --- | --- | --- |']
     lines += [f'| {c.path}:{c.line} | {c.term}{f"（{c.hint}）" if c.hint else ""} | {PLACEHOLDER}：理由> |' for c in a.candidates] or ['| （沒有） | | |']
     return '\n'.join(lines)
 

@@ -244,7 +244,7 @@ describe('serve 上的 thread.fork', () => {
     });
   }, 60_000);
 
-  // 組合模式下會話日誌由組合行程寫，併批窗口固定 10 ms、`windowMs` 不生效（docs/operations.md〈行程模型〉），尾巴留不在記憶體，前提設不起來。
+  // 組合模式下會話日誌由組合行程寫，併批窗口固定 10 ms、`windowMs` 不生效（docs/internals/process-model.md〈會話日誌〉），尾巴留不在記憶體，前提設不起來。
   it.skipIf(COMPOSITION_UNDER_TEST)(
     '讀活的：落盤窗口拉長、來源的尾巴還在記憶體，照樣分得出去（驗收 4）',
     { timeout: SERVE_TEST_TIMEOUT_MS },

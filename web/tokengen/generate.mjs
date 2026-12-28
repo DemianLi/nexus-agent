@@ -1,6 +1,6 @@
 /* global console, URL */
 /**
- * 設計 token 產生器（設計期工具，不進產品 bundle）。現行規則見 `docs/web-ui.md` §5。
+ * 設計 token 產生器（設計期工具，不進產品 bundle）。現行規則見 `docs/development/web-ui.md` §5。
  *
  * 用法：`pnpm --filter @nexus/web tokens:gen`。改色就改這裡（或 `sg-input.mjs`）的輸入，重跑，把兩個產物一起 commit；
  * 建置不跑這支，CI 由 `src/styles/tokens-contrast.test.ts` 與 `src/styles/tokens-generated.test.ts` 重算。
@@ -359,7 +359,7 @@ writeFileSync(
 const f = (x) => x.toFixed(2);
 const theme2 = (theme) => (theme === 'light' ? '亮' : '暗');
 let md = `## 目標\n\n| 目標 | 值 | 出處 |\n| --- | --- | --- |\n`;
-md += `| 文字 | ${f(T.text)} | Q5 |\n| 狀態色對頁面 | ${f(T.status)} | Q5；SG 的 status-* 也套（#1512） |\n| 表面亮暗差 | ≤ ${T.surfaceDiff} | Q5 |\n`;
+md += `| 文字 | ${f(T.text)} | Q5 |\n| 狀態色對頁面 | ${f(T.status)} | Q5；SG 的 status-* 也套 |\n| 表面亮暗差 | ≤ ${T.surfaceDiff} | Q5 |\n`;
 md += `| stage（\`--hover-faint\`）對 卡片 | ${f(T.stage)} | 原型 eb800a1，亮暗取強 |\n`;
 md += `\n顏色的對比疊在最差的那一疊底上算：SG 底色＋每個漸層停點；卡片是半透明的面再疊上去；stage 是 \`--hover-faint\` 再疊在頁面與卡片上。表面鑑別度只疊在底色上。\n`;
 md += `\n## 顏色（取最差的一疊）\n\n| token | 主題 | SG | 產物 | 對頁面 | 對卡片 | 對 stage |\n| --- | --- | --- | --- | --- | --- | --- |\n`;

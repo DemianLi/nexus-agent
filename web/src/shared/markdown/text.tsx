@@ -146,7 +146,7 @@ export const MarkdownText = memo(function MarkdownText({
   caret,
 }: {
   readonly text: string;
-  /** 這份 markdown 上方最近的標題層級（頁面標題是 1）；每個畫 markdown 的地方自己定，沒有預設（`docs/web-ui.md` §8）。 */
+  /** 這份 markdown 上方最近的標題層級（頁面標題是 1）；每個畫 markdown 的地方自己定，沒有預設（`docs/development/web-ui.md` §8）。 */
   readonly headingBase: HeadingBase;
   readonly streaming?: boolean;
   /** 串流中接在最後一個字後面的東西（游標）。 */

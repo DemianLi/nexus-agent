@@ -601,7 +601,7 @@ export interface ToolRegistry {
    * 走到要收的那個結局時呼叫它（plan-mode 在 `ASK_CANCELLED` 呼叫）。
    *
    * **`returnDirect` 的語意因此改了**：基座把 `returnDirect: true` 當成「這顆工具的每一種結局都收這一輪」；宿主現在改成**標了才收**。
-   * 宣告了 `returnDirect` 卻不呼叫這個方法的工具，這一輪**不再**在它之後結束（升級指南 `returndirect-conclude-turn`）。
+   * 宣告了 `returnDirect` 卻不呼叫這個方法的工具，這一輪**不再**在它之後結束（升級指南在 `v0.7.0` 標籤的 docs/upgrade-guide/v0.5.19/returndirect-conclude-turn/guide.md）。
    *
    * 要收，同時要成立：
    * - 在該工具本體執行當中呼叫，且 `toolName` 是正在執行的那顆（別顆的名字、槽外呼叫都什麼都不做）；

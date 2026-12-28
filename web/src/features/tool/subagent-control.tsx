@@ -476,7 +476,7 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
           {stopping ? '停止中…' : '只停這個子代理'}
         </Button>
       </div>
-      {/* 常駐、內容之後才填，報讀器才唸得到（`docs/web-ui.md` §8）。 */}
+      {/* 常駐、內容之後才填，報讀器才唸得到（`docs/development/web-ui.md` §8）。 */}
       <p
         aria-live="polite"
         className={stopWaiting ? 'text-muted-foreground text-right text-tip' : 'sr-only'}
@@ -490,7 +490,7 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
         renderEntry={control.renderEntry}
         echoes={echoes}
       />
-      {/* 常駐、內容之後才填，報讀器才唸得到（`docs/web-ui.md` §8）。 */}
+      {/* 常駐、內容之後才填，報讀器才唸得到（`docs/development/web-ui.md` §8）。 */}
       <p
         aria-live="polite"
         className={paused.total > 0 ? 'text-muted-foreground text-right text-tip' : 'sr-only'}

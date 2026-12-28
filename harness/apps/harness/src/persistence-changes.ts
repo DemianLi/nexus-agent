@@ -18,7 +18,7 @@
  *   （`parseHistoricalPersistenceSnapshot`，只給 `persistence-review`／`persistence-formats` 用）。
  * - 基線必備的根不含 `JsonlHeaderLine`：紀錄歷史的基線比這個根（格式 52）早。
  * - `--check` 只驗紀錄與型別圖 JSON，它缺漏或過期時訊息指向 `gen-persistence-schema`。人讀的目錄
- *   `docs/persistence-catalog.md` 寫紀錄時一起產生，過不過期由新鮮度測試與 `gen-persistence-catalog --check` 管。
+ *   `docs/reference/persistence-catalog.md` 寫紀錄時一起產生，過不過期由新鮮度測試與 `gen-persistence-catalog --check` 管。
  *
  * @module
  */
@@ -307,7 +307,7 @@ function parseSchema(value: unknown, label: string): CanonicalSchema {
 /**
  * 解析完整或精簡的清單，重建型別圖並拒收對不上的指紋。
  *
- * @param value - 從 `docs/persistence-schema.json` 或一筆紀錄的快照讀出的 JSON。
+ * @param value - 從 `docs/reference/persistence-schema.json` 或一筆紀錄的快照讀出的 JSON。
  * @returns 驗過的清單。
  */
 export function parsePersistenceSnapshot(value: unknown): PersistenceSchemaInventory {
@@ -889,7 +889,7 @@ function currentDifferences(
  * @param root - repo 根或隔離的夾具根。
  * @param current - 剛從目前原始碼抽出來的清單。
  * @returns 驗過的歷史。
- * @throws 紀錄歷史不成立、`docs/persistence-schema.json` 缺或過期、或有沒寫紀錄的型別變更。
+ * @throws 紀錄歷史不成立、`docs/reference/persistence-schema.json` 缺或過期、或有沒寫紀錄的型別變更。
  */
 export function verifyPersistenceChanges(
   root: string,

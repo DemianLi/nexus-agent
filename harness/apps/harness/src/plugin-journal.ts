@@ -248,7 +248,7 @@ export function parseJournal(bytes: Uint8Array, label: string): JournalContents 
     } catch {
       throw new PluginJournalError(
         `${where}不是合法的 JSON（${line === '' ? '空行' : '解析失敗'}）。紀錄只增不改，這一行之後的內容讀不了；` +
-          '救援步驟見 docs/operations.md「變更紀錄壞了」。',
+          '救援步驟見 docs/operations/plugins.md「變更紀錄壞了」。',
       );
     }
     const parsed = journalRecordSchema.safeParse(raw);

@@ -85,7 +85,7 @@
  * 看得見檔案工具寫的檔（工作區那一側，今天仍如此）；但「看得見」不等於「讀端讀得到」，路由那一側看得見的
  * 檔要另外擋掉（偏離 6）。服務的值是一格 fold 之後才填的把手、
  * 所以在工具被叫時才讀；**樹上是 `@nexus/fs` 的查找服務**（#1466、#1469）：呼叫當下依 thread 找回那條 thread 自己的把手，偏離登記在
- * `docs/plugin-contract.md`（fs 查找）與 `@nexus/core` 的 `fs-service.ts`。
+ * `docs/internals/plugin-contract.md`（fs 查找）與 `@nexus/core` 的 `fs-service.ts`。
  *
  * ## 這個檔不 import `@nexus/core`
  *

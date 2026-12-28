@@ -37,7 +37,11 @@ function sections(text: string): ReadonlyMap<string, string> {
 }
 
 const PAIRS = [
-  ['工具描述', '../../../../docs/tool-catalog.md', '../../../../docs/tool-catalog.zh.md'],
+  [
+    '工具描述',
+    '../../../../docs/reference/tool-catalog.md',
+    '../../../../docs/reference/tool-catalog.zh.md',
+  ],
   ['系統提示詞各段', '../prompts/system-sections.en.md', '../prompts/system-sections.zh.md'],
 ] as const;
 
