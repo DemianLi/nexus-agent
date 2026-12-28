@@ -174,7 +174,7 @@ serve 啟動時還沒帶 `--patch` 才做這一節。下面的檔案放在 `/etc
      -v nexus-workspace:/srv/nexus-agent/workspace \
      -v /etc/nexus-agent/tls:/etc/nexus-agent/tls:ro \
      -v /etc/nexus-agent/patch.yml:/etc/nexus-agent/patch.yml:ro \
-     nexus-agent:0.7.0 \
+     nexus-agent:0.8.0 \
      --workspace /srv/nexus-agent/workspace --port 8787 \
      --host 172.30.65.10 \
      --tls-cert /etc/nexus-agent/tls/cert.pem --tls-key /etc/nexus-agent/tls/key.pem \

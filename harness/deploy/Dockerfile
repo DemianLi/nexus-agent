@@ -1,5 +1,5 @@
 FROM node:22-bookworm-slim
-ARG NEXUS_VERSION=0.7.0
+ARG NEXUS_VERSION=0.8.0
 RUN useradd --system --uid 10001 --home-dir /var/lib/nexus-agent --shell /usr/sbin/nologin nexus-agent \
  && install -d -m 0700 -o nexus-agent -g nexus-agent /var/lib/nexus-agent \
  && install -d -m 0755 -o nexus-agent -g nexus-agent /srv/nexus-agent/workspace \
