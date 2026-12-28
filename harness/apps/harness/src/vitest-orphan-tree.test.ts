@@ -18,7 +18,7 @@ const WORKSPACE_CHANGES = fileURLToPath(
 const runs = (tree: readonly { args: string }[], script: string): boolean =>
   tree.some(({ args }) => args.includes(script));
 
-describe('殺掉 vitest 主行程，10 秒內不留行程', () => {
+describe('殺掉 vitest 主行程，不留行程', () => {
   it.each<[string, Omit<OrphanRun, 'cwd'> & { readonly cwd?: string }]>([
     [
       'smokeInstalledServe 的中間行程還在載入',
@@ -26,6 +26,7 @@ describe('殺掉 vitest 主行程，10 秒內不留行程', () => {
         file: 'src/verify-packed-install.test.ts',
         testName: 'SIGINT：serve 與孫',
         ready: (tree) => runs(tree, 'runner.mts'),
+        intermediate: 'runner.mts',
       },
     ],
     [
