@@ -105,7 +105,3 @@ Linux 上，serve 被強制結束時，stdio server 會跟著結束。這幾種�
 - `command` 不是執行檔，開頭也沒有 `#!`。
 
 怎麼找出來，見[清掉留下來的 MCP server](../operations/plugins.md#清掉留下來的-mcp-server)。
-
-## 已知問題
-
-- stdio 的 `command` 指到不存在的程式時，`single` 的 serve 和 CLI 會整個結束，訊息只有 `Detected unsettled top-level await`（[#4573](https://github.com/DemianLi/nexus-agent/issues/4573)）。先確認 `command` 是對的。
