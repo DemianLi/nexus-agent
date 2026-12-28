@@ -806,6 +806,8 @@ pub(crate) mod tests {
 
     #[test]
     fn a_retry_later_keeps_reconnecting_until_the_identity_arrives() {
+        let retry_later =
+            r#"{"type":"rejected","code":"retry_later","reason":"沒有登記"}"#.as_bytes();
         let dir = dir("retry-later");
         let listener = UnixListener::bind(dir.join("h.sock")).unwrap();
         let mut link = HostLink::new(dir.join("h.sock"));
@@ -814,10 +816,7 @@ pub(crate) mod tests {
             pump(&mut link, |l| matches!(l.state, State::Greeting { .. }));
             let (mut host, _) = listener.accept().unwrap();
             read_hello(&mut host);
-            host.write_all(&frame_of(
-                r#"{"type":"rejected","code":"retry_later","reason":"沒有登記"}"#.as_bytes(),
-            ))
-            .unwrap();
+            host.write_all(&frame_of(retry_later)).unwrap();
             pump(&mut link, |l| matches!(l.state, State::Idle { .. }));
         }
         pump(&mut link, |l| matches!(l.state, State::Greeting { .. }));
@@ -830,6 +829,9 @@ pub(crate) mod tests {
             },
         );
         pump(&mut link, HostLink::is_up);
+        // 連上之後才收到的也一樣。
+        host.write_all(&frame_of(retry_later)).unwrap();
+        pump(&mut link, |l| matches!(l.state, State::Greeting { .. }));
     }
 
     pub(crate) fn host_quiet(host: &mut UnixStream) -> bool {

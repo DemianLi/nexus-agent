@@ -509,6 +509,18 @@ mod tests {
         assert_eq!(names, RejectCode::ALL.map(RejectCode::as_str));
     }
 
+    /// 客戶端照 `code` 決定停不停：認不得的、沒帶的都不猜成其中一種。
+    #[test]
+    fn a_rejection_without_a_known_code_does_not_decode() {
+        for text in [
+            r#"{"type":"rejected","code":"later","reason":"r"}"#,
+            r#"{"type":"rejected","code":1,"reason":"r"}"#,
+            r#"{"type":"rejected","reason":"r"}"#,
+        ] {
+            assert!(decode_host_message(text.as_bytes()).is_err(), "{text}");
+        }
+    }
+
     #[test]
     fn duplicate_keys_decode_to_the_last_one() {
         let all = vectors();

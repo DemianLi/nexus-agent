@@ -35,7 +35,7 @@
 //!
 //! 每種狀態的連線收到每種輸入時怎麼處理，整理成表在 `harness/native/sandbox-spawner/README.md`〈連線身分的狀態表〉，每一格附釘住它的測試或不測的原因。
 //!
-//! 連線數最多 [`MAX_CONNECTIONS`]（收監督行程的 `revoke` 時收 backlog 不受這個上限，見 `Host::sync`）；連上之後 [`HELLO_TIMEOUT`] 內沒送 `hello` 的斷掉。
+//! 連線數最多 [`MAX_CONNECTIONS`]（收監督行程的 `revoke`、`quarantine` 時收 backlog 不受這個上限，見 `Host::sync`）；連上之後 [`HELLO_TIMEOUT`] 內沒送 `hello` 的斷掉。
 
 pub mod plugins;
 #[cfg(feature = "test-hooks")]

@@ -507,29 +507,37 @@ fn a_bad_frame_on_a_revoked_connection_leaves_a_later_grant_alone() {
     }
 }
 
-/// 連線數滿了、還排在 listen backlog 裡沒 accept 的連線，撤銷時也算舊行程的：之後同一個 pid 號碼重新登記，它的 `hello` 照樣被拒。
+/// 連線數滿了、還排在 listen backlog 裡沒 accept 的連線，撤銷或隔離時也算舊行程的：之後同一個 pid 號碼重新登記，它的 `hello` 照樣被拒。
 #[test]
 fn a_connection_still_in_the_backlog_at_a_revoke_is_not_verified_against_a_later_grant() {
     raise_fd_limit();
-    let (socket, mut host) = started("backlog");
-    host.grant(me(), TOKEN, Role::Conversation, "a");
-    let mut full: Vec<UnixStream> = (0..nexus_host::host::MAX_CONNECTIONS)
-        .map(|n| {
-            let (stream, reply) = exchange(&socket, &hello_frame(TOKEN));
-            assert_eq!(reply, accepted(), "第 {n} 條");
-            stream
-        })
-        .collect();
-    // 宿主滿了不 accept：這條停在 backlog。
-    let mut queued = connect(&socket);
-    host.command(&HostCommand::Revoke { pid: me() });
-    host.grant(me(), OTHER, Role::Conversation, "b");
-    for stream in &mut full {
-        assert!(closed(stream));
+    for (command, reply) in [
+        (HostCommand::Revoke { pid: me() }, rejected("沒有登記")),
+        (
+            HostCommand::Quarantine { pid: me() },
+            quarantined("沒有登記"),
+        ),
+    ] {
+        let (socket, mut host) = started("backlog");
+        host.grant(me(), TOKEN, Role::Conversation, "a");
+        let mut full: Vec<UnixStream> = (0..nexus_host::host::MAX_CONNECTIONS)
+            .map(|n| {
+                let (stream, hello) = exchange(&socket, &hello_frame(TOKEN));
+                assert_eq!(hello, accepted(), "第 {n} 條");
+                stream
+            })
+            .collect();
+        // 宿主滿了不 accept：這條停在 backlog。
+        let mut queued = connect(&socket);
+        host.command(&command);
+        host.grant(me(), OTHER, Role::Conversation, "b");
+        for stream in &mut full {
+            assert!(closed(stream));
+        }
+        queued.write_all(&hello_frame(OTHER)).unwrap();
+        assert_eq!(read_message(&mut queued), reply);
+        assert_eq!(unregistered(host.report()), Some((me(), "沒有登記".into())));
     }
-    queued.write_all(&hello_frame(OTHER)).unwrap();
-    assert_eq!(read_message(&mut queued), rejected("沒有登記"));
-    assert_eq!(unregistered(host.report()), Some((me(), "沒有登記".into())));
 }
 
 /// 宿主一起來就把開檔數的軟上限拉到硬上限：每條連線佔兩個 fd，撤銷時收 backlog 也要收得完，不能靠啟動它的那一方替它拉。
@@ -820,6 +828,130 @@ fn a_quarantined_pid_is_told_so_until_it_is_revoked() {
     assert_eq!(unregistered(host.report()), Some((me(), "沒有登記".into())));
     host.grant(me(), OTHER, Role::Conversation, "b");
     assert_eq!(exchange(&socket, &hello_frame(OTHER)).1, accepted());
+}
+
+/// 另一個 pid 的客戶端：起來先等 [`Other::hello`]，才連上、送 `hello`（token 是 [`OTHER`]）。
+struct Other(std::process::Child);
+
+impl Other {
+    fn start(socket: &Path) -> Other {
+        let child = Command::new(example("host_client"))
+            .arg("--wait-stdin")
+            .arg(socket)
+            .arg(OTHER)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        Other(child)
+    }
+
+    fn pid(&self) -> u32 {
+        self.0.id()
+    }
+
+    /// 宿主回它什麼（`examples/host_client.rs` 印的那一行）。
+    fn hello(mut self) -> String {
+        self.0.stdin.take().unwrap().write_all(b"go\n").unwrap();
+        let out = self.0.wait_with_output().unwrap();
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    }
+}
+
+/// 送一個壞框，回宿主拒絕它的 `code`；回報的 `violation` 帶測試行程的 pid 與 `generation`。
+fn bad_frame_code(socket: &Path, host: &mut HostProc, generation: u32) -> RejectCode {
+    let (_, reply) = exchange(socket, &frame(&[0xff]));
+    let Some(HostMessage::Rejected { code, reason }) = reply else {
+        panic!("{reply:?}")
+    };
+    assert_eq!(host.report(), Some(violation(me(), generation, &reason)));
+    code
+}
+
+/// 別的行程登記了、被隔離了，都不算到這個行程頭上：它的身分還沒到，`hello` 與壞框都回 `retry_later`，身分到了就連得上。
+#[test]
+fn a_pid_waiting_for_its_identity_is_not_judged_by_another_process() {
+    let (socket, mut host) = started("other-waiting");
+    let other = Other::start(&socket);
+    host.grant_as(other.pid(), 7, OTHER, Role::Composition, "b");
+    for quarantine in [false, true] {
+        if quarantine {
+            host.command(&HostCommand::Quarantine { pid: other.pid() });
+        }
+        assert_eq!(
+            exchange(&socket, &hello_frame(OTHER)).1,
+            rejected("沒有登記")
+        );
+        assert_eq!(unregistered(host.report()), Some((me(), "沒有登記".into())));
+        assert_eq!(
+            bad_frame_code(&socket, &mut host, 0),
+            RejectCode::RetryLater,
+            "別人隔離了：{quarantine}"
+        );
+    }
+    host.grant(me(), TOKEN, Role::Conversation, "a");
+    assert_eq!(exchange(&socket, &hello_frame(TOKEN)).1, accepted());
+    let pid = other.pid();
+    assert_eq!(other.hello(), "host rejected 沒有登記（quarantined）");
+    assert_eq!(unregistered(host.report()), Some((pid, "沒有登記".into())));
+}
+
+/// 撤銷、隔離別的行程，不動這個行程的登記與連線（驗過身分的、還沒送 `hello` 的）；這個行程違規，也不動別人的登記。
+#[test]
+fn withdrawing_one_pid_leaves_the_other_ones_grant_and_connections() {
+    for command in [
+        |pid| HostCommand::Revoke { pid },
+        |pid| HostCommand::Quarantine { pid },
+    ] {
+        let (socket, mut host) = started("other-withdrawn");
+        let (gone, other) = (Other::start(&socket), Other::start(&socket));
+        host.grant(gone.pid(), OTHER, Role::Conversation, "gone");
+        host.grant(other.pid(), OTHER, Role::Composition, "b");
+        host.grant(me(), TOKEN, Role::Conversation, "a");
+        let mut pending = connect(&socket);
+        // 這條拿到回答時，先連的 `pending` 已經 accept 了。
+        let (mut live, reply) = exchange(&socket, &hello_frame(TOKEN));
+        assert_eq!(reply, accepted());
+        host.command(&command(gone.pid()));
+        pending.write_all(&hello_frame(TOKEN)).unwrap();
+        assert_eq!(read_message(&mut pending), accepted());
+        assert!(
+            silent_for(&mut live, Duration::from_millis(300)),
+            "驗過身分的照樣連著"
+        );
+        assert_eq!(
+            bad_frame_code(&socket, &mut host, GRANTED),
+            RejectCode::Quarantined
+        );
+        assert_eq!(other.hello(), "host hello");
+    }
+}
+
+/// 隔離到自己的 `revoke` 為止：別的行程登記、收屍，都不會讓宿主忘掉它。
+#[test]
+fn a_quarantine_outlives_the_grants_and_revokes_of_other_pids() {
+    let (socket, mut host) = started("other-revoked");
+    let other = Other::start(&socket);
+    host.grant(me(), TOKEN, Role::Conversation, "a");
+    host.command(&HostCommand::Quarantine { pid: me() });
+    for command in [
+        HostCommand::Quarantine { pid: other.pid() },
+        HostCommand::Revoke { pid: other.pid() },
+    ] {
+        host.command(&command);
+        assert_eq!(
+            exchange(&socket, &hello_frame(TOKEN)).1,
+            quarantined("沒有登記"),
+            "{command:?} 之後"
+        );
+        assert_eq!(unregistered(host.report()), Some((me(), "沒有登記".into())));
+    }
+    host.grant(other.pid(), OTHER, Role::Conversation, "b");
+    assert_eq!(
+        bad_frame_code(&socket, &mut host, 0),
+        RejectCode::Quarantined
+    );
+    assert_eq!(other.hello(), "host hello", "它自己的隔離撤掉了");
 }
 
 /// 連線自己斷（pid 不在表上的、還沒送 `hello` 的、驗過身分的、撤過的）：什麼都不報，表上那一筆不動。撤兩次跟撤一次一樣。

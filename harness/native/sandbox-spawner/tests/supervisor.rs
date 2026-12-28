@@ -3865,7 +3865,7 @@ fn table_resent_after_quarantining(h: &Harness, pid: u32) -> Vec<String> {
 }
 
 /// 前台加兩對（a、b），只有 `role` 的第一個（前台，或 a 那一對的）違規：宿主重起之後重送的整張表裡，它只有 `quarantine`、沒有 `grant`，
-/// 其他每一個都只有自己的 `grant`。
+/// 其他每一個都只有自己的 `grant`。它結束時宿主收到它的 `revoke`。
 fn only_the_violator_is_quarantined_on_a_restarted_host(role: &str) {
     let mut h = Harness::start(Options {
         host: fake_host(&["--violate-role", role]),
@@ -3902,6 +3902,14 @@ fn only_the_violator_is_quarantined_on_a_restarted_host(role: &str) {
     table.sort();
     assert_eq!(table, expected);
     assert!(!gone(violator as i32), "被隔離的行程照跑");
+
+    // 收屍前照樣撤銷，宿主才會忘掉它的隔離。
+    kill(violator, libc::SIGKILL);
+    assert!(
+        wait_until(|| host_log(&h).contains(&format!("revoke {violator}"))),
+        "{:?}",
+        host_log(&h)
+    );
 }
 
 #[test]

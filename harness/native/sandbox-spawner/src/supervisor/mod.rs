@@ -3432,6 +3432,238 @@ mod tests {
         assert!(line.contains("\"role\":\"composition\""), "{lines}");
     }
 
+    /// 前台加兩對（a、b）。兩個角色都有兩個行程，挑錯行程、挑成同角色的第一個，都看得出來；pid 與序號各不相同。
+    struct Identity {
+        pid: libc::pid_t,
+        generation: u32,
+        role: Role,
+        name: &'static str,
+        thread: &'static str,
+    }
+
+    const IDENTITIES: [Identity; 5] = {
+        const fn identity(
+            pid: libc::pid_t,
+            role: Role,
+            name: &'static str,
+            thread: &'static str,
+        ) -> Identity {
+            Identity {
+                pid,
+                generation: pid as u32 % 100,
+                role,
+                name,
+                thread,
+            }
+        }
+        [
+            identity(4211, Role::Front, "front", ""),
+            identity(4212, Role::Conversation, "conversation", "a"),
+            identity(4213, Role::Composition, "composition", "a"),
+            identity(4214, Role::Conversation, "conversation", "b"),
+            identity(4215, Role::Composition, "composition", "b"),
+        ]
+    };
+
+    /// 對手是自己的通道：監督行程送出去的讀得回來，寫進去的就是對手送來的。
+    fn looped(pid: libc::pid_t) -> Proc {
+        let (read, write) = std::os::unix::net::UnixStream::pair().unwrap();
+        Proc::new(
+            pid,
+            process::Chan::from_fds(read.into(), write.into(), 1024),
+        )
+    }
+
+    /// 起好 [`IDENTITIES`] 與宿主的監督行程，每個行程的 token 是自己的 pid。
+    fn with_every_identity(audit: &Path) -> Supervisor {
+        let mut supervisor = assembled("r", "/bin/true", &[], audit);
+        for who in &IDENTITIES {
+            let token = who.pid.to_string().into_bytes();
+            let thread = Some(who.thread.as_bytes().to_vec());
+            match who.role {
+                Role::Front => {
+                    supervisor.front = Some(looped(who.pid));
+                    supervisor.front_token = token;
+                    supervisor.front_generation = who.generation;
+                }
+                Role::Conversation => {
+                    let mut leaf = conversation(who.pid, who.generation, false);
+                    leaf.token = token;
+                    leaf.thread = thread;
+                    supervisor.conversations.push(leaf);
+                }
+                Role::Composition => {
+                    let mut own = Composition::staged(looped(who.pid), thread, PairState::Bound);
+                    own.token = token;
+                    own.generation = who.generation;
+                    supervisor.compositions.push(own);
+                }
+            }
+        }
+        let mut proc = looped(4216);
+        proc.hello = true;
+        supervisor.host = Some(Host {
+            proc,
+            ready: true,
+            started: Instant::now(),
+            timed_out: false,
+            config_broken: None,
+        });
+        supervisor
+    }
+
+    fn sent_to_host(supervisor: &mut Supervisor) -> Vec<HostCommand> {
+        let chan = &mut supervisor.host.as_mut().unwrap().proc.chan;
+        let frames = chan.receive().unwrap();
+        frames
+            .iter()
+            .map(|frame| crate::supervisor_protocol::decode_host_command(frame).unwrap())
+            .collect()
+    }
+
+    /// 宿主重起、送 `ready`：重送的整張表剛好是 `quarantined` 各一筆 `quarantine`、其他人各一筆自己的 `grant`，最後才是 `synced`。
+    fn assert_resent_table(supervisor: &mut Supervisor, quarantined: &[libc::pid_t]) {
+        let host = supervisor.host.as_mut().unwrap();
+        host.ready = false;
+        let ready = crate::supervisor_protocol::encode_host_report(&HostReport::Ready);
+        host.proc.chan.send(&ready);
+        supervisor.on_host_readable();
+        let mut table = sent_to_host(supervisor);
+        assert_eq!(table.pop(), Some(HostCommand::Synced));
+        let pid_of = |command: &HostCommand| match command {
+            HostCommand::Grant { pid, .. } | HostCommand::Quarantine { pid } => *pid,
+            other => panic!("表裡不該有 {other:?}"),
+        };
+        table.sort_by_key(pid_of);
+        let expected: Vec<HostCommand> = IDENTITIES
+            .iter()
+            .map(|who| {
+                let pid = u32::try_from(who.pid).unwrap();
+                if quarantined.contains(&who.pid) {
+                    return HostCommand::Quarantine { pid };
+                }
+                HostCommand::Grant {
+                    pid,
+                    generation: who.generation,
+                    token: who.pid.to_string().into_bytes(),
+                    role: who.role,
+                    thread: who.thread.as_bytes().to_vec(),
+                }
+            })
+            .collect();
+        assert_eq!(table, expected, "已隔離 {quarantined:?}");
+    }
+
+    /// 稽核的 `protocol` 那幾行，去掉時間。
+    fn protocol_lines(audit: &Path) -> Vec<String> {
+        audit_lines(audit)
+            .iter()
+            .filter_map(|line| line.split_once("\"event\":\"protocol\","))
+            .map(|(_, rest)| rest.to_string())
+            .collect()
+    }
+
+    fn protocol_line(pid: libc::pid_t, role: &str, thread: &str, reason: &str) -> String {
+        format!(
+            "\"pid\":{pid},\"role\":\"{role}\",\"thread\":\"{thread}\",\"reason\":\"{reason}\"}}"
+        )
+    }
+
+    /// 前台、對話行程、組合行程一個接一個違規（正著一輪，倒著、宿主還沒 `ready` 一輪）。每一步之間對每個行程報一遍不該隔離任何人的回報：不是我們的 pid
+    /// （帶別人的序號、0，或 `unregistered`）、舊序號、序號 0、`unregistered`，已隔離的另外再報一次它自己的序號。
+    /// 只有對得上的那一個被隔離，它的稽核與 `quarantine` 都只有剛隔離那一次；對不上的每次一行 `unknown`。
+    #[test]
+    fn a_report_quarantines_only_the_process_it_names_whatever_its_role() {
+        const STRANGER: libc::pid_t = 4299;
+        const STALE: u32 = 99;
+        fn harmless(supervisor: &mut Supervisor, quarantined: &[libc::pid_t]) -> Vec<String> {
+            let mut expected = Vec::new();
+            let unknown = |pid| protocol_line(pid, "unknown", "", "無關");
+            let reason = "無關".as_bytes();
+            let stranger = STRANGER as u32;
+            for generation in IDENTITIES.iter().map(|who| who.generation).chain([0]) {
+                supervisor.on_violation(stranger, Some(generation), reason);
+                expected.push(unknown(STRANGER));
+            }
+            supervisor.on_unregistered(stranger, 1, reason);
+            expected.push(unknown(STRANGER));
+            for who in &IDENTITIES {
+                let pid = who.pid as u32;
+                supervisor.on_violation(pid, Some(STALE), reason);
+                expected.push(unknown(who.pid));
+                supervisor.on_violation(pid, Some(0), reason);
+                supervisor.on_unregistered(pid, 1, reason);
+                if quarantined.contains(&who.pid) {
+                    supervisor.on_violation(pid, Some(who.generation), reason);
+                } else {
+                    expected.push(unknown(who.pid));
+                }
+            }
+            expected
+        }
+
+        let dir = temp("every-role");
+        for ready in [true, false] {
+            let audit = dir.join(format!("audit-{ready}.jsonl"));
+            let mut supervisor = with_every_identity(&audit);
+            let mut order: Vec<&Identity> = IDENTITIES.iter().collect();
+            if !ready {
+                order.reverse();
+            }
+            let mut quarantined = Vec::new();
+            let mut expected = harmless(&mut supervisor, &quarantined);
+            assert_eq!(protocol_lines(&audit), expected);
+            assert_eq!(sent_to_host(&mut supervisor), [], "沒有人違規");
+            assert_resent_table(&mut supervisor, &quarantined);
+            for who in order {
+                let pid = u32::try_from(who.pid).unwrap();
+                supervisor.host.as_mut().unwrap().ready = ready;
+                supervisor.on_violation(pid, Some(who.generation), "違規".as_bytes());
+                quarantined.push(who.pid);
+                expected.push(protocol_line(who.pid, who.name, who.thread, "違規"));
+                expected.extend(harmless(&mut supervisor, &quarantined));
+                assert_eq!(protocol_lines(&audit), expected, "已隔離 {quarantined:?}");
+                let sent = sent_to_host(&mut supervisor);
+                if ready {
+                    assert_eq!(sent, [HostCommand::Quarantine { pid }]);
+                } else {
+                    assert_eq!(sent, [], "還沒 ready 的等整張表");
+                }
+                assert_resent_table(&mut supervisor, &quarantined);
+            }
+        }
+    }
+
+    /// 前台重起：新的那個不繼承隔離，在身分表上有自己的一筆；上一個前台的序號對它來說是舊的。
+    #[test]
+    fn a_restarted_front_does_not_inherit_the_quarantine_or_the_generation() {
+        let audit = temp("front-again").join("audit.jsonl");
+        let mut supervisor = assembled("r", "/bin/true", &[], &audit);
+        supervisor.args.front = "/bin/sh".into();
+        supervisor.start_front();
+        let (first, stale) = (
+            supervisor.front.take().unwrap(),
+            supervisor.front_generation,
+        );
+        supervisor.front_quarantined = true;
+        supervisor.start_front();
+        let again = supervisor.front.as_ref().unwrap().pid;
+        assert!(supervisor.grant_of(again).is_some());
+        supervisor.on_violation(again as u32, Some(stale), "舊的".as_bytes());
+        assert_eq!(
+            protocol_lines(&audit),
+            [protocol_line(again, "unknown", "", "舊的")]
+        );
+        assert!(supervisor.grant_of(again).is_some());
+        for pid in [first.pid, again] {
+            // SAFETY：這兩個是這條測試自己起的子行程，還沒收屍。
+            unsafe {
+                libc::kill(pid, libc::SIGKILL);
+                libc::waitpid(pid, std::ptr::null_mut(), 0);
+            }
+        }
+    }
+
     #[test]
     fn a_quarantined_composition_gives_back_its_mcp_probes_and_gets_no_more() {
         let (mut supervisor, ..) = with_a_pair("probe-quarantine", PairState::Bound);

@@ -21,6 +21,7 @@ type Reply =
   | 'result-first'
   | 'hello-then-event'
   | 'hello-then-quarantined'
+  | 'hello-then-retry-later'
   | 'silent'
   | 'hello-then-block';
 
@@ -62,13 +63,16 @@ function fakeHost(path: string, replies: readonly Reply[]) {
         }
         if (reply === 'rejected') socket.end(rejected('retry_later'));
         if (reply === 'quarantined') socket.end(rejected('quarantined'));
-        if (reply === 'hello-then-quarantined') {
-          // 等呼叫送到了再隔離：在跑的呼叫與 ready 之後的那一支都走到。
+        if (reply === 'hello-then-quarantined' || reply === 'hello-then-retry-later') {
+          // 等呼叫送到了再拒絕：在跑的呼叫與 ready 之後的那一支都走到。
           if (hellos.length === 1)
             socket.write(
               frame(Buffer.from(JSON.stringify({ type: 'hello', version: PROTOCOL_VERSION }))),
             );
-          else socket.end(rejected('quarantined'));
+          else
+            socket.end(
+              rejected(reply === 'hello-then-quarantined' ? 'quarantined' : 'retry_later'),
+            );
         }
         if (reply === 'hello-then-block') {
           socket.write(
@@ -269,6 +273,18 @@ describe('HostClient', () => {
     expect(await c.waitReady(5_000)).toBe(false);
     await expect(c.call('s', 'm', null)).rejects.toMatchObject({ code: 'host_absent' });
     expect(logs).toEqual(['[宿主] 連上了', '[宿主] 這個行程被隔離，不再連宿主（沒有登記）']);
+  });
+
+  it('連上之後收到 retry_later：在跑的呼叫是 host_lost，照樣重連', async () => {
+    const { path, client } = setup();
+    const host = fakeHost(path, ['hello-then-retry-later', 'hello']);
+    cleanups.push(host.close);
+    await host.listening;
+    const c = client();
+    expect(await c.waitReady(5_000)).toBe(true);
+    await expect(c.call('s', 'm', null)).rejects.toMatchObject({ code: 'host_lost' });
+    expect(await c.waitReady(5_000)).toBe(true);
+    expect(host.connections()).toBe(2);
   });
 
   it('經門面呼叫被隔離的連線：host_absent，不等', async () => {
