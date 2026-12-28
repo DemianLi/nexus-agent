@@ -197,7 +197,7 @@ fn parse_http(connection: &Map<String, Value>) -> Result<(Connection, Map<String
     let mut credential_headers: Vec<(HeaderName, String)> = Vec::new();
     match connection.get("credentialHeaders") {
         None if !headers.is_empty() => return Err(
-            "connection.headers 不是空的時候 connection.credentialHeaders 要在（沒有憑證就給 {}）"
+            "內部錯誤：connection.headers 不是空的時候 connection.credentialHeaders 要在（沒有憑證就給 {}）"
                 .into(),
         ),
         None => {}
@@ -250,7 +250,7 @@ fn parse_http(connection: &Map<String, Value>) -> Result<(Connection, Map<String
             && !credential_headers.iter().any(|(n, _)| n == name)
         {
             return Err(format!(
-                "connection.headers.{key} 是授權用的 header，要列進 connection.credentialHeaders"
+                "內部錯誤：connection.headers.{key} 是授權用的 header，成品沒有列進 connection.credentialHeaders"
             ));
         }
     }

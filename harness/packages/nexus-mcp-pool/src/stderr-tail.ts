@@ -98,8 +98,8 @@ export class StderrTail {
   async settled(limitMs: number = DRAIN_WAIT_MS): Promise<void> {
     if (this.#ended) return;
     await new Promise<void>((resolve) => {
+      // 不能 `unref`：`command` 起不來時 stderr 不會結束，只剩這個計時器撐住事件迴圈。
       const timer = setTimeout(resolve, limitMs);
-      timer.unref?.();
       this.#onEnd.push(() => {
         clearTimeout(timer);
         resolve();

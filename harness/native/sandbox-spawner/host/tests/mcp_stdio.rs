@@ -25,6 +25,10 @@ const PLAIN: &str = "plain-value-xyz";
 /// 一個回罐頭的 MCP server：`server/discover` 回「方法不存在」（退回 `initialize`），`tools/call` 把自己的環境回顯在文字裡。
 const FAKE_SERVER: &str = r#"
 echo $$ > "$PIDFILE"
+# `HOLD_STDOUT`：第一代起一個握著 stdout 的子行程（不握 stdin、stderr），pid 寫進這個檔。
+if [ -n "$HOLD_STDOUT" ] && [ ! -e "$HOLD_STDOUT" ]; then sleep 600 </dev/null 2>/dev/null & echo $! > "$HOLD_STDOUT"; fi
+# `STDERR_LINE`：起來時在 stderr 寫一行。
+if [ -n "$STDERR_LINE" ]; then echo "$STDERR_LINE" >&2; fi
 while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
   case "$line" in
@@ -41,6 +45,8 @@ while IFS= read -r line; do
       if [ -n "$LIST_ERR_AFTER" ]; then : > "$LIST_ERR_AFTER"; fi
       printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"echo","inputSchema":{"type":"object"}}]}}\n' "$id"; fi;;
     *'"method":"tools/call"'*)
+      # `DIE_ON_CALL`：第一次收到呼叫就 `kill -9` 自己。
+      if [ -n "$DIE_ON_CALL" ] && [ ! -e "$DIE_ON_CALL" ]; then : > "$DIE_ON_CALL"; kill -9 $$; fi
       # 卡死：之後照讀 stdin、什麼都不回（`3>&1` 把宿主讀的 stdout 管線留著，宿主讀不到 EOF）。記號檔在了就不再卡，所以只有第一代卡。
       # 卡死之後讀到的 stdin 寫進 `STALL_LOG`（沒給就丟掉），測試數宿主又送了什麼。
       if [ -n "$STALL_ONCE" ] && [ ! -e "$STALL_ONCE" ]; then : > "$STALL_ONCE"; exec cat 3>&1 > "${STALL_LOG:-/dev/null}"; fi
@@ -51,6 +57,8 @@ while IFS= read -r line; do
       printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"secret=%s plain=%s probe=%s"}],"isError":false}}\n' "$id" "$FAKE_SECRET" "$PLAIN" "${NEXUS_STDIO_TEST_PROBE-unset}"; fi
       # `NOREAD_ONCE`：名字是 `arm` 的那一次照回，回完之後再也不讀 stdin（不是 `cat`，stdin 沒人讀，宿主送的東西積在管線裡）。記號檔在了就不再卡。
       case "$line" in *'"name":"arm"'*)
+        # `CLOSE_STDIN_THEN_EXIT`：先關掉 stdin（宿主再送就是 Broken pipe），過一下才結束，stdout 這時才 EOF。
+        if [ -n "$CLOSE_STDIN_THEN_EXIT" ]; then exec 0<&-; : > "$CLOSE_STDIN_THEN_EXIT"; sleep 0.1; exit 1; fi
         if [ -n "$NOREAD_ONCE" ] && [ ! -e "$NOREAD_ONCE" ]; then : > "$NOREAD_ONCE"; exec sleep 600 3>&1 > /dev/null; fi;;
       esac;;
   esac
@@ -848,6 +856,169 @@ mod bridge {
         }
     }
 
+    /// 一直呼叫到成功（新的一代接上）；途中只許回斷線。
+    fn call_until_ok(bridge: &Bridge, mut id: u64) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            send_call(bridge, id);
+            match done(bridge, id) {
+                Ok(text) => {
+                    assert!(text.contains("plain="), "{text}");
+                    return;
+                }
+                Err(error) => {
+                    assert!(
+                        error.contains("server is disconnected"),
+                        "空窗裡只該回斷線：{error}"
+                    );
+                    assert!(Instant::now() < deadline, "新的一代一直沒接上");
+                    std::thread::sleep(Duration::from_millis(20));
+                    id += 1;
+                }
+            }
+        }
+    }
+
+    /// 主行程在呼叫中被殺、子行程還握著 stdout：沒有 EOF，呼叫逾時，探活的 `tools/list` 送不出去，判掉線、整組收掉、重起。
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn 呼叫中被殺而子行程握著_stdout_的_server_收掉並重起() {
+        let pid_file = pid_file("dead-in-call");
+        let child_file = format!("{pid_file}.child");
+        let mark = format!("{pid_file}.died");
+        for file in [&pid_file, &child_file, &mark] {
+            let _ = std::fs::remove_file(file);
+        }
+        let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+        let config = liveness_config(
+            &pid_file,
+            1000,
+            &[("HOLD_STDOUT", &child_file), ("DIE_ON_CALL", &mark)],
+        );
+        open(&bridge, &config).expect("連得上");
+        let dead = read_pid(&pid_file);
+        let child = read_pid(&child_file);
+
+        send_call(&bridge, 10);
+        done(&bridge, 10).expect_err("主行程死了，這一次失敗");
+        assert!(
+            logged(&bridge, STALLED, Duration::from_secs(5)),
+            "探活送不出去要判掉線"
+        );
+        let restarted = next_pid(&pid_file, dead);
+        call_until_ok(&bridge, 11);
+        assert!(gone(dead), "舊的主行程要 wait 掉，不留殭屍");
+        assert!(
+            super::group::wait_gone(child, Duration::from_secs(5)),
+            "握著 stdout 的子行程也要收掉"
+        );
+        assert!(!gone(restarted), "新的一代要活著");
+
+        bridge.send(Command::Shutdown);
+        wait_for(&bridge, |o| matches!(o, Outcome::Closed));
+        for file in [&pid_file, &child_file, &mark] {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+
+    /// 主行程在閒著時被殺、子行程還握著 stdout：下一次呼叫自己就送不出去、不會逾時（期限設 60 秒），由它起探活。
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn 閒著時被殺而子行程握著_stdout_的_server_下一次呼叫之後收掉並重起() {
+        let pid_file = pid_file("dead-idle");
+        let child_file = format!("{pid_file}.child");
+        for file in [&pid_file, &child_file] {
+            let _ = std::fs::remove_file(file);
+        }
+        let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+        let config = liveness_config(&pid_file, 60_000, &[("HOLD_STDOUT", &child_file)]);
+        open(&bridge, &config).expect("連得上");
+        let dead = read_pid(&pid_file);
+        let child = read_pid(&child_file);
+        // SAFETY: `dead` 是這個測試剛起的假 server。
+        assert_eq!(unsafe { libc::kill(dead, libc::SIGKILL) }, 0);
+        assert!(super::group::wait_gone(dead, Duration::from_secs(5)));
+
+        send_call(&bridge, 10);
+        let error = done(&bridge, 10).expect_err("送不出去");
+        assert!(error.contains("Transport send error"), "{error}");
+        assert!(
+            logged(&bridge, STALLED, Duration::from_secs(5)),
+            "呼叫送不出去也要探活，探活送不出去判掉線"
+        );
+        let restarted = next_pid(&pid_file, dead);
+        call_until_ok(&bridge, 11);
+        assert!(gone(dead), "舊的主行程要 wait 掉，不留殭屍");
+        assert!(
+            super::group::wait_gone(child, Duration::from_secs(5)),
+            "握著 stdout 的子行程也要收掉"
+        );
+        assert!(!gone(restarted), "新的一代要活著");
+
+        bridge.send(Command::Shutdown);
+        wait_for(&bridge, |o| matches!(o, Outcome::Closed));
+        for file in [&pid_file, &child_file] {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+
+    /// 正常當機時 `Broken pipe` 可能比 EOF 早一步：假 server 先關 stdin、100 ms 後才結束。
+    /// 這條路歸掉線管，日誌要有 stderr 尾段那一行，不能判成沒回應。
+    #[test]
+    fn 送不出去之後_stdout_跟著關的_server_照掉線走_不判沒回應() {
+        let pid_file = pid_file("epipe-then-eof");
+        let mark = format!("{pid_file}.closed");
+        let _ = std::fs::remove_file(&pid_file);
+        let _ = std::fs::remove_file(&mark);
+        let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+        let config = liveness_config(
+            &pid_file,
+            60_000,
+            &[("CLOSE_STDIN_THEN_EXIT", &mark), ("STDERR_LINE", "boom")],
+        );
+        open(&bridge, &config).expect("連得上");
+        bridge.send(Command::Request {
+            id: 9,
+            open: 1,
+            method: "tools/call".into(),
+            params: json!({ "name": "arm", "arguments": {} }),
+        });
+        done(&bridge, 9).expect("arm 那一次照回");
+        wait_exists(&mark);
+
+        send_call(&bridge, 10);
+        let (outcome, mut lines) = wait_logging(
+            &bridge,
+            |o| matches!(o, Outcome::Done { id, .. } if *id == 10),
+        );
+        let Outcome::Done { result, .. } = outcome else {
+            unreachable!()
+        };
+        let error = result.expect_err("送不出去");
+        assert!(error.contains("Transport send error"), "{error}");
+        let deadline = Instant::now() + Duration::from_millis(1500);
+        while Instant::now() < deadline {
+            lines.extend(bridge.take().into_iter().filter_map(|o| match o {
+                Outcome::Log { line, .. } => Some(line),
+                _ => None,
+            }));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(
+            lines.iter().any(|l| l.contains("的連線斷了；stderr 尾段")),
+            "{lines:?}"
+        );
+        assert!(
+            !lines.iter().any(|l| l.contains("stopped responding")),
+            "{lines:?}"
+        );
+
+        bridge.send(Command::Shutdown);
+        wait_for(&bridge, |o| matches!(o, Outcome::Closed));
+        let _ = std::fs::remove_file(&pid_file);
+        let _ = std::fs::remove_file(&mark);
+    }
+
     /// 管線積滿的 server：`arm` 那一次照回，之後不再讀 stdin。回傳連上之後、已經不讀 stdin 的那一代的 pid。
     fn open_noread(bridge: &Bridge, pid_file: &str, mark: &str, call_ms: u64) -> i32 {
         let config = liveness_config(pid_file, call_ms, &[("NOREAD_ONCE", mark)]);
@@ -1240,7 +1411,7 @@ mod group {
         }
     }
 
-    fn wait_gone(pid: i32, limit: Duration) -> bool {
+    pub(super) fn wait_gone(pid: i32, limit: Duration) -> bool {
         let deadline = Instant::now() + limit;
         while Instant::now() < deadline {
             if process_gone(pid) {

@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
 import { describe, expect, it } from 'vitest';
@@ -96,6 +97,12 @@ describe('stderr 尾段', () => {
       expect(tail.heldBytes()).toBeLessThanOrEqual(MAX_BYTES + SECRET.length + 3);
     }
   });
+
+  it('stderr 一直不結束，等到上限就放手', async () => {
+    const tail = new StderrTail([]);
+    tail.attach(new PassThrough());
+    await tail.settled(50);
+  }, 2_000);
 
   it('日誌的形式是一行', () => {
     expect(fed([], ['a\nb\u001b[31m\n']).shown()).toBe('"a\\nb\\u001b[31m"');
