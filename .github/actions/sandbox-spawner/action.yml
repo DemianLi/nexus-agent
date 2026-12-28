@@ -96,7 +96,7 @@ runs:
       shell: bash
       working-directory: harness/native/sandbox-spawner
       run: cargo build --release --locked --workspace --target "$SPAWNER_TARGET"
-    # `cargo_test_parallel.py` 先編好，再最多四支測試執行檔同時跑（#4624）：每支都跑完，任一支紅整步就紅，doctest 另外跑。
+    # `cargo_test_parallel.py` 先編好，再最多四支測試執行檔同時跑（#4624），怕搶 CPU 的單獨跑：每支都跑完，任一支紅整步就紅，doctest 另外跑。
     # `--no-fail-fast` 給 doctest：cargo 預設遇到第一個紅的 package 就不跑後面的。
     # 兩輪：musl 那輪對著出貨的 libc 驗；不帶 target 那輪的 probe 是 glibc 程式，它的 `thread` 驗 glibc（2.34 起先試
     # clone3）拿到 ENOSYS 會退回 clone，工具子行程就是主機上這類 glibc 程式。

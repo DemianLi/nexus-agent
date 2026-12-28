@@ -32,12 +32,12 @@ class CargoTestParallel(unittest.TestCase):
         path.chmod(0o755)
         return path
 
-    def add(self, name: str, body: str = GREEN, package: str = 'pkg', test: bool = True, kind: str = 'test') -> None:
+    def add(self, name: str, body: str = GREEN, package: str = 'pkg', test: bool = True, kind: str = 'test', target: str = '') -> None:
         exe = self.script(self.root / 'exe' / name, f'pwd > "{self.root}/ran/{name}"\n' + body)
         self.messages.append({
             'reason': 'compiler-artifact',
             'manifest_path': str(self.root / package / 'Cargo.toml'),
-            'target': {'kind': [kind], 'name': name},
+            'target': {'kind': [kind], 'name': target or name},
             'profile': {'test': test},
             'executable': str(exe),
         })
@@ -170,6 +170,26 @@ class CargoTestParallel(unittest.TestCase):
         self.assertEqual(code, 0, output)
         self.assertNotIn('OVERLAP', output)
 
+    def test_supervisor_runs_with_nothing_beside_it(self) -> None:
+        running = self.root / 'running'
+        running.mkdir()
+        body = f'touch "{running}/$$"\nsleep 0.2\n%s{GREEN}rm "{running}/$$"\n'
+        for index in range(5):
+            self.add(f't{index}', body % '')
+        crowded = f'[ "$(ls "{running}" | wc -l)" = 1 ] || {{ echo CROWDED; exit 1; }}\n'
+        self.add('supervisor', body % crowded)
+        self.add('other', body % crowded, package='pkg/host', target='supervisor')
+        self.add('t5', body % '')
+        code, output = self.run_script()
+        self.assertEqual(code, 0, output)
+        self.assertIn('8/8 支執行檔', output)
+
+    def test_named_binaries_exist(self) -> None:
+        """改了測試檔名而沒改清單，`ALONE` 那支會悄悄回到同時跑。"""
+        crate = SCRIPT.parents[2] / 'harness/native/sandbox-spawner'
+        for name in (*mod.ALONE, *mod.SLOWEST_FIRST):
+            self.assertTrue(any((crate / folder / f'{name}.rs').is_file() for folder in ('tests', 'host/tests')), name)
+
     def test_a_leftover_child_does_not_hold_the_run(self) -> None:
         self.add('leaky', 'sleep 90 &\n' + GREEN)
         code, output = self.run_script()
@@ -187,10 +207,10 @@ class CargoTestParallel(unittest.TestCase):
         self.assertEqual(lines.count('::endgroup::'), 120)
 
     def test_the_slowest_start_first(self) -> None:
-        for name in ('a', 'host', 'supervisor'):
+        for name in ('a', 'mcp_sse_resume', 'host'):
             self.add(name)
         listing = ''.join(json.dumps(m) + '\n' for m in self.messages)
-        self.assertEqual([b.name for b in mod.test_binaries(listing)], ['pkg/test/supervisor', 'pkg/test/host', 'pkg/test/a'])
+        self.assertEqual([b.name for b in mod.test_binaries(listing)], ['pkg/test/host', 'pkg/test/mcp_sse_resume', 'pkg/test/a'])
 
 
 if __name__ == '__main__':
