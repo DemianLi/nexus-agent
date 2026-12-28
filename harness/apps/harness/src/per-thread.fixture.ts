@@ -4,7 +4,7 @@
  *
  * 只在 Linux 跑，`NEXUS_SUPERVISOR_BIN` 指到 `nexus-supervisor`；沒設就跳過。
  *
- * 這裡是 `per-thread.integration.*test.ts` 共用的起動、登入、等待與收尾。
+ * 引用這個檔的 `per-thread.integration.*test.ts` 共用這裡的起動、登入、等待與收尾；`per-thread.integration.mcp-runtime-config.test.ts` 沒有引用，用自己的一份。
  */
 
 import type { ChildProcess } from 'node:child_process';
