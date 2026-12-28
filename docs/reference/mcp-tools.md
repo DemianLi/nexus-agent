@@ -35,13 +35,13 @@
 | 欄位 | 出廠值 | 說明 |
 | --- | --- | --- |
 | `toolCallTimeoutMs` | 60,000 | 一次工具呼叫最多幾毫秒 |
-| `connectTimeoutMs` | 30,000 | HTTP 的一次連線嘗試，從開始連到列完工具最多幾毫秒，到了算失敗。只管 `per-thread` 與帶 `--composition` 的 CLI；stdio 固定 30 秒 |
+| `connectTimeoutMs` | 30,000 | HTTP 的一次連線嘗試，從開始連到列完工具最多幾毫秒，到了算失敗，上限 2147483647。只管 `per-thread` 與帶 `--composition` 的 CLI；stdio 固定 30 秒 |
 | `livenessTimeoutMs` | 15,000 | 呼叫逾時或被停止後，等 server 回應多久。沒回應就重啟它。只管 stdio |
 | `failOnStartupError` | `false` | 連不上時要不要讓這一列掛不上，見下面 |
 | `maxInstructionBytes` | 32,768 | server 使用說明的上限，超過算連不上 |
 | `reconnect.enabled` | `true` | 斷線後要不要自動重連 |
 | `reconnect.initialDelayMs` | 500 | 第一次重連前等多久，之後每次加倍 |
-| `reconnect.maxDelayMs` | 30,000 | 每次最多等多久。連上超過這麼久，失敗次數歸零 |
+| `reconnect.maxDelayMs` | 30,000 | 每次最多等多久，也是[放棄之後](#放棄之後)再試的間隔（至少 1 秒）。連上超過這麼久，失敗次數歸零 |
 | `reconnect.maxAttempts` | 10 | 連續失敗幾次就放棄 |
 
 - 啟動時 server 連不上，`serve` 照樣起來，只是沒有那台的工具。它在背景照 `reconnect` 重試，stdio 和 HTTP 都一樣。連上之後開的新對話就有工具，不用重啟 `serve`。已經開著的對話補不了。CLI 不重試。

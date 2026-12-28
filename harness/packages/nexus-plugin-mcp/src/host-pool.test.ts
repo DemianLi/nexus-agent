@@ -148,6 +148,8 @@ describe('HostMcpClient.open', () => {
     await expect(HostMcpClient.open(host.caller, { server, elicitation: false })).rejects.toThrow(
       '連不上 demo',
     );
+    // 放掉宿主的綁定：沒拿到工具的對話不算開著，宿主不為它再試。
+    expect(host.calls[0]?.options.signal?.aborted).toBe(true);
   });
 
   it('ready 之前 open 就以錯結算，原樣丟出', async () => {
