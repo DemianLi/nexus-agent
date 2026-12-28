@@ -201,8 +201,8 @@ nexus-host [--plugins <檔>] --socket <路徑>
 - t32 `a_quarantine_outlives_the_grants_and_revokes_of_other_pids`（兩個行程：別人登記、隔離、收屍，都不會讓宿主忘掉這個的隔離）
 - s1 `a_violation_quarantines_the_live_identity_on_the_host`
 - s2 `conversations_reach_the_host_and_violations_are_audited_and_quarantined`
-- s3 `a_second_violation_for_a_quarantined_conversation_is_neither_audited_nor_resent`（收屍之後數：`quarantine` 一次、`revoke` 一次）
-- s4 `a_quarantined_conversation_is_audited_once_however_often_it_comes_back`（真宿主：宿主重起前後每一次都回 `quarantined`）
+- s3 `a_second_violation_for_a_quarantined_conversation_is_neither_audited_nor_resent`（收屍之後數：`quarantine` 一次、`revoke` 一次；先等監督行程讀到第二則回報）
+- s4 `a_quarantined_conversation_is_audited_once_however_often_it_comes_back`（真宿主：宿主重起前 b 記下的四次、重起後它再連記下的兩次都回 `quarantined`，稽核只有一行；重起後的 `hello` 連送 1.5 秒，只記最後一次）
 - s5 `a_connection_from_a_pid_that_is_not_ours_is_audited_as_unknown`
 - s6 `an_unregistered_report_for_a_live_conversation_neither_quarantines_nor_audits`
 - s7 `an_unregistered_report_for_a_quarantined_conversation_is_not_audited_again`

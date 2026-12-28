@@ -2854,7 +2854,7 @@ fn a_quarantined_conversation_is_audited_once_however_often_it_comes_back() {
         "host rejected 沒有登記（quarantined）",
         "host rejected 框太大（quarantined）",
     ];
-    assert_eq!(log(&b)[2..6], first);
+    assert_eq!(log(&b)[2..], first);
 
     let old = running_host(&h).expect("宿主");
     kill(old, libc::SIGKILL);
@@ -2870,11 +2870,9 @@ fn a_quarantined_conversation_is_audited_once_however_often_it_comes_back() {
         "host rejected 沒有登記（quarantined）",
         "host rejected 框太大（quarantined）",
     ];
-    assert!(
-        wait_until(|| log(&b).ends_with(&tail.map(String::from))),
-        "{:?}",
-        log(&b)
-    );
+    // 重起前的最後兩行跟 `tail` 一樣，所以先等 b 真的再連過，只比重起後那兩行。
+    assert!(wait_until(|| log(&b).len() >= 8), "{:?}", log(&b));
+    assert_eq!(log(&b)[6..], tail);
 
     // 讓監督行程讀完宿主的回報再數：另一個不是我們的壞框排在 b 的後面進稽核。
     let mut stranger = UnixStream::connect(h.dir.join("run/host.sock")).expect("連得上");
@@ -3584,7 +3582,12 @@ fn a_second_violation_for_a_quarantined_conversation_is_neither_audited_nor_rese
             .filter(|l| l.contains("測試違規") && l.contains(&pid))
             .collect::<Vec<_>>()
     };
-    assert!(wait_until(|| !lines().is_empty()), "{:?}", h.audit());
+    // 監督行程的 stderr 每次都記：等到第二則回報也讀到了，才數稽核與送出去的。
+    assert!(
+        wait_until(|| supervisor_stderr(&h).matches("測試違規").count() == 2),
+        "{}",
+        supervisor_stderr(&h)
+    );
     assert!(
         lines()
             .iter()

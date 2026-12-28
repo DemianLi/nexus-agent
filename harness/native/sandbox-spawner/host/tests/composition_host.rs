@@ -179,6 +179,42 @@ fn it_reconnects_after_the_host_hangs_up_and_after_a_rejection() {
     assert!(rig.child.try_wait().unwrap().is_none());
 }
 
+/// 宿主說這個行程被隔離了（連上之前、連上之後各一輪）：記一行「不再連宿主」，之後不再連，照樣服務。
+#[test]
+fn it_says_once_that_it_stops_connecting_after_a_quarantine() {
+    for greeted in [false, true] {
+        let mut rig = launch("quarantined", Some("host.sock"));
+        let listener = UnixListener::bind(host_socket(&rig)).unwrap();
+        greet(&mut rig);
+        let (mut host, _) = accept_hello(&listener);
+        if greeted {
+            answer(&mut host, &hello_ok());
+            assert!(
+                rig.wait_stderr("連上宿主（第 1 次）"),
+                "{}",
+                rig.stderr_text()
+            );
+        }
+        answer(
+            &mut host,
+            &HostMessage::Rejected {
+                code: RejectCode::Quarantined,
+                reason: "沒有登記".to_string(),
+            },
+        );
+        drop(host);
+        let line = "這個行程被隔離，不再連宿主（沒有登記）";
+        assert!(rig.wait_stderr(line), "{greeted}：{}", rig.stderr_text());
+        // 第一次重連在 200 ms 之後：一秒夠它再連。
+        std::thread::sleep(Duration::from_secs(1));
+        assert!(listener.accept().is_err(), "{greeted}：停下之後又連了");
+        let stderr = rig.stderr_text();
+        assert_eq!(stderr.matches(line).count(), 1, "{greeted}：{stderr}");
+        assert!(!stderr.contains("後重連"), "{greeted}：{stderr}");
+        still_serving(&mut rig);
+    }
+}
+
 #[test]
 fn without_a_host_socket_it_never_connects() {
     let mut rig = launch("none", None);

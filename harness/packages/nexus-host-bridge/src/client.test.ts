@@ -249,7 +249,12 @@ describe('HostClient', () => {
     cleanups.push(host.close);
     await host.listening;
     const c = client();
-    expect(await c.waitReady(1_000)).toBe(false);
+    // 逾時也回 `false`：上限遠大於斷言的時間，才分得出是停下的當場叫醒的。
+    const start = Date.now();
+    const waiting = c.waitReady(5_000);
+    expect(c.state).toBe('connecting');
+    expect(await waiting).toBe(false);
+    expect(Date.now() - start).toBeLessThan(1_000);
     // 退避是 10、20、40 毫秒：500 毫秒夠重連十次以上。
     await sleep(500);
     expect(host.connections()).toBe(1);
@@ -258,7 +263,7 @@ describe('HostClient', () => {
     expect(await c.waitReady(5_000)).toBe(false);
     expect(Date.now() - before).toBeLessThan(1_000);
     await expect(c.call('s', 'm', null)).rejects.toMatchObject({ code: 'host_absent' });
-  });
+  }, 10_000);
 
   it('連上之後收到 quarantined：在跑的呼叫是 host_lost，之後不再連、呼叫是 host_absent，只多記一行', async () => {
     const { path, logs, client } = setup();
@@ -292,10 +297,15 @@ describe('HostClient', () => {
     const host = fakeHost(path, ['quarantined', 'hello']);
     cleanups.push(host.close);
     await host.listening;
-    const handle = createHostBridge({ waitMs: 2_000 });
-    handle.attach(client());
-    await expect(handle.bridge.call('s', 'm', null)).rejects.toMatchObject({ code: 'host_absent' });
-  });
+    const handle = createHostBridge({ waitMs: 5_000 });
+    const c = client();
+    handle.attach(c);
+    const start = Date.now();
+    const calling = handle.bridge.call('s', 'm', null);
+    expect(c.state).toBe('connecting');
+    await expect(calling).rejects.toMatchObject({ code: 'host_absent' });
+    expect(Date.now() - start).toBeLessThan(1_000);
+  }, 10_000);
 
   it('宿主接了連線不回話：5 秒左右斷線、記一行、再連；恢復回話就連上', async () => {
     const { path, logs, client } = setup();
@@ -366,6 +376,26 @@ describe('HostClient', () => {
     try {
       const c = client();
       while (c.state !== 'ready') await new Promise((resolve) => setImmediate(resolve));
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('先被 retry_later 拒一次、再連上之後，閒著沒有計時器', async () => {
+    const { path, logs, client } = setup();
+    const host = fakeHost(path, ['rejected', 'hello']);
+    cleanups.push(host.close);
+    await host.listening;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const c = client();
+      while (logs.length === 0) await new Promise((resolve) => setImmediate(resolve));
+      expect(c.state).toBe('connecting');
+      // 只走過第一次退避：沒清掉的 `hello` 計時器還沒到點，會留在計數裡。
+      vi.advanceTimersByTime(10);
+      while (c.state !== 'ready') await new Promise((resolve) => setImmediate(resolve));
+      expect(host.connections()).toBe(2);
       expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
