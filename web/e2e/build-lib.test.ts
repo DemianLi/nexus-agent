@@ -19,7 +19,7 @@ import setup from './build-lib.global-setup';
 const fake = vi.hoisted(() => ({
   root: '',
   build: vi.fn(),
-  /** 換掉某次 `statSync`：回 `undefined` 就照原本的讀。 */
+  /** 換掉某次 `statSync`：沒設就照原本的讀；設了，它回什麼就是什麼。 */
   stat: undefined as undefined | ((path: string, read: () => unknown) => unknown),
 }));
 
@@ -144,6 +144,27 @@ describe('e2e 開跑前編 lib', () => {
     expect(() => setup()).not.toThrow();
     expect(hit).toBe(true);
     expect(STALE.filter((file) => existsSync(at(file)))).toEqual([]);
+  });
+
+  it('另一個行程的一輪在讀戳記之前整輪跑完，照樣編完', () => {
+    const own = process.pid;
+    const setPid = (value: number) =>
+      Object.defineProperty(process, 'pid', { value, configurable: true, writable: true });
+    let nested = false;
+    fake.stat = (path, read) => {
+      if (!nested && path.startsWith(at('node_modules'))) {
+        nested = true;
+        setPid(own + 1);
+        try {
+          setup();
+        } finally {
+          setPid(own);
+        }
+      }
+      return read();
+    };
+    expect(() => setup()).not.toThrow();
+    expect(nested).toBe(true);
   });
 
   it('編失敗就往外拋，什麼都不刪', () => {
