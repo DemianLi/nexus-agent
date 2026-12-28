@@ -16,7 +16,7 @@
 
 use std::collections::BTreeMap;
 
-use super::config::Server;
+use super::config::{Server, AUTHORIZATION_HEADERS};
 use super::redact::{check_value, Use};
 use super::wrap::{parse_wrap, Wrap};
 use crate::json::{Map, Value};
@@ -142,6 +142,16 @@ fn render(
                             credential_headers.insert(name.clone(), prefix.into());
                         }
                         other => {
+                            // 在這裡擋，訊息才講得出範本收的寫法；`Server::parse` 的那一句是給成品的。
+                            if other.is_string()
+                                && AUTHORIZATION_HEADERS
+                                    .iter()
+                                    .any(|h| name.eq_ignore_ascii_case(h))
+                            {
+                                return Err(format!(
+                                    "connection.headers.{name} 是授權用的 header，不能直接寫成字串。把 token 放進受管憑證檔，改寫成 {name}: {{ credential: <名字>, prefix: 'Bearer ' }}（prefix 是值裡 token 前面那一段）"
+                                ));
+                            }
                             texts.insert(name.clone(), other.clone());
                         }
                     }

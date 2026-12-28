@@ -2,6 +2,8 @@
 
 這一頁說明接上的 MCP server 在 agent 裡怎麼表現。怎麼加一台，見[接一台 MCP server](../operations/plugins.md#接一台-mcp-server)。連線欄位見[插件的說明](../../harness/packages/nexus-plugin-mcp/README.md#設定)，在網頁重連或停用一台，見[處理 MCP 連線問題](../operations/mcp-connections.md)。
 
+出貨預設（`per-thread` 加組合模式）不收直接寫成字串的 `Authorization` 和 `Proxy-Authorization`，那一列連不上。改用[憑證引用](../operations/shared-host.md#把憑證交給-mcp-server)。
+
 ## 核准
 
 工具預設都要人核准，人按允許之前 server 收不到呼叫。用那一列的 `approval` 改：
