@@ -7,7 +7,6 @@
  *
  * **兩層重連，各管各的**：宿主自己對 MCP server 退避重連（空窗裡的呼叫回 `server is disconnected`，綁定不變、不通知這一側）；
  * 例外是停用、放棄與恢復：宿主在掛著的 `open` 上推 `{ state: { hidden } }`，這一側記在 {@link HostMcpClient.hidden}。
- * 工具藏著（宿主放棄重連或停用）時，使用者送出下一句會再 `open` 一次（{@link HostMcpClient.retake}）：宿主照平常的取用處理，放棄的那一份重起、停用的不動。
  * 綁定沒了（宿主的 `open` 呼叫結束，包括宿主連線斷了）之後，這一側在宿主連線回來（`onReady`）或下一次呼叫進來時重新 `open`，同一時間只有一個（單飛）。所以這個 client 只在自己 `close()` 時呼叫 `onclose`（SDK 的 client 也是；
  * TS 的 `Supervisor` 靠它確認這一代關掉了），宿主重起、server 掉線都不呼叫，`Supervisor` 不會因此重連，也不吃那一列的 `reconnect` 設定。
  *
@@ -44,9 +43,6 @@ export const HOST_CODES = {
 /** 重新 `open` 失敗之後，等綁定的呼叫隔多久再試（毫秒）：從這裡起每連續失敗一次加倍，封頂 {@link REBIND_RETRY_MAX_MS}，連上就歸回。 */
 const REBIND_RETRY_MS = 50;
 const REBIND_RETRY_MAX_MS = 1_000;
-
-/** 上一次再取用回來時工具還藏著的話，之後的那一次最多等多久（毫秒）：好了的 server 在這之內接得上，卡住的不讓每一句都等滿。 */
-export const REPEAT_RETAKE_WAIT_MS = 500;
 
 /** 一份宿主的 `open`／`call` 呼叫選項。 */
 export interface HostCallOptionsLike {
@@ -179,35 +175,6 @@ function neutralText(text: string): string {
     .replace(/MCP error -32000/gu, 'MCP error (-32000)');
 }
 
-/** 等 `work` 落定；`signal` 中止就不再等。 */
-export async function unlessAborted(work: Promise<void>, signal?: AbortSignal): Promise<void> {
-  if (signal === undefined) return work;
-  if (signal.aborted) return;
-  let stop: (() => void) | undefined;
-  const aborted = new Promise<void>((resolve) => {
-    stop = resolve;
-    signal.addEventListener('abort', stop, { once: true });
-  });
-  try {
-    await Promise.race([work, aborted]);
-  } finally {
-    signal.removeEventListener('abort', stop!);
-  }
-}
-
-/** 等 `work` 落定，最多 `ms`。 */
-async function atMost(work: Promise<void>, ms: number): Promise<void> {
-  let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, ms);
-  });
-  try {
-    await Promise.race([work, late]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /** 長得像 SDK `Client`、底下是宿主綁定的連線。結構上夠 {@link attemptsOn} 與 {@link toolCallOf} 用。 */
 export class HostMcpClient {
   /** 只在自己 `close()` 時叫一次；宿主重起、server 掉線都不叫（宿主自己重連，這一側的重新 `open` 不算掉線）。 */
@@ -225,12 +192,6 @@ export class HostMcpClient {
   #bound: number | undefined;
   /** 下一次重新 `open` 失敗後，等綁定的呼叫隔多久再試。 */
   #retryMs = REBIND_RETRY_MS;
-  /** 放掉當前綁定那一次 `open` 呼叫；換上新綁定時叫它。 */
-  #release: AbortController | undefined;
-  /** 上一次再取用回來時還藏著；宿主推放回就清掉。 */
-  #stillHidden = false;
-  /** 再取用在飛時，要等它的人等的那一份。 */
-  #retaking: Promise<void> | undefined;
   /** 已經失效的綁定編號：宿主對它們回「沒有已經 ready 的綁定」時，當作沒送出、改送新的。 */
   readonly #stale = new Set<number>();
   /** 重新 `open` 的單飛：同一時間只有一個。 */
@@ -276,7 +237,6 @@ export class HostMcpClient {
   /** 發一次 `open`，ready 時回清單；ready 之後的結局（斷線、取消）在背景處理，只清自己那一次的綁定。 */
   #openOnce(): Promise<OpenDocument> {
     const attempt = ++this.#attempts;
-    const release = new AbortController();
     return new Promise<OpenDocument>((resolve, reject) => {
       const text = new Reassembly();
       let id: number | undefined;
@@ -291,7 +251,7 @@ export class HostMcpClient {
           return;
         }
         // ready 之後綁定沒了：下一次呼叫或宿主連線回來（onReady）會經 `#ensureBinding` 重新 open。自己關的不記。
-        if (!this.#closed && !release.signal.aborted) {
+        if (!this.#closed) {
           this.#options.log?.(
             `宿主的綁定沒了：${error instanceof Error ? error.message : String(error)}`,
           );
@@ -303,7 +263,7 @@ export class HostMcpClient {
           'open',
           { server: this.#options.server, elicitation: this.#options.elicitation },
           {
-            signal: AbortSignal.any([this.#abort.signal, release.signal]),
+            signal: this.#abort.signal,
             onId: (value) => {
               id = value;
             },
@@ -317,10 +277,7 @@ export class HostMcpClient {
                 state?: { hidden?: unknown };
               };
               if (ready && typeof state?.hidden === 'boolean') {
-                if (attempt === this.#attempts) {
-                  this.#hidden = state.hidden;
-                  if (!state.hidden) this.#stillHidden = false;
-                }
+                if (attempt === this.#attempts) this.#hidden = state.hidden;
                 return;
               }
               if (!isSummary(summary)) throw new Error('宿主 open 送來認不得的塊');
@@ -330,8 +287,6 @@ export class HostMcpClient {
                 if (this.#bound !== undefined) this.#stale.add(this.#bound);
                 this.#bound = id;
                 this.#hidden = document.hidden === true;
-                this.#release?.abort();
-                this.#release = release;
               }
               this.#wake();
               resolve(document);
@@ -353,34 +308,6 @@ export class HostMcpClient {
   /** 重新 `open` 的唯一入口，單飛。失敗只記錄、綁定留空，下一次呼叫再經這裡試一次。 */
   #ensureBinding(): void {
     if (this.#closed || this.#bound !== undefined || this.#rebinding !== undefined) return;
-    this.#reopen();
-  }
-
-  /**
-   * 工具藏著時向宿主再取用一次：放掉舊的綁定、再 `open` 一份。放棄重連的那一份因此重起（宿主 `Pool::acquire`），停用的照樣停用；
-   * 沒藏著（含放棄之前的正在重試）不做事。先放再開，同時取用好幾台也不多佔綁定（組合行程有上限）。失敗只記錄，下一次再開。
-   *
-   * 回的是呼叫端要等的那一份：等到新的 `ready`（宿主讓重起的取用最多等第一次連線 5 秒）；上一次回來時還藏著的，最多等
-   * {@link REPEAT_RETAKE_WAIT_MS}。在飛時再叫拿到同一份，{@link HostMcpClient.callTool} 這類請求也先等它。
-   */
-  retake(): Promise<void> {
-    if (this.#closed || !this.#hidden) return Promise.resolve();
-    if (this.#retaking !== undefined) return this.#retaking;
-    if (this.#bound !== undefined) {
-      this.#stale.add(this.#bound);
-      this.#bound = undefined;
-      this.#release?.abort();
-    }
-    if (this.#rebinding === undefined) this.#reopen();
-    const settled = (this.#rebinding ?? Promise.resolve()).then(() => {
-      this.#stillHidden = this.#hidden;
-      this.#retaking = undefined;
-    });
-    this.#retaking = this.#stillHidden ? atMost(settled, REPEAT_RETAKE_WAIT_MS) : settled;
-    return this.#retaking;
-  }
-
-  #reopen(): void {
     const flight: Promise<void> = this.#openOnce().then(
       () => {
         this.#retryMs = REBIND_RETRY_MS;
@@ -434,8 +361,6 @@ export class HostMcpClient {
    * 送出之後（`onId` 叫過）W 不再計，工具逾時由宿主算（`toolCallTimeoutMs`），這裡只留一個比它晚 W 的保險計時。
    */
   async #request(method: string, params: unknown, options: CallOptions = {}): Promise<unknown> {
-    // 再取用在飛（{@link HostMcpClient.retake}）時先等它：插話觸發的那一次之後不一定有人等。不算進 W。
-    if (this.#retaking !== undefined) await unlessAborted(this.#retaking, options.signal);
     const waitMs = this.#options.rebindWaitMs ?? DEFAULT_REBIND_WAIT_MS;
     const abort = new AbortController();
     const forward = (): void => {

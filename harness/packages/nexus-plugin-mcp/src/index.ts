@@ -60,7 +60,7 @@ import type {
   SdkClient,
 } from '@nexus/mcp-pool';
 import { asAbort, ensureHub } from './hub.js';
-import { HostMcpClient, unlessAborted } from './host-pool.js';
+import { HostMcpClient } from './host-pool.js';
 import type { HostCaller } from './host-pool.js';
 import type { McpResourceRequest, McpSource } from './hub.js';
 
@@ -459,7 +459,6 @@ export async function mountServer(
         },
       ),
     );
-    if (hostClient !== undefined) registered.push(...retakeOnNextMessage(thread, hostClient));
     unregisterSource = ensureHub(thread).add(
       resourceSource(serverName, instructions, config.toolCallTimeoutMs, () => {
         const generation = current.current();
@@ -496,83 +495,6 @@ export async function mountServer(
     // 期限到了還在握手的嘗試，見 `@nexus/mcp-pool` 的 `supervisor.ts` 偏離 6。
     await supervisor.dispose();
   });
-}
-
-/** `thread.join` 交進來的會話參與者裡這一層讀的部分。結構型別：外掛不相依 `@nexus/session`。 */
-interface JoinedSession {
-  readonly address: { readonly kind: string };
-  readonly log: { readonly length: number };
-  observe(
-    listener: (event: {
-      readonly seq: number;
-      readonly type: string;
-      readonly data: unknown;
-    }) => void,
-  ): void;
-}
-
-/**
- * 這一筆是人送來的一句時回它帶的訊息編號（開輪的那一種沒有，回空陣列），不是就回 `undefined`。一句插話會出現兩次：
- * 送進佇列時、被領走時，兩次的編號相同。
- */
-function sentenceIds({
-  type,
-  data,
-}: {
-  readonly type: string;
-  readonly data: unknown;
-}): readonly string[] | undefined {
-  const fields = data as {
-    readonly kind?: unknown;
-    readonly target?: unknown;
-    readonly inserted?: readonly {
-      readonly id: string;
-      readonly source: { readonly kind: string };
-    }[];
-    readonly source?: { readonly kind: string };
-    readonly message?: { readonly data?: { readonly id?: string } };
-  };
-  if (type === 'turn/start') return fields.kind === 'message' ? [] : undefined;
-  if (type === 'user/message') {
-    if (fields.source?.kind !== 'user') return undefined;
-    const id = fields.message?.data?.id;
-    return id === undefined ? [] : [id];
-  }
-  if (type !== 'inbox/spliced' || fields.target !== 'next-step') return undefined;
-  const ids = fields.inserted?.filter((item) => item.source.kind === 'user').map((item) => item.id);
-  return ids === undefined || ids.length === 0 ? undefined : ids;
-}
-
-/**
- * 走宿主的那一列：使用者送出一句（含插話），工具藏著就向宿主再取用一次（{@link HostMcpClient.retake}）。送出當下就開始，
- * 好幾台因此一起等；叫模型之前（`agent/pre-step`）等它落定。插話不一定經過 `agent/pre-step`，那一次的工具呼叫自己等。
- * 只認 root 日誌，接續既有日誌時重播出來的不算。
- *
- * @returns 兩個登記的 disposer。
- */
-function retakeOnNextMessage(thread: ToolThread, client: HostMcpClient): (() => void)[] {
-  let taking: Promise<void> | undefined;
-  /** 已經為它取用過的插話編號。 */
-  const taken = new Set<string>();
-  return [
-    thread.join!((raw) => {
-      const subject = raw as JoinedSession;
-      if (subject.address.kind !== 'root') return;
-      const joinedAt = subject.log.length;
-      subject.observe((event) => {
-        const ids = event.seq >= joinedAt ? sentenceIds(event) : undefined;
-        if (ids === undefined || (ids.length > 0 && ids.every((id) => taken.has(id)))) return;
-        if (client.hidden) for (const id of ids) taken.add(id);
-        taking = client.retake();
-      });
-    }),
-    thread.on!('agent/pre-step', async ({ signal }) => {
-      const current = taking;
-      if (current === undefined) return;
-      taking = undefined;
-      await unlessAborted(current, signal);
-    }),
-  ];
 }
 
 /**
@@ -777,7 +699,7 @@ export const manifest = defineManifestV2({
   version: '0.6.0',
   owner: '平台團隊',
   contract: 'v2',
-  hooks: defineHooks('tools:gateRules', 'thread:admit', 'thread:section', 'thread:agent/pre-step'),
+  hooks: defineHooks('tools:gateRules', 'thread:admit', 'thread:section'),
   provides: [],
   consumes: [tools, hostPool, hostRowInterface, hostCredentials, hostSandbox, hostGuard],
   config: mcpConfigSchema,

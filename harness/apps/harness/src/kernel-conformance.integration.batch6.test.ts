@@ -1,12 +1,11 @@
 import { fileURLToPath } from 'node:url';
 
-import { manifest, MCP_HOST_BRIDGE_SERVICE, plugin } from '@nexus/plugin-mcp';
+import { manifest, plugin } from '@nexus/plugin-mcp';
 import { leafShapeOf } from '@nexus/sdk/v2';
 import { describe, expect, it } from 'vitest';
 
 import { BIN } from './kernel-composition-testkit.js';
 import { MCP_HOST_INTERFACE_NAMES } from './kernel-tree.js';
-import { MCP_HOST_ROW_SERVICE } from '@nexus/tools';
 import { checkKernelConformance } from './kernel-conformance.js';
 import type { KernelConformanceTarget } from './kernel-conformance.js';
 import type { RowScope } from './kernel-leaf.js';
@@ -29,33 +28,6 @@ const CONFIG = {
   },
 };
 
-/**
- * 量 hook 用的假宿主門面：`open` 回一支工具與指引。只有量 hook 的那條假 thread 拿得到它（真葉子的 `thread.services` 沒有），
- * 所以其餘各格照舊由 TypeScript 自己連；走宿主才接 `thread:agent/pre-step`。
- */
-const HOST_BRIDGE = {
-  call(
-    _service: string,
-    _method: string,
-    _payload: unknown,
-    options: { onChunk?: (chunk: unknown) => void } = {},
-  ): Promise<never> {
-    const document = JSON.stringify({
-      tools: [{ name: 'echo', inputSchema: { type: 'object' } }],
-      instructions: '### MCP server: srv\n\n這台伺服器的用法。',
-      warning: null,
-    });
-    options.onChunk?.(document);
-    options.onChunk?.({ ready: { chunks: 1, bytes: Buffer.byteLength(document, 'utf8') } });
-    return new Promise<never>(() => undefined);
-  },
-  onReady: () => () => undefined,
-};
-
-interface SourceThread {
-  readonly services: { get(name: string): unknown };
-}
-
 type Bindings = ReturnType<KernelConformanceTarget['bindings']>;
 
 function bindings(release: boolean): () => Bindings {
@@ -66,15 +38,7 @@ function bindings(release: boolean): () => Bindings {
         ...Object.fromEntries(
           MCP_HOST_INTERFACE_NAMES.map((name) => [
             name,
-            () => ({
-              forThread: (thread?: SourceThread) =>
-                Promise.resolve(
-                  name === MCP_HOST_ROW_SERVICE &&
-                    thread?.services.get(MCP_HOST_BRIDGE_SERVICE) === HOST_BRIDGE
-                    ? (config: { serverName: string }) => ({ serverName: config.serverName })
-                    : undefined,
-                ),
-            }),
+            () => ({ forThread: () => Promise.resolve(undefined) }),
           ]),
         ),
         tools: (scope: RowScope) => ({
@@ -91,13 +55,9 @@ function bindings(release: boolean): () => Bindings {
         }),
       },
       residue: () => live.size,
-      threadServices: { [MCP_HOST_BRIDGE_SERVICE]: HOST_BRIDGE },
       samples: {
         'thread:admit': [['mcp__srv__echo']],
         'thread:section': [[{ call: undefined }]],
-        'thread:agent/pre-step': [
-          [{ threadId: 'thread', step: 1, signal: new AbortController().signal }],
-        ],
       },
     };
   };
