@@ -30,7 +30,7 @@ use super::config::Server;
 use super::connection::{
     call_meta, describe, too_large, Generation, Http, MAX_RESPONSE_BYTES, TOO_LARGE,
 };
-use super::pool::{Live, Log, Pool, Shared, Status, FIRST_CONNECT_WAIT, POOL_CLOSE_TIMEOUT};
+use super::pool::{InUse, Live, Log, Pool, Shared, Status, FIRST_CONNECT_WAIT, POOL_CLOSE_TIMEOUT};
 use super::stdio::REAP_BUDGET;
 use super::supervisor::GENERATION_CLOSE_TIMEOUT;
 use crate::json::Value;
@@ -289,6 +289,8 @@ struct Binding {
     shared: Arc<Shared<Generation>>,
     elicitation: bool,
     watcher: AbortHandle,
+    /// 有綁定握著的那一份，放棄之後才會再試。
+    _in_use: InUse,
 }
 
 impl Drop for Binding {
@@ -364,6 +366,7 @@ async fn serve(
                     opens.insert(
                         open,
                         Binding {
+                            _in_use: shared.hold(),
                             shared,
                             elicitation,
                             watcher,
@@ -625,7 +628,15 @@ async fn request(
     }
     let Some(live) = shared.current() else {
         return Err(if shared.gave_up() {
-            format!("{}: server is disconnected and reconnection was given up — assemble the plugin again to reconnect", shared.label)
+            let next = if shared.server.reconnect.enabled {
+                "it is retried in the background while a conversation is open, and its tools return once it reconnects"
+            } else {
+                "start a new conversation or have an administrator reconnect it"
+            };
+            format!(
+                "{}: server is disconnected and reconnection was given up — {next}",
+                shared.label
+            )
         } else {
             format!("{}: server is disconnected", shared.label)
         });

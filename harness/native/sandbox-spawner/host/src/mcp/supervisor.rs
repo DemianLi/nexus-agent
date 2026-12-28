@@ -45,7 +45,7 @@ impl Default for Policy {
 const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 
 /// 毫秒數換成 [`Duration`]；換不成的（太大、負數、NaN）一律夾到 [`Duration::MAX`]。
-fn millis(ms: f64) -> Duration {
+pub(super) fn millis(ms: f64) -> Duration {
     Duration::try_from_secs_f64(ms / 1000.0).unwrap_or(Duration::MAX)
 }
 

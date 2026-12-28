@@ -1991,7 +1991,8 @@ mod calls {
             let server = TlsServer::start(handler(fake, Arc::default()));
             let payload = at(
                 &format!("https://localhost:{}/mcp", server.port),
-                json!({ "reconnect": { "initialDelayMs": 20, "maxDelayMs": 40, "maxAttempts": 1 } }),
+                // 自動再試隔 `maxDelayMs`：調大，恢復才只可能來自第二條連線的取用。
+                json!({ "reconnect": { "initialDelayMs": 20, "maxDelayMs": 600_000, "maxAttempts": 1 } }),
             );
             let (_host, socket) = host("mcp-visibility");
             let mut stream = connect(&socket);

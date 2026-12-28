@@ -7,6 +7,8 @@
 //!   在期限內就失敗、又寫了 `failOnStartupError` 的那一份池裡不留；到期的那一份留著，連線在背景繼續。
 //! - 斷線空窗裡 [`Shared::current`] 是 `None`，[`Shared::listed`] 回最近一代的清單。
 //! - 放棄重連之後，下一次取用在**同一份**上重起監督者、重新起算預算，握著它的綁定跟著恢復。
+//! - 放棄之後只要還有綁定握著（[`Shared::hold`]），[`control_loop`] 每隔 `maxDelayMs`（至少 [`MIN_RETRY_INTERVAL`]）再試一次，每次只連一次。
+//!   試的期間狀態仍是放棄、工具仍藏著，連上才變；失敗不記日誌。停用、沒開重連、收線確認不了的不試。
 //! - 每一份可以查狀態、手動重連、停用、啟用（[`Shared::status`]、[`Shared::reconnect`]、[`Shared::disable`]、[`Shared::enable`]）。停用只記在記憶體裡。
 //! - 一份同時最多一個監督者：全部由那一份自己的任務（[`control_loop`]）依序跑，上一個結束、收線確認了才起下一個。
 //!   收線確認不了的那一份拒絕重連與啟用；之後的取用另建一份（停用中的除外）。
@@ -17,19 +19,24 @@
 
 use std::collections::HashMap;
 use std::future::Future;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::sync::{oneshot, watch, Notify};
 use tokio::task::JoinHandle;
+use tokio::time::Sleep;
 
 use super::config::{Connection, Server};
 use super::redact::Redactor;
-use super::supervisor::{self, Exit, Hooks, State, GENERATION_CLOSE_TIMEOUT};
+use super::supervisor::{self, millis, Exit, Hooks, State, GENERATION_CLOSE_TIMEOUT};
 
 /// 不是建立那一份的取用，最多等第一次連線多久，同 `FIRST_CONNECT_WAIT_MS`。
 pub const FIRST_CONNECT_WAIT: Duration = Duration::from_secs(5);
+
+/// 放棄之後再試的間隔下限：`maxDelayMs` 寫得很小時，stdio 每次再試都起一個行程。
+pub const MIN_RETRY_INTERVAL: Duration = Duration::from_secs(1);
 
 /// 關池、停一份最多等多久。監督者自己對每一代套 [`GENERATION_CLOSE_TIMEOUT`]，這是它外面的一層，
 /// 防的是監督者在收線以外的地方卡住；各份同時收，最壞是最慢那一份，不是加總。
@@ -105,6 +112,24 @@ pub struct Log {
     pub error: Arc<dyn Fn(&str) + Send + Sync>,
 }
 
+impl Log {
+    /// `quiet` 是真的時候丟掉，變成假之後照寫。
+    fn unless(&self, quiet: &Arc<AtomicBool>) -> Log {
+        let gate = |write: &Arc<dyn Fn(&str) + Send + Sync>| -> Arc<dyn Fn(&str) + Send + Sync> {
+            let (write, quiet) = (Arc::clone(write), Arc::clone(quiet));
+            Arc::new(move |line| {
+                if !quiet.load(Ordering::Acquire) {
+                    write(line);
+                }
+            })
+        };
+        Log {
+            info: gate(&self.info),
+            error: gate(&self.error),
+        }
+    }
+}
+
 type Ready = Option<Result<(), String>>;
 
 type Slot<T> = Arc<Mutex<Option<Arc<T>>>>;
@@ -149,6 +174,10 @@ struct Control {
     /// 下一個監督者第一次失敗時要不要照退避重試。
     retry_first: bool,
     attempt: u64,
+    /// 正在跑的是放棄之後的再試，而且還沒連上。
+    retrying: bool,
+    /// 握著這一份的綁定數，見 [`InUse`]。
+    bindings: usize,
     unclosed: bool,
     /// 這一份的工具要不要對模型藏起來：停用或監督者停了就藏，連上一代才放回來。
     hidden: bool,
@@ -159,6 +188,30 @@ impl Control {
     fn pending(&self) -> bool {
         self.wanted != self.running
     }
+}
+
+/// 一個綁定握著這一份；握著的期間放棄了會再試。丟掉就不算。
+pub struct InUse(watch::Sender<Control>);
+
+impl InUse {
+    fn new(control: &watch::Sender<Control>) -> InUse {
+        count_bindings(control, |n| n + 1);
+        InUse(control.clone())
+    }
+}
+
+impl Drop for InUse {
+    fn drop(&mut self) {
+        count_bindings(&self.0, |n| n - 1);
+    }
+}
+
+/// 只有到期的再試讀這個數，所以不叫醒等 [`Control`] 的人。
+fn count_bindings(control: &watch::Sender<Control>, next: impl FnOnce(usize) -> usize) {
+    control.send_if_modified(|c| {
+        c.bindings = next(c.bindings);
+        false
+    });
 }
 
 /// 池裡的一份：依序跑的監督者，與最近一代列出的東西。重連、停用、啟用都作用在同一個物件上，握著它的人不用換手。
@@ -210,6 +263,11 @@ impl<G: Generation> Shared<G> {
             },
             State::Stopped => Status::GaveUp,
         }
+    }
+
+    /// 登記一個握著這一份的綁定。試連（`Probe`）不登記。
+    pub fn hold(&self) -> InUse {
+        InUse::new(&self.control)
     }
 
     pub fn enabled(&self) -> bool {
@@ -428,6 +486,8 @@ struct PoolHooks<C: Connector> {
     wiring: Arc<Wiring<C>>,
     /// 這是第幾個監督者：被換掉之後連上的那一代不發布。
     epoch: u64,
+    /// 再試還沒連上：連線自己寫的日誌（stdio 的 stderr 尾段）不記。連上之後照記。
+    quiet: Arc<AtomicBool>,
 }
 
 /// 一份連線的每個監督者共用的東西。
@@ -448,19 +508,19 @@ impl<C: Connector> Hooks for PoolHooks<C> {
 
     async fn connect(&mut self) -> Result<C::Generation, String> {
         let wiring = &self.wiring;
+        let log = wiring.log.unless(&self.quiet);
         // HTTP 的嘗試丟掉就沒了。stdio 握手之後被丟下的子行程要照收線梯度走幾秒，所以放在自己的任務裡，
         // 換監督者時等得到它收完。
         if !matches!(wiring.server.connection, Connection::Stdio(_)) {
             return wiring
                 .connector
-                .connect(&wiring.server, &wiring.secrets, &wiring.log)
+                .connect(&wiring.server, &wiring.secrets, &log)
                 .await;
         }
-        let (connector, server, secrets, log) = (
+        let (connector, server, secrets) = (
             Arc::clone(&wiring.connector),
             wiring.server.clone(),
             wiring.secrets.clone(),
-            wiring.log.clone(),
         );
         let mut slot = wiring.attempt.lock().await;
         let task = slot.insert(tokio::spawn(async move {
@@ -483,14 +543,21 @@ impl<C: Connector> Hooks for PoolHooks<C> {
             lost: gen.lost_signal(),
             probing: AtomicBool::new(false),
         });
+        let mut recovered = false;
         self.wiring.control.send_modify(|control| {
             if control.enabled && control.wanted == self.epoch {
+                recovered = std::mem::take(&mut control.retrying);
                 control.hidden = false;
                 control.attempt = 0;
                 put(&self.wiring.current, Some(live));
                 self.wiring.ready.send_replace(Some(Ok(())));
             }
         });
+        self.quiet.store(false, Ordering::Release);
+        // 再試一次就連上時 [`supervisor::Backoff`] 沒有失敗過，不會說重連上了。
+        if recovered {
+            self.report(&format!("{}: reconnected", self.wiring.server.label()));
+        }
     }
 
     async fn down(&mut self, gen: &C::Generation) {
@@ -518,12 +585,15 @@ impl<C: Connector> Hooks for PoolHooks<C> {
 }
 
 /// 一份連線的任務：照 [`Control`] 依序跑監督者，直到池收它。監督者只在這裡起、這裡等它結束，所以同時最多一個。
+/// 監督者自己停了、還有綁定握著時，隔 [`retry_interval`] 再起一個只連一次的。
 async fn control_loop<C: Connector>(
     wiring: Arc<Wiring<C>>,
     label: String,
     state: watch::Sender<State>,
 ) {
     let mut control = wiring.control.subscribe();
+    // 在監督者結束時定好；[`Control`] 的別的變動叫醒這裡時不重算。
+    let mut retry: Option<Pin<Box<Sleep>>> = None;
     loop {
         let start = {
             let now = control.borrow_and_update();
@@ -532,27 +602,104 @@ async fn control_loop<C: Connector>(
             }
             (now.enabled && !now.unclosed && now.pending()).then_some((now.wanted, now.retry_first))
         };
-        let Some((epoch, retry_first)) = start else {
-            if control.changed().await.is_err() {
-                return;
+        let (epoch, retry_first, retrying) = match start {
+            Some((epoch, retry_first)) => {
+                wiring.control.send_modify(|c| {
+                    state.send_replace(State::Connecting);
+                    c.running = epoch;
+                });
+                (epoch, retry_first, false)
             }
-            continue;
+            None => {
+                tokio::select! {
+                    biased;
+                    changed = control.changed() => {
+                        if changed.is_err() {
+                            return;
+                        }
+                        continue;
+                    }
+                    () = due(&mut retry) => {}
+                }
+                retry = None;
+                match begin_retry(&wiring) {
+                    Due::Retry(epoch) => (epoch, false, true),
+                    Due::Unused => {
+                        retry = retry_interval(&wiring.server).map(sleep);
+                        continue;
+                    }
+                    Due::Moot => continue,
+                }
+            }
         };
-        wiring.control.send_modify(|c| {
-            state.send_replace(State::Connecting);
-            c.running = epoch;
-        });
-        let exit = supervise(&wiring, &label, epoch, retry_first, &state).await;
+        let exit = supervise(&wiring, &label, epoch, retry_first, retrying, &state).await;
         let drained = drain(&wiring, &label).await;
         let unclosed = exit == Exit::Unclosed || drained == Exit::Unclosed;
+        let mut stopped = false;
         wiring.control.send_modify(|c| {
+            c.retrying = false;
             c.unclosed |= unclosed;
             // 沒被換掉就自己結束了：放棄、沒開重連，或收不乾淨。
-            if unclosed || (c.wanted == epoch && !c.closing) {
+            stopped = c.wanted == epoch && !c.closing;
+            if unclosed || stopped {
                 c.hidden = true;
             }
         });
+        retry = stopped
+            .then(|| retry_interval(&wiring.server).map(sleep))
+            .flatten();
     }
+}
+
+/// 放棄之後隔多久再試；沒開重連的不試。
+fn retry_interval(server: &Server) -> Option<Duration> {
+    let policy = &server.reconnect;
+    policy
+        .enabled
+        .then(|| millis(policy.max_delay_ms).max(MIN_RETRY_INTERVAL))
+}
+
+fn sleep(delay: Duration) -> Pin<Box<Sleep>> {
+    Box::pin(tokio::time::sleep(delay))
+}
+
+/// 等到 `timer` 到期；沒有就一直等。
+async fn due(timer: &mut Option<Pin<Box<Sleep>>>) {
+    match timer {
+        Some(timer) => timer.as_mut().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// 再試的時間到了。
+enum Due {
+    /// 起這一個監督者。
+    Retry(u64),
+    /// 沒有綁定握著，等下一輪。
+    Unused,
+    /// 停用、要起別的監督者，或在收了：不再試。
+    Moot,
+}
+
+/// 到期時再查一次該不該試；該試就把 `wanted` 與 `running` 一起往前推，[`Shared::status`] 因此一直是 [`Status::GaveUp`]。
+fn begin_retry<C: Connector>(wiring: &Wiring<C>) -> Due {
+    let mut outcome = Due::Moot;
+    wiring.control.send_if_modified(|c| {
+        if !c.enabled || c.unclosed || c.closing || c.pending() {
+            return false;
+        }
+        if c.bindings == 0 {
+            outcome = Due::Unused;
+            return false;
+        }
+        c.wanted += 1;
+        c.running = c.wanted;
+        c.retrying = true;
+        wiring.ready.send_replace(None);
+        outcome = Due::Retry(c.wanted);
+        true
+    });
+    outcome
 }
 
 async fn supervise<C: Connector>(
@@ -560,11 +707,13 @@ async fn supervise<C: Connector>(
     label: &str,
     epoch: u64,
     retry_first: bool,
+    retrying: bool,
     state: &watch::Sender<State>,
 ) -> Exit {
     let hooks = PoolHooks {
         wiring: Arc::clone(wiring),
         epoch,
+        quiet: Arc::new(AtomicBool::new(retrying)),
     };
     // 被換掉的監督者的第一次結果不寫進 `ready`：那時等的人要的是新的那一個。
     let publish = |outcome: Result<(), String>| {
@@ -699,14 +848,21 @@ impl<C: Connector> Pool<C> {
             });
             match reusable {
                 Some(existing) => {
-                    let restarted = existing.gave_up()
-                        && existing
-                            .change(|_| {
-                                Ok(Change::Start {
-                                    retry_first: !server.fail_on_startup_error,
-                                })
+                    let mut restarted = false;
+                    if existing.gave_up() {
+                        // 池在收時不重起，照樣等它落定。
+                        let _ = existing.change(|control| {
+                            // 正在再試的 stdio 行程可能快起好了：等那一次的結果，不收掉重來。
+                            if control.retrying && matches!(server.connection, Connection::Stdio(_))
+                            {
+                                return Ok(Change::Keep);
+                            }
+                            restarted = true;
+                            Ok(Change::Start {
+                                retry_first: !server.fail_on_startup_error,
                             })
-                            .is_ok();
+                        });
+                    }
                     (Arc::clone(existing), false, restarted)
                 }
                 None => {
@@ -798,6 +954,8 @@ impl<C: Connector> Pool<C> {
             running: 0,
             retry_first: !server.fail_on_startup_error,
             attempt: 0,
+            retrying: false,
+            bindings: 0,
             unclosed: false,
             hidden: false,
             closing: false,
