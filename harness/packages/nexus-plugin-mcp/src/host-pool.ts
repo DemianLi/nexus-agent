@@ -323,7 +323,7 @@ export class HostMcpClient {
    * 沒藏著（含正在重試）不做事。等到新的 `ready`（宿主讓重起的取用最多等第一次連線 5 秒）或 `signal` 中止才回。失敗只記錄、舊綁定照留。
    */
   async retake(signal: AbortSignal): Promise<void> {
-    if (this.#closed || !this.#hidden || this.#bound === undefined || signal.aborted) return;
+    if (this.#closed || !this.#hidden || signal.aborted) return;
     if (this.#rebinding === undefined) this.#reopen();
     let stop: (() => void) | undefined;
     const aborted = new Promise<void>((resolve) => {
