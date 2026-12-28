@@ -1355,6 +1355,25 @@ class SandboxSpawner(unittest.TestCase):
             self.assertIn('--features test-hooks', test['run'])
             self.assertEqual(test['env']['NEXUS_REQUIRE_LANDLOCK'], '1')
 
+    def test_both_test_rounds_go_through_the_parallel_script(self) -> None:
+        """兩輪共用一支腳本，差別只有 musl target（#4624）。整步比對：多一個 `continue-on-error`、少一個參數或改掉 `if` 都要紅。"""
+        script = 'python3 "${{ github.workspace }}/.github/scripts/cargo_test_parallel.py"'
+        args = '--locked --workspace --no-fail-fast --features test-hooks'
+        expected = {'測試（musl）': f'{script} {args} --target "$SPAWNER_TARGET"', '測試（glibc 的子行程）': f'{script} {args}'}
+        for name, run in expected.items():
+            with self.subTest(name):
+                self.assertEqual(self.steps[name], {
+                    'name': name,
+                    'if': "inputs.test == 'true'",
+                    'shell': 'bash',
+                    'working-directory': SPAWNER_CRATE,
+                    'env': {'NEXUS_REQUIRE_LANDLOCK': '1'},
+                    'run': run,
+                })
+        names = list(self.steps)
+        at = names.index('編譯')
+        self.assertEqual(names[at:at + 3], ['編譯', *expected])
+
     def test_ships_and_tests_the_static_musl_build(self) -> None:
         """出貨的是 musl 版（#1827 D61 a）：編與 musl 那輪測試都帶 musl target，target 由安裝那一步依架構裝好。"""
         install = self.steps['安裝釘住的 Rust']['run']
