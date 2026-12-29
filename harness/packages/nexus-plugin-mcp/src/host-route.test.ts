@@ -359,7 +359,7 @@ describe('per-thread：掛載時沒連上的那一台', () => {
 
   it('stdio 的 env 引用的憑證找不到，之後也再試', async () => {
     const host = lateHost({ tools: ['echo'] });
-    let value: string | undefined;
+    const file: { value?: string } = {};
     const { connection: _http, ...rest } = options;
     const { prompt, round } = await late(
       host,
@@ -367,10 +367,10 @@ describe('per-thread：掛載時沒連上的那一台', () => {
         ...rest,
         connection: { transport: 'stdio', command: 'x', env: { TOKEN: { credential: 'CRM' } } },
       },
-      { [MCP_CREDENTIALS_SERVICE]: { resolve: () => value } },
+      { [MCP_CREDENTIALS_SERVICE]: { resolve: () => file.value } },
     );
     expect(prompt()).toContain('- "srv": not connected');
-    value = '剛補上的值';
+    file.value = '剛補上的值';
     vi.advanceTimersByTime(2_000);
     await round();
     expect(host.opens).toHaveLength(1);
