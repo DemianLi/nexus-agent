@@ -1,6 +1,7 @@
 import { chromium, type Browser, type Page, type WebSocketRoute } from 'playwright-core';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 
+import { closePages } from './close-pages';
 import { E2E_ACCOUNT, E2E_OTHER_ACCOUNT, startE2eServe, type E2eAccounts } from './serve';
 import { shot } from './shot';
 
@@ -37,10 +38,11 @@ async function eachMode(
         const page = await context.newPage();
         await setup(page, serve.url, serve, (extra) => shot(page, `${extra}-${width}-${scheme}`));
         await shot(page, `${name}-${width}-${scheme}`);
-        await context.close();
+        await closePages(browser);
       }
     }
   } finally {
+    await closePages(browser);
     await serve.close();
   }
 }

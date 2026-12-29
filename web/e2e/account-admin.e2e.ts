@@ -5,8 +5,9 @@ import {
   type Browser,
   type Page,
 } from 'playwright-core';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect, test } from 'vitest';
 
+import { closePages } from './close-pages';
 import { E2E_ACCOUNT, startE2eServe, type E2eServe } from './serve';
 import { shot } from './shot';
 
@@ -28,6 +29,10 @@ beforeAll(async () => {
 afterAll(async () => {
   await serve?.close();
   await browser?.close();
+});
+
+afterEach(async () => {
+  await closePages(browser);
 });
 
 async function apiAs(
@@ -89,7 +94,7 @@ async function eachMode(run: (page: Page, snap: (name: string) => Promise<void>)
       });
       const page = await context.newPage();
       await run(page, (name) => shot(page, `${name}-${width}-${scheme}`));
-      await context.close();
+      await closePages(browser);
     }
   }
 }
@@ -171,5 +176,4 @@ test('一般使用者：用管理員發的重設符記登入、改密碼進對�
     headers: { origin, 'content-type': 'application/json' },
   });
   expect(listed.status()).toBe(403);
-  await context.close();
 });

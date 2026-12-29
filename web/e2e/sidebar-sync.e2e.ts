@@ -3,15 +3,15 @@
  * 跟上靠的是全域下行推來的 `archived`、`pinned`、`removed`；per-thread 時這三種由前台自己廣播，所以 CI 的 per-thread job 跑這支
  * 才驗得到那一條。跑法見 `package.json` 的 `test:e2e`（要先 build）。
  */
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
+import { chromium, type Browser, type Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 
 import { commandPath, THREADS_PATH } from '@nexus/wire';
 
+import { closePages } from './close-pages';
 import { startE2eServe, type E2eServe } from './serve';
 
 let browser: Browser;
-let context: BrowserContext | undefined;
 let serve: E2eServe | undefined;
 
 beforeAll(async () => {
@@ -23,8 +23,7 @@ afterAll(async () => {
 });
 
 afterEach(async () => {
-  await context?.close();
-  context = undefined;
+  await closePages(browser);
   await serve?.close();
   serve = undefined;
 });
@@ -98,7 +97,7 @@ function sidebarRow(page: Page, title: string) {
 describe('另一個分頁的側欄跟上（#2990）', () => {
   test('A 封存、釘選、刪除，B 不重抓清單就跟上', async () => {
     serve = await startE2eServe([{ content: REPLY }]);
-    context = await browser.newContext();
+    const context = await browser.newContext();
     const a = await context.newPage();
     await serve.signIn(a);
     await a.goto(serve.url);

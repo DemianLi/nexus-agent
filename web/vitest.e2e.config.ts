@@ -15,6 +15,7 @@ export default defineConfig({
     environment: 'node',
     include: ['e2e/**/*.e2e.ts'],
     globalSetup: ['e2e/build-lib.global-setup.ts'],
+    setupFiles: ['e2e/open-pages.setup.ts'],
     fileParallelism: !native,
     maxWorkers: native ? 1 : 3,
     testTimeout: 180_000,
