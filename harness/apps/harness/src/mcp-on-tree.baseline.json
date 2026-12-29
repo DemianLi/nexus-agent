@@ -4,9 +4,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 1,
-    "binds": [
-      0
-    ],
+    "binds": [0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -63,9 +61,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 1,
-    "binds": [
-      0
-    ],
+    "binds": [0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -122,9 +118,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 1,
-    "binds": [
-      0
-    ],
+    "binds": [0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -183,9 +177,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 1,
-    "binds": [
-      0
-    ],
+    "binds": [0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -244,9 +236,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 1,
-    "binds": [
-      0
-    ],
+    "binds": [0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -292,9 +282,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 1,
-    "binds": [
-      0
-    ],
+    "binds": [0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -340,10 +328,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -401,10 +386,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -462,10 +444,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -523,10 +502,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -584,10 +560,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -645,10 +618,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -706,10 +676,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -767,10 +734,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -828,10 +792,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -889,10 +850,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -950,10 +908,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -1011,10 +966,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -1072,10 +1024,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -1133,10 +1082,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -1194,10 +1140,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -1255,10 +1198,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -1316,10 +1256,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -1377,10 +1314,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -1438,10 +1372,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -1499,10 +1430,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -1560,10 +1488,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -1621,10 +1546,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -1682,10 +1604,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -1743,10 +1662,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -1804,10 +1720,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -1867,10 +1780,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -1930,10 +1840,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -1993,10 +1900,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -2056,10 +1960,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -2119,10 +2020,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -2182,10 +2080,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -2245,10 +2140,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -2308,10 +2200,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -2371,10 +2260,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -2434,10 +2320,7 @@
     "warnings": [],
     "raised": "[{\"type\":\"mcp_elicitation\",\"server\":\"srv\",\"tool\":\"ask\",\"arguments\":{},\"requests\":{\"confirm\":{\"mode\":\"form\",\"message\":\"要不要繼續？\",\"requestedSchema\":{\"type\":\"object\",\"properties\":{\"confirm\":{\"type\":\"boolean\"}},\"required\":[\"confirm\"],\"$schema\":\"https://json-schema.org/draft/2020-12/schema\"}}}}]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -2497,10 +2380,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -2560,10 +2440,7 @@
     "warnings": [],
     "raised": "[{\"type\":\"mcp_elicitation\",\"server\":\"srv\",\"tool\":\"ask_url\",\"arguments\":{},\"requests\":{\"auth\":{\"mode\":\"url\",\"message\":\"請授權\",\"url\":\"https://example.test/authorize\"}}}]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -2623,10 +2500,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -2686,10 +2560,7 @@
     "warnings": [],
     "raised": "[{\"type\":\"mcp_elicitation\",\"server\":\"srv\",\"tool\":\"ask_twice\",\"arguments\":{},\"requests\":{\"one\":{\"mode\":\"url\",\"message\":\"請授權 one\",\"url\":\"https://example.test/authorize\"}}},{\"type\":\"mcp_elicitation\",\"server\":\"srv\",\"tool\":\"ask_twice\",\"arguments\":{},\"requests\":{\"two\":{\"mode\":\"url\",\"message\":\"請授權 two\",\"url\":\"https://example.test/authorize\"}}}]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -2749,10 +2620,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -2812,10 +2680,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -2875,10 +2740,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -2938,10 +2800,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -3001,10 +2860,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -3064,10 +2920,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -3127,10 +2980,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -3190,10 +3040,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -3253,10 +3100,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -3316,10 +3160,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -3366,10 +3207,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -3416,10 +3254,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -3466,10 +3301,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -3516,10 +3348,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -3566,10 +3395,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -3616,10 +3442,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -3666,10 +3489,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -3716,10 +3536,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -3766,10 +3583,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -3816,10 +3630,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -3866,10 +3677,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -3916,10 +3724,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -3966,10 +3771,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -4018,9 +3820,7 @@
     ],
     "raised": "[]",
     "calls": 1,
-    "binds": [
-      0
-    ],
+    "binds": [0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -4065,9 +3865,7 @@
     ],
     "raised": "[]",
     "calls": 1,
-    "binds": [
-      0
-    ],
+    "binds": [0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -4110,10 +3908,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -4189,10 +3984,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -4268,12 +4060,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 4,
-    "binds": [
-      0,
-      1,
-      1,
-      0
-    ],
+    "binds": [0, 1, 1, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -4379,12 +4166,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 4,
-    "binds": [
-      0,
-      1,
-      1,
-      0
-    ],
+    "binds": [0, 1, 1, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -4490,12 +4272,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 4,
-    "binds": [
-      0,
-      0,
-      1,
-      1
-    ],
+    "binds": [0, 0, 1, 1],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -4580,12 +4357,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 4,
-    "binds": [
-      0,
-      0,
-      1,
-      1
-    ],
+    "binds": [0, 0, 1, 1],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -4670,10 +4442,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -4731,10 +4500,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -4792,10 +4558,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -4853,10 +4616,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -4914,10 +4674,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
@@ -4975,10 +4732,7 @@
     "warnings": [],
     "raised": "[]",
     "calls": 2,
-    "binds": [
-      0,
-      0
-    ],
+    "binds": [0, 0],
     "toolLists": [
       [
         "{\"type\":\"function\",\"function\":{\"name\":\"ask_user_question\",\"description\":\"Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"description\":\"Choices. Put your recommendation first and end its label with 「（推薦）」.\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}},\"multi_select\":{\"description\":\"Allow several choices.\",\"type\":\"boolean\"}},\"required\":[\"id\",\"question\"],\"additionalProperties\":false}}},\"required\":[\"questions\"],\"additionalProperties\":false}}}",
