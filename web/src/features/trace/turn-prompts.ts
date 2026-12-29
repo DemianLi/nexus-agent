@@ -22,12 +22,13 @@ export function turnPrompts(state: ConversationState): ReadonlyMap<number, strin
   const prompts = new Map<number, string>();
   for (const turn of traceModel(state).turns) {
     if (turn.seq === undefined || turn.head?.kind !== 'message') continue;
-    // 第一次模型呼叫之後的是輪中插話。之前有好幾則時取最後一則：沒有任何回覆與工具的前一輪，
-    // 它的人話會歸到下一輪的開頭。
+    // 第一次模型呼叫之後的是輪中插話。之前超過一則時分不出哪一句開了這一輪（上一輪留下的插話、沒有回覆的
+    // 前一輪的話都排在這裡），寫種類與時刻。
     const firstCall = turn.rows.findIndex((row) => row.kind === 'call');
-    const own = turn.rows
+    const inputs = turn.rows
       .slice(0, firstCall < 0 ? undefined : firstCall)
-      .findLast((row) => row.kind === 'input');
+      .filter((row) => row.kind === 'input');
+    const own = inputs.length === 1 ? inputs[0] : undefined;
     // 歷史的人話只靠下面那把鍵認：id 對不上這一輪的 `seq`，就是別輪的話。
     if (own?.kind !== 'input' || HISTORY_ID.test(own.entry.id)) continue;
     if (own.summary !== '') prompts.set(turn.seq, own.summary);

@@ -92,6 +92,18 @@ export const summaryTokens = (span: TokenMeterSpan): number =>
 export const cacheSplitUnknown = (buckets: UsageBuckets): boolean =>
   buckets.cacheInInput || buckets.cacheRead === undefined;
 
+/**
+ * 快取寫要畫多少。有呼叫沒回報快取寫時那一桶整格缺席，但合計仍含其他呼叫報的：快取讀有記時，合計扣掉輸入、快取讀、
+ * 輸出剩下的就是它，各行才加得回總用量。
+ */
+export function cacheWriteShown(buckets: UsageBuckets, total: number): number {
+  if (buckets.cacheInInput) return 0;
+  if (buckets.cacheWrite !== undefined || buckets.cacheRead === undefined) {
+    return buckets.cacheWrite ?? 0;
+  }
+  return Math.max(0, total - buckets.input - buckets.cacheRead - buckets.output);
+}
+
 /** 比例條的段。分不出各桶時整條一段。 */
 export function barSegments(
   buckets: UsageBuckets,
@@ -104,7 +116,7 @@ export function barSegments(
   return [
     { key: 'input', tokens: buckets.input, tint: USAGE_TINT.input },
     { key: 'cacheRead', tokens: buckets.cacheRead ?? 0, tint: USAGE_TINT.cacheRead },
-    { key: 'cacheWrite', tokens: buckets.cacheWrite ?? 0, tint: USAGE_TINT.cacheWrite },
+    { key: 'cacheWrite', tokens: cacheWriteShown(buckets, total), tint: USAGE_TINT.cacheWrite },
     { key: 'output', tokens: buckets.output, tint: USAGE_TINT.output },
   ];
 }
@@ -127,19 +139,20 @@ export function usageLines(
   total: number,
   withShare: boolean,
 ): readonly UsageLine[] {
-  const write = buckets.cacheInInput ? 0 : (buckets.cacheWrite ?? 0);
+  const write = cacheWriteShown(buckets, total);
+  const writeField = buckets.cacheWrite === undefined ? 'cacheWriteReported' : 'cacheWriteTokens';
   const lines: (readonly [UsageLine['key'], string, string, number | undefined])[] = [
     ['input', buckets.cacheInInput ? 'inputTokens' : 'uncachedInputTokens', '輸入', buckets.input],
     ...(buckets.cacheInInput
       ? []
       : [['cacheRead', 'cacheReadTokens', '快取讀', buckets.cacheRead] as const]),
-    ...(write > 0 ? [['cacheWrite', 'cacheWriteTokens', '快取寫', write] as const] : []),
+    ...(write > 0 ? [['cacheWrite', writeField, '快取寫', write] as const] : []),
     ['output', 'outputTokens', '輸出', buckets.output],
   ];
-  const known = lines.map(([, , , tokens]) => tokens ?? 0);
-  // 沒歸到任何一行的量（有的呼叫沒回報快取）自己佔一份，各行的百分比才不會被墊高。
-  const rest = Math.max(0, total - known.reduce((a, b) => a + b, 0));
-  const percent = withShare && !cacheSplitUnknown(buckets) ? shares([...known, rest]) : undefined;
+  const percent =
+    withShare && !cacheSplitUnknown(buckets)
+      ? shares(lines.map(([, , , tokens]) => tokens ?? 0))
+      : undefined;
   return lines.map(([key, field, label, tokens], i) => ({
     key,
     field,

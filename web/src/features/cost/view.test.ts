@@ -85,6 +85,10 @@ describe('資料不全', () => {
     expect(usageGap({ ...meterView(), session: unknown })).toContain('這條對話有 1 次');
   });
 
+  it('有用量、沒有呼叫起訖的輪證不出準數：算資料不全', () => {
+    expect(usageGap(turns({ steps: 0, tokensProven: false }))).toContain('第 1 輪的用量證不出準數');
+  });
+
   it('舊 server 沒送完整合計又缺快取桶：合計只能當下限', () => {
     const legacy = span({ steps: 1, uncachedInputTokens: 10, inputTokens: 10 });
     expect(isLowerBound(legacy)).toBe(true);
@@ -128,8 +132,46 @@ describe('合計、各行、比例條', () => {
     });
   });
 
-  it('合計裡有沒歸到任何一行的量：各行不被墊高', () => {
-    expect(usageLines(buckets, 1_000, true).map((l) => l.share)).toEqual(['10%', '30%', '10%']);
+  it('有呼叫沒回報快取寫：合計多出來的就是「快取寫」那一行與那一段', () => {
+    const partial = usageBuckets({
+      inputTokens: 1_000,
+      uncachedInputTokens: 1_000,
+      cacheReadTokens: 0,
+      outputTokens: 200,
+    });
+    expect(usageLines(partial, 2_000, true).map((l) => [l.field, l.tokens, l.share])).toEqual([
+      ['uncachedInputTokens', 1_000, '50%'],
+      ['cacheReadTokens', 0, '0%'],
+      ['cacheWriteReported', 800, '40%'],
+      ['outputTokens', 200, '10%'],
+    ]);
+    expect(barSegments(partial, 2_000, false)[2]).toMatchObject({ key: 'cacheWrite', tokens: 800 });
+  });
+
+  it('快取讀有記時，隨機的帳各行相加都等於總用量、百分比加起來 100', () => {
+    let seed = 1;
+    const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    for (let run = 0; run < 2_000; run += 1) {
+      const input = next(900);
+      const read = next(900);
+      const output = next(900) + 1;
+      const write = next(900);
+      const reported = next(2) === 0;
+      const random = usageBuckets({
+        inputTokens: input,
+        uncachedInputTokens: input,
+        cacheReadTokens: read,
+        ...(reported ? { cacheWriteTokens: write } : {}),
+        outputTokens: output,
+      });
+      const total = input + read + write + output;
+      const lines = usageLines(random, total, true);
+      expect(sum(lines.map((l) => l.tokens ?? 0))).toBe(total);
+      expect(sum(barSegments(random, total, false).map((s) => s.tokens))).toBe(total);
+      expect(sum(lines.map((l) => (l.share === '<1%' ? 0 : Number(l.share!.slice(0, -1)))))).toBe(
+        100,
+      );
+    }
   });
 
   it('不寫百分比時一行都不寫', () => {

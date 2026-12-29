@@ -355,13 +355,16 @@ describe('那句話當標題', () => {
     expect(titles()[1]).toMatch(kindAndTime('人的訊息'));
   });
 
-  it('前一輪沒有任何回覆、它的話歸到這一輪開頭：取自己那一句，不寫別輪的', async () => {
+  it.each([
+    ['上一輪留下的插話排在這一輪的話後面', '這一輪的話', '插話 S'],
+    ['前一輪沒有任何回覆、它的話歸到這一輪開頭', '上一輪的話', '這一輪的話'],
+  ])('開頭有兩則人話（%s）：分不出哪句開輪，寫種類加時刻', async (_name, first, second) => {
     await live((script) => [
-      ...script.human('inbox:r1', '上一輪的話'),
-      ...script.human('inbox:r2', '這一輪的話'),
+      ...script.human('inbox:r1', first),
+      ...script.human('inbox:r2', second),
       ...reply(script),
     ]);
-    expect(titles()[0]).toBe('這一輪的話');
+    expect(titles()[0]).toMatch(kindAndTime('人的訊息'));
   });
 
   it('歷史條目歸到別輪的開頭也不借用：id 的 seq 對不上就是別輪的', async () => {
