@@ -125,7 +125,7 @@ import {
   createStepNoticeMiddleware,
   resolveRepeatReminderSettings,
 } from './repeat-reminder.js';
-import type { RepeatReminderSettings } from './repeat-reminder.js';
+import type { RepeatReminderSettings, StepNoticeSource } from './repeat-reminder.js';
 import type { ModelContextLimits } from './summarization.js';
 import {
   createImageOffloadMiddleware,
@@ -453,6 +453,8 @@ export interface FoldOptions {
    * 只折進 root 的 middleware 陣列，見 {@link ./step-inbox.ts}。
    */
   stepInbox?: boolean;
+  /** 另外要在 root 一步開頭附的通知，跟換模型的共用重複提醒那個節點，不多扣步數；兩者都不在時不掛。 */
+  stepNotices?: StepNoticeSource;
 
   /**
    * 同一步的工具呼叫一顆一顆串行：每一顆都當獨佔，不看宣告。
@@ -1657,8 +1659,13 @@ function foldRepeatReminder(
 ): AgentMiddleware | undefined {
   const settings = repeatReminderDisposition(registry, options);
   const controller = options.modelSelection;
+  const extra = options.stepNotices;
   const notices =
-    controller === undefined ? undefined : (log: SessionLog) => controller.noticeFor(log);
+    controller === undefined
+      ? settings === undefined
+        ? undefined
+        : extra
+      : (log: SessionLog) => [...controller.noticeFor(log), ...(extra?.(log) ?? [])];
   if (settings === undefined) {
     // 提醒關著：通知沒有節點可借，另掛一顆（多一個 super-step，只在有模型選擇的組裝上付）。
     return notices === undefined

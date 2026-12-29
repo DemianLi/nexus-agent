@@ -143,6 +143,8 @@ const INDEX: readonly InterceptionRow[] = [
       'harness/packages/nexus-plugin-time-context/src/index.ts',
       // 注入那半的**載體**：宿主為每一位 listener 建的那顆 `beforeAgent` middleware。
       'harness/apps/harness/src/pre-step-middleware.ts',
+      // 每輪開頭補工具與訊息的載體（`ToolThread.round`，#4628）：一位一顆，只折進 root。
+      'harness/packages/nexus-tool-adapter/src/thread-source.ts',
       // 邊界提交：`exit_plan_mode` 同意之後的待關在下一步請求組起來之前交出去。plan-mode 經 `thread.on('agent/pre-step')`
       // 自己聽那一步，不是 `beforeAgent`，見下面 `PRE_STEP_OTHER_CARRIERS`。
       'harness/packages/nexus-plugin-plan-mode/src/index.ts',
@@ -164,7 +166,8 @@ const INDEX: readonly InterceptionRow[] = [
       '#394 寫的「零」是上限 20 被 floor 吃掉的讀數）。摘要把基線切掉之後，要等到下一次 invoke 才補回（#397，登記在 plugin 檔頭）。要「每一步」的東西這一格撐不住，' +
       '得換每輪多一格的 `beforeModel`（33 輪變 24 輪）——#389 因此以 not planned 關閉，重開條件在卡上。' +
       '**第二位消費者 `time-context`（#1625）與第三位 `skill-invocation`（#1574）同價**：也是每次 invoke 一格、每輪零格；' +
-      '三位都在時上限 100 下出貨清單是 31 輪，少任一位是 32（`time-context-on-tree.test.ts` J 組）；每步重算退成每次 invoke 一則（偏離登記在 `@nexus/plugin-time-context` 檔頭第 1 條）。',
+      '三位都在時上限 100 下出貨清單是 31 輪，少任一位是 32（`time-context-on-tree.test.ts` J 組）；每步重算退成每次 invoke 一則（偏離登記在 `@nexus/plugin-time-context` 檔頭第 1 條）。' +
+      '**`ToolThread.round`（#4628）同價**：主對話每次 invoke 一格、每輪零格，子代理零格；今天只有 per-thread 下掛了 MCP 的對話有一位。',
   },
   {
     cell: 3,
@@ -264,7 +267,7 @@ const INDEX: readonly InterceptionRow[] = [
 const EXPECTED_ROWS = 5;
 
 /** 佔用位址的總數（列可以共用檔案，數的是位址，不是檔案）。 */
-const EXPECTED_SITES = 17;
+const EXPECTED_SITES = 18;
 
 /**
  * 第 2 列的承重事實：全樹的產品程式碼裡，`beforeAgent:` 的實作**恰好就是這一列列出的那些**。

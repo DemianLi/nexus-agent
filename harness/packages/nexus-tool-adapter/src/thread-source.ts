@@ -19,6 +19,7 @@ import {
   admittedTools,
   createHookStepMiddleware,
   createToolListStepMiddleware,
+  placeOutsideDefaults,
   sourceKwargs,
   toLoggedMessage,
   turnCancelSignalOf,
@@ -104,7 +105,7 @@ const roundsByThread = new WeakMap<object, Map<string, ReadonlySet<string>>>();
 /**
  * 掛一位 {@link ToolThread.round}：一顆只給 root 的 middleware，`beforeAgent` 叫監聽者、記訊息，清單步與執行步讀它交回的那一份。
  *
- * 排在插件 middleware 最前面：補上的工具要先經過裡面的核准閘門與藏工具的那幾格。`beforeAgent` 每次呼叫只在開頭跑一次，插話與核准後
+ * 排在摘要器外面（{@link placeOutsideDefaults}）：補上的工具要算進壓縮的門檻，也要先經過裡面的核准閘門與藏工具的那幾格。`beforeAgent` 每次呼叫只在開頭跑一次，插話與核准後
  * 接著跑都不重跑，所以那一份在一輪之內不變。
  */
 function mountRound(registry: Registry, name: string, listener: ToolRoundListener): () => void {
@@ -180,10 +181,10 @@ function mountRound(registry: Registry, name: string, listener: ToolRoundListene
   });
   const undos = [
     registry.tools.adding(() => [...current.keys()]),
-    registry.middleware.use(withToolListStep(withToolCallStep(middleware, call), list), {
-      prepend: true,
-      rootOnly: true,
-    }),
+    registry.middleware.use(
+      placeOutsideDefaults(withToolListStep(withToolCallStep(middleware, call), list)),
+      { rootOnly: true },
+    ),
     () => {
       byListener.delete(name);
     },

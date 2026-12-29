@@ -135,6 +135,24 @@ const CASES: Record<HookName, { readonly input: Cases; readonly output: Cases }>
     input: { accept: [[{ call: {}, extra: 1 }]], reject: [['x'], []] },
     output: { accept: ['', 'a'], reject: [1, undefined] },
   },
+  'thread:round': {
+    input: {
+      accept: [[{ signal: new AbortController().signal, problemWith: () => undefined }]],
+      reject: [[{ problemWith: () => undefined }], [{ signal: new AbortController().signal }], []],
+    },
+    output: {
+      accept: [
+        undefined,
+        { tools: [], messages: [] },
+        { tools: [{}], messages: [{ content: 'a', additionalKwargs: { k: 1 } }] },
+      ],
+      reject: [
+        { tools: [] },
+        { tools: [], messages: ['a'] },
+        { tools: [], messages: [], extra: 1 },
+      ],
+    },
+  },
   'thread:admit': {
     input: { accept: [['probe']], reject: [[1], []] },
     output: { accept: [true, false], reject: ['yes', undefined] },
@@ -234,6 +252,7 @@ describe('HOOKS：每一份 schema 收合的、擋不合的', () => {
   it('HOOKS thread:agent/pre-step', () => check('thread:agent/pre-step'));
   it('HOOKS thread:tools/execute', () => check('thread:tools/execute'));
   it('HOOKS thread:section', () => check('thread:section'));
+  it('HOOKS thread:round', () => check('thread:round'));
   it('HOOKS thread:admit', () => check('thread:admit'));
   it('HOOKS tools:onResult', () => check('tools:onResult'));
   it('HOOKS tools:gate', () => check('tools:gate'));

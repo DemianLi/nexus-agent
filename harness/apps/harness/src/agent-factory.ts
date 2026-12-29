@@ -87,6 +87,7 @@ import {
   type ToolResultPruneConfig,
   TOOL_RESULT_EVICTION_PREFIX,
 } from '@nexus/core';
+import { RESOURCE_TOOL_NAMES } from '@nexus/plugin-mcp';
 import type { SystemPromptVariables } from '@nexus/system-prompt';
 import { toLangChainTool } from '@nexus/tool-adapter';
 import type { AnyBackendProtocol } from 'deepagents';
@@ -111,6 +112,7 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import type { SandboxModeSource } from './contained-backend.js';
 import { SHARED_WORKSPACE_PREFIX } from './thread-roots.js';
 import type { AttachmentStore } from './attachment-store.js';
+import { createRemovedMcpNotices } from './mcp-removed-notice.js';
 import { dropsWithoutClosing } from './plugin-config.js';
 import { systemPromptDefaultsEntry } from './system-prompt-middleware.js';
 import { createToolResultStash } from './tool-result-stash.js';
@@ -307,6 +309,11 @@ export interface CreateNexusAgentOptions {
    * 的話，永遠沒有人領。
    */
   readonly stepInbox?: boolean;
+  /**
+   * 這次組裝一台 MCP 都沒有時，把日誌裡還停在「不能用」的 MCP 狀態清掉（`mcp-removed-notice.ts`）。只有 per-thread 的對話行程開：
+   * 那些狀態只在那裡講。
+   */
+  readonly clearRemovedMcp?: boolean;
   /**
    * 每會話模型選擇的控制器，原樣轉給 `FoldOptions.modelSelection`。
    * 省略即不掛：請求逐欄與沒有這一格時一樣（假模型與評估路徑都不給）。控制器由 `model-selection-host.ts` 建。
@@ -969,6 +976,10 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
       ...(options.modelUsage !== undefined && { modelUsage: options.modelUsage }),
       ...(options.streamRetry !== undefined && { streamRetry: options.streamRetry }),
       ...(options.stepInbox === true && { stepInbox: true }),
+      ...(options.clearRemovedMcp === true &&
+        registry.tools.resolve(RESOURCE_TOOL_NAMES[0]) === undefined && {
+          stepNotices: createRemovedMcpNotices(),
+        }),
       ...(serialToolCallsFor(registry) && { serialToolCalls: true }),
       ...(options.modelSelection !== undefined && { modelSelection: options.modelSelection }),
       ...(options.modelLimits !== undefined && { modelLimits: options.modelLimits }),

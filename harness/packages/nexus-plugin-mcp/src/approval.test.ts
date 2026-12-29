@@ -12,7 +12,13 @@ import { gateRulesListener } from '@nexus/core';
 import type { PreToolDecision, PreToolListener } from '@nexus/core';
 import { describe, expect, it } from 'vitest';
 
-import { mcpApprovalRules, mcpApprovalSchema, unknownExempt } from './approval.js';
+import {
+  approvalReason,
+  mcpApprovalRules,
+  mcpApprovalSchema,
+  mcpPendingApprovalRules,
+  unknownExempt,
+} from './approval.js';
 import type { McpApproval } from './approval.js';
 import { mcpConfigSchema } from './index.js';
 import type { McpPluginOptions } from './index.js';
@@ -243,5 +249,34 @@ describe('接上一台真的 MCP server', () => {
     } finally {
       await dispose();
     }
+  });
+});
+
+describe('還沒連上的那一台先登記的規則', () => {
+  const listenerOf = (approval: McpApproval): PreToolListener | undefined => {
+    const rules = mcpPendingApprovalRules('crm', approval);
+    return rules === undefined ? undefined : gateRulesListener(rules, () => undefined);
+  };
+
+  it('exempt 的放行（換過字的也是），其餘用前綴問，理由跟一般的一樣；別台的不管', async () => {
+    const gate = listenerOf(mcpApprovalSchema.parse({ exempt: ['orders.search'] }))!;
+    expect(await decide(gate, publicToolName('crm', 'orders.search'))).toBe(BOTTOM);
+    expect(await decide(gate, 'mcp__crm__update_order')).toEqual({
+      kind: 'ask',
+      reason: approvalReason('crm', 'update_order'),
+    });
+    expect((await decide(gate, publicToolName('crm', 'x'.repeat(80)))).kind).toBe('ask');
+    expect(await decide(gate, 'mcp__crm2__x')).toBe(BOTTOM);
+  });
+
+  it('server 名最長時，截短的公開名仍帶完整前綴', async () => {
+    const server = 's'.repeat(32);
+    const rules = mcpPendingApprovalRules(server, mcpApprovalSchema.parse({}))!;
+    const gate = gateRulesListener(rules, () => undefined);
+    expect((await decide(gate, publicToolName(server, 'y'.repeat(80)))).kind).toBe('ask');
+  });
+
+  it('default: allow 不登記', () => {
+    expect(listenerOf(mcpApprovalSchema.parse({ default: 'allow' }))).toBeUndefined();
   });
 });

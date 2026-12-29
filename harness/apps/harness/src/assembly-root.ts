@@ -75,6 +75,7 @@ import {
 } from '@nexus/tools';
 import type { McpConnectionPool, McpCredentials } from '@nexus/mcp-pool';
 import { ABSENT_HOST_BRIDGE, HOST_BRIDGE_SERVICE, type HostBridge } from '@nexus/host-bridge';
+import type { HostCaller } from '@nexus/plugin-mcp';
 import {
   AGENT_LOOP_KINDS,
   ApprovalPolicyController,
@@ -1342,6 +1343,7 @@ export async function createCliAgent(
     ...(invocation.historySource !== undefined && { historySource: invocation.historySource }),
     ...(invocation.agentLoop !== undefined && { agentLoop: invocation.agentLoop }),
     ...(historyShadow !== undefined && { historyShadow }),
+    clearRemovedMcp: (hostBridge as HostCaller | undefined)?.lateMount === true,
     systemPrompt: SYSTEM_PROMPT,
     ...(invocation.profile !== undefined && { profile: invocation.profile }),
     ...(invocation.hostTools !== undefined && { hostTools: invocation.hostTools }),

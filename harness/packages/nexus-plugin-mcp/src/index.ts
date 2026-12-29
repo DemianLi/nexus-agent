@@ -109,6 +109,7 @@ export { ROUND_WAIT_MS } from './rounds.js';
 export {
   MCP_SERVER_STATE_MARKER,
   MCP_SERVER_STATE_SOURCE,
+  AnnouncedStates,
   serverStateMarkOf,
   serverStateMessage,
 } from './server-state.js';

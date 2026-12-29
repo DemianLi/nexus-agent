@@ -208,7 +208,7 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
   deepagents 建好之後工具集合不可變，註冊表上的工具換不掉。所以：新工具要到下一次組裝才有；重連回來的新一代若少了某個原本有的
   工具，呼叫它得到 `tool "x" is no longer offered by the server`。這是登記過的偏離（`@nexus/mcp-pool` 的 `supervisor.ts` 檔頭偏離 2），範圍是「工具集合」，
   連線恢復本身照 dsh 做了。
-- **掛上那一刻就連不上的那台，已經組好的對話補不了工具**（見上）。`serve` 的池在背景重試，連上之後組的對話才有；CLI 不重試。
+- **掛上那一刻就連不上的那台，只有 `per-thread` 補得上工具**（[`rounds.ts`](src/rounds.ts)，規則見[開對話時沒連上](../../../docs/reference/mcp-tools.md#開對話時沒連上)）：每輪開頭再 `open`，連上就從那一輪起補給主對話，子代理沒有。`single` 的池在背景重試，連上之後組的對話才有；CLI 不重試。
 - **`serve` 上同一台 server 由所有對話、所有使用者共用一條連線**（#1677）。server 記在連線上的狀態（登入的身分、游標、暫存）
   不再一條對話一份；部署方要保證那台 server 沒有連線級的狀態，或自己隔開（例如每人一份 `serve`）。nexus 今天沒有身分可以交給它
   （#1428）。一次只處理一個請求的 server 會讓一條對話的慢呼叫拖住別條——用 SDK 寫的 server 不會（實測兩條同時叫一支 1 秒的工具，

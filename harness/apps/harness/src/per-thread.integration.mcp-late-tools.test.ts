@@ -8,6 +8,7 @@
 import { createServer, request as httpRequest } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { resolve } from 'node:path';
 
 import { MCP_SERVER_STATE_MARKER } from '@nexus/plugin-mcp';
 import {
@@ -23,7 +24,7 @@ import { describe, expect, it, onTestFailed, onTestFinished } from 'vitest';
 
 import { startSessionHttp } from '../../../packages/nexus-plugin-mcp/src/http-fixtures.js';
 import { MEMO_TEXT, MEMO_URI } from '../../../packages/nexus-plugin-mcp/src/resource-fixtures.js';
-import { approvalAt, fetchWithCookie, wireTextOf as textOf } from './fixtures.js';
+import { approvalAt, fetchWithCookie, foldTurn, wireTextOf as textOf } from './fixtures.js';
 import { fakeEndpoint, isMainCall } from './log-derived-history.fixture.js';
 import {
   COMPOSITION_MODES,
@@ -34,6 +35,9 @@ import {
 } from './per-thread.fixture.js';
 
 const { start, loginTo } = usePerThread();
+
+/** 每一句的編號，重開 serve 也不重複：請求照它找。 */
+let asked = 0;
 
 const SERVER = 'my_assets';
 const TOOL = `mcp__${SERVER}__fetch_release_note`;
@@ -139,21 +143,24 @@ async function serveWith({ composition, servers = 1, config = {}, start: options
     return call(TOOL, { topic: `第${String(calls)}次` });
   }, true);
   onTestFinished(() => model.close());
-  const row = [
-    '- insert:',
-    ...gates.flatMap((gate, index) => [
-      `    - id: mcp-${String(index)}`,
-      "      name: '@nexus/plugin-mcp'",
-      `      config: ${JSON.stringify({
-        serverName: index === 0 ? SERVER : `other${String(index)}`,
-        approval: { default: 'ask', exempt: ['fetch_release_note'] },
-        connection: { transport: 'http', url: gate.url },
-        reconnect: { initialDelayMs: 600_000, maxDelayMs: 600_000 },
-        ...config,
-      })}`,
-    ]),
-    '',
-  ].join('\n');
+  const row =
+    gates.length === 0
+      ? ''
+      : [
+          '- insert:',
+          ...gates.flatMap((gate, index) => [
+            `    - id: mcp-${String(index)}`,
+            "      name: '@nexus/plugin-mcp'",
+            `      config: ${JSON.stringify({
+              serverName: index === 0 ? SERVER : `other${String(index)}`,
+              approval: { default: 'ask', exempt: ['fetch_release_note'] },
+              connection: { transport: 'http', url: gate.url },
+              reconnect: { initialDelayMs: 600_000, maxDelayMs: 600_000 },
+              ...config,
+            })}`,
+          ]),
+          '',
+        ].join('\n');
   const running = await start([], row, undefined, [], {
     liveBaseUrl: model.baseURL,
     composition,
@@ -168,7 +175,6 @@ async function serveWith({ composition, servers = 1, config = {}, start: options
   const client = createWireClient({ baseUrl: origin, fetch: fetchWithCookie(cookie) });
   const toolsOf = (state: ConversationState): ToolEntry[] =>
     state.entries.filter((entry): entry is ToolEntry => entry.kind === 'tool');
-  let asked = 0;
   /** 說一句話，回那一句的第一個請求、工具卡與花的時間。 */
   const say = async (thread: string, text: string) => {
     asked += 1;
@@ -224,7 +230,9 @@ const noticesIn = (body: Body): string[] =>
           ? 'unavailable'
           : text.includes('is available.')
             ? 'available'
-            : text,
+            : text.includes('is no longer configured')
+              ? 'removed'
+              : text,
     );
 
 describe.skipIf(SUPERVISOR === undefined).each(COMPOSITION_MODES)(
@@ -330,16 +338,47 @@ describe.skipIf(SUPERVISOR === undefined).each(COMPOSITION_MODES)(
     }, 120_000);
 
     it('問過一句之後閒置收掉，恢復後回來再問：工具一開始就在，剛好多一則「可用」', async () => {
-      const { gate, say, running } = await serveWith({
+      const { gate, say, client, running } = await serveWith({
         composition,
         start: { supervisorOverrides: ['--idle-ms', '1500'] },
       });
-      expect(noticesIn((await say('a', '看')).body)).toEqual(['not-connected']);
+      // 下行用 signal 收：沒讀完就 `return()` 的連線還開著，行程就不閒。
+      const downlink = new AbortController();
+      const events = await client.openEvents('a', { signal: downlink.signal });
+      await client.runStart('a', '請看');
+      await foldTurn(events);
+      downlink.abort();
       await expect.poll(() => liveThreadsOf(running.home), { timeout: 30_000 }).toEqual([]);
       await gate.up();
       const back = await say('a', '叫');
       expect(back.tools.at(-1)?.status).toBe('done');
       expect(noticesIn(back.body)).toEqual(['not-connected', 'available']);
+    }, 120_000);
+
+    it('分岔出去的對話不重發；設定裡拿掉之後重開 serve，清一次', async () => {
+      const { gate, say, client, running } = await serveWith({ composition });
+      await say('a', '看');
+      await say('b', '看');
+      await gate.up();
+      const { state } = await say('a', '看');
+      const last = state.entries.findLast((entry) => entry.kind === 'ai');
+      const forked = await client.threadFork('a', last?.messageId ?? '');
+      if (forked.kind !== 'ok' || !forked.result.ok) throw new Error(JSON.stringify(forked));
+      const child = await say(forked.result.value.threadId, '叫');
+      expect(child.tools.at(-1)?.status).toBe('done');
+      expect(noticesIn(child.body)).toEqual(['not-connected', 'available']);
+
+      running.child.kill('SIGTERM');
+      await new Promise((resolve) => running.child.once('exit', resolve));
+      const again = await serveWith({
+        composition,
+        servers: 0,
+        start: { dir: resolve(running.home, '../..') },
+      });
+      expect(noticesIn((await again.say('a', '看')).body)).toEqual(['not-connected', 'available']);
+      const cleared = ['not-connected', 'removed'];
+      expect(noticesIn((await again.say('b', '看')).body)).toEqual(cleared);
+      expect(noticesIn((await again.say('b', '看')).body)).toEqual(cleared);
     }, 120_000);
 
     it('停用、啟用之後的下一輪各剛好一則，沒有變化就沒有；從沒連上過而停用的說目前不能用', async () => {

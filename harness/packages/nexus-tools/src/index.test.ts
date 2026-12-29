@@ -38,7 +38,8 @@ describe('@nexus/tools 的定義', () => {
     // 2.10.0：`exec.interrupt` 多一種寫明的拒絕 `HumanInputUnavailable`。
     // 2.11.0：`ToolThread.on` 多收 `'agent/pre-step'`。
     // 2.13.0：`NexusTool.repairArguments`。
-    expect(TOOLS_CONTRACT_VERSION).toBe('2.13.0');
+    // 2.14.0：`ToolThread.round`，提示詞段另收 `agent`。
+    expect(TOOLS_CONTRACT_VERSION).toBe('2.14.0');
     expect(TOOLS_CONTRACT_VERSION.split('.')[0]).toBe('2');
   });
 });

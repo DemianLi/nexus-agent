@@ -129,6 +129,22 @@ const OUTSIDE_DEFAULTS: ReadonlySet<string> = new Set([
   IMAGE_OFFLOAD_MIDDLEWARE_NAME,
 ]);
 
+const outsideDefaults = new WeakSet<object>();
+
+/**
+ * 標這一顆也排在預設疊前面，同 {@link OUTSIDE_DEFAULTS}。給名字由插件取、但要排在摘要器外面的：在工具清單加東西的那一顆排在裡面的話，
+ * 摘要器估不到加上的工具，撐過門檻也不壓縮。
+ *
+ * @returns 同一個物件。
+ */
+export function placeOutsideDefaults<M extends object>(middleware: M): M {
+  outsideDefaults.add(middleware);
+  return middleware;
+}
+
+const isOutside = (entry: AgentMiddleware): boolean =>
+  OUTSIDE_DEFAULTS.has(entry.name) || outsideDefaults.has(entry);
+
 /**
  * 把記憶渲染那半排到 `historyFromLog` 正前方（沒掛它就排在請求快照前，都沒有就留在讀檔那半後面）。
  *
@@ -158,7 +174,7 @@ function withMemoryPromptBeforeSnapshot(
  * 同名的原地換掉預設（兩段都找）；沒撞名的新 middleware 排在預設與尾段之間，或在
  * `appendNew: false` 時丟掉。
  *
- * **偏離基座的 `mergeMiddlewareStack`（登記，#1369）**：{@link OUTSIDE_DEFAULTS} 那幾個名字（沒撞名的）排在
+ * **偏離基座的 `mergeMiddlewareStack`（登記，#1369）**：{@link OUTSIDE_DEFAULTS} 那幾個名字與 {@link placeOutsideDefaults} 標的（沒撞名的）排在
  * **預設疊前面**，而不是後面。理由與限制見那個常數。偏離的是基座這個函式，不是 dsh：dsh 沒有這個洋蔥，
  * 它的壓縮在 `agent/pre-step`、早於 `agent/request` 的路由。保持原位的後果是摘要器永遠在換模型外面，
  * 而同名取代這條縫（摘要器的唯一入口）又不能動，所以搬的是它們，不是摘要器。
@@ -190,8 +206,8 @@ export function mergeMiddlewareStack(
       ? []
       : custom.filter((entry) => !defaultNames.has(entry.name) && !tailNames.has(entry.name));
   // 搬到預設疊前面的那幾顆，彼此維持 custom 給的先後（fold 槽位表：換模型在圖片省略外面）。
-  const outside = novelAll.filter((entry) => OUTSIDE_DEFAULTS.has(entry.name));
-  const novel = novelAll.filter((entry) => !OUTSIDE_DEFAULTS.has(entry.name));
+  const outside = novelAll.filter(isOutside);
+  const novel = novelAll.filter((entry) => !isOutside(entry));
   return [
     ...outside,
     ...replaceByName(defaults, defaultNames),

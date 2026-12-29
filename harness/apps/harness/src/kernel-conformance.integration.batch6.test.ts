@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 
-import { manifest, plugin } from '@nexus/plugin-mcp';
+import { manifest, MCP_HOST_BRIDGE_SERVICE, plugin } from '@nexus/plugin-mcp';
 import { leafShapeOf } from '@nexus/sdk/v2';
 import { describe, expect, it } from 'vitest';
 
@@ -55,9 +55,12 @@ function bindings(release: boolean): () => Bindings {
         }),
       },
       residue: () => live.size,
+      // 每輪開頭那一位只有 per-thread 的門面才掛（`lateMount`）。
+      threadServices: { [MCP_HOST_BRIDGE_SERVICE]: { lateMount: true } },
       samples: {
         'thread:admit': [['mcp__srv__echo']],
         'thread:section': [[{ call: undefined }]],
+        'thread:round': [[{ signal: new AbortController().signal, problemWith: () => undefined }]],
       },
     };
   };

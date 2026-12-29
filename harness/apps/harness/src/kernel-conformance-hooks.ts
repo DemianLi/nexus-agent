@@ -114,6 +114,10 @@ export function recordHooks(handles: Readonly<Record<string, HandleFactory>>): H
         else value('thread:section', section.text as string);
         return noop;
       },
+      round: (_name: string, listener: unknown) => {
+        callback('thread:round', listener);
+        return noop;
+      },
       on: (event: string, listener: unknown) => {
         callbackNamedByPlugin(`thread:${event}`, listener);
         return noop;

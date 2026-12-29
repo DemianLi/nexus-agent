@@ -1136,6 +1136,7 @@ export {
   AGENT_LOOP_KINDS,
   assembleAgent,
   mergeMiddlewareStack,
+  placeOutsideDefaults,
   subagentDefaultMiddleware,
 } from './agent-assembly.js';
 export {
