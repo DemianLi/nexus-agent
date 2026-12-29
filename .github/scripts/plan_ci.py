@@ -3,7 +3,8 @@
 兩個子指令：
 
     plan_ci.py plan            讀 changed.txt 與環境變數，把模式（`mode`）、要不要掃（`ts`）、要不要編沙箱 spawner（`rust`）、要不要打包驗證（`pack`）寫到 $GITHUB_OUTPUT
-    plan_ci.py light <dir>     輕的模式：讀 changed.txt，把要型別檢查的套件、要 format、lint、測試的檔寫進 <dir>
+    plan_ci.py light <dir>     輕的模式：讀 changed.txt，把要型別檢查的套件、要 format、lint、測試的檔寫進 <dir>；要不要跑真瀏覽器 e2e（`e2e`）、
+                               是不是交給 e2e-single 跑（`e2e_job`，不是就在 plan 裡跑）等寫到 $GITHUB_OUTPUT。讀環境變數 RUST（`plan` 算出的 `rust`）
 
 功能分支 → develop 的 PR 走輕的模式，只有動到 CI 自己時全跑；`develop → main` 的 PR、`main` 的 push、
 排隊的完整一輪一律全跑（#2088 決議第 5、15 條）。
@@ -604,6 +605,11 @@ def needs_node(scope: dict) -> bool:
     return bool(scope['typecheck'] or scope['format'] or scope['lint'] or scope['tests'] or scope['e2e'])
 
 
+def e2e_job(e2e: bool, sharded: bool, rust: bool) -> bool:
+    """真瀏覽器 e2e 要不要交給 e2e-single 那個 job：後面有 job（測試分片、spawner）可以一起跑才搬，否則只是多付一次安裝。"""
+    return e2e and (sharded or rust)
+
+
 def main(argv: list[str]) -> int:
     cmd = argv[1] if len(argv) > 1 else ''
     if cmd == 'plan':
@@ -631,6 +637,8 @@ def main(argv: list[str]) -> int:
                 fh.write(f"node={'true' if needs_node(scope) else 'false'}\n")
                 fh.write(f"typecheck={'true' if scope['typecheck'] else 'false'}\n")
                 fh.write(f"e2e={'true' if scope['e2e'] else 'false'}\n")
+                separate = e2e_job(scope['e2e'], bool(shards), os.environ.get('RUST') == 'true')
+                fh.write(f"e2e_job={'true' if separate else 'false'}\n")
                 fh.write(f"sharded={'true' if shards else 'false'}\n")
                 fh.write(f'test_shards={json.dumps([tsv(shard) or "-" for shard in shards])}\n')
         return 0

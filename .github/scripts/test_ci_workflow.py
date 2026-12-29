@@ -10,8 +10,9 @@
 - 輕的模式的 plan 永遠不被跳過、讀得到 develop-cache.yml 存的快取；只改 PR 內文不重跑 gate，例外是 develop → main 與清外部對照的 PR（#2090、#3125）；
 - test-harness 與 native agent loop 各自的四片讀同一份耗時（兩者分開存）、排隊的完整一輪各片上傳自己那一份、develop-cache.yml 收進 develop 的快取（#2093、#2498、#4101）；
 - sandbox-spawner 只在動到它、動到 CI、完整一輪時跑，不准自我跳過，出貨的建置不帶 test-hooks（#1946）；
-- web 的真瀏覽器 e2e 只在完整一輪跑，是自己 build 的獨立 job，不在 static 裡（#1602、#2517）；
-- 輕的模式 plan 成功、rust 為 false、其餘全是 skipped 時 gate 不起 job，條件涵蓋 gate 的每一個 needs；plan 也寫輕的模式的摘要（#2334）；
+- web 的真瀏覽器 e2e：e2e-single 在完整一輪與 plan 的 e2e_job 為 true 時跑，是自己 build 的獨立 job，不在 static 裡（#1602、#2517）；
+  哪一種 PR 在哪裡跑、gate 要什麼結果是一張真值表（E2ePlacement）；
+- 輕的模式 plan 成功、rust 為 false、e2e_job 不是 true、其餘全是 skipped 時 gate 不起 job，條件涵蓋 gate 的每一個 needs；plan 也寫輕的模式的摘要（#2334）；
 - setup 的 node_modules 快取：只接受完全命中、鍵涵蓋影響內容的檔、存取同一組路徑、只有 develop-cache.yml 存（#2334、#4101）；
 - 排隊的完整一輪（post-merge.yml）只能 dispatch、不存快取；develop-cache.yml 在 develop 上存快取、收耗時、跑視覺差異（#4101）。
 """
@@ -25,6 +26,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
@@ -45,7 +47,7 @@ SPAWNER_ACTION = ROOT / '.github' / 'actions' / 'sandbox-spawner' / 'action.yml'
 MUSL_INSTALL = ROOT / '.github' / 'scripts' / 'install-musl-debs.sh'
 WARM_MUSL = ROOT / '.github' / 'workflows' / 'warm-musl-debs.yml'
 
-# ci.yml 檔頭：免費額度同時 20 個 job。排隊合併、它等的完整一輪加上一張分片的功能 PR 同時跑，要在這之內。
+# ci.yml 檔頭：免費額度同時 20 個 job。排隊合併、它等的完整一輪加上一張分片、要跑真瀏覽器 e2e 的功能 PR 同時跑，要在這之內。
 JOB_LIMIT = 20
 LIGHT_IF = "steps.plan.outputs.mode == 'light'"
 TYPECHECK_CACHE = 'node_modules/.cache/nexus-typecheck'
@@ -287,13 +289,14 @@ class Gate(unittest.TestCase):
                 self.assertIn(f'[ "${key}" = "skipped" ] || fail', self.step['run'])
 
     def test_skips_only_when_plan_already_decided(self) -> None:
-        """plan 成功、輕的模式、rust 為 false、其餘全是 skipped 才不起 job，少一個就照跑。"""
+        """plan 成功、輕的模式、rust 為 false、e2e_job 不是 true、其餘全是 skipped 才不起 job，少一個就照跑。"""
         cond = ' '.join(self.gate['if'].split())
         self.assertTrue(cond.startswith('always() && !('), cond)
         for part in (
             "needs.plan.result == 'success'",
             "needs.plan.outputs.mode == 'light'",
             "needs.plan.outputs.rust == 'false'",
+            "needs.plan.outputs.e2e_job != 'true'",
         ):
             with self.subTest(part=part):
                 self.assertIn(part, cond)
@@ -320,7 +323,7 @@ class PackedInstallGate(unittest.TestCase):
     def run_gate(self, **env: str) -> int:
         step = next(s for s in load(CI)['jobs']['gate']['steps'] if s.get('name') == '彙總')
         base = {key: 'skipped' for key in step['env']}
-        base.update(PLAN='success', MODE='light', TS='false', RUST='true', PACK='true', FULL='false', SHARDED='false',
+        base.update(PLAN='success', MODE='light', TS='false', RUST='true', PACK='true', FULL='false', SHARDED='false', E2E_JOB='false',
                     SANDBOX_SPAWNER='success', PACKED_INSTALL='success', GITHUB_STEP_SUMMARY=os.devnull, PATH=os.environ['PATH'])
         base.update(env)
         return subprocess.run(['bash', '-c', step['run']], env=base, capture_output=True).returncode
@@ -350,7 +353,7 @@ class CheckOnlyGate(unittest.TestCase):
     def run_gate(self, **env: str) -> int:
         step = next(s for s in load(CI)['jobs']['gate']['steps'] if s.get('name') == '彙總')
         base = {key: 'skipped' for key in step['env']}
-        base.update(PLAN='success', MODE='full', TS='true', RUST='false', PACK='false', FULL='false', SHARDED='false',
+        base.update(PLAN='success', MODE='full', TS='true', RUST='false', PACK='false', FULL='false', SHARDED='false', E2E_JOB='false',
                     STATIC='success', TYPECHECK='success', TEST_PACKAGES='success', TEST_WEB='success',
                     TEST_HARNESS='success', NODE_COMPAT='success', COMPOSITION_BIN='success',
                     GITHUB_STEP_SUMMARY=os.devnull, PATH=os.environ['PATH'])
@@ -412,7 +415,7 @@ class TestLight(unittest.TestCase):
         base = {key: 'skipped' for key in self.gate['env']}
         if env.get('SHARDED') == 'true':
             base['COMPOSITION_BIN'] = 'success'
-        base.update(PLAN='success', MODE='light', TS='false', RUST='false', PACK='false', FULL='false',
+        base.update(PLAN='success', MODE='light', TS='false', RUST='false', PACK='false', FULL='false', E2E_JOB='false',
                     GITHUB_STEP_SUMMARY=os.devnull, PATH=os.environ['PATH'])
         base.update(env)
         return subprocess.run(['bash', '-c', self.gate['run']], env=base, capture_output=True).returncode
@@ -521,7 +524,7 @@ class PerDir(unittest.TestCase):
 
 
 # 接在中間那一段某個 job 後面跑的：跟它依序，不另外佔一格。
-CHAINED = {'packed-install': 'sandbox-spawner', 'e2e-native': 'e2e-single'}
+CHAINED = {'packed-install': 'sandbox-spawner', 'e2e-native': 'e2e-single', 'sandbox-spawner-arm64': 'test-web'}
 LIGHT_ONLY = ('test-light',)
 FEEDS = {'composition-bin': 'test-harness'}
 COMPOSITION_NEEDS = ['plan', 'composition-bin']
@@ -555,26 +558,29 @@ def full_peak(jobs: dict) -> int:
 
 class Budget(unittest.TestCase):
     def test_peak_matches_header(self) -> None:
-        self.assertEqual(full_peak(load(CI)['jobs']), 13)
+        self.assertEqual(full_peak(load(CI)['jobs']), 12)
 
     def test_queue_full_run_and_a_sharded_light_gate_fit(self) -> None:
         """ci.yml 檔頭的算式：排隊合併自己那一個 job，加上它等的完整一輪的峰值（ci.yml 中間那一段加上 post-merge.yml 的 native agent loop），
-        加上一張分片的功能 PR（#4101）。"""
+        加上一張分片、要跑真瀏覽器 e2e 的功能 PR（#4101）。"""
         jobs = load(CI)['jobs']
-        # 輕的一輪是 plan，plan 沒成功或 rust 為 true 時才接 gate：中間那一段都只在全跑時跑，gate 等 plan 跑完才開始，同時只有 1 個。
+        # 輕的一輪先是 plan，中間那一段看 plan 的輸出，gate 等它們跑完才開始。
         self.assertEqual(jobs['sandbox-spawner']['needs'], 'plan')
         self.assertIn('sandbox-spawner', jobs['gate']['needs'])
-        # sandbox-spawner-arm64、e2e-single、e2e-native 與 e2e-per-thread 只在完整一輪跑，功能 PR 上不跑。
-        # e2e-native 的 if 另外帶 `!cancelled()`（理由見 E2eNative），也要 `inputs.full`。
-        post_merge_only = ('sandbox-spawner-arm64', 'e2e-single', 'e2e-per-thread')
-        for name in post_merge_only:
-            self.assertEqual(jobs[name]['if'], 'inputs.full', name)
-        self.assertIn('&& inputs.full &&', jobs['e2e-native']['if'])
+        # sandbox-spawner-arm64、e2e-native 與 e2e-per-thread 只在完整一輪跑，功能 PR 上不跑。前兩個接在別的 job 後面，
+        # if 另外帶 `!cancelled()`（理由見 E2eNative），也要 `inputs.full`。
+        post_merge_only = ('sandbox-spawner-arm64', 'e2e-native', 'e2e-per-thread')
+        self.assertEqual(jobs['e2e-per-thread']['if'], 'inputs.full')
+        for name in ('sandbox-spawner-arm64', 'e2e-native'):
+            self.assertIn('&& inputs.full &&', jobs[name]['if'], name)
         for name, job in jobs.items():
-            if name not in ('plan', 'gate', 'sandbox-spawner', 'packed-install', 'e2e-native', 'composition-bin', *LIGHT_ONLY, *post_merge_only):
+            if name not in ('plan', 'gate', 'sandbox-spawner', 'packed-install', 'e2e-single', 'composition-bin', *LIGHT_ONLY, *post_merge_only):
                 self.assertTrue(job['if'].startswith("needs.plan.outputs.mode == 'full'"), name)
         self.assertEqual(jobs['test-light']['needs'], COMPOSITION_NEEDS)
-        sharded = len(jobs['test-light']['strategy']['matrix']['include'])
+        # 功能 PR 上 e2e-single 跟 test-light 同時跑，自己一格。
+        self.assertEqual(jobs['e2e-single']['needs'], 'plan')
+        self.assertNotIn('strategy', jobs['e2e-single'])
+        light = len(jobs['test-light']['strategy']['matrix']['include']) + 1
         post_merge = load(POST_MERGE)['jobs']
         native = post_merge['native-loop']['strategy']['matrix']['shard']
         self.assertEqual(post_merge['native-loop']['needs'], ['native-durations', 'native-composition-bin'])
@@ -584,8 +590,8 @@ class Budget(unittest.TestCase):
         self.assertEqual(set(post_merge), {'full', 'native-durations', 'native-composition-bin', 'native-loop', 'report'})
         queue = len(load(QUEUE)['jobs'])
         self.assertEqual(queue, 1)
-        self.assertEqual(queue + full_peak(jobs) + len(native) + sharded, 20)
-        self.assertLessEqual(queue + full_peak(jobs) + len(native) + sharded, JOB_LIMIT)
+        self.assertEqual(queue + full_peak(jobs) + len(native) + light, 20)
+        self.assertLessEqual(queue + full_peak(jobs) + len(native) + light, JOB_LIMIT)
 
 
 class HostMcpConformance(unittest.TestCase):
@@ -1285,7 +1291,10 @@ class SandboxSpawner(unittest.TestCase):
 
     def test_arm64_builds_and_tests_only_in_the_post_merge_run(self) -> None:
         job = self.ci['jobs']['sandbox-spawner-arm64']
-        self.assertEqual(job['if'], 'inputs.full')
+        # 接在 test-web 後面不另佔一格；預設要 test-web 成功才跑，所以用 `!cancelled()` 換掉，plan 沒成功仍不跑。
+        self.assertEqual(job['needs'], ['plan', 'test-web'])
+        cond = job['if'].removeprefix('${{').removesuffix('}}').strip()
+        self.assertEqual(cond, "!cancelled() && inputs.full && needs.plan.result == 'success'")
         self.assertEqual(job['runs-on'], 'ubuntu-24.04-arm')
         use = next(s for s in job['steps'] if s.get('uses') == './.github/actions/sandbox-spawner')
         self.assertNotIn('with', use, 'arm64 不出貨，不打 bundle')
@@ -1464,7 +1473,8 @@ class Mode(unittest.TestCase):
 
 
 class WebE2e(unittest.TestCase):
-    """真瀏覽器 e2e（#1602）只在完整一輪跑：沒有 `if` 就進了 PR 的全跑，排到 build 前面就開不到 dist。
+    """真瀏覽器 e2e（#1602）在完整一輪與 plan 的 e2e_job 為 true 時跑：沒有 `if` 就進了 PR 的全跑，排到 build 前面就開不到 dist。
+    哪一種 PR 在哪裡跑見 E2ePlacement。
     它是跟 static 平行的獨立 job（#2517）：放進 static 就跟護欄依序跑，static 成了整輪最長的那一段。"""
 
     def setUp(self) -> None:
@@ -1472,8 +1482,8 @@ class WebE2e(unittest.TestCase):
         self.job = self.ci['jobs']['e2e-single']
         self.names = [step.get('name') for step in self.job['steps']]
 
-    def test_runs_only_post_merge_after_build(self) -> None:
-        self.assertEqual(self.job['if'], 'inputs.full')
+    def test_runs_when_full_or_plan_hands_it_over_after_build(self) -> None:
+        self.assertEqual(self.job['if'], "inputs.full || needs.plan.outputs.e2e_job == 'true'")
         self.assertEqual(self.job['needs'], 'plan')
         e2e = self.job['steps'][self.names.index('真瀏覽器 e2e')]
         self.assertEqual(e2e['run'], 'pnpm --filter @nexus/web --fail-if-no-match run test:e2e')
@@ -1483,6 +1493,13 @@ class WebE2e(unittest.TestCase):
         self.assertLess(build.index('pnpm run build:lib'), build.index('pnpm --filter @nexus/web --fail-if-no-match run build'))
         self.assertLess(self.names.index('建置 lib 與 web'), self.names.index('真瀏覽器 e2e'))
 
+    def test_every_step_runs_and_counts_wherever_the_job_runs(self) -> None:
+        """gate 只看 job 的結果：某一步帶 `if` 被跳過，或帶 `continue-on-error` 紅了不算，job 照樣是 success，e2e 沒跑也放行。"""
+        self.assertNotIn('continue-on-error', self.job)
+        for step in self.job['steps']:
+            with self.subTest(step=step.get('name') or step.get('uses')):
+                self.assertFalse({'if', 'continue-on-error'} & set(step))
+
     def test_not_serialized_in_static(self) -> None:
         runs = [step.get('run', '') for step in self.ci['jobs']['static']['steps']]
         self.assertFalse(any('test:e2e' in run for run in runs))
@@ -1491,13 +1508,172 @@ class WebE2e(unittest.TestCase):
         steps = self.ci['jobs']['plan']['steps']
         names = [step.get('name') for step in steps]
         light = steps[names.index('真瀏覽器 e2e（single）')]
-        self.assertEqual(light['if'], f"{LIGHT_IF} && steps.scope.outputs.e2e == 'true'")
+        self.assertEqual(light['if'], f"{LIGHT_IF} && steps.scope.outputs.e2e == 'true' && steps.scope.outputs.e2e_job != 'true'")
         self.assertNotIn('env', light)
         single = self.job['steps']
         expected = single[self.names.index('建置 lib 與 web')]['run'].split('\n')[:-1]
         expected.append(single[self.names.index('真瀏覽器 e2e')]['run'])
         self.assertEqual(light['run'].strip().split('\n'), expected)
         self.assertLess(names.index('型別檢查、format、lint、測試'), names.index('真瀏覽器 e2e（single）'))
+
+
+def evaluate(expression: str, context: dict[str, object]) -> object:
+    """算 ci.yml 的運算式。只認這支檔用到的寫法：`&&`、`||`、`!`、`==`、`!=`、括號、字串、狀態函式與 context；沒給的 context 是空字串，同 GitHub。"""
+    text = expression.strip().removeprefix('${{').removesuffix('}}')
+
+    def convert(match: re.Match[str]) -> str:
+        token = match.group(0)
+        if token.startswith("'") or token == '!=':
+            return token
+        if token in ('&&', '||', '!'):
+            return {'&&': ' and ', '||': ' or ', '!': ' not '}[token]
+        return {'always()': 'True', 'cancelled()': 'False'}.get(token) or repr(context.get(token, ''))
+
+    code = re.sub(r"'[^']*'|!=|&&|\|\||!|(?:always|cancelled)\(\)|[A-Za-z_][\w-]*(?:\.[\w-]+)+", convert, text)
+    return eval(' '.join(code.split()), {'__builtins__': {}})
+
+
+def as_env(value: object) -> str:
+    return {True: 'true', False: 'false'}.get(value, value) if isinstance(value, bool) else str(value)
+
+
+class E2ePlacement(unittest.TestCase):
+    """真瀏覽器 e2e 在哪裡跑的真值表：拿 ci.yml 的 if 與輸出、plan_ci.py 的 light、gate 的 if 與判斷段實際算一輪。
+
+    該跑的 e2e-single 沒跑而 gate 照樣過，就是漏跑的 PR 合得進去；required check 的 skipped 算通過，所以 gate 不起 job 也算過。
+    """
+
+    # （哪一輪, 要跑 e2e, 分片, rust）→（e2e-single 跑不跑, plan 那一步跑不跑, gate 要 e2e-single 的結果）。
+    # 全跑沒有輕的範圍，e2e 與分片兩欄不該有影響。
+    TABLE = {
+        ('完整一輪', False, False, False): (True, False, 'success'),
+        ('完整一輪', False, False, True): (True, False, 'success'),
+        ('完整一輪', False, True, False): (True, False, 'success'),
+        ('完整一輪', False, True, True): (True, False, 'success'),
+        ('完整一輪', True, False, False): (True, False, 'success'),
+        ('完整一輪', True, False, True): (True, False, 'success'),
+        ('完整一輪', True, True, False): (True, False, 'success'),
+        ('完整一輪', True, True, True): (True, False, 'success'),
+        ('全跑', False, False, False): (False, False, 'skipped'),
+        ('全跑', False, False, True): (False, False, 'skipped'),
+        ('全跑', False, True, False): (False, False, 'skipped'),
+        ('全跑', False, True, True): (False, False, 'skipped'),
+        ('全跑', True, False, False): (False, False, 'skipped'),
+        ('全跑', True, False, True): (False, False, 'skipped'),
+        ('全跑', True, True, False): (False, False, 'skipped'),
+        ('全跑', True, True, True): (False, False, 'skipped'),
+        ('輕的', False, False, False): (False, False, 'skipped'),
+        ('輕的', False, False, True): (False, False, 'skipped'),
+        ('輕的', False, True, False): (False, False, 'skipped'),
+        ('輕的', False, True, True): (False, False, 'skipped'),
+        ('輕的', True, False, False): (False, True, 'skipped'),
+        ('輕的', True, False, True): (True, False, 'success'),
+        ('輕的', True, True, False): (True, False, 'success'),
+        ('輕的', True, True, True): (True, False, 'success'),
+    }
+    RESULTS = ('success', 'failure', 'cancelled', 'skipped')
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.jobs = load(CI)['jobs']
+        cls.plan_steps = {s.get('id') or s.get('name'): s for s in cls.jobs['plan']['steps']}
+
+    def plan(self, kind: str, e2e: bool, sharded: bool, rust: bool) -> tuple[dict[str, object], bool]:
+        """plan 跑完之後的 context，以及它自己那一步 e2e 跑不跑。"""
+        context: dict[str, object] = {
+            'inputs.full': kind == '完整一輪',
+            'steps.plan.outputs.mode': 'light' if kind == '輕的' else 'full',
+            'steps.plan.outputs.ts': as_env(kind != '輕的'),
+            'steps.plan.outputs.rust': as_env(rust),
+            'steps.plan.outputs.pack': 'false',
+        }
+        scope = self.plan_steps['scope']
+        if evaluate(scope['if'], context):
+            tests = {plan_ci.NEEDS_COMPOSITION_DIR: ['src/a.test.ts']} if sharded else {}
+            selected = {'typecheck': [], 'format': [], 'lint': {}, 'tests': tests, 'e2e': e2e}
+            with tempfile.TemporaryDirectory() as tmp:
+                output = Path(tmp) / 'output'
+                env = {key: as_env(evaluate(value, context)) for key, value in scope['env'].items()}
+                with mock.patch.object(plan_ci, 'light_scope', return_value=selected), \
+                        mock.patch.object(plan_ci, 'read_changed', return_value=[]), \
+                        mock.patch.dict(os.environ, {**env, 'GITHUB_OUTPUT': str(output)}), \
+                        mock.patch('sys.stdout'):
+                    self.assertEqual(plan_ci.main(['plan_ci.py', 'light', str(Path(tmp) / 'light')]), 0)
+                for line in output.read_text(encoding='utf-8').splitlines():
+                    key, value = line.split('=', 1)
+                    context[f'steps.scope.outputs.{key}'] = value
+        for key, value in self.jobs['plan']['outputs'].items():
+            context[f'needs.plan.outputs.{key}'] = as_env(evaluate(value, context))
+        return context, bool(evaluate(self.plan_steps['真瀏覽器 e2e（single）']['if'], context))
+
+    def run_jobs(self, context: dict[str, object], forced: dict[str, str]) -> dict[str, str]:
+        """每個 job 的結果。`forced` 蓋掉算出來的；if 沒有狀態函式時，needs 有一個不是 success 就 skipped，同 GitHub。"""
+        results = {'plan': forced.get('plan', 'success')}
+
+        def resolve(name: str) -> str:
+            if name not in results:
+                job = self.jobs[name]
+                needs = [job['needs']] if isinstance(job['needs'], str) else job['needs']
+                seen = dict(context)
+                for need in needs:
+                    seen[f'needs.{need}.result'] = resolve(need)
+                own_status = re.search(r'\b(always|cancelled)\(\)', job['if'])
+                ready = own_status or all(results[need] == 'success' for need in needs)
+                results[name] = forced.get(name) or ('success' if ready and evaluate(job['if'], seen) else 'skipped')
+            return results[name]
+
+        for name in self.jobs:
+            if name != 'gate':
+                resolve(name)
+        return results
+
+    def gate_passes(self, context: dict[str, object], results: dict[str, str]) -> bool:
+        seen = {**context, **{f'needs.{name}.result': result for name, result in results.items()}}
+        gate = self.jobs['gate']
+        if not evaluate(gate['if'], seen):
+            return True
+        step = next(s for s in gate['steps'] if s.get('name') == '彙總')
+        env = {key: as_env(evaluate(value, seen)) for key, value in step['env'].items()}
+        env.update(GITHUB_STEP_SUMMARY=os.devnull, PATH=os.environ['PATH'])
+        return subprocess.run(['bash', '-c', step['run']], env=env, capture_output=True).returncode == 0
+
+    def test_table_covers_every_combination(self) -> None:
+        flags = (False, True)
+        self.assertEqual(set(self.TABLE), {(k, e, s, r) for k in ('完整一輪', '全跑', '輕的') for e in flags for s in flags for r in flags})
+
+    def test_every_cell(self) -> None:
+        for cell, (single, in_plan, wanted) in self.TABLE.items():
+            context, step_runs = self.plan(*cell)
+            results = self.run_jobs(context, {})
+            with self.subTest(cell=cell):
+                self.assertEqual((results['e2e-single'] == 'success', step_runs), (single, in_plan))
+            for result in self.RESULTS:
+                with self.subTest(cell=cell, e2e_single=result):
+                    passed = self.gate_passes(context, {**results, 'e2e-single': result})
+                    self.assertEqual(passed, result == wanted)
+
+    def test_gate_still_judges_when_every_job_was_skipped_by_mistake(self) -> None:
+        """該跑 e2e-single 的一輪連同分片整排 skipped：gate 不起 job 就算通過，所以 e2e_job 為 true 時一定要起。"""
+        context, _ = self.plan('輕的', True, True, False)
+        results = {name: 'skipped' for name in self.jobs if name not in ('plan', 'gate')} | {'plan': 'success'}
+        self.assertFalse(self.gate_passes(context, results))
+
+    def test_gate_rejects_an_unknown_flag(self) -> None:
+        context, _ = self.plan('全跑', False, False, True)
+        results = self.run_jobs(context, {})
+        self.assertTrue(self.gate_passes(context, results))
+        self.assertFalse(self.gate_passes({**context, 'needs.plan.outputs.e2e_job': ''}, results))
+
+    def test_arm64_runs_whatever_test_web_did(self) -> None:
+        context, _ = self.plan('完整一輪', False, False, True)
+        for result in self.RESULTS:
+            with self.subTest(test_web=result):
+                self.assertEqual(self.run_jobs(context, {'test-web': result})['sandbox-spawner-arm64'], 'success')
+        self.assertEqual(self.run_jobs(context, {'plan': 'failure'})['sandbox-spawner-arm64'], 'skipped')
+        for kind in ('全跑', '輕的'):
+            with self.subTest(kind=kind):
+                context, _ = self.plan(kind, True, True, True)
+                self.assertEqual(self.run_jobs(context, {})['sandbox-spawner-arm64'], 'skipped')
 
 
 class TypecheckCache(unittest.TestCase):
@@ -1606,7 +1782,7 @@ class CompositionBinaries(unittest.TestCase):
         def run(**env: str) -> int:
             base = {key: 'skipped' for key in step['env']}
             base.update(PLAN='success', MODE='light', TS='false', RUST='false', PACK='false', FULL='false',
-                        SHARDED='false', GITHUB_STEP_SUMMARY=os.devnull, PATH=os.environ['PATH'])
+                        SHARDED='false', E2E_JOB='false', GITHUB_STEP_SUMMARY=os.devnull, PATH=os.environ['PATH'])
             base.update(env)
             return subprocess.run(['bash', '-c', step['run']], env=base, capture_output=True).returncode
 
@@ -1622,7 +1798,7 @@ class CompositionBinaries(unittest.TestCase):
 
         def run(composition_bin: str) -> int:
             base = {key: 'skipped' for key in step['env']}
-            base.update(PLAN='success', MODE='full', TS='true', RUST='true', PACK='true', FULL='false', SHARDED='false',
+            base.update(PLAN='success', MODE='full', TS='true', RUST='true', PACK='true', FULL='false', SHARDED='false', E2E_JOB='false',
                         STATIC='success', TYPECHECK='success', TEST_PACKAGES='success', TEST_WEB='success',
                         TEST_HARNESS='success', NODE_COMPAT='success', SANDBOX_SPAWNER='success', PACKED_INSTALL='success',
                         COMPOSITION_BIN=composition_bin, GITHUB_STEP_SUMMARY=os.devnull, PATH=os.environ['PATH'])
