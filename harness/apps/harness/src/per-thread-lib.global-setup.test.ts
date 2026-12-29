@@ -135,6 +135,23 @@ describe('per-thread 整合測試開跑前編 lib', () => {
     expect(fake.build).toHaveBeenCalledTimes(2);
   });
 
+  it('第一次編失敗，之後 watch 重跑照樣再編', () => {
+    const failure = new TypeError('build');
+    fake.build.mockImplementation(() => {
+      throw failure;
+    });
+    let rerun: ((specifications: { moduleId: string }[]) => void) | undefined;
+    const project = {
+      vitest: { state: { getPaths: () => [PER_THREAD] } },
+      onTestsRerun: (listener: typeof rerun) => {
+        rerun = listener;
+      },
+    } as unknown as TestProject;
+    expect(() => setup(project)).toThrow(failure);
+    expect(() => rerun?.([{ moduleId: PER_THREAD }])).toThrow(failure);
+    expect(fake.build).toHaveBeenCalledTimes(2);
+  });
+
   it('編完才刪：lib 底下只留這一輪寫出來的 .js，lib/types 與 lib 以外不動', () => {
     let missingAtBuild: string[] | undefined;
     fake.build.mockImplementation(() => {
