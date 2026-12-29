@@ -18,12 +18,9 @@ const MCP_FAILURE_CODES: ReadonlySet<string> = new Set([
   'MCP_DISABLED',
 ]);
 
-/** 工具失敗的結果共用的前綴（`@nexus/core` 的 `toolRefusal`）。 */
-const ERROR_PREFIX = 'Error: ';
-
-/** 失敗的工具要給人看的字：上面那幾種只有第一行、不帶前綴，其餘原樣。 */
+/** 失敗的工具要給人看的字：上面那幾種只有第一行、去掉 `@nexus/core` 的 `toolRefusal` 加的前綴，其餘原樣。 */
 export function shownToolError(error: string, code: string | undefined): string {
   if (code === undefined || !MCP_FAILURE_CODES.has(code)) return error;
   const [line = ''] = error.split('\n', 1);
-  return line.startsWith(ERROR_PREFIX) ? line.slice(ERROR_PREFIX.length) : line;
+  return line.replace(/^Error: /u, '');
 }
