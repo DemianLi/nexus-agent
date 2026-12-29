@@ -11,6 +11,7 @@ import { sessionDurabilityToken } from '@nexus/session';
 import type { SessionLog } from '@nexus/session';
 import { SessionRegistrations } from '@nexus/session/provider';
 import { SkillSourceRegistrations } from '@nexus/skills/provider';
+import type { ToolGateRuleSet } from '@nexus/tools';
 import type { ToolGate } from '@nexus/tools/provider';
 import { ToolRegistrations } from '@nexus/tools/provider';
 
@@ -187,8 +188,13 @@ export class LeafTree implements FunctionPluginHost {
         threadSource({
           ...thread,
           gate: (listener) => thread.gate(this.authorizeKernelGate(rowId, { listener }).listener!),
-          gateRules: (ruleSet) =>
-            thread.gateRules!(this.authorizeKernelGate(rowId, { ruleSet }).ruleSet!),
+          gateRules: (rules) => {
+            const authorized = (ruleSet: ToolGateRuleSet): ToolGateRuleSet =>
+              this.authorizeKernelGate(rowId, { ruleSet }).ruleSet!;
+            return thread.gateRules!(
+              typeof rules === 'function' ? () => authorized(rules()) : authorized(rules),
+            );
+          },
         }),
       options,
     );

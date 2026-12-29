@@ -101,7 +101,8 @@ export function recordHooks(handles: Readonly<Record<string, HandleFactory>>): H
         callback('thread:gate', listener);
         return noop;
       },
-      gateRules: (rules: unknown) => {
+      gateRules: (given: unknown) => {
+        const rules: unknown = typeof given === 'function' ? (given as () => unknown)() : given;
         value('tools:gateRules', rules as HookOutput<'tools:gateRules'>);
         return noop;
       },

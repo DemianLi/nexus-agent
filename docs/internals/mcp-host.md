@@ -44,7 +44,7 @@
 3. 定下這一輪每一台的狀態、工具、資源和使用說明。工具清單、執行、提示詞、資源工具和訊息都讀這一份。
 4. 狀態跟日誌裡最後講過的不同，就附一則訊息。沒講過的當作可用。
 
-核准規則在掛載失敗時就登記，用名字前綴比，因為之後登記不進去。對話關掉時中止進行中的 `open`，收掉開到的。
+有要問人的列沒連上時，掛載當下就登記一位核准閘門，因為之後登記不進去。它的規則每次判斷時重算（`mcpLateApprovalRules`）：名字登記給哪一台，就照那一台的設定；沒登記的才比還沒連上那幾台的前綴，照問。憑證在每次再 `open` 之前重新解。對話關掉時中止進行中的 `open`，收掉開到的。
 
 訊息是 `user/message`，來源是 `{ "kind": "plugin", "plugin": "mcp-server-state" }`，`additional_kwargs` 帶記號：
 
@@ -54,7 +54,7 @@
 
 - 一則講一台，同一台以最後一則為準。畫面只讀記號，不讀文字。
 - `state` 有四種：`not-connected`（每次提問會再試）、`unavailable`（停用、撞名、本地設定問題）、`available`、`removed`（設定裡沒有這台了）。
-- 設定裡一台 MCP 都不剩時，`removed` 由 `harness/apps/harness/src/mcp-removed-notice.ts` 發。
+- `removed` 只由 `harness/apps/harness/src/mcp-removed-notice.ts` 發，只看設定清單：沒有那一列，或寫了 `disabled: true`。列還在而這次掛不上的不發。其餘三種由 `rounds.ts` 發。
 - 失敗原因不進訊息、提示詞和記號，只在伺服器日誌。
 
 ## 哪個檔負責什麼

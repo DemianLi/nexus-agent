@@ -3,15 +3,23 @@
  * 宿主是假的：`open` 回清單與 `ready`，`call` 回固定結果；量的是外掛送了什麼、模型叫工具拿到什麼。
  */
 
+import { tool } from '@langchain/core/tools';
 import { CHANNEL_SERVICE, createHostServicesPlugin } from '@nexus/core';
 import type { PluginRegistry } from '@nexus/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 
-import { MCP_HOST_BRIDGE_SERVICE, MCP_HOST_ROW_SERVICE, MCP_POOL_SERVICE } from './index.js';
+import {
+  MCP_CREDENTIALS_SERVICE,
+  MCP_HOST_BRIDGE_SERVICE,
+  MCP_HOST_ROW_SERVICE,
+  MCP_POOL_SERVICE,
+} from './index.js';
 import type { McpHostRowBuilder, McpPluginOptions } from './index.js';
 import { HostMcpClient } from './host-pool.js';
 import type { HostCaller, HostCallOptionsLike } from './host-pool.js';
 import { loadPlugins, mcpEntry } from './load-with-adapter.js';
+import { McpRounds } from './rounds.js';
 
 const cleanup: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -189,13 +197,14 @@ describe('MCP 連線走宿主', () => {
 type Answer = { code: string } | { tools?: string[]; [key: string]: unknown } | 'never';
 
 function lateHost(...answers: Answer[]) {
-  const opens: { aborted: () => boolean }[] = [];
+  const opens: { aborted: () => boolean; server: unknown }[] = [];
   const caller: HostCaller = {
     lateMount: true,
     onReady: () => () => undefined,
-    call: (_service, _method, _payload, { signal, onChunk, onId } = {}) => {
+    call: (_service, _method, payload, { signal, onChunk, onId } = {}) => {
       const answer = answers[opens.length] ?? { warning: '還是不行' };
-      opens.push({ aborted: () => signal?.aborted === true });
+      const { server } = payload as { server: unknown };
+      opens.push({ aborted: () => signal?.aborted === true, server });
       onId?.(opens.length);
       if (answer !== 'never') {
         if ('code' in answer)
@@ -222,11 +231,16 @@ function lateHost(...answers: Answer[]) {
   return { caller, opens };
 }
 
-async function late(host: ReturnType<typeof lateHost>, row: McpPluginOptions = options) {
+async function late(
+  host: ReturnType<typeof lateHost>,
+  row: McpPluginOptions = options,
+  services: Record<string, unknown> = {},
+) {
   const { registry, dispose } = await mounted(
     {
       [MCP_HOST_ROW_SERVICE]: ({ serverName }: { serverName: string }) => ({ serverName }),
       [MCP_HOST_BRIDGE_SERVICE]: host.caller,
+      ...services,
     },
     row,
   );
@@ -300,6 +314,96 @@ describe('per-thread：掛載時沒連上的那一台', () => {
     await round();
     expect(host.opens).toHaveLength(2);
     expect(prompt()).toContain('- "srv": currently unavailable');
+  });
+
+  it('憑證每次再試都重新解：找不到的補上、值換過的用新的；找不到的那幾次不碰宿主', async () => {
+    const host = lateHost({ warning: '401' }, { warning: '401' }, { tools: ['echo'] });
+    const values: (string | undefined)[] = [undefined, undefined, '舊值', '舊值', '新值'];
+    let resolved = 0;
+    const { prompt, round } = await late(
+      host,
+      {
+        ...options,
+        connection: {
+          transport: 'http',
+          url: 'https://mcp.example.test/mcp',
+          headers: { 'X-Token': { credential: 'CRM' } },
+        },
+      },
+      {
+        [MCP_CREDENTIALS_SERVICE]: { resolve: () => values[resolved++] },
+        [MCP_HOST_ROW_SERVICE]: (_config: unknown, credentials: Map<string, string>) => ({
+          token: credentials.get('CRM'),
+        }),
+      },
+    );
+    expect(prompt()).toContain('- "srv": not connected');
+    vi.advanceTimersByTime(2_000);
+    for (let index = 0; index < 4; index += 1) await round();
+    expect(host.opens.map(({ server }) => server)).toEqual(
+      ['舊值', '舊值', '新值'].map((token) => ({ token })),
+    );
+    expect(prompt()).not.toContain('cannot be used now');
+  });
+
+  it('不是憑證引用的問題（宿主列造不出來、授權直接寫成字串而太短）：目前不能用，不再試', async () => {
+    const connection = { transport: 'http', url: 'https://mcp.example.test/mcp' } as const;
+    const refuse = () => {
+      throw new Error('造不出來');
+    };
+    for (const [row, services] of [
+      [options, { [MCP_HOST_ROW_SERVICE]: refuse }],
+      [{ ...options, connection: { ...connection, headers: { Authorization: 'x' } } }, {}],
+    ] as const) {
+      const host = lateHost();
+      const { prompt, round } = await late(host, row, services);
+      vi.advanceTimersByTime(2_000);
+      await round();
+      expect(prompt()).toContain('- "srv": currently unavailable');
+      expect(host.opens).toEqual([]);
+    }
+  });
+
+  it('連上之後才掛不起來的那一列（資源工具撞名）：從每輪開頭的名單上拿掉', async () => {
+    const added = vi.spyOn(McpRounds.prototype, 'add');
+    const squatter = {
+      plugin: {
+        name: 'squatter',
+        apply: (registry: PluginRegistry) => {
+          registry.tools.register(
+            tool(() => '', { name: 'read_mcp_resource', description: 'd', schema: z.object({}) }),
+          );
+        },
+      },
+    };
+    await expect(
+      loadPlugins([
+        createHostServicesPlugin({
+          [MCP_HOST_ROW_SERVICE]: ({ serverName }: { serverName: string }) => ({ serverName }),
+          [MCP_HOST_BRIDGE_SERVICE]: lateHost({ tools: ['echo'] }).caller,
+        } as never),
+        squatter,
+        mcpEntry({ ...options, failOnStartupError: true }),
+      ]),
+    ).rejects.toThrow('read_mcp_resource');
+    const rounds = added.mock.contexts[0] as McpRounds | undefined;
+    added.mockRestore();
+    expect(rounds?.gateRules().rules).toEqual([]);
+  });
+
+  it('幾台都沒連上：每條 thread 只掛一位核准閘門', async () => {
+    const row = (serverName: string) =>
+      mcpEntry({ ...options, serverName, approval: { default: 'ask' } });
+    const { registry, dispose } = await loadPlugins([
+      createHostServicesPlugin({
+        [MCP_HOST_ROW_SERVICE]: ({ serverName }: { serverName: string }) => ({ serverName }),
+        [MCP_HOST_BRIDGE_SERVICE]: lateHost().caller,
+      } as never),
+      row('a'),
+      row('b'),
+    ]);
+    cleanup.push(dispose);
+    expect(registry.approvals.listeners()).toHaveLength(1);
   });
 
   it('掛載當下就登記核准規則；default: allow 與不會再試的不登記', async () => {

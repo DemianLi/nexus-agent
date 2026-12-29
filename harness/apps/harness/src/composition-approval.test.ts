@@ -77,6 +77,32 @@ describe('組合模式的核准判斷', () => {
     expect(sent[2]![1]).toEqual({ ...asked, name: 'ls', callId: 'c' });
   });
 
+  it('規則給函式的：每次呼叫讀一次，內容換了送新的一條鏈，沒換不重送', async () => {
+    const { link, sent } = fakeLink(allowing);
+    let reason = '甲';
+    const live = gateRulesListener(
+      () => ({ rules: [{ match: { kind: 'any' }, decision: 'ask', reason: [reason] }] }),
+      () => undefined,
+    );
+    const judge = createCompositionApprovalJudge(link, () => undefined)(
+      [entry(live)],
+      () => undefined,
+    );
+    await judge(EXEC, around());
+    await judge(EXEC, around());
+    reason = '乙';
+    await judge(EXEC, around());
+    expect(sent.map(([method]) => method)).toEqual([
+      'approval_gates',
+      'approval_judge',
+      'approval_judge',
+      'approval_gates',
+      'approval_judge',
+    ]);
+    expect(JSON.stringify(sent[3]![1])).toContain('乙');
+    expect(sent[4]![1]).toMatchObject({ chain: 2 });
+  });
+
   it('補判帶 recheck；空的 callId 不帶', async () => {
     const { link, sent } = fakeLink(allowing);
     const judge = createCompositionApprovalJudge(link, () => undefined)([rules], () => undefined);

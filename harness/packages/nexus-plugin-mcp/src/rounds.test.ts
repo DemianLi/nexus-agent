@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { McpRounds, McpServerRow, ROUND_WAIT_MS } from './rounds.js';
 import type { McpConnection, McpOpening } from './rounds.js';
+import type { McpApproval } from './approval.js';
 import {
   AnnouncedStates,
   MCP_SERVER_STATE_MARKER,
@@ -25,6 +26,7 @@ function connection(...names: string[]): McpConnection & { off: boolean; dispose
     off: false,
     disposed: 0,
     tools: names.map((name) => ({ name }) as never),
+    rawNameOf: new Map(names.map((name) => [name, name.split('__').at(-1)!])),
     source: { instructions: '', request: () => Promise.resolve(undefined) },
     hidden: () => made.off,
     dispose: () => {
@@ -36,19 +38,18 @@ function connection(...names: string[]): McpConnection & { off: boolean; dispose
 }
 
 /** 一台還沒連上的；每次 `open` 由測試決定什麼時候、怎麼落定。 */
-function waiting(name: string) {
+function waiting(name: string, approval: McpApproval = { default: 'allow' }) {
   const opens: ((opening: McpOpening) => void)[] = [];
   const warnings: string[] = [];
-  const row = new McpServerRow(name, (message) => warnings.push(message), {
-    state: 'not-connected',
-    open: (signal) =>
-      new Promise((resolve) => {
-        opens.push(resolve);
-        signal.addEventListener('abort', () => {
-          resolve({ kind: 'waiting', state: 'not-connected' });
-        });
-      }),
-  });
+  const open = (signal: AbortSignal) =>
+    new Promise<McpOpening>((resolve) => {
+      opens.push(resolve);
+      signal.addEventListener('abort', () => {
+        resolve({ kind: 'waiting', state: 'not-connected' });
+      });
+    });
+  const warn = (message: string) => void warnings.push(message);
+  const row = new McpServerRow(name, warn, { state: 'not-connected', open }, approval);
   return { row, opens, warnings };
 }
 
@@ -168,7 +169,7 @@ describe('一輪開頭', () => {
   it('藏起來與放回來到下一輪開頭才換；中途補上的藏起來時從清單拿掉', async () => {
     const present = connection('mcp__m__x');
     const { row, opens } = waiting('a');
-    const atMount = new McpServerRow('m', () => undefined, present);
+    const atMount = new McpServerRow('m', () => undefined, present, { default: 'allow' });
     const rounds = await mounted(atMount, row);
     const first = begin(rounds);
     const late = connection('mcp__a__x');
@@ -241,6 +242,32 @@ describe('一輪開頭', () => {
   });
 });
 
+describe('核准規則', () => {
+  it('跟著登記換：補上之前比前綴，補上之後比名字；掛載時就有的放行，再試也不會好的不列', async () => {
+    const { row, opens } = waiting('a', { default: 'ask' });
+    const made = (name: string, start: McpConnection | 'broken') =>
+      new McpServerRow(name, () => undefined, start, { default: 'ask' });
+    const rounds = await mounted(row, made('m', connection('mcp__m__x')), made('gone', 'broken'));
+    const mountedRow = { match: { kind: 'names', names: ['mcp__m__x'] }, decision: 'pass' };
+    expect(rounds.gateRules().rules).toEqual([
+      mountedRow,
+      expect.objectContaining({ match: { kind: 'prefix', prefix: 'mcp__a__' }, decision: 'ask' }),
+    ]);
+    const round = begin(rounds);
+    opens[0]!({ kind: 'up', connection: connection('mcp__a__x') });
+    await round.done;
+    expect(rounds.gateRules().rules).toEqual([
+      expect.objectContaining({
+        match: { kind: 'names', names: ['mcp__a__x'] },
+        decision: 'ask',
+        reason: [expect.stringContaining('MCP server a 的工具 x ')],
+      }),
+      { match: { kind: 'names', names: ['mcp__a__x'] }, decision: 'pass' },
+      mountedRow,
+    ]);
+  });
+});
+
 describe('對話關掉', () => {
   it('進行中的 open 放棄、開到的收掉，之後不再開', async () => {
     const { row, opens } = waiting('a');
@@ -256,11 +283,12 @@ describe('對話關掉', () => {
   it('關掉之後才開到的、開到還沒生效的、已經補上的，都收掉', async () => {
     const late = connection('mcp__a__x');
     let land = (): void => undefined;
-    const stubborn = new McpServerRow('a', () => undefined, {
-      state: 'not-connected',
-      open: () =>
-        new Promise((resolve) => (land = () => resolve({ kind: 'up', connection: late }))),
-    });
+    const open = () =>
+      new Promise<McpOpening>(
+        (resolve) => (land = () => resolve({ kind: 'up', connection: late })),
+      );
+    const retry = { state: 'not-connected', open } as const;
+    const stubborn = new McpServerRow('a', () => undefined, retry, { default: 'allow' });
     void stubborn.seek(never);
     const closing = stubborn.dispose();
     land();
@@ -284,7 +312,7 @@ describe('告訴模型的狀態', () => {
   const now = (...pairs: [string, 'not-connected' | 'unavailable' | 'available'][]) =>
     new Map(pairs);
 
-  it('跟最後講過的不同才講；沒講過的當作可用；設定裡拿掉的清一次', () => {
+  it('跟最後講過的不同才講；沒講過的當作可用；清掉只看設定，不看這次掛上了哪幾台', () => {
     const states = new AnnouncedStates();
     expect(states.outdated(now(['a', 'available'], ['b', 'not-connected']))).toEqual([
       { server: 'b', state: 'not-connected' },
@@ -297,11 +325,11 @@ describe('告訴模型的狀態', () => {
     ] as const) {
       states.advance(logged(server, state));
     }
-    expect(states.outdated(now(['b', 'not-connected']))).toEqual([
-      { server: 'gone', state: 'removed' },
-    ]);
-    states.advance(logged('gone', 'removed'));
     expect(states.outdated(now(['b', 'not-connected']))).toEqual([]);
+    expect(states.removed(new Set(['b', 'gone']))).toEqual([]);
+    expect(states.removed(new Set(['b']))).toEqual([{ server: 'gone', state: 'removed' }]);
+    states.advance(logged('gone', 'removed'));
+    expect(states.removed(new Set(['b']))).toEqual([]);
     expect(states.outdated(now(['b', 'available'], ['gone', 'available']))).toEqual([
       { server: 'b', state: 'available' },
       { server: 'gone', state: 'available' },

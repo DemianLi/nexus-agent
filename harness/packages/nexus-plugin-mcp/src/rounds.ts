@@ -15,7 +15,15 @@
  */
 
 import { AnnouncedStates, serverStateMessage } from '@nexus/tools';
-import type { McpServerState, NexusTool, ToolRound, ToolRoundStart } from '@nexus/tools';
+import type {
+  McpServerState,
+  NexusTool,
+  ToolGateRuleSet,
+  ToolRound,
+  ToolRoundStart,
+} from '@nexus/tools';
+import { mcpLateApprovalRules } from './approval.js';
+import type { McpApproval, McpApprovalClaim } from './approval.js';
 import type { McpSource } from './hub.js';
 
 /** 每輪開頭最多等還沒連上的那幾台多久（毫秒），幾台一起算。 */
@@ -24,6 +32,8 @@ export const ROUND_WAIT_MS = 2_000;
 /** 連上的一台：工具、資源與使用說明，和收掉它的方法。 */
 export interface McpConnection {
   readonly tools: readonly NexusTool[];
+  /** 公開名 → server 自己公告的名字，核准規則用。 */
+  readonly rawNameOf: ReadonlyMap<string, string>;
   readonly source: Pick<McpSource, 'instructions' | 'request'>;
   /** 宿主說這一台的工具現在要藏起來。 */
   hidden(): boolean;
@@ -67,13 +77,18 @@ type Status =
 export class McpServerRow {
   #status: Status;
   #frozen: Frozen | undefined;
+  /** 掛載時就知道再試也不會好。 */
+  readonly #hopeless: boolean;
   readonly #closing = new AbortController();
 
+  /** @param approval - 這一列的核准設定；掛載時就 `'broken'` 的用不到。 */
   constructor(
     readonly serverName: string,
     readonly warn: (message: string) => void,
     start: McpConnection | McpRetry | 'broken',
+    readonly approval: McpApproval,
   ) {
+    this.#hopeless = start === 'broken';
     this.#status =
       start === 'broken'
         ? { at: 'broken' }
@@ -126,6 +141,16 @@ export class McpServerRow {
   /** 這一輪補在清單上的：藏起來時沒有。只對中途補上的那幾台讀，掛載時就有的登記在註冊表上。 */
   get lateTools(): readonly NexusTool[] {
     return this.state === 'available' ? this.#tools : [];
+  }
+
+  /** 核准看的這一台；掛載時就知道不會有工具的沒有。 */
+  get claim(): McpApprovalClaim | undefined {
+    if (this.#hopeless) return undefined;
+    const { serverName, approval } = this;
+    const status = this.#status;
+    return status.at === 'up'
+      ? { serverName, approval, rawNameOf: status.connection.rawNameOf, gated: !status.late }
+      : { serverName, approval, rawNameOf: undefined, gated: false };
   }
 
   /** 這一台佔著的名字，藏起來時也算：之後要放回來。 */
@@ -224,6 +249,13 @@ export class McpRounds {
     return () => {
       this.#rows.delete(row.serverName);
     };
+  }
+
+  /** 此刻的核准規則：補上的工具只在一輪開頭換，規則跟著它。 */
+  gateRules(): ToolGateRuleSet {
+    return mcpLateApprovalRules(
+      [...this.#rows.values()].flatMap(({ claim }) => (claim === undefined ? [] : [claim])),
+    );
   }
 
   /** 主對話一輪的開頭。等的期間按了停止就回 `undefined`：這一輪不會叫模型，沒有東西生效。 */

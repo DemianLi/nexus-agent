@@ -165,6 +165,16 @@ async function conversation(
     warnings: () => warnings.join('\n'),
     marks: () => marksOf(sessions.root.events),
     events: () => sessions.root.events,
+    /** 直接跑背景子代理那張圖，回它的結果。 */
+    background: async (prompt: string) => {
+      const saver = loop === 'native' ? undefined : new MemorySaver();
+      const graph = built.compileSubagent(GENERAL_PURPOSE_SUBAGENT.name, saver);
+      return JSON.stringify(
+        await graph.invoke(toAgentInvocation(prompt), {
+          configurable: { thread_id: 'background' },
+        }),
+      );
+    },
     /** 說一句，回這一句的第一份 prompt 與工具名。 */
     say: async (prompt: string) => {
       const from = model.prompts.length;
@@ -241,6 +251,81 @@ describe.each(['native', 'langgraph'] as const)('補上的工具（%s）', (loop
     // native 沒人可問就回絕；langgraph 停在中斷上。理由兩邊都在結果裡。
     const judged = JSON.stringify(result);
     if (ran.length === 0) expect(judged).toContain('要先讓人看過（設定 approval）');
+  });
+
+  it.each([
+    [
+      'a 沒連上',
+      { a: { down: 'x', tools: ['x'] }, a__b: { tools: ['z'] } },
+      'mcp__a__b__z',
+      ['ask', 'allow'],
+      'a__b/z',
+    ],
+    [
+      'a__b 沒連上',
+      { a: { tools: ['b__q'] }, a__b: { down: 'x', tools: ['z'] } },
+      'mcp__a__b__q',
+      ['allow', 'ask'],
+      'a/b__q',
+    ],
+  ])(
+    '%s，另一台設定寫了不用問：照樣叫得到',
+    async (_label, servers, tool, [first, second], ran) => {
+      const talk = await conversation(
+        loop,
+        servers as never,
+        [calling(tool), ...plain(2)],
+        [
+          { serverName: 'a', approval: { default: first } },
+          { serverName: 'a__b', approval: { default: second } },
+        ],
+        { approvals: { policy: () => 'never' }, awaitsAnswer: true },
+      );
+      await talk.say('一');
+      expect(talk.host.calls).toEqual([ran]);
+    },
+  );
+
+  it('兩台都是中途補上：各照登記的那一台問，理由也寫那一台', async () => {
+    const a: FakeServer = { down: 'x', tools: ['b__q'] };
+    const a__b: FakeServer = { down: 'x', tools: ['z'] };
+    const talk = await conversation(
+      loop,
+      { a, a__b },
+      [...plain(1), calling('mcp__a__b__z'), calling('mcp__a__b__q'), ...plain(2)],
+      [
+        { serverName: 'a', approval: { default: 'ask' } },
+        { serverName: 'a__b', approval: { default: 'allow' } },
+      ],
+      { approvals: { policy: () => 'never' }, awaitsAnswer: true },
+    );
+    await talk.say('一');
+    delete a.down;
+    delete a__b.down;
+    const { result } = await talk.say('二');
+    expect(talk.host.calls).toEqual(['a__b/z']);
+    expect(JSON.stringify(result)).toContain('MCP server a 的工具 b__q 要先讓人看過');
+  });
+
+  it('委派出去的（不問人）也照登記的那一台：不用問的叫得到，要問的回絕', async () => {
+    for (const [approval, ran] of [
+      ['allow', ['a__b/z']],
+      ['ask', []],
+    ] as const) {
+      const talk = await conversation(
+        loop,
+        { a: { down: 'x', tools: [] }, a__b: { tools: ['z'] } },
+        [calling('mcp__a__b__z'), ...plain(2)],
+        [
+          { serverName: 'a', approval: { default: 'ask' } },
+          { serverName: 'a__b', approval: { default: approval } },
+        ],
+        { backgroundSubagents: {} },
+      );
+      const said = await talk.background('交辦');
+      expect(talk.host.calls).toEqual(ran);
+      if (approval === 'ask') expect(said).toContain('MCP server a__b 的工具 z 要先讓人看過');
+    }
   });
 
   it('撞名：整台不補、收掉綁定，原本的照用，日誌寫原因，模型被告知目前不能用；另一台補上的也算', async () => {
@@ -365,11 +450,11 @@ describe.each(['native', 'langgraph'] as const)('補上的工具（%s）', (loop
     const crm = { crm: { tools: ['get'] } };
     const other = await conversation(loop, crm, plain(2), [{ serverName: 'crm' }], {
       announced: 'gone',
-      clearRemovedMcp: true,
+      configuredMcp: new Set(['crm']),
     });
     const none = await conversation(loop, {}, plain(2), [], {
       announced: 'gone',
-      clearRemovedMcp: true,
+      configuredMcp: new Set(),
     });
     for (const talk of [other, none]) {
       const { prompt } = await talk.say('一');
@@ -377,18 +462,23 @@ describe.each(['native', 'langgraph'] as const)('補上的工具（%s）', (loop
       await talk.say('二');
       expect(talk.marks()).toEqual([seeded, cleared]);
     }
-    // 還設定著、只是沒連上的，不能說成拿掉了。
-    const waiting = await conversation(
-      loop,
-      { crm: { down: 'x', tools: [] } },
-      plain(1),
-      [{ serverName: 'crm' }],
-      { clearRemovedMcp: true },
-    );
-    await waiting.say('一');
-    expect(waiting.marks()).toEqual(['crm:not-connected']);
+    // 還設定著、只是這次沒掛上的（`failOnStartupError: true` 而它剛好連不上），不能說成拿掉了：還有別台、一台都沒有都一樣。
+    for (const [servers, rows] of [
+      [crm, [{ serverName: 'crm' }]],
+      [{}, []],
+    ] as const) {
+      const absent = await conversation(loop, servers, plain(1), rows, {
+        announced: 'gone',
+        configuredMcp: new Set(['crm', 'gone']),
+      });
+      await absent.say('一');
+      expect(absent.marks()).toEqual([seeded]);
+    }
     // 不是 per-thread 的組裝不清；重複提醒關著時沒有節點可借，不為它多掛一顆。
-    for (const options of [{}, { clearRemovedMcp: true, repeatReminder: false }] as const) {
+    for (const options of [
+      {},
+      { configuredMcp: new Set<string>(), repeatReminder: false },
+    ] as const) {
       const quiet = await conversation(loop, {}, plain(1), [], { announced: 'gone', ...options });
       await quiet.say('一');
       expect(quiet.marks()).toEqual([seeded]);
@@ -404,7 +494,7 @@ it('清掉狀態那一步每份日誌只掃一次：每次模型呼叫都會問'
       return [];
     },
   } as unknown as SessionLog;
-  const notices = createRemovedMcpNotices();
+  const notices = createRemovedMcpNotices(new Set());
   expect([notices(log), notices(log)]).toEqual([[], []]);
   expect(scans).toBe(1);
 });

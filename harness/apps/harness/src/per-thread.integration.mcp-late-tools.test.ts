@@ -54,6 +54,7 @@ async function startGate() {
   const upstream = await startSessionHttp();
   onTestFinished(() => upstream.close());
   let mode: Mode = 'up';
+  let token: string | undefined;
   const received: string[] = [];
   const listen = async (port: number): Promise<Server> => {
     const server = createServer((request, response) => {
@@ -66,6 +67,10 @@ async function startGate() {
         };
         if (method !== undefined) received.push(method);
         if (mode === 'hang') return;
+        if (token !== undefined && request.headers['x-token'] !== token) {
+          response.writeHead(401).end();
+          return;
+        }
         const forward = (): void => {
           const forwarded = httpRequest(
             upstream.url,
@@ -102,6 +107,10 @@ async function startGate() {
     url: `http://127.0.0.1:${String(port)}/mcp`,
     count: (method: string) => received.filter((each) => each === method).length,
     down,
+    /** 之後只收 `X-Token` 是這個值的。 */
+    require: (value: string) => {
+      token = value;
+    },
     up: async (next: Mode = 'up') => {
       mode = next;
       server ??= await listen(port);
@@ -111,9 +120,13 @@ async function startGate() {
 
 interface Setup {
   readonly composition: boolean;
-  /** 幾台，各一道門；第一台叫 {@link SERVER}。 */
-  readonly servers?: number;
+  /** 幾台，各一道門；第一台叫 {@link SERVER}。給陣列就沿用先前那幾道門（重開 serve）。 */
+  readonly servers?: number | Awaited<ReturnType<typeof startGate>>[];
   readonly config?: object;
+  /** 逐台蓋過 `config` 的欄位。 */
+  readonly rows?: readonly object[];
+  /** 「叫」叫的那支工具。 */
+  readonly tool?: string;
   /** 併進每一列 `connection` 的欄位。 */
   readonly connection?: object;
   readonly start?: Parameters<typeof start>[4];
@@ -126,11 +139,15 @@ async function serveWith({
   composition,
   servers = 1,
   config = {},
+  rows = [],
+  tool = TOOL,
   connection = {},
   start: options,
 }: Setup) {
-  const gates = [];
-  for (let index = 0; index < servers; index += 1) gates.push(await startGate());
+  const gates = typeof servers === 'number' ? [] : servers;
+  for (let index = 0; typeof servers === 'number' && index < servers; index += 1) {
+    gates.push(await startGate());
+  }
   let calls = 0;
   let hold: Promise<void> | undefined;
   const model = await fakeEndpoint((_index, body) => {
@@ -150,7 +167,7 @@ async function serveWith({
     });
     if (step === '要問') return call(ASKED_TOOL, {});
     if (step === '讀資源') return call('read_mcp_resource', { server: SERVER, uri: MEMO_URI });
-    return call(TOOL, { topic: `第${String(calls)}次` });
+    return call(tool, { topic: `第${String(calls)}次` });
   }, true);
   onTestFinished(() => model.close());
   const row =
@@ -167,6 +184,7 @@ async function serveWith({
               connection: { transport: 'http', url: gate.url, ...connection },
               reconnect: { initialDelayMs: 600_000, maxDelayMs: 600_000 },
               ...config,
+              ...rows[index],
             })}`,
           ]),
           '',
@@ -417,29 +435,84 @@ describe.skipIf(SUPERVISOR === undefined).each(COMPOSITION_MODES)(
       expect(JSON.stringify(on.body.messages)).not.toMatch(REASONS);
     }, 120_000);
 
-    it('憑證找不到：補進受管憑證檔之後，組合模式再問一次就補上；沒開的說目前不能用，要新對話', async () => {
+    it('憑證找不到、值填錯：改好受管憑證檔再問一次就補上，不用開新對話', async () => {
       const { gate, say, running } = await serveWith({
         composition,
         connection: { headers: { 'X-Token': { credential: 'NEXUS_TEST_LATE' } } },
       });
+      const fill = (value: string) =>
+        writeFile(
+          join(running.home, CREDENTIALS_FILE),
+          `version: 1\nrefs:\n  NEXUS_TEST_LATE: ${value}\n`,
+          { mode: 0o600 },
+        );
+      gate.require('fake-late-token-0123');
       await gate.up();
       const before = await say('a', '看');
-      expect(noticesIn(before.body)).toEqual([composition ? 'not-connected' : 'unavailable']);
+      expect(noticesIn(before.body)).toEqual(['not-connected']);
       expect(JSON.stringify(before.body.messages)).not.toContain('NEXUS_TEST_LATE');
-      await writeFile(
-        join(running.home, CREDENTIALS_FILE),
-        'version: 1\nrefs:\n  NEXUS_TEST_LATE: fake-late-token-0123\n',
-        { mode: 0o600 },
-      );
-      const after = await say('a', '看');
-      if (composition) {
-        expect(offers(after.body)).toContain(TOOL);
-        expect(noticesIn(after.body)).toEqual(['not-connected', 'available']);
-      } else {
-        expect(noticesIn(after.body)).toEqual(['unavailable']);
-      }
+      await fill('wrong-late-token-0123');
+      const wrong = await say('a', '看');
+      expect(offers(wrong.body)).not.toContain(TOOL);
+      expect(noticesIn(wrong.body)).toEqual(['not-connected']);
+      await fill('fake-late-token-0123');
+      // 宿主離上一次失敗不到一秒的不馬上再連。
+      await new Promise((resolve) => setTimeout(resolve, 1_200));
+      const after = await say('a', '叫');
+      expect(after.tools[0]?.status).toBe('done');
+      expect(noticesIn(after.body)).toEqual(['not-connected', 'available']);
       expect((await say('b', '叫')).tools[0]?.status).toBe('done');
     }, 120_000);
+
+    it('兩台的前綴重疊、一台沒連上：另一台不用問的工具不問，中途補上的也是', async () => {
+      const { gates, say } = await serveWith({
+        composition,
+        servers: 2,
+        rows: [
+          { serverName: 'a', approval: { default: 'ask' } },
+          { serverName: 'a__b', approval: { default: 'allow' } },
+        ],
+        tool: 'mcp__a__b__fetch_release_note',
+      });
+      await say('t', '看');
+      await gates[1]!.up();
+      for (const thread of ['t', 'fresh']) {
+        const said = await say(thread, '叫');
+        expect(said.tools.map(({ status }) => status)).toEqual(['done']);
+      }
+    }, 120_000);
+
+    it('failOnStartupError: true 的那一台停用過、重開時掛不上：設定還在，不說成拿掉了', async () => {
+      for (const servers of [2, 1]) {
+        const rows = [{ failOnStartupError: true }];
+        const start = [];
+        for (let index = 0; index < servers; index += 1) {
+          start.push(await startGate());
+          await start[index]!.up();
+        }
+        const { gate, say, control, running } = await serveWith({
+          composition,
+          servers: start,
+          rows,
+        });
+        await say('a', '看');
+        await control('disable');
+        const seen = ['unavailable'];
+        expect(noticesIn((await say('a', '看')).body)).toEqual(seen);
+        running.child.kill('SIGTERM');
+        await new Promise((resolve) => running.child.once('exit', resolve));
+        await gate.down();
+        const again = await serveWith({
+          composition,
+          servers: start,
+          rows,
+          start: { dir: resolve(running.home, '../..') },
+        });
+        const back = await again.say('a', '看');
+        expect(offers(back.body)).not.toContain(TOOL);
+        expect(noticesIn(back.body)).toEqual(seen);
+      }
+    }, 180_000);
 
     it('回答到一半插話：那一輪不補，下一輪才補', async () => {
       const { gate, say, client, model, holdModel } = await serveWith({ composition });

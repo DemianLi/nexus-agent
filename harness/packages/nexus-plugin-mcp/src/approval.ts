@@ -79,29 +79,62 @@ export function mcpApprovalRules(
   };
 }
 
+/** {@link mcpLateApprovalRules} 看的一台。 */
+export interface McpApprovalClaim {
+  readonly serverName: string;
+  readonly approval: McpApproval;
+  /** 現在登記給這一台的工具：public name → raw name；還沒連上是 `undefined`。 */
+  readonly rawNameOf: ReadonlyMap<string, string> | undefined;
+  /** 掛載時就登記了自己的 {@link mcpApprovalRules}：這裡放行，由那一位決定。 */
+  readonly gated: boolean;
+}
+
 /**
- * 掛載時還沒連上的那一台先登記的規則：工具之後才補，規則在它們出現之前就要在（登記只在組裝時做得到）。名單還不知道，所以比前綴：
- * `exempt` 的名字放行，其餘都問。公開名被截短或換字時前綴仍完整（`names.ts`：前綴最長 39 字，截斷留 51 字）。
+ * 這條對話有還沒連上的台時多登記的那一位，每次判斷時照當下重算。
  *
- * 兩台的名字一台是另一台加 `__` 開頭（`a` 與 `a__b`）時前綴重疊，另一台的工具也會被問：方向是多問。
+ * **看名字現在登記給哪一台，不看前綴**：`a` 與 `a__b` 兩台的前綴重疊，`mcp__a__b__x` 是誰的只有登記知道。登記了的照那一台自己的設定問，
+ * 理由也寫那一台。沒登記的才比前綴，照還沒連上的那台問：`exempt` 的放行，其餘都問；落在兩台的前綴裡時，兩台都免問才放行。
+ * 公開名被截短或換字時前綴仍完整（`names.ts`：前綴最長 39 字，截斷留 51 字）。
  *
- * @returns 要登記的規則；`default: allow` 是 `undefined`。
+ * @param claims - 每一台；再試也不會好的不列，它不會有工具。
  */
-export function mcpPendingApprovalRules(
-  serverName: string,
-  approval: McpApproval,
-): ToolGateRuleSet | undefined {
-  if (approval.default === 'allow') return undefined;
-  const names = (approval.exempt ?? []).map((raw) => publicToolName(serverName, raw));
-  const [before, after] = reasonAround(serverName);
+export function mcpLateApprovalRules(claims: readonly McpApprovalClaim[]): ToolGateRuleSet {
+  const pass = (names: readonly string[]): ToolGateRuleSet['rules'] =>
+    names.length === 0 ? [] : [{ match: { kind: 'names', names }, decision: 'pass' }];
+  const registered = claims.flatMap(({ serverName, approval, rawNameOf, gated }) =>
+    rawNameOf === undefined
+      ? []
+      : [
+          ...(gated ? [] : (mcpApprovalRules(serverName, approval, rawNameOf)?.rules ?? [])),
+          ...pass([...rawNameOf.keys()]),
+        ],
+  );
+  const asking = claims
+    .filter(({ approval, rawNameOf }) => rawNameOf === undefined && approval.default === 'ask')
+    .map(({ serverName, approval }) => ({
+      serverName,
+      prefix: `mcp__${serverName}__`,
+      exempt: (approval.exempt ?? []).map((raw) => publicToolName(serverName, raw)),
+    }))
+    // 理由寫前綴最長的那一台。
+    .sort((one, other) => other.prefix.length - one.prefix.length);
+  const exempt = asking
+    .flatMap((each) => each.exempt)
+    .filter((name) =>
+      asking.every((each) => !name.startsWith(each.prefix) || each.exempt.includes(name)),
+    );
   return {
     rules: [
-      { match: { kind: 'names', names }, decision: 'pass' },
-      {
-        match: { kind: 'prefix', prefix: `mcp__${serverName}__` },
-        decision: 'ask',
-        reason: [before, { slot: 'after-prefix' }, after],
-      },
+      ...registered,
+      ...pass(exempt),
+      ...asking.map(({ serverName, prefix }): ToolGateRuleSet['rules'][number] => {
+        const [before, after] = reasonAround(serverName);
+        return {
+          match: { kind: 'prefix', prefix },
+          decision: 'ask',
+          reason: [before, { slot: 'after-prefix' }, after],
+        };
+      }),
     ],
   };
 }

@@ -103,19 +103,28 @@ export class AnnouncedStates {
   }
 
   /**
-   * 跟現況比，還沒講的那幾則：設定裡有的照 `now` 的順序，接著是講過不能用、設定裡已經沒有的。
+   * 跟現況比，還沒講的那幾則，照 `now` 的順序。這次沒掛上的不在 `now`，不代表設定裡沒有，那由 {@link removed} 判。
    *
-   * @param now - 設定裡有的每一台現在的狀態。
+   * @param now - 這次掛上的每一台現在的狀態。
    */
   outdated(now: ReadonlyMap<string, McpServerState>): McpServerStateMark[] {
     const marks: McpServerStateMark[] = [];
     for (const [server, state] of now) {
       if ((this.#last.get(server) ?? 'available') !== state) marks.push({ server, state });
     }
-    for (const [server, last] of this.#last) {
-      if (now.has(server) || last === 'available' || last === 'removed') continue;
-      marks.push({ server, state: 'removed' });
-    }
     return marks;
+  }
+
+  /**
+   * 講過不能用、而設定裡已經沒有的。
+   *
+   * @param configured - 設定裡沒停用的每一台，掛不掛得上都算。
+   */
+  removed(configured: ReadonlySet<string>): McpServerStateMark[] {
+    return [...this.#last].flatMap(([server, last]) =>
+      configured.has(server) || last === 'available' || last === 'removed'
+        ? []
+        : [{ server, state: 'removed' }],
+    );
   }
 }

@@ -520,11 +520,13 @@ export interface ToolThread {
   /**
    * 在這條 thread 上登記一位宣告式的核准閘門，語意同 {@link ToolRegistry.gateRules}，跟 {@link ToolThread.gate} 排在同一條鏈上。
    *
+   * 給函式的（`2.14.0` 起）每次判斷時讀一次：組裝之後登記不了，規則會隨 {@link ToolThread.round} 補上的工具變的用它。
+   *
    * **選填**：`2.12.0` 之前的宿主沒有它。消費者宣告 `^2.12.0` 就保證有。
    *
    * @returns 只撤這一次登記的 disposer。
    */
-  gateRules?(set: ToolGateRuleSet): () => void;
+  gateRules?(set: ToolGateRuleSet | (() => ToolGateRuleSet)): () => void;
   /**
    * 決定這條 thread 每一次模型呼叫看得到哪些工具：不放行的從模型那一側的清單拿掉，呼叫那一側照常。每次模型呼叫都問一次，
    * 所以 `admits` 可以隨時間改答案。一個名字都沒拿掉時，請求原樣往內交。

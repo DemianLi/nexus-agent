@@ -48,7 +48,7 @@ Docker 的做法見[用 Docker 安裝](docker.md)。
 1. 改憑證檔裡那一行的值。
 2. 送一句話試試。下一個模型請求就用新的，不用重啟。
 
-MCP server 用的憑證，新對話才會用新值。舊值要完全失效，就重啟 serve。
+MCP server 用的憑證，新對話才會用新值。`per-thread` 的對話裡還沒連上的 server 例外，下一次提問就用新值，見[開對話時沒連上](../reference/mcp-tools.md#開對話時沒連上)。舊值要完全失效，就重啟 serve。
 
 ## 停用憑證檔裡的金鑰
 

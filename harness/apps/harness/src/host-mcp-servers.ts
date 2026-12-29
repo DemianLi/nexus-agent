@@ -32,6 +32,14 @@ function mcpRows(entries: readonly ConfigEntry[]): Map<string, Fields[]> {
 }
 
 /**
+ * @param entries - 疊好的清單，啟動時掉了的列也在。
+ * @returns 設定裡的每一台：沒停用、`serverName` 是字串的，掛不掛得上都算。
+ */
+export function configuredMcpServers(entries: readonly ConfigEntry[]): ReadonlySet<string> {
+  return new Set(mcpRows(entries).keys());
+}
+
+/**
  * @param entries - 疊好的清單（`composeDefaultEntries` 的結果）。
  * @param cwd - stdio 相對的 `command`／`cwd` 照它解：宿主的工作目錄不是啟動器的。
  * @returns 名字 → 表的一列，照清單順序。沒停用、`config` 是物件且 `serverName` 是字串的才進表；同名的只取第一列。

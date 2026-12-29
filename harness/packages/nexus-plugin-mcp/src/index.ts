@@ -35,12 +35,7 @@ import type {
 } from '@nexus/tools';
 import { z } from 'zod';
 import { SERVER_NAME_PATTERN, publicToolName } from './names.js';
-import {
-  mcpApprovalRules,
-  mcpApprovalSchema,
-  mcpPendingApprovalRules,
-  unknownExempt,
-} from './approval.js';
+import { mcpApprovalRules, mcpApprovalSchema, unknownExempt } from './approval.js';
 import {
   attemptsOn,
   callFailureOf,
@@ -331,7 +326,7 @@ const SERVERS = Symbol('mcp:servers');
  * - **套不上沙箱、連不上、列不出工具、工具註冊不上**：預設收住——撤掉這一列已經註冊的工具、收掉連線、經 `thread.logger`
  *   交出一則警告，那一列照樣掛上、這台伺服器沒有工具。寫 `failOnStartupError: true` 才拋。
  *
- * **掛上那一刻就連不上的列**：per-thread（宿主門面標了 `lateMount`）每輪開頭再試，連上就從那一輪起補上工具，核准規則掛載時就先登記。
+ * **掛上那一刻就連不上的列**：per-thread（宿主門面標了 `lateMount`）每輪開頭再試，連上就從那一輪起補上工具，憑證每次再試都重新解，核准閘門掛載時就先登記。
  * `single` 與 CLI 補不了：`single` 有連線池（`@nexus/mcp-pool` 的 `pool.ts`，[#1677](https://github.com/DemianLi/nexus-agent/issues/1677)）在背景重試，連上之後組的 thread 有工具，
  * 之前組好的沒有；CLI 不在背景重試首連。
  *
@@ -374,41 +369,68 @@ export async function mountServer(
     },
   );
   if (prepared === undefined) return;
-  const { row: hostRow, config } = prepared;
+  const { row: hostRow, config, credentialSource } = prepared;
   // 有人可以回答才宣告 elicitation 能力；沒人提供 channel 就是沒有答題者（同 ask-user，#669）。
   const channel = thread.services.get(CHANNEL_SERVICE) as ApprovalChannel | undefined;
   const elicitation = config.elicitation && channel?.kind === 'human';
-  // 憑證引用在連線之前解析（#1989）：解析不了就是這一列連不上，池裡不留東西。宿主列也在連線之前造：設定不合是本地的問題，再試不會好。
-  let credentials: ResolvedCredentials;
-  let throughHost: ThroughHost | undefined;
-  try {
-    credentials = resolveCredentials(
-      config,
-      await hosts[MCP_CREDENTIALS_SERVICE]?.forThread(thread),
-    );
-    if (hostRow !== undefined && hostBridge !== undefined) {
-      const server = hostRow(config, credentials);
-      throughHost = { caller: hostBridge, server, sentence: countSentences(thread) };
+  // 記句子要掛日誌，只有組裝時掛得上，所以不等憑證解出來。
+  const viaHost = hostRow !== undefined && hostBridge !== undefined;
+  const sentence = viaHost ? countSentences(thread) : undefined;
+  // 憑證引用在連線之前解析（#1989）：解析不了就是這一列連不上，池裡不留東西。每次再試都重新解：憑證可能剛補上或換過。
+  const prepare = (): Prepared => {
+    let credentials: ResolvedCredentials;
+    try {
+      credentials = resolveCredentials(config, credentialSource);
+    } catch (error) {
+      throw refersToCredentials(config) ? error : new Hopeless(error);
     }
+    if (!viaHost || sentence === undefined) return { credentials, throughHost: undefined };
+    try {
+      const server = hostRow(config, credentials);
+      return { credentials, throughHost: { caller: hostBridge, server, sentence } };
+    } catch (error) {
+      throw new Hopeless(error);
+    }
+  };
+  const open = async (signal?: AbortSignal, prepared = prepare()): Promise<Connected> =>
+    connectOne(
+      thread.logger,
+      config,
+      prepared.credentials,
+      elicitation,
+      prepared.throughHost,
+      signal,
+    );
+  const missed = (error: unknown): void => {
+    const hopeless = error instanceof Hopeless;
+    unreachable(
+      thread,
+      config,
+      new McpUnreachableError(hopeless ? error.cause : error),
+      rounds,
+      hopeless ? 'broken' : retryOf(thread, config, open, error),
+    );
+  };
+  let first: Prepared;
+  try {
+    first = prepare();
   } catch (error) {
-    unreachable(thread, config, new McpUnreachableError(error), rounds, 'broken');
+    missed(error);
     return;
   }
   // 沒走宿主時：宿主給了連線池（serve，#1677）就向池取用，一份設定整台一份連線；沒給（CLI）照舊這次組裝自己連。
   const pool =
-    throughHost === undefined ? await hosts[MCP_POOL_SERVICE]?.forThread(thread) : undefined;
+    first.throughHost === undefined ? await hosts[MCP_POOL_SERVICE]?.forThread(thread) : undefined;
   if (pool !== undefined) {
-    await applyShared(thread, config, await pool.acquire(config, elicitation, credentials));
+    await applyShared(thread, config, await pool.acquire(config, elicitation, first.credentials));
     return;
   }
-  const open = (signal?: AbortSignal): Promise<Connected> =>
-    connectOne(thread.logger, config, credentials, elicitation, throughHost, signal);
   const registered: (() => void)[] = [];
   let connected: Connected | undefined;
   let unregisterSource: () => void;
   try {
     // 首連與重連、池走同一個 `connectGeneration`（#1572 N0516）：`taskSupport: 'required'` 的拒絕與指引上限只寫一處。
-    const connection = (connected = await open());
+    const connection = (connected = await open(undefined, first));
     for (const tool of connection.tools) registered.push(thread.register(tool));
     // 閘門跟工具一起進 `registered`：下面任何一步收住或拋，它跟工具一起撤掉，不留一位擋著不存在的工具的 listener。
     const rules = mcpApprovalRules(serverName, config.approval, connection.rawNameOf);
@@ -416,7 +438,7 @@ export async function mountServer(
     const row =
       rounds === undefined
         ? undefined
-        : new McpServerRow(serverName, thread.logger.warn, connection);
+        : new McpServerRow(serverName, thread.logger.warn, connection, config.approval);
     if (row !== undefined) registered.push(rounds!.add(row));
     // 不會再連回來的時候，這一台的工具對模型隱藏：自己連的是放棄重連之後（dsh 此時把工具從註冊表撤掉；我們的註冊表在組裝之後撤了
     // 沒有效果，所以改在每次模型呼叫前把它們從請求的工具清單拿掉，見 `@nexus/mcp-pool` 的 `supervisor.ts` 檔頭偏離 4）；走宿主的由宿主說，
@@ -443,16 +465,7 @@ export async function mountServer(
     // 子行程會活過整個行程。收住的那條路也一樣：沒有工具就沒有理由留著它。
     await connected?.dispose();
     if (connected !== undefined) unreachable(thread, config, error, rounds, 'broken');
-    else {
-      const usable = !(error instanceof OpenedButUnusable);
-      unreachable(
-        thread,
-        config,
-        new McpUnreachableError(usable ? error : error.cause),
-        rounds,
-        usable ? retryOf(thread, config, open, error) : 'broken',
-      );
-    }
+    else missed(error);
     return;
   }
 
@@ -488,6 +501,23 @@ function ensureRounds(thread: ToolThread): McpRounds {
   return rounds;
 }
 
+/** `thread.shared` 上記著 {@link gateLate} 掛過了的那一格。 */
+const LATE_GATE = Symbol('mcp:late-gate');
+
+/**
+ * 有還沒連上、要問人的台時，掛一位照當下重算的核准閘門（{@link McpRounds.gateRules}），每條 thread 一位。登記只在組裝時做得到，而名字是誰的要到
+ * 工具補上才知道。每一台都連著的對話不掛：它們各有自己的規則。
+ */
+function gateLate(thread: ToolThread, rounds: McpRounds): void {
+  const shared = thread.shared as { [LATE_GATE]?: true };
+  if (shared[LATE_GATE] === true) return;
+  shared[LATE_GATE] = true;
+  thread.gateRules!(() => rounds.gateRules());
+  thread.onDispose(() => {
+    delete shared[LATE_GATE];
+  });
+}
+
 /** `thread.join()` 的參與者收到的 `SessionSubject`，只寫這裡讀的部分：插件不相依 `@nexus/session`。 */
 interface ObservedSubject {
   observe(listener: (event: { readonly type: string; readonly data: unknown }) => void): void;
@@ -521,15 +551,25 @@ interface ThroughHost {
   readonly sentence: () => number | undefined;
 }
 
+/** 這一列有沒有引用憑證；沒有的，憑證檢查不過是字面值寫錯，補憑證不會好。 */
+function refersToCredentials({ connection }: McpConfig): boolean {
+  const values = connection.transport === 'stdio' ? connection.env : connection.headers;
+  return Object.values(values ?? {}).some((value) => typeof value !== 'string');
+}
+
+/** 連線之前備好的：這一次解出來的憑證，與走宿主時要的。 */
+interface Prepared {
+  readonly credentials: ResolvedCredentials;
+  readonly throughHost: ThroughHost | undefined;
+}
+
 /** 連上的一台，加上登記要的東西。 */
 interface Connected extends McpConnection {
-  /** 公開名 → server 自己公告的名字。 */
-  readonly rawNameOf: ReadonlyMap<string, string>;
   readonly source: McpSource;
 }
 
-/** 宿主那邊連上了，但這一側收不了它的清單或使用說明：再 `open` 一次也一樣。原錯在 `cause`。 */
-class OpenedButUnusable extends Error {
+/** 再開一次也一樣：設定造不出宿主列，或宿主那邊連上了、這一側收不了它的清單或使用說明。原錯在 `cause`。 */
+class Hopeless extends Error {
   constructor(cause: unknown) {
     super(cause instanceof Error ? cause.message : String(cause), { cause });
   }
@@ -582,7 +622,7 @@ async function connectOne(
     first = await attempts.first();
   } catch (error) {
     await attempts.close();
-    throw hostClient === undefined ? error : new OpenedButUnusable(error);
+    throw hostClient === undefined ? error : new Hopeless(error);
   }
   const label = `mcp-client(${serverName})`;
   const policy: ReconnectPolicy = config.reconnect;
@@ -682,7 +722,7 @@ function retryOf(
           logged = reason;
           thread.logger.warn(`MCP 伺服器 "${config.serverName}" 還是沒有它的工具：${reason}`);
         }
-        return error instanceof OpenedButUnusable
+        return error instanceof Hopeless
           ? { kind: 'broken' }
           : { kind: 'waiting', state: missedState(error) };
       }
@@ -695,7 +735,7 @@ function messageOf(error: unknown): string {
 }
 
 /**
- * 這一列的宿主列與連線用的設定。宿主列標了 `sandboxedByHost` 就原樣用 `declared`、要有門面；否則照 {@link wrapStdio} 包。
+ * 這一列的宿主列、憑證服務與連線用的設定。宿主列標了 `sandboxedByHost` 就原樣用 `declared`、要有門面；否則照 {@link wrapStdio} 包。
  *
  * @throws 宿主介面的取用被拒；包不了；宿主列標了 `sandboxedByHost` 而沒有宿主門面。
  */
@@ -704,20 +744,25 @@ async function hostRowAndConfig(
   declared: McpConfig,
   hosts: McpHostInterfaces,
   hostBridge: HostCaller | undefined,
-): Promise<{ readonly row: McpHostRowBuilder | undefined; readonly config: McpConfig }> {
+): Promise<{
+  readonly row: McpHostRowBuilder | undefined;
+  readonly config: McpConfig;
+  readonly credentialSource: McpCredentials | undefined;
+}> {
   const row = await hosts[MCP_HOST_ROW_SERVICE]?.forThread(thread);
+  const credentialSource = await hosts[MCP_CREDENTIALS_SERVICE]?.forThread(thread);
   if (row?.sandboxedByHost !== true) {
     const config = await wrapStdio(
       declared,
       await hosts[MCP_SANDBOX_SERVICE]?.forThread(thread),
       await hosts[MCP_GUARD_SERVICE]?.forThread(thread),
     );
-    return { row, config };
+    return { row, config, credentialSource };
   }
   if (hostBridge === undefined) {
     throw new Error('這一列的沙箱與守衛由宿主包，沒有宿主門面就不連線');
   }
-  return { row, config: declared };
+  return { row, config: declared, credentialSource };
 }
 
 /** 宣告了 `sandbox` 的 stdio 換成包過的，宿主沒給包裝就拋，不退回直接起。沒宣告的 stdio 交給 guard，包不了原樣回；非 stdio 原樣回。 */
@@ -784,11 +829,9 @@ function unreachable(
     );
     return;
   }
-  // 規則要在工具補上之前就在：登記只在組裝時做得到，之後補不進去。
-  const rules = retried ? mcpPendingApprovalRules(serverName, config.approval) : undefined;
-  if (rules !== undefined) thread.gateRules!(rules);
-  const row = new McpServerRow(serverName, thread.logger.warn, next);
+  const row = new McpServerRow(serverName, thread.logger.warn, next, config.approval);
   const undos = [rounds.add(row), hub.add(roundSource(row))];
+  if (retried && config.approval.default === 'ask') gateLate(thread, rounds);
   thread.onDispose(async () => {
     for (const undo of undos) undo();
     await row.dispose();

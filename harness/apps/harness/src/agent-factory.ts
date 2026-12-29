@@ -87,7 +87,6 @@ import {
   type ToolResultPruneConfig,
   TOOL_RESULT_EVICTION_PREFIX,
 } from '@nexus/core';
-import { MCP_PLUGIN_NAME } from '@nexus/tools';
 import type { SystemPromptVariables } from '@nexus/system-prompt';
 import { toLangChainTool } from '@nexus/tool-adapter';
 import type { AnyBackendProtocol } from 'deepagents';
@@ -310,10 +309,10 @@ export interface CreateNexusAgentOptions {
    */
   readonly stepInbox?: boolean;
   /**
-   * 這次組裝一台 MCP 都沒有時，把日誌裡還停在「不能用」的 MCP 狀態清掉（`mcp-removed-notice.ts`）。只有 per-thread 的對話行程開：
-   * 那些狀態只在那裡講。
+   * 設定裡沒停用的每一台 MCP server：日誌裡還停在「不能用」、而不在這裡面的，清一次（`mcp-removed-notice.ts`）。
+   * 只有 per-thread 的對話行程給：那些狀態只在那裡講。
    */
-  readonly clearRemovedMcp?: boolean;
+  readonly configuredMcp?: ReadonlySet<string>;
   /**
    * 每會話模型選擇的控制器，原樣轉給 `FoldOptions.modelSelection`。
    * 省略即不掛：請求逐欄與沒有這一格時一樣（假模型與評估路徑都不給）。控制器由 `model-selection-host.ts` 建。
@@ -976,12 +975,9 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
       ...(options.modelUsage !== undefined && { modelUsage: options.modelUsage }),
       ...(options.streamRetry !== undefined && { streamRetry: options.streamRetry }),
       ...(options.stepInbox === true && { stepInbox: true }),
-      ...(options.clearRemovedMcp === true &&
-        ![...registry.tools.effective().values()].some(
-          ({ origin }) => origin.name === MCP_PLUGIN_NAME,
-        ) && {
-          stepNotices: createRemovedMcpNotices(),
-        }),
+      ...(options.configuredMcp !== undefined && {
+        stepNotices: createRemovedMcpNotices(options.configuredMcp),
+      }),
       ...(serialToolCallsFor(registry) && { serialToolCalls: true }),
       ...(options.modelSelection !== undefined && { modelSelection: options.modelSelection }),
       ...(options.modelLimits !== undefined && { modelLimits: options.modelLimits }),

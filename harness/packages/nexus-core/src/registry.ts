@@ -591,11 +591,11 @@ export interface ApprovalRegistrationPoint {
   /**
    * 掛一位宣告式的規則閘門。跟 {@link ApprovalRegistrationPoint.gate} 掛的排在同一條鏈上、照掛的順序。
    *
-   * @param set - 規則，掛的時候複製一份。
+   * @param set - 規則，掛的時候複製一份；給函式的每次判斷時讀一次。
    * @returns 只撤銷這一次掛載的冪等 undo。
    * @throws {TypeError} 規則的形狀不對。
    */
-  rules(set: ToolGateRuleSet): () => void;
+  rules(set: ToolGateRuleSet | (() => ToolGateRuleSet)): () => void;
   /**
    * 目前掛著的 listener。
    * @returns 依註冊順序的每一位。
