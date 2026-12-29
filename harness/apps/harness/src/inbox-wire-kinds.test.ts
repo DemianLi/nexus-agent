@@ -83,7 +83,7 @@ describe('harness 送出的 inbox frame，wire 折疊器每一種來源都收', 
         frameOf(
           inboxData(
             { 'next-turn': [human('next')], 'next-step': [] },
-            { turn: item('subject', source) },
+            { turn: { ...item('subject', source), seq: 1 } },
           ).payload,
         ),
       );

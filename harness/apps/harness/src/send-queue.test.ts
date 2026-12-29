@@ -192,7 +192,7 @@ describe('送出與領走', () => {
     ]);
     expect(inboxPushes(run.frames)).toEqual([
       { items: [{ id: 'item-1', text: '嗨', source: { kind: 'user' } }], nextStep: [] },
-      { items: [], nextStep: [], claimed: { id: 'item-1', text: '嗨' } },
+      { items: [], nextStep: [], claimed: { id: 'item-1', text: '嗨', seq: 1 } },
     ]);
     const claimedAt = run.frames.findIndex(
       (frame) => frame.method === 'custom' && inboxPushes([frame])[0]?.claimed !== undefined,
@@ -306,6 +306,7 @@ describe('改與刪', () => {
     expect(inboxPushes(run.frames).find((push) => push.claimed?.id === 'b')?.claimed).toEqual({
       id: 'b',
       text: 'B 改過',
+      seq: 8,
     });
   });
 

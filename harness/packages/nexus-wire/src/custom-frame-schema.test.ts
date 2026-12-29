@@ -28,6 +28,7 @@ import type {
   InboxPayload,
   SettleNoticePayload,
   WireClaimedInput,
+  WireClaimedTurnInput,
   WireClaimedSource,
   WireQueuedInput,
   WireQueuedInputSource,
@@ -182,6 +183,7 @@ describe('schema 跟各領域檔的 interface 逐欄相等', () => {
     expectTypeOf<Entity<'WireClaimedSourceSchema'>>().toEqualTypeOf<WireClaimedSource>();
     expectTypeOf<Entity<'WireQueuedInputSchema'>>().toEqualTypeOf<WireQueuedInput>();
     expectTypeOf<Entity<'WireClaimedInputSchema'>>().toEqualTypeOf<WireClaimedInput>();
+    expectTypeOf<Entity<'WireClaimedTurnInputSchema'>>().toEqualTypeOf<WireClaimedTurnInput>();
     expectTypeOf<Entity<'WireSummaryThresholdSchema'>>().toEqualTypeOf<WireSummaryThreshold>();
     expectTypeOf<
       Entity<'WireContextMessagePartsSchema'>

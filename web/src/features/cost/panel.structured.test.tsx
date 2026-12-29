@@ -4,6 +4,7 @@ import type {
   TokenMeterTurn,
   TokenMeterView,
 } from '@nexus/wire';
+import { AGENT_MESSAGE, INBOX } from '@nexus/wire';
 import {
   TOKEN_METER_PROJECTION,
   TOKEN_METER_VERSION,
@@ -357,8 +358,62 @@ describe('那句話當標題', () => {
   }
   const reply = (script: Script) => script.ai('a', { text: '好' });
 
-  it('聊天當下的每一輪都寫種類加時刻，最新一輪有回覆也一樣', async () => {
-    await live((script) => [...script.human('inbox:r2', '現在這句'), ...reply(script)]);
+  /** 聊天當下領走開跑的那一句：`inbox` 的 `claimed`；`seq` 省略就是舊伺服器。 */
+  const claimed = (script: Script, id: string, text: string, seq?: number) =>
+    script.frame('custom', {
+      name: INBOX,
+      payload: { items: [], claimed: { id, text, ...(seq === undefined ? {} : { seq }) } },
+    });
+
+  it('聊天當下的每一輪都是自己那一句，不靠先後順序', async () => {
+    const script = new Script();
+    const state = reduceAll(base(script), [
+      claimed(script, 'b', '第二句', 20),
+      claimed(script, 'a', '第一句', 10),
+    ]);
+    mount(withMeter(state, script, meter()));
+    await act(async () => {});
+    expect(titles()).toEqual(['第二句', '第一句']);
+  });
+
+  it('子代理來信的 id 即使是 history-<seq> 也不當標題', async () => {
+    const script = new Script();
+    const state = reduceAll(base(script), [
+      script.frame('custom', {
+        name: AGENT_MESSAGE,
+        payload: { id: 'history-20', senderSessionId: 's', runId: 'r', text: '來信的字' },
+      }),
+    ]);
+    expect(state.entries.map((entry) => entry.id)).toContain('history-20');
+    mount(withMeter(state, script, meter()));
+    await act(async () => {});
+    expect(titles()[0]).toMatch(kindAndTime('人的訊息'));
+    expect(panel().textContent).not.toContain('來信的字');
+  });
+
+  it('重接被拒而保留的舊條目不配標題；同一個 seq 的新一輪寫自己的話', async () => {
+    const script = new Script();
+    const old = reduceAll(base(script), [
+      ...script.human('history-10', '舊的歷史話'),
+      claimed(script, 'old', '舊的即時話', 20),
+    ]);
+    const kept: ConversationState = {
+      ...old,
+      entries: old.entries.map((entry) =>
+        entry.kind === 'human' ? { ...entry, turnKeyStale: true } : entry,
+      ),
+    };
+    const { store } = mount(withMeter(kept, script, meter()));
+    await act(async () => {});
+    for (const title of titles()) expect(title).toMatch(kindAndTime('人的訊息'));
+    const next = reduceAll(kept, [claimed(script, 'new', '新的話', 20)]);
+    act(() => store.set(withMeter(next, script, meter())));
+    expect(titles()[0]).toBe('新的話');
+    expect(titles()[1]).toMatch(kindAndTime('人的訊息'));
+  });
+
+  it('沒有 seq 的舊伺服器：聊天當下寫種類加時刻，最新一輪有回覆也一樣', async () => {
+    await live((script) => [claimed(script, 'r2', '現在這句'), ...reply(script)]);
     for (const title of titles()) expect(title).toMatch(kindAndTime('人的訊息'));
     expect(panel().textContent).not.toContain('現在這句');
   });
