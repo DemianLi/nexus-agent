@@ -270,7 +270,10 @@ export async function runThreadSources(
       },
       round(name, listener) {
         live('round');
-        return mountRound(registry, name, listener);
+        const undo = mountRound(registry, name, listener);
+        // 名字記在註冊表之外：這一列掛不上時註冊表自己回滾，名字要在這裡放掉，同一條 thread 的下一列才登記得了。
+        disposers.push(undo);
+        return undo;
       },
       on(event: 'tools/execute' | 'agent/pre-step', listener: unknown) {
         live('on');

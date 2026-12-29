@@ -481,4 +481,22 @@ describe('ToolThread.round（2.14.0）', () => {
     expect(registry.tools.ownerOf('late')).toBe('claims');
     expect(registry.tools.ownerOf('none')).toBeUndefined();
   });
+
+  it('登記了 round 的那一列掛不上：名字放掉，後面的列登記得了同名的', async () => {
+    const failing = plugin('a', (registry) =>
+      runThreadSources(
+        registry,
+        [
+          { threadSource: (thread) => void thread.round!('one', () => undefined), services: [] },
+          { threadSource: () => Promise.reject(new Error('掛不上')), services: [] },
+        ],
+        { id: 'a', module: {} },
+      ).catch(() => undefined),
+    );
+    const { registry } = await loadPlugins([
+      failing,
+      viaThread('b', (thread) => void thread.round!('one', () => undefined)),
+    ]);
+    expect(cells(registry).map(({ cell }) => cell.name)).toEqual(['one']);
+  });
 });
