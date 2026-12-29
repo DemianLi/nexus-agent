@@ -4,6 +4,7 @@ import * as livePlugin from '@nexus/plugin-model-live';
 import * as scriptPlugin from '@nexus/plugin-model-script';
 import { HOOKS, defineHooks } from '@nexus/sdk';
 import type { HookName } from '@nexus/sdk';
+import type { ToolGateRuleSet } from '@nexus/tools';
 import { describe, expect, it } from 'vitest';
 
 import type { KernelRow } from './kernel-tree.js';
@@ -110,6 +111,32 @@ describe('葉子的登記隨列撤（#3622）', () => {
     expect(count(tree)).toBe(1);
     release();
     expect(count(tree)).toBe(0);
+  });
+
+  it.each([
+    ['給資料的', false],
+    ['給函式的', true],
+  ])('thread.gateRules %s：登記時查授權，讀出來的都改成只能更嚴', async (_label, live) => {
+    const set: ToolGateRuleSet = { rules: [], tightenOnly: false };
+    const rules = live ? () => set : set;
+    for (const granted of [true, false]) {
+      const tree = new LeafTree({
+        bridgeLater: true,
+        toolGateGrants: new Set(granted ? ['a'] : []),
+      });
+      await sync(tree, [v2Row('a')]);
+      tree.adoptKernelThreadSource('a', (thread) => void thread.gateRules!(rules));
+      const seen: unknown[] = [];
+      const gateRules = (given: ToolGateRuleSet | (() => ToolGateRuleSet)) => {
+        seen.push(typeof given === 'function' ? given() : given);
+        return () => undefined;
+      };
+      const [folded] = active((await sync(tree, [v2Row('a')])).verdict('a')).threadSources;
+      const open = async () => folded!.threadSource({ gateRules } as never);
+      if (granted) await open();
+      else await expect(open()).rejects.toThrow('沒有授權拿工具閘門');
+      expect(seen).toEqual(granted ? [{ rules: [], tightenOnly: true }] : []);
+    }
   });
 
   it('sessionLookup 的參與者：收回之後快照裡沒有', async () => {

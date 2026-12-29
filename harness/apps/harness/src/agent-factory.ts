@@ -111,6 +111,7 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import type { SandboxModeSource } from './contained-backend.js';
 import { SHARED_WORKSPACE_PREFIX } from './thread-roots.js';
 import type { AttachmentStore } from './attachment-store.js';
+import { createRemovedMcpNotices } from './mcp-removed-notice.js';
 import { dropsWithoutClosing } from './plugin-config.js';
 import { systemPromptDefaultsEntry } from './system-prompt-middleware.js';
 import { createToolResultStash } from './tool-result-stash.js';
@@ -307,6 +308,11 @@ export interface CreateNexusAgentOptions {
    * 的話，永遠沒有人領。
    */
   readonly stepInbox?: boolean;
+  /**
+   * 設定裡沒停用的每一台 MCP server：日誌裡還停在「不能用」、而不在這裡面的，清一次（`mcp-removed-notice.ts`）。
+   * 只有 per-thread 的對話行程給：那些狀態只在那裡講。
+   */
+  readonly configuredMcp?: ReadonlySet<string>;
   /**
    * 每會話模型選擇的控制器，原樣轉給 `FoldOptions.modelSelection`。
    * 省略即不掛：請求逐欄與沒有這一格時一樣（假模型與評估路徑都不給）。控制器由 `model-selection-host.ts` 建。
@@ -969,6 +975,9 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
       ...(options.modelUsage !== undefined && { modelUsage: options.modelUsage }),
       ...(options.streamRetry !== undefined && { streamRetry: options.streamRetry }),
       ...(options.stepInbox === true && { stepInbox: true }),
+      ...(options.configuredMcp !== undefined && {
+        stepNotices: createRemovedMcpNotices(options.configuredMcp),
+      }),
       ...(serialToolCallsFor(registry) && { serialToolCalls: true }),
       ...(options.modelSelection !== undefined && { modelSelection: options.modelSelection }),
       ...(options.modelLimits !== undefined && { modelLimits: options.modelLimits }),

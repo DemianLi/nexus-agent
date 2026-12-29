@@ -81,6 +81,22 @@ export interface HostCaller {
     options?: HostCallOptionsLike,
   ): Promise<unknown>;
   onReady(listener: () => void): () => void;
+  /**
+   * 開對話時沒連上的，之後每輪開頭再試、連上就補上工具（`rounds.ts`）。只有 per-thread 的對話行程標；CLI 經組合行程接宿主時不標。
+   */
+  readonly lateMount?: true;
+}
+
+/** 宿主回了，但說這一台沒連上（{@link HostMcpClient.open}）。訊息是宿主給的原因，只進日誌。 */
+export class HostNotConnected extends Error {
+  override name = 'HostNotConnected';
+  /** @param hidden - 這一台停用中：再試也不會連。 */
+  constructor(
+    message: string,
+    readonly hidden: boolean,
+  ) {
+    super(message);
+  }
 }
 
 /** 宿主 `open` 的文件：工具、帶出處標頭的指引、連不上時的原因。 */
@@ -204,6 +220,8 @@ export interface HostOpenOptions {
   readonly sentence?: () => number | undefined;
   /** 重新 `open` 失敗等記錄。 */
   readonly log?: (message: string) => void;
+  /** 舉起就放掉這一份綁定，還在 `open` 的也放棄。 */
+  readonly signal?: AbortSignal;
 }
 
 /** SDK 的 `callTool` 選項裡這一層讀的那幾個。 */
@@ -280,10 +298,13 @@ export class HostMcpClient {
   /**
    * 向宿主 `open` 這一台，等 `ready`。
    *
-   * @throws 宿主取用失敗（`failOnStartupError`）、連不上而帶 `warning`，或拼不回清單；訊息是宿主給的。
+   * @throws 宿主取用失敗（`failOnStartupError`）、連不上而帶 `warning`（{@link HostNotConnected}），或拼不回清單；訊息是宿主給的。
    */
   static async open(caller: HostCaller, options: HostOpenOptions): Promise<HostMcpClient> {
+    const { signal } = options;
+    if (signal?.aborted === true) throw abortError(signal);
     const client = new HostMcpClient(caller, options);
+    signal?.addEventListener('abort', () => void client.close(), { once: true });
     try {
       client.#document = await client.#openOnce();
     } catch (error) {
@@ -291,9 +312,9 @@ export class HostMcpClient {
       throw error;
     }
     if (client.#document.warning !== null) {
-      const warning = client.#document.warning;
+      const { warning, hidden } = client.#document;
       await client.close();
-      throw new Error(warning);
+      throw new HostNotConnected(warning, hidden === true);
     }
     return client;
   }

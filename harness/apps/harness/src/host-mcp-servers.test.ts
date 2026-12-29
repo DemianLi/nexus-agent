@@ -14,7 +14,12 @@ import { basename, join } from 'node:path';
 import { mcpApprovalSchema } from '@nexus/plugin-mcp';
 import { describe, expect, it, vi } from 'vitest';
 
-import { hostMcpApprovals, hostMcpServers, writeMcpApprovalFile } from './host-mcp-servers.js';
+import {
+  configuredMcpServers,
+  hostMcpApprovals,
+  hostMcpServers,
+  writeMcpApprovalFile,
+} from './host-mcp-servers.js';
 import type { ConfigEntry } from './plugin-config.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
@@ -46,6 +51,16 @@ const MCP = '@nexus/plugin-mcp';
 const http = (serverName: string, extra: object = {}) => ({
   serverName,
   connection: { transport: 'http', url: `https://${serverName}.test/mcp`, ...extra },
+});
+
+it('設定裡有哪幾台：沒停用的都算，設定驗不過、掛不上的也是', () => {
+  const rows: ConfigEntry[] = [
+    { name: MCP, config: http('docs') },
+    { name: MCP, config: { serverName: 'broken', typo: 1 } },
+    { name: MCP, config: http('off'), disabled: true },
+    { name: '@nexus/plugin-echo', config: http('other') },
+  ];
+  expect([...configuredMcpServers(rows)]).toEqual(['docs', 'broken']);
 });
 
 describe('writeMcpApprovalFile', () => {

@@ -146,6 +146,7 @@ import {
 } from './thread-roots.js';
 import { HARNESS_HOME_ENV, resolveHarnessHome } from './harness-home.js';
 import { acquireHomeLock } from './home-lock.js';
+import { configuredMcpServers } from './host-mcp-servers.js';
 import type { TryLock } from './kernel-file-lock.js';
 import { createWebStaticHandler } from './web-static.js';
 import { createWireHandler, SubagentSessionError } from './wire-handler.js';
@@ -2239,6 +2240,7 @@ async function startServer(
             threadTitleLlm,
             turnLabels,
             optionalEntries: threadList.optionalEntries,
+            configuredMcp: configuredMcpServers(threadList.loaded.entries),
             // 附件：模型讀上傳檔案的唯讀路由；儲存是這台 server 一份，每條 thread 的 agent 各掛一條路由。
             attachments: attachmentStore,
             // 會話鑰匙：這台 server 的專案日誌目錄加 thread id——重開之後同一條 thread 回到同一個目錄

@@ -78,34 +78,42 @@ function assertRule(rule: ToolGateRule): void {
   }
 }
 
-const RULE_SETS = new WeakMap<PreToolListener, ToolGateRuleSet>();
+const RULE_SETS = new WeakMap<PreToolListener, () => ToolGateRuleSet>();
 
-/** 這位 listener 背後的規則；函式閘門沒有，回 `undefined`。 */
+/** 這位 listener 背後此刻的規則；函式閘門沒有，回 `undefined`。 */
 export function gateRuleSetOf(listener: PreToolListener): ToolGateRuleSet | undefined {
-  return RULE_SETS.get(listener);
+  return RULE_SETS.get(listener)?.();
 }
 
-/**
- * 把一位規則閘門變成核准 waterfall 上的一位 listener，跟函式閘門排在同一條鏈上。
- *
- * @param set - 這一位的規則；在這裡驗形狀並複製一份。
- * @throws {TypeError} 規則的形狀不對。
- */
-export function gateRulesListener(
-  set: ToolGateRuleSet,
-  ownerOf: (name: string) => string | undefined,
-): PreToolListener {
+/** 驗形狀並複製一份。 */
+function checkedCopy(set: ToolGateRuleSet): ToolGateRuleSet {
   const copy = structuredClone(set);
   if (!Array.isArray(copy.rules)) {
     throw new TypeError(`閘門規則的 rules 要是陣列：${JSON.stringify(copy)}`);
   }
   for (const rule of copy.rules) assertRule(rule);
+  return copy;
+}
+
+/**
+ * 把一位規則閘門變成核准 waterfall 上的一位 listener，跟函式閘門排在同一條鏈上。
+ *
+ * @param set - 這一位的規則；在這裡驗形狀並複製一份。給函式的，在這裡與之後每一次判斷各叫一次、各驗一次。
+ * @throws {TypeError} 規則的形狀不對。
+ */
+export function gateRulesListener(
+  set: ToolGateRuleSet | (() => ToolGateRuleSet),
+  ownerOf: (name: string) => string | undefined,
+): PreToolListener {
+  const first = checkedCopy(typeof set === 'function' ? set() : set);
+  const now = typeof set === 'function' ? () => checkedCopy(set()) : () => first;
   const listener: PreToolListener = (exec, next) => {
-    const own = judgeGateRules(copy.rules, { name: exec.name, owner: ownerOf(exec.name) });
+    const { rules, tightenOnly } = now();
+    const own = judgeGateRules(rules, { name: exec.name, owner: ownerOf(exec.name) });
     if (own === undefined) return next();
-    if (copy.tightenOnly !== true) return own;
+    if (tightenOnly !== true) return own;
     return next().then((later) => (STRICTNESS[own.kind] > STRICTNESS[later.kind] ? own : later));
   };
-  RULE_SETS.set(listener, copy);
+  RULE_SETS.set(listener, now);
   return listener;
 }

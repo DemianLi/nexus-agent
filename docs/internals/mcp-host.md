@@ -33,7 +33,29 @@
 
 只有三種情形藏：停用；`unclosed`；`reconnect.enabled: false` 而監督者停了。斷線和放棄重連不藏，呼叫時會重連。
 
-要藏時，宿主在掛著的 `open` 上推 `{"state":{"hidden":true}}`。對話行程記在 `HostMcpClient.hidden`，每次叫模型之前看它，把那一台的工具藏起來。啟用時手上有清單就馬上推 `false`，不等連上；`reconnect.enabled: false` 的要等連上。
+要藏時，宿主在掛著的 `open` 上推 `{"state":{"hidden":true}}`。對話行程記在 `HostMcpClient.hidden`，主對話每一輪開頭讀一次，那一輪都照它藏，回答到一半不變（[每輪開頭](#每輪開頭)）。啟用時手上有清單就馬上推 `false`，不等連上；`reconnect.enabled: false` 的要等連上。
+
+### 每輪開頭
+
+只有對話行程有：它的宿主門面標了 `lateMount`，CLI 的沒標。一條對話一位負責的（`nexus-plugin-mcp` 的 `rounds.ts`），經 `ToolThread.round` 掛，主對話每一輪開頭叫一次。
+
+1. 還沒連上的每一台各 `open` 一次，一起等，最多 2 秒（`ROUND_WAIT_MS`）。到了不取消，那一次跨輪沿用，每台同時只有一個。晚到的成功下一輪才生效。掛載後 2 秒內開始的第一輪跳過這一步，因為掛載時才剛試過。
+2. 開到的先驗工具名，撞名就整台不補、放掉綁定。
+3. 定下這一輪每一台的狀態、工具、資源和使用說明。工具清單、執行、提示詞、資源工具和訊息都讀這一份。
+4. 狀態跟日誌裡最後講過的不同，就附一則訊息。沒講過的當作可用。
+
+有要問人的列沒連上時，掛載當下就登記一位核准閘門，因為之後登記不進去。它的規則每次判斷時重算（`mcpLateApprovalRules`）：名字登記給哪一台，就照那一台的設定；沒登記的才比還沒連上那幾台的前綴，照問。憑證在每次再 `open` 之前重新解。對話關掉時中止進行中的 `open`，收掉開到的。
+
+訊息是 `user/message`，來源是 `{ "kind": "plugin", "plugin": "mcp-server-state" }`，`additional_kwargs` 帶記號：
+
+```json
+{ "nexus_mcp_server_state": { "server": "crm", "state": "available" } }
+```
+
+- 一則講一台，同一台以最後一則為準。畫面只讀記號，不讀文字。
+- `state` 有四種：`not-connected`（每次提問會再試）、`unavailable`（停用、撞名、本地設定問題）、`available`、`removed`（設定裡沒有這台了）。
+- `removed` 只由 `harness/apps/harness/src/mcp-removed-notice.ts` 發，只看設定清單：沒有那一列，或寫了 `disabled: true`。列還在而這次掛不上的不發。其餘三種由 `rounds.ts` 發。
+- 失敗原因不進訊息、提示詞和記號，只在伺服器日誌。
 
 ## 哪個檔負責什麼
 
@@ -75,6 +97,7 @@
 | `probe` | `{ name, elicitation? }` | 無 | `{"warning": <原因> 或 null}`，不留綁定 |
 
 - 清單文件是 `{"tools":[…],"instructions":"…","warning":…,"hidden":bool}`。
+- `warning` 有值又是 `hidden: true`，就是停用中。沒有清單的其他情形 `hidden` 一律是 `false`，再 `open` 一次就會再連。
 - `mustConnect: true` 時要真的連上，連不上就在 `warning` 寫原因。沒給時手上有清單就馬上回。組合行程的試連用它。
 - `call` 的 `wait` 是 `{ turn, ms }`：使用者的第幾句、這一句還能等多久重連。收尾的 `wait` 是 `{ leftMs, waitedMs }`。沒給就不等。
 - `call` 的 `failure` 是 `{ code, message }`，見[失敗是哪一種](#失敗是哪一種)。有它時沒有塊。server 自己回的錯誤以 `service_error` 收尾，所以 server 寫什麼都變不成這些碼。
@@ -475,6 +498,7 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 - 到期還在連的那一份留著，在背景繼續連。
 - 寫了 `failOnStartupError`、在期限內就失敗的，從表裡拿掉並收掉，但留在關池的清單裡。反覆取用連不上的 server，這個清單會一直變長。
 - 手上有最近一代的清單時，`open` 馬上回那一份，不等連線、不帶 `warning`，連線在背景繼續；寫了 `failOnStartupError` 的也一樣。`reconnect.enabled: false` 的只有斷線空窗才這樣。
+- 還沒連上過、正在等下一次重試時，`open` 催一次：馬上連（離上一次結束至少 1 秒），那一次失敗就帶 `warning` 回，不等下一次，也不重算次數。已經在連的那一次算數。寫了 `failOnStartupError` 的不催。
 - `probe` 和帶 `mustConnect` 的 `open` 要真的連上，斷線時最多再等 5 秒。
 - 放棄之後再取用，在同一份上重起監督者，重新算次數；寫了 `failOnStartupError` 的，這一輪第一次失敗就停。呼叫時的重連不算取用，只多試，不重算次數。握著這一份的綁定跟著恢復。例外是 stdio 正在[再試](#放棄之後再試)：等那一次的結果，不收掉快起好的行程。那一次失敗就照第一次失敗處理，不另起一輪。
 

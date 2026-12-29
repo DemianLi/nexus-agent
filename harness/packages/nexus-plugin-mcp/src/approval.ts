@@ -27,6 +27,8 @@ import { declareSubmitChecks } from '@nexus/sdk/v2';
 import type { ToolGateRuleSet } from '@nexus/tools';
 import { z } from 'zod';
 
+import { publicToolName } from './names.js';
+
 /** 這一列的核准宣告。 */
 export const mcpApprovalSchema = z
   .strictObject({
@@ -77,6 +79,71 @@ export function mcpApprovalRules(
   };
 }
 
+/** {@link mcpLateApprovalRules} 看的一台。 */
+export interface McpApprovalClaim {
+  readonly serverName: string;
+  readonly approval: McpApproval;
+  /** 現在登記給這一台的工具：public name → raw name；還沒連上是 `undefined`。 */
+  readonly rawNameOf: ReadonlyMap<string, string> | undefined;
+  /** 掛載時就登記了自己的 {@link mcpApprovalRules}：這裡放行，由那一位決定。 */
+  readonly gated: boolean;
+}
+
+/**
+ * 這條對話有還沒連上的台時多登記的那一位，每次判斷時照當下重算。
+ *
+ * **看名字現在登記給哪一台，不看前綴**：`a` 與 `a__b` 兩台的前綴重疊，`mcp__a__b__x` 是誰的只有登記知道。登記了的照那一台自己的設定問，
+ * 理由也寫那一台。沒登記的才比前綴，照還沒連上的那台問：`exempt` 的放行，其餘都問；落在兩台的前綴裡時，兩台都免問才放行。
+ * 公開名被截短或換字時前綴仍完整（`names.ts`：前綴最長 39 字，截斷留 51 字）。
+ *
+ * @param claims - 每一台；再試也不會好的不列，它不會有工具。
+ */
+export function mcpLateApprovalRules(claims: readonly McpApprovalClaim[]): ToolGateRuleSet {
+  const pass = (names: readonly string[]): ToolGateRuleSet['rules'] =>
+    names.length === 0 ? [] : [{ match: { kind: 'names', names }, decision: 'pass' }];
+  const registered = claims.flatMap(({ serverName, approval, rawNameOf, gated }) =>
+    rawNameOf === undefined
+      ? []
+      : [
+          ...(gated ? [] : (mcpApprovalRules(serverName, approval, rawNameOf)?.rules ?? [])),
+          ...pass([...rawNameOf.keys()]),
+        ],
+  );
+  const asking = claims
+    .filter(({ approval, rawNameOf }) => rawNameOf === undefined && approval.default === 'ask')
+    .map(({ serverName, approval }) => ({
+      serverName,
+      prefix: `mcp__${serverName}__`,
+      exempt: (approval.exempt ?? []).map((raw) => publicToolName(serverName, raw)),
+    }))
+    // 理由寫前綴最長的那一台。
+    .sort((one, other) => other.prefix.length - one.prefix.length);
+  const exempt = asking
+    .flatMap((each) => each.exempt)
+    .filter((name) =>
+      asking.every((each) => !name.startsWith(each.prefix) || each.exempt.includes(name)),
+    );
+  return {
+    rules: [
+      ...registered,
+      ...pass(exempt),
+      ...asking.map(({ serverName, prefix }): ToolGateRuleSet['rules'][number] => {
+        const [before, after] = reasonAround(serverName);
+        return {
+          match: { kind: 'prefix', prefix },
+          decision: 'ask',
+          reason: [before, { slot: 'after-prefix' }, after],
+        };
+      }),
+    ],
+  };
+}
+
+/** 理由裡工具名前後的字。 */
+function reasonAround(serverName: string): readonly [before: string, after: string] {
+  return [`MCP server ${serverName} 的工具 `, ' 要先讓人看過（設定 approval）'];
+}
+
 /**
  * 給人看的理由：寫 server 名與 raw name。被補了指紋的 public name 人看不懂。
  *
@@ -85,7 +152,7 @@ export function mcpApprovalRules(
  * @returns 進 `approval/asked` 與回絕文字的那一句。
  */
 export function approvalReason(serverName: string, rawName: string): string {
-  return `MCP server ${serverName} 的工具 ${rawName} 要先讓人看過（設定 approval）`;
+  return reasonAround(serverName).join(rawName);
 }
 
 /**

@@ -73,8 +73,28 @@ describe('gateRulesListener', () => {
     expect(await listener(call, allow)).toEqual({ kind: 'ask', reason: 'r' });
   });
 
+  it('給函式的每次判斷讀一次，拿得回的也是此刻那一份；之後給了不認得的形狀就拋，不放行', async () => {
+    let now = set();
+    const listener = gateRulesListener(
+      () => now,
+      () => undefined,
+    );
+    expect(await listener(call, allow)).toEqual({ kind: 'ask', reason: 'r' });
+    now = { rules: [] };
+    expect(await listener(call, allow)).toEqual({ kind: 'allow' });
+    expect(gateRuleSetOf(listener)).toEqual({ rules: [] });
+    now = { rules: [{ match: { kind: 'any' }, decision: 'allow', reason: [] }] } as never;
+    expect(() => listener(call, allow)).toThrow(TypeError);
+  });
+
   it.each(invalid)('$name：登記時拋', ({ gate }) => {
     expect(() => gateRulesListener(gate, () => undefined)).toThrow(TypeError);
+    expect(() =>
+      gateRulesListener(
+        () => gate,
+        () => undefined,
+      ),
+    ).toThrow(TypeError);
   });
 
   it('缺 match 的訊息跟比對不認得同一句，不是讀屬性的原生錯誤', () => {

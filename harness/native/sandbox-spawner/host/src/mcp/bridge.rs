@@ -611,7 +611,8 @@ fn opened(shared: &Shared<Generation>, warning: Option<String>) -> Result<Opened
         tools,
         instructions,
         warning,
-        hidden: shared.hidden(),
+        // 沒有清單就沒有工具可藏：那時只有停用算，其餘的再 `open` 一次就會再連。
+        hidden: shared.hidden() && (shared.listed().is_some() || !shared.enabled()),
     })
 }
 

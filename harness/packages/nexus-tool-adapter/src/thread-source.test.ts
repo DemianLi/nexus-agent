@@ -9,7 +9,7 @@
 
 import { loadPlugins, WORKSPACE_CAPABILITY } from '@nexus/core';
 import type { Events, PluginEntry, PluginRegistry } from '@nexus/core';
-import type { ToolThread, ToolThreadSource } from '@nexus/tools';
+import type { NexusTool, ToolRound, ToolThread, ToolThreadSource } from '@nexus/tools';
 import { describe, expect, it } from 'vitest';
 
 import { runThreadSources } from './thread-source.js';
@@ -338,8 +338,8 @@ describe("ToolThread.on('agent/pre-step')（2.11.0）", () => {
   });
 });
 
-describe('ToolThread.section 的 text 收到的 context（2.8.0）', () => {
-  it('函式只拿到 { call }，call 是相容層交給段的那一份身分；字串原樣登記', async () => {
+describe('ToolThread.section 的 text 收到的 context（2.8.0，2.14.0 加 agent）', () => {
+  it('函式只拿到 { call, agent }，call 是相容層交給段的那一份身分，認不出呼叫者就沒有 agent；字串原樣登記', async () => {
     const seen: unknown[] = [];
     const { registry } = await loadPlugins([
       viaThread('b', (thread) => {
@@ -360,8 +360,167 @@ describe('ToolThread.section 的 text 收到的 context（2.8.0）', () => {
     if (typeof text !== 'function') throw new Error('probe:fn 應該登記成函式');
 
     expect(text({ agent: { kind: 'root' }, call, tools: ['probe'] })).toBe('段');
-    expect(seen).toEqual([{ call }]);
+    expect(text({ agent: { kind: 'subagent', id: 'r' }, call, tools: [] })).toBe('段');
+    expect(text({ agent: undefined, call, tools: [] })).toBe('段');
+    expect(seen).toStrictEqual([{ call, agent: 'root' }, { call, agent: 'subagent' }, { call }]);
     expect((seen[0] as { call: unknown }).call).toBe(call);
     expect(str?.text).toBe('原文');
+  });
+});
+
+describe('ToolThread.round（2.14.0）', () => {
+  const tool = (name: string): NexusTool => ({
+    name,
+    description: name,
+    parameters: { type: 'object', properties: {} },
+    rawParameters: true,
+    execute: () => Promise.resolve({ ok: true, content: name }),
+  });
+  interface Cell {
+    readonly name: string;
+    readonly beforeAgent: (state: unknown, runtime: unknown) => Promise<unknown>;
+    readonly wrapToolCall: (
+      request: object,
+      handler: (request: object) => unknown,
+    ) => Promise<unknown>;
+    readonly wrapModelCall: (
+      request: { tools: readonly { name: string }[] },
+      handler: (request: { tools: readonly { name: string }[] }) => unknown,
+    ) => unknown;
+  }
+  const cells = (registry: PluginRegistry): { cell: Cell; rootOnly: boolean }[] =>
+    registry.middleware.list().map(({ value }) => ({
+      cell: value.middleware as unknown as Cell,
+      rootOnly: value.build === undefined && value.rootOnly,
+    }));
+  const listed = ({ wrapModelCall }: Cell): string[] => {
+    let names: string[] = [];
+    void wrapModelCall({ tools: [{ name: 'own' }] }, ({ tools }) => {
+      names = tools.map(({ name }) => name);
+    });
+    return names;
+  };
+
+  it('交回的工具留到下一輪開頭，擁有者是登記的那顆插件；回 undefined 沿用上一份；只給 root', async () => {
+    const rounds: (ToolRound | undefined)[] = [
+      { tools: [tool('late')], messages: [] },
+      undefined,
+      { tools: [], messages: [] },
+    ];
+    const { registry } = await loadPlugins([
+      viaThread('b', (thread) => void thread.round!('probe', () => rounds.shift())),
+    ]);
+    const [{ cell, rootOnly }] = cells(registry) as [ReturnType<typeof cells>[number]];
+    expect([cell.name, rootOnly]).toEqual(['probe', true]);
+    expect(listed(cell)).toEqual(['own']);
+    expect(registry.tools.ownerOf('late')).toBeUndefined();
+    await cell.beforeAgent({}, {});
+    expect(listed(cell)).toEqual(['own', 'late']);
+    expect(registry.tools.ownerOf('late')).toBe('b');
+    await cell.beforeAgent({}, {});
+    expect(listed(cell)).toEqual(['own', 'late']);
+    await cell.beforeAgent({}, {});
+    expect(listed(cell)).toEqual(['own']);
+  });
+
+  it('沒有補上的：模型請求、工具呼叫原樣往內交，沒有訊息就不動狀態；補上的換上本體', async () => {
+    const rounds = [
+      { tools: [], messages: [] },
+      { tools: [tool('late')], messages: [] },
+    ];
+    const { registry } = await loadPlugins([
+      viaThread('b', (thread) => void thread.round!('probe', () => rounds.shift())),
+    ]);
+    const [{ cell }] = cells(registry) as [ReturnType<typeof cells>[number]];
+    const own = { toolCall: { name: 'own', id: 'c', args: {} }, tool: { name: 'own' } };
+    const through = (request: object) => cell.wrapToolCall(request, (inner) => inner);
+    expect(await cell.beforeAgent({}, {})).toBeUndefined();
+    const request = { tools: [{ name: 'own' }] };
+    void cell.wrapModelCall(request, (inner) => void expect(inner).toBe(request));
+    await cell.beforeAgent({}, {});
+    expect(await through(own)).toBe(own);
+    const late = { toolCall: { ...own.toolCall, name: 'late' }, tool: undefined };
+    expect(await through(late)).toMatchObject({ tool: { name: 'late' } });
+  });
+
+  it('等的期間這一輪中止了：交回的不生效、不附訊息', async () => {
+    const stop = new AbortController();
+    const { registry } = await loadPlugins([
+      viaThread(
+        'b',
+        (thread) =>
+          void thread.round!('probe', ({ signal }) => {
+            stop.abort();
+            expect(signal.aborted).toBe(true);
+            return { tools: [tool('late')], messages: [{ content: '講一聲' }] };
+          }),
+      ),
+    ]);
+    const [{ cell }] = cells(registry) as [ReturnType<typeof cells>[number]];
+    expect(await cell.beforeAgent({}, { signal: stop.signal })).toBeUndefined();
+    expect(listed(cell)).toEqual(['own']);
+  });
+
+  it('problemWith：登記過的、別的來源補上的、轉不成工具的都說得出原因；硬交就這一輪失敗', async () => {
+    const seen: (string | undefined)[] = [];
+    const { registry } = await loadPlugins([
+      viaThread('a', (thread) => {
+        thread.register(tool('own'));
+        thread.round!('one', () => ({ tools: [tool('one')], messages: [] }));
+        thread.round!('two', ({ problemWith }) => {
+          const bad = { ...tool('bad'), timeoutMs: -1 };
+          seen.push(...[tool('own'), tool('one'), bad, tool('two')].map(problemWith));
+          return { tools: [tool('one')], messages: [] };
+        });
+        expect(() => thread.round!('two', () => undefined)).toThrow('已經登記過');
+      }),
+    ]);
+    const [one, two] = cells(registry) as [
+      ReturnType<typeof cells>[number],
+      ReturnType<typeof cells>[number],
+    ];
+    await one.cell.beforeAgent({}, {});
+    await expect(two.cell.beforeAgent({}, {})).rejects.toThrow('撞名');
+    expect(seen.map((each) => each !== undefined)).toEqual([true, true, true, false]);
+  });
+
+  it('一份裡交了兩個同名的：這一輪失敗', async () => {
+    const { registry } = await loadPlugins([
+      viaThread(
+        'a',
+        (thread) =>
+          void thread.round!('one', () => ({ tools: [tool('x'), tool('x')], messages: [] })),
+      ),
+    ]);
+    const [{ cell }] = cells(registry) as [ReturnType<typeof cells>[number]];
+    await expect(cell.beforeAgent({}, {})).rejects.toThrow('重複');
+  });
+
+  it('擁有者：註冊表裡的先算，補上的只補註冊表沒有的', async () => {
+    const { registry } = await loadPlugins([
+      plugin('claims', (r) => void r.tools.adding(() => ['own', 'late'])),
+      viaThread('owns', (thread) => void thread.register(tool('own'))),
+    ]);
+    expect(registry.tools.ownerOf('own')).toBe('owns');
+    expect(registry.tools.ownerOf('late')).toBe('claims');
+    expect(registry.tools.ownerOf('none')).toBeUndefined();
+  });
+
+  it('登記了 round 的那一列掛不上：名字放掉，後面的列登記得了同名的', async () => {
+    const failing = plugin('a', (registry) =>
+      runThreadSources(
+        registry,
+        [
+          { threadSource: (thread) => void thread.round!('one', () => undefined), services: [] },
+          { threadSource: () => Promise.reject(new Error('掛不上')), services: [] },
+        ],
+        { id: 'a', module: {} },
+      ).catch(() => undefined),
+    );
+    const { registry } = await loadPlugins([
+      failing,
+      viaThread('b', (thread) => void thread.round!('one', () => undefined)),
+    ]);
+    expect(cells(registry).map(({ cell }) => cell.name)).toEqual(['one']);
   });
 });

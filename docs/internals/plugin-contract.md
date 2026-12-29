@@ -305,6 +305,14 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
   - **用途**：模型常寫錯而意圖清楚的格式。今天只有 `ask_user_question`（`questions` 寫成 JSON 字串、`options` 寫成字串陣列）。
   - **只影響本體看到的**：送上線的 schema 不變；會話日誌、`tools/*` 事件與核准卡讀的仍是模型送出的原文。照參數判斷准不准的工具不要宣告，否則檢查看到的跟實際執行的不一樣。畫這顆工具參數的畫面要認同樣的寫法。
   - 要是純函式、不拋錯。跟 `rawParameters` 併用在轉換時就拋。
+- **工具接縫 2.14.0：每輪開頭補工具與訊息**（`@nexus/tools`，#4628）。`ToolThread` 多一個**選配**方法 `round(name, listener)`：主對話每一輪開頭叫一次，等它做完才叫模型；交回 `{ tools, messages }`。用的宣告 `^2.14.0`；不呼叫它的不受影響。
+  - **`tools` 是整份**，接在工具清單尾端，留到下一輪開頭才換。執行時照名字換上本體，核准閘門照走，擁有者是登記的那顆插件（`registry.tools.ownerOf`）。核准規則要在組裝時先登記，之後登記不進去；會隨補上的工具變的，`ToolThread.gateRules` 也收函式，每次判斷時讀一次、驗一次，形狀不對那次呼叫就失敗，不放行。
+  - **交之前先問 `problemWith(tool)`**：撞名或轉不成宿主的工具會說原因；硬交，這一輪失敗。
+  - **`messages`** 由宿主建成使用者訊息並記進日誌，來源是 `{ kind: 'plugin', plugin: <name> }`。
+  - 回 `undefined`、或等的期間按了停止：沿用上一份工具，不附訊息。
+  - **只給 root**：子代理拿不到補上的工具，也不多扣步數。主對話每一輪每一位多一格。
+  - 那一顆排在摘要器外面，補上的工具算進壓縮門檻。
+  - `section` 的 `text` 另收 `agent`（`'root'` 或 `'subagent'`，認不出來就沒有）。
 - **工具接縫 1.2.0：核准閘門**（`@nexus/tools`，#1466 Q1 (a)）。`ToolRegistry` 多一個**選配**方法 `gate(listener)`：登記一位 pre-execute 閘門，`(exec, next) => allow | deny | ask`，鏈底 `allow`（照 dsh
   `ctx.on('tools/pre-execute')` 的 waterfall）。**消費者**宣告 `^1.2.0`，並在呼叫前檢查 `gate` 存在（`1.0.0`／`1.1.0` 的提供者沒有它，缺就是啟動失敗而不是靜靜少一道閘）。**折進去**：
   `RowContributions.gates` → `registerFolded` 逐位進這條 thread 的 `registry.approvals.gate`（規則閘門走 `.rules`），**來源仍是那一列的 `name`（`submit-record (submit-record)`）**，

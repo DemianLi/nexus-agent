@@ -75,6 +75,7 @@ import {
 } from '@nexus/tools';
 import type { McpConnectionPool, McpCredentials } from '@nexus/mcp-pool';
 import { ABSENT_HOST_BRIDGE, HOST_BRIDGE_SERVICE, type HostBridge } from '@nexus/host-bridge';
+import type { HostCaller } from '@nexus/plugin-mcp';
 import {
   AGENT_LOOP_KINDS,
   ApprovalPolicyController,
@@ -985,6 +986,8 @@ export async function createCliAgent(
      * 從 `spill-policy` 那一列解；省略就是不掛。存處是上面的 `toolResultStash`，沒給它就不會外溢。
      */
     readonly spillPolicy?: { readonly maxInlineTokens: number };
+    /** 設定裡沒停用的每一台 MCP server。只有 serve 傳，組裝點只在 per-thread 的對話行程交給 `createNexusAgent`。 */
+    readonly configuredMcp?: ReadonlySet<string>;
     /** 照哪一份設定檔組，原樣交給 `createNexusAgent`。省略即 `full`。 */
     readonly profile?: ThreadProfile;
     /** 嵌入版的宿主頁工具，原樣交給 `createNexusAgent`。只有 serve 傳。 */
@@ -1342,6 +1345,8 @@ export async function createCliAgent(
     ...(invocation.historySource !== undefined && { historySource: invocation.historySource }),
     ...(invocation.agentLoop !== undefined && { agentLoop: invocation.agentLoop }),
     ...(historyShadow !== undefined && { historyShadow }),
+    ...((hostBridge as HostCaller | undefined)?.lateMount === true &&
+      invocation.configuredMcp !== undefined && { configuredMcp: invocation.configuredMcp }),
     systemPrompt: SYSTEM_PROMPT,
     ...(invocation.profile !== undefined && { profile: invocation.profile }),
     ...(invocation.hostTools !== undefined && { hostTools: invocation.hostTools }),
