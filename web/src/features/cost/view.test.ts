@@ -203,6 +203,19 @@ describe('合計、各行、比例條', () => {
     ]);
   });
 
+  it('舊 server 的快取寫已含在輸入裡：不另列一行、比例條不多一段', () => {
+    const legacy = usageBuckets({
+      inputTokens: 900,
+      cacheReadTokens: 100,
+      cacheWriteTokens: 50,
+      outputTokens: 10,
+    });
+    expect(usageLines(legacy, 910, true).map((l) => [l.label, l.tokens])).toEqual([
+      ['輸入', 900],
+      ['輸出', 10],
+    ]);
+  });
+
   it('生摘要的 token 四項相加，沒記的不加', () => {
     expect(
       summaryTokens(

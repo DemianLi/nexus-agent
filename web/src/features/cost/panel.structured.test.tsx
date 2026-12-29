@@ -307,6 +307,14 @@ describe('那句話當標題', () => {
     expect(titles()).toEqual(['第二句', '第一句']);
   });
 
+  it('開輪那句沒有字（只帶附件）：寫種類加時刻，不留空白', async () => {
+    const script = new Script();
+    const state = reduceAll(base(script), [...script.human('history-20', '  ')]);
+    mount(withMeter(state, script, meter()));
+    await act(async () => {});
+    expect(titles()[0]).toMatch(kindAndTime('人的訊息'));
+  });
+
   it('輪中插的話（seq 不是開輪的位置）不當任何一輪的標題', async () => {
     const script = new Script();
     const state = reduceAll(base(script), [...script.human('history-15', '插話')]);
@@ -315,7 +323,7 @@ describe('那句話當標題', () => {
     expect(panel().textContent).not.toContain('插話');
   });
 
-  /** 最新那一輪（`seq` 20）有投影的細節，條目是即時的 `inbox:`。 */
+  /** 最新那一輪（`seq` 20）有投影的細節。 */
   async function live(
     build: (script: Script) => ReturnType<Script['human']>,
     kind: 'message' | 'goal' | 'agent-message' = 'message',
@@ -349,21 +357,35 @@ describe('那句話當標題', () => {
   }
   const reply = (script: Script) => script.ai('a', { text: '好' });
 
-  it('即時的最新一輪沿用觀測分頁的歸輪結果；更早的即時輪寫種類加時刻', async () => {
+  it('聊天當下的每一輪都寫種類加時刻，最新一輪有回覆也一樣', async () => {
     await live((script) => [...script.human('inbox:r2', '現在這句'), ...reply(script)]);
-    expect(titles()[0]).toBe('現在這句');
-    expect(titles()[1]).toMatch(kindAndTime('人的訊息'));
+    for (const title of titles()) expect(title).toMatch(kindAndTime('人的訊息'));
+    expect(panel().textContent).not.toContain('現在這句');
   });
 
-  it.each([
-    ['上一輪留下的插話排在這一輪的話後面', '這一輪的話', '插話 S'],
-    ['前一輪沒有任何回覆、它的話歸到這一輪開頭', '上一輪的話', '這一輪的話'],
-  ])('開頭有兩則人話（%s）：分不出哪句開輪，寫種類加時刻', async (_name, first, second) => {
-    await live((script) => [
-      ...script.human('inbox:r1', first),
-      ...script.human('inbox:r2', second),
-      ...reply(script),
+  /** 最新那一輪（`seq` 20）還在跑、還沒有任何回覆。 */
+  async function running(...said: [id: string, text: string][]) {
+    const script = new Script();
+    const state = reduceAll(emptyConversation(), [
+      script.running(),
+      ...said.flatMap(([id, text]) => script.human(id, text)),
     ]);
+    const traced = withTrajectory(
+      state,
+      script,
+      trace([{ ...turn(2, { seq: 20, calls: [call(1)] }), end: undefined }]),
+    );
+    mount(withMeter(traced, script, meter()));
+    await act(async () => {});
+  }
+
+  it('還沒有回覆時，上一輪留下的插話不當這一輪的標題', async () => {
+    await running(['inbox:r3', '第三句 丙'], ['inbox:s1', '插話 S']);
+    expect(titles()[0]).toMatch(kindAndTime('人的訊息'));
+  });
+
+  it('剛開新一輪、還沒領走那句話：不寫上一輪的話', async () => {
+    await running(['inbox:r1', '第一句 甲']);
     expect(titles()[0]).toMatch(kindAndTime('人的訊息'));
   });
 
