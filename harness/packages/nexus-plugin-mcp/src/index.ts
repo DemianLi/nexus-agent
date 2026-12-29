@@ -34,7 +34,12 @@ import type {
 } from '@nexus/tools';
 import { z } from 'zod';
 import { SERVER_NAME_PATTERN, publicToolName } from './names.js';
-import { mcpApprovalRules, mcpApprovalSchema, unknownExempt } from './approval.js';
+import {
+  mcpApprovalRules,
+  mcpApprovalSchema,
+  mcpPendingApprovalRules,
+  unknownExempt,
+} from './approval.js';
 import {
   attemptsOn,
   callFailureOf,
@@ -64,10 +69,19 @@ import type {
   SdkClient,
 } from '@nexus/mcp-pool';
 import { asAbort, ensureHub } from './hub.js';
-import { DEFAULT_RECONNECT_WAIT_MS, HostMcpClient, MAX_TIMER_MS } from './host-pool.js';
+import {
+  DEFAULT_RECONNECT_WAIT_MS,
+  HOST_CODES,
+  HostMcpClient,
+  HostNotConnected,
+  MAX_TIMER_MS,
+} from './host-pool.js';
 import type { HostCaller } from './host-pool.js';
 import type { McpResourceRequest, McpSource } from './hub.js';
+import { McpRounds, McpServerRow } from './rounds.js';
+import type { McpConnection, McpRetry } from './rounds.js';
 import { countSentences } from './sentence.js';
+import { MCP_SERVER_STATE_SOURCE } from './server-state.js';
 
 export { publicToolName, SERVER_NAME_PATTERN } from './names.js';
 export { RESOURCE_TOOL_NAMES, UNTRUSTED_CONTENT_PROMPT } from './hub.js';
@@ -91,6 +105,14 @@ export {
   MCP_HOST_SERVICE,
 } from './host-pool.js';
 export type { HostCaller, HostOpenOptions } from './host-pool.js';
+export { ROUND_WAIT_MS } from './rounds.js';
+export {
+  MCP_SERVER_STATE_MARKER,
+  MCP_SERVER_STATE_SOURCE,
+  serverStateMarkOf,
+  serverStateMessage,
+} from './server-state.js';
+export type { McpAnnouncedState, McpServerStateMark } from './server-state.js';
 
 /** 帶出處標頭的 server 指引預設上限（UTF-8 位元組），照 dsh 的 `maxInstructionBytes`。 */
 export const DEFAULT_MAX_INSTRUCTION_BYTES = 32_768;
@@ -307,7 +329,7 @@ const SERVERS = Symbol('mcp:servers');
  * 在一條 thread 上掛一台 server。
  *
  * async 的，裡面做五件事：預留這台伺服器的名字、包裝 command（宣告了 `sandbox` 包進沙箱，其餘 stdio 交給 guard）、連上 server、
- * `tools/list` 拿工具、逐個註冊。五件事**都在組這條 thread 時**——agent 跑起來的時候工具集合已經定了。
+ * `tools/list` 拿工具、逐個註冊。五件事**都在組這條 thread 時**；per-thread 下沒連上的那一台，之後每輪開頭再試（`rounds.ts`）。
  *
  * **失敗分兩類**（[#751](https://github.com/DemianLi/nexus-agent/issues/751)）：
  *
@@ -316,8 +338,8 @@ const SERVERS = Symbol('mcp:servers');
  * - **套不上沙箱、連不上、列不出工具、工具註冊不上**：預設收住——撤掉這一列已經註冊的工具、收掉連線、經 `thread.logger`
  *   交出一則警告，那一列照樣掛上、這台伺服器沒有工具。寫 `failOnStartupError: true` 才拋。
  *
- * **掛上那一刻就連不上的列，這一條 thread 補不了工具**：一條 thread 組好之後工具就定了（`harness/packages/nexus-core/src/load.ts` 檔頭）。
- * serve 有連線池（`@nexus/mcp-pool` 的 `pool.ts`，[#1677](https://github.com/DemianLi/nexus-agent/issues/1677)）在背景重試，連上之後組的 thread 有工具，
+ * **掛上那一刻就連不上的列**：per-thread（宿主門面標了 `lateMount`）每輪開頭再試，連上就從那一輪起補上工具，核准規則掛載時就先登記。
+ * `single` 與 CLI 補不了：`single` 有連線池（`@nexus/mcp-pool` 的 `pool.ts`，[#1677](https://github.com/DemianLi/nexus-agent/issues/1677)）在背景重試，連上之後組的 thread 有工具，
  * 之前組好的沒有；CLI 不在背景重試首連。
  *
  * **掛上之後才掉的線會自動重連**（[#1099](https://github.com/DemianLi/nexus-agent/issues/1099)），見 `@nexus/mcp-pool` 的 `supervisor.ts` 檔頭：
@@ -351,157 +373,74 @@ export async function mountServer(
   });
   // 門面由 harness 給：thread 組裝時是接著宿主的那一個；啟動時的試組（前台與對話行程都有）給的是不連線的門面，`open` 當場回空清單，只驗這一列的設定。
   const hostBridge = thread.services.get(MCP_HOST_BRIDGE_SERVICE) as HostCaller | undefined;
+  const rounds = hostBridge?.lateMount === true ? ensureRounds(thread) : undefined;
   const prepared = await hostRowAndConfig(thread, declared, hosts, hostBridge).catch(
     (error: unknown) => {
-      unreachable(thread, declared, new McpUnreachableError(error));
+      unreachable(thread, declared, new McpUnreachableError(error), rounds, 'broken');
       return undefined;
     },
   );
   if (prepared === undefined) return;
   const { row: hostRow, config } = prepared;
-  const throughHost = hostRow !== undefined && hostBridge !== undefined;
   // 有人可以回答才宣告 elicitation 能力；沒人提供 channel 就是沒有答題者（同 ask-user，#669）。
   const channel = thread.services.get(CHANNEL_SERVICE) as ApprovalChannel | undefined;
   const elicitation = config.elicitation && channel?.kind === 'human';
-  // 憑證引用在連線之前解析（#1989）：解析不了就是這一列連不上，池裡不留東西。
+  // 憑證引用在連線之前解析（#1989）：解析不了就是這一列連不上，池裡不留東西。宿主列也在連線之前造：設定不合是本地的問題，再試不會好。
   let credentials: ResolvedCredentials;
+  let throughHost: ThroughHost | undefined;
   try {
     credentials = resolveCredentials(
       config,
       await hosts[MCP_CREDENTIALS_SERVICE]?.forThread(thread),
     );
+    if (hostRow !== undefined && hostBridge !== undefined) {
+      const server = hostRow(config, credentials);
+      throughHost = { caller: hostBridge, server, sentence: countSentences(thread) };
+    }
   } catch (error) {
-    unreachable(thread, config, new McpUnreachableError(error));
+    unreachable(thread, config, new McpUnreachableError(error), rounds, 'broken');
     return;
   }
   // 沒走宿主時：宿主給了連線池（serve，#1677）就向池取用，一份設定整台一份連線；沒給（CLI）照舊這次組裝自己連。
-  const pool = throughHost ? undefined : await hosts[MCP_POOL_SERVICE]?.forThread(thread);
+  const pool =
+    throughHost === undefined ? await hosts[MCP_POOL_SERVICE]?.forThread(thread) : undefined;
   if (pool !== undefined) {
     await applyShared(thread, config, await pool.acquire(config, elicitation, credentials));
     return;
   }
-  let hostClient: HostMcpClient | undefined;
-  const sentence = throughHost ? countSentences(thread) : () => undefined;
-  const attempts = attemptsOn(
-    config,
-    elicitation,
-    credentials,
-    throughHost
-      ? async (track) => {
-          const client = await HostMcpClient.open(hostBridge, {
-            server: hostRow(config, credentials),
-            elicitation,
-            reconnectWaitMs: config.reconnectWaitMs,
-            sentence,
-            log: (message) => {
-              thread.logger.warn(message);
-            },
-          });
-          track(client as never);
-          hostClient = client;
-          return client as never;
-        }
-      : undefined,
-    (message) => {
-      thread.logger.warn(message);
-    },
-  );
-  const label = `mcp-client(${serverName})`;
+  const open = (signal?: AbortSignal): Promise<Connected> =>
+    connectOne(thread.logger, config, credentials, elicitation, throughHost, signal);
   const registered: (() => void)[] = [];
-  let supervisor: Supervisor<Generation> | undefined;
-  let unregisterSource: (() => void) | undefined;
-  /** 握手與列工具走完了沒：之後才拋的，server 是活著的。 */
-  let connected = false;
-  // 進度（掉線、第 n 次重連、放棄、連回來）交給 `thread.logger`：它記在這一列名下，重連發生在組裝之後也叫得動。外掛不自己寫
-  // 標準錯誤，印在哪由 CLI 與 serve 決定。
-  const logger = thread.logger;
-  const report = (message: string): void => {
-    logger.warn(message);
-  };
-  // dsh 這幾句是 error 級；插件 logger 只有 warn，所以退成 warn（`@nexus/mcp-pool` 的 `supervisor.ts` 檔頭偏離 6）。
-  const error = report;
+  let connected: Connected | undefined;
+  let unregisterSource: () => void;
   try {
     // 首連與重連、池走同一個 `connectGeneration`（#1572 N0516）：`taskSupport: 'required'` 的拒絕與指引上限只寫一處。
-    const first = await attempts.first();
-    connected = true;
-    const names: string[] = [];
-    // 核准閘門用的對照：模型叫的是 public name，宣告寫的是 raw name。
-    const rawNameOf = new Map<string, string>();
-    for (const descriptor of first.listed.tools) {
-      const tool = nexusToolOf(descriptor, config, label, attempts.redactor, () => supervisor);
-      names.push(tool.name);
-      rawNameOf.set(tool.name, descriptor.name);
-      registered.push(thread.register(tool));
-    }
+    const connection = (connected = await open());
+    for (const tool of connection.tools) registered.push(thread.register(tool));
     // 閘門跟工具一起進 `registered`：下面任何一步收住或拋，它跟工具一起撤掉，不留一位擋著不存在的工具的 listener。
-    const rules = mcpApprovalRules(serverName, config.approval, rawNameOf);
+    const rules = mcpApprovalRules(serverName, config.approval, connection.rawNameOf);
     if (rules !== undefined) registered.push(thread.gateRules!(rules));
-    const unknown = unknownExempt(config.approval, rawNameOf.values());
-    if (unknown.length > 0) {
-      thread.logger.warn(
-        `MCP 伺服器 "${serverName}" 的 approval.exempt 有 tools/list 沒列出的名字：${unknown.join('、')}` +
-          `（要寫 server 自己公告的名字；沒對到的照 default 被問）`,
-      );
-    }
-    // 指引與資源走同一條已經連上的 SDK client，不另開連線。指引上限已在 `connectGeneration` 查過：
-    // 超過上限算連線失敗，跟列不出工具走同一個出口（撤工具、收連線、警告或拋）。
-    const { instructions } = first.listed;
-    const policy: ReconnectPolicy = config.reconnect;
-    const current = (supervisor = new Supervisor<Generation>(
-      {
-        label,
-        policy,
-        // 重連 = 收掉上一代的 SDK client、開一個新的再重新列工具：新子行程、新的 HTTP session。註冊的工具不綁哪一代，呼叫時才查目前這一代。
-        // 跟池共用 `connectGeneration`：每次重連都查指引上限，超過就算這次嘗試失敗，照 dsh（`mcp-client/src/connection.ts:318-322`，
-        // #1824）。新指引只拿來查，不換掉載入期定下的那一份（#1820 偏離 3）。
-        connect: () => attempts.connect(),
-        abandon: () => attempts.abandon(),
-        close: closeGeneration,
-        closed: (generation) => generation.closed,
-        // dispose 最後收掉最近開的 client：被期限丟下、還在握手的嘗試，或 abandon 沒收乾淨的殘留，連一次都沒連上的也算。
-        release: () => attempts.close(),
-        watch(generation, onDown) {
-          generation.onDown = onDown;
-        },
-        report,
-        error,
-      },
-      first,
-    ));
+    const row =
+      rounds === undefined
+        ? undefined
+        : new McpServerRow(serverName, thread.logger.warn, connection);
+    if (row !== undefined) registered.push(rounds!.add(row));
     // 不會再連回來的時候，這一台的工具對模型隱藏：自己連的是放棄重連之後（dsh 此時把工具從註冊表撤掉；我們的註冊表在組裝之後撤了
     // 沒有效果，所以改在每次模型呼叫前把它們從請求的工具清單拿掉，見 `@nexus/mcp-pool` 的 `supervisor.ts` 檔頭偏離 4）；走宿主的由宿主說，
-    // 放棄重連不藏，呼叫時會重連。
+    // 放棄重連不藏，呼叫時會重連。per-thread 讀這一輪開頭定下的，回答到一半不變。
     registered.push(
       thread.admit(
-        hiddenAfterGiveUp(names, () => current.gaveUp || hostClient?.hidden === true),
+        hiddenAfterGiveUp(
+          connection.tools.map(({ name }) => name),
+          () => (row === undefined ? connection.hidden() : row.state !== 'available'),
+        ),
         {
           name: `mcp-tools-guard:${serverName}`,
         },
       ),
     );
     unregisterSource = ensureHub(thread).add(
-      resourceSource(
-        serverName,
-        instructions,
-        config.toolCallTimeoutMs,
-        attempts.redactor.scrubText,
-        () => {
-          const generation = current.current();
-          return generation?.sdk === undefined
-            ? undefined
-            : {
-                sdk: generation.sdk,
-                lost: () => {
-                  current.down(generation);
-                },
-                suspect: () => {
-                  probeLiveness(generation, () => {
-                    current.stalled(generation);
-                  });
-                },
-              };
-        },
-      ),
+      row === undefined ? connection.source : roundSource(row),
     );
   } catch (error) {
     // **模型看到的是整台伺服器的工具或一個都沒有**，照 dsh：註冊到一半撞了，已經註冊的撤掉（撤銷是冪等的，
@@ -509,18 +448,259 @@ export async function mountServer(
     for (const undo of registered.reverse()) undo();
     // 這裡的資源要自己收：`thread.onDispose` 在 try 之後才登記，還沒有人接得到它。連線已經開了就得收掉，否則這個
     // 子行程會活過整個行程。收住的那條路也一樣：沒有工具就沒有理由留著它。
-    await supervisor?.dispose();
-    await attempts.close();
-    unreachable(thread, config, connected ? error : new McpUnreachableError(error));
+    await connected?.dispose();
+    if (connected !== undefined) unreachable(thread, config, error, rounds, 'broken');
+    else {
+      const usable = !(error instanceof OpenedButUnusable);
+      unreachable(
+        thread,
+        config,
+        new McpUnreachableError(usable ? error : error.cause),
+        rounds,
+        usable ? retryOf(thread, config, open, error) : 'broken',
+      );
+    }
     return;
   }
 
+  const { dispose } = connected;
   thread.onDispose(async () => {
-    unregisterSource?.();
+    unregisterSource();
     // 取消待跑的重連、等進行中的那次收斂、收掉 client，整段一個期限（#1543）。收 client 在監督者的 `release` 裡，算在同一個期限內；
     // 期限到了還在握手的嘗試，見 `@nexus/mcp-pool` 的 `supervisor.ts` 偏離 6。
-    await supervisor.dispose();
+    await dispose();
   });
+}
+
+/** `thread.shared` 上放 {@link McpRounds} 的那一格。 */
+const ROUNDS = Symbol('mcp:rounds');
+
+/** 取這條 thread 的 {@link McpRounds}；第一次叫就建：掛每輪開頭那一位，並從主對話的日誌推出講過什麼。每條 thread 只有一位。 */
+function ensureRounds(thread: ToolThread): McpRounds {
+  const shared = thread.shared as { [ROUNDS]?: McpRounds };
+  const existing = shared[ROUNDS];
+  if (existing !== undefined) return existing;
+  const rounds = new McpRounds();
+  thread.round!(MCP_SERVER_STATE_SOURCE, (round) => rounds.begin(round));
+  thread.join?.((subject) => {
+    const root = subject as RootSubject;
+    if (root.address.kind !== 'root') return;
+    root.observe((event) => {
+      rounds.observe(event);
+    });
+  });
+  shared[ROUNDS] = rounds;
+  thread.onDispose(() => {
+    if (shared[ROUNDS] === rounds) delete shared[ROUNDS];
+  });
+  return rounds;
+}
+
+/** `thread.join()` 的參與者收到的 `SessionSubject`，只寫這裡讀的部分：插件不相依 `@nexus/session`。 */
+interface RootSubject {
+  readonly address: { readonly kind: string };
+  observe(listener: (event: { readonly type: string; readonly data: unknown }) => void): void;
+}
+
+/** 一台登記進 hub 的那一份，讀這一輪開頭定下的。 */
+function roundSource(row: McpServerRow): McpSource {
+  return {
+    serverName: row.serverName,
+    get instructions() {
+      return row.source?.instructions ?? '';
+    },
+    get state() {
+      return row.state;
+    },
+    get late() {
+      return row.late;
+    },
+    async request(request, signal) {
+      const { source } = row;
+      if (source === undefined) throw disconnected(`mcp-client(${row.serverName})`, false);
+      return source.request(request, signal);
+    },
+  };
+}
+
+/** 走宿主的那一列：門面、宿主 `open` 收的那一份，與使用者說到第幾句。 */
+interface ThroughHost {
+  readonly caller: HostCaller;
+  readonly server: ReturnType<McpHostRowBuilder>;
+  readonly sentence: () => number | undefined;
+}
+
+/** 連上的一台，加上登記要的東西。 */
+interface Connected extends McpConnection {
+  /** 公開名 → server 自己公告的名字。 */
+  readonly rawNameOf: ReadonlyMap<string, string>;
+  readonly source: McpSource;
+}
+
+/** 宿主那邊連上了，但這一側收不了它的清單或使用說明：再 `open` 一次也一樣。原錯在 `cause`。 */
+class OpenedButUnusable extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+  }
+}
+
+/**
+ * 連上一台、列完工具，起監督者。只連線、不登記。
+ *
+ * @param signal - 舉起就放棄；只有走宿主的看它。
+ * @throws 連不上、列不出工具或使用說明超過上限；拋之前已經收乾淨。
+ */
+async function connectOne(
+  logger: ToolThread['logger'],
+  config: McpConfig,
+  credentials: ResolvedCredentials,
+  elicitation: boolean,
+  throughHost: ThroughHost | undefined,
+  signal: AbortSignal | undefined,
+): Promise<Connected> {
+  const { serverName } = config;
+  // 進度（掉線、第 n 次重連、放棄、連回來）交給 `thread.logger`：它記在這一列名下，重連發生在組裝之後也叫得動。外掛不自己寫
+  // 標準錯誤，印在哪由 CLI 與 serve 決定。
+  const report = (message: string): void => {
+    logger.warn(message);
+  };
+  let hostClient: HostMcpClient | undefined;
+  const attempts = attemptsOn(
+    config,
+    elicitation,
+    credentials,
+    throughHost === undefined
+      ? undefined
+      : async (track) => {
+          const client = await HostMcpClient.open(throughHost.caller, {
+            server: throughHost.server,
+            elicitation,
+            reconnectWaitMs: config.reconnectWaitMs,
+            sentence: throughHost.sentence,
+            log: report,
+            ...(signal !== undefined && { signal }),
+          });
+          track(client as never);
+          hostClient = client;
+          return client as never;
+        },
+    report,
+  );
+  let first: Awaited<ReturnType<typeof attempts.first>>;
+  try {
+    first = await attempts.first();
+  } catch (error) {
+    await attempts.close();
+    throw hostClient === undefined ? error : new OpenedButUnusable(error);
+  }
+  const label = `mcp-client(${serverName})`;
+  const policy: ReconnectPolicy = config.reconnect;
+  const supervisor = new Supervisor<Generation>(
+    {
+      label,
+      policy,
+      // 重連 = 收掉上一代的 SDK client、開一個新的再重新列工具：新子行程、新的 HTTP session。註冊的工具不綁哪一代，呼叫時才查目前這一代。
+      // 跟池共用 `connectGeneration`：每次重連都查指引上限，超過就算這次嘗試失敗，照 dsh（`mcp-client/src/connection.ts:318-322`，
+      // #1824）。新指引只拿來查，不換掉載入期定下的那一份（#1820 偏離 3）。
+      connect: () => attempts.connect(),
+      abandon: () => attempts.abandon(),
+      close: closeGeneration,
+      closed: (generation) => generation.closed,
+      // dispose 最後收掉最近開的 client：被期限丟下、還在握手的嘗試，或 abandon 沒收乾淨的殘留，連一次都沒連上的也算。
+      release: () => attempts.close(),
+      watch(generation, onDown) {
+        generation.onDown = onDown;
+      },
+      report,
+      // dsh 這幾句是 error 級；插件 logger 只有 warn，所以退成 warn（`@nexus/mcp-pool` 的 `supervisor.ts` 檔頭偏離 6）。
+      error: report,
+    },
+    first,
+  );
+  // 核准閘門用的對照：模型叫的是 public name，宣告寫的是 raw name。
+  const rawNameOf = new Map<string, string>();
+  const tools = first.listed.tools.map((descriptor) => {
+    const tool = nexusToolOf(descriptor, config, label, attempts.redactor, () => supervisor);
+    rawNameOf.set(tool.name, descriptor.name);
+    return tool;
+  });
+  const unknown = unknownExempt(config.approval, rawNameOf.values());
+  if (unknown.length > 0) {
+    report(
+      `MCP 伺服器 "${serverName}" 的 approval.exempt 有 tools/list 沒列出的名字：${unknown.join('、')}` +
+        `（要寫 server 自己公告的名字；沒對到的照 default 被問）`,
+    );
+  }
+  return {
+    tools,
+    rawNameOf,
+    // 指引與資源走同一條已經連上的 SDK client，不另開連線。指引上限已在 `connectGeneration` 查過：
+    // 超過上限算連線失敗，跟列不出工具走同一個出口（撤工具、收連線、警告或拋）。
+    source: resourceSource(
+      serverName,
+      first.listed.instructions,
+      config.toolCallTimeoutMs,
+      attempts.redactor.scrubText,
+      () => {
+        const generation = supervisor.current();
+        return generation?.sdk === undefined
+          ? undefined
+          : {
+              sdk: generation.sdk,
+              lost: () => {
+                supervisor.down(generation);
+              },
+              suspect: () => {
+                probeLiveness(generation, () => {
+                  supervisor.stalled(generation);
+                });
+              },
+            };
+      },
+    ),
+    hidden: () => supervisor.gaveUp || hostClient?.hidden === true,
+    dispose: () => supervisor.dispose(),
+  };
+}
+
+/** 再問也不會因此就好的那幾種：宿主說停用中，或宿主不收這一列。 */
+function missedState(error: unknown): McpRetry['state'] {
+  if (error instanceof HostNotConnected) return error.hidden ? 'unavailable' : 'not-connected';
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === HOST_CODES.badPayload || code === HOST_CODES.absent
+    ? 'unavailable'
+    : 'not-connected';
+}
+
+/** 掛載時沒連上的那一列，之後每輪開頭怎麼再試。原因跟上一次一樣就不再記。 */
+function retryOf(
+  thread: ToolThread,
+  config: McpConfig,
+  open: (signal: AbortSignal) => Promise<Connected>,
+  first: unknown,
+): McpRetry {
+  let logged = messageOf(first);
+  return {
+    state: missedState(first),
+    async open(signal) {
+      try {
+        return { kind: 'up', connection: await open(signal) };
+      } catch (error) {
+        const reason = messageOf(error);
+        if (!signal.aborted && reason !== logged) {
+          logged = reason;
+          thread.logger.warn(`MCP 伺服器 "${config.serverName}" 還是沒有它的工具：${reason}`);
+        }
+        return error instanceof OpenedButUnusable
+          ? { kind: 'broken' }
+          : { kind: 'waiting', state: missedState(error) };
+      }
+    },
+  };
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 /**
@@ -587,19 +767,41 @@ async function wrapStdio(
  *
  * 資源 provider 的登記不看連線成敗：名字照列，呼叫時才報不可用。**沒有 `failOnStartupError` 的這一列才登記**——寫了 `true`
  * 的那一列拋出去，不在 hub 留任何東西。
+ *
+ * @param rounds - per-thread 每輪開頭那一位；沒有就是這條 thread 之後不再試。
+ * @param next - 之後怎麼再試；`'broken'` 是再試也不會好。
  */
-function unreachable(thread: ToolThread, config: McpConfig, error: unknown): void {
+function unreachable(
+  thread: ToolThread,
+  config: McpConfig,
+  error: unknown,
+  rounds: McpRounds | undefined,
+  next: McpRetry | 'broken',
+): void {
   const { serverName } = config;
   if (config.failOnStartupError) throw error;
-  const reason = error instanceof Error ? error.message : String(error);
+  const retried = rounds !== undefined && next !== 'broken';
   thread.logger.warn(
-    `MCP 伺服器 "${serverName}" 套不上沙箱、連不上、列不出工具或工具註冊不上，這一次沒有它的工具` +
-      `（要讓這一列失敗就寫 failOnStartupError: true）：${reason}`,
+    `MCP 伺服器 "${serverName}" 套不上沙箱、連不上、列不出工具或工具註冊不上，` +
+      (retried ? '目前沒有它的工具，使用者每次提問會再試' : '這一次沒有它的工具') +
+      `（要讓這一列失敗就寫 failOnStartupError: true）：${messageOf(error)}`,
   );
-  const hubUndo = ensureHub(thread).add(
-    resourceSource(serverName, '', config.toolCallTimeoutMs, String, () => undefined),
-  );
-  thread.onDispose(hubUndo);
+  const hub = ensureHub(thread);
+  if (rounds === undefined) {
+    thread.onDispose(
+      hub.add(resourceSource(serverName, '', config.toolCallTimeoutMs, String, () => undefined)),
+    );
+    return;
+  }
+  // 規則要在工具補上之前就在：登記只在組裝時做得到，之後補不進去。
+  const rules = retried ? mcpPendingApprovalRules(serverName, config.approval) : undefined;
+  if (rules !== undefined) thread.gateRules!(rules);
+  const row = new McpServerRow(serverName, thread.logger.warn, next);
+  const undos = [rounds.add(row), hub.add(roundSource(row))];
+  thread.onDispose(async () => {
+    for (const undo of undos) undo();
+    await row.dispose();
+  });
 }
 
 /**
@@ -692,7 +894,7 @@ async function applyShared(
 /** {@link apply} 向宿主要的 `tools` handle：只用得到 `threadSource`。 */
 export type McpToolsHandle = Pick<ToolRegistry, 'threadSource'>;
 
-const tools = defineHandle<McpToolsHandle>()('tools', '^2.12.0');
+const tools = defineHandle<McpToolsHandle>()('tools', '^2.14.0');
 
 /** 宿主介面的 handle 宣告：選配，`provider: host`。缺席時那個介面當宿主沒提供（行為同今天）。 */
 const hostInterface = <const N extends string, T>(token: N) =>
@@ -725,7 +927,7 @@ export const manifest = defineManifestV2({
   version: '0.6.0',
   owner: '平台團隊',
   contract: 'v2',
-  hooks: defineHooks('tools:gateRules', 'thread:admit', 'thread:section'),
+  hooks: defineHooks('tools:gateRules', 'thread:admit', 'thread:section', 'thread:round'),
   provides: [],
   consumes: [tools, hostPool, hostRowInterface, hostCredentials, hostSandbox, hostGuard],
   config: mcpConfigSchema,

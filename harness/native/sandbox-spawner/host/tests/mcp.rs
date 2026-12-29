@@ -1200,6 +1200,117 @@ mod pool {
         pool.close().await;
     }
 
+    /// 從沒連上過、退避要等很久：開對話的取用催一次。成功就帶清單回；失敗就回那一次的原因，不等下一次。
+    #[tokio::test]
+    async fn 從沒連上過_開對話的取用催一次_成敗都馬上回() {
+        let fake = Fake::new([
+            Step::Fail("old"),
+            Step::Fail("still down"),
+            Step::Up(&["a"]),
+        ]);
+        let (pool, _) = pool(&fake);
+        let s = server(slow_backoff());
+        assert_eq!(first_error(&pool, &s).await, "old");
+        let started = std::time::Instant::now();
+        let again = pool.acquire_or_listed(&s, true).await.expect("取得到");
+        assert_eq!(again.error.as_deref(), Some("still down"));
+        assert!(started.elapsed() < Duration::from_millis(1800), "失敗就回");
+        assert_eq!(fake.attempts(), 2);
+        sleep_ms(1300).await;
+        assert_eq!(fake.attempts(), 2, "只催一次，之後照退避");
+        let up = pool.acquire_or_listed(&s, true).await.expect("取得到");
+        assert_eq!(up.error, None);
+        assert_eq!(*up.shared.listed().expect("有清單"), vec!["a".to_string()]);
+        assert_eq!(fake.attempts(), 3);
+        pool.close().await;
+    }
+
+    /// 正在跑的那一次算數：等它，不另外再連。
+    #[tokio::test]
+    async fn 從沒連上過_正在連的那一次算數() {
+        let gate = Arc::new(Notify::new());
+        let fake = Fake::new([Step::Fail("old"), Step::UpAfter(Arc::clone(&gate), &["a"])]);
+        let (pool, _) = pool(&fake);
+        let pool = Arc::new(pool);
+        let s = server(json!({ "reconnect": { "initialDelayMs": 5, "maxDelayMs": 60_000 } }));
+        assert_eq!(first_error(&pool, &s).await, "old");
+        until("第二次開始連", || fake.attempts() == 2).await;
+        let (opening, wanted) = (Arc::clone(&pool), s.clone());
+        let open = tokio::spawn(async move { opening.acquire_or_listed(&wanted, true).await });
+        sleep_ms(50).await;
+        assert!(!open.is_finished());
+        gate.notify_one();
+        let got = open.await.expect("沒有崩").expect("取得到");
+        assert_eq!(got.error, None);
+        assert_eq!(fake.attempts(), 2);
+        pool.close().await;
+    }
+
+    /// 那一次一直沒回應：最多等 [`FIRST_CONNECT_WAIT`]。
+    #[tokio::test]
+    async fn 從沒連上過_催的那一次沒回應_等到上限() {
+        let fake = Fake::new([Step::Fail("old"), Step::Hang]);
+        let (pool, _) = pool(&fake);
+        let s = server(slow_backoff());
+        assert_eq!(first_error(&pool, &s).await, "old");
+        let started = std::time::Instant::now();
+        let got = pool.acquire_or_listed(&s, true).await.expect("取得到");
+        assert!(got.error.expect("沒連上").contains("still connecting"));
+        assert!(started.elapsed() >= FIRST_CONNECT_WAIT - Duration::from_millis(50));
+        assert!(started.elapsed() < FIRST_CONNECT_WAIT + Duration::from_secs(1));
+        pool.close().await;
+    }
+
+    /// 停用中、`failOnStartupError`、不是開對話的取用：不催，馬上回原本那個錯。
+    #[tokio::test]
+    async fn 不該催的取用照舊馬上回() {
+        let fake = Fake::new([Step::Fail("old")]);
+        let (pool, _) = pool(&fake);
+        let s = server(slow_backoff());
+        let held = pool.acquire(&s, true).await.expect("取得到").shared;
+        sleep_ms(1100).await;
+        assert_eq!(first_error(&pool, &s).await, "old");
+        held.disable().expect("停用");
+        let off = pool.acquire_or_listed(&s, true).await.expect("取得到");
+        assert!(off.error.expect("停用中").contains("server is disabled"));
+        assert_eq!(fake.attempts(), 1);
+
+        // 第一次還在連就到期的那一份留在池裡；手動重連之後失敗，才會是「要失敗就回錯、又在退避」。
+        let mut strict = slow_backoff();
+        strict["failOnStartupError"] = json!(true);
+        let strict = server(strict);
+        let fake = Fake::new([Step::Hang, Step::Fail("refused")]);
+        let (log, _) = logs();
+        let pool_b = Pool::new(
+            fake.clone(),
+            Vec::new(),
+            log,
+            Some(Duration::from_millis(50)),
+        );
+        assert!(pool_b.acquire_or_listed(&strict, true).await.is_err());
+        let kept = pool_b.connections().pop().expect("留著");
+        kept.reconnect().expect("重連");
+        until("手動重連那一次落定", || {
+            kept.last_failure().is_some()
+        })
+        .await;
+        sleep_ms(1100).await;
+        let error = pool_b.acquire_or_listed(&strict, true).await.err();
+        assert_eq!(error.as_deref(), Some("refused"));
+        assert_eq!(fake.attempts(), 2);
+        pool.close().await;
+        pool_b.close().await;
+    }
+
+    fn slow_backoff() -> serde_json::Value {
+        json!({ "reconnect": { "initialDelayMs": 60_000, "maxDelayMs": 60_000 } })
+    }
+
+    async fn first_error(pool: &Pool<Fake>, s: &Server) -> String {
+        let got = pool.acquire(s, true).await.expect("照樣回");
+        got.error.expect("沒連上")
+    }
+
     /// 已經放棄：不等定時、也不必有綁定握著。等到期限沒連上，之後沒有人要就不再試。
     #[tokio::test]
     async fn 放棄之後有人要連線就試_期限到了就停() {

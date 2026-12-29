@@ -7,7 +7,7 @@
 //!   在期限內就失敗、又寫了 `failOnStartupError` 的那一份池裡不留；到期的那一份留著，連線在背景繼續。
 //! - 斷線空窗裡 [`Shared::current`] 是 `None`，[`Shared::listed`] 回最近一代的清單。判了斷線（[`Live::lost`]）還沒收掉的那一代也算空窗。
 //! - HTTP 判了斷線的那一代，已經送出去的呼叫都有結論才收，在背景等，不擋重連（[`linger`]）。
-//! - 開對話用 [`Pool::acquire_or_listed`]：手上有清單就馬上回，不等連線。
+//! - 開對話用 [`Pool::acquire_or_listed`]：手上有清單就馬上回，不等連線。從沒連上過、正在等下一次重試的，催一次再回（[`Shared::hurry`]）。
 //! - 放棄重連之後，下一次取用在**同一份**上重起監督者、重新起算預算，握著它的綁定跟著恢復。
 //! - 放棄之後只要還有綁定握著（[`Shared::hold`]），[`control_loop`] 每隔 `maxDelayMs`（至少 [`MIN_RETRY_INTERVAL`]）再試一次，每次只連一次。
 //!   試的期間狀態仍是放棄，連上才變；失敗不記日誌。停用、沒開重連、收線確認不了的不試。
@@ -211,6 +211,8 @@ struct Control {
     demand: Option<Instant>,
     /// 上一次連線嘗試什麼時候落定。
     settled_at: Option<Instant>,
+    /// 落定而沒連上的嘗試數，見 [`Shared::hurry`]。
+    failures: u64,
 }
 
 impl Control {
@@ -340,6 +342,48 @@ impl<G: Generation> Shared<G> {
                 return None;
             }
         }
+    }
+
+    /// 催一次連線，等到連上，或催了之後第一次落定的失敗；最多等 `limit`。離上一次落定還沒滿 [`MIN_RETRY_INTERVAL`] 的，滿了才試。
+    /// 已經在跑的那一次算數。不像 [`Shared::reconnected`]，失敗了就回，不等下一次。
+    async fn hurry(&self, limit: Duration) -> Result<(), String> {
+        let until = Instant::now() + limit;
+        let mut control = self.control.subscribe();
+        let mut failures = 0;
+        self.control.send_if_modified(|c| {
+            failures = c.failures;
+            let now = Instant::now();
+            let due = c.settled_at.map_or(now, |at| at + MIN_RETRY_INTERVAL);
+            // 只夠這一次：它失敗之後，下一次最早也在這之後。
+            let once = due.max(now) + MIN_RETRY_INTERVAL;
+            let later = c.demand.is_none_or(|demand| demand < once);
+            if later {
+                c.demand = Some(once);
+            }
+            later
+        });
+        loop {
+            let failed = control.borrow_and_update().failures != failures;
+            if self.current().is_some() {
+                return Ok(());
+            }
+            if failed || !self.reconnects() {
+                return Err(self
+                    .last_failure()
+                    .unwrap_or_else(|| self.refusal("server is disconnected")));
+            }
+            if !matches!(
+                tokio::time::timeout_at(until, control.changed()).await,
+                Ok(Ok(()))
+            ) {
+                return Err(self.still_connecting(limit));
+            }
+        }
+    }
+
+    /// 第一次連線已經落定、沒連上，而且會再試：[`Shared::hurry`] 催得動。
+    fn backing_off(&self) -> bool {
+        self.reconnects() && matches!(&*self.ready.borrow(), Some(Err(_)))
     }
 
     /// 目前這一代的清單；空窗裡是最近一代的；一代都還沒連上是 `None`。
@@ -687,9 +731,10 @@ impl<C: Connector> Hooks for PoolHooks<C> {
         if let Err(error) = &outcome {
             put(&self.wiring.failure, Some(Arc::new(error.clone())));
         }
-        self.wiring
-            .control
-            .send_modify(|c| c.settled_at = Some(Instant::now()));
+        self.wiring.control.send_modify(|c| {
+            c.settled_at = Some(Instant::now());
+            c.failures += u64::from(outcome.is_err());
+        });
         outcome
     }
 
@@ -1109,6 +1154,10 @@ impl<C: Connector> Pool<C> {
                 error: None,
             });
         }
+        if listed_is_enough && !server.fail_on_startup_error && shared.backing_off() {
+            let error = shared.hurry(FIRST_CONNECT_WAIT).await.err();
+            return Ok(Acquired { shared, error });
+        }
         let wait = if created || restarted {
             self.first_acquire_wait
         } else {
@@ -1199,6 +1248,7 @@ impl<C: Connector> Pool<C> {
             closing: false,
             demand: None,
             settled_at: None,
+            failures: 0,
         });
         let mut secrets = self.secrets.clone();
         secrets.extend(server.secrets());

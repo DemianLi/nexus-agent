@@ -12,14 +12,38 @@
  * @module
  */
 
+import { HumanMessage } from '@langchain/core/messages';
 import type { StructuredTool } from '@langchain/core/tools';
-import { admittedTools, createToolListStepMiddleware, WORKSPACE_CAPABILITY } from '@nexus/core';
-import type { Disposer, Events, NexusPlugin, RegisterOptions } from '@nexus/core';
+import {
+  addedTools,
+  admittedTools,
+  createHookStepMiddleware,
+  createToolListStepMiddleware,
+  sourceKwargs,
+  toLoggedMessage,
+  turnCancelSignalOf,
+  WORKSPACE_CAPABILITY,
+  withToolCallStep,
+  withToolListStep,
+  wrapModelCallWith,
+  wrapToolCallWith,
+} from '@nexus/core';
+import type {
+  Disposer,
+  Events,
+  NexusPlugin,
+  RegisterOptions,
+  ToolCallStep,
+  ToolListStep,
+} from '@nexus/core';
 import { langChainToolOf } from './index.js';
 import type {
+  NexusTool,
   ToolExecuteListener,
   ToolExecuteOutcome,
   ToolPreStepListener,
+  ToolRound,
+  ToolRoundListener,
   ToolThread,
   ToolThreadSource,
 } from '@nexus/tools';
@@ -69,6 +93,104 @@ const hostInterfaces = new WeakMap<object, Registry>();
  */
 export function hostInterfaceOf(thread: object, name: string): unknown {
   return hostInterfaces.get(thread)?.services.get(name);
+}
+
+/** 沒有這一輪的中止訊號時給的那一個：永遠不會中止。 */
+const NEVER_ABORTED = new AbortController().signal;
+
+/** 一條 thread 上每一位 {@link ToolThread.round} 這一輪補上的工具名，鍵是監聽者的名字。 */
+const roundsByThread = new WeakMap<object, Map<string, ReadonlySet<string>>>();
+
+/**
+ * 掛一位 {@link ToolThread.round}：一顆只給 root 的 middleware，`beforeAgent` 叫監聽者、記訊息，清單步與執行步讀它交回的那一份。
+ *
+ * 排在插件 middleware 最前面：補上的工具要先經過裡面的核准閘門與藏工具的那幾格。`beforeAgent` 每次呼叫只在開頭跑一次，插話與核准後
+ * 接著跑都不重跑，所以那一份在一輪之內不變。
+ */
+function mountRound(registry: Registry, name: string, listener: ToolRoundListener): () => void {
+  let rounds = roundsByThread.get(registry);
+  if (rounds === undefined) {
+    rounds = new Map();
+    roundsByThread.set(registry, rounds);
+  }
+  const byListener = rounds;
+  if (byListener.has(name)) throw new Error(`thread.round() 的名字 "${name}" 已經登記過`);
+  byListener.set(name, new Set());
+  let current = new Map<string, StructuredTool>();
+  const problemWith = (tool: NexusTool): string | undefined => {
+    const taken =
+      registry.tools.resolve(tool.name) !== undefined ||
+      [...byListener].some(([owner, names]) => owner !== name && names.has(tool.name));
+    if (taken) return `工具 "${tool.name}" 跟這條對話既有的撞名`;
+    try {
+      langChainToolOf(tool);
+      return undefined;
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+  };
+  const adopt = (tools: ToolRound['tools']): void => {
+    const next = new Map<string, StructuredTool>();
+    for (const tool of tools) {
+      const problem = next.has(tool.name) ? `工具 "${tool.name}" 重複` : problemWith(tool);
+      if (problem !== undefined) throw new Error(`"${name}" 補不上工具：${problem}`);
+      next.set(tool.name, langChainToolOf(tool) as StructuredTool);
+    }
+    current = next;
+    byListener.set(name, new Set(next.keys()));
+  };
+  const list: ToolListStep = ({ tools }) =>
+    current.size === 0 ? undefined : addedTools(tools, { additions: () => [...current.values()] });
+  const call: ToolCallStep = ({ name: called }, next) => {
+    const tool = current.get(called);
+    return tool === undefined ? next() : next({ tool });
+  };
+  const middleware = createHookStepMiddleware({
+    name,
+    beforeAgent: async (_state, runtime) => {
+      const { configurable, signal: own } = (runtime ?? {}) as {
+        readonly configurable?: unknown;
+        readonly signal?: AbortSignal;
+      };
+      const signals = [turnCancelSignalOf({ configurable }), own].filter(
+        (each) => each !== undefined,
+      );
+      const signal = signals.length === 0 ? NEVER_ABORTED : AbortSignal.any(signals);
+      const round = await listener({ signal, problemWith });
+      if (round === undefined || signal.aborted) return undefined;
+      adopt(round.tools);
+      if (round.messages.length === 0) return undefined;
+      const source = { kind: 'plugin', plugin: name } as const;
+      const found = registry.sessions.forCall({ configurable });
+      const messages = round.messages.map(({ content, additionalKwargs }) => {
+        const message = new HumanMessage({
+          content,
+          additional_kwargs: { ...additionalKwargs, ...sourceKwargs(source) },
+        });
+        // 寫不進去原錯往外拋，這一輪失敗：進了模型歷史的訊息一定要有記錄。
+        if (found.kind === 'ok') {
+          found.log.append('user/message', { message: toLoggedMessage(message), source });
+        }
+        return message;
+      });
+      return { messages };
+    },
+    wrapModelCall: wrapModelCallWith(list),
+    wrapToolCall: wrapToolCallWith(call),
+  });
+  const undos = [
+    registry.tools.adding(() => [...current.keys()]),
+    registry.middleware.use(withToolListStep(withToolCallStep(middleware, call), list), {
+      prepend: true,
+      rootOnly: true,
+    }),
+    () => {
+      byListener.delete(name);
+    },
+  ];
+  return () => {
+    for (const undo of undos) undo();
+  };
 }
 
 /**
@@ -135,12 +257,19 @@ export async function runThreadSources(
         live('section');
         const { text } = section;
         // 相容層的段 context 是 `ToolThreadSectionContext` 的超集，原樣轉交也編得過，插件會在執行期讀到 `agent` 與 `tools`；
-        // 這裡收窄成契約上的 `call`（`thread-source.test.ts` 釘住）。
-        return registry.prompt.section(
-          typeof text === 'function'
-            ? { ...section, text: (context) => text({ call: context.call }) }
-            : section,
-        );
+        // 這裡收窄成契約上的 `call` 與 `agent`（`thread-source.test.ts` 釘住）。
+        return registry.prompt.section({
+          ...section,
+          text:
+            typeof text === 'function'
+              ? ({ call, agent }) =>
+                  text({ call, ...(agent !== undefined && { agent: agent.kind }) })
+              : text,
+        });
+      },
+      round(name, listener) {
+        live('round');
+        return mountRound(registry, name, listener);
       },
       on(event: 'tools/execute' | 'agent/pre-step', listener: unknown) {
         live('on');

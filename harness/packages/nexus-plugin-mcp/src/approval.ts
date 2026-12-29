@@ -27,6 +27,8 @@ import { declareSubmitChecks } from '@nexus/sdk/v2';
 import type { ToolGateRuleSet } from '@nexus/tools';
 import { z } from 'zod';
 
+import { publicToolName } from './names.js';
+
 /** 這一列的核准宣告。 */
 export const mcpApprovalSchema = z
   .strictObject({
@@ -78,6 +80,38 @@ export function mcpApprovalRules(
 }
 
 /**
+ * 掛載時還沒連上的那一台先登記的規則：工具之後才補，規則在它們出現之前就要在（登記只在組裝時做得到）。名單還不知道，所以比前綴：
+ * `exempt` 的名字放行，其餘都問。公開名被截短或換字時前綴仍完整（`names.ts`：前綴最長 39 字，截斷留 51 字）。
+ *
+ * 兩台的名字一台是另一台加 `__` 開頭（`a` 與 `a__b`）時前綴重疊，另一台的工具也會被問：方向是多問。
+ *
+ * @returns 要登記的規則；`default: allow` 是 `undefined`。
+ */
+export function mcpPendingApprovalRules(
+  serverName: string,
+  approval: McpApproval,
+): ToolGateRuleSet | undefined {
+  if (approval.default === 'allow') return undefined;
+  const names = (approval.exempt ?? []).map((raw) => publicToolName(serverName, raw));
+  const [before, after] = reasonAround(serverName);
+  return {
+    rules: [
+      { match: { kind: 'names', names }, decision: 'pass' },
+      {
+        match: { kind: 'prefix', prefix: `mcp__${serverName}__` },
+        decision: 'ask',
+        reason: [before, { slot: 'after-prefix' }, after],
+      },
+    ],
+  };
+}
+
+/** 理由裡工具名前後的字。 */
+function reasonAround(serverName: string): readonly [before: string, after: string] {
+  return [`MCP server ${serverName} 的工具 `, ' 要先讓人看過（設定 approval）'];
+}
+
+/**
  * 給人看的理由：寫 server 名與 raw name。被補了指紋的 public name 人看不懂。
  *
  * @param serverName - server 的命名空間。
@@ -85,7 +119,7 @@ export function mcpApprovalRules(
  * @returns 進 `approval/asked` 與回絕文字的那一句。
  */
 export function approvalReason(serverName: string, rawName: string): string {
-  return `MCP server ${serverName} 的工具 ${rawName} 要先讓人看過（設定 approval）`;
+  return reasonAround(serverName).join(rawName);
 }
 
 /**

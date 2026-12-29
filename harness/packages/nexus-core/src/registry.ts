@@ -169,6 +169,17 @@ export interface ToolRegistrationPoint {
    */
   outputSchemaOf(tool: unknown): ZodType | undefined;
   /**
+   * 宣告這個來源在執行期補上的工具（不在註冊表裡），讓 {@link ownerOf} 認得它們是誰的。
+   * @param names - 目前補上的工具名，每次問、不拍快照。
+   * @returns 只撤銷這一次宣告的冪等 undo。
+   */
+  adding(names: () => readonly string[]): () => void;
+  /**
+   * 這個名字的工具是哪個 plugin 的：註冊表裡的，其次是 {@link adding} 宣告的。閘門規則的 `owner` 比的是它。
+   * @returns plugin 名；沒有這個工具是 `undefined`。
+   */
+  ownerOf(name: string): string | undefined;
+  /**
    * 目前有東西註冊進去的 subagent 層。層是按名字延遲建立的，而且**不驗那個名字
    * 真有對應的 subagent**——`requires` 不排序，清單裡靠前的 plugin 本來就可以往
    * 靠後的 plugin 才註冊的 subagent 上加工具。「有層沒 subagent」是 fold 的後置
@@ -439,6 +450,8 @@ export type MiddlewareRegistration =
   | {
       readonly middleware: AgentMiddleware;
       readonly build?: undefined;
+      /** 只折進 root，子代理拿不到。 */
+      readonly rootOnly: boolean;
       /** 是否插到其他 plugin 的 middleware 之前。 */
       readonly prepend: boolean;
       /** 是否排到其他 plugin 的 middleware 之後，含子代理自己帶的。 */
@@ -469,6 +482,12 @@ export interface MiddlewarePlacement {
   readonly last?: boolean;
 }
 
+/** {@link MiddlewareRegistrationPoint.use} 的選項。 */
+export interface MiddlewareUseOptions extends MiddlewarePlacement {
+  /** 只折進 root，子代理拿不到（也不多扣步數）。 */
+  readonly rootOnly?: boolean;
+}
+
 /** `middleware` 註冊點：清單順序，`prepend` 與 `last` 為兩個例外閥。 */
 export interface MiddlewareRegistrationPoint {
   /**
@@ -486,7 +505,7 @@ export interface MiddlewareRegistrationPoint {
    * 它只到 root，子代理照舊用 fold 逐個建的那份（`fold.ts` 的 `subagentPluginMiddleware`）。
    * @returns 只撤銷這一次註冊的冪等 undo。
    */
-  use(middleware: AgentMiddleware, options?: MiddlewarePlacement): () => void;
+  use(middleware: AgentMiddleware, options?: MiddlewareUseOptions): () => void;
   /**
    * 追加一個**要 backend 才建得出來**的 middleware。
    *
@@ -1393,6 +1412,7 @@ export function createRegistry(options: CreateRegistryOptions = {}): InternalPlu
   const middlewares = new AnonymousEntries<MiddlewareRegistration>();
   const denyRules = new AnonymousEntries<DenyRule>();
   const approvalListeners = new AnonymousEntries<PreToolListener>();
+  const additions = new AnonymousEntries<() => readonly string[]>();
   const memorySources = new AnonymousEntries<string>();
   const promptSections = new AnonymousEntries<MiddleSection>();
   const sessionInstallers = new AnonymousEntries<SessionInstaller>();
@@ -1536,6 +1556,17 @@ export function createRegistry(options: CreateRegistryOptions = {}): InternalPlu
       const entry = globalLayer.tools.get(name);
       return entry === undefined ? undefined : rootOnlyTools.get(entry.value);
     },
+    adding(names) {
+      return effect('tools.adding()', (origin) => additions.append(names, origin));
+    },
+    ownerOf(name) {
+      const registered = globalLayer.tools.get(name);
+      if (registered !== undefined) return registered.origin.name;
+      for (const { value, origin } of additions.entries()) {
+        if (value().includes(name)) return origin.name;
+      }
+      return undefined;
+    },
     outputSchemaOf(tool) {
       return outputSchemas.get(tool as StructuredTool);
     },
@@ -1620,7 +1651,14 @@ export function createRegistry(options: CreateRegistryOptions = {}): InternalPlu
   const middlewarePoint: MiddlewareRegistrationPoint = {
     use: (middleware, options) =>
       effect('middleware.use()', (origin) =>
-        middlewares.append({ middleware, ...placementOf(options, 'middleware.use()') }, origin),
+        middlewares.append(
+          {
+            middleware,
+            rootOnly: options?.rootOnly === true,
+            ...placementOf(options, 'middleware.use()'),
+          },
+          origin,
+        ),
       ),
     useWithBackend: (build, options) =>
       effect('middleware.useWithBackend()', (origin) =>
@@ -1644,7 +1682,7 @@ export function createRegistry(options: CreateRegistryOptions = {}): InternalPlu
     gate: (listener) =>
       effect('approvals.gate()', (origin) => approvalListeners.append(listener, origin)),
     rules: (set) => {
-      const listener = gateRulesListener(set, (name) => tools.resolve(name)?.origin.name);
+      const listener = gateRulesListener(set, tools.ownerOf);
       return effect('approvals.rules()', (origin) => approvalListeners.append(listener, origin));
     },
     listeners: () => [...approvalListeners.entries()],

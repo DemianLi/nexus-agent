@@ -1316,7 +1316,7 @@ function judgeFor(
   listeners: ReturnType<PluginRegistry['approvals']['listeners']>,
   factory: ApprovalJudgeFactory | undefined,
 ) {
-  return factory?.(listeners, (name) => registry.tools.resolve(name)?.origin.name);
+  return factory?.(listeners, registry.tools.ownerOf);
 }
 
 /**
@@ -1577,6 +1577,11 @@ function pluginMiddleware(
     return here.length === 0 ? [] : [createSectionSlotMiddleware(name, here)];
   };
   return {
+    rootOnly: new Set(
+      entries.flatMap(({ value }) =>
+        value.build === undefined && value.rootOnly ? [value.middleware] : [],
+      ),
+    ),
     prepended: [
       ...entries
         .filter((entry) => entry.value.prepend)
@@ -1600,6 +1605,8 @@ function pluginMiddleware(
 
 /** {@link pluginMiddleware} 攤平之後的兩區。 */
 interface PluginMiddleware {
+  /** 只到 root 的那幾顆，它們也在下面三區裡。 */
+  rootOnly: ReadonlySet<AgentMiddleware>;
   prepended: AgentMiddleware[];
   rest: AgentMiddleware[];
   /** 以 `last` 掛的：root 排在其餘 plugin 之後，子代理連它自帶的也排在它前面。 */
@@ -1607,9 +1614,9 @@ interface PluginMiddleware {
 }
 
 /**
- * 攤進子代理的那一份：{@link pluginMiddleware} 去掉名字撞上摘要器的那一顆。
+ * 攤進子代理的那一份：{@link pluginMiddleware} 去掉標了 `rootOnly` 的，與名字撞上摘要器的那一顆。
  *
- * **只到 root**：plugin 用同名換掉摘要器（`harness/apps/harness/src/contained-backend.ts`
+ * **撞名的那一顆只到 root**：plugin 用同名換掉摘要器（`harness/apps/harness/src/contained-backend.ts`
  * 教的那條路）的那一顆是**一份實例**，而摘要器認不出身分的呼叫用實例自己的會話名。攤過去的話它會蓋掉 {@link foldSubAgents}
  * 替每個子代理各建的那份，root 與子代理的那種呼叫混進同一個檔——{@link foldSummarizer} 做成工廠要防的正是這件事。
  * 沒有「逐個建」的註冊介面，所以退一步：**那一顆只到
@@ -1617,10 +1624,21 @@ interface PluginMiddleware {
  *
  * 只挑這一個名字，不是「撞上基座的一律不給」：其他撞名的今天樹上一顆都沒有，也沒有量過它們的閉包。
  */
-function subagentPluginMiddleware({ prepended, rest, last }: PluginMiddleware): PluginMiddleware {
+function subagentPluginMiddleware({
+  rootOnly: toRoot,
+  prepended,
+  rest,
+  last,
+}: PluginMiddleware): PluginMiddleware {
   const keep = (middleware: AgentMiddleware) =>
+    !toRoot.has(middleware) &&
     (middleware as { name?: string }).name !== SUMMARIZATION_MIDDLEWARE_NAME;
-  return { prepended: prepended.filter(keep), rest: rest.filter(keep), last: last.filter(keep) };
+  return {
+    rootOnly: toRoot,
+    prepended: prepended.filter(keep),
+    rest: rest.filter(keep),
+    last: last.filter(keep),
+  };
 }
 
 /**

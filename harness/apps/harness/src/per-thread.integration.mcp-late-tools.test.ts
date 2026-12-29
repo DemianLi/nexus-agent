@@ -1,0 +1,402 @@
+/**
+ * per-thread 整合測試：開對話時沒連上的 MCP server，恢復之後同一條對話再問一次就有工具（#4628）。
+ *
+ * 真的 `serve`、假模型、真的 HTTP MCP server；中間隔一層 {@link startGate}：同一個埠可以不聽、收下不回、或晚幾秒才回。
+ * 退避拉到比測試長，連得回來只可能是使用者那一句叫起來的。怎麼起、什麼時候跳過見 `per-thread.fixture.ts`。
+ */
+
+import { createServer, request as httpRequest } from 'node:http';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+import { MCP_SERVER_STATE_MARKER } from '@nexus/plugin-mcp';
+import {
+  createWireClient,
+  emptyConversation,
+  isApprovalPending,
+  MCP_SERVERS_PATH,
+  reduceConversation,
+  uniformDecisions,
+} from '@nexus/wire';
+import type { ConversationState, ToolEntry } from '@nexus/wire';
+import { describe, expect, it, onTestFailed, onTestFinished } from 'vitest';
+
+import { startSessionHttp } from '../../../packages/nexus-plugin-mcp/src/http-fixtures.js';
+import { MEMO_TEXT, MEMO_URI } from '../../../packages/nexus-plugin-mcp/src/resource-fixtures.js';
+import { approvalAt, fetchWithCookie, wireTextOf as textOf } from './fixtures.js';
+import { fakeEndpoint, isMainCall } from './log-derived-history.fixture.js';
+import {
+  COMPOSITION_MODES,
+  liveThreadsOf,
+  SUPERVISOR,
+  turn,
+  usePerThread,
+} from './per-thread.fixture.js';
+
+const { start, loginTo } = usePerThread();
+
+const SERVER = 'my_assets';
+const TOOL = `mcp__${SERVER}__fetch_release_note`;
+const ASKED_TOOL = `mcp__${SERVER}__cite_sources`;
+/** 宿主記的失敗原因裡有、給模型的東西裡不能有的字。 */
+const REASONS = /Failed to connect|error sending request|server is disabled|127\.0\.0\.1/u;
+
+type Mode = 'up' | 'hang' | { readonly slowMs: number };
+
+/** 真 server 前面的一道門；起的時候是關的（連它被拒）。 */
+async function startGate() {
+  const upstream = await startSessionHttp();
+  onTestFinished(() => upstream.close());
+  let mode: Mode = 'up';
+  const received: string[] = [];
+  const listen = async (port: number): Promise<Server> => {
+    const server = createServer((request, response) => {
+      const chunks: Buffer[] = [];
+      request.on('data', (chunk: Buffer) => chunks.push(chunk));
+      request.on('end', () => {
+        const body = Buffer.concat(chunks);
+        const { method } = (body.length === 0 ? {} : JSON.parse(body.toString('utf8'))) as {
+          method?: string;
+        };
+        if (method !== undefined) received.push(method);
+        if (mode === 'hang') return;
+        const forward = (): void => {
+          const forwarded = httpRequest(
+            upstream.url,
+            { method: request.method, headers: request.headers },
+            (from) => {
+              response.writeHead(from.statusCode ?? 502, from.headers);
+              from.pipe(response);
+            },
+          );
+          response.on('close', () => forwarded.destroy());
+          forwarded.on('error', () => response.destroy());
+          forwarded.end(body);
+        };
+        if (typeof mode === 'object' && method === 'initialize') setTimeout(forward, mode.slowMs);
+        else forward();
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve));
+    return server;
+  };
+  let server: Server | undefined = await listen(0);
+  const { port } = server.address() as AddressInfo;
+  const down = async (): Promise<void> => {
+    const closing = server;
+    server = undefined;
+    closing?.closeAllConnections();
+    await new Promise<void>((resolve) =>
+      closing === undefined ? resolve() : closing.close(() => resolve()),
+    );
+  };
+  onTestFinished(down);
+  await down();
+  return {
+    url: `http://127.0.0.1:${String(port)}/mcp`,
+    count: (method: string) => received.filter((each) => each === method).length,
+    down,
+    up: async (next: Mode = 'up') => {
+      mode = next;
+      server ??= await listen(port);
+    },
+  };
+}
+
+interface Setup {
+  readonly composition: boolean;
+  /** 幾台，各一道門；第一台叫 {@link SERVER}。 */
+  readonly servers?: number;
+  readonly config?: object;
+  readonly start?: Parameters<typeof start>[4];
+}
+
+/**
+ * 起一台 `serve`。模型照那一句裡的字做事：「叫」叫免問的工具、「要問」叫要核准的、「讀資源」讀資源；做完回「收工」。
+ */
+async function serveWith({ composition, servers = 1, config = {}, start: options }: Setup) {
+  const gates = [];
+  for (let index = 0; index < servers; index += 1) gates.push(await startGate());
+  let calls = 0;
+  let hold: Promise<void> | undefined;
+  const model = await fakeEndpoint((_index, body) => {
+    if (!isMainCall(body)) return { content: '【輔助呼叫】' };
+    const at = body.messages.findLastIndex(
+      (message) => message.role === 'user' && textOf(message).includes('請'),
+    );
+    const steps = [...textOf(body.messages[at]!).matchAll(/叫|要問|讀資源/gu)];
+    const done = body.messages.slice(at).filter((message) => message.role === 'tool').length;
+    const step = steps[done]?.[0];
+    const wait = hold === undefined ? {} : { delayUntil: hold };
+    if (step === undefined) return { content: '收工', ...wait };
+    calls += 1;
+    const call = (name: string, args: Record<string, unknown>) => ({
+      tools: [{ id: `call-${String(calls)}`, name, args }],
+      ...wait,
+    });
+    if (step === '要問') return call(ASKED_TOOL, {});
+    if (step === '讀資源') return call('read_mcp_resource', { server: SERVER, uri: MEMO_URI });
+    return call(TOOL, { topic: `第${String(calls)}次` });
+  }, true);
+  onTestFinished(() => model.close());
+  const row = [
+    '- insert:',
+    ...gates.flatMap((gate, index) => [
+      `    - id: mcp-${String(index)}`,
+      "      name: '@nexus/plugin-mcp'",
+      `      config: ${JSON.stringify({
+        serverName: index === 0 ? SERVER : `other${String(index)}`,
+        approval: { default: 'ask', exempt: ['fetch_release_note'] },
+        connection: { transport: 'http', url: gate.url },
+        reconnect: { initialDelayMs: 600_000, maxDelayMs: 600_000 },
+        ...config,
+      })}`,
+    ]),
+    '',
+  ].join('\n');
+  const running = await start([], row, undefined, [], {
+    liveBaseUrl: model.baseURL,
+    composition,
+    ...options,
+  });
+  onTestFailed(() => {
+    console.log(running.log().slice(-20_000));
+  });
+  const url = await running.loginUrl(1);
+  const cookie = await loginTo(url);
+  const { origin } = new URL(url);
+  const client = createWireClient({ baseUrl: origin, fetch: fetchWithCookie(cookie) });
+  const toolsOf = (state: ConversationState): ToolEntry[] =>
+    state.entries.filter((entry): entry is ToolEntry => entry.kind === 'tool');
+  let asked = 0;
+  /** 說一句話，回那一句的第一個請求、工具卡與花的時間。 */
+  const say = async (thread: string, text: string) => {
+    asked += 1;
+    const prompt = `請${text}#${String(asked)}`;
+    const started = Date.now();
+    const state = await turn(client, thread, prompt);
+    const body = model.bodies.find(
+      (candidate) =>
+        isMainCall(candidate) &&
+        candidate.messages.some((message) => textOf(message).includes(prompt)),
+    )!;
+    return { body, tools: toolsOf(state), ms: Date.now() - started, state };
+  };
+  const control = async (action: string) => {
+    const response = await fetch(`${origin}${MCP_SERVERS_PATH}`, {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ server: SERVER, action }),
+    });
+    expect(response.status).toBe(200);
+  };
+  return {
+    gate: gates[0]!,
+    gates,
+    client,
+    cookie,
+    origin,
+    say,
+    control,
+    model,
+    running,
+    toolsOf,
+    holdModel: (until: Promise<void> | undefined) => {
+      hold = until;
+    },
+  };
+}
+
+type Body = Awaited<ReturnType<typeof serveWith>>['model']['bodies'][number];
+
+const offers = (body: Body): string => JSON.stringify(body.tools);
+const systemOf = (body: Body): string => textOf(body.messages[0]!);
+/** 送給模型的狀態訊息，照順序。 */
+const noticesIn = (body: Body): string[] =>
+  body.messages
+    .filter((message) => message.role === 'user')
+    .map(textOf)
+    .filter((text) => text.startsWith('MCP server "'))
+    .map((text) =>
+      text.includes('is not connected,')
+        ? 'not-connected'
+        : text.includes('is currently unavailable')
+          ? 'unavailable'
+          : text.includes('is available.')
+            ? 'available'
+            : text,
+    );
+
+describe.skipIf(SUPERVISOR === undefined).each(COMPOSITION_MODES)(
+  'per-thread：開對話時沒連上的 MCP，恢復後補上工具（組合模式 %s）',
+  (composition) => {
+    it('從沒起來過、宿主在退避空檔：再問一次就有工具，訊息剛好各一則，原因不給模型；新對話跟補上的核准一致', async () => {
+      const { gate, say, client, toolsOf, running } = await serveWith({ composition });
+      const before = await say('a', '看');
+      expect(offers(before.body)).not.toContain(TOOL);
+      expect(noticesIn(before.body)).toEqual(['not-connected']);
+      expect(systemOf(before.body)).toContain(`- "${SERVER}": not connected`);
+      expect(systemOf(before.body)).not.toContain('session-notes');
+      expect(JSON.stringify(before.body.messages)).not.toMatch(REASONS);
+
+      await gate.up();
+      const after = await say('a', '叫、讀資源');
+      expect(after.tools.map((entry) => entry.status)).toEqual(['done', 'done']);
+      expect(after.tools[1]?.text).toContain(MEMO_TEXT);
+      expect(offers(after.body)).toContain(TOOL);
+      expect(noticesIn(after.body)).toEqual(['not-connected', 'available']);
+      expect(systemOf(after.body)).not.toContain('cannot be used now');
+      const again = await say('a', '看');
+      expect(noticesIn(again.body)).toEqual(['not-connected', 'available']);
+      expect(systemOf(again.body)).toBe(systemOf(after.body));
+      expect(offers(again.body)).toBe(offers(after.body));
+
+      // 補上的工具照設定請人核准。
+      const events = await client.openEvents('a');
+      await client.runStart('a', '請要問');
+      let state = emptyConversation();
+      const until = async (done: (now: ConversationState) => boolean): Promise<void> => {
+        while (!done(state)) {
+          const next = await events.next();
+          if (next.done === true) throw new Error('下行斷了，還沒走到');
+          state = reduceConversation(state, next.value);
+        }
+      };
+      await until((now) => now.pendings.some(isApprovalPending));
+      expect(gate.count('tools/call')).toBe(1);
+      const approval = approvalAt(state.pendings);
+      await client.inputRespond('a', {
+        namespace: [...approval.namespace],
+        interrupt_id: approval.interruptId,
+        response: uniformDecisions(approval, 'approve'),
+      });
+      await until((now) =>
+        toolsOf(now).some((entry) => entry.name === ASKED_TOOL && entry.status === 'done'),
+      );
+      await events.return?.(undefined);
+
+      // 之後開的對話一開始就有，沒有狀態訊息。
+      const fresh = await say('b', '叫');
+      expect(fresh.tools[0]?.status).toBe('done');
+      expect(noticesIn(fresh.body)).toEqual([]);
+      expect(running.log()).toContain('補上');
+    }, 120_000);
+
+    it('要 3 秒才連上：第一句等 2 秒照常回答，第二句有工具，宿主只握手一次', async () => {
+      const { gate, say } = await serveWith({ composition });
+      await say('a', '看');
+      await gate.up({ slowMs: 3_000 });
+      const first = await say('a', '看');
+      expect(offers(first.body)).not.toContain(TOOL);
+      expect(first.ms).toBeGreaterThanOrEqual(1_900);
+      expect(first.ms).toBeLessThan(3_000);
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      const second = await say('a', '叫');
+      expect(second.tools[0]?.status).toBe('done');
+      expect(noticesIn(second.body)).toEqual(['not-connected', 'available']);
+      expect(gate.count('initialize')).toBe(1);
+    }, 120_000);
+
+    it('連線被拒不等滿 2 秒；三台都沒回應總共 2 秒；等的時候按停止馬上停', async () => {
+      const { gates, say, client } = await serveWith({ composition, servers: 3 });
+      await say('a', '看');
+      // 離上一次落定滿一秒之後，催的那一次馬上連、馬上被拒。
+      await new Promise((resolve) => setTimeout(resolve, 1_200));
+      expect((await say('a', '看')).ms).toBeLessThan(1_000);
+      for (const gate of gates) await gate.up('hang');
+      const hung = await say('a', '看');
+      expect(hung.ms).toBeGreaterThanOrEqual(1_900);
+      expect(hung.ms).toBeLessThan(3_000);
+      expect(noticesIn(hung.body)).toEqual(Array(3).fill('not-connected'));
+
+      const events = await client.openEvents('a');
+      await client.runStart('a', '請看');
+      let state = emptyConversation();
+      while (state.status !== 'running') {
+        const next = await events.next();
+        if (next.done === true) throw new Error('下行斷了');
+        state = reduceConversation(state, next.value);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const stopped = Date.now();
+      await client.runCancel('a');
+      while (state.status !== 'stopped') {
+        const next = await events.next();
+        if (next.done === true) throw new Error('下行斷了');
+        state = reduceConversation(state, next.value);
+      }
+      expect(Date.now() - stopped).toBeLessThan(1_000);
+      await events.return?.(undefined);
+    }, 120_000);
+
+    it('問過一句之後閒置收掉，恢復後回來再問：工具一開始就在，剛好多一則「可用」', async () => {
+      const { gate, say, running } = await serveWith({
+        composition,
+        start: { supervisorOverrides: ['--idle-ms', '1500'] },
+      });
+      expect(noticesIn((await say('a', '看')).body)).toEqual(['not-connected']);
+      await expect.poll(() => liveThreadsOf(running.home), { timeout: 30_000 }).toEqual([]);
+      await gate.up();
+      const back = await say('a', '叫');
+      expect(back.tools.at(-1)?.status).toBe('done');
+      expect(noticesIn(back.body)).toEqual(['not-connected', 'available']);
+    }, 120_000);
+
+    it('停用、啟用之後的下一輪各剛好一則，沒有變化就沒有；從沒連上過而停用的說目前不能用', async () => {
+      const { gate, say, control } = await serveWith({ composition });
+      await say('a', '看');
+      await control('disable');
+      expect(noticesIn((await say('a', '看')).body)).toEqual(['not-connected', 'unavailable']);
+      await control('enable');
+      expect(noticesIn((await say('a', '看')).body).at(-1)).toBe('not-connected');
+      await gate.up();
+      const back = await say('a', '叫');
+      const seen = ['not-connected', 'unavailable', 'not-connected', 'available'];
+      expect(back.tools[0]?.status).toBe('done');
+      expect(noticesIn(back.body)).toEqual(seen);
+
+      await control('disable');
+      const off = await say('a', '看');
+      expect(noticesIn(off.body)).toEqual([...seen, 'unavailable']);
+      expect(offers(off.body)).not.toContain(TOOL);
+      expect(systemOf(off.body)).toContain(`- "${SERVER}": currently unavailable`);
+      expect(noticesIn((await say('a', '看')).body)).toEqual([...seen, 'unavailable']);
+      await control('enable');
+      const on = await say('a', '叫');
+      expect(on.tools[0]?.status).toBe('done');
+      expect(noticesIn(on.body)).toEqual([...seen, 'unavailable', 'available']);
+      expect(JSON.stringify(on.body.messages)).not.toMatch(REASONS);
+    }, 120_000);
+
+    it('回答到一半插話：那一輪不補，下一輪才補', async () => {
+      const { gate, say, client, model, holdModel } = await serveWith({ composition });
+      await say('a', '看');
+      let release = (): void => undefined;
+      holdModel(new Promise<void>((resolve) => (release = resolve)));
+      const seen = model.bodies.length;
+      const running = turn(client, 'a', '請看著');
+      await expect.poll(() => model.bodies.length, { timeout: 20_000 }).toBeGreaterThan(seen);
+      await gate.up();
+      await client.runStart('a', '請再看', { mode: 'steer' });
+      holdModel(undefined);
+      release();
+      await running;
+      const inside = model.bodies.slice(seen).filter(isMainCall);
+      expect(inside.length).toBeGreaterThan(1);
+      expect(textOf(inside.at(-1)!.messages.at(-1)!)).toContain('請再看');
+      for (const body of inside) {
+        expect(offers(body)).not.toContain(TOOL);
+        expect(noticesIn(body)).toEqual(['not-connected']);
+      }
+      const next = await say('a', '叫');
+      expect(next.tools[0]?.status).toBe('done');
+      expect(noticesIn(next.body)).toEqual(['not-connected', 'available']);
+    }, 120_000);
+  },
+);
+
+describe('狀態記號', () => {
+  it('鍵是畫面讀的那一個', () => {
+    expect(MCP_SERVER_STATE_MARKER).toBe('nexus_mcp_server_state');
+  });
+});
