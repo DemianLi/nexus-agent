@@ -1,14 +1,7 @@
 import type { WireContextMeasure } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 
-import {
-  NOTE_ALL_ACTIVE,
-  NOTE_NONE_ACTIVE,
-  NOTE_SOME_DORMANT,
-  compact,
-  contextMeterLabel,
-  contextMeterView,
-} from '@/shared/lib/context-meter-view';
+import { compact, contextMeterLabel, contextMeterView } from '@/shared/lib/context-meter-view';
 
 /**
  * 用量表的算法。數字刻意不用出廠的 100000／60：寫死預設值的話這裡要紅；兩道門檻的比例也刻意不同，
@@ -124,7 +117,6 @@ describe('contextMeterView：只算會真的觸發的門檻（#1444）', () => {
       ['tokens', '約 30k／100k token', true, false],
       ['messages', '70／60 則', false, true],
     ]);
-    expect(view?.note).toBe(NOTE_SOME_DORMANT);
   });
 
   it('B. 旗標 true：環取兩道的最大值，跟沒有旗標以前一樣', () => {
@@ -134,7 +126,6 @@ describe('contextMeterView：只算會真的觸發的門檻（#1444）', () => {
       ['tokens', '約 30k／100k token', false, false],
       ['messages', '70／60 則', true, false],
     ]);
-    expect(view?.note).toBe(NOTE_ALL_ACTIVE);
   });
 
   it('C. 沒有這一格（舊日誌）：跟有旗標以前逐項相同，不當成 false', () => {
@@ -147,11 +138,10 @@ describe('contextMeterView：只算會真的觸發的門檻（#1444）', () => {
         { type: 'tokens', text: '約 30k／100k token', nearest: false, dormant: false },
         { type: 'messages', text: '70／60 則', nearest: true, dormant: false },
       ],
-      note: NOTE_ALL_ACTIVE,
     });
   });
 
-  it('C2. 只有則數門檻、旗標 false：環 0%、沒有最近那道，底下那句改說不會自動摘要', () => {
+  it('C2. 只有則數門檻、旗標 false：環 0%、沒有最近那道', () => {
     const view = contextMeterView({
       measure: measure(30_000, 70, [{ type: 'messages', value: 60 }], false),
     });
@@ -159,7 +149,6 @@ describe('contextMeterView：只算會真的觸發的門檻（#1444）', () => {
     expect(view?.ratio).toBe(0);
     expect(view?.percent).toBe(0);
     expect(rows(view)).toEqual([['messages', '70／60 則', false, true]]);
-    expect(view?.note).toBe(NOTE_NONE_ACTIVE);
   });
 
   it('C3. 59／60 則、旗標 true：還沒到門檻也照算（98%），不會在跨過門檻那一刻才跳', () => {
@@ -193,6 +182,29 @@ describe('contextMeterView：只算會真的觸發的門檻（#1444）', () => {
     const view = contextMeterView({ measure: measure(0, 70, BOTH, false) });
     expect(view?.percent).toBe(0);
     expect(rows(view)?.map((row) => row[2])).toEqual([true, false]);
+  });
+});
+
+describe('contextMeterView：比例條的「剩下的」', () => {
+  const breakdown = { systemTokens: 3, toolsTokens: 2, messageTokens: 1 };
+  const free = (approxTokens: number, thresholds: WireContextMeasure['thresholds']) =>
+    contextMeterView({ measure: { ...measure(approxTokens, 3, thresholds), breakdown } })?.free;
+
+  it('最近那道是 tokens：門檻減三格，超過就是 0', () => {
+    expect(free(6, [{ type: 'tokens', value: 10 }])).toBe(4);
+    expect(free(6, [{ type: 'tokens', value: 5 }])).toBe(0);
+  });
+
+  it('沒有組成、最近那道是 tokens：沒有這一格', () => {
+    const view = contextMeterView({ measure: measure(30, 3, [{ type: 'tokens', value: 100 }]) });
+    expect(view?.free).toBeUndefined();
+  });
+
+  it('最近那道是則數、組成超過總數、沒有會觸發的門檻：沒有這一格', () => {
+    expect(free(6, [{ type: 'messages', value: 4 }])).toBeUndefined();
+    expect(free(4, [{ type: 'tokens', value: 10 }])).toBeUndefined();
+    const dormant = measure(6, 3, [{ type: 'messages', value: 4 }], false);
+    expect(contextMeterView({ measure: { ...dormant, breakdown } })?.free).toBeUndefined();
   });
 });
 

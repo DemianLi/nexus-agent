@@ -285,14 +285,15 @@
   - Noto Sans TC 照套件入口，自帶 unicode-range 切片。
   - 零外部請求。
   - 堆疊在 `solid-glass.overrides.css` 的 `@theme inline`。`font-stack.test.ts` 釘住堆疊順序與打包的三條子集。
-- 字級：UI 13、內文 14／23、tooltip 12、微標籤 11（`@theme` 的 `text-ui`／`text-body`／`text-tip`／`text-micro`）。**字重只用 400／500**（`semibold`、`bold` 落在 500）。
-- **只走這四階，不用 Tailwind 預設的 `text-xs`／`text-sm`**：
+- 字級：主數字 20／28（字重 500）、UI 13、內文 14／23、tooltip 12、微標籤 11（`@theme` 的 `text-stat`／`text-ui`／`text-body`／`text-tip`／`text-micro`）。**字重只用 400／500**（`semibold`、`bold` 落在 500）。
+- **只走這五階，不用 Tailwind 預設的 `text-xs`／`text-sm`**：
   - `text-xs`（12／16）寫成 `text-tip`（尺寸與行高相同）。
   - `text-sm`（14／20）寫成 `text-body`（字級相同、行高 23）。
   - `ui/` 的 nexus 層照這條寫。vendor 的 SG 元件（名單在 `src/test/vendor-upstream.ts`）照 SG 原樣用 `text-sm`／`text-xs`，不改（Q8）。
-  - 要用第五個尺寸，先在這裡加一階；不寫任意值。
+  - 要用第六個尺寸，先在這裡加一階；不寫任意值。
 - **字級跟頁面縮放走**：`html`／`:root` 不設 `font-size`。字級 token（`web/src/index.css` 的 `--text-*`）是 px：字跟著瀏覽器的頁面縮放變大，不跟瀏覽器的預設字級。`markdown.css` 的標題、間距用 `em`，跟著它的父層。
 - **主次**：
+  - `text-stat`（20）只給主數字；後面的單位用 `text-ui`。能用它的檔列在 `styles/stat-text.test.ts`。
   - 可以點的小字、當標題的小字用 `text-ui`（13）。
   - 小字說明、附註、時間、計數用 `text-tip`（12）。
   - 內文，以及本來就是 14 的按鈕、選單項，用 `text-body`（14）。
@@ -569,7 +570,7 @@
 | 9 | `index.html` 內嵌腳本與程式碼用同一個 `localStorage` key（讀腳本文字比對常數） | [#391](https://github.com/DemianLi/nexus-agent/issues/391#issuecomment-5722962752) |
 | 10 | 三態各自套出正確結果：淺色沒有 `.dark`、深色有、`color-scheme` 跟著對 | [#391](https://github.com/DemianLi/nexus-agent/issues/391#issuecomment-5722962752) |
 | 11 | 沒存過偏好時跟隨系統：stub `matchMedia` 回深色，確認掛上 `.dark` | [#391](https://github.com/DemianLi/nexus-agent/issues/391#issuecomment-5722962752) |
-| 12 | 元件原始碼的字串字面值不越過系統的值：不用 Tailwind 預設色板（含 `white`／`black`）、字級只走 `text-ui`／`text-body`／`text-tip`／`text-micro`、圓角不寫數字任意值、不硬寫色碼、卡片與內層 stage 用 `Surface` 不手寫配方。例外只能列在 `web/src/styles/design-system.test.ts` 的 `ALLOWED`（附理由），列了卻不再命中的條目報錯，所以例外只會變少 | [#1141](https://github.com/DemianLi/nexus-agent/issues/1141) |
+| 12 | 元件原始碼的字串字面值不越過系統的值：不用 Tailwind 預設色板（含 `white`／`black`）、字級只走 `text-stat`／`text-ui`／`text-body`／`text-tip`／`text-micro`、圓角不寫數字任意值、不硬寫色碼、卡片與內層 stage 用 `Surface` 不手寫配方。例外只能列在 `web/src/styles/design-system.test.ts` 的 `ALLOWED`（附理由），列了卻不再命中的條目報錯，所以例外只會變少 | [#1141](https://github.com/DemianLi/nexus-agent/issues/1141) |
 | 13 | 建置出來的 CSS 裡沒有只來自測試檔或說明文件的 class。Tailwind 預設掃整個專案，測試的範例字串與文件提到的類別名會被編成真的規則：裸的 `.container`、`.shadow` 會套到不相干的元素。`src/index.css` 用 `@source not` 排除，`web/scripts/check-built-css.mjs` 量產物確認 | [#1141](https://github.com/DemianLi/nexus-agent/issues/1141) |
 
 **靠 review、不寫測試的**：持續動畫只動 transform／opacity（`StatusGlyph` 例外，見 §7）。
@@ -630,7 +631,7 @@
 
 | 類別 | 級距 | 護欄 |
 | --- | --- | --- |
-| 字級 | 四階（§5「字型」）；vendor 另有釘住的值（下面「字級」） | `design-system.test.ts`（任意值連 vendor 一起掃）、`type-hierarchy.test.ts` |
+| 字級 | 五階（§5「字型」）；`text-stat` 只給主數字；vendor 另有釘住的值（下面「字級」） | `design-system.test.ts`（任意值連 vendor 一起掃）、`type-hierarchy.test.ts`、`stat-text.test.ts` |
 | 圓角 | SG 的階梯加 `--radius-row`（§5「形狀」） | `design-system.test.ts`，連 vendor 一起掃 |
 | 間距 | Tailwind 的預設級距（下面「間距」） | `design-system.test.ts`，連 vendor 一起掃 |
 | 陰影 | Tailwind 具名的階，或引用 token 的畫法（下面「陰影」）；畫法照 §5「形狀」 | `design-system.test.ts`，連 vendor 一起掃；`border-shadow.test.ts`、`shadow-alpha.test.ts` 管畫法 |
@@ -647,7 +648,7 @@
 - 寬高（`w-*`、`h-*`、`max-h-[300px]`）是版面值，不在這條裡。
 - vendor 現有的任意值釘住現值：vendor 檔不動，逐條列在 `design-system.test.ts` 的 `VENDOR_PINNED`，清單只會變短。同步上游多出一條時會紅，照 §13.1 處理：用覆寫蓋回級距，或由 demian 核可後列進清單。
 
-**字級**：標準是 §5 的四階，產品原始碼只用這四階。vendor 的 SG 元件另用了幾種任意值（12.5px、12px、13px、11.5px、11px、0.8rem、0.625rem），照現況凍結：vendor 檔不動，逐條列在 `VENDOR_PINNED`，規則同間距。vendor 的 `text-sm`、`text-xs` 是 SG 原樣（§5），不在清單裡。
+**字級**：標準是 §5 的五階，產品原始碼只用這五階。vendor 的 SG 元件另用了幾種任意值（12.5px、12px、13px、11.5px、11px、0.8rem、0.625rem），照現況凍結：vendor 檔不動，逐條列在 `VENDOR_PINNED`，規則同間距。vendor 的 `text-sm`、`text-xs` 是 SG 原樣（§5），不在清單裡。
 
 **停用的透明度**：規則在 §5「互動狀態」，vendor 與產品原始碼都符合。不是停用的半透明（排著的插話 `opacity-70` 這類）沒有級距。
 

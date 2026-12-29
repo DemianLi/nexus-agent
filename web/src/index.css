@@ -61,7 +61,10 @@
   --font-weight-semibold: 500;
   --font-weight-bold: 500;
 
-  /* 字級：UI 13、內文 14/23、tooltip 12、微標籤 11 */
+  /* 字級：主數字 20/28、UI 13、內文 14/23、tooltip 12、微標籤 11 */
+  --text-stat: 20px;
+  --text-stat--line-height: 28px;
+  --text-stat--font-weight: 500;
   --text-ui: 13px;
   --text-ui--line-height: 18px;
   --text-body: 14px;

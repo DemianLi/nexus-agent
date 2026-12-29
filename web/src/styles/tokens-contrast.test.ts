@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'vitest';
 
 import { DESTRUCTIVE_HOVER, DESTRUCTIVE_REST } from '../../tokengen/destructive-tint.mjs';
+import { CONTEXT_PART_TINT } from '../features/cost/context-bar';
 
 import { surfaceContrast } from './color-math';
 import { readCascade, type Query } from './css-cascade';
@@ -173,6 +174,45 @@ function tintContrast(mode: Mode, theme: Theme, alpha: number): number {
   return surfaceContrast(lookup, 'destructive', 'destructive-tint', under).ratio;
 }
 
+/** `bg-<token>` 或 `bg-<token>/<透明度>`；別的寫法直接拋，不猜。 */
+function parseTint(tint: string): [name: string, alpha: number] {
+  const match = /^bg-([a-z-]+?)(?:\/(\d+))?$/.exec(tint);
+  if (match === null) throw new Error(`底色不是 bg-<token>(/<透明度>)：${tint}`);
+  return [match[1] as string, match[2] === undefined ? 1 : Number(match[2]) / 100];
+}
+
+/**
+ * 用量比例條有資料的三段：非文字 ≥ 3。顏色讀元件自己那一份（`features/cost/context-bar.tsx`）。面是頁面、浮層、
+ * 可點列滑過的 `--muted`（疊在頁面與卡片上）。「剩下的」是軌道，不列。
+ */
+const BAR_SEGMENTS = Object.entries(CONTEXT_PART_TINT).map(
+  ([part, tint]): [string, string, number] => [part, ...parseTint(tint)],
+);
+
+/** 不透明的 `oklch()` 換上透明度；別的值直接拋。 */
+function withAlpha(value: string, alpha: number): string {
+  const oklch = /^oklch\(([^/)]*)\)$/.exec(value.trim());
+  if (oklch === null) throw new Error(`不是不透明的 oklch()：${value}`);
+  return `oklch(${oklch[1]} / ${alpha})`;
+}
+
+/** 比例條的那個面底下疊什麼：`--muted` 在頁面與卡片上，其餘只在頁面上。 */
+function segmentUnder(bg: string, theme: Theme, mode: Mode): string[][] {
+  return bg === 'muted' ? onPagesAndCards(theme, mode) : bases(theme, mode);
+}
+
+function segmentContrast(
+  mode: Mode,
+  theme: Theme,
+  name: string,
+  alpha: number,
+  bg: string,
+): number {
+  const segment = withAlpha(token(mode, theme, name) ?? '', alpha);
+  const lookup = (other: string) => (other === 'segment' ? segment : token(mode, theme, other));
+  return surfaceContrast(lookup, 'segment', bg, segmentUnder(bg, theme, mode)).ratio;
+}
+
 /**
  * 捲軸的 thumb 是非文字（SC 1.4.11），要 ≥ 3。軌道透明，thumb 直接畫在捲動區所在的面上：頁面、卡片、側欄、浮層、
  * `glass-panel`（diff、工具結果框）、`--muted`、stage（程式碼區塊橫捲）；半透明的面疊在每一疊頁面上，muted、panel、stage
@@ -248,6 +288,15 @@ describe.each(MODES)('產生出來的 token 達到對比度目標：$name', (mod
       expect(contrast(mode, theme, status, 'background')).toBeGreaterThanOrEqual(5.2 - ROUNDING);
     });
 
+    test.each(BAR_SEGMENTS)(
+      `${theme}：比例條的%s那一段對頁面、浮層、muted ≥ 3`,
+      (_, name, alpha) => {
+        for (const bg of ['background', 'popover', 'muted']) {
+          expect(segmentContrast(mode, theme, name, alpha, bg), bg).toBeGreaterThanOrEqual(3);
+        }
+      },
+    );
+
     test.each(THUMB_SOURCES)(
       `${theme}：捲軸 thumb（%s）對捲動區所在的每個面 ≥ 3`,
       (_, selectors, property) => {
@@ -268,7 +317,38 @@ describe.each(MODES)('產生出來的 token 達到對比度目標：$name', (mod
   });
 });
 
+test('比例條的三段就是定案的顏色（不用 brand）', () => {
+  expect(CONTEXT_PART_TINT).toEqual({
+    system: 'bg-muted-foreground',
+    tools: 'bg-status-done/80',
+    messages: 'bg-status-done',
+  });
+});
+
 describe('量具自檢', () => {
+  test('讀得出比例條的底色與透明度，別的寫法拋錯', () => {
+    expect(parseTint('bg-status-done')).toEqual(['status-done', 1]);
+    expect(parseTint('bg-status-done/80')).toEqual(['status-done', 0.8]);
+    for (const tint of ['dark:bg-status-done', 'bg-(--brand)', 'text-status-done']) {
+      expect(() => parseTint(tint), tint).toThrow(/底色不是/);
+    }
+  });
+
+  test('比例條的段落色要是不透明的 oklch()', () => {
+    expect(withAlpha('oklch(0.5 0.1 250)', 0.8)).toBe('oklch(0.5 0.1 250 / 0.8)');
+    for (const value of ['oklch(0.5 0.1 250 / 0.5)', '#336699', '']) {
+      expect(() => withAlpha(value, 1), value).toThrow(/不是不透明/);
+    }
+  });
+
+  test('比例條的 muted 另疊在卡片上，頁面與浮層不疊', () => {
+    const onCard = (bg: string) =>
+      segmentUnder(bg, 'light', TRANSLUCENT).filter((stack) => stack.includes('card')).length;
+    expect(onCard('muted')).toBe(bases('light').length);
+    expect(onCard('popover')).toBe(0);
+    expect(onCard('background')).toBe(0);
+  });
+
   test('每一疊底都有疊到——SG 的三個漸層停點都在（少了就只量平的底色，偏寬）', () => {
     for (const theme of THEMES) {
       expect(bases(theme)).toEqual([

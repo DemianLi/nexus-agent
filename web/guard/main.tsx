@@ -2833,7 +2833,15 @@ function ComposerPage({ state }: { state: string }) {
             ],
           },
         }
-      : meter(5);
+      : {
+          // 示範資料：50%，有組成，點開畫得到比例條與三行。
+          measure: {
+            approxTokens: 13_000,
+            messageCount: 12,
+            breakdown: { systemTokens: 3_100, toolsTokens: 4_900, messageTokens: 5_000 },
+            thresholds: [{ type: 'tokens', value: 26_000 }],
+          },
+        };
   return (
     <div
       style={{
