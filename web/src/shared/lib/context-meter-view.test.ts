@@ -195,6 +195,11 @@ describe('contextMeterView：比例條的「剩下的」', () => {
     expect(free(6, [{ type: 'tokens', value: 5 }])).toBe(0);
   });
 
+  it('沒有組成、最近那道是 tokens：沒有這一格', () => {
+    const view = contextMeterView({ measure: measure(30, 3, [{ type: 'tokens', value: 100 }]) });
+    expect(view?.free).toBeUndefined();
+  });
+
   it('最近那道是則數、組成超過總數、沒有會觸發的門檻：沒有這一格', () => {
     expect(free(6, [{ type: 'messages', value: 4 }])).toBeUndefined();
     expect(free(4, [{ type: 'tokens', value: 10 }])).toBeUndefined();
