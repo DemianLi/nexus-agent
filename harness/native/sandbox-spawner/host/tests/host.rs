@@ -615,7 +615,7 @@ fn unregistered_reports_number_each_connection() {
 }
 
 /// A⁰（README〈連線身分的狀態表〉）：宿主讀不到連線那一端的 pid。要 `--features test-hooks`（`NEXUS_HOST_TEST_NO_PEER_PID`），
-/// CI 兩輪都帶；不帶時這幾支會紅，不會跳過。開關是整個宿主行程的，這個宿主的每一條連線都是 A⁰，所以測試行程雖然登記在表上、
+/// CI 會帶；不帶時這幾支會紅，不會跳過。開關是整個宿主行程的，這個宿主的每一條連線都是 A⁰，所以測試行程雖然登記在表上、
 /// 連的又是自己，也查不到表：讀得到 pid 的對照連線另開一個宿主（上面那些測試）。
 mod peer_pid_unreadable {
     use super::*;

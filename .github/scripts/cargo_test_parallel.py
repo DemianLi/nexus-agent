@@ -1,4 +1,4 @@
-"""先用 cargo 編好測試，再最多四支測試執行檔同時跑（#4624），`ALONE` 那幾支單獨跑。沙箱 spawner 的 action 兩輪測試（musl、glibc）共用。
+"""先用 cargo 編好測試，再最多四支測試執行檔同時跑（#4624），`ALONE` 那幾支單獨跑。沙箱 spawner 的 action 用它跑 musl 那一輪。
 
 用法：在 crate 目錄跑 `cargo_test_parallel.py <cargo test 的參數…>`，參數原封不動交給 `cargo test --no-run` 與 `cargo test --doc`。
 

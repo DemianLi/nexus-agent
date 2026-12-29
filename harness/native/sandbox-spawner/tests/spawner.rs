@@ -20,11 +20,15 @@ use std::time::{Duration, Instant};
 const SPAWNER: &str = env!("CARGO_BIN_EXE_nexus-sandbox-spawner");
 
 /// 探針複製到暫存目錄再用：建置目錄可能在 virtiofs 之類的掛載上（Docker Desktop 的 bind mount），Landlock 在那裡授權不到。
+/// 設了 `NEXUS_SPAWNER_TEST_PROBE` 就用它指的那支（見 [`glibc_probe`]）；沒設就用 spawner 旁邊那支。
 /// 用外部的 `cp` 複製：寫入的 fd 若開在測試行程裡，別的測試執行緒這時 fork 出去的子行程會帶著它，exec 探針就拿到 ETXTBSY。
 fn probe() -> PathBuf {
     static COPY: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     COPY.get_or_init(|| {
-        let built = Path::new(SPAWNER).parent().unwrap().join("examples/probe");
+        let built = match std::env::var_os("NEXUS_SPAWNER_TEST_PROBE") {
+            Some(path) => glibc_probe(PathBuf::from(path)),
+            None => Path::new(SPAWNER).parent().unwrap().join("examples/probe"),
+        };
         let dir = temp_dir("probe");
         let copy = dir.join("probe");
         assert!(Command::new("cp")
@@ -36,6 +40,48 @@ fn probe() -> PathBuf {
         copy
     })
     .clone()
+}
+
+/// 指定的 probe 要是動態連結的 glibc 版、spawner 要是靜態連結的（出貨的 musl 版就是），不是就紅：不然驗的不是「出貨的 spawner 起主機上的 glibc 程式」，卻是綠的。
+fn glibc_probe(path: PathBuf) -> PathBuf {
+    let loader = elf_interpreter(&path);
+    assert!(
+        loader.as_deref().is_some_and(|l| l.contains("/ld-linux")),
+        "NEXUS_SPAWNER_TEST_PROBE 指的 {} 不是 glibc 版（動態載入器 {loader:?}）",
+        path.display()
+    );
+    let own = elf_interpreter(Path::new(SPAWNER));
+    assert_eq!(own, None, "{SPAWNER} 不是靜態連結的（出貨的 musl 版是）");
+    // CI 核對 `probe：` 這一行。直接寫 stderr：`eprintln!` 在測試綠的時候會被收走。
+    let used = format!(
+        "probe：{}（glibc，{}）\nspawner：{SPAWNER}（靜態連結，沒有動態載入器）\n",
+        path.display(),
+        loader.unwrap()
+    );
+    std::io::stderr().write_all(used.as_bytes()).unwrap();
+    path
+}
+
+/// ELF（64 位元、little-endian）的 `PT_INTERP`；靜態連結的執行檔沒有。
+fn elf_interpreter(path: &Path) -> Option<String> {
+    let elf = std::fs::read(path).unwrap_or_else(|e| panic!("讀不到 {}：{e}", path.display()));
+    assert!(
+        elf.starts_with(b"\x7fELF\x02\x01"),
+        "{} 不是 64 位元的 ELF",
+        path.display()
+    );
+    let half = |at: usize| usize::from(u16::from_le_bytes(elf[at..at + 2].try_into().unwrap()));
+    let xword = |at: usize| u64::from_le_bytes(elf[at..at + 8].try_into().unwrap()) as usize;
+    let (table, entry_size, entries) = (xword(32), half(54), half(56));
+    (0..entries)
+        .map(|i| table + i * entry_size)
+        .find(|&at| elf[at..at + 4] == libc::PT_INTERP.to_le_bytes())
+        .map(|at| {
+            let (offset, size) = (xword(at + 8), xword(at + 32));
+            String::from_utf8_lossy(&elf[offset..offset + size])
+                .trim_end_matches('\0')
+                .to_string()
+        })
 }
 
 fn readable() -> Vec<Vec<u8>> {

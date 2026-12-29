@@ -309,7 +309,8 @@ docker run --rm --security-opt seccomp=unconfined -v "$PWD":/src -w /src -e CARG
 - `--features test-hooks`：只給整合測試用，可以把 Landlock ABI 壓低來造出 partial、讓子行程在 `setsid` 之前先睡一下、讓第一個子行程故意 panic；宿主那邊的 `NEXUS_HOST_TEST_NO_PEER_PID` 讓它讀不到任何連線的 pid（A⁰）。出貨的建置不帶它。
 - 受管憑證檔（`host/src/credentials/`）：照 [`docs/internals/credentials-file.md`](../../../docs/internals/credentials-file.md) 的契約解析 `.credentials.yaml`，跟 TS 跑同一份 `credentials-vectors.json`；對外 HTTPS 的 TLS 設定在 `host/src/tls.rs`（固定 ring，根憑證只來自設定指定的 PEM 檔），代理政策在 `host/src/proxy.rs`（由 config 交進來，不讀環境變數）。HTTP MCP 的連線、監督者、連線池與插件 `mcp` 在 `host/src/mcp/`，見 [`docs/internals/mcp-host.md`](../../../docs/internals/mcp-host.md)；對話行程那一側還沒接上（#2570）。
 - `NEXUS_REQUIRE_LANDLOCK=1`：核心沒有 Landlock，或 ABI 不到 6 而驗不到訊號 scope 時，整合測試直接紅，不跳過。CI 會設。
-- 出貨的是 musl 版：要對著它測，先 `rustup target add "$(uname -m)-unknown-linux-musl"` 並裝 `musl-tools`（ring 的 C 要用 `musl-gcc` 編，設 `CC_<arch>_unknown_linux_musl=musl-gcc`），再加 `--target "$(uname -m)-unknown-linux-musl"`。CI 兩種都跑：musl 那輪驗出貨的 libc；不帶 target 的那輪，測試用的 probe 是 glibc 程式，它的 `thread` 驗 glibc（2.34 起先試 `clone3`）拿到 ENOSYS 會退回 `clone`。
+- 出貨的是 musl 版：要對著它測，先 `rustup target add "$(uname -m)-unknown-linux-musl"` 並裝 `musl-tools`（ring 的 C 要用 `musl-gcc` 編，設 `CC_<arch>_unknown_linux_musl=musl-gcc`），再加 `--target "$(uname -m)-unknown-linux-musl"`。CI 用 musl 版跑整個 workspace 的測試。
+- `NEXUS_SPAWNER_TEST_PROBE=<路徑>`：`tests/spawner.rs` 在沙箱裡跑這支 probe，不用同一個 target 目錄裡那支。檔案不在、不是動態連結的 glibc 版，或 spawner 自己是動態連結的（不帶 musl target 時預設就是），都直接紅。CI 用它拿 musl 版的 spawner 對 glibc 版的 probe 再跑一次 `tests/spawner.rs`：主機上的工具多半是 glibc 程式，probe 的 `thread` 驗 glibc（2.34 起先試 `clone3`）拿到 ENOSYS 會退回 `clone`。
 
 CI 的 `sandbox-spawner` job（`.github/workflows/ci.yml`，步驟在 `.github/actions/sandbox-spawner`）在動到這個目錄、動到 TS 那一側的接縫與 client、動到組合模式在 TS 那一側的檔（清單見 `.github/scripts/plan_ci.py` 的 `RUST_RE`）、動到 CI、要打包的一輪（`packed-install` 跑的時候），以及完整一輪（`post-merge.yml`）時跑。`sandbox-spawner-arm64` 只在完整一輪（`post-merge.yml`）與發版時跑，在 arm64 的 runner 上原生編與測，不出貨。
 

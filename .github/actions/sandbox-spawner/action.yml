@@ -1,7 +1,7 @@
 name: 沙箱 spawner
 description: >-
   編沙箱 spawner（#1946，`harness/native/sandbox-spawner/`，是個 workspace：spawner 與監督行程一個 package，宿主在 `host/` 另一個）並在這台 runner 的核心上跑整合測試：裝 rust-toolchain.toml 釘住的 Rust
-  與這台架構的 musl target，跑 `cargo fmt --all --check` 與 clippy（警告即錯），編出貨的 release 版（靜態連結 musl），再用 test-hooks 跑測試（核心沒有 Landlock 時紅，不准自我跳過）。
+  與這台架構的 musl target，跑 `cargo fmt --all --check` 與 clippy（警告即錯），編出貨的 release 版（靜態連結 musl），再用 test-hooks 跑整個 workspace 的測試，並用 glibc 版的 probe 多跑一次 `tests/spawner.rs`（核心沒有 Landlock 時紅，不准自我跳過）。
   給了 `bundle` 就把四支 release 執行檔（spawner、監督行程、宿主、組合行程）與連進去的程式碼的授權全文打成 bundle（`bundle.sh`），包成 tar 上傳：upload-artifact 不保留
   執行權限，tar 保留。
   ci.yml 與 release.yml 共用。
@@ -22,7 +22,7 @@ inputs:
     default: ''
   test:
     description: >-
-      'false' 就只編 release 版：略過 fmt、clippy 與兩輪測試，並且只還原 cargo 快取、不存。給只要執行檔的 job 用（#2809），
+      'false' 就只編 release 版：略過 fmt、clippy 與兩步測試，並且只還原 cargo 快取、不存。給只要執行檔的 job 用（#2809），
       同一份 Rust 的 lint 與測試由 sandbox-spawner 那個 job 負責
     required: false
     default: 'true'
@@ -80,7 +80,7 @@ runs:
       run: |
         uname -r
         cat /sys/kernel/security/lsm
-    # fmt 紅了 clippy 照樣跑：一輪看得到兩邊的輸出。根是 package，cargo 預設只動它，所以編、測、查的每個 cargo 步驟都要涵蓋整個 workspace（fmt 用 `--all`，其餘用 `--workspace`）。
+    # fmt 紅了 clippy 照樣跑：一輪看得到兩邊的輸出。根是 package，cargo 預設只動它，所以編、測、查的每個 cargo 步驟都要涵蓋整個 workspace（fmt 用 `--all`，其餘用 `--workspace`）；只有編 glibc 版 probe 那一行不用。
     - name: 格式
       if: inputs.test == 'true'
       shell: bash
@@ -98,8 +98,6 @@ runs:
       run: cargo build --release --locked --workspace --target "$SPAWNER_TARGET"
     # `cargo_test_parallel.py` 先編好，再最多四支測試執行檔同時跑（#4624），怕搶 CPU 的單獨跑：每支都跑完，任一支紅整步就紅，doctest 另外跑。
     # `--no-fail-fast` 給 doctest：cargo 預設遇到第一個紅的 package 就不跑後面的。
-    # 兩輪：musl 那輪對著出貨的 libc 驗；不帶 target 那輪的 probe 是 glibc 程式，它的 `thread` 驗 glibc（2.34 起先試
-    # clone3）拿到 ENOSYS 會退回 clone，工具子行程就是主機上這類 glibc 程式。
     - name: 測試（musl）
       if: inputs.test == 'true'
       shell: bash
@@ -107,13 +105,22 @@ runs:
       env:
         NEXUS_REQUIRE_LANDLOCK: '1'
       run: python3 "${{ github.workspace }}/.github/scripts/cargo_test_parallel.py" --locked --workspace --no-fail-fast --features test-hooks --target "$SPAWNER_TARGET"
+    # 出貨的組合是 musl 的 spawner 起主機上的 glibc 程式：probe 不帶 target 編，spawner 照樣是 musl 版。probe 的 `thread` 驗 glibc（2.34 起先試
+    # clone3）拿到 ENOSYS 會退回 clone。測試會起其他 examples 與宿主那個 package 的執行檔，`--test` 不編它們，靠上一步先編好；參數跟上一步一樣帶 `--workspace`，相依的 feature 才一致、不重編。
+    # `probe：` 那一行由 `tests/spawner.rs` 的 `glibc_probe` 驗過版本才印（寫在 stderr）：沒有它，就是沒讀到 `NEXUS_SPAWNER_TEST_PROBE`、跑了 musl 版的 probe。
+    # 篩不到測試時 cargo 照樣 exit 0，所以另外核對實際跑到的數目不是 0。
     - name: 測試（glibc 的子行程）
       if: inputs.test == 'true'
       shell: bash
       working-directory: harness/native/sandbox-spawner
       env:
         NEXUS_REQUIRE_LANDLOCK: '1'
-      run: python3 "${{ github.workspace }}/.github/scripts/cargo_test_parallel.py" --locked --workspace --no-fail-fast --features test-hooks
+        NEXUS_SPAWNER_TEST_PROBE: ${{ github.workspace }}/harness/native/sandbox-spawner/target/debug/examples/probe
+      run: |
+        cargo build --locked --example probe
+        cargo test --locked --workspace --features test-hooks --target "$SPAWNER_TARGET" --test spawner 2>&1 | tee "$RUNNER_TEMP/spawner-glibc-probe.txt"
+        grep -q 'probe：.*（glibc，' "$RUNNER_TEMP/spawner-glibc-probe.txt"
+        grep -Eq 'test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/spawner-glibc-probe.txt"
     - name: 打 bundle
       if: inputs.bundle != ''
       shell: bash
