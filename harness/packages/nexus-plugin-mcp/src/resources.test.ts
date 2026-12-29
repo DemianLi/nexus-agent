@@ -16,7 +16,7 @@ import {
   REFERENCE_RULE,
   REFERENCE_WARNING,
 } from '@nexus/core';
-import { loadPlugins, mcpEntry } from './load-with-adapter.js';
+import { loadPlugins, mcpEntry, orThrow } from './load-with-adapter.js';
 import { describe, expect, it } from 'vitest';
 import { RESOURCE_TOOL_NAMES } from './hub.js';
 import {
@@ -248,7 +248,7 @@ describe.each(TARGETS)('$label：指引與資源', (target) => {
       // 起不來的列：提示詞沒有它的指引，但名字照列、叫它得到固定的不可用。
       expect(await systemTextOf(registry)).not.toContain('字');
       await expect(
-        resourceTool(registry, 'list_mcp_resources').invoke({ server: 'srv' }),
+        orThrow(resourceTool(registry, 'list_mcp_resources').invoke({ server: 'srv' })),
       ).rejects.toThrow('mcp-client(srv): server is disconnected');
     } finally {
       await dispose();
@@ -333,7 +333,7 @@ describe('連不上的那一列', () => {
     try {
       expect(await systemTextOf(registry)).toContain('["down","up"]');
       await expect(
-        resourceTool(registry, 'list_mcp_resources').invoke({ server: 'down' }),
+        orThrow(resourceTool(registry, 'list_mcp_resources').invoke({ server: 'down' })),
       ).rejects.toThrow('mcp-client(down): server is disconnected');
       expect(
         await resourceTool(registry, 'read_mcp_resource').invoke({ server: 'up', uri: MEMO_URI }),

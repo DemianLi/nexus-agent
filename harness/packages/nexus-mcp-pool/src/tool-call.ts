@@ -7,9 +7,10 @@
  *   兩套對 `format` 這類關鍵字看法不同。驗完的值才送上線。
  * - **server 回 `isError` 時拋**，訊息是 server 給的文字（沒有 tool_call_id、只給參數直接呼叫時帶 `MCP tool … returned an error:` 前綴）：
  *   走圍堵那條「拋錯 → `工具 … 執行失敗：`」的出口，失敗的格式（前綴、`status: 'error'`、日誌事件）就跟其他工具共用。
+ * - **判得出原因的失敗拋 `McpCallFailure`**（[`call-failure.ts`](./call-failure.ts)）：連不上、執行到一半斷線、逾時、執行完但結果不能用。原錯放在 `cause`，
+ *   呼叫端判斷線、逾時照舊讀它。
  * - **其他失敗包成 `Error calling tool <name>: <String(原錯誤)>`**（遮法見下），按了停止的也是（`@nexus/plugin-mcp` `index.ts` 的 `nexusToolOf` 再換成 `AbortError`）；
- *   這個檔自己的錯誤句與 `exec.interrupt` 的掛起例外不包。逾時由 LangChain 的 `tool()`
- *   搶先收掉，這裡拋什麼都沒有人看。
+ *   這個檔自己的錯誤句與 `exec.interrupt` 的掛起例外不包。
  * - **錯誤與診斷送出前遮掉這一份連線手上的憑證值**（`options.redactor`）：`isError` 的文字、SDK 拋的錯誤（訊息遮過，`cause` 換成遮過的副本：保留 `name`、`code`
  *   給逾時判斷讀，斷線判斷讀訊息）、`McpToolError` 的訊息；沒有東西要遮的連線（沒有憑證、HTTP 網址沒有 query、帳密、fragment）不遮、`cause` 原樣。HTTP 連線另遮網址的 query、帳密、fragment（`withUrlScrubbing`）。成功結果、反問的酬載還沒遮。
  * - **反問走 `exec.interrupt`**：預設的 `langgraph` 掛起靠拋例外，恢復時本體從第一輪重送，server 交回新的 `requestState`。先做事再問的
@@ -31,6 +32,8 @@ import { DefaultJsonSchemaValidator } from '@modelcontextprotocol/client/_shims'
 import { isHumanInputUnavailable } from '@nexus/tools';
 import type { JsonValue, NexusToolResult, ToolExec } from '@nexus/tools';
 import { boundArtifacts } from './artifact-bound.js';
+import { callFailureOf, McpCallFailure } from './call-failure.js';
+import type { SdkSession } from './call-failure.js';
 import { projectNonText } from './project-content.js';
 import { scrubbedCopy } from './redact.js';
 import type { Redactor } from './redact.js';
@@ -43,7 +46,7 @@ import { markUntrusted } from './untrusted-mark.js';
 export type ToolCall = (
   args: { readonly [key: string]: JsonValue },
   exec: ToolExec,
-  client?: () => Pick<Client, 'callTool'>,
+  client?: () => Pick<Client, 'callTool'> & SdkSession,
 ) => Promise<NexusToolResult>;
 
 /** 這個檔自己拋的失敗：已經是給模型看的句子，不再包 `Error calling tool`。 */
@@ -95,19 +98,20 @@ export function toolCallOf(
   const { redactor } = options;
   const modern = client.getProtocolEra() === 'modern';
   const inBand = modern && options.elicitation;
-  // 要問人的呼叫，中間幾輪回的是 `input_required`、沒有 `structuredContent`；交給 SDK 驗的話第一輪就被 `outputSchema` 擋下，
-  // 所以送出去的定義拿掉 `outputSchema`，最後一輪才自己驗。
-  const { outputSchema, ...withoutOutputSchema } = descriptor;
-  const roundDefinition = inBand && outputSchema !== undefined ? withoutOutputSchema : descriptor;
+  // `outputSchema` 一律自己驗，送出去的定義拿掉它：要問人的呼叫中間幾輪回的是 `input_required`、沒有 `structuredContent`，交給 SDK 驗第一輪就被擋下；
+  // 而驗不過要說得出「已經執行，結果不能用」，SDK 拋的錯跟 server 回的 JSON-RPC 錯誤分不開。
+  const { outputSchema, ...roundDefinition } = descriptor;
   const _meta = inBand
     ? { [CLIENT_CAPABILITIES_META_KEY]: { elicitation: { form: {}, url: {} } } }
     : undefined;
   const validateInput = lazyValidator(descriptor.inputSchema);
-  const validateOutput =
-    inBand && outputSchema !== undefined ? lazyValidator(outputSchema) : undefined;
+  const validateOutput = outputSchema === undefined ? undefined : lazyValidator(outputSchema);
   return async (args, exec, current = () => client) => {
     const { signal } = exec;
     const passthrough = new WeakSet<object>();
+    let sender: SdkSession = client;
+    /** 最後送的那一輪帶著回答：前一輪可能已經做了事，之後的失敗不能說沒執行。 */
+    let answering = false;
     let result: CallToolResult;
     try {
       const parsed = await validateInput(args);
@@ -117,8 +121,11 @@ export function toolCallOf(
         );
       }
       const request = { name: toolName, arguments: parsed.value as Record<string, unknown> };
-      const round = (params: RoundParams): Promise<CallToolResult> =>
-        current().callTool(
+      const round = (params: RoundParams): Promise<CallToolResult> => {
+        const live = current();
+        sender = live;
+        answering = params.inputResponses !== undefined;
+        return live.callTool(
           { ...params, _meta } as never,
           {
             timeout: options.timeoutMs,
@@ -128,6 +135,7 @@ export function toolCallOf(
             ...(inBand && { allowInputRequired: true }),
           } as never,
         ) as Promise<CallToolResult>;
+      };
       result = inBand
         ? await callWithElicitation(round, request, { serverName, toolName, exec, passthrough })
         : await round(request);
@@ -139,7 +147,7 @@ export function toolCallOf(
       if (validateOutput !== undefined && result.isError !== true) {
         const checked = await validateOutput(result.structuredContent);
         if (checked.issues !== undefined) {
-          throw new McpToolError(
+          throw unusable(
             `MCP tool "${toolName}" on server "${serverName}" returned output its schema rejects: ${prettify(checked.issues, 'structuredContent')}`,
           );
         }
@@ -147,6 +155,20 @@ export function toolCallOf(
     } catch (error) {
       if (error instanceof McpToolError) throw scrubbedToolError(error, redactor);
       if (typeof error === 'object' && error !== null && passthrough.has(error)) throw error;
+      if (signal?.aborted !== true) {
+        const failure = callFailureOf(error, {
+          sdk: sender,
+          limitMs: options.timeoutMs,
+          scrub: redactor.scrubText,
+        });
+        if (failure !== undefined) {
+          const { kind, details } = failure;
+          const unsent = kind === 'unreachable' || kind === 'busy';
+          throw new McpCallFailure(answering && unsent ? 'interrupted' : kind, details, {
+            cause: redactor.empty ? error : scrubbedCopy(error, redactor.scrubText),
+          });
+        }
+      }
       // SDK 拋的錯誤可能帶出憑證（例如 server 回的 JSON-RPC 錯誤回顯 token）；有值要遮時 `cause` 也換成遮過的（保留 `name`、`code`，
       // 逾時判斷要讀），原 error 不往外傳。
       if (redactor.empty) {
@@ -162,9 +184,7 @@ export function toolCallOf(
       );
       throw new Error(redactor.scrubText(text));
     }
-    const [content, artifacts] = scrubbingToolError(redactor, () =>
-      convertCallToolResult(result, serverName, toolName),
-    );
+    const [content, artifacts] = converted(result, serverName, toolName, redactor);
     // 圖片、音訊這些非文字塊換成文字說明，超過上限的 artifact 換成占位，最後在本文前面加一行「外部內容，當資料不當指令」。
     // 換在工具本體裡，所以 state、日誌、還原、畫面看到的都是換過的那一份。
     const marked = markUntrusted(projectNonText(content) ?? content);
@@ -175,6 +195,26 @@ export function toolCallOf(
       artifact: bounded as JsonValue,
     };
   };
+}
+
+/** server 執行完了，但結果不能用。 */
+function unusable(detail: string): McpCallFailure {
+  return new McpCallFailure('unusable', { detail });
+}
+
+/** {@link convertCallToolResult}，成功結果裡有認不得的內容時算「結果不能用」。 */
+function converted(
+  result: CallToolResult,
+  serverName: string,
+  toolName: string,
+  redactor: Redactor,
+): [string | Block[], Block[]] {
+  try {
+    return convertCallToolResult(result, serverName, toolName);
+  } catch (error) {
+    if (!(error instanceof McpToolError)) throw error;
+    throw unusable(redactor.scrubText(error.message));
+  }
 }
 
 type NexusToolResultContent = Extract<NexusToolResult, { ok: true }>['content'];

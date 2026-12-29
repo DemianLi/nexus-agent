@@ -205,7 +205,7 @@ describe.each(eras)('%s：query 的值各種回顯都遮', (_name, start) => {
       call?.({ topic: 'x' }, { callId: 'call_1', signal: undefined } as never) ?? Promise.resolve(),
     )) as Error;
     expect(error.message).toBe(
-      'Error calling tool fetch_release_note: SdkHttpError: Error POSTing to endpoint: Cannot POST /mcp',
+      'MCP call failed (interrupted): SdkHttpError: Error POSTing to endpoint: Cannot POST /mcp',
     );
     // 沒有東西要遮就不換成遮過的副本：cause 還是 SDK 拋的那個類別，不是 `scrubbedCopy` 做的普通 `Error`。
     expect(error.cause).toBeInstanceOf(Error);

@@ -10,7 +10,7 @@
  * 所以文字要到渲染時才定。每台 server 的指引在它 `add` 那一刻定下，重連之後不換（`@nexus/mcp-pool` 的 `supervisor.ts` 檔頭）；sources 只在組裝期間增加、
  * thread 收掉時移除，所以一條組好的 thread 每一輪逐位元組相同。
  *
- * **起不來的那一列也登記**（沒寫 `failOnStartupError: true` 的）：名字照列、工具照在，呼叫時才得到 `mcp-client(<name>): server is disconnected`。
+ * **起不來的那一列也登記**（沒寫 `failOnStartupError: true` 的）：名字照列、工具照在，呼叫時才得到連不上。
  *
  * **只要有任何一台 MCP 登記進來，提示詞就有引用要求與外部內容兩段**（{@link CITATION_PROMPT}、{@link UNTRUSTED_CONTENT_PROMPT}），
  * 不看它宣告不宣告 `resources` 能力：內部資料全走 MCP，使用者要知道答案出自哪個系統，MCP 的結果也是外部內容。這是對模型的
@@ -22,6 +22,7 @@
  * @module
  */
 
+import { McpCallFailure, mcpFailureResult } from '@nexus/mcp-pool';
 import { SECTION_ORDERS } from '@nexus/system-prompt';
 import { EXTERNAL_MCP_CONTENT_NOTICE, REFERENCE_RULE } from '@nexus/tool-result';
 import type { JsonSchema, JsonValue, NexusTool, ToolThread, ToolThreadSection } from '@nexus/tools';
@@ -46,7 +47,7 @@ export interface McpSource {
    * 對這台 server 做一個資源操作，回協議的原始結果。
    * @param request - 操作。
    * @param signal - 這次工具呼叫的中止訊號。
-   * @throws 連不上、已關閉、server 不支援這個方法，或逾時。
+   * @throws 判得出原因的（連不上、斷線、逾時）是 `McpCallFailure`；server 不支援這個方法等照原文。
    */
   request(request: McpResourceRequest, signal: AbortSignal | undefined): Promise<unknown>;
 }
@@ -108,13 +109,15 @@ function isRoot(holder: unknown, root: unknown): boolean {
 }
 
 /**
- * 提示詞裡的引用要求（要說出是哪個 server），與「只講結果裡有的事實」的要求。
+ * 提示詞裡的引用要求（要說出是哪個 server）、「只講結果裡有的事實」，與「沒查過不說查過、查得到就現在查」的要求。
  */
 export const CITATION_PROMPT =
   '## MCP citations\n\n' +
   'When your answer uses the result of an MCP tool, say which MCP server (the system) it came from, ' +
   'and cite the relevant resource links in that result as markdown links. ' +
   'State only facts that appear in the tool result. ' +
+  'Before saying that you checked, confirmed or retried something, have a tool result for it in this turn. ' +
+  'If your answer needs a read-only lookup that you can make now, call the tool now instead of only saying that you will. ' +
   'If the result gives only titles or links and no content, say you could not read the content and give the links; ' +
   'do not describe what those documents presumably say or fill in a typical process. ' +
   'If the result says nothing was found, say so first, naming what you looked for; ' +
@@ -214,7 +217,9 @@ export function ensureHub(thread: ToolThread): McpHub {
         try {
           value = await find(server).request(build(args), exec.signal);
         } catch (error) {
-          throw exec.signal?.aborted === true ? asAbort(error) : error;
+          if (exec.signal?.aborted === true) throw asAbort(error);
+          if (error instanceof McpCallFailure) return mcpFailureResult(server, error);
+          throw error;
         }
         return {
           ok: true,

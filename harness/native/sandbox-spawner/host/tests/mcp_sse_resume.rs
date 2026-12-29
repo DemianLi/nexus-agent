@@ -88,6 +88,7 @@ fn open(tls: &TlsServer) -> Bridge {
         open: 1,
         server: Box::new(Server::parse(&config).expect("設定")),
         elicitation: false,
+        must_connect: false,
     });
     match wait_for(&bridge, |o| matches!(o, Outcome::Opened { .. })) {
         Outcome::Opened { result, .. } => assert_eq!(result.expect("綁定").warning, None),
@@ -102,6 +103,7 @@ fn call(bridge: &Bridge) -> Result<String, String> {
         open: 1,
         method: "tools/call".into(),
         params: json!({ "name": "x" }),
+        wait: None,
     });
     match wait_for(bridge, |o| matches!(o, Outcome::Done { .. })) {
         Outcome::Done { result, .. } => result,

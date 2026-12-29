@@ -271,6 +271,7 @@ fn open_with(bridge: &Bridge, node: &Node, timeout_ms: Option<u64>) -> Vec<Strin
         open: 1,
         server: Box::new(server),
         elicitation: false,
+        must_connect: false,
     });
     let outcome = wait_for(bridge, |o| matches!(o, Outcome::Opened { open: 1, .. }));
     let Outcome::Opened { result, .. } = outcome else {
@@ -292,6 +293,7 @@ fn send(bridge: &Bridge, id: u64, method: &str, params: Value) {
         open: 1,
         method: method.into(),
         params,
+        wait: None,
     });
 }
 
@@ -514,6 +516,7 @@ fn open_failing(bridge: &Bridge, node: &Node) -> String {
         open: 1,
         server: Box::new(server),
         elicitation: false,
+        must_connect: false,
     });
     let outcome = wait_for(bridge, |o| matches!(o, Outcome::Opened { open: 1, .. }));
     let Outcome::Opened { result, .. } = outcome else {

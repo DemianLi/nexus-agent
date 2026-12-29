@@ -8,8 +8,8 @@
  *
  * - `open`：送 `mcp_open{name}`，清單塊原樣轉；橋收尾（帶 `binding`）時轉一塊 `{ready}`，接著 `mcp_watch` 把 `hidden`／`shown` 轉成 `{state}` 塊。
  *   這一次呼叫跟宿主那邊一樣不收尾：取消（`signal`）時送 `mcp_release`；綁定在組合行程那邊結束（宿主斷線、被放掉）時以 `host_lost` 結算，外掛照舊重新 `open`。
- * - `call`：`open` 欄位是上面配給 `open` 的本地編號，換成 `binding` 送 `mcp_call`。綁定已經沒了回 `bad_payload`，外掛照舊換新綁定再送。
- * - 錯誤碼對到外掛分流用的：送不出去（橋已經斷了、暫停、名額滿，或組合行程沒連上宿主）是 `host_unavailable`；送出去之後橋斷了或宿主斷線是 `host_lost`；
+ * - `call`：`open` 欄位是上面配給 `open` 的本地編號，換成 `binding` 送 `mcp_call`，等重連的額度（`wait`）原樣帶；收尾的值（含宿主判的失敗）原樣回。綁定已經沒了回 `bad_payload`，外掛照舊換新綁定再送。
+ * - 錯誤碼對到外掛分流用的：送不出去（橋已經斷了，或組合行程沒連上宿主）是 `host_unavailable`；名額滿或暫停收是 `busy`；送出去之後橋斷了或宿主斷線是 `host_lost`；
  *   組合行程沒有這幾個 method（沒帶 `--host-socket`，沒有宿主）是 `host_absent`；其餘原樣帶組合行程的。
  * - `mcp/client` 以外的服務照舊交給 `fallback`（對話行程自己的宿主門面）。
  *
@@ -58,6 +58,9 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 
 function hostErrorOf(error: unknown): unknown {
   if (error instanceof PairSendError) {
+    if (error.reason === 'busy' || error.reason === 'paused') {
+      return new HostCallError('busy', `組合行程的橋現在送不了（${error.reason}）：${error.message}`);
+    }
     return new HostCallError(
       'host_unavailable',
       `組合行程的橋現在送不了（${error.reason}）：${error.message}`,
@@ -73,7 +76,7 @@ function hostErrorOf(error: unknown): unknown {
         `組合行程沒有 ${error.message}：它沒帶 --host-socket，組合模式的 MCP 只經宿主連`,
       );
     }
-    if (error.code === 'busy' || error.message.startsWith(HOST_NOT_CONNECTED)) {
+    if (error.message.startsWith(HOST_NOT_CONNECTED)) {
       return new HostCallError('host_unavailable', error.message);
     }
     if (error.code === 'service_error' && error.message.startsWith(HOST_WENT_AWAY)) {
@@ -193,6 +196,7 @@ export function createCompositionMcpLink(): CompositionMcpLink {
           binding,
           method: fields.method as Json,
           params: fields.params as Json,
+          ...(fields.wait !== undefined && { wait: fields.wait as Json }),
           ...extra,
         },
         {

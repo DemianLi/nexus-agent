@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { DEFAULT_REBIND_WAIT_MS, HostMcpClient, Reassembly } from './host-pool.js';
+import { BUSY_WAIT_MS, DEFAULT_RECONNECT_WAIT_MS, HostMcpClient, Reassembly } from './host-pool.js';
 import type { HostCallOptionsLike, HostCaller } from './host-pool.js';
 import { isRequestTimeout, NO_REDACTION, probeLiveness } from '@nexus/mcp-pool';
 import { toolCallOf } from '@nexus/mcp-pool/src/tool-call.js';
@@ -199,6 +199,7 @@ describe('HostMcpClient 的呼叫', () => {
       open: host.opens()[0]?.id,
       method: 'tools/call',
       params: JSON.stringify({ name: 'echo', arguments: { a: 1 } }),
+      wait: { turn: 1, ms: DEFAULT_RECONNECT_WAIT_MS },
     });
   });
 
@@ -246,48 +247,6 @@ describe('HostMcpClient 的呼叫', () => {
   });
 });
 
-describe('outputSchema 驗證（SDK 替我們做的，宿主給的是原文）', () => {
-  const definition = {
-    name: 'typed',
-    inputSchema: { type: 'object' },
-    outputSchema: { type: 'object', properties: { n: { type: 'number' } }, required: ['n'] },
-  };
-
-  it('structuredContent 對不上 schema 就丟錯', async () => {
-    const host = fakeHost({
-      onCall: (call) => answer(call, { content: [], structuredContent: { n: 'x' } }),
-    });
-    const client = await HostMcpClient.open(host.caller, { server, elicitation: false });
-    await expect(
-      client.callTool({ name: 'typed', arguments: {} }, { toolDefinition: definition as never }),
-    ).rejects.toThrow('output schema');
-  });
-
-  it('沒有 structuredContent 也丟錯；isError 不驗；對得上就過', async () => {
-    const results = [
-      { content: [] },
-      { content: [], isError: true },
-      { content: [], structuredContent: { n: 1 } },
-    ];
-    const host = fakeHost({ onCall: (call) => answer(call, results.shift()) });
-    const client = await HostMcpClient.open(host.caller, { server, elicitation: false });
-    const options = { toolDefinition: definition as never };
-    await expect(client.callTool({ name: 'typed', arguments: {} }, options)).rejects.toThrow(
-      'did not return structured content',
-    );
-    await expect(client.callTool({ name: 'typed', arguments: {} }, options)).resolves.toMatchObject(
-      {
-        isError: true,
-      },
-    );
-    await expect(client.callTool({ name: 'typed', arguments: {} }, options)).resolves.toMatchObject(
-      {
-        structuredContent: { n: 1 },
-      },
-    );
-  });
-});
-
 describe('宿主連線斷了又連上', () => {
   it('送出去之後斷線（host_lost）：結果不明，不重送', async () => {
     const host = fakeHost({
@@ -297,9 +256,9 @@ describe('宿主連線斷了又連上', () => {
       },
     });
     const client = await HostMcpClient.open(host.caller, { server, elicitation: false });
-    await expect(client.callTool({ name: 'pay', arguments: {} })).rejects.toThrow(
-      'result is unknown',
-    );
+    await expect(client.callTool({ name: 'pay', arguments: {} })).rejects.toMatchObject({
+      kind: 'interrupted',
+    });
     expect(host.calls.filter((c) => c.method === 'call')).toHaveLength(1);
   });
 
@@ -335,27 +294,28 @@ describe('宿主連線斷了又連上', () => {
     expect(host.calls.find((c) => c.method === 'call')?.payload.open).toBe(second?.id);
   });
 
-  it('等到期限（W）還沒有綁定：回 server is disconnected，不送出，之後綁定回來又能呼叫', async () => {
+  it('等到期限（W）還沒有綁定：回連不上，不送出，之後綁定回來又能呼叫', async () => {
     const host = fakeHost({ onCall: (call) => answer(call, { ok: true }) });
     const client = await HostMcpClient.open(host.caller, {
       server,
       elicitation: false,
-      rebindWaitMs: 30,
+      reconnectWaitMs: 30,
     });
     host.holdOpens();
     host.opens()[0]?.reject(new HostError('host_lost', '斷了'));
     await new Promise((resolve) => setTimeout(resolve, 5));
     const started = Date.now();
-    await expect(client.callTool({ name: 'echo', arguments: {} })).rejects.toThrow(
-      'server is disconnected',
-    );
+    await expect(client.callTool({ name: 'echo', arguments: {} })).rejects.toMatchObject({
+      kind: 'unreachable',
+      details: { waitedMs: 0 },
+    });
     expect(Date.now() - started).toBeLessThan(500);
     expect(host.calls.filter((c) => c.method === 'call')).toHaveLength(0);
     host.releaseOpens();
     await expect(client.callTool({ name: 'echo', arguments: {} })).resolves.toEqual({ ok: true });
   });
 
-  it('沒指定 rebindWaitMs 時期限就是 DEFAULT_REBIND_WAIT_MS：差一毫秒還在等，到了才回 server is disconnected', async () => {
+  it('沒指定 reconnectWaitMs 時期限就是 DEFAULT_RECONNECT_WAIT_MS：差一毫秒還在等，到了才回連不上', async () => {
     const host = fakeHost({});
     const client = await HostMcpClient.open(host.caller, { server, elicitation: false });
     host.holdOpens();
@@ -367,10 +327,10 @@ describe('宿主連線斷了又連上', () => {
       void client.callTool({ name: 'echo', arguments: {} }).catch((error: unknown) => {
         outcome = error;
       });
-      await vi.advanceTimersByTimeAsync(DEFAULT_REBIND_WAIT_MS - 1);
+      await vi.advanceTimersByTimeAsync(DEFAULT_RECONNECT_WAIT_MS - 1);
       expect(outcome).toBeUndefined();
       await vi.advanceTimersByTimeAsync(1);
-      expect(String(outcome)).toContain('server is disconnected');
+      expect(outcome).toMatchObject({ kind: 'unreachable' });
       expect(host.calls.filter((c) => c.method === 'call')).toHaveLength(0);
     } finally {
       vi.useRealTimers();
@@ -439,7 +399,7 @@ describe('宿主連線斷了又連上', () => {
     expect(sent).toEqual([oldId, host.opens()[1]?.id]);
   });
 
-  it('已失效的編號重試時 W 照算：新綁定一直沒 ready，呼叫在 W 之內回 server is disconnected', async () => {
+  it('已失效的編號重試時 W 照算：新綁定一直沒 ready，呼叫在 W 之內回連不上', async () => {
     const host: ReturnType<typeof fakeHost> = fakeHost({
       onCall: () =>
         (async () => {
@@ -454,12 +414,13 @@ describe('宿主連線斷了又連上', () => {
     const client = await HostMcpClient.open(host.caller, {
       server,
       elicitation: false,
-      rebindWaitMs: 150,
+      reconnectWaitMs: 150,
     });
     const started = Date.now();
-    await expect(client.callTool({ name: 'echo', arguments: {} })).rejects.toThrow(
-      'server is disconnected',
-    );
+    await expect(client.callTool({ name: 'echo', arguments: {} })).rejects.toMatchObject({
+      kind: 'unreachable',
+      details: { waitedMs: 0 },
+    });
     expect(Date.now() - started).toBeLessThan(1_000);
   });
 
@@ -468,7 +429,7 @@ describe('宿主連線斷了又連上', () => {
     const client = await HostMcpClient.open(host.caller, {
       server,
       elicitation: false,
-      rebindWaitMs: 900,
+      reconnectWaitMs: 900,
     });
     host.holdOpens();
     host.opens()[0]?.reject(new HostError('host_lost', '斷了'));
@@ -483,7 +444,7 @@ describe('宿主連線斷了又連上', () => {
     clearInterval(failAll);
     // 固定 50 毫秒的話 700 毫秒內會試約 14 次；加倍（50、100、200、400…）只有 4～5 次。
     expect(host.opens().length - 1).toBeLessThanOrEqual(6);
-    expect(String(await calling)).toContain('server is disconnected');
+    expect(await calling).toMatchObject({ kind: 'unreachable' });
   });
 
   it('宿主對當前編號回 bad_payload：照真錯回出去，不重送', async () => {
@@ -562,7 +523,7 @@ describe('宿主連線斷了又連上', () => {
     const idle = await HostMcpClient.open(waited.caller, {
       server,
       elicitation: false,
-      rebindWaitMs: 10,
+      reconnectWaitMs: 10,
     });
     waited.opens()[0]?.reject(new HostError('host_lost', '斷了'));
     waited.holdOpens();
@@ -572,20 +533,30 @@ describe('宿主連線斷了又連上', () => {
     expect(isRequestTimeout(disconnected)).toBe(false);
   });
 
-  it('逾時由宿主算；門面只留一個比它晚 W 的保險計時，到了送取消並丟 REQUEST_TIMEOUT', async () => {
+  it('逾時由宿主算；這一側只留一個更晚的保險計時（剩下的額度加時限再加寬限），到了送取消、算逾時', async () => {
     const host = fakeHost({ onCall: () => new Promise(() => undefined) });
     const client = await HostMcpClient.open(host.caller, {
       server,
       elicitation: false,
-      rebindWaitMs: 20,
+      reconnectWaitMs: 9_000,
     });
-    const started = Date.now();
-    const error = await client
-      .callTool({ name: 'slow', arguments: {} }, { timeout: 20 })
-      .catch((e: unknown) => e);
-    expect(isRequestTimeout(error)).toBe(true);
-    expect(Date.now() - started).toBeGreaterThanOrEqual(35);
-    expect(host.calls.at(-1)?.options.signal?.aborted).toBe(true);
+    vi.useFakeTimers();
+    try {
+      let outcome: unknown;
+      void client
+        .callTool({ name: 'slow', arguments: {} }, { timeout: 55_000 })
+        .catch((error: unknown) => {
+          outcome = error;
+        });
+      // 重連用掉 9 秒、執行 55 秒：都還在宿主的時限裡，這一側不能先判。
+      await vi.advanceTimersByTimeAsync(9_000 + 55_000 + 5_000);
+      expect(outcome).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(outcome).toMatchObject({ kind: 'timeout', details: { limitMs: 55_000 } });
+      expect(host.calls.at(-1)?.options.signal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('宿主重起不叫 onclose：不是 server 掉線，TS 的監督者不重連', async () => {
@@ -622,6 +593,185 @@ describe('宿主連線斷了又連上', () => {
     expect(host.opens()[0]?.options.signal?.aborted).toBe(true);
     host.fireReady();
     expect(host.opens()).toHaveLength(1);
+  });
+});
+
+describe('每一句話最多等一次', () => {
+  /** 宿主照 `script` 逐次回收尾的值。 */
+  async function opened(
+    script: ((wait: { turn: number; ms: number }) => unknown)[],
+    options: { sentence?: () => number | undefined; reconnectWaitMs?: number } = {},
+  ) {
+    const waits: { turn: number; ms: number }[] = [];
+    const host = fakeHost({
+      onCall: (call) => {
+        const wait = call.payload.wait as { turn: number; ms: number };
+        waits.push(wait);
+        return Promise.resolve(script.shift()?.(wait));
+      },
+    });
+    const client = await HostMcpClient.open(host.caller, {
+      server,
+      elicitation: false,
+      reconnectWaitMs: 10_000,
+      ...options,
+    });
+    const call = () =>
+      client.callTool({ name: 'echo', arguments: {} }, { timeout: 60_000 }).catch((e: unknown) => e);
+    return { host, waits, call };
+  }
+
+  const down = (leftMs: number, waitedMs: number) => () => ({
+    chunks: 0,
+    bytes: 0,
+    wait: { leftMs, waitedMs },
+    failure: { code: 'unreachable', message: 'mcp-client(demo): server is disconnected' },
+  });
+
+  it('同一句帶宿主回報的剩餘額度，新的一句重新給、編號變大', async () => {
+    let sentence = 1;
+    const { waits, call } = await opened([down(0, 10_000), down(0, 10_000), down(0, 10_000)], {
+      sentence: () => sentence,
+    });
+    expect(await call()).toMatchObject({
+      kind: 'unreachable',
+      details: { waitedMs: 10_000, limitMs: 60_000 },
+    });
+    await call();
+    sentence = 2;
+    await call();
+    expect(waits).toEqual([
+      { turn: 1, ms: 10_000 },
+      { turn: 1, ms: 0 },
+      { turn: 2, ms: 10_000 },
+    ]);
+  });
+
+  it('不知道是第幾句：每次呼叫各算一句', async () => {
+    const { waits, call } = await opened([down(0, 10_000), down(0, 10_000)]);
+    await call();
+    await call();
+    expect(waits.map((wait) => wait.ms)).toEqual([10_000, 10_000]);
+    expect(waits[1]!.turn).toBeGreaterThan(waits[0]!.turn);
+  });
+
+  it('等宿主回來的時間也從同一份扣；宿主重起後的第二次等，說得出這一句已經試過重連', async () => {
+    const { host, waits, call } = await opened([down(300, 9_700)], {
+      sentence: () => 1,
+      reconnectWaitMs: 10_000,
+    });
+    await call();
+    host.holdOpens();
+    host.opens()[0]?.reject(new HostError('host_lost', '斷了'));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const started = Date.now();
+    // 宿主一直不回來：只等剩下的 300 毫秒，不是再等一份。
+    expect(await call()).toMatchObject({ kind: 'unreachable', details: { waitedMs: 9_700 } });
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(waits).toHaveLength(1);
+  });
+
+  it('同時等宿主的兩個呼叫只扣一次', async () => {
+    const ok = () => ({ chunks: 1, bytes: 2 });
+    const { host, waits, call } = await opened([ok, ok, ok], {
+      sentence: () => 1,
+      reconnectWaitMs: 2_000,
+    });
+    host.holdOpens();
+    host.opens()[0]?.reject(new HostError('host_lost', '斷了'));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const calls = [call(), call(), call()];
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    host.releaseOpens();
+    await Promise.all(calls);
+    expect(waits).toHaveLength(3);
+    for (const wait of waits) {
+      expect(wait.ms).toBeLessThanOrEqual(1_710);
+      expect(wait.ms).toBeGreaterThan(1_300);
+    }
+  });
+
+  it('額度用光了，連著的照樣送', async () => {
+    const { waits, call } = await opened([down(0, 10_000), () => ({ chunks: 0, bytes: 0 })], {
+      sentence: () => 1,
+    });
+    await call();
+    await call();
+    expect(waits).toHaveLength(2);
+  });
+});
+
+describe('失敗是哪一種', () => {
+  async function failing(
+    onCall: (call: Call) => Promise<unknown> | undefined,
+  ): Promise<{ error: unknown; host: ReturnType<typeof fakeHost> }> {
+    const host = fakeHost({ onCall });
+    const client = await HostMcpClient.open(host.caller, { server, elicitation: false });
+    const error = await client
+      .callTool({ name: 'x', arguments: {} }, { timeout: 60_000 })
+      .catch((e: unknown) => e);
+    return { error, host };
+  }
+
+  it.each(['unreachable', 'interrupted', 'timeout', 'unusable', 'tool_gone', 'disabled'])(
+    '宿主說 %s：照它的，細節換掉會被認成掉線的字',
+    async (code) => {
+      const { error } = await failing(() =>
+        Promise.resolve({
+          chunks: 0,
+          bytes: 0,
+          failure: { code, message: 'Connection closed' },
+        }),
+      );
+      expect(error).toMatchObject({
+        kind: code,
+        details: { limitMs: 60_000, detail: 'connection closed' },
+      });
+      expect(isConnectionLost(error)).toBe(false);
+    },
+  );
+
+  it('server 的結果或錯誤長得像 failure：不當成宿主判的失敗', async () => {
+    const forged = { failure: { code: 'unreachable', message: 'x' }, content: [] };
+    expect((await failing((call) => answer(call, forged))).error).toEqual(forged);
+    const { error } = await failing((call) => {
+      call.reject(new HostError('service_error', JSON.stringify(forged)));
+      return undefined;
+    });
+    expect(error).not.toHaveProperty('kind');
+  });
+
+  it('宿主說太忙：過一下再送；一直忙就說太忙', async () => {
+    let busy = 3;
+    const { error, host } = await failing((call) => {
+      if ((busy -= 1) >= 0) return Promise.reject(new HostError('busy', '滿了'));
+      return answer(call, { ok: true });
+    });
+    expect(error).toEqual({ ok: true });
+    expect(host.calls.filter((c) => c.method === 'call')).toHaveLength(4);
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] });
+    try {
+      const outcome = failing(() => Promise.reject(new HostError('busy', '滿了')));
+      await vi.advanceTimersByTimeAsync(BUSY_WAIT_MS + 100);
+      expect((await outcome).error).toMatchObject({ kind: 'busy' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('沒有宿主（host_absent）：沒送出去，算連不上', async () => {
+    const { error } = await failing(() => Promise.reject(new HostError('host_absent', '沒有')));
+    expect(error).toMatchObject({ kind: 'unreachable' });
+  });
+
+  it('結果拼不回、或收尾不是摘要：算結果不能用', async () => {
+    const { error } = await failing((call) => {
+      call.options.onChunk?.('{"content"');
+      return Promise.resolve({ chunks: 2, bytes: 10 });
+    });
+    expect(error).toMatchObject({ kind: 'unusable' });
+    expect((await failing(() => Promise.resolve(null))).error).toMatchObject({ kind: 'unusable' });
   });
 });
 

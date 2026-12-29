@@ -7,6 +7,7 @@ use rustls::pki_types::CertificateDer;
 use rustls::{ClientConfig, RootCertStore};
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 /// 從 `roots` 這個 PEM 檔讀根憑證，建一份用 ring 的 TLS 設定。檔裡沒有任何一張憑證、或有一張認不得，都回錯。
 pub fn client_config(roots: &Path) -> Result<ClientConfig, String> {
@@ -43,10 +44,16 @@ fn with_roots(store: RootCertStore) -> Result<ClientConfig, String> {
 /// 只認 `proxy` 這份政策，不讀環境變數：一律先 `.no_proxy()` 關掉 reqwest 自己讀的環境代理，有代理時再裝 `Proxy::custom`。
 /// 經 CONNECT 隧道的 HTTPS 一樣用這份 TLS 設定驗伺服器。
 /// 不留閒置連線：server 收掉閒置連線時，剛好送在上面的 `tools/call` 會失敗，而呼叫可能有副作用，不能重送。
-pub fn http_client(config: ClientConfig, proxy: &ProxyPolicy) -> Result<reqwest::Client, String> {
+/// `connect_timeout` 只管建立連線（解名字、TCP、代理的隧道、TLS），到了就是「請求還沒送出」；連上之後多久回不歸它管。
+pub fn http_client(
+    config: ClientConfig,
+    proxy: &ProxyPolicy,
+    connect_timeout: Duration,
+) -> Result<reqwest::Client, String> {
     let builder = reqwest::Client::builder()
         .tls_backend_preconfigured(config)
         .no_proxy()
+        .connect_timeout(connect_timeout)
         .pool_max_idle_per_host(0);
     let builder = if proxy.is_direct() {
         builder
@@ -59,4 +66,23 @@ pub fn http_client(config: ClientConfig, proxy: &ProxyPolicy) -> Result<reqwest:
     builder
         .build()
         .map_err(|err| format!("HTTP 客戶端建不起來：{err}"))
+}
+
+/// 建 [`http_client`] 要的 TLS 設定與代理政策：建立連線的期限每台 server 不同，所以客戶端到連線當下才建。
+#[derive(Clone)]
+pub struct HttpClients {
+    config: ClientConfig,
+    proxy: ProxyPolicy,
+}
+
+impl HttpClients {
+    pub fn new(config: ClientConfig, proxy: ProxyPolicy) -> HttpClients {
+        HttpClients { config, proxy }
+    }
+
+    /// # Errors
+    /// 客戶端建不起來。
+    pub fn client(&self, connect_timeout: Duration) -> Result<reqwest::Client, String> {
+        http_client(self.config.clone(), &self.proxy, connect_timeout)
+    }
 }
