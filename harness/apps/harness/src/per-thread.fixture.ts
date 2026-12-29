@@ -1,5 +1,5 @@
 /**
- * per-thread 整支跑起來（[#2341](https://github.com/DemianLi/nexus-agent/issues/2341)）：`serve.ts --process-model per-thread` 換成真的監督行程，
+ * per-thread 整支跑起來（[#2341](https://github.com/DemianLi/nexus-agent/issues/2341)）：`lib/serve.js --process-model per-thread` 換成真的監督行程，
  * 它起前台與每條 thread 的對話行程，wire 從前台的 port 打。模型換成腳本（`scripted-serve.ts` 那份 patch），讀不到 `.env`。
  *
  * 只在 Linux 跑，`NEXUS_SUPERVISOR_BIN` 指到 `nexus-supervisor`；沒設就跳過。
@@ -36,7 +36,8 @@ export const COMPOSITION = process.env.NEXUS_COMPOSITION_BIN;
 
 export const COMPOSITION_MODES = COMPOSITION === undefined ? [false] : [false, true];
 
-const SERVE = fileURLToPath(new URL('./serve.ts', import.meta.url));
+/** 編好的 serve（`per-thread-lib.global-setup.ts` 編）：監督行程起的前台與對話行程也是同目錄的 `lib/*.js`。 */
+const SERVE = fileURLToPath(new URL('../lib/serve.js', import.meta.url));
 
 export const TSX = import.meta.resolve('tsx');
 
@@ -235,8 +236,6 @@ export function usePerThread() {
     const port = await freePort();
     const child = spawnServe(
       [
-        '--import',
-        TSX,
         SERVE,
         '--port',
         String(port),
@@ -252,7 +251,6 @@ export function usePerThread() {
           HOME: home,
           NEXUS_AGENT_HOME: harnessHome,
           ...(options.liveBaseUrl !== undefined && { NVIDIA_API_KEY: 'nvapi-fake-for-per-thread' }),
-          ...SOURCE_PATHS,
         },
       },
     );
