@@ -1388,7 +1388,8 @@ mod pool {
     #[tokio::test]
     async fn 判了斷線_還有呼叫沒結論_停用與關池馬上收() {
         for disable in [true, false] {
-            let fake = Fake::default();
+            // 第二次連線卡住：沒有別的一代要收，關池等的就只有舊的那一代。
+            let fake = Fake::new([Step::Up(&["a"]), Step::Hang]);
             let (pool, _) = pool(&fake);
             let s = server(quick(json!({})));
             let held = pool.acquire(&s, true).await.expect("取得到").shared;
