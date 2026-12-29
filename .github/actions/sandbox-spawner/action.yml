@@ -107,7 +107,8 @@ runs:
       run: python3 "${{ github.workspace }}/.github/scripts/cargo_test_parallel.py" --locked --workspace --no-fail-fast --features test-hooks --target "$SPAWNER_TARGET"
     # 出貨的組合是 musl 的 spawner 起主機上的 glibc 程式：probe 不帶 target 編，spawner 照樣是 musl 版。probe 的 `thread` 驗 glibc（2.34 起先試
     # clone3）拿到 ENOSYS 會退回 clone。測試會起其他 examples 與宿主那個 package 的執行檔，`--test` 不編它們，靠上一步先編好；參數跟上一步一樣帶 `--workspace`，相依的 feature 才一致、不重編。
-    # 篩不到測試時 cargo 照樣 exit 0，所以核對實際跑到的數目不是 0。
+    # `probe：` 那一行由 `tests/spawner.rs` 的 `glibc_probe` 驗過版本才印（寫在 stderr）：沒有它，就是沒讀到 `NEXUS_SPAWNER_TEST_PROBE`、跑了 musl 版的 probe。
+    # 篩不到測試時 cargo 照樣 exit 0，所以另外核對實際跑到的數目不是 0。
     - name: 測試（glibc 的子行程）
       if: inputs.test == 'true'
       shell: bash
@@ -117,7 +118,8 @@ runs:
         NEXUS_SPAWNER_TEST_PROBE: ${{ github.workspace }}/harness/native/sandbox-spawner/target/debug/examples/probe
       run: |
         cargo build --locked --example probe
-        cargo test --locked --workspace --features test-hooks --target "$SPAWNER_TARGET" --test spawner | tee "$RUNNER_TEMP/spawner-glibc-probe.txt"
+        cargo test --locked --workspace --features test-hooks --target "$SPAWNER_TARGET" --test spawner 2>&1 | tee "$RUNNER_TEMP/spawner-glibc-probe.txt"
+        grep -q 'probe：.*（glibc，' "$RUNNER_TEMP/spawner-glibc-probe.txt"
         grep -Eq 'test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/spawner-glibc-probe.txt"
     - name: 打 bundle
       if: inputs.bundle != ''

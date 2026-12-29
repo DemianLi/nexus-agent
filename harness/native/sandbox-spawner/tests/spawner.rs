@@ -42,7 +42,7 @@ fn probe() -> PathBuf {
     .clone()
 }
 
-/// 指定的 probe 要是 glibc 版、spawner 要是 musl 版，不是就紅：不然驗的不是「出貨的 spawner 起主機上的 glibc 程式」，卻是綠的。
+/// 指定的 probe 要是動態連結的 glibc 版、spawner 要是靜態連結的（出貨的 musl 版就是），不是就紅：不然驗的不是「出貨的 spawner 起主機上的 glibc 程式」，卻是綠的。
 fn glibc_probe(path: PathBuf) -> PathBuf {
     let loader = elf_interpreter(&path);
     assert!(
@@ -51,8 +51,8 @@ fn glibc_probe(path: PathBuf) -> PathBuf {
         path.display()
     );
     let own = elf_interpreter(Path::new(SPAWNER));
-    assert_eq!(own, None, "{SPAWNER} 不是靜態連結的 musl 版");
-    // 直接寫 stderr：`eprintln!` 在測試綠的時候會被收走。
+    assert_eq!(own, None, "{SPAWNER} 不是靜態連結的（出貨的 musl 版是）");
+    // CI 核對 `probe：` 這一行。直接寫 stderr：`eprintln!` 在測試綠的時候會被收走。
     let used = format!(
         "probe：{}（glibc，{}）\nspawner：{SPAWNER}（靜態連結，沒有動態載入器）\n",
         path.display(),

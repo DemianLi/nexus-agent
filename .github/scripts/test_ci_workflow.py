@@ -1369,7 +1369,8 @@ class SandboxSpawner(unittest.TestCase):
                 {'NEXUS_REQUIRE_LANDLOCK': '1', 'NEXUS_SPAWNER_TEST_PROBE': built},
                 'cargo build --locked --example probe\n'
                 'cargo test --locked --workspace --features test-hooks --target "$SPAWNER_TARGET" --test spawner'
-                ' | tee "$RUNNER_TEMP/spawner-glibc-probe.txt"\n'
+                ' 2>&1 | tee "$RUNNER_TEMP/spawner-glibc-probe.txt"\n'
+                "grep -q 'probe：.*（glibc，' \"$RUNNER_TEMP/spawner-glibc-probe.txt\"\n"
                 "grep -Eq 'test result: ok\\. [1-9][0-9]* passed' \"$RUNNER_TEMP/spawner-glibc-probe.txt\"\n",
             ),
         }
