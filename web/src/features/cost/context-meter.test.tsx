@@ -194,7 +194,7 @@ describe('明細（#4634）', () => {
       ['free', '4100'],
     ]);
     expect(screen.getAllByTestId('context-meter-part')).toHaveLength(3);
-    expect(text('context-meter-limit')).toBe('100% 時自動摘要較早的訊息約 22k／26k token');
+    expect(text('context-meter-limit')).toBe('自動壓縮對話約 22k／26k');
     expect(dialog.textContent).not.toContain('目前大小');
     expect(dialog.textContent).not.toContain('12,345');
     expect(dialog.textContent).not.toContain('3／60');
@@ -222,7 +222,7 @@ describe('明細（#4634）', () => {
     expect(screen.queryByTestId('context-meter-part')).toBeNull();
   });
 
-  it('門檻都不會觸發：主數字是「—」、不畫比例條、最後一行不寫 100% 那句', () => {
+  it('門檻都不會觸發：主數字是「—」、不畫比例條、最後一行不寫「自動壓縮對話」與數字', () => {
     open({
       ...tokens(21_900),
       messageCount: 70,
@@ -232,7 +232,7 @@ describe('明細（#4634）', () => {
     expect(text('context-meter-percent')).toBe('—');
     expect(screen.queryByTestId('context-bar')).toBeNull();
     expect(text('context-meter-limit')).toBe(NOTE_NONE_ACTIVE);
-    expect(screen.getByRole('dialog').textContent).not.toContain('100% 時自動摘要');
+    expect(screen.getByRole('dialog').textContent).not.toContain('自動壓縮對話約');
   });
 
   it('超過門檻：主數字停在 100、比例條沒有「剩下的」', () => {

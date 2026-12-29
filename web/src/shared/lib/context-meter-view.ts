@@ -62,7 +62,7 @@ export interface ContextMeterView {
 }
 
 /** 一道會觸發的門檻都沒有時，明細底下那句。 */
-export const NOTE_NONE_ACTIVE = '目前沒有會觸發的門檻，不會自動摘要。';
+export const NOTE_NONE_ACTIVE = '目前沒有會觸發的門檻，不會自動壓縮對話。';
 
 /** 系統提示加工具定義就超過總數時，組成底下那句。 */
 export const BREAKDOWN_OVER_TEXT =

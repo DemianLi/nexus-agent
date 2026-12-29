@@ -19,7 +19,7 @@ import {
  *   弧長的 500ms transition 在減少動態時直接跳到新值（第 38 條）。
  * - **點開是 popover**：手機上沒有 hover。明細整段是 nexus 的（patch `0008` 的 `children`），由上到下：「已使用」、主數字、
  *   比例條、組成三行、最近那道門檻。只列最近的那一道。沒有會觸發的門檻時主數字是「—」（收著的名稱仍是「約 0%」），
- *   最後一行改說不會自動摘要。
+ *   最後一行改說不會自動壓縮對話。
  * - **報讀**：按鈕名稱是「對話用量：約 N%，點開看明細」（`0008` 的 `label`）。不掛 `role="status"`：代理的現況只由狀態列唸
  *   （§8），每次模型呼叫都唸一次太吵。比例條對報讀器隱藏，三行文字講同一件事。明細的名稱是欄位名那一行
  *   （Base UI 的 `Popover.Title` 自己接上 `aria-labelledby`）。
@@ -93,8 +93,9 @@ export function ContextMeter({
             NOTE_NONE_ACTIVE
           ) : (
             <>
-              <span>100% 時自動摘要較早的訊息</span>
-              <span className="ml-auto tabular-nums">{nearest.text}</span>
+              <span>自動壓縮對話</span>
+              {/* 單位留給成本分頁那一列；這裡一行放不下。 */}
+              <span className="ml-auto tabular-nums">{nearest.text.replace(/ token$/, '')}</span>
             </>
           )}
         </p>
