@@ -534,10 +534,10 @@ impl Server {
         format!("{}\0elicitation={elicitation}", self.canonical)
     }
 
-    /// HTTP 建立一條連線（TCP、代理的隧道、TLS）最久等多久：等重連額度的一半，夾在 1 到 5 秒。
+    /// HTTP 建立一條連線（TCP、代理的隧道、TLS）最久等多久：等重連額度的一半，最少 1 秒。
     /// 只取一半，連得到主機卻沒人回應時，呼叫送不出去之後還有額度重連一次。
     pub fn dial_timeout(&self) -> Duration {
-        (self.reconnect_wait / 2).clamp(Duration::from_secs(1), Duration::from_secs(5))
+        (self.reconnect_wait / 2).max(Duration::from_secs(1))
     }
 
     /// 日誌與錯誤裡用的名字，同 TS 的 `mcp-client(<serverName>)`。

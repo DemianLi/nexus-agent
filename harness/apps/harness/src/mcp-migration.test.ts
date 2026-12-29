@@ -6,7 +6,7 @@
  * stdio 的 server：舊協定（`fixture-server.ts`）、新協定（`modern-stdio-server.ts`），與回原始 JSON Schema 的
  * `mcp-raw-schema.fixture-server.ts`。要問人的案例停在中斷上、照案例給的回答以 `Command({ resume })` 接回去，問幾次接幾次。
  * 對照組以 `develop` `b5855f0c`（MCP 工具還是 `@langchain/mcp-adapters` 轉出來的時候）`K3C_RECORD=1` 錄的為底，#2353 接受兩處差之後重錄：
- * 成功的 `tool/result` 多 `metadata.versions`；`舊：逾時` 改記 `TOOL_TIMEOUT` 與預算句。
+ * 成功的 `tool/result` 多 `metadata.versions`；`舊：逾時` 記 `MCP_TIMEOUT` 與「可能還在執行」。
  * `K3C_RECORD=1` 會拿當下的輸出覆寫對照組。
  */
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -295,11 +295,8 @@ it('MCP 工具的定義、結果、中斷與日誌，與對照組逐字相同', 
   const root = createCordisRoot();
   cleanups.push(() => root.dispose());
   const now: Record<string, unknown> = {};
-  // 逾時句講出實際等了幾毫秒，每次跑都不同；只把那個數字換掉。
   for (const [label, spec] of cases) {
-    now[label] = JSON.parse(
-      JSON.stringify(await runOne(root, label, spec)).replace(/等了 \d+ms/gu, '等了 <ms>ms'),
-    ) as unknown;
+    now[label] = JSON.parse(JSON.stringify(await runOne(root, label, spec))) as unknown;
   }
   if (process.env.K3C_RECORD === '1') {
     writeFileSync(BASELINE, `${JSON.stringify(now, null, 2)}\n`);

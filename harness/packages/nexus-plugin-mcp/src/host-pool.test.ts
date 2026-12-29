@@ -617,7 +617,9 @@ describe('每一句話最多等一次', () => {
       ...options,
     });
     const call = () =>
-      client.callTool({ name: 'echo', arguments: {} }, { timeout: 60_000 }).catch((e: unknown) => e);
+      client
+        .callTool({ name: 'echo', arguments: {} }, { timeout: 60_000 })
+        .catch((e: unknown) => e);
     return { host, waits, call };
   }
 
@@ -822,5 +824,57 @@ describe('宿主路徑上一直反問', () => {
     expect(sent()).toBe(11);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(sent()).toBe(11);
+  });
+});
+
+describe('toolCallOf 走宿主', () => {
+  const question = {
+    resultType: 'input_required',
+    inputRequests: {
+      q: { method: 'elicitation/create', params: { message: '?', requestedSchema: {} } },
+    },
+    requestState: 's',
+  };
+  const exec = {
+    callId: 'call_1',
+    interrupt: () => Promise.resolve({ responses: { q: { action: 'decline' } } }),
+  } as unknown as ToolExec;
+
+  async function run(
+    replies: ((call: Call) => Promise<unknown>)[],
+    outputSchema?: object,
+  ): Promise<{ outcome: unknown; sent: number }> {
+    const host = fakeHost({ onCall: (call) => replies.shift()!(call) });
+    const client = await HostMcpClient.open(host.caller, { server, elicitation: true });
+    const call = toolCallOf(
+      client as never,
+      'demo',
+      { name: 'ask', inputSchema: { type: 'object' }, outputSchema } as never,
+      { elicitation: true, timeoutMs: 1000, redactor: NO_REDACTION },
+    );
+    const outcome = await call({}, exec).catch((error: unknown) => error);
+    return { outcome, sent: host.calls.filter((item) => item.method === 'call').length };
+  }
+
+  const failed = (code: string) => () =>
+    Promise.resolve({ chunks: 0, bytes: 0, failure: { code, message: 'm' } });
+
+  it('反問第二輪沒送出去：前一輪可能做了事，算可能已經執行，不說沒執行', async () => {
+    const second = await run([(call) => answer(call, question), failed('unreachable')]);
+    expect(second.outcome).toMatchObject({ kind: 'interrupted' });
+    expect(second.sent).toBe(2);
+    // 對照：第一輪沒送出去就是沒執行。
+    expect((await run([failed('unreachable')])).outcome).toMatchObject({ kind: 'unreachable' });
+  });
+
+  it('結果不合工具宣告的 outputSchema、或沒有 structuredContent：算結果不能用；合的照收', async () => {
+    const schema = { type: 'object', properties: { n: { type: 'number' } }, required: ['n'] };
+    for (const result of [{ content: [], structuredContent: { n: 'x' } }, { content: [] }]) {
+      const { outcome } = await run([(call) => answer(call, result)], schema);
+      expect(outcome).toMatchObject({ kind: 'unusable' });
+    }
+    const good = { content: [], structuredContent: { n: 1 } };
+    const { outcome } = await run([(call) => answer(call, good)], schema);
+    expect(outcome).toMatchObject({ ok: true });
   });
 });

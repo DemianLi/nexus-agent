@@ -205,7 +205,12 @@ describe('createCompositionMcpLink', () => {
     const result = host.call(
       'mcp/client',
       'call',
-      { open: id, method: 'tools/call', params: '{"name":"x"}' },
+      {
+        open: id,
+        method: 'tools/call',
+        params: '{"name":"x"}',
+        wait: { turn: 3, ms: 9_000 },
+      },
       { onChunk: (piece) => pieces.push(piece), onId: (got) => (callId = got) },
     );
     const sent = await sentAt(bridge, 2);
@@ -214,11 +219,19 @@ describe('createCompositionMcpLink', () => {
       binding: 7,
       method: 'tools/call',
       params: '{"name":"x"}',
+      wait: { turn: 3, ms: 9_000 },
     });
     expect(callId).toBeGreaterThan(id);
     sent.options?.onChunk?.('{"content":[]}');
-    sent.resolve({ chunks: 1, bytes: 14 });
-    expect(await result).toEqual({ chunks: 1, bytes: 14 });
+    // 收尾的值整份原樣：宿主判的失敗與等重連的帳都在裡面。
+    const ended = {
+      chunks: 1,
+      bytes: 14,
+      wait: { leftMs: 0, waitedMs: 9_000 },
+      failure: { code: 'unreachable', message: 'm' },
+    };
+    sent.resolve(ended);
+    expect(await result).toEqual(ended);
     expect(pieces).toEqual(['{"content":[]}']);
   });
 
@@ -256,7 +269,7 @@ describe('createCompositionMcpLink', () => {
     (await sentAt(bridge, 2)).reject(new PairSendError('paused', '暫停'));
     await tick();
     expect(bridge.sent).toHaveLength(3);
-    expect(codeOf(await failed)).toBe('host_unavailable');
+    expect(codeOf(await failed)).toBe('busy');
   });
 
   it('call 的 signal 交給橋（取消由橋送 cancel）；沒有 onChunk 也送得出去', async () => {
@@ -293,9 +306,11 @@ describe('createCompositionMcpLink', () => {
   });
 
   it.each([
-    ['送不出去（PairSendError）', new PairSendError('paused', '暫停'), 'host_unavailable'],
+    ['送不出去（PairSendError）', new PairSendError('not_connected', '沒連上'), 'host_unavailable'],
+    ['橋暫停收', new PairSendError('paused', '暫停'), 'busy'],
+    ['自己發的呼叫太多', new PairSendError('busy', '已經到上限'), 'busy'],
     ['橋斷了（PairPeerGoneError）', new PairPeerGoneError('斷'), 'host_lost'],
-    ['組合行程名額滿（busy）', new PairCallError('busy', '宿主那條連線忙'), 'host_unavailable'],
+    ['組合行程名額滿（busy）', new PairCallError('busy', '宿主那條連線忙'), 'busy'],
     [
       '組合行程沒連上宿主',
       new PairCallError('service_error', '組合行程沒連上宿主'),

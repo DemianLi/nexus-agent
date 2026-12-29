@@ -84,10 +84,10 @@ fn 設定_預設與拒絕() {
         json!({ "livenessTimeoutMs": 2_147_483_648_u64 }),
         "livenessTimeoutMs",
     );
-    // 等重連的額度：預設 10 秒，建立連線取一半、夾在 1 到 5 秒。
+    // 等重連的額度：預設 10 秒，建立連線取一半、最少 1 秒。
     assert_eq!(s.reconnect_wait, Duration::from_secs(10));
     assert_eq!(s.dial_timeout(), Duration::from_secs(5));
-    for (wait, dial) in [(500, 1000), (3000, 1500), (2_147_483_647_u64, 5000)] {
+    for (wait, dial) in [(500, 1000), (3000, 1500), (60_000_u64, 30_000)] {
         let mut config = base.clone();
         config["reconnectWaitMs"] = json!(wait);
         let s = Server::parse(&config).expect("收");

@@ -86,9 +86,7 @@ describe('殺掉 stdio 子行程', () => {
       killAll(pidsBefore);
       // 斷線期間：工具照樣列在清單上，但呼叫失敗。
       expect(registry.tools.resolve(TOOL)).toBeDefined();
-      await expect(invoke(registry, TOOL)).rejects.toThrow(
-        /「srv」(?:目前連不上|連線中斷)/u,
-      );
+      await expect(invoke(registry, TOOL)).rejects.toThrow(/「srv」(?:目前連不上|連線中斷)/u);
 
       await waitFor(async () => {
         try {

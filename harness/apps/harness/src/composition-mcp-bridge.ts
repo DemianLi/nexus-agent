@@ -59,7 +59,10 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 function hostErrorOf(error: unknown): unknown {
   if (error instanceof PairSendError) {
     if (error.reason === 'busy' || error.reason === 'paused') {
-      return new HostCallError('busy', `組合行程的橋現在送不了（${error.reason}）：${error.message}`);
+      return new HostCallError(
+        'busy',
+        `組合行程的橋現在送不了（${error.reason}）：${error.message}`,
+      );
     }
     return new HostCallError(
       'host_unavailable',

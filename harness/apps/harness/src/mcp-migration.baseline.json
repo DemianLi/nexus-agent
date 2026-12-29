@@ -227,14 +227,14 @@
   "舊：逾時": {
     "raised": "[]",
     "calls": 2,
-    "sent": "[{\"role\":\"tool\",\"content\":\"Error: 工具 mcp__srv__hang 超時：等了 <ms>ms，超過它宣告的 300ms 預算。\",\"name\":\"mcp__srv__hang\",\"tool_call_id\":\"c1\"}]",
+    "sent": "[{\"role\":\"tool\",\"content\":\"Error: 「srv」超過 0.3 秒沒有完成，可能還在執行。再試之前請先確認。\\n\\nNo result arrived within 0.3 s; the server may still be executing the call. It was not retried. Tell the user it may have taken effect, and check before calling it again.\\nDetail: SdkError: Request timed out\",\"name\":\"mcp__srv__hang\",\"tool_call_id\":\"c1\"}]",
     "state": [
       {
         "name": "mcp__srv__hang"
       }
     ],
     "logged": [
-      "{\"callId\":\"c1\",\"isError\":true,\"error\":{\"name\":\"ToolTimeoutError\",\"code\":\"TOOL_TIMEOUT\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"Error: 工具 mcp__srv__hang 超時：等了 <ms>ms，超過它宣告的 300ms 預算。\",\"tool_call_id\":\"c1\",\"name\":\"mcp__srv__hang\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}"
+      "{\"callId\":\"c1\",\"isError\":true,\"error\":{\"name\":\"McpCallFailure\",\"code\":\"MCP_TIMEOUT\"},\"message\":{\"type\":\"tool\",\"data\":{\"content\":\"Error: 「srv」超過 0.3 秒沒有完成，可能還在執行。再試之前請先確認。\\n\\nNo result arrived within 0.3 s; the server may still be executing the call. It was not retried. Tell the user it may have taken effect, and check before calling it again.\\nDetail: SdkError: Request timed out\",\"tool_call_id\":\"c1\",\"name\":\"mcp__srv__hang\",\"status\":\"error\",\"additional_kwargs\":{},\"response_metadata\":{}}}}"
     ]
   },
   "舊：必須用 task": {
