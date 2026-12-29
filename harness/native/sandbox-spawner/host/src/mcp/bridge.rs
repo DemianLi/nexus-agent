@@ -878,10 +878,8 @@ async fn request(
         if dialing && !shared.reconnects() {
             return Err(unreachable(shared, Some(text)));
         }
+        // 下一圈看到的一定不是這一代；反問第二輪以後的在那裡收尾。
         live.lost();
-        if answering {
-            return Err(Ended::failed(Failure::Interrupted, text));
-        }
         match allowance {
             Some(a) if dialing => a.budget.charge(a.wait, started),
             _ => left = left.saturating_sub(started.elapsed()),
@@ -908,9 +906,6 @@ async fn reconnected(
     shared: &Shared<Generation>,
     allowance: Option<&Allowance<'_>>,
 ) -> Option<Arc<Live<Generation>>> {
-    if !shared.reconnects() {
-        return None;
-    }
     let Allowance { budget, wait } = allowance?;
     let (until, _waiting) = budget.start(*wait)?;
     shared.reconnected(until).await

@@ -668,3 +668,56 @@ done
     assert_eq!(started(), 2, "斷線之後只起過一個行程");
     let _ = std::fs::remove_file(&starts);
 }
+
+/// 監督者停了、定時再試還要一分鐘：呼叫叫得起來。
+#[test]
+fn 放棄之後_呼叫不等定時就重連() {
+    let (handler, log, _) = fake(&["echo"], |_| None);
+    let mut server = Restartable::start(handler);
+    let mut rig = Rig::start();
+    let reconnect = json!({ "initialDelayMs": 20, "maxDelayMs": 60_000, "maxAttempts": 1 });
+    rig.open(1, &config(server.port, json!({ "reconnect": reconnect })));
+    server.stop();
+    failed(&rig.call(10, (1, 500)), Failure::Unreachable);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !rig.control(20, Action::Status).contains("gave-up") {
+        assert!(Instant::now() < deadline, "沒有放棄");
+        thread::sleep(Duration::from_millis(50));
+    }
+    server.restart();
+    succeeded(&rig.call(11, (2, 5000)));
+    assert_eq!(count(&log, "tools/call"), 1);
+}
+
+/// 重做那一次只拿剩下的執行時限：兩次各自都不超過，加起來超過。
+#[test]
+fn 兩次送出共用同一個執行時限() {
+    let times = AtomicUsize::new(0);
+    let (handler, _, _) = fake(&["echo"], move |_| {
+        thread::sleep(Duration::from_millis(1000));
+        (times.fetch_add(1, Ordering::SeqCst) == 0)
+            .then(|| Response::new(404, "text/plain", "session gone"))
+    });
+    let server = Restartable::start(handler);
+    let mut rig = Rig::start();
+    let limit = json!({ "toolCallTimeoutMs": 1600 });
+    rig.open(1, &config(server.port, limit));
+    failed(&rig.call(10, (1, 8000)), Failure::Timeout);
+}
+
+/// 沒開重連的，連不上一次不判斷線：判了就沒有人會再連，server 回來也用不到。
+#[test]
+fn 沒開重連_連不上算沒執行也不等_server_回來照常執行() {
+    let (handler, log, _) = fake(&["echo"], |_| None);
+    let mut server = Restartable::start(handler);
+    let mut rig = Rig::start();
+    let off = json!({ "reconnect": { "enabled": false } });
+    rig.open(1, &config(server.port, off));
+    server.stop();
+    let ended = rig.call(10, (1, 5000));
+    failed(&ended, Failure::Unreachable);
+    assert!(waited(&ended).is_zero(), "{ended:?}");
+    server.restart();
+    succeeded(&rig.call(11, (2, 5000)));
+    assert_eq!(count(&log, "tools/call"), 1);
+}

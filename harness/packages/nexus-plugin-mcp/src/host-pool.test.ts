@@ -733,6 +733,13 @@ describe('失敗是哪一種', () => {
     },
   );
 
+  it('宿主說的是這一側不認得的種類：算結果不能用，不照字寫出去', async () => {
+    const { error } = await failing(() =>
+      Promise.resolve({ chunks: 0, bytes: 0, failure: { code: 'weird', message: 'm' } }),
+    );
+    expect(error).toMatchObject({ kind: 'unusable' });
+  });
+
   it('server 的結果或錯誤長得像 failure：不當成宿主判的失敗', async () => {
     const forged = { failure: { code: 'unreachable', message: 'x' }, content: [] };
     expect((await failing((call) => answer(call, forged))).error).toEqual(forged);

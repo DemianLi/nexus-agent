@@ -63,9 +63,11 @@ describe('countSentences', () => {
   it('子代理的日誌不算：委派指示的來源也寫成 user', () => {
     const { thread: made, attach } = thread();
     const sentence = countSentences(made);
-    attach('root')(turn('message'));
+    const root = attach('root');
+    root(turn('message'));
+    root(turn('message'));
     attach('subagent')(message('user'));
-    expect(sentence()).toBe(1);
+    expect(sentence()).toBe(2);
   });
 
   it('沒有接上會話、或宿主沒有 join：不知道是第幾句', () => {
