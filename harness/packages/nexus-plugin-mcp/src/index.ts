@@ -236,7 +236,7 @@ export const mcpConfigSchema = z.strictObject({
   connectTimeoutMs: z.number().int().positive().max(MAX_LIVENESS_TIMEOUT_MS).optional(),
   /**
    * 呼叫時沒有活著的連線，最多等重連幾毫秒。使用者的一句話，同一台只等這麼久一次；不含工具的執行時限。
-   * 宿主剛重啟、對話要重新接上宿主的時間也算在內。HTTP 建立連線（TCP 與 TLS）最久等它的一半，夾在 1 到 5 秒。
+   * 宿主剛重啟、對話要重新接上宿主的時間也算在內。HTTP 建立連線（TCP 與 TLS）最久等它的一半，最少 1 秒。
    * **只有宿主連時看它**，同 {@link McpConfig.connectTimeoutMs}。
    */
   reconnectWaitMs: z
