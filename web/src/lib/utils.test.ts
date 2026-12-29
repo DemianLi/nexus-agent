@@ -26,8 +26,8 @@ const TEXT_SIZES = [...readCascade().customProperties(['@theme'])]
   .map(([property]) => property.slice('--text-'.length));
 
 describe('cn 認得我們的字級名', () => {
-  test('量得到 index.css 的四階（量具不是空的）', () => {
-    expect(TEXT_SIZES).toEqual(['ui', 'body', 'tip', 'micro']);
+  test('量得到 index.css 的五階（量具不是空的）', () => {
+    expect(TEXT_SIZES).toEqual(['stat', 'ui', 'body', 'tip', 'micro']);
   });
 
   test.each(TEXT_SIZES)('text-%s 是字級，不跟文字顏色互相吃掉（兩個順序都是）', (size) => {

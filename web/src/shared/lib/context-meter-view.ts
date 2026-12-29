@@ -6,14 +6,15 @@
  *
  * - **`measure` 在才畫**。只有 `inputTokens` 的時候（摘要被關掉的部署）不畫：沒有分母。
  * - **比例的分子跟門檻同源**：`tokens` 那道比 `approxTokens`，`messages` 那道比 `messageCount`。供應商報的
- *   `inputTokens` 算法不同，只放進明細的「目前大小」那一行，不拿來算比例。
- * - **環取最近的那道**，明細每道各一行、照設定的順序。門檻是部署的設定（patch 改得動），一律讀線上給的值，
+ *   `inputTokens` 算法不同，只給成本分頁的「目前大小」那一列，不拿來算比例。
+ * - **環與用量環的明細取最近的那道**；成本分頁每道各一列、照設定的順序。門檻是部署的設定（patch 改得動），一律讀線上給的值，
  *   不寫死 100000／60。
  * - **只算會真的觸發的門檻**（[#1444](https://github.com/DemianLi/nexus-agent/issues/1444)）：`messagesCompactable` 是
- *   `false` 時，`messages` 那道到了也摘不到東西（整串都在原樣保留的尾巴裡，#1441），不算進環、不會是最近那道，明細照列並
- *   標成目前不會觸發。沒有這一格（舊日誌）照沒有這一格以前的算法。每一道都不算時環是 0%，不是不畫：環一消失，看起來像量測壞了。
+ *   `false` 時，`messages` 那道到了也摘不到東西（整串都在原樣保留的尾巴裡，#1441），不算進環、不會是最近那道；那一道在 `rows` 裡
+ *   標成 `dormant`。沒有這一格（舊日誌）照沒有這一格以前的算法。每一道都不算時環是 0%，不是不畫：環一消失，看起來像量測壞了。
  * - **組成三行**（#1571 N1193）：有 `breakdown` 才有，寫「約 N」。系統提示與工具定義比總數大時對話夾在 0，三格相加會超過
- *   總數，所以不畫合計，超過時多一句說明。
+ *   總數，超過時多一句說明、不畫比例條。
+ * - **比例條**（`free` 有值才畫）：最近那道是 `tokens`、有組成、組成沒有超過總數。分母是門檻，超過門檻時「剩下的」是 0。
  * - **百分比無條件捨去**，最多 100：「100%」只在真的到門檻時出現。比例是估算的，所以前面標「約」。
  * - **色階不在這裡**：環照 SG 的 70／90 上色（`ContextRing` 自己算，#1591）；原本 80% 的 `WARNING_RATIO` 只剩用量表在用，
  *   跟著拿掉。
@@ -23,7 +24,7 @@
 
 import type { WireContextMeasure, WireContextPressure, WireSummaryThreshold } from '@nexus/wire';
 
-/** 明細裡的一道門檻。 */
+/** 一道門檻。 */
 export interface ThresholdRow {
   readonly type: WireSummaryThreshold['type'];
   /** 例如「約 8.1k／10k token」、「3／4 則」。 */
@@ -40,6 +41,8 @@ export interface BreakdownRow {
   readonly label: string;
   /** 例如「約 8.1k」。 */
   readonly text: string;
+  /** 比例條的寬度照它分。 */
+  readonly tokens: number;
 }
 
 export interface ContextMeterView {
@@ -47,26 +50,19 @@ export interface ContextMeterView {
   readonly ratio: number;
   /** 「約 N%」的 N：無條件捨去，最多 100。 */
   readonly percent: number;
-  /** 「目前大小」那一行；沒收到 `model/usage` 時沒有這一行。 */
+  /** 成本分頁的「目前大小」；沒收到 `model/usage` 時沒有。 */
   readonly inputTokens?: string;
   readonly rows: readonly ThresholdRow[];
   /** 組成三行；舊日誌或還沒量過時沒有這一格。 */
   readonly breakdown?: readonly BreakdownRow[];
   /** 三格相加比總數大時的說明。 */
   readonly breakdownNote?: string;
-  /** 明細底下那句：有沒有會觸發的門檻，說法不同。 */
-  readonly note: string;
+  /** 比例條上「剩下的」有多少 token；沒有這一格就不畫比例條。 */
+  readonly free?: number;
 }
 
-/** 不會觸發的那一行底下那句。 */
-export const DORMANT_ROW_TEXT = '整串都在原樣保留的範圍內，這道目前不會觸發';
-
-/** 明細底下那句：每一道都會觸發時。 */
-export const NOTE_ALL_ACTIVE = '到了任何一道門檻，較早的訊息會被摘要成一段。比例是估算的。';
-/** 有一道以上不會觸發、但還有會觸發的。 */
-export const NOTE_SOME_DORMANT = '到了會觸發的門檻，較早的訊息會被摘要成一段。比例是估算的。';
-/** 一道會觸發的都沒有：環是 0%。 */
-export const NOTE_NONE_ACTIVE = '目前沒有會觸發的門檻，不會自動摘要。';
+/** 一道會觸發的門檻都沒有時，明細底下那句。 */
+export const NOTE_NONE_ACTIVE = '目前沒有會觸發的門檻，不會自動壓縮對話。';
 
 /** 系統提示加工具定義就超過總數時，組成底下那句。 */
 export const BREAKDOWN_OVER_TEXT =
@@ -79,9 +75,9 @@ const breakdownOf = (measure: WireContextMeasure) => {
   const about = (count: number) => `約 ${compact(count)}`;
   return {
     breakdown: [
-      { part: 'system', label: '系統提示', text: about(systemTokens) },
-      { part: 'tools', label: '工具定義', text: about(toolsTokens) },
-      { part: 'messages', label: '對話', text: about(messageTokens) },
+      { part: 'system', label: '系統提示', text: about(systemTokens), tokens: systemTokens },
+      { part: 'tools', label: '工具定義', text: about(toolsTokens), tokens: toolsTokens },
+      { part: 'messages', label: '對話', text: about(messageTokens), tokens: messageTokens },
     ],
     ...(systemTokens + toolsTokens > approxTokens ? { breakdownNote: BREAKDOWN_OVER_TEXT } : {}),
   } as const;
@@ -114,7 +110,11 @@ export function contextMeterView(pressure: WireContextPressure | null): ContextM
     dormant: dormant(threshold),
   }));
   const ratio = Math.min(Math.max(top, 0), 1);
-  const dormantCount = rows.filter((row) => row.dormant).length;
+  const { breakdown } = measure;
+  const limit = measure.thresholds[nearest];
+  const overTotal =
+    breakdown !== undefined &&
+    breakdown.systemTokens + breakdown.toolsTokens > measure.approxTokens;
   return {
     ratio,
     percent: Math.floor(ratio * 100),
@@ -123,12 +123,9 @@ export function contextMeterView(pressure: WireContextPressure | null): ContextM
       : { inputTokens: `${pressure.inputTokens.toLocaleString('en-US')} token` }),
     rows,
     ...breakdownOf(measure),
-    note:
-      dormantCount === 0
-        ? NOTE_ALL_ACTIVE
-        : dormantCount === rows.length
-          ? NOTE_NONE_ACTIVE
-          : NOTE_SOME_DORMANT,
+    ...(breakdown !== undefined && limit?.type === 'tokens' && !overTotal
+      ? { free: Math.max(limit.value - measure.approxTokens, 0) }
+      : {}),
   };
 }
 

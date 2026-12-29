@@ -19,7 +19,7 @@
 `src/styles/design-system.test.ts` 會掃元件原始碼的字串字面值，下面這些寫了就紅：
 
 - **顏色**：只用語意 token（`bg-card`、`text-muted-foreground`、`bg-muted`…）。不用 Tailwind 預設色板（`bg-red-500`、`text-white`、`bg-black/50`），不寫 `#fff`、`rgb(…)`。浮層的遮罩走 `--scrim`（vendor 的 dialog、alert-dialog、sheet 已由覆寫檔接上，自己寫的遮罩用 `bg-(--scrim)`）。
-- **字級**：只有 `text-ui`／`text-body`／`text-tip`／`text-micro` 四階。不用 `text-xs`／`text-sm`／`text-base`／`text-lg`，不寫 `text-[13px]`。`vendor/` 裡 SG 元件現有的任意值字級釘在測試的 `VENDOR_PINNED`。
+- **字級**：只有 `text-stat`／`text-ui`／`text-body`／`text-tip`／`text-micro` 五階。不用 `text-xs`／`text-sm`／`text-base`／`text-lg`，不寫 `text-[13px]`。`vendor/` 裡 SG 元件現有的任意值字級釘在測試的 `VENDOR_PINNED`。
 - **停用的透明度**：規則見 [`docs/development/web-ui.md`](../docs/development/web-ui.md) §5「互動狀態」。
 - **表面**：卡片與內層底用 `Surface`，不手寫 `bg-(--hover-faint) shadow-[inset_0_0_0_1px_var(--border)]`、`bg-card rounded-3xl`、`bg-card border rounded-3xl`。
 - **展開箭頭**：用 `Chevron`（照 SG 朝右、打開轉 90 度，#1687），不手寫 `transition-transform … rotate-90`（或跟著 `data-state=open` 轉的 `rotate-*`）。
@@ -50,10 +50,11 @@
 
 ## 字級的主次
 
-四階各有用途（[#1281](https://github.com/DemianLi/nexus-agent/issues/1281)）：
+五階各有用途（[#1281](https://github.com/DemianLi/nexus-agent/issues/1281)）：
 
 | 階                    | 用在                                                                                                           | 例                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | --------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `text-stat`（20／28）    | 只給主數字；單位用 `text-ui`                                                                                            | 用量環明細的百分比                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `text-body`（14／23） | 內文，與本來就是內文大小的按鈕、選單項                                                                         | 對話、`Button` 預設（vendor 原文寫 `text-sm`，同字級）、下拉選單與 cmdk 的項目、右側欄的分頁鈕                                                                                                                                                                                                                                                                                                                      |
 | `text-ui`（13／18）   | **可以點的**與**當標題的**小字                                                                                 | 小字的可展開列（待辦、送出佇列、觀測與成本分頁的列）、輸入框底列的膠囊鈕、「這一輪的過程」、成本分頁的區段標題、卡片標頭（計劃、等待核准）；工具卡與工具段那一列的字照 SG（vendor `tool-steps` 寫死 13px／12.5px，#1682）；思考過程照 SG（vendor `reasoning` 標題 12.5px、內文框 13px，#1683）；狀態列執行中那一列照 SG（vendor `turn-status` 寫死 12.5px、高 20px，#1684；其他支仍是 `text-body`，落差記在 #1688） |
 | `text-tip`（12／16）  | 小字說明、附註、時間、計數                                                                                     | 工具名與摘要、`Badge`（vendor 原文寫 `text-xs`，同字級）、`xs` 按鈕（vendor 原文寫 `text-xs`：外觀照 SG，#1468 Q8、Q19 拿掉了 #1281 按鈕那一條，下面「按鈕不縮成 `text-tip`」管的是產品原始碼）、tooltip、快捷鍵提示、時間戳、popover 裡數字上面的欄位名、卡片裡單一區塊上面的小標籤（「子代理的對話」；工具卡的「參數」「結果」「錯誤」是 SG 結果框的標題，照 SG）、錯誤與提示句                                   |
@@ -101,7 +102,7 @@
 **token**
 
 - 顏色用 SG 與 shadcn 的語意名：`--background`、`--foreground`、`--card`、`--muted-foreground`、`--destructive`…，成對的前景加 `-foreground`。SG 自己的一組用它的前綴或用途名（`--glass-*`、`--status-*`、`--panel`、`--hover-faint`）。nexus 加的也取語意名，不取外觀名：`--brand`、`--success`、`--scrim`。
-- 字級是 `--text-<用途>`（`ui`、`body`、`tip`、`micro`），行高是 `--text-<用途>--line-height`。圓角是 `--radius-<階或用途>`（`--radius-row`）。
+- 字級是 `--text-<用途>`（`stat`、`ui`、`body`、`tip`、`micro`），行高是 `--text-<用途>--line-height`。圓角是 `--radius-<階或用途>`（`--radius-row`）。
 - 名字說用途，不說值：不取 `--gray-200`、`--text-13`。
 - 新增、刪除、改值都要 demian 核可（規格 §13.6）；加了 `--text-*`、`--radius-*` 還要登記 `cn`（下一節）。
 

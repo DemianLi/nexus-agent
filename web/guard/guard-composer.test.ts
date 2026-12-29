@@ -5,6 +5,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { parseColor } from '../src/styles/color-math';
 
 import {
+  AXE_PAGE_RULES,
+  collectAxe,
   collectFocus,
   collectSurfaces,
   collectTexts,
@@ -427,12 +429,25 @@ describe.each(['light', 'dark'] as const)('瀏覽器量輸入框的底列（#159
     expect(heights.filter((h) => h < 32)).toEqual([]);
   });
 
-  test('用量環點開：明細的標題、組成三行、每一行（含不會觸發的那一行與它底下的小字）、說明都過 4.5', async () => {
+  test('用量環點開（有比例條）：axe 沒有違規', async () => {
+    const page = await openOverlay('composer-idle', theme, {
+      marks: { [RING]: {} },
+      prepare: async (p) => {
+        await p.click(RING);
+        await p.waitForSelector('[data-testid="context-bar"]');
+        await settle(p);
+      },
+    });
+    const axe = await collectAxe(page, AXE_PAGE_RULES);
+    expect(axe.violations).toEqual([]);
+  });
+
+  test('用量環點開：欄位名、主數字、組成三行、組成說明、最後一行都過 4.5', async () => {
     const page = await openOverlay('composer-dormant', theme, {
       marks: { [RING]: {} },
       prepare: async (p) => {
         await p.click(RING);
-        await p.waitForSelector('[data-testid="context-meter-note"]');
+        await p.waitForSelector('[data-testid="context-meter-limit"]');
         await settle(p);
         await p.evaluate(() => {
           const mark = (selector: string, name: string) =>
@@ -441,29 +456,18 @@ describe.each(['light', 'dark'] as const)('瀏覽器量輸入框的底列（#159
               .forEach((el) => el.setAttribute('data-guard-text', name));
           mark('[data-slot="popover-title"]', 'ring-title');
           mark('[data-testid="context-meter-percent"]', 'ring-percent');
-          mark('[data-testid="context-meter-row"]', 'ring-row');
-          mark('[data-testid="context-meter-dormant"]', 'ring-dormant');
           mark('[data-testid="context-meter-part"] span', 'ring-part');
           mark('[data-testid="context-meter-breakdown-note"]', 'ring-part-note');
-          mark('[data-testid="context-meter-note"]', 'ring-note');
+          mark('[data-testid="context-meter-limit"]', 'ring-limit');
         });
       },
     });
     const texts = await collectTexts(page);
-    // 量具自檢：兩道門檻都量到，其中一道是不會觸發的；組成三行的標籤與數字共 6 段。
-    expect(texts.filter((t) => t.name === 'ring-row')).toHaveLength(2);
+    // 量具自檢：組成三行的標籤與數字共 6 段。
     expect(texts.filter((t) => t.name === 'ring-part')).toHaveLength(6);
     expectTexts(
       texts,
-      [
-        'ring-title',
-        'ring-percent',
-        'ring-row',
-        'ring-part',
-        'ring-part-note',
-        'ring-dormant',
-        'ring-note',
-      ],
+      ['ring-title', 'ring-percent', 'ring-part', 'ring-part-note', 'ring-limit'],
       `footer:${theme}:ring-open`,
     );
   });

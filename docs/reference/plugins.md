@@ -97,7 +97,7 @@
 | --- | --- |
 | `system-prompt` | 模型拿不到核心規則、persona 和組織規則 |
 | `observation-policy` | 模型可以改沒讀過的檔。只適合只寫新檔的批次工作 |
-| `model-usage` | 會話日誌沒有逐次用量，用量表的「目前大小」那一行也不見 |
+| `model-usage` | 會話日誌沒有逐次用量，成本分頁的「目前大小」那一列也不見 |
 | `session-checkpoint-policy` | 行程被強制結束時，可能丟掉一整輪的紀錄 |
 
 ### `echo`
