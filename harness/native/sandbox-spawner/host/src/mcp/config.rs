@@ -534,10 +534,20 @@ impl Server {
         format!("{}\0elicitation={elicitation}", self.canonical)
     }
 
-    /// HTTP 建立一條連線（TCP、代理的隧道、TLS）最久等多久：等重連額度的一半，最少 1 秒。
-    /// 只取一半，連得到主機卻沒人回應時，呼叫送不出去之後還有額度重連一次。
+    /// HTTP 建立一條連線（TCP、代理的隧道、TLS）最久等多久：等重連額度與工具時限裡較小的那個的一半，最少 1 秒。
+    /// 額度只取一半，連得到主機卻沒人回應時，呼叫送不出去之後還有額度重連一次。
+    /// 工具時限只取一半，[`Server::reply_timeout`] 才不會比設定的時限晚太多。
     pub fn dial_timeout(&self) -> Duration {
-        (self.reconnect_wait / 2).max(Duration::from_secs(1))
+        (self.reconnect_wait.min(self.tool_call_timeout) / 2).max(Duration::from_secs(1))
+    }
+
+    /// 執行時限還剩 `left` 時，送出一次請求最久等多久。看不到 HTTP 的連線什麼時候建立好，所以把 [`Server::dial_timeout`] 整段加上去：
+    /// 連不上的一定先以連不上結束，建立連線花掉的時間也不會吃掉執行時限。stdio 沒有這一段。
+    pub fn reply_timeout(&self, left: Duration) -> Duration {
+        match self.connection {
+            Connection::Http { .. } => left.saturating_add(self.dial_timeout()),
+            Connection::Stdio(_) => left,
+        }
     }
 
     /// 日誌與錯誤裡用的名字，同 TS 的 `mcp-client(<serverName>)`。

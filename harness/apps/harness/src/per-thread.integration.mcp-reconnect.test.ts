@@ -55,6 +55,7 @@ async function startSwitch() {
   let renamed = false;
   /** 收到的 JSON-RPC 方法。 */
   const received: string[] = [];
+  let executed = 0;
   const listen = async (port: number): Promise<Server> => {
     const server = createServer((request, response) => {
       const chunks: Buffer[] = [];
@@ -85,6 +86,7 @@ async function startSwitch() {
               });
               return;
             }
+            if (message.method === 'tools/call' && from.statusCode === 200) executed += 1;
             response.writeHead(from.statusCode ?? 502, from.headers);
             from.pipe(response);
           },
@@ -111,6 +113,8 @@ async function startSwitch() {
   return {
     url: `http://127.0.0.1:${String(port)}/mcp`,
     count: (method: string) => received.filter((each) => each === method).length,
+    /** 真 server 收下的 `tools/call`，回 404 的不算。 */
+    executed: () => executed,
     /** 關掉：之後連它被拒，session 也全忘了。 */
     stop: async () => {
       await stop();
@@ -261,6 +265,22 @@ describe.skipIf(SUPERVISOR === undefined).each(COMPOSITION_MODES)(
       expect(read?.text).toContain(MEMO_TEXT);
     }, 180_000);
 
+    it('server 重啟（回 404）後三條對話同時問：全部成功，各執行一次', async () => {
+      const { mcp, say } = await serveWith(composition);
+      const threads = ['a', 'b', 'c'];
+      for (const thread of threads) await say(thread, '叫');
+      for (let round = 0; round < 8; round += 1) {
+        await mcp.forget();
+        const before = mcp.executed();
+        const asked = await Promise.all(threads.map((thread) => say(thread, '叫')));
+        expect(
+          asked.map(([entry]) => entry?.status),
+          `第 ${String(round)} 輪`,
+        ).toEqual(['done', 'done', 'done']);
+        expect(mcp.executed() - before, `第 ${String(round)} 輪`).toBe(threads.length);
+      }
+    }, 180_000);
+
     it('一直壞著：第一次等滿額度，同一句的之後都不再等（核准之後、子代理、資源也算同一句）；新的一句重新等', async () => {
       const { mcp, client, say, toolsOf } = await serveWith(composition);
       await say('a', '叫');
@@ -315,7 +335,8 @@ describe.skipIf(SUPERVISOR === undefined).each(COMPOSITION_MODES)(
           response.writeHead(200, { 'content-type': 'application/json' });
           response.end(JSON.stringify(body));
         };
-      const cases: [string, Answer, string | undefined, string | undefined][] = [
+      type Case = [string, Answer, string | undefined, string | undefined];
+      const cases: Case[] = [
         ['讀完就斷', (response) => response.destroy(), 'MCP_INTERRUPTED', SAID.interrupted],
         [
           '5xx',
@@ -323,6 +344,13 @@ describe.skipIf(SUPERVISOR === undefined).each(COMPOSITION_MODES)(
           'MCP_INTERRUPTED',
           SAID.interrupted,
         ],
+        // 第一站收下就轉走，轉去的埠沒有人聽。
+        ...[303, 307].map((status): Case => [
+          `${String(status)} 轉到連不上的地方`,
+          (response) => response.writeHead(status, { location: 'http://127.0.0.1:1/next' }).end(),
+          'MCP_INTERRUPTED',
+          SAID.interrupted,
+        ]),
         ['不回', () => undefined, 'MCP_TIMEOUT', SAID.timeout],
         [
           '不是 JSON',

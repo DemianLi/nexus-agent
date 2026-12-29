@@ -533,7 +533,7 @@ describe('宿主連線斷了又連上', () => {
     expect(isRequestTimeout(disconnected)).toBe(false);
   });
 
-  it('逾時由宿主算；這一側只留一個更晚的保險計時（剩下的額度加時限再加寬限），到了送取消、算逾時', async () => {
+  it('逾時由宿主算；這一側只留一個更晚的保險計時（剩下的額度加時限、建立連線再加寬限），到了送取消、算逾時', async () => {
     const host = fakeHost({ onCall: () => new Promise(() => undefined) });
     const client = await HostMcpClient.open(host.caller, {
       server,
@@ -548,8 +548,8 @@ describe('宿主連線斷了又連上', () => {
         .catch((error: unknown) => {
           outcome = error;
         });
-      // 重連用掉 9 秒、執行 55 秒：都還在宿主的時限裡，這一側不能先判。
-      await vi.advanceTimersByTimeAsync(9_000 + 55_000 + 5_000);
+      // 重連用掉 9 秒、執行 55 秒、兩次建立連線各 4.5 秒：都還在宿主的時限裡，這一側不能先判。
+      await vi.advanceTimersByTimeAsync(9_000 + 55_000 + 9_000 + 5_000);
       expect(outcome).toBeUndefined();
       await vi.advanceTimersByTimeAsync(10_000);
       expect(outcome).toMatchObject({ kind: 'timeout', details: { limitMs: 55_000 } });

@@ -858,9 +858,9 @@ function disconnected(label: string, gaveUp: boolean): McpCallFailure {
 /** 反問最多幾輪：每一輪各有自己的執行時限。同 `@nexus/mcp-pool` 的 `tool-call.ts` 送出去的上限（10 輪回答加第一次）。 */
 const MAX_ROUNDS = 11;
 
-/** 迴圈那一側的時限只防卡死：比每一輪的「等重連、執行、保險計時」加起來長，逾時才一定由宿主或 SDK 先判，寫得出是哪一種。 */
+/** 迴圈那一側的時限只防卡死：比每一輪的「等重連、建立連線、執行、保險計時」加起來長，逾時才一定由宿主或 SDK 先判，寫得出是哪一種。 */
 function loopTimeoutMs(config: McpConfig): number {
-  const round = config.reconnectWaitMs + config.toolCallTimeoutMs + LOOP_MARGIN_MS;
+  const round = 2 * config.reconnectWaitMs + config.toolCallTimeoutMs + LOOP_MARGIN_MS;
   return Math.min(MAX_TIMER_MS, config.elicitation ? round * MAX_ROUNDS : round);
 }
 

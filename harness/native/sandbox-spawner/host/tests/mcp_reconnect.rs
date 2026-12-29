@@ -11,7 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use common::fake_mcp::{handler, FakeMcp, Sessions};
-use common::{client, read_request, Handler, Request, Response};
+use common::{client, read_request, Handler, RefusedPort, Request, Response};
 use nexus_host::mcp::bridge::{Action, Bridge, Command, Failure, Opened, Outcome, Report};
 use nexus_host::mcp::config::Server;
 use nexus_host::mcp::wait::Wait;
@@ -19,9 +19,10 @@ use serde_json::{json, Value};
 
 type Requests = Arc<Mutex<Vec<Request>>>;
 
-/// 同一個埠上停得掉、再起得來的純 HTTP server。停了之後連它被拒。
+/// 同一個埠上停得掉、再起得來的純 HTTP server。停了之後連它被拒；埠照樣綁著不 listen，平行的測試才配不到它（見 [`RefusedPort`]）。
 struct Restartable {
     port: u16,
+    held: Option<tokio::net::TcpSocket>,
     handler: Handler,
     running: Option<(Arc<AtomicBool>, thread::JoinHandle<()>)>,
 }
@@ -31,6 +32,7 @@ impl Restartable {
         let listener = TcpListener::bind("127.0.0.1:0").expect("綁埠");
         let mut server = Restartable {
             port: listener.local_addr().expect("位址").port(),
+            held: None,
             handler,
             running: None,
         };
@@ -68,26 +70,28 @@ impl Restartable {
         stop.store(true, Ordering::SeqCst);
         let _ = TcpStream::connect(("127.0.0.1", self.port));
         accepting.join().expect("停得下來");
+        self.held = Some(self.bind());
+    }
+
+    fn bind(&self) -> tokio::net::TcpSocket {
+        let socket = tokio::net::TcpSocket::new_v4().expect("socket");
+        socket.set_reuseaddr(true).expect("reuse");
+        socket
+            .bind(SocketAddr::from(([127, 0, 0, 1], self.port)))
+            .expect("同一個埠再綁一次");
+        socket
     }
 
     fn restart(&mut self) {
-        let listener = TcpListener::bind(("127.0.0.1", self.port)).expect("同一個埠再綁一次");
+        let listener = listen(self.held.take().expect("停著"), 128);
+        listener.set_nonblocking(false).expect("blocking");
         self.serve(listener);
     }
 
     /// 埠還有人聽，但排隊的位子滿了：連它不會被拒，也永遠連不上。丟掉回傳值就放開。
     fn black_hole(&self) -> (TcpListener, Vec<TcpStream>) {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_io()
-            .build()
-            .expect("runtime");
         let address = SocketAddr::from(([127, 0, 0, 1], self.port));
-        let listener = runtime.block_on(async {
-            let socket = tokio::net::TcpSocket::new_v4().expect("socket");
-            socket.set_reuseaddr(true).expect("reuse");
-            socket.bind(address).expect("同一個埠再綁一次");
-            socket.listen(0).expect("listen").into_std().expect("std")
-        });
+        let listener = listen(self.bind(), 0);
         let mut waiting = Vec::new();
         while let Ok(stream) = TcpStream::connect_timeout(&address, Duration::from_millis(200)) {
             waiting.push(stream);
@@ -95,6 +99,20 @@ impl Restartable {
         }
         (listener, waiting)
     }
+}
+
+fn listen(socket: tokio::net::TcpSocket, backlog: u32) -> TcpListener {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .build()
+        .expect("runtime");
+    runtime.block_on(async {
+        socket
+            .listen(backlog)
+            .expect("listen")
+            .into_std()
+            .expect("std")
+    })
 }
 
 /// 舊協定、有 session 帳、列得出 `tools` 的假 server；`answer` 先看每一次 `tools/call`，回 `None` 就照常回。
@@ -525,13 +543,22 @@ fn 重連後工具已經不在_不送() {
     let (after, log, _) = fake(&["other"], |_| None);
     let mut server = Restartable::start(before);
     let mut rig = Rig::start();
-    rig.open(1, &config(server.port, json!({})));
+    let mut config = config(server.port, json!({}));
+    config["connection"]["headers"] = json!({ "X-Token": "tok-secret-1" });
+    config["connection"]["credentialHeaders"] = json!({ "X-Token": "" });
+    rig.open(1, &config);
     server.stop();
     // 先讓連線判斷線：還不知道斷了的話，第一次會帶著舊 session 送過去、收到 404。
     failed(&rig.call(9, (1, 0)), Failure::Unreachable);
     server.handler = after;
     server.restart();
     failed(&rig.call(10, (2, 5000)), Failure::ToolGone);
+    // 不在清單上的名字是呼叫端給的，照樣遮。
+    rig.send(11, 1, json!({ "name": "get-tok-secret-1" }), (2, 5000));
+    let ended = rig.ended(11);
+    failed(&ended, Failure::ToolGone);
+    let text = ended.0.expect_err("失敗");
+    assert!(text.contains("get-[redacted]"), "{text}");
     assert_eq!(count(&log, "initialize"), 1);
     assert_eq!(count(&log, "tools/call"), 0);
 }
@@ -689,12 +716,12 @@ fn 放棄之後_呼叫不等定時就重連() {
     assert_eq!(count(&log, "tools/call"), 1);
 }
 
-/// 重做那一次只拿剩下的執行時限：兩次各自都不超過，加起來超過。
+/// 重做那一次只拿剩下的執行時限：兩次各自都不超過，加起來超過（送一次另有一秒給建立連線）。
 #[test]
 fn 兩次送出共用同一個執行時限() {
     let times = AtomicUsize::new(0);
     let (handler, _, _) = fake(&["echo"], move |_| {
-        thread::sleep(Duration::from_millis(1000));
+        thread::sleep(Duration::from_millis(1500));
         (times.fetch_add(1, Ordering::SeqCst) == 0)
             .then(|| Response::new(404, "text/plain", "session gone"))
     });
@@ -720,4 +747,355 @@ fn 沒開重連_連不上算沒執行也不等_server_回來照常執行() {
     server.restart();
     succeeded(&rig.call(11, (2, 5000)));
     assert_eq!(count(&log, "tools/call"), 1);
+}
+
+/// 帶著的 `tools/call` 參數，用來分辨是哪一次呼叫。
+fn numbered(n: u64) -> Value {
+    json!({ "name": "echo", "arguments": { "n": n } })
+}
+
+/// `inner` 真的執行（沒回 404）的 `tools/call`，照 `arguments.n` 記。
+fn executions(inner: Handler) -> (Handler, Arc<Mutex<Vec<u64>>>) {
+    let executed: Arc<Mutex<Vec<u64>>> = Arc::default();
+    let seen = Arc::clone(&executed);
+    let handler: Handler = Arc::new(move |request: &Request| {
+        let response = inner(request);
+        let message = body(request);
+        if message["method"] == "tools/call" && response.status == 200 {
+            let n = message["params"]["arguments"]["n"].as_u64();
+            seen.lock().expect("鎖").push(n.expect("帶了編號"));
+        }
+        response
+    });
+    (handler, executed)
+}
+
+/// 成功的 `tools/call` 回應，不看 session。
+fn done(message: &Value) -> Response {
+    let result = json!({ "content": [{ "type": "text", "text": "done" }], "isError": false });
+    let reply = json!({ "jsonrpc": "2.0", "id": message["id"], "result": result });
+    Response::new(200, "application/json", reply.to_string())
+}
+
+fn redirect(status: u16, to: &str) -> Response {
+    let mut response = Response::empty(status);
+    response.headers.push(("Location".into(), to.into()));
+    response
+}
+
+fn is_call(request: &Request) -> bool {
+    body(request)["method"] == "tools/call"
+}
+
+/// 第一站收下請求、轉走，轉去的地方連不上：第一站可能已經執行，不重送。
+#[test]
+fn 轉址之後連不上_算可能已執行_不重送() {
+    let refused = RefusedPort::hold();
+    for status in [301, 302, 303, 307, 308] {
+        let to = format!("http://127.0.0.1:{}/next", refused.port);
+        let (handler, log, _) = fake(&["echo"], move |_| Some(redirect(status, &to)));
+        let server = Restartable::start(handler);
+        let mut rig = Rig::start();
+        rig.open(1, &config(server.port, json!({})));
+        let ended = rig.call(10, (1, 5000));
+        failed(&ended, Failure::Interrupted);
+        assert!(waited(&ended).is_zero(), "{status}: {ended:?}");
+        assert_eq!(count(&log, "tools/call"), 1, "{status}");
+    }
+}
+
+/// `/mcp` 轉到 `/mcp/` 的 server：連得上、叫得動；重啟後回的 404 也照樣重做。
+#[test]
+fn 轉到結尾有斜線的網址_連得上_重啟後照樣重做() {
+    for status in [307, 308] {
+        let (inner, _, sessions) = fake(&["echo"], |_| None);
+        let (inner, executed) = executions(inner);
+        let server = Restartable::start(Arc::new(move |request: &Request| {
+            match request.path.as_str() {
+                "/mcp/" => inner(request),
+                _ => redirect(status, "/mcp/"),
+            }
+        }));
+        let mut rig = Rig::start();
+        rig.open(1, &config(server.port, json!({})));
+        rig.send(10, 1, numbered(1), (1, 5000));
+        succeeded(&rig.ended(10));
+        sessions.forget();
+        rig.send(11, 1, numbered(2), (1, 5000));
+        succeeded(&rig.ended(11));
+        assert_eq!(*executed.lock().expect("鎖"), [1, 2], "{status}");
+    }
+}
+
+/// 303 是「做完了，去別處看結果」：那一處回 404，不能當成 server 不認得 session。307 之後再 303 也一樣。
+#[test]
+fn 轉址改成_get_之後的_404_不重送() {
+    for hops in [&[303][..], &[307, 303], &[303, 307]] {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let (inner, _, _) = fake(&["echo"], |_| None);
+        let seen = Arc::clone(&calls);
+        let server = Restartable::start(Arc::new(move |request: &Request| {
+            let hop = match request.path.strip_prefix("/hop/") {
+                Some(at) => at.parse::<usize>().expect("第幾站"),
+                None if is_call(request) => {
+                    seen.fetch_add(1, Ordering::SeqCst);
+                    0
+                }
+                None => return inner(request),
+            };
+            match hops.get(hop) {
+                Some(status) => redirect(*status, &format!("/hop/{}", hop + 1)),
+                None => Response::empty(404),
+            }
+        }));
+        let mut rig = Rig::start();
+        rig.open(1, &config(server.port, json!({})));
+        failed(&rig.call(10, (1, 5000)), Failure::Interrupted);
+        assert_eq!(calls.load(Ordering::SeqCst), 1, "{hops:?}");
+    }
+}
+
+/// 一直轉給自己的：跟到上限就停，不重送。
+#[test]
+fn 一直轉址_跟到上限就停() {
+    let (handler, log, _) = fake(&["echo"], |_| Some(redirect(307, "/mcp")));
+    let server = Restartable::start(handler);
+    let mut rig = Rig::start();
+    rig.open(1, &config(server.port, json!({})));
+    failed(&rig.call(10, (1, 5000)), Failure::Interrupted);
+    assert_eq!(count(&log, "tools/call"), 11, "第一站加十次轉址");
+}
+
+/// 同一代上幾個呼叫一起撞到 404：每個都看自己的回應，全部重做、成功，各執行一次。
+#[test]
+fn 幾個呼叫同時撞到_404_全部成功_各執行一次() {
+    const TOGETHER: u64 = 5;
+    let (inner, _, sessions) = fake(&["echo"], |_| None);
+    let (handler, executed) = executions(inner);
+    let server = Restartable::start(handler);
+    let mut rig = Rig::start();
+    let config = config(server.port, json!({}));
+    for open in 1..=TOGETHER {
+        rig.open(open, &config);
+    }
+    for round in 0..25 {
+        // 一半的回合全在同一份綁定上（一條對話的幾個子代理），一半各在自己的（幾條對話）。
+        let open = |n: u64| if round % 2 == 0 { 1 } else { n + 1 };
+        sessions.forget();
+        let ids: Vec<u64> = (0..TOGETHER).map(|n| 1000 + round * 10 + n).collect();
+        for (n, id) in ids.iter().enumerate() {
+            rig.send(*id, open(n as u64), numbered(*id), (round + 1, 5000));
+        }
+        for id in &ids {
+            let ended = rig.ended(*id);
+            assert!(ended.0.is_ok(), "第 {round} 輪：{ended:?}");
+        }
+        let mut executed = std::mem::take(&mut *executed.lock().expect("鎖"));
+        executed.sort_unstable();
+        assert_eq!(executed, ids, "第 {round} 輪");
+    }
+}
+
+/// `running` 收到就開始執行，`release` 之後才照 `answer` 回；其餘的照 session 回。
+struct Running {
+    server: Restartable,
+    rig: Rig,
+    sessions: Arc<Sessions>,
+    log: Requests,
+    release: Arc<AtomicBool>,
+}
+
+/// 呼叫 10（`running`）正在 server 上執行，session 這時全忘掉。
+fn running(extra: Value, answer: fn(&Value) -> Response) -> Running {
+    let release = Arc::new(AtomicBool::new(false));
+    let gate = Arc::clone(&release);
+    let started = Arc::new(AtomicBool::new(false));
+    let seen = Arc::clone(&started);
+    let (handler, log, sessions) = fake(&["echo", "running"], move |message| {
+        (message["params"]["name"] == "running").then(|| {
+            seen.store(true, Ordering::SeqCst);
+            while !gate.load(Ordering::SeqCst) {
+                thread::sleep(Duration::from_millis(5));
+            }
+            answer(message)
+        })
+    });
+    let server = Restartable::start(handler);
+    let mut rig = Rig::start();
+    let config = config(server.port, extra);
+    rig.open(1, &config);
+    rig.open(2, &config);
+    let params = json!({ "name": "running", "arguments": {} });
+    rig.send(10, 1, params, (1, 5000));
+    while !started.load(Ordering::SeqCst) {
+        thread::sleep(Duration::from_millis(5));
+    }
+    sessions.forget();
+    Running {
+        server,
+        rig,
+        sessions,
+        log,
+        release,
+    }
+}
+
+fn ran(log: &Requests) -> usize {
+    let log = log.lock().expect("鎖");
+    let named = |r: &&Request| body(r)["params"]["name"] == "running";
+    log.iter().filter(named).count()
+}
+
+/// 別的呼叫撞到 404，不代表正在執行的也沒執行：它等自己的回應，拿不到就寫可能已經執行，都不重送。別的呼叫也不必等它。
+#[test]
+fn 執行中的呼叫_別的撞到_404_各看自己的回應_不重送() {
+    for (answer, failure) in [
+        (done as fn(&Value) -> Response, None),
+        (|_| Response::empty(0), Some(Failure::Interrupted)),
+    ] {
+        let mut at = running(json!({}), answer);
+        let started = Instant::now();
+        at.rig.send(11, 2, echo(), (1, 5000));
+        succeeded(&at.rig.ended(11));
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "重連不等執行中的那一個：{:?}",
+            started.elapsed()
+        );
+        at.release.store(true, Ordering::SeqCst);
+        let ended = at.rig.ended(10);
+        assert_eq!(ended.1.failure, failure, "{ended:?}");
+        assert_eq!(ended.0.is_ok(), failure.is_none(), "{ended:?}");
+        assert_eq!(ran(&at.log), 1, "執行中的只送一次");
+        assert_eq!(at.sessions.issued(), 2, "只換一次連線");
+    }
+}
+
+/// 舊的那一代還在等執行中的呼叫：停用時馬上中斷它，丟掉整座橋也不等它。
+#[test]
+fn 還在等執行中的呼叫時_停用馬上中斷_關掉也不等() {
+    let mut at = running(json!({}), done);
+    at.rig.send(11, 2, echo(), (1, 5000));
+    succeeded(&at.rig.ended(11));
+    let started = Instant::now();
+    at.rig.control(20, Action::Disable);
+    failed(&at.rig.ended(10), Failure::Interrupted);
+    assert!(started.elapsed() < Duration::from_secs(1));
+    at.release.store(true, Ordering::SeqCst);
+
+    let mut at = running(json!({}), done);
+    at.rig.send(11, 2, echo(), (1, 5000));
+    succeeded(&at.rig.ended(11));
+    let started = Instant::now();
+    drop(at.rig);
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+    at.release.store(true, Ordering::SeqCst);
+    at.server.stop();
+}
+
+/// 執行中的一直沒回：到它自己的時限算逾時，不是斷線。
+#[test]
+fn 還在等執行中的呼叫_到它自己的時限就算逾時() {
+    let mut at = running(json!({ "toolCallTimeoutMs": 1500 }), done);
+    at.rig.send(11, 2, echo(), (1, 5000));
+    succeeded(&at.rig.ended(11));
+    failed(&at.rig.ended(10), Failure::Timeout);
+    at.release.store(true, Ordering::SeqCst);
+}
+
+/// 主機沒回應時先後送的兩個呼叫：前一個先逾時、判了斷線，後一個照樣等到自己的連線逾時，兩個都算沒執行。
+#[test]
+fn 先後兩個呼叫都連線逾時_都算沒執行() {
+    let (handler, log, _) = fake(&["echo"], |_| None);
+    let mut server = Restartable::start(handler);
+    let mut rig = Rig::start();
+    rig.open(1, &config(server.port, json!({ "reconnectWaitMs": 3000 })));
+    server.stop();
+    let hole = server.black_hole();
+    rig.send(10, 1, echo(), (1, 3000));
+    thread::sleep(Duration::from_millis(300));
+    rig.send(11, 1, echo(), (1, 3000));
+    failed(&rig.ended(10), Failure::Unreachable);
+    failed(&rig.ended(11), Failure::Unreachable);
+    assert_eq!(count(&log, "tools/call"), 0);
+    drop(hole);
+}
+
+/// 工具時限比建立連線的期限短，主機又沒回應：照樣算沒執行，也重連過。
+#[test]
+fn 工具時限很短_連線逾時照樣算沒執行_也重連() {
+    for limit in [3000, 1000, 200] {
+        let (handler, log, _) = fake(&["echo"], |_| None);
+        let mut server = Restartable::start(handler);
+        let mut rig = Rig::start();
+        rig.open(
+            1,
+            &config(server.port, json!({ "toolCallTimeoutMs": limit })),
+        );
+        server.stop();
+        let hole = server.black_hole();
+        rig.send(10, 1, echo(), (1, 6000));
+        // 第一次送不出去之後才回來：成功就一定是重連過。
+        thread::sleep(Duration::from_millis(2500));
+        drop(hole);
+        server.restart();
+        let ended = rig.ended(10);
+        succeeded(&ended);
+        assert!(!waited(&ended).is_zero(), "{limit}: {ended:?}");
+        assert_eq!(count(&log, "tools/call"), 1, "{limit}");
+    }
+}
+
+/// 建立連線花掉的時間不算執行：兩段各自都不超過時限，加起來超過。
+#[test]
+fn 建立連線與執行加起來超過執行時限_仍然成功() {
+    let (handler, log, _) = fake(&["echo"], |_| {
+        thread::sleep(Duration::from_millis(2400));
+        None
+    });
+    let mut server = Restartable::start(handler);
+    let mut rig = Rig::start();
+    rig.open(
+        1,
+        &config(server.port, json!({ "toolCallTimeoutMs": 3000 })),
+    );
+    server.stop();
+    let hole = server.black_hole();
+    let started = Instant::now();
+    rig.send(10, 1, echo(), (1, 8000));
+    // 核心重送 SYN 之前就回來：同一次連線在一秒左右連上，不經重連。
+    thread::sleep(Duration::from_millis(400));
+    drop(hole);
+    server.restart();
+    let ended = rig.ended(10);
+    succeeded(&ended);
+    assert!(started.elapsed() > Duration::from_millis(3000));
+    assert!(waited(&ended).is_zero(), "沒有重連：{ended:?}");
+    assert_eq!(count(&log, "tools/call"), 1);
+}
+
+/// server 要求登入、權限不夠：照它的回答，不算斷線。
+#[test]
+fn 要求登入與權限不夠_照原文_不重送() {
+    for status in [401, 403] {
+        let (handler, log, _) = fake(&["echo"], move |_| {
+            let mut response = Response::empty(status);
+            let challenge = "Bearer scope=\"files:read\"";
+            response
+                .headers
+                .push(("WWW-Authenticate".into(), challenge.into()));
+            Some(response)
+        });
+        let server = Restartable::start(handler);
+        let mut rig = Rig::start();
+        rig.open(1, &config(server.port, json!({})));
+        let ended = rig.call(10, (1, 5000));
+        assert!(ended.0.is_err(), "{ended:?}");
+        assert_eq!(ended.1.failure, None, "{status}: {ended:?}");
+        assert_eq!(count(&log, "tools/call"), 1, "{status}");
+    }
 }

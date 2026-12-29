@@ -94,6 +94,19 @@ fn 設定_預設與拒絕() {
         assert_eq!(s.reconnect_wait, Duration::from_millis(wait));
         assert_eq!(s.dial_timeout(), Duration::from_millis(dial));
     }
+    // 工具時限比較短就照它取一半；等回應的期限把建立連線那一段加上去，只有 HTTP 有。
+    for (limit, dial) in [(200, 1000), (3000, 1500), (60_000_u64, 5000)] {
+        let mut config = base.clone();
+        config["toolCallTimeoutMs"] = json!(limit);
+        let s = Server::parse(&config).expect("收");
+        assert_eq!(s.dial_timeout(), Duration::from_millis(dial));
+        let left = Duration::from_millis(100);
+        assert_eq!(s.reply_timeout(left), Duration::from_millis(100 + dial));
+        config["connection"] =
+            json!({ "transport": "stdio", "command": "/bin/true", "env": {}, "credentialEnv": [] });
+        let s = Server::parse(&config).expect("收");
+        assert_eq!(s.reply_timeout(left), left);
+    }
     for wait in [json!(0), json!(1.5), json!(2_147_483_648_u64)] {
         reject(json!({ "reconnectWaitMs": wait }), "reconnectWaitMs");
     }
@@ -964,6 +977,10 @@ mod pool {
             sleep_ms(GENERATION_CLOSE_TIMEOUT.as_millis() as u64 + 1500).await;
             assert_eq!(held.status(), Status::Unclosed);
             assert_eq!(fake.attempts(), 1, "收不乾淨的不試");
+            assert!(!held.reconnects(), "呼叫時也不重連");
+            let started = std::time::Instant::now();
+            assert!(held.reconnected(within(8000)).await.is_none());
+            assert!(started.elapsed() < Duration::from_secs(1), "不等滿額度");
             pool.close().await;
         };
         tokio::join!(disabled, reconnect_off, unclosed);
@@ -1257,6 +1274,190 @@ mod pool {
         let again = pool_b.acquire_or_listed(&off, true).await.expect("重開");
         assert!(again.shared.current().is_some(), "回來時已經連上");
         pool_b.close().await;
+    }
+
+    /// 等重連的時候池收了：馬上回，不等滿期限。
+    #[tokio::test]
+    async fn 有人要連線時關池_馬上回() {
+        let fake = Fake::new([Step::Up(&["a"]), Step::Hang]);
+        let (pool, _) = pool(&fake);
+        let s = server(quick(json!({})));
+        let held = pool.acquire(&s, true).await.expect("取得到").shared;
+        held.current().expect("連著").lost();
+        let started = std::time::Instant::now();
+        let (got, ()) = tokio::join!(held.reconnected(within(8000)), async {
+            sleep_ms(50).await;
+            pool.close().await;
+        });
+        assert!(got.is_none());
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    /// 連上之後那一次的「有人要連線」就結束了：再斷線時沒有人在等，照退避。
+    #[tokio::test]
+    async fn 連上之後又斷_沒有人要連線就照退避() {
+        let fake = Fake::default();
+        let (pool, _) = pool(&fake);
+        let s = server(json!({ "reconnect": { "initialDelayMs": 60_000, "maxDelayMs": 60_000 } }));
+        let held = pool.acquire(&s, true).await.expect("取得到").shared;
+        held.current().expect("連著").lost();
+        assert!(held.reconnected(within(8000)).await.is_some());
+        held.current().expect("連著").lost();
+        sleep_ms(1500).await;
+        assert_eq!(fake.attempts(), 2);
+        pool.close().await;
+    }
+
+    /// 晚來的等得比較短：先來的那個照樣試到它自己的期限。
+    #[tokio::test]
+    async fn 同時有人要連線_以等得久的為準() {
+        let fail = || Step::Fail("refused");
+        let fake = Fake::new([Step::Up(&["a"]), fail(), fail()]);
+        let (pool, _) = pool(&fake);
+        let s = server(json!({ "reconnect": { "initialDelayMs": 60_000, "maxDelayMs": 60_000 } }));
+        let held = pool.acquire(&s, true).await.expect("取得到").shared;
+        held.current().expect("連著").lost();
+        let (long, short) = tokio::join!(held.reconnected(within(8000)), async {
+            sleep_ms(50).await;
+            held.reconnected(within(100)).await
+        });
+        assert!(long.is_some());
+        assert!(short.is_none());
+        pool.close().await;
+    }
+
+    /// 沒開重連的，啟用之後要等連上，工具才回來：呼叫時不會重連，先放回來也叫不動。
+    #[tokio::test]
+    async fn 沒開重連的_啟用後連上了工具才回來() {
+        let gate = Arc::new(Notify::new());
+        let fake = Fake::new([Step::Up(&["a"]), Step::UpAfter(Arc::clone(&gate), &["a"])]);
+        let (pool, _) = pool(&fake);
+        let s = server(json!({ "reconnect": { "enabled": false } }));
+        let held = pool.acquire(&s, true).await.expect("取得到").shared;
+        held.disable().expect("停用");
+        held.enable().expect("啟用");
+        until("起下一個", || fake.attempts() == 2).await;
+        assert!(held.hidden(), "還沒連上");
+        gate.notify_one();
+        until("連上", || held.status() == Status::Connected).await;
+        assert!(!held.hidden());
+        pool.close().await;
+    }
+
+    /// 判了斷線而手上還有呼叫：重連不等它，那一代等到它有結論才收。
+    #[tokio::test]
+    async fn 判了斷線_還有呼叫沒結論_那一代晚點收_重連不等() {
+        let fake = Fake::default();
+        let (pool, _) = pool(&fake);
+        let s = server(quick(json!({})));
+        let held = pool.acquire(&s, true).await.expect("取得到").shared;
+        let old = held.current().expect("連著");
+        let (first, second) = (old.calling(), old.calling());
+        old.lost();
+        assert!(held.current().is_none(), "不再收新的呼叫");
+        until("重連", || {
+            held.status() == Status::Connected && fake.attempts() == 2
+        })
+        .await;
+        drop(first);
+        sleep_ms(100).await;
+        assert_eq!(fake.alive(), 2, "還有一個沒結論");
+        drop(second);
+        until("收掉", || fake.alive() == 1).await;
+        pool.close().await;
+    }
+
+    /// 呼叫一直沒有結論：等一次呼叫的期限（100 毫秒、建立連線 1 秒）再加 1 秒就收。
+    #[tokio::test]
+    async fn 判了斷線_呼叫一直沒結論_到上限就收() {
+        let fake = Fake::default();
+        let (pool, _) = pool(&fake);
+        let s = server(quick(json!({ "toolCallTimeoutMs": 100 })));
+        let held = pool.acquire(&s, true).await.expect("取得到").shared;
+        let old = held.current().expect("連著");
+        let _calling = old.calling();
+        old.lost();
+        sleep_ms(1500).await;
+        assert_eq!(fake.alive(), 2, "還沒到上限");
+        sleep_ms(1500).await;
+        assert_eq!(fake.alive(), 1);
+        pool.close().await;
+    }
+
+    /// 停用與關池都不等手上的呼叫；關池要等它收完。
+    #[tokio::test]
+    async fn 判了斷線_還有呼叫沒結論_停用與關池馬上收() {
+        for disable in [true, false] {
+            let fake = Fake::default();
+            let (pool, _) = pool(&fake);
+            let s = server(quick(json!({})));
+            let held = pool.acquire(&s, true).await.expect("取得到").shared;
+            let old = held.current().expect("連著");
+            let _calling = old.calling();
+            old.lost();
+            until("重連", || fake.alive() == 2).await;
+            if disable {
+                held.disable().expect("停用");
+                until("兩代都收掉", || fake.alive() == 0).await;
+            }
+            pool.close().await;
+            assert_eq!(fake.alive(), 0);
+        }
+    }
+
+    /// stdio 的新舊兩個行程不能同時在；管理者按重連換掉的不是判了斷線：都不等手上的呼叫。
+    #[tokio::test]
+    async fn 手上有呼叫_stdio_與手動重連照樣先收再起() {
+        for stdio in [true, false] {
+            let fake = Fake::default();
+            let (pool, _) = pool(&fake);
+            let s = if stdio {
+                stdio_server()
+            } else {
+                server(json!({}))
+            };
+            let held = pool.acquire(&s, true).await.expect("取得到").shared;
+            let old = held.current().expect("連著");
+            let _calling = old.calling();
+            if stdio {
+                old.lost();
+            } else {
+                held.reconnect().expect("重連");
+            }
+            until("重連", || {
+                held.status() == Status::Connected && fake.attempts() == 2
+            })
+            .await;
+            assert_eq!(fake.most_alive(), 1, "stdio：{stdio}");
+            pool.close().await;
+        }
+    }
+
+    /// 晚點收的那一代收不掉：記一句，不影響已經連上的新一代。
+    #[tokio::test]
+    async fn 判了斷線_晚點收的那一代收不掉_只記一句() {
+        let fake = Fake::new([Step::HangOnClose]);
+        let (pool, lines) = pool(&fake);
+        let s = server(quick(json!({})));
+        let held = pool.acquire(&s, true).await.expect("取得到").shared;
+        let old = held.current().expect("連著");
+        let calling = old.calling();
+        old.lost();
+        until("重連", || {
+            held.status() == Status::Connected && fake.attempts() == 2
+        })
+        .await;
+        drop(calling);
+        sleep_ms(GENERATION_CLOSE_TIMEOUT.as_millis() as u64 + 200).await;
+        assert_eq!(held.status(), Status::Connected);
+        let errors = lines.lock().expect("鎖").clone();
+        assert_eq!(
+            errors.iter().filter(|l| l.starts_with("ERROR")).count(),
+            1,
+            "{errors:?}"
+        );
+        assert_eq!(fake.alive(), 1, "放手了");
+        pool.close().await;
     }
 
     #[tokio::test]

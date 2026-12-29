@@ -43,7 +43,7 @@ use super::redact::scrub;
 use super::stderr_tail::{StderrTail, DRAIN_WAIT};
 use super::stdio;
 use super::supervisor::GENERATION_CLOSE_TIMEOUT;
-use crate::tls::HttpClients;
+use crate::tls::{watch_redirects, HttpClients, Redirected};
 
 /// 握手時報給 server 的身分，同 TS 的 `CLIENT_IDENTITY`：同一台 server 從 TS 或宿主連進來，看到的身分相同。
 const CLIENT_NAME: &str = "@nexus/plugin-mcp";
@@ -205,6 +205,27 @@ impl<T> Stream for OversizeRecordingStream<T> {
     }
 }
 
+/// 跟著轉址走之後才失敗的，換成不會被認成「沒送到」的錯：前一站已經收下這個請求。
+///
+/// 連不上的一律換。404 只在前面有 301、302、303 時換；307、308 是原樣重送到新的位置，那裡回的 404 仍然是不認得 session。
+fn after_redirect(
+    err: StreamableHttpError<reqwest::Error>,
+    redirected: Redirected,
+) -> StreamableHttpError<reqwest::Error> {
+    let uncertain = match &err {
+        StreamableHttpError::Client(err) => err.is_connect() && redirected != Redirected::No,
+        StreamableHttpError::SessionExpired => redirected == Redirected::Answered,
+        _ => false,
+    };
+    if uncertain {
+        return StreamableHttpError::Io(std::io::Error::other(format!(
+            "failed after following a redirect: {}",
+            describe(&err)
+        )));
+    }
+    err
+}
+
 /// 兩個 `_with_max_sse_event_size` 一定要自己實作：trait 的預設會丟掉上限。
 impl StreamableHttpClient for OversizeRecordingClient {
     type Error = reqwest::Error;
@@ -243,11 +264,12 @@ impl StreamableHttpClient for OversizeRecordingClient {
             custom_headers,
             max_sse_event_size,
         );
-        let response = tokio::select! {
+        let (response, redirected) = tokio::select! {
             biased;
             () = self.abandoned.wait() => return Err(StreamableHttpError::TransportChannelClosed),
-            response = post => response?,
+            sent = watch_redirects(post) => sent,
         };
+        let response = response.map_err(|err| after_redirect(err, redirected))?;
         Ok(match response {
             StreamableHttpPostResponse::Sse(inner, session) => {
                 let inner: BoxedSseResponse = Box::pin(AbandonableStream {

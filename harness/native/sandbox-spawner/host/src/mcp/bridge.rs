@@ -8,7 +8,7 @@
 //!   **確定沒執行**的失敗（[`NotSent`]）換到另一條新的連線再送一次，只送一次；其餘的一律不重送。失敗是哪一種寫在 [`Report::failure`]。
 //!   沒開重連或收不乾淨時不等，後面另接這一份會怎麼恢復的說明（[`disconnected`]）；
 //!   transport 已經關了的錯誤讓那一代判掉線，交給監督者重連。rmcp 3.9 的 HTTP transport 握手之後不會因 server 而關，所以另外認兩種：帶著 session id 的請求收到 404，與建立連線就失敗的（被拒、解不了名字、TLS、逾時）
-//!   也讓那一代判掉線。其餘的單次請求失敗（逾時、server 回錯、回應太大、這一則的 SSE 串流斷掉）不算掉線。
+//!   也讓那一代判掉線。判了掉線的那一代不再收新的請求，已經送出去的各自等到自己的回應才收（`pool` 的 `linger`）；跟著轉址走之後才失敗的算可能已經執行（`connection` 的 `after_redirect`）。其餘的單次請求失敗（逾時、server 回錯、回應太大、這一則的 SSE 串流斷掉）不算掉線。
 //! - stdio 的請求逾時、被取消或送不出去之後探一次活（[`probe`]）：探活也沒回應，或也送不出去而 transport 過一下還沒關，才判那一代卡死，收掉子行程、重連。
 //! - 結果以 JSON 文字交回：宿主的框有巢狀上限，MCP 的酬載不受它限。送回對話行程的文字有三條出口，都先遮蔽這一份的秘密（[`super::redact`]）：結果與工具清單在序列化成文字之前走 `outgoing`／`outgoing_tools`，instructions 走 `Shared::redact_text`，錯誤走 `Shared::scrub`。連線診斷在 `connection::connect` 回錯之前就 `scrub` 過。
 //! - [`Command::Shutdown`] 或宿主那一側丟掉 [`Bridge`]：取消還在跑的請求、關池（每一份照監督者的收線期限），最後交一則 [`Outcome::Closed`]。
@@ -785,7 +785,6 @@ fn verdict(err: &ServiceError) -> Verdict {
     match err {
         ServiceError::McpError(_) => Verdict::Answered,
         ServiceError::Timeout { .. } => Verdict::Timeout,
-        ServiceError::UnexpectedResponse => Verdict::Unusable,
         ServiceError::TransportSend(sent) => sent
             .error
             .downcast_ref::<StreamableHttpError<reqwest::Error>>()
@@ -859,6 +858,7 @@ async fn request(
                 ));
             }
         }
+        let calling = live.calling();
         let started = Instant::now();
         let sent = send(
             shared,
@@ -869,6 +869,7 @@ async fn request(
             &mut cancel,
         )
         .await;
+        drop(calling);
         let NotSent { dialing, text } = match sent {
             Ok(text) => return Ok(text),
             Err(Unanswered::Ended(ended)) => return Err(ended),
@@ -924,7 +925,7 @@ fn unreachable(shared: &Shared<Generation>, cause: Option<String>) -> Ended {
     Ended::failed(Failure::Unreachable, text)
 }
 
-/// 送一次到 `live`，最多執行 `limit`。
+/// 送一次到 `live`，最多執行 `limit`，另加建立連線的那一段（[`Server::reply_timeout`]）。
 async fn send(
     shared: &Arc<Shared<Generation>>,
     live: &Arc<Live<Generation>>,
@@ -935,7 +936,8 @@ async fn send(
 ) -> Result<String, Unanswered> {
     let label = &shared.label;
     let failed = |failure, text: String| Unanswered::Ended(Ended::failed(failure, text));
-    let mut options = PeerRequestOptions::with_timeout(limit);
+    let reply = shared.server.reply_timeout(limit);
+    let mut options = PeerRequestOptions::with_timeout(reply);
     if matches!(request, ClientRequest::CallToolRequest(_)) {
         if let Some(meta) = call_meta(live.peer.modern, elicitation) {
             options = options.with_meta(meta);
@@ -955,7 +957,7 @@ async fn send(
     })?;
     let (peer, id) = (handle.peer.clone(), handle.id.clone());
     let response = tokio::select! {
-        response = within(limit, handle.await_response()) => response,
+        response = within(reply, handle.await_response()) => response,
         _ = &mut *cancel => {
             // 取消：告訴 server 不用做了，不等它回。不分協定都呼叫 `send_notification`；新協定下線上沒出現這則通知（見 docs/internals/mcp-host.md〈跟 TS 的差距〉）。
             let notice = CancelledNotification::new(CancelledNotificationParam::new(
@@ -1023,7 +1025,13 @@ async fn send(
         Verdict::NotSent { dialing } => Unanswered::NotSent(NotSent { dialing, text }),
         Verdict::Answered => Unanswered::Ended(Ended::plain(text)),
         Verdict::Interrupted => failed(Failure::Interrupted, text),
-        Verdict::Timeout => failed(Failure::Timeout, text),
+        // 說設定的時限，不說加了建立連線那一段的。
+        Verdict::Timeout => failed(
+            Failure::Timeout,
+            describe(&ServiceError::Timeout {
+                timeout: shared.server.tool_call_timeout,
+            }),
+        ),
         Verdict::Unusable => failed(Failure::Unusable, text),
     })
 }

@@ -48,7 +48,7 @@ server-qualified 形狀。（**只有乾淨的名字對得上**，被正規化�
 | `connection.sandbox`   | stdio     | 否   | 要套沙箱：鍵存在就套，`{}` 也算；`readable`、`writable` 見 `docs/reference/permissions.md` |
 | `connection.url`       | http      | 是   | server 網址                                                                                |
 | `connection.headers`   | http      | 否   | 額外標頭（授權用）；值可以寫 `{ credential: <名字>, prefix?: <前綴> }`（見憑證）           |
-| `toolCallTimeoutMs`    | 兩者      | 否   | 一次 `tools/call` 的逾時，預設 60000，不含等重連                                           |
+| `toolCallTimeoutMs`    | 兩者      | 否   | 一次 `tools/call` 的逾時，預設 60000，不含等重連；經宿主連的 HTTP 也不含建立連線           |
 | `reconnectWaitMs`      | 兩者      | 否   | 斷線時的呼叫，同一句話最多等重連多久，預設 10000，上限 2147483647；只有宿主那條路會等（`per-thread`、`--composition` 的 CLI） |
 | `connectTimeoutMs`     | http      | 否   | 一次連線嘗試（開始連到列完工具）最久幾毫秒，預設 30000，上限 2147483647；只有宿主看它（`per-thread`、`--composition` 的 CLI）      |
 | `livenessTimeoutMs`    | stdio     | 否   | 呼叫逾時或被停止之後等探活回應多久，預設 15000，上限 2147483647；沒回應就收掉重連（見行為） |
@@ -98,8 +98,8 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
   **留到 `serve` 重啟**（不數使用者、不回收），所以重啟之前出現過幾種設定，最多就有幾個子行程。CLI 不給池，照舊每次組裝自己連。
 - **卡死的 stdio server 會被收掉重連**（[#2194](https://github.com/DemianLi/nexus-agent/issues/2194)）：呼叫逾時或被停止本身不算斷線，
   工具永遠不回的 server 還活著，同一條連線上別的呼叫照常。呼叫被放棄之後在背景送一次 `tools/list` 探活（新協議沒有 `ping`），等 `livenessTimeoutMs`：有回應（錯誤
-  回應也算）就什麼都不做；沒回應就判定卡死，收掉子行程、走下面的重連。收掉時進行中的呼叫回 `Connection closed`，不重送（工具不一定
-  能重跑）；重連期間的呼叫照下面那條。一次只處理一個請求的 server 跑長呼叫時同樣回不了探活，會被當成卡死，
+  回應也算）就什麼都不做；沒回應就判定卡死，收掉子行程、走下面的重連。收掉時進行中的呼叫算可能已經執行（`MCP_INTERRUPTED`，第一行是
+  「…連線中斷，這次可能已經執行。再試之前請先確認。」），不重送（工具不一定能重跑）；重連期間的呼叫照下面那條。一次只處理一個請求的 server 跑長呼叫時同樣回不了探活，會被當成卡死，
   把 `livenessTimeoutMs` 調到比最長的呼叫還久。只有 stdio 探活：HTTP 沒有子行程可收。
 - **連不上照樣掛上，照 dsh**（[#751](https://github.com/DemianLi/nexus-agent/issues/751)）。
   連不上、列不出、註冊撞名，任何一件發生時：已經註冊的工具撤掉、連線收掉、這一列照樣掛上但
@@ -113,7 +113,8 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
   清單上**：經宿主的呼叫先重連、確定沒執行的重送一次（[#3797](https://github.com/DemianLi/nexus-agent/issues/3797)，規則見
   [斷線時的呼叫](../../../docs/reference/mcp-tools.md#斷線時的呼叫)），自己連的（`single` 與 CLI）直接失敗；`serve` 在斷線空窗裡新組的對話也一樣，照最近一代的工具
   清單登記同一批工具。連回來之後同一批工具物件又叫得動，工具定義逐位元組
-  不變，提示詞前綴不會因重連失效。**放棄之後**，自己連的那台的工具從每次模型請求的工具清單拿掉（註冊表上仍在，呼叫得到「已放棄重連」），
+  不變，提示詞前綴不會因重連失效。**放棄之後**，自己連的那台的工具從每次模型請求的工具清單拿掉（註冊表上仍在，呼叫得到
+  `MCP_UNREACHABLE`，第一行是「…目前連不上。可以稍後再問一次。」，後面給模型的英文才寫已經放棄重連），
   要等重新組裝（`serve` 的下一條對話、或重啟）才恢復：`serve` 下一條對話取用時，池替那一份重開一個監督者、重新起算預算，開著的
   對話照舊隱藏（`process-model: per-thread` 的連線在宿主，放棄後工具留在清單上、呼叫時重連，還有對話開著、`reconnect.enabled` 沒關就隔 `maxDelayMs` 再試，另有手動重連、停用、啟用，見
   [`docs/internals/mcp-host.md`](../../../docs/internals/mcp-host.md)〈連線池〉）。`reconnect.enabled: false` 關掉自動重連：連不上或一掉線就算放棄，不分誰連，工具都藏起來，呼叫時也不重連。重連的進度——掉線、第 n 次嘗試、

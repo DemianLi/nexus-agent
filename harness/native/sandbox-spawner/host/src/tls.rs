@@ -5,6 +5,8 @@ use crate::proxy::ProxyPolicy;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::CertificateDer;
 use rustls::{ClientConfig, RootCertStore};
+use std::cell::Cell;
+use std::future::Future;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -40,11 +42,57 @@ fn with_roots(store: RootCertStore) -> Result<ClientConfig, String> {
         .map(|builder| builder.with_root_certificates(store).with_no_client_auth())
 }
 
+/// 一次請求跟著轉址走過什麼。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Redirected {
+    No,
+    /// 只有 307、308：照語意，轉走的那一站沒有處理。
+    Resent,
+    /// 有 301、302、303：`POST` 變成 `GET`，轉走的那一站可能已經處理完。
+    Answered,
+}
+
+tokio::task_local! {
+    static REDIRECTED: Cell<Redirected>;
+}
+
+/// 跑 `request`，一併回它跟著轉址走過什麼。只看得到在這個 future 裡直接送的請求，`spawn` 出去的看不到。
+pub async fn watch_redirects<T>(request: impl Future<Output = T>) -> (T, Redirected) {
+    REDIRECTED
+        .scope(Cell::new(Redirected::No), async {
+            let output = request.await;
+            (output, REDIRECTED.with(Cell::get))
+        })
+        .await
+}
+
+/// 最多跟幾次轉址，同 reqwest 的預設。
+const MAX_REDIRECTS: usize = 10;
+
+/// 照 reqwest 的預設跟轉址，順便記給 [`watch_redirects`]。
+fn redirect_policy() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        // `previous` 的第一個是原本的網址，不是轉址。
+        if attempt.previous().len() > MAX_REDIRECTS {
+            return attempt.error("too many redirects");
+        }
+        let resent = matches!(attempt.status().as_u16(), 307 | 308);
+        let _ = REDIRECTED.try_with(|seen| {
+            if !resent {
+                seen.set(Redirected::Answered);
+            } else if seen.get() == Redirected::No {
+                seen.set(Redirected::Resent);
+            }
+        });
+        attempt.follow()
+    })
+}
+
 /// 用 [`client_config`] 的設定建 HTTP 客戶端，照 `proxy` 走代理（[`crate::proxy`]）。
 /// 只認 `proxy` 這份政策，不讀環境變數：一律先 `.no_proxy()` 關掉 reqwest 自己讀的環境代理，有代理時再裝 `Proxy::custom`。
 /// 經 CONNECT 隧道的 HTTPS 一樣用這份 TLS 設定驗伺服器。
 /// 不留閒置連線：server 收掉閒置連線時，剛好送在上面的 `tools/call` 會失敗，而呼叫可能有副作用，不能重送。
-/// `connect_timeout` 只管建立連線（解名字、TCP、代理的隧道、TLS），到了就是「請求還沒送出」；連上之後多久回不歸它管。
+/// `connect_timeout` 只管建立連線（解名字、TCP、代理的隧道、TLS），連上之後多久回不歸它管。跟著轉址走的每一站各算一次，所以到了不一定是「請求還沒送出」，要看 [`watch_redirects`]。
 pub fn http_client(
     config: ClientConfig,
     proxy: &ProxyPolicy,
@@ -54,6 +102,7 @@ pub fn http_client(
         .tls_backend_preconfigured(config)
         .no_proxy()
         .connect_timeout(connect_timeout)
+        .redirect(redirect_policy())
         .pool_max_idle_per_host(0);
     let builder = if proxy.is_direct() {
         builder

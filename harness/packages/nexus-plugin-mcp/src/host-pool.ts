@@ -37,7 +37,7 @@ const SPENT_GRACE_MS = 250;
 /** 宿主說太忙（同時的呼叫滿了）之後，最多再試多久（毫秒）。不算在等重連的額度裡。 */
 export const BUSY_WAIT_MS = 5_000;
 
-/** 保險計時比「剩下的額度加執行時限」再晚多久（毫秒）：宿主自己的寬限與結果在路上的時間。 */
+/** 保險計時比「剩下的額度加執行時限、加兩次建立連線」再晚多久（毫秒）：宿主自己的寬限與結果在路上的時間。 */
 const SAFETY_MARGIN_MS = 10_000;
 
 /** `setTimeout` 收得下的上限，超過會變成 1 毫秒。 */
@@ -449,6 +449,7 @@ export class HostMcpClient {
   async #request(method: string, params: unknown, options: CallOptions = {}): Promise<unknown> {
     const budget = this.#waitBudget();
     const limitMs = options.timeout;
+    const { reconnectWaitMs = DEFAULT_RECONNECT_WAIT_MS } = this.#options;
     const fail = (kind: McpCallFailure['kind'], detail?: string, cause?: unknown): McpCallFailure =>
       new McpCallFailure(
         kind,
@@ -488,7 +489,8 @@ export class HostMcpClient {
         () => {
           abort.abort(SAFETY);
         },
-        Math.min(MAX_TIMER_MS, budget.left + limitMs + SAFETY_MARGIN_MS),
+        // 宿主每送一次，執行時限外另留一段給建立連線，最多是額度的一半；重送一次，加起來就是一份額度。
+        Math.min(MAX_TIMER_MS, budget.left + limitMs + reconnectWaitMs + SAFETY_MARGIN_MS),
       );
     };
     const stopped = (): Error => {
