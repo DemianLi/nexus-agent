@@ -206,3 +206,36 @@ describe('子行程怎麼起', () => {
     }
   }, 30_000);
 });
+
+describe('startE2eServeFrom 建哪些帳號', () => {
+  it.each([
+    ['沒說要第二個', undefined, ['e2e-user']],
+    ['說了要', { otherAccount: true }, ['e2e-user', 'e2e-other']],
+  ])(
+    '%s',
+    async (_name, accounts, created) => {
+      const dir = mkdtempSync(join(tmpdir(), 'nexus-fake-accounts-'));
+      onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+      const log = join(dir, 'ids');
+      const accountCli = join(dir, 'account.mjs');
+      const serve = join(dir, 'serve.mjs');
+      writeFileSync(
+        accountCli,
+        `import { appendFileSync } from 'node:fs';
+         appendFileSync(${JSON.stringify(log)}, process.argv[process.argv.indexOf('--id') + 1] + '\\n');
+         process.stdin.resume();`,
+      );
+      writeFileSync(
+        serve,
+        `setTimeout(() => process.exit(99), 40_000);
+         console.log('模型：假模型（ScriptedChatModel）\\nnexus-agent 在 http://127.0.0.1:1/');`,
+      );
+      const entry = { ...SHIPPED_ENTRY, accountCli, serve };
+      const server = await startE2eServeFrom(entry, TURNS, '', undefined, accounts);
+      await server.close();
+
+      expect(readFileSync(log, 'utf8').trim().split('\n')).toEqual(created);
+    },
+    30_000,
+  );
+});
