@@ -6,13 +6,13 @@
 
 ## 誰連、什麼時候連
 
-| 誰                                              | 怎麼連                                                                       |
-| ----------------------------------------------- | ---------------------------------------------------------------------------- |
-| `per-thread` 的對話行程，組合模式關著           | 向宿主的 `mcp/client` `open`，連線在宿主，整台共用                           |
-| `per-thread` 的對話行程，組合模式開著           | 只送名字給組合行程，由組合行程向宿主 `open`，見[組合行程代發](#組合行程代發) |
-| `per-thread` 的前台，開始聽之後                 | 每一列試連一次，報連不上的，見[起動時的試連](#起動時的試連)                  |
-| `single` 的 serve、不帶 `--composition` 的 CLI  | 沒有宿主，TypeScript 自己連                                                  |
-| `plugin enable`、`plugin config set` 這類寫入口 | 是另一個行程，不分行程模型都自己連一次，試完就收                             |
+| 誰 | 怎麼連 |
+| --- | --- |
+| `per-thread` 的對話行程，組合模式關著 | 向宿主的 `mcp/client` `open`，連線在宿主，整台共用 |
+| `per-thread` 的對話行程，組合模式開著 | 只送名字給組合行程，由組合行程向宿主 `open`，見[組合行程代發](#組合行程代發) |
+| `per-thread` 的前台，開始聽之後 | 每一列試連一次，報連不上的，見[起動時的試連](#起動時的試連) |
+| `single` 的 serve、不帶 `--composition` 的 CLI | 沒有宿主，TypeScript 自己連 |
+| `plugin enable`、`plugin config set` 這類寫入口 | 是另一個行程，不分行程模型都自己連一次，試完就收 |
 
 `per-thread` 的前台和對話行程啟動時會試組一次。試組只驗設定和組裝，不連線（`mcp-trial-host-bridge.ts`），所以起不來的 server 不會讓那一列掉。
 
@@ -20,10 +20,10 @@
 
 ### 兩層重連
 
-| 哪一層   | 斷了什麼                 | 怎麼恢復                                                                                          |
-| -------- | ------------------------ | ------------------------------------------------------------------------------------------------- |
-| 宿主     | 宿主到 MCP server 的連線 | 監督者退避重連。綁定不變，空窗裡的呼叫[先重連](#呼叫時先重連)                                     |
-| 對話行程 | 對話行程到宿主的綁定     | 宿主連線回來或下一次呼叫時重新 `open`，同時只有一個。等到這一句話的額度用完，到了算連不上，不送出 |
+| 哪一層 | 斷了什麼 | 怎麼恢復 |
+| --- | --- | --- |
+| 宿主 | 宿主到 MCP server 的連線 | 監督者退避重連。綁定不變，空窗裡的呼叫[先重連](#呼叫時先重連) |
+| 對話行程 | 對話行程到宿主的綁定 | 宿主連線回來或下一次呼叫時重新 `open`，同時只有一個。等到這一句話的額度用完，到了算連不上，不送出 |
 
 兩層共用同一份額度（`reconnectWaitMs`，預設 10 秒）。監督行程重起宿主前第一次等 1 秒，每次加倍到 30 秒，宿主活過 60 秒才從 1 秒重算。連續活不到 60 秒時，第五次的等待（16 秒）就超過預設的額度。
 
@@ -59,18 +59,18 @@
 
 ## 哪個檔負責什麼
 
-| 檔案                                                  | 負責                                       |
-| ----------------------------------------------------- | ------------------------------------------ |
-| `mcp/config.rs`                                       | 一台 server 的設定、池的鍵、要遮的秘密     |
-| `mcp/connection.rs`                                   | 一代連線：握手、列工具、續傳上限           |
-| `mcp/stdio.rs`、`mcp/stderr_tail.rs`                  | stdio 的子行程、stderr 尾段                |
-| `mcp/supervisor.rs`                                   | 退避重連                                   |
-| `mcp/pool.rs`                                         | 連線池                                     |
-| `mcp/bridge.rs`                                       | 跑上面這些的執行緒、每一次請求、重連與重送 |
-| `mcp/wait.rs`                                         | 一句話還能等多久重連                       |
-| `mcp/service.rs`、`mcp/named.rs`、`mcp/wrap.rs`       | 插件、服務、名字表、包 stdio server        |
-| `composition/mcp_port.rs`、`composition/mcp_check.rs` | 組合行程代發、核准檢查                     |
-| `wake.rs`、`tls.rs`、`proxy.rs`                       | 叫醒宿主、TLS、代理                        |
+| 檔案 | 負責 |
+| --- | --- |
+| `mcp/config.rs` | 一台 server 的設定、池的鍵、要遮的秘密 |
+| `mcp/connection.rs` | 一代連線：握手、列工具、續傳上限 |
+| `mcp/stdio.rs`、`mcp/stderr_tail.rs` | stdio 的子行程、stderr 尾段 |
+| `mcp/supervisor.rs` | 退避重連 |
+| `mcp/pool.rs` | 連線池 |
+| `mcp/bridge.rs` | 跑上面這些的執行緒、每一次請求、重連與重送 |
+| `mcp/wait.rs` | 一句話還能等多久重連 |
+| `mcp/service.rs`、`mcp/named.rs`、`mcp/wrap.rs` | 插件、服務、名字表、包 stdio server |
+| `composition/mcp_port.rs`、`composition/mcp_check.rs` | 組合行程代發、核准檢查 |
+| `wake.rs`、`tls.rs`、`proxy.rs` | 叫醒宿主、TLS、代理 |
 
 測試在 `host/tests/` 的 `mcp*.rs`、`tls*.rs`、`proxy.rs` 和 `host.rs` 的 `calls::mcp`。假 server 在 `host/tests/common/fake_mcp.rs`，`host/examples/fake_mcp_server.rs` 把它包成執行檔。
 
@@ -78,23 +78,23 @@
 
 `--plugins` 的一列是 `{ "name": "mcp", "config": {…} }`：
 
-| `config` 的欄位 | 內容                                                                                       |
-| --------------- | ------------------------------------------------------------------------------------------ |
-| `roots`         | 根憑證的 PEM 檔。沒給、讀不了或空的，插件照樣起來，但要驗 https 憑證的連線在 `open` 時被拒 |
-| `proxy`         | 代理政策，見[TLS 與代理](#tls-與代理)                                                      |
-| `servers`       | 名字表，`open` 送名字時查它                                                                |
-| `credentials`   | 受管憑證檔的路徑                                                                           |
-| `stdioHost`     | 包 stdio server 要的主機事實，見[stdio 的包裝](#stdio-的包裝)                              |
-| `namesOnly`     | `true` 時只收名字。宿主帶 `--mcp-composition-only` 時一律補成 `true`                       |
+| `config` 的欄位 | 內容 |
+| --- | --- |
+| `roots` | 根憑證的 PEM 檔。沒給、讀不了或空的，插件照樣起來，但要驗 https 憑證的連線在 `open` 時被拒 |
+| `proxy` | 代理政策，見[TLS 與代理](#tls-與代理) |
+| `servers` | 名字表，`open` 送名字時查它 |
+| `credentials` | 受管憑證檔的路徑 |
+| `stdioHost` | 包 stdio server 要的主機事實，見[stdio 的包裝](#stdio-的包裝) |
+| `namesOnly` | `true` 時只收名字。宿主帶 `--mcp-composition-only` 時一律補成 `true` |
 
 插件提供服務 `mcp/client`：
 
-| 方法      | payload                                                                                                           | 塊                                                                                                                    | 收尾                                                |
-| --------- | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `open`    | `{ server, elicitation?, mustConnect? }` 或 `{ name, elicitation?, mustConnect? }`，`server` 和 `name` 只能給一個 | 清單文件切成的字串塊，再一塊 `{"ready":{"chunks":n,"bytes":b}}`，之後工具要藏或放回來時送 `{"state":{"hidden":bool}}` | 不收尾，一直掛著當綁定，取消或斷線時放掉            |
-| `call`    | `{ open, method, params, wait? }`                                                                                 | 結果切成的字串塊                                                                                                      | `{"chunks":n,"bytes":b,"wait"?:{…},"failure"?:{…}}` |
-| `control` | `{ server, action }`，`action` 是 `status`、`reconnect`、`disable`、`enable`                                      | 無                                                                                                                    | `[{label, status, attempt, maxAttempts}]`           |
-| `probe`   | `{ name, elicitation? }`                                                                                          | 無                                                                                                                    | `{"warning": <原因> 或 null}`，不留綁定             |
+| 方法 | payload | 塊 | 收尾 |
+| --- | --- | --- | --- |
+| `open` | `{ server, elicitation?, mustConnect? }` 或 `{ name, elicitation?, mustConnect? }`，`server` 和 `name` 只能給一個 | 清單文件切成的字串塊，再一塊 `{"ready":{"chunks":n,"bytes":b}}`，之後工具要藏或放回來時送 `{"state":{"hidden":bool}}` | 不收尾，一直掛著當綁定，取消或斷線時放掉 |
+| `call` | `{ open, method, params, wait? }` | 結果切成的字串塊 | `{"chunks":n,"bytes":b,"wait"?:{…},"failure"?:{…}}` |
+| `control` | `{ server, action }`，`action` 是 `status`、`reconnect`、`disable`、`enable` | 無 | `[{label, status, attempt, maxAttempts}]` |
+| `probe` | `{ name, elicitation? }` | 無 | `{"warning": <原因> 或 null}`，不留綁定 |
 
 - 清單文件是 `{"tools":[…],"instructions":"…","warning":…,"hidden":bool}`。
 - `warning` 有值又是 `hidden: true`，就是停用中。沒有清單的其他情形 `hidden` 一律是 `false`，再 `open` 一次就會再連。
@@ -117,13 +117,13 @@
 - 憑證在 `open` 當下才代入，只讀受管憑證檔，不讀環境變數。沒寫進檔的憑證，`open` 回的錯會指名它。換了憑證或改了檔，下一次 `open` 就生效。
 - 代入後交給同一個 `Server::parse`，所以形狀檢查、遮蔽和池的鍵只有一處。
 
-| 情況                                                                                                   | 結果                                                       |
-| ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
-| `servers` 不是物件，或有名字不合規則                                                                   | 整份設定被拒                                               |
-| 一列的範本、`wrap` 或 `sandbox` 寫錯（`sandbox` 只能跟 `wrap: "sandbox"` 一起），或 http 的列帶 `wrap` | 建表時印警告，其他列照常。`open` 這一列回 `service_error`  |
-| 包不了沙箱列                                                                                           | `open` 回 `service_error`，訊息是 `servers.<name>：<原因>` |
-| 名字不在表裡                                                                                           | `bad_payload`                                              |
-| `namesOnly` 時送整列 `server`                                                                          | `bad_payload`                                              |
+| 情況 | 結果 |
+| --- | --- |
+| `servers` 不是物件，或有名字不合規則 | 整份設定被拒 |
+| 一列的範本、`wrap` 或 `sandbox` 寫錯（`sandbox` 只能跟 `wrap: "sandbox"` 一起），或 http 的列帶 `wrap` | 建表時印警告，其他列照常。`open` 這一列回 `service_error` |
+| 包不了沙箱列 | `open` 回 `service_error`，訊息是 `servers.<name>：<原因>` |
+| 名字不在表裡 | `bad_payload` |
+| `namesOnly` 時送整列 `server` | `bad_payload` |
 
 ### 酬載是 JSON 文字
 
@@ -140,12 +140,12 @@
 
 組合模式下，連線和呼叫由 Rust 組合行程用自己在宿主上的連線發。對話行程（下面叫葉子）沒有連線也沒有呼叫權，只能經橋叫這四個 method：
 
-| method        | payload                                       | 塊                                           | 收尾                                  |
-| ------------- | --------------------------------------------- | -------------------------------------------- | ------------------------------------- |
-| `mcp_open`    | `{ name, elicitation? }`                      | 清單文件，原樣轉                             | `{ binding, ready: {chunks, bytes} }` |
-| `mcp_call`    | `{ binding, method, params, callId?, wait? }` | 結果，原樣轉                                 | 宿主的收尾值，原樣轉                  |
-| `mcp_watch`   | `{ binding }`                                 | 工具藏起來或放回來時一塊 `hidden` 或 `shown` | 綁定結束時 `null`                     |
-| `mcp_release` | `{ binding }`                                 | 無                                           | `null`                                |
+| method | payload | 塊 | 收尾 |
+| --- | --- | --- | --- |
+| `mcp_open` | `{ name, elicitation? }` | 清單文件，原樣轉 | `{ binding, ready: {chunks, bytes} }` |
+| `mcp_call` | `{ binding, method, params, callId?, wait? }` | 結果，原樣轉 | 宿主的收尾值，原樣轉 |
+| `mcp_watch` | `{ binding }` | 工具藏起來或放回來時一塊 `hidden` 或 `shown` | 綁定結束時 `null` |
+| `mcp_release` | `{ binding }` | 無 | `null` |
 
 - 多的欄位回 `bad_payload`。`callId` 是發起它的工具呼叫，不轉給宿主，只給核准檢查用。
 - `binding` 由組合行程編，只在這條橋上有效，同時最多 32 個。
@@ -158,22 +158,22 @@
 
 葉子那一側的轉接（`harness/apps/harness/src/composition-mcp-bridge.ts`）把錯誤換成插件認得的：
 
-| 發生什麼                           | 換成               | 插件怎麼辦                        |
-| ---------------------------------- | ------------------ | --------------------------------- |
-| 橋寫不出去、沒連上宿主             | `host_unavailable` | 在這一句話的額度內重試            |
-| `busy`、橋暫停收新的               | `busy`             | 5 秒內重試，不扣額度，到了算太忙  |
-| 橋斷了、宿主斷線、`mcp_watch` 收尾 | `host_lost`        | 在跑的呼叫不重送，綁定重新 `open` |
-| `unknown_method`                   | `host_absent`      | 不重試                            |
+| 發生什麼 | 換成 | 插件怎麼辦 |
+| --- | --- | --- |
+| 橋寫不出去、沒連上宿主 | `host_unavailable` | 在這一句話的額度內重試 |
+| `busy`、橋暫停收新的 | `busy` | 5 秒內重試，不扣額度，到了算太忙 |
+| 橋斷了、宿主斷線、`mcp_watch` 收尾 | `host_lost` | 在跑的呼叫不重送，綁定重新 `open` |
+| `unknown_method` | `host_absent` | 不重試 |
 
 ### 葉子與名字表從哪裡來
 
 啟動器（`process-launcher.ts`）開了組合模式時，把宿主 `mcp` 那一列多寫三格。沒開時都不寫。
 
-| 欄位          | 內容                                                                      |
-| ------------- | ------------------------------------------------------------------------- |
-| `servers`     | serve 的清單裡每一列沒停用的 `@nexus/plugin-mcp`（`host-mcp-servers.ts`） |
-| `credentials` | `$NEXUS_AGENT_HOME/.credentials.yaml`                                     |
-| `stdioHost`   | `mcp-sandbox.ts` 的 `mcpStdioHost` 算的主機事實                           |
+| 欄位 | 內容 |
+| --- | --- |
+| `servers` | serve 的清單裡每一列沒停用的 `@nexus/plugin-mcp`（`host-mcp-servers.ts`） |
+| `credentials` | `$NEXUS_AGENT_HOME/.credentials.yaml` |
+| `stdioHost` | `mcp-sandbox.ts` 的 `mcpStdioHost` 算的主機事實 |
 
 - 設定由宿主驗，不在 TypeScript 驗。搬進範本時只動四處：拿掉 `approval`；stdio 的 `sandbox` 移到列上；`command` 照 `PATH`、相對的 `cwd` 照啟動目錄解成絕對路徑；沒寫 `env` 時補 `{}`。
 - 同名的列只取第一列。
@@ -222,13 +222,12 @@
 - 核准設定照 serve 啟動時的 `approval`，改了要重啟。寫法認不得時當成全部都要問。
 - 回條和還沒等到回條的 `asked` 各留 256 顆，葉子斷線時全部清掉。
 
-  | 滿了之後 | 依序丟                          |
-  | -------- | ------------------------------- |
-  | 回條     | 不是 MCP 工具的、用過的、最舊的 |
-  | `asked`  | 不是 MCP 工具的或失效的、最舊的 |
+  | 滿了之後 | 依序丟 |
+  | --- | --- |
+  | 回條 | 不是 MCP 工具的、用過的、最舊的 |
+  | `asked` | 不是 MCP 工具的或失效的、最舊的 |
 
   所以背景子代理被自動回絕的詢問，擠不掉還在等人回答的那顆。256 顆 `asked` 全是還在等人的 MCP 詢問時，最舊的會被擠掉，那一次就算人核准也會被拒。
-
 - 拒絕回 `service_error`，葉子不重送。訊息講原因，不帶參數。stderr 記一行「拒絕 mcp_call」。
 - 葉子接回核准之前先把會話日誌寫出去，所以 `asked` 會在 `mcp_call` 之前到。寫不出去只記警告，照樣接回。
 - `callId` 沒送到時，要問的工具即使人核准過也會被拒。空字串、太長、有落單代理對、不是字串都算。
@@ -270,15 +269,15 @@ HTTP 建立連線（解名字、TCP、代理的隧道、TLS）的期限是 `reco
 
 只有確定沒執行的才重送，換到另一代，只送一次。重送在宿主裡做，不會再請人核准。
 
-| 發生什麼                                          | 重送                 |
-| ------------------------------------------------- | -------------------- |
-| 建立連線就失敗：被拒、解不了名字、TLS、連線逾時   | 是，先把那一代判掉線 |
-| 帶 session id 的請求收到 404                      | 是，先把那一代判掉線 |
-| 跟著轉址走，轉去的地方連不上                      | 否                   |
-| 301、302、303 之後的 404                          | 否                   |
-| 送出後斷線、5xx、逾時、stdio 寫不進去、分不出來的 | 否                   |
-| server 回了，但結果太大或解不開                   | 否                   |
-| server 回的錯誤：`isError`、JSON-RPC 錯誤、4xx    | 否，照原文           |
+| 發生什麼 | 重送 |
+| --- | --- |
+| 建立連線就失敗：被拒、解不了名字、TLS、連線逾時 | 是，先把那一代判掉線 |
+| 帶 session id 的請求收到 404 | 是，先把那一代判掉線 |
+| 跟著轉址走，轉去的地方連不上 | 否 |
+| 301、302、303 之後的 404 | 否 |
+| 送出後斷線、5xx、逾時、stdio 寫不進去、分不出來的 | 否 |
+| server 回了，但結果太大或解不開 | 否 |
+| server 回的錯誤：`isError`、JSON-RPC 錯誤、4xx | 否，照原文 |
 
 照樣跟轉址，`/mcp` 轉到 `/mcp/` 的 server 才連得上。轉走的那一站已經收下請求，所以之後連不上一律不重送。307、308 是原樣重送到新位置，那裡回的 404 仍算 session 過期；301、302、303 會把 `POST` 改成 `GET`，前一站可能已經做完，之後的 404 不算。走過哪些轉址由 `tls.rs` 的 `watch_redirects` 逐次請求記。
 
@@ -294,28 +293,28 @@ HTTP 建立連線（解名字、TCP、代理的隧道、TLS）的期限是 `reco
 
 ### 失敗是哪一種
 
-| `failure.code` | 意思                               | 工具結果的錯誤碼      |
-| -------------- | ---------------------------------- | --------------------- |
-| `unreachable`  | 沒有連線，確定沒執行               | `MCP_UNREACHABLE`     |
-| `interrupted`  | 送出後斷線或分不出來，可能已經執行 | `MCP_INTERRUPTED`     |
-| `timeout`      | 超過期限，可能還在執行             | `MCP_TIMEOUT`         |
-| `unusable`     | 已經執行，結果不能用               | `MCP_RESULT_UNUSABLE` |
-| `tool_gone`    | 這一代沒有這個工具，沒送出         | `MCP_TOOL_GONE`       |
-| `disabled`     | 停用中，沒送出                     | `MCP_DISABLED`        |
+| `failure.code` | 意思 | 工具結果的錯誤碼 |
+| --- | --- | --- |
+| `unreachable` | 沒有連線，確定沒執行 | `MCP_UNREACHABLE` |
+| `interrupted` | 送出後斷線或分不出來，可能已經執行 | `MCP_INTERRUPTED` |
+| `timeout` | 超過期限，可能還在執行 | `MCP_TIMEOUT` |
+| `unusable` | 已經執行，結果不能用 | `MCP_RESULT_UNUSABLE` |
+| `tool_gone` | 這一代沒有這個工具，沒送出 | `MCP_TOOL_GONE` |
+| `disabled` | 停用中，沒送出 | `MCP_DISABLED` |
 
 對話行程另外自己判三種：等不到宿主是 `unreachable`，送出後宿主連線斷了是 `interrupted`，太忙是 `busy`（`MCP_BUSY`）。文字寫在 `harness/packages/nexus-mcp-pool/src/call-failure.ts`：第一行中文給使用者，後面英文給模型。網頁只在碼屬於這幾種時單獨顯示第一行（`web/src/features/tool/mcp-failure.ts`）。
 
 ### 一次失敗算不算掉線
 
-| 發生什麼                               | 掉線                                 | 這一次的錯                                                                               |
-| -------------------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------- |
-| server 回非 2xx（下面的 404 除外）     | 否                                   | 原本的錯                                                                                 |
-| 建立連線就失敗（跟著轉址走之後的除外） | 是                                   | 原本的錯，先重送一次                                                                     |
-| 逾時                                   | 否，但 stdio 會[探活](#stdio-的探活) | 逾時                                                                                     |
-| 一則回應超過 16 MiB                    | 否                                   | `response exceeded the size limit of 16 MiB — this call failed; the connection stays up` |
-| SSE 在最後的回應之前斷掉               | 否                                   | `response stream closed before its final response`                                       |
-| 帶 session id 的請求收到 404           | 是                                   | `session expired (HTTP 404)`，先重送一次                                                 |
-| transport 關了                         | 是                                   | 原本的錯                                                                                 |
+| 發生什麼 | 掉線 | 這一次的錯 |
+| --- | --- | --- |
+| server 回非 2xx（下面的 404 除外） | 否 | 原本的錯 |
+| 建立連線就失敗（跟著轉址走之後的除外） | 是 | 原本的錯，先重送一次 |
+| 逾時 | 否，但 stdio 會[探活](#stdio-的探活) | 逾時 |
+| 一則回應超過 16 MiB | 否 | `response exceeded the size limit of 16 MiB — this call failed; the connection stays up` |
+| SSE 在最後的回應之前斷掉 | 否 | `response stream closed before its final response` |
+| 帶 session id 的請求收到 404 | 是 | `session expired (HTTP 404)`，先重送一次 |
+| transport 關了 | 是 | 原本的錯 |
 
 ### stdio 的探活
 
@@ -360,12 +359,12 @@ HTTP 非 2xx 的主體另有 64 KiB 的上限，由 rmcp 固定。超過時照 r
 
 ### 送回之前先遮
 
-| 內容                             | 走哪裡                |
-| -------------------------------- | --------------------- |
-| 結果和 resources，包含 `isError` | `outgoing`            |
-| 工具清單                         | `outgoing_tools`      |
-| instructions                     | `Shared::redact_text` |
-| 錯誤                             | `Shared::scrub`       |
+| 內容 | 走哪裡 |
+| --- | --- |
+| 結果和 resources，包含 `isError` | `outgoing` |
+| 工具清單 | `outgoing_tools` |
+| instructions | `Shared::redact_text` |
+| 錯誤 | `Shared::scrub` |
 
 物件的鍵、工具的 `name`、值是字串的 `uri` 和 `uriTemplate` 不遮，遮了就叫不動。規則見[受管憑證檔](credentials-file.md)的〈MCP 憑證值的遮蔽〉。
 
@@ -373,28 +372,28 @@ HTTP 非 2xx 的主體另有 64 KiB 的上限，由 rmcp 固定。超過時照 r
 
 `open` 的 `server` 是一個物件，由 `Server::parse` 解。這是 TypeScript 代入憑證、算好環境之後的成品，跟管理者寫的那一列不完全一樣。不認得的欄位整列拒絕，錯誤只講欄位名，不帶值。
 
-| 欄位                  | 內容                                                                                                                            |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `serverName`          | 必填，1 到 32 個 `[A-Za-z0-9_-]`                                                                                                |
-| `connection`          | 必填，HTTP 或 stdio，見下面兩張表                                                                                               |
-| `toolCallTimeoutMs`   | 正整數，預設 60000                                                                                                              |
-| `reconnectWaitMs`     | 正整數，不大於 2^31−1，預設 10000。宿主只拿它（和 `toolCallTimeoutMs`）算 HTTP 建立連線的期限，額度由每次 `call` 的 `wait` 帶   |
-| `connectTimeoutMs`    | 正整數，不大於 2^31−1，預設 30000。stdio 照收但不用                                                                             |
-| `livenessTimeoutMs`   | 正整數，不大於 2^31−1，預設 15000。HTTP 照收但不用                                                                              |
-| `failOnStartupError`  | 預設 `false`                                                                                                                    |
-| `maxInstructionBytes` | 正整數，預設 32768                                                                                                              |
-| `reconnect`           | `{ enabled?, initialDelayMs?, maxDelayMs?, maxAttempts? }`，預設 `true`、500、30000、10。`initialDelayMs` 不能大於 `maxDelayMs` |
-| `elicitation`         | 預設 `true`                                                                                                                     |
+| 欄位 | 內容 |
+| --- | --- |
+| `serverName` | 必填，1 到 32 個 `[A-Za-z0-9_-]` |
+| `connection` | 必填，HTTP 或 stdio，見下面兩張表 |
+| `toolCallTimeoutMs` | 正整數，預設 60000 |
+| `reconnectWaitMs` | 正整數，不大於 2^31−1，預設 10000。宿主只拿它（和 `toolCallTimeoutMs`）算 HTTP 建立連線的期限，額度由每次 `call` 的 `wait` 帶 |
+| `connectTimeoutMs` | 正整數，不大於 2^31−1，預設 30000。stdio 照收但不用 |
+| `livenessTimeoutMs` | 正整數，不大於 2^31−1，預設 15000。HTTP 照收但不用 |
+| `failOnStartupError` | 預設 `false` |
+| `maxInstructionBytes` | 正整數，預設 32768 |
+| `reconnect` | `{ enabled?, initialDelayMs?, maxDelayMs?, maxAttempts? }`，預設 `true`、500、30000、10。`initialDelayMs` 不能大於 `maxDelayMs` |
+| `elicitation` | 預設 `true` |
 
 沒寫上限的正整數，上限是 2^53−1。`60000.0` 也收。`approval` 不經宿主，寫了就拒絕。
 
 HTTP 的 `connection`：
 
-| 欄位                | 內容                                     |
-| ------------------- | ---------------------------------------- |
-| `transport`         | `http`                                   |
-| `url`               | 只收 `http:` 和 `https:`，不能帶帳號密碼 |
-| `headers`           | 名字到字串。憑證引用物件整列拒絕         |
+| 欄位 | 內容 |
+| --- | --- |
+| `transport` | `http` |
+| `url` | 只收 `http:` 和 `https:`，不能帶帳號密碼 |
+| `headers` | 名字到字串。憑證引用物件整列拒絕 |
 | `credentialHeaders` | header 名到 prefix，標出哪幾個值來自憑證 |
 
 - `headers` 不是空的時候，`credentialHeaders` 一定要在，沒有憑證就給 `{}`。漏送會連不上，而不是憑證靜靜沒被遮。
@@ -403,14 +402,14 @@ HTTP 的 `connection`：
 
 stdio 的 `connection`：
 
-| 欄位            | 內容                                                                                   |
-| --------------- | -------------------------------------------------------------------------------------- |
-| `transport`     | `stdio`                                                                                |
-| `command`       | 必填，絕對路徑，不能含 NUL。包過沙箱的是包裝程式                                       |
-| `args`          | 字串陣列，預設空。每個都不能含 NUL                                                     |
-| `cwd`           | 絕對路徑，不能含 NUL，省略就用宿主的工作目錄                                           |
-| `env`           | 必填，子行程的整份環境。宿主不加自己的。名字和值都不能含 NUL，名字也不能是空的或含 `=` |
-| `credentialEnv` | 必填，`env` 裡值來自憑證的名字，沒有就給 `[]`。值要過 `check_value`                    |
+| 欄位 | 內容 |
+| --- | --- |
+| `transport` | `stdio` |
+| `command` | 必填，絕對路徑，不能含 NUL。包過沙箱的是包裝程式 |
+| `args` | 字串陣列，預設空。每個都不能含 NUL |
+| `cwd` | 絕對路徑，不能含 NUL，省略就用宿主的工作目錄 |
+| `env` | 必填，子行程的整份環境。宿主不加自己的。名字和值都不能含 NUL，名字也不能是空的或含 `=` |
+| `credentialEnv` | 必填，`env` 裡值來自憑證的名字，沒有就給 `[]`。值要過 `check_value` |
 
 宿主抓不到「送了 `[]` 但其實有憑證」。
 
@@ -464,12 +463,12 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 
 ### 收線的期限
 
-| 名稱                       | 值     | 管什麼                 |
-| -------------------------- | ------ | ---------------------- |
-| `REAP_BUDGET`              | 4.5 秒 | stdio 子行程的收線梯度 |
-| `GENERATION_CLOSE_TIMEOUT` | 5 秒   | 收一代                 |
-| `CLOSE_WAIT`               | 5.5 秒 | 宿主結束前等橋收完     |
-| `POOL_CLOSE_TIMEOUT`       | 6 秒   | 關池、停單份           |
+| 名稱 | 值 | 管什麼 |
+| --- | --- | --- |
+| `REAP_BUDGET` | 4.5 秒 | stdio 子行程的收線梯度 |
+| `GENERATION_CLOSE_TIMEOUT` | 5 秒 | 收一代 |
+| `CLOSE_WAIT` | 5.5 秒 | 宿主結束前等橋收完 |
+| `POOL_CLOSE_TIMEOUT` | 6 秒 | 關池、停單份 |
 
 順序由編譯期斷言守著。監督行程預設的 eof grace 也是 6 秒，要比 `CLOSE_WAIT` 長，這一條只寫在註解。
 
@@ -521,11 +520,11 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 
 狀態有 `connecting`、`reconnecting`（這兩個帶第幾次）、`connected`、`gave-up`、`unclosed`、`disabled`。`control` 對池裡叫這個 `serverName` 的每一份做。池裡沒有這個名字時，`status` 回空陣列，其他三個回錯。
 
-| 動作        | 做什麼                                                                                              | 什麼時候回錯       |
-| ----------- | --------------------------------------------------------------------------------------------------- | ------------------ |
-| `reconnect` | 換一個新的監督者，次數重算，`failOnStartupError` 的列也照 `reconnect` 重試                          | 停用中、`unclosed` |
-| `disable`   | 馬上不能呼叫，工具藏起來，連線在背景收                                                              | 池在關             |
-| `enable`    | 起新的監督者。手上有清單就馬上放回工具，不等連上；`reconnect.enabled: false` 的等連上。沒停用的不動 | `unclosed`         |
+| 動作 | 做什麼 | 什麼時候回錯 |
+| --- | --- | --- |
+| `reconnect` | 換一個新的監督者，次數重算，`failOnStartupError` 的列也照 `reconnect` 重試 | 停用中、`unclosed` |
+| `disable` | 馬上不能呼叫，工具藏起來，連線在背景收 | 池在關 |
+| `enable` | 起新的監督者。手上有清單就馬上放回工具，不等連上；`reconnect.enabled: false` 的等連上。沒停用的不動 | `unclosed` |
 
 - 停用只在記憶體裡，宿主重起就沒了。
 - 停用中的那一份取用時照樣交出，不會啟用它。
@@ -586,22 +585,22 @@ TypeScript 自己連的那條路用同一套規則，兩邊跑 `credentials-vect
 
 宿主的兩個選用參數給不經監督行程起宿主的情況用：
 
-| 參數                  | 誰帶                                     | 做什麼                                                  |
-| --------------------- | ---------------------------------------- | ------------------------------------------------------- |
-| `--mcp-groups-file`   | CLI 的 `--composition`、macOS 原生 serve | 把還沒收屍的領頭 pid 寫進檔，宿主卡住時由起它的那一邊收 |
-| `--mcp-stop-grace-ms` | macOS 原生 serve                         | 把前兩段的 2 秒縮短                                     |
+| 參數 | 誰帶 | 做什麼 |
+| --- | --- | --- |
+| `--mcp-groups-file` | CLI 的 `--composition`、macOS 原生 serve | 把還沒收屍的領頭 pid 寫進檔，宿主卡住時由起它的那一邊收 |
+| `--mcp-stop-grace-ms` | macOS 原生 serve | 把前兩段的 2 秒縮短 |
 
 ### 行程群組與 session
 
 子行程自成一個行程群組，但留在宿主的 session，不自己開。這樣收線能收整組（`npx` 底下的 `node` 也收得到），宿主死掉時監督行程也掃得到。
 
-| 情況                                     | 收得到嗎                                                                                                                                                                                                      |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 同一組的子孫                             | 收得到                                                                                                                                                                                                        |
-| 子孫換了組，沒換 session                 | 正常收線收不到。宿主死掉時，監督行程掃得到                                                                                                                                                                    |
-| 子孫自己 `setsid`                        | 收不到，有測試釘住這個限制                                                                                                                                                                                    |
-| 宿主死掉，有監督行程                     | 監督行程掃同一個 session，最多 8 輪，各送 SIGKILL。有送過、送不成或列不出行程時，監督行程的稽核記一筆 `event:"sweep"`。領頭可能在掃之前就死了，所以稽核的 `signalled` 不一定有它。領頭另有 `PR_SET_PDEATHSIG` |
-| 宿主死掉，沒有監督行程，或監督行程也被殺 | 只有領頭會死，子孫可能留著                                                                                                                                                                                    |
+| 情況 | 收得到嗎 |
+| --- | --- |
+| 同一組的子孫 | 收得到 |
+| 子孫換了組，沒換 session | 正常收線收不到。宿主死掉時，監督行程掃得到 |
+| 子孫自己 `setsid` | 收不到，有測試釘住這個限制 |
+| 宿主死掉，有監督行程 | 監督行程掃同一個 session，最多 8 輪，各送 SIGKILL。有送過、送不成或列不出行程時，監督行程的稽核記一筆 `event:"sweep"`。領頭可能在掃之前就死了，所以稽核的 `signalled` 不一定有它。領頭另有 `PR_SET_PDEATHSIG` |
+| 宿主死掉，沒有監督行程，或監督行程也被殺 | 只有領頭會死，子孫可能留著 |
 
 - `PR_SET_PDEATHSIG` 只在 Linux 有，綁的是起行程的執行緒。只有橋的執行緒起 stdio server，它在關完池之後才結束，所以正常收線不會被搶先殺掉。
 - 領頭是 set-user-ID、set-group-ID 或帶 capability 的執行檔時，exec 會清掉這個設定。自己 daemonize 的 server 也不受保護。
@@ -628,10 +627,10 @@ transport 關了算掉線，stdio 的[探活](#stdio-的探活)判卡死也照�
 
 主行程死了，但它的子行程還握著管線時：
 
-| 子行程還握著    | 結果                                                                                         |
-| --------------- | -------------------------------------------------------------------------------------------- |
-| stdout          | 下一次呼叫才發現：它送不出去或逾時，探活也送不出去，就重連。沒有呼叫之前狀態仍是 `connected` |
-| stdout 和 stdin | 等某一次呼叫逾時或被取消、探活也逾時才重連。走逾時那條路，預設是 60 秒加 15 秒               |
+| 子行程還握著 | 結果 |
+| --- | --- |
+| stdout | 下一次呼叫才發現：它送不出去或逾時，探活也送不出去，就重連。沒有呼叫之前狀態仍是 `connected` |
+| stdout 和 stdin | 等某一次呼叫逾時或被取消、探活也逾時才重連。走逾時那條路，預設是 60 秒加 15 秒 |
 
 ### 共用一個子行程的前提
 
@@ -645,10 +644,10 @@ transport 關了算掉線，stdio 的[探活](#stdio-的探活)判卡死也照�
 
 `stdioHost` 的欄位是 `parentEnv`、`spawner`、`systemReadable`、`serveHome`、`userHomes`。`parentEnv` 在底，範本的 `env` 疊上去。
 
-| `wrap`    | 換成                 | 做不到時             |
-| --------- | -------------------- | -------------------- |
-| `sandbox` | spawner 的 `--exec`  | 拒絕，不會退回直接起 |
-| `guard`   | spawner 的 `--guard` | 直接起               |
+| `wrap` | 換成 | 做不到時 |
+| --- | --- | --- |
+| `sandbox` | spawner 的 `--exec` | 拒絕，不會退回直接起 |
+| `guard` | spawner 的 `--guard` | 直接起 |
 
 「做不到」是：不是 Linux、沒有 spawner、沒有 `stdioHost`、`command` 不能執行。`guard` 另外要求檔頭是 `#!` 或 ELF。
 
@@ -667,25 +666,25 @@ CLI 的組合模式帶 `--live` 時，`parentEnv` 包含兩層 `.env` 的值，�
 
 宿主照 `@nexus/mcp-pool` 做，日誌和錯誤的英文也一樣。下面是不一樣的地方。
 
-| 項目                                 | 宿主                                                                             | TypeScript                                                                      |
-| ------------------------------------ | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| 斷線時的呼叫                         | [先重連](#呼叫時先重連)，確定沒執行的重送一次                                    | 直接失敗                                                                        |
-| 放棄之後                             | 工具留著，有對話開著、又沒關 `reconnect` 就[再試](#放棄之後再試)，在同一份上重起 | 工具藏起來，不再試，開著的對話停在舊的，新對話才拿到新的                        |
-| 停止重連的日誌、呼叫藏著的工具的錯誤 | 自己的句子，寫這裡會怎麼恢復                                                     | `until the plugin is assembled again`、`assemble the plugin again to reconnect` |
-| 手動重連、停用、啟用                 | 有                                                                               | 沒有                                                                            |
-| 建立那一份的取用                     | 最多等 5 秒                                                                      | `single` 不設上限                                                               |
-| 一則回應的大小                       | 16 MiB                                                                           | HTTP 不設上限                                                                   |
-| SSE 續傳                             | 最多 10 次                                                                       | 不續傳                                                                          |
-| `server/discover` 沒回               | stdio 10 秒後改走 `initialize`。HTTP 不改走，那次嘗試到 `connectTimeoutMs` 失敗  | 等 60 秒，stdio 才退回舊協定，HTTP 報錯                                         |
-| 啟動期限                             | stdio 30 秒；HTTP 預設 30 秒，可調（`connectTimeoutMs`）                         | stdio 不設上限；HTTP 只有每個請求的逾時                                         |
-| session 過期                         | 換新連線再送一次                                                                 | 那一次失敗，之後的走新連線                                                      |
-| `approval`                           | 整列拒絕                                                                         | 收下，不放進池的鍵                                                              |
-| `url`                                | 只收 `http:` 和 `https:`                                                         | 只要求非空                                                                      |
-| 網址帶帳密                           | 解設定時就拒                                                                     | 連線時才失敗                                                                    |
-| 規格外的欄位                         | 認得的形狀會丟掉多的欄位。有不認得的內容型別時整個原樣交回                       | 原樣留著                                                                        |
-| `taskSupport: 'required'` 的工具     | 擋不到，rmcp 沒有這一欄。只影響舊協定                                            | 呼叫前先擋                                                                      |
-| 短的 query 值                        | 在錯誤裡會遮                                                                     | 不到 8 個字的不收                                                               |
-| resources 的錯誤                     | 會遮                                                                             | 還沒遮                                                                          |
+| 項目 | 宿主 | TypeScript |
+| --- | --- | --- |
+| 斷線時的呼叫 | [先重連](#呼叫時先重連)，確定沒執行的重送一次 | 直接失敗 |
+| 放棄之後 | 工具留著，有對話開著、又沒關 `reconnect` 就[再試](#放棄之後再試)，在同一份上重起 | 工具藏起來，不再試，開著的對話停在舊的，新對話才拿到新的 |
+| 停止重連的日誌、呼叫藏著的工具的錯誤 | 自己的句子，寫這裡會怎麼恢復 | `until the plugin is assembled again`、`assemble the plugin again to reconnect` |
+| 手動重連、停用、啟用 | 有 | 沒有 |
+| 建立那一份的取用 | 最多等 5 秒 | `single` 不設上限 |
+| 一則回應的大小 | 16 MiB | HTTP 不設上限 |
+| SSE 續傳 | 最多 10 次 | 不續傳 |
+| `server/discover` 沒回 | stdio 10 秒後改走 `initialize`。HTTP 不改走，那次嘗試到 `connectTimeoutMs` 失敗 | 等 60 秒，stdio 才退回舊協定，HTTP 報錯 |
+| 啟動期限 | stdio 30 秒；HTTP 預設 30 秒，可調（`connectTimeoutMs`） | stdio 不設上限；HTTP 只有每個請求的逾時 |
+| session 過期 | 換新連線再送一次 | 那一次失敗，之後的走新連線 |
+| `approval` | 整列拒絕 | 收下，不放進池的鍵 |
+| `url` | 只收 `http:` 和 `https:` | 只要求非空 |
+| 網址帶帳密 | 解設定時就拒 | 連線時才失敗 |
+| 規格外的欄位 | 認得的形狀會丟掉多的欄位。有不認得的內容型別時整個原樣交回 | 原樣留著 |
+| `taskSupport: 'required'` 的工具 | 擋不到，rmcp 沒有這一欄。只影響舊協定 | 呼叫前先擋 |
+| 短的 query 值 | 在錯誤裡會遮 | 不到 8 個字的不收 |
+| resources 的錯誤 | 會遮 | 還沒遮 |
 
 宿主每一條錯誤出口是不是都遮過，沒有逐條量過。
 
@@ -699,10 +698,10 @@ TypeScript 的 `probeLiveness` 在宿主路徑上沒有作用，它問的是 `op
 
 取消一次呼叫時，送 `notifications/cancelled`，理由是 `cancelled`，不等 server 回：
 
-| 連線  | 舊協定                              | 新協定                           |
-| ----- | ----------------------------------- | -------------------------------- |
-| HTTP  | server 收到通知，那則 POST 也被中止 | 只看到 POST 被中止               |
-| stdio | 收到通知                            | 收到通知，但沒有新協定的 `_meta` |
+| 連線 | 舊協定 | 新協定 |
+| --- | --- | --- |
+| HTTP | server 收到通知，那則 POST 也被中止 | 只看到 POST 被中止 |
+| stdio | 收到通知 | 收到通知，但沒有新協定的 `_meta` |
 
 TypeScript 的 SDK 在新協定的 HTTP 上只中止 POST。呼叫逾時也會送通知，理由是 `request timeout`。
 
