@@ -178,12 +178,15 @@ function tintContrast(mode: Mode, theme: Theme, alpha: number): number {
  * 用量比例條有資料的三段：非文字 ≥ 3。顏色讀元件自己那一份（`features/cost/context-bar.tsx`）。面是頁面、浮層、
  * 可點列滑過的 `--muted`（疊在頁面與卡片上）。「剩下的」是軌道，不列。
  */
+/** `bg-<token>` 或 `bg-<token>/<透明度>`；別的寫法直接拋，不猜。 */
+function parseTint(tint: string): [name: string, alpha: number] {
+  const match = /^bg-([a-z-]+?)(?:\/(\d+))?$/.exec(tint);
+  if (match === null) throw new Error(`底色不是 bg-<token>(/<透明度>)：${tint}`);
+  return [match[1] as string, match[2] === undefined ? 1 : Number(match[2]) / 100];
+}
+
 const BAR_SEGMENTS = Object.entries(CONTEXT_PART_TINT).map(
-  ([part, tint]): [string, string, number] => {
-    const match = /^bg-([a-z-]+?)(?:\/(\d+))?$/.exec(tint);
-    if (match === null) throw new Error(`${part} 的底色不是 bg-<token>(/<透明度>)：${tint}`);
-    return [part, match[1] as string, match[2] === undefined ? 1 : Number(match[2]) / 100];
-  },
+  ([part, tint]): [string, string, number] => [part, ...parseTint(tint)],
 );
 
 function segmentContrast(
@@ -315,6 +318,14 @@ test('比例條的三段就是定案的顏色（不用 brand）', () => {
 });
 
 describe('量具自檢', () => {
+  test('讀得出比例條的底色與透明度，別的寫法拋錯', () => {
+    expect(parseTint('bg-status-done')).toEqual(['status-done', 1]);
+    expect(parseTint('bg-status-done/80')).toEqual(['status-done', 0.8]);
+    for (const tint of ['dark:bg-status-done', 'bg-(--brand)', 'text-status-done']) {
+      expect(() => parseTint(tint), tint).toThrow();
+    }
+  });
+
   test('每一疊底都有疊到——SG 的三個漸層停點都在（少了就只量平的底色，偏寬）', () => {
     for (const theme of THEMES) {
       expect(bases(theme)).toEqual([
