@@ -5,10 +5,11 @@
  * 退避拉到比測試長，連得回來只可能是使用者那一句叫起來的。怎麼起、什麼時候跳過見 `per-thread.fixture.ts`。
  */
 
+import { writeFile } from 'node:fs/promises';
 import { createServer, request as httpRequest } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { MCP_SERVER_STATE_MARKER } from '@nexus/tools';
 import {
@@ -24,6 +25,7 @@ import { describe, expect, it, onTestFailed, onTestFinished } from 'vitest';
 
 import { startSessionHttp } from '../../../packages/nexus-plugin-mcp/src/http-fixtures.js';
 import { MEMO_TEXT, MEMO_URI } from '../../../packages/nexus-plugin-mcp/src/resource-fixtures.js';
+import { CREDENTIALS_FILE } from './credentials.js';
 import { approvalAt, fetchWithCookie, foldTurn, wireTextOf as textOf } from './fixtures.js';
 import { fakeEndpoint, isMainCall } from './log-derived-history.fixture.js';
 import {
@@ -112,13 +114,21 @@ interface Setup {
   /** 幾台，各一道門；第一台叫 {@link SERVER}。 */
   readonly servers?: number;
   readonly config?: object;
+  /** 併進每一列 `connection` 的欄位。 */
+  readonly connection?: object;
   readonly start?: Parameters<typeof start>[4];
 }
 
 /**
  * 起一台 `serve`。模型照那一句裡的字做事：「叫」叫免問的工具、「要問」叫要核准的、「讀資源」讀資源；做完回「收工」。
  */
-async function serveWith({ composition, servers = 1, config = {}, start: options }: Setup) {
+async function serveWith({
+  composition,
+  servers = 1,
+  config = {},
+  connection = {},
+  start: options,
+}: Setup) {
   const gates = [];
   for (let index = 0; index < servers; index += 1) gates.push(await startGate());
   let calls = 0;
@@ -154,7 +164,7 @@ async function serveWith({ composition, servers = 1, config = {}, start: options
             `      config: ${JSON.stringify({
               serverName: index === 0 ? SERVER : `other${String(index)}`,
               approval: { default: 'ask', exempt: ['fetch_release_note'] },
-              connection: { transport: 'http', url: gate.url },
+              connection: { transport: 'http', url: gate.url, ...connection },
               reconnect: { initialDelayMs: 600_000, maxDelayMs: 600_000 },
               ...config,
             })}`,
@@ -405,6 +415,30 @@ describe.skipIf(SUPERVISOR === undefined).each(COMPOSITION_MODES)(
       expect(on.tools[0]?.status).toBe('done');
       expect(noticesIn(on.body)).toEqual([...seen, 'unavailable', 'available']);
       expect(JSON.stringify(on.body.messages)).not.toMatch(REASONS);
+    }, 120_000);
+
+    it('憑證找不到：補進受管憑證檔之後，組合模式再問一次就補上；沒開的說目前不能用，要新對話', async () => {
+      const { gate, say, running } = await serveWith({
+        composition,
+        connection: { headers: { 'X-Token': { credential: 'NEXUS_TEST_LATE' } } },
+      });
+      await gate.up();
+      const before = await say('a', '看');
+      expect(noticesIn(before.body)).toEqual([composition ? 'not-connected' : 'unavailable']);
+      expect(JSON.stringify(before.body.messages)).not.toContain('NEXUS_TEST_LATE');
+      await writeFile(
+        join(running.home, CREDENTIALS_FILE),
+        'version: 1\nrefs:\n  NEXUS_TEST_LATE: fake-late-token-0123\n',
+        { mode: 0o600 },
+      );
+      const after = await say('a', '看');
+      if (composition) {
+        expect(offers(after.body)).toContain(TOOL);
+        expect(noticesIn(after.body)).toEqual(['not-connected', 'available']);
+      } else {
+        expect(noticesIn(after.body)).toEqual(['unavailable']);
+      }
+      expect((await say('b', '叫')).tools[0]?.status).toBe('done');
     }, 120_000);
 
     it('回答到一半插話：那一輪不補，下一輪才補', async () => {
