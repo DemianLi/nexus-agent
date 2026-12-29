@@ -223,6 +223,11 @@ const ALLOWED: Readonly<Record<string, Entry>> = {
     literals: ['turn/start'],
     why: '讀 goal 輪的 `turn/start` 內容',
   },
+  'packages/nexus-plugin-mcp/src/sentence.ts': {
+    identity: 'CONTENT',
+    literals: ['turn/start'],
+    why: '讀 `turn/start` 的 `kind`，數使用者說到第幾句',
+  },
   'packages/nexus-plugin-permission-presets/src/index.ts': {
     identity: 'CONTENT',
     literals: ['session/end-seed'],
