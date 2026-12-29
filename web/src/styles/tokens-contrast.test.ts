@@ -174,6 +174,32 @@ function tintContrast(mode: Mode, theme: Theme, alpha: number): number {
 }
 
 /**
+ * 用量比例條有資料的三段（`features/cost/context-bar.tsx`）：非文字 ≥ 3。面是頁面、浮層、可點列滑過的 `--muted`
+ * （疊在頁面與卡片上）。「剩下的」是軌道，不列。
+ */
+const BAR_SEGMENTS: [string, string, number][] = [
+  ['系統提示', 'muted-foreground', 1],
+  ['工具定義', 'status-done', 0.8],
+  ['對話', 'status-done', 1],
+];
+
+function segmentContrast(
+  mode: Mode,
+  theme: Theme,
+  name: string,
+  alpha: number,
+  bg: string,
+): number {
+  const value = token(mode, theme, name) ?? '';
+  const oklch = /^oklch\(([^/)]*)\)$/.exec(value.trim());
+  if (oklch === null) throw new Error(`--${name} 不是不透明的 oklch()：${value}`);
+  const lookup = (other: string) =>
+    other === 'segment' ? `oklch(${oklch[1]} / ${alpha})` : token(mode, theme, other);
+  const under = bg === 'muted' ? onPagesAndCards(theme, mode) : bases(theme, mode);
+  return surfaceContrast(lookup, 'segment', bg, under).ratio;
+}
+
+/**
  * 捲軸的 thumb 是非文字（SC 1.4.11），要 ≥ 3。軌道透明，thumb 直接畫在捲動區所在的面上：頁面、卡片、側欄、浮層、
  * `glass-panel`（diff、工具結果框）、`--muted`、stage（程式碼區塊橫捲）；半透明的面疊在每一疊頁面上，muted、panel、stage
  * 另疊在卡片上。取最差的那一疊。
@@ -247,6 +273,15 @@ describe.each(MODES)('產生出來的 token 達到對比度目標：$name', (mod
     test.each(STATUS)(`${theme}：狀態色 %s 對底色 ≥ 5.2`, (status) => {
       expect(contrast(mode, theme, status, 'background')).toBeGreaterThanOrEqual(5.2 - ROUNDING);
     });
+
+    test.each(BAR_SEGMENTS)(
+      `${theme}：比例條的%s那一段對頁面、浮層、muted ≥ 3`,
+      (_, name, alpha) => {
+        for (const bg of ['background', 'popover', 'muted']) {
+          expect(segmentContrast(mode, theme, name, alpha, bg), bg).toBeGreaterThanOrEqual(3);
+        }
+      },
+    );
 
     test.each(THUMB_SOURCES)(
       `${theme}：捲軸 thumb（%s）對捲動區所在的每個面 ≥ 3`,

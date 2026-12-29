@@ -6,20 +6,20 @@
 
 切片、共用層、組裝層怎麼分、誰可以 import 誰，見 [`ARCHITECTURE.md`](ARCHITECTURE.md)。這張表只講元件。
 
-| 層                                    | 放什麼                                                                 | 規則                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ------------------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/components/ui/`                  | vendor 的 solid-glass 元件的 nexus 層（全部）                          | 只轉出 `src/vendor/solid-glass/components/ui/` 的原檔；加或更新照 vendor README 的「同步」（規格 §4.1）。本地修改寫在這一層或覆寫檔，登記在 [vendor README](src/vendor/solid-glass/README.md) 的「本地修改」。自己的元件不要放這裡                                                                                                                                                                                                                                                       |
-| `src/features/<切片>/`、`src/app/`    | 我們自己的元件                                                         | 切片按功能分（`tool/`、`threads/`、`queue/`…），組裝層放 `app/`，檔名不重複資料夾名                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `src/shared/blocks/`                  | 兩處以上共用的自製積木                                                 | 見下面「什麼時候抽」                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `src/shared/lib/`、各切片裡的 `*-view.ts` | 不畫畫面的邏輯與投影                                                   | 元件只讀它的結果                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `src/styles/`、`src/index.css`        | token 與全域樣式                                                       | token 只在這裡定義                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| 層                                        | 放什麼                                        | 規則                                                                                                                                                                                                                               |
+| ----------------------------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/components/ui/`                      | vendor 的 solid-glass 元件的 nexus 層（全部） | 只轉出 `src/vendor/solid-glass/components/ui/` 的原檔；加或更新照 vendor README 的「同步」（規格 §4.1）。本地修改寫在這一層或覆寫檔，登記在 [vendor README](src/vendor/solid-glass/README.md) 的「本地修改」。自己的元件不要放這裡 |
+| `src/features/<切片>/`、`src/app/`        | 我們自己的元件                                | 切片按功能分（`tool/`、`threads/`、`queue/`…），組裝層放 `app/`，檔名不重複資料夾名                                                                                                                                                |
+| `src/shared/blocks/`                      | 兩處以上共用的自製積木                        | 見下面「什麼時候抽」                                                                                                                                                                                                               |
+| `src/shared/lib/`、各切片裡的 `*-view.ts` | 不畫畫面的邏輯與投影                          | 元件只讀它的結果                                                                                                                                                                                                                   |
+| `src/styles/`、`src/index.css`            | token 與全域樣式                              | token 只在這裡定義                                                                                                                                                                                                                 |
 
 ## 只能用系統的值
 
 `src/styles/design-system.test.ts` 會掃元件原始碼的字串字面值，下面這些寫了就紅：
 
 - **顏色**：只用語意 token（`bg-card`、`text-muted-foreground`、`bg-muted`…）。不用 Tailwind 預設色板（`bg-red-500`、`text-white`、`bg-black/50`），不寫 `#fff`、`rgb(…)`。浮層的遮罩走 `--scrim`（vendor 的 dialog、alert-dialog、sheet 已由覆寫檔接上，自己寫的遮罩用 `bg-(--scrim)`）。
-- **字級**：只有 `text-ui`／`text-body`／`text-tip`／`text-micro` 四階。不用 `text-xs`／`text-sm`／`text-base`／`text-lg`，不寫 `text-[13px]`。`vendor/` 裡 SG 元件現有的任意值字級釘在測試的 `VENDOR_PINNED`。
+- **字級**：只有 `text-stat`／`text-ui`／`text-body`／`text-tip`／`text-micro` 五階。不用 `text-xs`／`text-sm`／`text-base`／`text-lg`，不寫 `text-[13px]`。`vendor/` 裡 SG 元件現有的任意值字級釘在測試的 `VENDOR_PINNED`。
 - **停用的透明度**：規則見 [`docs/development/web-ui.md`](../docs/development/web-ui.md) §5「互動狀態」。
 - **表面**：卡片與內層底用 `Surface`，不手寫 `bg-(--hover-faint) shadow-[inset_0_0_0_1px_var(--border)]`、`bg-card rounded-3xl`、`bg-card border rounded-3xl`。
 - **展開箭頭**：用 `Chevron`（照 SG 朝右、打開轉 90 度，#1687），不手寫 `transition-transform … rotate-90`（或跟著 `data-state=open` 轉的 `rotate-*`）。
@@ -50,10 +50,11 @@
 
 ## 字級的主次
 
-四階各有用途（[#1281](https://github.com/DemianLi/nexus-agent/issues/1281)）：
+五階各有用途（[#1281](https://github.com/DemianLi/nexus-agent/issues/1281)）：
 
 | 階                    | 用在                                                                                                           | 例                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | --------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `text-stat`（20／28） | 只給主數字；單位用 `text-ui`                                                                                   | 用量環明細的百分比                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `text-body`（14／23） | 內文，與本來就是內文大小的按鈕、選單項                                                                         | 對話、`Button` 預設（vendor 原文寫 `text-sm`，同字級）、下拉選單與 cmdk 的項目、右側欄的分頁鈕                                                                                                                                                                                                                                                                                                                      |
 | `text-ui`（13／18）   | **可以點的**與**當標題的**小字                                                                                 | 小字的可展開列（待辦、送出佇列、觀測與成本分頁的列）、輸入框底列的膠囊鈕、「這一輪的過程」、成本分頁的區段標題、卡片標頭（計劃、等待核准）；工具卡與工具段那一列的字照 SG（vendor `tool-steps` 寫死 13px／12.5px，#1682）；思考過程照 SG（vendor `reasoning` 標題 12.5px、內文框 13px，#1683）；狀態列執行中那一列照 SG（vendor `turn-status` 寫死 12.5px、高 20px，#1684；其他支仍是 `text-body`，落差記在 #1688） |
 | `text-tip`（12／16）  | 小字說明、附註、時間、計數                                                                                     | 工具名與摘要、`Badge`（vendor 原文寫 `text-xs`，同字級）、`xs` 按鈕（vendor 原文寫 `text-xs`：外觀照 SG，#1468 Q8、Q19 拿掉了 #1281 按鈕那一條，下面「按鈕不縮成 `text-tip`」管的是產品原始碼）、tooltip、快捷鍵提示、時間戳、popover 裡數字上面的欄位名、卡片裡單一區塊上面的小標籤（「子代理的對話」；工具卡的「參數」「結果」「錯誤」是 SG 結果框的標題，照 SG）、錯誤與提示句                                   |
@@ -73,22 +74,22 @@
 
 `Button` 是 vendor 的 SG 元件（`@/components/ui/button`）。全部的組合畫在 `guard/` 的測試頁（`?overlay=buttons`），高度與停用的透明度由 `guard/guard.test.ts` 量。
 
-| variant | 用在 |
-| --- | --- |
-| `default` | 這個面的主動作。一個面只有一顆（上面「一個面一顆實心按鈕」） |
-| `outline` | 次要動作；浮層的 Trigger |
-| `secondary` | 次要動作，要比 `outline` 再實一點的時候 |
-| `ghost` | 工具列、列上的圖示鈕這類不搶眼的動作 |
-| `destructive` | 刪除、停止這類不能輕易復原的動作 |
-| `glass` | 疊在內容上的玻璃鈕；`data-strong` 是同一塊玻璃再亮一階。產品原始碼目前沒有用到 |
-| `link` | 看起來是連結的按鈕 |
+| variant       | 用在                                                                           |
+| ------------- | ------------------------------------------------------------------------------ |
+| `default`     | 這個面的主動作。一個面只有一顆（上面「一個面一顆實心按鈕」）                   |
+| `outline`     | 次要動作；浮層的 Trigger                                                       |
+| `secondary`   | 次要動作，要比 `outline` 再實一點的時候                                        |
+| `ghost`       | 工具列、列上的圖示鈕這類不搶眼的動作                                           |
+| `destructive` | 刪除、停止這類不能輕易復原的動作                                               |
+| `glass`       | 疊在內容上的玻璃鈕；`data-strong` 是同一塊玻璃再亮一階。產品原始碼目前沒有用到 |
+| `link`        | 看起來是連結的按鈕                                                             |
 
-| size | 高度 | 字級 | 用在 |
-| --- | --- | --- | --- |
-| `xs`／`icon-xs` | 24 | 12 | 卡片標頭、列裡面的小動作 |
-| `sm`／`icon-sm` | 28 | 0.8rem（vendor 原樣，釘在 `VENDOR_PINNED`） | 密一點的工具列 |
-| `default`／`icon` | 32 | 14 | 一般 |
-| `lg`／`icon-lg` | 36 | 14 | 需要大一點的點擊區 |
+| size              | 高度 | 字級                                        | 用在                     |
+| ----------------- | ---- | ------------------------------------------- | ------------------------ |
+| `xs`／`icon-xs`   | 24   | 12                                          | 卡片標頭、列裡面的小動作 |
+| `sm`／`icon-sm`   | 28   | 0.8rem（vendor 原樣，釘在 `VENDOR_PINNED`） | 密一點的工具列           |
+| `default`／`icon` | 32   | 14                                          | 一般                     |
+| `lg`／`icon-lg`   | 36   | 14                                          | 需要大一點的點擊區       |
 
 - 只有圖示的鈕用 `icon*` 尺寸，並給 `aria-label`。
 - 停用用原生的 `disabled`，畫成 50% 透明、點不到。停用了還要讓人聚焦得到、聽得到原因的（鎖住的 Pick），用 `aria-disabled`，不用 `disabled`。
@@ -101,7 +102,7 @@
 **token**
 
 - 顏色用 SG 與 shadcn 的語意名：`--background`、`--foreground`、`--card`、`--muted-foreground`、`--destructive`…，成對的前景加 `-foreground`。SG 自己的一組用它的前綴或用途名（`--glass-*`、`--status-*`、`--panel`、`--hover-faint`）。nexus 加的也取語意名，不取外觀名：`--brand`、`--success`、`--scrim`。
-- 字級是 `--text-<用途>`（`ui`、`body`、`tip`、`micro`），行高是 `--text-<用途>--line-height`。圓角是 `--radius-<階或用途>`（`--radius-row`）。
+- 字級是 `--text-<用途>`（`stat`、`ui`、`body`、`tip`、`micro`），行高是 `--text-<用途>--line-height`。圓角是 `--radius-<階或用途>`（`--radius-row`）。
 - 名字說用途，不說值：不取 `--gray-200`、`--text-13`。
 - 新增、刪除、改值都要 demian 核可（規格 §13.6）；加了 `--text-*`、`--radius-*` 還要登記 `cn`（下一節）。
 
@@ -138,54 +139,54 @@ token、基礎元件的 nexus 層與共用元件不直接刪（規格 §13.6）�
 
 `src/components/ui/` 的每一個檔一列。
 
-| 元件 | 用在哪 | 預覽 |
-| --- | --- | --- |
-| `alert-dialog` | 要使用者確認才繼續的對話框（刪除、放棄草稿）；不能點外面關掉 | `alert-dialog` |
-| `attachment` | 附件的一格：檔名、狀態、移除鈕；輸入框底下的草稿附件與已送出的附件 | `attachments` |
-| `badge` | 短的狀態或分類標籤，不能點 | 總覽 |
-| `bubble` | 對話裡一則訊息的泡泡與成組的泡泡 | `messages` |
-| `button` | 所有按鈕；variant 與尺寸見上面〈`Button` 的 variant 與尺寸〉 | `buttons` |
-| `card` | 有邊界的一塊內容，帶標題、說明、內容、頁尾 | 總覽 |
-| `collapsible` | 可收合的一段：一列 Trigger 加一塊內容 | `collapsibles` |
-| `command` | 可搜尋、鍵盤上下選的清單（模型選單、斜線指令） | `command`、`composer-menu` |
-| `composer` | 輸入框的外殼：文字區加底下那一排 | `composer-idle` |
-| `context-ring` | context 用量的圓環 | `composer-idle` |
-| `dialog` | 一般對話框；要使用者確認才繼續的用 `alert-dialog` | `dialog` |
-| `diff-view` | 檔案變更的 diff 與增刪行數 | `diff-view`、`diff-stats` |
-| `dot-loader` | 三個點的讀取中；沒有報讀名稱，旁邊要有同義的字 | `transcript-rows` |
-| `dropdown-menu` | 按鈕打開的動作選單；選值用 `command` 或 radio 項 | `dropdown`、`dropdown-keyboard` |
-| `empty` | 空狀態：圖示、標題、說明 | `trace-empty`、`transcript-rows` |
-| `input-group` | 輸入欄位加前後的附加物（圖示、按鈕） | 總覽、`command` |
-| `input` | 單行文字輸入 | 總覽、`fields` |
-| `message-scroller` | 對話流的捲動容器：貼底、定位到某一則、回到底部的鈕 | `messages` |
-| `message` | 對話裡一則訊息的版面：頭像、標頭、內容、頁尾 | `messages` |
-| `popover` | 錨在 Trigger 旁、可以放任意內容的浮層 | `cost`、總覽 |
-| `questionnaire` | 模型提問的面板：單選、多選、自填，上一題下一題 | `questionnaire` |
-| `reasoning` | 思考過程：可收合的一列 | `reasoning` |
-| `separator` | 橫或直的分隔線 | `primitives` |
-| `sheet` | 從邊上滑出的面板（窄螢幕的側欄與右側欄） | `sheet` |
-| `sidebar` | 側欄的骨架：容器、群組、選單列、列上的選項鈕 | `desktop-sidebar`、`mobile-sidebar` |
-| `skeleton` | 內容還沒到時的佔位塊 | `primitives` |
-| `sonner` | toast 通知；`Toaster` 只在 `App` 放一個，其他地方呼叫 `toast()` | `primitives` |
-| `status-glyph` | 一輪的狀態圖示（執行中、完成、失敗） | `turn-status` |
-| `textarea` | 多行文字輸入 | `fields`、`feedback` |
-| `tool-steps` | 工具呼叫：一步（`StepRow`）、一段（`StepGroup`）、輸出區塊 | `tool-steps`、`tool-cards` |
-| `tooltip` | 滑鼠停留或聚焦時的短說明；不放必要資訊 | 總覽 |
-| `turn-status` | 狀態列執行中的那一列 | `turn-status` |
+| 元件               | 用在哪                                                             | 預覽                                |
+| ------------------ | ------------------------------------------------------------------ | ----------------------------------- |
+| `alert-dialog`     | 要使用者確認才繼續的對話框（刪除、放棄草稿）；不能點外面關掉       | `alert-dialog`                      |
+| `attachment`       | 附件的一格：檔名、狀態、移除鈕；輸入框底下的草稿附件與已送出的附件 | `attachments`                       |
+| `badge`            | 短的狀態或分類標籤，不能點                                         | 總覽                                |
+| `bubble`           | 對話裡一則訊息的泡泡與成組的泡泡                                   | `messages`                          |
+| `button`           | 所有按鈕；variant 與尺寸見上面〈`Button` 的 variant 與尺寸〉       | `buttons`                           |
+| `card`             | 有邊界的一塊內容，帶標題、說明、內容、頁尾                         | 總覽                                |
+| `collapsible`      | 可收合的一段：一列 Trigger 加一塊內容                              | `collapsibles`                      |
+| `command`          | 可搜尋、鍵盤上下選的清單（模型選單、斜線指令）                     | `command`、`composer-menu`          |
+| `composer`         | 輸入框的外殼：文字區加底下那一排                                   | `composer-idle`                     |
+| `context-ring`     | context 用量的圓環                                                 | `composer-idle`                     |
+| `dialog`           | 一般對話框；要使用者確認才繼續的用 `alert-dialog`                  | `dialog`                            |
+| `diff-view`        | 檔案變更的 diff 與增刪行數                                         | `diff-view`、`diff-stats`           |
+| `dot-loader`       | 三個點的讀取中；沒有報讀名稱，旁邊要有同義的字                     | `transcript-rows`                   |
+| `dropdown-menu`    | 按鈕打開的動作選單；選值用 `command` 或 radio 項                   | `dropdown`、`dropdown-keyboard`     |
+| `empty`            | 空狀態：圖示、標題、說明                                           | `trace-empty`、`transcript-rows`    |
+| `input-group`      | 輸入欄位加前後的附加物（圖示、按鈕）                               | 總覽、`command`                     |
+| `input`            | 單行文字輸入                                                       | 總覽、`fields`                      |
+| `message-scroller` | 對話流的捲動容器：貼底、定位到某一則、回到底部的鈕                 | `messages`                          |
+| `message`          | 對話裡一則訊息的版面：頭像、標頭、內容、頁尾                       | `messages`                          |
+| `popover`          | 錨在 Trigger 旁、可以放任意內容的浮層                              | `cost`、總覽                        |
+| `questionnaire`    | 模型提問的面板：單選、多選、自填，上一題下一題                     | `questionnaire`                     |
+| `reasoning`        | 思考過程：可收合的一列                                             | `reasoning`                         |
+| `separator`        | 橫或直的分隔線                                                     | `primitives`                        |
+| `sheet`            | 從邊上滑出的面板（窄螢幕的側欄與右側欄）                           | `sheet`                             |
+| `sidebar`          | 側欄的骨架：容器、群組、選單列、列上的選項鈕                       | `desktop-sidebar`、`mobile-sidebar` |
+| `skeleton`         | 內容還沒到時的佔位塊                                               | `primitives`                        |
+| `sonner`           | toast 通知；`Toaster` 只在 `App` 放一個，其他地方呼叫 `toast()`    | `primitives`                        |
+| `status-glyph`     | 一輪的狀態圖示（執行中、完成、失敗）                               | `turn-status`                       |
+| `textarea`         | 多行文字輸入                                                       | `fields`、`feedback`                |
+| `tool-steps`       | 工具呼叫：一步（`StepRow`）、一段（`StepGroup`）、輸出區塊         | `tool-steps`、`tool-cards`          |
+| `tooltip`          | 滑鼠停留或聚焦時的短說明；不放必要資訊                             | 總覽                                |
+| `turn-status`      | 狀態列執行中的那一列                                               | `turn-status`                       |
 
 ### 共用元件
 
 兩處以上共用的自製積木（什麼時候抽見[下面](#什麼時候抽共用元件)）。
 
-| 元件 | 檔 | 用在哪 | 預覽 |
-| --- | --- | --- | --- |
-| `RowTrigger` | `shared/blocks/row-trigger.tsx` | 可展開的一列：底色、最小高度、圓角、過渡；`fit="card"` 嵌在卡片裡，`fit="bare"` 自己就是一列 | `collapsibles`、`cost` |
-| `Chevron` | `shared/blocks/chevron.tsx` | 展開箭頭，跟著外層的 `data-state` 轉，或用 `open` 直接給 | `collapsibles` |
-| `ChatBubble` | `shared/blocks/chat-bubble.tsx` | 對話裡的文字泡泡：人的話靠右、子代理寄來的話靠左 | `messages` |
-| `MonoBlock` | `shared/blocks/mono-block.tsx` | 夾在說明文字裡的等寬字小框；有標題、有細線的內層底用 `Surface tone="stage"` | `stage-surfaces` |
-| `Surface` | `shared/blocks/surface.tsx` | 卡片與內層底：`raised` 浮起來的卡片、`stage` 內層底、`docked` 貼在輸入框上方的卡片 | `stage-surfaces`、`tool-cards` |
-| `CopyButton` | `shared/blocks/copy-button.tsx` | 複製鈕：交付卡的路徑、回覆、程式碼區塊共用同一套行為與回饋；沒有 toast 的畫面（嵌入版）用 `CopyFeedbackContext` 換掉回饋 | `stage-surfaces`、`messages` |
-| `SkipLink` | `shared/blocks/skip-link.tsx` | 跳過連結：獨立頁面的第一個 Tab 停點，平常 sr-only、聚焦才浮在左上角，按下去焦點跳過側欄落到對話區 | `skip-link` |
+| 元件         | 檔                              | 用在哪                                                                                                                   | 預覽                           |
+| ------------ | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------ |
+| `RowTrigger` | `shared/blocks/row-trigger.tsx` | 可展開的一列：底色、最小高度、圓角、過渡；`fit="card"` 嵌在卡片裡，`fit="bare"` 自己就是一列                             | `collapsibles`、`cost`         |
+| `Chevron`    | `shared/blocks/chevron.tsx`     | 展開箭頭，跟著外層的 `data-state` 轉，或用 `open` 直接給                                                                 | `collapsibles`                 |
+| `ChatBubble` | `shared/blocks/chat-bubble.tsx` | 對話裡的文字泡泡：人的話靠右、子代理寄來的話靠左                                                                         | `messages`                     |
+| `MonoBlock`  | `shared/blocks/mono-block.tsx`  | 夾在說明文字裡的等寬字小框；有標題、有細線的內層底用 `Surface tone="stage"`                                              | `stage-surfaces`               |
+| `Surface`    | `shared/blocks/surface.tsx`     | 卡片與內層底：`raised` 浮起來的卡片、`stage` 內層底、`docked` 貼在輸入框上方的卡片                                       | `stage-surfaces`、`tool-cards` |
+| `CopyButton` | `shared/blocks/copy-button.tsx` | 複製鈕：交付卡的路徑、回覆、程式碼區塊共用同一套行為與回饋；沒有 toast 的畫面（嵌入版）用 `CopyFeedbackContext` 換掉回饋 | `stage-surfaces`、`messages`   |
+| `SkipLink`   | `shared/blocks/skip-link.tsx`   | 跳過連結：獨立頁面的第一個 Tab 停點，平常 sr-only、聚焦才浮在左上角，按下去焦點跳過側欄落到對話區                        | `skip-link`                    |
 
 - **新增基礎元件或共用元件要同時加一列**，並且在測試頁畫出來（沒有合適的子頁就加一個）。`src/components/ui/components-doc.test.ts` 會紅：`ui/` 有檔沒有列、有列沒有檔、共用元件那張表寫的檔不存在或沒有匯出那個名字、預覽寫的子頁不存在。
 - 測試擋不到的：新抽了一個共用元件卻沒加列（`ui/` 之外沒有固定的資料夾可以對），以及預覽那一頁是不是真的畫了這個元件。抽的那張 PR 自己加列、開目錄看一眼。

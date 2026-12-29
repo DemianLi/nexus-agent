@@ -8,5 +8,5 @@ import { createCn } from 'cn/config';
  * 這裡的字級名與圓角名（`row`）要跟 `index.css` `@theme` 的 `--text-*`、`--radius-row` 一致；`utils.test.ts` 會逐個對字級。
  */
 export const cn = createCn({
-  extend: { theme: { text: ['ui', 'body', 'tip', 'micro'], radius: ['row'] } },
+  extend: { theme: { text: ['stat', 'ui', 'body', 'tip', 'micro'], radius: ['row'] } },
 });

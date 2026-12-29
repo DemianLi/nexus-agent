@@ -2159,7 +2159,8 @@ describe('用量環（#528；#1591 換成 SG 的 ContextRing）', () => {
       /^Enter 排隊・(⌘|Ctrl\+)Enter 插話$/,
     );
     fireEvent.click(meter);
-    expect(screen.getByTestId('context-meter-input').textContent).toBe('4,321 token');
+    expect(screen.getByTestId('context-meter-percent').textContent).toBe('約 75%');
+    expect(screen.getByTestId('context-meter-limit').textContent).toContain('3／4 則');
   });
 
   it('點開明細之後底下換成核准面板：明細跟著關，不浮在面板上', async () => {
@@ -2181,10 +2182,10 @@ describe('用量環（#528；#1591 換成 SG 的 ContextRing）', () => {
     render(<App client={client} />);
 
     fireEvent.click(await screen.findByRole('button', { name: /^對話用量：/ }));
-    expect(screen.getByRole('dialog', { name: '對話用量' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: '已使用' })).toBeTruthy();
     release();
     await screen.findByTestId('approval-card');
-    expect(screen.queryByRole('dialog', { name: '對話用量' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: '已使用' })).toBeNull();
   });
 });
 
