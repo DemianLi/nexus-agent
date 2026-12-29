@@ -24,12 +24,7 @@ const temps = useTempDirs();
 
 const SUPERVISOR = process.env.NEXUS_SUPERVISOR_BIN;
 const COMPOSITION = process.env.NEXUS_COMPOSITION_BIN;
-const SERVE = fileURLToPath(new URL('./serve.ts', import.meta.url));
-const TSX = import.meta.resolve('tsx');
-const SOURCE_PATHS =
-  process.env.TSX_TSCONFIG_PATH === undefined
-    ? {}
-    : { TSX_TSCONFIG_PATH: process.env.TSX_TSCONFIG_PATH };
+const SERVE = fileURLToPath(new URL('../lib/serve.js', import.meta.url));
 const LISTENING_URL = /nexus-agent 在 (http:\/\/127\.0\.0\.1:\d+)\//u;
 const MCP_PLUGIN = '@nexus/plugin-mcp';
 
@@ -103,13 +98,12 @@ async function start(
     );
   }
   const port = await freePort();
-  const child = spawnServe(['--import', TSX, SERVE, '--port', String(port), '--patch', patch], {
+  const child = spawnServe([SERVE, '--port', String(port), '--patch', patch], {
     cwd: dir,
     env: {
       PATH: process.env.PATH ?? '',
       HOME: home,
       NEXUS_AGENT_HOME: harnessHome,
-      ...SOURCE_PATHS,
     },
   });
   children.push(child);

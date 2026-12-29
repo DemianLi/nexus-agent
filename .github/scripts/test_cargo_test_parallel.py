@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -183,6 +187,71 @@ class CargoTestParallel(unittest.TestCase):
         code, output = self.run_script()
         self.assertEqual(code, 0, output)
         self.assertIn('8/8 支執行檔', output)
+
+    def rounds(self, limit: float = 60.0) -> list[str]:
+        binaries = mod.test_binaries(''.join(json.dumps(m) + '\n' for m in self.messages))
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            mod.measure(binaries, limit)
+        return out.getvalue().splitlines()
+
+    def test_seven_more_rounds_alternate_and_never_change_the_result(self) -> None:
+        """`supervisor` 旁邊有別支就紅：並排那四遍紅，單獨那三遍與決定紅綠的那一遍綠。"""
+        running = self.root / 'running'
+        running.mkdir()
+        body = f'touch "{running}/$$"\n%srm "{running}/$$"\n%s'
+        failure = '\n'.join(['---- crowded_test stdout ----', *(f'line {i}' for i in range(40)), '', '', 'failures:', '    crowded_test', '', 'test result: FAILED. 0 passed; 1 failed; 0 ignored;'])
+        # 一直看到別支出現為止，最多 1 秒：兩支誰先開始都會撞上。
+        crowded = (
+            f'i=0; while [ $i -lt 20 ]; do i=$((i+1)); sleep 0.05\n'
+            f'[ "$(ls "{running}" | wc -l)" = 1 ] || {{ rm "{running}/$$"; cat <<X\nfailures:\n\n{failure}\nX\nexit 101; }}\ndone\n'
+        )
+        self.add('t0', body % ('sleep 0.5\n', GREEN))
+        self.add('supervisor', body % (crowded, GREEN))
+        code, output = self.run_script()
+        self.assertEqual(code, 0, output)
+        self.assertNotIn('::error::', output)
+        rows = [line for line in output.splitlines() if line.startswith('量測 ')]
+        for index, (row, mode) in enumerate(zip(rows, mod.ROUNDS, strict=True), 1):
+            red = 'supervisor::crowded_test' if mode == '並排' else '無'
+            self.assertRegex(row, rf'^量測 {mode} {index} \d+\.\d supervisor=\d+\.\d 紅={red}$')
+        self.assertEqual(output.count('\nline 29\n'), 4)
+        self.assertNotIn('line 30', output)
+
+    def test_a_red_run_is_not_measured(self) -> None:
+        self.add('bad', RED)
+        code, output = self.run_script()
+        self.assertEqual(code, 1, output)
+        self.assertNotIn('量測', output)
+
+    def test_supervisor_starts_first_when_side_by_side(self) -> None:
+        for name in ('host', 'a', 'b', 'c', 'd', 'supervisor'):
+            self.add(name, f'echo {name} >> "{self.root}/order"\nsleep 0.2\n{GREEN}')
+        order = self.root / 'order'
+        self.assertEqual(len(self.rounds()), 7)
+        first = order.read_text(encoding='utf-8').split()[:6]
+        self.assertIn('supervisor', first[:4])
+        self.assertEqual(set(first[4:]), {'c', 'd'})
+
+    def test_a_binary_that_cannot_start_is_only_printed(self) -> None:
+        self.add('gone')
+        (self.root / 'exe' / 'gone').unlink()
+        rows = [line for line in self.rounds() if line.startswith('量測 ')]
+        self.assertEqual(len(rows), 7)
+        self.assertRegex(rows[0], r' supervisor=無 紅=gone::（起不來：')
+
+    def test_the_limit_stops_the_round_and_its_descendants(self) -> None:
+        self.add('supervisor', f'sleep 321 &\necho $! > "{self.root}/child"\nwait\n')
+        start = time.monotonic()
+        lines = self.rounds(limit=1.0)
+        self.assertLess(time.monotonic() - start, 20)
+        self.assertRegex(lines[0], r'^量測 並排 1 \d+\.\d supervisor=\d+\.\d 紅=supervisor::（到了時間上限')
+        self.assertTrue(lines[-1].startswith('量測停：'), lines)
+        self.assertEqual(sum(line.startswith('量測 ') for line in lines), 1)
+        child = (self.root / 'child').read_text(encoding='utf-8').strip()
+        state = Path(f'/proc/{child}/stat')
+        if Path('/proc/self/stat').exists():
+            # 被 init 收走，或還是殭屍。
+            self.assertTrue(not state.exists() or re.search(r'\) Z ', state.read_text(encoding='utf-8')), child)
 
     def test_named_binaries_exist(self) -> None:
         """改了測試檔名而沒改清單，`ALONE` 那支會悄悄回到同時跑。"""
