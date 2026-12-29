@@ -303,6 +303,13 @@ describe('逐輪的列', () => {
     // 別輪變大，這一輪的百分比與長度也跟著變。
     expect(sameTurnRow(first[1]!, grown[1]!)).toBe(false);
     expect(sameTurnRow(first[1]!, costTurnRows(meter, new Set(), none)[1]!)).toBe(false);
+    // 只有輪外變大：這兩輪的字與長度都沒變，百分比變了。
+    const outsideGrew = costTurnRows(
+      meterView({ turns: [meterTurn(0), meterTurn(1)], outside: span({ inputTokens: 900 }) }),
+      new Set([0]),
+      none,
+    );
+    expect(sameTurnRow(first[1]!, outsideGrew[1]!)).toBe(false);
   });
 });
 

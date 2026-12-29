@@ -204,14 +204,14 @@ describe('總用量與每一輪', () => {
   it('快取沒記：那一格寫沒記、沒有分色比例條、三行沒有百分比、每輪一種顏色，每輪百分比照寫', async () => {
     await show(
       meterView({
-        turns: [meterTurn(0, four(100, undefined, 10)), meterTurn(1, four(200, undefined, 20))],
+        turns: [meterTurn(0, four(100, undefined, 10)), meterTurn(1, four(170, 30, 20))],
         outside: span(four(0, undefined, 0, { steps: 0 })),
       }),
     );
     const totals = screen.getByTestId('cost-totals');
     expect(within(totals).queryByTestId('context-bar')).toBeNull();
     const lines = within(totals).getAllByTestId('cost-line');
-    expect(lines.map((line) => line.textContent)).toEqual(['輸入300', '快取讀沒記', '輸出30']);
+    expect(lines.map((line) => line.textContent)).toEqual(['輸入270', '快取讀沒記', '輸出30']);
     for (const row of turnRows()) {
       expect(row.querySelectorAll('[data-part]')).toHaveLength(1);
       expect(shareOf(row)).toMatch(/%$/u);
@@ -326,7 +326,22 @@ describe('那句話當標題', () => {
       state,
       script,
       trace([
-        turn(2, { seq: 20, kind, calls: [call(1, { reply: { seq: 25, messageId: 'run-a', time: 0, textChars: 1, reasoningChars: 0, toolCalls: 0 } })] }),
+        turn(2, {
+          seq: 20,
+          kind,
+          calls: [
+            call(1, {
+              reply: {
+                seq: 25,
+                messageId: 'run-a',
+                time: 0,
+                textChars: 1,
+                reasoningChars: 0,
+                toolCalls: 0,
+              },
+            }),
+          ],
+        }),
       ]),
     );
     mount(withMeter(traced, script, meter(kind)));
@@ -360,10 +375,33 @@ describe('那句話當標題', () => {
     ['子代理來信', 'agent-message', '子代理來信'],
   ] as const)('%s：寫種類加時刻', async (name, kind, label) => {
     await live(
-      (script) => (name === '內文沒載入' ? [] : [...script.human('inbox:x', '不是這一輪的話')]),
+      (script) =>
+        name === '內文沒載入' ? [] : [...script.human('inbox:x', '不是開輪的話'), ...reply(script)],
       kind,
     );
     expect(titles()[0]).toMatch(kindAndTime(label));
+  });
+
+  it('第一次模型呼叫之後的插話不當標題', async () => {
+    const script = new Script();
+    const state = reduceAll(emptyConversation(), [
+      script.running(),
+      ...script.ai('a', { text: '好' }),
+      ...script.human('inbox:s', '中途插話'),
+      ...script.ai('b', { text: '收到' }),
+    ]);
+    const answered = (id: number, messageId: string) =>
+      call(id, {
+        reply: { seq: id, messageId, time: 0, textChars: 1, reasoningChars: 0, toolCalls: 0 },
+      });
+    const traced = withTrajectory(
+      state,
+      script,
+      trace([turn(2, { seq: 20, calls: [answered(1, 'run-a'), answered(2, 'run-b')] })]),
+    );
+    mount(withMeter(traced, script, meter()));
+    await act(async () => {});
+    expect(titles()[0]).toMatch(kindAndTime('人的訊息'));
   });
 
   it('沒有軌跡投影的即時對話：寫種類加時刻', async () => {
