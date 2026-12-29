@@ -151,6 +151,35 @@ describe('重連時歷史被拒：保留畫面（#1601 `N1345`）', () => {
     expect(replies(result)).toEqual(['m-live', 'm-after-restart']);
   });
 
+  it('舊的人話標成不能再拿來認輪；重接成功重折的不標', async () => {
+    const rejected: ThreadHistoryOutcome = { kind: 'rejected', message: '這個組裝沒有落盤' };
+    const script = new Script();
+    const latest: ThreadHistoryOutcome = {
+      kind: 'ok',
+      result: {
+        events: script.human('history-3', '舊話').map(({ seq: _seq, ...frame }) => frame as Event),
+        firstSeq: 0,
+        throughSeq: 999,
+        hasMore: false,
+        legacy: false,
+      },
+    };
+    const harness = scriptedClient([latest, rejected, latest]);
+    const { result } = renderHook(() => useConversation({ client: harness.client, threadId: 't' }));
+    await tick();
+    const stale = () =>
+      result.current.state.entries.map(
+        (entry) => entry.kind === 'human' && entry.turnKeyStale === true,
+      );
+    expect(stale()).toEqual([false]);
+    harness.latest().end();
+    await tick(FIRST_RETRY_MS);
+    expect(stale()).toEqual([true]);
+    harness.latest().end();
+    await tick(FIRST_RETRY_MS);
+    expect(stale()).toEqual([false]);
+  });
+
   it('第一次開線歷史就被拒：照舊從空的開始', async () => {
     const harness = scriptedClient([{ kind: 'rejected', message: '這個組裝沒有落盤' }]);
     const { result } = renderHook(() => useConversation({ client: harness.client, threadId: 't' }));

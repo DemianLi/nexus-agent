@@ -176,6 +176,15 @@ export interface WireClaimedInput {
   readonly source?: WireClaimedSource;
 }
 
+/** 開一輪而被領走的那一件（{@link InboxPayload.claimed}）。 */
+export interface WireClaimedTurnInput extends WireClaimedInput {
+  /**
+   * 這一輪 `turn/start` 的 `seq`：同 `TokenMeterTurn.seq`，也是重新載入後那句人話 `history-<seq>` 的號。
+   * 舊的伺服器不送。
+   */
+  readonly seq?: number;
+}
+
 /**
  * {@link WireClaimedInput.source}：不是人送的來源。`agent-message` 多帶寄件人（[#863](https://github.com/DemianLi/nexus-agent/issues/863)），
  * 畫面據它畫「某某子代理說：…」；它的 `text` 已拿掉給模型看的英文前綴。
@@ -217,7 +226,7 @@ export interface InboxPayload {
    * 這一顆是因為這一件被領走開跑而送的：畫面據它畫人的泡泡。**只有領走那一顆帶**，送出、改、刪都不帶；歷史也不帶
    * （人的泡泡在歷史裡由那一輪的 human 訊息畫）。
    */
-  readonly claimed?: WireClaimedInput;
+  readonly claimed?: WireClaimedTurnInput;
   /**
    * 這一顆是因為整條插話被領走、送進模型而送的：畫面據它在這一輪裡接著畫人的泡泡，照送出的先後。規則同
    * {@link claimed}：只有領走那一顆帶，歷史也不帶（歷史裡由那幾則 human 訊息畫）。

@@ -258,6 +258,7 @@ export type {
   InboxPayload,
   SettleNoticePayload,
   WireClaimedInput,
+  WireClaimedTurnInput,
   WireQueuedInput,
   WireSessionReference,
   WireSettleReason,

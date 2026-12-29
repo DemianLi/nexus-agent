@@ -3131,6 +3131,7 @@ export class ThreadPump {
         {
           turn: {
             ...claimed,
+            seq: turnStart.seq,
             text: referenced?.text ?? claimed.text,
             ...(referenced === undefined ? {} : { references: referenced.references }),
           },

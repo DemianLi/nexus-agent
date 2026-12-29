@@ -589,3 +589,54 @@ describe('inbox：背景子代理的結算通知不是人話（#840）', () => {
     ]);
   });
 });
+
+describe('claimed 的 seq：開輪那句的輪次鍵', () => {
+  const turnSeqs = (...frames: Event[]) =>
+    fold(...frames).entries.map((entry) => (entry.kind === 'human' ? entry.turnSeq : 'not-human'));
+
+  it('claimed 帶的 seq 記成 turnSeq，0 也算；claimedNextStep 帶了也不讀', () => {
+    expect(
+      turnSeqs(
+        inboxFrame({
+          items: [],
+          claimed: { id: 'a', text: '開輪', seq: 0 },
+          claimedNextStep: [{ id: 'b', text: '插話', seq: 7 }],
+        }),
+      ),
+    ).toEqual([0, undefined]);
+  });
+
+  it.each([
+    ['沒帶（舊伺服器）', undefined],
+    ['字串', '3'],
+    ['負數', -1],
+    ['小數', 1.5],
+  ])('%s：不給 turnSeq，人話照畫', (_name, seq) => {
+    const state = fold(inboxFrame({ items: [], claimed: { id: 'a', text: '話', seq } }));
+    expect(state.entries).toEqual([{ kind: 'human', id: 'inbox:a', text: '話', inboxId: 'a' }]);
+  });
+
+  it('目標排的輪不長條目；子代理來信與結算通知的條目沒有 turnSeq', () => {
+    const state = fold(
+      inboxFrame({
+        items: [],
+        claimed: { id: 'g', text: '續行', seq: 1, source: { kind: 'goal' } },
+      }),
+      inboxFrame({
+        items: [],
+        claimed: {
+          id: 'm',
+          text: '來信',
+          seq: 2,
+          source: { kind: 'agent-message', senderSessionId: 's', runId: 'r' },
+        },
+      }),
+      inboxFrame({
+        items: [],
+        claimed: { id: 'n', text: '通知', seq: 3, source: { kind: 'subagent-settled' } },
+      }),
+    );
+    expect(state.entries.map((entry) => entry.kind)).toEqual(['agent-message', 'notice']);
+    for (const entry of state.entries) expect(entry).not.toHaveProperty('turnSeq');
+  });
+});
