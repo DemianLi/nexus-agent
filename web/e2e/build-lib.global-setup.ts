@@ -21,7 +21,9 @@ export default function setup(): void {
   const since = statSync(stamp).mtimeMs;
   rmSync(stamp);
 
+  const started = performance.now();
   execFileSync('pnpm', ['run', 'build:lib'], { cwd: ROOT, stdio: 'inherit' });
+  console.log(`量測 build:lib=${Math.round(performance.now() - started)}`);
 
   for (const { dir } of workspacePackages()) {
     for (const file of globSync('lib/**/*.js', { cwd: join(ROOT, dir) })) {

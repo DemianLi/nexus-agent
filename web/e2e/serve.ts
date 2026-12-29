@@ -35,6 +35,12 @@ const SERVE = join(ROOT, 'harness', 'apps', 'harness', 'lib', 'serve.js');
 
 export const SUBMIT_RECORD_ROW = '- id: submit-record\n  disabled: false\n';
 
+/** 量測（#4605）：起一次 serve 印一行，單位毫秒。重起不建帳號，那兩格是 `無`。`e2e_repeat.py` 讀這一行。 */
+function reportStart(accounts: readonly [number, number] | undefined, serveMs: number): void {
+  const [first, second] = accounts?.map((ms) => String(Math.round(ms))) ?? ['無', '無'];
+  console.log(`量測 起動 帳號一=${first} 帳號二=${second} serve=${Math.round(serveMs)}`);
+}
+
 /** 起動日誌裡 serve 說自己在哪的那個網址。 */
 const LISTENING_URL = /nexus-agent 在 (http:\/\/127\.0\.0\.1:\d+\/)/;
 const ACCOUNT_CLI = join(ROOT, 'harness', 'apps', 'harness', 'lib', 'account-cli.js');
@@ -305,7 +311,9 @@ export async function startE2eServeFrom(
     const next = invoke(script);
     await stop();
     try {
+      const started = performance.now();
       current = await launch(next);
+      reportStart(undefined, performance.now() - started);
       return current;
     } catch (error) {
       await close();
@@ -322,9 +330,13 @@ export async function startE2eServeFrom(
   };
   let current = '';
   try {
+    const started = performance.now();
     await addAccount(entry.accountCli, E2E_ACCOUNT, dir, home, harnessHome);
+    const firstAdded = performance.now();
     await addAccount(entry.accountCli, E2E_OTHER_ACCOUNT, dir, home, harnessHome);
+    const secondAdded = performance.now();
     const url = await launch(invocation);
+    reportStart([firstAdded - started, secondAdded - firstAdded], performance.now() - secondAdded);
     current = url;
     return { url, home: harnessHome, signIn, restart, output: () => output, close };
   } catch (error) {
