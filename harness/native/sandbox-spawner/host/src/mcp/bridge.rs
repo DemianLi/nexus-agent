@@ -3,10 +3,12 @@
 //! - 宿主那一側送 [`Command`]（無界通道，送了就回，不會卡住宿主迴圈）；橋把結果 [`Outcome`] 排進收件匣、寫一個位元組叫醒宿主
 //!   （[`crate::wake`]），宿主醒來 [`Bridge::take`] 取走。
 //! - 一次綁定（[`Command::Open`]）向池取一份連線，記成 `open` 編號；放掉（[`Command::Release`]）只是忘掉編號，池裡的連線照留（池的規則）。
-//! - 那份連線的工具要藏或放回來時（停用、啟用、放棄、重新連上），對每個綁定交一則 [`Outcome::Visibility`]。
-//! - 一次請求（[`Command::Request`]）送到那份連線**當下**活著的一代：停用中回 `server is disabled`；空窗當場回 `server is disconnected`（同 TS `harness/packages/nexus-plugin-mcp/src/index.ts`）；放棄之後或收不乾淨時，後面另接這一份會怎麼恢復的說明（[`disconnected`]）；
-//!   transport 已經關了的錯誤讓那一代判掉線，交給監督者重連。rmcp 3.9 的 HTTP transport 握手之後不會因 server 而關，所以另外認一種：帶著 session id 的請求收到 404（[`session_expired`]）
-//!   也讓那一代判掉線。單次請求失敗（逾時、server 回錯、回應太大、這一則的 SSE 串流斷掉）不算掉線。
+//! - 那份連線的工具要藏或放回來時（[`Shared::hidden`]），對每個綁定交一則 [`Outcome::Visibility`]。
+//! - 一次請求（[`Command::Request`]）送到那份連線**當下**活著的一代：停用中回 `server is disabled`；空窗先重連（[`Shared::reconnected`]），最多等這一句話剩的額度（[`super::wait`]），等不到回 `server is disconnected`；
+//!   **確定沒執行**的失敗（[`NotSent`]）換到另一條新的連線再送一次，只送一次；其餘的一律不重送。失敗是哪一種寫在 [`Report::failure`]。
+//!   沒開重連或收不乾淨時不等，後面另接這一份會怎麼恢復的說明（[`disconnected`]）；
+//!   transport 已經關了的錯誤讓那一代判掉線，交給監督者重連。rmcp 3.9 的 HTTP transport 握手之後不會因 server 而關，所以另外認兩種：帶著 session id 的請求收到 404，與建立連線就失敗的（被拒、解不了名字、TLS、逾時）
+//!   也讓那一代判掉線。判了掉線的那一代不再收新的請求，已經送出去的各自等到自己的回應才收（`pool` 的 `linger`）；跟著轉址走之後才失敗的算可能已經執行（`connection` 的 `after_redirect`）。其餘的單次請求失敗（逾時、server 回錯、回應太大、這一則的 SSE 串流斷掉）不算掉線。
 //! - stdio 的請求逾時、被取消或送不出去之後探一次活（[`probe`]）：探活也沒回應，或也送不出去而 transport 過一下還沒關，才判那一代卡死，收掉子行程、重連。
 //! - 結果以 JSON 文字交回：宿主的框有巢狀上限，MCP 的酬載不受它限。送回對話行程的文字有三條出口，都先遮蔽這一份的秘密（[`super::redact`]）：結果與工具清單在序列化成文字之前走 `outgoing`／`outgoing_tools`，instructions 走 `Shared::redact_text`，錯誤走 `Shared::scrub`。連線診斷在 `connection::connect` 回錯之前就 `scrub` 過。
 //! - [`Command::Shutdown`] 或宿主那一側丟掉 [`Bridge`]：取消還在跑的請求、關池（每一份照監督者的收線期限），最後交一則 [`Outcome::Closed`]。
@@ -25,6 +27,7 @@ use rmcp::service::{PeerRequestOptions, ServiceError};
 use rmcp::transport::streamable_http_client::StreamableHttpError;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::AbortHandle;
+use tokio::time::Instant;
 
 use super::config::Server;
 use super::connection::{
@@ -33,7 +36,9 @@ use super::connection::{
 use super::pool::{InUse, Live, Log, Pool, Shared, Status, FIRST_CONNECT_WAIT, POOL_CLOSE_TIMEOUT};
 use super::stdio::REAP_BUDGET;
 use super::supervisor::GENERATION_CLOSE_TIMEOUT;
+use super::wait::{Budget, Spent, Wait};
 use crate::json::Value;
+use crate::tls::HttpClients;
 use crate::wake::{Wake, Waker};
 
 /// 丟掉 [`Bridge`] 時最多等橋收完多久，之後放行、由 `PR_SET_PDEATHSIG` 與監督行程掃 session 兜底。
@@ -50,11 +55,12 @@ const _: () = assert!(CLOSE_WAIT.as_millis() < POOL_CLOSE_TIMEOUT.as_millis());
 /// 宿主那一側送進橋的事。
 #[derive(Debug)]
 pub enum Command {
-    /// 向池取這份設定的連線，記成 `open`。
+    /// 向池取這份設定的連線，記成 `open`。手上有清單就不等連線；`must_connect` 時要真的連上，連不上帶 `warning`。
     Open {
         open: u64,
         server: Box<Server>,
         elicitation: bool,
+        must_connect: bool,
     },
     /// 試連：向池取一次這份設定的連線，只看連不連得上，不記綁定（所以沒有要放掉的）。交一則 `Done`：
     /// 成功是 `{"warning": <原因> | null}` 的 JSON 文字，`Err` 是寫了 `failOnStartupError` 的那一份的取用錯誤。
@@ -70,6 +76,8 @@ pub enum Command {
         open: u64,
         method: String,
         params: Value,
+        /// 這一句話還能等多久重連；沒給就不等。
+        wait: Option<Wait>,
     },
     /// 取消一次還在跑的請求：它照樣交一則 `Done`（`Err("cancelled")`）；已經結束的不理。
     Cancel { id: u64 },
@@ -112,11 +120,52 @@ pub enum Outcome {
     Done {
         id: u64,
         result: Result<String, String>,
+        /// 只有 [`Command::Request`] 填，其餘是預設值。
+        report: Report,
     },
     /// 記一行日誌（監督者的進度、放棄）。
     Log { error: bool, line: String },
     /// 橋收完了，之後不會再有任何結果。
     Closed,
+}
+
+/// 一次請求沒有結果的原因。只有宿主自己判得出來的在這裡；server 回答的錯誤（`isError`、JSON-RPC 錯誤、4xx）不算，只有文字。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Failure {
+    /// 沒有活著的連線；確定沒執行。
+    Unreachable,
+    /// 送出後斷線，或分不出送出了沒：可能已經執行。
+    Interrupted,
+    /// 超過執行時限：可能還在執行。
+    Timeout,
+    /// server 回了，但結果太大、解不開或不合格式：已經執行。
+    Unusable,
+    /// 目前這條連線的清單裡沒有這個工具；沒有送出。
+    ToolGone,
+    /// 管理者停用了；沒有送出。
+    Disabled,
+}
+
+impl Failure {
+    /// 線上的寫法，跟 `harness/packages/nexus-mcp-pool/src/call-failure.ts` 一致。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Failure::Unreachable => "unreachable",
+            Failure::Interrupted => "interrupted",
+            Failure::Timeout => "timeout",
+            Failure::Unusable => "unusable",
+            Failure::ToolGone => "tool_gone",
+            Failure::Disabled => "disabled",
+        }
+    }
+}
+
+/// 一次請求的結果以外，呼叫端要知道的。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Report {
+    pub failure: Option<Failure>,
+    /// 這一句話等重連的帳；請求沒帶額度就沒有。
+    pub spent: Option<Spent>,
 }
 
 /// 一次取用拿到的清單。
@@ -186,7 +235,7 @@ impl Drop for CloseGuard {
 
 impl Bridge {
     /// 起橋的執行緒。`secrets` 是每份連線的錯誤都要換掉的字串（代理的帳密）。
-    pub fn start(http: reqwest::Client, secrets: Vec<String>) -> io::Result<Bridge> {
+    pub fn start(http: HttpClients, secrets: Vec<String>) -> io::Result<Bridge> {
         let wake = Wake::new()?;
         let inbox: Arc<Mutex<Vec<Outcome>>> = Arc::default();
         let (commands, rx) = mpsc::unbounded_channel();
@@ -277,7 +326,7 @@ fn thread_main(
     runtime: tokio::runtime::Runtime,
     rx: mpsc::UnboundedReceiver<Command>,
     deliver: Deliver,
-    http: reqwest::Client,
+    http: HttpClients,
     secrets: Vec<String>,
 ) {
     runtime.block_on(serve(rx, deliver, http, secrets));
@@ -288,6 +337,7 @@ fn thread_main(
 struct Binding {
     shared: Arc<Shared<Generation>>,
     elicitation: bool,
+    budget: Arc<Budget>,
     watcher: AbortHandle,
     /// 有綁定握著的那一份，放棄之後才會再試。
     _in_use: InUse,
@@ -305,7 +355,7 @@ type Calls = Arc<Mutex<HashMap<u64, oneshot::Sender<()>>>>;
 async fn serve(
     mut rx: mpsc::UnboundedReceiver<Command>,
     deliver: Deliver,
-    http: reqwest::Client,
+    http: HttpClients,
     secrets: Vec<String>,
 ) {
     let (info, error) = (deliver.clone(), deliver.clone());
@@ -337,11 +387,17 @@ async fn serve(
                 open,
                 server,
                 elicitation,
+                must_connect,
             } => {
                 let (pool, opens, deliver) =
                     (Arc::clone(&pool), Arc::clone(&opens), deliver.clone());
                 tokio::spawn(async move {
-                    let acquired = match pool.acquire(&server, elicitation).await {
+                    let acquired = if must_connect {
+                        pool.acquire_connected(&server, elicitation).await
+                    } else {
+                        pool.acquire_or_listed(&server, elicitation).await
+                    };
+                    let acquired = match acquired {
                         Ok(acquired) => acquired,
                         Err(error) => {
                             deliver.send(Outcome::Opened {
@@ -369,6 +425,7 @@ async fn serve(
                             _in_use: shared.hold(),
                             shared,
                             elicitation,
+                            budget: Arc::default(),
                             watcher,
                         },
                     );
@@ -381,10 +438,17 @@ async fn serve(
             } => {
                 let (pool, deliver) = (Arc::clone(&pool), deliver.clone());
                 tokio::spawn(async move {
-                    let result = pool.acquire(&server, elicitation).await.map(|acquired| {
-                        serde_json::json!({ "warning": acquired.error }).to_string()
+                    let result =
+                        pool.acquire_connected(&server, elicitation)
+                            .await
+                            .map(|acquired| {
+                                serde_json::json!({ "warning": acquired.error }).to_string()
+                            });
+                    deliver.send(Outcome::Done {
+                        id,
+                        result,
+                        report: Report::default(),
                     });
-                    deliver.send(Outcome::Done { id, result });
                 });
             }
             Command::Request {
@@ -392,15 +456,17 @@ async fn serve(
                 open,
                 method,
                 params,
+                wait,
             } => {
-                let target = opens
-                    .lock()
-                    .ok()
-                    .and_then(|o| o.get(&open).map(|b| (Arc::clone(&b.shared), b.elicitation)));
-                let Some((shared, elicitation)) = target else {
+                let target = opens.lock().ok().and_then(|o| {
+                    o.get(&open)
+                        .map(|b| (Arc::clone(&b.shared), b.elicitation, Arc::clone(&b.budget)))
+                });
+                let Some((shared, elicitation, budget)) = target else {
                     deliver.send(Outcome::Done {
                         id,
                         result: Err(format!("沒有這個綁定（{open}）")),
+                        report: Report::default(),
                     });
                     continue;
                 };
@@ -410,11 +476,32 @@ async fn serve(
                 }
                 let (calls, deliver) = (Arc::clone(&calls), deliver.clone());
                 tokio::spawn(async move {
-                    let result = request(&shared, elicitation, &method, params, cancel_rx).await;
+                    let allowance = wait.map(|wait| Allowance {
+                        budget: &budget,
+                        wait,
+                    });
+                    let ended = request(
+                        &shared,
+                        elicitation,
+                        &method,
+                        params,
+                        allowance.as_ref(),
+                        cancel_rx,
+                    )
+                    .await;
+                    let spent = allowance.map(|a| a.budget.spent(a.wait));
+                    let (result, failure) = match ended {
+                        Ok(text) => (Ok(text), None),
+                        Err(Ended { failure, text }) => (Err(text), failure),
+                    };
                     if let Ok(mut calls) = calls.lock() {
                         calls.remove(&id);
                     }
-                    deliver.send(Outcome::Done { id, result });
+                    deliver.send(Outcome::Done {
+                        id,
+                        result,
+                        report: Report { failure, spent },
+                    });
                 });
             }
             Command::Cancel { id } => {
@@ -427,6 +514,7 @@ async fn serve(
                 deliver.send(Outcome::Done {
                     id,
                     result: control(&pool, &server, action),
+                    report: Report::default(),
                 });
             }
             Command::Release { open } => {
@@ -539,20 +627,6 @@ fn outgoing_tools(shared: &Shared<Generation>, mut tools: Value) -> String {
     serde_json::to_string(&tools).unwrap_or_else(|_| "null".to_string())
 }
 
-/// rmcp 3.9.0 的 HTTP transport 在請求帶著 session id、server 回 404 時回的 `StreamableHttpError::SessionExpired`（`"Session expired (HTTP 404)"`），
-/// 包在 `ServiceError::TransportSend` 的 `error` 裡。認型別不認字：沒帶 session id 的 404（握手、網址錯）rmcp 不回這一種，照一般的失敗走。
-/// 升 rmcp 時要重看這條下轉型還對不對（測試「忘掉_session」會紅）。
-fn session_expired(err: &ServiceError) -> bool {
-    let ServiceError::TransportSend(sent) = err else {
-        return false;
-    };
-    matches!(
-        sent.error
-            .downcast_ref::<StreamableHttpError<reqwest::Error>>(),
-        Some(StreamableHttpError::SessionExpired)
-    )
-}
-
 /// 探活的 `tools/list` 送不出去之後，等這麼久再看 transport 關了沒：正常的當機裡 `Broken pipe` 可能比 stdout 的 EOF 早一步。
 const EOF_GRACE: Duration = Duration::from_millis(300);
 
@@ -612,149 +686,376 @@ async fn within<T>(
     }
 }
 
-/// 沒有活著的一代時回給模型的說明：每一種狀態寫它實際會怎麼恢復。`retries` 是有沒有開重連。
+/// 不會在呼叫時重連的那幾種，說它實際會怎麼恢復；會重連的只說斷線。`retries` 是有沒有開重連。
 fn disconnected(status: Status, retries: bool) -> &'static str {
     match status {
-        Status::GaveUp if retries => "server is disconnected and reconnection was given up — it is retried in the background while a conversation is open, and its tools return once it reconnects",
-        Status::GaveUp => "server is disconnected and reconnection was given up — start a new conversation or have an administrator reconnect it",
         // 這一份不會再連；新的取用另建一份。
         Status::Unclosed => "server is disconnected and will not be reconnected in this conversation — start a new conversation to use it",
+        _ if !retries => "server is disconnected and automatic reconnection is turned off — start a new conversation or have an administrator reconnect it",
         _ => "server is disconnected",
     }
 }
 
-/// 一次請求：送到當下那一代，結果編成 JSON 文字。
+/// 一次請求沒有結果：給模型的文字，與宿主判得出來的原因。
+struct Ended {
+    failure: Option<Failure>,
+    text: String,
+}
+
+impl Ended {
+    /// server 回答的錯誤、取消、請求本身不對：只有文字。
+    fn plain(text: impl Into<String>) -> Ended {
+        Ended {
+            failure: None,
+            text: text.into(),
+        }
+    }
+
+    fn failed(failure: Failure, text: impl Into<String>) -> Ended {
+        Ended {
+            failure: Some(failure),
+            text: text.into(),
+        }
+    }
+
+    fn cancelled() -> Ended {
+        Ended::plain("cancelled")
+    }
+}
+
+/// 這一次請求能等多久重連：綁定的帳與呼叫端帶來的額度。
+struct Allowance<'a> {
+    budget: &'a Budget,
+    wait: Wait,
+}
+
+/// 確定沒有送到 server。
+struct NotSent {
+    /// 耗在建立連線上（被拒、解不了名字、TLS 失敗、逾時）：那段時間算在等重連的額度裡，不算執行。
+    dialing: bool,
+    text: String,
+}
+
+/// 送一次的結局，除了成功。
+enum Unanswered {
+    NotSent(NotSent),
+    Ended(Ended),
+}
+
+/// HTTP 的請求失敗是哪一種。分不出來的算可能已經執行。
+/// 認 rmcp 3.9.0 的型別；升 rmcp 時要重看 `UnexpectedServerResponse` 的兩種寫法（〈連線的錯誤分成幾種〉那條測試會紅）。
+fn http_verdict(err: &StreamableHttpError<reqwest::Error>) -> Verdict {
+    use StreamableHttpError as E;
+    match err {
+        E::SessionExpired => Verdict::NotSent { dialing: false },
+        E::Client(err) if err.is_connect() => Verdict::NotSent { dialing: true },
+        E::HttpStatus(status) if status.status < 500 => Verdict::Answered,
+        E::AuthRequired(_) | E::InsufficientScope(_) | E::ReservedHeaderConflict(_) => {
+            Verdict::Answered
+        }
+        // 2xx 而主體不是 JSON-RPC；其餘的是 4xx 連同它的主體。
+        E::UnexpectedServerResponse(text) if text.starts_with(UNPARSABLE) => Verdict::Unusable,
+        E::UnexpectedServerResponse(_) => Verdict::Answered,
+        E::ResponseBodyTooLarge { max_size } if *max_size == MAX_RESPONSE_BYTES => {
+            Verdict::Unusable
+        }
+        // 4xx 的主體超過它自己的上限。
+        E::ResponseBodyTooLarge { .. } => Verdict::Answered,
+        E::UnexpectedContentType(_) | E::Deserialize(_) => Verdict::Unusable,
+        _ => Verdict::Interrupted,
+    }
+}
+
+/// rmcp 3.9.0 解不開 2xx 的 JSON 主體時，[`StreamableHttpError::UnexpectedServerResponse`] 的開頭。
+const UNPARSABLE: &str = "could not parse JSON response";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Verdict {
+    NotSent {
+        dialing: bool,
+    },
+    /// server 回答了一個錯誤，照原文。
+    Answered,
+    Interrupted,
+    Timeout,
+    Unusable,
+}
+
+fn verdict(err: &ServiceError) -> Verdict {
+    match err {
+        ServiceError::McpError(_) => Verdict::Answered,
+        ServiceError::Timeout { .. } => Verdict::Timeout,
+        ServiceError::TransportSend(sent) => sent
+            .error
+            .downcast_ref::<StreamableHttpError<reqwest::Error>>()
+            .map_or(Verdict::Interrupted, http_verdict),
+        _ => Verdict::Interrupted,
+    }
+}
+
+/// 一次請求：送到當下那一代，結果編成 JSON 文字。沒有活著的一代就先重連；確定沒送到的，重連後再送一次。
+///
+/// 反問第二輪以後（帶著回答）不重連也不重送，一律算可能已經執行：前一輪可能已經做了事。
 async fn request(
     shared: &Arc<Shared<Generation>>,
     elicitation: bool,
     method: &str,
     params: Value,
-    cancel: oneshot::Receiver<()>,
-) -> Result<String, String> {
+    allowance: Option<&Allowance<'_>>,
+    mut cancel: oneshot::Receiver<()>,
+) -> Result<String, Ended> {
     if !REQUEST_METHODS.contains(&method) {
-        return Err(format!("不支援的方法 {method}"));
+        return Err(Ended::plain(format!("不支援的方法 {method}")));
     }
-    if !shared.enabled() {
-        return Err(format!("{}: server is disabled", shared.label));
-    }
-    let Some(live) = shared.current() else {
-        return Err(format!(
-            "{}: {}",
-            shared.label,
-            disconnected(shared.status(), shared.server.reconnect.enabled)
-        ));
-    };
+    let answering = ["inputResponses", "requestState"]
+        .iter()
+        .any(|key| params.get(key).is_some_and(|value| !value.is_null()));
+    let tool = (method == "tools/call")
+        .then(|| params.get("name").and_then(Value::as_str))
+        .flatten()
+        .map(str::to_string);
     let request: ClientRequest =
         serde_json::from_value(serde_json::json!({ "method": method, "params": params }))
-            .map_err(|e| format!("{method} 的參數不合：{e}"))?;
-    let limit = shared.server.tool_call_timeout;
-    let mut options = PeerRequestOptions::with_timeout(limit);
-    if method == "tools/call" {
+            .map_err(|e| Ended::plain(format!("{method} 的參數不合：{e}")))?;
+    let label = &shared.label;
+    let mut left = shared.server.tool_call_timeout;
+    let mut cause: Option<String> = None;
+    loop {
+        if !shared.enabled() {
+            return Err(Ended::failed(
+                Failure::Disabled,
+                format!("{label}: server is disabled"),
+            ));
+        }
+        let live = match alive(shared) {
+            Some(live) => live,
+            None if answering => {
+                return Err(Ended::failed(
+                    Failure::Interrupted,
+                    format!("{label}: the connection was lost between rounds of this call"),
+                ));
+            }
+            None => {
+                let reconnected = tokio::select! {
+                    biased;
+                    _ = &mut cancel => return Err(Ended::cancelled()),
+                    live = reconnected(shared, allowance) => live,
+                };
+                match reconnected {
+                    Some(live) => live,
+                    None if !shared.enabled() => continue,
+                    None => return Err(unreachable(shared, cause)),
+                }
+            }
+        };
+        if let Some(tool) = &tool {
+            if !live.listed.tools.iter().any(|listed| listed.name == *tool) {
+                return Err(Ended::failed(
+                    Failure::ToolGone,
+                    shared.scrub(&format!(
+                        "{label}: tool \"{tool}\" is no longer offered by the server"
+                    )),
+                ));
+            }
+        }
+        let calling = live.calling();
+        let started = Instant::now();
+        let sent = send(
+            shared,
+            &live,
+            elicitation,
+            request.clone(),
+            left,
+            &mut cancel,
+        )
+        .await;
+        drop(calling);
+        let NotSent { dialing, text } = match sent {
+            Ok(text) => return Ok(text),
+            Err(Unanswered::Ended(ended)) => return Err(ended),
+            Err(Unanswered::NotSent(not_sent)) => not_sent,
+        };
+        // 沒開重連的，連不上一次不判斷線：判了就沒有人會再連，server 好了也用不到。
+        if dialing && !shared.reconnects() {
+            return Err(unreachable(shared, Some(text)));
+        }
+        // 下一圈看到的一定不是這一代；反問第二輪以後的在那裡收尾。
+        live.lost();
+        match allowance {
+            Some(a) if dialing => a.budget.charge(a.wait, started),
+            _ => left = left.saturating_sub(started.elapsed()),
+        }
+        if cause.is_some() || left.is_zero() {
+            return Err(unreachable(shared, Some(text)));
+        }
+        cause = Some(text);
+    }
+}
+
+/// 活著的那一代。transport 已經關了而監督者還沒收的，先判斷線。
+fn alive(shared: &Shared<Generation>) -> Option<Arc<Live<Generation>>> {
+    let live = shared.current()?;
+    if live.peer.peer.is_transport_closed() {
+        live.lost();
+        return None;
+    }
+    Some(live)
+}
+
+/// 用這一句話剩的額度等重連；沒有額度、用光了，或這一份不會重連的，不等。
+async fn reconnected(
+    shared: &Shared<Generation>,
+    allowance: Option<&Allowance<'_>>,
+) -> Option<Arc<Live<Generation>>> {
+    let Allowance { budget, wait } = allowance?;
+    let (until, _waiting) = budget.start(*wait)?;
+    shared.reconnected(until).await
+}
+
+fn unreachable(shared: &Shared<Generation>, cause: Option<String>) -> Ended {
+    let mut text = format!(
+        "{}: {}",
+        shared.label,
+        disconnected(shared.status(), shared.server.reconnect.enabled)
+    );
+    if let Some(cause) = cause {
+        text.push_str(": ");
+        text.push_str(&cause);
+    }
+    Ended::failed(Failure::Unreachable, text)
+}
+
+/// 送一次到 `live`，最多執行 `limit`，另加建立連線的那一段（[`Server::reply_timeout`]）。
+async fn send(
+    shared: &Arc<Shared<Generation>>,
+    live: &Arc<Live<Generation>>,
+    elicitation: bool,
+    request: ClientRequest,
+    limit: Duration,
+    cancel: &mut oneshot::Receiver<()>,
+) -> Result<String, Unanswered> {
+    let label = &shared.label;
+    let failed = |failure, text: String| Unanswered::Ended(Ended::failed(failure, text));
+    let reply = shared.server.reply_timeout(limit);
+    let mut options = PeerRequestOptions::with_timeout(reply);
+    if matches!(request, ClientRequest::CallToolRequest(_)) {
         if let Some(meta) = call_meta(live.peer.modern, elicitation) {
             options = options.with_meta(meta);
         }
     }
-    let mut sent = None;
-    let response = match live
-        .peer
-        .peer
-        .send_request_with_option(request, options)
-        .await
-    {
-        Ok(handle) => {
-            let (peer, request_id) = (handle.peer.clone(), handle.id.clone());
-            sent = Some(handle.id.clone());
-            tokio::select! {
-                response = within(limit, handle.await_response()) => response,
-                _ = cancel => {
-                    // 取消：告訴 server 不用做了，不等它回。不分協定都呼叫 `send_notification`；新協定下線上沒出現這則通知（見 docs/internals/mcp-host.md〈跟 TS 的差距〉）。
-                    let notice = CancelledNotification::new(CancelledNotificationParam::new(
-                        Some(request_id),
-                        Some("cancelled".into()),
-                    ));
-                    // 先起探活再送通知：通知要等寫進 stdin 才回，stdin 寫不進時等不到。
-                    probe(shared, &live);
-                    let _ = peer.send_notification(notice.into()).await;
-                    return Err("cancelled".into());
-                }
-            }
-        }
-        Err(err) => Err(err),
+    let handle = tokio::select! {
+        biased;
+        _ = &mut *cancel => return Err(Unanswered::Ended(Ended::cancelled())),
+        handle = live.peer.peer.send_request_with_option(request, options) => handle,
     };
-    match response {
-        Ok(result) => serde_json::to_value(&result)
-            .map(|v| outgoing(shared, v))
-            .map_err(|e| e.to_string()),
-        Err(err) => {
-            // 同 TS 只認 transport 關了：單次 POST 失敗（server 回錯、回應太大、連不上）rmcp 的 worker 照跑，只是這一次失敗。
-            // 一則 SSE 串流在最後的回應之前斷掉（含事件超過上限）rmcp 也回 `TransportClosed`，但 transport 還開著，所以要再看 peer。
-            let failed_for_size = || {
-                format!(
-                    "{}: {} — this call failed; the connection stays up",
-                    shared.label,
-                    too_large()
-                )
-            };
-            if matches!(err, ServiceError::TransportClosed) {
-                if live.peer.peer.is_transport_closed() {
-                    live.lost();
-                } else {
-                    if sent.is_some_and(|id| live.peer.closed_for_size(&id)) {
-                        return Err(failed_for_size());
-                    }
-                    return Err(format!(
-                        "{}: response stream closed before its final response",
-                        shared.label
-                    ));
-                }
-            }
-            // session 過期：這一代的 session 已經死了，之後每次呼叫都會 404。`live` 是這次呼叫送出時那一代的，
-            // 通知的是它自己的訊號：換代之後才回來的舊錯誤打不到新一代，同一代撞到幾次都只換一次代（通知不累積）。
-            // rmcp 的自動重新初始化是關的（`reinit_on_expired_session`），重連走監督者的退避與放棄。
-            if session_expired(&err) {
-                live.lost();
-                return Err(format!(
-                    "{}: session expired (HTTP 404) — this call failed; the connection is being re-established, retry the call",
-                    shared.label
-                ));
-            }
-            if matches!(
-                err,
-                ServiceError::Timeout { .. } | ServiceError::TransportSend(_)
-            ) {
-                probe(shared, &live);
-            }
-            let text = describe(&err);
-            // 連上限的數字一起認：非 2xx 的主體另有 64 KiB 的上限，錯誤的字樣相同。
-            if text.contains(&format!("{TOO_LARGE} {MAX_RESPONSE_BYTES} bytes")) {
-                return Err(failed_for_size());
-            }
-            Err(shared.scrub(&text))
+    // 交不進服務迴圈：迴圈已經結束，什麼都沒送。
+    let handle = handle.map_err(|err| {
+        Unanswered::NotSent(NotSent {
+            dialing: false,
+            text: shared.scrub(&describe(&err)),
+        })
+    })?;
+    let (peer, id) = (handle.peer.clone(), handle.id.clone());
+    let response = tokio::select! {
+        response = within(reply, handle.await_response()) => response,
+        _ = &mut *cancel => {
+            // 取消：告訴 server 不用做了，不等它回。不分協定都呼叫 `send_notification`；新協定下線上沒出現這則通知（見 docs/internals/mcp-host.md〈跟 TS 的差距〉）。
+            let notice = CancelledNotification::new(CancelledNotificationParam::new(
+                Some(id),
+                Some("cancelled".into()),
+            ));
+            // 先起探活再送通知：通知要等寫進 stdin 才回，stdin 寫不進時等不到。
+            probe(shared, live);
+            let _ = peer.send_notification(notice.into()).await;
+            return Err(Unanswered::Ended(Ended::cancelled()));
         }
+    };
+    let err = match response {
+        Ok(result) => {
+            return serde_json::to_value(&result)
+                .map(|value| outgoing(shared, value))
+                .map_err(|e| failed(Failure::Unusable, e.to_string()));
+        }
+        Err(err) => err,
+    };
+    let too_large_to_use = || {
+        failed(
+            Failure::Unusable,
+            format!(
+                "{label}: {} — this call failed; the connection stays up",
+                too_large()
+            ),
+        )
+    };
+    // 單次 POST 失敗（server 回錯、回應太大）rmcp 的 worker 照跑，只是這一次失敗。
+    // 一則 SSE 串流在最後的回應之前斷掉（含事件超過上限）rmcp 也回 `TransportClosed`，但 transport 還開著，所以要再看 peer。
+    if matches!(err, ServiceError::TransportClosed) {
+        if live.peer.peer.is_transport_closed() {
+            live.lost();
+            return Err(failed(
+                Failure::Interrupted,
+                format!("{label}: the connection was lost while this call was running"),
+            ));
+        }
+        if live.peer.closed_for_size(&id) {
+            return Err(too_large_to_use());
+        }
+        return Err(failed(
+            Failure::Interrupted,
+            format!("{label}: response stream closed before its final response"),
+        ));
     }
+    if matches!(
+        err,
+        ServiceError::Timeout { .. } | ServiceError::TransportSend(_)
+    ) {
+        probe(shared, live);
+    }
+    let (verdict, text) = (verdict(&err), describe(&err));
+    // 連上限的數字一起認：非 2xx 的主體另有 64 KiB 的上限，錯誤的字樣相同。server 回答的錯誤帶著它自己寫的字，不看。
+    if matches!(verdict, Verdict::Interrupted | Verdict::Unusable)
+        && text.contains(&format!("{TOO_LARGE} {MAX_RESPONSE_BYTES} bytes"))
+    {
+        return Err(too_large_to_use());
+    }
+    let text = shared.scrub(&text);
+    Err(match verdict {
+        // `live` 是這次呼叫送出時那一代的，判斷線通知的是它自己的訊號：換代之後才回來的舊錯誤打不到新一代，
+        // 同一代撞到幾次都只換一次代。rmcp 的自動重新初始化是關的（`reinit_on_expired_session`）。
+        Verdict::NotSent { dialing } => Unanswered::NotSent(NotSent { dialing, text }),
+        Verdict::Answered => Unanswered::Ended(Ended::plain(text)),
+        Verdict::Interrupted => failed(Failure::Interrupted, text),
+        // 說設定的時限，不說加了建立連線那一段的。
+        Verdict::Timeout => failed(
+            Failure::Timeout,
+            describe(&ServiceError::Timeout {
+                timeout: shared.server.tool_call_timeout,
+            }),
+        ),
+        Verdict::Unusable => failed(Failure::Unusable, text),
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// 模型照這一句告訴使用者該做什麼：會自己恢復的才說會，不會的要說開新對話。
+    /// 會重連的不叫人開新對話；不會的說清楚。
     #[test]
     fn 斷線的說明照實際會怎麼恢復() {
         let says = |status, retries| {
             let text = disconnected(status, retries);
             (
-                text.contains("retried in the background"),
                 text.contains("start a new conversation"),
                 text.contains("administrator reconnect"),
             )
         };
-        assert_eq!(says(Status::GaveUp, true), (true, false, false));
-        assert_eq!(says(Status::GaveUp, false), (false, true, true));
+        for status in [Status::GaveUp, Status::Reconnecting { attempt: 1 }] {
+            assert_eq!(says(status, true), (false, false));
+            assert_eq!(says(status, false), (true, true));
+        }
         for retries in [true, false] {
-            assert_eq!(says(Status::Unclosed, retries), (false, true, false));
-            let waiting = Status::Reconnecting { attempt: 1 };
-            assert_eq!(says(waiting, retries), (false, false, false));
+            assert_eq!(says(Status::Unclosed, retries), (true, false));
         }
     }
 

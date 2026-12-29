@@ -5,30 +5,43 @@
  * 這一層只做一件事：**長得像 SDK 的 `Client`**（{@link HostMcpClient}），交給 {@link attemptsOn} 的 `open` 縫。下游的
  * `connectGeneration`、`toolCallOf`、`Supervisor`、資源來源都不知道連線在宿主那邊。
  *
- * **兩層重連，各管各的**：宿主自己對 MCP server 退避重連（空窗裡的呼叫回 `server is disconnected`，綁定不變、不通知這一側）；
- * 例外是停用、放棄與恢復：宿主在掛著的 `open` 上推 `{ state: { hidden } }`，這一側記在 {@link HostMcpClient.hidden}。
+ * **兩層重連，各管各的**：宿主自己對 MCP server 退避重連，呼叫時沒有活著的連線就當場重連、確定沒執行的重做一次（綁定不變、不通知這一側）；
+ * 工具要藏起來或放回來時（停用、啟用，與不會再連的那幾種），宿主在掛著的 `open` 上推 `{ state: { hidden } }`，這一側記在 {@link HostMcpClient.hidden}。
  * 綁定沒了（宿主的 `open` 呼叫結束，包括宿主連線斷了）之後，這一側在宿主連線回來（`onReady`）或下一次呼叫進來時重新 `open`，同一時間只有一個（單飛）。所以這個 client 只在自己 `close()` 時呼叫 `onclose`（SDK 的 client 也是；
  * TS 的 `Supervisor` 靠它確認這一代關掉了），宿主重起、server 掉線都不呼叫，`Supervisor` 不會因此重連，也不吃那一列的 `reconnect` 設定。
  *
- * 重新 `open` 之前的呼叫：等當前綁定最多 {@link DEFAULT_REBIND_WAIT_MS}，到了回 `server is disconnected`；
- * 送出去之後宿主連線斷了的（`host_lost`），結果不明、不重送。
+ * **使用者的一句話最多等一次**（{@link HostOpenOptions.reconnectWaitMs}，預設 {@link DEFAULT_RECONNECT_WAIT_MS}）：等重新 `open` 與宿主等重連共用同一份額度，記在 {@link WaitBudget}。
+ * 每次 `call` 帶剩下的額度，宿主回用完之後剩的；用光了就不再等，連著的照樣執行。哪一句由 {@link HostOpenOptions.sentence} 給。
  *
- * 取代 SDK 替我們做的事，逐項：逾時取消（工具逾時由宿主算；這一側只在有傳 `timeout` 時，送出後 `timeout` 加 W 到期送取消、丟 `REQUEST_TIMEOUT`）、`outputSchema` 驗證
- * （照 `toolDefinition`，每次呼叫都驗）、`resources/list` 翻頁（呼叫端逐頁走，這裡原樣轉）、掉線分類（宿主自己重連，這一側不分類）、
+ * **失敗是哪一種**：宿主放在 `call` 收尾值的 `failure` 裡，這一側判的（等不到宿主、太忙、送出後宿主連線斷了、結果拼不回）用同一個 `McpCallFailure`。
+ * server 回答的錯誤宿主以服務的錯收尾，照原文。
+ *
+ * 取代 SDK 替我們做的事，逐項：逾時取消（逾時由宿主算；這一側只在有傳 `timeout` 時留一個更晚的保險計時，防宿主卡死）、`resources/list` 翻頁（呼叫端逐頁走，這裡原樣轉）、掉線分類（宿主自己重連，這一側不分類）、
  * 探活（stdio 的請求逾時或被取消之後，宿主在背景探一次，沒回應就照掉線走、收掉子行程重連；HTTP 不探；見 `docs/internals/mcp-host.md`〈橋〉；這裡的 `listTools` 回開時的清單、不送到 server）、`taskSupport`（宿主的清單沒有 `execution`，宿主路徑上擋不到 `taskSupport: 'required'`，已知差異，見 `docs/internals/mcp-host.md`〈跟 TS 的差距〉）。
  *
  * @module
  */
 
-import { fromJsonSchema, isInputRequiredResult } from '@modelcontextprotocol/client';
-import type { CallToolResult, Tool } from '@modelcontextprotocol/client';
-import { DefaultJsonSchemaValidator } from '@modelcontextprotocol/client/_shims';
+import type { Tool } from '@modelcontextprotocol/client';
+import { isMcpFailureKind, McpCallFailure } from '@nexus/mcp-pool';
 
 /** 宿主交連線的服務名。 */
 export const MCP_HOST_SERVICE = 'mcp/client';
 
-/** 重新 `open` 之前的呼叫最多等多久（毫秒）。蓋住一次宿主重起：監督行程第一次重起等 1 秒，對話行程重連間隔封頂 1 秒。正式值待 #3032。 */
-export const DEFAULT_REBIND_WAIT_MS = 5_000;
+/** 使用者的一句話，同一台 server 最多等重連多久（毫秒），`reconnectWaitMs` 的預設；同宿主的 `DEFAULT_RECONNECT_WAIT`。 */
+export const DEFAULT_RECONNECT_WAIT_MS = 10_000;
+
+/** 額度用光之後，送出之前仍給這麼久（毫秒）：綁定還在就送得出去，宿主自己會馬上回；綁定不在也很快就失敗。 */
+const SPENT_GRACE_MS = 250;
+
+/** 宿主說太忙（同時的呼叫滿了）之後，最多再試多久（毫秒）。不算在等重連的額度裡。 */
+export const BUSY_WAIT_MS = 5_000;
+
+/** 保險計時比「剩下的額度加執行時限、加兩次建立連線」再晚多久（毫秒）：宿主自己的寬限與結果在路上的時間。 */
+const SAFETY_MARGIN_MS = 10_000;
+
+/** `setTimeout` 收得下的上限，超過會變成 1 毫秒。 */
+export const MAX_TIMER_MS = 2_147_483_647;
 
 /**
  * 宿主回給這一層、要依它分流的錯誤碼。字串要跟宿主上線的一致（`@nexus/host-bridge` 的 `HOST_ERROR_CODES`、`HOST_ABSENCE_CODES`）：
@@ -38,6 +51,8 @@ export const HOST_CODES = {
   badPayload: 'bad_payload',
   unavailable: 'host_unavailable',
   lost: 'host_lost',
+  absent: 'host_absent',
+  busy: 'busy',
 } as const;
 
 /** 重新 `open` 失敗之後，等綁定的呼叫隔多久再試（毫秒）：從這裡起每連續失敗一次加倍，封頂 {@link REBIND_RETRY_MAX_MS}，連上就歸回。 */
@@ -113,12 +128,61 @@ function isSummary(value: unknown): value is Summary {
 
 const codeOf = (error: unknown): unknown => (error as { code?: unknown } | null)?.code;
 
-/** 請求逾時：`isRequestTimeout` 認 `code`。 */
-function timeoutError(ms: number): Error {
-  return Object.assign(new Error(`Request timed out after ${String(ms)} ms`), {
-    code: 'REQUEST_TIMEOUT',
-    name: 'TimeoutError',
-  });
+/** 使用者的一句話還能等多久。同時在等的只算一次；宿主那一側等掉的由它回報（{@link WaitBudget.settle}）。 */
+class WaitBudget {
+  #left: number;
+  #waiting = 0;
+  #since = 0;
+  /** 宿主等重連等了多久；等宿主自己回來的不算。 */
+  waitedMs = 0;
+
+  constructor(
+    /** 送給宿主的編號，新的一句比舊的大。 */
+    readonly turn: number,
+    ms: number,
+  ) {
+    this.#left = ms;
+  }
+
+  #settle(): void {
+    if (this.#waiting === 0) return;
+    const now = performance.now();
+    this.#left = Math.max(0, this.#left - (now - this.#since));
+    this.#since = now;
+  }
+
+  /** 到這一刻還剩多久（毫秒，整數）。 */
+  get left(): number {
+    this.#settle();
+    return Math.ceil(this.#left);
+  }
+
+  /** 開始等；回的函式叫了就算等完，冪等。 */
+  start(): () => void {
+    this.#settle();
+    if (this.#waiting === 0) this.#since = performance.now();
+    this.#waiting += 1;
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      this.#settle();
+      this.#waiting -= 1;
+    };
+  }
+
+  /** 宿主回報這一句的帳：剩的以小的為準。 */
+  settle(leftMs: number, waitedMs: number): void {
+    this.#settle();
+    this.#left = Math.min(this.#left, leftMs);
+    this.waitedMs = Math.max(this.waitedMs, waitedMs);
+  }
+}
+
+/** 宿主 `call` 收尾的值裡，塊的摘要以外的。 */
+interface Ending {
+  readonly wait?: { readonly leftMs?: unknown; readonly waitedMs?: unknown };
+  readonly failure?: { readonly code?: unknown; readonly message?: unknown };
 }
 
 /** 宿主回的帶出處標頭的指引去掉標頭，還給 `instructionsOf`（它會再加一次）。 */
@@ -134,8 +198,10 @@ export interface HostOpenOptions {
   readonly server: { readonly serverName: string } & Readonly<Record<string, unknown>>;
   /** 要宣告反問能力的旗標，原樣給宿主；宿主路徑上反問的 `_meta` 由宿主一家帶，這一側不送。 */
   readonly elicitation: boolean;
-  /** 一次呼叫送出之前最多等多久（毫秒，單一期限，等綁定與等宿主連線都算在裡面），預設 {@link DEFAULT_REBIND_WAIT_MS}；送出之後，它是保險計時比工具逾時多等的那一段。 */
-  readonly rebindWaitMs?: number;
+  /** 使用者的一句話最多等多久（毫秒），預設 {@link DEFAULT_RECONNECT_WAIT_MS}：等宿主回來、等宿主重連都算在裡面。 */
+  readonly reconnectWaitMs?: number;
+  /** 現在是使用者的第幾句；不知道（沒接上會話）回 `undefined`，那時每次呼叫各算一句。 */
+  readonly sentence?: () => number | undefined;
   /** 重新 `open` 失敗等記錄。 */
   readonly log?: (message: string) => void;
 }
@@ -144,13 +210,14 @@ export interface HostOpenOptions {
 interface CallOptions {
   readonly timeout?: number;
   readonly signal?: AbortSignal;
-  readonly toolDefinition?: Tool;
-  readonly allowInputRequired?: boolean;
   readonly callId?: string;
 }
 
-/** W 到期時 abort 的 reason，據此回 `server is disconnected`。錯誤文字不含 `Not connected` 之類 {@link isConnectionLost} 認的字：宿主那邊的 server 照舊由宿主重連，這一側不算掉線。 */
-const DEADLINE = Symbol('rebind-deadline');
+/** 額度到期時 abort 的 reason，據此回連不上。 */
+const DEADLINE = Symbol('reconnect-deadline');
+
+/** 保險計時到期時 abort 的 reason。 */
+const SAFETY = Symbol('safety-deadline');
 
 /**
  * 宿主回的錯文字裡 {@link isConnectionLost} 會認成「這一代斷了」的幾句（server 層的 JSON-RPC 錯誤原樣帶來），換成認不得的寫法：
@@ -198,6 +265,8 @@ export class HostMcpClient {
   #rebinding: Promise<void> | undefined;
   #attempts = 0;
   #closed = false;
+  /** 使用者現在這一句的額度。 */
+  #budget: { readonly sentence: number | undefined; readonly wait: WaitBudget } | undefined;
 
   private constructor(caller: HostCaller, options: HostOpenOptions) {
     this.#caller = caller;
@@ -229,7 +298,7 @@ export class HostMcpClient {
     return client;
   }
 
-  /** 宿主說這一台的工具現在要藏起來（停用或放棄重連）。照最後一次 `open` 的清單文件與它之後推的 `state`。 */
+  /** 宿主說這一台的工具現在要藏起來（停用，或不會再重連）。照最後一次 `open` 的清單文件與它之後推的 `state`。 */
   get hidden(): boolean {
     return this.#hidden;
   }
@@ -316,7 +385,7 @@ export class HostMcpClient {
         this.#options.log?.(
           `重新向宿主 open 失敗：${error instanceof Error ? error.message : String(error)}`,
         );
-        // 還在等綁定的呼叫過一會兒經同一個入口再試一次（算在它自己的 W 裡）；隔一下，不在失敗得很快時空轉。
+        // 還在等綁定的呼叫過一會兒經同一個入口再試一次（算在那一句的額度裡）；隔一下，不在失敗得很快時空轉。
         const delay = this.#retryMs;
         this.#retryMs = Math.min(delay * 2, REBIND_RETRY_MAX_MS);
         setTimeout(() => {
@@ -354,53 +423,88 @@ export class HostMcpClient {
     });
   }
 
+  /** 使用者現在這一句的額度；換了一句，或不知道是哪一句，就給新的。 */
+  #waitBudget(): WaitBudget {
+    const sentence = this.#options.sentence?.();
+    const current = this.#budget;
+    if (current !== undefined && sentence !== undefined && current.sentence === sentence) {
+      return current.wait;
+    }
+    const wait = new WaitBudget(
+      (current?.wait.turn ?? 0) + 1,
+      this.#options.reconnectWaitMs ?? DEFAULT_RECONNECT_WAIT_MS,
+    );
+    this.#budget = { sentence, wait };
+    return wait;
+  }
+
   /**
    * 送一次請求到宿主那一份連線，拼回結果。
    *
-   * 單一期限 W 從呼叫進來算一次：等綁定、等宿主連線（門面自己的 5 秒）都在裡面，到了就以自己的 `signal` 中止、不送出，回 `server is disconnected`。
-   * 送出之後（`onId` 叫過）W 不再計，工具逾時由宿主算（`toolCallTimeoutMs`），這裡只留一個比它晚 W 的保險計時。
+   * 送出之前（等綁定、等宿主連線）用這一句的額度，到了就以自己的 `signal` 中止、不送出。送出之後（`onId` 叫過）由宿主接著用剩下的額度等重連、
+   * 算執行逾時，這裡只留一個更晚的保險計時。
+   *
+   * @throws {McpCallFailure} 判得出原因的失敗。
    */
   async #request(method: string, params: unknown, options: CallOptions = {}): Promise<unknown> {
-    const waitMs = this.#options.rebindWaitMs ?? DEFAULT_REBIND_WAIT_MS;
+    const budget = this.#waitBudget();
+    const limitMs = options.timeout;
+    const { reconnectWaitMs = DEFAULT_RECONNECT_WAIT_MS } = this.#options;
+    const fail = (kind: McpCallFailure['kind'], detail?: string, cause?: unknown): McpCallFailure =>
+      new McpCallFailure(
+        kind,
+        {
+          waitedMs: budget.waitedMs,
+          ...(limitMs !== undefined && { limitMs }),
+          ...(detail !== undefined && { detail }),
+        },
+        { cause },
+      );
     const abort = new AbortController();
     const forward = (): void => {
       abort.abort(options.signal?.reason);
     };
     if (options.signal?.aborted === true) forward();
     options.signal?.addEventListener('abort', forward, { once: true });
-    const started = Date.now();
-    let deadline: NodeJS.Timeout | undefined;
-    /** W 的計時（從呼叫進來起算）；「沒送出去」重試時重新掛上剩下的那一段。 */
-    const armDeadline = (): void => {
-      deadline = setTimeout(
+    let timer: NodeJS.Timeout | undefined;
+    let waited: (() => void) | undefined;
+    const graceUntil = performance.now() + SPENT_GRACE_MS;
+    /** 開始等宿主：用這一句剩下的額度。 */
+    const waiting = (): void => {
+      clearTimeout(timer);
+      waited ??= budget.start();
+      timer = setTimeout(
         () => {
           abort.abort(DEADLINE);
         },
-        Math.max(0, waitMs - (Date.now() - started)),
+        Math.min(MAX_TIMER_MS, Math.max(0, graceUntil - performance.now(), budget.left)),
       );
     };
-    armDeadline();
-    let safety: NodeJS.Timeout | undefined;
-    let safetyFired = false;
     const sent = (): void => {
-      clearTimeout(deadline);
-      clearTimeout(safety);
-      if (options.timeout !== undefined) {
-        safety = setTimeout(() => {
-          safetyFired = true;
-          abort.abort();
-        }, options.timeout + waitMs);
-      }
+      clearTimeout(timer);
+      waited?.();
+      waited = undefined;
+      if (limitMs === undefined) return;
+      timer = setTimeout(
+        () => {
+          abort.abort(SAFETY);
+        },
+        // 宿主每送一次，執行時限外另留一段給建立連線，最多是額度的一半；重送一次，加起來就是一份額度。
+        Math.min(MAX_TIMER_MS, budget.left + limitMs + reconnectWaitMs + SAFETY_MARGIN_MS),
+      );
     };
-    const disconnected = (): Error => new Error(`${this.#label()}: server is disconnected`);
+    const stopped = (): Error => {
+      if (abort.signal.reason === DEADLINE) return fail('unreachable');
+      if (abort.signal.reason === SAFETY) return fail('timeout');
+      return abortError(options.signal);
+    };
+    let busyUntil: number | undefined;
+    waiting();
     try {
       for (;;) {
         const open = await this.#awaitBound(abort.signal);
-        if (abort.signal.aborted) {
-          if (abort.signal.reason === DEADLINE) throw disconnected();
-          throw safetyFired ? timeoutError(options.timeout ?? 0) : abortError(options.signal);
-        }
-        if (open === undefined) throw disconnected();
+        if (abort.signal.aborted) throw stopped();
+        if (open === undefined) throw fail('unreachable');
         // 編號在送出的這一刻才取、之後到 `call` 之間沒有 await：綁定結算過的編號不會被送出去。
         const current = this.#bound;
         if (current === undefined) continue;
@@ -410,7 +514,12 @@ export class HostMcpClient {
           summary = await this.#caller.call(
             MCP_HOST_SERVICE,
             'call',
-            { open: current, method, params: JSON.stringify(params) },
+            {
+              open: current,
+              method,
+              params: JSON.stringify(params),
+              wait: { turn: budget.turn, ms: budget.left },
+            },
             {
               signal: abort.signal,
               onChunk: (chunk) => text.push(chunk),
@@ -419,13 +528,17 @@ export class HostMcpClient {
             },
           );
         } catch (error) {
-          if (abort.signal.aborted) {
-            if (abort.signal.reason === DEADLINE) throw disconnected();
-            throw safetyFired ? timeoutError(options.timeout ?? 0) : abortError(options.signal);
-          }
+          if (abort.signal.aborted) throw stopped();
           const code = codeOf(error);
-          // 沒送出去（宿主還沒連上）：在 W 內重試。
+          // 沒送出去（宿主還沒連上）：用剩下的額度重試。
           if (code === HOST_CODES.unavailable) {
+            waiting();
+            await new Promise((resolve) => setTimeout(resolve, 20));
+            continue;
+          }
+          if (code === HOST_CODES.busy) {
+            busyUntil ??= performance.now() + BUSY_WAIT_MS;
+            if (performance.now() >= busyUntil) throw fail('busy');
             await new Promise((resolve) => setTimeout(resolve, 20));
             continue;
           }
@@ -435,33 +548,41 @@ export class HostMcpClient {
             this.#stale.has(current) &&
             this.#bound !== current
           ) {
-            // 沒送出去：撤掉送出時掛的保險計時，W 接著算剩下的。
-            clearTimeout(safety);
-            safety = undefined;
-            armDeadline();
+            waiting();
             continue;
           }
+          if (code === HOST_CODES.absent) throw fail('unreachable', undefined, error);
           if (code === HOST_CODES.lost) {
-            throw new Error(
-              `${this.#label()}: the host connection dropped while this call was running; the result is unknown and the call was not retried`,
-              { cause: error },
+            throw fail(
+              'interrupted',
+              'the host connection dropped while this call was running',
+              error,
             );
           }
           throw neutralized(error);
         }
-        if (!isSummary(summary)) throw new Error('宿主 call 的收尾不是塊數與位元組數');
-        const result = JSON.parse(text.text(summary)) as unknown;
-        return result;
+        const { wait, failure } = (summary ?? {}) as Ending;
+        if (typeof wait?.leftMs === 'number' && typeof wait.waitedMs === 'number') {
+          budget.settle(wait.leftMs, wait.waitedMs);
+        }
+        if (isMcpFailureKind(failure?.code)) {
+          throw fail(
+            failure.code,
+            typeof failure.message === 'string' ? neutralText(failure.message) : undefined,
+          );
+        }
+        if (!isSummary(summary)) throw fail('unusable', '宿主 call 的收尾不是塊數與位元組數');
+        try {
+          return JSON.parse(text.text(summary)) as unknown;
+        } catch (error) {
+          throw fail('unusable', error instanceof Error ? error.message : String(error), error);
+        }
       }
     } finally {
-      clearTimeout(deadline);
-      clearTimeout(safety);
+      clearTimeout(timer);
+      waited?.();
       options.signal?.removeEventListener('abort', forward);
     }
-  }
-
-  #label(): string {
-    return `mcp-client(${this.#options.server.serverName})`;
   }
 
   getInstructions(): string | undefined {
@@ -487,19 +608,13 @@ export class HostMcpClient {
   }
 
   /**
-   * 呼叫一個工具。宿主路徑上 `_meta` 由宿主帶，這裡拿掉。
+   * 呼叫一個工具。宿主路徑上 `_meta`（反問能力）由宿主一家帶；`toolCallOf` 照舊寫的，這裡拿掉。
    *
-   * @throws 等不到綁定、W 到期或已經 `close`：`server is disconnected`；送出之後宿主連線斷了：結果不明、不重送；
-   * 送出後 `timeout` 加 W 到期：`REQUEST_TIMEOUT`；`structuredContent` 不合 `outputSchema`：丟錯。
+   * @throws {McpCallFailure} 判得出原因的失敗；server 回答的錯誤原樣丟。
    */
-  async callTool(params: unknown, options: CallOptions = {}): Promise<unknown> {
-    // 宿主路徑上 `_meta`（反問能力）由宿主一家帶；`toolCallOf` 照舊寫的，這裡拿掉。
+  callTool(params: unknown, options: CallOptions = {}): Promise<unknown> {
     const { _meta: _ignored, ...forwarded } = (params ?? {}) as Record<string, unknown>;
-    const result = (await this.#request('tools/call', forwarded, options)) as Record<
-      string,
-      unknown
-    >;
-    return await validatedOutput(result, options);
+    return this.#request('tools/call', forwarded, options);
   }
 
   listResources(params?: { cursor: string }, options?: CallOptions): Promise<unknown> {
@@ -532,39 +647,4 @@ function abortError(signal: AbortSignal | undefined): Error {
   return reason instanceof Error
     ? reason
     : Object.assign(new Error('This operation was aborted'), { name: 'AbortError' });
-}
-
-/**
- * 照 `toolDefinition.outputSchema` 驗 `structuredContent`，同 SDK 對一般呼叫做的：沒有 schema、`isError`、還在問人（`input_required`）都不驗。
- * 宿主送回的是原文，這一層每次都要驗。
- */
-async function validatedOutput(
-  result: Record<string, unknown>,
-  options: CallOptions,
-): Promise<unknown> {
-  const schema = options.toolDefinition?.outputSchema;
-  if (
-    schema === undefined ||
-    result.isError === true ||
-    isInputRequiredResult(result as unknown as CallToolResult)
-  ) {
-    return result;
-  }
-  if (result.structuredContent === undefined) {
-    throw new Error(
-      `Tool ${options.toolDefinition?.name ?? ''} has an output schema but did not return structured content`,
-    );
-  }
-  const validator = fromJsonSchema(schema as never, new DefaultJsonSchemaValidator()) as {
-    '~standard': { validate: (value: unknown) => unknown };
-  };
-  const checked = (await validator['~standard'].validate(result.structuredContent)) as {
-    issues?: readonly { message: string }[];
-  };
-  if (checked.issues !== undefined) {
-    throw new Error(
-      `Structured content does not match the tool's output schema: ${checked.issues.map((issue) => issue.message).join('; ')}`,
-    );
-  }
-  return result;
 }

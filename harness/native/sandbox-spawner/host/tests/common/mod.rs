@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use nexus_host::mcp::bridge::{Bridge, Outcome};
 use nexus_host::proxy::ProxyPolicy;
-use nexus_host::tls::{client_config, http_client};
+use nexus_host::tls::{client_config, HttpClients};
 use nexus_sandbox_spawner::sys::pollfd;
 
 use rustls::pki_types::pem::PemObject;
@@ -41,9 +41,9 @@ fn server_config() -> Arc<ServerConfig> {
     Arc::new(config)
 }
 
-pub fn client() -> reqwest::Client {
+pub fn client() -> HttpClients {
     let config = client_config(&fixture("ca-a.pem")).expect("根");
-    http_client(config, &ProxyPolicy::direct()).expect("客戶端")
+    HttpClients::new(config, ProxyPolicy::direct())
 }
 
 /// 等喚醒 fd 可讀、取走結果，直到 `want` 挑中一則；其餘的（日誌等）丟掉。

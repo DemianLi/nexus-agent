@@ -8,7 +8,7 @@ import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { DEFAULT_REBIND_WAIT_MS } from '@nexus/plugin-mcp';
+import { DEFAULT_RECONNECT_WAIT_MS } from '@nexus/plugin-mcp';
 import {
   appendDecision,
   createWireClient,
@@ -321,7 +321,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
     expect(swept.every((line) => (line['signalled'] as number[]).length === 0)).toBe(true);
   }, 180_000);
 
-  it('宿主被殺、補不回來：下一次工具呼叫等到重新綁定的期限就回斷線，這一輪照常講完', async () => {
+  it('宿主被殺、補不回來：下一次工具呼叫等滿額度就說連不上，這一輪照常講完', async () => {
     const marker = `--marker-${String(Date.now())}-${String(process.pid)}`;
     // 宿主重起前的等待拉到比測試長：被殺之後整個測試期間都沒有宿主，呼叫只能等到期限。
     const running = await start([...callOnce(), ...callOnce()], rowFor(marker), undefined, [
@@ -337,7 +337,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
     const [host] = childrenRunning(supervisor, 'nexus-host');
     expect(host).toBeDefined();
     signalPid(host!, 'SIGKILL');
-    // 等對話行程都看到斷線才叫工具：搶在那之前送出的呼叫會以「送出後連線斷了」收尾，走不到等綁定的期限。
+    // 等對話行程都看到斷線才叫工具：搶在那之前送出的呼叫會以「送出後連線斷了」收尾，走不到等滿額度。
     await expect.poll(() => lines('[宿主] 斷線'), { timeout: 20_000 }).toBe(1 + WARM);
 
     const started = Date.now();
@@ -345,12 +345,13 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
     const elapsed = Date.now() - started;
     const tools = state.entries.filter((entry) => entry.kind === 'tool');
     expect(tools).toHaveLength(1);
-    expect(toolText(state)).toContain('server is disconnected');
+    // 等的是宿主回來，沒有試過重連那台 server，不能說試過。
+    expect(toolText(state)).toContain('「crm」目前連不上。可以稍後再問一次。');
     expect(replies(state)).toContain('收工');
     expect(childrenRunning(supervisor, 'nexus-host')).toEqual([]);
-    // 期限從呼叫進來算一次：等綁定與等宿主連線不疊加，所以整輪落在一倍到兩倍之間。
-    expect(elapsed).toBeGreaterThanOrEqual(DEFAULT_REBIND_WAIT_MS - 500);
-    expect(elapsed).toBeLessThan(2 * DEFAULT_REBIND_WAIT_MS);
+    // 額度從呼叫進來算一次：等綁定與等宿主連線不疊加，所以整輪落在一倍到兩倍之間。
+    expect(elapsed).toBeGreaterThanOrEqual(DEFAULT_RECONNECT_WAIT_MS - 500);
+    expect(elapsed).toBeLessThan(2 * DEFAULT_RECONNECT_WAIT_MS);
   }, 180_000);
 
   it.each(COMPOSITION_MODES)(
@@ -398,9 +399,10 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
       await events.return?.(undefined);
       const tools = state.entries.filter((entry) => entry.kind === 'tool');
       expect(tools).toHaveLength(1);
-      expect(toolText(state)).toContain(
-        'the host connection dropped while this call was running; the result is unknown and the call was not retried',
-      );
+      const text = toolText(state);
+      expect(text).toContain('「crm」連線中斷，這次可能已經執行。再試之前請先確認。');
+      expect(text).toContain('Detail: the host connection dropped while this call was running');
+      expect(text).toContain('"errorCode":"MCP_INTERRUPTED"');
       expect(replies(state)).toEqual(['', '收工']);
       expect(Date.now() - killedAt).toBeLessThan(SLOW_QUERY_MS);
       expect(childrenRunning(supervisor, 'conversation-process')).toEqual(conversations);
@@ -667,35 +669,12 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
     return { fixture, running, client, offered, requests };
   }
 
-  it('宿主放棄重連：掛著的 thread 的工具從模型請求裡藏起來；server 回來、別的 thread 取用同一份重起之後，原 thread 的工具放回來、叫得到', async () => {
-    // 自動再試的間隔是 `maxDelayMs`：調到一分鐘以上，恢復才只可能來自另一條 thread 的取用。
-    const { fixture, client, offered, requests } = await startHiding({
-      reconnect: { initialDelayMs: 20, maxDelayMs: 600_000, maxAttempts: 1 },
-    });
-
-    expect(toolText(await turn(client, 'thread-hide', '叫工具'))).toContain('第1次｜');
-    expect(requests('tools/call')).toBe(1);
-    expect(await offered('thread-hide')).toBe(true);
-
-    await fixture.forgetSessions();
-    fixture.failRpcMethod('initialize');
-    expect(toolText(await turn(client, 'thread-hide', '叫工具'))).not.toContain('第2次｜');
-    await expect.poll(() => offered('thread-hide'), { timeout: 30_000 }).toBe(false);
-
-    fixture.failRpcMethod(undefined);
-    expect(await offered('thread-other')).toBe(true);
-    await expect.poll(() => offered('thread-hide'), { timeout: 30_000 }).toBe(true);
-    const before = requests('tools/call');
-    expect(toolText(await turn(client, 'thread-hide', '叫工具'))).toContain('第3次｜');
-    expect(requests('tools/call')).toBe(before + 1);
-  }, 180_000);
-
   it.each(
     COMPOSITION_MODES.flatMap((composition) =>
       [false, true].map((failOnStartupError) => ({ composition, failOnStartupError })),
     ),
   )(
-    '宿主放棄重連之後 server 恢復，沒有任何人動作：開著的 thread 下一次模型請求就有工具（組合模式 $composition、failOnStartupError $failOnStartupError）',
+    '宿主放棄重連之後工具還在；server 恢復，沒有任何人動作，背景自己連回來，下一次呼叫直接成功（組合模式 $composition、failOnStartupError $failOnStartupError）',
     async ({ composition, failOnStartupError }) => {
       const { fixture, running, client, offered, requests } = await startHiding(
         {
@@ -710,16 +689,17 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
       fixture.failRpcMethod('initialize');
       await turn(client, 'thread-hide', '叫工具');
       await expect.poll(() => running.log(), { timeout: 30_000 }).toContain('giving up after 1');
-      expect(await offered('thread-hide')).toBe(false);
-      // 中間有人開過新對話而失敗，那條舊的照樣要恢復。
-      await turn(client, 'thread-other', '你好').catch(() => undefined);
+      expect(await offered('thread-hide')).toBe(true);
+      // 中間有人開過新對話，兩條都有工具。
+      expect(await offered('thread-other')).toBe(true);
 
       const listed = requests('tools/list');
       fixture.failRpcMethod(undefined);
       await expect.poll(() => requests('tools/list'), { timeout: 30_000 }).toBeGreaterThan(listed);
       await new Promise((resolve) => setTimeout(resolve, 500));
-      expect(await offered('thread-hide')).toBe(true);
+      const handshakes = requests('initialize');
       expect(toolText(await turn(client, 'thread-hide', '叫工具'))).toContain('第3次｜');
+      expect(requests('initialize')).toBe(handshakes);
     },
     180_000,
   );

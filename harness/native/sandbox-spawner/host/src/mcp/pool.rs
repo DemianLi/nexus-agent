@@ -5,10 +5,15 @@
 //! - 建立那一份（與讓放棄的那一份重起）的取用等第一次連線落定，建池給了 `first_acquire_wait` 時最多等那麼久，寫了 `failOnStartupError` 的列也一樣；
 //!   其餘的取用最多等 [`FIRST_CONNECT_WAIT`]。到期或第一次失敗時，寫了 `failOnStartupError` 就回錯，否則錯誤放在 [`Acquired::error`]、照樣回。
 //!   在期限內就失敗、又寫了 `failOnStartupError` 的那一份池裡不留；到期的那一份留著，連線在背景繼續。
-//! - 斷線空窗裡 [`Shared::current`] 是 `None`，[`Shared::listed`] 回最近一代的清單。
+//! - 斷線空窗裡 [`Shared::current`] 是 `None`，[`Shared::listed`] 回最近一代的清單。判了斷線（[`Live::lost`]）還沒收掉的那一代也算空窗。
+//! - HTTP 判了斷線的那一代，已經送出去的呼叫都有結論才收，在背景等，不擋重連（[`linger`]）。
+//! - 開對話用 [`Pool::acquire_or_listed`]：手上有清單就馬上回，不等連線。
 //! - 放棄重連之後，下一次取用在**同一份**上重起監督者、重新起算預算，握著它的綁定跟著恢復。
 //! - 放棄之後只要還有綁定握著（[`Shared::hold`]），[`control_loop`] 每隔 `maxDelayMs`（至少 [`MIN_RETRY_INTERVAL`]）再試一次，每次只連一次。
-//!   試的期間狀態仍是放棄、工具仍藏著，連上才變；失敗不記日誌。停用、沒開重連、收線確認不了的不試。
+//!   試的期間狀態仍是放棄，連上才變；失敗不記日誌。停用、沒開重連、收線確認不了的不試。
+//! - 呼叫要連線時（[`Shared::reconnected`]）不等退避與定時：下一次嘗試立刻起，離上一次落定至少 [`MIN_RETRY_INTERVAL`]。
+//!   已經在跑的那一次不動，重試次數不歸零；全部的呼叫等的是同一次。
+//! - 工具只在三種情形藏起來（[`Shared::hidden`]）：停用、收線確認不了、沒開重連而監督者停了。
 //! - 每一份可以查狀態、手動重連、停用、啟用（[`Shared::status`]、[`Shared::reconnect`]、[`Shared::disable`]、[`Shared::enable`]）。停用只記在記憶體裡。
 //! - 一份同時最多一個監督者：全部由那一份自己的任務（[`control_loop`]）依序跑，上一個結束、收線確認了才起下一個。
 //!   收線確認不了的那一份拒絕重連與啟用；之後的取用另建一份（停用中的除外）。
@@ -26,7 +31,7 @@ use std::time::Duration;
 
 use tokio::sync::{oneshot, watch, Notify};
 use tokio::task::JoinHandle;
-use tokio::time::Sleep;
+use tokio::time::{Instant, Sleep};
 
 use super::config::{Connection, Server};
 use super::redact::Redactor;
@@ -35,7 +40,7 @@ use super::supervisor::{self, millis, Exit, Hooks, State, GENERATION_CLOSE_TIMEO
 /// 不是建立那一份的取用，最多等第一次連線多久，同 `FIRST_CONNECT_WAIT_MS`。
 pub const FIRST_CONNECT_WAIT: Duration = Duration::from_secs(5);
 
-/// 放棄之後再試的間隔下限：`maxDelayMs` 寫得很小時，stdio 每次再試都起一個行程。
+/// 放棄之後再試、呼叫要連線時再試的間隔下限：`maxDelayMs` 寫得很小時，stdio 每次再試都起一個行程。
 pub const MIN_RETRY_INTERVAL: Duration = Duration::from_secs(1);
 
 /// 關池、停一份最多等多久。監督者自己對每一代套 [`GENERATION_CLOSE_TIMEOUT`]，這是它外面的一層，
@@ -85,13 +90,33 @@ pub struct Live<G: Generation> {
     pub peer: G::Peer,
     pub listed: Arc<G::Listed>,
     lost: Arc<Notify>,
+    dead: AtomicBool,
     probing: AtomicBool,
+    /// 送到這一代、還沒有結論的呼叫數。
+    calls: watch::Sender<usize>,
+}
+
+/// 一次送到某一代、還沒有結論的呼叫；丟掉就算有結論了。
+pub struct Calling(watch::Sender<usize>);
+
+impl Drop for Calling {
+    fn drop(&mut self) {
+        self.0.send_modify(|calls| *calls -= 1);
+    }
 }
 
 impl<G: Generation> Live<G> {
-    /// 呼叫判斷這一代斷線了。
+    /// 呼叫判斷這一代斷線了。從這一刻起 [`Shared::current`] 就不再交出它，不等監督者收掉。
+    /// 已經送到這一代的別的呼叫照樣等自己的回應，見 [`linger`]。
     pub fn lost(&self) {
+        self.dead.store(true, Ordering::Release);
         self.lost.notify_one();
+    }
+
+    /// 登記一次要送到這一代的呼叫。拿到這一代之後、第一個 await 之前就要登記，不然它可能已經被收掉。
+    pub fn calling(&self) -> Calling {
+        self.calls.send_modify(|calls| *calls += 1);
+        Calling(self.calls.clone())
     }
 
     /// 佔下這一代的探活；已經有一次在跑就回 `false`。同一代一次只探一個：卡死時不往讀不動的 stdin 再塞。
@@ -179,14 +204,51 @@ struct Control {
     /// 握著這一份的綁定數，見 [`InUse`]。
     bindings: usize,
     unclosed: bool,
-    /// 這一份的工具要不要對模型藏起來：停用或監督者停了就藏，連上一代才放回來。
+    /// 這一份的工具要不要對模型藏起來，見 [`Shared::hidden`]。
     hidden: bool,
     closing: bool,
+    /// 有呼叫在等連線，等到什麼時候；連上一代就清掉。
+    demand: Option<Instant>,
+    /// 上一次連線嘗試什麼時候落定。
+    settled_at: Option<Instant>,
 }
 
 impl Control {
     fn pending(&self) -> bool {
         self.wanted != self.running
+    }
+
+    /// 還有呼叫在等連線。
+    fn demanded(&self) -> bool {
+        self.demand.is_some_and(|until| until > Instant::now())
+    }
+}
+
+/// 有呼叫在等連線、而且離上一次嘗試落定滿 [`MIN_RETRY_INTERVAL`] 才完成。
+async fn hurried(mut control: watch::Receiver<Control>) {
+    loop {
+        let at = {
+            let c = control.borrow_and_update();
+            let now = Instant::now();
+            let at = c
+                .settled_at
+                .map_or(now, |settled| settled + MIN_RETRY_INTERVAL);
+            c.demand.filter(|until| *until > at.max(now)).map(|_| at)
+        };
+        let due = async {
+            match at {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            changed = control.changed() => {
+                if changed.is_err() {
+                    return std::future::pending().await;
+                }
+            }
+            () = due => return,
+        }
     }
 }
 
@@ -222,6 +284,7 @@ pub struct Shared<G: Generation> {
     redactor: Redactor,
     current: Slot<Live<G>>,
     last: Slot<G::Listed>,
+    failure: Slot<String>,
     state: watch::Sender<State>,
     ready: watch::Sender<Ready>,
     control: watch::Sender<Control>,
@@ -230,9 +293,53 @@ pub struct Shared<G: Generation> {
 }
 
 impl<G: Generation> Shared<G> {
-    /// 目前活著的那一代；斷線空窗或還沒連上是 `None`。
+    /// 目前活著的那一代；斷線空窗、判了斷線還沒收掉、或還沒連上是 `None`。
     pub fn current(&self) -> Option<Arc<Live<G>>> {
-        self.current.lock().ok()?.clone()
+        self.current
+            .lock()
+            .ok()?
+            .clone()
+            .filter(|live| !live.dead.load(Ordering::Acquire))
+    }
+
+    /// 最近一次連線失敗的原因（已遮蔽）；連上之後清掉。
+    pub fn last_failure(&self) -> Option<String> {
+        self.failure.lock().ok()?.as_deref().cloned()
+    }
+
+    /// 呼叫時會不會重連：沒開重連、停用、收線確認不了、池在收的不會。
+    pub fn reconnects(&self) -> bool {
+        let control = self.control.borrow();
+        self.server.reconnect.enabled && control.enabled && !control.unclosed && !control.closing
+    }
+
+    /// 要一條活著的連線，最多等到 `until`；等的期間不等退避與定時就試。已經在跑的嘗試照跑，重試次數不歸零。
+    /// 回 `None`：等到期限，或等的期間變成不會重連了（[`Shared::reconnects`]）。之後背景照原本的規則繼續連。
+    pub async fn reconnected(&self, until: Instant) -> Option<Arc<Live<G>>> {
+        let mut control = self.control.subscribe();
+        self.control.send_if_modified(|c| {
+            let later = c.demand.is_none_or(|now| now < until);
+            if later {
+                c.demand = Some(until);
+            }
+            later
+        });
+        loop {
+            // 先標成看過再查：這之後才連上的一定會再叫醒。
+            control.borrow_and_update();
+            if let Some(live) = self.current() {
+                return Some(live);
+            }
+            if !self.reconnects() {
+                return None;
+            }
+            if !matches!(
+                tokio::time::timeout_at(until, control.changed()).await,
+                Ok(Ok(()))
+            ) {
+                return None;
+            }
+        }
     }
 
     /// 目前這一代的清單；空窗裡是最近一代的；一代都還沒連上是 `None`。
@@ -274,6 +381,7 @@ impl<G: Generation> Shared<G> {
         self.control.borrow().enabled
     }
 
+    /// 這一份的工具要不要對模型藏起來：停用、收線確認不了，或沒開重連而監督者停了。斷線與放棄重連不藏，呼叫時會重連。
     pub fn hidden(&self) -> bool {
         self.control.borrow().hidden
     }
@@ -333,6 +441,8 @@ impl<G: Generation> Shared<G> {
                 return Ok(Change::Keep);
             }
             control.enabled = true;
+            // 手上有清單就不等連上，呼叫時會重連；沒開重連的要等連上。
+            control.hidden = !(self.server.reconnect.enabled && self.listed().is_some());
             Ok(Change::Start { retry_first: true })
         })
     }
@@ -488,6 +598,8 @@ struct PoolHooks<C: Connector> {
     epoch: u64,
     /// 再試還沒連上：連線自己寫的日誌（stdio 的 stderr 尾段）不記。連上之後照記。
     quiet: Arc<AtomicBool>,
+    /// 發布過、還沒收的那一代。
+    live: Option<Arc<Live<C::Generation>>>,
 }
 
 /// 一份連線的每個監督者共用的東西。
@@ -497,16 +609,51 @@ struct Wiring<C: Connector> {
     secrets: Vec<String>,
     current: Slot<Live<C::Generation>>,
     last: Slot<<C::Generation as Generation>::Listed>,
+    failure: Slot<String>,
     control: watch::Sender<Control>,
     ready: watch::Sender<Ready>,
     attempt: Attempt<C::Generation>,
+    /// 判了斷線、還在等手上的呼叫的那幾代，見 [`linger`]。
+    lingering: Mutex<Vec<JoinHandle<()>>>,
     log: Log,
 }
 
-impl<C: Connector> Hooks for PoolHooks<C> {
-    type Generation = C::Generation;
+/// 判了斷線的 HTTP 那一代留著，讓已經送出去的呼叫等到自己的回應，再收掉。每個呼叫只看自己的回應，才分得出有沒有執行。
+///
+/// 在背景跑，不擋重連：HTTP 沒有子行程，新舊兩代同時在不要緊。停用或池在收時馬上收，還沒有結論的呼叫就中斷。
+/// 最多等一次呼叫自己的期限，所以每個呼叫不是有回應，就是自己逾時。
+async fn linger<C: Connector>(
+    wiring: Arc<Wiring<C>>,
+    gen: C::Generation,
+    live: Arc<Live<C::Generation>>,
+) {
+    let server = &wiring.server;
+    let limit = server
+        .reply_timeout(server.tool_call_timeout)
+        .saturating_add(LINGER_GRACE);
+    let mut calls = live.calls.subscribe();
+    let mut control = wiring.control.subscribe();
+    tokio::select! {
+        _ = calls.wait_for(|calls| *calls == 0) => {}
+        _ = control.wait_for(|c| c.closing || !c.enabled) => {}
+        () = tokio::time::sleep(limit) => {}
+    }
+    if tokio::time::timeout(GENERATION_CLOSE_TIMEOUT, gen.close())
+        .await
+        .is_err()
+    {
+        (wiring.log.error)(&format!(
+            "{}: a replaced connection did not close in time",
+            server.label()
+        ));
+    }
+}
 
-    async fn connect(&mut self) -> Result<C::Generation, String> {
+/// [`linger`] 比呼叫自己的期限多等的：讓呼叫自己的逾時先到。
+const LINGER_GRACE: Duration = Duration::from_secs(1);
+
+impl<C: Connector> PoolHooks<C> {
+    async fn attempt(&mut self) -> Result<C::Generation, String> {
         let wiring = &self.wiring;
         let log = wiring.log.unless(&self.quiet);
         // HTTP 的嘗試丟掉就沒了。stdio 握手之後被丟下的子行程要照收線梯度走幾秒，所以放在自己的任務裡，
@@ -530,6 +677,21 @@ impl<C: Connector> Hooks for PoolHooks<C> {
         slot.take();
         outcome.unwrap_or_else(|error| Err(format!("連線的任務中斷了：{error}")))
     }
+}
+
+impl<C: Connector> Hooks for PoolHooks<C> {
+    type Generation = C::Generation;
+
+    async fn connect(&mut self) -> Result<C::Generation, String> {
+        let outcome = self.attempt().await;
+        if let Err(error) = &outcome {
+            put(&self.wiring.failure, Some(Arc::new(error.clone())));
+        }
+        self.wiring
+            .control
+            .send_modify(|c| c.settled_at = Some(Instant::now()));
+        outcome
+    }
 
     fn adopted(&mut self, generation: u64, gen: &C::Generation) {
         let listed = Arc::new(gen.listed());
@@ -541,14 +703,19 @@ impl<C: Connector> Hooks for PoolHooks<C> {
             peer: gen.peer(),
             listed,
             lost: gen.lost_signal(),
+            dead: AtomicBool::new(false),
             probing: AtomicBool::new(false),
+            calls: watch::Sender::new(0),
         });
+        self.live = Some(Arc::clone(&live));
         let mut recovered = false;
         self.wiring.control.send_modify(|control| {
             if control.enabled && control.wanted == self.epoch {
                 recovered = std::mem::take(&mut control.retrying);
                 control.hidden = false;
                 control.attempt = 0;
+                control.demand = None;
+                put(&self.wiring.failure, None);
                 put(&self.wiring.current, Some(live));
                 self.wiring.ready.send_replace(Some(Ok(())));
             }
@@ -566,7 +733,18 @@ impl<C: Connector> Hooks for PoolHooks<C> {
 
     async fn close(&mut self, gen: C::Generation) {
         put(&self.wiring.current, None);
-        gen.close().await;
+        let judged = self.live.take().filter(|live| {
+            live.dead.load(Ordering::Acquire)
+                && *live.calls.borrow() > 0
+                && matches!(self.wiring.server.connection, Connection::Http { .. })
+        });
+        let Some(live) = judged else {
+            return gen.close().await;
+        };
+        if let Ok(mut lingering) = self.wiring.lingering.lock() {
+            lingering.retain(|task| !task.is_finished());
+            lingering.push(tokio::spawn(linger(Arc::clone(&self.wiring), gen, live)));
+        }
     }
 
     fn report(&mut self, message: &str) {
@@ -582,10 +760,14 @@ impl<C: Connector> Hooks for PoolHooks<C> {
             .control
             .send_modify(|control| control.attempt = attempt);
     }
+
+    fn hurried(&mut self) -> impl Future<Output = ()> {
+        hurried(self.wiring.control.subscribe())
+    }
 }
 
 /// 一份連線的任務：照 [`Control`] 依序跑監督者，直到池收它。監督者只在這裡起、這裡等它結束，所以同時最多一個。
-/// 監督者自己停了、還有綁定握著時，隔 [`retry_interval`] 再起一個只連一次的。
+/// 監督者自己停了、還有綁定握著時，隔 [`retry_interval`] 再起一個只連一次的；有呼叫在等連線就不等那個間隔。
 async fn control_loop<C: Connector>(
     wiring: Arc<Wiring<C>>,
     label: String,
@@ -611,6 +793,7 @@ async fn control_loop<C: Connector>(
                 (epoch, retry_first, false)
             }
             None => {
+                let stopped = retry.is_some();
                 tokio::select! {
                     biased;
                     changed = control.changed() => {
@@ -620,6 +803,7 @@ async fn control_loop<C: Connector>(
                         continue;
                     }
                     () = due(&mut retry) => {}
+                    () = hurried(wiring.control.subscribe()), if stopped => {}
                 }
                 retry = None;
                 match begin_retry(&wiring) {
@@ -641,7 +825,7 @@ async fn control_loop<C: Connector>(
             c.unclosed |= unclosed;
             // 沒被換掉就自己結束了：放棄、沒開重連，或收不乾淨。
             stopped = c.wanted == epoch && !c.closing;
-            if unclosed || stopped {
+            if unclosed || (stopped && !wiring.server.reconnect.enabled) {
                 c.hidden = true;
             }
         });
@@ -675,7 +859,7 @@ async fn due(timer: &mut Option<Pin<Box<Sleep>>>) {
 enum Due {
     /// 起這一個監督者。
     Retry(u64),
-    /// 沒有綁定握著，等下一輪。
+    /// 沒有綁定握著、也沒有人在等連線，等下一輪。
     Unused,
     /// 收不乾淨，或已經排了別的監督者（含停用）：不再試。
     Moot,
@@ -689,7 +873,7 @@ fn begin_retry<C: Connector>(wiring: &Wiring<C>) -> Due {
         if c.unclosed || c.pending() {
             return false;
         }
-        if c.bindings == 0 {
+        if c.bindings == 0 && !c.demanded() {
             outcome = Due::Unused;
             return false;
         }
@@ -715,6 +899,7 @@ async fn supervise<C: Connector>(
         wiring: Arc::clone(wiring),
         epoch,
         quiet: Arc::new(AtomicBool::new(retrying)),
+        live: None,
     };
     // 被換掉的監督者的第一次結果不寫進 `ready`：那時等的人要的是新的那一個。
     let publish = |outcome: Result<(), String>| {
@@ -836,6 +1021,51 @@ impl<C: Connector> Pool<C> {
         server: &Server,
         elicitation: bool,
     ) -> Result<Acquired<C::Generation>, String> {
+        self.acquire_as(server, elicitation, false).await
+    }
+
+    /// [`Pool::acquire`]，但手上有清單就馬上回、不帶錯誤，連線在背景繼續；寫了 `failOnStartupError` 也一樣。
+    /// 沒開重連的照 [`Pool::acquire`]：呼叫時不會重連，交出叫不動的工具沒有用。
+    pub async fn acquire_or_listed(
+        &self,
+        server: &Server,
+        elicitation: bool,
+    ) -> Result<Acquired<C::Generation>, String> {
+        self.acquire_as(server, elicitation, true).await
+    }
+
+    /// [`Pool::acquire`]，而且要真的有一條活著的連線：斷線空窗裡重連，最多再等 [`FIRST_CONNECT_WAIT`]，連不上就算取用失敗。
+    pub async fn acquire_connected(
+        &self,
+        server: &Server,
+        elicitation: bool,
+    ) -> Result<Acquired<C::Generation>, String> {
+        let mut acquired = self.acquire(server, elicitation).await?;
+        let shared = &acquired.shared;
+        if acquired.error.is_none()
+            && shared.enabled()
+            && shared
+                .reconnected(Instant::now() + FIRST_CONNECT_WAIT)
+                .await
+                .is_none()
+        {
+            let error = shared
+                .last_failure()
+                .unwrap_or_else(|| format!("{}: server is disconnected", shared.label));
+            if server.fail_on_startup_error {
+                return Err(error);
+            }
+            acquired.error = Some(error);
+        }
+        Ok(acquired)
+    }
+
+    async fn acquire_as(
+        &self,
+        server: &Server,
+        elicitation: bool,
+        listed_is_enough: bool,
+    ) -> Result<Acquired<C::Generation>, String> {
         let key = server.pool_key(elicitation);
         let (shared, created, restarted) = {
             let closed = self.closed.lock().map_err(|_| "池的鎖壞了")?;
@@ -873,6 +1103,12 @@ impl<C: Connector> Pool<C> {
                 }
             }
         };
+        if listed_is_enough && server.reconnect.enabled && shared.listed().is_some() {
+            return Ok(Acquired {
+                shared,
+                error: None,
+            });
+        }
         let wait = if created || restarted {
             self.first_acquire_wait
         } else {
@@ -947,6 +1183,7 @@ impl<C: Connector> Pool<C> {
         let label = server.label();
         let current: Slot<Live<C::Generation>> = Arc::default();
         let last: Slot<<C::Generation as Generation>::Listed> = Arc::default();
+        let failure: Slot<String> = Arc::default();
         let (state, _) = watch::channel(State::Connecting);
         let (ready, _) = watch::channel::<Ready>(None);
         let (control, _) = watch::channel(Control {
@@ -960,6 +1197,8 @@ impl<C: Connector> Pool<C> {
             unclosed: false,
             hidden: false,
             closing: false,
+            demand: None,
+            settled_at: None,
         });
         let mut secrets = self.secrets.clone();
         secrets.extend(server.secrets());
@@ -969,18 +1208,29 @@ impl<C: Connector> Pool<C> {
             secrets: secrets.clone(),
             current: Arc::clone(&current),
             last: Arc::clone(&last),
+            failure: Arc::clone(&failure),
             control: control.clone(),
             ready: ready.clone(),
             attempt: Arc::default(),
+            lingering: Mutex::default(),
             log: self.log.clone(),
         });
-        let task = tokio::spawn(control_loop(wiring, label.clone(), state.clone()));
+        let running = control_loop(Arc::clone(&wiring), label.clone(), state.clone());
+        let task = tokio::spawn(async move {
+            running.await;
+            // 池在收：它們看到就收線，這裡等它們收完。
+            let lingering = wiring.lingering.lock().map(|mut l| std::mem::take(&mut *l));
+            for task in lingering.unwrap_or_default() {
+                let _ = task.await;
+            }
+        });
         let shared = Arc::new(Shared {
             label,
             server: server.clone(),
             redactor: Redactor::new(secrets),
             current,
             last,
+            failure,
             state,
             ready,
             control,

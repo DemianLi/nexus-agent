@@ -4,7 +4,7 @@
  * 三種決定，都不帶 LangChain 型別（agent loop 脫離 LangChain，[#2336](https://github.com/DemianLi/nexus-agent/issues/2336)）：
  *
  * - {@link ToolAdmission}：放不放行某個名字。模型那一側的清單拿掉不放行的；呼叫那一側要不要拒絕，由套用的那一格決定
- *   （`subagent-tool-filter.ts` 拒絕；`@nexus/plugin-mcp` 放棄重連後只藏不拒）。
+ *   （`subagent-tool-filter.ts` 拒絕；`@nexus/plugin-mcp` 藏起一台的工具時只藏不拒）。
  * - {@link ToolOverride}：換掉某個工具在模型那一側的定義（參數說明、預設值），執行時找的仍是原本那個工具；要拿到那顆實例用 {@link originalToolOf}。
  * - {@link ToolAddition}：在清單尾端接上這一步才有的工具（harness 的 `host-tools.ts`、`background-delegation.ts`）。
  *

@@ -27,6 +27,7 @@ import {
 import type {
   HostInterfaceHandle,
   NexusTool,
+  NexusToolResult,
   ToolAdmission,
   ToolRegistry,
   ToolThread,
@@ -36,12 +37,15 @@ import { SERVER_NAME_PATTERN, publicToolName } from './names.js';
 import { mcpApprovalRules, mcpApprovalSchema, unknownExempt } from './approval.js';
 import {
   attemptsOn,
+  callFailureOf,
   closeGeneration,
   envValueSchema,
   headerValueSchema,
   isRequestTimeout,
   isSessionExpired,
   MCP_HTTP_URL_PATTERN,
+  McpCallFailure,
+  mcpFailureResult,
   McpUnreachableError,
   probeLiveness,
   reconnectSchema,
@@ -60,9 +64,10 @@ import type {
   SdkClient,
 } from '@nexus/mcp-pool';
 import { asAbort, ensureHub } from './hub.js';
-import { HostMcpClient } from './host-pool.js';
+import { DEFAULT_RECONNECT_WAIT_MS, HostMcpClient, MAX_TIMER_MS } from './host-pool.js';
 import type { HostCaller } from './host-pool.js';
 import type { McpResourceRequest, McpSource } from './hub.js';
+import { countSentences } from './sentence.js';
 
 export { publicToolName, SERVER_NAME_PATTERN } from './names.js';
 export { RESOURCE_TOOL_NAMES, UNTRUSTED_CONTENT_PROMPT } from './hub.js';
@@ -80,7 +85,7 @@ export {
   MCP_SANDBOX_SERVICE,
 };
 export {
-  DEFAULT_REBIND_WAIT_MS,
+  DEFAULT_RECONNECT_WAIT_MS,
   HOST_CODES,
   HostMcpClient,
   MCP_HOST_SERVICE,
@@ -230,6 +235,17 @@ export const mcpConfigSchema = z.strictObject({
    */
   connectTimeoutMs: z.number().int().positive().max(MAX_LIVENESS_TIMEOUT_MS).optional(),
   /**
+   * 呼叫時沒有活著的連線，最多等重連幾毫秒。使用者的一句話，同一台只等這麼久一次；不含工具的執行時限。
+   * 宿主剛重啟、對話要重新接上宿主的時間也算在內。HTTP 建立連線（TCP 與 TLS）最久等它的一半，最少 1 秒。
+   * **只有宿主連時看它**，同 {@link McpConfig.connectTimeoutMs}。
+   */
+  reconnectWaitMs: z
+    .number()
+    .int()
+    .positive()
+    .max(MAX_LIVENESS_TIMEOUT_MS)
+    .default(DEFAULT_RECONNECT_WAIT_MS),
+  /**
    * stdio 的呼叫逾時或被停止之後，等探活回應多久（毫秒）；沒回應就判定 server 卡死，收掉重連。省略即
    * {@link DEFAULT_LIVENESS_TIMEOUT_MS}。一次只處理一個請求的 server，把它調到比最長的呼叫還久。
    */
@@ -365,6 +381,7 @@ export async function mountServer(
     return;
   }
   let hostClient: HostMcpClient | undefined;
+  const sentence = throughHost ? countSentences(thread) : () => undefined;
   const attempts = attemptsOn(
     config,
     elicitation,
@@ -374,6 +391,8 @@ export async function mountServer(
           const client = await HostMcpClient.open(hostBridge, {
             server: hostRow(config, credentials),
             elicitation,
+            reconnectWaitMs: config.reconnectWaitMs,
+            sentence,
             log: (message) => {
               thread.logger.warn(message);
             },
@@ -449,8 +468,9 @@ export async function mountServer(
       },
       first,
     ));
-    // 放棄重連之後，這一台的工具對模型隱藏（dsh 此時把工具從註冊表撤掉；我們的註冊表在組裝之後撤了沒有效果，
-    // 所以改在每次模型呼叫前把它們從請求的工具清單拿掉，見 `@nexus/mcp-pool` 的 `supervisor.ts` 檔頭偏離 4）。
+    // 不會再連回來的時候，這一台的工具對模型隱藏：自己連的是放棄重連之後（dsh 此時把工具從註冊表撤掉；我們的註冊表在組裝之後撤了
+    // 沒有效果，所以改在每次模型呼叫前把它們從請求的工具清單拿掉，見 `@nexus/mcp-pool` 的 `supervisor.ts` 檔頭偏離 4）；走宿主的由宿主說，
+    // 放棄重連不藏，呼叫時會重連。
     registered.push(
       thread.admit(
         hiddenAfterGiveUp(names, () => current.gaveUp || hostClient?.hidden === true),
@@ -460,22 +480,28 @@ export async function mountServer(
       ),
     );
     unregisterSource = ensureHub(thread).add(
-      resourceSource(serverName, instructions, config.toolCallTimeoutMs, () => {
-        const generation = current.current();
-        return generation?.sdk === undefined
-          ? undefined
-          : {
-              sdk: generation.sdk,
-              lost: () => {
-                current.down(generation);
-              },
-              suspect: () => {
-                probeLiveness(generation, () => {
-                  current.stalled(generation);
-                });
-              },
-            };
-      }),
+      resourceSource(
+        serverName,
+        instructions,
+        config.toolCallTimeoutMs,
+        attempts.redactor.scrubText,
+        () => {
+          const generation = current.current();
+          return generation?.sdk === undefined
+            ? undefined
+            : {
+                sdk: generation.sdk,
+                lost: () => {
+                  current.down(generation);
+                },
+                suspect: () => {
+                  probeLiveness(generation, () => {
+                    current.stalled(generation);
+                  });
+                },
+              };
+        },
+      ),
     );
   } catch (error) {
     // **模型看到的是整台伺服器的工具或一個都沒有**，照 dsh：註冊到一半撞了，已經註冊的撤掉（撤銷是冪等的，
@@ -571,7 +597,7 @@ function unreachable(thread: ToolThread, config: McpConfig, error: unknown): voi
       `（要讓這一列失敗就寫 failOnStartupError: true）：${reason}`,
   );
   const hubUndo = ensureHub(thread).add(
-    resourceSource(serverName, '', config.toolCallTimeoutMs, () => undefined),
+    resourceSource(serverName, '', config.toolCallTimeoutMs, String, () => undefined),
   );
   thread.onDispose(hubUndo);
 }
@@ -583,7 +609,7 @@ function unreachable(thread: ToolThread, config: McpConfig, error: unknown): voi
  * **一次組裝從頭到尾綁取用當下的那個監督者**：委派、放棄後隱藏、資源三處讀的都是它。池替已放棄的那一份重開之後，開著的 thread
  * 照舊停在舊的監督者上（工具隱藏、呼叫說已放棄），新 thread 拿到新的（Q5 (b)）。三處讀不同的來源的話，工具會藏起來卻叫得動。
  *
- * **斷線空窗裡照最近一代的工具清單登記**（照 dsh，見 `pool.ts` 檔頭）：委派讀目前這一代，空窗期呼叫回 `server is disconnected`，
+ * **斷線空窗裡照最近一代的工具清單登記**（照 dsh，見 `pool.ts` 檔頭）：委派讀目前這一代，空窗期呼叫回連不上，
  * 重連之後叫得動。
  *
  * 失敗的分法同自己連的那條：一代都還沒連上過（第一次就連不上、或還在連而等到了期限）、註冊不上，都是撤掉這份註冊表已經登記的、
@@ -643,7 +669,7 @@ async function applyShared(
   }
   // 資源的登記不看連線成敗（照 dsh，同自己連的那條）；讀的是同一個監督者目前這一代，背景連上之後這次組裝的資源也叫得動。
   const unregisterSource = ensureHub(thread).add(
-    resourceSource(serverName, instructions, config.toolCallTimeoutMs, () => {
+    resourceSource(serverName, instructions, config.toolCallTimeoutMs, redactor.scrubText, () => {
       const generation = supervisor.current();
       return generation?.sdk === undefined
         ? undefined
@@ -762,8 +788,11 @@ export function isConnectionLost(error: unknown): boolean {
  * `exec.signal` 是這一輪的停止訊號併上 LangGraph 的；LangGraph 那一顆（含 `timeoutMs` 的逾時）舉起時，LangChain 的 `tool()` 已經先 reject
  * 這次呼叫，這裡換不換都沒有人看。
  *
+ * **判得出原因的失敗回結果、不拋**（`mcpFailureResult`）：第一行是給使用者看的中文，帶錯誤碼。迴圈的時限（{@link loopTimeoutMs}）因此要比
+ * 自己判逾時晚。
+ *
  * **逾時不算斷線**：工具永遠不回的 server 還活著，同一條連線上別的呼叫照常。呼叫被放棄之後才探活，沒回應才收掉重連（#2194）；
- * 收掉時進行中的呼叫回連線關閉、不重送，重連期間的呼叫當場回 `server is disconnected`。
+ * 收掉時進行中的呼叫算可能已經執行、不重送。走宿主時斷線與逾時都由宿主管，這裡不判。
  */
 function nexusToolOf(
   descriptor: Tool,
@@ -778,28 +807,25 @@ function nexusToolOf(
     description: descriptor.description ?? '',
     parameters: structuredClone(descriptor.inputSchema) as NexusTool['parameters'],
     rawParameters: true,
-    timeoutMs: config.toolCallTimeoutMs,
+    timeoutMs: loopTimeoutMs(config),
     async execute(args, exec) {
+      const failed = (failure: McpCallFailure): NexusToolResult =>
+        mcpFailureResult(config.serverName, failure);
       const supervisor = supervisorOf();
       const generation = supervisor?.current();
       if (supervisor === undefined || generation === undefined) {
-        throw new Error(
-          supervisor?.gaveUp === true
-            ? `${label}: server is disconnected and reconnection was given up — assemble the plugin again to reconnect`
-            : `${label}: server is disconnected`,
-        );
+        return failed(disconnected(label, supervisor?.gaveUp === true));
       }
       const call = generation.calls.get(rawName);
       if (call === undefined) {
-        throw new Error(
-          redactor.scrubText(`${label}: tool "${rawName}" is no longer offered by the server`),
-        );
+        const detail = `${label}: tool "${rawName}" is no longer offered by the server`;
+        return failed(new McpCallFailure('tool_gone', { detail: redactor.scrubText(detail) }));
       }
       // 每一輪送出前取當下那一代：等人回答的期間重連過，下一輪送到新的那一代；斷線、探活記在最後送出的那一代上。
       let used = generation;
       const client = (): SdkClient => {
         const now = supervisor.current();
-        if (now?.sdk === undefined) throw new Error(`${label}: server is disconnected`);
+        if (now?.sdk === undefined) throw disconnected(label, supervisor.gaveUp);
         used = now;
         return now.sdk;
       };
@@ -812,11 +838,34 @@ function nexusToolOf(
             supervisor.stalled(used);
           });
         }
-        throw exec.signal?.aborted === true ? asAbort(error) : error;
+        if (exec.signal?.aborted === true) throw asAbort(error);
+        if (error instanceof McpCallFailure) return failed(error);
+        throw error;
       }
     },
   };
 }
+
+/** 沒有活著的連線，而且這一側不等重連。 */
+function disconnected(label: string, gaveUp: boolean): McpCallFailure {
+  return new McpCallFailure('unreachable', {
+    detail: gaveUp
+      ? `${label}: server is disconnected and reconnection was given up — start a new conversation to reconnect`
+      : `${label}: server is disconnected`,
+  });
+}
+
+/** 反問最多幾輪：每一輪各有自己的執行時限。同 `@nexus/mcp-pool` 的 `tool-call.ts` 送出去的上限（10 輪回答加第一次）。 */
+const MAX_ROUNDS = 11;
+
+/** 迴圈那一側的時限只防卡死：比每一輪的「等重連、建立連線、執行、保險計時」加起來長，逾時才一定由宿主或 SDK 先判，寫得出是哪一種。 */
+function loopTimeoutMs(config: McpConfig): number {
+  const round = 2 * config.reconnectWaitMs + config.toolCallTimeoutMs + LOOP_MARGIN_MS;
+  return Math.min(MAX_TIMER_MS, config.elicitation ? round * MAX_ROUNDS : round);
+}
+
+/** {@link loopTimeoutMs} 每一輪多留的，比 `host-pool.ts` 的保險計時長。 */
+const LOOP_MARGIN_MS = 30_000;
 
 /**
  * 放棄重連之後不放行這一台的工具，別的名字一律放行；放棄與否每次問 `gaveUp`，不拍快照。
@@ -832,12 +881,13 @@ export function hiddenAfterGiveUp(names: readonly string[], gaveUp: () => boolea
 
 /**
  * 一台 server 登記進 hub 的那一份。`acquire` 回目前這一代的 SDK client 與「這一代斷了」的通報；沒有（連不上、掉線等待重連、
- * 已放棄、已關閉）就是 dsh 那句 `server is disconnected`。逾時或被停止的請求要探活，同工具呼叫（{@link nexusToolOf}）。
+ * 已放棄、已關閉）就是連不上。判得出原因的失敗丟 `McpCallFailure`，由 hub 寫成結果。逾時或被停止的請求要探活，同工具呼叫（{@link nexusToolOf}）。
  */
 function resourceSource(
   serverName: string,
   instructions: string,
   timeout: number,
+  scrub: (text: string) => string,
   acquire: () => { sdk: SdkClient; lost: () => void; suspect: () => void } | undefined,
 ): McpSource {
   return {
@@ -845,7 +895,7 @@ function resourceSource(
     instructions,
     async request(request: McpResourceRequest, signal: AbortSignal | undefined): Promise<unknown> {
       const held = acquire();
-      if (held === undefined) throw new Error(`mcp-client(${serverName}): server is disconnected`);
+      if (held === undefined) throw disconnected(`mcp-client(${serverName})`, false);
       const { sdk } = held;
       const options: RequestOptions = { timeout, ...(signal !== undefined && { signal }) };
       try {
@@ -860,7 +910,8 @@ function resourceSource(
       } catch (error) {
         if (isConnectionLost(error) || isSessionExpired(error, sdk)) held.lost();
         else if (isRequestTimeout(error)) held.suspect();
-        throw error;
+        if (signal?.aborted === true) throw error;
+        throw callFailureOf(error, { sdk, limitMs: timeout, scrub }) ?? error;
       }
     },
   };

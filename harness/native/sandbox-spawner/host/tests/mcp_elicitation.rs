@@ -99,6 +99,7 @@ impl Rig {
             open: 1,
             server: Box::new(Server::parse(&config).expect("設定")),
             elicitation: true,
+            must_connect: false,
         });
         match wait_for(&bridge, |o| matches!(o, Outcome::Opened { .. })) {
             Outcome::Opened { result, .. } => {
@@ -120,6 +121,7 @@ impl Rig {
             open: 1,
             method: "tools/call".into(),
             params,
+            wait: None,
         });
         match wait_for(
             &self.bridge,

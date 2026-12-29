@@ -6,8 +6,8 @@
 //!
 //! | 方法 | 種類 | payload | 做什麼 |
 //! | --- | --- | --- | --- |
-//! | `open` | 串流 | `{ "server": <一台 server 的設定> 或 "name": <`servers` 表裡的名字>, "elicitation"?: bool }`（兩個只能給一個；`namesOnly` 時只收 `name`） | 向池取這份設定的連線，送清單，之後一直掛著當綁定 |
-//! | `call` | 串流 | `{ "open": <同一條連線上 open 的呼叫編號>, "method": <方法>, "params": <JSON 文字> }` | 送一次請求到那份連線，送回結果 |
+//! | `open` | 串流 | `{ "server": <一台 server 的設定> 或 "name": <`servers` 表裡的名字>, "elicitation"?: bool }`（兩個只能給一個；`namesOnly` 時只收 `name`）`, "mustConnect"?: bool` | 向池取這份設定的連線，送清單，之後一直掛著當綁定。手上有清單就不等連線；`mustConnect` 時要真的連上，連不上帶 `warning` |
+//! | `call` | 串流 | `{ "open": <同一條連線上 open 的呼叫編號>, "method": <方法>, "params": <JSON 文字>, "wait"?: { "turn": <使用者的第幾句>, "ms": <這一句還能等多久重連> } }` | 送一次請求到那份連線，送回結果；沒有活著的連線時先重連，最多等 `wait` 給的額度（[`super::wait`]） |
 //! | `control` | 單次 | `{ "server": <serverName>, "action": "status" \| "reconnect" \| "disable" \| "enable" }` | 對池裡叫這個名字的每一份做那個動作（[`Command::Control`]），回 `[{"label","status","attempt","maxAttempts"}]`。宿主只放行前台（`crate::host::calls::FRONT_ONLY`） |
 //! | `probe` | 單次 | `{ "name": <`servers` 表裡的名字>, "elicitation"?: bool }` | 試連：向池取一次這份連線、不留綁定（[`Command::Probe`]），回 `{"warning": <原因> \| null}`；寫了 `failOnStartupError` 的列取用失敗以服務的錯收尾。宿主只放行前台 |
 //!
@@ -16,7 +16,8 @@
 //! - `open` 的塊：先是一份 JSON 文字 `{"tools": [...], "instructions": "...", "warning": "..." | null, "hidden": bool}` 切成的字串塊，接著一塊
 //!   `{"ready": {"chunks": n, "bytes": b}}`（物件，跟字串塊分得開；`n`、`b` 是前面字串塊的塊數與 UTF-8 位元組數），之後只在工具要藏起來或放回來時送一塊
 //!   `{"state": {"hidden": bool}}`，不收尾，直到呼叫端取消或斷線，那時放掉綁定。取用失敗（寫了 `failOnStartupError`）以服務的錯收尾。
-//! - `call` 的塊：server 回的結果的 JSON 文字切成的字串塊；收尾的值是 `{"chunks": n, "bytes": b}`。`method` 只收
+//! - `call` 的塊：server 回的結果的 JSON 文字切成的字串塊；收尾的值是 `{"chunks": n, "bytes": b}`，帶了 `wait` 時另有 `"wait": {"leftMs", "waitedMs"}`（這一句還剩多少、等重連等了多久）。
+//!   宿主判得出原因的失敗（[`Failure`]）不走服務的錯：沒有字串塊，收尾的值另有 `"failure": {"code", "message"}`；`message` 遮過。server 回答的錯誤照舊以服務的錯收尾，所以它寫什麼都不會變成 `failure`。`method` 只收
 //!   [`REQUEST_METHODS`]，`open` 要指到同一條連線上已經送出 `ready` 的綁定。呼叫端取消就送 `notifications/cancelled` 給 server。
 //! - 切塊在 UTF-8 字元的邊界上，一塊最多 [`PIECE_BYTES`] 位元組，一步最多送 [`PIECES_PER_STEP`] 塊：一塊編成框最壞是 6 倍
 //!   （控制字元寫成 `\u00XX`）加上框頭，仍小於一框；一步四塊仍小於宿主一步的上限（`crate::host::calls::OUTBOX_PAUSE`）。
@@ -27,12 +28,13 @@
 use std::collections::{HashMap, VecDeque};
 use std::os::fd::RawFd;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use super::bridge::{Action, Bridge, Command, Opened, Outcome, REQUEST_METHODS};
+use super::bridge::{Action, Bridge, Command, Failure, Opened, Outcome, Report, REQUEST_METHODS};
 use super::config::{Connection, Server};
 use super::connection::MAX_RESPONSE_BYTES;
 use super::named::{self, Entry, Table};
+use super::wait::Wait;
 use super::wrap::{self, HostFacts};
 use crate::credentials::Store;
 use crate::json::Value;
@@ -41,7 +43,7 @@ use crate::kernel::{
     Remote, Service, Spec,
 };
 use crate::proxy::ProxyPolicy;
-use crate::tls::{client_config, empty_client_config, http_client};
+use crate::tls::{client_config, empty_client_config, HttpClients};
 use rustls::ClientConfig;
 
 pub static SPEC: Spec = Spec::fixed(PLUGIN, &[], false, build);
@@ -133,6 +135,22 @@ enum CallPhase {
 struct Request {
     bridge: u64,
     phase: CallPhase,
+    /// 跟著結果來的，收尾時寫進去。
+    report: Report,
+}
+
+/// `call` 收尾的值：塊的摘要，加上等重連的帳與失敗的原因。
+fn ending(mut summary: Value, report: Report, failure: Option<(Failure, String)>) -> Value {
+    if let Some(spent) = report.spent {
+        summary["wait"] = serde_json::json!({
+            "leftMs": spent.left.as_millis() as u64,
+            "waitedMs": spent.waited.as_millis() as u64,
+        });
+    }
+    if let Some((failure, message)) = failure {
+        summary["failure"] = serde_json::json!({ "code": failure.as_str(), "message": message });
+    }
+    summary
 }
 
 /// 單次回答的呼叫（`control`、`probe`）。
@@ -196,9 +214,15 @@ impl Client {
             Ok(elicitation) => elicitation,
             Err(refused) => return refused,
         };
-        if let Some(extra) = unknown_field(payload, &["server", "name", "elicitation"]) {
+        if let Some(extra) =
+            unknown_field(payload, &["server", "name", "elicitation", "mustConnect"])
+        {
             return Progress::Err(Fault::BadPayload, format!("open 不認得的欄位 {extra}"));
         }
+        let must_connect = match flag_of(payload, "mustConnect") {
+            Ok(must_connect) => must_connect,
+            Err(refused) => return refused,
+        };
         let server = match (payload.get("server"), payload.get("name")) {
             (Some(_), Some(_)) => {
                 return Progress::Err(Fault::BadPayload, "server 與 name 只能給一個".into())
@@ -228,6 +252,7 @@ impl Client {
             open,
             server,
             elicitation,
+            must_connect,
         });
         self.opens.insert(
             key,
@@ -282,9 +307,13 @@ impl Client {
         let Some(params) = payload.get("params").and_then(Value::as_str) else {
             return Progress::Err(Fault::BadPayload, "params 要是 JSON 文字".into());
         };
-        if let Some(extra) = unknown_field(payload, &["open", "method", "params"]) {
+        if let Some(extra) = unknown_field(payload, &["open", "method", "params", "wait"]) {
             return Progress::Err(Fault::BadPayload, format!("call 不認得的欄位 {extra}"));
         }
+        let wait = match wait_of(payload) {
+            Ok(wait) => wait,
+            Err(refused) => return refused,
+        };
         let params: Value = match serde_json::from_str(params) {
             Ok(params) => params,
             Err(error) => {
@@ -314,12 +343,14 @@ impl Client {
             open: bound,
             method: method.to_string(),
             params,
+            wait,
         });
         self.requests.insert(
             key,
             Request {
                 bridge: id,
                 phase: CallPhase::Waiting,
+                report: Report::default(),
             },
         );
         Progress::Pending
@@ -455,11 +486,24 @@ impl Client {
             else {
                 unreachable!()
             };
-            match result.and_then(|text| Sending::new(&text)) {
+            let report = request.report;
+            let sending = match result {
+                // 已經執行完，只是結果送不回去。
+                Ok(text) => Sending::new(&text).map_err(|error| (Some(Failure::Unusable), error)),
+                Err(error) => Err((report.failure, error)),
+            };
+            match sending {
                 Ok(sending) => request.phase = CallPhase::Sending(sending),
-                Err(error) => {
+                Err((failure, error)) => {
                     self.forget_request(key);
-                    return Progress::Err(Fault::Failed, error);
+                    return match failure {
+                        Some(failure) => Progress::Ok(ending(
+                            serde_json::json!({ "chunks": 0, "bytes": 0 }),
+                            report,
+                            Some((failure, error)),
+                        )),
+                        None => Progress::Err(Fault::Failed, error),
+                    };
                 }
             }
         }
@@ -469,7 +513,7 @@ impl Client {
         if !sending.step(chunks) {
             return Progress::Pending;
         }
-        let summary = sending.summary();
+        let summary = ending(sending.summary(), request.report, None);
         self.forget_request(key);
         Progress::Ok(summary)
     }
@@ -503,12 +547,13 @@ impl Client {
                     entry.visibility = Some(hidden);
                 }
             }
-            Outcome::Done { id, result } => {
+            Outcome::Done { id, result, report } => {
                 let Some(key) = self.by_bridge.get(&id).copied() else {
                     return;
                 };
                 if let Some(request) = self.requests.get_mut(&key) {
                     request.phase = CallPhase::Arrived(result);
+                    request.report = report;
                 } else if let Some(control) = self.controls.get_mut(&key) {
                     control.result = Some(result);
                 }
@@ -532,14 +577,37 @@ fn document(opened: &Opened) -> String {
     )
 }
 
-/// `elicitation` 欄位：沒給是 `false`。
 fn elicitation_of(payload: &Value) -> Result<bool, Progress> {
-    match payload.get("elicitation") {
+    flag_of(payload, "elicitation")
+}
+
+/// 布林的欄位：沒給是 `false`。
+fn flag_of(payload: &Value, name: &str) -> Result<bool, Progress> {
+    match payload.get(name) {
         None | Some(Value::Null) => Ok(false),
         Some(Value::Bool(b)) => Ok(*b),
-        Some(_) => Err(Progress::Err(
+        Some(_) => Err(Progress::Err(Fault::BadPayload, format!("{name} 要是布林"))),
+    }
+}
+
+/// `call` 的 `wait`：沒給就不等重連。
+fn wait_of(payload: &Value) -> Result<Option<Wait>, Progress> {
+    let Some(wait) = payload.get("wait") else {
+        return Ok(None);
+    };
+    let field = |name: &str| wait.get(name).and_then(Value::as_u64);
+    match (
+        field("turn"),
+        field("ms"),
+        unknown_field(wait, &["turn", "ms"]),
+    ) {
+        (Some(turn), Some(ms), None) => Ok(Some(Wait {
+            turn,
+            left: Duration::from_millis(ms),
+        })),
+        _ => Err(Progress::Err(
             Fault::BadPayload,
-            "elicitation 要是布林".into(),
+            "wait 要是 { turn, ms }，兩個都是非負整數".into(),
         )),
     }
 }
@@ -750,8 +818,8 @@ impl Plugin for Plug {
         if let HttpsTrust::Unusable(reason) = &trust {
             errln!("nexus-host: mcp 警告：NODE_EXTRA_CA_CERTS 指的根憑證檔不能用，https 的 MCP server、走 https 代理的 MCP server 會連不上（其餘的 http 與 stdio 照常）：{reason}");
         }
-        let http = http_client(config, &self.proxy).map_err(PluginError)?;
-        let bridge = Bridge::start(http, self.proxy.secrets())
+        let clients = HttpClients::new(config, self.proxy.clone());
+        let bridge = Bridge::start(clients, self.proxy.secrets())
             .map_err(|error| PluginError(format!("MCP 的橋起不來：{error}")))?;
         for warning in &self.warnings {
             errln!("nexus-host: mcp 警告：{warning}");

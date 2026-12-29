@@ -215,7 +215,7 @@ describe('callId 與一框的上限（#4261）', () => {
         try {
           return await call(callId);
         } catch (error: unknown) {
-          if ((error as { code?: unknown }).code !== 'host_unavailable') throw error;
+          if ((error as { code?: unknown }).code !== 'busy') throw error;
           await new Promise((resolve) => setImmediate(resolve));
         }
       }

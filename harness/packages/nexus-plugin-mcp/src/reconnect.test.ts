@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHANNEL_SERVICE, createHostServicesPlugin, HUMAN_INPUT_CONFIG_KEY } from '@nexus/core';
 import type { PluginEntry, PluginRegistry } from '@nexus/core';
-import { loadPlugins, mcpEntry } from './load-with-adapter.js';
+import { loadPlugins, mcpEntry, orThrow } from './load-with-adapter.js';
 import { pidsOf } from '@nexus/core/src/test-pids.fixture.js';
 import { killAll, waitFor } from './test-processes.fixture.js';
 import { describe, expect, it } from 'vitest';
@@ -59,7 +59,7 @@ const loggedBy = (registry: PluginRegistry): string[] =>
 function invoke(registry: PluginRegistry, name: string, args: unknown = { topic: 'x' }) {
   const found = registry.tools.resolve(name)?.value;
   if (found === undefined) throw new Error(`沒有註冊 ${name}`);
-  return found.invoke(args as never);
+  return orThrow(found.invoke(args as never));
 }
 
 /** 給模型看的定義：名字、描述、參數 schema。 */
@@ -86,9 +86,7 @@ describe('殺掉 stdio 子行程', () => {
       killAll(pidsBefore);
       // 斷線期間：工具照樣列在清單上，但呼叫失敗。
       expect(registry.tools.resolve(TOOL)).toBeDefined();
-      await expect(invoke(registry, TOOL)).rejects.toThrow(
-        /Not connected|Connection closed|server is disconnected/u,
-      );
+      await expect(invoke(registry, TOOL)).rejects.toThrow(/「srv」(?:目前連不上|連線中斷)/u);
 
       await waitFor(async () => {
         try {
@@ -415,9 +413,9 @@ describe('等人回答的期間重連', () => {
       };
       const ask = registry.tools.resolve('mcp__srv__ask')?.value;
       if (ask === undefined) throw new Error('沒有註冊 mcp__srv__ask');
-      const result = await ask.invoke({} as never, {
-        configurable: { [HUMAN_INPUT_CONFIG_KEY]: service },
-      });
+      const result = await orThrow(
+        ask.invoke({} as never, { configurable: { [HUMAN_INPUT_CONFIG_KEY]: service } }),
+      );
 
       expect(asked).toHaveLength(1);
       expect(String(result)).toContain('使用者答了 true');

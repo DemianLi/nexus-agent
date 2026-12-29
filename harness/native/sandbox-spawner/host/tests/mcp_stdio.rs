@@ -43,7 +43,7 @@ while IFS= read -r line; do
       printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32603,"message":"list failed"}}\n' "$id";
       else
       if [ -n "$LIST_ERR_AFTER" ]; then : > "$LIST_ERR_AFTER"; fi
-      printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"echo","inputSchema":{"type":"object"}}]}}\n' "$id"; fi;;
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"echo","inputSchema":{"type":"object"}},{"name":"arm","inputSchema":{"type":"object"}}]}}\n' "$id"; fi;;
     *'"method":"tools/call"'*)
       # `DIE_ON_CALL`：第一次收到呼叫就 `kill -9` 自己。
       if [ -n "$DIE_ON_CALL" ] && [ ! -e "$DIE_ON_CALL" ]; then : > "$DIE_ON_CALL"; kill -9 $$; fi
@@ -222,6 +222,7 @@ mod bridge {
             open: 1,
             server: Box::new(Server::parse(config).expect("設定")),
             elicitation: false,
+            must_connect: false,
         });
         match wait_for(bridge, |o| matches!(o, Outcome::Opened { .. })) {
             Outcome::Opened { result, .. } => result,
@@ -235,6 +236,7 @@ mod bridge {
             open: 1,
             method: "tools/call".into(),
             params: json!({ "name": "echo", "arguments": {} }),
+            wait: None,
         });
         match wait_for(
             bridge,
@@ -533,6 +535,7 @@ mod bridge {
             open: 1,
             server: Box::new(Server::parse(&config).expect("設定")),
             elicitation: false,
+            must_connect: false,
         });
         let pid = read_pid(&pid_file);
         bridge.send(Command::Shutdown);
@@ -556,6 +559,7 @@ mod bridge {
             open: 1,
             server: Box::new(Server::parse(&config).expect("設定")),
             elicitation: false,
+            must_connect: false,
         });
         wait_exists(&mark);
         let pid = read_pid(&pid_file);
@@ -588,6 +592,7 @@ mod bridge {
             open: 1,
             server: Box::new(server),
             elicitation: false,
+            must_connect: false,
         });
         // 先拿 pid：連線失敗後監督者會重連，pid 檔之後會被新的子行程覆寫。
         wait_exists(&mark);
@@ -634,6 +639,7 @@ mod bridge {
             open: 1,
             server: Box::new(server),
             elicitation: false,
+            must_connect: false,
         });
         let opened = match wait_for(&bridge, |o| matches!(o, Outcome::Opened { .. })) {
             Outcome::Opened { result, .. } => result.expect("沒寫 failOnStartupError 照樣 Ok"),
@@ -668,6 +674,7 @@ mod bridge {
             open: 1,
             method: "tools/call".into(),
             params: json!({ "name": "echo", "arguments": {} }),
+            wait: None,
         });
     }
 
@@ -982,6 +989,7 @@ mod bridge {
             open: 1,
             method: "tools/call".into(),
             params: json!({ "name": "arm", "arguments": {} }),
+            wait: None,
         });
         done(&bridge, 9).expect("arm 那一次照回");
         wait_exists(&mark);
@@ -1029,6 +1037,7 @@ mod bridge {
             open: 1,
             method: "tools/call".into(),
             params: json!({ "name": "arm", "arguments": {} }),
+            wait: None,
         });
         done(bridge, 9).expect("arm 那一次照回");
         wait_exists(mark);
@@ -1042,6 +1051,7 @@ mod bridge {
             open: 1,
             method: "tools/call".into(),
             params: json!({ "name": "echo", "arguments": { "blob": "x".repeat(1 << 20) } }),
+            wait: None,
         });
     }
 
@@ -1217,6 +1227,7 @@ mod bridge {
             open: 1,
             server: Box::new(Server::parse(&stderr_config(script)).expect("設定")),
             elicitation: false,
+            must_connect: false,
         });
         let (opened, mut lines) = wait_logging(&bridge, |o| matches!(o, Outcome::Opened { .. }));
         let Outcome::Opened { result, .. } = opened else {

@@ -4,7 +4,7 @@
 //! | method | 方向 | payload | 塊 | 結果 |
 //! | --- | --- | --- | --- | --- |
 //! | `mcp_open` | 葉子 → 組合行程 | `{ name, elicitation? }` | 宿主 `open` 的字串塊（清單文件的 JSON 文字，照宿主切好的塊原樣轉） | `{ binding, ready: { chunks, bytes } }` |
-//! | `mcp_call` | 葉子 → 組合行程 | `{ binding, method, params, callId? }`（`params` 是 JSON 文字；`callId` 是發起它的那顆工具呼叫，不轉給宿主） | 結果的 JSON 文字，宿主切好的塊原樣轉 | 宿主 `call` 收尾的 `{ chunks, bytes }` |
+//! | `mcp_call` | 葉子 → 組合行程 | `{ binding, method, params, callId?, wait? }`（`params` 是 JSON 文字；`wait` 原樣轉給宿主；`callId` 是發起它的那顆工具呼叫，不轉給宿主） | 結果的 JSON 文字，宿主切好的塊原樣轉 | 宿主 `call` 收尾的值原樣（`{ chunks, bytes, wait?, failure? }`） |
 //! | `mcp_watch` | 葉子 → 組合行程 | `{ binding }` | 工具藏起來或放回來時一塊 `"hidden"` 或 `"shown"` | 綁定結束時 `null` |
 //! | `mcp_release` | 葉子 → 組合行程 | `{ binding }` | 無 | `null` |
 //!
@@ -218,7 +218,7 @@ impl McpPort {
         payload: &Value,
         link: &mut HostLink,
     ) -> Option<Result<Value, CallError>> {
-        let fields = match fields(payload, &["binding", "method", "params", "callId"]) {
+        let fields = match fields(payload, &["binding", "method", "params", "callId", "wait"]) {
             Ok(fields) => fields,
             Err(err) => return Some(Err(err)),
         };
@@ -259,11 +259,11 @@ impl McpPort {
                 )));
             }
         }
-        let host_id = match link.call(
-            SERVICE,
-            "call",
-            serde_json::json!({ "open": host_open, "method": method, "params": params }),
-        ) {
+        let mut call = serde_json::json!({ "open": host_open, "method": method, "params": params });
+        if let Some(wait) = fields.get("wait") {
+            call["wait"] = wait.clone();
+        }
+        let host_id = match link.call(SERVICE, "call", call) {
             Ok(host_id) => host_id,
             Err(err) => return Some(Err(send_error(err))),
         };
@@ -745,10 +745,19 @@ mod tests {
             &mut link,
             100,
             METHOD_CALL,
-            json!({ "binding": 1, "method": "tools/list", "params": "{}", "callId": "c1" }),
+            json!({ "binding": 1, "method": "tools/list", "params": "{}", "callId": "c1", "wait": { "turn": 2, "ms": 9 } }),
         );
-        let (_, sent) = expect_call(&mut host, "call");
+        let (host_call, sent) = expect_call(&mut host, "call");
         assert_eq!(sent["method"], "tools/list");
+        assert_eq!(sent["wait"], json!({ "turn": 2, "ms": 9 }), "額度原樣轉");
+        // 宿主收尾的值原樣交回，失敗的原因與帳都在裡面。
+        let ended = json!({
+            "chunks": 0, "bytes": 0,
+            "wait": { "leftMs": 0, "waitedMs": 9 },
+            "failure": { "code": "unreachable", "message": "m" },
+        });
+        port.on_host(vec![done(host_call, Ok(ended.clone()))]);
+        assert_eq!(finish_of(&out(&mut port), 100), Some(&Ok(ended)));
         assert_eq!(sent.get("callId"), None, "宿主的 call 不收 callId");
         call(
             &mut port,

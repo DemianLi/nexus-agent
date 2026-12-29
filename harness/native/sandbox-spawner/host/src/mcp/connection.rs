@@ -1,7 +1,7 @@
 //! 一台 MCP server 的「一代」連線：建 transport、握手、`tools/list` 分頁走完、查指引上限，三步都過才算連上。
 //! 照 `harness/packages/nexus-mcp-pool/src/connection.ts`；訊息的英文照它。池經 [`Http`] 拿一代（這個連接器 HTTP 與 stdio 都管）。
 //!
-//! - HTTP 的 transport 只用 rmcp 的 `StreamableHttpClientTransport::with_client`，客戶端由呼叫方傳入，要用 [`crate::tls::http_client`] 建，TLS 與代理才會照設定。
+//! - HTTP 的 transport 只用 rmcp 的 `StreamableHttpClientTransport::with_client`，客戶端由 [`crate::tls::HttpClients`] 建，TLS 與代理才會照設定；建立連線的期限是 [`Server::dial_timeout`]。
 //! - stdio 的 transport 是 [`super::stdio::spawn`] 起的子行程的 stdin／stdout；一代結束時連子行程一起收（[`super::stdio::reap`]），[`pool::Generation::close`] 回來時子行程已經 `wait` 掉。
 //!   stderr 只留遮過的尾段（[`StderrTail`]）：連不上時，伺服器日誌裡記一筆帶尾段的錯誤；連上之後 server 自己斷掉（不是這邊收的）也記一筆。stderr 沒有輸出就不記。回傳的錯誤字串不帶尾段，它會經 `open` 的 `warning` 傳回對話行程。
 //! - rmcp 的重試設定關掉（`NeverRetry`、session 過期不重建），掉線重連交給監督者。SSE 續傳有兩條路不看那個設定，次數由 [`CountingStream`] 與 [`MAX_RESUMES`] 限住。
@@ -43,6 +43,7 @@ use super::redact::scrub;
 use super::stderr_tail::{StderrTail, DRAIN_WAIT};
 use super::stdio;
 use super::supervisor::GENERATION_CLOSE_TIMEOUT;
+use crate::tls::{watch_redirects, HttpClients, Redirected};
 
 /// 握手時報給 server 的身分，同 TS 的 `CLIENT_IDENTITY`：同一台 server 從 TS 或宿主連進來，看到的身分相同。
 const CLIENT_NAME: &str = "@nexus/plugin-mcp";
@@ -204,6 +205,27 @@ impl<T> Stream for OversizeRecordingStream<T> {
     }
 }
 
+/// 跟著轉址走之後才失敗的，換成不會被認成「沒送到」的錯：前一站已經收下這個請求。
+///
+/// 連不上的一律換。404 只在前面有 301、302、303 時換；307、308 是原樣重送到新的位置，那裡回的 404 仍然是不認得 session。
+fn after_redirect(
+    err: StreamableHttpError<reqwest::Error>,
+    redirected: Redirected,
+) -> StreamableHttpError<reqwest::Error> {
+    let uncertain = match &err {
+        StreamableHttpError::Client(err) => err.is_connect() && redirected != Redirected::No,
+        StreamableHttpError::SessionExpired => redirected == Redirected::Answered,
+        _ => false,
+    };
+    if uncertain {
+        return StreamableHttpError::Io(std::io::Error::other(format!(
+            "failed after following a redirect: {}",
+            describe(&err)
+        )));
+    }
+    err
+}
+
 /// 兩個 `_with_max_sse_event_size` 一定要自己實作：trait 的預設會丟掉上限。
 impl StreamableHttpClient for OversizeRecordingClient {
     type Error = reqwest::Error;
@@ -242,11 +264,12 @@ impl StreamableHttpClient for OversizeRecordingClient {
             custom_headers,
             max_sse_event_size,
         );
-        let response = tokio::select! {
+        let (response, redirected) = tokio::select! {
             biased;
             () = self.abandoned.wait() => return Err(StreamableHttpError::TransportChannelClosed),
-            response = post => response?,
+            sent = watch_redirects(post) => sent,
         };
+        let response = response.map_err(|err| after_redirect(err, redirected))?;
         Ok(match response {
             StreamableHttpPostResponse::Sse(inner, session) => {
                 let inner: BoxedSseResponse = Box::pin(AbandonableStream {
@@ -475,14 +498,14 @@ impl pool::Generation for Generation {
     }
 }
 
-/// 池用的 [`pool::Connector`]：每一代都用同一個客戶端（TLS 與代理在建它時就定了）。
+/// 池用的 [`pool::Connector`]：每一代用同一份 TLS 與代理設定建自己的客戶端。
 pub struct Http {
-    client: reqwest::Client,
+    clients: HttpClients,
 }
 
 impl Http {
-    pub fn new(client: reqwest::Client) -> Http {
-        Http { client }
+    pub fn new(clients: HttpClients) -> Http {
+        Http { clients }
     }
 }
 
@@ -495,7 +518,7 @@ impl pool::Connector for Http {
         secrets: &[String],
         log: &Log,
     ) -> impl Future<Output = Result<Generation, String>> + Send {
-        connect(server, &self.client, secrets, log)
+        connect(server, &self.clients, secrets, log)
     }
 }
 
@@ -529,14 +552,15 @@ fn lifecycle() -> ClientLifecycleMode {
 /// stdio 連不上而 stderr 有輸出時，錯誤連同 stderr 的尾段另外寫進 `log` 的錯誤級；回傳的錯誤字串不帶尾段。
 pub async fn connect(
     server: &Server,
-    http: &reqwest::Client,
+    http: &HttpClients,
     secrets: &[String],
     log: &Log,
 ) -> Result<Generation, String> {
     match &server.connection {
         Connection::Http { url, headers, .. } => {
             // 逾時把那個 future 丟掉：transport 隨它收掉，握手完的由 [`CancelOnDrop`] 收。
-            let attempt = connect_http(server, url, headers, http, secrets);
+            let client = http.client(server.dial_timeout())?;
+            let attempt = connect_http(server, url, headers, &client, secrets);
             tokio::time::timeout(server.connect_timeout, attempt)
                 .await
                 .unwrap_or_else(|_| {

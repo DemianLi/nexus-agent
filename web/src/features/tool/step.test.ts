@@ -105,6 +105,21 @@ describe('狀態對照（Q1）', () => {
     expect(view.failed).toBe(true);
   });
 
+  it('MCP 判得出原因的失敗：收著與展開都只有給人看的那一句', () => {
+    const said = '「my_assets」連線中斷，這次可能已經執行。再試之前請先確認。';
+    const view = toStep(
+      tool({
+        name: 'mcp__my_assets__list',
+        status: 'failed',
+        error: `Error: ${said}\n\nThe connection broke.`,
+        errorCode: 'MCP_INTERRUPTED',
+      }),
+    );
+    expect(view.step.error).toBe(said);
+    expect(view.step.label.endsWith(said)).toBe(true);
+    expect(view.failed).toBe(true);
+  });
+
   it('一輪關掉時沒有結果（interrupted）跟失敗一樣', () => {
     const view = toStep(
       tool({ status: 'failed', error: '沒有結果', errorCode: UNFINISHED_TOOL_CODE }),

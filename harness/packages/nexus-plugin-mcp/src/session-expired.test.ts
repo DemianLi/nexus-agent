@@ -6,7 +6,7 @@ import { RELEASE_NOTE } from './fixture-tools.js';
 import { startLegacyHttp, startSessionHttp } from './http-fixtures.js';
 import type { HttpFixture } from './http-fixtures.js';
 import { MCP_POOL_SERVICE } from './index.js';
-import { loadPlugins, mcpEntry } from './load-with-adapter.js';
+import { loadPlugins, mcpEntry, orThrow } from './load-with-adapter.js';
 import { MEMO_TEXT, MEMO_URI } from './resource-fixtures.js';
 
 const FAST = { initialDelayMs: 40, maxDelayMs: 160, maxAttempts: 5 } as const;
@@ -46,7 +46,7 @@ async function assemble(url: string, servePool?: McpConnectionPool): Promise<Plu
 function invoke(registry: PluginRegistry, name = TOOL, args: unknown = { topic: 'x' }) {
   const found = registry.tools.resolve(name)?.value;
   if (found === undefined) throw new Error(`沒有註冊 ${name}`);
-  return found.invoke(args as never);
+  return orThrow(found.invoke(args as never));
 }
 
 const readMemo = (registry: PluginRegistry) =>

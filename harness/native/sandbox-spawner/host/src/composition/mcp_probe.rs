@@ -1,5 +1,5 @@
 //! 起動時報連不上的 MCP server（組合模式，#3814）：前台經監督行程送來 `mcp-probe{request, name}`（[`ConversationCommand::McpProbe`]），
-//! 這裡用組合行程自己在宿主上的連線（[`HostLink`]，身分是 `Role::Composition`）對宿主的 `mcp/client` 發一次 `open{name}`，
+//! 這裡用組合行程自己在宿主上的連線（[`HostLink`]，身分是 `Role::Composition`）對宿主的 `mcp/client` 發一次 `open{name, mustConnect}`（手上有清單也要真的連上才算成功），
 //! 等到 `ready` 就取消那一次 `open`（照清單文件的 `warning` 分連得上、連不上），宿主回錯就帶錯，都回 `mcp-probed`。
 //!
 //! - 跟葉子的綁定（[`super::mcp_port::McpPort`]）分開放：那邊在葉子斷線時整個清掉，試連不跟著葉子走。宿主那一條上來的事先經這裡挑走自己的，
@@ -65,7 +65,7 @@ impl McpProbe {
             match link.call(
                 SERVICE,
                 "open",
-                serde_json::json!({ "name": text, "elicitation": true }),
+                serde_json::json!({ "name": text, "elicitation": true, "mustConnect": true }),
             ) {
                 Ok(id) => {
                     self.in_flight.insert(
@@ -189,7 +189,10 @@ mod tests {
         let (mut link, mut host) = up("probe-ready");
         let mut probe = asked(&mut link, 7, "docs");
         let (id, payload) = expect_open(&mut host);
-        assert_eq!(payload, json!({ "name": "docs", "elicitation": true }));
+        assert_eq!(
+            payload,
+            json!({ "name": "docs", "elicitation": true, "mustConnect": true })
+        );
         let rest = probe.on_host(
             ready_events(id, r#"{"tools":[],"instructions":"","warning":null}"#),
             &mut link,

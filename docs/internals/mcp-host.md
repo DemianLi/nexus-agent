@@ -22,16 +22,18 @@
 
 | 哪一層 | 斷了什麼 | 怎麼恢復 |
 | --- | --- | --- |
-| 宿主 | 宿主到 MCP server 的連線 | 監督者退避重連。綁定不變，空窗裡的呼叫回 `server is disconnected` |
-| 對話行程 | 對話行程到宿主的綁定 | 宿主連線回來或下一次呼叫時重新 `open`，同時只有一個。等 5 秒，到了回 `server is disconnected`，不送出 |
+| 宿主 | 宿主到 MCP server 的連線 | 監督者退避重連。綁定不變，空窗裡的呼叫[先重連](#呼叫時先重連) |
+| 對話行程 | 對話行程到宿主的綁定 | 宿主連線回來或下一次呼叫時重新 `open`，同時只有一個。等到這一句話的額度用完，到了算連不上，不送出 |
 
-5 秒只保證蓋住宿主第一次重起。監督行程重起宿主前第一次等 1 秒，每次加倍到 30 秒，宿主活過 60 秒才從 1 秒重算。連續活不到 60 秒時，第四次的等待（8 秒）就超過 5 秒。
+兩層共用同一份額度（`reconnectWaitMs`，預設 10 秒）。監督行程重起宿主前第一次等 1 秒，每次加倍到 30 秒，宿主活過 60 秒才從 1 秒重算。連續活不到 60 秒時，第五次的等待（16 秒）就超過預設的額度。
 
-已經送出去的呼叫，宿主連線斷了就回「結果不明」，不重送，因為工具可能已經做了事。
+已經送出去的呼叫，宿主連線斷了就算 `interrupted`，不重送，因為工具可能已經做了事。
 
 ### 藏起工具
 
-放棄重連、停用時，宿主在掛著的 `open` 上推 `{"state":{"hidden":true}}`。對話行程記在 `HostMcpClient.hidden`，每次叫模型之前看它，把那一台的工具藏起來。連上之後推 `false`，工具放回來。斷線重連中的空窗不藏。
+只有三種情形藏：停用；`unclosed`；`reconnect.enabled: false` 而監督者停了。斷線和放棄重連不藏，呼叫時會重連。
+
+要藏時，宿主在掛著的 `open` 上推 `{"state":{"hidden":true}}`。對話行程記在 `HostMcpClient.hidden`，每次叫模型之前看它，把那一台的工具藏起來。啟用時手上有清單就馬上推 `false`，不等連上；`reconnect.enabled: false` 的要等連上。
 
 ## 哪個檔負責什麼
 
@@ -42,7 +44,8 @@
 | `mcp/stdio.rs`、`mcp/stderr_tail.rs` | stdio 的子行程、stderr 尾段 |
 | `mcp/supervisor.rs` | 退避重連 |
 | `mcp/pool.rs` | 連線池 |
-| `mcp/bridge.rs` | 跑上面這些的執行緒、每一次請求 |
+| `mcp/bridge.rs` | 跑上面這些的執行緒、每一次請求、重連與重送 |
+| `mcp/wait.rs` | 一句話還能等多久重連 |
 | `mcp/service.rs`、`mcp/named.rs`、`mcp/wrap.rs` | 插件、服務、名字表、包 stdio server |
 | `composition/mcp_port.rs`、`composition/mcp_check.rs` | 組合行程代發、核准檢查 |
 | `wake.rs`、`tls.rs`、`proxy.rs` | 叫醒宿主、TLS、代理 |
@@ -66,12 +69,15 @@
 
 | 方法 | payload | 塊 | 收尾 |
 | --- | --- | --- | --- |
-| `open` | `{ server, elicitation? }` 或 `{ name, elicitation? }`，`server` 和 `name` 只能給一個 | 清單文件切成的字串塊，再一塊 `{"ready":{"chunks":n,"bytes":b}}`，之後工具要藏或放回來時送 `{"state":{"hidden":bool}}` | 不收尾，一直掛著當綁定，取消或斷線時放掉 |
-| `call` | `{ open, method, params }` | 結果切成的字串塊 | `{"chunks":n,"bytes":b}` |
+| `open` | `{ server, elicitation?, mustConnect? }` 或 `{ name, elicitation?, mustConnect? }`，`server` 和 `name` 只能給一個 | 清單文件切成的字串塊，再一塊 `{"ready":{"chunks":n,"bytes":b}}`，之後工具要藏或放回來時送 `{"state":{"hidden":bool}}` | 不收尾，一直掛著當綁定，取消或斷線時放掉 |
+| `call` | `{ open, method, params, wait? }` | 結果切成的字串塊 | `{"chunks":n,"bytes":b,"wait"?:{…},"failure"?:{…}}` |
 | `control` | `{ server, action }`，`action` 是 `status`、`reconnect`、`disable`、`enable` | 無 | `[{label, status, attempt, maxAttempts}]` |
 | `probe` | `{ name, elicitation? }` | 無 | `{"warning": <原因> 或 null}`，不留綁定 |
 
 - 清單文件是 `{"tools":[…],"instructions":"…","warning":…,"hidden":bool}`。
+- `mustConnect: true` 時要真的連上，連不上就在 `warning` 寫原因。沒給時手上有清單就馬上回。組合行程的試連用它。
+- `call` 的 `wait` 是 `{ turn, ms }`：使用者的第幾句、這一句還能等多久重連。收尾的 `wait` 是 `{ leftMs, waitedMs }`。沒給就不等。
+- `call` 的 `failure` 是 `{ code, message }`，見[失敗是哪一種](#失敗是哪一種)。有它時沒有塊。server 自己回的錯誤以 `service_error` 收尾，所以 server 寫什麼都變不成這些碼。
 - `hidden` 還沒送出去的只留最新的值。
 - `call` 的 `open` 是同一條連線上已經送出 `ready` 的綁定，別的連線指不到。
 - `call` 的 `method` 只收 `tools/call`、`resources/list`、`resources/templates/list`、`resources/read`。
@@ -114,7 +120,7 @@
 | method | payload | 塊 | 收尾 |
 | --- | --- | --- | --- |
 | `mcp_open` | `{ name, elicitation? }` | 清單文件，原樣轉 | `{ binding, ready: {chunks, bytes} }` |
-| `mcp_call` | `{ binding, method, params, callId? }` | 結果，原樣轉 | `{chunks, bytes}` |
+| `mcp_call` | `{ binding, method, params, callId?, wait? }` | 結果，原樣轉 | 宿主的收尾值，原樣轉 |
 | `mcp_watch` | `{ binding }` | 工具藏起來或放回來時一塊 `hidden` 或 `shown` | 綁定結束時 `null` |
 | `mcp_release` | `{ binding }` | 無 | `null` |
 
@@ -131,7 +137,8 @@
 
 | 發生什麼 | 換成 | 插件怎麼辦 |
 | --- | --- | --- |
-| 橋寫不出去、沒連上宿主、`busy` | `host_unavailable` | 在等待期內重試 |
+| 橋寫不出去、沒連上宿主 | `host_unavailable` | 在這一句話的額度內重試 |
+| `busy`、橋暫停收新的 | `busy` | 5 秒內重試，不扣額度，到了算太忙 |
 | 橋斷了、宿主斷線、`mcp_watch` 收尾 | `host_lost` | 在跑的呼叫不重送，綁定重新 `open` |
 | `unknown_method` | `host_absent` | 不重試 |
 
@@ -218,17 +225,72 @@
 
 連線池、監督者和每一次請求跑在自己的執行緒 `nexus-host-mcp`（tokio current_thread）。宿主送命令不會卡。結果放進收件匣，再寫一個位元組到管道叫醒宿主（`wake.rs`）。管道是非阻塞的，滿了也不卡。
 
-請求送到當下活著的那一代。停用中回 `<label>: server is disabled`，斷線空窗回 `server is disconnected`。期限是 `toolCallTimeoutMs`。
+請求送到當下活著的那一代。執行的期限是 `toolCallTimeoutMs`，重送時兩次共用同一個期限，等重連的時間不算在內。HTTP 每送一次另加一段[建立連線的期限](#呼叫時先重連)（`Server::reply_timeout`）：reqwest 不說連線哪一刻建立好，整段加上去，連不上的才一定先以連不上結束，建立連線花掉的時間也不會吃掉執行的。逾時只由宿主判：對話行程那一側的計時多留兩份等重連的額度（一份等重連，一份給兩次建立連線）和 10 秒，只防宿主卡死。
+
+### 呼叫時先重連
+
+沒有活著的一代時（斷線、放棄、判了斷線還沒收掉），請求先要一條連線（`Shared::reconnected`），連上才送。
+
+- 監督者跳過退避和[定時再試](#放棄之後再試)的等待，馬上試。離上一次嘗試結束至少隔 1 秒。
+- 已經有一次嘗試在跑就等它，不中止。重試次數照算。全部的呼叫等同一次。
+- 停用、`unclosed`、`reconnect.enabled: false` 或池在關時，馬上回，不等。
+- 等待中取消，請求不送出。等不到就回，背景照規則繼續連。
+
+使用者的一句話在一份綁定上共用一份額度（`mcp/wait.rs`）。同時在等的只算一次，用光之後同一句不再等，已經連上的照樣執行。哪一句由對話行程數（`sentence.ts`）：只數人送出的話和插話。對話行程與宿主各記一份，以剩得少的為準，所以宿主重起過也不會多給。
+
+送出前先對照這一代的清單，工具不在就不送。
+
+HTTP 建立連線（解名字、TCP、代理的隧道、TLS）的期限是 `reconnectWaitMs` 與 `toolCallTimeoutMs` 裡較小的那個的一半，最少 1 秒（`Server::dial_timeout`）。額度取一半，是為了連得到主機卻沒人回應時，還有額度重連一次。工具時限取一半，是為了不讓逾時晚報太多。
+
+### 重送
+
+只有確定沒執行的才重送，換到另一代，只送一次。重送在宿主裡做，不會再請人核准。
+
+| 發生什麼 | 重送 |
+| --- | --- |
+| 建立連線就失敗：被拒、解不了名字、TLS、連線逾時 | 是，先把那一代判掉線 |
+| 帶 session id 的請求收到 404 | 是，先把那一代判掉線 |
+| 跟著轉址走，轉去的地方連不上 | 否 |
+| 301、302、303 之後的 404 | 否 |
+| 送出後斷線、5xx、逾時、stdio 寫不進去、分不出來的 | 否 |
+| server 回了，但結果太大或解不開 | 否 |
+| server 回的錯誤：`isError`、JSON-RPC 錯誤、4xx | 否，照原文 |
+
+照樣跟轉址，`/mcp` 轉到 `/mcp/` 的 server 才連得上。轉走的那一站已經收下請求，所以之後連不上一律不重送。307、308 是原樣重送到新位置，那裡回的 404 仍算 session 過期；301、302、303 會把 `POST` 改成 `GET`，前一站可能已經做完，之後的 404 不算。走過哪些轉址由 `tls.rs` 的 `watch_redirects` 逐次請求記。
+
+每個呼叫只看自己的回應。判了掉線的那一代馬上不收新的請求，重連也馬上開始。HTTP 的那一代在背景留著（`pool.rs` 的 `linger`），等已經送出去的呼叫都有結論才收：
+
+- 撞到 404 的各自重送，真的在執行的等自己的結果。
+- 最多等 `toolCallTimeoutMs` 加建立連線的期限再加 1 秒，所以每個呼叫不是有回應，就是自己逾時。
+- 停用或關池時馬上收，還沒有結論的算 `interrupted`。還在建立連線的也算，因為分不出送出了沒。
+- 這段時間同一台有新舊兩代。HTTP 沒有子行程，不要緊；stdio 不留，先收再起。
+- 這樣留著的一代 5 秒內收不掉時只記一行錯誤，不判 `unclosed`。
+
+反問第二輪以後的請求（`params` 帶 `inputResponses` 或 `requestState`）不重連也不重送，斷線算 `interrupted`，因為前一輪可能已經做了事。
+
+### 失敗是哪一種
+
+| `failure.code` | 意思 | 工具結果的錯誤碼 |
+| --- | --- | --- |
+| `unreachable` | 沒有連線，確定沒執行 | `MCP_UNREACHABLE` |
+| `interrupted` | 送出後斷線或分不出來，可能已經執行 | `MCP_INTERRUPTED` |
+| `timeout` | 超過期限，可能還在執行 | `MCP_TIMEOUT` |
+| `unusable` | 已經執行，結果不能用 | `MCP_RESULT_UNUSABLE` |
+| `tool_gone` | 這一代沒有這個工具，沒送出 | `MCP_TOOL_GONE` |
+| `disabled` | 停用中，沒送出 | `MCP_DISABLED` |
+
+對話行程另外自己判三種：等不到宿主是 `unreachable`，送出後宿主連線斷了是 `interrupted`，太忙是 `busy`（`MCP_BUSY`）。文字寫在 `harness/packages/nexus-mcp-pool/src/call-failure.ts`：第一行中文給使用者，後面英文給模型。網頁只在碼屬於這幾種時單獨顯示第一行（`web/src/features/tool/mcp-failure.ts`）。
 
 ### 一次失敗算不算掉線
 
 | 發生什麼 | 掉線 | 這一次的錯 |
 | --- | --- | --- |
-| server 回非 2xx、連不上 | 否 | 原本的錯 |
+| server 回非 2xx（下面的 404 除外） | 否 | 原本的錯 |
+| 建立連線就失敗（跟著轉址走之後的除外） | 是 | 原本的錯，先重送一次 |
 | 逾時 | 否，但 stdio 會[探活](#stdio-的探活) | 逾時 |
 | 一則回應超過 16 MiB | 否 | `response exceeded the size limit of 16 MiB — this call failed; the connection stays up` |
 | SSE 在最後的回應之前斷掉 | 否 | `response stream closed before its final response` |
-| 帶 session id 的請求收到 404 | 是 | `session expired (HTTP 404) — this call failed; the connection is being re-established, retry the call` |
+| 帶 session id 的請求收到 404 | 是 | `session expired (HTTP 404)`，先重送一次 |
 | transport 關了 | 是 | 原本的錯 |
 
 ### stdio 的探活
@@ -244,7 +306,7 @@ stdio 的請求逾時、被取消或送不出去（`Broken pipe` 之類）之後
 
 server 連 stdin 都不讀、管線積滿時，rmcp 的逾時回不來，因為它要先把取消通知寫進 stdin。所以另外有兩層：
 
-- 每次請求外面再套 `toolCallTimeoutMs` 加 500 ms（`OUTER_GRACE`）。
+- 每次請求外面再套同一個期限加 500 ms（`OUTER_GRACE`）。
 - 收一代時，服務迴圈 300 ms（`LOOP_STOP_GRACE`）內沒停，就直接收子行程，管線斷了迴圈跟著停。
 
 取消時先起探活再送通知，也是因為通知可能寫不進去。
@@ -292,6 +354,7 @@ HTTP 非 2xx 的主體另有 64 KiB 的上限，由 rmcp 固定。超過時照 r
 | `serverName` | 必填，1 到 32 個 `[A-Za-z0-9_-]` |
 | `connection` | 必填，HTTP 或 stdio，見下面兩張表 |
 | `toolCallTimeoutMs` | 正整數，預設 60000 |
+| `reconnectWaitMs` | 正整數，不大於 2^31−1，預設 10000。宿主只拿它（和 `toolCallTimeoutMs`）算 HTTP 建立連線的期限，額度由每次 `call` 的 `wait` 帶 |
 | `connectTimeoutMs` | 正整數，不大於 2^31−1，預設 30000。stdio 照收但不用 |
 | `livenessTimeoutMs` | 正整數，不大於 2^31−1，預設 15000。HTTP 照收但不用 |
 | `failOnStartupError` | 預設 `false` |
@@ -386,7 +449,7 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 
 順序由編譯期斷言守著。監督行程預設的 eof grace 也是 6 秒，要比 `CLOSE_WAIT` 長，這一條只寫在註解。
 
-- 一代 5 秒內收不完，就停止重連，寧可停下也不讓兩代同時活著。
+- 一代 5 秒內收不完，就停止重連，寧可停下也不讓兩代同時活著。HTTP 判了掉線、在背景[留著等回應](#重送)的那一代除外。
 - 關池或停單份逾時，只是不再等。停止訊號已經送出，任務沒有被取消。
 - 池收得慢時，宿主會先放行結束，剩下的由 `PR_SET_PDEATHSIG` 和監督行程的掃描收。
 - 已經開始的主機名解析會讓橋晚結束，所以連線都收完了也可能等滿 5.5 秒、記一行錯誤。
@@ -411,20 +474,21 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 - 到期或第一次失敗時，寫了 `failOnStartupError` 的回錯，沒寫的把錯誤放在 `warning` 照樣回。
 - 到期還在連的那一份留著，在背景繼續連。
 - 寫了 `failOnStartupError`、在期限內就失敗的，從表裡拿掉並收掉，但留在關池的清單裡。反覆取用連不上的 server，這個清單會一直變長。
-- 斷線空窗裡取用，拿到最近一代的清單，不帶 `warning`。
-- 放棄之後再取用，在同一份上重起監督者，重新算次數；寫了 `failOnStartupError` 的，這一輪第一次失敗就停。握著這一份的綁定跟著恢復。例外是 stdio 正在[再試](#放棄之後再試)：等那一次的結果，不收掉快起好的行程。那一次失敗就照第一次失敗處理，不另起一輪。
+- 手上有最近一代的清單時，`open` 馬上回那一份，不等連線、不帶 `warning`，連線在背景繼續；寫了 `failOnStartupError` 的也一樣。`reconnect.enabled: false` 的只有斷線空窗才這樣。
+- `probe` 和帶 `mustConnect` 的 `open` 要真的連上，斷線時最多再等 5 秒。
+- 放棄之後再取用，在同一份上重起監督者，重新算次數；寫了 `failOnStartupError` 的，這一輪第一次失敗就停。呼叫時的重連不算取用，只多試，不重算次數。握著這一份的綁定跟著恢復。例外是 stdio 正在[再試](#放棄之後再試)：等那一次的結果，不收掉快起好的行程。那一次失敗就照第一次失敗處理，不另起一輪。
 
 ### 放棄之後再試
 
-監督者停了之後（次數用完，或 `failOnStartupError` 的列第一次就失敗），只要還有綁定握著這一份，宿主就每隔 `maxDelayMs`（低於 1 秒當 1 秒）再試一次。server 恢復後，開著的對話不用任何人動作就拿回工具。
+監督者停了之後（次數用完，或 `failOnStartupError` 的列第一次就失敗），只要還有綁定握著這一份，宿主就每隔 `maxDelayMs`（低於 1 秒當 1 秒）再試一次。呼叫時會[先重連](#呼叫時先重連)，這裡管的是沒有人呼叫的時候。
 
 - 每次只連一次，不走退避。間隔從上一次結束算起。
-- 試的期間狀態仍是 `gave-up`，工具仍藏著。連上才放回工具、推 `state`，之後掉線照平常的退避走。
+- 試的期間狀態仍是 `gave-up`，連上才變，之後掉線照平常的退避走。
 - 計時在 `pool.rs` 的 `control_loop`，一份一個，開著幾條對話都一樣多。
 - 開的時候拿到清單的對話才握著綁定。斷線空窗裡開的拿到最近一代的清單，也握著。取用回錯或帶 `warning` 的沒拿到，會放掉綁定；對話行程閒置被收掉也會放掉。放掉的都不算。
-- 沒有綁定時不連，等下一次到期再看。池不回收，換過憑證留下的舊份才不會一直連。`probe` 不算綁定。
+- 沒有綁定、也沒有呼叫在等連線時不連，等下一次到期再看。池不回收，換過憑證留下的舊份才不會一直連。`probe` 不算綁定。
 - 停用、`unclosed`、`reconnect.enabled: false` 不試。
-- 失敗不記日誌，stdio 的 stderr 尾段也不記。連上記一行 `reconnected`。
+- 失敗不記日誌，stdio 的 stderr 尾段也不記。最後一次的原因留在記憶體裡（`Shared::last_failure`），連上就清掉。連上記一行 `reconnected`。
 - 憑證被拒（401、403）分不出來，照樣會試。
 - 管理者按重連時，stdio 正在試的那一次要先收完才起新的，最久 30 秒。
 
@@ -436,7 +500,7 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 | --- | --- | --- |
 | `reconnect` | 換一個新的監督者，次數重算，`failOnStartupError` 的列也照 `reconnect` 重試 | 停用中、`unclosed` |
 | `disable` | 馬上不能呼叫，工具藏起來，連線在背景收 | 池在關 |
-| `enable` | 起新的監督者，連上之前工具仍藏著。沒停用的不動 | `unclosed` |
+| `enable` | 起新的監督者。手上有清單就馬上放回工具，不等連上；`reconnect.enabled: false` 的等連上。沒停用的不動 | `unclosed` |
 
 - 停用只在記憶體裡，宿主重起就沒了。
 - 停用中的那一份取用時照樣交出，不會啟用它。
@@ -535,7 +599,7 @@ TypeScript 自己連的那條路用同一套規則，兩邊跑 `credentials-vect
 
 ### 被殺之後
 
-transport 關了算掉線，stdio 的[探活](#stdio-的探活)判卡死也照掉線走。在跑的呼叫回錯，不重送，之後照監督者重連。放棄之後還有對話開著就[再試](#放棄之後再試)，`reconnect.enabled: false` 的不試；開新對話或管理者重連會立刻重起一輪，stdio 正在再試時除外。
+transport 關了算掉線，stdio 的[探活](#stdio-的探活)判卡死也照掉線走。在跑的呼叫算 `interrupted`，不重送，之後照監督者重連，或下一次呼叫時重連。放棄之後還有對話開著就[再試](#放棄之後再試)，`reconnect.enabled: false` 的不試；開新對話或管理者重連會立刻重起一輪，stdio 正在再試時除外。
 
 主行程死了，但它的子行程還握著管線時：
 
@@ -580,7 +644,8 @@ CLI 的組合模式帶 `--live` 時，`parentEnv` 包含兩層 `.env` 的值，�
 
 | 項目 | 宿主 | TypeScript |
 | --- | --- | --- |
-| 放棄之後 | 有對話開著、又沒關 `reconnect` 就[再試](#放棄之後再試)，在同一份上重起，開著的對話跟著恢復 | 不再試，開著的對話停在舊的，新對話才拿到新的 |
+| 斷線時的呼叫 | [先重連](#呼叫時先重連)，確定沒執行的重送一次 | 直接失敗 |
+| 放棄之後 | 工具留著，有對話開著、又沒關 `reconnect` 就[再試](#放棄之後再試)，在同一份上重起 | 工具藏起來，不再試，開著的對話停在舊的，新對話才拿到新的 |
 | 停止重連的日誌、呼叫藏著的工具的錯誤 | 自己的句子，寫這裡會怎麼恢復 | `until the plugin is assembled again`、`assemble the plugin again to reconnect` |
 | 手動重連、停用、啟用 | 有 | 沒有 |
 | 建立那一份的取用 | 最多等 5 秒 | `single` 不設上限 |
@@ -588,7 +653,7 @@ CLI 的組合模式帶 `--live` 時，`parentEnv` 包含兩層 `.env` 的值，�
 | SSE 續傳 | 最多 10 次 | 不續傳 |
 | `server/discover` 沒回 | stdio 10 秒後改走 `initialize`。HTTP 不改走，那次嘗試到 `connectTimeoutMs` 失敗 | 等 60 秒，stdio 才退回舊協定，HTTP 報錯 |
 | 啟動期限 | stdio 30 秒；HTTP 預設 30 秒，可調（`connectTimeoutMs`） | stdio 不設上限；HTTP 只有每個請求的逾時 |
-| session 過期的錯誤 | 自己那一句 | SDK 的錯誤，帶 server 回的內容 |
+| session 過期 | 換新連線再送一次 | 那一次失敗，之後的走新連線 |
 | `approval` | 整列拒絕 | 收下，不放進池的鍵 |
 | `url` | 只收 `http:` 和 `https:` | 只要求非空 |
 | 網址帶帳密 | 解設定時就拒 | 連線時才失敗 |

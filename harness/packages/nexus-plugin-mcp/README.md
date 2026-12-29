@@ -48,7 +48,8 @@ server-qualified 形狀。（**只有乾淨的名字對得上**，被正規化�
 | `connection.sandbox`   | stdio     | 否   | 要套沙箱：鍵存在就套，`{}` 也算；`readable`、`writable` 見 `docs/reference/permissions.md` |
 | `connection.url`       | http      | 是   | server 網址                                                                                |
 | `connection.headers`   | http      | 否   | 額外標頭（授權用）；值可以寫 `{ credential: <名字>, prefix?: <前綴> }`（見憑證）           |
-| `toolCallTimeoutMs`    | 兩者      | 否   | 一次 `tools/call` 的逾時，預設 60000                                                       |
+| `toolCallTimeoutMs`    | 兩者      | 否   | 一次 `tools/call` 的逾時，預設 60000，不含等重連；經宿主連的 HTTP 也不含建立連線           |
+| `reconnectWaitMs`      | 兩者      | 否   | 斷線時的呼叫，同一句話最多等重連多久，預設 10000，上限 2147483647；只有宿主那條路會等（`per-thread`、`--composition` 的 CLI） |
 | `connectTimeoutMs`     | http      | 否   | 一次連線嘗試（開始連到列完工具）最久幾毫秒，預設 30000，上限 2147483647；只有宿主看它（`per-thread`、`--composition` 的 CLI）      |
 | `livenessTimeoutMs`    | stdio     | 否   | 呼叫逾時或被停止之後等探活回應多久，預設 15000，上限 2147483647；沒回應就收掉重連（見行為） |
 | `failOnStartupError`   | 兩者      | 否   | 掛上那一刻套不上沙箱、連不上、列不出工具或註冊不上時要不要讓這一列失敗，預設 `false`（見行為）         |
@@ -97,8 +98,8 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
   **留到 `serve` 重啟**（不數使用者、不回收），所以重啟之前出現過幾種設定，最多就有幾個子行程。CLI 不給池，照舊每次組裝自己連。
 - **卡死的 stdio server 會被收掉重連**（[#2194](https://github.com/DemianLi/nexus-agent/issues/2194)）：呼叫逾時或被停止本身不算斷線，
   工具永遠不回的 server 還活著，同一條連線上別的呼叫照常。呼叫被放棄之後在背景送一次 `tools/list` 探活（新協議沒有 `ping`），等 `livenessTimeoutMs`：有回應（錯誤
-  回應也算）就什麼都不做；沒回應就判定卡死，收掉子行程、走下面的重連。收掉時進行中的呼叫回 `Connection closed`，不重送（工具不一定
-  能重跑）；重連期間的呼叫當場回 `server is disconnected`。一次只處理一個請求的 server 跑長呼叫時同樣回不了探活，會被當成卡死，
+  回應也算）就什麼都不做；沒回應就判定卡死，收掉子行程、走下面的重連。收掉時進行中的呼叫算可能已經執行（`MCP_INTERRUPTED`，第一行是
+  「…連線中斷，這次可能已經執行。再試之前請先確認。」），不重送（工具不一定能重跑）；重連期間的呼叫照下面那條。一次只處理一個請求的 server 跑長呼叫時同樣回不了探活，會被當成卡死，
   把 `livenessTimeoutMs` 調到比最長的呼叫還久。只有 stdio 探活：HTTP 沒有子行程可收。
 - **連不上照樣掛上，照 dsh**（[#751](https://github.com/DemianLi/nexus-agent/issues/751)）。
   連不上、列不出、註冊撞名，任何一件發生時：已經註冊的工具撤掉、連線收掉、這一列照樣掛上但
@@ -109,12 +110,14 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
   「連不上」組下去（沒有工具、警告寫 `still connecting after 5000ms`），連線照樣在背景繼續，不讓一次卡住的握手拖住後面每一條對話。
 - **掛上之後掉了線會自動重連，照 dsh**（[#1099](https://github.com/DemianLi/nexus-agent/issues/1099)）：500 ms 起每次連續失敗加倍、
   上限 30000 ms；同一次中斷連續失敗 10 次就放棄；連上之後撐過 30000 ms 才又掉線，失敗次數歸零。**斷線期間工具照樣列在
-  清單上，但呼叫會失敗**（`mcp-client(<名字>): server is disconnected`）；`serve` 在斷線空窗裡新組的對話也一樣，照最近一代的工具
+  清單上**：經宿主的呼叫先重連、確定沒執行的重送一次（[#3797](https://github.com/DemianLi/nexus-agent/issues/3797)，規則見
+  [斷線時的呼叫](../../../docs/reference/mcp-tools.md#斷線時的呼叫)），自己連的（`single` 與 CLI）直接失敗；`serve` 在斷線空窗裡新組的對話也一樣，照最近一代的工具
   清單登記同一批工具。連回來之後同一批工具物件又叫得動，工具定義逐位元組
-  不變，提示詞前綴不會因重連失效。**放棄之後**那台的工具從每次模型請求的工具清單拿掉（註冊表上仍在，呼叫得到「已放棄重連」），
+  不變，提示詞前綴不會因重連失效。**放棄之後**，自己連的那台的工具從每次模型請求的工具清單拿掉（註冊表上仍在，呼叫得到
+  `MCP_UNREACHABLE`，第一行是「…目前連不上。可以稍後再問一次。」，後面給模型的英文才寫已經放棄重連），
   要等重新組裝（`serve` 的下一條對話、或重啟）才恢復：`serve` 下一條對話取用時，池替那一份重開一個監督者、重新起算預算，開著的
-  對話照舊隱藏（`process-model: per-thread` 的連線在宿主，放棄後還有對話開著、`reconnect.enabled` 沒關就隔 `maxDelayMs` 再試，開著的對話自己恢復，另有手動重連、停用、啟用，見
-  [`docs/internals/mcp-host.md`](../../../docs/internals/mcp-host.md)〈連線池〉）。`reconnect.enabled: false` 關掉自動重連：連不上或一掉線就算放棄，工具照上面藏起來。重連的進度——掉線、第 n 次嘗試、
+  對話照舊隱藏（`process-model: per-thread` 的連線在宿主，放棄後工具留在清單上、呼叫時重連，還有對話開著、`reconnect.enabled` 沒關就隔 `maxDelayMs` 再試，另有手動重連、停用、啟用，見
+  [`docs/internals/mcp-host.md`](../../../docs/internals/mcp-host.md)〈連線池〉）。`reconnect.enabled: false` 關掉自動重連：連不上或一掉線就算放棄，不分誰連，工具都藏起來，呼叫時也不重連。重連的進度——掉線、第 n 次嘗試、
   放棄、連回來——CLI 交給 `thread.logger`（記在這一列名下，印到標準錯誤、帶 `[外掛]` 前綴）；`serve` 的連線
   不屬於哪一條對話，記進伺服器日誌的 `mcp` logger，本文是 `mcp-client(<名字>): …`。偵測的來源：SDK client 的 `onclose`（子行程被殺立刻觸發）；工具／資源呼叫
   失敗且錯誤是 `Not connected`／`Connection closed`（沒掛 `onclose` 的傳輸也能觸發）；HTTP 帶 session id 的請求回 404（下面那條）。
@@ -184,7 +187,7 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
   描述（完整內容留在工具的 artifact）。server 沒宣告資源能力時，`list` 得到空清單、`read` 拋 server 的錯。
   協議在結果上加的 `_meta`、`ttlMs`、`cacheScope` 只在頂層從模型看的文字裡拿掉。
 - **提示詞另有一段 `## MCP resource servers`**，列出所有已登記的 server 名字，讓模型知道 `server` 參數能填什麼。
-- **連不上的那一列也登記**（照 dsh）：名字照列，叫它得到 dsh 那句 `mcp-client(<name>): server is disconnected`；問不存在的名字得到 `MCP resource server "<name>" is unavailable in this agent's scope`。寫了
+- **連不上的那一列也登記**（照 dsh）：名字照列，叫它得到「連不上」那種失敗；問不存在的名字得到 `MCP resource server "<name>" is unavailable in this agent's scope`。寫了
   `failOnStartupError: true` 而掉了的列不留任何東西。
 - **提示詞的段**：各台的指引與資源 server 清單是同一段，經 `thread.section` 登記在這條 thread 的系統提示詞中段。dsh 是兩段
   `systemPrompt.section(...)`（`mcp-client` 的 server 指引與 `mcp-resources` 的 `mcp-resource-servers`），這裡併成一段。段的文字每次模型呼叫現算，但讀的東西只在組這條 thread 時增加、收尾時移除，所以組好的 thread 每一輪逐位元組相同。
@@ -212,7 +215,7 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
   共用一條連線也約 1 秒），其他實作未驗。
 - **HTTP 的 session 過期算掉線**（[#3606](https://github.com/DemianLi/nexus-agent/issues/3606)）。SDK 的 HTTP transport 不會自己叫 `onclose`；
   舊協議的 server 重啟、忘掉 session 之後，帶 session id 的請求回 404，`@nexus/mcp-pool` 的 `isSessionExpired` 認 `SdkHttpError` 的 `status` 判掉線，
-  這一次呼叫照樣失敗、之後的走新的 session。要有工具或資源呼叫打到才發現。server 連不上、回其他狀態碼、沒帶 session id 的 404 只是那一次失敗，不重連。
+  自己連的這一次呼叫照樣失敗、之後的走新的 session；經宿主的換新連線再送一次。要有工具或資源呼叫打到才發現。server 連不上、回其他狀態碼、沒帶 session id 的 404 只是那一次失敗，不重連。
   dsh 的 mcp-client 只看 `onclose`，沒有這一步。
 - **結果的呈現跟 `@langchain/mcp-adapters` 2.0.0 同形。** 文字與圖片進 `content`、embedded resource 進 `artifact`
   （`@nexus/mcp-pool` 的 `src/tool-call.ts` 的 `convertCallToolResult`，#2353 的對照組釘住）。dsh 那套「圖片要先證明這條 model route
@@ -230,7 +233,7 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
   工具結果**只在**含 resource link 時結尾多一句 `Cite the relevant resource links above as markdown links in your answer.`
   （措辭用 resource links 而不是 URLs，因為 MCP 的 URI 不一定是 http）。模型有沒有照做不保證，實機結果記在 PR。
 - **同一段提示詞多兩條規則：只講結果裡有的事實、查無要先明說**（[#1345](https://github.com/DemianLi/nexus-agent/issues/1345)，
-  **超出 dsh**）。dsh 沒有對應的段落。起因是 [#1329](https://github.com/DemianLi/nexus-agent/issues/1329)
+  **超出 dsh**）。dsh 沒有對應的段落。[#3797](https://github.com/DemianLi/nexus-agent/issues/3797) 再加兩句：這一輪有工具結果才能說查過或重試過；需要的唯讀查詢現在就做。起因是 [#1329](https://github.com/DemianLi/nexus-agent/issues/1329)
   真模型量測：結果只有連結時 10/24 編出流程，查無資料時 20/24 先反問、明說查無 5/24。放 MCP 段而不放 persona
   （persona 是 dsh web-app profile 的出貨值）。同樣是請求不是保證。
 - **server 回 `isError` 時，plugin 拿 server 的原文拋錯**（`@nexus/mcp-pool` 的 `src/tool-call.ts`；只給參數直接呼叫時帶 `MCP tool … returned an error:` 前綴），錯誤才走圍堵（`containment.ts`）那條出口，模型看到 `Error: 工具 … 執行失敗：<原文>`

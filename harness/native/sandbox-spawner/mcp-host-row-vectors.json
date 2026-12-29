@@ -23,6 +23,7 @@
         "serverName": "docs",
         "toolCallTimeoutMs": 60000,
         "livenessTimeoutMs": 15000,
+        "reconnectWaitMs": 10000,
         "failOnStartupError": false,
         "maxInstructionBytes": 32768,
         "reconnect": {
@@ -57,6 +58,7 @@
         },
         "toolCallTimeoutMs": 1234,
         "connectTimeoutMs": 3456,
+        "reconnectWaitMs": 4567,
         "livenessTimeoutMs": 2345,
         "failOnStartupError": true,
         "maxInstructionBytes": 4096,
@@ -78,6 +80,7 @@
         "serverName": "gh",
         "toolCallTimeoutMs": 1234,
         "connectTimeoutMs": 3456,
+        "reconnectWaitMs": 4567,
         "livenessTimeoutMs": 2345,
         "failOnStartupError": true,
         "maxInstructionBytes": 4096,
@@ -125,6 +128,7 @@
         "serverName": "local",
         "toolCallTimeoutMs": 60000,
         "livenessTimeoutMs": 15000,
+        "reconnectWaitMs": 10000,
         "failOnStartupError": false,
         "maxInstructionBytes": 32768,
         "reconnect": {
@@ -166,6 +170,7 @@
         "serverName": "rel-abs",
         "toolCallTimeoutMs": 60000,
         "livenessTimeoutMs": 15000,
+        "reconnectWaitMs": 10000,
         "failOnStartupError": false,
         "maxInstructionBytes": 32768,
         "reconnect": {
@@ -205,6 +210,7 @@
         "serverName": "rel-rel",
         "toolCallTimeoutMs": 60000,
         "livenessTimeoutMs": 15000,
+        "reconnectWaitMs": 10000,
         "failOnStartupError": false,
         "maxInstructionBytes": 32768,
         "reconnect": {
@@ -243,6 +249,7 @@
         "serverName": "rel-none",
         "toolCallTimeoutMs": 60000,
         "livenessTimeoutMs": 15000,
+        "reconnectWaitMs": 10000,
         "failOnStartupError": false,
         "maxInstructionBytes": 32768,
         "reconnect": {

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { isRequestTimeout } from './connection.js';
+import { isRequestTimeout } from './call-failure.js';
+
 import { createRedactor, NO_REDACTION, PLACEHOLDER, scrubbedCopy } from './redact.js';
 
 /** 與 Rust 宿主共用的樣本（唯讀引用，樣本不一致就回報，不在這裡改）。 */

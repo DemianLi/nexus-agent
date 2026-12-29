@@ -75,6 +75,7 @@ describe('mcp.host-row@1', () => {
       serverName: 'gh',
       toolCallTimeoutMs: 1234,
       livenessTimeoutMs: config.livenessTimeoutMs,
+      reconnectWaitMs: 10_000,
       failOnStartupError: false,
       maxInstructionBytes: config.maxInstructionBytes,
       reconnect: config.reconnect,
