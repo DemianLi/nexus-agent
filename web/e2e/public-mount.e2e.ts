@@ -17,6 +17,7 @@ import { chromium, type Browser, type Page } from 'playwright-core';
 import { build } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, onTestFailed, test } from 'vitest';
 
+import { closePages } from './close-pages';
 import { E2E_ACCOUNT, startE2eServe, type E2eServe } from './serve';
 
 const MOUNT = '/nexus';
@@ -140,6 +141,7 @@ afterAll(async () => {
 });
 
 afterEach(async () => {
+  await closePages(browser);
   await proxy?.close();
   proxy = undefined;
   await serve?.close();

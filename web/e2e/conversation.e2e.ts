@@ -9,6 +9,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 
 import { commandPath } from '@nexus/wire';
 
+import { closePages } from './close-pages';
 import { SUBMIT_RECORD_ROW, startE2eServe, type E2eServe, type ScriptTurn } from './serve';
 import { shot } from './shot';
 
@@ -26,6 +27,7 @@ afterAll(async () => {
 });
 
 afterEach(async () => {
+  await closePages(browser);
   await serve?.close();
   serve = undefined;
 });

@@ -1,6 +1,7 @@
 import { chromium, type Browser, type Page } from 'playwright-core';
-import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, onTestFinished, test } from 'vitest';
 
+import { closePages } from './close-pages';
 import { startE2eServe, type E2eServe } from './serve';
 import { shot } from './shot';
 
@@ -16,6 +17,10 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser.close();
   await serve.close();
+});
+
+afterEach(async () => {
+  await closePages(browser);
 });
 
 const VIEWPORT = '[data-slot="message-scroller-viewport"]';
