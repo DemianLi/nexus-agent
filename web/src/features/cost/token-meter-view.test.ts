@@ -1,4 +1,4 @@
-import type { TokenMeterSpan, TokenMeterTurn } from '@nexus/wire';
+import type { TokenMeterSpan } from '@nexus/wire';
 import {
   TOKEN_METER_CALIBER,
   TOKEN_METER_PROJECTION,
@@ -34,7 +34,6 @@ import {
   distributionRows,
   revealableSeqs,
   sameTurnRow,
-  signedDuration,
   spanRows,
   subagentTitles,
   tokenMeterOf,
@@ -102,173 +101,11 @@ describe('閘門：只認 key、版本、沒拋過、形狀對的用量投影', 
   });
 });
 
-describe('spanRows：每一格都帶口徑表的鍵', () => {
-  it('零值的選填格不畫，token 與呼叫數永遠畫（0 是真的答案）', () => {
-    const rows = spanRows(span());
-    const fields = rows.map(([field]) => field);
-    expect(fields).toEqual([
-      'inputTokens',
-      'outputTokens',
-      'tokensTotal',
-      'steps',
-      'toolCalls',
-      'modelMs',
-      'toolMs',
-    ]);
-    expect(rows.find(([f]) => f === 'inputTokens')?.[2]).toBe('0 token');
-  });
+const byField = (rows: ReturnType<typeof spanRows>) =>
+  Object.fromEntries(rows.map(([field, , value]) => [field, value]));
 
-  it('有呼叫沒報用量：token 三格標「下限」，並多一格講幾次沒報', () => {
-    const rows = spanRows(span({ steps: 3, unknownSteps: 1, inputTokens: 100, outputTokens: 10 }));
-    const byField = Object.fromEntries(rows.map(([f, , v]) => [f, v]));
-    expect(byField.inputTokens).toBe('100 token（下限）');
-    expect(byField.outputTokens).toBe('10 token（下限）');
-    expect(byField.tokensTotal).toBe('110 token（下限）');
-    expect(byField.unknownSteps).toBe('1 次');
-  });
-
-  describe('逐輪讀 tokensProven（#1571 N1201）', () => {
-    const shown = (overrides: Partial<TokenMeterTurn>) => {
-      const turn = meterTurn(0, { inputTokens: 100, outputTokens: 10, ...overrides });
-      return Object.fromEntries(spanRows(turn, turn).map(([f, , v]) => [f, v]));
-    };
-    const open = { end: undefined } as const;
-
-    it.each([
-      ['true', { tokensProven: true }, '準數', '100 token'],
-      ['false', { tokensProven: false }, '下限', '100 token（下限）'],
-      ['缺席（還沒收尾）', open, '還沒定案', '100 token'],
-      ['缺席（還沒收尾）且有沒報用量的呼叫', { ...open, unknownSteps: 1 }, '還沒定案', '100 token'],
-    ])('%s', (_name, overrides, proof, input) => {
-      const row = shown(overrides);
-      expect(row.tokensProven).toBe(proof);
-      expect(row.inputTokens).toBe(input);
-    });
-
-    it('false 不靠 unknownSteps：收尾時有開著的呼叫也是下限', () => {
-      expect(shown({ tokensProven: false, unknownSteps: 0 }).outputTokens).toBe('10 token（下限）');
-    });
-
-    it.each([
-      ['有沒報用量的呼叫', 1, '100 token（下限）'],
-      ['全部都報了', 0, '100 token'],
-    ])(
-      '舊 server（收尾了但沒有這一格）：%s，照 unknownSteps 判，不畫這一格',
-      (_n, unknownSteps, input) => {
-        const row = shown({ unknownSteps });
-        expect(row.tokensProven).toBeUndefined();
-        expect(row.inputTokens).toBe(input);
-      },
-    );
-
-    it('會話總計不看 tokensProven，也沒有那一格', () => {
-      const rows = spanRows(span({ steps: 1, unknownSteps: 1, inputTokens: 100 }));
-      expect(rows.some(([f]) => f === 'tokensProven')).toBe(false);
-      expect(Object.fromEntries(rows.map(([f, , v]) => [f, v])).inputTokens).toBe(
-        '100 token（下限）',
-      );
-    });
-  });
-
-  it('沒有沒報用量的呼叫：不標下限', () => {
-    const rows = spanRows(span({ steps: 1, inputTokens: 100 }));
-    expect(rows.find(([f]) => f === 'inputTokens')?.[2]).toBe('100 token');
-    expect(rows.some(([f]) => f === 'unknownSteps')).toBe(false);
-  });
-
-  it('失敗、重試、生摘要、等待各自在有值時才出現；摘要用量另列', () => {
-    const rows = spanRows(
-      span({
-        steps: 4,
-        failedSteps: 1,
-        failedInputTokens: 30,
-        failedOutputTokens: 3,
-        inputTokens: 400,
-        outputTokens: 40,
-        retries: 2,
-        retryWaitMs: 1500,
-        waitMs: 2000,
-        summaries: 1,
-        summariesUnknown: 1,
-        summaryInputTokens: 900,
-        summaryOutputTokens: 90,
-        toolCalls: 3,
-        toolErrors: 1,
-      }),
-    );
-    const byField = Object.fromEntries(rows.map(([f, , v]) => [f, v]));
-    expect(byField.failedInputTokens).toBe('30 token');
-    expect(byField.failedSteps).toBe('1 次');
-    expect(TOKEN_METER_CALIBER.failedSteps).toContain('拋錯或被中止');
-    expect(byField.retries).toBe('2 次');
-    expect(byField.retryWaitMs).toBe('1.5 秒');
-    expect(byField.waitMs).toBe('2 秒');
-    expect(byField.summaries).toBe('1 次');
-    expect(byField.summariesUnknown).toBe('1 次');
-    expect(byField.summaryInputTokens).toBe('900 token');
-    // 摘要的用量不在輸入裡。
-    expect(byField.inputTokens).toBe('400 token');
-    expect(byField.toolErrors).toBe('1 次');
-  });
-
-  it('殘差只有一輪才有，而且負的照實寫、加標記，不夾 0', () => {
-    const negative = meterTurn(0, { unaccountedMs: -1200 });
-    const rows = spanRows(negative, negative);
-    const row = rows.find(([f]) => f === 'unaccountedMs');
-    expect(row?.[1]).toContain('前提被破壞');
-    expect(row?.[2]).toBe('−1.2 秒');
-    expect(spanRows(span()).some(([f]) => f === 'unaccountedMs')).toBe(false);
-    const positive = meterTurn(1, { unaccountedMs: 250 });
-    expect(spanRows(positive, positive).find(([f]) => f === 'unaccountedMs')?.[2]).toBe('0.3 秒');
-  });
-
-  it('殘差缺席（沒收尾的輪）就不畫那一格', () => {
-    const open = { ...meterTurn(0), unaccountedMs: undefined };
-    expect(spanRows(open, open).some(([f]) => f === 'unaccountedMs')).toBe(false);
-  });
-
-  it('畫得出來的每一格都有口徑句，而且口徑表的鍵都真的存在', () => {
-    const everything = meterTurn(0, {
-      failedSteps: 1,
-      unknownSteps: 1,
-      failedInputTokens: 1,
-      failedOutputTokens: 1,
-      summaries: 1,
-      summariesUnknown: 1,
-      summaryInputTokens: 1,
-      summaryOutputTokens: 1,
-      retries: 1,
-      retryWaitMs: 1,
-      toolErrors: 1,
-      waitMs: 1,
-      // 新 server 的形狀：失敗與生摘要也畫快取兩格。
-      uncachedInputTokens: 1,
-      cacheReadTokens: 1,
-      cacheWriteTokens: 1,
-      failedCacheReadTokens: 1,
-      failedCacheWriteTokens: 1,
-      summaryCacheReadTokens: 1,
-      summaryCacheWriteTokens: 1,
-    });
-    const drawn = spanRows(everything, everything).map(([field]) => field);
-    expect(drawn).toEqual(
-      expect.arrayContaining([
-        'failedCacheReadTokens',
-        'failedCacheWriteTokens',
-        'summaryCacheReadTokens',
-        'summaryCacheWriteTokens',
-      ]),
-    );
-    for (const [field] of spanRows(everything, everything)) {
-      expect(caliberOf(field), field).toBeTypeOf('string');
-    }
-    for (const key of Object.keys(DERIVED_CALIBER))
-      expect(TOKEN_METER_CALIBER[key]).toBeUndefined();
-  });
-});
-
-describe('spanRows：四桶（#724）', () => {
-  const buckets = (over: Partial<TokenMeterSpan> = {}) =>
+describe('spanRows：點開看到的列', () => {
+  const four = (over: Partial<TokenMeterSpan> = {}) =>
     span({
       steps: 2,
       inputTokens: 1_000,
@@ -276,209 +113,108 @@ describe('spanRows：四桶（#724）', () => {
       cacheReadTokens: 700,
       cacheWriteTokens: 100,
       outputTokens: 50,
+      totalTokens: 1_050,
       ...over,
     });
-  const byField = (rows: ReturnType<typeof spanRows>) =>
-    Object.fromEntries(rows.map(([f, , v]) => [f, v]));
 
-  describe('快取桶缺席時一輪的合計（#1978）', () => {
-    const turnRows = (over: Partial<TokenMeterTurn>) => {
-      const turn = { ...meterTurn(0), ...buckets({ cacheWriteTokens: undefined }), ...over };
-      return byField(spanRows(turn, turn));
-    };
-    const proven = { tokensProven: true } as const;
-
-    it('準數＋缺一桶：合計不標下限，缺的那格寫沒記', () => {
-      const rows = turnRows(proven);
-      expect(rows.tokensProven).toBe('準數');
-      expect(rows.tokensTotalBuckets).toBe('950 token');
-      expect(rows.cacheWriteTokens).toBe('沒記');
-    });
-
-    it('準數＋缺兩桶：合計不標下限，兩格都寫沒記', () => {
-      const rows = turnRows({ ...proven, cacheReadTokens: undefined });
-      expect(rows.tokensTotalBuckets).toBe('250 token');
-      expect(rows.cacheReadTokens).toBe('沒記');
-      expect(rows.cacheWriteTokens).toBe('沒記');
-    });
-
-    it.each([
-      ['還沒定案', { end: undefined }, '950 token（下限）'],
-      ['下限', { tokensProven: false }, '950 token（下限）'],
-      ['舊 server', {}, '950 token（下限）'],
-    ])('%s＋缺一桶：合計仍標下限', (_name, over, total) => {
-      expect(turnRows(over).tokensTotalBuckets).toBe(total);
-    });
-  });
-
-  describe('server 送了完整合計（#2169）', () => {
-    // 兩次呼叫：一次報快取讀 90（未快取 10），一次沒報（40），輸出各 1。
-    const mixed = {
-      steps: 2,
-      inputTokens: 50,
-      uncachedInputTokens: 50,
-      cacheReadTokens: undefined,
-      cacheWriteTokens: undefined,
-      outputTokens: 2,
-      totalTokens: 142,
-    };
-    const total = (rows: ReturnType<typeof spanRows>) =>
-      rows.find(([, label]) => label === '合計')?.[2];
-    const turnRows = (over: Partial<TokenMeterTurn> = {}) => {
-      const turn = { ...meterTurn(0), ...buckets(mixed), ...over };
-      return spanRows(turn, turn);
-    };
-
-    it('合計用它，不因快取桶沒記標下限，快取讀仍寫沒記', () => {
-      const rows = turnRows({ tokensProven: true });
-      expect(total(rows)).toBe('142 token');
-      expect(byField(rows).cacheReadTokens).toBe('沒記');
-      // 更早的輪、輪外、會話總計沒有 `turn`，同一條。
-      expect(total(spanRows(buckets(mixed)))).toBe('142 token');
-    });
-
-    it.each([
-      ['下限的輪', { tokensProven: false }],
-      ['有呼叫沒報用量', { tokensProven: false, unknownSteps: 1 }],
-      ['還沒收尾且有呼叫沒報用量', { end: undefined, unknownSteps: 1 }],
-      ['舊 server 不帶 tokensProven 但有沒報用量的', { unknownSteps: 1 }],
-    ])('%s：合計照舊標下限', (_name, over) => {
-      expect(total(turnRows(over))).toBe('142 token（下限）');
-    });
-
-    it('還沒收尾、每次呼叫都報了用量：不標下限', () => {
-      expect(total(turnRows({ end: undefined }))).toBe('142 token');
-    });
-
-    it('沒有輪的一段有呼叫沒報用量：標下限', () => {
-      expect(total(spanRows(buckets({ ...mixed, unknownSteps: 1 })))).toBe('142 token（下限）');
-    });
-
-    it('沒有這一格（舊 server）：照舊是四格相加、標下限', () => {
-      const rows = spanRows(buckets({ ...mixed, totalTokens: undefined }));
-      expect(total(rows)).toBe('52 token（下限）');
-    });
-
-    it('口徑：有這一格時講合計可以大於各格相加；沒有時保留少算說明', () => {
-      const note = (rows: ReturnType<typeof spanRows>) =>
-        caliberOf(rows.find(([, label]) => label === '合計')![0]);
-      expect(note(spanRows(buckets(mixed)))).toContain('可以大於上面各格相加');
-      expect(note(spanRows(buckets({ ...mixed, totalTokens: undefined })))).toContain('仍會少算');
-      expect(caliberOf('subagentTokens')).toContain('伺服器版本較舊');
-    });
-
-    it('含子代理的總數：逐份用完整合計，不因快取桶沒記算下限', () => {
-      const view = meterView({ outside: buckets(mixed) });
-      const sub = (subView: typeof view | undefined) => ({
-        runId: 'a',
-        callId: 'c-a',
-        mode: 'continuable' as const,
-        turn: undefined,
-        view: subView,
-      });
-      expect(tokensWithSubagents(view, [sub(view)])).toEqual({ total: 284, complete: true });
-      expect(tokensWithSubagents(view, [sub(undefined)])).toEqual({ total: 142, complete: false });
-      expect(tokensWithSubagents({ ...view, linksOmitted: 1 }, [sub(view)]).complete).toBe(false);
-      const unknown = meterView({ outside: buckets({ ...mixed, unknownSteps: 1 }) });
-      expect(tokensWithSubagents(view, [sub(unknown)]).complete).toBe(false);
-    });
-
-    it('子代理的投影到了、還沒有結束的呼叫：含子代理的總數是下限', () => {
-      const root = meterView({ outside: buckets(mixed) });
-      const started = meterView({ outside: span({ uncachedInputTokens: 0, totalTokens: 0 }) });
-      const subagent = {
-        runId: 'a',
-        callId: 'c-a',
-        mode: 'continuable' as const,
-        turn: 0,
-        view: started,
-      };
-      expect(tokensWithSubagents(root, [subagent])).toEqual({ total: 142, complete: false });
-    });
-
-    it('版本不升：舊 server 的同版本投影照樣讀得到逐輪列', () => {
-      expect(TOKEN_METER_VERSION).toBe(2);
-      const { script, state } = base();
-      const meter = meterView({ turns: [meterTurn(0)] });
-      const read = tokenMeterOf(withMeter(state, script, meter).projections);
-      expect(read?.turns).toHaveLength(1);
-      expect(meter.session).not.toHaveProperty('totalTokens');
-    });
-  });
-
-  it('有未快取那一格：輸入只算未快取，快取讀、快取寫另列，合計四項相加，帶命中率', () => {
-    const rows = spanRows(buckets());
-    expect(rows.slice(0, 6).map(([f, l, v]) => [f, l, v])).toEqual([
+  it('輸入、快取讀、快取寫、輸出、命中率永遠列；耗時、次數、殘差、合計都不列', () => {
+    expect(spanRows(four()).map(([f, l, v]) => [f, l, v])).toEqual([
       ['uncachedInputTokens', '輸入', '200 token'],
       ['cacheReadTokens', '快取讀', '700 token'],
       ['cacheWriteTokens', '快取寫', '100 token'],
       ['outputTokens', '輸出', '50 token'],
-      ['tokensTotalBuckets', '合計', '1,050 token'],
       ['cacheHitRate', '快取命中率', '70.0%'],
     ]);
-  });
-
-  it('span 的 inputTokens 改成只算未快取：畫面逐格不變（#724 的釘子）', () => {
-    const full = spanRows(buckets({ inputTokens: 1_000 }));
-    const uncachedOnly = spanRows(buckets({ inputTokens: 200 }));
-    expect(uncachedOnly).toEqual(full);
-    // 逐輪也一樣：turn 是 span 加上起訖。
-    const turn = meterTurn(0, buckets({ inputTokens: 1_000 }));
-    expect(costTurnRows(meterView({ turns: [turn] }), new Set()).at(0)?.fields).toEqual(
-      costTurnRows(meterView({ turns: [{ ...turn, inputTokens: 200 }] }), new Set()).at(0)?.fields,
-    );
-  });
-
-  it('快取桶缺席（有呼叫沒報細節）：那一列寫沒記、合計不含它並標下限、命中率寫沒記，不是 0', () => {
-    const only = byField(spanRows(buckets({ cacheWriteTokens: undefined })));
-    expect(only.cacheReadTokens).toBe('700 token');
-    expect(only.cacheWriteTokens).toBe('沒記');
-    expect(only.tokensTotalBuckets).toBe('950 token（下限）');
-    expect(only.cacheHitRate).toBe('沒記');
-    const neither = byField(
-      spanRows(buckets({ cacheReadTokens: undefined, cacheWriteTokens: undefined })),
-    );
-    expect(neither.cacheReadTokens).toBe('沒記');
-    expect(neither.cacheWriteTokens).toBe('沒記');
-    expect('cacheHitRate' in neither).toBe(false);
-  });
-
-  it('記了、一次都沒命中：命中率 0.0%，快取讀寫 0 照寫', () => {
-    const rows = byField(spanRows(buckets({ cacheReadTokens: 0, cacheWriteTokens: 300 })));
-    expect(rows.cacheReadTokens).toBe('0 token');
-    expect(rows.cacheHitRate).toBe('0.0%');
-  });
-
-  it('有呼叫沒報用量：四桶那幾格都標下限', () => {
-    const rows = byField(spanRows(buckets({ unknownSteps: 1 })));
-    expect(rows.uncachedInputTokens).toBe('200 token（下限）');
-    expect(rows.cacheReadTokens).toBe('700 token（下限）');
-    expect(rows.tokensTotalBuckets).toBe('1,050 token（下限）');
-  });
-
-  it('舊 server（沒有未快取那一格）：照舊讀 inputTokens，不畫快取列、不畫命中率', () => {
-    const rows = spanRows(span({ steps: 1, inputTokens: 100, outputTokens: 10 }));
-    expect(rows.map(([f]) => f).slice(0, 3)).toEqual([
+    const busy = meterTurn(0, {
+      retries: 2,
+      retryWaitMs: 1,
+      waitMs: 1,
+      toolCalls: 3,
+      toolErrors: 1,
+      failedSteps: 1,
+      summaries: 1,
+      summariesUnknown: 1,
+      unaccountedMs: -5,
+      tokensProven: true,
+    });
+    expect(spanRows(busy).map(([f]) => f)).toEqual([
       'inputTokens',
+      'cacheReadTokens',
+      'cacheWriteTokens',
       'outputTokens',
-      'tokensTotal',
+      'cacheHitRate',
     ]);
-    expect(rows.some(([f]) => f === 'cacheHitRate')).toBe(false);
   });
 
-  it('每一格都找得到口徑，而且口徑不在投影的口徑表裡的（畫面自己算的）有自己的句子', () => {
-    for (const [field] of spanRows(buckets())) {
+  it('沒用量的呼叫、失敗或中止的 token、生摘要的 token 不是 0 才列', () => {
+    const rows = byField(
+      spanRows(
+        four({
+          unknownSteps: 1,
+          failedInputTokens: 30,
+          failedOutputTokens: 3,
+          failedCacheReadTokens: 4,
+          failedCacheWriteTokens: 0,
+          summaryInputTokens: 900,
+          summaryOutputTokens: 90,
+          summaryCacheReadTokens: 5,
+        }),
+      ),
+    );
+    expect(rows.unknownSteps).toBe('1 次');
+    expect(rows.failedInputTokens).toBe('30 token');
+    expect(rows.failedOutputTokens).toBe('3 token');
+    expect(rows.failedCacheReadTokens).toBe('4 token');
+    expect(rows).not.toHaveProperty('failedCacheWriteTokens');
+    expect(rows.summaryInputTokens).toBe('900 token');
+    expect(rows.summaryOutputTokens).toBe('90 token');
+    expect(rows.summaryCacheReadTokens).toBe('5 token');
+    expect(rows.summaryCacheWriteTokens).toBe('沒記');
+    expect(rows.uncachedInputTokens).toBe('200 token（下限）');
+  });
+
+  it('快取沒報寫「沒記」，不是 0；只報一桶命中率也沒記', () => {
+    const none = byField(
+      spanRows(four({ cacheReadTokens: undefined, cacheWriteTokens: undefined })),
+    );
+    expect(none.cacheReadTokens).toBe('沒記');
+    expect(none.cacheWriteTokens).toBe('沒記');
+    expect(none.cacheHitRate).toBe('沒記');
+    expect(byField(spanRows(four({ cacheWriteTokens: undefined }))).cacheHitRate).toBe('沒記');
+    expect(
+      byField(spanRows(four({ cacheReadTokens: 0, cacheWriteTokens: 300 }))).cacheHitRate,
+    ).toBe('0.0%');
+  });
+
+  it('span 的 inputTokens 改成只算未快取：畫面逐格不變（#724）', () => {
+    expect(spanRows(four({ inputTokens: 200 }))).toEqual(spanRows(four({ inputTokens: 1_000 })));
+  });
+
+  it('畫得出來的每一格都有口徑句，衍生口徑的鍵不跟投影的撞', () => {
+    const everything = four({
+      unknownSteps: 1,
+      failedInputTokens: 1,
+      failedOutputTokens: 1,
+      failedCacheReadTokens: 1,
+      failedCacheWriteTokens: 1,
+      summaryInputTokens: 1,
+      summaryOutputTokens: 1,
+      summaryCacheReadTokens: 1,
+      summaryCacheWriteTokens: 1,
+    });
+    for (const [field] of spanRows(everything))
       expect(caliberOf(field), field).toBeTypeOf('string');
-    }
+    for (const key of Object.keys(DERIVED_CALIBER))
+      expect(TOKEN_METER_CALIBER[key]).toBeUndefined();
+  });
+
+  it('合計的口徑講明舊 server 的輸入已含快取讀取', () => {
+    expect(DERIVED_CALIBER.tokensTotal).toContain('舊 server');
+    expect(caliberOf('subagentTokens')).toContain('伺服器版本較舊');
   });
 });
 
-describe('其他格式', () => {
-  it('signedDuration：負數寫負號', () => {
-    expect(signedDuration(-1200)).toBe('−1.2 秒');
-    expect(signedDuration(1200)).toBe('1.2 秒');
-  });
-
+describe('依模型、依工具與收尾字樣', () => {
   it('收尾方式多一格「停在核准點」，其餘沿用軌跡的字', () => {
     expect(METER_END_LABEL.paused).toBe('停在核准點');
     expect(METER_END_LABEL.completed).toBe('完成');
@@ -506,14 +242,16 @@ describe('其他格式', () => {
     ]);
     expect(models[0]?.[1]).toBe('2 次・輸入 1,000／輸出 10');
     expect(tools).toEqual([
-      ['ls', '4 次（1 次失敗）'],
+      ['讀取', '4 次（1 次失敗）'],
       ['其他工具', '2 次'],
     ]);
   });
 });
 
 describe('逐輪的列', () => {
-  it('編號是 index + 1、key 與 seq 對得上觀測分頁的 turn-<seq>；不認得的起因原樣顯示', () => {
+  const none = new Map<number, string>();
+
+  it('由新到舊；標題是那句話，拿不到就是種類加時刻；不認得的起因原樣顯示', () => {
     const meter = meterView({
       turns: [
         meterTurn(0, { seq: 5 }),
@@ -521,41 +259,50 @@ describe('逐輪的列', () => {
         meterTurn(2, { seq: 205, kind: 'x-new' }),
       ],
     });
-    const rows = costTurnRows(meter, new Set([5, 205]));
-    expect(rows.map((row) => [row.key, row.seq, row.number])).toEqual([
-      ['turn-5', 5, 1],
-      ['turn-105', 105, 2],
-      ['turn-205', 205, 3],
+    const rows = costTurnRows(meter, new Set([5, 205]), new Map([[5, '查一下']]));
+    expect(rows.map((row) => [row.key, row.number, row.revealable])).toEqual([
+      ['turn-205', 3, true],
+      ['turn-105', 2, false],
+      ['turn-5', 1, true],
     ]);
-    expect(rows.map((row) => row.kindLabel)).toEqual(['人的訊息', '目標排的輪', 'x-new']);
-    expect(rows.map((row) => row.revealable)).toEqual([true, false, true]);
+    expect(rows[2]!.title).toBe('查一下');
+    expect(rows[1]!.title).toMatch(/^目標排的輪\u3000\d\d:\d\d:\d\d$/u);
+    expect(rows[0]!.title).toMatch(/^x-new\u3000/u);
   });
 
-  it('沒收尾的輪寫「進行中」，停在核准點的寫「停在核准點」', () => {
-    const open = { ...meterTurn(0), end: undefined, wallMs: undefined, endTime: undefined };
+  it('進行中與沒有正常完成才寫狀態；長度相對最多的那一輪', () => {
+    const open = { ...meterTurn(0), end: undefined };
     const rows = costTurnRows(
-      meterView({ turns: [open, meterTurn(1, { end: 'paused' })] }),
+      meterView({
+        turns: [
+          open,
+          meterTurn(1, { end: 'paused', inputTokens: 240, outputTokens: 0 }),
+          meterTurn(2),
+        ],
+      }),
       new Set(),
+      none,
     );
-    expect(rows.map((row) => row.endLabel)).toEqual(['進行中', '停在核准點']);
-    expect(rows[0]?.wall).toBe('—');
+    expect(rows.map((row) => row.status)).toEqual([undefined, '停在核准點', '進行中']);
+    expect(rows.map((row) => row.width)).toEqual([0.5, 1, 0.5]);
   });
 
-  it('列只放原始值：同內容、全新物件的整份 view，每列 sameTurnRow 成立；內容變了就不成立', () => {
+  it('列只放原始值：同內容的全新 view 每列 sameTurnRow 成立；標題、百分比、內容變了就不成立', () => {
     const meter = meterView({ turns: [meterTurn(0), meterTurn(1)] });
-    const first = costTurnRows(meter, new Set([0]));
-    const second = costTurnRows(structuredClone(meter), new Set([0]));
-    expect(second).not.toBe(first);
+    const first = costTurnRows(meter, new Set([0]), none);
+    const second = costTurnRows(structuredClone(meter), new Set([0]), none);
     first.forEach((row, i) => expect(sameTurnRow(row, second[i]!)).toBe(true));
-    const changed = costTurnRows(
+    const titled = costTurnRows(meter, new Set([0]), new Map([[0, '那句話']]));
+    expect(sameTurnRow(first[1]!, titled[1]!)).toBe(false);
+    expect(sameTurnRow(first[0]!, titled[0]!)).toBe(true);
+    const grown = costTurnRows(
       meterView({ turns: [meterTurn(0), meterTurn(1, { inputTokens: 101 })] }),
       new Set([0]),
+      none,
     );
-    expect(sameTurnRow(first[0]!, changed[0]!)).toBe(true);
-    expect(sameTurnRow(first[1]!, changed[1]!)).toBe(false);
-    // 觀測分頁那一輪被摺走了：鈕要跟著變。
-    const gone = costTurnRows(meter, new Set());
-    expect(sameTurnRow(first[0]!, gone[0]!)).toBe(false);
+    // 別輪變大，這一輪的百分比與長度也跟著變。
+    expect(sameTurnRow(first[1]!, grown[1]!)).toBe(false);
+    expect(sameTurnRow(first[1]!, costTurnRows(meter, new Set(), none)[1]!)).toBe(false);
   });
 });
 
@@ -773,9 +520,9 @@ describe('失敗、生摘要、依模型也列三桶（#724）', () => {
     const cachedOnly = fieldsOf(
       spanRows(span({ ...base, failedCacheReadTokens: 500, failedCacheWriteTokens: 0 })),
     );
-    expect(cachedOnly.failedInputTokens).toBe('0 token');
+    expect(cachedOnly).not.toHaveProperty('failedInputTokens');
     expect(cachedOnly.failedCacheReadTokens).toBe('500 token');
-    expect(cachedOnly.failedCacheWriteTokens).toBe('0 token');
+    expect(cachedOnly).not.toHaveProperty('failedCacheWriteTokens');
     const none = spanRows(span(base)).map(([f]) => f);
     expect(none.some((f) => f.startsWith('failed') && f !== 'failedSteps')).toBe(false);
   });

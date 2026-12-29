@@ -1,12 +1,11 @@
 /**
  * 讀用量投影（[#1028](https://github.com/DemianLi/nexus-agent/issues/1028)）的那一層：哪些值可以信、每個欄位怎麼寫成列。
- * 成本分頁（`cost-view.ts`、`panel.tsx`）第 1 版（[#1034](https://github.com/DemianLi/nexus-agent/issues/1034)）只透過這裡碰投影。
+ * 成本分頁（`panel.tsx`、`structured.tsx`）只透過這裡碰投影。
  *
  * ## 數字只有一個來源
  *
- * 有投影時，累計、逐輪、子代理的數字**全部**取自 `token-meter` 的 view，不再混 `sessionStats`：投影的 `modelMs` 扣掉了重試退避、
- * `sessionStats.llmMs` 沒扣，同一個畫面兩個來源會差一截，而且是設計上就會差。逐欄的和 `outside ＋ earlier ＋ Σ turns ＝ session`
- * 是投影自己保證的（`cost-view.test.ts` 釘住畫面值等於 view 值）。
+ * 有投影時，總用量、逐輪、子代理的數字**全部**取自 `token-meter` 的 view，不再混 `sessionStats`。
+ * `outside ＋ earlier ＋ Σ turns ＝ session` 是投影自己保證的。
  *
  * ## 閘門
  *
@@ -14,10 +13,7 @@
  *
  * ## 「不知道」與「是 0」
  *
- * - 供應商沒報用量的呼叫（`unknownSteps`）不是 0。會話總計、更早合併的、輪外是部分和，有這種呼叫時 token 那幾格標「下限」。
- * - 一輪看 `tokensProven`（#1571 N1201，見 {@link turnTokenProof}）：證不出才標下限，還沒收尾的輪不標；舊 server 收尾的輪
- *   沒有這一格，退回看 `unknownSteps`。
- * - `unaccountedMs` **可能是負的**（三段互不重疊的前提被破壞），照實寫、加標記，不夾 0。
+ * 供應商沒報用量的呼叫（`unknownSteps`）不是 0；什麼時候只能當下限見 `view.ts` 的 `isLowerBound`。
  *
  * @module
  */
@@ -33,7 +29,6 @@ import type {
   TokenMeterEnd,
   TokenMeterLink,
   TokenMeterSpan,
-  TokenMeterTurn,
   TokenMeterView,
 } from '@nexus/wire';
 
@@ -42,19 +37,23 @@ import {
   cacheHitRate,
   cacheHitRateText,
   exactTokens,
-  formatDuration,
   NOT_RECORDED,
   usageBuckets,
 } from '@/shared/lib/usage-view';
-import { UNKNOWN_SUBAGENT_LABEL } from '@/features/tool';
+import type { UsageBuckets } from '@/shared/lib/usage-view';
+import type { BarSegment } from '@/features/cost/context-bar';
 import {
-  TURN_END_LABEL,
-  TURN_KIND_LABEL,
-  clockText,
-  durationText,
-  trajectoryOf,
-  viewOf,
-} from '@/features/trace';
+  barSegments,
+  cacheSplitUnknown,
+  isLowerBound,
+  shareText,
+  shares,
+  spanTotal,
+  totalField,
+  usageGap,
+} from '@/features/cost/view';
+import { UNKNOWN_SUBAGENT_LABEL, toolTitle } from '@/features/tool';
+import { TURN_END_LABEL, TURN_KIND_LABEL, clockText, trajectoryOf, viewOf } from '@/features/trace';
 
 type Projections = ConversationState['projections'];
 
@@ -87,15 +86,17 @@ export function tokenMeterOf(projections: Projections): TokenMeterView | undefin
 /** 畫面上有、但投影的口徑表沒有的欄位（由其他欄位算出來的）。 */
 export const DERIVED_CALIBER: Readonly<Record<string, string>> = {
   tokensTotal:
-    '輸入加輸出：整筆帳（舊 server 才有這一格：它的輸入已含快取讀取，新 server 改列四項合計）。',
+    '輸入加輸出：整筆帳（舊 server 才有這一格：它的輸入已含快取讀取，新 server 改列各項合計）。',
   tokensTotalBuckets:
-    '輸入（未快取）、快取讀、快取寫、輸出四項相加：整筆帳。有快取桶沒記時，合計不含那一項，是下限；標「準數」的輪不標下限：一輪每次呼叫都沒報那一桶時，那一份留在輸入裡，合計沒有少算（有報有沒報的輪仍會少算，畫面分不出來）。',
+    '輸入（未快取）、快取讀、快取寫、輸出四項相加：整筆帳。有快取桶沒記時，合計不含那一項，是下限。',
   cacheHitRate:
     '快取讀 ÷（未快取＋快取讀＋快取寫），這一段加起來算，不是各次呼叫比例的平均；有一個快取桶沒記就寫「沒記」，不寫 0%。',
+  share:
+    '佔總用量的百分比，分成整數、加起來是 100；不是 0 但不到 1 的寫「<1%」。有呼叫沒回報用量、或已結束的輪證不出準數時整頁不寫。',
+  summaryTokens:
+    '生摘要那幾次模型呼叫的輸入、快取讀、快取寫、輸出相加，另列，不在總用量裡；沒回報用量的摘要不在裡面。',
   subagentTokens:
     '主對話加上每個列得出來的子代理的 token 加總；有子代理還沒有數字、更早派出的子代理沒有逐個列出、或有呼叫沒報用量時是下限；伺服器版本較舊時，快取沒記也會標下限。',
-  foregroundSubagentTime:
-    '前景子代理跑的時間已經在派它的那顆工具的耗時裡，不要和主對話的時間相加。',
 };
 
 /** 欄位的口徑句；兩張表都沒有就是 `undefined`（測試會抓到）。 */
@@ -106,11 +107,6 @@ export function caliberOf(field: string): string | undefined {
 /** 一格：`field` 是口徑表的鍵（畫面的 `data-field`），`value` 已經是寫好的字。 */
 export type FieldRow = readonly [field: string, label: string, value: string];
 
-/** 負數也寫得出來的耗時：殘差可能是負的。 */
-export function signedDuration(ms: number): string {
-  return ms < 0 ? `−${formatDuration(-ms)}` : formatDuration(ms);
-}
-
 const tokenValue = (count: number, lowerBound: boolean): string =>
   `${exactTokens(count)}${lowerBound ? '（下限）' : ''}`;
 
@@ -118,140 +114,72 @@ const tokenValue = (count: number, lowerBound: boolean): string =>
 const cacheValue = (count: number | undefined, lowerBound: boolean): string =>
   count === undefined ? cacheCountText(count) : tokenValue(count, lowerBound);
 
-/** 一輪的 token 定案了沒，寫在 `tokensProven` 那一格的字。 */
-export const TOKEN_PROOF_TEXT = {
-  exact: '準數',
-  lower: '下限',
-  pending: '還沒定案',
-} as const;
-
-/**
- * 這一輪的 token 算哪一種。`tokensProven` 只有收尾了的輪才有（`fold.ts`），所以缺席要分兩種：沒有 `end` 是還沒收尾，
- * 不是證不出也不是準數；有 `end` 還缺席是舊 server，回 `undefined` 讓呼叫端退回看 `unknownSteps`。
- * 舊 server 還沒收尾的輪分不出來，一起算還沒定案：它的數字確實還會變。
- */
-export function turnTokenProof(turn: TokenMeterTurn): keyof typeof TOKEN_PROOF_TEXT | undefined {
-  if (turn.end === undefined) return 'pending';
-  if (turn.tokensProven === undefined) return undefined;
-  return turn.tokensProven ? 'exact' : 'lower';
+/** 輸入、快取讀、快取寫、輸出、快取命中率五格，永遠列。四桶互不重疊，**不讀 `inputTokens`**。 */
+export function bucketRows(buckets: UsageBuckets, lower: boolean): readonly FieldRow[] {
+  const rate = cacheHitRate(buckets);
+  const noCache = buckets.cacheRead === undefined && buckets.cacheWrite === undefined;
+  return [
+    [
+      buckets.cacheInInput ? 'inputTokens' : 'uncachedInputTokens',
+      '輸入',
+      tokenValue(buckets.input, lower),
+    ],
+    ['cacheReadTokens', '快取讀', cacheValue(buckets.cacheRead, lower)],
+    ['cacheWriteTokens', '快取寫', cacheValue(buckets.cacheWrite, lower)],
+    ['outputTokens', '輸出', tokenValue(buckets.output, lower)],
+    [
+      'cacheHitRate',
+      '快取命中率',
+      rate === undefined ? (noCache ? NOT_RECORDED : '—') : cacheHitRateText(rate),
+    ],
+  ];
 }
 
 /**
- * 一段事件的數字換成列。一輪（`turn`）才有殘差；`tokensProven` 那一格只有 {@link turnTokenProof} 判得出時才畫。**零值的選填格不畫**（沒有失敗、沒有重試、沒有摘要就不佔版面），
- * 但 token 與呼叫數永遠畫：0 是真的答案。
+ * 點開一段看到的列。前五格永遠列；沒報用量的呼叫、失敗或中止的 token、生摘要的 token 不是 0 才列。
  */
-export function spanRows(span: TokenMeterSpan, turn?: TokenMeterTurn): readonly FieldRow[] {
-  const proof = turn === undefined ? undefined : turnTokenProof(turn);
-  const lower = proof === undefined ? span.unknownSteps > 0 : proof === 'lower';
-  // 四桶互不重疊，**不讀 `inputTokens`**：它之後會改成只算未快取，畫面的數字不能跟著動。投影沒給未快取那一格
-  // （舊 server）就退回 `inputTokens`（完整 prompt，含快取），跟以前一樣。
+export function spanRows(span: TokenMeterSpan): readonly FieldRow[] {
   const buckets = usageBuckets(span);
-  const hitRate = cacheHitRate(buckets);
-  // 沒有 `totalTokens` 的 server：「準數」的輪每次呼叫都沒報某一桶時，那一份還留在未快取那一桶（`validateUsage` 只減報了的），合計沒有少算。
-  // 有報有沒報的輪，報過的那份已減掉、桶又不上 wire，合計會少，但 wire 上跟前者分不出來。
-  const bucketSumLower =
-    lower ||
-    (proof !== 'exact' && (buckets.cacheRead === undefined || buckets.cacheWrite === undefined));
-  // 完整合計不缺任何報過的桶，下限只看有沒有沒報的呼叫；還沒收尾的輪 `lower` 是 false，所以另看 `unknownSteps`。
-  const totalRow: FieldRow =
-    span.totalTokens === undefined
-      ? ['tokensTotalBuckets', '合計', tokenValue(buckets.total, bucketSumLower)]
-      : ['totalTokens', '合計', tokenValue(span.totalTokens, lower || span.unknownSteps > 0)];
-  const rows: FieldRow[] = buckets.cacheInInput
-    ? [
-        ['inputTokens', '輸入', tokenValue(buckets.input, lower)],
-        ['outputTokens', '輸出', tokenValue(buckets.output, lower)],
-        ['tokensTotal', '合計', tokenValue(buckets.total, lower)],
-      ]
-    : [
-        ['uncachedInputTokens', '輸入', tokenValue(buckets.input, lower)],
-        ['cacheReadTokens', '快取讀', cacheValue(buckets.cacheRead, lower)],
-        ['cacheWriteTokens', '快取寫', cacheValue(buckets.cacheWrite, lower)],
-        ['outputTokens', '輸出', tokenValue(buckets.output, lower)],
-        totalRow,
-      ];
-  if (proof !== undefined) rows.unshift(['tokensProven', 'token 數字', TOKEN_PROOF_TEXT[proof]]);
-  if (hitRate !== undefined) rows.push(['cacheHitRate', '快取命中率', cacheHitRateText(hitRate)]);
-  // 失敗與生摘要的輸入跟主帳同一個口徑：新 server 是未快取的，快取讀寫各一格（缺席寫「沒記」，不是 0；摘要的另列、
-  // 不在主帳的快取裡）；舊 server（沒有未快取那一格）的輸入含快取，沒有快取兩格。
   const split = !buckets.cacheInInput;
-  const failedCache =
-    (span.failedCacheReadTokens ?? 0) > 0 || (span.failedCacheWriteTokens ?? 0) > 0;
-  if (span.failedInputTokens > 0 || span.failedOutputTokens > 0 || (split && failedCache)) {
-    rows.push([
+  const rows: FieldRow[] = [...bucketRows(buckets, isLowerBound(span))];
+  if (span.unknownSteps > 0) {
+    rows.push(['unknownSteps', '沒報用量的呼叫', `${span.unknownSteps} 次`]);
+  }
+  // 一組（失敗或中止、生摘要）有任何 token 才列；組裡是 0 的格不列，沒記的快取格寫「沒記」（不是 0）。
+  const group = (cells: readonly (readonly [string, string, number | undefined])[]) => {
+    if (!cells.some(([, , count]) => (count ?? 0) > 0)) return;
+    for (const [field, label, count] of cells) {
+      if (count !== 0) rows.push([field, label, cacheCountText(count)]);
+    }
+  };
+  group([
+    [
       'failedInputTokens',
       split ? '其中失敗或中止的輸入（未快取）' : '其中失敗或中止的輸入',
-      exactTokens(span.failedInputTokens),
-    ]);
-    if (split) {
-      rows.push(
-        [
-          'failedCacheReadTokens',
-          '其中失敗或中止的快取讀',
-          cacheCountText(span.failedCacheReadTokens),
-        ],
-        [
-          'failedCacheWriteTokens',
-          '其中失敗或中止的快取寫',
-          cacheCountText(span.failedCacheWriteTokens),
-        ],
-      );
-    }
-    rows.push(['failedOutputTokens', '其中失敗或中止的輸出', exactTokens(span.failedOutputTokens)]);
-  }
-  if (span.summaries > 0) {
-    rows.push(['summaries', '生摘要', `${span.summaries} 次`]);
-    if (span.summariesUnknown > 0) {
-      rows.push(['summariesUnknown', '其中沒報用量的', `${span.summariesUnknown} 次`]);
-    }
-    rows.push([
+      span.failedInputTokens,
+    ],
+    ...(split
+      ? ([
+          ['failedCacheReadTokens', '其中失敗或中止的快取讀', span.failedCacheReadTokens],
+          ['failedCacheWriteTokens', '其中失敗或中止的快取寫', span.failedCacheWriteTokens],
+        ] as const)
+      : []),
+    ['failedOutputTokens', '其中失敗或中止的輸出', span.failedOutputTokens],
+  ]);
+  group([
+    [
       'summaryInputTokens',
       split ? '生摘要的輸入（未快取，另列）' : '生摘要的輸入（另列）',
-      exactTokens(span.summaryInputTokens),
-    ]);
-    if (split) {
-      rows.push(
-        [
-          'summaryCacheReadTokens',
-          '生摘要的快取讀（另列）',
-          cacheCountText(span.summaryCacheReadTokens),
-        ],
-        [
-          'summaryCacheWriteTokens',
-          '生摘要的快取寫（另列）',
-          cacheCountText(span.summaryCacheWriteTokens),
-        ],
-      );
-    }
-    rows.push([
-      'summaryOutputTokens',
-      '生摘要的輸出（另列）',
-      exactTokens(span.summaryOutputTokens),
-    ]);
-  }
-  rows.push(['steps', '模型呼叫', `${span.steps} 次`]);
-  if (span.failedSteps > 0)
-    rows.push(['failedSteps', '其中失敗或中止的', `${span.failedSteps} 次`]);
-  if (span.unknownSteps > 0) {
-    rows.push(['unknownSteps', '其中沒報用量的', `${span.unknownSteps} 次`]);
-  }
-  rows.push(['toolCalls', '工具呼叫', `${span.toolCalls} 次`]);
-  if (span.toolErrors > 0) rows.push(['toolErrors', '其中失敗的', `${span.toolErrors} 次`]);
-  if (span.retries > 0) rows.push(['retries', '重試', `${span.retries} 次`]);
-  rows.push(
-    ['modelMs', '模型耗時', formatDuration(span.modelMs)],
-    ['toolMs', '工具耗時', formatDuration(span.toolMs)],
-  );
-  if (span.waitMs > 0) rows.push(['waitMs', '核准等待', formatDuration(span.waitMs)]);
-  if (span.retryWaitMs > 0)
-    rows.push(['retryWaitMs', '重試退避', formatDuration(span.retryWaitMs)]);
-  if (turn?.unaccountedMs !== undefined) {
-    rows.push([
-      'unaccountedMs',
-      turn.unaccountedMs < 0 ? '殘差（為負：前提被破壞）' : '殘差',
-      signedDuration(turn.unaccountedMs),
-    ]);
-  }
+      span.summaryInputTokens,
+    ],
+    ...(split
+      ? ([
+          ['summaryCacheReadTokens', '生摘要的快取讀（另列）', span.summaryCacheReadTokens],
+          ['summaryCacheWriteTokens', '生摘要的快取寫（另列）', span.summaryCacheWriteTokens],
+        ] as const)
+      : []),
+    ['summaryOutputTokens', '生摘要的輸出（另列）', span.summaryOutputTokens],
+  ]);
   return rows;
 }
 
@@ -282,7 +210,10 @@ export function distributionRows(span: TokenMeterSpan): {
   if (span.modelsOther !== undefined) models.push(['其他模型', modelUsage(span.modelsOther)]);
   const tools = span.tools.map(
     (row) =>
-      [row.name, `${row.calls} 次${row.errors > 0 ? `（${row.errors} 次失敗）` : ''}`] as const,
+      [
+        toolTitle(row.name),
+        `${row.calls} 次${row.errors > 0 ? `（${row.errors} 次失敗）` : ''}`,
+      ] as const,
   );
   if (span.toolsOther !== undefined) {
     tools.push([
@@ -306,11 +237,17 @@ export interface CostTurnRow {
   readonly seq: number;
   /** 第幾個邏輯輪（1 起，與觀測分頁同一套）。 */
   readonly number: number;
-  readonly kind: string;
-  readonly kindLabel: string;
-  readonly time: string;
-  readonly wall: string;
-  readonly endLabel: string;
+  /** 使用者那句話；拿不到就是種類加時刻。 */
+  readonly title: string;
+  /** 「進行中」或沒有正常完成時怎麼收的；正常完成沒有。 */
+  readonly status: string | undefined;
+  readonly totalField: string;
+  readonly tokens: string;
+  /** 佔總用量的百分比；資料不全就沒有。 */
+  readonly share: string | undefined;
+  /** 長度相對最多的那一輪，0 到 1。 */
+  readonly width: number;
+  readonly bar: readonly BarSegment[];
   readonly fields: readonly FieldRow[];
   /** 觀測分頁現在有沒有這一輪的資料（決定「看這一輪」鈕能不能按）。 */
   readonly revealable: boolean;
@@ -322,11 +259,18 @@ export function sameTurnRow(a: CostTurnRow, b: CostTurnRow): boolean {
     a.key === b.key &&
     a.seq === b.seq &&
     a.number === b.number &&
-    a.kind === b.kind &&
-    a.time === b.time &&
-    a.wall === b.wall &&
-    a.endLabel === b.endLabel &&
+    a.title === b.title &&
+    a.status === b.status &&
+    a.totalField === b.totalField &&
+    a.tokens === b.tokens &&
+    a.share === b.share &&
+    a.width === b.width &&
     a.revealable === b.revealable &&
+    a.bar.length === b.bar.length &&
+    a.bar.every((segment, i) => {
+      const other = b.bar[i];
+      return other?.key === segment.key && other.tokens === segment.tokens;
+    }) &&
     a.fields.length === b.fields.length &&
     a.fields.every((row, i) => {
       const other = b.fields[i];
@@ -336,6 +280,10 @@ export function sameTurnRow(a: CostTurnRow, b: CostTurnRow): boolean {
     })
   );
 }
+
+/** 一段的合計寫在列上的字（不帶單位），只能當下限的加記號。 */
+export const rowTokens = (span: TokenMeterSpan): string =>
+  `${spanTotal(span).toLocaleString('en-US')}${isLowerBound(span) ? '（下限）' : ''}`;
 
 /** 觀測分頁現在能定位到的輪的 `seq`：軌跡的 `turns` 與 `digests`。 */
 export function revealableSeqs(state: ConversationState): ReadonlySet<number> {
@@ -347,23 +295,65 @@ export function revealableSeqs(state: ConversationState): ReadonlySet<number> {
   return seqs;
 }
 
+export interface CostShares {
+  readonly turns: readonly string[];
+  readonly earlier: string;
+  readonly outside: string;
+}
+
+/** 每一輪、更早的輪、輪外各佔總用量幾成（{@link usageGap} 說不能寫就是 `undefined`）。 */
+export function costShares(view: TokenMeterView): CostShares | undefined {
+  if (usageGap(view) !== undefined) return undefined;
+  const parts = [
+    ...view.turns.map(spanTotal),
+    view.earlier === undefined ? 0 : spanTotal(view.earlier),
+    spanTotal(view.outside),
+  ];
+  const percent = shares(parts);
+  const texts = parts.map((part, i) => shareText(percent[i]!, part));
+  return {
+    turns: texts.slice(0, view.turns.length),
+    earlier: texts[view.turns.length]!,
+    outside: texts[view.turns.length + 1]!,
+  };
+}
+
+/** 由新到舊。 */
 export function costTurnRows(
   view: TokenMeterView,
   revealable: ReadonlySet<number>,
+  prompts: ReadonlyMap<number, string>,
 ): readonly CostTurnRow[] {
-  return view.turns.map((turn) => ({
-    key: `turn-${turn.seq}`,
-    seq: turn.seq,
-    number: turn.index + 1,
-    kind: turn.kind,
-    // 用量投影的 `kind` 是字串：不認得的原樣顯示，不猜。
-    kindLabel: (TURN_KIND_LABEL as Readonly<Record<string, string>>)[turn.kind] ?? turn.kind,
-    time: clockText(turn.time),
-    wall: durationText(turn.wallMs),
-    endLabel: turn.end === undefined ? '進行中' : METER_END_LABEL[turn.end],
-    fields: spanRows(turn, turn),
-    revealable: revealable.has(turn.seq),
-  }));
+  const percent = costShares(view);
+  const max = Math.max(0, ...view.turns.map(spanTotal));
+  const session = usageBuckets(view.session);
+  const mono = cacheSplitUnknown(session);
+  return view.turns
+    .map((turn, i) => {
+      const total = spanTotal(turn);
+      // 用量投影的 `kind` 是字串：不認得的原樣顯示，不猜。
+      const kind = (TURN_KIND_LABEL as Readonly<Record<string, string>>)[turn.kind] ?? turn.kind;
+      return {
+        key: `turn-${turn.seq}`,
+        seq: turn.seq,
+        number: turn.index + 1,
+        title: prompts.get(turn.seq) ?? `${kind}\u3000${clockText(turn.time)}`,
+        status:
+          turn.end === undefined
+            ? '進行中'
+            : turn.end === 'completed'
+              ? undefined
+              : METER_END_LABEL[turn.end],
+        totalField: totalField(turn),
+        tokens: rowTokens(turn),
+        share: percent?.turns[i],
+        width: max === 0 ? 0 : total / max,
+        bar: barSegments(usageBuckets(turn), total, mono),
+        fields: spanRows(turn),
+        revealable: revealable.has(turn.seq),
+      };
+    })
+    .reverse();
 }
 
 /** 一個子代理的分列。`view` 是 `undefined` 代表它的投影還沒到（寫「還沒有資料」，不寫 0）。 */

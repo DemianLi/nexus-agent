@@ -1,6 +1,10 @@
-import type { ConversationState, TokenMeterSpan } from '@nexus/wire';
+import type {
+  ConversationState,
+  TokenMeterSpan,
+  TokenMeterTurn,
+  TokenMeterView,
+} from '@nexus/wire';
 import {
-  TOKEN_METER_CALIBER,
   TOKEN_METER_PROJECTION,
   TOKEN_METER_VERSION,
   emptyConversation,
@@ -9,13 +13,12 @@ import {
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { COST_NO_USAGE, COST_SUBAGENT_PENDING } from '@/features/cost/panel';
+import { COST_NO_USAGE, COST_SUBAGENT_PENDING, COST_SUBAGENTS_TITLE } from '@/features/cost/panel';
 import { RightSidebarToggle } from '@/app/right-sidebar/right-sidebar';
 import { createConversationStore } from '@/shared/connection/conversation-store';
 import { LAYOUT_KEY_PREFIX } from '@/shared/right-sidebar/layout';
 import type { SidebarLayout } from '@/shared/right-sidebar/layout';
 import type { SubagentUsageLoader } from '@/features/cost/subagent-usage';
-import { caliberOf } from '@/features/cost/token-meter-view';
 import { axeViolations } from '@/test/axe';
 import { Script } from '@/test/conversation-frames';
 import { memoryStorage, WithRightSidebar } from '@/test/right-sidebar';
@@ -27,7 +30,13 @@ import {
   withMeter,
   withSubagentMeter,
 } from '@/test/token-meter-fixtures';
-import { projectionFrame } from '@/test/trajectory-fixtures';
+import {
+  call,
+  projectionFrame,
+  turn,
+  view as trace,
+  withTrajectory,
+} from '@/test/trajectory-fixtures';
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', memoryStorage());
@@ -55,314 +64,427 @@ function mount(state: ConversationState, loader?: SubagentUsageLoader) {
   return { store, ...view };
 }
 
+async function show(meter: TokenMeterView, script = new Script()) {
+  const result = mount(withMeter(base(script), script, meter));
+  await act(async () => {});
+  return result;
+}
+
 function base(script = new Script()): ConversationState {
   return reduceAll(emptyConversation(), [script.running(), script.completed()]);
 }
 
 const text = (id: string) => screen.getByTestId(id).textContent ?? '';
-const numberIn = (node: Element | null | undefined): number =>
-  Number((node?.querySelector('dd')?.textContent ?? '').replace(/[^\d-]/gu, ''));
+const panel = () => screen.getByTestId('right-sidebar-panel-cost');
+const digits = (value: string | null | undefined) => Number((value ?? '').replace(/[^\d]/gu, ''));
+const mainNumber = () => digits(screen.getByTestId('cost-total-number').textContent);
+const turnRows = () => screen.getAllByTestId('cost-turn');
+const head = (row: Element) => row.querySelector('button')!;
+/** 一列收著時的 token 數。 */
+const rowNumber = (row: Element) =>
+  digits(head(row).querySelector('[data-field]:not([data-field="share"])')!.textContent);
+const shareOf = (node: Element) => node.querySelector('[data-field="share"]')?.textContent;
+/** 把每個收著的區塊打開。 */
+async function expandAll() {
+  for (const button of panel().querySelectorAll('button[aria-expanded="false"]')) {
+    fireEvent.click(button);
+  }
+  await act(async () => {});
+}
+const expand = async (row: Element) => {
+  fireEvent.click(head(row));
+  await act(async () => {});
+};
+const value = (root: Element, field: string) =>
+  root.querySelector(`[data-field="${field}"] dd`)?.textContent;
 
-/** 每一輪不一樣的數字：加總對得上才有意義。 */
-function sample() {
-  const script = new Script();
-  const earlier = {
-    ...span({ steps: 7, inputTokens: 7_000, outputTokens: 700, modelMs: 7_000 }),
-    turns: 4,
+/** 一段新 server 的帳：四桶與完整合計。 */
+function four(
+  input: number,
+  read: number | undefined,
+  output: number,
+  over: Partial<TokenMeterSpan> = {},
+): Partial<TokenMeterSpan> {
+  return {
+    steps: 1,
+    inputTokens: input,
+    uncachedInputTokens: input,
+    cacheReadTokens: read,
+    cacheWriteTokens: 0,
+    outputTokens: output,
+    totalTokens: input + (read ?? 0) + output,
+    ...over,
   };
-  const outside = span({ steps: 2, inputTokens: 222, outputTokens: 22, modelMs: 2_000 });
-  const turns = [
-    meterTurn(4, { seq: 400, steps: 3, inputTokens: 3_333, outputTokens: 333 }),
-    meterTurn(5, { seq: 500, steps: 1, inputTokens: 11, outputTokens: 1, kind: 'goal' }),
-  ];
-  return { script, view: meterView({ turns, outside, earlier, totalTurns: 6 }) };
 }
 
-describe('成本分頁：有用量投影的四桶與命中率（#724）', () => {
-  /** 兩輪，各自帶四桶；`inputTokens` 由呼叫端決定是完整 prompt 還是只算未快取。 */
-  function bucketed(inputOf: (turn: 'a' | 'b') => number, over: Partial<TokenMeterSpan> = {}) {
-    const script = new Script();
-    const a = meterTurn(0, {
-      seq: 100,
-      steps: 1,
-      inputTokens: inputOf('a'),
-      uncachedInputTokens: 200,
-      cacheReadTokens: 700,
-      cacheWriteTokens: 100,
-      outputTokens: 50,
-      ...over,
-    });
-    const b = meterTurn(1, {
-      seq: 200,
-      steps: 1,
-      inputTokens: inputOf('b'),
-      uncachedInputTokens: 100,
-      cacheReadTokens: 0,
-      cacheWriteTokens: 0,
-      outputTokens: 10,
-    });
-    // 輪外沒有任何呼叫：四桶都是 0（一個呼叫都沒有，「每次都報了」成立），不是缺席。
-    const outside = span({ uncachedInputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 });
-    return { script, view: meterView({ turns: [a, b], outside, totalTurns: 2 }) };
-  }
-  const turnAt = (seq: number) =>
-    document.querySelector(`[data-testid=cost-turn][data-seq="${seq}"]`)!;
-  const field = (root: Element, name: string) => root.querySelector(`[data-field="${name}"]`);
+/** 四輪、更早的輪、輪外，數字都不一樣。 */
+function sample(over: Partial<TokenMeterTurn> = {}) {
+  const turns = [
+    meterTurn(4, { seq: 500, ...four(3_000, 5_000, 300), tokensProven: true }),
+    meterTurn(5, { seq: 600, ...four(10, 20, 1), tokensProven: true, ...over }),
+  ];
+  const earlier = { ...span(four(700, 900, 70)), turns: 4 };
+  const outside = span(four(2, 0, 1));
+  return meterView({ turns, earlier, outside, totalTurns: 6 });
+}
 
-  it('會話總計與每一輪都畫四桶與命中率：總計 800 ÷ 1,100（兩輪加起來算，不是 70% 與 0% 的平均）', async () => {
-    const { script, view } = bucketed((turn) => (turn === 'a' ? 1_000 : 100));
-    mount(withMeter(base(script), script, view));
-    await act(async () => {});
-    const totals = screen.getByTestId('cost-totals');
-    expect(numberIn(field(totals, 'uncachedInputTokens'))).toBe(300);
-    expect(numberIn(field(totals, 'cacheReadTokens'))).toBe(700);
-    expect(numberIn(field(totals, 'cacheWriteTokens'))).toBe(100);
-    expect(numberIn(field(totals, 'tokensTotalBuckets'))).toBe(1_160);
-    expect(field(totals, 'cacheHitRate')?.querySelector('dd')?.textContent).toBe('63.6%');
-    const first = turnAt(100);
-    const second = turnAt(200);
-    expect(field(first, 'cacheHitRate')?.querySelector('dd')?.textContent).toBe('70.0%');
-    // 第二輪記了、一次都沒命中：0.0%，不是沒記。
-    expect(field(second, 'cacheHitRate')?.querySelector('dd')?.textContent).toBe('0.0%');
+describe('總用量與每一輪', () => {
+  it('四區照順序：總用量、每一輪、子代理、更多；預設全部收著，最新一輪在第一列', async () => {
+    await show(sample());
+    expect([...panel().querySelectorAll('h2')].map((h) => h.textContent)).toEqual([
+      '總用量',
+      '每一輪',
+      COST_SUBAGENTS_TITLE,
+      '更多',
+    ]);
+    expect(panel().querySelectorAll('[aria-expanded="true"]')).toHaveLength(0);
+    expect(turnRows().map((row) => row.getAttribute('data-seq'))).toEqual(['600', '500']);
+    expect(panel().querySelector('h3')).toBeNull();
   });
 
-  it('span 的 inputTokens 從完整 prompt 改成只算未快取：整個分頁的字一個都不變', async () => {
-    const full = bucketed((turn) => (turn === 'a' ? 1_000 : 100));
-    mount(withMeter(base(full.script), full.script, full.view));
-    await act(async () => {});
-    const before = text('right-sidebar-panel-cost');
-    cleanup();
-    const uncachedOnly = bucketed((turn) => (turn === 'a' ? 200 : 100), {});
-    // session 也是只算未快取的版本：夾具照 sumSpans 把 inputTokens 加起來。
-    mount(withMeter(base(uncachedOnly.script), uncachedOnly.script, uncachedOnly.view));
-    await act(async () => {});
-    expect(text('right-sidebar-panel-cost')).toBe(before);
+  it('主數字是投影的總計，用 text-stat；各列（含更早與輪外）相加等於它', async () => {
+    const meter = sample();
+    await show(meter);
+    expect(mainNumber()).toBe(meter.session.totalTokens);
+    expect(screen.getByTestId('cost-total-number').className).toContain('text-stat');
+    const rows = [
+      ...turnRows(),
+      screen.getByTestId('cost-earlier'),
+      screen.getByTestId('cost-outside'),
+    ];
+    expect(rows.reduce((sum, row) => sum + rowNumber(row), 0)).toBe(mainNumber());
+    expect(screen.getByTestId('cost-earlier').textContent).toContain('更早的 4 輪合計');
+    expect(screen.getByTestId('cost-outside').textContent).toContain('不在任何一輪裡的用量');
   });
 
-  it('快取桶缺席的那一輪：寫沒記，不畫 0%；別輪照常；合計那一輪標下限', async () => {
-    const { script, view } = bucketed((turn) => (turn === 'a' ? 1_000 : 100), {
-      cacheWriteTokens: undefined,
-    });
-    mount(withMeter(base(script), script, view));
-    await act(async () => {});
-    const first = turnAt(100);
-    expect(field(first, 'cacheWriteTokens')?.querySelector('dd')?.textContent).toBe('沒記');
-    expect(field(first, 'cacheHitRate')?.querySelector('dd')?.textContent).toBe('沒記');
-    expect(field(first, 'tokensTotalBuckets')?.querySelector('dd')?.textContent).toContain(
-      '（下限）',
-    );
-    // 會話總計：有一輪缺，整段缺席（夾具照投影的規則），也是沒記。
-    const totals = screen.getByTestId('cost-totals');
-    expect(field(totals, 'cacheHitRate')?.querySelector('dd')?.textContent).toBe('沒記');
+  it('百分比加起來剛好 100（「<1%」當 0）', async () => {
+    await show(sample());
+    const shares = [
+      ...turnRows(),
+      screen.getByTestId('cost-earlier'),
+      screen.getByTestId('cost-outside'),
+    ].map((row) => shareOf(row)!);
+    expect(shares).toContain('<1%');
+    expect(shares.reduce((sum, s) => sum + (s === '<1%' ? 0 : digits(s)), 0)).toBe(100);
+    const lines = screen.getAllByTestId('cost-line').map((line) => shareOf(line)!);
+    expect(lines.reduce((sum, s) => sum + (s === '<1%' ? 0 : digits(s)), 0)).toBe(100);
   });
 
-  it('舊 server 的投影（沒有三格）：照舊畫輸入含快取，沒有命中率', async () => {
-    const { script, view } = sample();
-    mount(withMeter(base(script), script, view));
-    await act(async () => {});
-    expect(document.querySelector('[data-field="cacheHitRate"]')).toBeNull();
-    expect(document.querySelector('[data-field="cacheReadTokens"]')).toBeNull();
+  it('有一輪還在跑：那一列標「進行中」，百分比還在', async () => {
+    await show(sample({ end: undefined, tokensProven: undefined }));
+    expect(turnRows()[0]!.textContent).toContain('進行中');
+    expect(turnRows()[1]!.textContent).not.toContain('完成');
+    expect(shareOf(turnRows()[1]!)).toBeDefined();
   });
 
-  it('含子代理的 token：各自四桶相加', async () => {
-    const { script, view } = bucketed((turn) => (turn === 'a' ? 1_000 : 100));
-    const root = { ...view, links: [meterLink('a')] };
-    const subView = meterView({
-      outside: span({
-        steps: 1,
-        inputTokens: 500,
-        uncachedInputTokens: 50,
-        cacheReadTokens: 400,
-        cacheWriteTokens: 50,
-        outputTokens: 5,
+  it('沒有正常完成的輪寫怎麼收的', async () => {
+    await show(
+      meterView({
+        turns: [meterTurn(0, { end: 'failed' }), meterTurn(1, { end: 'paused' })],
       }),
-    });
-    let state = withMeter(base(script), script, root);
-    state = withSubagentMeter(state, script, 'a', subView);
-    mount(state);
-    await act(async () => {});
-    // 主對話 1,160 ＋ 子代理 505。
+    );
+    expect(turnRows()[0]!.textContent).toContain('停在核准點');
+    expect(turnRows()[1]!.textContent).toContain('失敗');
+  });
+
+  it('有一次呼叫沒報用量：整頁一個百分比都沒有，看得到「下限」與缺的那一輪', async () => {
+    await show(sample({ unknownSteps: 1, tokensProven: false }));
+    await expandAll();
+    expect(panel().querySelector('[data-field="share"]')).toBeNull();
+    const withoutCalibers = panel().cloneNode(true) as Element;
+    withoutCalibers.querySelector('[data-testid="cost-calibers"]')!.remove();
+    withoutCalibers
+      .querySelectorAll('[data-field="cacheHitRate"]')
+      .forEach((node) => node.remove());
+    expect(withoutCalibers.textContent).not.toContain('%');
+    expect(text('cost-totals')).toContain('token（下限）');
+    expect(text('cost-gap')).toContain('第 6 輪有 1 次模型呼叫沒有回報用量');
+  });
+
+  it('快取沒記：那一格寫沒記、沒有分色比例條、三行沒有百分比、每輪一種顏色，每輪百分比照寫', async () => {
+    await show(
+      meterView({
+        turns: [meterTurn(0, four(100, undefined, 10)), meterTurn(1, four(200, undefined, 20))],
+        outside: span(four(0, undefined, 0, { steps: 0 })),
+      }),
+    );
+    const totals = screen.getByTestId('cost-totals');
+    expect(within(totals).queryByTestId('context-bar')).toBeNull();
+    const lines = within(totals).getAllByTestId('cost-line');
+    expect(lines.map((line) => line.textContent)).toEqual(['輸入300', '快取讀沒記', '輸出30']);
+    for (const row of turnRows()) {
+      expect(row.querySelectorAll('[data-part]')).toHaveLength(1);
+      expect(shareOf(row)).toMatch(/%$/u);
+    }
+  });
+
+  it('快取寫大於 0：多一行「快取寫」，比例條多一段 foreground', async () => {
+    await show(
+      meterView({
+        turns: [meterTurn(0, four(100, 200, 10, { cacheWriteTokens: 50, totalTokens: 360 }))],
+        outside: span(four(0, 0, 0, { steps: 0 })),
+      }),
+    );
+    const totals = screen.getByTestId('cost-totals');
     expect(
-      numberIn(screen.getByTestId('cost-totals').querySelector('[data-field="subagentTokens"]')),
-    ).toBe(1_665);
+      within(totals)
+        .getAllByTestId('cost-line')
+        .map((l) => l.textContent),
+    ).toEqual(['輸入10028%', '快取讀20055%', '快取寫5014%', '輸出103%']);
+    const parts = [...totals.querySelectorAll('[data-part]')];
+    expect(parts.map((p) => p.getAttribute('data-part'))).toEqual([
+      'input',
+      'cacheRead',
+      'cacheWrite',
+      'output',
+    ]);
+    expect(parts[2]!.className).toContain('bg-foreground');
+    expect(panel().innerHTML).not.toContain('brand');
+  });
+
+  it('有生摘要的 token 才多一行，不算進總用量', async () => {
+    await show(sample());
+    expect(screen.queryByTestId('cost-summary-line')).toBeNull();
+    cleanup();
+    const meter = meterView({
+      turns: [meterTurn(0, four(100, 0, 10, { summaryInputTokens: 70, summaryOutputTokens: 7 }))],
+    });
+    await show(meter);
+    expect(text('cost-summary-line')).toBe('生摘要（不含在總用量裡）77');
+    expect(mainNumber()).toBe(110);
+  });
+
+  it('還沒有用量：講一句，不畫 0', async () => {
+    await show(meterView());
+    expect(text('cost-totals')).toContain(COST_NO_USAGE);
+    expect(screen.queryByTestId('cost-total-number')).toBeNull();
+    expect(screen.queryByTestId('cost-outside')).toBeNull();
+    expect(text('cost-turns')).toContain('還沒有開過輪');
+  });
+
+  it('不在任何一輪裡的用量是 0 就沒有那一列', async () => {
+    await show(meterView({ turns: [meterTurn(0)] }));
+    expect(screen.queryByTestId('cost-outside')).toBeNull();
+    expect(screen.queryByTestId('cost-earlier')).toBeNull();
+  });
+
+  it('看不到已使用百分比、自動摘要門檻、任何耗時與次數', async () => {
+    await show(
+      meterView({
+        turns: [meterTurn(0, { modelMs: 9_000, toolMs: 9_000, waitMs: 9_000, retries: 3 })],
+      }),
+    );
+    await expandAll();
+    for (const word of ['自動摘要', '已使用', '目前的 context', '耗時', '秒', '殘差', '重試']) {
+      expect(panel().textContent, word).not.toContain(word);
+    }
+    expect(panel().textContent).not.toContain('工具呼叫');
   });
 });
 
-describe('成本分頁：有用量投影', () => {
-  it('沒有標語與口徑清單；累計逐格等於 view.session；不再讀 sessionStats、不呼叫子代理 loader', async () => {
-    const { script, view } = sample();
-    const load = vi.fn<SubagentUsageLoader>(async () => {
-      throw new Error('不該被呼叫');
-    });
-    mount(withMeter(base(script), script, view), load);
-    await act(async () => {});
-    expect(screen.queryByTestId('cost-headline')).toBeNull();
-    const totals = screen.getByTestId('cost-totals');
-    const field = (name: string) => totals.querySelector(`[data-field="${name}"]`);
-    expect(numberIn(field('inputTokens'))).toBe(view.session.inputTokens);
-    expect(numberIn(field('outputTokens'))).toBe(view.session.outputTokens);
-    expect(numberIn(field('tokensTotal'))).toBe(
-      view.session.inputTokens + view.session.outputTokens,
-    );
-    expect(numberIn(field('steps'))).toBe(view.session.steps);
-    expect(screen.queryByTestId('cost-limits')).toBeNull();
-    expect(screen.queryByTestId('cost-subagent-reload')).toBeNull();
-    expect(load).not.toHaveBeenCalled();
-  });
+describe('那句話當標題', () => {
+  /** 兩輪人的訊息。`seqs` 是兩顆 `turn/start` 的位置。 */
+  const meter = (kind = 'message') =>
+    meterView({ turns: [meterTurn(0, { seq: 10 }), meterTurn(1, { seq: 20, kind })] });
+  const titles = () =>
+    turnRows().map((row) => head(row).querySelector('.truncate')!.textContent ?? '');
+  const kindAndTime = (kind: string) => new RegExp(`^${kind}\\u3000\\d\\d:\\d\\d:\\d\\d$`, 'u');
 
-  it('更早合併的、逐輪的、不在任何輪裡的三段，加起來就是累計（沒有哪一段被丟掉）', async () => {
-    const { script, view } = sample();
-    mount(withMeter(base(script), script, view));
-    await act(async () => {});
-    for (const [name, key] of [
-      ['inputTokens', 'inputTokens'],
-      ['outputTokens', 'outputTokens'],
-      ['steps', 'steps'],
-    ] as const) {
-      const parts = [
-        screen.getByTestId('cost-earlier'),
-        ...screen.getAllByTestId('cost-turn'),
-        screen.getByTestId('cost-outside'),
-      ].map((part) => numberIn(part.querySelector(`[data-field="${name}"]`)));
-      expect(
-        parts.reduce((sum, value) => sum + value, 0),
-        name,
-      ).toBe(view.session[key]);
-    }
-  });
-
-  it('逐輪的列：編號、起因、收尾方式、時刻；負的殘差照實寫並標記；沒報用量的呼叫讓 token 標下限', async () => {
+  it('歷史的人話用 history-<seq> 認輪；載入更早的對話後，標題從種類換成那句話', async () => {
     const script = new Script();
-    const view = meterView({
-      turns: [
-        meterTurn(0, { seq: 10, unaccountedMs: -1500, unknownSteps: 1 }),
-        meterTurn(1, { seq: 110, end: 'paused', kind: 'resume' }),
-        { ...meterTurn(2, { seq: 210, kind: 'x-new' }), end: undefined, wallMs: undefined },
-      ],
-    });
-    mount(withMeter(base(script), script, view));
+    const loaded = reduceAll(base(script), [...script.human('history-20', '第二句')]);
+    const { store } = mount(withMeter(loaded, script, meter()));
     await act(async () => {});
-    const [first, second, third] = screen.getAllByTestId('cost-turn');
-    expect(first!.textContent).toContain('第 1 輪');
-    expect(first!.textContent).toContain('−1.5 秒');
-    expect(first!.textContent).toContain('前提被破壞');
-    expect(first!.querySelector('[data-field="inputTokens"]')!.textContent).toContain('（下限）');
-    expect(second!.textContent).toContain('第 2 輪');
-    expect(second!.textContent).toContain('核准後續接');
-    expect(second!.textContent).toContain('停在核准點');
-    expect(third!.textContent).toContain('x-new');
-    expect(third!.textContent).toContain('進行中');
+    expect(titles()[0]).toBe('第二句');
+    expect(titles()[1]).toMatch(kindAndTime('人的訊息'));
+    const earlier = reduceAll(emptyConversation(), [
+      script.running(),
+      ...script.human('history-10', '第一句\n第二行'),
+      ...script.human('history-20', '第二句'),
+      script.completed(),
+    ]);
+    act(() => store.set(withMeter(earlier, script, meter())));
+    expect(titles()).toEqual(['第二句', '第一句']);
   });
 
-  it('每一輪各自標準數、下限、還沒定案，tokensProven 的口徑句列得出來（#1571 N1201）', async () => {
+  it('輪中插的話（seq 不是開輪的位置）不當任何一輪的標題', async () => {
     const script = new Script();
-    const view = meterView({
-      turns: [
-        meterTurn(0, { seq: 10, tokensProven: true }),
-        meterTurn(1, { seq: 110, tokensProven: false }),
-        { ...meterTurn(2, { seq: 210 }), end: undefined, wallMs: undefined },
-      ],
-    });
-    mount(withMeter(base(script), script, view));
+    const state = reduceAll(base(script), [...script.human('history-15', '插話')]);
+    mount(withMeter(state, script, meter()));
     await act(async () => {});
-    const proof = screen
-      .getAllByTestId('cost-turn')
-      .map((turn) => turn.querySelector('[data-field="tokensProven"] dd')!.textContent);
-    expect(proof).toEqual(['準數', '下限', '還沒定案']);
-    fireEvent.click(within(screen.getByTestId('cost-calibers')).getByRole('button'));
-    expect(document.querySelector('[data-caliber="tokensProven"]')!.textContent).toContain(
-      TOKEN_METER_CALIBER.tokensProven,
-    );
+    expect(panel().textContent).not.toContain('插話');
   });
 
-  it('每個畫在畫面上的數字都有口徑：data-field 都在口徑表裡，展開後每一項都有一句話', async () => {
+  /** 最新那一輪（`seq` 20）有投影的細節，條目是即時的 `inbox:`。 */
+  async function live(
+    build: (script: Script) => ReturnType<Script['human']>,
+    kind: 'message' | 'goal' | 'agent-message' = 'message',
+  ) {
     const script = new Script();
-    const view = meterView({
-      turns: [
-        meterTurn(0, {
-          failedSteps: 1,
-          failedInputTokens: 5,
-          failedOutputTokens: 1,
-          retries: 1,
-          retryWaitMs: 500,
-          waitMs: 900,
-          summaries: 1,
-          summaryInputTokens: 10,
-          summaryOutputTokens: 2,
-          toolErrors: 1,
-        }),
-      ],
-      links: [meterLink('bg-1')],
-    });
-    let state = withMeter(base(script), script, view);
-    state = withSubagentMeter(state, script, 'bg-1', meterView({ turns: [meterTurn(0)] }));
-    mount(state);
+    const state = reduceAll(emptyConversation(), [script.running(), ...build(script)]);
+    const traced = withTrajectory(
+      state,
+      script,
+      trace([
+        turn(2, { seq: 20, kind, calls: [call(1, { reply: { seq: 25, messageId: 'run-a', time: 0, textChars: 1, reasoningChars: 0, toolCalls: 0 } })] }),
+      ]),
+    );
+    mount(withMeter(traced, script, meter(kind)));
     await act(async () => {});
-    const fields = new Set(
-      [...document.querySelectorAll('[data-field]')].map((node) =>
-        node.getAttribute('data-field')!,
-      ),
-    );
-    expect(fields.size).toBeGreaterThan(10);
-    for (const field of fields) expect(caliberOf(field), field).toBeTypeOf('string');
-    fireEvent.click(within(screen.getByTestId('cost-calibers')).getByRole('button'));
-    const shown = new Set(
-      [...document.querySelectorAll('[data-caliber]')].map((node) =>
-        node.getAttribute('data-caliber')!,
-      ),
-    );
-    for (const field of fields) expect(shown.has(field), field).toBe(true);
-    for (const item of document.querySelectorAll('[data-caliber]')) {
-      expect(item.textContent!.length).toBeGreaterThan(8);
-    }
+  }
+  const reply = (script: Script) => script.ai('a', { text: '好' });
+
+  it('即時的最新一輪沿用觀測分頁的歸輪結果；更早的即時輪寫種類加時刻', async () => {
+    await live((script) => [...script.human('inbox:r2', '現在這句'), ...reply(script)]);
+    expect(titles()[0]).toBe('現在這句');
+    expect(titles()[1]).toMatch(kindAndTime('人的訊息'));
   });
 
-  it('一次用量都沒有：講「還沒有用量」，不畫 0', async () => {
-    const script = new Script();
-    mount(withMeter(base(script), script, meterView()));
-    await act(async () => {});
-    expect(text('cost-totals')).toContain(COST_NO_USAGE);
-    expect(screen.getByTestId('cost-turns').textContent).toContain('還沒有開過輪');
+  it('前一輪沒有任何回覆、它的話歸到這一輪開頭：取自己那一句，不寫別輪的', async () => {
+    await live((script) => [
+      ...script.human('inbox:r1', '上一輪的話'),
+      ...script.human('inbox:r2', '這一輪的話'),
+      ...reply(script),
+    ]);
+    expect(titles()[0]).toBe('這一輪的話');
+  });
+
+  it('歷史條目歸到別輪的開頭也不借用：id 的 seq 對不上就是別輪的', async () => {
+    await live((script) => [...script.human('history-10', '上一輪的話'), ...reply(script)]);
+    expect(titles()).toEqual([expect.stringMatching(kindAndTime('人的訊息')), '上一輪的話']);
   });
 
   it.each([
-    ['版本不認得', TOKEN_METER_VERSION + 1],
-    ['拋過', -1],
-  ])('%s：整個退回第 0 版，照舊讀子代理總帳', async (_label, version) => {
-    const { script, view } = sample();
-    const load = vi.fn<SubagentUsageLoader>(async () => ({
-      ok: true,
-      usage: {
-        tokenUsage: { inputTokens: 1, outputTokens: 1 },
-        sessionStats: { turns: 1, steps: 1, llmMs: 1, toolMs: 1 },
-      },
-    }));
-    const state =
-      version === -1
-        ? reduceAll(base(script), [
-            projectionFrame(script, TOKEN_METER_PROJECTION, TOKEN_METER_VERSION, null, {
-              failed: true,
-            }),
-          ])
-        : withMeter(base(script), script, view, version);
-    const withBackground = reduceAll(state, [
-      script.started('d1', 'subagent', { description: '查 A' }),
-      script.finishedWith('d1', '已派出', {
-        kind: 'background-subagent',
-        runId: 'bg-1',
-        subagentType: 'researcher',
-      }),
-    ]);
-    mount(withBackground, load);
+    ['內文沒載入', 'message', '人的訊息'],
+    ['目標排的輪', 'goal', '目標排的輪'],
+    ['子代理來信', 'agent-message', '子代理來信'],
+  ] as const)('%s：寫種類加時刻', async (name, kind, label) => {
+    await live(
+      (script) => (name === '內文沒載入' ? [] : [...script.human('inbox:x', '不是這一輪的話')]),
+      kind,
+    );
+    expect(titles()[0]).toMatch(kindAndTime(label));
+  });
+
+  it('沒有軌跡投影的即時對話：寫種類加時刻', async () => {
+    const script = new Script();
+    const state = reduceAll(base(script), [...script.human('inbox:r', '哪一輪不知道')]);
+    mount(withMeter(state, script, meter()));
     await act(async () => {});
-    expect(screen.queryByTestId('cost-turns')).toBeNull();
-    expect(screen.queryByTestId('cost-subagent-reload')).not.toBeNull();
-    expect(load).toHaveBeenCalled();
+    expect(titles()[0]).toMatch(kindAndTime('人的訊息'));
+    expect(panel().textContent).not.toContain('哪一輪不知道');
   });
 });
 
-describe('成本分頁：子代理（來自投影，含前景）', () => {
-  it('每個 link 一列：前景標前景、時間不能相加的口徑收進口徑區塊、背景標背景；投影還沒到寫「還沒有資料」；含子代理的 token 只加 token', async () => {
+describe('點開', () => {
+  it('一輪點開看到五格；子代理、更早的輪、輪外用同一套', async () => {
+    const script = new Script();
+    const meter = { ...sample(), links: [meterLink('bg-1', { turn: 0 })] };
+    let state = withMeter(base(script), script, meter);
+    state = withSubagentMeter(state, script, 'bg-1', sample());
+    mount(state);
+    await act(async () => {});
+    const rows = [
+      turnRows()[0]!,
+      screen.getByTestId('cost-earlier'),
+      screen.getByTestId('cost-outside'),
+      screen.getByTestId('cost-subagent'),
+    ];
+    for (const row of rows) {
+      await expand(row);
+      expect(
+        [...row.querySelectorAll('dl [data-field]')].map((n) => n.getAttribute('data-field')),
+      ).toEqual([
+        'uncachedInputTokens',
+        'cacheReadTokens',
+        'cacheWriteTokens',
+        'outputTokens',
+        'cacheHitRate',
+      ]);
+    }
+    expect(value(turnRows()[0]!, 'uncachedInputTokens')).toBe('10 token');
+  });
+});
+
+describe('更多', () => {
+  it('依模型、依工具用中文工具名', async () => {
+    const view = meterView({ turns: [meterTurn(0)] });
+    await show({
+      ...view,
+      session: { ...view.session, tools: [{ name: 'ls', calls: 2, errors: 0 }] },
+    });
+    fireEvent.click(within(screen.getByTestId('cost-distributions')).getByRole('button'));
+    await act(async () => {});
+    expect(text('cost-distributions')).toContain('讀取2 次');
+  });
+
+  const everything = () => {
+    const script = new Script();
+    const full = four(100, 200, 10, {
+      cacheWriteTokens: 5,
+      failedInputTokens: 1,
+      failedOutputTokens: 1,
+      failedCacheReadTokens: 1,
+      failedCacheWriteTokens: 1,
+      summaryInputTokens: 1,
+      summaryOutputTokens: 1,
+      summaryCacheReadTokens: 1,
+      summaryCacheWriteTokens: 1,
+    });
+    const meter = meterView({
+      turns: [meterTurn(0, full)],
+      earlier: { ...span(full), turns: 1 },
+      outside: span(full),
+      links: [meterLink('bg-1')],
+    });
+    let state = withMeter(base(script), script, meter);
+    state = withSubagentMeter(state, script, 'bg-1', meterView({ turns: [meterTurn(0, full)] }));
+    return state;
+  };
+
+  it.each([
+    ['什麼都有', everything],
+    [
+      '資料不全、沒有子代理',
+      () => {
+        const script = new Script();
+        return withMeter(base(script), script, sample({ unknownSteps: 1 }));
+      },
+    ],
+    [
+      '舊 server 的投影',
+      () => {
+        const script = new Script();
+        return withMeter(base(script), script, meterView({ turns: [meterTurn(0)] }));
+      },
+    ],
+    [
+      '還沒有用量',
+      () => {
+        const script = new Script();
+        return withMeter(base(script), script, meterView());
+      },
+    ],
+  ])('「數字怎麼算」剛好是畫面上有的欄位：%s', async (_name, state) => {
+    mount(state());
+    await act(async () => {});
+    await expandAll();
+    const names = (attribute: string) =>
+      [
+        ...new Set(
+          [...panel().querySelectorAll(`[${attribute}]`)].map((n) => n.getAttribute(attribute)!),
+        ),
+      ].sort();
+    expect(text('cost-calibers')).toContain('數字怎麼算');
+    expect(names('data-caliber')).toEqual(names('data-field'));
+    for (const item of panel().querySelectorAll('[data-caliber]')) {
+      expect(item.textContent!.length).toBeGreaterThan(12);
+    }
+  });
+});
+
+describe('子代理', () => {
+  it('每個一列：名稱、第幾輪派出、token；投影還沒到寫「還沒有資料」；最後一行含子代理的 token，不算進主數字', async () => {
     const script = new Script();
     const root = meterView({
       outside: span({ steps: 1, inputTokens: 100, outputTokens: 10 }),
@@ -379,50 +501,29 @@ describe('成本分頁：子代理（來自投影，含前景）', () => {
       state,
       script,
       'fg-1',
-      meterView({ outside: span({ steps: 2, inputTokens: 40, outputTokens: 4, modelMs: 3_000 }) }),
+      meterView({ outside: span({ steps: 2, inputTokens: 40, outputTokens: 4 }) }),
     );
     mount(state);
     await act(async () => {});
     const rows = screen.getAllByTestId('cost-subagent');
-    expect(rows.map((row) => row.getAttribute('data-run-id'))).toEqual(['bg-1', 'fg-1', 'late']);
-    expect(rows[0]!.textContent).toContain('背景');
-    expect(rows[0]!.textContent).toContain('第 1 輪派出');
-    expect(rows[1]!.textContent).toContain('前景');
-    expect(rows[1]!.textContent).not.toContain('不要和主對話的時間相加');
-    fireEvent.click(within(screen.getByTestId('cost-calibers')).getByRole('button'));
-    await act(async () => {});
-    expect(
-      screen.getByTestId('cost-calibers').querySelector('[data-caliber="foregroundSubagentTime"]'),
-    ).not.toBeNull();
-    expect(numberIn(rows[1]!.querySelector('[data-field="inputTokens"]'))).toBe(40);
-    // 前景的對不到名字就寫「子代理」（不是「背景子代理」）；背景對不到名字才寫「背景子代理」。
-    expect(rows[1]!.querySelector('p')!.textContent).toMatch(/^子代理前景/u);
-    expect(rows[2]!.querySelector('p')!.textContent).toMatch(/^背景子代理背景/u);
-    expect(rows[2]!.textContent).toContain(COST_SUBAGENT_PENDING);
-    expect(rows[2]!.querySelector('[data-field]')).toBeNull();
-    // 110（root）＋120（bg-1 那一輪的輸入 100／輸出 20）＋44（fg-1），而且是下限（有一個沒資料、有更早的沒列出）。
-    const total = screen
-      .getByTestId('cost-totals')
-      .querySelector('[data-field="subagentTokens"]')!.textContent!;
-    expect(total).toContain('含子代理的 token');
-    expect(total).toContain('274 token');
-    expect(total).toContain('（下限）');
-    expect(screen.queryByTestId('cost-links-omitted')).toBeNull();
-    // 時間沒有跨會話加總：累計那一段的模型耗時還是 root 自己的。
-    expect(
-      screen.getByTestId('cost-totals').querySelector('[data-field="modelMs"] dd')!.textContent,
-    ).toBe('0 秒');
+    expect(rows.map((row) => row.textContent)).toEqual([
+      '背景子代理第 1 輪派出120',
+      '子代理第 2 輪派出44',
+      `背景子代理${COST_SUBAGENT_PENDING}`,
+    ]);
+    expect(mainNumber()).toBe(110);
+    const total = panel().querySelector('[data-field="subagentTokens"]')!.textContent;
+    expect(total).toBe('含子代理的 token274 token（下限）');
+    expect(screen.getByTestId('cost-subagents').lastElementChild!.textContent).toBe(total);
   });
 
   it('沒有 link：講還沒有派出子代理，也沒有含子代理那一格', async () => {
-    const script = new Script();
-    mount(withMeter(base(script), script, meterView({ turns: [meterTurn(0)] })));
-    await act(async () => {});
+    await show(meterView({ turns: [meterTurn(0)] }));
     expect(text('cost-subagents')).toContain('還沒有派出子代理');
-    expect(document.querySelector('[data-field="subagentTokens"]')).toBeNull();
+    expect(panel().querySelector('[data-field="subagentTokens"]')).toBeNull();
   });
 
-  it('每個子代理自己的值整份換成全新物件（同內容）也不會讓畫面變：投影來回重送是常態', async () => {
+  it('投影整份換成同內容的新物件，畫面不變', async () => {
     const script = new Script();
     const root = meterView({ links: [meterLink('bg-1')] });
     const child = meterView({ turns: [meterTurn(0)] });
@@ -444,18 +545,65 @@ describe('成本分頁：子代理（來自投影，含前景）', () => {
   });
 });
 
-describe('成本分頁：可及性', () => {
-  it('axe：有逐輪、子代理與口徑展開（亮與暗）', async () => {
+describe('沒有用量投影可用', () => {
+  it.each([
+    ['版本不認得', TOKEN_METER_VERSION + 1],
+    ['拋過', -1],
+  ])('%s：只有總用量（下限）、三行與背景子代理，沒有每一輪與百分比', async (_label, version) => {
     const script = new Script();
-    let state = withMeter(
-      base(script),
-      script,
-      meterView({ turns: [meterTurn(0), meterTurn(1, { kind: 'goal' })], links: [meterLink('a')] }),
-    );
+    const load = vi.fn<SubagentUsageLoader>(async () => ({
+      ok: true,
+      usage: { tokenUsage: { inputTokens: 1, outputTokens: 1 }, sessionStats: null },
+    }));
+    const before = reduceAll(base(script), [
+      script.tokenUsage({ inputTokens: 100, cacheReadTokens: 300, outputTokens: 100 }),
+    ]);
+    const state =
+      version === -1
+        ? reduceAll(before, [
+            projectionFrame(script, TOKEN_METER_PROJECTION, TOKEN_METER_VERSION, null, {
+              failed: true,
+            }),
+          ])
+        : withMeter(before, script, sample(), version);
+    const withBackground = reduceAll(state, [
+      script.started('d1', 'subagent', { description: '查 A' }),
+      script.finishedWith('d1', '已派出', {
+        kind: 'background-subagent',
+        runId: 'bg-1',
+        subagentType: 'researcher',
+      }),
+    ]);
+    mount(withBackground, load);
+    await act(async () => {});
+    expect(screen.queryByTestId('cost-turns')).toBeNull();
+    expect(text('cost-totals')).toContain('token（下限）');
+    expect(screen.getAllByTestId('cost-line')).toHaveLength(3);
+    expect(panel().querySelector('[data-field="share"]')).toBeNull();
+    expect(screen.queryByTestId('cost-subagent-reload')).not.toBeNull();
+    expect(load).toHaveBeenCalled();
+  });
+
+  it('有投影時不呼叫子代理 loader', async () => {
+    const script = new Script();
+    const load = vi.fn<SubagentUsageLoader>(async () => {
+      throw new Error('不該被呼叫');
+    });
+    mount(withMeter(base(script), script, sample()), load);
+    await act(async () => {});
+    expect(screen.queryByTestId('cost-subagent-reload')).toBeNull();
+    expect(load).not.toHaveBeenCalled();
+  });
+});
+
+describe('成本分頁：可及性', () => {
+  it('axe：全部展開（亮與暗）', async () => {
+    const script = new Script();
+    let state = withMeter(base(script), script, { ...sample(), links: [meterLink('a')] });
     state = withSubagentMeter(state, script, 'a', meterView({ turns: [meterTurn(0)] }));
     mount(state);
     await act(async () => {});
-    fireEvent.click(within(screen.getByTestId('cost-calibers')).getByRole('button'));
+    await expandAll();
     expect(await axeViolations(document.body)).toEqual([]);
     document.documentElement.classList.add('dark');
     expect(await axeViolations(document.body)).toEqual([]);

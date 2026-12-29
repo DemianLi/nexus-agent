@@ -115,63 +115,21 @@ function loaderOf(
 
 const text = (id: string) => screen.getByTestId(id).textContent ?? '';
 
-describe('成本分頁：快取命中率（#724）', () => {
-  const withUsage = (usage: Record<string, number>) => {
-    const script = new Script();
-    return reduceAll(emptyConversation(), [
-      script.running(),
-      script.tokenUsage(usage),
-      script.sessionStats({ turns: 1, steps: 1, llmMs: 1_000, toolMs: 0 }),
-    ]);
-  };
-  const cached = {
-    inputTokens: 200,
-    cacheReadTokens: 700,
-    cacheWriteTokens: 100,
-    outputTokens: 50,
-  };
-
-  it('有快取數字：會話總計畫一個命中率', async () => {
-    mount(withUsage(cached));
-    await act(async () => {});
-    expect(text('cost-totals')).toContain('快取命中率70.0%');
-  });
-
-  it('只記了一桶：畫沒記，不畫 0%', async () => {
-    const { cacheWriteTokens: _unrecorded, ...onlyRead } = cached;
-    mount(withUsage(onlyRead));
-    await act(async () => {});
-    expect(text('cost-totals')).toContain('快取命中率沒記');
-    expect(text('cost-totals')).not.toContain('0.0%');
-  });
-
-  it('server 不記快取：整列不畫', async () => {
-    mount(withUsage({ inputTokens: 5_000, outputTokens: 500 }));
-    await act(async () => {});
-    expect(text('cost-totals')).toContain('5,500 token');
-    expect(text('cost-totals')).not.toContain('快取命中率');
-  });
-});
-
-describe('成本分頁：主對話', () => {
-  it('累計、context、壓縮都照總帳與 frame；畫面上沒有標語與口徑清單', async () => {
+describe('成本分頁：主對話（沒有用量投影）', () => {
+  it('只有總用量（下限）與三行；沒有 context、壓縮、輪數、耗時', async () => {
     mount(conversation(false), loaderOf());
     await act(async () => {});
-    const totals = text('cost-totals');
-    expect(totals).toContain('5,000 token');
-    expect(totals).toContain('500 token');
-    expect(totals).toContain('5,500 token');
-    expect(totals).toContain('輪數2');
-    expect(totals).toContain('模型呼叫4 次');
-    expect(totals).toContain('8 秒');
-    expect(totals).toContain('1.5 秒');
-    const context = text('cost-context');
-    expect(context).toContain('約 49%');
-    expect(context).toContain('4,800 token');
-    expect(context).toContain('已載入的壓縮次數1 次');
-    expect(screen.queryByTestId('cost-compactions')).toBeNull();
-    expect(screen.queryByTestId('cost-headline')).toBeNull();
-    expect(screen.queryByTestId('cost-limits')).toBeNull();
+    expect(screen.getByTestId('cost-total-number').textContent).toBe('5,500');
+    expect(text('cost-totals')).toContain('token（下限）');
+    expect(screen.getAllByTestId('cost-line').map((line) => line.textContent)).toEqual([
+      '輸入5,000',
+      '快取讀沒記',
+      '輸出500',
+    ]);
+    const all = text('right-sidebar-panel-cost');
+    for (const word of ['自動摘要', '目前的 context', '壓縮', '耗時', '秒', '輪', '%']) {
+      expect(all, word).not.toContain(word);
+    }
   });
 
   it('只有 frame、一則對話都沒載入（entries 為空）時數字仍照 frame', async () => {
@@ -182,18 +140,14 @@ describe('成本分頁：主對話', () => {
     expect(state.entries).toHaveLength(0);
     mount(state);
     await act(async () => {});
-    expect(text('cost-totals')).toContain('1,234,567 token');
-    expect(text('cost-totals')).toContain('1,234,656 token');
+    expect(screen.getByTestId('cost-total-number').textContent).toBe('1,234,656');
+    expect(text('cost-totals')).toContain('1,234,567');
   });
 
   it('一次用量都沒有：講「還沒有用量」，不畫 0', async () => {
     mount(reduceAll(emptyConversation(), []));
     await act(async () => {});
-    expect(text('cost-totals')).toContain(COST_NO_USAGE);
-    expect(text('cost-totals')).not.toContain('0 token');
-    // 摘要的 context 列沒有，壓縮次數那一列照樣在。
-    expect(text('cost-context')).not.toContain('離自動摘要');
-    expect(text('cost-context')).toContain('已載入的壓縮次數0 次');
+    expect(text('cost-totals')).toBe(`總用量${COST_NO_USAGE}`);
   });
 
   it('沒有對話可看就是空狀態', async () => {
@@ -205,27 +159,24 @@ describe('成本分頁：主對話', () => {
     );
     await act(async () => {});
     expect(text('right-sidebar-panel-cost')).toBe('尚無資料');
-    expect(screen.queryByTestId('cost-limits')).toBeNull();
   });
 });
 
 describe('成本分頁：背景子代理分列', () => {
-  it('每個 runId 一列、數字是各自讀回來的，root 的數字不含它們', async () => {
+  it('每個 runId 一列、數字是各自讀回來的，點開看明細，不畫耗時；主數字不含它們', async () => {
     const load = loaderOf();
     mount(conversation(), load);
     await act(async () => {});
     const rows = screen.getAllByTestId('cost-subagent');
     expect(rows.map((row) => row.getAttribute('data-run-id'))).toEqual(['bg-1', 'bg-2']);
-    expect(rows[0]!.textContent).toContain('researcher');
-    expect(rows[0]!.textContent).toContain('100 token');
-    expect(rows[0]!.textContent).toContain('110 token');
-    expect(rows[1]!.textContent).toContain('writer');
-    expect(rows[1]!.textContent).toContain('7 token');
-    expect(rows[1]!.textContent).toContain('10 token');
+    expect(rows[0]!.textContent).toBe('researcher110（下限）');
+    expect(rows[1]!.textContent).toBe('writer10（下限）');
+    fireEvent.click(rows[0]!.querySelector('button')!);
+    await act(async () => {});
+    expect(rows[0]!.textContent).toContain('輸入100 token（下限）');
+    expect(rows[0]!.textContent).not.toContain('秒');
     expect(load.mock.calls.map(([id]) => id)).toEqual(['bg-1', 'bg-2']);
-    // 累計那一段是 root 自己的總帳，沒有加上子代理。
-    expect(text('cost-totals')).toContain('5,500 token');
-    expect(text('cost-totals')).not.toContain('5,610');
+    expect(screen.getByTestId('cost-total-number').textContent).toBe('5,500');
   });
 
   it('讀不回來的那一列講原因、不畫 0；別列不受影響', async () => {
@@ -238,7 +189,7 @@ describe('成本分頁：背景子代理分列', () => {
     );
     await act(async () => {});
     const [first, second] = screen.getAllByTestId('cost-subagent');
-    expect(first!.textContent).toContain('110 token');
+    expect(first!.textContent).toContain('110');
     expect(within(second!).getByTestId('cost-subagent-error').textContent).toContain(
       '沒有編號 bg-2 的背景子代理',
     );
@@ -279,12 +230,12 @@ describe('成本分頁：背景子代理分列', () => {
     await act(async () => {});
     expect(load).toHaveBeenCalledTimes(4);
     // 重讀時舊數字不先清成空白。
-    expect(screen.getAllByTestId('cost-subagent')[0]!.textContent).toContain('110 token');
+    expect(screen.getAllByTestId('cost-subagent')[0]!.textContent).toContain('110');
     await act(async () => {
       pending.get('bg-1')!(ok(200, 20));
       pending.get('bg-2')!(ok(7, 3));
     });
-    expect(screen.getAllByTestId('cost-subagent')[0]!.textContent).toContain('220 token');
+    expect(screen.getAllByTestId('cost-subagent')[0]!.textContent).toContain('220');
   });
 
   it('沒有派出過背景子代理：講一句，不發請求', async () => {
