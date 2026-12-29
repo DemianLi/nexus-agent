@@ -5,6 +5,8 @@
  * `{ nexus_mcp_server_state: { server, state } }`；同一台以日誌裡最後一則為準，沒講過的當作 `available`。
  * 訊息與記號只有服務名與狀態，連不上的原因只在伺服器日誌。
  *
+ * 放在定義套件：插件（`@nexus/plugin-mcp`）與宿主都寫這種訊息，要同一份。
+ *
  * @module
  */
 
@@ -47,7 +49,9 @@ const TEXT: Readonly<Record<McpAnnouncedState, (server: string) => string>> = {
 };
 
 /** 提示詞裡「現在不能用」那一段，一台一行；`available` 的不列。 */
-export const STATE_LINE: Readonly<Record<Exclude<McpServerState, 'available'>, string>> = {
+export const MCP_SERVER_STATE_LINES: Readonly<
+  Record<Exclude<McpServerState, 'available'>, string>
+> = {
   'not-connected':
     'not connected; the connection is tried again each time the user sends a message',
   unavailable: 'currently unavailable',

@@ -10,8 +10,8 @@ import {
   MCP_SERVER_STATE_SOURCE,
   serverStateMarkOf,
   serverStateMessage,
-} from './server-state.js';
-import type { McpAnnouncedState } from './server-state.js';
+} from '@nexus/tools';
+import type { McpAnnouncedState } from '@nexus/tools';
 
 beforeEach(() => {
   vi.useFakeTimers();

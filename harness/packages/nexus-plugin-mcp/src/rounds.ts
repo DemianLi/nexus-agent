@@ -14,10 +14,9 @@
  * @module
  */
 
-import type { NexusTool, ToolRound, ToolRoundStart } from '@nexus/tools';
+import { AnnouncedStates, serverStateMessage } from '@nexus/tools';
+import type { McpServerState, NexusTool, ToolRound, ToolRoundStart } from '@nexus/tools';
 import type { McpSource } from './hub.js';
-import { AnnouncedStates, serverStateMessage } from './server-state.js';
-import type { McpServerState } from './server-state.js';
 
 /** 每輪開頭最多等還沒連上的那幾台多久（毫秒），幾台一起算。 */
 export const ROUND_WAIT_MS = 2_000;

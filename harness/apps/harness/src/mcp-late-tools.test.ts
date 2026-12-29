@@ -14,15 +14,14 @@ import {
   toLoggedMessage,
 } from '@nexus/core';
 import type { AgentLoopKind, SessionEvent, SessionLog } from '@nexus/core';
+import { MCP_HOST_BRIDGE_SERVICE, MCP_HOST_ROW_SERVICE } from '@nexus/plugin-mcp';
+import type { HostCaller } from '@nexus/plugin-mcp';
 import {
-  MCP_HOST_BRIDGE_SERVICE,
-  MCP_HOST_ROW_SERVICE,
   MCP_SERVER_STATE_MARKER,
   MCP_SERVER_STATE_SOURCE,
   serverStateMarkOf,
   serverStateMessage,
-} from '@nexus/plugin-mcp';
-import type { HostCaller } from '@nexus/plugin-mcp';
+} from '@nexus/tools';
 import { GENERAL_PURPOSE_SUBAGENT } from 'deepagents';
 import { describe, expect, it, onTestFinished } from 'vitest';
 

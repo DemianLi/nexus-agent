@@ -46,6 +46,15 @@ export {
   MCP_SANDBOX_SERVICE,
 } from './mcp-host.js';
 export type { HostInterfaceHandle } from './mcp-host.js';
+export {
+  AnnouncedStates,
+  MCP_SERVER_STATE_LINES,
+  MCP_SERVER_STATE_MARKER,
+  MCP_SERVER_STATE_SOURCE,
+  serverStateMarkOf,
+  serverStateMessage,
+} from './mcp-server-state.js';
+export type { McpAnnouncedState, McpServerState, McpServerStateMark } from './mcp-server-state.js';
 
 /** {@link ToolExec.interrupt} 沒有人可以回答時的拒絕（契約 `2.10.0`）。 */
 export class HumanInputUnavailable extends Error {

@@ -10,7 +10,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 
-import { MCP_SERVER_STATE_MARKER } from '@nexus/plugin-mcp';
+import { MCP_SERVER_STATE_MARKER } from '@nexus/tools';
 import {
   createWireClient,
   emptyConversation,

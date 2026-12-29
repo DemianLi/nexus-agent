@@ -25,9 +25,15 @@
 import { McpCallFailure, mcpFailureResult } from '@nexus/mcp-pool';
 import { SECTION_ORDERS } from '@nexus/system-prompt';
 import { EXTERNAL_MCP_CONTENT_NOTICE, REFERENCE_RULE } from '@nexus/tool-result';
-import { STATE_LINE } from './server-state.js';
-import type { McpServerState } from './server-state.js';
-import type { JsonSchema, JsonValue, NexusTool, ToolThread, ToolThreadSection } from '@nexus/tools';
+import { MCP_SERVER_STATE_LINES } from '@nexus/tools';
+import type {
+  JsonSchema,
+  JsonValue,
+  McpServerState,
+  NexusTool,
+  ToolThread,
+  ToolThreadSection,
+} from '@nexus/tools';
 
 /** 伺服器清單與引用規則那一段的名字。 */
 export const MCP_PROMPT_SECTION_NAME = 'mcp:servers';
@@ -149,7 +155,7 @@ function statePrompt(sources: readonly McpSource[]): string[] {
   const lines = sources.flatMap(({ serverName, state }) =>
     state === undefined || state === 'available'
       ? []
-      : [`- ${JSON.stringify(serverName)}: ${STATE_LINE[state]}`],
+      : [`- ${JSON.stringify(serverName)}: ${MCP_SERVER_STATE_LINES[state]}`],
   );
   if (lines.length === 0) return [];
   return [

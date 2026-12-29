@@ -87,7 +87,7 @@ import {
   type ToolResultPruneConfig,
   TOOL_RESULT_EVICTION_PREFIX,
 } from '@nexus/core';
-import { RESOURCE_TOOL_NAMES } from '@nexus/plugin-mcp';
+import { MCP_PLUGIN_NAME } from '@nexus/tools';
 import type { SystemPromptVariables } from '@nexus/system-prompt';
 import { toLangChainTool } from '@nexus/tool-adapter';
 import type { AnyBackendProtocol } from 'deepagents';
@@ -977,7 +977,9 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
       ...(options.streamRetry !== undefined && { streamRetry: options.streamRetry }),
       ...(options.stepInbox === true && { stepInbox: true }),
       ...(options.clearRemovedMcp === true &&
-        registry.tools.resolve(RESOURCE_TOOL_NAMES[0]) === undefined && {
+        ![...registry.tools.effective().values()].some(
+          ({ origin }) => origin.name === MCP_PLUGIN_NAME,
+        ) && {
           stepNotices: createRemovedMcpNotices(),
         }),
       ...(serialToolCallsFor(registry) && { serialToolCalls: true }),

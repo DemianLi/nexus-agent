@@ -23,6 +23,7 @@ import {
   MCP_PLUGIN_NAME,
   MCP_POOL_SERVICE,
   MCP_SANDBOX_SERVICE,
+  MCP_SERVER_STATE_SOURCE,
 } from '@nexus/tools';
 import type {
   HostInterfaceHandle,
@@ -81,7 +82,6 @@ import type { McpResourceRequest, McpSource } from './hub.js';
 import { McpRounds, McpServerRow } from './rounds.js';
 import type { McpConnection, McpRetry } from './rounds.js';
 import { countSentences } from './sentence.js';
-import { MCP_SERVER_STATE_SOURCE } from './server-state.js';
 
 export { publicToolName, SERVER_NAME_PATTERN } from './names.js';
 export { RESOURCE_TOOL_NAMES, UNTRUSTED_CONTENT_PROMPT } from './hub.js';
@@ -106,14 +106,6 @@ export {
 } from './host-pool.js';
 export type { HostCaller, HostOpenOptions } from './host-pool.js';
 export { ROUND_WAIT_MS } from './rounds.js';
-export {
-  MCP_SERVER_STATE_MARKER,
-  MCP_SERVER_STATE_SOURCE,
-  AnnouncedStates,
-  serverStateMarkOf,
-  serverStateMessage,
-} from './server-state.js';
-export type { McpAnnouncedState, McpServerStateMark } from './server-state.js';
 
 /** 帶出處標頭的 server 指引預設上限（UTF-8 位元組），照 dsh 的 `maxInstructionBytes`。 */
 export const DEFAULT_MAX_INSTRUCTION_BYTES = 32_768;

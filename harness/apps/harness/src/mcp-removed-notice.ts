@@ -9,7 +9,7 @@
 import { HumanMessage } from '@langchain/core/messages';
 import { sourceKwargs, toLoggedMessage } from '@nexus/core';
 import type { SessionLog, StepNoticeSource } from '@nexus/core';
-import { AnnouncedStates, MCP_SERVER_STATE_SOURCE, serverStateMessage } from '@nexus/plugin-mcp';
+import { AnnouncedStates, MCP_SERVER_STATE_SOURCE, serverStateMessage } from '@nexus/tools';
 
 /** 設定在一次組裝裡不變，所以每份日誌只查一次。 */
 export function createRemovedMcpNotices(): StepNoticeSource {
