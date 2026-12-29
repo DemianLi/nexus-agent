@@ -1352,8 +1352,11 @@ function costMeterState(gap: boolean): ConversationState {
     ...prompts.flatMap((text, i) => script.human(`history-${(i + 1) * 100}`, text)),
     script.completed(),
   ]);
+  const meter = meterView({ turns, outside });
   const root = withMeter(state, script, {
-    ...meterView({ turns, outside }),
+    ...meter,
+    // 夾具的加總不含分佈，「依模型、依工具」要自己放。
+    session: { ...meter.session, tools: [{ name: 'ls', calls: 8, errors: 0 }] },
     links: [{ runId: 'bg-1', callId: 'c-bg-1', mode: 'continuable', turn: 2 }],
   });
   return withSubagentMeter(
