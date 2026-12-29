@@ -7,7 +7,7 @@
  */
 
 import { tool } from '@langchain/core/tools';
-import type { PluginEntry, SessionEvent, SessionRegistry } from '@nexus/core';
+import type { InboxSplice, PluginEntry, SessionEvent, SessionRegistry } from '@nexus/core';
 import { PLAN_COMMAND_NAME } from '@nexus/plugin-plan-mode';
 import {
   emptyConversation,
@@ -133,6 +133,8 @@ describe.each(['langgraph', 'native'] as const)('即時人話的 turnSeq（%s）
       call('hold'),
       say('帶住的回覆'),
       say('排隊的回覆'),
+      call('hold'),
+      say('退成排隊的回覆'),
     ]);
     const { client } = s;
     const send = async (text: string, ends: number) => {
@@ -202,6 +204,20 @@ describe.each(['langgraph', 'native'] as const)('即時人話的 turnSeq（%s）
     s.holds[2]!();
     await s.ended(15);
 
+    // 插話這一輪沒收（已經按了停止），退成排隊，之後自己開一輪。
+    await client.runStart(THREAD, '帶住第三次');
+    await until(() => s.holds.length === 4, 15_000);
+    await client.runCancel(THREAD);
+    await client.runStart(THREAD, '退成排隊', { mode: 'steer' });
+    s.holds[3]!();
+    await s.ended(17);
+    const demoted = s.log().flatMap((event) => {
+      if (event.type !== 'inbox/spliced') return [];
+      const splice = event.data as InboxSplice;
+      return splice.inserted.some((item) => item.text === '退成排隊') ? [splice.target] : [];
+    });
+    expect(demoted).toEqual(['next-turn']);
+
     const opened = s.log().flatMap((event) => {
       if (event.type !== 'turn/start') return [];
       const data = event.data as { kind: string; text?: string };
@@ -221,10 +237,12 @@ describe.each(['langgraph', 'native'] as const)('即時人話的 turnSeq（%s）
       '再收回',
       '帶住第二次',
       '排隊改過',
+      '帶住第三次',
+      '退成排隊',
     ];
     expect(opened.map(([, text]) => text)).toEqual(texts);
 
-    await until(() => humans(s.state()).some((entry) => entry.text === '排隊改過'), 15_000);
+    await until(() => humans(s.state()).some((entry) => entry.text === '退成排隊'), 15_000);
     const live = humans(s.state());
     expect(
       live.flatMap((e) => (e.turnSeq === undefined ? [] : [[e.turnSeq, e.text] as const])),
