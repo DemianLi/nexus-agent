@@ -15,7 +15,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "vitest run --config vitest.e2e.config.ts",
+    "test:e2e": "python3 ../.github/scripts/measure_e2e.py",
     "test:guard": "vite build --config guard/vite.config.ts && vitest run --config vitest.guard.config.ts",
     "catalog": "vite build --config guard/vite.config.ts && vitest run --config vitest.catalog.config.ts",
     "tokens:gen": "node tokengen/generate.mjs > /dev/null"

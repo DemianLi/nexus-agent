@@ -211,6 +211,7 @@ function exited(child: ChildProcess): Promise<void> {
  * @param turns - 腳本。
  * @param extraRows - 接在腳本前面的 patch 列（YAML 頂層清單項目，換行結尾），例如改 `host-tools` 那一列。
  * @param prepareHome - serve 起動之前在它的 home 裡放檔，例如嵌入身分對應表。目錄已經建好。
+ * @param usesOtherAccount - 測試用得到 {@link E2E_OTHER_ACCOUNT}。只在量測開關 `NEXUS_MEASURE_FEWER_ACCOUNTS=1` 時有差：不是 `true` 就不建它。
  * @returns serve 的網址、serve 的 home、子行程輸出、重起與收尾函式。起不來（逾時或先結束）、patch 有列沒套上、或模型不是腳本就拋，錯誤訊息帶起動日誌。
  *   `NEXUS_E2E_PROCESS_MODEL` 不是 `per-thread`／空、`NEXUS_E2E_AGENT_LOOP` 不是 `langgraph`／`native`／空，或 per-thread 卻沒給
  *   `NEXUS_SUPERVISOR_BIN`，也拋（見 {@link e2eServeInvocation}）。
@@ -219,8 +220,9 @@ export function startE2eServe(
   turns: readonly ScriptTurn[],
   extraRows = '',
   prepareHome?: (home: string) => Promise<void>,
+  usesOtherAccount = false,
 ): Promise<E2eServe> {
-  return startE2eServeFrom(SHIPPED_ENTRY, turns, extraRows, prepareHome);
+  return startE2eServeFrom(SHIPPED_ENTRY, turns, extraRows, prepareHome, usesOtherAccount);
 }
 
 /** 同 {@link startE2eServe}，起哪兩支腳本、等網址多久由呼叫方給。 */
@@ -229,6 +231,7 @@ export async function startE2eServeFrom(
   turns: readonly ScriptTurn[],
   extraRows = '',
   prepareHome?: (home: string) => Promise<void>,
+  usesOtherAccount = false,
 ): Promise<E2eServe> {
   const dir = mkdtempSync(join(tmpdir(), 'nexus-web-e2e-'));
   let closed = false;
@@ -323,7 +326,9 @@ export async function startE2eServeFrom(
   let current = '';
   try {
     await addAccount(entry.accountCli, E2E_ACCOUNT, dir, home, harnessHome);
-    await addAccount(entry.accountCli, E2E_OTHER_ACCOUNT, dir, home, harnessHome);
+    if (usesOtherAccount || process.env.NEXUS_MEASURE_FEWER_ACCOUNTS !== '1') {
+      await addAccount(entry.accountCli, E2E_OTHER_ACCOUNT, dir, home, harnessHome);
+    }
     const url = await launch(invocation);
     current = url;
     return { url, home: harnessHome, signIn, restart, output: () => output, close };

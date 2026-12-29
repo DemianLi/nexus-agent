@@ -14,7 +14,14 @@ import { fileURLToPath } from 'node:url';
 
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { build } from 'vite';
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe as describeAll,
+  expect,
+  test as testAll,
+} from 'vitest';
 
 import { THREADS_PATH } from '@nexus/wire';
 import { EMBED_UNAUTHORIZED_TEXT } from '../src/shared/connection/embed-unauthorized';
@@ -22,6 +29,22 @@ import { EMBED_UNAUTHORIZED_TEXT } from '../src/shared/connection/embed-unauthor
 import { launchWithClassicScrollbars } from './classic-scrollbar';
 import { startE2eServe, SUBMIT_RECORD_ROW, type E2eServe, type ScriptTurn } from './serve';
 import { shot as saveShot } from './shot';
+
+/**
+ * 量測用（`NEXUS_MEASURE_SPLIT=1`）：續期那一條改由 `embed-renew.e2e.ts` 跑。那個檔 import 這一份，這裡照現在是哪個檔決定登記哪些；
+ * 沒開時全部登記。
+ */
+const SPLIT_SUITE = '換票登入（#2370）';
+const SPLIT_TEST =
+  '同一個人續期、舊 cookie 過期之後：下行沒斷，狀態列沒說重新連線，歷史沒重讀，回覆從原本那條 socket 進來（#2484）';
+const split = process.env.NEXUS_MEASURE_SPLIT === '1';
+const inSplitFile = expect.getState().testPath?.endsWith('/embed-renew.e2e.ts') === true;
+function describe(name: string, body: () => void): void {
+  if (!split || !inSplitFile || name === SPLIT_SUITE) describeAll(name, body);
+}
+function test(name: string, body: () => Promise<void>, timeout?: number): void {
+  if (!split || (name === SPLIT_TEST) === inSplitFile) testAll(name, body, timeout);
+}
 
 const DEMO_CONFIG = fileURLToPath(new URL('../embed-demo/vite.config.ts', import.meta.url));
 const TYPES: Readonly<Record<string, string>> = {

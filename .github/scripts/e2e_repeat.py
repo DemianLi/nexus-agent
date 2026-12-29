@@ -6,6 +6,8 @@ import sys
 import time
 from pathlib import Path
 
+import measure_e2e
+
 ROOT = Path(__file__).resolve().parents[2]
 MAX_REPEAT = 50
 
@@ -27,6 +29,9 @@ def main(env: dict[str, str], root: Path = ROOT, run=subprocess.run) -> int:
     except ValueError as error:
         print(f'::error::{error}', flush=True)
         return 2
+    # 量測用：這個檔名當開關，次數是回數。
+    if file == 'embed.e2e.ts':
+        return measure_e2e.variants(count, env)
     command = ['pnpm', '--filter', '@nexus/web', '--fail-if-no-match', 'run', 'test:e2e', f'e2e/{file}']
 
     def report(line: str) -> None:

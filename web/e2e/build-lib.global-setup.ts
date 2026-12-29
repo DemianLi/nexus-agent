@@ -21,7 +21,11 @@ export default function setup(): void {
   const since = statSync(stamp).mtimeMs;
   rmSync(stamp);
 
+  const started = performance.now();
   execFileSync('pnpm', ['run', 'build:lib'], { cwd: ROOT, stdio: 'inherit' });
+  // 量測用：編 `lib/` 的秒數寫到這個檔，由 `.github/scripts/measure_e2e.py` 印。
+  const measured = process.env.NEXUS_MEASURE_BUILD_FILE;
+  if (measured) writeFileSync(measured, String((performance.now() - started) / 1000));
 
   for (const { dir } of workspacePackages()) {
     for (const file of globSync('lib/**/*.js', { cwd: join(ROOT, dir) })) {

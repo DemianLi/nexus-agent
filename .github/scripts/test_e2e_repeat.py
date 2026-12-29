@@ -68,6 +68,12 @@ class E2eRepeat(unittest.TestCase):
         path_opened.assert_not_called()
         self.assertEqual(sorted(self.root.rglob('*')), before)
 
+    def test_embed_is_the_measuring_switch(self) -> None:
+        with mock.patch('measure_e2e.variants', return_value=1) as variants:
+            self.assertEqual(self.run_main('embed.e2e.ts', '3'), 1)
+        self.assertEqual(variants.call_args.args[0], 3)
+        self.assertEqual(self.calls, [])
+
     def test_only_a_listed_file(self) -> None:
         for file in ('', 'login', 'e2e', 'serve.ts', '../e2e/login.e2e.ts', 'gone.e2e.ts'):
             with self.subTest(file=file):

@@ -22,7 +22,7 @@ let browser: Browser;
 let serve: E2eServe;
 beforeAll(async () => {
   browser = await chromium.launch({ channel: 'chrome', headless: true });
-  serve = await startE2eServe([{ content: '好。' }]);
+  serve = await startE2eServe([{ content: '好。' }], '', undefined, true);
   await seed(serve.url);
 });
 afterAll(async () => {
