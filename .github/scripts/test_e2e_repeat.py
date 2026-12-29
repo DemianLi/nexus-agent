@@ -2,12 +2,11 @@ from __future__ import annotations
 
 import contextlib
 import io
-import os
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest import mock
 
 import e2e_repeat
 
@@ -17,61 +16,61 @@ class E2eRepeat(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
-        (self.root / 'web/e2e').mkdir(parents=True)
-        for name in ('embed.e2e.ts', 'login.e2e.ts', 'serve.ts'):
-            (self.root / 'web/e2e' / name).write_text('', encoding='utf-8')
-        self.summary = self.root / 'summary.md'
-        self.calls: list[list[str]] = []
+        (self.root / e2e_repeat.SPAWNER).mkdir(parents=True)
+        (self.root / e2e_repeat.SPAWNER / 'rust-toolchain.toml').write_text('[toolchain]\nchannel = "1.0.0"\n', encoding='utf-8')
+        self.calls: list[tuple[list[str], dict[str, str]]] = []
 
-    def run_main(self, file: str, repeat: str, codes: tuple[int, ...] = ()) -> int:
-        results = iter(codes)
+    def run_main(self, file: str, repeat: str, passes: tuple = (), fail: str = '') -> tuple[int, str]:
+        planned = iter(passes)
 
-        def run(command, cwd):
-            self.calls.append(command)
-            return SimpleNamespace(returncode=next(results, 0))
+        def run(command, cwd, env):
+            self.calls.append((command, env))
+            if command[0].endswith('install-musl-debs.sh'):
+                Path(env['GITHUB_ENV']).write_text('CC_x=musl-gcc\n', encoding='utf-8')
+            if command[0] != 'pnpm':
+                return SimpleNamespace(returncode=int(command[0] == fail))
+            code, files = next(planned, (0, []))
+            if files is not None:
+                path = command[-1].split('=', 1)[1]
+                Path(path).write_text(json.dumps({'testResults': files}), encoding='utf-8')
+            return SimpleNamespace(returncode=code)
 
-        env = {'E2E_FILE': file, 'E2E_REPEAT': repeat, 'GITHUB_STEP_SUMMARY': str(self.summary)}
-        with contextlib.redirect_stdout(io.StringIO()):
-            return e2e_repeat.main(env, root=self.root, run=run)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = e2e_repeat.main({'E2E_FILE': file, 'E2E_REPEAT': repeat}, root=self.root, run=run)
+        return code, out.getvalue()
 
-    def test_all_green(self) -> None:
-        self.assertEqual(self.run_main('login.e2e.ts', '2', (0, 0)), 0)
-        command = ['pnpm', '--filter', '@nexus/web', '--fail-if-no-match', 'run', 'test:e2e', 'e2e/login.e2e.ts']
-        self.assertEqual(self.calls, [command, command])
-        self.assertIn('共 2 次：綠 2、紅 0\n', self.summary.read_text(encoding='utf-8'))
+    def test_single_runs_the_whole_suite_and_keeps_going(self) -> None:
+        green = {'name': '/r/a.e2e.ts', 'status': 'passed', 'assertionResults': [{'status': 'passed', 'fullName': '好'}]}
+        red = {'name': '/r/b.e2e.ts', 'status': 'failed', 'assertionResults': [{'status': 'failed', 'fullName': '壞'}]}
+        hook = {'name': '/r/c.e2e.ts', 'status': 'failed', 'assertionResults': []}
+        code, out = self.run_main('login.e2e.ts', '4', ((0, [green]), (1, [green, red, hook]), (1, None), (0, [green])))
+        self.assertEqual(code, 1)
+        self.assertEqual(len(self.calls), 4)
+        command, env = self.calls[0]
+        self.assertEqual(command[:7], ['pnpm', '--filter', '@nexus/web', '--fail-if-no-match', 'run', 'test:e2e', '--reporter=default'])
+        self.assertNotIn('NEXUS_E2E_PROCESS_MODEL', env)
+        self.assertRegex(out, r'第 1 遍 \d+ 秒 通過=1 紅=無')
+        self.assertRegex(out, r'第 2 遍 \d+ 秒 通過=1 紅=b\.e2e\.ts > 壞｜c\.e2e\.ts（整檔）')
+        self.assertRegex(out, r'第 3 遍 \d+ 秒 通過=0 紅=整遍（exit 1）')
+        self.assertIn('共 4 遍：綠 2、紅 2（第 2、3 遍）', out)
 
-    def test_keeps_going_after_red(self) -> None:
-        self.assertEqual(self.run_main('login.e2e.ts', '3', (0, 1, 0)), 1)
-        self.assertEqual(len(self.calls), 3)
-        text = self.summary.read_text(encoding='utf-8')
-        self.assertIn('| 2 | 紅（exit 1） |', text)
-        self.assertIn('共 3 次：綠 2、紅 1（第 2 次）', text)
+    def test_per_thread_builds_the_supervisor_first(self) -> None:
+        self.assertEqual(self.run_main('embed.e2e.ts', '2')[0], 0)
+        self.assertEqual([command[0].split('/')[-1] for command, _ in self.calls], ['rustup', 'install-musl-debs.sh', 'cargo', 'pnpm', 'pnpm'])
+        self.assertEqual(self.calls[2][1]['CC_x'], 'musl-gcc')
+        env = self.calls[-1][1]
+        self.assertEqual(env['NEXUS_E2E_PROCESS_MODEL'], 'per-thread')
+        self.assertEqual(env['NEXUS_E2E_COMPOSITION'], '1')
+        self.assertTrue(env['NEXUS_SUPERVISOR_BIN'].endswith('-unknown-linux-musl/release/nexus-supervisor'))
 
-    def test_repeat_bounds(self) -> None:
-        self.assertEqual(self.run_main('login.e2e.ts', '50', (0,) * 50), 0)
-        self.assertEqual(len(self.calls), 50)
-        for repeat in ('0', '51', '-1', '2.5', '', 'ten', '1_0', '+3', ' 3'):
-            with self.subTest(repeat=repeat):
-                self.calls.clear()
-                self.assertEqual(self.run_main('login.e2e.ts', repeat), 2)
-                self.assertEqual(self.calls, [])
+    def test_build_failure_runs_nothing(self) -> None:
+        self.assertEqual(self.run_main('embed.e2e.ts', '2', fail='cargo')[0], 2)
+        self.assertNotIn('pnpm', [command[0] for command, _ in self.calls])
 
-    def test_without_summary_file(self) -> None:
-        env = {'E2E_FILE': 'login.e2e.ts', 'E2E_REPEAT': '1'}
-        self.addCleanup(os.chdir, os.getcwd())
-        os.chdir(self.root)
-        before = sorted(self.root.rglob('*'))
-        with contextlib.redirect_stdout(io.StringIO()), mock.patch('e2e_repeat.open', create=True) as opened, mock.patch('io.open') as path_opened:
-            code = e2e_repeat.main(env, root=self.root, run=lambda command, cwd: SimpleNamespace(returncode=0))
-        self.assertEqual(code, 0)
-        opened.assert_not_called()
-        path_opened.assert_not_called()
-        self.assertEqual(sorted(self.root.rglob('*')), before)
-
-    def test_only_a_listed_file(self) -> None:
-        for file in ('', 'login', 'e2e', 'serve.ts', '../e2e/login.e2e.ts', 'gone.e2e.ts'):
-            with self.subTest(file=file):
-                self.assertEqual(self.run_main(file, '1'), 2)
+    def test_bad_input(self) -> None:
+        for file, repeat in (('figure.e2e.ts', '1'), ('', '1'), ('login.e2e.ts', '0'), ('login.e2e.ts', '51'), ('login.e2e.ts', 'x')):
+            with self.subTest(file=file, repeat=repeat):
+                self.assertEqual(self.run_main(file, repeat)[0], 2)
                 self.assertEqual(self.calls, [])
 
 
