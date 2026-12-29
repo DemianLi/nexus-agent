@@ -13,6 +13,7 @@ export default defineConfig({
   plugins: [pathsPlugin()],
   test: {
     execArgv: sourceHook(),
+    globalSetup: ['./src/per-thread-lib.global-setup.ts'],
     setupFiles: [
       tracingEnvSetup,
       './src/test-home.setup.ts',
