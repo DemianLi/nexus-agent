@@ -13,7 +13,7 @@ import {
   sourceKwargs,
   toLoggedMessage,
 } from '@nexus/core';
-import type { AgentLoopKind, SessionEvent } from '@nexus/core';
+import type { AgentLoopKind, SessionEvent, SessionLog } from '@nexus/core';
 import {
   MCP_HOST_BRIDGE_SERVICE,
   MCP_HOST_ROW_SERVICE,
@@ -27,6 +27,7 @@ import { GENERAL_PURPOSE_SUBAGENT } from 'deepagents';
 import { describe, expect, it, onTestFinished } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
+import { createRemovedMcpNotices } from './mcp-removed-notice.js';
 import { mcpRows } from './mcp-rows.fixture.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
@@ -377,6 +378,16 @@ describe.each(['native', 'langgraph'] as const)('補上的工具（%s）', (loop
       await talk.say('二');
       expect(talk.marks()).toEqual([seeded, cleared]);
     }
+    // 還設定著、只是沒連上的，不能說成拿掉了。
+    const waiting = await conversation(
+      loop,
+      { crm: { down: 'x', tools: [] } },
+      plain(1),
+      [{ serverName: 'crm' }],
+      { clearRemovedMcp: true },
+    );
+    await waiting.say('一');
+    expect(waiting.marks()).toEqual(['crm:not-connected']);
     // 不是 per-thread 的組裝不清；重複提醒關著時沒有節點可借，不為它多掛一顆。
     for (const options of [{}, { clearRemovedMcp: true, repeatReminder: false }] as const) {
       const quiet = await conversation(loop, {}, plain(1), [], { announced: 'gone', ...options });
@@ -384,4 +395,17 @@ describe.each(['native', 'langgraph'] as const)('補上的工具（%s）', (loop
       expect(quiet.marks()).toEqual([seeded]);
     }
   });
+});
+
+it('清掉狀態那一步每份日誌只掃一次：每次模型呼叫都會問', () => {
+  let scans = 0;
+  const log = {
+    get events() {
+      scans += 1;
+      return [];
+    },
+  } as unknown as SessionLog;
+  const notices = createRemovedMcpNotices();
+  expect([notices(log), notices(log)]).toEqual([[], []]);
+  expect(scans).toBe(1);
 });

@@ -211,8 +211,6 @@ struct Control {
     demand: Option<Instant>,
     /// 上一次連線嘗試什麼時候落定。
     settled_at: Option<Instant>,
-    /// 落定而沒連上的嘗試數，見 [`Shared::hurry`]。
-    failures: u64,
 }
 
 impl Control {
@@ -349,9 +347,9 @@ impl<G: Generation> Shared<G> {
     async fn hurry(&self, limit: Duration) -> Result<(), String> {
         let until = Instant::now() + limit;
         let mut control = self.control.subscribe();
-        let mut failures = 0;
+        let mut settled_at = None;
         self.control.send_if_modified(|c| {
-            failures = c.failures;
+            settled_at = c.settled_at;
             let now = Instant::now();
             let due = c.settled_at.map_or(now, |at| at + MIN_RETRY_INTERVAL);
             // 只夠這一次：它失敗之後，下一次最早也在這之後。
@@ -363,11 +361,12 @@ impl<G: Generation> Shared<G> {
             later
         });
         loop {
-            let failed = control.borrow_and_update().failures != failures;
+            // 連上的那一次，落定到發布之間沒有 await（橋是單執行緒的），這裡看不到中間。
+            let settled = control.borrow_and_update().settled_at != settled_at;
             if self.current().is_some() {
                 return Ok(());
             }
-            if failed || !self.reconnects() {
+            if settled || !self.reconnects() {
                 return Err(self
                     .last_failure()
                     .unwrap_or_else(|| self.refusal("server is disconnected")));
@@ -731,10 +730,9 @@ impl<C: Connector> Hooks for PoolHooks<C> {
         if let Err(error) = &outcome {
             put(&self.wiring.failure, Some(Arc::new(error.clone())));
         }
-        self.wiring.control.send_modify(|c| {
-            c.settled_at = Some(Instant::now());
-            c.failures += u64::from(outcome.is_err());
-        });
+        self.wiring
+            .control
+            .send_modify(|c| c.settled_at = Some(Instant::now()));
         outcome
     }
 
@@ -1248,7 +1246,6 @@ impl<C: Connector> Pool<C> {
             closing: false,
             demand: None,
             settled_at: None,
-            failures: 0,
         });
         let mut secrets = self.secrets.clone();
         secrets.extend(server.secrets());
