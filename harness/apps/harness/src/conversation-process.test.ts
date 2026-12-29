@@ -272,6 +272,35 @@ describe('對話行程經 Unix socket 跑一整段對話', () => {
     expect(await running.end()).toBe(0);
   }, 120_000);
 
+  it('沒有宿主通道：MCP 沒連上只說這一次沒有，不說之後會再試', async () => {
+    const row = {
+      serverName: 'crm',
+      connection: { transport: 'http', url: 'http://127.0.0.1:9/mcp' },
+      reconnect: { enabled: false },
+    };
+    const turns = [{ content: '好。' }];
+    const running = await bound(turns, {
+      patch: scriptedPatchText(
+        turns,
+        [
+          '- insert:',
+          '    - id: mcp-crm',
+          "      name: '@nexus/plugin-mcp'",
+          `      config: ${JSON.stringify(row)}`,
+          '',
+        ].join('\n'),
+      ),
+    });
+    const events = await running.client.openEvents(THREAD);
+    await running.client.runStart(THREAD, '你好');
+    expect(replies(await foldTurn(events))).toEqual(['好。']);
+    await events.return?.(undefined);
+    expect(running.stderr()).toContain('MCP 伺服器 "crm"');
+    expect(running.stderr()).toContain('這一次沒有它的工具');
+    expect(running.stderr()).not.toContain('使用者每次提問會再試');
+    await running.end();
+  }, 120_000);
+
   it('分叉：回 not_supported，新 thread 要另起一個行程', async () => {
     const running = await bound([{ content: '第一輪。' }]);
     const events = await running.client.openEvents(THREAD);

@@ -26,6 +26,8 @@ import { GENERAL_PURPOSE_SUBAGENT } from 'deepagents';
 import { describe, expect, it, onTestFinished } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
+import { createCliAgent } from './assembly-root.js';
+import { shippedServePlugins, withScriptedModel } from './fixtures.js';
 import { createRemovedMcpNotices } from './mcp-removed-notice.js';
 import { mcpRows } from './mcp-rows.fixture.js';
 import { toAgentInvocation } from './messages.js';
@@ -104,14 +106,30 @@ const marksOf = (events: readonly SessionEvent[]): string[] =>
 
 type Options = Partial<Parameters<typeof createNexusAgent>[0]>;
 
+/** 在日誌裡放一則「這一台沒連上」，當作先前講過。 */
+function announceDown(sessions: SessionRegistry, server: string): void {
+  const { content, additionalKwargs } = serverStateMessage({ server, state: 'not-connected' });
+  const source = { kind: 'plugin', plugin: MCP_SERVER_STATE_SOURCE } as const;
+  const message = new HumanMessage({
+    content,
+    additional_kwargs: { ...additionalKwargs, ...sourceKwargs(source) },
+  });
+  sessions.root.append('user/message', { message: toLoggedMessage(message), source });
+}
+
 async function conversation(
   loop: AgentLoopKind,
   servers: Record<string, FakeServer>,
   turns: readonly ScriptedTurn[],
   rows: readonly object[],
-  options: Options & { readonly caller?: HostCaller; readonly announced?: string } = {},
+  options: Options & {
+    readonly caller?: HostCaller;
+    readonly announced?: string;
+    /** 掛不上的列只少那一列，同產品。 */
+    readonly perEntry?: boolean;
+  } = {},
 ) {
-  const { caller, announced, ...rest } = options;
+  const { caller, announced, perEntry, ...rest } = options;
   const host = fakeHost(servers);
   const model = new ScriptedChatModel({ turns });
   const configs = rows.map((row) => ({
@@ -132,23 +150,12 @@ async function conversation(
       } as never),
       ...mcp,
     ],
+    ...(perEntry === true && { optionalEntries: new Set(mcp) }),
     ...rest,
   });
   built.onWarning((warning) => warnings.push(JSON.stringify(warning)));
   const sessions = new SessionRegistry('late');
-  if (announced !== undefined) {
-    // 先前講過這一台沒連上。
-    const { content, additionalKwargs } = serverStateMessage({
-      server: announced,
-      state: 'not-connected',
-    });
-    const source = { kind: 'plugin', plugin: MCP_SERVER_STATE_SOURCE } as const;
-    const message = new HumanMessage({
-      content,
-      additional_kwargs: { ...additionalKwargs, ...sourceKwargs(source) },
-    });
-    sessions.root.append('user/message', { message: toLoggedMessage(message), source });
-  }
+  if (announced !== undefined) announceDown(sessions, announced);
   const detach = built.attachSession(sessions);
   let closed = false;
   const close = async (): Promise<void> => {
@@ -286,6 +293,25 @@ describe.each(['native', 'langgraph'] as const)('補上的工具（%s）', (loop
     },
   );
 
+  it('前一列 failOnStartupError: true 掛不上：只少那一列，後面沒連上的照樣補', async () => {
+    const servers: Record<string, FakeServer> = {
+      gone: { down: 'x', tools: [] },
+      crm: { down: 'x', tools: ['get'] },
+    };
+    const talk = await conversation(
+      loop,
+      servers,
+      [...plain(1), calling('mcp__crm__get'), ...plain(1)],
+      [{ serverName: 'gone', failOnStartupError: true }, { serverName: 'crm' }],
+      { perEntry: true },
+    );
+    await talk.say('一');
+    expect(talk.marks()).toEqual(['crm:not-connected']);
+    delete servers.crm!.down;
+    await talk.say('二');
+    expect(talk.host.calls).toEqual(['crm/get']);
+  });
+
   it('兩台都是中途補上：各照登記的那一台問，理由也寫那一台', async () => {
     const a: FakeServer = { down: 'x', tools: ['b__q'] };
     const a__b: FakeServer = { down: 'x', tools: ['z'] };
@@ -356,10 +382,11 @@ describe.each(['native', 'langgraph'] as const)('補上的工具（%s）', (loop
     expect(talk.marks()).toHaveLength(6);
   });
 
-  it('子代理拿不到補上的工具與它的使用說明，狀態照看得到', async () => {
+  it('子代理拿不到補上的工具與它的使用說明；掛載時就連上的說明與每一台的狀態照看得到', async () => {
     const servers: Record<string, FakeServer> = {
       crm: { down: 'x', tools: ['get'], instructions: '先查再答。' },
       wiki: { down: 'x', tools: ['read'] },
+      docs: { tools: ['find'], instructions: '先找再引用。' },
     };
     const talk = await conversation(
       loop,
@@ -378,7 +405,7 @@ describe.each(['native', 'langgraph'] as const)('補上的工具（%s）', (loop
         calling('mcp__crm__get'),
         ...plain(2),
       ],
-      [{ serverName: 'crm' }, { serverName: 'wiki' }],
+      [{ serverName: 'crm' }, { serverName: 'wiki' }, { serverName: 'docs' }],
     );
     await talk.say('一');
     delete servers.crm!.down;
@@ -389,6 +416,7 @@ describe.each(['native', 'langgraph'] as const)('補上的工具（%s）', (loop
     expect(inside.length).toBeGreaterThan(1);
     for (const prompt of inside) {
       expect(systemOf(prompt)).not.toContain('先查再答。');
+      expect(systemOf(prompt)).toContain('先找再引用。');
       expect(systemOf(prompt)).toContain('- "wiki": not connected');
       expect(JSON.stringify(prompt)).not.toContain(MCP_SERVER_STATE_MARKER);
     }
@@ -497,4 +525,27 @@ it('清掉狀態那一步每份日誌只掃一次：每次模型呼叫都會問'
   const notices = createRemovedMcpNotices(new Set());
   expect([notices(log), notices(log)]).toEqual([[], []]);
   expect(scans).toBe(1);
+});
+
+it.each([
+  ['per-thread 的對話行程', true, ['gone:not-connected', 'gone:removed']],
+  ['其他（single、CLI）', false, ['gone:not-connected']],
+])('拿掉的那一台只有對話行程清：%s', async (_label, lateMount, marks) => {
+  const { lateMount: _late, ...plainBridge } = fakeHost({}).caller;
+  const built = await createCliAgent(
+    { live: false, configuredMcp: new Set() },
+    withScriptedModel(await shippedServePlugins(), plain(1)),
+    undefined,
+    { hostBridge: { ...plainBridge, ...(lateMount && { lateMount }) } as never },
+  );
+  const sessions = new SessionRegistry('late');
+  announceDown(sessions, 'gone');
+  const attachment = built.attachSessions(sessions);
+  try {
+    await built.agent.invoke(toAgentInvocation('一'), { configurable: { thread_id: 'late' } });
+    expect(marksOf(sessions.root.events)).toEqual(marks);
+  } finally {
+    await attachment.detach();
+    await built.dispose();
+  }
 });

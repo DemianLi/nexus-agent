@@ -113,8 +113,12 @@ describe('葉子的登記隨列撤（#3622）', () => {
     expect(count(tree)).toBe(0);
   });
 
-  it('thread.gateRules 給函式的：登記時查授權，每次讀出來的都改成只能更嚴', async () => {
-    const rules = (): ToolGateRuleSet => ({ rules: [], tightenOnly: false });
+  it.each([
+    ['給資料的', false],
+    ['給函式的', true],
+  ])('thread.gateRules %s：登記時查授權，讀出來的都改成只能更嚴', async (_label, live) => {
+    const set: ToolGateRuleSet = { rules: [], tightenOnly: false };
+    const rules = live ? () => set : set;
     for (const granted of [true, false]) {
       const tree = new LeafTree({
         bridgeLater: true,
@@ -123,8 +127,8 @@ describe('葉子的登記隨列撤（#3622）', () => {
       await sync(tree, [v2Row('a')]);
       tree.adoptKernelThreadSource('a', (thread) => void thread.gateRules!(rules));
       const seen: unknown[] = [];
-      const gateRules = (set: () => ToolGateRuleSet) => {
-        seen.push(set());
+      const gateRules = (given: ToolGateRuleSet | (() => ToolGateRuleSet)) => {
+        seen.push(typeof given === 'function' ? given() : given);
         return () => undefined;
       };
       const [folded] = active((await sync(tree, [v2Row('a')])).verdict('a')).threadSources;

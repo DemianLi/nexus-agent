@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { v2WidgetManifest } from './fixtures/v2-widget-plugin.js';
 import { widgetManifest } from './fixtures/registry.js';
-import { HOOKS, HOOK_RESTRICTS, NO_VALUE, defineHooks } from './hooks.js';
+import { HOOKS, HOOK_RESTRICTS, NO_VALUE, defineHooks, restrictsTools } from './hooks.js';
 import type { HookName } from './hooks.js';
 import { ManifestError, validateManifest } from './manifest.js';
 
@@ -337,4 +337,10 @@ describe('接法分類', () => {
   it('每種接法都分過類：多一種沒分就紅', () => {
     expect(Object.keys(HOOK_RESTRICTS).sort()).toEqual(Object.keys(HOOKS).sort());
   });
+});
+
+it('只補工具與訊息的接法不算攔得住工具：那一列裝不上時對話照開', () => {
+  expect(HOOK_RESTRICTS['thread:round']).toBe(false);
+  expect(restrictsTools({ hooks: { 'thread:round': HOOKS['thread:round'] } })).toBe(false);
+  expect(restrictsTools({ hooks: { 'thread:admit': HOOKS['thread:admit'] } })).toBe(true);
 });

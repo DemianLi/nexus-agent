@@ -1261,6 +1261,50 @@ mod pool {
         pool.close().await;
     }
 
+    /// 催的那一次還沒落定就停用：馬上回，不等滿上限。
+    #[tokio::test]
+    async fn 從沒連上過_等的途中停用_馬上回() {
+        let fake = Fake::new([Step::Fail("old"), Step::Hang]);
+        let (pool, _) = pool(&fake);
+        let s = server(slow_backoff());
+        assert_eq!(first_error(&pool, &s).await, "old");
+        let held = pool.connections().pop().expect("留著");
+        let started = std::time::Instant::now();
+        let (got, ()) = tokio::join!(pool.acquire_or_listed(&s, true), async {
+            until("催的那一次開始連", || fake.attempts() == 2).await;
+            held.disable().expect("停用");
+        });
+        assert!(got.expect("取得到").error.is_some());
+        assert!(started.elapsed() < Duration::from_secs(3));
+        pool.close().await;
+    }
+
+    /// 已經有呼叫在等連線、要等得更久：催的這一次不縮短它。
+    #[tokio::test]
+    async fn 從沒連上過_催一次不縮短別人等的() {
+        let fake = Fake::new([
+            Step::Fail("old"),
+            Step::Fail("still down"),
+            Step::Fail("still down"),
+            Step::Up(&["a"]),
+        ]);
+        let (pool, _) = pool(&fake);
+        let s = server(slow_backoff());
+        assert_eq!(first_error(&pool, &s).await, "old");
+        let held = pool.connections().pop().expect("留著");
+        let (called, opened) = tokio::join!(
+            held.reconnected(within(8000)),
+            pool.acquire_or_listed(&s, true)
+        );
+        assert!(called.is_some(), "呼叫照樣等到連上");
+        assert_eq!(
+            opened.expect("取得到").error.as_deref(),
+            Some("still down"),
+            "開對話的只等一次"
+        );
+        pool.close().await;
+    }
+
     /// 停用中、`failOnStartupError`、不是開對話的取用：不催，馬上回原本那個錯。
     #[tokio::test]
     async fn 不該催的取用照舊馬上回() {
@@ -3215,6 +3259,19 @@ mod http {
             held.visibility(1, true);
             let err = held.call(11).expect_err("不再連");
             assert!(err.contains("start a new conversation"), "{err}");
+
+            // 這時才開的：連不上，手上有上次的清單，照樣說要藏。
+            sessions.reject_all();
+            bridge.send(Command::Open {
+                open: 2,
+                server: Box::new(server(port, json!({ "reconnect": { "enabled": false } }))),
+                elicitation: false,
+                must_connect: false,
+            });
+            match held.wait(|o| matches!(o, Outcome::Opened { open: 2, .. })) {
+                Outcome::Opened { result, .. } => assert!(result.expect("照樣開").hidden),
+                _ => unreachable!(),
+            }
             bridge.send(Command::Shutdown);
             wait_for(&bridge, |o| *o == Outcome::Closed);
         }
@@ -3374,6 +3431,41 @@ mod http {
             });
             let err = opened(&bridge, 2).expect_err("要求失敗就回錯");
             assert!(err.starts_with("Failed to connect"), "{err}");
+        }
+
+        /// 從沒連上過的沒有工具可藏：不說要藏，再 `open` 就會再連；停用中的才說。
+        #[test]
+        fn 從沒連上過的_只有停用中說要藏() {
+            let refused = RefusedPort::hold();
+            let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+            let config = server(refused.port, json!({ "reconnect": { "enabled": false } }));
+            let mut held = Held {
+                bridge: &bridge,
+                seen: Vec::new(),
+            };
+            for (open, disabled) in [(1, false), (2, true)] {
+                if disabled {
+                    held.control(20, Action::Disable).expect("停用");
+                }
+                bridge.send(Command::Open {
+                    open,
+                    server: Box::new(config.clone()),
+                    elicitation: false,
+                    must_connect: false,
+                });
+                let done =
+                    |o: &Outcome| matches!(o, Outcome::Opened { open: at, .. } if *at == open);
+                match held.wait(done) {
+                    Outcome::Opened { result, .. } => {
+                        let listed = result.expect("照樣開");
+                        assert!(listed.warning.is_some());
+                        assert_eq!(listed.hidden, disabled);
+                    }
+                    _ => unreachable!(),
+                }
+            }
+            bridge.send(Command::Shutdown);
+            wait_for(&bridge, |o| *o == Outcome::Closed);
         }
 
         /// 綁定還沒落定就放掉（`service.rs` 的 open 被取消）：交出 `Opened` 之前處理到的放掉是空操作，綁定照樣記下；

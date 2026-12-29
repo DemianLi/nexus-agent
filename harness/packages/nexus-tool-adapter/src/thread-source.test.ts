@@ -379,6 +379,10 @@ describe('ToolThread.round（2.14.0）', () => {
   interface Cell {
     readonly name: string;
     readonly beforeAgent: (state: unknown, runtime: unknown) => Promise<unknown>;
+    readonly wrapToolCall: (
+      request: object,
+      handler: (request: object) => unknown,
+    ) => Promise<unknown>;
     readonly wrapModelCall: (
       request: { tools: readonly { name: string }[] },
       handler: (request: { tools: readonly { name: string }[] }) => unknown,
@@ -417,6 +421,26 @@ describe('ToolThread.round（2.14.0）', () => {
     expect(listed(cell)).toEqual(['own', 'late']);
     await cell.beforeAgent({}, {});
     expect(listed(cell)).toEqual(['own']);
+  });
+
+  it('沒有補上的：模型請求、工具呼叫原樣往內交，沒有訊息就不動狀態；補上的換上本體', async () => {
+    const rounds = [
+      { tools: [], messages: [] },
+      { tools: [tool('late')], messages: [] },
+    ];
+    const { registry } = await loadPlugins([
+      viaThread('b', (thread) => void thread.round!('probe', () => rounds.shift())),
+    ]);
+    const [{ cell }] = cells(registry) as [ReturnType<typeof cells>[number]];
+    const own = { toolCall: { name: 'own', id: 'c', args: {} }, tool: { name: 'own' } };
+    const through = (request: object) => cell.wrapToolCall(request, (inner) => inner);
+    expect(await cell.beforeAgent({}, {})).toBeUndefined();
+    const request = { tools: [{ name: 'own' }] };
+    void cell.wrapModelCall(request, (inner) => void expect(inner).toBe(request));
+    await cell.beforeAgent({}, {});
+    expect(await through(own)).toBe(own);
+    const late = { toolCall: { ...own.toolCall, name: 'late' }, tool: undefined };
+    expect(await through(late)).toMatchObject({ tool: { name: 'late' } });
   });
 
   it('等的期間這一輪中止了：交回的不生效、不附訊息', async () => {

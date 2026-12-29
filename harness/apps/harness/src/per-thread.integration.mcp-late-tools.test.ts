@@ -55,6 +55,7 @@ async function startGate() {
   onTestFinished(() => upstream.close());
   let mode: Mode = 'up';
   let token: string | undefined;
+  let refused = 0;
   const received: string[] = [];
   const listen = async (port: number): Promise<Server> => {
     const server = createServer((request, response) => {
@@ -68,6 +69,7 @@ async function startGate() {
         if (method !== undefined) received.push(method);
         if (mode === 'hang') return;
         if (token !== undefined && request.headers['x-token'] !== token) {
+          refused += 1;
           response.writeHead(401).end();
           return;
         }
@@ -107,6 +109,8 @@ async function startGate() {
     url: `http://127.0.0.1:${String(port)}/mcp`,
     count: (method: string) => received.filter((each) => each === method).length,
     down,
+    /** 因為 `X-Token` 不對而回 401 的次數。 */
+    refused: () => refused,
     /** 之後只收 `X-Token` 是這個值的。 */
     require: (value: string) => {
       token = value;
@@ -462,6 +466,31 @@ describe.skipIf(SUPERVISOR === undefined).each(COMPOSITION_MODES)(
       expect(after.tools[0]?.status).toBe('done');
       expect(noticesIn(after.body)).toEqual(['not-connected', 'available']);
       expect((await say('b', '叫')).tools[0]?.status).toBe('done');
+    }, 120_000);
+
+    it('開對話時憑證就是錯的（server 回 401）：換成對的，同一條對話再問就補上', async () => {
+      const { gate, say, running } = await serveWith({
+        composition,
+        connection: { headers: { 'X-Token': { credential: 'NEXUS_TEST_LATE' } } },
+      });
+      const fill = (value: string) =>
+        writeFile(
+          join(running.home, CREDENTIALS_FILE),
+          `version: 1\nrefs:\n  NEXUS_TEST_LATE: ${value}\n`,
+          { mode: 0o600 },
+        );
+      gate.require('fake-late-token-0123');
+      await gate.up();
+      await fill('wrong-late-token-0123');
+      const before = await say('a', '看');
+      expect(noticesIn(before.body)).toEqual(['not-connected']);
+      expect(gate.refused()).toBeGreaterThan(0);
+      await fill('fake-late-token-0123');
+      // 宿主離上一次失敗不到一秒的不馬上再連。
+      await new Promise((resolve) => setTimeout(resolve, 1_200));
+      const after = await say('a', '叫');
+      expect(after.tools[0]?.status).toBe('done');
+      expect(noticesIn(after.body)).toEqual(['not-connected', 'available']);
     }, 120_000);
 
     it('兩台的前綴重疊、一台沒連上：另一台不用問的工具不問，中途補上的也是', async () => {

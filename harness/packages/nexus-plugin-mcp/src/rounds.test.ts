@@ -138,6 +138,33 @@ describe('一輪開頭', () => {
     expect(other.opens).toHaveLength(1);
   });
 
+  it('上一輪留下的那次在這一輪落定：開到了、或再試也不會好，都不再開', async () => {
+    for (const opening of [
+      { kind: 'up', connection: connection('mcp__a__x') },
+      { kind: 'broken' },
+    ] as const) {
+      const { row, opens } = waiting('a');
+      const rounds = await mounted(row);
+      void begin(rounds);
+      await vi.advanceTimersByTimeAsync(ROUND_WAIT_MS);
+      const second = begin(rounds);
+      opens[0]!(opening);
+      await second.done;
+      expect(opens).toHaveLength(1);
+      expect(row.state).toBe(opening.kind === 'up' ? 'available' : 'unavailable');
+    }
+  });
+
+  it('兩個同時等著的，上一次失敗之後只再開一次', async () => {
+    const { row, opens } = waiting('a');
+    void row.seek(never);
+    void row.seek(never);
+    void row.seek(never);
+    opens[0]!(failed);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(opens).toHaveLength(2);
+  });
+
   it('掛載時才剛試過的第一輪不再試；隔久了、或第二輪就試', async () => {
     const [fresh, stale] = [waiting('a'), waiting('b')];
     const rounds = new McpRounds();
@@ -305,6 +332,12 @@ describe('對話關掉', () => {
       await row.dispose();
       expect(up.disposed).toBe(1);
     }
+  });
+
+  it('掛載時就連上的不在這裡收', async () => {
+    const present = connection('mcp__m__x');
+    await new McpServerRow('m', () => undefined, present, { default: 'allow' }).dispose();
+    expect(present.disposed).toBe(0);
   });
 });
 

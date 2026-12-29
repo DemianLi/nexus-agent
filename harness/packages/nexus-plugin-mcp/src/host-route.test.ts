@@ -16,6 +16,10 @@ import {
   MCP_POOL_SERVICE,
 } from './index.js';
 import type { McpHostRowBuilder, McpPluginOptions } from './index.js';
+import { mcpConfigSchema, mountServer } from './index.js';
+import type { McpConfig } from './index.js';
+import { McpUnreachableError } from '@nexus/mcp-pool';
+import type { ToolThread } from '@nexus/tools';
 import { HostMcpClient } from './host-pool.js';
 import type { HostCaller, HostCallOptionsLike } from './host-pool.js';
 import { loadPlugins, mcpEntry } from './load-with-adapter.js';
@@ -201,7 +205,14 @@ function lateHost(...answers: Answer[]) {
   const caller: HostCaller = {
     lateMount: true,
     onReady: () => () => undefined,
-    call: (_service, _method, payload, { signal, onChunk, onId } = {}) => {
+    call: (_service, method, payload, { signal, onChunk, onId } = {}) => {
+      if (method === 'call') {
+        const { chunks, summary } = chunked(
+          JSON.stringify({ contents: [{ uri: 'x://y', text: '資源內容' }] }),
+        );
+        for (const chunk of chunks) onChunk?.(chunk);
+        return Promise.resolve(summary);
+      }
       const answer = answers[opens.length] ?? { warning: '還是不行' };
       const { server } = payload as { server: unknown };
       opens.push({ aborted: () => signal?.aborted === true, server });
@@ -346,6 +357,53 @@ describe('per-thread：掛載時沒連上的那一台', () => {
     expect(prompt()).not.toContain('cannot be used now');
   });
 
+  it('stdio 的 env 引用的憑證找不到，之後也再試', async () => {
+    const host = lateHost({ tools: ['echo'] });
+    let value: string | undefined;
+    const { connection: _http, ...rest } = options;
+    const { prompt, round } = await late(
+      host,
+      {
+        ...rest,
+        connection: { transport: 'stdio', command: 'x', env: { TOKEN: { credential: 'CRM' } } },
+      },
+      { [MCP_CREDENTIALS_SERVICE]: { resolve: () => value } },
+    );
+    expect(prompt()).toContain('- "srv": not connected');
+    value = '剛補上的值';
+    vi.advanceTimersByTime(2_000);
+    await round();
+    expect(host.opens).toHaveLength(1);
+    expect(prompt()).not.toContain('cannot be used now');
+  });
+
+  it('掛載時解得出來、server 不收的值：換過之後用新的', async () => {
+    const host = lateHost({ warning: '401' }, { tools: ['echo'] });
+    let value = '舊值';
+    const { prompt, round } = await late(
+      host,
+      {
+        ...options,
+        connection: {
+          transport: 'http',
+          url: 'https://mcp.example.test/mcp',
+          headers: { 'X-Token': { credential: 'CRM' } },
+        },
+      },
+      {
+        [MCP_CREDENTIALS_SERVICE]: { resolve: () => value },
+        [MCP_HOST_ROW_SERVICE]: (_config: unknown, credentials: Map<string, string>) => ({
+          token: credentials.get('CRM'),
+        }),
+      },
+    );
+    expect(prompt()).toContain('- "srv": not connected');
+    value = '新值';
+    vi.advanceTimersByTime(2_000);
+    await round();
+    expect(host.opens.map(({ server }) => server)).toEqual([{ token: '舊值' }, { token: '新值' }]);
+  });
+
   it('不是憑證引用的問題（宿主列造不出來、授權直接寫成字串而太短）：目前不能用，不再試', async () => {
     const connection = { transport: 'http', url: 'https://mcp.example.test/mcp' } as const;
     const refuse = () => {
@@ -462,20 +520,108 @@ describe('per-thread：掛載時沒連上的那一台', () => {
 
   it('掛載時就連上的：宿主推藏，到下一輪開頭才從清單拿掉', async () => {
     const host = fakeHost();
-    const { registry, round } = await late({
+    const { registry, round, prompt } = await late({
       ...lateHost(),
       caller: { ...host.caller, lateMount: true },
     });
     await round();
     host.push({ state: { hidden: true } });
     expect(visible(registry)).toEqual(['mcp__srv__echo', 'read_file']);
+    expect(prompt()).not.toContain('cannot be used now');
     await round();
     expect(visible(registry)).toEqual(['read_file']);
+    expect(prompt()).toContain('- "srv": currently unavailable');
   });
 
   it('failOnStartupError: true 照舊讓這一列掛不上', async () => {
     await expect(
       late(lateHost({ warning: '連不上' }), { ...options, failOnStartupError: true }),
     ).rejects.toThrow('連不上');
+  });
+
+  it('造不出宿主列又寫了 failOnStartupError: true：拋的是連不上，裡面是原來那個錯', async () => {
+    const original = new Error('造不出來');
+    const refuse = () => {
+      throw original;
+    };
+    const failing = late(
+      lateHost(),
+      { ...options, failOnStartupError: true },
+      { [MCP_HOST_ROW_SERVICE]: refuse },
+    );
+    const thrown: unknown = await failing.catch((error: unknown) => error);
+    const chain: unknown[] = [];
+    for (let at = thrown; at instanceof Error; at = at.cause) chain.push(at);
+    const outer = chain.findIndex((error) => error instanceof McpUnreachableError);
+    expect(outer).toBeGreaterThanOrEqual(0);
+    expect(chain[outer + 1]).toBe(original);
+  });
+
+  it('資源工具：還沒連上時回連不上，補上之後問得到', async () => {
+    const { registry, round } = await late(lateHost({ warning: '連不上' }, { tools: ['echo'] }));
+    const read = registry.tools.resolve('read_mcp_resource')!.value;
+    const ask = async () =>
+      JSON.stringify(
+        await read.invoke({
+          type: 'tool_call',
+          id: 'c',
+          name: 'read_mcp_resource',
+          args: { server: 'srv', uri: 'x://y' },
+        }),
+      );
+    const down = await ask();
+    expect(down).toContain('「srv」目前連不上');
+    vi.advanceTimersByTime(2_000);
+    await round();
+    expect(await ask()).toContain('資源內容');
+  });
+
+  /** 直接掛一列到假的 thread：回警告、登記了幾位閘門，與收掉它的方法。 */
+  const mountOn = async (shared: object, caller: HostCaller) => {
+    const disposers: (() => unknown)[] = [];
+    const warnings: string[] = [];
+    let gates = 0;
+    const noop = () => () => undefined;
+    const thread = {
+      shared,
+      logger: { warn: (message: string) => void warnings.push(message) },
+      services: {
+        get: (name: string) => (name === MCP_HOST_BRIDGE_SERVICE ? caller : undefined),
+      },
+      register: noop,
+      section: noop,
+      admit: noop,
+      round: noop,
+      gateRules: () => {
+        gates += 1;
+        return () => undefined;
+      },
+      onDispose: (dispose: () => unknown) => void disposers.push(dispose),
+    } as unknown as ToolThread;
+    const row = { ...options, approval: { default: 'ask' } };
+    const forThread = () => Promise.resolve(({ serverName }: McpConfig) => ({ serverName }));
+    await mountServer(thread, mcpConfigSchema.parse(row), {
+      [MCP_HOST_ROW_SERVICE]: { forThread },
+    } as never);
+    const dispose = async (): Promise<void> => {
+      for (const each of disposers.reverse()) await each();
+    };
+    return { warnings, gates, dispose };
+  };
+
+  it('掛上的列收掉之後再掛一次：閘門重新登記，不留著上一次的記號', async () => {
+    const shared = {};
+    for (let index = 0; index < 2; index += 1) {
+      const { gates, dispose } = await mountOn(shared, lateHost().caller);
+      expect(gates).toBe(1);
+      await dispose();
+    }
+  });
+
+  it('警告只在會再試的地方說會再試', async () => {
+    const { lateMount: _late, ...caller } = lateHost().caller;
+    const [late, once] = [await mountOn({}, lateHost().caller), await mountOn({}, caller)];
+    expect(late.warnings.join()).toContain('使用者每次提問會再試');
+    expect(once.warnings.join()).toContain('這一次沒有它的工具');
   });
 });
