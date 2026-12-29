@@ -158,6 +158,28 @@ describe('createCompositionMcpLink', () => {
     expect(bridge.sent.map((sent) => sent.method)).not.toContain(MCP_WATCH_METHOD);
   });
 
+  it('收 ready 塊的人丟錯（清單拼不回）：放掉剛拿到的綁定，以那個錯結算，不 watch', async () => {
+    const { bridge, host } = opened();
+    const broken = new Error('拼不回');
+    const settled = host
+      .call(
+        'mcp/client',
+        'open',
+        { server: { serverName: 'docs' } },
+        {
+          onChunk: () => {
+            throw broken;
+          },
+        },
+      )
+      .catch((error: unknown) => error);
+    (await sentAt(bridge, 0)).resolve({ binding: 5, ready: { chunks: 1, bytes: 1 } });
+    expect(await settled).toBe(broken);
+    expect(bridge.sent.slice(1).map(({ method, payload }) => ({ method, payload }))).toEqual([
+      { method: MCP_RELEASE_METHOD, payload: { binding: 5 } },
+    ]);
+  });
+
   it('綁定在組合行程那邊結束（watch 收尾）或 watch 失敗：open 以 host_lost 或對應的碼結算，之後指到它的 call 回 bad_payload', async () => {
     const ended = opened();
     const first = await openReady(ended.host, ended.bridge);

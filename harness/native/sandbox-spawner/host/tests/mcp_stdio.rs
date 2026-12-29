@@ -1247,6 +1247,76 @@ mod bridge {
         wait_for(&bridge, |o| matches!(o, Outcome::Closed));
     }
 
+    /// 再試失敗的兩種樣子：起來就退出、握手完在列工具時退出。兩種平常都會把 stderr 尾段寫進日誌。
+    #[test]
+    fn 放棄之後再試失敗不記_stderr_連上記一行_之後斷線照記() {
+        for stage in ["start", "list"] {
+            let pid_file = pid_file(&format!("retry-quiet-{stage}"));
+            let down = format!("{pid_file}.down");
+            let tries = format!("{pid_file}.tries");
+            for file in [&pid_file, &down, &tries] {
+                let _ = std::fs::remove_file(file);
+            }
+            let crash = format!(r#"[ -e "{down}" ] && {{ echo "crashed-{stage}" >&2; exit 3; }}"#);
+            let server = match stage {
+                "start" => format!("{crash}\n{FAKE_SERVER}"),
+                _ => FAKE_SERVER.replace(
+                    "      # `LIST_ERR_AFTER`",
+                    &format!("      {crash}\n      # `LIST_ERR_AFTER`"),
+                ),
+            };
+            let script = format!("echo x >> \"{tries}\"; echo up-line >&2\n{server}");
+            let mut config = stderr_config(&script);
+            config["connection"]["env"]["PIDFILE"] = json!(pid_file);
+            config["reconnect"] =
+                json!({ "initialDelayMs": 20, "maxDelayMs": 40, "maxAttempts": 1 });
+            let tried = || {
+                std::fs::read_to_string(&tries)
+                    .unwrap_or_default()
+                    .lines()
+                    .count()
+            };
+            let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+            open(&bridge, &config).expect("連得上");
+            std::fs::write(&down, "").expect("弄壞");
+            // SAFETY：殺這個測試自己起的假 server。
+            unsafe { libc::kill(read_pid(&pid_file), libc::SIGKILL) };
+            log_line(
+                &bridge,
+                &format!("crashed-{stage}"),
+                Duration::from_secs(10),
+            )
+            .expect("放棄之前的失敗照記");
+            let wait_tried = |count: usize| {
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while tried() < count {
+                    assert!(Instant::now() < deadline, "{stage}：沒有再試");
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            };
+            // 連上、放棄之前的那一次重試，第三個起是再試。再試隔一秒，放棄之前的日誌這時早就到了，丟掉。
+            wait_tried(3);
+            bridge.take();
+            wait_tried(5);
+            let noise = bridge.take();
+            assert_eq!(noise, Vec::new(), "{stage}：再試失敗不記");
+
+            std::fs::remove_file(&down).expect("修好");
+            let line = log_line(&bridge, "fake", Duration::from_secs(10)).expect("連上記一行");
+            assert_eq!(line, "mcp-client(fake): reconnected", "{stage}");
+            // SAFETY：同上。
+            unsafe { libc::kill(read_pid(&pid_file), libc::SIGKILL) };
+            let line = log_line(&bridge, "的連線斷了", Duration::from_secs(10))
+                .expect("連上之後斷線的原因照記");
+            assert!(line.contains("up-line"), "{line}");
+            bridge.send(Command::Shutdown);
+            wait_for(&bridge, |o| matches!(o, Outcome::Closed));
+            for file in [&pid_file, &tries] {
+                let _ = std::fs::remove_file(file);
+            }
+        }
+    }
+
     #[test]
     fn 一直寫_stderr_不會卡住握手_掛掉時日誌只帶上限內的尾段() {
         let pid_file = pid_file("stderr-flood");
@@ -2109,6 +2179,11 @@ fn 樣本_host_row_ts_交出的整份_server_宿主收得下_值對得上() {
             row["toolCallTimeoutMs"]
                 .as_u64()
                 .expect("toolCallTimeoutMs"),
+            "{name}"
+        );
+        assert_eq!(
+            server.connect_timeout.as_millis() as u64,
+            row["connectTimeoutMs"].as_u64().unwrap_or(30_000),
             "{name}"
         );
         assert_eq!(

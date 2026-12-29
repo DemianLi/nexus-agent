@@ -35,22 +35,36 @@
 | 欄位 | 出廠值 | 說明 |
 | --- | --- | --- |
 | `toolCallTimeoutMs` | 60,000 | 一次工具呼叫最多幾毫秒 |
+| `connectTimeoutMs` | 30,000 | HTTP 的一次連線嘗試，從開始連到列完工具最多幾毫秒，到了算失敗，上限 2147483647。只管 `per-thread` 與帶 `--composition` 的 CLI；stdio 固定 30 秒 |
 | `livenessTimeoutMs` | 15,000 | 呼叫逾時或被停止後，等 server 回應多久。沒回應就重啟它。只管 stdio |
 | `failOnStartupError` | `false` | 連不上時要不要讓這一列掛不上，見下面 |
 | `maxInstructionBytes` | 32,768 | server 使用說明的上限，超過算連不上 |
 | `reconnect.enabled` | `true` | 斷線後要不要自動重連 |
 | `reconnect.initialDelayMs` | 500 | 第一次重連前等多久，之後每次加倍 |
-| `reconnect.maxDelayMs` | 30,000 | 每次最多等多久。連上超過這麼久，失敗次數歸零 |
+| `reconnect.maxDelayMs` | 30,000 | 每次最多等多久，也是[放棄之後](#放棄之後)再試的間隔（至少 1 秒）。連上超過這麼久，失敗次數歸零 |
 | `reconnect.maxAttempts` | 10 | 連續失敗幾次就放棄 |
 
 - 啟動時 server 連不上，`serve` 照樣起來，只是沒有那台的工具。它在背景照 `reconnect` 重試，stdio 和 HTTP 都一樣。連上之後開的新對話就有工具，不用重啟 `serve`。已經開著的對話補不了。CLI 不重試。
 - 重試用完，或 `reconnect.enabled` 是 `false` 時，下一條新對話會再連一次。
-- `failOnStartupError: true` 時，連不上的那一列直接掛不上，不在背景重試。`serve` 啟動時掉的，要到重啟或改了那一列才會再連。
+- `failOnStartupError: true` 時，第一次就連不上的那一列直接掛不上，不在背景重試。`serve` 啟動時掉的，`single` 要到重啟或改了那一列才會再連，`per-thread` 每條新對話各試一次。連上之後才斷線的，照 `reconnect` 重連。
 - 一次只處理一個請求的 server，要把 `livenessTimeoutMs` 調到比最久的呼叫還長，不然會被當成當掉。
 - 斷線時工具還在清單上，但呼叫會失敗。連回來就能用。
-- 放棄之後，工具不再給模型看。`single` 要開新對話。`per-thread` 下一次有人用到就會重連，開著的對話跟著恢復。
+- 放棄之後，工具不再給模型看。`reconnect.enabled` 是 `false` 時，一斷線就算放棄。`single` 要開新對話。`per-thread` 見[放棄之後](#放棄之後)。
 - server 後來新增或拿掉的工具，要開新對話才看得到。
 - HTTP server 重啟後，第一次呼叫會失敗，之後的才會用新連線。連上之後，HTTP server 一時連不上時不算掉線，只有那一次呼叫失敗。
+
+### 放棄之後
+
+適用於 `per-thread` 和帶 `--composition` 的 CLI。
+
+- 還有對話開著時，每隔 `reconnect.maxDelayMs`（至少 1 秒）再試一次。連上後，那些對話自己拿回工具。
+- 開的時候拿到這台工具的對話才算開著。[狀態](mcp-connections.md#狀態)是**重連中**時開的也拿得到，算。**放棄重連**或**連線中**時開的，5 秒內沒連上就拿不到，不算，恢復後也沒有這台的工具，要重開。對話閒置太久被收掉（[`idleEvictAfterMs`](process-model.md#名額)）也不算，回到那條對話會重新連。
+- 開新對話或管理者按重連，會立刻再連一輪。`reconnect.enabled` 是 `false` 時，這一輪只連一次。`failOnStartupError: true` 時，開新對話的這一輪也只連一次；按重連不受這個設定影響。
+- 上面這一條，stdio 正在再試時例外：
+  - 新對話等那一次的結果，最多 5 秒。那一次失敗，或 5 秒內沒有結果，這條對話就沒有這台的工具，要再開一條。
+  - 按重連要等那一次結束才重新連，最久 30 秒。
+- server 卡住不回時，那一次會拖滿 30 秒。所以修好後約 30 秒內開的新對話，可能碰上這個例外。
+- `reconnect.enabled` 是 `false`、停用或[沒關乾淨](mcp-connections.md#狀態)時，不會自己再試。
 
 ## 連線共用
 
@@ -107,3 +121,7 @@ Linux 上，serve 被強制結束時，stdio server 會跟著結束。這幾種�
 - `command` 不是執行檔，開頭也沒有 `#!`。
 
 怎麼找出來，見[清掉留下來的 MCP server](../operations/plugins.md#清掉留下來的-mcp-server)。
+
+## 已知問題
+
+- HTTP server 的 `server/discover` 超過 10 秒才回時，`per-thread` 連不上，調大 `connectTimeoutMs` 也一樣。

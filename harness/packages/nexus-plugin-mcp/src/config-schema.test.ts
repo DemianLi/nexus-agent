@@ -48,3 +48,23 @@ describe('HTTP 連線的 url 驗證', () => {
     expect(parse('http://127.0.0.1:8080/mcp?x=1').success).toBe(true);
   });
 });
+
+describe('connectTimeoutMs', () => {
+  const row = (connectTimeoutMs: number) => ({
+    serverName: 'srv',
+    connection: { transport: 'http', url: 'https://mcp.example.test/mcp' },
+    connectTimeoutMs,
+  });
+
+  it('收 1 到 2^31−1 的整數', () => {
+    for (const ms of [1, 2_147_483_647]) {
+      expect(mcpConfigSchema.parse(row(ms)).connectTimeoutMs).toBe(ms);
+    }
+  });
+
+  it('0、負數、小數、超過上限都拒', () => {
+    for (const ms of [0, -1, 1.5, 2_147_483_648]) {
+      expect(mcpConfigSchema.safeParse(row(ms)).success).toBe(false);
+    }
+  });
+});

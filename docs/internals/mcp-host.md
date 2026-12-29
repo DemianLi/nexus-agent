@@ -292,6 +292,7 @@ HTTP 非 2xx 的主體另有 64 KiB 的上限，由 rmcp 固定。超過時照 r
 | `serverName` | 必填，1 到 32 個 `[A-Za-z0-9_-]` |
 | `connection` | 必填，HTTP 或 stdio，見下面兩張表 |
 | `toolCallTimeoutMs` | 正整數，預設 60000 |
+| `connectTimeoutMs` | 正整數，不大於 2^31−1，預設 30000。stdio 照收但不用 |
 | `livenessTimeoutMs` | 正整數，不大於 2^31−1，預設 15000。HTTP 照收但不用 |
 | `failOnStartupError` | 預設 `false` |
 | `maxInstructionBytes` | 正整數，預設 32768 |
@@ -347,9 +348,9 @@ stdio 的 `connection`：
 - **大小**：一則回應最多 16 MiB，JSON 和 SSE 的一個事件都一樣。巢狀最多 128 層。
 - **錯誤**：網址不帶 query，秘密換成 `[redacted]`。
 - **收線**：server 有 session 時，rmcp 送 `DELETE` 刪掉它。宿主正常結束時也會送。
-- **啟動期限**：stdio 從起行程到列完工具最多 30 秒，逾時殺掉子行程。HTTP 沒有這個期限。
+- **啟動期限**：一次嘗試從開始到列完工具有上限，到了算這次失敗，照監督者退避與放棄。stdio 從起行程算起固定 30 秒，逾時殺掉子行程。HTTP 照那一列的 `connectTimeoutMs`（預設 30000），逾時放掉那條連線。
 
-HTTP server 接了連線卻不回 `initialize` 時，那一次嘗試不會自己結束。那一份會停在連線中，之後的取用各等 5 秒，要管理者重連或重起宿主。
+HTTP server 接了連線卻不回時（什麼都不回、回了標頭但本文不結束、`tools/list` 不回），每一次嘗試到期限就失敗。對方恢復正常後，下一次嘗試就連得上，舊的連線斷不斷都一樣。rmcp 3.9.0 在握手階段不看取消訊號，丟掉嘗試不會放掉連線，所以 `connection.rs` 自己把放棄的訊號交給 HTTP 客戶端（`Abandoned`）。
 
 ### HTTP 不留閒置連線
 
@@ -371,7 +372,7 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 
 - **退避**：第一次等 `initialDelayMs`，每次加倍，上限 `maxDelayMs`。同一次中斷最多 `maxAttempts` 次，超過就放棄。連上後撐過 `maxDelayMs` 才掉線，次數歸零。
 - `reconnect.enabled: false` 時，第一次失敗或掉線就停。
-- `failOnStartupError: true` 的列第一次就失敗時，不在背景重試。
+- `failOnStartupError: true` 的列第一次就失敗時停下，不在背景重試，監督者也不記原因；原因只回給還在等的取用。管理者按重連起的那一輪照 `reconnect` 重試，失敗照記。
 - 進度和放棄寫進日誌，例如 `connection lost; reconnecting in 500ms (attempt 1/10)`。
 
 ### 收線的期限
@@ -410,8 +411,22 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 - 到期或第一次失敗時，寫了 `failOnStartupError` 的回錯，沒寫的把錯誤放在 `warning` 照樣回。
 - 到期還在連的那一份留著，在背景繼續連。
 - 寫了 `failOnStartupError`、在期限內就失敗的，從表裡拿掉並收掉，但留在關池的清單裡。反覆取用連不上的 server，這個清單會一直變長。
-- 斷線空窗裡取用，拿到最近一代的清單。
-- 放棄之後再取用，在同一份上重起監督者，重新算次數。握著這一份的綁定跟著恢復。
+- 斷線空窗裡取用，拿到最近一代的清單，不帶 `warning`。
+- 放棄之後再取用，在同一份上重起監督者，重新算次數；寫了 `failOnStartupError` 的，這一輪第一次失敗就停。握著這一份的綁定跟著恢復。例外是 stdio 正在[再試](#放棄之後再試)：等那一次的結果，不收掉快起好的行程。那一次失敗就照第一次失敗處理，不另起一輪。
+
+### 放棄之後再試
+
+監督者停了之後（次數用完，或 `failOnStartupError` 的列第一次就失敗），只要還有綁定握著這一份，宿主就每隔 `maxDelayMs`（低於 1 秒當 1 秒）再試一次。server 恢復後，開著的對話不用任何人動作就拿回工具。
+
+- 每次只連一次，不走退避。間隔從上一次結束算起。
+- 試的期間狀態仍是 `gave-up`，工具仍藏著。連上才放回工具、推 `state`，之後掉線照平常的退避走。
+- 計時在 `pool.rs` 的 `control_loop`，一份一個，開著幾條對話都一樣多。
+- 開的時候拿到清單的對話才握著綁定。斷線空窗裡開的拿到最近一代的清單，也握著。取用回錯或帶 `warning` 的沒拿到，會放掉綁定；對話行程閒置被收掉也會放掉。放掉的都不算。
+- 沒有綁定時不連，等下一次到期再看。池不回收，換過憑證留下的舊份才不會一直連。`probe` 不算綁定。
+- 停用、`unclosed`、`reconnect.enabled: false` 不試。
+- 失敗不記日誌，stdio 的 stderr 尾段也不記。連上記一行 `reconnected`。
+- 憑證被拒（401、403）分不出來，照樣會試。
+- 管理者按重連時，stdio 正在試的那一次要先收完才起新的，最久 30 秒。
 
 ### 狀態與控制
 
@@ -419,7 +434,7 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 
 | 動作 | 做什麼 | 什麼時候回錯 |
 | --- | --- | --- |
-| `reconnect` | 換一個新的監督者，次數重算，`failOnStartupError` 的列也會重試 | 停用中、`unclosed` |
+| `reconnect` | 換一個新的監督者，次數重算，`failOnStartupError` 的列也照 `reconnect` 重試 | 停用中、`unclosed` |
 | `disable` | 馬上不能呼叫，工具藏起來，連線在背景收 | 池在關 |
 | `enable` | 起新的監督者，連上之前工具仍藏著。沒停用的不動 | `unclosed` |
 
@@ -520,7 +535,7 @@ TypeScript 自己連的那條路用同一套規則，兩邊跑 `credentials-vect
 
 ### 被殺之後
 
-transport 關了算掉線，stdio 的[探活](#stdio-的探活)判卡死也照掉線走。在跑的呼叫回錯，不重送，之後照監督者重連。放棄之後，開新對話、重啟 serve 或管理者重連才會再試。
+transport 關了算掉線，stdio 的[探活](#stdio-的探活)判卡死也照掉線走。在跑的呼叫回錯，不重送，之後照監督者重連。放棄之後還有對話開著就[再試](#放棄之後再試)，`reconnect.enabled: false` 的不試；開新對話或管理者重連會立刻重起一輪，stdio 正在再試時除外。
 
 主行程死了，但它的子行程還握著管線時：
 
@@ -565,13 +580,14 @@ CLI 的組合模式帶 `--live` 時，`parentEnv` 包含兩層 `.env` 的值，�
 
 | 項目 | 宿主 | TypeScript |
 | --- | --- | --- |
-| 放棄之後 | 在同一份上重起，開著的對話跟著恢復 | 開著的對話停在舊的，新對話才拿到新的 |
+| 放棄之後 | 有對話開著、又沒關 `reconnect` 就[再試](#放棄之後再試)，在同一份上重起，開著的對話跟著恢復 | 不再試，開著的對話停在舊的，新對話才拿到新的 |
+| 停止重連的日誌、呼叫藏著的工具的錯誤 | 自己的句子，寫這裡會怎麼恢復 | `until the plugin is assembled again`、`assemble the plugin again to reconnect` |
 | 手動重連、停用、啟用 | 有 | 沒有 |
 | 建立那一份的取用 | 最多等 5 秒 | `single` 不設上限 |
 | 一則回應的大小 | 16 MiB | HTTP 不設上限 |
 | SSE 續傳 | 最多 10 次 | 不續傳 |
-| `server/discover` 沒回 | 10 秒後改走 `initialize` | 等 60 秒，stdio 才退回舊協定，HTTP 報錯 |
-| stdio 啟動期限 | 30 秒 | 不設上限 |
+| `server/discover` 沒回 | stdio 10 秒後改走 `initialize`。HTTP 不改走，那次嘗試到 `connectTimeoutMs` 失敗 | 等 60 秒，stdio 才退回舊協定，HTTP 報錯 |
+| 啟動期限 | stdio 30 秒；HTTP 預設 30 秒，可調（`connectTimeoutMs`） | stdio 不設上限；HTTP 只有每個請求的逾時 |
 | session 過期的錯誤 | 自己那一句 | SDK 的錯誤，帶 server 回的內容 |
 | `approval` | 整列拒絕 | 收下，不放進池的鍵 |
 | `url` | 只收 `http:` 和 `https:` | 只要求非空 |
@@ -583,9 +599,11 @@ CLI 的組合模式帶 `--live` 時，`parentEnv` 包含兩層 `.env` 的值，�
 
 宿主每一條錯誤出口是不是都遮過，沒有逐條量過。
 
-選「在同一份上重起」的理由見 [ADR 0009](../adr/0009-mcp-open-conversations-recover.md)。`until the plugin is assembled again` 這類訊息跟 TypeScript 一樣，但在宿主上，開新對話或手動重連就會恢復。
+選「在同一份上重起」的理由見 [ADR 0009](../adr/0009-mcp-open-conversations-recover.md)。
 
-discover 要 10 到 60 秒才回的新協定 server，宿主會改走 `initialize`。那台 server 不收 `initialize` 的話，宿主連不上。10 秒是 rmcp 的私有常數，改不了。
+discover 要 10 到 60 秒才回的 stdio 新協定 server，宿主會改走 `initialize`。那台 server 不收 `initialize` 的話，宿主連不上。HTTP server 的 discover 超過 10 秒才回時，宿主連不上：遲到的回應跟 `initialize` 的編號對不上，`connectTimeoutMs` 調大也一樣。10 秒是 rmcp 的私有常數，改不了。
+
+`connectTimeoutMs` 只有宿主看：`per-thread` 的 `serve` 與帶 `--composition` 的 CLI。`single` 與不帶 `--composition` 的 CLI 收下但不用。
 
 TypeScript 的 `probeLiveness` 在宿主路徑上沒有作用，它問的是 `open` 當下的清單，不會送到 server。
 
@@ -598,4 +616,4 @@ TypeScript 的 `probeLiveness` 在宿主路徑上沒有作用，它問的是 `op
 
 TypeScript 的 SDK 在新協定的 HTTP 上只中止 POST。呼叫逾時也會送通知，理由是 `request timeout`。
 
-監督者的訊息有兩處不逐字：小於 1e-6 或不小於 1e21 的毫秒數，宿主不寫成指數。超過 2^31−1 ms 的延遲，TypeScript 會變成 1 ms，宿主照設定等。
+停止重連的日誌（放棄、沒開重連時掉線）是宿主自己的句子，見上表。監督者的其他訊息還有兩處不逐字：小於 1e-6 或不小於 1e21 的毫秒數，宿主不寫成指數。超過 2^31−1 ms 的延遲，TypeScript 會變成 1 ms，宿主照設定等。

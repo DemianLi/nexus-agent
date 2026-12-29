@@ -49,6 +49,7 @@ server-qualified 形狀。（**只有乾淨的名字對得上**，被正規化�
 | `connection.url`       | http      | 是   | server 網址                                                                                |
 | `connection.headers`   | http      | 否   | 額外標頭（授權用）；值可以寫 `{ credential: <名字>, prefix?: <前綴> }`（見憑證）           |
 | `toolCallTimeoutMs`    | 兩者      | 否   | 一次 `tools/call` 的逾時，預設 60000                                                       |
+| `connectTimeoutMs`     | http      | 否   | 一次連線嘗試（開始連到列完工具）最久幾毫秒，預設 30000，上限 2147483647；只有宿主看它（`per-thread`、`--composition` 的 CLI）      |
 | `livenessTimeoutMs`    | stdio     | 否   | 呼叫逾時或被停止之後等探活回應多久，預設 15000，上限 2147483647；沒回應就收掉重連（見行為） |
 | `failOnStartupError`   | 兩者      | 否   | 掛上那一刻套不上沙箱、連不上、列不出工具或註冊不上時要不要讓這一列失敗，預設 `false`（見行為）         |
 | `maxInstructionBytes`  | 兩者      | 否   | server 指引**連同出處標頭**的 UTF-8 位元組上限，預設 32768；超過算連線失敗（同上，不截斷） |
@@ -112,14 +113,14 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
   清單登記同一批工具。連回來之後同一批工具物件又叫得動，工具定義逐位元組
   不變，提示詞前綴不會因重連失效。**放棄之後**那台的工具從每次模型請求的工具清單拿掉（註冊表上仍在，呼叫得到「已放棄重連」），
   要等重新組裝（`serve` 的下一條對話、或重啟）才恢復：`serve` 下一條對話取用時，池替那一份重開一個監督者、重新起算預算，開著的
-  對話照舊隱藏（`process-model: per-thread` 的連線在宿主，開著的對話跟著恢復，另有手動重連、停用、啟用（管理者的入口還沒做，#3608），見
-  [`docs/internals/mcp-host.md`](../../../docs/internals/mcp-host.md)〈連線池〉）。`reconnect.enabled: false` 關掉自動重連（工具照列、呼叫失敗，直到重新組裝）。重連的進度——掉線、第 n 次嘗試、
+  對話照舊隱藏（`process-model: per-thread` 的連線在宿主，放棄後還有對話開著、`reconnect.enabled` 沒關就隔 `maxDelayMs` 再試，開著的對話自己恢復，另有手動重連、停用、啟用，見
+  [`docs/internals/mcp-host.md`](../../../docs/internals/mcp-host.md)〈連線池〉）。`reconnect.enabled: false` 關掉自動重連：連不上或一掉線就算放棄，工具照上面藏起來。重連的進度——掉線、第 n 次嘗試、
   放棄、連回來——CLI 交給 `thread.logger`（記在這一列名下，印到標準錯誤、帶 `[外掛]` 前綴）；`serve` 的連線
   不屬於哪一條對話，記進伺服器日誌的 `mcp` logger，本文是 `mcp-client(<名字>): …`。偵測的來源：SDK client 的 `onclose`（子行程被殺立刻觸發）；工具／資源呼叫
   失敗且錯誤是 `Not connected`／`Connection closed`（沒掛 `onclose` 的傳輸也能觸發）；HTTP 帶 session id 的請求回 404（下面那條）。
 - **`failOnStartupError: true` 讓這一列失敗。** 同樣三件事改成在 `apply` 裡拋：清單上的這一列
-  掉了（啟動時的警告指名它），手搭清單則整個載入失敗。`serve` 啟動時就掉了的列之後每條對話都
-  算沒掛、不再重連，要到重啟。組合模式下這個插件屬於擋得住工具的列（裝不上時對話不開）。例外只有 server
+  掉了（啟動時的警告指名它），手搭清單則整個載入失敗。`serve` 啟動時就掉了的列，`single` 之後每條對話都
+  算沒掛、不再重連，要到重啟；`per-thread` 每條新對話各試一次。組合模式下這個插件屬於擋得住工具的列（裝不上時對話不開）。例外只有 server
   起不來（連不上、逾時、憑證或沙箱包不起來、列不出工具）：只掉那一列、對話照開。server 活著而註冊不上（撞名、
   登記閘門失敗）不算例外，對話不開。
 - **關機收線。** plugin 經 `thread.onDispose()` 登記關閉連線，這條 thread 收掉時觸發。stdio 子行程的 pipe 是活的 handle，沒收掉的話行程不會退出。`serve` 的連線屬於池，對話撤掉只撤登記，

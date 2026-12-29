@@ -608,8 +608,10 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
     180_000,
   );
 
-  it('宿主放棄重連：掛著的 thread 的工具從模型請求裡藏起來；server 回來、別的 thread 取用同一份重起之後，原 thread 的工具放回來、叫得到', async () => {
-    const NAME = 'mcp__notes__fetch_release_note';
+  const HIDE_TOOL = 'mcp__notes__fetch_release_note';
+
+  /** 一台能弄壞再修好的 HTTP server，連上之後的 `serve`；模型看到「叫工具」就叫那台的工具。`offered`：那條 thread 的下一次模型請求有沒有那支工具。 */
+  async function startHiding(config: object, options: Parameters<typeof start>[4] = {}) {
     const fixture = await startSessionHttp();
     onTestFinished(() => fixture.close());
     let calls = 0;
@@ -620,7 +622,11 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
       calls += 1;
       return {
         tools: [
-          { id: `call-hide-${String(calls)}`, name: NAME, args: { topic: `第${String(calls)}次` } },
+          {
+            id: `call-hide-${String(calls)}`,
+            name: HIDE_TOOL,
+            args: { topic: `第${String(calls)}次` },
+          },
         ],
       };
     }, true);
@@ -632,18 +638,19 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
       `      config: ${JSON.stringify({
         serverName: 'notes',
         approval: { default: 'allow' },
-        reconnect: { initialDelayMs: 20, maxDelayMs: 40, maxAttempts: 1 },
         connection: { transport: 'http', url: fixture.url },
+        ...config,
       })}`,
       '',
     ].join('\n');
-    const running = await start([], row, undefined, [], { liveBaseUrl: model.baseURL });
+    const running = await start([], row, undefined, [], {
+      ...options,
+      liveBaseUrl: model.baseURL,
+    });
     onTestFailed(() => {
       console.log(running.log().slice(-20_000));
     });
     const client = await clientOf(await running.loginUrl(1));
-    const toolCalls = (): number =>
-      fixture.requests.filter((request) => request.rpcMethods.includes('tools/call')).length;
     let asked = 0;
     const offered = async (thread: string): Promise<boolean> => {
       asked += 1;
@@ -653,11 +660,21 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
         (candidate) => isMainCall(candidate) && textOf(candidate.messages.at(-1)!).includes(prompt),
       );
       if (body === undefined) throw new Error(`模型沒收到「${prompt}」那一次`);
-      return JSON.stringify(body.tools ?? []).includes(NAME);
+      return JSON.stringify(body.tools ?? []).includes(HIDE_TOOL);
     };
+    const requests = (method: string): number =>
+      fixture.requests.filter((request) => request.rpcMethods.includes(method)).length;
+    return { fixture, running, client, offered, requests };
+  }
+
+  it('宿主放棄重連：掛著的 thread 的工具從模型請求裡藏起來；server 回來、別的 thread 取用同一份重起之後，原 thread 的工具放回來、叫得到', async () => {
+    // 自動再試的間隔是 `maxDelayMs`：調到一分鐘以上，恢復才只可能來自另一條 thread 的取用。
+    const { fixture, client, offered, requests } = await startHiding({
+      reconnect: { initialDelayMs: 20, maxDelayMs: 600_000, maxAttempts: 1 },
+    });
 
     expect(toolText(await turn(client, 'thread-hide', '叫工具'))).toContain('第1次｜');
-    expect(toolCalls()).toBe(1);
+    expect(requests('tools/call')).toBe(1);
     expect(await offered('thread-hide')).toBe(true);
 
     await fixture.forgetSessions();
@@ -668,10 +685,44 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
     fixture.failRpcMethod(undefined);
     expect(await offered('thread-other')).toBe(true);
     await expect.poll(() => offered('thread-hide'), { timeout: 30_000 }).toBe(true);
-    const before = toolCalls();
+    const before = requests('tools/call');
     expect(toolText(await turn(client, 'thread-hide', '叫工具'))).toContain('第3次｜');
-    expect(toolCalls()).toBe(before + 1);
+    expect(requests('tools/call')).toBe(before + 1);
   }, 180_000);
+
+  it.each(
+    COMPOSITION_MODES.flatMap((composition) =>
+      [false, true].map((failOnStartupError) => ({ composition, failOnStartupError })),
+    ),
+  )(
+    '宿主放棄重連之後 server 恢復，沒有任何人動作：開著的 thread 下一次模型請求就有工具（組合模式 $composition、failOnStartupError $failOnStartupError）',
+    async ({ composition, failOnStartupError }) => {
+      const { fixture, running, client, offered, requests } = await startHiding(
+        {
+          failOnStartupError,
+          reconnect: { initialDelayMs: 20, maxDelayMs: 1000, maxAttempts: 1 },
+        },
+        { composition },
+      );
+      expect(toolText(await turn(client, 'thread-hide', '叫工具'))).toContain('第1次｜');
+
+      await fixture.forgetSessions();
+      fixture.failRpcMethod('initialize');
+      await turn(client, 'thread-hide', '叫工具');
+      await expect.poll(() => running.log(), { timeout: 30_000 }).toContain('giving up after 1');
+      expect(await offered('thread-hide')).toBe(false);
+      // 中間有人開過新對話而失敗，那條舊的照樣要恢復。
+      await turn(client, 'thread-other', '你好').catch(() => undefined);
+
+      const listed = requests('tools/list');
+      fixture.failRpcMethod(undefined);
+      await expect.poll(() => requests('tools/list'), { timeout: 30_000 }).toBeGreaterThan(listed);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(await offered('thread-hide')).toBe(true);
+      expect(toolText(await turn(client, 'thread-hide', '叫工具'))).toContain('第3次｜');
+    },
+    180_000,
+  );
 });
 
 describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(

@@ -14,8 +14,11 @@ use super::supervisor::Policy;
 use crate::json::{Map, Value};
 
 /// stdio 這一代從起行程到列完工具最久等多久（[`Stdio::startup_timeout`] 的預設），逾時就收掉子行程、回連線失敗。server 讀了 stdin 卻不回時，沒有它 `Open` 永遠不回、子行程活到橋關閉。
-/// 30 秒：夠 `npx` 冷啟動下載與起動；TS 這邊沒有上限。HTTP 沒有這個上限。
+/// 30 秒：夠 `npx` 冷啟動下載與起動；TS 這邊沒有上限。HTTP 的期限是另一格（[`DEFAULT_CONNECT_TIMEOUT`]）。
 pub const STDIO_STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// HTTP 的一次連線嘗試從開始連到列完工具最久等多久的預設（`connectTimeoutMs`）。
+pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// 一次 `tools/call` 的預設逾時，同 `DEFAULT_TOOL_CALL_TIMEOUT_MS`。
 pub const DEFAULT_TOOL_CALL_TIMEOUT: Duration = Duration::from_secs(60);
@@ -25,7 +28,7 @@ pub const DEFAULT_MAX_INSTRUCTION_BYTES: usize = 32_768;
 const DEFAULT_LIVENESS_TIMEOUT_MS: u64 = 15_000;
 /// JS 的 `Number.MAX_SAFE_INTEGER`，zod 的 `int()` 收的上限。
 const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
-/// `livenessTimeoutMs` 的上限，同 `MAX_LIVENESS_TIMEOUT_MS`。
+/// `livenessTimeoutMs` 的上限，同 `MAX_LIVENESS_TIMEOUT_MS`；`connectTimeoutMs` 同一個上限。
 const MAX_LIVENESS_TIMEOUT_MS: u64 = 2_147_483_647;
 
 /// 一台 server 怎麼連。
@@ -76,6 +79,8 @@ pub struct Server {
     pub name: String,
     pub connection: Connection,
     pub tool_call_timeout: Duration,
+    /// HTTP 的一次連線嘗試最久等多久；stdio 用 [`Stdio::startup_timeout`]，不看這一格。
+    pub connect_timeout: Duration,
     /// 探活等多久；只有 stdio 有，HTTP 是 `None`（不探）。用在 `bridge` 的 `probe`。
     pub liveness_timeout: Option<Duration>,
     pub max_instruction_bytes: usize,
@@ -110,6 +115,7 @@ impl std::fmt::Debug for Server {
         }
         shown
             .field("tool_call_timeout", &self.tool_call_timeout)
+            .field("connect_timeout", &self.connect_timeout)
             .field("max_instruction_bytes", &self.max_instruction_bytes)
             .field("reconnect", &self.reconnect)
             .field("fail_on_startup_error", &self.fail_on_startup_error)
@@ -418,6 +424,7 @@ impl Server {
                 "serverName",
                 "connection",
                 "toolCallTimeoutMs",
+                "connectTimeoutMs",
                 "livenessTimeoutMs",
                 "failOnStartupError",
                 "maxInstructionBytes",
@@ -449,6 +456,9 @@ impl Server {
         };
         let tool_call_timeout_ms = positive_int(fields, "toolCallTimeoutMs", MAX_SAFE_INTEGER)?
             .unwrap_or(DEFAULT_TOOL_CALL_TIMEOUT.as_millis() as u64);
+        // `connectTimeoutMs` 只有 HTTP 用；stdio 照收、不用，型別照樣核。
+        let connect_timeout_ms = positive_int(fields, "connectTimeoutMs", MAX_LIVENESS_TIMEOUT_MS)?
+            .unwrap_or(DEFAULT_CONNECT_TIMEOUT.as_millis() as u64);
         let max_instruction_bytes = positive_int(fields, "maxInstructionBytes", MAX_SAFE_INTEGER)?
             .map_or(Ok(DEFAULT_MAX_INSTRUCTION_BYTES), usize::try_from)
             .map_err(|_| "maxInstructionBytes 太大".to_string())?;
@@ -474,6 +484,10 @@ impl Server {
             (tool_call_timeout_ms as f64).into(),
         );
         key.insert(
+            "connectTimeoutMs".into(),
+            (connect_timeout_ms as f64).into(),
+        );
+        key.insert(
             "livenessTimeoutMs".into(),
             (liveness_timeout_ms as f64).into(),
         );
@@ -493,6 +507,7 @@ impl Server {
             name,
             connection: parsed,
             tool_call_timeout: Duration::from_millis(tool_call_timeout_ms),
+            connect_timeout: Duration::from_millis(connect_timeout_ms),
             liveness_timeout,
             max_instruction_bytes,
             reconnect,

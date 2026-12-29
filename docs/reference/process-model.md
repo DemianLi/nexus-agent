@@ -240,8 +240,8 @@ macOS 和 CLI 找執行檔的順序：
 | 憑證 | 見[金鑰查閱表](credentials.md) | 組合模式只讀 `$NEXUS_AGENT_HOME/.credentials.yaml`，不讀環境變數和 `.env` |
 
 - 超過 5 秒時，啟動報告寫 `still connecting after <ms>ms`。連上之後，下一條新對話就有它的工具。
-- stdio server 在背景連線最久 30 秒。HTTP server 收下請求卻一直不回的沒有上限，要按重連或重啟 `serve`。
-- 寫了 `failOnStartupError: true` 的，第一次失敗後不在背景重試，下一條新對話才再試。
+- stdio server 一次連線嘗試最久 30 秒。HTTP server 是 `connectTimeoutMs`，預設 30 秒。到了算失敗，照那一列的 `reconnect` 重試，用完就放棄。`reconnect.enabled` 是 `false` 的不重試。
+- 寫了 `failOnStartupError: true` 的，第一次就失敗時不在背景重試，開新對話或管理者按重連才再試。
 - 好幾台都連不上時一台一台等，時間會加起來。
 - macOS 沒給旗標時起的 `serve`，憑證也只讀 `$NEXUS_AGENT_HOME/.credentials.yaml`。
 - 組合模式改了 MCP 那一列的設定，要重啟 `serve` 才會連到新的。

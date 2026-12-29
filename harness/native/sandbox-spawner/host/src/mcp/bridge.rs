@@ -4,7 +4,7 @@
 //!   （[`crate::wake`]），宿主醒來 [`Bridge::take`] 取走。
 //! - 一次綁定（[`Command::Open`]）向池取一份連線，記成 `open` 編號；放掉（[`Command::Release`]）只是忘掉編號，池裡的連線照留（池的規則）。
 //! - 那份連線的工具要藏或放回來時（停用、啟用、放棄、重新連上），對每個綁定交一則 [`Outcome::Visibility`]。
-//! - 一次請求（[`Command::Request`]）送到那份連線**當下**活著的一代：停用中回 `server is disabled`；空窗或放棄之後當場回 `server is disconnected`（同 TS `harness/packages/nexus-plugin-mcp/src/index.ts`）；
+//! - 一次請求（[`Command::Request`]）送到那份連線**當下**活著的一代：停用中回 `server is disabled`；空窗當場回 `server is disconnected`（同 TS `harness/packages/nexus-plugin-mcp/src/index.ts`）；放棄之後或收不乾淨時，後面另接這一份會怎麼恢復的說明（[`disconnected`]）；
 //!   transport 已經關了的錯誤讓那一代判掉線，交給監督者重連。rmcp 3.9 的 HTTP transport 握手之後不會因 server 而關，所以另外認一種：帶著 session id 的請求收到 404（[`session_expired`]）
 //!   也讓那一代判掉線。單次請求失敗（逾時、server 回錯、回應太大、這一則的 SSE 串流斷掉）不算掉線。
 //! - stdio 的請求逾時、被取消或送不出去之後探一次活（[`probe`]）：探活也沒回應，或也送不出去而 transport 過一下還沒關，才判那一代卡死，收掉子行程、重連。
@@ -30,7 +30,7 @@ use super::config::Server;
 use super::connection::{
     call_meta, describe, too_large, Generation, Http, MAX_RESPONSE_BYTES, TOO_LARGE,
 };
-use super::pool::{Live, Log, Pool, Shared, Status, FIRST_CONNECT_WAIT, POOL_CLOSE_TIMEOUT};
+use super::pool::{InUse, Live, Log, Pool, Shared, Status, FIRST_CONNECT_WAIT, POOL_CLOSE_TIMEOUT};
 use super::stdio::REAP_BUDGET;
 use super::supervisor::GENERATION_CLOSE_TIMEOUT;
 use crate::json::Value;
@@ -289,6 +289,8 @@ struct Binding {
     shared: Arc<Shared<Generation>>,
     elicitation: bool,
     watcher: AbortHandle,
+    /// 有綁定握著的那一份，放棄之後才會再試。
+    _in_use: InUse,
 }
 
 impl Drop for Binding {
@@ -364,6 +366,7 @@ async fn serve(
                     opens.insert(
                         open,
                         Binding {
+                            _in_use: shared.hold(),
                             shared,
                             elicitation,
                             watcher,
@@ -609,6 +612,17 @@ async fn within<T>(
     }
 }
 
+/// 沒有活著的一代時回給模型的說明：每一種狀態寫它實際會怎麼恢復。`retries` 是有沒有開重連。
+fn disconnected(status: Status, retries: bool) -> &'static str {
+    match status {
+        Status::GaveUp if retries => "server is disconnected and reconnection was given up — it is retried in the background while a conversation is open, and its tools return once it reconnects",
+        Status::GaveUp => "server is disconnected and reconnection was given up — start a new conversation or have an administrator reconnect it",
+        // 這一份不會再連；新的取用另建一份。
+        Status::Unclosed => "server is disconnected and will not be reconnected in this conversation — start a new conversation to use it",
+        _ => "server is disconnected",
+    }
+}
+
 /// 一次請求：送到當下那一代，結果編成 JSON 文字。
 async fn request(
     shared: &Arc<Shared<Generation>>,
@@ -624,11 +638,11 @@ async fn request(
         return Err(format!("{}: server is disabled", shared.label));
     }
     let Some(live) = shared.current() else {
-        return Err(if shared.gave_up() {
-            format!("{}: server is disconnected and reconnection was given up — assemble the plugin again to reconnect", shared.label)
-        } else {
-            format!("{}: server is disconnected", shared.label)
-        });
+        return Err(format!(
+            "{}: {}",
+            shared.label,
+            disconnected(shared.status(), shared.server.reconnect.enabled)
+        ));
     };
     let request: ClientRequest =
         serde_json::from_value(serde_json::json!({ "method": method, "params": params }))
@@ -723,6 +737,26 @@ async fn request(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 模型照這一句告訴使用者該做什麼：會自己恢復的才說會，不會的要說開新對話。
+    #[test]
+    fn 斷線的說明照實際會怎麼恢復() {
+        let says = |status, retries| {
+            let text = disconnected(status, retries);
+            (
+                text.contains("retried in the background"),
+                text.contains("start a new conversation"),
+                text.contains("administrator reconnect"),
+            )
+        };
+        assert_eq!(says(Status::GaveUp, true), (true, false, false));
+        assert_eq!(says(Status::GaveUp, false), (false, true, true));
+        for retries in [true, false] {
+            assert_eq!(says(Status::Unclosed, retries), (false, true, false));
+            let waiting = Status::Reconnecting { attempt: 1 };
+            assert_eq!(says(waiting, retries), (false, false, false));
+        }
+    }
 
     #[test]
     fn 旗標沒設時等到上限回_false() {

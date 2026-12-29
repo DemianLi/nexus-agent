@@ -224,6 +224,12 @@ export const mcpConfigSchema = z.strictObject({
   /** 一次 `tools/call` 的逾時。省略即 {@link DEFAULT_TOOL_CALL_TIMEOUT_MS}。 */
   toolCallTimeoutMs: z.number().int().positive().default(DEFAULT_TOOL_CALL_TIMEOUT_MS),
   /**
+   * HTTP 的一次連線嘗試（從開始連到列完工具）最久幾毫秒，到了算那次失敗、照 `reconnect` 退避。省略即宿主的預設 30000。
+   * **只有宿主連時看它**（`per-thread` 的 serve，與帶 `--composition` 的 CLI）；`single` 與不帶 `--composition` 的 CLI 由 SDK 自己的 60 秒
+   * 逾時管，stdio 固定 30 秒。
+   */
+  connectTimeoutMs: z.number().int().positive().max(MAX_LIVENESS_TIMEOUT_MS).optional(),
+  /**
    * stdio 的呼叫逾時或被停止之後，等探活回應多久（毫秒）；沒回應就判定 server 卡死，收掉重連。省略即
    * {@link DEFAULT_LIVENESS_TIMEOUT_MS}。一次只處理一個請求的 server，把它調到比最長的呼叫還久。
    */

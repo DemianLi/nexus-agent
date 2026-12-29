@@ -2191,7 +2191,8 @@ mod calls {
             let server = TlsServer::start(handler(fake, Arc::default()));
             let payload = at(
                 &format!("https://localhost:{}/mcp", server.port),
-                json!({ "reconnect": { "initialDelayMs": 20, "maxDelayMs": 40, "maxAttempts": 1 } }),
+                // 自動再試隔 `maxDelayMs`：調大，恢復才只可能來自第二條連線的取用。
+                json!({ "reconnect": { "initialDelayMs": 20, "maxDelayMs": 600_000, "maxAttempts": 1 } }),
             );
             let (_host, socket) = host("mcp-visibility");
             let mut stream = connect(&socket);
@@ -2215,6 +2216,159 @@ mod calls {
             assert_eq!(state(&mut stream), json!({ "state": { "hidden": false } }));
             call_tool(&mut stream, 3, 1, "a", json!({}));
             result_of(&mut stream, 3);
+        }
+
+        /// 假 server 收過幾次 `initialize`：一次連線嘗試一次。
+        fn initializes(log: &Mutex<Vec<Request>>) -> usize {
+            log.lock()
+                .unwrap()
+                .iter()
+                .filter(|r| String::from_utf8_lossy(&r.body).contains(r#""initialize""#))
+                .count()
+        }
+
+        /// 只重試一次就放棄、放棄後隔一秒（下限）再試的一列。
+        fn gives_up_fast() -> Value {
+            json!({ "reconnect": { "initialDelayMs": 20, "maxDelayMs": 40, "maxAttempts": 1 } })
+        }
+
+        /// 等到 `count` 不變滿 2.5 秒（再試的間隔是一秒）；10 秒內一直在變就 panic。
+        fn assert_settles(count: impl Fn() -> usize, what: &str) {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                let before = count();
+                std::thread::sleep(Duration::from_millis(2500));
+                if count() == before {
+                    return;
+                }
+                assert!(Instant::now() < deadline, "還一直在試：{what}");
+            }
+        }
+
+        /// 對話關掉（取消掛著的 `open`）或對話行程不見（連線斷了）之後，放棄的那一份不再試。
+        #[test]
+        fn 最後一個_open_取消或斷線之後_放棄的那一份不再試() {
+            for by_cancel in [true, false] {
+                let log: Arc<Mutex<Vec<Request>>> = Arc::default();
+                let sessions: Arc<Sessions> = Arc::default();
+                let mut fake = FakeMcp::with_tools(false, &["a"]);
+                fake.sessions = Some(Arc::clone(&sessions));
+                let server = TlsServer::start(handler(fake, Arc::clone(&log)));
+                let payload = at(
+                    &format!("https://localhost:{}/mcp", server.port),
+                    gives_up_fast(),
+                );
+                let (_host, socket) = host(&format!("mcp-unused-{by_cancel}"));
+                let mut stream = connect(&socket);
+                assert_eq!(open_with(&mut stream, 1, &payload)["hidden"], false);
+                sessions.reject_all();
+                sessions.forget();
+                call_tool(&mut stream, 2, 1, "a", json!({}));
+                let (_, outcome) = read_pieces(&mut stream, 2, |_| false);
+                outcome.expect("要收尾").expect_err("過期");
+                let (_, outcome) = read_pieces(&mut stream, 1, |p| p.get("state").is_some());
+                assert_eq!(outcome, None, "放棄了，open 還掛著");
+                let given_up = initializes(&log);
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while initializes(&log) == given_up {
+                    assert!(Instant::now() < deadline, "還有對話開著就再試");
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+
+                if by_cancel {
+                    cancel(&mut stream, 1);
+                } else {
+                    drop(stream);
+                }
+                assert_settles(|| initializes(&log), &format!("取消：{by_cancel}"));
+            }
+        }
+
+        /// 取用還沒落定，對話就關了：之後才落定的那個綁定當場放掉，放棄的那一份不再試。
+        #[test]
+        fn open_還在等連線就取消_之後放棄的那一份不再試() {
+            let log: Arc<Mutex<Vec<Request>>> = Arc::default();
+            let sessions: Arc<Sessions> = Arc::default();
+            sessions.reject_all();
+            let mut fake = FakeMcp::with_tools(false, &["a"]);
+            fake.sessions = Some(sessions);
+            let stuck = Arc::new(AtomicBool::new(true));
+            let server = TlsServer::start(stall_initialize(
+                handler(fake, Arc::clone(&log)),
+                Arc::clone(&stuck),
+                true,
+            ));
+            let payload = at(
+                &format!("https://localhost:{}/mcp", server.port),
+                gives_up_fast(),
+            );
+            let (_host, socket) = host("mcp-cancel-early");
+            let mut stream = connect(&socket);
+            call_to(&mut stream, 1, SERVICE, "open", &payload);
+            cancel(&mut stream, 1);
+            assert_eq!(error_code(&mut stream, 1), ErrorCode::Cancelled);
+
+            // 宿主已經處理完取消，握手才放行：第一次與重試都失敗，放棄。
+            stuck.store(false, Ordering::SeqCst);
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while initializes(&log) < 2 {
+                assert!(Instant::now() < deadline, "第一次失敗後要重試一次");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            assert_settles(|| initializes(&log), "取用落定之前就取消");
+        }
+
+        /// 清單太大、`open` 以錯收尾的對話沒拿到工具：它的綁定放掉，放棄的那一份不再試。
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn 清單太大而_open_以錯收尾_之後放棄的那一份不再試() {
+            // 每起一次記一行。第一次列兩頁、各 9 MiB（一則回應沒超過上限，合起來超過），列完一秒後退出；之後一起來就退出。
+            const SERVER: &str = r#"
+echo start >> "$STARTS"
+[ "$(wc -l < "$STARTS")" -gt 1 ] && exit 1
+page() {
+  printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"%s","description":"' "$1" "$2"
+  head -c 9437184 /dev/zero | tr '\0' x
+  printf '","inputSchema":{"type":"object"}}]%s}}\n' "$3"
+}
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+  case "$line" in
+    *'"method":"server/discover"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"Method not found"}}\n' "$id";;
+    *'"method":"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"fake","version":"0"}}}\n' "$id";;
+    *'"cursor":"2"'*) page "$id" b ''; sleep 1; exit 0;;
+    *'"method":"tools/list"'*) page "$id" a ',"nextCursor":"2"';;
+  esac
+done
+"#;
+            let starts = temp_dir("nhost", "mcp-huge-list").join("starts");
+            // 目錄只用 pid 命名：同一個 pid 的舊檔還在，第一次起就會被數成第二次。
+            let _ = std::fs::remove_file(&starts);
+            let mut row = json!({
+                "serverName": "fake",
+                "connection": {
+                    "transport": "stdio",
+                    "command": "/bin/sh",
+                    "args": ["-c", SERVER],
+                    "env": { "PATH": "/usr/bin:/bin", "STARTS": starts },
+                    "credentialEnv": [],
+                },
+            });
+            row["reconnect"] = gives_up_fast()["reconnect"].clone();
+            let (_host, socket) = host("mcp-huge-list-host");
+            let mut stream = connect(&socket);
+            let refused = open_refused(&mut stream, 1, &json!({ "server": row }).to_string());
+            assert_eq!(refused.code, ErrorCode::ServiceError, "{refused:?}");
+
+            let started = || std::fs::read_to_string(&starts).unwrap().lines().count();
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while started() < 2 {
+                assert!(Instant::now() < deadline, "掉線後要重連一次");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            assert_settles(started, "清單太大");
         }
 
         fn host_as(tag: &str, role: Role) -> (HostProc, PathBuf) {
