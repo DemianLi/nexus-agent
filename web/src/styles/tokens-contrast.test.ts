@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'vitest';
 
 import { DESTRUCTIVE_HOVER, DESTRUCTIVE_REST } from '../../tokengen/destructive-tint.mjs';
+import { CONTEXT_PART_TINT } from '../features/cost/context-bar';
 
 import { surfaceContrast } from './color-math';
 import { readCascade, type Query } from './css-cascade';
@@ -174,14 +175,16 @@ function tintContrast(mode: Mode, theme: Theme, alpha: number): number {
 }
 
 /**
- * 用量比例條有資料的三段（`features/cost/context-bar.tsx`）：非文字 ≥ 3。面是頁面、浮層、可點列滑過的 `--muted`
- * （疊在頁面與卡片上）。「剩下的」是軌道，不列。
+ * 用量比例條有資料的三段：非文字 ≥ 3。顏色讀元件自己那一份（`features/cost/context-bar.tsx`）。面是頁面、浮層、
+ * 可點列滑過的 `--muted`（疊在頁面與卡片上）。「剩下的」是軌道，不列。
  */
-const BAR_SEGMENTS: [string, string, number][] = [
-  ['系統提示', 'muted-foreground', 1],
-  ['工具定義', 'status-done', 0.8],
-  ['對話', 'status-done', 1],
-];
+const BAR_SEGMENTS = Object.entries(CONTEXT_PART_TINT).map(
+  ([part, tint]): [string, string, number] => {
+    const match = /^bg-([a-z-]+?)(?:\/(\d+))?$/.exec(tint);
+    if (match === null) throw new Error(`${part} 的底色不是 bg-<token>(/<透明度>)：${tint}`);
+    return [part, match[1] as string, match[2] === undefined ? 1 : Number(match[2]) / 100];
+  },
+);
 
 function segmentContrast(
   mode: Mode,
@@ -300,6 +303,14 @@ describe.each(MODES)('產生出來的 token 達到對比度目標：$name', (mod
     const light = contrast(mode, 'light', fg, bg, ONLY_BACKGROUND);
     const dark = contrast(mode, 'dark', fg, bg, ONLY_BACKGROUND);
     expect(Math.abs(light - dark)).toBeLessThanOrEqual(0.05);
+  });
+});
+
+test('比例條的三段就是定案的顏色（不用 brand）', () => {
+  expect(CONTEXT_PART_TINT).toEqual({
+    system: 'bg-muted-foreground',
+    tools: 'bg-status-done/80',
+    messages: 'bg-status-done',
   });
 });
 

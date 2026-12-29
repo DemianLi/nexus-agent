@@ -11,8 +11,11 @@ const STAT_FILES: readonly string[] = ['features/cost/context-meter.tsx'];
 
 const SRC = fileURLToPath(new URL('..', import.meta.url));
 
-/** class 名（含 variant、`!`、`/行高`），或在 CSS 裡直接取 `--text-stat`。 */
-const USES = /(?<![\w-])text-stat(?![\w-])|var\(\s*--text-stat(?![\w])/;
+/**
+ * class 名（含 variant、`!`、`/行高`），或取用 `--text-stat`／`--text-stat--*` 這些變數（`var()`、Tailwind 的
+ * `-(…)` 與 `-[…]` 寫法）。後面接 `:` 的是定義它，不算。
+ */
+const USES = /(?<![\w-])text-stat(?![\w-])|--text-stat(?:--[\w-]+)?(?![\w-])(?!\s*:)/;
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -35,6 +38,18 @@ describe('text-stat 只給主數字', () => {
     expect(users.sort()).toEqual([...STAT_FILES].sort());
   });
 
+  test('掃 ts、tsx、css，不掃測試檔與其他副檔名', () => {
+    const scanned = files(SRC);
+    for (const end of ['.ts', '.tsx', '.css']) {
+      expect(
+        scanned.some((file) => file.endsWith(end)),
+        end,
+      ).toBe(true);
+    }
+    expect(scanned.filter((file) => !/\.(?:tsx?|css)$/.test(file))).toEqual([]);
+    expect(scanned.filter((file) => /\.test\.tsx?$/.test(file))).toEqual([]);
+  });
+
   test('判得出各種寫法；註解與更長的名字不算', () => {
     for (const source of [
       `'text-stat'`,
@@ -43,6 +58,10 @@ describe('text-stat 只給主數字', () => {
       `'text-stat/7'`,
       'font-size: var(--text-stat);',
       'line-height: var(--text-stat--line-height);',
+      `'text-(length:--text-stat)'`,
+      `'text-(--text-stat)'`,
+      `'text-[length:--text-stat]'`,
+      `'leading-(--text-stat--line-height)'`,
     ]) {
       expect(uses(source), source).toBe(true);
     }
@@ -51,6 +70,8 @@ describe('text-stat 只給主數字', () => {
       `'text-stats'`,
       `// text-stat`,
       `/* text-stat */`,
+      '--text-stat: 20px;',
+      '--text-stat--line-height: 28px;',
     ]) {
       expect(uses(source), source).toBe(false);
     }

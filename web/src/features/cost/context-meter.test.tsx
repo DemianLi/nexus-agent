@@ -173,6 +173,10 @@ describe('明細（#4634）', () => {
       el.getAttribute('data-part'),
       (el as HTMLElement).style.flexGrow,
     ]);
+  const swatches = () =>
+    screen
+      .getAllByTestId('context-meter-part')
+      .flatMap((row) => [...row.querySelectorAll('[aria-hidden="true"]')]);
   const tokens = (approxTokens: number) => ({
     approxTokens,
     messageCount: 3,
@@ -194,6 +198,8 @@ describe('明細（#4634）', () => {
       ['free', '4100'],
     ]);
     expect(screen.getAllByTestId('context-meter-part')).toHaveLength(3);
+    expect(swatches()).toHaveLength(3);
+    expect(dialog.innerHTML).not.toMatch(/-brand(?![\w])/);
     expect(text('context-meter-limit')).toBe('自動壓縮對話約 22k／26k');
     expect(dialog.textContent).not.toContain('目前大小');
     expect(dialog.textContent).not.toContain('12,345');
@@ -206,6 +212,8 @@ describe('明細（#4634）', () => {
     expect(text('context-meter-limit')).toContain('18／20 則');
     expect(screen.queryByTestId('context-bar')).toBeNull();
     expect(screen.getAllByTestId('context-meter-part')).toHaveLength(3);
+    // 沒有比例條就沒有色塊。
+    expect(swatches()).toHaveLength(0);
   });
 
   it('系統提示加工具定義超過總數：不畫比例條，留說明', () => {
