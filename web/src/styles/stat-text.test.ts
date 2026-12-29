@@ -17,11 +17,14 @@ const SRC = fileURLToPath(new URL('..', import.meta.url));
  */
 const USES = /(?<![\w-])text-stat(?![\w-])|--text-stat(?:--[\w-]+)?(?![\w-])(?!\s*:)/;
 
+/** 掃哪些檔：ts、tsx、css，測試檔不掃。 */
+const scans = (name: string) => /\.(?:tsx?|css)$/.test(name) && !/\.test\.tsx?$/.test(name);
+
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) return files(path);
-    return /\.(?:tsx?|css)$/.test(name) && !/\.test\.tsx?$/.test(name) ? [path] : [];
+    return scans(name) ? [path] : [];
   });
 }
 
@@ -48,6 +51,12 @@ describe('text-stat 只給主數字', () => {
     }
     expect(scanned.filter((file) => !/\.(?:tsx?|css)$/.test(file))).toEqual([]);
     expect(scanned.filter((file) => /\.test\.tsx?$/.test(file))).toEqual([]);
+    for (const name of ['a.ts.snap', 'a.test.ts', 'a.test.tsx']) {
+      expect(scans(name), name).toBe(false);
+    }
+    for (const name of ['latest.ts', 'a.test.tsx.css']) {
+      expect(scans(name), name).toBe(true);
+    }
   });
 
   test('判得出各種寫法；註解與更長的名字不算', () => {
@@ -62,6 +71,8 @@ describe('text-stat 只給主數字', () => {
       `'text-(--text-stat)'`,
       `'text-[length:--text-stat]'`,
       `'leading-(--text-stat--line-height)'`,
+      `['https://example.com', 'text-stat']`,
+      `['a//b', 'text-stat']`,
     ]) {
       expect(uses(source), source).toBe(true);
     }
@@ -70,6 +81,12 @@ describe('text-stat 只給主數字', () => {
       `'text-stats'`,
       `// text-stat`,
       `/* text-stat */`,
+      '/*\n * text-stat\n */',
+      '/* a */ /* text-stat */',
+      '// text-stat\nconst a = 1;',
+      `'xtext-stat'`,
+      `'text-stat-x'`,
+      '--text-stat : 20px;',
       '--text-stat: 20px;',
       '--text-stat--line-height: 28px;',
     ]) {
