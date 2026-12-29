@@ -66,6 +66,14 @@ function logged(server: string, state: McpAnnouncedState, source = MCP_SERVER_ST
   };
 }
 
+/** 掛好這幾台，並過了「掛載時才剛試過」的那一段。 */
+async function mounted(...rows: McpServerRow[]): Promise<McpRounds> {
+  const rounds = new McpRounds();
+  for (const row of rows) rounds.add(row);
+  await vi.advanceTimersByTimeAsync(ROUND_WAIT_MS);
+  return rounds;
+}
+
 /** 一輪開頭落定了沒。 */
 function begin(rounds: McpRounds, signal = never) {
   const seen: { round?: Awaited<ReturnType<McpRounds['begin']>>; settled: boolean } = {
@@ -80,10 +88,8 @@ function begin(rounds: McpRounds, signal = never) {
 
 describe('一輪開頭', () => {
   it('幾台一起等，總共 2 秒；到了不取消，下一輪沿用同一個 open，晚到的到那時才生效', async () => {
-    const rounds = new McpRounds();
     const [a, b] = [waiting('a'), waiting('b')];
-    rounds.add(a.row);
-    rounds.add(b.row);
+    const rounds = await mounted(a.row, b.row);
     const first = begin(rounds);
     await vi.advanceTimersByTimeAsync(ROUND_WAIT_MS - 1);
     expect(first.seen.settled).toBe(false);
@@ -105,9 +111,8 @@ describe('一輪開頭', () => {
   });
 
   it('全部落定就不等滿；上一輪留下的那次失敗了、還有時間就再開一次，沒時間就不開', async () => {
-    const rounds = new McpRounds();
     const { row, opens } = waiting('a');
-    rounds.add(row);
+    const rounds = await mounted(row);
     const first = begin(rounds);
     await vi.advanceTimersByTimeAsync(ROUND_WAIT_MS);
     const second = begin(rounds);
@@ -122,6 +127,7 @@ describe('一輪開頭', () => {
 
     const other = waiting('b');
     rounds.add(other.row);
+    await vi.advanceTimersByTimeAsync(ROUND_WAIT_MS);
     void begin(rounds);
     await vi.advanceTimersByTimeAsync(ROUND_WAIT_MS);
     void begin(rounds);
@@ -131,10 +137,23 @@ describe('一輪開頭', () => {
     expect(other.opens).toHaveLength(1);
   });
 
-  it('按停止：馬上回、什麼都不生效；一開始就停了的連 open 都不叫', async () => {
+  it('掛載時才剛試過的第一輪不再試；隔久了、或第二輪就試', async () => {
+    const [fresh, stale] = [waiting('a'), waiting('b')];
     const rounds = new McpRounds();
+    rounds.add(fresh.row);
+    await vi.advanceTimersByTimeAsync(ROUND_WAIT_MS - 1);
+    const first = begin(rounds);
+    await first.done;
+    expect(fresh.opens).toHaveLength(0);
+    void begin(rounds);
+    expect(fresh.opens).toHaveLength(1);
+    void begin(await mounted(stale.row));
+    expect(stale.opens).toHaveLength(1);
+  });
+
+  it('按停止：馬上回、什麼都不生效；一開始就停了的連 open 都不叫', async () => {
     const { row, opens } = waiting('a');
-    rounds.add(row);
+    const rounds = await mounted(row);
     const stop = new AbortController();
     const stopped = begin(rounds, stop.signal);
     await vi.advanceTimersByTimeAsync(100);
@@ -147,18 +166,16 @@ describe('一輪開頭', () => {
   });
 
   it('藏起來與放回來到下一輪開頭才換；中途補上的藏起來時從清單拿掉', async () => {
-    const rounds = new McpRounds();
-    const mounted = connection('mcp__m__x');
+    const present = connection('mcp__m__x');
     const { row, opens } = waiting('a');
-    const atMount = new McpServerRow('m', () => undefined, mounted);
-    rounds.add(atMount);
-    rounds.add(row);
+    const atMount = new McpServerRow('m', () => undefined, present);
+    const rounds = await mounted(atMount, row);
     const first = begin(rounds);
     const late = connection('mcp__a__x');
     opens[0]!({ kind: 'up', connection: late });
     await first.done;
     expect(first.seen.round?.tools).toEqual(late.tools);
-    mounted.off = true;
+    present.off = true;
     late.off = true;
     expect([atMount.state, row.state]).toEqual(['available', 'available']);
     const second = begin(rounds);
@@ -172,10 +189,8 @@ describe('一輪開頭', () => {
   });
 
   it('後來又補一台：排在先補的後面，不管掛載的先後', async () => {
-    const rounds = new McpRounds();
     const [a, b] = [waiting('a'), waiting('b')];
-    rounds.add(a.row);
-    rounds.add(b.row);
+    const rounds = await mounted(a.row, b.row);
     const first = begin(rounds);
     a.opens[0]!(failed);
     b.opens[0]!({ kind: 'up', connection: connection('mcp__b__x') });
@@ -191,9 +206,8 @@ describe('一輪開頭', () => {
       [['mcp__a__x', 'mcp__a__x'], undefined],
       [['mcp__a__x', 'mcp__a__y'], '轉不成工具'],
     ] as const) {
-      const rounds = new McpRounds();
       const { row, opens, warnings } = waiting('a');
-      rounds.add(row);
+      const rounds = await mounted(row);
       const up = connection(...names);
       const round = rounds.begin({ signal: never, problemWith: () => problem });
       opens[0]!({ kind: 'up', connection: up });
@@ -207,9 +221,8 @@ describe('一輪開頭', () => {
   });
 
   it('再試也不會好的那一種：之後不再開', async () => {
-    const rounds = new McpRounds();
     const { row, opens } = waiting('a');
-    rounds.add(row);
+    const rounds = await mounted(row);
     const first = begin(rounds);
     opens[0]!({ kind: 'broken' });
     await first.done;
@@ -221,9 +234,8 @@ describe('一輪開頭', () => {
 
 describe('對話關掉', () => {
   it('進行中的 open 放棄、開到的收掉，之後不再開', async () => {
-    const rounds = new McpRounds();
     const { row, opens } = waiting('a');
-    rounds.add(row);
+    const rounds = await mounted(row);
     void begin(rounds);
     await vi.advanceTimersByTimeAsync(ROUND_WAIT_MS);
     const pending = row.dispose();

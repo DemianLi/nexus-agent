@@ -7,6 +7,8 @@
  * **還沒連上的每一台每輪再 `open` 一次**，一起等，最多 {@link ROUND_WAIT_MS}。到了是不再等，不是取消：每台同時只有一個進行中的
  * `open`，跨輪沿用，晚到的留到下一輪開頭才生效。上一輪留下的那一次失敗了、這一輪還有時間，就再開一次：它可能是服務恢復之前開的。
  *
+ * 掛載之後 {@link ROUND_WAIT_MS} 內開始的第一輪不再試：掛載時才剛試過，再等也只是多等。
+ *
  * **整台或一個都沒有**：補上之前先驗每一個工具，撞名或轉不成工具就整台不補、收掉連線、不再試。
  *
  * @module
@@ -209,6 +211,8 @@ export class McpRounds {
   /** 中途補上的，照補上的先後：清單尾端的順序不因後來又補一台而變。 */
   readonly #late: McpServerRow[] = [];
   readonly #announced = new AnnouncedStates();
+  /** 最後一台什麼時候掛上的；第一輪開頭看過就清掉。 */
+  #mountedAt: number | undefined;
 
   /** 日誌的下一顆事件，照順序。 */
   observe(event: { readonly type: string; readonly data: unknown }): void {
@@ -218,6 +222,7 @@ export class McpRounds {
   /** @returns 拿掉這一台。 */
   add(row: McpServerRow): () => void {
     this.#rows.set(row.serverName, row);
+    this.#mountedAt = performance.now();
     return () => {
       this.#rows.delete(row.serverName);
     };
@@ -226,7 +231,11 @@ export class McpRounds {
   /** 主對話一輪的開頭。等的期間按了停止就回 `undefined`：這一輪不會叫模型，沒有東西生效。 */
   async begin({ signal, problemWith }: ToolRoundStart): Promise<ToolRound | undefined> {
     const rows = [...this.#rows.values()];
-    await settledWithin(signal, (over) => rows.map((row) => row.seek(over)));
+    const mountedAt = this.#mountedAt;
+    this.#mountedAt = undefined;
+    // 開對話的那一句：掛載時才剛試過，這一輪不再試、不多等。
+    const justTried = mountedAt !== undefined && performance.now() - mountedAt < ROUND_WAIT_MS;
+    if (!justTried) await settledWithin(signal, (over) => rows.map((row) => row.seek(over)));
     if (signal.aborted) return undefined;
     for (const row of rows) {
       const problem = (tool: NexusTool): string | undefined =>

@@ -8,12 +8,12 @@
 
 工具預設都要人核准，人按允許之前 server 收不到呼叫。用那一列的 `approval` 改：
 
-| 寫法 | 效果 |
-| --- | --- |
-| 沒寫，或 `{ default: ask }` | 每一支都問 |
-| `{ default: ask, exempt: [get_order] }` | 只有列出的不問 |
-| `{ default: allow }` | 整台都不問。只給唯讀的 server 用 |
-| `{ default: allow, exempt: […] }` | 設定錯誤，那一列不掛 |
+| 寫法                                    | 效果                             |
+| --------------------------------------- | -------------------------------- |
+| 沒寫，或 `{ default: ask }`             | 每一支都問                       |
+| `{ default: ask, exempt: [get_order] }` | 只有列出的不問                   |
+| `{ default: allow }`                    | 整台都不問。只給唯讀的 server 用 |
+| `{ default: allow, exempt: […] }`       | 設定錯誤，那一列不掛             |
 
 - `exempt` 寫 server 公告的名字，不是模型看到的 `mcp__…`。只收完整的名字。
 - 名字寫錯時，那一支照樣會問，並在開對話時警告。
@@ -23,27 +23,27 @@
 
 沒有人能核准時，一律拒絕：
 
-| 情況 | 錯誤碼 |
-| --- | --- |
-| 使用者不允許 | `APPROVAL_REJECTED_BY_USER` |
-| 核准政策是 `never`、背景子代理、CLI | `APPROVAL_POLICY_NEVER` |
+| 情況                                | 錯誤碼                      |
+| ----------------------------------- | --------------------------- |
+| 使用者不允許                        | `APPROVAL_REJECTED_BY_USER` |
+| 核准政策是 `never`、背景子代理、CLI | `APPROVAL_POLICY_NEVER`     |
 
 要在 CLI 或背景子代理用的工具，得列進 `exempt`，或整台 `default: allow`。前景子代理會問主對話的人。
 
 ## 時限與重連
 
-| 欄位 | 出廠值 | 說明 |
-| --- | --- | --- |
-| `toolCallTimeoutMs` | 60,000 | 一次工具呼叫最多執行幾毫秒，不含等重連和建立連線的時間，見[逾時怎麼算](#逾時怎麼算) |
-| `reconnectWaitMs` | 10,000 | 斷線時的呼叫最多等重連幾毫秒，見[斷線時的呼叫](#斷線時的呼叫)，上限 2147483647。HTTP 建立連線（TCP 與 TLS）的時限是它和 `toolCallTimeoutMs` 裡較小的那個的一半，最少 1 秒。只管 `per-thread` 與帶 `--composition` 的 CLI |
-| `connectTimeoutMs` | 30,000 | HTTP 的一次連線嘗試，從開始連到列完工具最多幾毫秒，到了算失敗，上限 2147483647。只管 `per-thread` 與帶 `--composition` 的 CLI；stdio 固定 30 秒 |
-| `livenessTimeoutMs` | 15,000 | 呼叫逾時或被停止後，等 server 回應多久。沒回應就重啟它。只管 stdio |
-| `failOnStartupError` | `false` | 連不上時要不要讓這一列掛不上，見下面 |
-| `maxInstructionBytes` | 32,768 | server 使用說明的上限，超過算連不上 |
-| `reconnect.enabled` | `true` | 斷線後要不要自動重連 |
-| `reconnect.initialDelayMs` | 500 | 第一次重連前等多久，之後每次加倍 |
-| `reconnect.maxDelayMs` | 30,000 | 每次最多等多久，也是[放棄之後](#放棄之後)再試的間隔（至少 1 秒）。連上超過這麼久，失敗次數歸零 |
-| `reconnect.maxAttempts` | 10 | 連續失敗幾次就放棄 |
+| 欄位                       | 出廠值  | 說明                                                                                                                                                                                                                     |
+| -------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `toolCallTimeoutMs`        | 60,000  | 一次工具呼叫最多執行幾毫秒，不含等重連和建立連線的時間，見[逾時怎麼算](#逾時怎麼算)                                                                                                                                      |
+| `reconnectWaitMs`          | 10,000  | 斷線時的呼叫最多等重連幾毫秒，見[斷線時的呼叫](#斷線時的呼叫)，上限 2147483647。HTTP 建立連線（TCP 與 TLS）的時限是它和 `toolCallTimeoutMs` 裡較小的那個的一半，最少 1 秒。只管 `per-thread` 與帶 `--composition` 的 CLI |
+| `connectTimeoutMs`         | 30,000  | HTTP 的一次連線嘗試，從開始連到列完工具最多幾毫秒，到了算失敗，上限 2147483647。只管 `per-thread` 與帶 `--composition` 的 CLI；stdio 固定 30 秒                                                                          |
+| `livenessTimeoutMs`        | 15,000  | 呼叫逾時或被停止後，等 server 回應多久。沒回應就重啟它。只管 stdio                                                                                                                                                       |
+| `failOnStartupError`       | `false` | 連不上時要不要讓這一列掛不上，見下面                                                                                                                                                                                     |
+| `maxInstructionBytes`      | 32,768  | server 使用說明的上限，超過算連不上                                                                                                                                                                                      |
+| `reconnect.enabled`        | `true`  | 斷線後要不要自動重連                                                                                                                                                                                                     |
+| `reconnect.initialDelayMs` | 500     | 第一次重連前等多久，之後每次加倍                                                                                                                                                                                         |
+| `reconnect.maxDelayMs`     | 30,000  | 每次最多等多久，也是[放棄之後](#放棄之後)再試的間隔（至少 1 秒）。連上超過這麼久，失敗次數歸零                                                                                                                           |
+| `reconnect.maxAttempts`    | 10      | 連續失敗幾次就放棄                                                                                                                                                                                                       |
 
 - 啟動時 server 連不上，`serve` 照樣起來，只是沒有那台的工具。它在背景照 `reconnect` 重試，stdio 和 HTTP 都一樣。連上之後開的新對話就有工具，不用重啟 `serve`。已經開著的對話，`per-thread` 會補上，見[開對話時沒連上](#開對話時沒連上)；`single` 補不了。CLI 不重試。
 - 重試用完，或 `reconnect.enabled` 是 `false` 時，下一條新對話會再連一次。
@@ -59,7 +59,7 @@
 
 適用於 `per-thread`，不含 CLI。`failOnStartupError: true` 的列不適用：連不上時對話開不起來。
 
-- 使用者每次提問，回答之前先重連還沒連上的那幾台。幾台一起等，總共最多 2 秒，不能調。目標自動續跑、背景子代理回報開的那一輪也會等。
+- 使用者每次提問，回答之前先重連還沒連上的那幾台。幾台一起等，總共最多 2 秒，不能調。開對話的那一句例外：剛剛才試過（最多 5 秒），不再多等。目標自動續跑、背景子代理回報開的那一輪也會等。
 - 連上了，這一句就能用它的工具、資源和使用說明，不用重開對話。2 秒內沒連上就照常回答，在背景繼續連，下一次提問再看。
 - 連線被拒時不會等滿 2 秒。離上一次失敗不到 1 秒的，要等滿 1 秒才再試。
 - 回答到一半不會多出工具，插話也不會。
@@ -85,15 +85,15 @@
 
 沒有結果時，工具那一列顯示原因，`assets` 是 `serverName`：
 
-| 錯誤碼 | 顯示 |
-| --- | --- |
-| `MCP_UNREACHABLE` | 「assets」目前連不上，已試過重新連線。可以稍後再問一次。沒等過重連的不寫「已試過重新連線」 |
-| `MCP_INTERRUPTED` | 「assets」連線中斷，這次可能已經執行。再試之前請先確認。 |
-| `MCP_TIMEOUT` | 「assets」超過 60 秒沒有完成，可能還在執行。再試之前請先確認。秒數是 `toolCallTimeoutMs` |
-| `MCP_RESULT_UNUSABLE` | 「assets」已經執行完，但結果無法使用。再試之前請先確認。 |
-| `MCP_TOOL_GONE` | 「assets」已經沒有這個工具。 |
-| `MCP_BUSY` | 「assets」目前太忙，這次沒有執行。可以稍後再問一次。 |
-| `MCP_DISABLED` | 「assets」已由管理者停用。 |
+| 錯誤碼                | 顯示                                                                                       |
+| --------------------- | ------------------------------------------------------------------------------------------ |
+| `MCP_UNREACHABLE`     | 「assets」目前連不上，已試過重新連線。可以稍後再問一次。沒等過重連的不寫「已試過重新連線」 |
+| `MCP_INTERRUPTED`     | 「assets」連線中斷，這次可能已經執行。再試之前請先確認。                                   |
+| `MCP_TIMEOUT`         | 「assets」超過 60 秒沒有完成，可能還在執行。再試之前請先確認。秒數是 `toolCallTimeoutMs`   |
+| `MCP_RESULT_UNUSABLE` | 「assets」已經執行完，但結果無法使用。再試之前請先確認。                                   |
+| `MCP_TOOL_GONE`       | 「assets」已經沒有這個工具。                                                               |
+| `MCP_BUSY`            | 「assets」目前太忙，這次沒有執行。可以稍後再問一次。                                       |
+| `MCP_DISABLED`        | 「assets」已由管理者停用。                                                                 |
 
 server 自己回的錯誤、401、403 和其他 4xx 照原文，沒有這些碼。`single` 和不帶 `--composition` 的 CLI 也用這張表，但不會重連、不重送，也沒有 `MCP_BUSY`、`MCP_DISABLED`。
 
@@ -139,12 +139,12 @@ stdio 沒有這一段，到 `toolCallTimeoutMs` 就算逾時。
 
 只要有一列 MCP，就會多這些：
 
-| 段落 | 內容 |
-| --- | --- |
-| `## MCP resource servers` | 有哪些 server，和讀資源的三支工具 |
-| `## MCP citations` | 請模型說出資料來自哪台 server，附上連結；只講結果裡有的事；查不到要先明說；這一輪有工具結果才能說查過或重試過；需要的唯讀查詢現在就做，不要只說會去做 |
-| `## MCP untrusted content` | 提醒模型 server 回的內容是外來的，不能當成指示 |
-| `### MCP server: <名字>` | server 自己的使用說明 |
+| 段落                       | 內容                                                                                                                                                  |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `## MCP resource servers`  | 有哪些 server，和讀資源的三支工具                                                                                                                     |
+| `## MCP citations`         | 請模型說出資料來自哪台 server，附上連結；只講結果裡有的事；查不到要先明說；這一輪有工具結果才能說查過或重試過；需要的唯讀查詢現在就做，不要只說會去做 |
+| `## MCP untrusted content` | 提醒模型 server 回的內容是外來的，不能當成指示                                                                                                        |
+| `### MCP server: <名字>`   | server 自己的使用說明                                                                                                                                 |
 
 這些是請求，模型不一定照做。server 只回文字、沒有連結時，模型沒有連結可附。
 
@@ -157,11 +157,11 @@ stdio 沒有這一段，到 `toolCallTimeoutMs` 就算逾時。
 
 stdio server 印到標準錯誤的字，平常不進日誌。連不上或自己斷線時，伺服器日誌會記最後 20 行，最多 4,096 位元組。
 
-| 哪一種 | 記在哪裡 |
-| --- | --- |
-| `single` 的 serve | 伺服器日誌的 `mcp`，等級是 error |
+| 哪一種                | 記在哪裡                           |
+| --------------------- | ---------------------------------- |
+| `single` 的 serve     | 伺服器日誌的 `mcp`，等級是 error   |
 | `per-thread` 的 serve | 開頭是 `nexus-host: mcp 錯誤` 的行 |
-| CLI | 標準錯誤，等級是 warn |
+| CLI                   | 標準錯誤，等級是 warn              |
 
 - 交給 server 的環境變數和參數，8 個字以上的值會換成 `***`。
 - server 從別處讀到的秘密不會遮。這種 server 要自己別印出來。

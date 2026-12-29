@@ -5,10 +5,11 @@
 
 import { CHANNEL_SERVICE, createHostServicesPlugin } from '@nexus/core';
 import type { PluginRegistry } from '@nexus/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MCP_HOST_BRIDGE_SERVICE, MCP_HOST_ROW_SERVICE, MCP_POOL_SERVICE } from './index.js';
 import type { McpHostRowBuilder, McpPluginOptions } from './index.js';
+import { HostMcpClient } from './host-pool.js';
 import type { HostCaller, HostCallOptionsLike } from './host-pool.js';
 import { loadPlugins, mcpEntry } from './load-with-adapter.js';
 
@@ -181,5 +182,166 @@ describe('MCP 連線走宿主', () => {
     await dispose();
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(host.seen.map((item) => item.method)).toEqual(['open']);
+  });
+});
+
+/** 每一次 `open` 照順序回什麼：丟錯、宿主的清單文件，或一直不回。 */
+type Answer = { code: string } | { tools?: string[]; [key: string]: unknown } | 'never';
+
+function lateHost(...answers: Answer[]) {
+  const opens: { aborted: () => boolean }[] = [];
+  const caller: HostCaller = {
+    lateMount: true,
+    onReady: () => () => undefined,
+    call: (_service, _method, _payload, { signal, onChunk, onId } = {}) => {
+      const answer = answers[opens.length] ?? { warning: '還是不行' };
+      opens.push({ aborted: () => signal?.aborted === true });
+      onId?.(opens.length);
+      if (answer !== 'never') {
+        if ('code' in answer)
+          return Promise.reject(Object.assign(new Error('原因'), { code: answer.code }));
+        const { chunks, summary } = chunked(
+          JSON.stringify({
+            instructions: '',
+            warning: null,
+            ...answer,
+            tools: (answer.tools ?? []).map((name) => ({
+              name,
+              inputSchema: { type: 'object', properties: {} },
+            })),
+          }),
+        );
+        for (const chunk of chunks) onChunk?.(chunk);
+        onChunk?.({ ready: summary });
+      }
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(new Error('取消了')));
+      });
+    },
+  };
+  return { caller, opens };
+}
+
+async function late(host: ReturnType<typeof lateHost>, row: McpPluginOptions = options) {
+  const { registry, dispose } = await mounted(
+    {
+      [MCP_HOST_ROW_SERVICE]: ({ serverName }: { serverName: string }) => ({ serverName }),
+      [MCP_HOST_BRIDGE_SERVICE]: host.caller,
+    },
+    row,
+  );
+  const rounds = registry.middleware
+    .list()
+    .flatMap(({ value }) => (value.middleware === undefined ? [] : [value.middleware]))
+    .filter(({ name }) => name === 'mcp-server-state') as unknown as {
+    beforeAgent: (state: unknown, runtime: unknown) => Promise<unknown>;
+  }[];
+  const prompt = (): string => {
+    const text = registry.prompt.sections()[0]!.text;
+    return typeof text === 'function'
+      ? text({ agent: { kind: 'root' }, call: undefined, tools: [] })
+      : text;
+  };
+  return { registry, dispose, rounds, prompt, round: () => rounds[0]!.beforeAgent({}, {}) };
+}
+
+describe('per-thread：掛載時沒連上的那一台', () => {
+  // 過了「掛載時才剛試過」的那一段，每一輪都會再試。
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['performance'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ['宿主說沒連上', { warning: '連不上' }, 'not connected'],
+    ['宿主不在', { code: 'host_unavailable' }, 'not connected'],
+    ['停用中', { warning: '停用', hidden: true }, 'currently unavailable'],
+    ['宿主不收這一列', { code: 'bad_payload' }, 'currently unavailable'],
+    ['沒有宿主', { code: 'host_absent' }, 'currently unavailable'],
+  ] as const)('%s：提示詞的狀態，之後照樣再試', async (_label, answer, said) => {
+    const host = lateHost(answer, { tools: ['echo'] });
+    const { prompt, round, rounds } = await late(host);
+    expect(rounds).toHaveLength(1);
+    expect(prompt()).toContain(`- "srv": ${said}`);
+    vi.advanceTimersByTime(2_000);
+    await round();
+    expect(host.opens).toHaveLength(2);
+    expect(prompt()).not.toContain('cannot be used now');
+  });
+
+  it('宿主連上了、這一側收不了（使用說明超過上限）；或本地就包不起來：目前不能用，不再試', async () => {
+    const host = lateHost({ tools: ['echo'], instructions: '長'.repeat(100) });
+    const long = await late(host, { ...options, maxInstructionBytes: 50 });
+    expect(host.opens.map(({ aborted }) => aborted())).toEqual([true]);
+    const local = lateHost();
+    const { connection: _http, ...rest } = options;
+    const wrapped = await late(local, {
+      ...rest,
+      connection: { transport: 'stdio', command: 'x', sandbox: {} },
+    });
+    for (const { prompt, round } of [long, wrapped]) {
+      vi.advanceTimersByTime(2_000);
+      await round();
+      expect(prompt()).toContain('- "srv": currently unavailable');
+    }
+    expect([host.opens.length, local.opens.length]).toEqual([1, 0]);
+  });
+
+  it('再試時收不了的那一種也不再試', async () => {
+    const host = lateHost(
+      { warning: '連不上' },
+      { tools: ['echo'], instructions: '長'.repeat(100) },
+    );
+    const { prompt, round } = await late(host, { ...options, maxInstructionBytes: 50 });
+    vi.advanceTimersByTime(2_000);
+    await round();
+    await round();
+    expect(host.opens).toHaveLength(2);
+    expect(prompt()).toContain('- "srv": currently unavailable');
+  });
+
+  it('掛載當下就登記核准規則；default: allow 與不會再試的不登記', async () => {
+    const rules = async (answer: Answer, approval: McpPluginOptions['approval']) =>
+      (await late(lateHost(answer), { ...options, approval })).registry.approvals.listeners()
+        .length;
+    expect(await rules({ warning: 'x' }, { default: 'ask' })).toBe(1);
+    expect(await rules({ warning: 'x' }, { default: 'allow' })).toBe(0);
+    expect(await rules({ instructions: '長'.repeat(20_000) }, { default: 'ask' })).toBe(0);
+  });
+
+  it('對話關掉：進行中的 open 中止，之後不再開；一開始就停了的不送', async () => {
+    const host = lateHost({ warning: 'x' }, 'never');
+    const { round, dispose } = await late(host);
+    vi.advanceTimersByTime(2_000);
+    const pending = round();
+    await vi.waitFor(() => expect(host.opens).toHaveLength(2));
+    await dispose();
+    await pending;
+    expect(host.opens[1]!.aborted()).toBe(true);
+    const never = lateHost();
+    await expect(
+      HostMcpClient.open(never.caller, {
+        server: { serverName: 'x' },
+        elicitation: false,
+        signal: AbortSignal.abort(),
+      }),
+    ).rejects.toThrow();
+    expect(never.opens).toHaveLength(0);
+  });
+
+  it('門面沒標 lateMount（CLI、single）：沒有這一位，提示詞不寫狀態，也不再試', async () => {
+    const host = lateHost({ warning: 'x' });
+    const { lateMount: _late, ...caller } = host.caller;
+    const { rounds, prompt } = await late({ ...host, caller });
+    expect(rounds).toEqual([]);
+    expect(prompt()).not.toContain('cannot be used now');
+  });
+
+  it('failOnStartupError: true 照舊讓這一列掛不上', async () => {
+    await expect(
+      late(lateHost({ warning: '連不上' }), { ...options, failOnStartupError: true }),
+    ).rejects.toThrow('連不上');
   });
 });
