@@ -7,7 +7,10 @@ import { describe, expect, test } from 'vitest';
 /**
  * `text-stat` 只給主數字（`docs/development/web-ui.md` §5「字型」）。新的主數字元件把檔名加進 {@link STAT_FILES}。
  */
-const STAT_FILES: readonly string[] = ['features/cost/context-meter.tsx'];
+const STAT_FILES: readonly string[] = [
+  'features/cost/blocks.tsx',
+  'features/cost/context-meter.tsx',
+];
 
 const SRC = fileURLToPath(new URL('..', import.meta.url));
 

@@ -90,6 +90,7 @@
  * - `?overlay=shell` 畫整個產品外殼：左側欄、很長的對話、右側欄五種分頁。
  * - `?overlay=cost` 畫打開成本分頁的右側欄（產品的 `RightSidebarPanel`：root 的總帳、口徑、兩個背景子代理，假的讀取照 runId 回應），
  *   主區放頂列的用量鈕。量用量鈕的圓角、字與焦點外框，分頁裡的總計與子代理列的字。
+ * - `?overlay=cost-meter`、`cost-gap` 是同一個版面的有用量投影那一種（後者資料不全）。量總用量、各列的字過 4.5。
  * - `?overlay=right-empty` 畫打開、但一個分頁都沒有的右側欄（產品的 `RightSidebarPanel`，#1696）：收起鈕與兩顆「打開某面板」的鈕，
  *   量圓角、字與焦點外框。
  * - `?overlay=question-scroll`、`question-scroll-origin` 畫經過換手層的提問面板，選項多到面板要自己捲（後者多 MCP 反問的
@@ -209,7 +210,13 @@ import type { RowStatus } from '@/features/threads/status';
 import type { TurnHead } from '@/features/trace/view';
 import { createTrajectoryPuller } from '@/features/trace/trajectory-pull';
 import { TAB_DEFINITIONS } from '@/app/right-sidebar/tabs';
-import { meterTurn, meterView, span, withMeter } from '@/test/token-meter-fixtures';
+import {
+  meterTurn,
+  meterView,
+  span,
+  withMeter,
+  withSubagentMeter,
+} from '@/test/token-meter-fixtures';
 import type { DeliverableFileState, DeliverableFileStore } from '@/features/deliverable/file';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -1299,14 +1306,86 @@ const costLoader: SubagentUsageLoader = async (runId) => ({
   },
 });
 
-function CostPage() {
+/**
+ * 成本分頁有用量投影的那一種：四輪、生摘要、一個子代理。`gap` 是資料不全（第 3 輪有一次呼叫沒報用量）。
+ */
+function costMeterState(gap: boolean): ConversationState {
+  const prompts = [
+    '把附件三份公文的重點整理成一張表',
+    '第二份的期限跟第一份衝突嗎',
+    '查一下去年同案的承辦流程',
+    '照這個流程草擬回覆函稿',
+  ];
+  const turns = (
+    [
+      [21_000, 17_100, 1_800],
+      [6_300, 21_500, 780],
+      [28_400, 10_000, 1_440],
+      [8_500, 72_800, 1_800],
+    ] as const
+  ).map(([input, read, output], index) =>
+    meterTurn(index, {
+      seq: (index + 1) * 100,
+      steps: 2,
+      inputTokens: input,
+      uncachedInputTokens: input,
+      cacheReadTokens: read,
+      cacheWriteTokens: 0,
+      outputTokens: output,
+      totalTokens: input + read + output,
+      summaryInputTokens: index === 1 ? 900 : 0,
+      summaries: index === 1 ? 1 : 0,
+      unknownSteps: gap && index === 2 ? 1 : 0,
+      tokensProven: !(gap && index === 2),
+      tools: [{ name: 'ls', calls: 2, errors: 0 }],
+    }),
+  );
+  const outside = span({
+    uncachedInputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    totalTokens: 0,
+  });
+  const script = new Script();
+  const state = reduceAll(emptyConversation(), [
+    script.running(),
+    ...prompts.flatMap((text, i) => script.human(`history-${(i + 1) * 100}`, text)),
+    script.completed(),
+  ]);
+  const meter = meterView({ turns, outside });
+  const root = withMeter(state, script, {
+    ...meter,
+    // 夾具的加總不含分佈，「依模型、依工具」要自己放。
+    session: { ...meter.session, tools: [{ name: 'ls', calls: 8, errors: 0 }] },
+    links: [{ runId: 'bg-1', callId: 'c-bg-1', mode: 'continuable', turn: 2 }],
+  });
+  return withSubagentMeter(
+    root,
+    script,
+    'bg-1',
+    meterView({
+      outside: span({
+        steps: 1,
+        inputTokens: 12_000,
+        uncachedInputTokens: 12_000,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        outputTokens: 400,
+        totalTokens: 12_400,
+      }),
+    }),
+  );
+}
+
+function CostPage({ meter }: { meter?: 'full' | 'gap' | undefined }) {
   const [sources] = useState(() => {
-    const threadId = 'guard-cost';
+    const threadId = `guard-cost-${meter ?? 'totals'}`;
     localStorage.setItem(
       LAYOUT_KEY_PREFIX + threadId,
       JSON.stringify({ open: true, tabs: [{ kind: 'cost' }], active: 'cost' }),
     );
-    return { threadId, conversation: createConversationStore(costState()) };
+    const state = meter === undefined ? costState() : costMeterState(meter === 'gap');
+    return { threadId, conversation: createConversationStore(state) };
   });
   return (
     <RightSidebarProvider
@@ -2711,6 +2790,10 @@ function OverlayPage({ name }: { name: string }) {
       return <TracePanelPage name={name} />;
     case 'cost':
       return <CostPage />;
+    case 'cost-meter':
+      return <CostPage meter="full" />;
+    case 'cost-gap':
+      return <CostPage meter="gap" />;
     case 'shell':
       return <ShellPage />;
     case 'right-empty':

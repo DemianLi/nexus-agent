@@ -1,115 +1,163 @@
 /**
- * 右側欄「成本」分頁要畫什麼（[#1032](https://github.com/DemianLi/nexus-agent/issues/1032)，第 0 版）。
+ * 成本分頁的算法：合計、下限、百分比、比例條的段。純函式，投影（`token-meter-view.ts`）與總帳兩條路共用。
  *
- * **這個檔是第 0 版**，只在沒有用量投影（#1028，`features/cost/token-meter-view.ts`）時用：舊伺服器、插件關了、拋過、版本不認得。
- * 有投影時畫面整個換成逐輪的那一套，數字不再混這裡的兩顆總帳。
- *
- * **數字來自總帳，不是從畫面上加的**：`projections` 裡的 `token-usage`／`session-stats`（`tokenUsageOf`、`sessionStatsOf`）是 root 日誌整份折出來的值（規則在
- * `@nexus/wire` 的 `session-totals.ts`），畫面是分頁載入、會被摘要改寫，從 `entries` 加會算錯。所以 `entries` 是空的、或只
- * 載入了一頁，這裡的數字照樣等於 frame 的值（`cost-view.test.ts`）。`entries` 只用來數壓縮次數與找背景子代理，兩者都標明
- * 「只算已載入的」。
- *
- * **口徑不在畫面上**，在 `docs/reference/usage-pages.md`：這一版不畫金額、完成率、「本輪」與工具次數。
+ * **口徑不在這裡**，在 `docs/reference/usage-pages.md` 與畫面的「數字怎麼算」。
  *
  * @module
  */
 
-import type {
-  ConversationState,
-  WireContextPressure,
-  WireSessionStats,
-  WireTokenUsage,
-} from '@nexus/wire';
+import type { TokenMeterSpan, TokenMeterTurn, TokenMeterView } from '@nexus/wire';
 
-import { contextMeterView, percentText } from '@/shared/lib/context-meter-view';
-import {
-  cacheCountText,
-  cacheHitRate,
-  cacheHitRateText,
-  exactTokens,
-  formatDuration,
-  usageBuckets,
-} from '@/shared/lib/usage-view';
+import { USAGE_TINT } from '@/features/cost/context-bar';
+import type { BarSegment } from '@/features/cost/context-bar';
+import { usageBuckets } from '@/shared/lib/usage-view';
+import type { UsageBuckets } from '@/shared/lib/usage-view';
 
-export type CostRow = readonly [label: string, value: string];
+/** 一段的 token 合計：有完整合計就用它，沒有就各桶相加。 */
+export const spanTotal = (span: TokenMeterSpan): number =>
+  span.totalTokens ?? usageBuckets(span).total;
 
-export interface UsageSections {
-  /** token 那一段；一次都沒有回報用量（輸入輸出都是 0）就沒有。 */
-  readonly tokens?: readonly CostRow[];
-  /** 輪數、模型呼叫、耗時；一次模型呼叫都沒結束就沒有。 */
-  readonly stats?: readonly CostRow[];
+/** 合計那一格的口徑鍵。 */
+export function totalField(span: TokenMeterSpan): string {
+  if (span.totalTokens !== undefined) return 'totalTokens';
+  return usageBuckets(span).cacheInInput ? 'tokensTotal' : 'tokensTotalBuckets';
 }
 
 /**
- * 一份總帳（root 的或某個子代理的）換成兩段列。條件同頂列用量鈕（`sessionUsageView`，照 dsh `StatsPills`）：token 要大於 0 才算
- * 有、時間那段要至少一次模型呼叫結束，`null` 當成「全是 0」。兩段都沒有時回兩個都不給，由畫面講「還沒有用量」。
+ * 這一段的 token 是不是只能當下限：有呼叫沒報用量、收尾了的輪證不出準數，或舊 server 沒送完整合計又缺快取桶。
+ * 一次呼叫都沒有、也沒有任何 token 的輪（開了就被擋下）沒有東西會少算。還沒收尾的輪照已經回報的算。
  */
-export function usageSections(
-  tokenUsage: WireTokenUsage | null,
-  sessionStats: WireSessionStats | null,
-): UsageSections {
-  const buckets = usageBuckets(tokenUsage);
-  const hasTokens = buckets.total > 0;
-  const hasStats = sessionStats !== null && sessionStats.steps > 0;
-  const hitRate = cacheHitRate(buckets);
-  return {
-    ...(hasTokens
-      ? {
-          tokens: [
-            ['輸入', exactTokens(buckets.input)],
-            // 舊 server 的快取兩格是輸入的明細（已含在輸入裡），不另列；新 server 的四桶互不重疊，各列一行，沒記畫「沒記」。
-            ...(buckets.cacheInInput
-              ? []
-              : ([
-                  ['快取讀', cacheCountText(buckets.cacheRead)],
-                  ['快取寫', cacheCountText(buckets.cacheWrite)],
-                ] satisfies readonly CostRow[])),
-            ['輸出', exactTokens(buckets.output)],
-            ['合計', exactTokens(buckets.total)],
-            ...(hitRate === undefined
-              ? []
-              : ([['快取命中率', cacheHitRateText(hitRate)]] satisfies readonly CostRow[])),
-          ] satisfies readonly CostRow[],
-        }
-      : {}),
-    ...(hasStats
-      ? {
-          stats: [
-            ['輪數', `${sessionStats.turns}`],
-            ['模型呼叫', `${sessionStats.steps} 次`],
-            ['模型耗時', formatDuration(sessionStats.llmMs)],
-            ['工具耗時', formatDuration(sessionStats.toolMs)],
-          ] satisfies readonly CostRow[],
-        }
-      : {}),
-  };
+export function isLowerBound(span: TokenMeterSpan | TokenMeterTurn): boolean {
+  if (span.unknownSteps > 0) return true;
+  const proven = (span as TokenMeterTurn).tokensProven;
+  if (proven === false && (span.steps > 0 || spanTotal(span) > 0)) return true;
+  const buckets = usageBuckets(span);
+  return (
+    proven !== true &&
+    span.totalTokens === undefined &&
+    !buckets.cacheInInput &&
+    span.steps > 0 &&
+    (buckets.cacheRead === undefined || buckets.cacheWrite === undefined)
+  );
 }
 
-/** 目前 context 多大、離自動摘要多遠（`ContextMeter` 同源）；摘要關掉、或還沒收到就是 `undefined`。 */
-export function contextRows(pressure: WireContextPressure | null): readonly CostRow[] | undefined {
-  const view = contextMeterView(pressure);
-  if (view === null) return undefined;
+/**
+ * **能不能寫百分比只看這一個**：回 `undefined` 才寫。回一句話就是資料不全，整頁不寫百分比、總用量標下限。
+ */
+export function usageGap(meter: TokenMeterView): string | undefined {
+  const missing: string[] = [];
+  const add = (where: string, span: TokenMeterSpan) => {
+    if (!isLowerBound(span)) return;
+    missing.push(
+      span.unknownSteps > 0
+        ? `${where}有 ${span.unknownSteps} 次模型呼叫沒有回報用量`
+        : `${where}的用量證不出準數`,
+    );
+  };
+  if (meter.earlier !== undefined) add(`更早的 ${meter.earlier.turns} 輪`, meter.earlier);
+  for (const turn of meter.turns) add(`第 ${turn.index + 1} 輪`, turn);
+  add('不在任何一輪裡的部分', meter.outside);
+  if (missing.length === 0 && meter.session.unknownSteps > 0) add('這條對話', meter.session);
+  if (missing.length === 0) return undefined;
+  return `${missing.join('、')}，實際會更多，所以不算百分比。`;
+}
+
+/** 最大餘數法：各份分成整數百分比，加起來剛好 100。合計是 0 就全是 0。 */
+export function shares(parts: readonly number[]): readonly number[] {
+  const sum = parts.reduce((a, b) => a + b, 0);
+  if (sum <= 0) return parts.map(() => 0);
+  const exact = parts.map((part) => (part * 100) / sum);
+  const out = exact.map(Math.floor);
+  const rest = 100 - out.reduce((a, b) => a + b, 0);
+  exact
+    .map((value, i) => [value - out[i]!, i] as const)
+    .sort((a, b) => b[0] - a[0] || a[1] - b[1])
+    .slice(0, rest)
+    .forEach(([, i]) => (out[i] = out[i]! + 1));
+  return out;
+}
+
+/** 分到 0 但其實不是 0 的寫「<1%」。 */
+export const shareText = (share: number, tokens: number): string =>
+  share === 0 && tokens > 0 ? '<1%' : `${share}%`;
+
+/** 生摘要那幾次的 token（另列，不在總用量裡）。 */
+export const summaryTokens = (span: TokenMeterSpan): number =>
+  span.summaryInputTokens +
+  span.summaryOutputTokens +
+  (span.summaryCacheReadTokens ?? 0) +
+  (span.summaryCacheWriteTokens ?? 0);
+
+/** 快取讀沒記（或舊 server 的輸入本來就含快取）：分不出各桶，不畫分色。 */
+export const cacheSplitUnknown = (buckets: UsageBuckets): boolean =>
+  buckets.cacheInInput || buckets.cacheRead === undefined;
+
+/**
+ * 快取寫要畫多少。有呼叫沒回報快取寫時那一桶整格缺席，但合計仍含其他呼叫報的：快取讀有記時，合計扣掉輸入、快取讀、
+ * 輸出剩下的就是它，各行才加得回總用量。
+ */
+export function cacheWriteShown(buckets: UsageBuckets, total: number): number {
+  if (buckets.cacheInInput) return 0;
+  if (buckets.cacheWrite !== undefined || buckets.cacheRead === undefined) {
+    return buckets.cacheWrite ?? 0;
+  }
+  return Math.max(0, total - buckets.input - buckets.cacheRead - buckets.output);
+}
+
+/** 比例條的段。分不出各桶時整條一段。 */
+export function barSegments(
+  buckets: UsageBuckets,
+  total: number,
+  mono: boolean,
+): readonly BarSegment[] {
+  if (mono || cacheSplitUnknown(buckets)) {
+    return [{ key: 'total', tokens: total, tint: USAGE_TINT.input }];
+  }
   return [
-    ['離自動摘要', percentText(view)],
-    ...(view.inputTokens === undefined ? [] : [['目前大小', view.inputTokens] as const]),
-    ...view.rows.map(
-      (row) =>
-        [row.type === 'tokens' ? 'token 門檻' : '訊息門檻', row.text] as const satisfies CostRow,
-    ),
+    { key: 'input', tokens: buckets.input, tint: USAGE_TINT.input },
+    { key: 'cacheRead', tokens: buckets.cacheRead ?? 0, tint: USAGE_TINT.cacheRead },
+    { key: 'cacheWrite', tokens: cacheWriteShown(buckets, total), tint: USAGE_TINT.cacheWrite },
+    { key: 'output', tokens: buckets.output, tint: USAGE_TINT.output },
   ];
 }
 
-/** 「目前的 context」那一段：context 的列（有的話）加上已載入的壓縮次數，所以這一段一定有列。 */
-export function contextSectionRows(
-  pressure: WireContextPressure | null,
-  compactions: number,
-): readonly CostRow[] {
-  return [...(contextRows(pressure) ?? []), ['已載入的壓縮次數', `${compactions} 次`]];
+export interface UsageLine {
+  readonly key: keyof typeof USAGE_TINT;
+  readonly field: string;
+  readonly label: string;
+  /** `undefined`＝沒記。 */
+  readonly tokens: number | undefined;
+  readonly share: string | undefined;
 }
 
-/** 已載入的壓縮次數。 */
-export function compactionCount(entries: ConversationState['entries']): number {
-  let count = 0;
-  for (const entry of entries) if (entry.kind === 'compaction') count += 1;
-  return count;
+/**
+ * 總用量底下那幾行。`withShare` 是呼叫端過了 {@link usageGap} 之後的答案；快取沒記時一律不寫百分比。
+ * 快取寫大於 0 才多一行。
+ */
+export function usageLines(
+  buckets: UsageBuckets,
+  total: number,
+  withShare: boolean,
+): readonly UsageLine[] {
+  const write = cacheWriteShown(buckets, total);
+  const writeField = buckets.cacheWrite === undefined ? 'cacheWriteReported' : 'cacheWriteTokens';
+  const lines: (readonly [UsageLine['key'], string, string, number | undefined])[] = [
+    ['input', buckets.cacheInInput ? 'inputTokens' : 'uncachedInputTokens', '輸入', buckets.input],
+    ...(buckets.cacheInInput
+      ? []
+      : [['cacheRead', 'cacheReadTokens', '快取讀', buckets.cacheRead] as const]),
+    ...(write > 0 ? [['cacheWrite', writeField, '快取寫', write] as const] : []),
+    ['output', 'outputTokens', '輸出', buckets.output],
+  ];
+  const percent =
+    withShare && !cacheSplitUnknown(buckets)
+      ? shares(lines.map(([, , , tokens]) => tokens ?? 0))
+      : undefined;
+  return lines.map(([key, field, label, tokens], i) => ({
+    key,
+    field,
+    label,
+    tokens,
+    share: percent === undefined ? undefined : shareText(percent[i]!, tokens ?? 0),
+  }));
 }

@@ -2709,7 +2709,7 @@ describe('背景子代理的輸入框接線（#869）', () => {
     const panel = await screen.findByTestId('right-sidebar-panel-cost');
     expect(within(panel).getByTestId('cost-totals').textContent).toContain('5,500 token');
     const row = await within(panel).findByTestId('cost-subagent');
-    await waitFor(() => expect(row.textContent).toContain('30 token'));
+    await waitFor(() => expect(row.textContent).toContain('30（下限）'));
     expect(row.getAttribute('data-run-id')).toBe('bg-1');
     expect(row.textContent).toContain('researcher');
     expect(subagentHistory).toHaveBeenCalledExactlyOnceWith(fake.opened[0], 'bg-1', {

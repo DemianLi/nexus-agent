@@ -1097,6 +1097,8 @@ const OVERLAY_READY: Record<string, string> = {
   'trace-subagent': '[data-testid="trace-timeline-span"]',
   'trace-steps': '[data-testid="trace-timeline-span"]',
   cost: '[data-testid="cost-subagent"]',
+  'cost-meter': '[data-testid="cost-turn"]',
+  'cost-gap': '[data-testid="cost-gap"]',
   // 打開的分頁是觀測；對話那一欄一開始就在，不算。
   shell: '[data-testid="trace-overview"]',
   'right-empty': '[data-testid="right-sidebar-empty"]',
