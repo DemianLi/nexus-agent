@@ -459,4 +459,26 @@ describe('ToolThread.round（2.14.0）', () => {
     await expect(two.cell.beforeAgent({}, {})).rejects.toThrow('撞名');
     expect(seen.map((each) => each !== undefined)).toEqual([true, true, true, false]);
   });
+
+  it('一份裡交了兩個同名的：這一輪失敗', async () => {
+    const { registry } = await loadPlugins([
+      viaThread(
+        'a',
+        (thread) =>
+          void thread.round!('one', () => ({ tools: [tool('x'), tool('x')], messages: [] })),
+      ),
+    ]);
+    const [{ cell }] = cells(registry) as [ReturnType<typeof cells>[number]];
+    await expect(cell.beforeAgent({}, {})).rejects.toThrow('重複');
+  });
+
+  it('擁有者：註冊表裡的先算，補上的只補註冊表沒有的', async () => {
+    const { registry } = await loadPlugins([
+      plugin('claims', (r) => void r.tools.adding(() => ['own', 'late'])),
+      viaThread('owns', (thread) => void thread.register(tool('own'))),
+    ]);
+    expect(registry.tools.ownerOf('own')).toBe('owns');
+    expect(registry.tools.ownerOf('late')).toBe('claims');
+    expect(registry.tools.ownerOf('none')).toBeUndefined();
+  });
 });

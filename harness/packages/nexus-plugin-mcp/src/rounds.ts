@@ -119,18 +119,19 @@ export class McpServerRow {
     return this.#status.at === 'up' && this.#status.late;
   }
 
-  /** 這一輪補在清單上的工具：只有中途補上、而且可用的才有。 */
-  get lateTools(): readonly NexusTool[] {
-    const status = this.#status;
-    return status.at === 'up' && status.late && this.state === 'available'
-      ? status.connection.tools
-      : [];
+  /** 連上的那一份工具；沒連上是空的。 */
+  get #tools(): readonly NexusTool[] {
+    return this.#status.at === 'up' ? this.#status.connection.tools : [];
   }
 
-  /** 中途補上的那一台全部的工具名，藏起來時也算：名字佔著，之後要放回來。 */
-  get lateNames(): readonly string[] {
-    const status = this.#status;
-    return status.at === 'up' && status.late ? status.connection.tools.map(({ name }) => name) : [];
+  /** 這一輪補在清單上的：藏起來時沒有。只對中途補上的那幾台讀，掛載時就有的登記在註冊表上。 */
+  get lateTools(): readonly NexusTool[] {
+    return this.state === 'available' ? this.#tools : [];
+  }
+
+  /** 這一台佔著的名字，藏起來時也算：之後要放回來。 */
+  get names(): readonly string[] {
+    return this.#tools.map(({ name }) => name);
   }
 
   /**
@@ -153,10 +154,8 @@ export class McpServerRow {
   async #open(status: Extract<Status, { at: 'waiting' }>): Promise<void> {
     const opening = await status.retry.open(this.#closing.signal);
     status.flight = undefined;
-    if (opening.kind === 'up') {
-      if (this.#closing.signal.aborted) await opening.connection.dispose();
-      else status.landed = opening.connection;
-    } else if (opening.kind === 'waiting') status.state = opening.state;
+    if (opening.kind === 'up') status.landed = opening.connection;
+    else if (opening.kind === 'waiting') status.state = opening.state;
     else this.#status = { at: 'broken' };
   }
 
@@ -239,7 +238,7 @@ export class McpRounds {
     if (signal.aborted) return undefined;
     for (const row of rows) {
       const problem = (tool: NexusTool): string | undefined =>
-        this.#late.some((other) => other.lateNames.includes(tool.name))
+        this.#late.some((other) => other.names.includes(tool.name))
           ? `工具 "${tool.name}" 跟另一台補上的撞名`
           : problemWith(tool);
       if (row.adopt(problem)) this.#late.push(row);

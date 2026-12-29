@@ -3,15 +3,24 @@
  * 兩個 loop 都跑。整台 serve 的那一份在 `per-thread.integration.mcp-late-tools.test.ts`；只看狀態機的在 `@nexus/plugin-mcp` 的 `rounds.test.ts`。
  */
 
+import { HumanMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import { MemorySaver } from '@langchain/langgraph';
-import { createHostServicesPlugin, isMachineMessage, SessionRegistry } from '@nexus/core';
+import {
+  createHostServicesPlugin,
+  isMachineMessage,
+  SessionRegistry,
+  sourceKwargs,
+  toLoggedMessage,
+} from '@nexus/core';
 import type { AgentLoopKind, SessionEvent } from '@nexus/core';
 import {
   MCP_HOST_BRIDGE_SERVICE,
   MCP_HOST_ROW_SERVICE,
   MCP_SERVER_STATE_MARKER,
+  MCP_SERVER_STATE_SOURCE,
   serverStateMarkOf,
+  serverStateMessage,
 } from '@nexus/plugin-mcp';
 import type { HostCaller } from '@nexus/plugin-mcp';
 import { GENERAL_PURPOSE_SUBAGENT } from 'deepagents';
@@ -100,20 +109,17 @@ async function conversation(
   servers: Record<string, FakeServer>,
   turns: readonly ScriptedTurn[],
   rows: readonly object[],
-  options: Options & { readonly caller?: HostCaller } = {},
+  options: Options & { readonly caller?: HostCaller; readonly announced?: string } = {},
 ) {
-  const { caller, ...rest } = options;
+  const { caller, announced, ...rest } = options;
   const host = fakeHost(servers);
   const model = new ScriptedChatModel({ turns });
-  const { MCP_ROWS } = {
-    MCP_ROWS: await mcpRows(
-      ...rows.map((row) => ({
-        connection: { transport: 'http', url: 'https://mcp.example.test/mcp' },
-        approval: { default: 'allow' },
-        ...row,
-      })),
-    ),
-  };
+  const configs = rows.map((row) => ({
+    connection: { transport: 'http', url: 'https://mcp.example.test/mcp' },
+    approval: { default: 'allow' },
+    ...row,
+  }));
+  const mcp = configs.length === 0 ? [] : await mcpRows(...configs);
   const warnings: string[] = [];
   const built = await createNexusAgent({
     model,
@@ -124,12 +130,25 @@ async function conversation(
         [MCP_HOST_ROW_SERVICE]: ({ serverName }: { serverName: string }) => ({ serverName }),
         [MCP_HOST_BRIDGE_SERVICE]: caller ?? host.caller,
       } as never),
-      ...MCP_ROWS,
+      ...mcp,
     ],
     ...rest,
   });
   built.onWarning((warning) => warnings.push(JSON.stringify(warning)));
   const sessions = new SessionRegistry('late');
+  if (announced !== undefined) {
+    // 先前講過這一台沒連上。
+    const { content, additionalKwargs } = serverStateMessage({
+      server: announced,
+      state: 'not-connected',
+    });
+    const source = { kind: 'plugin', plugin: MCP_SERVER_STATE_SOURCE } as const;
+    const message = new HumanMessage({
+      content,
+      additional_kwargs: { ...additionalKwargs, ...sourceKwargs(source) },
+    });
+    sessions.root.append('user/message', { message: toLoggedMessage(message), source });
+  }
   const detach = built.attachSession(sessions);
   let closed = false;
   const close = async (): Promise<void> => {
@@ -339,5 +358,30 @@ describe.each(['native', 'langgraph'] as const)('補上的工具（%s）', (loop
     expect(answered.some((message) => text(message).includes('補上的這一句'))).toBe(true);
     await talk.say('下一句');
     expect(talk.marks()).toEqual(['crm:not-connected', 'crm:available']);
+  });
+
+  it('設定裡拿掉的：還有別台時、一台都不剩時都清一次，不重發', async () => {
+    const [seeded, cleared] = ['gone:not-connected', 'gone:removed'];
+    const crm = { crm: { tools: ['get'] } };
+    const other = await conversation(loop, crm, plain(2), [{ serverName: 'crm' }], {
+      announced: 'gone',
+      clearRemovedMcp: true,
+    });
+    const none = await conversation(loop, {}, plain(2), [], {
+      announced: 'gone',
+      clearRemovedMcp: true,
+    });
+    for (const talk of [other, none]) {
+      const { prompt } = await talk.say('一');
+      expect(text(prompt.at(-1))).toContain('is no longer configured');
+      await talk.say('二');
+      expect(talk.marks()).toEqual([seeded, cleared]);
+    }
+    // 不是 per-thread 的組裝不清；重複提醒關著時沒有節點可借，不為它多掛一顆。
+    for (const options of [{}, { clearRemovedMcp: true, repeatReminder: false }] as const) {
+      const quiet = await conversation(loop, {}, plain(1), [], { announced: 'gone', ...options });
+      await quiet.say('一');
+      expect(quiet.marks()).toEqual([seeded]);
+    }
   });
 });

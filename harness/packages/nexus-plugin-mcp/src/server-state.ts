@@ -77,10 +77,10 @@ export function serverStateMarkOf(event: {
 }): McpServerStateMark | undefined {
   if (event.type !== 'user/message') return undefined;
   const { source, message } = event.data as {
-    source?: { kind?: unknown; plugin?: unknown };
+    source?: { plugin?: unknown };
     message?: { data?: { additional_kwargs?: Record<string, unknown> } };
   };
-  if (source?.kind !== 'plugin' || source.plugin !== MCP_SERVER_STATE_SOURCE) return undefined;
+  if (source?.plugin !== MCP_SERVER_STATE_SOURCE) return undefined;
   const mark = message?.data?.additional_kwargs?.[MCP_SERVER_STATE_MARKER] as
     { server?: unknown; state?: unknown } | undefined;
   if (typeof mark?.server !== 'string' || typeof mark.state !== 'string') return undefined;

@@ -220,6 +220,15 @@ describe('一輪開頭', () => {
     }
   });
 
+  it('還沒連上的，狀態跟著最近一次 open', async () => {
+    const { row, opens } = waiting('a');
+    const rounds = await mounted(row);
+    const first = begin(rounds);
+    opens[0]!({ kind: 'waiting', state: 'unavailable' });
+    await first.done;
+    expect(row.state).toBe('unavailable');
+  });
+
   it('再試也不會好的那一種：之後不再開', async () => {
     const { row, opens } = waiting('a');
     const rounds = await mounted(row);

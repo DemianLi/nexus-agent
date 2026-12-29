@@ -339,6 +339,36 @@ describe('per-thread：掛載時沒連上的那一台', () => {
     expect(prompt()).not.toContain('cannot be used now');
   });
 
+  it('再試失敗：原因變了才記一次，關掉對話中止的不記', async () => {
+    const host = lateHost({ warning: '甲' }, { warning: '甲' }, { warning: '乙' }, 'never');
+    const { registry, round, dispose } = await late(host);
+    const said: string[] = [];
+    registry.logger.exporter({ export: ({ message }) => void said.push(message) });
+    vi.advanceTimersByTime(2_000);
+    await round();
+    expect(said).toEqual([]);
+    await round();
+    expect(said).toEqual([expect.stringContaining('乙')]);
+    const last = round();
+    await vi.waitFor(() => expect(host.opens).toHaveLength(4));
+    await dispose();
+    await last;
+    expect(said).toHaveLength(1);
+  });
+
+  it('掛載時就連上的：宿主推藏，到下一輪開頭才從清單拿掉', async () => {
+    const host = fakeHost();
+    const { registry, round } = await late({
+      ...lateHost(),
+      caller: { ...host.caller, lateMount: true },
+    });
+    await round();
+    host.push({ state: { hidden: true } });
+    expect(visible(registry)).toEqual(['mcp__srv__echo', 'read_file']);
+    await round();
+    expect(visible(registry)).toEqual(['read_file']);
+  });
+
   it('failOnStartupError: true 照舊讓這一列掛不上', async () => {
     await expect(
       late(lateHost({ warning: '連不上' }), { ...options, failOnStartupError: true }),

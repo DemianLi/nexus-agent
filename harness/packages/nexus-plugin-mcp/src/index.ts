@@ -484,9 +484,8 @@ function ensureRounds(thread: ToolThread): McpRounds {
   const rounds = new McpRounds();
   thread.round!(MCP_SERVER_STATE_SOURCE, (round) => rounds.begin(round));
   thread.join?.((subject) => {
-    const root = subject as RootSubject;
-    if (root.address.kind !== 'root') return;
-    root.observe((event) => {
+    // 子代理的日誌也接：狀態訊息只寫在 root，那裡沒有這種記號。
+    (subject as ObservedSubject).observe((event) => {
       rounds.observe(event);
     });
   });
@@ -498,8 +497,7 @@ function ensureRounds(thread: ToolThread): McpRounds {
 }
 
 /** `thread.join()` 的參與者收到的 `SessionSubject`，只寫這裡讀的部分：插件不相依 `@nexus/session`。 */
-interface RootSubject {
-  readonly address: { readonly kind: string };
+interface ObservedSubject {
   observe(listener: (event: { readonly type: string; readonly data: unknown }) => void): void;
 }
 
