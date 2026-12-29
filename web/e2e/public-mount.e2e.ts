@@ -15,8 +15,9 @@ import { fileURLToPath } from 'node:url';
 
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { build } from 'vite';
-import { afterAll, afterEach, beforeAll, describe, expect, onTestFailed, test } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 
+import { closePages } from './close-pages';
 import { E2E_ACCOUNT, startE2eServe, type E2eServe } from './serve';
 
 const MOUNT = '/nexus';
@@ -127,6 +128,8 @@ let browser: Browser;
 let demo: string;
 let serve: E2eServe | undefined;
 let proxy: MountProxy | undefined;
+/** 這條測試紅了要印的東西。要在關頁面之前讀，所以不用 `onTestFailed`：它在 `afterEach` 之後才跑。 */
+let printOnFailure: (() => Promise<void>) | undefined;
 
 beforeAll(async () => {
   demo = await mkdtemp(join(tmpdir(), 'nexus-mount-demo-'));
@@ -139,7 +142,10 @@ afterAll(async () => {
   await rm(demo, { recursive: true, force: true });
 });
 
-afterEach(async () => {
+afterEach(async ({ task }) => {
+  if (task.result?.state === 'fail') await printOnFailure?.();
+  printOnFailure = undefined;
+  await closePages(browser);
   await proxy?.close();
   proxy = undefined;
   await serve?.close();
@@ -210,9 +216,10 @@ describe('掛在 /nexus/ 底下', () => {
   test('獨立頁面開關側欄，宿主頁的路徑看不到 nexus 寫的 cookie（#2438）', async () => {
     const { page, proxy } = await mounted('不會送出。');
     await traceSidebar(page);
-    onTestFailed(async () => {
-      console.log(await page.evaluate('window.sidebarTrace'));
-    });
+    printOnFailure = async () => {
+      // 讀不到只印原因，不讓它多報一個錯。
+      console.log(await page.evaluate('window.sidebarTrace').catch(String));
+    };
     await page.goto(`${proxy.origin}${MOUNT}/`);
     const toggle = page.getByRole('button', { name: '開關側欄' });
     await toggle.click();

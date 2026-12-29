@@ -67,6 +67,30 @@ describe('組成三行（#1571 N1193）', () => {
   });
 });
 
+describe('比例條的邊界', () => {
+  it('系統提示加工具定義剛好等於總數：比例條照畫、沒有「對話」那一段，三行仍寫「對話約 0」、沒有超過說明', () => {
+    const breakdown = { systemTokens: 3, toolsTokens: 2, messageTokens: 0 };
+    render(
+      <ContextMeter
+        pressure={{
+          measure: { ...measure, thresholds: [{ type: 'tokens', value: 10 }], breakdown },
+        }}
+      />,
+    );
+    fireEvent.click(meter());
+    const segments = [...screen.getByTestId('context-bar').querySelectorAll('[data-part]')];
+    expect(segments.map((node) => node.getAttribute('data-part'))).toEqual([
+      'system',
+      'tools',
+      'free',
+    ]);
+    expect(screen.getAllByTestId('context-meter-part').at(-1)!.textContent).toBe('對話約 0');
+    expect(screen.getByTestId('context-meter-breakdown').textContent).not.toContain(
+      BREAKDOWN_OVER_TEXT,
+    );
+  });
+});
+
 describe('用量表（#528）', () => {
   it.each<[string, WireContextPressure | null]>([
     ['一顆都還沒收到', null],

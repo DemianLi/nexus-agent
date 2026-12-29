@@ -10,3 +10,4 @@ export {
   viewOf,
 } from './trajectory-view';
 export { TRACE_TAB } from './sidebar-tab';
+export { turnPrompts } from './turn-prompts';

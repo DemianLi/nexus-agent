@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'vitest';
 
 import { DESTRUCTIVE_HOVER, DESTRUCTIVE_REST } from '../../tokengen/destructive-tint.mjs';
-import { CONTEXT_PART_TINT } from '../features/cost/context-bar';
+import { CONTEXT_PART_TINT, USAGE_TINT } from '../features/cost/context-bar';
 
 import { surfaceContrast } from './color-math';
 import { readCascade, type Query } from './css-cascade';
@@ -185,7 +185,7 @@ function parseTint(tint: string): [name: string, alpha: number] {
  * 用量比例條有資料的三段：非文字 ≥ 3。顏色讀元件自己那一份（`features/cost/context-bar.tsx`）。面是頁面、浮層、
  * 可點列滑過的 `--muted`（疊在頁面與卡片上）。「剩下的」是軌道，不列。
  */
-const BAR_SEGMENTS = Object.entries(CONTEXT_PART_TINT).map(
+const BAR_SEGMENTS = [...Object.entries(CONTEXT_PART_TINT), ...Object.entries(USAGE_TINT)].map(
   ([part, tint]): [string, string, number] => [part, ...parseTint(tint)],
 );
 
@@ -322,6 +322,12 @@ test('比例條的三段就是定案的顏色（不用 brand）', () => {
     system: 'bg-muted-foreground',
     tools: 'bg-status-done/80',
     messages: 'bg-status-done',
+  });
+  expect(USAGE_TINT).toEqual({
+    input: 'bg-status-done',
+    cacheRead: 'bg-status-done/80',
+    cacheWrite: 'bg-foreground',
+    output: 'bg-muted-foreground',
   });
 });
 

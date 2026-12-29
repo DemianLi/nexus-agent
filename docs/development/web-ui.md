@@ -224,6 +224,14 @@
   - **無障礙**：圖是 `role="group"`，名稱是一句總結（第幾輪、幾次模型呼叫、幾個工具；有核准等待才寫幾次，有工具才寫最久的那一個）。每一段是一顆按鈕，名稱寫起訖、名稱、耗時與狀態；按鈕本身透明、至少 24×24（WCAG 2.2 的 2.5.8），看得到的條在按鈕裡、照真實起訖畫。同一條泳道裡相距不到 24px 的段，點擊區會疊在一起，後畫的蓋在上面。整張圖只有一個 Tab 停點（roving tabindex），方向鍵與 Home、End 在段之間移動，Enter 同點擊。圖下那一行對報讀器隱藏，因為按鈕名稱已經帶同一句；圖例也對報讀器隱藏。
   - **寬度**：視窗窄於 768 預設收起，768 以上預設展開。這裡量的是視窗，不是容器，跟卡上的斷點一致。
 
+### 4.6 成本分頁的畫法
+
+分頁在 `features/cost/`，每個數字的口徑見[查閱表](../reference/usage-pages.md)。由上到下四區，區段標題用 `text-ui`。
+
+- **總用量**：主數字用 `text-stat`。比例條跟用量環浮層共用 `ContextBar`（`context-bar.tsx`），只差傳進去的段。輸入 `status-done`、快取讀 `status-done` 80%、快取寫 `foreground`、輸出 `muted-foreground`。不用 `brand`。每一段底下有文字列，不只靠顏色。
+- **每一輪**：一輪一列，整列是 `RowTrigger`，右邊 `Chevron`，1024 以下高度至少 44px。上排是「第 N 輪」、那句話（一行，放不下截斷）、狀態、token、百分比；下排是長條。明細收著。
+- **子代理**與**更多**：同一種可點開的列。說明文字收在「數字怎麼算」裡，不常駐。
+
 ## 5. 設計 token
 
 出處：[設計 token 定稿](https://github.com/DemianLi/nexus-agent/issues/377#issuecomment-5717372498)；顏色、字型、圓角見 [#1468](https://github.com/DemianLi/nexus-agent/issues/1468#issuecomment-6221153573)（Q5、Q6、Q8、Q10）與 [#1512](https://github.com/DemianLi/nexus-agent/issues/1512)。**色碼與完整對比度表不在這裡**，在 `web/tokengen/token-table.md` 與 `web/src/styles/tokens.generated.css`。產生器是 `web/tokengen/generate.mjs`，跑 `pnpm --filter @nexus/web tokens:gen`。

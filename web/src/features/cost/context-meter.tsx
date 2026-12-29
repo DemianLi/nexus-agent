@@ -55,7 +55,18 @@ export function ContextMeter({
         </div>
         {view.breakdown !== undefined && (
           <div className="flex flex-col gap-2" data-testid="context-meter-breakdown">
-            {view.free !== undefined && <ContextBar parts={view.breakdown} free={view.free} />}
+            {view.free !== undefined && (
+              <ContextBar
+                segments={[
+                  ...view.breakdown.map((row) => ({
+                    key: row.part,
+                    tokens: row.tokens,
+                    tint: CONTEXT_PART_TINT[row.part],
+                  })),
+                  { key: 'free', tokens: view.free, tint: 'bg-muted' },
+                ]}
+              />
+            )}
             <ul role="list" className="text-ui">
               {view.breakdown.map((row) => (
                 <li

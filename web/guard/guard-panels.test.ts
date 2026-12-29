@@ -1053,14 +1053,14 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量成本分頁與用量鈕（
           'data-guard-text': 'usage',
           'data-guard-focus': 'usage',
         },
-        '[data-testid="cost-totals"] dt': { 'data-guard-text': 'totals-term' },
-        '[data-testid="cost-totals"] dd': { 'data-guard-text': 'totals-value' },
-        '[data-testid="cost-subagent"] dd': { 'data-guard-text': 'subagent-value' },
+        '[data-testid="cost-total-number"]': { 'data-guard-text': 'totals-number' },
+        '[data-testid="cost-line"] span:not([aria-hidden])': { 'data-guard-text': 'totals-line' },
+        '[data-testid="cost-subagent"] span span': { 'data-guard-text': 'subagent-value' },
       },
     });
     expectTexts(
       await collectTexts(page),
-      ['usage', 'totals-term', 'totals-value', 'subagent-value'],
+      ['usage', 'totals-number', 'totals-line', 'subagent-value'],
       `cost:${theme}`,
     );
     const focus = await collectFocus(page);
@@ -1071,6 +1071,30 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量成本分頁與用量鈕（
     });
     report[`cost:${theme}:radii`] = { probe, radii };
     expect(radii).toEqual({ usage: [probe.capsule] });
+  });
+
+  test('有用量投影（含資料不全）：主數字、各行、每一列與子代理的字過 4.5，列高 375 寬至少 44px', async () => {
+    for (const overlay of ['cost-meter', 'cost-gap']) {
+      const page = await openOverlay(overlay, theme, {
+        marks: {
+          '[data-testid="cost-total-number"]': { 'data-guard-text': 'number' },
+          '[data-testid="cost-line"] span:not([aria-hidden])': { 'data-guard-text': 'line' },
+          '[data-testid="cost-turn"] button span span span': { 'data-guard-text': 'turn' },
+          '[data-testid="cost-subagent"] button span span': { 'data-guard-text': 'subagent' },
+        },
+      });
+      expectTexts(
+        await collectTexts(page),
+        ['number', 'line', 'turn', 'subagent'],
+        `${overlay}:${theme}`,
+      );
+      await page.setViewportSize({ width: 375, height: 800 });
+      const heights = await page
+        .locator('[data-testid="right-sidebar-panel-cost"] button[aria-expanded]')
+        .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
+      expect(heights.length).toBeGreaterThan(5);
+      expect(heights.filter((height) => height < 44)).toEqual([]);
+    }
   });
 });
 

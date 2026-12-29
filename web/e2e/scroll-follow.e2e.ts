@@ -1,6 +1,7 @@
 import { chromium, type Browser, type Locator, type Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 
+import { closePages } from './close-pages';
 import { startE2eServe, type E2eServe } from './serve';
 import { shot } from './shot';
 
@@ -41,7 +42,7 @@ afterAll(async () => {
 });
 
 afterEach(async () => {
-  for (const context of browser.contexts()) await context.close();
+  await closePages(browser);
   await serve?.close();
   serve = undefined;
 });
