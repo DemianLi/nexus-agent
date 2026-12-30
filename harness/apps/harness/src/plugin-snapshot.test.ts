@@ -92,6 +92,51 @@ async function compare(
   };
 }
 
+describe('組合模式下的 MCP 列（#4181）', () => {
+  const row = (url: string, disabled = false): string =>
+    [
+      '- insert:',
+      '    - id: mcp',
+      "      name: '@nexus/plugin-mcp'",
+      `      disabled: ${String(disabled)}`,
+      `      config: { serverName: notes, connection: { transport: http, url: '${url}' } }`,
+      '',
+    ].join('\n');
+  const A = 'http://127.0.0.1:1/a';
+  const B = 'http://127.0.0.1:1/b';
+
+  it.each<[string, string | undefined, string | undefined, string, string]>([
+    ['沒改', row(A), row(A), 'same', 'same'],
+    ['改了設定', row(A), row(B), 'restart', 'next-thread'],
+    ['新增一列', undefined, row(A), 'restart', 'next-thread'],
+    ['啟用啟動時停用的', row(A, true), row(A), 'restart', 'next-thread'],
+    ['停用', row(A), row(A, true), 'next-thread', 'next-thread'],
+    ['停用著改設定', row(A, true), row(B, true), 'next-thread', 'next-thread'],
+    ['拿掉', row(A), undefined, 'next-thread', 'next-thread'],
+  ])('%s：開著是 %4$s、關著是 %5$s', async (_name, before, after, on, off) => {
+    const [running, saved] = [await load(before), await load(after)];
+    const sync = (composition: boolean): string | undefined =>
+      buildPluginSnapshot({
+        running: sourceOf(running),
+        saved: sourceOf(saved),
+        generatedAt: AT,
+        composition,
+      }).rows.find((candidate) => candidate.id === 'mcp')?.sync;
+    expect({ on: sync(true), off: sync(false) }).toEqual({ on, off });
+  });
+
+  it('不是 MCP 的列不受影響', async () => {
+    const [running, saved] = [await load(), await load('- id: todo\n  disabled: true\n')];
+    const snapshot = buildPluginSnapshot({
+      running: sourceOf(running),
+      saved: sourceOf(saved),
+      generatedAt: AT,
+      composition: true,
+    });
+    expect(snapshot.summary).toMatchObject({ 'next-thread': 1, restart: 0 });
+  });
+});
+
 describe('buildPluginSnapshot', () => {
   it('沒有改任何東西：每一列都是 same，列數同出貨清單', async () => {
     const loaded = await load();

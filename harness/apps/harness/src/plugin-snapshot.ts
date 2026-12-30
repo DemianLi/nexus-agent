@@ -12,6 +12,9 @@
  * | `next-thread` | 已儲存，新對話生效 |
  * | `restart` | 已儲存，待重啟 |
  *
+ * 組合模式開著時，MCP 列只要沒停用而宣告跟啟動時啟用的那一份不同（改了、新增、啟用了啟動時停用的）就是 `restart`：
+ * 宿主只照啟動時的名單連。
+ *
  * 分類見 `plugin-row-classes.ts`，「待重啟」的判定與日誌那一句共用 `plugin-row-state.ts`。
  *
  * ## 「執行中」是什麼
@@ -74,6 +77,7 @@ import { dirname, join } from 'node:path';
 import type { PluginEntry } from '@nexus/core';
 
 import { writeAtomic } from './atomic-file.js';
+import { MCP_PLUGIN_NAME } from './host-mcp-servers.js';
 import { resolveHarnessHome } from './harness-home.js';
 import type { ConfigEntry, LayerReport, StartupDrop } from './plugin-config.js';
 import { classOfRow, STARTUP_READERS } from './plugin-row-classes.js';
@@ -228,6 +232,8 @@ export function buildPluginSnapshot(input: {
   readonly saved: SnapshotSource;
   readonly generatedAt: Date;
   readonly classify?: (id: string, pluginName: string | undefined) => RowClass;
+  /** serve 實際跑在組合模式。省略即否。 */
+  readonly composition?: boolean;
   /** 活著的設定版本。省略就不帶 `live`。 */
   readonly live?: LiveVersionInput;
 }): PluginSnapshot {
@@ -246,6 +252,7 @@ export function buildPluginSnapshot(input: {
       saved: input.saved,
       was,
       now,
+      composition: input.composition === true,
     });
     return {
       id,
@@ -328,6 +335,7 @@ function syncOf(input: {
   readonly saved: SnapshotSource;
   readonly was: SideRow | undefined;
   readonly now: SideRow | undefined;
+  readonly composition: boolean;
 }): RowSync {
   const { id, was, now, kind } = input;
   if (kind === 'startup-read') {
@@ -342,12 +350,28 @@ function syncOf(input: {
       ? 'restart'
       : 'same';
   }
+  if (input.composition && hostListStale(input.running, input.saved, id)) return 'restart';
   const mountedBefore = was?.state === 'mounted';
   const mountedAfter = now?.state === 'mounted';
   if (kind === 'mount-restart' && mountedBefore !== mountedAfter) return 'restart';
   const declaredSame = rowKey(input.running, id) === rowKey(input.saved, id);
   const same = declaredSame && was?.state === now?.state && was?.dropStage === now?.dropStage;
   return same ? 'same' : 'next-thread';
+}
+
+/** 已儲存的這一列是啟用的 MCP 列，而啟動時寫給宿主的名單沒有它這一份宣告。 */
+function hostListStale(running: SnapshotSource, saved: SnapshotSource, id: string): boolean {
+  const declaredIn = (source: SnapshotSource): ConfigEntry | undefined =>
+    source.entries[source.ids.indexOf(id)];
+  const now = declaredIn(saved);
+  if (now?.name !== MCP_PLUGIN_NAME || now.disabled === true) return false;
+  const was = declaredIn(running);
+  return (
+    was === undefined ||
+    was.disabled === true ||
+    declarationSignature(id, was.name, was.config) !==
+      declarationSignature(id, now.name, now.config)
+  );
 }
 
 /** 伺服器日誌那一行摘要。 */

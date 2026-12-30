@@ -54,7 +54,11 @@ import { composeDefaultEntries } from './plugin-config.js';
 import { liveModelConfigSchema } from '@nexus/model';
 import { threadCapacityConfigSchema } from './settings/thread-capacity.js';
 import type { ConfigEntry } from './plugin-config.js';
-import { PROCESS_MODEL_ENTRY_NAME, processModelConfigSchema } from './settings/process-model.js';
+import {
+  compositionModeOn,
+  PROCESS_MODEL_ENTRY_NAME,
+  processModelConfigSchema,
+} from './settings/process-model.js';
 import {
   resolveToolResultStashRoot,
   TOOL_RESULT_STASH_ENTRY_NAME,
@@ -680,7 +684,7 @@ export function resolveProcessModel(context: LaunchContext): {
     ...capacity,
     ...(mode === 'per-thread' &&
       setting.startTimeoutMs !== undefined && { startTimeoutMs: setting.startTimeoutMs }),
-    ...(mode === 'per-thread' && setting.composition && { composition: true as const }),
+    ...(compositionModeOn(mode, setting) && { composition: true as const }),
     ...(modelRequests !== undefined && { modelRequests }),
   };
 }

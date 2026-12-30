@@ -63,6 +63,7 @@ export const PLUGIN_CLI_USAGE = `用法：plugin <命令> [選項]
 每一次變更追加一筆進 $NEXUS_AGENT_HOME/plugin-journal.jsonl（沒設就是 ~/.nexus-agent）；
 驗不過被拒絕的變更也記一筆 rejected（不帶要寫入的值），清單不因它改變。
 命令參數不收設定值：寫在命令列上，共用主機上的其他人用 ps 看得到。
+組合模式開著沒有是照疊好的設定判斷的（含 --patch）；serve 啟動時另帶 --process-model 的，以旗標為準。
 要新增或移除一列，今天只有 --patch 一條路（不在這個命令的範圍）。`;
 
 /** 輸出的兩個出口。 */
@@ -209,6 +210,11 @@ function describeEffect(result: PluginChangeResult): string {
       return '新對話生效（下一條 thread 起）；開著的對話不變';
     case 'restart':
       return '已儲存，待重啟：這一列在啟動時讀一次，要重啟 serve 才生效';
+    case 'restart-composition-mcp':
+      return (
+        '已儲存，待重啟：組合模式下 MCP 只照 serve 啟動時的名單連，要重啟 serve 才生效' +
+        '（照設定判斷；serve 啟動時另帶 --process-model 的，以旗標為準）'
+      );
     case 'overridden':
       return '被 --patch 蓋掉：紀錄已寫入，但清單上的效果不變';
     case undefined:

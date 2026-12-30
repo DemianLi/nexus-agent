@@ -162,7 +162,7 @@ serve 把「磁碟上的清單」和「啟動時讀到的清單」逐列比較�
 | `rows[].running.state` | 啟動時的狀態：`mounted` 掛上、`disabled` 停用、`dropped` 掛不上、`absent` 沒有這一列 |
 | `rows[].saved.state` | 磁碟上現在的狀態，值同上 |
 | `rows[].running.dropStage`、`rows[].saved.dropStage` | 掛不上時掉在哪一步 |
-| `rows[].sync` | `same` 沒差別、`next-thread` 新對話生效、`restart` 要重啟 |
+| `rows[].sync` | `same` 沒差別、`next-thread` 新對話生效、`restart` 要重啟。MCP 列見下面 |
 | `rows[].unaudited` | `true` 是被 `--patch` 改過，變更紀錄看不到 |
 | `rows[].live` | 哪些開著的對話在用哪一版設定，見下表 |
 | `summary` | 三種 `sync` 各幾列 |
@@ -178,7 +178,8 @@ serve 把「磁碟上的清單」和「啟動時讀到的清單」逐列比較�
 
 - 檔裡沒有設定值，也沒有掛不上的原因。原因在伺服器日誌。
 - 用 `nexus-plugin` 改完之後，要等下一條新對話，這個檔才會更新。
-- 要重啟才生效的列沒有 `live`，看 `sync`。
+- 要重啟才生效的列沒有 `live`，看 `sync`。組合模式的 MCP 列例外，它們是 `restart` 也可能有 `live`。
+- serve 實際跑在組合模式時，沒停用的 MCP 列只要改了設定、是新增的，或啟動時停用現在啟用，就是 `restart`。停用是 `next-thread`。看的是 serve 實際的模式：設定寫組合模式、但帶 `--process-model single` 起來時照 `next-thread`。
 - 子代理不另外列。`live` 只涵蓋這次啟動之後開的對話。
 - 剛失敗的對話可能暫時留在名單上，下一條新對話開出來就會消失。
 - `session-persistence` 關掉時沒有 `live`。

@@ -222,3 +222,77 @@ describe('--patch 與工作區（#2162）', () => {
     expect(existsSync(join(dir, 'plugin-journal.jsonl'))).toBe(false);
   });
 });
+
+describe('MCP 列的生效時機（#4181）', () => {
+  const MCP_ROW = [
+    '- insert:',
+    '    - id: mcp',
+    "      name: '@nexus/plugin-mcp'",
+    "      config: { serverName: notes, connection: { transport: http, url: 'http://127.0.0.1:1/a' } }",
+    '',
+  ].join('\n');
+  const NEW_CONFIG = `serverName: notes\nconnection: { transport: http, url: 'http://127.0.0.1:1/b' }\n`;
+  const COMPOSITION = '組合模式下 MCP 只照 serve 啟動時的名單連';
+
+  /** 依序做 `disable`、`enable`、`config set`、`config reset`，回每一步的「生效」那一行。 */
+  async function effects(patch?: string): Promise<string[]> {
+    const { dir, env } = home();
+    seedHomePatch(dir, MCP_ROW);
+    const flags: string[] = [];
+    if (patch !== undefined) {
+      const file = join(temps.tempDir('nexus-plugin-cli-patch-'), 'p.yml');
+      writeFileSync(file, patch);
+      flags.push('--patch', file);
+    }
+    const lines: string[] = [];
+    for (const argv of [
+      ['disable', 'mcp'],
+      ['enable', 'mcp'],
+      ['config', 'set', 'mcp', '--file', '-'],
+      ['config', 'reset', 'mcp'],
+    ]) {
+      const { code, out, err } = await run([...argv, ...flags], env, NEW_CONFIG);
+      expect(code, err.join('\n')).toBe(0);
+      expect([...out, ...err].join('\n')).not.toContain('127.0.0.1');
+      lines.push(out.find((line) => line.startsWith('  生效：')) ?? '');
+    }
+    return lines;
+  }
+
+  const NEXT = '  生效：新對話生效（下一條 thread 起）；開著的對話不變';
+
+  it('出貨設定開著組合模式：停用是新對話生效，啟用、改設定、恢復要重啟並講明照設定判斷', async () => {
+    const [disabled, ...rest] = await effects();
+    expect(disabled).toBe(NEXT);
+    for (const line of rest) {
+      expect(line).toContain(COMPOSITION);
+      expect(line).toContain('--process-model');
+      expect(line).not.toContain('新對話生效');
+    }
+  });
+
+  it.each([
+    ['composition 關著', 'mode: per-thread'],
+    ['single', 'mode: single\n    composition: true'],
+  ])('--patch 把組合模式關掉（%s）：四種都是新對話生效', async (_name, config) => {
+    expect(await effects(`- id: process-model\n  config:\n    ${config}\n`)).toEqual(
+      Array<string>(4).fill(NEXT),
+    );
+  });
+
+  it('設定關著、--patch 打開：照開著講', async () => {
+    const { dir, env } = home();
+    seedHomePatch(dir, `${MCP_ROW}- id: process-model\n  config:\n    mode: single\n`);
+    const file = join(temps.tempDir('nexus-plugin-cli-patch-'), 'p.yml');
+    writeFileSync(
+      file,
+      '- id: process-model\n  config:\n    mode: per-thread\n    composition: true\n',
+    );
+    const { out } = await run(
+      ['config', 'set', 'mcp', '--file', '-', '--patch', file],
+      env,
+      NEW_CONFIG,
+    );
+    expect(out.join('\n')).toContain(COMPOSITION);
+  });
+});

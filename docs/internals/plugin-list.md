@@ -103,6 +103,7 @@ serve 記 `failed` 和 `self-disabled` 時最多等鎖 2 秒，寫不成只記�
 ## 對照快照
 
 - 「執行中」是啟動時讀到、試組過的那一份。`next-thread` 的列改了之後，新對話其實已經在用新的。
+- 組合模式下宿主只照啟動時的名單連 MCP（`host-mcp-servers.ts`），所以改過的 MCP 列另判 `restart`。組合模式開著沒有只問 `compositionModeOn`（`settings/process-model.ts`）：啟動器、寫入口、對照快照共用。
 - `live` 在組裝成功之後才綁，只算真的掛上的列，只記主對話。`startup-read` 的列不算。
 - `version` 是列 `id`、模組名和設定的帶鍵雜湊，鍵在 `config-hash-key.json`。落盤關掉時不建鍵檔，所以沒有 `live`。
 - 對話建到最後才失敗時，放掉綁定只動記憶體，檔案要到下一次寫快照才更新。
