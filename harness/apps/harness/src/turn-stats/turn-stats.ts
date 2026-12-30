@@ -299,7 +299,6 @@ export class TurnStatsService implements TurnStats {
   }
 
   #spawn(table: TurnStatsWorkerData): Session {
-    // 副檔名跟這個模組一樣：開發時是 `.ts`（`execArgv` 的 loader 會繼承過去），編好的是 `.js`。
     const worker = new Worker(workerEntry(), {
       workerData: table,
       resourceLimits: { maxOldGenerationSizeMb: workerHeapMiB() },
@@ -363,12 +362,13 @@ function building({ progress }: Session): TurnStatsBuilding {
 }
 
 /**
- * worker 的入口檔。編出來時這個模組可能在 `lib/` 的共用 chunk 裡，入口固定在 `lib/turn-stats/`；開發時在 `src/turn-stats/`。
+ * worker 的入口檔。編出來時這個模組可能在 `lib/` 的共用 chunk 裡，入口固定在 `lib/turn-stats/`；開發時在 `src/turn-stats/`，
+ * 經 `turn-stats-worker-source.mjs` 起。
  */
 function workerEntry(): URL {
   const extension = extname(import.meta.filename);
   return new URL(
-    extension === '.ts' ? './turn-stats-worker.ts' : './turn-stats/turn-stats-worker.js',
+    extension === '.ts' ? './turn-stats-worker-source.mjs' : './turn-stats/turn-stats-worker.js',
     import.meta.url,
   );
 }
