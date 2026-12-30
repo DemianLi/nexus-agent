@@ -784,3 +784,148 @@ describe('推送只帶最新一輪的細節（重新整理後的真實形狀）'
     expect(isOpen(groups()[3]!)).toBe(true);
   });
 });
+
+describe('判斷的兩個方向', () => {
+  function live(state: ConversationState, puller?: ReturnType<typeof createTrajectoryPuller>) {
+    const store = createConversationStore(state);
+    localStorage.setItem(LAYOUT_KEY_PREFIX + 't', JSON.stringify(open));
+    function Probe() {
+      const api = useRightSidebar();
+      return (
+        <button type="button" onClick={() => api?.revealTurn(100)}>
+          看這一輪
+        </button>
+      );
+    }
+    render(
+      <WithRightSidebar sources={{ conversation: store, trajectoryPull: puller }}>
+        <RightSidebarToggle />
+        <Probe />
+      </WithRightSidebar>,
+    );
+    return store;
+  }
+  const rounds = (n: number) => scenario(Array.from({ length: n }, () => ({}))).state;
+
+  it('停在最上面、什麼都沒打開：新的一輪進來，畫的組數不變', async () => {
+    const store = live(rounds(TURN_PAGE));
+    await act(async () => {});
+    await act(async () => store.set(rounds(TURN_PAGE + 1)));
+    expect(groups()).toHaveLength(TURN_PAGE);
+  });
+
+  it('已經往下捲、什麼都沒打開：新的一輪進來，最舊那一組不被擠掉', async () => {
+    const store = live(rounds(TURN_PAGE));
+    await act(async () => {});
+    screen.getByTestId('right-sidebar-panel-trace').scrollTop = 80;
+    await act(async () => store.set(rounds(TURN_PAGE + 1)));
+    expect(groups()).toHaveLength(TURN_PAGE + 1);
+  });
+
+  it('「看這一輪」落在細節已經有的輪：不另外拉', async () => {
+    const trajectoryTurn = vi.fn(() => new Promise<never>(() => {}));
+    live(rounds(2), createTrajectoryPuller({ trajectoryTurn }, 't'));
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: '看這一輪' }));
+    await act(async () => {});
+    expect(trajectoryTurn).not.toHaveBeenCalled();
+  });
+
+  it('打開的組不是只有摘要的：給了拉取進度也不畫載入鈕', () => {
+    render(
+      <TurnGroup
+        turn={{ key: 'k', rows: [], legacy: true }}
+        latest={false}
+        open
+        onToggle={() => {}}
+        names={new Map()}
+        missing={undefined}
+        revealed={false}
+        onLocate={() => {}}
+        pullStatus={{ kind: 'idle' }}
+        onPull={() => {}}
+      />,
+    );
+    expect(screen.queryByTestId('trace-pull')).toBeNull();
+  });
+
+  it('摘要不滿一頁、沒有略掉的：不畫「顯示更早的摘要」也不寫略掉幾輪', async () => {
+    mount(scenario([{}], { digests: { digests: [digest(1, { seq: 1 })] } }).state);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: /更早的 1 輪/ }));
+    expect(screen.queryByTestId('trace-more-digests')).toBeNull();
+    expect(screen.queryByTestId('trace-omitted')).toBeNull();
+  });
+
+  it('只有連摘要都沒留下的輪：摘要區照樣畫', async () => {
+    mount(scenario([{}], { digests: { omitted: 3 } }).state);
+    await act(async () => {});
+    expect(screen.getByTestId('trace-digests')).toBeTruthy();
+  });
+
+  it('進行中、沒有任何呼叫、有 server 時鐘：耗時照算', async () => {
+    vi.spyOn(serverClock, 'now').mockReturnValue(T + 4_000);
+    const script = new Script();
+    mount(
+      withTrajectory(
+        reduceAll(emptyConversation(), [script.running()]),
+        script,
+        view([turn(1, { end: undefined, durationMs: undefined })]),
+      ),
+    );
+    await act(async () => {});
+    expect(screen.getAllByTestId('trace-stat')[0]!.textContent).toBe('耗時3 秒');
+  });
+
+  it.each([
+    [{ calls: 2 }, '整條對話模型 2 次'],
+    [{ modelMs: 3_000 }, '整條對話模型 3 秒'],
+    [{ toolMs: 3_000 }, '整條對話工具 3 秒（加總）'],
+  ])('「整條對話」只有 %o：寫 %s', (overview, text) => {
+    render(<OverviewView overview={overview} />);
+    expect(screen.getByTestId('trace-overview').textContent).toBe(text);
+  });
+
+  it('主數字的數字不降級，只有單位降級', async () => {
+    mount(scenario([{ durationMs: 3_000 }]).state);
+    await act(async () => {});
+    const value = screen.getAllByTestId('trace-stat')[0]!.querySelector('dd')!;
+    expect([...value.querySelectorAll('span.text-ui')].map((el) => el.textContent).join('')).toBe(
+      ' 秒',
+    );
+  });
+
+  it.each([
+    ['結算通知', { kind: 'notice' as const, source: 'subagent-settled' as const }],
+    [
+      '子代理來信',
+      { kind: 'agent-message' as const, senderSessionId: 's', runId: 'r', text: '回報' },
+    ],
+  ])('沒有投影、更早的組由%s開頭：拿它當標題', async (_name, opener) => {
+    const script = new Script();
+    const state = reduceAll(emptyConversation(), [
+      script.running(),
+      ...script.human('inbox:2', '新的'),
+      script.completed(),
+    ]);
+    mount({ ...state, entries: [{ ...opener, id: 'x' }, ...state.entries] });
+    await act(async () => {});
+    expect(within(groups()[1]!).getByTestId('trace-turn-title').textContent).not.toBe('更早的內容');
+  });
+
+  it('即時的開輪句只帶位置、沒有 history 鍵：照位置歸到只有摘要的那一輪', () => {
+    const script = new Script();
+    const state = withTrajectory(
+      reduceAll(emptyConversation(), []),
+      script,
+      view([turn(2)], { digests: [digest(1)] }),
+    );
+    const live = { kind: 'human' as const, id: 'inbox:a', inboxId: 'a', text: '舊', turnSeq: 100 };
+    expect(traceModel({ ...state, entries: [live] }).turns[0]!.seq).toBe(100);
+  });
+
+  it('沒有掛著中斷：標頭沒有 `waiting` 這一格', () => {
+    const { state } = scenario([{}]);
+    expect('waiting' in traceModel(state).turns.at(-1)!.head!).toBe(false);
+  });
+});

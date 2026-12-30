@@ -1506,3 +1506,97 @@ describe('瀏覽器量觀測分頁：讀者離開面板', () => {
     expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
   });
 });
+
+describe.each([
+  ['滑鼠', 'click'],
+  ['鍵盤', 'Enter'],
+] as const)('瀏覽器量觀測分頁：按不屬於任何一行的按鈕（%s），畫面不跳', (_name, how) => {
+  const PANE = '[data-testid="right-sidebar-panel-trace"]';
+  const open = async (state: 'more' | 'last' | 'digests' | 'rows') => {
+    const page = await openOverlay('trace-live', 'light', {
+      marks: {},
+      viewport: { width: 1280, height: 700 },
+    });
+    await page
+      .locator(`[data-guard-long="${state}"]`)
+      .evaluate((el) => (el as HTMLElement).click());
+    await settle(page);
+    return page;
+  };
+  /** 把按鈕捲到視窗中間、按下，回前後的捲動量。 */
+  const press = async (page: Page, selector: string) => {
+    const button = page.locator(selector).first();
+    await button.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await settle(page);
+    const top = () => page.locator(PANE).evaluate((el) => el.scrollTop);
+    const before = await top();
+    if (how === 'click') await button.click();
+    else {
+      await button.focus();
+      await page.keyboard.press('Enter');
+    }
+    await settle(page);
+    return { before, after: await top() };
+  };
+  const turns = (page: Page) => page.locator('[data-testid="trace-turn"]').count();
+
+  test.each([
+    ['按完還有更早的輪', 'more', 24],
+    ['按完沒有更早的輪', 'last', 20],
+  ] as const)('顯示更早的輪：%s', async (_case, state, total) => {
+    const page = await open(state);
+    const { before, after } = await press(page, '[data-testid="trace-more-turns"]');
+    expect(before).toBeGreaterThan(0);
+    expect(await turns(page)).toBe(total);
+    expect(Math.abs(after - before)).toBeLessThanOrEqual(1);
+  });
+
+  test('顯示更早的摘要', async () => {
+    const page = await open('digests');
+    await page.locator(`${'[data-testid="trace-digests"]'} button`).first().click();
+    await settle(page);
+    const { before, after } = await press(page, '[data-testid="trace-more-digests"]');
+    expect(await page.locator('[data-testid="trace-digest"]').count()).toBe(40);
+    expect(Math.abs(after - before)).toBeLessThanOrEqual(1);
+  });
+
+  test('顯示更早的列', async () => {
+    const page = await open('rows');
+    const { before, after } = await press(page, '[data-testid="trace-more-rows"]');
+    expect(await page.locator('[data-testid="trace-row"]').count()).toBeGreaterThan(200);
+    expect(Math.abs(after - before)).toBeLessThanOrEqual(1);
+  });
+
+  test('載入這一輪的細節', async () => {
+    const page = await open('digests');
+    await page.locator(`${'[data-testid="trace-digests"]'} button`).first().click();
+    await settle(page);
+    const { before, after } = await press(
+      page,
+      '[data-testid="trace-digest"] [data-testid="trace-pull"][data-status="idle"] button',
+    );
+    expect(Math.abs(after - before)).toBeLessThanOrEqual(1);
+  });
+
+  test('時間線的長條：捲到那一列之後，新的內容進來那一列不動', async () => {
+    const page = await open('rows');
+    const bar = page.locator('[data-testid="trace-timeline-span"]').last();
+    if (how === 'click') await bar.click({ force: true });
+    else {
+      await bar.focus();
+      await page.keyboard.press('Enter');
+    }
+    await settle(page);
+    const key = await page
+      .locator('[data-testid="trace-row"][data-revealed]')
+      .getAttribute('data-row-key');
+    const marked = page.locator(`[data-testid="trace-row"][data-row-key="${key}"]`);
+    const top = () => marked.evaluate((el) => el.getBoundingClientRect().top);
+    const before = await top();
+    await page
+      .locator('[data-guard-long="rows-grown"]')
+      .evaluate((el) => (el as HTMLElement).click());
+    await settle(page);
+    expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
+  });
+});

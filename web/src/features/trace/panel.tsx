@@ -146,7 +146,6 @@ const Timeline = memo(function Timeline({
   useLayoutEffect(() => {
     const key = refocus.current;
     refocus.current = undefined;
-    if (key === undefined) return;
     [...(section.current?.querySelectorAll<HTMLElement>('[data-turn-key]') ?? [])]
       .find((element) => element.dataset['turnKey'] === key)
       ?.querySelector<HTMLElement>('[data-reveal-target]')
@@ -365,18 +364,18 @@ const Timeline = memo(function Timeline({
     const seq = handoff.pending();
     if (seq === undefined || pull === undefined || statusOf(pull, seq).kind === 'loading') return;
     const at = model.turns.findIndex((turn) => turn.seq === seq);
-    const key = model.turns[at]?.key;
-    const closed = key !== undefined && !opened.has(key);
-    if (at >= 0 && (model.turns.length - at > shown || closed) && focusLost()) {
+    // 拉回來的那一輪收著（或在「顯示更早的輪」後面）就先打開它，畫出來之後再交焦點。
+    const turn = model.turns[at];
+    if (turn && !opened.has(turn.key) && focusLost()) {
       setShown((count) => Math.max(count, model.turns.length - at));
-      if (key !== undefined) open(key, true);
+      open(turn.key, true);
       return;
     }
     const group = section.current?.querySelector<HTMLElement>(mainTurnSelector(seq));
     handoff.land(group?.querySelector<HTMLElement>('[data-reveal-target]') ?? section.current, {
       scroll: true,
     });
-  }, [pull, model, shown, opened, open, handoff]);
+  }, [pull, model, opened, open, handoff]);
   const statusFor = useMemo(
     () =>
       pull === undefined || puller === undefined ? undefined : (seq: number) => statusOf(pull, seq),
@@ -425,11 +424,7 @@ const Timeline = memo(function Timeline({
                 revealed={turn.seq !== undefined && turn.seq === revealedSeq}
                 onLocate={onLocate}
                 canLoadThrough={loadThrough !== undefined}
-                pullStatus={
-                  turn.summaryOnly === true && turn.seq !== undefined
-                    ? statusFor?.(turn.seq)
-                    : undefined
-                }
+                pullStatus={turn.seq === undefined ? undefined : statusFor?.(turn.seq)}
                 onPull={onPull}
                 onArm={onArm}
               />
@@ -446,7 +441,7 @@ const Timeline = memo(function Timeline({
               {TRACE_MORE_TURNS_LABEL}（還有 {hiddenTurns} 組）
             </Button>
           )}
-          {model.structured && (model.digests.length > 0 || model.omitted > 0) && (
+          {(model.digests.length > 0 || model.omitted > 0) && (
             <Digests
               digests={model.digests}
               omitted={model.omitted}

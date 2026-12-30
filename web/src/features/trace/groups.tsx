@@ -81,17 +81,15 @@ export function TurnGroup({
   // 更早的沒有輪的組：收著時拿開頭那一列當標題，打開後那一列就不重複。
   const lead = turn.rows[0];
   const leadTitle =
-    head === undefined &&
     !latest &&
     (lead?.kind === 'input' || lead?.kind === 'notice' || lead?.kind === 'agent-message') &&
     lead.summary !== ''
       ? lead
       : undefined;
   const titledKey = head === undefined ? leadTitle?.key : prompt?.key;
-  const all =
-    titledKey === undefined ? turn.rows : turn.rows.filter((row) => row.key !== titledKey);
+  const all = turn.rows.filter((row) => row.key !== titledKey);
   const hiddenRows = Math.max(0, all.length - shown);
-  const rows = hiddenRows === 0 ? all : all.slice(hiddenRows);
+  const rows = all.slice(hiddenRows);
   const rowsRef = useRef(all);
   rowsRef.current = all;
   const list = useRef<HTMLOListElement>(null);

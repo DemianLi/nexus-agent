@@ -16,11 +16,14 @@ function Pane({
   tops,
   height = 400,
   head,
+  group = false,
 }: {
   tops: readonly number[];
   height?: number;
   /** 最新一輪大標頭在內容裡的位置；沒給就沒有。 */
   head?: number;
+  /** 每一行包在同一組裡，組有自己的標頭（內含一個可聚焦的標題）。 */
+  group?: boolean;
 }) {
   const pane = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -34,7 +37,19 @@ function Pane({
             <header data-testid="trace-turn-head" data-top={head} />
           </section>
         )}
-        {tops.map((top, index) =>
+        {group && (
+          <section data-turn-key="g">
+            <header data-testid="trace-turn-head" data-top={0}>
+              <h2 tabIndex={-1} data-top={0}>
+                標題
+              </h2>
+            </header>
+            <div data-testid="trace-row" data-top={tops[0]} tabIndex={-1}>
+              組裡的行
+            </div>
+          </section>
+        )}
+        {(group ? [] : tops).map((top, index) =>
           Number.isNaN(top) ? null : (
             <div key={index} data-testid="trace-row" data-top={top} tabIndex={-1}>
               {index}
@@ -228,5 +243,33 @@ describe('useReadingLine', () => {
     view.rows()[1]!.focus();
     view.scrollTo(0);
     expect(reading()).toBe(false);
+  });
+
+  it('組裡的一行自己就是基準，不拿那一組的標頭代替', () => {
+    const view = render(<Pane tops={[40]} group />);
+    const pane = view.getByTestId('pane');
+    view.getByText('組裡的行').focus();
+    view.rerender(<Pane tops={[70]} group />);
+    expect(pane.scrollTop).toBe(30);
+  });
+
+  it('焦點在標頭裡的標題、標頭整顆換掉：照新的標頭接著守', () => {
+    const view = render(<Pane tops={[40]} group />);
+    view.getByText('標題').focus();
+    const header = view.getByTestId('trace-turn-head');
+    const fresh = header.cloneNode(true) as HTMLElement;
+    fresh.dataset['top'] = '25';
+    header.replaceWith(fresh);
+    view.rerender(<Pane tops={[40]} group />);
+    expect(view.getByTestId('pane').scrollTop).toBe(25);
+  });
+
+  it('墊高度時算進面板的上下內距', () => {
+    const view = mount([0, 20], 40);
+    view.pane.style.paddingTop = '12px';
+    view.rows()[1]!.focus();
+    view.update([50, 70], 90);
+    // 要捲到 50、視窗高 100，內容高 90 加上下內距 24。
+    expect(view.tail.style.height).toBe('36px');
   });
 });

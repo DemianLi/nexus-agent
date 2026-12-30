@@ -1056,6 +1056,59 @@ function traceLiveState(rounds: number, lastCalls = 4): ConversationState {
 /** 新的一輪分幾次長高時，每一步有幾次呼叫。 */
 const TRACE_GROWTH = [1, 2, 4, 8];
 
+/** 很長的對話：`rounds` 輪、更早的 `digests` 輪只剩摘要、最新一輪 `calls` 次呼叫。量不屬於任何一行的按鈕按下去畫面跳不跳。 */
+function traceLongState(rounds: number, digests = 0, calls = 4): ConversationState {
+  const script = new Script();
+  const frames: Event[] = [];
+  const turns = Array.from({ length: rounds }, (_, index) => {
+    const n = digests + index + 1;
+    frames.push(
+      script.running(),
+      ...script.human(`history-${n * 100}`, `第 ${n} 句話`),
+      ...script.ai(`a${n}`, { text: `第 ${n} 則回覆` }),
+      script.completed(),
+    );
+    return turn(n, {
+      calls: Array.from({ length: index === rounds - 1 ? calls : 1 }, (_, i) =>
+        call(n * 1000 + i, {
+          time: 1_700_000_000_000 + n * 1000,
+          endTime: 1_700_000_000_000 + n * 1000 + 200,
+          ...(i === 0
+            ? {
+                reply: {
+                  seq: n * 100,
+                  time: 0,
+                  messageId: `run-a${n}`,
+                  textChars: 1,
+                  reasoningChars: 0,
+                  toolCalls: 0,
+                },
+              }
+            : {}),
+        }),
+      ),
+    });
+  });
+  return withTrajectory(
+    reduceAll(emptyConversation(), frames),
+    script,
+    // 摘要的位置避開 `trace-live` 原本那幾輪：拉取的快取還記得它們。
+    view(turns, {
+      digests: Array.from({ length: digests }, (_, i) => digest(i + 1, { seq: i + 1 })),
+    }),
+  );
+}
+
+/** `data-guard-long` 的四種長對話。 */
+const TRACE_LONG = {
+  more: () => traceLongState(40),
+  last: () => traceLongState(20),
+  digests: () => traceLongState(2, 50),
+  rows: () => traceLongState(1, 0, 260),
+  /** 同 `rows`，最新一輪又多兩次呼叫。 */
+  'rows-grown': () => traceLongState(1, 0, 262),
+};
+
 /** 按一下就多一輪（`data-guard-next` 一次到位、`data-guard-grow` 按一次長一步），量新的一輪進來時畫面動了什麼。 */
 function TraceLivePage() {
   const [sources] = useState(() => {
@@ -1064,18 +1117,36 @@ function TraceLivePage() {
       LAYOUT_KEY_PREFIX + threadId,
       JSON.stringify({ open: true, tabs: [{ kind: 'trace' }], active: 'trace' }),
     );
-    return { threadId, conversation: createConversationStore(traceLiveState(6)) };
+    return {
+      threadId,
+      conversation: createConversationStore(traceLiveState(6)),
+      // 拉細節一律不回：量的是按下去那一刻。
+      trajectoryPull: createTrajectoryPuller(
+        { trajectoryTurn: () => new Promise(() => {}) },
+        threadId,
+      ),
+    };
   });
   const grown = useRef(0);
   return (
     <RightSidebarProvider
       threadId={sources.threadId}
-      sources={{ conversation: sources.conversation }}
+      sources={{ conversation: sources.conversation, trajectoryPull: sources.trajectoryPull }}
     >
       <div style={{ display: 'flex', height: '100vh' }}>
         <main style={{ flex: 1, minWidth: 0, padding: 16 }}>
           <RightSidebarToggle />
           <input aria-label="面板外的輸入框" data-guard-composer="" />
+          {Object.entries(TRACE_LONG).map(([name, state]) => (
+            <button
+              key={name}
+              type="button"
+              data-guard-long={name}
+              onClick={() => sources.conversation.set(state())}
+            >
+              {name}
+            </button>
+          ))}
           <button
             type="button"
             data-guard-grow=""

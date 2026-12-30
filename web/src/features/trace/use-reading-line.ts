@@ -107,7 +107,8 @@ export function useReadingLine(
     const content = inner.offsetHeight + padding * 2;
     spare.style.height = `${Math.max(0, want + box.clientHeight - content)}px`;
     box.scrollTop = want;
-    if (held.current !== undefined && line === undefined) pick();
+    // 照現在的版面重記：剛按過按鈕、或記著的那一行不見了，也在這裡接上。
+    pick();
   }, [pane, body, tail, contentTop, pick]);
 
   // 每次畫完先補一次；之後的高度變化（串流長高、展開、字型載入）由 `ResizeObserver` 在版面算好、畫出來之前補。
@@ -133,8 +134,17 @@ export function useReadingLine(
       touched.current = undefined;
       pick();
     };
-    document.addEventListener('pointerdown', onLeave, true);
+    document.addEventListener('pointerdown', onLeave);
     document.addEventListener('focusin', onLeave);
+    // 按的不是任何一行（顯示更早的輪、摘要、列）：這一下造成的版面變動不補，不然按鈕被留在原位，新展開的全跑到視窗上面。
+    // 版面照按下後的樣子重記；沒有重畫、沒有改高度的按鈕由下一格畫面重記。
+    let frame = 0;
+    const onPress = (event: Event) => {
+      if ((event.target as HTMLElement).closest(LINES) !== null) return;
+      held.current = undefined;
+      frame = requestAnimationFrame(pick);
+    };
+    box.addEventListener('click', onPress);
     box.addEventListener('pointerdown', onTouch);
     box.addEventListener('focusin', onTouch);
     box.addEventListener('scroll', onScroll, { passive: true });
@@ -142,8 +152,10 @@ export function useReadingLine(
       typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => settle());
     observer?.observe(inner);
     return () => {
-      document.removeEventListener('pointerdown', onLeave, true);
+      document.removeEventListener('pointerdown', onLeave);
       document.removeEventListener('focusin', onLeave);
+      cancelAnimationFrame(frame);
+      box.removeEventListener('click', onPress);
       box.removeEventListener('pointerdown', onTouch);
       box.removeEventListener('focusin', onTouch);
       box.removeEventListener('scroll', onScroll);

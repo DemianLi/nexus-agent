@@ -186,7 +186,7 @@ export function structuredTurns(
   // 已載入內文、但還只有摘要的輪：自己一組（有輪號與失敗數，可以載入細節），不再列在摘要區。
   const loaded: TraceTurn[] = digests.flatMap(({ head, seq }) => {
     const rows = summarized.get(seq);
-    return rows === undefined || rows.length === 0
+    return rows === undefined
       ? []
       : [{ key: `turn-${seq}`, seq, head, rows, legacy: false, summaryOnly: true as const }];
   });
@@ -223,9 +223,9 @@ function ownersOf(items: readonly Item[], known: ReadonlySet<number>): (number |
       entry.kind === 'notice' ||
       entry.kind === 'agent-message'
     ) {
-      const history = /^history-(\d+)$/.exec(entry.id)?.[1];
-      const seq = human?.turnSeq ?? (history === undefined ? undefined : Number(history));
-      if (seq !== undefined && known.has(seq)) owner = seq;
+      // 沒有位置的是 `NaN`，認不得。
+      const seq = human?.turnSeq ?? Number(/^history-(\d+)$/.exec(entry.id)?.[1]);
+      if (known.has(seq)) owner = seq;
       else if (human?.turnSeq !== undefined) owner = undefined;
     }
     return owner;

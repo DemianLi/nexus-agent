@@ -422,3 +422,15 @@ describe('seed：停在中斷點收尾的那一輪', () => {
     expect(turns.get(100)!.final).toBe(false);
   });
 });
+
+describe('seed：完成收尾但沒有停在中斷點、工具還在跑', () => {
+  it('不收', () => {
+    const puller = createTrajectoryPuller({ trajectoryTurn: vi.fn() }, 't');
+    puller.seed([
+      turn(1, {
+        calls: [call(5, { tools: [tool('c', { status: 'running' })] })],
+      }),
+    ]);
+    expect([...puller.getSnapshot().turns.keys()]).toEqual([]);
+  });
+});
