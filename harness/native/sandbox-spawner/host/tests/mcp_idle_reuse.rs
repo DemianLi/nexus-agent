@@ -14,7 +14,7 @@ use nexus_host::mcp::config::Server;
 use nexus_host::mcp::connection::connect;
 use nexus_host::mcp::pool::Log;
 use nexus_host::proxy::ProxyPolicy;
-use nexus_host::tls::{client_config, http_client};
+use nexus_host::tls::{client_config, HttpClients};
 use rmcp::model::CallToolRequestParams;
 use serde_json::{json, Value};
 
@@ -60,7 +60,7 @@ fn serve(inner: Handler, calls: Calls) -> u16 {
 }
 
 /// 假 server 起在 `calls` 上，用 `client` 連 `url(埠)`、呼叫一次工具：要成功，而且是那條連線上的第一個請求。
-async fn call_once(client: impl Fn(u16) -> reqwest::Client, url: impl Fn(u16) -> String) {
+async fn call_once(client: impl Fn(u16) -> HttpClients, url: impl Fn(u16) -> String) {
     let calls: Calls = Arc::default();
     let fake = FakeMcp::with_tools(true, &["a"]);
     let port = serve(handler(fake, Arc::default()), Arc::clone(&calls));
@@ -102,7 +102,7 @@ async fn 走代理時_tools_call_也不送在重用的連線上() {
                     .expect("JSON");
             let policy = ProxyPolicy::parse(&policy).expect("政策");
             let config = client_config(&fixture("ca-a.pem")).expect("根");
-            http_client(config, &policy).expect("客戶端")
+            HttpClients::new(config, policy)
         },
         |_| "http://mcp.nexus.test/mcp".into(),
     )

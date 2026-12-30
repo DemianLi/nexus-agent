@@ -323,6 +323,7 @@ describe('一輪開頭的那一句 @ 了別的會話', () => {
     const claimed = inboxPushes(run.frames).find((push) => push.claimed !== undefined)!.claimed;
     expect(claimed).toEqual({
       id: 'm1',
+      seq: 1,
       text: '看 @甲',
       references: [{ sessionId: 'a', label: '甲' }],
     });

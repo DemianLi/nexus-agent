@@ -1257,7 +1257,7 @@ class SandboxSpawner(unittest.TestCase):
         self.assertLess(names.index('clippy'), names.index('編譯'))
 
     def test_only_the_e2e_per_thread_job_skips_lint_and_tests(self) -> None:
-        """e2e (per-thread) 只要 release 的監督行程（#2809）：`test` 預設 'true'，略過的是 fmt、clippy 與兩輪測試，編譯不略過、快取只還原不存；
+        """e2e (per-thread) 只要 release 的監督行程（#2809）：`test` 預設 'true'，略過的是 fmt、clippy 與兩步測試，編譯不略過、快取只還原不存；
         只有那一個 job 帶 'false'，其餘用到 action 的 job（含發版）不帶，照舊跑測試。"""
         action = load(SPAWNER_ACTION)
         self.assertEqual(action['inputs']['test']['default'], 'true')
@@ -1355,19 +1355,33 @@ class SandboxSpawner(unittest.TestCase):
             self.assertIn('--features test-hooks', test['run'])
             self.assertEqual(test['env']['NEXUS_REQUIRE_LANDLOCK'], '1')
 
-    def test_both_test_rounds_go_through_the_parallel_script(self) -> None:
-        """兩輪共用一支腳本，差別只有 musl target（#4624）。整步比對：多一個 `continue-on-error`、少一個參數或改掉 `if` 都要紅。"""
-        script = 'python3 "${{ github.workspace }}/.github/scripts/cargo_test_parallel.py"'
-        args = '--locked --workspace --no-fail-fast --features test-hooks'
-        expected = {'測試（musl）': f'{script} {args} --target "$SPAWNER_TARGET"', '測試（glibc 的子行程）': f'{script} {args}'}
-        for name, run in expected.items():
+    def test_the_two_test_steps_are_exactly_these(self) -> None:
+        """musl 那一輪跑整個 workspace（#4624）；glibc 那一步用 musl 的 spawner 對一支 glibc 的 probe 跑 `tests/spawner.rs`（#4630）。
+        整步比對：多一個 `continue-on-error`、少一個參數、拿掉 env 或改掉 `if` 都要紅。"""
+        built = '${{ github.workspace }}/' + SPAWNER_CRATE + '/target/debug/examples/probe'
+        expected = {
+            '測試（musl）': (
+                {'NEXUS_REQUIRE_LANDLOCK': '1'},
+                'python3 "${{ github.workspace }}/.github/scripts/cargo_test_parallel.py" '
+                '--locked --workspace --no-fail-fast --features test-hooks --target "$SPAWNER_TARGET"',
+            ),
+            '測試（glibc 的子行程）': (
+                {'NEXUS_REQUIRE_LANDLOCK': '1', 'NEXUS_SPAWNER_TEST_PROBE': built},
+                'cargo build --locked --example probe\n'
+                'cargo test --locked --workspace --features test-hooks --target "$SPAWNER_TARGET" --test spawner'
+                ' 2>&1 | tee "$RUNNER_TEMP/spawner-glibc-probe.txt"\n'
+                "grep -q 'probe：.*（glibc，' \"$RUNNER_TEMP/spawner-glibc-probe.txt\"\n"
+                "grep -Eq 'test result: ok\\. [1-9][0-9]* passed' \"$RUNNER_TEMP/spawner-glibc-probe.txt\"\n",
+            ),
+        }
+        for name, (env, run) in expected.items():
             with self.subTest(name):
                 self.assertEqual(self.steps[name], {
                     'name': name,
                     'if': "inputs.test == 'true'",
                     'shell': 'bash',
                     'working-directory': SPAWNER_CRATE,
-                    'env': {'NEXUS_REQUIRE_LANDLOCK': '1'},
+                    'env': env,
                     'run': run,
                 })
         names = list(self.steps)
@@ -1375,13 +1389,15 @@ class SandboxSpawner(unittest.TestCase):
         self.assertEqual(names[at:at + 3], ['編譯', *expected])
 
     def test_ships_and_tests_the_static_musl_build(self) -> None:
-        """出貨的是 musl 版（#1827 D61 a）：編與 musl 那輪測試都帶 musl target，target 由安裝那一步依架構裝好。"""
+        """出貨的是 musl 版（#1827 D61 a）：編與兩步測試的 spawner 都帶 musl target，target 由安裝那一步依架構裝好。"""
         install = self.steps['安裝釘住的 Rust']['run']
         self.assertIn('--target "$(uname -m)-unknown-linux-musl"', install)
         self.assertIn('SPAWNER_TARGET=$(uname -m)-unknown-linux-musl', install)
         self.assertIn('--target "$SPAWNER_TARGET"', self.steps['編譯']['run'])
         self.assertIn('--target "$SPAWNER_TARGET"', self.steps['測試（musl）']['run'])
-        self.assertNotIn('--target', self.steps['測試（glibc 的子行程）']['run'])
+        probe, test = self.steps['測試（glibc 的子行程）']['run'].splitlines()[:2]
+        self.assertNotIn('--target', probe, 'probe 不帶 target，才是 glibc 版')
+        self.assertIn('--target "$SPAWNER_TARGET"', test)
         bundle = (ROOT / 'harness' / 'native' / 'sandbox-spawner' / 'bundle.sh').read_text(encoding='utf-8')
         self.assertIn('target="$(uname -m)-unknown-linux-musl"', bundle)
 

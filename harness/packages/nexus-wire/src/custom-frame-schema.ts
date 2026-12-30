@@ -93,6 +93,11 @@ function declareCustomFrames(object: typeof z.strictObject) {
     source: WireClaimedSourceSchema.optional(),
   });
 
+  const WireClaimedTurnInputSchema = obj({
+    ...WireClaimedInputSchema.unwrap().shape,
+    seq: z.number().optional(),
+  });
+
   const WireSummaryThresholdSchema = obj({
     type: z.enum(['messages', 'tokens']),
     value: z.number(),
@@ -172,7 +177,7 @@ function declareCustomFrames(object: typeof z.strictObject) {
     [INBOX]: obj({
       items: list(WireQueuedInputSchema),
       nextStep: list(WireQueuedInputSchema).optional(),
-      claimed: WireClaimedInputSchema.optional(),
+      claimed: WireClaimedTurnInputSchema.optional(),
       claimedNextStep: list(WireClaimedInputSchema).optional(),
     }),
     [SETTLE_NOTICE]: obj({
@@ -234,6 +239,7 @@ function declareCustomFrames(object: typeof z.strictObject) {
       WireClaimedSourceSchema,
       WireQueuedInputSchema,
       WireClaimedInputSchema,
+      WireClaimedTurnInputSchema,
       WireSummaryThresholdSchema,
       WireContextMessagePartsSchema,
       WireContextBreakdownSchema,

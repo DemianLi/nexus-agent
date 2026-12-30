@@ -261,7 +261,8 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
           const body = model.bodies.findLast(
             (candidate) =>
               isMainCall(candidate) &&
-              textOf(candidate.messages.at(-1)!).includes(`看看-${thread}`),
+              // 最後一則可能是「沒連上」的狀態訊息，接在使用者那一句後面。
+              candidate.messages.some((message) => textOf(message).includes(`看看-${thread}`)),
           );
           if (body === undefined) throw new Error(`模型沒收到「看看-${thread}」那一次`);
           return { took, tool: JSON.stringify(body.tools ?? []).includes('quorzz_probe') };

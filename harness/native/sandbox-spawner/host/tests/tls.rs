@@ -12,6 +12,7 @@ use nexus_host::proxy::ProxyPolicy;
 use nexus_host::tls::{client_config, empty_client_config, http_client};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 /// 測試用的自簽根憑證（P-256），只拿來驗 PEM 讀得進來。
 const ROOT: &str = "-----BEGIN CERTIFICATE-----
@@ -27,6 +28,8 @@ fNJm79ErWimk6fvAU7uzDw==
 -----END CERTIFICATE-----
 ";
 
+const DIAL: Duration = Duration::from_secs(5);
+
 fn temp_file(tag: &str, text: &str) -> PathBuf {
     let path = std::env::temp_dir().join(format!("nexus-tls-{tag}-{}.pem", std::process::id()));
     std::fs::write(&path, text).expect("寫檔");
@@ -37,7 +40,7 @@ fn temp_file(tag: &str, text: &str) -> PathBuf {
 fn 用設定的根建得起來() {
     let path = temp_file("ok", &format!("# 前後的雜訊不算\n{ROOT}\n{ROOT}"));
     let config = client_config(&path).expect("建得起來");
-    assert!(http_client(config, &ProxyPolicy::direct()).is_ok());
+    assert!(http_client(config, &ProxyPolicy::direct(), DIAL).is_ok());
     let _ = std::fs::remove_file(&path);
 }
 
@@ -69,7 +72,8 @@ fn policy(json: &str) -> ProxyPolicy {
 
 /// 用 `roots` 與 `proxy` 建客戶端，GET 一次；回主體或錯誤的完整說明（含 source 鏈）。
 fn get(roots: &str, proxy: &ProxyPolicy, url: &str) -> Result<String, String> {
-    let client = http_client(client_config(&fixture(roots)).expect("根"), proxy).expect("客戶端");
+    let client =
+        http_client(client_config(&fixture(roots)).expect("根"), proxy, DIAL).expect("客戶端");
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -109,6 +113,7 @@ fn 沒設根憑證時信任庫是空的_連不上任何_https() {
     let client = http_client(
         empty_client_config().expect("建得起來"),
         &ProxyPolicy::direct(),
+        DIAL,
     )
     .expect("客戶端");
     let runtime = tokio::runtime::Builder::new_current_thread()

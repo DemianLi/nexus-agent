@@ -19,7 +19,7 @@ import { readCascade } from './css-cascade';
  *
  * 十七條：
  * 1. **不用 Tailwind 預設色板**（`text-red-500`、`bg-white`、`bg-black/50`…）：顏色只走語意 token（`bg-card`、`text-destructive`…）。
- * 2. **字級只走 `text-ui`／`text-body`／`text-tip`／`text-micro`**：不用 `text-xs`／`text-sm`／`text-base`…，也不寫 `text-[…px]`。
+ * 2. **字級只走 `text-stat`／`text-ui`／`text-body`／`text-tip`／`text-micro`**：不用 `text-xs`／`text-sm`／`text-base`…，也不寫 `text-[…px]`。
  * 3. **圓角只走階梯**（`rounded-sm`…`rounded-4xl`、`rounded-full`）：不寫 `rounded-[20px]` 這種數字。
  * 4. **不硬寫顏色字面值**：`#fff`、`rgb(…)`、沒有 `var(…)` 的 `oklch(…)`／`color-mix(…)`。從 token 推出來的（`oklch(from var(--primary) …)`）可以。
  * 5. **卡片與內層 stage 用 `Surface`，不手寫配方**：同一個字串裡有 `bg-(--hover-faint)`＋`shadow-[inset_0_0_0_1px_var(--border)]`、`bg-card`＋`rounded-3xl`（沒有 `border`），或 `bg-card`＋`border`＋`rounded-3xl`，就是又手寫了一份（#1141 第 3 刀）。
@@ -417,7 +417,7 @@ describe('判準', () => {
     expect(rules('bg-background text-foreground bg-(--hover-faint)')).toEqual([]);
   });
 
-  test('字級：預設階與任意值都擋，規格的四階與顏色的 text-* 不擋', () => {
+  test('字級：預設階與任意值都擋，規格的五階與顏色的 text-* 不擋', () => {
     expect(rules('text-xs')).toEqual(['字級:text-xs']);
     expect(rules('md:text-sm')).toEqual(['字級:text-sm']);
     expect(rules('text-base text-lg')).toEqual(['字級:text-base', '字級:text-lg']);

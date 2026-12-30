@@ -525,7 +525,8 @@ export interface ClaimedInput extends QueuedInput {
 
 /** 一次變動是因為領走而送的：開跑的那一件（`turn`），或送進模型的整條插話（`steps`）。 */
 export interface InboxClaim {
-  readonly turn?: ClaimedInput;
+  /** `seq` 是這一輪 `turn/start` 的。 */
+  readonly turn?: ClaimedInput & { readonly seq: number };
   readonly steps?: readonly ClaimedInput[];
 }
 
@@ -603,7 +604,9 @@ export function inboxData(
     payload: {
       items: wire(inbox['next-turn']),
       nextStep: wire(inbox['next-step']),
-      ...(claimed?.turn === undefined ? {} : { claimed: claim(claimed.turn) }),
+      ...(claimed?.turn === undefined
+        ? {}
+        : { claimed: { ...claim(claimed.turn), seq: claimed.turn.seq } }),
       ...(claimed?.steps === undefined ? {} : { claimedNextStep: claimed.steps.map(claim) }),
     },
   };

@@ -81,7 +81,7 @@ describe('traceModel 的輪：一輪一組、依序一列', () => {
     expect(rows[0]).toMatchObject({ kind: 'input', summary: '幫我整理 README' });
     expect(rows[1]).toMatchObject({ kind: 'thinking', text: '先看檔案結構\n再決定怎麼改' });
     expect(rows[3]).toMatchObject({ kind: 'reply', summary: '讀完了。' });
-    expect(rows[5]).toMatchObject({ kind: 'decision', summary: '已核准：edit_file' });
+    expect(rows[5]).toMatchObject({ kind: 'decision', summary: '已核准：編輯檔案' });
   });
 
   it('每一列都指到對話區那一格（條目 id）；同一則回覆的兩列 key 不同、target 相同', () => {

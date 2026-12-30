@@ -46,8 +46,8 @@ interface RowBase {
   /** React key；同一則條目的幾列靠後綴分開。 */
   readonly key: string;
   /**
-   * 「在對話裡定位」要找的那一格：對話區 `MessageScrollerItem` 的 `messageId`，也就是條目 id。**沒有就是沒有地方可定位**
-   * （配不到提問卡的答案：它自己在對話區沒有一格；投影裡的重試、提醒也沒有），那一列不畫定位鈕。
+   * 「在對話中查看」要找的那一格：對話區 `MessageScrollerItem` 的 `messageId`，也就是條目 id。**沒有就是沒有地方可定位**
+   * （配不到提問卡的答案：它自己在對話區沒有一格；投影裡的提醒也沒有），那一列不畫定位鈕。
    */
   readonly target: string | undefined;
   /** 子代理那幾列帶歸屬；root 的沒有。 */
@@ -138,19 +138,12 @@ export type TraceRow =
       readonly headerReason?: SnapshotReason;
       /** 這份工具清單相對上一份留著的快照，多了哪些、少了哪些；沒有上一份、或沒變就沒有這一格。 */
       readonly toolsDiff?: string;
+      /** 這次呼叫的重試（{@link RetryFact}[]）轉成 JSON；沒有重試沒有這一格。列只放原始值，見上。 */
+      readonly retries?: string;
       /** 投影說這次呼叫有東西可看：回覆有字、有推理，或叫了工具。 */
       readonly hasContent: boolean;
       /** 有沒有任何條目歸在這次呼叫上。`hasContent` 而沒有 `loaded`，就是內文沒載入。 */
       readonly loaded: boolean;
-    })
-  | (RowBase & {
-      readonly kind: 'retry';
-      readonly retry: number;
-      readonly maxRetries: number;
-      readonly time: number;
-      readonly code: string;
-      readonly status?: number;
-      readonly waitedMs?: number;
     })
   | (RowBase & {
       readonly kind: 'signal';
@@ -158,6 +151,16 @@ export type TraceRow =
       readonly time: number;
       readonly summary: string;
     });
+
+/** 一次重試：併在它那次模型呼叫的列裡。 */
+export interface RetryFact {
+  readonly retry: number;
+  readonly maxRetries: number;
+  readonly time: number;
+  readonly code: string;
+  readonly status?: number;
+  readonly waitedMs?: number;
+}
 
 /** 一輪的標題。取自投影，只放原始值。 */
 export interface TurnHead {

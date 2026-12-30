@@ -220,7 +220,8 @@ const ROSTER: readonly RosterEntry[] = [
   {
     id: 'mcp',
     config: MCP_CONFIG,
-    listRow: `- insert:\n    - id: mcp\n      name: '@nexus/plugin-mcp'\n      config: ${JSON.stringify({ ...MCP_CONFIG, failOnStartupError: false })}\n`,
+    // `allow`：沒連上的那一台先登記了核准規則，照預設的 `ask` 會停在問人，走不到「沒有這個工具」。
+    listRow: `- insert:\n    - id: mcp\n      name: '@nexus/plugin-mcp'\n      config: ${JSON.stringify({ ...MCP_CONFIG, approval: { default: 'allow' }, failOnStartupError: false })}\n`,
     turns: [
       { content: '查一下', toolCalls: [{ name: MCP_TOOL, args: { topic: 'kernel' } }] },
       { content: '收工。' },

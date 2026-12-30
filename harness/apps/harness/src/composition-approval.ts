@@ -88,20 +88,21 @@ export function createCompositionApprovalJudge(
 
   return (listeners, ownerOf) => {
     if (listeners.length === 0) return localApprovalJudge(listeners);
-    const sets = listeners.map((entry) => gateRuleSetOf(entry.value));
-    if (sets.includes(undefined)) {
+    // 規則可能隨補上的工具變：每次呼叫讀一次，內容換了就是另一條鏈。
+    const rulesNow = () => listeners.map((entry) => gateRuleSetOf(entry.value));
+    if (rulesNow().includes(undefined)) {
       if (!warned) {
         warned = true;
         warn('[核准] 有函式閘門，這條鏈在葉子判，不問組合行程');
       }
       return localApprovalJudge(listeners);
     }
-    const gates = JSON.stringify(sets);
     return async (exec, around) => {
       const channel = around.channel.kind;
       const humanUnavailable = channel === 'human' && around.humanUnavailable();
       const policy = channel === 'human' && !humanUnavailable ? around.policy() : 'ask';
       const owner = ownerOf(exec.name);
+      const gates = JSON.stringify(rulesNow());
       const ask = async (): Promise<Json> =>
         call(APPROVAL_JUDGE_METHOD, {
           chain: await chainOf(gates),

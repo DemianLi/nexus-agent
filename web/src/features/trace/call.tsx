@@ -6,6 +6,7 @@
 
 import { Cpu } from 'lucide-react';
 import { useMemo } from 'react';
+import type { ReactNode } from 'react';
 
 import { Surface } from '@/shared/blocks/surface';
 import { ExpandableLine, SnapshotBlock } from '@/features/trace/lines';
@@ -13,10 +14,12 @@ import { OutputBlock } from '@/components/ui/tool-steps';
 import { NOT_RECORDED } from '@/shared/lib/usage-view';
 import { CALL_OUTCOME_LABEL, TRACE_CALL_UNLOADED_TEXT } from '@/features/trace/view';
 import type { TraceRow } from '@/features/trace/view';
+import type { RetryFact } from '@/features/trace/model';
 import {
   ABSENT,
   clockText,
   durationText,
+  failureReasonText,
   tokenParts,
   tokenText,
 } from '@/features/trace/trajectory-view';
@@ -183,8 +186,32 @@ const TILE_TERMS = new Set([
   '這次叫的工具',
 ]);
 
-/** 一次模型呼叫的段落：起訖、用量、模型與當時送出的設定。 */
-export function CallRow({ row }: { row: Extract<TraceRow, { kind: 'call' }> }) {
+/** 每一次重試的原因與等了幾秒。 */
+function RetryList({ json }: { json: string }) {
+  const retries = useMemo(() => JSON.parse(json) as RetryFact[], [json]);
+  return (
+    <ul role="list" className="space-y-0.5 text-tip" data-testid="trace-call-retries">
+      {retries.map((retry) => (
+        <li key={retry.retry} className="text-muted-foreground" data-testid="trace-call-retry">
+          重試 {retry.retry}/{retry.maxRetries} · {clockText(retry.time)} ·{' '}
+          <span title={retry.code} data-failure-code={retry.code}>
+            {failureReasonText(retry.code, retry.status)}
+          </span>
+          {' · '}等了 {durationText(retry.waitedMs)}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** 一次模型呼叫的段落：起訖、用量、模型、重試與當時送出的設定。`children` 接在展開區最後。 */
+export function CallRow({
+  row,
+  children,
+}: {
+  row: Extract<TraceRow, { kind: 'call' }>;
+  children?: ReactNode;
+}) {
   const tokens = tokenParts(row);
   const details: [string, string][] = [
     ['開始', clockText(row.time)],
@@ -206,7 +233,7 @@ export function CallRow({ row }: { row: Extract<TraceRow, { kind: 'call' }> }) {
       ? []
       : ([['快取命中率', tokens.hitRate]] as [string, string][])),
     ['這次叫的工具', `${row.toolCount} 個`],
-    ['重試', `${row.retryCount} 次`],
+    ...(row.retries === undefined ? ([['重試', '0 次']] as [string, string][]) : []),
     ['系統提示詞', snapshotText(row, 'system')],
     ['設定與工具清單', snapshotText(row, 'header')],
   ];
@@ -219,23 +246,32 @@ export function CallRow({ row }: { row: Extract<TraceRow, { kind: 'call' }> }) {
       line={{
         icon: Cpu,
         label: `模型呼叫 #${row.n}`,
-        summary: row.model ?? '',
-        ...(row.outcome === undefined
+        summary: '',
+        ...(row.outcome === 'error' ? { tone: 'danger' as const } : {}),
+        ...(row.outcome === undefined && row.retries === undefined
           ? {}
           : {
               meta: (
-                <span
-                  className={
-                    row.outcome === 'timed-out' ? 'text-muted-foreground' : 'text-destructive'
-                  }
-                  data-testid="trace-call-outcome"
-                >
-                  {CALL_OUTCOME_LABEL[row.outcome]}
-                </span>
+                <>
+                  {row.outcome !== undefined && (
+                    <span
+                      className={
+                        row.outcome === 'timed-out' ? 'text-muted-foreground' : 'text-destructive'
+                      }
+                      data-testid="trace-call-outcome"
+                    >
+                      {CALL_OUTCOME_LABEL[row.outcome]}
+                    </span>
+                  )}
+                  {row.retries !== undefined && (
+                    <span data-testid="trace-call-retry-count">重試 {row.retryCount} 次</span>
+                  )}
+                </>
               ),
             }),
       }}
     >
+      {row.retries !== undefined && <RetryList json={row.retries} />}
       <div className="space-y-2" data-testid="trace-call-details">
         {tiles.length > 0 && (
           <dl className="grid grid-cols-3 gap-1.5" data-testid="trace-call-tiles">
@@ -262,6 +298,7 @@ export function CallRow({ row }: { row: Extract<TraceRow, { kind: 'call' }> }) {
           {TRACE_CALL_UNLOADED_TEXT}
         </p>
       )}
+      {children}
     </ExpandableLine>
   );
 }

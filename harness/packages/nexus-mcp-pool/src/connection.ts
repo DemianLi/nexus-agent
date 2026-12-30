@@ -13,6 +13,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import type { Tool } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { scrubbedParentEnv } from '@nexus/subprocess';
+import { isRequestTimeout } from './call-failure.js';
 import { redactorFor, substituted } from './credentials.js';
 import type { ResolvedCredentials } from './credentials.js';
 import type { McpServerConfig } from './config.js';
@@ -441,35 +442,6 @@ export function probeLiveness(generation: Generation, stalled: () => void): void
       if (isRequestTimeout(error)) stalled();
     },
   );
-}
-
-/** 請求是逾時或被中止放棄的：SDK 兩者都拋 `REQUEST_TIMEOUT`，經 LangChain 的訊號來的是 `TimeoutError`。沿 `cause` 往下找。 */
-export function isRequestTimeout(error: unknown): boolean {
-  for (let current = error, depth = 0; current !== undefined && depth < 5; depth += 1) {
-    const { code, name, cause } = (current ?? {}) as {
-      code?: unknown;
-      name?: unknown;
-      cause?: unknown;
-    };
-    if (code === 'REQUEST_TIMEOUT' || name === 'TimeoutError') return true;
-    current = cause;
-  }
-  return false;
-}
-
-/**
- * server 忘掉了這一代的 session：
- * 這一代帶著 session id，請求回 HTTP 404。SDK 的 HTTP transport 不因此關閉、不叫 `onclose`，掉線得由呼叫端判。
- * 沒有 session id 的 404（網址錯、server 不發 session）不算。
- */
-export function isSessionExpired(error: unknown, sdk: SdkClient | undefined): boolean {
-  if (sdk?.transport?.sessionId === undefined) return false;
-  for (let current = error, depth = 0; current !== undefined && depth < 5; depth += 1) {
-    const { status, cause } = (current ?? {}) as { status?: unknown; cause?: unknown };
-    if (status === 404) return true;
-    current = cause;
-  }
-  return false;
 }
 
 /** SDK client 上，探活、資源與工具呼叫會用到的那幾個方法；結構型別，測試換成假的。 */

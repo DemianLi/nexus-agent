@@ -60,7 +60,7 @@ function Extras({ attribution, meta }: Pick<LineProps, 'attribution' | 'meta'>) 
   );
 }
 
-/** 不能展開的一列（決定、收尾、重試、提醒之類）：同一個句型的一行字，時刻接在後面。 */
+/** 不能展開的一列（決定、收尾、提醒之類）：同一個句型的一行字，時刻接在後面。 */
 export function StaticLine({
   icon,
   label,

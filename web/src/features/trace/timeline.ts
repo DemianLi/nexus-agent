@@ -1,4 +1,6 @@
 import type { TrajectoryCall, TrajectoryTool, TrajectoryTurn } from '@nexus/wire';
+import { toolTitle } from '@/features/tool';
+import { durationText, mergedIntervalMs } from '@/shared/lib/duration';
 
 export type SpanKind =
   'call' | 'call-error' | 'call-aborted' | 'retry-wait' | 'approval' | 'tool' | 'tool-error';
@@ -19,7 +21,7 @@ export interface TimelineSpan {
   /** 這一組裡唯一的鍵；同一毫秒的兩段也分得開。 */
   readonly key: string;
   readonly kind: SpanKind;
-  /** 段的名稱：模型呼叫寫第幾次，工具寫工具名，核准寫被問的工具名。工具泳道照它分。 */
+  /** 段的名稱：模型呼叫寫第幾次，工具寫 `toolTitle`，核准寫「等核准」加被問工具的 `toolTitle`。 */
   readonly name: string;
   readonly start: number;
   /** 收尾的時刻；還沒收（還在跑、還沒決定）沒有。 */
@@ -43,6 +45,8 @@ interface Asked {
   readonly callId: string | undefined;
   readonly start: number;
   readonly decidedAt: number | undefined;
+  /** 沒有結局也沒有決定時刻。 */
+  readonly undecided: boolean;
 }
 
 function callKind(call: TrajectoryCall): SpanKind {
@@ -57,7 +61,10 @@ function toolEnd(tool: TrajectoryTool): number | undefined {
   return tool.status === 'running' ? undefined : tool.time;
 }
 
-/** 被單輪上限摺掉的呼叫畫不出來。核准等待畫到決定，被問的工具比決定早開跑時只畫到工具開跑，兩段不重疊。 */
+/**
+ * 被單輪上限摺掉的呼叫畫不出來。核准還沒決定時，被問的工具還沒開始執行：「等核准」從中斷起算、不收尾，那個工具不出段；
+ * 決定之後它照自己的開始時刻出段。「等核准」畫到決定，工具比決定早開跑時只畫到工具開跑，兩段不重疊。
+ */
 export function timelineSpans(parts: readonly TimelinePart[]): TimelineSpan[] {
   const spans: TimelineSpan[] = [];
   const asked: Asked[] = [];
@@ -80,7 +87,7 @@ export function timelineSpans(parts: readonly TimelinePart[]): TimelineSpan[] {
           name: `重試 ${retry.retry}/${retry.maxRetries} 前的等待`,
           start: retry.time,
           ...(retry.waitedMs === undefined ? {} : { end: retry.time + retry.waitedMs }),
-          rowKey: key,
+          rowKey: callRow,
         });
       }
       for (const tool of call.tools) spans.push(toolSpan(tool, callRow));
@@ -95,12 +102,17 @@ export function timelineSpans(parts: readonly TimelinePart[]): TimelineSpan[] {
         callId: decision.approval.callId,
         start: decision.time,
         decidedAt: decision.approval.decidedAt,
+        undecided:
+          decision.approval.outcome === undefined && decision.approval.decidedAt === undefined,
       });
     }
   }
   const startOf = new Map(spans.map((span) => [span.key, span.start]));
+  const notStarted = new Set<string>();
   for (const ask of asked) {
-    const ran = ask.callId === undefined ? undefined : startOf.get(`tool-${ask.callId}`);
+    const toolKey = ask.callId === undefined ? undefined : `tool-${ask.callId}`;
+    if (ask.undecided && toolKey !== undefined) notStarted.add(toolKey);
+    const ran = ask.undecided || toolKey === undefined ? undefined : startOf.get(toolKey);
     const end =
       ran === undefined
         ? ask.decidedAt
@@ -110,13 +122,13 @@ export function timelineSpans(parts: readonly TimelinePart[]): TimelineSpan[] {
     spans.push({
       key: ask.key,
       kind: 'approval',
-      name: `核准 ${ask.tool}`,
+      name: `${APPROVAL_LANE_LABEL} ${toolTitle(ask.tool)}`,
       start: end === undefined ? ask.start : Math.min(ask.start, end),
       ...(end === undefined ? {} : { end }),
       rowKey: ask.rowKey,
     });
   }
-  return spans;
+  return spans.filter((span) => !notStarted.has(span.key));
 }
 
 function toolSpan(tool: TrajectoryTool, callRow: string | undefined): TimelineSpan {
@@ -124,7 +136,7 @@ function toolSpan(tool: TrajectoryTool, callRow: string | undefined): TimelineSp
   return {
     key: `tool-${tool.callId}`,
     kind: tool.status === 'error' ? 'tool-error' : 'tool',
-    name: tool.name,
+    name: toolTitle(tool.name),
     start: tool.time,
     ...(end === undefined ? {} : { end }),
     rowKey: `tool-${tool.callId}`,
@@ -133,59 +145,62 @@ function toolSpan(tool: TrajectoryTool, callRow: string | undefined): TimelineSp
 }
 
 export interface Lane {
-  readonly key: string;
   readonly group: LaneGroup;
-  /** 泳道的名稱：模型、核准等待、工具名；同名開了好幾條的，第二條起加序號。 */
   readonly label: string;
-  readonly spans: readonly TimelineSpan[];
+  /** 重疊的段上下疊開，一層一列；同一層裡的段不重疊。 */
+  readonly layers: readonly (readonly TimelineSpan[])[];
 }
 
 export const MODEL_LANE_LABEL = '模型';
-export const APPROVAL_LANE_LABEL = '核准等待';
+export const APPROVAL_LANE_LABEL = '等核准';
+export const TOOL_LANE_LABEL = '工具';
 
-/** 同一類裡照開始的先後放進第一條已經收了的泳道，放不下另開；還沒收的段一直佔著。順序：模型、核准等待、工具照第一次出現。 */
+const GROUP_LABEL: Readonly<Record<LaneGroup, string>> = {
+  model: MODEL_LANE_LABEL,
+  approval: APPROVAL_LANE_LABEL,
+  tool: TOOL_LANE_LABEL,
+};
+
+/** 一類一組（模型、等核准、工具；沒有段的類不出現），類裡照開始的先後放進第一層已經收了的，放不下另開；還沒收的段一直佔著。 */
 export function packLanes(spans: readonly TimelineSpan[]): Lane[] {
-  const classes = new Map<string, { group: LaneGroup; name: string; spans: TimelineSpan[] }>();
-  for (const span of spans) {
-    const group = LANE_OF[span.kind];
-    const id = group === 'tool' ? `tool:${span.name}` : group;
-    const found = classes.get(id);
-    if (found === undefined) classes.set(id, { group, name: span.name, spans: [span] });
-    else found.spans.push(span);
-  }
-  const order: LaneGroup[] = ['model', 'approval', 'tool'];
   const lanes: Lane[] = [];
-  for (const group of order) {
-    for (const [id, cls] of classes) {
-      if (cls.group !== group) continue;
-      const sorted = [...cls.spans].sort((a, b) => a.start - b.start);
-      const packed: { free: number; spans: TimelineSpan[] }[] = [];
-      for (const span of sorted) {
-        const lane = packed.find((candidate) => candidate.free <= span.start);
-        const free = span.end ?? Number.POSITIVE_INFINITY;
-        if (lane === undefined) packed.push({ free, spans: [span] });
-        else {
-          lane.free = free;
-          lane.spans.push(span);
-        }
+  for (const group of ['model', 'approval', 'tool'] as const) {
+    const sorted = spans
+      .filter((span) => LANE_OF[span.kind] === group)
+      .sort((a, b) => a.start - b.start);
+    if (sorted.length === 0) continue;
+    const layers: { free: number; spans: TimelineSpan[] }[] = [];
+    for (const span of sorted) {
+      const layer = layers.find((candidate) => candidate.free <= span.start);
+      const free = span.end ?? Number.POSITIVE_INFINITY;
+      if (layer === undefined) layers.push({ free, spans: [span] });
+      else {
+        layer.free = free;
+        layer.spans.push(span);
       }
-      const base =
-        group === 'model'
-          ? MODEL_LANE_LABEL
-          : group === 'approval'
-            ? APPROVAL_LANE_LABEL
-            : cls.name;
-      packed.forEach((lane, i) =>
-        lanes.push({
-          key: `${id}#${i}`,
-          group,
-          label: i === 0 ? base : `${base}（${i + 1}）`,
-          spans: lane.spans,
-        }),
-      );
     }
+    lanes.push({ group, label: GROUP_LABEL[group], layers: layers.map((layer) => layer.spans) });
   }
   return lanes;
+}
+
+/**
+ * 這幾段長條實際蓋住的時間：聯集，重疊的只算一次。重試前的等待不算模型的時間，所以從呼叫裡扣掉（聯集（呼叫、等待）−
+ * 聯集（等待）＝呼叫裡不在等待中的部分）。起點跟長條一樣收在軸頭以後。
+ */
+export function coveredMs(placed: readonly PlacedSpan[], axis: TimelineAxis): number {
+  const intervals = (list: readonly PlacedSpan[]) =>
+    list.map((p) => ({ start: Math.max(p.span.start, axis.start), end: p.end }));
+  return (
+    mergedIntervalMs(intervals(placed)) -
+    mergedIntervalMs(intervals(placed.filter((p) => p.span.kind === 'retry-wait')))
+  );
+}
+
+/** 每一類左邊的秒數：不足 10 秒寫到一位小數（`1.1 秒`），其餘同 `durationText`。無條件捨去。 */
+export function laneSecondsText(ms: number): string {
+  if (ms < 1000 || ms >= 10_000) return durationText(ms);
+  return `${Math.floor(ms / 100) / 10} 秒`;
 }
 
 /** 一段畫在軸上的位置：左緣與寬度是軸長的比例（0–1），`end` 是畫到哪（還沒收的段換成軸尾）。 */

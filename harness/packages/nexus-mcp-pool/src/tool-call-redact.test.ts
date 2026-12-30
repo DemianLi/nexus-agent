@@ -8,7 +8,8 @@
 import type { Client, Tool } from '@modelcontextprotocol/client';
 import type { ToolExec } from '@nexus/tools';
 import { describe, expect, it } from 'vitest';
-import { connectGeneration, isRequestTimeout, openClient } from './connection.js';
+import { isRequestTimeout } from './call-failure.js';
+import { connectGeneration, openClient } from './connection.js';
 import { serverConfig } from './server-config.fixture.js';
 import { createRedactor, NO_REDACTION } from './redact.js';
 import { toolCallOf } from './tool-call.js';
@@ -128,7 +129,7 @@ describe('toolCallOf：錯誤送出前遮掉憑證值', () => {
     expectNoSecret(thrown.message);
   });
 
-  it('成功結果裡認不得的內容類型：同樣遮掉、保留 class', async () => {
+  it('成功結果裡認不得的內容類型：已經執行、結果不能用，訊息同樣遮掉', async () => {
     const call = toolCallOf(
       clientThat(() => ({ content: [{ type: SECRET }] })),
       'srv',
@@ -136,7 +137,8 @@ describe('toolCallOf：錯誤送出前遮掉憑證值', () => {
       options(),
     );
     const thrown = (await caught(call({}, exec))) as Error;
-    expect(thrown.name).toBe('McpToolError');
+    expect(thrown).toMatchObject({ kind: 'unusable' });
+    expect(thrown.message).toContain('[redacted]');
     expectNoSecret(thrown.message);
   });
 });

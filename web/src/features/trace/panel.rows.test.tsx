@@ -12,17 +12,17 @@ import { warmTracePanel } from '@/test/warm-deferred';
 warmTracePanel();
 
 /**
- * 串流中只有正在長的那一列重畫。**單獨一個檔**：要把 `ReasoningRow` 換成會數次數的替身，
+ * 串流中只有正在長的那一列重畫。**單獨一個檔**：要把 `Reasoning` 換成會數次數的替身，
  * `vi.mock` 是整個檔生效，不能跟其他測試混在一起。
  *
  * 光看 DOM 不夠：React 重畫同一棵樹會沿用同一批節點、字也一樣，`memo` 拿掉也看不出來。所以數替身被畫了幾次。
  */
 const renders = vi.hoisted(() => ({ thinking: 0 }));
 
-vi.mock('@/shared/blocks/reasoning-row', () => ({
-  ReasoningRow: ({ text }: { text: string }) => {
+vi.mock('@/components/ui/reasoning', () => ({
+  Reasoning: () => {
     renders.thinking += 1;
-    return <p data-testid="reasoning-stub">{text}</p>;
+    return <p data-testid="reasoning-stub" />;
   },
 }));
 

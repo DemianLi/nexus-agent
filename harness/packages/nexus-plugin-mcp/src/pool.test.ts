@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tool } from '@langchain/core/tools';
 import { CHANNEL_SERVICE, createHostServicesPlugin } from '@nexus/core';
-import { loadPlugins, mcpEntry } from './load-with-adapter.js';
+import { loadPlugins, mcpEntry, orThrow } from './load-with-adapter.js';
 import { pidsOf } from '@nexus/core/src/test-pids.fixture.js';
 import { killAll, waitFor } from './test-processes.fixture.js';
 import type { PluginRegistry, PreToolDecision, PreToolListener } from '@nexus/core';
@@ -118,7 +118,7 @@ async function assemble(shared: McpConnectionPool, options: McpPluginOptions) {
 function invoke(registry: PluginRegistry, name = TOOL, args: unknown = { topic: 'x' }) {
   const found = registry.tools.resolve(name)?.value;
   if (found === undefined) throw new Error(`沒有註冊 ${name}`);
-  return found.invoke(args as never);
+  return orThrow(found.invoke(args as never));
 }
 
 const warned = (registry: PluginRegistry): string[] =>

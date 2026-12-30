@@ -615,7 +615,7 @@ fn unregistered_reports_number_each_connection() {
 }
 
 /// A⁰（README〈連線身分的狀態表〉）：宿主讀不到連線那一端的 pid。要 `--features test-hooks`（`NEXUS_HOST_TEST_NO_PEER_PID`），
-/// CI 兩輪都帶；不帶時這幾支會紅，不會跳過。開關是整個宿主行程的，這個宿主的每一條連線都是 A⁰，所以測試行程雖然登記在表上、
+/// CI 會帶；不帶時這幾支會紅，不會跳過。開關是整個宿主行程的，這個宿主的每一條連線都是 A⁰，所以測試行程雖然登記在表上、
 /// 連的又是自己，也查不到表：讀得到 pid 的對照連線另開一個宿主（上面那些測試）。
 mod peer_pid_unreadable {
     use super::*;
@@ -2183,8 +2183,16 @@ mod calls {
             assert_eq!(open(&mut stream, 1, fake.port)["tools"][0]["name"], "a");
         }
 
+        /// 收尾的值裡宿主判的失敗：沒有塊，`code` 是哪一種。
+        fn failure_of(stream: &mut UnixStream, id: u64) -> Value {
+            let (pieces, outcome) = read_pieces(stream, id, |_| false);
+            assert!(pieces.is_empty(), "失敗不送塊：{pieces:?}");
+            outcome.expect("要收尾").expect("放在回應值裡，不是錯")
+        }
+
+        /// 對話行程帶著等重連的額度叫：放棄之後工具不藏，第一次呼叫在額度用完時回失敗與帳，server 好了之後同一個綁定直接叫得到。
         #[test]
-        fn 放棄與恢復_經掛著的_open_送給對話行程() {
+        fn 放棄之後_掛著的_open_不藏工具_帶額度的呼叫自己重連() {
             let sessions: Arc<Sessions> = Arc::default();
             let mut fake = FakeMcp::with_tools(false, &["a"]);
             fake.sessions = Some(Arc::clone(&sessions));
@@ -2197,25 +2205,60 @@ mod calls {
             let (_host, socket) = host("mcp-visibility");
             let mut stream = connect(&socket);
             assert_eq!(open_with(&mut stream, 1, &payload)["hidden"], false);
-            let state = |stream: &mut UnixStream| {
-                let (pieces, outcome) = read_pieces(stream, 1, |p| p.get("state").is_some());
-                assert_eq!(outcome, None, "open 不收尾");
-                pieces.last().expect("有一塊").1.clone()
+            let call_waiting = |stream: &mut UnixStream, id: u64, turn: u64, ms: u64| {
+                let params = json!({ "name": "a", "arguments": {} }).to_string();
+                let payload = json!({
+                    "open": 1, "method": "tools/call", "params": params,
+                    "wait": { "turn": turn, "ms": ms },
+                });
+                call_to(stream, id, SERVICE, "call", &payload.to_string());
             };
 
             sessions.reject_all();
             sessions.forget();
-            call_tool(&mut stream, 2, 1, "a", json!({}));
-            let (_, outcome) = read_pieces(&mut stream, 2, |_| false);
-            outcome.expect("要收尾").expect_err("過期");
-            assert_eq!(state(&mut stream), json!({ "state": { "hidden": true } }));
+            call_waiting(&mut stream, 2, 1, 1500);
+            let ended = failure_of(&mut stream, 2);
+            assert_eq!(ended["failure"]["code"], "unreachable", "{ended}");
+            assert_eq!(ended["wait"]["leftMs"], 0, "{ended}");
+            assert!(ended["wait"]["waitedMs"].as_u64() >= Some(1000), "{ended}");
+            let mut second = connect(&socket);
+            assert_eq!(
+                open_with(&mut second, 1, &payload)["hidden"],
+                false,
+                "放棄了也不藏"
+            );
 
             sessions.accept_again();
-            let mut second = connect(&socket);
-            assert_eq!(open_with(&mut second, 1, &payload)["hidden"], false);
-            assert_eq!(state(&mut stream), json!({ "state": { "hidden": false } }));
-            call_tool(&mut stream, 3, 1, "a", json!({}));
-            result_of(&mut stream, 3);
+            call_waiting(&mut stream, 3, 2, 5000);
+            let (pieces, outcome) = read_pieces(&mut stream, 3, |p| p.get("state").is_some());
+            assert!(
+                pieces.iter().all(|(_, piece)| piece.is_string()),
+                "掛著的 open 沒有收到藏起：{pieces:?}"
+            );
+            let ended = outcome.expect("要收尾").expect("成功");
+            assert_eq!(ended.get("failure"), None, "{ended}");
+            assert!(ended["wait"]["leftMs"].as_u64() > Some(0), "{ended}");
+        }
+
+        #[test]
+        fn call_的_wait_形狀不對就拒() {
+            let fake = fake(&["a"]);
+            let (_host, socket) = host("mcp-wait-shape");
+            let mut stream = connect(&socket);
+            open(&mut stream, 1, fake.port);
+            for (id, wait) in [
+                (2, json!({ "turn": 1 })),
+                (3, json!({ "turn": 1, "ms": -1 })),
+                (4, json!({ "turn": 1, "ms": 1, "x": 1 })),
+                (5, json!(7)),
+            ] {
+                let payload =
+                    json!({ "open": 1, "method": "tools/call", "params": "{}", "wait": wait });
+                call_to(&mut stream, id, SERVICE, "call", &payload.to_string());
+                let (_, outcome) = read_pieces(&mut stream, id, |_| false);
+                let refused = outcome.expect("要收尾").expect_err("要拒");
+                assert_eq!(refused.code, ErrorCode::BadPayload, "{refused:?}");
+            }
         }
 
         /// 假 server 收過幾次 `initialize`：一次連線嘗試一次。
@@ -2264,10 +2307,9 @@ mod calls {
                 sessions.reject_all();
                 sessions.forget();
                 call_tool(&mut stream, 2, 1, "a", json!({}));
-                let (_, outcome) = read_pieces(&mut stream, 2, |_| false);
-                outcome.expect("要收尾").expect_err("過期");
-                let (_, outcome) = read_pieces(&mut stream, 1, |p| p.get("state").is_some());
-                assert_eq!(outcome, None, "放棄了，open 還掛著");
+                assert_eq!(failure_of(&mut stream, 2)["failure"]["code"], "unreachable");
+                // 只重試一次、隔 20 ms：半秒後已經放棄。
+                std::thread::sleep(Duration::from_millis(500));
                 let given_up = initializes(&log);
                 let deadline = Instant::now() + Duration::from_secs(10);
                 while initializes(&log) == given_up {
@@ -2638,12 +2680,17 @@ done
             assert_eq!(report[0]["status"], "disabled", "{report}");
             assert_eq!(state(&mut stream), json!({ "state": { "hidden": true } }));
             call_tool(&mut stream, 2, 1, "a", json!({}));
-            let (_, outcome) = read_pieces(&mut stream, 2, |_| false);
-            let refused = outcome.expect("要收尾").expect_err("停用中");
-            assert!(refused.message.contains("disabled"), "{refused:?}");
+            let refused = failure_of(&mut stream, 2);
+            assert_eq!(refused["failure"]["code"], "disabled", "{refused}");
 
             control(&mut admin, 4, "fake", "enable").expect("啟用");
             assert_eq!(state(&mut stream), json!({ "state": { "hidden": false } }));
+            let connected = (100..300).any(|id| {
+                std::thread::sleep(Duration::from_millis(20));
+                control(&mut admin, id, "fake", "status").expect("查得到")[0]["status"]
+                    == "connected"
+            });
+            assert!(connected, "啟用之後連得回來");
             call_tool(&mut stream, 3, 1, "a", json!({}));
             result_of(&mut stream, 3);
             control(&mut admin, 5, "fake", "reconnect").expect("重連");
@@ -2834,7 +2881,7 @@ done
         }
 
         #[test]
-        fn 超過一則回應上限的結果_以服務的錯收尾_連線照用() {
+        fn 超過一則回應上限的結果_算結果不能用_連線照用() {
             let fake = fake(&["big", "a"]);
             let (_host, socket) = host("mcp-huge");
             let mut stream = connect(&socket);
@@ -2846,16 +2893,13 @@ done
                 "big",
                 serde_json::json!({ "bytes": 17 * 1024 * 1024 }),
             );
-            let (pieces, outcome) = read_pieces(&mut stream, 2, |_| false);
-            assert!(pieces.is_empty());
-            let error = outcome.unwrap().unwrap_err();
-            assert_eq!(error.code, ErrorCode::ServiceError);
+            let failure = &failure_of(&mut stream, 2)["failure"];
+            assert_eq!(failure["code"], "unusable", "{failure}");
             assert!(
-                error
-                    .message
-                    .ends_with("response exceeded the size limit of 16 MiB — this call failed; the connection stays up"),
-                "{}",
-                error.message
+                failure["message"].as_str().is_some_and(|m| m.ends_with(
+                    "response exceeded the size limit of 16 MiB — this call failed; the connection stays up"
+                )),
+                "{failure}"
             );
             // 單次失敗不判掉線：同一代照用，不重新握手。
             call_tool(&mut stream, 3, 1, "a", serde_json::json!({}));

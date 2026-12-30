@@ -75,3 +75,15 @@ function mcpRow(owner: string): NexusPlugin<McpConfig> {
     },
   };
 }
+
+/**
+ * 一次工具呼叫的結果；失敗的結果（`status: 'error'` 的訊息）改成丟出去，訊息是模型看到的那一份。
+ *
+ * 插件對判得出原因的失敗回結果、不拋，測試用 `rejects.toThrow` 比文字就經這裡。
+ */
+export async function orThrow<T>(call: Promise<T> | undefined): Promise<T | undefined> {
+  const result = await call;
+  const { status, content } = (result ?? {}) as { status?: unknown; content?: unknown };
+  if (status === 'error') throw new Error(String(content));
+  return result;
+}

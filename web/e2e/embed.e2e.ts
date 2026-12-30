@@ -20,6 +20,7 @@ import { THREADS_PATH } from '@nexus/wire';
 import { EMBED_UNAUTHORIZED_TEXT } from '../src/shared/connection/embed-unauthorized';
 
 import { launchWithClassicScrollbars } from './classic-scrollbar';
+import { closePages } from './close-pages';
 import { startE2eServe, SUBMIT_RECORD_ROW, type E2eServe, type ScriptTurn } from './serve';
 import { shot as saveShot } from './shot';
 
@@ -56,6 +57,7 @@ afterEach(async () => {
       expect(downstream.frames).toBeGreaterThan(0);
     }
   } finally {
+    await closePages(browser);
     await serve?.close();
     serve = undefined;
   }

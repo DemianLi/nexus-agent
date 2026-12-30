@@ -41,6 +41,8 @@ export const CATALOG_GROUPS: readonly CatalogGroup[] = [
       ['thread-statuses', '會話狀態'],
       ['right-empty', '右側欄（沒有分頁）'],
       ['cost', '成本分頁'],
+      ['cost-meter', '成本分頁（有用量投影）'],
+      ['cost-gap', '成本分頁（資料不全）'],
       ['shell', '整個外殼與右側欄各分頁'],
     ],
   },

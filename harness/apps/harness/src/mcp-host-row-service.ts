@@ -68,6 +68,7 @@ export function mcpHostRow(
     toolCallTimeoutMs: config.toolCallTimeoutMs,
     livenessTimeoutMs: config.livenessTimeoutMs,
     ...(config.connectTimeoutMs !== undefined && { connectTimeoutMs: config.connectTimeoutMs }),
+    reconnectWaitMs: config.reconnectWaitMs,
     failOnStartupError: config.failOnStartupError,
     maxInstructionBytes: config.maxInstructionBytes,
     reconnect: config.reconnect,

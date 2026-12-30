@@ -84,6 +84,32 @@ fn 設定_預設與拒絕() {
         json!({ "livenessTimeoutMs": 2_147_483_648_u64 }),
         "livenessTimeoutMs",
     );
+    // 等重連的額度：預設 10 秒，建立連線取一半、最少 1 秒。
+    assert_eq!(s.reconnect_wait, Duration::from_secs(10));
+    assert_eq!(s.dial_timeout(), Duration::from_secs(5));
+    for (wait, dial) in [(500, 1000), (3000, 1500), (60_000_u64, 30_000)] {
+        let mut config = base.clone();
+        config["reconnectWaitMs"] = json!(wait);
+        let s = Server::parse(&config).expect("收");
+        assert_eq!(s.reconnect_wait, Duration::from_millis(wait));
+        assert_eq!(s.dial_timeout(), Duration::from_millis(dial));
+    }
+    // 工具時限比較短就照它取一半；等回應的期限把建立連線那一段加上去，只有 HTTP 有。
+    for (limit, dial) in [(200, 1000), (3000, 1500), (60_000_u64, 5000)] {
+        let mut config = base.clone();
+        config["toolCallTimeoutMs"] = json!(limit);
+        let s = Server::parse(&config).expect("收");
+        assert_eq!(s.dial_timeout(), Duration::from_millis(dial));
+        let left = Duration::from_millis(100);
+        assert_eq!(s.reply_timeout(left), Duration::from_millis(100 + dial));
+        config["connection"] =
+            json!({ "transport": "stdio", "command": "/bin/true", "env": {}, "credentialEnv": [] });
+        let s = Server::parse(&config).expect("收");
+        assert_eq!(s.reply_timeout(left), left);
+    }
+    for wait in [json!(0), json!(1.5), json!(2_147_483_648_u64)] {
+        reject(json!({ "reconnectWaitMs": wait }), "reconnectWaitMs");
+    }
     let mut config = base.clone();
     config["livenessTimeoutMs"] = json!(2_147_483_647);
     Server::parse(&config).expect("livenessTimeoutMs 收 2^31−1");
@@ -111,6 +137,7 @@ fn 池的鍵_預設值與數字寫法不分() {
         "livenessTimeoutMs": 15000.0,
         "toolCallTimeoutMs": 60000.0,
         "connectTimeoutMs": 30000.0,
+        "reconnectWaitMs": 10000.0,
         "connection": { "url": "https://h/", "transport": "http" },
         "serverName": "a",
     }));
@@ -130,6 +157,7 @@ fn 池的鍵_預設值與數字寫法不分() {
     for (field, value) in [
         ("toolCallTimeoutMs", json!(60001)),
         ("connectTimeoutMs", json!(30001)),
+        ("reconnectWaitMs", json!(10001)),
         ("livenessTimeoutMs", json!(15001)),
         ("maxInstructionBytes", json!(1)),
         ("failOnStartupError", json!(true)),
@@ -784,11 +812,9 @@ mod pool {
         assert_eq!(held.status(), Status::Connected);
         assert!(!held.hidden());
         held.current().expect("連著").lost();
-        until("放棄", || {
-            held.status() == Status::GaveUp && held.hidden()
-        })
-        .await;
+        until("放棄", || held.status() == Status::GaveUp).await;
         assert_eq!(fake.attempts(), 3);
+        assert!(!held.hidden(), "放棄不藏，呼叫時會重連");
 
         held.reconnect().expect("放棄之後可以重連");
         until("連回來", || held.status() == Status::Connected).await;
@@ -840,10 +866,7 @@ mod pool {
         let held = pool.acquire(s, true).await.expect("取得到").shared;
         assert!(lines.lock().expect("鎖").is_empty(), "第一次就連上不記");
         held.current().expect("連著").lost();
-        until("放棄", || {
-            held.status() == Status::GaveUp && held.hidden()
-        })
-        .await;
+        until("放棄", || held.status() == Status::GaveUp).await;
         assert_eq!(fake.attempts(), 3);
         (fake, Arc::new(pool), lines, held)
     }
@@ -871,7 +894,7 @@ mod pool {
         assert_eq!(held.status(), Status::GaveUp);
         until("第二次再試", || fake.attempts() == 5).await;
         assert_eq!(held.status(), Status::GaveUp, "試的期間也是放棄");
-        assert!(held.gave_up() && held.hidden());
+        assert!(held.gave_up() && !held.hidden());
         assert_eq!(lines.lock().expect("鎖").len(), logged, "失敗不記");
 
         gate.notify_one();
@@ -936,7 +959,10 @@ mod pool {
             let held = pool.acquire(&s, true).await.expect("取得到").shared;
             let _in_use = held.hold();
             held.current().expect("連著").lost();
-            until("停下", || held.status() == Status::GaveUp).await;
+            until("停下", || {
+                held.status() == Status::GaveUp && held.hidden()
+            })
+            .await;
             sleep_ms(1500).await;
             assert_eq!(fake.attempts(), 1, "沒開重連不試");
             pool.close().await;
@@ -951,6 +977,10 @@ mod pool {
             sleep_ms(GENERATION_CLOSE_TIMEOUT.as_millis() as u64 + 1500).await;
             assert_eq!(held.status(), Status::Unclosed);
             assert_eq!(fake.attempts(), 1, "收不乾淨的不試");
+            assert!(!held.reconnects(), "呼叫時也不重連");
+            let started = std::time::Instant::now();
+            assert!(held.reconnected(within(8000)).await.is_none());
+            assert!(started.elapsed() < Duration::from_secs(1), "不等滿額度");
             pool.close().await;
         };
         tokio::join!(disabled, reconnect_off, unclosed);
@@ -1129,6 +1159,463 @@ mod pool {
         }
     }
 
+    fn within(ms: u64) -> tokio::time::Instant {
+        tokio::time::Instant::now() + Duration::from_millis(ms)
+    }
+
+    /// 退避還有一分鐘：有人要連線就立刻試，之後每次隔至少一秒；次數接著算，連上才歸零。同時要的等同一次。
+    #[tokio::test]
+    async fn 有人要連線就不等退避_每次隔一秒_次數接著算() {
+        let fail = || Step::Fail("refused");
+        let fake = Fake::new([Step::Up(&["a"]), fail(), fail()]);
+        let (pool, lines) = pool(&fake);
+        let s = server(
+            json!({ "reconnect": { "initialDelayMs": 60_000, "maxDelayMs": 60_000, "maxAttempts": 10 } }),
+        );
+        let held = pool.acquire(&s, true).await.expect("取得到").shared;
+        sleep_ms(1100).await;
+        held.current().expect("連著").lost();
+        assert!(held.current().is_none(), "判了斷線就不再交出去");
+        let started = std::time::Instant::now();
+        let (first, second) = tokio::join!(
+            held.reconnected(within(8000)),
+            held.reconnected(within(8000))
+        );
+        let took = started.elapsed();
+        let (first, second) = (first.expect("連回來"), second.expect("連回來"));
+        assert!(Arc::ptr_eq(&first, &second));
+        assert_eq!(fake.attempts(), 4, "兩次失敗、一次連上，沒有各連各的");
+        assert!(
+            (2000..3500).contains(&(took.as_millis() as u64)),
+            "第一次立刻、之後各隔一秒：{took:?}"
+        );
+        let lines = lines.lock().expect("鎖").clone();
+        assert!(
+            lines
+                .iter()
+                .any(|l| l == "mcp-client(fake): reconnected (attempt 3/10)"),
+            "{lines:?}"
+        );
+        assert_eq!(held.last_failure(), None, "連上就清掉");
+        pool.close().await;
+    }
+
+    /// 從沒連上過、退避要等很久：開對話的取用催一次。成功就帶清單回；失敗就回那一次的原因，不等下一次。
+    #[tokio::test]
+    async fn 從沒連上過_開對話的取用催一次_成敗都馬上回() {
+        let fake = Fake::new([
+            Step::Fail("old"),
+            Step::Fail("still down"),
+            Step::Up(&["a"]),
+        ]);
+        let (pool, _) = pool(&fake);
+        let s = server(slow_backoff());
+        assert_eq!(first_error(&pool, &s).await, "old");
+        let started = std::time::Instant::now();
+        let again = pool.acquire_or_listed(&s, true).await.expect("取得到");
+        assert_eq!(again.error.as_deref(), Some("still down"));
+        assert!(started.elapsed() < Duration::from_millis(1800), "失敗就回");
+        assert_eq!(fake.attempts(), 2);
+        sleep_ms(1300).await;
+        assert_eq!(fake.attempts(), 2, "只催一次，之後照退避");
+        let up = pool.acquire_or_listed(&s, true).await.expect("取得到");
+        assert_eq!(up.error, None);
+        assert_eq!(*up.shared.listed().expect("有清單"), vec!["a".to_string()]);
+        assert_eq!(fake.attempts(), 3);
+        pool.close().await;
+    }
+
+    /// 正在跑的那一次算數：等它，不另外再連。
+    #[tokio::test]
+    async fn 從沒連上過_正在連的那一次算數() {
+        let gate = Arc::new(Notify::new());
+        let fake = Fake::new([Step::Fail("old"), Step::UpAfter(Arc::clone(&gate), &["a"])]);
+        let (pool, _) = pool(&fake);
+        let pool = Arc::new(pool);
+        let s = server(json!({ "reconnect": { "initialDelayMs": 5, "maxDelayMs": 60_000 } }));
+        assert_eq!(first_error(&pool, &s).await, "old");
+        until("第二次開始連", || fake.attempts() == 2).await;
+        let (opening, wanted) = (Arc::clone(&pool), s.clone());
+        let open = tokio::spawn(async move { opening.acquire_or_listed(&wanted, true).await });
+        sleep_ms(50).await;
+        assert!(!open.is_finished());
+        gate.notify_one();
+        let got = open.await.expect("沒有崩").expect("取得到");
+        assert_eq!(got.error, None);
+        assert_eq!(fake.attempts(), 2);
+        pool.close().await;
+    }
+
+    /// 那一次一直沒回應：最多等 [`FIRST_CONNECT_WAIT`]。
+    #[tokio::test]
+    async fn 從沒連上過_催的那一次沒回應_等到上限() {
+        let fake = Fake::new([Step::Fail("old"), Step::Hang]);
+        let (pool, _) = pool(&fake);
+        let s = server(slow_backoff());
+        assert_eq!(first_error(&pool, &s).await, "old");
+        let started = std::time::Instant::now();
+        let got = pool.acquire_or_listed(&s, true).await.expect("取得到");
+        assert!(got.error.expect("沒連上").contains("still connecting"));
+        assert!(started.elapsed() >= FIRST_CONNECT_WAIT - Duration::from_millis(50));
+        assert!(started.elapsed() < FIRST_CONNECT_WAIT + Duration::from_secs(1));
+        pool.close().await;
+    }
+
+    /// 催的那一次還沒落定就停用：馬上回，不等滿上限。
+    #[tokio::test]
+    async fn 從沒連上過_等的途中停用_馬上回() {
+        let fake = Fake::new([Step::Fail("old"), Step::Hang]);
+        let (pool, _) = pool(&fake);
+        let s = server(slow_backoff());
+        assert_eq!(first_error(&pool, &s).await, "old");
+        let held = pool.connections().pop().expect("留著");
+        let started = std::time::Instant::now();
+        let (got, ()) = tokio::join!(pool.acquire_or_listed(&s, true), async {
+            until("催的那一次開始連", || fake.attempts() == 2).await;
+            held.disable().expect("停用");
+        });
+        assert!(got.expect("取得到").error.is_some());
+        assert!(started.elapsed() < Duration::from_secs(3));
+        pool.close().await;
+    }
+
+    /// 已經有呼叫在等連線、要等得更久：催的這一次不縮短它。
+    #[tokio::test]
+    async fn 從沒連上過_催一次不縮短別人等的() {
+        let fake = Fake::new([
+            Step::Fail("old"),
+            Step::Fail("still down"),
+            Step::Fail("still down"),
+            Step::Up(&["a"]),
+        ]);
+        let (pool, _) = pool(&fake);
+        let s = server(slow_backoff());
+        assert_eq!(first_error(&pool, &s).await, "old");
+        let held = pool.connections().pop().expect("留著");
+        let (called, opened) = tokio::join!(
+            held.reconnected(within(8000)),
+            pool.acquire_or_listed(&s, true)
+        );
+        assert!(called.is_some(), "呼叫照樣等到連上");
+        assert_eq!(
+            opened.expect("取得到").error.as_deref(),
+            Some("still down"),
+            "開對話的只等一次"
+        );
+        pool.close().await;
+    }
+
+    /// 停用中、`failOnStartupError`、不是開對話的取用：不催，馬上回原本那個錯。
+    #[tokio::test]
+    async fn 不該催的取用照舊馬上回() {
+        let fake = Fake::new([Step::Fail("old")]);
+        let (pool, _) = pool(&fake);
+        let s = server(slow_backoff());
+        let held = pool.acquire(&s, true).await.expect("取得到").shared;
+        sleep_ms(1100).await;
+        assert_eq!(first_error(&pool, &s).await, "old");
+        held.disable().expect("停用");
+        let off = pool.acquire_or_listed(&s, true).await.expect("取得到");
+        assert!(off.error.expect("停用中").contains("server is disabled"));
+        assert_eq!(fake.attempts(), 1);
+
+        // 第一次還在連就到期的那一份留在池裡；手動重連之後失敗，才會是「要失敗就回錯、又在退避」。
+        let mut strict = slow_backoff();
+        strict["failOnStartupError"] = json!(true);
+        let strict = server(strict);
+        let fake = Fake::new([Step::Hang, Step::Fail("refused")]);
+        let (log, _) = logs();
+        let pool_b = Pool::new(
+            fake.clone(),
+            Vec::new(),
+            log,
+            Some(Duration::from_millis(50)),
+        );
+        assert!(pool_b.acquire_or_listed(&strict, true).await.is_err());
+        let kept = pool_b.connections().pop().expect("留著");
+        kept.reconnect().expect("重連");
+        until("手動重連那一次落定", || {
+            kept.last_failure().is_some()
+        })
+        .await;
+        sleep_ms(1100).await;
+        let error = pool_b.acquire_or_listed(&strict, true).await.err();
+        assert_eq!(error.as_deref(), Some("refused"));
+        assert_eq!(fake.attempts(), 2);
+        pool.close().await;
+        pool_b.close().await;
+    }
+
+    fn slow_backoff() -> serde_json::Value {
+        json!({ "reconnect": { "initialDelayMs": 60_000, "maxDelayMs": 60_000 } })
+    }
+
+    async fn first_error(pool: &Pool<Fake>, s: &Server) -> String {
+        let got = pool.acquire(s, true).await.expect("照樣回");
+        got.error.expect("沒連上")
+    }
+
+    /// 已經放棄：不等定時、也不必有綁定握著。等到期限沒連上，之後沒有人要就不再試。
+    #[tokio::test]
+    async fn 放棄之後有人要連線就試_期限到了就停() {
+        let s = server(quick(json!({})));
+        let (fake, pool, _, held) = given_up(&s, (0..20).map(|_| Step::Fail("still down"))).await;
+        assert!(held.reconnected(within(2500)).await.is_none());
+        let tried = fake.attempts() - 3;
+        assert!((2..=3).contains(&tried), "2.5 秒試了 {tried} 次");
+        assert_eq!(held.last_failure().as_deref(), Some("still down"));
+        assert_eq!(held.status(), Status::GaveUp);
+        let after = fake.attempts();
+        sleep_ms(1500).await;
+        assert_eq!(fake.attempts(), after, "沒有人要，也沒有綁定");
+        pool.close().await;
+    }
+
+    /// 正在跑的嘗試不收掉：等不到的人走了，它照跑到連上。
+    #[tokio::test]
+    async fn 有人要連線時_正在跑的那一次不動() {
+        let gate = Arc::new(Notify::new());
+        let fake = Fake::new([Step::Up(&["a"]), Step::UpAfter(Arc::clone(&gate), &["a"])]);
+        let (pool, _) = pool(&fake);
+        let held = pool
+            .acquire(&server(quick(json!({}))), true)
+            .await
+            .expect("取得到")
+            .shared;
+        held.current().expect("連著").lost();
+        until("第二次嘗試", || fake.attempts() == 2).await;
+        for _ in 0..2 {
+            assert!(held.reconnected(within(1200)).await.is_none());
+        }
+        assert_eq!(fake.attempts(), 2);
+        gate.notify_one();
+        assert!(held.reconnected(within(1000)).await.is_some());
+        assert_eq!(fake.attempts(), 2);
+        pool.close().await;
+    }
+
+    /// 不會再連的不等滿期限：停用（等的途中也算）、沒開重連。
+    #[tokio::test]
+    async fn 有人要連線但不會重連的_馬上回() {
+        let quickly = |started: std::time::Instant| {
+            assert!(started.elapsed() < Duration::from_millis(1000));
+        };
+        let fake = Fake::new([Step::Up(&["a"]), Step::Hang]);
+        let (pool_a, _) = pool(&fake);
+        let held = pool_a
+            .acquire(&server(quick(json!({}))), true)
+            .await
+            .expect("取得到")
+            .shared;
+        held.current().expect("連著").lost();
+        let started = std::time::Instant::now();
+        let (got, ()) = tokio::join!(held.reconnected(within(8000)), async {
+            sleep_ms(50).await;
+            held.disable().expect("停用");
+        });
+        assert!(got.is_none());
+        quickly(started);
+        pool_a.close().await;
+
+        let (pool_b, _) = pool(&Fake::default());
+        let off = server(json!({ "reconnect": { "enabled": false } }));
+        let held = pool_b.acquire(&off, true).await.expect("取得到").shared;
+        held.current().expect("連著").lost();
+        let started = std::time::Instant::now();
+        assert!(held.reconnected(within(8000)).await.is_none());
+        quickly(started);
+        // 沒開重連：手上有清單也照舊等連上。
+        until("停下", || held.gave_up()).await;
+        let again = pool_b.acquire_or_listed(&off, true).await.expect("重開");
+        assert!(again.shared.current().is_some(), "回來時已經連上");
+        pool_b.close().await;
+    }
+
+    /// 等重連的時候池收了：馬上回，不等滿期限。
+    #[tokio::test]
+    async fn 有人要連線時關池_馬上回() {
+        let fake = Fake::new([Step::Up(&["a"]), Step::Hang]);
+        let (pool, _) = pool(&fake);
+        let s = server(quick(json!({})));
+        let held = pool.acquire(&s, true).await.expect("取得到").shared;
+        held.current().expect("連著").lost();
+        let started = std::time::Instant::now();
+        let (got, ()) = tokio::join!(held.reconnected(within(8000)), async {
+            sleep_ms(50).await;
+            pool.close().await;
+        });
+        assert!(got.is_none());
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    /// 連上之後那一次的「有人要連線」就結束了：再斷線時沒有人在等，照退避。
+    #[tokio::test]
+    async fn 連上之後又斷_沒有人要連線就照退避() {
+        let fake = Fake::default();
+        let (pool, _) = pool(&fake);
+        let s = server(json!({ "reconnect": { "initialDelayMs": 60_000, "maxDelayMs": 60_000 } }));
+        let held = pool.acquire(&s, true).await.expect("取得到").shared;
+        held.current().expect("連著").lost();
+        assert!(held.reconnected(within(8000)).await.is_some());
+        held.current().expect("連著").lost();
+        sleep_ms(1500).await;
+        assert_eq!(fake.attempts(), 2);
+        pool.close().await;
+    }
+
+    /// 晚來的等得比較短：先來的那個照樣試到它自己的期限。
+    #[tokio::test]
+    async fn 同時有人要連線_以等得久的為準() {
+        let fail = || Step::Fail("refused");
+        let fake = Fake::new([Step::Up(&["a"]), fail(), fail()]);
+        let (pool, _) = pool(&fake);
+        let s = server(json!({ "reconnect": { "initialDelayMs": 60_000, "maxDelayMs": 60_000 } }));
+        let held = pool.acquire(&s, true).await.expect("取得到").shared;
+        held.current().expect("連著").lost();
+        let (long, short) = tokio::join!(held.reconnected(within(8000)), async {
+            sleep_ms(50).await;
+            held.reconnected(within(100)).await
+        });
+        assert!(long.is_some());
+        assert!(short.is_none());
+        pool.close().await;
+    }
+
+    /// 沒開重連的，啟用之後要等連上，工具才回來：呼叫時不會重連，先放回來也叫不動。
+    #[tokio::test]
+    async fn 沒開重連的_啟用後連上了工具才回來() {
+        let gate = Arc::new(Notify::new());
+        let fake = Fake::new([Step::Up(&["a"]), Step::UpAfter(Arc::clone(&gate), &["a"])]);
+        let (pool, _) = pool(&fake);
+        let s = server(json!({ "reconnect": { "enabled": false } }));
+        let held = pool.acquire(&s, true).await.expect("取得到").shared;
+        held.disable().expect("停用");
+        held.enable().expect("啟用");
+        until("起下一個", || fake.attempts() == 2).await;
+        assert!(held.hidden(), "還沒連上");
+        gate.notify_one();
+        until("連上", || held.status() == Status::Connected).await;
+        assert!(!held.hidden());
+        pool.close().await;
+    }
+
+    /// 判了斷線而手上還有呼叫：重連不等它，那一代等到它有結論才收。
+    #[tokio::test]
+    async fn 判了斷線_還有呼叫沒結論_那一代晚點收_重連不等() {
+        let fake = Fake::default();
+        let (pool, _) = pool(&fake);
+        let s = server(quick(json!({})));
+        let held = pool.acquire(&s, true).await.expect("取得到").shared;
+        let old = held.current().expect("連著");
+        let (first, second) = (old.calling(), old.calling());
+        old.lost();
+        assert!(held.current().is_none(), "不再收新的呼叫");
+        until("重連", || {
+            held.status() == Status::Connected && fake.attempts() == 2
+        })
+        .await;
+        drop(first);
+        sleep_ms(100).await;
+        assert_eq!(fake.alive(), 2, "還有一個沒結論");
+        drop(second);
+        until("收掉", || fake.alive() == 1).await;
+        pool.close().await;
+    }
+
+    /// 呼叫一直沒有結論：等一次呼叫的期限（100 毫秒、建立連線 1 秒）再加 1 秒就收。
+    #[tokio::test]
+    async fn 判了斷線_呼叫一直沒結論_到上限就收() {
+        let fake = Fake::default();
+        let (pool, _) = pool(&fake);
+        let s = server(quick(json!({ "toolCallTimeoutMs": 100 })));
+        let held = pool.acquire(&s, true).await.expect("取得到").shared;
+        let old = held.current().expect("連著");
+        let _calling = old.calling();
+        old.lost();
+        sleep_ms(1500).await;
+        assert_eq!(fake.alive(), 2, "還沒到上限");
+        sleep_ms(1500).await;
+        assert_eq!(fake.alive(), 1);
+        pool.close().await;
+    }
+
+    /// 停用與關池都不等手上的呼叫；關池要等它收完。
+    #[tokio::test]
+    async fn 判了斷線_還有呼叫沒結論_停用與關池馬上收() {
+        for disable in [true, false] {
+            // 第二次連線卡住：沒有別的一代要收，關池等的就只有舊的那一代。
+            let fake = Fake::new([Step::Up(&["a"]), Step::Hang]);
+            let (pool, _) = pool(&fake);
+            let s = server(quick(json!({})));
+            let held = pool.acquire(&s, true).await.expect("取得到").shared;
+            let old = held.current().expect("連著");
+            let _calling = old.calling();
+            old.lost();
+            until("重連", || fake.alive() == 2).await;
+            if disable {
+                held.disable().expect("停用");
+                until("兩代都收掉", || fake.alive() == 0).await;
+            }
+            pool.close().await;
+            assert_eq!(fake.alive(), 0);
+        }
+    }
+
+    /// stdio 的新舊兩個行程不能同時在；管理者按重連換掉的不是判了斷線：都不等手上的呼叫。
+    #[tokio::test]
+    async fn 手上有呼叫_stdio_與手動重連照樣先收再起() {
+        for stdio in [true, false] {
+            let fake = Fake::default();
+            let (pool, _) = pool(&fake);
+            let s = if stdio {
+                stdio_server()
+            } else {
+                server(json!({}))
+            };
+            let held = pool.acquire(&s, true).await.expect("取得到").shared;
+            let old = held.current().expect("連著");
+            let _calling = old.calling();
+            if stdio {
+                old.lost();
+            } else {
+                held.reconnect().expect("重連");
+            }
+            until("重連", || {
+                held.status() == Status::Connected && fake.attempts() == 2
+            })
+            .await;
+            assert_eq!(fake.most_alive(), 1, "stdio：{stdio}");
+            pool.close().await;
+        }
+    }
+
+    /// 晚點收的那一代收不掉：記一句，不影響已經連上的新一代。
+    #[tokio::test]
+    async fn 判了斷線_晚點收的那一代收不掉_只記一句() {
+        let fake = Fake::new([Step::HangOnClose]);
+        let (pool, lines) = pool(&fake);
+        let s = server(quick(json!({})));
+        let held = pool.acquire(&s, true).await.expect("取得到").shared;
+        let old = held.current().expect("連著");
+        let calling = old.calling();
+        old.lost();
+        until("重連", || {
+            held.status() == Status::Connected && fake.attempts() == 2
+        })
+        .await;
+        drop(calling);
+        sleep_ms(GENERATION_CLOSE_TIMEOUT.as_millis() as u64 + 200).await;
+        assert_eq!(held.status(), Status::Connected);
+        let errors = lines.lock().expect("鎖").clone();
+        assert_eq!(
+            errors.iter().filter(|l| l.starts_with("ERROR")).count(),
+            1,
+            "{errors:?}"
+        );
+        assert_eq!(fake.alive(), 1, "放手了");
+        pool.close().await;
+    }
+
     #[tokio::test]
     async fn max_delay_ms_極大時不崩潰() {
         let s = server(
@@ -1147,7 +1634,7 @@ mod pool {
     }
 
     #[tokio::test]
-    async fn 停用收掉那一代並藏起來_啟用才放回來() {
+    async fn 停用收掉那一代並藏起來_啟用就放回來() {
         let gate = Arc::new(Notify::new());
         let fake = Fake::new([Step::Up(&["a"]), Step::UpAfter(Arc::clone(&gate), &["a"])]);
         let (pool, _) = pool(&fake);
@@ -1170,10 +1657,9 @@ mod pool {
         assert_eq!(fake.attempts(), 1, "取用不啟用它");
 
         held.enable().expect("啟得動");
-        assert!(held.hidden(), "連上之前還藏著");
+        assert!(!held.hidden(), "手上有清單，不等連上");
         until("第二次嘗試", || fake.attempts() == 2).await;
         assert_eq!(held.status(), Status::Connecting { attempt: 0 });
-        assert!(held.hidden());
         gate.notify_one();
         until("連上", || held.status() == Status::Connected).await;
         assert!(!held.hidden());
@@ -1401,7 +1887,7 @@ mod http {
     };
     use nexus_host::mcp::pool::{Connector as _, Generation as _, Log, Pool, Status};
     use nexus_host::proxy::ProxyPolicy;
-    use nexus_host::tls::{client_config, http_client};
+    use nexus_host::tls::{client_config, HttpClients};
     use rmcp::model::{CallToolRequestParams, RequestId};
 
     fn start(fake: FakeMcp) -> (u16, Arc<Mutex<Vec<Request>>>) {
@@ -2041,7 +2527,7 @@ mod http {
         let (port, _log) = start(FakeMcp::with_tools(false, &["a"]));
         let s = server(port, json!({}));
         let config = client_config(&fixture("ca-b.pem")).expect("根");
-        let http = http_client(config, &ProxyPolicy::direct()).expect("客戶端");
+        let http = HttpClients::new(config, ProxyPolicy::direct());
         let err = connect(&s, &http, &s.secrets(), &quiet())
             .await
             .err()
@@ -2188,7 +2674,7 @@ mod http {
                 std::collections::HashMap::new();
             loop {
                 for outcome in bridge.take() {
-                    if let Outcome::Done { id, result } = outcome {
+                    if let Outcome::Done { id, result, .. } = outcome {
                         if ids.contains(&id) {
                             got.insert(id, result);
                         }
@@ -2223,6 +2709,7 @@ mod http {
                 open,
                 method: "tools/call".into(),
                 params: json!({ "name": tool, "arguments": { "x": 1 } }),
+                wait: None,
             });
         }
 
@@ -2235,6 +2722,7 @@ mod http {
                 open: 1,
                 server: Box::new(server(port, json!({}))),
                 elicitation: false,
+                must_connect: false,
             });
             opened(&bridge, 1).expect("連得上");
             for (id, unknown) in [(10, false), (11, true)] {
@@ -2243,6 +2731,7 @@ mod http {
                     open: 1,
                     method: "tools/call".into(),
                     params: json!({ "name": "odd", "arguments": { "unknown": unknown } }),
+                    wait: None,
                 });
                 let result: serde_json::Value =
                     serde_json::from_str(&done(&bridge, id).expect("呼叫成功")).expect("JSON 文字");
@@ -2263,6 +2752,7 @@ mod http {
                 open: 1,
                 server: Box::new(server(port, json!({}))),
                 elicitation: true,
+                must_connect: false,
             });
             let listed = opened(&bridge, 1).expect("連得上");
             assert!(listed.warning.is_none());
@@ -2307,6 +2797,7 @@ mod http {
                 open: 1,
                 method: "prompts/list".into(),
                 params: json!({}),
+                wait: None,
             });
             assert!(done(&bridge, 12).is_err_and(|e| e.contains("prompts/list")));
 
@@ -2355,6 +2846,7 @@ mod http {
                     open: 1,
                     server: Box::new(server(tls.port, json!({}))),
                     elicitation: false,
+                    must_connect: false,
                 });
                 let warning = opened(&bridge, 1).expect("綁定").warning;
                 assert_eq!(warning, None, "sse={sse}：連得上");
@@ -2417,6 +2909,17 @@ mod http {
                 self.done(id)
             }
 
+            /// 等到狀態是 `want`；查狀態的編號從 `first_id` 起。
+            fn until_status(&mut self, first_id: u64, want: &str) {
+                for id in first_id..first_id + 100 {
+                    if self.control(id, Action::Status).expect("查得到")[0]["status"] == want {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                panic!("一直等不到 {want}");
+            }
+
             fn control(&mut self, id: u64, action: Action) -> Result<serde_json::Value, String> {
                 self.bridge.send(Command::Control {
                     id,
@@ -2429,7 +2932,7 @@ mod http {
         }
 
         #[test]
-        fn 放棄後手動重連_停用_啟用_已開的綁定跟著藏與恢復() {
+        fn 放棄後手動重連不動工具_停用_啟用_已開的綁定跟著藏與恢復() {
             let (port, _log, sessions) = with_sessions();
             let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
             // 自動再試隔 `maxDelayMs`：調大，恢復才只可能來自手動重連。
@@ -2441,6 +2944,7 @@ mod http {
                 open: 1,
                 server: Box::new(config.clone()),
                 elicitation: false,
+                must_connect: false,
             });
             opened(&bridge, 1).expect("連得上");
             let mut held = Held {
@@ -2450,15 +2954,22 @@ mod http {
             sessions.reject_all();
             sessions.forget();
             held.call(10).expect_err("過期");
-            held.visibility(1, true);
+            held.until_status(200, "gave-up");
             let report = held.control(20, Action::Status).expect("查得到");
-            assert_eq!(report[0]["status"], "gave-up");
             assert_eq!(report[0]["maxAttempts"], 2);
 
             sessions.accept_again();
             held.control(21, Action::Reconnect).expect("重連");
-            held.visibility(1, false);
+            held.until_status(300, "connected");
             held.call(30).expect("同一個綁定叫得動");
+            assert!(
+                !held
+                    .seen
+                    .iter()
+                    .any(|o| matches!(o, Outcome::Visibility { .. })),
+                "放棄與恢復都不動工具：{:?}",
+                held.seen
+            );
 
             let report = held.control(22, Action::Disable).expect("停用");
             assert_eq!(report[0]["status"], "disabled");
@@ -2473,6 +2984,7 @@ mod http {
                 open: 2,
                 server: Box::new(config),
                 elicitation: false,
+                must_connect: false,
             });
             let late = match held.wait(|o| matches!(o, Outcome::Opened { open: 2, .. })) {
                 Outcome::Opened { result, .. } => result.expect("停用中照樣開"),
@@ -2485,6 +2997,7 @@ mod http {
             held.control(24, Action::Enable).expect("啟用");
             held.visibility(1, false);
             held.visibility(2, false);
+            held.until_status(400, "connected");
             held.call(32).expect("啟用後叫得動");
 
             bridge.send(Command::Control {
@@ -2507,7 +3020,7 @@ mod http {
             wait_for(&bridge, |o| *o == Outcome::Closed);
         }
 
-        /// 沒有人取用、沒有人按重連、沒有人送請求：綁定自己收到「放回來」，下一次呼叫就成功。
+        /// 沒有人取用、沒有人按重連、沒有人送請求：自己連回來，下一次不等重連的呼叫就成功。中間開的新對話拿到上次的清單。
         #[test]
         fn 放棄之後_server_恢復_沒有任何動作_開著的綁定自己恢復() {
             for fail_on_startup_error in [false, true] {
@@ -2525,6 +3038,7 @@ mod http {
                         open: id,
                         server: Box::new(config.clone()),
                         elicitation: false,
+                        must_connect: false,
                     });
                 };
                 open(1);
@@ -2536,18 +3050,19 @@ mod http {
                 sessions.reject_all();
                 sessions.forget();
                 held.call(10).expect_err("過期");
-                held.visibility(1, true);
-                // 中間有人開過新對話，也連不上。
+                held.until_status(200, "gave-up");
                 open(2);
                 match held.wait(|o| matches!(o, Outcome::Opened { open: 2, .. })) {
                     Outcome::Opened { result, .. } => {
-                        assert_eq!(result.is_err(), fail_on_startup_error)
+                        let listed = result.expect("手上有清單，不看 failOnStartupError");
+                        assert_eq!((listed.warning, listed.hidden), (None, false));
+                        assert!(listed.tools.contains("echo"), "{}", listed.tools);
                     }
                     _ => unreachable!(),
                 }
 
                 sessions.accept_again();
-                held.visibility(1, false);
+                held.until_status(400, "connected");
                 held.call(30).expect("同一個綁定叫得動");
                 bridge.send(Command::Shutdown);
                 wait_for(&bridge, |o| *o == Outcome::Closed);
@@ -2568,6 +3083,7 @@ mod http {
                     open: id,
                     server: Box::new(config.clone()),
                     elicitation: false,
+                    must_connect: false,
                 });
             };
             open(1);
@@ -2596,17 +3112,16 @@ mod http {
             assert!(!late.hidden, "還在重連，不是放棄之後才開的");
             assert!(late.tools.contains("echo"), "{}", late.tools);
             bridge.send(Command::Release { open: 1 });
-            held.visibility(2, true);
-            let report = held.control(100, Action::Status).expect("查得到");
-            assert_eq!(report[0]["status"], "gave-up");
+            held.until_status(200, "gave-up");
 
             sessions.accept_again();
-            held.visibility(2, false);
+            held.until_status(400, "connected");
             bridge.send(Command::Request {
                 id: 101,
                 open: 2,
                 method: "tools/call".into(),
                 params: json!({ "name": "echo", "arguments": { "x": 1 } }),
+                wait: None,
             });
             held.done(101).expect("自己拿回工具");
             bridge.send(Command::Shutdown);
@@ -2621,6 +3136,7 @@ mod http {
                     json!({ "reconnect": { "initialDelayMs": 20, "maxDelayMs": 40, "maxAttempts": max_attempts } }),
                 )),
                 elicitation: false,
+                must_connect: false,
             });
             opened(bridge, 1).expect("連得上");
         }
@@ -2638,7 +3154,7 @@ mod http {
         }
 
         #[test]
-        fn 忘掉_session_這次失敗_下一次在新一代成功() {
+        fn 忘掉_session_沒有等重連的額度_這次失敗_下一次在新一代成功() {
             let (port, log, sessions) = with_sessions();
             let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
             open_fast(&bridge, port, 10);
@@ -2649,8 +3165,7 @@ mod http {
             sessions.forget();
             call(&bridge, 11, 1, "echo");
             let err = done(&bridge, 11).expect_err("session 過期，這一次要明確失敗");
-            assert!(err.contains("session expired"), "{err}");
-            assert!(err.contains("retry"), "看得出是重建中、該重試：{err}");
+            assert!(err.contains("Session expired"), "{err}");
             assert!(!err.contains("fake-session"), "不印 session id：{err}");
 
             call_until_ok(&bridge, 12);
@@ -2673,7 +3188,7 @@ mod http {
             let expired = |r: &Result<String, String>| {
                 r.as_ref()
                     .err()
-                    .is_some_and(|e| e.contains("session expired"))
+                    .is_some_and(|e| e.contains("Session expired"))
             };
             assert!(expired(&a) || expired(&b), "{a:?} {b:?}");
 
@@ -2694,20 +3209,12 @@ mod http {
             sessions.forget();
             call(&bridge, 40, 1, "echo");
             let err = done(&bridge, 40).expect_err("過期");
-            assert!(err.contains("session expired"), "{err}");
-
-            let mut id = 41;
-            let given_up = loop {
-                call(&bridge, id, 1, "echo");
-                let err = done(&bridge, id).expect_err("server 一直 404，不會成功");
-                if err.contains("given up") {
-                    break err;
-                }
-                id += 1;
-                assert!(id < 400, "一直等不到放棄：{err}");
-                std::thread::sleep(Duration::from_millis(25));
-            };
-            assert!(given_up.contains("retried in the background"), "{given_up}");
+            assert!(err.contains("Session expired"), "{err}");
+            Held {
+                bridge: &bridge,
+                seen: Vec::new(),
+            }
+            .until_status(200, "gave-up");
             let handshakes = count(&log, "initialize");
             assert!(handshakes >= 2, "放棄之前至少重連過：{handshakes}");
             // `maxDelayMs` 是 40，下限一秒：照 40 ms 試的話，這段時間會有幾十次。
@@ -2740,6 +3247,7 @@ mod http {
                 open: 1,
                 server: Box::new(server(port, json!({ "reconnect": { "enabled": false } }))),
                 elicitation: false,
+                must_connect: false,
             });
             opened(&bridge, 1).expect("連得上");
             let mut held = Held {
@@ -2751,7 +3259,19 @@ mod http {
             held.visibility(1, true);
             let err = held.call(11).expect_err("不再連");
             assert!(err.contains("start a new conversation"), "{err}");
-            assert!(!err.contains("retried in the background"), "{err}");
+
+            // 這時才開的：連不上，手上有上次的清單，照樣說要藏。
+            sessions.reject_all();
+            bridge.send(Command::Open {
+                open: 2,
+                server: Box::new(server(port, json!({ "reconnect": { "enabled": false } }))),
+                elicitation: false,
+                must_connect: false,
+            });
+            match held.wait(|o| matches!(o, Outcome::Opened { open: 2, .. })) {
+                Outcome::Opened { result, .. } => assert!(result.expect("照樣開").hidden),
+                _ => unreachable!(),
+            }
             bridge.send(Command::Shutdown);
             wait_for(&bridge, |o| *o == Outcome::Closed);
         }
@@ -2795,6 +3315,7 @@ mod http {
                 open: 1,
                 server: Box::new(config),
                 elicitation: false,
+                must_connect: false,
             });
             held.wait(|o| matches!(o, Outcome::Opened { open: 1, .. }));
             let given_up = until_given_up(&mut held);
@@ -2823,7 +3344,7 @@ mod http {
             open_fast(&bridge, server_fake.port, 10);
             call(&bridge, 50, 1, "echo");
             let err = done(&bridge, 50).expect_err("404");
-            assert!(!err.contains("session expired"), "{err}");
+            assert!(!err.contains("Session expired"), "{err}");
             std::thread::sleep(Duration::from_millis(300));
             assert_eq!(count(&log, "initialize"), 1, "沒有重連");
             bridge.send(Command::Shutdown);
@@ -2838,6 +3359,7 @@ mod http {
                 open: 1,
                 server: Box::new(server(port, json!({ "toolCallTimeoutMs": 300 }))),
                 elicitation: false,
+                must_connect: false,
             });
             opened(&bridge, 1).expect("連得上");
             let started = std::time::Instant::now();
@@ -2850,10 +3372,19 @@ mod http {
                 open: 2,
                 server: Box::new(server(port, json!({}))),
                 elicitation: false,
+                must_connect: false,
             });
             opened(&bridge, 2).expect("連得上");
             let started = std::time::Instant::now();
             call(&bridge, 2, 2, "slow");
+            // 第一次是上面逾時的那個。
+            assert!(
+                (0..200).any(|_| {
+                    std::thread::sleep(Duration::from_millis(5));
+                    count(&log, "tools/call") == 2
+                }),
+                "送到了才取消"
+            );
             bridge.send(Command::Cancel { id: 2 });
             assert_eq!(done(&bridge, 2), Err("cancelled".into()));
             assert!(started.elapsed() < Duration::from_secs(2));
@@ -2878,6 +3409,7 @@ mod http {
                 open: 1,
                 server: Box::new(server(port, json!({ "reconnect": { "enabled": false } }))),
                 elicitation: true,
+                must_connect: false,
             });
             let listed = opened(&bridge, 1).expect("沒要求失敗就照樣綁定");
             assert_eq!(listed.tools, "[]");
@@ -2895,9 +3427,45 @@ mod http {
                 open: 2,
                 server: Box::new(server(port, json!({ "failOnStartupError": true }))),
                 elicitation: true,
+                must_connect: false,
             });
             let err = opened(&bridge, 2).expect_err("要求失敗就回錯");
             assert!(err.starts_with("Failed to connect"), "{err}");
+        }
+
+        /// 從沒連上過的沒有工具可藏：不說要藏，再 `open` 就會再連；停用中的才說。
+        #[test]
+        fn 從沒連上過的_只有停用中說要藏() {
+            let refused = RefusedPort::hold();
+            let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+            let config = server(refused.port, json!({ "reconnect": { "enabled": false } }));
+            let mut held = Held {
+                bridge: &bridge,
+                seen: Vec::new(),
+            };
+            for (open, disabled) in [(1, false), (2, true)] {
+                if disabled {
+                    held.control(20, Action::Disable).expect("停用");
+                }
+                bridge.send(Command::Open {
+                    open,
+                    server: Box::new(config.clone()),
+                    elicitation: false,
+                    must_connect: false,
+                });
+                let done =
+                    |o: &Outcome| matches!(o, Outcome::Opened { open: at, .. } if *at == open);
+                match held.wait(done) {
+                    Outcome::Opened { result, .. } => {
+                        let listed = result.expect("照樣開");
+                        assert!(listed.warning.is_some());
+                        assert_eq!(listed.hidden, disabled);
+                    }
+                    _ => unreachable!(),
+                }
+            }
+            bridge.send(Command::Shutdown);
+            wait_for(&bridge, |o| *o == Outcome::Closed);
         }
 
         /// 綁定還沒落定就放掉（`service.rs` 的 open 被取消）：交出 `Opened` 之前處理到的放掉是空操作，綁定照樣記下；
@@ -2921,6 +3489,7 @@ mod http {
                 open: 1,
                 server: Box::new(server(port, json!({}))),
                 elicitation: true,
+                must_connect: false,
             });
             bridge.send(Command::Release { open: 1 });
             call(&bridge, 9, 1, "echo");
@@ -2972,7 +3541,7 @@ mod http {
 
         fn sizing(sse: bool, list: List) -> (TlsServer, Arc<Mutex<Vec<Request>>>) {
             let log: Arc<Mutex<Vec<Request>>> = Arc::default();
-            let mut fake = FakeMcp::with_tools(true, &["sized", "cut"]);
+            let mut fake = FakeMcp::with_tools(true, &["sized", "cut", "resume"]);
             fake.sse = sse;
             let inner = handler(fake, Arc::clone(&log));
             let seen = Arc::clone(&log);
@@ -3023,6 +3592,7 @@ mod http {
                 open: 1,
                 method: "tools/call".into(),
                 params: json!({ "name": tool, "arguments": { "bytes": bytes } }),
+                wait: None,
             });
         }
 
@@ -3046,6 +3616,7 @@ mod http {
                     open: 1,
                     server: Box::new(server(tls.port, json!({}))),
                     elicitation: false,
+                    must_connect: false,
                 });
                 opened(&bridge, 1).expect("連得上");
                 let most = if sse { MAX - SSE_FRAMING } else { MAX };
@@ -3079,7 +3650,7 @@ mod http {
         #[test]
         fn 新舊協定的工具呼叫與讀資源_sse_超限講太大_斷線照原句() {
             for modern in [true, false] {
-                let mut fake = FakeMcp::with_tools(modern, &["x"]);
+                let mut fake = FakeMcp::with_tools(modern, &["big", "cut"]);
                 fake.sse = true;
                 let inner = handler(fake, Arc::default());
                 let tls = TlsServer::start(Arc::new(move |request: &Request| {
@@ -3100,6 +3671,7 @@ mod http {
                     open: 1,
                     server: Box::new(server(tls.port, json!({}))),
                     elicitation: false,
+                    must_connect: false,
                 });
                 assert_eq!(opened(&bridge, 1).expect("綁定").warning, None);
                 for (method, key) in [("tools/call", "name"), ("resources/read", "uri")] {
@@ -3109,6 +3681,7 @@ mod http {
                             open: 1,
                             method: method.into(),
                             params: json!({ key: target }),
+                            wait: None,
                         });
                         let got = done(&bridge, 1);
                         assert_eq!(got, Err(expected.into()), "modern={modern} {method}");
@@ -3125,6 +3698,7 @@ mod http {
                 open: 1,
                 server: Box::new(server(tls.port, json!({}))),
                 elicitation: false,
+                must_connect: false,
             });
             opened(&bridge, 1).expect("連得上");
             let most = MAX - SSE_FRAMING;
@@ -3149,6 +3723,7 @@ mod http {
                         open: 1,
                         server: Box::new(server(tls.port, extra)),
                         elicitation: false,
+                        must_connect: false,
                     });
                     let warning = opened(&bridge, 1)
                         .expect("沒要求失敗就照樣綁定")
@@ -3186,6 +3761,7 @@ mod http {
                 open: 1,
                 server: Box::new(server(tls.port, json!({}))),
                 elicitation: false,
+                must_connect: false,
             });
             opened(&bridge, 1).expect("連得上");
             call(&bridge, 1, 1, "x");
@@ -3227,6 +3803,7 @@ mod http {
                 open: 1,
                 server: Box::new(s),
                 elicitation: false,
+                must_connect: false,
             });
             opened(&bridge, 1).expect("連得上");
             call(&bridge, 1, 1, "reflect");

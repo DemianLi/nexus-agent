@@ -101,6 +101,14 @@ export interface HumanEntry {
    */
   readonly inboxId?: string;
   /**
+   * 這一句開的那一輪 `turn/start` 的 `seq`（`inbox` 的 `claimed.seq`）。輪中插話、歷史重播的人話與舊伺服器都沒有這一格。
+   */
+  readonly turnSeq?: number;
+  /**
+   * 這一則的 `turnSeq` 與 `history-<seq>` 不能再拿來認輪：重接時歷史被拒而留下的舊條目，日誌可能已從頭編號。
+   */
+  readonly turnKeyStale?: true;
+  /**
    * 這一句 `@` 的會話（[#713](https://github.com/DemianLi/nexus-agent/issues/713)），照出現先後。`text` 裡對應的那段是
    * `@<label>`，畫面據它把那一段畫成點得開的引用。沒有引用就不給這一格。
    */
@@ -1794,6 +1802,8 @@ function reduceInbox(
   }
   const claims: unknown[] = [];
   if (claimed !== undefined) claims.push(claimed);
+  // 只有開一輪的那一件認 `seq`；插話帶了也不讀。
+  const turnSeq = (claimed as { seq?: unknown } | undefined)?.seq;
   if (claimedNextStep !== undefined) {
     if (!Array.isArray(claimedNextStep)) return state;
     claims.push(...claimedNextStep);
@@ -1858,6 +1868,7 @@ function reduceInbox(
       id: `inbox:${id}`,
       text,
       inboxId: id,
+      ...(claim === claimed && isSeq(turnSeq) ? { turnSeq } : {}),
       ...referencesField(references),
       ...attachmentsField(attachments),
       ...mentionField(mention),

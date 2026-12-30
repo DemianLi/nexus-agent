@@ -1,5 +1,5 @@
 /**
- * 觀測分頁的一列（`TraceRowView`）：照列的種類畫內容，右邊一顆「在對話裡定位」。細節是展開的——思考與壓縮本身就是一列可展開的
+ * 觀測分頁的一列（`TraceRowView`）：照列的種類畫內容。能點開的列把「在對話中查看」放在展開區，不能點開的列放在右邊。細節是展開的——思考與壓縮本身就是一列可展開的
  * 元件，工具列展開時才掛 `ToolCard`（收著的列不付它的錢）。
  */
 
@@ -12,19 +12,20 @@ import {
   MessageSquareText,
   OctagonAlert,
   Repeat,
-  RotateCw,
   ShieldCheck,
   User,
   Wrench,
 } from 'lucide-react';
-import type { ToolEntry } from '@nexus/wire';
-import { memo } from 'react';
+import type { CompactionEntry, ToolEntry } from '@nexus/wire';
+import { memo, useState } from 'react';
+import type { ReactNode } from 'react';
 
 import { CompactionRow } from '@/shared/blocks/compaction-row';
+import { compactionSummary } from '@/shared/blocks/compaction-view';
 import { MarkdownText } from '@/shared/markdown/text';
 import { PlanToolCard, PLAN_OUTCOME_LABEL } from '@/features/plan';
 import { EXIT_PLAN_MODE } from '@/shared/connection/plan-document';
-import { ReasoningRow } from '@/shared/blocks/reasoning-row';
+import { Reasoning } from '@/components/ui/reasoning';
 import { CallRow } from '@/features/trace/call';
 import { ExpandableLine, SnapshotBlock, StaticLine } from '@/features/trace/lines';
 import { SUBAGENT_CALLS_TITLE, SubagentCalls } from '@/features/trace/subagent';
@@ -39,10 +40,9 @@ import {
   toolCodeText,
   clockText,
   durationText,
-  failureReasonText,
 } from '@/features/trace/trajectory-view';
 
-export const TRACE_LOCATE_LABEL = '在對話裡定位';
+export const TRACE_LOCATE_LABEL = '在對話中查看';
 
 function ToolDetail({
   row,
@@ -107,13 +107,55 @@ function toolTime(row: Extract<TraceRow, { kind: 'tool' }>) {
   );
 }
 
-/** 一列的內容（不含定位鈕）。 */
-function RowBody({ row, names }: { row: TraceRow; names: ReadonlyMap<string, string> }) {
+/** 這一列能不能點開：能的話「在對話中查看」放在展開區。沒有摘要的壓縮列是一行不能點的字。 */
+function expandable(row: TraceRow): boolean {
+  switch (row.kind) {
+    case 'input':
+    case 'agent-message':
+    case 'thinking':
+    case 'reply':
+    case 'tool':
+    case 'call':
+      return true;
+    case 'compaction':
+      return compactionSummary(row.entry) !== undefined;
+    default:
+      return false;
+  }
+}
+
+/** 壓縮列是跟對話共用的元件、不收 `children`：定位鈕跟著它那顆觸發鈕的開合畫在下面。 */
+function TraceCompaction({ entry, locate }: { entry: CompactionEntry; locate: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div
+      onClick={(event) => {
+        const trigger = (event.target as Element).closest('button[aria-expanded]');
+        if (trigger?.parentElement?.dataset['testid'] === 'compaction-row') setOpen((was) => !was);
+      }}
+    >
+      <CompactionRow entry={entry} />
+      {open && locate}
+    </div>
+  );
+}
+
+/** 一列的內容。`locate` 是展開區最後那顆「在對話中查看」，不能點開的列沒有。 */
+function RowBody({
+  row,
+  names,
+  locate,
+}: {
+  row: TraceRow;
+  names: ReadonlyMap<string, string>;
+  locate: ReactNode;
+}) {
   switch (row.kind) {
     case 'input':
       return (
         <ExpandableLine line={{ icon: User, label: '輸入', summary: row.summary }}>
           <p className="whitespace-pre-wrap">{mentionDisplayText(row.entry.text)}</p>
+          {locate}
         </ExpandableLine>
       );
     case 'notice':
@@ -122,10 +164,25 @@ function RowBody({ row, names }: { row: TraceRow; names: ReadonlyMap<string, str
       return (
         <ExpandableLine line={{ icon: Bot, label: row.caption, summary: row.summary }}>
           <p className="whitespace-pre-wrap">{row.entry.text}</p>
+          {locate}
         </ExpandableLine>
       );
     case 'thinking':
-      return <ReasoningRow text={row.text} running={reasoningRunning(row.entry)} />;
+      // 同對話的 `ReasoningRow`，但展開區還要放定位鈕，所以直接用 `Reasoning`。
+      return (
+        <div data-testid="reasoning-row">
+          <Reasoning thinking={reasoningRunning(row.entry)}>
+            <div className="whitespace-normal">
+              <MarkdownText
+                text={row.text}
+                headingBase={1}
+                streaming={reasoningRunning(row.entry)}
+              />
+            </div>
+            {locate}
+          </Reasoning>
+        </div>
+      );
     case 'reply':
       return (
         <ExpandableLine
@@ -140,6 +197,7 @@ function RowBody({ row, names }: { row: TraceRow; names: ReadonlyMap<string, str
           <div className="text-body">
             <MarkdownText text={row.entry.text} headingBase={2} streaming={row.entry.streaming} />
           </div>
+          {locate}
         </ExpandableLine>
       );
     case 'tool':
@@ -166,24 +224,11 @@ function RowBody({ row, names }: { row: TraceRow; names: ReadonlyMap<string, str
               />
             </SnapshotBlock>
           )}
+          {locate}
         </ExpandableLine>
       );
     case 'call':
-      return <CallRow row={row} />;
-    case 'retry':
-      return (
-        <StaticLine
-          icon={RotateCw}
-          label={`重試 ${row.retry}/${row.maxRetries}`}
-          summary={failureReasonText(row.code, row.status)}
-          code={row.code}
-          time={
-            <span data-testid="trace-time">
-              {clockText(row.time)} · 等了 {durationText(row.waitedMs)}
-            </span>
-          }
-        />
-      );
+      return <CallRow row={row}>{locate}</CallRow>;
     case 'signal':
       return (
         <StaticLine
@@ -198,7 +243,7 @@ function RowBody({ row, names }: { row: TraceRow; names: ReadonlyMap<string, str
     case 'answer':
       return <StaticLine icon={CircleHelp} label="回答" summary={row.summary} />;
     case 'compaction':
-      return <CompactionRow entry={row.entry} />;
+      return <TraceCompaction entry={row.entry} locate={locate} />;
     case 'ending':
       return (
         <StaticLine
@@ -235,13 +280,33 @@ export const TraceRowView = memo(
     loadable?: boolean;
     onLocate: (row: TraceRow) => void;
   }) {
+    const canLocate = row.target !== undefined || loadable;
+    const open = expandable(row);
     return (
       <li data-testid="trace-row" data-kind={row.kind} data-row-key={row.key}>
         <div className="flex items-start gap-1">
           <div className="min-w-0 flex-1">
-            <RowBody row={row} names={names} />
+            <RowBody
+              row={row}
+              names={names}
+              locate={
+                canLocate && open ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="text-muted-foreground mt-1 min-h-11 text-ui lg:min-h-9"
+                    aria-label={`${TRACE_LOCATE_LABEL}：${rowLabel(row)}`}
+                    data-testid="trace-locate"
+                    onClick={() => onLocate(row)}
+                  >
+                    <LocateFixed aria-hidden />
+                    {TRACE_LOCATE_LABEL}
+                  </Button>
+                ) : null
+              }
+            />
           </div>
-          {(row.target !== undefined || loadable) && (
+          {canLocate && !open && (
             <Button
               type="button"
               variant="ghost"
@@ -294,8 +359,6 @@ function rowLabel(row: TraceRow): string {
       return ENDING_LABEL[row.reason];
     case 'call':
       return `模型呼叫 #${row.n}`;
-    case 'retry':
-      return `重試 ${row.retry}/${row.maxRetries}`;
     case 'signal':
       return row.summary;
   }

@@ -2,7 +2,7 @@
  * 嵌入版的對話畫面：`<nexus-chat>` 在 shadow root 裡畫的就是這個。跟獨立頁面共用 `app/pending-panels.tsx`、`features/transcript/conversation-body.tsx` 那幾塊，
  * 功能照地圖 #2365 第 12 點收窄：
  *
- * - 有：對話紀錄（工具呼叫列、思考列都在裡面）、狀態列、輸入框與停止、核准卡與反問面板、情境標籤、「新對話」、回覆底下的回饋鈕、
+ * - 有：對話紀錄（工具呼叫列、思考列都在裡面）、狀態列、還沒連上的 MCP 服務那一行、輸入框與停止、核准卡與反問面板、情境標籤、「新對話」、回覆底下的回饋鈕、
  *   宿主頁工具（#2374，轉交見 {@link useHostCalls}）；
  * - 沒有：`/` 與 `@` 選單、模型與權限座、計劃模式、目標列、待辦、送出佇列、分叉、側欄與歷史清單、成本、附件上傳、改動卡（差異檢視）。
  *
@@ -23,7 +23,7 @@ import {
   type ReasoningDisplay,
 } from '@/features/transcript';
 import { ConversationFeedbackDialog, useFeedback } from '@/features/feedback';
-import { ConversationStatus, PendingSwap } from '@/features/status';
+import { ConversationStatus, McpWaitingLine, PendingSwap } from '@/features/status';
 import { renderPendingActions, renderPendingPanel } from '@/app/pending-panels';
 import { renderSubagentEntry } from '@/app/subagent-entry';
 import { useSubagentControl } from '@/features/tool';
@@ -326,6 +326,7 @@ function EmbeddedConversation({
                 {context.label}
               </p>
             )}
+            <McpWaitingLine projections={conversation.state.projections} />
             <ConversationStatus conversation={conversation} />
             <PendingSwap
               pendings={conversation.state.pendings}

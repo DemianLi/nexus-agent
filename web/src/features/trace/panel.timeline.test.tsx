@@ -8,6 +8,7 @@ import {
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { toolTitle } from '@/features/tool';
 import { TRACE_MORE_ROWS_LABEL } from '@/features/trace/groups';
 import { REVEAL_HIGHLIGHT_MS } from '@/features/trace/row-flash';
 import { OVERVIEW_COST_LABEL } from '@/features/trace/overview-view';
@@ -102,30 +103,141 @@ const row = (key: string) =>
     .find((element) => element.getAttribute('data-row-key') === key)!;
 
 describe('觀測分頁：每輪的執行時間線', () => {
-  it('畫在組標頭下：模型、核准等待、工具各一類泳道；同名平行的 ls 另開一條', async () => {
+  it('直接畫在組標頭下：模型、等核准、工具三類；重疊的工具在同一類裡疊層', async () => {
     mount(conversation().state);
     await act(async () => {});
+    expect(screen.queryByTestId('trace-timeline-toggle')).toBeNull();
     const lanes = screen.getAllByTestId('trace-timeline-lane');
-    expect(lanes.map((lane) => [lane.getAttribute('data-group'), lane.textContent])).toEqual([
-      ['model', '模型'],
-      ['approval', '核准等待'],
-      ['tool', 'ls'],
-      ['tool', 'ls（2）'],
-      ['tool', 'grep'],
+    expect(
+      lanes.map((lane) => [
+        lane.getAttribute('data-group'),
+        within(lane).getByTestId('trace-timeline-lane-name').textContent,
+        within(lane).getByTestId('trace-timeline-lane-seconds').textContent,
+        within(lane).getAllByTestId('trace-timeline-layer').length,
+      ]),
+    ).toEqual([
+      ['model', '模型', '400 ms', 1],
+      ['approval', '等核准', '500 ms', 1],
+      ['tool', '工具', '1 秒', 3],
     ]);
     expect(span('tool-c3').getAttribute('data-kind')).toBe('tool-error');
     expect(
       screen.getAllByTestId('trace-timeline-legend').map((legend) => legend.textContent),
-    ).toEqual(['模型呼叫', '核准等待', '工具', '工具失敗']);
+    ).toEqual(['失敗']);
   });
 
-  it('圖的名稱是一句總結：輪號、幾次呼叫、幾個工具、幾次核准等待、最久的工具', async () => {
+  it('五種工具還是只有「模型」「工具」兩類；畫面與報讀名稱沒有工具原名', async () => {
+    const names = ['ls', 'grep', 'read_file', 'edit_file', 'write_file'];
+    const script = new Script();
+    const state = reduceAll(emptyConversation(), [
+      script.running(),
+      ...script.human('inbox:r1', '幫我看一下'),
+      ...script.ai('a1', { text: '先看' }),
+      script.completed(),
+    ]);
+    const trajectory = view([
+      turn(0, {
+        time: T,
+        durationMs: 3_000,
+        calls: [
+          call(5, {
+            time: T,
+            endTime: T + 400,
+            reply: reply(11, 'run-a1'),
+            tools: names.map((name, i) =>
+              tool(name, { name, time: T + 500 + i * 10, endTime: T + 600 + i * 10 }),
+            ),
+          }),
+        ],
+      }),
+    ]);
+    mount(withTrajectory(state, script, trajectory));
+    await act(async () => {});
+    expect(
+      screen.getAllByTestId('trace-timeline-lane').map((lane) => lane.getAttribute('data-group')),
+    ).toEqual(['model', 'tool']);
+    const timeline = screen.getByTestId('trace-timeline');
+    fireEvent.mouseEnter(span('tool-read_file'));
+    const spoken = [
+      timeline.textContent,
+      ...within(timeline)
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label')),
+      within(timeline).getByRole('group').getAttribute('aria-label'),
+    ].join('\n');
+    for (const name of names) expect(spoken).not.toMatch(new RegExp(`\\b${name}\\b`));
+    expect(spoken).toContain(toolTitle('read_file'));
+  });
+
+  it('圖的名稱是一句總結：輪號、幾次呼叫、幾個工具、幾次等核准、最久的工具', async () => {
     mount(conversation().state);
     await act(async () => {});
     const timeline = screen.getByTestId('trace-timeline');
     expect(within(timeline).getByRole('group').getAttribute('aria-label')).toBe(
-      '第 1 輪的執行時間線：1 次模型呼叫、3 個工具、1 次核准等待，最久的工具是 ls（1 秒）',
+      `第 1 輪的執行時間線：1 次模型呼叫、3 個工具、1 次等核准，最久的工具是 ${toolTitle('ls')}（1 秒）`,
     );
+  });
+
+  it('摺掉呼叫的輪：秒數寫下限', async () => {
+    const { script, state } = conversation();
+    const trajectory = view([
+      turn(0, {
+        time: T,
+        elided: { calls: 2 } as never,
+        calls: [call(5, { time: T, endTime: T + 400, reply: reply(11, 'run-a1') })],
+      }),
+    ]);
+    mount(withTrajectory(state, script, trajectory));
+    await act(async () => {});
+    expect(
+      screen.getAllByTestId('trace-timeline-lane-seconds').map((el) => el.textContent),
+    ).toEqual(['下限 400 ms']);
+  });
+
+  it('重試那一段捲到它的模型呼叫列並高亮；點開看得到原因與等了幾秒', async () => {
+    const { script, state } = conversation();
+    const trajectory = view([
+      turn(0, {
+        time: T,
+        durationMs: 3_000,
+        calls: [
+          call(5, {
+            time: T,
+            endTime: T + 2_500,
+            reply: reply(11, 'run-a1'),
+            retries: [
+              {
+                seq: 6,
+                time: T + 100,
+                retryId: 'r',
+                retry: 1,
+                maxRetries: 3,
+                code: 'RATE_LIMIT',
+                status: 429,
+                waitedMs: 2_000,
+              },
+            ],
+          }),
+        ],
+      }),
+    ]);
+    mount(withTrajectory(state, script, trajectory));
+    await act(async () => {});
+    fireEvent.click(span('retry-5-1'));
+    await act(async () => {});
+    const target = row('call-5');
+    expect(scrollIntoView.mock.contexts.at(-1)).toBe(target);
+    expect(target.hasAttribute('data-revealed')).toBe(true);
+    expect(
+      screen.queryAllByTestId('trace-row').filter((el) => el.dataset['kind'] === 'retry'),
+    ).toHaveLength(0);
+    expect(within(target).getByTestId('trace-call-retry-count').textContent).toBe('重試 1 次');
+    expect(within(target).queryByTestId('trace-call-retry')).toBeNull();
+    fireEvent.click(within(target).getAllByRole('button')[0]!);
+    const detail = within(target).getByTestId('trace-call-retry').textContent!;
+    expect(detail).toContain('重試 1/3');
+    expect(detail).toContain('429');
+    expect(detail).toContain('等了 2 秒');
   });
 
   it('點一段：捲到對應的列並高亮，過一陣子收掉', async () => {
@@ -209,7 +321,7 @@ describe('觀測分頁：每輪的執行時間線', () => {
     expect(scrollIntoView).not.toHaveBeenCalled();
   });
 
-  it('核准等待那一段捲到停下來的那一列', async () => {
+  it('等核准那一段捲到停下來的那一列', async () => {
     mount(conversation().state);
     await act(async () => {});
     fireEvent.click(span('approval-500'));
@@ -244,7 +356,7 @@ describe('觀測分頁：每輪的執行時間線', () => {
     expect(dimmed).toHaveLength(spans().length - 1);
     expect(span('tool-c2').hasAttribute('data-dimmed')).toBe(false);
     const detail = screen.getByTestId('trace-timeline-detail').textContent!;
-    expect(detail).toContain('ls');
+    expect(detail).toContain(toolTitle('ls'));
     expect(detail).toContain('耗時 400 ms');
     expect(detail).toBe(span('tool-c2').getAttribute('aria-label'));
     fireEvent.mouseLeave(span('tool-c2'));
@@ -305,7 +417,7 @@ describe('觀測分頁：每輪的執行時間線', () => {
     expect(
       sections.map((section) => [
         section.getAttribute('data-seq'),
-        within(section).queryByTestId('trace-timeline-toggle') !== null,
+        within(section).queryByTestId('trace-timeline') !== null,
       ]),
     ).toEqual([
       ['400', false],
@@ -346,7 +458,7 @@ describe('觀測分頁：每輪的執行時間線', () => {
     clock.mockRestore();
   });
 
-  it('寬度不到 768：預設收起，標頭留展開鈕', async () => {
+  it('沒有收合鈕：窄視窗也直接畫出來', async () => {
     vi.stubGlobal(
       'matchMedia',
       (query: string) =>
@@ -359,10 +471,8 @@ describe('觀測分頁：每輪的執行時間線', () => {
     );
     mount(conversation().state);
     await act(async () => {});
-    expect(screen.queryByTestId('trace-timeline')).toBeNull();
-    fireEvent.click(screen.getByTestId('trace-timeline-toggle'));
-    await act(async () => {});
     expect(screen.getByTestId('trace-timeline')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /執行時間線/ })).toBeNull();
   });
 
   it('axe：總覽與時間線沒有違規', async () => {

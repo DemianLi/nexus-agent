@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import type { Client } from '@modelcontextprotocol/client';
 import type { PluginRegistry } from '@nexus/core';
 import { createHostServicesPlugin, TURN_CANCEL_CONFIG_KEY } from '@nexus/core';
-import { loadPlugins, mcpEntry } from './load-with-adapter.js';
+import { loadPlugins, mcpEntry, orThrow } from './load-with-adapter.js';
 import { pidsOf } from '@nexus/core/src/test-pids.fixture.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { connectGeneration, generationOf, isRequestTimeout, probeLiveness } from '@nexus/mcp-pool';
@@ -70,9 +70,11 @@ async function assemble(file: string, extra: Partial<McpPluginOptions> = {}) {
 function invoke(registry: PluginRegistry, name: string, stop?: AbortController) {
   const found = registry.tools.resolve(name)?.value;
   if (found === undefined) throw new Error(`沒有註冊 ${name}`);
-  return found.invoke(
-    { topic: 'x' } as never,
-    stop === undefined ? undefined : { configurable: { [TURN_CANCEL_CONFIG_KEY]: stop.signal } },
+  return orThrow(
+    found.invoke(
+      { topic: 'x' } as never,
+      stop === undefined ? undefined : { configurable: { [TURN_CANCEL_CONFIG_KEY]: stop.signal } },
+    ),
   );
 }
 
@@ -85,7 +87,7 @@ async function spin(registry: PluginRegistry): Promise<void> {
 const warned = (registry: PluginRegistry) =>
   registry.logger.warnings().map(({ message }) => message);
 
-/** 重連回來、叫得動為止；重連期間的呼叫回 `server is disconnected`。 */
+/** 重連回來、叫得動為止；重連期間的呼叫回連不上。 */
 async function recovered(registry: PluginRegistry): Promise<string> {
   for (let tries = 0; tries < 200; tries += 1) {
     const result = await invoke(registry, TOOL).catch(() => undefined);
@@ -101,7 +103,7 @@ describe.each(SERVERS)('%s', (_name, file) => {
     const [before] = pids();
     await spin(registry);
 
-    await expect(invoke(registry, TOOL)).rejects.toThrow();
+    await expect(invoke(registry, TOOL)).rejects.toThrow('超過 0.5 秒沒有完成');
     await waitFor(() => pids().length === 1 && pids()[0] !== before);
 
     expect(await recovered(registry)).toContain(RELEASE_NOTE);
@@ -113,7 +115,7 @@ describe.each(SERVERS)('%s', (_name, file) => {
     const { registry, pids } = await assemble(file);
     const before = pids();
 
-    await expect(invoke(registry, 'mcp__srv__hang')).rejects.toThrow();
+    await expect(invoke(registry, 'mcp__srv__hang')).rejects.toThrow('超過 0.5 秒沒有完成');
     expect(String(await invoke(registry, TOOL))).toContain(RELEASE_NOTE);
     await sleep(WINDOW_MS * 3);
 
@@ -159,7 +161,7 @@ describe('卡死之後', () => {
     await expect(first).rejects.toThrow();
     const failure = await second;
 
-    expect(String(failure)).toMatch(/Connection closed|-32000/u);
+    expect(String(failure)).toContain('連線中斷，這次可能已經執行');
     expect(Date.now() - start).toBeLessThan(8_000);
     expect(await recovered(registry)).toContain(RELEASE_NOTE);
     expect(pids()).not.toContain(before);
@@ -171,7 +173,9 @@ describe('卡死之後', () => {
     await spin(registry);
 
     const found = registry.tools.resolve('list_mcp_resources')?.value;
-    await expect(found?.invoke({ server: 'srv' } as never)).rejects.toThrow();
+    await expect(orThrow(found?.invoke({ server: 'srv' } as never))).rejects.toThrow(
+      '超過 0.5 秒沒有完成',
+    );
 
     await waitFor(() => pids().length === 1 && pids()[0] !== before);
   });
@@ -188,7 +192,7 @@ describe('卡死之後', () => {
     const [before] = pidsOf(marker);
     await spin(registry);
 
-    await expect(invoke(registry, TOOL)).rejects.toThrow();
+    await expect(invoke(registry, TOOL)).rejects.toThrow('超過 0.5 秒沒有完成');
     await waitFor(() => pidsOf(marker).length === 1 && pidsOf(marker)[0] !== before);
 
     expect(await recovered(registry)).toContain(RELEASE_NOTE);
@@ -196,7 +200,9 @@ describe('卡死之後', () => {
     const [second] = pidsOf(marker);
     await spin(registry);
     const found = registry.tools.resolve('list_mcp_resources')?.value;
-    await expect(found?.invoke({ server: 'srv' } as never)).rejects.toThrow();
+    await expect(orThrow(found?.invoke({ server: 'srv' } as never))).rejects.toThrow(
+      '超過 0.5 秒沒有完成',
+    );
     await waitFor(() => pidsOf(marker).length === 1 && pidsOf(marker)[0] !== second);
   });
 

@@ -61,7 +61,15 @@ function mount(state: ConversationState, layout = bothTabs('cost'), probeSeq?: n
   );
 }
 
-const revealButtons = () => screen.getAllByRole('button', { name: COST_REVEAL_LABEL });
+/** 「看這一輪」在收著的明細裡：先把每一輪打開。新的在前。 */
+const revealButtons = () => {
+  for (const button of document.querySelectorAll(
+    '[data-testid="cost-turn"] button[aria-expanded="false"]',
+  )) {
+    fireEvent.click(button);
+  }
+  return screen.getAllByRole('button', { name: COST_REVEAL_LABEL });
+};
 const group = (seq: number) =>
   document.querySelector<HTMLElement>(`section[data-testid="trace-turn"][data-seq="${seq}"]`);
 
@@ -84,16 +92,11 @@ function scenario() {
 }
 
 describe('成本分頁 →「在觀測分頁看這一輪」', () => {
-  it('標題層級不跳：區段標題是 h2、每一輪是 h3，沒有 h4', async () => {
+  it('標題只有區段的 h2：每一輪整列是鈕，鈕裡不放標題', async () => {
     mount(scenario());
     await act(async () => {});
     const levels = screen.getAllByRole('heading').map((heading) => Number(heading.tagName[1]));
-    expect(levels).toContain(2);
-    expect(levels).toContain(3);
-    expect(levels.every((level) => level <= 3)).toBe(true);
-    expect(levels.filter((level, index) => index > 0 && level - levels[index - 1]! > 1)).toEqual(
-      [],
-    );
+    expect([...new Set(levels)]).toEqual([2]);
   });
 
   it('跨面板對得上：成本的 seq、觀測分頁那一組的 seq、兩邊的編號是同一套（含核准續接併回前一輪）', async () => {
@@ -101,12 +104,15 @@ describe('成本分頁 →「在觀測分頁看這一輪」', () => {
     await act(async () => {});
     const turns = screen.getAllByTestId('cost-turn');
     expect(
-      turns.map((row) => [row.getAttribute('data-seq'), row.querySelector('h3')!.textContent]),
+      turns.map((row) => [
+        row.getAttribute('data-seq'),
+        row.querySelector('button span span span')!.textContent,
+      ]),
     ).toEqual([
-      ['100', '第 1 輪'],
       ['300', '第 2 輪'],
+      ['100', '第 1 輪'],
     ]);
-    fireEvent.click(revealButtons()[1]!);
+    fireEvent.click(revealButtons()[0]!);
     await act(async () => {});
     const target = group(300)!;
     expect(target).not.toBeNull();
@@ -121,7 +127,7 @@ describe('成本分頁 →「在觀測分頁看這一輪」', () => {
     mount(scenario());
     await act(async () => {});
     expect(screen.getByRole('tab', { name: '成本' }).getAttribute('aria-selected')).toBe('true');
-    fireEvent.click(revealButtons()[0]!);
+    fireEvent.click(revealButtons()[1]!);
     await act(async () => {});
     expect(screen.getByRole('tab', { name: '觀測' }).getAttribute('aria-selected')).toBe('true');
     const target = group(100)!;
@@ -172,9 +178,9 @@ describe('成本分頁 →「在觀測分頁看這一輪」', () => {
     mount(withMeter(withTrajectory(base, script, trajectory), script, meter));
     await act(async () => {});
     const buttons = revealButtons();
-    expect(buttons[0]!.hasAttribute('disabled')).toBe(false);
+    expect(buttons[1]!.hasAttribute('disabled')).toBe(false);
     expect(screen.queryByTestId('trace-digest')).toBeNull();
-    fireEvent.click(buttons[0]!);
+    fireEvent.click(buttons[1]!);
     await act(async () => {});
     const block = screen.getByTestId('trace-digests');
     const row = block.querySelector<HTMLElement>('[data-seq="200"]')!;
@@ -193,13 +199,13 @@ describe('成本分頁 →「在觀測分頁看這一輪」', () => {
     const meter = meterView({ turns: [meterTurn(0, { seq: 100 }), meterTurn(1, { seq: 300 })] });
     mount(withMeter(withTrajectory(base, script, trajectory), script, meter));
     await act(async () => {});
-    const [gone, here] = revealButtons();
+    const [here, gone] = revealButtons();
     expect(gone!.hasAttribute('disabled')).toBe(true);
     expect(here!.hasAttribute('disabled')).toBe(false);
     const turns = screen.getAllByTestId('cost-turn');
-    expect(turns[0]!.textContent).toContain(COST_REVEAL_GONE_TEXT);
-    expect(turns[1]!.textContent).not.toContain(COST_REVEAL_GONE_TEXT);
-    expect(gone!.getAttribute('aria-describedby')).toBe(turns[0]!.querySelector('p[id]')!.id);
+    expect(turns[1]!.textContent).toContain(COST_REVEAL_GONE_TEXT);
+    expect(turns[0]!.textContent).not.toContain(COST_REVEAL_GONE_TEXT);
+    expect(gone!.getAttribute('aria-describedby')).toBe(turns[1]!.querySelector('p[id]')!.id);
     fireEvent.click(gone!);
     expect(screen.getByRole('tab', { name: '成本' }).getAttribute('aria-selected')).toBe('true');
   });
@@ -236,7 +242,7 @@ describe('成本分頁 →「在觀測分頁看這一輪」', () => {
     });
     mount(withMeter(withTrajectory(base, script, trajectory), script, meter));
     await act(async () => {});
-    fireEvent.click(revealButtons()[0]!);
+    fireEvent.click(revealButtons()[1]!);
     await act(async () => {});
     expect(group(100)).not.toBeNull();
     expect(scrolled).toContain(group(100));
@@ -249,7 +255,7 @@ describe('成本分頁 →「在觀測分頁看這一輪」', () => {
     fireEvent.click(screen.getByRole('button', { name: '打開右側欄' }));
     await act(async () => {});
     expect(screen.getByRole('dialog')).toBeTruthy();
-    fireEvent.click(revealButtons()[0]!);
+    fireEvent.click(revealButtons()[1]!);
     await act(async () => {});
     expect(screen.getByRole('dialog')).toBeTruthy();
     const target = group(100)!;

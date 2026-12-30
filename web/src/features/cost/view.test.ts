@@ -1,240 +1,226 @@
-import {
-  COMPACTION,
-  CONTEXT_MEASURE,
-  emptyConversation,
-  MODEL_USAGE,
-  reduceAll,
-  sessionStatsOf,
-  tokenUsageOf,
-} from '@nexus/wire';
-import type { WireTokenUsage } from '@nexus/wire';
-import type { Event } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 
-import { Script } from '@/test/conversation-frames';
+import { meterTurn, meterView, span } from '@/test/token-meter-fixtures';
+import { usageBuckets } from '@/shared/lib/usage-view';
 
-import { compactionCount, contextRows, contextSectionRows, usageSections } from './view';
+import {
+  barSegments,
+  isLowerBound,
+  shareText,
+  shares,
+  spanTotal,
+  summaryTokens,
+  usageGap,
+  usageLines,
+} from './view';
 
-/** 狀態都從真的 frame 折出來，不手寫 `entries`。 */
-function fold(...build: ((script: Script) => Event[])[]) {
-  const script = new Script();
-  return reduceAll(
-    emptyConversation(),
-    build.flatMap((make) => make(script)),
-  );
-}
+const sum = (values: readonly number[]) => values.reduce((a, b) => a + b, 0);
 
-describe('usageSections', () => {
-  it('兩顆總帳都有：token 五列（快取兩列沒記）、時間四列，數字照 frame', () => {
-    const state = fold((s) => [
-      s.tokenUsage({ inputTokens: 412_380, outputTokens: 3_120 }),
-      s.sessionStats({ turns: 3, steps: 9, llmMs: 45_200, toolMs: 162_000 }),
-    ]);
-    expect(
-      usageSections(tokenUsageOf(state.projections), sessionStatsOf(state.projections)),
-    ).toEqual({
-      tokens: [
-        ['輸入', '412,380 token'],
-        ['快取讀', '沒記'],
-        ['快取寫', '沒記'],
-        ['輸出', '3,120 token'],
-        ['合計', '415,500 token'],
-      ],
-      stats: [
-        ['輪數', '3'],
-        ['模型呼叫', '9 次'],
-        ['模型耗時', '45.2 秒'],
-        ['工具耗時', '2 分 42 秒'],
-      ],
-    });
-  });
-
-  it('新 server（有 uncachedInputTokens）：輸入只算未快取的，快取讀、快取寫另列，合計四項相加；inputTokens 怎麼改都不影響', () => {
-    const rows = (inputTokens: number) =>
-      usageSections(
-        {
-          inputTokens,
-          uncachedInputTokens: 200,
-          cacheReadTokens: 700,
-          cacheWriteTokens: 100,
-          outputTokens: 50,
-        },
-        null,
-      ).tokens;
-    expect(rows(1_000)).toEqual([
-      ['輸入', '200 token'],
-      ['快取讀', '700 token'],
-      ['快取寫', '100 token'],
-      ['輸出', '50 token'],
-      ['合計', '1,050 token'],
-      ['快取命中率', '70.0%'],
-    ]);
-    expect(rows(200)).toEqual(rows(1_000));
-  });
-
-  it('新 server 沒記快取：那兩列畫沒記，不畫 0，合計不加', () => {
-    expect(
-      usageSections({ inputTokens: 90, uncachedInputTokens: 100, outputTokens: 10 }, null).tokens,
-    ).toEqual([
-      ['輸入', '100 token'],
-      ['快取讀', '沒記'],
-      ['快取寫', '沒記'],
-      ['輸出', '10 token'],
-      ['合計', '110 token'],
-    ]);
-  });
-
-  it('四桶任一大於 0 就有 token 那一段（只有快取讀也算）', () => {
-    const state = fold((s) => [
-      s.tokenUsage({ inputTokens: 0, cacheReadTokens: 800, outputTokens: 0 }),
-    ]);
-    expect(usageSections(tokenUsageOf(state.projections), null).tokens?.at(-2)).toEqual([
-      '合計',
-      '800 token',
-    ]);
-  });
-
-  describe('快取命中率（#724）', () => {
-    const rateRow = (usage: WireTokenUsage) =>
-      usageSections(usage, null).tokens?.filter(([label]) => label === '快取命中率');
-    const base = { inputTokens: 0, uncachedInputTokens: 200, outputTokens: 50 };
-
-    it('快取讀 ÷（未快取＋快取讀＋快取寫），小數一位', () => {
-      expect(rateRow({ ...base, cacheReadTokens: 700, cacheWriteTokens: 100 })).toEqual([
-        ['快取命中率', '70.0%'],
-      ]);
-      expect(rateRow({ ...base, cacheReadTokens: 1, cacheWriteTokens: 0 })).toEqual([
-        ['快取命中率', '0.5%'],
-      ]);
-    });
-
-    it('記了、一次都沒命中：寫 0.0%（跟沒記分開）', () => {
-      expect(rateRow({ ...base, cacheReadTokens: 0, cacheWriteTokens: 300 })).toEqual([
-        ['快取命中率', '0.0%'],
-      ]);
-    });
-
-    it('任一快取桶沒記：寫沒記，不算、不寫 0%', () => {
-      expect(rateRow({ ...base, cacheReadTokens: 700 })).toEqual([['快取命中率', '沒記']]);
-      expect(rateRow({ ...base, cacheWriteTokens: 100 })).toEqual([['快取命中率', '沒記']]);
-    });
-
-    it('兩個快取桶都沒記（server 不記快取）：整列不畫', () => {
-      expect(rateRow(base)).toEqual([]);
-    });
-
-    it('舊 server（沒有 uncachedInputTokens）：分母是 inputTokens，它本來就含兩格快取', () => {
-      expect(
-        rateRow({
-          inputTokens: 1_000,
-          cacheReadTokens: 250,
-          cacheWriteTokens: 100,
-          outputTokens: 5,
-        }),
-      ).toEqual([['快取命中率', '25.0%']]);
-    });
-
-    it('inputTokens 怎麼改，新 server 的命中率都不變', () => {
-      const usage = { ...base, cacheReadTokens: 700, cacheWriteTokens: 100 };
-      expect(rateRow({ ...usage, inputTokens: 1_000 })).toEqual(
-        rateRow({ ...usage, inputTokens: 200 }),
-      );
-    });
-  });
-
-  it('entries 是空的時數字仍等於 frame 的值：數字不是從畫面加出來的', () => {
-    const state = fold((s) => [
-      s.tokenUsage({ inputTokens: 100, outputTokens: 10 }),
-      s.sessionStats({ turns: 1, steps: 1, llmMs: 1000, toolMs: 0 }),
-    ]);
-    expect(state.entries).toHaveLength(0);
-    expect(
-      usageSections(
-        tokenUsageOf(state.projections),
-        sessionStatsOf(state.projections),
-      ).tokens?.find(([label]) => label === '合計'),
-    ).toEqual(['合計', '110 token']);
-  });
-
-  it('一頁歷史（只載入尾巴一輪）的 entries 與總帳不同步時，照總帳', () => {
-    const state = fold(
-      (s) => s.human('history-0', '只載入了這一句'),
-      (s) => [
-        s.tokenUsage({ inputTokens: 9_000_000, outputTokens: 1_000 }),
-        s.sessionStats({ turns: 120, steps: 400, llmMs: 3_600_000, toolMs: 0 }),
-      ],
-    );
-    expect(state.entries).toHaveLength(1);
-    const sections = usageSections(
-      tokenUsageOf(state.projections),
-      sessionStatsOf(state.projections),
-    );
-    expect(sections.tokens?.[0]).toEqual(['輸入', '9,000,000 token']);
-    expect(sections.stats?.[0]).toEqual(['輪數', '120']);
-  });
-
-  it('沒有任何用量（null、或全 0）兩段都不給，不畫 0', () => {
-    expect(usageSections(null, null)).toEqual({});
-    expect(usageSections({ inputTokens: 0, outputTokens: 0 }, null)).toEqual({});
-    expect(usageSections(null, { turns: 0, steps: 0, llmMs: 0, toolMs: 0 })).toEqual({});
-  });
-
-  it('模型呼叫都沒回報用量時只有時間那一段；反過來只有 token 那一段', () => {
-    const onlyStats = usageSections(null, { turns: 1, steps: 2, llmMs: 500, toolMs: 0 });
-    expect(onlyStats.tokens).toBeUndefined();
-    expect(onlyStats.stats).toHaveLength(4);
-    const onlyTokens = usageSections({ inputTokens: 1, outputTokens: 0 }, null);
-    expect(onlyTokens.stats).toBeUndefined();
-    expect(onlyTokens.tokens).toHaveLength(3);
-  });
-});
-
-describe('contextRows', () => {
-  const measure = {
-    approxTokens: 8_123,
-    messageCount: 3,
-    thresholds: [
-      { type: 'tokens', value: 10_000 },
-      { type: 'messages', value: 60 },
+describe('百分比：最大餘數法', () => {
+  it.each([
+    [
+      [1, 1, 1],
+      [34, 33, 33],
     ],
-  };
-
-  it('離自動摘要多遠、目前大小、每一道門檻各一列，門檻讀線上給的值', () => {
-    const state = fold((s) => [
-      s.custom(MODEL_USAGE, { inputTokens: 8_000 }),
-      s.custom(CONTEXT_MEASURE, measure),
-    ]);
-    expect(contextRows(state.contextPressure)).toEqual([
-      ['離自動摘要', '約 81%'],
-      ['目前大小', '8,000 token'],
-      ['token 門檻', '約 8.1k／10k token'],
-      ['訊息門檻', '3／60 則'],
-    ]);
+    [
+      [83_210, 39_840, 28_580, 39_900],
+      [43, 21, 15, 21],
+    ],
+    [
+      [1, 999],
+      [0, 100],
+    ],
+    [[5], [100]],
+  ])('%j → %j', (parts, expected) => {
+    expect(shares(parts)).toEqual(expected);
   });
 
-  it('沒有 measure（摘要關掉）或還沒收到就不給', () => {
-    expect(contextRows(null)).toBeUndefined();
-    const onlyUsage = fold((s) => [s.custom(MODEL_USAGE, { inputTokens: 5 })]);
-    expect(contextRows(onlyUsage.contextPressure)).toBeUndefined();
+  it('各種切法加起來都是 100；合計是 0 就全是 0', () => {
+    for (let n = 1; n <= 30; n += 1) {
+      expect(sum(shares(Array.from({ length: n }, (_, i) => (i * 37) % 101 || 1)))).toBe(100);
+    }
+    expect(shares([0, 0])).toEqual([0, 0]);
+  });
+
+  it('分到 0 但不是 0 的寫「<1%」，真的是 0 的寫 0%', () => {
+    expect(shareText(0, 3)).toBe('<1%');
+    expect(shareText(0, 0)).toBe('0%');
+    expect(shareText(7, 3)).toBe('7%');
   });
 });
 
-describe('compactionCount', () => {
-  it('只數已載入的壓縮', () => {
-    const state = fold(
-      (s) => s.human('history-0', '問'),
-      (s) => [
-        s.custom(COMPACTION, { seq: 3, cutoff: 1, saved: true }),
-        s.custom(COMPACTION, { seq: 8, cutoff: 5, saved: false }),
-      ],
+describe('資料不全', () => {
+  const turns = (...overrides: Parameters<typeof meterTurn>[1][]) =>
+    meterView({ turns: overrides.map((o, i) => meterTurn(i, o)) });
+
+  it('每次都報了、收尾的輪是準數：可以寫百分比', () => {
+    expect(usageGap(turns({ tokensProven: true }, { tokensProven: true }))).toBeUndefined();
+  });
+
+  it('還在跑的輪不算資料不全', () => {
+    expect(usageGap(turns({ end: undefined }))).toBeUndefined();
+  });
+
+  it('開了就被擋下、一次呼叫都沒有的輪證不出準數，但沒有東西會少算', () => {
+    const blocked = { steps: 0, inputTokens: 0, outputTokens: 0, tokensProven: false } as const;
+    expect(usageGap(turns(blocked))).toBeUndefined();
+  });
+
+  it('一次沒報：講是哪一輪缺幾次', () => {
+    expect(usageGap(turns({}, { unknownSteps: 2 }))).toBe(
+      '第 2 輪有 2 次模型呼叫沒有回報用量，實際會更多，所以不算百分比。',
     );
-    expect(compactionCount(state.entries)).toBe(2);
-    expect(compactionCount(emptyConversation().entries)).toBe(0);
+  });
+
+  it('收尾的輪證不出準數（沒有缺次數）也算', () => {
+    expect(usageGap(turns({ tokensProven: false }))).toContain('第 1 輪的用量證不出準數');
+  });
+
+  it('更早的輪、輪外缺的也講得出來；只有會話總計看得出來的不漏', () => {
+    const unknown = span({ steps: 1, unknownSteps: 1 });
+    expect(usageGap(meterView({ earlier: { ...unknown, turns: 3 } }))).toContain(
+      '更早的 3 輪有 1 次',
+    );
+    expect(usageGap(meterView({ outside: unknown }))).toContain('不在任何一輪裡的部分有 1 次');
+    expect(usageGap({ ...meterView(), session: unknown })).toContain('這條對話有 1 次');
+  });
+
+  it('有用量、沒有呼叫起訖的輪證不出準數：算資料不全', () => {
+    expect(usageGap(turns({ steps: 0, tokensProven: false }))).toContain('第 1 輪的用量證不出準數');
+  });
+
+  it('舊 server 沒送完整合計又缺快取桶：合計只能當下限', () => {
+    const legacy = span({ steps: 1, uncachedInputTokens: 10, inputTokens: 10 });
+    expect(isLowerBound(legacy)).toBe(true);
+    expect(isLowerBound({ ...legacy, totalTokens: 10 })).toBe(false);
+    expect(isLowerBound({ ...meterTurn(0), ...legacy, tokensProven: true })).toBe(false);
   });
 });
 
-describe('contextSectionRows', () => {
-  it('摘要關掉時只剩壓縮次數那一列，不會整段消失', () => {
-    expect(contextSectionRows(null, 2)).toEqual([['已載入的壓縮次數', '2 次']]);
+describe('合計、各行、比例條', () => {
+  const usage = {
+    inputTokens: 100,
+    uncachedInputTokens: 100,
+    cacheReadTokens: 300,
+    cacheWriteTokens: 0,
+    outputTokens: 100,
+  };
+  const buckets = usageBuckets(usage);
+
+  it('合計有完整合計就用它', () => {
+    expect(spanTotal(span({ inputTokens: 1, outputTokens: 1, totalTokens: 9 }))).toBe(9);
+    expect(spanTotal(span({ inputTokens: 1, outputTokens: 1 }))).toBe(2);
+  });
+
+  it('快取寫 0：三行；大於 0 多一行與一段', () => {
+    expect(usageLines(buckets, 500, true).map((l) => [l.label, l.tokens, l.share])).toEqual([
+      ['輸入', 100, '20%'],
+      ['快取讀', 300, '60%'],
+      ['輸出', 100, '20%'],
+    ]);
+    const writing = usageBuckets({ ...usage, cacheWriteTokens: 500 });
+    expect(usageLines(writing, 1_000, true).map((l) => l.label)).toEqual([
+      '輸入',
+      '快取讀',
+      '快取寫',
+      '輸出',
+    ]);
+    expect(barSegments(writing, 1_000, false)[2]).toEqual({
+      key: 'cacheWrite',
+      tokens: 500,
+      tint: 'bg-foreground',
+    });
+  });
+
+  it('有呼叫沒回報快取寫：合計多出來的就是「快取寫」那一行與那一段', () => {
+    const partial = usageBuckets({
+      inputTokens: 1_000,
+      uncachedInputTokens: 1_000,
+      cacheReadTokens: 0,
+      outputTokens: 200,
+    });
+    expect(usageLines(partial, 2_000, true).map((l) => [l.field, l.tokens, l.share])).toEqual([
+      ['uncachedInputTokens', 1_000, '50%'],
+      ['cacheReadTokens', 0, '0%'],
+      ['cacheWriteReported', 800, '40%'],
+      ['outputTokens', 200, '10%'],
+    ]);
+    expect(barSegments(partial, 2_000, false)[2]).toMatchObject({ key: 'cacheWrite', tokens: 800 });
+  });
+
+  it('快取讀有記時，隨機的帳各行相加都等於總用量、百分比加起來 100', () => {
+    let seed = 1;
+    const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    for (let run = 0; run < 2_000; run += 1) {
+      const input = next(900);
+      const read = next(900);
+      const output = next(900) + 1;
+      const write = next(900);
+      const reported = next(2) === 0;
+      const random = usageBuckets({
+        inputTokens: input,
+        uncachedInputTokens: input,
+        cacheReadTokens: read,
+        ...(reported ? { cacheWriteTokens: write } : {}),
+        outputTokens: output,
+      });
+      const total = input + read + write + output;
+      const lines = usageLines(random, total, true);
+      expect(sum(lines.map((l) => l.tokens ?? 0))).toBe(total);
+      expect(sum(barSegments(random, total, false).map((s) => s.tokens))).toBe(total);
+      expect(sum(lines.map((l) => (l.share === '<1%' ? 0 : Number(l.share!.slice(0, -1)))))).toBe(
+        100,
+      );
+    }
+  });
+
+  it('不寫百分比時一行都不寫', () => {
+    expect(usageLines(buckets, 500, false).every((l) => l.share === undefined)).toBe(true);
+  });
+
+  it('快取讀沒記：那一行的數字是 undefined、沒有百分比，比例條一段', () => {
+    const none = usageBuckets({ inputTokens: 100, uncachedInputTokens: 100, outputTokens: 100 });
+    const lines = usageLines(none, 200, true);
+    expect(lines.map((l) => [l.label, l.tokens, l.share])).toEqual([
+      ['輸入', 100, undefined],
+      ['快取讀', undefined, undefined],
+      ['輸出', 100, undefined],
+    ]);
+    expect(barSegments(none, 200, false)).toEqual([
+      { key: 'total', tokens: 200, tint: 'bg-status-done' },
+    ]);
+  });
+
+  it('各輪的長條跟整頁一起變一色（mono）', () => {
+    expect(barSegments(buckets, 500, true)).toHaveLength(1);
+  });
+
+  it('舊 server（輸入含快取）：只有輸入與輸出兩行', () => {
+    const legacy = usageBuckets({ inputTokens: 100, cacheReadTokens: 80, outputTokens: 10 });
+    expect(usageLines(legacy, 110, true).map((l) => [l.label, l.share])).toEqual([
+      ['輸入', undefined],
+      ['輸出', undefined],
+    ]);
+  });
+
+  it('舊 server 的快取寫已含在輸入裡：不另列一行、比例條不多一段', () => {
+    const legacy = usageBuckets({
+      inputTokens: 900,
+      cacheReadTokens: 100,
+      cacheWriteTokens: 50,
+      outputTokens: 10,
+    });
+    expect(usageLines(legacy, 910, true).map((l) => [l.label, l.tokens])).toEqual([
+      ['輸入', 900],
+      ['輸出', 10],
+    ]);
+  });
+
+  it('生摘要的 token 四項相加，沒記的不加', () => {
+    expect(
+      summaryTokens(
+        span({ summaryInputTokens: 1, summaryOutputTokens: 2, summaryCacheReadTokens: 4 }),
+      ),
+    ).toBe(7);
   });
 });

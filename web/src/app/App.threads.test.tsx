@@ -10,6 +10,8 @@ import type {
 } from '@nexus/wire';
 import {
   CONTEXT_MEASURE,
+  MCP_WAITING_PROJECTION,
+  MCP_WAITING_VERSION,
   formatSessionReferenceMention,
   MODEL_USAGE,
   PROJECTION,
@@ -66,6 +68,7 @@ import {
 } from '@/test/app-harness.fixture';
 import { submitPrompt } from '@/test/submit-prompt';
 import { stubClient } from '@/test/stub-client';
+import { Script } from '@/test/conversation-frames';
 
 // `serverSupportsAttachments` 的真實作回 true；這裡接到 `attachmentGate`，預設關著。這一檔沒有測試打開它。
 vi.mock('@/features/attachments/attachments', async (importOriginal) => ({
@@ -568,7 +571,12 @@ describe('以前的會話', () => {
      * `rules` 讓個別測試改寫某一支的回應（例如別的分頁同時動了集合）。
      */
     function managed(
-      initial: { pinned?: string[]; archived?: string[]; deletion?: boolean } = {},
+      initial: {
+        pinned?: string[];
+        archived?: string[];
+        deletion?: boolean;
+        events?: readonly Event[];
+      } = {},
       rules: Partial<{
         pin: (id: string, state: { pinned: string[]; archived: string[] }) => string[];
       }> = {},
@@ -586,7 +594,7 @@ describe('以前的會話', () => {
         kind: 'ok' as const,
         result: { ok: false as const, error },
       });
-      const fake = fakeClient([]);
+      const fake = fakeClient(initial.events ?? []);
       const client = stubClient({
         ...listing(fake, async () => {
           lists += 1;
@@ -873,7 +881,14 @@ describe('以前的會話', () => {
 
     it('打開封存的會話：輸入框上方有「此會話已封存」橫幅，送出鈕停用、Enter 不送；取消封存之後橫幅消失、能送', async () => {
       setSeq(0);
-      const server = managed({ archived: ['目標那條'] });
+      const server = managed({
+        archived: ['目標那條'],
+        events: [
+          new Script().projection(MCP_WAITING_PROJECTION, MCP_WAITING_VERSION, {
+            servers: ['assets'],
+          }),
+        ],
+      });
       render(<App client={server.client} />);
       await openList();
       fireEvent.click(
@@ -888,6 +903,8 @@ describe('以前的會話', () => {
       );
       const banner = await screen.findByTestId('archived-banner');
       expect(within(banner).getByText('此會話已封存')).toBeTruthy();
+      // 已封存的不能再問：沒連上那一行不畫（#4641）；取消封存之後才有。
+      expect(screen.queryByTestId('mcp-waiting-line')).toBeNull();
       const box = screen.getByLabelText('要說的話');
       fireEvent.change(box, { target: { value: '還能說嗎' } });
       expect((screen.getByRole('button', { name: '送出' }) as HTMLButtonElement).disabled).toBe(
@@ -901,6 +918,7 @@ describe('以前的會話', () => {
       fireEvent.click(within(banner).getByRole('button', { name: '取消封存' }));
       await waitFor(() => expect(screen.queryByTestId('archived-banner')).toBeNull());
       expect(server.calls).toContain('unarchive 目標那條');
+      expect(await screen.findByTestId('mcp-waiting-line')).toBeTruthy();
       await waitFor(() =>
         expect((screen.getByRole('button', { name: '送出' }) as HTMLButtonElement).disabled).toBe(
           false,
@@ -2159,7 +2177,8 @@ describe('用量環（#528；#1591 換成 SG 的 ContextRing）', () => {
       /^Enter 排隊・(⌘|Ctrl\+)Enter 插話$/,
     );
     fireEvent.click(meter);
-    expect(screen.getByTestId('context-meter-input').textContent).toBe('4,321 token');
+    expect(screen.getByTestId('context-meter-percent').textContent).toBe('約 75%');
+    expect(screen.getByTestId('context-meter-limit').textContent).toContain('3／4 則');
   });
 
   it('點開明細之後底下換成核准面板：明細跟著關，不浮在面板上', async () => {
@@ -2181,10 +2200,10 @@ describe('用量環（#528；#1591 換成 SG 的 ContextRing）', () => {
     render(<App client={client} />);
 
     fireEvent.click(await screen.findByRole('button', { name: /^對話用量：/ }));
-    expect(screen.getByRole('dialog', { name: '對話用量' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: '已使用' })).toBeTruthy();
     release();
     await screen.findByTestId('approval-card');
-    expect(screen.queryByRole('dialog', { name: '對話用量' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: '已使用' })).toBeNull();
   });
 });
 
@@ -2708,7 +2727,7 @@ describe('背景子代理的輸入框接線（#869）', () => {
     const panel = await screen.findByTestId('right-sidebar-panel-cost');
     expect(within(panel).getByTestId('cost-totals').textContent).toContain('5,500 token');
     const row = await within(panel).findByTestId('cost-subagent');
-    await waitFor(() => expect(row.textContent).toContain('30 token'));
+    await waitFor(() => expect(row.textContent).toContain('30（下限）'));
     expect(row.getAttribute('data-run-id')).toBe('bg-1');
     expect(row.textContent).toContain('researcher');
     expect(subagentHistory).toHaveBeenCalledExactlyOnceWith(fake.opened[0], 'bg-1', {

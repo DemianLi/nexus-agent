@@ -305,6 +305,14 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
   - **用途**：模型常寫錯而意圖清楚的格式。今天只有 `ask_user_question`（`questions` 寫成 JSON 字串、`options` 寫成字串陣列）。
   - **只影響本體看到的**：送上線的 schema 不變；會話日誌、`tools/*` 事件與核准卡讀的仍是模型送出的原文。照參數判斷准不准的工具不要宣告，否則檢查看到的跟實際執行的不一樣。畫這顆工具參數的畫面要認同樣的寫法。
   - 要是純函式、不拋錯。跟 `rawParameters` 併用在轉換時就拋。
+- **工具接縫 2.14.0：每輪開頭補工具與訊息**（`@nexus/tools`，#4628）。`ToolThread` 多一個**選配**方法 `round(name, listener)`：主對話每一輪開頭叫一次，等它做完才叫模型；交回 `{ tools, messages }`。用的宣告 `^2.14.0`；不呼叫它的不受影響。
+  - **`tools` 是整份**，接在工具清單尾端，留到下一輪開頭才換。執行時照名字換上本體，核准閘門照走，擁有者是登記的那顆插件（`registry.tools.ownerOf`）。核准規則要在組裝時先登記，之後登記不進去；會隨補上的工具變的，`ToolThread.gateRules` 也收函式，每次判斷時讀一次、驗一次，形狀不對那次呼叫就失敗，不放行。
+  - **交之前先問 `problemWith(tool)`**：撞名或轉不成宿主的工具會說原因；硬交，這一輪失敗。
+  - **`messages`** 由宿主建成使用者訊息並記進日誌，來源是 `{ kind: 'plugin', plugin: <name> }`。
+  - 回 `undefined`、或等的期間按了停止：沿用上一份工具，不附訊息。
+  - **只給 root**：子代理拿不到補上的工具，也不多扣步數。主對話每一輪每一位多一格。
+  - 那一顆排在摘要器外面，補上的工具算進壓縮門檻。
+  - `section` 的 `text` 另收 `agent`（`'root'` 或 `'subagent'`，認不出來就沒有）。
 - **工具接縫 1.2.0：核准閘門**（`@nexus/tools`，#1466 Q1 (a)）。`ToolRegistry` 多一個**選配**方法 `gate(listener)`：登記一位 pre-execute 閘門，`(exec, next) => allow | deny | ask`，鏈底 `allow`（照 dsh
   `ctx.on('tools/pre-execute')` 的 waterfall）。**消費者**宣告 `^1.2.0`，並在呼叫前檢查 `gate` 存在（`1.0.0`／`1.1.0` 的提供者沒有它，缺就是啟動失敗而不是靜靜少一道閘）。**折進去**：
   `RowContributions.gates` → `registerFolded` 逐位進這條 thread 的 `registry.approvals.gate`（規則閘門走 `.rules`），**來源仍是那一列的 `name`（`submit-record (submit-record)`）**，
@@ -322,7 +330,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
   `threadSource` 存在。**折進去**：`RowContributions.threadSources` → `registerFolded` 同步折完其餘各格之後，交給 `runThreadSources` 依序 await（所以來源讀得到同一列剛提供的服務，`plugin-fold-tree.test.ts` 釘住）（`harness/packages/nexus-tool-adapter/src/thread-source.ts`；授權表在宿主的 `harness/apps/harness/src/thread-service-grants.ts`）；
   沒有樹的呼叫端走 `mountDetached` 取同一格，授權一律查出廠的表。樹上沒有來源的列，`apply` 只做 `registerFolded` 的同步各步、同步回傳。
   - **給誰用**：工具、閘門與隱藏規則要**每條 thread 各一份**、而且要在組 thread 當下讀宿主服務才定得出來的插件。消費者有 mcp（#2533 把它搬上樹）、plan-mode、sandbox-policy 與 workspace-changes。mcp 的理由：憑證逐 thread 輪替（池鍵帶憑證指紋，#1989）、serve 用連線池而 CLI 每列自己連、
-    放棄重連之後工具藏起來但呼叫得到說明（#2430），這些都要在那一條 thread 的組裝裡讀 `channel`、`mcp.pool@1`、`mcp.credentials@1`、`mcp.sandbox-wrapper@1`、`mcp.guard-wrapper@1`。只需要行程級工具的插件照舊用 `register`。
+    停用之後工具藏起來但呼叫得到說明（#2430），這些都要在那一條 thread 的組裝裡讀 `channel`、`mcp.pool@1`、`mcp.credentials@1`、`mcp.sandbox-wrapper@1`、`mcp.guard-wrapper@1`。只需要行程級工具的插件照舊用 `register`。
   - **最小權限**：插件在 `threadSource` 宣告要讀哪幾個服務；宿主據授權表（`harness/apps/harness/src/thread-service-grants.ts`，鍵是模組 specifier）判斷，宣告了沒授權的，**登記當下就拋**、那一列起不來；
     `thread.services.get` 對沒宣告的也拋。出廠的授權表給三顆：`@nexus/plugin-mcp` 七格、`@nexus/plugin-sandbox-policy` 五格、`@nexus/plugin-workspace-changes` 的 `workspaceRoot` 與 `gitStarter`（`DEFAULT_THREAD_SERVICE_GRANTS`）。樹上的插件不一定是我們寫的，而這些服務裡有憑證、連線池與答題管道，所以不給「任何插件讀任何服務」。
   - **`shared`**：同一條 thread 上、**同一顆插件**（同一個模組命名空間）的各列共用一份物件，給同一顆插件的多列互相協調（例如 server 名撞名、共用一顆資源工具的 hub）；不同插件拿到不同份，下一條 thread 是新的一份。
@@ -620,7 +628,7 @@ resume 之後同一個 `callId` 覆寫那一筆、只交付一次（`harness/pac
 
 | 偏離 dsh 的什麼 | 理由類別 | 說明 |
 | --- | --- | --- |
-| 宿主的 MCP 連線放棄後在同一份上重起、開著的對話跟著恢復，推翻 Q5 (b)（#3607，[ADR 0009](../adr/0009-mcp-open-conversations-recover.md)） | 產品需求超出 dsh | dsh（`8bd0733`）的 `mcp-client` 放棄時撤掉工具、不再重連（`packages/mcp/mcp-client/src/connection.ts:210-215`）；復活靠 `mcp-manager` 的 `restart` 換掉整個實例（`packages/mcp/mcp-manager/src/index.ts:348`），工具先撤再重掛。我們一條對話組好之後不換工具集，所以保留同一個連線物件、只藏與放回工具。收線確認不了時拒絕重起，照 dsh（`restart` 經 `remount`，`index.ts:483-484`）。 |
+| 宿主的 MCP 連線放棄後工具留在清單上、呼叫時先重連，在同一份上重起、開著的對話跟著恢復，推翻 Q5 (b)（#3607、#3797，[ADR 0009](../adr/0009-mcp-open-conversations-recover.md)） | 產品需求超出 dsh | dsh（`8bd0733`）的 `mcp-client` 放棄時撤掉工具、不再重連（`packages/mcp/mcp-client/src/connection.ts:210-215`）；復活靠 `mcp-manager` 的 `restart` 換掉整個實例（`packages/mcp/mcp-manager/src/index.ts:348`），工具先撤再重掛。我們一條對話組好之後不換工具集，所以保留同一個連線物件，停用才藏工具。收線確認不了時拒絕重起，照 dsh（`restart` 經 `remount`，`index.ts:483-484`）。 |
 | vitest worker 的 `execArgv` 裝 tsx 的 ESM hook，`TSX_TSCONFIG_PATH` 指 `tsconfig.runtime.json`（#1502，PM 改判 A） | 表達不出來（理由 1） | dsh 處理 workspace 裸名插件只有兩種做法：開子行程（`packages/test-support/loader-smoke/src/index.ts:100-127`），或在 `mkdtemp` 底下手寫 `node_modules`（`app-boot.spec.ts` 約 `:934-990`）。兩種都表達不出 `harness/apps/harness` 99 個測試檔（424 檔中，#1650 在 `959e9af7` 實測）對行程內物件的斷言（函式身分 `toBe(applyX)`、樹上的列、middleware 鏈、ctx 服務物件）；`plugin-tree.ts` 的 `resolveBareSpecifier` 是 Node 原生的 `import.meta.resolve`，看不到 vite 的 paths 外掛，要經 tsx 的 resolve hook。退到：只在 worker 的 `execArgv` 裝 ESM hook（dsh source-launch 筆記的機制），子行程的**啟動指令**不動；但 hook 的 `TSX_TSCONFIG_PATH` 是在 vitest 主行程設的，測試裡開的每個 `node --import tsx` 子行程（例如沒傳 `env` 的 `entry-main.test.ts`）都會繼承，實際解析因此也改走 runtime 那份 tsconfig。撤除條件：這批測試改走子行程或 `lib` 模式。不違反 `docs/testing.md:49`（那條管載入 Cordis 設定的子行程）。**已盤點、撤不掉（#1650）**：不裝 hook，99 檔會紅；分類見 #1650 的表——85 檔只靠 `plugin-tree.ts` 的 `resolveBareSpecifier`（其中 68 檔經 `runServe`／`serveClient`），4 檔自己呼叫 `import.meta.resolve`，2 檔的 `toBe(applyX)` 在先建 `lib` 之後仍紅（src／lib 各一份模組），1 檔（`switch-gate`）在行程內載 ESLint 設定，7 檔開 `node --import tsx` 子行程。dsh 的兩種做法都套不上：`mkdtemp` 底下的 `node_modules` 只有錨在它裡面的檔看得到（實跑：`import.meta.resolve('@nexus/plugin-echo')` 從 `mkdtemp` 內的檔得到該目錄，從 `harness/apps/harness/src` 的檔得到 `harness/apps/harness/node_modules/@nexus/plugin-echo/lib/index.js`），而 `resolveBareSpecifier` 的錨固定在 `plugin-tree.ts`，要讓測試改錨得動產品碼；子行程做法要改子行程的啟動指令，超出 #1502 Q-C 的界線。撤除條件不變 |
 | `tsconfig.runtime.json` 第二份 tsconfig（#1502） | 表達不出來（理由 1） | dsh 只有一份 `tsconfig.base.json`（`:100-108` 把 vendor 也映到 `src`），嚴格度靠 project references 隔開，base 本身就是 `verbatimModuleSyntax: false`（`:18`）。nexus 的 base 是嚴格單檔、沒有 project references：vendor 放進去 `tsc` 多出 186 個錯，所以分兩份（base 不含 vendor、runtime 含 vendor 並關 `verbatimModuleSyntax`，後者因 cosmokit `Dict` 這類未標 `type` 的 import 在 tsx 下載入失敗），由同一支 `scripts/gen-tsconfig-paths.ts` 寫、`--check` 同查。撤除條件：改用 project references 隔開 vendor |
 | tsdown 的 `deps.neverBundle: true`（#1502） | 表達不出來（理由 1） | dsh 靠 tsdown 預設只外掛 `dependencies`／`peerDependencies`，再用 `scripts/check-workspace-constraints.ts:513-521` 強制每個套件把 cordis 同時列進 peer 與 dev。nexus 沒有那支約束檢查，devDependencies 裡的 workspace 套件（例如 `@nexus/cordis`）預設會被內嵌成第二份、單例就壞了，所以退到 `neverBundle`：效果相同（套件之間不內嵌）。撤除條件：補上那支約束檢查 |

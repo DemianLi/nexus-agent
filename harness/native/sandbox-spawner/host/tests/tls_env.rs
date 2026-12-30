@@ -13,6 +13,7 @@ fn get(policy: &ProxyPolicy, url: &str) -> Result<String, String> {
     let client = http_client(
         client_config(&common::fixture("ca-a.pem")).expect("根"),
         policy,
+        std::time::Duration::from_secs(5),
     )
     .expect("客戶端");
     let runtime = tokio::runtime::Builder::new_current_thread()

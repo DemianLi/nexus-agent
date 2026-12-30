@@ -258,6 +258,7 @@ export type {
   InboxPayload,
   SettleNoticePayload,
   WireClaimedInput,
+  WireClaimedTurnInput,
   WireQueuedInput,
   WireSessionReference,
   WireSettleReason,
@@ -293,6 +294,7 @@ export {
   sessionStatsOf,
   tokenUsageOf,
 } from './session-totals.js';
+export { MCP_WAITING_PROJECTION, MCP_WAITING_VERSION, mcpWaitingOf } from './mcp-waiting.js';
 export {
   HISTORY_PAGE_MAX_BYTES,
   HISTORY_PAGE_MESSAGES,

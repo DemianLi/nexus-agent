@@ -228,12 +228,16 @@ describe('觀測分頁：子代理自己的呼叫結構', () => {
     expect(calls).toHaveLength(2);
     expect(within(block).getByTestId('trace-subagent-turn').textContent).toContain('交付的任務');
     // 原因走失敗碼的一句話，原碼留在 `data-failure-code` 與 `title`。
-    const retry = within(calls[0]!).getByTestId('trace-subagent-retry');
-    expect(retry.textContent).toContain('重試 1/3 · 被限流 · HTTP 429 · 等了');
+    expect(within(calls[0]!).getByTestId('trace-call-retry-count').textContent).toBe('重試 1 次');
+    fireEvent.click(within(calls[0]!).getAllByRole('button')[0]!);
+    const retry = within(calls[0]!).getByTestId('trace-call-retry');
+    expect(retry.textContent).toContain('重試 1/3');
+    expect(retry.textContent).toContain('被限流 · HTTP 429 · 等了');
     const code = retry.querySelector('[data-failure-code]')!;
     expect(code.getAttribute('data-failure-code')).toBe('RATE_LIMIT');
     expect(code.getAttribute('title')).toBe('RATE_LIMIT');
-    expect(within(calls[0]!).getByTestId('trace-subagent-tool').textContent).toContain('ls');
+    expect(within(calls[0]!).getByTestId('trace-subagent-tool').textContent).toContain('讀取');
+    expect(within(calls[0]!).getByTestId('trace-subagent-tool').textContent).not.toMatch(/\bls\b/);
     expect(within(calls[0]!).getByTestId('trace-subagent-tool').textContent).toContain('完成');
     // 沒有內文：子代理的訊息不在這條路上。
     expect(block.textContent).not.toContain('SYS-CANARY');
@@ -453,7 +457,7 @@ describe('觀測分頁：子代理自己的呼叫結構', () => {
       const shown = within(block)
         .getAllByTestId('trace-subagent-tool')
         .map((row) => {
-          const status = row.querySelector('span')!;
+          const status = row.querySelectorAll('span')[1]!;
           return [status.textContent, status.className.includes('text-destructive')];
         });
       expect(shown).toEqual([

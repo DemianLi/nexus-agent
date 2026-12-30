@@ -203,7 +203,7 @@ export interface ConversationRecord {
   /** 往前翻一頁，接在最前面。沒有更早的、或正在拿時什麼都不做。 */
   loadEarlier(): Promise<void>;
   /**
-   * 往前一頁一頁載到日誌位置 `seq` 為止（#1601 `N1356`），給「在對話裡定位」用：目標還沒載入時先載到那一輪。
+   * 往前一頁一頁載到日誌位置 `seq` 為止（#1601 `N1356`），給「在對話中查看」用：目標還沒載入時先載到那一輪。
    * `seq` 是日誌位置，跟軌跡投影的 `turn.seq`、歷史游標 `firstSeq` 同一套。語意見實作。
    */
   loadThrough(seq: number): Promise<void>;
@@ -753,7 +753,15 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
           // **代價**：落盤關掉又碰上 serve 重開時，畫面留著伺服器已經沒有的那份對話，旁邊有歷史錯誤那一句；斷線時那一輪若還在跑，
           // 狀態也可能停在跑著，等下一顆幀或重新整理才收。
           if (retry.current.everConnected) {
-            advance((previous) => ({ ...previous, lastSeq: -1, pendings: [] }));
+            // 舊的人話不再拿來配輪次標題：serve 重開過的話日誌從頭編號，同一個 `seq` 會是別一句。
+            advance((previous) => ({
+              ...previous,
+              lastSeq: -1,
+              pendings: [],
+              entries: previous.entries.map((entry) =>
+                entry.kind === 'human' ? { ...entry, turnKeyStale: true } : entry,
+              ),
+            }));
           } else {
             advance(() => emptyConversation());
           }

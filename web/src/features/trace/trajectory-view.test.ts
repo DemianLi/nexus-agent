@@ -48,7 +48,7 @@ describe('格式化：缺席寫「—」，永遠不補 0', () => {
 
 describe('signalText：只讀結構化欄位', () => {
   it.each([
-    [decision('reminder', 1, { tool: 'ls', count: 3 }), '重複呼叫：ls 連續第 3 次'],
+    [decision('reminder', 1, { tool: 'ls', count: 3 }), '重複呼叫：讀取 連續第 3 次'],
     [decision('reminder', 1, {}), '重複呼叫：同一個工具'],
     [decision('plugin-message', 1, { plugin: 'goal' }), '外掛 goal 插了一則訊息'],
     [decision('skill-invocation', 1, { name: 'deploy' }), '叫用技能 deploy'],
@@ -63,29 +63,29 @@ describe('signalText：只讀結構化欄位', () => {
     [decision('interrupt', 1, { id: 'q1' }), '停下來等人決定'],
     [
       decision('interrupt', 1, { approval: { tool: 'bash' } }),
-      '核准 bash：還沒有結局（還沒回答，或停在這裡就關掉了）',
+      '核准 工具：還沒有結局（還沒回答，或停在這裡就關掉了）',
     ],
     [
       decision('interrupt', 1, { approval: { tool: 'bash', outcome: 'allowed-once' } }),
-      '核准 bash：允許一次',
+      '核准 工具：允許一次',
     ],
     [
       decision('interrupt', 1, {
         approval: { tool: 'bash', outcome: 'rejected', decidedAt: 1_700_000_000_001 + 12_000 },
       }),
-      '核准 bash：已拒絕（等了 12 秒）',
+      '核准 工具：已拒絕（等了 12 秒）',
     ],
     [
       decision('interrupt', 1, { approval: { tool: 'bash', outcome: 'cancelled' } }),
-      '核准 bash：已取消',
+      '核准 工具：已取消',
     ],
     [
       decision('interrupt', 1, { approval: { tool: 'bash', outcome: 'unavailable' } }),
-      '核准 bash：沒有有效回覆',
+      '核准 工具：沒有有效回覆',
     ],
     [
       decision('interrupt', 1, { approval: { tool: 'bash', outcome: 'future' as never } }),
-      '核准 bash：future',
+      '核准 工具：future',
     ],
   ])('%j → %s', (input, text) => {
     if (input.kind === 'compaction') throw new Error('壓縮不長列');

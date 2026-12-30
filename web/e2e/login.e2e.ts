@@ -1,7 +1,8 @@
 import { chromium, type Browser, type Page, type WebSocketRoute } from 'playwright-core';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 
-import { E2E_ACCOUNT, E2E_OTHER_ACCOUNT, startE2eServe } from './serve';
+import { closePages } from './close-pages';
+import { E2E_ACCOUNT, E2E_OTHER_ACCOUNT, startE2eServe, type E2eAccounts } from './serve';
 import { shot } from './shot';
 
 /** 設了 `NEXUS_E2E_SHOTS` 才跑滿三個寬度與亮暗；平常只跑一組，流程斷言不變。 */
@@ -24,8 +25,9 @@ async function eachMode(
     serve: Awaited<ReturnType<typeof startE2eServe>>,
     snap: (name: string) => Promise<void>,
   ) => Promise<void>,
+  accounts?: E2eAccounts,
 ): Promise<void> {
-  const serve = await startE2eServe([{ content: '好。' }]);
+  const serve = await startE2eServe([{ content: '好。' }], '', undefined, accounts);
   try {
     for (const width of WIDTHS) {
       for (const scheme of SCHEMES) {
@@ -36,10 +38,11 @@ async function eachMode(
         const page = await context.newPage();
         await setup(page, serve.url, serve, (extra) => shot(page, `${extra}-${width}-${scheme}`));
         await shot(page, `${name}-${width}-${scheme}`);
-        await context.close();
+        await closePages(browser);
       }
     }
   } finally {
+    await closePages(browser);
     await serve.close();
   }
 }
@@ -206,31 +209,35 @@ test('按送出才發現失效：送出的那一句不丟，同一個帳號登�
 });
 
 test('對話中途失效後換別的帳號登入：看不到前一個人的草稿，回上一頁也看不到', async () => {
-  await eachMode('relogin-other', async (page, url) => {
-    await holdMux(page);
-    await page.goto(url);
-    await signInThroughPage(page, E2E_ACCOUNT);
-    await page.getByRole('textbox', { name: '要說的話' }).fill('前一頁的字');
-    await page.goto(`${url}?next=1`);
-    await waitReady(page);
-    await page.getByRole('textbox', { name: '要說的話' }).fill('前一個人的字');
-    expect(await page.evaluate(() => history.length)).toBeGreaterThan(1);
-    await expireSession(page, url);
-    await page.getByRole('button', { name: '送出' }).click();
-    await page.waitForURL(/\/login$/u);
+  await eachMode(
+    'relogin-other',
+    async (page, url) => {
+      await holdMux(page);
+      await page.goto(url);
+      await signInThroughPage(page, E2E_ACCOUNT);
+      await page.getByRole('textbox', { name: '要說的話' }).fill('前一頁的字');
+      await page.goto(`${url}?next=1`);
+      await waitReady(page);
+      await page.getByRole('textbox', { name: '要說的話' }).fill('前一個人的字');
+      expect(await page.evaluate(() => history.length)).toBeGreaterThan(1);
+      await expireSession(page, url);
+      await page.getByRole('button', { name: '送出' }).click();
+      await page.waitForURL(/\/login$/u);
 
-    await signInThroughPage(page, E2E_OTHER_ACCOUNT);
-    const box = page.getByRole('textbox', { name: '要說的話' });
-    expect(await box.inputValue()).toBe('');
-    expect(await page.locator('body').innerText()).not.toContain('前一個人的字');
+      await signInThroughPage(page, E2E_OTHER_ACCOUNT);
+      const box = page.getByRole('textbox', { name: '要說的話' });
+      expect(await box.inputValue()).toBe('');
+      expect(await page.locator('body').innerText()).not.toContain('前一個人的字');
 
-    await page.goBack();
-    await page.getByRole('textbox', { name: '要說的話' }).waitFor();
-    expect(page.url()).not.toBe('about:blank');
-    const drafts = await page
-      .locator('textarea')
-      .evaluateAll((els) => els.map((e) => (e as HTMLTextAreaElement).value));
-    expect(drafts).not.toContain('前一個人的字');
-    expect(drafts).not.toContain('前一頁的字');
-  });
+      await page.goBack();
+      await page.getByRole('textbox', { name: '要說的話' }).waitFor();
+      expect(page.url()).not.toBe('about:blank');
+      const drafts = await page
+        .locator('textarea')
+        .evaluateAll((els) => els.map((e) => (e as HTMLTextAreaElement).value));
+      expect(drafts).not.toContain('前一個人的字');
+      expect(drafts).not.toContain('前一頁的字');
+    },
+    { otherAccount: true },
+  );
 });

@@ -306,6 +306,14 @@ describe('hooks-schema 的判斷', () => {
     );
     expect(found).toHaveLength(1);
     expect(found[0]).toMatch(/^tools:gateRules 交出的值不合輸出 schema：/);
+    // 逐條 thread 的那一格也收函式：驗它交出的那一份。
+    const live = (set: unknown) =>
+      problems(
+        thread((one) => void one.gateRules(() => set)),
+        declaring('tools:gateRules'),
+      );
+    expect(await live(bad)).toEqual(found);
+    expect(await live(rules)).toEqual([]);
   });
 
   it('非同步回呼的值等 await 之後才驗', async () => {

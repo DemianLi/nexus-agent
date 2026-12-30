@@ -85,11 +85,13 @@
  * - `?overlay=trace-heads` 畫觀測分頁一輪標頭的九種收法（#1690 T8，各包一層 `data-guard-head`）；`trace-empty`、`trace-plan`、
  *   `trace-digests`、`trace-groups`、`trace-subagent`、`trace-steps` 各畫一個打開觀測分頁的右側欄（產品的 `RightSidebarPanel`，假的
  *   `trajectoryTurn` 照 seq 回應，`trace-digests` 一律不回）：空狀態、計劃那一列（結果 chip、定位鈕）、更早的摘要、只有摘要的組、子代理的呼叫結構、
- *   一輪裡的各種列（`trace-steps`，#1690 T3、T5、T7：輸入、重試、成功與失敗的工具、兩次模型呼叫、派出子代理的工具，子代理推了一輪兩次呼叫）。
+ *   一輪裡的各種列（`trace-steps`，#1690 T3、T5、T7：輸入、重試、同時跑的工具、三次模型呼叫（一次失敗）、核准、派出子代理的工具，
+ *   子代理推了一輪兩次呼叫）。
  *   量狀態膠囊的字、載入細節的鈕與進度、空狀態、圓角，以及分頁只有一格 `role=status`；`trace-steps` 另量列、數字格、結果框的字與焦點外框，375 寬時列高 44px。
  * - `?overlay=shell` 畫整個產品外殼：左側欄、很長的對話、右側欄五種分頁。
  * - `?overlay=cost` 畫打開成本分頁的右側欄（產品的 `RightSidebarPanel`：root 的總帳、口徑、兩個背景子代理，假的讀取照 runId 回應），
  *   主區放頂列的用量鈕。量用量鈕的圓角、字與焦點外框，分頁裡的總計與子代理列的字。
+ * - `?overlay=cost-meter`、`cost-gap` 是同一個版面的有用量投影那一種（後者資料不全）。量總用量、各列的字過 4.5。
  * - `?overlay=right-empty` 畫打開、但一個分頁都沒有的右側欄（產品的 `RightSidebarPanel`，#1696）：收起鈕與兩顆「打開某面板」的鈕，
  *   量圓角、字與焦點外框。
  * - `?overlay=question-scroll`、`question-scroll-origin` 畫經過換手層的提問面板，選項多到面板要自己捲（後者多 MCP 反問的
@@ -110,6 +112,7 @@ import {
   TRAJECTORY_VERSION,
   emptyConversation,
   reduceAll,
+  appendDecision,
 } from '@nexus/wire';
 import type {
   Event,
@@ -187,6 +190,7 @@ import {
   turn,
   view,
   withTrajectory,
+  decision,
 } from '@/test/trajectory-fixtures';
 import { AttachmentRail } from '@/features/attachments/rail';
 import { SentAttachments } from '@/features/attachments/sent';
@@ -209,7 +213,13 @@ import type { RowStatus } from '@/features/threads/status';
 import type { TurnHead } from '@/features/trace/view';
 import { createTrajectoryPuller } from '@/features/trace/trajectory-pull';
 import { TAB_DEFINITIONS } from '@/app/right-sidebar/tabs';
-import { meterTurn, meterView, span, withMeter } from '@/test/token-meter-fixtures';
+import {
+  meterTurn,
+  meterView,
+  span,
+  withMeter,
+  withSubagentMeter,
+} from '@/test/token-meter-fixtures';
 import type { DeliverableFileState, DeliverableFileStore } from '@/features/deliverable/file';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -990,8 +1000,9 @@ function TraceRevealProbe() {
 const TRACE_SYSTEM_TEXT = '你是部署助理。\n先讀腳本，再回答。';
 
 /**
- * 觀測分頁的列、模型呼叫與子代理（#1690 T3、T5、T7，`?overlay=trace-steps`）：一輪裡有輸入、成功與失敗的工具、重試、回覆，
- * 一顆派出子代理的工具，子代理推送了一輪兩次呼叫、三個工具（一個失敗）。
+ * 觀測分頁的列、模型呼叫與子代理（#1690 T3、T5、T7，`?overlay=trace-steps`）：一輪裡有輸入、同時跑的成功與失敗工具、重試、
+ * 失敗的模型呼叫、核准（時間線的「等核准」）、本地的決定列、回覆，一顆派出子代理的工具，子代理推送了一輪兩次呼叫、三個工具
+ * （一個失敗）。
  */
 function traceStepsState(): ConversationState {
   const script = new Script();
@@ -1005,19 +1016,22 @@ function traceStepsState(): ConversationState {
     script.started('c3', 'subagent', { prompt: '讀 deploy.sh' }),
     script.finished('c3', '讀完了'),
     ...script.ai('a1', { text: '看完了，腳本沒有問題。' }),
-    script.completed(),
+    script.approval('int-many', 'ls'),
   ]);
+  const decided = reduceAll(appendDecision(state, 'int-many', 'approve'), [script.completed()]);
   const link = { childId: 't/bg-1', runId: 'bg-1', mode: 'one-shot' as const, catalogSeq: 7 };
   const at = (seconds: number) => 1_700_000_000_000 + seconds * 1000;
   const withRoot = withTrajectory(
-    state,
+    decided,
     script,
     view([
       turn(0, {
         end: 'completed',
-        durationMs: 5200,
+        durationMs: 8500,
         calls: [
           call(5, {
+            time: at(0),
+            endTime: at(2),
             system: 3,
             header: 4,
             usage: {
@@ -1043,15 +1057,31 @@ function traceStepsState(): ConversationState {
             ],
           }),
           call(20, {
+            time: at(2.2),
+            endTime: at(2.8),
             tools: [
               tool('c2', {
                 name: 'bash',
                 status: 'error',
-                time: at(3),
+                time: at(4),
+                endTime: at(5.5),
+                durationMs: 1500,
                 code: 'APPROVAL_POLICY_NEVER',
               }),
-              tool('c3', { name: 'subagent', time: at(4), durationMs: 3100, subagent: link }),
+              tool('c3', {
+                name: 'subagent',
+                time: at(4),
+                endTime: at(7.1),
+                durationMs: 3100,
+                subagent: link,
+              }),
             ],
+          }),
+          call(30, { time: at(7.2), endTime: at(8.2), outcome: 'error' }),
+        ],
+        decisions: [
+          decision('interrupt', 3000, {
+            approval: { tool: 'execute', callId: 'c2', outcome: 'allowed-once', decidedAt: at(4) },
           }),
         ],
       }),
@@ -1299,14 +1329,86 @@ const costLoader: SubagentUsageLoader = async (runId) => ({
   },
 });
 
-function CostPage() {
+/**
+ * 成本分頁有用量投影的那一種：四輪、生摘要、一個子代理。`gap` 是資料不全（第 3 輪有一次呼叫沒報用量）。
+ */
+function costMeterState(gap: boolean): ConversationState {
+  const prompts = [
+    '把附件三份公文的重點整理成一張表',
+    '第二份的期限跟第一份衝突嗎',
+    '查一下去年同案的承辦流程',
+    '照這個流程草擬回覆函稿',
+  ];
+  const turns = (
+    [
+      [21_000, 17_100, 1_800],
+      [6_300, 21_500, 780],
+      [28_400, 10_000, 1_440],
+      [8_500, 72_800, 1_800],
+    ] as const
+  ).map(([input, read, output], index) =>
+    meterTurn(index, {
+      seq: (index + 1) * 100,
+      steps: 2,
+      inputTokens: input,
+      uncachedInputTokens: input,
+      cacheReadTokens: read,
+      cacheWriteTokens: 0,
+      outputTokens: output,
+      totalTokens: input + read + output,
+      summaryInputTokens: index === 1 ? 900 : 0,
+      summaries: index === 1 ? 1 : 0,
+      unknownSteps: gap && index === 2 ? 1 : 0,
+      tokensProven: !(gap && index === 2),
+      tools: [{ name: 'ls', calls: 2, errors: 0 }],
+    }),
+  );
+  const outside = span({
+    uncachedInputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    totalTokens: 0,
+  });
+  const script = new Script();
+  const state = reduceAll(emptyConversation(), [
+    script.running(),
+    ...prompts.flatMap((text, i) => script.human(`history-${(i + 1) * 100}`, text)),
+    script.completed(),
+  ]);
+  const meter = meterView({ turns, outside });
+  const root = withMeter(state, script, {
+    ...meter,
+    // 夾具的加總不含分佈，「依模型、依工具」要自己放。
+    session: { ...meter.session, tools: [{ name: 'ls', calls: 8, errors: 0 }] },
+    links: [{ runId: 'bg-1', callId: 'c-bg-1', mode: 'continuable', turn: 2 }],
+  });
+  return withSubagentMeter(
+    root,
+    script,
+    'bg-1',
+    meterView({
+      outside: span({
+        steps: 1,
+        inputTokens: 12_000,
+        uncachedInputTokens: 12_000,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        outputTokens: 400,
+        totalTokens: 12_400,
+      }),
+    }),
+  );
+}
+
+function CostPage({ meter }: { meter?: 'full' | 'gap' | undefined }) {
   const [sources] = useState(() => {
-    const threadId = 'guard-cost';
+    const threadId = `guard-cost-${meter ?? 'totals'}`;
     localStorage.setItem(
       LAYOUT_KEY_PREFIX + threadId,
       JSON.stringify({ open: true, tabs: [{ kind: 'cost' }], active: 'cost' }),
     );
-    return { threadId, conversation: createConversationStore(costState()) };
+    const state = meter === undefined ? costState() : costMeterState(meter === 'gap');
+    return { threadId, conversation: createConversationStore(state) };
   });
   return (
     <RightSidebarProvider
@@ -2711,6 +2813,10 @@ function OverlayPage({ name }: { name: string }) {
       return <TracePanelPage name={name} />;
     case 'cost':
       return <CostPage />;
+    case 'cost-meter':
+      return <CostPage meter="full" />;
+    case 'cost-gap':
+      return <CostPage meter="gap" />;
     case 'shell':
       return <ShellPage />;
     case 'right-empty':
@@ -2833,7 +2939,15 @@ function ComposerPage({ state }: { state: string }) {
             ],
           },
         }
-      : meter(5);
+      : {
+          // 示範資料：50%，有組成，點開畫得到比例條與三行。
+          measure: {
+            approxTokens: 13_000,
+            messageCount: 12,
+            breakdown: { systemTokens: 3_100, toolsTokens: 4_900, messageTokens: 5_000 },
+            thresholds: [{ type: 'tokens', value: 26_000 }],
+          },
+        };
   return (
     <div
       style={{

@@ -165,7 +165,7 @@ export function itemsOf(state: ConversationState): Item[] {
         key: entry.id,
         target: entry.id,
         entry,
-        summary: decisionText(entry),
+        summary: decisionText({ ...entry, actions: entry.actions.map(toolTitle) }),
       });
     } else if (entry.kind === 'answer') {
       if (!consumed.has(entry)) {

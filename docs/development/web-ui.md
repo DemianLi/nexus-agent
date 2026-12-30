@@ -100,7 +100,7 @@
 | 9 | 歷史往回捲 | SG `MessageScroller`（帶 `@shadcn/react`） | — |
 | 10／11 | 使用者／助理訊息 | SG `Message`＋`Bubble`。**markdown 自建**：`mdast-util-from-markdown`＋`micromark-extension-gfm`＋增量解析＋`cjkFriendlyStrong`。撞到輸出上限的那一輪，最後一則底下畫一行灰字，同「（已停止）」（`features/tool/max-tokens-view.ts`） | `features/transcript/transcript.tsx` 留（歸屬、狀態字面） |
 | 12 | 推理區塊（思考過程） | solid-glass 的 `Reasoning`（vendor `components/ui/reasoning.tsx`）：套 vendor README「本地修改」第 67、68 條的 patch、第 69 條的包裝，第 63、64 條的覆寫擴到它身上。原生 `<details>`，預設收合。收合時只有標題，不摘要思考內容：想的時候寫「思考中」。只想沒說話的那一步寫「思考了 X」，X 的寫法同列 13 的兩種時間（`shared/lib/duration.ts`）。算不出秒數的寫「思考過程」：有正文的回覆（線上只有整則回覆的起訖）、缺起點或終點、起訖相同（沒記呼叫起點的舊日誌）。內文用列 10／11 那一套 markdown | `shared/blocks/reasoning-row.tsx` 留轉接 |
-| 13 | 工具卡 | solid-glass 的 `StepRow`（vendor `components/ui/tool-steps.tsx`）：套 vendor README「本地修改」第 56–59 條的 patch、第 60–66 條的包裝與覆寫。`features/tool/step.ts` 把 `ToolEntry` 轉成 SG 的 `Step`，狀態收成 SG 的三態。**對話裡執行中與完成的工具是一列一句**：執行中「正在讀取 config.yml…」，完成「已讀取 config.yml」，點開才是參數與結果。時態就是狀態字。每支內建工具的字在 `features/tool/tools.ts`；不認得的工具寫「使用」加標題。計劃、提問、交付、背景委派照舊畫卡。**其餘的卡**（對話裡照舊畫卡的那幾種、等你回答、失敗、已停止、沒有執行，以及觀測分頁裡的卡）：狀態字放在列尾的 `badge`。狀態不靠顏色或動效。通用卡的參數、結果、錯誤用 SG 的結果框。寫檔／改檔給 SG 的 `step.patch`：列上的 `+N −M` 與展開後的 `DiffView` 由 SG 畫，上限與報讀在 nexus 層（第 77–80 條）。其餘專屬呈現（列 14）、提問、交付、待辦、子代理面板畫在展開後的 children，不畫兩次。**連續完成的工具收成一列過去式的計數句**（只有一顆也收），例如「讀取了 7 個檔案、寫入了 1 個檔案」。用 SG 的 `StepGroup`（工具段，`features/transcript/tool-run.tsx`）；只有一顆時是 `StepRow` 包 `StepList`。段收著時那一列帶整段的 `+N −M`；打開是每顆一列，加上夾在中間的思考。**兩種時間**（寫法在 `shared/lib/duration.ts` 一處，觀測分頁共用：不足一秒寫 `N ms`，其餘照狀態列經過時間的整秒寫法）：展開後每顆「已…」那一列尾寫「執行 X」，從核准通過（沒經核准就是開始）算到收尾，等人核准的那段不算（`features/tool/exec-time.ts`）。收著那一列在計數句後面接「，活動用時 X」：段內思考條目的起訖與每顆工具的執行區間做聯集，平行重疊只算一次，中間的空檔不算（`runActivityMs`）。缺時刻或起訖相同的那一則不算，一則都算不了就不寫。兩種都在列定了之後才出現，字是按鈕名稱的一部分，不會每秒變。思考條目的起點即時是第一個字、重新整理後是模型呼叫開始，所以重新整理後活動用時可能變長。沒有狀態圖示、邊框光、外框卡片 | `features/tool/card.tsx`、`features/tool/exec-time.ts`、`features/transcript/tool-run.tsx`、`features/transcript/tool-runs.ts` |
+| 13 | 工具卡 | solid-glass 的 `StepRow`（vendor `components/ui/tool-steps.tsx`）：套 vendor README「本地修改」第 56–59 條的 patch、第 60–66 條的包裝與覆寫。`features/tool/step.ts` 把 `ToolEntry` 轉成 SG 的 `Step`，狀態收成 SG 的三態。**對話裡執行中與完成的工具是一列一句**：執行中「正在讀取 config.yml…」，完成「已讀取 config.yml」，點開才是參數與結果。時態就是狀態字。每支內建工具的字在 `features/tool/tools.ts`；不認得的工具寫「使用」加標題。計劃、提問、交付、背景委派照舊畫卡。**其餘的卡**（對話裡照舊畫卡的那幾種、等你回答、失敗、已停止、沒有執行，以及觀測分頁裡的卡）：狀態字放在列尾的 `badge`。狀態不靠顏色或動效。通用卡的參數、結果、錯誤用 SG 的結果框。MCP 工具沒有結果時，錯誤碼在 `features/tool/mcp-failure.ts` 那張表裡的，錯誤只寫第一行中文，例如「「assets」目前連不上，已試過重新連線。可以稍後再問一次。」；沒有碼的（含舊日誌）照原文。寫檔／改檔給 SG 的 `step.patch`：列上的 `+N −M` 與展開後的 `DiffView` 由 SG 畫，上限與報讀在 nexus 層（第 77–80 條）。其餘專屬呈現（列 14）、提問、交付、待辦、子代理面板畫在展開後的 children，不畫兩次。**連續完成的工具收成一列過去式的計數句**（只有一顆也收），例如「讀取了 7 個檔案、寫入了 1 個檔案」。用 SG 的 `StepGroup`（工具段，`features/transcript/tool-run.tsx`）；只有一顆時是 `StepRow` 包 `StepList`。段收著時那一列帶整段的 `+N −M`；打開是每顆一列，加上夾在中間的思考。**兩種時間**（寫法在 `shared/lib/duration.ts` 一處，觀測分頁共用：不足一秒寫 `N ms`，其餘照狀態列經過時間的整秒寫法）：展開後每顆「已…」那一列尾寫「執行 X」，從核准通過（沒經核准就是開始）算到收尾，等人核准的那段不算（`features/tool/exec-time.ts`）。收著那一列在計數句後面接「，活動用時 X」：段內思考條目的起訖與每顆工具的執行區間做聯集，平行重疊只算一次，中間的空檔不算（`runActivityMs`）。缺時刻或起訖相同的那一則不算，一則都算不了就不寫。兩種都在列定了之後才出現，字是按鈕名稱的一部分，不會每秒變。思考條目的起點即時是第一個字、重新整理後是模型呼叫開始，所以重新整理後活動用時可能變長。沒有狀態圖示、邊框光、外框卡片 | `features/tool/card.tsx`、`features/tool/exec-time.ts`、`features/transcript/tool-run.tsx`、`features/transcript/tool-runs.ts` |
 | 14 | 工具專屬呈現 | 自建：依工具名分類（`classifyTool`），通用卡兜底；分哪幾類照 nexus 實際的工具名定。讀檔卡的高亮用 `shiki/core`（ts／bash／json 靜態載入，其餘 `import()`），數學用 `katex`。通用卡的參數是 SG 結果框裡的純文字，不上色。寫檔／改檔的 diff 是 SG 的 `DiffView`（轉換在 `shared/lib/tool-diff.ts`，見列 13） | `features/tool/result.tsx`、`shared/lib/tool-diff.ts` |
 | 15／22 | 子代理歸屬、決定紀錄 | 自建＋SG `Badge` | 在 `features/transcript/transcript.tsx` |
 | 21 | 核准 | 自建，`Surface`＋SG `Button`、`Collapsible`，換掉輸入框（§4.3） | `features/approval/card.tsx` 留邏輯 |
@@ -111,6 +111,7 @@
 | 28 | `@` 引用 | SG `Command`，跟 slash 選單共用同一顆 popover。觸發、插入、非同步狀態照 dsh（§4.4） | `shared/lib/file-mention.ts`、`shared/lib/session-mention.ts`、`features/composer/mention-menu.ts`、`features/transcript/session-reference.tsx`、在 `features/composer/composer.tsx` |
 | 29 | 送出佇列 | 自建，SG `Collapsible`＋`Button`＋`Textarea`。行為照 dsh `QueueDock`：一件直接畫，兩件以上收合；就地改、刪與插話。插話鈕只在這一輪跑著時按得動；按下去那一則離開佇列，改畫在對話尾端。新項目撐過 200ms 才畫，只淡入淡出，不 stagger。位置在待辦面板下、換手區外；停在核准點時照樣看得到。**插話**：跑著時 Cmd/Ctrl+Enter 送插話，Enter 與送出鈕照舊排隊。這照 dsh 的預設；dsh 讓 Enter 改成插話的偏好設定沒做。送出提示跟著換。提示只給報讀：sr-only，掛在輸入框的 `aria-describedby`，畫面上不畫；看畫面的人因此看不到加速鍵那一句。排著的插話不進佇列，照 dsh 畫在對話尾端：淡一階，底下一句「插話・下一步送進模型」。這一輪停了就改說「下一輪送進模型」，harness 留到下一輪的第一次模型呼叫才領。被領走時同一格換成人的話。**草稿空白時 Cmd/Ctrl+Enter 把排著的全部改成插話**（照 dsh `steerQueue`）：照排的先後一件一件送，碰到「不收了」或「不在隊裡」就靜靜停。輸入框提示字跟著換 | `features/queue/dock.tsx`、`features/composer/submit-mode.ts`、`features/queue/steer-view.ts`、`features/queue/steer-queue.ts` |
 | 31 | 狀態列 | 擺在輸入框（或待決面板）的上緣。執行中那一列是 SG 的 `TurnStatus`＋`StatusGlyph`（vendor 原樣加 patch `0022`、`0023`）；其他支自建 | `features/status/line.tsx` 留（live region 與轉接層） |
+| 33 | 還沒連上的 MCP 服務 | 自建一行：`Surface tone="docked"`＋`text-tip`，版型同封存橫幅。輸入框與狀態列上方、不在對話流裡。`role="group"`、名稱就是那一句，不開 live region。多台寫成一行、換行不截斷。主畫面上已封存不畫；嵌入版讀不到封存狀態，在主畫面封存的嵌入對話照畫。資料是投影 `mcp-waiting` | `features/status/mcp-waiting-line.tsx` |
 | 35 | 讚踩＋回饋框 | 框換 SG `Dialog`，表單邏輯留；讚踩按鈕留在 `features/transcript/transcript.tsx` | `features/feedback/dialog.tsx` 換外殼 |
 | 36 | Toast | SG `Toaster`（`sonner.tsx`）。`theme` 由呼叫端給，不靠 `next-themes`（vendor README 第 49、50 條） | — |
 | — | 頂列的資訊與用量鈕 | SG `Popover`。收著寫總量（Coins 圖示），名稱「這條對話的資訊與用量：…，點開看明細」，popover 叫「這條對話的資訊與用量」。點開由上而下：「這條對話」區塊（Session ID 配共用的複製鈕、建立時間、工作目錄。後兩格來自列表那一列的 `ThreadSummary.createdAt`／`cwd`。這一頁新開的那條不在清單上，打開時照 id 補抓一次（`features/cost/use-session-identity.ts`）。舊 server 沒送就不畫那一列）、累計總數、「到成本分頁」。不放逐項用量與金額；還沒有用量時整顆不畫 | `features/cost/session-usage.tsx`、`features/cost/use-session-identity.ts`、`shared/lib/usage-view.ts` |
@@ -216,13 +217,23 @@
 [#3944](https://github.com/DemianLi/nexus-agent/issues/3944)。數字的來源與口徑在[成本與觀測分頁查閱表](../reference/usage-pages.md)，這裡只寫畫法。時間一律用 `durationText`、`clockText`（`features/trace/trajectory-view.ts`）。
 
 - **總覽**（`features/trace/overview-view.tsx`）：分頁最上方一塊 `<dl>`：輪數、模型呼叫、模型時間、工具時間（加總）、工具呼叫、核准等待。拿不到的那幾項不畫，不補 0；兩份來源都沒有就整塊不畫。不放 token；有右側欄時底部一顆 ghost 鈕「到成本分頁」，按下去打開成本分頁。
-- **時間線**（`features/trace/timeline-view.tsx`）：每組標頭下面一個可收合的區塊，標頭是 `RowTrigger`＋`Chevron`，字是「執行時間線」。只有細節已載入、而且至少有一段的組畫；只有摘要的組與沒有任何段的組不畫。
+- **時間線**（`features/trace/timeline-view.tsx`）：每組標頭下面直接畫，沒有收合鈕。只有細節已載入、而且至少有一段的組畫；只有摘要的組與沒有任何段的組不畫。
   - **軸**：一輪自己一條，從這一輪開始到結束。還在跑或停下來等人（核准或問答）的輪畫到 server 時鐘的現在，每秒換一次，只有那一輪重畫；還沒有 server 時鐘的樣本、或收尾了卻沒記輪尾時，畫到這一輪已知的最後一個時刻。
-  - **泳道**：分模型（每次呼叫一段，加重試前的等待）、核准等待、工具（一個名字一類）三種。同一類裡不重疊的共用一條，重疊的另開一條，第二條起名字後面加「（2）」「（3）」。背景子代理的派送工具也是一條工具泳道。還沒收的段畫到軸尾。排法是 `features/trace/timeline.ts` 的純函式。
-  - **樣式**：只用現有的 token，不新增色票。模型呼叫 `status-done`、中止 `status-running`、核准等待 `status-interrupted`、工具 `brand`、失敗 `destructive`、重試前的等待是虛線框。失敗與中止另外疊一層斜紋，圖下有圖例寫這張圖用到的每一種段的名字，不只靠顏色。
-  - **互動**：點一段就捲到下面對應的那一列，並沿用「看這一輪」的 `data-revealed` 高亮 3 秒（`features/trace/row-flash.ts`）。工具那一列沒載入時，改捲到它所屬的模型呼叫列；歸不到呼叫的工具沒有這一步。滑過或聚焦一段時其他段淡掉，圖下一行寫這一段的起訖、名稱、耗時與狀態。不接滾輪，不做縮放與平移。
-  - **無障礙**：圖是 `role="group"`，名稱是一句總結（第幾輪、幾次模型呼叫、幾個工具；有核准等待才寫幾次，有工具才寫最久的那一個）。每一段是一顆按鈕，名稱寫起訖、名稱、耗時與狀態；按鈕本身透明、至少 24×24（WCAG 2.2 的 2.5.8），看得到的條在按鈕裡、照真實起訖畫。同一條泳道裡相距不到 24px 的段，點擊區會疊在一起，後畫的蓋在上面。整張圖只有一個 Tab 停點（roving tabindex），方向鍵與 Home、End 在段之間移動，Enter 同點擊。圖下那一行對報讀器隱藏，因為按鈕名稱已經帶同一句；圖例也對報讀器隱藏。
-  - **寬度**：視窗窄於 768 預設收起，768 以上預設展開。這裡量的是視窗，不是容器，跟卡上的斷點一致。
+  - **分類**：只分「模型」（每次呼叫一段，加重試前的等待）、「工具」、有核准時多一類「等核准」。同一類裡重疊的段上下疊開，每一層高 24px、不另寫名字；背景子代理的派送工具也算工具。還沒收的段畫到軸尾。核准還沒決定時，被問的工具還沒開始執行：「等核准」從中斷起算往前走，那個工具不畫長條，決定之後照它真正開始的時刻畫。排法是 `features/trace/timeline.ts` 的純函式。
+  - **秒數**：每一類左邊寫名稱與秒數。秒數是這一類長條實際蓋住的時間（聯集），同時跑的只算一次；模型那一類扣掉重試前的等待；還沒收的段算到軸尾。不足 10 秒寫到一位小數。這一輪有摺掉的呼叫時寫「下限 …」。
+  - **名稱**：工具一律用 `toolTitle`（長條名稱、圖下那一行、按鈕名稱）。
+  - **樣式**：只用現有的 token，不新增色票。模型呼叫 `status-done`、中止 `status-running`、等核准 `status-interrupted`、工具 `brand`、失敗 `destructive`、重試前的等待是虛線框。失敗與中止另外疊一層斜紋；圖下的圖例只列失敗、中止、重試前的等待，這張圖用到才列。類的名稱寫在左邊，不只靠顏色。
+  - **互動**：點一段就捲到下面對應的那一列（重試前的等待捲到它那次模型呼叫的列），並沿用「看這一輪」的 `data-revealed` 高亮 3 秒（`features/trace/row-flash.ts`）。工具那一列沒載入時，改捲到它所屬的模型呼叫列；歸不到呼叫的工具沒有這一步。滑過或聚焦一段時其他段淡掉，圖下一行寫這一段的起訖、名稱、耗時與狀態。不接滾輪，不做縮放與平移。
+  - **無障礙**：圖是 `role="group"`，名稱是一句總結（第幾輪、幾次模型呼叫、幾個工具；有核准才寫幾次等核准，有工具才寫最久的那一個）。每一段是一顆按鈕，名稱寫起訖、名稱、耗時與狀態；按鈕本身透明、至少 24×24（WCAG 2.2 的 2.5.8），看得到的條在按鈕裡、照真實起訖畫。同一層裡相距不到 24px 的段，點擊區會疊在一起，後畫的蓋在上面。整張圖只有一個 Tab 停點（roving tabindex），方向鍵與 Home、End 在段之間移動，Enter 同點擊。圖下那一行對報讀器隱藏，因為按鈕名稱已經帶同一句；圖例也對報讀器隱藏。
+  - **步驟**：重試併在它那次模型呼叫的列，收著寫「重試 N 次」，點開寫每一次的原因與等了幾秒。模型名稱、時刻、單次呼叫的 token 在展開區。「在對話中查看」在能點開的列收進展開區，不能點開的列（決定、收尾之類）留在右邊。失敗的步驟是紅色並寫出「失敗」。
+
+### 4.6 成本分頁的畫法
+
+分頁在 `features/cost/`，每個數字的口徑見[查閱表](../reference/usage-pages.md)。由上到下四區，區段標題用 `text-ui`。
+
+- **總用量**：主數字用 `text-stat`。比例條跟用量環浮層共用 `ContextBar`（`context-bar.tsx`），只差傳進去的段。輸入 `status-done`、快取讀 `status-done` 80%、快取寫 `foreground`、輸出 `muted-foreground`。不用 `brand`。每一段底下有文字列，不只靠顏色。
+- **每一輪**：一輪一列，整列是 `RowTrigger`，右邊 `Chevron`，1024 以下高度至少 44px。上排是「第 N 輪」、那句話（一行，放不下截斷）、狀態、token、百分比；下排是長條。明細收著。
+- **子代理**與**更多**：同一種可點開的列。說明文字收在「數字怎麼算」裡，不常駐。
 
 ## 5. 設計 token
 
@@ -271,7 +282,7 @@
   - **面**（`.bg-card`、`.glass-panel`、`.bg-popover`）：**邊畫在陰影裡**，`border` 歸零。由內到外：頂上一條光 `inset 0 1px 0 --glass-rim`、`inset 0 0 0 1px --glass-inner`、外側細線 `0 0 0 1px --glass-edge`（浮層用 `--popover-edge`）、貼地 `0 1px 2px --glass-contact`、投影 `0 12px 32px -14px --glass-shade`。浮層把投影換成 `0 24px 60px -18px --glass-shade` 加 `0 6px 16px -6px --glass-lift`。側欄只有 inset 線。
   - **控制項**（主按鈕、outline／secondary 按鈕、欄位、沒有底色的裸框）：**細線就是元素自己的 `border`**（`--border`、`--glass-edge`、`--field-edge`），同一個元素再疊 inset 光與貼地投影。所以「同一元素不同時用 `border` 與陰影」只對面成立，對控制項不成立。
   - `border-shadow.test.ts` 量元件原始碼的 className。vendor 的 SG 元件放行（外觀照 SG，名單在 `src/test/vendor-upstream.ts`）；產品原始碼（含 `components/ui/` 的 nexus 層）照樣檢查。
-  - **例外：貼在輸入框上方的卡片是平的、不浮起**（`Surface tone="docked"`：待辦、送出佇列、目標列）。它們接在輸入框上，不浮在對話裡，所以只畫一圈 1px 細線（`--glass-edge`），不帶投影；底色與 blur 照 SG。
+  - **例外：貼在輸入框上方的卡片是平的、不浮起**（`Surface tone="docked"`：待辦、送出佇列、目標列、封存橫幅、還沒連上的 MCP 服務那一行）。它們接在輸入框上，不浮在對話裡，所以只畫一圈 1px 細線（`--glass-edge`），不帶投影；底色與 blur 照 SG。
   - **這條例外是覆寫 SG 的本地修改**：SG 的 `.bg-card` 在 layer 外把 `border` 歸零、畫上浮起的整組陰影。`Surface` 給 docked 掛 `data-surface="docked"`，`solid-glass.overrides.css` 用它補回平線（vendor README「本地修改」第 13 條；Q8 機制類保留）。出處在 `web/src/shared/blocks/surface.tsx` 檔頭。`design-system.test.ts` 只准 `Surface` 本身寫這組配方；`solid-glass-overrides.test.ts` 與 `guard/` 釘住它是平的。
 - 邊框光的靜態補償：亮色線 2px、光暈 brand 60% 28px、呼吸下限 .55；暗色 1.5px、30% 24px、.3。
 
@@ -285,14 +296,15 @@
   - Noto Sans TC 照套件入口，自帶 unicode-range 切片。
   - 零外部請求。
   - 堆疊在 `solid-glass.overrides.css` 的 `@theme inline`。`font-stack.test.ts` 釘住堆疊順序與打包的三條子集。
-- 字級：UI 13、內文 14／23、tooltip 12、微標籤 11（`@theme` 的 `text-ui`／`text-body`／`text-tip`／`text-micro`）。**字重只用 400／500**（`semibold`、`bold` 落在 500）。
-- **只走這四階，不用 Tailwind 預設的 `text-xs`／`text-sm`**：
+- 字級：主數字 20／28（字重 500）、UI 13、內文 14／23、tooltip 12、微標籤 11（`@theme` 的 `text-stat`／`text-ui`／`text-body`／`text-tip`／`text-micro`）。**字重只用 400／500**（`semibold`、`bold` 落在 500）。
+- **只走這五階，不用 Tailwind 預設的 `text-xs`／`text-sm`**：
   - `text-xs`（12／16）寫成 `text-tip`（尺寸與行高相同）。
   - `text-sm`（14／20）寫成 `text-body`（字級相同、行高 23）。
   - `ui/` 的 nexus 層照這條寫。vendor 的 SG 元件（名單在 `src/test/vendor-upstream.ts`）照 SG 原樣用 `text-sm`／`text-xs`，不改（Q8）。
-  - 要用第五個尺寸，先在這裡加一階；不寫任意值。
+  - 要用第六個尺寸，先在這裡加一階；不寫任意值。
 - **字級跟頁面縮放走**：`html`／`:root` 不設 `font-size`。字級 token（`web/src/index.css` 的 `--text-*`）是 px：字跟著瀏覽器的頁面縮放變大，不跟瀏覽器的預設字級。`markdown.css` 的標題、間距用 `em`，跟著它的父層。
 - **主次**：
+  - `text-stat`（20）只給主數字；後面的單位用 `text-ui`。能用它的檔列在 `styles/stat-text.test.ts`。
   - 可以點的小字、當標題的小字用 `text-ui`（13）。
   - 小字說明、附註、時間、計數用 `text-tip`（12）。
   - 內文，以及本來就是 14 的按鈕、選單項，用 `text-body`（14）。
@@ -569,7 +581,7 @@
 | 9 | `index.html` 內嵌腳本與程式碼用同一個 `localStorage` key（讀腳本文字比對常數） | [#391](https://github.com/DemianLi/nexus-agent/issues/391#issuecomment-5722962752) |
 | 10 | 三態各自套出正確結果：淺色沒有 `.dark`、深色有、`color-scheme` 跟著對 | [#391](https://github.com/DemianLi/nexus-agent/issues/391#issuecomment-5722962752) |
 | 11 | 沒存過偏好時跟隨系統：stub `matchMedia` 回深色，確認掛上 `.dark` | [#391](https://github.com/DemianLi/nexus-agent/issues/391#issuecomment-5722962752) |
-| 12 | 元件原始碼的字串字面值不越過系統的值：不用 Tailwind 預設色板（含 `white`／`black`）、字級只走 `text-ui`／`text-body`／`text-tip`／`text-micro`、圓角不寫數字任意值、不硬寫色碼、卡片與內層 stage 用 `Surface` 不手寫配方。例外只能列在 `web/src/styles/design-system.test.ts` 的 `ALLOWED`（附理由），列了卻不再命中的條目報錯，所以例外只會變少 | [#1141](https://github.com/DemianLi/nexus-agent/issues/1141) |
+| 12 | 元件原始碼的字串字面值不越過系統的值：不用 Tailwind 預設色板（含 `white`／`black`）、字級只走 `text-stat`／`text-ui`／`text-body`／`text-tip`／`text-micro`、圓角不寫數字任意值、不硬寫色碼、卡片與內層 stage 用 `Surface` 不手寫配方。例外只能列在 `web/src/styles/design-system.test.ts` 的 `ALLOWED`（附理由），列了卻不再命中的條目報錯，所以例外只會變少 | [#1141](https://github.com/DemianLi/nexus-agent/issues/1141) |
 | 13 | 建置出來的 CSS 裡沒有只來自測試檔或說明文件的 class。Tailwind 預設掃整個專案，測試的範例字串與文件提到的類別名會被編成真的規則：裸的 `.container`、`.shadow` 會套到不相干的元素。`src/index.css` 用 `@source not` 排除，`web/scripts/check-built-css.mjs` 量產物確認 | [#1141](https://github.com/DemianLi/nexus-agent/issues/1141) |
 
 **靠 review、不寫測試的**：持續動畫只動 transform／opacity（`StatusGlyph` 例外，見 §7）。
@@ -630,7 +642,7 @@
 
 | 類別 | 級距 | 護欄 |
 | --- | --- | --- |
-| 字級 | 四階（§5「字型」）；vendor 另有釘住的值（下面「字級」） | `design-system.test.ts`（任意值連 vendor 一起掃）、`type-hierarchy.test.ts` |
+| 字級 | 五階（§5「字型」）；`text-stat` 只給主數字；vendor 另有釘住的值（下面「字級」） | `design-system.test.ts`（任意值連 vendor 一起掃）、`type-hierarchy.test.ts`、`stat-text.test.ts` |
 | 圓角 | SG 的階梯加 `--radius-row`（§5「形狀」） | `design-system.test.ts`，連 vendor 一起掃 |
 | 間距 | Tailwind 的預設級距（下面「間距」） | `design-system.test.ts`，連 vendor 一起掃 |
 | 陰影 | Tailwind 具名的階，或引用 token 的畫法（下面「陰影」）；畫法照 §5「形狀」 | `design-system.test.ts`，連 vendor 一起掃；`border-shadow.test.ts`、`shadow-alpha.test.ts` 管畫法 |
@@ -647,7 +659,7 @@
 - 寬高（`w-*`、`h-*`、`max-h-[300px]`）是版面值，不在這條裡。
 - vendor 現有的任意值釘住現值：vendor 檔不動，逐條列在 `design-system.test.ts` 的 `VENDOR_PINNED`，清單只會變短。同步上游多出一條時會紅，照 §13.1 處理：用覆寫蓋回級距，或由 demian 核可後列進清單。
 
-**字級**：標準是 §5 的四階，產品原始碼只用這四階。vendor 的 SG 元件另用了幾種任意值（12.5px、12px、13px、11.5px、11px、0.8rem、0.625rem），照現況凍結：vendor 檔不動，逐條列在 `VENDOR_PINNED`，規則同間距。vendor 的 `text-sm`、`text-xs` 是 SG 原樣（§5），不在清單裡。
+**字級**：標準是 §5 的五階，產品原始碼只用這五階。vendor 的 SG 元件另用了幾種任意值（12.5px、12px、13px、11.5px、11px、0.8rem、0.625rem），照現況凍結：vendor 檔不動，逐條列在 `VENDOR_PINNED`，規則同間距。vendor 的 `text-sm`、`text-xs` 是 SG 原樣（§5），不在清單裡。
 
 **停用的透明度**：規則在 §5「互動狀態」，vendor 與產品原始碼都符合。不是停用的半透明（排著的插話 `opacity-70` 這類）沒有級距。
 

@@ -11,6 +11,7 @@
  * | `agentLoop/preStep` | `agentLoop.preStep()` |
  * | `thread:agent/pre-step`、`thread:tools/execute` | `ToolThread.on()` |
  * | `thread:section`、`thread:admit` | `ToolThread.section()`、`ToolThread.admit()` |
+ * | `thread:round` | `ToolThread.round()` |
  * | `tools:gate`、`thread:gate` | `ToolRegistry.gate()`、`ToolThread.gate()` |
  * | `tools:onResult` | `ToolRegistry.onResult()` |
  * | `tools:gateRules` | `ToolRegistry.gateRules()`、`ToolThread.gateRules()` |
@@ -190,8 +191,24 @@ export const HOOKS = {
     output: z.custom<ToolExecuteOutcome>(),
   },
   'thread:section': {
-    input: z.tuple([z.looseObject({ call: z.unknown() })]),
+    input: z.tuple([
+      z.looseObject({ call: z.unknown(), agent: z.enum(['root', 'subagent']).optional() }),
+    ]),
     output: z.string(),
+  },
+  'thread:round': {
+    input: z.tuple([z.looseObject({ signal, problemWith: callable })]),
+    output: z
+      .strictObject({
+        tools: z.array(object),
+        messages: z.array(
+          z.strictObject({
+            content: z.string(),
+            additionalKwargs: z.record(z.string(), z.unknown()).optional(),
+          }),
+        ),
+      })
+      .optional(),
   },
   'thread:admit': { input: z.tuple([z.string()]), output: z.boolean() },
   'tools:onResult': {
@@ -240,6 +257,7 @@ export const HOOK_RESTRICTS = {
   'thread:agent/pre-step': false,
   'thread:tools/execute': true,
   'thread:section': false,
+  'thread:round': false,
   'thread:admit': true,
   'tools:onResult': false,
   'tools:gate': true,

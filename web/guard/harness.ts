@@ -71,7 +71,8 @@
  *    `role=status`；375 寬時重試鈕與讀取中的鈕 44px 高、頁面不橫向溢出。
  * 24. **觀測分頁的列**（#1690 PR B，`?overlay=trace-steps`）：不能展開的列、SG `StepRow` 的列與它的失敗字、展開後的時刻、模型呼叫的數字格與欄位表、
  *    系統提示詞的 `OutputBlock`、子代理那一輪的 `StepGroup` 計數過 4.5；列、計數、結果框有焦點外框；分頁只有一格 `role=status`；
- *    1280 寬時列的字與定位鈕對齊；375 寬時列 44px 高，失敗那一列的標題沒被截、後面那段不壓到箭頭與定位鈕，頁面不橫向溢出。
+ *    1280 寬時不能點開的列，字與右邊的定位鈕對齊；375 寬時列與展開區的定位鈕 44px 高、時間線按鈕至少 24×24，失敗那一列的
+ *    標題沒被截、後面那段不壓到箭頭，頁面不橫向溢出。
  * 25. **成本分頁與頂列用量鈕**（#1691，`?overlay=cost`，產品的 `RightSidebarPanel`＋`SessionUsage`）：用量鈕的圓角跟 SG Badge 一樣是 `rounded-4xl`
  *   、字過 4.5、有焦點外框；成本分頁裡總計的欄名與數字、子代理列的數字過 4.5。
  * 26. **沒有分頁的右側欄**（#1696，`?overlay=right-empty`，產品的 `RightSidebarPanel`）：收起鈕與兩顆「打開某面板」的鈕跟 SG Button 一樣是
@@ -1097,6 +1098,8 @@ const OVERLAY_READY: Record<string, string> = {
   'trace-subagent': '[data-testid="trace-timeline-span"]',
   'trace-steps': '[data-testid="trace-timeline-span"]',
   cost: '[data-testid="cost-subagent"]',
+  'cost-meter': '[data-testid="cost-turn"]',
+  'cost-gap': '[data-testid="cost-gap"]',
   // 打開的分頁是觀測；對話那一欄一開始就在，不算。
   shell: '[data-testid="trace-overview"]',
   'right-empty': '[data-testid="right-sidebar-empty"]',
@@ -1780,14 +1783,15 @@ export async function openTraceSteps(page: Page): Promise<void> {
         'data-guard-text': 'step-row',
         'data-guard-focus': 'step-row',
       });
-      // 展開區有時刻的只剩工具列，量已經展開的那顆子代理工具。
+      // 展開區有時刻的是工具列，量已經展開的那顆子代理工具。
       mark(
         `${row}[data-kind="tool"]:has([data-testid="trace-subagent-block"]) [data-testid="trace-time"]`,
         {
           'data-guard-text': 'step-time',
         },
       );
-      mark(`${row}[data-kind="retry"] p`, { 'data-guard-text': 'static-row' });
+      mark(`${row}[data-kind="signal"] p`, { 'data-guard-text': 'static-row' });
+      mark('[data-testid="trace-call-retry"]', { 'data-guard-text': 'retry-line' });
       mark(
         `${row}[data-kind="tool"] span:has(> [data-testid="trace-error-code"]) > span:first-child`,
         {

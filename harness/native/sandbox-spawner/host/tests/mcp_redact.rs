@@ -337,6 +337,7 @@ mod bridge {
             open: 1,
             server: server(port, headers, credential_headers),
             elicitation: false,
+            must_connect: false,
         });
         match wait_for(bridge, |o| matches!(o, Outcome::Opened { .. })) {
             Outcome::Opened { result, .. } => result.expect("連得上"),
@@ -350,6 +351,7 @@ mod bridge {
             open: 1,
             method: "tools/call".into(),
             params: json!({ "name": "echo", "arguments": arguments }),
+            wait: None,
         });
         match wait_for(
             bridge,
@@ -460,6 +462,7 @@ mod bridge {
             open: 1,
             method: method.into(),
             params,
+            wait: None,
         });
         match wait_for(
             bridge,
@@ -525,6 +528,7 @@ mod bridge {
             open: 1,
             method: "tools/call".into(),
             params: json!({ "name": name, "arguments": {} }),
+            wait: None,
         });
         let called = match wait_for(&bridge, |o| matches!(o, Outcome::Done { id: 22, .. })) {
             Outcome::Done { result, .. } => result,

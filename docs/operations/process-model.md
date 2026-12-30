@@ -192,7 +192,7 @@
 
 ## MCP server 被核心殺掉之後沒有回來
 
-stdio 的 MCP server 吃光記憶體被殺掉時，會照那一列的 `reconnect` 設定自己重連，出廠是連續失敗 10 次就放棄。放棄之後，還有拿到這台工具的對話開著時，會每隔 `reconnect.maxDelayMs`（出廠 30 秒）自己再試，見[放棄之後](../reference/mcp-tools.md#放棄之後)。`reconnect.enabled` 是 `false` 的不會自己重連，也不會再試。連線細節見[宿主的 MCP 連線](../internals/mcp-host.md#stdio)。主行程死了、它的子行程還在時，狀態可能一直是「已連線」，但叫不動。
+stdio 的 MCP server 吃光記憶體被殺掉時，會照那一列的 `reconnect` 設定自己重連，出廠是連續失敗 10 次就放棄。放棄之後，還有拿到這台工具的對話開著時，會每隔 `reconnect.maxDelayMs`（出廠 30 秒）自己再試，對話用到它的工具時也會先重連，見[斷線時的呼叫](../reference/mcp-tools.md#斷線時的呼叫)。`reconnect.enabled` 是 `false` 的都不會。連線細節見[宿主的 MCP 連線](../internals/mcp-host.md#stdio)。主行程死了、它的子行程還在時，狀態可能一直是「已連線」，但叫不動。
 
 1. 用開發者管理員登入，照[處理 MCP 連線問題](mcp-connections.md)按那一台的重連。
 

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { ContextMeter } from '@/features/cost/context-meter';
-import { BREAKDOWN_OVER_TEXT } from '@/shared/lib/context-meter-view';
+import { BREAKDOWN_OVER_TEXT, NOTE_NONE_ACTIVE } from '@/shared/lib/context-meter-view';
 import { axeViolations } from '@/test/axe';
 
 /**
@@ -67,6 +67,30 @@ describe('組成三行（#1571 N1193）', () => {
   });
 });
 
+describe('比例條的邊界', () => {
+  it('系統提示加工具定義剛好等於總數：比例條照畫、沒有「對話」那一段，三行仍寫「對話約 0」、沒有超過說明', () => {
+    const breakdown = { systemTokens: 3, toolsTokens: 2, messageTokens: 0 };
+    render(
+      <ContextMeter
+        pressure={{
+          measure: { ...measure, thresholds: [{ type: 'tokens', value: 10 }], breakdown },
+        }}
+      />,
+    );
+    fireEvent.click(meter());
+    const segments = [...screen.getByTestId('context-bar').querySelectorAll('[data-part]')];
+    expect(segments.map((node) => node.getAttribute('data-part'))).toEqual([
+      'system',
+      'tools',
+      'free',
+    ]);
+    expect(screen.getAllByTestId('context-meter-part').at(-1)!.textContent).toBe('對話約 0');
+    expect(screen.getByTestId('context-meter-breakdown').textContent).not.toContain(
+      BREAKDOWN_OVER_TEXT,
+    );
+  });
+});
+
 describe('用量表（#528）', () => {
   it.each<[string, WireContextPressure | null]>([
     ['一顆都還沒收到', null],
@@ -102,35 +126,6 @@ describe('用量表（#528）', () => {
     expect(meter().getAttribute('aria-label')).toBe('對話用量：約 75%，點開看明細');
   });
 
-  it('點開：兩種來源分開寫，每道門檻一行，最近那一行加粗並另有一句給報讀', () => {
-    render(<ContextMeter pressure={{ measure, inputTokens: 12345 }} />);
-    fireEvent.click(meter());
-    const dialog = screen.getByRole('dialog', { name: '對話用量' });
-    expect(screen.getByTestId('context-meter-percent').textContent).toBe('約 75%');
-    expect(dialog.textContent).toContain('目前大小');
-    expect(screen.getByTestId('context-meter-input').textContent).toBe('12,345 token');
-    expect(
-      screen
-        .getAllByTestId('context-meter-row')
-        .map((row) => [row.textContent, row.getAttribute('data-nearest')]),
-    ).toEqual([
-      ['約 5／10 token', 'false'],
-      ['3／4 則（最近）', 'true'],
-    ]);
-    const nearest = screen.getAllByTestId('context-meter-row')[1];
-    expect(nearest?.classList.contains('font-medium')).toBe(true);
-    expect(dialog.textContent).toContain('較早的訊息會被摘要');
-  });
-
-  it('沒收過 model/usage：沒有「目前大小」那一行', () => {
-    render(<ContextMeter pressure={{ measure }} />);
-    fireEvent.click(meter());
-    const dialog = screen.getByRole('dialog', { name: '對話用量' });
-    expect(screen.queryByTestId('context-meter-input')).toBeNull();
-    expect(dialog.textContent).not.toContain('目前大小');
-    expect(dialog.textContent).not.toContain('undefined');
-  });
-
   it('色階照 SG：70% 以下藍、70% 起琥珀、90% 起 destructive（顏色本身在覆寫檔壓回 token，guard 量）', () => {
     const at = (messageCount: number) =>
       ({
@@ -163,53 +158,118 @@ describe('用量表（#528）', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('不會觸發的門檻（#1444）：照列、次要色、下面一行小字，不是最近；報讀兩句一起唸；底下那句改說法', () => {
-    render(
+  it('axe：收著與點開（有比例條、沒有會觸發的門檻）都沒有違規', async () => {
+    const breakdown = { systemTokens: 1, toolsTokens: 2, messageTokens: 2 };
+    const only = { approxTokens: 5, messageCount: 3, breakdown };
+    const { baseElement, rerender } = render(
+      <ContextMeter
+        pressure={{ measure: { ...only, thresholds: [{ type: 'tokens', value: 10 }] } }}
+      />,
+    );
+    expect(await axeViolations(baseElement)).toEqual([]);
+    fireEvent.click(meter());
+    expect(screen.getByTestId('context-bar').getAttribute('aria-hidden')).toBe('true');
+    expect(await axeViolations(baseElement)).toEqual([]);
+    rerender(
       <ContextMeter
         pressure={{
           measure: {
-            approxTokens: 30_000,
-            messageCount: 70,
-            thresholds: [
-              { type: 'tokens', value: 100_000 },
-              { type: 'messages', value: 60 },
-            ],
+            ...only,
             messagesCompactable: false,
+            thresholds: [{ type: 'messages', value: 4 }],
           },
         }}
       />,
     );
-    expect(meter().getAttribute('aria-label')).toBe('對話用量：約 30%，點開看明細');
+    expect(await axeViolations(baseElement)).toEqual([]);
+  });
+});
+
+describe('明細（#4634）', () => {
+  const breakdown = { systemTokens: 3100, toolsTokens: 9300, messageTokens: 9500 };
+  const open = (measure: NonNullable<WireContextPressure['measure']>) => {
+    render(<ContextMeter pressure={{ measure, inputTokens: 12345 }} />);
     fireEvent.click(meter());
-    const [tokens, messages] = screen.getAllByTestId('context-meter-row');
-    expect(tokens?.getAttribute('data-nearest')).toBe('true');
-    expect(messages?.getAttribute('data-nearest')).toBe('false');
-    expect(messages?.getAttribute('data-dormant')).toBe('true');
-    expect(messages?.classList.contains('text-muted-foreground')).toBe(true);
-    expect(messages?.classList.contains('font-medium')).toBe(false);
-    expect(messages?.classList.contains('line-through')).toBe(false);
-    expect(messages?.textContent).toBe('70／60 則，整串都在原樣保留的範圍內，這道目前不會觸發');
-    expect(screen.getByTestId('context-meter-dormant').classList.contains('text-tip')).toBe(true);
-    expect(tokens?.querySelector('[data-testid="context-meter-dormant"]')).toBeNull();
-    expect(screen.getByTestId('context-meter-note').textContent).toBe(
-      '到了會觸發的門檻，較早的訊息會被摘要成一段。比例是估算的。',
-    );
+  };
+  const text = (id: string) => screen.getByTestId(id).textContent;
+  const segments = () =>
+    [...(screen.queryByTestId('context-bar')?.children ?? [])].map((el) => [
+      el.getAttribute('data-part'),
+      (el as HTMLElement).style.flexGrow,
+    ]);
+  const swatches = () =>
+    screen
+      .getAllByTestId('context-meter-part')
+      .flatMap((row) => [...row.querySelectorAll('[aria-hidden="true"]')]);
+  const tokens = (approxTokens: number) => ({
+    approxTokens,
+    messageCount: 3,
+    breakdown,
+    thresholds: [
+      { type: 'tokens', value: 26_000 },
+      { type: 'messages', value: 60 },
+    ] as const,
   });
 
-  it('axe：收著與點開都沒有違規', async () => {
-    const { baseElement, rerender } = render(
-      <ContextMeter pressure={{ measure, inputTokens: 1 }} />,
-    );
-    expect(await axeViolations(baseElement)).toEqual([]);
-    fireEvent.click(meter());
-    expect(await axeViolations(baseElement)).toEqual([]);
-    // 有不會觸發的那一行。
-    rerender(
-      <ContextMeter
-        pressure={{ measure: { ...measure, messagesCompactable: false }, inputTokens: 1 }}
-      />,
-    );
-    expect(screen.getByTestId('context-meter-dormant')).not.toBeNull();
-    expect(await axeViolations(baseElement)).toEqual([]);
+  it('欄位名、主數字、比例條、三行、最近那一道；沒有「目前大小」與第二道門檻', () => {
+    open(tokens(21_900));
+    const dialog = screen.getByRole('dialog', { name: '已使用' });
+    expect(text('context-meter-percent')).toBe('約 84%');
+    expect(segments()).toEqual([
+      ['system', '3100'],
+      ['tools', '9300'],
+      ['messages', '9500'],
+      ['free', '4100'],
+    ]);
+    expect(screen.getAllByTestId('context-meter-part')).toHaveLength(3);
+    expect(swatches()).toHaveLength(3);
+    expect(dialog.innerHTML).not.toMatch(/-brand(?![\w])/);
+    expect(text('context-meter-limit')).toBe('自動壓縮對話約 22k／26k');
+    expect(dialog.textContent).not.toContain('目前大小');
+    expect(dialog.textContent).not.toContain('12,345');
+    expect(dialog.textContent).not.toContain('3／60');
+  });
+
+  it('最近的是訊息則數：主數字照算、寫則數、不畫比例條、三行照列', () => {
+    open({ ...tokens(21_900), messageCount: 18, thresholds: [{ type: 'messages', value: 20 }] });
+    expect(text('context-meter-percent')).toBe('約 90%');
+    expect(text('context-meter-limit')).toContain('18／20 則');
+    expect(screen.queryByTestId('context-bar')).toBeNull();
+    expect(screen.getAllByTestId('context-meter-part')).toHaveLength(3);
+    // 沒有比例條就沒有色塊。
+    expect(swatches()).toHaveLength(0);
+  });
+
+  it('系統提示加工具定義超過總數：不畫比例條，留說明', () => {
+    open(tokens(12_000));
+    expect(screen.queryByTestId('context-bar')).toBeNull();
+    expect(text('context-meter-breakdown-note')).toBe(BREAKDOWN_OVER_TEXT);
+    expect(screen.getAllByTestId('context-meter-part')).toHaveLength(3);
+  });
+
+  it('沒有組成：不畫比例條與三行', () => {
+    open({ ...tokens(21_900), breakdown: undefined });
+    expect(text('context-meter-percent')).toBe('約 84%');
+    expect(screen.queryByTestId('context-bar')).toBeNull();
+    expect(screen.queryByTestId('context-meter-part')).toBeNull();
+  });
+
+  it('門檻都不會觸發：主數字是「—」、不畫比例條、最後一行不寫「自動壓縮對話」與數字', () => {
+    open({
+      ...tokens(21_900),
+      messageCount: 70,
+      messagesCompactable: false,
+      thresholds: [{ type: 'messages', value: 60 }],
+    });
+    expect(text('context-meter-percent')).toBe('—');
+    expect(screen.queryByTestId('context-bar')).toBeNull();
+    expect(text('context-meter-limit')).toBe(NOTE_NONE_ACTIVE);
+    expect(screen.getByRole('dialog').textContent).not.toContain('自動壓縮對話約');
+  });
+
+  it('超過門檻：主數字停在 100、比例條沒有「剩下的」', () => {
+    open(tokens(30_000));
+    expect(text('context-meter-percent')).toBe('約 100%');
+    expect(segments().map(([part]) => part)).toEqual(['system', 'tools', 'messages']);
   });
 });

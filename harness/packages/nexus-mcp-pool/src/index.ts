@@ -24,13 +24,21 @@ export {
   closeGeneration,
   connectGeneration,
   generationOf,
-  isRequestTimeout,
-  isSessionExpired,
   openClient,
   probeLiveness,
   withUrlScrubbing,
 } from './connection.js';
 export type { Attempts, Generation, RequestOptions, SdkClient } from './connection.js';
+export {
+  callFailureOf,
+  isMcpFailureKind,
+  isRequestTimeout,
+  isSessionExpired,
+  MCP_FAILURE_CODES,
+  McpCallFailure,
+  mcpFailureResult,
+} from './call-failure.js';
+export type { McpFailureDetails, McpFailureKind } from './call-failure.js';
 export { reconnectSchema, Supervisor } from './supervisor.js';
 export type { ReconnectPolicy } from './supervisor.js';
 export { createRedactor, NO_REDACTION } from './redact.js';

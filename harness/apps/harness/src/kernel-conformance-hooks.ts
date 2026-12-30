@@ -101,7 +101,8 @@ export function recordHooks(handles: Readonly<Record<string, HandleFactory>>): H
         callback('thread:gate', listener);
         return noop;
       },
-      gateRules: (rules: unknown) => {
+      gateRules: (given: unknown) => {
+        const rules: unknown = typeof given === 'function' ? (given as () => unknown)() : given;
         value('tools:gateRules', rules as HookOutput<'tools:gateRules'>);
         return noop;
       },
@@ -112,6 +113,10 @@ export function recordHooks(handles: Readonly<Record<string, HandleFactory>>): H
       section: (section: { text: unknown }) => {
         if (typeof section.text === 'function') callback('thread:section', section.text);
         else value('thread:section', section.text as string);
+        return noop;
+      },
+      round: (_name: string, listener: unknown) => {
+        callback('thread:round', listener);
         return noop;
       },
       on: (event: string, listener: unknown) => {

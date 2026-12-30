@@ -28,10 +28,10 @@ function useSameItems<T>(next: readonly T[]): readonly T[] {
  * - 收著那一列照 SG（按鈕帶 `aria-expanded`）。計數句後面接「活動用時」（#3926），是按鈕名稱的一部分，
  *   所以字面、報讀一致，不另給 `title`／`aria-label`；段收進來的都已完成，用時定了才畫，不會每秒變。
  *   不開 live region：段長大時列上的數字跟著變，不唸。
- * - **展開由呼叫端控制**（patch `0017`）：從觀測分頁「在對話裡定位」進來時要同步打開（`transcript.tsx` 的 `flushSync`）。
+ * - **展開由呼叫端控制**（patch `0017`）：從觀測分頁「在對話中查看」進來時要同步打開（`transcript.tsx` 的 `flushSync`）。
  *   SG 沒有展開動效，所以定位進來的那一次也不必另外關掉動畫。
  * - **打開後的列由這裡給**（patch `0018`，`StepList` 的 children 各包一格）：**每一則照樣是一格 `MessageScrollerItem`**
- *   （巢在這一格裡），捲動與「在對話裡定位」都用條目 id（`data-message-id`）找，收進來之後照樣找得到；思考列照樣夾在原位。
+ *   （巢在這一格裡），捲動與「在對話中查看」都用條目 id（`data-message-id`）找，收進來之後照樣找得到；思考列照樣夾在原位。
  * - `steps` 只給 SG 數顆數、判斷有沒有在跑、算合計：段裡只收完成的工具，所以一律 `done`；那一句由這裡給，不用 SG 的字。
  *   寫檔／改檔帶 `patch`（#1685 B），SG 把整段的 +N −M 加總畫在收著那一列。patch 是 `toolDiffView` 以條目為鍵記住的那一個，跟段裡那張工具卡同一個實例。
  * - **只有一顆的段不走 `StepGroup`**：SG 只有一步、沒在跑時退化成單獨一列，`children`、`trailing`、`open` 都不轉過去。

@@ -8,7 +8,7 @@ import type { TrajectoryCall, TrajectoryView, TurnStopCause } from '@nexus/wire'
 import { stoppedByTurnClock } from '@/shared/lib/stop-cause';
 import { ABSENT, snapshotsOf } from '@/features/trace/trajectory-view';
 import { bucketFields } from '@/features/trace/heads';
-import type { TraceRow } from '@/features/trace/model';
+import type { RetryFact, TraceRow } from '@/features/trace/model';
 
 export type SnapshotParts = Pick<
   Extract<TraceRow, { kind: 'call' }>,
@@ -92,6 +92,19 @@ export function snapshotPartsOf(
   };
 }
 
+function retryFactsJson(call: TrajectoryCall): string {
+  return JSON.stringify(
+    call.retries.map(({ retry, maxRetries, time, code, status, waitedMs }): RetryFact => ({
+      retry,
+      maxRetries,
+      time,
+      code,
+      ...(status === undefined ? {} : { status }),
+      ...(waitedMs === undefined ? {} : { waitedMs }),
+    })),
+  );
+}
+
 /** 一次模型呼叫的段落列。root 的與子代理的共用：`loaded` 是「有沒有條目歸在這次呼叫上」。 */
 export function callRowOf(
   call: TrajectoryCall,
@@ -113,6 +126,7 @@ export function callRowOf(
     time: call.time,
     toolCount: call.tools.length,
     retryCount: call.retries.length,
+    ...(call.retries.length === 0 ? {} : { retries: retryFactsJson(call) }),
     loaded: options.loaded,
     hasContent:
       call.tools.length > 0 ||

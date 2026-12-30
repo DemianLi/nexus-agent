@@ -13,7 +13,8 @@
  * @module
  */
 
-import { ABSENT_HOST_BRIDGE, type HostClient } from '@nexus/host-bridge';
+import { ABSENT_HOST_BRIDGE, type HostBridge, type HostClient } from '@nexus/host-bridge';
+import type { HostCaller } from '@nexus/plugin-mcp';
 
 import { APPROVAL_CALLS_IN_FLIGHT } from './composition-approval.js';
 import { createCompositionMcpLink } from './composition-mcp-bridge.js';
@@ -74,6 +75,18 @@ export function parseConversationArgs(argv: readonly string[]): {
   };
 }
 
+/** 標上 `lateMount`（`@nexus/plugin-mcp` 的 `HostCaller`）：這裡的對話活過好幾輪，開對話時沒連上的 MCP 之後補得上。 */
+function lateMounting(bridge: HostBridge | undefined): HostBridge | undefined {
+  if (bridge === undefined) return undefined;
+  const marked: HostBridge & Pick<HostCaller, 'lateMount'> = {
+    call: (service, method, payload, options) => bridge.call(service, method, payload, options),
+    onReady: (listener) => bridge.onReady(listener),
+    onEvent: (service, listener) => bridge.onEvent(service, listener),
+    lateMount: true,
+  };
+  return marked;
+}
+
 async function main(): Promise<void> {
   const frames = claimStdoutForFrames();
 
@@ -90,8 +103,9 @@ async function main(): Promise<void> {
     const auth = await openPeerSocketAuth(socketPath);
     const hostBridge = createConversationHostBridge(hostSocket);
     const mcp = kernel === undefined ? undefined : createCompositionMcpLink();
-    const serveHostBridge =
-      mcp === undefined ? hostBridge?.bridge : mcp.bridge(hostBridge?.bridge ?? ABSENT_HOST_BRIDGE);
+    const serveHostBridge = lateMounting(
+      mcp === undefined ? hostBridge?.bridge : mcp.bridge(hostBridge?.bridge ?? ABSENT_HOST_BRIDGE),
+    );
     // serve 起好之後才有 handler 可以交給控制面；在那之前來的請求看到的是還沒綁。
     const bound: { control?: ConversationControl } = {};
     const sessionLog = compositionSessionLog === undefined ? undefined : createSessionLogLink();

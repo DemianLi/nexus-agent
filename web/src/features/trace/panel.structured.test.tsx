@@ -112,7 +112,6 @@ describe('觀測分頁：結構化模式', () => {
     expect(kinds()).toEqual([
       'input',
       'call',
-      'retry',
       'thinking',
       'tool',
       'signal',
@@ -132,7 +131,27 @@ describe('觀測分頁：結構化模式', () => {
     expect(screen.queryByTestId('trace-limits')).toBeNull();
   });
 
-  it('工具列帶投影的時刻與耗時；重試列帶原因碼、狀態與等了多久；提醒寫出工具與次數', async () => {
+  it('失敗的模型呼叫：圖示與字是紅的、寫出「失敗」；沒失敗的不紅', async () => {
+    const script = new Script();
+    const state = reduceAll(emptyConversation(), [script.running(), script.completed()]);
+    mount(
+      withTrajectory(
+        state,
+        script,
+        view([turn(0, { calls: [call(5, { outcome: 'error' }), call(20)] })]),
+      ),
+    );
+    await act(async () => {});
+    const [failed, fine] = screen
+      .getAllByTestId('trace-row')
+      .filter((row) => row.getAttribute('data-kind') === 'call');
+    expect(failed!.querySelector('svg')!.getAttribute('class')).toContain('text-destructive');
+    expect(within(failed!).getByTestId('trace-call-outcome').textContent).toBe('失敗');
+    expect(fine!.querySelector('svg')!.getAttribute('class')).not.toContain('text-destructive');
+    expect(within(fine!).queryByTestId('trace-call-retry-count')).toBeNull();
+  });
+
+  it('工具列帶投影的時刻與耗時；呼叫列併著重試的原因碼、狀態與等了多久；提醒寫出工具與次數', async () => {
     const { script, state, trajectory } = conversation();
     mount(withTrajectory(state, script, trajectory));
     await act(async () => {});
@@ -141,7 +160,10 @@ describe('觀測分頁：結構化模式', () => {
     // 時刻收在展開區：先打開那一列。
     fireEvent.click(within(toolRow).getAllByRole('button')[0]!);
     expect(toolRow.textContent).toContain(`${clockText(1_700_000_100_000)} · 1 秒`);
-    const retry = rows.find((row) => row.getAttribute('data-kind') === 'retry')!;
+    const callRow = rows.find((row) => row.getAttribute('data-kind') === 'call')!;
+    expect(callRow.textContent).toContain('重試 1 次');
+    fireEvent.click(within(callRow).getAllByRole('button')[0]!);
+    const retry = within(callRow).getByTestId('trace-call-retry');
     expect(retry.textContent).toContain('重試 1/3');
     // 原因走失敗碼的一句話，原碼留在 `data-failure-code` 與 `title`。
     expect(retry.textContent).toContain('被限流 · HTTP 429');
@@ -151,9 +173,8 @@ describe('觀測分頁：結構化模式', () => {
     expect(code.getAttribute('title')).toBe('RATE_LIMIT');
     expect(retry.textContent).toContain('等了 2 秒');
     const signal = rows.find((row) => row.getAttribute('data-kind') === 'signal')!;
-    expect(signal.textContent).toContain('重複呼叫：ls 連續第 3 次');
+    expect(signal.textContent).toContain('重複呼叫：讀取 連續第 3 次');
     // 這兩種不是對話裡的一則，沒有地方可定位。
-    expect(within(retry).queryByTestId('trace-locate')).toBeNull();
     expect(within(signal).queryByTestId('trace-locate')).toBeNull();
   });
 
@@ -194,7 +215,7 @@ describe('觀測分頁：結構化模式', () => {
     const signal = screen
       .getAllByTestId('trace-row')
       .find((row) => row.getAttribute('data-kind') === 'signal')!;
-    expect(signal.textContent).toContain('核准 edit_file：允許一次（等了 12 秒）');
+    expect(signal.textContent).toContain('核准 編輯檔案：允許一次（等了 12 秒）');
     const chips = screen.getAllByTestId('trace-code-text');
     expect(chips.map((chip) => chip.textContent)).toEqual(['核准政策一律不允許']);
     // 沒有對應句子的碼只顯示碼本身。
@@ -233,7 +254,7 @@ describe('觀測分頁：結構化模式', () => {
     const signal = screen
       .getAllByTestId('trace-row')
       .find((row) => row.getAttribute('data-kind') === 'signal')!;
-    expect(signal.textContent).toContain('核准 bash：沒有有效回覆（等了 12 秒）');
+    expect(signal.textContent).toContain('核准 工具：沒有有效回覆（等了 12 秒）');
     expect(screen.getAllByTestId('trace-code-text').map((chip) => chip.textContent)).toEqual([
       '回覆看不懂，沒有執行',
     ]);
@@ -503,6 +524,7 @@ describe('觀測分頁：目標還沒載入時先載到那一輪再定位（#160
       </WithRightSidebar>,
     );
     await act(async () => {});
+    fireEvent.click(within(callRow()).getAllByRole('button')[0]!);
     const button = within(callRow()).getByRole('button', {
       name: new RegExp(TRACE_LOCATE_LABEL),
     });
@@ -520,6 +542,7 @@ describe('觀測分頁：目標還沒載入時先載到那一輪再定位（#160
     const loadThrough = vi.fn(async () => {});
     mount(before, { loadThrough });
     await act(async () => {});
+    fireEvent.click(within(callRow()).getAllByRole('button')[0]!);
     fireEvent.click(
       within(callRow()).getByRole('button', { name: new RegExp(TRACE_LOCATE_LABEL) }),
     );
@@ -532,6 +555,7 @@ describe('觀測分頁：目標還沒載入時先載到那一輪再定位（#160
     const { before } = unloaded();
     mount(before);
     await act(async () => {});
+    fireEvent.click(within(callRow()).getAllByRole('button')[0]!);
     expect(
       within(callRow()).queryByRole('button', { name: new RegExp(TRACE_LOCATE_LABEL) }),
     ).toBeNull();

@@ -12,8 +12,14 @@ import { gateRulesListener } from '@nexus/core';
 import type { PreToolDecision, PreToolListener } from '@nexus/core';
 import { describe, expect, it } from 'vitest';
 
-import { mcpApprovalRules, mcpApprovalSchema, unknownExempt } from './approval.js';
-import type { McpApproval } from './approval.js';
+import {
+  approvalReason,
+  mcpApprovalRules,
+  mcpApprovalSchema,
+  mcpLateApprovalRules,
+  unknownExempt,
+} from './approval.js';
+import type { McpApproval, McpApprovalClaim } from './approval.js';
 import { mcpConfigSchema } from './index.js';
 import type { McpPluginOptions } from './index.js';
 import { publicToolName } from './names.js';
@@ -243,5 +249,75 @@ describe('接上一台真的 MCP server', () => {
     } finally {
       await dispose();
     }
+  });
+});
+
+describe('有還沒連上的台時多登記的那一位', () => {
+  /** 一台：`tools` 是登記給它的 raw name，沒給就是還沒連上。 */
+  const claim = (
+    serverName: string,
+    approval: Partial<McpApproval>,
+    tools?: readonly string[],
+    gated = false,
+  ): McpApprovalClaim => ({
+    serverName,
+    approval: mcpApprovalSchema.parse(approval),
+    rawNameOf: tools && new Map(tools.map((raw) => [publicToolName(serverName, raw), raw])),
+    gated,
+  });
+  const gateOf = (...claims: McpApprovalClaim[]): PreToolListener =>
+    gateRulesListener(mcpLateApprovalRules(claims), () => undefined);
+  const asks = (server: string, raw: string): PreToolDecision => ({
+    kind: 'ask',
+    reason: approvalReason(server, raw),
+  });
+
+  it('沒登記的名字比前綴：exempt 的放行（換過字的也是），其餘都問，理由跟一般的一樣；別台的不管', async () => {
+    const gate = gateOf(claim('crm', { exempt: ['orders.search'] }));
+    expect(await decide(gate, publicToolName('crm', 'orders.search'))).toBe(BOTTOM);
+    expect(await decide(gate, 'mcp__crm__update_order')).toEqual(asks('crm', 'update_order'));
+    expect((await decide(gate, publicToolName('crm', 'x'.repeat(80)))).kind).toBe('ask');
+    expect(await decide(gate, 'mcp__crm2__x')).toBe(BOTTOM);
+    // 前綴不重疊的另一台不影響免問。
+    const pair = gateOf(claim('crm', { exempt: ['get'] }), claim('wiki', {}));
+    expect(await decide(pair, 'mcp__crm__get')).toBe(BOTTOM);
+    expect(await decide(gateOf(claim('crm', { default: 'allow' })), 'mcp__crm__x')).toBe(BOTTOM);
+  });
+
+  it('server 名最長時，截短的公開名仍帶完整前綴', async () => {
+    const server = 's'.repeat(32);
+    const gate = gateOf(claim(server, {}));
+    expect((await decide(gate, publicToolName(server, 'y'.repeat(80)))).kind).toBe('ask');
+  });
+
+  it('登記了的照登記的那一台，不看前綴：兩個方向、補上的與掛載時就有的都是', async () => {
+    const [ask, allow] = [{}, { default: 'allow' }] as const;
+    // `a` 還沒連上而要問：`a__b` 的照它自己的。
+    const outer = gateOf(claim('a', ask), claim('a__b', { exempt: ['free'] }, ['free', 'set']));
+    expect(await decide(outer, 'mcp__a__b__free')).toBe(BOTTOM);
+    expect(await decide(outer, 'mcp__a__b__set')).toEqual(asks('a__b', 'set'));
+    expect(await decide(gateOf(claim('a', ask), claim('a__b', allow, ['z'])), 'mcp__a__b__z')).toBe(
+      BOTTOM,
+    );
+    // `a__b` 還沒連上而要問：`a` 的 `b__q` 照 `a` 的；沒登記的照樣問。
+    const inner = gateOf(claim('a', allow, ['b__q']), claim('a__b', ask));
+    expect(await decide(inner, 'mcp__a__b__q')).toBe(BOTTOM);
+    expect(await decide(inner, 'mcp__a__b__z')).toEqual(asks('a__b', 'z'));
+    // 補上的那一台不因另一台不用問就放行。
+    expect(
+      await decide(gateOf(claim('a', ask, ['b__q']), claim('a__b', allow)), 'mcp__a__b__q'),
+    ).toEqual(asks('a', 'b__q'));
+    // 掛載時就有的由它自己那一位決定。
+    expect(await decide(gateOf(claim('a', ask, ['x'], true)), 'mcp__a__x')).toBe(BOTTOM);
+  });
+
+  it('兩台都還沒連上：理由寫前綴最長的，兩台都免問才放行', async () => {
+    const both = (a: object, b: object) => gateOf(claim('a', a), claim('a__b', b));
+    expect(await decide(both({}, {}), 'mcp__a__b__z')).toEqual(asks('a__b', 'z'));
+    expect(await decide(both({ exempt: ['b__z'] }, {}), 'mcp__a__b__z')).toEqual(asks('a__b', 'z'));
+    expect(await decide(both({}, { exempt: ['z'] }), 'mcp__a__b__z')).toEqual(asks('a__b', 'z'));
+    expect(await decide(both({ exempt: ['b__z'] }, { exempt: ['z'] }), 'mcp__a__b__z')).toBe(
+      BOTTOM,
+    );
   });
 });

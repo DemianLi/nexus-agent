@@ -42,6 +42,7 @@ import { toolSentence } from '@/features/tool/phrases';
 import { adapterOf } from '@/features/tool/tools';
 import { abortedToolLabel, STOPPED_STATUS_LABEL } from '@/features/tool/aborted';
 import { SUBAGENT_MAX_TOKENS_TEXT, subagentMaxTokensOf } from '@/features/tool/max-tokens-view';
+import { shownToolError } from '@/features/tool/mcp-failure';
 import { clipMiddle, omittedLabel, showsInput, toolOutput } from '@/shared/lib/tool-output';
 import type { ToolOutput } from '@/shared/lib/tool-output';
 import {
@@ -151,7 +152,9 @@ export function toStep(
       : undefined;
   const result = adapterOf(entry.name).result?.(entry);
   const truncated = subagentMaxTokensOf(entry);
-  const showsError = failed && entry.error !== undefined;
+  const shownError =
+    failed && entry.error !== undefined ? shownToolError(entry.error, entry.errorCode) : undefined;
+  const showsError = shownError !== undefined;
 
   const title =
     entry.name === SEND_MESSAGE ? sendMessageTitle(entry.attribution) : toolTitle(entry.name);
@@ -161,7 +164,7 @@ export function toStep(
     : showsError
       ? truncated !== undefined
         ? SUBAGENT_MAX_TOKENS_TEXT
-        : firstLine(entry.error ?? '')
+        : firstLine(shownError)
       : questions !== undefined
         ? questionSummary(questions, answered, given)
         : presented !== undefined
@@ -203,7 +206,7 @@ export function toStep(
       ? {}
       : {
           ...(output === undefined ? {} : { output: outputText(output) }),
-          ...(showsError ? { error: entry.error } : {}),
+          ...(showsError ? { error: shownError } : {}),
         }),
   };
   return {

@@ -33,7 +33,7 @@ import { z } from 'zod';
 /**
  * 契約版本（semver）。介面破壞性改動跳 major，消費者的 `inject` 範圍擋下不相容的提供者。
  */
-export const TOOLS_CONTRACT_VERSION = '2.13.0';
+export const TOOLS_CONTRACT_VERSION = '2.14.0';
 
 export {
   FIRST_CONNECT_WAIT_MS,
@@ -46,6 +46,15 @@ export {
   MCP_SANDBOX_SERVICE,
 } from './mcp-host.js';
 export type { HostInterfaceHandle } from './mcp-host.js';
+export {
+  AnnouncedStates,
+  MCP_SERVER_STATE_LINES,
+  MCP_SERVER_STATE_MARKER,
+  MCP_SERVER_STATE_SOURCE,
+  serverStateMarkOf,
+  serverStateMessage,
+} from './mcp-server-state.js';
+export type { McpAnnouncedState, McpServerState, McpServerStateMark } from './mcp-server-state.js';
 
 /** {@link ToolExec.interrupt} 沒有人可以回答時的拒絕（契約 `2.10.0`）。 */
 export class HumanInputUnavailable extends Error {
@@ -379,6 +388,8 @@ export interface ToolThreadSectionContext {
    * 同一段會接到這條 thread 的 root 與每個子代理的呼叫上。
    */
   readonly call: unknown;
+  /** 呼叫者是主對話還是子代理（`2.14.0` 起）；認不出來時省略。 */
+  readonly agent?: 'root' | 'subagent';
 }
 
 /** {@link ToolThread.section} 登記的一段系統提示詞（`2.6.0` 起）。 */
@@ -425,6 +436,46 @@ export interface ToolPreStep {
  */
 export type ToolPreStepListener = (step: ToolPreStep) => void | Promise<void>;
 
+/** {@link ToolRoundListener} 收到的這一輪（`2.14.0` 起）。 */
+export interface ToolRoundStart {
+  /** 這一輪的中止訊號：人按了停止就舉起。 */
+  readonly signal: AbortSignal;
+  /**
+   * 這顆工具能不能補。交回不能補的，這一輪會失敗，所以補之前先問。
+   *
+   * @returns 不能補的原因：名字跟這條 thread 登記的工具、或別的 {@link ToolThread.round} 補上的重複（自己上一輪補上的不算），或轉不成宿主的
+   *   工具；能補是 `undefined`。
+   */
+  problemWith(tool: NexusTool): string | undefined;
+}
+
+/** 補在 {@link ToolRound.messages} 的一則訊息：宿主建成使用者訊息、記進日誌，來源是 `{ kind: 'plugin', plugin: <登記的名字> }`。 */
+export interface ToolRoundMessage {
+  readonly content: string;
+  /** 訊息帶的記號（`additional_kwargs`）；宿主之後再蓋來源。 */
+  readonly additionalKwargs?: { readonly [key: string]: JsonValue };
+}
+
+/** 一輪開頭定下來的東西（`2.14.0` 起）。 */
+export interface ToolRound {
+  /**
+   * 這一輪接在工具清單尾端、而且叫得到的工具，整份（不是差異），照這裡的順序。同一顆工具每一輪要交同一個物件。
+   * 每一顆都要過得了 {@link ToolRoundStart.problemWith}，名字也不能彼此重複。
+   */
+  readonly tools: readonly NexusTool[];
+  /** 接在使用者那一句之後的訊息。 */
+  readonly messages: readonly ToolRoundMessage[];
+}
+
+/**
+ * 主對話每一輪開頭叫一次，等它做完才叫模型（`2.14.0` 起）。插話、核准後接著跑、子代理都不叫。
+ *
+ * 交回的工具到下一輪開頭才換。回 `undefined`、或等的期間這一輪中止了：沿用上一份工具，不附訊息。拋錯等於這一輪失敗。
+ */
+export type ToolRoundListener = (
+  round: ToolRoundStart,
+) => ToolRound | undefined | Promise<ToolRound | undefined>;
+
 /**
  * 一位會話參與者（`2.7.0` 起）：這條 thread 每開一份會話日誌（root 與每個子代理各一份）就被叫一次。
  *
@@ -439,7 +490,7 @@ export type ToolThreadCapability = 'workspace';
 
 /**
  * 一條 thread 的組裝，{@link ToolThreadSource} 看到的樣子（`2.5.0` 起）。來源結束（resolve 或 reject）之後再呼叫
- * `register`、`gate`、`admit`、`section`、`on`、`join`、`provide`、`onDispose` 會拋；`services.get`、`shared`、`logger.warn` 不受限。
+ * `register`、`gate`、`admit`、`section`、`round`、`on`、`join`、`provide`、`onDispose` 會拋；`services.get`、`shared`、`logger.warn` 不受限。
  *
  * `on`、`join`、`provide` 放在這裡、不放各自的定義套件，是因為它們要登記在**這條 thread 的** registry 上（沙箱模式與核准政策的控制器
  * 每條 thread 一份），樹上的插件只有經這條 thread 的來源碰得到。**撤除條件**：這兩顆控制器改成以會話為參數、由日誌投影提供的行程級服務之後，三者改回各自的定義套件。
@@ -469,11 +520,13 @@ export interface ToolThread {
   /**
    * 在這條 thread 上登記一位宣告式的核准閘門，語意同 {@link ToolRegistry.gateRules}，跟 {@link ToolThread.gate} 排在同一條鏈上。
    *
+   * 給函式的（`2.14.0` 起）每次判斷時讀一次：組裝之後登記不了，規則會隨 {@link ToolThread.round} 補上的工具變的用它。
+   *
    * **選填**：`2.12.0` 之前的宿主沒有它。消費者宣告 `^2.12.0` 就保證有。
    *
    * @returns 只撤這一次登記的 disposer。
    */
-  gateRules?(set: ToolGateRuleSet): () => void;
+  gateRules?(set: ToolGateRuleSet | (() => ToolGateRuleSet)): () => void;
   /**
    * 決定這條 thread 每一次模型呼叫看得到哪些工具：不放行的從模型那一側的清單拿掉，呼叫那一側照常。每次模型呼叫都問一次，
    * 所以 `admits` 可以隨時間改答案。一個名字都沒拿掉時，請求原樣往內交。
@@ -505,6 +558,16 @@ export interface ToolThread {
    * @returns 只撤這一位的冪等 disposer；這一列在組裝中掉了，宿主一併撤；這條 thread 收掉時也清掉。
    */
   on?(event: 'agent/pre-step', listener: ToolPreStepListener): () => void;
+  /**
+   * 登記一位每輪開頭叫一次的監聽者，交回這一輪要補的工具與訊息（`2.14.0` 起），語意見 {@link ToolRoundListener}。
+   * 補上的工具跟登記的一樣經過核准，擁有者是登記這一位的插件；子代理看不到。每登記一位，主對話每一輪多用一格步數。
+   *
+   * **選填**：`2.14.0` 之前的宿主沒有它。消費者宣告 `^2.14.0` 就保證有。
+   *
+   * @param name - 監聽者的名字，也是訊息來源的 `plugin`；同一條 thread 上不能重複。
+   * @returns 只撤這一位的 disposer；這條 thread 組好之後才撤，已經組進去的照叫。
+   */
+  round?(name: string, listener: ToolRoundListener): () => void;
   /**
    * 在這條 thread 上掛一位會話參與者（`2.7.0` 起）。多位參與者依清單上的列序安裝，這一列的排在這一列的位置。
    *

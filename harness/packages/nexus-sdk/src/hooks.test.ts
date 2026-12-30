@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { v2WidgetManifest } from './fixtures/v2-widget-plugin.js';
 import { widgetManifest } from './fixtures/registry.js';
-import { HOOKS, HOOK_RESTRICTS, NO_VALUE, defineHooks } from './hooks.js';
+import { HOOKS, HOOK_RESTRICTS, NO_VALUE, defineHooks, restrictsTools } from './hooks.js';
 import type { HookName } from './hooks.js';
 import { ManifestError, validateManifest } from './manifest.js';
 
@@ -135,6 +135,24 @@ const CASES: Record<HookName, { readonly input: Cases; readonly output: Cases }>
     input: { accept: [[{ call: {}, extra: 1 }]], reject: [['x'], []] },
     output: { accept: ['', 'a'], reject: [1, undefined] },
   },
+  'thread:round': {
+    input: {
+      accept: [[{ signal: new AbortController().signal, problemWith: () => undefined }]],
+      reject: [[{ problemWith: () => undefined }], [{ signal: new AbortController().signal }], []],
+    },
+    output: {
+      accept: [
+        undefined,
+        { tools: [], messages: [] },
+        { tools: [{}], messages: [{ content: 'a', additionalKwargs: { k: 1 } }] },
+      ],
+      reject: [
+        { tools: [] },
+        { tools: [], messages: ['a'] },
+        { tools: [], messages: [], extra: 1 },
+      ],
+    },
+  },
   'thread:admit': {
     input: { accept: [['probe']], reject: [[1], []] },
     output: { accept: [true, false], reject: ['yes', undefined] },
@@ -234,6 +252,7 @@ describe('HOOKS：每一份 schema 收合的、擋不合的', () => {
   it('HOOKS thread:agent/pre-step', () => check('thread:agent/pre-step'));
   it('HOOKS thread:tools/execute', () => check('thread:tools/execute'));
   it('HOOKS thread:section', () => check('thread:section'));
+  it('HOOKS thread:round', () => check('thread:round'));
   it('HOOKS thread:admit', () => check('thread:admit'));
   it('HOOKS tools:onResult', () => check('tools:onResult'));
   it('HOOKS tools:gate', () => check('tools:gate'));
@@ -318,4 +337,10 @@ describe('接法分類', () => {
   it('每種接法都分過類：多一種沒分就紅', () => {
     expect(Object.keys(HOOK_RESTRICTS).sort()).toEqual(Object.keys(HOOKS).sort());
   });
+});
+
+it('只補工具與訊息的接法不算攔得住工具：那一列裝不上時對話照開', () => {
+  expect(HOOK_RESTRICTS['thread:round']).toBe(false);
+  expect(restrictsTools({ hooks: { 'thread:round': HOOKS['thread:round'] } })).toBe(false);
+  expect(restrictsTools({ hooks: { 'thread:admit': HOOKS['thread:admit'] } })).toBe(true);
 });
