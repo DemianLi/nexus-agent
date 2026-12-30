@@ -9,7 +9,7 @@ import { createServer as createHttpServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
 
-import { describe, expect, it, onTestFailed, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 
 import {
   startLegacyHttp,
@@ -183,9 +183,6 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       const running = await start([{ content: '好' }, { content: '好' }], down, undefined, [], {
         composition: true,
       });
-      onTestFailed(() => {
-        console.log(running.log().slice(-20_000));
-      });
       const client = await clientOf(await running.loginUrl(1));
       await expect
         .poll(() => startupRowLines(running.log(), 'mcp').length, { timeout: 30_000 })
@@ -230,9 +227,6 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
           },
         });
       const running = await start([{ content: '好' }], rows, undefined, [], { composition: true });
-      onTestFailed(() => {
-        console.log(running.log().slice(-20_000));
-      });
       await running.loginUrl(1);
       await expect
         .poll(() => startupRowLines(running.log(), 'mcp-stdio').length, { timeout: 30_000 })
@@ -265,9 +259,6 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         const running = await start([], rows, undefined, [], {
           composition: true,
           liveBaseUrl: model.baseURL,
-        });
-        onTestFailed(() => {
-          console.log(running.log().slice(-20_000));
         });
         const client = await clientOf(await running.loginUrl(1));
         const listening = Date.now();
@@ -331,9 +322,6 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         composition: true,
         liveBaseUrl: model.baseURL,
       });
-      onTestFailed(() => {
-        console.log(running.log().slice(-20_000));
-      });
       const client = await clientOf(await running.loginUrl(1));
       const offered = async (thread: string, text: string): Promise<boolean> => {
         await turn(client, thread, text);
@@ -372,9 +360,6 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       const reason = 'Failed to connect to stdio server "down" in auto mode: ';
       const running = await start([{ content: '好' }], down, undefined, [], {
         composition: true,
-      });
-      onTestFailed(() => {
-        console.log(running.log().slice(-20_000));
       });
       const client = await clientOf(await running.loginUrl(1));
       await expect
@@ -441,9 +426,6 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
           [],
           { composition: true },
         );
-        onTestFailed(() => {
-          console.log(running.log().slice(-20_000));
-        });
         const client = await clientOf(await running.loginUrl(1));
         const state = await turn(client, 'thread-mcp-via-composition', '查');
         expect(JSON.stringify(state.entries.filter((entry) => entry.kind === 'tool'))).toContain(
@@ -505,9 +487,6 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         [],
         { composition: true },
       );
-      onTestFailed(() => {
-        console.log(running.log().slice(-20_000));
-      });
       const client = await clientOf(await running.loginUrl(1));
       const state = await turn(client, 'thread-two-mcp', '查');
       const tools = state.entries.filter((entry) => entry.kind === 'tool');
@@ -539,9 +518,6 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         '',
       ].join('\n');
       const running = await start([{ content: '好' }], rows, undefined, [], { composition: true });
-      onTestFailed(() => {
-        console.log(running.log().slice(-20_000));
-      });
       await clientOf(await running.loginUrl(1));
       await expect
         .poll(
@@ -595,9 +571,6 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
           [],
           { composition: true },
         );
-        onTestFailed(() => {
-          console.log(running.log().slice(-20_000));
-        });
         const client = await clientOf(await running.loginUrl(1));
         const thread = `thread-cancel-${protocol}`;
         const events = await client.openEvents(thread);
@@ -668,9 +641,6 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
           [],
           { composition },
         );
-        onTestFailed(() => {
-          console.log(running.log().slice(-20_000));
-        });
         const supervisor = running.pid;
         const client = await clientOf(await running.loginUrl(1));
         const thread = `thread-measure-${composition ? 'on' : 'off'}`;
