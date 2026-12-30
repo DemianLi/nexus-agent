@@ -68,7 +68,7 @@
 
 import type { ConversationEntry, ConversationState } from '@nexus/wire';
 
-import { closeWithStatus, waitingOf } from '@/features/trace/closing';
+import { closeWithStatus, resumingOf, waitingOf } from '@/features/trace/closing';
 import { legacyGroups } from '@/features/trace/legacy';
 import { itemsOf } from '@/features/trace/rows';
 import { structuredTurns } from '@/features/trace/structured';
@@ -141,14 +141,14 @@ export function traceModel(
     const rows = [...last.rows];
     closeWithStatus(rows, state);
     const waiting = last.head === undefined ? undefined : waitingOf(state, last.head);
-    if (rows.length !== last.rows.length || waiting !== undefined) {
-      const next = {
-        ...last,
-        rows,
-        ...(waiting === undefined || last.head === undefined
-          ? {}
-          : { head: { ...last.head, waiting } }),
-      };
+    let head = last.head;
+    if (head !== undefined && waiting !== undefined) head = { ...head, waiting };
+    else if (head !== undefined && resumingOf(state, merged?.view.turns.at(-1))) {
+      const { end: _end, endTime: _endTime, durationMs: _durationMs, ...running } = head;
+      head = running;
+    }
+    if (rows.length !== last.rows.length || head !== last.head) {
+      const next = { ...last, rows, ...(head === undefined ? {} : { head }) };
       return { ...model, turns: [...model.turns.slice(0, -1), next] };
     }
   }

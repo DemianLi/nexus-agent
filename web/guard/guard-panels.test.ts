@@ -35,6 +35,7 @@ import {
   markDiffViewLines,
   openDiffReview,
   openOverlay,
+  openTraceRows,
   openTraceSteps,
   openingPoseIn,
   planMarks,
@@ -838,7 +839,8 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量觀測分頁（#1690 PR A�
       `trace-groups:${theme}`,
     );
     const focus = await collectFocus(page);
-    expect(focus.map((f) => f.name)).toEqual(['pull-retry', 'pull-idle']);
+    // 新的輪在上面：待命的第 3 輪在失敗的第 2 輪之前。
+    expect(focus.map((f) => f.name)).toEqual(['pull-idle', 'pull-retry']);
     expectFocus(focus, `trace-groups:${theme}`);
     const described = await page.evaluate(() => {
       const retry = document.querySelector('[data-guard-focus="pull-retry"]')!;
@@ -920,6 +922,7 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量觀測分頁（#1690 PR A�
       prepare: async (page) => {
         // 「看第 1 輪」（`revealTurn`）自己會打開右側欄。
         await page.click('[data-guard-reveal]');
+        await openTraceRows(page, 300);
         await page.locator(`${traceTurn(300)} ${TRACE_PULL} button`).click();
         await page.locator(`${traceTurn(200)} ${TRACE_PULL}[data-status="failed"]`).waitFor();
         await page.locator(`${traceTurn(300)} ${TRACE_LOADING}`).waitFor();
@@ -1333,5 +1336,38 @@ describe.each(['light', 'dark'] as const)('瀏覽器量整個外殼（#3547）�
     expect(colors.rest).toBe(colors.other);
     expect(colors.rest).not.toBe('auto');
     expect(colors.autoscrolling).toBe('rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)');
+  });
+});
+
+describe.each<Theme>(['light', 'dark'])('瀏覽器量觀測分頁新的一輪（#4637）：%s', (theme) => {
+  const PANE = '[data-testid="right-sidebar-panel-trace"]';
+  const latestSeq = (page: Page) =>
+    page.locator('[data-testid="trace-turn"][data-latest]').getAttribute('data-seq');
+  const rows = (page: Page, seq: number) =>
+    page.locator(`${traceTurn(seq)} [data-testid="trace-row"]`).count();
+
+  test('停在最上面：新的一輪在最上面，上一輪收成一列', async () => {
+    const page = await openOverlay('trace-live', theme, { marks: {} });
+    expect(await latestSeq(page)).toBe('600');
+    await page.click('[data-guard-next]');
+    await expect.poll(() => latestSeq(page)).toBe('700');
+    expect(await rows(page, 600)).toBe(0);
+    expect(await page.locator(PANE).evaluate((el) => el.scrollTop)).toBe(0);
+  });
+
+  test('正在看較早的一輪：看的那一行位置不變，打開的列還開著', async () => {
+    const page = await openOverlay('trace-live', theme, { marks: {} });
+    await page.locator(`${traceTurn(300)} [data-testid="trace-turn-head"] button`).click();
+    const line = page.locator(`${traceTurn(300)} [data-testid="trace-row"]`).nth(3);
+    await line.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    const top = () => line.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+    const before = await top();
+    expect(await page.locator(PANE).evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    await page.click('[data-guard-next]');
+    await expect.poll(() => latestSeq(page)).toBe('700');
+    await settle(page);
+    expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
+    expect(await rows(page, 300)).toBeGreaterThan(0);
+    expect(await rows(page, 600)).toBeGreaterThan(0);
   });
 });

@@ -1,5 +1,5 @@
 import type { ConversationState } from '@nexus/wire';
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, render, fireEvent } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, vi } from 'vitest';
 
@@ -67,4 +67,13 @@ export function mountTrace(
       <RightSidebarToggle />
     </WithRightSidebar>,
   );
+}
+
+/** 觀測分頁把更早的輪全部打開（收著的那一列是一顆 `aria-expanded="false"` 的鈕）。 */
+export function openOlderTurns(): void {
+  for (const button of document.querySelectorAll<HTMLElement>(
+    '[data-testid="trace-turn"] > div > header button[aria-expanded="false"], [data-testid="trace-turn"] > header button[aria-expanded="false"]',
+  )) {
+    fireEvent.click(button);
+  }
 }

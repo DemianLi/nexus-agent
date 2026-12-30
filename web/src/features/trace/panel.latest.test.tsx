@@ -1,0 +1,425 @@
+/** 觀測分頁的版面（#4637）：最新一輪在最上面、更早的每輪一列，以及新的一輪進來時哪些收、哪些留。 */
+
+import type { ConversationState, Event, TrajectoryTurn } from '@nexus/wire';
+import { appendDecision, emptyConversation, reduceAll } from '@nexus/wire';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { RightSidebarToggle } from '@/app/right-sidebar/right-sidebar';
+import { OverviewView } from '@/features/trace/overview-view';
+import { TRACE_MORE_TURNS_LABEL, TURN_PAGE } from '@/features/trace/panel';
+import { traceModel } from '@/features/trace/view';
+import { serverClock } from '@/shared/connection/server-clock';
+import { createConversationStore } from '@/shared/connection/conversation-store';
+import { LAYOUT_KEY_PREFIX } from '@/shared/right-sidebar/layout';
+import { useRightSidebar } from '@/shared/right-sidebar/context';
+import { Script } from '@/test/conversation-frames';
+import {
+  registerTraceHooks,
+  mountTrace as mount,
+  TRACE_LAYOUT as open,
+  WithRightSidebar,
+} from '@/test/right-sidebar';
+import { call, digest, decision, turn, view, withTrajectory } from '@/test/trajectory-fixtures';
+import { warmTracePanel } from '@/test/warm-deferred';
+
+warmTracePanel();
+registerTraceHooks();
+afterEach(() => vi.restoreAllMocks());
+
+const T = 1_700_000_000_000;
+
+/** `specs[i]` 是第 i+1 輪（`seq` 100 起）；每輪一句話（鍵是 `history-<seq>`）與一則回覆。 */
+function scenario(
+  specs: readonly Partial<TrajectoryTurn>[],
+  extra: {
+    frames?: (s: Script) => Event[];
+    digests?: Parameters<typeof view>[1];
+    script?: Script;
+  } = {},
+): { script: Script; state: ConversationState } {
+  const script = extra.script ?? new Script();
+  const frames: Event[] = [];
+  const turns = specs.map((spec, i) => {
+    const n = i + 1;
+    frames.push(script.running());
+    frames.push(...script.human(`history-${n * 100}`, `第 ${n} 句`));
+    frames.push(...script.ai(`a${n}`, { text: `第 ${n} 則回覆` }));
+    frames.push(script.completed());
+    return turn(n, {
+      calls: [
+        call(n * 10, {
+          time: T + n * 1000,
+          endTime: T + n * 1000 + 400,
+          reply: {
+            seq: n * 10 + 1,
+            time: T,
+            messageId: `run-a${n}`,
+            textChars: 5,
+            reasoningChars: 0,
+            toolCalls: 0,
+          },
+        }),
+      ],
+      ...spec,
+    });
+  });
+  const state = reduceAll(emptyConversation(), [...frames, ...(extra.frames?.(script) ?? [])]);
+  return { script, state: withTrajectory(state, script, view(turns, extra.digests)) };
+}
+
+const groups = () => screen.getAllByTestId('trace-turn');
+const seqs = () => groups().map((group) => group.getAttribute('data-seq'));
+const rowButton = (group: HTMLElement) =>
+  within(group).getByRole('button', { name: /第 \d+ 輪|目標排的輪/ });
+const isOpen = (group: HTMLElement) => within(group).queryByRole('list') !== null;
+
+describe('版面', () => {
+  it('最新一輪在最上面展開，更早的由新到舊收成一列；「更早」只一個，長按鈕在那一區最下面', async () => {
+    const { state } = scenario(Array.from({ length: TURN_PAGE + 2 }, () => ({})));
+    mount(state);
+    await act(async () => {});
+    expect(seqs()[0]).toBe(`${(TURN_PAGE + 2) * 100}`);
+    expect(seqs()).toEqual([...seqs()].sort((a, b) => Number(b) - Number(a)));
+    expect(groups().map(isOpen)).toEqual([true, ...Array(TURN_PAGE - 1).fill(false)]);
+    expect(screen.getAllByRole('heading', { name: '更早' })).toHaveLength(1);
+    const more = screen.getByRole('button', { name: new RegExp(TRACE_MORE_TURNS_LABEL) });
+    expect(
+      groups().at(-1)!.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    fireEvent.click(more);
+    expect(seqs().at(-1)).toBe('100');
+    // 標題階層：最新一輪 h2、「更早」h2、底下每一列 h3。
+    expect(within(groups()[0]!).getByRole('heading', { level: 2 })).toBeTruthy();
+    expect(within(groups()[2]!).getByRole('heading', { level: 3 })).toBeTruthy();
+  });
+
+  it('開這一輪的那句話只出現一次：在標題，不再是一步；拿不到標題時步驟裡照列', async () => {
+    const { state } = scenario([{}, {}]);
+    mount(state);
+    await act(async () => {});
+    fireEvent.click(rowButton(groups()[1]!));
+    for (const [index, n] of [
+      [0, 2],
+      [1, 1],
+    ] as const) {
+      const group = groups()[index]!;
+      expect(group.textContent!.split(`第 ${n} 句`)).toHaveLength(2);
+      expect(
+        within(group)
+          .getAllByTestId('trace-row')
+          .map((row) => row.getAttribute('data-kind')),
+      ).not.toContain('input');
+    }
+  });
+
+  it('內文沒載入、目標排的輪：標題寫種類加時刻', async () => {
+    const script = new Script();
+    const state = withTrajectory(
+      reduceAll(emptyConversation(), [script.running(), script.completed()]),
+      script,
+      view([turn(1, { kind: 'goal' }), turn(2, { kind: 'goal' })]),
+    );
+    mount(state);
+    await act(async () => {});
+    for (const group of groups()) {
+      expect(within(group).getByTestId('trace-turn-title').textContent).toMatch(
+        /^目標排的輪\u3000\d\d:\d\d:\d\d$/,
+      );
+    }
+  });
+
+  it('收著的一列：失敗、已停止、意外中斷看得到膠囊的字；失敗幾個不是 0 才寫；完成的不寫狀態', async () => {
+    const { state } = scenario([
+      { end: 'failed' },
+      { end: 'aborted' },
+      { end: 'interrupted', toolErrors: 2 },
+      {},
+      {},
+    ]);
+    mount(state);
+    await act(async () => {});
+    const text = Object.fromEntries(
+      groups()
+        .slice(1)
+        .map((group) => [group.getAttribute('data-seq'), rowButton(group).textContent!]),
+    );
+    expect(text['100']).toContain('失敗');
+    expect(text['200']).toContain('已停止');
+    expect(text['300']).toContain('意外中斷');
+    expect(text['300']).toContain('失敗 2');
+    expect(text['400']).not.toMatch(/失敗|完成/);
+  });
+
+  it('最新一輪三個主數字；工具失敗不是 0 才用危險色', async () => {
+    const { state } = scenario([{ toolErrors: 2, retryCount: 1, durationMs: 3_000 }]);
+    mount(state);
+    await act(async () => {});
+    const stats = screen.getAllByTestId('trace-stat');
+    expect(stats.map((stat) => stat.textContent)).toEqual(['耗時3 秒', '工具失敗2 次', '重試1 次']);
+    expect(stats[1]!.querySelector('dd')!.className).toContain('text-destructive');
+    expect(stats[2]!.querySelector('dd')!.className).not.toContain('text-destructive');
+  });
+
+  it('最新一組沒有輪的資料（投影還沒跟上）：放最上面並展開，不畫主數字', async () => {
+    const { script, state } = scenario([{}]);
+    const later = reduceAll(state, [script.running(), ...script.human('inbox:new', '新的一句')]);
+    mount(later);
+    await act(async () => {});
+    expect(groups()[0]!.hasAttribute('data-legacy')).toBe(true);
+    expect(isOpen(groups()[0]!)).toBe(true);
+    expect(groups()[0]!.textContent).toContain('新的一句');
+    expect(screen.queryAllByTestId('trace-stat')).toHaveLength(0);
+  });
+
+  it('沒有軌跡投影：由新到舊', async () => {
+    const script = new Script();
+    const state = reduceAll(emptyConversation(), [
+      script.running(),
+      ...script.human('inbox:1', '舊的'),
+      script.completed(),
+      script.running(),
+      ...script.human('inbox:2', '新的'),
+      script.completed(),
+    ]);
+    mount(state);
+    await act(async () => {});
+    expect(groups()[0]!.textContent).toContain('新的');
+    expect(within(groups()[1]!).getByTestId('trace-turn-title').textContent).toBe('舊的');
+    expect(isOpen(groups()[1]!)).toBe(false);
+    // 打開之後，當了標題的那一句不再是一步。
+    fireEvent.click(within(groups()[1]!).getByRole('button', { name: '舊的' }));
+    expect(groups()[1]!.textContent!.split('舊的')).toHaveLength(2);
+  });
+
+  it('進行中、沒有 server 時鐘、沒有任何呼叫：耗時寫「—」不寫 0', async () => {
+    vi.spyOn(serverClock, 'now').mockReturnValue(undefined);
+    const script = new Script();
+    mount(
+      withTrajectory(
+        reduceAll(emptyConversation(), [script.running()]),
+        script,
+        view([turn(1, { end: undefined, durationMs: undefined })]),
+      ),
+    );
+    await act(async () => {});
+    expect(screen.getAllByTestId('trace-stat')[0]!.textContent).toBe('耗時—');
+  });
+
+  it('工具失敗 0 不用危險色', async () => {
+    mount(scenario([{}]).state);
+    await act(async () => {});
+    expect(screen.getAllByTestId('trace-stat')[1]!.querySelector('dd')!.className).not.toContain(
+      'text-destructive',
+    );
+  });
+
+  it('「整條對話」拿不到的不寫', () => {
+    render(<OverviewView overview={{ turns: 1 }} />);
+    expect(screen.getByTestId('trace-overview').textContent).toBe('整條對話1 輪');
+  });
+
+  it('只有摘要的區由新到舊，「連摘要都沒留下」放最後', async () => {
+    const { state } = scenario([{}], {
+      digests: { digests: [digest(1, { seq: 1 }), digest(2, { seq: 2 })], omitted: 3 },
+    });
+    mount(state);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: /更早的 5 輪/ }));
+    expect(
+      screen.getAllByTestId('trace-digest').map((item) => item.getAttribute('data-seq')),
+    ).toEqual(['2', '1']);
+    const omitted = screen.getByTestId('trace-omitted');
+    expect(
+      screen.getByRole('list', { name: '更早的輪的摘要' }).compareDocumentPosition(omitted) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('摺掉呼叫的那一輪：最新與打開的列都留「另摺掉 N 次呼叫」', async () => {
+    const elided = { calls: 3, tools: 0, inputs: 0, decisions: 0 };
+    const { state } = scenario([{ elided }, { elided }]);
+    mount(state);
+    await act(async () => {});
+    expect(screen.getAllByTestId('trace-elided')).toHaveLength(1);
+    fireEvent.click(rowButton(groups()[1]!));
+    expect(screen.getAllByTestId('trace-elided')).toHaveLength(2);
+  });
+});
+
+describe('還在跑的一輪：主數字的耗時跟時間線畫到同一個時刻', () => {
+  const elapsed = () => screen.getAllByTestId('trace-stat')[0]!.textContent;
+  const running = () =>
+    scenario([{ end: undefined, durationMs: undefined, time: T + 1000 }], {}).state;
+
+  it('server 時鐘的現在', async () => {
+    vi.spyOn(serverClock, 'now').mockReturnValue(T + 11_000);
+    mount(running());
+    await act(async () => {});
+    expect(elapsed()).toBe('耗時10 秒');
+    // 呼叫收在 +400ms，軸長 10 秒。
+    expect(screen.getByTestId('trace-timeline-span').style.width).toBe('4%');
+  });
+
+  it('沒有 server 時鐘的樣本：兩邊停在已知的最後一刻', async () => {
+    vi.spyOn(serverClock, 'now').mockReturnValue(undefined);
+    mount(running());
+    await act(async () => {});
+    expect(elapsed()).toBe('耗時400 ms');
+    expect(screen.getByTestId('trace-timeline-span').style.width).toBe('100%');
+  });
+});
+
+describe('按下核准後、續接還沒進投影', () => {
+  it('標頭不變「完成」，「等核准」的秒數不掉下來', async () => {
+    vi.spyOn(serverClock, 'now').mockReturnValue(T + 61_000);
+    const script = new Script();
+    const { state } = scenario(
+      [
+        {
+          time: T + 1000,
+          durationMs: 500,
+          decisions: [
+            decision('interrupt', 15, {
+              id: 'i1',
+              approval: { tool: 'write_file' },
+            }),
+          ],
+        },
+      ],
+      { script, frames: (s) => [s.approval('i1', 'write_file')] },
+    );
+    const store = createConversationStore(state);
+    localStorage.setItem(LAYOUT_KEY_PREFIX + 't', JSON.stringify(open));
+    render(
+      <WithRightSidebar sources={{ conversation: store }}>
+        <RightSidebarToggle />
+      </WithRightSidebar>,
+    );
+    await act(async () => {});
+    const seconds = () =>
+      screen
+        .getAllByTestId('trace-timeline-lane')
+        .find((lane) => lane.getAttribute('data-group') === 'approval')!.textContent;
+    const pill = () => screen.getByTestId('trace-head-status').textContent;
+    expect(pill()).toBe('停在核准點');
+    const before = seconds();
+    expect(before).toBe('等核准1 分 00 秒');
+    await act(async () => {
+      store.set(appendDecision(store.getSnapshot(), 'i1', 'approve'));
+    });
+    expect(pill()).toBe('進行中');
+    expect(seconds()).toBe(before);
+  });
+});
+
+describe('跑起來的那一刻，只有停在中斷點的那一輪算還在跑', () => {
+  const interrupted = [decision('interrupt', 15, { approval: { tool: 'write_file' } })];
+  it.each([
+    ['收尾是完成、沒有中斷', {}, 'completed'],
+    ['有中斷、但已停止', { end: 'aborted' as const, decisions: interrupted }, 'aborted'],
+  ])('%s：收尾照寫', (_name, spec, end) => {
+    const { script, state } = scenario([spec]);
+    const running = reduceAll(state, [script.running()]);
+    expect(running.status).toBe('running');
+    expect(traceModel(running).turns.at(-1)!.head?.end).toBe(end);
+  });
+});
+
+describe('新的一輪進來', () => {
+  function live(specs: number) {
+    const script = new Script();
+    const first = scenario(
+      Array.from({ length: specs }, () => ({})),
+      { script },
+    );
+    const store = createConversationStore(first.state);
+    localStorage.setItem(LAYOUT_KEY_PREFIX + 't', JSON.stringify(open));
+    render(
+      <WithRightSidebar sources={{ conversation: store }}>
+        <RightSidebarToggle />
+      </WithRightSidebar>,
+    );
+    const next = async (total: number) => {
+      // 整段重做一次：seq 是腳本遞增的，讓新的投影 frame 排在後面。
+      const grown = scenario(Array.from({ length: total }, () => ({})));
+      await act(async () => {
+        store.set(grown.state);
+      });
+    };
+    return { next };
+  }
+
+  const pane = () => screen.getByTestId('right-sidebar-panel-trace');
+  const bySeq = (seq: number) => groups().find((g) => g.getAttribute('data-seq') === `${seq}`)!;
+
+  it('停在最上面、焦點不在上一輪：上一輪收成一列', async () => {
+    const { next } = live(2);
+    await act(async () => {});
+    await next(3);
+    expect(seqs()).toEqual(['300', '200', '100']);
+    expect(isOpen(bySeq(200))).toBe(false);
+    expect(isOpen(bySeq(300))).toBe(true);
+  });
+
+  it('捲下去了：上一輪維持展開', async () => {
+    const { next } = live(2);
+    await act(async () => {});
+    pane().scrollTop = 80;
+    await next(3);
+    expect(isOpen(bySeq(200))).toBe(true);
+  });
+
+  it('焦點在上一輪裡：上一輪維持展開', async () => {
+    const { next } = live(2);
+    await act(async () => {});
+    bySeq(200).querySelector<HTMLElement>('[data-reveal-target]')!.focus();
+    await next(3);
+    expect(isOpen(bySeq(200))).toBe(true);
+  });
+
+  it('自己打開的列不收起來，也不會被擠出畫面上限', async () => {
+    const { next } = live(TURN_PAGE);
+    await act(async () => {});
+    fireEvent.click(rowButton(bySeq(100)));
+    await next(TURN_PAGE + 1);
+    expect(isOpen(bySeq(100))).toBe(true);
+    expect(isOpen(bySeq(TURN_PAGE * 100))).toBe(false);
+  });
+});
+
+describe('「看這一輪」：收著的列、在「顯示更早的輪」後面', () => {
+  function Probe({ seq }: { seq: number }) {
+    const api = useRightSidebar();
+    return (
+      <button type="button" onClick={() => api?.revealTurn(seq)}>
+        看這一輪
+      </button>
+    );
+  }
+
+  it.each([
+    ['收著的列', (TURN_PAGE + 1) * 100],
+    ['顯示更早的輪後面', 100],
+  ])('%s：展開、捲到、焦點落在標題', async (_name, seq) => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    const { state } = scenario(Array.from({ length: TURN_PAGE + 2 }, () => ({})));
+    localStorage.setItem(LAYOUT_KEY_PREFIX + 't', JSON.stringify(open));
+    render(
+      <WithRightSidebar sources={{ conversation: createConversationStore(state) }}>
+        <RightSidebarToggle />
+        <Probe seq={seq} />
+      </WithRightSidebar>,
+    );
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: '看這一輪' }));
+    await act(async () => {});
+    const group = groups().find((g) => g.getAttribute('data-seq') === `${seq}`)!;
+    expect(isOpen(group)).toBe(true);
+    expect(scrolled).toContain(group);
+    expect(document.activeElement).toBe(group.querySelector('[data-reveal-target]'));
+  });
+});

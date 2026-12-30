@@ -1090,6 +1090,7 @@ const OVERLAY_READY: Record<string, string> = {
   'transcript-rows': '[data-guard-rows="empty"] [data-slot="empty-title"]',
   handoff: '[data-guard-handoff="subagent-idle"]',
   plan: '[data-testid="goal-bar"]',
+  'trace-live': '[data-testid="trace-timeline-span"]',
   'trace-heads': '[data-testid="trace-turn-head"]',
   'trace-empty': '[data-testid="right-sidebar-panel-trace"] [data-slot="empty-title"]',
   'trace-plan': '[data-testid="trace-plan-outcome"]',
@@ -1712,8 +1713,16 @@ export const TRACE_PULL = '[data-testid="trace-pull"]';
 
 export const TRACE_LOADING = `${TRACE_PULL}[data-status="loading"]`;
 
+/** 更早的輪收成一列：等第 `seq` 輪那一組出現之後，把每一列點開。 */
+export async function openTraceRows(page: Page, seq: number): Promise<void> {
+  await page.locator(traceTurn(seq)).waitFor();
+  const closed = page.locator('[data-testid="trace-turn-head"] button[aria-expanded="false"]');
+  while ((await closed.count()) > 0) await closed.first().click();
+}
+
 export async function revealTraceGroups(page: Page): Promise<void> {
   await page.click('[data-guard-reveal]');
+  await openTraceRows(page, 300);
   const idle = page.locator(`${traceTurn(300)} ${TRACE_PULL}[data-status="idle"] button`);
   const retry = page.locator(`${traceTurn(200)} ${TRACE_PULL}[data-status="failed"] button`);
   await Promise.all([idle.waitFor(), retry.waitFor()]);

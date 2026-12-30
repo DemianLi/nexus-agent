@@ -51,7 +51,8 @@ const LEGEND: readonly { readonly label: string; readonly kinds: readonly SpanKi
   { label: SPAN_KIND_LABEL['retry-wait'], kinds: ['retry-wait'] },
 ];
 
-function useServerNow(running: boolean): number | undefined {
+/** 進行中時每秒換一次的 server 時刻；主數字與時間線用同一份，兩邊畫到同一個時刻。 */
+export function useServerNow(running: boolean): number | undefined {
   const [now, setNow] = useState<number | undefined>(() => serverClock.now());
   useEffect(() => {
     if (!running) return;
@@ -115,6 +116,8 @@ export interface TurnTimelineProps {
   readonly endTime: number | undefined;
   /** 還在進行或停在等人：軸畫到現在。 */
   readonly running: boolean;
+  /** server 時鐘的現在；沒進行中或沒有樣本時沒有。 */
+  readonly now?: number | undefined;
   /** 這一輪有摺掉的呼叫：畫不出來的那些沒算進秒數，秒數是下限。 */
   readonly lowerBound?: boolean;
   /** 點（或按 Enter）一段。 */
@@ -127,10 +130,10 @@ function TurnTimelineView({
   time,
   endTime,
   running,
+  now,
   lowerBound = false,
   onSpan,
 }: TurnTimelineProps) {
-  const now = useServerNow(running);
   const lanes = useMemo(() => packLanes(spans), [spans]);
   const { start: axisStart, end: axisEnd } = timelineAxis(spans, { time, endTime, running }, now);
   const placed = useMemo(() => {
@@ -290,6 +293,7 @@ export const TurnTimeline = memo(
     previous.time === next.time &&
     previous.endTime === next.endTime &&
     previous.running === next.running &&
+    previous.now === next.now &&
     previous.lowerBound === next.lowerBound &&
     previous.onSpan === next.onSpan,
 );

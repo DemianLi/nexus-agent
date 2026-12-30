@@ -82,6 +82,7 @@
  * - `?overlay=plan` 畫計劃與目標這一組：輸入框上方的計劃模式標籤三塊（能按、跑著停用、按下去會回失敗原因；各包一層
  *   `data-guard-plan`）、計劃審核面板（有右側欄，帶「查看全文」）、帶結果 chip 的計劃卡，以及目標列（帶暫停鈕）。量 SG Badge 不在 Tab
  *   順序裡、「退出」鈕的名稱與停用、字與焦點外框、圓角，375 寬時幾顆鈕 44px 高。
+ * - `?overlay=trace-live` 畫觀測分頁六輪，按鈕多一輪（#4637）。
  * - `?overlay=trace-heads` 畫觀測分頁一輪標頭的九種收法（#1690 T8，各包一層 `data-guard-head`）；`trace-empty`、`trace-plan`、
  *   `trace-digests`、`trace-groups`、`trace-subagent`、`trace-steps` 各畫一個打開觀測分頁的右側欄（產品的 `RightSidebarPanel`，假的
  *   `trajectoryTurn` 照 seq 回應，`trace-digests` 一律不回）：空狀態、計劃那一列（結果 chip、定位鈕）、更早的摘要、只有摘要的組、子代理的呼叫結構、
@@ -915,7 +916,25 @@ function tracePullState(): ConversationState {
   return withTrajectory(
     state,
     script,
-    view([turn(4, { calls: [call(40)] })], { digests: [digest(1), digest(2), digest(3)] }),
+    view(
+      [
+        turn(4, {
+          calls: [
+            call(40, {
+              reply: {
+                seq: 42,
+                time: 0,
+                messageId: 'run-m4',
+                textChars: 1,
+                reasoningChars: 0,
+                toolCalls: 0,
+              },
+            }),
+          ],
+        }),
+      ],
+      { digests: [digest(1), digest(2), digest(3)] },
+    ),
   );
 }
 
@@ -994,6 +1013,76 @@ function TraceRevealProbe() {
     <button type="button" data-guard-reveal="" onClick={() => api?.revealTurn(100)}>
       看第 1 輪
     </button>
+  );
+}
+
+/** `rounds` 輪，每輪八次呼叫（面板撐得出捲動），第 2 輪失敗；最新一輪之外都收成一列（`trace-live`）。 */
+function traceLiveState(rounds: number): ConversationState {
+  const script = new Script();
+  const frames: Event[] = [];
+  const turns = Array.from({ length: rounds }, (_, index) => {
+    const n = index + 1;
+    frames.push(
+      script.running(),
+      ...script.human(`history-${n * 100}`, `第 ${n} 句話`),
+      ...script.ai(`a${n}`, { text: `第 ${n} 則回覆` }),
+      script.completed(),
+    );
+    return turn(n, {
+      ...(n === 2 ? { end: 'failed' as const, toolErrors: 1 } : {}),
+      calls: Array.from({ length: 8 }, (_, i) =>
+        call(
+          n * 100 + i,
+          i === 0
+            ? {
+                reply: {
+                  seq: n * 100,
+                  time: 0,
+                  messageId: `run-a${n}`,
+                  textChars: 1,
+                  reasoningChars: 0,
+                  toolCalls: 0,
+                },
+              }
+            : {},
+        ),
+      ),
+    });
+  });
+  return withTrajectory(reduceAll(emptyConversation(), frames), script, view(turns));
+}
+
+/** 按一下就多一輪，量新的一輪進來時畫面動了什麼。 */
+function TraceLivePage() {
+  const [sources] = useState(() => {
+    const threadId = 'guard-trace-live';
+    localStorage.setItem(
+      LAYOUT_KEY_PREFIX + threadId,
+      JSON.stringify({ open: true, tabs: [{ kind: 'trace' }], active: 'trace' }),
+    );
+    return { threadId, conversation: createConversationStore(traceLiveState(6)) };
+  });
+  return (
+    <RightSidebarProvider
+      threadId={sources.threadId}
+      sources={{ conversation: sources.conversation }}
+    >
+      <div style={{ display: 'flex', height: '100vh' }}>
+        <main style={{ flex: 1, minWidth: 0, padding: 16 }}>
+          <RightSidebarToggle />
+          <button
+            type="button"
+            data-guard-next=""
+            // 焦點不搬進來：量的是讀者原本的焦點在哪。
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => sources.conversation.set(traceLiveState(7))}
+          >
+            多一輪
+          </button>
+        </main>
+        <RightSidebarPanel />
+      </div>
+    </RightSidebarProvider>
   );
 }
 
@@ -1458,9 +1547,33 @@ function shellState(): ConversationState {
   const traced = withTrajectory(
     reduceAll(emptyConversation(), frames),
     script,
-    view([turn(SHELL_ROUNDS, { calls: [call(SHELL_ROUNDS * 10)] })], {
-      digests: Array.from({ length: SHELL_ROUNDS - 1 }, (_, i) => digest(i + 1)),
-    }),
+    view(
+      [
+        turn(SHELL_ROUNDS, {
+          // 第一次呼叫歸得到對話裡最後那一則，這一輪才是最新一組；呼叫多到面板撐滿。
+          calls: Array.from({ length: 30 }, (_, i) =>
+            call(
+              SHELL_ROUNDS * 100 + i,
+              i === 0
+                ? {
+                    reply: {
+                      seq: SHELL_ROUNDS * 100,
+                      time: 0,
+                      messageId: `run-m${SHELL_ROUNDS}`,
+                      textChars: 1,
+                      reasoningChars: 0,
+                      toolCalls: 0,
+                    },
+                  }
+                : {},
+            ),
+          ),
+        }),
+      ],
+      {
+        digests: Array.from({ length: SHELL_ROUNDS - 1 }, (_, i) => digest(i + 1)),
+      },
+    ),
   );
   return withMeter(
     traced,
@@ -2802,6 +2915,8 @@ function OverlayPage({ name }: { name: string }) {
       return <HandoffPage />;
     case 'plan':
       return <PlanPage />;
+    case 'trace-live':
+      return <TraceLivePage />;
     case 'trace-heads':
       return <TraceHeadsPage />;
     case 'trace-empty':
