@@ -270,4 +270,26 @@ describe('頂列的帳號管理鈕與 MCP 連線鈕', () => {
     expect(globalFetch).not.toHaveBeenCalled();
     globalFetch.mockRestore();
   });
+
+  it('使用統計：管理員按得開，請求走 App 拿到的 adminFetch；一般使用者沒有這顆鈕', async () => {
+    const adminFetch = vi.fn(answer(200));
+    const globalFetch = vi.spyOn(globalThis, 'fetch');
+    const { client } = fakeClient([]);
+    render(<App client={client} adminFetch={adminFetch} />);
+    fireEvent.click(await screen.findByRole('button', { name: '使用統計' }));
+    await screen.findByRole('dialog', { name: '使用統計' });
+    await waitFor(() =>
+      expect(adminFetch.mock.calls.map(([input]) => String(input))).toContain(
+        'admin/conversation-search',
+      ),
+    );
+    expect(globalFetch).not.toHaveBeenCalled();
+    globalFetch.mockRestore();
+    cleanup();
+
+    const refused = vi.fn(answer(403));
+    render(<App client={fakeClient([]).client} adminFetch={refused} />);
+    await waitFor(() => expect(refused).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('button', { name: '使用統計' })).toBeNull();
+  });
 });

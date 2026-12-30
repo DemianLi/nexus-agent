@@ -98,7 +98,6 @@ export function useSearch({
         }
         setState({ kind: 'building', text: buildingText(answer.done, answer.total) });
         await new Promise((resolve) => setTimeout(resolve, BUILDING_POLL_MS));
-        if (signal.aborted) return;
       }
     },
     [fetch, onSignedOut, inTurn],

@@ -61,16 +61,24 @@ const ready = (items: readonly ConversationHit[], over: object = {}) => ({
   ...over,
 });
 
-type Reply = { readonly status?: number; readonly body: unknown };
+type Reply =
+  | { readonly status?: number; readonly body: unknown }
+  /** 本文照字面回，不一定是 JSON。 */
+  | { readonly status?: number; readonly raw: string }
+  | 'offline';
 let search: Reply[];
 let turns: Reply;
 let correction: Reply;
 let history: Reply[];
 let settings: Reply;
+let accounts: Reply;
+let topics: Reply;
 let sent: { path: string; body: unknown }[];
 
 beforeEach(() => {
   settings = { body: { timeZone: 'Asia/Taipei' } };
+  accounts = { body: { accounts: [], creatableRoles: [] } };
+  topics = { body: { version: 1, topics: TOPICS } };
   search = [{ body: ready([hit('a')]) }];
   turns = { body: { state: 'ready', turns: [TURN] } };
   correction = {
@@ -87,14 +95,16 @@ const fetch: typeof globalThis.fetch = async (input, init) => {
   const body = init?.body === undefined ? undefined : (JSON.parse(String(init.body)) as unknown);
   sent.push({ path, body });
   const reply = ((): Reply => {
-    if (path === 'auth/accounts') return { body: { accounts: [], creatableRoles: [] } };
-    if (path === 'admin/turn-topics') return { body: { version: 1, topics: TOPICS } };
+    if (path === 'auth/accounts') return accounts;
+    if (path === 'admin/turn-topics') return topics;
     if (path === 'admin/turn-label-corrections') return correction;
     if (path === 'admin/conversation-search/turns') return turns;
     if (path.startsWith('admin/conversation-history')) return next(history);
     return body === undefined ? settings : next(search);
   })();
-  return Response.json(reply.body, { status: reply.status ?? 200 });
+  if (reply === 'offline') throw new TypeError('fetch failed');
+  const status = { status: reply.status ?? 200 };
+  return 'raw' in reply ? new Response(reply.raw, status) : Response.json(reply.body, status);
 };
 
 const searches = () =>
@@ -106,6 +116,17 @@ async function open(onSignedOut = vi.fn()) {
   return onSignedOut;
 }
 const submit = () => fireEvent.click(screen.getByRole('button', { name: '查詢' }));
+/** 按下與否看得出來的三處：報讀、勾、外觀。 */
+const look = (button: HTMLElement) => ({
+  pressed: button.getAttribute('aria-pressed') === 'true',
+  checked: button.querySelector('svg:not(.invisible)') !== null,
+  className: button.className,
+});
+function expectOnlyOn(buttons: readonly HTMLElement[], on: readonly string[]): void {
+  const looks = buttons.map((button) => ({ name: button.textContent, ...look(button) }));
+  expect(looks.filter(({ pressed }) => pressed).map(({ name }) => name)).toEqual(on);
+  expect(looks.filter(({ checked }) => checked).map(({ name }) => name)).toEqual(on);
+}
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 
 test('打開時不查；預設最近 7 天；寫明時區', async () => {
@@ -268,6 +289,7 @@ test('列上寫使用者、標籤與已刪除；嵌入與未歸屬也說得出�
     expect.stringMatching(/未歸屬.*其他.*mystery/u),
   ]);
   expect(rows[1]!.textContent).not.toContain('已刪除');
+  expect(rows[0]!.textContent).not.toContain('（undefined）');
 });
 
 test('更正：只能選使用中的；沒動標籤就不送標籤；改完標人工，列上的標籤跟著換', async () => {
@@ -550,4 +572,406 @@ test('展開、更正、唯讀檢視、往前翻：登入失效都交給外面',
   press(/命中 1 題/u);
   press(/命中 1 題/u);
   await waitFor(() => expect(onSignedOut).toHaveBeenCalledTimes(4));
+});
+
+test('日期：按下的那一顆標出來；自訂才有兩欄，填的日期送出去', async () => {
+  await open();
+  const presets = () =>
+    within(screen.getByRole('group', { name: /^日期/u })).getAllByRole('button');
+  expectOnlyOn(presets(), ['最近 7 天']);
+  expect(screen.queryByLabelText('開始日期')).toBeNull();
+  const idle = look(screen.getByRole('button', { name: '自訂' })).className;
+  press('自訂');
+  expectOnlyOn(presets(), ['自訂']);
+  expect(look(screen.getByRole('button', { name: '自訂' })).className).not.toBe(idle);
+  expect(look(screen.getByRole('button', { name: '最近 7 天' })).className).toBe(idle);
+  fireEvent.change(screen.getByLabelText('開始日期'), { target: { value: '2026-12-01' } });
+  fireEvent.change(screen.getByLabelText('結束日期'), { target: { value: '2026-12-05' } });
+  submit();
+  await screen.findByText('標題 a');
+  expect(searches()[0]!.body).toEqual({ filter: { from: '2026-12-01', to: '2026-12-05' } });
+});
+
+test('頁面剛打開：讀到時區之前只寫正在讀取；時區那支登入失效交給外面', async () => {
+  settings = { status: 401, body: {} };
+  const onSignedOut = vi.fn();
+  render(<UsagePage fetch={fetch} onSignedOut={onSignedOut} />);
+  expect(screen.getByText('正在讀取…')).toBeTruthy();
+  expect(screen.queryByText(/時區/u)).toBeNull();
+  await waitFor(() => expect(onSignedOut).toHaveBeenCalledOnce());
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test('使用者那一欄的建議來自帳號清單；清單讀不到就沒有建議，照樣能查', async () => {
+  const suggested = () =>
+    [...document.querySelectorAll('datalist option')].map((option) => option.getAttribute('value'));
+  accounts = { body: { accounts: [{ id: 'alice' }, { id: 'bob' }], creatableRoles: [] } };
+  await open();
+  await waitFor(() => expect(suggested()).toEqual(['alice', 'bob']));
+  cleanup();
+  accounts = { status: 500, body: {} };
+  await open();
+  submit();
+  await screen.findByText('標題 a');
+  expect(suggested()).toEqual([]);
+});
+
+test('標籤清單讀不到：說原因，照樣能查；登入失效交給外面；頁面關了就不管', async () => {
+  topics = { status: 500, body: {} };
+  const onSignedOut = await open();
+  await screen.findByText('標籤清單讀不到：沒有讀到，請稍後再試。');
+  submit();
+  await screen.findByText('標題 a');
+  expect(onSignedOut).not.toHaveBeenCalled();
+  cleanup();
+
+  topics = { status: 401, body: {} };
+  await waitFor(async () => expect(await open()).toHaveBeenCalledOnce());
+  expect(screen.queryByText(/標籤清單讀不到/u)).toBeNull();
+  cleanup();
+
+  let late: ((response: Response) => void) | undefined;
+  const closed = vi.fn();
+  const slow: typeof globalThis.fetch = async (input, init) =>
+    String(input) === 'admin/turn-topics'
+      ? new Promise((resolve) => void (late = resolve))
+      : fetch(input, init);
+  const { unmount } = render(<UsagePage fetch={slow} onSignedOut={closed} />);
+  await waitFor(() => expect(late).toBeDefined());
+  unmount();
+  await act(async () => late!(new Response(null, { status: 401 })));
+  expect(closed).not.toHaveBeenCalled();
+});
+
+test('標籤清單讀得到：沒有錯誤那一行', async () => {
+  await open();
+  press('標籤');
+  await screen.findByRole('button', { name: '請假' });
+  expect(document.querySelector('form p.text-destructive')).toBeNull();
+});
+
+test('條件收著時寫選了哪幾個；選了的打勾', async () => {
+  await open();
+  press('答了沒');
+  const options = await screen.findByRole('group', { name: '答了沒' });
+  expectOnlyOn(within(options).getAllByRole('button'), []);
+  fireEvent.click(within(options).getByRole('button', { name: '沒答' }));
+  fireEvent.click(within(options).getByRole('button', { name: '有答' }));
+  expectOnlyOn(within(options).getAllByRole('button'), ['有答', '沒答']);
+  expect(screen.getByText('答了沒：有答、沒答')).toBeTruthy();
+  expect(screen.getByRole('button', { name: '評分' })).toBeTruthy();
+});
+
+test.each<[string, Reply, string]>([
+  ['200 但不是 JSON', { raw: '<html>' }, '沒有讀到，請稍後再試。'],
+  ['200 但是 null', { body: null }, '沒有讀到，請稍後再試。'],
+  ['200 但沒有 state', { body: {} }, '沒有讀到，請稍後再試。'],
+  ['第一批沒有題數', { body: ready([], { summary: undefined }) }, '沒有讀到，請稍後再試。'],
+  ['502 而且不是 JSON', { status: 502, raw: '<html>' }, '沒有讀到，請稍後再試。'],
+  ['連不上', 'offline', '連不上伺服器，請檢查網路後再試。'],
+  ['400 沒說原因', { status: 400, body: { error: 'invalid' } }, '條件不對，請改過再查。'],
+  [
+    '400 的原因不是字',
+    { status: 400, body: { error: 'invalid', message: {} } },
+    '條件不對，請改過再查。',
+  ],
+  [
+    '別種錯帶的字不照貼',
+    { status: 503, body: { error: 'audit_unavailable', message: 'ENOSPC' } },
+    '稽核紀錄寫不進去，所以不顯示內容。請通知主機管理員。',
+  ],
+])('查詢的回應不對（%s）：說得出來，不當成 0 題', async (_, reply, text) => {
+  search = [reply];
+  await open();
+  submit();
+  expect((await screen.findByRole('alert')).textContent).toBe(text);
+  expect(screen.queryByText(/題，在|沒有符合/u)).toBeNull();
+});
+
+test('查詢中寫正在查詢，結果出來就收掉；一段都沒有時不留空的清單', async () => {
+  search = [{ body: ready([], { summary: { ...SUMMARY, turns: 0 } }) }];
+  await open();
+  submit();
+  expect(screen.getByText('正在查詢…')).toBeTruthy();
+  await screen.findByText('沒有符合的題目。');
+  expect(screen.queryByText('正在查詢…')).toBeNull();
+  expect(screen.queryByRole('list', { name: '檢索結果' })).toBeNull();
+});
+
+test('「只搜尋有權限的」：有關鍵字或指名使用者才寫；只選擁有者種類不寫', async () => {
+  const { outOfScopeTurns: _none, ...keyed } = SUMMARY;
+  let count = 0;
+  const only = async (): Promise<boolean> => {
+    count += 1;
+    search = [
+      {
+        body: ready([hit(`n${String(count)}`)], { searchId: `s${String(count)}`, summary: keyed }),
+      },
+    ];
+    submit();
+    await screen.findByText(`標題 n${String(count)}`);
+    return screen.queryByText('只搜尋你有權限查看的對話。') !== null;
+  };
+  await open();
+  expect(await only()).toBe(false);
+  press('擁有者種類');
+  fireEvent.click(await screen.findByRole('button', { name: '嵌入' }));
+  expect(await only()).toBe(false);
+  press('擁有者種類：嵌入');
+  fireEvent.click(await screen.findByRole('button', { name: '未歸屬' }));
+  expect(await only()).toBe(false);
+  fireEvent.change(screen.getByLabelText('使用者帳號'), { target: { value: 'alice' } });
+  expect(await only()).toBe(true);
+});
+
+test('載下一批的途中：鈕寫正在載入、不再盯著捲動，也不重送', async () => {
+  let watching = 0;
+  let seen: (() => void) | undefined;
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+        seen = () => callback([{ isIntersecting: true }]);
+      }
+      observe(): void {
+        watching += 1;
+      }
+      disconnect(): void {
+        watching -= 1;
+      }
+    },
+  );
+  let answer: ((response: Response) => void) | undefined;
+  const slow: typeof globalThis.fetch = async (input, init) => {
+    const answered = await fetch(input, init);
+    return init?.body !== undefined && String(init.body).includes('offset')
+      ? new Promise((resolve) => void (answer = resolve))
+      : answered;
+  };
+  search = [{ body: ready([hit('a')], { nextOffset: 20 }) }];
+  render(<UsagePage fetch={slow} onSignedOut={vi.fn()} />);
+  await screen.findByRole('button', { name: '查詢' });
+  submit();
+  await screen.findByText('標題 a');
+  expect(watching).toBe(1);
+  act(() => seen!());
+  const loading = await screen.findByRole('button', { name: '正在載入…' });
+  expect(watching).toBe(0);
+  fireEvent.click(loading);
+  await waitFor(() => expect(answer).toBeDefined());
+  expect(searches()).toHaveLength(2);
+  await act(async () => answer!(Response.json(ready([hit('b')]))));
+  await screen.findByText('標題 b');
+  expect(watching).toBe(0);
+});
+
+test('沒有標題的對話：列上與唯讀檢視都寫沒有標題', async () => {
+  const { title: _title, ...untitled } = hit('a');
+  search = [{ body: ready([untitled]) }];
+  const { title: _pageTitle, ...body } = page(0, false).body;
+  history = [{ body }];
+  await open();
+  submit();
+  fireEvent.click(await screen.findByRole('button', { name: /^（沒有標題）/u }));
+  await screen.findByRole('region', { name: '唯讀：（沒有標題）' });
+});
+
+test('展開的每一題：命中在回答就給片段；評分、人工各自有才寫', async () => {
+  turns = {
+    body: {
+      state: 'ready',
+      turns: [
+        { ...TURN, rating: 'negative', match: { field: 'answer', snippet: '回答裡的字' } },
+        {
+          ...TURN,
+          turnSeq: 1,
+          question: '第二題',
+          match: { field: 'question', snippet: '提問裡的字' },
+        },
+        {
+          ...TURN,
+          turnSeq: 2,
+          question: '第三題',
+          label: { topics: ['pay'], status: 'answered', source: 'correction' },
+        },
+      ],
+    },
+  };
+  await open();
+  submit();
+  await screen.findByText('標題 a');
+  press(/命中 1 題/u);
+  const rows = (await screen.findAllByRole('button', { name: /^更正標籤/u })).map(
+    (button) => button.closest('li')!.textContent,
+  );
+  expect(rows[0]).toMatch(/回答裡的字.*倒讚/u);
+  expect(rows[1]).not.toMatch(/提問裡的字|讚/u);
+  expect(rows.map((row) => row!.includes('人工'))).toEqual([false, false, true]);
+  expect(screen.queryByText('對話已刪除，不能更正標籤。')).toBeNull();
+});
+
+test('更正其中一題：只換那一題，列上是每一題合起來的；存好幾個標籤就都寫', async () => {
+  const { label: _label, ...unlabeled } = TURN;
+  turns = {
+    body: {
+      state: 'ready',
+      turns: [
+        { ...TURN, label: { topics: ['leave'], status: 'answered', source: 'model' } },
+        { ...unlabeled, turnSeq: 1, question: '沒標籤的' },
+        { ...TURN, turnSeq: 2, question: '要改的' },
+      ],
+    },
+  };
+  correction = {
+    body: {
+      turnSeq: 2,
+      topic: 'pay',
+      topics: ['pay', 'other'],
+      status: 'partial',
+      topicsVersion: 1,
+    },
+  };
+  await open();
+  submit();
+  await screen.findByText('標題 a');
+  press(/命中 1 題/u);
+  fireEvent.click(await screen.findByRole('button', { name: '更正標籤：要改的' }));
+  press('薪資');
+  press('儲存');
+  await screen.findByText('人工');
+  const row = screen.getByRole('button', { name: /^標題 a/u }).closest('li')!;
+  const badges = (within_: Element) =>
+    [...within_.querySelectorAll('.max-w-48')].map((badge) => badge.textContent);
+  expect(badges(row.children[1]!)).toEqual(['薪資', '其他', '請假']);
+  const listed = screen
+    .getAllByRole('button', { name: /^更正標籤/u })
+    .map((button) => badges(button.closest('li')!));
+  expect(listed).toEqual([['請假'], [], ['薪資', '其他']]);
+});
+
+test('更正的格子：選了的打勾；清光標籤、少選一邊都不送；連按只送一次', async () => {
+  let answer: ((response: Response) => void) | undefined;
+  const slow: typeof globalThis.fetch = async (input, init) => {
+    const answered = await fetch(input, init);
+    return String(input).endsWith('corrections')
+      ? new Promise((resolve) => void (answer = resolve))
+      : answered;
+  };
+  const { label: _label, ...unlabeled } = TURN;
+  turns = {
+    body: {
+      state: 'ready',
+      turns: [
+        { ...TURN, label: { ...TURN.label, topics: ['leave'] } },
+        { ...unlabeled, turnSeq: 1, question: '沒標籤的' },
+      ],
+    },
+  };
+  render(<UsagePage fetch={slow} onSignedOut={vi.fn()} />);
+  await screen.findByRole('button', { name: '查詢' });
+  submit();
+  await screen.findByText('標題 a');
+  press(/命中 1 題/u);
+  const corrections = () => sent.filter(({ path }) => path.endsWith('corrections'));
+
+  fireEvent.click(await screen.findByRole('button', { name: '更正標籤：沒標籤的' }));
+  const statuses = () =>
+    within(screen.getByRole('group', { name: '答了沒' })).getAllByRole('button');
+  expectOnlyOn(statuses(), []);
+  press('薪資');
+  press('儲存');
+  expect(screen.getByRole('alert').textContent).toContain('都要選');
+  const idle = look(statuses()[0]!).className;
+  press('有答');
+  expectOnlyOn(statuses(), ['有答']);
+  expect(look(statuses()[0]!).className).not.toBe(idle);
+  expect(look(statuses()[1]!).className).toBe(idle);
+  press('取消');
+
+  press('更正標籤：特休幾天？');
+  press('請假');
+  press('儲存');
+  expect(screen.getByRole('alert').textContent).toContain('都要選');
+  expect(corrections()).toEqual([]);
+  press('薪資');
+  const save = screen.getByRole('button', { name: '儲存' });
+  act(() => {
+    save.click();
+    save.click();
+  });
+  await waitFor(() => expect(answer).toBeDefined());
+  expect(corrections()).toHaveLength(1);
+});
+
+test.each<[string, Reply, string]>([
+  ['server 說得出原因', { status: 409, body: { error: 'x', message: '清單換過了' } }, '清單換過了'],
+  ['說不出原因', { status: 500, body: {} }, '沒有改成，請稍後再試。'],
+  ['連不上', 'offline', '連不上伺服器，請檢查網路後再試。'],
+])('更正沒成（%s）：寫原因', async (_, reply, text) => {
+  correction = reply;
+  await open();
+  submit();
+  await screen.findByText('標題 a');
+  press(/命中 1 題/u);
+  fireEvent.click(await screen.findByRole('button', { name: /^更正標籤/u }));
+  press('儲存');
+  await screen.findByText(text);
+});
+
+test('唯讀檢視的標頭：標題、擁有者；已刪除才標；讀到之前只寫正在讀取；回來焦點還給那一列', async () => {
+  history = [page(0, false)];
+  await open();
+  submit();
+  const row = await screen.findByRole('button', { name: /^標題 a/u });
+  row.focus();
+  fireEvent.click(row);
+  expect(screen.getByText('正在讀取對話…')).toBeTruthy();
+  const viewer = await screen.findByRole('region', { name: '唯讀：標題 a' });
+  expect(within(viewer).getByRole('heading', { name: '標題 a' })).toBeTruthy();
+  expect(within(viewer).getByText('alice')).toBeTruthy();
+  expect(within(viewer).queryByText('已刪除')).toBeNull();
+  expect(within(viewer).queryByText('正在讀取對話…')).toBeNull();
+  press('回到檢索結果');
+  expect(document.activeElement).toBe(row);
+
+  const { body } = page(0, false);
+  history = [{ body: { ...body, deleted: true } }];
+  fireEvent.click(row);
+  await within(await screen.findByRole('region', { name: '唯讀：標題 a' })).findByText('已刪除');
+});
+
+test('唯讀檢視：前面沒有了就不再往前翻；往前翻的途中登入失效交給外面', async () => {
+  search = [{ body: ready([hit('a', { turnSeq: 1 })]) }];
+  history = [page(5, false), 'offline'];
+  const onSignedOut = await open();
+  submit();
+  const row = await screen.findByRole('button', { name: /^標題 a/u });
+  fireEvent.click(row);
+  await screen.findByText('第 5 句');
+  expect(screen.queryByRole('alert')).toBeNull();
+  press('回到檢索結果');
+
+  history = [page(50, true), { status: 401, body: {} }];
+  fireEvent.click(row);
+  await waitFor(() => expect(onSignedOut).toHaveBeenCalledOnce());
+  expect(screen.queryByText('第 50 句')).toBeNull();
+});
+
+test.each([0, 1])('唯讀檢視：第 %i 頁還沒回來就先回去了，晚到的登入失效不管', async (index) => {
+  const waiting: ((response: Response) => void)[] = [];
+  const slow: typeof globalThis.fetch = async (input, init) =>
+    String(input).startsWith('admin/conversation-history')
+      ? new Promise((resolve) => void waiting.push(resolve))
+      : fetch(input, init);
+  search = [{ body: ready([hit('a', { turnSeq: 1 })]) }];
+  const onSignedOut = vi.fn();
+  render(<UsagePage fetch={slow} onSignedOut={onSignedOut} />);
+  await screen.findByRole('button', { name: '查詢' });
+  submit();
+  fireEvent.click(await screen.findByRole('button', { name: /^標題 a/u }));
+  for (let at = 0; at < index; at += 1) waiting[at]!(Response.json(page(50, true).body));
+  await waitFor(() => expect(waiting).toHaveLength(index + 1));
+  press('回到檢索結果');
+  await act(async () => waiting[index]!(new Response(null, { status: 401 })));
+  expect(onSignedOut).not.toHaveBeenCalled();
 });

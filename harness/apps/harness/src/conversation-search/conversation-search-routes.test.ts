@@ -29,6 +29,7 @@ import { TurnStatsService } from '../turn-stats/turn-stats.js';
 import type { TurnStats } from '../turn-stats/turn-stats-query.js';
 import type { AccountPrincipal } from '../wire-principal.js';
 import { createConversationLogReader } from './conversation-log-reader.js';
+import type { OpenConversation } from './conversation-log-reader.js';
 import {
   createConversationSearchRoutes,
   isConversationSearchPath,
@@ -53,7 +54,13 @@ const embed = (userId: string): HeaderFields => ({
   embedOrigin: { embedder: 'portal', loginSessionSha256: 'a'.repeat(64) },
 });
 
-function setup(options: { readonly stats?: TurnStats; readonly running?: readonly string[] } = {}) {
+function setup(
+  options: {
+    readonly stats?: TurnStats;
+    /** 換掉打開日誌的那一支；給 `null` 是沒有保存對話。 */
+    readonly open?: OpenConversation | null;
+  } = {},
+) {
   const home = tempDir('nx-conversation-search-');
   const sessionsDir = join(home, 'sessions', KEY);
   const deletedDir = join(home, 'sessions-deleted', KEY);
@@ -67,7 +74,8 @@ function setup(options: { readonly stats?: TurnStats; readonly running?: readonl
     dev: 'developer-admin',
   };
   const audits: AccountAuditRecord[] = [];
-  const state = { auditFails: false, running: options.running ?? [] };
+  const state = { auditFails: false, running: [] as readonly string[] };
+  const warnings: string[] = [];
   const service = new TurnStatsService({
     table: {
       file: join(home, 'turn-stats.sqlite'),
@@ -100,10 +108,14 @@ function setup(options: { readonly stats?: TurnStats; readonly running?: readonl
     },
     stats: options.stats ?? service,
     timeZone: 'Asia/Taipei',
-    open: createConversationLogReader({
-      live: store(sessionsDir),
-      deleted: store(deletedDir),
-      cwd: CWD,
+    ...(options.open !== null && {
+      open:
+        options.open ??
+        createConversationLogReader({
+          live: store(sessionsDir),
+          deleted: store(deletedDir),
+          cwd: CWD,
+        }),
     }),
     running: () => state.running,
     accounts: () => Object.entries(roles).map(([id, role]) => ({ id, role })),
@@ -117,15 +129,23 @@ function setup(options: { readonly stats?: TurnStats; readonly running?: readonl
     },
     title: TITLE,
     toolText: { maxBytes: 10_000 },
+    warn: (message) => void warnings.push(message),
   });
-  const call = (who: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>
+  const callRaw = (
+    who: string,
+    path: string,
+    body?: string,
+    headers: Record<string, string> = {},
+  ) =>
     routes.handle(
       new Request(`http://${HOST}${path}`, {
         method: body === undefined ? 'GET' : 'POST',
         headers: { host: HOST, 'content-type': 'application/json', 'x-who': who, ...headers },
-        ...(body !== undefined && { body: JSON.stringify(body) }),
+        ...(body !== undefined && { body }),
       }),
     );
+  const call = (who: string, path: string, body?: unknown, headers?: Record<string, string>) =>
+    callRaw(who, path, body === undefined ? undefined : JSON.stringify(body), headers);
   const batch = async (who: string, body: unknown): Promise<ConversationSearchBatch> => {
     for (;;) {
       const response = await call(who, CONVERSATION_SEARCH_PATH, body);
@@ -147,12 +167,14 @@ function setup(options: { readonly stats?: TurnStats; readonly running?: readonl
     writeLog(dir, id, script.events, header);
   return {
     call,
+    callRaw,
     batch,
     search,
     turns,
     history,
     write,
     audits,
+    warnings,
     roles,
     state,
     sessionsDir,
@@ -229,6 +251,40 @@ describe('條件', () => {
     }
   });
 
+  it('展開帶著標籤（誰貼的、答了沒）與評分；沒有的那一題就沒有那一格，列上的標籤是空的', async () => {
+    const { search, turns, write } = setup();
+    const script = new LogScript();
+    const labeled = script.answered('有標籤', '答');
+    script.label(labeled, ['jia'], 'unanswered', 'turn/label-correction');
+    const rated = script.ask('有評分');
+    script.rate(script.reply('答'), 'negative');
+    script.end();
+    write('t', script, account('alice'));
+    write('plain', one('都沒有'), account('alice'));
+    const { searchId, items } = await search('dev');
+    const response = await turns('dev', searchId, 't');
+    expect(await response.json()).toEqual({
+      state: 'ready',
+      turns: [
+        {
+          turnSeq: labeled,
+          askedAt: expect.any(Number) as number,
+          question: '有標籤',
+          outcome: 'completed',
+          label: { topics: ['jia'], status: 'unanswered', source: 'correction' },
+        },
+        {
+          turnSeq: rated,
+          askedAt: expect.any(Number) as number,
+          question: '有評分',
+          outcome: 'completed',
+          rating: 'negative',
+        },
+      ],
+    });
+    expect(items.find((item) => item.threadId === 'plain')?.topics).toEqual([]);
+  });
+
   it('一段對話命中好幾題：列上是最近那一題，標籤合起來不重複', async () => {
     const { search, write } = setup();
     const script = new LogScript();
@@ -251,8 +307,8 @@ describe('條件', () => {
     ]);
   });
 
-  it('條件不對回 400：日期不存在、空的關鍵字、多一格、本文不是 JSON', async () => {
-    const { call, search } = setup();
+  it('條件不對回 400：日期不存在、空的關鍵字、多一格、本文不是 JSON（型別不對是 415，字寫壞是 400）', async () => {
+    const { call, callRaw, search } = setup();
     await search('dev');
     for (const filter of [{ from: '2026-02-30' }, { keyword: '  ' }, { scope: [] }]) {
       expect(await errorOf(await call('dev', CONVERSATION_SEARCH_PATH, { filter }))).toEqual([
@@ -264,6 +320,10 @@ describe('條件', () => {
       (await call('dev', CONVERSATION_SEARCH_PATH, {}, { 'content-type': 'text/plain' })).status,
     ).toBe(415);
     expect(await errorOf(await call('dev', CONVERSATION_TURNS_PATH, {}))).toEqual([400, 'invalid']);
+    expect(await errorOf(await callRaw('dev', CONVERSATION_SEARCH_PATH, '{'))).toEqual([
+      400,
+      'invalid',
+    ]);
   });
 });
 
@@ -308,6 +368,17 @@ describe('誰看得到', () => {
     expect(named).toEqual(await shape({ owners: [{ kind: 'account', userId: 'nobody' }] }));
     expect(named.items).toEqual([]);
     expect(named.summary).not.toHaveProperty('outOfScopeTurns');
+  });
+
+  it('嵌入身分的使用者代號剛好等於某個一般使用者帳號：不是那個帳號，買方管理員看不到', async () => {
+    const { history, search, write } = setup();
+    write('of-embed-alice', one('嵌入的'), embed('alice'));
+    expect(await errorOf(await history('buyer', 'of-embed-alice'))).toEqual([
+      404,
+      'thread_not_found',
+    ]);
+    expect((await search('buyer')).items).toEqual([]);
+    expect((await history('dev', 'of-embed-alice')).status).toBe(200);
   });
 
   it('開發者管理員：全部都列，沒有「另有幾題」', async () => {
@@ -572,6 +643,9 @@ describe('唯讀歷史', () => {
     );
     expect(earlier.page).toMatchObject({ firstSeq: 0, hasMore: false });
     expect(audits.at(-1)).toMatchObject({ event: 'conversation_view', beforeSeq: firstSeq });
+    const until = asked[10]! - 1;
+    const cut = await read(await history('dev', 't', `&throughSeq=${String(until)}`));
+    expect(cut.page.throughSeq).toBe(until);
   });
 
   it('跑到一半死掉的那一輪收成結束；還在跑的原樣', async () => {
@@ -618,10 +692,42 @@ describe('唯讀歷史', () => {
       expect(await errorOf(await history('dev', 't', query)), query).toEqual([400, 'invalid']);
     }
     expect((await history('dev', '')).status).toBe(400);
+    expect((await call('dev', CONVERSATION_HISTORY_PATH)).status).toBe(400);
     expect((await call('dev', CONVERSATION_HISTORY_PATH, {})).status).toBe(405);
     const navigated = { 'content-type': 'text/html' };
     const path = `${CONVERSATION_HISTORY_PATH}?threadId=t`;
     expect((await call('dev', path, undefined, navigated)).status).toBe(415);
+  });
+});
+
+describe('不是預期裡的錯', () => {
+  it('往外拋，不說成參數不對、找不到或日誌讀不了', async () => {
+    const boom = new TypeError('程式寫錯了');
+    const fail = async () => Promise.reject(boom);
+    const broken = setup({ stats: { query: fail, rows: fail }, open: fail });
+    await expect(broken.call('dev', CONVERSATION_SEARCH_PATH, { filter: {} })).rejects.toBe(boom);
+    await expect(broken.history('buyer', 't')).rejects.toBe(boom);
+    const header = { schemaVersion: 1, id: 't', createdAt: '', cwd: CWD } as never;
+    const unfoldable = setup({
+      open: async () => ({ header, deleted: false, read: async () => [undefined] as never }),
+    });
+    await expect(unfoldable.history('dev', 't')).rejects.toBeInstanceOf(TypeError);
+  });
+
+  it('稽核寫不進去、日誌讀不了：原因寫進伺服器日誌', async () => {
+    const { search, history, write, state, warnings, sessionsDir } = setup();
+    write('t', one('問'), account('alice'));
+    write('header', one('問'), account('alice'));
+    writeFileSync(sessionPathsIn(sessionsDir, 'header').log, '不是 JSON\n');
+    await search('dev');
+    expect(warnings).toEqual([]);
+    state.auditFails = true;
+    await history('dev', 't');
+    await history('dev', 'header');
+    expect(warnings).toEqual([
+      expect.stringMatching(/稽核紀錄寫不進去.*磁碟滿了/u),
+      expect.stringMatching(/日誌讀不了/u),
+    ]);
   });
 });
 

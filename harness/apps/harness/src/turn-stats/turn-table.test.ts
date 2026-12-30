@@ -1127,6 +1127,12 @@ describe('查詢', () => {
     ],
     ['一個帳號', { owners: [{ kind: 'account', userId: 'bob' }] }, ['Budget 100%_a 上限']],
     ['一個嵌入方', { owners: [{ kind: 'embed', embedder: 'hr' }] }, ['嵌入 hr']],
+    [
+      '一個嵌入方的一個使用者',
+      { owners: [{ kind: 'embed', embedder: 'erp', userId: 'amy' }] },
+      ['嵌入 erp'],
+    ],
+    ['嵌入方裡沒有的使用者', { owners: [{ kind: 'embed', userId: 'bob' }] }, []],
     ['沒記擁有者', { owners: [{ kind: 'none' }] }, ['以前的']],
     ['空的擁有者', { owners: [] }, []],
     ['標籤', { topics: ['procedure', 'it-support'] }, ['印表機壞了', '採購怎麼報帳']],

@@ -5,6 +5,7 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import {
   CONVERSATION_HISTORY_PATH,
@@ -21,6 +22,10 @@ import { HARNESS_HOME_ENV } from '../harness-home.js';
 import { startScriptedServe } from '../scripted-serve.js';
 import { PROCESS_MODEL_UNDER_TEST, SERVE_TEST_TIMEOUT_MS } from '../serve-under-test.fixture.js';
 import { useTempDirs } from '../temp-dirs.testkit.js';
+
+const PERSISTENCE_OFF_PATCH = fileURLToPath(
+  new URL('../settings/persistence-off.patch.yml', import.meta.url),
+);
 
 const { tempDir } = useTempDirs();
 const cleanups: (() => Promise<void>)[] = [];
@@ -108,6 +113,33 @@ describe.skipIf(PROCESS_MODEL_UNDER_TEST === 'per-thread')('單行程的 serve',
         by: 'buyer',
       });
       expect(audit.map(({ event }) => event)).toContain('conversation_view');
+    },
+    SERVE_TEST_TIMEOUT_MS,
+  );
+
+  it(
+    '設定把落盤關掉：照樣起得來，檢索說沒有保存對話，歷史是找不到',
+    async () => {
+      const { running, close } = await startScriptedServe([{ content: '' }], {
+        env: { [HARNESS_HOME_ENV]: tempDir('nx-search-serve-') },
+        argv: ['--patch', PERSISTENCE_OFF_PATCH],
+      });
+      cleanups.push(close);
+      const fetch = fetchWithCookie(
+        await loginToServe(running, { as: { id: 'dev', role: 'developer-admin' } }),
+      );
+      const headers = { 'content-type': 'application/json' };
+      const searched = await fetch(new URL(CONVERSATION_SEARCH_PATH, `${running.url}/`), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ filter: {} }),
+      });
+      expect(await searched.json()).toEqual({ state: 'unavailable', reason: 'no-session-log' });
+      const read = await fetch(
+        new URL(`${CONVERSATION_HISTORY_PATH}?threadId=t`, `${running.url}/`),
+        { headers },
+      );
+      expect(read.status).toBe(404);
     },
     SERVE_TEST_TIMEOUT_MS,
   );
