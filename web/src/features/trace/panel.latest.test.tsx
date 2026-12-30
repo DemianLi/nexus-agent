@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RightSidebarToggle } from '@/app/right-sidebar/right-sidebar';
 import { OverviewView } from '@/features/trace/overview-view';
 import { TRACE_MORE_TURNS_LABEL, TURN_PAGE } from '@/features/trace/panel';
+import { TRACE_LOCATE_LABEL } from '@/features/trace/row';
 import { ROW_PAGE, TurnGroup } from '@/features/trace/groups';
 import { traceModel } from '@/features/trace/view';
 import { createTrajectoryPuller } from '@/features/trace/trajectory-pull';
@@ -586,41 +587,41 @@ describe('「看這一輪」：收著的列、在「顯示更早的輪」後面'
   });
 });
 
-describe('推送只帶最新一輪的細節（重新整理後的真實形狀）', () => {
-  /** 四句話；推送只有第 4 輪的細節，前三輪是摘要。 */
-  function reloaded() {
-    const script = new Script();
-    const frames: Event[] = [];
-    for (const n of [1, 2, 3, 4]) {
-      frames.push(
-        script.running(),
-        ...script.human(`history-${n * 100}`, `第 ${n} 句`),
-        ...script.ai(`a${n}`, { text: `第 ${n} 則回覆` }),
-        script.completed(),
-      );
-    }
-    const trajectory = view(
-      [
-        turn(4, {
-          calls: [
-            call(40, {
-              reply: {
-                seq: 41,
-                time: T,
-                messageId: 'run-a4',
-                textChars: 1,
-                reasoningChars: 0,
-                toolCalls: 0,
-              },
-            }),
-          ],
-        }),
-      ],
-      { digests: [digest(1, { toolErrors: 1 }), digest(2), digest(3)] },
+/** 四句話；推送只有第 4 輪的細節，前三輪是摘要。 */
+function reloaded() {
+  const script = new Script();
+  const frames: Event[] = [];
+  for (const n of [1, 2, 3, 4]) {
+    frames.push(
+      script.running(),
+      ...script.human(`history-${n * 100}`, `第 ${n} 句`),
+      ...script.ai(`a${n}`, { text: `第 ${n} 則回覆` }),
+      script.completed(),
     );
-    return withTrajectory(reduceAll(emptyConversation(), frames), script, trajectory);
   }
+  const trajectory = view(
+    [
+      turn(4, {
+        calls: [
+          call(40, {
+            reply: {
+              seq: 41,
+              time: T,
+              messageId: 'run-a4',
+              textChars: 1,
+              reasoningChars: 0,
+              toolCalls: 0,
+            },
+          }),
+        ],
+      }),
+    ],
+    { digests: [digest(1, { toolErrors: 1 }), digest(2), digest(3)] },
+  );
+  return withTrajectory(reduceAll(emptyConversation(), frames), script, trajectory);
+}
 
+describe('推送只帶最新一輪的細節（重新整理後的真實形狀）', () => {
   it('收著的一列看得出失敗，每一輪只列一次', async () => {
     mount(reloaded());
     await act(async () => {});
@@ -927,5 +928,70 @@ describe('判斷的兩個方向', () => {
   it('沒有掛著中斷：標頭沒有 `waiting` 這一格', () => {
     const { state } = scenario([{}]);
     expect('waiting' in traceModel(state).turns.at(-1)!.head!).toBe(false);
+  });
+
+  it('別的輪只有摘要、「看這一輪」指到細節已經有的那一輪：不拉', async () => {
+    const trajectoryTurn = vi.fn(() => new Promise<never>(() => {}));
+    function Probe() {
+      const api = useRightSidebar();
+      return (
+        <button type="button" onClick={() => api?.revealTurn(400)}>
+          看這一輪
+        </button>
+      );
+    }
+    localStorage.setItem(LAYOUT_KEY_PREFIX + 't', JSON.stringify(open));
+    render(
+      <WithRightSidebar
+        sources={{
+          conversation: createConversationStore(reloaded()),
+          trajectoryPull: createTrajectoryPuller({ trajectoryTurn }, 't'),
+        }}
+      >
+        <RightSidebarToggle />
+        <Probe />
+      </WithRightSidebar>,
+    );
+    await act(async () => {});
+    trajectoryTurn.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: '看這一輪' }));
+    await act(async () => {});
+    expect(trajectoryTurn).not.toHaveBeenCalled();
+  });
+
+  it('沒有 `turn/start` 位置的組：內文沒載入的呼叫不畫定位鈕', () => {
+    render(
+      <TurnGroup
+        turn={{
+          key: 'k',
+          legacy: true,
+          rows: [
+            {
+              kind: 'call',
+              key: 'call-1',
+              target: undefined,
+              n: 1,
+              time: T,
+              toolCount: 0,
+              retryCount: 0,
+              system: 'none',
+              header: 'none',
+              hasContent: true,
+              loaded: false,
+            },
+          ],
+        }}
+        latest
+        open={false}
+        onToggle={() => {}}
+        names={new Map()}
+        missing={undefined}
+        revealed={false}
+        onLocate={() => {}}
+        canLoadThrough
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /^模型呼叫 #1/ }));
+    expect(screen.queryByRole('button', { name: new RegExp(TRACE_LOCATE_LABEL) })).toBeNull();
   });
 });

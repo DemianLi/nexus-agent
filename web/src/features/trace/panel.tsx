@@ -445,7 +445,7 @@ const Timeline = memo(function Timeline({
             <Digests
               digests={model.digests}
               omitted={model.omitted}
-              reveal={revealIn === 'digests' && !pullHold ? placed : undefined}
+              reveal={pullHold ? undefined : placed}
               statusOf={statusFor}
               onPull={onPull}
               onArm={onArm}
