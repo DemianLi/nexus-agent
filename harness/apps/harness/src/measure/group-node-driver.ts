@@ -248,7 +248,6 @@ const capacityRow = (more = ''): string => `- id: thread-capacity
     maxProcesses: 50
     warmProcesses: 0
     idleEvictAfterMs: 0
-    readOnlyIdleEvictAfterMs: 0
 ${more}`;
 
 /** 這個驅動跑在 tsx 底下；被量的行程拿掉 loader 設定，是純 node。 */
@@ -983,15 +982,16 @@ export class Baseline implements Subject {
     return this.#children('nexus-composition ');
   }
 
+  /** 開一條，下行留著不關：斷了就是前台放手，只開沒送話的那一對馬上被監督行程收掉。 */
   async open(thread: string): Promise<number> {
     const t0 = now();
-    const abort = new AbortController();
-    await this.client.openEvents(thread, { signal: abort.signal });
-    abort.abort();
+    await this.client.openEvents(thread, { signal: this.#downlinks.signal });
     return round(now() - t0);
   }
+  readonly #downlinks = new AbortController();
 
   async stop(): Promise<void> {
+    this.#downlinks.abort();
     await stopServe(this.proc);
     rmSync(this.at.dir, { recursive: true, force: true });
   }
