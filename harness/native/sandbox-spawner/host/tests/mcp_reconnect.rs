@@ -1142,6 +1142,21 @@ fn opens_without_tools(rig: &mut Rig, open: u64, config: &Value, fail_on_startup
     assert!(why.contains("still connecting"), "{why}");
 }
 
+/// 等到橋回報的狀態裡有 `want` 這一段 JSON。
+fn until_status(rig: &mut Rig, want: &str) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut id = 1_000;
+    loop {
+        let report = rig.control(id, Action::Status);
+        if report.contains(want) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "等不到 {want}：{report}");
+        thread::sleep(Duration::from_millis(5));
+        id += 1;
+    }
+}
+
 /// server 行程沒重起、卡住的那個 `initialize` 永遠不回、只回新的請求：到期之後的下一次 `open` 一回來就有工具，不必按重連。
 /// 沒寫 `failOnStartupError` 的到期就自己重送，不等下一次 `open`。
 #[test]
@@ -1160,13 +1175,16 @@ fn 舊的_initialize_永遠不回_下一次_open_就有工具_不必重連() {
                 "reconnect": { "initialDelayMs": 20, "maxDelayMs": 40 },
             }),
         );
-        let started = Instant::now();
         opens_without_tools(&mut rig, 1, &config, fail_on_startup_error);
         assert_eq!(seen.load(Ordering::SeqCst), 1, "還在等第一個");
         stuck.store(false, Ordering::SeqCst);
-        thread::sleep(Duration::from_millis(7_500).saturating_sub(started.elapsed()));
-        let resent = seen.load(Ordering::SeqCst);
-        assert_eq!(resent, if fail_on_startup_error { 1 } else { 2 });
+        let (status, sent) = if fail_on_startup_error {
+            (r#""gave-up""#, 1)
+        } else {
+            (r#""connected""#, 2)
+        };
+        until_status(&mut rig, status);
+        assert_eq!(seen.load(Ordering::SeqCst), sent);
         let opened = rig.open_as(2, &config).expect("綁得到");
         assert_eq!(opened.warning, None);
         assert!(opened.tools.contains("echo"), "{}", opened.tools);
@@ -1189,6 +1207,15 @@ fn 握手卡住時_server_行程重起_下一次_open_就有工具_不必重連(
         );
         opens_without_tools(&mut rig, 1, &config, fail_on_startup_error);
         server.kill();
+        // 橋還沒看到斷線時開的，等的是舊的那一次，拿到的是它的失敗。沒放棄的那一種在等第一次重試。
+        until_status(
+            &mut rig,
+            if fail_on_startup_error {
+                r#""gave-up""#
+            } else {
+                r#""attempt":1"#
+            },
+        );
         stuck.store(false, Ordering::SeqCst);
         server.restart();
         let opened = rig.open_as(2, &config).expect("綁得到");
