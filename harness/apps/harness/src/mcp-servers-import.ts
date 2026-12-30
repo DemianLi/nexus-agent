@@ -216,13 +216,12 @@ function convertServer(
     transport === 'stdio'
       ? { env: convertValues('env', server['env'], problem, credentials) }
       : { headers: convertValues('headers', server['headers'], problem, credentials) };
-  const connection = Object.fromEntries(
-    Object.entries({
-      transport,
-      ...(transport === 'stdio' ? { command, args } : { url }),
-      ...values,
-    }).filter(([, value]) => value !== undefined),
-  );
+  // 沒寫的欄位是 undefined：設定解析當成缺席，印成 YAML 也不會出現。
+  const connection = {
+    transport,
+    ...(transport === 'stdio' ? { command, args } : { url }),
+    ...values,
+  };
   const config = { serverName, connection };
   const checked = mcpConfigSchema.safeParse(config);
   if (!checked.success) {

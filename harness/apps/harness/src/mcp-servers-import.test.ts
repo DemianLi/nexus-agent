@@ -97,6 +97,10 @@ describe('收下的', () => {
     ]);
   });
 
+  it('url 裡名字像金鑰但沒有值，放行', () => {
+    expect(connectionOf({ url: 'https://h/mcp?token=' })).toMatchObject({ transport: 'http' });
+  });
+
   it.each([
     [['--token', '--verbose']],
     [['--token=']],
@@ -148,6 +152,8 @@ describe('拒絕的', () => {
     ['url 帳密', { url: `https://u:${S}@h/mcp` }, 'connection.url'],
     ['url 參數', { url: `https://h/mcp?v=1&api_key=${S}` }, 'url 的參數'],
     ['url 片段', { url: `https://h/mcp#access_token=${S}` }, 'url 的參數'],
+    ['url 參數後的片段', { url: `https://h/mcp?v=1#access_token=${S}` }, 'url 的參數'],
+    ['args 不是字串', { command: 'x', args: [1] }, 'connection.args.0'],
     ['args 分開', { command: 'x', args: ['--api-key', S] }, 'args.0'],
     ['args 黏著', { command: 'x', args: [`--token=${S}`] }, 'args.0'],
     ['args 指派', { command: 'x', args: ['-e', `API_KEY=${S}`] }, 'args.1'],
@@ -187,7 +193,8 @@ describe('拒絕的', () => {
   });
 
   it.each<[unknown, string]>([
-    [[], '要是一張表'],
+    [[], '片段要是一張表'],
+    [null, '片段要是一張表'],
     [{ servers: {}, inputs: [] }, 'VS Code'],
     [{ mcpServers: { a: { command: 'x' } }, extra: 1 }, '最外層不認得的欄位：extra'],
     [{}, '至少有一台'],
@@ -262,7 +269,9 @@ describe('import-mcp 指令', () => {
   it.each([[['import-mcp']], [['import-mcp', '--file', '']], [['import-mcp', 'x', '--file', '-']]])(
     '用法錯 %j',
     async (bad) => {
-      expect((await run(bad, '{}')).code).toBe(2);
+      const { code, err } = await run(bad, '{}');
+      expect(code).toBe(2);
+      expect(err).toContain('用法：plugin');
     },
   );
 });

@@ -290,7 +290,7 @@ patch 檔的改動不會記進變更紀錄。能用 `nexus-plugin` 改的，就�
 2. 打開 `extra.yml` 檢查一次再放上主機。名字看不出是金鑰的明文（例如資料庫連線字串裡的密碼）認不出來，會原樣印出。
 3. 畫面上列出的名字，照[把憑證交給 MCP server](shared-host.md#把憑證交給-mcp-server)寫進憑證檔。然後從上面的第 2 步繼續。
 
-只收 `stdio`、`http`、`streamable-http`，不收 `sse`、VS Code 的 `servers` 和別的欄位。`env` 整格是 `${NAME}`、header 是「前綴接 `${NAME}`」時轉成憑證引用，別處的 `${` 一律拒絕。名字含 KEY、TOKEN、SECRET、PASSWORD 或是 `Authorization` 的地方直接寫了值，也拒絕。憑證值不到 8 個字元連不上，不是秘密的短值自己改寫成字面值。
+只收 `stdio`、`http`、`streamable-http`，不收 `sse`、VS Code 的 `servers` 和別的欄位。`env` 整格是 `${NAME}`、header 是「前綴接 `${NAME}`」時轉成憑證引用（`Authorization` 與名字像金鑰的 header，前綴只收 `Bearer` 這類一個詞），別處的 `${` 一律拒絕。名字含 KEY、TOKEN、SECRET、PASSWORD 或是 `Authorization` 的地方直接寫了值，也拒絕。憑證值不到 8 個字元連不上，不是秘密的短值自己改寫成字面值。
 
 ## 改 persona 和組織規則
 
