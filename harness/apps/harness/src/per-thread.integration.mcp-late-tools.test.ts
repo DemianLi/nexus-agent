@@ -5,10 +5,10 @@
  * 退避拉到比測試長，連得回來只可能是使用者那一句叫起來的。怎麼起、什麼時候跳過見 `per-thread.fixture.ts`。
  */
 
+import { once } from 'node:events';
 import { writeFile } from 'node:fs/promises';
 import { createServer, request as httpRequest } from 'node:http';
 import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
 
 import { MCP_SERVER_STATE_MARKER } from '@nexus/tools';
@@ -27,6 +27,7 @@ import { startSessionHttp } from '../../../packages/nexus-plugin-mcp/src/http-fi
 import { MEMO_TEXT, MEMO_URI } from '../../../packages/nexus-plugin-mcp/src/resource-fixtures.js';
 import { CREDENTIALS_FILE } from './credentials.js';
 import { approvalAt, fetchWithCookie, foldTurn, wireTextOf as textOf } from './fixtures.js';
+import { freePort } from './free-port.fixture.js';
 import { fakeEndpoint, isMainCall } from './log-derived-history.fixture.js';
 import {
   COMPOSITION_MODES,
@@ -90,11 +91,12 @@ async function startGate() {
         else forward();
       });
     });
-    await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve));
+    server.listen(port, '127.0.0.1');
+    await once(server, 'listening');
     return server;
   };
-  let server: Server | undefined = await listen(0);
-  const { port } = server.address() as AddressInfo;
+  const port = await freePort();
+  let server: Server | undefined;
   const down = async (): Promise<void> => {
     const closing = server;
     server = undefined;
@@ -104,7 +106,6 @@ async function startGate() {
     );
   };
   onTestFinished(down);
-  await down();
   return {
     url: `http://127.0.0.1:${String(port)}/mcp`,
     count: (method: string) => received.filter((each) => each === method).length,
