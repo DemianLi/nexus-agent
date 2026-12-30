@@ -222,7 +222,6 @@ mod bridge {
             open: 1,
             server: Box::new(Server::parse(config).expect("設定")),
             elicitation: false,
-            must_connect: false,
         });
         match wait_for(bridge, |o| matches!(o, Outcome::Opened { .. })) {
             Outcome::Opened { result, .. } => result,
@@ -535,7 +534,6 @@ mod bridge {
             open: 1,
             server: Box::new(Server::parse(&config).expect("設定")),
             elicitation: false,
-            must_connect: false,
         });
         let pid = read_pid(&pid_file);
         bridge.send(Command::Shutdown);
@@ -559,7 +557,6 @@ mod bridge {
             open: 1,
             server: Box::new(Server::parse(&config).expect("設定")),
             elicitation: false,
-            must_connect: false,
         });
         wait_exists(&mark);
         let pid = read_pid(&pid_file);
@@ -592,7 +589,6 @@ mod bridge {
             open: 1,
             server: Box::new(server),
             elicitation: false,
-            must_connect: false,
         });
         // 先拿 pid：連線失敗後監督者會重連，pid 檔之後會被新的子行程覆寫。
         wait_exists(&mark);
@@ -639,7 +635,6 @@ mod bridge {
             open: 1,
             server: Box::new(server),
             elicitation: false,
-            must_connect: false,
         });
         let opened = match wait_for(&bridge, |o| matches!(o, Outcome::Opened { .. })) {
             Outcome::Opened { result, .. } => result.expect("沒寫 failOnStartupError 照樣 Ok"),
@@ -1227,7 +1222,6 @@ mod bridge {
             open: 1,
             server: Box::new(Server::parse(&stderr_config(script)).expect("設定")),
             elicitation: false,
-            must_connect: false,
         });
         let (opened, mut lines) = wait_logging(&bridge, |o| matches!(o, Outcome::Opened { .. }));
         let Outcome::Opened { result, .. } = opened else {
