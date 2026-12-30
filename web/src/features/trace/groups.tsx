@@ -121,12 +121,11 @@ export function TurnGroup({
   const running = head !== undefined && (head.end === undefined || head.waiting !== undefined);
   const now = useServerNow(running);
   // 進行中：跟時間線同一個終點（沒有 server 時鐘的樣本就停在已知的最後一刻，兩邊一樣）。
-  const elapsedMs =
-    head === undefined || !running
-      ? head?.durationMs
-      : now === undefined && timeline === undefined
-        ? undefined
-        : timelineAxis(timeline ?? [], { time: head.time, running }, now).end - head.time;
+  const elapsedMs = !running
+    ? head?.durationMs
+    : now === undefined && timeline === undefined
+      ? undefined
+      : timelineAxis(timeline ?? [], { time: head.time, running }, now).end - head.time;
   const expanded = latest || open;
   return (
     <section
