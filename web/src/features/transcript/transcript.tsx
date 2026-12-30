@@ -25,7 +25,7 @@
 
 import { Activity, ArrowDown, GitBranch, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { flushSync } from 'react-dom';
 
 import type {
@@ -91,7 +91,11 @@ import { groupToolRuns, isLineTool, toolRunOf } from '@/features/transcript/tool
 import type { GroupedItem } from '@/features/transcript/tool-runs';
 import { ReplayEndDivider, replayEndIndex } from '@/features/transcript/replay-end';
 import type { ReplayEnd } from '@/features/transcript/replay-end';
-import { registerRunExpander, registerTranscriptScroller } from '@/features/transcript/locate';
+import {
+  markTranscriptItem,
+  registerRunExpander,
+  registerTranscriptScroller,
+} from '@/features/transcript/locate';
 import { FEEDBACK_COPY, isRatable } from '@/features/feedback';
 import {
   FORK_LABEL,
@@ -629,6 +633,24 @@ function ScrollerRegistration() {
   return null;
 }
 
+/** 掛上時捲到指定的那一則並標示，不停在最新。不畫任何東西。 */
+function RevealOnOpen({
+  id,
+  viewport,
+}: {
+  readonly id: string;
+  readonly viewport: RefObject<HTMLDivElement | null>;
+}) {
+  const { scrollToMessage } = useMessageScroller();
+  useEffect(() => {
+    if (!scrollToMessage(id, { align: 'start', behavior: 'auto' })) return;
+    const items = viewport.current?.querySelectorAll<HTMLElement>('[data-message-id]') ?? [];
+    const item = [...items].find((each) => each.dataset.messageId === id);
+    if (item !== undefined) markTranscriptItem(item);
+  }, [id, viewport, scrollToMessage]);
+  return null;
+}
+
 const OUTLINE_WHEN_VIEWPORT_FOCUSED =
   'has-[>[data-slot=message-scroller-viewport]:focus-visible]:outline-2 has-[>[data-slot=message-scroller-viewport]:focus-visible]:-outline-offset-2 has-[>[data-slot=message-scroller-viewport]:focus-visible]:outline-ring has-[>[data-slot=message-scroller-viewport]:focus-visible]:outline-solid';
 
@@ -642,6 +664,7 @@ export function Transcript({
   deliverableDownload,
   replay,
   head,
+  reveal,
 }: {
   state: ConversationState;
   /** 哪幾則是這一次看著它長出來的（`useFreshItems`，在常駐的元件裡算）。 */
@@ -662,6 +685,11 @@ export function Transcript({
   replay?: { readonly ids: ReadonlySet<string>; readonly end: ReplayEnd };
   /** 排在所有訊息前面的那一格（第一頁歷史拿不回來的那一句）。 */
   head?: ReactNode;
+  /**
+   * 打開時停在這一則，不停在最新。唯讀檢視用：它蓋在對話頁上面，兩個對話區同時掛著，所以給了這一格的不登記定位
+   * （`features/transcript/locate.ts` 只認一個對話區）。
+   */
+  reveal?: string;
 }) {
   const answers = useMemo(() => pairAnswers(state.entries), [state.entries]);
   // 串流中 `entries` 每一格都換；名字表內容沒變就回同一份，工具卡的 memo（`toStep` 裡的 diff、讀檔、搜尋）才擋得住。
@@ -674,17 +702,17 @@ export function Transcript({
   useEffect(() => {
     groupedRef.current = grouped;
   }, [grouped]);
-  useEffect(
-    () =>
-      registerRunExpander((entryId) => {
-        const run = toolRunOf(groupedRef.current, entryId);
-        if (run === undefined) return false;
-        // 同步畫出來：定位接著就要找那一格、量它的位置。
-        flushSync(() => setOpenRuns((current) => new Set(current).add(run)));
-        return true;
-      }),
-    [],
-  );
+  const locatable = reveal === undefined;
+  useEffect(() => {
+    if (!locatable) return;
+    return registerRunExpander((entryId) => {
+      const run = toolRunOf(groupedRef.current, entryId);
+      if (run === undefined) return false;
+      // 同步畫出來：定位接著就要找那一格、量它的位置。
+      flushSync(() => setOpenRuns((current) => new Set(current).add(run)));
+      return true;
+    });
+  }, [locatable]);
   const renderEntry = (entry: ConversationEntry) => {
     const answer = answers.get(entry.id);
     return (
@@ -776,8 +804,12 @@ export function Transcript({
   }, [loadingEarlier, handoff]);
 
   return (
-    <MessageScrollerProvider autoScroll>
-      <ScrollerRegistration />
+    <MessageScrollerProvider autoScroll={reveal === undefined}>
+      {reveal === undefined ? (
+        <ScrollerRegistration />
+      ) : (
+        <RevealOnOpen id={reveal} viewport={viewport} />
+      )}
       <MessageScroller className={cn('min-h-0 flex-1', OUTLINE_WHEN_VIEWPORT_FOCUSED)}>
         <MessageScrollerViewport
           ref={viewport}

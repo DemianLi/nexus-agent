@@ -81,6 +81,7 @@ import {
   DELIVERABLES_PRESENTED,
   HISTORY_PAGE_MAX_BYTES,
   HISTORY_PAGE_MESSAGES,
+  historyEntryId,
   INBOX,
   MODEL_USAGE,
   PLAN_MODE,
@@ -336,7 +337,7 @@ function noticeFrames(
   }>,
   text: string,
 ): Event[] {
-  const id = `history-${event.seq}`;
+  const id = historyEntryId(event.seq);
   if (source.kind === 'subagent-settled')
     return [customFrame(event.time, settleNoticeData(id, source.reason, source.cause))];
   if (source.kind === 'agent-message' && source.senderSessionId !== undefined)
@@ -968,7 +969,7 @@ export function historyFrames(
             ...message(
               event.time,
               'human',
-              `history-${event.seq}`,
+              historyEntryId(event.seq),
               event.data.text,
               false,
               undefined,
@@ -990,7 +991,7 @@ export function historyFrames(
             ...message(
               event.time,
               'human',
-              `history-${event.seq}`,
+              historyEntryId(event.seq),
               textOf(event.data.message),
               false,
               undefined,
@@ -1021,7 +1022,7 @@ export function historyFrames(
             ...message(
               event.time,
               'ai',
-              `history-${event.seq}`,
+              historyEntryId(event.seq),
               text,
               event.data.interrupted,
               loggedMessageId(event.data.message),

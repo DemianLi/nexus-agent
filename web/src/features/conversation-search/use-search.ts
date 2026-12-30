@@ -1,0 +1,115 @@
+import type { ConversationFilter, ConversationHit, ConversationSearchSummary } from '@nexus/wire';
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import { loadMore, startSearch, type Fetch, type Result } from '@/features/conversation-search/api';
+import { buildingText, FAILURE_TEXT, UNAVAILABLE_TEXT } from '@/features/conversation-search/copy';
+
+/** 還在整理時隔多久再問一次。 */
+export const BUILDING_POLL_MS = 1_000;
+
+export type SearchState =
+  | { readonly kind: 'idle' }
+  | { readonly kind: 'searching' }
+  | { readonly kind: 'building'; readonly text: string }
+  | { readonly kind: 'failed'; readonly text: string }
+  | {
+      readonly kind: 'ready';
+      readonly searchId: string;
+      readonly keyed: boolean;
+      readonly summary: ConversationSearchSummary;
+      readonly items: readonly ConversationHit[];
+      readonly nextOffset: number | null;
+      readonly loading: boolean;
+      /** 上一次載入下一批沒成的原因；有的話不自動再載。 */
+      readonly error?: string;
+    };
+
+export function failureText(result: Extract<Result<unknown>, { kind: 'failed' }>): string {
+  return result.failure === 'invalid' && result.message !== undefined
+    ? result.message
+    : FAILURE_TEXT[result.failure];
+}
+
+/** 指名了使用者，或有關鍵字：這時 server 不給「另有幾題」。 */
+function isKeyed({ keyword, owners }: ConversationFilter): boolean {
+  return (
+    keyword !== undefined ||
+    (owners ?? []).some((owner) => owner.kind !== 'none' && owner.userId !== undefined)
+  );
+}
+
+/** 一次查詢與它載入了的幾批。再查一次就放掉上一次，晚到的回應不算。 */
+export function useSearch({
+  fetch,
+  onSignedOut,
+}: {
+  readonly fetch?: Fetch | undefined;
+  readonly onSignedOut: () => void;
+}) {
+  const [state, setState] = useState<SearchState>({ kind: 'idle' });
+  const current = useRef<AbortController>(undefined);
+  useEffect(() => () => current.current?.abort(), []);
+
+  const search = useCallback(
+    async (filter: ConversationFilter): Promise<void> => {
+      current.current?.abort();
+      const { signal } = (current.current = new AbortController());
+      setState({ kind: 'searching' });
+      for (;;) {
+        const result = await startSearch(filter, fetch, signal);
+        if (signal.aborted) return;
+        if (result.kind === 'failed') {
+          if (result.failure === 'signed-out') return onSignedOut();
+          return setState({ kind: 'failed', text: failureText(result) });
+        }
+        const answer = result.value;
+        if (answer.state === 'unavailable') {
+          return setState({ kind: 'failed', text: UNAVAILABLE_TEXT[answer.reason] });
+        }
+        if (answer.state === 'ready') {
+          if (answer.summary === undefined) {
+            return setState({ kind: 'failed', text: FAILURE_TEXT.failed });
+          }
+          return setState({
+            kind: 'ready',
+            searchId: answer.searchId,
+            keyed: isKeyed(filter),
+            summary: answer.summary,
+            items: answer.items,
+            nextOffset: answer.nextOffset,
+            loading: false,
+          });
+        }
+        setState({ kind: 'building', text: buildingText(answer.done, answer.total) });
+        await new Promise((resolve) => setTimeout(resolve, BUILDING_POLL_MS));
+        if (signal.aborted) return;
+      }
+    },
+    [fetch, onSignedOut],
+  );
+
+  const more = useCallback(async (): Promise<void> => {
+    const signal = current.current?.signal;
+    if (state.kind !== 'ready' || state.loading || state.nextOffset === null) return;
+    const { error: _previous, ...rest } = state;
+    setState({ ...rest, loading: true });
+    const result = await loadMore(state.searchId, state.nextOffset, fetch, signal);
+    if (signal?.aborted === true) return;
+    const stop = (error: string) => setState({ ...rest, loading: false, error });
+    if (result.kind === 'failed') {
+      if (result.failure === 'signed-out') return onSignedOut();
+      return stop(failureText(result));
+    }
+    const answer = result.value;
+    if (answer.state === 'building') return stop(buildingText(answer.done, answer.total));
+    if (answer.state === 'unavailable') return stop(UNAVAILABLE_TEXT[answer.reason]);
+    setState({
+      ...rest,
+      items: [...rest.items, ...answer.items],
+      nextOffset: answer.nextOffset,
+      loading: false,
+    });
+  }, [state, fetch, onSignedOut]);
+
+  return { state, search, more };
+}

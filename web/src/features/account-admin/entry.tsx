@@ -1,5 +1,6 @@
 import { UsersRound } from 'lucide-react';
 import { lazy, useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -45,7 +46,12 @@ export function AccountAdminEntry({
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <AccountAdminDialog
+      open={open}
+      onOpenChange={setOpen}
+      {...(fetch === undefined ? {} : { fetch })}
+      onSignedOut={onSignedOut}
+    >
       <DialogTrigger
         render={
           <Button
@@ -59,6 +65,27 @@ export function AccountAdminEntry({
       >
         <UsersRound aria-hidden />
       </DialogTrigger>
+    </AccountAdminDialog>
+  );
+}
+
+/** 對話框本身。鈕不在這裡的（窄螢幕收進頂列的選單）由呼叫端給 `open`；`children` 是開它的鈕。 */
+export function AccountAdminDialog({
+  open,
+  onOpenChange,
+  fetch,
+  onSignedOut,
+  children,
+}: {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly fetch?: Fetch;
+  readonly onSignedOut: () => void;
+  readonly children?: ReactNode;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      {children}
       <DialogContent className="flex max-h-[calc(100svh-2rem)] flex-col sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{ADMIN_COPY.title}</DialogTitle>
