@@ -287,10 +287,12 @@ patch 檔的改動不會記進變更紀錄。能用 `nexus-plugin` 改的，就�
 手上是 server 說明文件給的 `mcpServers` JSON 時，第 1 步的內容可以用指令轉：
 
 1. 存成 `snippet.json`，執行 `nexus-plugin import-mcp --file - < snippet.json > extra.yml`。指令不寫任何檔；有一台或一格轉不了，整段都不轉。
-2. 打開 `extra.yml` 檢查一次再放上主機。有些明文認不出來，會原樣印出：名字沒有上面那幾個詞的（例如單獨一個位置參數、`--pwd`、`-u 帳號:密碼`、`Cookie`）、寫在網址路徑裡或另外編碼過的（例如 base64）、值以 `-` 開頭而且跟旗標分開寫的、沒有 `://` 的 `帳號:密碼@主機`。
+2. 打開 `extra.yml` 檢查一次再放上主機。沒有出現下面那些字、也不是網址帶 `@` 的明文，會原樣印出。
 3. 畫面上列出的名字，照[把憑證交給 MCP server](shared-host.md#把憑證交給-mcp-server)寫進憑證檔。然後從上面的第 2 步繼續。
 
-只收 `stdio`、`http`、`streamable-http`，不收 `sse`、VS Code 的 `servers` 和別的欄位。`env` 整格是 `${NAME}`、header 是「前綴接 `${NAME}`」時轉成憑證引用（`Authorization` 與名字像金鑰的 header，前綴只收 `Bearer` 這類一個詞），別處的 `${` 一律拒絕。名字含 KEY、TOKEN、SECRET、PASSWORD 或是 `Authorization` 的地方直接寫了值，以及網址帶 `帳號@` 或 `帳號:密碼@`，也拒絕。憑證值不到 8 個字元連不上，不是秘密的短值自己改寫成字面值。
+只收 `stdio`、`http`、`streamable-http`，不收 `sse`、VS Code 的 `servers` 和別的欄位。`env` 整格是 `${NAME}`、header 是「前綴接 `${NAME}`」時轉成憑證引用，別處的 `${` 一律拒絕。名字含 KEY、TOKEN、SECRET、PASSWORD 或是 `Authorization` 的 `env`、header 直接寫了值，拒絕；這種 header 的前綴只收 `Bearer` 這類一個詞。憑證值不到 8 個字元連不上，不是秘密的短值自己改寫成字面值。
+
+`command`、`args`、`url`、其他 `env` 與 header 的值和前綴，只要出現 KEY、TOKEN、SECRET、PASSWORD、AUTHORIZATION（不分大小寫，`%XX` 先還原也算），或 `://` 後面任何地方有 `@`，整串拒絕（前綴是一個詞加空格的不算）。擋錯了而且確定不是金鑰（例如 `--token-file`、`file://` 路徑裡的 `套件@版本`），照上面的樣子自己寫那一列。
 
 ## 改 persona 和組織規則
 

@@ -3,7 +3,8 @@
  *
  * - 一段裡只要有一台、一個欄位轉不了，整段都不轉（沒有部分成功）。
  * - 秘密不進設定檔：`env` 整格是 `${NAME}`、或 header 是「前綴接 `${NAME}`」時轉成憑證引用；其他 `${` 一律拒絕。
- *   名字像金鑰卻直接寫了值的也拒絕；名字看不出來的明文認不出來。
+ *   名字像金鑰卻直接寫了值的也拒絕。其他會印出去的字串照 {@link looksSecret} 整串拒絕，寧可多擋：
+ *   沒有那些字、也不是網址帶 `@` 的明文，會原樣印出。
  * - 訊息只寫 server 名、欄位路徑與形狀安全的欄位名，不寫使用者填的值。
  * - 列的形狀由 `@nexus/plugin-mcp` 那一列的 `Config` 判（照列名載入，同宿主掛列時），這裡不另寫一份。
  *
@@ -37,6 +38,22 @@ const TRAILING_REFERENCE = /^([\s\S]*)\$\{([^}]*)\}$/u;
 
 /** 授權類 header 的前綴只收空的或一個 scheme 詞（`Bearer `）；別的字串會是直接寫的金鑰。 */
 const SCHEME_PREFIX = /^(?:[A-Za-z]{1,16} +)?$/u;
+
+/** 出現就拒絕的字：出現在哪裡、後面接什麼都算。 */
+const SECRET_WORD = /KEY|TOKEN|SECRET|PASSWORD|AUTHORIZATION/iu;
+
+/** 網址後面任何地方有 `@`。 */
+const URL_WITH_AT = /:\/\/[\s\S]*@/u;
+
+const REFUSAL = '有像金鑰的字，或網址帶 @；確定不是金鑰就自己寫這一列';
+
+/** 這個字串可能帶著金鑰。原文與還原 `%XX` 之後的都看；不成對的 `%` 照原樣。 */
+function looksSecret(text: string): boolean {
+  const decoded = text.replace(/%([0-9a-f]{2})/giu, (_, hex: string) =>
+    String.fromCharCode(parseInt(hex, 16)),
+  );
+  return [text, decoded].some((each) => SECRET_WORD.test(each) || URL_WITH_AT.test(each));
+}
 
 /** 會被清單載入器或設定解析默默丟掉、拒收的鍵名。 */
 const UNUSABLE_KEYS = new Set(['__proto__', '__jsExpr']);
@@ -89,8 +106,8 @@ function convertValues(
       if (!item.includes('${')) {
         if (isSecretName(key) && item !== '') {
           problem(`${where} 直接寫了值；名字像金鑰的欄位請寫成 \${NAME}，值放憑證檔`);
-        } else if (hasInlineSecret(item)) {
-          problem(`${where} 的值裡直接寫了金鑰`);
+        } else if (looksSecret(item)) {
+          problem(`${where} 的值${REFUSAL}`);
         }
         return [[key, item]];
       }
@@ -109,80 +126,20 @@ function convertValues(
         );
         return [];
       }
-      if (hasInlineSecret(prefix)) {
-        problem(`${where} 的前綴裡直接寫了金鑰`);
-        return [];
-      }
-      if (field === 'headers' && isSecretName(key) && !SCHEME_PREFIX.test(prefix)) {
-        problem(`${where} 的前綴只能是一個像 Bearer 的詞加空格`);
-        return [];
+      if (!SCHEME_PREFIX.test(prefix)) {
+        if (field === 'headers' && isSecretName(key)) {
+          problem(`${where} 的前綴只能是一個像 Bearer 的詞加空格`);
+          return [];
+        }
+        if (looksSecret(prefix)) {
+          problem(`${where} 的前綴${REFUSAL}`);
+          return [];
+        }
       }
       credentials.add(name);
       return [[key, prefix === '' ? { credential: name } : { credential: name, prefix }]];
     }),
   );
-}
-
-/** 字串裡出現的「名字像金鑰」，含授權 header 的名字。 */
-const SECRET_WORD = /KEY|TOKEN|SECRET|PASSWORD|AUTHORIZATION/iu;
-
-/**
- * 一段字裡的「名字＝值」「名字: 值」，JSON 的 `"名字":"值"` 也算。值只往前看，所以 `--env=API_KEY=x` 兩層都對得到。
- * 空值不算：結尾、空引號、空陣列或空物件、查詢字串裡緊接下一個參數。
- */
-const NAMED_VALUE =
-  /([\w.\-[\]]+)["']?\s*([=:])(?!\s*(?:$|(?:""|'')(?:$|[\s,}\]&])|(?:\[\]|\{\})(?:$|[,}\]&])|&(?:$|[\w.-]+=)|,(?:$|\s*")))/gu;
-
-/** 一個字串裡空白分開的 `--token x`。 */
-const SPACED_FLAG =
-  /(?:^|\s)-{1,2}[\w.-]*(?:KEY|TOKEN|SECRET|PASSWORD|AUTHORIZATION)[\w.-]*\s+(?!-)\S/iu;
-
-/** 網址的帳號段：`://帳號@`，或密碼裡帶 `/`、`?`、`#` 的 `://帳號:密碼@`（`主機:埠` 不算）。 */
-const URL_USERINFO = /:\/\/(?:[^/?#\s]*@|[^/?#\s:@]*:(?!\d+(?:[/?#\s]|$))\S*@)/u;
-
-/** `//主機:埠` 與 `倉庫/映像:版本` 的冒號後面長這樣。 */
-const PORT_OR_TAG = /^(?:\d{1,5}|v?\d+(?:\.\d+)+[\w.-]*|latest)(?=$|[/?#\s])/u;
-
-/** 拿掉引號前的反斜線、解開 `%XX`：JSON 裡再包一層、網址編碼過的寫法。 */
-const unescaped = (text: string): string =>
-  text
-    .replace(/\\+(["'])/gu, '$1')
-    .replace(/%([0-9a-f]{2})/giu, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
-
-function matchesSecret(text: string): boolean {
-  if (URL_USERINFO.test(text) || SPACED_FLAG.test(text)) return true;
-  return [...text.matchAll(NAMED_VALUE)].some((match) => {
-    const rest = text.slice(match.index + match[0].length);
-    if (match[2] === ':' && text[match.index - 1] === '/' && PORT_OR_TAG.test(rest)) return false;
-    return SECRET_WORD.test(match[1] as string);
-  });
-}
-
-/** 這個字串裡直接寫了認得出來的金鑰。原文與解開跳脫後的都看。 */
-const hasInlineSecret = (text: string): boolean =>
-  matchesSecret(text) || matchesSecret(unescaped(text));
-
-/** `args` 裡直接寫的金鑰：單一個字串裡的，或旗標與值分成兩個。 */
-function secretArgument(args: readonly unknown[], index: number): boolean {
-  const arg = args[index];
-  if (typeof arg !== 'string') return false;
-  if (hasInlineSecret(arg)) return true;
-  const next = args[index + 1];
-  return (
-    arg.startsWith('-') &&
-    !arg.includes('=') &&
-    SECRET_WORD.test(arg) &&
-    typeof next === 'string' &&
-    !next.startsWith('-')
-  );
-}
-
-/** `url` 的查詢參數與 `#` 後面，名字像金鑰且有值。 */
-function secretInUrl(url: string): boolean {
-  const start = url.search(/[?#]/u);
-  if (start < 0) return false;
-  const params = new URLSearchParams(url.slice(start).replace(/[?#]/gu, '&'));
-  return [...params].some(([name, value]) => SECRET_NAME.test(name) && value !== '');
 }
 
 function convertServer(
@@ -238,28 +195,10 @@ function convertServer(
         ]
       : [['url', url]];
   for (const [where, value] of plain) {
-    if (typeof value === 'string' && value.includes('${')) {
-      problem(`${where} 裡有 \${…}；這一格不代入變數`);
-    }
+    if (typeof value !== 'string') continue;
+    if (value.includes('${')) problem(`${where} 裡有 \${…}；這一格不代入變數`);
+    if (looksSecret(value)) problem(`${where} ${REFUSAL}`);
   }
-  if (transport === 'stdio' && Array.isArray(args)) {
-    args.forEach((_, index) => {
-      if (secretArgument(args, index)) {
-        problem(`args.${String(index)} 是名字像金鑰的參數，直接寫了值`);
-      }
-    });
-  }
-  if (transport === 'stdio' && typeof command === 'string' && hasInlineSecret(command)) {
-    problem('command 裡直接寫了金鑰');
-  }
-  if (
-    transport === 'http' &&
-    typeof url === 'string' &&
-    (secretInUrl(url) || hasInlineSecret(url))
-  ) {
-    problem('url 裡直接寫了金鑰');
-  }
-
   const values =
     transport === 'stdio'
       ? { env: convertValues('env', server['env'], problem, credentials) }

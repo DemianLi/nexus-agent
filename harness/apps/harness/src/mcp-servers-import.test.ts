@@ -95,28 +95,19 @@ describe('收下的', () => {
     ]);
   });
 
-  it('url 裡名字像金鑰但沒有值，放行', async () => {
-    expect(await connectionOf({ url: 'https://h/mcp?token=' })).toMatchObject({
-      transport: 'http',
-    });
+  it.each([
+    [['-v', '--dir', '/d', '50%', '%zz']],
+    [['https://host.example:8443/x', '@scope/package', 'repo/server:1.2', 'user@host']],
+  ])('args %j 放行', async (args) => {
+    expect(await connectionOf({ command: 'x', args })).toMatchObject({ args });
   });
 
-  it.each([
-    [['--token', '--verbose']],
-    [['--token=']],
-    [['-e', 'GITHUB_TOKEN']],
-    [['--mode=fast', 'Accept: text/plain']],
-    [['--api-key']],
-    [['run', 'token', 'x']],
-    [['--token=', 'positional']],
-    [['--token', '-starts-with-dash', 'u:pw-0123456789@host']],
-    [['run --token --verbose']],
-    [['https://keycloak.example:8443/x', 'repo/token-server:1.2']],
-    [['--header', '{"X-Api-Key":""}', 'https://h:8443/a@b']],
-    [['repo/token-server:latest', 'https://token.example:8443', 'https://h/?token=&x=1']],
-    [["token=''", '{"apiKey":"","a":1}', '{"token":[]}', 'token=,']],
-  ])('args %j 沒有直接寫值，放行', async (args) => {
-    expect(await connectionOf({ command: 'x', args })).toMatchObject({ args });
+  it.each(['Token ', 'Bearer ', ''])('前綴「%s」接 ${NAME}：兩種 header 名都收', async (prefix) => {
+    const value = `${prefix}\${A}`;
+    const expected = prefix === '' ? { credential: 'A' } : { credential: 'A', prefix };
+    expect(
+      await connectionOf({ url: 'https://h', headers: { Authorization: value, X: value } }),
+    ).toMatchObject({ headers: { Authorization: expected, X: expected } });
   });
 });
 
@@ -157,39 +148,43 @@ describe('拒絕的', () => {
     ['X-API-Key', { url: 'https://h', headers: { 'X-API-Key': S } }, '直接寫了值'],
     ['前綴裡藏金鑰', { url: 'https://h', headers: { Authorization: `${S}\${A}` } }, '前綴只能'],
     ['url 帳密', { url: `https://u:${S}@h/mcp` }, 'connection.url'],
-    ['url 參數', { url: `https://h/mcp?v=1&api_key=${S}` }, 'url 裡直接寫了'],
-    ['url 片段', { url: `https://h/mcp#access_token=${S}` }, 'url 裡直接寫了'],
-    ['url 參數後的片段', { url: `https://h/mcp?v=1#access_token=${S}` }, 'url 裡直接寫了'],
+    ...(
+      [
+        ['密碼帶斜線', `postgresql://u:a/${S}@h/db`],
+        ['密碼帶井號', `postgresql://u:a#${S}@h/db`],
+        ['密碼帶問號', `postgresql://u:a?${S}@h/db`],
+        ['密碼帶空白', `postgresql://u:a ${S}@h/db`],
+        ['跳脫過的 JSON', `{\\"token\\":\\"${S}\\"}`],
+        ['斜線開頭', `/token:${S}`],
+        ['索引寫法', `headers[Authorization]=${S}`],
+        ['env 索引寫法', `env["API_KEY"]="${S}"`],
+        ['name／value 物件', `{"name":"API_KEY","value":"${S}"}`],
+        ['旗標本身', '--token'],
+        ['& 開頭的值', `--password=&${S}`],
+        ['編碼過的字', `api_%6Bey=${S}`],
+        ['secret 一詞', `client_secret=${S}`],
+        ['還原後字不見、原文有', `%aAuthorization ${S}`],
+        ['壞掉的 % 旁邊', `%zz%token=${S}`],
+      ] as const
+    ).map(([name, arg]): [string, unknown, string] => [
+      name,
+      { command: 'x', args: [arg] },
+      'args.0 有像金鑰',
+    ]),
+    ['分開寫的旗標', { command: 'x', args: ['--token', S] }, 'args.0 有像金鑰'],
+    ['command', { command: `srv --token=${S}` }, 'command 有像金鑰'],
+    ['url 欄位', { url: `https://h/p?api_%6Bey=${S}` }, 'url 有像金鑰'],
+    ['url 欄位帶 @', { url: `https://h/a@${S}` }, 'url 有像金鑰'],
+    ['env 值', { command: 'x', env: { DB: `postgres://u:${S}@h` } }, 'env.DB 的值有像金鑰'],
+    ['header 值', { url: 'https://h', headers: { X: `token=${S}` } }, 'headers.X 的值有像金鑰'],
+    [
+      'header 前綴',
+      { url: 'https://h', headers: { X: `token=${S} \${A}` } },
+      'headers.X 的前綴有像金鑰',
+    ],
     ['args 不是字串', { command: 'x', args: [1] }, 'connection.args.0'],
     ['url 不是字串', { url: 1 }, 'connection.url'],
     ['command 不是字串', { command: 1 }, 'connection.command'],
-    ['args 分開', { command: 'x', args: ['--api-key', S] }, 'args.0'],
-    ['args 黏著', { command: 'x', args: [`--token=${S}`] }, 'args.0'],
-    ['args 指派', { command: 'x', args: ['-e', `API_KEY=${S}`] }, 'args.1'],
-    ['args header', { command: 'x', args: ['--header', `X-API-Key: ${S}`] }, 'args.1'],
-    ['args header 黏著', { command: 'x', args: [`--header=Authorization:Bearer ${S}`] }, 'args.0'],
-    ['args 兩層等號', { command: 'x', args: [`--env=API_KEY=${S}`] }, 'args.0'],
-    ['args 網址第二個參數', { command: 'x', args: [`https://h/?a=1&api_key=${S}`] }, 'args.0'],
-    ['args 黏著短旗標', { command: 'x', args: [`-HAuthorization: Bearer ${S}`] }, 'args.0'],
-    ['args 裡的 JSON', { command: 'x', args: ['-H', `{"X-API-Key":"${S}"}`] }, 'args.1'],
-    ['args 單一字串空白分開', { command: 'x', args: [`run --api-key ${S}`] }, 'args.0'],
-    ['args 授權旗標分開', { command: 'x', args: ['--authorization', `Bearer ${S}`] }, 'args.0'],
-    ['args 連線字串', { command: 'x', args: [`postgres://u:${S}@h/db`] }, 'args.0'],
-    ['command 裡的金鑰', { command: `srv --token=${S}` }, 'command 裡直接寫了'],
-    [
-      'env 值裡的 JSON',
-      { command: 'x', env: { HEADERS: `{"Authorization":"Bearer ${S}"}` } },
-      'env.HEADERS 的值裡',
-    ],
-    ['header 值裡', { url: 'https://h', headers: { X: `api_key=${S}` } }, 'headers.X 的值裡'],
-    [
-      'header 前綴裡',
-      { url: 'https://h', headers: { X: `token=${S} \${A}` } },
-      'headers.X 的前綴裡',
-    ],
-    ['url 分號', { url: `https://h/p?a=1;api_key=${S}` }, 'url 裡直接寫了'],
-    ['url 編碼的名字', { url: `https://h/p?api_%6Bey=${S}` }, 'url 裡直接寫了'],
-    ['url 路徑裡', { url: `https://h/token=${S}` }, 'url 裡直接寫了'],
     ['__proto__', JSON.parse('{"command":"x","env":{"__proto__":"v"}}'), '名字不能用'],
     ['__jsExpr', { command: 'x', env: { __jsExpr: 'v' } }, '名字不能用'],
     [
@@ -197,29 +192,6 @@ describe('拒絕的', () => {
       { url: 'https://h', headers: { ok: 'v', [`bad ${S}`]: 'v' } },
       '第 2 個的名字',
     ],
-    ...(
-      [
-        ['密碼帶斜線', `postgres://u:ab/${S}@h/db`],
-        ['密碼帶井號', `postgres://u:ab#${S}@h/db`],
-        ['密碼帶問號', `redis://u:ab?${S}@h`],
-        ['只有帳號段', `https://${S}@github.com/x`],
-        ['跳脫過的 JSON', `{\\"token\\":\\"${S}\\"}`],
-        ['值以逗號開頭', `password=,${S}`],
-        ['值以 & 開頭', `password=&${S}`],
-        ['值以右括號開頭', `password=}${S}`],
-        ['值以空引號開頭', `token=""${S}`],
-        ['斜線開頭的選項', `/apikey:${S}`],
-        ['斜線後帶空白', `/token: ${S}`],
-        ['名字帶索引', `token[0]=${S}`],
-        ['名字編碼', `https://h/?api_%6Bey=${S}`],
-        ['等號編碼', `API_KEY%3D${S}`],
-        ['解碼後像下一個參數', `password=%26${S}=`],
-      ] as const
-    ).map(([name, arg]): [string, unknown, string] => [
-      name,
-      { command: 'x', args: [arg] },
-      'args.0',
-    ]),
   ])('%s', async (_name, server, expected) => {
     const message = await refused(server);
     expect(message).toContain(expected);
