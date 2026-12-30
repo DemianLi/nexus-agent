@@ -13,201 +13,211 @@
         {
           "slot": 1,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 257.5, "heapUsedMiB": 82.7 }],
-          "heap": { "heapUsed": 133.4, "heapTotal": 161, "external": 14.7, "arrayBuffers": 10.9 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 257.8, "heapUsedMiB": 79.4 }],
+          "heap": { "heapUsed": 128.7, "heapTotal": 161, "external": 14.7, "arrayBuffers": 10.9 },
+          "reply": "量測標題",
           "turn": {
             "slot": 1,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 36.4,
-            "firstMs": 16766.4,
-            "totalMs": 16766.9,
-            "maxGapMs": 10048.7
+            "acceptMs": 39.3,
+            "firstMs": 15211.3,
+            "totalMs": 15211.8,
+            "maxGapMs": 7341.6
           }
         },
         {
           "slot": 2,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 252.6, "heapUsedMiB": 135.9 }],
-          "heap": { "heapUsed": 177.6, "heapTotal": 211.7, "external": 25.5, "arrayBuffers": 21.7 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 253.1, "heapUsedMiB": 130.9 }],
+          "heap": { "heapUsed": 181.8, "heapTotal": 208.7, "external": 25.5, "arrayBuffers": 21.7 },
+          "reply": "量測標題",
           "turn": {
             "slot": 2,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 76.8,
-            "firstMs": 16784.5,
-            "totalMs": 16785,
-            "maxGapMs": 10053
+            "acceptMs": 71.9,
+            "firstMs": 15170,
+            "totalMs": 15170.5,
+            "maxGapMs": 5476.1
           }
         },
         {
           "slot": 3,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 248.8, "heapUsedMiB": 178.7 }],
-          "heap": { "heapUsed": 225.8, "heapTotal": 259.8, "external": 36.3, "arrayBuffers": 32.5 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 248.3, "heapUsedMiB": 183.5 }],
+          "heap": { "heapUsed": 230.9, "heapTotal": 256.8, "external": 36.3, "arrayBuffers": 32.5 },
+          "reply": "量測標題",
           "turn": {
             "slot": 3,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 93.6,
-            "firstMs": 16559.2,
-            "totalMs": 16559.8,
-            "maxGapMs": 9362.4
+            "acceptMs": 84.7,
+            "firstMs": 15395.2,
+            "totalMs": 15396.4,
+            "maxGapMs": 5960.4
           }
         },
         {
           "slot": 4,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 244.4, "heapUsedMiB": 226.2 }],
-          "heap": { "heapUsed": 188.1, "heapTotal": 250.4, "external": 4, "arrayBuffers": 0.2 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 243.9, "heapUsedMiB": 232.5 }],
+          "heap": { "heapUsed": 274.9, "heapTotal": 303.8, "external": 47.1, "arrayBuffers": 43.3 },
+          "reply": "量測標題",
           "turn": {
             "slot": 4,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 115.8,
-            "firstMs": 16541.8,
-            "totalMs": 16542.3,
-            "maxGapMs": 6450.4
+            "acceptMs": 102.1,
+            "firstMs": 15456,
+            "totalMs": 15457,
+            "maxGapMs": 6474.3
           }
         },
         {
           "slot": 5,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 247.8, "heapUsedMiB": 188.7 }],
-          "heap": { "heapUsed": 231.4, "heapTotal": 266.4, "external": 14.8, "arrayBuffers": 11 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 250.1, "heapUsedMiB": 164 }],
+          "heap": { "heapUsed": 210.8, "heapTotal": 273.4, "external": 14.8, "arrayBuffers": 11 },
+          "reply": "量測標題",
           "turn": {
             "slot": 5,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 149.6,
-            "firstMs": 16502.2,
-            "totalMs": 16505.2,
-            "maxGapMs": 7189.2
+            "acceptMs": 121,
+            "firstMs": 14538.6,
+            "totalMs": 14542.4,
+            "maxGapMs": 5223.4
           }
         },
         {
           "slot": 6,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 243.9, "heapUsedMiB": 232.3 }],
-          "heap": { "heapUsed": 286.8, "heapTotal": 313.1, "external": 25.6, "arrayBuffers": 21.8 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 245.8, "heapUsedMiB": 211 }],
+          "heap": { "heapUsed": 265.7, "heapTotal": 291.1, "external": 25.5, "arrayBuffers": 21.7 },
+          "reply": "量測標題",
           "turn": {
             "slot": 6,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 133.4,
-            "firstMs": 16818.6,
-            "totalMs": 16819,
-            "maxGapMs": 10061.1
+            "acceptMs": 135.6,
+            "firstMs": 15224.4,
+            "totalMs": 15224.8,
+            "maxGapMs": 6514.7
           }
         },
         {
           "slot": 7,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 238.7, "heapUsedMiB": 289.1 }],
-          "heap": { "heapUsed": 331.8, "heapTotal": 360.1, "external": 36.3, "arrayBuffers": 32.5 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 241.5, "heapUsedMiB": 259 }],
+          "heap": { "heapUsed": 310, "heapTotal": 337.4, "external": 36.3, "arrayBuffers": 32.5 },
+          "reply": "量測標題",
           "turn": {
             "slot": 7,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 230,
-            "firstMs": 17031.4,
-            "totalMs": 17031.9,
-            "maxGapMs": 11712.3
+            "acceptMs": 149.9,
+            "firstMs": 15191.8,
+            "totalMs": 15192.2,
+            "maxGapMs": 5732.5
           }
         },
         {
           "slot": 8,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 234.6, "heapUsedMiB": 334 }],
-          "heap": { "heapUsed": 373.4, "heapTotal": 408.1, "external": 47.1, "arrayBuffers": 43.3 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 236.6, "heapUsedMiB": 312 }],
+          "heap": { "heapUsed": 351.5, "heapTotal": 386.1, "external": 47.1, "arrayBuffers": 43.3 },
+          "reply": "量測標題",
           "turn": {
             "slot": 8,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 167.8,
-            "firstMs": 16800.9,
-            "totalMs": 16801.2,
-            "maxGapMs": 8788.1
+            "acceptMs": 183.7,
+            "firstMs": 15439.1,
+            "totalMs": 15439.4,
+            "maxGapMs": 9326.8
           }
         },
         {
           "slot": 9,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 231, "heapUsedMiB": 374.4 }],
-          "heap": { "heapUsed": 417.8, "heapTotal": 456.6, "external": 57.9, "arrayBuffers": 54.1 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 233, "heapUsedMiB": 352.2 }],
+          "heap": { "heapUsed": 403.5, "heapTotal": 430.6, "external": 57.9, "arrayBuffers": 54.1 },
+          "reply": "量測標題",
           "turn": {
             "slot": 9,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 186.9,
-            "firstMs": 16522.7,
-            "totalMs": 16523,
-            "maxGapMs": 7889.8
+            "acceptMs": 169.1,
+            "firstMs": 15409.6,
+            "totalMs": 15410,
+            "maxGapMs": 8604.4
           }
         },
         {
           "slot": 10,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 226.9, "heapUsedMiB": 418.9 }],
-          "heap": { "heapUsed": 290.3, "heapTotal": 425.1, "external": 14.8, "arrayBuffers": 11 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 228.9, "heapUsedMiB": 396.9 }],
+          "heap": { "heapUsed": 295.5, "heapTotal": 404.1, "external": 14.8, "arrayBuffers": 11 },
+          "reply": "量測標題",
           "turn": {
             "slot": 10,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 208,
-            "firstMs": 17009.2,
-            "totalMs": 17009.9,
-            "maxGapMs": 10614.6
+            "acceptMs": 202.4,
+            "firstMs": 15478.9,
+            "totalMs": 15479.4,
+            "maxGapMs": 10891.7
           }
         }
       ],
       "openPeak": {
-        "totalMiB": 626,
-        "nodePssMiB": 617.2,
+        "totalMiB": 605.7,
+        "nodePssMiB": 596.9,
         "compositionsPssMiB": 8.8,
-        "heapUsed": 290.3,
-        "heapTotal": 425.1,
+        "heapUsed": 295.5,
+        "heapTotal": 404.1,
         "external": 14.8,
         "arrayBuffers": 11,
-        "apartMs": 21
+        "apartMs": 20
       },
       "costs": {
-        "wallMs": 17036,
-        "cpuMs": 20920,
-        "maxPauseMs": 4182,
+        "wallMs": 15484,
+        "cpuMs": 19060,
+        "maxPauseMs": 5914,
         "gc": {
-          "count": 600,
-          "totalMs": 1867.4,
-          "maxMs": 46.2,
+          "count": 596,
+          "totalMs": 1771,
+          "maxMs": 42.5,
           "major": 3,
-          "majorMs": 117.3,
-          "minor": 594,
-          "minorMs": 1740.5
+          "majorMs": 94.7,
+          "minor": 590,
+          "minorMs": 1667.7
         }
       },
       "speakPeak": {
-        "totalMiB": 1654,
-        "nodePssMiB": 1645.3,
+        "totalMiB": 1710.6,
+        "nodePssMiB": 1701.9,
         "compositionsPssMiB": 8.7,
-        "heapUsed": 1220.6,
-        "heapTotal": 1326.6,
-        "external": 137.2,
-        "arrayBuffers": 133.3,
-        "apartMs": 169
+        "heapUsed": 1210,
+        "heapTotal": 1282.3,
+        "external": 142.9,
+        "arrayBuffers": 139,
+        "apartMs": 247
       },
       "death": null,
-      "maxHeapTotalMiB": 1326.6,
-      "maxExternalMiB": 156.9
+      "maxHeapTotalMiB": 1282.3,
+      "maxExternalMiB": 142.9
     },
     {
       "capMiB": 1024,
@@ -217,201 +227,211 @@
         {
           "slot": 1,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 90.2, "heapUsedMiB": 79.4 }],
-          "heap": { "heapUsed": 128.9, "heapTotal": 161, "external": 14.7, "arrayBuffers": 10.9 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 90.2, "heapUsedMiB": 79.3 }],
+          "heap": { "heapUsed": 129, "heapTotal": 161, "external": 14.7, "arrayBuffers": 10.9 },
+          "reply": "量測標題",
           "turn": {
             "slot": 1,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 33.8,
-            "firstMs": 24288.3,
-            "totalMs": 24288.7,
-            "maxGapMs": 17441.9
+            "acceptMs": 35.7,
+            "firstMs": 25059.8,
+            "totalMs": 25060.1,
+            "maxGapMs": 18006.5
           }
         },
         {
           "slot": 2,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 88, "heapUsedMiB": 103.7 }],
-          "heap": { "heapUsed": 155.6, "heapTotal": 183.2, "external": 14.7, "arrayBuffers": 10.9 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 88, "heapUsedMiB": 103.9 }],
+          "heap": { "heapUsed": 156, "heapTotal": 183.2, "external": 14.7, "arrayBuffers": 10.9 },
+          "reply": "量測標題",
           "turn": {
             "slot": 2,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 74.2,
-            "firstMs": 23547.9,
-            "totalMs": 23548.2,
-            "maxGapMs": 15692.3
+            "acceptMs": 78.4,
+            "firstMs": 25087.7,
+            "totalMs": 25088,
+            "maxGapMs": 18500.7
           }
         },
         {
           "slot": 3,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 83.2, "heapUsedMiB": 157.3 }],
-          "heap": { "heapUsed": 169.4, "heapTotal": 202.4, "external": 14.7, "arrayBuffers": 11 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 83.1, "heapUsedMiB": 157.5 }],
+          "heap": { "heapUsed": 168, "heapTotal": 201.9, "external": 14.7, "arrayBuffers": 11 },
+          "reply": "量測標題",
           "turn": {
             "slot": 3,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 91.9,
-            "firstMs": 23506.5,
-            "totalMs": 23506.9,
-            "maxGapMs": 11930.1
+            "acceptMs": 96.8,
+            "firstMs": 23520.1,
+            "totalMs": 23520.4,
+            "maxGapMs": 12078.8
           }
         },
         {
           "slot": 4,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 82, "heapUsedMiB": 169.6 }],
-          "heap": { "heapUsed": 214.2, "heapTotal": 249.4, "external": 25.5, "arrayBuffers": 21.7 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 82.1, "heapUsedMiB": 168.7 }],
+          "heap": { "heapUsed": 221.3, "heapTotal": 245.6, "external": 25.5, "arrayBuffers": 21.7 },
+          "reply": "量測標題",
           "turn": {
             "slot": 4,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 176.6,
-            "firstMs": 25200.1,
-            "totalMs": 25200.3,
-            "maxGapMs": 10551.2
+            "acceptMs": 126.7,
+            "firstMs": 24829.2,
+            "totalMs": 24829.5,
+            "maxGapMs": 12117.6
           }
         },
         {
           "slot": 5,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 83.5, "heapUsedMiB": 153.9 }],
-          "heap": { "heapUsed": 199.2, "heapTotal": 234.9, "external": 14.8, "arrayBuffers": 11 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 83.5, "heapUsedMiB": 153.3 }],
+          "heap": { "heapUsed": 198.7, "heapTotal": 234.4, "external": 14.8, "arrayBuffers": 11 },
+          "reply": "量測標題",
           "turn": {
             "slot": 5,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 118.3,
-            "firstMs": 23591.4,
-            "totalMs": 23591.7,
-            "maxGapMs": 12064.3
+            "acceptMs": 147.7,
+            "firstMs": 23501.7,
+            "totalMs": 23502.1,
+            "maxGapMs": 12020.8
           }
         },
         {
           "slot": 6,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 79.3, "heapUsedMiB": 200.1 }],
-          "heap": { "heapUsed": 254.3, "heapTotal": 281.4, "external": 25.6, "arrayBuffers": 21.8 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 79.3, "heapUsedMiB": 199.5 }],
+          "heap": { "heapUsed": 253.8, "heapTotal": 280.9, "external": 25.5, "arrayBuffers": 21.8 },
+          "reply": "量測標題",
           "turn": {
             "slot": 6,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 138.5,
-            "firstMs": 24270.8,
-            "totalMs": 24271,
-            "maxGapMs": 13654.7
+            "acceptMs": 168.4,
+            "firstMs": 25102.6,
+            "totalMs": 25102.9,
+            "maxGapMs": 10687.8
           }
         },
         {
           "slot": 7,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 78.5, "heapUsedMiB": 208.4 }],
-          "heap": { "heapUsed": 241.7, "heapTotal": 278.6, "external": 14.8, "arrayBuffers": 11 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 79.5, "heapUsedMiB": 197.7 }],
+          "heap": { "heapUsed": 249.9, "heapTotal": 276.9, "external": 14.8, "arrayBuffers": 11 },
+          "reply": "量測標題",
           "turn": {
             "slot": 7,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 193.4,
-            "firstMs": 25232,
-            "totalMs": 25232.2,
-            "maxGapMs": 11689.4
+            "acceptMs": 185.7,
+            "firstMs": 24804,
+            "totalMs": 24804.2,
+            "maxGapMs": 12091.6
           }
         },
         {
           "slot": 8,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 75.4, "heapUsedMiB": 242.6 }],
-          "heap": { "heapUsed": 293.7, "heapTotal": 322.1, "external": 25.6, "arrayBuffers": 21.8 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 75.3, "heapUsedMiB": 243.8 }],
+          "heap": { "heapUsed": 294.7, "heapTotal": 323.6, "external": 25.6, "arrayBuffers": 21.8 },
+          "reply": "量測標題",
           "turn": {
             "slot": 8,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 218.5,
-            "firstMs": 25145.6,
-            "totalMs": 25145.8,
-            "maxGapMs": 12968.9
+            "acceptMs": 202.2,
+            "firstMs": 25170.7,
+            "totalMs": 25171.1,
+            "maxGapMs": 12942.1
           }
         },
         {
           "slot": 9,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 70.5, "heapUsedMiB": 296.2 }],
-          "heap": { "heapUsed": 271.3, "heapTotal": 328.4, "external": 14.8, "arrayBuffers": 11 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 70.4, "heapUsedMiB": 297.2 }],
+          "heap": { "heapUsed": 270.8, "heapTotal": 327.4, "external": 14.8, "arrayBuffers": 11 },
+          "reply": "量測標題",
           "turn": {
             "slot": 9,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 158.9,
-            "firstMs": 24249.9,
-            "totalMs": 24250.4,
-            "maxGapMs": 9395
+            "acceptMs": 256.5,
+            "firstMs": 25146.8,
+            "totalMs": 25147,
+            "maxGapMs": 14390.8
           }
         },
         {
           "slot": 10,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 72.7, "heapUsedMiB": 272.5 }],
-          "heap": { "heapUsed": 323.8, "heapTotal": 351.6, "external": 25.6, "arrayBuffers": 21.8 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 72.7, "heapUsedMiB": 271.9 }],
+          "heap": { "heapUsed": 323.2, "heapTotal": 352.4, "external": 25.6, "arrayBuffers": 21.8 },
+          "reply": "量測標題",
           "turn": {
             "slot": 10,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 260,
-            "firstMs": 25107.6,
-            "totalMs": 25107.9,
-            "maxGapMs": 14603.4
+            "acceptMs": 221.1,
+            "firstMs": 25126,
+            "totalMs": 25126.3,
+            "maxGapMs": 11669.4
           }
         }
       ],
       "openPeak": {
-        "totalMiB": 482.6,
-        "nodePssMiB": 473.8,
-        "compositionsPssMiB": 8.8,
-        "heapUsed": 323.8,
-        "heapTotal": 351.6,
+        "totalMiB": 479,
+        "nodePssMiB": 470.1,
+        "compositionsPssMiB": 8.9,
+        "heapUsed": 323.2,
+        "heapTotal": 352.4,
         "external": 25.6,
         "arrayBuffers": 21.8,
-        "apartMs": 25
+        "apartMs": 21
       },
       "costs": {
-        "wallMs": 25235,
-        "cpuMs": 46360,
-        "maxPauseMs": 5050,
+        "wallMs": 25174,
+        "cpuMs": 47880,
+        "maxPauseMs": 4924,
         "gc": {
-          "count": 737,
-          "totalMs": 5392.7,
-          "maxMs": 318,
-          "major": 22,
-          "majorMs": 2188.8,
-          "minor": 695,
-          "minorMs": 3147.5
+          "count": 639,
+          "totalMs": 6181,
+          "maxMs": 363.3,
+          "major": 25,
+          "majorMs": 3655,
+          "minor": 596,
+          "minorMs": 2476.9
         }
       },
       "speakPeak": {
-        "totalMiB": 1263.5,
-        "nodePssMiB": 1254.7,
-        "compositionsPssMiB": 8.7,
-        "heapUsed": 928.9,
-        "heapTotal": 1024.9,
-        "external": 64.4,
-        "arrayBuffers": 60.5,
-        "apartMs": 236
+        "totalMiB": 1350.9,
+        "nodePssMiB": 1342.1,
+        "compositionsPssMiB": 8.8,
+        "heapUsed": 834.8,
+        "heapTotal": 1011,
+        "external": 63.1,
+        "arrayBuffers": 59.1,
+        "apartMs": 286
       },
       "death": null,
-      "maxHeapTotalMiB": 1024.9,
-      "maxExternalMiB": 98.1
+      "maxHeapTotalMiB": 1040.7,
+      "maxExternalMiB": 103.4
     },
     {
       "capMiB": 768,
@@ -422,92 +442,92 @@
           "slot": 1,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 66.7, "heapUsedMiB": 81.9 }],
-          "heap": { "heapUsed": 136.7, "heapTotal": 159, "external": 4, "arrayBuffers": 0.2 }
+          "budgets": [{ "budgetMiB": 66.8, "heapUsedMiB": 81 }],
+          "heap": { "heapUsed": 130.6, "heapTotal": 162, "external": 14.7, "arrayBuffers": 10.9 }
         },
         {
           "slot": 2,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 62.3, "heapUsedMiB": 130.9 }],
-          "heap": { "heapUsed": 151.5, "heapTotal": 179.5, "external": 14.7, "arrayBuffers": 10.9 }
+          "budgets": [{ "budgetMiB": 62.1, "heapUsedMiB": 132.8 }],
+          "heap": { "heapUsed": 151.4, "heapTotal": 182, "external": 14.7, "arrayBuffers": 10.9 }
         },
         {
           "slot": 3,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 60.3, "heapUsedMiB": 152.5 }],
-          "heap": { "heapUsed": 169, "heapTotal": 202.4, "external": 14.8, "arrayBuffers": 11 }
+          "budgets": [{ "budgetMiB": 60.3, "heapUsedMiB": 152.3 }],
+          "heap": { "heapUsed": 169.6, "heapTotal": 201.1, "external": 4, "arrayBuffers": 0.2 }
         },
         {
           "slot": 4,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 58.8, "heapUsedMiB": 169.3 }],
-          "heap": { "heapUsed": 213.9, "heapTotal": 250.6, "external": 25.5, "arrayBuffers": 21.7 }
+          "budgets": [{ "budgetMiB": 58.7, "heapUsedMiB": 170.3 }],
+          "heap": { "heapUsed": 214.9, "heapTotal": 249.1, "external": 14.8, "arrayBuffers": 11 }
         },
         {
           "slot": 5,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 60, "heapUsedMiB": 155.9 }],
-          "heap": { "heapUsed": 201.7, "heapTotal": 238.1, "external": 14.8, "arrayBuffers": 11 }
+          "budgets": [{ "budgetMiB": 59.8, "heapUsedMiB": 157.7 }],
+          "heap": { "heapUsed": 203.8, "heapTotal": 239.6, "external": 14.8, "arrayBuffers": 11 }
         },
         {
           "slot": 6,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 55.8, "heapUsedMiB": 202.5 }],
-          "heap": { "heapUsed": 225.1, "heapTotal": 252.6, "external": 14.8, "arrayBuffers": 11 }
+          "budgets": [{ "budgetMiB": 55.5, "heapUsedMiB": 205.2 }],
+          "heap": { "heapUsed": 222.8, "heapTotal": 256.9, "external": 14.8, "arrayBuffers": 11 }
         },
         {
           "slot": 7,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 53.6, "heapUsedMiB": 226.9 }],
-          "heap": { "heapUsed": 270, "heapTotal": 299.6, "external": 25.6, "arrayBuffers": 21.8 }
+          "budgets": [{ "budgetMiB": 53.9, "heapUsedMiB": 223.3 }],
+          "heap": { "heapUsed": 275.9, "heapTotal": 302.1, "external": 25.6, "arrayBuffers": 21.8 }
         },
         {
           "slot": 8,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 49.4, "heapUsedMiB": 272.1 }],
-          "heap": { "heapUsed": 252.6, "heapTotal": 307.4, "external": 14.8, "arrayBuffers": 11 }
+          "budgets": [{ "budgetMiB": 49.7, "heapUsedMiB": 269.6 }],
+          "heap": { "heapUsed": 255.6, "heapTotal": 310.6, "external": 14.8, "arrayBuffers": 11 }
         },
         {
           "slot": 9,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 51.1, "heapUsedMiB": 253.4 }],
-          "heap": { "heapUsed": 305.4, "heapTotal": 333.9, "external": 25.6, "arrayBuffers": 21.8 }
+          "budgets": [{ "budgetMiB": 50.8, "heapUsedMiB": 256.8 }],
+          "heap": { "heapUsed": 308.8, "heapTotal": 337.4, "external": 25.6, "arrayBuffers": 21.8 }
         },
         {
           "slot": 10,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 46.2, "heapUsedMiB": 308.1 }],
-          "heap": { "heapUsed": 292.4, "heapTotal": 345.6, "external": 14.8, "arrayBuffers": 11 }
+          "budgets": [{ "budgetMiB": 45.9, "heapUsedMiB": 311.3 }],
+          "heap": { "heapUsed": 292.3, "heapTotal": 348.4, "external": 14.8, "arrayBuffers": 11 }
         }
       ],
       "openPeak": {
-        "totalMiB": 480.5,
-        "nodePssMiB": 471.7,
+        "totalMiB": 485.6,
+        "nodePssMiB": 476.8,
         "compositionsPssMiB": 8.8,
-        "heapUsed": 292.4,
-        "heapTotal": 345.6,
+        "heapUsed": 292.3,
+        "heapTotal": 348.4,
         "external": 14.8,
         "arrayBuffers": 11,
-        "apartMs": 17
+        "apartMs": 21
       },
       "speakPeak": {
-        "totalMiB": 968.4,
-        "nodePssMiB": 959.7,
+        "totalMiB": 964.5,
+        "nodePssMiB": 955.8,
         "compositionsPssMiB": 8.7,
-        "heapUsed": 729,
-        "heapTotal": 751.3,
-        "external": 45.9,
-        "arrayBuffers": 42,
-        "apartMs": 433
+        "heapUsed": 731.9,
+        "heapTotal": 747.7,
+        "external": 51.7,
+        "arrayBuffers": 47.7,
+        "apartMs": 1359
       },
       "death": {
         "step": "同時送一句",
@@ -517,13 +537,12 @@
           "FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory"
         ],
         "lastGc": [
-          "[31985:0x1d9bc000]    26270 ms: Scavenge (reduce) (interleaved) 754.2 (780.6) -> 754.2 (773.6) MB, pooled: 0 MB, 2.19 / 0.00 ms  (average mu = 0.316, current mu = 0.345) allocation failure; ",
-          "[31985:0x1d9bc000]    26441 ms: Mark-Compact (reduce) 762.7 (782.2) -> 745.9 (766.2) MB, pooled: 0 MB, 164.03 / 0.01 ms  (+ 0.1 ms in 0 steps since start of marking, biggest step 0.0 ms, walltime since start of marking 182 ms) (average mu = 0.302, current"
+          "[12765:0x36a13000]    24880 ms: Mark-Compact 763.2 (780.1) -> 744.9 (766.4) MB, pooled: 1 MB, 222.01 / 0.01 ms  (average mu = 0.174, current mu = 0.076) allocation failure; scavenge might not succeed"
         ],
-        "last": { "heapUsed": 729, "heapTotal": 751.3, "external": 45.9, "arrayBuffers": 42 }
+        "last": { "heapUsed": 731.9, "heapTotal": 747.7, "external": 51.7, "arrayBuffers": 47.7 }
       },
-      "maxHeapTotalMiB": 778.5,
-      "maxExternalMiB": 45.9
+      "maxHeapTotalMiB": 747.7,
+      "maxExternalMiB": 51.7
     },
     {
       "capMiB": 512,
@@ -534,536 +553,92 @@
           "slot": 1,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 42.7, "heapUsedMiB": 90.6 }],
-          "heap": { "heapUsed": 134.2, "heapTotal": 160.9, "external": 14.7, "arrayBuffers": 10.9 }
+          "budgets": [{ "budgetMiB": 42.7, "heapUsedMiB": 90.4 }],
+          "heap": { "heapUsed": 134, "heapTotal": 161.6, "external": 14.7, "arrayBuffers": 10.9 }
         },
         {
           "slot": 2,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 38.4, "heapUsedMiB": 137.4 }],
-          "heap": { "heapUsed": 152.7, "heapTotal": 180, "external": 14.8, "arrayBuffers": 11 }
+          "budgets": [{ "budgetMiB": 38.5, "heapUsedMiB": 136.7 }],
+          "heap": { "heapUsed": 152.1, "heapTotal": 179, "external": 14.8, "arrayBuffers": 11 }
         },
         {
           "slot": 3,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 39.1, "heapUsedMiB": 129.6 }],
-          "heap": { "heapUsed": 171.7, "heapTotal": 198.9, "external": 14.7, "arrayBuffers": 11 }
+          "budgets": [{ "budgetMiB": 39.1, "heapUsedMiB": 129.4 }],
+          "heap": { "heapUsed": 170.4, "heapTotal": 199.4, "external": 14.8, "arrayBuffers": 11 }
         },
         {
           "slot": 4,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 38.5, "heapUsedMiB": 136.5 }],
-          "heap": { "heapUsed": 182.5, "heapTotal": 217.6, "external": 14.8, "arrayBuffers": 11 }
+          "budgets": [{ "budgetMiB": 37.4, "heapUsedMiB": 148.2 }],
+          "heap": { "heapUsed": 182.4, "heapTotal": 217.9, "external": 14.8, "arrayBuffers": 11 }
         },
         {
           "slot": 5,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 35.9, "heapUsedMiB": 165.1 }],
-          "heap": { "heapUsed": 199.5, "heapTotal": 235.6, "external": 14.8, "arrayBuffers": 11 }
+          "budgets": [{ "budgetMiB": 36.9, "heapUsedMiB": 153.7 }],
+          "heap": { "heapUsed": 199.7, "heapTotal": 234.9, "external": 14.8, "arrayBuffers": 11 }
         },
         {
           "slot": 6,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 32.6, "heapUsedMiB": 200.9 }],
-          "heap": { "heapUsed": 222.6, "heapTotal": 259.9, "external": 14.8, "arrayBuffers": 11 }
+          "budgets": [{ "budgetMiB": 32.6, "heapUsedMiB": 201.1 }],
+          "heap": { "heapUsed": 222, "heapTotal": 258.4, "external": 14.8, "arrayBuffers": 11 }
         },
         {
           "slot": 7,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 30.5, "heapUsedMiB": 224 }],
-          "heap": { "heapUsed": 275.8, "heapTotal": 303.9, "external": 25.5, "arrayBuffers": 21.8 }
+          "budgets": [{ "budgetMiB": 30.6, "heapUsedMiB": 223.4 }],
+          "heap": { "heapUsed": 275.2, "heapTotal": 302.9, "external": 25.5, "arrayBuffers": 21.8 }
         },
         {
           "slot": 8,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 31.1, "heapUsedMiB": 218.1 }],
-          "heap": { "heapUsed": 259.5, "heapTotal": 286.9, "external": 14.8, "arrayBuffers": 11 }
+          "budgets": [{ "budgetMiB": 32.1, "heapUsedMiB": 206.5 }],
+          "heap": { "heapUsed": 259.7, "heapTotal": 286.1, "external": 14.8, "arrayBuffers": 11 }
         },
         {
           "slot": 9,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 27.8, "heapUsedMiB": 254.1 }],
-          "heap": { "heapUsed": 272, "heapTotal": 309.1, "external": 4, "arrayBuffers": 0.3 }
+          "budgets": [{ "budgetMiB": 27.8, "heapUsedMiB": 253.9 }],
+          "heap": { "heapUsed": 272.1, "heapTotal": 309.6, "external": 4, "arrayBuffers": 0.3 }
         },
         {
           "slot": 10,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
           "budgets": [{ "budgetMiB": 26, "heapUsedMiB": 273.7 }],
-          "heap": { "heapUsed": 325.7, "heapTotal": 354.4, "external": 14.8, "arrayBuffers": 11 }
+          "heap": { "heapUsed": 325.8, "heapTotal": 354.6, "external": 14.8, "arrayBuffers": 11 }
         }
       ],
       "openPeak": {
-        "totalMiB": 469.9,
-        "nodePssMiB": 461,
-        "compositionsPssMiB": 8.9,
-        "heapUsed": 325.7,
-        "heapTotal": 354.4,
-        "external": 14.8,
-        "arrayBuffers": 11,
-        "apartMs": 24
-      },
-      "speakPeak": {
-        "totalMiB": 642.2,
-        "nodePssMiB": 633.5,
-        "compositionsPssMiB": 8.7,
-        "heapUsed": 468.2,
-        "heapTotal": 491.4,
-        "external": 8.2,
-        "arrayBuffers": 4.3,
-        "apartMs": 7737
-      },
-      "death": {
-        "step": "同時送一句",
-        "code": null,
-        "signal": "SIGABRT",
-        "fatal": [
-          "FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory"
-        ],
-        "lastGc": [
-          "[32115:0x2c17f000]    24590 ms: Mark-Compact 508.3 (522.1) -> 506.3 (522.3) MB, pooled: 2 MB, 220.65 / 0.00 ms  (average mu = 0.104, current mu = 0.011) allocation failure; scavenge might not succeed",
-          "[32115:0x2c17f000]    24828 ms: Mark-Compact 508.4 (522.3) -> 506.4 (521.8) MB, pooled: 2 MB, 235.67 / 0.00 ms  (average mu = 0.058, current mu = 0.011) allocation failure; scavenge might not succeed"
-        ],
-        "last": { "heapUsed": 468.2, "heapTotal": 491.4, "external": 8.2, "arrayBuffers": 4.3 }
-      },
-      "maxHeapTotalMiB": 491.4,
-      "maxExternalMiB": 25.5
-    },
-    {
-      "capMiB": 384,
-      "round": 1,
-      "heapLimitMiB": 432,
-      "slots": [
-        {
-          "slot": 1,
-          "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 30.3, "heapUsedMiB": 98.8 }],
-          "heap": { "heapUsed": 133, "heapTotal": 162.9, "external": 14.7, "arrayBuffers": 10.9 },
-          "turn": {
-            "slot": 1,
-            "turn": 900,
-            "outcome": "cut",
-            "detail": "terminated SocketError: other side closed",
-            "acceptMs": 72,
-            "firstMs": null,
-            "totalMs": 11019.1,
-            "maxGapMs": 72.2
-          }
-        },
-        {
-          "slot": 2,
-          "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 30.1, "heapUsedMiB": 100.6 }],
-          "heap": { "heapUsed": 124.1, "heapTotal": 172.9, "external": 4, "arrayBuffers": 0.2 },
-          "turn": {
-            "slot": 2,
-            "turn": 900,
-            "outcome": "cut",
-            "detail": "terminated SocketError: other side closed",
-            "acceptMs": 134.6,
-            "firstMs": null,
-            "totalMs": 11018.8,
-            "maxGapMs": 134.8
-          }
-        },
-        {
-          "slot": 3,
-          "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 27.9, "heapUsedMiB": 125.2 }],
-          "heap": { "heapUsed": 177.7, "heapTotal": 207.6, "external": 14.8, "arrayBuffers": 11 },
-          "turn": {
-            "slot": 3,
-            "turn": 900,
-            "outcome": "cut",
-            "detail": "terminated SocketError: other side closed",
-            "acceptMs": 175,
-            "firstMs": null,
-            "totalMs": 11018,
-            "maxGapMs": 8164.2
-          }
-        },
-        {
-          "slot": 4,
-          "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 25.9, "heapUsedMiB": 147.5 }],
-          "heap": { "heapUsed": 182.5, "heapTotal": 218.4, "external": 14.8, "arrayBuffers": 11 },
-          "turn": {
-            "slot": 4,
-            "turn": 900,
-            "outcome": "cut",
-            "detail": "terminated SocketError: other side closed",
-            "acceptMs": 313.4,
-            "firstMs": null,
-            "totalMs": 11018.2,
-            "maxGapMs": 313.6
-          }
-        },
-        {
-          "slot": 5,
-          "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 25.3, "heapUsedMiB": 153.9 }],
-          "heap": { "heapUsed": 200.3, "heapTotal": 236.1, "external": 14.8, "arrayBuffers": 11 },
-          "turn": {
-            "slot": 5,
-            "turn": 900,
-            "outcome": "cut",
-            "detail": "terminated SocketError: other side closed",
-            "acceptMs": 199.8,
-            "firstMs": null,
-            "totalMs": 11017.8,
-            "maxGapMs": 200
-          }
-        },
-        {
-          "slot": 6,
-          "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 22.7, "heapUsedMiB": 182.5 }],
-          "heap": { "heapUsed": 220.1, "heapTotal": 256.6, "external": 14.8, "arrayBuffers": 11 },
-          "turn": {
-            "slot": 6,
-            "turn": 900,
-            "outcome": "cut",
-            "detail": "terminated SocketError: other side closed",
-            "acceptMs": 220.2,
-            "firstMs": null,
-            "totalMs": 11016.8,
-            "maxGapMs": 220.3
-          }
-        },
-        {
-          "slot": 7,
-          "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 21.1, "heapUsedMiB": 200.4 }],
-          "heap": { "heapUsed": 235.1, "heapTotal": 272.6, "external": 14.8, "arrayBuffers": 11 },
-          "turn": {
-            "slot": 7,
-            "turn": 900,
-            "outcome": "cut",
-            "detail": "terminated SocketError: other side closed",
-            "acceptMs": 238.7,
-            "firstMs": null,
-            "totalMs": 11017.7,
-            "maxGapMs": 3633.7
-          }
-        },
-        {
-          "slot": 8,
-          "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 17.8, "heapUsedMiB": 236.5 }],
-          "heap": { "heapUsed": 257, "heapTotal": 289.4, "external": 4, "arrayBuffers": 0.2 },
-          "turn": {
-            "slot": 8,
-            "turn": 900,
-            "outcome": "cut",
-            "detail": "terminated SocketError: other side closed",
-            "acceptMs": 266.1,
-            "firstMs": null,
-            "totalMs": 11016,
-            "maxGapMs": 4681.6
-          }
-        },
-        {
-          "slot": 9,
-          "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 15.8, "heapUsedMiB": 258.3 }],
-          "heap": { "heapUsed": 300.8, "heapTotal": 339.6, "external": 14.8, "arrayBuffers": 11 },
-          "turn": {
-            "slot": 9,
-            "turn": 900,
-            "outcome": "cut",
-            "detail": "terminated SocketError: other side closed",
-            "acceptMs": 289.9,
-            "firstMs": null,
-            "totalMs": 11017.1,
-            "maxGapMs": 6124.1
-          }
-        },
-        {
-          "slot": 10,
-          "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 17, "heapUsedMiB": 245.5 }],
-          "heap": { "heapUsed": 298.7, "heapTotal": 329.6, "external": 14.8, "arrayBuffers": 11 },
-          "turn": {
-            "slot": 10,
-            "turn": 900,
-            "outcome": "cut",
-            "detail": "terminated SocketError: other side closed",
-            "acceptMs": 345.5,
-            "firstMs": null,
-            "totalMs": 11016.7,
-            "maxGapMs": 345.7
-          }
-        }
-      ],
-      "openPeak": {
-        "totalMiB": 449.4,
-        "nodePssMiB": 440.6,
+        "totalMiB": 471.7,
+        "nodePssMiB": 462.8,
         "compositionsPssMiB": 8.8,
-        "heapUsed": 298.7,
-        "heapTotal": 329.6,
+        "heapUsed": 325.8,
+        "heapTotal": 354.6,
         "external": 14.8,
         "arrayBuffers": 11,
-        "apartMs": 21
+        "apartMs": 19
       },
       "speakPeak": {
-        "totalMiB": 505.4,
-        "nodePssMiB": 496.7,
+        "totalMiB": 662.7,
+        "nodePssMiB": 653.9,
         "compositionsPssMiB": 8.7,
-        "heapUsed": 301.5,
-        "heapTotal": 355.8,
-        "external": 4,
-        "arrayBuffers": 0.3,
-        "apartMs": 6970
-      },
-      "death": {
-        "step": "同時送一句",
-        "code": null,
-        "signal": "SIGABRT",
-        "fatal": [
-          "FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory"
-        ],
-        "lastGc": [
-          "[32245:0x38df9000]    21898 ms: Mark-Compact 380.8 (393.6) -> 379.6 (393.8) MB, pooled: 1 MB, 213.80 / 0.00 ms  (average mu = 0.144, current mu = 0.086) allocation failure; scavenge might not succeed",
-          "[32245:0x38df9000]    22077 ms: Mark-Compact (reduce) 381.7 (394.1) -> 380.2 (391.6) MB, pooled: 0 MB, 132.81 / 0.01 ms  (+ 0.7 ms in 0 steps since start of marking, biggest step 0.0 ms, walltime since start of marking 147 ms) (average mu = 0.190, current"
-        ],
-        "last": { "heapUsed": 301.5, "heapTotal": 355.8, "external": 4, "arrayBuffers": 0.3 }
-      },
-      "maxHeapTotalMiB": 355.8,
-      "maxExternalMiB": 14.9
-    },
-    {
-      "capMiB": 256,
-      "round": 1,
-      "heapLimitMiB": 304,
-      "slots": [
-        {
-          "slot": 1,
-          "logMiB": 10.8,
-          "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 20.4, "heapUsedMiB": 79.3 }],
-          "heap": { "heapUsed": 127.9, "heapTotal": 159.5, "external": 14.7, "arrayBuffers": 10.9 }
-        },
-        {
-          "slot": 2,
-          "logMiB": 10.8,
-          "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 18.6, "heapUsedMiB": 99.2 }],
-          "heap": { "heapUsed": 131.5, "heapTotal": 173.1, "external": 4, "arrayBuffers": 0.2 }
-        },
-        {
-          "slot": 3,
-          "logMiB": 10.8,
-          "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 15.8, "heapUsedMiB": 129.7 }],
-          "heap": { "heapUsed": 174.1, "heapTotal": 208.9, "external": 14.7, "arrayBuffers": 10.9 }
-        },
-        {
-          "slot": 4,
-          "logMiB": 10.8,
-          "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 15.1, "heapUsedMiB": 138.3 }],
-          "heap": { "heapUsed": 183.8, "heapTotal": 219.4, "external": 14.8, "arrayBuffers": 11 }
-        },
-        {
-          "slot": 5,
-          "logMiB": 10.8,
-          "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 13.8, "heapUsedMiB": 152.6 }],
-          "heap": { "heapUsed": 198.2, "heapTotal": 233.9, "external": 14.8, "arrayBuffers": 11 }
-        },
-        {
-          "slot": 6,
-          "logMiB": 10.8,
-          "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 11.1, "heapUsedMiB": 181.9 }],
-          "heap": { "heapUsed": 206, "heapTotal": 251.9, "external": 4, "arrayBuffers": 0.2 }
-        },
-        {
-          "slot": 7,
-          "logMiB": 10.8,
-          "outcome": "被拒",
-          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"57baadc2-0879-4fa9-900a-1fe26e56bc19\\\" 的日誌有 10.8 MiB，超過這個行程能收的 9.1 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}",
-          "budgets": [{ "budgetMiB": 9.1, "heapUsedMiB": 204.4 }],
-          "heap": { "heapUsed": 207.5, "heapTotal": 251.9, "external": 4, "arrayBuffers": 0.2 }
-        },
-        {
-          "slot": 8,
-          "logMiB": 10.8,
-          "outcome": "被拒",
-          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"310fdfbc-2f56-46ff-8833-8e05f20d93e3\\\" 的日誌有 10.8 MiB，超過這個行程能收的 9.0 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}",
-          "budgets": [{ "budgetMiB": 9, "heapUsedMiB": 205 }],
-          "heap": { "heapUsed": 207.3, "heapTotal": 251.9, "external": 4.2, "arrayBuffers": 0.4 }
-        },
-        {
-          "slot": 9,
-          "logMiB": 10.8,
-          "outcome": "被拒",
-          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"500b5aa0-91d6-4cdf-9509-ced0bfd4d616\\\" 的日誌有 10.8 MiB，超過這個行程能收的 8.9 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}",
-          "budgets": [{ "budgetMiB": 8.9, "heapUsedMiB": 206 }],
-          "heap": { "heapUsed": 208.5, "heapTotal": 252.4, "external": 4.2, "arrayBuffers": 0.4 }
-        },
-        {
-          "slot": 10,
-          "logMiB": 10.8,
-          "outcome": "被拒",
-          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"1952a416-0e6f-41ab-bdc5-336411238c5a\\\" 的日誌有 10.8 MiB，超過這個行程能收的 8.8 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}",
-          "budgets": [{ "budgetMiB": 8.8, "heapUsedMiB": 207 }],
-          "heap": { "heapUsed": 207.7, "heapTotal": 252.4, "external": 4.1, "arrayBuffers": 0.3 }
-        }
-      ],
-      "openPeak": {
-        "totalMiB": 358.2,
-        "nodePssMiB": 351,
-        "compositionsPssMiB": 7.2,
-        "heapUsed": 207.7,
-        "heapTotal": 252.4,
-        "external": 4.1,
-        "arrayBuffers": 0.3,
-        "apartMs": 64
-      },
-      "speakPeak": {
-        "totalMiB": 371.6,
-        "nodePssMiB": 364.4,
-        "compositionsPssMiB": 7.2,
-        "heapUsed": 237.3,
-        "heapTotal": 255,
+        "heapUsed": 485.5,
+        "heapTotal": 524.4,
         "external": 4,
         "arrayBuffers": 0.2,
-        "apartMs": 2617
-      },
-      "death": {
-        "step": "同時送一句",
-        "code": null,
-        "signal": "SIGABRT",
-        "fatal": [
-          "FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory"
-        ],
-        "lastGc": [
-          "[32375:0x25acd000]    14754 ms: Scavenge 253.0 (262.3) -> 251.2 (262.5) MB, pooled: 2 MB, 0.66 / 0.00 ms  (average mu = 0.140, current mu = 0.092) allocation failure; ",
-          "[32375:0x25acd000]    14860 ms: Mark-Compact 253.1 (262.5) -> 251.1 (262.5) MB, pooled: 2 MB, 105.18 / 0.00 ms  (average mu = 0.115, current mu = 0.079) allocation failure; scavenge might not succeed"
-        ],
-        "last": { "heapUsed": 237.3, "heapTotal": 255, "external": 4, "arrayBuffers": 0.2 }
-      },
-      "maxHeapTotalMiB": 256.8,
-      "maxExternalMiB": 14.8
-    },
-    {
-      "capMiB": 256,
-      "round": 2,
-      "heapLimitMiB": 304,
-      "slots": [
-        {
-          "slot": 1,
-          "logMiB": 10.8,
-          "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 20.4, "heapUsedMiB": 79.3 }],
-          "heap": { "heapUsed": 129.3, "heapTotal": 160.7, "external": 14.7, "arrayBuffers": 10.9 }
-        },
-        {
-          "slot": 2,
-          "logMiB": 10.8,
-          "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 18.6, "heapUsedMiB": 99.3 }],
-          "heap": { "heapUsed": 123.5, "heapTotal": 168.4, "external": 4, "arrayBuffers": 0.2 }
-        },
-        {
-          "slot": 3,
-          "logMiB": 10.8,
-          "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 16.3, "heapUsedMiB": 124.7 }],
-          "heap": { "heapUsed": 175.2, "heapTotal": 210.9, "external": 14.7, "arrayBuffers": 11 }
-        },
-        {
-          "slot": 4,
-          "logMiB": 10.8,
-          "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 13.6, "heapUsedMiB": 154.6 }],
-          "heap": { "heapUsed": 188.4, "heapTotal": 223.9, "external": 14.8, "arrayBuffers": 11 }
-        },
-        {
-          "slot": 5,
-          "logMiB": 10.8,
-          "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 13.7, "heapUsedMiB": 152.8 }],
-          "heap": { "heapUsed": 198.6, "heapTotal": 234.6, "external": 14.8, "arrayBuffers": 11 }
-        },
-        {
-          "slot": 6,
-          "logMiB": 10.8,
-          "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 12.1, "heapUsedMiB": 170.4 }],
-          "heap": { "heapUsed": 205.2, "heapTotal": 251.9, "external": 4, "arrayBuffers": 0.2 }
-        },
-        {
-          "slot": 7,
-          "logMiB": 10.8,
-          "outcome": "被拒",
-          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"27b02932-40c9-42e9-9e82-26811e3b571e\\\" 的日誌有 10.8 MiB，超過這個行程能收的 9.2 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}",
-          "budgets": [{ "budgetMiB": 9.2, "heapUsedMiB": 203.3 }],
-          "heap": { "heapUsed": 206.6, "heapTotal": 251.9, "external": 4, "arrayBuffers": 0.2 }
-        },
-        {
-          "slot": 8,
-          "logMiB": 10.8,
-          "outcome": "被拒",
-          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"7c6dd71d-3dea-48ca-9ccb-a8f4c244ab51\\\" 的日誌有 10.8 MiB，超過這個行程能收的 9.1 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}",
-          "budgets": [{ "budgetMiB": 9.1, "heapUsedMiB": 204 }],
-          "heap": { "heapUsed": 203.9, "heapTotal": 251.9, "external": 4, "arrayBuffers": 0.2 }
-        },
-        {
-          "slot": 9,
-          "logMiB": 10.8,
-          "outcome": "被拒",
-          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"16cdffda-9d45-471f-9410-a02fa4422e30\\\" 的日誌有 10.8 MiB，超過這個行程能收的 9.0 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}",
-          "budgets": [{ "budgetMiB": 9, "heapUsedMiB": 204.9 }],
-          "heap": { "heapUsed": 207.3, "heapTotal": 252.1, "external": 4.2, "arrayBuffers": 0.4 }
-        },
-        {
-          "slot": 10,
-          "logMiB": 10.8,
-          "outcome": "被拒",
-          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"56aba879-ac99-4253-89fa-1d809281101e\\\" 的日誌有 10.8 MiB，超過這個行程能收的 8.9 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}",
-          "budgets": [{ "budgetMiB": 8.9, "heapUsedMiB": 206.1 }],
-          "heap": { "heapUsed": 205.9, "heapTotal": 252.6, "external": 4, "arrayBuffers": 0.2 }
-        }
-      ],
-      "openPeak": {
-        "totalMiB": 359.6,
-        "nodePssMiB": 352.4,
-        "compositionsPssMiB": 7.2,
-        "heapUsed": 205.9,
-        "heapTotal": 252.6,
-        "external": 4,
-        "arrayBuffers": 0.2,
-        "apartMs": 92
-      },
-      "speakPeak": {
-        "totalMiB": 370.7,
-        "nodePssMiB": 363.5,
-        "compositionsPssMiB": 7.2,
-        "heapUsed": 216.6,
-        "heapTotal": 252.3,
-        "external": 4,
-        "arrayBuffers": 0.2,
-        "apartMs": 2934
+        "apartMs": 3059
       },
       "death": {
         "step": "同時送一句",
@@ -1073,12 +648,354 @@
           "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory"
         ],
         "lastGc": [
-          "[32510:0x22235000]    14323 ms: Scavenge (interleaved) 252.6 (262.0) -> 250.8 (266.3) MB, pooled: 0 MB, 3.47 / 0.00 ms  (average mu = 0.380, current mu = 0.099) allocation failure; ",
-          "[32510:0x22235000]    14423 ms: Mark-Compact (reduce) 254.6 (266.3) -> 252.9 (261.5) MB, pooled: 0 MB, 88.22 / 0.00 ms  (+ 3.7 ms in 0 steps since start of marking, biggest step 0.0 ms, walltime since start of marking 100 ms) (average mu = 0.335, current "
+          "[12896:0x3d863000]    21164 ms: Mark-Compact (reduce) 511.4 (530.7) -> 503.1 (516.2) MB, pooled: 0 MB, 161.17 / 0.00 ms  (+ 0.3 ms in 0 steps since start of marking, biggest step 0.0 ms, walltime since start of marking 181 ms) (average mu = 0.657, current[12896:0x3d863000]    21501 ms: Mark-Compact 511.0 (524.1) -> 510.8 (526.3) MB, pooled: 1 MB, 327.30 / 0.00 ms  (average mu = 0.381, current mu = 0.026) allocation failure; scavenge might not succeed"
         ],
-        "last": { "heapUsed": 216.6, "heapTotal": 252.3, "external": 4, "arrayBuffers": 0.2 }
+        "last": { "heapUsed": 485.5, "heapTotal": 524.4, "external": 4, "arrayBuffers": 0.2 }
       },
-      "maxHeapTotalMiB": 259,
+      "maxHeapTotalMiB": 524.4,
+      "maxExternalMiB": 25.7
+    },
+    {
+      "capMiB": 384,
+      "round": 1,
+      "heapLimitMiB": 432,
+      "slots": [
+        {
+          "slot": 1,
+          "logMiB": 10.8,
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 30.5, "heapUsedMiB": 96.4 }],
+          "heap": { "heapUsed": 132.7, "heapTotal": 164.2, "external": 14.7, "arrayBuffers": 10.9 }
+        },
+        {
+          "slot": 2,
+          "logMiB": 10.8,
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 30.1, "heapUsedMiB": 100.4 }],
+          "heap": { "heapUsed": 153.8, "heapTotal": 180, "external": 14.7, "arrayBuffers": 10.9 }
+        },
+        {
+          "slot": 3,
+          "logMiB": 10.8,
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 26.8, "heapUsedMiB": 136.7 }],
+          "heap": { "heapUsed": 179.5, "heapTotal": 206.1, "external": 14.7, "arrayBuffers": 10.9 }
+        },
+        {
+          "slot": 4,
+          "logMiB": 10.8,
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 25.8, "heapUsedMiB": 148.1 }],
+          "heap": { "heapUsed": 182.7, "heapTotal": 217.9, "external": 14.8, "arrayBuffers": 11 }
+        },
+        {
+          "slot": 5,
+          "logMiB": 10.8,
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 25.3, "heapUsedMiB": 153.8 }],
+          "heap": { "heapUsed": 200.2, "heapTotal": 235.6, "external": 14.8, "arrayBuffers": 11 }
+        },
+        {
+          "slot": 6,
+          "logMiB": 10.8,
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 22.7, "heapUsedMiB": 181.9 }],
+          "heap": { "heapUsed": 227, "heapTotal": 253.1, "external": 14.8, "arrayBuffers": 11 }
+        },
+        {
+          "slot": 7,
+          "logMiB": 10.8,
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 22.1, "heapUsedMiB": 188.8 }],
+          "heap": { "heapUsed": 242.2, "heapTotal": 268.6, "external": 14.8, "arrayBuffers": 11 }
+        },
+        {
+          "slot": 8,
+          "logMiB": 10.8,
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 17.8, "heapUsedMiB": 236.5 }],
+          "heap": { "heapUsed": 257.9, "heapTotal": 286.6, "external": 14.8, "arrayBuffers": 11 }
+        },
+        {
+          "slot": 9,
+          "logMiB": 10.8,
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 15.6, "heapUsedMiB": 260.2 }],
+          "heap": { "heapUsed": 301.9, "heapTotal": 337.6, "external": 25.6, "arrayBuffers": 21.8 }
+        },
+        {
+          "slot": 10,
+          "logMiB": 10.8,
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 16.7, "heapUsedMiB": 247.9 }],
+          "heap": { "heapUsed": 301.1, "heapTotal": 328.9, "external": 14.8, "arrayBuffers": 11 }
+        }
+      ],
+      "openPeak": {
+        "totalMiB": 446.1,
+        "nodePssMiB": 437.3,
+        "compositionsPssMiB": 8.9,
+        "heapUsed": 301.1,
+        "heapTotal": 328.9,
+        "external": 14.8,
+        "arrayBuffers": 11,
+        "apartMs": 36
+      },
+      "speakPeak": {
+        "totalMiB": 503.6,
+        "nodePssMiB": 494.8,
+        "compositionsPssMiB": 8.7,
+        "heapUsed": 321.4,
+        "heapTotal": 360.5,
+        "external": 4.2,
+        "arrayBuffers": 0.4,
+        "apartMs": 6715
+      },
+      "death": {
+        "step": "同時送一句",
+        "code": null,
+        "signal": "SIGABRT",
+        "fatal": [
+          "FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory"
+        ],
+        "lastGc": [
+          "[13026:0x17b76000]    19126 ms: Mark-Compact 379.6 (394.1) -> 377.7 (392.1) MB, pooled: 3 MB, 165.29 / 0.00 ms  (average mu = 0.130, current mu = 0.129) allocation failure; scavenge might not succeed"
+        ],
+        "last": { "heapUsed": 321.4, "heapTotal": 360.5, "external": 4.2, "arrayBuffers": 0.4 }
+      },
+      "maxHeapTotalMiB": 360.5,
+      "maxExternalMiB": 25.6
+    },
+    {
+      "capMiB": 256,
+      "round": 1,
+      "heapLimitMiB": 304,
+      "slots": [
+        {
+          "slot": 1,
+          "logMiB": 10.8,
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 19.7, "heapUsedMiB": 87.2 }],
+          "heap": { "heapUsed": 130.8, "heapTotal": 162.2, "external": 14.7, "arrayBuffers": 10.9 }
+        },
+        {
+          "slot": 2,
+          "logMiB": 10.8,
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 18.6, "heapUsedMiB": 99.1 }],
+          "heap": { "heapUsed": 137.7, "heapTotal": 177.6, "external": 4, "arrayBuffers": 0.2 }
+        },
+        {
+          "slot": 3,
+          "logMiB": 10.8,
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 15.3, "heapUsedMiB": 136.2 }],
+          "heap": { "heapUsed": 179.1, "heapTotal": 213.9, "external": 14.7, "arrayBuffers": 10.9 }
+        },
+        {
+          "slot": 4,
+          "logMiB": 10.8,
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 15, "heapUsedMiB": 139.1 }],
+          "heap": { "heapUsed": 184.9, "heapTotal": 220.4, "external": 14.8, "arrayBuffers": 11 }
+        },
+        {
+          "slot": 5,
+          "logMiB": 10.8,
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 13.7, "heapUsedMiB": 153.1 }],
+          "heap": { "heapUsed": 198.9, "heapTotal": 235.6, "external": 14.8, "arrayBuffers": 11 }
+        },
+        {
+          "slot": 6,
+          "logMiB": 10.8,
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 10.9, "heapUsedMiB": 183.6 }],
+          "heap": { "heapUsed": 220.5, "heapTotal": 254.4, "external": 4, "arrayBuffers": 0.2 }
+        },
+        {
+          "slot": 7,
+          "logMiB": 10.8,
+          "outcome": "被拒",
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"37fb2b39-1c41-4260-9dc0-57eab487e465\\\" 的日誌有 10.8 MiB，超過這個行程能收的 10.5 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}",
+          "budgets": [{ "budgetMiB": 10.5, "heapUsedMiB": 188.7 }],
+          "heap": { "heapUsed": 188.5, "heapTotal": 236.4, "external": 4, "arrayBuffers": 0.2 }
+        },
+        {
+          "slot": 8,
+          "logMiB": 10.8,
+          "outcome": "被拒",
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"0ead483e-fc44-4a7b-9b6d-c4d812bf433e\\\" 的日誌有 10.8 MiB，超過這個行程能收的 10.4 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}",
+          "budgets": [{ "budgetMiB": 10.4, "heapUsedMiB": 189.5 }],
+          "heap": { "heapUsed": 191.8, "heapTotal": 236.4, "external": 4.2, "arrayBuffers": 0.4 }
+        },
+        {
+          "slot": 9,
+          "logMiB": 10.8,
+          "outcome": "被拒",
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"a96831fd-5990-466d-b9f8-049cb2cd36e4\\\" 的日誌有 10.8 MiB，超過這個行程能收的 10.3 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}",
+          "budgets": [{ "budgetMiB": 10.3, "heapUsedMiB": 190.5 }],
+          "heap": { "heapUsed": 192.4, "heapTotal": 236.4, "external": 4.2, "arrayBuffers": 0.4 }
+        },
+        {
+          "slot": 10,
+          "logMiB": 10.8,
+          "outcome": "被拒",
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"500829ef-013f-49b2-83b6-b7480e24d60f\\\" 的日誌有 10.8 MiB，超過這個行程能收的 10.2 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}",
+          "budgets": [{ "budgetMiB": 10.2, "heapUsedMiB": 191.6 }],
+          "heap": { "heapUsed": 192.3, "heapTotal": 236.9, "external": 4.1, "arrayBuffers": 0.3 }
+        }
+      ],
+      "openPeak": {
+        "totalMiB": 359.9,
+        "nodePssMiB": 352.7,
+        "compositionsPssMiB": 7.2,
+        "heapUsed": 192.3,
+        "heapTotal": 236.9,
+        "external": 4.1,
+        "arrayBuffers": 0.3,
+        "apartMs": 56
+      },
+      "speakPeak": {
+        "totalMiB": 371.1,
+        "nodePssMiB": 363.9,
+        "compositionsPssMiB": 7.2,
+        "heapUsed": 217.8,
+        "heapTotal": 258,
+        "external": 4,
+        "arrayBuffers": 0.2,
+        "apartMs": 3400
+      },
+      "death": {
+        "step": "同時送一句",
+        "code": null,
+        "signal": "SIGABRT",
+        "fatal": [
+          "FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory"
+        ],
+        "lastGc": [
+          "[13156:0x3ed04000]    12418 ms: Scavenge (interleaved) 253.1 (262.3) -> 251.3 (262.5) MB, pooled: 2 MB, 1.09 / 0.00 ms  (average mu = 0.117, current mu = 0.025) allocation failure; ",
+          "[13156:0x3ed04000]    12514 ms: Mark-Compact 253.2 (262.5) -> 251.3 (262.5) MB, pooled: 2 MB, 93.68 / 0.00 ms  (average mu = 0.163, current mu = 0.210) allocation failure; scavenge might not succeed"
+        ],
+        "last": { "heapUsed": 217.8, "heapTotal": 258, "external": 4, "arrayBuffers": 0.2 }
+      },
+      "maxHeapTotalMiB": 258,
+      "maxExternalMiB": 14.8
+    },
+    {
+      "capMiB": 256,
+      "round": 2,
+      "heapLimitMiB": 304,
+      "slots": [
+        {
+          "slot": 1,
+          "logMiB": 10.8,
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 19.9, "heapUsedMiB": 85.5 }],
+          "heap": { "heapUsed": 130.1, "heapTotal": 161, "external": 14.7, "arrayBuffers": 10.9 }
+        },
+        {
+          "slot": 2,
+          "logMiB": 10.8,
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 18.6, "heapUsedMiB": 99.3 }],
+          "heap": { "heapUsed": 124.4, "heapTotal": 169.9, "external": 4, "arrayBuffers": 0.2 }
+        },
+        {
+          "slot": 3,
+          "logMiB": 10.8,
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 16.2, "heapUsedMiB": 125.7 }],
+          "heap": { "heapUsed": 144.3, "heapTotal": 202.6, "external": 4, "arrayBuffers": 0.2 }
+        },
+        {
+          "slot": 4,
+          "logMiB": 10.8,
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 14.6, "heapUsedMiB": 143.9 }],
+          "heap": { "heapUsed": 189.8, "heapTotal": 225.4, "external": 14.8, "arrayBuffers": 11 }
+        },
+        {
+          "slot": 5,
+          "logMiB": 10.8,
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 12.6, "heapUsedMiB": 165 }],
+          "heap": { "heapUsed": 198.9, "heapTotal": 235.4, "external": 14.8, "arrayBuffers": 11 }
+        },
+        {
+          "slot": 6,
+          "logMiB": 10.8,
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 12, "heapUsedMiB": 171.6 }],
+          "heap": { "heapUsed": 221.6, "heapTotal": 254.4, "external": 4, "arrayBuffers": 0.2 }
+        },
+        {
+          "slot": 7,
+          "logMiB": 10.8,
+          "outcome": "被拒",
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"706e6c0b-c989-42f2-858f-eae907e0a833\\\" 的日誌有 10.8 MiB，超過這個行程能收的 10.5 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}",
+          "budgets": [{ "budgetMiB": 10.5, "heapUsedMiB": 188.9 }],
+          "heap": { "heapUsed": 188.7, "heapTotal": 236.9, "external": 4, "arrayBuffers": 0.2 }
+        },
+        {
+          "slot": 8,
+          "logMiB": 10.8,
+          "outcome": "被拒",
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"ffdb3189-2ad1-4eda-a0bb-cd42dd631e52\\\" 的日誌有 10.8 MiB，超過這個行程能收的 10.4 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}",
+          "budgets": [{ "budgetMiB": 10.4, "heapUsedMiB": 189.6 }],
+          "heap": { "heapUsed": 192, "heapTotal": 236.9, "external": 4.2, "arrayBuffers": 0.4 }
+        },
+        {
+          "slot": 9,
+          "logMiB": 10.8,
+          "outcome": "被拒",
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"d2c2554c-d109-44bd-a4c4-5477ef95b215\\\" 的日誌有 10.8 MiB，超過這個行程能收的 10.3 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}",
+          "budgets": [{ "budgetMiB": 10.3, "heapUsedMiB": 190.7 }],
+          "heap": { "heapUsed": 192.7, "heapTotal": 237.1, "external": 4.2, "arrayBuffers": 0.4 }
+        },
+        {
+          "slot": 10,
+          "logMiB": 10.8,
+          "outcome": "被拒",
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"6e3d4368-2d4c-4e12-9f93-67d06bd4b09e\\\" 的日誌有 10.8 MiB，超過這個行程能收的 10.2 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}",
+          "budgets": [{ "budgetMiB": 10.2, "heapUsedMiB": 191.7 }],
+          "heap": { "heapUsed": 193.8, "heapTotal": 237.4, "external": 4.2, "arrayBuffers": 0.4 }
+        }
+      ],
+      "openPeak": {
+        "totalMiB": 361.3,
+        "nodePssMiB": 354,
+        "compositionsPssMiB": 7.2,
+        "heapUsed": 193.8,
+        "heapTotal": 237.4,
+        "external": 4.2,
+        "arrayBuffers": 0.4,
+        "apartMs": 186
+      },
+      "speakPeak": {
+        "totalMiB": 372.4,
+        "nodePssMiB": 365.1,
+        "compositionsPssMiB": 7.2,
+        "heapUsed": 216.2,
+        "heapTotal": 263.3,
+        "external": 4,
+        "arrayBuffers": 0.2,
+        "apartMs": 3696
+      },
+      "death": {
+        "step": "同時送一句",
+        "code": null,
+        "signal": "SIGABRT",
+        "fatal": [
+          "FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory"
+        ],
+        "lastGc": [
+          "[13290:0xcb14000]    13283 ms: Scavenge 253.0 (262.3) -> 251.3 (262.5) MB, pooled: 2 MB, 0.60 / 0.00 ms  (average mu = 0.107, current mu = 0.021) allocation failure; ",
+          "[13290:0xcb14000]    13386 ms: Mark-Compact 253.2 (262.5) -> 251.3 (262.3) MB, pooled: 2 MB, 100.13 / 0.00 ms  (average mu = 0.108, current mu = 0.109) allocation failure; scavenge might not succeed"
+        ],
+        "last": { "heapUsed": 216.2, "heapTotal": 263.3, "external": 4, "arrayBuffers": 0.2 }
+      },
+      "maxHeapTotalMiB": 263.3,
       "maxExternalMiB": 14.8
     },
     {
@@ -1090,92 +1007,92 @@
           "slot": 1,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 32.1, "heapUsedMiB": 79.4 }],
-          "heap": { "heapUsed": 130, "heapTotal": 160.2, "external": 14.7, "arrayBuffers": 10.9 }
+          "budgets": [{ "budgetMiB": 30.4, "heapUsedMiB": 97.7 }],
+          "heap": { "heapUsed": 134.1, "heapTotal": 161.6, "external": 14.7, "arrayBuffers": 10.9 }
         },
         {
           "slot": 2,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 30.3, "heapUsedMiB": 99.2 }],
-          "heap": { "heapUsed": 152.7, "heapTotal": 179.7, "external": 14.7, "arrayBuffers": 10.9 }
+          "budgets": [{ "budgetMiB": 30.1, "heapUsedMiB": 100.6 }],
+          "heap": { "heapUsed": 155.8, "heapTotal": 178.7, "external": 14.7, "arrayBuffers": 10.9 }
         },
         {
           "slot": 3,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 27.9, "heapUsedMiB": 124.9 }],
-          "heap": { "heapUsed": 173, "heapTotal": 207.6, "external": 14.7, "arrayBuffers": 10.9 }
+          "budgets": [{ "budgetMiB": 28.2, "heapUsedMiB": 121.8 }],
+          "heap": { "heapUsed": 170.5, "heapTotal": 204.4, "external": 14.7, "arrayBuffers": 10.9 }
         },
         {
           "slot": 4,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 26.9, "heapUsedMiB": 135.7 }],
-          "heap": { "heapUsed": 181.6, "heapTotal": 217.4, "external": 14.8, "arrayBuffers": 11 }
+          "budgets": [{ "budgetMiB": 25.8, "heapUsedMiB": 147.9 }],
+          "heap": { "heapUsed": 182.2, "heapTotal": 217.9, "external": 14.8, "arrayBuffers": 11 }
         },
         {
           "slot": 5,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 25.4, "heapUsedMiB": 152.8 }],
-          "heap": { "heapUsed": 198.8, "heapTotal": 234.6, "external": 14.8, "arrayBuffers": 11 }
+          "budgets": [{ "budgetMiB": 25.3, "heapUsedMiB": 153.9 }],
+          "heap": { "heapUsed": 199.9, "heapTotal": 235.4, "external": 14.8, "arrayBuffers": 11 }
         },
         {
           "slot": 6,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 23.8, "heapUsedMiB": 169.8 }],
-          "heap": { "heapUsed": 218.6, "heapTotal": 255.4, "external": 14.8, "arrayBuffers": 11 }
+          "budgets": [{ "budgetMiB": 22.7, "heapUsedMiB": 181.9 }],
+          "heap": { "heapUsed": 226.8, "heapTotal": 252.9, "external": 14.8, "arrayBuffers": 11 }
         },
         {
           "slot": 7,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 19.3, "heapUsedMiB": 219.3 }],
-          "heap": { "heapUsed": 238.7, "heapTotal": 268.1, "external": 14.8, "arrayBuffers": 11 }
+          "budgets": [{ "budgetMiB": 21.1, "heapUsedMiB": 200.1 }],
+          "heap": { "heapUsed": 241.6, "heapTotal": 268.4, "external": 14.8, "arrayBuffers": 11 }
         },
         {
           "slot": 8,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 17.4, "heapUsedMiB": 240.6 }],
-          "heap": { "heapUsed": 280.3, "heapTotal": 317.1, "external": 25.5, "arrayBuffers": 21.8 }
+          "budgets": [{ "budgetMiB": 17.8, "heapUsedMiB": 236.2 }],
+          "heap": { "heapUsed": 254.6, "heapTotal": 289.4, "external": 14.8, "arrayBuffers": 11 }
         },
         {
           "slot": 9,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 18.9, "heapUsedMiB": 224.1 }],
-          "heap": { "heapUsed": 276.8, "heapTotal": 304.6, "external": 14.8, "arrayBuffers": 11 }
+          "budgets": [{ "budgetMiB": 16, "heapUsedMiB": 255.9 }],
+          "heap": { "heapUsed": 308.4, "heapTotal": 335.4, "external": 25.6, "arrayBuffers": 21.8 }
         },
         {
           "slot": 10,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 13.9, "heapUsedMiB": 279.4 }],
-          "heap": { "heapUsed": 292, "heapTotal": 323.9, "external": 14.8, "arrayBuffers": 11 }
+          "budgets": [{ "budgetMiB": 17, "heapUsedMiB": 244.5 }],
+          "heap": { "heapUsed": 297.5, "heapTotal": 325.1, "external": 14.8, "arrayBuffers": 11 }
         }
       ],
       "openPeak": {
-        "totalMiB": 440.8,
-        "nodePssMiB": 432,
+        "totalMiB": 450.7,
+        "nodePssMiB": 441.9,
         "compositionsPssMiB": 8.8,
-        "heapUsed": 292,
-        "heapTotal": 323.9,
+        "heapUsed": 297.5,
+        "heapTotal": 325.1,
         "external": 14.8,
         "arrayBuffers": 11,
-        "apartMs": 21
+        "apartMs": 20
       },
       "speakPeak": {
-        "totalMiB": 511,
-        "nodePssMiB": 502.3,
+        "totalMiB": 506.9,
+        "nodePssMiB": 498.2,
         "compositionsPssMiB": 8.7,
-        "heapUsed": 312.3,
-        "heapTotal": 353.6,
-        "external": 5.4,
-        "arrayBuffers": 1.6,
-        "apartMs": 5664
+        "heapUsed": 332.6,
+        "heapTotal": 362.1,
+        "external": 4.5,
+        "arrayBuffers": 0.7,
+        "apartMs": 5438
       },
       "death": {
         "step": "同時送一句",
@@ -1185,13 +1102,13 @@
           "FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory"
         ],
         "lastGc": [
-          "[32644:0x375fa000]    19547 ms: Scavenge 380.1 (392.6) -> 378.3 (392.8) MB, pooled: 2 MB, 0.50 / 0.00 ms  (average mu = 0.113, current mu = 0.065) allocation failure; ",
-          "[32644:0x375fa000]    19689 ms: Mark-Compact 380.2 (392.8) -> 378.1 (393.1) MB, pooled: 2 MB, 138.32 / 0.00 ms  (average mu = 0.178, current mu = 0.244) allocation failure; scavenge might not succeed"
+          "[13425:0x123bc000]    18916 ms: Scavenge 379.9 (392.2) -> 378.1 (396.2) MB, pooled: 0 MB, 0.71 / 0.00 ms  (average mu = 0.105, current mu = 0.015) allocation failure; ",
+          "[13425:0x123bc000]    19059 ms: Mark-Compact (reduce) 382.0 (396.2) -> 380.0 (390.9) MB, pooled: 0 MB, 117.92 / 0.00 ms  (+ 1.1 ms in 0 steps since start of marking, biggest step 0.0 ms, walltime since start of marking 143 ms) (average mu = 0.295, current"
         ],
-        "last": { "heapUsed": 312.3, "heapTotal": 353.6, "external": 5.4, "arrayBuffers": 1.6 }
+        "last": { "heapUsed": 332.6, "heapTotal": 362.1, "external": 4.5, "arrayBuffers": 0.7 }
       },
-      "maxHeapTotalMiB": 353.6,
-      "maxExternalMiB": 25.5
+      "maxHeapTotalMiB": 362.1,
+      "maxExternalMiB": 25.6
     },
     {
       "capMiB": 512,
@@ -1202,107 +1119,108 @@
           "slot": 1,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 42.7, "heapUsedMiB": 90.5 }],
-          "heap": { "heapUsed": 134.1, "heapTotal": 161.1, "external": 14.7, "arrayBuffers": 10.9 }
+          "budgets": [{ "budgetMiB": 42.8, "heapUsedMiB": 89 }],
+          "heap": { "heapUsed": 131.4, "heapTotal": 165.2, "external": 14.7, "arrayBuffers": 10.9 }
         },
         {
           "slot": 2,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 38.4, "heapUsedMiB": 137.2 }],
-          "heap": { "heapUsed": 152.8, "heapTotal": 179.7, "external": 14.8, "arrayBuffers": 11 }
+          "budgets": [{ "budgetMiB": 38.8, "heapUsedMiB": 133.7 }],
+          "heap": { "heapUsed": 152.6, "heapTotal": 179, "external": 14.8, "arrayBuffers": 11 }
         },
         {
           "slot": 3,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 40.2, "heapUsedMiB": 117.9 }],
-          "heap": { "heapUsed": 171, "heapTotal": 199.4, "external": 14.7, "arrayBuffers": 11 }
+          "budgets": [{ "budgetMiB": 40.2, "heapUsedMiB": 117.8 }],
+          "heap": { "heapUsed": 171.9, "heapTotal": 198.9, "external": 14.8, "arrayBuffers": 11 }
         },
         {
           "slot": 4,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
           "budgets": [{ "budgetMiB": 37.5, "heapUsedMiB": 147.8 }],
-          "heap": { "heapUsed": 182.5, "heapTotal": 217.6, "external": 14.8, "arrayBuffers": 11 }
+          "heap": { "heapUsed": 182.8, "heapTotal": 218.4, "external": 14.8, "arrayBuffers": 11 }
         },
         {
           "slot": 5,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 35.9, "heapUsedMiB": 164.6 }],
-          "heap": { "heapUsed": 199.4, "heapTotal": 234.9, "external": 14.8, "arrayBuffers": 11 }
+          "budgets": [{ "budgetMiB": 35.9, "heapUsedMiB": 164.9 }],
+          "heap": { "heapUsed": 207.6, "heapTotal": 232.4, "external": 14.8, "arrayBuffers": 11 }
         },
         {
           "slot": 6,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 32.6, "heapUsedMiB": 200.9 }],
-          "heap": { "heapUsed": 222.6, "heapTotal": 258.6, "external": 14.8, "arrayBuffers": 11 }
+          "budgets": [{ "budgetMiB": 32.6, "heapUsedMiB": 201.6 }],
+          "heap": { "heapUsed": 223.9, "heapTotal": 256.4, "external": 14.8, "arrayBuffers": 11 }
         },
         {
           "slot": 7,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 30.6, "heapUsedMiB": 223.5 }],
-          "heap": { "heapUsed": 275.2, "heapTotal": 303.1, "external": 25.5, "arrayBuffers": 21.8 }
+          "budgets": [{ "budgetMiB": 30.5, "heapUsedMiB": 224.9 }],
+          "heap": { "heapUsed": 268.2, "heapTotal": 305.9, "external": 25.5, "arrayBuffers": 21.8 }
         },
         {
           "slot": 8,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 32.1, "heapUsedMiB": 206.7 }],
-          "heap": { "heapUsed": 259.9, "heapTotal": 286.4, "external": 14.8, "arrayBuffers": 11 }
+          "budgets": [{ "budgetMiB": 32.1, "heapUsedMiB": 206.5 }],
+          "heap": { "heapUsed": 259.8, "heapTotal": 286.9, "external": 14.8, "arrayBuffers": 11 }
         },
         {
           "slot": 9,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 27.8, "heapUsedMiB": 254.1 }],
-          "heap": { "heapUsed": 272.1, "heapTotal": 308.9, "external": 4, "arrayBuffers": 0.3 }
+          "budgets": [{ "budgetMiB": 27.8, "heapUsedMiB": 254.4 }],
+          "heap": { "heapUsed": 274.9, "heapTotal": 306.6, "external": 14.8, "arrayBuffers": 11 }
         },
         {
           "slot": 10,
           "logMiB": 10.8,
           "outcome": "送話時死掉",
-          "budgets": [{ "budgetMiB": 26, "heapUsedMiB": 273.8 }],
-          "heap": { "heapUsed": 325.6, "heapTotal": 354.4, "external": 14.8, "arrayBuffers": 11 }
+          "budgets": [{ "budgetMiB": 25.7, "heapUsedMiB": 276.9 }],
+          "heap": { "heapUsed": 318.4, "heapTotal": 356.4, "external": 25.6, "arrayBuffers": 21.8 }
         }
       ],
       "openPeak": {
-        "totalMiB": 473,
-        "nodePssMiB": 464.2,
+        "totalMiB": 474,
+        "nodePssMiB": 465.2,
         "compositionsPssMiB": 8.8,
-        "heapUsed": 325.6,
-        "heapTotal": 354.4,
-        "external": 14.8,
-        "arrayBuffers": 11,
-        "apartMs": 23
+        "heapUsed": 318.4,
+        "heapTotal": 356.4,
+        "external": 25.6,
+        "arrayBuffers": 21.8,
+        "apartMs": 20
       },
       "speakPeak": {
-        "totalMiB": 656.9,
-        "nodePssMiB": 648.2,
+        "totalMiB": 642.1,
+        "nodePssMiB": 633.4,
         "compositionsPssMiB": 8.7,
-        "heapUsed": 493.8,
-        "heapTotal": 511.7,
+        "heapUsed": 467.4,
+        "heapTotal": 510,
         "external": 4,
-        "arrayBuffers": 0.2,
-        "apartMs": 1677
+        "arrayBuffers": 0.3,
+        "apartMs": 7283
       },
       "death": {
         "step": "同時送一句",
         "code": null,
         "signal": "SIGABRT",
         "fatal": [
-          "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory"
+          "FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory"
         ],
         "lastGc": [
-          "[348:0x383c4000]    21988 ms: Mark-Compact 515.1 (530.9) -> 515.0 (534.6) MB, pooled: 0 MB, 274.56 / 0.00 ms  (average mu = 0.087, current mu = 0.024) allocation failure; scavenge might not succeed"
+          "[13555:0x283ca000]    23109 ms: Scavenge 507.8 (521.5) -> 506.2 (525.8) MB, pooled: 0 MB, 18.62 / 0.00 ms  (average mu = 0.094, current mu = 0.011) allocation failure; ",
+          "[13555:0x283ca000]    23287 ms: Mark-Compact (reduce) 509.9 (525.8) -> 507.9 (520.8) MB, pooled: 0 MB, 147.08 / 0.01 ms  (+ 0.2 ms in 0 steps since start of marking, biggest step 0.0 ms, walltime since start of marking 178 ms) (average mu = 0.316, current"
         ],
-        "last": { "heapUsed": 493.8, "heapTotal": 511.7, "external": 4, "arrayBuffers": 0.2 }
+        "last": { "heapUsed": 467.4, "heapTotal": 510, "external": 4, "arrayBuffers": 0.3 }
       },
-      "maxHeapTotalMiB": 511.7,
-      "maxExternalMiB": 25.5
+      "maxHeapTotalMiB": 510,
+      "maxExternalMiB": 25.8
     },
     {
       "capMiB": 768,
@@ -1312,193 +1230,93 @@
         {
           "slot": 1,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 66.8, "heapUsedMiB": 81.1 }],
-          "heap": { "heapUsed": 130.8, "heapTotal": 161, "external": 14.7, "arrayBuffers": 10.9 },
-          "turn": {
-            "slot": 1,
-            "turn": 900,
-            "outcome": "cut",
-            "detail": "terminated SocketError: other side closed",
-            "acceptMs": 34,
-            "firstMs": null,
-            "totalMs": 13864.8,
-            "maxGapMs": 3772.9
-          }
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 66.4, "heapUsedMiB": 85.6 }],
+          "heap": { "heapUsed": 130.8, "heapTotal": 162, "external": 14.7, "arrayBuffers": 10.9 }
         },
         {
           "slot": 2,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 62.1, "heapUsedMiB": 133 }],
-          "heap": { "heapUsed": 148.5, "heapTotal": 180.5, "external": 14.7, "arrayBuffers": 10.9 },
-          "turn": {
-            "slot": 2,
-            "turn": 900,
-            "outcome": "cut",
-            "detail": "terminated SocketError: other side closed",
-            "acceptMs": 102.3,
-            "firstMs": null,
-            "totalMs": 13865.1,
-            "maxGapMs": 4611
-          }
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 62.1, "heapUsedMiB": 132.9 }],
+          "heap": { "heapUsed": 155.2, "heapTotal": 177.7, "external": 14.7, "arrayBuffers": 10.9 }
         },
         {
           "slot": 3,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 60.6, "heapUsedMiB": 149.4 }],
-          "heap": { "heapUsed": 165.4, "heapTotal": 199.9, "external": 14.7, "arrayBuffers": 10.9 },
-          "turn": {
-            "slot": 3,
-            "turn": 900,
-            "outcome": "cut",
-            "detail": "terminated SocketError: other side closed",
-            "acceptMs": 123.5,
-            "firstMs": null,
-            "totalMs": 13864.4,
-            "maxGapMs": 8314.7
-          }
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 60.7, "heapUsedMiB": 148.1 }],
+          "heap": { "heapUsed": 170.2, "heapTotal": 198.4, "external": 14.7, "arrayBuffers": 10.9 }
         },
         {
           "slot": 4,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 59.1, "heapUsedMiB": 166.4 }],
-          "heap": { "heapUsed": 212.1, "heapTotal": 248.4, "external": 25.5, "arrayBuffers": 21.7 },
-          "turn": {
-            "slot": 4,
-            "turn": 900,
-            "outcome": "cut",
-            "detail": "terminated SocketError: other side closed",
-            "acceptMs": 75.7,
-            "firstMs": null,
-            "totalMs": 13864.7,
-            "maxGapMs": 2995.4
-          }
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 58.6, "heapUsedMiB": 171.6 }],
+          "heap": { "heapUsed": 212.8, "heapTotal": 246.4, "external": 25.5, "arrayBuffers": 21.7 }
         },
         {
           "slot": 5,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 58.6, "heapUsedMiB": 171.8 }],
-          "heap": { "heapUsed": 206.7, "heapTotal": 242.4, "external": 14.8, "arrayBuffers": 11 },
-          "turn": {
-            "slot": 5,
-            "turn": 900,
-            "outcome": "cut",
-            "detail": "terminated SocketError: other side closed",
-            "acceptMs": 140,
-            "firstMs": null,
-            "totalMs": 13864.7,
-            "maxGapMs": 5334.9
-          }
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 59.7, "heapUsedMiB": 159 }],
+          "heap": { "heapUsed": 212.3, "heapTotal": 236.9, "external": 14.8, "arrayBuffers": 11 }
         },
         {
           "slot": 6,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 55.2, "heapUsedMiB": 208.3 }],
-          "heap": { "heapUsed": 224.2, "heapTotal": 255.9, "external": 4, "arrayBuffers": 0.2 },
-          "turn": {
-            "slot": 6,
-            "turn": 900,
-            "outcome": "cut",
-            "detail": "terminated SocketError: other side closed",
-            "acceptMs": 176.9,
-            "firstMs": null,
-            "totalMs": 13865.1,
-            "maxGapMs": 6778.2
-          }
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 55.5, "heapUsedMiB": 205.4 }],
+          "heap": { "heapUsed": 224.8, "heapTotal": 254.1, "external": 14.8, "arrayBuffers": 11 }
         },
         {
           "slot": 7,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 53.7, "heapUsedMiB": 225.1 }],
-          "heap": { "heapUsed": 267.6, "heapTotal": 305.1, "external": 14.8, "arrayBuffers": 11 },
-          "turn": {
-            "slot": 7,
-            "turn": 900,
-            "outcome": "cut",
-            "detail": "terminated SocketError: other side closed",
-            "acceptMs": 157.6,
-            "firstMs": null,
-            "totalMs": 13864.3,
-            "maxGapMs": 6094.7
-          }
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 54.4, "heapUsedMiB": 218.1 }],
+          "heap": { "heapUsed": 269.9, "heapTotal": 297.6, "external": 25.5, "arrayBuffers": 21.8 }
         },
         {
           "slot": 8,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 49.7, "heapUsedMiB": 269.1 }],
-          "heap": { "heapUsed": 262.8, "heapTotal": 311.4, "external": 14.8, "arrayBuffers": 11 },
-          "turn": {
-            "slot": 8,
-            "turn": 900,
-            "outcome": "cut",
-            "detail": "terminated SocketError: other side closed",
-            "acceptMs": 214.3,
-            "firstMs": null,
-            "totalMs": 13864.8,
-            "maxGapMs": 9850.6
-          }
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 49.4, "heapUsedMiB": 272.2 }],
+          "heap": { "heapUsed": 260.6, "heapTotal": 306.6, "external": 14.8, "arrayBuffers": 11 }
         },
         {
           "slot": 9,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 50.8, "heapUsedMiB": 257.1 }],
-          "heap": { "heapUsed": 309.5, "heapTotal": 338.6, "external": 25.6, "arrayBuffers": 21.8 },
-          "turn": {
-            "slot": 9,
-            "turn": 900,
-            "outcome": "cut",
-            "detail": "terminated SocketError: other side closed",
-            "acceptMs": 193.7,
-            "firstMs": null,
-            "totalMs": 13864.7,
-            "maxGapMs": 7512.8
-          }
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 51, "heapUsedMiB": 254.6 }],
+          "heap": { "heapUsed": 306.5, "heapTotal": 335.1, "external": 25.6, "arrayBuffers": 21.8 }
         },
         {
           "slot": 10,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 45.8, "heapUsedMiB": 312.1 }],
-          "heap": { "heapUsed": 288.6, "heapTotal": 349.6, "external": 14.8, "arrayBuffers": 11 },
-          "turn": {
-            "slot": 10,
-            "turn": 900,
-            "outcome": "cut",
-            "detail": "terminated SocketError: other side closed",
-            "acceptMs": 231.4,
-            "firstMs": null,
-            "totalMs": 13864.8,
-            "maxGapMs": 10580.6
-          }
+          "outcome": "送話時死掉",
+          "budgets": [{ "budgetMiB": 46.1, "heapUsedMiB": 309 }],
+          "heap": { "heapUsed": 295.2, "heapTotal": 343.6, "external": 14.8, "arrayBuffers": 11 }
         }
       ],
       "openPeak": {
-        "totalMiB": 486.5,
-        "nodePssMiB": 477.5,
-        "compositionsPssMiB": 8.9,
-        "heapUsed": 288.6,
-        "heapTotal": 349.6,
+        "totalMiB": 479.8,
+        "nodePssMiB": 471,
+        "compositionsPssMiB": 8.8,
+        "heapUsed": 295.2,
+        "heapTotal": 343.6,
         "external": 14.8,
         "arrayBuffers": 11,
-        "apartMs": 19
+        "apartMs": 18
       },
       "speakPeak": {
-        "totalMiB": 937.8,
-        "nodePssMiB": 929,
-        "compositionsPssMiB": 8.8,
-        "heapUsed": 677.2,
-        "heapTotal": 724.9,
-        "external": 31.9,
-        "arrayBuffers": 28,
-        "apartMs": 272
+        "totalMiB": 938.9,
+        "nodePssMiB": 930.2,
+        "compositionsPssMiB": 8.7,
+        "heapUsed": 762.5,
+        "heapTotal": 777.2,
+        "external": 43.8,
+        "arrayBuffers": 39.9,
+        "apartMs": 235
       },
       "death": {
         "step": "同時送一句",
@@ -1508,13 +1326,12 @@
           "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory"
         ],
         "lastGc": [
-          "[494:0xa38e000]    22940 ms: Mark-Compact 761.5 (783.5) -> 761.4 (791.0) MB, pooled: 1 MB, 221.59 / 0.00 ms  (average mu = 0.143, current mu = 0.028) allocation failure; scavenge might not succeed",
-          "[494:0xa38e000]    23310 ms: Mark-Compact (reduce) 769.1 (798.7) -> 769.1 (783.7) MB, pooled: 0 MB, 328.21 / 0.01 ms  (+ 0.0 ms in 0 steps since start of marking, biggest step 0.0 ms, walltime since start of marking 332 ms) (average mu = 0.124, current mu"
+          "[13689:0x3edbe000]    23271 ms: Mark-Compact (reduce) 765.6 (796.0) -> 756.9 (772.0) MB, pooled: 0 MB, 185.85 / 0.00 ms  (+ 0.1 ms in 0 steps since start of marking, biggest step 0.0 ms, walltime since start of marking 195 ms) (average mu = 0.297, current[13689:0x3edbe000]    23508 ms: Mark-Compact 765.4 (780.5) -> 765.4 (783.5) MB, pooled: 0 MB, 227.93 / 0.00 ms  (average mu = 0.178, current mu = 0.038) allocation failure; scavenge might not succeed"
         ],
-        "last": { "heapUsed": 746.8, "heapTotal": 761, "external": 24, "arrayBuffers": 20.1 }
+        "last": { "heapUsed": 762.5, "heapTotal": 777.2, "external": 43.8, "arrayBuffers": 39.9 }
       },
-      "maxHeapTotalMiB": 761,
-      "maxExternalMiB": 31.9
+      "maxHeapTotalMiB": 777.2,
+      "maxExternalMiB": 43.8
     },
     {
       "capMiB": 1024,
@@ -1524,201 +1341,211 @@
         {
           "slot": 1,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 90.2, "heapUsedMiB": 80.1 }],
-          "heap": { "heapUsed": 107.2, "heapTotal": 157.5, "external": 4, "arrayBuffers": 0.2 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 90.2, "heapUsedMiB": 79.6 }],
+          "heap": { "heapUsed": 129.4, "heapTotal": 161.2, "external": 14.7, "arrayBuffers": 10.9 },
+          "reply": "量測標題",
           "turn": {
             "slot": 1,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 29.9,
-            "firstMs": 17987.6,
-            "totalMs": 17988,
-            "maxGapMs": 9758.8
+            "acceptMs": 34.6,
+            "firstMs": 23930,
+            "totalMs": 23930.3,
+            "maxGapMs": 16904.3
           }
         },
         {
           "slot": 2,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 87.7, "heapUsedMiB": 107.3 }],
-          "heap": { "heapUsed": 159.9, "heapTotal": 186.2, "external": 14.7, "arrayBuffers": 10.9 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 88, "heapUsedMiB": 103.9 }],
+          "heap": { "heapUsed": 156.2, "heapTotal": 183.2, "external": 14.7, "arrayBuffers": 10.9 },
+          "reply": "量測標題",
           "turn": {
             "slot": 2,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 73.7,
-            "firstMs": 18283.1,
-            "totalMs": 18283.4,
-            "maxGapMs": 10415.2
+            "acceptMs": 75.3,
+            "firstMs": 24286,
+            "totalMs": 24286.2,
+            "maxGapMs": 14190.4
           }
         },
         {
           "slot": 3,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 82.8, "heapUsedMiB": 161.6 }],
-          "heap": { "heapUsed": 169.4, "heapTotal": 202.4, "external": 14.7, "arrayBuffers": 10.9 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 83.1, "heapUsedMiB": 157.9 }],
+          "heap": { "heapUsed": 177.4, "heapTotal": 201.9, "external": 14.8, "arrayBuffers": 11 },
+          "reply": "量測標題",
           "turn": {
             "slot": 3,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 93.3,
-            "firstMs": 17528.9,
-            "totalMs": 17529.4,
-            "maxGapMs": 9757
+            "acceptMs": 156.6,
+            "firstMs": 23998.9,
+            "totalMs": 23999.1,
+            "maxGapMs": 13048.9
           }
         },
         {
           "slot": 4,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 82, "heapUsedMiB": 169.5 }],
-          "heap": { "heapUsed": 213.6, "heapTotal": 248.4, "external": 25.5, "arrayBuffers": 21.7 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 81.2, "heapUsedMiB": 179.3 }],
+          "heap": { "heapUsed": 215.9, "heapTotal": 251.1, "external": 25.5, "arrayBuffers": 21.7 },
+          "reply": "量測標題",
           "turn": {
             "slot": 4,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 112.5,
-            "firstMs": 18312.3,
-            "totalMs": 18312.7,
-            "maxGapMs": 9317.8
+            "acceptMs": 184.1,
+            "firstMs": 23994.1,
+            "totalMs": 23994.4,
+            "maxGapMs": 9177.3
           }
         },
         {
           "slot": 5,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 82.4, "heapUsedMiB": 165.6 }],
-          "heap": { "heapUsed": 199.1, "heapTotal": 235.4, "external": 14.8, "arrayBuffers": 11 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 83.5, "heapUsedMiB": 154 }],
+          "heap": { "heapUsed": 199.4, "heapTotal": 235.6, "external": 14.8, "arrayBuffers": 11 },
+          "reply": "量測標題",
           "turn": {
             "slot": 5,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 155.8,
-            "firstMs": 18559.2,
-            "totalMs": 18559.4,
-            "maxGapMs": 7766.8
+            "acceptMs": 96,
+            "firstMs": 24261,
+            "totalMs": 24261.2,
+            "maxGapMs": 14182.5
           }
         },
         {
           "slot": 6,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 79.3, "heapUsedMiB": 199.9 }],
-          "heap": { "heapUsed": 254.8, "heapTotal": 281.4, "external": 25.5, "arrayBuffers": 21.7 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 79.2, "heapUsedMiB": 200.3 }],
+          "heap": { "heapUsed": 255.4, "heapTotal": 281.6, "external": 25.6, "arrayBuffers": 21.8 },
+          "reply": "量測標題",
           "turn": {
             "slot": 6,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 130,
-            "firstMs": 18259,
-            "totalMs": 18259.2,
-            "maxGapMs": 10167.2
+            "acceptMs": 131.1,
+            "firstMs": 22664.6,
+            "totalMs": 22664.9,
+            "maxGapMs": 12055.8
           }
         },
         {
           "slot": 7,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 78.5, "heapUsedMiB": 208.9 }],
-          "heap": { "heapUsed": 249.3, "heapTotal": 275.9, "external": 14.8, "arrayBuffers": 11 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 79.7, "heapUsedMiB": 195.8 }],
+          "heap": { "heapUsed": 241.2, "heapTotal": 278.1, "external": 14.8, "arrayBuffers": 11 },
+          "reply": "量測標題",
           "turn": {
             "slot": 7,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 206.5,
-            "firstMs": 18521.8,
-            "totalMs": 18522.2,
-            "maxGapMs": 9379.4
+            "acceptMs": 207.6,
+            "firstMs": 24210.7,
+            "totalMs": 24211,
+            "maxGapMs": 12446.5
           }
         },
         {
           "slot": 8,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 75.4, "heapUsedMiB": 242.9 }],
-          "heap": { "heapUsed": 294.2, "heapTotal": 322.6, "external": 25.6, "arrayBuffers": 21.8 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 75.5, "heapUsedMiB": 241.9 }],
+          "heap": { "heapUsed": 293.8, "heapTotal": 321.6, "external": 25.6, "arrayBuffers": 21.8 },
+          "reply": "量測標題",
           "turn": {
             "slot": 8,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 174.3,
-            "firstMs": 18595.9,
-            "totalMs": 18596.1,
-            "maxGapMs": 10249
+            "acceptMs": 231.2,
+            "firstMs": 24242.1,
+            "totalMs": 24242.4,
+            "maxGapMs": 10280
           }
         },
         {
           "slot": 9,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 70.5, "heapUsedMiB": 296.6 }],
-          "heap": { "heapUsed": 271.2, "heapTotal": 324.1, "external": 14.8, "arrayBuffers": 11 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 71.3, "heapUsedMiB": 287.9 }],
+          "heap": { "heapUsed": 274.4, "heapTotal": 325.6, "external": 14.8, "arrayBuffers": 11 },
+          "reply": "量測標題",
           "turn": {
             "slot": 9,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 230.2,
-            "firstMs": 18539.4,
-            "totalMs": 18539.8,
-            "maxGapMs": 11895.9
+            "acceptMs": 246.1,
+            "firstMs": 24326.3,
+            "totalMs": 24326.6,
+            "maxGapMs": 11254
           }
         },
         {
           "slot": 10,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 72.7, "heapUsedMiB": 272.4 }],
-          "heap": { "heapUsed": 323.5, "heapTotal": 352.9, "external": 25.6, "arrayBuffers": 21.8 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 72.3, "heapUsedMiB": 276.7 }],
+          "heap": { "heapUsed": 317, "heapTotal": 354.6, "external": 25.6, "arrayBuffers": 21.8 },
+          "reply": "量測標題",
           "turn": {
             "slot": 10,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 190.3,
-            "firstMs": 18329.5,
-            "totalMs": 18329.7,
-            "maxGapMs": 8569.4
+            "acceptMs": 267.8,
+            "firstMs": 24307.2,
+            "totalMs": 24308.6,
+            "maxGapMs": 13824
           }
         }
       ],
       "openPeak": {
-        "totalMiB": 478.7,
-        "nodePssMiB": 470,
+        "totalMiB": 482.3,
+        "nodePssMiB": 473.5,
         "compositionsPssMiB": 8.8,
-        "heapUsed": 323.5,
-        "heapTotal": 352.9,
+        "heapUsed": 317,
+        "heapTotal": 354.6,
         "external": 25.6,
         "arrayBuffers": 21.8,
-        "apartMs": 18
+        "apartMs": 19
       },
       "costs": {
-        "wallMs": 18598,
-        "cpuMs": 28280,
-        "maxPauseMs": 3997,
+        "wallMs": 24328,
+        "cpuMs": 44180,
+        "maxPauseMs": 4622,
         "gc": {
-          "count": 765,
-          "totalMs": 3165,
-          "maxMs": 145.5,
-          "major": 12,
-          "majorMs": 517.8,
-          "minor": 741,
-          "minorMs": 2625
+          "count": 678,
+          "totalMs": 5375,
+          "maxMs": 323.3,
+          "major": 22,
+          "majorMs": 2357.3,
+          "minor": 638,
+          "minorMs": 2965.3
         }
       },
       "speakPeak": {
-        "totalMiB": 1265.5,
-        "nodePssMiB": 1256.9,
-        "compositionsPssMiB": 8.6,
-        "heapUsed": 979.9,
-        "heapTotal": 994.9,
-        "external": 107.8,
-        "arrayBuffers": 103.9,
-        "apartMs": 131
+        "totalMiB": 1283,
+        "nodePssMiB": 1274.3,
+        "compositionsPssMiB": 8.7,
+        "heapUsed": 936,
+        "heapTotal": 969.2,
+        "external": 83.3,
+        "arrayBuffers": 79.3,
+        "apartMs": 159
       },
       "death": null,
-      "maxHeapTotalMiB": 994.9,
-      "maxExternalMiB": 107.8
+      "maxHeapTotalMiB": 1012.5,
+      "maxExternalMiB": 91.6
     },
     {
       "capMiB": 2867,
@@ -1728,201 +1555,211 @@
         {
           "slot": 1,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 257.8, "heapUsedMiB": 79.6 }],
-          "heap": { "heapUsed": 128.9, "heapTotal": 161, "external": 14.7, "arrayBuffers": 10.9 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 257.7, "heapUsedMiB": 80.5 }],
+          "heap": { "heapUsed": 130.8, "heapTotal": 163, "external": 14.7, "arrayBuffers": 10.9 },
+          "reply": "量測標題",
           "turn": {
             "slot": 1,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 30.2,
-            "firstMs": 13945.8,
-            "totalMs": 13946.2,
-            "maxGapMs": 9055.8
+            "acceptMs": 31.1,
+            "firstMs": 15675.9,
+            "totalMs": 15676.2,
+            "maxGapMs": 9607.5
           }
         },
         {
           "slot": 2,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 253.1, "heapUsedMiB": 131 }],
-          "heap": { "heapUsed": 181.8, "heapTotal": 209.2, "external": 25.5, "arrayBuffers": 21.7 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 252.9, "heapUsedMiB": 133 }],
+          "heap": { "heapUsed": 184.1, "heapTotal": 211.2, "external": 25.5, "arrayBuffers": 21.7 },
+          "reply": "量測標題",
           "turn": {
             "slot": 2,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 66.2,
-            "firstMs": 14544.8,
-            "totalMs": 14545,
-            "maxGapMs": 9147.8
+            "acceptMs": 67.7,
+            "firstMs": 14910.3,
+            "totalMs": 14910.9,
+            "maxGapMs": 9297.6
           }
         },
         {
           "slot": 3,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 248.3, "heapUsedMiB": 183.4 }],
-          "heap": { "heapUsed": 229.2, "heapTotal": 257.5, "external": 36.3, "arrayBuffers": 32.5 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 248.1, "heapUsedMiB": 185.5 }],
+          "heap": { "heapUsed": 232.3, "heapTotal": 260.8, "external": 36.3, "arrayBuffers": 32.5 },
+          "reply": "量測標題",
           "turn": {
             "slot": 3,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 103.1,
-            "firstMs": 14527.9,
-            "totalMs": 14528.1,
-            "maxGapMs": 5016.9
+            "acceptMs": 83.6,
+            "firstMs": 15730.9,
+            "totalMs": 15731.1,
+            "maxGapMs": 9652.1
           }
         },
         {
           "slot": 4,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 244.1, "heapUsedMiB": 230.3 }],
-          "heap": { "heapUsed": 168.9, "heapTotal": 283.1, "external": 4, "arrayBuffers": 0.2 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 243.8, "heapUsedMiB": 233.1 }],
+          "heap": { "heapUsed": 191.3, "heapTotal": 257.4, "external": 14.8, "arrayBuffers": 11 },
+          "reply": "量測標題",
           "turn": {
             "slot": 4,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 87.3,
-            "firstMs": 14579.5,
-            "totalMs": 14579.7,
-            "maxGapMs": 5129.7
+            "acceptMs": 109.8,
+            "firstMs": 15817.2,
+            "totalMs": 15817.5,
+            "maxGapMs": 7996.3
           }
         },
         {
           "slot": 5,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 249.8, "heapUsedMiB": 167.4 }],
-          "heap": { "heapUsed": 212.8, "heapTotal": 283.4, "external": 14.8, "arrayBuffers": 11 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 248.2, "heapUsedMiB": 185.1 }],
+          "heap": { "heapUsed": 230.7, "heapTotal": 266.6, "external": 25.5, "arrayBuffers": 21.7 },
+          "reply": "量測標題",
           "turn": {
             "slot": 5,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 121.7,
-            "firstMs": 14564,
-            "totalMs": 14564.2,
-            "maxGapMs": 6391
+            "acceptMs": 125.9,
+            "firstMs": 15714.6,
+            "totalMs": 15714.9,
+            "maxGapMs": 7346.5
           }
         },
         {
           "slot": 6,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 245.6, "heapUsedMiB": 213.3 }],
-          "heap": { "heapUsed": 268.2, "heapTotal": 293.9, "external": 25.5, "arrayBuffers": 21.7 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 243.9, "heapUsedMiB": 232.3 }],
+          "heap": { "heapUsed": 287.5, "heapTotal": 313.9, "external": 36.3, "arrayBuffers": 32.5 },
+          "reply": "量測標題",
           "turn": {
             "slot": 6,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 138.2,
-            "firstMs": 14594.1,
-            "totalMs": 14594.3,
-            "maxGapMs": 5678.7
+            "acceptMs": 144.3,
+            "firstMs": 15844.4,
+            "totalMs": 15844.6,
+            "maxGapMs": 7483.3
           }
         },
         {
           "slot": 7,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 241.2, "heapUsedMiB": 261.5 }],
-          "heap": { "heapUsed": 312.7, "heapTotal": 340.6, "external": 36.3, "arrayBuffers": 32.5 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 238.7, "heapUsedMiB": 289.6 }],
+          "heap": { "heapUsed": 333.4, "heapTotal": 362.4, "external": 47.1, "arrayBuffers": 43.3 },
+          "reply": "量測標題",
           "turn": {
             "slot": 7,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 207.2,
-            "firstMs": 14617.3,
-            "totalMs": 14617.4,
-            "maxGapMs": 10163.8
+            "acceptMs": 157.9,
+            "firstMs": 15690.3,
+            "totalMs": 15690.6,
+            "maxGapMs": 9002
           }
         },
         {
           "slot": 8,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 236.4, "heapUsedMiB": 315 }],
-          "heap": { "heapUsed": 356.2, "heapTotal": 388.6, "external": 47.1, "arrayBuffers": 43.3 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 234.5, "heapUsedMiB": 335.3 }],
+          "heap": { "heapUsed": 376, "heapTotal": 411.9, "external": 57.9, "arrayBuffers": 54.1 },
+          "reply": "量測標題",
           "turn": {
             "slot": 8,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 153.9,
-            "firstMs": 14662.5,
-            "totalMs": 14662.8,
-            "maxGapMs": 7059.5
+            "acceptMs": 173.3,
+            "firstMs": 15797.8,
+            "totalMs": 15798,
+            "maxGapMs": 8212.1
           }
         },
         {
           "slot": 9,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 232.5, "heapUsedMiB": 358 }],
-          "heap": { "heapUsed": 398.6, "heapTotal": 436.6, "external": 57.9, "arrayBuffers": 54.1 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 230.7, "heapUsedMiB": 377.3 }],
+          "heap": { "heapUsed": 429.4, "heapTotal": 457.6, "external": 68.6, "arrayBuffers": 64.9 },
+          "reply": "量測標題",
           "turn": {
             "slot": 9,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 167.8,
-            "firstMs": 14628.4,
-            "totalMs": 14628.6,
-            "maxGapMs": 9229.2
+            "acceptMs": 192.2,
+            "firstMs": 15760.4,
+            "totalMs": 15760.6,
+            "maxGapMs": 9738.4
           }
         },
         {
           "slot": 10,
           "logMiB": 10.8,
-          "outcome": "其他錯誤",
-          "budgets": [{ "budgetMiB": 228.7, "heapUsedMiB": 399.5 }],
-          "heap": { "heapUsed": 299, "heapTotal": 417.1, "external": 14.8, "arrayBuffers": 11 },
+          "outcome": "都成功",
+          "budgets": [{ "budgetMiB": 226.4, "heapUsedMiB": 424.1 }],
+          "heap": { "heapUsed": 296.1, "heapTotal": 424.1, "external": 14.8, "arrayBuffers": 11 },
+          "reply": "量測標題",
           "turn": {
             "slot": 10,
             "turn": 900,
             "outcome": "completed",
-            "acceptMs": 186.3,
-            "firstMs": 14647.7,
-            "totalMs": 14647.9,
-            "maxGapMs": 8491.6
+            "acceptMs": 216.1,
+            "firstMs": 15779.9,
+            "totalMs": 15780.1,
+            "maxGapMs": 11128
           }
         }
       ],
       "openPeak": {
-        "totalMiB": 606.3,
-        "nodePssMiB": 597.5,
+        "totalMiB": 633.7,
+        "nodePssMiB": 624.8,
         "compositionsPssMiB": 8.9,
-        "heapUsed": 299,
-        "heapTotal": 417.1,
+        "heapUsed": 296.1,
+        "heapTotal": 424.1,
         "external": 14.8,
         "arrayBuffers": 11,
         "apartMs": 21
       },
       "costs": {
-        "wallMs": 14665,
-        "cpuMs": 18100,
-        "maxPauseMs": 4264,
+        "wallMs": 15846,
+        "cpuMs": 19510,
+        "maxPauseMs": 3609,
         "gc": {
-          "count": 598,
-          "totalMs": 1640.9,
-          "maxMs": 35,
+          "count": 600,
+          "totalMs": 1813.3,
+          "maxMs": 36.2,
           "major": 3,
-          "majorMs": 94.4,
-          "minor": 592,
-          "minorMs": 1540.5
+          "majorMs": 86.2,
+          "minor": 594,
+          "minorMs": 1720.1
         }
       },
       "speakPeak": {
-        "totalMiB": 1710.8,
-        "nodePssMiB": 1702.1,
+        "totalMiB": 1656.8,
+        "nodePssMiB": 1648.1,
         "compositionsPssMiB": 8.8,
-        "heapUsed": 1294.9,
-        "heapTotal": 1368.6,
-        "external": 170.5,
-        "arrayBuffers": 166.6,
-        "apartMs": 24
+        "heapUsed": 1209.9,
+        "heapTotal": 1317.5,
+        "external": 125,
+        "arrayBuffers": 121,
+        "apartMs": 203
       },
       "death": null,
-      "maxHeapTotalMiB": 1368.6,
-      "maxExternalMiB": 170.5
+      "maxHeapTotalMiB": 1317.5,
+      "maxExternalMiB": 130.6
     }
   ]
 }

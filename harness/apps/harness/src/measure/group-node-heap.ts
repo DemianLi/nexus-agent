@@ -548,11 +548,16 @@ async function ten(cap: number, round: number): Promise<void> {
     const done = await costs(group);
     for (const slot of threads.keys()) slots[slot - 1]!.outcome = '送話時死掉';
     try {
-      const said = await run.at('同時送一句', () =>
-        say(group, (slot) => text(slot, 900, 5, 0), [...threads.keys()]),
-      );
+      const said = await run.at('同時送一句', async () => {
+        const rs = await say(group, (slot) => text(slot, 900, 5, 0), [...threads.keys()]);
+        // 連線可能比行程的 exit 事件先斷：等一下，死掉就歸死掉。
+        if (rs.some((r) => r.outcome === 'cut')) await sleep(5_000);
+        return rs;
+      });
       for (const r of said) {
-        slots[r.slot - 1]!.outcome = turnProblems(r).length === 0 ? '都成功' : '其他錯誤';
+        // 送第一句時產品先把整段歷史（連這一句）壓成摘要，主請求裡沒有腳本，假模型回的是固定短句；所以只看有沒有完成，回了什麼另記。
+        slots[r.slot - 1]!.outcome = r.outcome === 'completed' ? '都成功' : '其他錯誤';
+        slots[r.slot - 1]!.reply = r.reply.slice(0, 20);
         slots[r.slot - 1]!.turn = brief(r);
       }
       out.costs = await done();
