@@ -213,6 +213,7 @@ test('載下一批：帶同一個查詢接在後面；沒成就說原因、留�
     class {
       constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
         seen = () => callback([{ isIntersecting: true }]);
+        callback([{ isIntersecting: false }]);
       }
       observe(): void {}
       disconnect(): void {
@@ -384,4 +385,146 @@ test('唯讀檢視打不開：說原因，不畫內容', async () => {
   fireEvent.click(await screen.findByRole('button', { name: /標題 a.*片段/u }));
   expect((await screen.findByRole('alert')).textContent).toContain('稽核紀錄寫不進去');
   expect(screen.queryByRole('log')).toBeNull();
+});
+
+test('再查一次：上一次晚到的回應不算', async () => {
+  let release: ((response: Response) => void) | undefined;
+  const slow: typeof globalThis.fetch = async (input, init) => {
+    if (init?.method === 'POST' && release === undefined) {
+      return new Promise((resolve) => {
+        release = resolve;
+      });
+    }
+    return fetch(input, init);
+  };
+  render(<UsagePage fetch={slow} onSignedOut={vi.fn()} />);
+  await screen.findByRole('button', { name: '查詢' });
+  submit();
+  submit();
+  await screen.findByText('標題 a');
+  await act(async () => release!(Response.json(ready([hit('late')], { searchId: 'late' }))));
+  expect(screen.queryByText('標題 late')).toBeNull();
+  expect(screen.getByText('標題 a')).toBeTruthy();
+});
+
+test('標籤的選項：併掉的不列、停用的寫明；填了使用者帳號，擁有者種類就按不了', async () => {
+  await open();
+  await waitFor(() => expect(sent.some(({ path }) => path === 'admin/turn-topics')).toBe(true));
+  press('標籤');
+  const options = await screen.findByRole('group', { name: '標籤' });
+  await waitFor(() =>
+    expect(
+      within(options)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['未標記', '請假', '薪資', '舊的（已停用）', '其他']),
+  );
+  const owners = () => screen.getByRole<HTMLButtonElement>('button', { name: '擁有者種類' });
+  expect(owners().disabled).toBe(false);
+  fireEvent.change(screen.getByLabelText('使用者帳號'), { target: { value: 'alice' } });
+  expect(owners().disabled).toBe(true);
+});
+
+test('更正最多選五個：滿了其餘按不了，「其他」照樣換得過去', async () => {
+  const many = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, label: `標籤 ${id}` }));
+  TOPICS.push(...many);
+  turns = {
+    body: {
+      state: 'ready',
+      turns: [{ ...TURN, label: { ...TURN.label, topics: ['a', 'b', 'c', 'd'] } }],
+    },
+  };
+  await open();
+  submit();
+  await screen.findByText('標題 a');
+  press(/命中 1 題/u);
+  fireEvent.click(await screen.findByRole('button', { name: /更正標籤/u }));
+  const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
+  expect(button('請假').disabled).toBe(false);
+  press('標籤 e');
+  expect(button('請假').disabled).toBe(true);
+  expect(button('標籤 a').disabled).toBe(false);
+  press('其他');
+  expect(button('標籤 a').getAttribute('aria-pressed')).toBe('false');
+  expect(button('請假').disabled).toBe(false);
+  TOPICS.splice(-many.length);
+});
+
+test.each([
+  [{ status: 503, body: { error: 'audit_unavailable' } }, /稽核紀錄寫不進去/u],
+  [{ body: { state: 'building', done: 1, total: 2 } }, /1／2 段/u],
+  [{ body: { state: 'unavailable', reason: 'failed' } }, /現在讀不到/u],
+])('展開沒成（%j）：說原因，再試一次就好', async (reply, text) => {
+  turns = reply;
+  await open();
+  submit();
+  await screen.findByText('標題 a');
+  press(/命中 1 題/u);
+  expect((await screen.findByRole('alert')).textContent).toMatch(text);
+  turns = { body: { state: 'ready', turns: [TURN] } };
+  press('再試一次');
+  await screen.findByText('特休幾天？');
+});
+
+test.each([
+  [{ body: { state: 'building', done: 1, total: 2 } }, /1／2 段/u],
+  [{ body: { state: 'unavailable', reason: 'failed' } }, /現在讀不到/u],
+])('下一批查不了（%j）：說原因，已載入的留著', async (reply, text) => {
+  search = [{ body: ready([hit('a')], { nextOffset: 20 }) }, reply];
+  await open();
+  submit();
+  await screen.findByText('標題 a');
+  press('載入更多');
+  expect((await screen.findByRole('alert')).textContent).toMatch(text);
+  expect(screen.getByText('標題 a')).toBeTruthy();
+});
+
+test('唯讀檢視往前翻沒成：讀到的留著，說原因，再按一次接得上', async () => {
+  history = [
+    page(50, true),
+    { status: 503, body: { error: 'audit_unavailable' } },
+    { status: 503, body: { error: 'unreadable' } },
+    page(10, false),
+  ];
+  search = [{ body: ready([hit('a', { turnSeq: 10 })]) }];
+  await open();
+  submit();
+  fireEvent.click(await screen.findByRole('button', { name: /標題 a.*片段/u }));
+  await screen.findByText(/稽核紀錄寫不進去/u);
+  expect(screen.getByText('第 50 句')).toBeTruthy();
+  press('再試一次');
+  await screen.findByText(/日誌讀不了/u);
+  expect(screen.getByText('第 50 句')).toBeTruthy();
+  press('再試一次');
+  await screen.findByText('第 10 句');
+  expect(screen.queryByRole('button', { name: /更早|再試/u })).toBeNull();
+});
+
+test('展開、更正、唯讀檢視、往前翻：登入失效都交給外面', async () => {
+  const onSignedOut = await open();
+  const expired: Reply = { status: 401, body: {} };
+  submit();
+  await screen.findByText('標題 a');
+  press(/命中 1 題/u);
+  fireEvent.click(await screen.findByRole('button', { name: /更正標籤/u }));
+  correction = expired;
+  press('儲存');
+  await waitFor(() => expect(onSignedOut).toHaveBeenCalledTimes(1));
+
+  history = [expired];
+  fireEvent.click(screen.getByRole('button', { name: /標題 a.*片段/u }));
+  await waitFor(() => expect(onSignedOut).toHaveBeenCalledTimes(2));
+  press('回到檢索結果');
+
+  history = [page(0, true), expired];
+  fireEvent.click(screen.getByRole('button', { name: /標題 a.*片段/u }));
+  await screen.findByText('第 0 句');
+  press('載入更早的對話');
+  await waitFor(() => expect(onSignedOut).toHaveBeenCalledTimes(3));
+  press('回到檢索結果');
+
+  turns = expired;
+  press(/命中 1 題/u);
+  press(/命中 1 題/u);
+  await waitFor(() => expect(onSignedOut).toHaveBeenCalledTimes(4));
 });

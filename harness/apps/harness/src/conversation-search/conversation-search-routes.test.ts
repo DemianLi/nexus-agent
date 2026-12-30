@@ -385,6 +385,22 @@ describe('誰看得到', () => {
   });
 });
 
+describe('擁有者', () => {
+  it('歷史說得出是帳號、嵌入還是沒記；查詢裡沒有的那一段展開不了', async () => {
+    const { history, search, turns, write } = setup();
+    write('a', one('甲'), account('alice'));
+    write('e', one('乙'), embed('u1'));
+    write('n', one('丙'));
+    const ownerOf = async (id: string) =>
+      ((await (await history('dev', id)).json()) as ConversationHistoryResponse).owner;
+    expect(await ownerOf('a')).toEqual({ kind: 'account', userId: 'alice' });
+    expect(await ownerOf('e')).toEqual({ kind: 'embed', embedder: 'portal', userId: 'u1' });
+    expect(await ownerOf('n')).toEqual({ kind: 'none' });
+    const { searchId } = await search('dev', { keyword: '甲' });
+    expect(await errorOf(await turns('dev', searchId, 'e'))).toEqual([404, 'thread_not_found']);
+  });
+});
+
 describe('分批', () => {
   it('45 段分三批，不重複不漏；中途來了新的一題、改了標籤都不影響；稽核三筆合起來 45 段', async () => {
     const { batch, search, write, audits } = setup();
