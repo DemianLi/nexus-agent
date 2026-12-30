@@ -14,8 +14,10 @@ import {
   RELOAD_CONSUMER_ID,
   RELOAD_CONSUMER_TOOL,
 } from './kernel-reload-consumer.fixture.js';
+import { RELOAD_GUARDED_CONSUMER_ID } from './kernel-reload-guarded-consumer.fixture.js';
 import { RELOAD_LATE_ID, RELOAD_LATE_TOOL } from './kernel-reload-late.fixture.js';
 import { RELOAD_OPTIONAL_ID } from './kernel-reload-optional.fixture.js';
+import { BAD_LABEL, RELOAD_PICKY_ID } from './kernel-reload-picky.fixture.js';
 import { RELOAD_PROVIDER_ID } from './kernel-reload-provider.fixture.js';
 import { armStall, RELOAD_STALL_ID } from './kernel-reload-stall.fixture.js';
 import { RELOAD_ROW_ID, reloadCommand, reloadTool } from './kernel-reload-row.fixture.js';
@@ -36,6 +38,8 @@ const MODULES: Readonly<Record<string, string>> = {
   [RELOAD_PROVIDER_ID]: import.meta.resolve('./kernel-reload-provider.fixture.ts'),
   [SERVICE_PROVIDER_ID]: import.meta.resolve('./kernel-service-provider.fixture.ts'),
   [RELOAD_GUARD_ID]: import.meta.resolve('./kernel-reload-guard.fixture.ts'),
+  [RELOAD_GUARDED_CONSUMER_ID]: import.meta.resolve('./kernel-reload-guarded-consumer.fixture.ts'),
+  [RELOAD_PICKY_ID]: import.meta.resolve('./kernel-reload-picky.fixture.ts'),
   [RELOAD_OPTIONAL_ID]: import.meta.resolve('./kernel-reload-optional.fixture.ts'),
   'reload-latecall': import.meta.resolve('./kernel-reload-latecall.fixture.ts'),
   [RELOAD_LATE_ID]: import.meta.resolve('./kernel-reload-late.fixture.ts'),
@@ -570,6 +574,79 @@ describe.skipIf(BIN === undefined)(
         const list = await reading;
         expect(list.dropped.map((row) => row.id)).toEqual([RELOAD_CONSUMER_ID]);
         expect(list.dropped[0]?.message).toContain('重掛時壞了');
+      });
+    });
+
+    describe('改壞的提供者從清單拿掉（#4412）', () => {
+      const withoutProvider = (consumer: string) =>
+        withStall({ [RELOAD_ROW_ID]: { label: 'x' }, [consumer]: {} });
+      const withProvider = (label: string, consumer: string) => ({
+        ...withoutProvider(consumer),
+        [RELOAD_PROVIDER_ID]: { label },
+      });
+      const missingLines = (one: Booted, consumer: string) =>
+        one.composition
+          .log()
+          .split('\n')
+          .filter((line) => line.includes(`${consumer} 缺服務 kernelGreeter`));
+
+      it('再開三條都開得了，只少它與依賴它的列，日誌指名缺的服務一次；加回好的就恢復', async () => {
+        const one = await boot();
+        expect(droppedOf(await one.list(withProvider('a', RELOAD_PICKY_ID)))).toEqual([]);
+        const broken = await one.list(withProvider(BAD_LABEL, RELOAD_PICKY_ID));
+        expect(broken.dropped.map((row) => row.id)).toEqual([RELOAD_PICKY_ID]);
+
+        for (const thread of [1, 2, 3]) {
+          const list = await one.list(withoutProvider(RELOAD_PICKY_ID));
+          expect(list.dropped, `第 ${String(thread)} 條`).toMatchObject([
+            { id: RELOAD_PICKY_ID, stage: 'requires' },
+          ]);
+          expect(list.dropped[0]?.message).toContain('kernelGreeter');
+          expect(() => auditStartupEntries(list, { live: false })).not.toThrow();
+          expect(registered(one, RELOAD_ROW_ID)).toEqual(ofLabel('x'));
+          expect(registered(one, RELOAD_PROVIDER_ID)).toEqual(NOTHING);
+        }
+        expect(missingLines(one, RELOAD_PICKY_ID)).toHaveLength(1);
+
+        expect(droppedOf(await one.list(withProvider('c', RELOAD_PICKY_ID)))).toEqual([]);
+      });
+
+      it('選配依賴它的列照掛，只是不帶那個服務', async () => {
+        const one = await boot();
+        expect(droppedOf(await one.list(withoutProvider(RELOAD_OPTIONAL_ID)))).toEqual([]);
+        const broken = await one.list(withProvider('a', RELOAD_OPTIONAL_ID));
+        expect(broken.dropped.map((row) => row.id)).toEqual([RELOAD_OPTIONAL_ID]);
+        expect(droppedOf(await one.list(withoutProvider(RELOAD_OPTIONAL_ID)))).toEqual([]);
+        expect(missingLines(one, RELOAD_OPTIONAL_ID)).toEqual([]);
+      });
+
+      it('依賴它的是限制類的列：對話照舊不開，訊息指名那一列與缺的服務；加回好的就開得了', async () => {
+        const one = await boot();
+        expect(droppedOf(await one.list(withProvider('a', RELOAD_GUARDED_CONSUMER_ID)))).toEqual(
+          [],
+        );
+        await one.list(withProvider(BAD_LABEL, RELOAD_GUARDED_CONSUMER_ID));
+        const gone = await one.list(withoutProvider(RELOAD_GUARDED_CONSUMER_ID));
+        expect(gone.dropped).toMatchObject([{ id: RELOAD_GUARDED_CONSUMER_ID, fatal: true }]);
+        expect(gone.dropped[0]?.message).toContain('kernelGreeter');
+        expect(() => auditStartupEntries(gone, { live: false })).toThrow(
+          new RegExp(RELOAD_GUARDED_CONSUMER_ID, 'u'),
+        );
+        const back = await one.list(withProvider('c', RELOAD_GUARDED_CONSUMER_ID));
+        expect(droppedOf(back)).toEqual([]);
+        expect(() => auditStartupEntries(back, { live: false })).not.toThrow();
+      });
+
+      /** 記錄現況：提供者不是這一次才拿掉的，缺它的新列照舊讓整份退回。 */
+      it('重啟之後第一次送的清單就缺提供者：整份退回', async () => {
+        const one = await boot();
+        const list = await one.list(withoutProvider(RELOAD_PICKY_ID));
+        expect(list.dropped.map((row) => row.id)).toEqual([
+          RELOAD_STALL_ID,
+          RELOAD_ROW_ID,
+          RELOAD_PICKY_ID,
+        ]);
+        expect(list.dropped[0]?.message).toContain(`沒有穩定成 ACTIVE：${RELOAD_PICKY_ID}`);
       });
     });
 

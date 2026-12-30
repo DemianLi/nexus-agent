@@ -109,6 +109,53 @@ describe('重讀交給記錄器的 newlyDropped', () => {
   });
 });
 
+describe('讀清單時掉了的列在日誌講幾次', () => {
+  async function lines(
+    drops: readonly (readonly [stage: 'apply' | 'requires', message: string])[],
+  ) {
+    const dir = tempDir('nexus-told-drops-');
+    chmodSync(dir, 0o700);
+    const env = { [HARNESS_HOME_ENV]: dir };
+    const startup = await loadDefaultPlugins({ serve: true, env, warn: () => {} });
+    const left = [...drops];
+    const said: string[] = [];
+    const reading = createThreadPluginList({
+      load: () => {
+        const [stage, message] = left.shift()!;
+        const dropped = [{ id: 'todo', module: '@nexus/plugin-todo', stage, message }];
+        return Promise.resolve({ ...startup, dropped });
+      },
+      startup,
+      trialDropped: [],
+      audit: { live: false },
+      startupRead: [],
+      log: (line) => void said.push(line),
+    });
+    const told: string[][] = [];
+    for (const _ of drops) {
+      said.length = 0;
+      await reading.read();
+      told.push(said.filter((line) => line.includes('這一列沒掛上')));
+    }
+    return told;
+  }
+
+  it('先是掛失敗、之後變成缺服務：再講一次、指名缺的服務；同一個原因不重講，缺的換了再講', async () => {
+    const told = await lines([
+      ['apply', '提供者給的是壞的'],
+      ['apply', '同一份宣告換了個說法'],
+      ['requires', '缺服務 甲'],
+      ['requires', '缺服務 甲'],
+      ['requires', '缺服務 乙'],
+    ]);
+    expect(told.map((said) => said.length)).toEqual([1, 0, 1, 0, 1]);
+    expect(told[0]![0]).toContain('直到它的設定改了');
+    expect(told[2]![0]).toContain('直到它缺的有列提供');
+    expect(told[2]![0]).toContain('缺服務 甲');
+    expect(told[4]![0]).toContain('缺服務 乙');
+  });
+});
+
 describe('knownRows（前台認對話行程回報的列）', () => {
   it('列出清單上每一列的 id 與模組名；沒見過的 id 不在裡面', async () => {
     const { reading } = await reader();
