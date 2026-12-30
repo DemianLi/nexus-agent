@@ -980,7 +980,8 @@ describe('讀清單時一列自己的失敗只讓那一列掉（#751）', () => 
         `- insert:\n    - id: mine\n      name: ${JSON.stringify(module)}\n`,
       );
       expect(dropped).toMatchObject([{ id: 'mine', stage: 'module' }]);
-      expect(dropped[0]?.message).toContain('session-persistence');
+      expect(dropped[0]?.message).toContain('"mine"');
+      expect(dropped[0]?.message).toContain('只給 @nexus/core/session-persistence');
       expect(startupEntryMounted(plugins, sessionPersistencePlugin)).toBe(false);
 
       const beside = await loadRows(
