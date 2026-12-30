@@ -16,12 +16,14 @@ import { fileURLToPath } from 'node:url';
 
 import { createMuxFetch, createWireClient, WIRE_MUX_PATH } from '@nexus/wire';
 import type { AiEntry, ConversationState, MuxSocket, WireClient } from '@nexus/wire';
-import { afterEach } from 'vitest';
+import { afterEach, onTestFailed } from 'vitest';
 import WebSocket from 'ws';
 
-import { loginToServe, fetchWithCookie, foldTurn } from './fixtures.js';
+import { fetchWithCookie, foldTurn, loginToServe, SERVE_TEST_PASSWORD } from './fixtures.js';
 import { liveModelPatch } from './log-derived-history.fixture.js';
+import { CREDENTIALS_FILE } from './credentials.js';
 import { freePort } from './free-port.fixture.js';
+import { credentialValuesIn, renderFailureReport } from './per-thread-failure-report.fixture.js';
 import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
 import { SUPERVISOR_AUDIT_FILE } from './process-launcher.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -167,22 +169,90 @@ export function exitRecord(
   return undefined;
 }
 
+/** 檔的內容；讀不到就是 `undefined`。 */
+function textOrNone(path: string): string | undefined {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch {
+    return undefined;
+  }
+}
+
+/** 一條測試起過的每一台與它們的 home，失敗時印的就是這些。 */
+class StartedServes {
+  readonly #logs: (() => string)[] = [];
+  /** home 對稽核檔：重啟整台沿用同一個 home，稽核檔是同一份。 */
+  readonly #audits = new Map<string, string | undefined>();
+  readonly #secrets = new Set([SERVE_TEST_PASSWORD]);
+  #credentialsUnreadable = false;
+
+  add(home: string, log: () => string): void {
+    this.#logs.push(log);
+    this.#audits.set(home, undefined);
+  }
+
+  addSecret(value: string): void {
+    this.#secrets.add(value);
+  }
+
+  /** 停行程之前叫：收尾卡到逾時照樣會印日誌，憑證檔的值那時也要遮得掉。 */
+  readCredentials(): void {
+    for (const home of this.#audits.keys()) {
+      const values = credentialValuesIn(textOrNone(join(home, CREDENTIALS_FILE)) ?? '');
+      if (values === undefined) this.#credentialsUnreadable = true;
+      else for (const value of values) this.#secrets.add(value);
+    }
+  }
+
+  /** 停完行程、暫存目錄刪掉之前叫：`onTestFailed` 在 `afterEach` 之後才跑，那時檔已經不在。 */
+  readAudits(): void {
+    for (const home of this.#audits.keys()) {
+      this.#audits.set(home, textOrNone(join(home, SUPERVISOR_AUDIT_FILE)));
+    }
+  }
+
+  render(): string {
+    return renderFailureReport({
+      logs: this.#logs.map((log) => log()),
+      audits: [...this.#audits.values()],
+      secrets: this.#credentialsUnreadable ? undefined : this.#secrets,
+    });
+  }
+}
+
 /**
  * 每個測試檔在頂層呼叫一次，登記那一檔自己的收尾：一條測試結束就先停掉它起的行程，再刪它的暫存目錄。
+ * 測試失敗時印它起過的每一台 serve 的日誌尾段與監督行程的稽核檔（{@link renderFailureReport}），測試檔不必自己印。
  */
 export function usePerThread() {
   const temps = useTempDirs();
   /** 各台 serve 的 origin 對它的 harness home：登入要把帳號寫進那台的 home。 */
   const homesByOrigin = new Map<string, string>();
   const children: ChildProcess[] = [];
+  /** 這條測試起過的；還沒起就是 `undefined`。 */
+  let started: StartedServes | undefined;
+
+  /** 第一次起的時候才登記：沒起過 serve 的測試沒有東西可印。 */
+  function startedServes(): StartedServes {
+    if (started !== undefined) return started;
+    const serves = new StartedServes();
+    onTestFailed(() => {
+      console.log(serves.render());
+    });
+    return (started = serves);
+  }
 
   afterEach(async () => {
+    const serves = started;
+    started = undefined;
+    serves?.readCredentials();
     for (const child of children.splice(0)) {
       if (child.exitCode === null && child.signalCode === null) {
         child.kill('SIGTERM');
         await new Promise((resolve) => child.once('exit', resolve));
       }
     }
+    serves?.readAudits();
   });
 
   async function start(
@@ -265,6 +335,7 @@ export function usePerThread() {
     };
     child.stdout?.on('data', onData);
     child.stderr?.on('data', onData);
+    startedServes().add(harnessHome, () => log);
     return {
       child,
       pid: await served,
@@ -275,7 +346,7 @@ export function usePerThread() {
         new Promise<string>((resolve, reject) => {
           const timer = setTimeout(() => {
             listeners.delete(check);
-            reject(new Error(`60 秒內沒看到第 ${String(n)} 個網址：\n${log}`));
+            reject(new Error(`60 秒內沒看到第 ${String(n)} 個網址`));
           }, 60_000);
           const check = (): void => {
             const found = [...log.matchAll(LISTENING_URL)][n - 1]?.[1];
@@ -287,7 +358,7 @@ export function usePerThread() {
           listeners.add(check);
           child.once('exit', (code) => {
             clearTimeout(timer);
-            reject(new Error(`監督行程結束了（exit ${String(code)}）：\n${log}`));
+            reject(new Error(`監督行程結束了（exit ${String(code)}）`));
           });
           check();
         }),
@@ -295,11 +366,13 @@ export function usePerThread() {
   }
 
   /** 每次重新登入：前台重啟之後登入的狀態都沒了。 */
-  function loginTo(url: string): Promise<string> {
+  async function loginTo(url: string): Promise<string> {
     const { origin } = new URL(url);
     const home = homesByOrigin.get(origin);
     if (home === undefined) throw new Error(`不認得這台 serve：${origin}`);
-    return loginToServe({ url: origin, home }, { fresh: true });
+    const cookie = await loginToServe({ url: origin, home }, { fresh: true });
+    startedServes().addSecret(cookie.slice(cookie.indexOf('=') + 1));
+    return cookie;
   }
 
   async function clientOf(url: string): Promise<WireClient> {

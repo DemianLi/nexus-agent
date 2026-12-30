@@ -174,7 +174,6 @@ describe.skipIf(SUPERVISOR === undefined)(
       };
       onTestFailed(() => console.log(`停在這一步：${step}`));
       const first = await boot(NATIVE);
-      onTestFailed(() => console.log(first.log().slice(-20_000)));
       const client = await clientOf(await first.loginUrl(1));
       const oversized = (target: WireClient) =>
         target.runStart('thread-oversized', 'x'.repeat(200_001));
@@ -193,7 +192,6 @@ describe.skipIf(SUPERVISOR === undefined)(
           await new Promise((resolve) => first.child.once('exit', resolve));
           at('起 langgraph 那一台');
           const second = await boot(['--agent-loop', 'langgraph'], dirname(dirname(first.home)));
-          onTestFailed(() => console.log(second.log().slice(-20_000)));
           return clientOf(await second.loginUrl(1));
         },
         expectLanggraph: async (target: WireClient): Promise<void> => {
@@ -484,10 +482,7 @@ describe.skipIf(SUPERVISOR === undefined)(
         await Promise.race([
           held,
           new Promise<never>((_resolve, reject) =>
-            setTimeout(
-              () => reject(new Error(`60 秒內模型沒收到第一次主呼叫：\n${running.log()}`)),
-              60_000,
-            ).unref(),
+            setTimeout(() => reject(new Error('60 秒內模型沒收到第一次主呼叫')), 60_000).unref(),
           ),
         ]);
         // 前台收到 `down` 會了結這條 thread 所有在等的 `ensure`，連 `down` 之後才問的也算。所以下一句要等前台處理過舊葉子的 `down` 才送：
@@ -600,7 +595,7 @@ describe.skipIf(SUPERVISOR === undefined)(
         try {
           await expect.poll(() => existsSync(marker), { timeout: 60_000 }).toBe(true);
         } catch (error: unknown) {
-          throw new Error(`60 秒內工具沒開始跑：\n${running.log()}`, { cause: error });
+          throw new Error('60 秒內工具沒開始跑', { cause: error });
         }
         // 刪掉它：之後再出現就是續接把工具重跑了。
         rmSync(marker);

@@ -463,7 +463,7 @@ export function loopbackRequest(input: string, init?: RequestInit): Request {
 }
 
 const SERVE_TEST_ACCOUNT = 'serve-test';
-const SERVE_TEST_PASSWORD = 'serve-test-password-0001';
+export const SERVE_TEST_PASSWORD = 'serve-test-password-0001';
 const serveCookies = new Map<string, Promise<string>>();
 
 /**

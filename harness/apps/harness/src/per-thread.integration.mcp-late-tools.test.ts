@@ -21,7 +21,7 @@ import {
   uniformDecisions,
 } from '@nexus/wire';
 import type { ConversationState, ToolEntry } from '@nexus/wire';
-import { describe, expect, it, onTestFailed, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 
 import { startSessionHttp } from '../../../packages/nexus-plugin-mcp/src/http-fixtures.js';
 import { MEMO_TEXT, MEMO_URI } from '../../../packages/nexus-plugin-mcp/src/resource-fixtures.js';
@@ -198,9 +198,6 @@ async function serveWith({
     liveBaseUrl: model.baseURL,
     composition,
     ...options,
-  });
-  onTestFailed(() => {
-    console.log(running.log().slice(-20_000));
   });
   const url = await running.loginUrl(1);
   const cookie = await loginTo(url);
