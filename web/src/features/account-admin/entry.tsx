@@ -1,15 +1,12 @@
-import { UsersRound } from 'lucide-react';
 import { lazy, useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { RefObject } from 'react';
 
-import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from '@/components/ui/dialog';
 import { listAccounts, type Fetch } from '@/features/account-admin/api';
 import { ADMIN_COPY } from '@/features/account-admin/copy';
@@ -32,61 +29,29 @@ export function useAccountAdminAccess(fetch?: Fetch): boolean {
 }
 
 /**
- * 頂列的帳號管理鈕（主題鈕左邊，圖示鈕），按下去開帳號管理的對話框。只在 {@link useAccountAdminAccess} 是 `true` 時掛。
- * 對話框每次打開都重讀清單，關掉就整個卸載（剛發的符記跟著丟掉）。
+ * 帳號管理的對話框，打開它的鈕在頂列（`app/top-bar.tsx`）。對話框每次打開都重讀清單，關掉就整個卸載（剛發的符記跟著丟掉）。
+ *
+ * @param finalFocus - 關掉時焦點給誰。視窗變寬變窄會換一顆鈕，不能只記打開時的那一顆。
  */
-export function AccountAdminEntry({
-  className,
-  fetch,
-  onSignedOut,
-}: {
-  readonly className?: string;
-  readonly fetch?: Fetch;
-  readonly onSignedOut: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <AccountAdminDialog
-      open={open}
-      onOpenChange={setOpen}
-      {...(fetch === undefined ? {} : { fetch })}
-      onSignedOut={onSignedOut}
-    >
-      <DialogTrigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className={className}
-            aria-label={ADMIN_COPY.open}
-          />
-        }
-      >
-        <UsersRound aria-hidden />
-      </DialogTrigger>
-    </AccountAdminDialog>
-  );
-}
-
-/** 對話框本身。鈕不在這裡的（窄螢幕收進頂列的選單）由呼叫端給 `open`；`children` 是開它的鈕。 */
 export function AccountAdminDialog({
   open,
   onOpenChange,
   fetch,
   onSignedOut,
-  children,
+  finalFocus,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly fetch?: Fetch;
   readonly onSignedOut: () => void;
-  readonly children?: ReactNode;
+  readonly finalFocus?: RefObject<HTMLElement | null>;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      {children}
-      <DialogContent className="flex max-h-[calc(100svh-2rem)] flex-col sm:max-w-2xl">
+      <DialogContent
+        finalFocus={finalFocus}
+        className="flex max-h-[calc(100svh-2rem)] flex-col sm:max-w-2xl"
+      >
         <DialogHeader>
           <DialogTitle>{ADMIN_COPY.title}</DialogTitle>
           <DialogDescription>{ADMIN_COPY.description}</DialogDescription>

@@ -45,6 +45,7 @@ export const SEARCH_COPY = {
   correctGone: '找不到這一題，可能剛被刪除。',
   back: '回到檢索結果',
   readOnly: '唯讀',
+  notReached: '還沒讀到這一題：',
   loadingHistory: '正在讀取對話…',
 } as const;
 

@@ -1,15 +1,12 @@
-import { Server } from 'lucide-react';
 import { lazy, useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { RefObject } from 'react';
 
-import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from '@/components/ui/dialog';
 import { canManageMcp, type Fetch } from '@/features/mcp-admin/api';
 import { MCP_ADMIN_COPY } from '@/features/mcp-admin/copy';
@@ -32,60 +29,29 @@ export function useMcpAdminAccess(fetch?: Fetch): boolean {
 }
 
 /**
- * 頂列的 MCP 連線鈕，按下去開對話框。只在 {@link useMcpAdminAccess} 是 `true` 時掛。
+ * MCP 連線的對話框，打開它的鈕在頂列（`app/top-bar.tsx`）。
+ *
+ * @param finalFocus - 關掉時焦點給誰。視窗變寬變窄會換一顆鈕，不能只記打開時的那一顆。
  */
-export function McpAdminEntry({
-  className,
-  fetch,
-  onSignedOut,
-}: {
-  readonly className?: string;
-  readonly fetch?: Fetch;
-  readonly onSignedOut: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <McpAdminDialog
-      open={open}
-      onOpenChange={setOpen}
-      {...(fetch === undefined ? {} : { fetch })}
-      onSignedOut={onSignedOut}
-    >
-      <DialogTrigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className={className}
-            aria-label={MCP_ADMIN_COPY.open}
-          />
-        }
-      >
-        <Server aria-hidden />
-      </DialogTrigger>
-    </McpAdminDialog>
-  );
-}
-
-/** 對話框本身。鈕不在這裡的（窄螢幕收進頂列的選單）由呼叫端給 `open`；`children` 是開它的鈕。 */
 export function McpAdminDialog({
   open,
   onOpenChange,
   fetch,
   onSignedOut,
-  children,
+  finalFocus,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly fetch?: Fetch;
   readonly onSignedOut: () => void;
-  readonly children?: ReactNode;
+  readonly finalFocus?: RefObject<HTMLElement | null>;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      {children}
-      <DialogContent className="flex max-h-[calc(100svh-2rem)] flex-col sm:max-w-2xl">
+      <DialogContent
+        finalFocus={finalFocus}
+        className="flex max-h-[calc(100svh-2rem)] flex-col sm:max-w-2xl"
+      >
         <DialogHeader>
           <DialogTitle>{MCP_ADMIN_COPY.title}</DialogTitle>
           <DialogDescription>{MCP_ADMIN_COPY.description}</DialogDescription>

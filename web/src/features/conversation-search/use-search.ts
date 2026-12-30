@@ -56,6 +56,8 @@ export function useSearch({
   useEffect(() => () => current.current?.abort(), []);
   /** 在路上的那一個；`send` 不會拋。 */
   const inFlight = useRef<Promise<unknown>>(Promise.resolve());
+  /** 正在載、或載好了的那一批的起點：同一刻觸發兩次時 `state` 還沒重畫，擋不住。 */
+  const asked = useRef<number>(undefined);
   /** 輪到時已經被取代就不送，回 `undefined`。 */
   const inTurn = useCallback(
     <T>(signal: AbortSignal, send: () => Promise<T>): Promise<T | undefined> => {
@@ -70,6 +72,7 @@ export function useSearch({
     async (filter: ConversationFilter): Promise<void> => {
       current.current?.abort();
       const { signal } = (current.current = new AbortController());
+      asked.current = undefined;
       setState({ kind: 'searching' });
       for (;;) {
         const result = await inTurn(signal, () => startSearch(filter, fetch));
@@ -105,14 +108,18 @@ export function useSearch({
 
   const more = useCallback(async (): Promise<void> => {
     const signal = current.current?.signal;
-    if (state.kind !== 'ready' || state.loading || state.nextOffset === null) return;
-    if (signal === undefined) return;
+    if (state.kind !== 'ready' || state.nextOffset === null || signal === undefined) return;
     const { searchId, nextOffset } = state;
+    if (asked.current === nextOffset) return;
+    asked.current = nextOffset;
     const { error: _previous, ...rest } = state;
     setState({ ...rest, loading: true });
     const result = await inTurn(signal, () => loadMore(searchId, nextOffset, fetch));
     if (result === undefined || signal.aborted) return;
-    const stop = (error: string) => setState({ ...rest, loading: false, error });
+    const stop = (error: string) => {
+      asked.current = undefined;
+      setState({ ...rest, loading: false, error });
+    };
     if (result.kind === 'failed') {
       if (result.failure === 'signed-out') return onSignedOut();
       return stop(failureText(result));

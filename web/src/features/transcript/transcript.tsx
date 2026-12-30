@@ -633,21 +633,51 @@ function ScrollerRegistration() {
   return null;
 }
 
-/** 掛上時捲到指定的那一則並標示，不停在最新。不畫任何東西。 */
-function RevealOnOpen({
+/** 按了會捲動的鍵。 */
+const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
+
+/**
+ * 指定的那一則第一次出現時捲過去並標示，不停在最新。不畫任何東西。
+ *
+ * 它可能晚一點才接上來（往前翻到一半失敗、再試一次）。那之前人已經自己捲過就不動，不搶他正在看的地方。
+ */
+function RevealWhenPresent({
   id,
+  present,
   viewport,
 }: {
   readonly id: string;
+  readonly present: boolean;
   readonly viewport: RefObject<HTMLDivElement | null>;
 }) {
   const { scrollToMessage } = useMessageScroller();
+  const settled = useRef(false);
   useEffect(() => {
+    const scroller = viewport.current?.parentElement;
+    if (present || scroller === null || scroller === undefined) return;
+    const listening = new AbortController();
+    const scrolled = (): void => {
+      settled.current = true;
+      listening.abort();
+    };
+    const options = { signal: listening.signal, passive: true };
+    scroller.addEventListener('wheel', scrolled, options);
+    scroller.addEventListener('touchmove', scrolled, options);
+    scroller.addEventListener('keydown', ({ key }) => SCROLL_KEYS.has(key) && scrolled(), options);
+    // 捲軸、拖曳把手與「捲到最新」；點在訊息上不算。
+    const pressed = ({ target }: Event) =>
+      (target === viewport.current || !viewport.current?.contains(target as Node)) && scrolled();
+    scroller.addEventListener('pointerdown', pressed, options);
+    return () => listening.abort();
+  }, [present, viewport]);
+  useEffect(() => {
+    if (!present || settled.current) return;
+    settled.current = true;
     if (!scrollToMessage(id, { align: 'start', behavior: 'auto' })) return;
     const items = viewport.current?.querySelectorAll<HTMLElement>('[data-message-id]') ?? [];
     const item = [...items].find((each) => each.dataset.messageId === id);
     if (item !== undefined) markTranscriptItem(item);
-  }, [id, viewport, scrollToMessage]);
+  }, [id, present, viewport, scrollToMessage]);
   return null;
 }
 
@@ -686,7 +716,7 @@ export function Transcript({
   /** 排在所有訊息前面的那一格（第一頁歷史拿不回來的那一句）。 */
   head?: ReactNode;
   /**
-   * 打開時停在這一則，不停在最新。唯讀檢視用：它蓋在對話頁上面，兩個對話區同時掛著，所以給了這一格的不登記定位
+   * 停在這一則，不停在最新；晚一點才接上來的，出現時再捲過去。唯讀檢視用：它蓋在對話頁上面，兩個對話區同時掛著，所以給了這一格的不登記定位
    * （`features/transcript/locate.ts` 只認一個對話區）。
    */
   reveal?: string;
@@ -808,7 +838,11 @@ export function Transcript({
       {reveal === undefined ? (
         <ScrollerRegistration />
       ) : (
-        <RevealOnOpen id={reveal} viewport={viewport} />
+        <RevealWhenPresent
+          id={reveal}
+          present={items.some(({ id }) => id === reveal)}
+          viewport={viewport}
+        />
       )}
       <MessageScroller className={cn('min-h-0 flex-1', OUTLINE_WHEN_VIEWPORT_FOCUSED)}>
         <MessageScrollerViewport

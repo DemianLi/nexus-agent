@@ -1,5 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, test, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createRef } from 'react';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { TopBarActions } from '@/app/top-bar';
 import { stubNarrowScreen } from '@/test/narrow-screen';
@@ -8,13 +9,14 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   localStorage.clear();
-  fetch.mockClear();
+  fetch.mockReset().mockImplementation(empty);
 });
 
-const fetch = vi.fn(async (_input: RequestInfo | URL) =>
-  Response.json({ accounts: [], creatableRoles: [], servers: [] }),
-);
+const empty = async (_input: RequestInfo | URL): Promise<Response> =>
+  Response.json({ accounts: [], creatableRoles: [], servers: [] });
+const fetch = vi.fn(empty);
 
+const usageButton = createRef<HTMLButtonElement>();
 function bar(admin: boolean, mcp: boolean) {
   const onOpenUsage = vi.fn();
   render(
@@ -23,6 +25,7 @@ function bar(admin: boolean, mcp: boolean) {
       mcp={mcp}
       fetch={fetch}
       onOpenUsage={onOpenUsage}
+      usageButton={usageButton}
       onSignedOut={vi.fn()}
     />,
   );
@@ -37,6 +40,22 @@ const narrow = (): void => {
   const matchMedia = window.matchMedia;
   vi.stubGlobal('matchMedia', (query: string) => ({ ...matchMedia(query), matches: false }));
 };
+
+/** 視窗寬度變了：回傳的函式切換是不是夠寬。 */
+function resizable(wide: boolean): (wide: boolean) => void {
+  const listeners = new Set<() => void>();
+  const query = {
+    matches: wide,
+    addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+    removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+  };
+  vi.stubGlobal('matchMedia', () => query);
+  return (next) =>
+    act(() => {
+      query.matches = next;
+      for (const listener of listeners) listener();
+    });
+}
 
 test('夠寬：每顆各自一顆鈕，有權限的才有', () => {
   const onOpenUsage = bar(true, true);
@@ -109,4 +128,68 @@ test.each([
   expect(names()).toEqual(['更多']);
   fireEvent.click(screen.getByRole('button', { name: '更多' }));
   expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(expected);
+});
+
+describe.each([
+  ['寬變窄', true],
+  ['窄變寬', false],
+])('對話框開著時跨過 640：%s', (_, wide) => {
+  const open = (name: string): void => {
+    if (wide) return void fireEvent.click(screen.getByRole('button', { name }));
+    fireEvent.click(screen.getByRole('button', { name: '更多' }));
+    fireEvent.click(screen.getByRole('menuitem', { name }));
+  };
+  const close = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+
+  test('發出來的重設符記還在；關掉之後焦點在現在的那顆鈕', async () => {
+    const resize = resizable(wide);
+    fetch.mockImplementation(async (input) =>
+      String(input).endsWith('reset-token')
+        ? Response.json({ token: 'only-once', expiresAt: 0 })
+        : Response.json({
+            accounts: [
+              {
+                id: 'alice',
+                role: 'user',
+                disabled: false,
+                idle: false,
+                lastLoginAt: null,
+                hasPendingResetToken: false,
+                createdAt: 0,
+                canManage: true,
+              },
+            ],
+            creatableRoles: [],
+          }),
+    );
+    bar(true, true);
+    open('帳號管理');
+    fireEvent.click(await screen.findByRole('button', { name: '發重設符記 alice' }));
+    const token = await screen.findByDisplayValue('only-once');
+    resize(!wide);
+    expect(screen.getByDisplayValue('only-once')).toBe(token);
+    close();
+    await waitFor(() => expect(screen.queryByDisplayValue('only-once')).toBeNull());
+    await screen.findByRole('dialog', { name: '帳號管理' });
+    close();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('aria-label')).toBe(wide ? '更多' : '帳號管理'),
+    );
+  });
+
+  test('MCP 連線也一樣；使用統計的焦點也交給現在的那顆鈕', async () => {
+    const resize = resizable(wide);
+    bar(true, true);
+    open('MCP 連線');
+    const dialog = await screen.findByRole('dialog', { name: 'MCP 連線' });
+    resize(!wide);
+    expect(screen.getByRole('dialog', { name: 'MCP 連線' })).toBe(dialog);
+    close();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('aria-label')).toBe(wide ? '更多' : 'MCP 連線'),
+    );
+    expect(usageButton.current?.getAttribute('aria-label')).toBe(wide ? '更多' : '使用統計');
+  });
 });

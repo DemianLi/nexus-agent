@@ -10,6 +10,8 @@ import { ownerText, SEARCH_COPY } from '@/features/conversation-search/copy';
 import type { Target } from '@/features/conversation-search/results';
 import { failureText } from '@/features/conversation-search/use-search';
 import { Transcript, turnEntryId } from '@/features/transcript';
+import { useEscapeLayer } from '@/shared/lib/escape-layers';
+import { focusLost } from '@/shared/lib/use-focus-handoff';
 
 interface Opened extends Pick<ConversationHistoryResponse, 'title' | 'owner' | 'deleted'> {
   readonly state: ConversationState;
@@ -30,6 +32,10 @@ type Loaded =
 
 const fold = (page: ConversationHistoryResponse['page']): ConversationState =>
   reduceAll(emptyConversation(), page.events);
+
+/** 那一題還在更前面，沒讀到。 */
+const before = (opened: Opened, turnSeq: number): boolean =>
+  opened.hasMore && opened.firstSeq > turnSeq;
 
 const never = (): boolean => false;
 
@@ -59,41 +65,25 @@ export function ConversationViewer({
   readonly onSignedOut: () => void;
 }) {
   const [loaded, setLoaded] = useState<Loaded>({ kind: 'loading' });
+  useEscapeLayer(onBack);
   const back = useRef<HTMLButtonElement>(null);
   useEffect(() => back.current?.focus(), []);
 
-  const open = useCallback(
-    async (alive: () => boolean): Promise<void> => {
-      setLoaded({ kind: 'loading' });
-      const first = await readHistory({ threadId, turnSeq }, fetch);
-      if (!alive()) return;
-      if (first.kind === 'failed') {
-        if (first.failure === 'signed-out') return onSignedOut();
-        return setLoaded({ kind: 'failed', text: failureText(first) });
-      }
-      const { page, title, owner, deleted } = first.value;
-      let opened: Opened = {
-        ...(title !== undefined && { title }),
-        owner,
-        deleted,
-        state: fold(page),
-        firstSeq: page.firstSeq,
-        throughSeq: page.throughSeq,
-        hasMore: page.hasMore,
-      };
-      // 那一題離結尾太遠，一頁放不下：往前翻到它為止。
-      while (opened.hasMore && opened.firstSeq > turnSeq) {
+  /** 還是不是現在這一次打開。 */
+  const alive = useRef((): boolean => false);
+
+  /** 那一題離結尾太遠，一頁放不下：往前翻到它為止。中途沒成就停在讀到的地方，再試一次從那裡接著翻。 */
+  const reach = useCallback(
+    async (from: Opened, still: () => boolean): Promise<void> => {
+      let opened = from;
+      while (before(opened, turnSeq)) {
         const { firstSeq: beforeSeq, throughSeq } = opened;
         const earlier = await readHistory({ threadId, beforeSeq, throughSeq }, fetch);
-        if (!alive()) return;
+        if (!still()) return;
         if (earlier.kind === 'failed') {
           if (earlier.failure === 'signed-out') return onSignedOut();
-          return setLoaded({
-            kind: 'ready',
-            opened,
-            loading: false,
-            error: failureText(earlier),
-          });
+          const error = failureText(earlier);
+          return setLoaded({ kind: 'ready', opened, loading: false, error });
         }
         opened = prepended(opened, earlier.value);
       }
@@ -101,9 +91,35 @@ export function ConversationViewer({
     },
     [threadId, turnSeq, fetch, onSignedOut],
   );
+  const open = useCallback(
+    async (still: () => boolean): Promise<void> => {
+      setLoaded({ kind: 'loading' });
+      const first = await readHistory({ threadId, turnSeq }, fetch);
+      if (!still()) return;
+      if (first.kind === 'failed') {
+        if (first.failure === 'signed-out') return onSignedOut();
+        return setLoaded({ kind: 'failed', text: failureText(first) });
+      }
+      const { page, title, owner, deleted } = first.value;
+      await reach(
+        {
+          ...(title !== undefined && { title }),
+          owner,
+          deleted,
+          state: fold(page),
+          firstSeq: page.firstSeq,
+          throughSeq: page.throughSeq,
+          hasMore: page.hasMore,
+        },
+        still,
+      );
+    },
+    [threadId, turnSeq, fetch, onSignedOut, reach],
+  );
   useEffect(() => {
     let mounted = true;
-    void open(() => mounted);
+    alive.current = () => mounted;
+    void open(alive.current);
     return () => {
       mounted = false;
     };
@@ -123,6 +139,11 @@ export function ConversationViewer({
   };
 
   const opened = loaded.kind === 'ready' ? loaded.opened : undefined;
+  const seeking = opened !== undefined && before(opened, turnSeq);
+  // 接上之後那一條就收掉，按著它的「再試一次」的話焦點會掉。
+  useEffect(() => {
+    if (!seeking && focusLost()) back.current?.focus({ preventScroll: true });
+  }, [seeking]);
   const title = opened === undefined ? '' : (opened.title ?? SEARCH_COPY.untitled);
   return (
     <section
@@ -159,9 +180,32 @@ export function ConversationViewer({
             type="button"
             variant="outline"
             className="h-11 lg:h-9"
-            onClick={() => void open(() => true)}
+            onClick={() => void open(alive.current)}
           >
             {SEARCH_COPY.retry}
+          </Button>
+        </div>
+      )}
+      {loaded.kind === 'ready' && seeking && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-2">
+          {loaded.error !== undefined && (
+            <p role="alert" className="text-tip text-destructive">
+              {SEARCH_COPY.notReached}
+              {loaded.error}
+            </p>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 lg:h-9"
+            disabled={loaded.loading}
+            focusableWhenDisabled
+            onClick={() => {
+              setLoaded({ kind: 'ready', opened: loaded.opened, loading: true });
+              void reach(loaded.opened, alive.current);
+            }}
+          >
+            {loaded.loading ? SEARCH_COPY.loadingHistory : SEARCH_COPY.retry}
           </Button>
         </div>
       )}
@@ -170,12 +214,15 @@ export function ConversationViewer({
           state={loaded.opened.state}
           isFresh={never}
           reveal={turnEntryId(turnSeq)}
-          earlier={{
-            hasMore: loaded.opened.hasMore,
-            loading: loaded.loading,
-            ...(loaded.error !== undefined && { error: loaded.error }),
-            onLoad: () => void loadEarlier(),
-          }}
+          // 還沒翻到那一題時，往前翻的只有上面那一顆。
+          {...(!seeking && {
+            earlier: {
+              hasMore: loaded.opened.hasMore,
+              loading: loaded.loading,
+              ...(loaded.error !== undefined && { error: loaded.error }),
+              onLoad: () => void loadEarlier(),
+            },
+          })}
         />
       )}
     </section>

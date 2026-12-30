@@ -1,5 +1,6 @@
 import type { ConversationTurn, ConversationTurnsRequest, TurnTopic } from '@nexus/wire';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
+import { flushSync } from 'react-dom';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -139,6 +140,12 @@ function TurnRow({
 }) {
   const [editing, setEditing] = useState(false);
   const { label, match, outcome, question, rating } = turn;
+  /** 收掉更正的格子，焦點還給打開它的鈕。 */
+  const correct = useRef<HTMLButtonElement>(null);
+  const stopEditing = () => {
+    flushSync(() => setEditing(false));
+    correct.current?.focus({ preventScroll: true });
+  };
   return (
     <li className="flex flex-col gap-1.5 py-2">
       <p className="text-ui break-words">{question}</p>
@@ -171,9 +178,9 @@ function TurnRow({
           turn={turn}
           topics={topics}
           fetch={fetch}
-          onCancel={() => setEditing(false)}
+          onCancel={stopEditing}
           onSaved={(saved) => {
-            setEditing(false);
+            stopEditing();
             onLabel(saved);
           }}
           onSignedOut={onSignedOut}
@@ -191,6 +198,7 @@ function TurnRow({
           </Button>
           {onLabel !== undefined && (
             <Button
+              ref={correct}
               type="button"
               variant="outline"
               className="h-11 lg:h-9"

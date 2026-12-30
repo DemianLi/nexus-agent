@@ -201,6 +201,7 @@ export function App({
   const adminAccess = useAccountAdminAccess(adminFetch);
   const mcpAccess = useMcpAdminAccess(adminFetch);
   const [usageOpen, setUsageOpen] = useState(false);
+  const usageButton = useRef<HTMLButtonElement>(null);
   const fetchProps = adminFetch === undefined ? {} : { fetch: adminFetch };
   const topBarActions = (
     <TopBarActions
@@ -208,6 +209,7 @@ export function App({
       mcp={mcpAccess}
       {...fetchProps}
       onOpenUsage={() => setUsageOpen(true)}
+      usageButton={usageButton}
       onSignedOut={signOut}
     />
   );
@@ -406,6 +408,7 @@ export function App({
         <UsageDialog
           open={usageOpen}
           onOpenChange={setUsageOpen}
+          finalFocus={usageButton}
           {...fetchProps}
           onSignedOut={signOut}
         />

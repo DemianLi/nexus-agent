@@ -2,8 +2,10 @@
 
 import type { ConversationHit, ConversationSearchSummary, ConversationTurn } from '@nexus/wire';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { useState } from 'react';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { UsageDialog } from '@/app/usage/dialog';
 import { UsagePage } from '@/app/usage/page';
 import { BUILDING_POLL_MS } from '@/features/conversation-search/use-search';
 
@@ -626,7 +628,8 @@ test('標籤清單讀不到：說原因，照樣能查；登入失效交給外�
   cleanup();
 
   topics = { status: 401, body: {} };
-  await waitFor(async () => expect(await open()).toHaveBeenCalledOnce());
+  const signedOut = await open();
+  await waitFor(() => expect(signedOut).toHaveBeenCalledOnce());
   expect(screen.queryByText(/標籤清單讀不到/u)).toBeNull();
   cleanup();
 
@@ -975,4 +978,176 @@ test.each([0, 1])('唯讀檢視：第 %i 頁還沒回來就先回去了，晚到
   press('回到檢索結果');
   await act(async () => waiting[index]!(new Response(null, { status: 401 })));
   expect(onSignedOut).not.toHaveBeenCalled();
+});
+
+test('整理中關掉頁面：之後不再問', async () => {
+  search = [{ body: { state: 'building', done: 1, total: 2 } }];
+  await open();
+  vi.useFakeTimers();
+  submit();
+  await act(() => vi.advanceTimersByTimeAsync(BUILDING_POLL_MS));
+  expect(searches()).toHaveLength(2);
+  cleanup();
+  await act(() => vi.advanceTimersByTimeAsync(BUILDING_POLL_MS * 5));
+  expect(searches()).toHaveLength(2);
+});
+
+test('同一刻觸發兩次載入下一批：只送一次；再下一批、換了查詢都照送', async () => {
+  search = [
+    { body: ready([hit('a')], { nextOffset: 20 }) },
+    { body: ready([hit('b')], { nextOffset: 40 }) },
+    { body: ready([hit('c')]) },
+    { body: ready([hit('d')], { searchId: 't', nextOffset: 20 }) },
+    { body: ready([hit('e')]) },
+  ];
+  await open();
+  submit();
+  await screen.findByText('標題 a');
+  const twice = () => {
+    const button = screen.getByRole('button', { name: '載入更多' });
+    act(() => {
+      button.click();
+      button.click();
+    });
+  };
+  twice();
+  await screen.findByText('標題 b');
+  twice();
+  await screen.findByText('標題 c');
+  submit();
+  await screen.findByText('標題 d');
+  twice();
+  await screen.findByText('標題 e');
+  expect(searches().map(({ body }) => (body as { offset?: number }).offset)).toEqual([
+    undefined,
+    20,
+    40,
+    undefined,
+    20,
+  ]);
+});
+
+describe('按 Escape', () => {
+  const escape = () =>
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+  const closed = vi.fn();
+  function Host() {
+    const [shown, setShown] = useState(true);
+    return (
+      <UsageDialog
+        open={shown}
+        onOpenChange={(next) => {
+          closed(next);
+          setShown(next);
+        }}
+        fetch={fetch}
+        onSignedOut={vi.fn()}
+      />
+    );
+  }
+  async function find(): Promise<void> {
+    closed.mockClear();
+    render(<Host />);
+    await screen.findByRole('button', { name: '查詢' });
+    fireEvent.change(screen.getByLabelText('關鍵字'), { target: { value: '特休' } });
+    submit();
+    await screen.findByText('標題 a');
+  }
+  const kept = () => {
+    expect(closed).not.toHaveBeenCalled();
+    expect(screen.getByLabelText<HTMLInputElement>('關鍵字').value).toBe('特休');
+    expect(screen.getByText('標題 a')).toBeTruthy();
+    expect(searches()).toHaveLength(1);
+  };
+
+  test('唯讀檢視開著：回到結果，條件與結果都在；再按一次才關整頁', async () => {
+    history = [page(0, false)];
+    await find();
+    fireEvent.click(screen.getByRole('button', { name: /^標題 a/u }));
+    await screen.findByText('第 0 句');
+    escape();
+    await waitFor(() => expect(screen.queryByRole('region', { name: /唯讀/u })).toBeNull());
+    kept();
+    escape();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(closed).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
+  test('更正標籤改到一半：收掉那一格，焦點回到更正標籤；檢視疊在上面就先收檢視', async () => {
+    history = [page(0, false)];
+    await find();
+    press(/命中 1 題/u);
+    fireEvent.click(await screen.findByRole('button', { name: /^更正標籤/u }));
+    fireEvent.click(screen.getByRole('button', { name: /^標題 a/u }));
+    await screen.findByText('第 0 句');
+    escape();
+    await waitFor(() => expect(screen.queryByRole('region', { name: /唯讀/u })).toBeNull());
+    expect(screen.getByRole('group', { name: '更正標籤' })).toBeTruthy();
+    escape();
+    await waitFor(() => expect(screen.queryByRole('group', { name: '更正標籤' })).toBeNull());
+    expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^更正標籤/u);
+    kept();
+  });
+
+  test('條件的選單開著：只關選單', async () => {
+    await find();
+    press('答了沒');
+    await screen.findByRole('group', { name: '答了沒' });
+    escape();
+    await waitFor(() => expect(screen.queryByRole('group', { name: '答了沒' })).toBeNull());
+    kept();
+  });
+
+  test('按關閉鈕：檢視開著也整頁關掉', async () => {
+    history = [page(0, false)];
+    await find();
+    fireEvent.click(screen.getByRole('button', { name: /^標題 a/u }));
+    await screen.findByText('第 0 句');
+    press('關閉');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+});
+
+test('往前翻到一半沒成：原因與再試一次在對話外面，只有這一顆；按了接著翻到那一題並標示', async () => {
+  history = [
+    page(50, true),
+    'offline',
+    page(30, true),
+    { status: 503, body: { error: 'unreadable' } },
+    page(10, true),
+  ];
+  search = [{ body: ready([hit('a', { turnSeq: 10 })]) }];
+  await open();
+  submit();
+  fireEvent.click(await screen.findByRole('button', { name: /^標題 a/u }));
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toBe('還沒讀到這一題：連不上伺服器，請檢查網路後再試。');
+  expect(alert.closest('[data-slot="message-scroller"]')).toBeNull();
+  expect(screen.getByText('第 50 句')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '載入更早的對話' })).toBeNull();
+  const retry = screen.getByRole('button', { name: '再試一次' });
+  retry.focus();
+  press('再試一次');
+  expect(screen.queryByRole('alert')).toBeNull();
+  await screen.findByText(/^還沒讀到這一題：這段對話的日誌讀不了/u);
+  expect(screen.getByText('第 30 句')).toBeTruthy();
+  press('再試一次');
+  await screen.findByText('第 10 句');
+  expect(screen.queryByRole('button', { name: '再試一次' })).toBeNull();
+  expect(document.querySelector('[data-located]')?.textContent).toBe('第 10 句');
+  expect(document.activeElement?.textContent).toBe('回到檢索結果');
+  expect(screen.getByRole('button', { name: '載入更早的對話' })).toBeTruthy();
+});
+
+test('打開唯讀檢視沒成，再試一次就好；再試的途中登入失效交給外面', async () => {
+  history = ['offline', page(50, true), 'offline', { status: 401, body: {} }];
+  search = [{ body: ready([hit('a', { turnSeq: 10 })]) }];
+  const onSignedOut = await open();
+  submit();
+  fireEvent.click(await screen.findByRole('button', { name: /^標題 a/u }));
+  await screen.findByRole('alert');
+  press('再試一次');
+  await screen.findByText('第 50 句');
+  press('再試一次');
+  await waitFor(() => expect(onSignedOut).toHaveBeenCalledOnce());
 });

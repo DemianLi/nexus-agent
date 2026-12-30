@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from 'vitest';
 import { closePages } from './close-pages';
 import { E2E_ACCOUNT, startE2eServe, type E2eServe } from './serve';
 import { shot } from './shot';
+import { openFromTopBar } from './top-bar';
 
 const FULL = process.env.NEXUS_E2E_SHOTS !== undefined;
 const WIDTHS = FULL ? ([375, 768, 1280] as const) : ([1280] as const);
@@ -109,7 +110,7 @@ function rowButtons(page: Page): Promise<string[]> {
 test('買方管理員：只有一般使用者那幾列有操作鈕；停用之後狀態跟著變', async () => {
   await eachMode(async (page, snap) => {
     await signInThroughPage(page, serve.url, BUYER);
-    await page.getByRole('button', { name: '帳號管理' }).click();
+    await openFromTopBar(page, '帳號管理');
     const dialog = page.getByRole('dialog', { name: '帳號管理' });
     await dialog.getByRole('list', { name: '帳號清單' }).waitFor();
     const buttons = await rowButtons(page);
@@ -122,7 +123,7 @@ test('買方管理員：只有一般使用者那幾列有操作鈕；停用之�
 test('開發者管理員：管理員帳號有操作鈕、一般使用者沒有；發重設符記只顯示一次', async () => {
   await eachMode(async (page, snap) => {
     await signInThroughPage(page, serve.url, E2E_ACCOUNT);
-    await page.getByRole('button', { name: '帳號管理' }).click();
+    await openFromTopBar(page, '帳號管理');
     await page.getByRole('list', { name: '帳號清單' }).waitFor();
     const buttons = await rowButtons(page);
     expect(buttons.some((name) => USERS.some((id) => name.endsWith(` ${id}`)))).toBe(false);
@@ -145,7 +146,7 @@ test('開發者管理員：管理員帳號有操作鈕、一般使用者沒有�
     await tokenDialog.waitFor({ state: 'detached' });
     expect(await page.content()).not.toContain(token);
     await page.reload();
-    await page.getByRole('button', { name: '帳號管理' }).click();
+    await openFromTopBar(page, '帳號管理');
     await page.getByRole('list', { name: '帳號清單' }).waitFor();
     expect(await page.content()).not.toContain(token);
   });
@@ -176,4 +177,35 @@ test('一般使用者：用管理員發的重設符記登入、改密碼進對�
     headers: { origin, 'content-type': 'application/json' },
   });
   expect(listed.status()).toBe(403);
+});
+
+test('發出重設符記之後轉方向：符記還在；一層一層關掉，焦點落在現在的那顆鈕', async () => {
+  const upright = { width: 390, height: 844 };
+  const sideways = { width: 844, height: 390 };
+  for (const [from, to, button] of [
+    [upright, sideways, '帳號管理'],
+    [sideways, upright, '更多'],
+  ] as const) {
+    const context = await browser.newContext({ viewport: from });
+    const page = await context.newPage();
+    await signInThroughPage(page, serve.url, E2E_ACCOUNT);
+    await openFromTopBar(page, '帳號管理');
+    await page.getByRole('button', { name: '發重設符記 e2e-other' }).click();
+    const value = page.getByLabel('重設符記的值');
+    const token = await value.inputValue();
+    await page.setViewportSize(to);
+    await page
+      .locator('main > header')
+      .getByRole('button', { name: button, includeHidden: true })
+      .waitFor();
+    expect(await value.inputValue()).toBe(token);
+    await page.keyboard.press('Escape');
+    await value.waitFor({ state: 'detached' });
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.getAttribute('aria-label')))
+      .toBe(button);
+    await closePages(browser);
+  }
 });

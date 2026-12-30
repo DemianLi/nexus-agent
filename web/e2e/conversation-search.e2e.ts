@@ -18,11 +18,11 @@ import { afterAll, afterEach, beforeAll, expect, test } from 'vitest';
 import { closePages } from './close-pages';
 import { E2E_ACCOUNT, startE2eServe, type E2eServe } from './serve';
 import { shot } from './shot';
+import { openFromTopBar } from './top-bar';
 
 const FULL = process.env.NEXUS_E2E_SHOTS !== undefined;
 const WIDTHS = FULL ? ([375, 1280] as const) : ([1280] as const);
 const SCHEMES = FULL ? (['light', 'dark'] as const) : (['light'] as const);
-const SM = 640;
 
 const BUYER = { id: 'search-buyer', password: 'search-buyer-password' } as const;
 const ALICE = { id: 'search-alice', password: 'search-alice-password' } as const;
@@ -197,14 +197,8 @@ async function say(page: Page, text: string): Promise<void> {
   await page.getByTestId('ai-entry').filter({ hasText: '收到。' }).waitFor({ timeout: 10_000 });
 }
 
-/** 手機寬度時收在「更多」裡。 */
 async function openUsage(page: Page): Promise<Locator> {
-  if ((page.viewportSize()?.width ?? 0) < SM) {
-    await page.getByRole('button', { name: '更多' }).click();
-    await page.getByRole('menuitem', { name: '使用統計' }).click();
-  } else {
-    await page.getByRole('button', { name: '使用統計' }).click();
-  }
+  await openFromTopBar(page, '使用統計');
   const dialog = page.getByRole('dialog', { name: '使用統計' });
   await dialog.getByRole('button', { name: '查詢' }).waitFor();
   return dialog;
@@ -234,6 +228,12 @@ async function eachMode(
 
 const rowsOf = (dialog: Locator) =>
   dialog.getByRole('list', { name: '檢索結果' }).locator(':scope > li');
+
+/** 上緣在 `frame` 裡面。 */
+async function inside(node: Locator, frame: Locator): Promise<boolean> {
+  const [box, outer] = [await node.boundingBox(), await frame.boundingBox()];
+  return box !== null && outer !== null && box.y >= outer.y && box.y < outer.y + outer.height;
+}
 
 async function overflow(page: Page): Promise<number> {
   return page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -306,6 +306,83 @@ test('關鍵字只比對看得到的：搜別人寫的字，畫面跟搜不到�
       .toBe(`在對話中查看：${DEEP}`);
     expect(await overflow(page)).toBe(0);
   });
+});
+
+test('往前翻到一半斷線：原因看得到；再試一次就捲到那一題並標示。自己捲過的不搶', async () => {
+  for (const scrolled of [false, true]) {
+    const page = await (
+      await browser.newContext({ viewport: { width: 1280, height: 800 } })
+    ).newPage();
+    await signIn(page, BUYER);
+    const dialog = await openUsage(page);
+    await dialog.getByLabel('關鍵字').fill('單據');
+    await search(dialog, '1 題，在 1 段對話裡');
+    let asked = 0;
+    // 第一頁不帶 `turnSeq`，那一題就不在第一頁，跟離結尾超過一頁上限的對話一樣；第二頁斷線一次。
+    await page.route('**/admin/conversation-history?*', async (route) => {
+      asked += 1;
+      if (asked === 2) return route.abort();
+      const url = new URL(route.request().url());
+      url.searchParams.delete('turnSeq');
+      return route.continue({ url: url.href });
+    });
+    await dialog
+      .getByRole('button', { name: /單據|標題|第 0 題/u })
+      .first()
+      .click();
+    const viewer = dialog.getByRole('region', { name: /唯讀/u });
+    const alert = viewer.getByText(/還沒讀到這一題/u);
+    await alert.waitFor();
+    expect(await inside(alert, viewer)).toBe(true);
+    const log = viewer.getByRole('region', { name: '對話訊息' });
+    if (scrolled) {
+      await log.hover();
+      await page.mouse.wheel(0, -400);
+    }
+    await viewer.getByRole('button', { name: '再試一次' }).click();
+    const target = viewer.getByText(DEEP);
+    await target.waitFor({ state: 'attached' });
+    if (scrolled) {
+      await alert.waitFor({ state: 'detached' });
+      expect(await inside(target, viewer)).toBe(false);
+      expect(await viewer.locator('[data-located]').count()).toBe(0);
+    } else {
+      await viewer.locator('[data-located]').filter({ hasText: DEEP }).waitFor();
+      await expect.poll(() => inside(target, viewer)).toBe(true);
+    }
+    await closePages(browser);
+  }
+});
+
+test('Escape 先收唯讀檢視，條件、載入了的幾批與捲動位置都在；再按一次才關整頁，焦點回到頂列', async () => {
+  const page = await (
+    await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  ).newPage();
+  await signIn(page, BUYER);
+  const dialog = await openUsage(page);
+  await dialog.getByLabel('關鍵字').fill('特休');
+  await search(dialog, '45 題，在 45 段對話裡');
+  await rowsOf(dialog).last().scrollIntoViewIfNeeded();
+  await expect.poll(() => rowsOf(dialog).count(), { timeout: 10_000 }).toBeGreaterThan(20);
+  const row = rowsOf(dialog).nth(15).getByRole('button').first();
+  await row.scrollIntoViewIfNeeded();
+  await row.click();
+  const viewer = dialog.getByRole('region', { name: /唯讀/u });
+  await viewer.getByText('到人事系統填單').first().waitFor();
+  const rows = await rowsOf(dialog).count();
+  const at = () => row.evaluate((node) => node.getBoundingClientRect().top);
+  const top = await at();
+  await page.keyboard.press('Escape');
+  await viewer.waitFor({ state: 'detached' });
+  expect(await dialog.getByLabel('關鍵字').inputValue()).toBe('特休');
+  expect(await rowsOf(dialog).count()).toBeGreaterThanOrEqual(rows);
+  expect(await at()).toBe(top);
+  expect(await row.evaluate((node) => node === document.activeElement)).toBe(true);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement?.getAttribute('aria-label')))
+    .toBe('使用統計');
 });
 
 test('更正標籤標成人工；刪掉的查得到、標著已刪除、不能更正；稽核寫不進去只說原因', async () => {

@@ -17,6 +17,7 @@ import {
   topicName,
 } from '@/features/conversation-search/copy';
 import { toggled } from '@/features/conversation-search/filter';
+import { useEscapeLayer } from '@/shared/lib/escape-layers';
 
 /** 「其他」不能跟別的一起選，選了它就只剩它。 */
 export function toggledLabel(list: readonly string[], id: string): readonly string[] {
@@ -49,6 +50,7 @@ export function LabelEditor({
   readonly onSaved: (label: NonNullable<ConversationTurn['label']>) => void;
   readonly onSignedOut: () => void;
 }) {
+  useEscapeLayer(onCancel);
   const offered = [...topics.filter(isActiveTopic).map(({ id }) => id), OTHER_TOPIC_ID];
   const [picked, setPicked] = useState<readonly string[]>(() =>
     (turn.label?.topics ?? []).filter((id) => offered.includes(id)),
