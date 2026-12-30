@@ -100,6 +100,9 @@ import type {
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { z } from 'zod';
 
+/** 會話日誌落盤那一列的模組名。 */
+export const SESSION_PERSISTENCE_ENTRY_NAME = '@nexus/core/session-persistence';
+
 /** 出貨的預設清單，放在 `harness/apps/harness/` 底下。 */
 export const SHIPPED_CONFIG_FILENAME = 'cordis.yml';
 
@@ -774,7 +777,7 @@ export function serveShippedConfigPath(): string {
  * @param entry - 驗過的一列。
  * @param composition - 這一次讀清單的樹開著組合模式。
  * @returns 可以放進 `loadPlugins` 的條目。
- * @throws {PluginConfigError} 模組檔別人動得了、模組載不起來，或它匯出的東西不是一顆 plugin。
+ * @throws {PluginConfigError} 模組檔別人動得了、模組載不起來、它匯出的東西不是一顆 plugin，或插件名佔用了 `session-persistence`。
  */
 export async function resolveEntryModule(
   entry: ConfigEntry,
@@ -801,7 +804,9 @@ export async function resolveEntryModule(
   // Include 的允許名單從走 `bridgeEntry` 的列（`isBridgeEntry`）算出來，所以兩邊不會漂移。
   const compatShell = !composition && isV2Module(module) && isPluginShaped(module['default']);
   if (isFunctionPluginModule(module) && !compatShell) {
-    return bridgeEntry(entry, module);
+    const bridged = bridgeEntry(entry, module);
+    assertPersistenceNameFree(entry, bridged.plugin);
+    return bridged;
   }
   const exported = (module['default'] ?? module) as unknown;
   if (!isPluginShaped(exported)) {
@@ -810,12 +815,31 @@ export async function resolveEntryModule(
         '要嘛 `export default` 那顆 `NexusPlugin`，要嘛把 `name` 與 `apply` 放在頂層。',
     );
   }
+  assertPersistenceNameFree(entry, exported);
   return {
     plugin: exported,
     ...(entry.id === undefined ? {} : { id: entry.id }),
     ...(entry.disabled === undefined ? {} : { disabled: entry.disabled }),
     ...(entry.config === undefined ? {} : { config: entry.config }),
   };
+}
+
+/**
+ * 插件名 `session-persistence` 只給 {@link SESSION_PERSISTENCE_ENTRY_NAME}。啟動器還沒 import 模組，只能照模組名判落盤掛不掛
+ * （`process-launcher.ts` 的 `persistenceRowMounted`）；行程裡照插件名判（`settings/startup.ts` 的 `startupEntryMounted`）。
+ * 別的模組用了這個名字，兩邊的答案就不同：日誌有寫，組合行程的 MCP 核准檢查卻沒開。
+ */
+function assertPersistenceNameFree(entry: ConfigEntry, plugin: PluginEntry['plugin']): void {
+  if (
+    plugin.name !== SESSION_PERSISTENCE_PLUGIN_NAME ||
+    entry.name === SESSION_PERSISTENCE_ENTRY_NAME
+  ) {
+    return;
+  }
+  throw new PluginConfigError(
+    `條目 ${describeEntry(entry)} 的插件名是 \`${SESSION_PERSISTENCE_PLUGIN_NAME}\`，這個名字只給 ${SESSION_PERSISTENCE_ENTRY_NAME}，所以不掛。` +
+      `自己寫的插件請換一個名字；要開關會話日誌，改清單上 ${SESSION_PERSISTENCE_ENTRY_NAME} 那一列的 \`disabled\`。`,
+  );
 }
 
 /** 橋接外殼上掛的記號：這顆 `NexusPlugin` 是樹上某顆函式插件在相容層的代表。 */
@@ -1605,7 +1629,7 @@ export interface StartupDrop {
   /** 模組 specifier，即那一列的 `name`。組裝點自己加的外掛不是清單上的列，沒有這個名字，見 `startup-audit.ts`。 */
   readonly module: string;
   /**
-   * 掉在哪一步：模組載不進來（或匯出的不是一顆 plugin）、設定驗不過，或組裝時 `apply` 失敗（含撞到基座保留的
+   * 掉在哪一步：模組載不進來（或匯出的不是一顆 plugin、插件名佔用了 `session-persistence`）、設定驗不過，或組裝時 `apply` 失敗（含撞到基座保留的
    * 工具名）、`requires` 缺件。
    */
   readonly stage: 'module' | 'config' | 'apply' | 'requires';
@@ -1682,7 +1706,7 @@ export interface LoadedPluginConfig {
  * **一列自己的失敗只讓那一列掉**，
  * 掉了哪幾列交出去，哪幾列掉了要整個失敗由呼叫端拿必掛名單判（`startup-audit.ts`）：
  *
- * - **模組載不進來、或匯出的不是一顆 plugin**：那一列不在回傳的清單上——手上沒有那顆 plugin，連名字都取不到，
+ * - **模組載不進來、匯出的不是一顆 plugin、或插件名佔用了 `session-persistence`**：那一列不在回傳的清單上，
  *   所以載入器標不到它，折疊那側會把它讀成「清單上沒有」而不是「關掉」。射程：出貨的列是 `@nexus/*`／`#settings/*`
  *   的裸 specifier，patch 又改不動既有列的 `name`（{@link applyEntryPatches} 的解構），所以只有 `insert` 進來的列
  *   或安裝壞掉才走得到這一格。停用的列模組載不起來時不算掉。
@@ -1769,6 +1793,7 @@ async function loadPluginConfigOnce(
       module: row.name,
       // 設定驗不過的列相容層標成停用，樹上也不該去掛它。
       disabled: resolution.disabled || resolution.configError !== undefined,
+      ...(resolution.configError !== undefined && { configRejected: true as const }),
       config: entry.config,
       provides: bridgeOf(entry.plugin)?.provides ?? [],
       ...contractFields(entry),
@@ -1785,7 +1810,8 @@ async function loadPluginConfigOnce(
   const snapshot: TreeSnapshot | undefined =
     tree === undefined
       ? undefined
-      : await tree.sync({ ...treeInputOf(source, ids, bridged), durable });
+      : // 這時 `dropped` 裡只有模組載不進來的列。
+        await tree.sync({ ...treeInputOf(source, ids, bridged), unloadable: dropped, durable });
   const ignoredConfig: IgnoredConfig[] = [];
   const rows = new Map<PluginEntry, ListRow>();
   const plugins = loaded.map(({ row, entry }, index): PluginEntry => {

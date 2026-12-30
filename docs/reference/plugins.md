@@ -202,6 +202,8 @@
 
 關掉這一列，對話只留在記憶體，重啟就沒了。
 
+`session-persistence` 這個插件名只給 `@nexus/core/session-persistence` 用。別的模組叫這個名字，那一列不會掛，serve 起得來時會印警告。直接用檔案路徑指到這個模組也一樣。
+
 ### `thread-title`
 
 | 欄位 | 出廠值 | 沒寫時 | 可填 | 說明 |

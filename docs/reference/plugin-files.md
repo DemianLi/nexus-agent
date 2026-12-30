@@ -120,6 +120,7 @@ patch 檔、變更紀錄和 `insert` 指到的模組檔，都要符合這兩條�
 | 組合模式下，會攔工具呼叫的列裝不上 | 新對話開不起來 |
 | 插件自己有話要說，例如 MCP 連不上 | 印 `警告：N 則外掛掛上時交出的話` |
 
+- 自己寫的插件不能叫 `session-persistence`，叫了就掛不上，見[這一列的說明](plugins.md#session-persistence)。
 - 會攔工具呼叫的出貨插件是 `mcp`、`submit-record`、`workspace-changes` 和 `sandbox-policy`。自己寫的插件有宣告攔工具的也算。
 - MCP server 起不來，而且寫了 `failOnStartupError: true` 時，只少那一列，對話照開。
 - 啟動時就掛不上的列，之後的新對話也不會掛，到重啟或它的設定改了為止。缺的是別的列時，清單有任何改動就會再試一次。

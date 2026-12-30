@@ -31,7 +31,6 @@ import {
   checkpointThread,
   isFunctionPluginModule,
   isModelRow,
-  KernelSubscription,
   snapshotOfVerdicts,
   treeId,
 } from './plugin-host.js';
@@ -46,6 +45,8 @@ import type {
   TreeSnapshot,
 } from './plugin-host.js';
 import type { Manifest } from '@nexus/sdk';
+import { RowSubscriptions } from './row-subscriptions.js';
+import type { EndSubscription, ListenerExpiry } from './row-subscriptions.js';
 import { DEFAULT_THREAD_SERVICE_GRANTS, deniedThreadServices } from './thread-service-grants.js';
 import type { ThreadServiceGrants } from './thread-service-grants.js';
 import { ThreadSessions } from './thread-sessions.js';
@@ -118,7 +119,7 @@ export class LeafTree implements FunctionPluginHost {
   readonly #kernelModules = new Map<string, unknown>();
   readonly #kernelServices: AdoptedService[] = [];
   readonly #modelRowServices = new Map<string, AdoptedService[]>();
-  readonly #subscriptions = new Set<KernelSubscription<EventName>>();
+  readonly #subscriptions = new RowSubscriptions();
   #chain: Promise<unknown> = Promise.resolve();
   onSelfDisable?: (event: SelfDisableEvent) => void;
   onKernelMemorySource?: (path: string) => void;
@@ -273,33 +274,27 @@ export class LeafTree implements FunctionPluginHost {
   }
 
   /**
-   * 替核心掛上的那一列訂閱一個事件：歸屬是那一列，宿主折 thread 時掛進那一條 thread 的匯流排。收回時**已經開著的 thread 也撤掉**。
+   * 替核心掛上的那一列訂閱一個事件：歸屬是那一列，宿主折 thread 時掛進那一條 thread 的匯流排。已經開著的 thread 留不留，
+   * 規則見 {@link RowSubscriptions}。
    *
-   * @returns 收回這一筆的函式。
+   * @returns 收回這一筆的函式，收的時候說明是列卸載還是插件自己退訂。
    */
   adoptKernelListener<K extends EventName>(
     rowId: string,
     name: K,
     listener: Events[K],
-  ): () => void {
-    const subscription = new KernelSubscription<EventName>(
-      treeId(rowId),
-      name,
-      listener as Events[EventName],
-    );
-    this.#subscriptions.add(subscription);
-    return () => {
-      this.#subscriptions.delete(subscription);
-      subscription.release();
-    };
+    expiry?: ListenerExpiry,
+  ): EndSubscription {
+    return this.#subscriptions.add(treeId(rowId), name, listener as Events[EventName], expiry);
   }
 
   kernelSubscriptions(rowId: string): readonly string[] {
-    return this.#subscriptionsOf(treeId(rowId)).map((subscription) => subscription.name);
+    return this.#subscriptions.namesOf(treeId(rowId));
   }
 
-  #subscriptionsOf(source: string): readonly KernelSubscription<EventName>[] {
-    return [...this.#subscriptions].filter((subscription) => subscription.source === source);
+  /** 那一列掛在對話上的監聽有幾筆，含換設定留下的（診斷與測試用）。 */
+  attachedListeners(rowId: string): number {
+    return this.#subscriptions.attachedOf(treeId(rowId));
   }
 
   /** 替核心掛上的那一列登記一個投影單元：歸屬是那一列。 @returns 收回這一筆的函式。 */
@@ -476,6 +471,7 @@ export class LeafTree implements FunctionPluginHost {
     assertNoJsExpr(input.patches, 'patch');
     for (const row of input.rows) assertNoJsExpr(row.config, `${row.id} 的 config`);
     this.#modules = new Map(input.rows.map((row) => [treeId(row.id), row.module]));
+    this.#subscriptions.sync(input);
     this.#durable = input.durable === true;
     const toKernel = (row: TreeRowInput): boolean => row.contract === 'v2' && !isModelRow(row);
     await this.#commitKernel(
@@ -531,7 +527,7 @@ export class LeafTree implements FunctionPluginHost {
     return activeVerdict(
       id,
       this.#registries,
-      this.#subscriptionsOf(id),
+      this.#subscriptions.contributionsOf(id),
       this.#memorySourcesOf(id),
     );
   }

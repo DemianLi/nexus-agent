@@ -22,10 +22,13 @@ export interface PreStepContribution {
   readonly listener: PreStepListener;
 }
 
-/** 一列的一位事件訂閱。列撤掉時，掛過的每條 thread 都撤下來。 */
+/**
+ * 一列的一位事件訂閱。清單停用或拿掉那一列時，掛過的每條 thread 都撤下來；只換設定時，掛過的與手上已有這一份的 thread 沿用它
+ * （`row-subscriptions.ts`）。
+ */
 export interface SubscriptionContribution {
   /**
-   * 掛到一條 thread 的匯流排；列已經撤掉就不掛。
+   * 掛到一條 thread 的匯流排；清單已經停用或拿掉那一列、或插件自己退訂了，就不掛。
    *
    * @returns thread 收掉時叫的撤除。
    */

@@ -25,10 +25,10 @@ import {
   MCP_PLUGIN_MODULE,
   mcpProbePlugins,
   mcpReportLines,
+  type McpProbeOutcome,
   startCompositionMcpReport,
   startMcpHostReport,
 } from './per-thread-mcp-report.js';
-import type { McpProbeOutcome } from './supervisor-protocol.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();

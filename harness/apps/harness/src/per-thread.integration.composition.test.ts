@@ -33,11 +33,22 @@ import {
 
 const { start, clientOf } = usePerThread();
 
-/** 一台接了連線、卻不回 `initialize` 的 HTTP MCP server；`recover` 之後卡住的與之後的都照回。 */
+/**
+ * 一台接了連線、卻不回 `initialize` 的 HTTP MCP server。`recover` 之後送到的照回；已經卡住的，`answerLate` 是 `false` 時永遠不回。
+ * `initializes` 是收到過幾次。
+ */
 async function hangingMcpServer(
   tool: string,
-): Promise<{ url: string; recover: () => void; close: () => Promise<void> }> {
+  answerLate = true,
+): Promise<{
+  url: string;
+  initializes: () => number;
+  recover: () => void;
+  close: () => Promise<void>;
+}> {
   let release: (() => void) | undefined;
+  let answering = false;
+  let initializes = 0;
   const recovered = new Promise<void>((resolve) => {
     release = resolve;
   });
@@ -61,6 +72,8 @@ async function hangingMcpServer(
       if (message.id === undefined) {
         response.writeHead(202).end();
       } else if (message.method === 'initialize') {
+        initializes += 1;
+        if (!answering && !answerLate) return;
         void recovered.then(() => {
           reply({
             result: {
@@ -80,7 +93,11 @@ async function hangingMcpServer(
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   return {
     url: `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/mcp`,
-    recover: () => release?.(),
+    initializes: () => initializes,
+    recover: () => {
+      answering = true;
+      release?.();
+    },
     close: () =>
       new Promise((resolve) => {
         server.closeAllConnections();
@@ -297,6 +314,45 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         expect(reported).toBeLessThan(30_000);
       }, 180_000);
     }
+
+    it('開關開，舊的 initialize 永遠不回的 HTTP server：恢復後新對話第一句就有工具，舊對話下一句補上，都不必按重連（#4259）', async () => {
+      const hanging = await hangingMcpServer('quorzz_probe', false);
+      onTestFinished(() => hanging.close());
+      const model = await fakeEndpoint(() => ({ content: '收工' }), true);
+      onTestFinished(() => model.close());
+      const rows =
+        NO_WARM +
+        mcpRow('mcp-hang', {
+          serverName: 'hang',
+          connectTimeoutMs: 8_000,
+          connection: { transport: 'http', url: hanging.url },
+        });
+      const running = await start([], rows, undefined, [], {
+        composition: true,
+        liveBaseUrl: model.baseURL,
+      });
+      onTestFailed(() => {
+        console.log(running.log().slice(-20_000));
+      });
+      const client = await clientOf(await running.loginUrl(1));
+      const offered = async (thread: string, text: string): Promise<boolean> => {
+        await turn(client, thread, text);
+        const body = model.bodies.find(
+          (candidate) =>
+            isMainCall(candidate) &&
+            candidate.messages.some((message) => textOf(message).includes(text)),
+        );
+        if (body === undefined) throw new Error(`模型沒收到「${text}」那一次`);
+        return JSON.stringify(body.tools ?? []).includes('quorzz_probe');
+      };
+
+      expect(await offered('thread-old', '第一句')).toBe(false);
+      const stuck = hanging.initializes();
+      hanging.recover();
+      await expect.poll(() => hanging.initializes(), { timeout: 30_000 }).toBeGreaterThan(stuck);
+      expect(await offered('thread-new', '新對話第一句')).toBe(true);
+      expect(await offered('thread-old', '舊對話第二句')).toBe(true);
+    }, 180_000);
 
     it('開關開，stdio 的列連不上：名字與原因句同開關關（宿主照表包守衛起 server），thread 組裝時照樣記', async () => {
       const down = [

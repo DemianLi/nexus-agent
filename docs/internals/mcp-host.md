@@ -93,14 +93,14 @@
 
 | 方法 | payload | 塊 | 收尾 |
 | --- | --- | --- | --- |
-| `open` | `{ server, elicitation?, mustConnect? }` 或 `{ name, elicitation?, mustConnect? }`，`server` 和 `name` 只能給一個 | 清單文件切成的字串塊，再一塊 `{"ready":{"chunks":n,"bytes":b}}`，之後工具要藏或放回來時送 `{"state":{"hidden":bool}}` | 不收尾，一直掛著當綁定，取消或斷線時放掉 |
+| `open` | `{ server, elicitation? }` 或 `{ name, elicitation? }`，`server` 和 `name` 只能給一個 | 清單文件切成的字串塊，再一塊 `{"ready":{"chunks":n,"bytes":b}}`，之後工具要藏或放回來時送 `{"state":{"hidden":bool}}` | 不收尾，一直掛著當綁定，取消或斷線時放掉 |
 | `call` | `{ open, method, params, wait? }` | 結果切成的字串塊 | `{"chunks":n,"bytes":b,"wait"?:{…},"failure"?:{…}}` |
 | `control` | `{ server, action }`，`action` 是 `status`、`reconnect`、`disable`、`enable` | 無 | `[{label, status, attempt, maxAttempts}]` |
 | `probe` | `{ name, elicitation? }` | 無 | `{"warning": <原因> 或 null}`，不留綁定 |
 
 - 清單文件是 `{"tools":[…],"instructions":"…","warning":…,"hidden":bool}`。
 - `warning` 有值又是 `hidden: true`，就是停用中。沒有清單的其他情形 `hidden` 一律是 `false`，再 `open` 一次就會再連。
-- `mustConnect: true` 時要真的連上，連不上就在 `warning` 寫原因。沒給時手上有清單就馬上回。組合行程的試連用它。
+- `open` 手上有清單就馬上回。要真的連上才算的是 `probe`。
 - `call` 的 `wait` 是 `{ turn, ms }`：使用者的第幾句、這一句還能等多久重連。收尾的 `wait` 是 `{ leftMs, waitedMs }`。沒給就不等。
 - `call` 的 `failure` 是 `{ code, message }`，見[失敗是哪一種](#失敗是哪一種)。有它時沒有塊。server 自己回的錯誤以 `service_error` 收尾，所以 server 寫什麼都變不成這些碼。
 - `hidden` 還沒送出去的只留最新的值。
@@ -192,8 +192,6 @@
 - 宿主回 `unknown_method` 或 `denied`，代表它的版本比 serve 舊，只印一行說試連做不了。
 - 前台會先用自己的沙箱包裝包一次，包不起來的在前台就報掉。
 
-控制面還有 `mcp-probe`（`composition/mcp_probe.rs`），前台不送它。
-
 ### 核准檢查
 
 組合行程同時帶 `--session-log-root` 和 `--mcp-approval` 時，轉 `mcp_call` 之前先查有沒有人核准（`composition/mcp_check.rs`）。啟動器在這三件事都成立時才給 `--mcp-approval`：`per-thread` 加組合模式、解得出會話日誌的位置、啟動時 `session-persistence` 那一列有掛上。跟 `--agent-loop` 選哪一種無關。
@@ -202,7 +200,7 @@
 
 啟動之後才改日誌設定時：
 
-- 關掉日誌：新對話不寫日誌，要核准的呼叫會被拒。重啟就好。
+- 關掉日誌：之後起來的對話行程不寫日誌，要核准的呼叫會被拒。關掉之前已經預熱好的照舊。重啟就好。
 - 打開日誌：重啟之後才開始查。
 
 **不用核准就放行的**：server 設了 `default: allow`、工具原名在 `exempt`，以及三個 `resources/` 方法。`tools/call` 以外的其他方法一律拒。
@@ -220,7 +218,9 @@
 - 同一個 `id` 的兩行 `approval/asked` 內容不同時，那顆作廢。
 - 不是整台放行的 server，`params` 有下面任何一種就拒，`exempt` 的工具也一樣：不是物件、沒有字串 `name`、任何一層有重複的鍵、頂層有 `name`、`arguments`、`inputResponses`、`requestState` 以外的鍵（大小寫不同也算）、有 `arguments` 卻不是物件。沒給 `arguments` 照收。
 - `approval/decided` 不是回條。它的 `outcome` 不是 `allowed-once` 時，同 `id` 還沒配上回條的 `asked` 失效。之後只來回條仍然拒，回條來之前同樣的內容再問一次才重新算。已經配上回條的不受影響。
-- 同一個 `serverName` 寫了兩列時，組合行程照最嚴的判，對話行程只掛第一列。第一列放行、第二列要問時，那台的呼叫會被拒。兩列都要問時，`exempt` 只留兩邊都有的工具。啟動時會警告「同一個 serverName 不能掛兩次」。拿掉多的那列就好。
+- 同一個 `serverName` 有兩列沒停用時，組合行程讀到的核准設定照最嚴的合併，不管哪一列驗不驗得過：有一列要問就要問，`exempt` 只留兩邊都有的工具。拿掉多的那列就好。
+  - 兩列設定都合法：對話行程掛不上第二列，新對話開不起來，已有的對話重啟後也開不起來，走不到這項檢查。啟動時會警告「同一個 serverName 不能掛兩次」。
+  - 有一列設定驗不過：那一列不掛，對話開得起來。合併後要問的話，放行的那列的呼叫也會被拒。驗不過的是第一列時，宿主仍只取第一列，那台的工具可能都不見。
 - 核准設定照 serve 啟動時的 `approval`，改了要重啟。寫法認不得時當成全部都要問。
 - 回條和還沒等到回條的 `asked` 各留 256 顆，葉子斷線時全部清掉。
 
@@ -501,7 +501,7 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 - 寫了 `failOnStartupError`、在期限內就失敗的，從表裡拿掉並收掉，但留在關池的清單裡。反覆取用連不上的 server，這個清單會一直變長。
 - 手上有最近一代的清單時，`open` 馬上回那一份，不等連線、不帶 `warning`，連線在背景繼續；寫了 `failOnStartupError` 的也一樣。`reconnect.enabled: false` 的只有斷線空窗才這樣。
 - 還沒連上過、正在等下一次重試時，`open` 催一次：馬上連（離上一次結束至少 1 秒），那一次失敗就帶 `warning` 回，不等下一次，也不重算次數。已經在連的那一次算數。寫了 `failOnStartupError` 的不催。
-- `probe` 和帶 `mustConnect` 的 `open` 要真的連上，斷線時最多再等 5 秒。
+- `probe` 要真的連上，斷線時最多再等 5 秒。
 - 放棄之後再取用，在同一份上重起監督者，重新算次數；寫了 `failOnStartupError` 的，這一輪第一次失敗就停。呼叫時的重連不算取用，只多試，不重算次數。握著這一份的綁定跟著恢復。例外是 stdio 正在[再試](#放棄之後再試)：等那一次的結果，不收掉快起好的行程。那一次失敗就照第一次失敗處理，不另起一輪。
 
 ### 放棄之後再試
