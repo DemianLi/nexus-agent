@@ -3,7 +3,7 @@
  * 面板高 100，內容高是 `data-height`。真的版面由 `guard/` 的瀏覽器測試量。
  */
 
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -17,7 +17,10 @@ function Pane({
   height = 400,
   head,
   group = false,
+  buttonTop = 80,
 }: {
+  /** 不屬於任何一行的按鈕在內容裡的位置。 */
+  buttonTop?: number;
   tops: readonly number[];
   height?: number;
   /** 最新一輪大標頭在內容裡的位置；沒給就沒有。 */
@@ -57,6 +60,9 @@ function Pane({
           ),
         )}
       </div>
+      <button type="button" data-testid="button" data-top={buttonTop}>
+        更早
+      </button>
       <div ref={tail} data-testid="tail" />
     </div>
   );
@@ -271,5 +277,30 @@ describe('useReadingLine', () => {
     view.update([50, 70], 90);
     // 要捲到 50、視窗高 100，內容高 90 加上下內距 24。
     expect(view.tail.style.height).toBe('36px');
+  });
+
+  it('按不屬於任何一行的按鈕：這一下的版面變動不補', () => {
+    const view = render(<Pane tops={[0]} />);
+    const pane = view.getByTestId('pane');
+    const button = view.getByTestId('button');
+    button.focus();
+    fireEvent.click(button);
+    view.rerender(<Pane tops={[0]} buttonTop={300} />);
+    expect(pane.scrollTop).toBe(0);
+  });
+
+  it('按了沒有改版面的按鈕：下一格畫面重新守著它', () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
+      frames.push(callback),
+    );
+    const view = render(<Pane tops={[0]} />);
+    const button = view.getByTestId('button');
+    button.focus();
+    fireEvent.click(button);
+    frames.forEach((callback) => callback(0));
+    view.rerender(<Pane tops={[0]} buttonTop={130} />);
+    expect(view.getByTestId('pane').scrollTop).toBe(50);
+    vi.unstubAllGlobals();
   });
 });

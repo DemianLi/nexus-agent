@@ -138,11 +138,10 @@ export function useReadingLine(
     document.addEventListener('focusin', onLeave);
     // 按的不是任何一行（顯示更早的輪、摘要、列）：這一下造成的版面變動不補，不然按鈕被留在原位，新展開的全跑到視窗上面。
     // 版面照按下後的樣子重記；沒有重畫、沒有改高度的按鈕由下一格畫面重記。
-    let frame = 0;
     const onPress = (event: Event) => {
       if ((event.target as HTMLElement).closest(LINES) !== null) return;
       held.current = undefined;
-      frame = requestAnimationFrame(pick);
+      requestAnimationFrame(pick);
     };
     box.addEventListener('click', onPress);
     box.addEventListener('pointerdown', onTouch);
@@ -154,7 +153,6 @@ export function useReadingLine(
     return () => {
       document.removeEventListener('pointerdown', onLeave);
       document.removeEventListener('focusin', onLeave);
-      cancelAnimationFrame(frame);
       box.removeEventListener('click', onPress);
       box.removeEventListener('pointerdown', onTouch);
       box.removeEventListener('focusin', onTouch);
