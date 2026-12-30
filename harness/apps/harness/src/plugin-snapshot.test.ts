@@ -16,11 +16,13 @@ import {
 } from 'node:fs';
 import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
 import { HARNESS_HOME_ENV } from './harness-home.js';
-import { loadDefaultPlugins } from './plugin-config.js';
+import { LeafTree } from './leaf-tree.js';
+import { loadDefaultPlugins, loadPluginConfig } from './plugin-config.js';
 import type { LoadedPluginConfig } from './plugin-config.js';
 import {
   buildPluginSnapshot,
@@ -91,6 +93,115 @@ async function compare(
     },
   };
 }
+
+describe('組合模式下的 MCP 列（#4181）', () => {
+  const row = (url: string, disabled = false): string =>
+    [
+      '- insert:',
+      '    - id: mcp',
+      "      name: '@nexus/plugin-mcp'",
+      `      disabled: ${String(disabled)}`,
+      `      config: { serverName: notes, connection: { transport: http, url: '${url}' } }`,
+      '',
+    ].join('\n');
+  const A = 'http://127.0.0.1:1/a';
+  const B = 'http://127.0.0.1:1/b';
+
+  it.each<[string, string | undefined, string | undefined, string, string]>([
+    ['沒改', row(A), row(A), 'same', 'same'],
+    ['改了設定', row(A), row(B), 'restart', 'next-thread'],
+    ['新增一列', undefined, row(A), 'restart', 'next-thread'],
+    ['啟用啟動時停用的', row(A, true), row(A), 'restart', 'next-thread'],
+    ['停用', row(A), row(A, true), 'next-thread', 'next-thread'],
+    ['停用著改設定', row(A, true), row(B, true), 'next-thread', 'next-thread'],
+    ['拿掉', row(A), undefined, 'next-thread', 'next-thread'],
+  ])('%s：開著是 %4$s、關著是 %5$s', async (_name, before, after, on, off) => {
+    const [running, saved] = [await load(before), await load(after)];
+    const sync = (composition: boolean): string | undefined =>
+      buildPluginSnapshot({
+        running: sourceOf(running),
+        saved: sourceOf(saved),
+        generatedAt: AT,
+        composition,
+      }).rows.find((candidate) => candidate.id === 'mcp')?.sync;
+    expect({ on: sync(true), off: sync(false) }).toEqual({ on, off });
+  });
+
+  it.each<[string, string, string]>([
+    ['沒改', 'https://h.test/mcp?t=1', 'same'],
+    ['只改 host', 'https://other.test/mcp?t=1', 'restart'],
+    ['只改 path', 'https://h.test/other?t=1', 'restart'],
+    ['只改 query', 'https://h.test/mcp?t=2', 'restart'],
+    ['改成帶帳密、過不了 schema', 'https://u:SECRET@h.test/mcp', 'restart'],
+  ])('葉子的樹上網址換成占位值，%s：%3$s，快照不帶原文也不帶摘要', async (_name, after, sync) => {
+    const inLeaf = async (url: string): Promise<LoadedPluginConfig> => {
+      const file = join(tmp(), 'mcp.patch.yml');
+      writeFileSync(file, row(url));
+      const tree = new LeafTree();
+      tree.bindKernelSink({
+        commit: async (rows) =>
+          new Map(rows.map((one) => [one.manifest.name, { kind: 'active' as const }])),
+      });
+      return loadPluginConfig({ overlays: [file] }, { tree });
+    };
+    const [running, saved] = [await inLeaf('https://h.test/mcp?t=1'), await inLeaf(after)];
+    const digests = saved.mcpDeclarationDigests?.filter((one) => one !== undefined) ?? [];
+    expect(digests).toHaveLength(1);
+    const source = (loaded: LoadedPluginConfig): SnapshotSource => ({
+      ...sourceOf(loaded),
+      mcpDeclarationDigests: loaded.mcpDeclarationDigests!,
+    });
+    const snapshot = buildPluginSnapshot({
+      running: source(running),
+      saved: source(saved),
+      generatedAt: AT,
+      composition: true,
+    });
+    expect(snapshot.rows.find((candidate) => candidate.id === 'mcp')?.sync).toBe(sync);
+    const written = JSON.stringify(snapshot);
+    for (const piece of ['h.test', 'other.test', 'SECRET', ...digests]) {
+      expect(written).not.toContain(piece);
+    }
+  });
+
+  it('葉子的樹上，擋下的撞名列排在前面：摘要仍跟 MCP 列同一格', async () => {
+    const dir = tmp();
+    const plugin = join(dir, 'clash.mjs');
+    writeFileSync(plugin, "export default { name: 'session-persistence', apply() {} };\n", {
+      mode: 0o600,
+    });
+    const file = join(dir, 'mcp.patch.yml');
+    writeFileSync(
+      file,
+      `- insert:\n    - id: clash\n      name: '${pathToFileURL(plugin).href}'\n${row(A).replace('- insert:\n', '')}`,
+    );
+    const tree = new LeafTree();
+    tree.bindKernelSink({
+      commit: async (rows) =>
+        new Map(rows.map((one) => [one.manifest.name, { kind: 'active' as const }])),
+    });
+    const loaded = await loadPluginConfig({ overlays: [file] }, { tree });
+    expect(loaded.dropped.map((drop) => drop.id)).toContain('clash');
+    const digests = loaded.mcpDeclarationDigests ?? [];
+    expect(digests).toHaveLength(loaded.ids.length);
+    expect(digests.findIndex((one) => one !== undefined)).toBe(loaded.ids.indexOf('mcp'));
+    expect(loaded.ids.indexOf('mcp')).toBeGreaterThan(loaded.ids.indexOf('clash'));
+  });
+
+  it('不是 MCP 的列改了設定：照舊是 next-thread', async () => {
+    const [running, saved] = [
+      await load(),
+      await load('- id: todo\n  config:\n    allowParallelInProgress: false\n'),
+    ];
+    const snapshot = buildPluginSnapshot({
+      running: sourceOf(running),
+      saved: sourceOf(saved),
+      generatedAt: AT,
+      composition: true,
+    });
+    expect(snapshot.summary).toMatchObject({ 'next-thread': 1, restart: 0 });
+  });
+});
 
 describe('buildPluginSnapshot', () => {
   it('沒有改任何東西：每一列都是 same，列數同出貨清單', async () => {

@@ -199,6 +199,10 @@ function scriptedHome(rows: readonly McpRow[], turns: readonly ScriptedTurn[]) {
     '- id: thread-capacity',
     '  config:',
     '    idleEvictAfterMs: 50',
+    // 這一組直接 `runServe`，實際跑 single；寫入口照設定判生效時機，設定要寫同一個模式。
+    '- id: process-model',
+    '  config:',
+    '    mode: single',
     '- insert:',
     ...rows.flatMap((row) => [
       `    - id: mcp-${row.serverName}`,

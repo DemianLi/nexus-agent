@@ -21,6 +21,7 @@ import type { KernelHostService, KernelRow } from './kernel-tree.js';
 import type { AnyLeafPlugin, LeafPluginLookup, LeafReportBody } from './kernel-leaf.js';
 import type { KernelRowOutcome, LeafTree } from './leaf-tree.js';
 import type { RowScope } from './kernel-leaf.js';
+import type { SubscriptionEnd } from './row-subscriptions.js';
 
 markLeafInternal(import.meta.url);
 
@@ -57,11 +58,12 @@ type EventName = Parameters<LeafTree['adoptKernelListener']>[1];
 
 type EventListener = Parameters<LeafTree['adoptKernelListener']>[2];
 
-type Adoption = () => () => void;
+/** 只有事件訂閱分得出兩種收回（{@link SubscriptionEnd}），其他登記不看。 */
+type Adoption = () => (by: SubscriptionEnd) => void;
 
 interface Registration {
   readonly adopt: Adoption;
-  release?: () => void;
+  release?: (by: SubscriptionEnd) => void;
 }
 
 interface RowTools {
@@ -77,7 +79,7 @@ const newRow = (): RowTools => ({ registrations: [], applied: false, holding: fa
 function releaseRow(row: RowTools): void {
   row.holding = false;
   for (const registration of [...row.registrations].reverse()) {
-    registration.release?.();
+    registration.release?.('row');
     delete registration.release;
   }
 }
@@ -189,7 +191,8 @@ export function createKernelLeaf(
       const index = row.registrations.indexOf(registration);
       if (index < 0) return;
       row.registrations.splice(index, 1);
-      registration.release?.();
+      // 插件在 `signal` 中止時順手退訂的，也是列卸載。
+      registration.release?.(scope.signal.aborted ? 'row' : 'plugin');
     };
   };
   /**
@@ -322,7 +325,9 @@ export function createKernelLeaf(
             );
           }
           tree.authorizeKernelListener(scope.plugin, name);
-          return stageAdoption(scope, () => tree.adoptKernelListener(scope.plugin, name, listener));
+          return stageAdoption(scope, () =>
+            tree.adoptKernelListener(scope.plugin, name, listener, { row: scope.signal, log }),
+          );
         },
       }),
       log: (scope) => ({ info: (message: string) => log(`[${scope.plugin}] ${message}`) }),

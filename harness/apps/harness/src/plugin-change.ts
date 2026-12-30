@@ -71,6 +71,9 @@ import {
 } from './plugin-journal.js';
 import type { JournalActor, JournalBody, JournalRecord } from './plugin-journal.js';
 import { pluginSnapshotPath } from './plugin-snapshot.js';
+import { MCP_PLUGIN_NAME } from './host-mcp-servers.js';
+import { processModelSetting } from './process-launcher.js';
+import { compositionModeOn } from './settings/process-model.js';
 import { classOfRow } from './plugin-row-classes.js';
 import { ROW_RULES } from './plugin-row-rules.js';
 import { trialMount } from './plugin-trial.js';
@@ -104,6 +107,8 @@ export type ChangeEffect =
   | 'next-thread'
   /** 已儲存，待重啟（起動期讀一次的列，或掛不掛要重啟的列）。 */
   | 'restart'
+  /** 已儲存，待重啟：組合模式下的 MCP 列（停用除外）。照設定判斷，看不到 serve 的 `--process-model`。 */
+  | 'restart-composition-mcp'
   /** 被更高層（`--patch`）蓋掉，這一筆寫了但清單上看不到效果。 */
   | 'overridden';
 
@@ -171,6 +176,16 @@ export function hostActor(
 
 function isWorkspaceRequiredRow(id: string): boolean {
   return ROW_RULES.some((rule) => rule.id === id && rule.workspaceRequired !== undefined);
+}
+
+/** 疊好的設定開著組合模式嗎。那一列寫壞時 serve 停用它、退回 `single`。 */
+function configuresComposition(entries: readonly ConfigEntry[]): boolean {
+  try {
+    const setting = processModelSetting(entries);
+    return compositionModeOn(setting.mode, setting);
+  } catch {
+    return false;
+  }
 }
 
 /** 試掛期間紀錄被追加時，最多重試幾次。 */
@@ -490,7 +505,18 @@ export async function changePlugin(
         const needsRestart =
           kind === 'startup-read' ||
           (kind === 'mount-restart' && (body.op === 'disable' || body.op === 'enable'));
-        effect = overridden ? 'overridden' : needsRestart ? 'restart' : 'next-thread';
+        // 宿主的名單只在 serve 啟動時寫一次；停用不靠它，新對話照樣生效。
+        const hostListed =
+          name === MCP_PLUGIN_NAME &&
+          body.op !== 'disable' &&
+          configuresComposition(loaded.entries);
+        effect = overridden
+          ? 'overridden'
+          : needsRestart
+            ? 'restart'
+            : hostListed
+              ? 'restart-composition-mcp'
+              : 'next-thread';
         if (overridden) {
           warnings.push(
             `${JSON.stringify(change.id)} 的 disabled 被 --patch 蓋掉${coveredBy.length > 0 ? `（${coveredBy.join('、')}）` : ''}：` +

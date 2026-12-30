@@ -9,15 +9,7 @@ import {
   TOOL_RESULT_PRUNE_SERVICE,
   WORKSPACE_CHANGES_SERVICE,
 } from '@nexus/core';
-import type {
-  CommandDefinition,
-  EventName,
-  EventRegistrationPoint,
-  Events,
-  ProjectionUnit,
-  SessionLog,
-  SessionStore,
-} from '@nexus/core';
+import type { CommandDefinition, ProjectionUnit, SessionLog, SessionStore } from '@nexus/core';
 import { feedbackToken } from '@nexus/feedback';
 import { SANDBOX_MODE_SERVICE_RANGE, sandboxModeToken } from '@nexus/fs';
 import { goalsToken } from '@nexus/goal';
@@ -49,6 +41,9 @@ export const INCLUDE_ROW_ID = 'include';
 const NAMESPACE = `${INCLUDE_ROW_ID}:`;
 
 export const treeId = (id: string): string => `${NAMESPACE}${id}`;
+
+/** {@link treeId} 的反向，給訊息用。 */
+export const rowIdOf = (source: string): string => source.slice(NAMESPACE.length);
 
 /**
  * 宿主從樹上讀的服務的契約範圍（#1456 Q2 (a)）：**插件提供、宿主消費**的那一類。
@@ -156,33 +151,6 @@ export interface AdoptedService {
   readonly value: object;
 }
 
-export class KernelSubscription<K extends EventName> implements SubscriptionContribution {
-  readonly #attached = new Set<() => void>();
-  #released = false;
-
-  constructor(
-    readonly source: string,
-    readonly name: K,
-    private readonly listener: Events[K],
-  ) {}
-
-  attach(events: EventRegistrationPoint): () => void {
-    if (this.#released) return () => undefined;
-    const undo = events.on(this.name, this.listener);
-    this.#attached.add(undo);
-    return () => {
-      this.#attached.delete(undo);
-      undo();
-    };
-  }
-
-  release(): void {
-    this.#released = true;
-    for (const undo of this.#attached) undo();
-    this.#attached.clear();
-  }
-}
-
 /** 契約版本不在宿主要的範圍裡時的訊息；沒有問題回 `undefined`。 */
 export function hostRangeProblem(
   token: ServiceToken<unknown>,
@@ -224,6 +192,8 @@ export interface TreeRowInput {
   readonly module: string;
   /** 相容層疊完之後這一列是停用的（含設定驗不過被標成停用）。 */
   readonly disabled: boolean;
+  /** {@link disabled} 只因為設定驗不過：清單沒有停用它，開著的對話留著它的事件監聽。 */
+  readonly configRejected?: true;
   /** 相容層疊完之後這一列的 `config`（原始的，沒驗過）。 */
   readonly config: unknown;
   /**
@@ -246,6 +216,8 @@ export interface TreeInput {
   readonly patches: readonly Record<string, unknown>[];
   /** 這一份清單上走橋接的每一列。 */
   readonly rows: readonly TreeRowInput[];
+  /** 清單上啟用、但模組這一次載不進來的列。它們不上樹，只用來分辨不是被拿掉：開著的對話留著它們的事件監聽。 */
+  readonly unloadable?: readonly Pick<TreeRowInput, 'id' | 'module'>[];
   /**
    * 這一份清單掛著落盤（`session-persistence` 那一列啟用著；#1606）。**Cordis 樹在推給 Include 之前**據它掛上或拿掉
    * `session-durability` 那一列：feedback 這種要它的列在同一次收斂裡就判定好，不會先判成等不到服務。葉子的樹據它決定

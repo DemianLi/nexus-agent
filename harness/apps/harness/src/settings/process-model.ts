@@ -48,6 +48,16 @@ export const processModelConfigSchema = z.strictObject({
 /** 驗過的設定。 */
 export type ProcessModelConfig = z.infer<typeof processModelConfigSchema>;
 
+/**
+ * 組合模式開著沒有：`per-thread` 加 `composition: true`。啟動器、`plugin` 寫入口與對照快照都問這一支。
+ *
+ * @param mode - 實際跑（或設定寫）的行程模型。
+ */
+export const compositionModeOn = (
+  mode: ProcessModel,
+  setting: Pick<ProcessModelConfig, 'composition'>,
+): boolean => mode === 'per-thread' && setting.composition;
+
 /** 只講設定的那一顆，見檔頭。 */
 export const processModelPlugin: NexusPlugin<ProcessModelConfig> = {
   name: PROCESS_MODEL_PLUGIN_NAME,
