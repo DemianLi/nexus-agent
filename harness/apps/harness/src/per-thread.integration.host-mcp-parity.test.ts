@@ -18,7 +18,7 @@ import {
   uniformDecisions,
 } from '@nexus/wire';
 import type { ConversationState, WireClient } from '@nexus/wire';
-import { describe, expect, it, onTestFailed, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
 
 import { startModernHttp } from '../../../packages/nexus-plugin-mcp/src/http-fixtures.js';
@@ -76,9 +76,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：對話行程連宿主', 
         [],
         { composition },
       );
-      onTestFailed(() => {
-        console.log(running.log().slice(-20_000));
-      });
       const supervisor = running.pid;
       const client = await clientOf(await running.loginUrl(1));
       expect(readFileSync(`/proc/${String(supervisor)}/cmdline`, 'utf8').split('\0')).not.toContain(
@@ -143,9 +140,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：對話行程連宿主', 
         liveBaseUrl: model.baseURL,
         composition,
       });
-      onTestFailed(() => {
-        console.log(running.log().slice(-20_000));
-      });
       const supervisor = running.pid;
       const client = await clientOf(await running.loginUrl(1));
       const events = await client.openEvents(THREAD);
@@ -153,10 +147,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：對話行程連宿主', 
       await Promise.race([
         reached,
         new Promise<never>((_resolve, reject) =>
-          setTimeout(
-            () => reject(new Error(`60 秒內模型沒收到主呼叫：\n${running.log()}`)),
-            60_000,
-          ).unref(),
+          setTimeout(() => reject(new Error('60 秒內模型沒收到主呼叫')), 60_000).unref(),
         ),
       ]);
       const runningInList = async (): Promise<boolean | undefined> => {
@@ -294,9 +285,6 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       row: string,
     ): Promise<{ running: Running; client: WireClient }> {
       const running = await start(turns, row, undefined, [], { composition });
-      onTestFailed(() => {
-        console.log(running.log().slice(-20_000));
-      });
       const client = await clientOf(await running.loginUrl(1));
       if (composition) {
         await expect
@@ -519,9 +507,6 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
           [],
           { composition: true, serveArgs: ['--agent-loop', loop] },
         );
-        onTestFailed(() => {
-          console.log(running.log().slice(-20_000));
-        });
         const client = await clientOf(await running.loginUrl(1));
         const thread = 'thread-checked';
         const run = await drive(client, thread, '動手');

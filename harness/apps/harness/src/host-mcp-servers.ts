@@ -5,7 +5,8 @@ import { join, resolve } from 'node:path';
 import { resolveOnPath } from './mcp-host-row-service.js';
 import type { ConfigEntry } from './plugin-config.js';
 
-const MCP_PLUGIN_NAME = '@nexus/plugin-mcp';
+/** MCP 列的模組名。組合模式下宿主只照 serve 啟動時的名單連，所以這種列的改動要重啟。 */
+export const MCP_PLUGIN_NAME = '@nexus/plugin-mcp';
 
 /** 表的一列：宿主 `servers` 收的形狀。 */
 export interface HostMcpServer {

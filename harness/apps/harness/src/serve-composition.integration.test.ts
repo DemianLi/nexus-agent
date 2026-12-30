@@ -16,6 +16,9 @@ import { fetchWithCookie, foldTurn, loginToServe } from './fixtures.js';
 import { freePort } from './free-port.fixture.js';
 import { DEV_ONLY_NOTICE } from './process-launcher.js';
 import { PROCESS_SHUTDOWN_TIMEOUT_MS } from './process-shutdown.js';
+import { appendRaw, seedHomePatch } from './plugin-journal.fixture.js';
+import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
+import type { PluginSnapshot } from './plugin-snapshot.js';
 import { PAIR_KILLED_ON_EXIT } from './serve-composition.js';
 import { EXIT_PROBE, ownExitCode } from './serve-exit-probe.fixture.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -72,6 +75,8 @@ interface StartOptions {
   readonly withoutCompositionEnv?: boolean;
   readonly path?: string;
   readonly port?: number;
+  /** 起 serve 之前先往 harness home 放東西。 */
+  readonly seed?: (home: string) => void;
 }
 
 async function start(
@@ -93,6 +98,7 @@ async function start(
       : composition;
   const home = join(dir, 'home', 'harness-home');
   await mkdir(home, { recursive: true, mode: 0o700 });
+  options.seed?.(home);
   const tmp = await mkdtemp(join(tmpdir(), 'ns-'));
   temps.trackTemp(tmp);
   const port = options.port ?? (await freePort());
@@ -381,6 +387,38 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
 
     signalPid(started.pid, 'SIGTERM');
     expect(await started.exited).toBe(0);
+  }, 180_000);
+
+  it('組合路徑的對照快照：改了 MCP 列是 restart（#4181）', async () => {
+    const config = (path: string): Record<string, unknown> => ({
+      serverName: 'notes',
+      connection: { transport: 'http', url: `http://127.0.0.1:1/${path}` },
+    });
+    const started = await start([], COMPOSITION, {
+      seed: (home) =>
+        seedHomePatch(
+          home,
+          `- insert:\n    - id: mcp\n      name: '@nexus/plugin-mcp'\n      config: ${JSON.stringify(config('a'))}\n`,
+        ),
+    });
+    const sync = (): string | undefined =>
+      (
+        JSON.parse(
+          readFileSync(join(started.home, PLUGIN_SNAPSHOT_FILE_NAME), 'utf8'),
+        ) as PluginSnapshot
+      ).rows.find((row) => row.id === 'mcp')?.sync;
+    // 沒改過的那一次重讀要是 same：兩邊都拿換網址之前的宣告比。
+    await turnIn(started, 'thread-unchanged');
+    await expect.poll(sync).toBe('same');
+    await appendRaw(started.home, {
+      op: 'config-set',
+      id: 'mcp',
+      name: '@nexus/plugin-mcp',
+      before: config('a'),
+      after: config('b'),
+    });
+    await turnIn(started, 'thread-mcp');
+    await expect.poll(sync).toBe('restart');
   }, 180_000);
 
   it('組合行程起得慢：看到網址時它已經起來了，第一條對話用得到 v2 的工具（#4369）', async () => {
