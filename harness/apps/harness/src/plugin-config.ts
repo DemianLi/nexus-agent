@@ -1793,6 +1793,7 @@ async function loadPluginConfigOnce(
       module: row.name,
       // 設定驗不過的列相容層標成停用，樹上也不該去掛它。
       disabled: resolution.disabled || resolution.configError !== undefined,
+      ...(resolution.configError !== undefined && { configRejected: true as const }),
       config: entry.config,
       provides: bridgeOf(entry.plugin)?.provides ?? [],
       ...contractFields(entry),
@@ -1809,7 +1810,8 @@ async function loadPluginConfigOnce(
   const snapshot: TreeSnapshot | undefined =
     tree === undefined
       ? undefined
-      : await tree.sync({ ...treeInputOf(source, ids, bridged), durable });
+      : // 這時 `dropped` 裡只有模組載不進來的列。
+        await tree.sync({ ...treeInputOf(source, ids, bridged), unloadable: dropped, durable });
   const ignoredConfig: IgnoredConfig[] = [];
   const rows = new Map<PluginEntry, ListRow>();
   const plugins = loaded.map(({ row, entry }, index): PluginEntry => {

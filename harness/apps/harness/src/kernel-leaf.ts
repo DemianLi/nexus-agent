@@ -11,6 +11,7 @@
 import type { Json } from '@nexus/host-bridge';
 
 import { callerSite, markLeafInternal } from './call-site.js';
+import { ExpiredHandleError } from './expired-handle.js';
 import { errorMessage } from './error-message.js';
 
 markLeafInternal(import.meta.url);
@@ -51,7 +52,7 @@ export interface RowScope {
   readonly row: number;
   readonly signal: AbortSignal;
   readonly subscribes: readonly string[];
-  /** 把一個 disposer 交給這一列保管；這一列已經收掉就拋 `Error`（訊息含 `Expired`）。 */
+  /** 把一個 disposer 交給這一列保管；這一列已經收掉就拋 {@link ExpiredHandleError}。 */
   defer(dispose: () => void | Promise<void>): void;
 }
 
@@ -296,38 +297,44 @@ export class KernelLeaf {
       const module = this.#pluginOf(plugin) as
         LeafPlugin<Record<string, unknown>, unknown> | undefined;
       if (module === undefined) fail(`這個葉子沒有 ${plugin} 這個插件`);
-      const rowScope: RowScope = {
+      const { signal } = scope.controller;
+      const scopeFor = (handle: string): RowScope => ({
         plugin,
         row,
-        signal: scope.controller.signal,
+        signal,
         subscribes: module.subscribes ?? [],
         defer: (dispose) => {
-          if (scope.closed) fail(`${plugin} 這一列已經收掉，handle 回 Expired`);
+          if (scope.closed) {
+            throw new ExpiredHandleError(
+              `${plugin} 這一列已經收掉，handle ${handle} 回 Expired`,
+              signal,
+            );
+          }
           scope.disposers.push(dispose);
           const site = callerSite(new Error().stack);
           if (site !== undefined && !sites.includes(site)) sites.push(site);
         },
-      };
+      });
       const handles: Record<string, unknown> = {};
-      const events = rowScope.subscribes.length > 0 ? ['events'] : [];
+      const events = (module.subscribes ?? []).length > 0 ? ['events'] : [];
       for (const name of new Set([...handleNames, 'log', ...events])) {
         const provider = bindings.get(name);
         if (provider !== undefined) {
-          handles[name] = this.#boundHandle(name, provider, rowScope);
+          handles[name] = this.#boundHandle(name, provider, scopeFor(name));
           continue;
         }
         const factory = Object.hasOwn(this.#options.handles, name)
           ? this.#options.handles[name]
           : undefined;
         if (factory === undefined) fail(`這個葉子不會造 ${name} 這個 handle`);
-        handles[name] = factory(rowScope);
+        handles[name] = factory(scopeFor(name));
       }
       const config = module.config.parse(rawConfig === null ? {} : rawConfig);
-      const returned: unknown = await module.apply(handles, config, scope.controller.signal);
+      const returned: unknown = await module.apply(handles, config, signal);
       if (module.provides !== undefined) {
         const services = providedServices(plugin, module.provides, returned);
         for (const { name, value } of services) scope.provided.set(name, value);
-        this.#options.onProvide?.(rowScope, services);
+        this.#options.onProvide?.(scopeFor('provides'), services);
       }
       this.#options.onApplied?.(plugin, row);
     } catch (error) {
@@ -347,7 +354,12 @@ export class KernelLeaf {
     return revocable(
       service,
       () => {
-        if (provider.closed) fail(`${provider.plugin} 這一列已經收掉，服務 ${name} 回 Expired`);
+        if (provider.closed) {
+          throw new ExpiredHandleError(
+            `${provider.plugin} 這一列已經收掉，服務 ${name} 回 Expired`,
+            scope.signal,
+          );
+        }
       },
       (dispose) => scope.defer(dispose),
     );
