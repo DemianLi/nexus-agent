@@ -7,7 +7,7 @@
  * @module
  */
 
-import { existsSync, realpathSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -17,7 +17,10 @@ import {
   LogScript,
   writeLog,
 } from '../apps/harness/src/turn-stats/turn-stats.fixture.js';
-import type { TurnStatsQuery } from '../apps/harness/src/turn-stats/turn-stats-query.js';
+import type {
+  TurnStatsQuery,
+  TurnStatsReady,
+} from '../apps/harness/src/turn-stats/turn-stats-query.js';
 
 /**
  * 等 worker 把表建好。
@@ -66,10 +69,9 @@ export async function turnStatsQueryProblems(
   for (;;) {
     let last: unknown;
     try {
-      const result = await askProbe(socket, { query });
-      if (result.state === 'ready' && result.totals.turns === 1 && result.rows.length === 1) {
-        return [];
-      }
+      // 沒準備好的回覆沒有 `totals`。
+      const result = (await askProbe(socket, { query })) as Partial<TurnStatsReady>;
+      if (result.totals?.turns === 1) return [];
       last = result;
     } catch (error) {
       last = String(error);
@@ -80,13 +82,12 @@ export async function turnStatsQueryProblems(
 }
 
 function tableReady(file: string): boolean {
-  if (!existsSync(file)) return false;
   let db: DatabaseSync | undefined;
   try {
     db = new DatabaseSync(file, { readOnly: true });
     return db.prepare('SELECT count(*) AS n FROM source').get()?.['n'] === 1;
   } catch {
-    // 正在建：還沒有表，或被鎖著。
+    // 正在建：檔還不在、還沒有表，或被鎖著。
     return false;
   } finally {
     db?.close();

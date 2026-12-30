@@ -138,7 +138,7 @@ async function smokeServe(): Promise<string[]> {
     if (unloadable.length > 0) {
       problems.push(`nexus-serve 有插件載不進來：${JSON.stringify(unloadable.slice(0, 3))}`);
     }
-    if (printed) problems.push(...(await turnStatsProblems(home)));
+    problems.push(...(await turnStatsProblems(home)));
     if (child.exitCode === null) signalServe(pid, 'SIGTERM');
     const killer = setTimeout(() => signalServe(pid, 'SIGKILL'), 30_000);
     const code = await exited;

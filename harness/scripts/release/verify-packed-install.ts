@@ -816,9 +816,7 @@ export async function smokeInstalledServe(
       }
       problems.push(...(await whileServing(pid!)));
       const stats = output.split('\n').filter((line) => line.includes('[統計]'));
-      if (stats.length > 0) {
-        problems.push(`統計表在伺服器日誌裡報了錯：${JSON.stringify(stats.slice(0, 5))}`);
-      }
+      problems.push(...stats.slice(0, 5).map((line) => `統計表在伺服器日誌裡報了錯：${line}`));
     }
     const stray = strayProcesses(scratch);
     if (stray.problem !== undefined) problems.push(stray.problem);

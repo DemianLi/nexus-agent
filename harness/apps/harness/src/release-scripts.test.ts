@@ -428,6 +428,11 @@ describe('產物樹的內容檢查', () => {
       /THIRD_PARTY_NOTICES\.md 產物缺這個檔/u,
     ],
     ['缺 SBOM', () => rmSync(join(root, SBOM_FILE)), /sbom\.cdx\.json 產物缺這個檔/u],
+    [
+      '缺統計表的 worker 入口',
+      () => rmSync(join(root, 'lib/turn-stats/turn-stats-worker.js')),
+      /turn-stats-worker\.js 產物缺這個檔/u,
+    ],
     ...BUNDLED_LICENSE_TEXTS.map(
       (file) =>
         [
