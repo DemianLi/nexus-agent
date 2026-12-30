@@ -44,6 +44,8 @@
 
 `startup-read` 的列多半 `apply` 是空的，因為讀它的程式跑在任何 agent 建立之前。關掉的列和寫壞的列在 `startupSetting` 眼中都是「沒有這一列」，值回到 schema 的預設。`session-persistence`、`thread-title-llm`、`turn-label-llm` 和 `thread-search` 另外用 `startupEntryMounted` 問有沒有掛。
 
+`startupEntryMounted` 比插件名，啟動器還沒載入模組，只能比模組名。`resolveEntryModule` 讓插件名 `session-persistence` 只能來自 `@nexus/core/session-persistence`，別的模組叫這個名字就掉在 `module`。所以兩邊對「會話日誌有沒有掛」的答案一致，[MCP 核准檢查](mcp-host.md#核准檢查)跟著日誌開關。
+
 `per-thread` 時，每個對話行程各自在啟動時讀一次。所以改了之後才起來的行程用新值，預熱中的和已經起來的用舊值。交給監督行程的值（名額、閒置時間、模型請求上限）只有啟動器讀一次。
 
 換程式版本一定要重啟：`import()` 有快取，同一個模組第二次拿到的是同一份。
