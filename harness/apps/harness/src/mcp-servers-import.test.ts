@@ -112,7 +112,9 @@ describe('收下的', () => {
     [['--token', '-starts-with-dash', 'u:pw-0123456789@host']],
     [['run --token --verbose']],
     [['https://keycloak.example:8443/x', 'repo/token-server:1.2']],
-    [['--header', '{"X-Api-Key":""}', 'postgres://u@h/db']],
+    [['--header', '{"X-Api-Key":""}', 'https://h:8443/a@b']],
+    [['repo/token-server:latest', 'https://token.example:8443', 'https://h/?token=&x=1']],
+    [["token=''", '{"apiKey":"","a":1}', '{"token":[]}', 'token=,']],
   ])('args %j 沒有直接寫值，放行', async (args) => {
     expect(await connectionOf({ command: 'x', args })).toMatchObject({ args });
   });
@@ -195,6 +197,28 @@ describe('拒絕的', () => {
       { url: 'https://h', headers: { ok: 'v', [`bad ${S}`]: 'v' } },
       '第 2 個的名字',
     ],
+    ...(
+      [
+        ['密碼帶斜線', `postgres://u:ab/${S}@h/db`],
+        ['密碼帶井號', `postgres://u:ab#${S}@h/db`],
+        ['密碼帶問號', `redis://u:ab?${S}@h`],
+        ['只有帳號段', `https://${S}@github.com/x`],
+        ['跳脫過的 JSON', `{\\"token\\":\\"${S}\\"}`],
+        ['值以逗號開頭', `password=,${S}`],
+        ['值以 & 開頭', `password=&${S}`],
+        ['值以右括號開頭', `password=}${S}`],
+        ['值以空引號開頭', `token=""${S}`],
+        ['斜線開頭的選項', `/apikey:${S}`],
+        ['斜線後帶空白', `/token: ${S}`],
+        ['名字帶索引', `token[0]=${S}`],
+        ['名字編碼', `https://h/?api_%6Bey=${S}`],
+        ['等號編碼', `API_KEY%3D${S}`],
+      ] as const
+    ).map(([name, arg]): [string, unknown, string] => [
+      name,
+      { command: 'x', args: [arg] },
+      'args.0',
+    ]),
   ])('%s', async (_name, server, expected) => {
     const message = await refused(server);
     expect(message).toContain(expected);

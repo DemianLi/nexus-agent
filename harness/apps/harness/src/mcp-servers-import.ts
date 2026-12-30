@@ -126,25 +126,41 @@ function convertValues(
 /** 字串裡出現的「名字像金鑰」，含授權 header 的名字。 */
 const SECRET_WORD = /KEY|TOKEN|SECRET|PASSWORD|AUTHORIZATION/iu;
 
-/** 一段字裡的「名字＝值」「名字: 值」，JSON 的 `"名字":"值"` 也算。值只往前看，所以 `--env=API_KEY=x` 兩層都對得到。 */
-const NAMED_VALUE = /([\w.-]+)["']?\s*([=:])\s*(?=["']?[^\s"'&,}])/gu;
+/**
+ * 一段字裡的「名字＝值」「名字: 值」，JSON 的 `"名字":"值"` 也算。值只往前看，所以 `--env=API_KEY=x` 兩層都對得到。
+ * 空值不算：結尾、空引號、JSON 的收尾、查詢字串裡緊接下一個參數。
+ */
+const NAMED_VALUE =
+  /([\w.\-[\]]+)["']?\s*([=:])(?!\s*(?:$|(?:""|'')(?:$|[\s,}\]&])|(?:\[\]|\{\})(?:$|[,}\]&])|["']?[}\]](?:$|[,}\]])|&(?:$|[\w.-]+=)|,(?:$|\s*")))/gu;
 
 /** 一個字串裡空白分開的 `--token x`。 */
 const SPACED_FLAG =
   /(?:^|\s)-{1,2}[\w.-]*(?:KEY|TOKEN|SECRET|PASSWORD|AUTHORIZATION)[\w.-]*\s+(?!-)\S/iu;
 
-/** 網址帶 `帳號:密碼@`。 */
-const URL_PASSWORD = /:\/\/[^/?#\s]*:[^/?#\s]*@/u;
+/** 網址的帳號段：`://帳號@`，或密碼裡帶 `/`、`?`、`#` 的 `://帳號:密碼@`（`主機:埠` 不算）。 */
+const URL_USERINFO = /:\/\/(?:[^/?#\s]*@|[^/?#\s:@]*:(?!\d+(?:[/?#\s]|$))\S*@)/u;
 
-/** 這個字串裡直接寫了認得出來的金鑰。 */
-function hasInlineSecret(text: string): boolean {
-  if (URL_PASSWORD.test(text) || SPACED_FLAG.test(text)) return true;
+/** `//主機:埠` 與 `倉庫/映像:版本` 的冒號後面長這樣。 */
+const PORT_OR_TAG = /^(?:\d{1,5}|v?\d+(?:\.\d+)+[\w.-]*|latest)(?=$|[/?#\s])/u;
+
+/** 拿掉引號前的反斜線、解開 `%XX`：JSON 裡再包一層、網址編碼過的寫法。 */
+const unescaped = (text: string): string =>
+  text
+    .replace(/\\+(["'])/gu, '$1')
+    .replace(/%([0-9a-f]{2})/giu, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+
+function matchesSecret(text: string): boolean {
+  if (URL_USERINFO.test(text) || SPACED_FLAG.test(text)) return true;
   return [...text.matchAll(NAMED_VALUE)].some((match) => {
-    // `//主機:埠` 與 `倉庫/映像:版本` 不是名字帶值。
-    if (match[2] === ':' && text[match.index - 1] === '/') return false;
+    const rest = text.slice(match.index + match[0].length);
+    if (match[2] === ':' && text[match.index - 1] === '/' && PORT_OR_TAG.test(rest)) return false;
     return SECRET_WORD.test(match[1] as string);
   });
 }
+
+/** 這個字串裡直接寫了認得出來的金鑰。原文與解開跳脫後的都看。 */
+const hasInlineSecret = (text: string): boolean =>
+  matchesSecret(text) || matchesSecret(unescaped(text));
 
 /** `args` 裡直接寫的金鑰：單一個字串裡的，或旗標與值分成兩個。 */
 function secretArgument(args: readonly unknown[], index: number): boolean {
