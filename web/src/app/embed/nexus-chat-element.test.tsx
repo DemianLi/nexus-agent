@@ -4,6 +4,8 @@ import {
   THREAD_NOT_OWNED,
   WireRejectedError,
   WORKSPACE_CHANGES,
+  MCP_WAITING_PROJECTION,
+  MCP_WAITING_VERSION,
 } from '@nexus/wire';
 import { act, fireEvent, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
@@ -110,6 +112,16 @@ describe('<nexus-chat>', () => {
     defineNexusChat({ styles: STYLES, createClient });
     expect(await shadow(early).findByText('目前選取：A-12 冷卻泵')).toBeTruthy();
     expect(early.context).toEqual({ label: 'A-12 冷卻泵' });
+  });
+
+  test('沒連上的 MCP 服務：輸入框上方有那一行（#4641）', async () => {
+    events = [
+      new Script().projection(MCP_WAITING_PROJECTION, MCP_WAITING_VERSION, { servers: ['assets'] }),
+    ];
+    const view = shadow(mount());
+    const line = await view.findByTestId('mcp-waiting-line');
+    const box = view.getByRole('textbox', { name: '要說的話' });
+    expect(line.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
   });
 
   test('再 define 一次什麼都不做', () => {

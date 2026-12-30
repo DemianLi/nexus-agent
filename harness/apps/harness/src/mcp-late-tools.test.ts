@@ -16,6 +16,8 @@ import {
 import type { AgentLoopKind, SessionEvent, SessionLog } from '@nexus/core';
 import { MCP_HOST_BRIDGE_SERVICE, MCP_HOST_ROW_SERVICE } from '@nexus/plugin-mcp';
 import type { HostCaller } from '@nexus/plugin-mcp';
+import { emptyConversation, MCP_WAITING_PROJECTION, mcpWaitingOf, reduceAll } from '@nexus/wire';
+import type { Event } from '@nexus/wire';
 import {
   MCP_SERVER_STATE_MARKER,
   MCP_SERVER_STATE_SOURCE,
@@ -27,12 +29,14 @@ import { describe, expect, it, onTestFinished } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { createCliAgent } from './assembly-root.js';
+import { historyPage } from './conversation-history.js';
 import { shippedServePlugins, withScriptedModel } from './fixtures.js';
 import { createRemovedMcpNotices } from './mcp-removed-notice.js';
 import { mcpRows } from './mcp-rows.fixture.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
+import { pumpWithProjections } from './session-totals.fixture.js';
 
 /** 假宿主上的一台：`down` 是沒連上，`hidden` 是停用中，其餘是它的工具。 */
 interface FakeServer {
@@ -548,4 +552,106 @@ it.each([
     await attachment.detach();
     await built.dispose();
   }
+});
+
+/** 產品組裝（`assembly-root.ts`）註冊的那一份「還沒連上」投影，經真的 pump。 */
+describe.each(['native', 'langgraph'] as const)('還沒連上那一行的投影（%s）', (loop) => {
+  const assemble = async (lateMount: boolean, configured: ReadonlySet<string> | undefined) => {
+    const servers: Record<string, FakeServer> = {
+      crm: { down: 'x', tools: ['get'] },
+      assets: { down: 'x', tools: ['get'] },
+    };
+    const { lateMount: _late, ...plainBridge } = fakeHost(servers).caller;
+    const rows = await mcpRows(
+      ...Object.keys(servers).map((serverName) => ({
+        serverName,
+        connection: { transport: 'http', url: 'https://mcp.example.test/mcp' },
+        approval: { default: 'allow' },
+      })),
+    );
+    const built = await createCliAgent(
+      {
+        live: false,
+        agentLoop: loop,
+        ...(configured !== undefined && { configuredMcp: configured }),
+      },
+      [...withScriptedModel(await shippedServePlugins(), plain(3)), ...rows],
+      undefined,
+      { hostBridge: { ...plainBridge, ...(lateMount && { lateMount }) } as never },
+    );
+    onTestFinished(() => built.dispose());
+    return { built, servers };
+  };
+  const keys = (built: Awaited<ReturnType<typeof createCliAgent>>) =>
+    built.projections.list().map((unit) => unit.key);
+
+  it('只有會中途重試、又有設定清單的組裝註冊', async () => {
+    const configured = new Set(['crm']);
+    expect(keys((await assemble(true, configured)).built)).toContain(MCP_WAITING_PROJECTION);
+    expect(keys((await assemble(false, configured)).built)).not.toContain(MCP_WAITING_PROJECTION);
+    expect(keys((await assemble(true, undefined)).built)).not.toContain(MCP_WAITING_PROJECTION);
+  });
+
+  it('提問後列出、補上才消失；即時、歷史頁、重開（分岔同一份日誌）一致', async () => {
+    const configured = new Set(['crm', 'assets']);
+    const { built, servers } = await assemble(true, configured);
+    const pump = pumpWithProjections(built, 'waiting');
+    const attachment = built.attachSessions(pump.sessions);
+    const frames: Event[] = [];
+    const line = new AbortController();
+    const stream = pump.subscribe(['custom'], line.signal);
+    const draining = (async () => {
+      for await (const frame of stream) frames.push(frame);
+    })();
+    onTestFinished(async () => {
+      line.abort();
+      await draining;
+      await attachment.detach();
+    });
+    const of = (events: readonly Event[]) =>
+      [...mcpWaitingOf(reduceAll(emptyConversation(), events).projections)].sort();
+    const history = () =>
+      of(
+        historyPage(
+          pump.sessionLog.events,
+          {},
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          built.projections.list(),
+        ).events,
+      );
+    const ask = async (prompt: string) => {
+      await pump.submit({ kind: 'message', text: prompt });
+      await new Promise((resolve) => setImmediate(resolve));
+    };
+
+    await ask('一');
+    expect(of(frames)).toEqual(['assets', 'crm']);
+    expect(history()).toEqual(['assets', 'crm']);
+    delete servers.crm!.down;
+    // 服務回來但還沒再問：照留。
+    expect(history()).toEqual(['assets', 'crm']);
+    await ask('二');
+    expect(of(frames)).toEqual(['assets']);
+    expect(history()).toEqual(['assets']);
+    // 重開與分岔都是同一份日誌重新折。
+    const reopened = pumpWithProjections(built, 'waiting-again', pump.sessionLog.events);
+    expect(
+      of(
+        historyPage(
+          reopened.sessionLog.events,
+          {},
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          built.projections.list(),
+          undefined,
+          { projections: reopened.projectionValues! },
+        ).events,
+      ),
+    ).toEqual(['assets']);
+  }, 30000);
 });
