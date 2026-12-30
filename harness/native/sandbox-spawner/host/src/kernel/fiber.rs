@@ -276,6 +276,11 @@ impl Kernel {
         if waiting {
             return Vec::new();
         }
+        uids.retain(|uid| {
+            self.store
+                .get(*uid)
+                .is_some_and(|i| !self.leaving(id, i.owner))
+        });
         uids.sort_unstable();
         uids
     }

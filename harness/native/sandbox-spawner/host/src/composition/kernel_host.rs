@@ -23,13 +23,13 @@
 //! 結果是 `{ "rows": { "<列 id>": { "key"?: …, "state": …, "reason"?: … } } }`，列出現在的正式列：`state` 是
 //! `active`、`waiting`、`failed`、`disabled` 或 `sealed`，後四種帶 `reason`；`key` 是葉子在 `apply` 收到的列編號。
 //! 收不完的由 apply、收尾與整棵樹的時限斷橋。一次只處理一則，上一則沒回之前再來的回 `busy`。
-//! 提交是整棵原子的：同一次裡有一列沒起來，整次退回。
+//! 提交是整棵原子的：同一次裡有一列沒起來，整次退回；只因為提供者這次被拿掉而起不來的列不算，它回 `waiting`（見 [`crate::kernel::commit`]）。
 //!
 //! # 順序
 //!
 //! 1. 葉子在橋上 `register` 之後才對它 `begin`（連線一驗過就 `Connected`，那時葉子還沒登記，不送）。
 //! 2. `begin` 握手成功（[`PortEvent::Handshaken`]）才第一次把列掛進內核（[`crate::kernel::Booting::load`]）：apply 的時限從握手之後才開始算。
-//!    第一次填樹用 `load` 不用 `commit`：`commit` 對依賴不在的新列判整次提交失敗、把那一列收掉，列就不會「停在等待」。
+//!    第一次填樹用 `load` 不用 `commit`：`commit` 對依賴本來就不在的新列判整次提交失敗、把那一列收掉，列就不會「停在等待」。
 //!    填完立刻 [`crate::kernel::Booting::start`]：之後內核的型別沒有 `load`，清單的變更只經 `commit`。
 //!    葉子的 `tree` 可能比 `begin` 的回覆先到（`register` 之後橋上就能送，不等握手）：先留著（一次一則，再來的回 `busy`），第一次填樹之後馬上處理；
 //!    握手被拒或橋斷了就丟掉，連線都沒了，沒有東西可回。
