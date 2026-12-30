@@ -1355,6 +1355,42 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量觀測分頁新的一輪（
     expect(await page.locator(PANE).evaluate((el) => el.scrollTop)).toBe(0);
   });
 
+  test('停在最上面、剛點開一個步驟：新的一輪進來，那一行不動', async () => {
+    // 面板要先是滿的：內容比面板矮就沒有量可捲，新的一輪只能往下推。
+    const page = await openOverlay('trace-live', theme, {
+      marks: {},
+      viewport: { width: 1280, height: 700 },
+    });
+    const line = page.locator(`${traceTurn(600)} [data-testid="trace-row"]`).nth(1);
+    await line.locator('button').first().click();
+    const top = () => line.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+    const before = await top();
+    expect(await page.locator(PANE).evaluate((el) => el.scrollTop)).toBe(0);
+    // 用程式點：滑鼠點下去焦點會離開那一行。
+    await page.locator('[data-guard-next]').evaluate((el) => (el as HTMLElement).click());
+    await expect.poll(() => latestSeq(page)).toBe('700');
+    await settle(page);
+    expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
+    expect(await rows(page, 600)).toBeGreaterThan(0);
+  });
+
+  test('焦點在最新一輪的標題：新的一輪進來，焦點還在那一輪的標題', async () => {
+    const page = await openOverlay('trace-live', theme, { marks: {} });
+    await page.locator(`${traceTurn(600)} [data-reveal-target]`).focus();
+    await page.locator('[data-guard-next]').evaluate((el) => (el as HTMLElement).click());
+    await expect.poll(() => latestSeq(page)).toBe('700');
+    await settle(page);
+    expect(
+      await page.evaluate(() => {
+        const active = document.activeElement;
+        return [
+          active?.hasAttribute('data-reveal-target'),
+          active?.closest('[data-seq]')?.getAttribute('data-seq'),
+        ];
+      }),
+    ).toEqual([true, '600']);
+  });
+
   test('正在看較早的一輪：看的那一行位置不變，打開的列還開著', async () => {
     // 矮視窗：面板一定捲得動。
     const page = await openOverlay('trace-live', theme, {
@@ -1364,6 +1400,11 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量觀測分頁新的一輪（
     await page.locator(`${traceTurn(300)} [data-testid="trace-turn-head"] button`).click();
     const line = page.locator(`${traceTurn(300)} [data-testid="trace-row"]`).nth(3);
     await line.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    // 沒有焦點可固定：靠畫面上第一個東西。瀏覽器自己的 scroll anchoring 是關掉的（Safari 沒有）。
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    expect(await page.locator(PANE).evaluate((el) => getComputedStyle(el).overflowAnchor)).toBe(
+      'none',
+    );
     const top = () => line.evaluate((el) => Math.round(el.getBoundingClientRect().top));
     const before = await top();
     expect(await page.locator(PANE).evaluate((el) => el.scrollTop)).toBeGreaterThan(0);

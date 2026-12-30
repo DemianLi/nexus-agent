@@ -245,10 +245,10 @@ export function createTrajectoryPuller(
       }
     },
     seed(turns) {
-      const fresh = turns.filter((turn) => {
-        const old = snapshot.turns.get(turn.seq);
-        return old === undefined && isFinalTurn(turn);
-      });
+      // 停在等核准的那一輪也收（`final: false`，之後重拉）：按下核准、它滑出窗口的那一刻手上要有它的結構。
+      const fresh = turns.filter(
+        (turn) => !snapshot.turns.has(turn.seq) && (isFinalTurn(turn) || isPausedTurn(turn)),
+      );
       if (fresh.length === 0) return;
       publish({ ...snapshot, turns: store(snapshot.turns, fresh, SEEDED) });
     },
@@ -264,8 +264,24 @@ export function createTrajectoryPuller(
   };
 }
 
+/** 收了尾、只差一顆核准的結局（要落在後面的 resume 輪）。 */
+function isPausedTurn(turn: TrajectoryTurn): boolean {
+  return (
+    turn.end !== undefined &&
+    [...turn.looseTools, ...turn.calls.flatMap((call) => call.tools)].every(
+      (tool) => tool.status !== 'running' || awaitsApproval(turn, tool.callId),
+    )
+  );
+}
+
+function awaitsApproval(turn: TrajectoryTurn, callId: string): boolean {
+  return turn.decisions.some(
+    (decision) => decision.kind === 'interrupt' && decision.approval?.callId === callId,
+  );
+}
+
 /** 摘要補成一個沒有逐呼叫結構的輪（只有計數），畫成「只有摘要」的一組。 */
-function placeholderOf(digest: TrajectoryDigest): TrajectoryTurn {
+export function placeholderOf(digest: TrajectoryDigest): TrajectoryTurn {
   return {
     ...digest,
     inputs: [],

@@ -20,7 +20,8 @@
  * - **檔案分工**：這個檔只留「看這一輪」的定位、按需拉與分頁入口；畫面的零件各在自己的檔——`lines.tsx`（列的基本件）、
  *   `row.tsx`（一列）、`call.tsx`（模型呼叫列與請求快照）、`subagent.tsx`（子代理的呼叫結構）、`turn-head.tsx`（一輪的標頭）、
  *   `pull-control.tsx`（載入細節的鈕）、`groups.tsx`（一組與更早的摘要）、`overview-view.tsx`（下方「整條對話」那一行）、
- *   `timeline-view.tsx`（每組標頭下的執行時間線，段與泳道在 `timeline.ts`）。
+ *   `timeline-view.tsx`（每組標頭下的執行時間線，段與泳道在 `timeline.ts`）、
+ *   `scroll-keeper.tsx`（上面長東西時補捲動位置）。
  * - **「在對話中查看」**：能點開的列收在展開區、不能點開的列在右邊，捲到對話區那一則（`features/transcript/locate.ts`）；1024 以下由右側欄先收掉抽屜、
  *   再把焦點交給那一則（`right-sidebar.tsx`）。找不到時在那一列底下講原因。
  */
@@ -57,6 +58,7 @@ import { REVEAL_HIGHLIGHT_MS } from '@/features/trace/row-flash';
 import { turnOpeners } from '@/features/trace/turn-prompts';
 import { sessionOverviewOf } from '@/features/trace/overview';
 import { OverviewView } from '@/features/trace/overview-view';
+import { ScrollKeeper } from '@/features/trace/scroll-keeper';
 
 /** 面板還沒有資料可畫時的空狀態（SG `Empty`，#1690 T1）：只有標題。 */
 export const TRACE_EMPTY_TEXT = '還沒有過程可看';
@@ -138,7 +140,7 @@ const Timeline = memo(function Timeline({
     });
   }, []);
   // 新的一輪進來（在畫出來之前判斷，讀的是上一個畫面）：讀者停在最上面、焦點也不在上一輪裡，上一輪就收成一列；
-  // 否則它維持展開。捲動位置由瀏覽器的 scroll anchoring 保住。
+  // 否則它維持展開。捲動位置由 `ScrollKeeper` 保住。
   if (latestKey !== seenLatest) {
     setSeenLatest(latestKey);
     const before = model.turns.findIndex((turn) => turn.key === seenLatest);
@@ -177,7 +179,9 @@ const Timeline = memo(function Timeline({
   const pullAnchor =
     puller === undefined || reveal === undefined || !model.structured
       ? undefined
-      : revealIn === 'digests' && placed !== undefined
+      : placed !== undefined &&
+          (revealIn === 'digests' ||
+            model.turns.some((turn) => turn.seq === placed.seq && turn.summaryOnly === true))
         ? { seq: placed.seq }
         : revealIn === 'unplaced' && reveal.messageId !== undefined
           ? { messageId: reveal.messageId }
@@ -221,7 +225,9 @@ const Timeline = memo(function Timeline({
       setNotice(text);
       if (text !== undefined) setAnnounced(text);
     } else if (revealIn === 'turns' && placed !== undefined) {
-      setNotice(undefined);
+      const text = failure === undefined ? undefined : `${TRACE_PULL_FAILED_TEXT}${failure}`;
+      setNotice(text);
+      if (text !== undefined) setAnnounced(text);
       const at = model.turns.findIndex((turn) => turn.seq === placed.seq);
       setShown((count) => Math.max(count, model.turns.length - at));
       const turn = model.turns[at];
@@ -374,71 +380,75 @@ const Timeline = memo(function Timeline({
         data-testid="right-sidebar-panel-trace"
         // 可捲動的區塊要能用鍵盤捲：進 Tab 順序（同計劃分頁，§8）。
         tabIndex={0}
+        // 位置由 `ScrollKeeper` 補。
+        style={{ overflowAnchor: 'none' }}
       >
-        {notice !== undefined && (
-          <p
-            // 讀屏已經從下面的 `role=status` 聽到同一句，這裡只給看得見的人。
-            aria-hidden
-            className="bg-muted mb-3 rounded-md px-3 py-2 text-tip"
-            data-testid="trace-reveal-notice"
-          >
-            {notice}
-          </p>
-        )}
-        {turns.map((turn, index) => {
-          const opener = turn.seq === undefined ? undefined : openers.get(turn.seq);
-          return (
-            <TurnGroup
-              key={turn.key}
-              turn={turn}
-              latest={index === 0}
-              open={opened.has(turn.key)}
-              firstOlder={index === 1}
-              prompt={opener}
-              onToggle={open}
-              names={names}
-              missing={missing}
-              revealed={turn.seq !== undefined && turn.seq === revealedSeq}
-              onLocate={onLocate}
-              canLoadThrough={loadThrough !== undefined}
-              pullStatus={
-                turn.summaryOnly === true && turn.seq !== undefined
-                  ? statusFor?.(turn.seq)
-                  : undefined
-              }
+        <ScrollKeeper pane={section}>
+          {notice !== undefined && (
+            <p
+              // 讀屏已經從下面的 `role=status` 聽到同一句，這裡只給看得見的人。
+              aria-hidden
+              className="bg-muted mb-3 rounded-md px-3 py-2 text-tip"
+              data-testid="trace-reveal-notice"
+            >
+              {notice}
+            </p>
+          )}
+          {turns.map((turn, index) => {
+            const opener = turn.seq === undefined ? undefined : openers.get(turn.seq);
+            return (
+              <TurnGroup
+                key={turn.key}
+                turn={turn}
+                latest={index === 0}
+                open={opened.has(turn.key)}
+                firstOlder={index === 1}
+                prompt={opener}
+                onToggle={open}
+                names={names}
+                missing={missing}
+                revealed={turn.seq !== undefined && turn.seq === revealedSeq}
+                onLocate={onLocate}
+                canLoadThrough={loadThrough !== undefined}
+                pullStatus={
+                  turn.summaryOnly === true && turn.seq !== undefined
+                    ? statusFor?.(turn.seq)
+                    : undefined
+                }
+                onPull={onPull}
+                onArm={onArm}
+              />
+            );
+          })}
+          {hiddenTurns > 0 && (
+            <Button
+              type="button"
+              variant="ghost"
+              className="mb-3 min-h-11 w-full text-ui lg:min-h-9"
+              data-testid="trace-more-turns"
+              onClick={() => setShown((count) => count + TURN_PAGE)}
+            >
+              {TRACE_MORE_TURNS_LABEL}（還有 {hiddenTurns} 組）
+            </Button>
+          )}
+          {model.structured && (model.digests.length > 0 || model.omitted > 0) && (
+            <Digests
+              digests={model.digests}
+              omitted={model.omitted}
+              reveal={revealIn === 'digests' && !pullHold ? placed : undefined}
+              statusOf={statusFor}
               onPull={onPull}
               onArm={onArm}
+              revealedSeq={revealedSeq}
+              onRevealed={onDigestRevealed}
             />
-          );
-        })}
-        {hiddenTurns > 0 && (
-          <Button
-            type="button"
-            variant="ghost"
-            className="mb-3 min-h-11 w-full text-ui lg:min-h-9"
-            data-testid="trace-more-turns"
-            onClick={() => setShown((count) => count + TURN_PAGE)}
-          >
-            {TRACE_MORE_TURNS_LABEL}（還有 {hiddenTurns} 組）
-          </Button>
-        )}
-        {model.structured && (model.digests.length > 0 || model.omitted > 0) && (
-          <Digests
-            digests={model.digests}
-            omitted={model.omitted}
-            reveal={revealIn === 'digests' && !pullHold ? placed : undefined}
-            statusOf={statusFor}
-            onPull={onPull}
-            onArm={onArm}
-            revealedSeq={revealedSeq}
-            onRevealed={onDigestRevealed}
-          />
-        )}
-        {overview !== undefined && <OverviewView overview={overview} />}
-        {events !== undefined && <EventsSection view={view} source={events} />}
-        <p role="status" className="sr-only">
-          {announced}
-        </p>
+          )}
+          {overview !== undefined && <OverviewView overview={overview} />}
+          {events !== undefined && <EventsSection view={view} source={events} />}
+          <p role="status" className="sr-only">
+            {announced}
+          </p>
+        </ScrollKeeper>
       </section>
     </SubagentSourceContext.Provider>
   );

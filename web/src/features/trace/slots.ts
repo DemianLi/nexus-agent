@@ -158,6 +158,39 @@ export function assignSlots(
   return out;
 }
 
+const HISTORY_ID = /^history-(\d+)$/;
+
+/** 條目自己帶的日誌位置：歷史條目的 id，或即時人話的 `turnSeq`。沒有就是 `undefined`。 */
+function logSeqOf(entry: ConversationEntry): number | undefined {
+  if (entry.kind === 'human' && !entry.turnKeyStale && entry.turnSeq !== undefined)
+    return entry.turnSeq;
+  const history = HISTORY_ID.exec(entry.id)?.[1];
+  return history === undefined ? undefined : Number(history);
+}
+
+/**
+ * 只有摘要的輪沒有呼叫與工具可對鍵，它的內容照日誌位置歸回去：帶位置的條目落在「開始不晚於它的最後一輪」，
+ * 後面沒帶位置的跟著它，直到下一個開輪條目或對到鍵的條目。
+ */
+export function placeBySeq(
+  entries: readonly ConversationEntry[],
+  view: TrajectoryView,
+  summaries: ReadonlySet<number>,
+  slots: (Slot | undefined)[],
+): void {
+  let current: number | undefined;
+  entries.forEach((entry, i) => {
+    const seq = logSeqOf(entry);
+    if (seq !== undefined) {
+      const at = view.turns.findLastIndex((turn) => turn.seq <= seq);
+      current = at >= 0 && summaries.has(view.turns[at]!.seq) ? at : undefined;
+    } else if (startsTurn(entry) || slots[i]?.call !== undefined) {
+      current = undefined;
+    }
+    if (current !== undefined) slots[i] = { turn: current, call: undefined };
+  });
+}
+
 /** 投影的 turn/start seq → 第幾個邏輯輪，見 {@link TurnHead.number}。 */
 export function logicalNumbers(view: TrajectoryView): ReadonlyMap<number, number> {
   const numbers = new Map<number, number>();
