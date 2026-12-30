@@ -334,6 +334,7 @@ test('往前翻到一半斷線：原因看得到；再試一次就捲到那一�
     const alert = viewer.getByText(/還沒讀到這一題/u);
     await alert.waitFor();
     expect(await inside(alert, viewer)).toBe(true);
+    if (!scrolled) await shot(page, 'search-not-reached');
     const log = viewer.getByRole('region', { name: '對話訊息' });
     if (scrolled) {
       await log.hover();
