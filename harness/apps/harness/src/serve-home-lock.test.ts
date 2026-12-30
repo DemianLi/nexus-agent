@@ -119,11 +119,25 @@ async function untilTurnEndIsOnDisk(root: string, threadId: string): Promise<voi
 }
 
 /** 等第一台在背景建好統計表：它在開始聽之後才寫，沒等到就取指紋，會把那幾次寫入算到第二台頭上。 */
-async function untilStatsSettled(server: RunningServe): Promise<void> {
-  await vi.waitFor(
-    async () => expect((await server.turnStats!.query({ filter: {} })).state).toBe('ready'),
-    { timeout: 20_000, interval: 10 },
-  );
+async function untilStatsSettled(server: RunningServe, lines: readonly string[]): Promise<void> {
+  let last: unknown;
+  await vi
+    .waitFor(
+      async () => {
+        const result = await server.turnStats!.query({ filter: {} });
+        last = result;
+        expect(result.state).toBe('ready');
+      },
+      { timeout: 20_000, interval: 10 },
+    )
+    .catch((error: unknown) => {
+      // 查詢只說 `failed`，原因在伺服器日誌裡。同一行會一直重複，留不同的就好。
+      const said = [...new Set(lines.filter((line) => line.includes('[統計]')))];
+      throw new Error(
+        `統計表一直沒準備好，最後一次：${JSON.stringify(last)}\n${said.slice(0, 20).join('\n')}`,
+        { cause: error },
+      );
+    });
 }
 
 /**
@@ -175,7 +189,8 @@ describe('同一個 home 起兩台 serve', () => {
 
   it('第二台被拒之後，home 底下一個位元組、一個 mtime 都沒動（釘選與插件快照都在）', async () => {
     const { dir, env } = newHome();
-    const first = await start(env);
+    const lines: string[] = [];
+    const first = await start(env, { lines });
     await say(first, 'pinned');
     const client = await serveClient(first);
     await client.threadPin('pinned');
@@ -183,7 +198,7 @@ describe('同一個 home 起兩台 serve', () => {
     expect(existsSync(join(dir, PLUGIN_SNAPSHOT_FILE_NAME))).toBe(true);
     // 取基線之前要等第一台寫完：用戶端看到 turn/end 的時候，紀錄的尾巴還沒落盤（見 untilTurnEndIsOnDisk）。
     await untilTurnEndIsOnDisk(dir, 'pinned');
-    await untilStatsSettled(first);
+    await untilStatsSettled(first, lines);
     const before = tree(dir);
 
     // 換一組 `--patch` 的話，沒擋住的第二台會把快照換成自己那一份；這裡不給 `--patch` 也一樣要擋。
@@ -195,7 +210,8 @@ describe('同一個 home 起兩台 serve', () => {
   it('寫入佇列慢的時候，取基線會等到 turn/end 落盤才放行（模擬 Node 26 上偶發的競態）', async () => {
     await delayTurnEndFlush(80);
     const { dir, env } = newHome();
-    const first = await start(env);
+    const lines: string[] = [];
+    const first = await start(env, { lines });
     await say(first, 'pinned');
     // 前提：用戶端已經折完這一輪，紀錄的尾巴卻還沒到——競態是真的存在，不是這個測試自己捏的。
     expect(await lastEventType(dir, 'pinned')).not.toBe('turn/end');
@@ -204,7 +220,7 @@ describe('同一個 home 起兩台 serve', () => {
 
     expect(await lastEventType(dir, 'pinned')).toBe('turn/end');
     // 之後不再有第一台自己的寫入：隔一段時間，指紋不變。
-    await untilStatsSettled(first);
+    await untilStatsSettled(first, lines);
     const settled = tree(dir);
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(tree(dir)).toEqual(settled);
