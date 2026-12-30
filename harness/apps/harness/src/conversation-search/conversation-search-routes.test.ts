@@ -325,6 +325,18 @@ describe('條件', () => {
       'invalid',
     ]);
   });
+
+  it('指名的擁有者最多 100 個：剛好 100 個照查，再多一個回 400', async () => {
+    const { call, search, write } = setup();
+    write('t', one('問'), account('u99'));
+    const owners = Array.from({ length: 101 }, (_, index) => ({
+      kind: 'account' as const,
+      userId: `u${String(index)}`,
+    }));
+    expect(ids(await search('dev', { owners: owners.slice(0, 100) }))).toEqual(['t']);
+    const response = await call('dev', CONVERSATION_SEARCH_PATH, { filter: { owners } });
+    expect(await errorOf(response)).toEqual([400, 'invalid']);
+  });
 });
 
 describe('誰看得到', () => {
