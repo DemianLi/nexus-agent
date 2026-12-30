@@ -101,6 +101,7 @@ pnpm --filter @nexus/harness run persistence-changes --record 2026-10-23-slug --
 - [2026-12-07-title-llm-response](2026-12-07-title-llm-response.md)
 - [2026-12-17-turn-labels](2026-12-17-turn-labels.md)
 - [2026-12-26-model-first-token](2026-12-26-model-first-token.md)
+- [2026-12-30-turn-multi-labels](2026-12-30-turn-multi-labels.md)
 
 <a id="dev-note"></a>
 ## 開發備註

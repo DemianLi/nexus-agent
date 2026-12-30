@@ -20,7 +20,7 @@
     {
       "name": "更正：兩格都給",
       "schema": "TurnLabelCorrectSchema",
-      "body": { "threadId": "t-1", "turnSeq": 4, "topic": "policy", "status": "partial" }
+      "body": { "threadId": "t-1", "turnSeq": 4, "topics": ["policy"], "status": "partial" }
     },
     {
       "name": "更正：只改答題狀態",
@@ -30,7 +30,37 @@
     {
       "name": "更正：改成其他",
       "schema": "TurnLabelCorrectSchema",
-      "body": { "threadId": "t-1", "turnSeq": 2, "topic": "other" }
+      "body": { "threadId": "t-1", "turnSeq": 2, "topics": ["other"] }
+    },
+    {
+      "name": "清單：停用、併入與 addedVersion",
+      "schema": "TurnTopicListSchema",
+      "body": {
+        "version": 3,
+        "addedVersion": 2,
+        "topics": [
+          { "id": "a", "label": "甲" },
+          { "id": "b", "label": "乙", "mergedInto": "a" },
+          { "id": "c", "label": "丙", "disabled": true }
+        ]
+      }
+    },
+    {
+      "name": "改清單：停用與併入",
+      "schema": "TurnTopicsPutSchema",
+      "body": {
+        "ifVersion": 1,
+        "topics": [
+          { "id": "a", "label": "甲" },
+          { "id": "b", "label": "乙", "mergedInto": "a" },
+          { "id": "c", "label": "丙", "disabled": true }
+        ]
+      }
+    },
+    {
+      "name": "更正：五個主題",
+      "schema": "TurnLabelCorrectSchema",
+      "body": { "threadId": "t-1", "turnSeq": 4, "topics": ["a", "b", "c", "d", "e"] }
     }
   ],
   "invalid": [
@@ -104,6 +134,131 @@
       "name": "更正：threadId 是空字串",
       "schema": "TurnLabelCorrectSchema",
       "body": { "threadId": "", "turnSeq": 1, "status": "answered" }
+    },
+    {
+      "name": "改清單：disabled 不是 true",
+      "schema": "TurnTopicsPutSchema",
+      "body": {
+        "ifVersion": 1,
+        "topics": [
+          { "id": "a", "label": "甲" },
+          { "id": "b", "label": "乙", "disabled": false }
+        ]
+      }
+    },
+    {
+      "name": "改清單：全部停用",
+      "schema": "TurnTopicsPutSchema",
+      "body": { "ifVersion": 1, "topics": [{ "id": "a", "label": "甲", "disabled": true }] }
+    },
+    {
+      "name": "改清單：併入不存在的",
+      "schema": "TurnTopicsPutSchema",
+      "body": {
+        "ifVersion": 1,
+        "topics": [
+          { "id": "a", "label": "甲" },
+          { "id": "b", "label": "乙", "mergedInto": "z" }
+        ]
+      }
+    },
+    {
+      "name": "改清單：併入停用的",
+      "schema": "TurnTopicsPutSchema",
+      "body": {
+        "ifVersion": 1,
+        "topics": [
+          { "id": "a", "label": "甲" },
+          { "id": "b", "label": "乙", "disabled": true },
+          { "id": "c", "label": "丙", "mergedInto": "b" }
+        ]
+      }
+    },
+    {
+      "name": "改清單：併入自己",
+      "schema": "TurnTopicsPutSchema",
+      "body": {
+        "ifVersion": 1,
+        "topics": [
+          { "id": "a", "label": "甲" },
+          { "id": "b", "label": "乙", "mergedInto": "b" }
+        ]
+      }
+    },
+    {
+      "name": "改清單：兩個互相併入（繞成圈）",
+      "schema": "TurnTopicsPutSchema",
+      "body": {
+        "ifVersion": 1,
+        "topics": [
+          { "id": "a", "label": "甲" },
+          { "id": "b", "label": "乙", "mergedInto": "c" },
+          { "id": "c", "label": "丙", "mergedInto": "b" }
+        ]
+      }
+    },
+    {
+      "name": "改清單：併成一串",
+      "schema": "TurnTopicsPutSchema",
+      "body": {
+        "ifVersion": 1,
+        "topics": [
+          { "id": "a", "label": "甲" },
+          { "id": "b", "label": "乙", "mergedInto": "a" },
+          { "id": "c", "label": "丙", "mergedInto": "b" }
+        ]
+      }
+    },
+    {
+      "name": "清單：mergedInto 不是合法的 id",
+      "schema": "TurnTopicListSchema",
+      "body": {
+        "version": 2,
+        "topics": [
+          { "id": "a", "label": "甲" },
+          { "id": "b", "label": "乙", "mergedInto": "A B" }
+        ]
+      }
+    },
+    {
+      "name": "更正：topics 裡的 id 有大寫",
+      "schema": "TurnLabelCorrectSchema",
+      "body": { "threadId": "t-1", "turnSeq": 1, "topics": ["A"] }
+    },
+    {
+      "name": "清單：addedVersion 是 0",
+      "schema": "TurnTopicListSchema",
+      "body": { "version": 1, "addedVersion": 0, "topics": [{ "id": "a", "label": "甲" }] }
+    },
+    {
+      "name": "改清單：自帶 addedVersion",
+      "schema": "TurnTopicsPutSchema",
+      "body": { "ifVersion": 1, "addedVersion": 1, "topics": [{ "id": "a", "label": "甲" }] }
+    },
+    {
+      "name": "更正：舊格式的 topic",
+      "schema": "TurnLabelCorrectSchema",
+      "body": { "threadId": "t-1", "turnSeq": 1, "topic": "a" }
+    },
+    {
+      "name": "更正：topics 是空的",
+      "schema": "TurnLabelCorrectSchema",
+      "body": { "threadId": "t-1", "turnSeq": 1, "topics": [] }
+    },
+    {
+      "name": "更正：六個主題",
+      "schema": "TurnLabelCorrectSchema",
+      "body": { "threadId": "t-1", "turnSeq": 1, "topics": ["a", "b", "c", "d", "e", "f"] }
+    },
+    {
+      "name": "更正：主題重複",
+      "schema": "TurnLabelCorrectSchema",
+      "body": { "threadId": "t-1", "turnSeq": 1, "topics": ["a", "a"] }
+    },
+    {
+      "name": "更正：other 跟別的並存",
+      "schema": "TurnLabelCorrectSchema",
+      "body": { "threadId": "t-1", "turnSeq": 1, "topics": ["a", "other"] }
     }
   ]
 }

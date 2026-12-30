@@ -31,7 +31,7 @@
 | `thread-deletions.json` | 已刪除對話的索引。跟 `sessions-deleted/` 是一對，不要只還原其中一個 |
 | `thread-deletions.log.jsonl` | 刪除和復原的紀錄，只增不改 |
 | `plugin-journal.jsonl` | 插件清單的變更紀錄。`plugin-journal.jsonl.lock` 是它的鎖檔 |
-| `turn-topics.json` | 每輪標籤的主題清單。管理員改過才有 |
+| `turn-topics.json` | 每輪標籤的主題清單，含停用與併入。管理員改過才有 |
 | `label-backfill/` | 補標籤的收件匣。打開每輪標籤才有 |
 | `embed-identities.json` | 嵌入方的帳號對應表。由管理者自己寫，serve 不會建 |
 | `account-audit.jsonl` | 登入、帳號管理、MCP 連線管理和下載會話日誌的稽核紀錄，只增不改 |

@@ -6456,7 +6456,7 @@
       "kind": "event",
       "event": "turn/label",
       "surface": false,
-      "digest": "34862fe88302bc1477af56d69757f6c1b311c1e5b53c0625c8680f531522ed6a",
+      "digest": "d6f5964fdd9a27c91aa5ed179c10d6d85f6539b48f7de3a45440def0d9901d13",
       "schema": {
         "root": 0,
         "nodes": [
@@ -6470,22 +6470,22 @@
               },
               {
                 "name": "ignorable",
-                "type": 8,
+                "type": 9,
                 "optional": true
               },
               {
                 "name": "seq",
-                "type": 7,
+                "type": 8,
                 "optional": false
               },
               {
                 "name": "time",
-                "type": 7,
+                "type": 8,
                 "optional": false
               },
               {
                 "name": "type",
-                "type": 9,
+                "type": 10,
                 "optional": false
               }
             ],
@@ -6505,13 +6505,18 @@
                 "optional": false
               },
               {
-                "name": "topicsVersion",
+                "name": "topics",
                 "type": 7,
+                "optional": true
+              },
+              {
+                "name": "topicsVersion",
+                "type": 8,
                 "optional": false
               },
               {
                 "name": "turnSeq",
-                "type": 7,
+                "type": 8,
                 "optional": false
               }
             ],
@@ -6542,6 +6547,10 @@
             "type": "string"
           },
           {
+            "kind": "array",
+            "element": 6
+          },
+          {
             "kind": "primitive",
             "type": "number"
           },
@@ -6561,7 +6570,7 @@
       "kind": "event",
       "event": "turn/label-correction",
       "surface": false,
-      "digest": "b66dd39c010044804705f2f507674858d1b9974e141f75e20541e748516b1539",
+      "digest": "c0b29162705a0619927c681e53d4ec4a29657ddd9fcebc29de1c0885a7c028f2",
       "schema": {
         "root": 0,
         "nodes": [
@@ -6575,22 +6584,22 @@
               },
               {
                 "name": "ignorable",
-                "type": 8,
+                "type": 9,
                 "optional": true
               },
               {
                 "name": "seq",
-                "type": 7,
+                "type": 8,
                 "optional": false
               },
               {
                 "name": "time",
-                "type": 7,
+                "type": 8,
                 "optional": false
               },
               {
                 "name": "type",
-                "type": 9,
+                "type": 10,
                 "optional": false
               }
             ],
@@ -6615,13 +6624,18 @@
                 "optional": false
               },
               {
-                "name": "topicsVersion",
+                "name": "topics",
                 "type": 7,
+                "optional": true
+              },
+              {
+                "name": "topicsVersion",
+                "type": 8,
                 "optional": false
               },
               {
                 "name": "turnSeq",
-                "type": 7,
+                "type": 8,
                 "optional": false
               }
             ],
@@ -6652,6 +6666,10 @@
             "value": "unanswered"
           },
           {
+            "kind": "array",
+            "element": 2
+          },
+          {
             "kind": "primitive",
             "type": "number"
           },
@@ -6671,7 +6689,7 @@
       "kind": "event",
       "event": "turn/label-request",
       "surface": false,
-      "digest": "2e205a5528041a33b4804f70d7cdd6f16cc8c66bb9d3ab9c6b09f59a86e10819",
+      "digest": "1d463285a2ffd2f435c90d7c4f98626a3331c02db0b9b9970e001f0bef42b1b6",
       "schema": {
         "root": 0,
         "nodes": [
@@ -6728,6 +6746,11 @@
                 "name": "messages",
                 "type": 5,
                 "optional": false
+              },
+              {
+                "name": "questionTruncated",
+                "type": 2,
+                "optional": true
               },
               {
                 "name": "reasoningEffort",
@@ -8125,6 +8148,13 @@
       "sources": []
     },
     {
+      "digest": "1d463285a2ffd2f435c90d7c4f98626a3331c02db0b9b9970e001f0bef42b1b6",
+      "names": [],
+      "sources": [
+        "harness/packages/nexus-core/src/session-log.ts"
+      ]
+    },
+    {
       "digest": "1e1c35d03c129bbdb663cd411431185d2670e4377096c4fd3adcaae4c03925b8",
       "names": [],
       "sources": [
@@ -8202,13 +8232,6 @@
       "digest": "2500131064c9ff003d1a5af95675994340b4ac5f3e1ca567dcd109010f86e255",
       "names": [],
       "sources": []
-    },
-    {
-      "digest": "2587f883b16495dad0dea4048ddd362e1c868bb592b0455307375c4d0e360671",
-      "names": [],
-      "sources": [
-        "harness/apps/harness/src/turn-labels/turn-label-events.ts"
-      ]
     },
     {
       "digest": "25d5bb25697798bc75959c262f74d0047d8b696bcae8cd34a495bd7e505e9601",
@@ -8312,13 +8335,6 @@
       ]
     },
     {
-      "digest": "2e205a5528041a33b4804f70d7cdd6f16cc8c66bb9d3ab9c6b09f59a86e10819",
-      "names": [],
-      "sources": [
-        "harness/packages/nexus-core/src/session-log.ts"
-      ]
-    },
-    {
       "digest": "2fce6485a2e17b6be07f5a84b7e75f07eea6a443140f42bee61e6aed1119e645",
       "names": [],
       "sources": []
@@ -8356,13 +8372,6 @@
       "sources": []
     },
     {
-      "digest": "34862fe88302bc1477af56d69757f6c1b311c1e5b53c0625c8680f531522ed6a",
-      "names": [],
-      "sources": [
-        "harness/packages/nexus-core/src/session-log.ts"
-      ]
-    },
-    {
       "digest": "349bfae945545601ab3e70be5389fd03ab093afd7749c7b4f7edc917c1e0f4da",
       "names": [],
       "sources": []
@@ -8382,6 +8391,11 @@
       "sources": [
         "harness/packages/nexus-core/src/goal.ts"
       ]
+    },
+    {
+      "digest": "36af24c5a092b6b2fad01d4393330c7308fbe17936423705ddc40ebba77b5eef",
+      "names": [],
+      "sources": []
     },
     {
       "digest": "38313ef65c9df3616bf507a75f7043c2edbac1730ae2b6d035461492caa112df",
@@ -9017,6 +9031,15 @@
       "sources": []
     },
     {
+      "digest": "7dfaefde1387e77da953e4634c5bb5bf8bbf0e3b967afcbbdccdd848ffe876c2",
+      "names": [
+        "harness/apps/harness/src/turn-labels/turn-label-events.ts#TurnLabelValue"
+      ],
+      "sources": [
+        "harness/apps/harness/src/turn-labels/turn-label-events.ts"
+      ]
+    },
+    {
       "digest": "7e04c01aa7a3f73c7b65533397a9de2cabddb4dc2abd1180bfac9b1b312e817f",
       "names": [],
       "sources": [
@@ -9365,15 +9388,6 @@
       "sources": []
     },
     {
-      "digest": "a0348a74ed3becd3b3959d5929b88fff9e8ed87947fe4391465e498d7cd4c11c",
-      "names": [
-        "harness/apps/harness/src/turn-labels/turn-label-events.ts#TurnLabelValue"
-      ],
-      "sources": [
-        "harness/apps/harness/src/turn-labels/turn-label-events.ts"
-      ]
-    },
-    {
       "digest": "a119881bd9722e8c782630a5f47902e552e0b526016581c4e696e29d556a8575",
       "names": [],
       "sources": [
@@ -9561,13 +9575,6 @@
       ]
     },
     {
-      "digest": "b66dd39c010044804705f2f507674858d1b9974e141f75e20541e748516b1539",
-      "names": [],
-      "sources": [
-        "harness/packages/nexus-core/src/session-log.ts"
-      ]
-    },
-    {
       "digest": "b6cc26459d44909dc1b256e3c1dbdb0317c26e6292f50090bee94b9f9711a432",
       "names": [
         "harness/packages/nexus-core/src/session-log.ts#LlmFailure"
@@ -9671,6 +9678,13 @@
       ]
     },
     {
+      "digest": "c0b29162705a0619927c681e53d4ec4a29657ddd9fcebc29de1c0885a7c028f2",
+      "names": [],
+      "sources": [
+        "harness/packages/nexus-core/src/session-log.ts"
+      ]
+    },
+    {
       "digest": "c0cd00dd6755f816632fc49ca354b14a6e207d88039c48110a0b2f9a8d533b93",
       "names": [],
       "sources": []
@@ -9690,6 +9704,13 @@
       "names": [],
       "sources": [
         "harness/packages/nexus-core/src/session-log.ts"
+      ]
+    },
+    {
+      "digest": "c33792b185738a2ec26ed2258c771a9f7b85ec173d5e1a1b64787d6af890ba54",
+      "names": [],
+      "sources": [
+        "harness/apps/harness/src/turn-labels/turn-label-events.ts"
       ]
     },
     {
@@ -9913,6 +9934,13 @@
       ],
       "sources": [
         "harness/packages/nexus-core/src/request-snapshot.ts"
+      ]
+    },
+    {
+      "digest": "d6f5964fdd9a27c91aa5ed179c10d6d85f6539b48f7de3a45440def0d9901d13",
+      "names": [],
+      "sources": [
+        "harness/packages/nexus-core/src/session-log.ts"
       ]
     },
     {
@@ -10166,11 +10194,6 @@
       "sources": [
         "harness/packages/nexus-core/src/session-log.ts"
       ]
-    },
-    {
-      "digest": "f1973c6ada475bb1c08ce81f892547b5986561588103fdf2afdbf8b386a34a2b",
-      "names": [],
-      "sources": []
     },
     {
       "digest": "f2db2f2ba9022dcd3a5a167396d00884adf9f5098701a67d16a1baba4498d6c6",

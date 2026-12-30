@@ -22,6 +22,7 @@
  */
 
 import {
+  isActiveTopic,
   OTHER_TOPIC_ID,
   TURN_LABEL_CORRECTIONS_PATH,
   TURN_TOPICS_PATH,
@@ -42,6 +43,8 @@ import type { TurnTopicStore } from './topic-list.js';
 import type { TurnLabelWriteError, TurnLabelWriter } from './turn-label-writer.js';
 
 const MAX_BODY_BYTES = 64 * 1024;
+/** 清單 `PUT` 的本文上限：1,000 個主題、名稱每個字元都寫成 `\uXXXX` 也放得下。 */
+const MAX_TOPICS_BODY_BYTES = 1024 * 1024;
 
 export interface TurnLabelRoutesOptions {
   readonly authenticate: (headers: Headers) => AccountPrincipal | undefined;
@@ -124,8 +127,11 @@ export function createTurnLabelRoutes(options: TurnLabelRoutesOptions): TurnLabe
     return routeError(503, { error: 'unavailable', message: '稽核紀錄寫不進去，沒有改' });
   }
 
-  async function readBody(request: Request): Promise<Readonly<Record<string, unknown>> | Response> {
-    const body = await readJsonObject(request, MAX_BODY_BYTES);
+  async function readBody(
+    request: Request,
+    maxBytes = MAX_BODY_BYTES,
+  ): Promise<Readonly<Record<string, unknown>> | Response> {
+    const body = await readJsonObject(request, maxBytes);
     if (!body.ok) {
       return body.reason === 'content_type'
         ? plain(415, 'content type must be application/json')
@@ -142,7 +148,7 @@ export function createTurnLabelRoutes(options: TurnLabelRoutesOptions): TurnLabe
   }
 
   async function putTopics(request: Request, actor: AccountPrincipal): Promise<Response> {
-    const body = await readBody(request);
+    const body = await readBody(request, MAX_TOPICS_BODY_BYTES);
     if (body instanceof Response) return body;
     const parsed = TurnTopicsPutSchema.safeParse(body);
     if (!parsed.success) return invalid(zodMessage(parsed.error));
@@ -150,6 +156,11 @@ export function createTurnLabelRoutes(options: TurnLabelRoutesOptions): TurnLabe
     const current = await options.topics.read();
     if (current.version !== ifVersion) {
       return routeError(409, { error: 'version_conflict', current });
+    }
+    const sent = new Set(topics.map((topic) => topic.id));
+    const missing = current.topics.find((topic) => !sent.has(topic.id));
+    if (missing !== undefined) {
+      return invalid(`少了現有的主題 "${missing.id}"：主題不能刪除，只能停用（disabled: true）`);
     }
     const audited = await record({
       event: 'turn_topics_update',
@@ -170,14 +181,12 @@ export function createTurnLabelRoutes(options: TurnLabelRoutesOptions): TurnLabe
     if (body instanceof Response) return body;
     const parsed = TurnLabelCorrectSchema.safeParse(body);
     if (!parsed.success) return invalid(zodMessage(parsed.error));
-    const { threadId, turnSeq, topic, status } = parsed.data;
+    const { threadId, turnSeq, topics: ids, status } = parsed.data;
     const topics = await options.topics.read();
-    if (
-      topic !== undefined &&
-      topic !== OTHER_TOPIC_ID &&
-      !topics.topics.some((each) => each.id === topic)
-    ) {
-      return invalid(`topic "${topic}" 不在第 ${String(topics.version)} 版的主題清單裡`);
+    const active = new Set(topics.topics.filter(isActiveTopic).map((each) => each.id));
+    const unknown = ids?.find((id) => id !== OTHER_TOPIC_ID && !active.has(id));
+    if (unknown !== undefined) {
+      return invalid(`"${unknown}" 不是第 ${String(topics.version)} 版主題清單裡使用中的主題`);
     }
     let access;
     try {
@@ -195,7 +204,7 @@ export function createTurnLabelRoutes(options: TurnLabelRoutesOptions): TurnLabe
       event: 'turn_label_correct',
       threadId,
       turnSeq,
-      ...(topic !== undefined && { topic }),
+      ...(ids !== undefined && { topics: ids }),
       ...(status !== undefined && { status }),
       by: actor.accountId,
       byLoginId: actor.loginId,
@@ -205,7 +214,7 @@ export function createTurnLabelRoutes(options: TurnLabelRoutesOptions): TurnLabe
       turnSeq,
       topicsVersion: topics.version,
       by: actor.accountId,
-      ...(topic !== undefined && { topic }),
+      ...(ids !== undefined && { topics: ids }),
       ...(status !== undefined && { status }),
     });
     if (!result.ok) {

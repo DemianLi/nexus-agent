@@ -2,7 +2,18 @@
  * 補標的交件匣與命令列（#3950）：命令列只交件與等結果，讀日誌、送分類、寫標籤都在 serve 裡；serve 不在時命令列拒絕。
  */
 
-import { mkdir, readdir, readFile, stat, unlink, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  unlink,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { AIMessage } from '@langchain/core/messages';
@@ -114,11 +125,13 @@ const STORE = fakeStore({
   broken: {},
 });
 
+const HOME = join(tmpdir(), 'nexus-label-backfill-no-topics-file');
+
 describe('runBackfill', () => {
   it('只數 root、範圍內、還沒標的；試算不送', async () => {
     const calls: string[] = [];
     const report = await runBackfill(
-      { store: STORE, writer: fakeWriter(calls) },
+      { home: HOME, store: STORE, writer: fakeWriter(calls) },
       {
         from: 100,
         to: 300,
@@ -139,7 +152,7 @@ describe('runBackfill', () => {
       none: { events: threadEvents([5000]) },
     });
     const report = await runBackfill(
-      { store, writer: fakeWriter(calls) },
+      { home: HOME, store, writer: fakeWriter(calls) },
       {
         from: 0,
         to: 1000,
@@ -158,7 +171,7 @@ describe('runBackfill', () => {
   });
   it('已經停了：會話根是空的也不做、回 undefined', async () => {
     const report = await runBackfill(
-      { store: fakeStore({}), writer: fakeWriter([]) },
+      { home: HOME, store: fakeStore({}), writer: fakeWriter([]) },
       { from: 0, to: 1000, dryRun: false },
       AbortSignal.abort(),
     );
@@ -180,7 +193,7 @@ describe('runBackfill', () => {
       },
     } as unknown as SessionStore;
     const report = await runBackfill(
-      { store, writer: fakeWriter(calls) },
+      { home: HOME, store, writer: fakeWriter(calls) },
       { from: 0, to: 1000, dryRun: false },
       stopping.signal,
     );
@@ -202,7 +215,7 @@ describe('runBackfill', () => {
       },
     } as unknown as SessionStore;
     const report = await runBackfill(
-      { store, writer: fakeWriter([]) },
+      { home: HOME, store, writer: fakeWriter([]) },
       { from: 0, to: 1000, dryRun: true },
       stopping.signal,
     );
@@ -694,5 +707,38 @@ describe('命令列的參數', () => {
     expect(() => parseInstant('12/01/2026', '--from')).toThrow('--from 不是 ISO 8601');
     expect(() => parseInstant('2026-13-45', '--from')).toThrow('--from 不是 ISO 8601');
     expect(() => parseInstant('on 2026-12-01', '--to')).toThrow('--to 不是 ISO 8601');
+  });
+});
+
+describe('runBackfill 的重貼', () => {
+  it('清單新增之後，貼成 other 的題目算要送的；沒新增不算', async () => {
+    const log = new SessionLog('t');
+    const start = log.append('turn/start', { kind: 'message', text: '問' });
+    log.append('turn/end', {});
+    log.append('turn/label', {
+      turnSeq: start.seq,
+      topic: 'other',
+      status: 'answered',
+      topicsVersion: 1,
+    });
+    const store = fakeStore({ a: { events: [...log.events] } });
+    const home = await mkdtemp(join(tmpdir(), 'nx-label-spool-'));
+    const count = async () =>
+      (
+        await runBackfill(
+          { home, store, writer: fakeWriter([]) },
+          { from: 0, to: Number.MAX_SAFE_INTEGER, dryRun: true },
+        )
+      )?.requests;
+    try {
+      expect(await count()).toBe(0);
+      await writeFile(
+        join(home, 'turn-topics.json'),
+        JSON.stringify({ version: 2, addedVersion: 2, topics: [{ id: 'a', label: '甲' }] }),
+      );
+      expect(await count()).toBe(1);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
   });
 });
