@@ -11,19 +11,19 @@ export const REPORT_TAIL_CHARS = 20_000;
 
 /** 認得出來的憑證形狀；第一組是留著的前綴。 */
 const CREDENTIAL_SHAPES: readonly RegExp[] = [
-  /(\b(?:Bearer|Basic)\s+)[^\s"',\\]+/giu,
+  /((?:Bearer|Basic) )[^\s"]+/gu,
   /(\b)(?:nvapi|sk)-[\w-]+/gu,
-  /(:\/\/)[^/\s:@]+:[^/\s@]+(?=@)/gu,
-  /((?:\b|_)(?:token|secret|password|api[_-]?key|authorization|cookie)["']?\s*[=:]\s*["']?)(?!(?:Bearer|Basic)\s)[^\s"'&,;}\\]+/giu,
+  /(:\/\/)[^/\s]+(?=@)/gu,
+  /((?:token|secret|password|api_key|authorization|cookie)"?[=:] ?"?)[^\s"&]+/giu,
 ];
 
-/** 受管憑證檔裡的每個值；解不開（測試故意寫壞的）就把每一行冒號後面的字當成值。 */
-export function credentialValuesIn(text: string): string[] {
+/** 受管憑證檔裡的每個字串值；解不開就是 `undefined`，那時不知道要遮什麼。 */
+export function credentialValuesIn(text: string): string[] | undefined {
   try {
     const refs = (parse(text) as { refs?: Record<string, unknown> } | null)?.refs ?? {};
     return Object.values(refs).filter((value) => typeof value === 'string');
   } catch {
-    return [...text.matchAll(/:[ \t]+(\S.*)$/gmu)].map((match) => match[1]!.trim());
+    return undefined;
   }
 }
 
@@ -40,9 +40,11 @@ export function renderFailureReport(input: {
   readonly logs: readonly string[];
   /** 每個 home 一份；`undefined` 是沒讀到。 */
   readonly audits: readonly (string | undefined)[];
-  readonly secrets: Iterable<string>;
+  /** `undefined` 是有憑證檔解不開：不知道要遮什麼，就什麼都不印。 */
+  readonly secrets: ReadonlySet<string> | undefined;
 }): string {
-  const secrets = [...input.secrets];
+  const { secrets } = input;
+  if (secrets === undefined) return '憑證檔解不開，serve 日誌與稽核檔不印';
   const section = (title: string, text: string): string =>
     `── ${title} ──\n${redactReport(text, secrets).slice(-REPORT_TAIL_CHARS)}`;
   return [

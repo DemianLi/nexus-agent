@@ -169,8 +169,6 @@ export function exitRecord(
   return undefined;
 }
 
-const FAKE_MODEL_KEY = 'nvapi-fake-for-per-thread';
-
 /** 檔的內容；讀不到就是 `undefined`。 */
 function textOrNone(path: string): string | undefined {
   try {
@@ -185,7 +183,8 @@ class StartedServes {
   readonly #logs: (() => string)[] = [];
   /** home 對稽核檔：重啟整台沿用同一個 home，稽核檔是同一份。 */
   readonly #audits = new Map<string, string | undefined>();
-  readonly #secrets = new Set([SERVE_TEST_PASSWORD, FAKE_MODEL_KEY]);
+  readonly #secrets = new Set([SERVE_TEST_PASSWORD]);
+  #credentialsUnreadable = false;
 
   add(home: string, log: () => string): void {
     this.#logs.push(log);
@@ -199,8 +198,9 @@ class StartedServes {
   /** 停行程之前叫：收尾卡到逾時照樣會印日誌，憑證檔的值那時也要遮得掉。 */
   readCredentials(): void {
     for (const home of this.#audits.keys()) {
-      const credentials = textOrNone(join(home, CREDENTIALS_FILE)) ?? '';
-      for (const value of credentialValuesIn(credentials)) this.#secrets.add(value);
+      const values = credentialValuesIn(textOrNone(join(home, CREDENTIALS_FILE)) ?? '');
+      if (values === undefined) this.#credentialsUnreadable = true;
+      else for (const value of values) this.#secrets.add(value);
     }
   }
 
@@ -215,7 +215,7 @@ class StartedServes {
     return renderFailureReport({
       logs: this.#logs.map((log) => log()),
       audits: [...this.#audits.values()],
-      secrets: this.#secrets,
+      secrets: this.#credentialsUnreadable ? undefined : this.#secrets,
     });
   }
 }
@@ -320,7 +320,7 @@ export function usePerThread() {
           PATH: process.env.PATH ?? '',
           HOME: home,
           NEXUS_AGENT_HOME: harnessHome,
-          ...(options.liveBaseUrl !== undefined && { NVIDIA_API_KEY: FAKE_MODEL_KEY }),
+          ...(options.liveBaseUrl !== undefined && { NVIDIA_API_KEY: 'nvapi-fake-for-per-thread' }),
         },
       },
     );
@@ -371,7 +371,7 @@ export function usePerThread() {
     const home = homesByOrigin.get(origin);
     if (home === undefined) throw new Error(`不認得這台 serve：${origin}`);
     const cookie = await loginToServe({ url: origin, home }, { fresh: true });
-    started?.addSecret(cookie.slice(cookie.indexOf('=') + 1));
+    startedServes().addSecret(cookie.slice(cookie.indexOf('=') + 1));
     return cookie;
   }
 

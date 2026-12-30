@@ -155,10 +155,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
         // 宿主重起：對話行程重連、重新 open；同一條 thread 再叫一次拿得到結果。
         expect(toolText(await turn(client, 'thread-m1', '再動手'))).toContain('已登記：x');
       } catch (error) {
-        // 對話行程起不來時，原因只記在監督行程的稽核檔與對話行程的 stderr：失敗訊息帶出來，不然只看得到「crash」。
-        const audit = await readFile(join(running.home, SUPERVISOR_AUDIT_FILE), 'utf8').catch(
-          () => '（沒有稽核檔）',
-        );
         const servers = withMarker(marker).map(({ pid, ppid }) => {
           try {
             return `${String(pid)}（父 ${String(ppid)}）：${readFileSync(`/proc/${String(pid)}/cmdline`, 'utf8').replaceAll('\0', ' ')}`;
@@ -167,7 +163,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
           }
         });
         throw new Error(
-          `${error instanceof Error ? error.message : String(error)}\n--- 帶記號的行程 ---\n${servers.join('\n')}\n--- serve 輸出 ---\n${running.log()}\n--- 監督行程稽核 ---\n${audit}`,
+          `${error instanceof Error ? error.message : String(error)}\n--- 帶記號的行程 ---\n${servers.join('\n')}`,
           { cause: error },
         );
       }

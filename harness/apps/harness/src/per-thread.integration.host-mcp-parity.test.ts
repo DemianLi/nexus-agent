@@ -147,10 +147,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：對話行程連宿主', 
       await Promise.race([
         reached,
         new Promise<never>((_resolve, reject) =>
-          setTimeout(
-            () => reject(new Error(`60 秒內模型沒收到主呼叫：\n${running.log()}`)),
-            60_000,
-          ).unref(),
+          setTimeout(() => reject(new Error('60 秒內模型沒收到主呼叫')), 60_000).unref(),
         ),
       ]);
       const runningInList = async (): Promise<boolean | undefined> => {

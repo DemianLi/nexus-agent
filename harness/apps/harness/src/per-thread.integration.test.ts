@@ -295,7 +295,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
           tally.unstable += 1;
           return undefined;
         }
-        throw new Error(`${outcome.message}\n${searchLines().join('\n')}`);
+        throw new Error(outcome.message);
       }
       return outcome.result.items.find((item) => item.threadId === threadId);
     };
