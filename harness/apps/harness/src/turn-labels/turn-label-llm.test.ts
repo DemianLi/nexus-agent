@@ -13,21 +13,26 @@ import type { SessionEvent } from '@nexus/core';
 import { describe, expect, it } from 'vitest';
 
 import { conversationWriteRoots } from '../process-launcher.js';
-import { turnLabelLlmConfigSchema } from '../settings/turn-label-llm.js';
+import {
+  TURN_LABEL_MAX_OUTPUT_TOKENS,
+  turnLabelLlmConfigSchema,
+} from '../settings/turn-label-llm.js';
 import type { TurnLabelLlmConfig } from '../settings/turn-label-llm.js';
 import { useTempDirs } from '../temp-dirs.testkit.js';
 import { acquireLabelSlot, labelSlotsDir, SLOT_LEASE_MS } from './label-slots.js';
-import { createTurnTopicStore, DEFAULT_TURN_TOPICS } from './topic-list.js';
-import { effectiveTurnLabels } from './turn-label-events.js';
+import { createTurnTopicStore, DEFAULT_TURN_TOPICS, TURN_TOPICS_FILE } from './topic-list.js';
+import { effectiveTurnLabels, labelTopics, needsLabel } from './turn-label-events.js';
 import {
   attachTurnLabels,
   frameTurn,
   labelableTurns,
   labelFromOutput,
   labelSystemPrompt,
+  labelTurn,
   turnLabelRegistry,
   unlabeledTurnsInRange,
 } from './turn-label-llm.js';
+import { applyCorrection } from './turn-label-writer.js';
 import type { AttachTurnLabels, LabelModel } from './turn-label-llm.js';
 
 const temps = useTempDirs();
@@ -119,7 +124,7 @@ function ask(log: SessionLog, question: string, answer: string): SessionEvent {
 
 describe('線上貼標', () => {
   it('一題收尾後記請求再記標籤；送出去的就是記下來的那一份', async () => {
-    const t = setup(() => stop('{"topic":"procedure","status":"answered"}'));
+    const t = setup(() => stop('{"topics":["procedure"],"status":"answered"}'));
     const { log } = t.open();
     const start = ask(log, '怎麼申請停車證？', '到總務處填表。');
     await until(() => ofType(log.events, 'turn/label').length === 1);
@@ -160,12 +165,12 @@ describe('線上貼標', () => {
       () =>
         Promise.resolve(
           new AIMessage({
-            content: '{"topic":"data","status":"answered"}',
+            content: '{"topics":["data"],"status":"answered"}',
             response_metadata: { finish_reason: 'length' },
           }),
         ),
       () => stop('看起來是資料題'),
-      () => stop('{"topic":"data","status":"maybe"}'),
+      () => stop('{"topics":["data"],"status":"maybe"}'),
       hang,
     ];
     for (const reply of replies) {
@@ -182,9 +187,12 @@ describe('線上貼標', () => {
 
   it('清單外的主題記成 other', () => {
     expect(
-      labelFromOutput('```json\n{"topic":"weather","status":"partial"}\n```', DEFAULT_TURN_TOPICS),
+      labelFromOutput(
+        '```json\n{"topics":["weather"],"status":"partial"}\n```',
+        DEFAULT_TURN_TOPICS,
+      ),
     ).toEqual({
-      topic: 'other',
+      topics: ['other'],
       status: 'partial',
     });
   });
@@ -197,7 +205,7 @@ describe('線上貼標', () => {
           releases.push(() =>
             resolve(
               new AIMessage({
-                content: '{"topic":"general","status":"answered"}',
+                content: '{"topics":["general"],"status":"answered"}',
                 response_metadata: { finish_reason: 'stop' },
               }),
             ),
@@ -234,7 +242,7 @@ describe('線上貼標', () => {
     });
     await chmod(home, 0o555);
     try {
-      const t = setup(() => stop('{"topic":"general","status":"answered"}'), {}, home);
+      const t = setup(() => stop('{"topics":["general"],"status":"answered"}'), {}, home);
       const { log, warnings, attachment } = t.open();
       ask(log, '問題', '回答');
       await until(() => ofType(log.events, 'turn/label').length === 1 || warnings.length > 0);
@@ -250,7 +258,7 @@ describe('線上貼標', () => {
     const home = temps.tempDir('nx-label-');
     const held = await acquireLabelSlot(home, 1, AbortSignal.timeout(1000));
     const t = setup(
-      () => stop('{"topic":"general","status":"answered"}'),
+      () => stop('{"topics":["general"],"status":"answered"}'),
       { timeoutMs: 300 },
       home,
     );
@@ -263,12 +271,12 @@ describe('線上貼標', () => {
     await held.release();
   });
 
-  it('主題清單改版：下一次分類用新清單、記新版本號，舊的標籤不重貼', async () => {
+  it('主題清單改版：下一次分類用新清單、記新版本號，舊的標籤不重貼（不是 other）', async () => {
     const t = setup((call) =>
       stop(
         call.messages[1]!.text.includes('"budget"')
-          ? '{"topic":"budget","status":"answered"}'
-          : '{"topic":"general","status":"answered"}',
+          ? '{"topics":["budget"],"status":"answered"}'
+          : '{"topics":["general"],"status":"answered"}',
       ),
     );
     const { log } = t.open();
@@ -287,7 +295,7 @@ describe('線上貼標', () => {
   });
 
   it('停在核准點的一輪不貼；續跑收尾後才貼，回答含兩段', async () => {
-    const t = setup(() => stop('{"topic":"it-support","status":"answered"}'));
+    const t = setup(() => stop('{"topics":["it-support"],"status":"answered"}'));
     const { log } = t.open();
     const start = log.append('turn/start', { kind: 'message', text: '幫我重設密碼' });
     log.append('assistant/message', { message: toLoggedMessage(new AIMessage('需要核准。')) });
@@ -304,7 +312,7 @@ describe('線上貼標', () => {
   });
 
   it('goal 輪不貼；失敗的一題以空回答送', async () => {
-    const t = setup(() => stop('{"topic":"general","status":"unanswered"}'));
+    const t = setup(() => stop('{"topics":["general"],"status":"unanswered"}'));
     const { log } = t.open();
     log.append('turn/start', {
       kind: 'goal',
@@ -325,40 +333,73 @@ describe('線上貼標', () => {
   });
 });
 
+const framedBytes = (content: string): number => {
+  const { question, answer } = JSON.parse(content.slice(content.indexOf('{'))) as {
+    question: string;
+    answer: string;
+  };
+  return Buffer.byteLength(JSON.stringify({ question, answer }), 'utf8');
+};
+
 describe('截斷', () => {
   it('超過 maxInputBytes 截掉回答尾端、記 answerTruncated；不切斷代理對', () => {
     const answer = '😀'.repeat(500);
     const full = frameTurn(DEFAULT_TURN_TOPICS, '問', answer, 1_000_000)!;
-    const max = Buffer.byteLength(full.content, 'utf8') - 101;
+    const max = framedBytes(full.content) - 101;
     const framed = frameTurn(DEFAULT_TURN_TOPICS, '問', answer, max)!;
     expect(framed.answerTruncated).toBe(true);
-    expect(Buffer.byteLength(framed.content, 'utf8')).toBeLessThanOrEqual(max);
+    expect(framedBytes(framed.content)).toBeLessThanOrEqual(max);
     expect(framed.content).not.toContain('\\ud83d');
     // 再多一個字元就超過：截到最長。
     const kept = (
       JSON.parse(framed.content.slice(framed.content.indexOf('{'))) as { answer: string }
     ).answer;
     expect(
-      Buffer.byteLength(frameTurn(DEFAULT_TURN_TOPICS, '問', `${kept}😀`, 1_000_000)!.content),
+      framedBytes(frameTurn(DEFAULT_TURN_TOPICS, '問', `${kept}😀`, 1_000_000)!.content),
     ).toBeGreaterThan(max);
   });
 
-  it('記進請求的 answerTruncated；問題本身就超過的那一題不送', async () => {
-    const t = setup(() => stop('{"topic":"general","status":"answered"}'), { maxInputBytes: 700 });
-    const { log, warnings } = t.open();
+  it('先截回答，還超過再截問題，兩個都記進請求', async () => {
+    const t = setup(() => stop('{"topics":["general"],"status":"answered"}'), {
+      maxInputBytes: 700,
+    });
+    const { log } = t.open();
     ask(log, '短', '長'.repeat(1000));
     await until(() => ofType(log.events, 'turn/label').length === 1);
     expect(ofType(log.events, 'turn/label-request')[0]!.data.answerTruncated).toBe(true);
+    expect(ofType(log.events, 'turn/label-request')[0]!.data).not.toHaveProperty(
+      'questionTruncated',
+    );
     ask(log, '長'.repeat(1000), '短');
-    await until(() => warnings.length === 1);
-    expect(warnings[0]).toContain('超過 maxInputBytes');
-    expect(t.calls).toHaveLength(1);
+    await until(() => ofType(log.events, 'turn/label').length === 2);
+    expect(ofType(log.events, 'turn/label-request')[1]!.data).toMatchObject({
+      answerTruncated: true,
+      questionTruncated: true,
+    });
+  });
+
+  it('上限小到問題一個字都留不下：不送', () => {
+    expect(frameTurn(DEFAULT_TURN_TOPICS, '長', '', 10)).toBeUndefined();
+    expect(frameTurn(DEFAULT_TURN_TOPICS, '長', '', 27)).toBeUndefined();
+    expect(frameTurn(DEFAULT_TURN_TOPICS, '', '', 10)).toBeUndefined();
+    expect(frameTurn(DEFAULT_TURN_TOPICS, '', '答', 27)).toMatchObject({ answerTruncated: true });
+  });
+
+  it('清單不佔 maxInputBytes：100 個主題加一萬字的問題貼得上', () => {
+    const topics = {
+      version: 1,
+      topics: Array.from({ length: 100 }, (_, i) => ({ id: `t${String(i)}`, label: '主題名稱' })),
+    };
+    const framed = frameTurn(topics, '問'.repeat(10_000), '答', 8192)!;
+    expect(framed.questionTruncated).toBe(true);
+    expect(framedBytes(framed.content)).toBeLessThanOrEqual(8192);
+    expect(framed.content).toContain('"t99"');
   });
 });
 
 describe('補標', () => {
   it('只補範圍內沒標的；重跑一次不再送（冪等）；有人工更正的不送', async () => {
-    const t = setup(() => stop('{"topic":"general","status":"answered"}'));
+    const t = setup(() => stop('{"topics":["general"],"status":"answered"}'));
     const log = new SessionLog('t');
     ask(log, '一', '答');
     const corrected = ask(log, '二', '答');
@@ -395,7 +436,7 @@ describe('補標', () => {
         .sort((a, b) => a - b);
     const fill = (log: SessionLog) => ['一', '二', '三'].map((q) => ask(log, q, '答').seq);
 
-    const once = setup(() => stop('{"topic":"general","status":"answered"}'));
+    const once = setup(() => stop('{"topics":["general"],"status":"answered"}'));
     const whole = new SessionLog('t');
     fill(whole);
     const reference = once.open(whole).attachment;
@@ -410,7 +451,7 @@ describe('補標', () => {
     const t = setup((call) =>
       holdSecond && t.calls.length === 2
         ? hang(call)
-        : stop('{"topic":"general","status":"answered"}'),
+        : stop('{"topics":["general"],"status":"answered"}'),
     );
     const log = new SessionLog('t');
     const seqs = fill(log);
@@ -480,15 +521,17 @@ describe('補標', () => {
   it('範圍含起點、不含終點', () => {
     const log = new SessionLog('t');
     const start = ask(log, '一', '答');
-    expect(unlabeledTurnsInRange(log.events, start.time, start.time + 1)).toMatchObject([
+    expect(unlabeledTurnsInRange(log.events, start.time, start.time + 1, undefined)).toMatchObject([
       { turnSeq: start.seq },
     ]);
-    expect(unlabeledTurnsInRange(log.events, start.time + 1, start.time + 2)).toEqual([]);
-    expect(unlabeledTurnsInRange(log.events, start.time - 1, start.time)).toEqual([]);
+    expect(unlabeledTurnsInRange(log.events, start.time + 1, start.time + 2, undefined)).toEqual(
+      [],
+    );
+    expect(unlabeledTurnsInRange(log.events, start.time - 1, start.time, undefined)).toEqual([]);
   });
 
   it('拆掉之後再補標：一題都不碰，各數都是 0', async () => {
-    const t = setup(() => stop('{"topic":"general","status":"answered"}'));
+    const t = setup(() => stop('{"topics":["general"],"status":"answered"}'));
     const log = new SessionLog('t');
     ask(log, '一', '答');
     const { attachment } = t.open(log);
@@ -675,10 +718,13 @@ describe('主題清單', () => {
     const store = createTurnTopicStore(temps.tempDir('nx-label-'));
     expect(await store.read()).toEqual(DEFAULT_TURN_TOPICS);
     const first = await store.write(1, [{ id: 'a', label: '甲' }]);
-    expect(first).toEqual({ ok: true, list: { version: 2, topics: [{ id: 'a', label: '甲' }] } });
+    expect(first).toEqual({
+      ok: true,
+      list: { version: 2, addedVersion: 2, topics: [{ id: 'a', label: '甲' }] },
+    });
     expect(await store.write(1, [{ id: 'b', label: '乙' }])).toEqual({
       ok: false,
-      current: { version: 2, topics: [{ id: 'a', label: '甲' }] },
+      current: { version: 2, addedVersion: 2, topics: [{ id: 'a', label: '甲' }] },
     });
   });
 });
@@ -792,23 +838,19 @@ describe('輪的邊角', () => {
 
   it('截斷在每個長度上都截到最長、不留半個代理對', () => {
     for (const answer of ['😀'.repeat(8), 'ab😀c😀😀d', 'abcdefgh', 'a😀b', 'aa😀😀']) {
-      const full = Buffer.byteLength(
-        frameTurn(DEFAULT_TURN_TOPICS, '問', answer, 1_000_000)!.content,
-      );
-      const empty = Buffer.byteLength(frameTurn(DEFAULT_TURN_TOPICS, '問', '', 1_000_000)!.content);
+      const full = framedBytes(frameTurn(DEFAULT_TURN_TOPICS, '問', answer, 1_000_000)!.content);
+      const empty = framedBytes(frameTurn(DEFAULT_TURN_TOPICS, '問', '', 1_000_000)!.content);
       for (let max = empty; max < full; max += 1) {
         const framed = frameTurn(DEFAULT_TURN_TOPICS, '問', answer, max)!;
         const kept = (
           JSON.parse(framed.content.slice(framed.content.indexOf('{'))) as { answer: string }
         ).answer;
-        expect(Buffer.byteLength(framed.content), `${answer} @${String(max)}`).toBeLessThanOrEqual(
-          max,
-        );
+        expect(framedBytes(framed.content), `${answer} @${String(max)}`).toBeLessThanOrEqual(max);
         expect(answer.startsWith(kept), `${answer} @${String(max)}`).toBe(true);
         expect(framed.content).not.toMatch(/\\ud[89ab]/u);
         const next = [...answer.slice(kept.length)][0]!;
         const longer = frameTurn(DEFAULT_TURN_TOPICS, '問', kept + next, 1_000_000)!.content;
-        expect(Buffer.byteLength(longer), `${answer} @${String(max)}`).toBeGreaterThan(max);
+        expect(framedBytes(longer), `${answer} @${String(max)}`).toBeGreaterThan(max);
       }
     }
   });
@@ -818,14 +860,14 @@ describe('輪的邊角', () => {
       expect(() => labelFromOutput(text, DEFAULT_TURN_TOPICS), text).toThrow('分類模型沒有回 JSON');
     }
     expect(() =>
-      labelFromOutput('{"topic":"general","status":"maybe"}', DEFAULT_TURN_TOPICS),
+      labelFromOutput('{"topics":["general"],"status":"maybe"}', DEFAULT_TURN_TOPICS),
     ).toThrow('分類模型回的 status 不認得：maybe');
   });
 });
 
 describe('貼標的競態與失敗', () => {
   it('goal 輪收尾不排分類：收尾那一刻就不忙', () => {
-    const t = setup(() => stop('{"topic":"general","status":"answered"}'));
+    const t = setup(() => stop('{"topics":["general"],"status":"answered"}'));
     const { log, attachment } = t.open();
     log.append('turn/start', {
       kind: 'goal',
@@ -839,7 +881,7 @@ describe('貼標的競態與失敗', () => {
   });
 
   it('等名額時被人工更正了：拿到名額也不送', async () => {
-    const t = setup(() => stop('{"topic":"general","status":"answered"}'), { maxConcurrent: 1 });
+    const t = setup(() => stop('{"topics":["general"],"status":"answered"}'), { maxConcurrent: 1 });
     const held = await acquireLabelSlot(t.home, 1, AbortSignal.timeout(1000));
     const { log, attachment } = t.open();
     const start = ask(log, '問', '答');
@@ -861,7 +903,7 @@ describe('貼標的競態與失敗', () => {
     const t = setup(
       () =>
         new Promise<AIMessage>((resolve) => {
-          answer = () => void resolve(stop('{"topic":"procedure","status":"answered"}'));
+          answer = () => void resolve(stop('{"topics":["procedure"],"status":"answered"}'));
         }),
     );
     const { log, attachment, warnings } = t.open();
@@ -901,7 +943,7 @@ describe('貼標的競態與失敗', () => {
     const t = setup(() =>
       Promise.resolve(
         new AIMessage({
-          content: '{"topic":"general","status":"answered"}',
+          content: '{"topics":["general"],"status":"answered"}',
           tool_calls: [{ id: 'c1', name: 'search', args: {} }],
           response_metadata: { finish_reason: 'stop' },
         }),
@@ -922,7 +964,7 @@ describe('貼標的競態與失敗', () => {
         noteStreamFailure({ code: 'SERVER', status: 500 });
         return Promise.reject(new Error('500'));
       }
-      return stop('{"topic":"general","status":"answered"}');
+      return stop('{"topics":["general"],"status":"answered"}');
     });
     const log = new SessionLog('t');
     const warnings: string[] = [];
@@ -942,5 +984,247 @@ describe('貼標的競態與失敗', () => {
     await until(() => ofType(log.events, 'turn/label').length === 1);
     expect(attempts).toBe(2);
     expect(warnings).toEqual([]);
+  });
+});
+
+describe('多個主題', () => {
+  const topics = {
+    version: 1,
+    topics: [
+      ...['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({ id, label: id })),
+      { id: 'off', label: '停用的', disabled: true as const },
+      { id: 'old', label: '併掉的', mergedInto: 'a' },
+    ],
+  };
+  const read = (ids: unknown) =>
+    labelFromOutput(JSON.stringify({ topics: ids, status: 'answered' }), topics).topics;
+
+  it('清單外、停用、併掉、不是字串的丟掉，重複只留一個，超過 5 個取前 5 個', () => {
+    expect(read(['a', 'nope', 'a', 'b', 'c', 'd', 'e'])).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(read(['off', 'old', 5, 'b'])).toEqual(['b']);
+    expect(read(['f', 'e', 'd', 'c', 'b', 'a'])).toEqual(['f', 'e', 'd', 'c', 'b']);
+  });
+
+  it('一個都不剩是 other；other 不跟別的並存', () => {
+    expect(read([])).toEqual(['other']);
+    expect(read(['off', 'nope'])).toEqual(['other']);
+    expect(read(['other', 'a'])).toEqual(['a']);
+  });
+
+  it('topics 不是陣列就是失敗', () => {
+    for (const bad of ['{"status":"answered"}', '{"topics":"a","status":"answered"}']) {
+      expect(() => labelFromOutput(bad, topics), bad).toThrow('topics 不是陣列');
+    }
+  });
+
+  it('送出的清單只有使用中的', () => {
+    const { content } = frameTurn(topics, '問', '答', 8192)!;
+    expect(content).toContain('"id":"a"');
+    expect(content).not.toContain('"id":"off"');
+    expect(content).not.toContain('"id":"old"');
+  });
+
+  it('兩個以上寫 topics、一個不寫；topic 是第一個', async () => {
+    const t = setup((call) =>
+      stop(
+        call.messages[1]!.text.includes('兩個')
+          ? '{"topics":["data","general"],"status":"answered"}'
+          : '{"topics":["data"],"status":"answered"}',
+      ),
+    );
+    const { log } = t.open();
+    ask(log, '兩個', '答');
+    ask(log, '一個', '答');
+    await until(() => ofType(log.events, 'turn/label').length === 2);
+    const [two, one] = ofType(log.events, 'turn/label').map((event) => event.data);
+    expect(two).toMatchObject({ topic: 'data', topics: ['data', 'general'] });
+    expect(one).not.toHaveProperty('topics');
+    expect([...effectiveTurnLabels(log.events).values()].map(labelTopics)).toEqual([
+      ['data', 'general'],
+      ['data'],
+    ]);
+    // 讀回來的標籤也一樣：一個的時候沒有這個 key。
+    expect(effectiveTurnLabels(log.events).get(one!.turnSeq)).not.toHaveProperty('topics');
+  });
+
+  it('最長的 5 個 id 的回答在輸出上限內（一個 token 至少一個位元組）', () => {
+    const ids = [1, 2, 3, 4, 5].map((n) => `${String(n)}${'a'.repeat(63)}`);
+    const line = JSON.stringify({ topics: ids, status: 'unanswered' });
+    expect(Buffer.byteLength(line)).toBeLessThanOrEqual(TURN_LABEL_MAX_OUTPUT_TOKENS);
+  });
+});
+
+describe('重貼', () => {
+  const OTHER = '{"topics":["nope"],"status":"partial"}';
+  const range = [0, Number.MAX_SAFE_INTEGER] as const;
+
+  /** 回答由 `replies` 依序給，用完重複最後一個。 */
+  async function labeledOther(...replies: string[]) {
+    let next = 0;
+    const t = setup(() => stop(replies[Math.min(next++, replies.length - 1)]!));
+    const opened = t.open();
+    ask(opened.log, '問', '答');
+    await until(() => ofType(opened.log.events, 'turn/label').length === 1);
+    const store = createTurnTopicStore(t.home);
+    const change = async (next: Parameters<typeof store.write>[1]) => {
+      const { version } = await store.read();
+      expect(await store.write(version, next)).toMatchObject({ ok: true });
+    };
+    return { ...t, ...opened, store, change };
+  }
+  const base = DEFAULT_TURN_TOPICS.topics;
+  const added = [...base, { id: 'leave', label: '請假' }];
+  const labels = (log: SessionLog) => ofType(log.events, 'turn/label').map((event) => event.data);
+
+  it('新增主題後送一次、答了沒沿用；貼到了之後再按送 0 個', async () => {
+    const t = await labeledOther(OTHER, '{"topics":["leave"],"status":"answered"}');
+    await t.change(added);
+    expect(await t.attachment.backfill(...range)).toEqual({ labeled: 1, skipped: 0, failed: 0 });
+    expect(labels(t.log)[1]).toMatchObject({ topic: 'leave', status: 'partial' });
+    expect(await t.attachment.backfill(...range)).toEqual({ labeled: 0, skipped: 0, failed: 0 });
+    expect(t.calls).toHaveLength(2);
+  });
+
+  it('重貼還是 other：清單沒再新增就不再送，再新增才送', async () => {
+    const t = await labeledOther(OTHER);
+    await t.change(added);
+    expect((await t.attachment.backfill(...range)).labeled).toBe(1);
+    expect((await t.attachment.backfill(...range)).labeled).toBe(0);
+    await t.change([...added, { id: 'more', label: '更多' }]);
+    expect((await t.attachment.backfill(...range)).labeled).toBe(1);
+  });
+
+  it('送了但失敗的可以再送', async () => {
+    const t = await labeledOther(OTHER, '壞掉', '{"topics":["leave"],"status":"answered"}');
+    await t.change(added);
+    expect((await t.attachment.backfill(...range)).failed).toBe(1);
+    expect((await t.attachment.backfill(...range)).labeled).toBe(1);
+  });
+
+  it('只改名、停用、併入、新增即停用：不送', async () => {
+    const t = await labeledOther(OTHER);
+    const [first, second, ...rest] = base;
+    await t.change([{ ...first!, label: '改名' }, second!, ...rest]);
+    await t.change([{ ...first!, disabled: true }, second!, ...rest]);
+    await t.change([{ ...first!, mergedInto: second!.id }, second!, ...rest]);
+    await t.change([
+      { ...first!, mergedInto: second!.id },
+      second!,
+      ...rest,
+      { id: 'off', label: '停', disabled: true },
+    ]);
+    expect((await t.store.read()).addedVersion).toBeUndefined();
+    expect((await t.attachment.backfill(...range)).labeled).toBe(0);
+    expect(t.calls).toHaveLength(1);
+  });
+
+  it.each([
+    ['停用', { disabled: true as const }],
+    ['併入', { mergedInto: 'general' }],
+  ])('%s之後恢復算新增；之後改名不改 addedVersion', async (_, off) => {
+    const t = await labeledOther(OTHER);
+    const [first, ...rest] = base;
+    await t.change([{ ...first!, ...off }, ...rest]);
+    await t.change(base);
+    const { addedVersion, version } = await t.store.read();
+    expect(addedVersion).toBe(version);
+    await t.change([{ ...first!, label: '改名' }, ...rest]);
+    expect((await t.store.read()).addedVersion).toBe(addedVersion);
+    expect((await t.attachment.backfill(...range)).labeled).toBe(1);
+  });
+
+  it('人工更正過的一個都不送', async () => {
+    const t = await labeledOther(OTHER);
+    const [turn] = labelableTurns(t.log.events);
+    applyCorrection(t.log, {
+      turnSeq: turn!.turnSeq,
+      topics: ['other'],
+      topicsVersion: 1,
+      by: 'dev',
+    });
+    await t.change(added);
+    expect(await t.attachment.backfill(...range)).toEqual({ labeled: 0, skipped: 0, failed: 0 });
+    expect(t.calls).toHaveLength(1);
+  });
+
+  it('重貼在飛的時候有人更正：回答丟掉、不寫', async () => {
+    let release: (() => void) | undefined;
+    let next = 0;
+    const t = setup(() =>
+      next++ === 0
+        ? stop(OTHER)
+        : new Promise((resolve) => {
+            release = () => void resolve(stop('{"topics":["leave"],"status":"answered"}'));
+          }),
+    );
+    const { log, attachment } = t.open();
+    const start = ask(log, '問', '答');
+    await until(() => ofType(log.events, 'turn/label').length === 1);
+    await createTurnTopicStore(t.home).write(1, added);
+    const running = attachment.backfill(...range);
+    await until(() => release !== undefined);
+    applyCorrection(log, { turnSeq: start.seq, topics: ['data'], topicsVersion: 2, by: 'dev' });
+    release!();
+    expect(await running).toEqual({ labeled: 0, skipped: 1, failed: 0 });
+    expect(ofType(log.events, 'turn/label')).toHaveLength(1);
+  });
+
+  it('直接叫 labelTurn：貼到主題或人工更正過的不排名額；清單沒新增的 other 讀完清單才跳過', async () => {
+    const t = await labeledOther(OTHER);
+    const [turn] = labelableTurns(t.log.events);
+    const options = {
+      model: { invoke: () => Promise.reject(new Error('不該送')) },
+      route: { provider: 'p', model: 'm' },
+      config: turnLabelLlmConfigSchema.parse({ timeoutMs: 100 }),
+      maxTokens: 64,
+      home: t.home,
+    };
+    const run = (log: SessionLog) =>
+      labelTurn(options, log, turn!, new AbortController().signal, () => undefined);
+    expect(await run(t.log)).toBe('skipped');
+    const held = await acquireLabelSlot(t.home, 1, AbortSignal.timeout(1000));
+    const warnings: string[] = [];
+    applyCorrection(t.log, {
+      turnSeq: turn!.turnSeq,
+      status: 'answered',
+      topicsVersion: 1,
+      by: 'd',
+    });
+    expect(
+      await labelTurn(options, t.log, turn!, new AbortController().signal, (m) => warnings.push(m)),
+    ).toBe('skipped');
+    expect(warnings).toEqual([]);
+    await held.release();
+  });
+
+  it('補標時清單讀不了：沒標的照樣挑出來、記失敗', async () => {
+    const t = setup(() => stop(OTHER));
+    const log = new SessionLog('t');
+    ask(log, '問', '答');
+    await writeFile(join(t.home, TURN_TOPICS_FILE), '{壞');
+    const { attachment } = t.open(log);
+    expect(await attachment.backfill(...range)).toEqual({ labeled: 0, skipped: 0, failed: 1 });
+  });
+
+  it('needsLabel：版本相等或沒有 addedVersion 不送', () => {
+    const log = new SessionLog('t');
+    const start = ask(log, '問', '答');
+    expect(needsLabel(log.events, start.seq, undefined)).toBe(true);
+    log.append('turn/label', {
+      turnSeq: start.seq,
+      topic: 'other',
+      status: 'answered',
+      topicsVersion: 3,
+    });
+    expect(needsLabel(log.events, start.seq, 4)).toBe(true);
+    expect(needsLabel(log.events, start.seq, 3)).toBe(false);
+    expect(needsLabel(log.events, start.seq, undefined)).toBe(false);
+    log.append('turn/label', {
+      turnSeq: start.seq,
+      topic: 'data',
+      status: 'answered',
+      topicsVersion: 3,
+    });
+    expect(needsLabel(log.events, start.seq, 4)).toBe(false);
   });
 });

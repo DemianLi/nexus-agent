@@ -16,7 +16,7 @@
  *
  * ## 跟標題那一列不一樣的兩格
  *
- * - `maxInputBytes` 超過時**截掉回答的尾端**再送，不是整輪不送：回答常常很長，整輪不送會讓「未標記」太多。回答截光、只剩主題清單與問題還是超過的那一輪不送。
+ * - `maxInputBytes` 只管問題加回答，超過時**截掉回答的尾端**再送（還超過再截問題），不是整輪不送：回答常常很長，整輪不送會讓「未標記」太多。
  * - `maxConcurrent`：全機同時進行的分類請求數（線上貼標與補標共用），超過的排隊；排隊超過 `timeoutMs` 就跳過、留成未標記。
  *
  * @module
@@ -27,17 +27,22 @@ import { z } from 'zod';
 import type { NexusPlugin, PluginRegistry } from '@nexus/core';
 import { MAX_TIMER_DELAY_MS } from '@nexus/timeout';
 
-import { TITLE_MAX_OUTPUT_TOKENS, TITLE_REASONING_MAX_OUTPUT_TOKENS } from './thread-title-llm.js';
+import { TITLE_REASONING_MAX_OUTPUT_TOKENS } from './thread-title-llm.js';
 
 /** 這一列在訊息裡叫什麼，也是 `turn/label-request` 的 `labeler`。 */
 export const TURN_LABEL_LLM_PLUGIN_NAME = 'turn-label-llm';
+
+/**
+ * 輸出上限的預設：關得掉推理的模型。5 個 64 字的 id 的那一行 JSON 不到 400 位元組，一個 token 至少一個位元組。
+ */
+export const TURN_LABEL_MAX_OUTPUT_TOKENS = 512;
 
 /** 同時進行的分類請求數上限的上限：標籤寧可漏，不搶主問答。 */
 export const MAX_TURN_LABEL_CONCURRENCY = 16;
 
 /** `strictObject`：多寫一個欄位是打錯字。 */
 export const turnLabelLlmConfigSchema = z.strictObject({
-  /** 包成 JSON 之後的整段 user 訊息最多幾個 UTF-8 位元組；超過就截掉回答的尾端，回答截光還是超過的不送。 */
+  /** 問題加回答包成 JSON 最多幾個 UTF-8 位元組；超過先截回答的尾端、再截問題的。主題清單不算。 */
   maxInputBytes: z.number().int().positive().default(8192),
   /** 分類呼叫的 `max_tokens`。沒寫依模型而定，同 `thread-title-llm`（關不掉推理的模型留推理額度）。 */
   maxOutputTokens: z.number().int().positive().optional(),
@@ -62,7 +67,7 @@ export type TurnLabelLlmConfig = z.infer<typeof turnLabelLlmConfigSchema>;
 export function labelMaxOutputTokens(config: TurnLabelLlmConfig, cannotTurnOff: boolean): number {
   return (
     config.maxOutputTokens ??
-    (cannotTurnOff ? TITLE_REASONING_MAX_OUTPUT_TOKENS : TITLE_MAX_OUTPUT_TOKENS)
+    (cannotTurnOff ? TITLE_REASONING_MAX_OUTPUT_TOKENS : TURN_LABEL_MAX_OUTPUT_TOKENS)
   );
 }
 

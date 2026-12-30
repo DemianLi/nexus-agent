@@ -44,7 +44,7 @@ async function startEndpoint() {
   const seen: Seen[] = [];
   let holding = false;
   let delayMs = 0;
-  let labelReply = '{"topic":"procedure","status":"answered"}';
+  let labelReply = '{"topics":["procedure"],"status":"answered"}';
   const waiting: (() => void)[] = [];
   const sockets = new Set<ServerResponse>();
   const { baseUrl, close } = await listenHttp((request, response) => {
@@ -330,7 +330,7 @@ describe('serve --live 的每輪標籤', () => {
       '第一次分類失敗',
     );
     expect(ofType(await logLines(home), 'turn/label')).toEqual([]);
-    fake.setLabelReply('{"topic":"policy","status":"answered"}');
+    fake.setLabelReply('{"topics":["policy"],"status":"answered"}');
     const out: string[] = [];
     const err: string[] = [];
     const code = await runLabelBackfillCli({
@@ -377,7 +377,7 @@ describe('serve --live 的每輪標籤', () => {
         `${thread} 的第一次分類失敗`,
       );
     }
-    fake.setLabelReply('{"topic":"policy","status":"answered"}');
+    fake.setLabelReply('{"topics":["policy"],"status":"answered"}');
     // 端點扣住補標的分類請求、一直不回。
     const release = fake.holdLabels();
     const labelsBefore = fake.seen.filter((each) => each.label).length;
@@ -431,7 +431,7 @@ describe('serve --live 的每輪標籤', () => {
         );
       }
     }
-    fake.setLabelReply('{"topic":"policy","status":"answered"}');
+    fake.setLabelReply('{"topics":["policy"],"status":"answered"}');
   }
 
   it('補標排在同一條 thread 還在飛的即時分類後面時 serve 收尾：不等那一題，收尾不到 5 秒、請求放回', async () => {

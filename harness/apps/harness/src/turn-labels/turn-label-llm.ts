@@ -13,8 +13,8 @@
  *
  * ## 送什麼
  *
- * 一則 user 訊息，包成 JSON：主題清單（加上 `other`）、問題、回答（只取 root 助手訊息的文字區塊）。超過 `maxInputBytes` 時截掉回答的尾端，
- * 並在 `turn/label-request` 記 `answerTruncated`；回答截光、只剩主題清單與問題還是超過的那一題不送。**不進主模型的上下文**：不開一輪、不寫任何會進模型的紀錄。
+ * 一則 user 訊息，包成 JSON：使用中的主題（加上 `other`）、問題、回答（只取 root 助手訊息的文字區塊）。`maxInputBytes` 只管問題加回答：
+ * 超過時先截掉回答的尾端，回答截光還是超過再截問題的尾端，並在 `turn/label-request` 記 `answerTruncated`、`questionTruncated`。**不進主模型的上下文**：不開一輪、不寫任何會進模型的紀錄。
  *
  * 失敗了的回答（`turn/failed`，或 `turn/end` 帶 `aborted`、`blocked`、`interrupted`）與沒有正常收尾的題目（停在核准點時被下一題拋下、跑到一半時重啟）
  * 以空回答送：主題照問題判，答了沒交給模型（空的就是沒答）。
@@ -24,7 +24,12 @@
  *
  * 送出前記 `turn/label-request`，成功後記 `turn/label`。兩顆都寫在一輪之外、標 `ignorable`。模型呼叫照 {@link TurnLabelLlmOptions.retry} 重試；
  * 最後仍失敗只講一聲，不另排重送，那一題留成未標記，可以補標。
- * 送之前與寫之前都查一次那一題有沒有標籤或人工更正，有就不送、不寫，所以重跑（補標）是冪等的。
+ * 送之前與寫之前都查一次那一題要不要貼（`./turn-label-events.ts` 的 `needsLabel`），不要就不送、不寫，所以重跑（補標）是冪等的。
+ *
+ * ## 重貼
+ *
+ * 模型貼的 `other`、沒有人工更正、貼完之後清單新增或恢復過主題的題目，補標時再送一次，寫第二顆 `turn/label`。「答了沒」沿用原來的。
+ * 重貼失敗不寫，下次補標還會送。
  *
  * 跟標題一樣：寫入延到微任務（訂閱者的回呼裡不能 `append`），在接上那一刻的 context 跑（`AsyncResource.bind`，不在任何一輪的 context 裡）。
  *
@@ -51,7 +56,12 @@ import type {
   StreamRetryOptions,
 } from '@nexus/core';
 import { deadline } from '@nexus/timeout';
-import { OTHER_TOPIC_ID, TURN_LABEL_STATUSES } from '@nexus/wire';
+import {
+  isActiveTopic,
+  MAX_LABELS_PER_TURN,
+  OTHER_TOPIC_ID,
+  TURN_LABEL_STATUSES,
+} from '@nexus/wire';
 import type { TurnLabelStatus, TurnTopicList } from '@nexus/wire';
 
 import type { TitleModel } from '../session-title-llm.js';
@@ -59,7 +69,7 @@ import { TURN_LABEL_LLM_PLUGIN_NAME } from '../settings/turn-label-llm.js';
 import type { TurnLabelLlmConfig } from '../settings/turn-label-llm.js';
 import { acquireLabelSlot } from './label-slots.js';
 import { readTurnTopics } from './topic-list.js';
-import { turnLabeled } from './turn-label-events.js';
+import { effectiveTurnLabels, needsLabel, topicFields } from './turn-label-events.js';
 
 /** 分類模型：只用 `invoke`，同標題。 */
 export type LabelModel = TitleModel;
@@ -175,22 +185,23 @@ export function labelSystemPrompt(): string {
   return [
     'You classify one question-and-answer turn between a user and an AI assistant.',
     'The user message is JSON with "topics" (allowed topic ids and their labels), "question", and "answer".',
-    'Pick the single topic id that best fits the question; use "other" when none fits.',
+    `Pick every topic id that fits the question, best first, at most ${String(MAX_LABELS_PER_TURN)}; use ["other"] only when none fits.`,
     'Judge whether the answer resolves the question: "answered" (fully), "partial" (only some of it, or with a hedge that leaves the user without what they asked), or "unanswered" (refused, failed, empty, or off-topic).',
-    'Return only one line of JSON: {"topic":"<id>","status":"answered|partial|unanswered"}. No explanation, no Markdown.',
+    'Return only one line of JSON: {"topics":["<id>"],"status":"answered|partial|unanswered"}. No explanation, no Markdown.',
   ].join('\n');
 }
 
-/** 一次分類送出去的 user 訊息與有沒有截掉回答。 */
+/** 一次分類送出去的 user 訊息與截掉了什麼。 */
 export interface FramedTurn {
   readonly content: string;
   readonly answerTruncated: boolean;
+  readonly questionTruncated: boolean;
 }
 
 /**
- * 包成 JSON，超過 `maxInputBytes` 就截掉回答的尾端（不切斷代理對）。
+ * 包成 JSON。問題加回答超過 `maxInputBytes` 就先截回答的尾端，還是超過再截問題的尾端（不切斷代理對）；主題清單不算。
  *
- * @returns `undefined`：回答整個截掉了還是超過（主題清單加問題就放不下）。
+ * @returns `undefined`：上限小到問題一個字都留不下。
  */
 export function frameTurn(
   topics: TurnTopicList,
@@ -199,23 +210,33 @@ export function frameTurn(
   maxInputBytes: number,
 ): FramedTurn | undefined {
   const list = [
-    ...topics.topics.map((topic) => ({ id: topic.id, label: topic.label })),
+    ...topics.topics.filter(isActiveTopic).map((topic) => ({ id: topic.id, label: topic.label })),
     { id: OTHER_TOPIC_ID, label: 'None of the above' },
   ];
-  const frame = (text: string): string =>
-    `Classify this turn:\n${JSON.stringify({ topics: list, question, answer: text })}`;
-  const fits = (text: string): boolean => Buffer.byteLength(frame(text), 'utf8') <= maxInputBytes;
-  if (fits(answer)) return { content: frame(answer), answerTruncated: false };
-  if (!fits('')) return undefined;
-  // 最長的前綴：fits(cut(low)) 成立、fits(cut(high)) 不成立。
+  const fits = (q: string, a: string): boolean =>
+    Buffer.byteLength(JSON.stringify({ question: q, answer: a }), 'utf8') <= maxInputBytes;
+  const sentAnswer = longestPrefix(answer, (prefix) => fits(question, prefix));
+  const sentQuestion = longestPrefix(question, (prefix) => fits(prefix, sentAnswer));
+  if (!fits(sentQuestion, sentAnswer) || (sentQuestion === '' && question !== '')) return undefined;
+  return {
+    content: `Classify this turn:\n${JSON.stringify({ topics: list, question: sentQuestion, answer: sentAnswer })}`,
+    answerTruncated: sentAnswer !== answer,
+    questionTruncated: sentQuestion !== question,
+  };
+}
+
+/** `fits` 得過的最長前綴；整串過就是整串，都不過就是空字串。 */
+function longestPrefix(text: string, fits: (prefix: string) => boolean): string {
+  if (fits(text)) return text;
+  // fits(cut(low)) 成立（或 low 是 0）、fits(cut(high)) 不成立。
   let low = 0;
-  let high = answer.length;
+  let high = text.length;
   while (high - low > 1) {
     const mid = Math.floor((low + high) / 2);
-    if (fits(cut(answer, mid))) low = mid;
+    if (fits(cut(text, mid))) low = mid;
     else high = mid;
   }
-  return { content: frame(cut(answer, low)), answerTruncated: true };
+  return cut(text, low);
 }
 
 function cut(text: string, end: number): string {
@@ -224,22 +245,27 @@ function cut(text: string, end: number): string {
 }
 
 /**
- * 從模型輸出取標籤：第一個 `{` 到最後一個 `}` 之間當 JSON 讀。不在清單裡的主題記成 `other`；答了沒不在三種之內就是失敗。
+ * 從模型輸出取標籤：第一個 `{` 到最後一個 `}` 之間當 JSON 讀。`topics` 裡不是使用中主題的丟掉、重複的只留一個、超過
+ * {@link MAX_LABELS_PER_TURN} 個取前面的；一個都不剩是 `other`。答了沒不在三種之內就是失敗。
  *
- * @throws 讀不出 JSON，或 `status` 不認得。
+ * @throws 讀不出 JSON、`topics` 不是陣列，或 `status` 不認得。
  */
 export function labelFromOutput(
   text: string,
   topics: TurnTopicList,
-): { readonly topic: string; readonly status: TurnLabelStatus } {
+): { readonly topics: readonly string[]; readonly status: TurnLabelStatus } {
   const start = text.indexOf('{');
   const end = text.lastIndexOf('}');
   if (start < 0 || end < start) throw new Error('分類模型沒有回 JSON');
-  const parsed = JSON.parse(text.slice(start, end + 1)) as { topic?: unknown; status?: unknown };
+  const parsed = JSON.parse(text.slice(start, end + 1)) as { topics?: unknown; status?: unknown };
   const status = TURN_LABEL_STATUSES.find((each) => each === parsed.status);
   if (status === undefined) throw new Error(`分類模型回的 status 不認得：${String(parsed.status)}`);
-  const known = topics.topics.some((topic) => topic.id === parsed.topic);
-  return { topic: known ? (parsed.topic as string) : OTHER_TOPIC_ID, status };
+  if (!Array.isArray(parsed.topics)) throw new Error('分類模型回的 topics 不是陣列');
+  const active = new Set(topics.topics.filter(isActiveTopic).map((topic) => topic.id));
+  const known = [...new Set(parsed.topics as unknown[])]
+    .filter((id): id is string => typeof id === 'string' && active.has(id))
+    .slice(0, MAX_LABELS_PER_TURN);
+  return { topics: known.length === 0 ? [OTHER_TOPIC_ID] : known, status };
 }
 
 /** {@link labelTurn} 要的東西：一個組裝一份。 */
@@ -266,7 +292,7 @@ export type LabelOutcome = 'labeled' | 'skipped' | 'failed';
  * @param log - root 那一份。
  * @param turn - {@link labelableTurns} 讀出來的一題。
  * @param signal - 拆掉時中止。
- * @returns `skipped`：已經有標籤、回答截光還是超過 `maxInputBytes`、或排不到名額；`failed`：模型失敗或回的東西不收。
+ * @returns `skipped`：不用貼、`maxInputBytes` 小到問題留不下、或排不到名額；`failed`：模型失敗或回的東西不收。
  */
 export async function labelTurn(
   options: TurnLabelLlmOptions,
@@ -275,7 +301,8 @@ export async function labelTurn(
   signal: AbortSignal,
   warn: (message: string) => void,
 ): Promise<LabelOutcome> {
-  if (turnLabeled(log.events, turn.turnSeq)) return 'skipped';
+  // 不看清單就知道不用貼的（有人工更正、或貼到了主題），不必排名額。
+  if (!needsLabel(log.events, turn.turnSeq, Number.MAX_SAFE_INTEGER)) return 'skipped';
   const queue = deadline(signal, options.config.timeoutMs, 'TURN_LABEL_QUEUE_TIMEOUT');
   let slot;
   try {
@@ -289,11 +316,11 @@ export async function labelTurn(
   }
   const bound = deadline(signal, options.config.timeoutMs, 'TURN_LABEL_TIMEOUT');
   try {
-    if (turnLabeled(log.events, turn.turnSeq)) return 'skipped';
     const topics = await readTurnTopics(options.home);
+    if (!needsLabel(log.events, turn.turnSeq, topics.addedVersion)) return 'skipped';
     const framed = frameTurn(topics, turn.question, turn.answer, options.config.maxInputBytes);
     if (framed === undefined) {
-      warn(`第 ${String(turn.turnSeq)} 顆的主題清單加問題就超過 maxInputBytes，不分類`);
+      warn(`第 ${String(turn.turnSeq)} 顆的問題在 maxInputBytes 內一個字都留不下，不分類`);
       return 'skipped';
     }
     const system = labelSystemPrompt();
@@ -310,6 +337,7 @@ export async function labelTurn(
         ...(options.reasoningEffort !== undefined && { reasoningEffort: options.reasoningEffort }),
         topicsVersion: topics.version,
         ...(framed.answerTruncated && { answerTruncated: true as const }),
+        ...(framed.questionTruncated && { questionTruncated: true as const }),
       },
       { ignorable: true },
     );
@@ -328,10 +356,17 @@ export async function labelTurn(
       throw new Error(`分類模型沒有正常收尾：finish_reason 是 ${String(finish)}`);
     if ((reply.tool_calls?.length ?? 0) > 0) throw new Error('分類模型要求呼叫工具，只收文字');
     const label = labelFromOutput(reply.text, topics);
-    if (signal.aborted || turnLabeled(log.events, turn.turnSeq)) return 'skipped';
+    if (signal.aborted || !needsLabel(log.events, turn.turnSeq, topics.addedVersion))
+      return 'skipped';
+    const previous = effectiveTurnLabels(log.events).get(turn.turnSeq);
     log.append(
       'turn/label',
-      { turnSeq: turn.turnSeq, ...label, topicsVersion: topics.version },
+      {
+        turnSeq: turn.turnSeq,
+        ...topicFields(label.topics),
+        status: previous?.status ?? label.status,
+        topicsVersion: topics.version,
+      },
       { ignorable: true },
     );
     return 'labeled';
@@ -363,7 +398,7 @@ export interface TurnLabelAttachment {
    */
   readonly halt: () => void;
   /**
-   * 補標：`turn/start` 的 `time` 落在 `[from, to)` 之內、還沒有標籤的題目，一題一題送。
+   * 補標：`turn/start` 的 `time` 落在 `[from, to)` 之內、還沒有標籤或該重貼的題目，一題一題送。
    *
    * @param from - 含，epoch 毫秒。
    * @param to - 不含，epoch 毫秒。
@@ -402,14 +437,15 @@ export function turnLabelRegistry(): {
   };
 }
 
-/** 這一份日誌裡 `turn/start` 的 `time` 在 `[from, to)`（epoch 毫秒）之內、還沒有標籤的題目（補標與 `--dry-run` 共用）。 */
+/** 這一份日誌裡 `turn/start` 的 `time` 在 `[from, to)`（epoch 毫秒）之內、要送分類的題目（補標與 `--dry-run` 共用）。 */
 export function unlabeledTurnsInRange(
   events: readonly SessionEvent[],
   from: number,
   to: number,
+  addedVersion: number | undefined,
 ): readonly LabelableTurn[] {
   return labelableTurns(events).filter(
-    (turn) => turn.time >= from && turn.time < to && !turnLabeled(events, turn.turnSeq),
+    (turn) => turn.time >= from && turn.time < to && needsLabel(events, turn.turnSeq, addedVersion),
   );
 }
 
@@ -472,7 +508,9 @@ export function attachTurnLabels(
         const counts = { labeled: 0, skipped: 0, failed: 0 };
         const bound =
           signal === undefined ? controller.signal : AbortSignal.any([controller.signal, signal]);
-        for (const turn of unlabeledTurnsInRange(log.events, from, to)) {
+        // 清單讀不了就只挑沒標的：每一題在 `labelTurn` 裡記失敗並講原因。
+        const topics = await readTurnTopics(options.home).catch(() => undefined);
+        for (const turn of unlabeledTurnsInRange(log.events, from, to, topics?.addedVersion)) {
           if (closed || bound.aborted) break;
           counts[await runOutsideTurn(turn, bound)] += 1;
         }

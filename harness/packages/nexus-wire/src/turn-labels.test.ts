@@ -4,7 +4,10 @@ import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 
 import {
+  MAX_ACTIVE_TOPICS_BYTES,
+  MAX_LISTED_TOPICS,
   MAX_TURN_TOPICS,
+  resolveTopicIds,
   TurnLabelCorrectSchema,
   TurnTopicListSchema,
   TurnTopicsPutSchema,
@@ -54,5 +57,50 @@ describe('turn-labels 的本文宣告（#3950）', () => {
     expect(
       TurnTopicsPutSchema.safeParse({ ifVersion: 1, topics: topics(MAX_TURN_TOPICS + 1) }).success,
     ).toBe(false);
+  });
+
+  it('停用與併掉的不算使用中的上限，整份另有上限', () => {
+    const list = (active: number, disabled: number) =>
+      Array.from({ length: active + disabled }, (_, index) => ({
+        id: `t${String(index)}`,
+        label: '甲',
+        ...(index >= active && { disabled: true as const }),
+      }));
+    const put = (topics: unknown) =>
+      TurnTopicsPutSchema.safeParse({ ifVersion: 1, topics }).success;
+    expect(put(list(MAX_TURN_TOPICS, MAX_LISTED_TOPICS - MAX_TURN_TOPICS))).toBe(true);
+    expect(put(list(MAX_TURN_TOPICS, MAX_LISTED_TOPICS - MAX_TURN_TOPICS + 1))).toBe(false);
+    expect(put(list(MAX_TURN_TOPICS + 1, 0))).toBe(false);
+  });
+
+  it('使用中的清單超過位元組上限不收、剛好收；停用的不算；讀檔不查', () => {
+    const size = (topics: readonly { id: string; label: string }[]) =>
+      Buffer.byteLength(JSON.stringify(topics));
+    const topics = Array.from({ length: 40 }, (_, index) => ({
+      id: `t${String(index)}`,
+      label: '甲'.repeat(60),
+    }));
+    topics.push({ id: 'pad', label: 'a' });
+    const room = MAX_ACTIVE_TOPICS_BYTES - size(topics);
+    expect(room).toBeGreaterThan(0);
+    topics[topics.length - 1] = { id: 'pad', label: 'a'.repeat(1 + room) };
+    expect(size(topics)).toBe(MAX_ACTIVE_TOPICS_BYTES);
+    const over = [...topics.slice(0, -1), { id: 'pad', label: 'a'.repeat(2 + room) }];
+    const put = (body: unknown) =>
+      TurnTopicsPutSchema.safeParse({ ifVersion: 1, topics: body }).success;
+    expect(put(topics)).toBe(true);
+    expect(put(over)).toBe(false);
+    expect(put([...topics, { id: 'off', label: '停'.repeat(100), disabled: true }])).toBe(true);
+    expect(TurnTopicListSchema.safeParse({ version: 1, topics: over }).success).toBe(true);
+  });
+
+  it('併掉的 id 換成併入的那一個、只算一次；解除合併各自回來；不認得的原樣', () => {
+    const merged = [
+      { id: 'a', label: '甲', mergedInto: 'b' },
+      { id: 'b', label: '乙' },
+    ];
+    expect(resolveTopicIds(merged, ['a', 'b'])).toEqual(['b']);
+    expect(resolveTopicIds(merged, ['a', 'other', 'gone'])).toEqual(['b', 'other', 'gone']);
+    expect(resolveTopicIds([{ id: 'a', label: '甲' }, merged[1]!], ['a', 'b'])).toEqual(['a', 'b']);
   });
 });

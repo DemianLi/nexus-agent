@@ -10,16 +10,19 @@
  */
 
 import type { SessionEvent, SessionTitleLlmMessage, SessionTitleModelIdentity } from '@nexus/core';
+import { OTHER_TOPIC_ID } from '@nexus/wire';
 import type { TurnLabelStatus } from '@nexus/wire';
 
 /** 模型貼的或人改的一筆標籤。 */
 export interface TurnLabelValue {
   /** 那一輪的 `turn/start {kind:'message'}` 的 `seq`。 */
   readonly turnSeq: number;
-  /** 主題清單裡的一個 id，或 `other`。照 {@link topicsVersion} 那一版的清單解讀。 */
+  /** 主題清單裡的一個 id，或 `other`；兩個以上時是第一個。存原始 id，顯示與計數照目前的清單換（`resolveTopicIds`）。 */
   readonly topic: string;
+  /** 兩個以上時的完整一串（含第一個）。一個的時候沒有這一格。 */
+  readonly topics?: readonly string[];
   readonly status: TurnLabelStatus;
-  /** 貼標籤（或更正）那一刻的主題清單版本。清單改了，舊的標籤不重貼。 */
+  /** 貼標籤（或更正）那一刻的主題清單版本。清單改了，重貼的判斷靠它。 */
   readonly topicsVersion: number;
 }
 
@@ -41,8 +44,10 @@ declare module '@nexus/core' {
       readonly topicsVersion: number;
       /** 回答超過 `maxInputBytes` 被截掉尾端才送時是 `true`；沒截就沒有這個 key。 */
       readonly answerTruncated?: true;
+      /** 回答截光了還超過、問題也被截掉尾端才送時是 `true`。 */
+      readonly questionTruncated?: true;
     };
-    /** 模型貼的標籤。同一輪最多一顆。 */
+    /** 模型貼的標籤。重貼會再寫一顆，以最後一顆為準。 */
     'turn/label': TurnLabelValue;
     /**
      * 管理員人工更正。**追加，不覆蓋**模型的 `turn/label`；同一輪多筆時以最後一筆為準，有人工更正時統計以人工為準。
@@ -81,12 +86,32 @@ export function effectiveTurnLabels(
   return labels;
 }
 
-/** 這一輪有沒有模型的標籤或人工更正：有就不再送分類。 */
-export function turnLabeled(events: readonly SessionEvent[], turnSeq: number): boolean {
-  return events.some(
-    (event) =>
-      (event.type === 'turn/label' || event.type === 'turn/label-correction') &&
-      (event as SessionEvent<'turn/label'>).data.turnSeq === turnSeq,
+/** 一筆標籤的全部主題。 */
+export function labelTopics(value: Pick<TurnLabelValue, 'topic' | 'topics'>): readonly string[] {
+  return value.topics ?? [value.topic];
+}
+
+/** 一串主題寫進紀錄的兩格。 */
+export function topicFields(ids: readonly string[]): Pick<TurnLabelValue, 'topic' | 'topics'> {
+  return { topic: ids[0]!, ...(ids.length > 1 && { topics: ids }) };
+}
+
+/**
+ * 這一題要不要送分類：還沒有標籤；或現在的是模型貼的 `other`、沒有人工更正，而且貼完之後清單新增或恢復過主題（重貼）。
+ *
+ * @param addedVersion - 現在清單的 `addedVersion`。
+ */
+export function needsLabel(
+  events: readonly SessionEvent[],
+  turnSeq: number,
+  addedVersion: number | undefined,
+): boolean {
+  const current = effectiveTurnLabels(events).get(turnSeq);
+  if (current === undefined) return true;
+  return (
+    current.source === 'model' &&
+    current.topic === OTHER_TOPIC_ID &&
+    current.topicsVersion < (addedVersion ?? 0)
   );
 }
 
@@ -94,6 +119,7 @@ function pick(data: TurnLabelValue): TurnLabelValue {
   return {
     turnSeq: data.turnSeq,
     topic: data.topic,
+    ...(data.topics !== undefined && { topics: data.topics }),
     status: data.status,
     topicsVersion: data.topicsVersion,
   };

@@ -13,10 +13,8 @@ import { createCliAgent, turnLabelLlmFor } from '../assembly-root.js';
 import { DEFAULT_LIVE_MODEL_ENTRY, LIVE_API_KEY_ENV } from '../live-model.js';
 import type { LiveModelConfig } from '../live-model-config.js';
 import { loadDefaultPlugins } from '../plugin-config.js';
-import {
-  TITLE_MAX_OUTPUT_TOKENS,
-  TITLE_REASONING_MAX_OUTPUT_TOKENS,
-} from '../settings/thread-title-llm.js';
+import { TITLE_REASONING_MAX_OUTPUT_TOKENS } from '../settings/thread-title-llm.js';
+import { TURN_LABEL_MAX_OUTPUT_TOKENS } from '../settings/turn-label-llm.js';
 import { turnLabelLlmConfigSchema } from '../settings/turn-label-llm.js';
 import { useTempDirs } from '../temp-dirs.testkit.js';
 import type { LabelModel } from './turn-label-llm.js';
@@ -86,7 +84,7 @@ describe('turnLabelLlmFor', () => {
     const model = {
       invoke: async () =>
         new AIMessage({
-          content: '{"topic":"general","status":"answered"}',
+          content: '{"topics":["general"],"status":"answered"}',
           response_metadata: { finish_reason: 'stop' },
         }),
     } as unknown as LabelModel;
@@ -145,7 +143,7 @@ describe('turnLabelLlmFor', () => {
     // 關不掉推理的那顆（graded）給推理留的上限，關得掉的（can-off）給一般的上限。
     expect(created.map(({ overrides }) => overrides['maxOutputTokens'])).toEqual([
       TITLE_REASONING_MAX_OUTPUT_TOKENS,
-      TITLE_MAX_OUTPUT_TOKENS,
+      TURN_LABEL_MAX_OUTPUT_TOKENS,
       TITLE_REASONING_MAX_OUTPUT_TOKENS,
     ]);
     // 沒有等級時連鍵都不帶：模型那一側把「沒給」當用預設。
