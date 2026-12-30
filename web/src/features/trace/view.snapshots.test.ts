@@ -188,7 +188,9 @@ describe('子代理自己的呼叫結構', () => {
     expect(out.calls[0]!.tools).toEqual([
       { key: 'k', name: 'ls', status: 'error', time: 9, code: 'ABORTED' },
     ]);
-    expect(out.calls[0]!.retries[0]).toMatchObject({ retry: 1, maxRetries: 3, code: 'RATE_LIMIT' });
+    expect(JSON.parse(out.calls[0]!.row.retries!)).toEqual([
+      { retry: 1, maxRetries: 3, time: 3, code: 'RATE_LIMIT' },
+    ]);
     expect(JSON.stringify(out)).not.toContain(SYSTEM_TEXT);
   });
 

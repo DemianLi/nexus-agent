@@ -85,7 +85,8 @@
  * - `?overlay=trace-heads` 畫觀測分頁一輪標頭的九種收法（#1690 T8，各包一層 `data-guard-head`）；`trace-empty`、`trace-plan`、
  *   `trace-digests`、`trace-groups`、`trace-subagent`、`trace-steps` 各畫一個打開觀測分頁的右側欄（產品的 `RightSidebarPanel`，假的
  *   `trajectoryTurn` 照 seq 回應，`trace-digests` 一律不回）：空狀態、計劃那一列（結果 chip、定位鈕）、更早的摘要、只有摘要的組、子代理的呼叫結構、
- *   一輪裡的各種列（`trace-steps`，#1690 T3、T5、T7：輸入、重試、成功與失敗的工具、兩次模型呼叫、派出子代理的工具，子代理推了一輪兩次呼叫）。
+ *   一輪裡的各種列（`trace-steps`，#1690 T3、T5、T7：輸入、重試、同時跑的工具、三次模型呼叫（一次失敗）、核准、派出子代理的工具，
+ *   子代理推了一輪兩次呼叫）。
  *   量狀態膠囊的字、載入細節的鈕與進度、空狀態、圓角，以及分頁只有一格 `role=status`；`trace-steps` 另量列、數字格、結果框的字與焦點外框，375 寬時列高 44px。
  * - `?overlay=shell` 畫整個產品外殼：左側欄、很長的對話、右側欄五種分頁。
  * - `?overlay=cost` 畫打開成本分頁的右側欄（產品的 `RightSidebarPanel`：root 的總帳、口徑、兩個背景子代理，假的讀取照 runId 回應），
@@ -111,6 +112,7 @@ import {
   TRAJECTORY_VERSION,
   emptyConversation,
   reduceAll,
+  appendDecision,
 } from '@nexus/wire';
 import type {
   Event,
@@ -188,6 +190,7 @@ import {
   turn,
   view,
   withTrajectory,
+  decision,
 } from '@/test/trajectory-fixtures';
 import { AttachmentRail } from '@/features/attachments/rail';
 import { SentAttachments } from '@/features/attachments/sent';
@@ -997,8 +1000,9 @@ function TraceRevealProbe() {
 const TRACE_SYSTEM_TEXT = '你是部署助理。\n先讀腳本，再回答。';
 
 /**
- * 觀測分頁的列、模型呼叫與子代理（#1690 T3、T5、T7，`?overlay=trace-steps`）：一輪裡有輸入、成功與失敗的工具、重試、回覆，
- * 一顆派出子代理的工具，子代理推送了一輪兩次呼叫、三個工具（一個失敗）。
+ * 觀測分頁的列、模型呼叫與子代理（#1690 T3、T5、T7，`?overlay=trace-steps`）：一輪裡有輸入、同時跑的成功與失敗工具、重試、
+ * 失敗的模型呼叫、核准（時間線的「等核准」）、本地的決定列、回覆，一顆派出子代理的工具，子代理推送了一輪兩次呼叫、三個工具
+ * （一個失敗）。
  */
 function traceStepsState(): ConversationState {
   const script = new Script();
@@ -1012,19 +1016,22 @@ function traceStepsState(): ConversationState {
     script.started('c3', 'subagent', { prompt: '讀 deploy.sh' }),
     script.finished('c3', '讀完了'),
     ...script.ai('a1', { text: '看完了，腳本沒有問題。' }),
-    script.completed(),
+    script.approval('int-many', 'ls'),
   ]);
+  const decided = reduceAll(appendDecision(state, 'int-many', 'approve'), [script.completed()]);
   const link = { childId: 't/bg-1', runId: 'bg-1', mode: 'one-shot' as const, catalogSeq: 7 };
   const at = (seconds: number) => 1_700_000_000_000 + seconds * 1000;
   const withRoot = withTrajectory(
-    state,
+    decided,
     script,
     view([
       turn(0, {
         end: 'completed',
-        durationMs: 5200,
+        durationMs: 8500,
         calls: [
           call(5, {
+            time: at(0),
+            endTime: at(2),
             system: 3,
             header: 4,
             usage: {
@@ -1050,15 +1057,31 @@ function traceStepsState(): ConversationState {
             ],
           }),
           call(20, {
+            time: at(2.2),
+            endTime: at(2.8),
             tools: [
               tool('c2', {
                 name: 'bash',
                 status: 'error',
-                time: at(3),
+                time: at(4),
+                endTime: at(5.5),
+                durationMs: 1500,
                 code: 'APPROVAL_POLICY_NEVER',
               }),
-              tool('c3', { name: 'subagent', time: at(4), durationMs: 3100, subagent: link }),
+              tool('c3', {
+                name: 'subagent',
+                time: at(4),
+                endTime: at(7.1),
+                durationMs: 3100,
+                subagent: link,
+              }),
             ],
+          }),
+          call(30, { time: at(7.2), endTime: at(8.2), outcome: 'error' }),
+        ],
+        decisions: [
+          decision('interrupt', 3000, {
+            approval: { tool: 'execute', callId: 'c2', outcome: 'allowed-once', decidedAt: at(4) },
           }),
         ],
       }),

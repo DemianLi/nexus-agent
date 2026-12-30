@@ -10,7 +10,7 @@ import type { ConversationState, TrajectoryDigest, TrajectoryTurnKind } from '@n
 import { CallRow } from '@/features/trace/call';
 import { PullControl } from '@/features/trace/pull-control';
 import { HeadFacts } from '@/features/trace/turn-head';
-import { TOOL_STATUS_LABEL, abortedToolLabel } from '@/features/tool';
+import { TOOL_STATUS_LABEL, abortedToolLabel, toolTitle } from '@/features/tool';
 import { StepGroup } from '@/components/ui/tool-steps';
 import type { Step } from '@/components/ui/tool-steps';
 import { useFocusHandoff } from '@/shared/lib/use-focus-handoff';
@@ -21,7 +21,6 @@ import {
   TURN_KIND_LABEL,
   clockText,
   durationText,
-  failureReasonText,
   subagentSnapshotsOf,
   subagentTrajectoryOf,
 } from '@/features/trace/trajectory-view';
@@ -74,7 +73,7 @@ function SubagentTool({ tool }: { tool: SubagentToolView }) {
       className="text-muted-foreground flex min-w-0 flex-wrap gap-x-2 text-tip"
       data-testid="trace-subagent-tool"
     >
-      <code className="text-foreground font-mono">{tool.name}</code>
+      <span className="text-foreground">{toolTitle(tool.name)}</span>
       <span
         className={
           tool.status === 'error' && interrupted === undefined ? 'text-destructive' : undefined
@@ -114,7 +113,7 @@ function stepsOf(calls: readonly SubagentCallView[]): Step[] {
     { id: call.row.key, label: call.row.key, status: 'done' as const },
     ...call.tools.map((tool) => ({
       id: tool.key,
-      label: tool.name,
+      label: toolTitle(tool.name),
       status:
         tool.status === 'error'
           ? ('error' as const)
@@ -129,19 +128,6 @@ function SubagentCall({ call }: { call: SubagentCallView }) {
   return (
     <div data-testid="trace-subagent-call">
       <CallRow row={call.row} />
-      {call.retries.map((retry) => (
-        <p
-          key={retry.key}
-          className="text-muted-foreground px-2 pl-8 text-tip"
-          data-testid="trace-subagent-retry"
-        >
-          重試 {retry.retry}/{retry.maxRetries} ·{' '}
-          <span title={retry.code} data-failure-code={retry.code}>
-            {failureReasonText(retry.code, retry.status)}
-          </span>
-          {retry.waitedMs !== undefined && ` · 等了 ${durationText(retry.waitedMs)}`}
-        </p>
-      ))}
       {call.tools.length > 0 && (
         <ul role="list" className="space-y-0.5 pb-1 pl-8">
           {call.tools.map((tool) => (

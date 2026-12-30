@@ -1,5 +1,5 @@
 /**
- * 「在對話裡定位」（[#1033](https://github.com/DemianLi/nexus-agent/issues/1033)）：從右側欄的觀測分頁捲到對話區的那一則。
+ * 「在對話中查看」（[#1033](https://github.com/DemianLi/nexus-agent/issues/1033)）：從右側欄的觀測分頁捲到對話區的那一則。
  *
  * **找格子走 DOM，捲動走對話區自己登記的那條**：右側欄是 `SidebarInset` 的兄弟，不在 `MessageScrollerProvider` 裡，
  * 拿不到 `useMessageScroller()`。對話區每一格都帶 `data-message-id`（條目 id，見 `Transcript`），這裡用它找；

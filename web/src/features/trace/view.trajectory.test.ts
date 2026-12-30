@@ -476,7 +476,7 @@ describe('traceModel：事實讀投影，缺席不補 0', () => {
 });
 
 describe('traceModel：重試、提醒與決策點', () => {
-  it('重試列跟在它那次呼叫的段落後面，帶原因碼、狀態與實際等了多久', () => {
+  it('重試併進它那次呼叫的列，帶原因碼、狀態與實際等了多久', () => {
     const script = new Script();
     const state = reduceAll(emptyConversation(), [script.running(), script.completed()]);
     const trajectory = view([
@@ -501,13 +501,13 @@ describe('traceModel：重試、提醒與決策點', () => {
       }),
     ]);
     const rows = traceModel(withTrajectory(state, script, trajectory)).turns[0]!.rows;
-    expect(kinds(rows)).toEqual(['call', 'retry', 'retry']);
-    expect(rows.slice(1)).toMatchObject([
-      { retry: 1, maxRetries: 3, code: 'RATE_LIMIT', status: 429, waitedMs: 1500 },
-      { retry: 2, maxRetries: 3, code: 'SERVER' },
+    expect(kinds(rows)).toEqual(['call']);
+    const row = rows[0] as { retryCount: number; retries?: string };
+    expect(row.retryCount).toBe(2);
+    expect(JSON.parse(row.retries!)).toEqual([
+      { retry: 1, maxRetries: 3, time: 1, code: 'RATE_LIMIT', status: 429, waitedMs: 1500 },
+      { retry: 2, maxRetries: 3, time: 2, code: 'SERVER' },
     ]);
-    expect(rows[2]).not.toHaveProperty('waitedMs');
-    expect(rows[2]).not.toHaveProperty('status');
   });
 
   it('決策點照 seq 插在對應的呼叫前；壓縮不長列（對話裡已有那一則標記）', () => {
@@ -534,7 +534,7 @@ describe('traceModel：重試、提醒與決策點', () => {
     ]);
     expect(
       rows.filter((r) => r.kind === 'signal').map((r) => (r as { summary: string }).summary),
-    ).toEqual(['建立目標（進行中）', '重複呼叫：ls 連續第 3 次', '停下來等人決定']);
+    ).toEqual(['建立目標（進行中）', '重複呼叫：讀取 連續第 3 次', '停下來等人決定']);
   });
 
   it('單輪上限摺掉的呼叫：段落編號從摺掉的數量接著算，標題標出摺了多少', () => {
@@ -660,7 +660,7 @@ describe('traceModel：核准後續接併回同一個邏輯輪', () => {
     const [first] = traceModel(withTrajectory(state, script, trajectory)).turns;
     expect(kinds(first!.rows)).not.toContain('decision');
     const signal = first!.rows.find((r) => r.kind === 'signal');
-    expect(signal).toMatchObject({ summary: '核准 edit_file：允許一次（等了 5 秒）' });
+    expect(signal).toMatchObject({ summary: '核准 編輯檔案：允許一次（等了 5 秒）' });
   });
 
   it('軌跡的核准還沒有結局：本地的決定列照舊留著，停下來那一列說還沒有結局', () => {
@@ -695,7 +695,7 @@ describe('traceModel：核准後續接併回同一個邏輯輪', () => {
     const [first] = traceModel(withTrajectory(reloaded, script, trajectory)).turns;
     expect(kinds(first!.rows)).not.toContain('decision');
     expect(first!.rows.find((r) => r.kind === 'signal')).toMatchObject({
-      summary: '核准 edit_file：已拒絕',
+      summary: '核准 編輯檔案：已拒絕',
     });
   });
 

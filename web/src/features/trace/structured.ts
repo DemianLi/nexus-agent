@@ -1,5 +1,5 @@
 /**
- * 結構化模式的分組：條目歸進投影的輪與呼叫，再把投影的結構列（呼叫、重試、提醒）照順序插進去。
+ * 結構化模式的分組：條目歸進投影的輪與呼叫，再把投影的結構列（呼叫、提醒）照順序插進去。
  *
  * @module
  */
@@ -16,7 +16,7 @@ import { snapshotPartsOf, callRowOf } from '@/features/trace/calls';
 import { timelineSpans } from '@/features/trace/timeline';
 import type { TimelinePart } from '@/features/trace/timeline';
 
-/** 結構化模式：條目歸進投影的輪與呼叫，再把投影的結構列（呼叫、重試、提醒）照順序插進去。 */
+/** 結構化模式：條目歸進投影的輪與呼叫，再把投影的結構列（呼叫、提醒）照順序插進去。 */
 export function structuredTurns(
   state: ConversationState,
   allItems: readonly Item[],
@@ -109,19 +109,6 @@ export function structuredTurns(
           endCause: turn.endCause,
         }),
       );
-      for (const retry of call.retries) {
-        rows.push({
-          kind: 'retry',
-          key: `retry-${call.id}-${retry.retry}`,
-          target: undefined,
-          retry: retry.retry,
-          maxRetries: retry.maxRetries,
-          time: retry.time,
-          code: retry.code,
-          ...(retry.status === undefined ? {} : { status: retry.status }),
-          ...(retry.waitedMs === undefined ? {} : { waitedMs: retry.waitedMs }),
-        });
-      }
       for (const row of loadedRows) {
         // 人的核准、人的答案是對「停下來等人」的回答：把還沒排進去的那幾顆停下來的提醒先放在它前面。
         if (row.kind === 'decision' || row.kind === 'answer') {

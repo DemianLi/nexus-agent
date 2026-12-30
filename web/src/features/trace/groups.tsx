@@ -21,15 +21,6 @@ import { flashRow } from '@/features/trace/row-flash';
 import { TurnTimeline } from '@/features/trace/timeline-view';
 import type { TimelineSpan } from '@/features/trace/timeline';
 
-export const TRACE_TIMELINE_LABEL = '執行時間線';
-
-const TIMELINE_OPEN_QUERY = '(min-width: 768px)';
-
-function timelineOpenByDefault(): boolean {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
-  return window.matchMedia(TIMELINE_OPEN_QUERY).matches;
-}
-
 /** 窗口外的輪摘要一次畫幾列。 */
 export const DIGEST_PAGE = 20;
 /** 一組裡一次畫幾列（最新的）；單輪可以很長（目標自己排的輪、一輪幾百次呼叫），列數不設限畫面會凍住。 */
@@ -71,7 +62,6 @@ export function TurnGroup({
   const [shown, setShown] = useState(ROW_PAGE);
   const hiddenRows = Math.max(0, turn.rows.length - shown);
   const rows = hiddenRows === 0 ? turn.rows : turn.rows.slice(hiddenRows);
-  const [timelineOpen, setTimelineOpen] = useState(timelineOpenByDefault);
   const rowsRef = useRef(turn.rows);
   rowsRef.current = turn.rows;
   const list = useRef<HTMLOListElement>(null);
@@ -111,24 +101,15 @@ export function TurnGroup({
     >
       {turn.head !== undefined && <TurnHeader head={turn.head} />}
       {timeline !== undefined && head !== undefined && (
-        <Collapsible open={timelineOpen} onOpenChange={setTimelineOpen}>
-          <RowTrigger fit="bare" className="text-ui" data-testid="trace-timeline-toggle">
-            <span className="text-muted-foreground group-hover/row-trigger:text-foreground">
-              {TRACE_TIMELINE_LABEL}
-            </span>
-            <Chevron className="text-muted-foreground group-hover/row-trigger:text-foreground ml-auto" />
-          </RowTrigger>
-          <CollapsibleContent className="overflow-hidden">
-            <TurnTimeline
-              spans={timeline}
-              number={head.number}
-              time={head.time}
-              endTime={head.endTime}
-              running={head.end === undefined || head.waiting !== undefined}
-              onSpan={onSpan}
-            />
-          </CollapsibleContent>
-        </Collapsible>
+        <TurnTimeline
+          spans={timeline}
+          number={head.number}
+          time={head.time}
+          endTime={head.endTime}
+          running={head.end === undefined || head.waiting !== undefined}
+          lowerBound={(head.elidedCalls ?? 0) > 0}
+          onSpan={onSpan}
+        />
       )}
       {turn.summaryOnly === true && (
         <p className="text-muted-foreground px-2 text-tip" data-testid="trace-summary-only">

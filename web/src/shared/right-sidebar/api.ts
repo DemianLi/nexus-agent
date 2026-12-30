@@ -51,7 +51,7 @@ export interface RightSidebarApi {
    */
   openPanel(kind: PanelKind, from?: HTMLElement | null): void;
   /**
-   * 捲到對話區的那一則（#1033，觀測分頁的「在對話裡定位」）。找不到那一格（沒載入、或那一則畫不出來）回 `false`，什麼都不動。
+   * 捲到對話區的那一則（#1033，觀測分頁的「在對話中查看」）。找不到那一格（沒載入、或那一則畫不出來）回 `false`，什麼都不動。
    * 1024 以下右側欄是蓋住整個對話的抽屜：先收掉它，抽屜關掉時焦點交給那一則；停靠時焦點留在面板，不搬（spec §8「只在焦點本來會丟掉時才搬」）。
    */
   locate(entryId: string): boolean;

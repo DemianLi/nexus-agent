@@ -32,6 +32,7 @@ import type {
   WireProjection,
 } from '@nexus/wire';
 
+import { toolTitle } from '@/features/tool';
 import { durationText as sharedDurationText } from '@/shared/lib/duration';
 import {
   NOT_RECORDED,
@@ -247,7 +248,7 @@ export function failureCodeText(code: string): string {
 }
 
 /**
- * 重試列的原因：失敗碼的一句話，帶了 HTTP 狀態就接在後面（「被限流 · HTTP 429」）。碼本身就是同一個數字的 `HTTP_<n>` 時
+ * 一次重試的原因：失敗碼的一句話，帶了 HTTP 狀態就接在後面（「被限流 · HTTP 429」）。碼本身就是同一個數字的 `HTTP_<n>` 時
  * 只寫一次「HTTP <n>」。
  */
 export function failureReasonText(code: string, status?: number): string {
@@ -292,7 +293,7 @@ const GOAL_PHASE_LABEL: Readonly<Record<string, string>> = {
 export function signalText(decision: Exclude<TrajectoryDecision, { kind: 'compaction' }>): string {
   switch (decision.kind) {
     case 'reminder': {
-      const tool = decision.tool ?? '同一個工具';
+      const tool = decision.tool === undefined ? '同一個工具' : toolTitle(decision.tool);
       return decision.count === undefined
         ? `重複呼叫：${tool}`
         : `重複呼叫：${tool} 連續第 ${decision.count} 次`;
@@ -339,7 +340,7 @@ export const APPROVAL_UNDECIDED_TEXT = '還沒有結局（還沒回答，或停�
  * 不拿現在的時鐘補）。
  */
 export function approvalText(approval: TrajectoryApproval, raisedAt: number): string {
-  const head = `核准 ${approval.tool}`;
+  const head = `核准 ${toolTitle(approval.tool)}`;
   if (approval.outcome === undefined) return `${head}：${APPROVAL_UNDECIDED_TEXT}`;
   const verdict = APPROVAL_OUTCOME_LABEL[approval.outcome] ?? approval.outcome;
   const waited =
