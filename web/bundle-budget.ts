@@ -7,6 +7,7 @@ export const INITIAL_LIMIT = { js: 493_000, css: 80_000 };
 
 export const DEFERRED_MODULES: readonly RegExp[] = [
   /\/node_modules\/katex\//,
+  /\/src\/app\/usage\/page\.tsx$/,
   /\/src\/features\/account-admin\/panel\.tsx$/,
   /\/src\/features\/deliverable\/preview\.tsx$/,
   /\/src\/features\/trace\/panel\.tsx$/,
