@@ -45,6 +45,8 @@ interface Asked {
   readonly callId: string | undefined;
   readonly start: number;
   readonly decidedAt: number | undefined;
+  /** 沒有結局也沒有決定時刻。 */
+  readonly undecided: boolean;
 }
 
 function callKind(call: TrajectoryCall): SpanKind {
@@ -59,7 +61,10 @@ function toolEnd(tool: TrajectoryTool): number | undefined {
   return tool.status === 'running' ? undefined : tool.time;
 }
 
-/** 被單輪上限摺掉的呼叫畫不出來。核准等待畫到決定，被問的工具比決定早開跑時只畫到工具開跑，兩段不重疊。 */
+/**
+ * 被單輪上限摺掉的呼叫畫不出來。核准還沒決定時，被問的工具還沒開始執行：「等核准」從中斷起算、不收尾，那個工具不出段；
+ * 決定之後它照自己的開始時刻出段。「等核准」畫到決定，工具比決定早開跑時只畫到工具開跑，兩段不重疊。
+ */
 export function timelineSpans(parts: readonly TimelinePart[]): TimelineSpan[] {
   const spans: TimelineSpan[] = [];
   const asked: Asked[] = [];
@@ -97,12 +102,17 @@ export function timelineSpans(parts: readonly TimelinePart[]): TimelineSpan[] {
         callId: decision.approval.callId,
         start: decision.time,
         decidedAt: decision.approval.decidedAt,
+        undecided:
+          decision.approval.outcome === undefined && decision.approval.decidedAt === undefined,
       });
     }
   }
   const startOf = new Map(spans.map((span) => [span.key, span.start]));
+  const notStarted = new Set<string>();
   for (const ask of asked) {
-    const ran = ask.callId === undefined ? undefined : startOf.get(`tool-${ask.callId}`);
+    const toolKey = ask.callId === undefined ? undefined : `tool-${ask.callId}`;
+    if (ask.undecided && toolKey !== undefined) notStarted.add(toolKey);
+    const ran = ask.undecided || toolKey === undefined ? undefined : startOf.get(toolKey);
     const end =
       ran === undefined
         ? ask.decidedAt
@@ -118,7 +128,7 @@ export function timelineSpans(parts: readonly TimelinePart[]): TimelineSpan[] {
       rowKey: ask.rowKey,
     });
   }
-  return spans;
+  return spans.filter((span) => !notStarted.has(span.key));
 }
 
 function toolSpan(tool: TrajectoryTool, callRow: string | undefined): TimelineSpan {

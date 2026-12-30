@@ -85,7 +85,8 @@
  * - `?overlay=trace-heads` 畫觀測分頁一輪標頭的九種收法（#1690 T8，各包一層 `data-guard-head`）；`trace-empty`、`trace-plan`、
  *   `trace-digests`、`trace-groups`、`trace-subagent`、`trace-steps` 各畫一個打開觀測分頁的右側欄（產品的 `RightSidebarPanel`，假的
  *   `trajectoryTurn` 照 seq 回應，`trace-digests` 一律不回）：空狀態、計劃那一列（結果 chip、定位鈕）、更早的摘要、只有摘要的組、子代理的呼叫結構、
- *   一輪裡的各種列（`trace-steps`，#1690 T3、T5、T7：輸入、重試、成功與失敗的工具、兩次模型呼叫、派出子代理的工具，子代理推了一輪兩次呼叫）。
+ *   一輪裡的各種列（`trace-steps`，#1690 T3、T5、T7：輸入、重試、同時跑的工具、三次模型呼叫（一次失敗）、核准、派出子代理的工具，
+ *   子代理推了一輪兩次呼叫）。
  *   量狀態膠囊的字、載入細節的鈕與進度、空狀態、圓角，以及分頁只有一格 `role=status`；`trace-steps` 另量列、數字格、結果框的字與焦點外框，375 寬時列高 44px。
  * - `?overlay=shell` 畫整個產品外殼：左側欄、很長的對話、右側欄五種分頁。
  * - `?overlay=cost` 畫打開成本分頁的右側欄（產品的 `RightSidebarPanel`：root 的總帳、口徑、兩個背景子代理，假的讀取照 runId 回應），

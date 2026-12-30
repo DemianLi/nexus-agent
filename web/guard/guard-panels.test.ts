@@ -1000,6 +1000,21 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量觀測分頁的列（#1690 
               return Math.round(box.width) < 24 || Math.round(box.height) < 24;
             },
           ).length,
+          // 看得到的條照真實起訖畫（至少 2px），不是按鈕的寬度。
+          ...(() => {
+            const bars = [...document.querySelectorAll('[data-testid="trace-timeline-span"]')].map(
+              (button) => {
+                const track = button.parentElement!.getBoundingClientRect().width;
+                const real = (parseFloat((button as HTMLElement).style.width) / 100) * track;
+                const bar = button.firstElementChild!.getBoundingClientRect().width;
+                return { off: Math.abs(bar - Math.max(real, 2)), short: bar < 12 };
+              },
+            );
+            return {
+              wrongBars: bars.filter((b) => b.off > 0.5).length,
+              hasShortBar: bars.some((b) => b.short),
+            };
+          })(),
           ...(() => {
             // 失敗那一列的 trailing 最長（狀態、失敗碼、核准政策那句）。
             const failed = [...document.querySelectorAll(`${row}[data-kind="tool"]`)].find((el) =>
@@ -1030,6 +1045,8 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量觀測分頁的列（#1690 
       static: 44,
       locate: 44,
       smallSpans: 0,
+      wrongBars: 0,
+      hasShortBar: true,
       titleClipped: false,
       overlapsChevron: false,
       overflow: 0,

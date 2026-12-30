@@ -408,17 +408,36 @@ describe('timelineSpans：起訖的來源', () => {
     expect(spans[0]).toMatchObject({ kind: 'approval', start: T + 1_000, end: T + 1_300 });
   });
 
-  it('還沒記決定、被問的工具已經開跑：畫到工具開跑', () => {
+  it('記了決定時刻、沒記結局：算決定過，工具照畫', () => {
     const spans = one(
       turn(0, {
         calls: [call(5, { tools: [tool('c1', { time: T + 2_000, endTime: T + 2_500 })] })],
-        decisions: [decision('interrupt', 1_000, { approval: { tool: 'ls', callId: 'c1' } })],
+        decisions: [
+          decision('interrupt', 1_000, {
+            approval: { tool: 'ls', callId: 'c1', decidedAt: T + 1_500 },
+          }),
+        ],
+      }),
+    );
+    expect(spans.map((span) => span.key)).toContain('tool-c1');
+  });
+
+  it('有結局但沒記決定時刻、被問的工具已經開跑：畫到工具開跑', () => {
+    const spans = one(
+      turn(0, {
+        calls: [call(5, { tools: [tool('c1', { time: T + 2_000, endTime: T + 2_500 })] })],
+        decisions: [
+          decision('interrupt', 1_000, {
+            approval: { tool: 'ls', callId: 'c1', outcome: 'allowed-once' },
+          }),
+        ],
       }),
     );
     expect(spans.find((span) => span.kind === 'approval')).toMatchObject({
       start: T + 1_000,
       end: T + 2_000,
     });
+    expect(spans.map((span) => span.key)).toContain('tool-c1');
   });
 });
 
@@ -543,5 +562,70 @@ describe('timelineSpans：名稱與重試跳到哪', () => {
     ]);
     expect(toolTitle('read_file')).not.toBe('read_file');
     expect(spans[1]).toMatchObject({ kind: 'retry-wait', rowKey: 'call-5' });
+  });
+});
+
+describe('停在核准：被問的工具還沒開始', () => {
+  const running = (callId: string, time: number) =>
+    tool(callId, {
+      name: 'submit_record',
+      time,
+      status: 'running',
+      endTime: undefined,
+      durationMs: undefined,
+    } as never);
+  const measure = (t: ReturnType<typeof turn>, now: number, endTime?: number) => {
+    const spans = timelineSpans([{ firstCall: 1, turn: t }]);
+    const axis = timelineAxis(spans, { time: T, endTime, running: endTime === undefined }, now);
+    const ms = Object.fromEntries(
+      packLanes(spans).map((lane) => [
+        lane.group,
+        coveredMs(
+          lane.layers.flat().map((span) => placeSpan(span, axis)),
+          axis,
+        ),
+      ]),
+    );
+    return { keys: spans.map((span) => span.key), ms };
+  };
+  const waiting = (tools: ReturnType<typeof tool>[], approval: object = {}) =>
+    turn(0, {
+      calls: [call(5, { time: T, endTime: T + 900, tools })],
+      decisions: [
+        decision('interrupt', 1_000, {
+          approval: { tool: 'submit_record', callId: 'c1', ...approval },
+        }),
+      ],
+    });
+
+  it('等了 3 秒都算「等核准」，「工具」沒有那一類', () => {
+    const { keys, ms } = measure(waiting([running('c1', T + 990)]), T + 4_000);
+    expect(keys).toEqual(['call-5', 'approval-1000']);
+    expect(ms).toEqual({ model: 900, approval: 3_000 });
+  });
+
+  it('同一則回覆裡沒被問的工具照舊畫、照舊算', () => {
+    const { keys, ms } = measure(
+      waiting([running('c1', T + 990), tool('c2', { time: T + 1_000, endTime: T + 1_500 })]),
+      T + 4_000,
+    );
+    expect(keys).toEqual(['call-5', 'tool-c2', 'approval-1000']);
+    expect(ms).toEqual({ model: 900, approval: 3_000, tool: 500 });
+  });
+
+  it('決定之後：工具照真正的開始時刻畫，兩段不重疊', () => {
+    const t = waiting([tool('c1', { time: T + 4_000, endTime: T + 4_070, durationMs: 70 })], {
+      outcome: 'allowed-once',
+      decidedAt: T + 3_990,
+    });
+    const { ms } = measure(t, T + 9_000, T + 5_000);
+    expect(ms).toEqual({ model: 900, approval: 2_990, tool: 70 });
+  });
+
+  it('等核准時整輪被停掉、一直沒有決定：「等核准」算到輪尾，被問的工具不畫', () => {
+    const stopped = tool('c1', { time: T + 990, endTime: T + 6_000, status: 'error' } as never);
+    const { keys, ms } = measure(waiting([stopped]), T + 9_000, T + 6_000);
+    expect(keys).toEqual(['call-5', 'approval-1000']);
+    expect(ms).toEqual({ model: 900, approval: 5_000 });
   });
 });
