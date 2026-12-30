@@ -57,6 +57,8 @@
 - `removed` 只由 `harness/apps/harness/src/mcp-removed-notice.ts` 發，只看設定清單：沒有那一列，或寫了 `disabled: true`。列還在而這次掛不上的不發。其餘三種由 `rounds.ts` 發。
 - 失敗原因不進訊息、提示詞和記號，只在伺服器日誌。
 
+網頁輸入框上方那一行來自插件投影 `mcp-waiting`（`harness/apps/harness/src/mcp-waiting-host.ts`，讀法在 `nexus-wire` 的 `mcp-waiting.ts`）。它只折這些記號：`not-connected` 進清單，其他三種出清單，送出前照設定清單過濾。註冊條件跟 `removed` 那一步相同（對話行程而且有設定清單）。
+
 ## 哪個檔負責什麼
 
 | 檔案 | 負責 |

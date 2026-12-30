@@ -111,6 +111,7 @@
 | 28 | `@` 引用 | SG `Command`，跟 slash 選單共用同一顆 popover。觸發、插入、非同步狀態照 dsh（§4.4） | `shared/lib/file-mention.ts`、`shared/lib/session-mention.ts`、`features/composer/mention-menu.ts`、`features/transcript/session-reference.tsx`、在 `features/composer/composer.tsx` |
 | 29 | 送出佇列 | 自建，SG `Collapsible`＋`Button`＋`Textarea`。行為照 dsh `QueueDock`：一件直接畫，兩件以上收合；就地改、刪與插話。插話鈕只在這一輪跑著時按得動；按下去那一則離開佇列，改畫在對話尾端。新項目撐過 200ms 才畫，只淡入淡出，不 stagger。位置在待辦面板下、換手區外；停在核准點時照樣看得到。**插話**：跑著時 Cmd/Ctrl+Enter 送插話，Enter 與送出鈕照舊排隊。這照 dsh 的預設；dsh 讓 Enter 改成插話的偏好設定沒做。送出提示跟著換。提示只給報讀：sr-only，掛在輸入框的 `aria-describedby`，畫面上不畫；看畫面的人因此看不到加速鍵那一句。排著的插話不進佇列，照 dsh 畫在對話尾端：淡一階，底下一句「插話・下一步送進模型」。這一輪停了就改說「下一輪送進模型」，harness 留到下一輪的第一次模型呼叫才領。被領走時同一格換成人的話。**草稿空白時 Cmd/Ctrl+Enter 把排著的全部改成插話**（照 dsh `steerQueue`）：照排的先後一件一件送，碰到「不收了」或「不在隊裡」就靜靜停。輸入框提示字跟著換 | `features/queue/dock.tsx`、`features/composer/submit-mode.ts`、`features/queue/steer-view.ts`、`features/queue/steer-queue.ts` |
 | 31 | 狀態列 | 擺在輸入框（或待決面板）的上緣。執行中那一列是 SG 的 `TurnStatus`＋`StatusGlyph`（vendor 原樣加 patch `0022`、`0023`）；其他支自建 | `features/status/line.tsx` 留（live region 與轉接層） |
+| 33 | 還沒連上的 MCP 服務 | 自建一行：`Surface tone="docked"`＋`text-tip`，版型同封存橫幅。輸入框與狀態列上方、不在對話流裡。`role="group"`、名稱就是那一句，不開 live region。多台寫成一行、換行不截斷。已封存不畫。資料是投影 `mcp-waiting` | `features/status/mcp-waiting-line.tsx` |
 | 35 | 讚踩＋回饋框 | 框換 SG `Dialog`，表單邏輯留；讚踩按鈕留在 `features/transcript/transcript.tsx` | `features/feedback/dialog.tsx` 換外殼 |
 | 36 | Toast | SG `Toaster`（`sonner.tsx`）。`theme` 由呼叫端給，不靠 `next-themes`（vendor README 第 49、50 條） | — |
 | — | 頂列的資訊與用量鈕 | SG `Popover`。收著寫總量（Coins 圖示），名稱「這條對話的資訊與用量：…，點開看明細」，popover 叫「這條對話的資訊與用量」。點開由上而下：「這條對話」區塊（Session ID 配共用的複製鈕、建立時間、工作目錄。後兩格來自列表那一列的 `ThreadSummary.createdAt`／`cwd`。這一頁新開的那條不在清單上，打開時照 id 補抓一次（`features/cost/use-session-identity.ts`）。舊 server 沒送就不畫那一列）、累計總數、「到成本分頁」。不放逐項用量與金額；還沒有用量時整顆不畫 | `features/cost/session-usage.tsx`、`features/cost/use-session-identity.ts`、`shared/lib/usage-view.ts` |
@@ -279,7 +280,7 @@
   - **面**（`.bg-card`、`.glass-panel`、`.bg-popover`）：**邊畫在陰影裡**，`border` 歸零。由內到外：頂上一條光 `inset 0 1px 0 --glass-rim`、`inset 0 0 0 1px --glass-inner`、外側細線 `0 0 0 1px --glass-edge`（浮層用 `--popover-edge`）、貼地 `0 1px 2px --glass-contact`、投影 `0 12px 32px -14px --glass-shade`。浮層把投影換成 `0 24px 60px -18px --glass-shade` 加 `0 6px 16px -6px --glass-lift`。側欄只有 inset 線。
   - **控制項**（主按鈕、outline／secondary 按鈕、欄位、沒有底色的裸框）：**細線就是元素自己的 `border`**（`--border`、`--glass-edge`、`--field-edge`），同一個元素再疊 inset 光與貼地投影。所以「同一元素不同時用 `border` 與陰影」只對面成立，對控制項不成立。
   - `border-shadow.test.ts` 量元件原始碼的 className。vendor 的 SG 元件放行（外觀照 SG，名單在 `src/test/vendor-upstream.ts`）；產品原始碼（含 `components/ui/` 的 nexus 層）照樣檢查。
-  - **例外：貼在輸入框上方的卡片是平的、不浮起**（`Surface tone="docked"`：待辦、送出佇列、目標列）。它們接在輸入框上，不浮在對話裡，所以只畫一圈 1px 細線（`--glass-edge`），不帶投影；底色與 blur 照 SG。
+  - **例外：貼在輸入框上方的卡片是平的、不浮起**（`Surface tone="docked"`：待辦、送出佇列、目標列、封存橫幅、還沒連上的 MCP 服務那一行）。它們接在輸入框上，不浮在對話裡，所以只畫一圈 1px 細線（`--glass-edge`），不帶投影；底色與 blur 照 SG。
   - **這條例外是覆寫 SG 的本地修改**：SG 的 `.bg-card` 在 layer 外把 `border` 歸零、畫上浮起的整組陰影。`Surface` 給 docked 掛 `data-surface="docked"`，`solid-glass.overrides.css` 用它補回平線（vendor README「本地修改」第 13 條；Q8 機制類保留）。出處在 `web/src/shared/blocks/surface.tsx` 檔頭。`design-system.test.ts` 只准 `Surface` 本身寫這組配方；`solid-glass-overrides.test.ts` 與 `guard/` 釘住它是平的。
 - 邊框光的靜態補償：亮色線 2px、光暈 brand 60% 28px、呼吸下限 .55；暗色 1.5px、30% 24px、.3。
 

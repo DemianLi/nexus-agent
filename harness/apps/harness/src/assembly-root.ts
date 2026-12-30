@@ -126,6 +126,7 @@ import { assertUsableMcpCredential } from './mcp-credential.js';
 import type { ModelRequestGate } from './request-gate.js';
 import { subagentDefinitionValidator } from './subagent-definition.js';
 import { createModelSelectionHost, createModelSelectionPlugin } from './model-selection-host.js';
+import { createMcpWaitingPlugin } from './mcp-waiting-host.js';
 import { createSessionLedgerPlugin } from './session-totals-host.js';
 import type { ModelSelectionHost } from './model-selection-host.js';
 import { createFileReferencePlugin } from './file-references.js';
@@ -1329,6 +1330,11 @@ export async function createCliAgent(
       ...(workspaceRoot === undefined ? [] : [createFileReferencePlugin()]),
       ...(modelSelection === undefined ? [] : [createModelSelectionPlugin(modelSelection)]),
       createSessionLedgerPlugin(),
+      // 條件同下面的 `configuredMcp`：`single` 與命令列不會中途重試，沒有「再問一次」可說。
+      ...((hostBridge as HostCaller | undefined)?.lateMount === true &&
+      invocation.configuredMcp !== undefined
+        ? [createMcpWaitingPlugin(invocation.configuredMcp)]
+        : []),
     ],
     ...(modelSelection !== undefined && {
       modelSelection: modelSelection.controller,
