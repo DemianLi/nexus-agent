@@ -759,3 +759,36 @@ describe('runBackfill 的重貼', () => {
     }
   });
 });
+
+describe('runBackfill 的重貼', () => {
+  it('清單新增之後，貼成 other 的題目算要送的；沒新增不算', async () => {
+    const log = new SessionLog('t');
+    const start = log.append('turn/start', { kind: 'message', text: '問' });
+    log.append('turn/end', {});
+    log.append('turn/label', {
+      turnSeq: start.seq,
+      topic: 'other',
+      status: 'answered',
+      topicsVersion: 1,
+    });
+    const store = fakeStore({ a: { events: [...log.events] } });
+    const home = await mkdtemp(join(tmpdir(), 'nx-label-spool-'));
+    const count = async () =>
+      (
+        await runBackfill(
+          { home, store, writer: fakeWriter([]) },
+          { from: 0, to: Number.MAX_SAFE_INTEGER, dryRun: true },
+        )
+      )?.requests;
+    try {
+      expect(await count()).toBe(0);
+      await writeFile(
+        join(home, 'turn-topics.json'),
+        JSON.stringify({ version: 2, addedVersion: 2, topics: [{ id: 'a', label: '甲' }] }),
+      );
+      expect(await count()).toBe(1);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+});
