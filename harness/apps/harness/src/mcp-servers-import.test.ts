@@ -2,7 +2,7 @@
  * `mcpServers` 片段轉列：收哪些、拒哪些、訊息裡不帶值。期望值是手寫的字面值。
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 
 import { importMcpServers } from './mcp-servers-import.js';
@@ -108,6 +108,7 @@ describe('收下的', () => {
     [['--mode=fast', 'Accept: text/plain']],
     [['--api-key']],
     [['run', 'token', 'x']],
+    [['--token=', 'positional']],
   ])('args %j 沒有直接寫值，放行', (args) => {
     expect(connectionOf({ command: 'x', args })).toMatchObject({ args });
   });
@@ -154,6 +155,7 @@ describe('拒絕的', () => {
     ['url 片段', { url: `https://h/mcp#access_token=${S}` }, 'url 的參數'],
     ['url 參數後的片段', { url: `https://h/mcp?v=1#access_token=${S}` }, 'url 的參數'],
     ['args 不是字串', { command: 'x', args: [1] }, 'connection.args.0'],
+    ['url 不是字串', { url: 1 }, 'connection.url'],
     ['args 分開', { command: 'x', args: ['--api-key', S] }, 'args.0'],
     ['args 黏著', { command: 'x', args: [`--token=${S}`] }, 'args.0'],
     ['args 指派', { command: 'x', args: ['-e', `API_KEY=${S}`] }, 'args.1'],
@@ -264,6 +266,13 @@ describe('import-mcp 指令', () => {
     expect(code).toBe(2);
     expect(out).toBe('');
     expect(err).not.toContain('sk-literal-99');
+  });
+
+  it('解析器的警告不引用片段原文', async () => {
+    const warned = vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
+    onTestFinished(() => warned.mockRestore());
+    await run(argv, '{"mcpServers": !unknown "sk-literal-99"}');
+    expect(warned).not.toHaveBeenCalled();
   });
 
   it.each([[['import-mcp']], [['import-mcp', '--file', '']], [['import-mcp', 'x', '--file', '-']]])(
