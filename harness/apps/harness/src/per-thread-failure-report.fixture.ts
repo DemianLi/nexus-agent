@@ -38,7 +38,7 @@ export function redactReport(text: string, secrets: Iterable<string>): string {
 /** 先遮再截：截斷點落在憑證中間時，剩下的半截就認不出來了。 */
 export function renderFailureReport(input: {
   readonly logs: readonly string[];
-  /** 每個 home 一份；`undefined` 是沒有那個檔。 */
+  /** 每個 home 一份；`undefined` 是沒讀到。 */
   readonly audits: readonly (string | undefined)[];
   readonly secrets: Iterable<string>;
 }): string {
@@ -47,6 +47,6 @@ export function renderFailureReport(input: {
     `── ${title} ──\n${redactReport(text, secrets).slice(-REPORT_TAIL_CHARS)}`;
   return [
     ...input.logs.map((log, i) => section(`第 ${String(i + 1)} 台 serve 的日誌尾段`, log)),
-    ...input.audits.map((audit) => section('監督行程的稽核檔', audit ?? '（沒有這個檔）')),
+    ...input.audits.map((audit) => section('監督行程的稽核檔', audit ?? '（沒讀到）')),
   ].join('\n');
 }

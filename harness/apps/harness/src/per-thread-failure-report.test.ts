@@ -49,7 +49,7 @@ describe('per-thread 失敗時印的內容', () => {
     expect(report).not.toContain('value');
   });
 
-  it('每台一段日誌、每個 home 一份稽核檔；沒有稽核檔就寫沒有', () => {
+  it('每台一段日誌、每個 home 一份稽核檔；沒讀到稽核檔就講', () => {
     const report = renderFailureReport({
       logs: ['第一份日誌', '第二份日誌'],
       audits: [undefined],
@@ -61,7 +61,7 @@ describe('per-thread 失敗時印的內容', () => {
       '── 第 2 台 serve 的日誌尾段 ──',
       '第二份日誌',
       '── 監督行程的稽核檔 ──',
-      '（沒有這個檔）',
+      '（沒讀到）',
     ]);
   });
 

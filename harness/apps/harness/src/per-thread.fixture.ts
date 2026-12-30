@@ -183,7 +183,7 @@ function textOrNone(path: string): string | undefined {
 /** 一條測試起過的每一台與它們的 home，失敗時印的就是這些。 */
 class StartedServes {
   readonly #logs: (() => string)[] = [];
-  /** home 對最後一次讀到的稽核檔：重啟整台沿用同一個 home，稽核檔是同一份。 */
+  /** home 對稽核檔：重啟整台沿用同一個 home，稽核檔是同一份。 */
   readonly #audits = new Map<string, string | undefined>();
   readonly #secrets = new Set([SERVE_TEST_PASSWORD, FAKE_MODEL_KEY]);
 
@@ -196,13 +196,18 @@ class StartedServes {
     this.#secrets.add(value);
   }
 
-  /** 暫存目錄刪掉之前叫：`onTestFailed` 在 `afterEach` 之後才跑，那時檔已經不在。 */
-  readHomes(): void {
+  /** 停行程之前叫：收尾卡到逾時照樣會印日誌，憑證檔的值那時也要遮得掉。 */
+  readCredentials(): void {
     for (const home of this.#audits.keys()) {
-      const audit = textOrNone(join(home, SUPERVISOR_AUDIT_FILE));
-      if (audit !== undefined) this.#audits.set(home, audit);
       const credentials = textOrNone(join(home, CREDENTIALS_FILE)) ?? '';
       for (const value of credentialValuesIn(credentials)) this.#secrets.add(value);
+    }
+  }
+
+  /** 停完行程、暫存目錄刪掉之前叫：`onTestFailed` 在 `afterEach` 之後才跑，那時檔已經不在。 */
+  readAudits(): void {
+    for (const home of this.#audits.keys()) {
+      this.#audits.set(home, textOrNone(join(home, SUPERVISOR_AUDIT_FILE)));
     }
   }
 
@@ -240,15 +245,14 @@ export function usePerThread() {
   afterEach(async () => {
     const serves = started;
     started = undefined;
-    // 停之前先讀一次：收尾卡住而逾時，印得出來的就是這一份。
-    serves?.readHomes();
+    serves?.readCredentials();
     for (const child of children.splice(0)) {
       if (child.exitCode === null && child.signalCode === null) {
         child.kill('SIGTERM');
         await new Promise((resolve) => child.once('exit', resolve));
       }
     }
-    serves?.readHomes();
+    serves?.readAudits();
   });
 
   async function start(
