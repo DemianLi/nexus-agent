@@ -84,6 +84,7 @@ class Home {
       projectKey: KEY,
       cwd: CWD,
       timeZone: 'Asia/Taipei',
+      title: { maxWords: 8, maxBytes: 80 },
       logBudget: {
         limitBytes: Number.POSITIVE_INFINITY,
         knownLimitBytes: undefined,
@@ -737,6 +738,40 @@ describe('查詢', () => {
     }
     const [row] = select(table, { ratings: ['positive'] }, { topics }).rows;
     expect(row?.label?.topics).toEqual(['policy']);
+  });
+
+  it('標題同會話列表：改名之後是新的，沒記標題的舊日誌照第一句推，沒有字就沒有這一格', async () => {
+    const home = new Home();
+    const named = one('原本的第一句');
+    named.add('session/title', { title: '改過的', messageSeqs: [], source: { kind: 'user' } });
+    home.write('named', named);
+    home.write('old', one('舊日誌的第一句'));
+    home.write('blank', one('  '));
+    const table = home.open();
+    await table.sync();
+    const titles = () =>
+      Object.fromEntries(select(table).rows.map((row) => [row.threadId, row.title]));
+    expect(titles()).toEqual({ named: '改過的', old: '舊日誌的第一句', blank: undefined });
+    named.add('session/title', { title: '又改了', messageSeqs: [], source: { kind: 'user' } });
+    home.write('named', named);
+    await table.sync();
+    expect(titles().named).toBe('又改了');
+  });
+
+  it('擁有者的範圍給一千多個帳號也查得動，跟嵌入、沒記擁有者的可以並列', async () => {
+    const home = new Home();
+    home.write('a', one('甲'), { owner: { userId: 'user-1999' } });
+    home.write('b', one('乙'), { owner: { userId: 'stranger' } });
+    home.write('c', one('丙'));
+    const table = home.open();
+    await table.sync();
+    const owners = Array.from({ length: 2000 }, (_, index) => ({
+      kind: 'account' as const,
+      userId: `user-${String(index)}`,
+    }));
+    expect(asked(table, { owners }).sort()).toEqual(['甲']);
+    expect(asked(table, { owners: [...owners, { kind: 'none' }] }).sort()).toEqual(['丙', '甲']);
+    expect(asked(table, { owners: [{ kind: 'account' }] }).sort()).toEqual(['乙', '甲']);
   });
 
   it('日期照時區切、頭尾都含；改成 UTC 就照 UTC 切', async () => {

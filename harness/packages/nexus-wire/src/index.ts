@@ -533,6 +533,38 @@ export {
   TURN_TIMEOUT_REASON,
 } from './harness-facts.js';
 export type {
+  ConversationFilter,
+  ConversationHistoryQuery,
+  ConversationHistoryResponse,
+  ConversationHit,
+  ConversationOutcome,
+  ConversationOwner,
+  ConversationRating,
+  ConversationRouteError,
+  ConversationSearchBatch,
+  ConversationSearchBuilding,
+  ConversationSearchRequest,
+  ConversationSearchResponse,
+  ConversationSearchSettings,
+  ConversationSearchSummary,
+  ConversationSearchUnavailable,
+  ConversationTurn,
+  ConversationTurnLabel,
+  ConversationTurnsRequest,
+  ConversationTurnsResponse,
+} from './conversation-search.js';
+export {
+  CONVERSATION_BATCH_SIZE,
+  CONVERSATION_HISTORY_PATH,
+  CONVERSATION_OUTCOMES,
+  CONVERSATION_RATINGS,
+  CONVERSATION_SEARCH_PATH,
+  CONVERSATION_TURNS_PATH,
+  ConversationFilterSchema,
+  ConversationSearchRequestSchema,
+  ConversationTurnsRequestSchema,
+} from './conversation-search.js';
+export type {
   McpAdminRouteError,
   McpConnection,
   McpConnectionStatus,

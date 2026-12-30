@@ -1,0 +1,649 @@
+/**
+ * 對話檢索的路由，統計表與日誌都是真的檔。期望值是照寫進日誌的字手算的。
+ */
+
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import {
+  CONVERSATION_HISTORY_PATH,
+  CONVERSATION_SEARCH_PATH,
+  CONVERSATION_TURNS_PATH,
+} from '@nexus/wire';
+import type {
+  AccountRole,
+  ConversationFilter,
+  ConversationHistoryResponse,
+  ConversationSearchBatch,
+  ConversationSearchSummary,
+} from '@nexus/wire';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import type { AccountAuditRecord } from '../accounts/account-audit.js';
+import { openJsonlSessionStore, projectKey, sessionPathsIn } from '../jsonl-session-store.js';
+import { createSessionLogBudget } from '../session-log-budget.js';
+import { useTempDirs } from '../temp-dirs.testkit.js';
+import { CWD, LogScript, T0, writeLog } from '../turn-stats/turn-stats.fixture.js';
+import type { HeaderFields } from '../turn-stats/turn-stats.fixture.js';
+import { TurnStatsService } from '../turn-stats/turn-stats.js';
+import type { TurnStats } from '../turn-stats/turn-stats-query.js';
+import type { AccountPrincipal } from '../wire-principal.js';
+import { createConversationLogReader } from './conversation-log-reader.js';
+import {
+  createConversationSearchRoutes,
+  isConversationSearchPath,
+  MAX_SEARCHES_PER_ACCOUNT,
+} from './conversation-search-routes.js';
+
+const { tempDir } = useTempDirs();
+const HOST = 'localhost:8787';
+const KEY = projectKey(CWD);
+const DAY = 86_400_000;
+const TITLE = { maxWords: 8, maxBytes: 80 };
+
+const cleanups: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0)) await cleanup();
+});
+
+const account = (userId: string): HeaderFields => ({ owner: { userId } });
+const embed = (userId: string): HeaderFields => ({
+  owner: { userId },
+  profile: 'embed',
+  embedOrigin: { embedder: 'portal', loginSessionSha256: 'a'.repeat(64) },
+});
+
+function setup(options: { readonly stats?: TurnStats; readonly running?: readonly string[] } = {}) {
+  const home = tempDir('nx-conversation-search-');
+  const sessionsDir = join(home, 'sessions', KEY);
+  const deletedDir = join(home, 'sessions-deleted', KEY);
+  mkdirSync(sessionsDir, { recursive: true });
+  mkdirSync(deletedDir, { recursive: true });
+  const roles: Record<string, AccountRole> = {
+    alice: 'user',
+    bob: 'user',
+    buyer: 'buyer-admin',
+    buyer2: 'buyer-admin',
+    dev: 'developer-admin',
+  };
+  const audits: AccountAuditRecord[] = [];
+  const state = { auditFails: false, running: options.running ?? [] };
+  const service = new TurnStatsService({
+    table: {
+      file: join(home, 'turn-stats.sqlite'),
+      sessionsDir,
+      deletedDir,
+      deletionsFile: join(home, 'thread-deletions.json'),
+      projectKey: KEY,
+      cwd: CWD,
+      timeZone: 'Asia/Taipei',
+      title: TITLE,
+    },
+    timeZone: 'Asia/Taipei',
+    threads: { flush: async () => 0, running: () => state.running },
+    topics: async () => [],
+    warn: () => {},
+  });
+  cleanups.push(() => service.close());
+  const store = (directory: string) =>
+    openJsonlSessionStore({
+      directory,
+      logBudget: createSessionLogBudget(Number.POSITIVE_INFINITY),
+    });
+  const routes = createConversationSearchRoutes({
+    authenticate: (headers) => {
+      const who = headers.get('x-who') ?? '';
+      const role = roles[who];
+      return role === undefined
+        ? undefined
+        : ({ kind: 'account', accountId: who, role, loginId: `login-${who}` } as AccountPrincipal);
+    },
+    stats: options.stats ?? service,
+    timeZone: 'Asia/Taipei',
+    open: createConversationLogReader({
+      live: store(sessionsDir),
+      deleted: store(deletedDir),
+      cwd: CWD,
+    }),
+    running: () => state.running,
+    accounts: () => Object.entries(roles).map(([id, role]) => ({ id, role })),
+    roleOf: (id) => roles[id],
+    audit: {
+      record: async (entry) => {
+        if (state.auditFails) throw new Error('磁碟滿了');
+        audits.push(entry);
+      },
+      close: async () => undefined,
+    },
+    title: TITLE,
+    toolText: { maxBytes: 10_000 },
+  });
+  const call = (who: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>
+    routes.handle(
+      new Request(`http://${HOST}${path}`, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: { host: HOST, 'content-type': 'application/json', 'x-who': who, ...headers },
+        ...(body !== undefined && { body: JSON.stringify(body) }),
+      }),
+    );
+  const batch = async (who: string, body: unknown): Promise<ConversationSearchBatch> => {
+    for (;;) {
+      const response = await call(who, CONVERSATION_SEARCH_PATH, body);
+      expect(response.status).toBe(200);
+      const result = (await response.json()) as ConversationSearchBatch | { state: 'building' };
+      if (result.state === 'ready') return result;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  };
+  const search = async (who: string, filter: ConversationFilter = {}) => {
+    const result = await batch(who, { filter });
+    return { ...result, summary: result.summary as ConversationSearchSummary };
+  };
+  const turns = (who: string, searchId: string, threadId: string) =>
+    call(who, CONVERSATION_TURNS_PATH, { searchId, threadId });
+  const history = (who: string, threadId: string, query = '') =>
+    call(who, `${CONVERSATION_HISTORY_PATH}?threadId=${encodeURIComponent(threadId)}${query}`);
+  const write = (id: string, script: LogScript, header: HeaderFields = {}, dir = sessionsDir) =>
+    writeLog(dir, id, script.events, header);
+  return {
+    call,
+    batch,
+    search,
+    turns,
+    history,
+    write,
+    audits,
+    roles,
+    state,
+    sessionsDir,
+    deletedDir,
+  };
+}
+
+const one = (question: string, answer = '答', at = T0): LogScript => {
+  const script = new LogScript([], at);
+  script.answered(question, answer);
+  return script;
+};
+const ids = (result: ConversationSearchBatch) => result.items.map((item) => item.threadId).sort();
+const errorOf = async (response: Response) => [
+  response.status,
+  ((await response.json()) as { error?: string }).error,
+];
+
+describe('條件', () => {
+  it('一起用時要同一題全部符合，片段與點進去的是那一題', async () => {
+    const { search, turns, write } = setup();
+    const script = new LogScript();
+    script.label(script.answered('第一題', '答一'), ['jia']);
+    script.answered('第二題', '答二');
+    const third = script.answered('第三題', '這裡有丙字');
+    script.label(third, ['yi']);
+    write('t', script, account('alice'));
+
+    const hit = await search('dev', { topics: ['yi'], keyword: '丙' });
+    expect(hit.summary).toMatchObject({ turns: 1, conversations: 1 });
+    expect(hit.items).toMatchObject([
+      { threadId: 't', title: '第一題', turnSeq: third, snippet: '這裡有丙字', matched: 1 },
+    ]);
+    const response = await turns('dev', hit.searchId, 't');
+    expect(await response.json()).toMatchObject({
+      state: 'ready',
+      turns: [{ turnSeq: third, question: '第三題', match: { field: 'answer' } }],
+    });
+    const miss = await search('dev', { topics: ['jia'], keyword: '丙' });
+    expect(miss).toMatchObject({ items: [], nextOffset: null, summary: { turns: 0 } });
+  });
+
+  it('日期、使用者、標籤、關鍵字：單獨用、兩兩一起用都跟手算的一樣', async () => {
+    const { search, write } = setup();
+    const add = (id: string, owner: string, day: number, topic: string, text: string) => {
+      const script = one(text, '答', T0 + day * DAY);
+      script.label(0, [topic]);
+      write(id, script, account(owner));
+    };
+    add('a0', 'alice', 0, 'jia', '蘋果');
+    add('a1', 'alice', 1, 'yi', '香蕉');
+    add('b0', 'bob', 0, 'yi', '蘋果');
+    add('b1', 'bob', 1, 'jia', '蘋果');
+    const single: Record<string, [ConversationFilter, string[]]> = {
+      date: [{ from: '2026-12-30', to: '2026-12-30' }, ['a1', 'b1']],
+      user: [{ owners: [{ kind: 'account', userId: 'alice' }] }, ['a0', 'a1']],
+      topic: [{ topics: ['jia'] }, ['a0', 'b1']],
+      keyword: [{ keyword: '蘋果' }, ['a0', 'b0', 'b1']],
+    };
+    for (const [filter, expected] of Object.values(single)) {
+      expect(ids(await search('dev', filter))).toEqual(expected);
+    }
+    const pairs: [string, string, string[]][] = [
+      ['date', 'user', ['a1']],
+      ['date', 'topic', ['b1']],
+      ['date', 'keyword', ['b1']],
+      ['user', 'topic', ['a0']],
+      ['user', 'keyword', ['a0']],
+      ['topic', 'keyword', ['a0', 'b1']],
+    ];
+    for (const [left, right, expected] of pairs) {
+      const filter = { ...single[left]![0], ...single[right]![0] };
+      expect(ids(await search('dev', filter)), `${left}＋${right}`).toEqual(expected);
+    }
+  });
+
+  it('一段對話命中好幾題：列上是最近那一題，標籤合起來不重複', async () => {
+    const { search, write } = setup();
+    const script = new LogScript();
+    script.label(script.answered('舊', '答'), ['jia', 'yi']);
+    const last = script.wait(1000).answered('新', '答');
+    script.label(last, ['yi']);
+    write('t', script);
+    expect((await search('dev')).items).toEqual([
+      {
+        threadId: 't',
+        title: '舊',
+        owner: { kind: 'none' },
+        deleted: false,
+        turnSeq: last,
+        askedAt: T0 + 1005,
+        topics: ['yi', 'jia'],
+        snippet: '新',
+        matched: 2,
+      },
+    ]);
+  });
+
+  it('條件不對回 400：日期不存在、空的關鍵字、多一格、本文不是 JSON', async () => {
+    const { call, search } = setup();
+    await search('dev');
+    for (const filter of [{ from: '2026-02-30' }, { keyword: '  ' }, { scope: [] }]) {
+      expect(await errorOf(await call('dev', CONVERSATION_SEARCH_PATH, { filter }))).toEqual([
+        400,
+        'invalid',
+      ]);
+    }
+    expect(
+      (await call('dev', CONVERSATION_SEARCH_PATH, {}, { 'content-type': 'text/plain' })).status,
+    ).toBe(415);
+    expect(await errorOf(await call('dev', CONVERSATION_TURNS_PATH, {}))).toEqual([400, 'invalid']);
+  });
+});
+
+describe('誰看得到', () => {
+  const world = () => {
+    const made = setup();
+    made.write('of-alice', one('愛麗絲'), account('alice'));
+    made.write('of-buyer', one('買方自己'), account('buyer'));
+    made.write('of-buyer2', one('另一位買方'), account('buyer2'));
+    made.write('of-dev', one('開發者的秘密'), account('dev'));
+    made.write('of-embed', one('嵌入的'), embed('u1'));
+    made.write('of-nobody', one('沒有擁有者'));
+    return made;
+  };
+
+  it('買方管理員：只列一般使用者與自己的，其餘說有幾題', async () => {
+    const { search } = world();
+    const result = await search('buyer', { from: '2026-12-29' });
+    expect(ids(result)).toEqual(['of-alice', 'of-buyer']);
+    expect(result.summary).toMatchObject({
+      turns: 2,
+      conversations: 2,
+      restricted: true,
+      outOfScopeTurns: 4,
+    });
+    const embeds = await search('buyer', { owners: [{ kind: 'embed' }] });
+    expect(embeds.items).toEqual([]);
+    expect(embeds.summary.outOfScopeTurns).toBe(1);
+  });
+
+  it('買方管理員用關鍵字或指名查：回應裡沒有另有幾題，搜得中與搜不中、帳號在與不在都一模一樣', async () => {
+    const { search } = world();
+    const shape = async (filter: ConversationFilter) => {
+      const { searchId, summary, ...rest } = await search('buyer', filter);
+      expect(searchId).not.toBe('');
+      return { ...rest, summary: { ...summary, asOf: 0 } };
+    };
+    const hit = await shape({ keyword: '開發者的秘密' });
+    expect(hit).toEqual(await shape({ keyword: '從沒有人寫過' }));
+    expect(hit.summary).not.toHaveProperty('outOfScopeTurns');
+    const named = await shape({ owners: [{ kind: 'account', userId: 'dev' }] });
+    expect(named).toEqual(await shape({ owners: [{ kind: 'account', userId: 'nobody' }] }));
+    expect(named.items).toEqual([]);
+    expect(named.summary).not.toHaveProperty('outOfScopeTurns');
+  });
+
+  it('開發者管理員：全部都列，沒有「另有幾題」', async () => {
+    const { search } = world();
+    const result = await search('dev');
+    expect(result.summary).toMatchObject({ turns: 6, conversations: 6, restricted: false });
+    expect(result.summary).not.toHaveProperty('outOfScopeTurns');
+  });
+
+  it('直接打歷史：看不到的跟不存在的回一樣的，也不記稽核', async () => {
+    const { history, audits } = world();
+    for (const id of ['of-buyer2', 'of-dev', 'of-embed', 'of-nobody', 'nope']) {
+      expect(await errorOf(await history('buyer', id)), id).toEqual([404, 'thread_not_found']);
+    }
+    expect(audits).toEqual([]);
+    for (const id of ['of-alice', 'of-buyer']) {
+      expect((await history('buyer', id)).status, id).toBe(200);
+    }
+    for (const id of ['of-buyer2', 'of-embed', 'of-nobody']) {
+      expect((await history('dev', id)).status, id).toBe(200);
+    }
+  });
+
+  it('一般使用者三支都是 403，沒登入 401，不受信任的來源 403', async () => {
+    const { call } = world();
+    const paths: [string, unknown][] = [
+      [CONVERSATION_SEARCH_PATH, { filter: {} }],
+      [CONVERSATION_TURNS_PATH, { searchId: 'x', threadId: 'of-alice' }],
+      [`${CONVERSATION_HISTORY_PATH}?threadId=of-alice`, undefined],
+    ];
+    for (const [path, body] of paths) {
+      expect(await errorOf(await call('alice', path, body))).toEqual([403, 'forbidden']);
+      expect((await call('stranger', path, body)).status).toBe(401);
+      expect((await call('dev', path, body, { origin: 'http://evil.example' })).status).toBe(403);
+    }
+  });
+
+  it('後面的批次照當下的角色重判；別人的查詢拿不到', async () => {
+    const { batch, search, turns, write, roles, call } = setup();
+    for (let index = 0; index < 25; index += 1) {
+      write(
+        `t${String(index)}`,
+        one('問', '答', T0 + index * 1000),
+        account(index < 3 ? 'bob' : 'alice'),
+      );
+    }
+    const first = await search('buyer');
+    roles.bob = 'buyer-admin';
+    const second = await batch('buyer', { searchId: first.searchId, offset: 20 });
+    expect(ids(second)).toEqual(['t3', 't4']);
+    expect(await errorOf(await turns('buyer', first.searchId, 't1'))).toEqual([
+      404,
+      'thread_not_found',
+    ]);
+    expect((await turns('buyer', first.searchId, 't4')).status).toBe(200);
+    expect(await errorOf(await turns('dev', first.searchId, 't4'))).toEqual([
+      410,
+      'search_expired',
+    ]);
+    expect(
+      await errorOf(
+        await call('buyer2', CONVERSATION_SEARCH_PATH, { searchId: first.searchId, offset: 0 }),
+      ),
+    ).toEqual([410, 'search_expired']);
+  });
+
+  it('一千多個一般使用者也查得動', async () => {
+    const { search, write, roles } = setup();
+    for (let index = 0; index < 1500; index += 1) roles[`user-${String(index)}`] = 'user';
+    write('t', one('問'), account('user-1499'));
+    write('d', one('問'), account('dev'));
+    const result = await search('buyer');
+    expect(ids(result)).toEqual(['t']);
+    expect(result.summary.outOfScopeTurns).toBe(1);
+  });
+});
+
+describe('分批', () => {
+  it('45 段分三批，不重複不漏；中途來了新的一題、改了標籤都不影響；稽核三筆合起來 45 段', async () => {
+    const { batch, search, write, audits } = setup();
+    const make = (index: number) => {
+      const script = one(`問 ${String(index)}`, '答', T0 + index * 60_000);
+      script.label(0, ['jia']);
+      return script;
+    };
+    for (let index = 0; index < 45; index += 1) {
+      write(`t${String(index)}`, make(index), account('alice'));
+    }
+    const filter = { topics: ['jia'], keyword: '問' };
+    const first = await search('buyer', filter);
+    expect(first.summary).toMatchObject({ turns: 45, conversations: 45 });
+
+    const grown = make(3);
+    grown.now = T0 + DAY;
+    grown.label(grown.answered('問 新的', '答'), ['jia']);
+    write('t3', grown, account('alice'));
+    const relabeled = make(10);
+    relabeled.label(0, ['yi'], 'answered', 'turn/label-correction');
+    write('t10', relabeled, account('alice'));
+    write('late', make(50), account('alice'));
+
+    const second = await batch('buyer', { searchId: first.searchId, offset: first.nextOffset });
+    const third = await batch('buyer', { searchId: first.searchId, offset: second.nextOffset });
+    expect(second).not.toHaveProperty('summary');
+    expect(third.nextOffset).toBeNull();
+    const batches = [first, second, third].map((each) => each.items.map((item) => item.threadId));
+    const expected = Array.from({ length: 45 }, (_, index) => `t${String(44 - index)}`);
+    expect(batches.map((each) => each.length)).toEqual([20, 20, 5]);
+    expect(batches.flat()).toEqual(expected);
+    expect(third.items.find((item) => item.threadId === 't3')).toMatchObject({
+      turnSeq: 0,
+      matched: 1,
+    });
+    expect(audits).toMatchObject([
+      { event: 'conversation_search', filter, offset: 0, by: 'buyer', byLoginId: 'login-buyer' },
+      { event: 'conversation_search', filter, offset: 20 },
+      { event: 'conversation_search', filter, offset: 40 },
+    ]);
+    expect(
+      audits.flatMap((entry) => (entry.event === 'conversation_search' ? entry.threadIds : [])),
+    ).toEqual(expected);
+  });
+
+  it('只留最近幾次查詢，用過的算最近', async () => {
+    const { batch, search, call, write } = setup();
+    write('t', one('問'));
+    const first = await search('dev');
+    const second = await search('dev');
+    for (let index = 2; index < MAX_SEARCHES_PER_ACCOUNT; index += 1) await search('dev');
+    await batch('dev', { searchId: first.searchId, offset: 0 });
+    await search('dev');
+    expect((await batch('dev', { searchId: first.searchId, offset: 0 })).items).toHaveLength(1);
+    expect(
+      await errorOf(
+        await call('dev', CONVERSATION_SEARCH_PATH, { searchId: second.searchId, offset: 0 }),
+      ),
+    ).toEqual([410, 'search_expired']);
+  });
+});
+
+describe('稽核', () => {
+  it('寫不進去：檢索、展開、唯讀檢視都不給內容', async () => {
+    const { search, call, turns, history, write, state } = setup();
+    write('t', one('機密的提問'), account('alice'));
+    const { searchId } = await search('dev');
+    state.auditFails = true;
+    for (const response of [
+      await call('dev', CONVERSATION_SEARCH_PATH, { filter: {} }),
+      await call('dev', CONVERSATION_SEARCH_PATH, { searchId, offset: 0 }),
+      await turns('dev', searchId, 't'),
+      await history('dev', 't'),
+    ]) {
+      expect(response.status).toBe(503);
+      expect(await response.text()).toBe('{"error":"audit_unavailable"}');
+    }
+  });
+
+  it('全部是自己的、或一段都沒有：不記，稽核壞了也看得到', async () => {
+    const { search, turns, history, write, audits, state } = setup();
+    write('mine', one('我的'), account('buyer'));
+    write('dev', one('別人的'), account('dev'));
+    state.auditFails = true;
+    const mine = await search('buyer');
+    expect(ids(mine)).toEqual(['mine']);
+    expect((await turns('buyer', mine.searchId, 'mine')).status).toBe(200);
+    expect((await history('buyer', 'mine')).status).toBe(200);
+    expect((await search('buyer', { keyword: '別人的' })).items).toEqual([]);
+    expect(audits).toEqual([]);
+  });
+
+  it('展開與打開唯讀檢視各記一筆；自己與別人混在同一批，整批都列', async () => {
+    const { search, turns, history, write, audits } = setup();
+    write('mine', one('我的', '答', T0 + 1000), account('buyer'));
+    write('hers', one('她的'), account('alice'));
+    const { searchId } = await search('buyer');
+    await turns('buyer', searchId, 'hers');
+    await history('buyer', 'hers', '&turnSeq=0');
+    const by = { by: 'buyer', byLoginId: 'login-buyer' };
+    expect(audits).toEqual([
+      {
+        event: 'conversation_search',
+        searchId,
+        filter: {},
+        offset: 0,
+        threadIds: ['mine', 'hers'],
+        ...by,
+      },
+      { event: 'conversation_turns', searchId, threadId: 'hers', turnSeqs: [0], ...by },
+      { event: 'conversation_view', threadId: 'hers', turnSeq: 0, ...by },
+    ]);
+  });
+
+  it('沒記擁有者與嵌入身分的都算別人的', async () => {
+    const { history, write, audits } = setup();
+    write('none', one('問'));
+    write('embed', one('問'), embed('dev'));
+    await history('dev', 'none');
+    await history('dev', 'embed');
+    expect(audits).toHaveLength(2);
+  });
+});
+
+describe('唯讀歷史', () => {
+  const read = async (response: Response) => (await response.json()) as ConversationHistoryResponse;
+
+  it('已刪除的打得開、標著已刪除；結果的列也標', async () => {
+    const { search, history, write, deletedDir } = setup();
+    write('gone', one('刪掉的'), account('alice'), deletedDir);
+    expect((await search('buyer')).items).toMatchObject([{ threadId: 'gone', deleted: true }]);
+    expect(await read(await history('buyer', 'gone'))).toMatchObject({
+      title: '刪掉的',
+      deleted: true,
+      owner: { kind: 'account', userId: 'alice' },
+    });
+  });
+
+  it('帶 turnSeq：第一頁就含到那一題，再往前翻接得上；不帶就是最後 50 則', async () => {
+    const { history, write, audits } = setup();
+    const script = new LogScript();
+    const asked = Array.from({ length: 60 }, (_, index) =>
+      script.answered(`第 ${String(index)} 題`, '答'),
+    );
+    write('t', script, account('alice'));
+    const located = await read(await history('dev', 't', `&turnSeq=${String(asked[5]!)}`));
+    expect(located.page).toMatchObject({ firstSeq: asked[5], hasMore: true });
+    const plain = await read(await history('dev', 't'));
+    expect(plain.page.firstSeq).toBe(asked[35]);
+    const { firstSeq, throughSeq } = located.page;
+    const earlier = await read(
+      await history('dev', 't', `&beforeSeq=${String(firstSeq)}&throughSeq=${String(throughSeq)}`),
+    );
+    expect(earlier.page).toMatchObject({ firstSeq: 0, hasMore: false });
+    expect(audits.at(-1)).toMatchObject({ event: 'conversation_view', beforeSeq: firstSeq });
+  });
+
+  it('跑到一半死掉的那一輪收成結束；還在跑的原樣', async () => {
+    const { history, write, state } = setup();
+    const script = new LogScript();
+    script.ask('問到一半');
+    script.add('model/start');
+    write('t', script, account('alice'));
+    const lifecycles = async () =>
+      (await read(await history('dev', 't'))).page.events
+        .filter((event) => event.method === 'lifecycle')
+        .map((event) => (event.params.data as { event: string }).event);
+    expect(await lifecycles()).toEqual(['running', 'completed']);
+    state.running = ['t'];
+    expect(await lifecycles()).toEqual(['running']);
+  });
+
+  it('日誌讀不了：看得到的人知道是讀不了，看不到的人仍是找不到', async () => {
+    const { history, write, sessionsDir } = setup();
+    write('gap', one('問'), account('alice'));
+    write('hidden', one('問'), account('dev'));
+    write('header', one('問'), account('alice'));
+    for (const id of ['gap', 'hidden']) {
+      appendFileSync(
+        sessionPathsIn(sessionsDir, id).log,
+        `${JSON.stringify({ type: 'turn/end', seq: 99, time: T0, data: {} })}\n`,
+      );
+    }
+    writeFileSync(sessionPathsIn(sessionsDir, 'header').log, '不是 JSON\n');
+    expect(await errorOf(await history('buyer', 'gap'))).toEqual([503, 'unreadable']);
+    expect(await errorOf(await history('buyer', 'hidden'))).toEqual([404, 'thread_not_found']);
+    expect(await errorOf(await history('buyer', 'header'))).toEqual([404, 'thread_not_found']);
+    expect(await errorOf(await history('dev', 'header'))).toEqual([503, 'unreadable']);
+  });
+
+  it('子代理的會話與別的工作目錄的打不開；參數不對回 400', async () => {
+    const { call, history, write } = setup();
+    write('t', one('問'), account('alice'));
+    write('t/run-1', one('子代理'), { parentSession: 't', origin: 'subagent' });
+    write('elsewhere', one('問'), { cwd: '/other' });
+    expect((await history('dev', 't/run-1')).status).toBe(404);
+    expect((await history('dev', 'elsewhere')).status).toBe(404);
+    for (const query of ['&turnSeq=-1', '&beforeSeq=x', '&beforeSeq=99999']) {
+      expect(await errorOf(await history('dev', 't', query)), query).toEqual([400, 'invalid']);
+    }
+    expect((await history('dev', '')).status).toBe(400);
+    expect((await call('dev', CONVERSATION_HISTORY_PATH, {})).status).toBe(405);
+    const navigated = { 'content-type': 'text/html' };
+    const path = `${CONVERSATION_HISTORY_PATH}?threadId=t`;
+    expect((await call('dev', path, undefined, navigated)).status).toBe(415);
+  });
+});
+
+describe('統計表還沒好、查不了', () => {
+  it('原樣交給畫面，不給數字；查到一半變成這樣也一樣', async () => {
+    const building = { state: 'building', done: 3, total: null } as const;
+    const failed = { state: 'unavailable', reason: 'failed' } as const;
+    let answer: unknown = building;
+    const reply = async () => answer as never;
+    const { call, turns, search } = setup({ stats: { query: reply, rows: reply } });
+    const post = async (body: unknown) =>
+      (await call('dev', CONVERSATION_SEARCH_PATH, body)).json();
+    expect(await post({ filter: {} })).toEqual(building);
+    answer = failed;
+    expect(await post({ filter: {} })).toEqual(failed);
+    answer = {
+      state: 'ready',
+      asOf: 1,
+      timeZone: 'UTC',
+      unreadable: ['a', 'b'],
+      unflushed: 2,
+      totals: { turns: 1, conversations: 1 },
+      groups: {},
+      conversations: [{ threadId: 't', turnSeqs: [0] }],
+      rows: [],
+    };
+    const { searchId, summary } = await search('dev');
+    expect(summary).toMatchObject({ unreadable: 2, unflushed: 2 });
+    answer = failed;
+    expect(await post({ searchId, offset: 0 })).toEqual(failed);
+    expect(await (await turns('dev', searchId, 't')).json()).toEqual(failed);
+  });
+});
+
+it('時區：不記稽核；一般使用者也拿不到；別的方法不收', async () => {
+  const { call, audits } = setup();
+  expect(await (await call('buyer', CONVERSATION_SEARCH_PATH)).json()).toEqual({
+    timeZone: 'Asia/Taipei',
+  });
+  expect((await call('alice', CONVERSATION_SEARCH_PATH)).status).toBe(403);
+  const navigated = { 'content-type': 'text/html' };
+  expect((await call('dev', CONVERSATION_SEARCH_PATH, undefined, navigated)).status).toBe(415);
+  expect((await call('dev', CONVERSATION_TURNS_PATH)).status).toBe(405);
+  expect(audits).toEqual([]);
+});
+
+it('只認這三條路徑', () => {
+  for (const path of [
+    CONVERSATION_SEARCH_PATH,
+    CONVERSATION_TURNS_PATH,
+    CONVERSATION_HISTORY_PATH,
+  ]) {
+    expect(isConversationSearchPath(path)).toBe(true);
+  }
+  expect(isConversationSearchPath('/admin/turn-topics')).toBe(false);
+});

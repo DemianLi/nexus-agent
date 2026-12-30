@@ -161,6 +161,7 @@ describe('對話行程那一側', () => {
         projectKey: key,
         cwd: CWD,
         timeZone: 'Asia/Taipei',
+        title: { maxWords: 8, maxBytes: 80 },
       },
       timeZone: 'Asia/Taipei',
       threads,

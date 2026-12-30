@@ -11,6 +11,9 @@ import {
   EMBED_PATH_PREFIX,
   fileReferencesPath,
   historyPath,
+  CONVERSATION_HISTORY_PATH,
+  CONVERSATION_SEARCH_PATH,
+  CONVERSATION_TURNS_PATH,
   MCP_SERVERS_PATH,
   RPC_PARAM_KEYS,
   sessionReferencesPath,
@@ -73,6 +76,9 @@ const EXPECTED: readonly { readonly path: string; readonly roles: readonly Accou
   ...ACCOUNT_ACTIONS.map((action) => ({ path: accountActionPath('bob', action), roles: ADMINS })),
   { path: TURN_TOPICS_PATH, roles: ADMINS },
   { path: TURN_LABEL_CORRECTIONS_PATH, roles: ADMINS },
+  { path: CONVERSATION_SEARCH_PATH, roles: ADMINS },
+  { path: CONVERSATION_TURNS_PATH, roles: ADMINS },
+  { path: CONVERSATION_HISTORY_PATH, roles: ADMINS },
   { path: MCP_SERVERS_PATH, roles: ['developer-admin'] },
 ];
 

@@ -241,6 +241,11 @@ function isMessage(event: SessionEvent): boolean {
   );
 }
 
+/** 從 `seq` 起到最後有幾則（{@link isMessage}）：分頁要剛好含到那一顆時，拿它當 `maxMessages`。 */
+export function messagesFrom(events: readonly SessionEvent[], seq: number): number {
+  return events.slice(seq).filter(isMessage).length;
+}
+
 /** 人在一輪跑著時插的話：`user/message` 帶 user 來源。外掛塞的那一種畫面不畫。 */
 function isSteer(event: SessionEvent): event is SessionEvent<'user/message'> & {
   readonly data: { readonly source: { readonly kind: 'user' } };

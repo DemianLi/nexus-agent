@@ -45,7 +45,8 @@ import { openJsonlSessionStore } from '../jsonl-session-store.js';
 import type { JsonlSessionListing, JsonlSessionStore } from '../jsonl-session-store.js';
 import { asciiLower, makeSnippet } from '../search-snippet.js';
 import type { SessionLogBudget } from '../session-log-budget.js';
-import { isListedThread } from '../session-list.js';
+import { isListedThread, scanPrompts } from '../session-list.js';
+import type { ThreadTitleLimits } from '../session-title.js';
 import { readThreadDeletionState } from '../thread-deletion.js';
 import type { ThreadDeletionState } from '../thread-deletion.js';
 import { deriveTurns } from './derive-turns.js';
@@ -68,7 +69,7 @@ import type {
 type Sqlite = typeof import('node:sqlite');
 
 /** 表的形狀或 `derive-turns.ts` 的算法改了就加一：舊的檔整個重建。 */
-const TABLE_VERSION = 1;
+const TABLE_VERSION = 2;
 
 const SCHEMA = `
   CREATE TABLE source (sessions_dir TEXT NOT NULL, cwd TEXT NOT NULL);
@@ -79,7 +80,8 @@ const SCHEMA = `
     deleted INTEGER NOT NULL,
     owner_kind TEXT NOT NULL,
     embedder TEXT,
-    user_id TEXT
+    user_id TEXT,
+    title TEXT
   );
   CREATE TABLE turns (
     id INTEGER PRIMARY KEY,
@@ -106,11 +108,11 @@ const SCHEMA = `
 
 /** 每一題連同對話與查詢當下的結果；`status` 只有跑完的題目才有。`:since` 之後才開跑的一律當還在跑：問在跑沒有的那一刻它可能還沒開始。 */
 const TURN_VIEW = `
-  SELECT id, thread, thread_id, turn_seq, asked_at, deleted, owner_kind, embedder, user_id, rating, wait_ms,
+  SELECT id, thread, thread_id, title, turn_seq, asked_at, deleted, owner_kind, embedder, user_id, rating, wait_ms,
     label_source, topics_version, status AS raw_status, outcome,
     CASE outcome WHEN 'completed' THEN status END AS status
   FROM (
-    SELECT t.id, t.thread, h.thread_id, t.turn_seq, t.asked_at, h.deleted, h.owner_kind, h.embedder, h.user_id,
+    SELECT t.id, t.thread, h.thread_id, h.title, t.turn_seq, t.asked_at, h.deleted, h.owner_kind, h.embedder, h.user_id,
       t.rating, t.wait_ms, t.label_source, t.topics_version, t.status,
       CASE t.outcome
         WHEN 'waiting' THEN 'open'
@@ -148,6 +150,8 @@ export interface TurnTableOptions {
   readonly projectKey: string;
   readonly cwd: string;
   readonly timeZone: string;
+  /** 日誌沒記標題時當場推一個用的上限，同會話列表。 */
+  readonly title: ThreadTitleLimits;
   readonly logBudget: SessionLogBudget;
   readonly warn: (message: string) => void;
 }
@@ -188,6 +192,12 @@ interface Listed {
   readonly named: ReadonlySet<string> | undefined;
   readonly sessionsDirExists: boolean;
   readonly deletedDirExists: boolean;
+}
+
+/** 一份日誌算出來的。 */
+interface DerivedThread {
+  readonly title: string | undefined;
+  readonly turns: readonly DerivedTurn[];
 }
 
 /** 開檔（要的話重建）。`node:sqlite` 由叫的人載入，載不起來由它報。 */
@@ -361,7 +371,7 @@ export class TurnTable {
   async #read(
     threadId: string,
     source: Source,
-  ): Promise<readonly DerivedTurn[] | 'unreadable' | 'vanished'> {
+  ): Promise<DerivedThread | 'unreadable' | 'vanished'> {
     let events: readonly SessionEvent[];
     try {
       events = await (await source.store.open(threadId, 'read')).read({ salvage: true });
@@ -380,7 +390,7 @@ export class TurnTable {
     const gap = events.findIndex((event, index) => event.seq !== index);
     if (gap >= 0) return this.#fail(threadId, source, `第 ${String(gap)} 顆事件不見了`);
     try {
-      return deriveTurns(events);
+      return { title: scanPrompts(events, this.#options.title).title, turns: deriveTurns(events) };
     } catch (error) {
       // 本文只驗過事件的外框，`data` 形狀不對會在這裡拋。
       return this.#fail(threadId, source, error);
@@ -393,14 +403,14 @@ export class TurnTable {
     return 'unreadable';
   }
 
-  #replace(record: ThreadRecord | undefined, source: Source, turns: readonly DerivedTurn[]): void {
+  #replace(record: ThreadRecord | undefined, source: Source, derived: DerivedThread): void {
     const { header, revision, deleted } = source;
     const owner = ownerOf(header);
     this.#transaction(() => {
       if (record !== undefined) this.#remove(record.id);
       const thread = this.#db
         .prepare(
-          'INSERT INTO threads (thread_id, revision, deleted, owner_kind, embedder, user_id) VALUES (?, ?, ?, ?, ?, ?)',
+          'INSERT INTO threads (thread_id, revision, deleted, owner_kind, embedder, user_id, title) VALUES (?, ?, ?, ?, ?, ?, ?)',
         )
         .run(
           header.id,
@@ -409,6 +419,7 @@ export class TurnTable {
           owner.kind,
           owner.kind === 'embed' ? owner.embedder : null,
           owner.kind === 'none' ? null : owner.userId,
+          derived.title === undefined ? null : storable(derived.title),
         ).lastInsertRowid;
       const insertTurn = this.#db.prepare(
         `INSERT INTO turns (thread, turn_seq, asked_at, last_start_at, outcome, status, label_source, topics_version, rating, wait_ms)
@@ -420,7 +431,7 @@ export class TurnTable {
       const insertText = this.#db.prepare(
         'INSERT INTO turn_text (turn, question, answer) VALUES (?, ?, ?)',
       );
-      for (const turn of turns) {
+      for (const turn of derived.turns) {
         const id = insertTurn.run(
           thread,
           turn.turnSeq,
@@ -774,6 +785,7 @@ function sinceOf(moment: QueryMoment): number {
 interface TurnViewRow {
   readonly id: number;
   readonly thread_id: string;
+  readonly title: string | null;
   readonly turn_seq: number;
   readonly asked_at: number;
   readonly deleted: number;
@@ -801,6 +813,7 @@ function rowOf(
   return {
     threadId: row.thread_id,
     turnSeq: row.turn_seq,
+    ...(row.title !== null && { title: row.title }),
     askedAt: row.asked_at,
     owner:
       row.owner_kind === 'account'
@@ -868,18 +881,31 @@ class Conditions {
     this.add(`${column} IN (${values.map((value) => this.bind(value)).join(', ')})`);
   }
 
-  /** 擁有者是其中一個。空的是一個都不是。 */
+  /**
+   * 擁有者是其中一個。空的是一個都不是。指名的帳號收成一個 JSON 參數：買方管理員的範圍是每一個一般使用者帳號，
+   * 一個帳號一個 `OR` 的話，一千個就超過 SQLite 的運算式深度上限。
+   */
   owners(matches: readonly TurnOwnerMatch[]): string {
-    const terms = matches.map((match) => {
+    const accounts: string[] = [];
+    const terms: string[] = [];
+    for (const match of matches) {
+      if (match.kind === 'account' && match.userId !== undefined) {
+        accounts.push(match.userId);
+        continue;
+      }
       const parts = [`owner_kind = ${this.bind(match.kind)}`];
       if (match.kind === 'embed' && match.embedder !== undefined) {
         parts.push(`embedder = ${this.bind(match.embedder)}`);
       }
-      if (match.kind !== 'none' && match.userId !== undefined) {
+      if (match.kind === 'embed' && match.userId !== undefined) {
         parts.push(`user_id = ${this.bind(match.userId)}`);
       }
-      return `(${parts.join(' AND ')})`;
-    });
+      terms.push(`(${parts.join(' AND ')})`);
+    }
+    if (accounts.length > 0) {
+      const ids = this.bind(JSON.stringify(accounts));
+      terms.push(`(owner_kind = 'account' AND user_id IN (SELECT value FROM json_each(${ids})))`);
+    }
     return terms.length === 0 ? '0' : `(${terms.join(' OR ')})`;
   }
 

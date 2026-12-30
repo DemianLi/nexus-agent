@@ -239,6 +239,12 @@ import { turnLabelLlmPlugin } from './settings/turn-label-llm.js';
 import { createTurnTopicStore, readTurnTopics } from './turn-labels/topic-list.js';
 import { startBackfillSpool } from './turn-labels/label-backfill-spool.js';
 import { turnLabelRegistry } from './turn-labels/turn-label-llm.js';
+import { createConversationLogReader } from './conversation-search/conversation-log-reader.js';
+import {
+  createConversationSearchRoutes,
+  isConversationSearchPath,
+} from './conversation-search/conversation-search-routes.js';
+import type { ConversationSearchRoutes } from './conversation-search/conversation-search-routes.js';
 import { createTurnLabelRoutes, isTurnLabelPath } from './turn-labels/turn-label-routes.js';
 import type { TurnLabelRoutes } from './turn-labels/turn-label-routes.js';
 import { frontMcpAdminHost, type McpAdminHost } from './mcp-admin/mcp-admin-host.js';
@@ -310,6 +316,7 @@ import { SessionReferenceCandidates } from './session-reference-candidates.js';
 import { ThreadSearch } from './thread-search.js';
 import type { TurnStats } from './turn-stats/turn-stats-query.js';
 import { localStatsThreads, TURN_STATS_FILE, TurnStatsService } from './turn-stats/turn-stats.js';
+import type { TurnStatsThreads } from './turn-stats/turn-stats.js';
 import { formatTelemetryDisclosure } from './telemetry-disclosure.js';
 import { sessionLogBudgetFromSetting } from './session-log-budget.js';
 import type { SessionLogBudget } from './session-log-budget.js';
@@ -892,6 +899,7 @@ function routeBySurface(
   accounts?: AccountRoutes,
   turnLabels?: TurnLabelRoutes,
   mcpAdmin?: McpAdminRoutes,
+  conversationSearch?: ConversationSearchRoutes,
 ): WireHandler {
   return {
     handle: (request) => {
@@ -900,6 +908,8 @@ function routeBySurface(
       if (accounts !== undefined && isAccountAuthPath(pathname)) return accounts.handle(request);
       if (turnLabels !== undefined && isTurnLabelPath(pathname)) return turnLabels.handle(request);
       if (mcpAdmin !== undefined && isMcpAdminPath(pathname)) return mcpAdmin.handle(request);
+      if (conversationSearch !== undefined && isConversationSearchPath(pathname))
+        return conversationSearch.handle(request);
       if (embed !== undefined && pathname === EMBED_EXCHANGE_PATH)
         return embed.login.handle(request);
       if (embed !== undefined && pathname === EMBED_SESSION_PATH)
@@ -1799,6 +1809,17 @@ async function startServer(
       : undefined;
   // `startup` 在這裡載入 `node:sqlite`，載不起來就不開 server：設定說要一起來，那就在什麼都還沒起來時講。
   await threadSearch?.open();
+  const statsThreads: TurnStatsThreads =
+    options.front === undefined
+      ? localStatsThreads({
+          // handler 在下面才建；查詢只經它進來，叫到時一定在了。
+          liveThreads: () => handler.liveThreads(),
+          flushThread: (threadId) => handler.flushThread(threadId),
+          runningThreads: () => handler.runningThreads(),
+        })
+      : statsThreadsOverSocket(options.front.supervisor, options.front.forwarder, (threadId) =>
+          options.front?.feed.running(threadId),
+        );
   // 每題一列的統計表：只有前台（或單行程）一份，讀日誌與查詢都在它自己的 worker。開始聽之後才在背景整理。
   const turnStats =
     options.conversation === undefined
@@ -1812,22 +1833,11 @@ async function startServer(
               projectKey: projectKey(cwd),
               cwd,
               timeZone: statsTimeZone,
+              title: threadTitle,
             },
           }),
           timeZone: statsTimeZone,
-          threads:
-            options.front === undefined
-              ? localStatsThreads({
-                  // handler 在下面才建；查詢只經它進來，叫到時一定在了。
-                  liveThreads: () => handler.liveThreads(),
-                  flushThread: (threadId) => handler.flushThread(threadId),
-                  runningThreads: () => handler.runningThreads(),
-                })
-              : statsThreadsOverSocket(
-                  options.front.supervisor,
-                  options.front.forwarder,
-                  (threadId) => options.front?.feed.running(threadId),
-                ),
+          threads: statsThreads,
           topics: async () => (await readTurnTopics(resolveHarnessHome(env))).topics,
           warn,
         })
@@ -2637,6 +2647,7 @@ async function startServer(
     // 每輪標籤的管理路由（#3950）：跟帳號管理一樣只在有帳號的前台，寫日誌交給 `served.turnLabels`（per-thread 時轉給對話行程）。
     let turnLabelRoutes: TurnLabelRoutes | undefined;
     let mcpAdminRoutes: McpAdminRoutes | undefined;
+    let conversationSearchRoutes: ConversationSearchRoutes | undefined;
     if (listening.kind === 'front' && accountAudit !== undefined) {
       turnLabelRoutes = createTurnLabelRoutes({
         authenticate: (headers) => listening.accounts.sessions.authenticate(headers),
@@ -2648,6 +2659,32 @@ async function startServer(
         ...wireTrustOptions(invocation),
         warn,
       });
+      if (turnStats !== undefined) {
+        const { store } = listening.accounts;
+        conversationSearchRoutes = createConversationSearchRoutes({
+          authenticate: (headers) => listening.accounts.sessions.authenticate(headers),
+          stats: turnStats,
+          timeZone: statsTimeZone,
+          ...(localSessionStore !== undefined && {
+            open: createConversationLogReader({
+              live: localSessionStore,
+              deleted: openJsonlSessionStore({
+                directory: join(deletedStoreRoot, projectKey(cwd)),
+                logBudget: sessionLogBudget,
+              }),
+              cwd,
+            }),
+          }),
+          running: () => statsThreads.running(),
+          accounts: () => store.summaries(),
+          roleOf: (accountId) => store.get(accountId)?.role,
+          audit: accountAudit,
+          title: threadTitle,
+          toolText: toolTextLimits,
+          ...wireTrustOptions(invocation),
+          warn,
+        });
+      }
       // 補標的收件匣：只有真的會貼標的前台收，命令列看它的心跳判斷有沒有人在收。
       if (
         sessionStore !== undefined &&
@@ -2691,6 +2728,7 @@ async function startServer(
               accountRoutes,
               turnLabelRoutes,
               mcpAdminRoutes,
+              conversationSearchRoutes,
             ),
             mux: served,
             ...(proxySocket === undefined

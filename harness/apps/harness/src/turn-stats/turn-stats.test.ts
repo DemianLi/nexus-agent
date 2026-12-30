@@ -50,6 +50,7 @@ function setup(options: Partial<TurnStatsOptions> = {}, home = tempDir('nx-stats
       projectKey: KEY,
       cwd: CWD,
       timeZone: 'Asia/Taipei',
+      title: { maxWords: 8, maxBytes: 80 },
     },
     timeZone: 'Asia/Taipei',
     threads: IDLE,

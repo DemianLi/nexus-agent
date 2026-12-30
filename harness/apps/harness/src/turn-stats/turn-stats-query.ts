@@ -88,6 +88,8 @@ export interface MatchedConversation {
 
 /** 一題的列。 */
 export interface TurnRow extends TurnRef {
+  /** 這條對話現在的標題，同會話列表；推不出來就沒有這一格。 */
+  readonly title?: string;
   readonly askedAt: number;
   readonly owner: TurnOwner;
   /** 這條對話已刪除。 */
