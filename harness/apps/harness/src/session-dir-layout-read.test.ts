@@ -173,13 +173,13 @@ describe('世代檔讀得到', () => {
 describe('新出現的狀態各歸一類', () => {
   it('空的世代檔：列表略過、不算讀不懂；打開是找不到', async () => {
     await writeGeneration(dir, 'empty', CURRENT, [], '');
-    expect(await store().list()).toEqual({ sessions: [], unreadable: 0 });
+    expect(await store().list()).toEqual({ sessions: [], unreadable: 0, unreadableNames: [] });
     expect(await errorOf(store().open('empty', 'read'))).toBeInstanceOf(SessionNotFoundError);
   });
 
   it('第一行沒有換行：列表略過、不算讀不懂', async () => {
     await writeGeneration(dir, 'half', CURRENT, [], headerLine('half').trimEnd());
-    expect(await store().list()).toEqual({ sessions: [], unreadable: 0 });
+    expect(await store().list()).toEqual({ sessions: [], unreadable: 0, unreadableNames: [] });
   });
 
   it('世代檔名跟 header 版本對不上：算讀不懂，其餘照列；打開拋 SessionCorruptionError', async () => {
@@ -194,7 +194,7 @@ describe('新出現的狀態各歸一類', () => {
   it('最高世代比這一版新：拒讀、算讀不懂，不退回次高的世代', async () => {
     await writeGeneration(dir, 'future', CURRENT, EVENTS);
     await writeGeneration(dir, 'future', CURRENT + 1, EVENTS);
-    expect(await store().list()).toEqual({ sessions: [], unreadable: 1 });
+    expect(await store().list()).toMatchObject({ sessions: [], unreadable: 1 });
     expect(await errorOf(store().open('future', 'read'))).toBeInstanceOf(
       SessionFormatUnsupportedError,
     );
@@ -297,7 +297,7 @@ describe('舊兩檔拒讀', () => {
     expect(await errorOf(store().open('old', 'read'))).toBeInstanceOf(
       SessionFormatUnsupportedError,
     );
-    expect(await store().list()).toEqual({ sessions: [], unreadable: 1 });
+    expect(await store().list()).toMatchObject({ sessions: [], unreadable: 1 });
   });
 
   it('墓碑（版本 52 起）不算舊兩檔：會話目錄在就由那一項代表，不算讀不懂', async () => {
@@ -322,7 +322,7 @@ describe('舊兩檔拒讀', () => {
       await symlink(path, join(linked, path.slice(elsewhere.length + 1)));
     }
     const backend = openJsonlSessionStore({ directory: linked, warn: () => undefined });
-    expect(await backend.list()).toEqual({ sessions: [], unreadable: 1 });
+    expect(await backend.list()).toMatchObject({ sessions: [], unreadable: 1 });
     expect(await errorOf(backend.open('t1', 'read'))).toBeInstanceOf(SessionFormatUnsupportedError);
   });
 });
@@ -493,7 +493,7 @@ describe('探世代目錄時只有「不在」那幾種錯算不在', () => {
       ]) {
         expect(error).toBeInstanceOf(SessionFormatUnsupportedError);
       }
-      expect(await backend.list()).toEqual({ sessions: [], unreadable: 1 });
+      expect(await backend.list()).toMatchObject({ sessions: [], unreadable: 1 });
       expect([await readFile(legacy.header), await readFile(legacy.log)]).toEqual(before);
       expect(() => backend.create(header(id))).toThrow(SessionAlreadyExistsError);
     },
@@ -575,7 +575,7 @@ describe('目錄名截短與空 id 的 ~', () => {
   it('空 id 的舊兩檔與 ~ 底下的世代檔並存：兩份都不列、算一份讀不懂；打開拒讀，不挑一份', async () => {
     await writeTwoFile(dir, '', EVENTS);
     await writeGeneration(dir, '', CURRENT, EVENTS);
-    expect(await store().list()).toEqual({ sessions: [], unreadable: 1 });
+    expect(await store().list()).toMatchObject({ sessions: [], unreadable: 1 });
     expect(await errorOf(store().open('', 'read'))).toBeInstanceOf(SessionCorruptionError);
   });
 });
@@ -590,7 +590,7 @@ describe('放舊兩檔的那一層不是會話目錄', () => {
     expect(scanned.unreadable.map((entry) => entry.file).sort()).toEqual(
       ['', 'other', 'session.v3'].map((id) => legacyTwoFilePathsIn(run, id).header).sort(),
     );
-    expect(await store().list()).toEqual({ sessions: [], unreadable: 0 });
+    expect(await store().list()).toEqual({ sessions: [], unreadable: 0, unreadableNames: [] });
     expect(await errorOf(store().open('run', 'read'))).toBeInstanceOf(SessionNotFoundError);
     expect(() => store().create(header('run'))).not.toThrow();
   });

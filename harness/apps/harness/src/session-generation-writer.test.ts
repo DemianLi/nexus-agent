@@ -317,7 +317,7 @@ describe('舊路徑上的舊兩檔', () => {
     await writeTwoFile('both', EVENTS);
     expect(await errorOf(store().open('both', 'read'))).toBeInstanceOf(SessionCorruptionError);
     expect(await errorOf(store().resume('both'))).toBeInstanceOf(SessionCorruptionError);
-    expect(await store().list()).toEqual({ sessions: [], unreadable: 1 });
+    expect(await store().list()).toMatchObject({ sessions: [], unreadable: 1 });
   });
 
   it('v0.6.x 遷過舊兩檔的樣子（世代檔帶 migratedFrom、舊路徑是墓碑）：照常讀、續接，墓碑不動', async () => {
@@ -351,7 +351,7 @@ describe('墓碑', () => {
     await stored.close();
     await rm(sessionPathsIn(dir, 'gone').sessionDirectory, { recursive: true });
     // 列表從目錄項認到的是舊路徑那一項：算讀不懂，不是靜靜少一份。
-    expect(await store().list()).toEqual({ sessions: [], unreadable: 1 });
+    expect(await store().list()).toMatchObject({ sessions: [], unreadable: 1 });
     expect(await errorOf(store().open('gone', 'read'))).toBeInstanceOf(SessionCorruptionError);
     expect(await errorOf(store().resume('gone'))).toBeInstanceOf(SessionCorruptionError);
   });

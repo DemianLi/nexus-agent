@@ -153,6 +153,11 @@ const ALLOWED: Readonly<Record<string, Entry>> = {
     literals: ['turn/start'],
     why: "人工更正前確認 `turnSeq` 指的是一顆 `turn/start {kind:'message'}`",
   },
+  'apps/harness/src/turn-stats/derive-turns.ts': {
+    identity: 'FOLD_READER',
+    literals: ['turn/start', 'turn/end', 'turn/failed'],
+    why: '輪界問 `foldTurn`；字面值只用來分派每題的結果：提問的內容、`turn/end` 的原因、失敗',
+  },
   'packages/nexus-core/src/conversation-replay.ts': {
     identity: 'FOLD_READER',
     literals: ['turn/start', 'turn/end', 'session/end-seed'],

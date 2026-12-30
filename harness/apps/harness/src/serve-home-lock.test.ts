@@ -118,6 +118,14 @@ async function untilTurnEndIsOnDisk(root: string, threadId: string): Promise<voi
   }
 }
 
+/** 等第一台在背景建好統計表：它在開始聽之後才寫，沒等到就取指紋，會把那幾次寫入算到第二台頭上。 */
+async function untilStatsSettled(server: RunningServe): Promise<void> {
+  await vi.waitFor(
+    async () => expect((await server.turnStats!.query({ filter: {} })).state).toBe('ready'),
+    { timeout: 20_000, interval: 10 },
+  );
+}
+
 /**
  * 模擬寫入佇列慢：把含 `turn/end` 的那一批的 `writeFile` 延後 `ms` 毫秒再真的寫。
  * 產品裡這個延遲是排隊與 fsync 的時間，量不準也壓不住；這裡換成固定值，才能讓「沒等」確定地紅。
@@ -175,6 +183,7 @@ describe('同一個 home 起兩台 serve', () => {
     expect(existsSync(join(dir, PLUGIN_SNAPSHOT_FILE_NAME))).toBe(true);
     // 取基線之前要等第一台寫完：用戶端看到 turn/end 的時候，紀錄的尾巴還沒落盤（見 untilTurnEndIsOnDisk）。
     await untilTurnEndIsOnDisk(dir, 'pinned');
+    await untilStatsSettled(first);
     const before = tree(dir);
 
     // 換一組 `--patch` 的話，沒擋住的第二台會把快照換成自己那一份；這裡不給 `--patch` 也一樣要擋。
@@ -195,6 +204,7 @@ describe('同一個 home 起兩台 serve', () => {
 
     expect(await lastEventType(dir, 'pinned')).toBe('turn/end');
     // 之後不再有第一台自己的寫入：隔一段時間，指紋不變。
+    await untilStatsSettled(first);
     const settled = tree(dir);
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(tree(dir)).toEqual(settled);
