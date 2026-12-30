@@ -52,7 +52,7 @@
 sudo jq '.rows[] | select(.sync != "same")' /var/lib/nexus-agent/plugin-snapshot.json
 ```
 
-`next-thread` 是新對話就會用，`restart` 是要重啟 serve。組合模式（Linux 出貨就是）下改過、新增或重新啟用的 MCP 列是 `restart`。
+`next-thread` 是新對話就會用，`restart` 是要重啟 serve。組合模式（Linux 出貨就是）下改過、新增，或啟動時停用、現在啟用的 MCP 列是 `restart`。
 
 ## 停用或啟用一列
 
@@ -71,7 +71,7 @@ sudo jq '.rows[] | select(.sync != "same")' /var/lib/nexus-agent/plugin-snapshot
 2. 看 `生效：` 那一行。
 
    - 寫「新對話生效」：開一條新對話就會用。已經開著的對話不變。
-   - 寫「待重啟」：[重啟 serve](#重啟-serve)。組合模式開著時，MCP 列除了停用以外都是這一種，因為 MCP server 只照 serve 啟動時的名單連。組合模式是指 `process-model` 那一列寫 `mode: per-thread` 加 `composition: true`。`nexus-plugin` 照疊好的設定判斷（含你帶的 `--patch`），看不到 serve 啟動時的 `--process-model`；serve 另外帶了這個旗標就以旗標為準。
+   - 寫「待重啟」：[重啟 serve](#重啟-serve)。組合模式開著時，MCP 列除了停用以外都是這一種，因為 MCP server 只照 serve 啟動時的名單連。組合模式是指 `process-model` 那一列寫 `mode: per-thread` 加 `composition: true`。`nexus-plugin` 照疊好的設定判斷（含你帶的 `--patch`），看不到 serve 啟動時的 `--process-model`；serve 另外帶了這個旗標就以旗標為準。指令也看不到 serve 啟動時的清單，例如啟動時就開著的列停用再啟用，它照樣講待重啟。兩者講的不同時，以[對照快照](#看現在的清單)為準。
    - 寫「被 --patch 蓋掉」：改那個 `--patch` 檔才有用。
 
 3. 看到「沒有 plugin-snapshot.json」的警告，表示 serve 沒跑過，或你改到別的 home。先確認 `NEXUS_AGENT_HOME` 跟 serve 用的一樣。

@@ -361,7 +361,7 @@ function syncOf(input: {
   return same ? 'same' : 'next-thread';
 }
 
-/** 已儲存的這一列是啟用的 MCP 列，而啟動時寫給宿主的名單沒有它這一份宣告。 */
+/** 已儲存的這一列是啟用的 MCP 列，而啟動時那一份沒有它、停用它，或設定跟現在不同。 */
 function hostListStale(running: SnapshotSource, saved: SnapshotSource, id: string): boolean {
   const declaredIn = (
     source: SnapshotSource,
