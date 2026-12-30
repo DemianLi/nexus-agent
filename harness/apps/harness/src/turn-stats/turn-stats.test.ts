@@ -37,6 +37,9 @@ afterEach(async () => {
   await Promise.all(services.splice(0).map((service) => service.close()));
 });
 
+/** 等背景的事做完：預設只等 1 秒，慢的機器不夠。 */
+const SLOW = { timeout: 20_000, interval: 20 };
+
 /** 執行緒結束了。 */
 const gone = (worker: Worker): boolean => worker.threadId === -1;
 
@@ -78,14 +81,11 @@ async function ready(
   service: TurnStatsService,
   filter: TurnStatsFilter = {},
 ): Promise<TurnStatsReady> {
-  return vi.waitFor(
-    async () => {
-      const result = await service.query({ filter, firstConversations: 100 });
-      if (result.state !== 'ready') throw new Error(result.state);
-      return result;
-    },
-    { timeout: 20_000, interval: 20 },
-  );
+  return vi.waitFor(async () => {
+    const result = await service.query({ filter, firstConversations: 100 });
+    if (result.state !== 'ready') throw new Error(result.state);
+    return result;
+  }, SLOW);
 }
 
 const questions = (result: TurnStatsReady) => result.rows.map((row) => row.question).sort();
@@ -234,11 +234,11 @@ describe('TurnStatsService', () => {
           state: 'unavailable',
           reason: 'failed',
         }),
-      { timeout: 20_000, interval: 20 },
+      SLOW,
     );
     expect(warnings.join('\n')).toContain('整理失敗');
     // 整理失敗的 worker 收掉，不愈積愈多。
-    await vi.waitFor(() => expect(workers.slice(0, -1).every(gone)).toBe(true));
+    await vi.waitFor(() => expect(workers.slice(0, -1).every(gone)).toBe(true), SLOW);
     rmSync(join(home, 'sessions'));
     write('a', one('甲'));
     expect(questions(await ready(service))).toEqual(['甲']);
@@ -288,7 +288,7 @@ describe('TurnStatsService', () => {
     // 只要總數的查詢碰不到壞掉的那張表。
     await vi.waitFor(async () => {
       expect((await again.service.query({ filter: {} })).state).toBe('ready');
-    });
+    }, SLOW);
     return again;
   }
 
@@ -325,7 +325,7 @@ describe('TurnStatsService', () => {
     send(1004, { op: 'rows', refs: [], moment });
     send(1005, { op: 'sync' });
     send(1006, { op: 'select', query, moment });
-    await vi.waitFor(() => expect(replies.some(({ id }) => id === 1006)).toBe(true));
+    await vi.waitFor(() => expect(replies.some(({ id }) => id === 1006)).toBe(true), SLOW);
     const seen = replies.filter(({ id }) => id > 1000);
     expect(seen.map(({ id, type, rebuilt }) => [id, type, rebuilt])).toEqual([
       [1001, 'failure', true],
@@ -361,9 +361,9 @@ describe('TurnStatsService', () => {
       const result = await service.query({ filter: { keyword: '關鍵' } });
       expect(result.state).toBe('ready');
       return result as TurnStatsReady;
-    });
+    }, SLOW);
     const ops = () => post.mock.calls.map(([message]) => message.request.op);
-    await vi.waitFor(() => expect(ops()).toContain('scan'));
+    await vi.waitFor(() => expect(ops()).toContain('scan'), SLOW);
     expect(ops()).not.toContain('select');
     flushing!();
     expect((await pending).totals.turns).toBe(1);
@@ -372,7 +372,7 @@ describe('TurnStatsService', () => {
     const scan = sent.find(({ op }) => op === 'scan')?.scan;
     expect(scan).toBeTypeOf('number');
     expect(sent.find(({ op }) => op === 'select')?.scan).toBe(scan);
-    await vi.waitFor(() => expect(ops().at(-1)).toBe('forget'));
+    await vi.waitFor(() => expect(ops().at(-1)).toBe('forget'), SLOW);
   });
 
   it('等落盤的時候 worker 死了：回 failed，不會一直等', async () => {
@@ -403,8 +403,12 @@ describe('TurnStatsService', () => {
     // 不經對帳直接問：表還在，不是清空之後又補回來的。
     const moment = { asOf: Date.now(), running: [], topics: [] };
     worker.postMessage({ id: 3000, request: { op: 'select', query: { filter: {} }, moment } });
-    await vi.waitFor(() =>
-      expect(replies.find(({ id }) => id === 3000)?.value).toMatchObject({ totals: { turns: 1 } }),
+    await vi.waitFor(
+      () =>
+        expect(replies.find(({ id }) => id === 3000)?.value).toMatchObject({
+          totals: { turns: 1 },
+        }),
+      SLOW,
     );
     expect(warnings.join('\n')).toContain('查詢失敗');
     expect(replies.find((reply) => reply.rebuilt !== undefined)?.rebuilt).toBe(false);
