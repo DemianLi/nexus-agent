@@ -1356,7 +1356,11 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量觀測分頁新的一輪（
   });
 
   test('正在看較早的一輪：看的那一行位置不變，打開的列還開著', async () => {
-    const page = await openOverlay('trace-live', theme, { marks: {} });
+    // 矮視窗：面板一定捲得動。
+    const page = await openOverlay('trace-live', theme, {
+      marks: {},
+      viewport: { width: 1280, height: 500 },
+    });
     await page.locator(`${traceTurn(300)} [data-testid="trace-turn-head"] button`).click();
     const line = page.locator(`${traceTurn(300)} [data-testid="trace-row"]`).nth(3);
     await line.evaluate((el) => el.scrollIntoView({ block: 'center' }));

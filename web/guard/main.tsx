@@ -1030,10 +1030,11 @@ function traceLiveState(rounds: number): ConversationState {
     );
     return turn(n, {
       ...(n === 2 ? { end: 'failed' as const, toolErrors: 1 } : {}),
-      calls: Array.from({ length: 8 }, (_, i) =>
-        call(
-          n * 100 + i,
-          i === 0
+      calls: Array.from({ length: 4 }, (_, i) =>
+        call(n * 100 + i, {
+          time: 1_700_000_000_000 + n * 1000 + i * 220,
+          endTime: 1_700_000_000_000 + n * 1000 + i * 220 + 200,
+          ...(i === 0
             ? {
                 reply: {
                   seq: n * 100,
@@ -1044,8 +1045,8 @@ function traceLiveState(rounds: number): ConversationState {
                   toolCalls: 0,
                 },
               }
-            : {},
-        ),
+            : {}),
+        }),
       ),
     });
   });
