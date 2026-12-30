@@ -89,6 +89,8 @@ function convertValues(
       if (!item.includes('${')) {
         if (isSecretName(key) && item !== '') {
           problem(`${where} 直接寫了值；名字像金鑰的欄位請寫成 \${NAME}，值放憑證檔`);
+        } else if (hasInlineSecret(item)) {
+          problem(`${where} 的值裡直接寫了金鑰`);
         }
         return [[key, item]];
       }
@@ -107,6 +109,10 @@ function convertValues(
         );
         return [];
       }
+      if (hasInlineSecret(prefix)) {
+        problem(`${where} 的前綴裡直接寫了金鑰`);
+        return [];
+      }
       if (field === 'headers' && isSecretName(key) && !SCHEME_PREFIX.test(prefix)) {
         problem(`${where} 的前綴只能是一個像 Bearer 的詞加空格`);
         return [];
@@ -117,26 +123,42 @@ function convertValues(
   );
 }
 
-/** `args` 裡直接寫的金鑰：`--token x`、`--token=x`、`API_KEY=x`、`X-API-Key: x`。 */
+/** 字串裡出現的「名字像金鑰」，含授權 header 的名字。 */
+const SECRET_WORD = /KEY|TOKEN|SECRET|PASSWORD|AUTHORIZATION/iu;
+
+/** 一段字裡的「名字＝值」「名字: 值」，JSON 的 `"名字":"值"` 也算。值只往前看，所以 `--env=API_KEY=x` 兩層都對得到。 */
+const NAMED_VALUE = /([\w.-]+)["']?\s*([=:])\s*(?=["']?[^\s"'&,}])/gu;
+
+/** 一個字串裡空白分開的 `--token x`。 */
+const SPACED_FLAG =
+  /(?:^|\s)-{1,2}[\w.-]*(?:KEY|TOKEN|SECRET|PASSWORD|AUTHORIZATION)[\w.-]*\s+(?!-)\S/iu;
+
+/** 網址帶 `帳號:密碼@`。 */
+const URL_PASSWORD = /:\/\/[^/?#\s]*:[^/?#\s]*@/u;
+
+/** 這個字串裡直接寫了認得出來的金鑰。 */
+function hasInlineSecret(text: string): boolean {
+  if (URL_PASSWORD.test(text) || SPACED_FLAG.test(text)) return true;
+  return [...text.matchAll(NAMED_VALUE)].some((match) => {
+    // `//主機:埠` 與 `倉庫/映像:版本` 不是名字帶值。
+    if (match[2] === ':' && text[match.index - 1] === '/') return false;
+    return SECRET_WORD.test(match[1] as string);
+  });
+}
+
+/** `args` 裡直接寫的金鑰：單一個字串裡的，或旗標與值分成兩個。 */
 function secretArgument(args: readonly unknown[], index: number): boolean {
   const arg = args[index];
   if (typeof arg !== 'string') return false;
-  const equals = arg.indexOf('=');
-  if (equals >= 0 && SECRET_NAME.test(arg.slice(0, equals)) && equals < arg.length - 1) {
-    return true;
-  }
+  if (hasInlineSecret(arg)) return true;
   const next = args[index + 1];
-  if (
+  return (
     arg.startsWith('-') &&
-    equals < 0 &&
-    SECRET_NAME.test(arg) &&
+    !arg.includes('=') &&
+    SECRET_WORD.test(arg) &&
     typeof next === 'string' &&
     !next.startsWith('-')
-  ) {
-    return true;
-  }
-  const header = /^(?:-[^=]*=)?([A-Za-z0-9_-]+):\s*\S/u.exec(arg);
-  return header !== null && isSecretName(header[1] as string);
+  );
 }
 
 /** `url` 的查詢參數與 `#` 後面，名字像金鑰且有值。 */
@@ -211,8 +233,15 @@ function convertServer(
       }
     });
   }
-  if (transport === 'http' && typeof url === 'string' && secretInUrl(url)) {
-    problem('url 的參數名字像金鑰，直接寫了值');
+  if (transport === 'stdio' && typeof command === 'string' && hasInlineSecret(command)) {
+    problem('command 裡直接寫了金鑰');
+  }
+  if (
+    transport === 'http' &&
+    typeof url === 'string' &&
+    (secretInUrl(url) || hasInlineSecret(url))
+  ) {
+    problem('url 裡直接寫了金鑰');
   }
 
   const values =
