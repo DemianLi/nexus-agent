@@ -42,6 +42,10 @@ const NAMESPACE = `${INCLUDE_ROW_ID}:`;
 
 export const treeId = (id: string): string => `${NAMESPACE}${id}`;
 
+/** {@link treeId} 的反向，給訊息用。 */
+export const rowIdOf = (source: string): string =>
+  source.startsWith(NAMESPACE) ? source.slice(NAMESPACE.length) : source;
+
 /**
  * 宿主從樹上讀的服務的契約範圍（#1456 Q2 (a)）：**插件提供、宿主消費**的那一類。
  *
@@ -213,6 +217,8 @@ export interface TreeInput {
   readonly patches: readonly Record<string, unknown>[];
   /** 這一份清單上走橋接的每一列。 */
   readonly rows: readonly TreeRowInput[];
+  /** 清單上啟用、但模組這一次載不進來的列。它們不上樹，只用來分辨不是被拿掉：開著的對話留著它們的事件監聽。 */
+  readonly unloadable?: readonly Pick<TreeRowInput, 'id' | 'module'>[];
   /**
    * 這一份清單掛著落盤（`session-persistence` 那一列啟用著；#1606）。**Cordis 樹在推給 Include 之前**據它掛上或拿掉
    * `session-durability` 那一列：feedback 這種要它的列在同一次收斂裡就判定好，不會先判成等不到服務。葉子的樹據它決定

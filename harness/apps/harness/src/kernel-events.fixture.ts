@@ -47,8 +47,9 @@ export const manifest = defineManifestV2({
   subscribes,
 });
 
-/** 監聽者與工具本體寫下的足跡。 */
-export const trail: string[] = [];
+const shared = globalThis as { eventsProbeTrail?: string[] };
+/** 監聽者與工具本體寫下的足跡。放在 `globalThis`：從暫存檔轉匯出這一份時，模組會另外載一次。 */
+export const trail: string[] = (shared.eventsProbeTrail ??= []);
 /** 訂沒宣告的事件時拋出的訊息。 */
 export const denials: string[] = [];
 /** 最近一次 `apply` 訂 `tools/result` 拿到的退訂函式。 */

@@ -46,7 +46,7 @@ import type {
 } from './plugin-host.js';
 import type { Manifest } from '@nexus/sdk';
 import { RowSubscriptions } from './row-subscriptions.js';
-import type { EndSubscription } from './row-subscriptions.js';
+import type { EndSubscription, ListenerExpiry } from './row-subscriptions.js';
 import { DEFAULT_THREAD_SERVICE_GRANTS, deniedThreadServices } from './thread-service-grants.js';
 import type { ThreadServiceGrants } from './thread-service-grants.js';
 import { ThreadSessions } from './thread-sessions.js';
@@ -283,8 +283,9 @@ export class LeafTree implements FunctionPluginHost {
     rowId: string,
     name: K,
     listener: Events[K],
+    expiry?: ListenerExpiry,
   ): EndSubscription {
-    return this.#subscriptions.add(treeId(rowId), name, listener as Events[EventName]);
+    return this.#subscriptions.add(treeId(rowId), name, listener as Events[EventName], expiry);
   }
 
   kernelSubscriptions(rowId: string): readonly string[] {
@@ -470,7 +471,7 @@ export class LeafTree implements FunctionPluginHost {
     assertNoJsExpr(input.patches, 'patch');
     for (const row of input.rows) assertNoJsExpr(row.config, `${row.id} 的 config`);
     this.#modules = new Map(input.rows.map((row) => [treeId(row.id), row.module]));
-    this.#subscriptions.sync(input.rows);
+    this.#subscriptions.sync(input);
     this.#durable = input.durable === true;
     const toKernel = (row: TreeRowInput): boolean => row.contract === 'v2' && !isModelRow(row);
     await this.#commitKernel(

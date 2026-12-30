@@ -432,7 +432,7 @@ export class PluginTree implements FunctionPluginHost {
     assertNoJsExpr(input.patches, 'patch');
     const only = [...new Set(input.rows.map((row) => row.module))];
     this.#modules = new Map(input.rows.map((row) => [treeId(row.id), row.module]));
-    this.#subscriptions.sync(input.rows);
+    this.#subscriptions.sync(input);
     this.#forgetSettled(input);
     const forced = this.#needsRetry(root, input);
     if (forced) this.#epoch += 1;

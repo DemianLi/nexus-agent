@@ -2,16 +2,12 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { SessionRegistry } from '@nexus/core';
-import type { NexusPlugin } from '@nexus/core';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 
 import type { AssemblyRoot } from './assembly-host.js';
-import type { NexusAssembly } from './cordis-root.js';
 import type { EventInterceptGrants } from './event-intercept-grants.js';
-import { shippedPlugins, withScriptedModel } from './fixtures.js';
 import { EVENTS_ID, EVENTS_TOOL, trail, withdrawal } from './kernel-events.fixture.js';
-import { toAgentInvocation } from './messages.js';
+import { conversations, filePlugin, openHalfway } from './kernel-listener-bench.testkit.js';
 import { loadPluginConfig } from './plugin-config.js';
 import type { LoadedPluginConfig } from './plugin-config.js';
 import type { FunctionPluginHost } from './plugin-host.js';
@@ -51,15 +47,16 @@ export function listenerReconfigureScenarios(
   });
 
   async function start() {
-    const root = await boot({ eventInterceptGrants: new Set([MODULE]) });
     const dir = mkdtempSync(join(tmpdir(), 'nexus-listener-reconfigure-'));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    const plugin = filePlugin(dir, MODULE);
+    const root = await boot({ eventInterceptGrants: new Set([plugin.module]) });
     const shipped = join(dir, 'cordis.yml');
     writeFileSync(shipped, '[]\n', { mode: 0o600 });
     const overlay = join(dir, 'patch.yml');
     // 走 patch 那一層：single 模式的樹只在第一次讀出貨檔。JSON 就是合法的 YAML。
     const list = (row?: { config: object; disabled?: true }): Promise<LoadedPluginConfig> => {
-      const rows = row === undefined ? [] : [{ id: EVENTS_ID, name: MODULE, ...row }];
+      const rows = row === undefined ? [] : [{ id: EVENTS_ID, name: plugin.module, ...row }];
       writeFileSync(overlay, JSON.stringify(rows.length === 0 ? [] : [{ insert: rows }]), {
         mode: 0o600,
       });
@@ -68,11 +65,11 @@ export function listenerReconfigureScenarios(
         { tree: root.tree },
       );
     };
-    let assembly: NexusAssembly | undefined;
-    let opened = 0;
     return {
       attached: () => root.tree.attachedListeners(EVENTS_ID),
       raw: (config: object) => list({ config }),
+      breakModule: plugin.breakIt,
+      repairModule: plugin.repair,
       disable: (label: unknown) => list({ config: { label }, disabled: true }),
       remove: () => list(),
       async configure(label: string, extra: object = {}) {
@@ -80,43 +77,7 @@ export function listenerReconfigureScenarios(
         expect(loaded.dropped).toEqual([]);
         return loaded;
       },
-      /** `before` 排在那一列前面折進對話，拿來把組裝停在一半。 */
-      async open(loaded: LoadedPluginConfig, before: readonly NexusPlugin[] = []) {
-        assembly ??= await root.boot('serve', { plugins: loaded.plugins });
-        const threadId = `thread-${String((opened += 1))}`;
-        const turns = Array.from({ length: 6 }, () => [
-          { content: '叫探針', toolCalls: [{ name: EVENTS_TOOL, args: { veto: false } }] },
-          { content: '完成' },
-        ]).flat();
-        const built = await assembly.create(
-          { live: false },
-          {
-            plugins: withScriptedModel(
-              [
-                ...(await shippedPlugins()),
-                ...before.map((plugin) => ({ plugin })),
-                ...loaded.plugins,
-              ],
-              turns,
-            ),
-          },
-        );
-        const attachment = built.attachSessions(new SessionRegistry(threadId));
-        return {
-          /** 跑一輪，回這一輪留下的足跡。 */
-          async turn(): Promise<string[]> {
-            trail.length = 0;
-            await built.agent.invoke(toAgentInvocation('叫一次'), {
-              configurable: { thread_id: threadId },
-            });
-            return [...trail];
-          },
-          async close() {
-            await attachment.detach();
-            await built.dispose();
-          },
-        };
-      },
+      open: conversations(root, EVENTS_TOOL),
     };
   }
 
@@ -141,27 +102,10 @@ export function listenerReconfigureScenarios(
     expect(one.attached()).toBe(0);
   });
 
-  /** 開一條對話，停在那一列折進去之前。 */
   async function halfway(one: Awaited<ReturnType<typeof start>>, loaded: LoadedPluginConfig) {
-    let arrive!: () => void;
-    let proceed!: () => void;
-    const reached = new Promise<void>((done) => (arrive = done));
-    const gate = new Promise<void>((done) => (proceed = done));
-    const opening = one.open(loaded, [
-      {
-        name: 'halfway-stop',
-        async apply() {
-          arrive();
-          await gate;
-        },
-      },
-    ]);
-    await Promise.race([reached, opening]);
+    const resume = await openHalfway(one.open, loaded);
     expect(one.attached()).toBe(0);
-    return () => {
-      proceed();
-      return opening;
-    };
+    return resume;
   }
 
   it('組裝到一半那一列換了設定：監聽跟工具是同一份', async () => {
@@ -213,6 +157,33 @@ export function listenerReconfigureScenarios(
     await one.disable(3);
     expect(await old.turn()).toEqual(deaf('v1'));
     await old.close();
+  });
+
+  it('模組這一次載不進來：開著的留著，補好之後也在；載不進來時停用或拿掉照樣撤', async () => {
+    const one = await start();
+    const old = await one.open(await one.configure('v1'));
+    one.breakModule();
+    expect((await one.raw({ label: 'v2' })).dropped).toMatchObject([
+      { id: EVENTS_ID, stage: 'module' },
+    ]);
+    expect(await old.turn()).toEqual(heard('v1'));
+
+    one.repairModule();
+    const fresh = await one.open(await one.configure('v2'));
+    expect(await old.turn()).toEqual(heard('v1'));
+    expect(await fresh.turn()).toEqual(heard('v2'));
+
+    one.breakModule();
+    await one.disable('v2');
+    expect(await old.turn()).toEqual(deaf('v1'));
+    expect(await fresh.turn()).toEqual(deaf('v2'));
+
+    one.repairModule();
+    const again = await one.open(await one.configure('v3'));
+    one.breakModule();
+    await one.remove();
+    expect(await again.turn()).toEqual(deaf('v3'));
+    for (const thread of [old, fresh, again]) await thread.close();
   });
 
   it('插件自己退訂：開著的對話也撤掉那一筆；`signal` 中止時順手退訂的算列卸載', async () => {

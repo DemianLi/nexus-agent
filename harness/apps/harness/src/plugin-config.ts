@@ -1729,6 +1729,7 @@ async function loadPluginConfigOnce(
   // `entries` 每一列解析後的 id：先放「宣告的 id 或模組名」，載進來的那幾列等載入器補完號再換成補過的那個。
   const ids = entries.map((row) => row.id ?? row.name);
   const loadedAt: number[] = [];
+  const unloadable: { id: string; module: string }[] = [];
   for (const [position, row] of entries.entries()) {
     try {
       loaded.push({ row, entry: await resolveEntryModule(row, tree?.composition) });
@@ -1738,6 +1739,7 @@ async function loadPluginConfigOnce(
         throw error;
       }
       if (row.disabled === true) continue;
+      if (row.id !== undefined) unloadable.push({ id: row.id, module: row.name });
       dropped.push({
         id: row.id ?? row.name,
         module: row.name,
@@ -1786,7 +1788,7 @@ async function loadPluginConfigOnce(
   const snapshot: TreeSnapshot | undefined =
     tree === undefined
       ? undefined
-      : await tree.sync({ ...treeInputOf(source, ids, bridged), durable });
+      : await tree.sync({ ...treeInputOf(source, ids, bridged), unloadable, durable });
   const ignoredConfig: IgnoredConfig[] = [];
   const rows = new Map<PluginEntry, ListRow>();
   const plugins = loaded.map(({ row, entry }, index): PluginEntry => {

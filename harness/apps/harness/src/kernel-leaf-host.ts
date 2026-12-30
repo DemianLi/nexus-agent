@@ -325,7 +325,9 @@ export function createKernelLeaf(
             );
           }
           tree.authorizeKernelListener(scope.plugin, name);
-          return stageAdoption(scope, () => tree.adoptKernelListener(scope.plugin, name, listener));
+          return stageAdoption(scope, () =>
+            tree.adoptKernelListener(scope.plugin, name, listener, { row: scope.signal, log }),
+          );
         },
       }),
       log: (scope) => ({ info: (message: string) => log(`[${scope.plugin}] ${message}`) }),

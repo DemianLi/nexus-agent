@@ -44,6 +44,7 @@ import {
   HOST_USES_SKILL_SOURCE,
 } from './kernel-host-uses.fixture.js';
 import { OPTIONAL_DURABILITY_ID } from './kernel-optional-durability.fixture.js';
+import { listenerExpiryScenarios } from './kernel-listener-expiry.testkit.js';
 import { listenerReconfigureScenarios } from './kernel-listener-reconfigure.testkit.js';
 import { startPaired } from './kernel-paired.testkit.js';
 import type { Paired } from './kernel-paired.testkit.js';
@@ -1232,6 +1233,7 @@ describe.skipIf(BIN === undefined)(
     });
 
     listenerReconfigureScenarios(async (options) => (await boot(options)).root);
+    listenerExpiryScenarios(boot);
 
     it('不在攔截授權名單上的列訂 waterfall 事件 → 那一列掛不起來', async () => {
       const one = await boot({ eventInterceptGrants: new Set<string>() });

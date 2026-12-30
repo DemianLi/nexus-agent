@@ -95,7 +95,10 @@ export interface EventsHandle<E, N extends keyof E> {
   /**
    * 掛一位監聽者；派發方式照那個事件的宣告。只收 manifest 的 `subscribes` 列的名字，其他回 `Denied`。
    *
-   * @returns 退訂這一筆的函式，開著的對話也撤。沒退訂的在停用或拿掉那一列時撤；只換設定時，開著的對話沿用到收掉為止。
+   * 停用或拿掉那一列時撤。只換設定時，開著的對話沿用這一筆到收掉為止。
+   *
+   * @returns 退訂這一筆的函式，開著的對話也撤。例外：這一列已經卸載（換過設定，`signal` 已中止）之後才叫，不撤開著的對話。
+   *   所以「聽一次就退訂」要自己記聽過了沒，不能只靠它。
    */
   on<K extends N>(name: K, listener: E[K]): () => void;
 }
