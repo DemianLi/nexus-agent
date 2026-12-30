@@ -1189,3 +1189,20 @@ fn a_waiting_row_does_not_bind_a_child_whose_parent_is_still_unloading() {
     assert_eq!(health(&k, "c"), waiting("counter"));
     assert_eq!(SEEN.with(|s| s.borrow().get(&1).copied()), None);
 }
+
+#[test]
+fn a_row_that_loses_two_services_is_reported_with_both() {
+    let two = with_spec(consumer(READ), |spec| {
+        spec.inject.to_mut().push(Inject::new("relayed"))
+    });
+    let other = node("r", Some("relayed"), None, r#"{"relay":true}"#);
+    let (mut k, mut now) = booted(&[provider(1), other]);
+    k.set_log(|line| support::log(line));
+    support::take_log();
+    assert_eq!(commit(&mut k, &mut now, vec![two]), Ok(()));
+    let told = support::take_log();
+    assert_eq!(told.len(), 1, "{told:?}");
+    for service in ["counter", "relayed"] {
+        assert!(told[0].contains(service), "{told:?}");
+    }
+}

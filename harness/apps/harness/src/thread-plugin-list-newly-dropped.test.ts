@@ -110,49 +110,87 @@ describe('重讀交給記錄器的 newlyDropped', () => {
 });
 
 describe('讀清單時掉了的列在日誌講幾次', () => {
+  type Drop = readonly [stage: 'apply' | 'requires', message: string];
+  const missing: Drop = ['requires', '缺服務 甲'];
+  const bad: Drop = ['apply', '提供者給的是壞的'];
+
+  /**
+   * 照順序讀清單，每次 `todo` 掉成 `drops` 裡那樣（`undefined` 是這次沒掉），回每次講了哪幾句。
+   * `elsewhere` 說第幾次改走 `bindElsewhere`（前台綁對話行程時讀磁碟那一條）。
+   */
   async function lines(
-    drops: readonly (readonly [stage: 'apply' | 'requires', message: string])[],
-  ) {
+    drops: readonly (Drop | undefined)[],
+    options: {
+      readonly atStartup?: Drop;
+      readonly elsewhere?: (index: number) => boolean;
+    } = {},
+  ): Promise<string[][]> {
     const dir = tempDir('nexus-told-drops-');
     chmodSync(dir, 0o700);
     const env = { [HARNESS_HOME_ENV]: dir };
-    const startup = await loadDefaultPlugins({ serve: true, env, warn: () => {} });
+    const loaded = await loadDefaultPlugins({ serve: true, env, warn: () => {} });
+    const dropping = (drop: Drop | undefined) => ({
+      ...loaded,
+      dropped:
+        drop === undefined
+          ? []
+          : [{ id: 'todo', module: '@nexus/plugin-todo', stage: drop[0], message: drop[1] }],
+    });
     const left = [...drops];
     const said: string[] = [];
     const reading = createThreadPluginList({
-      load: () => {
-        const [stage, message] = left.shift()!;
-        const dropped = [{ id: 'todo', module: '@nexus/plugin-todo', stage, message }];
-        return Promise.resolve({ ...startup, dropped });
-      },
-      startup,
+      load: () => Promise.resolve(dropping(left.shift())),
+      startup: dropping(options.atStartup),
       trialDropped: [],
       audit: { live: false },
       startupRead: [],
       log: (line) => void said.push(line),
+      publishSnapshot: () => undefined,
     });
     const told: string[][] = [];
-    for (const _ of drops) {
+    for (const index of drops.keys()) {
       said.length = 0;
-      await reading.read();
+      if (options.elsewhere?.(index) === true) await reading.bindElsewhere(String(index), []);
+      else await reading.read();
       told.push(said.filter((line) => line.includes('這一列沒掛上')));
     }
     return told;
   }
+  const counts = async (...args: Parameters<typeof lines>) =>
+    (await lines(...args)).map((said) => said.length);
 
   it('先是掛失敗、之後變成缺服務：再講一次、指名缺的服務；同一個原因不重講，缺的換了再講', async () => {
     const told = await lines([
-      ['apply', '提供者給的是壞的'],
+      bad,
       ['apply', '同一份宣告換了個說法'],
-      ['requires', '缺服務 甲'],
-      ['requires', '缺服務 甲'],
+      missing,
+      missing,
       ['requires', '缺服務 乙'],
     ]);
     expect(told.map((said) => said.length)).toEqual([1, 0, 1, 0, 1]);
     expect(told[0]![0]).toContain('直到它的設定改了');
-    expect(told[2]![0]).toContain('直到它缺的有列提供');
+    expect(told[2]![0]).toContain('直到它或它依賴的列改了');
     expect(told[2]![0]).toContain('缺服務 甲');
     expect(told[4]![0]).toContain('缺服務 乙');
+  });
+
+  it('中間恢復過，或換過原因，同一個原因再出現要再講', async () => {
+    expect(await counts([missing, undefined, bad, missing])).toEqual([1, 0, 1, 1]);
+    expect(await counts([missing, undefined, missing, missing])).toEqual([1, 0, 1, 0]);
+    expect(await counts([missing, bad, missing, bad, bad])).toEqual([1, 1, 1, 1, 0]);
+  });
+
+  it('啟動時就掉的列，第一條對話不重講；原因換了才講', async () => {
+    const drops = [missing, missing, ['requires', '缺服務 乙']] as const;
+    expect(await counts(drops, { atStartup: missing })).toEqual([0, 0, 1]);
+  });
+
+  it('讀清單與前台綁對話交錯：同一個原因只講一次，任一條看到恢復都算恢復', async () => {
+    const drops = [missing, missing, missing, undefined, missing];
+    for (const odd of [0, 1]) {
+      const elsewhere = (index: number) => index % 2 === odd;
+      expect(await counts(drops, { elsewhere })).toEqual([1, 0, 0, 0, 1]);
+    }
   });
 });
 
