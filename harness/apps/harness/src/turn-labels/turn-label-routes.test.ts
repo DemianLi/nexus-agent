@@ -516,4 +516,10 @@ describe('主題只能停用不能刪', () => {
     });
     expect(((await huge.json()) as { message: string }).message).toContain('body_too_large');
   });
+
+  it('放寬的只有清單：更正的本文超過 64 KiB 不收', async () => {
+    const rig = setup();
+    const response = await rig.correct('dev', 'of-alice', { pad: 'x'.repeat(64 * 1024) });
+    expect(((await response.json()) as { message: string }).message).toContain('body_too_large');
+  });
 });

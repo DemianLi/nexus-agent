@@ -6,6 +6,7 @@
  */
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -13,6 +14,31 @@ import { SESSION_LOG_FORMAT_VERSION } from '@nexus/core';
 import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
 
 import { sessionPathsIn } from '../jsonl-session-store.js';
+import type { TurnStats, TurnStatsQuery } from './turn-stats-query.js';
+
+/** 起 serve 時帶上 `turn-stats-probe.mjs` 的 `node` 旗標。 */
+export function probeArgs(socket: string): readonly string[] {
+  const probe = new URL('./turn-stats-probe.mjs', import.meta.url);
+  probe.searchParams.set('socket', socket);
+  return ['--import', probe.href];
+}
+
+/** 對探針送一件事，回它的 JSON。連不上就 reject。 */
+export function askProbe(
+  socket: string,
+  body: { readonly query?: TurnStatsQuery; readonly hammer?: boolean },
+): Promise<Awaited<ReturnType<TurnStats['query']>>> {
+  return new Promise((resolve, reject) => {
+    const outgoing = request({ socketPath: socket, method: 'POST' }, (incoming) => {
+      const chunks: Buffer[] = [];
+      incoming.on('data', (chunk: Buffer) => chunks.push(chunk));
+      incoming.on('error', reject);
+      incoming.on('end', () => resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))));
+    });
+    outgoing.on('error', reject);
+    outgoing.end(JSON.stringify(body));
+  });
+}
 
 export const CWD = '/work/project';
 

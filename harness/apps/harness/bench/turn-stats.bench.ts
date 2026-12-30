@@ -4,10 +4,12 @@
  * 1. 第一次整理、重啟後整理各要多久，準備好之後各種查詢多久回第一批。查詢一律算進「有一條對話不回應」等滿的落盤時限；
  * 2. 另一條對話看見第一個字的時間：閒著、正在整理、連續查詢三種輪流量，比中位數。
  *
+ * per-thread 那一組要 `NEXUS_SUPERVISOR_BIN`（旁邊要有 `nexus-host`），沒設就跳過。
+ *
  * 日誌分兩種形狀：`tools` 的大小幾乎都是工具結果（常見的），`text` 全是回答的文字（關鍵字要掃的最多，最壞的）。
  */
 
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -22,9 +24,10 @@ import { projectKey, sessionPathsIn } from '../src/jsonl-session-store.js';
 import { liveModelPatch } from '../src/log-derived-history.fixture.js';
 import { LIVE_API_KEY_ENV } from '../src/live-model.js';
 import { drainTurn } from '../src/measure/ws-deflate.js';
+import { SUPERVISOR, usePerThread } from '../src/per-thread.fixture.js';
 import { runServe } from '../src/serve-run.js';
 import type { RunningServe } from '../src/serve-run.js';
-import { LogScript, writeLog } from '../src/turn-stats/turn-stats.fixture.js';
+import { askProbe, LogScript, probeArgs, writeLog } from '../src/turn-stats/turn-stats.fixture.js';
 import { STATS_FLUSH_TIMEOUT_MS, TurnStatsService } from '../src/turn-stats/turn-stats.js';
 import type { TurnStats, TurnStatsQuery } from '../src/turn-stats/turn-stats-query.js';
 import { QUERY_BUDGET_MS, TTFT_INCREASE_BUDGET_RATIO } from './budgets.js';
@@ -93,6 +96,73 @@ async function untilReady(stats: TurnStats): Promise<number> {
     if (result.state === 'ready') return performance.now() - started;
     if (result.state === 'unavailable') throw new Error(result.reason);
     await sleep(20);
+  }
+}
+
+/** 假端點：收到請求後過 `delayMs` 才吐第一個字。 */
+function modelEndpoint(delayMs: number): ReturnType<typeof listenHttp> {
+  return listenHttp((request, response) => {
+    request.resume();
+    request.on('end', () => {
+      const chunk = (delta: object, finish: string | null): string =>
+        sseChunk({ id: 'x' }, { choices: [{ index: 0, delta, finish_reason: finish }] });
+      setTimeout(() => {
+        response.writeHead(200, { 'content-type': 'text/event-stream' });
+        response.write(chunk({ role: 'assistant', content: '好' }, null));
+        response.write(chunk({}, 'stop'));
+        response.end('data: [DONE]\n\n');
+      }, delayMs);
+    });
+  });
+}
+
+let conversations = 0;
+
+/** 新開一條對話暖身一題，再量幾次「送出到看見第一個字」。 */
+async function sample(client: WireClient, into: number[]): Promise<void> {
+  conversations += 1;
+  const thread = `ttft-${String(conversations)}`;
+  const events = await client.openEvents(thread);
+  await client.runStart(thread, '暖身');
+  await drainTurn(events);
+  for (let index = 0; index < TTFT_PER_ROUND; index += 1) {
+    const started = performance.now();
+    await client.runStart(thread, '你好');
+    for (;;) {
+      const { value } = await events.next();
+      const data = (value as { method?: string; params?: { data?: { event?: string } } }) ?? {};
+      if (data.method === 'messages' && data.params?.data?.event === 'content-block-delta') break;
+    }
+    into.push(performance.now() - started);
+    await drainTurn(events);
+  }
+  await events.return?.(undefined);
+}
+
+interface Samples {
+  readonly idle: number[];
+  readonly building: number[];
+  readonly querying: number[];
+  /** 對照：剛啟動、表已經整理好。 */
+  readonly restarted?: number[];
+}
+
+const noSamples = (): Samples => ({ idle: [], building: [], querying: [] });
+
+/** 印出來；`delayMs` 是 0 的只印不判：沒有模型立刻就回，那一組只看純粹多了幾毫秒，分母小、機器的雜訊就會超過預算。 */
+function report(samples: Samples, delayMs: number): void {
+  const idle = median(samples.idle);
+  // 剛啟動時預熱的行程也在搶 CPU，那段時間量的要跟一樣剛啟動、但不必整理的比。
+  const justStarted = samples.restarted === undefined ? idle : median(samples.restarted);
+  for (const [name, values] of Object.entries(samples) as [string, number[]][]) {
+    const at = median(values);
+    const base = name === 'building' ? justStarted : idle;
+    const increase = at / base - 1;
+    console.log(
+      `${name}：中位數 ${at.toFixed(1)} ms（比 ${base.toFixed(1)} ms 多 ${(increase * 100).toFixed(1)}%），${String(values.length)} 次`,
+    );
+    if (name !== 'restarted' && delayMs > 0)
+      expect.soft(increase, name).toBeLessThan(TTFT_INCREASE_BUDGET_RATIO);
   }
 }
 
@@ -166,48 +236,12 @@ describe.each(['tools', 'text'] as const)('日誌形狀 %s', (shape) => {
   });
 
   it.each(MODEL_DELAYS_MS)('第一個字，模型 %i 毫秒才吐第一個字', async (delayMs) => {
-    const endpoint = await listenHttp((request, response) => {
-      request.resume();
-      request.on('end', () => {
-        const chunk = (delta: object, finish: string | null): string =>
-          sseChunk({ id: 'x' }, { choices: [{ index: 0, delta, finish_reason: finish }] });
-        setTimeout(() => {
-          response.writeHead(200, { 'content-type': 'text/event-stream' });
-          response.write(chunk({ role: 'assistant', content: '好' }, null));
-          response.write(chunk({}, 'stop'));
-          response.end('data: [DONE]\n\n');
-        }, delayMs);
-      });
-    });
+    const endpoint = await modelEndpoint(delayMs);
     // 假 key，只送到上面那個 loopback 端點。
     vi.stubEnv(LIVE_API_KEY_ENV, 'nvapi-fake-for-loopback-only');
     const patch = join(home, 'live.patch.yml');
     writeFileSync(patch, liveModelPatch(endpoint.baseUrl, ''));
-    const samples = { idle: [] as number[], building: [] as number[], querying: [] as number[] };
-    let conversations = 0;
-
-    /** 新開一條對話暖身一題，再量幾次「送出到看見第一個字」。 */
-    async function sample(client: WireClient, into: number[]): Promise<void> {
-      conversations += 1;
-      const thread = `ttft-${String(delayMs)}-${String(conversations)}`;
-      const events = await client.openEvents(thread);
-      await client.runStart(thread, '暖身');
-      await drainTurn(events);
-      for (let index = 0; index < TTFT_PER_ROUND; index += 1) {
-        const started = performance.now();
-        await client.runStart(thread, '你好');
-        for (;;) {
-          const { value } = await events.next();
-          const data = (value as { method?: string; params?: { data?: { event?: string } } }) ?? {};
-          if (data.method === 'messages' && data.params?.data?.event === 'content-block-delta')
-            break;
-        }
-        into.push(performance.now() - started);
-        await drainTurn(events);
-      }
-      await events.return?.(undefined);
-    }
-
+    const samples = noSamples();
     for (let round = 0; round < TTFT_ROUNDS; round += 1) {
       for (const suffix of ['', '-wal', '-shm']) {
         rmSync(join(home, `turn-stats.sqlite${suffix}`), { force: true });
@@ -238,13 +272,63 @@ describe.each(['tools', 'text'] as const)('日誌形狀 %s', (shape) => {
     vi.unstubAllEnvs();
     await endpoint.close({ closeAllConnections: true });
 
-    const idle = median(samples.idle);
-    for (const [name, values] of Object.entries(samples)) {
-      const at = median(values);
-      console.log(
-        `${name}：中位數 ${at.toFixed(1)} ms（${((at / idle - 1) * 100).toFixed(1)}%），${String(values.length)} 次`,
-      );
-      expect.soft(at / idle - 1, name).toBeLessThan(TTFT_INCREASE_BUDGET_RATIO);
+    report(samples, delayMs);
+  });
+});
+
+/**
+ * 出貨版的 per-thread：前台、每條對話與監督行程各是一個行程。`building` 緊接在啟動之後量，那時預熱的行程也在起，所以是偏高的一邊。
+ * 查詢經測試探針送（`turn-stats-probe.mjs`）。
+ */
+describe.skipIf(SUPERVISOR === undefined)('per-thread', () => {
+  const { start, clientOf } = usePerThread();
+
+  it.each(MODEL_DELAYS_MS)('第一個字，模型 %i 毫秒才吐第一個字', async (delayMs) => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'nx-stats-pt-')));
+    const home = join(dir, 'home', 'harness-home');
+    const socket = join(dir, 's');
+    const endpoint = await modelEndpoint(delayMs);
+    const samples = { ...noSamples(), restarted: [] };
+    const keyword: TurnStatsQuery = { filter: { keyword: '採購' }, firstConversations: 20 };
+    try {
+      fill(join(home, 'sessions', projectKey(dir)), dir, 'tools');
+      for (let round = 0; round < TTFT_ROUNDS; round += 1) {
+        for (const suffix of ['', '-wal', '-shm']) {
+          rmSync(join(home, `turn-stats.sqlite${suffix}`), { force: true });
+        }
+        const boot = async () => {
+          const running = await start([], '', undefined, [], {
+            dir,
+            liveBaseUrl: endpoint.baseUrl,
+            nodeArgs: probeArgs(socket),
+          });
+          const stop = async (): Promise<void> => {
+            const exited = new Promise((resolve) => running.child.once('exit', resolve));
+            running.child.kill('SIGTERM');
+            await exited;
+          };
+          return { client: await clientOf(await running.loginUrl(1)), stop };
+        };
+        const state = async () => (await askProbe(socket, { query: { filter: {} } })).state;
+        const { client, stop } = await boot();
+        await sample(client, samples.building);
+        expect(await state(), '量的時候還在整理').toBe('building');
+        while ((await state()) !== 'ready') await sleep(50);
+        await sample(client, samples.idle);
+        await askProbe(socket, { hammer: true, query: keyword });
+        await sample(client, samples.querying);
+        await askProbe(socket, { hammer: false });
+        // 閒著的查詢前後都量，機器愈跑愈慢時不會全算到查詢頭上。
+        await sample(client, samples.idle);
+        await stop();
+        const again = await boot();
+        await sample(again.client, samples.restarted!);
+        await again.stop();
+      }
+      report(samples, delayMs);
+    } finally {
+      await endpoint.close({ closeAllConnections: true });
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });
