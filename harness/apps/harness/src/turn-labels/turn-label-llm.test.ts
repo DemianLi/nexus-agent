@@ -381,6 +381,7 @@ describe('截斷', () => {
   it('上限小到問題一個字都留不下：不送', () => {
     expect(frameTurn(DEFAULT_TURN_TOPICS, '長', '', 10)).toBeUndefined();
     expect(frameTurn(DEFAULT_TURN_TOPICS, '長', '', 27)).toBeUndefined();
+    expect(frameTurn(DEFAULT_TURN_TOPICS, '', '', 10)).toBeUndefined();
     expect(frameTurn(DEFAULT_TURN_TOPICS, '', '答', 27)).toMatchObject({ answerTruncated: true });
   });
 
@@ -1216,5 +1217,12 @@ describe('重貼', () => {
     expect(needsLabel(log.events, start.seq, 4)).toBe(true);
     expect(needsLabel(log.events, start.seq, 3)).toBe(false);
     expect(needsLabel(log.events, start.seq, undefined)).toBe(false);
+    log.append('turn/label', {
+      turnSeq: start.seq,
+      topic: 'data',
+      status: 'answered',
+      topicsVersion: 3,
+    });
+    expect(needsLabel(log.events, start.seq, 4)).toBe(false);
   });
 });
