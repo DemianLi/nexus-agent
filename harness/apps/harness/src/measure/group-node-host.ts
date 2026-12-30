@@ -11,10 +11,11 @@
  * @module
  */
 
-import { createRequire } from 'node:module';
+import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { createConnection } from 'node:net';
 import type { Socket } from 'node:net';
-import { performance, monitorEventLoopDelay } from 'node:perf_hooks';
+import { totalmem } from 'node:os';
+import { PerformanceObserver, monitorEventLoopDelay, performance } from 'node:perf_hooks';
 import v8 from 'node:v8';
 import vm from 'node:vm';
 
@@ -35,6 +36,7 @@ import { createKernelLeaf } from '../kernel-leaf-host.js';
 import { startPairLeaf } from '../pair-leaf.js';
 import { openPeerSocketAuth } from '../peer-socket-auth.js';
 import { runServe } from '../serve-run.js';
+import { defaultLogBudgetBytes } from '../session-log-budget.js';
 import { SupervisorRequestGate } from '../supervisor-request-gate.js';
 
 const POLL_MS = 1_000;
@@ -49,7 +51,10 @@ type Command =
       readonly ctl: string;
       readonly argv: string[];
     }
-  | { readonly op: 'stats' | 'gc' | 'eld-start' | 'eld-read'; readonly id: number }
+  | {
+      readonly op: 'stats' | 'gc' | 'eld-start' | 'eld-read' | 'gc-start' | 'gc-read';
+      readonly id: number;
+    }
   | { readonly op: 'block'; readonly id: number; readonly ms: number };
 
 const say = (message: Record<string, unknown>): void => void process.send?.(message);
@@ -219,12 +224,64 @@ function keepDispatcher(): void {
 
 const eld = monitorEventLoopDelay({ resolution: 10 });
 
+/**
+ * 產品算會話日誌額度的那一刻讀到什麼：`session-log-budget.ts` 的 `readMemory()` 叫 `getHeapStatistics()`，在這裡看著它的回值，不改它。
+ * 額度本身產品只在拒收的訊息裡印，打得開的那幾次只有這樣拿得到；算式用產品的 `defaultLogBudgetBytes`。
+ */
+const heapStatistics = v8.getHeapStatistics;
+v8.getHeapStatistics = () => {
+  const heap = heapStatistics();
+  if (new Error('誰叫的').stack?.includes('readMemory') === true) {
+    const constrained = process.constrainedMemory();
+    const host = totalmem();
+    say({
+      event: 'budget',
+      at: Date.now(),
+      heapLimit: heap.heap_size_limit,
+      heapUsed: heap.used_heap_size,
+      budgetBytes: defaultLogBudgetBytes({
+        memoryLimitBytes: constrained > 0 && constrained < host ? constrained : host,
+        rssBytes: process.memoryUsage.rss(),
+        heapLimitBytes: heap.heap_size_limit,
+        heapUsedBytes: heap.used_heap_size,
+      }),
+    });
+  }
+  return heap;
+};
+syncBuiltinESMExports();
+
+setInterval(() => {
+  const { heapUsed, heapTotal, external, arrayBuffers } = process.memoryUsage();
+  say({ event: 'sample', at: Date.now(), heapUsed, heapTotal, external, arrayBuffers });
+}, 250).unref();
+
+/** GC：Node 的 `gc` 條目，`kind` 1 是小回收、4 是大回收、8 是增量標記的一步、16 是弱回呼。 */
+const collected = { count: 0, totalMs: 0, maxMs: 0, major: 0, majorMs: 0, minor: 0, minorMs: 0 };
+const note = (entries: readonly { duration: number; detail?: unknown }[]): void => {
+  for (const { duration, detail } of entries) {
+    collected.count += 1;
+    collected.totalMs += duration;
+    collected.maxMs = Math.max(collected.maxMs, duration);
+    const { kind } = detail as { kind: number };
+    if (kind === 4) {
+      collected.major += 1;
+      collected.majorMs += duration;
+    } else if (kind === 1) {
+      collected.minor += 1;
+      collected.minorMs += duration;
+    }
+  }
+};
+const observer = new PerformanceObserver((list) => note(list.getEntries()));
+observer.observe({ entryTypes: ['gc'] });
+
 function stats(): Record<string, unknown> {
   const handles: Record<string, number> = {};
   for (const name of process.getActiveResourcesInfo()) handles[name] = (handles[name] ?? 0) + 1;
   const listeners: Record<string, number> = {};
   for (const name of process.eventNames()) listeners[String(name)] = process.listenerCount(name);
-  const heap = v8.getHeapStatistics();
+  const heap = heapStatistics();
   return {
     heapUsed: heap.used_heap_size,
     heapTotal: heap.total_heap_size,
@@ -263,6 +320,15 @@ async function run(command: Command): Promise<unknown> {
       return undefined;
     case 'eld-read':
       return { maxMs: eld.max / 1e6, p99Ms: eld.percentile(99) / 1e6 };
+    case 'gc-start':
+      note(observer.takeRecords());
+      for (const key of Object.keys(collected) as (keyof typeof collected)[]) collected[key] = 0;
+      return undefined;
+    case 'gc-read':
+      // 條目排在下一個 tick 才進觀察者。
+      await new Promise((resolve) => setImmediate(resolve));
+      note(observer.takeRecords());
+      return { ...collected };
     case 'block': {
       const until = performance.now() + command.ms;
       while (performance.now() < until);

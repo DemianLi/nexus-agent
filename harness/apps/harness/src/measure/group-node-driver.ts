@@ -65,6 +65,9 @@ import { isRootDelta, kbField, refusalOf, rootEnd, waitServeUrl } from './switch
 
 export const HARNESS = fileURLToPath(new URL('../..', import.meta.url));
 const NATIVE = join(HARNESS, '../../native');
+/** 被量的 Node 的 `--max-old-space-size`（MiB）；沒給就是出貨 systemd 單元檔的 2867。 */
+export const HEAP_MB = Number(process.env.HEAP_MB ?? '2867');
+/** 啟動器一律照出貨值跑，只有被量的 Node 換掉旗標（{@link GroupOptions.heapMb}）：上限太低時死的要是被量的那一個。 */
 export const NODE_FLAGS = ['--max-old-space-size=2867'];
 const ROOT_DIR = process.env.ROOT_DIR ?? '/tmp/gn';
 export const OUT = process.env.OUT ?? '/tmp/gn-out';
@@ -93,6 +96,24 @@ export const llm = {
   /** 自證用：有值就不管誰問，一律用這一格的字回。 */
   collideAs: undefined as number | undefined,
   firstMs: 200,
+  /** `true`：認得產品的摘要請求，回一份固定的摘要。沒開就是上一次的行為（照舊腳本回，見報告）。 */
+  answerSummary: false,
+  summaries: 0,
+  /** `prompt_tokens` 怎麼算：`quarter` 是整份 body 四字元一個（上一次的）；`cjk` 是非 ASCII 一字一個、其餘四字元一個。 */
+  tokens: 'quarter' as 'quarter' | 'cjk',
+  maxPromptTokens: 0,
+};
+
+/** 型錄裡假模型那一列的窗口與輸出上限；第 2 項換成 32K。 */
+export const modelRow = { contextWindow: 700_045, maxTokens: 16_384 };
+
+/** 產品的 `SUMMARY_INSTRUCTION` 開頭那一句。 */
+const SUMMARY_MARK = 'You are now acting as a compaction engine';
+const SUMMARY_TEXT = `## Primary Request and Intent\n${'- 量測用的摘要：整理重點並列出下一步要做的事。\n'.repeat(40)}`;
+const promptTokens = (raw: string): number => {
+  if (llm.tokens === 'quarter') return Math.ceil(raw.length / 4);
+  const wide = raw.match(/\P{ASCII}/gu)?.length ?? 0;
+  return wide + Math.ceil((raw.length - wide) / 4);
 };
 
 interface ChatMessage {
@@ -126,25 +147,30 @@ async function answer(req: IncomingMessage, res: ServerResponse): Promise<void> 
     created: Math.floor(Date.now() / 1000),
     model: body.model,
   };
-  const usage = { prompt_tokens: Math.ceil(raw.length / 4), completion_tokens: 200 };
+  const usage = { prompt_tokens: promptTokens(raw), completion_tokens: 200 };
+  llm.maxPromptTokens = Math.max(llm.maxPromptTokens, usage.prompt_tokens);
   const total = { ...usage, total_tokens: usage.prompt_tokens + 200 };
   const at = body.messages.findLastIndex(
     (m) => m.role === 'user' && parseScript(textOf(m.content)) !== undefined,
   );
   const script = at === -1 ? undefined : parseScript(textOf(body.messages[at]!.content));
-  if (body.tools === undefined || script === undefined) {
-    // 標題那一類不帶工具的請求。
+  const summarizing =
+    llm.answerSummary && textOf(body.messages.at(-1)?.content).includes(SUMMARY_MARK);
+  if (summarizing) llm.summaries += 1;
+  if (body.tools === undefined || script === undefined || summarizing) {
+    // 標題那一類不帶工具的請求，與摘要。
+    const short = summarizing ? SUMMARY_TEXT : '量測標題';
     if (body.stream === true) {
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       const send = (o: unknown): boolean => res.write(`data: ${JSON.stringify(o)}\n\n`);
-      send({ ...base, choices: [{ index: 0, delta: { role: 'assistant', content: '量測標題' } }] });
+      send({ ...base, choices: [{ index: 0, delta: { role: 'assistant', content: short } }] });
       send({ ...base, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] });
       send({ ...base, choices: [], usage: total });
       res.end('data: [DONE]\n\n');
       return;
     }
     res.writeHead(200, { 'content-type': 'application/json' });
-    const message = { role: 'assistant', content: '量測標題' };
+    const message = { role: 'assistant', content: short };
     res.end(
       JSON.stringify({
         ...base,
@@ -233,8 +259,8 @@ const patchText = (extra: string): string => `- id: live-model
       backoff: { initialDelayMs: 500, maxDelayMs: 10000, jitterRatio: 0.1 }
     models:
       - id: 'nvidia/nemotron-3-super-120b-a12b'
-        contextWindow: 700045
-        maxTokens: 16384
+        contextWindow: ${String(modelRow.contextWindow)}
+        maxTokens: ${String(modelRow.maxTokens)}
         input: [text]
         reasoningEfforts: { off: null, default: default }
         tokenizer: { digits: single }
@@ -367,6 +393,8 @@ export interface Reading {
   readonly spawners: Mem;
   readonly nodes: number;
   readonly count: number;
+  /** 讀的時刻（`Date.now()`），用來對上 Node 自己的 {@link HeapSample}。 */
+  readonly at: number;
 }
 
 function childrenOf(parents: ReadonlySet<number>): Map<number, string> {
@@ -403,6 +431,7 @@ export function read(subject: Subject): Reading {
     spawners: sum(spawners),
     nodes: nodes.length,
     count: compositions.length,
+    at: Date.now(),
   };
 }
 
@@ -460,7 +489,7 @@ export async function runTurn(
     const response = await client.runStart(thread, userText(script));
     acceptMs = now() - t0;
     const code = refusalOf(response);
-    if (code !== undefined) return done('refused', '', code);
+    if (code !== undefined) return done('refused', '', JSON.stringify(response));
     let state = emptyConversation();
     for await (const event of events) {
       const at = now();
@@ -537,7 +566,27 @@ function until<T>(what: string, ms: number, promise: Promise<T>): Promise<T> {
   ]).finally(() => clearTimeout(timer));
 }
 
+/** Node 自己每 250 毫秒送一筆（`group-node-host.ts`）；同步卡住時沒有，所以看得到隔多久。 */
+export interface HeapSample {
+  readonly at: number;
+  readonly heapUsed: number;
+  readonly heapTotal: number;
+  readonly external: number;
+  readonly arrayBuffers: number;
+}
+
+/** 產品算會話日誌額度那一刻讀到的數（`defaultLogBudgetBytes`），量具在 Node 裡攔下來的。 */
+export interface BudgetSeen {
+  readonly at: number;
+  readonly heapLimit: number;
+  readonly heapUsed: number;
+  readonly budgetBytes: number;
+}
+
 export class Group implements Subject {
+  readonly samples: HeapSample[] = [];
+  readonly budgets: BudgetSeen[] = [];
+  readonly #compositions = new Set<{ proc: ChildProcess; exit: Promise<unknown> }>();
   readonly at: Layout;
   readonly node: ChildProcess;
   readonly logFile: string;
@@ -554,7 +603,7 @@ export class Group implements Subject {
   #command = 0;
   #generation = 1;
 
-  private constructor(at: Layout, argv: LauncherArgv, tag: string) {
+  private constructor(at: Layout, argv: LauncherArgv, tag: string, heapMb: number) {
     this.at = at;
     this.#argv = argv;
     mkdirSync(at.run, { recursive: true, mode: 0o700 });
@@ -570,7 +619,10 @@ export class Group implements Subject {
     this.#host.stdin!.write(frame(encodeHostCommand({ type: 'hello', version: PROTOCOL_VERSION })));
     const tmp = join(at.run, 't1');
     mkdirSync(tmp, { mode: 0o700 });
-    const flags = this.#argv.conversation.filter((arg) => arg.startsWith('--max-old-space-size'));
+    const flags = this.#argv.conversation
+      .filter((arg) => arg.startsWith('--max-old-space-size'))
+      .map(() => `--max-old-space-size=${String(heapMb)}`);
+    if (flags.length !== 1) throw new Error('啟動器沒有把 heap 旗標交給對話行程');
     this.spawnedAt = now();
     this.node = spawn(NODE, [...flags, 'lib/measure/group-node-host.js'], {
       cwd: HARNESS,
@@ -581,12 +633,19 @@ export class Group implements Subject {
       this.exited = { code, signal };
       this.#emit({ event: 'node-exit' });
     });
-    this.node.on('message', (message) => this.#emit(message as Record<string, unknown>));
+    // 行程死掉時，還沒送出去的 IPC 會以 `error` 回來；死活看 `exited`。
+    this.node.on('error', () => undefined);
+    this.node.on('message', (message) => {
+      const got = message as Record<string, unknown>;
+      if (got.event === 'sample') this.samples.push(got as unknown as HeapSample);
+      else if (got.event === 'budget') this.budgets.push(got as unknown as BudgetSeen);
+      else this.#emit(got);
+    });
   }
 
-  static async start(tag: string, rows?: string): Promise<Group> {
+  static async start(tag: string, rows?: string, heapMb = HEAP_MB): Promise<Group> {
     const at = layout(rows);
-    const group = new Group(at, await launcherArgv(at), tag);
+    const group = new Group(at, await launcherArgv(at), tag, heapMb);
     await Promise.all([
       until('宿主 ready', 20_000, group.#hostReady()),
       until(
@@ -687,7 +746,10 @@ export class Group implements Subject {
     const compositionExit = new Promise<{ code: number | null; signal: string | null }>((resolve) =>
       composition.once('exit', (code, signal) => resolve({ code, signal })),
     );
+    const tracked = { proc: composition, exit: compositionExit };
+    this.#compositions.add(tracked);
     void compositionExit.then((exit) => {
+      this.#compositions.delete(tracked);
       this.slots.delete(slot);
       this.#tellHost({ type: 'revoke', pid: compositionPid });
       log(`格 ${String(slot)} 的組合行程 ${String(compositionPid)} 結束`, exit);
@@ -925,6 +987,11 @@ export class Group implements Subject {
       slot.composition.kill('SIGKILL');
       await slot.compositionExit;
       await slot.release();
+    }
+    // 開到一半失敗的那幾格沒有進 `slots`。
+    for (const { proc, exit } of [...this.#compositions]) {
+      proc.kill('SIGKILL');
+      await exit;
     }
     this.#host.kill('SIGKILL');
     rmSync(this.at.dir, { recursive: true, force: true });

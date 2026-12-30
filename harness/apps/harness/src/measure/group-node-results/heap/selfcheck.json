@@ -1,0 +1,39 @@
+{
+  "scenario": "heap-selfcheck",
+  "node": "v22.24.0",
+  "model": { "contextWindow": 700045, "maxTokens": 16384 },
+  "tokens": "quarter",
+  "answerSummary": false,
+  "runs": [
+    {
+      "capMiB": 128,
+      "round": 1,
+      "heapLimitMiB": 176,
+      "turns": 3,
+      "death": {
+        "step": "第 4 輪",
+        "code": null,
+        "signal": "SIGABRT",
+        "fatal": [
+          "FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory"
+        ],
+        "lastGc": [
+          "[12766:0x14d91000]    18746 ms: Mark-Compact 124.5 (133.1) -> 118.7 (133.3) MB, pooled: 0 MB, 55.25 / 0.00 ms  (average mu = 0.271, current mu = 0.132) allocation failure; scavenge might not succeed",
+          "[12766:0x14d91000]    18815 ms: Mark-Compact 120.7 (133.3) -> 118.3 (128.8) MB, pooled: 6 MB, 64.97 / 0.01 ms  (average mu = 0.171, current mu = 0.059) allocation failure; scavenge might not succeed"
+        ],
+        "last": { "heapUsed": 124.1, "heapTotal": 135.3, "external": 4.8, "arrayBuffers": 0.9 }
+      },
+      "maxHeapTotalMiB": 145.3,
+      "maxExternalMiB": 24.5
+    },
+    {
+      "capMiB": 512,
+      "round": 1,
+      "heapLimitMiB": 560,
+      "turns": 40,
+      "death": null,
+      "maxHeapTotalMiB": 326.8,
+      "maxExternalMiB": 26
+    }
+  ]
+}
