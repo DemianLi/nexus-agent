@@ -9,6 +9,7 @@ import { RightSidebarToggle } from '@/app/right-sidebar/right-sidebar';
 import { OverviewView } from '@/features/trace/overview-view';
 import { TRACE_MORE_TURNS_LABEL, TURN_PAGE } from '@/features/trace/panel';
 import { TRACE_LOCATE_LABEL } from '@/features/trace/row';
+import { TRACE_PULL_LABEL } from '@/features/trace/pull-control';
 import { ROW_PAGE, TurnGroup } from '@/features/trace/groups';
 import { traceModel } from '@/features/trace/view';
 import { createTrajectoryPuller } from '@/features/trace/trajectory-pull';
@@ -993,5 +994,95 @@ describe('判斷的兩個方向', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: /^模型呼叫 #1/ }));
     expect(screen.queryByRole('button', { name: new RegExp(TRACE_LOCATE_LABEL) })).toBeNull();
+  });
+});
+
+describe('載入細節之後的焦點', () => {
+  /** `n` 句話；推送只有第 `n` 輪的細節，前面都是摘要（內文在對話裡，各自成一組）。`pending` 是投影還沒跟上的一句。 */
+  function history(n: number, pending = false): ConversationState {
+    const script = new Script();
+    const frames: Event[] = [];
+    for (let i = 1; i <= n; i += 1) {
+      frames.push(
+        script.running(),
+        ...script.human(`history-${i * 100}`, `第 ${i} 句`),
+        ...script.ai(`a${i}`, { text: `第 ${i} 則回覆` }),
+        script.completed(),
+      );
+    }
+    if (pending) frames.push(script.running(), ...script.human('inbox:new', '新的一句'));
+    const last = turn(n, {
+      calls: [
+        call(n * 10, {
+          reply: {
+            seq: n * 10 + 1,
+            time: T,
+            messageId: `run-a${n}`,
+            textChars: 1,
+            reasoningChars: 0,
+            toolCalls: 0,
+          },
+        }),
+      ],
+    });
+    return withTrajectory(
+      reduceAll(emptyConversation(), frames),
+      script,
+      view([last], { digests: Array.from({ length: n - 1 }, (_, i) => digest(i + 1)) }),
+    );
+  }
+
+  /** 打開最舊那一輪、按「載入這一輪的細節」；拉取停著，等呼叫端放行。 */
+  async function loading() {
+    const waiting = new Map<number, () => void>();
+    const puller = createTrajectoryPuller(
+      {
+        trajectoryTurn: (_thread, query) =>
+          new Promise((resolve) => {
+            const n = query.seq! / 100;
+            waiting.set(query.seq!, () =>
+              resolve({ kind: 'ok', result: { turns: [turn(n)], seq: 9_000 } }),
+            );
+          }),
+      },
+      't',
+    );
+    const store = createConversationStore(history(TURN_PAGE));
+    localStorage.setItem(LAYOUT_KEY_PREFIX + 't', JSON.stringify(open));
+    render(
+      <WithRightSidebar sources={{ conversation: store, trajectoryPull: puller }}>
+        <RightSidebarToggle />
+      </WithRightSidebar>,
+    );
+    await act(async () => {});
+    const oldest = () => groups().find((g) => g.getAttribute('data-seq') === '100');
+    fireEvent.click(rowButton(oldest()!));
+    const button = within(oldest()!).getByRole('button', { name: TRACE_PULL_LABEL });
+    button.focus();
+    fireEvent.click(button);
+    await act(async () => {});
+    const arrive = () => act(async () => waiting.get(100)!());
+    return { store, oldest, arrive };
+  }
+
+  it('讀取中那一輪被擠到「顯示更早的輪」後面：拉回來照樣展開，焦點落在它的標題', async () => {
+    const { store, oldest, arrive } = await loading();
+    // 先是投影還沒跟上的一句，下一次更新直接多出兩輪。
+    await act(async () => store.set(history(TURN_PAGE, true)));
+    await act(async () => store.set(history(TURN_PAGE + 2)));
+    expect(oldest()).toBeUndefined();
+    await arrive();
+    expect(document.activeElement).toBe(oldest()!.querySelector('[data-reveal-target]'));
+  });
+
+  it('讀取中讀者已經把焦點放到別處：拉回來不搶，也不把那一輪打開', async () => {
+    const { oldest, arrive } = await loading();
+    fireEvent.click(rowButton(oldest()!));
+    const outside = document.body.appendChild(document.createElement('input'));
+    outside.focus();
+    await arrive();
+    expect(document.activeElement).toBe(outside);
+    expect(isOpen(oldest()!)).toBe(false);
+    outside.remove();
   });
 });

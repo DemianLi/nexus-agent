@@ -303,4 +303,13 @@ describe('useReadingLine', () => {
     expect(view.getByTestId('pane').scrollTop).toBe(50);
     vi.unstubAllGlobals();
   });
+
+  it('按在一行上：同一格裡上面長高，照樣補', () => {
+    const view = render(<Pane tops={[20]} />);
+    const row = view.getByText('0');
+    row.focus();
+    fireEvent.click(row);
+    view.rerender(<Pane tops={[70]} />);
+    expect(view.getByTestId('pane').scrollTop).toBe(50);
+  });
 });

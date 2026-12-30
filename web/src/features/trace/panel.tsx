@@ -241,7 +241,6 @@ const Timeline = memo(function Timeline({
     } else if (revealIn === 'turns' && placed !== undefined) {
       const text = failure === undefined ? undefined : `${TRACE_PULL_FAILED_TEXT}${failure}`;
       setNotice(text);
-      if (text !== undefined) setAnnounced(text);
       const at = model.turns.findIndex((turn) => turn.seq === placed.seq);
       setShown((count) => Math.max(count, model.turns.length - at));
       const turn = model.turns[at];
@@ -366,7 +365,8 @@ const Timeline = memo(function Timeline({
     const at = model.turns.findIndex((turn) => turn.seq === seq);
     // 拉回來的那一輪收著（或在「顯示更早的輪」後面）就先打開它，畫出來之後再交焦點。
     const turn = model.turns[at];
-    if (turn && !opened.has(turn.key) && focusLost()) {
+    const hidden = model.turns.length - at > shown;
+    if (turn && (hidden || !opened.has(turn.key)) && focusLost()) {
       setShown((count) => Math.max(count, model.turns.length - at));
       open(turn.key, true);
       return;
@@ -375,7 +375,7 @@ const Timeline = memo(function Timeline({
     handoff.land(group?.querySelector<HTMLElement>('[data-reveal-target]') ?? section.current, {
       scroll: true,
     });
-  }, [pull, model, opened, open, handoff]);
+  }, [pull, model, shown, opened, open, handoff]);
   const statusFor = useMemo(
     () =>
       pull === undefined || puller === undefined ? undefined : (seq: number) => statusOf(pull, seq),
