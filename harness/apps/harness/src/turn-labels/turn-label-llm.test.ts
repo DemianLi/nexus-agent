@@ -1043,6 +1043,8 @@ describe('多個主題', () => {
       ['data', 'general'],
       ['data'],
     ]);
+    // 讀回來的標籤也一樣：一個的時候沒有這個 key。
+    expect(effectiveTurnLabels(log.events).get(one!.turnSeq)).not.toHaveProperty('topics');
   });
 
   it('最長的 5 個 id 的回答在輸出上限內（一個 token 至少一個位元組）', () => {

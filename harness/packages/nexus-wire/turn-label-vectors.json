@@ -210,6 +210,22 @@
       }
     },
     {
+      "name": "清單：mergedInto 不是合法的 id",
+      "schema": "TurnTopicListSchema",
+      "body": {
+        "version": 2,
+        "topics": [
+          { "id": "a", "label": "甲" },
+          { "id": "b", "label": "乙", "mergedInto": "A B" }
+        ]
+      }
+    },
+    {
+      "name": "更正：topics 裡的 id 有大寫",
+      "schema": "TurnLabelCorrectSchema",
+      "body": { "threadId": "t-1", "turnSeq": 1, "topics": ["A"] }
+    },
+    {
       "name": "清單：addedVersion 是 0",
       "schema": "TurnTopicListSchema",
       "body": { "version": 1, "addedVersion": 0, "topics": [{ "id": "a", "label": "甲" }] }
