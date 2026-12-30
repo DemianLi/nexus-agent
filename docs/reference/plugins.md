@@ -36,6 +36,7 @@
 | `thread-title-llm` | 帶 `--live` 時由模型產生標題，見[模型連線](live-model.md#標題) | 開 | 可以 | 重啟 | 不產生標題 |
 | `turn-label-llm` | 帶 `--live` 時替每一題貼主題和「答了沒」，見[每輪標籤](turn-labels.md) | 關 | 可以 | 重啟 | 不貼標籤 |
 | `thread-search` | 側欄按內容搜尋以前的對話。出廠 `openAt: never`，沒在搜，見[下面](#thread-search) | 開 | 可以 | 重啟 | 搜尋一律失敗 |
+| `turn-stats` | 統計的日期照哪個時區切，見[下面](#turn-stats) | 開 | 關不掉 | 重啟 | 起不來 |
 | `session-reference` | 用 `@` 引用別的對話時的上限 | 開 | 關不掉 | 重啟 | 起不來 |
 | `thread-capacity` | 對話數、閒置時間和會話日誌的上限，見[容量與記憶體](capacity.md) | 開 | 關不掉 | 重啟 | `per-thread` 起不來，`single` 回到出廠值 |
 | `memory-gauge` | 把記憶體用量寫進伺服器日誌，見[容量與記憶體](capacity.md#記憶體讀數與警告) | 開 | 可以 | 重啟 | 當作沒寫 |
@@ -222,6 +223,15 @@
 - 英文不分大小寫，連續空白算一個。
 - `never` 時沒有對話可搜會回空的結果；關掉整列則一律失敗。兩種情況網頁都改成只比標題。
 - 對話不落盤時一律搜不到。
+
+### `turn-stats`
+
+| 欄位 | 出廠值 | 沒寫時 | 可填 | 說明 |
+| --- | --- | --- | --- | --- |
+| `timeZone` | `Asia/Taipei` | `Asia/Taipei` | IANA 時區名稱，或 `UTC` | 一天從哪裡切。整台 serve 同一個 |
+
+- 統計的日期和 [`nexus-label-backfill`](turn-labels.md#nexus-label-backfill) 只寫日期的 `--from`、`--to` 都照它。
+- 改了不用重建統計表，存的是時刻。
 
 ### `session-reference`
 

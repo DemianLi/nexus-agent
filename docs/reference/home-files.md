@@ -48,6 +48,7 @@ serve 自己產生，還原時有沒有都可以。不要手動改。
 | `host-plugins.json` | 宿主行程的插件清單。`per-thread` 每次啟動重寫 |
 | `composition-tree.json` | 組合行程要讀的服務清單。每次啟動重寫 |
 | `mcp-approval-<雜湊>.json` | MCP 工具的核准設定。設定一變就多一個檔，舊的不會自動清 |
+| `turn-stats.sqlite` | 統計用的表，從會話日誌整理出來，另有 `-wal`、`-shm` 兩個附屬檔。**裡面有提問與回答的原文**，權限是 `0600`。serve 停著時可以刪，下次啟動會重建 |
 | `run/` | 行程之間的 socket 和暫存。serve 停著時可以刪 |
 | `cache/` | 縮圖等快取。serve 停著時可以刪 |
 | `serve.lock` | 確保一個資料目錄只有一台 serve |
@@ -91,5 +92,6 @@ serve 自己產生，還原時有沒有都可以。不要手動改。
 
 - `thread-organization.json`、`thread-deletions.json`、`config-hash-key.json` 在關掉會話日誌時不會讀。
 - `thread-deletions.json` 不檢查權限。
+- `turn-stats.sqlite` 壞了會自己刪掉重建，不影響啟動。1,000 條、共 1 GB 的日誌約要 10 秒，這段時間還查不到統計。
 - `sessions/` 和 `attachments/` 用到才讀，壞了只影響那一條對話或那一個檔。
 - `.credentials.yaml` 多了不認得的頂層欄位，或整份只有註解，不算壞。

@@ -1,6 +1,9 @@
 import {
   appendFileSync,
   chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -10,7 +13,7 @@ import {
 import { join } from 'node:path';
 import * as sqlite from 'node:sqlite';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { openJsonlSessionStore, projectKey, sessionPathsIn } from '../jsonl-session-store.js';
 import { createSessionLogBudget } from '../session-log-budget.js';
@@ -23,10 +26,29 @@ import { TurnTable, TurnTableCorruptError } from './turn-table.js';
 import type { QueryMoment, TurnTableOptions } from './turn-table.js';
 import type { TurnStatsFilter, TurnStatsQuery } from './turn-stats-query.js';
 
+/** 對帳每讀一次刪除紀錄之前叫一次，`count` 是第幾次。 */
+const beforeDeletionsRead = vi.hoisted(() => ({
+  run: undefined as ((count: number) => Promise<void>) | undefined,
+  count: 0,
+}));
+vi.mock('../thread-deletion.js', async (original) => {
+  const real = await original<typeof import('../thread-deletion.js')>();
+  return {
+    ...real,
+    readThreadDeletionState: async (path: string) => {
+      beforeDeletionsRead.count += 1;
+      await beforeDeletionsRead.run?.(beforeDeletionsRead.count);
+      return real.readThreadDeletionState(path);
+    },
+  };
+});
+
 const { tempDir } = useTempDirs();
 const tables: TurnTable[] = [];
 afterEach(() => {
   for (const table of tables.splice(0)) table.close();
+  beforeDeletionsRead.run = undefined;
+  beforeDeletionsRead.count = 0;
 });
 
 const KEY = projectKey(CWD);
@@ -42,6 +64,8 @@ class Home {
   readonly warnings: string[] = [];
   /** 讀過本文的對話，照先後。 */
   readonly read: string[] = [];
+  /** 找到檔、還沒讀本文的那一刻。 */
+  beforeRead: (id: string) => void = () => {};
   readonly deletions = new ThreadDeletions({
     home: this.root,
     sessionsRoot: this.sessionsRoot,
@@ -66,6 +90,7 @@ class Home {
         holdForSession: (id, bytes) => budget.holdForSession(id, bytes),
         reserveForRead: (id, bytes) => {
           this.read.push(id);
+          this.beforeRead(id);
           return budget.reserveForRead(id, bytes);
         },
       },
@@ -377,6 +402,49 @@ describe('對帳', () => {
     rmSync(sessionPathsIn(home.sessionsDir, 'a').sessionDirectory, { recursive: true });
     expect(await table.sync()).toEqual(['a']);
     expect(asked(table).sort()).toEqual(['乙', '甲']);
+  });
+
+  it('列完才刪掉的：發現刪除紀錄變了就重列，這一次就標成已刪除', async () => {
+    const home = new Home();
+    home.write('a', one('甲'));
+    const table = home.open();
+    beforeDeletionsRead.run = async (count) => {
+      if (count === 2) await home.delete('a');
+    };
+    expect(await table.sync()).toEqual([]);
+    expect(select(table).rows).toMatchObject([{ question: '甲', deleted: true }]);
+  });
+
+  it('列完、讀本文之前被搬走的：重列一次就在新的地方讀到', async () => {
+    const home = new Home();
+    home.write('a', one('甲'));
+    const table = home.open();
+    const from = sessionPathsIn(home.sessionsDir, 'a').sessionDirectory;
+    home.beforeRead = () => {
+      if (!existsSync(from)) return;
+      mkdirSync(join(home.deletedRoot, KEY), { recursive: true });
+      renameSync(from, sessionPathsIn(join(home.deletedRoot, KEY), 'a').sessionDirectory);
+    };
+    expect(await table.sync()).toEqual([]);
+    expect(select(table).rows).toMatchObject([{ question: '甲', deleted: true }]);
+  });
+
+  it('搬到一半留下的副本不另外報', async () => {
+    const home = new Home();
+    home.write('a', one('甲'));
+    const { sessionDirectory } = sessionPathsIn(home.sessionsDir, 'a');
+    mkdirSync(join(home.deletedRoot, KEY), { recursive: true });
+    cpSync(sessionDirectory, join(home.deletedRoot, KEY, 'a.partial'), { recursive: true });
+    expect(await home.open().sync()).toEqual([]);
+  });
+
+  it('太大、額度放不下的算讀不了', async () => {
+    const home = new Home();
+    home.write('a', one('甲'));
+    home.write('b', one('乙', '長'.repeat(5_000)));
+    const table = home.open({ logBudget: createSessionLogBudget(4_000) });
+    expect(await table.sync()).toEqual(['b']);
+    expect(asked(table)).toEqual(['甲']);
   });
 
   it('確定不在了才刪列；會話目錄整個不在時一條都不刪', async () => {
