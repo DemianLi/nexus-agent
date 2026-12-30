@@ -129,6 +129,8 @@ export interface ThreadPluginListOptions {
    * **不拋**：寫不出來不能讓一條 thread 建不起來，由實作自己吞掉並記日誌。省略就不算。
    */
   readonly publishSnapshot?: (snapshot: PluginSnapshot) => Promise<void> | void;
+  /** serve 實際跑在組合模式：對照快照把改過的 MCP 列記成待重啟。 */
+  readonly composition?: boolean;
   /** 算快照用的時間，測試給固定的。省略即現在。 */
   readonly now?: () => Date;
   /**
@@ -342,6 +344,9 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
   // 啟動時那一份的「執行中」：讀清單那一步掉的，加試組那一步掉的。
   const runningSource: SnapshotSource = {
     entries: startup.entries,
+    ...(startup.mcpDeclarationDigests !== undefined && {
+      mcpDeclarationDigests: startup.mcpDeclarationDigests,
+    }),
     ids: startup.ids,
     plugins: startup.plugins,
     rows: startup.rows,
@@ -369,6 +374,9 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
     }
     return {
       entries: loaded.entries,
+      ...(loaded.mcpDeclarationDigests !== undefined && {
+        mcpDeclarationDigests: loaded.mcpDeclarationDigests,
+      }),
       ids: loaded.ids,
       plugins,
       rows: loaded.rows,
@@ -403,6 +411,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
       running: runningSource,
       saved: saved === undefined ? runningSource : savedSourceOf(saved),
       generatedAt: now(),
+      ...(options.composition === true && { composition: true }),
       ...(liveTable !== undefined &&
         options.liveVersions?.sign !== undefined && {
           live: { rows: liveTable.rows(), sign: options.liveVersions.sign },

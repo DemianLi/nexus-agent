@@ -283,7 +283,7 @@ import { opsEndpointsPlugin } from './settings/ops-endpoints.js';
 import { embedLoginPlugin } from './settings/embed-login.js';
 import { loggerConsolePlugin } from './settings/logger-console.js';
 import { attachmentImagesPlugin } from './settings/attachment-images.js';
-import { PROCESS_MODELS, processModelPlugin } from './settings/process-model.js';
+import { compositionModeOn, PROCESS_MODELS, processModelPlugin } from './settings/process-model.js';
 import { launchProcessModel, SUPERVISOR_RUN_DIR } from './process-launcher.js';
 import type { CompositionLaunch } from './process-launcher.js';
 import {
@@ -1487,6 +1487,11 @@ async function startServer(
           warn(`[對照快照] 這一次不列活著的設定版本：${errorMessage(error)}`);
           return undefined;
         });
+  // serve 實際跑在組合模式嗎：看起起來的是哪一種行程，旗標蓋過設定的結果已經反映在裡面。
+  const compositionMode = compositionModeOn(
+    options.front !== undefined || options.composition !== undefined ? 'per-thread' : 'single',
+    startupSetting(plugins, processModelPlugin),
+  );
   const threadPluginList = createThreadPluginList({
     load: (warn) =>
       loadDefaultPlugins(
@@ -1503,6 +1508,7 @@ async function startServer(
     trialDrops: assemblyDropsOf(loaded, trial.dropped),
     recorder: failureRecorder,
     audit,
+    composition: compositionMode,
     // 起動期讀的那幾列：名單與分類表同一份（`plugin-row-classes.ts`），上面 `startupSetting` 那幾行讀的就是它們。
     startupRead: STARTUP_READERS,
     ...(options.front !== undefined && {
@@ -2870,7 +2876,7 @@ async function startServer(
   const mcpHostReport =
     front === undefined
       ? undefined
-      : startupSetting(plugins, processModelPlugin).composition
+      : compositionMode
         ? startCompositionMcpReport(mcpReportOptions(front))
         : startMcpHostReport(mcpReportOptions(front));
 
