@@ -1,6 +1,7 @@
 import { emptyConversation, reduceAll } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 
+import { toolTitle } from '@/features/tool';
 import { Script } from '@/test/conversation-frames';
 import {
   call,
@@ -15,7 +16,10 @@ import {
 import {
   APPROVAL_LANE_LABEL,
   MODEL_LANE_LABEL,
+  TOOL_LANE_LABEL,
   type TimelineSpan,
+  coveredMs,
+  laneSecondsText,
   packLanes,
   placeSpan,
   sameSpans,
@@ -38,60 +42,35 @@ function toolSpan(key: string, name: string, start: number, end?: number): Timel
 }
 
 const laneOf = (lanes: ReturnType<typeof packLanes>) =>
-  lanes.map((lane) => [lane.label, lane.spans.map((span) => span.key)]);
+  lanes.map((lane) => [lane.label, lane.layers.map((layer) => layer.map((span) => span.key))]);
 
-describe('packLanes：泳道排法', () => {
-  it('同名連續呼叫共用一條（前一段收在後一段開始之前或同一刻）', () => {
+describe('packLanes：一類一組、重疊疊層', () => {
+  it('不同工具同一類；不重疊（含頭尾相接）的同一層', () => {
     const lanes = packLanes([
       toolSpan('a', 'ls', T, T + 100),
-      toolSpan('b', 'ls', T + 100, T + 200),
+      toolSpan('b', 'grep', T + 100, T + 200),
       toolSpan('c', 'ls', T + 300, T + 400),
     ]);
-    expect(laneOf(lanes)).toEqual([['ls', ['a', 'b', 'c']]]);
+    expect(laneOf(lanes)).toEqual([[TOOL_LANE_LABEL, [['a', 'b', 'c']]]]);
   });
 
-  it('同名平行的另開一條，第二條起加序號', () => {
+  it('重疊的另開一層；空出來之後下一段放回第一層放得下的', () => {
     const lanes = packLanes([
       toolSpan('a', 'ls', T, T + 300),
       toolSpan('b', 'ls', T + 100, T + 200),
-      toolSpan('c', 'ls', T + 150, T + 400),
+      toolSpan('c', 'grep', T + 150, T + 400),
+      toolSpan('d', 'ls', T + 250, T + 500),
     ]);
-    expect(laneOf(lanes)).toEqual([
-      ['ls', ['a']],
-      ['ls（2）', ['b']],
-      ['ls（3）', ['c']],
-    ]);
+    expect(laneOf(lanes)).toEqual([[TOOL_LANE_LABEL, [['a'], ['b', 'd'], ['c']]]]);
   });
 
-  it('平行的那條空出來之後，下一段放回第一條放得下的', () => {
-    const lanes = packLanes([
-      toolSpan('a', 'ls', T, T + 300),
-      toolSpan('b', 'ls', T + 100, T + 200),
-      toolSpan('c', 'ls', T + 250, T + 400),
-    ]);
-    expect(laneOf(lanes)).toEqual([
-      ['ls', ['a']],
-      ['ls（2）', ['b', 'c']],
-    ]);
-  });
-
-  it('不同名的不共用，即使時間上不重疊', () => {
-    const lanes = packLanes([
-      toolSpan('a', 'ls', T, T + 100),
-      toolSpan('b', 'grep', T + 200, T + 300),
-    ]);
-    expect(laneOf(lanes)).toEqual([
-      ['ls', ['a']],
-      ['grep', ['b']],
-    ]);
-  });
-
-  it('還沒收的段一直佔著：後面同名的另開', () => {
+  it('還沒收的段一直佔著那一層', () => {
     const lanes = packLanes([toolSpan('a', 'ls', T), toolSpan('b', 'ls', T + 5_000, T + 6_000)]);
-    expect(laneOf(lanes)).toEqual([
-      ['ls', ['a']],
-      ['ls（2）', ['b']],
-    ]);
+    expect(laneOf(lanes)).toEqual([[TOOL_LANE_LABEL, [['a'], ['b']]]]);
+  });
+
+  it('沒有段的類不出現', () => {
+    expect(packLanes([])).toEqual([]);
   });
 
   it('泳道順序是模型、核准等待、工具；重試前的等待跟模型呼叫同一類', () => {
@@ -133,9 +112,9 @@ describe('packLanes：泳道排法', () => {
     ]);
     const lanes = packLanes(spans);
     expect(laneOf(lanes)).toEqual([
-      [MODEL_LANE_LABEL, ['call-5', 'retry-5-1', 'call-9']],
-      [APPROVAL_LANE_LABEL, ['approval-7']],
-      ['edit_file', ['tool-c1']],
+      [MODEL_LANE_LABEL, [['call-5', 'retry-5-1', 'call-9']]],
+      [APPROVAL_LANE_LABEL, [['approval-7']]],
+      [TOOL_LANE_LABEL, [['tool-c1']]],
     ]);
   });
 });
@@ -166,7 +145,7 @@ describe('timelineSpans：段', () => {
     ]);
     const approval = spans.find((span) => span.kind === 'approval')!;
     const run = spans.find((span) => span.key === 'tool-c1')!;
-    expect(approval).toMatchObject({ start: T + 1_000, end: T + 2_000, name: '核准 edit_file' });
+    expect(approval).toMatchObject({ start: T + 1_000, end: T + 2_000, name: '等核准 編輯檔案' });
     expect(approval.end).toBeLessThanOrEqual(run.start);
     expect(approval.rowKey).toBe('signal-1000');
   });
@@ -205,7 +184,7 @@ describe('timelineSpans：段', () => {
       {
         key: 'approval-1000',
         kind: 'approval',
-        name: '核准 edit_file',
+        name: '等核准 編輯檔案',
         start: T + 1_000,
         rowKey: 'signal-1000',
       },
@@ -234,8 +213,8 @@ describe('timelineSpans：段', () => {
       ['call-5', 'call-error', '模型呼叫 #3', false],
       ['call-6', 'call-aborted', '模型呼叫 #4', false],
       ['call-7', 'call', '模型呼叫 #5', true],
-      ['tool-c1', 'tool', 'ls', true],
-      ['tool-c9', 'tool-error', 'bash', false],
+      ['tool-c1', 'tool', '讀取', true],
+      ['tool-c9', 'tool-error', '工具', false],
     ]);
     expect(spans.find((span) => span.key === 'tool-c1')!.fallbackRowKey).toBe('call-7');
     expect(spans.find((span) => span.key === 'tool-c9')!.fallbackRowKey).toBeUndefined();
@@ -276,7 +255,7 @@ describe('timelineSpans：段', () => {
       kind: 'retry-wait',
       name: '重試 2/3 前的等待',
       start: T + 10,
-      rowKey: 'retry-5-2',
+      rowKey: 'call-5',
     });
   });
 });
@@ -479,5 +458,90 @@ describe('sameSpans：逐欄比', () => {
 
   it('後一組比較長、前面都一樣：不同', () => {
     expect(sameSpans([base], [base, { ...base, key: 'tool-b' }])).toBe(false);
+  });
+});
+
+describe('coveredMs：長條實際蓋住的時間', () => {
+  const axis = { start: T, end: T + 20_000 };
+  const ms = (...list: TimelineSpan[]) =>
+    coveredMs(
+      list.map((span) => placeSpan(span, axis)),
+      axis,
+    );
+  const at = (from: number, to?: number) => toolSpan(`${from}-${to}`, 'ls', T + from, to && T + to);
+
+  it('兩個同時開始的工具 0.4 秒與 1.1 秒：1.1 秒（完全重疊不重複算）', () => {
+    const total = ms(at(1, 401), at(1, 1_101));
+    expect(total).toBe(1_100);
+    expect(laneSecondsText(total)).toBe('1.1 秒');
+  });
+
+  it.each([
+    ['部分重疊', [at(0, 600), at(400, 1_000)], 1_000],
+    ['頭尾相接', [at(0, 400), at(400, 1_000)], 1_000],
+    ['中間有空檔', [at(0, 400), at(600, 1_000)], 800],
+    ['還在跑：終點跟時間軸同一個', [at(15_000), at(16_000, 17_000)], 5_000],
+    ['起點早於軸頭：收在軸頭', [{ ...at(0, 1_000), start: T - 500 }], 1_000],
+  ] as const)('%s', (_name, list, expected) => {
+    expect(ms(...list)).toBe(expected);
+  });
+
+  const model = (kind: TimelineSpan['kind'], from: number, to?: number): TimelineSpan => ({
+    ...at(from, to),
+    kind,
+  });
+
+  it('模型呼叫 17 秒裡等了 2 秒重試：15 秒', () => {
+    const total = ms(model('call', 1, 17_001), model('retry-wait', 3_000, 5_000));
+    expect(total).toBe(15_000);
+    expect(laneSecondsText(total)).toBe('15 秒');
+  });
+
+  it('落在兩次嘗試之間、不在呼叫裡的等待：不從呼叫扣，也不算進來', () => {
+    expect(ms(model('call', 0, 1_000), model('retry-wait', 2_000, 4_000))).toBe(1_000);
+  });
+
+  it('還在等的重試：扣到時間軸的終點', () => {
+    expect(ms(model('call', 0), model('retry-wait', 18_000))).toBe(18_000);
+  });
+});
+
+describe('laneSecondsText', () => {
+  it.each([
+    [0, '0 ms'],
+    [999, '999 ms'],
+    [1_000, '1 秒'],
+    [1_199, '1.1 秒'],
+    [9_999, '9.9 秒'],
+    [10_900, '10 秒'],
+    [65_000, '1 分 05 秒'],
+  ])('%i → %s', (ms, text) => {
+    expect(laneSecondsText(ms)).toBe(text);
+  });
+});
+
+describe('timelineSpans：名稱與重試跳到哪', () => {
+  it('工具用 toolTitle，對不到的（MCP）照它回的字；重試那一段跳到它的呼叫列', () => {
+    const spans = timelineSpans([
+      {
+        firstCall: 1,
+        turn: turn(0, {
+          calls: [
+            call(5, {
+              retries: [
+                { seq: 6, time: T, retryId: 'r', retry: 1, maxRetries: 3, code: 'RATE_LIMIT' },
+              ],
+              tools: [tool('a', { name: 'read_file' }), tool('b', { name: 'mcp__x__y' })],
+            }),
+          ],
+        }),
+      },
+    ]);
+    expect(spans.map((span) => span.name).slice(2)).toEqual([
+      toolTitle('read_file'),
+      toolTitle('mcp__x__y'),
+    ]);
+    expect(toolTitle('read_file')).not.toBe('read_file');
+    expect(spans[1]).toMatchObject({ kind: 'retry-wait', rowKey: 'call-5' });
   });
 });

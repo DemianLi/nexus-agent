@@ -62,7 +62,7 @@ function mount(state: ConversationState, layout: SidebarLayout = traceOpen()) {
  * 一整輪真實形狀的對話（折真的 frame）：人說話、思考、讀檔、回覆、核准、改檔、失敗、壓縮、收尾。
  * `decided` 為 false 時沒有那則本地的決定——那是重新整理之後的樣子。
  */
-function conversation(decided = true): ConversationState {
+function conversation(decided = true, summary?: string): ConversationState {
   const script = new Script();
   const asked = reduceAll(emptyConversation(), [
     script.running(),
@@ -78,7 +78,12 @@ function conversation(decided = true): ConversationState {
     script.finished('c2', '已改'),
     script.started('c3', 'glob', { pattern: '**/*.md' }),
     script.failed('c3', '沒有權限', 'EACCES'),
-    script.custom(COMPACTION, { seq: 9, cutoff: 4, saved: true }),
+    script.custom(COMPACTION, {
+      seq: 9,
+      cutoff: 4,
+      saved: true,
+      ...(summary === undefined ? {} : { summary }),
+    }),
     ...script.ai('c', { text: '都處理好了。' }),
     script.completed(),
   ]);
@@ -126,6 +131,40 @@ describe('觀測分頁：內容', () => {
     expect(within(cards[0]!).getByRole('button', { expanded: true })).toBeTruthy();
   });
 
+  it('能點開的列定位鈕收在展開區、寫「在對話中查看」；不能點開的列鈕留在右邊', async () => {
+    mount(conversation(true, '摘要內容'));
+    await act(async () => {});
+    const byKind = (kind: string) => rows().find((row) => row.getAttribute('data-kind') === kind)!;
+    // 決定是一行字：收著就有鈕（圖示鈕，沒有字）。
+    const fixed = within(byKind('decision')).getByTestId('trace-locate');
+    expect(fixed.textContent).toBe('');
+    for (const kind of ['input', 'tool', 'reply']) {
+      const row = byKind(kind);
+      expect(within(row).queryByTestId('trace-locate')).toBeNull();
+      fireEvent.click(within(row).getAllByRole('button')[0]!);
+      await act(async () => {});
+      expect(within(row).getByTestId('trace-locate').textContent).toBe('在對話中查看');
+    }
+    // 思考列是原生 `<details>`：鈕在裡面。
+    const thinking = byKind('thinking');
+    expect(within(thinking).getByTestId('trace-locate').closest('details')).not.toBeNull();
+    // 壓縮列有摘要可展開時：收著沒有鈕，展開才有，再收起來就收掉。
+    const compaction = byKind('compaction');
+    const trigger = within(compaction).getByRole('button', { expanded: false });
+    expect(within(compaction).queryByTestId('trace-locate')).toBeNull();
+    fireEvent.click(trigger);
+    expect(within(compaction).getByTestId('trace-locate').textContent).toBe('在對話中查看');
+    fireEvent.click(trigger);
+    expect(within(compaction).queryByTestId('trace-locate')).toBeNull();
+  });
+
+  it('沒有摘要的壓縮列是一行字：鈕留在右邊', async () => {
+    mount(conversation());
+    await act(async () => {});
+    const compaction = rows().find((row) => row.getAttribute('data-kind') === 'compaction')!;
+    expect(within(compaction).getByTestId('trace-locate').textContent).toBe('');
+  });
+
   it('輸入與回覆收著只有第一行，展開才有全文', async () => {
     mount(conversation());
     await act(async () => {});
@@ -146,7 +185,7 @@ describe('觀測分頁：內容', () => {
     const { unmount } = mount(conversation(true));
     await act(async () => {});
     const decision = rows().find((row) => row.getAttribute('data-kind') === 'decision');
-    expect(decision?.textContent).toContain('已核准：edit_file');
+    expect(decision?.textContent).toContain('已核准：編輯檔案');
     unmount();
     cleanup();
 
@@ -250,8 +289,14 @@ describe('觀測分頁：在對話裡定位', () => {
     Element.prototype.scrollIntoView = scrollIntoView;
   });
 
-  const locateButton = (index: number) =>
-    within(rows()[index]!).getByRole('button', { name: new RegExp(TRACE_LOCATE_LABEL) });
+  /** 能點開的列把定位鈕放在展開區：收著就先打開。 */
+  const locateButton = (index: number) => {
+    const row = rows()[index]!;
+    if (within(row).queryByTestId('trace-locate') === null) {
+      fireEvent.click(within(row).getAllByRole('button')[0]!);
+    }
+    return within(row).getByRole('button', { name: new RegExp(TRACE_LOCATE_LABEL) });
+  };
 
   it('停靠時：捲到那一則並標示，焦點留在按鈕上（焦點沒丟，不搬）；標示過一陣子會收掉', async () => {
     const item = transcriptItem('tool-c1');

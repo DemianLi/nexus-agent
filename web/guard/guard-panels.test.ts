@@ -801,7 +801,18 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量觀測分頁（#1690 PR A�
     const page = await openOverlay('trace-plan', theme, {
       marks: {
         '[data-testid="trace-plan-outcome"]': { 'data-guard-text': 'plan-outcome' },
-        '[data-testid="trace-locate"]': { 'data-guard-focus': 'locate' },
+      },
+      // 能點開的列定位鈕在展開區：先把那幾列打開。
+      prepare: async (page) => {
+        for (const step of await page.locator(`${TRACE_ROW} ${TRACE_STEP}`).all()) {
+          await step.click();
+        }
+        await page.locator('[data-testid="trace-locate"]').nth(1).waitFor();
+        await page.evaluate(() => {
+          document
+            .querySelectorAll('[data-testid="trace-locate"]')
+            .forEach((el, i) => el.setAttribute('data-guard-focus', `locate-${i}`));
+        });
       },
     });
     expectTexts(await collectTexts(page), ['plan-outcome'], `trace-plan:${theme}`);
@@ -943,6 +954,7 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量觀測分頁的列（#1690 
         'step-row',
         'step-time',
         'static-row',
+        'retry-line',
         'step-failed',
         'tile-term',
         'tile-value',
@@ -959,13 +971,19 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量觀測分頁的列（#1690 
     expect(await page.locator('[role="status"]').count()).toBe(1);
   });
 
-  test('375 寬：列 44px 高；失敗那一列的標題沒被截、後面那段不壓到箭頭與定位鈕；頁面不橫向溢出', async () => {
+  test('375 寬：列與展開區的「在對話中查看」44px 高；失敗那一列的標題沒被截、後面那段不壓到箭頭；時間線按鈕至少 24×24；頁面不橫向溢出', async () => {
     const page = await openOverlay('trace-steps', theme, {
       viewport: { width: 375, height: 900 },
       marks: { 'button[aria-label="打開右側欄"]': {} },
       prepare: async (page) => {
         await page.click('button[aria-label="打開右側欄"]');
-        await page.locator(`${TRACE_ROW}[data-kind="retry"]`).waitFor();
+        await page.locator(`${TRACE_ROW}[data-kind="signal"]`).waitFor();
+        await page
+          .locator(
+            `${TRACE_ROW}[data-kind="tool"]:has([data-testid="trace-error-code"]) ${TRACE_STEP}`,
+          )
+          .click();
+        await page.locator('[data-testid="trace-locate"]:visible').last().waitFor();
       },
     });
     const sizes = await page.evaluate(
@@ -974,7 +992,14 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量觀測分頁的列（#1690 
           Math.round(document.querySelector(selector)!.getBoundingClientRect().height);
         return {
           step: height(`${row}[data-kind="input"] ${step}`),
-          static: height(`${row}[data-kind="retry"] p`),
+          static: height(`${row}[data-kind="signal"] p`),
+          locate: height(`${row}[data-kind="tool"] [data-testid="trace-locate"]`),
+          smallSpans: [...document.querySelectorAll('[data-testid="trace-timeline-span"]')].filter(
+            (el) => {
+              const box = el.getBoundingClientRect();
+              return Math.round(box.width) < 24 || Math.round(box.height) < 24;
+            },
+          ).length,
           ...(() => {
             // 失敗那一列的 trailing 最長（狀態、失敗碼、核准政策那句）。
             const failed = [...document.querySelectorAll(`${row}[data-kind="tool"]`)].find((el) =>
@@ -989,13 +1014,9 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量觀測分頁的列（#1690 
               ),
             );
             const chevron = button.querySelector(':scope > svg')!.getBoundingClientRect();
-            const locate = failed
-              .querySelector('[data-testid="trace-locate"]')!
-              .getBoundingClientRect();
             return {
               titleClipped: title.scrollWidth > title.clientWidth,
               overlapsChevron: right > chevron.left,
-              overlapsLocate: chevron.right > locate.left,
             };
           })(),
           overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -1007,14 +1028,15 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量觀測分頁的列（#1690 
     expect(sizes).toEqual({
       step: 44,
       static: 44,
+      locate: 44,
+      smallSpans: 0,
       titleClipped: false,
       overlapsChevron: false,
-      overlapsLocate: false,
       overflow: 0,
     });
   });
 
-  test('1280 寬：列的字與右邊的定位鈕對齊（中心差 1px 以內）', async () => {
+  test('1280 寬：不能點開的列，字與右邊的定位鈕對齊（中心差 1px 以內）', async () => {
     const page = await openOverlay('trace-steps', theme, { marks: { [TRACE_ROW]: {} } });
     const offsets = await page.evaluate(
       ([row, step]) => {
@@ -1037,10 +1059,8 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量觀測分頁的列（#1690 
       [TRACE_ROW, TRACE_STEP] as const,
     );
     report[`trace-steps:${theme}:1280`] = offsets;
-    // 量具自檢：能展開的（輸入、工具、模型呼叫、回覆）都量到了。
-    expect(offsets.map((o) => o.kind)).toEqual(
-      expect.arrayContaining(['input', 'tool', 'call', 'reply']),
-    );
+    // 量具自檢：右邊還有鈕的只剩不能點開的列（這裡是本地的決定列）。
+    expect(offsets.map((o) => o.kind)).toEqual(['decision']);
     expect(offsets.filter((o) => Math.abs(o.offset) > 1)).toEqual([]);
   });
 });

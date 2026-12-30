@@ -145,12 +145,38 @@ describe('TurnTimeline：畫法', () => {
     expect(
       legend.map((item) => [item.textContent, hatched(item.firstElementChild as HTMLElement)]),
     ).toEqual([
-      ['模型呼叫', false],
-      ['模型呼叫失敗', true],
-      ['模型呼叫中止', true],
-      ['工具', false],
-      ['工具失敗', true],
+      ['失敗', true],
+      ['中止', true],
     ]);
+  });
+
+  it('圖例只列失敗、中止、重試前的等待，用到才列', () => {
+    const labels = () =>
+      screen.queryAllByTestId('trace-timeline-legend').map((item) => item.textContent);
+    const { update } = renderTimeline({
+      spans: [span('a', { kind: 'call' }), span('b'), span('c', { kind: 'approval' })],
+    });
+    expect(labels()).toEqual([]);
+    update({ spans: [span('r', { kind: 'retry-wait' })] });
+    expect(labels()).toEqual(['重試前的等待']);
+    update({ spans: [span('e', { kind: 'tool-error' })] });
+    expect(labels()).toEqual(['失敗']);
+  });
+
+  it('每一類左邊寫名稱與秒數；摺掉呼叫時寫下限', () => {
+    const lane = () => [
+      screen.getByTestId('trace-timeline-lane-name').textContent,
+      screen.getByTestId('trace-timeline-lane-seconds').textContent,
+    ];
+    const { update } = renderTimeline({
+      spans: [span('a', { end: T + 400 }), span('b', { end: T + 1_000 })],
+    });
+    expect(lane()).toEqual(['工具', '1 秒']);
+    expect(screen.getAllByTestId('trace-timeline-layer')).toHaveLength(2);
+    update({ lowerBound: true });
+    expect(lane()).toEqual(['工具', '下限 1 秒']);
+    update({ lowerBound: false });
+    expect(lane()).toEqual(['工具', '1 秒']);
   });
 });
 

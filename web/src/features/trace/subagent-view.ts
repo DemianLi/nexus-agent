@@ -39,10 +39,9 @@ export function cutByParentClock(view: SubagentTurnView): SubagentTurnView {
   };
 }
 
-/** 子代理的一次呼叫：呼叫段落列、它的重試、它叫的工具（只有結構，沒有內文）。 */
+/** 子代理的一次呼叫：呼叫段落列（含重試）、它叫的工具（只有結構，沒有內文）。 */
 export interface SubagentCallView {
   readonly row: Extract<TraceRow, { kind: 'call' }>;
-  readonly retries: readonly Extract<TraceRow, { kind: 'retry' }>[];
   readonly tools: readonly SubagentToolView[];
 }
 
@@ -86,17 +85,6 @@ export function subagentTurnView(
         snapshotParts,
         endCause: turn.endCause,
       }),
-      retries: call.retries.map((retry) => ({
-        kind: 'retry' as const,
-        key: `retry-${call.id}-${retry.retry}`,
-        target: undefined,
-        retry: retry.retry,
-        maxRetries: retry.maxRetries,
-        time: retry.time,
-        code: retry.code,
-        ...(retry.status === undefined ? {} : { status: retry.status }),
-        ...(retry.waitedMs === undefined ? {} : { waitedMs: retry.waitedMs }),
-      })),
       tools: call.tools.map((tool) => ({
         key: tool.callId,
         name: tool.name,

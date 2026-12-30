@@ -21,7 +21,7 @@
  *   `row.tsx`（一列）、`call.tsx`（模型呼叫列與請求快照）、`subagent.tsx`（子代理的呼叫結構）、`turn-head.tsx`（一輪的標頭）、
  *   `pull-control.tsx`（載入細節的鈕）、`groups.tsx`（一組與更早的摘要）、`overview-view.tsx`（最上方的會話總覽）、
  *   `timeline-view.tsx`（每組標頭下的執行時間線，段與泳道在 `timeline.ts`）。
- * - **「在對話裡定位」**：每列右邊一顆鈕，捲到對話區那一則（`features/transcript/locate.ts`）；1024 以下由右側欄先收掉抽屜、
+ * - **「在對話中查看」**：能點開的列收在展開區、不能點開的列在右邊，捲到對話區那一則（`features/transcript/locate.ts`）；1024 以下由右側欄先收掉抽屜、
  *   再把焦點交給那一則（`right-sidebar.tsx`）。找不到時在那一列底下講原因。
  */
 

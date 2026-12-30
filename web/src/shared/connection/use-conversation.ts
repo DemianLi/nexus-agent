@@ -203,7 +203,7 @@ export interface ConversationRecord {
   /** 往前翻一頁，接在最前面。沒有更早的、或正在拿時什麼都不做。 */
   loadEarlier(): Promise<void>;
   /**
-   * 往前一頁一頁載到日誌位置 `seq` 為止（#1601 `N1356`），給「在對話裡定位」用：目標還沒載入時先載到那一輪。
+   * 往前一頁一頁載到日誌位置 `seq` 為止（#1601 `N1356`），給「在對話中查看」用：目標還沒載入時先載到那一輪。
    * `seq` 是日誌位置，跟軌跡投影的 `turn.seq`、歷史游標 `firstSeq` 同一套。語意見實作。
    */
   loadThrough(seq: number): Promise<void>;

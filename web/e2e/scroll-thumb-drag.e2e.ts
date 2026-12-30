@@ -365,16 +365,20 @@ describe('按住 thumb 時版面變了（#4292）', () => {
     await talk(page, 3);
     await clickInPage(page, '打開右側欄');
     await clickInPage(page, '觀測');
-    const locate = page.getByRole('button', { name: /在對話裡定位/ });
-    await locate.last().waitFor();
-    const rounds = await locate.count();
+    const traced = page.getByTestId('trace-row');
+    await traced.last().waitFor();
+    const rounds = await traced.count();
     await page.getByRole('textbox', { name: '要說的話' }).fill('第 3 問');
     await press(page);
     await clickInPage(page, '送出');
     await page.getByText('答3 第 13 段。').first().waitFor({ state: 'attached' });
     await expectIdle(page);
-    await expect.poll(() => locate.count()).toBeGreaterThan(rounds);
-    const go = () => locate.last().evaluate((button) => (button as HTMLElement).click());
+    await expect.poll(() => traced.count()).toBeGreaterThan(rounds);
+    // 最後一列是回覆：定位鈕在展開區，收著就先打開。滑鼠還按著，所以都用 DOM 的 click。
+    const last = traced.last();
+    await last.evaluate((row) => row.querySelector('button')!.click());
+    const go = () =>
+      last.getByTestId('trace-locate').evaluate((button) => (button as HTMLElement).click());
     await go();
     await page.waitForTimeout(700);
     const held = await top(page);
