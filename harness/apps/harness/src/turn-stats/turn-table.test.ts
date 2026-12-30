@@ -820,12 +820,19 @@ describe('表的檔', () => {
     await first.sync();
     first.close();
     tables.splice(0);
+    // 拿另一個索引的那一頁蓋過去：找得到頁、裡面卻不是這張表的列。
     const db = new sqlite.DatabaseSync(home.file);
-    db.exec(`PRAGMA writable_schema = ON;
-      UPDATE sqlite_schema SET rootpage =
-        (SELECT rootpage FROM sqlite_schema WHERE name = 'sqlite_autoindex_turns_1')
-        WHERE name = 'sqlite_autoindex_threads_1';`);
+    const pageOf = (name: string): number =>
+      (
+        db.prepare('SELECT rootpage AS page FROM sqlite_schema WHERE name = ?').get(name) as {
+          page: number;
+        }
+      ).page;
+    const [from, to] = ['sqlite_autoindex_turns_1', 'sqlite_autoindex_threads_1'].map(pageOf);
     db.close();
+    const bytes = readFileSync(home.file);
+    bytes.copy(bytes, (to! - 1) * 4096, (from! - 1) * 4096, from! * 4096);
+    writeFileSync(home.file, bytes);
     const table = home.open();
     home.write('a', one('甲改'));
     touchLater(home.log('a'), 1);
