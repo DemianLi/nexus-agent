@@ -174,7 +174,6 @@ describe.skipIf(SUPERVISOR === undefined)(
       };
       onTestFailed(() => console.log(`停在這一步：${step}`));
       const first = await boot(NATIVE);
-      onTestFailed(() => console.log(first.log().slice(-20_000)));
       const client = await clientOf(await first.loginUrl(1));
       const oversized = (target: WireClient) =>
         target.runStart('thread-oversized', 'x'.repeat(200_001));
@@ -193,7 +192,6 @@ describe.skipIf(SUPERVISOR === undefined)(
           await new Promise((resolve) => first.child.once('exit', resolve));
           at('起 langgraph 那一台');
           const second = await boot(['--agent-loop', 'langgraph'], dirname(dirname(first.home)));
-          onTestFailed(() => console.log(second.log().slice(-20_000)));
           return clientOf(await second.loginUrl(1));
         },
         expectLanggraph: async (target: WireClient): Promise<void> => {

@@ -19,7 +19,7 @@ import {
   uniformDecisions,
 } from '@nexus/wire';
 import type { ConversationState } from '@nexus/wire';
-import { describe, expect, it, onTestFailed, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
 
 import { startSessionHttp } from '../../../packages/nexus-plugin-mcp/src/http-fixtures.js';
@@ -373,9 +373,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
         [],
         { composition },
       );
-      onTestFailed(() => {
-        console.log(running.log().slice(-20_000));
-      });
       const supervisor = running.pid;
       const client = await clientOf(await running.loginUrl(1));
       const events = await client.openEvents(THREAD);
@@ -476,9 +473,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
         [],
         { composition: true, serveArgs: ['--agent-loop', 'langgraph'] },
       );
-      onTestFailed(() => {
-        console.log(running.log().slice(-20_000));
-      });
       const client = await clientOf(await running.loginUrl(1));
       const thread = 'thread-subagent-resume';
       const events = await client.openEvents(thread);
@@ -530,9 +524,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
         [],
         { composition: true, serveArgs: ['--agent-loop', 'langgraph'] },
       );
-      onTestFailed(() => {
-        console.log(running.log().slice(-20_000));
-      });
       const client = await clientOf(await running.loginUrl(1));
       const thread = 'thread-asked';
       const events = await client.openEvents(thread);
@@ -649,9 +640,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
       ...options,
       liveBaseUrl: model.baseURL,
     });
-    onTestFailed(() => {
-      console.log(running.log().slice(-20_000));
-    });
     const client = await clientOf(await running.loginUrl(1));
     let asked = 0;
     const offered = async (thread: string): Promise<boolean> => {
@@ -746,9 +734,6 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       const running = await start([], row, undefined, [], {
         liveBaseUrl: model.baseURL,
         composition: true,
-      });
-      onTestFailed(() => {
-        console.log(running.log().slice(-20_000));
       });
       const url = await running.loginUrl(1);
       const origin = new URL(url).origin;
