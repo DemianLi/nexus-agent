@@ -595,6 +595,19 @@ mod tests {
     }
 
     #[test]
+    fn asking_the_same_id_again_takes_no_more_room() {
+        let mut check = Check::default();
+        check.record(asked("human", "c0").as_bytes());
+        for _ in 0..=MAX_PENDING {
+            check.record(asked("again", "c1").as_bytes());
+        }
+        check.approved("human");
+        assert!(write(&mut check, "c0", 1), "同一個 id 只佔一格");
+        check.approved("again");
+        assert!(write(&mut check, "c1", 1));
+    }
+
+    #[test]
     fn answered_asked_lines_leave_the_waiting_table() {
         let mut check = Check::default();
         check.record(asked("human", "h").as_bytes());
