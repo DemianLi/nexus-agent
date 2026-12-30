@@ -507,10 +507,11 @@ export class TurnTable {
         );
       }
       if (filter.keyword !== undefined) {
-        // 相關子查詢排在便宜的條件之後才跑，只掃其他條件都符合的題目的文字。
-        const pattern = conditions.bind(`%${filter.keyword.replace(/[%_\\]/gu, '\\$&')}%`);
+        // 相關子查詢排在便宜的條件之後才跑，只掃其他條件都符合的題目的文字。寫成 `CASE`：用 `OR` 的話 SQLite 會先把兩欄都
+        // 讀出來，提問就命中的也要讀整份回答。
+        const inText = conditions.contains(filter.keyword);
         conditions.add(
-          `(SELECT question LIKE ${pattern} ESCAPE '\\' OR answer LIKE ${pattern} ESCAPE '\\'
+          `(SELECT CASE WHEN ${inText('question')} THEN 1 ELSE ${inText('answer')} END
               FROM turn_text x WHERE x.turn = v.id)`,
         );
       }
@@ -879,6 +880,18 @@ class Conditions {
 
   oneOf(column: string, values: readonly string[]): void {
     this.add(`${column} IN (${values.map((value) => this.bind(value)).join(', ')})`);
+  }
+
+  /**
+   * 某一欄含不含這段字，英文不分大小寫。沒有英文字母時用 `instr`：結果跟 `LIKE` 一樣，掃大段文字比較快。
+   */
+  contains(keyword: string): (column: string) => string {
+    if (!/[a-z]/iu.test(keyword)) {
+      const wanted = this.bind(keyword);
+      return (column) => `instr(${column}, ${wanted}) > 0`;
+    }
+    const pattern = this.bind(`%${keyword.replace(/[%_\\]/gu, '\\$&')}%`);
+    return (column) => `${column} LIKE ${pattern} ESCAPE '\\'`;
   }
 
   /**
