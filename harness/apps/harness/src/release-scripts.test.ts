@@ -358,6 +358,7 @@ function goodTree(root: string): void {
     'docker-check',
     'front-process',
     'conversation-process',
+    'turn-stats/turn-stats-worker',
   ])
     put(`lib/${entry}.js`, '');
   put('node_modules/@nexus/web/dist/index.html', '<div id="root"></div>');

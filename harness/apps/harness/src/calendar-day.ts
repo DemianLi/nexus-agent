@@ -67,14 +67,15 @@ export class ZonedCalendar {
   /** 那一天開始的時刻（epoch 毫秒）。當地跳過了那一天的話，是下一天開始的時刻。 */
   startOf(date: string): number {
     const midnight = Date.parse(`${date}T00:00:00Z`);
-    // 前後各一天的時差涵蓋那一天換時差前後的兩種；午夜被跳過時，換之前的那一種剛好落在跳完的那一刻。
+    // 前後各一天的時差涵蓋那一天換時差前後的兩種；午夜被跳過時，換之前的那一種剛好落在跳完的那一刻；
+    // 午夜出現兩次時取早的。
     const offsets = [-DAY_MS, DAY_MS].map((shift) => {
       const around = midnight + shift;
       return this.#local(around) - around;
     });
     const starts = offsets
       .map((offset) => midnight - offset)
-      .filter((at) => this.#local(at) >= midnight && this.#local(at - 1) < midnight);
+      .filter((at) => this.#local(at) >= midnight);
     return Math.min(...starts);
   }
 

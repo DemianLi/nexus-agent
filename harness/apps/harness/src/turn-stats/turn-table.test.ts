@@ -387,6 +387,12 @@ describe('對帳', () => {
       },
     };
     writeFileSync(join(home.root, THREAD_DELETIONS_FILE), JSON.stringify(state));
+    // 還沒搬走、內容又變了：看得到也不讀。
+    home.write('a', one('搬到一半的樣子'));
+    home.read.length = 0;
+    expect(await table.sync()).toEqual(['a']);
+    expect(home.read).toEqual([]);
+    expect(asked(table)).toEqual(['甲']);
     renameSync(sessionPathsIn(home.sessionsDir, 'a').sessionDirectory, join(home.root, 'moving'));
     expect(await table.sync()).toEqual(['a']);
     expect(asked(table)).toEqual(['甲']);
@@ -408,6 +414,8 @@ describe('對帳', () => {
     const home = new Home();
     home.write('a', one('甲'));
     const table = home.open();
+    await table.sync();
+    beforeDeletionsRead.count = 0;
     beforeDeletionsRead.run = async (count) => {
       if (count === 2) await home.delete('a');
     };
@@ -479,9 +487,11 @@ describe('表的檔', () => {
   it('主檔與附屬檔都是 0600，既有的檔權限太寬也收回來', async () => {
     const home = new Home();
     home.write('a', one('甲'));
-    writeFileSync(home.file, '');
+    await home.open().sync();
+    tables.splice(0).forEach((table) => table.close());
     chmodSync(home.file, 0o644);
     const table = home.open();
+    home.write('b', one('乙'));
     await table.sync();
     for (const suffix of ['', '-wal', '-shm']) {
       expect(statSync(`${home.file}${suffix}`).mode & 0o777, suffix).toBe(0o600);
@@ -522,8 +532,11 @@ describe('表的檔', () => {
     tables.splice(0);
     const elsewhere = join(home.root, 'elsewhere');
     writeLog(elsewhere, 'b', one('乙').events);
+    // 新目錄裡同一個 id 讀不懂：不能拿舊目錄那一條的列來頂。
+    writeLog(elsewhere, 'a', one('別的對話').events);
+    writeFileSync(sessionPathsIn(elsewhere, 'a').log, '壞\n');
     const table = home.open({ sessionsDir: elsewhere });
-    expect(await table.sync()).toEqual([]);
+    expect(await table.sync()).toEqual(['a']);
     expect(asked(table)).toEqual(['乙']);
   });
 
