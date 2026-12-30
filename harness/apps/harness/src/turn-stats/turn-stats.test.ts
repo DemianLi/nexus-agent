@@ -18,7 +18,7 @@ import type { TurnStatsOptions, TurnStatsThreads } from './turn-stats.js';
 
 /** 這支測試開過的 worker，拿來弄死。 */
 const workers = vi.hoisted((): Worker[] => []);
-/** 這一條測試裡統計表說過的話與 worker 錯誤的 `stack`：等不到準備好時一起印，查詢只說 `failed`。 */
+/** 這一條測試裡統計表說過的話：等不到準備好時一起印，查詢只說 `failed`。 */
 const said = vi.hoisted((): string[] => []);
 vi.mock('node:worker_threads', async (original) => {
   const real = await original<typeof import('node:worker_threads')>();
@@ -28,7 +28,6 @@ vi.mock('node:worker_threads', async (original) => {
       constructor(...args: ConstructorParameters<typeof real.Worker>) {
         super(...args);
         workers.push(this);
-        this.on('error', (error) => said.push((error as Error).stack ?? String(error)));
       }
     },
   };
