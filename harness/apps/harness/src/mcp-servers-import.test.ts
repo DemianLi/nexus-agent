@@ -109,6 +109,7 @@ describe('收下的', () => {
     [['--api-key']],
     [['run', 'token', 'x']],
     [['--token=', 'positional']],
+    [['run --token --verbose']],
     [['https://keycloak.example:8443/x', 'repo/token-server:1.2']],
     [['--header', '{"X-Api-Key":""}', 'postgres://u@h/db']],
   ])('args %j 沒有直接寫值，放行', async (args) => {
@@ -183,7 +184,8 @@ describe('拒絕的', () => {
       'headers.X 的前綴裡',
     ],
     ['url 分號', { url: `https://h/p?a=1;api_key=${S}` }, 'url 裡直接寫了'],
-    ['url 編碼的名字', { url: `https://h/p?api%5Fkey=${S}` }, 'url 裡直接寫了'],
+    ['url 編碼的名字', { url: `https://h/p?api_%6Bey=${S}` }, 'url 裡直接寫了'],
+    ['url 路徑裡', { url: `https://h/token=${S}` }, 'url 裡直接寫了'],
     ['__proto__', JSON.parse('{"command":"x","env":{"__proto__":"v"}}'), '名字不能用'],
     ['__jsExpr', { command: 'x', env: { __jsExpr: 'v' } }, '名字不能用'],
     [
