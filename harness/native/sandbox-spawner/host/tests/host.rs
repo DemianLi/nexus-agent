@@ -2021,7 +2021,19 @@ mod calls {
                 &json!({ "name": "fake", "server": {} }).to_string(),
             );
             assert_eq!(both.code, ErrorCode::BadPayload, "{both:?}");
-            assert!(fake.log.lock().unwrap().is_empty(), "這三次都不該連線");
+            for (id, field, value) in [
+                (4, "mustConnect", json!(true)),
+                (5, "elicitation", json!(1)),
+            ] {
+                let refused = open_refused(
+                    &mut stream,
+                    id,
+                    &json!({ "name": "fake", field: value }).to_string(),
+                );
+                assert_eq!(refused.code, ErrorCode::BadPayload, "{refused:?}");
+                assert!(refused.message.contains(field), "{refused:?}");
+            }
+            assert!(fake.log.lock().unwrap().is_empty(), "這幾次都不該連線");
         }
 
         #[test]

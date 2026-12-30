@@ -473,9 +473,7 @@ fn main() {
                     continue;
                 }
                 ConversationCommand::Bind { thread_id } => thread_id,
-                ConversationCommand::Leaf { .. }
-                | ConversationCommand::Approve { .. }
-                | ConversationCommand::McpProbe { .. } => continue,
+                ConversationCommand::Leaf { .. } | ConversationCommand::Approve { .. } => continue,
                 ConversationCommand::Drain => {
                     log("drain");
                     std::thread::sleep(drain_delay);
