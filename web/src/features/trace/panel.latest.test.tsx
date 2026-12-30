@@ -247,6 +247,29 @@ describe('版面', () => {
   });
 });
 
+describe('收著的組拿什麼當標題', () => {
+  it.each([
+    ['第一列不是開頭那句話（回覆）', (s: Script) => s.ai('a0', { text: '沒頭沒尾' }), '沒頭沒尾'],
+    ['那句話是空的', (s: Script) => s.human('inbox:e', ''), '輸入'],
+  ])('%s：寫「更早的內容」，那一列照列', async (_name, first, kept) => {
+    const script = new Script();
+    const state = reduceAll(emptyConversation(), [
+      script.running(),
+      ...first(script),
+      script.completed(),
+      script.running(),
+      ...script.human('inbox:2', '新的'),
+      script.completed(),
+    ]);
+    mount(state);
+    await act(async () => {});
+    const older = groups()[1]!;
+    expect(within(older).getByTestId('trace-turn-title').textContent).toBe('更早的內容');
+    fireEvent.click(within(older).getByRole('button', { name: '更早的內容' }));
+    expect(within(older).getByRole('list').textContent).toContain(kept);
+  });
+});
+
 describe('還在跑的一輪：主數字的耗時跟時間線畫到同一個時刻', () => {
   const elapsed = () => screen.getAllByTestId('trace-stat')[0]!.textContent;
   const running = () =>
@@ -376,6 +399,30 @@ describe('新的一輪進來', () => {
     bySeq(200).querySelector<HTMLElement>('[data-reveal-target]')!.focus();
     await next(3);
     expect(isOpen(bySeq(200))).toBe(true);
+  });
+
+  it('最新一組換了鍵（投影跟上了）：畫面上限不跟著長', async () => {
+    const script = new Script();
+    const many = Array.from({ length: TURN_PAGE + 3 }, () => ({}));
+    const first = scenario(many, { script });
+    const pending = reduceAll(first.state, [
+      script.running(),
+      ...script.human('inbox:new', '新的一句'),
+    ]);
+    const store = createConversationStore(pending);
+    localStorage.setItem(LAYOUT_KEY_PREFIX + 't', JSON.stringify(open));
+    render(
+      <WithRightSidebar sources={{ conversation: store }}>
+        <RightSidebarToggle />
+      </WithRightSidebar>,
+    );
+    await act(async () => {});
+    expect(groups()).toHaveLength(TURN_PAGE);
+    screen.getByTestId('right-sidebar-panel-trace').scrollTop = 80;
+    await act(async () => {
+      store.set(scenario([...many, {}]).state);
+    });
+    expect(groups()).toHaveLength(TURN_PAGE);
   });
 
   it('自己打開的列不收起來，也不會被擠出畫面上限', async () => {

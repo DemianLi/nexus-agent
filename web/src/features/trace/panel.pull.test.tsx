@@ -250,6 +250,8 @@ describe('摘要列的「載入這一輪的細節」', () => {
     const head = group(100)!.querySelector('[data-reveal-target]');
     expect(document.activeElement).toBe(head);
     expect(scrolled).toContain(head);
+    // 從摘要列拉回來的那一輪是打開的，不是只把焦點放在收著的列上。
+    expect(group(100)!.querySelector('[data-testid="trace-row"]')).not.toBeNull();
   });
 
   it('鍵盤按下去失敗（#2009）：焦點留在同一顆鈕上，它改成「重試」', async () => {

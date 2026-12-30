@@ -197,7 +197,8 @@ export function TurnRow({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const plain = head === undefined || (head.end === 'completed' && head.waiting === undefined);
+  // 停在等人的只會是最新那一組，這裡看收尾就夠。
+  const plain = head === undefined || head.end === 'completed';
   return (
     <Collapsible open={open} onOpenChange={onOpenChange}>
       <header data-testid={head === undefined ? undefined : 'trace-turn-head'}>
