@@ -55,12 +55,11 @@ const _: () = assert!(CLOSE_WAIT.as_millis() < POOL_CLOSE_TIMEOUT.as_millis());
 /// 宿主那一側送進橋的事。
 #[derive(Debug)]
 pub enum Command {
-    /// 向池取這份設定的連線，記成 `open`。手上有清單就不等連線；`must_connect` 時要真的連上，連不上帶 `warning`。
+    /// 向池取這份設定的連線，記成 `open`。手上有清單就不等連線。
     Open {
         open: u64,
         server: Box<Server>,
         elicitation: bool,
-        must_connect: bool,
     },
     /// 試連：向池取一次這份設定的連線，只看連不連得上，不記綁定（所以沒有要放掉的）。交一則 `Done`：
     /// 成功是 `{"warning": <原因> | null}` 的 JSON 文字，`Err` 是寫了 `failOnStartupError` 的那一份的取用錯誤。
@@ -387,17 +386,11 @@ async fn serve(
                 open,
                 server,
                 elicitation,
-                must_connect,
             } => {
                 let (pool, opens, deliver) =
                     (Arc::clone(&pool), Arc::clone(&opens), deliver.clone());
                 tokio::spawn(async move {
-                    let acquired = if must_connect {
-                        pool.acquire_connected(&server, elicitation).await
-                    } else {
-                        pool.acquire_or_listed(&server, elicitation).await
-                    };
-                    let acquired = match acquired {
+                    let acquired = match pool.acquire_or_listed(&server, elicitation).await {
                         Ok(acquired) => acquired,
                         Err(error) => {
                             deliver.send(Outcome::Opened {

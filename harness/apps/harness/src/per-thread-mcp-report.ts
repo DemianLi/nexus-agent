@@ -22,7 +22,6 @@ import { ROW_RULES } from './plugin-row-rules.js';
 import { defaultModelPlugin } from './settings/default-model.js';
 import { startupSetting } from './settings/startup.js';
 import { assemblyDropsOf, startupWarning } from './startup-audit.js';
-import type { McpProbeOutcome } from './supervisor-protocol.js';
 
 /** 宿主在監督行程的 `--run-dir` 底下聽的 socket 檔名；對話行程經 `--host-socket` 拿到的也是它，前台沒有這個旗標，自己照同一個位置接。 */
 export const HOST_SOCKET_FILE = 'host.sock';
@@ -144,7 +143,15 @@ export function startMcpHostReport(options: McpHostReportOptions): McpHostReport
   };
 }
 
-/** 試連一台的結果；`signal` 中止時以它的 reason 拒絕。 */
+/**
+ * 試連一台的結果。`ready`：連得上；`warning`：連不上的原因；`failed`：宿主回錯，`code` 與 `message` 原樣是宿主的。
+ */
+export type McpProbeOutcome =
+  | { readonly kind: 'ready' }
+  | { readonly kind: 'warning'; readonly message: string }
+  | { readonly kind: 'failed'; readonly code: string; readonly message: string };
+
+/** 試連一台；`signal` 中止時以它的 reason 拒絕。 */
 export type McpProbeAsk = (name: string, signal: AbortSignal) => Promise<McpProbeOutcome>;
 
 /**

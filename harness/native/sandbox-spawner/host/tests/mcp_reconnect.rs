@@ -6,12 +6,12 @@ mod common;
 use std::io::BufReader;
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use common::fake_mcp::{handler, FakeMcp, Sessions};
-use common::{client, read_request, Handler, RefusedPort, Request, Response};
+use common::fake_mcp::{handler, stall_initialize, FakeMcp, Sessions};
+use common::{client, read_request, Handler, PlainServer, RefusedPort, Request, Response};
 use nexus_host::mcp::bridge::{Action, Bridge, Command, Failure, Opened, Outcome, Report};
 use nexus_host::mcp::config::Server;
 use nexus_host::mcp::wait::Wait;
@@ -25,6 +25,7 @@ struct Restartable {
     held: Option<tokio::net::TcpSocket>,
     handler: Handler,
     running: Option<(Arc<AtomicBool>, thread::JoinHandle<()>)>,
+    accepted: Arc<Mutex<Vec<Weak<TcpStream>>>>,
 }
 
 impl Restartable {
@@ -35,6 +36,7 @@ impl Restartable {
             held: None,
             handler,
             running: None,
+            accepted: Arc::default(),
         };
         server.serve(listener);
         server
@@ -43,15 +45,18 @@ impl Restartable {
     fn serve(&mut self, listener: TcpListener) {
         let stop = Arc::new(AtomicBool::new(false));
         let (seen, handler) = (Arc::clone(&stop), Arc::clone(&self.handler));
+        let accepted = Arc::clone(&self.accepted);
         let accepting = thread::spawn(move || {
             for stream in listener.incoming() {
                 if seen.load(Ordering::SeqCst) {
                     return;
                 }
                 let Ok(stream) = stream else { continue };
+                let stream = Arc::new(stream);
+                accepted.lock().expect("鎖").push(Arc::downgrade(&stream));
                 let handler = Arc::clone(&handler);
                 thread::spawn(move || {
-                    let mut reader = BufReader::new(stream);
+                    let mut reader = BufReader::new(&*stream);
                     while let Some(request) = read_request(&mut reader) {
                         let response = handler(&request);
                         // 狀態 0：讀完請求就斷，一個字都不回。
@@ -71,6 +76,16 @@ impl Restartable {
         let _ = TcpStream::connect(("127.0.0.1", self.port));
         accepting.join().expect("停得下來");
         self.held = Some(self.bind());
+    }
+
+    /// 行程死掉：不再收新的，已經接起來的也全部斷。
+    fn kill(&mut self) {
+        self.stop();
+        for stream in self.accepted.lock().expect("鎖").drain(..) {
+            if let Some(stream) = stream.upgrade() {
+                let _ = stream.shutdown(std::net::Shutdown::Both);
+            }
+        }
     }
 
     fn bind(&self) -> tokio::net::TcpSocket {
@@ -185,12 +200,11 @@ impl Rig {
         }
     }
 
-    fn open_as(&mut self, open: u64, config: &Value, must_connect: bool) -> Result<Opened, String> {
+    fn open_as(&mut self, open: u64, config: &Value) -> Result<Opened, String> {
         self.bridge.send(Command::Open {
             open,
             server: Box::new(Server::parse(config).expect("設定")),
             elicitation: false,
-            must_connect,
         });
         match self.wait(|o| matches!(o, Outcome::Opened { open: n, .. } if *n == open)) {
             Outcome::Opened { result, .. } => result,
@@ -199,7 +213,7 @@ impl Rig {
     }
 
     fn open(&mut self, open: u64, config: &Value) {
-        let opened = self.open_as(open, config, false).expect("綁得到");
+        let opened = self.open_as(open, config).expect("綁得到");
         assert_eq!(opened.warning, None);
     }
 
@@ -588,9 +602,9 @@ fn 重連與執行加起來超過執行時限_仍然成功() {
     );
 }
 
-/// 斷線與放棄時開的新對話馬上拿到上次的清單；要真的連上的那一種（測試連線）仍說失敗，server 回來就成功。
+/// 斷線與放棄時開的新對話馬上拿到上次的清單；試連仍說失敗，server 回來就成功。
 #[test]
-fn 手上有清單就不等連線_要真的連上的仍說失敗() {
+fn 手上有清單就不等連線_試連仍說失敗() {
     for fail_on_startup_error in [false, true] {
         let (handler, _, _) = fake(&["echo"], |_| None);
         let mut server = Restartable::start(handler);
@@ -604,7 +618,7 @@ fn 手上有清單就不等連線_要真的連上的仍說失敗() {
         failed(&rig.call(10, (1, 0)), Failure::Unreachable);
 
         let started = Instant::now();
-        let listed = rig.open_as(2, &config, false).expect("綁得到");
+        let listed = rig.open_as(2, &config).expect("綁得到");
         assert!(started.elapsed() < Duration::from_secs(1));
         assert_eq!((listed.warning, listed.hidden), (None, false));
         assert!(listed.tools.contains("echo"), "{}", listed.tools);
@@ -617,7 +631,6 @@ fn 手上有清單就不等連線_要真的連上的仍說失敗() {
             };
             assert!(why.contains("Failed to connect"), "{why}");
         };
-        refused(rig.open_as(3, &config, true).map(|opened| opened.warning));
         let probe = |rig: &mut Rig, id| {
             rig.bridge.send(Command::Probe {
                 id,
@@ -1098,4 +1111,125 @@ fn 要求登入與權限不夠_照原文_不重送() {
         assert_eq!(ended.1.failure, None, "{status}: {ended:?}");
         assert_eq!(count(&log, "tools/call"), 1, "{status}");
     }
+}
+
+/// 包住 `inner`，數收到幾次 `initialize`（不回的那幾次也算）。
+fn arrivals(inner: Handler) -> (Handler, Arc<AtomicUsize>) {
+    let seen = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&seen);
+    let handler: Handler = Arc::new(move |request: &Request| {
+        if body(request)["method"] == "initialize" {
+            counter.fetch_add(1, Ordering::SeqCst);
+        }
+        inner(request)
+    });
+    (handler, seen)
+}
+
+/// 第一次 `open` 等到取用的上限，沒有工具；寫了 `failOnStartupError` 的回錯，沒寫的帶原因。
+fn opens_without_tools(rig: &mut Rig, open: u64, config: &Value, fail_on_startup_error: bool) {
+    let why = match rig.open_as(open, config) {
+        Ok(opened) => {
+            assert!(!fail_on_startup_error);
+            assert!(!opened.tools.contains("echo"), "{}", opened.tools);
+            opened.warning.expect("帶原因")
+        }
+        Err(why) => {
+            assert!(fail_on_startup_error);
+            why
+        }
+    };
+    assert!(why.contains("still connecting"), "{why}");
+}
+
+/// server 行程沒重起、卡住的那個 `initialize` 永遠不回、只回新的請求：到期之後的下一次 `open` 一回來就有工具，不必按重連。
+/// 沒寫 `failOnStartupError` 的到期就自己重送，不等下一次 `open`。
+#[test]
+fn 舊的_initialize_永遠不回_下一次_open_就有工具_不必重連() {
+    for fail_on_startup_error in [false, true] {
+        let stuck = Arc::new(AtomicBool::new(true));
+        let (inner, _, _) = fake(&["echo"], |_| None);
+        let (handler, seen) = arrivals(stall_initialize(inner, Arc::clone(&stuck), false));
+        let server = PlainServer::start(handler);
+        let mut rig = Rig::start();
+        let config = config(
+            server.port,
+            json!({
+                "failOnStartupError": fail_on_startup_error,
+                "connectTimeoutMs": 6_000,
+                "reconnect": { "initialDelayMs": 20, "maxDelayMs": 40 },
+            }),
+        );
+        let started = Instant::now();
+        opens_without_tools(&mut rig, 1, &config, fail_on_startup_error);
+        assert_eq!(seen.load(Ordering::SeqCst), 1, "還在等第一個");
+        stuck.store(false, Ordering::SeqCst);
+        thread::sleep(Duration::from_millis(7_500).saturating_sub(started.elapsed()));
+        let resent = seen.load(Ordering::SeqCst);
+        assert_eq!(resent, if fail_on_startup_error { 1 } else { 2 });
+        let opened = rig.open_as(2, &config).expect("綁得到");
+        assert_eq!(opened.warning, None);
+        assert!(opened.tools.contains("echo"), "{}", opened.tools);
+        assert_eq!(seen.load(Ordering::SeqCst), 2, "工具來自重送的那一次");
+    }
+}
+
+/// 握手卡住時 server 行程重起：下一次 `open` 就有工具，不必按重連。
+#[test]
+fn 握手卡住時_server_行程重起_下一次_open_就有工具_不必重連() {
+    for fail_on_startup_error in [false, true] {
+        let stuck = Arc::new(AtomicBool::new(true));
+        let (inner, _, _) = fake(&["echo"], |_| None);
+        let (handler, seen) = arrivals(stall_initialize(inner, Arc::clone(&stuck), false));
+        let mut server = Restartable::start(handler);
+        let mut rig = Rig::start();
+        let config = config(
+            server.port,
+            json!({ "failOnStartupError": fail_on_startup_error }),
+        );
+        opens_without_tools(&mut rig, 1, &config, fail_on_startup_error);
+        server.kill();
+        stuck.store(false, Ordering::SeqCst);
+        server.restart();
+        let opened = rig.open_as(2, &config).expect("綁得到");
+        assert_eq!(opened.warning, None);
+        assert!(opened.tools.contains("echo"), "{}", opened.tools);
+        assert_eq!(seen.load(Ordering::SeqCst), 2);
+    }
+}
+
+/// 握手要 65 秒的 server：`connectTimeoutMs` 調長就連得上。等的時候再開對話、再試連都不打斷它，`initialize` 只送一次。
+#[test]
+fn 握手要_65_秒的_server_期限調長就連得上_只送一次_initialize() {
+    let (inner, _, _) = fake(&["echo"], |_| None);
+    let slow: Handler = Arc::new(move |request: &Request| {
+        if body(request)["method"] == "initialize" {
+            thread::sleep(Duration::from_secs(65));
+        }
+        inner(request)
+    });
+    let (handler, seen) = arrivals(slow);
+    let server = PlainServer::start(handler);
+    let mut rig = Rig::start();
+    let config = config(server.port, json!({ "connectTimeoutMs": 90_000 }));
+    let started = Instant::now();
+    opens_without_tools(&mut rig, 1, &config, false);
+    rig.bridge.send(Command::Probe {
+        id: 10,
+        server: Box::new(Server::parse(&config).expect("設定")),
+        elicitation: false,
+    });
+    assert!(rig.ended(10).0.expect("回").contains("still connecting"));
+    opens_without_tools(&mut rig, 2, &config, false);
+    let mut id = 11;
+    while !rig.control(id, Action::Status).contains("\"connected\"") {
+        assert!(started.elapsed() < Duration::from_secs(85), "連不上");
+        thread::sleep(Duration::from_millis(200));
+        id += 1;
+    }
+    assert!(started.elapsed() >= Duration::from_secs(65));
+    let opened = rig.open_as(3, &config).expect("綁得到");
+    assert_eq!(opened.warning, None);
+    assert!(opened.tools.contains("echo"), "{}", opened.tools);
+    assert_eq!(seen.load(Ordering::SeqCst), 1);
 }

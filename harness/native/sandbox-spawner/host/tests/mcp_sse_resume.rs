@@ -88,7 +88,6 @@ fn open(tls: &TlsServer) -> Bridge {
         open: 1,
         server: Box::new(Server::parse(&config).expect("設定")),
         elicitation: false,
-        must_connect: false,
     });
     match wait_for(&bridge, |o| matches!(o, Outcome::Opened { .. })) {
         Outcome::Opened { result, .. } => assert_eq!(result.expect("綁定").warning, None),

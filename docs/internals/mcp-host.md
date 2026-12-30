@@ -93,14 +93,14 @@
 
 | 方法 | payload | 塊 | 收尾 |
 | --- | --- | --- | --- |
-| `open` | `{ server, elicitation?, mustConnect? }` 或 `{ name, elicitation?, mustConnect? }`，`server` 和 `name` 只能給一個 | 清單文件切成的字串塊，再一塊 `{"ready":{"chunks":n,"bytes":b}}`，之後工具要藏或放回來時送 `{"state":{"hidden":bool}}` | 不收尾，一直掛著當綁定，取消或斷線時放掉 |
+| `open` | `{ server, elicitation? }` 或 `{ name, elicitation? }`，`server` 和 `name` 只能給一個 | 清單文件切成的字串塊，再一塊 `{"ready":{"chunks":n,"bytes":b}}`，之後工具要藏或放回來時送 `{"state":{"hidden":bool}}` | 不收尾，一直掛著當綁定，取消或斷線時放掉 |
 | `call` | `{ open, method, params, wait? }` | 結果切成的字串塊 | `{"chunks":n,"bytes":b,"wait"?:{…},"failure"?:{…}}` |
 | `control` | `{ server, action }`，`action` 是 `status`、`reconnect`、`disable`、`enable` | 無 | `[{label, status, attempt, maxAttempts}]` |
 | `probe` | `{ name, elicitation? }` | 無 | `{"warning": <原因> 或 null}`，不留綁定 |
 
 - 清單文件是 `{"tools":[…],"instructions":"…","warning":…,"hidden":bool}`。
 - `warning` 有值又是 `hidden: true`，就是停用中。沒有清單的其他情形 `hidden` 一律是 `false`，再 `open` 一次就會再連。
-- `mustConnect: true` 時要真的連上，連不上就在 `warning` 寫原因。沒給時手上有清單就馬上回。組合行程的試連用它。
+- `open` 手上有清單就馬上回。要真的連上才算的是 `probe`。
 - `call` 的 `wait` 是 `{ turn, ms }`：使用者的第幾句、這一句還能等多久重連。收尾的 `wait` 是 `{ leftMs, waitedMs }`。沒給就不等。
 - `call` 的 `failure` 是 `{ code, message }`，見[失敗是哪一種](#失敗是哪一種)。有它時沒有塊。server 自己回的錯誤以 `service_error` 收尾，所以 server 寫什麼都變不成這些碼。
 - `hidden` 還沒送出去的只留最新的值。
@@ -191,8 +191,6 @@
 - 宿主還沒連上或斷了，等下一次就緒再問。serve 停止時中止。
 - 宿主回 `unknown_method` 或 `denied`，代表它的版本比 serve 舊，只印一行說試連做不了。
 - 前台會先用自己的沙箱包裝包一次，包不起來的在前台就報掉。
-
-控制面還有 `mcp-probe`（`composition/mcp_probe.rs`），前台不送它。
 
 ### 核准檢查
 
@@ -501,7 +499,7 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 - 寫了 `failOnStartupError`、在期限內就失敗的，從表裡拿掉並收掉，但留在關池的清單裡。反覆取用連不上的 server，這個清單會一直變長。
 - 手上有最近一代的清單時，`open` 馬上回那一份，不等連線、不帶 `warning`，連線在背景繼續；寫了 `failOnStartupError` 的也一樣。`reconnect.enabled: false` 的只有斷線空窗才這樣。
 - 還沒連上過、正在等下一次重試時，`open` 催一次：馬上連（離上一次結束至少 1 秒），那一次失敗就帶 `warning` 回，不等下一次，也不重算次數。已經在連的那一次算數。寫了 `failOnStartupError` 的不催。
-- `probe` 和帶 `mustConnect` 的 `open` 要真的連上，斷線時最多再等 5 秒。
+- `probe` 要真的連上，斷線時最多再等 5 秒。
 - 放棄之後再取用，在同一份上重起監督者，重新算次數；寫了 `failOnStartupError` 的，這一輪第一次失敗就停。呼叫時的重連不算取用，只多試，不重算次數。握著這一份的綁定跟著恢復。例外是 stdio 正在[再試](#放棄之後再試)：等那一次的結果，不收掉快起好的行程。那一次失敗就照第一次失敗處理，不另起一輪。
 
 ### 放棄之後再試
