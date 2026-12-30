@@ -596,7 +596,24 @@ async function biglogMany(turns: number, n: number, round: number): Promise<void
       });
       log('一起開', steps.at(-1));
     }
-    record({ kind: 'many', turns, n, round, steps, exited: group.exited });
+    const spoken =
+      process.env.SPEAK === '1' && group.exited === undefined
+        ? await Promise.all(
+            slotsOf(group).map((at) =>
+              runTurn(at.client, at.thread, text(at.slot, 900, 5, 0), 180_000),
+            ),
+          )
+        : undefined;
+    record({
+      kind: 'many',
+      turns,
+      n,
+      round,
+      steps,
+      spoken: spoken?.map(brief),
+      exited: group.exited,
+    });
+    log('一起送', spoken?.map((r) => [r.slot, r.outcome, r.totalMs]) ?? null, group.exited ?? null);
   } finally {
     await group.stop();
   }
