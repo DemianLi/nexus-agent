@@ -908,9 +908,9 @@ function ConversationView({
           {archived && threadManagement !== undefined && (
             <ArchivedBanner onRestore={() => threadManagement.onUnarchive(threadId)} />
           )}
-          {/* 狀態列貼著輸入框或面板的上緣（#3035），在換手區外面：「立刻重連」不算進焦點搬移的範圍。 */}
           {/* 沒連上的 MCP 服務；已封存的不能再問，不畫。 */}
           {!archived && <McpWaitingLine projections={conversation.state.projections} />}
+          {/* 狀態列貼著輸入框或面板的上緣（#3035），在換手區外面：「立刻重連」不算進焦點搬移的範圍。 */}
           <ConversationStatus conversation={conversation} />
           <PendingSwap
             pendings={pendings}
