@@ -54,17 +54,17 @@ export interface DerivedTurn {
     readonly source: 'model' | 'correction';
     readonly topicsVersion: number;
   };
-  readonly rating?: TurnRating;
+  readonly rating: TurnRating | undefined;
 }
 
-const INTERRUPTED_END_KINDS: ReadonlySet<string> = new Set(['aborted', 'interrupted']);
+const INTERRUPTED_END_KINDS: ReadonlySet<string | undefined> = new Set(['aborted', 'interrupted']);
 
 type Interval = readonly [start: number, end: number];
 
 /** 一題的等待時間怎麼累計。 */
 class WaitClock {
   readonly #intervals: Interval[] = [];
-  readonly #models = new Map<number, number>();
+  readonly #models: number[] = [];
   readonly #tools = new Map<string, number>();
   #sawModel = false;
   #sawReply = false;
@@ -75,18 +75,18 @@ class WaitClock {
     switch (event.type) {
       case 'model/start':
         this.#sawModel = true;
-        this.#models.set(event.seq, event.time);
+        this.#models.push(event.time);
         break;
-      case 'model/end': {
-        const call = event.data.modelCall ?? [...this.#models.keys()].at(-1);
-        if (call !== undefined) this.#finish(this.#models, call, event.time);
+      case 'model/end':
+        // 取的是聯集，同時跑的哪一個先結束不影響總和，不必認是哪一次呼叫。
+        this.#finish(this.#models.pop(), event.time);
         break;
-      }
       case 'tool/call':
         this.#tools.set(event.data.callId, event.time);
         break;
       case 'tool/result':
-        this.#finish(this.#tools, event.data.callId, event.time);
+        this.#finish(this.#tools.get(event.data.callId), event.time);
+        this.#tools.delete(event.data.callId);
         break;
       case 'interrupt/raised':
         this.#pausedAt ??= event.time;
@@ -101,12 +101,13 @@ class WaitClock {
 
   /** 這一段跑完了（收尾，或停下來等人）。 */
   close(at: number): void {
-    for (const start of this.#models.values()) this.#intervals.push([start, at]);
+    for (const start of this.#models) this.#intervals.push([start, at]);
     const stopped = this.#pausedAt ?? at;
     for (const start of this.#tools.values()) {
-      if (start < stopped || this.#pausedAt === undefined) this.#intervals.push([start, stopped]);
+      // 同一則回覆叫了好幾支，停下來之後才輪到的還沒開始跑。
+      if (this.#pausedAt === undefined || start < stopped) this.#intervals.push([start, stopped]);
     }
-    this.#models.clear();
+    this.#models.length = 0;
     this.#tools.clear();
     this.#pausedAt = undefined;
   }
@@ -130,11 +131,9 @@ class WaitClock {
     return total;
   }
 
-  #finish<K>(open: Map<K, number>, key: K, at: number): void {
-    const start = open.get(key);
-    if (start === undefined) return;
-    open.delete(key);
-    this.#intervals.push([start, at]);
+  /** `start` 是 `undefined`：開始的那一顆在停下來等人之前，已經算過了。 */
+  #finish(start: number | undefined, at: number): void {
+    if (start !== undefined) this.#intervals.push([start, at]);
   }
 }
 
@@ -159,8 +158,8 @@ interface OpenTurn {
 export function deriveTurns(events: readonly SessionEvent[]): readonly DerivedTurn[] {
   const turns: OpenTurn[] = [];
   let current: OpenTurn | undefined;
-  // 這一輪是不是有人的那一題（message，或接回它的 resume）。
-  let human = false;
+  // 這一輪在跑的是哪一題（message，或接回它的 resume）；目標續行這類背後沒有人的是 `undefined`。
+  let active: OpenTurn | undefined;
   const cutOff = (): void => {
     if (current?.outcome === 'unclosed') current.wait.abandon();
     if (current?.outcome === 'unclosed' || current?.outcome === 'waiting') {
@@ -173,11 +172,11 @@ export function deriveTurns(events: readonly SessionEvent[]): readonly DerivedTu
     const transition = fold.last;
     if (transition.kind === 'open') {
       if (!startsLogicalTurn(event)) {
-        human = current !== undefined && (current.paused || current.outcome === 'unclosed');
-        if (human && current !== undefined) {
-          current.paused = false;
-          current.outcome = 'unclosed';
-          current.lastStartAt = event.time;
+        active = current?.paused === true ? current : undefined;
+        if (active !== undefined) {
+          active.paused = false;
+          active.outcome = 'unclosed';
+          active.lastStartAt = event.time;
         }
       } else if (event.type === 'turn/start' && event.data.kind === 'message') {
         cutOff();
@@ -192,18 +191,18 @@ export function deriveTurns(events: readonly SessionEvent[]): readonly DerivedTu
           outcome: 'unclosed',
         };
         turns.push(current);
-        human = true;
+        active = current;
       } else {
         // 目標續行與子代理結算的輪背後沒有人。停著等人的那一題留著；跑到一半的不會再有收尾。
         if (current?.outcome === 'unclosed') cutOff();
-        human = false;
+        active = undefined;
       }
     } else if (transition.kind === 'close') {
-      if (human && current !== undefined) {
-        current.wait.close(event.time);
-        current.outcome = outcomeOf(event, current.paused);
+      if (active !== undefined) {
+        active.wait.close(event.time);
+        active.outcome = outcomeOf(event, active.paused);
       }
-      human = false;
+      active = undefined;
     } else if (startsSegment(event)) {
       // 停在核准點的那一題重啟後還能續跑，留著；跑到一半的收掉。
       if (current?.paused === true && current.outcome === 'unclosed') {
@@ -212,13 +211,13 @@ export function deriveTurns(events: readonly SessionEvent[]): readonly DerivedTu
       } else if (current?.outcome === 'unclosed') {
         cutOff();
       }
-      human = false;
-    } else if (human && current !== undefined) {
-      current.wait.accept(event);
-      if (event.type === 'interrupt/raised') current.paused = true;
+      active = undefined;
+    } else if (active !== undefined) {
+      active.wait.accept(event);
+      if (event.type === 'interrupt/raised') active.paused = true;
       if (event.type === 'assistant/message') {
         const text = textOf(event.data.message);
-        if (text !== '') current.parts.push(text);
+        if (text !== '') active.parts.push(text);
       }
     }
   }
@@ -229,7 +228,6 @@ export function deriveTurns(events: readonly SessionEvent[]): readonly DerivedTu
     .filter((turn) => turn.seq >= inherited)
     .map((turn) => {
       const label = labels.get(turn.seq);
-      const rating = ratings.get(turn.seq)?.rating;
       return {
         turnSeq: turn.seq,
         askedAt: turn.askedAt,
@@ -246,7 +244,7 @@ export function deriveTurns(events: readonly SessionEvent[]): readonly DerivedTu
             topicsVersion: label.topicsVersion,
           },
         }),
-        ...(rating !== undefined && { rating }),
+        rating: ratings.get(turn.seq)?.rating,
       };
     });
 }
@@ -255,7 +253,7 @@ function outcomeOf(closer: SessionEvent, paused: boolean): StoredOutcome {
   if (closer.type === 'turn/failed') return 'failed';
   const kind = closer.type === 'turn/end' ? closer.data.reason?.kind : undefined;
   if (kind === 'blocked') return 'failed';
-  if (kind !== undefined && INTERRUPTED_END_KINDS.has(kind)) return 'interrupted';
+  if (INTERRUPTED_END_KINDS.has(kind)) return 'interrupted';
   return paused ? 'waiting' : 'completed';
 }
 

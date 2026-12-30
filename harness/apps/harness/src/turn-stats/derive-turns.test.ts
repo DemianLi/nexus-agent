@@ -107,7 +107,225 @@ describe('結果', () => {
   });
 });
 
+describe('回答', () => {
+  const said = (content: unknown): string => {
+    const script = new LogScript();
+    script.ask('問');
+    script.say(content as string);
+    script.say('  尾巴\n');
+    script.end();
+    return deriveTurns(script.events)[0]!.answer;
+  };
+
+  it('文字去頭尾空白；分塊的只取文字那幾塊，接起來；沒有字的那一則不留空行', () => {
+    expect(said('  答 \n')).toBe('答\n尾巴');
+    expect(
+      said([
+        { type: 'text', text: ' 前' },
+        { type: 'reasoning', text: '想一想' },
+        { type: 'tool_use', name: 'x' },
+        { type: 'text', text: '後 ' },
+      ]),
+    ).toBe('前後\n尾巴');
+    expect(said('  ')).toBe('尾巴');
+    expect(said([{ type: 'tool_use', name: 'x' }])).toBe('尾巴');
+  });
+});
+
+describe('接回哪一題', () => {
+  it('日誌從目標續行開始、停在核准再接回：沒有題目，不拋', () => {
+    const script = new LogScript();
+    script.add('turn/start', { kind: 'goal', text: '繼續' });
+    script.add('interrupt/raised', { interruptId: 'i' });
+    script.end();
+    script.resume();
+    script.reply('續行的話');
+    script.end();
+    expect(deriveTurns(script.events)).toEqual([]);
+  });
+
+  it('停在核准、收尾還沒寫就重啟：還是等著；已經失敗的重啟後還是失敗', () => {
+    const script = new LogScript();
+    script.ask('問');
+    script.add('interrupt/raised', { interruptId: 'i' });
+    script.add('session/end-seed');
+    expect(outcomes(script)).toEqual(['waiting']);
+    const failed = new LogScript();
+    failed.ask('問');
+    failed.add('interrupt/raised', { interruptId: 'i' });
+    failed.add('turn/failed', { message: '壞了' });
+    failed.add('session/end-seed');
+    expect(outcomes(failed)).toEqual(['failed']);
+  });
+
+  const goalPaused = (): LogScript => {
+    const script = new LogScript();
+    script.answered('問', '答');
+    script.add('turn/start', { kind: 'goal', text: '繼續' });
+    script.add('interrupt/raised', { interruptId: 'i' });
+    script.end();
+    return script;
+  };
+
+  it('目標續行停在核准、核准後接回：是續行的，不算進上一題', () => {
+    const script = goalPaused();
+    script.wait(500).resume();
+    script.reply('續行的話', 30);
+    script.end('aborted');
+    expect(deriveTurns(script.events)).toMatchObject([
+      { outcome: 'completed', answer: '答', lastStartAt: script.events[0]!.time },
+    ]);
+  });
+
+  it('停著等人的那一題，中間插了目標續行，核准後還是接回那一題', () => {
+    const script = new LogScript();
+    script.ask('問');
+    script.add('interrupt/raised', { interruptId: 'i' });
+    script.end();
+    script.add('turn/start', { kind: 'goal', text: '繼續' });
+    script.reply('續行的話');
+    script.end();
+    expect(outcomes(script)).toEqual(['waiting']);
+    script.resume();
+    script.reply('答');
+    script.end();
+    expect(deriveTurns(script.events)).toMatchObject([{ outcome: 'completed', answer: '答' }]);
+  });
+
+  it('核准後續跑：最後開跑的時刻是核准那一刻，不是提問那一刻', () => {
+    const script = new LogScript();
+    script.ask('問');
+    script.add('interrupt/raised', { interruptId: 'i' });
+    script.end();
+    const asked = script.events[0]!.time;
+    expect(deriveTurns(script.events)).toMatchObject([{ askedAt: asked, lastStartAt: asked }]);
+    script.wait(60_000).resume();
+    expect(deriveTurns(script.events)).toMatchObject([
+      { askedAt: asked, lastStartAt: asked + 60_000 },
+    ]);
+  });
+});
+
 describe('等待時間', () => {
+  const tool = (script: LogScript, callId: string): LogScript => {
+    script.add('tool/call', { callId, name: 'x', arguments: '{}' });
+    return script;
+  };
+  const result = (script: LogScript, callId: string): LogScript => {
+    script.add('tool/result', { callId, isError: false });
+    return script;
+  };
+
+  it('先開始的後結束：照開始的先後算聯集，不重複也不漏', () => {
+    const script = new LogScript();
+    script.ask('問');
+    script.reply('', 0);
+    tool(script, 'long').wait(5);
+    result(tool(script, 'short').wait(5), 'short').wait(10);
+    result(script, 'long').end();
+    expect(waits(script)).toEqual([20]);
+  });
+
+  it('工具跑到一半按停止：算到收尾', () => {
+    const script = new LogScript();
+    script.ask('問');
+    script.reply('', 10);
+    tool(script, 'a').wait(7).end('aborted');
+    expect(waits(script)).toEqual([17]);
+  });
+
+  it('停下來之後才輪到的工具還沒開始跑，不算也不當成時鐘倒退', () => {
+    const script = new LogScript();
+    script.ask('問');
+    script.reply('', 10);
+    tool(script, 'a').wait(2).add('interrupt/raised', { interruptId: 'i' });
+    script.wait(3);
+    tool(script, 'b').wait(4).end();
+    expect(waits(script)).toEqual([12]);
+  });
+
+  it('停下來那一刻才叫、沒跑過的工具不算一段：什麼都沒跑過就是留空', () => {
+    const script = new LogScript();
+    script.ask('問');
+    tool(script, 'a').add('interrupt/raised', { interruptId: 'i' });
+    script.wait(3).end();
+    expect(waits(script)).toEqual([null]);
+  });
+
+  it('核准之後直接來的結果，開始的那一顆已經算過：不再算', () => {
+    const script = new LogScript();
+    script.ask('問');
+    script.reply('', 10);
+    tool(script, 'a').wait(2).add('interrupt/raised', { interruptId: 'i' });
+    script.end();
+    script.wait(500).resume();
+    result(script, 'a').end();
+    expect(waits(script)).toEqual([12]);
+  });
+
+  it('一毫秒都不到是 0，不是算不出來；工具的時鐘倒退是算不出來', () => {
+    const instant = new LogScript();
+    instant.ask('問');
+    instant.reply('答', 0);
+    instant.end();
+    expect(waits(instant)).toEqual([0]);
+    const backwards = new LogScript();
+    backwards.ask('問');
+    backwards.reply('', 1);
+    tool(backwards, 'a').wait(-5).end();
+    expect(waits(backwards)).toEqual([null]);
+  });
+
+  it('沒寫出回覆、也沒記模型呼叫的，工具的時間照算', () => {
+    const script = new LogScript();
+    script.ask('問');
+    result(tool(script, 'a').wait(5), 'a').end();
+    expect(waits(script)).toEqual([5]);
+  });
+
+  it('跑到一半重啟：前面跑過多久不知道，留空；停著等人時重啟的照算', () => {
+    const cut = new LogScript();
+    cut.ask('問');
+    cut.reply('半段', 10);
+    cut.add('session/end-seed');
+    expect(waits(cut)).toEqual([null]);
+    const paused = new LogScript();
+    paused.ask('問');
+    paused.reply('', 10);
+    paused.add('interrupt/raised', { interruptId: 'i' });
+    paused.end();
+    paused.wait(900).add('session/end-seed');
+    expect(waits(paused)).toEqual([10]);
+    const torn = new LogScript();
+    torn.ask('問');
+    torn.reply('', 10);
+    torn.add('interrupt/raised', { interruptId: 'i' });
+    torn.add('session/end-seed');
+    expect(waits(torn)).toEqual([null]);
+  });
+
+  it('核准之後那一段重新起算：上一段沒結束的不再算，也不拿上一次停下來的時刻', () => {
+    const script = new LogScript();
+    script.ask('問');
+    script.add('model/start');
+    script.wait(10).add('interrupt/raised', { interruptId: 'i' });
+    script.end();
+    script.wait(1_000).resume();
+    tool(script, 'a').wait(7).end('aborted');
+    expect(waits(script)).toEqual([17]);
+  });
+
+  it('同一輪停在兩個核准點：算到第一個為止', () => {
+    const script = new LogScript();
+    script.ask('問');
+    script.reply('', 10);
+    script.add('tool/call', { callId: 'a', name: 'x', arguments: '{}' });
+    script.wait(2).add('interrupt/raised', { interruptId: 'i' });
+    script.wait(7).add('interrupt/raised', { interruptId: 'j' });
+    script.end();
+    expect(waits(script)).toEqual([12]);
+  });
+
   it('同時跑的工具取聯集，模型與工具之間空著的不算', () => {
     const script = new LogScript();
     script.ask('問');

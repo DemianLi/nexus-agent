@@ -2,6 +2,7 @@
  * 統計表接在真的 serve 上：從 wire 送訊息，從 `RunningServe.turnStats` 查。也驗對話行程那一側卡住時查詢照樣回得來。
  */
 
+import { appendFileSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import { join } from 'node:path';
@@ -13,7 +14,7 @@ import { approvalAt, foldTurn, serveClient } from '../fixtures.js';
 import { FrontForwarder } from '../front-forward.js';
 import { statsThreadsOverSocket } from '../front-wire.js';
 import { HARNESS_HOME_ENV } from '../harness-home.js';
-import { projectKey } from '../jsonl-session-store.js';
+import { projectKey, sessionPathsIn } from '../jsonl-session-store.js';
 import type { ScriptedTurn } from '../scripted-model.js';
 import { startScriptedServe } from '../scripted-serve.js';
 import { PROCESS_MODEL_UNDER_TEST, SERVE_TEST_TIMEOUT_MS } from '../serve-under-test.fixture.js';
@@ -112,6 +113,48 @@ describe.skipIf(PROCESS_MODEL_UNDER_TEST === 'per-thread')('單行程的 serve',
     },
     SERVE_TEST_TIMEOUT_MS,
   );
+});
+
+describe.skipIf(PROCESS_MODEL_UNDER_TEST === 'per-thread')('單行程的 serve，接線', () => {
+  it('對話還開著、這一輪早就停了：日誌裡沒收尾的那一題是中斷，不因為對話開著就當在跑', async () => {
+    const env = { [HARNESS_HOME_ENV]: tempDir('nx-stats-serve-') };
+    const { running, close } = await startScriptedServe([{ content: '答' }], {
+      optionalRows: true,
+      env,
+    });
+    cleanups.push(close);
+    const client = await serveClient(running);
+    const events = await client.openEvents('t');
+    cleanups.push(async () => void (await events.return?.(undefined)));
+    await client.runStart('t', '第一題');
+    await foldTurn(events);
+    expect(await rows(running.turnStats!)).toEqual([['第一題', 'completed']]);
+    const { log } = sessionPathsIn(
+      join(env[HARNESS_HOME_ENV], 'sessions', projectKey(process.cwd())),
+      't',
+    );
+    const seq = readFileSync(log, 'utf8').trimEnd().split('\n').length - 1;
+    const data = { kind: 'message', text: '沒收尾的' };
+    const lost = { type: 'turn/start', seq, time: Date.now() - 60_000, data };
+    appendFileSync(log, `${JSON.stringify(lost)}\n`);
+    expect(Object.fromEntries(await rows(running.turnStats!))).toEqual({
+      第一題: 'completed',
+      沒收尾的: 'interrupted',
+    });
+  });
+
+  it('關掉落盤的 serve：說得出是沒開落盤', async () => {
+    const { running, close } = await startScriptedServe([{ content: '答' }], {
+      optionalRows: true,
+      env: { [HARNESS_HOME_ENV]: tempDir('nx-stats-serve-') },
+      extraRows: '- id: session-persistence\n  disabled: true\n',
+    });
+    cleanups.push(close);
+    expect(await running.turnStats!.query({ filter: {} })).toEqual({
+      state: 'unavailable',
+      reason: 'no-session-log',
+    });
+  });
 });
 
 describe('對話行程那一側', () => {

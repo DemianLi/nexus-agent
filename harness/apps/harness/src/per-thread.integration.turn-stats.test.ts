@@ -5,6 +5,7 @@
 
 import { statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
 import { describe, expect, it, vi } from 'vitest';
@@ -72,6 +73,9 @@ describe.skipIf(SUPERVISOR === undefined).each(MODELS)('%s：回答到一半殺�
       async () => expect(await outcomes()).toEqual([['half', '會被打斷的一題', 'open']]),
       { timeout: 20_000, interval: 50 },
     );
+    // 過了「剛開跑一律當在跑」的那一秒，靠的是前台真的問得到它在不在跑。
+    await sleep(1_500);
+    expect(await outcomes()).toEqual([['half', '會被打斷的一題', 'open']]);
     const exited = new Promise((resolve) => first.child.once('exit', resolve));
     signalPid(first.pid, 'SIGKILL');
     await exited;
