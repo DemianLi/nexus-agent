@@ -1,6 +1,6 @@
 # 每輪標籤查閱表
 
-`turn-label-llm` 會替每一題貼上「主題」和「答了沒」，給統計用。出廠是關的。怎麼打開、怎麼補標，見[開每輪標籤](../operations/turn-labels.md)。
+`turn-label-llm` 會替每一題貼上最多五個「主題」和一個「答了沒」，給統計用。出廠是關的。怎麼打開、怎麼補標，見[開每輪標籤](../operations/turn-labels.md)。
 
 ## 哪些題目會貼
 
@@ -14,14 +14,14 @@
 
 | 標籤 | 可能的值 |
 | --- | --- |
-| 主題 | 主題清單裡的一個 `id`，都不合是 `other` |
+| 主題 | 主題清單裡使用中的 `id`，1 到 5 個。都不合是 `other`，不跟別的並存 |
 | 答了沒 | `answered` 答了、`partial` 答了一部分、`unanswered` 沒答 |
 
 這些情況不貼，留成未標記，之後可以補：
 
 - 模型失敗、逾時，或回的內容讀不懂。
 - 排隊超過 `timeoutMs`。
-- 主題清單加上問題就超過 `maxInputBytes`。
+- `maxInputBytes` 小到問題一個字都留不下。
 
 原因會在伺服器日誌記一行，開頭是 `[每輪標籤]`。
 
@@ -29,11 +29,11 @@
 
 | 欄位 | 出廠值 | 說明 |
 | --- | --- | --- |
-| `maxInputBytes` | 8,192 | 送出去的內容上限。超過時先截掉回答的結尾 |
+| `maxInputBytes` | 8,192 | 問題加回答的上限，主題清單不算。超過時先截回答的結尾，還超過再截問題的結尾 |
 | `timeoutMs` | 60,000 | 排隊的上限，也是一次分類的時限，兩段分開算 |
 | `maxConcurrent` | 1 | 整台主機同時最多幾個分類請求，1 到 16 |
 | `modelId` | 沒寫 | 用 `live-model` 的哪一個模型。沒寫就用它的預設模型 |
-| `maxOutputTokens` | 沒寫 | 沒寫時，關不掉推理的模型是 1,024，其他是 64 |
+| `maxOutputTokens` | 沒寫 | 沒寫時，關不掉推理的模型是 1,024，其他是 512 |
 | `reasoningEffort` | 沒寫 | 推理等級，只給關不掉推理的模型用 |
 
 - 改了要重啟 serve。
@@ -53,10 +53,25 @@
 | `data` | 資料查詢與分析 |
 | `general` | 一般知識 |
 
-- 最多 100 個主題，至少 1 個，`id` 不能重複。
+- 使用中的主題 1 到 100 個，連停用和併掉的最多 1,000 個。`id` 不能重複。
+- 使用中的 `id` 和名稱合起來最多 8,192 位元組。
 - `id` 是小寫英文、數字和 `-`，開頭是小寫英文或數字，最長 64 字。`other` 不能用。
 - 名稱最長 100 字。
-- 改了之後，下一次分類就用新清單。舊的標籤不會重貼。
+- 改了之後，下一次分類就用新清單。
+- 主題不能刪除。不要的加 `"disabled": true` 停用，或加 `"mergedInto": "<id>"` 併入另一個使用中的主題。兩格都拿掉就恢復。
+- 有主題併進來的，要先解除合併，才能停用它或把它併出去。
+- 改名不換 `id`。紀錄存的是原本的 `id`；併掉的算到併入的那一個，同一題只算一次，解除合併就回到原本的。
+- `addedVersion` 是最後一次新增或恢復主題時的版本，由伺服器填。
+
+## 重貼
+
+補標時，同時符合下面三件的題目會再送一次：
+
+- 模型貼的是 `other`。
+- 沒有人工更正。
+- 貼完之後清單新增或恢復過主題。只改名、停用、合併不算。
+
+重貼只改主題，「答了沒」沿用原本的。送了但失敗的，下次還會送。
 
 ## 端點
 
@@ -64,15 +79,15 @@
 
 | 方法與路徑 | 本文 | 作用 |
 | --- | --- | --- |
-| `GET /admin/turn-topics` | 無 | 回 `{ version, topics: [{ id, label }] }` |
-| `PUT /admin/turn-topics` | `{ ifVersion, topics }` | 整份換掉，版本加一 |
-| `POST /admin/turn-label-corrections` | `{ threadId, turnSeq, topic?, status? }` | 更正一題的標籤。至少給一格，沒給的沿用現在的 |
+| `GET /admin/turn-topics` | 無 | 回 `{ version, addedVersion?, topics: [{ id, label, disabled?, mergedInto? }] }` |
+| `PUT /admin/turn-topics` | `{ ifVersion, topics }` | 送整份清單，要包含現有的每一個 `id`，版本加一 |
+| `POST /admin/turn-label-corrections` | `{ threadId, turnSeq, topics?, status? }` | 更正一題的標籤。`topics` 是 1 到 5 個。至少給一格，沒給的沿用現在的 |
 
 `turnSeq` 是那一題的 `turn/start` 在會話日誌裡的 `seq`。統計以人工更正為準。
 
 | 狀態碼 | `error` | 意思 |
 | --- | --- | --- |
-| `400` | `invalid` | 本文不合格式，或主題不在清單上 |
+| `400` | `invalid` | 本文不合格式、主題不是使用中的，或清單少了現有的 `id` |
 | `401` | 無 | 沒登入 |
 | `403` | `forbidden` | 不是管理員 |
 | `404` | `thread_not_found` | 沒有這條對話，或你不能改它 |
@@ -91,7 +106,7 @@
 
 ## `nexus-label-backfill`
 
-把還沒貼標籤的題目交給執行中的 serve 補標。已經有標籤的不會重送。
+把還沒貼標籤的題目交給執行中的 serve 補標。已經有標籤的只有符合[重貼](#重貼)的會再送。
 
 | 選項 | 說明 |
 | --- | --- |
@@ -107,8 +122,8 @@
 
 | 位置 | 記什麼 |
 | --- | --- |
-| 會話日誌 `turn/label-request` | 送給模型的原文。回答被截過會有 `answerTruncated: true` |
-| 會話日誌 `turn/label` | 貼上的標籤 |
+| 會話日誌 `turn/label-request` | 送給模型的原文。被截過會有 `answerTruncated`、`questionTruncated` |
+| 會話日誌 `turn/label` | 貼上的標籤。`topic` 是第一個，兩個以上時 `topics` 是全部。重貼會多一筆，以最後一筆為準 |
 | 會話日誌 `turn/label-correction` | 人工更正 |
 | `account-audit.jsonl` | `turn_topics_update`、`turn_label_correct`、`turn_label_backfill` |
 

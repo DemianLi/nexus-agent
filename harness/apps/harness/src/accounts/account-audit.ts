@@ -56,7 +56,7 @@ export type AccountAuditRecord =
       readonly event: 'turn_label_correct';
       readonly threadId: string;
       readonly turnSeq: number;
-      readonly topic?: string;
+      readonly topics?: readonly string[];
       readonly status?: TurnLabelStatus;
     } & TurnLabelActor)
   | {

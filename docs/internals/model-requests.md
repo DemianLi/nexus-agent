@@ -86,6 +86,7 @@
 - 全機名額是 `<home>/cache/turn-label-slots/` 裡的鎖檔，因為 `per-thread` 的對話行程只寫得到 `cache` 這類目錄。持有者每 10 秒更新一次，超過 30 秒沒更新就算空出來。極端情況下名額會多發一點。
 - 停在核准點的那一輪不算收尾。被下一題拋下的留給補標。
 - 失敗、被停止的回答以空字串送，主題照問題判。
+- 一題要不要送由 `needsLabel` 判：沒有標籤，或符合重貼。重貼寫第二筆 `turn/label`。
 - 三種事件（`turn/label-request`、`turn/label`、`turn/label-correction`）都標 `ignorable`，舊版讀得回來。
 - 每次分類前重讀主題清單。檔案壞了就不分類，不退回出廠那一份。
 
@@ -93,7 +94,7 @@
 
 1. 命令列看 `<home>/label-backfill/serve.alive`，確認 serve 在收件。
 2. 寫 `<id>.request.json`。serve 每 2 秒掃一次，改名成 `<id>.running.json` 開始做。
-3. 一條一條對話做，跟線上貼標共用名額。每一題送之前和寫之前都查一次有沒有標籤。
+3. 一條一條對話做，跟線上貼標共用名額。每一題送之前和寫之前都查一次要不要貼。
 4. 做完寫 `<id>.result.json`，並記一筆 `turn_label_backfill` 稽核。
 5. serve 停下時，手上那一份改名放回去。下一個 serve 起來會重做，已經貼好的不重送。
 

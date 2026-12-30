@@ -2,6 +2,7 @@
  * 補標的交件匣與命令列（#3950）：命令列只交件與等結果，讀日誌、送分類、寫標籤都在 serve 裡；serve 不在時命令列拒絕。
  */
 
+import { tmpdir } from 'node:os';
 import { mkdir, readdir, readFile, stat, unlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -114,11 +115,13 @@ const STORE = fakeStore({
   broken: {},
 });
 
+const HOME = join(tmpdir(), 'nexus-label-backfill-no-topics-file');
+
 describe('runBackfill', () => {
   it('只數 root、範圍內、還沒標的；試算不送', async () => {
     const calls: string[] = [];
     const report = await runBackfill(
-      { store: STORE, writer: fakeWriter(calls) },
+      { home: HOME, store: STORE, writer: fakeWriter(calls) },
       {
         from: 100,
         to: 300,
@@ -139,7 +142,7 @@ describe('runBackfill', () => {
       none: { events: threadEvents([5000]) },
     });
     const report = await runBackfill(
-      { store, writer: fakeWriter(calls) },
+      { home: HOME, store, writer: fakeWriter(calls) },
       {
         from: 0,
         to: 1000,
@@ -158,7 +161,7 @@ describe('runBackfill', () => {
   });
   it('已經停了：會話根是空的也不做、回 undefined', async () => {
     const report = await runBackfill(
-      { store: fakeStore({}), writer: fakeWriter([]) },
+      { home: HOME, store: fakeStore({}), writer: fakeWriter([]) },
       { from: 0, to: 1000, dryRun: false },
       AbortSignal.abort(),
     );
@@ -180,7 +183,7 @@ describe('runBackfill', () => {
       },
     } as unknown as SessionStore;
     const report = await runBackfill(
-      { store, writer: fakeWriter(calls) },
+      { home: HOME, store, writer: fakeWriter(calls) },
       { from: 0, to: 1000, dryRun: false },
       stopping.signal,
     );
@@ -202,7 +205,7 @@ describe('runBackfill', () => {
       },
     } as unknown as SessionStore;
     const report = await runBackfill(
-      { store, writer: fakeWriter([]) },
+      { home: HOME, store, writer: fakeWriter([]) },
       { from: 0, to: 1000, dryRun: true },
       stopping.signal,
     );

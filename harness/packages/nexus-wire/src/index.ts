@@ -556,9 +556,14 @@ export type {
   TurnTopicsPut,
 } from './turn-labels.js';
 export {
+  isActiveTopic,
+  MAX_ACTIVE_TOPICS_BYTES,
+  MAX_LABELS_PER_TURN,
+  MAX_LISTED_TOPICS,
   MAX_TOPIC_LABEL_LENGTH,
   MAX_TURN_TOPICS,
   OTHER_TOPIC_ID,
+  resolveTopicIds,
   TOPIC_ID_PATTERN,
   TURN_LABEL_CORRECTIONS_PATH,
   TURN_LABEL_STATUSES,

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 補標（[#3950](https://github.com/DemianLi/nexus-agent/issues/3950)）的命令列：把一段時間內還沒貼標籤的題目交給跑著的 serve 補。只走命令列，同 `account-cli.ts`。
+ * 補標（[#3950](https://github.com/DemianLi/nexus-agent/issues/3950)）的命令列：把一段時間內還沒貼標籤、或該重貼的題目交給跑著的 serve 補。只走命令列，同 `account-cli.ts`。
  * 為什麼交給 serve、怎麼交，見 `turn-labels/label-backfill-spool.ts`。
  *
  * @module
@@ -22,7 +22,8 @@ import type { BackfillReport } from './turn-labels/label-backfill-spool.js';
 
 export const LABEL_BACKFILL_CLI_USAGE = `用法：label-backfill --from <時間> --to <時間> [選項]
 
-把 [from, to) 之間開始、還沒貼標籤的題目交給跑著的 serve 補標。已經有標籤或人工更正的不重送，重跑是安全的。
+把 [from, to) 之間開始、還沒貼標籤的題目交給跑著的 serve 補標。模型貼成 other、之後清單新增或恢復過主題的也重送一次；
+其他有標籤或人工更正的不重送，重跑是安全的。
 
 選項：
   --from <時間>             含。ISO 8601 日期（2026-12-01，當天 00:00 UTC）或時刻（2026-12-01T08:00:00+08:00）

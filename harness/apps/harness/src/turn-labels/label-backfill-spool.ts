@@ -27,6 +27,7 @@ import type { SessionStore } from '@nexus/core';
 
 import type { AccountAudit } from '../accounts/account-audit.js';
 import { writeAtomic } from '../atomic-file.js';
+import { readTurnTopics } from './topic-list.js';
 import { unlabeledTurnsInRange } from './turn-label-llm.js';
 import type { TurnLabelWriter } from './turn-label-writer.js';
 
@@ -46,9 +47,9 @@ export interface BackfillRequest {
 
 /** 做完的結果。`dryRun` 時只數、不送：`labeled`、`skipped`、`failed` 都是 0。 */
 export interface BackfillReport {
-  /** 範圍內有未標記題目的 thread 數。 */
+  /** 範圍內有要送分類題目的 thread 數。 */
   readonly threads: number;
-  /** 範圍內的未標記題目數，也就是要送（`dryRun`）或送了的分類請求數上限。 */
+  /** 範圍內要送分類的題目數，也就是要送（`dryRun`）或送了的分類請求數上限。 */
   readonly requests: number;
   readonly labeled: number;
   readonly skipped: number;
@@ -79,17 +80,18 @@ export interface BackfillSpoolOptions {
 }
 
 /**
- * 做一份請求：列出會話根裡每一份 root，冷讀找範圍內未標記的題目；不是 `dryRun` 就一條一條交給寫者補。
+ * 做一份請求：列出會話根裡每一份 root，冷讀找範圍內要送分類（沒標或該重貼）的題目；不是 `dryRun` 就一條一條交給寫者補。
  *
  * @param signal - 停止收件。開始前與每條 thread 前後都看一次，中止了就不做完、回 `undefined`；也交給寫者，手上那條 thread 的分類跟著中止。
  */
 export async function runBackfill(
-  options: Pick<BackfillSpoolOptions, 'store' | 'writer'>,
+  options: Pick<BackfillSpoolOptions, 'home' | 'store' | 'writer'>,
   request: BackfillRequest,
   signal?: AbortSignal,
 ): Promise<BackfillReport | undefined> {
   const halted = (): boolean => signal?.aborted === true;
   if (halted()) return undefined;
+  const { addedVersion } = await readTurnTopics(options.home);
   const listing = await options.store.list();
   let threads = 0;
   let requests = 0;
@@ -101,7 +103,7 @@ export async function runBackfill(
     let pending: number;
     try {
       const events = await (await options.store.open(header.id, 'read')).read({ salvage: true });
-      pending = unlabeledTurnsInRange(events, request.from, request.to).length;
+      pending = unlabeledTurnsInRange(events, request.from, request.to, addedVersion).length;
     } catch (error) {
       errors.push(`${header.id}：讀不了（${String(error)}）`);
       continue;
