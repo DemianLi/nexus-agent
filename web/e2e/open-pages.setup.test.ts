@@ -79,8 +79,10 @@ describe('Chrome 啟動卡住', () => {
     ]);
   });
 
-  test('重開那次是別的失敗：原樣丟出', async () => {
-    const error = new Error('Failed to launch the browser process.');
+  test.each([
+    ['不是逾時', new Error('Failed to launch the browser process.')],
+    ['逾時但沒有起過行程', new errors.TimeoutError('Timeout exceeded.')],
+  ])('重開那次%s：原樣丟出，不開第三次', async (_, error) => {
     const { launch } = fake(hang(111), () => Promise.reject(error));
     const result = await withinHook(chromium.launch({ headless: true }));
     expect(result).toEqual({ status: 'rejected', reason: error });
