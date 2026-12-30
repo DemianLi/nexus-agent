@@ -56,7 +56,7 @@ import {
   SessionFormatUnsupportedError,
   SessionLogTooLargeError,
   SessionNotFoundError,
-} from '@nexus/core';
+} from '@nexus/core/session-files';
 import type {
   SessionEvent,
   SessionStore,

@@ -967,6 +967,10 @@ export interface IdleSweepingWireHandler extends WireHandler {
    * 檔又被寫，由搜尋那一側提交前的第二次列表比 revision 重來。不改任何東西：不 flush、不建檔。
    */
   liveThreads(): readonly LiveThread[];
+  /** 請一條活著的 thread 把還沒落盤的事件寫出去；不在這個行程就什麼都不做。寫不進去就拋。 */
+  flushThread(threadId: string): Promise<void>;
+  /** 現在有一輪在跑（或停在等人）的 thread，判準同列表的 `running`。 */
+  runningThreads(): readonly string[];
   /**
    * 一份活著的會話現在的事件，子代理也算（`@` 引用用）。活不活的判法同
    * {@link liveThreads}：還在建的、正在撤的都不算。
@@ -5897,6 +5901,9 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         log: state.pump.sessionLog,
         header: state.storedHeader(),
       })),
+    flushThread: async (threadId) => ready.get(threadId)?.flushPending(),
+    runningThreads: () =>
+      [...ready].filter(([, state]) => state.pump.agentRunning).map(([threadId]) => threadId),
     liveSessionEvents: (sessionId) => {
       for (const state of ready.values()) {
         for (const { log } of state.pump.sessions.list()) {

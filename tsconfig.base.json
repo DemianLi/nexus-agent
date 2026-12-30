@@ -19,6 +19,9 @@
       // BEGIN generated package aliases — pnpm run gen-tsconfig-paths
       "@nexus/harness/front-process": ["./harness/apps/harness/src/front-process.ts"],
       "@nexus/harness/conversation-process": ["./harness/apps/harness/src/conversation-process.ts"],
+      "@nexus/harness/turn-stats/turn-stats-worker": [
+        "./harness/apps/harness/src/turn-stats/turn-stats-worker.ts"
+      ],
       "#settings/*": ["./harness/apps/harness/src/settings/*.ts"],
       "@nexus/agent-loop": ["./harness/packages/nexus-agent-loop/src/index.ts"],
       "@nexus/agent-loop/provider": ["./harness/packages/nexus-agent-loop/src/provider.ts"],
@@ -35,6 +38,7 @@
       "@nexus/core/session-checkpoint-policy": [
         "./harness/packages/nexus-core/src/session-checkpoint-policy.ts"
       ],
+      "@nexus/core/session-files": ["./harness/packages/nexus-core/src/session-files.ts"],
       "@nexus/core/session-persistence": [
         "./harness/packages/nexus-core/src/session-persistence.ts"
       ],

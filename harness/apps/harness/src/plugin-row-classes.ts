@@ -63,6 +63,7 @@ import { threadCapacityPlugin } from './settings/thread-capacity.js';
 import { threadSearchPlugin } from './settings/thread-search.js';
 import { threadTitleLlmPlugin } from './settings/thread-title-llm.js';
 import { turnLabelLlmPlugin } from './settings/turn-label-llm.js';
+import { turnStatsPlugin } from './settings/turn-stats.js';
 import { threadTitlePlugin } from './settings/thread-title.js';
 import { toolResultStashPlugin } from './settings/tool-result-stash.js';
 import { toolTextPlugin } from './settings/tool-text.js';
@@ -94,6 +95,7 @@ export const STARTUP_READ_PLUGINS: readonly NexusPlugin<unknown>[] = [
   threadTitleLlmPlugin,
   turnLabelLlmPlugin,
   threadSearchPlugin,
+  turnStatsPlugin,
   sessionReferencePlugin,
   threadCapacityPlugin,
   memoryGaugePlugin,

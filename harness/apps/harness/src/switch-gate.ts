@@ -417,6 +417,7 @@ const BASE_SETTINGS = [
   'thread-title-llm',
   'turn-label-llm',
   'thread-search',
+  'turn-stats',
   'session-reference',
   'thread-capacity',
   'memory-gauge',

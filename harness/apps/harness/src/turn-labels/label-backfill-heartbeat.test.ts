@@ -146,6 +146,7 @@ async function serve(home: string, store: SessionStore = EMPTY_STORE) {
       correct: () => Promise.reject(new Error('不該更正')),
       backfill: () => Promise.reject(new Error('不該補')),
     },
+    timeZone: 'UTC',
     audit: { record: async () => undefined, close: async () => undefined },
     warn: (line) => void warnings.push(line),
     pollMs: POLL_MS,

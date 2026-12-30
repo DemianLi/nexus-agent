@@ -154,6 +154,7 @@ import { forwardedFromClosingFront } from './forwarded-principal.js';
 import {
   createFrontWireHandler,
   flushLiveThreadsOverSocket,
+  statsThreadsOverSocket,
   threadAccessOverSocket,
   threadActivityOverSocket,
 } from './front-wire.js';
@@ -235,7 +236,7 @@ import { projectionFlushPlugin } from './settings/projection-flush.js';
 import { threadTitlePlugin } from './settings/thread-title.js';
 import { threadTitleLlmPlugin } from './settings/thread-title-llm.js';
 import { turnLabelLlmPlugin } from './settings/turn-label-llm.js';
-import { createTurnTopicStore } from './turn-labels/topic-list.js';
+import { createTurnTopicStore, readTurnTopics } from './turn-labels/topic-list.js';
 import { startBackfillSpool } from './turn-labels/label-backfill-spool.js';
 import { turnLabelRegistry } from './turn-labels/turn-label-llm.js';
 import { createTurnLabelRoutes, isTurnLabelPath } from './turn-labels/turn-label-routes.js';
@@ -274,6 +275,7 @@ import { memoryGaugePlugin } from './settings/memory-gauge.js';
 import { threadDeletionStorePlugin } from './settings/thread-deletion-store.js';
 import {
   DELETED_STORE_DIR_NAME,
+  THREAD_DELETIONS_FILE,
   graceMsOfDays,
   runDeletionStartup,
   ThreadDeletions,
@@ -303,8 +305,11 @@ import type { TurnClock } from './turn-clock.js';
 import { sessionReferencePlugin } from './settings/session-reference.js';
 import type { SessionReferenceVisibility } from './session-reference.js';
 import { threadSearchPlugin } from './settings/thread-search.js';
+import { turnStatsPlugin } from './settings/turn-stats.js';
 import { SessionReferenceCandidates } from './session-reference-candidates.js';
 import { ThreadSearch } from './thread-search.js';
+import type { TurnStats } from './turn-stats/turn-stats-query.js';
+import { localStatsThreads, TURN_STATS_FILE, TurnStatsService } from './turn-stats/turn-stats.js';
 import { formatTelemetryDisclosure } from './telemetry-disclosure.js';
 import { sessionLogBudgetFromSetting } from './session-log-budget.js';
 import type { SessionLogBudget } from './session-log-budget.js';
@@ -825,6 +830,8 @@ type ServeListening =
 
 export interface RunningServe {
   readonly url: string;
+  /** 每題一列的統計表（對話行程沒有）。開始聽之後就在背景整理。 */
+  readonly turnStats?: TurnStats;
   /** 這一台用的 harness home（帳號簿、密鑰都在底下）。 */
   readonly home: string;
   /**
@@ -1327,6 +1334,8 @@ async function startServer(
   // 失敗），`openAt: never` 是掛了不開（沒東西可搜時回空）。出廠是後者，見 `settings/thread-search.ts`。
   const threadSearchMounted = startupEntryMounted(plugins, threadSearchPlugin);
   const threadSearchConfig = startupSetting(plugins, threadSearchPlugin);
+  // 統計的日期照哪個時區切：統計表與補標共用。這一列寫壞起不來、也關不掉，讀到的一定是清單上那一列。
+  const { timeZone: statsTimeZone } = startupSetting(plugins, turnStatsPlugin);
   // 跨會話引用那一列：候選上限在下面建 `SessionReferenceCandidates` 時給，引用上限與預算經 handler 交給每條 thread 的 pump。
   // 這一列在必掛名單上（寫壞整個起不來）也關不掉，所以 `startupSetting` 讀到的一定是清單上那一列，不會是「關掉的列回預設」。
   const sessionReference = startupSetting(plugins, sessionReferencePlugin);
@@ -1790,6 +1799,39 @@ async function startServer(
       : undefined;
   // `startup` 在這裡載入 `node:sqlite`，載不起來就不開 server：設定說要一起來，那就在什麼都還沒起來時講。
   await threadSearch?.open();
+  // 每題一列的統計表：只有前台（或單行程）一份，讀日誌與查詢都在它自己的 worker。開始聽之後才在背景整理。
+  const turnStats =
+    options.conversation === undefined
+      ? new TurnStatsService({
+          ...(localSessionStore !== undefined && {
+            table: {
+              file: join(resolveHarnessHome(env), TURN_STATS_FILE),
+              sessionsDir: localSessionStore.directory,
+              deletedDir: join(deletedStoreRoot, projectKey(cwd)),
+              deletionsFile: join(resolveHarnessHome(env), THREAD_DELETIONS_FILE),
+              projectKey: projectKey(cwd),
+              cwd,
+              timeZone: statsTimeZone,
+            },
+          }),
+          timeZone: statsTimeZone,
+          threads:
+            options.front === undefined
+              ? localStatsThreads({
+                  // handler 在下面才建；查詢只經它進來，叫到時一定在了。
+                  liveThreads: () => handler.liveThreads(),
+                  flushThread: (threadId) => handler.flushThread(threadId),
+                  runningThreads: () => handler.runningThreads(),
+                })
+              : statsThreadsOverSocket(
+                  options.front.supervisor,
+                  options.front.forwarder,
+                  (threadId) => options.front?.feed.running(threadId),
+                ),
+          topics: async () => (await readTurnTopics(resolveHarnessHome(env))).topics,
+          warn,
+        })
+      : undefined;
 
   const sessionReferenceCandidates =
     sessionLogDir === undefined
@@ -2616,6 +2658,7 @@ async function startServer(
           home: resolveHarnessHome(env),
           store: sessionStore,
           writer: served.turnLabels,
+          timeZone: statsTimeZone,
           audit: accountAudit,
           warn,
         });
@@ -2689,6 +2732,7 @@ async function startServer(
       }
     }
     server = started;
+    turnStats?.start();
     if (listening.kind === 'front') {
       const { sessions } = listening.accounts;
       sessions.onRevoked((loginId) => {
@@ -2705,6 +2749,7 @@ async function startServer(
     // 等已接受的搜尋靜止才關；它不 reject，蓋不掉原本的錯。
     await threadSearch?.close();
     await threadIndex?.close();
+    await turnStats?.close();
     await stopBackfillSpool?.();
     mcpAdminHost?.close();
     try {
@@ -2944,6 +2989,7 @@ async function startServer(
 
   return {
     url: server.url,
+    ...(turnStats !== undefined && { turnStats }),
     home: resolveHarnessHome(env),
     warn,
     historyShadow,
@@ -2962,6 +3008,7 @@ async function startServer(
       const failures = [...(await shutListener(options?.drain !== false))];
       const attempt = attemptInto(failures);
       await attempt(() => threadSearch?.close());
+      await attempt(() => turnStats?.close());
       await attempt(() => threadIndex?.close());
       // 背景還在寫的 `failed`：收完再回，不然關掉之後（測試刪暫存目錄）才落地。不 reject。
       await attempt(() => failureRecorder.flush());
