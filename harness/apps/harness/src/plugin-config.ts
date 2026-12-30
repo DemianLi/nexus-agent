@@ -1739,7 +1739,7 @@ async function loadPluginConfigOnce(
         throw error;
       }
       if (row.disabled === true) continue;
-      if (row.id !== undefined) unloadable.push({ id: row.id, module: row.name });
+      unloadable.push({ id: row.id ?? row.name, module: row.name });
       dropped.push({
         id: row.id ?? row.name,
         module: row.name,

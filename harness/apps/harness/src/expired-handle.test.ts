@@ -197,6 +197,17 @@ describe('llm/stream：交回的是串流', () => {
     expect(one.reported).toHaveLength(1);
   });
 
+  it('監聽改寫過送出的塊：照塊數接，不重送也不漏', async () => {
+    const { chunks } = source();
+    const one = bench('llm/stream', async function* (_payload: unknown, next: Stream) {
+      for await (const chunk of next()) {
+        if (chunk === 'b') throw expired(one.row);
+        yield chunk.toUpperCase();
+      }
+    });
+    expect(await read(one.bus.waterfall('llm/stream', {}, chunks))).toEqual(['A', 'b', 'c']);
+  });
+
   it('叫過 next() 當場拋：照送那一段', async () => {
     const { seen, chunks } = source();
     const one = bench('llm/stream', (_payload: unknown, next: Stream) => {
