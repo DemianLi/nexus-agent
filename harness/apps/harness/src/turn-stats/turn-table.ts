@@ -11,12 +11,15 @@
  *
  * 列出會話目錄與已刪除存放區，`revision` 跟上次一樣的不重讀，所以重啟之後沒變的也不重讀。一條對話一個交易，做到一半停掉也不會半新半舊。
  *
- * **只有確定不在了才刪列。** 下面這幾種都是讀不了，留著上一次的列、報出來：
+ * **只有確定不在了才刪列。** 列表沒列出來不算：空檔、第一行沒寫完的它也不列。下面這幾種都是讀不了，留著上一次的列、報出來：
  *
  * - header 或本文讀不懂、太大；本文中間有壞掉的行也算，少了行算出來的數字不對。
+ * - 會話目錄或它的墓碑還在，日誌卻是空的、第一行沒寫完或不見了。
  * - 刪除紀錄點名正在搬的，與點名了卻兩邊都找不到的（存放區改了路徑）。
  * - 標著已刪除，而存放區現在不在。
  * - 會話目錄整個不在。
+ *
+ * 讀不了的對話，刪除標記照樣跟著它現在在哪一邊改。
  *
  * 刪除紀錄在列之前與之後各讀一次，中間變了就重列；還是不一樣，兩次點名的都不刪。
  *
@@ -25,10 +28,10 @@
 
 import { chmodSync, closeSync, openSync, rmSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
+import { basename } from 'node:path';
 import type { DatabaseSync, SQLInputValue, StatementSync } from 'node:sqlite';
 
 import {
-  sessionDirectoryName,
   SessionCorruptionError,
   SessionFormatUnsupportedError,
   SessionLogTooLargeError,
@@ -41,7 +44,11 @@ import type { TurnLabelStatus, TurnTopic } from '@nexus/wire';
 import { isMissing, orIfAbsent } from '../atomic-file.js';
 import { addDays, mondayOf, ZonedCalendar } from '../calendar-day.js';
 import { ownerOfHeader } from '../embed/thread-owner.js';
-import { openJsonlSessionStore } from '../jsonl-session-store.js';
+import {
+  legacyTwoFilePathsIn,
+  openJsonlSessionStore,
+  sessionPathsIn,
+} from '../jsonl-session-store.js';
 import type { JsonlSessionListing, JsonlSessionStore } from '../jsonl-session-store.js';
 import { asciiLower, makeSnippet } from '../search-snippet.js';
 import type { SessionLogBudget } from '../session-log-budget.js';
@@ -130,12 +137,15 @@ export class TurnTableCorruptError extends Error {
   override readonly name = 'TurnTableCorruptError';
 }
 
+const SQLITE_ERROR = 1;
 const SQLITE_CORRUPT = 11;
 const SQLITE_NOTADB = 26;
 
 function isCorrupt(error: unknown): boolean {
-  const code = (error as { readonly errcode?: unknown } | null)?.errcode;
-  return typeof code === 'number' && [SQLITE_CORRUPT, SQLITE_NOTADB].includes(code & 0xff);
+  const { errcode: code, message } = error as Partial<Error & { errcode: number }>;
+  // 版本號對、表卻不見了，一樣是這個檔不能用了。
+  if (code === SQLITE_ERROR) return message?.startsWith('no such table') === true;
+  return [SQLITE_CORRUPT, SQLITE_NOTADB].includes(Number(code) & 0xff);
 }
 
 export interface TurnTableOptions {
@@ -155,6 +165,13 @@ export interface TurnTableOptions {
   readonly logBudget: SessionLogBudget;
   readonly warn: (message: string) => void;
 }
+
+/** 只是這一條讀不了；其餘的錯（讀不到磁碟之類）整次對帳失敗。 */
+const UNREADABLE_ERRORS = [
+  SessionCorruptionError,
+  SessionFormatUnsupportedError,
+  SessionLogTooLargeError,
+];
 
 /** 對帳做到哪：看過幾條、共幾條。 */
 export type SyncProgress = (done: number, total: number) => void;
@@ -230,7 +247,6 @@ export class TurnTable {
   /** 刪掉重建成空表。 */
   reset(): void {
     closeQuietly(this.#db);
-    this.#failedRevisions.clear();
     this.#db = this.#create();
   }
 
@@ -258,7 +274,10 @@ export class TurnTable {
     const known = this.#guard(() => this.#threads());
     const unreadable = new Set<string>();
     const names = new Map<string, string>();
-    for (const threadId of known.keys()) names.set(sessionDirectoryName(threadId), threadId);
+    for (const threadId of [...known.keys(), ...listed.moving]) {
+      const { directory, tombstone } = this.#paths(this.#options.sessionsDir, threadId);
+      for (const path of [directory, tombstone]) names.set(basename(path), threadId);
+    }
     for (const name of listed.unreadableNames) {
       // 子代理的會話不是一條對話；目錄名裡編過的 `/` 認得出來。`.partial` 是搬到一半的副本，那一條另外算。
       if (name.includes('~002F') || name.endsWith('.partial')) continue;
@@ -271,19 +290,10 @@ export class TurnTable {
     progress(done, total);
     for (const [threadId, source] of listed.sources) {
       const record = known.get(threadId);
-      if (listed.moving.has(threadId)) {
+      if (record !== undefined) this.#mark(record, source.deleted);
+      if (listed.moving.has(threadId) || this.#failedRevisions.get(threadId) === source.revision) {
         unreadable.add(threadId);
-      } else if (record?.revision === source.revision) {
-        if (record.deleted !== source.deleted) {
-          this.#guard(() =>
-            this.#db
-              .prepare('UPDATE threads SET deleted = ? WHERE id = ?')
-              .run(Number(source.deleted), record.id),
-          );
-        }
-      } else if (this.#failedRevisions.get(threadId) === source.revision) {
-        unreadable.add(threadId);
-      } else {
+      } else if (record?.revision !== source.revision) {
         const outcome = await this.#read(threadId, source);
         if (outcome === 'vanished') vanished = true;
         if (typeof outcome === 'string') unreadable.add(threadId);
@@ -294,16 +304,52 @@ export class TurnTable {
     }
 
     for (const record of known.values()) {
-      if (listed.sources.has(record.threadId) || unreadable.has(record.threadId)) continue;
-      if (this.#surelyGone(record, listed)) {
+      if (listed.sources.has(record.threadId)) continue;
+      const place = await this.#placeOf(record.threadId);
+      if (place === undefined && this.#surelyGone(record, listed)) {
         this.#guard(() => this.#transaction(() => this.#remove(record.id)));
-      } else {
-        unreadable.add(record.threadId);
+        continue;
       }
+      unreadable.add(record.threadId);
+      if (place !== undefined) this.#mark(record, place === 'deleted');
     }
     return { unreadable: [...unreadable].sort(), vanished };
   }
 
+  /** 會話目錄與舊路徑上的墓碑。 */
+  #paths(
+    directory: string,
+    threadId: string,
+  ): { readonly directory: string; readonly tombstone: string } {
+    return {
+      directory: sessionPathsIn(directory, threadId).sessionDirectory,
+      tombstone: legacyTwoFilePathsIn(directory, threadId).header,
+    };
+  }
+
+  /** 沒列出來的那一條還留著東西的是哪一邊；兩邊都沒有就是 `undefined`。 */
+  async #placeOf(threadId: string): Promise<'live' | 'deleted' | undefined> {
+    const { sessionsDir, deletedDir } = this.#options;
+    for (const [place, root] of [
+      ['live', sessionsDir],
+      ['deleted', deletedDir],
+    ] as const) {
+      const { directory, tombstone } = this.#paths(root, threadId);
+      if ((await exists(directory)) || (await exists(tombstone))) return place;
+    }
+    return undefined;
+  }
+
+  #mark(record: ThreadRecord, deleted: boolean): void {
+    if (record.deleted === deleted) return;
+    this.#guard(() =>
+      this.#db
+        .prepare('UPDATE threads SET deleted = ? WHERE id = ?')
+        .run(Number(deleted), record.id),
+    );
+  }
+
+  /** 兩邊都沒有東西的那一條，是不是真的不在了，而不是看不到它在的地方。 */
   #surelyGone(record: ThreadRecord, listed: Listed): boolean {
     if (!listed.sessionsDirExists || listed.named === undefined) return false;
     if (listed.named.has(record.threadId)) return false;
@@ -331,7 +377,7 @@ export class TurnTable {
       };
       add(live, listing, false);
       if (deleted !== undefined) add(deleted.store, deleted.listing, true);
-      const states = [before, after];
+      const states = [before, after].filter((state) => state !== undefined);
       return {
         sources,
         unreadableNames: new Set([
@@ -339,9 +385,10 @@ export class TurnTable {
           ...(deleted?.listing.unreadableNames ?? []),
         ]),
         moving: new Set(states.flatMap((state) => this.#movingIn(state))),
-        named: states.includes(undefined)
-          ? undefined
-          : new Set(states.flatMap((state) => this.#namedIn(state))),
+        named:
+          states.length === 2
+            ? new Set(states.flatMap((state) => this.#namedIn(state)))
+            : undefined,
         sessionsDirExists: await exists(sessionsDir),
         deletedDirExists: deleted !== undefined,
       };
@@ -356,13 +403,12 @@ export class TurnTable {
     });
   }
 
-  #movingIn(state: ThreadDeletionState | undefined): string[] {
-    const intent = state?.intent;
+  #movingIn({ intent }: ThreadDeletionState): string[] {
     return intent?.projectKey === this.#options.projectKey ? [intent.threadId] : [];
   }
 
-  #namedIn(state: ThreadDeletionState | undefined): string[] {
-    const deleted = (state?.deleted ?? []).filter(
+  #namedIn(state: ThreadDeletionState): string[] {
+    const deleted = state.deleted.filter(
       (record) => record.projectKey === this.#options.projectKey,
     );
     return [...this.#movingIn(state), ...deleted.map((record) => record.threadId)];
@@ -377,13 +423,7 @@ export class TurnTable {
       events = await (await source.store.open(threadId, 'read')).read({ salvage: true });
     } catch (error) {
       if (error instanceof SessionNotFoundError) return 'vanished';
-      if (
-        !(error instanceof SessionCorruptionError) &&
-        !(error instanceof SessionFormatUnsupportedError) &&
-        !(error instanceof SessionLogTooLargeError)
-      ) {
-        throw error;
-      }
+      if (!UNREADABLE_ERRORS.some((kind) => error instanceof kind)) throw error;
       return this.#fail(threadId, source, error);
     }
     // `salvage` 撿得回沒寫完的最後一行，也會默默略過中間壞掉的行；後者少了事件，算出來的不能用。
@@ -448,21 +488,91 @@ export class TurnTable {
         insertText.run(id, storable(turn.question), storable(turn.answer));
       }
     });
-    this.#failedRevisions.delete(header.id);
   }
 
   #remove(thread: number): void {
     const turns = 'SELECT id FROM turns WHERE thread = ?';
+    // 刪掉的列號之後可能給別題用。
+    this.#db.prepare(`DELETE FROM temp.scanned WHERE turn IN (${turns})`).run(thread);
     this.#db.prepare(`DELETE FROM turn_text WHERE turn IN (${turns})`).run(thread);
     this.#db.prepare(`DELETE FROM turn_topics WHERE turn IN (${turns})`).run(thread);
     this.#db.prepare('DELETE FROM turns WHERE thread = ?').run(thread);
     this.#db.prepare('DELETE FROM threads WHERE id = ?').run(thread);
   }
 
-  /** 查一次：題數、分組與第一批的列都從同一份命中算。 */
+  /**
+   * 先掃關鍵字：把符合其他條件的題目命中沒有記在 `scan` 底下，之後的 {@link select} 帶同一個 `scan` 就不必再掃。掃完之後才進表的題目、
+   * 或那時還不符合其他條件的，由 `select` 自己掃，所以結果跟沒先掃過一樣。用完要 {@link forget}。
+   */
+  scan(scan: number, query: TurnStatsQuery & { filter: { keyword: string } }, moment: QueryMoment) {
+    this.#guard(() => {
+      this.#enter(moment);
+      const { conditions } = this.#where(query, moment);
+      const hit = keywordHit(conditions, query.filter.keyword);
+      this.#db
+        .prepare(
+          `INSERT INTO temp.scanned (scan, turn, hit)
+             SELECT ${conditions.bind(scan)}, v.id, ${hit} FROM (${TURN_VIEW}) v WHERE ${conditions.sql()}`,
+        )
+        .run({ ':since': sinceOf(moment), ...conditions.values });
+    });
+  }
+
+  /** 丟掉 {@link scan} 記的。 */
+  forget(scan: number): void {
+    this.#db.prepare('DELETE FROM temp.scanned WHERE scan = ?').run(scan);
+  }
+
+  /** 關鍵字以外的條件。 */
+  #where(
+    { filter, scope }: TurnStatsQuery,
+    moment: QueryMoment,
+  ): { readonly conditions: Conditions; readonly inScope: string; readonly countOutside: boolean } {
+    const conditions = new Conditions();
+    const inScope = scope === undefined ? '1' : conditions.owners(scope);
+    // 有關鍵字或指名使用者時，範圍外連數都不數：那個數字會洩漏別人寫過什麼。
+    const countOutside =
+      scope !== undefined &&
+      filter.keyword === undefined &&
+      !(filter.owners ?? []).some((owner) => owner.kind !== 'none' && owner.userId !== undefined);
+    if (!countOutside) conditions.add(inScope);
+    conditions.add(
+      `asked_at < ${conditions.bind(Math.min(filter.askedBefore ?? moment.asOf, moment.asOf))}`,
+    );
+    if (filter.from !== undefined) {
+      conditions.add(`asked_at >= ${conditions.bind(this.#calendar.startOf(filter.from))}`);
+    }
+    if (filter.to !== undefined) {
+      const end = this.#calendar.startOf(addDays(filter.to, 1));
+      conditions.add(`asked_at < ${conditions.bind(end)}`);
+    }
+    if (filter.owners !== undefined) conditions.add(conditions.owners(filter.owners));
+    if (filter.outcomes !== undefined) conditions.oneOf('outcome', filter.outcomes);
+    if (filter.statuses !== undefined) conditions.oneOf('status', filter.statuses);
+    if (filter.ratings !== undefined) conditions.oneOf('rating', filter.ratings);
+    if (filter.labeled !== undefined) {
+      conditions.add(`raw_status IS ${filter.labeled ? 'NOT ' : ''}NULL`);
+    }
+    if (filter.topics !== undefined) {
+      const wanted = resolveTopicIds(moment.topics, filter.topics);
+      const list = wanted.map((topic) => conditions.bind(topic)).join(', ');
+      conditions.add(
+        `EXISTS (SELECT 1 FROM turn_topics p JOIN temp.topic_now n ON n.raw = p.topic
+           WHERE p.turn = v.id AND n.topic IN (${list}))`,
+      );
+    }
+    return { conditions, inScope, countOutside };
+  }
+
+  /**
+   * 查一次：題數、分組與第一批的列都從同一份命中算。
+   *
+   * @param scan - 先掃過的那一次（{@link scan}）。
+   */
   select(
     query: TurnStatsQuery,
     moment: QueryMoment,
+    scan?: number,
   ): {
     readonly totals: TurnTotals;
     readonly groups: Partial<Record<TurnGrouping, readonly TurnGroup[]>>;
@@ -471,55 +581,23 @@ export class TurnTable {
     readonly outOfScopeTurns?: number;
   } {
     return this.#guard(() => {
-      const { filter, scope } = query;
+      const { filter } = query;
       this.#enter(moment);
-      const conditions = new Conditions();
-      const inScope = scope === undefined ? '1' : conditions.owners(scope);
-      // 有關鍵字或指名使用者時，範圍外連數都不數：那個數字會洩漏別人寫過什麼。
-      const countOutside =
-        scope !== undefined &&
-        filter.keyword === undefined &&
-        !(filter.owners ?? []).some((owner) => 'userId' in owner && owner.userId !== undefined);
-      if (!countOutside) conditions.add(inScope);
-      conditions.add(
-        `asked_at < ${conditions.bind(Math.min(filter.askedBefore ?? moment.asOf, moment.asOf))}`,
-      );
-      if (filter.from !== undefined) {
-        conditions.add(`asked_at >= ${conditions.bind(this.#calendar.startOf(filter.from))}`);
-      }
-      if (filter.to !== undefined) {
-        const end = this.#calendar.startOf(addDays(filter.to, 1));
-        conditions.add(`asked_at < ${conditions.bind(end)}`);
-      }
-      if (filter.owners !== undefined) conditions.add(conditions.owners(filter.owners));
-      if (filter.outcomes !== undefined) conditions.oneOf('outcome', filter.outcomes);
-      if (filter.statuses !== undefined) conditions.oneOf('status', filter.statuses);
-      if (filter.ratings !== undefined) conditions.oneOf('rating', filter.ratings);
-      if (filter.labeled !== undefined) {
-        conditions.add(`raw_status IS ${filter.labeled ? 'NOT ' : ''}NULL`);
-      }
-      if (filter.topics !== undefined) {
-        const wanted = resolveTopicIds(moment.topics, filter.topics);
-        const list = wanted.map((topic) => conditions.bind(topic)).join(', ');
-        conditions.add(
-          `EXISTS (SELECT 1 FROM turn_topics p JOIN temp.topic_now n ON n.raw = p.topic
-             WHERE p.turn = v.id AND n.topic IN (${list}))`,
-        );
-      }
+      const { conditions, inScope, countOutside } = this.#where(query, moment);
       if (filter.keyword !== undefined) {
-        // 相關子查詢排在便宜的條件之後才跑，只掃其他條件都符合的題目的文字。寫成 `CASE`：用 `OR` 的話 SQLite 會先把兩欄都
-        // 讀出來，提問就命中的也要讀整份回答。
-        const inText = conditions.contains(filter.keyword);
+        const hit = keywordHit(conditions, filter.keyword);
         conditions.add(
-          `(SELECT CASE WHEN ${inText('question')} THEN 1 ELSE ${inText('answer')} END
-              FROM turn_text x WHERE x.turn = v.id)`,
+          scan === undefined
+            ? hit
+            : `coalesce((SELECT hit FROM temp.scanned s
+                 WHERE s.scan = ${conditions.bind(scan)} AND s.turn = v.id), ${hit})`,
         );
       }
       this.#db.exec('DROP TABLE IF EXISTS temp.hits');
       this.#db
         .prepare(
           `CREATE TEMP TABLE hits AS
-             SELECT v.*, ${countOutside ? inScope : '1'} AS in_scope FROM (${TURN_VIEW}) v
+             SELECT v.*, ${inScope} AS in_scope FROM (${TURN_VIEW}) v
              WHERE ${conditions.sql()}`,
         )
         .run({ ':since': sinceOf(moment), ...conditions.values });
@@ -657,9 +735,7 @@ export class TurnTable {
 
   #conversations(): readonly MatchedConversation[] {
     const rows = this.#db
-      .prepare(
-        'SELECT thread_id, turn_seq FROM temp.hits ORDER BY asked_at DESC, thread_id, turn_seq DESC',
-      )
+      .prepare('SELECT thread_id, turn_seq FROM temp.hits ORDER BY asked_at DESC, thread_id')
       .all() as { thread_id: string; turn_seq: number }[];
     const seqs = new Map<string, number[]>();
     for (const row of rows) {
@@ -712,7 +788,11 @@ export class TurnTable {
       work();
       this.#db.exec('COMMIT');
     } catch (error) {
-      if (this.#db.isTransaction) this.#db.exec('ROLLBACK');
+      try {
+        this.#db.exec('ROLLBACK');
+      } catch {
+        // 有些錯 SQLite 自己已經退掉了。
+      }
       throw error;
     }
   }
@@ -747,6 +827,7 @@ export class TurnTable {
       // 斷電最多丟最後幾個交易，下一次對帳就補回來。
       db.exec(`PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY;
         CREATE TEMP TABLE running (thread_id TEXT PRIMARY KEY) WITHOUT ROWID;
+        CREATE TEMP TABLE scanned (scan INTEGER, turn INTEGER, hit INTEGER NOT NULL, PRIMARY KEY (scan, turn)) WITHOUT ROWID;
         CREATE TEMP TABLE topic_now (raw TEXT PRIMARY KEY, topic TEXT NOT NULL) WITHOUT ROWID;`);
       const day = (at: SQLInputValue): string => this.#calendar.dayOf(Number(at));
       const options = { deterministic: true };
@@ -809,7 +890,6 @@ function rowOf(
   keyword: string | undefined,
   topics: readonly TurnTopic[],
 ): TurnRow {
-  const raw = row.raw_status === null ? [] : (topicsOf.all(row.id) as { topic: string }[]);
   const match = keyword === undefined ? undefined : matchIn(row, keyword);
   return {
     threadId: row.thread_id,
@@ -828,7 +908,7 @@ function rowOf(
       label: {
         topics: resolveTopicIds(
           topics,
-          raw.map(({ topic }) => topic),
+          (topicsOf.all(row.id) as { topic: string }[]).map(({ topic }) => topic),
         ),
         status: row.raw_status,
         source: row.label_source!,
@@ -861,6 +941,16 @@ function excerpt(text: string, at: number): string {
   );
 }
 
+/**
+ * 這一題的提問或回答裡有沒有關鍵字。相關子查詢排在便宜的條件之後才跑，只掃其他條件都符合的題目；提問裡有就不必掃回答，SQLite 的 `OR`
+ * 在這個位置兩邊都會算。
+ */
+function keywordHit(conditions: Conditions, keyword: string): string {
+  const pattern = conditions.bind(`%${keyword.replace(/[%_\\]/gu, '\\$&')}%`);
+  return `(SELECT CASE WHEN question LIKE ${pattern} ESCAPE '\\' THEN 1 ELSE answer LIKE ${pattern} ESCAPE '\\' END
+     FROM turn_text x WHERE x.turn = v.id)`;
+}
+
 /** 一組 AND 起來的條件與它們綁的值。 */
 class Conditions {
   readonly values: Record<string, SQLInputValue> = {};
@@ -880,18 +970,6 @@ class Conditions {
 
   oneOf(column: string, values: readonly string[]): void {
     this.add(`${column} IN (${values.map((value) => this.bind(value)).join(', ')})`);
-  }
-
-  /**
-   * 某一欄含不含這段字，英文不分大小寫。沒有英文字母時用 `instr`：結果跟 `LIKE` 一樣，掃大段文字比較快。
-   */
-  contains(keyword: string): (column: string) => string {
-    if (!/[a-z]/iu.test(keyword)) {
-      const wanted = this.bind(keyword);
-      return (column) => `instr(${column}, ${wanted}) > 0`;
-    }
-    const pattern = this.bind(`%${keyword.replace(/[%_\\]/gu, '\\$&')}%`);
-    return (column) => `${column} LIKE ${pattern} ESCAPE '\\'`;
   }
 
   /**
@@ -957,7 +1035,7 @@ async function listDeleted(
 }
 
 async function exists(path: string): Promise<boolean> {
-  return orIfAbsent(async () => (await stat(path)).isDirectory(), isMissing, false);
+  return orIfAbsent(async () => (await stat(path), true), isMissing, false);
 }
 
 function closeQuietly(db: DatabaseSync | undefined): void {

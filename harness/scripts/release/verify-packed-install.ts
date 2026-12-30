@@ -17,7 +17,7 @@
  * 5. 假模型跑一輪 `lib/cli.js`：會話 header 的 `build.commit` 等於戳記——已安裝的樹沒有 git，戳記是唯一的來源（PM 補驗收）；
  *    戳記本身也查：`commit` 是非空字串、`dirty` 是 `false`（本機驗沒 commit 的改動加 `--allow-dirty`，CI 不加）；
  * 6. 起一次 `lib/serve.js --port 0 --process-model single`：印出網址、啟動日誌講的 grep 用的 ripgrep 在**安裝樹裡**（不是宿主 `PATH` 上的）、
- *    首頁 200 且是網頁 index、統計表的 worker 建好表（`turn-stats-probe.ts`）、Linux 上第二台 serve 被 home 鎖拒絕、安裝樹裡沒有 pnpm／tsx 行程、`SIGTERM` 後 exit 0；
+ *    首頁 200 且是網頁 index、統計表的 worker 建好表、查得到事先放的一題（`turn-stats-probe.ts`）、Linux 上第二台 serve 被 home 鎖拒絕、安裝樹裡沒有 pnpm／tsx 行程、`SIGTERM` 後 exit 0；
  * 7. **只在 Linux**（[#2657](https://github.com/DemianLi/nexus-agent/issues/2657)、[#3956](https://github.com/DemianLi/nexus-agent/issues/3956)）：同一個 `lib/serve.js` 帶 `--process-model per-thread` 起，
  *    監督行程、宿主與組合行程用產物自己的那幾支（啟動器從安裝樹往上找 `native/`，不寫 `supervisorBinary`）。**開、關 `composition` 各跑一輪，home 各自一份**：
  *    開著那輪組合行程要跑著；關著那輪它要沒在跑。兩輪其餘檢查相同：跟步驟 6 同一套（第二台 serve 被 home 鎖拒絕那一條不查），
@@ -74,7 +74,8 @@ import {
   collectPayloadViolations,
   walkInstalledGraph,
 } from './payload.js';
-import { turnStatsProblems } from '../turn-stats-probe.js';
+import { probeArgs } from '../../apps/harness/src/turn-stats/turn-stats.fixture.js';
+import { seedTurnStats, turnStatsProblems, turnStatsQueryProblems } from '../turn-stats-probe.js';
 import { ROOT } from '../workspace-packages.js';
 import {
   installedLicenseProblems,
@@ -688,15 +689,24 @@ export async function verifyPackedInstall(
 
     // 6. serve
     // spawner 只在 Linux 出貨，其他平台拿不到 home 鎖，第二台擋不下來。
+    const statsSocket = join(scratch, 'stats.sock');
+    seedTurnStats(join(home, '.nexus-agent'), work);
     const whileServing = async (): Promise<string[]> => [
       ...(process.platform === 'linux' ? await secondServe(root, work, env) : []),
       ...(await turnStatsProblems(join(home, '.nexus-agent'))),
+      ...(await turnStatsQueryProblems(statsSocket)),
     ];
     problems.push(
-      ...(await smokeInstalledServe(root, work, env, scratch, {}, whileServing, [
-        '--process-model',
-        'single',
-      ])),
+      ...(await smokeInstalledServe(
+        root,
+        work,
+        env,
+        scratch,
+        {},
+        whileServing,
+        ['--process-model', 'single'],
+        probeArgs(statsSocket),
+      )),
     );
 
     // 7. per-thread
@@ -735,6 +745,7 @@ export interface ServeSmokeTimeouts {
  *
  * @param whileServing - serve 印出網址、首頁打過之後叫一次，收 serve 的 pid（per-thread 時就是監督行程），可以回 Promise。
  * @param args - 接在 `--port 0` 後面的旗標。
+ * @param nodeArgs - 放在 `lib/serve.js` 前面、給 `node` 的旗標。
  */
 export async function smokeInstalledServe(
   root: string,
@@ -744,10 +755,11 @@ export async function smokeInstalledServe(
   timeouts: ServeSmokeTimeouts = {},
   whileServing: (pid: number) => string[] | Promise<string[]> = () => [],
   args: readonly string[] = [],
+  nodeArgs: readonly string[] = [],
 ): Promise<string[]> {
   const problems: string[] = [];
   // `child` 是看守程式（verify 被 `SIGKILL` 時由它收 serve），結束碼與輸出是 serve 的；訊號送給 serve 自己的 pid。
-  const child = spawnServe([join(root, 'lib/serve.js'), '--port', '0', ...args], {
+  const child = spawnServe([...nodeArgs, join(root, 'lib/serve.js'), '--port', '0', ...args], {
     cwd: work,
     env,
   });
@@ -803,6 +815,8 @@ export async function smokeInstalledServe(
         problems.push(`打首頁失敗：${(error as Error).message}`);
       }
       problems.push(...(await whileServing(pid!)));
+      const stats = output.split('\n').filter((line) => line.includes('[統計]'));
+      problems.push(...stats.slice(0, 5).map((line) => `統計表在伺服器日誌裡報了錯：${line}`));
     }
     const stray = strayProcesses(scratch);
     if (stray.problem !== undefined) problems.push(stray.problem);

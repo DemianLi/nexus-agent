@@ -6,7 +6,7 @@
 //!
 //! | 方法 | 種類 | payload | 做什麼 |
 //! | --- | --- | --- | --- |
-//! | `open` | 串流 | `{ "server": <一台 server 的設定> 或 "name": <`servers` 表裡的名字>, "elicitation"?: bool }`（兩個只能給一個；`namesOnly` 時只收 `name`）`, "mustConnect"?: bool` | 向池取這份設定的連線，送清單，之後一直掛著當綁定。手上有清單就不等連線；`mustConnect` 時要真的連上，連不上帶 `warning` |
+//! | `open` | 串流 | `{ "server": <一台 server 的設定> 或 "name": <`servers` 表裡的名字>, "elicitation"?: bool }`（兩個只能給一個；`namesOnly` 時只收 `name`） | 向池取這份設定的連線，送清單，之後一直掛著當綁定。手上有清單就不等連線 |
 //! | `call` | 串流 | `{ "open": <同一條連線上 open 的呼叫編號>, "method": <方法>, "params": <JSON 文字>, "wait"?: { "turn": <使用者的第幾句>, "ms": <這一句還能等多久重連> } }` | 送一次請求到那份連線，送回結果；沒有活著的連線時先重連，最多等 `wait` 給的額度（[`super::wait`]） |
 //! | `control` | 單次 | `{ "server": <serverName>, "action": "status" \| "reconnect" \| "disable" \| "enable" }` | 對池裡叫這個名字的每一份做那個動作（[`Command::Control`]），回 `[{"label","status","attempt","maxAttempts"}]`。宿主只放行前台（`crate::host::calls::FRONT_ONLY`） |
 //! | `probe` | 單次 | `{ "name": <`servers` 表裡的名字>, "elicitation"?: bool }` | 試連：向池取一次這份連線、不留綁定（[`Command::Probe`]），回 `{"warning": <原因> \| null}`；寫了 `failOnStartupError` 的列取用失敗以服務的錯收尾。宿主只放行前台 |
@@ -214,15 +214,9 @@ impl Client {
             Ok(elicitation) => elicitation,
             Err(refused) => return refused,
         };
-        if let Some(extra) =
-            unknown_field(payload, &["server", "name", "elicitation", "mustConnect"])
-        {
+        if let Some(extra) = unknown_field(payload, &["server", "name", "elicitation"]) {
             return Progress::Err(Fault::BadPayload, format!("open 不認得的欄位 {extra}"));
         }
-        let must_connect = match flag_of(payload, "mustConnect") {
-            Ok(must_connect) => must_connect,
-            Err(refused) => return refused,
-        };
         let server = match (payload.get("server"), payload.get("name")) {
             (Some(_), Some(_)) => {
                 return Progress::Err(Fault::BadPayload, "server 與 name 只能給一個".into())
@@ -252,7 +246,6 @@ impl Client {
             open,
             server,
             elicitation,
-            must_connect,
         });
         self.opens.insert(
             key,
@@ -578,15 +571,13 @@ fn document(opened: &Opened) -> String {
 }
 
 fn elicitation_of(payload: &Value) -> Result<bool, Progress> {
-    flag_of(payload, "elicitation")
-}
-
-/// 布林的欄位：沒給是 `false`。
-fn flag_of(payload: &Value, name: &str) -> Result<bool, Progress> {
-    match payload.get(name) {
+    match payload.get("elicitation") {
         None | Some(Value::Null) => Ok(false),
         Some(Value::Bool(b)) => Ok(*b),
-        Some(_) => Err(Progress::Err(Fault::BadPayload, format!("{name} 要是布林"))),
+        Some(_) => Err(Progress::Err(
+            Fault::BadPayload,
+            "elicitation 要是布林".into(),
+        )),
     }
 }
 

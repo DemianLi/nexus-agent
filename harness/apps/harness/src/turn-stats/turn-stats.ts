@@ -4,6 +4,8 @@
  * ## 一次查詢的順序
  *
  * 記下時刻與哪幾條在跑 → 請對話把還沒落盤的寫出去（最多等 {@link STATS_FLUSH_TIMEOUT_MS}）→ 對帳 → 再記一次哪幾條在跑 → 查。
+ * 有關鍵字的，等落盤的同時先掃表裡已經有的文字（`TurnTable.scan`）：查詢的時間多半花在這裡，落盤的時限又一樣長短，疊起來才趕得上 1.5 秒。
+ *
  * 在跑沒有前後各記一次、取聯集：一題在讀日誌之後才收尾，讀到的還是沒收尾，只看後面那次會把它當成中斷。
  *
  * 同時來的查詢共用對帳：正在跑的那一次可能早於這次落盤，所以排下一次，之後到的都等那一次。
@@ -55,10 +57,13 @@ const KEYWORD_MAX_LENGTH = 500;
 
 const MIB = 1024 * 1024;
 
-/** worker 的 heap 上限：記憶體上限的四分之一，256 MiB 到 1 GiB。 */
-function workerHeapMiB(): number {
-  const limit = constrainedMemory();
-  const memory = limit > 0 && limit < totalmem() ? limit : totalmem();
+/**
+ * worker 的 heap 上限：記憶體的四分之一，256 MiB 到 1 GiB。
+ *
+ * @param limit - 容器給的記憶體上限；0 是沒有，也可能大過整台機器。
+ */
+export function workerHeapMiB(limit = constrainedMemory(), total = totalmem()): number {
+  const memory = limit > 0 ? Math.min(limit, total) : total;
   return Math.round(Math.min(1024, Math.max(256, memory / 4 / MIB)));
 }
 
@@ -83,7 +88,6 @@ export function localStatsThreads(handler: {
   return {
     flush: async (timeoutMs) => {
       const threadIds = handler.liveThreads().map(({ threadId }) => threadId);
-      if (threadIds.length === 0) return 0;
       let unflushed = threadIds.length;
       const all = Promise.allSettled(
         threadIds.map(async (threadId) => {
@@ -116,7 +120,7 @@ export interface TurnStatsOptions {
 
 const FAILED: TurnStatsUnavailable = { state: 'unavailable', reason: 'failed' };
 
-/** worker 說表壞了、已經清空。 */
+/** worker 說表壞了、已經清空，還沒重新對帳。 */
 class TableRebuiltError extends Error {}
 
 interface Pending {
@@ -166,13 +170,17 @@ export class TurnStatsService implements TurnStats {
     query: TurnStatsQuery,
   ): Promise<TurnStatsReady | TurnStatsBuilding | TurnStatsUnavailable> {
     const checked = { ...query, filter: checkFilter(query.filter) };
-    if (!Number.isSafeInteger(query.firstConversations ?? 0) || (query.firstConversations ?? 0) < 0)
+    const { firstConversations = 0 } = query;
+    if (!Number.isSafeInteger(firstConversations) || firstConversations < 0)
       throw new TurnStatsQueryError('第一批的對話數要是 0 以上的整數。');
-    return this.#answer(async (session, moment, coverage) => ({
-      state: 'ready',
-      ...coverage,
-      ...(await this.#call(session, { op: 'select', query: checked, moment })),
-    }));
+    return this.#answer(
+      async (session, moment, coverage, scan) => ({
+        state: 'ready',
+        ...coverage,
+        ...(await this.#call(session, { op: 'select', query: checked, moment, scan })),
+      }),
+      checked,
+    );
   }
 
   async rows(
@@ -188,7 +196,13 @@ export class TurnStatsService implements TurnStats {
   }
 
   async #answer<T>(
-    ask: (session: Session, moment: QueryMoment, coverage: TurnStatsCoverage) => Promise<T>,
+    ask: (
+      session: Session,
+      moment: QueryMoment,
+      coverage: TurnStatsCoverage,
+      scan: number | undefined,
+    ) => Promise<T>,
+    query?: TurnStatsQuery,
   ): Promise<T | TurnStatsBuilding | TurnStatsUnavailable> {
     const { table, threads, topics, timeZone, warn, now = Date.now } = this.#options;
     if (table === undefined) return { state: 'unavailable', reason: 'no-session-log' };
@@ -196,18 +210,27 @@ export class TurnStatsService implements TurnStats {
     const session = this.#session;
     if (session === undefined) return FAILED;
     if (!session.ready) return this.#broken ? FAILED : building(session);
+    let scan: number | undefined;
     try {
       // 條件的「以前」不含這一刻，加一才算得到這一毫秒裡剛寫完的。
       const asOf = now() + 1;
       const before = threads.running();
-      const unflushed = await threads.flush(STATS_FLUSH_TIMEOUT_MS);
+      const flushing = threads.flush(STATS_FLUSH_TIMEOUT_MS);
+      const currentTopics = await topics();
+      if (query !== undefined && hasKeyword(query)) {
+        scan = this.#nextId;
+        this.#nextId += 1;
+        const moment = { asOf, running: before, topics: currentTopics };
+        await this.#call(session, { op: 'scan', scan, query, moment });
+      }
+      const unflushed = await flushing;
       const unreadable = await this.#sync(session);
       const moment: QueryMoment = {
         asOf,
         running: [...new Set([...before, ...threads.running()])],
-        topics: await topics(),
+        topics: currentTopics,
       };
-      return await ask(session, moment, { asOf, timeZone, unreadable, unflushed });
+      return await ask(session, moment, { asOf, timeZone, unreadable, unflushed }, scan);
     } catch (error) {
       if (error instanceof TableRebuiltError) {
         warn(`[統計] ${error.message}，重新整理`);
@@ -216,6 +239,9 @@ export class TurnStatsService implements TurnStats {
       }
       if (!this.#closed) warn(`[統計] 查詢失敗：${String(error)}`);
       return FAILED;
+    } finally {
+      // worker 沒了就沒有東西要丟。
+      if (scan !== undefined) this.#call(session, { op: 'forget', scan }).catch(() => undefined);
     }
   }
 
@@ -273,7 +299,6 @@ export class TurnStatsService implements TurnStats {
   }
 
   #spawn(table: TurnStatsWorkerData): Session {
-    // 副檔名跟這個模組一樣：開發時是 `.ts`（`execArgv` 的 loader 會繼承過去），編好的是 `.js`。
     const worker = new Worker(workerEntry(), {
       workerData: table,
       resourceLimits: { maxOldGenerationSizeMb: workerHeapMiB() },
@@ -320,10 +345,16 @@ export class TurnStatsService implements TurnStats {
   }
 
   #drop(session: Session, error: Error): void {
-    if (this.#session === session) this.#session = undefined;
+    this.#session = undefined;
     for (const { reject } of session.pending.values()) reject(error);
     session.pending.clear();
   }
+}
+
+function hasKeyword(
+  query: TurnStatsQuery,
+): query is TurnStatsQuery & { readonly filter: { readonly keyword: string } } {
+  return query.filter.keyword !== undefined;
 }
 
 function building({ progress }: Session): TurnStatsBuilding {
@@ -331,12 +362,13 @@ function building({ progress }: Session): TurnStatsBuilding {
 }
 
 /**
- * worker 的入口檔。編出來時這個模組可能在 `lib/` 的共用 chunk 裡，入口固定在 `lib/turn-stats/`；開發時在 `src/turn-stats/`。
+ * worker 的入口檔。編出來時這個模組可能在 `lib/` 的共用 chunk 裡，入口固定在 `lib/turn-stats/`；開發時在 `src/turn-stats/`，
+ * 經 `turn-stats-worker-source.mjs` 起。
  */
 function workerEntry(): URL {
   const extension = extname(import.meta.filename);
   return new URL(
-    extension === '.ts' ? './turn-stats-worker.ts' : './turn-stats/turn-stats-worker.js',
+    extension === '.ts' ? './turn-stats-worker-source.mjs' : './turn-stats/turn-stats-worker.js',
     import.meta.url,
   );
 }

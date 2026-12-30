@@ -337,7 +337,6 @@ mod bridge {
             open: 1,
             server: server(port, headers, credential_headers),
             elicitation: false,
-            must_connect: false,
         });
         match wait_for(bridge, |o| matches!(o, Outcome::Opened { .. })) {
             Outcome::Opened { result, .. } => result.expect("連得上"),

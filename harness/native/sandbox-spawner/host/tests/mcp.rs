@@ -1934,14 +1934,24 @@ mod http {
         }
     }
 
-    /// 接了連線卻不回的三種樣子，加上握手完 `tools/list` 不回、回了標頭但本文不結束。
+    /// 接了連線卻不回的三種樣子，加上只有 `initialize` 不回、握手完 `tools/list` 不回、回了標頭但本文不結束。
     #[derive(Clone, Copy, Debug)]
     enum Silence {
         NoResponse,
         JsonBodyUnfinished,
         SseBodyUnfinished,
+        Initialize,
         ToolsList,
         ToolsListSseBodyUnfinished,
+    }
+
+    /// 丟掉時把開著的連線數減一。
+    struct Counted(Arc<AtomicUsize>);
+
+    impl Drop for Counted {
+        fn drop(&mut self) {
+            self.0.fetch_sub(1, Ordering::SeqCst);
+        }
     }
 
     /// 純 HTTP 的假 server：`stuck` 為真時，收到的請求照 `silence` 卡住、不再回，直到客戶端關掉那條連線。
@@ -1951,6 +1961,8 @@ mod http {
         /// 卡住過的請求數，與其中客戶端已經關掉連線的幾個。
         hung: Arc<AtomicUsize>,
         closed: Arc<AtomicUsize>,
+        /// 現在開著的連線數。
+        live: Arc<AtomicUsize>,
     }
 
     impl SilentServer {
@@ -1960,6 +1972,8 @@ mod http {
             let stuck = Arc::new(AtomicBool::new(true));
             let hung = Arc::new(AtomicUsize::new(0));
             let closed = Arc::new(AtomicUsize::new(0));
+            let live = Arc::new(AtomicUsize::new(0));
+            let live_count = Arc::clone(&live);
             let answer = handler(FakeMcp::with_tools(false, &["a"]), Arc::default());
             let (flag, hung_count, closed_count) =
                 (Arc::clone(&stuck), Arc::clone(&hung), Arc::clone(&closed));
@@ -1972,18 +1986,23 @@ mod http {
                         Arc::clone(&closed_count),
                         Arc::clone(&answer),
                     );
+                    live_count.fetch_add(1, Ordering::SeqCst);
+                    let live = Arc::clone(&live_count);
                     std::thread::spawn(move || {
+                        let _live = Counted(live);
                         let mut reader = BufReader::new(stream);
                         while let Some(request) = read_request(&mut reader) {
-                            let listing =
+                            let message =
                                 serde_json::from_slice::<serde_json::Value>(&request.body)
-                                    .is_ok_and(|m| m["method"] == "tools/list");
+                                    .unwrap_or_default();
                             let silent = flag.load(Ordering::SeqCst)
-                                && (listing
-                                    || !matches!(
-                                        silence,
-                                        Silence::ToolsList | Silence::ToolsListSseBodyUnfinished
-                                    ));
+                                && match silence {
+                                    Silence::Initialize => message["method"] == "initialize",
+                                    Silence::ToolsList | Silence::ToolsListSseBodyUnfinished => {
+                                        message["method"] == "tools/list"
+                                    }
+                                    _ => true,
+                                };
                             let out = reader.get_mut();
                             if !silent {
                                 if answer(&request).write(out).is_err() {
@@ -1999,7 +2018,9 @@ mod http {
                                 Silence::JsonBodyUnfinished => head("application/json") + "{",
                                 Silence::SseBodyUnfinished
                                 | Silence::ToolsListSseBodyUnfinished => head("text/event-stream"),
-                                Silence::NoResponse | Silence::ToolsList => String::new(),
+                                Silence::NoResponse | Silence::Initialize | Silence::ToolsList => {
+                                    String::new()
+                                }
                             };
                             let _ = out.write_all(partial.as_bytes());
                             // 讀到 EOF 或錯誤：客戶端放掉了這條連線。
@@ -2016,6 +2037,7 @@ mod http {
                 stuck,
                 hung,
                 closed,
+                live,
             }
         }
 
@@ -2058,10 +2080,11 @@ mod http {
         }
     }
 
-    const SILENCES: [Silence; 5] = [
+    const SILENCES: [Silence; 6] = [
         Silence::NoResponse,
         Silence::JsonBodyUnfinished,
         Silence::SseBodyUnfinished,
+        Silence::Initialize,
         Silence::ToolsList,
         Silence::ToolsListSseBodyUnfinished,
     ];
@@ -2131,6 +2154,63 @@ mod http {
             .await;
             pool.close().await;
         }
+    }
+
+    /// `initialize` 永遠不回時，每按一次重連都收掉上一次那條連線，停用就全部收掉。
+    #[tokio::test]
+    async fn initialize_不回_按幾次重連都只剩一條連線_停用後歸零() {
+        let server_side = SilentServer::start(Silence::Initialize);
+        let pool = Pool::new(
+            Http::new(client()),
+            Vec::new(),
+            quiet(),
+            Some(Duration::from_millis(100)),
+        );
+        let s = server_side.server(json!({}));
+        let shared = pool.acquire(&s, true).await.expect("取用").shared;
+        for presses in 0..4 {
+            until_within(&format!("第 {presses} 次重連之後剩一條"), || {
+                server_side.hung.load(Ordering::SeqCst) == presses + 1
+                    && server_side.live.load(Ordering::SeqCst) == 1
+            })
+            .await;
+            shared.reconnect().expect("重連");
+        }
+        until_within("最後一次重連送到", || {
+            server_side.hung.load(Ordering::SeqCst) == 5
+        })
+        .await;
+        shared.disable().expect("停用");
+        until_within("停用後歸零", || {
+            server_side.live.load(Ordering::SeqCst) == 0
+        })
+        .await;
+        assert_eq!(server_side.hung.load(Ordering::SeqCst), 5, "停用後不再連");
+        pool.close().await;
+    }
+
+    /// `initialize` 永遠不回、一直到期重試：連線數不隨時間增加。
+    #[tokio::test]
+    async fn initialize_不回_到期重試不累積連線() {
+        let server_side = SilentServer::start(Silence::Initialize);
+        let pool = Pool::new(
+            Http::new(client()),
+            Vec::new(),
+            quiet(),
+            Some(Duration::from_millis(100)),
+        );
+        let s = server_side.server(json!({
+            "connectTimeoutMs": 200,
+            "reconnect": { "initialDelayMs": 10, "maxDelayMs": 20, "maxAttempts": 1000 },
+        }));
+        let shared = pool.acquire(&s, true).await.expect("取用").shared;
+        until_within("試過六次以上，仍只有一條", || {
+            server_side.hung.load(Ordering::SeqCst) >= 6
+                && server_side.live.load(Ordering::SeqCst) == 1
+        })
+        .await;
+        assert_ne!(shared.status(), Status::GaveUp);
+        pool.close().await;
     }
 
     /// 慢但在期限內回的照收：期限調大就救得回來。
@@ -2722,7 +2802,6 @@ mod http {
                 open: 1,
                 server: Box::new(server(port, json!({}))),
                 elicitation: false,
-                must_connect: false,
             });
             opened(&bridge, 1).expect("連得上");
             for (id, unknown) in [(10, false), (11, true)] {
@@ -2752,7 +2831,6 @@ mod http {
                 open: 1,
                 server: Box::new(server(port, json!({}))),
                 elicitation: true,
-                must_connect: false,
             });
             let listed = opened(&bridge, 1).expect("連得上");
             assert!(listed.warning.is_none());
@@ -2846,7 +2924,6 @@ mod http {
                     open: 1,
                     server: Box::new(server(tls.port, json!({}))),
                     elicitation: false,
-                    must_connect: false,
                 });
                 let warning = opened(&bridge, 1).expect("綁定").warning;
                 assert_eq!(warning, None, "sse={sse}：連得上");
@@ -2944,7 +3021,6 @@ mod http {
                 open: 1,
                 server: Box::new(config.clone()),
                 elicitation: false,
-                must_connect: false,
             });
             opened(&bridge, 1).expect("連得上");
             let mut held = Held {
@@ -2984,7 +3060,6 @@ mod http {
                 open: 2,
                 server: Box::new(config),
                 elicitation: false,
-                must_connect: false,
             });
             let late = match held.wait(|o| matches!(o, Outcome::Opened { open: 2, .. })) {
                 Outcome::Opened { result, .. } => result.expect("停用中照樣開"),
@@ -3038,7 +3113,6 @@ mod http {
                         open: id,
                         server: Box::new(config.clone()),
                         elicitation: false,
-                        must_connect: false,
                     });
                 };
                 open(1);
@@ -3083,7 +3157,6 @@ mod http {
                     open: id,
                     server: Box::new(config.clone()),
                     elicitation: false,
-                    must_connect: false,
                 });
             };
             open(1);
@@ -3136,7 +3209,6 @@ mod http {
                     json!({ "reconnect": { "initialDelayMs": 20, "maxDelayMs": 40, "maxAttempts": max_attempts } }),
                 )),
                 elicitation: false,
-                must_connect: false,
             });
             opened(bridge, 1).expect("連得上");
         }
@@ -3247,7 +3319,6 @@ mod http {
                 open: 1,
                 server: Box::new(server(port, json!({ "reconnect": { "enabled": false } }))),
                 elicitation: false,
-                must_connect: false,
             });
             opened(&bridge, 1).expect("連得上");
             let mut held = Held {
@@ -3266,7 +3337,6 @@ mod http {
                 open: 2,
                 server: Box::new(server(port, json!({ "reconnect": { "enabled": false } }))),
                 elicitation: false,
-                must_connect: false,
             });
             match held.wait(|o| matches!(o, Outcome::Opened { open: 2, .. })) {
                 Outcome::Opened { result, .. } => assert!(result.expect("照樣開").hidden),
@@ -3315,7 +3385,6 @@ mod http {
                 open: 1,
                 server: Box::new(config),
                 elicitation: false,
-                must_connect: false,
             });
             held.wait(|o| matches!(o, Outcome::Opened { open: 1, .. }));
             let given_up = until_given_up(&mut held);
@@ -3359,7 +3428,6 @@ mod http {
                 open: 1,
                 server: Box::new(server(port, json!({ "toolCallTimeoutMs": 300 }))),
                 elicitation: false,
-                must_connect: false,
             });
             opened(&bridge, 1).expect("連得上");
             let started = std::time::Instant::now();
@@ -3372,7 +3440,6 @@ mod http {
                 open: 2,
                 server: Box::new(server(port, json!({}))),
                 elicitation: false,
-                must_connect: false,
             });
             opened(&bridge, 2).expect("連得上");
             let started = std::time::Instant::now();
@@ -3409,7 +3476,6 @@ mod http {
                 open: 1,
                 server: Box::new(server(port, json!({ "reconnect": { "enabled": false } }))),
                 elicitation: true,
-                must_connect: false,
             });
             let listed = opened(&bridge, 1).expect("沒要求失敗就照樣綁定");
             assert_eq!(listed.tools, "[]");
@@ -3427,7 +3493,6 @@ mod http {
                 open: 2,
                 server: Box::new(server(port, json!({ "failOnStartupError": true }))),
                 elicitation: true,
-                must_connect: false,
             });
             let err = opened(&bridge, 2).expect_err("要求失敗就回錯");
             assert!(err.starts_with("Failed to connect"), "{err}");
@@ -3451,7 +3516,6 @@ mod http {
                     open,
                     server: Box::new(config.clone()),
                     elicitation: false,
-                    must_connect: false,
                 });
                 let done =
                     |o: &Outcome| matches!(o, Outcome::Opened { open: at, .. } if *at == open);
@@ -3489,7 +3553,6 @@ mod http {
                 open: 1,
                 server: Box::new(server(port, json!({}))),
                 elicitation: true,
-                must_connect: false,
             });
             bridge.send(Command::Release { open: 1 });
             call(&bridge, 9, 1, "echo");
@@ -3616,7 +3679,6 @@ mod http {
                     open: 1,
                     server: Box::new(server(tls.port, json!({}))),
                     elicitation: false,
-                    must_connect: false,
                 });
                 opened(&bridge, 1).expect("連得上");
                 let most = if sse { MAX - SSE_FRAMING } else { MAX };
@@ -3671,7 +3733,6 @@ mod http {
                     open: 1,
                     server: Box::new(server(tls.port, json!({}))),
                     elicitation: false,
-                    must_connect: false,
                 });
                 assert_eq!(opened(&bridge, 1).expect("綁定").warning, None);
                 for (method, key) in [("tools/call", "name"), ("resources/read", "uri")] {
@@ -3698,7 +3759,6 @@ mod http {
                 open: 1,
                 server: Box::new(server(tls.port, json!({}))),
                 elicitation: false,
-                must_connect: false,
             });
             opened(&bridge, 1).expect("連得上");
             let most = MAX - SSE_FRAMING;
@@ -3723,7 +3783,6 @@ mod http {
                         open: 1,
                         server: Box::new(server(tls.port, extra)),
                         elicitation: false,
-                        must_connect: false,
                     });
                     let warning = opened(&bridge, 1)
                         .expect("沒要求失敗就照樣綁定")
@@ -3761,7 +3820,6 @@ mod http {
                 open: 1,
                 server: Box::new(server(tls.port, json!({}))),
                 elicitation: false,
-                must_connect: false,
             });
             opened(&bridge, 1).expect("連得上");
             call(&bridge, 1, 1, "x");
@@ -3803,7 +3861,6 @@ mod http {
                 open: 1,
                 server: Box::new(s),
                 elicitation: false,
-                must_connect: false,
             });
             opened(&bridge, 1).expect("連得上");
             call(&bridge, 1, 1, "reflect");

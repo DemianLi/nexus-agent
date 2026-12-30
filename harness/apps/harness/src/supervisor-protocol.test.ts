@@ -78,7 +78,6 @@ const CODECS: Record<string, AnyCodec> = {
       approve: true,
       granted: true,
       'timed-out': true,
-      'mcp-probe': true,
     },
   }),
   conversationReports: codec<ConversationReport>({
@@ -98,7 +97,6 @@ const CODECS: Record<string, AnyCodec> = {
       acquire: true,
       release: true,
       cancel: true,
-      'mcp-probed': true,
     },
   }),
   frontRequests: codec<FrontRequest>({
@@ -112,7 +110,6 @@ const CODECS: Record<string, AnyCodec> = {
       ready: true,
       'admission-stopped': true,
       approve: true,
-      'mcp-probe': true,
     },
   }),
   frontEvents: codec<FrontEvent>({
@@ -127,7 +124,6 @@ const CODECS: Record<string, AnyCodec> = {
       capacity: true,
       stats: true,
       approved: true,
-      'mcp-probed': true,
     },
   }),
 };
@@ -212,9 +208,6 @@ describe('supervisor-protocol', () => {
     ensure[ensure.length - 2] = 0;
     ensure[ensure.length - 1] = 2;
     expect(() => decodeFrontRequest(ensure)).toThrow('不認得的可寫根種類');
-    const probed = encodeFrontEvent({ type: 'mcp-probed', request: 1, outcome: { kind: 'ready' } });
-    probed[probed.length - 1] = 3;
-    expect(() => decodeFrontEvent(probed)).toThrow('不認得的 MCP 試連結果');
     for (const code of [0, DEATH_CAUSES.length + 1, 255]) {
       const down = encodeFrontEvent({ type: 'down', threadId: '', cause: 'heap' });
       down[down.length - 1] = code;

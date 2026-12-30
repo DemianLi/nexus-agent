@@ -5,9 +5,9 @@
  * 「執行了幾次」一律數 server 那一側收到的 `tools/call`。怎麼起、什麼時候跳過見 `per-thread.fixture.ts`。
  */
 
+import { once } from 'node:events';
 import { createServer, request as httpRequest } from 'node:http';
 import type { Server, ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
 
 import {
   createWireClient,
@@ -18,11 +18,12 @@ import {
   uniformDecisions,
 } from '@nexus/wire';
 import type { ConversationState, ToolEntry } from '@nexus/wire';
-import { describe, expect, it, onTestFailed, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 
 import { startSessionHttp } from '../../../packages/nexus-plugin-mcp/src/http-fixtures.js';
 import { MEMO_TEXT, MEMO_URI } from '../../../packages/nexus-plugin-mcp/src/resource-fixtures.js';
 import { approvalAt, fetchWithCookie, wireTextOf as textOf } from './fixtures.js';
+import { freePort } from './free-port.fixture.js';
 import { fakeEndpoint, isMainCall } from './log-derived-history.fixture.js';
 import { COMPOSITION_MODES, SUPERVISOR, turn, usePerThread } from './per-thread.fixture.js';
 
@@ -96,11 +97,12 @@ async function startSwitch() {
         forwarded.end(body);
       });
     });
-    await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve));
+    server.listen(port, '127.0.0.1');
+    await once(server, 'listening');
     return server;
   };
-  let server: Server | undefined = await listen(0);
-  const { port } = server.address() as AddressInfo;
+  const port = await freePort();
+  let server: Server | undefined = await listen(port);
   const stop = async (): Promise<void> => {
     const closing = server;
     server = undefined;
@@ -183,9 +185,6 @@ async function serveWith(composition: boolean, config: object = {}) {
     '',
   ].join('\n');
   const running = await start([], row, undefined, [], { liveBaseUrl: model.baseURL, composition });
-  onTestFailed(() => {
-    console.log(running.log().slice(-20_000));
-  });
   const url = await running.loginUrl(1);
   const cookie = await loginTo(url);
   const { origin } = new URL(url);

@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 import { decodeSseData, WIRE_CHANNELS, WireRejectedError } from '@nexus/wire';
 import type { Event, WireClient } from '@nexus/wire';
-import { describe, expect, it, onTestFailed } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
 
 import { foldTurn } from './fixtures.js';
@@ -295,7 +295,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
           tally.unstable += 1;
           return undefined;
         }
-        throw new Error(`${outcome.message}\n${searchLines().join('\n')}`);
+        throw new Error(outcome.message);
       }
       return outcome.result.items.find((item) => item.threadId === threadId);
     };
@@ -415,9 +415,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：管理者覆寫容量（
         [],
         { composition },
       );
-      onTestFailed(() => {
-        console.log(running.log().slice(-20_000));
-      });
       const supervisor = running.pid;
       const client = await clientOf(await running.loginUrl(1));
       const argv = readFileSync(`/proc/${String(supervisor)}/cmdline`, 'utf8').split('\0');
@@ -494,9 +491,6 @@ describe.skipIf(SUPERVISOR === undefined)(
       '下行開著時行程被殺（組合模式 $composition、$name）：先收到 process/down 才結束，不寫進會話日誌',
       async ({ composition, connect }) => {
         const running = await start([{ content: '好' }], '', undefined, [], { composition });
-        onTestFailed(() => {
-          console.log(running.log().slice(-20_000));
-        });
         const supervisor = running.pid;
         const client = await connect(await running.loginUrl(1));
         expect(replies(await turn(client, 'thread-a', '你好'))).toEqual(['好']);
@@ -537,9 +531,6 @@ describe.skipIf(SUPERVISOR === undefined)(
         const dir = await mkdtemp(join(tmpdir(), 'nexus-per-thread-broken-'));
         temps.trackTemp(dir);
         const running = await start([{ content: '好' }], '', undefined, [], { dir, composition });
-        onTestFailed(() => {
-          console.log(running.log().slice(-20_000));
-        });
         const supervisor = running.pid;
         const client = await clientOf(await running.loginUrl(1));
         const warm = await settled(supervisor, 'conversation-process', WARM);

@@ -27,6 +27,7 @@ import { parseInstant, runLabelBackfillCli } from '../label-backfill-cli.js';
 import { useTempDirs } from '../temp-dirs.testkit.js';
 import {
   aliveText,
+  parseAlive,
   BACKFILL_ALIVE_FILE,
   BACKFILL_POLL_MS,
   LABEL_BACKFILL_DIR,
@@ -240,6 +241,13 @@ describe('parseBackfillRequest', () => {
   });
 });
 
+it('心跳的內容：代號與時區都要在；舊版只寫代號的、寫到一半的不算', () => {
+  expect(parseAlive(aliveText(12, 'Asia/Taipei'))).toEqual({ pid: 12, timeZone: 'Asia/Taipei' });
+  for (const text of ['', '12', '12\n', 'x\nUTC\n', '\nUTC\n']) {
+    expect(parseAlive(text), text).toBeUndefined();
+  }
+});
+
 describe('交件匣與命令列', () => {
   const started: (() => Promise<void>)[] = [];
   afterEach(async () => {
@@ -321,6 +329,39 @@ describe('交件匣與命令列', () => {
         to: Date.parse('2026-12-08T00:00:00+08:00'),
       },
     ]);
+  });
+
+  it('一頭日期一頭時刻：先後照 serve 的時區比，不先照 UTC 擋掉', async () => {
+    const home = tempDir('nx-backfill-');
+    const { audits } = await serve(home, { timeZone: 'Asia/Taipei' });
+    const argv = (to: string) => ['--from', '2026-12-02', '--to', to, '--dry-run'];
+    expect((await cli(home, argv('2026-12-01T20:00:00Z'))).code).toBe(0);
+    expect(audits).toMatchObject([{ from: Date.parse('2026-12-02T00:00:00+08:00') }]);
+    const reversed = await cli(home, argv('2026-12-01T16:00:00Z'));
+    expect(reversed).toMatchObject({ code: 2, err: ['--from 要早於 --to。'] });
+
+    const west = tempDir('nx-backfill-');
+    await serve(west, { timeZone: 'America/New_York' });
+    const kill = vi.spyOn(process, 'kill');
+    const flipped = ['--from', '2026-12-02T03:00:00Z', '--to', '2026-12-02', '--dry-run'];
+    expect((await cli(west, flipped)).code).toBe(0);
+    // 只問那個行程在不在，不真的送訊號。
+    expect(kill.mock.calls.length).toBeGreaterThan(0);
+    expect(new Set(kill.mock.calls.map(([, signal]) => signal))).toEqual(new Set([0]));
+    kill.mockRestore();
+  });
+
+  it('心跳裡的時區讀不懂：拋出來，不當成用法錯', async () => {
+    const home = tempDir('nx-backfill-');
+    const s = await serve(home);
+    await s.stop();
+    await writeFile(
+      join(home, LABEL_BACKFILL_DIR, BACKFILL_ALIVE_FILE),
+      aliveText(process.pid, 'Asia/Nowhere'),
+    );
+    await expect(cli(home, ['--from', '2026-12-01', '--to', '2026-12-02'])).rejects.toThrow(
+      RangeError,
+    );
   });
 
   it('serve 停了（心跳太舊）：命令列拒絕', async () => {
@@ -680,6 +721,7 @@ describe('命令列的參數', () => {
   it('用法錯一律退出碼 2', async () => {
     expect(await code([])).toBe(2);
     expect(await code(['--from', '2026-12-02', '--to', '2026-12-01'])).toBe(2);
+    expect(await code(['--from', '2026-12-01', '--to', '2026-12-01'])).toBe(2);
     expect(await code(['--from', 'yesterday', '--to', '2026-12-01'])).toBe(2);
     expect(await code(['--from', '2026-12-01', '--to', '2026-12-02', '--timeout-ms', '0'])).toBe(2);
     expect(await code(['--from', '2026-12-01', '--to', '2026-12-02', '--timeout-ms', 'abc'])).toBe(
@@ -721,7 +763,13 @@ describe('命令列的參數', () => {
     expect(parseInstant('2026-12-01', '--from', 'UTC')).toBe(Date.UTC(2026, 11, 1));
     expect(parseInstant('2026-12-01', '--from', 'Asia/Taipei')).toBe(Date.UTC(2026, 10, 30, 16));
     expect(parseInstant('2026-12-01T08:00:00+08:00', '--from', 'UTC')).toBe(Date.UTC(2026, 11, 1));
-    for (const text of ['12/01/2026', '2026-13-45', '2026-02-30', 'on 2026-12-01']) {
+    for (const text of [
+      '12/01/2026',
+      '2026-13-45',
+      '2026-02-30',
+      '2026-12-01Tnoon',
+      'on 2026-12-01',
+    ]) {
       expect(() => parseInstant(text, '--from', 'UTC')).toThrow('--from 不是 ISO 8601');
     }
   });

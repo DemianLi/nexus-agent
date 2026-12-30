@@ -8,14 +8,25 @@ import {
   renameSync,
   rmSync,
   statSync,
+  truncateSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
 import * as sqlite from 'node:sqlite';
 
+import {
+  SessionCorruptionError,
+  SessionFormatUnsupportedError,
+  SessionLogTooLargeError,
+} from '@nexus/core/session-files';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { openJsonlSessionStore, projectKey, sessionPathsIn } from '../jsonl-session-store.js';
+import {
+  legacyTwoFilePathsIn,
+  openJsonlSessionStore,
+  projectKey,
+  sessionPathsIn,
+} from '../jsonl-session-store.js';
 import { createSessionLogBudget } from '../session-log-budget.js';
 import { touchLater, useTempDirs } from '../temp-dirs.testkit.js';
 import { THREAD_DELETIONS_FILE, ThreadDeletions } from '../thread-deletion.js';
@@ -137,6 +148,12 @@ function select(
 
 const asked = (table: TurnTable, filter?: TurnStatsFilter, over?: Partial<QueryMoment>) =>
   select(table, filter, over).rows.map((row) => row.question);
+
+function replaceLine(file: string, index: number, line: string): void {
+  const lines = readFileSync(file, 'utf8').split('\n');
+  lines[index] = line;
+  writeFileSync(file, lines.join('\n'));
+}
 
 const one = (question: string, answer = '答'): LogScript => {
   const script = new LogScript();
@@ -292,6 +309,99 @@ describe('對帳', () => {
     expect(await table.sync()).toEqual([]);
   });
 
+  it.each<[string, (log: string) => void]>([
+    ['清成 0 位元組', (log) => truncateSync(log, 0)],
+    ['第一行寫到一半', (log) => truncateSync(log, 40)],
+    ['整檔變成 NUL', (log) => writeFileSync(log, Buffer.alloc(statSync(log).size))],
+    ['不見了、會話目錄還在', (log) => rmSync(log)],
+  ])('日誌%s：會話目錄還在就不算不在，列留著、報對話代號', async (_, damage) => {
+    const home = new Home();
+    home.write('a b', one('甲'));
+    home.write('b', one('乙'));
+    const table = home.open();
+    await table.sync();
+    damage(home.log('a b'));
+    expect(await table.sync()).toEqual(['a b']);
+    expect(await table.sync()).toEqual(['a b']);
+    expect(asked(table).sort()).toEqual(['乙', '甲']);
+  });
+
+  it('會話目錄不見、墓碑還在：列留著，報的是對話代號不是檔名', async () => {
+    const home = new Home();
+    home.write('a b', one('甲'));
+    const table = home.open();
+    await table.sync();
+    const [header] = readFileSync(home.log('a b'), 'utf8').split('\n');
+    writeFileSync(legacyTwoFilePathsIn(home.sessionsDir, 'a b').header, `${header!}\n`);
+    expect(await table.sync()).toEqual([]);
+    rmSync(sessionPathsIn(home.sessionsDir, 'a b').sessionDirectory, { recursive: true });
+    expect(await table.sync()).toEqual(['a b']);
+    expect(asked(table)).toEqual(['甲']);
+  });
+
+  it.each<[string, (log: string) => void]>([
+    ['列得出來、本文壞了', (log) => replaceLine(log, 2, '{壞')],
+    ['header 壞了', (log) => replaceLine(log, 0, '{壞')],
+    ['空的', (log) => truncateSync(log, 0)],
+  ])('讀不了的對話（%s）被刪除、再復原：標記跟著改', async (_, damage) => {
+    const home = new Home();
+    home.write('a', one('甲'));
+    const table = home.open();
+    await table.sync();
+    damage(home.log('a'));
+    const deleted = async (): Promise<unknown> => {
+      expect(await table.sync()).toEqual(['a']);
+      return select(table).rows.map((row) => row.deleted);
+    };
+    expect(await deleted()).toEqual([false]);
+    const live = sessionPathsIn(home.sessionsDir, 'a').sessionDirectory;
+    const away = sessionPathsIn(join(home.deletedRoot, KEY), 'a').sessionDirectory;
+    mkdirSync(join(home.deletedRoot, KEY), { recursive: true });
+    renameSync(live, away);
+    expect(await deleted()).toEqual([true]);
+    renameSync(away, live);
+    expect(await deleted()).toEqual([false]);
+  });
+
+  it('同一毫秒的對話照代號排；兩邊都有同一條時算還在的那一份', async () => {
+    const home = new Home();
+    const table = home.open();
+    writeLog(join(home.deletedRoot, KEY), 'a', one('存放區的舊副本').events);
+    // 一條一條進表，進表的先後跟代號的先後不同。
+    for (const id of ['c', 'a', 'b']) {
+      home.write(id, one(id));
+      await table.sync();
+    }
+    expect(select(table).conversations.map(({ threadId }) => threadId)).toEqual(['a', 'b', 'c']);
+    expect(select(table).rows.map(({ question, deleted }) => [question, deleted])).toEqual([
+      ['a', false],
+      ['b', false],
+      ['c', false],
+    ]);
+  });
+
+  it('別的專案的刪除紀錄不影響這一格：正在搬的照讀，點名的不在了照刪', async () => {
+    const home = new Home();
+    home.write('a', one('甲'));
+    home.write('b', one('乙'));
+    const table = home.open();
+    await table.sync();
+    const actor = { kind: 'owner' };
+    const elsewhere = { projectKey: 'elsewhere', items: [], opId: 'x' };
+    writeFileSync(
+      join(home.root, THREAD_DELETIONS_FILE),
+      JSON.stringify({
+        version: 1,
+        intent: { ...elsewhere, kind: 'delete', threadId: 'a', actor, at: 1, stage: 'moving' },
+        deleted: [{ ...elsewhere, threadId: 'b', deletedAt: 1, deletedBy: actor }],
+      }),
+    );
+    home.write('a', one('甲改'));
+    rmSync(sessionPathsIn(home.sessionsDir, 'b').sessionDirectory, { recursive: true });
+    expect(await table.sync()).toEqual([]);
+    expect(asked(table)).toEqual(['甲改']);
+  });
+
   it('從沒讀過就壞的：報會話目錄名，子代理的不報', async () => {
     const home = new Home();
     home.write('a', one('甲'));
@@ -302,6 +412,13 @@ describe('對帳', () => {
     const table = home.open();
     expect(await table.sync()).toEqual(['a']);
     expect(asked(table)).toEqual(['乙']);
+  });
+
+  it('本文第一行就壞掉也算讀不了', async () => {
+    const home = new Home();
+    home.write('a', one('甲'));
+    replaceLine(home.log('a'), 1, '{壞');
+    expect(await home.open().sync()).toEqual(['a']);
   });
 
   it('本文中間壞掉：留著上一次的列並報出來，同一個版本不一直重讀；最後一行沒寫完不算壞', async () => {
@@ -438,6 +555,45 @@ describe('對帳', () => {
     expect(select(table).rows).toMatchObject([{ question: '甲', deleted: true }]);
   });
 
+  it('正在搬、從沒讀過的：墓碑還在舊路徑也只報那一條，不多報一個檔名', async () => {
+    const home = new Home();
+    const items = ['a b'];
+    const intent = {
+      opId: 'x',
+      kind: 'delete',
+      threadId: 'a b',
+      projectKey: KEY,
+      actor: { kind: 'owner' },
+      at: 1,
+      stage: 'moving',
+      items,
+    };
+    writeFileSync(
+      join(home.root, THREAD_DELETIONS_FILE),
+      JSON.stringify({ version: 1, deleted: [], intent }),
+    );
+    writeLog(join(home.deletedRoot, KEY), 'a b', one('甲').events);
+    const moved = sessionPathsIn(join(home.deletedRoot, KEY), 'a b').log;
+    const [header] = readFileSync(moved, 'utf8').split('\n');
+    mkdirSync(home.sessionsDir, { recursive: true });
+    writeFileSync(legacyTwoFilePathsIn(home.sessionsDir, 'a b').header, `${header!}\n`);
+    expect(await home.open().sync()).toEqual(['a b']);
+  });
+
+  it('改過的對話，舊的標籤不留給重用同一個列號的新題目', async () => {
+    const home = new Home();
+    const labeled = new LogScript();
+    labeled.label(labeled.answered('甲', '答'), ['policy', 'data']);
+    home.write('a', labeled);
+    const table = home.open();
+    await table.sync();
+    home.write('a', one('甲改'));
+    touchLater(home.log('a'), 1);
+    await table.sync();
+    expect(asked(table)).toEqual(['甲改']);
+    expect(asked(table, { topics: ['policy', 'data'] })).toEqual([]);
+  });
+
   it('搬到一半留下的副本不另外報', async () => {
     const home = new Home();
     home.write('a', one('甲'));
@@ -453,6 +609,98 @@ describe('對帳', () => {
     home.write('b', one('乙', '長'.repeat(5_000)));
     const table = home.open({ logBudget: createSessionLogBudget(4_000) });
     expect(await table.sync()).toEqual(['b']);
+    expect(asked(table)).toEqual(['甲']);
+  });
+
+  it('刪除之後過了寬限期、真的清掉的：列跟著刪', async () => {
+    const home = new Home();
+    home.write('a', one('甲'));
+    home.write('b', one('乙'));
+    const table = home.open();
+    await home.delete('a');
+    await table.sync();
+    expect(asked(table)).toHaveLength(2);
+    rmSync(join(home.root, THREAD_DELETIONS_FILE));
+    rmSync(sessionPathsIn(join(home.deletedRoot, KEY), 'a').sessionDirectory, { recursive: true });
+    expect(await table.sync()).toEqual([]);
+    expect(asked(table)).toEqual(['乙']);
+  });
+
+  it('剛刪掉、存放區又換到另一個在的路徑：紀錄還點名它，列留著', async () => {
+    const home = new Home();
+    home.write('a', one('甲'));
+    const table = home.open();
+    await table.sync();
+    await home.delete('a');
+    const elsewhere = join(home.root, 'elsewhere', KEY);
+    mkdirSync(elsewhere, { recursive: true });
+    table.close();
+    tables.splice(0);
+    const moved = home.open({ deletedDir: elsewhere });
+    expect(await moved.sync()).toEqual(['a']);
+    expect(asked(moved)).toEqual(['甲']);
+  });
+
+  it('已刪除存放區裡、從沒讀過就壞的也報；報的照名字排', async () => {
+    const home = new Home();
+    for (const id of ['z', 'm', 'a']) home.write(id, one(id));
+    replaceLine(home.log('z'), 0, '壞');
+    replaceLine(home.log('a'), 2, '壞');
+    mkdirSync(join(home.deletedRoot, KEY), { recursive: true });
+    writeLog(join(home.deletedRoot, KEY), 'k', one('存放區').events);
+    writeFileSync(sessionPathsIn(join(home.deletedRoot, KEY), 'k').log, '壞\n');
+    expect(await home.open().sync()).toEqual(['a', 'k', 'z']);
+  });
+
+  it('刪除紀錄一直在變也停得下來；沒變就只列一次', async () => {
+    const home = new Home();
+    home.write('a', one('甲'));
+    const table = home.open();
+    beforeDeletionsRead.count = 0;
+    await table.sync();
+    expect(beforeDeletionsRead.count).toBe(2);
+    const deleted = { projectKey: 'elsewhere', items: [], opId: 'x', deletedAt: 1 };
+    beforeDeletionsRead.run = async (count) => {
+      const record = { ...deleted, threadId: String(count), deletedBy: { kind: 'owner' } };
+      writeFileSync(
+        join(home.root, THREAD_DELETIONS_FILE),
+        JSON.stringify({ version: 1, intent: null, deleted: [record] }),
+      );
+    };
+    beforeDeletionsRead.count = 0;
+    expect(await table.sync()).toEqual([]);
+    expect(beforeDeletionsRead.count).toBe(3);
+  });
+
+  it.each<[string, Error]>([
+    ['壞檔', new SessionCorruptionError('a', '壞')],
+    ['格式太新', new SessionFormatUnsupportedError('a', 99)],
+    ['太大', new SessionLogTooLargeError('a', 'too-large', 2, 1, 0)],
+  ])('讀的時候說%s：只有這一條讀不了，原因記一次', async (_, error) => {
+    const home = new Home();
+    home.write('a', one('甲'));
+    home.write('b', one('乙'));
+    home.beforeRead = (id) => {
+      if (id === 'a') throw error;
+    };
+    const table = home.open();
+    expect(await table.sync()).toEqual(['a']);
+    expect(await table.sync()).toEqual(['a']);
+    expect(asked(table)).toEqual(['乙']);
+    expect(home.warnings).toEqual([expect.stringContaining('"a" 讀不了')]);
+    expect(home.warnings[0]).toContain(error.message);
+  });
+
+  it('讀不到磁碟這類的錯：整次對帳失敗，不當成那一條壞了', async () => {
+    const home = new Home();
+    home.write('a', one('甲'));
+    home.beforeRead = () => {
+      throw new Error('EIO');
+    };
+    const table = home.open();
+    await expect(table.sync()).rejects.toThrow('EIO');
+    home.beforeRead = () => {};
+    expect(await table.sync()).toEqual([]);
     expect(asked(table)).toEqual(['甲']);
   });
 
@@ -509,7 +757,15 @@ describe('表的檔', () => {
         db.close();
       },
     ],
-  ])('%s：刪掉重建', async (_, damage) => {
+    ...['source', 'turns'].map((name) => [
+      `版本對、${name} 表不見了`,
+      (home: Home) => {
+        const db = new sqlite.DatabaseSync(home.file);
+        db.exec(`DROP TABLE ${name}`);
+        db.close();
+      },
+    ]),
+  ] as [string, (home: Home) => void][])('%s：刪掉重建', async (_, damage) => {
     const home = new Home();
     home.write('a', one('甲'));
     const first = home.open();
@@ -520,8 +776,85 @@ describe('表的檔', () => {
     damage(home);
     const table = home.open();
     await table.sync();
+    try {
+      expect(asked(table)).toEqual(['甲']);
+    } catch (error) {
+      // 開檔看不出來、用到才知道的：照 worker 的做法清空重來。
+      expect(error).toBeInstanceOf(TurnTableCorruptError);
+      table.reset();
+      await table.sync();
+    }
     expect(home.read).toEqual(['a']);
     expect(asked(table)).toEqual(['甲']);
+  });
+
+  it('別人鎖著表檔：拋的不是「壞了」，表原封不動，放開之後接著用', async () => {
+    const home = new Home();
+    home.write('a', one('甲'));
+    const table = home.open();
+    await table.sync();
+    const other = new sqlite.DatabaseSync(home.file);
+    other.exec('BEGIN IMMEDIATE');
+    home.write('b', one('乙'));
+    const failure = await table.sync().catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).not.toBeInstanceOf(TurnTableCorruptError);
+    other.exec('ROLLBACK');
+    expect(await table.sync()).toEqual([]);
+    expect(asked(table).sort()).toEqual(['乙', '甲']);
+    table.close();
+    tables.splice(0);
+
+    // 獨占的連開都開不起來：一樣不能當成壞了刪掉。
+    other.exec('PRAGMA locking_mode = EXCLUSIVE; BEGIN IMMEDIATE; COMMIT;');
+    expect(() => home.open()).toThrow(/locked/u);
+    other.close();
+    home.read.length = 0;
+    await home.open().sync();
+    expect(home.read).toEqual([]);
+  });
+
+  it('索引壞了，SQLite 報的是延伸錯誤碼：一樣認得出是表壞了', async () => {
+    const home = new Home();
+    home.write('a', one('甲'));
+    const first = home.open();
+    await first.sync();
+    first.close();
+    tables.splice(0);
+    // 拿另一個索引的那一頁蓋過去：找得到頁、裡面卻不是這張表的列。
+    const db = new sqlite.DatabaseSync(home.file);
+    const pageOf = (name: string): number =>
+      (
+        db.prepare('SELECT rootpage AS page FROM sqlite_schema WHERE name = ?').get(name) as {
+          page: number;
+        }
+      ).page;
+    const [from, to] = ['sqlite_autoindex_turns_1', 'sqlite_autoindex_threads_1'].map(pageOf);
+    db.close();
+    const bytes = readFileSync(home.file);
+    bytes.copy(bytes, (to! - 1) * 4096, (from! - 1) * 4096, from! * 4096);
+    writeFileSync(home.file, bytes);
+    const table = home.open();
+    home.write('a', one('甲改'));
+    touchLater(home.log('a'), 1);
+    const failure: unknown = await table.sync().catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(TurnTableCorruptError);
+    const { errcode } = (failure as Error).cause as { errcode: number };
+    // 不是單純的 SQLITE_CORRUPT（11），低八位才是。
+    expect([errcode > 0xff, errcode & 0xff]).toEqual([true, 11]);
+  });
+
+  it('工作目錄換了：重建', async () => {
+    const home = new Home();
+    home.write('a', one('甲'));
+    const first = home.open();
+    await first.sync();
+    first.close();
+    tables.splice(0);
+    const table = home.open({ cwd: '/elsewhere' });
+    expect(asked(table)).toEqual([]);
+    await table.sync();
+    expect(asked(table)).toEqual([]);
   });
 
   it('會話目錄換了：重建，舊的列不留', async () => {
@@ -568,7 +901,94 @@ describe('表的檔', () => {
   });
 });
 
+describe('先掃關鍵字', () => {
+  it('掃過之後才變的、那時還不符合其他條件的都照算，結果跟沒先掃過一樣', async () => {
+    const home = new Home();
+    home.write('a', one('甲 關鍵'));
+    home.write('b', one('乙'));
+    home.write('c', one('丙 關鍵'));
+    const running = new LogScript();
+    running.ask('丁 關鍵');
+    home.write('d', running);
+    const table = home.open();
+    await table.sync();
+    const query = {
+      filter: { keyword: '關鍵', outcomes: ['completed' as const] },
+      firstConversations: 9,
+    };
+    table.scan(1, query, moment());
+    // 刪掉的列號會重用：沒跟著丟掉的話，新的那幾題會拿到別題的結果。
+    home.write('a', one('甲 改掉了'));
+    home.write('b', one('乙 關鍵'));
+    rmSync(sessionPathsIn(home.sessionsDir, 'c').sessionDirectory, { recursive: true });
+    running.reply('答');
+    running.end();
+    home.write('d', running);
+    for (const [index, id] of ['a', 'b', 'd'].entries()) touchLater(home.log(id), index + 1);
+    await table.sync();
+    const questions = (scan?: number) =>
+      table.select(query, moment(), scan).rows.map((row) => row.question);
+    expect(questions(1).sort()).toEqual(['丁 關鍵', '乙 關鍵']);
+    expect(questions(1)).toEqual(questions());
+  });
+
+  it('先掃過的那一題改掉了、列號又被重用：照新的字算', async () => {
+    const home = new Home();
+    home.write('a', one('關鍵'));
+    const table = home.open();
+    await table.sync();
+    const query = { filter: { keyword: '關鍵' } };
+    table.scan(1, query, moment());
+    home.write('a', one('改掉了'));
+    touchLater(home.log('a'), 1);
+    await table.sync();
+    expect(table.select(query, moment(), 1).totals.turns).toBe(0);
+  });
+
+  it('先掃過的不再掃一次；別次掃的與丟掉之後的不拿來用', async () => {
+    const home = new Home();
+    home.write('a', one('甲 關鍵'));
+    const table = home.open();
+    await table.sync();
+    const query = { filter: { keyword: '關鍵' } };
+    table.scan(1, query, moment());
+    // 直接改掉文字，看得出拿的是哪一次的結果。
+    const db = new sqlite.DatabaseSync(home.file);
+    db.exec("UPDATE turn_text SET question = '換掉了'");
+    db.close();
+    const turns = (scan?: number) => table.select(query, moment(), scan).totals.turns;
+    expect([turns(1), turns(2), turns()]).toEqual([1, 0, 0]);
+    table.forget(1);
+    expect(turns(1)).toBe(0);
+  });
+});
+
 describe('查詢', () => {
+  it('等待時間的中位數：奇數題取中間，偶數題取中間兩個的平均，算不出來的不算', async () => {
+    const home = new Home();
+    const script = new LogScript();
+    for (const ms of [40, 10, 20]) {
+      script.ask('問');
+      script.reply('答', ms);
+      script.end();
+    }
+    script.ask('沒跑到模型');
+    script.end('blocked');
+    home.write('a', script);
+    const table = home.open();
+    await table.sync();
+    const median = (filter: TurnStatsFilter) => select(table, filter).totals.medianWaitMs;
+    expect(median({})).toBe(20);
+    expect(median({ outcomes: ['failed'] })).toBeNull();
+    script.ask('問');
+    script.reply('答', 100);
+    script.end();
+    home.write('a', script);
+    touchLater(home.log('a'), 1);
+    await table.sync();
+    expect(median({})).toBe(30);
+  });
+
   /** 兩個帳號、兩個嵌入方同一個代號、一條沒記擁有者。 */
   async function populated(): Promise<{ home: Home; table: TurnTable }> {
     const home = new Home();
@@ -621,6 +1041,69 @@ describe('查詢', () => {
     });
   });
 
+  it('一列的每一格：擁有者三種、有沒有標籤、評分與命中', async () => {
+    const { table } = await populated();
+    const rows = Object.fromEntries(
+      select(table, {}, {}, {}).rows.map((row) => [row.question, row]),
+    );
+    expect(rows['採購怎麼報帳']).toEqual({
+      threadId: 'amy',
+      turnSeq: 0,
+      title: '採購怎麼報帳',
+      askedAt: T0,
+      owner: { kind: 'account', userId: 'amy' },
+      deleted: false,
+      outcome: 'completed',
+      label: {
+        topics: ['policy', 'procedure'],
+        status: 'answered',
+        source: 'model',
+        topicsVersion: 1,
+      },
+      rating: 'positive',
+      waitMs: 5,
+      question: '採購怎麼報帳',
+    });
+    expect(rows['嵌入 hr']?.owner).toEqual({ kind: 'embed', embedder: 'hr', userId: 'amy' });
+    expect(rows['以前的']?.owner).toEqual({ kind: 'none' });
+    for (const name of ['label', 'rating', 'match']) {
+      expect(rows['以前的']).not.toHaveProperty(name);
+    }
+  });
+
+  it('沒說第一批要幾段：只有題數與對話，不帶列', async () => {
+    const { table } = await populated();
+    const result = table.select({ filter: {} }, moment());
+    expect(result.rows).toEqual([]);
+    expect(result.conversations).toHaveLength(5);
+  });
+
+  it('總數的每一格各數各的', async () => {
+    const home = new Home();
+    const script = new LogScript();
+    const add = (status: string, rating: 'positive' | 'negative', reason?: string): void => {
+      const seq = script.ask('問');
+      const id = script.reply('答');
+      script.end(reason);
+      script.label(seq, ['policy'], status);
+      script.rate(id, rating);
+    };
+    add('partial', 'negative');
+    add('partial', 'negative');
+    add('answered', 'positive', 'aborted');
+    script.ask('還在跑');
+    home.write('a', script);
+    const table = home.open();
+    await table.sync();
+    expect(select(table, {}, { running: ['a'] }).totals).toMatchObject({
+      turns: 4,
+      outcomes: { completed: 2, failed: 0, interrupted: 1, open: 1 },
+      statuses: { answered: 0, partial: 2, unanswered: 0 },
+      ratings: { positive: 1, negative: 2 },
+      unlabeledTurns: 1,
+    });
+  });
+
   it('失敗的題目被貼成沒答：不算無法回答，篩沒答也篩不到，標籤與未標記照算', async () => {
     const { table } = await populated();
     expect(asked(table, { statuses: ['unanswered'] })).toEqual(['印表機壞了']);
@@ -630,6 +1113,10 @@ describe('查詢', () => {
     expect(failed.rows[0]?.label?.status).toBe('unanswered');
     const groups = select(table, {}, {}, { groupBy: ['topic'] }).groups.topic;
     expect(groups?.find(({ key }) => key === 'policy')).toMatchObject({ turns: 2, unanswered: 0 });
+    expect(groups?.find(({ key }) => key === 'it-support')).toMatchObject({
+      turns: 1,
+      unanswered: 1,
+    });
   });
 
   it.each<[string, TurnStatsFilter, string[]]>([
@@ -661,6 +1148,21 @@ describe('查詢', () => {
     const result = select(table, filter);
     expect(result.rows.map((row) => row.question).sort()).toEqual([...expected].sort());
     expect(result.totals.turns).toBe(expected.length);
+  });
+
+  it('同一個嵌入方的兩個使用者是兩個人；截止時間寫到未來也不超過這一刻', async () => {
+    const home = new Home();
+    for (const userId of ['amy', 'bob']) {
+      home.write(userId, one(userId), {
+        owner: { userId },
+        profile: 'embed',
+        embedOrigin: { embedder: 'erp', loginSessionSha256: 'a'.repeat(64) },
+      });
+    }
+    const table = home.open();
+    await table.sync();
+    expect(select(table).totals.users).toEqual({ accounts: 0, embeds: 2 });
+    expect(select(table, { askedBefore: LATER }, { asOf: T0 }).totals.turns).toBe(0);
   });
 
   it('對話照最近一題符合的由新到舊；第一批的列就是前幾段的全部', async () => {
@@ -740,6 +1242,13 @@ describe('查詢', () => {
     }
     const [row] = select(table, { ratings: ['positive'] }, { topics }).rows;
     expect(row?.label?.topics).toEqual(['policy']);
+    // 只貼了被併掉的那一個，用併入的那一個也篩得到。
+    const intoSupport = [
+      { id: 'procedure', label: '流程', mergedInto: 'it-support' },
+      { id: 'it-support', label: '資訊' },
+    ];
+    const found = asked(table, { topics: ['it-support'] }, { topics: intoSupport });
+    expect(found).toEqual(['採購怎麼報帳', '印表機壞了']);
   });
 
   it('標題同會話列表：改名之後是新的，沒記標題的舊日誌照第一句推，沒有字就沒有這一格', async () => {
@@ -805,6 +1314,17 @@ describe('查詢', () => {
     expect(byDay(utc).day?.map(({ key, turns }) => [key, turns])).toEqual([['2026-12-29', 2]]);
   });
 
+  it('剛好午夜的那一題算那一天的，不算前一天的', async () => {
+    const home = new Home();
+    const script = new LogScript([], Date.parse('2026-12-30T00:00:00+08:00'));
+    script.answered('午夜', '答');
+    home.write('a', script);
+    const table = home.open();
+    await table.sync();
+    expect(asked(table, { from: '2026-12-30' })).toEqual(['午夜']);
+    expect(asked(table, { to: '2026-12-29' })).toEqual([]);
+  });
+
   it('還沒收尾的：對話在跑、或剛剛才開跑是「還沒收尾」，否則是中斷；停著等人的不看在不在跑', async () => {
     const home = new Home();
     const running = new LogScript();
@@ -822,8 +1342,13 @@ describe('查詢', () => {
       Object.fromEntries(select(table, {}, over).rows.map((row) => [row.question, row.outcome]));
     expect(outcome({})).toEqual({ 跑到一半: 'interrupted', 等人: 'open' });
     expect(outcome({ running: ['run'] })).toEqual({ 跑到一半: 'open', 等人: 'open' });
+    expect(outcome({})).toEqual({ 跑到一半: 'interrupted', 等人: 'open' });
     expect(outcome({ asOf: T0 + 500 })).toEqual({ 跑到一半: 'open', 等人: 'open' });
     expect(select(table, { outcomes: ['open'] }, { running: ['run'] }).totals.turns).toBe(2);
+    expect(select(table, {}, { asOf: T0 + 500 }).totals.outcomes).toMatchObject({
+      open: 2,
+      interrupted: 0,
+    });
   });
 
   it('壓縮過的對話，用壓縮前那一題的字找得到那一題', async () => {

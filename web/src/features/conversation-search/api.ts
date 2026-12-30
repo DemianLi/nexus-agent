@@ -57,7 +57,6 @@ async function send<T>(
   path: string,
   valid: (body: T) => boolean,
   body?: unknown,
-  signal?: AbortSignal,
 ): Promise<Result<T>> {
   let response: Response;
   try {
@@ -65,7 +64,6 @@ async function send<T>(
       method: body === undefined ? 'GET' : 'POST',
       headers: { 'content-type': 'application/json' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      ...(signal === undefined ? {} : { signal }),
       credentials: 'same-origin',
     });
   } catch {
@@ -100,32 +98,16 @@ export const readTopics = (fetch: Fetch = globalThis.fetch) =>
 
 const hasState = (body: { readonly state?: unknown }): boolean => typeof body.state === 'string';
 
-export const startSearch = (
-  filter: ConversationFilter,
-  fetch: Fetch = globalThis.fetch,
-  signal?: AbortSignal,
-) =>
-  send<ConversationSearchResponse>(
-    fetch,
-    CONVERSATION_SEARCH_PATH,
-    hasState,
-    { filter } satisfies ConversationSearchRequest,
-    signal,
-  );
+export const startSearch = (filter: ConversationFilter, fetch: Fetch = globalThis.fetch) =>
+  send<ConversationSearchResponse>(fetch, CONVERSATION_SEARCH_PATH, hasState, {
+    filter,
+  } satisfies ConversationSearchRequest);
 
-export const loadMore = (
-  searchId: string,
-  offset: number,
-  fetch: Fetch = globalThis.fetch,
-  signal?: AbortSignal,
-) =>
-  send<ConversationSearchResponse>(
-    fetch,
-    CONVERSATION_SEARCH_PATH,
-    hasState,
-    { searchId, offset } satisfies ConversationSearchRequest,
-    signal,
-  );
+export const loadMore = (searchId: string, offset: number, fetch: Fetch = globalThis.fetch) =>
+  send<ConversationSearchResponse>(fetch, CONVERSATION_SEARCH_PATH, hasState, {
+    searchId,
+    offset,
+  } satisfies ConversationSearchRequest);
 
 export const readTurns = (request: ConversationTurnsRequest, fetch: Fetch = globalThis.fetch) =>
   send<ConversationTurnsResponse | ConversationSearchBuilding | ConversationSearchUnavailable>(

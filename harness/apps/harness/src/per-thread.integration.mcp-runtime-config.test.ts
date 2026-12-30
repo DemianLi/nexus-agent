@@ -1,6 +1,6 @@
 import { type ChildProcess } from 'node:child_process';
 import { globSync, writeFileSync } from 'node:fs';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +18,8 @@ import { fetchWithCookie, foldTurn, loginToServe } from './fixtures.js';
 import { freePort } from './free-port.fixture.js';
 import { NAMESAKES, namesakeModule } from './persistence-namesake.fixture.js';
 import { appendRaw, seedHomePatch } from './plugin-journal.fixture.js';
+import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
+import type { PluginSnapshot } from './plugin-snapshot.js';
 import { scriptedPatchText } from './scripted-serve.js';
 import { spawnServe, stopServe } from './spawn-serve.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
@@ -190,6 +192,15 @@ async function switchUrl(composition: boolean): Promise<Switched> {
   expect(toolStatuses(await turn(running.client, 'thread-after', '查'))).toEqual([
     ['mcp__notes__fetch_release_note', 'done'],
   ]);
+  // 對照快照照 serve 實際跑的模式講（#4181）。
+  await expect
+    .poll(async () => {
+      const snapshot = JSON.parse(
+        await readFile(join(running.home, PLUGIN_SNAPSHOT_FILE_NAME), 'utf8'),
+      ) as PluginSnapshot;
+      return snapshot.rows.find((row) => row.id === 'mcp')?.sync;
+    })
+    .toBe(composition ? 'restart' : 'next-thread');
   return { running, a, b, after: { a: toolCalls(a), b: toolCalls(b) } };
 }
 

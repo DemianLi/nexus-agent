@@ -38,7 +38,12 @@ function isKeyed({ keyword, owners }: ConversationFilter): boolean {
   );
 }
 
-/** 一次查詢與它載入了的幾批。再查一次就放掉上一次，晚到的回應不算。 */
+/**
+ * 一次查詢與它載入了的幾批。
+ *
+ * **一次只有一個請求在路上**：server 一次掃一個，同時送只會互相拖慢，頁面不等了它也照樣掃完。所以上一個回來之前按的先等著，
+ * 只送最後按的那一次；被取代的，晚到的回應也不算。
+ */
 export function useSearch({
   fetch,
   onSignedOut,
@@ -49,6 +54,17 @@ export function useSearch({
   const [state, setState] = useState<SearchState>({ kind: 'idle' });
   const current = useRef<AbortController>(undefined);
   useEffect(() => () => current.current?.abort(), []);
+  /** 在路上的那一個；`send` 不會拋。 */
+  const inFlight = useRef<Promise<unknown>>(Promise.resolve());
+  /** 輪到時已經被取代就不送，回 `undefined`。 */
+  const inTurn = useCallback(
+    <T>(signal: AbortSignal, send: () => Promise<T>): Promise<T | undefined> => {
+      const turn = inFlight.current.then(async () => (signal.aborted ? undefined : send()));
+      inFlight.current = turn;
+      return turn;
+    },
+    [],
+  );
 
   const search = useCallback(
     async (filter: ConversationFilter): Promise<void> => {
@@ -56,8 +72,8 @@ export function useSearch({
       const { signal } = (current.current = new AbortController());
       setState({ kind: 'searching' });
       for (;;) {
-        const result = await startSearch(filter, fetch, signal);
-        if (signal.aborted) return;
+        const result = await inTurn(signal, () => startSearch(filter, fetch));
+        if (result === undefined || signal.aborted) return;
         if (result.kind === 'failed') {
           if (result.failure === 'signed-out') return onSignedOut();
           return setState({ kind: 'failed', text: failureText(result) });
@@ -85,16 +101,18 @@ export function useSearch({
         if (signal.aborted) return;
       }
     },
-    [fetch, onSignedOut],
+    [fetch, onSignedOut, inTurn],
   );
 
   const more = useCallback(async (): Promise<void> => {
     const signal = current.current?.signal;
     if (state.kind !== 'ready' || state.loading || state.nextOffset === null) return;
+    if (signal === undefined) return;
+    const { searchId, nextOffset } = state;
     const { error: _previous, ...rest } = state;
     setState({ ...rest, loading: true });
-    const result = await loadMore(state.searchId, state.nextOffset, fetch, signal);
-    if (signal?.aborted === true) return;
+    const result = await inTurn(signal, () => loadMore(searchId, nextOffset, fetch));
+    if (result === undefined || signal.aborted) return;
     const stop = (error: string) => setState({ ...rest, loading: false, error });
     if (result.kind === 'failed') {
       if (result.failure === 'signed-out') return onSignedOut();
@@ -109,7 +127,7 @@ export function useSearch({
       nextOffset: answer.nextOffset,
       loading: false,
     });
-  }, [state, fetch, onSignedOut]);
+  }, [state, fetch, onSignedOut, inTurn]);
 
   return { state, search, more };
 }

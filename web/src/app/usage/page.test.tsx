@@ -387,24 +387,47 @@ test('唯讀檢視打不開：說原因，不畫內容', async () => {
   expect(screen.queryByRole('log')).toBeNull();
 });
 
-test('再查一次：上一次晚到的回應不算', async () => {
-  let release: ((response: Response) => void) | undefined;
+test('一次只送一個：上一個還沒回來時再按，只留最後那一次；晚到的回應不算', async () => {
+  const waiting: ((response: Response) => void)[] = [];
   const slow: typeof globalThis.fetch = async (input, init) => {
-    if (init?.method === 'POST' && release === undefined) {
-      return new Promise((resolve) => {
-        release = resolve;
-      });
-    }
-    return fetch(input, init);
+    const answered = fetch(input, init);
+    return String(input) === 'admin/conversation-search' && init?.method === 'POST'
+      ? new Promise((resolve) => void waiting.push(resolve))
+      : answered;
   };
   render(<UsagePage fetch={slow} onSignedOut={vi.fn()} />);
   await screen.findByRole('button', { name: '查詢' });
-  submit();
-  submit();
-  await screen.findByText('標題 a');
-  await act(async () => release!(Response.json(ready([hit('late')], { searchId: 'late' }))));
+  const ask = (value: string) => {
+    fireEvent.change(screen.getByLabelText('關鍵字'), { target: { value } });
+    submit();
+  };
+  const keywords = () =>
+    searches().map(({ body }) => (body as { filter?: { keyword: string } }).filter?.keyword);
+  ask('一');
+  await waitFor(() => expect(waiting).toHaveLength(1));
+  ask('二');
+  ask('三');
+  await act(async () => undefined);
+  expect(keywords()).toEqual(['一']);
+
+  await act(async () => waiting[0]!(Response.json(ready([hit('late')], { searchId: 'late' }))));
+  await waitFor(() => expect(waiting).toHaveLength(2));
+  expect(keywords()).toEqual(['一', '三']);
   expect(screen.queryByText('標題 late')).toBeNull();
-  expect(screen.getByText('標題 a')).toBeTruthy();
+
+  await act(async () =>
+    waiting[1]!(Response.json(ready([hit('a')], { searchId: 'three', nextOffset: 20 }))),
+  );
+  await screen.findByText('標題 a');
+  press('載入更多');
+  await waitFor(() => expect(waiting).toHaveLength(3));
+  ask('四');
+  await act(async () => undefined);
+  expect(waiting).toHaveLength(3);
+  await act(async () => waiting[2]!(Response.json(ready([hit('b')]))));
+  await waitFor(() => expect(waiting).toHaveLength(4));
+  expect(screen.queryByText('標題 b')).toBeNull();
+  expect(keywords().at(-1)).toBe('四');
 });
 
 test('標籤的選項：併掉的不列、停用的寫明；填了使用者帳號，擁有者種類就按不了', async () => {

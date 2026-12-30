@@ -4,6 +4,7 @@
 # node_compat.py 會核對每一檔都存在、都真的跑了、每一檔至少一條測試。新增碰到這幾類的測試時加進來。
 harness/apps/harness/src/thread-search.test.ts        # node:sqlite 的載入與 FTS5 查詢（內建 SQLite 跟著 Node 走，22 載入時印實驗功能警告）
 harness/apps/harness/src/serve-thread-search.test.ts  # serve 起動時 openAt: startup 就載入 node:sqlite
+harness/apps/harness/src/turn-stats/turn-stats.test.ts  # node:sqlite 在 worker 執行緒裡：worker 載得起入口檔、自訂函式與查詢的 SQL（內建 SQLite 跟著 Node 走）
 harness/apps/harness/src/http-proxy-egress.test.ts    # npm 的 undici 8 換掉 Node 內建 fetch 的全域派送器，用行為量（Node 內建的 undici 每個 major 都不同）
 harness/apps/harness/src/session-lease.test.ts        # 會話租約走真的 kernel flock（Node 把 fd 交給子行程的那條路）
 harness/apps/harness/src/home-lock.test.ts            # 同上，home 鎖的真 flock（#1503）

@@ -16,7 +16,8 @@
  *   不沿用上一份讀得起來的清單：那會讓「改壞了」靜靜不生效。
  * - **可少掛的列，同一列的設定沒變就一直算沒掛**：啟動試組掉了的列、讀清單時掉了的列，都以「列 id 加那一列疊完的宣告」
  *   記成已知，不每條 thread 重試、各印一次——同啟動那一段的性質。那一列的宣告一改，下一條 thread 就重新試它；重試又
- *   掉了，新的宣告也記成已知（{@link ThreadPluginReader.noteDropped}），讀清單時新掉的列在伺服器日誌記一次。
+ *   掉了，新的宣告也記成已知（{@link ThreadPluginReader.noteDropped}），讀清單時新掉的列在伺服器日誌記一次；
+ *   之後同一個掉法不重講，恢復過又掉、或掉法變了（宣告、掉在哪一步，掉在 `requires` 的還看原因）就再記一次。
  *   啟動試組沒掉、某一條 thread 組裝時才掉的列不在這條規則裡，照舊只在那一條不掛。
  * - **試組掉在 `requires` 的列，紀錄有新的被接受改動時重試一次**：掉的原因可能在別的列——A 自己什麼都沒錯、錯在它依賴的
  *   B 不在，B 之後被打開，A 的宣告沒變，照上一條永遠不回來，要重啟 serve。所以這一階段記住的鍵多帶「當時紀錄裡最新一筆被接受的 `seq`」
@@ -128,6 +129,8 @@ export interface ThreadPluginListOptions {
    * **不拋**：寫不出來不能讓一條 thread 建不起來，由實作自己吞掉並記日誌。省略就不算。
    */
   readonly publishSnapshot?: (snapshot: PluginSnapshot) => Promise<void> | void;
+  /** serve 實際跑在組合模式：對照快照把改過的 MCP 列記成待重啟。 */
+  readonly composition?: boolean;
   /** 算快照用的時間，測試給固定的。省略即現在。 */
   readonly now?: () => Date;
   /**
@@ -230,6 +233,15 @@ export interface ThreadPluginReader {
   ): Promise<() => Promise<void>>;
 }
 
+/**
+ * 一列的「掉法」，跟上一次讀清單的一樣就不在日誌重講：列 id 加宣告。掉在 `requires` 的再加上原因，因為它跟著別的列變：
+ * 先是掛失敗、之後提供者被拿掉，宣告沒變也要講缺哪個服務。
+ */
+function toldKey(loaded: LoadedPluginConfig, drop: StartupDrop): string {
+  const key = rowKey(loaded, drop.id);
+  return drop.stage === 'requires' ? `${key}\n${drop.message}` : key;
+}
+
 /** `single` 下「已儲存，待重啟」講的生效時機。 */
 const SINGLE_STARTUP_READ_EFFECT = '這一列在啟動時讀一次，新對話照舊用啟動時的值';
 
@@ -241,10 +253,9 @@ const SINGLE_STARTUP_READ_EFFECT = '這一列在啟動時讀一次，新對話�
 export function createThreadPluginList(options: ThreadPluginListOptions): ThreadPluginReader {
   const { startup, audit, log } = options;
   const logWarn = options.warn ?? log;
-  // 已知掉了的列，鍵是列 id 加那一列疊完的宣告，宣告一改鍵就不同。讀清單時掉的（`known`）由 `loadDefaultPlugins` 自己
-  // 標成停用，這裡只管講不講；試組在組裝時才掉的（`knownAssembly`）要這裡標成停用，以後的 thread 才不重試。
-  const known = new Set<string>();
-  for (const drop of startup.dropped) known.add(rowKey(startup, drop.id));
+  // 讀清單時掉的列由 `loadDefaultPlugins` 自己標成停用，這裡只管講不講：`told` 是上一次讀清單掉了的那幾列（{@link toldKey}）。
+  // 試組在組裝時才掉的（`knownAssembly`）要這裡標成停用，以後的 thread 才不重試。
+  let told = new Set(startup.dropped.map((drop) => toldKey(startup, drop)));
   const knownAssembly = new Set<string>();
   // **掉在 `requires` 的那幾格當時紀錄裡最新一筆被接受的 `seq`**：鍵同 `knownAssembly`（列 id 加宣告），沒有那一格
   // 的就是掉在別的階段（`module`、`config`、`apply`），宣告不變就一直算沒掛。有那一格的，讀清單時紀錄裡最新被接受的
@@ -270,7 +281,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
     return !requiresSeq.has(key) || requiresSeq.get(key) === loaded.acceptedSeq;
   }
   // **每一列上一次組裝或重讀的結果**：鍵是列 id，值是掛上（`mounted`）或掉了（`dropped`）。起點是啟動那一份。
-  // 「新掉」就是這裡是 `mounted`、這一次掉了。**跟 `known` 不是同一件事**：`known` 只管日誌講不講（鍵含宣告，只增不刪），
+  // 「新掉」就是這裡是 `mounted`、這一次掉了。**跟 `told` 不是同一件事**：`told` 只管日誌講不講（鍵含宣告），
   // 這裡要能在掛回來之後再掉一次還算新掉。重讀只會把掉了的列記成 `dropped`，不會把列記成 `mounted`：純相容層的列
   // 掛不掛得上要等組裝才知道，重讀把它當掛上的話，組裝又掉就每條 thread 都算新掉、歸因到無關的最新一筆。
   const lastResult = new Map<string, 'mounted' | 'dropped'>();
@@ -332,6 +343,9 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
   // 啟動時那一份的「執行中」：讀清單那一步掉的，加試組那一步掉的。
   const runningSource: SnapshotSource = {
     entries: startup.entries,
+    ...(startup.mcpDeclarationDigests !== undefined && {
+      mcpDeclarationDigests: startup.mcpDeclarationDigests,
+    }),
     ids: startup.ids,
     plugins: startup.plugins,
     rows: startup.rows,
@@ -359,6 +373,9 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
     }
     return {
       entries: loaded.entries,
+      ...(loaded.mcpDeclarationDigests !== undefined && {
+        mcpDeclarationDigests: loaded.mcpDeclarationDigests,
+      }),
       ids: loaded.ids,
       plugins,
       rows: loaded.rows,
@@ -368,17 +385,22 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
   }
   // 活著的設定版本：表在行程記憶體裡，沒給 `liveVersions` 就不維護。
   const liveTable = options.liveVersions === undefined ? undefined : createLiveVersionTable();
-  function noteUnknownDrop(key: string, drop: StartupDrop): void {
-    if (known.has(key)) return;
-    known.add(key);
-    logWarn(`[清單] 這一列沒掛上，之後的 thread 也不掛，直到它的設定改了：${describeDrop(drop)}`);
+  /** 每讀一次清單叫一次：講跟上一次不一樣的掉法，並記下這一次的。這次沒掉的列不留，之後再掉會再講。 */
+  function reportDrops(loaded: LoadedPluginConfig): void {
+    const dropped = new Map(loaded.dropped.map((drop) => [toldKey(loaded, drop), drop]));
+    for (const [key, drop] of dropped) {
+      if (told.has(key)) continue;
+      const until = drop.stage === 'requires' ? '它或它依賴的列改了' : '它的設定改了';
+      logWarn(`[清單] 這一列沒掛上，之後的 thread 也不掛，直到${until}：${describeDrop(drop)}`);
+    }
+    told = new Set(dropped.keys());
   }
   // 最近一次 `read()` 回的那一份：綁定之後重寫快照時當「已儲存」（見 {@link ThreadPluginReader.bindThread}）。
   let latestRead: ThreadPluginList | undefined;
   async function savedOnDisk(): Promise<ThreadPluginList | undefined> {
     try {
       const loaded = await options.load(warn);
-      for (const drop of loaded.dropped) noteUnknownDrop(rowKey(loaded, drop.id), drop);
+      reportDrops(loaded);
       reportStartupDrift(loaded.plugins);
       reportLayers(loaded.layers);
       return { loaded, plugins: loaded.plugins, optionalEntries: optionalEntriesOf(loaded, audit) };
@@ -391,6 +413,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
       running: runningSource,
       saved: saved === undefined ? runningSource : savedSourceOf(saved),
       generatedAt: now(),
+      ...(options.composition === true && { composition: true }),
       ...(liveTable !== undefined &&
         options.liveVersions?.sign !== undefined && {
           live: { rows: liveTable.rows(), sign: options.liveVersions.sign },
@@ -413,7 +436,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
         throw error;
       }
       const toRecord: FailedRow[] = [];
-      // **新掉照字面算**：上一次組裝或重讀還掛著、這一次掉了；跟下面「日誌講不講」的 `known` 不是同一把尺。
+      // **新掉照字面算**：上一次組裝或重讀還掛著、這一次掉了；跟下面「日誌講不講」的 `told` 不是同一把尺。
       const newlyDropped = noteDroppedIds(loaded.dropped.map((drop) => drop.id));
       for (const drop of loaded.dropped) {
         toRecord.push({
@@ -423,8 +446,8 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
           message: drop.message,
           newlyDropped: newlyDropped.has(drop.id),
         });
-        noteUnknownDrop(rowKey(loaded, drop.id), drop);
       }
+      reportDrops(loaded);
       const rows = new Map(loaded.rows);
       const plugins = loaded.plugins.map((entry) => {
         const row = loaded.rows.get(entry);

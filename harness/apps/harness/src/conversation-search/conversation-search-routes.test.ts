@@ -401,6 +401,21 @@ describe('擁有者', () => {
   });
 });
 
+it('讀不了的對話只說有幾段，不帶代號：那可能是查的人看不到的', async () => {
+  const { call, search, write, sessionsDir } = setup();
+  write('mine', one('看得到'), account('alice'));
+  write('secret-of-dev', one('問'), account('dev'));
+  await search('buyer');
+  appendFileSync(
+    sessionPathsIn(sessionsDir, 'secret-of-dev').log,
+    `${JSON.stringify({ type: 'turn/end', seq: 99, time: T0, data: {} })}\n`,
+  );
+  const response = await call('buyer', CONVERSATION_SEARCH_PATH, { filter: {} });
+  const text = await response.text();
+  expect((JSON.parse(text) as ConversationSearchBatch).summary?.unreadable).toBe(1);
+  expect(text).not.toContain('secret-of-dev');
+});
+
 describe('分批', () => {
   it('45 段分三批，不重複不漏；中途來了新的一題、改了標籤都不影響；稽核三筆合起來 45 段', async () => {
     const { batch, search, write, audits } = setup();

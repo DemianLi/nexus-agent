@@ -19,7 +19,7 @@ import {
   uniformDecisions,
 } from '@nexus/wire';
 import type { ConversationState } from '@nexus/wire';
-import { describe, expect, it, onTestFailed, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
 
 import { startSessionHttp } from '../../../packages/nexus-plugin-mcp/src/http-fixtures.js';
@@ -155,10 +155,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
         // 宿主重起：對話行程重連、重新 open；同一條 thread 再叫一次拿得到結果。
         expect(toolText(await turn(client, 'thread-m1', '再動手'))).toContain('已登記：x');
       } catch (error) {
-        // 對話行程起不來時，原因只記在監督行程的稽核檔與對話行程的 stderr：失敗訊息帶出來，不然只看得到「crash」。
-        const audit = await readFile(join(running.home, SUPERVISOR_AUDIT_FILE), 'utf8').catch(
-          () => '（沒有稽核檔）',
-        );
         const servers = withMarker(marker).map(({ pid, ppid }) => {
           try {
             return `${String(pid)}（父 ${String(ppid)}）：${readFileSync(`/proc/${String(pid)}/cmdline`, 'utf8').replaceAll('\0', ' ')}`;
@@ -167,7 +163,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
           }
         });
         throw new Error(
-          `${error instanceof Error ? error.message : String(error)}\n--- 帶記號的行程 ---\n${servers.join('\n')}\n--- serve 輸出 ---\n${running.log()}\n--- 監督行程稽核 ---\n${audit}`,
+          `${error instanceof Error ? error.message : String(error)}\n--- 帶記號的行程 ---\n${servers.join('\n')}`,
           { cause: error },
         );
       }
@@ -373,9 +369,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
         [],
         { composition },
       );
-      onTestFailed(() => {
-        console.log(running.log().slice(-20_000));
-      });
       const supervisor = running.pid;
       const client = await clientOf(await running.loginUrl(1));
       const events = await client.openEvents(THREAD);
@@ -476,9 +469,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
         [],
         { composition: true, serveArgs: ['--agent-loop', 'langgraph'] },
       );
-      onTestFailed(() => {
-        console.log(running.log().slice(-20_000));
-      });
       const client = await clientOf(await running.loginUrl(1));
       const thread = 'thread-subagent-resume';
       const events = await client.openEvents(thread);
@@ -530,9 +520,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
         [],
         { composition: true, serveArgs: ['--agent-loop', 'langgraph'] },
       );
-      onTestFailed(() => {
-        console.log(running.log().slice(-20_000));
-      });
       const client = await clientOf(await running.loginUrl(1));
       const thread = 'thread-asked';
       const events = await client.openEvents(thread);
@@ -649,9 +636,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
       ...options,
       liveBaseUrl: model.baseURL,
     });
-    onTestFailed(() => {
-      console.log(running.log().slice(-20_000));
-    });
     const client = await clientOf(await running.loginUrl(1));
     let asked = 0;
     const offered = async (thread: string): Promise<boolean> => {
@@ -746,9 +730,6 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       const running = await start([], row, undefined, [], {
         liveBaseUrl: model.baseURL,
         composition: true,
-      });
-      onTestFailed(() => {
-        console.log(running.log().slice(-20_000));
       });
       const url = await running.loginUrl(1);
       const origin = new URL(url).origin;

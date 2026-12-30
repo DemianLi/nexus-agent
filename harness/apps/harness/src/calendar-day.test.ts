@@ -41,12 +41,9 @@ describe('ZonedCalendar', () => {
 
 it('日曆日：不存在的日期與別的寫法不收', () => {
   expect(['2026-12-30', '2024-02-29'].map(isCalendarDate)).toEqual([true, true]);
-  expect(['2026-02-30', '2026-2-3', '20261230', ''].map(isCalendarDate)).toEqual([
-    false,
-    false,
-    false,
-    false,
-  ]);
+  for (const text of ['2026-02-30', '2026-13-01', '2026-2-3', '20261230', '+012026-12', '']) {
+    expect(isCalendarDate(text), text).toBe(false);
+  }
 });
 
 it('一週從星期一算', () => {
