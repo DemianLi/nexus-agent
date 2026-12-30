@@ -1075,6 +1075,7 @@ function TraceLivePage() {
       <div style={{ display: 'flex', height: '100vh' }}>
         <main style={{ flex: 1, minWidth: 0, padding: 16 }}>
           <RightSidebarToggle />
+          <input aria-label="面板外的輸入框" data-guard-composer="" />
           <button
             type="button"
             data-guard-grow=""

@@ -1339,6 +1339,10 @@ describe.each(['light', 'dark'] as const)('瀏覽器量整個外殼（#3547）�
   });
 });
 
+/** 按「多一輪」那顆測試開關。不走滑鼠：讀者在面板外按下去算離開面板。 */
+const nextTurn = (page: Page) =>
+  page.locator('[data-guard-next]').evaluate((el) => (el as HTMLElement).click());
+
 describe.each<Theme>(['light', 'dark'])('瀏覽器量觀測分頁新的一輪（#4637）：%s', (theme) => {
   const PANE = '[data-testid="right-sidebar-panel-trace"]';
   const latestSeq = (page: Page) =>
@@ -1349,7 +1353,7 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量觀測分頁新的一輪（
   test('停在最上面：新的一輪在最上面，上一輪收成一列', async () => {
     const page = await openOverlay('trace-live', theme, { marks: {} });
     expect(await latestSeq(page)).toBe('600');
-    await page.click('[data-guard-next]');
+    await nextTurn(page);
     await expect.poll(() => latestSeq(page)).toBe('700');
     expect(await rows(page, 600)).toBe(0);
     expect(await page.locator(PANE).evaluate((el) => el.scrollTop)).toBe(0);
@@ -1367,7 +1371,7 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量觀測分頁新的一輪（
     const top = () => line.evaluate((el) => Math.round(el.getBoundingClientRect().top));
     const before = await top();
     expect(await page.locator(PANE).evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-    await page.click('[data-guard-next]');
+    await nextTurn(page);
     await expect.poll(() => latestSeq(page)).toBe('700');
     await settle(page);
     expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
@@ -1382,7 +1386,7 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量觀測分頁新的一輪（
     await row.locator('button').first().click();
     const top = () => row.evaluate((el) => Math.round(el.getBoundingClientRect().top));
     const before = await top();
-    await page.click('[data-guard-next]');
+    await nextTurn(page);
     await expect.poll(() => latestSeq(page)).toBe('700');
     await settle(page);
     expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
@@ -1393,7 +1397,7 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量觀測分頁新的一輪（
   test('焦點在最新一輪的標題上：新的一輪進來，焦點留在那一輪的標題', async () => {
     const page = await openOverlay('trace-live', theme, { marks: {} });
     await page.locator(`${traceTurn(600)} [data-reveal-target]`).focus();
-    await page.click('[data-guard-next]');
+    await nextTurn(page);
     await expect.poll(() => latestSeq(page)).toBe('700');
     await settle(page);
     const focused = await page.evaluate(() =>
@@ -1418,7 +1422,7 @@ async function growAndMeasure(page: Page, line: string): Promise<number> {
     tick();
   }, line);
   for (let step = 0; step < 4; step += 1) {
-    await page.click('[data-guard-grow]');
+    await page.locator('[data-guard-grow]').evaluate((el) => (el as HTMLElement).click());
     await settle(page);
   }
   return page.evaluate(() => {
@@ -1463,6 +1467,41 @@ describe.each([500, 700, 900, 1200])('瀏覽器量觀測分頁：新的一輪分
     await page
       .locator(`${traceTurn(600)} [data-testid="trace-turn-head"]`)
       .evaluate((el) => ((el as HTMLElement).style.paddingTop = '80px'));
+    await settle(page);
+    expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('瀏覽器量觀測分頁：讀者離開面板', () => {
+  const open = () => openOverlay('trace-live', 'light', { marks: {} });
+  const step = `${traceTurn(600)} [data-testid="trace-row"]:nth-child(2)`;
+
+  test('點過步驟再到面板外打字：新的一輪進來，上一輪收起、看得到新的一輪', async () => {
+    const page = await open();
+    await page.locator(`${step} button`).first().click();
+    await page.click('[data-guard-composer]');
+    await nextTurn(page);
+    await expect
+      .poll(() => page.locator(`${traceTurn(600)} [data-testid="trace-row"]`).count())
+      .toBe(0);
+    await settle(page);
+    const pane = page.locator('[data-testid="right-sidebar-panel-trace"]');
+    expect(await pane.evaluate((el) => el.scrollTop)).toBe(0);
+  });
+
+  test('焦點還在那一步、只是切到別的視窗：那一行不動', async () => {
+    const page = await open();
+    await page.locator(`${step} button`).first().click();
+    const top = () => page.locator(step).evaluate((el) => el.getBoundingClientRect().top);
+    const before = await top();
+    // 視窗失焦時瀏覽器送的：元素的 `blur`／`focusout` 與視窗的 `blur`，沒有任何 `focusin`。
+    await page.evaluate(() => {
+      const focused = document.activeElement!;
+      focused.dispatchEvent(new FocusEvent('blur'));
+      focused.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      window.dispatchEvent(new Event('blur'));
+    });
+    await nextTurn(page);
     await settle(page);
     expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
   });

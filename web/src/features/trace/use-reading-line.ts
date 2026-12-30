@@ -2,7 +2,7 @@
  * 守住讀者正在看的那一行：它上面的內容不管什麼時候改高度（新的一輪插進來、之後一格一格長高），它在視窗裡的位置都不動。
  * 瀏覽器自己的 scroll anchoring 在捲到最上面時不作用、Safari 沒有，所以面板關掉它（`overflow-anchor: none`），全部自己補。
  *
- * **讀者在看哪一行**：面板裡剛點過或聚焦過的那一行（還看得見）；沒有、但已經往下捲了，就是視窗裡最上面那一行。停在最上面
+ * **讀者在看哪一行**：面板裡剛點過或聚焦過的那一行（還看得見、讀者也還沒離開面板）；沒有、但已經往下捲了，就是視窗裡最上面那一行。停在最上面
  * 又沒碰過任何一行，就是沒在看哪一行，新的內容照常出現在最上面。
  *
  * **位置用內容座標記**（離內容頂端多遠），所以跟讀者自己怎麼捲無關：內容座標變了多少，捲動量就加多少。
@@ -127,6 +127,14 @@ export function useReadingLine(
       settle();
       pick();
     };
+    // 焦點移到面板外、或在面板外按下去，就是讀者離開了：放掉那一行。只是視窗失焦不會有這兩種事件。
+    const onLeave = (event: Event) => {
+      if (box.contains(event.target as Node)) return;
+      touched.current = undefined;
+      pick();
+    };
+    document.addEventListener('pointerdown', onLeave, true);
+    document.addEventListener('focusin', onLeave);
     box.addEventListener('pointerdown', onTouch);
     box.addEventListener('focusin', onTouch);
     box.addEventListener('scroll', onScroll, { passive: true });
@@ -134,6 +142,8 @@ export function useReadingLine(
       typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => settle());
     observer?.observe(inner);
     return () => {
+      document.removeEventListener('pointerdown', onLeave, true);
+      document.removeEventListener('focusin', onLeave);
       box.removeEventListener('pointerdown', onTouch);
       box.removeEventListener('focusin', onTouch);
       box.removeEventListener('scroll', onScroll);

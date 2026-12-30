@@ -185,4 +185,41 @@ describe('useReadingLine', () => {
     view.scrollTo(0);
     expect(view.tail.style.height).toBe('10px');
   });
+
+  it.each([
+    ['焦點移到面板外', (outside: HTMLElement) => outside.focus()],
+    [
+      '在面板外按下去',
+      (outside: HTMLElement) => outside.dispatchEvent(new Event('pointerdown', { bubbles: true })),
+    ],
+  ])('%s：放掉那一行，停在最上面就不再跟', (_name, leave) => {
+    const view = mount([0, 20]);
+    view.rows()[1]!.focus();
+    const outside = document.body.appendChild(document.createElement('input'));
+    leave(outside);
+    expect(reading()).toBe(false);
+    view.update([50, 70]);
+    expect(view.pane.scrollTop).toBe(0);
+    outside.remove();
+  });
+
+  it('離開時已經往下捲：改守視窗裡最上面那一行', () => {
+    const view = mount([0, 60, 90]);
+    view.scrollTo(50);
+    view.rows()[2]!.focus();
+    const outside = document.body.appendChild(document.createElement('input'));
+    outside.focus();
+    view.update([0, 90, 120]);
+    expect(view.pane.scrollTop).toBe(80);
+    outside.remove();
+  });
+
+  it('只有視窗失焦：那一行照樣守著', () => {
+    const view = mount([0, 20]);
+    view.rows()[1]!.focus();
+    window.dispatchEvent(new Event('blur'));
+    expect(reading()).toBe(true);
+    view.update([50, 70]);
+    expect(view.pane.scrollTop).toBe(50);
+  });
 });
