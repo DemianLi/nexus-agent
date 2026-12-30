@@ -213,6 +213,7 @@ describe('拒絕的', () => {
         ['名字帶索引', `token[0]=${S}`],
         ['名字編碼', `https://h/?api_%6Bey=${S}`],
         ['等號編碼', `API_KEY%3D${S}`],
+        ['解碼後像下一個參數', `password=%26${S}=`],
       ] as const
     ).map(([name, arg]): [string, unknown, string] => [
       name,
