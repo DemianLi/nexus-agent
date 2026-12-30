@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { projectKey, sessionPathsIn } from '../jsonl-session-store.js';
 import { useTempDirs } from '../temp-dirs.testkit.js';
+import { turnStatsConfigSchema } from '../settings/turn-stats.js';
 import { CWD, LogScript, T0, writeLog } from './turn-stats.fixture.js';
 import { TurnStatsQueryError } from './turn-stats-query.js';
 import type { TurnStatsFilter, TurnStatsReady } from './turn-stats-query.js';
@@ -366,6 +367,11 @@ describe('TurnStatsService', () => {
     expect(ops()).not.toContain('select');
     flushing!();
     expect((await pending).totals.turns).toBe(1);
+    // 查的時候要說是哪一次掃的，不然先掃的白掃：數字一樣，只是更慢。
+    const sent = post.mock.calls.map(([message]) => message.request);
+    const scan = sent.find(({ op }) => op === 'scan')?.scan;
+    expect(scan).toBeTypeOf('number');
+    expect(sent.find(({ op }) => op === 'select')?.scan).toBe(scan);
     await vi.waitFor(() => expect(ops().at(-1)).toBe('forget'));
   });
 
@@ -405,6 +411,25 @@ describe('TurnStatsService', () => {
     expect(await service.rows([{ threadId: 'a', turnSeq: 0 }])).toMatchObject({
       state: 'ready',
       rows: [{ question: '甲' }],
+    });
+  });
+
+  it('SQL 自己的錯（條件太多）不是表壞了：回 failed，表不清空', async () => {
+    const { service, warnings, write } = setup();
+    write('a', one('甲'));
+    await ready(service);
+    const scope = Array.from({ length: 5_000 }, (_, index) => ({
+      kind: 'account' as const,
+      userId: `u${String(index)}`,
+    }));
+    expect(await service.query({ filter: {}, scope })).toEqual({
+      state: 'unavailable',
+      reason: 'failed',
+    });
+    expect(warnings.join('\n')).not.toContain('重新整理');
+    expect(await service.query({ filter: {} })).toMatchObject({
+      state: 'ready',
+      totals: { turns: 1 },
     });
   });
 
@@ -520,6 +545,13 @@ describe('條件照單全收', () => {
     expect((await ready(service, filter)).totals.turns).toBe(1);
   });
 
+  it('有關鍵字時，其他條件照樣算', async () => {
+    const { service, write } = setup();
+    write('a', one('字'));
+    expect((await ready(service, { keyword: '字' })).totals.turns).toBe(1);
+    expect((await ready(service, { keyword: '字', outcomes: ['failed'] })).totals.turns).toBe(0);
+  });
+
   it('第一批的對話數要是 0 以上的整數', async () => {
     const { service } = setup();
     for (const firstConversations of [-1, 1.5]) {
@@ -537,8 +569,26 @@ it.each([
   ['上限大過整台機器（沒設時有的核心這樣報）', 1e12, 2048, 512],
   ['至少 256', 512, 8192, 256],
   ['最多 1024', 0, 65_536, 1024],
+  ['除不盡就取整數', 0, 2050, 513],
 ])('worker 的 heap 上限：%s', (_, limit, total, expected) => {
   expect(workerHeapMiB(limit * 1024 * 1024, total * 1024 * 1024)).toBe(expected);
+});
+
+it('worker 真的帶著那個 heap 上限起來', async () => {
+  const { service } = setup();
+  await ready(service);
+  expect(workers.at(-1)!.resourceLimits?.maxOldGenerationSizeMb).toBe(workerHeapMiB());
+});
+
+describe('turn-stats 那一列的設定', () => {
+  it('不寫就是 Asia/Taipei；認不得的時區與多寫的欄位不收，說得出要什麼', () => {
+    expect(turnStatsConfigSchema.parse({})).toEqual({ timeZone: 'Asia/Taipei' });
+    expect(turnStatsConfigSchema.parse({ timeZone: 'UTC' })).toEqual({ timeZone: 'UTC' });
+    expect(() => turnStatsConfigSchema.parse({ timeZone: 'Asia/Taipe' })).toThrow(
+      'timeZone 要是 IANA 時區名稱',
+    );
+    expect(() => turnStatsConfigSchema.parse({ zone: 'UTC' })).toThrow();
+  });
 });
 
 describe('localStatsThreads', () => {
@@ -549,10 +599,13 @@ describe('localStatsThreads', () => {
       runningThreads: () => ['a'],
     });
 
-  it('全部寫完回 0，不等到時限', async () => {
+  it('全部寫完回 0，不等到時限，也不留著計時器', async () => {
+    const timers = () => process.getActiveResourcesInfo().filter((name) => name === 'Timeout');
+    const before = timers().length;
     const started = performance.now();
     expect(await threads(async () => {}).flush(5_000)).toBe(0);
     expect(performance.now() - started).toBeLessThan(1_000);
+    expect(timers()).toHaveLength(before);
   });
 
   it('不回應的與寫失敗的都算沒寫完，到時限就回', async () => {

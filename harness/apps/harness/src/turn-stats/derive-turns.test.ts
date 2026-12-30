@@ -226,6 +226,16 @@ describe('等待時間', () => {
     expect(waits(script)).toEqual([20]);
   });
 
+  it('三支工具同時跑，最先開始的最後結束：重疊的不重複算', () => {
+    const script = new LogScript();
+    script.ask('問');
+    tool(script, 'a').wait(100);
+    result(tool(script, 'b').wait(100), 'b');
+    result(tool(script, 'c').wait(600), 'c').wait(200);
+    result(script, 'a').end();
+    expect(waits(script)).toEqual([1000]);
+  });
+
   it('工具跑到一半按停止：算到收尾', () => {
     const script = new LogScript();
     script.ask('問');

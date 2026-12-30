@@ -2,7 +2,7 @@
  * 統計表接在真的 serve 上：從 wire 送訊息，從 `RunningServe.turnStats` 查。也驗對話行程那一側卡住時查詢照樣回得來。
  */
 
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import { join } from 'node:path';
@@ -141,6 +141,33 @@ describe.skipIf(PROCESS_MODEL_UNDER_TEST === 'per-thread')('單行程的 serve�
       第一題: 'completed',
       沒收尾的: 'interrupted',
     });
+  });
+
+  it('已刪除存放區與刪除紀錄接對地方：搬過去的標成已刪除，不見了的列跟著刪', async () => {
+    const home = tempDir('nx-stats-serve-');
+    const cwd = process.cwd();
+    const key = projectKey(cwd);
+    const write = (root: string, id: string): string => {
+      const script = new LogScript();
+      script.answered(id, '答');
+      writeLog(join(home, root, key), id, script.events, { cwd });
+      return sessionPathsIn(join(home, root, key), id).sessionDirectory;
+    };
+    write('sessions', 'live');
+    const gone = write('sessions', 'gone');
+    write('sessions-deleted', 'removed');
+    const { running, close } = await startScriptedServe([{ content: '答' }], {
+      optionalRows: true,
+      env: { [HARNESS_HOME_ENV]: home },
+    });
+    cleanups.push(close);
+    const stats = running.turnStats!;
+    const listed = async () =>
+      Object.fromEntries((await ready(stats)).rows.map((row) => [row.threadId, row.deleted]));
+    expect(await listed()).toEqual({ live: false, gone: false, removed: true });
+    rmSync(gone, { recursive: true });
+    expect(await listed()).toEqual({ live: false, removed: true });
+    expect((await ready(stats)).unreadable).toEqual([]);
   });
 
   it('關掉落盤的 serve：說得出是沒開落盤', async () => {

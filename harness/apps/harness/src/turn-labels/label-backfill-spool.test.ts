@@ -339,6 +339,16 @@ describe('交件匣與命令列', () => {
     expect(audits).toMatchObject([{ from: Date.parse('2026-12-02T00:00:00+08:00') }]);
     const reversed = await cli(home, argv('2026-12-01T16:00:00Z'));
     expect(reversed).toMatchObject({ code: 2, err: ['--from 要早於 --to。'] });
+
+    const west = tempDir('nx-backfill-');
+    await serve(west, { timeZone: 'America/New_York' });
+    const kill = vi.spyOn(process, 'kill');
+    const flipped = ['--from', '2026-12-02T03:00:00Z', '--to', '2026-12-02', '--dry-run'];
+    expect((await cli(west, flipped)).code).toBe(0);
+    // 只問那個行程在不在，不真的送訊號。
+    expect(kill.mock.calls.length).toBeGreaterThan(0);
+    expect(new Set(kill.mock.calls.map(([, signal]) => signal))).toEqual(new Set([0]));
+    kill.mockRestore();
   });
 
   it('心跳裡的時區讀不懂：拋出來，不當成用法錯', async () => {

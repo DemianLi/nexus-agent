@@ -813,6 +813,29 @@ describe('表的檔', () => {
     expect(home.read).toEqual([]);
   });
 
+  it('索引壞了，SQLite 報的是延伸錯誤碼：一樣認得出是表壞了', async () => {
+    const home = new Home();
+    home.write('a', one('甲'));
+    const first = home.open();
+    await first.sync();
+    first.close();
+    tables.splice(0);
+    const db = new sqlite.DatabaseSync(home.file);
+    db.exec(`PRAGMA writable_schema = ON;
+      UPDATE sqlite_schema SET rootpage =
+        (SELECT rootpage FROM sqlite_schema WHERE name = 'sqlite_autoindex_turns_1')
+        WHERE name = 'sqlite_autoindex_threads_1';`);
+    db.close();
+    const table = home.open();
+    home.write('a', one('甲改'));
+    touchLater(home.log('a'), 1);
+    const failure: unknown = await table.sync().catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(TurnTableCorruptError);
+    const { errcode } = (failure as Error).cause as { errcode: number };
+    // 不是單純的 SQLITE_CORRUPT（11），低八位才是。
+    expect([errcode > 0xff, errcode & 0xff]).toEqual([true, 11]);
+  });
+
   it('工作目錄換了：重建', async () => {
     const home = new Home();
     home.write('a', one('甲'));
@@ -1277,6 +1300,10 @@ describe('查詢', () => {
     expect(outcome({})).toEqual({ 跑到一半: 'interrupted', 等人: 'open' });
     expect(outcome({ asOf: T0 + 500 })).toEqual({ 跑到一半: 'open', 等人: 'open' });
     expect(select(table, { outcomes: ['open'] }, { running: ['run'] }).totals.turns).toBe(2);
+    expect(select(table, {}, { asOf: T0 + 500 }).totals.outcomes).toMatchObject({
+      open: 2,
+      interrupted: 0,
+    });
   });
 
   it('壓縮過的對話，用壓縮前那一題的字找得到那一題', async () => {
