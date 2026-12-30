@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RightSidebarToggle } from '@/app/right-sidebar/right-sidebar';
 import { OverviewView } from '@/features/trace/overview-view';
 import { TRACE_MORE_TURNS_LABEL, TURN_PAGE } from '@/features/trace/panel';
+import { ROW_PAGE, TurnGroup } from '@/features/trace/groups';
 import { traceModel } from '@/features/trace/view';
 import { createTrajectoryPuller } from '@/features/trace/trajectory-pull';
 import { serverClock } from '@/shared/connection/server-clock';
@@ -207,6 +208,15 @@ describe('版面', () => {
     expect(screen.getAllByTestId('trace-stat')[0]!.textContent).toBe('耗時—');
   });
 
+  it('主數字的單位小一級', async () => {
+    mount(scenario([{ durationMs: 3_000 }]).state);
+    await act(async () => {});
+    const value = screen.getAllByTestId('trace-stat')[0]!.querySelector('dd')!;
+    expect([...value.querySelectorAll('span.text-ui')].map((el) => el.textContent)).toContain(
+      ' 秒',
+    );
+  });
+
   it('工具失敗 0 不用危險色', async () => {
     mount(scenario([{}]).state);
     await act(async () => {});
@@ -262,6 +272,93 @@ describe('版面', () => {
     expect(screen.getAllByTestId('trace-elided')).toHaveLength(1);
     fireEvent.click(rowButton(groups()[1]!));
     expect(screen.getAllByTestId('trace-elided')).toHaveLength(2);
+  });
+});
+
+describe('收著的一組只有那一列', () => {
+  it('時間線、步驟都不畫；打開後那句話最多兩行', async () => {
+    mount(scenario([{}, {}]).state);
+    await act(async () => {});
+    const [latest, older] = groups();
+    expect([latest!.hasAttribute('data-latest'), older!.hasAttribute('data-latest')]).toEqual([
+      true,
+      false,
+    ]);
+    expect(within(older!).queryByTestId('trace-timeline')).toBeNull();
+    const title = () => within(older!).getByTestId('trace-turn-title').className;
+    expect(title()).toContain('truncate');
+    fireEvent.click(rowButton(older!));
+    expect(within(older!).getByTestId('trace-timeline')).toBeTruthy();
+    expect(title()).toContain('line-clamp-2');
+  });
+
+  it('只有摘要的組收著時，說明與載入鈕都不畫', () => {
+    const summary = {
+      key: 'turn-100',
+      seq: 100,
+      rows: [],
+      legacy: false,
+      summaryOnly: true as const,
+      head: {
+        number: 1,
+        kind: 'message' as const,
+        time: T,
+        end: 'completed' as const,
+        callCount: 1,
+        toolCount: 0,
+        toolErrors: 0,
+        subagentCount: 0,
+        retryCount: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+      },
+    };
+    const draw = (opened: boolean) =>
+      render(
+        <TurnGroup
+          turn={summary}
+          latest={false}
+          open={opened}
+          onToggle={() => {}}
+          names={new Map()}
+          missing={undefined}
+          revealed={false}
+          onLocate={() => {}}
+          pullStatus={{ kind: 'idle' }}
+          onPull={() => {}}
+        />,
+      );
+    const closed = draw(false);
+    expect(screen.queryByTestId('trace-summary-only')).toBeNull();
+    expect(screen.queryByTestId('trace-pull')).toBeNull();
+    closed.unmount();
+    draw(true);
+    expect(screen.getByTestId('trace-summary-only')).toBeTruthy();
+    expect(screen.getByTestId('trace-pull')).toBeTruthy();
+  });
+
+  it('「顯示更早的列」收著時不畫', () => {
+    const rows = Array.from({ length: ROW_PAGE + 1 }, (_, i) => ({
+      kind: 'signal' as const,
+      key: `signal-${i}`,
+      target: undefined,
+      signal: 'reminder' as const,
+      time: T,
+      summary: '提醒',
+    }));
+    render(
+      <TurnGroup
+        turn={{ key: 'k', rows, legacy: true }}
+        latest={false}
+        open={false}
+        onToggle={() => {}}
+        names={new Map()}
+        missing={undefined}
+        revealed={false}
+        onLocate={() => {}}
+      />,
+    );
+    expect(screen.queryByTestId('trace-more-rows')).toBeNull();
   });
 });
 

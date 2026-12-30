@@ -246,7 +246,7 @@ const Timeline = memo(function Timeline({
       const at = model.turns.findIndex((turn) => turn.seq === placed.seq);
       setShown((count) => Math.max(count, model.turns.length - at));
       const turn = model.turns[at];
-      if (turn !== undefined && at < model.turns.length - 1) open(turn.key, true);
+      if (turn !== undefined) open(turn.key, true);
       setReadyTurn(reveal.nonce);
     } else if (revealIn === 'missing' || revealIn === 'unplaced') {
       const base =
@@ -365,7 +365,7 @@ const Timeline = memo(function Timeline({
     const seq = handoff.pending();
     if (seq === undefined || pull === undefined || statusOf(pull, seq).kind === 'loading') return;
     const at = model.turns.findIndex((turn) => turn.seq === seq);
-    const key = at >= 0 && at < model.turns.length - 1 ? model.turns[at]?.key : undefined;
+    const key = model.turns[at]?.key;
     const closed = key !== undefined && !opened.has(key);
     if (at >= 0 && (model.turns.length - at > shown || closed) && focusLost()) {
       setShown((count) => Math.max(count, model.turns.length - at));

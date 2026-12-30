@@ -149,7 +149,7 @@ function Stat({ label, value, bad }: { label: string; value: string; bad?: boole
 export function TurnHeader({
   head,
   prompt,
-  elapsedMs = head.durationMs,
+  elapsedMs,
 }: {
   head: TurnHead;
   prompt?: string | undefined;

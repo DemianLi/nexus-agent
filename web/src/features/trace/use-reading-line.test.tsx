@@ -222,4 +222,11 @@ describe('useReadingLine', () => {
     view.update([50, 70]);
     expect(view.pane.scrollTop).toBe(50);
   });
+
+  it('點過的那一行在視窗下方看不到：不算在看它', () => {
+    const view = mount([0, 300]);
+    view.rows()[1]!.focus();
+    view.scrollTo(0);
+    expect(reading()).toBe(false);
+  });
 });
