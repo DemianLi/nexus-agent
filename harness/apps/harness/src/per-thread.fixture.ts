@@ -77,6 +77,8 @@ interface StartOptions {
   /** process-model 那一列開 `composition`：啟動器自己在監督行程旁邊找 `nexus-composition` 並帶 `--composition`（#3419）。 */
   readonly composition?: boolean;
   readonly single?: boolean;
+  /** 接在 `node` 後面、入口檔前面的旗標；前台與對話行程也帶著（啟動器往下傳 `execArgv`）。 */
+  readonly nodeArgs?: readonly string[];
   /** 接在啟動器的旗標**之後**交給監督行程：同名旗標後面的算，蓋得掉啟動器給的（例如 `--idle-ms`）。 */
   readonly supervisorOverrides?: readonly string[];
 }
@@ -236,6 +238,7 @@ export function usePerThread() {
     const port = await freePort();
     const child = spawnServe(
       [
+        ...(options.nodeArgs ?? []),
         SERVE,
         '--port',
         String(port),
