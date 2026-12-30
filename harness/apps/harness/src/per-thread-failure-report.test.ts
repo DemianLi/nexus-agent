@@ -23,6 +23,8 @@ describe('per-thread 失敗時印的內容', () => {
     ['網址的 query', 'http://host/mcp?token=abc&x=1', 'http://host/mcp?token=[redacted]&x=1'],
     ['JSON 欄位', '{"password":"abc","x":1}', '{"password":"[redacted]","x":1}'],
     ['名字帶前綴的環境變數', 'NVIDIA_API_KEY=abc 起動', 'NVIDIA_API_KEY=[redacted] 起動'],
+    ['secret 欄位', 'client_secret=abc', 'client_secret=[redacted]'],
+    ['沒有 Bearer 的 authorization', 'authorization: abc', 'authorization: [redacted]'],
     ['cookie 標頭', 'cookie: abc=def', 'cookie: [redacted]'],
   ])('不知道的值照形狀遮：%s', (_, text, expected) => {
     expect(redactReport(text, [])).toBe(expected);
@@ -43,6 +45,7 @@ describe('per-thread 失敗時印的內容', () => {
     const tail = 'x'.repeat(REPORT_TAIL_CHARS - 6);
     const report = renderFailureReport({ logs: [secret + tail], audits: [], secrets: [secret] });
     expect(report).toContain(tail);
+    expect(report).not.toContain('[redacted]');
     expect(report).not.toContain('value');
   });
 
