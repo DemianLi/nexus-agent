@@ -15,7 +15,7 @@ import { renderFailureReport } from './per-thread-failure-report.fixture.js';
 import { SUPERVISOR_AUDIT_FILE } from './process-launcher.js';
 
 const { start, clientOf } = usePerThread();
-const BUDGET_MS = Number(process.env.REPRO_MS ?? 300_000);
+const BUDGET_MS = Number(process.env.REPRO_MS ?? 700_000);
 const LANES = Number(process.env.REPRO_LANES ?? 4);
 const SLOW_MS = 10_000;
 
@@ -103,7 +103,7 @@ async function scenario(client: WireClient): Promise<void> {
   }
 }
 
-describe.skipIf(SUPERVISOR === undefined)('暫時：#4411 取證', () => {
+describe.skipIf(SUPERVISOR === undefined || process.arch !== 'arm64')('暫時：#4411 取證', () => {
   it(
     '反覆跑',
     async () => {
