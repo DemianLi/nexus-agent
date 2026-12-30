@@ -931,6 +931,7 @@ test('唯讀檢視的標頭：標題、擁有者；已刪除才標；讀到之�
   expect(within(viewer).getByText('alice')).toBeTruthy();
   expect(within(viewer).queryByText('已刪除')).toBeNull();
   expect(within(viewer).queryByText('正在讀取對話…')).toBeNull();
+  expect(document.activeElement?.textContent).toBe('回到檢索結果');
   press('回到檢索結果');
   expect(document.activeElement).toBe(row);
 
@@ -948,7 +949,7 @@ test('唯讀檢視：前面沒有了就不再往前翻；往前翻的途中登�
   const row = await screen.findByRole('button', { name: /^標題 a/u });
   fireEvent.click(row);
   await screen.findByText('第 5 句');
-  expect(screen.queryByRole('alert')).toBeNull();
+  expect(sent.filter(({ path }) => path.startsWith('admin/conversation-history'))).toHaveLength(1);
   press('回到檢索結果');
 
   history = [page(50, true), { status: 401, body: {} }];
