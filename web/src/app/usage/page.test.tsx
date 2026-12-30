@@ -992,17 +992,15 @@ test('整理中關掉頁面：之後不再問', async () => {
   expect(searches()).toHaveLength(2);
 });
 
-test('同一刻觸發兩次載入下一批：只送一次；再下一批、換了查詢都照送', async () => {
+test('同一刻觸發兩次載入下一批：只送一次；換了查詢、再下一批都照送', async () => {
   search = [
     { body: ready([hit('a')], { nextOffset: 20 }) },
-    { body: ready([hit('b')], { nextOffset: 40 }) },
-    { body: ready([hit('c')]) },
-    { body: ready([hit('d')], { searchId: 't', nextOffset: 20 }) },
+    { body: ready([hit('b')]) },
+    { body: ready([hit('c')], { searchId: 't', nextOffset: 20 }) },
+    { body: ready([hit('d')], { nextOffset: 40 }) },
     { body: ready([hit('e')]) },
   ];
   await open();
-  submit();
-  await screen.findByText('標題 a');
   const twice = () => {
     const button = screen.getByRole('button', { name: '載入更多' });
     act(() => {
@@ -1010,20 +1008,22 @@ test('同一刻觸發兩次載入下一批：只送一次；再下一批、換�
       button.click();
     });
   };
+  submit();
+  await screen.findByText('標題 a');
   twice();
   await screen.findByText('標題 b');
-  twice();
-  await screen.findByText('標題 c');
   submit();
+  await screen.findByText('標題 c');
+  twice();
   await screen.findByText('標題 d');
   twice();
   await screen.findByText('標題 e');
   expect(searches().map(({ body }) => (body as { offset?: number }).offset)).toEqual([
     undefined,
     20,
-    40,
     undefined,
     20,
+    40,
   ]);
 });
 
@@ -1128,6 +1128,7 @@ test('往前翻到一半沒成：原因與再試一次在對話外面，只有�
   const retry = screen.getByRole('button', { name: '再試一次' });
   retry.focus();
   press('再試一次');
+  expect(retry.textContent).toBe('正在讀取對話…');
   expect(screen.queryByRole('alert')).toBeNull();
   await screen.findByText(/^還沒讀到這一題：這段對話的日誌讀不了/u);
   expect(screen.getByText('第 30 句')).toBeTruthy();
@@ -1150,4 +1151,43 @@ test('打開唯讀檢視沒成，再試一次就好；再試的途中登入失�
   await screen.findByText('第 50 句');
   press('再試一次');
   await waitFor(() => expect(onSignedOut).toHaveBeenCalledOnce());
+});
+
+test('翻到那一題之後自己再往前翻：接在前面；沒成說原因、讀到的留著，再試一次接得上', async () => {
+  history = [
+    page(10, true),
+    page(5, true),
+    { status: 503, body: { error: 'unreadable' } },
+    page(0, false),
+  ];
+  search = [{ body: ready([hit('a', { turnSeq: 10 })]) }];
+  const onSignedOut = await open();
+  submit();
+  fireEvent.click(await screen.findByRole('button', { name: /^標題 a/u }));
+  await screen.findByText('第 10 句');
+  press('載入更早的對話');
+  await screen.findByText('第 5 句');
+  expect(screen.getByText('第 10 句')).toBeTruthy();
+  expect(screen.queryByText(/讀不到更早/u)).toBeNull();
+  press('載入更早的對話');
+  await screen.findByText(/讀不到更早的對話：這段對話的日誌讀不了/u);
+  expect(screen.getByText('第 5 句')).toBeTruthy();
+  press('再試一次');
+  await screen.findByText('第 0 句');
+  expect(screen.queryByRole('button', { name: /載入更早|再試/u })).toBeNull();
+  expect(onSignedOut).not.toHaveBeenCalled();
+});
+
+test('再試的途中焦點自己移到別處：接上之後不搶', async () => {
+  history = [page(50, true), 'offline', page(10, false)];
+  search = [{ body: ready([hit('a', { turnSeq: 10 })]) }];
+  await open();
+  submit();
+  fireEvent.click(await screen.findByRole('button', { name: /^標題 a/u }));
+  await screen.findByRole('alert');
+  press('再試一次');
+  const log = screen.getByRole('region', { name: '對話訊息' });
+  log.focus();
+  await screen.findByText('第 10 句');
+  expect(document.activeElement).toBe(log);
 });
