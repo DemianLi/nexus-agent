@@ -1374,4 +1374,29 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量觀測分頁新的一輪（
     expect(await rows(page, 300)).toBeGreaterThan(0);
     expect(await rows(page, 600)).toBeGreaterThan(0);
   });
+
+  // Chrome 在捲到最上面時不做 scroll anchoring，位置要自己補。
+  test('停在最上面、焦點在上一輪的步驟上：那一行不被新的一輪推走', async () => {
+    const page = await openOverlay('trace-live', theme, { marks: {} });
+    const row = page.locator(`${traceTurn(600)} [data-testid="trace-row"]`).nth(1);
+    await row.locator('button').first().click();
+    const top = () => row.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+    const before = await top();
+    await page.click('[data-guard-next]');
+    await expect.poll(() => latestSeq(page)).toBe('700');
+    await settle(page);
+    expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
+  });
+
+  test('焦點在最新一輪的標題上：新的一輪進來，焦點留在那一輪的標題', async () => {
+    const page = await openOverlay('trace-live', theme, { marks: {} });
+    await page.locator(`${traceTurn(600)} [data-reveal-target]`).focus();
+    await page.click('[data-guard-next]');
+    await expect.poll(() => latestSeq(page)).toBe('700');
+    await settle(page);
+    const focused = await page.evaluate(() =>
+      document.activeElement?.closest('[data-testid="trace-turn"]')?.getAttribute('data-seq'),
+    );
+    expect(focused).toBe('600');
+  });
 });

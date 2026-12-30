@@ -26,7 +26,7 @@
  */
 
 import { Activity } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, memo } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, memo } from 'react';
 
 import type { ConversationState } from '@nexus/wire';
 
@@ -79,6 +79,28 @@ const noop = () => {};
 export const TURN_PAGE = 12;
 
 export const TRACE_MORE_TURNS_LABEL = '顯示更早的輪';
+
+/** 焦點在面板裡就認那一格（上一輪的大標頭除外，它會換掉）；否則認視窗裡第一行。 */
+function readingLine(pane: HTMLElement, previous: HTMLElement, key: string) {
+  const focused = document.activeElement;
+  const header = previous.querySelector('[data-testid="trace-turn-head"]');
+  const inHeader = header?.contains(focused) === true;
+  const top = pane.getBoundingClientRect().top;
+  const line =
+    focused instanceof HTMLElement && focused !== pane && pane.contains(focused) && !inHeader
+      ? focused
+      : ([
+          ...pane.querySelectorAll<HTMLElement>(
+            '[data-testid="trace-row"], [data-testid="trace-turn-head"], [data-testid="trace-digest"]',
+          ),
+        ].find((element) => element !== header && element.getBoundingClientRect().bottom > top) ??
+        previous);
+  return {
+    line,
+    top: line.getBoundingClientRect().top,
+    ...(inHeader ? { heading: key } : {}),
+  };
+}
 
 const Timeline = memo(function Timeline({
   state,
@@ -137,8 +159,37 @@ const Timeline = memo(function Timeline({
       return updated;
     });
   }, []);
+  // 讀者正在看的那一行在視窗裡的位置；新的一輪畫出來之後照它補回捲動量。瀏覽器的 scroll anchoring 在捲到最上面時
+  // 不作用（Safari 沒有），所以自己補。`heading` 是焦點原本在上一輪大標頭上的那一組：標頭換掉了，焦點交給新的那一顆。
+  const keep = useRef<
+    { readonly line: HTMLElement; readonly top: number; readonly heading?: string } | undefined
+  >(undefined);
+  const spacer = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const held = keep.current;
+    const pane = section.current;
+    keep.current = undefined;
+    if (held === undefined || pane === null) return;
+    const tail = spacer.current;
+    if (held.line.isConnected && tail !== null) {
+      const want = pane.scrollTop + held.line.getBoundingClientRect().top - held.top;
+      // 內容比視窗短時捲不到那裡：尾端墊到夠長。
+      const content = pane.scrollHeight - tail.offsetHeight;
+      tail.style.height = `${Math.max(0, want + pane.clientHeight - content)}px`;
+      pane.scrollTop = want;
+    }
+    if (held.heading !== undefined) {
+      [...pane.querySelectorAll<HTMLElement>('[data-turn-key]')]
+        .find((element) => element.dataset['turnKey'] === held.heading)
+        ?.querySelector<HTMLElement>('[data-reveal-target]')
+        ?.focus({ preventScroll: true });
+    }
+    requestAnimationFrame(() => {
+      pane.style.overflowAnchor = '';
+    });
+  }, [latestKey]);
   // 新的一輪進來（在畫出來之前判斷，讀的是上一個畫面）：讀者停在最上面、焦點也不在上一輪裡，上一輪就收成一列；
-  // 否則它維持展開。捲動位置由瀏覽器的 scroll anchoring 保住。
+  // 否則它維持展開。
   if (latestKey !== seenLatest) {
     setSeenLatest(latestKey);
     const before = model.turns.findIndex((turn) => turn.key === seenLatest);
@@ -150,6 +201,10 @@ const Timeline = memo(function Timeline({
       const resting =
         (pane?.scrollTop ?? 0) <= 0 && previous?.contains(document.activeElement) !== true;
       if (!resting) open(seenLatest, true);
+      if (!resting && pane !== null && previous !== undefined) {
+        keep.current = readingLine(pane, previous, seenLatest);
+        pane.style.overflowAnchor = 'none';
+      }
       // 正在看的或自己打開的列，不能被新的一輪擠出畫面上限。
       if (!resting || opened.size > 0) {
         setShown((count) => count + model.turns.length - 1 - before);
@@ -177,7 +232,9 @@ const Timeline = memo(function Timeline({
   const pullAnchor =
     puller === undefined || reveal === undefined || !model.structured
       ? undefined
-      : revealIn === 'digests' && placed !== undefined
+      : (revealIn === 'digests' ||
+            model.turns.some((turn) => turn.seq === placed?.seq && turn.summaryOnly)) &&
+          placed !== undefined
         ? { seq: placed.seq }
         : revealIn === 'unplaced' && reveal.messageId !== undefined
           ? { messageId: reveal.messageId }
@@ -221,7 +278,9 @@ const Timeline = memo(function Timeline({
       setNotice(text);
       if (text !== undefined) setAnnounced(text);
     } else if (revealIn === 'turns' && placed !== undefined) {
-      setNotice(undefined);
+      const text = failure === undefined ? undefined : `${TRACE_PULL_FAILED_TEXT}${failure}`;
+      setNotice(text);
+      if (text !== undefined) setAnnounced(text);
       const at = model.turns.findIndex((turn) => turn.seq === placed.seq);
       setShown((count) => Math.max(count, model.turns.length - at));
       const turn = model.turns[at];
@@ -436,6 +495,7 @@ const Timeline = memo(function Timeline({
         )}
         {overview !== undefined && <OverviewView overview={overview} />}
         {events !== undefined && <EventsSection view={view} source={events} />}
+        <div ref={spacer} aria-hidden />
         <p role="status" className="sr-only">
           {announced}
         </p>

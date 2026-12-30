@@ -8,7 +8,7 @@ import type { ConversationState, TrajectoryView } from '@nexus/wire';
 import { signalText, snapshotsOf } from '@/features/trace/trajectory-view';
 import type { TraceRow, TurnHead, TraceTurn, TraceModel } from '@/features/trace/model';
 import type { Item } from '@/features/trace/rows';
-import { indexView, assignSlots, logicalNumbers } from '@/features/trace/slots';
+import { indexView, assignSlots, directSlot, logicalNumbers } from '@/features/trace/slots';
 import type { ViewIndex } from '@/features/trace/slots';
 import { failedTools, headOf, mergeHead, foldResumes } from '@/features/trace/heads';
 import { legacyGroups } from '@/features/trace/legacy';
@@ -37,6 +37,20 @@ export function structuredTurns(
     view,
     index,
   );
+  const numbers = logicalNumbers(view);
+  const digests = foldResumes(
+    view.digests.map((digest) => ({
+      head: headOf(digest, numbers.get(digest.seq) ?? 1),
+      logical: digest.logical,
+      key: `digest-${digest.index}`,
+      seq: digest.seq,
+    })),
+  );
+  // 開輪條目帶著它那一輪的 `turn/start` 位置時，之後沒有自己的鍵的條目就是那一輪的：只有摘要的輪照樣認得自己的內文。
+  const owners = ownersOf(items, new Set([...view.turns, ...digests].map((turn) => turn.seq)));
+  const turnAt = new Map(view.turns.map((turn, t) => [turn.seq, t]));
+  const lastSeq = view.turns.at(-1)?.seq;
+  const summarized = new Map<number, TraceRow[]>();
 
   // 歸位：每輪一個「開頭」袋（呼叫之前的列）、每次呼叫一個袋。
   const pre = view.turns.map(() => [] as TraceRow[]);
@@ -47,7 +61,20 @@ export function structuredTurns(
   let seenSlot = false;
   const anyMapped = slots.some((slot) => slot !== undefined);
   items.forEach((item, i) => {
-    const slot = slots[i];
+    let slot = slots[i];
+    const owner = owners[i];
+    // 最新一輪照 `assignSlots`（還在跑的呼叫認得自己的回覆）。
+    if (owner !== undefined && owner !== lastSeq && directSlot(item.entry, index) === undefined) {
+      const at = turnAt.get(owner);
+      if (at === undefined) {
+        const bag = summarized.get(owner) ?? [];
+        bag.push(...item.rows);
+        summarized.set(owner, bag);
+        seenSlot = true;
+        return;
+      }
+      if (slot?.turn !== at) slot = { turn: at, call: undefined };
+    }
     if (slot === undefined) {
       // 一則都歸不進去時，已載入的是最新的幾頁、比投影的窗口新（投影還沒跟上），所以算在後面。
       (seenSlot || !anyMapped ? trailing : leading).push(item);
@@ -64,7 +91,6 @@ export function structuredTurns(
     }
   });
 
-  const numbers = logicalNumbers(view);
   const groups: {
     key: string;
     seq: number;
@@ -152,19 +178,42 @@ export function structuredTurns(
     ...(summaryOnly ? { summaryOnly: true as const } : { timeline: timelineSpans(parts) }),
   }));
 
+  // 已載入內文、但還只有摘要的輪：自己一組（有輪號與失敗數，可以載入細節），不再列在摘要區。
+  const loaded: TraceTurn[] = digests.flatMap(({ head, seq }) => {
+    const rows = summarized.get(seq);
+    return rows === undefined || rows.length === 0
+      ? []
+      : [{ key: `turn-${seq}`, seq, head, rows, legacy: false, summaryOnly: true as const }];
+  });
+  const shownSeqs = new Set(loaded.map((turn) => turn.seq));
+
   return {
     structured: true,
-    turns: [...legacyGroups(leading), ...turns, ...legacyGroups(trailing)],
-    digests: foldResumes(
-      view.digests.map((digest) => ({
-        head: headOf(digest, numbers.get(digest.seq) ?? 1),
-        logical: digest.logical,
-        key: `digest-${digest.index}`,
-        seq: digest.seq,
-      })),
-    ).map(({ head, key, seq }) => ({ ...head, key, seq })),
+    turns: [...legacyGroups(leading), ...loaded, ...turns, ...legacyGroups(trailing)],
+    digests: digests
+      .filter(({ seq }) => !shownSeqs.has(seq))
+      .map(({ head, key, seq }) => ({ ...head, key, seq })),
     omitted: view.omitted,
   };
+}
+
+/** 每則條目前面最近一個認得出是哪一輪的開輪條目的 `seq`；一句帶著投影裡還沒有的位置的人話之後，不沿用。 */
+function ownersOf(items: readonly Item[], known: ReadonlySet<number>): (number | undefined)[] {
+  let owner: number | undefined;
+  return items.map(({ entry }) => {
+    const human = entry.kind === 'human' ? entry : undefined;
+    if (
+      (human !== undefined && !human.turnKeyStale) ||
+      entry.kind === 'notice' ||
+      entry.kind === 'agent-message'
+    ) {
+      const history = /^history-(\d+)$/.exec(entry.id)?.[1];
+      const seq = human?.turnSeq ?? (history === undefined ? undefined : Number(history));
+      if (seq !== undefined && known.has(seq)) owner = seq;
+      else if (human?.turnSeq !== undefined) owner = undefined;
+    }
+    return owner;
+  });
 }
 
 /** 軌跡裡已經有結局的核准中斷，換算成本地決定列的 id（`decision-<中斷 id>`）。 */

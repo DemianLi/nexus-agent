@@ -405,3 +405,20 @@ describe('fetchTurns：不進快取的一次性拉取（子代理用）', () => 
     expect(await pending).toMatchObject({ ok: false, code: 'aborted' });
   });
 });
+
+describe('seed：停在中斷點收尾的那一輪', () => {
+  it('收（標成還會變）；沒收尾、或不是完成收尾的不收', () => {
+    const puller = createTrajectoryPuller({ trajectoryTurn: vi.fn() }, 't');
+    const decisions = [
+      { kind: 'interrupt' as const, seq: 1, time: 1, approval: { tool: 'write_file' } },
+    ];
+    puller.seed([
+      turn(1, { decisions }),
+      turn(2, { decisions, end: undefined }),
+      turn(3, { decisions, end: 'aborted' }),
+    ]);
+    const { turns } = puller.getSnapshot();
+    expect([...turns.keys()]).toEqual([100]);
+    expect(turns.get(100)!.final).toBe(false);
+  });
+});

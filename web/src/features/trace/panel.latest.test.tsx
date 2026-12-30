@@ -9,6 +9,7 @@ import { RightSidebarToggle } from '@/app/right-sidebar/right-sidebar';
 import { OverviewView } from '@/features/trace/overview-view';
 import { TRACE_MORE_TURNS_LABEL, TURN_PAGE } from '@/features/trace/panel';
 import { traceModel } from '@/features/trace/view';
+import { createTrajectoryPuller } from '@/features/trace/trajectory-pull';
 import { serverClock } from '@/shared/connection/server-clock';
 import { createConversationStore } from '@/shared/connection/conversation-store';
 import { LAYOUT_KEY_PREFIX } from '@/shared/right-sidebar/layout';
@@ -468,5 +469,204 @@ describe('「看這一輪」：收著的列、在「顯示更早的輪」後面'
     expect(isOpen(group)).toBe(true);
     expect(scrolled).toContain(group);
     expect(document.activeElement).toBe(group.querySelector('[data-reveal-target]'));
+  });
+});
+
+describe('推送只帶最新一輪的細節（重新整理後的真實形狀）', () => {
+  /** 四句話；推送只有第 4 輪的細節，前三輪是摘要。 */
+  function reloaded() {
+    const script = new Script();
+    const frames: Event[] = [];
+    for (const n of [1, 2, 3, 4]) {
+      frames.push(
+        script.running(),
+        ...script.human(`history-${n * 100}`, `第 ${n} 句`),
+        ...script.ai(`a${n}`, { text: `第 ${n} 則回覆` }),
+        script.completed(),
+      );
+    }
+    const trajectory = view(
+      [
+        turn(4, {
+          calls: [
+            call(40, {
+              reply: {
+                seq: 41,
+                time: T,
+                messageId: 'run-a4',
+                textChars: 1,
+                reasoningChars: 0,
+                toolCalls: 0,
+              },
+            }),
+          ],
+        }),
+      ],
+      { digests: [digest(1, { toolErrors: 1 }), digest(2), digest(3)] },
+    );
+    return withTrajectory(reduceAll(emptyConversation(), frames), script, trajectory);
+  }
+
+  it('收著的一列看得出失敗，每一輪只列一次', async () => {
+    mount(reloaded());
+    await act(async () => {});
+    expect(seqs()).toEqual(['400', '300', '200', '100']);
+    expect(rowButton(groups()[3]!).textContent).toContain('第 1 輪');
+    expect(rowButton(groups()[3]!).textContent).toContain('失敗 1');
+    expect(screen.queryByTestId('trace-digests')).toBeNull();
+    fireEvent.click(rowButton(groups()[3]!));
+    expect(groups()[3]!.textContent).toContain('第 1 則回覆');
+    expect(within(groups()[3]!).getByTestId('trace-summary-only')).toBeTruthy();
+  });
+
+  it('拉回中間較舊的一輪之後，最上面仍是最新一輪，沒有重複', () => {
+    const pulled = new Map([[200, { turn: turn(2), final: true, through: 1 }]]);
+    const model = traceModel(reloaded(), pulled);
+    expect(model.turns.map((t) => [t.seq, t.head?.number])).toEqual([
+      [100, 1],
+      [200, 2],
+      [300, 3],
+      [400, 4],
+    ]);
+    expect(model.digests).toHaveLength(0);
+  });
+
+  it('核准後續接的輪進來、前一段變成摘要：「等核准」那一類還在，標題不換', async () => {
+    const script = new Script();
+    const interrupted = turn(1, {
+      decisions: [decision('interrupt', 15, { id: 'i1', approval: { tool: 'write_file' } })],
+    });
+    const base = reduceAll(emptyConversation(), [
+      script.running(),
+      ...script.human('history-100', '請登記'),
+      script.completed(),
+    ]);
+    const store = createConversationStore(withTrajectory(base, script, view([interrupted])));
+    localStorage.setItem(LAYOUT_KEY_PREFIX + 't', JSON.stringify(open));
+    const puller = createTrajectoryPuller({ trajectoryTurn: () => new Promise(() => {}) }, 't');
+    render(
+      <WithRightSidebar sources={{ conversation: store, trajectoryPull: puller }}>
+        <RightSidebarToggle />
+      </WithRightSidebar>,
+    );
+    await act(async () => {});
+    const resumed = turn(2, { kind: 'resume', logical: false, end: undefined });
+    await act(async () => {
+      store.set(
+        withTrajectory(store.getSnapshot(), script, view([resumed], { digests: [digest(1)] })),
+      );
+    });
+    expect(screen.getByTestId('trace-turn-title').textContent).toBe('請登記');
+    expect(
+      screen.getAllByTestId('trace-timeline-lane').map((lane) => lane.getAttribute('data-group')),
+    ).toContain('approval');
+  });
+
+  it('投影還沒跟上的新一句（位置不在投影裡）：不併進前面只有摘要的那一輪', () => {
+    const script = new Script();
+    const state = withTrajectory(
+      reduceAll(emptyConversation(), [
+        script.running(),
+        ...script.human('history-100', '舊的一句'),
+        script.completed(),
+      ]),
+      script,
+      view([turn(2)], { digests: [digest(1)] }),
+    );
+    const later = {
+      ...state,
+      entries: [
+        ...state.entries,
+        { kind: 'human' as const, id: 'inbox:n', inboxId: 'n', text: '新的', turnSeq: 900 },
+      ],
+    };
+    const model = traceModel(later);
+    expect(model.turns.at(-1)!.head).toBeUndefined();
+    expect(model.turns.find((t) => t.seq === 100)!.rows).toHaveLength(1);
+  });
+
+  it('認不出是哪一輪的句子（插話）：留在原來那一輪', () => {
+    const script = new Script();
+    const state = withTrajectory(
+      reduceAll(emptyConversation(), [
+        script.running(),
+        ...script.human('history-100', '開頭'),
+        ...script.human('history-104', '插話'),
+        script.completed(),
+      ]),
+      script,
+      view([turn(2)], { digests: [digest(1)] }),
+    );
+    expect(traceModel(state).turns.find((t) => t.seq === 100)!.rows).toHaveLength(2);
+  });
+
+  it('子代理來信開的那一輪也認得', () => {
+    const script = new Script();
+    const state = withTrajectory(
+      reduceAll(emptyConversation(), []),
+      script,
+      view([turn(2)], { digests: [digest(1)] }),
+    );
+    const mail = {
+      kind: 'agent-message' as const,
+      id: 'history-100',
+      senderSessionId: 's',
+      runId: 'r',
+      text: '回報',
+    };
+    const model = traceModel({ ...state, entries: [mail] });
+    expect(model.turns[0]!.seq).toBe(100);
+    expect(model.digests).toHaveLength(0);
+  });
+
+  it('沒有已載入內文的摘要仍留在摘要區', () => {
+    const script = new Script();
+    const state = withTrajectory(
+      reduceAll(emptyConversation(), [
+        script.running(),
+        ...script.human('history-200', '第二句'),
+        script.completed(),
+      ]),
+      script,
+      view([turn(3)], { digests: [digest(1), digest(2)] }),
+    );
+    const model = traceModel(state);
+    expect(model.digests.map((d) => d.seq)).toEqual([100]);
+    expect(model.turns.map((t) => t.seq)).toEqual([200, 300]);
+  });
+
+  it('「看這一輪」落在已經成組的摘要輪：照樣先拉；拉失敗在上面講原因', async () => {
+    const trajectoryTurn = vi.fn(async () => ({
+      kind: 'rejected' as const,
+      code: 'invalid_argument',
+      message: '拉不到',
+    }));
+    function Probe() {
+      const api = useRightSidebar();
+      return (
+        <button type="button" onClick={() => api?.revealTurn(100)}>
+          看這一輪
+        </button>
+      );
+    }
+    localStorage.setItem(LAYOUT_KEY_PREFIX + 't', JSON.stringify(open));
+    render(
+      <WithRightSidebar
+        sources={{
+          conversation: createConversationStore(reloaded()),
+          trajectoryPull: createTrajectoryPuller({ trajectoryTurn }, 't'),
+        }}
+      >
+        <RightSidebarToggle />
+        <Probe />
+      </WithRightSidebar>,
+    );
+    await act(async () => {});
+    trajectoryTurn.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: '看這一輪' }));
+    await act(async () => {});
+    expect(trajectoryTurn).toHaveBeenCalledWith('t', { seq: 100 }, expect.anything());
+    expect(screen.getByTestId('trace-reveal-notice').textContent).toContain('拉不到');
+    expect(isOpen(groups()[3]!)).toBe(true);
   });
 });
