@@ -31,6 +31,10 @@ describe('per-thread 失敗時印的內容', () => {
       'authorization: [redacted] [redacted]',
     ],
     ['cookie 標頭', 'cookie: abc=def', 'cookie: [redacted]'],
+    ['一行兩個 key', 'nvapi-a1 nvapi-b2', '[redacted] [redacted]'],
+    ['一行兩個 Bearer', 'Bearer a1 Bearer b2', 'Bearer [redacted] Bearer [redacted]'],
+    ['一行兩個網址', 'http://u:p@h http://v:q@h', 'http://[redacted]@h http://[redacted]@h'],
+    ['一行兩個欄位', 'token=a1 token=b2', 'token=[redacted] token=[redacted]'],
   ])('不知道的值照形狀遮：%s', (_, text, expected) => {
     expect(redactReport(text, [])).toBe(expected);
   });
