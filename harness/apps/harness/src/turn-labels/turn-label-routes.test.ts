@@ -57,7 +57,7 @@ function setup(
         ok: true,
         label: {
           turnSeq: input.turnSeq,
-          topic: input.topic ?? 'general',
+          topic: input.topics?.[0] ?? 'general',
           status: input.status ?? 'answered',
           topicsVersion: input.topicsVersion,
         },
@@ -160,7 +160,7 @@ describe('人工更正的路由', () => {
 
   it('買方管理員改一般使用者的：先記稽核再寫，回寫下的標籤', async () => {
     const rig = setup();
-    const response = await rig.correct('buyer', 'of-alice', { topic: 'policy' });
+    const response = await rig.correct('buyer', 'of-alice', { topics: ['policy'] });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       turnSeq: 3,
@@ -174,7 +174,7 @@ describe('人工更正的路由', () => {
         event: 'turn_label_correct',
         threadId: 'of-alice',
         turnSeq: 3,
-        topic: 'policy',
+        topics: ['policy'],
         status: 'unanswered',
         by: 'buyer',
         byLoginId: 'login-buyer',
@@ -185,7 +185,7 @@ describe('人工更正的路由', () => {
         threadId: 'of-alice',
         input: {
           turnSeq: 3,
-          topic: 'policy',
+          topics: ['policy'],
           status: 'unanswered',
           topicsVersion: DEFAULT_TURN_TOPICS.version,
           by: 'buyer',
@@ -219,10 +219,10 @@ describe('人工更正的路由', () => {
 
   it('主題不在清單上回 400；`other` 永遠可以', async () => {
     const rig = setup();
-    const bad = await rig.correct('dev', 'of-alice', { topic: 'nope' });
+    const bad = await rig.correct('dev', 'of-alice', { topics: ['nope'] });
     expect(bad.status).toBe(400);
     expect(((await bad.json()) as { error: string }).error).toBe('invalid');
-    expect((await rig.correct('dev', 'of-alice', { topic: 'other' })).status).toBe(200);
+    expect((await rig.correct('dev', 'of-alice', { topics: ['other'] })).status).toBe(200);
     expect(rig.audits).toHaveLength(1);
   });
 
@@ -264,7 +264,7 @@ describe('人工更正的路由', () => {
 });
 
 describe('主題清單的路由', () => {
-  const NEW_TOPICS = [{ id: 'leave', label: '請假' }];
+  const NEW_TOPICS = [...DEFAULT_TURN_TOPICS.topics, { id: 'leave', label: '請假' }];
 
   it('兩種管理員都讀得到、改得到；每一次改都先記稽核', async () => {
     const rig = setup();
@@ -278,11 +278,12 @@ describe('主題清單的路由', () => {
     expect(put.status).toBe(200);
     expect(await put.json()).toEqual({
       version: DEFAULT_TURN_TOPICS.version + 1,
+      addedVersion: DEFAULT_TURN_TOPICS.version + 1,
       topics: NEW_TOPICS,
     });
     const again = await rig.call('dev', TURN_TOPICS_PATH, {
       method: 'PUT',
-      body: { ifVersion: DEFAULT_TURN_TOPICS.version + 1, topics: DEFAULT_TURN_TOPICS.topics },
+      body: { ifVersion: DEFAULT_TURN_TOPICS.version + 1, topics: NEW_TOPICS },
     });
     expect(again.status).toBe(200);
     expect(rig.audits.map((entry) => [entry.event, (entry as { by: string }).by])).toEqual([
@@ -402,13 +403,14 @@ describe('路由的門與本文', () => {
     late.topics = rig.topics;
     const response = await rig.call('dev', TURN_TOPICS_PATH, {
       method: 'PUT',
-      body: { ifVersion: DEFAULT_TURN_TOPICS.version, topics: [{ id: 'leave', label: '請假' }] },
+      body: { ifVersion: DEFAULT_TURN_TOPICS.version, topics: DEFAULT_TURN_TOPICS.topics },
     });
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({
       error: 'version_conflict',
       current: {
         version: DEFAULT_TURN_TOPICS.version + 1,
+        addedVersion: DEFAULT_TURN_TOPICS.version + 1,
         topics: [{ id: 'race', label: '搶先' }],
       },
     });
@@ -430,15 +432,15 @@ describe('路由的門與本文', () => {
     const rig = setup();
     expect((await rig.correct('dev', 'of-alice')).status).toBe(200);
     expect(
-      (await rig.correct('dev', 'of-alice', { status: undefined, topic: 'policy' })).status,
+      (await rig.correct('dev', 'of-alice', { status: undefined, topics: ['policy'] })).status,
     ).toBe(200);
     expect(rig.audits.map((entry) => Object.keys(entry))).toStrictEqual([
       ['event', 'threadId', 'turnSeq', 'status', 'by', 'byLoginId'],
-      ['event', 'threadId', 'turnSeq', 'topic', 'by', 'byLoginId'],
+      ['event', 'threadId', 'turnSeq', 'topics', 'by', 'byLoginId'],
     ]);
     expect(rig.corrections.map(({ input }) => Object.keys(input))).toStrictEqual([
       ['turnSeq', 'topicsVersion', 'by', 'status'],
-      ['turnSeq', 'topicsVersion', 'by', 'topic'],
+      ['turnSeq', 'topicsVersion', 'by', 'topics'],
     ]);
   });
 
@@ -448,7 +450,7 @@ describe('路由的門與本文', () => {
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({
       error: 'invalid',
-      message: 'topic 與 status 至少給一格',
+      message: 'topics 與 status 至少給一格',
     });
     expect(rig.audits).toEqual([]);
   });
@@ -460,5 +462,64 @@ describe('路由的門與本文', () => {
       error: 'unavailable',
       message: '交不到這條 thread 的寫入方，或讀不懂它的回答；不確定有沒有改，重新讀過再試',
     });
+  });
+});
+
+describe('主題只能停用不能刪', () => {
+  const put = (rig: ReturnType<typeof setup>, topics: unknown, ifVersion = 1) =>
+    rig.call('dev', TURN_TOPICS_PATH, { method: 'PUT', body: { ifVersion, topics } });
+
+  it('少送一個 id：400，不記稽核、不寫', async () => {
+    const rig = setup();
+    const response = await put(rig, DEFAULT_TURN_TOPICS.topics.slice(1));
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { message: string }).message).toContain('只能停用');
+    expect(rig.audits).toEqual([]);
+    expect(await rig.topics.read()).toEqual(DEFAULT_TURN_TOPICS);
+  });
+
+  it('更正只收使用中的：停用與併掉的回 400', async () => {
+    const rig = setup();
+    const [first, second, ...rest] = DEFAULT_TURN_TOPICS.topics;
+    expect(
+      (
+        await put(rig, [
+          { ...first!, disabled: true },
+          { ...second!, mergedInto: rest[0]!.id },
+          ...rest,
+        ])
+      ).status,
+    ).toBe(200);
+    for (const id of [first!.id, second!.id]) {
+      expect((await rig.correct('dev', 'of-alice', { topics: [id] })).status).toBe(400);
+    }
+    expect((await rig.correct('dev', 'of-alice', { topics: [rest[0]!.id] })).status).toBe(200);
+  });
+
+  it('1,000 個主題、名稱全寫成跳脫序列的本文放得下；超過 1 MiB 不收', async () => {
+    const rig = setup();
+    const topics = [
+      ...DEFAULT_TURN_TOPICS.topics,
+      ...Array.from({ length: 1000 - DEFAULT_TURN_TOPICS.topics.length }, (_, index) => ({
+        id: `t${String(index)}`.padEnd(64, 'x'),
+        label: '甲'.repeat(100),
+        disabled: true,
+      })),
+    ];
+    const escaped = JSON.stringify({ ifVersion: 1, topics }).replaceAll('甲', '\\u7532');
+    expect(escaped.length).toBeGreaterThan(64 * 1024);
+    const response = await rig.call('dev', TURN_TOPICS_PATH, { method: 'PUT', body: escaped });
+    expect(response.status).toBe(200);
+    const huge = await rig.call('dev', TURN_TOPICS_PATH, {
+      method: 'PUT',
+      body: `${' '.repeat(1024 * 1024)}{}`,
+    });
+    expect(((await huge.json()) as { message: string }).message).toContain('body_too_large');
+  });
+
+  it('放寬的只有清單：更正的本文超過 64 KiB 不收', async () => {
+    const rig = setup();
+    const response = await rig.correct('dev', 'of-alice', { pad: 'x'.repeat(64 * 1024) });
+    expect(((await response.json()) as { message: string }).message).toContain('body_too_large');
   });
 });

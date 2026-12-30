@@ -28,8 +28,17 @@ export const OTHER_TOPIC_ID = 'other';
 /** 主題 id：小寫英數開頭，只含小寫英數與 `-`，最長 64 字。 */
 export const TOPIC_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/u;
 
-/** 一份清單最多幾個主題。 */
+/** 使用中的主題最多幾個。 */
 export const MAX_TURN_TOPICS = 100;
+
+/** 一份清單連停用與併掉的最多幾個主題。 */
+export const MAX_LISTED_TOPICS = 1000;
+
+/** 使用中的 `{ id, label }` 序列化後最多幾個 UTF-8 位元組：分類請求整份帶著走。 */
+export const MAX_ACTIVE_TOPICS_BYTES = 8192;
+
+/** 一題最多貼幾個主題。 */
+export const MAX_LABELS_PER_TURN = 5;
 
 /** 主題名稱最多幾個字元（UTF-16 code unit）。 */
 export const MAX_TOPIC_LABEL_LENGTH = 100;
@@ -43,13 +52,33 @@ export const TurnTopicSchema = z
   .strictObject({
     id: TopicIdSchema,
     label: z.string().trim().min(1).max(MAX_TOPIC_LABEL_LENGTH),
+    /** 停用：不再給模型選，舊的題目照樣算它。使用中的沒有這一格。 */
+    disabled: z.literal(true).optional(),
+    /** 併入哪一個使用中的主題：舊的題目算到那一個。沒併就沒有這一格。 */
+    mergedInto: TopicIdSchema.optional(),
   })
   .readonly();
+
+/** 使用中：沒停用、也沒併入別的。 */
+export function isActiveTopic(topic: z.infer<typeof TurnTopicSchema>): boolean {
+  return topic.disabled !== true && topic.mergedInto === undefined;
+}
+
+/**
+ * 一題存的主題 id 照目前的清單換成現在算哪幾個：併掉的換成併入的那一個，換完重複的只留一個。其餘原樣。
+ */
+export function resolveTopicIds(
+  topics: readonly z.infer<typeof TurnTopicSchema>[],
+  ids: readonly string[],
+): readonly string[] {
+  const merged = new Map(topics.map((topic) => [topic.id, topic.mergedInto]));
+  return [...new Set(ids.map((id) => merged.get(id) ?? id))];
+}
 
 const TopicsSchema = z
   .array(TurnTopicSchema)
   .min(1)
-  .max(MAX_TURN_TOPICS)
+  .max(MAX_LISTED_TOPICS)
   .refine((topics) => new Set(topics.map((topic) => topic.id)).size === topics.length, {
     message: '主題 id 重複',
   })
@@ -58,29 +87,68 @@ const TopicsSchema = z
 /** 版本：從 1 起，每改一次加一。 */
 const VersionSchema = z.number().int().positive();
 
-/** 一份主題清單：`GET` 的回應、`PUT` 成功的回應，也是 harness home 裡那個檔的內容。 */
+/**
+ * 一份主題清單：`GET` 的回應、`PUT` 成功的回應，也是 harness home 裡那個檔的內容。
+ * `addedVersion` 是最後一次新增或恢復使用中主題時的版本；從沒有過就沒有這一格。
+ */
 export const TurnTopicListSchema = z
-  .strictObject({ version: VersionSchema, topics: TopicsSchema })
-  .readonly();
-
-/** `PUT` 的本文：`ifVersion` 是改的人讀到的版本，對不上回 409（兩個管理員同時改，後到的不蓋掉先到的）。 */
-export const TurnTopicsPutSchema = z
-  .strictObject({ ifVersion: VersionSchema, topics: TopicsSchema })
+  .strictObject({
+    version: VersionSchema,
+    addedVersion: VersionSchema.optional(),
+    topics: TopicsSchema,
+  })
   .readonly();
 
 /**
- * 更正的本文：哪條 thread 的哪一輪（`turnSeq` 是那一輪 `turn/start {kind:'message'}` 的 `seq`），改成哪個主題或答題狀態。
+ * 送進來的清單另外要守的：使用中的 1 到 {@link MAX_TURN_TOPICS} 個、整份不超過 {@link MAX_ACTIVE_TOPICS_BYTES}，併入的目標是使用中的。
+ * 目標一定是使用中的，所以併入不會成鏈、也不會繞成圈。讀檔不查這幾條。
+ */
+const PutTopicsSchema = TopicsSchema.unwrap().superRefine((topics, context) => {
+  const active = topics.filter(isActiveTopic);
+  const reject = (message: string): void => context.addIssue({ code: 'custom', message });
+  if (active.length === 0) reject('至少要有一個使用中的主題');
+  if (active.length > MAX_TURN_TOPICS) reject(`使用中的主題超過 ${String(MAX_TURN_TOPICS)} 個`);
+  const sent = JSON.stringify(active.map(({ id, label }) => ({ id, label })));
+  if (new TextEncoder().encode(sent).length > MAX_ACTIVE_TOPICS_BYTES) {
+    reject(`使用中的清單太長（超過 ${String(MAX_ACTIVE_TOPICS_BYTES)} 位元組）`);
+  }
+  const activeIds = new Set(active.map((topic) => topic.id));
+  for (const topic of topics) {
+    if (topic.mergedInto !== undefined && !activeIds.has(topic.mergedInto)) {
+      reject(
+        `"${topic.id}" 併入的 "${topic.mergedInto}" 不是使用中的主題（要停用或併掉它，先解除併到它的合併）`,
+      );
+    }
+  }
+});
+
+/** `PUT` 的本文：`ifVersion` 是改的人讀到的版本，對不上回 409（兩個管理員同時改，後到的不蓋掉先到的）。 */
+export const TurnTopicsPutSchema = z
+  .strictObject({ ifVersion: VersionSchema, topics: PutTopicsSchema })
+  .readonly();
+
+/**
+ * 更正的本文：哪條 thread 的哪一輪（`turnSeq` 是那一輪 `turn/start {kind:'message'}` 的 `seq`），改成哪幾個主題或答題狀態。
  * 兩格至少給一格；沒給的那一格沿用那一輪現在的標籤（有人工更正取最後一筆，否則取模型的），那一輪還沒有標籤就兩格都要給。
  */
 export const TurnLabelCorrectSchema = z
   .strictObject({
     threadId: z.string().min(1),
     turnSeq: z.number().int().nonnegative(),
-    topic: z.union([TopicIdSchema, z.literal(OTHER_TOPIC_ID)]).optional(),
+    /** 1 到 {@link MAX_LABELS_PER_TURN} 個，不重複；`other` 只能單獨給。 */
+    topics: z
+      .array(z.union([TopicIdSchema, z.literal(OTHER_TOPIC_ID)]))
+      .min(1)
+      .max(MAX_LABELS_PER_TURN)
+      .refine((ids) => new Set(ids).size === ids.length, { message: '主題重複' })
+      .refine((ids) => ids.length === 1 || !ids.includes(OTHER_TOPIC_ID), {
+        message: `"${OTHER_TOPIC_ID}" 不能跟別的主題一起給`,
+      })
+      .optional(),
     status: z.enum(TURN_LABEL_STATUSES).optional(),
   })
-  .refine((body) => body.topic !== undefined || body.status !== undefined, {
-    message: 'topic 與 status 至少給一格',
+  .refine((body) => body.topics !== undefined || body.status !== undefined, {
+    message: 'topics 與 status 至少給一格',
   })
   .readonly();
 
@@ -92,7 +160,10 @@ export type TurnLabelCorrect = z.infer<typeof TurnLabelCorrectSchema>;
 /** 更正成功的回應：寫進日誌的那一筆（`turn/label-correction`）的內容。 */
 export interface TurnLabelCorrectionResponse {
   readonly turnSeq: number;
+  /** 第一個主題。 */
   readonly topic: string;
+  /** 兩個以上時的完整一串（含第一個）。 */
+  readonly topics?: readonly string[];
   readonly status: TurnLabelStatus;
   readonly topicsVersion: number;
 }

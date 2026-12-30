@@ -1311,13 +1311,14 @@
 ### event:turn/label
 
 - 種類：事件
-- 摘要：`34862fe88302bc1477af56d69757f6c1b311c1e5b53c0625c8680f531522ed6a`
+- 摘要：`d6f5964fdd9a27c91aa5ed179c10d6d85f6539b48f7de3a45440def0d9901d13`
 
 ```text
 {
   data: {
     status: "answered" | "partial" | "unanswered"
     topic: string
+    topics?: string[]
     topicsVersion: number
     turnSeq: number
   }
@@ -1331,7 +1332,7 @@
 ### event:turn/label-correction
 
 - 種類：事件
-- 摘要：`b66dd39c010044804705f2f507674858d1b9974e141f75e20541e748516b1539`
+- 摘要：`c0b29162705a0619927c681e53d4ec4a29657ddd9fcebc29de1c0885a7c028f2`
 
 ```text
 {
@@ -1339,6 +1340,7 @@
     by: string
     status: "answered" | "partial" | "unanswered"
     topic: string
+    topics?: string[]
     topicsVersion: number
     turnSeq: number
   }
@@ -1352,7 +1354,7 @@
 ### event:turn/label-request
 
 - 種類：事件
-- 摘要：`2e205a5528041a33b4804f70d7cdd6f16cc8c66bb9d3ab9c6b09f59a86e10819`
+- 摘要：`1d463285a2ffd2f435c90d7c4f98626a3331c02db0b9b9970e001f0bef42b1b6`
 
 ```text
 {
@@ -1364,6 +1366,7 @@
       content: string
       role: "user"
     }[]
+    questionTruncated?: true
     reasoningEffort?: string
     route: {
       model: string
@@ -1707,6 +1710,11 @@
 - 摘要：`7d0f09d3973b3df510e1f28617925f0544b8fc442e6c81091b52622bad9b714b`
 - 宣告：`harness/packages/nexus-core/src/deliverables.ts`
 
+### `TurnLabelValue`
+
+- 摘要：`7dfaefde1387e77da953e4634c5bb5bf8bbf0e3b967afcbbdccdd848ffe876c2`
+- 宣告：`harness/apps/harness/src/turn-labels/turn-label-events.ts`
+
 ### `TodoItem`
 
 - 摘要：`818a00d539f6cdca0a688bb1891775f7574b76928cbcbbbe20bb06819de3f91e`
@@ -1751,11 +1759,6 @@
 
 - 摘要：`9968c69067249ac04f269652e93b9d79ce1d441e6919bc5a45a31ae8336f05c1`
 - 宣告：`harness/packages/nexus-core/src/subagent-descriptor.ts`
-
-### `TurnLabelValue`
-
-- 摘要：`a0348a74ed3becd3b3959d5929b88fff9e8ed87947fe4391465e498d7cd4c11c`
-- 宣告：`harness/apps/harness/src/turn-labels/turn-label-events.ts`
 
 ### `SandboxMode`
 

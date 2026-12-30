@@ -42,7 +42,7 @@ describe('applyCorrection', () => {
     label(log, turnSeq);
     const result = applyCorrection(log, {
       turnSeq,
-      topic: 'policy',
+      topics: ['policy'],
       status: 'unanswered',
       topicsVersion: 2,
       by: 'dev',
@@ -94,7 +94,7 @@ describe('applyCorrection', () => {
     const { log, turnSeq } = logWithQuestion();
     const result = applyCorrection(log, {
       turnSeq,
-      topic: 'other',
+      topics: ['other'],
       status: 'answered',
       topicsVersion: 1,
       by: 'buyer',
@@ -109,7 +109,7 @@ describe('applyCorrection', () => {
       expect(
         applyCorrection(log, {
           turnSeq,
-          topic: 'policy',
+          topics: ['policy'],
           status: 'answered',
           topicsVersion: 1,
           by: 'dev',
@@ -145,7 +145,7 @@ describe('createLocalTurnLabelWriter', () => {
       (
         await writer.correct('t', {
           turnSeq,
-          topic: 'policy',
+          topics: ['policy'],
           status: 'answered',
           topicsVersion: 1,
           by: 'd',
@@ -182,10 +182,10 @@ describe('內部路由的本文', () => {
       ...base,
       status: 'answered',
     });
-    expect(parseCorrectionInput({ ...base, topic: 'x' })).toEqual({ ...base, topic: 'x' });
+    expect(parseCorrectionInput({ ...base, topics: ['x'] })).toEqual({ ...base, topics: ['x'] });
     expect(parseCorrectionInput(base)).toBeUndefined();
     expect(parseCorrectionInput({ ...base, status: 'maybe' })).toBeUndefined();
-    expect(parseCorrectionInput({ ...base, topic: '' })).toBeUndefined();
+    expect(parseCorrectionInput({ ...base, topics: [''] })).toBeUndefined();
     expect(parseCorrectionInput({ ...base, topicsVersion: 0, status: 'answered' })).toBeUndefined();
     expect(parseCorrectionInput({ ...base, turnSeq: -1, status: 'answered' })).toBeUndefined();
     expect(parseCorrectionInput({ ...base, by: '', status: 'answered' })).toBeUndefined();
@@ -226,13 +226,15 @@ describe('寫者與本文的邊角', () => {
 
   it('只給主題：答了沒取現在的標籤；還沒有標籤就 label_missing', () => {
     const { log, turnSeq } = logWithQuestion();
-    expect(applyCorrection(log, { turnSeq, topic: 'policy', topicsVersion: 1, by: 'd' })).toEqual({
+    expect(
+      applyCorrection(log, { turnSeq, topics: ['policy'], topicsVersion: 1, by: 'd' }),
+    ).toEqual({
       ok: false,
       error: 'label_missing',
     });
     label(log, turnSeq);
     expect(
-      applyCorrection(log, { turnSeq, topic: 'policy', topicsVersion: 1, by: 'd' }),
+      applyCorrection(log, { turnSeq, topics: ['policy'], topicsVersion: 1, by: 'd' }),
     ).toStrictEqual({
       ok: true,
       label: { turnSeq, topic: 'policy', status: 'answered', topicsVersion: 1 },
@@ -246,7 +248,7 @@ describe('寫者與本文的邊角', () => {
     expect(
       applyCorrection(log, {
         turnSeq: start.seq,
-        topic: 'policy',
+        topics: ['policy'],
         status: 'answered',
         topicsVersion: 1,
         by: 'd',
@@ -260,7 +262,7 @@ describe('寫者與本文的邊角', () => {
     expect(
       applyCorrection(log, {
         turnSeq: 0,
-        topic: 'p',
+        topics: ['p'],
         status: 'answered',
         topicsVersion: 1,
         by: 'd',
@@ -273,7 +275,7 @@ describe('寫者與本文的邊角', () => {
     label(log, turnSeq);
     applyCorrection(log, {
       turnSeq,
-      topic: 'policy',
+      topics: ['policy'],
       status: 'unanswered',
       topicsVersion: 1,
       by: 'd',
@@ -299,7 +301,7 @@ describe('寫者與本文的邊角', () => {
       { ...base, turnSeq: 1.5, status: 'answered' },
       { ...base, topicsVersion: '2', status: 'answered' },
       { ...base, by: 5, status: 'answered' },
-      { ...base, topic: 5 },
+      { ...base, topics: 5 },
     ]) {
       expect(parseCorrectionInput(bad)).toBeUndefined();
     }
@@ -309,11 +311,11 @@ describe('寫者與本文的邊角', () => {
       'by',
       'status',
     ]);
-    expect(Object.keys(parseCorrectionInput({ ...base, topic: 'x' }) ?? {})).toStrictEqual([
+    expect(Object.keys(parseCorrectionInput({ ...base, topics: ['x'] }) ?? {})).toStrictEqual([
       'turnSeq',
       'topicsVersion',
       'by',
-      'topic',
+      'topics',
     ]);
   });
 
@@ -387,5 +389,40 @@ describe('讀盤的關係檢查：標籤的 turnSeq 要指到更早的一顆人�
     expect(() => assertStoredRelationships('a', events as unknown as SessionEvent[], 0)).toThrow(
       SessionCorruptionError,
     );
+  });
+});
+
+describe('多個主題的更正', () => {
+  it('只改答了沒：整串主題都在；改主題：整串換掉，一個的時候沒有 topics', () => {
+    const { log, turnSeq } = logWithQuestion();
+    log.append('turn/label', {
+      turnSeq,
+      topic: 'a',
+      topics: ['a', 'b', 'c'],
+      status: 'answered',
+      topicsVersion: 1,
+    });
+    expect(
+      applyCorrection(log, { turnSeq, status: 'partial', topicsVersion: 1, by: 'd' }),
+    ).toStrictEqual({
+      ok: true,
+      label: { turnSeq, topic: 'a', topics: ['a', 'b', 'c'], status: 'partial', topicsVersion: 1 },
+    });
+    expect(effectiveTurnLabels(log.events).get(turnSeq)?.topics).toEqual(['a', 'b', 'c']);
+    expect(
+      applyCorrection(log, { turnSeq, topics: ['d'], topicsVersion: 1, by: 'd' }),
+    ).toStrictEqual({
+      ok: true,
+      label: { turnSeq, topic: 'd', status: 'partial', topicsVersion: 1 },
+    });
+  });
+
+  it('內部路由的 topics：1 到 5 個非空字串', () => {
+    const base = { turnSeq: 3, topicsVersion: 1, by: 'dev' };
+    const five = ['a', 'b', 'c', 'd', 'e'];
+    expect(parseCorrectionInput({ ...base, topics: five })).toEqual({ ...base, topics: five });
+    for (const topics of ['a', [], [...five, 'f'], [''], ['a', 5]]) {
+      expect(parseCorrectionInput({ ...base, topics }), JSON.stringify(topics)).toBeUndefined();
+    }
   });
 });

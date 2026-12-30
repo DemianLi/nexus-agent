@@ -284,6 +284,16 @@ patch 檔的改動不會記進變更紀錄。能用 `nexus-plugin` 改的，就�
 
 核准、重連和時限的規則，見 [MCP 工具查閱表](../reference/mcp-tools.md)。
 
+手上是 server 說明文件給的 `mcpServers` JSON 時，第 1 步的內容可以用指令轉：
+
+1. 存成 `snippet.json`，執行 `nexus-plugin import-mcp --file - < snippet.json > extra.yml`。指令不寫任何檔；有一台或一格轉不了，整段都不轉。
+2. 打開 `extra.yml` 檢查一次再放上主機。沒有出現下面那些字、也不是網址帶 `@` 的明文，會原樣印出。
+3. 畫面上列出的名字，照[把憑證交給 MCP server](shared-host.md#把憑證交給-mcp-server)寫進憑證檔。然後從上面的第 2 步繼續。
+
+只收 `stdio`、`http`、`streamable-http`，不收 `sse`、VS Code 的 `servers` 和別的欄位。`env` 整格是 `${NAME}`、header 是「前綴接 `${NAME}`」時轉成憑證引用，別處的 `${` 一律拒絕。名字含 KEY、TOKEN、SECRET、PASSWORD 或是 `Authorization` 的 `env`、header 直接寫了值，拒絕；這種 header 的前綴只收 `Bearer` 這類一個詞。憑證值不到 8 個字元連不上，不是秘密的短值自己改寫成字面值。
+
+`command`、`args`、`url`、其他 `env` 與 header 的值和前綴，只要出現 KEY、TOKEN、SECRET、PASSWORD、AUTHORIZATION（不分大小寫，`%XX` 先還原也算），或 `://` 後面任何地方有 `@`，整串拒絕（前綴是一個詞加空格的不算）。擋錯了而且確定不是金鑰（例如 `--token-file`、`file://` 路徑裡的 `套件@版本`），照上面的樣子自己寫那一列。
+
 ## 改 persona 和組織規則
 
 1. 把整份設定寫好。`core: true` 要留著，不然核心規則會不見。

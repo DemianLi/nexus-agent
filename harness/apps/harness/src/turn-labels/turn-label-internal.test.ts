@@ -37,7 +37,7 @@ async function askOnce(r: Rig, threadId: string): Promise<void> {
   await line.close();
 }
 
-const CORRECTION = { topic: 'policy', status: 'answered', topicsVersion: 1, by: 'dev' };
+const CORRECTION = { topics: ['policy'], status: 'answered', topicsVersion: 1, by: 'dev' };
 
 describe('對話行程的 label-correct', () => {
   it('只收那一題的 turnSeq：寫下更正、回寫下的標籤；別的 seq 回 turn_not_found', async () => {

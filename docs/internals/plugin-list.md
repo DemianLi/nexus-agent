@@ -11,6 +11,7 @@
 | `startup-audit.ts` | 啟動時哪幾列掉了要起不來，和那一段警告 |
 | `thread-plugin-list.ts` | 每條對話組裝時重讀清單 |
 | `plugin-change.ts`、`plugin-cli.ts` | 寫入口 |
+| `mcp-servers-import.ts` | `mcpServers` 片段轉列（只轉換，不寫） |
 | `plugin-trial.ts` | 寫入前試掛 |
 | `plugin-journal.ts` | 變更紀錄的格式、折疊、鎖 |
 | `plugin-failure-recorder.ts` | serve 記 `failed` 和 `self-disabled` |

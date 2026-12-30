@@ -8,19 +8,19 @@
  * @module
  */
 
-import { TURN_LABEL_STATUSES } from '@nexus/wire';
+import { MAX_LABELS_PER_TURN, TURN_LABEL_STATUSES } from '@nexus/wire';
 import type { TurnLabelStatus } from '@nexus/wire';
 
 import type { SessionLog } from '@nexus/core';
 
 import type { TurnLabelValue } from './turn-label-events.js';
-import { effectiveTurnLabels } from './turn-label-events.js';
+import { effectiveTurnLabels, labelTopics, topicFields } from './turn-label-events.js';
 import type { BackfillCounts, TurnLabelAttachment } from './turn-label-llm.js';
 
 /** 一筆更正：前台驗過、補好主題清單版本的。 */
 export interface TurnLabelCorrectionInput {
   readonly turnSeq: number;
-  readonly topic?: string;
+  readonly topics?: readonly string[];
   readonly status?: TurnLabelStatus;
   /** 更正那一刻的主題清單版本。 */
   readonly topicsVersion: number;
@@ -43,7 +43,7 @@ export type BackfillResult =
 /** 前台手上的交件口。 */
 export interface TurnLabelWriter {
   correct(threadId: string, input: TurnLabelCorrectionInput): Promise<CorrectResult>;
-  /** 補標 `[from, to)`（epoch 毫秒）之內還沒標的題目；`signal` 中止時手上那一題中止、之後的不送。 */
+  /** 補標 `[from, to)`（epoch 毫秒）之內還沒標、或該重貼的題目；`signal` 中止時手上那一題中止、之後的不送。 */
   backfill(
     threadId: string,
     from: number,
@@ -95,7 +95,7 @@ export function createLocalTurnLabelWriter(
  * 把一筆更正追加進 root 日誌。
  *
  * - `turnSeq` 要指到一題（root 的 `turn/start {kind:'message'}`），否則 `turn_not_found`。
- * - 只給了主題或答了沒其中一個時，另一個取那一題現在的標籤；那一題還沒有標籤就 `label_missing`。
+ * - 只給了主題或答了沒其中一個時，另一個取那一題現在的標籤（主題是整串）；那一題還沒有標籤就 `label_missing`。
  */
 export function applyCorrection(log: SessionLog, input: TurnLabelCorrectionInput): CorrectResult {
   const isQuestion = log.events.some(
@@ -106,12 +106,12 @@ export function applyCorrection(log: SessionLog, input: TurnLabelCorrectionInput
   );
   if (!isQuestion) return { ok: false, error: 'turn_not_found' };
   const current = effectiveTurnLabels(log.events).get(input.turnSeq);
-  const topic = input.topic ?? current?.topic;
+  const topics = input.topics ?? (current && labelTopics(current));
   const status = input.status ?? current?.status;
-  if (topic === undefined || status === undefined) return { ok: false, error: 'label_missing' };
+  if (topics === undefined || status === undefined) return { ok: false, error: 'label_missing' };
   const label: TurnLabelValue = {
     turnSeq: input.turnSeq,
-    topic,
+    ...topicFields(topics),
     status,
     topicsVersion: input.topicsVersion,
   };
@@ -130,22 +130,31 @@ const WRITE_ERRORS: ReadonlySet<string> = new Set([
 export function parseCorrectionInput(body: unknown): TurnLabelCorrectionInput | undefined {
   if (typeof body !== 'object' || body === null) return undefined;
   const record = body as Record<string, unknown>;
-  const { turnSeq, topic, status, topicsVersion, by } = record;
+  const { turnSeq, topics, status, topicsVersion, by } = record;
   if (!Number.isSafeInteger(turnSeq) || (turnSeq as number) < 0) return undefined;
   if (!Number.isSafeInteger(topicsVersion) || (topicsVersion as number) < 1) return undefined;
   if (typeof by !== 'string' || by === '') return undefined;
-  if (topic !== undefined && (typeof topic !== 'string' || topic === '')) return undefined;
+  if (topics !== undefined && !isTopicIds(topics)) return undefined;
   if (status !== undefined && !(TURN_LABEL_STATUSES as readonly unknown[]).includes(status)) {
     return undefined;
   }
-  if (topic === undefined && status === undefined) return undefined;
+  if (topics === undefined && status === undefined) return undefined;
   return {
     turnSeq: turnSeq as number,
     topicsVersion: topicsVersion as number,
     by,
-    ...(topic !== undefined && { topic: topic as string }),
+    ...(topics !== undefined && { topics }),
     ...(status !== undefined && { status: status as TurnLabelStatus }),
   };
+}
+
+function isTopicIds(value: unknown): value is readonly string[] {
+  return (
+    Array.isArray(value) &&
+    value.length >= 1 &&
+    value.length <= MAX_LABELS_PER_TURN &&
+    value.every((id) => typeof id === 'string' && id !== '')
+  );
 }
 
 /** 內部路由 `label-backfill` 的本文讀回來。 */
