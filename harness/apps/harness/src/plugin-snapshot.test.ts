@@ -20,7 +20,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { HARNESS_HOME_ENV } from './harness-home.js';
-import { loadDefaultPlugins } from './plugin-config.js';
+import { LeafTree } from './leaf-tree.js';
+import { loadDefaultPlugins, loadPluginConfig } from './plugin-config.js';
 import type { LoadedPluginConfig } from './plugin-config.js';
 import {
   buildPluginSnapshot,
@@ -123,6 +124,43 @@ describe('組合模式下的 MCP 列（#4181）', () => {
         composition,
       }).rows.find((candidate) => candidate.id === 'mcp')?.sync;
     expect({ on: sync(true), off: sync(false) }).toEqual({ on, off });
+  });
+
+  it.each<[string, string, string]>([
+    ['沒改', 'https://h.test/mcp?t=1', 'same'],
+    ['只改 host', 'https://other.test/mcp?t=1', 'restart'],
+    ['只改 path', 'https://h.test/other?t=1', 'restart'],
+    ['只改 query', 'https://h.test/mcp?t=2', 'restart'],
+    ['改成帶帳密、過不了 schema', 'https://u:SECRET@h.test/mcp', 'restart'],
+  ])('葉子的樹上網址換成占位值，%s：%3$s，快照不帶原文也不帶摘要', async (_name, after, sync) => {
+    const inLeaf = async (url: string): Promise<LoadedPluginConfig> => {
+      const file = join(tmp(), 'mcp.patch.yml');
+      writeFileSync(file, row(url));
+      const tree = new LeafTree();
+      tree.bindKernelSink({
+        commit: async (rows) =>
+          new Map(rows.map((one) => [one.manifest.name, { kind: 'active' as const }])),
+      });
+      return loadPluginConfig({ overlays: [file] }, { tree });
+    };
+    const [running, saved] = [await inLeaf('https://h.test/mcp?t=1'), await inLeaf(after)];
+    const digests = saved.mcpDeclarationDigests?.filter((one) => one !== undefined) ?? [];
+    expect(digests).toHaveLength(1);
+    const source = (loaded: LoadedPluginConfig): SnapshotSource => ({
+      ...sourceOf(loaded),
+      mcpDeclarationDigests: loaded.mcpDeclarationDigests!,
+    });
+    const snapshot = buildPluginSnapshot({
+      running: source(running),
+      saved: source(saved),
+      generatedAt: AT,
+      composition: true,
+    });
+    expect(snapshot.rows.find((candidate) => candidate.id === 'mcp')?.sync).toBe(sync);
+    const written = JSON.stringify(snapshot);
+    for (const piece of ['h.test', 'other.test', 'SECRET', ...digests]) {
+      expect(written).not.toContain(piece);
+    }
   });
 
   it('不是 MCP 的列改了設定：照舊是 next-thread', async () => {

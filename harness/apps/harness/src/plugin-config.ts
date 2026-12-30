@@ -43,6 +43,7 @@
  * @module
  */
 
+import { createHmac, randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
@@ -67,6 +68,8 @@ import type { ThreadSourceOwner } from '@nexus/tool-adapter';
 import { withMcpUrlsHeldByHost } from './composition-mcp-bridge.js';
 import { isHostMountModule } from './host-mount.js';
 import { resolveHarnessHome } from './harness-home.js';
+import { MCP_PLUGIN_NAME } from './host-mcp-servers.js';
+import { stableStringify } from './stable-stringify.js';
 import { nextContextWindowOf } from './model-selection-host.js';
 import { createPreStepMiddleware } from './pre-step-middleware.js';
 import {
@@ -1656,10 +1659,11 @@ export interface LoadedPluginConfig {
    */
   readonly entries: readonly ConfigEntry[];
   /**
-   * {@link entries} 換掉 MCP 網址之前的那一份，一格對一格；只有組合模式的樹有（那時 `entries` 的網址由宿主扣著）。
-   * 對照快照要拿它比啟動時的宿主名單。**含設定值，不外送。**
+   * MCP 列換掉網址**之前**那一份宣告的 HMAC，跟 {@link entries} 一格對一格，別的列是 `undefined`；只有組合模式的樹有
+   * （那時 `entries` 的網址由宿主扣著，只看它分不出網址改了沒）。金鑰只在這個行程的記憶體裡。
+   * 只拿來在行程內比對，**不寫檔、不進日誌**。
    */
-  readonly declaredEntries?: readonly ConfigEntry[];
+  readonly mcpDeclarationDigests?: readonly (string | undefined)[];
   /**
    * {@link entries} 每一列解析後的 id，一格對一格。
    * 寫了 `id` 的列就是那個 id；沒寫的（只有 `insert` 進來的會這樣）是載入器補的那個號，跟 {@link rows}、
@@ -1719,6 +1723,15 @@ export interface LoadPluginConfigOptions {
    * （手搭清單的測試、基準任務、驗證寫入用的疊檔）：函式插件的列在組裝時單獨掛一次，驗證寫入的疊檔路徑根本不組裝。
    */
   readonly tree?: FunctionPluginHost;
+}
+
+const MCP_DIGEST_KEY = randomBytes(32);
+
+function mcpDeclarationDigest(entry: ConfigEntry): string | undefined {
+  if (entry.name !== MCP_PLUGIN_NAME) return undefined;
+  return createHmac('sha256', MCP_DIGEST_KEY)
+    .update(stableStringify({ name: entry.name, config: entry.config ?? {} }))
+    .digest('hex');
 }
 
 async function loadPluginConfigOnce(
@@ -1853,7 +1866,9 @@ async function loadPluginConfigOnce(
     ignoredConfig,
     rows,
     entries,
-    ...(tree?.composition === true && { declaredEntries: composed.entries }),
+    ...(tree?.composition === true && {
+      mcpDeclarationDigests: composed.entries.map(mcpDeclarationDigest),
+    }),
     ids,
     layers: report,
     acceptedSeq,
