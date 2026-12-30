@@ -1,0 +1,3333 @@
+{
+  "scenario": "heap-biglog",
+  "node": "v22.24.0",
+  "model": { "contextWindow": 700045, "maxTokens": 16384 },
+  "tokens": "quarter",
+  "answerSummary": false,
+  "runs": [
+    {
+      "capMiB": 2867,
+      "round": 1,
+      "heapLimitMiB": 2915,
+      "turns": 10,
+      "logMiB": 10.8,
+      "problems": [],
+      "打開": {
+        "ms": 2894,
+        "value": { "openMs": 859, "history": "ok" },
+        "peak": {
+          "totalMiB": 423.5,
+          "nodePssMiB": 414.1,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 259.9,
+          "heapTotal": 292.7,
+          "external": 28.3,
+          "arrayBuffers": 24.4,
+          "apartMs": 63
+        },
+        "leafSilenceMs": { "n": 9, "min": 999.9, "median": 1034.1, "max": 1399.6 },
+        "overStall": 0,
+        "others": { "n": 9, "min": 284.1, "median": 421.7, "max": 1421.5 },
+        "maxPauseMs": 458
+      },
+      "budgets": [{ "budgetMiB": 248.6, "heapUsedMiB": 180.5 }],
+      "第一句": {
+        "ms": 3475,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 10.9,
+          "firstMs": 2262.4,
+          "totalMs": 2262.6,
+          "maxGapMs": 1219.9
+        },
+        "peak": {
+          "totalMiB": 546.5,
+          "nodePssMiB": 537.2,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 292.4,
+          "heapTotal": 326,
+          "external": 17.8,
+          "arrayBuffers": 13.9,
+          "apartMs": 71
+        },
+        "leafSilenceMs": { "n": 9, "min": 996.1, "median": 1849.8, "max": 1892.7 },
+        "overStall": 0,
+        "others": { "n": 10, "min": 283.7, "median": 1102.9, "max": 2128 },
+        "maxPauseMs": 948
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 342.2,
+      "maxExternalMiB": 28.3
+    },
+    {
+      "capMiB": 2867,
+      "round": 1,
+      "heapLimitMiB": 2915,
+      "turns": 47,
+      "logMiB": 50.5,
+      "problems": [],
+      "打開": {
+        "ms": 5898,
+        "value": { "openMs": 2832.9, "history": "ok" },
+        "peak": {
+          "totalMiB": 616.9,
+          "nodePssMiB": 607.6,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 412.8,
+          "heapTotal": 448.5,
+          "external": 63.7,
+          "arrayBuffers": 59.8,
+          "apartMs": 93
+        },
+        "leafSilenceMs": { "n": 9, "min": 1887.7, "median": 2314.3, "max": 2695.7 },
+        "overStall": 0,
+        "others": { "n": 18, "min": 272.6, "median": 1199.7, "max": 4038.7 },
+        "maxPauseMs": 1888
+      },
+      "budgets": [{ "budgetMiB": 248.4, "heapUsedMiB": 182.6 }],
+      "第一句": {
+        "ms": 10639,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 16.4,
+          "firstMs": 9425,
+          "totalMs": 9425.2,
+          "maxGapMs": 4932.4
+        },
+        "peak": {
+          "totalMiB": 1299.6,
+          "nodePssMiB": 1290.2,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 794.3,
+          "heapTotal": 951.9,
+          "external": 126.6,
+          "arrayBuffers": 122.7,
+          "apartMs": 48
+        },
+        "leafSilenceMs": { "n": 9, "min": 4066.3, "median": 4072.9, "max": 4073.1 },
+        "overStall": 0,
+        "others": { "n": 19, "min": 303.6, "median": 2139.1, "max": 6630.1 },
+        "maxPauseMs": 4037
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 951.9,
+      "maxExternalMiB": 126.6
+    },
+    {
+      "capMiB": 2867,
+      "round": 1,
+      "heapLimitMiB": 2915,
+      "turns": 93,
+      "logMiB": 99.9,
+      "problems": [],
+      "打開": {
+        "ms": 9123,
+        "value": { "openMs": 5077.3, "history": "ok" },
+        "peak": {
+          "totalMiB": 898.4,
+          "nodePssMiB": 889,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 638.7,
+          "heapTotal": 679.1,
+          "external": 113.2,
+          "arrayBuffers": 109.3,
+          "apartMs": 36
+        },
+        "leafSilenceMs": { "n": 9, "min": 3673.8, "median": 4098.2, "max": 4122.8 },
+        "overStall": 0,
+        "others": { "n": 19, "min": 560.5, "median": 954.1, "max": 6961.7 },
+        "maxPauseMs": 3643
+      },
+      "budgets": [{ "budgetMiB": 248.4, "heapUsedMiB": 183 }],
+      "第一句": {
+        "ms": 20131,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 20.6,
+          "firstMs": 18774.7,
+          "totalMs": 18775.1,
+          "maxGapMs": 9412
+        },
+        "peak": {
+          "totalMiB": 1718.5,
+          "nodePssMiB": 1709.2,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 1210.9,
+          "heapTotal": 1266.4,
+          "external": 167.1,
+          "arrayBuffers": 163.2,
+          "apartMs": 149
+        },
+        "leafSilenceMs": { "n": 9, "min": 7462.7, "median": 7526.5, "max": 7582.2 },
+        "overStall": 0,
+        "others": { "n": 36, "min": 1808.1, "median": 2174.5, "max": 10262.8 },
+        "maxPauseMs": 7407
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 1266.4,
+      "maxExternalMiB": 167.8
+    },
+    {
+      "capMiB": 2867,
+      "round": 1,
+      "heapLimitMiB": 2915,
+      "turns": 230,
+      "logMiB": 247.2,
+      "problems": ["格 3 第 6 輪：cut（fetch failed SocketError: other side closed）"],
+      "打開": {
+        "ms": 20045,
+        "value": { "openMs": 13482.7, "history": "ok" },
+        "peak": {
+          "totalMiB": 1306,
+          "nodePssMiB": 1296.7,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 1137.8,
+          "heapTotal": 1186.7,
+          "external": 13.3,
+          "arrayBuffers": 9.3,
+          "apartMs": 140
+        },
+        "leafSilenceMs": { "n": 9, "min": 9952.1, "median": 10056.8, "max": 10056.8 },
+        "overStall": 0,
+        "others": { "n": 22, "min": 349.9, "median": 1377.8, "max": 18031.4 },
+        "maxPauseMs": 9907
+      },
+      "budgets": [{ "budgetMiB": 247.6, "heapUsedMiB": 191.4 }],
+      "第一句": {
+        "ms": 53373,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 34.8,
+          "firstMs": 52140.2,
+          "totalMs": 52140.5,
+          "maxGapMs": 25523
+        },
+        "peak": {
+          "totalMiB": 3599.2,
+          "nodePssMiB": 3589.9,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 2600.5,
+          "heapTotal": 2681.8,
+          "external": 207.2,
+          "arrayBuffers": 101.7,
+          "apartMs": 235
+        },
+        "leafSilenceMs": { "n": 9, "min": 20509.1, "median": 20585.7, "max": 20667.9 },
+        "overStall": 9,
+        "others": { "n": 63, "min": 1186.9, "median": 4952.5, "max": 24876.5 },
+        "maxPauseMs": 20451
+      },
+      "outcome": "都成功",
+      "problemCount": 1,
+      "death": null,
+      "maxHeapTotalMiB": 2690,
+      "maxExternalMiB": 306.7
+    },
+    {
+      "capMiB": 2867,
+      "round": 1,
+      "heapLimitMiB": 2915,
+      "turns": 218,
+      "logMiB": 234.3,
+      "near": { "target": 0.95, "attempt": 1 },
+      "problems": [],
+      "打開": {
+        "ms": 20632,
+        "value": { "openMs": 13325.3, "history": "ok" },
+        "peak": {
+          "totalMiB": 1290.9,
+          "nodePssMiB": 1281.5,
+          "compositionsPssMiB": 9.4,
+          "heapUsed": 1110.8,
+          "heapTotal": 1163.2,
+          "external": 13.2,
+          "arrayBuffers": 9.3,
+          "apartMs": 77
+        },
+        "leafSilenceMs": { "n": 9, "min": 9436.1, "median": 9504.1, "max": 9504.1 },
+        "overStall": 0,
+        "others": { "n": 21, "min": 313.2, "median": 1015.5, "max": 17531.2 },
+        "maxPauseMs": 9387
+      },
+      "budgets": [{ "budgetMiB": 248.6, "heapUsedMiB": 180.8 }],
+      "第一句": {
+        "ms": 56997,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 36.8,
+          "firstMs": 55751.8,
+          "totalMs": 55752.1,
+          "maxGapMs": 27529.8
+        },
+        "peak": {
+          "totalMiB": 3673,
+          "nodePssMiB": 3663.6,
+          "compositionsPssMiB": 9.4,
+          "heapUsed": 2680.3,
+          "heapTotal": 2737.2,
+          "external": 196.3,
+          "arrayBuffers": 192.4,
+          "apartMs": 73
+        },
+        "leafSilenceMs": { "n": 9, "min": 22100.8, "median": 22181.2, "max": 22243.8 },
+        "overStall": 9,
+        "others": { "n": 63, "min": 2068.1, "median": 5356.3, "max": 27728 },
+        "maxPauseMs": 22028
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 2737.2,
+      "maxExternalMiB": 388
+    },
+    {
+      "capMiB": 1024,
+      "round": 1,
+      "heapLimitMiB": 1072,
+      "turns": 10,
+      "logMiB": 10.8,
+      "problems": [],
+      "打開": {
+        "ms": 3243,
+        "value": { "openMs": 1086.1, "history": "ok" },
+        "peak": {
+          "totalMiB": 347,
+          "nodePssMiB": 337.7,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 174.3,
+          "heapTotal": 234.2,
+          "external": 12.4,
+          "arrayBuffers": 8.5,
+          "apartMs": 106
+        },
+        "leafSilenceMs": { "n": 9, "min": 999, "median": 1195.7, "max": 1580.4 },
+        "overStall": 0,
+        "others": { "n": 9, "min": 318.5, "median": 767.4, "max": 1776.5 },
+        "maxPauseMs": 634
+      },
+      "budgets": [{ "budgetMiB": 84.3, "heapUsedMiB": 144.8 }],
+      "第一句": {
+        "ms": 3964,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 12.7,
+          "firstMs": 2709,
+          "totalMs": 2709.2,
+          "maxGapMs": 1404.8
+        },
+        "peak": {
+          "totalMiB": 501.5,
+          "nodePssMiB": 492.2,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 214,
+          "heapTotal": 269.2,
+          "external": 13,
+          "arrayBuffers": 9.1,
+          "apartMs": 76
+        },
+        "leafSilenceMs": { "n": 9, "min": 1077.5, "median": 1578.8, "max": 1578.8 },
+        "overStall": 0,
+        "others": { "n": 13, "min": 313.8, "median": 1171.3, "max": 2224.7 },
+        "maxPauseMs": 1038
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 327.2,
+      "maxExternalMiB": 21.1
+    },
+    {
+      "capMiB": 1024,
+      "round": 1,
+      "heapLimitMiB": 1072,
+      "turns": 47,
+      "logMiB": 50.5,
+      "problems": [],
+      "打開": {
+        "ms": 6420,
+        "value": { "openMs": 3109.1, "history": "ok" },
+        "peak": {
+          "totalMiB": 496.1,
+          "nodePssMiB": 487.7,
+          "compositionsPssMiB": 8.4,
+          "heapUsed": 245.5,
+          "heapTotal": 274.3,
+          "external": 4.2,
+          "arrayBuffers": 0.3,
+          "apartMs": 338
+        },
+        "leafSilenceMs": { "n": 9, "min": 2117, "median": 2216, "max": 2999.1 },
+        "overStall": 0,
+        "others": { "n": 19, "min": 287.4, "median": 907.4, "max": 4276.1 },
+        "maxPauseMs": 2087
+      },
+      "budgets": [{ "budgetMiB": 81.9, "heapUsedMiB": 171.3 }],
+      "第一句": {
+        "ms": 11078,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 17,
+          "firstMs": 9863.7,
+          "totalMs": 9864.1,
+          "maxGapMs": 5296.5
+        },
+        "peak": {
+          "totalMiB": 998.3,
+          "nodePssMiB": 988.9,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 682.8,
+          "heapTotal": 723.2,
+          "external": 86.6,
+          "arrayBuffers": 82.7,
+          "apartMs": 169
+        },
+        "leafSilenceMs": { "n": 9, "min": 4192.2, "median": 4267.6, "max": 4267.6 },
+        "overStall": 0,
+        "others": { "n": 20, "min": 337.1, "median": 2199.2, "max": 6295.7 },
+        "maxPauseMs": 4106
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 788.4,
+      "maxExternalMiB": 86.6
+    },
+    {
+      "capMiB": 1024,
+      "round": 1,
+      "heapLimitMiB": 1072,
+      "turns": 93,
+      "logMiB": 99.9,
+      "problems": [],
+      "打開": {
+        "ms": 1424,
+        "value": {
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"d8db7201-9f6f-47b2-954c-ae7ca0a9dd64\\\" 的日誌有 99.9 MiB，超過這個行程能收的 81.5 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}"
+        },
+        "peak": {
+          "totalMiB": 322.5,
+          "nodePssMiB": 313.6,
+          "compositionsPssMiB": 8.9,
+          "heapUsed": 110.2,
+          "heapTotal": 210.1,
+          "external": 7.4,
+          "arrayBuffers": 1.1,
+          "apartMs": 29
+        },
+        "leafSilenceMs": { "n": 9, "min": 987.9, "median": 1000.5, "max": 1017 },
+        "overStall": 0,
+        "others": { "n": 4, "min": 297.8, "median": 305.7, "max": 378 },
+        "maxPauseMs": 41
+      },
+      "budgets": [{ "budgetMiB": 81.5, "heapUsedMiB": 175.7 }],
+      "outcome": "被拒",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 214.1,
+      "maxExternalMiB": 7.4
+    },
+    {
+      "capMiB": 1024,
+      "round": 1,
+      "heapLimitMiB": 1072,
+      "turns": 230,
+      "logMiB": 247.2,
+      "problems": [],
+      "打開": {
+        "ms": 1403,
+        "value": {
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"1d306f95-2a78-4a7e-8cec-a8ab04ff003b\\\" 的日誌有 247.2 MiB，超過這個行程能收的 87.6 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}"
+        },
+        "peak": {
+          "totalMiB": 319.4,
+          "nodePssMiB": 310.5,
+          "compositionsPssMiB": 8.9,
+          "heapUsed": 119.4,
+          "heapTotal": 202.8,
+          "external": 4.5,
+          "arrayBuffers": 0.6,
+          "apartMs": 242
+        },
+        "leafSilenceMs": { "n": 9, "min": 985.3, "median": 1001.4, "max": 1010.4 },
+        "overStall": 0,
+        "others": { "n": 4, "min": 312.7, "median": 325.4, "max": 340.8 },
+        "maxPauseMs": 42
+      },
+      "budgets": [{ "budgetMiB": 87.6, "heapUsedMiB": 108.6 }],
+      "outcome": "被拒",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 208.3,
+      "maxExternalMiB": 9.2
+    },
+    {
+      "capMiB": 1024,
+      "round": 1,
+      "heapLimitMiB": 1072,
+      "turns": 77,
+      "logMiB": 82.7,
+      "near": { "target": 0.95, "attempt": 1 },
+      "problems": [],
+      "打開": {
+        "ms": 1417,
+        "value": {
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"ade49eaa-716b-4a70-9f11-79189657c89a\\\" 的日誌有 82.7 MiB，超過這個行程能收的 81.0 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}"
+        },
+        "peak": {
+          "totalMiB": 322.3,
+          "nodePssMiB": 313.5,
+          "compositionsPssMiB": 8.9,
+          "heapUsed": 109.9,
+          "heapTotal": 214.1,
+          "external": 7.7,
+          "arrayBuffers": 2.7,
+          "apartMs": 90
+        },
+        "leafSilenceMs": { "n": 9, "min": 998.5, "median": 1000.4, "max": 1009.1 },
+        "overStall": 0,
+        "others": { "n": 4, "min": 317, "median": 327.6, "max": 358.6 },
+        "maxPauseMs": 50
+      },
+      "budgets": [{ "budgetMiB": 81, "heapUsedMiB": 180.6 }],
+      "outcome": "被拒",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 217.6,
+      "maxExternalMiB": 7.7
+    },
+    {
+      "capMiB": 1024,
+      "round": 1,
+      "heapLimitMiB": 1072,
+      "turns": 67,
+      "logMiB": 72,
+      "near": { "target": 0.8999999999999999, "attempt": 2 },
+      "problems": [],
+      "打開": {
+        "ms": 7442,
+        "value": { "openMs": 3681.2, "history": "ok" },
+        "peak": {
+          "totalMiB": 539.8,
+          "nodePssMiB": 530.6,
+          "compositionsPssMiB": 9.2,
+          "heapUsed": 393.6,
+          "heapTotal": 420.7,
+          "external": 11.9,
+          "arrayBuffers": 7.9,
+          "apartMs": 27
+        },
+        "leafSilenceMs": { "n": 9, "min": 2553.4, "median": 2644.7, "max": 2996 },
+        "overStall": 0,
+        "others": { "n": 19, "min": 490.4, "median": 937.6, "max": 5229.1 },
+        "maxPauseMs": 2554
+      },
+      "budgets": [{ "budgetMiB": 81.3, "heapUsedMiB": 178.2 }],
+      "第一句": {
+        "ms": 15437,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 21.1,
+          "firstMs": 14202.7,
+          "totalMs": 14203.1,
+          "maxGapMs": 7514.9
+        },
+        "peak": {
+          "totalMiB": 1289.2,
+          "nodePssMiB": 1279.9,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 845,
+          "heapTotal": 881.5,
+          "external": 91.6,
+          "arrayBuffers": 87.7,
+          "apartMs": 438
+        },
+        "leafSilenceMs": { "n": 9, "min": 6014.1, "median": 6072.6, "max": 6073 },
+        "overStall": 0,
+        "others": { "n": 27, "min": 703.6, "median": 2676.1, "max": 9383.8 },
+        "maxPauseMs": 5981
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 932.7,
+      "maxExternalMiB": 94.1
+    },
+    {
+      "capMiB": 1024,
+      "round": 1,
+      "heapLimitMiB": 1072,
+      "turns": 68,
+      "logMiB": 73.1,
+      "near": { "target": 0.8999999999999999, "attempt": 3 },
+      "problems": [],
+      "打開": {
+        "ms": 7612,
+        "value": { "openMs": 4082.7, "history": "ok" },
+        "peak": {
+          "totalMiB": 559.2,
+          "nodePssMiB": 549.9,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 404.8,
+          "heapTotal": 438.2,
+          "external": 11.9,
+          "arrayBuffers": 7.9,
+          "apartMs": 88
+        },
+        "leafSilenceMs": { "n": 9, "min": 2722, "median": 2746.5, "max": 3137.7 },
+        "overStall": 0,
+        "others": { "n": 20, "min": 396.5, "median": 788, "max": 5175.4 },
+        "maxPauseMs": 2634
+      },
+      "budgets": [{ "budgetMiB": 85.2, "heapUsedMiB": 134.7 }],
+      "第一句": {
+        "ms": 14419,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 17,
+          "firstMs": 13197,
+          "totalMs": 13197.4,
+          "maxGapMs": 7251.5
+        },
+        "peak": {
+          "totalMiB": 1244.4,
+          "nodePssMiB": 1235.1,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 962.7,
+          "heapTotal": 985,
+          "external": 93.7,
+          "arrayBuffers": 89.8,
+          "apartMs": 104
+        },
+        "leafSilenceMs": { "n": 9, "min": 5859.5, "median": 5888.8, "max": 5888.9 },
+        "overStall": 0,
+        "others": { "n": 27, "min": 308.6, "median": 1670.5, "max": 8823.6 },
+        "maxPauseMs": 5830
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 985,
+      "maxExternalMiB": 94
+    },
+    {
+      "capMiB": 1024,
+      "round": 1,
+      "heapLimitMiB": 1072,
+      "turns": 71,
+      "logMiB": 76.3,
+      "near": { "target": 0.8999999999999999, "attempt": 4 },
+      "problems": [],
+      "打開": {
+        "ms": 7655,
+        "value": { "openMs": 4059.9, "history": "ok" },
+        "peak": {
+          "totalMiB": 543.1,
+          "nodePssMiB": 534.7,
+          "compositionsPssMiB": 8.4,
+          "heapUsed": 354.5,
+          "heapTotal": 385.7,
+          "external": 4.3,
+          "arrayBuffers": 0.4,
+          "apartMs": 812
+        },
+        "leafSilenceMs": { "n": 9, "min": 2748.5, "median": 2768.6, "max": 3127 },
+        "overStall": 0,
+        "others": { "n": 20, "min": 394.8, "median": 869.5, "max": 5111.3 },
+        "maxPauseMs": 2657
+      },
+      "budgets": [{ "budgetMiB": 86.6, "heapUsedMiB": 119.9 }],
+      "第一句": {
+        "ms": 15036,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 16.9,
+          "firstMs": 13722.7,
+          "totalMs": 13723,
+          "maxGapMs": 7175.8
+        },
+        "peak": {
+          "totalMiB": 1276.8,
+          "nodePssMiB": 1267.5,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 831.3,
+          "heapTotal": 868.7,
+          "external": 96.9,
+          "arrayBuffers": 93,
+          "apartMs": 281
+        },
+        "leafSilenceMs": { "n": 9, "min": 5768, "median": 5817.9, "max": 5818 },
+        "overStall": 0,
+        "others": { "n": 29, "min": 288.4, "median": 2396.5, "max": 8075.2 },
+        "maxPauseMs": 5750
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 970.5,
+      "maxExternalMiB": 99.3
+    },
+    {
+      "capMiB": 1024,
+      "round": 1,
+      "heapLimitMiB": 1072,
+      "turns": 72,
+      "logMiB": 77.4,
+      "near": { "target": 0.8999999999999999, "attempt": 5 },
+      "problems": [],
+      "打開": {
+        "ms": 7437,
+        "value": { "openMs": 3909.4, "history": "ok" },
+        "peak": {
+          "totalMiB": 566.1,
+          "nodePssMiB": 557.6,
+          "compositionsPssMiB": 8.4,
+          "heapUsed": 350.1,
+          "heapTotal": 389.2,
+          "external": 4.2,
+          "arrayBuffers": 0.3,
+          "apartMs": 635
+        },
+        "leafSilenceMs": { "n": 9, "min": 2774.4, "median": 3151.6, "max": 3639 },
+        "overStall": 0,
+        "others": { "n": 19, "min": 501.3, "median": 787.4, "max": 5291 },
+        "maxPauseMs": 2751
+      },
+      "budgets": [{ "budgetMiB": 87, "heapUsedMiB": 114.6 }],
+      "第一句": {
+        "ms": 14924,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 20.8,
+          "firstMs": 13703.5,
+          "totalMs": 13703.8,
+          "maxGapMs": 7251
+        },
+        "peak": {
+          "totalMiB": 1292.9,
+          "nodePssMiB": 1283.6,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 950.4,
+          "heapTotal": 962.1,
+          "external": 99.3,
+          "arrayBuffers": 95.3,
+          "apartMs": 26
+        },
+        "leafSilenceMs": { "n": 9, "min": 5772.7, "median": 5838.9, "max": 5839 },
+        "overStall": 0,
+        "others": { "n": 27, "min": 1590.5, "median": 2091.5, "max": 8096.7 },
+        "maxPauseMs": 5746
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 980.3,
+      "maxExternalMiB": 99.6
+    },
+    {
+      "capMiB": 768,
+      "round": 1,
+      "heapLimitMiB": 816,
+      "turns": 10,
+      "logMiB": 10.8,
+      "problems": [],
+      "打開": {
+        "ms": 2729,
+        "value": { "openMs": 833, "history": "ok" },
+        "peak": {
+          "totalMiB": 351.6,
+          "nodePssMiB": 342.3,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 170.2,
+          "heapTotal": 232.5,
+          "external": 12.2,
+          "arrayBuffers": 8.3,
+          "apartMs": 20
+        },
+        "leafSilenceMs": { "n": 9, "min": 999.8, "median": 1072.5, "max": 1338.6 },
+        "overStall": 0,
+        "others": { "n": 9, "min": 282.1, "median": 360.5, "max": 1243.9 },
+        "maxPauseMs": 478
+      },
+      "budgets": [{ "budgetMiB": 61, "heapUsedMiB": 144.7 }],
+      "第一句": {
+        "ms": 3311,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 11,
+          "firstMs": 2086.4,
+          "totalMs": 2086.6,
+          "maxGapMs": 1000.6
+        },
+        "peak": {
+          "totalMiB": 462.7,
+          "nodePssMiB": 453.4,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 215.6,
+          "heapTotal": 261.3,
+          "external": 16.9,
+          "arrayBuffers": 13,
+          "apartMs": 71
+        },
+        "leafSilenceMs": { "n": 9, "min": 1121.5, "median": 1591.9, "max": 1592 },
+        "overStall": 0,
+        "others": { "n": 9, "min": 315.7, "median": 861.6, "max": 1773.6 },
+        "maxPauseMs": 824
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 313,
+      "maxExternalMiB": 24.6
+    },
+    {
+      "capMiB": 768,
+      "round": 1,
+      "heapLimitMiB": 816,
+      "turns": 47,
+      "logMiB": 50.5,
+      "problems": [],
+      "打開": {
+        "ms": 5907,
+        "value": { "openMs": 2775, "history": "ok" },
+        "peak": {
+          "totalMiB": 457.2,
+          "nodePssMiB": 447.8,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 239.8,
+          "heapTotal": 291.6,
+          "external": 13,
+          "arrayBuffers": 9.1,
+          "apartMs": 35
+        },
+        "leafSilenceMs": { "n": 9, "min": 1903.1, "median": 2215.4, "max": 2731.9 },
+        "overStall": 0,
+        "others": { "n": 18, "min": 295.5, "median": 1286.3, "max": 3751.7 },
+        "maxPauseMs": 1877
+      },
+      "budgets": [{ "budgetMiB": 59.4, "heapUsedMiB": 163 }],
+      "第一句": {
+        "ms": 12882,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 16.9,
+          "firstMs": 11666.2,
+          "totalMs": 11666.5,
+          "maxGapMs": 5786.8
+        },
+        "peak": {
+          "totalMiB": 994,
+          "nodePssMiB": 984.7,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 458.8,
+          "heapTotal": 598.6,
+          "external": 4.2,
+          "arrayBuffers": 0.3,
+          "apartMs": 56
+        },
+        "leafSilenceMs": { "n": 9, "min": 4822.2, "median": 4829.1, "max": 4829.1 },
+        "overStall": 0,
+        "others": { "n": 27, "min": 377.6, "median": 2929.3, "max": 7693.5 },
+        "maxPauseMs": 4802
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 755.6,
+      "maxExternalMiB": 66.4
+    },
+    {
+      "capMiB": 768,
+      "round": 1,
+      "heapLimitMiB": 816,
+      "turns": 93,
+      "logMiB": 99.9,
+      "problems": [],
+      "打開": {
+        "ms": 1402,
+        "value": {
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"1daf9e21-a01a-4f9f-a040-b538bf056f89\\\" 的日誌有 99.9 MiB，超過這個行程能收的 60.6 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}"
+        },
+        "peak": {
+          "totalMiB": 299.6,
+          "nodePssMiB": 290.7,
+          "compositionsPssMiB": 8.9,
+          "heapUsed": 147.8,
+          "heapTotal": 186.8,
+          "external": 8.4,
+          "arrayBuffers": 4.4,
+          "apartMs": 153
+        },
+        "leafSilenceMs": { "n": 9, "min": 999.3, "median": 1006.5, "max": 1015.5 },
+        "overStall": 0,
+        "others": { "n": 4, "min": 281.6, "median": 296.3, "max": 349.3 },
+        "maxPauseMs": 44
+      },
+      "budgets": [{ "budgetMiB": 60.6, "heapUsedMiB": 149.4 }],
+      "outcome": "被拒",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 187.1,
+      "maxExternalMiB": 8.4
+    },
+    {
+      "capMiB": 768,
+      "round": 1,
+      "heapLimitMiB": 816,
+      "turns": 230,
+      "logMiB": 247.2,
+      "problems": [],
+      "打開": {
+        "ms": 1395,
+        "value": {
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"4f0892ca-02cf-4de9-b380-eedef562c3e5\\\" 的日誌有 247.2 MiB，超過這個行程能收的 59.6 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}"
+        },
+        "peak": {
+          "totalMiB": 314.8,
+          "nodePssMiB": 305.9,
+          "compositionsPssMiB": 8.9,
+          "heapUsed": 159.7,
+          "heapTotal": 202.6,
+          "external": 6.6,
+          "arrayBuffers": 2.6,
+          "apartMs": 183
+        },
+        "leafSilenceMs": { "n": 9, "min": 999, "median": 1013.4, "max": 1028.6 },
+        "overStall": 0,
+        "others": { "n": 4, "min": 287.8, "median": 317.9, "max": 329.5 },
+        "maxPauseMs": 39
+      },
+      "budgets": [{ "budgetMiB": 59.6, "heapUsedMiB": 160.9 }],
+      "outcome": "被拒",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 204.1,
+      "maxExternalMiB": 9.4
+    },
+    {
+      "capMiB": 768,
+      "round": 1,
+      "heapLimitMiB": 816,
+      "turns": 52,
+      "logMiB": 55.9,
+      "near": { "target": 0.95, "attempt": 1 },
+      "problems": [],
+      "打開": {
+        "ms": 6119,
+        "value": { "openMs": 2986.2, "history": "ok" },
+        "peak": {
+          "totalMiB": 485.4,
+          "nodePssMiB": 477,
+          "compositionsPssMiB": 8.4,
+          "heapUsed": 271.2,
+          "heapTotal": 308.4,
+          "external": 4.2,
+          "arrayBuffers": 0.3,
+          "apartMs": 466
+        },
+        "leafSilenceMs": { "n": 9, "min": 2037.5, "median": 2327, "max": 2719.2 },
+        "overStall": 0,
+        "others": { "n": 18, "min": 365.9, "median": 1346.7, "max": 4388.3 },
+        "maxPauseMs": 2001
+      },
+      "budgets": [{ "budgetMiB": 60.1, "heapUsedMiB": 155.2 }],
+      "第一句": {
+        "ms": 14538,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 18.3,
+          "firstMs": 13316.3,
+          "totalMs": 13316.6,
+          "maxGapMs": 6713.9
+        },
+        "peak": {
+          "totalMiB": 1133.2,
+          "nodePssMiB": 1123.9,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 580.4,
+          "heapTotal": 649.6,
+          "external": 49.9,
+          "arrayBuffers": 46,
+          "apartMs": 145
+        },
+        "leafSilenceMs": { "n": 9, "min": 5239.4, "median": 5319.3, "max": 5319.5 },
+        "overStall": 0,
+        "others": { "n": 29, "min": 300.5, "median": 3220.9, "max": 8506.9 },
+        "maxPauseMs": 5214
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 784.8,
+      "maxExternalMiB": 68.3
+    },
+    {
+      "capMiB": 512,
+      "round": 1,
+      "heapLimitMiB": 560,
+      "turns": 10,
+      "logMiB": 10.8,
+      "problems": [],
+      "打開": {
+        "ms": 2738,
+        "value": { "openMs": 806.4, "history": "ok" },
+        "peak": {
+          "totalMiB": 344.4,
+          "nodePssMiB": 335.1,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 178.1,
+          "heapTotal": 211.7,
+          "external": 22.5,
+          "arrayBuffers": 18.6,
+          "apartMs": 84
+        },
+        "leafSilenceMs": { "n": 9, "min": 999.9, "median": 1064.2, "max": 1319.1 },
+        "overStall": 0,
+        "others": { "n": 9, "min": 283.6, "median": 375.6, "max": 1261.5 },
+        "maxPauseMs": 421
+      },
+      "budgets": [{ "budgetMiB": 40.6, "heapUsedMiB": 113.9 }],
+      "第一句": {
+        "ms": 3304,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 11.8,
+          "firstMs": 2091.9,
+          "totalMs": 2092.1,
+          "maxGapMs": 1024.1
+        },
+        "peak": {
+          "totalMiB": 501.8,
+          "nodePssMiB": 492.4,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 311.4,
+          "heapTotal": 366.3,
+          "external": 25.3,
+          "arrayBuffers": 21.4,
+          "apartMs": 130
+        },
+        "leafSilenceMs": { "n": 9, "min": 1032.2, "median": 1639.5, "max": 1639.5 },
+        "overStall": 0,
+        "others": { "n": 9, "min": 277.6, "median": 979.1, "max": 1774.3 },
+        "maxPauseMs": 834
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 366.3,
+      "maxExternalMiB": 25.3
+    },
+    {
+      "capMiB": 512,
+      "round": 1,
+      "heapLimitMiB": 560,
+      "turns": 47,
+      "logMiB": 50.5,
+      "problems": [],
+      "打開": {
+        "ms": 1413,
+        "value": {
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"56fc301f-ec01-47d3-89ad-384126434902\\\" 的日誌有 50.5 MiB，超過這個行程能收的 38.3 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}"
+        },
+        "peak": {
+          "totalMiB": 291.3,
+          "nodePssMiB": 282.3,
+          "compositionsPssMiB": 8.9,
+          "heapUsed": 138.7,
+          "heapTotal": 176.8,
+          "external": 6.1,
+          "arrayBuffers": 2.1,
+          "apartMs": 18
+        },
+        "leafSilenceMs": { "n": 9, "min": 977.7, "median": 1000.3, "max": 1020.5 },
+        "overStall": 0,
+        "others": { "n": 4, "min": 313.5, "median": 314.2, "max": 356.6 },
+        "maxPauseMs": 44
+      },
+      "budgets": [{ "budgetMiB": 38.3, "heapUsedMiB": 138.7 }],
+      "outcome": "被拒",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 177.6,
+      "maxExternalMiB": 6.1
+    },
+    {
+      "capMiB": 512,
+      "round": 1,
+      "heapLimitMiB": 560,
+      "turns": 93,
+      "logMiB": 99.9,
+      "problems": [],
+      "打開": {
+        "ms": 1397,
+        "value": {
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"22e406bc-a000-473d-93a4-afe4a1ac3934\\\" 的日誌有 99.9 MiB，超過這個行程能收的 36.8 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}"
+        },
+        "peak": {
+          "totalMiB": 306.1,
+          "nodePssMiB": 297.2,
+          "compositionsPssMiB": 8.9,
+          "heapUsed": 154.5,
+          "heapTotal": 194.8,
+          "external": 8.7,
+          "arrayBuffers": 4.8,
+          "apartMs": 160
+        },
+        "leafSilenceMs": { "n": 9, "min": 959.6, "median": 1004.2, "max": 1018.3 },
+        "overStall": 0,
+        "others": { "n": 4, "min": 291.3, "median": 298.8, "max": 321.6 },
+        "maxPauseMs": 35
+      },
+      "budgets": [{ "budgetMiB": 36.8, "heapUsedMiB": 155.1 }],
+      "outcome": "被拒",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 194.8,
+      "maxExternalMiB": 8.8
+    },
+    {
+      "capMiB": 512,
+      "round": 1,
+      "heapLimitMiB": 560,
+      "turns": 230,
+      "logMiB": 247.2,
+      "problems": [],
+      "打開": {
+        "ms": 1406,
+        "value": {
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"ddf6806e-0ee7-439b-9661-70b681d72d22\\\" 的日誌有 247.2 MiB，超過這個行程能收的 37.0 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}"
+        },
+        "peak": {
+          "totalMiB": 302.6,
+          "nodePssMiB": 293.7,
+          "compositionsPssMiB": 8.9,
+          "heapUsed": 158.2,
+          "heapTotal": 191.1,
+          "external": 6.7,
+          "arrayBuffers": 2.8,
+          "apartMs": 25
+        },
+        "leafSilenceMs": { "n": 9, "min": 1000.2, "median": 1000.5, "max": 1002.5 },
+        "overStall": 0,
+        "others": { "n": 4, "min": 289.9, "median": 303, "max": 343.4 },
+        "maxPauseMs": 40
+      },
+      "budgets": [{ "budgetMiB": 37, "heapUsedMiB": 153.5 }],
+      "outcome": "被拒",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 191.1,
+      "maxExternalMiB": 6.8
+    },
+    {
+      "capMiB": 512,
+      "round": 1,
+      "heapLimitMiB": 560,
+      "turns": 32,
+      "logMiB": 34.4,
+      "near": { "target": 0.95, "attempt": 1 },
+      "problems": [],
+      "打開": {
+        "ms": 5530,
+        "value": { "openMs": 2325, "history": "ok" },
+        "peak": {
+          "totalMiB": 412.9,
+          "nodePssMiB": 403.6,
+          "compositionsPssMiB": 9.4,
+          "heapUsed": 232.7,
+          "heapTotal": 264.5,
+          "external": 11.9,
+          "arrayBuffers": 8,
+          "apartMs": 104
+        },
+        "leafSilenceMs": { "n": 9, "min": 1708.5, "median": 1807.7, "max": 2214 },
+        "overStall": 0,
+        "others": { "n": 17, "min": 315.3, "median": 1462.5, "max": 3444.5 },
+        "maxPauseMs": 1505
+      },
+      "budgets": [{ "budgetMiB": 37.4, "heapUsedMiB": 148.3 }],
+      "第一句": {
+        "ms": 8937,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 25.1,
+          "firstMs": 7717.3,
+          "totalMs": 7717.6,
+          "maxGapMs": 3822.9
+        },
+        "peak": {
+          "totalMiB": 700.7,
+          "nodePssMiB": 691.3,
+          "compositionsPssMiB": 9.4,
+          "heapUsed": 511.9,
+          "heapTotal": 530.7,
+          "external": 46.4,
+          "arrayBuffers": 42.5,
+          "apartMs": 21
+        },
+        "leafSilenceMs": { "n": 9, "min": 3138.2, "median": 3845.6, "max": 3845.6 },
+        "overStall": 0,
+        "others": { "n": 20, "min": 378, "median": 2340.7, "max": 4853.7 },
+        "maxPauseMs": 3112
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 530.7,
+      "maxExternalMiB": 46.5
+    },
+    {
+      "capMiB": 384,
+      "round": 1,
+      "heapLimitMiB": 432,
+      "turns": 10,
+      "logMiB": 10.8,
+      "problems": [],
+      "打開": {
+        "ms": 3000,
+        "value": { "openMs": 858.6, "history": "ok" },
+        "peak": {
+          "totalMiB": 338.4,
+          "nodePssMiB": 329.1,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 157.7,
+          "heapTotal": 218.2,
+          "external": 12.3,
+          "arrayBuffers": 8.3,
+          "apartMs": 89
+        },
+        "leafSilenceMs": { "n": 9, "min": 999.6, "median": 1167.1, "max": 1368.5 },
+        "overStall": 0,
+        "others": { "n": 9, "min": 292.6, "median": 410.1, "max": 1518.6 },
+        "maxPauseMs": 421
+      },
+      "budgets": [{ "budgetMiB": 26, "heapUsedMiB": 145.7 }],
+      "第一句": {
+        "ms": 3378,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 18.5,
+          "firstMs": 2166,
+          "totalMs": 2166.2,
+          "maxGapMs": 1032
+        },
+        "peak": {
+          "totalMiB": 443.5,
+          "nodePssMiB": 434.1,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 264.1,
+          "heapTotal": 301.7,
+          "external": 22.1,
+          "arrayBuffers": 18.1,
+          "apartMs": 30
+        },
+        "leafSilenceMs": { "n": 9, "min": 1085.9, "median": 1787, "max": 1787 },
+        "overStall": 0,
+        "others": { "n": 10, "min": 292.7, "median": 1053.8, "max": 1857.4 },
+        "maxPauseMs": 810
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 301.7,
+      "maxExternalMiB": 22.5
+    },
+    {
+      "capMiB": 384,
+      "round": 1,
+      "heapLimitMiB": 432,
+      "turns": 47,
+      "logMiB": 50.5,
+      "problems": [],
+      "打開": {
+        "ms": 1409,
+        "value": {
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"077fdc90-36e2-4451-9a51-8fb77c122586\\\" 的日誌有 50.5 MiB，超過這個行程能收的 28.3 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}"
+        },
+        "peak": {
+          "totalMiB": 302.5,
+          "nodePssMiB": 293.6,
+          "compositionsPssMiB": 8.9,
+          "heapUsed": 125,
+          "heapTotal": 194.8,
+          "external": 4.6,
+          "arrayBuffers": 0.7,
+          "apartMs": 228
+        },
+        "leafSilenceMs": { "n": 9, "min": 1000.6, "median": 1001, "max": 1020.5 },
+        "overStall": 0,
+        "others": { "n": 4, "min": 291.4, "median": 298.4, "max": 367.2 },
+        "maxPauseMs": 39
+      },
+      "budgets": [{ "budgetMiB": 28.3, "heapUsedMiB": 121.2 }],
+      "outcome": "被拒",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 195.1,
+      "maxExternalMiB": 6.6
+    },
+    {
+      "capMiB": 384,
+      "round": 1,
+      "heapLimitMiB": 432,
+      "turns": 93,
+      "logMiB": 99.9,
+      "problems": [],
+      "打開": {
+        "ms": 1413,
+        "value": {
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"6f57a0b2-181f-4036-b8c2-c86c3a0b9cd7\\\" 的日誌有 99.9 MiB，超過這個行程能收的 25.3 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}"
+        },
+        "peak": {
+          "totalMiB": 296.3,
+          "nodePssMiB": 287.4,
+          "compositionsPssMiB": 8.9,
+          "heapUsed": 111.1,
+          "heapTotal": 189.3,
+          "external": 4.4,
+          "arrayBuffers": 0.5,
+          "apartMs": 9
+        },
+        "leafSilenceMs": { "n": 9, "min": 995.7, "median": 1000.5, "max": 1015.1 },
+        "overStall": 0,
+        "others": { "n": 4, "min": 295.6, "median": 302, "max": 319.3 },
+        "maxPauseMs": 35
+      },
+      "budgets": [{ "budgetMiB": 25.3, "heapUsedMiB": 153.3 }],
+      "outcome": "被拒",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 189.3,
+      "maxExternalMiB": 8.3
+    },
+    {
+      "capMiB": 384,
+      "round": 1,
+      "heapLimitMiB": 432,
+      "turns": 230,
+      "logMiB": 247.2,
+      "problems": [],
+      "打開": {
+        "ms": 1444,
+        "value": {
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"d856f1f6-d882-4e5a-8ca8-db6e964df96a\\\" 的日誌有 247.2 MiB，超過這個行程能收的 25.6 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}"
+        },
+        "peak": {
+          "totalMiB": 298.8,
+          "nodePssMiB": 289.9,
+          "compositionsPssMiB": 8.9,
+          "heapUsed": 152.6,
+          "heapTotal": 189.6,
+          "external": 6.6,
+          "arrayBuffers": 2.7,
+          "apartMs": 158
+        },
+        "leafSilenceMs": { "n": 9, "min": 1000.6, "median": 1000.9, "max": 1001.9 },
+        "overStall": 0,
+        "others": { "n": 4, "min": 281.7, "median": 294.5, "max": 378.5 },
+        "maxPauseMs": 43
+      },
+      "budgets": [{ "budgetMiB": 25.6, "heapUsedMiB": 150.6 }],
+      "outcome": "被拒",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 189.8,
+      "maxExternalMiB": 9.5
+    },
+    {
+      "capMiB": 384,
+      "round": 1,
+      "heapLimitMiB": 432,
+      "turns": 22,
+      "logMiB": 23.7,
+      "near": { "target": 0.95, "attempt": 1 },
+      "problems": [],
+      "打開": {
+        "ms": 3957,
+        "value": { "openMs": 1544.8, "history": "ok" },
+        "peak": {
+          "totalMiB": 378.3,
+          "nodePssMiB": 369,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 208.6,
+          "heapTotal": 237.1,
+          "external": 12,
+          "arrayBuffers": 8.1,
+          "apartMs": 25
+        },
+        "leafSilenceMs": { "n": 9, "min": 1156.3, "median": 1520.7, "max": 1625.9 },
+        "overStall": 0,
+        "others": { "n": 12, "min": 287.3, "median": 951.4, "max": 2267.6 },
+        "maxPauseMs": 963
+      },
+      "budgets": [{ "budgetMiB": 25.4, "heapUsedMiB": 152.7 }],
+      "第一句": {
+        "ms": 6081,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 13.4,
+          "firstMs": 4812.7,
+          "totalMs": 4813.4,
+          "maxGapMs": 2279.4
+        },
+        "peak": {
+          "totalMiB": 566.1,
+          "nodePssMiB": 556.8,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 266.5,
+          "heapTotal": 306.5,
+          "external": 13.9,
+          "arrayBuffers": 10,
+          "apartMs": 160
+        },
+        "leafSilenceMs": { "n": 9, "min": 1780, "median": 2718.4, "max": 2718.5 },
+        "overStall": 0,
+        "others": { "n": 18, "min": 299.2, "median": 2031.3, "max": 3816.9 },
+        "maxPauseMs": 1739
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 390.5,
+      "maxExternalMiB": 32.7
+    },
+    {
+      "capMiB": 256,
+      "round": 1,
+      "heapLimitMiB": 304,
+      "turns": 10,
+      "logMiB": 10.8,
+      "problems": [],
+      "打開": {
+        "ms": 2753,
+        "value": { "openMs": 790, "history": "ok" },
+        "peak": {
+          "totalMiB": 349.5,
+          "nodePssMiB": 340.2,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 178.7,
+          "heapTotal": 218.8,
+          "external": 22.5,
+          "arrayBuffers": 18.6,
+          "apartMs": 96
+        },
+        "leafSilenceMs": { "n": 9, "min": 1000.1, "median": 1024.1, "max": 1044 },
+        "overStall": 0,
+        "others": { "n": 9, "min": 280, "median": 357.9, "max": 1275.3 },
+        "maxPauseMs": 396
+      },
+      "budgets": [{ "budgetMiB": 13.5, "heapUsedMiB": 155.3 }],
+      "第一句": {
+        "ms": 3492,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 12.2,
+          "firstMs": 2279.2,
+          "totalMs": 2279.5,
+          "maxGapMs": 1033.6
+        },
+        "peak": {
+          "totalMiB": 385.2,
+          "nodePssMiB": 375.9,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 220.8,
+          "heapTotal": 233.3,
+          "external": 13.1,
+          "arrayBuffers": 9.2,
+          "apartMs": 118
+        },
+        "leafSilenceMs": { "n": 9, "min": 999.1, "median": 1511.1, "max": 1689.6 },
+        "overStall": 0,
+        "others": { "n": 9, "min": 319.6, "median": 1170.8, "max": 1701.8 },
+        "maxPauseMs": 802
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 278.8,
+      "maxExternalMiB": 22.5
+    },
+    {
+      "capMiB": 256,
+      "round": 1,
+      "heapLimitMiB": 304,
+      "turns": 47,
+      "logMiB": 50.5,
+      "problems": [],
+      "打開": {
+        "ms": 1397,
+        "value": {
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"d6d4f8c1-f64e-4f3f-b6fd-b574c6498d3a\\\" 的日誌有 50.5 MiB，超過這個行程能收的 14.8 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}"
+        },
+        "peak": {
+          "totalMiB": 293.4,
+          "nodePssMiB": 284.6,
+          "compositionsPssMiB": 8.9,
+          "heapUsed": 140.1,
+          "heapTotal": 182.3,
+          "external": 18,
+          "arrayBuffers": 14.1,
+          "apartMs": 153
+        },
+        "leafSilenceMs": { "n": 9, "min": 885.2, "median": 999.6, "max": 1000.9 },
+        "overStall": 0,
+        "others": { "n": 4, "min": 290.6, "median": 329, "max": 361.1 },
+        "maxPauseMs": 40
+      },
+      "budgets": [{ "budgetMiB": 14.8, "heapUsedMiB": 140.7 }],
+      "outcome": "被拒",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 182.3,
+      "maxExternalMiB": 18.1
+    },
+    {
+      "capMiB": 256,
+      "round": 1,
+      "heapLimitMiB": 304,
+      "turns": 93,
+      "logMiB": 99.9,
+      "problems": [],
+      "打開": {
+        "ms": 1376,
+        "value": {
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"c7595860-2094-4821-b327-9cb548dfe699\\\" 的日誌有 99.9 MiB，超過這個行程能收的 14.2 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}"
+        },
+        "peak": {
+          "totalMiB": 297,
+          "nodePssMiB": 288.1,
+          "compositionsPssMiB": 8.9,
+          "heapUsed": 145.5,
+          "heapTotal": 186.3,
+          "external": 6.5,
+          "arrayBuffers": 2.6,
+          "apartMs": 44
+        },
+        "leafSilenceMs": { "n": 9, "min": 883.3, "median": 1000.3, "max": 1014.1 },
+        "overStall": 0,
+        "others": { "n": 4, "min": 274.3, "median": 293.1, "max": 339.7 },
+        "maxPauseMs": 35
+      },
+      "budgets": [{ "budgetMiB": 14.2, "heapUsedMiB": 147.6 }],
+      "outcome": "被拒",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 187.1,
+      "maxExternalMiB": 6.6
+    },
+    {
+      "capMiB": 256,
+      "round": 1,
+      "heapLimitMiB": 304,
+      "turns": 230,
+      "logMiB": 247.2,
+      "problems": [],
+      "打開": {
+        "ms": 1401,
+        "value": {
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"ab88da3e-3806-494f-a9d9-4e639def1737\\\" 的日誌有 247.2 MiB，超過這個行程能收的 14.3 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}"
+        },
+        "peak": {
+          "totalMiB": 294.7,
+          "nodePssMiB": 285.8,
+          "compositionsPssMiB": 8.9,
+          "heapUsed": 121.9,
+          "heapTotal": 187.1,
+          "external": 4.4,
+          "arrayBuffers": 0.5,
+          "apartMs": 22
+        },
+        "leafSilenceMs": { "n": 9, "min": 999.8, "median": 1000.4, "max": 1014.4 },
+        "overStall": 0,
+        "others": { "n": 4, "min": 306.4, "median": 336.1, "max": 350.5 },
+        "maxPauseMs": 39
+      },
+      "budgets": [{ "budgetMiB": 14.3, "heapUsedMiB": 147.2 }],
+      "outcome": "被拒",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 187.1,
+      "maxExternalMiB": 16.5
+    },
+    {
+      "capMiB": 256,
+      "round": 1,
+      "heapLimitMiB": 304,
+      "turns": 12,
+      "logMiB": 12.9,
+      "near": { "target": 0.95, "attempt": 1 },
+      "problems": [],
+      "打開": {
+        "ms": 3053,
+        "value": { "openMs": 944.6, "history": "ok" },
+        "peak": {
+          "totalMiB": 336.8,
+          "nodePssMiB": 327.5,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 178,
+          "heapTotal": 217.3,
+          "external": 12.3,
+          "arrayBuffers": 8.4,
+          "apartMs": 127
+        },
+        "leafSilenceMs": { "n": 9, "min": 1000.6, "median": 1087, "max": 1275.8 },
+        "overStall": 0,
+        "others": { "n": 9, "min": 312.2, "median": 456.3, "max": 1570.6 },
+        "maxPauseMs": 506
+      },
+      "budgets": [{ "budgetMiB": 14.5, "heapUsedMiB": 144.6 }],
+      "第一句": {
+        "ms": 4659,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 10.1,
+          "firstMs": 3435,
+          "totalMs": 3435.2,
+          "maxGapMs": 1641.9
+        },
+        "peak": {
+          "totalMiB": 417.4,
+          "nodePssMiB": 408.1,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 227.4,
+          "heapTotal": 238.9,
+          "external": 9.1,
+          "arrayBuffers": 5.2,
+          "apartMs": 175
+        },
+        "leafSilenceMs": { "n": 9, "min": 1120.5, "median": 2056.3, "max": 2056.4 },
+        "overStall": 0,
+        "others": { "n": 14, "min": 318.3, "median": 1397.4, "max": 2170.9 },
+        "maxPauseMs": 1109
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 261.4,
+      "maxExternalMiB": 17.2
+    },
+    {
+      "capMiB": 256,
+      "round": 1,
+      "heapLimitMiB": 304,
+      "turns": 12,
+      "logMiB": 12.9,
+      "near": { "target": 0.95, "attempt": 2 },
+      "problems": [],
+      "打開": {
+        "ms": 2989,
+        "value": { "openMs": 997, "history": "ok" },
+        "peak": {
+          "totalMiB": 339.2,
+          "nodePssMiB": 329.9,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 169.1,
+          "heapTotal": 219.3,
+          "external": 12.3,
+          "arrayBuffers": 8.4,
+          "apartMs": 74
+        },
+        "leafSilenceMs": { "n": 9, "min": 999.6, "median": 1030.7, "max": 1341.4 },
+        "overStall": 0,
+        "others": { "n": 9, "min": 285.4, "median": 399.5, "max": 1241.9 },
+        "maxPauseMs": 539
+      },
+      "budgets": [{ "budgetMiB": 14.4, "heapUsedMiB": 145.7 }],
+      "第一句": {
+        "ms": 4154,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 11.3,
+          "firstMs": 2935.5,
+          "totalMs": 2935.8,
+          "maxGapMs": 1413.8
+        },
+        "peak": {
+          "totalMiB": 412,
+          "nodePssMiB": 402.7,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 239.1,
+          "heapTotal": 261.1,
+          "external": 9.2,
+          "arrayBuffers": 5.2,
+          "apartMs": 106
+        },
+        "leafSilenceMs": { "n": 9, "min": 1113, "median": 2011.8, "max": 2013.1 },
+        "overStall": 0,
+        "others": { "n": 12, "min": 284.1, "median": 1800.8, "max": 2775.3 },
+        "maxPauseMs": 1089
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 261.1,
+      "maxExternalMiB": 20
+    },
+    {
+      "capMiB": 256,
+      "round": 1,
+      "heapLimitMiB": 304,
+      "turns": 12,
+      "logMiB": 12.9,
+      "near": { "target": 0.95, "attempt": 3 },
+      "problems": [],
+      "打開": {
+        "ms": 3078,
+        "value": { "openMs": 987.7, "history": "ok" },
+        "peak": {
+          "totalMiB": 339.2,
+          "nodePssMiB": 329.9,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 162.4,
+          "heapTotal": 214.7,
+          "external": 12.1,
+          "arrayBuffers": 8.1,
+          "apartMs": 11
+        },
+        "leafSilenceMs": { "n": 9, "min": 1002.2, "median": 1019.9, "max": 1429.8 },
+        "overStall": 0,
+        "others": { "n": 9, "min": 289, "median": 498.8, "max": 1602.8 },
+        "maxPauseMs": 549
+      },
+      "budgets": [{ "budgetMiB": 14.9, "heapUsedMiB": 139.6 }],
+      "第一句": {
+        "ms": 4315,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 11.7,
+          "firstMs": 3098.7,
+          "totalMs": 3099,
+          "maxGapMs": 1459.2
+        },
+        "peak": {
+          "totalMiB": 404.5,
+          "nodePssMiB": 395.2,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 252.3,
+          "heapTotal": 259.6,
+          "external": 25.3,
+          "arrayBuffers": 21.4,
+          "apartMs": 0
+        },
+        "leafSilenceMs": { "n": 9, "min": 1022, "median": 1393.7, "max": 1916.7 },
+        "overStall": 0,
+        "others": { "n": 13, "min": 295.6, "median": 1615.2, "max": 2863.6 },
+        "maxPauseMs": 998
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 271.5,
+      "maxExternalMiB": 25.3
+    },
+    {
+      "capMiB": 256,
+      "round": 1,
+      "heapLimitMiB": 304,
+      "turns": 13,
+      "logMiB": 14,
+      "near": { "target": 0.95, "attempt": 4 },
+      "problems": [
+        "格 2 第 6 輪：cut（terminated SocketError: other side closed）",
+        "格 4 第 6 輪：cut（terminated SocketError: other side closed）",
+        "格 5 第 6 輪：cut（terminated SocketError: other side closed）",
+        "格 3 第 6 輪：cut（terminated SocketError: other side closed）",
+        "格 8 第 6 輪：cut（fetch failed SocketError: other side closed）"
+      ],
+      "打開": {
+        "ms": 3236,
+        "value": { "openMs": 1156.1, "history": "ok" },
+        "peak": {
+          "totalMiB": 346.4,
+          "nodePssMiB": 337.1,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 180.1,
+          "heapTotal": 227.4,
+          "external": 12.4,
+          "arrayBuffers": 8.5,
+          "apartMs": 13
+        },
+        "leafSilenceMs": { "n": 9, "min": 1000.9, "median": 1216.4, "max": 1346 },
+        "overStall": 0,
+        "others": { "n": 9, "min": 301.5, "median": 692, "max": 1526.9 },
+        "maxPauseMs": 602
+      },
+      "budgets": [{ "budgetMiB": 14.4, "heapUsedMiB": 145.1 }],
+      "第一句": {
+        "ms": 2088,
+        "peak": {
+          "totalMiB": 406.4,
+          "nodePssMiB": 397,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 235.8,
+          "heapTotal": 278.9,
+          "external": 14.9,
+          "arrayBuffers": 11,
+          "apartMs": 75
+        },
+        "leafSilenceMs": { "n": 9, "min": 1165.2, "median": 2057.3, "max": 2057.3 },
+        "overStall": 0,
+        "others": { "n": 8, "min": 234, "median": 980.3, "max": 2034.7 }
+      },
+      "outcome": "送第一句時死掉",
+      "problemCount": 7,
+      "death": {
+        "step": "第一句",
+        "code": null,
+        "signal": "SIGABRT",
+        "fatal": [
+          "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory"
+        ],
+        "lastGc": [
+          "[27018:0x1792c000]    18908 ms: Scavenge (reduce) (interleaved) 246.5 (254.1) -> 246.4 (254.1) MB, pooled: 0 MB, 1.84 / 0.00 ms  (average mu = 0.964, current mu = 0.558) allocation failure; ",
+          "[27018:0x1792c000]    18970 ms: Mark-Compact (reduce) 257.7 (264.4) -> 244.0 (262.9) MB, pooled: 0 MB, 50.77 / 0.01 ms  (+ 0.1 ms in 0 steps since start of marking, biggest step 0.0 ms, walltime since start of marking 86 ms) (average mu = 0.925, current m"
+        ],
+        "last": { "heapUsed": 235.8, "heapTotal": 278.9, "external": 14.9, "arrayBuffers": 11 }
+      },
+      "maxHeapTotalMiB": 278.9,
+      "maxExternalMiB": 18.3
+    },
+    {
+      "capMiB": 256,
+      "round": 2,
+      "heapLimitMiB": 304,
+      "turns": 230,
+      "logMiB": 247.2,
+      "problems": [],
+      "打開": {
+        "ms": 1408,
+        "value": {
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"0215f9fc-74ab-44bc-b7ee-53e5dffb9c87\\\" 的日誌有 247.2 MiB，超過這個行程能收的 16.4 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}"
+        },
+        "peak": {
+          "totalMiB": 305.4,
+          "nodePssMiB": 296.6,
+          "compositionsPssMiB": 8.9,
+          "heapUsed": 111.6,
+          "heapTotal": 161.6,
+          "external": 4.4,
+          "arrayBuffers": 0.5,
+          "apartMs": 91
+        },
+        "leafSilenceMs": { "n": 9, "min": 855, "median": 1000.5, "max": 1004.6 },
+        "overStall": 0,
+        "others": { "n": 4, "min": 276.3, "median": 305.8, "max": 333.9 },
+        "maxPauseMs": 39
+      },
+      "budgets": [{ "budgetMiB": 16.4, "heapUsedMiB": 123.9 }],
+      "outcome": "被拒",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 191.1,
+      "maxExternalMiB": 9
+    },
+    {
+      "capMiB": 256,
+      "round": 2,
+      "heapLimitMiB": 304,
+      "turns": 93,
+      "logMiB": 99.9,
+      "problems": [],
+      "打開": {
+        "ms": 1380,
+        "value": {
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"5d08e367-f30e-4f6b-a6f9-5aded3693a05\\\" 的日誌有 99.9 MiB，超過這個行程能收的 14.1 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}"
+        },
+        "peak": {
+          "totalMiB": 301.3,
+          "nodePssMiB": 292.4,
+          "compositionsPssMiB": 8.9,
+          "heapUsed": 150.2,
+          "heapTotal": 189.6,
+          "external": 6.6,
+          "arrayBuffers": 2.6,
+          "apartMs": 199
+        },
+        "leafSilenceMs": { "n": 9, "min": 998.9, "median": 999.8, "max": 1013.9 },
+        "overStall": 0,
+        "others": { "n": 4, "min": 288.6, "median": 309.9, "max": 340.9 },
+        "maxPauseMs": 42
+      },
+      "budgets": [{ "budgetMiB": 14.1, "heapUsedMiB": 148.5 }],
+      "outcome": "被拒",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 189.6,
+      "maxExternalMiB": 6.6
+    },
+    {
+      "capMiB": 256,
+      "round": 2,
+      "heapLimitMiB": 304,
+      "turns": 47,
+      "logMiB": 50.5,
+      "problems": [],
+      "打開": {
+        "ms": 1409,
+        "value": {
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"b832d857-526e-48e1-aafc-ebe3c6231929\\\" 的日誌有 50.5 MiB，超過這個行程能收的 14.0 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}"
+        },
+        "peak": {
+          "totalMiB": 301.6,
+          "nodePssMiB": 292.7,
+          "compositionsPssMiB": 8.9,
+          "heapUsed": 148.9,
+          "heapTotal": 190.1,
+          "external": 22.1,
+          "arrayBuffers": 18.2,
+          "apartMs": 170
+        },
+        "leafSilenceMs": { "n": 9, "min": 1000.1, "median": 1016.6, "max": 1020 },
+        "overStall": 0,
+        "others": { "n": 4, "min": 277, "median": 311.7, "max": 352.7 },
+        "maxPauseMs": 35
+      },
+      "budgets": [{ "budgetMiB": 14, "heapUsedMiB": 150.1 }],
+      "outcome": "被拒",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 191.8,
+      "maxExternalMiB": 22.1
+    },
+    {
+      "capMiB": 256,
+      "round": 2,
+      "heapLimitMiB": 304,
+      "turns": 10,
+      "logMiB": 10.8,
+      "problems": [],
+      "打開": {
+        "ms": 3046,
+        "value": { "openMs": 911.9, "history": "ok" },
+        "peak": {
+          "totalMiB": 346.3,
+          "nodePssMiB": 337,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 188.3,
+          "heapTotal": 223.1,
+          "external": 22.6,
+          "arrayBuffers": 18.6,
+          "apartMs": 130
+        },
+        "leafSilenceMs": { "n": 9, "min": 1000.9, "median": 1075.1, "max": 1296.9 },
+        "overStall": 0,
+        "others": { "n": 9, "min": 296.4, "median": 439.7, "max": 1331.9 },
+        "maxPauseMs": 426
+      },
+      "budgets": [{ "budgetMiB": 14.6, "heapUsedMiB": 143.4 }],
+      "第一句": {
+        "ms": 4162,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 13.4,
+          "firstMs": 2943.3,
+          "totalMs": 2943.5,
+          "maxGapMs": 1426.1
+        },
+        "peak": {
+          "totalMiB": 422.4,
+          "nodePssMiB": 413,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 193.6,
+          "heapTotal": 234.3,
+          "external": 12.2,
+          "arrayBuffers": 8.3,
+          "apartMs": 77
+        },
+        "leafSilenceMs": { "n": 9, "min": 1132.5, "median": 1137.9, "max": 1140.5 },
+        "overStall": 0,
+        "others": { "n": 12, "min": 316.2, "median": 1598.1, "max": 2901.1 },
+        "maxPauseMs": 1113
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 252.3,
+      "maxExternalMiB": 23.1
+    },
+    {
+      "capMiB": 256,
+      "round": 2,
+      "heapLimitMiB": 304,
+      "turns": 12,
+      "logMiB": 12.9,
+      "near": { "target": 0.95, "attempt": 1 },
+      "problems": [],
+      "打開": {
+        "ms": 3163,
+        "value": { "openMs": 1065.6, "history": "ok" },
+        "peak": {
+          "totalMiB": 344.7,
+          "nodePssMiB": 335.5,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 173.4,
+          "heapTotal": 225.5,
+          "external": 12.3,
+          "arrayBuffers": 8.4,
+          "apartMs": 65
+        },
+        "leafSilenceMs": { "n": 9, "min": 1000.6, "median": 1041.3, "max": 1205.5 },
+        "overStall": 0,
+        "others": { "n": 9, "min": 278.5, "median": 553.8, "max": 1385.6 },
+        "maxPauseMs": 530
+      },
+      "budgets": [{ "budgetMiB": 14.1, "heapUsedMiB": 149.2 }],
+      "第一句": {
+        "ms": 4104,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 15.2,
+          "firstMs": 2886.1,
+          "totalMs": 2886.3,
+          "maxGapMs": 1342.3
+        },
+        "peak": {
+          "totalMiB": 408.6,
+          "nodePssMiB": 399.3,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 186.5,
+          "heapTotal": 229,
+          "external": 13.9,
+          "arrayBuffers": 10,
+          "apartMs": 50
+        },
+        "leafSilenceMs": { "n": 9, "min": 1072.4, "median": 1496.9, "max": 2002.6 },
+        "overStall": 0,
+        "others": { "n": 13, "min": 293.6, "median": 1579.7, "max": 2994.9 },
+        "maxPauseMs": 1014
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 254.3,
+      "maxExternalMiB": 20.1
+    },
+    {
+      "capMiB": 384,
+      "round": 2,
+      "heapLimitMiB": 432,
+      "turns": 230,
+      "logMiB": 247.2,
+      "problems": [],
+      "打開": {
+        "ms": 1366,
+        "value": {
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"2e1fc38b-b001-4044-a240-ad8947647ead\\\" 的日誌有 247.2 MiB，超過這個行程能收的 25.3 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}"
+        },
+        "peak": {
+          "totalMiB": 305.2,
+          "nodePssMiB": 296.2,
+          "compositionsPssMiB": 8.9,
+          "heapUsed": 119.1,
+          "heapTotal": 197.6,
+          "external": 4.3,
+          "arrayBuffers": 0.4,
+          "apartMs": 84
+        },
+        "leafSilenceMs": { "n": 9, "min": 999.7, "median": 1000.9, "max": 1004.7 },
+        "overStall": 0,
+        "others": { "n": 4, "min": 277, "median": 291, "max": 343.6 },
+        "maxPauseMs": 33
+      },
+      "budgets": [{ "budgetMiB": 25.3, "heapUsedMiB": 153.5 }],
+      "outcome": "被拒",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 197.6,
+      "maxExternalMiB": 10.6
+    },
+    {
+      "capMiB": 384,
+      "round": 2,
+      "heapLimitMiB": 432,
+      "turns": 93,
+      "logMiB": 99.9,
+      "problems": [],
+      "打開": {
+        "ms": 1400,
+        "value": {
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"24e67614-630a-4da1-9001-0bfc2c486688\\\" 的日誌有 99.9 MiB，超過這個行程能收的 26.5 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}"
+        },
+        "peak": {
+          "totalMiB": 292.8,
+          "nodePssMiB": 283.9,
+          "compositionsPssMiB": 8.9,
+          "heapUsed": 144.9,
+          "heapTotal": 180.6,
+          "external": 6.1,
+          "arrayBuffers": 2.2,
+          "apartMs": 30
+        },
+        "leafSilenceMs": { "n": 9, "min": 910.7, "median": 1001.5, "max": 1025.1 },
+        "overStall": 0,
+        "others": { "n": 4, "min": 316.1, "median": 332.2, "max": 360.9 },
+        "maxPauseMs": 49
+      },
+      "budgets": [{ "budgetMiB": 26.5, "heapUsedMiB": 140.4 }],
+      "outcome": "被拒",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 180.6,
+      "maxExternalMiB": 6.1
+    },
+    {
+      "capMiB": 384,
+      "round": 2,
+      "heapLimitMiB": 432,
+      "turns": 47,
+      "logMiB": 50.5,
+      "problems": [],
+      "打開": {
+        "ms": 1391,
+        "value": {
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"1af38f8d-05ed-4998-a324-78c74e8ecd00\\\" 的日誌有 50.5 MiB，超過這個行程能收的 25.0 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}"
+        },
+        "peak": {
+          "totalMiB": 307.5,
+          "nodePssMiB": 298.6,
+          "compositionsPssMiB": 8.9,
+          "heapUsed": 157.1,
+          "heapTotal": 195.3,
+          "external": 7,
+          "arrayBuffers": 3,
+          "apartMs": 13
+        },
+        "leafSilenceMs": { "n": 9, "min": 894, "median": 1000.4, "max": 1026.2 },
+        "overStall": 0,
+        "others": { "n": 4, "min": 282.1, "median": 298.3, "max": 344.2 },
+        "maxPauseMs": 37
+      },
+      "budgets": [{ "budgetMiB": 25, "heapUsedMiB": 157.2 }],
+      "outcome": "被拒",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 195.6,
+      "maxExternalMiB": 7.1
+    },
+    {
+      "capMiB": 384,
+      "round": 2,
+      "heapLimitMiB": 432,
+      "turns": 10,
+      "logMiB": 10.8,
+      "problems": [],
+      "打開": {
+        "ms": 2891,
+        "value": { "openMs": 842.5, "history": "ok" },
+        "peak": {
+          "totalMiB": 337.7,
+          "nodePssMiB": 328.4,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 163.9,
+          "heapTotal": 224.5,
+          "external": 12.2,
+          "arrayBuffers": 8.2,
+          "apartMs": 11
+        },
+        "leafSilenceMs": { "n": 9, "min": 1000.2, "median": 1038.1, "max": 1371.5 },
+        "overStall": 0,
+        "others": { "n": 9, "min": 274.3, "median": 416.7, "max": 1412.7 },
+        "maxPauseMs": 423
+      },
+      "budgets": [{ "budgetMiB": 26.2, "heapUsedMiB": 143.5 }],
+      "第一句": {
+        "ms": 3219,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 9.6,
+          "firstMs": 1997.6,
+          "totalMs": 1997.8,
+          "maxGapMs": 1038.5
+        },
+        "peak": {
+          "totalMiB": 446.6,
+          "nodePssMiB": 437.3,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 259.4,
+          "heapTotal": 290.4,
+          "external": 17.7,
+          "arrayBuffers": 13.8,
+          "apartMs": 234
+        },
+        "leafSilenceMs": { "n": 9, "min": 1134.5, "median": 1714.5, "max": 1714.5 },
+        "overStall": 0,
+        "others": { "n": 9, "min": 301.3, "median": 1002.5, "max": 2100 },
+        "maxPauseMs": 836
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 291.6,
+      "maxExternalMiB": 22.5
+    },
+    {
+      "capMiB": 384,
+      "round": 2,
+      "heapLimitMiB": 432,
+      "turns": 23,
+      "logMiB": 24.7,
+      "near": { "target": 0.95, "attempt": 1 },
+      "problems": [],
+      "打開": {
+        "ms": 4268,
+        "value": { "openMs": 1703.9, "history": "ok" },
+        "peak": {
+          "totalMiB": 382.4,
+          "nodePssMiB": 373.1,
+          "compositionsPssMiB": 9.2,
+          "heapUsed": 210.6,
+          "heapTotal": 238.1,
+          "external": 12.1,
+          "arrayBuffers": 8.2,
+          "apartMs": 28
+        },
+        "leafSilenceMs": { "n": 9, "min": 1161.1, "median": 1336, "max": 1606.8 },
+        "overStall": 0,
+        "others": { "n": 13, "min": 280.9, "median": 1114.5, "max": 2379.7 },
+        "maxPauseMs": 1124
+      },
+      "budgets": [{ "budgetMiB": 25.5, "heapUsedMiB": 151.2 }],
+      "第一句": {
+        "ms": 6319,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 13.5,
+          "firstMs": 4918.2,
+          "totalMs": 4918.7,
+          "maxGapMs": 2304.7
+        },
+        "peak": {
+          "totalMiB": 555.2,
+          "nodePssMiB": 545.9,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 358.6,
+          "heapTotal": 400.9,
+          "external": 23.6,
+          "arrayBuffers": 19.7,
+          "apartMs": 132
+        },
+        "leafSilenceMs": { "n": 9, "min": 1789.2, "median": 1846.2, "max": 1847.9 },
+        "overStall": 0,
+        "others": { "n": 19, "min": 398.6, "median": 2179.7, "max": 4628.5 },
+        "maxPauseMs": 1754
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 406.4,
+      "maxExternalMiB": 34.4
+    },
+    {
+      "capMiB": 512,
+      "round": 2,
+      "heapLimitMiB": 560,
+      "turns": 230,
+      "logMiB": 247.2,
+      "problems": [],
+      "打開": {
+        "ms": 1397,
+        "value": {
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"87cbdf42-3566-4346-9db7-a99efb52835f\\\" 的日誌有 247.2 MiB，超過這個行程能收的 39.4 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}"
+        },
+        "peak": {
+          "totalMiB": 311.2,
+          "nodePssMiB": 302.3,
+          "compositionsPssMiB": 8.9,
+          "heapUsed": 132.8,
+          "heapTotal": 171.1,
+          "external": 4.4,
+          "arrayBuffers": 0.5,
+          "apartMs": 102
+        },
+        "leafSilenceMs": { "n": 9, "min": 999.5, "median": 1000.8, "max": 1018.2 },
+        "overStall": 0,
+        "others": { "n": 4, "min": 299.1, "median": 333.3, "max": 381.5 },
+        "maxPauseMs": 41
+      },
+      "budgets": [{ "budgetMiB": 39.4, "heapUsedMiB": 126.9 }],
+      "outcome": "被拒",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 199.1,
+      "maxExternalMiB": 11.2
+    },
+    {
+      "capMiB": 512,
+      "round": 2,
+      "heapLimitMiB": 560,
+      "turns": 93,
+      "logMiB": 99.9,
+      "problems": [],
+      "打開": {
+        "ms": 1433,
+        "value": {
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"ed9e0909-ba98-44bd-a3ff-2cdd9e5f2f84\\\" 的日誌有 99.9 MiB，超過這個行程能收的 40.6 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}"
+        },
+        "peak": {
+          "totalMiB": 307.1,
+          "nodePssMiB": 298.2,
+          "compositionsPssMiB": 8.9,
+          "heapUsed": 129.1,
+          "heapTotal": 194.6,
+          "external": 4.7,
+          "arrayBuffers": 0.8,
+          "apartMs": 185
+        },
+        "leafSilenceMs": { "n": 9, "min": 965.6, "median": 1000.8, "max": 1022.4 },
+        "overStall": 0,
+        "others": { "n": 4, "min": 359.3, "median": 375.4, "max": 411.7 },
+        "maxPauseMs": 43
+      },
+      "budgets": [{ "budgetMiB": 40.6, "heapUsedMiB": 113.7 }],
+      "outcome": "被拒",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 197.8,
+      "maxExternalMiB": 6.6
+    },
+    {
+      "capMiB": 512,
+      "round": 2,
+      "heapLimitMiB": 560,
+      "turns": 47,
+      "logMiB": 50.5,
+      "problems": [],
+      "打開": {
+        "ms": 1393,
+        "value": {
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"05a22acd-a603-43c7-b2a1-f12268f0f0fe\\\" 的日誌有 50.5 MiB，超過這個行程能收的 37.9 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}"
+        },
+        "peak": {
+          "totalMiB": 289.8,
+          "nodePssMiB": 280.9,
+          "compositionsPssMiB": 8.9,
+          "heapUsed": 142.1,
+          "heapTotal": 182.1,
+          "external": 6.1,
+          "arrayBuffers": 2.2,
+          "apartMs": 141
+        },
+        "leafSilenceMs": { "n": 9, "min": 901.6, "median": 1000.6, "max": 1020.5 },
+        "overStall": 0,
+        "others": { "n": 4, "min": 277, "median": 306.9, "max": 342.6 },
+        "maxPauseMs": 36
+      },
+      "budgets": [{ "budgetMiB": 37.9, "heapUsedMiB": 143.1 }],
+      "outcome": "被拒",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 182.6,
+      "maxExternalMiB": 22
+    },
+    {
+      "capMiB": 512,
+      "round": 2,
+      "heapLimitMiB": 560,
+      "turns": 10,
+      "logMiB": 10.8,
+      "problems": [],
+      "打開": {
+        "ms": 3399,
+        "value": { "openMs": 1079.6, "history": "ok" },
+        "peak": {
+          "totalMiB": 331,
+          "nodePssMiB": 321.7,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 151.6,
+          "heapTotal": 217,
+          "external": 12.2,
+          "arrayBuffers": 8.3,
+          "apartMs": 122
+        },
+        "leafSilenceMs": { "n": 9, "min": 1000.2, "median": 1152.8, "max": 1200.6 },
+        "overStall": 0,
+        "others": { "n": 10, "min": 305.3, "median": 722.6, "max": 1626.8 },
+        "maxPauseMs": 548
+      },
+      "budgets": [{ "budgetMiB": 37, "heapUsedMiB": 153 }],
+      "第一句": {
+        "ms": 3771,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 15.3,
+          "firstMs": 2558.3,
+          "totalMs": 2558.7,
+          "maxGapMs": 1247.4
+        },
+        "peak": {
+          "totalMiB": 430.3,
+          "nodePssMiB": 421,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 196.8,
+          "heapTotal": 232.8,
+          "external": 8.7,
+          "arrayBuffers": 4.7,
+          "apartMs": 175
+        },
+        "leafSilenceMs": { "n": 9, "min": 975.8, "median": 1633.6, "max": 1633.6 },
+        "overStall": 0,
+        "others": { "n": 11, "min": 342.8, "median": 1070, "max": 2001 },
+        "maxPauseMs": 949
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 284.8,
+      "maxExternalMiB": 30.6
+    },
+    {
+      "capMiB": 512,
+      "round": 2,
+      "heapLimitMiB": 560,
+      "turns": 32,
+      "logMiB": 34.4,
+      "near": { "target": 0.95, "attempt": 1 },
+      "problems": [],
+      "打開": {
+        "ms": 5551,
+        "value": { "openMs": 2220.5, "history": "ok" },
+        "peak": {
+          "totalMiB": 409.1,
+          "nodePssMiB": 400.7,
+          "compositionsPssMiB": 8.4,
+          "heapUsed": 194.8,
+          "heapTotal": 236.7,
+          "external": 4.2,
+          "arrayBuffers": 0.3,
+          "apartMs": 206
+        },
+        "leafSilenceMs": { "n": 9, "min": 1423.8, "median": 1667.9, "max": 2329.8 },
+        "overStall": 0,
+        "others": { "n": 17, "min": 307, "median": 1306.9, "max": 3398.6 },
+        "maxPauseMs": 1395
+      },
+      "budgets": [{ "budgetMiB": 37.3, "heapUsedMiB": 149.5 }],
+      "第一句": {
+        "ms": 9448,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 15,
+          "firstMs": 8237.3,
+          "totalMs": 8237.6,
+          "maxGapMs": 3798.2
+        },
+        "peak": {
+          "totalMiB": 697,
+          "nodePssMiB": 687.6,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 509.1,
+          "heapTotal": 515.7,
+          "external": 46.3,
+          "arrayBuffers": 42.4,
+          "apartMs": 233
+        },
+        "leafSilenceMs": { "n": 9, "min": 3018, "median": 3053.3, "max": 3053.4 },
+        "overStall": 0,
+        "others": { "n": 20, "min": 522.6, "median": 2465.9, "max": 4964.5 },
+        "maxPauseMs": 2978
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 515.7,
+      "maxExternalMiB": 46.5
+    },
+    {
+      "capMiB": 768,
+      "round": 2,
+      "heapLimitMiB": 816,
+      "turns": 230,
+      "logMiB": 247.2,
+      "problems": [],
+      "打開": {
+        "ms": 1434,
+        "value": {
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"6c9a5ed3-eeb6-4b37-8b7f-f1df971eda9b\\\" 的日誌有 247.2 MiB，超過這個行程能收的 59.3 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}"
+        },
+        "peak": {
+          "totalMiB": 312.1,
+          "nodePssMiB": 303.2,
+          "compositionsPssMiB": 8.9,
+          "heapUsed": 166.9,
+          "heapTotal": 201.8,
+          "external": 6.5,
+          "arrayBuffers": 2.6,
+          "apartMs": 36
+        },
+        "leafSilenceMs": { "n": 9, "min": 948.1, "median": 999.9, "max": 1011.2 },
+        "overStall": 0,
+        "others": { "n": 4, "min": 298.6, "median": 313.2, "max": 381 },
+        "maxPauseMs": 52
+      },
+      "budgets": [{ "budgetMiB": 59.3, "heapUsedMiB": 163.3 }],
+      "outcome": "被拒",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 202.6,
+      "maxExternalMiB": 6.5
+    },
+    {
+      "capMiB": 768,
+      "round": 2,
+      "heapLimitMiB": 816,
+      "turns": 93,
+      "logMiB": 99.9,
+      "problems": [],
+      "打開": {
+        "ms": 1459,
+        "value": {
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"11cc7647-4c54-4b96-952c-baef764e7d9f\\\" 的日誌有 99.9 MiB，超過這個行程能收的 59.9 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}"
+        },
+        "peak": {
+          "totalMiB": 307.9,
+          "nodePssMiB": 299,
+          "compositionsPssMiB": 8.9,
+          "heapUsed": 162.1,
+          "heapTotal": 195.8,
+          "external": 8.6,
+          "arrayBuffers": 4.6,
+          "apartMs": 84
+        },
+        "leafSilenceMs": { "n": 9, "min": 1000.4, "median": 1016, "max": 1035.7 },
+        "overStall": 0,
+        "others": { "n": 4, "min": 328.1, "median": 345.1, "max": 393.5 },
+        "maxPauseMs": 58
+      },
+      "budgets": [{ "budgetMiB": 59.9, "heapUsedMiB": 157 }],
+      "outcome": "被拒",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 196.6,
+      "maxExternalMiB": 8.6
+    },
+    {
+      "capMiB": 768,
+      "round": 2,
+      "heapLimitMiB": 816,
+      "turns": 47,
+      "logMiB": 50.5,
+      "problems": [],
+      "打開": {
+        "ms": 6312,
+        "value": { "openMs": 3136.2, "history": "ok" },
+        "peak": {
+          "totalMiB": 473.8,
+          "nodePssMiB": 465.4,
+          "compositionsPssMiB": 8.4,
+          "heapUsed": 262.4,
+          "heapTotal": 292.6,
+          "external": 4.2,
+          "arrayBuffers": 0.3,
+          "apartMs": 360
+        },
+        "leafSilenceMs": { "n": 9, "min": 2188.7, "median": 2500.4, "max": 3050.2 },
+        "overStall": 0,
+        "others": { "n": 19, "min": 294.5, "median": 886.1, "max": 4102 },
+        "maxPauseMs": 2101
+      },
+      "budgets": [{ "budgetMiB": 59.4, "heapUsedMiB": 162.1 }],
+      "第一句": {
+        "ms": 10842,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 16.1,
+          "firstMs": 9626.1,
+          "totalMs": 9626.5,
+          "maxGapMs": 5011.8
+        },
+        "peak": {
+          "totalMiB": 929.9,
+          "nodePssMiB": 920.6,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 622.1,
+          "heapTotal": 639.1,
+          "external": 24.8,
+          "arrayBuffers": 20.9,
+          "apartMs": 247
+        },
+        "leafSilenceMs": { "n": 9, "min": 3945.2, "median": 3973, "max": 3973 },
+        "overStall": 0,
+        "others": { "n": 21, "min": 464, "median": 2499.8, "max": 5837.4 },
+        "maxPauseMs": 3922
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 707,
+      "maxExternalMiB": 66.5
+    },
+    {
+      "capMiB": 768,
+      "round": 2,
+      "heapLimitMiB": 816,
+      "turns": 10,
+      "logMiB": 10.8,
+      "problems": [],
+      "打開": {
+        "ms": 2957,
+        "value": { "openMs": 812.4, "history": "ok" },
+        "peak": {
+          "totalMiB": 355.2,
+          "nodePssMiB": 345.9,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 189.4,
+          "heapTotal": 223.5,
+          "external": 22.6,
+          "arrayBuffers": 18.6,
+          "apartMs": 52
+        },
+        "leafSilenceMs": { "n": 9, "min": 1000, "median": 1015.5, "max": 1149.1 },
+        "overStall": 0,
+        "others": { "n": 9, "min": 290.7, "median": 506.6, "max": 1485.4 },
+        "maxPauseMs": 413
+      },
+      "budgets": [{ "budgetMiB": 59.6, "heapUsedMiB": 160.9 }],
+      "第一句": {
+        "ms": 3379,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 14.5,
+          "firstMs": 2158.6,
+          "totalMs": 2158.8,
+          "maxGapMs": 1050.7
+        },
+        "peak": {
+          "totalMiB": 508.9,
+          "nodePssMiB": 499.6,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 309.6,
+          "heapTotal": 361.3,
+          "external": 25.3,
+          "arrayBuffers": 21.4,
+          "apartMs": 30
+        },
+        "leafSilenceMs": { "n": 9, "min": 1028.8, "median": 1681.1, "max": 1681.2 },
+        "overStall": 0,
+        "others": { "n": 10, "min": 275.1, "median": 1169.1, "max": 2127.2 },
+        "maxPauseMs": 830
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 361.3,
+      "maxExternalMiB": 25.3
+    },
+    {
+      "capMiB": 768,
+      "round": 2,
+      "heapLimitMiB": 816,
+      "turns": 52,
+      "logMiB": 55.9,
+      "near": { "target": 0.95, "attempt": 1 },
+      "problems": [],
+      "打開": {
+        "ms": 6003,
+        "value": { "openMs": 2928.1, "history": "ok" },
+        "peak": {
+          "totalMiB": 493.6,
+          "nodePssMiB": 485.2,
+          "compositionsPssMiB": 8.4,
+          "heapUsed": 275.1,
+          "heapTotal": 307.4,
+          "external": 4.2,
+          "arrayBuffers": 0.3,
+          "apartMs": 410
+        },
+        "leafSilenceMs": { "n": 9, "min": 2131, "median": 2366.9, "max": 2387.8 },
+        "overStall": 0,
+        "others": { "n": 18, "min": 343.1, "median": 1256.6, "max": 4217.2 },
+        "maxPauseMs": 2095
+      },
+      "budgets": [{ "budgetMiB": 58.9, "heapUsedMiB": 168.4 }],
+      "第一句": {
+        "ms": 11479,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 32.1,
+          "firstMs": 10260.3,
+          "totalMs": 10260.6,
+          "maxGapMs": 5012.8
+        },
+        "peak": {
+          "totalMiB": 1047.1,
+          "nodePssMiB": 1037.8,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 654.6,
+          "heapTotal": 684.8,
+          "external": 72.9,
+          "arrayBuffers": 68.9,
+          "apartMs": 165
+        },
+        "leafSilenceMs": { "n": 9, "min": 4014.8, "median": 4038.5, "max": 4038.6 },
+        "overStall": 0,
+        "others": { "n": 28, "min": 459.7, "median": 2415.1, "max": 6095.1 },
+        "maxPauseMs": 4010
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 721.1,
+      "maxExternalMiB": 72.9
+    },
+    {
+      "capMiB": 1024,
+      "round": 2,
+      "heapLimitMiB": 1072,
+      "turns": 230,
+      "logMiB": 247.2,
+      "problems": [],
+      "打開": {
+        "ms": 1411,
+        "value": {
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"79bbc005-99f3-4c76-95a2-79046f541806\\\" 的日誌有 247.2 MiB，超過這個行程能收的 81.9 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}"
+        },
+        "peak": {
+          "totalMiB": 317.4,
+          "nodePssMiB": 308.5,
+          "compositionsPssMiB": 8.9,
+          "heapUsed": 109.7,
+          "heapTotal": 202.1,
+          "external": 4.2,
+          "arrayBuffers": 0.3,
+          "apartMs": 6
+        },
+        "leafSilenceMs": { "n": 9, "min": 999.8, "median": 1001.8, "max": 1002.7 },
+        "overStall": 0,
+        "others": { "n": 4, "min": 296.5, "median": 329.3, "max": 347.7 },
+        "maxPauseMs": 43
+      },
+      "budgets": [{ "budgetMiB": 81.9, "heapUsedMiB": 170.7 }],
+      "outcome": "被拒",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 206.6,
+      "maxExternalMiB": 7.1
+    },
+    {
+      "capMiB": 1024,
+      "round": 2,
+      "heapLimitMiB": 1072,
+      "turns": 93,
+      "logMiB": 99.9,
+      "problems": [],
+      "打開": {
+        "ms": 1400,
+        "value": {
+          "error": "下行被拒：{\"type\":\"error\",\"id\":null,\"error\":\"thread_log_too_large\",\"message\":\"會話 \\\"420f4cfa-0516-4d3d-9f3b-91eedb8867b4\\\" 的日誌有 99.9 MiB，超過這個行程能收的 87.1 MiB，沒有讀它（讀進來會把整個行程的記憶體用完）。檔案沒有壞。要打開它，請管理者給這個行程更多記憶體（容器或 systemd 的記憶體上限，與跟著它的 --max-old-space-size）後重啟；或在 thread-capacity 的 sessionLogBudgetMiB 調高額度（調得比記憶體撐得住的大，就可能把整個行程撐死）。\"}"
+        },
+        "peak": {
+          "totalMiB": 317.5,
+          "nodePssMiB": 308.6,
+          "compositionsPssMiB": 8.9,
+          "heapUsed": 121.6,
+          "heapTotal": 201.3,
+          "external": 4.5,
+          "arrayBuffers": 0.6,
+          "apartMs": 123
+        },
+        "leafSilenceMs": { "n": 9, "min": 998.9, "median": 1001.3, "max": 1003.2 },
+        "overStall": 0,
+        "others": { "n": 4, "min": 289.7, "median": 300.3, "max": 372.1 },
+        "maxPauseMs": 40
+      },
+      "budgets": [{ "budgetMiB": 87.1, "heapUsedMiB": 114.1 }],
+      "outcome": "被拒",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 206.3,
+      "maxExternalMiB": 7.2
+    },
+    {
+      "capMiB": 1024,
+      "round": 2,
+      "heapLimitMiB": 1072,
+      "turns": 47,
+      "logMiB": 50.5,
+      "problems": [],
+      "打開": {
+        "ms": 6839,
+        "value": { "openMs": 3392, "history": "ok" },
+        "peak": {
+          "totalMiB": 484.2,
+          "nodePssMiB": 475.8,
+          "compositionsPssMiB": 8.4,
+          "heapUsed": 238.9,
+          "heapTotal": 272.4,
+          "external": 4.2,
+          "arrayBuffers": 0.3,
+          "apartMs": 407
+        },
+        "leafSilenceMs": { "n": 9, "min": 2326.1, "median": 2348.8, "max": 2688.3 },
+        "overStall": 0,
+        "others": { "n": 19, "min": 483.3, "median": 799.2, "max": 4705.3 },
+        "maxPauseMs": 2305
+      },
+      "budgets": [{ "budgetMiB": 86.2, "heapUsedMiB": 124.3 }],
+      "第一句": {
+        "ms": 13146,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 18,
+          "firstMs": 11882.5,
+          "totalMs": 11883.3,
+          "maxGapMs": 6326.5
+        },
+        "peak": {
+          "totalMiB": 1111.1,
+          "nodePssMiB": 1101.8,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 617.1,
+          "heapTotal": 679.3,
+          "external": 66,
+          "arrayBuffers": 62.1,
+          "apartMs": 188
+        },
+        "leafSilenceMs": { "n": 9, "min": 5118.3, "median": 5192.6, "max": 5192.6 },
+        "overStall": 0,
+        "others": { "n": 25, "min": 547.3, "median": 2613.7, "max": 7921.6 },
+        "maxPauseMs": 5037
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 754.2,
+      "maxExternalMiB": 86.5
+    },
+    {
+      "capMiB": 1024,
+      "round": 2,
+      "heapLimitMiB": 1072,
+      "turns": 10,
+      "logMiB": 10.8,
+      "problems": [],
+      "打開": {
+        "ms": 3061,
+        "value": { "openMs": 1018.6, "history": "ok" },
+        "peak": {
+          "totalMiB": 367.2,
+          "nodePssMiB": 357.9,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 193.6,
+          "heapTotal": 231.6,
+          "external": 23.2,
+          "arrayBuffers": 19.2,
+          "apartMs": 17
+        },
+        "leafSilenceMs": { "n": 9, "min": 1000.2, "median": 1030.8, "max": 1095.2 },
+        "overStall": 0,
+        "others": { "n": 9, "min": 293.8, "median": 497.1, "max": 1344.4 },
+        "maxPauseMs": 476
+      },
+      "budgets": [{ "budgetMiB": 81.7, "heapUsedMiB": 173.6 }],
+      "第一句": {
+        "ms": 3683,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 10.7,
+          "firstMs": 2452.5,
+          "totalMs": 2453,
+          "maxGapMs": 1171.5
+        },
+        "peak": {
+          "totalMiB": 506.9,
+          "nodePssMiB": 497.6,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 231.7,
+          "heapTotal": 276.6,
+          "external": 17.6,
+          "arrayBuffers": 13.7,
+          "apartMs": 94
+        },
+        "leafSilenceMs": { "n": 9, "min": 1000.2, "median": 1231.6, "max": 1290.4 },
+        "overStall": 0,
+        "others": { "n": 11, "min": 313.1, "median": 1069.7, "max": 1869.8 },
+        "maxPauseMs": 882
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 295.2,
+      "maxExternalMiB": 23.2
+    },
+    {
+      "capMiB": 1024,
+      "round": 2,
+      "heapLimitMiB": 1072,
+      "turns": 72,
+      "logMiB": 77.4,
+      "near": { "target": 0.95, "attempt": 1 },
+      "problems": [],
+      "打開": {
+        "ms": 7930,
+        "value": { "openMs": 4174, "history": "ok" },
+        "peak": {
+          "totalMiB": 570.3,
+          "nodePssMiB": 561.1,
+          "compositionsPssMiB": 9.2,
+          "heapUsed": 421.5,
+          "heapTotal": 450.5,
+          "external": 11.8,
+          "arrayBuffers": 7.9,
+          "apartMs": 62
+        },
+        "leafSilenceMs": { "n": 9, "min": 2877.4, "median": 3228.8, "max": 3268.6 },
+        "overStall": 0,
+        "others": { "n": 20, "min": 368.2, "median": 800.6, "max": 5478 },
+        "maxPauseMs": 2848
+      },
+      "budgets": [{ "budgetMiB": 87.1, "heapUsedMiB": 113.6 }],
+      "第一句": {
+        "ms": 16118,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 16.1,
+          "firstMs": 14903,
+          "totalMs": 14903.2,
+          "maxGapMs": 7621.2
+        },
+        "peak": {
+          "totalMiB": 1282.8,
+          "nodePssMiB": 1273.5,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 830.7,
+          "heapTotal": 890.5,
+          "external": 99,
+          "arrayBuffers": 95.1,
+          "apartMs": 349
+        },
+        "leafSilenceMs": { "n": 9, "min": 6205.4, "median": 6251.4, "max": 6251.5 },
+        "overStall": 0,
+        "others": { "n": 30, "min": 654.6, "median": 2608.8, "max": 8373.5 },
+        "maxPauseMs": 6174
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 1000.6,
+      "maxExternalMiB": 99.7
+    },
+    {
+      "capMiB": 1024,
+      "round": 2,
+      "heapLimitMiB": 1072,
+      "turns": 76,
+      "logMiB": 81.7,
+      "near": { "target": 0.95, "attempt": 2 },
+      "problems": [],
+      "打開": {
+        "ms": 8094,
+        "value": { "openMs": 4362, "history": "ok" },
+        "peak": {
+          "totalMiB": 564.3,
+          "nodePssMiB": 555,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 404.8,
+          "heapTotal": 445,
+          "external": 11.9,
+          "arrayBuffers": 8,
+          "apartMs": 71
+        },
+        "leafSilenceMs": { "n": 9, "min": 3017.4, "median": 3044, "max": 3433.1 },
+        "overStall": 0,
+        "others": { "n": 20, "min": 405.2, "median": 782.8, "max": 5666.2 },
+        "maxPauseMs": 2944
+      },
+      "budgets": [{ "budgetMiB": 87, "heapUsedMiB": 114.7 }],
+      "第一句": {
+        "ms": 16114,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 17.6,
+          "firstMs": 14883.3,
+          "totalMs": 14883.6,
+          "maxGapMs": 7700.9
+        },
+        "peak": {
+          "totalMiB": 1257.4,
+          "nodePssMiB": 1248.1,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 930.2,
+          "heapTotal": 946.1,
+          "external": 104.5,
+          "arrayBuffers": 100.6,
+          "apartMs": 97
+        },
+        "leafSilenceMs": { "n": 9, "min": 6265.3, "median": 6299.1, "max": 6299.2 },
+        "overStall": 0,
+        "others": { "n": 29, "min": 478.1, "median": 2492.3, "max": 8715 },
+        "maxPauseMs": 6237
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 989.1,
+      "maxExternalMiB": 104.7
+    },
+    {
+      "capMiB": 2867,
+      "round": 2,
+      "heapLimitMiB": 2915,
+      "turns": 230,
+      "logMiB": 247.2,
+      "problems": [],
+      "打開": {
+        "ms": 18434,
+        "value": { "openMs": 12067, "history": "ok" },
+        "peak": {
+          "totalMiB": 1361.4,
+          "nodePssMiB": 1352.1,
+          "compositionsPssMiB": 9.4,
+          "heapUsed": 1179.4,
+          "heapTotal": 1223.7,
+          "external": 13.2,
+          "arrayBuffers": 9.3,
+          "apartMs": 127
+        },
+        "leafSilenceMs": { "n": 9, "min": 9006.5, "median": 9052, "max": 9052 },
+        "overStall": 0,
+        "others": { "n": 20, "min": 337.9, "median": 1346.9, "max": 16663 },
+        "maxPauseMs": 8967
+      },
+      "budgets": [{ "budgetMiB": 248.1, "heapUsedMiB": 185.9 }],
+      "第一句": {
+        "ms": 50069,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 25.4,
+          "firstMs": 48721.7,
+          "totalMs": 48721.9,
+          "maxGapMs": 26490.1
+        },
+        "peak": {
+          "totalMiB": 3794.6,
+          "nodePssMiB": 3785.2,
+          "compositionsPssMiB": 9.4,
+          "heapUsed": 2795.8,
+          "heapTotal": 2845.4,
+          "external": 307.2,
+          "arrayBuffers": 303.3,
+          "apartMs": 218
+        },
+        "leafSilenceMs": { "n": 9, "min": 21338.9, "median": 21404.1, "max": 21469.2 },
+        "overStall": 9,
+        "others": { "n": 54, "min": 1086.4, "median": 4946.6, "max": 25656.2 },
+        "maxPauseMs": 21290
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 2845.4,
+      "maxExternalMiB": 307.2
+    },
+    {
+      "capMiB": 2867,
+      "round": 2,
+      "heapLimitMiB": 2915,
+      "turns": 93,
+      "logMiB": 99.9,
+      "problems": [],
+      "打開": {
+        "ms": 8877,
+        "value": { "openMs": 5021.5, "history": "ok" },
+        "peak": {
+          "totalMiB": 903.3,
+          "nodePssMiB": 894,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 645.8,
+          "heapTotal": 676.5,
+          "external": 113.4,
+          "arrayBuffers": 109.4,
+          "apartMs": 26
+        },
+        "leafSilenceMs": { "n": 9, "min": 3626.8, "median": 3642.4, "max": 4061.6 },
+        "overStall": 0,
+        "others": { "n": 20, "min": 319.8, "median": 718.9, "max": 6540.9 },
+        "maxPauseMs": 3578
+      },
+      "budgets": [{ "budgetMiB": 248.6, "heapUsedMiB": 180.5 }],
+      "第一句": {
+        "ms": 19110,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 21.1,
+          "firstMs": 17888.4,
+          "totalMs": 17888.8,
+          "maxGapMs": 9971.7
+        },
+        "peak": {
+          "totalMiB": 1851.7,
+          "nodePssMiB": 1842.5,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 1214.9,
+          "heapTotal": 1275.4,
+          "external": 167.4,
+          "arrayBuffers": 163.5,
+          "apartMs": 118
+        },
+        "leafSilenceMs": { "n": 9, "min": 7770.6, "median": 7835, "max": 7893.9 },
+        "overStall": 0,
+        "others": { "n": 36, "min": 652.9, "median": 2580.2, "max": 10431 },
+        "maxPauseMs": 7709
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 1354.9,
+      "maxExternalMiB": 167.5
+    },
+    {
+      "capMiB": 2867,
+      "round": 2,
+      "heapLimitMiB": 2915,
+      "turns": 47,
+      "logMiB": 50.5,
+      "problems": [],
+      "打開": {
+        "ms": 5624,
+        "value": { "openMs": 2572.6, "history": "ok" },
+        "peak": {
+          "totalMiB": 613,
+          "nodePssMiB": 603.7,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 402.4,
+          "heapTotal": 441.2,
+          "external": 63.6,
+          "arrayBuffers": 59.7,
+          "apartMs": 51
+        },
+        "leafSilenceMs": { "n": 9, "min": 1776.4, "median": 2084.1, "max": 2084.2 },
+        "overStall": 0,
+        "others": { "n": 17, "min": 273.3, "median": 1553.8, "max": 3755.6 },
+        "maxPauseMs": 1747
+      },
+      "budgets": [{ "budgetMiB": 248.7, "heapUsedMiB": 179.8 }],
+      "第一句": {
+        "ms": 10856,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 45.7,
+          "firstMs": 9634.6,
+          "totalMs": 9634.8,
+          "maxGapMs": 5059.3
+        },
+        "peak": {
+          "totalMiB": 1319.2,
+          "nodePssMiB": 1309.9,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 464.3,
+          "heapTotal": 526.8,
+          "external": 45.5,
+          "arrayBuffers": 41.6,
+          "apartMs": 72
+        },
+        "leafSilenceMs": { "n": 9, "min": 4079.1, "median": 4088, "max": 4088 },
+        "overStall": 0,
+        "others": { "n": 21, "min": 286.4, "median": 2143.4, "max": 6404.3 },
+        "maxPauseMs": 4037
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 1025.4,
+      "maxExternalMiB": 88.3
+    },
+    {
+      "capMiB": 2867,
+      "round": 2,
+      "heapLimitMiB": 2915,
+      "turns": 10,
+      "logMiB": 10.8,
+      "problems": [],
+      "打開": {
+        "ms": 3012,
+        "value": { "openMs": 923, "history": "ok" },
+        "peak": {
+          "totalMiB": 413.2,
+          "nodePssMiB": 403.8,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 157,
+          "heapTotal": 275.2,
+          "external": 11.9,
+          "arrayBuffers": 8,
+          "apartMs": 103
+        },
+        "leafSilenceMs": { "n": 9, "min": 1000.6, "median": 1023.3, "max": 1361.7 },
+        "overStall": 0,
+        "others": { "n": 9, "min": 290.1, "median": 540.2, "max": 1533.8 },
+        "maxPauseMs": 538
+      },
+      "budgets": [{ "budgetMiB": 248.2, "heapUsedMiB": 185.2 }],
+      "第一句": {
+        "ms": 3421,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 44.2,
+          "firstMs": 2187.6,
+          "totalMs": 2187.9,
+          "maxGapMs": 1212.8
+        },
+        "peak": {
+          "totalMiB": 579.2,
+          "nodePssMiB": 569.9,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 361.3,
+          "heapTotal": 416.7,
+          "external": 30,
+          "arrayBuffers": 26.1,
+          "apartMs": 124
+        },
+        "leafSilenceMs": { "n": 9, "min": 1000.6, "median": 1056.3, "max": 1056.4 },
+        "overStall": 0,
+        "others": { "n": 10, "min": 293.3, "median": 853.8, "max": 1870.9 },
+        "maxPauseMs": 930
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 416.7,
+      "maxExternalMiB": 30.1
+    },
+    {
+      "capMiB": 2867,
+      "round": 2,
+      "heapLimitMiB": 2915,
+      "turns": 219,
+      "logMiB": 235.4,
+      "near": { "target": 0.95, "attempt": 1 },
+      "problems": [],
+      "打開": {
+        "ms": 18696,
+        "value": { "openMs": 12239.8, "history": "ok" },
+        "peak": {
+          "totalMiB": 1260.8,
+          "nodePssMiB": 1252.4,
+          "compositionsPssMiB": 8.4,
+          "heapUsed": 804.3,
+          "heapTotal": 851.5,
+          "external": 4.2,
+          "arrayBuffers": 0.3,
+          "apartMs": 1703
+        },
+        "leafSilenceMs": { "n": 9, "min": 8839.4, "median": 8930.8, "max": 8931 },
+        "overStall": 0,
+        "others": { "n": 20, "min": 354.3, "median": 1230.5, "max": 16926.5 },
+        "maxPauseMs": 8791
+      },
+      "budgets": [{ "budgetMiB": 247.8, "heapUsedMiB": 189.5 }],
+      "第一句": {
+        "ms": 45132,
+        "value": {
+          "slot": 10,
+          "turn": 900,
+          "outcome": "completed",
+          "acceptMs": 31.5,
+          "firstMs": 43783.6,
+          "totalMs": 43783.8,
+          "maxGapMs": 24006.2
+        },
+        "peak": {
+          "totalMiB": 3570.3,
+          "nodePssMiB": 3561,
+          "compositionsPssMiB": 9.3,
+          "heapUsed": 2283.4,
+          "heapTotal": 2354,
+          "external": 292.3,
+          "arrayBuffers": 288.4,
+          "apartMs": 285
+        },
+        "leafSilenceMs": { "n": 9, "min": 19105.8, "median": 19170.4, "max": 19229.5 },
+        "overStall": 9,
+        "others": { "n": 54, "min": 1024.3, "median": 4285, "max": 23713.6 },
+        "maxPauseMs": 19092
+      },
+      "outcome": "都成功",
+      "problemCount": 0,
+      "death": null,
+      "maxHeapTotalMiB": 2553,
+      "maxExternalMiB": 292.7
+    }
+  ]
+}
