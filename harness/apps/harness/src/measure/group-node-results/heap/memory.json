@@ -1,0 +1,3231 @@
+{
+  "scenario": "heap-memory",
+  "node": "v22.24.0",
+  "model": { "contextWindow": 700045, "maxTokens": 16384 },
+  "tokens": "quarter",
+  "answerSummary": false,
+  "runs": [
+    {
+      "capMiB": 2867,
+      "round": 1,
+      "heapLimitMiB": 2915,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "totalMiB": 241.4,
+            "nodePssMiB": 236.5,
+            "compositionsPssMiB": 5,
+            "heapUsed": 93.8,
+            "heapTotal": 136.3,
+            "external": 4,
+            "arrayBuffers": 0.2,
+            "apartMs": 9
+          },
+          "idleMiB": 241.7,
+          "idleHeapUsed": 100.5
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "totalMiB": 267.6,
+            "nodePssMiB": 258.7,
+            "compositionsPssMiB": 8.8,
+            "heapUsed": 123.6,
+            "heapTotal": 154.3,
+            "external": 4.7,
+            "arrayBuffers": 0.8,
+            "apartMs": 292
+          },
+          "idleMiB": 218.1,
+          "idleHeapUsed": 102.1
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "totalMiB": 701.2,
+            "nodePssMiB": 691.7,
+            "compositionsPssMiB": 9.5,
+            "heapUsed": 309.3,
+            "heapTotal": 534.3,
+            "external": 29.7,
+            "arrayBuffers": 25.8,
+            "apartMs": 232
+          },
+          "idleMiB": 351.6,
+          "idleHeapUsed": 131.4
+        }
+      ],
+      "problems": [],
+      "costs": {
+        "wallMs": 39802,
+        "cpuMs": 37420,
+        "maxPauseMs": 217,
+        "gc": {
+          "count": 1136,
+          "totalMs": 3251.2,
+          "maxMs": 19.1,
+          "major": 6,
+          "majorMs": 90,
+          "minor": 1124,
+          "minorMs": 3151.1
+        },
+        "turnMs": { "n": 190, "min": 1485, "median": 2001.3, "max": 2937.2 }
+      },
+      "afterGc": { "heapUsed": 130.6, "totalMiB": 356.2 },
+      "turn21": {
+        "ok": 10,
+        "first": { "n": 10, "min": 840.5, "median": 862, "max": 882.1 },
+        "total": { "n": 10, "min": 1334.1, "median": 1401.1, "max": 1486.7 }
+      },
+      "compactions": [
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20233,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 547.9,
+      "maxExternalMiB": 67.9
+    },
+    {
+      "capMiB": 1024,
+      "round": 1,
+      "heapLimitMiB": 1072,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "totalMiB": 230.9,
+            "nodePssMiB": 225.8,
+            "compositionsPssMiB": 5,
+            "heapUsed": 87,
+            "heapTotal": 129.3,
+            "external": 4,
+            "arrayBuffers": 0.2,
+            "apartMs": 14
+          },
+          "idleMiB": 231.1,
+          "idleHeapUsed": 93.3
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "totalMiB": 260.4,
+            "nodePssMiB": 251.5,
+            "compositionsPssMiB": 8.8,
+            "heapUsed": 113.2,
+            "heapTotal": 153.8,
+            "external": 4.7,
+            "arrayBuffers": 0.8,
+            "apartMs": 206
+          },
+          "idleMiB": 214.4,
+          "idleHeapUsed": 100.8
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "totalMiB": 414.7,
+            "nodePssMiB": 405.2,
+            "compositionsPssMiB": 9.5,
+            "heapUsed": 232,
+            "heapTotal": 292.9,
+            "external": 15,
+            "arrayBuffers": 11.1,
+            "apartMs": 83
+          },
+          "idleMiB": 262.7,
+          "idleHeapUsed": 131.2
+        }
+      ],
+      "problems": [],
+      "costs": {
+        "wallMs": 40394,
+        "cpuMs": 41390,
+        "maxPauseMs": 168,
+        "gc": {
+          "count": 1155,
+          "totalMs": 2980.9,
+          "maxMs": 16.9,
+          "major": 19,
+          "majorMs": 260.9,
+          "minor": 1117,
+          "minorMs": 2699.5
+        },
+        "turnMs": { "n": 190, "min": 1541, "median": 2014.8, "max": 2953.2 }
+      },
+      "afterGc": { "heapUsed": 130.5, "totalMiB": 263.1 },
+      "turn21": {
+        "ok": 10,
+        "first": { "n": 10, "min": 824.3, "median": 842.1, "max": 857.3 },
+        "total": { "n": 10, "min": 1317.2, "median": 1384.7, "max": 1447.1 }
+      },
+      "compactions": [
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20233,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 292.9,
+      "maxExternalMiB": 25.5
+    },
+    {
+      "capMiB": 768,
+      "round": 1,
+      "heapLimitMiB": 816,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "totalMiB": 227.6,
+            "nodePssMiB": 222.6,
+            "compositionsPssMiB": 5,
+            "heapUsed": 85.6,
+            "heapTotal": 124.1,
+            "external": 3.9,
+            "arrayBuffers": 0.2,
+            "apartMs": 183
+          },
+          "idleMiB": 227.8,
+          "idleHeapUsed": 101.3
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "totalMiB": 256.7,
+            "nodePssMiB": 247.9,
+            "compositionsPssMiB": 8.8,
+            "heapUsed": 121.1,
+            "heapTotal": 146.6,
+            "external": 4.7,
+            "arrayBuffers": 0.8,
+            "apartMs": 257
+          },
+          "idleMiB": 215.5,
+          "idleHeapUsed": 100.9
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "totalMiB": 401.6,
+            "nodePssMiB": 392.1,
+            "compositionsPssMiB": 9.5,
+            "heapUsed": 142.7,
+            "heapTotal": 267.2,
+            "external": 14.8,
+            "arrayBuffers": 2.3,
+            "apartMs": 128
+          },
+          "idleMiB": 255.2,
+          "idleHeapUsed": 130.3
+        }
+      ],
+      "problems": [],
+      "costs": {
+        "wallMs": 39746,
+        "cpuMs": 41860,
+        "maxPauseMs": 172,
+        "gc": {
+          "count": 1159,
+          "totalMs": 2914.4,
+          "maxMs": 17.3,
+          "major": 21,
+          "majorMs": 287.6,
+          "minor": 1117,
+          "minorMs": 2603.3
+        },
+        "turnMs": { "n": 190, "min": 1471.3, "median": 2006.9, "max": 3080 }
+      },
+      "afterGc": { "heapUsed": 130.3, "totalMiB": 255.5 },
+      "turn21": {
+        "ok": 10,
+        "first": { "n": 10, "min": 786.4, "median": 812, "max": 832.1 },
+        "total": { "n": 10, "min": 1282.9, "median": 1367.8, "max": 1439.3 }
+      },
+      "compactions": [
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20233,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 284.2,
+      "maxExternalMiB": 23
+    },
+    {
+      "capMiB": 512,
+      "round": 1,
+      "heapLimitMiB": 560,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "totalMiB": 236.7,
+            "nodePssMiB": 231.6,
+            "compositionsPssMiB": 5.1,
+            "heapUsed": 94.8,
+            "heapTotal": 130.7,
+            "external": 3.9,
+            "arrayBuffers": 0.2,
+            "apartMs": 256
+          },
+          "idleMiB": 230.2,
+          "idleHeapUsed": 88.3
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "totalMiB": 254.4,
+            "nodePssMiB": 245.5,
+            "compositionsPssMiB": 8.9,
+            "heapUsed": 119.2,
+            "heapTotal": 143.8,
+            "external": 4.7,
+            "arrayBuffers": 0.8,
+            "apartMs": 27
+          },
+          "idleMiB": 216.4,
+          "idleHeapUsed": 100.9
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "totalMiB": 378.7,
+            "nodePssMiB": 369.2,
+            "compositionsPssMiB": 9.5,
+            "heapUsed": 193.9,
+            "heapTotal": 249.9,
+            "external": 10.8,
+            "arrayBuffers": 6.9,
+            "apartMs": 115
+          },
+          "idleMiB": 256.9,
+          "idleHeapUsed": 130.9
+        }
+      ],
+      "problems": [],
+      "costs": {
+        "wallMs": 37448,
+        "cpuMs": 39470,
+        "maxPauseMs": 193,
+        "gc": {
+          "count": 1169,
+          "totalMs": 2537.1,
+          "maxMs": 13.2,
+          "major": 26,
+          "majorMs": 295.5,
+          "minor": 1117,
+          "minorMs": 2213.9
+        },
+        "turnMs": { "n": 190, "min": 1341.9, "median": 1862.2, "max": 2802.2 }
+      },
+      "afterGc": { "heapUsed": 130.2, "totalMiB": 257.2 },
+      "turn21": {
+        "ok": 10,
+        "first": { "n": 10, "min": 801.6, "median": 818, "max": 836.4 },
+        "total": { "n": 10, "min": 1303.2, "median": 1371.4, "max": 1438.2 }
+      },
+      "compactions": [
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20233,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 260.1,
+      "maxExternalMiB": 20.6
+    },
+    {
+      "capMiB": 384,
+      "round": 1,
+      "heapLimitMiB": 432,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "totalMiB": 236.4,
+            "nodePssMiB": 233.5,
+            "compositionsPssMiB": 3,
+            "heapUsed": 95.5,
+            "heapTotal": 134.1,
+            "external": 3.9,
+            "arrayBuffers": 0.2,
+            "apartMs": 11
+          },
+          "idleMiB": 234.5,
+          "idleHeapUsed": 93.9
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "totalMiB": 256.9,
+            "nodePssMiB": 248.1,
+            "compositionsPssMiB": 8.8,
+            "heapUsed": 119.6,
+            "heapTotal": 147.8,
+            "external": 5.2,
+            "arrayBuffers": 1.2,
+            "apartMs": 251
+          },
+          "idleMiB": 214.3,
+          "idleHeapUsed": 100.8
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "totalMiB": 389.1,
+            "nodePssMiB": 379.6,
+            "compositionsPssMiB": 9.4,
+            "heapUsed": 158.2,
+            "heapTotal": 268.8,
+            "external": 5.2,
+            "arrayBuffers": 1.3,
+            "apartMs": 14
+          },
+          "idleMiB": 389.1,
+          "idleHeapUsed": 155.2
+        }
+      ],
+      "problems": [],
+      "costs": {
+        "wallMs": 42945,
+        "cpuMs": 47250,
+        "maxPauseMs": 192,
+        "gc": {
+          "count": 1170,
+          "totalMs": 3260.2,
+          "maxMs": 22.1,
+          "major": 29,
+          "majorMs": 416.2,
+          "minor": 1112,
+          "minorMs": 2803
+        },
+        "turnMs": { "n": 190, "min": 1713.4, "median": 2130.5, "max": 3146 }
+      },
+      "afterGc": { "heapUsed": 130.4, "totalMiB": 389.1 },
+      "turn21": {
+        "ok": 10,
+        "first": { "n": 10, "min": 868.3, "median": 888.7, "max": 916.6 },
+        "total": { "n": 10, "min": 1361.4, "median": 1432.5, "max": 1513.7 }
+      },
+      "compactions": [
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20233,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 268.8,
+      "maxExternalMiB": 29.3
+    },
+    {
+      "capMiB": 256,
+      "round": 1,
+      "heapLimitMiB": 304,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "totalMiB": 223.9,
+            "nodePssMiB": 218.9,
+            "compositionsPssMiB": 5,
+            "heapUsed": 94.7,
+            "heapTotal": 123.1,
+            "external": 4,
+            "arrayBuffers": 0.2,
+            "apartMs": 192
+          },
+          "idleMiB": 224.5,
+          "idleHeapUsed": 93.6
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "totalMiB": 254.4,
+            "nodePssMiB": 245.6,
+            "compositionsPssMiB": 8.8,
+            "heapUsed": 122.5,
+            "heapTotal": 145.3,
+            "external": 4.7,
+            "arrayBuffers": 0.8,
+            "apartMs": 201
+          },
+          "idleMiB": 213.6,
+          "idleHeapUsed": 101
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "totalMiB": 367,
+            "nodePssMiB": 357.5,
+            "compositionsPssMiB": 9.4,
+            "heapUsed": 168.7,
+            "heapTotal": 243.3,
+            "external": 10.3,
+            "arrayBuffers": 6.4,
+            "apartMs": 91
+          },
+          "idleMiB": 253.8,
+          "idleHeapUsed": 130.8
+        }
+      ],
+      "problems": [],
+      "costs": {
+        "wallMs": 41756,
+        "cpuMs": 47930,
+        "maxPauseMs": 258,
+        "gc": {
+          "count": 1175,
+          "totalMs": 3187.6,
+          "maxMs": 22.3,
+          "major": 33,
+          "majorMs": 468.1,
+          "minor": 1109,
+          "minorMs": 2680.6
+        },
+        "turnMs": { "n": 190, "min": 1513.5, "median": 2102.5, "max": 3047 }
+      },
+      "afterGc": { "heapUsed": 130.3, "totalMiB": 254.1 },
+      "turn21": {
+        "ok": 10,
+        "first": { "n": 10, "min": 856.3, "median": 884.1, "max": 908.2 },
+        "total": { "n": 10, "min": 1354.1, "median": 1433.2, "max": 1496.5 }
+      },
+      "compactions": [
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20233,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 250.3,
+      "maxExternalMiB": 26.8
+    },
+    {
+      "capMiB": 256,
+      "round": 2,
+      "heapLimitMiB": 304,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "totalMiB": 225.1,
+            "nodePssMiB": 220.2,
+            "compositionsPssMiB": 4.9,
+            "heapUsed": 90.2,
+            "heapTotal": 123,
+            "external": 4,
+            "arrayBuffers": 0.2,
+            "apartMs": 11
+          },
+          "idleMiB": 226.2,
+          "idleHeapUsed": 96.9
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "totalMiB": 261.3,
+            "nodePssMiB": 252.4,
+            "compositionsPssMiB": 8.8,
+            "heapUsed": 108,
+            "heapTotal": 140.6,
+            "external": 4.7,
+            "arrayBuffers": 0.8,
+            "apartMs": 38
+          },
+          "idleMiB": 214.4,
+          "idleHeapUsed": 101
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "totalMiB": 373.5,
+            "nodePssMiB": 364,
+            "compositionsPssMiB": 9.5,
+            "heapUsed": 184.3,
+            "heapTotal": 243.7,
+            "external": 18.1,
+            "arrayBuffers": 14.2,
+            "apartMs": 22
+          },
+          "idleMiB": 255,
+          "idleHeapUsed": 130.7
+        }
+      ],
+      "problems": [],
+      "costs": {
+        "wallMs": 39221,
+        "cpuMs": 43720,
+        "maxPauseMs": 198,
+        "gc": {
+          "count": 1178,
+          "totalMs": 2878.1,
+          "maxMs": 23.8,
+          "major": 34,
+          "majorMs": 442.5,
+          "minor": 1110,
+          "minorMs": 2400.4
+        },
+        "turnMs": { "n": 190, "min": 1487.2, "median": 1950.5, "max": 3009.8 }
+      },
+      "afterGc": { "heapUsed": 130.4, "totalMiB": 256.1 },
+      "turn21": {
+        "ok": 10,
+        "first": { "n": 10, "min": 815.4, "median": 835.5, "max": 852.4 },
+        "total": { "n": 10, "min": 1304.6, "median": 1372.6, "max": 1438.2 }
+      },
+      "compactions": [
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20233,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 247.5,
+      "maxExternalMiB": 25.2
+    },
+    {
+      "capMiB": 384,
+      "round": 2,
+      "heapLimitMiB": 432,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "totalMiB": 229.3,
+            "nodePssMiB": 229.3,
+            "compositionsPssMiB": 0,
+            "heapUsed": 104.7,
+            "heapTotal": 132,
+            "external": 4,
+            "arrayBuffers": 0.2,
+            "apartMs": 12
+          },
+          "idleMiB": 228.7,
+          "idleHeapUsed": 96.4
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "totalMiB": 256.7,
+            "nodePssMiB": 247.9,
+            "compositionsPssMiB": 8.8,
+            "heapUsed": 114.7,
+            "heapTotal": 145.8,
+            "external": 4.6,
+            "arrayBuffers": 0.7,
+            "apartMs": 78
+          },
+          "idleMiB": 215.9,
+          "idleHeapUsed": 101.1
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "totalMiB": 380.2,
+            "nodePssMiB": 370.8,
+            "compositionsPssMiB": 9.4,
+            "heapUsed": 163.3,
+            "heapTotal": 264.3,
+            "external": 5.2,
+            "arrayBuffers": 1.3,
+            "apartMs": 194
+          },
+          "idleMiB": 255.3,
+          "idleHeapUsed": 130.9
+        }
+      ],
+      "problems": [],
+      "costs": {
+        "wallMs": 44836,
+        "cpuMs": 49660,
+        "maxPauseMs": 214,
+        "gc": {
+          "count": 1170,
+          "totalMs": 3388.4,
+          "maxMs": 19.7,
+          "major": 29,
+          "majorMs": 431.8,
+          "minor": 1112,
+          "minorMs": 2916.9
+        },
+        "turnMs": { "n": 190, "min": 1703.9, "median": 2259.3, "max": 3125.8 }
+      },
+      "afterGc": { "heapUsed": 130.3, "totalMiB": 255.6 },
+      "turn21": {
+        "ok": 10,
+        "first": { "n": 10, "min": 941.1, "median": 969.5, "max": 1004.5 },
+        "total": { "n": 10, "min": 1436.2, "median": 1531.9, "max": 1617.9 }
+      },
+      "compactions": [
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20233,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 264.3,
+      "maxExternalMiB": 26
+    },
+    {
+      "capMiB": 512,
+      "round": 2,
+      "heapLimitMiB": 560,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "totalMiB": 240.3,
+            "nodePssMiB": 235.4,
+            "compositionsPssMiB": 4.9,
+            "heapUsed": 105.8,
+            "heapTotal": 134.2,
+            "external": 3.9,
+            "arrayBuffers": 0.2,
+            "apartMs": 85
+          },
+          "idleMiB": 233.6,
+          "idleHeapUsed": 87.6
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "totalMiB": 271.2,
+            "nodePssMiB": 262.4,
+            "compositionsPssMiB": 8.8,
+            "heapUsed": 121,
+            "heapTotal": 149.8,
+            "external": 4.9,
+            "arrayBuffers": 0.9,
+            "apartMs": 6
+          },
+          "idleMiB": 215.4,
+          "idleHeapUsed": 100.7
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "totalMiB": 396.1,
+            "nodePssMiB": 386.7,
+            "compositionsPssMiB": 9.4,
+            "heapUsed": 194.4,
+            "heapTotal": 247.1,
+            "external": 14,
+            "arrayBuffers": 10.1,
+            "apartMs": 48
+          },
+          "idleMiB": 254.9,
+          "idleHeapUsed": 130.3
+        }
+      ],
+      "problems": [],
+      "costs": {
+        "wallMs": 46687,
+        "cpuMs": 51040,
+        "maxPauseMs": 247,
+        "gc": {
+          "count": 1164,
+          "totalMs": 3413.7,
+          "maxMs": 20.9,
+          "major": 25,
+          "majorMs": 391.6,
+          "minor": 1114,
+          "minorMs": 2981.6
+        },
+        "turnMs": { "n": 190, "min": 1819.4, "median": 2362.1, "max": 3200.9 }
+      },
+      "afterGc": { "heapUsed": 130.3, "totalMiB": 256.3 },
+      "turn21": {
+        "ok": 10,
+        "first": { "n": 10, "min": 884.3, "median": 919.4, "max": 960.3 },
+        "total": { "n": 10, "min": 1377.3, "median": 1459, "max": 1540.4 }
+      },
+      "compactions": [
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20233,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 272.8,
+      "maxExternalMiB": 24.2
+    },
+    {
+      "capMiB": 768,
+      "round": 2,
+      "heapLimitMiB": 816,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "totalMiB": 227.4,
+            "nodePssMiB": 222.5,
+            "compositionsPssMiB": 4.9,
+            "heapUsed": 98,
+            "heapTotal": 123.1,
+            "external": 3.9,
+            "arrayBuffers": 0.2,
+            "apartMs": 185
+          },
+          "idleMiB": 228.5,
+          "idleHeapUsed": 99.1
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "totalMiB": 249.4,
+            "nodePssMiB": 240.6,
+            "compositionsPssMiB": 8.8,
+            "heapUsed": 113.5,
+            "heapTotal": 142.8,
+            "external": 4.6,
+            "arrayBuffers": 0.6,
+            "apartMs": 240
+          },
+          "idleMiB": 211.7,
+          "idleHeapUsed": 101
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "totalMiB": 401.9,
+            "nodePssMiB": 392.5,
+            "compositionsPssMiB": 9.4,
+            "heapUsed": 228.5,
+            "heapTotal": 281.4,
+            "external": 21.8,
+            "arrayBuffers": 17.9,
+            "apartMs": 38
+          },
+          "idleMiB": 259.8,
+          "idleHeapUsed": 131
+        }
+      ],
+      "problems": [],
+      "costs": {
+        "wallMs": 43355,
+        "cpuMs": 46600,
+        "maxPauseMs": 277,
+        "gc": {
+          "count": 1160,
+          "totalMs": 3263.5,
+          "maxMs": 20,
+          "major": 21,
+          "majorMs": 315.3,
+          "minor": 1118,
+          "minorMs": 2921.3
+        },
+        "turnMs": { "n": 190, "min": 1654.7, "median": 2182.9, "max": 3174.8 }
+      },
+      "afterGc": { "heapUsed": 130.3, "totalMiB": 260.1 },
+      "turn21": {
+        "ok": 10,
+        "first": { "n": 10, "min": 789.9, "median": 816.3, "max": 836.2 },
+        "total": { "n": 10, "min": 1289.5, "median": 1356.3, "max": 1421.3 }
+      },
+      "compactions": [
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20233,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 281.4,
+      "maxExternalMiB": 31.6
+    },
+    {
+      "capMiB": 1024,
+      "round": 2,
+      "heapLimitMiB": 1072,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "totalMiB": 229.2,
+            "nodePssMiB": 224.3,
+            "compositionsPssMiB": 4.9,
+            "heapUsed": 95,
+            "heapTotal": 127.3,
+            "external": 3.9,
+            "arrayBuffers": 0.2,
+            "apartMs": 194
+          },
+          "idleMiB": 229.4,
+          "idleHeapUsed": 93.3
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "totalMiB": 260.3,
+            "nodePssMiB": 251.5,
+            "compositionsPssMiB": 8.8,
+            "heapUsed": 119.4,
+            "heapTotal": 152.8,
+            "external": 4.8,
+            "arrayBuffers": 0.8,
+            "apartMs": 193
+          },
+          "idleMiB": 215.5,
+          "idleHeapUsed": 100.8
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "totalMiB": 424.4,
+            "nodePssMiB": 414.9,
+            "compositionsPssMiB": 9.4,
+            "heapUsed": 146.1,
+            "heapTotal": 290.3,
+            "external": 14.9,
+            "arrayBuffers": 1,
+            "apartMs": 22
+          },
+          "idleMiB": 266.9,
+          "idleHeapUsed": 130.6
+        }
+      ],
+      "problems": [],
+      "costs": {
+        "wallMs": 43770,
+        "cpuMs": 45970,
+        "maxPauseMs": 244,
+        "gc": {
+          "count": 1154,
+          "totalMs": 3288.5,
+          "maxMs": 22.9,
+          "major": 18,
+          "majorMs": 281.6,
+          "minor": 1118,
+          "minorMs": 2976.3
+        },
+        "turnMs": { "n": 190, "min": 1663.4, "median": 2197.1, "max": 3217.2 }
+      },
+      "afterGc": { "heapUsed": 130.5, "totalMiB": 267.1 },
+      "turn21": {
+        "ok": 10,
+        "first": { "n": 10, "min": 860.5, "median": 886.9, "max": 918.4 },
+        "total": { "n": 10, "min": 1363.1, "median": 1445.3, "max": 1519.8 }
+      },
+      "compactions": [
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20233,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 291.2,
+      "maxExternalMiB": 26.1
+    },
+    {
+      "capMiB": 2867,
+      "round": 2,
+      "heapLimitMiB": 2915,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "totalMiB": 248.8,
+            "nodePssMiB": 243.8,
+            "compositionsPssMiB": 5,
+            "heapUsed": 134.2,
+            "heapTotal": 156.4,
+            "external": 7.1,
+            "arrayBuffers": 3.3,
+            "apartMs": 240
+          },
+          "idleMiB": 250.5,
+          "idleHeapUsed": 132.6
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "totalMiB": 261.4,
+            "nodePssMiB": 252.6,
+            "compositionsPssMiB": 8.8,
+            "heapUsed": 116.2,
+            "heapTotal": 144.8,
+            "external": 4.8,
+            "arrayBuffers": 0.9,
+            "apartMs": 20
+          },
+          "idleMiB": 202.9,
+          "idleHeapUsed": 102.2
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "totalMiB": 689.1,
+            "nodePssMiB": 679.6,
+            "compositionsPssMiB": 9.5,
+            "heapUsed": 371.6,
+            "heapTotal": 504.7,
+            "external": 32.6,
+            "arrayBuffers": 28.7,
+            "apartMs": 194
+          },
+          "idleMiB": 372.3,
+          "idleHeapUsed": 131.5
+        }
+      ],
+      "problems": [],
+      "costs": {
+        "wallMs": 39394,
+        "cpuMs": 36960,
+        "maxPauseMs": 247,
+        "gc": {
+          "count": 1140,
+          "totalMs": 3233.2,
+          "maxMs": 18.8,
+          "major": 6,
+          "majorMs": 82.3,
+          "minor": 1128,
+          "minorMs": 3140.2
+        },
+        "turnMs": { "n": 190, "min": 1441.5, "median": 1984.7, "max": 3036.8 }
+      },
+      "afterGc": { "heapUsed": 130.5, "totalMiB": 376.9 },
+      "turn21": {
+        "ok": 10,
+        "first": { "n": 10, "min": 823.9, "median": 850.2, "max": 863.2 },
+        "total": { "n": 10, "min": 1323, "median": 1397.2, "max": 1465.1 }
+      },
+      "compactions": [
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20233,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 517.1,
+      "maxExternalMiB": 61.6
+    },
+    {
+      "capMiB": 512,
+      "round": 3,
+      "heapLimitMiB": 560,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "totalMiB": 223.6,
+            "nodePssMiB": 218.7,
+            "compositionsPssMiB": 4.9,
+            "heapUsed": 88,
+            "heapTotal": 120.8,
+            "external": 4,
+            "arrayBuffers": 0.2,
+            "apartMs": 61
+          },
+          "idleMiB": 223.8,
+          "idleHeapUsed": 93
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "totalMiB": 260.6,
+            "nodePssMiB": 251.9,
+            "compositionsPssMiB": 8.8,
+            "heapUsed": 120.6,
+            "heapTotal": 154.1,
+            "external": 4.9,
+            "arrayBuffers": 1,
+            "apartMs": 90
+          },
+          "idleMiB": 212,
+          "idleHeapUsed": 101.3
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "totalMiB": 384.5,
+            "nodePssMiB": 375.1,
+            "compositionsPssMiB": 9.5,
+            "heapUsed": 199.5,
+            "heapTotal": 251.7,
+            "external": 17.7,
+            "arrayBuffers": 13.8,
+            "apartMs": 9
+          },
+          "idleMiB": 376.9,
+          "idleHeapUsed": 174.7
+        }
+      ],
+      "problems": [],
+      "costs": {
+        "wallMs": 43992,
+        "cpuMs": 48260,
+        "maxPauseMs": 227,
+        "gc": {
+          "count": 1163,
+          "totalMs": 3343.1,
+          "maxMs": 20.2,
+          "major": 26,
+          "majorMs": 384.4,
+          "minor": 1111,
+          "minorMs": 2923.6
+        },
+        "turnMs": { "n": 190, "min": 1355.5, "median": 2207.2, "max": 3028.4 }
+      },
+      "afterGc": { "heapUsed": 130.5, "totalMiB": 377 },
+      "turn21": {
+        "ok": 10,
+        "first": { "n": 10, "min": 912.3, "median": 936.8, "max": 973.4 },
+        "total": { "n": 10, "min": 1426.5, "median": 1518.6, "max": 1627.6 }
+      },
+      "compactions": [
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20233,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 261.7,
+      "maxExternalMiB": 25.5
+    },
+    {
+      "capMiB": 384,
+      "round": 3,
+      "heapLimitMiB": 432,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "totalMiB": 234.9,
+            "nodePssMiB": 229.9,
+            "compositionsPssMiB": 5,
+            "heapUsed": 88,
+            "heapTotal": 122.3,
+            "external": 4,
+            "arrayBuffers": 0.2,
+            "apartMs": 74
+          },
+          "idleMiB": 235.1,
+          "idleHeapUsed": 92.7
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "totalMiB": 256.3,
+            "nodePssMiB": 247.5,
+            "compositionsPssMiB": 8.8,
+            "heapUsed": 109.6,
+            "heapTotal": 147.1,
+            "external": 4.9,
+            "arrayBuffers": 0.8,
+            "apartMs": 122
+          },
+          "idleMiB": 214.5,
+          "idleHeapUsed": 101.1
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "totalMiB": 385.5,
+            "nodePssMiB": 376.1,
+            "compositionsPssMiB": 9.5,
+            "heapUsed": 185.4,
+            "heapTotal": 271.6,
+            "external": 7.8,
+            "arrayBuffers": 3.8,
+            "apartMs": 134
+          },
+          "idleMiB": 253.9,
+          "idleHeapUsed": 130.8
+        }
+      ],
+      "problems": [],
+      "costs": {
+        "wallMs": 40983,
+        "cpuMs": 45170,
+        "maxPauseMs": 219,
+        "gc": {
+          "count": 1169,
+          "totalMs": 3119.8,
+          "maxMs": 19,
+          "major": 29,
+          "majorMs": 393.8,
+          "minor": 1111,
+          "minorMs": 2692.6
+        },
+        "turnMs": { "n": 190, "min": 1471.4, "median": 2005.8, "max": 3130.2 }
+      },
+      "afterGc": { "heapUsed": 130.2, "totalMiB": 254.4 },
+      "turn21": {
+        "ok": 10,
+        "first": { "n": 10, "min": 1011.3, "median": 1035.2, "max": 1061.4 },
+        "total": { "n": 10, "min": 1505.5, "median": 1595.8, "max": 1674.1 }
+      },
+      "compactions": [
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20233,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 271.6,
+      "maxExternalMiB": 26.5
+    },
+    {
+      "capMiB": 256,
+      "round": 3,
+      "heapLimitMiB": 304,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "totalMiB": 224.4,
+            "nodePssMiB": 219.5,
+            "compositionsPssMiB": 5,
+            "heapUsed": 92.5,
+            "heapTotal": 122.5,
+            "external": 4,
+            "arrayBuffers": 0.2,
+            "apartMs": 80
+          },
+          "idleMiB": 225.4,
+          "idleHeapUsed": 96.2
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "totalMiB": 250.3,
+            "nodePssMiB": 241.4,
+            "compositionsPssMiB": 8.8,
+            "heapUsed": 110.9,
+            "heapTotal": 144.3,
+            "external": 4.7,
+            "arrayBuffers": 0.7,
+            "apartMs": 19
+          },
+          "idleMiB": 212.2,
+          "idleHeapUsed": 101.3
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "totalMiB": 367.2,
+            "nodePssMiB": 357.8,
+            "compositionsPssMiB": 9.5,
+            "heapUsed": 191.4,
+            "heapTotal": 247,
+            "external": 15.9,
+            "arrayBuffers": 12,
+            "apartMs": 6
+          },
+          "idleMiB": 252.8,
+          "idleHeapUsed": 130.7
+        }
+      ],
+      "problems": [],
+      "costs": {
+        "wallMs": 40211,
+        "cpuMs": 46110,
+        "maxPauseMs": 161,
+        "gc": {
+          "count": 1177,
+          "totalMs": 3199.2,
+          "maxMs": 19.5,
+          "major": 34,
+          "majorMs": 473.4,
+          "minor": 1109,
+          "minorMs": 2681.4
+        },
+        "turnMs": { "n": 190, "min": 1534.1, "median": 2012.9, "max": 2881.8 }
+      },
+      "afterGc": { "heapUsed": 130.2, "totalMiB": 253.2 },
+      "turn21": {
+        "ok": 10,
+        "first": { "n": 10, "min": 921.8, "median": 957.5, "max": 977.9 },
+        "total": { "n": 10, "min": 1420.9, "median": 1499.6, "max": 1588.1 }
+      },
+      "compactions": [
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20233,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 249.6,
+      "maxExternalMiB": 26.1
+    },
+    {
+      "capMiB": 2867,
+      "round": 3,
+      "heapLimitMiB": 2915,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "totalMiB": 239.4,
+            "nodePssMiB": 234.5,
+            "compositionsPssMiB": 4.9,
+            "heapUsed": 95.5,
+            "heapTotal": 134.1,
+            "external": 4,
+            "arrayBuffers": 0.2,
+            "apartMs": 247
+          },
+          "idleMiB": 239.7,
+          "idleHeapUsed": 93.6
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "totalMiB": 266.7,
+            "nodePssMiB": 257.9,
+            "compositionsPssMiB": 8.8,
+            "heapUsed": 123.4,
+            "heapTotal": 154.3,
+            "external": 4.9,
+            "arrayBuffers": 0.9,
+            "apartMs": 321
+          },
+          "idleMiB": 218.2,
+          "idleHeapUsed": 102.3
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "totalMiB": 720.6,
+            "nodePssMiB": 711.2,
+            "compositionsPssMiB": 9.4,
+            "heapUsed": 148.4,
+            "heapTotal": 547.9,
+            "external": 5.4,
+            "arrayBuffers": 1.5,
+            "apartMs": 93
+          },
+          "idleMiB": 290,
+          "idleHeapUsed": 130.9
+        }
+      ],
+      "problems": [],
+      "costs": {
+        "wallMs": 42021,
+        "cpuMs": 40850,
+        "maxPauseMs": 188,
+        "gc": {
+          "count": 1138,
+          "totalMs": 3577.4,
+          "maxMs": 22.1,
+          "major": 6,
+          "majorMs": 97.6,
+          "minor": 1126,
+          "minorMs": 3469
+        },
+        "turnMs": { "n": 190, "min": 1176.8, "median": 2126.3, "max": 3186.1 }
+      },
+      "afterGc": { "heapUsed": 130.6, "totalMiB": 290.6 },
+      "turn21": {
+        "ok": 10,
+        "first": { "n": 10, "min": 841.4, "median": 858.5, "max": 886.2 },
+        "total": { "n": 10, "min": 1324.9, "median": 1391.8, "max": 1458.5 }
+      },
+      "compactions": [
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20233,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 567,
+      "maxExternalMiB": 50.4
+    },
+    {
+      "capMiB": 1024,
+      "round": 3,
+      "heapLimitMiB": 1072,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "totalMiB": 227.6,
+            "nodePssMiB": 222.7,
+            "compositionsPssMiB": 5,
+            "heapUsed": 94.7,
+            "heapTotal": 118.8,
+            "external": 4,
+            "arrayBuffers": 0.2,
+            "apartMs": 236
+          },
+          "idleMiB": 228.5,
+          "idleHeapUsed": 92.6
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "totalMiB": 272.4,
+            "nodePssMiB": 263.6,
+            "compositionsPssMiB": 8.8,
+            "heapUsed": 124.2,
+            "heapTotal": 149.8,
+            "external": 5.1,
+            "arrayBuffers": 1.1,
+            "apartMs": 59
+          },
+          "idleMiB": 216.4,
+          "idleHeapUsed": 100.9
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "totalMiB": 410.6,
+            "nodePssMiB": 401.1,
+            "compositionsPssMiB": 9.5,
+            "heapUsed": 152.6,
+            "heapTotal": 270.3,
+            "external": 10.7,
+            "arrayBuffers": 6.8,
+            "apartMs": 36
+          },
+          "idleMiB": 266.6,
+          "idleHeapUsed": 131
+        }
+      ],
+      "problems": [],
+      "costs": {
+        "wallMs": 46040,
+        "cpuMs": 49630,
+        "maxPauseMs": 234,
+        "gc": {
+          "count": 1156,
+          "totalMs": 3451.9,
+          "maxMs": 34.1,
+          "major": 18,
+          "majorMs": 292.3,
+          "minor": 1120,
+          "minorMs": 3134.4
+        },
+        "turnMs": { "n": 190, "min": 1760.6, "median": 2337.2, "max": 3394 }
+      },
+      "afterGc": { "heapUsed": 130.6, "totalMiB": 266.8 },
+      "turn21": {
+        "ok": 10,
+        "first": { "n": 10, "min": 915.7, "median": 940.7, "max": 973.5 },
+        "total": { "n": 10, "min": 1422.3, "median": 1506.3, "max": 1588.2 }
+      },
+      "compactions": [
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20233,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 283.4,
+      "maxExternalMiB": 27.7
+    },
+    {
+      "capMiB": 768,
+      "round": 3,
+      "heapLimitMiB": 816,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "totalMiB": 225.3,
+            "nodePssMiB": 220.3,
+            "compositionsPssMiB": 4.9,
+            "heapUsed": 89.5,
+            "heapTotal": 123.1,
+            "external": 4,
+            "arrayBuffers": 0.2,
+            "apartMs": 108
+          },
+          "idleMiB": 226.1,
+          "idleHeapUsed": 95.4
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "totalMiB": 252.5,
+            "nodePssMiB": 243.7,
+            "compositionsPssMiB": 8.8,
+            "heapUsed": 111.8,
+            "heapTotal": 145.1,
+            "external": 4.7,
+            "arrayBuffers": 0.8,
+            "apartMs": 323
+          },
+          "idleMiB": 212.2,
+          "idleHeapUsed": 101.1
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "totalMiB": 400.8,
+            "nodePssMiB": 391.4,
+            "compositionsPssMiB": 9.4,
+            "heapUsed": 207.1,
+            "heapTotal": 268.7,
+            "external": 12.3,
+            "arrayBuffers": 8.4,
+            "apartMs": 12
+          },
+          "idleMiB": 263.4,
+          "idleHeapUsed": 130.9
+        }
+      ],
+      "problems": [],
+      "costs": {
+        "wallMs": 46226,
+        "cpuMs": 50160,
+        "maxPauseMs": 220,
+        "gc": {
+          "count": 1159,
+          "totalMs": 3495.7,
+          "maxMs": 24.3,
+          "major": 21,
+          "majorMs": 345.4,
+          "minor": 1117,
+          "minorMs": 3111.7
+        },
+        "turnMs": { "n": 190, "min": 1798.3, "median": 2314.9, "max": 3359.6 }
+      },
+      "afterGc": { "heapUsed": 130.3, "totalMiB": 264.5 },
+      "turn21": {
+        "ok": 10,
+        "first": { "n": 10, "min": 976.3, "median": 996.4, "max": 1017.8 },
+        "total": { "n": 10, "min": 1482.4, "median": 1586.6, "max": 1679.9 }
+      },
+      "compactions": [
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20230,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [11, 19],
+          "turns": 21,
+          "maxTokens": 20233,
+          "maxMessages": 60,
+          "thresholds": [
+            { "type": "tokens", "value": 100000 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 268.7,
+      "maxExternalMiB": 21.4
+    }
+  ]
+}
