@@ -11,6 +11,7 @@
 | `startup-audit.ts` | 啟動時哪幾列掉了要起不來，和那一段警告 |
 | `thread-plugin-list.ts` | 每條對話組裝時重讀清單 |
 | `plugin-change.ts`、`plugin-cli.ts` | 寫入口 |
+| `mcp-servers-import.ts` | `mcpServers` 片段轉列（只轉換，不寫） |
 | `plugin-trial.ts` | 寫入前試掛 |
 | `plugin-journal.ts` | 變更紀錄的格式、折疊、鎖 |
 | `plugin-failure-recorder.ts` | serve 記 `failed` 和 `self-disabled` |
@@ -43,6 +44,8 @@
 | `startup-read` | 行程啟動時，由 `startupSetting` 解一次往下傳 | 這個行程要重啟 |
 
 `startup-read` 的列多半 `apply` 是空的，因為讀它的程式跑在任何 agent 建立之前。關掉的列和寫壞的列在 `startupSetting` 眼中都是「沒有這一列」，值回到 schema 的預設。`session-persistence`、`thread-title-llm`、`turn-label-llm` 和 `thread-search` 另外用 `startupEntryMounted` 問有沒有掛。
+
+`startupEntryMounted` 比插件名，啟動器還沒載入模組，只能比模組名。`resolveEntryModule` 讓插件名 `session-persistence` 只能來自 `@nexus/core/session-persistence`，別的模組叫這個名字就掉在 `module`。所以讀同一份清單時，兩邊對「會話日誌有沒有掛」的答案一致。執行中改了清單而沒重啟，兩邊讀到的就不是同一份，見 [MCP 核准檢查](mcp-host.md#核准檢查)。
 
 `per-thread` 時，每個對話行程各自在啟動時讀一次。所以改了之後才起來的行程用新值，預熱中的和已經起來的用舊值。交給監督行程的值（名額、閒置時間、模型請求上限）只有啟動器讀一次。
 

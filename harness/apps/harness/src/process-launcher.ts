@@ -50,7 +50,7 @@ import {
 import { findNativeBinary } from './native-binary.js';
 import { loadLaunchEnv, processLaunchEnv, type LaunchEnvironment } from './launch-env.js';
 import { KERNEL_TREE_FILE, writeKernelTreeFile } from './kernel-tree.js';
-import { composeDefaultEntries } from './plugin-config.js';
+import { composeDefaultEntries, SESSION_PERSISTENCE_ENTRY_NAME } from './plugin-config.js';
 import { liveModelConfigSchema } from '@nexus/model';
 import { threadCapacityConfigSchema } from './settings/thread-capacity.js';
 import type { ConfigEntry } from './plugin-config.js';
@@ -270,7 +270,7 @@ export function supervisorThreadCapacity(
 
 /**
  * 對話行程掛不掛得上落盤：有一列 `@nexus/core/session-persistence` 啟用而且設定驗得過（驗不過的列 `loadPluginConfig` 標成停用）。
- * 任何一列符合就算，同 `startupEntryMounted`。
+ * 任何一列符合就算，同 `startupEntryMounted`；那邊比的是插件名，別的模組叫這個名字的列 `resolveEntryModule` 不掛，兩邊答案才一致。
  */
 function persistenceRowMounted(entries: readonly ConfigEntry[]): boolean {
   return entries.some(
@@ -297,7 +297,6 @@ export function modelRequestLimit(
 
 const THREAD_CAPACITY_ENTRY_NAME = '#settings/thread-capacity';
 const LIVE_MODEL_ENTRY_NAME = '@nexus/plugin-model-live';
-const SESSION_PERSISTENCE_ENTRY_NAME = '@nexus/core/session-persistence';
 
 /** 從這個模組往上找產物裡的監督行程；找法與舊位置報錯見 {@link findNativeBinary}。 */
 export function findSupervisorBinary(from = fileURLToPath(import.meta.url)): string | undefined {

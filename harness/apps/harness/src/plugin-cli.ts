@@ -7,6 +7,7 @@
  * pnpm --filter @nexus/harness plugin enable <id>
  * pnpm --filter @nexus/harness plugin config set <id> --file <設定檔|->
  * pnpm --filter @nexus/harness plugin config reset <id>
+ * pnpm --filter @nexus/harness plugin import-mcp --file <片段|->
  * ```
  *
  * **獨立入口，不放進 `cli.ts`**：`cli.ts` 的位置參數就是「要說的話」，在第一個字認 `plugin` 會讓
@@ -20,6 +21,11 @@
  * ## 輸出不印設定值（加 7）
  *
  * 只印哪幾個欄位變了。紀錄檔裡才有前後值（明文，0600）。
+ *
+ * ## `import-mcp`
+ *
+ * 只把 `mcpServers` 片段轉成 patch 檔的列印到標準輸出，不寫任何檔、不記紀錄（`mcp-servers-import.ts`）。
+ * 要寫進憑證檔的名字印在標準錯誤，標準輸出因此可以直接存成檔。`--patch`、`--workspace` 收下不用。
  *
  * ## `--patch`
  *
@@ -37,10 +43,11 @@
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 
-import { parse as parseYaml } from 'yaml';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 
 import { assertPatchesOutsideWorkspace } from './assembly-root.js';
 import { HARNESS_VERSION } from './harness-version.js';
+import { importMcpServers } from './mcp-servers-import.js';
 import { changePlugin, PluginChangeRejected } from './plugin-change.js';
 import type { PluginChange, PluginChangeResult } from './plugin-change.js';
 
@@ -52,11 +59,13 @@ export const PLUGIN_CLI_USAGE = `用法：plugin <命令> [選項]
   config set <id> --file <路徑|->
                             整份替換一列的 config（新設定從檔案或標準輸入讀，YAML 或 JSON，要是一張表）
   config reset <id>         恢復成繼承值（拿掉那一列的 config 覆蓋）
+  import-mcp --file <路徑|->
+                            把 mcpServers 片段轉成 patch 檔的列印出來（不寫任何檔）
 
 選項：
   --patch <file>            serve 帶的 --patch（可多次，照同樣的順序）。不給就偵測不到被它蓋掉
   --workspace <dir>         serve 帶的 --workspace。寫入前照 serve 試掛一次，有列新掛不上就拒收
-  --file <路徑|->           config set 的新設定；- 是標準輸入
+  --file <路徑|->           config set 的新設定或 import-mcp 的片段；- 是標準輸入
   --help                    印這段話
   --version                 印這個 harness 的版本就退出
 
@@ -95,7 +104,9 @@ async function readStdin(): Promise<string> {
 
 interface Parsed {
   readonly change:
-    PluginChange | { readonly op: 'config-set'; readonly id: string; readonly file: string };
+    | PluginChange
+    | { readonly op: 'config-set'; readonly id: string; readonly file: string }
+    | { readonly op: 'import-mcp'; readonly file: string };
   readonly patches: readonly string[];
   readonly workspace?: string;
 }
@@ -150,6 +161,13 @@ function parse(argv: readonly string[]): Parsed | 'help' | 'version' {
     const [id] = only(1, command);
     return { change: { op: command, id: id as string }, ...flags };
   }
+  if (command === 'import-mcp') {
+    only(0, command);
+    if (values.file === undefined || values.file === '') {
+      throw new UsageError(`import-mcp 要用 --file <路徑|-> 給片段。\n\n${PLUGIN_CLI_USAGE}`);
+    }
+    return { change: { op: 'import-mcp', file: values.file }, ...flags };
+  }
   if (command === 'config') {
     const [sub, ...args] = rest;
     if (sub === 'set') {
@@ -177,30 +195,64 @@ function parse(argv: readonly string[]): Parsed | 'help' | 'version' {
   throw new UsageError(`不認得的命令。\n\n${PLUGIN_CLI_USAGE}`);
 }
 
+/** 讀 `--file` 並解析（YAML 或 JSON）。訊息不帶檔案內容。 */
+async function readDocument(
+  file: string,
+  stdin: () => string | Promise<string>,
+  what: string,
+): Promise<unknown> {
+  let text: string;
+  try {
+    text = file === '-' ? await stdin() : readFileSync(file, 'utf8');
+  } catch (error) {
+    throw new UsageError(`讀不到${what} ${file}：${String(error)}`);
+  }
+  try {
+    // 解析器的警告會引用原文，所以只留錯誤。
+    return parseYaml(text, { logLevel: 'error' }) as unknown;
+  } catch (error) {
+    // 訊息不帶檔案內容：解析器的錯誤可能引用那一行。
+    throw new UsageError(
+      `${what}不是合法的 YAML／JSON（${error instanceof Error ? error.name : '解析失敗'}）。`,
+    );
+  }
+}
+
 /** 把 `--file` 讀成一張表。 */
 async function readConfig(
   file: string,
   stdin: () => string | Promise<string>,
 ): Promise<Record<string, unknown>> {
-  let text: string;
-  try {
-    text = file === '-' ? await stdin() : readFileSync(file, 'utf8');
-  } catch (error) {
-    throw new UsageError(`讀不到新設定 ${file}：${String(error)}`);
-  }
-  let value: unknown;
-  try {
-    value = parseYaml(text) as unknown;
-  } catch (error) {
-    // 訊息不帶檔案內容：解析器的錯誤可能引用那一行。
-    throw new UsageError(
-      `新設定不是合法的 YAML／JSON（${error instanceof Error ? error.name : '解析失敗'}）。`,
-    );
-  }
+  const value = await readDocument(file, stdin, '新設定');
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new UsageError('新設定要是一張表（YAML／JSON 物件），不是純量或陣列。');
   }
   return value as Record<string, unknown>;
+}
+
+/** 印出片段轉好的列。有任何一格轉不了就一列都不印。 */
+async function printImportedRows(
+  file: string,
+  stdin: () => string | Promise<string>,
+  printer: PluginCliPrinter,
+): Promise<number> {
+  const result = await importMcpServers(await readDocument(file, stdin, '片段'));
+  if ('problems' in result) {
+    for (const problem of result.problems) printer.error(`拒絕：${problem}`);
+    printer.error('一列都沒有印出。');
+    return 1;
+  }
+  printer.log(
+    stringifyYaml([{ insert: result.rows }], {
+      defaultStringType: 'QUOTE_DOUBLE',
+      defaultKeyType: 'PLAIN',
+      lineWidth: 0,
+    }).trimEnd(),
+  );
+  if (result.credentials.length > 0) {
+    printer.error(`先把這些名字寫進憑證檔：${result.credentials.join('、')}`);
+  }
+  return 0;
 }
 
 function describeEffect(result: PluginChangeResult): string {
@@ -238,6 +290,9 @@ export async function runPluginCli(options: PluginCliOptions): Promise<number> {
     return 0;
   }
   try {
+    if (parsed.change.op === 'import-mcp') {
+      return await printImportedRows(parsed.change.file, options.stdin ?? readStdin, printer);
+    }
     await assertPatchesOutsideWorkspace({
       workspace: parsed.workspace,
       cwd: process.cwd(),

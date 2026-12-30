@@ -24,7 +24,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
@@ -54,7 +54,7 @@ import {
   PROTECTED_ENTRY_NAMES,
   PROTECTED_ENTRY_REASONS,
 } from './plugin-config.js';
-import { DEFAULT_PERSISTENCE_WINDOW_MS } from '@nexus/core';
+import { DEFAULT_PERSISTENCE_WINDOW_MS, sessionPersistencePlugin } from '@nexus/core';
 
 import { accountPolicyConfigSchema } from './settings/account-policy.js';
 import { accountSessionConfigSchema } from './settings/account-session.js';
@@ -92,6 +92,8 @@ import {
   DEFAULT_THREAD_TITLE_MAX_TITLE_BYTES,
   DEFAULT_THREAD_TITLE_MAX_WORDS,
 } from './settings/thread-title.js';
+import { NAMESAKES, namesakeModule } from './persistence-namesake.fixture.js';
+import { startupEntryMounted } from './settings/startup.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();
@@ -960,6 +962,60 @@ describe('讀清單時一列自己的失敗只讓那一列掉（#751）', () => 
     );
     expect(dropped).toEqual([]);
     expect(plugins.map((entry) => entry.id)).toEqual(['todo']);
+  });
+
+  const PERSISTENCE_SOURCE = fileURLToPath(
+    new URL('../../../packages/nexus-core/src/session-persistence.ts', import.meta.url),
+  );
+  const persistenceRows = (name: string, disabled: boolean): string =>
+    `- id: mine\n  name: ${JSON.stringify(name)}\n${disabled ? '  disabled: true\n' : ''}`;
+
+  it.each(NAMESAKES)(
+    '模組不是 @nexus/core/session-persistence、插件卻叫 session-persistence（%s）：那一列掉了，落盤算沒掛（#4415）',
+    async (kind) => {
+      const module = namesakeModule(kind, privateDirectory(), PERSISTENCE_SOURCE);
+      const shipped = (off: boolean): string =>
+        `- id: session-persistence\n  name: '@nexus/core/session-persistence'\n${off ? '  disabled: true\n' : ''}`;
+      const { plugins, dropped } = await loadRows(
+        shipped(true),
+        `- insert:\n    - id: mine\n      name: ${JSON.stringify(module)}\n`,
+      );
+      expect(dropped).toMatchObject([{ id: 'mine', stage: 'module' }]);
+      expect(dropped[0]?.message).toContain('"mine"');
+      expect(dropped[0]?.message).toContain('只給 @nexus/core/session-persistence');
+      expect(startupEntryMounted(plugins, sessionPersistencePlugin)).toBe(false);
+
+      const beside = await loadRows(
+        shipped(false),
+        `- insert:\n    - id: mine\n      name: ${JSON.stringify(module)}\n`,
+      );
+      expect(beside.dropped).toMatchObject([{ id: 'mine', stage: 'module' }]);
+      expect(startupEntryMounted(beside.plugins, sessionPersistencePlugin)).toBe(true);
+    },
+  );
+
+  it('同名的那一列停用著：不算掉、不印警告', async () => {
+    const module = namesakeModule('相容層插件', privateDirectory(), PERSISTENCE_SOURCE);
+    const { dropped } = await loadRows(persistenceRows(pathToFileURL(module).href, true));
+    expect(dropped).toEqual([]);
+  });
+
+  it('換個 id 的出貨模組、叫別的名字的自寫插件照樣掛', async () => {
+    const path = writePrivate(
+      privateDirectory(),
+      'other.mjs',
+      "export default { name: 'session-persistence-2', apply() {} };\n",
+    );
+    const { plugins, dropped } = await loadRows(
+      "- id: another\n  name: '@nexus/core/session-persistence'\n" +
+        persistenceRows(pathToFileURL(path).href, false),
+    );
+    expect(dropped).toEqual([]);
+    expect(plugins.map((entry) => [entry.id, entry.disabled === true])).toEqual([
+      ['another', false],
+      ['mine', false],
+    ]);
+    expect(startupEntryMounted(plugins, sessionPersistencePlugin)).toBe(true);
   });
 
   it('沒有設定格式卻寫了 config：不算掉，照樣掛、原樣帶著，記一筆', async () => {
