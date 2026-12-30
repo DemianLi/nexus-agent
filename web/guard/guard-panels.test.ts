@@ -35,6 +35,7 @@ import {
   markDiffViewLines,
   openDiffReview,
   openOverlay,
+  openTraceRows,
   openTraceSteps,
   openingPoseIn,
   planMarks,
@@ -838,7 +839,8 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量觀測分頁（#1690 PR A�
       `trace-groups:${theme}`,
     );
     const focus = await collectFocus(page);
-    expect(focus.map((f) => f.name)).toEqual(['pull-retry', 'pull-idle']);
+    // 新的輪在上面：待命的第 3 輪在失敗的第 2 輪之前。
+    expect(focus.map((f) => f.name)).toEqual(['pull-idle', 'pull-retry']);
     expectFocus(focus, `trace-groups:${theme}`);
     const described = await page.evaluate(() => {
       const retry = document.querySelector('[data-guard-focus="pull-retry"]')!;
@@ -920,6 +922,7 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量觀測分頁（#1690 PR A�
       prepare: async (page) => {
         // 「看第 1 輪」（`revealTurn`）自己會打開右側欄。
         await page.click('[data-guard-reveal]');
+        await openTraceRows(page, 300);
         await page.locator(`${traceTurn(300)} ${TRACE_PULL} button`).click();
         await page.locator(`${traceTurn(200)} ${TRACE_PULL}[data-status="failed"]`).waitFor();
         await page.locator(`${traceTurn(300)} ${TRACE_LOADING}`).waitFor();
@@ -1333,5 +1336,267 @@ describe.each(['light', 'dark'] as const)('瀏覽器量整個外殼（#3547）�
     expect(colors.rest).toBe(colors.other);
     expect(colors.rest).not.toBe('auto');
     expect(colors.autoscrolling).toBe('rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)');
+  });
+});
+
+/** 按「多一輪」那顆測試開關。不走滑鼠：讀者在面板外按下去算離開面板。 */
+const nextTurn = (page: Page) =>
+  page.locator('[data-guard-next]').evaluate((el) => (el as HTMLElement).click());
+
+describe.each<Theme>(['light', 'dark'])('瀏覽器量觀測分頁新的一輪（#4637）：%s', (theme) => {
+  const PANE = '[data-testid="right-sidebar-panel-trace"]';
+  const latestSeq = (page: Page) =>
+    page.locator('[data-testid="trace-turn"][data-latest]').getAttribute('data-seq');
+  const rows = (page: Page, seq: number) =>
+    page.locator(`${traceTurn(seq)} [data-testid="trace-row"]`).count();
+
+  test('停在最上面：新的一輪在最上面，上一輪收成一列', async () => {
+    const page = await openOverlay('trace-live', theme, { marks: {} });
+    expect(await latestSeq(page)).toBe('600');
+    await nextTurn(page);
+    await expect.poll(() => latestSeq(page)).toBe('700');
+    expect(await rows(page, 600)).toBe(0);
+    expect(await page.locator(PANE).evaluate((el) => el.scrollTop)).toBe(0);
+  });
+
+  test('正在看較早的一輪：看的那一行位置不變，打開的列還開著', async () => {
+    // 矮視窗：面板一定捲得動。
+    const page = await openOverlay('trace-live', theme, {
+      marks: {},
+      viewport: { width: 1280, height: 500 },
+    });
+    await page.locator(`${traceTurn(300)} [data-testid="trace-turn-head"] button`).click();
+    const line = page.locator(`${traceTurn(300)} [data-testid="trace-row"]`).nth(3);
+    await line.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    const top = () => line.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+    const before = await top();
+    expect(await page.locator(PANE).evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    await nextTurn(page);
+    await expect.poll(() => latestSeq(page)).toBe('700');
+    await settle(page);
+    expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
+    expect(await rows(page, 300)).toBeGreaterThan(0);
+    expect(await rows(page, 600)).toBeGreaterThan(0);
+  });
+
+  // Chrome 在捲到最上面時不做 scroll anchoring，位置要自己補。
+  test('停在最上面、焦點在上一輪的步驟上：那一行不被新的一輪推走', async () => {
+    const page = await openOverlay('trace-live', theme, { marks: {} });
+    const row = page.locator(`${traceTurn(600)} [data-testid="trace-row"]`).nth(1);
+    await row.locator('button').first().click();
+    const top = () => row.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+    const before = await top();
+    await nextTurn(page);
+    await expect.poll(() => latestSeq(page)).toBe('700');
+    await settle(page);
+    expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
+    // 焦點原本在步驟上，就留在步驟上。
+    expect(await row.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  });
+
+  test('焦點在最新一輪的標題上：新的一輪進來，焦點留在那一輪的標題', async () => {
+    const page = await openOverlay('trace-live', theme, { marks: {} });
+    await page.locator(`${traceTurn(600)} [data-reveal-target]`).focus();
+    await nextTurn(page);
+    await expect.poll(() => latestSeq(page)).toBe('700');
+    await settle(page);
+    const focused = await page.evaluate(() =>
+      document.activeElement?.closest('[data-testid="trace-turn"]')?.getAttribute('data-seq'),
+    );
+    expect(focused).toBe('600');
+  });
+});
+
+/** 按 `data-guard-grow` 四次，每個畫格記那一行在視窗裡的位置，回最大偏移。 */
+async function growAndMeasure(page: Page, line: string): Promise<number> {
+  await page.evaluate((selector) => {
+    const w = window as unknown as { __tops: number[]; __stop?: boolean };
+    w.__tops = [];
+    w.__stop = false;
+    const tick = () => {
+      const el = document.querySelector(selector);
+      if (el !== null) w.__tops.push(el.getBoundingClientRect().top);
+      // 量的是畫出來的畫格：ResizeObserver 在版面之後、畫之前校正，所以在下一個任務裡量。
+      if (!w.__stop) requestAnimationFrame(() => setTimeout(tick, 0));
+    };
+    tick();
+  }, line);
+  for (let step = 0; step < 4; step += 1) {
+    await page.locator('[data-guard-grow]').evaluate((el) => (el as HTMLElement).click());
+    await settle(page);
+  }
+  return page.evaluate(() => {
+    const w = window as unknown as { __tops: number[]; __stop?: boolean };
+    w.__stop = true;
+    return Math.max(...w.__tops.map((top) => Math.abs(top - w.__tops[0]!)));
+  });
+}
+
+describe.each([500, 700, 900, 1200])('瀏覽器量觀測分頁：新的一輪分次長高，視窗高 %s', (height) => {
+  const open = () =>
+    openOverlay('trace-live', 'light', { marks: {}, viewport: { width: 1280, height } });
+  const second = `${traceTurn(600)} [data-testid="trace-row"]:nth-child(2)`;
+
+  test('停在最上面、點過上一輪的一步：那一行每一幀都在原位', async () => {
+    const page = await open();
+    await page.locator(`${second} button`).first().click();
+    expect(await growAndMeasure(page, second)).toBeLessThanOrEqual(1);
+  });
+
+  test('焦點在上一輪的標題：標題每一幀都在原位', async () => {
+    const page = await open();
+    await page.locator(`${traceTurn(600)} [data-reveal-target]`).focus();
+    const title = `${traceTurn(600)} [data-testid="trace-turn-head"]`;
+    expect(await growAndMeasure(page, title)).toBeLessThanOrEqual(1);
+  });
+
+  test('捲下去看舊的一輪：那一行每一幀都在原位', async () => {
+    const page = await open();
+    await page.locator(`${traceTurn(300)} [data-testid="trace-turn-head"] button`).click();
+    const line = `${traceTurn(300)} [data-testid="trace-row"]:nth-child(2)`;
+    await page.locator(line).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await settle(page);
+    expect(await growAndMeasure(page, line)).toBeLessThanOrEqual(1);
+  });
+
+  test('沒有重畫的高度變化（字型、圖片載入）：那一行也不動', async () => {
+    const page = await open();
+    await page.locator(`${second} button`).first().click();
+    const top = () => page.locator(second).evaluate((el) => el.getBoundingClientRect().top);
+    const before = await top();
+    await page
+      .locator(`${traceTurn(600)} [data-testid="trace-turn-head"]`)
+      .evaluate((el) => ((el as HTMLElement).style.paddingTop = '80px'));
+    await settle(page);
+    expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('瀏覽器量觀測分頁：讀者離開面板', () => {
+  const open = () => openOverlay('trace-live', 'light', { marks: {} });
+  const step = `${traceTurn(600)} [data-testid="trace-row"]:nth-child(2)`;
+
+  test('點過步驟再到面板外打字：新的一輪進來，上一輪收起、看得到新的一輪', async () => {
+    const page = await open();
+    await page.locator(`${step} button`).first().click();
+    await page.click('[data-guard-composer]');
+    await nextTurn(page);
+    await expect
+      .poll(() => page.locator(`${traceTurn(600)} [data-testid="trace-row"]`).count())
+      .toBe(0);
+    await settle(page);
+    const pane = page.locator('[data-testid="right-sidebar-panel-trace"]');
+    expect(await pane.evaluate((el) => el.scrollTop)).toBe(0);
+  });
+
+  test('焦點還在那一步、只是切到別的視窗：那一行不動', async () => {
+    const page = await open();
+    await page.locator(`${step} button`).first().click();
+    const top = () => page.locator(step).evaluate((el) => el.getBoundingClientRect().top);
+    const before = await top();
+    // 視窗失焦時瀏覽器送的：元素的 `blur`／`focusout` 與視窗的 `blur`，沒有任何 `focusin`。
+    await page.evaluate(() => {
+      const focused = document.activeElement!;
+      focused.dispatchEvent(new FocusEvent('blur'));
+      focused.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      window.dispatchEvent(new Event('blur'));
+    });
+    await nextTurn(page);
+    await settle(page);
+    expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
+  });
+});
+
+describe.each([
+  ['滑鼠', 'click'],
+  ['鍵盤', 'Enter'],
+] as const)('瀏覽器量觀測分頁：按不屬於任何一行的按鈕（%s），畫面不跳', (_name, how) => {
+  const PANE = '[data-testid="right-sidebar-panel-trace"]';
+  const open = async (state: 'more' | 'last' | 'digests' | 'rows') => {
+    const page = await openOverlay('trace-live', 'light', {
+      marks: {},
+      viewport: { width: 1280, height: 700 },
+    });
+    await page
+      .locator(`[data-guard-long="${state}"]`)
+      .evaluate((el) => (el as HTMLElement).click());
+    await settle(page);
+    return page;
+  };
+  /** 把按鈕捲到視窗中間、按下，回前後的捲動量。 */
+  const press = async (page: Page, selector: string) => {
+    const button = page.locator(selector).first();
+    await button.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await settle(page);
+    const top = () => page.locator(PANE).evaluate((el) => el.scrollTop);
+    const before = await top();
+    if (how === 'click') await button.click();
+    else {
+      await button.focus();
+      await page.keyboard.press('Enter');
+    }
+    await settle(page);
+    return { before, after: await top() };
+  };
+  const turns = (page: Page) => page.locator('[data-testid="trace-turn"]').count();
+
+  test.each([
+    ['按完還有更早的輪', 'more', 24],
+    ['按完沒有更早的輪', 'last', 20],
+  ] as const)('顯示更早的輪：%s', async (_case, state, total) => {
+    const page = await open(state);
+    const { before, after } = await press(page, '[data-testid="trace-more-turns"]');
+    expect(before).toBeGreaterThan(0);
+    expect(await turns(page)).toBe(total);
+    expect(Math.abs(after - before)).toBeLessThanOrEqual(1);
+  });
+
+  test('顯示更早的摘要', async () => {
+    const page = await open('digests');
+    await page.locator(`${'[data-testid="trace-digests"]'} button`).first().click();
+    await settle(page);
+    const { before, after } = await press(page, '[data-testid="trace-more-digests"]');
+    expect(await page.locator('[data-testid="trace-digest"]').count()).toBe(40);
+    expect(Math.abs(after - before)).toBeLessThanOrEqual(1);
+  });
+
+  test('顯示更早的列', async () => {
+    const page = await open('rows');
+    const { before, after } = await press(page, '[data-testid="trace-more-rows"]');
+    expect(await page.locator('[data-testid="trace-row"]').count()).toBeGreaterThan(200);
+    expect(Math.abs(after - before)).toBeLessThanOrEqual(1);
+  });
+
+  test('載入這一輪的細節', async () => {
+    const page = await open('digests');
+    await page.locator(`${'[data-testid="trace-digests"]'} button`).first().click();
+    await settle(page);
+    const { before, after } = await press(
+      page,
+      '[data-testid="trace-digest"] [data-testid="trace-pull"][data-status="idle"] button',
+    );
+    expect(Math.abs(after - before)).toBeLessThanOrEqual(1);
+  });
+
+  test('時間線的長條：捲到那一列之後，新的內容進來那一列不動', async () => {
+    const page = await open('rows');
+    const bar = page.locator('[data-testid="trace-timeline-span"]').last();
+    if (how === 'click') await bar.click({ force: true });
+    else {
+      await bar.focus();
+      await page.keyboard.press('Enter');
+    }
+    await settle(page);
+    const key = await page
+      .locator('[data-testid="trace-row"][data-revealed]')
+      .getAttribute('data-row-key');
+    const marked = page.locator(`[data-testid="trace-row"][data-row-key="${key}"]`);
+    const top = () => marked.evaluate((el) => el.getBoundingClientRect().top);
+    const before = await top();
+    await page
+      .locator('[data-guard-long="rows-grown"]')
+      .evaluate((el) => (el as HTMLElement).click());
+    await settle(page);
+    expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
   });
 });

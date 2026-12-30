@@ -52,7 +52,7 @@ function paused(
   return withTrajectory(reduceAll(emptyConversation(), frames), script, view(turns));
 }
 
-const head = () => screen.getAllByTestId('trace-turn-head').at(-1)!;
+const head = () => screen.getAllByTestId('trace-turn-head')[0]!;
 
 describe('觀測分頁：停在等人的那一輪，標頭不寫「完成」', () => {
   it('停在核准：寫「停在核准點」，不寫「完成」；耗時照寫（是停下來前那一段）', async () => {
@@ -61,7 +61,6 @@ describe('觀測分頁：停在等人的那一輪，標頭不寫「完成」', (
     expect(screen.getByTestId('trace-head-waiting').textContent).toBe(TRACE_WAITING_LABEL.approval);
     expect(head().textContent).not.toContain('完成');
     expect(head().textContent).toContain('耗時');
-    expect(head().textContent).toContain('1 次呼叫');
   });
 
   it('停在問答：寫「停在提問」', async () => {
@@ -76,7 +75,6 @@ describe('觀測分頁：停在等人的那一輪，標頭不寫「完成」', (
     expect(screen.queryByTestId('trace-head-waiting')).toBeNull();
     expect(head().textContent).toContain('完成');
     expect(head().textContent).toContain('耗時');
-    expect(head().textContent).toContain('2 次呼叫');
   });
 
   it('只標最後一組：更早的輪就算對話現在掛著中斷，仍寫它自己的收尾', async () => {
@@ -84,8 +82,9 @@ describe('觀測分頁：停在等人的那一輪，標頭不寫「完成」', (
     await act(async () => {});
     const heads = screen.getAllByTestId('trace-turn-head');
     expect(heads).toHaveLength(2);
-    expect(heads[0]!.textContent).toContain('完成');
-    expect(heads[1]!.textContent).toContain(TRACE_WAITING_LABEL.approval);
+    // 最新的在上面；更早、正常完成的那一列不寫狀態字。
+    expect(heads[0]!.textContent).toContain(TRACE_WAITING_LABEL.approval);
+    expect(heads[1]!.textContent).not.toContain(TRACE_WAITING_LABEL.approval);
   });
 
   it('最後一組的收尾若是停止或失敗：那是真的結束了，照寫', () => {

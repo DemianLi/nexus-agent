@@ -31,6 +31,7 @@ import type { SidebarLayout } from '@/shared/right-sidebar/layout';
 import { createTrajectoryPuller } from '@/features/trace/trajectory-pull';
 import { Script } from '@/test/conversation-frames';
 import { memoryStorage, WithRightSidebar } from '@/test/right-sidebar';
+import { openOlderTurns } from '@/test/right-sidebar';
 import {
   call,
   digest,
@@ -633,6 +634,7 @@ describe('觀測分頁：子代理自己的呼叫結構', () => {
         <RevealProbe seq={30} />
       </WithRightSidebar>,
     );
+    openOlderTurns();
     await expandSubagent();
     const nested = screen.getByTestId('trace-subagent-turn');
     expect(nested.getAttribute('data-seq')).toBe('30');

@@ -75,7 +75,7 @@ export function indexView(view: TrajectoryView): ViewIndex {
   return { slots, tools };
 }
 
-function directSlot(entry: ConversationEntry, index: ViewIndex): Slot | undefined {
+export function directSlot(entry: ConversationEntry, index: ViewIndex): Slot | undefined {
   if (entry.kind === 'tool') return index.slots.get(entry.id);
   if (entry.kind === 'ai') {
     const byMessage =

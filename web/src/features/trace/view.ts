@@ -68,14 +68,14 @@
 
 import type { ConversationEntry, ConversationState } from '@nexus/wire';
 
-import { closeWithStatus, waitingOf } from '@/features/trace/closing';
+import { closeWithStatus, resumingOf, waitingOf } from '@/features/trace/closing';
 import { legacyGroups } from '@/features/trace/legacy';
 import { itemsOf } from '@/features/trace/rows';
 import { structuredTurns } from '@/features/trace/structured';
 import { mergePulled } from '@/features/trace/trajectory-pull';
 import type { PulledTurn } from '@/features/trace/trajectory-pull';
 import { trajectoryOf } from '@/features/trace/trajectory-view';
-import type { TraceModel, TraceRow } from '@/features/trace/model';
+import type { TraceModel, TraceRow, TraceTurn } from '@/features/trace/model';
 
 // 型別與兩張字表搬到 `model.ts`、子代理的畫面形狀搬到 `subagent-view.ts`，這裡原樣再匯出，外面照舊從 `view.ts` 取。
 export { CALL_OUTCOME_LABEL, ENDING_LABEL } from '@/features/trace/model';
@@ -115,6 +115,8 @@ export function loadsThrough(row: TraceRow): boolean {
 /** 投影有、條目沒載入的呼叫段落底下那一句。 */
 export const TRACE_CALL_UNLOADED_TEXT = '這次呼叫的內文不在目前載入的對話裡。';
 
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+
 /**
  * 對話投成一輪一組的列，以及（結構化模式）窗口外那些輪的摘要。純函式，只看 `state` 與選配的、按需拉回來的輪（`features/trace/trajectory-pull.ts`）。
  *
@@ -140,17 +142,16 @@ export function traceModel(
   if (last !== undefined) {
     const rows = [...last.rows];
     closeWithStatus(rows, state);
-    const waiting = last.head === undefined ? undefined : waitingOf(state, last.head);
-    if (rows.length !== last.rows.length || waiting !== undefined) {
-      const next = {
-        ...last,
-        rows,
-        ...(waiting === undefined || last.head === undefined
-          ? {}
-          : { head: { ...last.head, waiting } }),
-      };
-      return { ...model, turns: [...model.turns.slice(0, -1), next] };
+    const next: Mutable<TraceTurn> = { ...last, rows };
+    if (last.head !== undefined) {
+      const waiting = waitingOf(state, last.head);
+      if (waiting !== undefined) next.head = { ...last.head, waiting };
+      if (resumingOf(state, merged?.view.turns.at(-1))) {
+        const { end: _end, endTime: _endTime, durationMs: _durationMs, ...running } = last.head;
+        next.head = running;
+      }
     }
+    return { ...model, turns: [...model.turns.slice(0, -1), next] };
   }
   return model;
 }

@@ -11,10 +11,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { toolTitle } from '@/features/tool';
 import { TRACE_MORE_ROWS_LABEL } from '@/features/trace/groups';
 import { REVEAL_HIGHLIGHT_MS } from '@/features/trace/row-flash';
-import { OVERVIEW_COST_LABEL } from '@/features/trace/overview-view';
 import { axeViolations } from '@/test/axe';
 import { Script } from '@/test/conversation-frames';
 import { registerTraceHooks, mountTrace as mount } from '@/test/right-sidebar';
+import { openOlderTurns } from '@/test/right-sidebar';
 import { meterTurn, meterView, withMeter } from '@/test/token-meter-fixtures';
 import {
   call,
@@ -414,14 +414,15 @@ describe('觀測分頁：每輪的執行時間線', () => {
     const sections = screen
       .getAllByTestId('trace-turn')
       .filter((section) => !section.hasAttribute('data-legacy'));
+    openOlderTurns();
     expect(
       sections.map((section) => [
         section.getAttribute('data-seq'),
         within(section).queryByTestId('trace-timeline') !== null,
       ]),
     ).toEqual([
-      ['400', false],
       ['500', true],
+      ['400', false],
     ]);
   });
 
@@ -475,7 +476,7 @@ describe('觀測分頁：每輪的執行時間線', () => {
     expect(screen.queryByRole('button', { name: /執行時間線/ })).toBeNull();
   });
 
-  it('axe：總覽與時間線沒有違規', async () => {
+  it('axe：整條對話那一行與時間線沒有違規', async () => {
     const { script, state } = conversation();
     mount(
       withMeter(
@@ -514,45 +515,27 @@ describe('觀測分頁：會話總覽', () => {
       : stats;
   }
 
-  const fields = () =>
-    screen
-      .getAllByTestId('trace-overview-item')
-      .map((item) => [item.getAttribute('data-field'), item.querySelector('dd')!.textContent]);
+  const line = () => screen.getByTestId('trace-overview').textContent;
 
-  it('在最上方畫六項；沒有核准時核准等待是 0', async () => {
+  it('在最下方寫成一行；沒有核准時等核准是 0', async () => {
     mount(withTotals(true));
     await act(async () => {});
     const overview = screen.getByTestId('trace-overview');
     expect(
       overview.compareDocumentPosition(screen.getAllByTestId('trace-turn-head')[0]!) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
+        Node.DOCUMENT_POSITION_PRECEDING,
     ).toBeTruthy();
-    expect(fields()).toEqual([
-      ['turns', '3'],
-      ['calls', '11 次'],
-      ['modelMs', '48 秒'],
-      ['toolMs', '7 秒'],
-      ['toolCalls', '6 次'],
-      ['waitMs', '0 ms'],
-    ]);
-    expect(overview.textContent).not.toMatch(/token/i);
+    expect(line()).toBe('整條對話3 輪 · 模型 11 次 48 秒 · 工具 6 次 7 秒（加總） · 等核准 0 ms');
+    expect(screen.queryByRole('button', { name: '到成本分頁' })).toBeNull();
   });
 
-  it('拿不到 token-meter：工具呼叫與核准等待不畫', async () => {
+  it('拿不到 token-meter：工具次數與等核准不寫，不補 0', async () => {
     mount(withTotals(false));
     await act(async () => {});
-    expect(fields().map(([field]) => field)).toEqual(['turns', 'calls', 'modelMs', 'toolMs']);
+    expect(line()).toBe('整條對話3 輪 · 模型 11 次 48 秒 · 工具 7 秒（加總）');
   });
 
-  it('底部有「到成本分頁」：按下去打開成本分頁', async () => {
-    mount(withTotals(true));
-    await act(async () => {});
-    fireEvent.click(screen.getByRole('button', { name: OVERVIEW_COST_LABEL }));
-    await act(async () => {});
-    expect(screen.getByRole('tab', { name: /成本/, selected: true })).toBeTruthy();
-  });
-
-  it('兩份都拿不到：不畫總覽', async () => {
+  it('兩份都拿不到：不寫這一行', async () => {
     mount(conversation().state);
     await act(async () => {});
     expect(screen.queryByTestId('trace-overview')).toBeNull();

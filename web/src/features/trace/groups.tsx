@@ -10,7 +10,7 @@ import { RowTrigger } from '@/shared/blocks/row-trigger';
 import { PullControl, TRACE_PULL_SUMMARY_ONLY_TEXT } from '@/features/trace/pull-control';
 import { TraceRowView } from '@/features/trace/row';
 
-import { HeadFacts, TurnHeader } from '@/features/trace/turn-head';
+import { HeadFacts, TurnHeader, TurnRow, turnTitle } from '@/features/trace/turn-head';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible';
 import { loadsThrough } from '@/features/trace/view';
@@ -18,7 +18,8 @@ import type { TraceDigest, TraceRow, TraceTurn } from '@/features/trace/view';
 import type { PullStatus } from '@/features/trace/trajectory-pull';
 import { TURN_KIND_LABEL } from '@/features/trace/trajectory-view';
 import { flashRow } from '@/features/trace/row-flash';
-import { TurnTimeline } from '@/features/trace/timeline-view';
+import { TurnTimeline, useServerNow } from '@/features/trace/timeline-view';
+import { timelineAxis } from '@/features/trace/timeline';
 import type { TimelineSpan } from '@/features/trace/timeline';
 
 /** 窗口外的輪摘要一次畫幾列。 */
@@ -28,6 +29,9 @@ export const ROW_PAGE = 200;
 
 export const TRACE_MORE_DIGESTS_LABEL = '顯示更早的摘要';
 export const TRACE_MORE_ROWS_LABEL = '顯示更早的列';
+export const TRACE_OLDER_TITLE = '更早';
+/** 沒有輪的資料、也沒有開頭那句話的組，收著時的標題。 */
+export const TRACE_UNTITLED_TURN_LABEL = '更早的內容';
 
 /** 主對話那一組：子代理的輪也是 `section[data-seq]`，而且 `seq` 是它自己日誌上的位置，會跟主對話撞號。 */
 export const mainTurnSelector = (seq: number) =>
@@ -35,6 +39,11 @@ export const mainTurnSelector = (seq: number) =>
 
 export function TurnGroup({
   turn,
+  latest,
+  open,
+  firstOlder = false,
+  prompt,
+  onToggle,
   names,
   missing,
   revealed,
@@ -45,6 +54,14 @@ export function TurnGroup({
   onArm,
 }: {
   turn: TraceTurn;
+  /** 最新一組：展開、有大標頭。其他組收成一列，`open` 才畫內容。 */
+  latest: boolean;
+  open: boolean;
+  /** 最新一組之後的第一組，上面放「更早」的標題。 */
+  firstOlder?: boolean;
+  /** 開這一輪的那句話；當了標題就不再列成一步。 */
+  prompt?: { readonly key: string; readonly text: string } | undefined;
+  onToggle: (key: string, open: boolean) => void;
   names: ReadonlyMap<string, string>;
   missing: string | undefined;
   /** 剛被成本分頁指到的那一組：畫一圈標示。 */
@@ -58,12 +75,23 @@ export function TurnGroup({
   /** 載入鈕被聚焦（焦點交接，`shared/lib/use-focus-handoff.ts`）。 */
   onArm?: ((seq: number, button: HTMLElement) => void) | undefined;
 }) {
-  const title = turn.head === undefined ? '' : `第 ${turn.head.number} 輪`;
+  const head = turn.head;
+  const title = head === undefined ? '' : `第 ${head.number} 輪`;
   const [shown, setShown] = useState(ROW_PAGE);
-  const hiddenRows = Math.max(0, turn.rows.length - shown);
-  const rows = hiddenRows === 0 ? turn.rows : turn.rows.slice(hiddenRows);
-  const rowsRef = useRef(turn.rows);
-  rowsRef.current = turn.rows;
+  // 更早的沒有輪的組：收著時拿開頭那一列當標題，打開後那一列就不重複。
+  const lead = turn.rows[0];
+  const leadTitle =
+    !latest &&
+    (lead?.kind === 'input' || lead?.kind === 'notice' || lead?.kind === 'agent-message') &&
+    lead.summary !== ''
+      ? lead
+      : undefined;
+  const titledKey = head === undefined ? leadTitle?.key : prompt?.key;
+  const all = turn.rows.filter((row) => row.key !== titledKey);
+  const hiddenRows = Math.max(0, all.length - shown);
+  const rows = all.slice(hiddenRows);
+  const rowsRef = useRef(all);
+  rowsRef.current = all;
   const list = useRef<HTMLOListElement>(null);
   const [goal, setGoal] = useState<{ readonly key: string } | undefined>(undefined);
   const onSpan = useCallback((span: TimelineSpan) => {
@@ -86,37 +114,67 @@ export function TurnGroup({
     );
     if (item !== undefined) flashRow(item);
   }, [goal]);
-  const head = turn.head;
   const timeline =
     turn.timeline !== undefined && turn.timeline.length > 0 && head !== undefined
       ? turn.timeline
       : undefined;
+  const running = head !== undefined && (head.end === undefined || head.waiting !== undefined);
+  const now = useServerNow(running);
+  // 進行中：跟時間線同一個終點（沒有 server 時鐘的樣本就停在已知的最後一刻，兩邊一樣）。
+  const elapsedMs = !running
+    ? head?.durationMs
+    : now === undefined && timeline === undefined
+      ? undefined
+      : timelineAxis(timeline ?? [], { time: head.time, running }, now).end - head.time;
+  const expanded = latest || open;
   return (
     <section
-      className="border-border mb-4 border-l pl-1"
+      className="mb-2"
       data-testid="trace-turn"
+      data-turn-key={turn.key}
+      data-latest={latest ? '' : undefined}
       data-legacy={turn.legacy ? '' : undefined}
       data-seq={turn.seq}
       data-revealed={revealed ? '' : undefined}
     >
-      {turn.head !== undefined && <TurnHeader head={turn.head} />}
-      {timeline !== undefined && head !== undefined && (
+      {firstOlder && (
+        <h2 className="text-muted-foreground px-2 pt-2 pb-1 text-tip font-medium">
+          {TRACE_OLDER_TITLE}
+        </h2>
+      )}
+      {latest ? (
+        head !== undefined && <TurnHeader head={head} prompt={prompt?.text} elapsedMs={elapsedMs} />
+      ) : (
+        <TurnRow
+          head={head}
+          title={
+            head === undefined
+              ? (leadTitle?.summary ?? TRACE_UNTITLED_TURN_LABEL)
+              : turnTitle(head, prompt?.text)
+          }
+          open={open}
+          onOpenChange={(next) => onToggle(turn.key, next)}
+        />
+      )}
+      {expanded && timeline !== undefined && head !== undefined && (
         <TurnTimeline
           spans={timeline}
           number={head.number}
           time={head.time}
           endTime={head.endTime}
-          running={head.end === undefined || head.waiting !== undefined}
+          running={running}
+          now={now}
           lowerBound={(head.elidedCalls ?? 0) > 0}
           onSpan={onSpan}
         />
       )}
-      {turn.summaryOnly === true && (
+      {expanded && turn.summaryOnly === true && (
         <p className="text-muted-foreground px-2 text-tip" data-testid="trace-summary-only">
           {TRACE_PULL_SUMMARY_ONLY_TEXT}
         </p>
       )}
-      {turn.summaryOnly === true &&
+      {expanded &&
+        turn.summaryOnly === true &&
         turn.seq !== undefined &&
         pullStatus !== undefined &&
         onPull !== undefined && (
@@ -126,7 +184,7 @@ export function TurnGroup({
             onArm={(button) => onArm?.(turn.seq!, button)}
           />
         )}
-      {hiddenRows > 0 && (
+      {expanded && hiddenRows > 0 && (
         <Button
           type="button"
           variant="ghost"
@@ -137,23 +195,25 @@ export function TurnGroup({
           {TRACE_MORE_ROWS_LABEL}（還有 {hiddenRows} 列）
         </Button>
       )}
-      <ol
-        ref={list}
-        role="list"
-        aria-label={`${title}的過程，共 ${turn.rows.length} 列`.trimStart()}
-        className="flex flex-col gap-0.5"
-      >
-        {rows.map((row) => (
-          <TraceRowView
-            key={row.key}
-            row={row}
-            names={names}
-            missing={missing === row.key}
-            loadable={canLoadThrough && turn.seq !== undefined && loadsThrough(row)}
-            onLocate={onLocate}
-          />
-        ))}
-      </ol>
+      {expanded && (
+        <ol
+          ref={list}
+          role="list"
+          aria-label={`${title}的過程，共 ${all.length} 列`.trimStart()}
+          className="flex flex-col gap-0.5"
+        >
+          {rows.map((row) => (
+            <TraceRowView
+              key={row.key}
+              row={row}
+              names={names}
+              missing={missing === row.key}
+              loadable={canLoadThrough && turn.seq !== undefined && loadsThrough(row)}
+              onLocate={onLocate}
+            />
+          ))}
+        </ol>
+      )}
     </section>
   );
 }
@@ -186,7 +246,7 @@ export function Digests({
   const [ready, setReady] = useState<number | undefined>(undefined);
   const list = useRef<HTMLOListElement>(null);
   const hidden = Math.max(0, digests.length - shown);
-  const visible = digests.slice(hidden);
+  const visible = digests.slice(hidden).reverse();
   // 第一段：決定要展開到哪（只動狀態）。第二段在這些狀態落地、列畫出來之後才找元素。
   useEffect(() => {
     if (reveal === undefined) return;
@@ -215,22 +275,6 @@ export function Digests({
         <Chevron className="text-muted-foreground group-hover/row-trigger:text-foreground ml-auto" />
       </RowTrigger>
       <CollapsibleContent className="overflow-hidden">
-        {omitted > 0 && (
-          <p className="text-muted-foreground px-2 pb-1 text-tip" data-testid="trace-omitted">
-            再更早的 {omitted} 輪連摘要都沒留下。
-          </p>
-        )}
-        {hidden > 0 && (
-          <Button
-            type="button"
-            variant="ghost"
-            className="mb-1 min-h-11 w-full text-ui lg:min-h-9"
-            data-testid="trace-more-digests"
-            onClick={() => setShown((count) => count + DIGEST_PAGE)}
-          >
-            {TRACE_MORE_DIGESTS_LABEL}（還有 {hidden} 輪）
-          </Button>
-        )}
         <ol
           ref={list}
           role="list"
@@ -263,6 +307,22 @@ export function Digests({
             </li>
           ))}
         </ol>
+        {hidden > 0 && (
+          <Button
+            type="button"
+            variant="ghost"
+            className="mt-1 min-h-11 w-full text-ui lg:min-h-9"
+            data-testid="trace-more-digests"
+            onClick={() => setShown((count) => count + DIGEST_PAGE)}
+          >
+            {TRACE_MORE_DIGESTS_LABEL}（還有 {hidden} 輪）
+          </Button>
+        )}
+        {omitted > 0 && (
+          <p className="text-muted-foreground px-2 pt-1 text-tip" data-testid="trace-omitted">
+            再更早的 {omitted} 輪連摘要都沒留下。
+          </p>
+        )}
       </CollapsibleContent>
     </Collapsible>
   );

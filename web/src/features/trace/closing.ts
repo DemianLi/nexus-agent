@@ -5,7 +5,7 @@
  */
 
 import { isApprovalPending, isQuestionPending } from '@nexus/wire';
-import type { ConversationState } from '@nexus/wire';
+import type { ConversationState, TrajectoryTurn } from '@nexus/wire';
 import { stoppedByTurnClock } from '@/shared/lib/stop-cause';
 import { ENDING_LABEL } from '@/features/trace/model';
 import type { EndingReason, TraceRow, TurnHead } from '@/features/trace/model';
@@ -41,4 +41,16 @@ export function waitingOf(state: ConversationState, head: TurnHead): TurnHead['w
   if (state.pendings.some(isApprovalPending)) return 'approval';
   if (state.pendings.some(isQuestionPending)) return 'question';
   return undefined;
+}
+
+/**
+ * 按下核准（或答完問題）之後、續接的那一輪還沒進投影的空檔：畫面的中斷已經清掉，投影最後一個實體輪仍是停在中斷點的
+ * `completed`。這段時間這一組還在跑，不是完成。
+ */
+export function resumingOf(state: ConversationState, last: TrajectoryTurn | undefined): boolean {
+  return (
+    state.status === 'running' &&
+    last?.end === 'completed' &&
+    last.decisions.some((decision) => decision.kind === 'interrupt')
+  );
 }

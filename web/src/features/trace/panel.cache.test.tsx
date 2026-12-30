@@ -160,7 +160,7 @@ describe('觀測分頁：呼叫與輪的快取命中率（#724）', () => {
     expect(details).not.toContain('快取');
   });
 
-  it('一輪的標頭：輸入寫未快取、另寫命中率；舊 server 的輪不畫命中率', async () => {
+  it('一輪的標頭與列不寫 token 與快取命中', async () => {
     mount(
       conversation([
         {
@@ -177,42 +177,9 @@ describe('觀測分頁：呼叫與輪的快取命中率（#724）', () => {
       ]),
     );
     await act(async () => {});
-    const [first, second] = screen.getAllByTestId('trace-turn-head');
-    expect(first!.textContent).toContain('輸入 200／輸出 50');
-    expect(within(first!).getByTestId('trace-cache-hit').textContent).toBe('快取命中 70.0%');
-    expect(within(second!).queryByTestId('trace-cache-hit')).toBeNull();
-    expect(second!.textContent).toContain('輸入 10／輸出 5');
-  });
-
-  it('核准後續接併回同一輪：三桶相加再算命中率；只有一段記了就是沒記', async () => {
-    const part = (read: number | undefined): TurnSpec => ({
-      inputTokens: 100,
-      outputTokens: 10,
-      uncachedInputTokens: 100,
-      ...(read === undefined ? {} : { cacheReadTokens: read, cacheWriteTokens: 0 }),
-    });
-    mount(
-      conversation([
-        { turn: part(100) },
-        { turn: { ...part(300), kind: 'resume', logical: false } },
-      ]),
-    );
-    await act(async () => {});
     const heads = screen.getAllByTestId('trace-turn-head');
-    expect(heads).toHaveLength(1);
-    // 未快取 200、快取讀 400、快取寫 0：400 ÷ 600。
-    expect(heads[0]!.textContent).toContain('輸入 200／輸出 20');
-    expect(within(heads[0]!).getByTestId('trace-cache-hit').textContent).toBe('快取命中 66.7%');
-    cleanup();
-    mount(
-      conversation([
-        { turn: part(100) },
-        { turn: { ...part(undefined), kind: 'resume', logical: false } },
-      ]),
-    );
-    await act(async () => {});
-    // 一段沒記快取：加起來沒有一個完整的分母，不畫百分比數字，也不能拿一段的數字當總數。
-    expect(screen.queryByTestId('trace-cache-hit')).toBeNull();
+    expect(heads).toHaveLength(2);
+    for (const head of heads) expect(head.textContent).not.toMatch(/token|輸入|輸出|快取/);
   });
 });
 

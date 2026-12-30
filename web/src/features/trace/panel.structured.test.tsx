@@ -25,6 +25,7 @@ import {
   TRACE_LAYOUT as open,
   WithRightSidebar,
 } from '@/test/right-sidebar';
+import { openOlderTurns } from '@/test/right-sidebar';
 import {
   call,
   decision,
@@ -108,8 +109,12 @@ describe('觀測分頁：結構化模式', () => {
     mount(withTrajectory(state, script, trajectory));
     await act(async () => {});
     expect(screen.queryByTestId('trace-headline')).toBeNull();
-    // 提醒（seq 12）發生在第一次呼叫（5）之後、第二次呼叫（16）之前。
+    openOlderTurns();
+    // 最新一輪在上面；一輪裡照發生的先後。提醒（seq 12）發生在第一次呼叫（5）之後、第二次呼叫（16）之前。
     expect(kinds()).toEqual([
+      'input',
+      'call',
+      'reply',
       'input',
       'call',
       'thinking',
@@ -117,17 +122,13 @@ describe('觀測分頁：結構化模式', () => {
       'signal',
       'call',
       'reply',
-      'input',
-      'call',
-      'reply',
     ]);
     const heads = screen.getAllByTestId('trace-turn-head');
     expect(heads).toHaveLength(2);
     // 省略 4 輪、兩份摘要，所以窗口裡第一輪是第 7 輪。
-    expect(heads[0]!.textContent).toContain('第 7 輪');
-    expect(heads[0]!.textContent).toContain('人的訊息');
-    expect(heads[0]!.textContent).toContain('2 次呼叫');
-    expect(heads[0]!.textContent).toContain('耗時 2 秒');
+    expect(heads[1]!.textContent).toContain('第 7 輪');
+    expect(heads[1]!.textContent).toContain('人的訊息');
+    expect(heads[1]!.textContent).toContain('2 秒');
     expect(screen.queryByTestId('trace-limits')).toBeNull();
   });
 
@@ -155,12 +156,13 @@ describe('觀測分頁：結構化模式', () => {
     const { script, state, trajectory } = conversation();
     mount(withTrajectory(state, script, trajectory));
     await act(async () => {});
+    openOlderTurns();
     const rows = screen.getAllByTestId('trace-row');
     const toolRow = rows.find((row) => row.getAttribute('data-kind') === 'tool')!;
     // 時刻收在展開區：先打開那一列。
     fireEvent.click(within(toolRow).getAllByRole('button')[0]!);
     expect(toolRow.textContent).toContain(`${clockText(1_700_000_100_000)} · 1 秒`);
-    const callRow = rows.find((row) => row.getAttribute('data-kind') === 'call')!;
+    const callRow = rows.filter((row) => row.getAttribute('data-kind') === 'call')[1]!;
     expect(callRow.textContent).toContain('重試 1 次');
     fireEvent.click(within(callRow).getAllByRole('button')[0]!);
     const retry = within(callRow).getByTestId('trace-call-retry');
@@ -290,9 +292,12 @@ describe('觀測分頁：結構化模式', () => {
       }),
     );
     await act(async () => {});
+    openOlderTurns();
+    // 最新一輪那次呼叫在最前面，跳過。
     const callRows = screen
       .getAllByTestId('trace-row')
-      .filter((row) => row.getAttribute('data-kind') === 'call');
+      .filter((row) => row.getAttribute('data-kind') === 'call')
+      .slice(1);
     // 第二次呼叫沒記模型與用量。
     fireEvent.click(within(callRows[1]!).getByRole('button', { name: /^模型呼叫 #2/ }));
     const second = within(callRows[1]!).getByTestId('trace-call-details').textContent!;
@@ -334,7 +339,7 @@ describe('觀測分頁：結構化模式', () => {
     await act(async () => {});
     const note = screen.getByTestId('trace-elided').textContent!;
     expect(note).toBe('另摺掉 39 次呼叫、9 個工具');
-    expect(screen.getByTestId('trace-turn-head').textContent).toContain('40 次呼叫');
+    expect(screen.getByTestId('trace-turn-head').textContent).toContain('耗時');
   });
 
   it('窗口外的輪：只有摘要、沒有定位鈕，摺起來；再更早的只講數量', async () => {
@@ -419,10 +424,10 @@ describe('觀測分頁：結構化模式', () => {
     await act(async () => {});
     const groups = screen.getAllByTestId('trace-turn');
     expect(groups).toHaveLength(2);
-    expect(groups[0]!.hasAttribute('data-legacy')).toBe(true);
-    expect(groups[1]!.hasAttribute('data-legacy')).toBe(false);
-    expect(within(groups[0]!).queryByTestId('trace-turn-head')).toBeNull();
-    expect(within(groups[1]!).getByTestId('trace-turn-head').textContent).toContain('第 1 輪');
+    expect(groups[0]!.hasAttribute('data-legacy')).toBe(false);
+    expect(groups[1]!.hasAttribute('data-legacy')).toBe(true);
+    expect(within(groups[0]!).getByTestId('trace-turn-head').textContent).toContain('第 1 輪');
+    expect(within(groups[1]!).queryByTestId('trace-turn-head')).toBeNull();
   });
 
   it('沒有投影：整個是第 0 版，沒有標題與段落', async () => {
@@ -444,6 +449,7 @@ describe('觀測分頁：結構化模式', () => {
     );
     await act(async () => {});
     expect(screen.getAllByTestId('trace-turn')).toHaveLength(2);
+    openOlderTurns();
     const before = screen.getAllByTestId('trace-row')[0];
     // 一顆新的投影 frame：第二輪多一次呼叫。
     const next = withTrajectory(store.getSnapshot(), script, {
@@ -468,6 +474,7 @@ describe('觀測分頁：結構化模式', () => {
     const { script, state, trajectory } = conversation();
     mount(withTrajectory(state, script, trajectory));
     await act(async () => {});
+    openOlderTurns();
     fireEvent.click(screen.getByRole('button', { name: /更早的 6 輪/ }));
     expect(await axeViolations(document.body)).toEqual([]);
   });

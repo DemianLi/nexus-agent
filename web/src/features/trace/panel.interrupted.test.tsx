@@ -53,8 +53,7 @@ describe('觀測分頁：被中止的工具不寫成失敗（#2247）', () => {
     expect(row().textContent).not.toContain('失敗');
     expect(row().querySelector('[data-testid="trace-error-code"]')!.textContent).toBe(code);
     expect(row().innerHTML).not.toContain('text-destructive');
-    expect(head()).toContain('1 個工具');
-    expect(head()).not.toContain('個失敗');
+    expect(head()).toContain('工具失敗0 次');
   });
 
   it('工具自己失敗的：紅字失敗，標頭照數', async () => {
@@ -62,13 +61,13 @@ describe('觀測分頁：被中止的工具不寫成失敗（#2247）', () => {
     await act(async () => {});
     expect(row().textContent).toContain('失敗');
     expect(row().innerHTML).toContain('text-destructive');
-    expect(head()).toContain('1 個工具（1 個失敗）');
+    expect(head()).toContain('工具失敗1 次');
   });
 
   it('被單輪上限摺掉的工具拿不到碼：標頭維持投影的數', async () => {
     mount(conversation('ABORTED', { toolCount: 3, toolErrors: 3 }));
     await act(async () => {});
-    expect(head()).toContain('3 個工具（2 個失敗）');
+    expect(head()).toContain('工具失敗2 次');
   });
 
   it('只有摘要的輪拿不到碼：標頭維持投影的數', () => {

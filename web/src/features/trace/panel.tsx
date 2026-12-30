@@ -1,7 +1,7 @@
 /**
  * 右側欄的「觀測」分頁（[#1033](https://github.com/DemianLi/nexus-agent/issues/1033)，殼與入口在 #1031、決定在
  * [#1017](https://github.com/DemianLi/nexus-agent/issues/1017)；第 1 版在 [#1034](https://github.com/DemianLi/nexus-agent/issues/1034)）：
- * 把對話一輪一組、依序列成一列一列，點開看細節。
+ * 把對話一輪一組列出來：最新一輪在最上面展開，更早的每輪一列。
  *
  * **有軌跡投影時**（`features/trace/view.ts` 的結構化模式）輪界、模型呼叫段落、重試、重複呼叫提醒、時刻與耗時都讀它；**沒有時**
  * 退回第 0 版（只有順序）。兩種的限制清單不在畫面上，在 `docs/reference/usage-pages.md`；畫面只留結構
@@ -9,7 +9,7 @@
  * `features/trace/view.ts`，這裡只畫。UI/UX 照 docs/development/web-ui.md §14.1：數值以 solid-glass 為準，
  * Libraries.dev 只當元件多樣性與交互模式的參考，不是照 dsh 的 `ui-trajectory` 畫時間線。
  *
- * - **畫面上的列數有上限**：只畫最新的 {@link TURN_PAGE} 組、每組只畫最新的 `ROW_PAGE` 列（`groups.tsx`），更早的按「顯示更早的」再展開；窗口外的輪摘要（最多 200 列）收在
+ * - **畫面上的列數有上限**：只畫最新的 {@link TURN_PAGE} 組（由新到舊）、每組只畫最新的 `ROW_PAGE` 列（`groups.tsx`），更早的按「顯示更早的」再展開；窗口外的輪摘要（最多 200 列）收在
  *   一個摺起來的區塊、同樣分段。投影每顆事件整份換掉，所以列只放原始值（`features/trace/view.ts`），`memo` 才擋得住。
  * - **資料走可訂閱的 store**（`sources.conversation`），而且**只在看得見時訂閱**（`useVisibleSnapshot`）：分頁藏起來時
  *   不卸載（保住捲動位置與展開狀態），但串流的逐字片段不會讓它重算。
@@ -19,14 +19,14 @@
  * - **375／768 單欄**：細節在列下面展開，不並排；觸控目標 44px（`min-h-11`）。串流中新增的列不做進場動效（spec §7）。
  * - **檔案分工**：這個檔只留「看這一輪」的定位、按需拉與分頁入口；畫面的零件各在自己的檔——`lines.tsx`（列的基本件）、
  *   `row.tsx`（一列）、`call.tsx`（模型呼叫列與請求快照）、`subagent.tsx`（子代理的呼叫結構）、`turn-head.tsx`（一輪的標頭）、
- *   `pull-control.tsx`（載入細節的鈕）、`groups.tsx`（一組與更早的摘要）、`overview-view.tsx`（最上方的會話總覽）、
+ *   `pull-control.tsx`（載入細節的鈕）、`groups.tsx`（一組與更早的摘要）、`overview-view.tsx`（下方「整條對話」那一行）、
  *   `timeline-view.tsx`（每組標頭下的執行時間線，段與泳道在 `timeline.ts`）。
  * - **「在對話中查看」**：能點開的列收在展開區、不能點開的列在右邊，捲到對話區那一則（`features/transcript/locate.ts`）；1024 以下由右側欄先收掉抽屜、
  *   再把焦點交給那一則（`right-sidebar.tsx`）。找不到時在那一列底下講原因。
  */
 
 import { Activity } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, memo } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, memo } from 'react';
 
 import type { ConversationState } from '@nexus/wire';
 
@@ -51,9 +51,11 @@ import type { TraceRow } from '@/features/trace/view';
 import { statusOf } from '@/features/trace/trajectory-pull';
 import type { PullSnapshot, TrajectoryPuller } from '@/features/trace/trajectory-pull';
 import { trajectoryOf } from '@/features/trace/trajectory-view';
+import { useReadingLine } from '@/features/trace/use-reading-line';
 import { EventsSection } from '@/features/trace/events';
 import type { ThreadEventsSource } from '@/features/trace/events-source';
 import { REVEAL_HIGHLIGHT_MS } from '@/features/trace/row-flash';
+import { turnOpeners } from '@/features/trace/turn-prompts';
 import { sessionOverviewOf } from '@/features/trace/overview';
 import { OverviewView } from '@/features/trace/overview-view';
 
@@ -69,7 +71,7 @@ export const TRACE_REVEAL_MISSING_TEXT = '觀測分頁已經沒有那一輪的�
 export const TRACE_REPLY_UNPLACED_TEXT = '這一則歸不到軌跡裡的輪';
 /** 同上，但軌跡有更早輪的摘要：多半是那一輪太舊，只剩摘要，對不到是哪一輪。 */
 export const TRACE_REPLY_OLDER_TEXT =
-  '這一則回覆多半在軌跡窗口之前：更早的輪只剩摘要（上面「更早的輪」），對不到是哪一輪。';
+  '這一則回覆多半在軌跡窗口之前：更早的輪只剩摘要（下面「只有摘要」那一區），對不到是哪一輪。';
 export { REVEAL_HIGHLIGHT_MS };
 
 const noop = () => {};
@@ -124,6 +126,52 @@ const Timeline = memo(function Timeline({
     | undefined
   >(undefined);
   const section = useRef<HTMLElement>(null);
+  const latestKey = model.turns.at(-1)?.key;
+  const [seenLatest, setSeenLatest] = useState(latestKey);
+  // 打開著的更早的組（鍵是組的 key）。最新一組永遠展開、不在這裡。
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
+  const open = useCallback((key: string, next: boolean) => {
+    setOpened((current) => {
+      const updated = new Set(current);
+      if (next) updated.add(key);
+      else updated.delete(key);
+      return updated;
+    });
+  }, []);
+  const body = useRef<HTMLDivElement>(null);
+  const spacer = useRef<HTMLDivElement>(null);
+  const reading = useReadingLine(section, body, spacer);
+  // 上一輪的大標頭換成一列時焦點會掉：記下是哪一組，畫出來之後交給新的那一顆。
+  const refocus = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    const key = refocus.current;
+    refocus.current = undefined;
+    [...(section.current?.querySelectorAll<HTMLElement>('[data-turn-key]') ?? [])]
+      .find((element) => element.dataset['turnKey'] === key)
+      ?.querySelector<HTMLElement>('[data-reveal-target]')
+      ?.focus({ preventScroll: true });
+  }, [latestKey]);
+  // 新的一輪進來（在畫出來之前判斷，讀的是上一個畫面）：讀者停在最上面、沒點著也沒聚焦任何一行，上一輪就收成一列；
+  // 否則它維持展開。
+  if (latestKey !== seenLatest) {
+    setSeenLatest(latestKey);
+    const before = model.turns.findIndex((turn) => turn.key === seenLatest);
+    if (before >= 0 && seenLatest !== undefined) {
+      const pane = section.current;
+      const previous = [...(pane?.querySelectorAll<HTMLElement>('[data-turn-key]') ?? [])].find(
+        (element) => element.dataset['turnKey'] === seenLatest,
+      );
+      const resting = (pane?.scrollTop ?? 0) <= 0 && !reading();
+      if (!resting) open(seenLatest, true);
+      if (previous?.querySelector('[data-reveal-target]') === document.activeElement) {
+        refocus.current = seenLatest;
+      }
+      // 正在看的或自己打開的列，不能被新的一輪擠出畫面上限。
+      if (!resting || opened.size > 0) {
+        setShown((count) => count + model.turns.length - 1 - before);
+      }
+    }
+  }
   // 回覆底下的「這一輪的過程」給的是訊息 id：先換成那一輪的 `seq`，換不出來（歸不進軌跡的輪）就講明白。
   const target = useMemo(() => {
     if (reveal === undefined) return undefined;
@@ -145,7 +193,9 @@ const Timeline = memo(function Timeline({
   const pullAnchor =
     puller === undefined || reveal === undefined || !model.structured
       ? undefined
-      : revealIn === 'digests' && placed !== undefined
+      : (revealIn === 'digests' ||
+            model.turns.some((turn) => turn.seq === placed?.seq && turn.summaryOnly)) &&
+          placed !== undefined
         ? { seq: placed.seq }
         : revealIn === 'unplaced' && reveal.messageId !== undefined
           ? { messageId: reveal.messageId }
@@ -189,9 +239,12 @@ const Timeline = memo(function Timeline({
       setNotice(text);
       if (text !== undefined) setAnnounced(text);
     } else if (revealIn === 'turns' && placed !== undefined) {
-      setNotice(undefined);
+      const text = failure === undefined ? undefined : `${TRACE_PULL_FAILED_TEXT}${failure}`;
+      setNotice(text);
       const at = model.turns.findIndex((turn) => turn.seq === placed.seq);
       setShown((count) => Math.max(count, model.turns.length - at));
+      const turn = model.turns[at];
+      if (turn !== undefined) open(turn.key, true);
       setReadyTurn(reveal.nonce);
     } else if (revealIn === 'missing' || revealIn === 'unplaced') {
       const base =
@@ -207,7 +260,7 @@ const Timeline = memo(function Timeline({
       if (section.current !== null) section.current.scrollTop = 0;
       onRevealed(reveal.nonce);
     }
-  }, [reveal, revealIn, placed, model, onRevealed, pullHold, pullNote]);
+  }, [reveal, revealIn, placed, model, onRevealed, pullHold, pullNote, open]);
   useEffect(() => {
     if (placed === undefined || readyTurn !== placed.nonce) return;
     const group = section.current?.querySelector<HTMLElement>(mainTurnSelector(placed.seq));
@@ -217,7 +270,7 @@ const Timeline = memo(function Timeline({
     setRevealedSeq(placed.seq);
     setAnnounced(TRACE_REVEALED_TEXT);
     onRevealed(placed.nonce);
-  }, [placed, readyTurn, shown, onRevealed]);
+  }, [placed, readyTurn, shown, opened, onRevealed]);
   const onDigestRevealed = useCallback(
     (nonce: number) => {
       if (placed !== undefined) setRevealedSeq(placed.seq);
@@ -310,15 +363,19 @@ const Timeline = memo(function Timeline({
     const seq = handoff.pending();
     if (seq === undefined || pull === undefined || statusOf(pull, seq).kind === 'loading') return;
     const at = model.turns.findIndex((turn) => turn.seq === seq);
-    if (at >= 0 && model.turns.length - at > shown && focusLost()) {
-      setShown(model.turns.length - at);
+    // 拉回來的那一輪收著（或在「顯示更早的輪」後面）就先打開它，畫出來之後再交焦點。
+    const turn = model.turns[at];
+    const hidden = model.turns.length - at > shown;
+    if (turn && (hidden || !opened.has(turn.key)) && focusLost()) {
+      setShown((count) => Math.max(count, model.turns.length - at));
+      open(turn.key, true);
       return;
     }
     const group = section.current?.querySelector<HTMLElement>(mainTurnSelector(seq));
     handoff.land(group?.querySelector<HTMLElement>('[data-reveal-target]') ?? section.current, {
       scroll: true,
     });
-  }, [pull, model, shown, handoff]);
+  }, [pull, model, shown, opened, open, handoff]);
   const statusFor = useMemo(
     () =>
       pull === undefined || puller === undefined ? undefined : (seq: number) => statusOf(pull, seq),
@@ -326,7 +383,8 @@ const Timeline = memo(function Timeline({
   );
   const overview = useMemo(() => sessionOverviewOf(state.projections), [state.projections]);
   const hiddenTurns = Math.max(0, model.turns.length - shown);
-  const turns = hiddenTurns === 0 ? model.turns : model.turns.slice(hiddenTurns);
+  const turns = model.turns.slice(hiddenTurns).reverse();
+  const openers = useMemo(() => turnOpeners(state), [state]);
   return (
     <SubagentSourceContext.Provider value={subagentSource}>
       <section
@@ -336,60 +394,69 @@ const Timeline = memo(function Timeline({
         data-testid="right-sidebar-panel-trace"
         // 可捲動的區塊要能用鍵盤捲：進 Tab 順序（同計劃分頁，§8）。
         tabIndex={0}
+        // 讀者那一行的位置自己守（`useReadingLine`），不跟瀏覽器的 anchoring 疊加。
+        style={{ overflowAnchor: 'none' }}
       >
-        {overview !== undefined && <OverviewView overview={overview} />}
-        {notice !== undefined && (
-          <p
-            // 讀屏已經從下面的 `role=status` 聽到同一句，這裡只給看得見的人。
-            aria-hidden
-            className="bg-muted mb-3 rounded-md px-3 py-2 text-tip"
-            data-testid="trace-reveal-notice"
-          >
-            {notice}
-          </p>
-        )}
-        {model.structured && (model.digests.length > 0 || model.omitted > 0) && (
-          <Digests
-            digests={model.digests}
-            omitted={model.omitted}
-            reveal={revealIn === 'digests' && !pullHold ? placed : undefined}
-            statusOf={statusFor}
-            onPull={onPull}
-            onArm={onArm}
-            revealedSeq={revealedSeq}
-            onRevealed={onDigestRevealed}
-          />
-        )}
-        {hiddenTurns > 0 && (
-          <Button
-            type="button"
-            variant="ghost"
-            className="mb-3 min-h-11 w-full text-ui lg:min-h-9"
-            data-testid="trace-more-turns"
-            onClick={() => setShown((count) => count + TURN_PAGE)}
-          >
-            {TRACE_MORE_TURNS_LABEL}（還有 {hiddenTurns} 組）
-          </Button>
-        )}
-        {turns.map((turn) => (
-          <TurnGroup
-            key={turn.key}
-            turn={turn}
-            names={names}
-            missing={missing}
-            revealed={turn.seq !== undefined && turn.seq === revealedSeq}
-            onLocate={onLocate}
-            canLoadThrough={loadThrough !== undefined}
-            pullStatus={
-              turn.summaryOnly === true && turn.seq !== undefined
-                ? statusFor?.(turn.seq)
-                : undefined
-            }
-            onPull={onPull}
-            onArm={onArm}
-          />
-        ))}
-        {events !== undefined && <EventsSection view={view} source={events} />}
+        <div ref={body} className="flow-root">
+          {notice !== undefined && (
+            <p
+              // 讀屏已經從下面的 `role=status` 聽到同一句，這裡只給看得見的人。
+              aria-hidden
+              className="bg-muted mb-3 rounded-md px-3 py-2 text-tip"
+              data-testid="trace-reveal-notice"
+            >
+              {notice}
+            </p>
+          )}
+          {turns.map((turn, index) => {
+            const opener = turn.seq === undefined ? undefined : openers.get(turn.seq);
+            return (
+              <TurnGroup
+                key={turn.key}
+                turn={turn}
+                latest={index === 0}
+                open={opened.has(turn.key)}
+                firstOlder={index === 1}
+                prompt={opener}
+                onToggle={open}
+                names={names}
+                missing={missing}
+                revealed={turn.seq !== undefined && turn.seq === revealedSeq}
+                onLocate={onLocate}
+                canLoadThrough={loadThrough !== undefined}
+                pullStatus={turn.seq === undefined ? undefined : statusFor?.(turn.seq)}
+                onPull={onPull}
+                onArm={onArm}
+              />
+            );
+          })}
+          {hiddenTurns > 0 && (
+            <Button
+              type="button"
+              variant="ghost"
+              className="mb-3 min-h-11 w-full text-ui lg:min-h-9"
+              data-testid="trace-more-turns"
+              onClick={() => setShown((count) => count + TURN_PAGE)}
+            >
+              {TRACE_MORE_TURNS_LABEL}（還有 {hiddenTurns} 組）
+            </Button>
+          )}
+          {(model.digests.length > 0 || model.omitted > 0) && (
+            <Digests
+              digests={model.digests}
+              omitted={model.omitted}
+              reveal={pullHold ? undefined : placed}
+              statusOf={statusFor}
+              onPull={onPull}
+              onArm={onArm}
+              revealedSeq={revealedSeq}
+              onRevealed={onDigestRevealed}
+            />
+          )}
+          {overview !== undefined && <OverviewView overview={overview} />}
+          {events !== undefined && <EventsSection view={view} source={events} />}
+        </div>
+        <div ref={spacer} aria-hidden />
         <p role="status" className="sr-only">
           {announced}
         </p>

@@ -1,7 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { OVERVIEW_COST_LABEL, OverviewView } from '@/features/trace/overview-view';
 import { serverClock } from '@/shared/connection/server-clock';
 
 import { type TimelineSpan, placeSpan } from './timeline';
@@ -17,7 +16,13 @@ vi.mock('./timeline', async (importOriginal) => {
     },
   };
 });
-import { TurnTimeline, type TurnTimelineProps, spanText, timelineSummary } from './timeline-view';
+import {
+  TurnTimeline,
+  useServerNow,
+  type TurnTimelineProps,
+  spanText,
+  timelineSummary,
+} from './timeline-view';
 import { clockText, durationText } from './trajectory-view';
 
 const T = 1_700_000_000_000;
@@ -80,6 +85,12 @@ describe('timelineSummary：圖的名稱', () => {
   });
 });
 
+/** 時鐘由呼叫端（`TurnGroup`）給，這裡照樣接。 */
+function Clocked(props: TurnTimelineProps) {
+  const now = useServerNow(props.running);
+  return <TurnTimeline {...props} now={now} />;
+}
+
 function renderTimeline(patch: Partial<TurnTimelineProps> = {}) {
   let props: TurnTimelineProps = {
     spans: [],
@@ -90,12 +101,12 @@ function renderTimeline(patch: Partial<TurnTimelineProps> = {}) {
     onSpan: () => {},
     ...patch,
   };
-  const view = render(<TurnTimeline {...props} />);
+  const view = render(<Clocked {...props} />);
   return {
     ...view,
     update: (next: Partial<TurnTimelineProps>) => {
       props = { ...props, ...next };
-      view.rerender(<TurnTimeline {...props} />);
+      view.rerender(<Clocked {...props} />);
     },
   };
 }
@@ -273,13 +284,5 @@ describe('TurnTimeline：props 變了要重畫', () => {
     fireEvent.click(button('a'));
     expect(first).not.toHaveBeenCalled();
     expect(second).toHaveBeenCalledWith(base[0]);
-  });
-});
-
-describe('OverviewView：沒有右側欄', () => {
-  it('不畫「到成本分頁」', () => {
-    render(<OverviewView overview={{ turns: 1 }} />);
-    expect(screen.getByTestId('trace-overview')).toBeTruthy();
-    expect(screen.queryByText(OVERVIEW_COST_LABEL)).toBeNull();
   });
 });
