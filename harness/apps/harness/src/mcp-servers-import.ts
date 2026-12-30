@@ -5,18 +5,20 @@
  * - 秘密不進設定檔：`env` 整格是 `${NAME}`、或 header 是「前綴接 `${NAME}`」時轉成憑證引用；其他 `${` 一律拒絕。
  *   名字像金鑰卻直接寫了值的也拒絕；名字看不出來的明文認不出來。
  * - 訊息只寫 server 名、欄位路徑與形狀安全的欄位名，不寫使用者填的值。
- * - 列的形狀由 {@link mcpConfigSchema} 判，這裡不另寫一份。
+ * - 列的形狀由 `@nexus/plugin-mcp` 那一列的 `Config` 判（照列名載入，同宿主掛列時），這裡不另寫一份。
  *
  * @module
  */
 
 import { AUTHORIZATION_HEADER_NAMES, CREDENTIAL_REF_PATTERN } from '@nexus/mcp-pool';
-import { mcpConfigSchema } from '@nexus/plugin-mcp';
+
+import { MCP_PLUGIN_MODULE } from './per-thread-mcp-report.js';
+import { resolveEntryModule } from './plugin-config.js';
 
 /** 要插進清單的一列。 */
 export interface ImportedMcpRow {
   readonly id: string;
-  readonly name: '@nexus/plugin-mcp';
+  readonly name: string;
   readonly config: {
     readonly serverName: string;
     readonly connection: Readonly<Record<string, unknown>>;
@@ -150,6 +152,7 @@ function convertServer(
   server: unknown,
   problem: (message: string) => void,
   credentials: Set<string>,
+  schema: RowConfigSchema,
 ): ImportedMcpRow | undefined {
   if (!isTable(server)) {
     problem('要是一張表');
@@ -223,7 +226,7 @@ function convertServer(
     ...values,
   };
   const config = { serverName, connection };
-  const checked = mcpConfigSchema.safeParse(config);
+  const checked = schema.safeParse(config);
   if (!checked.success) {
     for (const issue of checked.error.issues) {
       const path = issue.path.map((part, index) => shownKey(String(part), index)).join('.');
@@ -233,11 +236,20 @@ function convertServer(
     }
     return undefined;
   }
-  return { id: `mcp-${serverName}`, name: '@nexus/plugin-mcp', config };
+  return { id: `mcp-${serverName}`, name: MCP_PLUGIN_MODULE, config };
 }
 
+/** 那一列的 `Config`。 */
+async function rowConfigSchema() {
+  const { plugin } = await resolveEntryModule({ name: MCP_PLUGIN_MODULE });
+  if (plugin.Config === undefined) throw new Error(`${MCP_PLUGIN_MODULE} 沒有 Config`);
+  return plugin.Config;
+}
+
+type RowConfigSchema = Awaited<ReturnType<typeof rowConfigSchema>>;
+
 /** 轉一整段。`value` 是解析好的片段。 */
-export function importMcpServers(value: unknown): McpImportResult {
+export async function importMcpServers(value: unknown): Promise<McpImportResult> {
   if (!isTable(value)) return { problems: ['片段要是一張表，最外層是 mcpServers'] };
   if (value['servers'] !== undefined) {
     return { problems: ['不支援 VS Code 的 servers／inputs 格式；只收 mcpServers'] };
@@ -250,13 +262,14 @@ export function importMcpServers(value: unknown): McpImportResult {
   if (!isTable(servers) || Object.keys(servers).length === 0) {
     return { problems: ['mcpServers 要是一張表，而且至少有一台'] };
   }
+  const schema = await rowConfigSchema();
   const problems: string[] = [];
   const credentials = new Set<string>();
   const rows = Object.entries(servers).flatMap(([name, server]) => {
     const problem = (message: string): void => {
       problems.push(`server ${JSON.stringify(name.slice(0, 64))}：${message}`);
     };
-    const row = convertServer(name, server, problem, credentials);
+    const row = convertServer(name, server, problem, credentials, schema);
     return row === undefined ? [] : [row];
   });
   return problems.length > 0 ? { problems } : { rows, credentials: [...credentials] };

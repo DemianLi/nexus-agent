@@ -8,25 +8,23 @@ import { parse as parseYaml } from 'yaml';
 import { importMcpServers } from './mcp-servers-import.js';
 import { runPluginCli } from './plugin-cli.js';
 
-const convert = (server: unknown) => importMcpServers({ mcpServers: { s: server } });
-
-function connectionOf(server: unknown): unknown {
-  const result = convert(server);
+async function connectionOf(server: unknown): Promise<unknown> {
+  const result = await importMcpServers({ mcpServers: { s: server } });
   if (!('rows' in result)) throw new Error(result.problems.join('\n'));
   return result.rows[0]?.config.connection;
 }
 
-function problemsOf(value: unknown): string {
-  const result = importMcpServers(value);
+async function problemsOf(value: unknown): Promise<string> {
+  const result = await importMcpServers(value);
   if (!('problems' in result)) throw new Error('應該被拒絕');
   return result.problems.join('\n');
 }
 
-const refused = (server: unknown): string => problemsOf({ mcpServers: { s: server } });
+const refused = (server: unknown): Promise<string> => problemsOf({ mcpServers: { s: server } });
 
 describe('收下的', () => {
-  it('兩台轉成兩列，id 與 serverName 各自一個', () => {
-    const result = importMcpServers({
+  it('兩台轉成兩列，id 與 serverName 各自一個', async () => {
+    const result = await importMcpServers({
       mcpServers: { a: { command: 'x' }, b: { url: 'https://h/mcp' } },
     });
     expect(result).toEqual({
@@ -46,23 +44,23 @@ describe('收下的', () => {
     });
   });
 
-  it.each(['stdio', undefined])('type %s 帶 command 是 stdio', (type) => {
-    expect(connectionOf({ type, command: 'x', args: ['-v', '--dir', '/d'] })).toEqual({
+  it.each(['stdio', undefined])('type %s 帶 command 是 stdio', async (type) => {
+    expect(await connectionOf({ type, command: 'x', args: ['-v', '--dir', '/d'] })).toEqual({
       transport: 'stdio',
       command: 'x',
       args: ['-v', '--dir', '/d'],
     });
   });
 
-  it.each(['http', 'streamable-http', undefined])('type %s 帶 url 是 http', (type) => {
-    expect(connectionOf({ type, url: 'https://h/mcp?v=2#top' })).toEqual({
+  it.each(['http', 'streamable-http', undefined])('type %s 帶 url 是 http', async (type) => {
+    expect(await connectionOf({ type, url: 'https://h/mcp?v=2#top' })).toEqual({
       transport: 'http',
       url: 'https://h/mcp?v=2#top',
     });
   });
 
-  it('env 整格 ${NAME} 與 header 的前綴接 ${NAME} 轉成憑證引用，名字列出來', () => {
-    const result = importMcpServers({
+  it('env 整格 ${NAME} 與 header 的前綴接 ${NAME} 轉成憑證引用，名字列出來', async () => {
+    const result = await importMcpServers({
       mcpServers: {
         a: { command: 'x', env: { GITHUB_TOKEN: '${GH_PAT}', LANG: 'C', MY_KEY: '' } },
         b: {
@@ -97,8 +95,10 @@ describe('收下的', () => {
     ]);
   });
 
-  it('url 裡名字像金鑰但沒有值，放行', () => {
-    expect(connectionOf({ url: 'https://h/mcp?token=' })).toMatchObject({ transport: 'http' });
+  it('url 裡名字像金鑰但沒有值，放行', async () => {
+    expect(await connectionOf({ url: 'https://h/mcp?token=' })).toMatchObject({
+      transport: 'http',
+    });
   });
 
   it.each([
@@ -109,8 +109,8 @@ describe('收下的', () => {
     [['--api-key']],
     [['run', 'token', 'x']],
     [['--token=', 'positional']],
-  ])('args %j 沒有直接寫值，放行', (args) => {
-    expect(connectionOf({ command: 'x', args })).toMatchObject({ args });
+  ])('args %j 沒有直接寫值，放行', async (args) => {
+    expect(await connectionOf({ command: 'x', args })).toMatchObject({ args });
   });
 });
 
@@ -168,27 +168,27 @@ describe('拒絕的', () => {
       { url: 'https://h', headers: { ok: 'v', [`bad ${S}`]: 'v' } },
       '第 2 個的名字',
     ],
-  ])('%s', (_name, server, expected) => {
-    const message = refused(server);
+  ])('%s', async (_name, server, expected) => {
+    const message = await refused(server);
     expect(message).toContain(expected);
     expect(message).toContain('server "s"');
     expect(message).not.toContain(S);
   });
 
-  it('形狀怪的欄位名只說第幾個', () => {
-    const message = refused({ command: 'x', 'sk weird': 1 });
+  it('形狀怪的欄位名只說第幾個', async () => {
+    const message = await refused({ command: 'x', 'sk weird': 1 });
     expect(message).toContain('第 2 個');
     expect(message).not.toContain('sk weird');
   });
 
-  it('名字不合的 server：指出是哪一個', () => {
-    expect(problemsOf({ mcpServers: { 'bad name': { command: 'x' } } })).toContain(
+  it('名字不合的 server：指出是哪一個', async () => {
+    expect(await problemsOf({ mcpServers: { 'bad name': { command: 'x' } } })).toContain(
       'server "bad name"：名字只能',
     );
   });
 
-  it('一台好一台壞：整段不轉', () => {
-    const result = importMcpServers({
+  it('一台好一台壞：整段不轉', async () => {
+    const result = await importMcpServers({
       mcpServers: { good: { command: 'x' }, bad: { type: 'sse' } },
     });
     expect(result).not.toHaveProperty('rows');
@@ -202,8 +202,8 @@ describe('拒絕的', () => {
     [{}, '至少有一台'],
     [{ mcpServers: {} }, '至少有一台'],
     [{ mcpServers: [] }, '至少有一台'],
-  ])('最外層 %j', (value, expected) => {
-    expect(problemsOf(value)).toContain(expected);
+  ])('最外層 %j', async (value, expected) => {
+    expect(await problemsOf(value)).toContain(expected);
   });
 });
 

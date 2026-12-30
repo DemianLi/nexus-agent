@@ -236,7 +236,7 @@ async function printImportedRows(
   stdin: () => string | Promise<string>,
   printer: PluginCliPrinter,
 ): Promise<number> {
-  const result = importMcpServers(await readDocument(file, stdin, '片段'));
+  const result = await importMcpServers(await readDocument(file, stdin, '片段'));
   if ('problems' in result) {
     for (const problem of result.problems) printer.error(`拒絕：${problem}`);
     printer.error('一列都沒有印出。');
