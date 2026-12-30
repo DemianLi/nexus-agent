@@ -105,7 +105,6 @@ import {
   HOST_SERVICES,
   hostRangeProblem,
   INCLUDE_ROW_ID,
-  KernelSubscription,
   PluginTreeError,
   snapshotOfVerdicts,
   SYSTEM_PROMPT_SERVICE_RANGE,
@@ -122,6 +121,8 @@ import type {
   TreeSnapshot,
 } from './plugin-host.js';
 import { declarationSignature, normalizedConfig } from './plugin-row-state.js';
+import { RowSubscriptions } from './row-subscriptions.js';
+import type { EndSubscription } from './row-subscriptions.js';
 import { DEFAULT_THREAD_SERVICE_GRANTS, deniedThreadServices } from './thread-service-grants.js';
 import type { ThreadServiceGrants } from './thread-service-grants.js';
 import { ThreadSessions } from './thread-sessions.js';
@@ -237,7 +238,7 @@ export class PluginTree implements FunctionPluginHost {
   #epoch = 0;
   /** 契約不相容的錯誤，以消費者那一列的 id 為鍵：Cordis 把它交給提供者的 logger，要對回消費者得自己收。 */
   readonly #contractErrors = new Map<string, ContractError>();
-  readonly #subscriptions = new Set<KernelSubscription<EventName>>();
+  readonly #subscriptions = new RowSubscriptions();
   #disposed = false;
   /**
    * **自我停用過的列**（#1424，Q1 (b)）：鍵是樹上的列 id，值是它**停用當時**宣告的簽章。宣告沒變就一直算停著（不推
@@ -291,23 +292,15 @@ export class PluginTree implements FunctionPluginHost {
     return false;
   }
 
-  #listen(ctx: Context, name: string, listener: unknown): () => void {
+  #listen(ctx: Context, name: string, listener: unknown): EndSubscription {
     const source = ctx.fiber.entry?.id ?? ctx.fiber.runtime?.name ?? '(未知)';
     assertInterceptGranted(this.#eventInterceptGrants, source, this.#modules.get(source), name);
-    const subscription = new KernelSubscription<EventName>(
-      source,
-      name as EventName,
-      listener as Events[EventName],
-    );
-    this.#subscriptions.add(subscription);
-    return () => {
-      this.#subscriptions.delete(subscription);
-      subscription.release();
-    };
+    return this.#subscriptions.add(source, name as EventName, listener as Events[EventName]);
   }
 
-  #subscriptionsOf(source: string): readonly KernelSubscription<EventName>[] {
-    return [...this.#subscriptions].filter((subscription) => subscription.source === source);
+  /** 那一列掛在對話上的監聽有幾筆，含換設定留下的（診斷與測試用）。 */
+  attachedListeners(rowId: string): number {
+    return this.#subscriptions.attachedOf(treeId(rowId));
   }
 
   /** 這棵樹上 `fs` 那一列交出去的「有沒有圍堵」（建樹時交進來的那一份）。給測試與審計對照用。 */
@@ -439,6 +432,7 @@ export class PluginTree implements FunctionPluginHost {
     assertNoJsExpr(input.patches, 'patch');
     const only = [...new Set(input.rows.map((row) => row.module))];
     this.#modules = new Map(input.rows.map((row) => [treeId(row.id), row.module]));
+    this.#subscriptions.sync(input);
     this.#forgetSettled(input);
     const forced = this.#needsRetry(root, input);
     if (forced) this.#epoch += 1;
@@ -667,7 +661,7 @@ export class PluginTree implements FunctionPluginHost {
       // 起來了：之前記的契約錯誤作廢（只有仍在等服務的列才用得到它）；自我停用的記憶也作廢。
       this.#contractErrors.delete(id);
       this.#selfDisabled.delete(id);
-      return activeVerdict(id, this.#registries, this.#subscriptionsOf(id), []);
+      return activeVerdict(id, this.#registries, this.#subscriptions.contributionsOf(id), []);
     }
     if (fiber.state === FIBER_STATE.FAILED) {
       return { kind: 'dropped', stage: 'apply', message: await this.#failureOf(root, id) };
@@ -744,7 +738,7 @@ export interface DetachedMount {
 }
 
 /**
- * 無樹掛載的訂閱：收進這一次掛載的清單。撤掉時只從清單拿掉、不 `release`——掛載用完即丟，卸載之後那份快照還要折進 thread。
+ * 無樹掛載的訂閱：收進這一次掛載的清單。撤掉時只從清單拿掉——掛載用完即丟，卸載之後那份快照還要折進 thread。
  */
 function detachedEvents(
   mount: DetachedMount,
@@ -753,11 +747,9 @@ function detachedEvents(
   return {
     listen: (_ctx, name, listener) => {
       assertInterceptGranted(DEFAULT_EVENT_INTERCEPT_GRANTS, mount.id, mount.specifier, name);
-      const subscription = new KernelSubscription<EventName>(
-        mount.id,
-        name as EventName,
-        listener as Events[EventName],
-      );
+      const subscription: SubscriptionContribution = {
+        attach: (events) => events.on(name as EventName, listener as Events[EventName]),
+      };
       subscriptions.push(subscription);
       return () => {
         const index = subscriptions.indexOf(subscription);

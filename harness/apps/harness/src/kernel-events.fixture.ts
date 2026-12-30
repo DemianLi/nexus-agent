@@ -18,6 +18,10 @@ export const STOPPING_DELAY_MS = 150;
 
 export const configSchema = z.strictObject({
   undeclared: z.boolean().default(false),
+  /** 有給就接在這一份寫下的每一筆足跡後面，分得出是哪一次的設定。 */
+  label: z.string().default(''),
+  /** `signal` 中止時自己退訂 `tools/result`。 */
+  withdrawOnAbort: z.boolean().default(false),
 });
 
 const subscribes = defineSubscribes<Events>()(
@@ -43,44 +47,53 @@ export const manifest = defineManifestV2({
   subscribes,
 });
 
-/** 監聽者與工具本體寫下的足跡。 */
-export const trail: string[] = [];
+const shared = globalThis as { eventsProbeTrail?: string[] };
+/** 監聽者與工具本體寫下的足跡。放在 `globalThis`：從暫存檔轉匯出這一份時，模組會另外載一次。 */
+export const trail: string[] = (shared.eventsProbeTrail ??= []);
 /** 訂沒宣告的事件時拋出的訊息。 */
 export const denials: string[] = [];
+/** 最近一次 `apply` 訂 `tools/result` 拿到的退訂函式。 */
+export const withdrawal: { run?: () => void } = {};
 
-const probe = tool(
-  ({ veto }) => {
-    trail.push(`body:${String(veto)}`);
-    return '本體跑過了';
-  },
-  { name: EVENTS_TOOL, description: '測試用。', schema: z.object({ veto: z.boolean() }) },
-);
+const probe = (mark: (line: string) => void) =>
+  tool(
+    ({ veto }) => {
+      mark(`body:${String(veto)}`);
+      return '本體跑過了';
+    },
+    { name: EVENTS_TOOL, description: '測試用。', schema: z.object({ veto: z.boolean() }) },
+  );
 
 export const { apply } = definePluginV2({
   manifest,
-  apply(handles, config) {
-    handles.tools.register(probe);
+  apply(handles, config, signal) {
+    const mark = (line: string): void => {
+      trail.push(config.label === '' ? line : `${line}@${config.label}`);
+    };
+    handles.tools.register(probe(mark));
     handles.events.on('tools/pre-execute', async (exec, next) => {
-      trail.push(`pre:${exec.name}`);
+      mark(`pre:${exec.name}`);
       const decision = await next();
-      trail.push(`pre-next:${decision.kind}`);
+      mark(`pre-next:${decision.kind}`);
       return decision;
     });
     handles.events.on('tools/execute', async (exec, next) => {
       if ((exec.args as { veto?: boolean }).veto === true) {
-        trail.push('veto');
+        mark('veto');
         return { kind: 'message', content: EVENTS_VETO, isError: true };
       }
-      trail.push(`execute:${exec.name}`);
+      mark(`execute:${exec.name}`);
       return next();
     });
     handles.events.on('agent/turn-stopping', async () => {
       await new Promise((done) => setTimeout(done, STOPPING_DELAY_MS));
-      trail.push('stopping');
+      mark('stopping');
     });
-    handles.events.on('tools/result', (exec) => {
-      trail.push(`result:${exec.name}`);
+    const withdraw = handles.events.on('tools/result', (exec) => {
+      mark(`result:${exec.name}`);
     });
+    withdrawal.run = withdraw;
+    if (config.withdrawOnAbort) signal.addEventListener('abort', withdraw, { once: true });
     if (config.undeclared) {
       try {
         handles.events.on('tools/post-execute' as 'tools/execute', (_exec, next) => next());

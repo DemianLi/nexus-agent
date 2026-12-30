@@ -35,7 +35,11 @@ function active(verdict: RowVerdict): Extract<RowVerdict, { kind: 'active' }> {
 
 describe('葉子的登記隨列撤（#3622）', () => {
   const NOOP = async () => undefined;
-  const cases: readonly [string, (tree: LeafTree) => () => void, (tree: LeafTree) => number][] = [
+  const cases: readonly [
+    string,
+    (tree: LeafTree) => (by: 'row') => void,
+    (tree: LeafTree) => number,
+  ][] = [
     [
       'tools',
       (tree) => tree.adoptKernelTool('a', createShoutTool('！')),
@@ -109,7 +113,7 @@ describe('葉子的登記隨列撤（#3622）', () => {
     const tree = new LeafTree();
     const release = adopt(tree);
     expect(count(tree)).toBe(1);
-    release();
+    release('row');
     expect(count(tree)).toBe(0);
   });
 

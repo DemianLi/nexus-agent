@@ -4,6 +4,7 @@ import { hostInterfaceOf } from '@nexus/tool-adapter';
 import type { Manifest } from '@nexus/sdk';
 import type { Context } from '@nexus/cordis';
 
+import type { EndSubscription } from './row-subscriptions.js';
 import { asTreeModule, isTreeModule } from './cordis-system-prompt.js';
 import { handleCollectingDisposers, isV2Module } from './v2-module.js';
 import type { V2Module } from './v2-module.js';
@@ -41,8 +42,8 @@ function provideService(ctx: Context, token: string, version: string, value: obj
 
 /** 宿主那一側接轉接層的訂閱。授權由實作這一側判：轉接層只知道 manifest，認不得那一列是哪個模組。 */
 export interface V2EventHost {
-  /** @returns 撤掉這一筆的函式。 */
-  listen(ctx: Context, name: string, listener: unknown): () => void;
+  /** @returns 撤掉這一筆的函式，撤的時候說明是列卸載還是插件自己退訂。 */
+  listen(ctx: Context, name: string, listener: unknown): EndSubscription;
 }
 
 /**
@@ -106,9 +107,10 @@ export function adaptV2Module(module: V2Module, events?: V2EventHost): AdaptedPl
             if (events === undefined) {
               throw new Error(`${manifest.id} 的訂閱沒有宿主接，events.on 回 Unavailable`);
             }
-            const undo = events.listen(ctx, name, listener);
-            disposers.push(undo);
-            return undo;
+            const end = events.listen(ctx, name, listener);
+            disposers.push(() => end('row'));
+            // 插件在 `signal` 中止時順手退訂的，也是列卸載。
+            return () => end(controller.signal.aborted ? 'row' : 'plugin');
           },
         };
       }

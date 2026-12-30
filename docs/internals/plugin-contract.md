@@ -104,7 +104,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
 | --- | --- | --- |
 | `code` | `coexist` | 新舊兩版並存，舊版留給開著的對話，新對話走新版 |
 | `code` | `restart` | 換程式碼要重啟行程 |
-| `config` | `next-thread` | 設定一改，下一條 thread 看到新值，開著的不動 |
+| `config` | `next-thread` | 設定一改，下一條 thread 看到新值，開著的不動（`events.on` 的監聽也是；停用或拿掉那一列才撤，見 [kernel-semantics.md](kernel-semantics.md)〈葉子列的事件訂閱〉） |
 | `config` | `restart` | 設定一改要重啟行程 |
 
 - **`code: 'coexist'` 今天被拒收**，訊息指名那一列與原因。兩版並存的案例要等版本路由那張卡落地才驗得到，先收下就是
