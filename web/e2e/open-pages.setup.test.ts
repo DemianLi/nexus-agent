@@ -79,6 +79,14 @@ describe('Chrome 啟動卡住', () => {
     ]);
   });
 
+  test('重開那次是別的失敗：原樣丟出', async () => {
+    const error = new Error('Failed to launch the browser process.');
+    const { launch } = fake(hang(111), () => Promise.reject(error));
+    const result = await withinHook(chromium.launch({ headless: true }));
+    expect(result).toEqual({ status: 'rejected', reason: error });
+    expect(launch).toHaveBeenCalledTimes(2);
+  });
+
   test.each([
     ['不是逾時（例如找不到 Chrome）', new Error('Chromium distribution is not found')],
     ['起過行程但不是逾時', new Error('Failed to launch.\nCall log:\n  - <launched> pid=111\n')],
