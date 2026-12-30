@@ -1,12 +1,505 @@
-{"meta":{"scenario": "order", "node": "v22.24.0", "flags": ["--max-old-space-size=2867"], "llm": {"requests": 318, "bad": [], "mixed": []}},
-"runs":[
-{"kind":"order","order":[1,2,3,4,5,6,7,8,9],"round":1,"nodeAlive":true,"steps":[{"closed":1,"closeMs":1.7,"left":9,"ok":9,"sample":[],"first":{"n":9,"min":1509.1,"median":1553.2,"max":1603.9}},{"closed":2,"closeMs":4.3,"left":8,"ok":8,"sample":[],"first":{"n":8,"min":943.4,"median":970.7,"max":999.9}},{"closed":3,"closeMs":1.8,"left":7,"ok":0,"sample":["格 4 第 103 輪：failed（{\"method\":\"lifecycle\",\"params\":{\"namespace\":[],\"timestamp\":1798630991588,\"data\":{\"event\":\"failed\",\"graph_name\":\"root\",\"error\":\"Connection error.\",\"code\":\"TRANSPORT\"}},\"type\":\"event\",\"seq\":122,\"event_id\":\"5b2e7edf-51af-43f7-817c-306540e2ae96:122\"}）","格 5 第 103 輪：failed（{\"method\":\"lifecycle\",\"params\":{\"namespace\":[],\"timestamp\":1798630989517,\"data\":{\"event\":\"failed\",\"graph_name\":\"root\",\"error\":\"Connection error.\",\"code\":\"TRANSPORT\"}},\"type\":\"event\",\"seq\":122,\"event_id\":\"54e8274b-1e21-43c7-9023-6449023fb5eb:122\"}）"],"first":{"n":7,"min":24995.4,"median":25203.7,"max":27094.4}}],"logTail":["[格 10] 2026-12-30 11:43:09 [W] serve [回合] thread \"495aea95-4aa8-4360-867b-8153e0cc97c9\" run \"dd6271a8-47bf-4e19-99f9-0a85cae86cd2\" 失敗（日誌第 59 筆）：TRANSPORT","[格 8] 2026-12-30 11:43:09 [W] serve [回合] thread \"9ca7c8d3-8e2a-48a7-8c0b-3c62c51c8ff9\" run \"ab4e212f-57f5-489a-9c5c-161d10996363\" 失敗（日誌第 59 筆）：TRANSPORT","[格 6] 2026-12-30 11:43:10 [W] serve [回合] thread \"b851bdee-a0db-426d-87d4-97c45554d3ef\" run \"17cf9d78-1bbc-4c29-b9c9-0f080d56948e\" 失敗（日誌第 59 筆）：TRANSPORT","[格 7] 2026-12-30 11:43:10 [W] serve [回合] thread \"908dec60-cd6a-4ce3-a32f-91812452f4e0\" run \"1cbf5fb2-46d1-46b3-a945-fa08d51044d4\" 失敗（日誌第 59 筆）：TRANSPORT","[格 4] 2026-12-30 11:43:11 [W] serve [回合] thread \"5b2e7edf-51af-43f7-817c-306540e2ae96\" run \"112917ea-f734-4ba7-9991-8915dba8daaa\" 失敗（日誌第 59 筆）：TRANSPORT"]},
-{"kind":"order","order":[10,9,8,7,6,5,4,3,2],"round":1,"nodeAlive":true,"steps":[{"closed":10,"closeMs":2.2,"left":9,"ok":9,"sample":[],"first":{"n":9,"min":1394.9,"median":1458.4,"max":1507}},{"closed":9,"closeMs":4.8,"left":8,"ok":8,"sample":[],"first":{"n":8,"min":912.3,"median":942.4,"max":969.9}},{"closed":8,"closeMs":2.2,"left":7,"ok":7,"sample":[],"first":{"n":7,"min":887.6,"median":909.3,"max":930.3}},{"closed":7,"closeMs":1.9,"left":6,"ok":6,"sample":[],"first":{"n":6,"min":844.1,"median":861.8,"max":879.4}},{"closed":6,"closeMs":2.9,"left":5,"ok":5,"sample":[],"first":{"n":5,"min":820.9,"median":834.2,"max":849.8}},{"closed":5,"closeMs":1.9,"left":4,"ok":4,"sample":[],"first":{"n":4,"min":802.4,"median":813.8,"max":826.4}},{"closed":4,"closeMs":2.0,"left":3,"ok":3,"sample":[],"first":{"n":3,"min":774.1,"median":781.5,"max":790.5}},{"closed":3,"closeMs":5.2,"left":2,"ok":2,"sample":[],"first":{"n":2,"min":750.6,"median":754.2,"max":757.7}},{"closed":2,"closeMs":2.4,"left":1,"ok":1,"sample":[],"first":{"n":1,"min":723.3,"median":723.3,"max":723.3}}],"logTail":[]},
-{"kind":"order","order":[5,4,6],"round":1,"nodeAlive":true,"steps":[{"closed":5,"closeMs":2.5,"left":9,"ok":9,"sample":[],"first":{"n":9,"min":1542.7,"median":1578.9,"max":1615.2}},{"closed":4,"closeMs":6.1,"left":8,"ok":8,"sample":[],"first":{"n":8,"min":956.2,"median":984.4,"max":1008.1}},{"closed":6,"closeMs":1.8,"left":7,"ok":0,"sample":["格 1 第 106 輪：failed（{\"method\":\"lifecycle\",\"params\":{\"namespace\":[],\"timestamp\":1798631031893,\"data\":{\"event\":\"failed\",\"graph_name\":\"root\",\"error\":\"Connection error.\",\"code\":\"TRANSPORT\"}},\"type\":\"event\",\"seq\":122,\"event_id\":\"10c892aa-128e-42fb-801a-dfb50032ea60:122\"}）","格 2 第 106 輪：failed（{\"method\":\"lifecycle\",\"params\":{\"namespace\":[],\"timestamp\":1798631032984,\"data\":{\"event\":\"failed\",\"graph_name\":\"root\",\"error\":\"Connection error.\",\"code\":\"TRANSPORT\"}},\"type\":\"event\",\"seq\":122,\"event_id\":\"14f90136-c53a-4536-8fa5-e9554f9dd836:122\"}）"],"first":{"n":7,"min":24656.2,"median":25745.6,"max":26378.5}}],"logTail":["[格 9] 2026-12-30 11:43:52 [W] serve [回合] thread \"1363f76e-492e-4d2d-aeb8-80b2bf61c0c8\" run \"52e33c06-ea81-411d-bc85-673882f486b6\" 失敗（日誌第 59 筆）：TRANSPORT","[格 2] 2026-12-30 11:43:52 [W] serve [回合] thread \"14f90136-c53a-4536-8fa5-e9554f9dd836\" run \"a322976f-ff97-4614-a4b0-0ebb82fe6ebd\" 失敗（日誌第 59 筆）：TRANSPORT","[格 3] 2026-12-30 11:43:53 [W] serve [回合] thread \"33790ed0-3e87-42bb-ad4c-f646a82731ca\" run \"80ef07a5-65e3-4d35-b3fc-1bef5e60768b\" 失敗（日誌第 59 筆）：TRANSPORT","[格 8] 2026-12-30 11:43:53 [W] serve [回合] thread \"43144ccf-1197-48cf-9008-e86413464d6a\" run \"1fe9394e-2adc-4f43-83af-2c22992bae90\" 失敗（日誌第 59 筆）：TRANSPORT","[格 7] 2026-12-30 11:43:53 [W] serve [回合] thread \"5b5b7808-c815-4d8a-8953-b5a146724626\" run \"cb886932-12a6-49ca-9d27-43cc2d5649b3\" 失敗（日誌第 59 筆）：TRANSPORT"]},
-{"kind":"order","order":[1,2,3,4,5,6,7,8,9],"round":2,"nodeAlive":true,"steps":[{"closed":1,"closeMs":2.2,"left":9,"ok":9,"sample":[],"first":{"n":9,"min":1459,"median":1494.4,"max":1528.3}},{"closed":2,"closeMs":4.4,"left":8,"ok":8,"sample":[],"first":{"n":8,"min":909.1,"median":936.4,"max":961.3}},{"closed":3,"closeMs":1.9,"left":7,"ok":0,"sample":["格 4 第 103 輪：failed（{\"method\":\"lifecycle\",\"params\":{\"namespace\":[],\"timestamp\":1798631064130,\"data\":{\"event\":\"failed\",\"graph_name\":\"root\",\"error\":\"Connection error.\",\"code\":\"TRANSPORT\"}},\"type\":\"event\",\"seq\":122,\"event_id\":\"07040f31-8d2e-4c28-8805-d5f7958ea008:122\"}）","格 5 第 103 輪：failed（{\"method\":\"lifecycle\",\"params\":{\"namespace\":[],\"timestamp\":1798631064402,\"data\":{\"event\":\"failed\",\"graph_name\":\"root\",\"error\":\"Connection error.\",\"code\":\"TRANSPORT\"}},\"type\":\"event\",\"seq\":122,\"event_id\":\"d3d7bc84-1eb0-46d1-9639-10ec95106682:122\"}）"],"first":{"n":7,"min":24399.9,"median":25572.7,"max":26387.5}}],"logTail":["[格 8] 2026-12-30 11:44:23 [W] serve [回合] thread \"15938a02-6f49-45dd-baff-1f61f2763b37\" run \"853c25e3-7b97-447a-bc14-2883e9d8890f\" 失敗（日誌第 59 筆）：TRANSPORT","[格 4] 2026-12-30 11:44:24 [W] serve [回合] thread \"07040f31-8d2e-4c28-8805-d5f7958ea008\" run \"3cc0e1a8-4e00-4e6f-ad62-a295ee01b6d9\" 失敗（日誌第 59 筆）：TRANSPORT","[格 5] 2026-12-30 11:44:24 [W] serve [回合] thread \"d3d7bc84-1eb0-46d1-9639-10ec95106682\" run \"01b9b6e2-6e92-4ec9-85d6-5f32ab6f2a9f\" 失敗（日誌第 59 筆）：TRANSPORT","[格 10] 2026-12-30 11:44:24 [W] serve [回合] thread \"bdd8ed2b-7b4d-4dbf-930b-b5dd9077bb50\" run \"09ef8cdd-b877-47b5-a521-6b073024893e\" 失敗（日誌第 59 筆）：TRANSPORT","[格 7] 2026-12-30 11:44:24 [W] serve [回合] thread \"80d96bdd-7672-4356-aa8d-7ea042dcc514\" run \"6f17735d-3844-442b-8bbd-0d7da6afc7c2\" 失敗（日誌第 59 筆）：TRANSPORT"]},
-{"kind":"order","order":[10,9,8,7,6,5,4,3,2],"round":2,"nodeAlive":true,"steps":[{"closed":10,"closeMs":2.2,"left":9,"ok":9,"sample":[],"first":{"n":9,"min":1439.2,"median":1475.4,"max":1511.6}},{"closed":9,"closeMs":5.3,"left":8,"ok":8,"sample":[],"first":{"n":8,"min":914.6,"median":948.2,"max":975.3}},{"closed":8,"closeMs":2.0,"left":7,"ok":7,"sample":[],"first":{"n":7,"min":867.1,"median":890.5,"max":913.6}},{"closed":7,"closeMs":1.9,"left":6,"ok":6,"sample":[],"first":{"n":6,"min":846.5,"median":865.4,"max":881}},{"closed":6,"closeMs":2.4,"left":5,"ok":5,"sample":[],"first":{"n":5,"min":824.8,"median":843.6,"max":857.2}},{"closed":5,"closeMs":1.8,"left":4,"ok":4,"sample":[],"first":{"n":4,"min":791.9,"median":806.6,"max":816.7}},{"closed":4,"closeMs":1.8,"left":3,"ok":3,"sample":[],"first":{"n":3,"min":782.4,"median":791.1,"max":802.4}},{"closed":3,"closeMs":2.0,"left":2,"ok":2,"sample":[],"first":{"n":2,"min":742.8,"median":746.6,"max":750.4}},{"closed":2,"closeMs":2.7,"left":1,"ok":1,"sample":[],"first":{"n":1,"min":721.5,"median":721.5,"max":721.5}}],"logTail":[]},
-{"kind":"order","order":[5,4,6],"round":2,"nodeAlive":true,"steps":[{"closed":5,"closeMs":2.1,"left":9,"ok":9,"sample":[],"first":{"n":9,"min":1567.2,"median":1624.1,"max":1661.5}},{"closed":4,"closeMs":7.6,"left":8,"ok":8,"sample":[],"first":{"n":8,"min":928,"median":966.5,"max":993}},{"closed":6,"closeMs":2.2,"left":7,"ok":0,"sample":["格 1 第 106 輪：failed（{\"method\":\"lifecycle\",\"params\":{\"namespace\":[],\"timestamp\":1798631105940,\"data\":{\"event\":\"failed\",\"graph_name\":\"root\",\"error\":\"Connection error.\",\"code\":\"TRANSPORT\"}},\"type\":\"event\",\"seq\":122,\"event_id\":\"79bd19b1-2116-43e6-9503-5b00dd1664d0:122\"}）","格 2 第 106 輪：failed（{\"method\":\"lifecycle\",\"params\":{\"namespace\":[],\"timestamp\":1798631106284,\"data\":{\"event\":\"failed\",\"graph_name\":\"root\",\"error\":\"Connection error.\",\"code\":\"TRANSPORT\"}},\"type\":\"event\",\"seq\":122,\"event_id\":\"a5aa1b39-449a-4bc8-a825-e0b56ba4f6ba:122\"}）"],"first":{"n":7,"min":24889.9,"median":25563.8,"max":26360.1}}],"logTail":["[格 1] 2026-12-30 11:45:05 [W] serve [回合] thread \"79bd19b1-2116-43e6-9503-5b00dd1664d0\" run \"b1b08524-849c-4922-b7b2-cac030e08d91\" 失敗（日誌第 59 筆）：TRANSPORT","[格 3] 2026-12-30 11:45:06 [W] serve [回合] thread \"352a2df5-5edc-4101-b42c-3f7da3a71908\" run \"6168ddeb-ebe9-46e3-9e34-787c199991c3\" 失敗（日誌第 59 筆）：TRANSPORT","[格 9] 2026-12-30 11:45:06 [W] serve [回合] thread \"0fb6866d-7f9f-4aa5-a098-41ec04aae121\" run \"a30d87ea-7156-456b-84c8-bf26c3bbf112\" 失敗（日誌第 59 筆）：TRANSPORT","[格 2] 2026-12-30 11:45:06 [W] serve [回合] thread \"a5aa1b39-449a-4bc8-a825-e0b56ba4f6ba\" run \"a22dccc8-1e2a-40d3-a690-2281cfdda98e\" 失敗（日誌第 59 筆）：TRANSPORT","[格 8] 2026-12-30 11:45:06 [W] serve [回合] thread \"d7024cb9-2622-4409-a473-35e6c82dae34\" run \"1cb246c3-206d-44f3-8803-3b89754b690a\" 失敗（日誌第 59 筆）：TRANSPORT"]},
-{"kind":"order","order":[1,2,3,4,5,6,7,8,9],"round":3,"nodeAlive":true,"steps":[{"closed":1,"closeMs":2.0,"left":9,"ok":9,"sample":[],"first":{"n":9,"min":1345.7,"median":1439.3,"max":1474.1}},{"closed":2,"closeMs":3.5,"left":8,"ok":8,"sample":[],"first":{"n":8,"min":886.1,"median":914.5,"max":948.1}},{"closed":3,"closeMs":2.3,"left":7,"ok":0,"sample":["格 4 第 103 輪：failed（{\"method\":\"lifecycle\",\"params\":{\"namespace\":[],\"timestamp\":1798631137642,\"data\":{\"event\":\"failed\",\"graph_name\":\"root\",\"error\":\"Connection error.\",\"code\":\"TRANSPORT\"}},\"type\":\"event\",\"seq\":122,\"event_id\":\"e964ef92-206e-4a96-bd06-cdcb9405e8cc:122\"}）","格 5 第 103 輪：failed（{\"method\":\"lifecycle\",\"params\":{\"namespace\":[],\"timestamp\":1798631137485,\"data\":{\"event\":\"failed\",\"graph_name\":\"root\",\"error\":\"Connection error.\",\"code\":\"TRANSPORT\"}},\"type\":\"event\",\"seq\":122,\"event_id\":\"d60d9e24-6539-4a51-8a67-7a7d840d0d95:122\"}）"],"first":{"n":7,"min":24729.7,"median":25747.1,"max":26408.5}}],"logTail":["[格 7] 2026-12-30 11:45:37 [W] serve [回合] thread \"d8bf9dc7-f7dc-45a3-9cf6-e5e449feb1cc\" run \"1915aa3b-7ead-4280-ae00-3b88b2269d46\" 失敗（日誌第 59 筆）：TRANSPORT","[格 5] 2026-12-30 11:45:37 [W] serve [回合] thread \"d60d9e24-6539-4a51-8a67-7a7d840d0d95\" run \"ddc0158a-b249-45db-9c4f-6d64591b992e\" 失敗（日誌第 59 筆）：TRANSPORT","[格 4] 2026-12-30 11:45:37 [W] serve [回合] thread \"e964ef92-206e-4a96-bd06-cdcb9405e8cc\" run \"08be3b8e-1abf-4c78-9229-c024170a6ba0\" 失敗（日誌第 59 筆）：TRANSPORT","[格 6] 2026-12-30 11:45:37 [W] serve [回合] thread \"e8633ccd-3a97-4a64-a888-c4f8f7bab513\" run \"09c8d0b9-42bf-47ac-84b0-c8605e544c4f\" 失敗（日誌第 59 筆）：TRANSPORT","[格 10] 2026-12-30 11:45:38 [W] serve [回合] thread \"98fb8ff0-726b-44e8-9a2c-87ec924c7b3e\" run \"a2c968df-70f8-4b0e-9136-87bcaca1647b\" 失敗（日誌第 59 筆）：TRANSPORT"]},
-{"kind":"order","order":[10,9,8,7,6,5,4,3,2],"round":3,"nodeAlive":true,"steps":[{"closed":10,"closeMs":2.2,"left":9,"ok":9,"sample":[],"first":{"n":9,"min":1484.1,"median":1562.1,"max":1594.1}},{"closed":9,"closeMs":5.4,"left":8,"ok":8,"sample":[],"first":{"n":8,"min":968.3,"median":993.7,"max":1017.4}},{"closed":8,"closeMs":3.6,"left":7,"ok":7,"sample":[],"first":{"n":7,"min":895.1,"median":919.6,"max":940.3}},{"closed":7,"closeMs":2.8,"left":6,"ok":6,"sample":[],"first":{"n":6,"min":854.9,"median":876.2,"max":892}},{"closed":6,"closeMs":3.1,"left":5,"ok":5,"sample":[],"first":{"n":5,"min":820,"median":835.9,"max":848.7}},{"closed":5,"closeMs":2.3,"left":4,"ok":4,"sample":[],"first":{"n":4,"min":813.4,"median":829,"max":838.8}},{"closed":4,"closeMs":1.9,"left":3,"ok":3,"sample":[],"first":{"n":3,"min":772.8,"median":780.8,"max":790.1}},{"closed":3,"closeMs":2.4,"left":2,"ok":2,"sample":[],"first":{"n":2,"min":751.3,"median":756.3,"max":761.4}},{"closed":2,"closeMs":2.2,"left":1,"ok":1,"sample":[],"first":{"n":1,"min":720.2,"median":720.2,"max":720.2}}],"logTail":[]},
-{"kind":"order","order":[5,4,6],"round":3,"nodeAlive":true,"steps":[{"closed":5,"closeMs":2.2,"left":9,"ok":9,"sample":[],"first":{"n":9,"min":1539.7,"median":1583.2,"max":1623.2}},{"closed":4,"closeMs":5.9,"left":8,"ok":8,"sample":[],"first":{"n":8,"min":933,"median":971.7,"max":1000.9}},{"closed":6,"closeMs":2.2,"left":7,"ok":0,"sample":["格 1 第 106 輪：failed（{\"method\":\"lifecycle\",\"params\":{\"namespace\":[],\"timestamp\":1798631180516,\"data\":{\"event\":\"failed\",\"graph_name\":\"root\",\"error\":\"Connection error.\",\"code\":\"TRANSPORT\"}},\"type\":\"event\",\"seq\":122,\"event_id\":\"be1e9e08-8a29-43ad-aa5b-b09e664de4a2:122\"}）","格 2 第 106 輪：failed（{\"method\":\"lifecycle\",\"params\":{\"namespace\":[],\"timestamp\":1798631179401,\"data\":{\"event\":\"failed\",\"graph_name\":\"root\",\"error\":\"Connection error.\",\"code\":\"TRANSPORT\"}},\"type\":\"event\",\"seq\":122,\"event_id\":\"8dafbaf5-939b-4846-be53-6e8e5b502d3b:122\"}）"],"first":{"n":7,"min":25014.1,"median":25217,"max":26527.9}}],"logTail":["[格 10] 2026-12-30 11:46:19 [W] serve [回合] thread \"75d7ac1c-6966-47cc-b6d4-d68e7fa09d83\" run \"537c9fd9-976e-4852-bcef-7e492247b56b\" 失敗（日誌第 59 筆）：TRANSPORT","[格 8] 2026-12-30 11:46:19 [W] serve [回合] thread \"a2bb2786-b190-4c97-81c5-f183a0685b42\" run \"8277263c-a575-439b-a6c0-650abb5aa0fe\" 失敗（日誌第 59 筆）：TRANSPORT","[格 7] 2026-12-30 11:46:19 [W] serve [回合] thread \"03f18119-fb1e-4e78-b231-524b7687a9b4\" run \"7a56debe-46d7-43fe-9168-a6cbdf4e9615\" 失敗（日誌第 59 筆）：TRANSPORT","[格 1] 2026-12-30 11:46:20 [W] serve [回合] thread \"be1e9e08-8a29-43ad-aa5b-b09e664de4a2\" run \"59fbe711-d00c-4952-baac-a960380f193e\" 失敗（日誌第 59 筆）：TRANSPORT","[格 3] 2026-12-30 11:46:20 [W] serve [回合] thread \"3fefa550-03d3-40ba-81d7-ec39f102c85f\" run \"6c157859-6ebe-467b-84d4-095308a9b66d\" 失敗（日誌第 59 筆）：TRANSPORT"]}
-]}
+{
+  "meta": {
+    "scenario": "order",
+    "node": "v22.24.0",
+    "flags": ["--max-old-space-size=2867"],
+    "llm": { "requests": 318, "bad": [], "mixed": [] }
+  },
+  "runs": [
+    {
+      "kind": "order",
+      "order": [1, 2, 3, 4, 5, 6, 7, 8, 9],
+      "round": 1,
+      "nodeAlive": true,
+      "steps": [
+        {
+          "closed": 1,
+          "closeMs": 1.7,
+          "left": 9,
+          "ok": 9,
+          "sample": [],
+          "first": { "n": 9, "min": 1509.1, "median": 1553.2, "max": 1603.9 }
+        },
+        {
+          "closed": 2,
+          "closeMs": 4.3,
+          "left": 8,
+          "ok": 8,
+          "sample": [],
+          "first": { "n": 8, "min": 943.4, "median": 970.7, "max": 999.9 }
+        },
+        {
+          "closed": 3,
+          "closeMs": 1.8,
+          "left": 7,
+          "ok": 0,
+          "sample": [
+            "格 4 第 103 輪：failed（{\"method\":\"lifecycle\",\"params\":{\"namespace\":[],\"timestamp\":1798630991588,\"data\":{\"event\":\"failed\",\"graph_name\":\"root\",\"error\":\"Connection error.\",\"code\":\"TRANSPORT\"}},\"type\":\"event\",\"seq\":122,\"event_id\":\"5b2e7edf-51af-43f7-817c-306540e2ae96:122\"}）",
+            "格 5 第 103 輪：failed（{\"method\":\"lifecycle\",\"params\":{\"namespace\":[],\"timestamp\":1798630989517,\"data\":{\"event\":\"failed\",\"graph_name\":\"root\",\"error\":\"Connection error.\",\"code\":\"TRANSPORT\"}},\"type\":\"event\",\"seq\":122,\"event_id\":\"54e8274b-1e21-43c7-9023-6449023fb5eb:122\"}）"
+          ],
+          "first": { "n": 7, "min": 24995.4, "median": 25203.7, "max": 27094.4 }
+        }
+      ],
+      "logTail": [
+        "[格 10] 2026-12-30 11:43:09 [W] serve [回合] thread \"495aea95-4aa8-4360-867b-8153e0cc97c9\" run \"dd6271a8-47bf-4e19-99f9-0a85cae86cd2\" 失敗（日誌第 59 筆）：TRANSPORT",
+        "[格 8] 2026-12-30 11:43:09 [W] serve [回合] thread \"9ca7c8d3-8e2a-48a7-8c0b-3c62c51c8ff9\" run \"ab4e212f-57f5-489a-9c5c-161d10996363\" 失敗（日誌第 59 筆）：TRANSPORT",
+        "[格 6] 2026-12-30 11:43:10 [W] serve [回合] thread \"b851bdee-a0db-426d-87d4-97c45554d3ef\" run \"17cf9d78-1bbc-4c29-b9c9-0f080d56948e\" 失敗（日誌第 59 筆）：TRANSPORT",
+        "[格 7] 2026-12-30 11:43:10 [W] serve [回合] thread \"908dec60-cd6a-4ce3-a32f-91812452f4e0\" run \"1cbf5fb2-46d1-46b3-a945-fa08d51044d4\" 失敗（日誌第 59 筆）：TRANSPORT",
+        "[格 4] 2026-12-30 11:43:11 [W] serve [回合] thread \"5b2e7edf-51af-43f7-817c-306540e2ae96\" run \"112917ea-f734-4ba7-9991-8915dba8daaa\" 失敗（日誌第 59 筆）：TRANSPORT"
+      ]
+    },
+    {
+      "kind": "order",
+      "order": [10, 9, 8, 7, 6, 5, 4, 3, 2],
+      "round": 1,
+      "nodeAlive": true,
+      "steps": [
+        {
+          "closed": 10,
+          "closeMs": 2.2,
+          "left": 9,
+          "ok": 9,
+          "sample": [],
+          "first": { "n": 9, "min": 1394.9, "median": 1458.4, "max": 1507 }
+        },
+        {
+          "closed": 9,
+          "closeMs": 4.8,
+          "left": 8,
+          "ok": 8,
+          "sample": [],
+          "first": { "n": 8, "min": 912.3, "median": 942.4, "max": 969.9 }
+        },
+        {
+          "closed": 8,
+          "closeMs": 2.2,
+          "left": 7,
+          "ok": 7,
+          "sample": [],
+          "first": { "n": 7, "min": 887.6, "median": 909.3, "max": 930.3 }
+        },
+        {
+          "closed": 7,
+          "closeMs": 1.9,
+          "left": 6,
+          "ok": 6,
+          "sample": [],
+          "first": { "n": 6, "min": 844.1, "median": 861.8, "max": 879.4 }
+        },
+        {
+          "closed": 6,
+          "closeMs": 2.9,
+          "left": 5,
+          "ok": 5,
+          "sample": [],
+          "first": { "n": 5, "min": 820.9, "median": 834.2, "max": 849.8 }
+        },
+        {
+          "closed": 5,
+          "closeMs": 1.9,
+          "left": 4,
+          "ok": 4,
+          "sample": [],
+          "first": { "n": 4, "min": 802.4, "median": 813.8, "max": 826.4 }
+        },
+        {
+          "closed": 4,
+          "closeMs": 2.0,
+          "left": 3,
+          "ok": 3,
+          "sample": [],
+          "first": { "n": 3, "min": 774.1, "median": 781.5, "max": 790.5 }
+        },
+        {
+          "closed": 3,
+          "closeMs": 5.2,
+          "left": 2,
+          "ok": 2,
+          "sample": [],
+          "first": { "n": 2, "min": 750.6, "median": 754.2, "max": 757.7 }
+        },
+        {
+          "closed": 2,
+          "closeMs": 2.4,
+          "left": 1,
+          "ok": 1,
+          "sample": [],
+          "first": { "n": 1, "min": 723.3, "median": 723.3, "max": 723.3 }
+        }
+      ],
+      "logTail": []
+    },
+    {
+      "kind": "order",
+      "order": [5, 4, 6],
+      "round": 1,
+      "nodeAlive": true,
+      "steps": [
+        {
+          "closed": 5,
+          "closeMs": 2.5,
+          "left": 9,
+          "ok": 9,
+          "sample": [],
+          "first": { "n": 9, "min": 1542.7, "median": 1578.9, "max": 1615.2 }
+        },
+        {
+          "closed": 4,
+          "closeMs": 6.1,
+          "left": 8,
+          "ok": 8,
+          "sample": [],
+          "first": { "n": 8, "min": 956.2, "median": 984.4, "max": 1008.1 }
+        },
+        {
+          "closed": 6,
+          "closeMs": 1.8,
+          "left": 7,
+          "ok": 0,
+          "sample": [
+            "格 1 第 106 輪：failed（{\"method\":\"lifecycle\",\"params\":{\"namespace\":[],\"timestamp\":1798631031893,\"data\":{\"event\":\"failed\",\"graph_name\":\"root\",\"error\":\"Connection error.\",\"code\":\"TRANSPORT\"}},\"type\":\"event\",\"seq\":122,\"event_id\":\"10c892aa-128e-42fb-801a-dfb50032ea60:122\"}）",
+            "格 2 第 106 輪：failed（{\"method\":\"lifecycle\",\"params\":{\"namespace\":[],\"timestamp\":1798631032984,\"data\":{\"event\":\"failed\",\"graph_name\":\"root\",\"error\":\"Connection error.\",\"code\":\"TRANSPORT\"}},\"type\":\"event\",\"seq\":122,\"event_id\":\"14f90136-c53a-4536-8fa5-e9554f9dd836:122\"}）"
+          ],
+          "first": { "n": 7, "min": 24656.2, "median": 25745.6, "max": 26378.5 }
+        }
+      ],
+      "logTail": [
+        "[格 9] 2026-12-30 11:43:52 [W] serve [回合] thread \"1363f76e-492e-4d2d-aeb8-80b2bf61c0c8\" run \"52e33c06-ea81-411d-bc85-673882f486b6\" 失敗（日誌第 59 筆）：TRANSPORT",
+        "[格 2] 2026-12-30 11:43:52 [W] serve [回合] thread \"14f90136-c53a-4536-8fa5-e9554f9dd836\" run \"a322976f-ff97-4614-a4b0-0ebb82fe6ebd\" 失敗（日誌第 59 筆）：TRANSPORT",
+        "[格 3] 2026-12-30 11:43:53 [W] serve [回合] thread \"33790ed0-3e87-42bb-ad4c-f646a82731ca\" run \"80ef07a5-65e3-4d35-b3fc-1bef5e60768b\" 失敗（日誌第 59 筆）：TRANSPORT",
+        "[格 8] 2026-12-30 11:43:53 [W] serve [回合] thread \"43144ccf-1197-48cf-9008-e86413464d6a\" run \"1fe9394e-2adc-4f43-83af-2c22992bae90\" 失敗（日誌第 59 筆）：TRANSPORT",
+        "[格 7] 2026-12-30 11:43:53 [W] serve [回合] thread \"5b5b7808-c815-4d8a-8953-b5a146724626\" run \"cb886932-12a6-49ca-9d27-43cc2d5649b3\" 失敗（日誌第 59 筆）：TRANSPORT"
+      ]
+    },
+    {
+      "kind": "order",
+      "order": [1, 2, 3, 4, 5, 6, 7, 8, 9],
+      "round": 2,
+      "nodeAlive": true,
+      "steps": [
+        {
+          "closed": 1,
+          "closeMs": 2.2,
+          "left": 9,
+          "ok": 9,
+          "sample": [],
+          "first": { "n": 9, "min": 1459, "median": 1494.4, "max": 1528.3 }
+        },
+        {
+          "closed": 2,
+          "closeMs": 4.4,
+          "left": 8,
+          "ok": 8,
+          "sample": [],
+          "first": { "n": 8, "min": 909.1, "median": 936.4, "max": 961.3 }
+        },
+        {
+          "closed": 3,
+          "closeMs": 1.9,
+          "left": 7,
+          "ok": 0,
+          "sample": [
+            "格 4 第 103 輪：failed（{\"method\":\"lifecycle\",\"params\":{\"namespace\":[],\"timestamp\":1798631064130,\"data\":{\"event\":\"failed\",\"graph_name\":\"root\",\"error\":\"Connection error.\",\"code\":\"TRANSPORT\"}},\"type\":\"event\",\"seq\":122,\"event_id\":\"07040f31-8d2e-4c28-8805-d5f7958ea008:122\"}）",
+            "格 5 第 103 輪：failed（{\"method\":\"lifecycle\",\"params\":{\"namespace\":[],\"timestamp\":1798631064402,\"data\":{\"event\":\"failed\",\"graph_name\":\"root\",\"error\":\"Connection error.\",\"code\":\"TRANSPORT\"}},\"type\":\"event\",\"seq\":122,\"event_id\":\"d3d7bc84-1eb0-46d1-9639-10ec95106682:122\"}）"
+          ],
+          "first": { "n": 7, "min": 24399.9, "median": 25572.7, "max": 26387.5 }
+        }
+      ],
+      "logTail": [
+        "[格 8] 2026-12-30 11:44:23 [W] serve [回合] thread \"15938a02-6f49-45dd-baff-1f61f2763b37\" run \"853c25e3-7b97-447a-bc14-2883e9d8890f\" 失敗（日誌第 59 筆）：TRANSPORT",
+        "[格 4] 2026-12-30 11:44:24 [W] serve [回合] thread \"07040f31-8d2e-4c28-8805-d5f7958ea008\" run \"3cc0e1a8-4e00-4e6f-ad62-a295ee01b6d9\" 失敗（日誌第 59 筆）：TRANSPORT",
+        "[格 5] 2026-12-30 11:44:24 [W] serve [回合] thread \"d3d7bc84-1eb0-46d1-9639-10ec95106682\" run \"01b9b6e2-6e92-4ec9-85d6-5f32ab6f2a9f\" 失敗（日誌第 59 筆）：TRANSPORT",
+        "[格 10] 2026-12-30 11:44:24 [W] serve [回合] thread \"bdd8ed2b-7b4d-4dbf-930b-b5dd9077bb50\" run \"09ef8cdd-b877-47b5-a521-6b073024893e\" 失敗（日誌第 59 筆）：TRANSPORT",
+        "[格 7] 2026-12-30 11:44:24 [W] serve [回合] thread \"80d96bdd-7672-4356-aa8d-7ea042dcc514\" run \"6f17735d-3844-442b-8bbd-0d7da6afc7c2\" 失敗（日誌第 59 筆）：TRANSPORT"
+      ]
+    },
+    {
+      "kind": "order",
+      "order": [10, 9, 8, 7, 6, 5, 4, 3, 2],
+      "round": 2,
+      "nodeAlive": true,
+      "steps": [
+        {
+          "closed": 10,
+          "closeMs": 2.2,
+          "left": 9,
+          "ok": 9,
+          "sample": [],
+          "first": { "n": 9, "min": 1439.2, "median": 1475.4, "max": 1511.6 }
+        },
+        {
+          "closed": 9,
+          "closeMs": 5.3,
+          "left": 8,
+          "ok": 8,
+          "sample": [],
+          "first": { "n": 8, "min": 914.6, "median": 948.2, "max": 975.3 }
+        },
+        {
+          "closed": 8,
+          "closeMs": 2.0,
+          "left": 7,
+          "ok": 7,
+          "sample": [],
+          "first": { "n": 7, "min": 867.1, "median": 890.5, "max": 913.6 }
+        },
+        {
+          "closed": 7,
+          "closeMs": 1.9,
+          "left": 6,
+          "ok": 6,
+          "sample": [],
+          "first": { "n": 6, "min": 846.5, "median": 865.4, "max": 881 }
+        },
+        {
+          "closed": 6,
+          "closeMs": 2.4,
+          "left": 5,
+          "ok": 5,
+          "sample": [],
+          "first": { "n": 5, "min": 824.8, "median": 843.6, "max": 857.2 }
+        },
+        {
+          "closed": 5,
+          "closeMs": 1.8,
+          "left": 4,
+          "ok": 4,
+          "sample": [],
+          "first": { "n": 4, "min": 791.9, "median": 806.6, "max": 816.7 }
+        },
+        {
+          "closed": 4,
+          "closeMs": 1.8,
+          "left": 3,
+          "ok": 3,
+          "sample": [],
+          "first": { "n": 3, "min": 782.4, "median": 791.1, "max": 802.4 }
+        },
+        {
+          "closed": 3,
+          "closeMs": 2.0,
+          "left": 2,
+          "ok": 2,
+          "sample": [],
+          "first": { "n": 2, "min": 742.8, "median": 746.6, "max": 750.4 }
+        },
+        {
+          "closed": 2,
+          "closeMs": 2.7,
+          "left": 1,
+          "ok": 1,
+          "sample": [],
+          "first": { "n": 1, "min": 721.5, "median": 721.5, "max": 721.5 }
+        }
+      ],
+      "logTail": []
+    },
+    {
+      "kind": "order",
+      "order": [5, 4, 6],
+      "round": 2,
+      "nodeAlive": true,
+      "steps": [
+        {
+          "closed": 5,
+          "closeMs": 2.1,
+          "left": 9,
+          "ok": 9,
+          "sample": [],
+          "first": { "n": 9, "min": 1567.2, "median": 1624.1, "max": 1661.5 }
+        },
+        {
+          "closed": 4,
+          "closeMs": 7.6,
+          "left": 8,
+          "ok": 8,
+          "sample": [],
+          "first": { "n": 8, "min": 928, "median": 966.5, "max": 993 }
+        },
+        {
+          "closed": 6,
+          "closeMs": 2.2,
+          "left": 7,
+          "ok": 0,
+          "sample": [
+            "格 1 第 106 輪：failed（{\"method\":\"lifecycle\",\"params\":{\"namespace\":[],\"timestamp\":1798631105940,\"data\":{\"event\":\"failed\",\"graph_name\":\"root\",\"error\":\"Connection error.\",\"code\":\"TRANSPORT\"}},\"type\":\"event\",\"seq\":122,\"event_id\":\"79bd19b1-2116-43e6-9503-5b00dd1664d0:122\"}）",
+            "格 2 第 106 輪：failed（{\"method\":\"lifecycle\",\"params\":{\"namespace\":[],\"timestamp\":1798631106284,\"data\":{\"event\":\"failed\",\"graph_name\":\"root\",\"error\":\"Connection error.\",\"code\":\"TRANSPORT\"}},\"type\":\"event\",\"seq\":122,\"event_id\":\"a5aa1b39-449a-4bc8-a825-e0b56ba4f6ba:122\"}）"
+          ],
+          "first": { "n": 7, "min": 24889.9, "median": 25563.8, "max": 26360.1 }
+        }
+      ],
+      "logTail": [
+        "[格 1] 2026-12-30 11:45:05 [W] serve [回合] thread \"79bd19b1-2116-43e6-9503-5b00dd1664d0\" run \"b1b08524-849c-4922-b7b2-cac030e08d91\" 失敗（日誌第 59 筆）：TRANSPORT",
+        "[格 3] 2026-12-30 11:45:06 [W] serve [回合] thread \"352a2df5-5edc-4101-b42c-3f7da3a71908\" run \"6168ddeb-ebe9-46e3-9e34-787c199991c3\" 失敗（日誌第 59 筆）：TRANSPORT",
+        "[格 9] 2026-12-30 11:45:06 [W] serve [回合] thread \"0fb6866d-7f9f-4aa5-a098-41ec04aae121\" run \"a30d87ea-7156-456b-84c8-bf26c3bbf112\" 失敗（日誌第 59 筆）：TRANSPORT",
+        "[格 2] 2026-12-30 11:45:06 [W] serve [回合] thread \"a5aa1b39-449a-4bc8-a825-e0b56ba4f6ba\" run \"a22dccc8-1e2a-40d3-a690-2281cfdda98e\" 失敗（日誌第 59 筆）：TRANSPORT",
+        "[格 8] 2026-12-30 11:45:06 [W] serve [回合] thread \"d7024cb9-2622-4409-a473-35e6c82dae34\" run \"1cb246c3-206d-44f3-8803-3b89754b690a\" 失敗（日誌第 59 筆）：TRANSPORT"
+      ]
+    },
+    {
+      "kind": "order",
+      "order": [1, 2, 3, 4, 5, 6, 7, 8, 9],
+      "round": 3,
+      "nodeAlive": true,
+      "steps": [
+        {
+          "closed": 1,
+          "closeMs": 2.0,
+          "left": 9,
+          "ok": 9,
+          "sample": [],
+          "first": { "n": 9, "min": 1345.7, "median": 1439.3, "max": 1474.1 }
+        },
+        {
+          "closed": 2,
+          "closeMs": 3.5,
+          "left": 8,
+          "ok": 8,
+          "sample": [],
+          "first": { "n": 8, "min": 886.1, "median": 914.5, "max": 948.1 }
+        },
+        {
+          "closed": 3,
+          "closeMs": 2.3,
+          "left": 7,
+          "ok": 0,
+          "sample": [
+            "格 4 第 103 輪：failed（{\"method\":\"lifecycle\",\"params\":{\"namespace\":[],\"timestamp\":1798631137642,\"data\":{\"event\":\"failed\",\"graph_name\":\"root\",\"error\":\"Connection error.\",\"code\":\"TRANSPORT\"}},\"type\":\"event\",\"seq\":122,\"event_id\":\"e964ef92-206e-4a96-bd06-cdcb9405e8cc:122\"}）",
+            "格 5 第 103 輪：failed（{\"method\":\"lifecycle\",\"params\":{\"namespace\":[],\"timestamp\":1798631137485,\"data\":{\"event\":\"failed\",\"graph_name\":\"root\",\"error\":\"Connection error.\",\"code\":\"TRANSPORT\"}},\"type\":\"event\",\"seq\":122,\"event_id\":\"d60d9e24-6539-4a51-8a67-7a7d840d0d95:122\"}）"
+          ],
+          "first": { "n": 7, "min": 24729.7, "median": 25747.1, "max": 26408.5 }
+        }
+      ],
+      "logTail": [
+        "[格 7] 2026-12-30 11:45:37 [W] serve [回合] thread \"d8bf9dc7-f7dc-45a3-9cf6-e5e449feb1cc\" run \"1915aa3b-7ead-4280-ae00-3b88b2269d46\" 失敗（日誌第 59 筆）：TRANSPORT",
+        "[格 5] 2026-12-30 11:45:37 [W] serve [回合] thread \"d60d9e24-6539-4a51-8a67-7a7d840d0d95\" run \"ddc0158a-b249-45db-9c4f-6d64591b992e\" 失敗（日誌第 59 筆）：TRANSPORT",
+        "[格 4] 2026-12-30 11:45:37 [W] serve [回合] thread \"e964ef92-206e-4a96-bd06-cdcb9405e8cc\" run \"08be3b8e-1abf-4c78-9229-c024170a6ba0\" 失敗（日誌第 59 筆）：TRANSPORT",
+        "[格 6] 2026-12-30 11:45:37 [W] serve [回合] thread \"e8633ccd-3a97-4a64-a888-c4f8f7bab513\" run \"09c8d0b9-42bf-47ac-84b0-c8605e544c4f\" 失敗（日誌第 59 筆）：TRANSPORT",
+        "[格 10] 2026-12-30 11:45:38 [W] serve [回合] thread \"98fb8ff0-726b-44e8-9a2c-87ec924c7b3e\" run \"a2c968df-70f8-4b0e-9136-87bcaca1647b\" 失敗（日誌第 59 筆）：TRANSPORT"
+      ]
+    },
+    {
+      "kind": "order",
+      "order": [10, 9, 8, 7, 6, 5, 4, 3, 2],
+      "round": 3,
+      "nodeAlive": true,
+      "steps": [
+        {
+          "closed": 10,
+          "closeMs": 2.2,
+          "left": 9,
+          "ok": 9,
+          "sample": [],
+          "first": { "n": 9, "min": 1484.1, "median": 1562.1, "max": 1594.1 }
+        },
+        {
+          "closed": 9,
+          "closeMs": 5.4,
+          "left": 8,
+          "ok": 8,
+          "sample": [],
+          "first": { "n": 8, "min": 968.3, "median": 993.7, "max": 1017.4 }
+        },
+        {
+          "closed": 8,
+          "closeMs": 3.6,
+          "left": 7,
+          "ok": 7,
+          "sample": [],
+          "first": { "n": 7, "min": 895.1, "median": 919.6, "max": 940.3 }
+        },
+        {
+          "closed": 7,
+          "closeMs": 2.8,
+          "left": 6,
+          "ok": 6,
+          "sample": [],
+          "first": { "n": 6, "min": 854.9, "median": 876.2, "max": 892 }
+        },
+        {
+          "closed": 6,
+          "closeMs": 3.1,
+          "left": 5,
+          "ok": 5,
+          "sample": [],
+          "first": { "n": 5, "min": 820, "median": 835.9, "max": 848.7 }
+        },
+        {
+          "closed": 5,
+          "closeMs": 2.3,
+          "left": 4,
+          "ok": 4,
+          "sample": [],
+          "first": { "n": 4, "min": 813.4, "median": 829, "max": 838.8 }
+        },
+        {
+          "closed": 4,
+          "closeMs": 1.9,
+          "left": 3,
+          "ok": 3,
+          "sample": [],
+          "first": { "n": 3, "min": 772.8, "median": 780.8, "max": 790.1 }
+        },
+        {
+          "closed": 3,
+          "closeMs": 2.4,
+          "left": 2,
+          "ok": 2,
+          "sample": [],
+          "first": { "n": 2, "min": 751.3, "median": 756.3, "max": 761.4 }
+        },
+        {
+          "closed": 2,
+          "closeMs": 2.2,
+          "left": 1,
+          "ok": 1,
+          "sample": [],
+          "first": { "n": 1, "min": 720.2, "median": 720.2, "max": 720.2 }
+        }
+      ],
+      "logTail": []
+    },
+    {
+      "kind": "order",
+      "order": [5, 4, 6],
+      "round": 3,
+      "nodeAlive": true,
+      "steps": [
+        {
+          "closed": 5,
+          "closeMs": 2.2,
+          "left": 9,
+          "ok": 9,
+          "sample": [],
+          "first": { "n": 9, "min": 1539.7, "median": 1583.2, "max": 1623.2 }
+        },
+        {
+          "closed": 4,
+          "closeMs": 5.9,
+          "left": 8,
+          "ok": 8,
+          "sample": [],
+          "first": { "n": 8, "min": 933, "median": 971.7, "max": 1000.9 }
+        },
+        {
+          "closed": 6,
+          "closeMs": 2.2,
+          "left": 7,
+          "ok": 0,
+          "sample": [
+            "格 1 第 106 輪：failed（{\"method\":\"lifecycle\",\"params\":{\"namespace\":[],\"timestamp\":1798631180516,\"data\":{\"event\":\"failed\",\"graph_name\":\"root\",\"error\":\"Connection error.\",\"code\":\"TRANSPORT\"}},\"type\":\"event\",\"seq\":122,\"event_id\":\"be1e9e08-8a29-43ad-aa5b-b09e664de4a2:122\"}）",
+            "格 2 第 106 輪：failed（{\"method\":\"lifecycle\",\"params\":{\"namespace\":[],\"timestamp\":1798631179401,\"data\":{\"event\":\"failed\",\"graph_name\":\"root\",\"error\":\"Connection error.\",\"code\":\"TRANSPORT\"}},\"type\":\"event\",\"seq\":122,\"event_id\":\"8dafbaf5-939b-4846-be53-6e8e5b502d3b:122\"}）"
+          ],
+          "first": { "n": 7, "min": 25014.1, "median": 25217, "max": 26527.9 }
+        }
+      ],
+      "logTail": [
+        "[格 10] 2026-12-30 11:46:19 [W] serve [回合] thread \"75d7ac1c-6966-47cc-b6d4-d68e7fa09d83\" run \"537c9fd9-976e-4852-bcef-7e492247b56b\" 失敗（日誌第 59 筆）：TRANSPORT",
+        "[格 8] 2026-12-30 11:46:19 [W] serve [回合] thread \"a2bb2786-b190-4c97-81c5-f183a0685b42\" run \"8277263c-a575-439b-a6c0-650abb5aa0fe\" 失敗（日誌第 59 筆）：TRANSPORT",
+        "[格 7] 2026-12-30 11:46:19 [W] serve [回合] thread \"03f18119-fb1e-4e78-b231-524b7687a9b4\" run \"7a56debe-46d7-43fe-9168-a6cbdf4e9615\" 失敗（日誌第 59 筆）：TRANSPORT",
+        "[格 1] 2026-12-30 11:46:20 [W] serve [回合] thread \"be1e9e08-8a29-43ad-aa5b-b09e664de4a2\" run \"59fbe711-d00c-4952-baac-a960380f193e\" 失敗（日誌第 59 筆）：TRANSPORT",
+        "[格 3] 2026-12-30 11:46:20 [W] serve [回合] thread \"3fefa550-03d3-40ba-81d7-ec39f102c85f\" run \"6c157859-6ebe-467b-84d4-095308a9b66d\" 失敗（日誌第 59 筆）：TRANSPORT"
+      ]
+    }
+  ]
+}

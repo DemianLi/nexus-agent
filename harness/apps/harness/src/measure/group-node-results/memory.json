@@ -1,21 +1,3130 @@
-{"meta":{"scenario": "memory", "node": "v22.24.0", "flags": ["--max-old-space-size=2867"], "llm": {"requests": 4896, "bad": [], "mixed": []}},
-"runs":[
-{"arm":"group","k":1,"round":1,"pids":{"nodes":[27102],"compositions":[27166]},"openMs":[231.5],"firstSlotMs":1043.0,"filledMs":1043.0,"stages":[{"stage":"剛開好","peak":{"node":{"pss":250184,"priv":249752,"rss":252492},"compositions":{"pss":1563,"priv":1468,"rss":3356},"spawners":{"pss":673,"priv":584,"rss":2344},"nodes":1,"count":1},"idle":{"node":{"pss":192522,"priv":192016,"rss":194756},"compositions":{"pss":1620,"priv":1468,"rss":3356},"spawners":{"pss":723,"priv":584,"rss":2344},"nodes":1,"count":1},"heapUsed":81616552},{"stage":"聊 1 輪","peak":{"node":{"pss":207382,"priv":206620,"rss":209872},"compositions":{"pss":1999,"priv":1848,"rss":3736},"spawners":{"pss":805,"priv":660,"rss":2484},"nodes":1,"count":1},"idle":{"node":{"pss":207446,"priv":206684,"rss":209936},"compositions":{"pss":1999,"priv":1848,"rss":3736},"spawners":{"pss":805,"priv":660,"rss":2484},"nodes":1,"count":1},"heapUsed":90560464},{"stage":"聊 20 輪","peak":{"node":{"pss":257038,"priv":256276,"rss":259528},"compositions":{"pss":2087,"priv":1936,"rss":3824},"spawners":{"pss":853,"priv":708,"rss":2532},"nodes":1,"count":1},"idle":{"node":{"pss":209862,"priv":209100,"rss":212352},"compositions":{"pss":2087,"priv":1936,"rss":3824},"spawners":{"pss":853,"priv":708,"rss":2532},"nodes":1,"count":1},"heapUsed":94086448}],"afterGc":{"heapUsed":93663248,"reading":{"node":{"pss":210154,"priv":209392,"rss":212644},"compositions":{"pss":2087,"priv":1936,"rss":3824},"spawners":{"pss":853,"priv":708,"rss":2532},"nodes":1,"count":1}},"latencyFirstTurn":{"first":{"n":1,"min":521.2,"median":521.2,"max":521.2},"total":{"n":1,"min":1016.1,"median":1016.1,"max":1016.1}},"latencyTurn21":{"first":{"n":1,"min":298,"median":298,"max":298},"total":{"n":1,"min":791.7,"median":791.7,"max":791.7}},"raw":{"first":[{"slot":1,"turn":1,"outcome":"completed","acceptMs":132.9,"firstMs":521.2,"totalMs":1016.1,"maxGapMs":137.8}],"same":[{"slot":1,"turn":21,"outcome":"completed","acceptMs":14.6,"firstMs":298,"totalMs":791.7,"maxGapMs":158.2}]},"problems":[],"lease":{"node":0,"compositions":1},"audit":{"problems":[],"files":19,"logs":1},"stats":{"heapUsed":98974568,"heapTotal":108097536,"heapLimit":3056599040,"external":4502557,"contexts":3,"detached":0,"handles":{"PipeWrap":5,"IntervalHistogram":1},"listeners":{"newListener":4,"removeListener":3,"warning":1,"internalMessage":1,"unhandledRejection":1,"uncaughtException":1,"disconnect":1,"message":1,"exit":1},"cpu":{"user":7365739,"system":429988}}},
-{"arm":"group","k":10,"round":1,"pids":{"nodes":[27280],"compositions":[27289,27306,27308,27310,27312,27314,27316,27318,27320,27322]},"openMs":[274.7,50.6,39.7,49,45.4,46.9,36.3,35.6,61.6,57.7],"firstSlotMs":1190.4,"filledMs":1613.8,"stages":[{"stage":"剛開好","peak":{"node":{"pss":254551,"priv":254108,"rss":256856},"compositions":{"pss":5010,"priv":2944,"rss":33600},"spawners":{"pss":659,"priv":580,"rss":2340},"nodes":1,"count":10},"idle":{"node":{"pss":255227,"priv":254784,"rss":257532},"compositions":{"pss":5010,"priv":2944,"rss":33600},"spawners":{"pss":659,"priv":580,"rss":2340},"nodes":1,"count":10},"heapUsed":97954968},{"stage":"聊 1 輪","peak":{"node":{"pss":270431,"priv":269732,"rss":272992},"compositions":{"pss":8949,"priv":6884,"rss":37684},"spawners":{"pss":935,"priv":852,"rss":2676},"nodes":1,"count":10},"idle":{"node":{"pss":222223,"priv":221524,"rss":224784},"compositions":{"pss":8949,"priv":6884,"rss":37684},"spawners":{"pss":935,"priv":852,"rss":2676},"nodes":1,"count":10},"heapUsed":106814920},{"stage":"聊 20 輪","peak":{"node":{"pss":710911,"priv":710212,"rss":713472},"compositions":{"pss":9613,"priv":7548,"rss":38348},"spawners":{"pss":1051,"priv":968,"rss":2792},"nodes":1,"count":10},"idle":{"node":{"pss":280159,"priv":279460,"rss":282720},"compositions":{"pss":9613,"priv":7548,"rss":38348},"spawners":{"pss":1051,"priv":968,"rss":2792},"nodes":1,"count":10},"heapUsed":137482144}],"afterGc":{"heapUsed":136771616,"reading":{"node":{"pss":280383,"priv":279684,"rss":282944},"compositions":{"pss":9613,"priv":7548,"rss":38348},"spawners":{"pss":1051,"priv":968,"rss":2792},"nodes":1,"count":10}},"latencyFirstTurn":{"first":{"n":10,"min":1042.1,"median":1070.5,"max":1086.3},"total":{"n":10,"min":1536,"median":1573.8,"max":1614.6}},"latencyTurn21":{"first":{"n":10,"min":690.2,"median":709.6,"max":730.9},"total":{"n":10,"min":1178.4,"median":1235.8,"max":1291.1}},"raw":{"first":[{"slot":1,"turn":1,"outcome":"completed","acceptMs":400,"firstMs":1069.1,"totalMs":1564,"maxGapMs":400.1},{"slot":2,"turn":1,"outcome":"completed","acceptMs":423.2,"firstMs":1079.2,"totalMs":1587.5,"maxGapMs":423.3},{"slot":3,"turn":1,"outcome":"completed","acceptMs":429.5,"firstMs":1081.3,"totalMs":1597.9,"maxGapMs":429.6},{"slot":4,"turn":1,"outcome":"completed","acceptMs":417.8,"firstMs":1086.3,"totalMs":1555,"maxGapMs":417.9},{"slot":5,"turn":1,"outcome":"completed","acceptMs":408.6,"firstMs":1071.9,"totalMs":1570.5,"maxGapMs":408.7},{"slot":6,"turn":1,"outcome":"completed","acceptMs":403.2,"firstMs":1063.2,"totalMs":1614.6,"maxGapMs":403.3},{"slot":7,"turn":1,"outcome":"completed","acceptMs":343.2,"firstMs":1042.1,"totalMs":1536,"maxGapMs":343.4},{"slot":8,"turn":1,"outcome":"completed","acceptMs":391.6,"firstMs":1058.8,"totalMs":1605.6,"maxGapMs":391.8},{"slot":9,"turn":1,"outcome":"completed","acceptMs":368.9,"firstMs":1045.3,"totalMs":1545.5,"maxGapMs":369},{"slot":10,"turn":1,"outcome":"completed","acceptMs":376.9,"firstMs":1074.4,"totalMs":1577,"maxGapMs":377}],"same":[{"slot":1,"turn":21,"outcome":"completed","acceptMs":24.6,"firstMs":690.2,"totalMs":1178.4,"maxGapMs":483.3},{"slot":2,"turn":21,"outcome":"completed","acceptMs":39.1,"firstMs":693.5,"totalMs":1192.8,"maxGapMs":470.6},{"slot":3,"turn":21,"outcome":"completed","acceptMs":53,"firstMs":697.7,"totalMs":1204.4,"maxGapMs":459.6},{"slot":4,"turn":21,"outcome":"completed","acceptMs":65.2,"firstMs":701.4,"totalMs":1217.7,"maxGapMs":448},{"slot":5,"turn":21,"outcome":"completed","acceptMs":78.8,"firstMs":707.7,"totalMs":1229.4,"maxGapMs":436.4},{"slot":6,"turn":21,"outcome":"completed","acceptMs":91.5,"firstMs":711.4,"totalMs":1242.1,"maxGapMs":426.1},{"slot":7,"turn":21,"outcome":"completed","acceptMs":116.1,"firstMs":719.5,"totalMs":1271.4,"maxGapMs":408.9},{"slot":8,"turn":21,"outcome":"completed","acceptMs":103.8,"firstMs":715.2,"totalMs":1256,"maxGapMs":418.4},{"slot":9,"turn":21,"outcome":"completed","acceptMs":129,"firstMs":723.7,"totalMs":1280.4,"maxGapMs":397.8},{"slot":10,"turn":21,"outcome":"completed","acceptMs":143.9,"firstMs":730.9,"totalMs":1291.1,"maxGapMs":422.9}]},"problems":[],"lease":{"node":0,"compositions":10},"audit":{"problems":[],"files":190,"logs":10},"stats":{"heapUsed":164436088,"heapTotal":204836864,"heapLimit":3056599040,"external":5411503,"contexts":3,"detached":0,"handles":{"PipeWrap":41,"IntervalHistogram":1},"listeners":{"newListener":4,"removeListener":3,"warning":1,"internalMessage":1,"unhandledRejection":1,"uncaughtException":1,"disconnect":1,"message":1,"exit":1},"cpu":{"user":37427361,"system":2314352}}},
-{"arm":"per-thread","k":1,"round":1,"pids":{"nodes":[27625],"compositions":[27623]},"openMs":[1140.9],"stages":[{"stage":"剛開好","peak":{"node":{"pss":213852,"priv":189660,"rss":256272},"compositions":{"pss":1869,"priv":1756,"rss":3644},"spawners":{"pss":496,"priv":200,"rss":2344},"nodes":1,"count":1},"idle":{"node":{"pss":0,"priv":0,"rss":0},"compositions":{"pss":0,"priv":0,"rss":0},"spawners":{"pss":0,"priv":0,"rss":0},"nodes":0,"count":0}},{"stage":"聊 1 輪","peak":{"node":{"pss":215817,"priv":191632,"rss":258212},"compositions":{"pss":2009,"priv":1896,"rss":3784},"spawners":{"pss":568,"priv":268,"rss":2476},"nodes":1,"count":1},"idle":{"node":{"pss":156216,"priv":131988,"rss":198824},"compositions":{"pss":2009,"priv":1896,"rss":3784},"spawners":{"pss":568,"priv":268,"rss":2476},"nodes":1,"count":1}},{"stage":"聊 20 輪","peak":{"node":{"pss":216684,"priv":192456,"rss":259292},"compositions":{"pss":2093,"priv":1980,"rss":3868},"spawners":{"pss":632,"priv":332,"rss":2540},"nodes":1,"count":1},"idle":{"node":{"pss":168944,"priv":144716,"rss":211552},"compositions":{"pss":2093,"priv":1980,"rss":3868},"spawners":{"pss":632,"priv":332,"rss":2540},"nodes":1,"count":1}}],"latencyFirstTurn":{"first":{"n":1,"min":1634.6,"median":1634.6,"max":1634.6},"total":{"n":1,"min":2138,"median":2138,"max":2138}},"latencyTurn21":{"first":{"n":1,"min":279.4,"median":279.4,"max":279.4},"total":{"n":1,"min":770.3,"median":770.3,"max":770.3}},"raw":{"first":[{"slot":1,"turn":1,"outcome":"completed","acceptMs":1304.8,"firstMs":1634.6,"totalMs":2138,"maxGapMs":1305}],"same":[{"slot":1,"turn":21,"outcome":"completed","acceptMs":18.9,"firstMs":279.4,"totalMs":770.3,"maxGapMs":139.5}]},"problems":[]},
-{"arm":"group","k":2,"round":1,"pids":{"nodes":[27694],"compositions":[27702,27719]},"openMs":[235.5,72],"firstSlotMs":1038.3,"filledMs":1110.3,"stages":[{"stage":"剛開好","peak":{"node":{"pss":260567,"priv":260076,"rss":262808},"compositions":{"pss":2038,"priv":600,"rss":6696},"spawners":{"pss":652,"priv":524,"rss":2284},"nodes":1,"count":2},"idle":{"node":{"pss":197663,"priv":197172,"rss":199904},"compositions":{"pss":2038,"priv":600,"rss":6696},"spawners":{"pss":652,"priv":524,"rss":2284},"nodes":1,"count":2},"heapUsed":82100360},{"stage":"聊 1 輪","peak":{"node":{"pss":227863,"priv":227116,"rss":230360},"compositions":{"pss":2862,"priv":1408,"rss":7536},"spawners":{"pss":757,"priv":624,"rss":2448},"nodes":1,"count":2},"idle":{"node":{"pss":227927,"priv":227180,"rss":230424},"compositions":{"pss":2862,"priv":1408,"rss":7536},"spawners":{"pss":757,"priv":624,"rss":2448},"nodes":1,"count":2},"heapUsed":95233024},{"stage":"聊 20 輪","peak":{"node":{"pss":295491,"priv":294744,"rss":297988},"compositions":{"pss":3026,"priv":1572,"rss":7700},"spawners":{"pss":817,"priv":684,"rss":2508},"nodes":1,"count":2},"idle":{"node":{"pss":224119,"priv":223372,"rss":226616},"compositions":{"pss":3026,"priv":1572,"rss":7700},"spawners":{"pss":817,"priv":684,"rss":2508},"nodes":1,"count":2},"heapUsed":100002504}],"afterGc":{"heapUsed":99447384,"reading":{"node":{"pss":224391,"priv":223644,"rss":226888},"compositions":{"pss":3026,"priv":1572,"rss":7700},"spawners":{"pss":817,"priv":684,"rss":2508},"nodes":1,"count":2}},"latencyFirstTurn":{"first":{"n":2,"min":552,"median":552.5,"max":552.9},"total":{"n":2,"min":1044.8,"median":1048.4,"max":1051.9}},"latencyTurn21":{"first":{"n":2,"min":304.6,"median":306.3,"max":308},"total":{"n":2,"min":796,"median":806.7,"max":817.4}},"raw":{"first":[{"slot":1,"turn":1,"outcome":"completed","acceptMs":152.4,"firstMs":552,"totalMs":1044.8,"maxGapMs":159.2},{"slot":2,"turn":1,"outcome":"completed","acceptMs":195.8,"firstMs":552.9,"totalMs":1051.9,"maxGapMs":196}],"same":[{"slot":1,"turn":21,"outcome":"completed","acceptMs":11.3,"firstMs":304.6,"totalMs":796,"maxGapMs":152.6},{"slot":2,"turn":21,"outcome":"completed","acceptMs":26.2,"firstMs":308,"totalMs":817.4,"maxGapMs":162.8}]},"problems":[],"lease":{"node":0,"compositions":2},"audit":{"problems":[],"files":38,"logs":2},"stats":{"heapUsed":111354512,"heapTotal":128544768,"heapLimit":3056599040,"external":4586673,"contexts":3,"detached":0,"handles":{"PipeWrap":9,"IntervalHistogram":1},"listeners":{"newListener":4,"removeListener":3,"warning":1,"internalMessage":1,"unhandledRejection":1,"uncaughtException":1,"disconnect":1,"message":1,"exit":1},"cpu":{"user":9921066,"system":659757}}},
-{"arm":"per-thread","k":5,"round":1,"pids":{"nodes":[27944,27946,27947,27948,27959],"compositions":[27935,27936,27937,27938,27941]},"openMs":[1106.5,1165.3,1182,1187.5,1154.8],"stages":[{"stage":"剛開好","peak":{"node":{"pss":409094,"priv":374264,"rss":506216},"compositions":{"pss":2310,"priv":936,"rss":7000},"spawners":{"pss":472,"priv":188,"rss":2332},"nodes":2,"count":2},"idle":{"node":{"pss":0,"priv":0,"rss":0},"compositions":{"pss":0,"priv":0,"rss":0},"spawners":{"pss":0,"priv":0,"rss":0},"nodes":0,"count":0}},{"stage":"聊 1 輪","peak":{"node":{"pss":992890,"priv":943148,"rss":1283960},"compositions":{"pss":4957,"priv":3424,"rss":18840},"spawners":{"pss":2030,"priv":1400,"rss":12440},"nodes":5,"count":5},"idle":{"node":{"pss":733656,"priv":683888,"rss":1025980},"compositions":{"pss":4957,"priv":3424,"rss":18840},"spawners":{"pss":2030,"priv":1400,"rss":12440},"nodes":5,"count":5}},{"stage":"聊 20 輪","peak":{"node":{"pss":962776,"priv":910448,"rss":1265340},"compositions":{"pss":5333,"priv":3800,"rss":19216},"spawners":{"pss":2310,"priv":1680,"rss":12720},"nodes":5,"count":5},"idle":{"node":{"pss":961612,"priv":909284,"rss":1264176},"compositions":{"pss":5333,"priv":3800,"rss":19216},"spawners":{"pss":2310,"priv":1680,"rss":12720},"nodes":5,"count":5}}],"latencyFirstTurn":{"first":{"n":5,"min":2439.3,"median":2597.3,"max":2836.5},"total":{"n":5,"min":2922,"median":3092.2,"max":3340.3}},"latencyTurn21":{"first":{"n":5,"min":266.5,"median":284.1,"max":288.6},"total":{"n":5,"min":751.1,"median":774.3,"max":782.4}},"raw":{"first":[{"slot":1,"turn":1,"outcome":"completed","acceptMs":2489.7,"firstMs":2836.5,"totalMs":3340.3,"maxGapMs":2489.7},{"slot":2,"turn":1,"outcome":"completed","acceptMs":2045.7,"firstMs":2529.4,"totalMs":3017.4,"maxGapMs":2045.8},{"slot":3,"turn":1,"outcome":"completed","acceptMs":2042.3,"firstMs":2439.3,"totalMs":2922,"maxGapMs":2042.4},{"slot":4,"turn":1,"outcome":"completed","acceptMs":2160.6,"firstMs":2597.3,"totalMs":3092.2,"maxGapMs":2160.6},{"slot":5,"turn":1,"outcome":"completed","acceptMs":2268.2,"firstMs":2660,"totalMs":3166.9,"maxGapMs":2268.3}],"same":[{"slot":1,"turn":21,"outcome":"completed","acceptMs":26.9,"firstMs":284.6,"totalMs":777.9,"maxGapMs":128},{"slot":2,"turn":21,"outcome":"completed","acceptMs":34.3,"firstMs":284,"totalMs":774.3,"maxGapMs":128.9},{"slot":3,"turn":21,"outcome":"completed","acceptMs":24.1,"firstMs":266.5,"totalMs":751.1,"maxGapMs":125.9},{"slot":4,"turn":21,"outcome":"completed","acceptMs":26.9,"firstMs":284.1,"totalMs":770,"maxGapMs":130.1},{"slot":5,"turn":21,"outcome":"completed","acceptMs":34.4,"firstMs":288.6,"totalMs":782.4,"maxGapMs":134.9}]},"problems":[]},
-{"arm":"group","k":5,"round":1,"pids":{"nodes":[28210],"compositions":[28218,28235,28237,28239,28241]},"openMs":[309.5,55.7,40.2,37.2,32.8],"firstSlotMs":1114.5,"filledMs":1280.5,"stages":[{"stage":"剛開好","peak":{"node":{"pss":262788,"priv":262320,"rss":265064},"compositions":{"pss":3204,"priv":1464,"rss":16784},"spawners":{"pss":671,"priv":568,"rss":2328},"nodes":1,"count":5},"idle":{"node":{"pss":262940,"priv":262472,"rss":265216},"compositions":{"pss":3204,"priv":1464,"rss":16784},"spawners":{"pss":671,"priv":568,"rss":2328},"nodes":1,"count":5},"heapUsed":99145944},{"stage":"聊 1 輪","peak":{"node":{"pss":270324,"priv":269600,"rss":272856},"compositions":{"pss":5171,"priv":3436,"rss":18756},"spawners":{"pss":824,"priv":716,"rss":2540},"nodes":1,"count":5},"idle":{"node":{"pss":214668,"priv":213944,"rss":217200},"compositions":{"pss":5171,"priv":3436,"rss":18756},"spawners":{"pss":824,"priv":716,"rss":2540},"nodes":1,"count":5},"heapUsed":98365352},{"stage":"聊 20 輪","peak":{"node":{"pss":576264,"priv":575540,"rss":578796},"compositions":{"pss":5543,"priv":3808,"rss":19128},"spawners":{"pss":904,"priv":796,"rss":2620},"nodes":1,"count":5},"idle":{"node":{"pss":273236,"priv":272512,"rss":275768},"compositions":{"pss":5543,"priv":3808,"rss":19128},"spawners":{"pss":904,"priv":796,"rss":2620},"nodes":1,"count":5},"heapUsed":114222344}],"afterGc":{"heapUsed":114220312,"reading":{"node":{"pss":273404,"priv":272680,"rss":275936},"compositions":{"pss":5543,"priv":3808,"rss":19128},"spawners":{"pss":904,"priv":796,"rss":2620},"nodes":1,"count":5}},"latencyFirstTurn":{"first":{"n":5,"min":776.5,"median":790.3,"max":820.6},"total":{"n":5,"min":1266.2,"median":1287.9,"max":1307.2}},"latencyTurn21":{"first":{"n":5,"min":545.9,"median":554.4,"max":558.8},"total":{"n":5,"min":1033.3,"median":1058.6,"max":1085.6}},"raw":{"first":[{"slot":1,"turn":1,"outcome":"completed","acceptMs":227.8,"firstMs":785.6,"totalMs":1279.7,"maxGapMs":228.1},{"slot":2,"turn":1,"outcome":"completed","acceptMs":338.8,"firstMs":820.6,"totalMs":1307.2,"maxGapMs":338.9},{"slot":3,"turn":1,"outcome":"completed","acceptMs":277.8,"firstMs":793.2,"totalMs":1298.4,"maxGapMs":277.9},{"slot":4,"turn":1,"outcome":"completed","acceptMs":255.8,"firstMs":776.5,"totalMs":1266.2,"maxGapMs":255.8},{"slot":5,"turn":1,"outcome":"completed","acceptMs":265.8,"firstMs":790.3,"totalMs":1287.9,"maxGapMs":265.9}],"same":[{"slot":1,"turn":21,"outcome":"completed","acceptMs":22.8,"firstMs":545.9,"totalMs":1033.3,"maxGapMs":323.1},{"slot":2,"turn":21,"outcome":"completed","acceptMs":45.7,"firstMs":552.7,"totalMs":1045.1,"maxGapMs":306.5},{"slot":3,"turn":21,"outcome":"completed","acceptMs":65.5,"firstMs":554.4,"totalMs":1058.6,"maxGapMs":290.3},{"slot":4,"turn":21,"outcome":"completed","acceptMs":100.1,"firstMs":558.8,"totalMs":1085.6,"maxGapMs":329.8},{"slot":5,"turn":21,"outcome":"completed","acceptMs":85,"firstMs":556.7,"totalMs":1070.1,"maxGapMs":291}]},"problems":[],"lease":{"node":0,"compositions":5},"audit":{"problems":[],"files":95,"logs":5},"stats":{"heapUsed":124268912,"heapTotal":162238464,"heapLimit":3056599040,"external":4894769,"contexts":3,"detached":0,"handles":{"PipeWrap":21,"IntervalHistogram":1},"listeners":{"newListener":4,"removeListener":3,"warning":1,"internalMessage":1,"unhandledRejection":1,"uncaughtException":1,"disconnect":1,"message":1,"exit":1},"cpu":{"user":19329517,"system":1482541}}},
-{"arm":"group","k":1,"round":2,"pids":{"nodes":[28375],"compositions":[28383]},"openMs":[313.2],"firstSlotMs":1217.7,"filledMs":1217.7,"stages":[{"stage":"剛開好","peak":{"node":{"pss":256065,"priv":255560,"rss":258296},"compositions":{"pss":1596,"priv":1444,"rss":3332},"spawners":{"pss":719,"priv":580,"rss":2340},"nodes":1,"count":1},"idle":{"node":{"pss":190813,"priv":190308,"rss":193044},"compositions":{"pss":1596,"priv":1444,"rss":3332},"spawners":{"pss":719,"priv":580,"rss":2340},"nodes":1,"count":1},"heapUsed":80792256},{"stage":"聊 1 輪","peak":{"node":{"pss":210724,"priv":209964,"rss":213212},"compositions":{"pss":2047,"priv":1896,"rss":3784},"spawners":{"pss":813,"priv":668,"rss":2492},"nodes":1,"count":1},"idle":{"node":{"pss":203340,"priv":202580,"rss":205828},"compositions":{"pss":2047,"priv":1896,"rss":3784},"spawners":{"pss":813,"priv":668,"rss":2492},"nodes":1,"count":1},"heapUsed":92495904},{"stage":"聊 20 輪","peak":{"node":{"pss":256988,"priv":256228,"rss":259476},"compositions":{"pss":2123,"priv":1972,"rss":3860},"spawners":{"pss":849,"priv":704,"rss":2528},"nodes":1,"count":1},"idle":{"node":{"pss":209812,"priv":209052,"rss":212300},"compositions":{"pss":2123,"priv":1972,"rss":3860},"spawners":{"pss":849,"priv":704,"rss":2528},"nodes":1,"count":1},"heapUsed":93635168}],"afterGc":{"heapUsed":93748896,"reading":{"node":{"pss":210168,"priv":209408,"rss":212656},"compositions":{"pss":2123,"priv":1972,"rss":3860},"spawners":{"pss":849,"priv":704,"rss":2528},"nodes":1,"count":1}},"latencyFirstTurn":{"first":{"n":1,"min":485.6,"median":485.6,"max":485.6},"total":{"n":1,"min":993,"median":993,"max":993}},"latencyTurn21":{"first":{"n":1,"min":289.2,"median":289.2,"max":289.2},"total":{"n":1,"min":791.7,"median":791.7,"max":791.7}},"raw":{"first":[{"slot":1,"turn":1,"outcome":"completed","acceptMs":116.9,"firstMs":485.6,"totalMs":993,"maxGapMs":132.7}],"same":[{"slot":1,"turn":21,"outcome":"completed","acceptMs":13.4,"firstMs":289.2,"totalMs":791.7,"maxGapMs":149}]},"problems":[],"lease":{"node":0,"compositions":1},"audit":{"problems":[],"files":19,"logs":1},"stats":{"heapUsed":95990552,"heapTotal":107835392,"heapLimit":3056599040,"external":4466152,"contexts":3,"detached":0,"handles":{"PipeWrap":5,"IntervalHistogram":1},"listeners":{"newListener":4,"removeListener":3,"warning":1,"internalMessage":1,"unhandledRejection":1,"uncaughtException":1,"disconnect":1,"message":1,"exit":1},"cpu":{"user":7952266,"system":454590}}},
-{"arm":"group","k":5,"round":2,"pids":{"nodes":[28440],"compositions":[28448,28465,28467,28469,28471]},"openMs":[282,63.3,40.1,33.4,39.7],"firstSlotMs":1250.9,"filledMs":1427.6,"stages":[{"stage":"剛開好","peak":{"node":{"pss":265926,"priv":265456,"rss":268204},"compositions":{"pss":3203,"priv":1464,"rss":16740},"spawners":{"pss":688,"priv":584,"rss":2344},"nodes":1,"count":5},"idle":{"node":{"pss":202346,"priv":201876,"rss":204624},"compositions":{"pss":3203,"priv":1464,"rss":16740},"spawners":{"pss":688,"priv":584,"rss":2344},"nodes":1,"count":5},"heapUsed":83951872},{"stage":"聊 1 輪","peak":{"node":{"pss":253910,"priv":253184,"rss":256444},"compositions":{"pss":5152,"priv":3384,"rss":18788},"spawners":{"pss":848,"priv":740,"rss":2564},"nodes":1,"count":5},"idle":{"node":{"pss":254006,"priv":253280,"rss":256540},"compositions":{"pss":5152,"priv":3384,"rss":18788},"spawners":{"pss":840,"priv":732,"rss":2556},"nodes":1,"count":5},"heapUsed":110814128},{"stage":"聊 20 輪","peak":{"node":{"pss":487742,"priv":487016,"rss":490276},"compositions":{"pss":5564,"priv":3796,"rss":19200},"spawners":{"pss":912,"priv":804,"rss":2628},"nodes":1,"count":5},"idle":{"node":{"pss":258038,"priv":257312,"rss":260572},"compositions":{"pss":5564,"priv":3796,"rss":19200},"spawners":{"pss":912,"priv":804,"rss":2628},"nodes":1,"count":5},"heapUsed":115044480}],"afterGc":{"heapUsed":114286728,"reading":{"node":{"pss":258322,"priv":257596,"rss":260856},"compositions":{"pss":5564,"priv":3796,"rss":19200},"spawners":{"pss":912,"priv":804,"rss":2628},"nodes":1,"count":5}},"latencyFirstTurn":{"first":{"n":5,"min":809.2,"median":855.9,"max":866.6},"total":{"n":5,"min":1310.6,"median":1350,"max":1373.9}},"latencyTurn21":{"first":{"n":5,"min":497.9,"median":504.5,"max":508.3},"total":{"n":5,"min":984.2,"median":1014,"max":1032.5}},"raw":{"first":[{"slot":1,"turn":1,"outcome":"completed","acceptMs":357.6,"firstMs":866.6,"totalMs":1373.9,"maxGapMs":357.7},{"slot":2,"turn":1,"outcome":"completed","acceptMs":274.4,"firstMs":809.2,"totalMs":1310.6,"maxGapMs":274.6},{"slot":3,"turn":1,"outcome":"completed","acceptMs":304.8,"firstMs":840.3,"totalMs":1329.6,"maxGapMs":304.9},{"slot":4,"turn":1,"outcome":"completed","acceptMs":328.6,"firstMs":855.9,"totalMs":1350,"maxGapMs":328.7},{"slot":5,"turn":1,"outcome":"completed","acceptMs":340.7,"firstMs":858.8,"totalMs":1362.6,"maxGapMs":340.7}],"same":[{"slot":1,"turn":21,"outcome":"completed","acceptMs":59.5,"firstMs":504.5,"totalMs":1014,"maxGapMs":278},{"slot":2,"turn":21,"outcome":"completed","acceptMs":21.2,"firstMs":497.9,"totalMs":984.2,"maxGapMs":305.7},{"slot":3,"turn":21,"outcome":"completed","acceptMs":74.9,"firstMs":505.9,"totalMs":1019.5,"maxGapMs":275.5},{"slot":4,"turn":21,"outcome":"completed","acceptMs":41.3,"firstMs":499.9,"totalMs":999.2,"maxGapMs":290.5},{"slot":5,"turn":21,"outcome":"completed","acceptMs":87.6,"firstMs":508.3,"totalMs":1032.5,"maxGapMs":302}]},"problems":[],"lease":{"node":0,"compositions":5},"audit":{"problems":[],"files":95,"logs":5},"stats":{"heapUsed":126116320,"heapTotal":163024896,"heapLimit":3056599040,"external":4866727,"contexts":3,"detached":0,"handles":{"PipeWrap":21,"IntervalHistogram":1},"listeners":{"newListener":4,"removeListener":3,"warning":1,"internalMessage":1,"unhandledRejection":1,"uncaughtException":1,"disconnect":1,"message":1,"exit":1},"cpu":{"user":21204390,"system":1576739}}},
-{"arm":"per-thread","k":5,"round":2,"pids":{"nodes":[28767,28769,28770,28771,28772],"compositions":[28758,28759,28760,28761,28763]},"openMs":[1158.9,1181.6,1183.6,1182.2,1254.2],"stages":[{"stage":"剛開好","peak":{"node":{"pss":402808,"priv":367976,"rss":499888},"compositions":{"pss":2314,"priv":908,"rss":7036},"spawners":{"pss":480,"priv":196,"rss":2340},"nodes":2,"count":2},"idle":{"node":{"pss":0,"priv":0,"rss":0},"compositions":{"pss":0,"priv":0,"rss":0},"spawners":{"pss":0,"priv":0,"rss":0},"nodes":0,"count":0}},{"stage":"聊 1 輪","peak":{"node":{"pss":991485,"priv":941716,"rss":1283764},"compositions":{"pss":4985,"priv":3452,"rss":18868},"spawners":{"pss":2015,"priv":1388,"rss":12316},"nodes":5,"count":5},"idle":{"node":{"pss":788465,"priv":738696,"rss":1080744},"compositions":{"pss":4985,"priv":3452,"rss":18868},"spawners":{"pss":2015,"priv":1388,"rss":12316},"nodes":5,"count":5}},{"stage":"聊 20 輪","peak":{"node":{"pss":989045,"priv":936716,"rss":1291564},"compositions":{"pss":5325,"priv":3792,"rss":19208},"spawners":{"pss":2243,"priv":1616,"rss":12544},"nodes":5,"count":5},"idle":{"node":{"pss":986288,"priv":933988,"rss":1288836},"compositions":{"pss":5300,"priv":3792,"rss":19208},"spawners":{"pss":2222,"priv":1620,"rss":12548},"nodes":5,"count":5}}],"latencyFirstTurn":{"first":{"n":5,"min":2634.7,"median":2725.1,"max":2774.1},"total":{"n":5,"min":3137.9,"median":3215.6,"max":3265.2}},"latencyTurn21":{"first":{"n":5,"min":297.7,"median":344.7,"max":397},"total":{"n":5,"min":788.7,"median":837.7,"max":884.5}},"raw":{"first":[{"slot":1,"turn":1,"outcome":"completed","acceptMs":2269.7,"firstMs":2728.7,"totalMs":3218.6,"maxGapMs":2269.8},{"slot":2,"turn":1,"outcome":"completed","acceptMs":2283.5,"firstMs":2695.4,"totalMs":3190.6,"maxGapMs":2283.5},{"slot":3,"turn":1,"outcome":"completed","acceptMs":2221.2,"firstMs":2634.7,"totalMs":3137.9,"maxGapMs":2221.4},{"slot":4,"turn":1,"outcome":"completed","acceptMs":2359.2,"firstMs":2774.1,"totalMs":3265.2,"maxGapMs":2359.3},{"slot":5,"turn":1,"outcome":"completed","acceptMs":2296,"firstMs":2725.1,"totalMs":3215.6,"maxGapMs":2296}],"same":[{"slot":1,"turn":21,"outcome":"completed","acceptMs":49.3,"firstMs":362.2,"totalMs":852.4,"maxGapMs":183.4},{"slot":2,"turn":21,"outcome":"completed","acceptMs":43.8,"firstMs":297.7,"totalMs":788.7,"maxGapMs":135.8},{"slot":3,"turn":21,"outcome":"completed","acceptMs":59.5,"firstMs":397,"totalMs":884.5,"maxGapMs":216.8},{"slot":4,"turn":21,"outcome":"completed","acceptMs":44.3,"firstMs":341.9,"totalMs":835.1,"maxGapMs":170.4},{"slot":5,"turn":21,"outcome":"completed","acceptMs":64,"firstMs":344.7,"totalMs":837.7,"maxGapMs":159.8}]},"problems":[]},
-{"arm":"group","k":2,"round":2,"pids":{"nodes":[29207],"compositions":[29217,29236]},"openMs":[261,56.2],"firstSlotMs":1216.6,"filledMs":1272.9,"stages":[{"stage":"剛開好","peak":{"node":{"pss":253396,"priv":252920,"rss":255668},"compositions":{"pss":1994,"priv":580,"rss":6708},"spawners":{"pss":721,"priv":612,"rss":2372},"nodes":1,"count":2},"idle":{"node":{"pss":197428,"priv":196952,"rss":199700},"compositions":{"pss":1994,"priv":580,"rss":6708},"spawners":{"pss":721,"priv":612,"rss":2372},"nodes":1,"count":2},"heapUsed":82013344},{"stage":"聊 1 輪","peak":{"node":{"pss":227656,"priv":226924,"rss":230184},"compositions":{"pss":2756,"priv":1344,"rss":7472},"spawners":{"pss":850,"priv":736,"rss":2560},"nodes":1,"count":2},"idle":{"node":{"pss":224924,"priv":224192,"rss":227452},"compositions":{"pss":2756,"priv":1344,"rss":7472},"spawners":{"pss":850,"priv":736,"rss":2560},"nodes":1,"count":2},"heapUsed":98150032},{"stage":"聊 20 輪","peak":{"node":{"pss":292320,"priv":291588,"rss":294848},"compositions":{"pss":2916,"priv":1504,"rss":7632},"spawners":{"pss":906,"priv":792,"rss":2616},"nodes":1,"count":2},"idle":{"node":{"pss":223212,"priv":222480,"rss":225740},"compositions":{"pss":2916,"priv":1504,"rss":7632},"spawners":{"pss":906,"priv":792,"rss":2616},"nodes":1,"count":2},"heapUsed":99390120}],"afterGc":{"heapUsed":99508408,"reading":{"node":{"pss":223616,"priv":222884,"rss":226144},"compositions":{"pss":2916,"priv":1504,"rss":7632},"spawners":{"pss":906,"priv":792,"rss":2616},"nodes":1,"count":2}},"latencyFirstTurn":{"first":{"n":2,"min":675.2,"median":676.1,"max":677},"total":{"n":2,"min":1172.5,"median":1178.6,"max":1184.6}},"latencyTurn21":{"first":{"n":2,"min":350.6,"median":353,"max":355.3},"total":{"n":2,"min":845.1,"median":852.1,"max":859.1}},"raw":{"first":[{"slot":1,"turn":1,"outcome":"completed","acceptMs":215.6,"firstMs":675.2,"totalMs":1172.5,"maxGapMs":215.8},{"slot":2,"turn":1,"outcome":"completed","acceptMs":267.3,"firstMs":677,"totalMs":1184.6,"maxGapMs":267.4}],"same":[{"slot":1,"turn":21,"outcome":"completed","acceptMs":15,"firstMs":350.6,"totalMs":845.1,"maxGapMs":175.7},{"slot":2,"turn":21,"outcome":"completed","acceptMs":35.9,"firstMs":355.3,"totalMs":859.1,"maxGapMs":196.6}]},"problems":[],"lease":{"node":0,"compositions":2},"audit":{"problems":[],"files":38,"logs":2},"stats":{"heapUsed":108049168,"heapTotal":124088320,"heapLimit":3056599040,"external":4663492,"contexts":3,"detached":0,"handles":{"PipeWrap":9,"IntervalHistogram":1},"listeners":{"newListener":4,"removeListener":3,"warning":1,"internalMessage":1,"unhandledRejection":1,"uncaughtException":1,"disconnect":1,"message":1,"exit":1},"cpu":{"user":12412632,"system":803207}}},
-{"arm":"per-thread","k":1,"round":2,"pids":{"nodes":[29412],"compositions":[29410]},"openMs":[1269.7],"stages":[{"stage":"剛開好","peak":{"node":{"pss":205164,"priv":180984,"rss":247604},"compositions":{"pss":1875,"priv":1776,"rss":3664},"spawners":{"pss":496,"priv":240,"rss":2332},"nodes":1,"count":1},"idle":{"node":{"pss":0,"priv":0,"rss":0},"compositions":{"pss":0,"priv":0,"rss":0},"spawners":{"pss":0,"priv":0,"rss":0},"nodes":0,"count":0}},{"stage":"聊 1 輪","peak":{"node":{"pss":209077,"priv":184908,"rss":251480},"compositions":{"pss":1994,"priv":1896,"rss":3784},"spawners":{"pss":608,"priv":348,"rss":2504},"nodes":1,"count":1},"idle":{"node":{"pss":153627,"priv":129416,"rss":196244},"compositions":{"pss":1994,"priv":1896,"rss":3784},"spawners":{"pss":608,"priv":348,"rss":2504},"nodes":1,"count":1}},{"stage":"聊 20 輪","peak":{"node":{"pss":214603,"priv":190392,"rss":257220},"compositions":{"pss":2046,"priv":1948,"rss":3836},"spawners":{"pss":644,"priv":384,"rss":2540},"nodes":1,"count":1},"idle":{"node":{"pss":166699,"priv":142488,"rss":209316},"compositions":{"pss":2050,"priv":1952,"rss":3840},"spawners":{"pss":648,"priv":388,"rss":2544},"nodes":1,"count":1}}],"latencyFirstTurn":{"first":{"n":1,"min":1680.9,"median":1680.9,"max":1680.9},"total":{"n":1,"min":2173.3,"median":2173.3,"max":2173.3}},"latencyTurn21":{"first":{"n":1,"min":310,"median":310,"max":310},"total":{"n":1,"min":799.2,"median":799.2,"max":799.2}},"raw":{"first":[{"slot":1,"turn":1,"outcome":"completed","acceptMs":1329.5,"firstMs":1680.9,"totalMs":2173.3,"maxGapMs":1329.7}],"same":[{"slot":1,"turn":21,"outcome":"completed","acceptMs":21.4,"firstMs":310,"totalMs":799.2,"maxGapMs":157.4}]},"problems":[]},
-{"arm":"group","k":10,"round":2,"pids":{"nodes":[29512],"compositions":[29520,29537,29539,29541,29543,29545,29547,29549,29551,29553]},"openMs":[307.6,65.5,42.4,41.1,49.7,37.5,35.8,34.8,36.2,32.4],"firstSlotMs":1135.0,"filledMs":1510.4,"stages":[{"stage":"剛開好","peak":{"node":{"pss":258628,"priv":258152,"rss":260996},"compositions":{"pss":4940,"priv":2960,"rss":33648},"spawners":{"pss":651,"priv":580,"rss":2340},"nodes":1,"count":10},"idle":{"node":{"pss":258776,"priv":258300,"rss":261144},"compositions":{"pss":4940,"priv":2960,"rss":33648},"spawners":{"pss":651,"priv":580,"rss":2340},"nodes":1,"count":10},"heapUsed":98323064},{"stage":"聊 1 輪","peak":{"node":{"pss":270927,"priv":270196,"rss":273552},"compositions":{"pss":8869,"priv":6896,"rss":37632},"spawners":{"pss":894,"priv":820,"rss":2644},"nodes":1,"count":10},"idle":{"node":{"pss":222647,"priv":221916,"rss":225272},"compositions":{"pss":8869,"priv":6896,"rss":37632},"spawners":{"pss":894,"priv":820,"rss":2644},"nodes":1,"count":10},"heapUsed":106747184},{"stage":"聊 20 輪","peak":{"node":{"pss":741419,"priv":740688,"rss":744044},"compositions":{"pss":9497,"priv":7524,"rss":38260},"spawners":{"pss":1046,"priv":972,"rss":2796},"nodes":1,"count":10},"idle":{"node":{"pss":729635,"priv":728904,"rss":732260},"compositions":{"pss":9497,"priv":7524,"rss":38260},"spawners":{"pss":1046,"priv":972,"rss":2796},"nodes":1,"count":10},"heapUsed":220946232}],"afterGc":{"heapUsed":137087288,"reading":{"node":{"pss":728711,"priv":727980,"rss":731336},"compositions":{"pss":9497,"priv":7524,"rss":38260},"spawners":{"pss":1046,"priv":972,"rss":2796},"nodes":1,"count":10}},"latencyFirstTurn":{"first":{"n":10,"min":1127.8,"median":1165.3,"max":1184.6},"total":{"n":10,"min":1614.6,"median":1673,"max":1717.1}},"latencyTurn21":{"first":{"n":10,"min":646.9,"median":663.3,"max":676.7},"total":{"n":10,"min":1141.7,"median":1196.4,"max":1250.7}},"raw":{"first":[{"slot":1,"turn":1,"outcome":"completed","acceptMs":512.5,"firstMs":1183.6,"totalMs":1711.1,"maxGapMs":512.5},{"slot":2,"turn":1,"outcome":"completed","acceptMs":506.1,"firstMs":1180.1,"totalMs":1701.9,"maxGapMs":506.2},{"slot":3,"turn":1,"outcome":"completed","acceptMs":488.1,"firstMs":1184.6,"totalMs":1717.1,"maxGapMs":488.2},{"slot":4,"turn":1,"outcome":"completed","acceptMs":472.6,"firstMs":1152.1,"totalMs":1644.2,"maxGapMs":472.7},{"slot":5,"turn":1,"outcome":"completed","acceptMs":479.7,"firstMs":1157.6,"totalMs":1664.7,"maxGapMs":479.7},{"slot":6,"turn":1,"outcome":"completed","acceptMs":493,"firstMs":1172.9,"totalMs":1681.3,"maxGapMs":493.1},{"slot":7,"turn":1,"outcome":"completed","acceptMs":420.9,"firstMs":1149.4,"totalMs":1632,"maxGapMs":421.2},{"slot":8,"turn":1,"outcome":"completed","acceptMs":504.1,"firstMs":1176.5,"totalMs":1693,"maxGapMs":504.2},{"slot":9,"turn":1,"outcome":"completed","acceptMs":446.6,"firstMs":1127.8,"totalMs":1614.6,"maxGapMs":446.7},{"slot":10,"turn":1,"outcome":"completed","acceptMs":454.9,"firstMs":1153.8,"totalMs":1651.2,"maxGapMs":455}],"same":[{"slot":1,"turn":21,"outcome":"completed","acceptMs":23.2,"firstMs":646.9,"totalMs":1141.7,"maxGapMs":440.2},{"slot":2,"turn":21,"outcome":"completed","acceptMs":36.3,"firstMs":649.7,"totalMs":1153.1,"maxGapMs":429.4},{"slot":3,"turn":21,"outcome":"completed","acceptMs":47.7,"firstMs":656.2,"totalMs":1165.7,"maxGapMs":420.4},{"slot":4,"turn":21,"outcome":"completed","acceptMs":59.8,"firstMs":662.2,"totalMs":1189.7,"maxGapMs":412.4},{"slot":5,"turn":21,"outcome":"completed","acceptMs":70.2,"firstMs":659.7,"totalMs":1178.5,"maxGapMs":397.2},{"slot":6,"turn":21,"outcome":"completed","acceptMs":95.4,"firstMs":669.2,"totalMs":1213.9,"maxGapMs":381.5},{"slot":7,"turn":21,"outcome":"completed","acceptMs":83.7,"firstMs":664.3,"totalMs":1203.1,"maxGapMs":390.7},{"slot":8,"turn":21,"outcome":"completed","acceptMs":131.8,"firstMs":676.7,"totalMs":1250.7,"maxGapMs":407.9},{"slot":9,"turn":21,"outcome":"completed","acceptMs":119.9,"firstMs":671.6,"totalMs":1229.2,"maxGapMs":411.4},{"slot":10,"turn":21,"outcome":"completed","acceptMs":108.6,"firstMs":674.2,"totalMs":1238.8,"maxGapMs":400.2}]},"problems":[],"lease":{"node":0,"compositions":10},"audit":{"problems":[],"files":190,"logs":10},"stats":{"heapUsed":174179464,"heapTotal":241012736,"heapLimit":3056599040,"external":5621944,"contexts":3,"detached":0,"handles":{"PipeWrap":41,"IntervalHistogram":1},"listeners":{"newListener":4,"removeListener":3,"warning":1,"internalMessage":1,"unhandledRejection":1,"uncaughtException":1,"disconnect":1,"message":1,"exit":1},"cpu":{"user":36268770,"system":2279550}}},
-{"arm":"per-thread","k":1,"round":3,"pids":{"nodes":[29921],"compositions":[29919]},"openMs":[1211.9],"stages":[{"stage":"剛開好","peak":{"node":{"pss":214208,"priv":190028,"rss":256648},"compositions":{"pss":1850,"priv":1752,"rss":3636},"spawners":{"pss":474,"priv":192,"rss":2336},"nodes":1,"count":1},"idle":{"node":{"pss":0,"priv":0,"rss":0},"compositions":{"pss":0,"priv":0,"rss":0},"spawners":{"pss":0,"priv":0,"rss":0},"nodes":0,"count":0}},{"stage":"聊 1 輪","peak":{"node":{"pss":214374,"priv":190140,"rss":257056},"compositions":{"pss":1982,"priv":1884,"rss":3772},"spawners":{"pss":570,"priv":284,"rss":2492},"nodes":1,"count":1},"idle":{"node":{"pss":156054,"priv":131820,"rss":198736},"compositions":{"pss":1982,"priv":1884,"rss":3772},"spawners":{"pss":570,"priv":284,"rss":2492},"nodes":1,"count":1}},{"stage":"聊 20 輪","peak":{"node":{"pss":215566,"priv":191332,"rss":258248},"compositions":{"pss":2050,"priv":1952,"rss":3840},"spawners":{"pss":606,"priv":320,"rss":2528},"nodes":1,"count":1},"idle":{"node":{"pss":169054,"priv":144820,"rss":211736},"compositions":{"pss":2050,"priv":1952,"rss":3840},"spawners":{"pss":606,"priv":320,"rss":2528},"nodes":1,"count":1}}],"latencyFirstTurn":{"first":{"n":1,"min":1542.3,"median":1542.3,"max":1542.3},"total":{"n":1,"min":2035.4,"median":2035.4,"max":2035.4}},"latencyTurn21":{"first":{"n":1,"min":278.5,"median":278.5,"max":278.5},"total":{"n":1,"min":764.9,"median":764.9,"max":764.9}},"raw":{"first":[{"slot":1,"turn":1,"outcome":"completed","acceptMs":1197.2,"firstMs":1542.3,"totalMs":2035.4,"maxGapMs":1197.4}],"same":[{"slot":1,"turn":21,"outcome":"completed","acceptMs":19.6,"firstMs":278.5,"totalMs":764.9,"maxGapMs":137.2}]},"problems":[]},
-{"arm":"group","k":2,"round":3,"pids":{"nodes":[30021],"compositions":[30029,30046]},"openMs":[269,50],"firstSlotMs":1135.5,"filledMs":1185.5,"stages":[{"stage":"剛開好","peak":{"node":{"pss":260176,"priv":259696,"rss":262452},"compositions":{"pss":2038,"priv":644,"rss":6712},"spawners":{"pss":634,"priv":524,"rss":2284},"nodes":1,"count":2},"idle":{"node":{"pss":198036,"priv":197556,"rss":200312},"compositions":{"pss":2038,"priv":644,"rss":6712},"spawners":{"pss":634,"priv":524,"rss":2284},"nodes":1,"count":2},"heapUsed":82037512},{"stage":"聊 1 輪","peak":{"node":{"pss":226275,"priv":225540,"rss":228808},"compositions":{"pss":2801,"priv":1360,"rss":7524},"spawners":{"pss":747,"priv":632,"rss":2456},"nodes":1,"count":2},"idle":{"node":{"pss":226359,"priv":225624,"rss":228892},"compositions":{"pss":2801,"priv":1360,"rss":7524},"spawners":{"pss":747,"priv":632,"rss":2456},"nodes":1,"count":2},"heapUsed":97046184},{"stage":"聊 20 輪","peak":{"node":{"pss":282139,"priv":281404,"rss":284672},"compositions":{"pss":2977,"priv":1536,"rss":7700},"spawners":{"pss":811,"priv":696,"rss":2520},"nodes":1,"count":2},"idle":{"node":{"pss":223099,"priv":222364,"rss":225632},"compositions":{"pss":2977,"priv":1536,"rss":7700},"spawners":{"pss":811,"priv":696,"rss":2520},"nodes":1,"count":2},"heapUsed":100086504}],"afterGc":{"heapUsed":99410304,"reading":{"node":{"pss":223411,"priv":222676,"rss":225944},"compositions":{"pss":2977,"priv":1536,"rss":7700},"spawners":{"pss":811,"priv":696,"rss":2520},"nodes":1,"count":2}},"latencyFirstTurn":{"first":{"n":2,"min":604.4,"median":606.8,"max":609.1},"total":{"n":2,"min":1094.4,"median":1100.3,"max":1106.1}},"latencyTurn21":{"first":{"n":2,"min":332.6,"median":333.7,"max":334.8},"total":{"n":2,"min":824.5,"median":831,"max":837.4}},"raw":{"first":[{"slot":1,"turn":1,"outcome":"completed","acceptMs":211.3,"firstMs":609.1,"totalMs":1106.1,"maxGapMs":211.4},{"slot":2,"turn":1,"outcome":"completed","acceptMs":176.9,"firstMs":604.4,"totalMs":1094.4,"maxGapMs":177}],"same":[{"slot":1,"turn":21,"outcome":"completed","acceptMs":14.8,"firstMs":332.6,"totalMs":824.5,"maxGapMs":171.8},{"slot":2,"turn":21,"outcome":"completed","acceptMs":36.1,"firstMs":334.8,"totalMs":837.4,"maxGapMs":176.6}]},"problems":[],"lease":{"node":0,"compositions":2},"audit":{"problems":[],"files":38,"logs":2},"stats":{"heapUsed":107987104,"heapTotal":123826176,"heapLimit":3056599040,"external":4663550,"contexts":3,"detached":0,"handles":{"PipeWrap":9,"IntervalHistogram":1},"listeners":{"newListener":4,"removeListener":3,"warning":1,"internalMessage":1,"unhandledRejection":1,"uncaughtException":1,"disconnect":1,"message":1,"exit":1},"cpu":{"user":11711534,"system":716254}}},
-{"arm":"per-thread","k":5,"round":3,"pids":{"nodes":[30333,30335,30336,30337,30349],"compositions":[30324,30325,30326,30328,30330]},"openMs":[1212.6,1216.8,1139.6,1151,1172.4],"stages":[{"stage":"剛開好","peak":{"node":{"pss":412549,"priv":377852,"rss":509164},"compositions":{"pss":2247,"priv":896,"rss":6960},"spawners":{"pss":470,"priv":196,"rss":2340},"nodes":2,"count":2},"idle":{"node":{"pss":0,"priv":0,"rss":0},"compositions":{"pss":0,"priv":0,"rss":0},"spawners":{"pss":0,"priv":0,"rss":0},"nodes":0,"count":0}},{"stage":"聊 1 輪","peak":{"node":{"pss":986570,"priv":937196,"rss":1274108},"compositions":{"pss":4847,"priv":3340,"rss":18780},"spawners":{"pss":1894,"priv":1292,"rss":12204},"nodes":5,"count":5},"idle":{"node":{"pss":715200,"priv":665456,"rss":1007488},"compositions":{"pss":4927,"priv":3420,"rss":18860},"spawners":{"pss":1996,"priv":1392,"rss":12368},"nodes":5,"count":5}},{"stage":"聊 20 輪","peak":{"node":{"pss":1004824,"priv":952520,"rss":1307352},"compositions":{"pss":5315,"priv":3808,"rss":19248},"spawners":{"pss":2224,"priv":1620,"rss":12596},"nodes":5,"count":5},"idle":{"node":{"pss":1000196,"priv":947892,"rss":1302724},"compositions":{"pss":5323,"priv":3816,"rss":19256},"spawners":{"pss":2228,"priv":1624,"rss":12600},"nodes":5,"count":5}}],"latencyFirstTurn":{"first":{"n":5,"min":2579,"median":2829.4,"max":3124.9},"total":{"n":5,"min":3093.6,"median":3330.8,"max":3620}},"latencyTurn21":{"first":{"n":5,"min":287,"median":306.8,"max":313.5},"total":{"n":5,"min":771.3,"median":794.9,"max":803.9}},"raw":{"first":[{"slot":1,"turn":1,"outcome":"completed","acceptMs":2167.9,"firstMs":2579,"totalMs":3093.6,"maxGapMs":2168.1},{"slot":2,"turn":1,"outcome":"completed","acceptMs":2595,"firstMs":3019.4,"totalMs":3528.5,"maxGapMs":2595.1},{"slot":3,"turn":1,"outcome":"completed","acceptMs":2403.6,"firstMs":2829.4,"totalMs":3326,"maxGapMs":2403.7},{"slot":4,"turn":1,"outcome":"completed","acceptMs":2393,"firstMs":2825,"totalMs":3330.8,"maxGapMs":2393.1},{"slot":5,"turn":1,"outcome":"completed","acceptMs":2718.6,"firstMs":3124.9,"totalMs":3620,"maxGapMs":2718.7}],"same":[{"slot":1,"turn":21,"outcome":"completed","acceptMs":36.5,"firstMs":306.8,"totalMs":794.2,"maxGapMs":135.3},{"slot":2,"turn":21,"outcome":"completed","acceptMs":37.3,"firstMs":287,"totalMs":771.3,"maxGapMs":122.1},{"slot":3,"turn":21,"outcome":"completed","acceptMs":36.3,"firstMs":306,"totalMs":794.9,"maxGapMs":141.5},{"slot":4,"turn":21,"outcome":"completed","acceptMs":35.9,"firstMs":313.5,"totalMs":803.9,"maxGapMs":161.1},{"slot":5,"turn":21,"outcome":"completed","acceptMs":37.8,"firstMs":307.6,"totalMs":795.4,"maxGapMs":141.1}]},"problems":[]},
-{"arm":"group","k":5,"round":3,"pids":{"nodes":[30636],"compositions":[30644,30663,30665,30667,30669]},"openMs":[316.4,58.1,45.8,39.1,37.7],"firstSlotMs":1157.8,"filledMs":1338.6,"stages":[{"stage":"剛開好","peak":{"node":{"pss":252234,"priv":251748,"rss":254568},"compositions":{"pss":3174,"priv":1508,"rss":16812},"spawners":{"pss":674,"priv":584,"rss":2344},"nodes":1,"count":5},"idle":{"node":{"pss":252398,"priv":251912,"rss":254732},"compositions":{"pss":3174,"priv":1508,"rss":16812},"spawners":{"pss":674,"priv":584,"rss":2344},"nodes":1,"count":5},"heapUsed":93345560},{"stage":"聊 1 輪","peak":{"node":{"pss":258662,"priv":257920,"rss":261252},"compositions":{"pss":5133,"priv":3436,"rss":18820},"spawners":{"pss":822,"priv":728,"rss":2552},"nodes":1,"count":5},"idle":{"node":{"pss":212834,"priv":212092,"rss":215424},"compositions":{"pss":5133,"priv":3436,"rss":18820},"spawners":{"pss":814,"priv":720,"rss":2544},"nodes":1,"count":5},"heapUsed":98215912},{"stage":"聊 20 輪","peak":{"node":{"pss":567046,"priv":566304,"rss":569636},"compositions":{"pss":5489,"priv":3792,"rss":19176},"spawners":{"pss":918,"priv":824,"rss":2648},"nodes":1,"count":5},"idle":{"node":{"pss":266046,"priv":265304,"rss":268636},"compositions":{"pss":5489,"priv":3792,"rss":19176},"spawners":{"pss":918,"priv":824,"rss":2648},"nodes":1,"count":5},"heapUsed":113964592}],"afterGc":{"heapUsed":114074888,"reading":{"node":{"pss":266402,"priv":265660,"rss":268992},"compositions":{"pss":5489,"priv":3792,"rss":19176},"spawners":{"pss":918,"priv":824,"rss":2648},"nodes":1,"count":5}},"latencyFirstTurn":{"first":{"n":5,"min":773,"median":791,"max":796.1},"total":{"n":5,"min":1259.5,"median":1281.5,"max":1298.9}},"latencyTurn21":{"first":{"n":5,"min":459.1,"median":467.5,"max":472.3},"total":{"n":5,"min":949.1,"median":973,"max":994.5}},"raw":{"first":[{"slot":1,"turn":1,"outcome":"completed","acceptMs":281.8,"firstMs":791,"totalMs":1291.8,"maxGapMs":281.9},{"slot":2,"turn":1,"outcome":"completed","acceptMs":264.7,"firstMs":792.3,"totalMs":1298.9,"maxGapMs":264.8},{"slot":3,"turn":1,"outcome":"completed","acceptMs":256.6,"firstMs":773,"totalMs":1259.5,"maxGapMs":256.7},{"slot":4,"turn":1,"outcome":"completed","acceptMs":289.4,"firstMs":796.1,"totalMs":1281.5,"maxGapMs":289.5},{"slot":5,"turn":1,"outcome":"completed","acceptMs":230.1,"firstMs":775.5,"totalMs":1268.3,"maxGapMs":230.4}],"same":[{"slot":1,"turn":21,"outcome":"completed","acceptMs":19.5,"firstMs":459.1,"totalMs":949.1,"maxGapMs":257.7},{"slot":2,"turn":21,"outcome":"completed","acceptMs":43.7,"firstMs":467.5,"totalMs":973,"maxGapMs":243.2},{"slot":3,"turn":21,"outcome":"completed","acceptMs":66.9,"firstMs":472.3,"totalMs":994.5,"maxGapMs":277.4},{"slot":4,"turn":21,"outcome":"completed","acceptMs":54.4,"firstMs":469.6,"totalMs":983.2,"maxGapMs":248},{"slot":5,"turn":21,"outcome":"completed","acceptMs":31.1,"firstMs":463.2,"totalMs":961.7,"maxGapMs":249.1}]},"problems":[],"lease":{"node":0,"compositions":5},"audit":{"problems":[],"files":95,"logs":5},"stats":{"heapUsed":124910552,"heapTotal":162500608,"heapLimit":3056599040,"external":4888298,"contexts":3,"detached":0,"handles":{"PipeWrap":21,"IntervalHistogram":1},"listeners":{"newListener":4,"removeListener":3,"warning":1,"internalMessage":1,"unhandledRejection":1,"uncaughtException":1,"disconnect":1,"message":1,"exit":1},"cpu":{"user":20642304,"system":1477323}}},
-{"arm":"group","k":1,"round":3,"pids":{"nodes":[30855],"compositions":[30865]},"openMs":[380],"firstSlotMs":1249.7,"filledMs":1249.7,"stages":[{"stage":"剛開好","peak":{"node":{"pss":249731,"priv":249352,"rss":251896},"compositions":{"pss":1620,"priv":1492,"rss":3380},"spawners":{"pss":734,"priv":616,"rss":2376},"nodes":1,"count":1},"idle":{"node":{"pss":192659,"priv":192280,"rss":194824},"compositions":{"pss":1620,"priv":1492,"rss":3380},"spawners":{"pss":734,"priv":616,"rss":2376},"nodes":1,"count":1},"heapUsed":81526712},{"stage":"聊 1 輪","peak":{"node":{"pss":215818,"priv":215440,"rss":217984},"compositions":{"pss":2012,"priv":1884,"rss":3772},"spawners":{"pss":823,"priv":700,"rss":2524},"nodes":1,"count":1},"idle":{"node":{"pss":208022,"priv":207644,"rss":210188},"compositions":{"pss":2012,"priv":1884,"rss":3772},"spawners":{"pss":823,"priv":700,"rss":2524},"nodes":1,"count":1},"heapUsed":92509080},{"stage":"聊 20 輪","peak":{"node":{"pss":264158,"priv":263780,"rss":266324},"compositions":{"pss":2104,"priv":1976,"rss":3864},"spawners":{"pss":863,"priv":740,"rss":2564},"nodes":1,"count":1},"idle":{"node":{"pss":213482,"priv":213104,"rss":215648},"compositions":{"pss":2104,"priv":1976,"rss":3864},"spawners":{"pss":863,"priv":740,"rss":2564},"nodes":1,"count":1},"heapUsed":93772736}],"afterGc":{"heapUsed":93740224,"reading":{"node":{"pss":213858,"priv":213480,"rss":216024},"compositions":{"pss":2104,"priv":1976,"rss":3864},"spawners":{"pss":863,"priv":740,"rss":2564},"nodes":1,"count":1}},"latencyFirstTurn":{"first":{"n":1,"min":485.8,"median":485.8,"max":485.8},"total":{"n":1,"min":981.6,"median":981.6,"max":981.6}},"latencyTurn21":{"first":{"n":1,"min":284.8,"median":284.8,"max":284.8},"total":{"n":1,"min":781.6,"median":781.6,"max":781.6}},"raw":{"first":[{"slot":1,"turn":1,"outcome":"completed","acceptMs":113.4,"firstMs":485.8,"totalMs":981.6,"maxGapMs":137}],"same":[{"slot":1,"turn":21,"outcome":"completed","acceptMs":13.1,"firstMs":284.8,"totalMs":781.6,"maxGapMs":145.8}]},"problems":[],"lease":{"node":0,"compositions":1},"audit":{"problems":[],"files":19,"logs":1},"stats":{"heapUsed":99057560,"heapTotal":107835392,"heapLimit":3056599040,"external":4502553,"contexts":3,"detached":0,"handles":{"PipeWrap":5,"IntervalHistogram":1},"listeners":{"newListener":4,"removeListener":3,"warning":1,"internalMessage":1,"unhandledRejection":1,"uncaughtException":1,"disconnect":1,"message":1,"exit":1},"cpu":{"user":7477345,"system":593668}}},
-{"arm":"group","k":10,"round":3,"pids":{"nodes":[30968],"compositions":[30976,30993,30995,30997,30999,31001,31003,31005,31007,31009]},"openMs":[248.9,69.8,55,50.4,42.3,36.2,41.6,36.8,41.9,34.8],"firstSlotMs":1166.6,"filledMs":1575.7,"stages":[{"stage":"剛開好","peak":{"node":{"pss":249257,"priv":248792,"rss":251612},"compositions":{"pss":4946,"priv":2996,"rss":33612},"spawners":{"pss":647,"priv":576,"rss":2336},"nodes":1,"count":10},"idle":{"node":{"pss":249405,"priv":248940,"rss":251760},"compositions":{"pss":4946,"priv":2996,"rss":33612},"spawners":{"pss":647,"priv":576,"rss":2336},"nodes":1,"count":10},"heapUsed":103756416},{"stage":"聊 1 輪","peak":{"node":{"pss":273005,"priv":272284,"rss":275616},"compositions":{"pss":8818,"priv":6844,"rss":37584},"spawners":{"pss":898,"priv":824,"rss":2648},"nodes":1,"count":10},"idle":{"node":{"pss":222633,"priv":221912,"rss":225244},"compositions":{"pss":8906,"priv":6932,"rss":37672},"spawners":{"pss":966,"priv":892,"rss":2716},"nodes":1,"count":10},"heapUsed":105529576},{"stage":"聊 20 輪","peak":{"node":{"pss":759029,"priv":758308,"rss":761640},"compositions":{"pss":9562,"priv":7588,"rss":38328},"spawners":{"pss":1070,"priv":996,"rss":2820},"nodes":1,"count":10},"idle":{"node":{"pss":746405,"priv":745684,"rss":749016},"compositions":{"pss":9562,"priv":7588,"rss":38328},"spawners":{"pss":1070,"priv":996,"rss":2820},"nodes":1,"count":10},"heapUsed":182504880}],"afterGc":{"heapUsed":136865824,"reading":{"node":{"pss":746405,"priv":745684,"rss":749016},"compositions":{"pss":9562,"priv":7588,"rss":38328},"spawners":{"pss":1070,"priv":996,"rss":2820},"nodes":1,"count":10}},"latencyFirstTurn":{"first":{"n":10,"min":1124,"median":1224.6,"max":1237.8},"total":{"n":10,"min":1619,"median":1717.7,"max":1762.6}},"latencyTurn21":{"first":{"n":10,"min":657.5,"median":671.8,"max":685.4},"total":{"n":10,"min":1149.7,"median":1206.7,"max":1262}},"raw":{"first":[{"slot":1,"turn":1,"outcome":"completed","acceptMs":529.3,"firstMs":1237.8,"totalMs":1762.6,"maxGapMs":529.4},{"slot":2,"turn":1,"outcome":"completed","acceptMs":512.3,"firstMs":1235,"totalMs":1757.1,"maxGapMs":512.4},{"slot":3,"turn":1,"outcome":"completed","acceptMs":506.7,"firstMs":1226.3,"totalMs":1712.5,"maxGapMs":506.7},{"slot":4,"turn":1,"outcome":"completed","acceptMs":507.1,"firstMs":1228.6,"totalMs":1722.8,"maxGapMs":507.1},{"slot":5,"turn":1,"outcome":"completed","acceptMs":478,"firstMs":1222,"totalMs":1732.4,"maxGapMs":478},{"slot":6,"turn":1,"outcome":"completed","acceptMs":517.4,"firstMs":1232.2,"totalMs":1742.7,"maxGapMs":517.5},{"slot":7,"turn":1,"outcome":"completed","acceptMs":444,"firstMs":1193.5,"totalMs":1680.2,"maxGapMs":444.1},{"slot":8,"turn":1,"outcome":"completed","acceptMs":486.2,"firstMs":1195.8,"totalMs":1689.4,"maxGapMs":486.3},{"slot":9,"turn":1,"outcome":"completed","acceptMs":411.8,"firstMs":1124,"totalMs":1619,"maxGapMs":412},{"slot":10,"turn":1,"outcome":"completed","acceptMs":494.4,"firstMs":1222.9,"totalMs":1702.5,"maxGapMs":494.4}],"same":[{"slot":1,"turn":21,"outcome":"completed","acceptMs":21.4,"firstMs":668.2,"totalMs":1190.6,"maxGapMs":404.3},{"slot":2,"turn":21,"outcome":"completed","acceptMs":37,"firstMs":657.5,"totalMs":1149.7,"maxGapMs":430.4},{"slot":3,"turn":21,"outcome":"completed","acceptMs":49.6,"firstMs":659.6,"totalMs":1163.5,"maxGapMs":419.2},{"slot":4,"turn":21,"outcome":"completed","acceptMs":134.4,"firstMs":685.4,"totalMs":1262,"maxGapMs":409},{"slot":5,"turn":21,"outcome":"completed","acceptMs":61,"firstMs":665,"totalMs":1177,"maxGapMs":408.1},{"slot":6,"turn":21,"outcome":"completed","acceptMs":73.7,"firstMs":678.2,"totalMs":1235.7,"maxGapMs":400},{"slot":7,"turn":21,"outcome":"completed","acceptMs":85.2,"firstMs":670.4,"totalMs":1201.5,"maxGapMs":437.9},{"slot":8,"turn":21,"outcome":"completed","acceptMs":96.4,"firstMs":673.3,"totalMs":1211.8,"maxGapMs":428.1},{"slot":9,"turn":21,"outcome":"completed","acceptMs":107.9,"firstMs":675.7,"totalMs":1224.4,"maxGapMs":418.7},{"slot":10,"turn":21,"outcome":"completed","acceptMs":122.5,"firstMs":680.5,"totalMs":1247.7,"maxGapMs":413.8}]},"problems":[],"lease":{"node":0,"compositions":10},"audit":{"problems":[],"files":190,"logs":10},"stats":{"heapUsed":165483512,"heapTotal":239964160,"heapLimit":3056599040,"external":5475402,"contexts":3,"detached":0,"handles":{"PipeWrap":41,"IntervalHistogram":1},"listeners":{"newListener":4,"removeListener":3,"warning":1,"internalMessage":1,"unhandledRejection":1,"uncaughtException":1,"disconnect":1,"message":1,"exit":1},"cpu":{"user":37704326,"system":2178918}}}
-]}
+{
+  "meta": {
+    "scenario": "memory",
+    "node": "v22.24.0",
+    "flags": ["--max-old-space-size=2867"],
+    "llm": { "requests": 4896, "bad": [], "mixed": [] }
+  },
+  "runs": [
+    {
+      "arm": "group",
+      "k": 1,
+      "round": 1,
+      "pids": { "nodes": [27102], "compositions": [27166] },
+      "openMs": [231.5],
+      "firstSlotMs": 1043.0,
+      "filledMs": 1043.0,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "node": { "pss": 250184, "priv": 249752, "rss": 252492 },
+            "compositions": { "pss": 1563, "priv": 1468, "rss": 3356 },
+            "spawners": { "pss": 673, "priv": 584, "rss": 2344 },
+            "nodes": 1,
+            "count": 1
+          },
+          "idle": {
+            "node": { "pss": 192522, "priv": 192016, "rss": 194756 },
+            "compositions": { "pss": 1620, "priv": 1468, "rss": 3356 },
+            "spawners": { "pss": 723, "priv": 584, "rss": 2344 },
+            "nodes": 1,
+            "count": 1
+          },
+          "heapUsed": 81616552
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "node": { "pss": 207382, "priv": 206620, "rss": 209872 },
+            "compositions": { "pss": 1999, "priv": 1848, "rss": 3736 },
+            "spawners": { "pss": 805, "priv": 660, "rss": 2484 },
+            "nodes": 1,
+            "count": 1
+          },
+          "idle": {
+            "node": { "pss": 207446, "priv": 206684, "rss": 209936 },
+            "compositions": { "pss": 1999, "priv": 1848, "rss": 3736 },
+            "spawners": { "pss": 805, "priv": 660, "rss": 2484 },
+            "nodes": 1,
+            "count": 1
+          },
+          "heapUsed": 90560464
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "node": { "pss": 257038, "priv": 256276, "rss": 259528 },
+            "compositions": { "pss": 2087, "priv": 1936, "rss": 3824 },
+            "spawners": { "pss": 853, "priv": 708, "rss": 2532 },
+            "nodes": 1,
+            "count": 1
+          },
+          "idle": {
+            "node": { "pss": 209862, "priv": 209100, "rss": 212352 },
+            "compositions": { "pss": 2087, "priv": 1936, "rss": 3824 },
+            "spawners": { "pss": 853, "priv": 708, "rss": 2532 },
+            "nodes": 1,
+            "count": 1
+          },
+          "heapUsed": 94086448
+        }
+      ],
+      "afterGc": {
+        "heapUsed": 93663248,
+        "reading": {
+          "node": { "pss": 210154, "priv": 209392, "rss": 212644 },
+          "compositions": { "pss": 2087, "priv": 1936, "rss": 3824 },
+          "spawners": { "pss": 853, "priv": 708, "rss": 2532 },
+          "nodes": 1,
+          "count": 1
+        }
+      },
+      "latencyFirstTurn": {
+        "first": { "n": 1, "min": 521.2, "median": 521.2, "max": 521.2 },
+        "total": { "n": 1, "min": 1016.1, "median": 1016.1, "max": 1016.1 }
+      },
+      "latencyTurn21": {
+        "first": { "n": 1, "min": 298, "median": 298, "max": 298 },
+        "total": { "n": 1, "min": 791.7, "median": 791.7, "max": 791.7 }
+      },
+      "raw": {
+        "first": [
+          {
+            "slot": 1,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 132.9,
+            "firstMs": 521.2,
+            "totalMs": 1016.1,
+            "maxGapMs": 137.8
+          }
+        ],
+        "same": [
+          {
+            "slot": 1,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 14.6,
+            "firstMs": 298,
+            "totalMs": 791.7,
+            "maxGapMs": 158.2
+          }
+        ]
+      },
+      "problems": [],
+      "lease": { "node": 0, "compositions": 1 },
+      "audit": { "problems": [], "files": 19, "logs": 1 },
+      "stats": {
+        "heapUsed": 98974568,
+        "heapTotal": 108097536,
+        "heapLimit": 3056599040,
+        "external": 4502557,
+        "contexts": 3,
+        "detached": 0,
+        "handles": { "PipeWrap": 5, "IntervalHistogram": 1 },
+        "listeners": {
+          "newListener": 4,
+          "removeListener": 3,
+          "warning": 1,
+          "internalMessage": 1,
+          "unhandledRejection": 1,
+          "uncaughtException": 1,
+          "disconnect": 1,
+          "message": 1,
+          "exit": 1
+        },
+        "cpu": { "user": 7365739, "system": 429988 }
+      }
+    },
+    {
+      "arm": "group",
+      "k": 10,
+      "round": 1,
+      "pids": {
+        "nodes": [27280],
+        "compositions": [27289, 27306, 27308, 27310, 27312, 27314, 27316, 27318, 27320, 27322]
+      },
+      "openMs": [274.7, 50.6, 39.7, 49, 45.4, 46.9, 36.3, 35.6, 61.6, 57.7],
+      "firstSlotMs": 1190.4,
+      "filledMs": 1613.8,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "node": { "pss": 254551, "priv": 254108, "rss": 256856 },
+            "compositions": { "pss": 5010, "priv": 2944, "rss": 33600 },
+            "spawners": { "pss": 659, "priv": 580, "rss": 2340 },
+            "nodes": 1,
+            "count": 10
+          },
+          "idle": {
+            "node": { "pss": 255227, "priv": 254784, "rss": 257532 },
+            "compositions": { "pss": 5010, "priv": 2944, "rss": 33600 },
+            "spawners": { "pss": 659, "priv": 580, "rss": 2340 },
+            "nodes": 1,
+            "count": 10
+          },
+          "heapUsed": 97954968
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "node": { "pss": 270431, "priv": 269732, "rss": 272992 },
+            "compositions": { "pss": 8949, "priv": 6884, "rss": 37684 },
+            "spawners": { "pss": 935, "priv": 852, "rss": 2676 },
+            "nodes": 1,
+            "count": 10
+          },
+          "idle": {
+            "node": { "pss": 222223, "priv": 221524, "rss": 224784 },
+            "compositions": { "pss": 8949, "priv": 6884, "rss": 37684 },
+            "spawners": { "pss": 935, "priv": 852, "rss": 2676 },
+            "nodes": 1,
+            "count": 10
+          },
+          "heapUsed": 106814920
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "node": { "pss": 710911, "priv": 710212, "rss": 713472 },
+            "compositions": { "pss": 9613, "priv": 7548, "rss": 38348 },
+            "spawners": { "pss": 1051, "priv": 968, "rss": 2792 },
+            "nodes": 1,
+            "count": 10
+          },
+          "idle": {
+            "node": { "pss": 280159, "priv": 279460, "rss": 282720 },
+            "compositions": { "pss": 9613, "priv": 7548, "rss": 38348 },
+            "spawners": { "pss": 1051, "priv": 968, "rss": 2792 },
+            "nodes": 1,
+            "count": 10
+          },
+          "heapUsed": 137482144
+        }
+      ],
+      "afterGc": {
+        "heapUsed": 136771616,
+        "reading": {
+          "node": { "pss": 280383, "priv": 279684, "rss": 282944 },
+          "compositions": { "pss": 9613, "priv": 7548, "rss": 38348 },
+          "spawners": { "pss": 1051, "priv": 968, "rss": 2792 },
+          "nodes": 1,
+          "count": 10
+        }
+      },
+      "latencyFirstTurn": {
+        "first": { "n": 10, "min": 1042.1, "median": 1070.5, "max": 1086.3 },
+        "total": { "n": 10, "min": 1536, "median": 1573.8, "max": 1614.6 }
+      },
+      "latencyTurn21": {
+        "first": { "n": 10, "min": 690.2, "median": 709.6, "max": 730.9 },
+        "total": { "n": 10, "min": 1178.4, "median": 1235.8, "max": 1291.1 }
+      },
+      "raw": {
+        "first": [
+          {
+            "slot": 1,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 400,
+            "firstMs": 1069.1,
+            "totalMs": 1564,
+            "maxGapMs": 400.1
+          },
+          {
+            "slot": 2,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 423.2,
+            "firstMs": 1079.2,
+            "totalMs": 1587.5,
+            "maxGapMs": 423.3
+          },
+          {
+            "slot": 3,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 429.5,
+            "firstMs": 1081.3,
+            "totalMs": 1597.9,
+            "maxGapMs": 429.6
+          },
+          {
+            "slot": 4,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 417.8,
+            "firstMs": 1086.3,
+            "totalMs": 1555,
+            "maxGapMs": 417.9
+          },
+          {
+            "slot": 5,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 408.6,
+            "firstMs": 1071.9,
+            "totalMs": 1570.5,
+            "maxGapMs": 408.7
+          },
+          {
+            "slot": 6,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 403.2,
+            "firstMs": 1063.2,
+            "totalMs": 1614.6,
+            "maxGapMs": 403.3
+          },
+          {
+            "slot": 7,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 343.2,
+            "firstMs": 1042.1,
+            "totalMs": 1536,
+            "maxGapMs": 343.4
+          },
+          {
+            "slot": 8,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 391.6,
+            "firstMs": 1058.8,
+            "totalMs": 1605.6,
+            "maxGapMs": 391.8
+          },
+          {
+            "slot": 9,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 368.9,
+            "firstMs": 1045.3,
+            "totalMs": 1545.5,
+            "maxGapMs": 369
+          },
+          {
+            "slot": 10,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 376.9,
+            "firstMs": 1074.4,
+            "totalMs": 1577,
+            "maxGapMs": 377
+          }
+        ],
+        "same": [
+          {
+            "slot": 1,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 24.6,
+            "firstMs": 690.2,
+            "totalMs": 1178.4,
+            "maxGapMs": 483.3
+          },
+          {
+            "slot": 2,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 39.1,
+            "firstMs": 693.5,
+            "totalMs": 1192.8,
+            "maxGapMs": 470.6
+          },
+          {
+            "slot": 3,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 53,
+            "firstMs": 697.7,
+            "totalMs": 1204.4,
+            "maxGapMs": 459.6
+          },
+          {
+            "slot": 4,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 65.2,
+            "firstMs": 701.4,
+            "totalMs": 1217.7,
+            "maxGapMs": 448
+          },
+          {
+            "slot": 5,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 78.8,
+            "firstMs": 707.7,
+            "totalMs": 1229.4,
+            "maxGapMs": 436.4
+          },
+          {
+            "slot": 6,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 91.5,
+            "firstMs": 711.4,
+            "totalMs": 1242.1,
+            "maxGapMs": 426.1
+          },
+          {
+            "slot": 7,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 116.1,
+            "firstMs": 719.5,
+            "totalMs": 1271.4,
+            "maxGapMs": 408.9
+          },
+          {
+            "slot": 8,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 103.8,
+            "firstMs": 715.2,
+            "totalMs": 1256,
+            "maxGapMs": 418.4
+          },
+          {
+            "slot": 9,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 129,
+            "firstMs": 723.7,
+            "totalMs": 1280.4,
+            "maxGapMs": 397.8
+          },
+          {
+            "slot": 10,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 143.9,
+            "firstMs": 730.9,
+            "totalMs": 1291.1,
+            "maxGapMs": 422.9
+          }
+        ]
+      },
+      "problems": [],
+      "lease": { "node": 0, "compositions": 10 },
+      "audit": { "problems": [], "files": 190, "logs": 10 },
+      "stats": {
+        "heapUsed": 164436088,
+        "heapTotal": 204836864,
+        "heapLimit": 3056599040,
+        "external": 5411503,
+        "contexts": 3,
+        "detached": 0,
+        "handles": { "PipeWrap": 41, "IntervalHistogram": 1 },
+        "listeners": {
+          "newListener": 4,
+          "removeListener": 3,
+          "warning": 1,
+          "internalMessage": 1,
+          "unhandledRejection": 1,
+          "uncaughtException": 1,
+          "disconnect": 1,
+          "message": 1,
+          "exit": 1
+        },
+        "cpu": { "user": 37427361, "system": 2314352 }
+      }
+    },
+    {
+      "arm": "per-thread",
+      "k": 1,
+      "round": 1,
+      "pids": { "nodes": [27625], "compositions": [27623] },
+      "openMs": [1140.9],
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "node": { "pss": 213852, "priv": 189660, "rss": 256272 },
+            "compositions": { "pss": 1869, "priv": 1756, "rss": 3644 },
+            "spawners": { "pss": 496, "priv": 200, "rss": 2344 },
+            "nodes": 1,
+            "count": 1
+          },
+          "idle": {
+            "node": { "pss": 0, "priv": 0, "rss": 0 },
+            "compositions": { "pss": 0, "priv": 0, "rss": 0 },
+            "spawners": { "pss": 0, "priv": 0, "rss": 0 },
+            "nodes": 0,
+            "count": 0
+          }
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "node": { "pss": 215817, "priv": 191632, "rss": 258212 },
+            "compositions": { "pss": 2009, "priv": 1896, "rss": 3784 },
+            "spawners": { "pss": 568, "priv": 268, "rss": 2476 },
+            "nodes": 1,
+            "count": 1
+          },
+          "idle": {
+            "node": { "pss": 156216, "priv": 131988, "rss": 198824 },
+            "compositions": { "pss": 2009, "priv": 1896, "rss": 3784 },
+            "spawners": { "pss": 568, "priv": 268, "rss": 2476 },
+            "nodes": 1,
+            "count": 1
+          }
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "node": { "pss": 216684, "priv": 192456, "rss": 259292 },
+            "compositions": { "pss": 2093, "priv": 1980, "rss": 3868 },
+            "spawners": { "pss": 632, "priv": 332, "rss": 2540 },
+            "nodes": 1,
+            "count": 1
+          },
+          "idle": {
+            "node": { "pss": 168944, "priv": 144716, "rss": 211552 },
+            "compositions": { "pss": 2093, "priv": 1980, "rss": 3868 },
+            "spawners": { "pss": 632, "priv": 332, "rss": 2540 },
+            "nodes": 1,
+            "count": 1
+          }
+        }
+      ],
+      "latencyFirstTurn": {
+        "first": { "n": 1, "min": 1634.6, "median": 1634.6, "max": 1634.6 },
+        "total": { "n": 1, "min": 2138, "median": 2138, "max": 2138 }
+      },
+      "latencyTurn21": {
+        "first": { "n": 1, "min": 279.4, "median": 279.4, "max": 279.4 },
+        "total": { "n": 1, "min": 770.3, "median": 770.3, "max": 770.3 }
+      },
+      "raw": {
+        "first": [
+          {
+            "slot": 1,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 1304.8,
+            "firstMs": 1634.6,
+            "totalMs": 2138,
+            "maxGapMs": 1305
+          }
+        ],
+        "same": [
+          {
+            "slot": 1,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 18.9,
+            "firstMs": 279.4,
+            "totalMs": 770.3,
+            "maxGapMs": 139.5
+          }
+        ]
+      },
+      "problems": []
+    },
+    {
+      "arm": "group",
+      "k": 2,
+      "round": 1,
+      "pids": { "nodes": [27694], "compositions": [27702, 27719] },
+      "openMs": [235.5, 72],
+      "firstSlotMs": 1038.3,
+      "filledMs": 1110.3,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "node": { "pss": 260567, "priv": 260076, "rss": 262808 },
+            "compositions": { "pss": 2038, "priv": 600, "rss": 6696 },
+            "spawners": { "pss": 652, "priv": 524, "rss": 2284 },
+            "nodes": 1,
+            "count": 2
+          },
+          "idle": {
+            "node": { "pss": 197663, "priv": 197172, "rss": 199904 },
+            "compositions": { "pss": 2038, "priv": 600, "rss": 6696 },
+            "spawners": { "pss": 652, "priv": 524, "rss": 2284 },
+            "nodes": 1,
+            "count": 2
+          },
+          "heapUsed": 82100360
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "node": { "pss": 227863, "priv": 227116, "rss": 230360 },
+            "compositions": { "pss": 2862, "priv": 1408, "rss": 7536 },
+            "spawners": { "pss": 757, "priv": 624, "rss": 2448 },
+            "nodes": 1,
+            "count": 2
+          },
+          "idle": {
+            "node": { "pss": 227927, "priv": 227180, "rss": 230424 },
+            "compositions": { "pss": 2862, "priv": 1408, "rss": 7536 },
+            "spawners": { "pss": 757, "priv": 624, "rss": 2448 },
+            "nodes": 1,
+            "count": 2
+          },
+          "heapUsed": 95233024
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "node": { "pss": 295491, "priv": 294744, "rss": 297988 },
+            "compositions": { "pss": 3026, "priv": 1572, "rss": 7700 },
+            "spawners": { "pss": 817, "priv": 684, "rss": 2508 },
+            "nodes": 1,
+            "count": 2
+          },
+          "idle": {
+            "node": { "pss": 224119, "priv": 223372, "rss": 226616 },
+            "compositions": { "pss": 3026, "priv": 1572, "rss": 7700 },
+            "spawners": { "pss": 817, "priv": 684, "rss": 2508 },
+            "nodes": 1,
+            "count": 2
+          },
+          "heapUsed": 100002504
+        }
+      ],
+      "afterGc": {
+        "heapUsed": 99447384,
+        "reading": {
+          "node": { "pss": 224391, "priv": 223644, "rss": 226888 },
+          "compositions": { "pss": 3026, "priv": 1572, "rss": 7700 },
+          "spawners": { "pss": 817, "priv": 684, "rss": 2508 },
+          "nodes": 1,
+          "count": 2
+        }
+      },
+      "latencyFirstTurn": {
+        "first": { "n": 2, "min": 552, "median": 552.5, "max": 552.9 },
+        "total": { "n": 2, "min": 1044.8, "median": 1048.4, "max": 1051.9 }
+      },
+      "latencyTurn21": {
+        "first": { "n": 2, "min": 304.6, "median": 306.3, "max": 308 },
+        "total": { "n": 2, "min": 796, "median": 806.7, "max": 817.4 }
+      },
+      "raw": {
+        "first": [
+          {
+            "slot": 1,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 152.4,
+            "firstMs": 552,
+            "totalMs": 1044.8,
+            "maxGapMs": 159.2
+          },
+          {
+            "slot": 2,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 195.8,
+            "firstMs": 552.9,
+            "totalMs": 1051.9,
+            "maxGapMs": 196
+          }
+        ],
+        "same": [
+          {
+            "slot": 1,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 11.3,
+            "firstMs": 304.6,
+            "totalMs": 796,
+            "maxGapMs": 152.6
+          },
+          {
+            "slot": 2,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 26.2,
+            "firstMs": 308,
+            "totalMs": 817.4,
+            "maxGapMs": 162.8
+          }
+        ]
+      },
+      "problems": [],
+      "lease": { "node": 0, "compositions": 2 },
+      "audit": { "problems": [], "files": 38, "logs": 2 },
+      "stats": {
+        "heapUsed": 111354512,
+        "heapTotal": 128544768,
+        "heapLimit": 3056599040,
+        "external": 4586673,
+        "contexts": 3,
+        "detached": 0,
+        "handles": { "PipeWrap": 9, "IntervalHistogram": 1 },
+        "listeners": {
+          "newListener": 4,
+          "removeListener": 3,
+          "warning": 1,
+          "internalMessage": 1,
+          "unhandledRejection": 1,
+          "uncaughtException": 1,
+          "disconnect": 1,
+          "message": 1,
+          "exit": 1
+        },
+        "cpu": { "user": 9921066, "system": 659757 }
+      }
+    },
+    {
+      "arm": "per-thread",
+      "k": 5,
+      "round": 1,
+      "pids": {
+        "nodes": [27944, 27946, 27947, 27948, 27959],
+        "compositions": [27935, 27936, 27937, 27938, 27941]
+      },
+      "openMs": [1106.5, 1165.3, 1182, 1187.5, 1154.8],
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "node": { "pss": 409094, "priv": 374264, "rss": 506216 },
+            "compositions": { "pss": 2310, "priv": 936, "rss": 7000 },
+            "spawners": { "pss": 472, "priv": 188, "rss": 2332 },
+            "nodes": 2,
+            "count": 2
+          },
+          "idle": {
+            "node": { "pss": 0, "priv": 0, "rss": 0 },
+            "compositions": { "pss": 0, "priv": 0, "rss": 0 },
+            "spawners": { "pss": 0, "priv": 0, "rss": 0 },
+            "nodes": 0,
+            "count": 0
+          }
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "node": { "pss": 992890, "priv": 943148, "rss": 1283960 },
+            "compositions": { "pss": 4957, "priv": 3424, "rss": 18840 },
+            "spawners": { "pss": 2030, "priv": 1400, "rss": 12440 },
+            "nodes": 5,
+            "count": 5
+          },
+          "idle": {
+            "node": { "pss": 733656, "priv": 683888, "rss": 1025980 },
+            "compositions": { "pss": 4957, "priv": 3424, "rss": 18840 },
+            "spawners": { "pss": 2030, "priv": 1400, "rss": 12440 },
+            "nodes": 5,
+            "count": 5
+          }
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "node": { "pss": 962776, "priv": 910448, "rss": 1265340 },
+            "compositions": { "pss": 5333, "priv": 3800, "rss": 19216 },
+            "spawners": { "pss": 2310, "priv": 1680, "rss": 12720 },
+            "nodes": 5,
+            "count": 5
+          },
+          "idle": {
+            "node": { "pss": 961612, "priv": 909284, "rss": 1264176 },
+            "compositions": { "pss": 5333, "priv": 3800, "rss": 19216 },
+            "spawners": { "pss": 2310, "priv": 1680, "rss": 12720 },
+            "nodes": 5,
+            "count": 5
+          }
+        }
+      ],
+      "latencyFirstTurn": {
+        "first": { "n": 5, "min": 2439.3, "median": 2597.3, "max": 2836.5 },
+        "total": { "n": 5, "min": 2922, "median": 3092.2, "max": 3340.3 }
+      },
+      "latencyTurn21": {
+        "first": { "n": 5, "min": 266.5, "median": 284.1, "max": 288.6 },
+        "total": { "n": 5, "min": 751.1, "median": 774.3, "max": 782.4 }
+      },
+      "raw": {
+        "first": [
+          {
+            "slot": 1,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 2489.7,
+            "firstMs": 2836.5,
+            "totalMs": 3340.3,
+            "maxGapMs": 2489.7
+          },
+          {
+            "slot": 2,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 2045.7,
+            "firstMs": 2529.4,
+            "totalMs": 3017.4,
+            "maxGapMs": 2045.8
+          },
+          {
+            "slot": 3,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 2042.3,
+            "firstMs": 2439.3,
+            "totalMs": 2922,
+            "maxGapMs": 2042.4
+          },
+          {
+            "slot": 4,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 2160.6,
+            "firstMs": 2597.3,
+            "totalMs": 3092.2,
+            "maxGapMs": 2160.6
+          },
+          {
+            "slot": 5,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 2268.2,
+            "firstMs": 2660,
+            "totalMs": 3166.9,
+            "maxGapMs": 2268.3
+          }
+        ],
+        "same": [
+          {
+            "slot": 1,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 26.9,
+            "firstMs": 284.6,
+            "totalMs": 777.9,
+            "maxGapMs": 128
+          },
+          {
+            "slot": 2,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 34.3,
+            "firstMs": 284,
+            "totalMs": 774.3,
+            "maxGapMs": 128.9
+          },
+          {
+            "slot": 3,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 24.1,
+            "firstMs": 266.5,
+            "totalMs": 751.1,
+            "maxGapMs": 125.9
+          },
+          {
+            "slot": 4,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 26.9,
+            "firstMs": 284.1,
+            "totalMs": 770,
+            "maxGapMs": 130.1
+          },
+          {
+            "slot": 5,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 34.4,
+            "firstMs": 288.6,
+            "totalMs": 782.4,
+            "maxGapMs": 134.9
+          }
+        ]
+      },
+      "problems": []
+    },
+    {
+      "arm": "group",
+      "k": 5,
+      "round": 1,
+      "pids": { "nodes": [28210], "compositions": [28218, 28235, 28237, 28239, 28241] },
+      "openMs": [309.5, 55.7, 40.2, 37.2, 32.8],
+      "firstSlotMs": 1114.5,
+      "filledMs": 1280.5,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "node": { "pss": 262788, "priv": 262320, "rss": 265064 },
+            "compositions": { "pss": 3204, "priv": 1464, "rss": 16784 },
+            "spawners": { "pss": 671, "priv": 568, "rss": 2328 },
+            "nodes": 1,
+            "count": 5
+          },
+          "idle": {
+            "node": { "pss": 262940, "priv": 262472, "rss": 265216 },
+            "compositions": { "pss": 3204, "priv": 1464, "rss": 16784 },
+            "spawners": { "pss": 671, "priv": 568, "rss": 2328 },
+            "nodes": 1,
+            "count": 5
+          },
+          "heapUsed": 99145944
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "node": { "pss": 270324, "priv": 269600, "rss": 272856 },
+            "compositions": { "pss": 5171, "priv": 3436, "rss": 18756 },
+            "spawners": { "pss": 824, "priv": 716, "rss": 2540 },
+            "nodes": 1,
+            "count": 5
+          },
+          "idle": {
+            "node": { "pss": 214668, "priv": 213944, "rss": 217200 },
+            "compositions": { "pss": 5171, "priv": 3436, "rss": 18756 },
+            "spawners": { "pss": 824, "priv": 716, "rss": 2540 },
+            "nodes": 1,
+            "count": 5
+          },
+          "heapUsed": 98365352
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "node": { "pss": 576264, "priv": 575540, "rss": 578796 },
+            "compositions": { "pss": 5543, "priv": 3808, "rss": 19128 },
+            "spawners": { "pss": 904, "priv": 796, "rss": 2620 },
+            "nodes": 1,
+            "count": 5
+          },
+          "idle": {
+            "node": { "pss": 273236, "priv": 272512, "rss": 275768 },
+            "compositions": { "pss": 5543, "priv": 3808, "rss": 19128 },
+            "spawners": { "pss": 904, "priv": 796, "rss": 2620 },
+            "nodes": 1,
+            "count": 5
+          },
+          "heapUsed": 114222344
+        }
+      ],
+      "afterGc": {
+        "heapUsed": 114220312,
+        "reading": {
+          "node": { "pss": 273404, "priv": 272680, "rss": 275936 },
+          "compositions": { "pss": 5543, "priv": 3808, "rss": 19128 },
+          "spawners": { "pss": 904, "priv": 796, "rss": 2620 },
+          "nodes": 1,
+          "count": 5
+        }
+      },
+      "latencyFirstTurn": {
+        "first": { "n": 5, "min": 776.5, "median": 790.3, "max": 820.6 },
+        "total": { "n": 5, "min": 1266.2, "median": 1287.9, "max": 1307.2 }
+      },
+      "latencyTurn21": {
+        "first": { "n": 5, "min": 545.9, "median": 554.4, "max": 558.8 },
+        "total": { "n": 5, "min": 1033.3, "median": 1058.6, "max": 1085.6 }
+      },
+      "raw": {
+        "first": [
+          {
+            "slot": 1,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 227.8,
+            "firstMs": 785.6,
+            "totalMs": 1279.7,
+            "maxGapMs": 228.1
+          },
+          {
+            "slot": 2,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 338.8,
+            "firstMs": 820.6,
+            "totalMs": 1307.2,
+            "maxGapMs": 338.9
+          },
+          {
+            "slot": 3,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 277.8,
+            "firstMs": 793.2,
+            "totalMs": 1298.4,
+            "maxGapMs": 277.9
+          },
+          {
+            "slot": 4,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 255.8,
+            "firstMs": 776.5,
+            "totalMs": 1266.2,
+            "maxGapMs": 255.8
+          },
+          {
+            "slot": 5,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 265.8,
+            "firstMs": 790.3,
+            "totalMs": 1287.9,
+            "maxGapMs": 265.9
+          }
+        ],
+        "same": [
+          {
+            "slot": 1,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 22.8,
+            "firstMs": 545.9,
+            "totalMs": 1033.3,
+            "maxGapMs": 323.1
+          },
+          {
+            "slot": 2,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 45.7,
+            "firstMs": 552.7,
+            "totalMs": 1045.1,
+            "maxGapMs": 306.5
+          },
+          {
+            "slot": 3,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 65.5,
+            "firstMs": 554.4,
+            "totalMs": 1058.6,
+            "maxGapMs": 290.3
+          },
+          {
+            "slot": 4,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 100.1,
+            "firstMs": 558.8,
+            "totalMs": 1085.6,
+            "maxGapMs": 329.8
+          },
+          {
+            "slot": 5,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 85,
+            "firstMs": 556.7,
+            "totalMs": 1070.1,
+            "maxGapMs": 291
+          }
+        ]
+      },
+      "problems": [],
+      "lease": { "node": 0, "compositions": 5 },
+      "audit": { "problems": [], "files": 95, "logs": 5 },
+      "stats": {
+        "heapUsed": 124268912,
+        "heapTotal": 162238464,
+        "heapLimit": 3056599040,
+        "external": 4894769,
+        "contexts": 3,
+        "detached": 0,
+        "handles": { "PipeWrap": 21, "IntervalHistogram": 1 },
+        "listeners": {
+          "newListener": 4,
+          "removeListener": 3,
+          "warning": 1,
+          "internalMessage": 1,
+          "unhandledRejection": 1,
+          "uncaughtException": 1,
+          "disconnect": 1,
+          "message": 1,
+          "exit": 1
+        },
+        "cpu": { "user": 19329517, "system": 1482541 }
+      }
+    },
+    {
+      "arm": "group",
+      "k": 1,
+      "round": 2,
+      "pids": { "nodes": [28375], "compositions": [28383] },
+      "openMs": [313.2],
+      "firstSlotMs": 1217.7,
+      "filledMs": 1217.7,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "node": { "pss": 256065, "priv": 255560, "rss": 258296 },
+            "compositions": { "pss": 1596, "priv": 1444, "rss": 3332 },
+            "spawners": { "pss": 719, "priv": 580, "rss": 2340 },
+            "nodes": 1,
+            "count": 1
+          },
+          "idle": {
+            "node": { "pss": 190813, "priv": 190308, "rss": 193044 },
+            "compositions": { "pss": 1596, "priv": 1444, "rss": 3332 },
+            "spawners": { "pss": 719, "priv": 580, "rss": 2340 },
+            "nodes": 1,
+            "count": 1
+          },
+          "heapUsed": 80792256
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "node": { "pss": 210724, "priv": 209964, "rss": 213212 },
+            "compositions": { "pss": 2047, "priv": 1896, "rss": 3784 },
+            "spawners": { "pss": 813, "priv": 668, "rss": 2492 },
+            "nodes": 1,
+            "count": 1
+          },
+          "idle": {
+            "node": { "pss": 203340, "priv": 202580, "rss": 205828 },
+            "compositions": { "pss": 2047, "priv": 1896, "rss": 3784 },
+            "spawners": { "pss": 813, "priv": 668, "rss": 2492 },
+            "nodes": 1,
+            "count": 1
+          },
+          "heapUsed": 92495904
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "node": { "pss": 256988, "priv": 256228, "rss": 259476 },
+            "compositions": { "pss": 2123, "priv": 1972, "rss": 3860 },
+            "spawners": { "pss": 849, "priv": 704, "rss": 2528 },
+            "nodes": 1,
+            "count": 1
+          },
+          "idle": {
+            "node": { "pss": 209812, "priv": 209052, "rss": 212300 },
+            "compositions": { "pss": 2123, "priv": 1972, "rss": 3860 },
+            "spawners": { "pss": 849, "priv": 704, "rss": 2528 },
+            "nodes": 1,
+            "count": 1
+          },
+          "heapUsed": 93635168
+        }
+      ],
+      "afterGc": {
+        "heapUsed": 93748896,
+        "reading": {
+          "node": { "pss": 210168, "priv": 209408, "rss": 212656 },
+          "compositions": { "pss": 2123, "priv": 1972, "rss": 3860 },
+          "spawners": { "pss": 849, "priv": 704, "rss": 2528 },
+          "nodes": 1,
+          "count": 1
+        }
+      },
+      "latencyFirstTurn": {
+        "first": { "n": 1, "min": 485.6, "median": 485.6, "max": 485.6 },
+        "total": { "n": 1, "min": 993, "median": 993, "max": 993 }
+      },
+      "latencyTurn21": {
+        "first": { "n": 1, "min": 289.2, "median": 289.2, "max": 289.2 },
+        "total": { "n": 1, "min": 791.7, "median": 791.7, "max": 791.7 }
+      },
+      "raw": {
+        "first": [
+          {
+            "slot": 1,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 116.9,
+            "firstMs": 485.6,
+            "totalMs": 993,
+            "maxGapMs": 132.7
+          }
+        ],
+        "same": [
+          {
+            "slot": 1,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 13.4,
+            "firstMs": 289.2,
+            "totalMs": 791.7,
+            "maxGapMs": 149
+          }
+        ]
+      },
+      "problems": [],
+      "lease": { "node": 0, "compositions": 1 },
+      "audit": { "problems": [], "files": 19, "logs": 1 },
+      "stats": {
+        "heapUsed": 95990552,
+        "heapTotal": 107835392,
+        "heapLimit": 3056599040,
+        "external": 4466152,
+        "contexts": 3,
+        "detached": 0,
+        "handles": { "PipeWrap": 5, "IntervalHistogram": 1 },
+        "listeners": {
+          "newListener": 4,
+          "removeListener": 3,
+          "warning": 1,
+          "internalMessage": 1,
+          "unhandledRejection": 1,
+          "uncaughtException": 1,
+          "disconnect": 1,
+          "message": 1,
+          "exit": 1
+        },
+        "cpu": { "user": 7952266, "system": 454590 }
+      }
+    },
+    {
+      "arm": "group",
+      "k": 5,
+      "round": 2,
+      "pids": { "nodes": [28440], "compositions": [28448, 28465, 28467, 28469, 28471] },
+      "openMs": [282, 63.3, 40.1, 33.4, 39.7],
+      "firstSlotMs": 1250.9,
+      "filledMs": 1427.6,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "node": { "pss": 265926, "priv": 265456, "rss": 268204 },
+            "compositions": { "pss": 3203, "priv": 1464, "rss": 16740 },
+            "spawners": { "pss": 688, "priv": 584, "rss": 2344 },
+            "nodes": 1,
+            "count": 5
+          },
+          "idle": {
+            "node": { "pss": 202346, "priv": 201876, "rss": 204624 },
+            "compositions": { "pss": 3203, "priv": 1464, "rss": 16740 },
+            "spawners": { "pss": 688, "priv": 584, "rss": 2344 },
+            "nodes": 1,
+            "count": 5
+          },
+          "heapUsed": 83951872
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "node": { "pss": 253910, "priv": 253184, "rss": 256444 },
+            "compositions": { "pss": 5152, "priv": 3384, "rss": 18788 },
+            "spawners": { "pss": 848, "priv": 740, "rss": 2564 },
+            "nodes": 1,
+            "count": 5
+          },
+          "idle": {
+            "node": { "pss": 254006, "priv": 253280, "rss": 256540 },
+            "compositions": { "pss": 5152, "priv": 3384, "rss": 18788 },
+            "spawners": { "pss": 840, "priv": 732, "rss": 2556 },
+            "nodes": 1,
+            "count": 5
+          },
+          "heapUsed": 110814128
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "node": { "pss": 487742, "priv": 487016, "rss": 490276 },
+            "compositions": { "pss": 5564, "priv": 3796, "rss": 19200 },
+            "spawners": { "pss": 912, "priv": 804, "rss": 2628 },
+            "nodes": 1,
+            "count": 5
+          },
+          "idle": {
+            "node": { "pss": 258038, "priv": 257312, "rss": 260572 },
+            "compositions": { "pss": 5564, "priv": 3796, "rss": 19200 },
+            "spawners": { "pss": 912, "priv": 804, "rss": 2628 },
+            "nodes": 1,
+            "count": 5
+          },
+          "heapUsed": 115044480
+        }
+      ],
+      "afterGc": {
+        "heapUsed": 114286728,
+        "reading": {
+          "node": { "pss": 258322, "priv": 257596, "rss": 260856 },
+          "compositions": { "pss": 5564, "priv": 3796, "rss": 19200 },
+          "spawners": { "pss": 912, "priv": 804, "rss": 2628 },
+          "nodes": 1,
+          "count": 5
+        }
+      },
+      "latencyFirstTurn": {
+        "first": { "n": 5, "min": 809.2, "median": 855.9, "max": 866.6 },
+        "total": { "n": 5, "min": 1310.6, "median": 1350, "max": 1373.9 }
+      },
+      "latencyTurn21": {
+        "first": { "n": 5, "min": 497.9, "median": 504.5, "max": 508.3 },
+        "total": { "n": 5, "min": 984.2, "median": 1014, "max": 1032.5 }
+      },
+      "raw": {
+        "first": [
+          {
+            "slot": 1,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 357.6,
+            "firstMs": 866.6,
+            "totalMs": 1373.9,
+            "maxGapMs": 357.7
+          },
+          {
+            "slot": 2,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 274.4,
+            "firstMs": 809.2,
+            "totalMs": 1310.6,
+            "maxGapMs": 274.6
+          },
+          {
+            "slot": 3,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 304.8,
+            "firstMs": 840.3,
+            "totalMs": 1329.6,
+            "maxGapMs": 304.9
+          },
+          {
+            "slot": 4,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 328.6,
+            "firstMs": 855.9,
+            "totalMs": 1350,
+            "maxGapMs": 328.7
+          },
+          {
+            "slot": 5,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 340.7,
+            "firstMs": 858.8,
+            "totalMs": 1362.6,
+            "maxGapMs": 340.7
+          }
+        ],
+        "same": [
+          {
+            "slot": 1,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 59.5,
+            "firstMs": 504.5,
+            "totalMs": 1014,
+            "maxGapMs": 278
+          },
+          {
+            "slot": 2,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 21.2,
+            "firstMs": 497.9,
+            "totalMs": 984.2,
+            "maxGapMs": 305.7
+          },
+          {
+            "slot": 3,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 74.9,
+            "firstMs": 505.9,
+            "totalMs": 1019.5,
+            "maxGapMs": 275.5
+          },
+          {
+            "slot": 4,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 41.3,
+            "firstMs": 499.9,
+            "totalMs": 999.2,
+            "maxGapMs": 290.5
+          },
+          {
+            "slot": 5,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 87.6,
+            "firstMs": 508.3,
+            "totalMs": 1032.5,
+            "maxGapMs": 302
+          }
+        ]
+      },
+      "problems": [],
+      "lease": { "node": 0, "compositions": 5 },
+      "audit": { "problems": [], "files": 95, "logs": 5 },
+      "stats": {
+        "heapUsed": 126116320,
+        "heapTotal": 163024896,
+        "heapLimit": 3056599040,
+        "external": 4866727,
+        "contexts": 3,
+        "detached": 0,
+        "handles": { "PipeWrap": 21, "IntervalHistogram": 1 },
+        "listeners": {
+          "newListener": 4,
+          "removeListener": 3,
+          "warning": 1,
+          "internalMessage": 1,
+          "unhandledRejection": 1,
+          "uncaughtException": 1,
+          "disconnect": 1,
+          "message": 1,
+          "exit": 1
+        },
+        "cpu": { "user": 21204390, "system": 1576739 }
+      }
+    },
+    {
+      "arm": "per-thread",
+      "k": 5,
+      "round": 2,
+      "pids": {
+        "nodes": [28767, 28769, 28770, 28771, 28772],
+        "compositions": [28758, 28759, 28760, 28761, 28763]
+      },
+      "openMs": [1158.9, 1181.6, 1183.6, 1182.2, 1254.2],
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "node": { "pss": 402808, "priv": 367976, "rss": 499888 },
+            "compositions": { "pss": 2314, "priv": 908, "rss": 7036 },
+            "spawners": { "pss": 480, "priv": 196, "rss": 2340 },
+            "nodes": 2,
+            "count": 2
+          },
+          "idle": {
+            "node": { "pss": 0, "priv": 0, "rss": 0 },
+            "compositions": { "pss": 0, "priv": 0, "rss": 0 },
+            "spawners": { "pss": 0, "priv": 0, "rss": 0 },
+            "nodes": 0,
+            "count": 0
+          }
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "node": { "pss": 991485, "priv": 941716, "rss": 1283764 },
+            "compositions": { "pss": 4985, "priv": 3452, "rss": 18868 },
+            "spawners": { "pss": 2015, "priv": 1388, "rss": 12316 },
+            "nodes": 5,
+            "count": 5
+          },
+          "idle": {
+            "node": { "pss": 788465, "priv": 738696, "rss": 1080744 },
+            "compositions": { "pss": 4985, "priv": 3452, "rss": 18868 },
+            "spawners": { "pss": 2015, "priv": 1388, "rss": 12316 },
+            "nodes": 5,
+            "count": 5
+          }
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "node": { "pss": 989045, "priv": 936716, "rss": 1291564 },
+            "compositions": { "pss": 5325, "priv": 3792, "rss": 19208 },
+            "spawners": { "pss": 2243, "priv": 1616, "rss": 12544 },
+            "nodes": 5,
+            "count": 5
+          },
+          "idle": {
+            "node": { "pss": 986288, "priv": 933988, "rss": 1288836 },
+            "compositions": { "pss": 5300, "priv": 3792, "rss": 19208 },
+            "spawners": { "pss": 2222, "priv": 1620, "rss": 12548 },
+            "nodes": 5,
+            "count": 5
+          }
+        }
+      ],
+      "latencyFirstTurn": {
+        "first": { "n": 5, "min": 2634.7, "median": 2725.1, "max": 2774.1 },
+        "total": { "n": 5, "min": 3137.9, "median": 3215.6, "max": 3265.2 }
+      },
+      "latencyTurn21": {
+        "first": { "n": 5, "min": 297.7, "median": 344.7, "max": 397 },
+        "total": { "n": 5, "min": 788.7, "median": 837.7, "max": 884.5 }
+      },
+      "raw": {
+        "first": [
+          {
+            "slot": 1,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 2269.7,
+            "firstMs": 2728.7,
+            "totalMs": 3218.6,
+            "maxGapMs": 2269.8
+          },
+          {
+            "slot": 2,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 2283.5,
+            "firstMs": 2695.4,
+            "totalMs": 3190.6,
+            "maxGapMs": 2283.5
+          },
+          {
+            "slot": 3,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 2221.2,
+            "firstMs": 2634.7,
+            "totalMs": 3137.9,
+            "maxGapMs": 2221.4
+          },
+          {
+            "slot": 4,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 2359.2,
+            "firstMs": 2774.1,
+            "totalMs": 3265.2,
+            "maxGapMs": 2359.3
+          },
+          {
+            "slot": 5,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 2296,
+            "firstMs": 2725.1,
+            "totalMs": 3215.6,
+            "maxGapMs": 2296
+          }
+        ],
+        "same": [
+          {
+            "slot": 1,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 49.3,
+            "firstMs": 362.2,
+            "totalMs": 852.4,
+            "maxGapMs": 183.4
+          },
+          {
+            "slot": 2,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 43.8,
+            "firstMs": 297.7,
+            "totalMs": 788.7,
+            "maxGapMs": 135.8
+          },
+          {
+            "slot": 3,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 59.5,
+            "firstMs": 397,
+            "totalMs": 884.5,
+            "maxGapMs": 216.8
+          },
+          {
+            "slot": 4,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 44.3,
+            "firstMs": 341.9,
+            "totalMs": 835.1,
+            "maxGapMs": 170.4
+          },
+          {
+            "slot": 5,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 64,
+            "firstMs": 344.7,
+            "totalMs": 837.7,
+            "maxGapMs": 159.8
+          }
+        ]
+      },
+      "problems": []
+    },
+    {
+      "arm": "group",
+      "k": 2,
+      "round": 2,
+      "pids": { "nodes": [29207], "compositions": [29217, 29236] },
+      "openMs": [261, 56.2],
+      "firstSlotMs": 1216.6,
+      "filledMs": 1272.9,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "node": { "pss": 253396, "priv": 252920, "rss": 255668 },
+            "compositions": { "pss": 1994, "priv": 580, "rss": 6708 },
+            "spawners": { "pss": 721, "priv": 612, "rss": 2372 },
+            "nodes": 1,
+            "count": 2
+          },
+          "idle": {
+            "node": { "pss": 197428, "priv": 196952, "rss": 199700 },
+            "compositions": { "pss": 1994, "priv": 580, "rss": 6708 },
+            "spawners": { "pss": 721, "priv": 612, "rss": 2372 },
+            "nodes": 1,
+            "count": 2
+          },
+          "heapUsed": 82013344
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "node": { "pss": 227656, "priv": 226924, "rss": 230184 },
+            "compositions": { "pss": 2756, "priv": 1344, "rss": 7472 },
+            "spawners": { "pss": 850, "priv": 736, "rss": 2560 },
+            "nodes": 1,
+            "count": 2
+          },
+          "idle": {
+            "node": { "pss": 224924, "priv": 224192, "rss": 227452 },
+            "compositions": { "pss": 2756, "priv": 1344, "rss": 7472 },
+            "spawners": { "pss": 850, "priv": 736, "rss": 2560 },
+            "nodes": 1,
+            "count": 2
+          },
+          "heapUsed": 98150032
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "node": { "pss": 292320, "priv": 291588, "rss": 294848 },
+            "compositions": { "pss": 2916, "priv": 1504, "rss": 7632 },
+            "spawners": { "pss": 906, "priv": 792, "rss": 2616 },
+            "nodes": 1,
+            "count": 2
+          },
+          "idle": {
+            "node": { "pss": 223212, "priv": 222480, "rss": 225740 },
+            "compositions": { "pss": 2916, "priv": 1504, "rss": 7632 },
+            "spawners": { "pss": 906, "priv": 792, "rss": 2616 },
+            "nodes": 1,
+            "count": 2
+          },
+          "heapUsed": 99390120
+        }
+      ],
+      "afterGc": {
+        "heapUsed": 99508408,
+        "reading": {
+          "node": { "pss": 223616, "priv": 222884, "rss": 226144 },
+          "compositions": { "pss": 2916, "priv": 1504, "rss": 7632 },
+          "spawners": { "pss": 906, "priv": 792, "rss": 2616 },
+          "nodes": 1,
+          "count": 2
+        }
+      },
+      "latencyFirstTurn": {
+        "first": { "n": 2, "min": 675.2, "median": 676.1, "max": 677 },
+        "total": { "n": 2, "min": 1172.5, "median": 1178.6, "max": 1184.6 }
+      },
+      "latencyTurn21": {
+        "first": { "n": 2, "min": 350.6, "median": 353, "max": 355.3 },
+        "total": { "n": 2, "min": 845.1, "median": 852.1, "max": 859.1 }
+      },
+      "raw": {
+        "first": [
+          {
+            "slot": 1,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 215.6,
+            "firstMs": 675.2,
+            "totalMs": 1172.5,
+            "maxGapMs": 215.8
+          },
+          {
+            "slot": 2,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 267.3,
+            "firstMs": 677,
+            "totalMs": 1184.6,
+            "maxGapMs": 267.4
+          }
+        ],
+        "same": [
+          {
+            "slot": 1,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 15,
+            "firstMs": 350.6,
+            "totalMs": 845.1,
+            "maxGapMs": 175.7
+          },
+          {
+            "slot": 2,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 35.9,
+            "firstMs": 355.3,
+            "totalMs": 859.1,
+            "maxGapMs": 196.6
+          }
+        ]
+      },
+      "problems": [],
+      "lease": { "node": 0, "compositions": 2 },
+      "audit": { "problems": [], "files": 38, "logs": 2 },
+      "stats": {
+        "heapUsed": 108049168,
+        "heapTotal": 124088320,
+        "heapLimit": 3056599040,
+        "external": 4663492,
+        "contexts": 3,
+        "detached": 0,
+        "handles": { "PipeWrap": 9, "IntervalHistogram": 1 },
+        "listeners": {
+          "newListener": 4,
+          "removeListener": 3,
+          "warning": 1,
+          "internalMessage": 1,
+          "unhandledRejection": 1,
+          "uncaughtException": 1,
+          "disconnect": 1,
+          "message": 1,
+          "exit": 1
+        },
+        "cpu": { "user": 12412632, "system": 803207 }
+      }
+    },
+    {
+      "arm": "per-thread",
+      "k": 1,
+      "round": 2,
+      "pids": { "nodes": [29412], "compositions": [29410] },
+      "openMs": [1269.7],
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "node": { "pss": 205164, "priv": 180984, "rss": 247604 },
+            "compositions": { "pss": 1875, "priv": 1776, "rss": 3664 },
+            "spawners": { "pss": 496, "priv": 240, "rss": 2332 },
+            "nodes": 1,
+            "count": 1
+          },
+          "idle": {
+            "node": { "pss": 0, "priv": 0, "rss": 0 },
+            "compositions": { "pss": 0, "priv": 0, "rss": 0 },
+            "spawners": { "pss": 0, "priv": 0, "rss": 0 },
+            "nodes": 0,
+            "count": 0
+          }
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "node": { "pss": 209077, "priv": 184908, "rss": 251480 },
+            "compositions": { "pss": 1994, "priv": 1896, "rss": 3784 },
+            "spawners": { "pss": 608, "priv": 348, "rss": 2504 },
+            "nodes": 1,
+            "count": 1
+          },
+          "idle": {
+            "node": { "pss": 153627, "priv": 129416, "rss": 196244 },
+            "compositions": { "pss": 1994, "priv": 1896, "rss": 3784 },
+            "spawners": { "pss": 608, "priv": 348, "rss": 2504 },
+            "nodes": 1,
+            "count": 1
+          }
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "node": { "pss": 214603, "priv": 190392, "rss": 257220 },
+            "compositions": { "pss": 2046, "priv": 1948, "rss": 3836 },
+            "spawners": { "pss": 644, "priv": 384, "rss": 2540 },
+            "nodes": 1,
+            "count": 1
+          },
+          "idle": {
+            "node": { "pss": 166699, "priv": 142488, "rss": 209316 },
+            "compositions": { "pss": 2050, "priv": 1952, "rss": 3840 },
+            "spawners": { "pss": 648, "priv": 388, "rss": 2544 },
+            "nodes": 1,
+            "count": 1
+          }
+        }
+      ],
+      "latencyFirstTurn": {
+        "first": { "n": 1, "min": 1680.9, "median": 1680.9, "max": 1680.9 },
+        "total": { "n": 1, "min": 2173.3, "median": 2173.3, "max": 2173.3 }
+      },
+      "latencyTurn21": {
+        "first": { "n": 1, "min": 310, "median": 310, "max": 310 },
+        "total": { "n": 1, "min": 799.2, "median": 799.2, "max": 799.2 }
+      },
+      "raw": {
+        "first": [
+          {
+            "slot": 1,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 1329.5,
+            "firstMs": 1680.9,
+            "totalMs": 2173.3,
+            "maxGapMs": 1329.7
+          }
+        ],
+        "same": [
+          {
+            "slot": 1,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 21.4,
+            "firstMs": 310,
+            "totalMs": 799.2,
+            "maxGapMs": 157.4
+          }
+        ]
+      },
+      "problems": []
+    },
+    {
+      "arm": "group",
+      "k": 10,
+      "round": 2,
+      "pids": {
+        "nodes": [29512],
+        "compositions": [29520, 29537, 29539, 29541, 29543, 29545, 29547, 29549, 29551, 29553]
+      },
+      "openMs": [307.6, 65.5, 42.4, 41.1, 49.7, 37.5, 35.8, 34.8, 36.2, 32.4],
+      "firstSlotMs": 1135.0,
+      "filledMs": 1510.4,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "node": { "pss": 258628, "priv": 258152, "rss": 260996 },
+            "compositions": { "pss": 4940, "priv": 2960, "rss": 33648 },
+            "spawners": { "pss": 651, "priv": 580, "rss": 2340 },
+            "nodes": 1,
+            "count": 10
+          },
+          "idle": {
+            "node": { "pss": 258776, "priv": 258300, "rss": 261144 },
+            "compositions": { "pss": 4940, "priv": 2960, "rss": 33648 },
+            "spawners": { "pss": 651, "priv": 580, "rss": 2340 },
+            "nodes": 1,
+            "count": 10
+          },
+          "heapUsed": 98323064
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "node": { "pss": 270927, "priv": 270196, "rss": 273552 },
+            "compositions": { "pss": 8869, "priv": 6896, "rss": 37632 },
+            "spawners": { "pss": 894, "priv": 820, "rss": 2644 },
+            "nodes": 1,
+            "count": 10
+          },
+          "idle": {
+            "node": { "pss": 222647, "priv": 221916, "rss": 225272 },
+            "compositions": { "pss": 8869, "priv": 6896, "rss": 37632 },
+            "spawners": { "pss": 894, "priv": 820, "rss": 2644 },
+            "nodes": 1,
+            "count": 10
+          },
+          "heapUsed": 106747184
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "node": { "pss": 741419, "priv": 740688, "rss": 744044 },
+            "compositions": { "pss": 9497, "priv": 7524, "rss": 38260 },
+            "spawners": { "pss": 1046, "priv": 972, "rss": 2796 },
+            "nodes": 1,
+            "count": 10
+          },
+          "idle": {
+            "node": { "pss": 729635, "priv": 728904, "rss": 732260 },
+            "compositions": { "pss": 9497, "priv": 7524, "rss": 38260 },
+            "spawners": { "pss": 1046, "priv": 972, "rss": 2796 },
+            "nodes": 1,
+            "count": 10
+          },
+          "heapUsed": 220946232
+        }
+      ],
+      "afterGc": {
+        "heapUsed": 137087288,
+        "reading": {
+          "node": { "pss": 728711, "priv": 727980, "rss": 731336 },
+          "compositions": { "pss": 9497, "priv": 7524, "rss": 38260 },
+          "spawners": { "pss": 1046, "priv": 972, "rss": 2796 },
+          "nodes": 1,
+          "count": 10
+        }
+      },
+      "latencyFirstTurn": {
+        "first": { "n": 10, "min": 1127.8, "median": 1165.3, "max": 1184.6 },
+        "total": { "n": 10, "min": 1614.6, "median": 1673, "max": 1717.1 }
+      },
+      "latencyTurn21": {
+        "first": { "n": 10, "min": 646.9, "median": 663.3, "max": 676.7 },
+        "total": { "n": 10, "min": 1141.7, "median": 1196.4, "max": 1250.7 }
+      },
+      "raw": {
+        "first": [
+          {
+            "slot": 1,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 512.5,
+            "firstMs": 1183.6,
+            "totalMs": 1711.1,
+            "maxGapMs": 512.5
+          },
+          {
+            "slot": 2,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 506.1,
+            "firstMs": 1180.1,
+            "totalMs": 1701.9,
+            "maxGapMs": 506.2
+          },
+          {
+            "slot": 3,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 488.1,
+            "firstMs": 1184.6,
+            "totalMs": 1717.1,
+            "maxGapMs": 488.2
+          },
+          {
+            "slot": 4,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 472.6,
+            "firstMs": 1152.1,
+            "totalMs": 1644.2,
+            "maxGapMs": 472.7
+          },
+          {
+            "slot": 5,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 479.7,
+            "firstMs": 1157.6,
+            "totalMs": 1664.7,
+            "maxGapMs": 479.7
+          },
+          {
+            "slot": 6,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 493,
+            "firstMs": 1172.9,
+            "totalMs": 1681.3,
+            "maxGapMs": 493.1
+          },
+          {
+            "slot": 7,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 420.9,
+            "firstMs": 1149.4,
+            "totalMs": 1632,
+            "maxGapMs": 421.2
+          },
+          {
+            "slot": 8,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 504.1,
+            "firstMs": 1176.5,
+            "totalMs": 1693,
+            "maxGapMs": 504.2
+          },
+          {
+            "slot": 9,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 446.6,
+            "firstMs": 1127.8,
+            "totalMs": 1614.6,
+            "maxGapMs": 446.7
+          },
+          {
+            "slot": 10,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 454.9,
+            "firstMs": 1153.8,
+            "totalMs": 1651.2,
+            "maxGapMs": 455
+          }
+        ],
+        "same": [
+          {
+            "slot": 1,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 23.2,
+            "firstMs": 646.9,
+            "totalMs": 1141.7,
+            "maxGapMs": 440.2
+          },
+          {
+            "slot": 2,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 36.3,
+            "firstMs": 649.7,
+            "totalMs": 1153.1,
+            "maxGapMs": 429.4
+          },
+          {
+            "slot": 3,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 47.7,
+            "firstMs": 656.2,
+            "totalMs": 1165.7,
+            "maxGapMs": 420.4
+          },
+          {
+            "slot": 4,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 59.8,
+            "firstMs": 662.2,
+            "totalMs": 1189.7,
+            "maxGapMs": 412.4
+          },
+          {
+            "slot": 5,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 70.2,
+            "firstMs": 659.7,
+            "totalMs": 1178.5,
+            "maxGapMs": 397.2
+          },
+          {
+            "slot": 6,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 95.4,
+            "firstMs": 669.2,
+            "totalMs": 1213.9,
+            "maxGapMs": 381.5
+          },
+          {
+            "slot": 7,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 83.7,
+            "firstMs": 664.3,
+            "totalMs": 1203.1,
+            "maxGapMs": 390.7
+          },
+          {
+            "slot": 8,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 131.8,
+            "firstMs": 676.7,
+            "totalMs": 1250.7,
+            "maxGapMs": 407.9
+          },
+          {
+            "slot": 9,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 119.9,
+            "firstMs": 671.6,
+            "totalMs": 1229.2,
+            "maxGapMs": 411.4
+          },
+          {
+            "slot": 10,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 108.6,
+            "firstMs": 674.2,
+            "totalMs": 1238.8,
+            "maxGapMs": 400.2
+          }
+        ]
+      },
+      "problems": [],
+      "lease": { "node": 0, "compositions": 10 },
+      "audit": { "problems": [], "files": 190, "logs": 10 },
+      "stats": {
+        "heapUsed": 174179464,
+        "heapTotal": 241012736,
+        "heapLimit": 3056599040,
+        "external": 5621944,
+        "contexts": 3,
+        "detached": 0,
+        "handles": { "PipeWrap": 41, "IntervalHistogram": 1 },
+        "listeners": {
+          "newListener": 4,
+          "removeListener": 3,
+          "warning": 1,
+          "internalMessage": 1,
+          "unhandledRejection": 1,
+          "uncaughtException": 1,
+          "disconnect": 1,
+          "message": 1,
+          "exit": 1
+        },
+        "cpu": { "user": 36268770, "system": 2279550 }
+      }
+    },
+    {
+      "arm": "per-thread",
+      "k": 1,
+      "round": 3,
+      "pids": { "nodes": [29921], "compositions": [29919] },
+      "openMs": [1211.9],
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "node": { "pss": 214208, "priv": 190028, "rss": 256648 },
+            "compositions": { "pss": 1850, "priv": 1752, "rss": 3636 },
+            "spawners": { "pss": 474, "priv": 192, "rss": 2336 },
+            "nodes": 1,
+            "count": 1
+          },
+          "idle": {
+            "node": { "pss": 0, "priv": 0, "rss": 0 },
+            "compositions": { "pss": 0, "priv": 0, "rss": 0 },
+            "spawners": { "pss": 0, "priv": 0, "rss": 0 },
+            "nodes": 0,
+            "count": 0
+          }
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "node": { "pss": 214374, "priv": 190140, "rss": 257056 },
+            "compositions": { "pss": 1982, "priv": 1884, "rss": 3772 },
+            "spawners": { "pss": 570, "priv": 284, "rss": 2492 },
+            "nodes": 1,
+            "count": 1
+          },
+          "idle": {
+            "node": { "pss": 156054, "priv": 131820, "rss": 198736 },
+            "compositions": { "pss": 1982, "priv": 1884, "rss": 3772 },
+            "spawners": { "pss": 570, "priv": 284, "rss": 2492 },
+            "nodes": 1,
+            "count": 1
+          }
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "node": { "pss": 215566, "priv": 191332, "rss": 258248 },
+            "compositions": { "pss": 2050, "priv": 1952, "rss": 3840 },
+            "spawners": { "pss": 606, "priv": 320, "rss": 2528 },
+            "nodes": 1,
+            "count": 1
+          },
+          "idle": {
+            "node": { "pss": 169054, "priv": 144820, "rss": 211736 },
+            "compositions": { "pss": 2050, "priv": 1952, "rss": 3840 },
+            "spawners": { "pss": 606, "priv": 320, "rss": 2528 },
+            "nodes": 1,
+            "count": 1
+          }
+        }
+      ],
+      "latencyFirstTurn": {
+        "first": { "n": 1, "min": 1542.3, "median": 1542.3, "max": 1542.3 },
+        "total": { "n": 1, "min": 2035.4, "median": 2035.4, "max": 2035.4 }
+      },
+      "latencyTurn21": {
+        "first": { "n": 1, "min": 278.5, "median": 278.5, "max": 278.5 },
+        "total": { "n": 1, "min": 764.9, "median": 764.9, "max": 764.9 }
+      },
+      "raw": {
+        "first": [
+          {
+            "slot": 1,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 1197.2,
+            "firstMs": 1542.3,
+            "totalMs": 2035.4,
+            "maxGapMs": 1197.4
+          }
+        ],
+        "same": [
+          {
+            "slot": 1,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 19.6,
+            "firstMs": 278.5,
+            "totalMs": 764.9,
+            "maxGapMs": 137.2
+          }
+        ]
+      },
+      "problems": []
+    },
+    {
+      "arm": "group",
+      "k": 2,
+      "round": 3,
+      "pids": { "nodes": [30021], "compositions": [30029, 30046] },
+      "openMs": [269, 50],
+      "firstSlotMs": 1135.5,
+      "filledMs": 1185.5,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "node": { "pss": 260176, "priv": 259696, "rss": 262452 },
+            "compositions": { "pss": 2038, "priv": 644, "rss": 6712 },
+            "spawners": { "pss": 634, "priv": 524, "rss": 2284 },
+            "nodes": 1,
+            "count": 2
+          },
+          "idle": {
+            "node": { "pss": 198036, "priv": 197556, "rss": 200312 },
+            "compositions": { "pss": 2038, "priv": 644, "rss": 6712 },
+            "spawners": { "pss": 634, "priv": 524, "rss": 2284 },
+            "nodes": 1,
+            "count": 2
+          },
+          "heapUsed": 82037512
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "node": { "pss": 226275, "priv": 225540, "rss": 228808 },
+            "compositions": { "pss": 2801, "priv": 1360, "rss": 7524 },
+            "spawners": { "pss": 747, "priv": 632, "rss": 2456 },
+            "nodes": 1,
+            "count": 2
+          },
+          "idle": {
+            "node": { "pss": 226359, "priv": 225624, "rss": 228892 },
+            "compositions": { "pss": 2801, "priv": 1360, "rss": 7524 },
+            "spawners": { "pss": 747, "priv": 632, "rss": 2456 },
+            "nodes": 1,
+            "count": 2
+          },
+          "heapUsed": 97046184
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "node": { "pss": 282139, "priv": 281404, "rss": 284672 },
+            "compositions": { "pss": 2977, "priv": 1536, "rss": 7700 },
+            "spawners": { "pss": 811, "priv": 696, "rss": 2520 },
+            "nodes": 1,
+            "count": 2
+          },
+          "idle": {
+            "node": { "pss": 223099, "priv": 222364, "rss": 225632 },
+            "compositions": { "pss": 2977, "priv": 1536, "rss": 7700 },
+            "spawners": { "pss": 811, "priv": 696, "rss": 2520 },
+            "nodes": 1,
+            "count": 2
+          },
+          "heapUsed": 100086504
+        }
+      ],
+      "afterGc": {
+        "heapUsed": 99410304,
+        "reading": {
+          "node": { "pss": 223411, "priv": 222676, "rss": 225944 },
+          "compositions": { "pss": 2977, "priv": 1536, "rss": 7700 },
+          "spawners": { "pss": 811, "priv": 696, "rss": 2520 },
+          "nodes": 1,
+          "count": 2
+        }
+      },
+      "latencyFirstTurn": {
+        "first": { "n": 2, "min": 604.4, "median": 606.8, "max": 609.1 },
+        "total": { "n": 2, "min": 1094.4, "median": 1100.3, "max": 1106.1 }
+      },
+      "latencyTurn21": {
+        "first": { "n": 2, "min": 332.6, "median": 333.7, "max": 334.8 },
+        "total": { "n": 2, "min": 824.5, "median": 831, "max": 837.4 }
+      },
+      "raw": {
+        "first": [
+          {
+            "slot": 1,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 211.3,
+            "firstMs": 609.1,
+            "totalMs": 1106.1,
+            "maxGapMs": 211.4
+          },
+          {
+            "slot": 2,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 176.9,
+            "firstMs": 604.4,
+            "totalMs": 1094.4,
+            "maxGapMs": 177
+          }
+        ],
+        "same": [
+          {
+            "slot": 1,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 14.8,
+            "firstMs": 332.6,
+            "totalMs": 824.5,
+            "maxGapMs": 171.8
+          },
+          {
+            "slot": 2,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 36.1,
+            "firstMs": 334.8,
+            "totalMs": 837.4,
+            "maxGapMs": 176.6
+          }
+        ]
+      },
+      "problems": [],
+      "lease": { "node": 0, "compositions": 2 },
+      "audit": { "problems": [], "files": 38, "logs": 2 },
+      "stats": {
+        "heapUsed": 107987104,
+        "heapTotal": 123826176,
+        "heapLimit": 3056599040,
+        "external": 4663550,
+        "contexts": 3,
+        "detached": 0,
+        "handles": { "PipeWrap": 9, "IntervalHistogram": 1 },
+        "listeners": {
+          "newListener": 4,
+          "removeListener": 3,
+          "warning": 1,
+          "internalMessage": 1,
+          "unhandledRejection": 1,
+          "uncaughtException": 1,
+          "disconnect": 1,
+          "message": 1,
+          "exit": 1
+        },
+        "cpu": { "user": 11711534, "system": 716254 }
+      }
+    },
+    {
+      "arm": "per-thread",
+      "k": 5,
+      "round": 3,
+      "pids": {
+        "nodes": [30333, 30335, 30336, 30337, 30349],
+        "compositions": [30324, 30325, 30326, 30328, 30330]
+      },
+      "openMs": [1212.6, 1216.8, 1139.6, 1151, 1172.4],
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "node": { "pss": 412549, "priv": 377852, "rss": 509164 },
+            "compositions": { "pss": 2247, "priv": 896, "rss": 6960 },
+            "spawners": { "pss": 470, "priv": 196, "rss": 2340 },
+            "nodes": 2,
+            "count": 2
+          },
+          "idle": {
+            "node": { "pss": 0, "priv": 0, "rss": 0 },
+            "compositions": { "pss": 0, "priv": 0, "rss": 0 },
+            "spawners": { "pss": 0, "priv": 0, "rss": 0 },
+            "nodes": 0,
+            "count": 0
+          }
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "node": { "pss": 986570, "priv": 937196, "rss": 1274108 },
+            "compositions": { "pss": 4847, "priv": 3340, "rss": 18780 },
+            "spawners": { "pss": 1894, "priv": 1292, "rss": 12204 },
+            "nodes": 5,
+            "count": 5
+          },
+          "idle": {
+            "node": { "pss": 715200, "priv": 665456, "rss": 1007488 },
+            "compositions": { "pss": 4927, "priv": 3420, "rss": 18860 },
+            "spawners": { "pss": 1996, "priv": 1392, "rss": 12368 },
+            "nodes": 5,
+            "count": 5
+          }
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "node": { "pss": 1004824, "priv": 952520, "rss": 1307352 },
+            "compositions": { "pss": 5315, "priv": 3808, "rss": 19248 },
+            "spawners": { "pss": 2224, "priv": 1620, "rss": 12596 },
+            "nodes": 5,
+            "count": 5
+          },
+          "idle": {
+            "node": { "pss": 1000196, "priv": 947892, "rss": 1302724 },
+            "compositions": { "pss": 5323, "priv": 3816, "rss": 19256 },
+            "spawners": { "pss": 2228, "priv": 1624, "rss": 12600 },
+            "nodes": 5,
+            "count": 5
+          }
+        }
+      ],
+      "latencyFirstTurn": {
+        "first": { "n": 5, "min": 2579, "median": 2829.4, "max": 3124.9 },
+        "total": { "n": 5, "min": 3093.6, "median": 3330.8, "max": 3620 }
+      },
+      "latencyTurn21": {
+        "first": { "n": 5, "min": 287, "median": 306.8, "max": 313.5 },
+        "total": { "n": 5, "min": 771.3, "median": 794.9, "max": 803.9 }
+      },
+      "raw": {
+        "first": [
+          {
+            "slot": 1,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 2167.9,
+            "firstMs": 2579,
+            "totalMs": 3093.6,
+            "maxGapMs": 2168.1
+          },
+          {
+            "slot": 2,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 2595,
+            "firstMs": 3019.4,
+            "totalMs": 3528.5,
+            "maxGapMs": 2595.1
+          },
+          {
+            "slot": 3,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 2403.6,
+            "firstMs": 2829.4,
+            "totalMs": 3326,
+            "maxGapMs": 2403.7
+          },
+          {
+            "slot": 4,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 2393,
+            "firstMs": 2825,
+            "totalMs": 3330.8,
+            "maxGapMs": 2393.1
+          },
+          {
+            "slot": 5,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 2718.6,
+            "firstMs": 3124.9,
+            "totalMs": 3620,
+            "maxGapMs": 2718.7
+          }
+        ],
+        "same": [
+          {
+            "slot": 1,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 36.5,
+            "firstMs": 306.8,
+            "totalMs": 794.2,
+            "maxGapMs": 135.3
+          },
+          {
+            "slot": 2,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 37.3,
+            "firstMs": 287,
+            "totalMs": 771.3,
+            "maxGapMs": 122.1
+          },
+          {
+            "slot": 3,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 36.3,
+            "firstMs": 306,
+            "totalMs": 794.9,
+            "maxGapMs": 141.5
+          },
+          {
+            "slot": 4,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 35.9,
+            "firstMs": 313.5,
+            "totalMs": 803.9,
+            "maxGapMs": 161.1
+          },
+          {
+            "slot": 5,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 37.8,
+            "firstMs": 307.6,
+            "totalMs": 795.4,
+            "maxGapMs": 141.1
+          }
+        ]
+      },
+      "problems": []
+    },
+    {
+      "arm": "group",
+      "k": 5,
+      "round": 3,
+      "pids": { "nodes": [30636], "compositions": [30644, 30663, 30665, 30667, 30669] },
+      "openMs": [316.4, 58.1, 45.8, 39.1, 37.7],
+      "firstSlotMs": 1157.8,
+      "filledMs": 1338.6,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "node": { "pss": 252234, "priv": 251748, "rss": 254568 },
+            "compositions": { "pss": 3174, "priv": 1508, "rss": 16812 },
+            "spawners": { "pss": 674, "priv": 584, "rss": 2344 },
+            "nodes": 1,
+            "count": 5
+          },
+          "idle": {
+            "node": { "pss": 252398, "priv": 251912, "rss": 254732 },
+            "compositions": { "pss": 3174, "priv": 1508, "rss": 16812 },
+            "spawners": { "pss": 674, "priv": 584, "rss": 2344 },
+            "nodes": 1,
+            "count": 5
+          },
+          "heapUsed": 93345560
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "node": { "pss": 258662, "priv": 257920, "rss": 261252 },
+            "compositions": { "pss": 5133, "priv": 3436, "rss": 18820 },
+            "spawners": { "pss": 822, "priv": 728, "rss": 2552 },
+            "nodes": 1,
+            "count": 5
+          },
+          "idle": {
+            "node": { "pss": 212834, "priv": 212092, "rss": 215424 },
+            "compositions": { "pss": 5133, "priv": 3436, "rss": 18820 },
+            "spawners": { "pss": 814, "priv": 720, "rss": 2544 },
+            "nodes": 1,
+            "count": 5
+          },
+          "heapUsed": 98215912
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "node": { "pss": 567046, "priv": 566304, "rss": 569636 },
+            "compositions": { "pss": 5489, "priv": 3792, "rss": 19176 },
+            "spawners": { "pss": 918, "priv": 824, "rss": 2648 },
+            "nodes": 1,
+            "count": 5
+          },
+          "idle": {
+            "node": { "pss": 266046, "priv": 265304, "rss": 268636 },
+            "compositions": { "pss": 5489, "priv": 3792, "rss": 19176 },
+            "spawners": { "pss": 918, "priv": 824, "rss": 2648 },
+            "nodes": 1,
+            "count": 5
+          },
+          "heapUsed": 113964592
+        }
+      ],
+      "afterGc": {
+        "heapUsed": 114074888,
+        "reading": {
+          "node": { "pss": 266402, "priv": 265660, "rss": 268992 },
+          "compositions": { "pss": 5489, "priv": 3792, "rss": 19176 },
+          "spawners": { "pss": 918, "priv": 824, "rss": 2648 },
+          "nodes": 1,
+          "count": 5
+        }
+      },
+      "latencyFirstTurn": {
+        "first": { "n": 5, "min": 773, "median": 791, "max": 796.1 },
+        "total": { "n": 5, "min": 1259.5, "median": 1281.5, "max": 1298.9 }
+      },
+      "latencyTurn21": {
+        "first": { "n": 5, "min": 459.1, "median": 467.5, "max": 472.3 },
+        "total": { "n": 5, "min": 949.1, "median": 973, "max": 994.5 }
+      },
+      "raw": {
+        "first": [
+          {
+            "slot": 1,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 281.8,
+            "firstMs": 791,
+            "totalMs": 1291.8,
+            "maxGapMs": 281.9
+          },
+          {
+            "slot": 2,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 264.7,
+            "firstMs": 792.3,
+            "totalMs": 1298.9,
+            "maxGapMs": 264.8
+          },
+          {
+            "slot": 3,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 256.6,
+            "firstMs": 773,
+            "totalMs": 1259.5,
+            "maxGapMs": 256.7
+          },
+          {
+            "slot": 4,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 289.4,
+            "firstMs": 796.1,
+            "totalMs": 1281.5,
+            "maxGapMs": 289.5
+          },
+          {
+            "slot": 5,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 230.1,
+            "firstMs": 775.5,
+            "totalMs": 1268.3,
+            "maxGapMs": 230.4
+          }
+        ],
+        "same": [
+          {
+            "slot": 1,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 19.5,
+            "firstMs": 459.1,
+            "totalMs": 949.1,
+            "maxGapMs": 257.7
+          },
+          {
+            "slot": 2,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 43.7,
+            "firstMs": 467.5,
+            "totalMs": 973,
+            "maxGapMs": 243.2
+          },
+          {
+            "slot": 3,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 66.9,
+            "firstMs": 472.3,
+            "totalMs": 994.5,
+            "maxGapMs": 277.4
+          },
+          {
+            "slot": 4,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 54.4,
+            "firstMs": 469.6,
+            "totalMs": 983.2,
+            "maxGapMs": 248
+          },
+          {
+            "slot": 5,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 31.1,
+            "firstMs": 463.2,
+            "totalMs": 961.7,
+            "maxGapMs": 249.1
+          }
+        ]
+      },
+      "problems": [],
+      "lease": { "node": 0, "compositions": 5 },
+      "audit": { "problems": [], "files": 95, "logs": 5 },
+      "stats": {
+        "heapUsed": 124910552,
+        "heapTotal": 162500608,
+        "heapLimit": 3056599040,
+        "external": 4888298,
+        "contexts": 3,
+        "detached": 0,
+        "handles": { "PipeWrap": 21, "IntervalHistogram": 1 },
+        "listeners": {
+          "newListener": 4,
+          "removeListener": 3,
+          "warning": 1,
+          "internalMessage": 1,
+          "unhandledRejection": 1,
+          "uncaughtException": 1,
+          "disconnect": 1,
+          "message": 1,
+          "exit": 1
+        },
+        "cpu": { "user": 20642304, "system": 1477323 }
+      }
+    },
+    {
+      "arm": "group",
+      "k": 1,
+      "round": 3,
+      "pids": { "nodes": [30855], "compositions": [30865] },
+      "openMs": [380],
+      "firstSlotMs": 1249.7,
+      "filledMs": 1249.7,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "node": { "pss": 249731, "priv": 249352, "rss": 251896 },
+            "compositions": { "pss": 1620, "priv": 1492, "rss": 3380 },
+            "spawners": { "pss": 734, "priv": 616, "rss": 2376 },
+            "nodes": 1,
+            "count": 1
+          },
+          "idle": {
+            "node": { "pss": 192659, "priv": 192280, "rss": 194824 },
+            "compositions": { "pss": 1620, "priv": 1492, "rss": 3380 },
+            "spawners": { "pss": 734, "priv": 616, "rss": 2376 },
+            "nodes": 1,
+            "count": 1
+          },
+          "heapUsed": 81526712
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "node": { "pss": 215818, "priv": 215440, "rss": 217984 },
+            "compositions": { "pss": 2012, "priv": 1884, "rss": 3772 },
+            "spawners": { "pss": 823, "priv": 700, "rss": 2524 },
+            "nodes": 1,
+            "count": 1
+          },
+          "idle": {
+            "node": { "pss": 208022, "priv": 207644, "rss": 210188 },
+            "compositions": { "pss": 2012, "priv": 1884, "rss": 3772 },
+            "spawners": { "pss": 823, "priv": 700, "rss": 2524 },
+            "nodes": 1,
+            "count": 1
+          },
+          "heapUsed": 92509080
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "node": { "pss": 264158, "priv": 263780, "rss": 266324 },
+            "compositions": { "pss": 2104, "priv": 1976, "rss": 3864 },
+            "spawners": { "pss": 863, "priv": 740, "rss": 2564 },
+            "nodes": 1,
+            "count": 1
+          },
+          "idle": {
+            "node": { "pss": 213482, "priv": 213104, "rss": 215648 },
+            "compositions": { "pss": 2104, "priv": 1976, "rss": 3864 },
+            "spawners": { "pss": 863, "priv": 740, "rss": 2564 },
+            "nodes": 1,
+            "count": 1
+          },
+          "heapUsed": 93772736
+        }
+      ],
+      "afterGc": {
+        "heapUsed": 93740224,
+        "reading": {
+          "node": { "pss": 213858, "priv": 213480, "rss": 216024 },
+          "compositions": { "pss": 2104, "priv": 1976, "rss": 3864 },
+          "spawners": { "pss": 863, "priv": 740, "rss": 2564 },
+          "nodes": 1,
+          "count": 1
+        }
+      },
+      "latencyFirstTurn": {
+        "first": { "n": 1, "min": 485.8, "median": 485.8, "max": 485.8 },
+        "total": { "n": 1, "min": 981.6, "median": 981.6, "max": 981.6 }
+      },
+      "latencyTurn21": {
+        "first": { "n": 1, "min": 284.8, "median": 284.8, "max": 284.8 },
+        "total": { "n": 1, "min": 781.6, "median": 781.6, "max": 781.6 }
+      },
+      "raw": {
+        "first": [
+          {
+            "slot": 1,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 113.4,
+            "firstMs": 485.8,
+            "totalMs": 981.6,
+            "maxGapMs": 137
+          }
+        ],
+        "same": [
+          {
+            "slot": 1,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 13.1,
+            "firstMs": 284.8,
+            "totalMs": 781.6,
+            "maxGapMs": 145.8
+          }
+        ]
+      },
+      "problems": [],
+      "lease": { "node": 0, "compositions": 1 },
+      "audit": { "problems": [], "files": 19, "logs": 1 },
+      "stats": {
+        "heapUsed": 99057560,
+        "heapTotal": 107835392,
+        "heapLimit": 3056599040,
+        "external": 4502553,
+        "contexts": 3,
+        "detached": 0,
+        "handles": { "PipeWrap": 5, "IntervalHistogram": 1 },
+        "listeners": {
+          "newListener": 4,
+          "removeListener": 3,
+          "warning": 1,
+          "internalMessage": 1,
+          "unhandledRejection": 1,
+          "uncaughtException": 1,
+          "disconnect": 1,
+          "message": 1,
+          "exit": 1
+        },
+        "cpu": { "user": 7477345, "system": 593668 }
+      }
+    },
+    {
+      "arm": "group",
+      "k": 10,
+      "round": 3,
+      "pids": {
+        "nodes": [30968],
+        "compositions": [30976, 30993, 30995, 30997, 30999, 31001, 31003, 31005, 31007, 31009]
+      },
+      "openMs": [248.9, 69.8, 55, 50.4, 42.3, 36.2, 41.6, 36.8, 41.9, 34.8],
+      "firstSlotMs": 1166.6,
+      "filledMs": 1575.7,
+      "stages": [
+        {
+          "stage": "剛開好",
+          "peak": {
+            "node": { "pss": 249257, "priv": 248792, "rss": 251612 },
+            "compositions": { "pss": 4946, "priv": 2996, "rss": 33612 },
+            "spawners": { "pss": 647, "priv": 576, "rss": 2336 },
+            "nodes": 1,
+            "count": 10
+          },
+          "idle": {
+            "node": { "pss": 249405, "priv": 248940, "rss": 251760 },
+            "compositions": { "pss": 4946, "priv": 2996, "rss": 33612 },
+            "spawners": { "pss": 647, "priv": 576, "rss": 2336 },
+            "nodes": 1,
+            "count": 10
+          },
+          "heapUsed": 103756416
+        },
+        {
+          "stage": "聊 1 輪",
+          "peak": {
+            "node": { "pss": 273005, "priv": 272284, "rss": 275616 },
+            "compositions": { "pss": 8818, "priv": 6844, "rss": 37584 },
+            "spawners": { "pss": 898, "priv": 824, "rss": 2648 },
+            "nodes": 1,
+            "count": 10
+          },
+          "idle": {
+            "node": { "pss": 222633, "priv": 221912, "rss": 225244 },
+            "compositions": { "pss": 8906, "priv": 6932, "rss": 37672 },
+            "spawners": { "pss": 966, "priv": 892, "rss": 2716 },
+            "nodes": 1,
+            "count": 10
+          },
+          "heapUsed": 105529576
+        },
+        {
+          "stage": "聊 20 輪",
+          "peak": {
+            "node": { "pss": 759029, "priv": 758308, "rss": 761640 },
+            "compositions": { "pss": 9562, "priv": 7588, "rss": 38328 },
+            "spawners": { "pss": 1070, "priv": 996, "rss": 2820 },
+            "nodes": 1,
+            "count": 10
+          },
+          "idle": {
+            "node": { "pss": 746405, "priv": 745684, "rss": 749016 },
+            "compositions": { "pss": 9562, "priv": 7588, "rss": 38328 },
+            "spawners": { "pss": 1070, "priv": 996, "rss": 2820 },
+            "nodes": 1,
+            "count": 10
+          },
+          "heapUsed": 182504880
+        }
+      ],
+      "afterGc": {
+        "heapUsed": 136865824,
+        "reading": {
+          "node": { "pss": 746405, "priv": 745684, "rss": 749016 },
+          "compositions": { "pss": 9562, "priv": 7588, "rss": 38328 },
+          "spawners": { "pss": 1070, "priv": 996, "rss": 2820 },
+          "nodes": 1,
+          "count": 10
+        }
+      },
+      "latencyFirstTurn": {
+        "first": { "n": 10, "min": 1124, "median": 1224.6, "max": 1237.8 },
+        "total": { "n": 10, "min": 1619, "median": 1717.7, "max": 1762.6 }
+      },
+      "latencyTurn21": {
+        "first": { "n": 10, "min": 657.5, "median": 671.8, "max": 685.4 },
+        "total": { "n": 10, "min": 1149.7, "median": 1206.7, "max": 1262 }
+      },
+      "raw": {
+        "first": [
+          {
+            "slot": 1,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 529.3,
+            "firstMs": 1237.8,
+            "totalMs": 1762.6,
+            "maxGapMs": 529.4
+          },
+          {
+            "slot": 2,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 512.3,
+            "firstMs": 1235,
+            "totalMs": 1757.1,
+            "maxGapMs": 512.4
+          },
+          {
+            "slot": 3,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 506.7,
+            "firstMs": 1226.3,
+            "totalMs": 1712.5,
+            "maxGapMs": 506.7
+          },
+          {
+            "slot": 4,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 507.1,
+            "firstMs": 1228.6,
+            "totalMs": 1722.8,
+            "maxGapMs": 507.1
+          },
+          {
+            "slot": 5,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 478,
+            "firstMs": 1222,
+            "totalMs": 1732.4,
+            "maxGapMs": 478
+          },
+          {
+            "slot": 6,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 517.4,
+            "firstMs": 1232.2,
+            "totalMs": 1742.7,
+            "maxGapMs": 517.5
+          },
+          {
+            "slot": 7,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 444,
+            "firstMs": 1193.5,
+            "totalMs": 1680.2,
+            "maxGapMs": 444.1
+          },
+          {
+            "slot": 8,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 486.2,
+            "firstMs": 1195.8,
+            "totalMs": 1689.4,
+            "maxGapMs": 486.3
+          },
+          {
+            "slot": 9,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 411.8,
+            "firstMs": 1124,
+            "totalMs": 1619,
+            "maxGapMs": 412
+          },
+          {
+            "slot": 10,
+            "turn": 1,
+            "outcome": "completed",
+            "acceptMs": 494.4,
+            "firstMs": 1222.9,
+            "totalMs": 1702.5,
+            "maxGapMs": 494.4
+          }
+        ],
+        "same": [
+          {
+            "slot": 1,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 21.4,
+            "firstMs": 668.2,
+            "totalMs": 1190.6,
+            "maxGapMs": 404.3
+          },
+          {
+            "slot": 2,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 37,
+            "firstMs": 657.5,
+            "totalMs": 1149.7,
+            "maxGapMs": 430.4
+          },
+          {
+            "slot": 3,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 49.6,
+            "firstMs": 659.6,
+            "totalMs": 1163.5,
+            "maxGapMs": 419.2
+          },
+          {
+            "slot": 4,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 134.4,
+            "firstMs": 685.4,
+            "totalMs": 1262,
+            "maxGapMs": 409
+          },
+          {
+            "slot": 5,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 61,
+            "firstMs": 665,
+            "totalMs": 1177,
+            "maxGapMs": 408.1
+          },
+          {
+            "slot": 6,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 73.7,
+            "firstMs": 678.2,
+            "totalMs": 1235.7,
+            "maxGapMs": 400
+          },
+          {
+            "slot": 7,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 85.2,
+            "firstMs": 670.4,
+            "totalMs": 1201.5,
+            "maxGapMs": 437.9
+          },
+          {
+            "slot": 8,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 96.4,
+            "firstMs": 673.3,
+            "totalMs": 1211.8,
+            "maxGapMs": 428.1
+          },
+          {
+            "slot": 9,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 107.9,
+            "firstMs": 675.7,
+            "totalMs": 1224.4,
+            "maxGapMs": 418.7
+          },
+          {
+            "slot": 10,
+            "turn": 21,
+            "outcome": "completed",
+            "acceptMs": 122.5,
+            "firstMs": 680.5,
+            "totalMs": 1247.7,
+            "maxGapMs": 413.8
+          }
+        ]
+      },
+      "problems": [],
+      "lease": { "node": 0, "compositions": 10 },
+      "audit": { "problems": [], "files": 190, "logs": 10 },
+      "stats": {
+        "heapUsed": 165483512,
+        "heapTotal": 239964160,
+        "heapLimit": 3056599040,
+        "external": 5475402,
+        "contexts": 3,
+        "detached": 0,
+        "handles": { "PipeWrap": 41, "IntervalHistogram": 1 },
+        "listeners": {
+          "newListener": 4,
+          "removeListener": 3,
+          "warning": 1,
+          "internalMessage": 1,
+          "unhandledRejection": 1,
+          "uncaughtException": 1,
+          "disconnect": 1,
+          "message": 1,
+          "exit": 1
+        },
+        "cpu": { "user": 37704326, "system": 2178918 }
+      }
+    }
+  ]
+}
