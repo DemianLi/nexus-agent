@@ -149,11 +149,28 @@ export interface ExpectedRow {
   readonly rating: string | null;
 }
 
+/** 測試寫得出來的欄位，每一種事件只有其中幾格。 */
+interface RawData {
+  readonly kind: string;
+  readonly text: string;
+  readonly inherited?: boolean;
+  readonly reason?: { readonly kind: string };
+  readonly turnSeq?: number;
+  readonly topic: string;
+  readonly topics?: readonly string[];
+  readonly status: string;
+  readonly modelCall?: number;
+  readonly callId?: string;
+  readonly messageId?: string;
+  readonly message: { readonly data: { readonly id: string; readonly content: string } };
+  readonly item: { readonly messageId: string; readonly rating: string };
+}
+
 interface RawEvent {
   readonly type: string;
   readonly seq: number;
   readonly time: number;
-  readonly data: Record<string, any>;
+  readonly data: RawData;
 }
 
 /** 直接讀一份日誌檔算出它的列，見檔頭。 */
@@ -281,6 +298,20 @@ function ratingOf(events: readonly RawEvent[], cut: number, own: readonly RawEve
   return current.includes('negative') ? 'negative' : 'positive';
 }
 
+interface TableRow {
+  readonly id: number;
+  readonly thread_id: string;
+  readonly turn_seq: number;
+  readonly asked_at: number;
+  readonly outcome: string;
+  readonly question: string;
+  readonly answer: string;
+  readonly wait_ms: number | null;
+  readonly status: string | null;
+  readonly label_source: string | null;
+  readonly rating: string | null;
+}
+
 /** 表裡現在的每一列，鍵是 thread id，照題目的先後。 */
 export function rowsInTable(file: string): Record<string, readonly ExpectedRow[]> {
   const db = new DatabaseSync(file, { readOnly: true });
@@ -292,20 +323,20 @@ export function rowsInTable(file: string): Record<string, readonly ExpectedRow[]
            JOIN threads h ON h.id = t.thread JOIN turn_text x ON x.turn = t.id
          ORDER BY h.thread_id, t.turn_seq`,
       )
-      .all() as Record<string, any>[];
+      .all() as unknown as TableRow[];
     const byThread: Record<string, ExpectedRow[]> = {};
     for (const row of rows) {
-      (byThread[row['thread_id']] ??= []).push({
-        turnSeq: row['turn_seq'],
-        askedAt: row['asked_at'],
-        outcome: row['outcome'],
-        question: row['question'],
-        answer: row['answer'],
-        waitMs: row['wait_ms'],
-        topics: (topics.all(row['id']) as { topic: string }[]).map(({ topic }) => topic),
-        status: row['status'],
-        source: row['label_source'],
-        rating: row['rating'],
+      (byThread[row.thread_id] ??= []).push({
+        turnSeq: row.turn_seq,
+        askedAt: row.asked_at,
+        outcome: row.outcome,
+        question: row.question,
+        answer: row.answer,
+        waitMs: row.wait_ms,
+        topics: (topics.all(row.id) as { topic: string }[]).map(({ topic }) => topic),
+        status: row.status,
+        source: row.label_source,
+        rating: row.rating,
       });
     }
     return byThread;

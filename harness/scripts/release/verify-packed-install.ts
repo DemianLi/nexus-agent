@@ -17,7 +17,7 @@
  * 5. 假模型跑一輪 `lib/cli.js`：會話 header 的 `build.commit` 等於戳記——已安裝的樹沒有 git，戳記是唯一的來源（PM 補驗收）；
  *    戳記本身也查：`commit` 是非空字串、`dirty` 是 `false`（本機驗沒 commit 的改動加 `--allow-dirty`，CI 不加）；
  * 6. 起一次 `lib/serve.js --port 0 --process-model single`：印出網址、啟動日誌講的 grep 用的 ripgrep 在**安裝樹裡**（不是宿主 `PATH` 上的）、
- *    首頁 200 且是網頁 index、Linux 上第二台 serve 被 home 鎖拒絕、安裝樹裡沒有 pnpm／tsx 行程、`SIGTERM` 後 exit 0；
+ *    首頁 200 且是網頁 index、統計表的 worker 建好表（`turn-stats-probe.ts`）、Linux 上第二台 serve 被 home 鎖拒絕、安裝樹裡沒有 pnpm／tsx 行程、`SIGTERM` 後 exit 0；
  * 7. **只在 Linux**（[#2657](https://github.com/DemianLi/nexus-agent/issues/2657)、[#3956](https://github.com/DemianLi/nexus-agent/issues/3956)）：同一個 `lib/serve.js` 帶 `--process-model per-thread` 起，
  *    監督行程、宿主與組合行程用產物自己的那幾支（啟動器從安裝樹往上找 `native/`，不寫 `supervisorBinary`）。**開、關 `composition` 各跑一輪，home 各自一份**：
  *    開著那輪組合行程要跑著；關著那輪它要沒在跑。兩輪其餘檢查相同：跟步驟 6 同一套（第二台 serve 被 home 鎖拒絕那一條不查），
@@ -74,6 +74,7 @@ import {
   collectPayloadViolations,
   walkInstalledGraph,
 } from './payload.js';
+import { turnStatsProblems } from '../turn-stats-probe.js';
 import { ROOT } from '../workspace-packages.js';
 import {
   installedLicenseProblems,
@@ -687,8 +688,10 @@ export async function verifyPackedInstall(
 
     // 6. serve
     // spawner 只在 Linux 出貨，其他平台拿不到 home 鎖，第二台擋不下來。
-    const whileServing = async (): Promise<string[]> =>
-      process.platform === 'linux' ? secondServe(root, work, env) : [];
+    const whileServing = async (): Promise<string[]> => [
+      ...(process.platform === 'linux' ? await secondServe(root, work, env) : []),
+      ...(await turnStatsProblems(join(home, '.nexus-agent'))),
+    ];
     problems.push(
       ...(await smokeInstalledServe(root, work, env, scratch, {}, whileServing, [
         '--process-model',
@@ -928,7 +931,7 @@ async function smokeInstalledPerThread(
       await new Promise((resolve) => setTimeout(resolve, 200));
       problems = check(pid);
     }
-    return problems;
+    return [...problems, ...(await turnStatsProblems(join(home, '.nexus-agent')))];
   };
   return smokeInstalledServe(root, work, cleanEnv(home), scratch, {}, whileServing, args);
 }
