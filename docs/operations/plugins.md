@@ -46,13 +46,13 @@
 
 2. 找到你要的 `id`。`# ==` 開頭的行寫著這一段來自哪個檔、被哪個檔改過。
 
-想知道哪些改動還沒生效，先裝 `jq`，再看 serve 寫的對照檔：
+想知道哪些改動還沒生效，先裝 `jq`。開一條新對話並送出一句話，讓 serve 更新對照檔，再看它：
 
 ```bash
 sudo jq '.rows[] | select(.sync != "same")' /var/lib/nexus-agent/plugin-snapshot.json
 ```
 
-`next-thread` 是新對話就會用，`restart` 是要重啟 serve。
+`next-thread` 是新對話就會用，`restart` 是要重啟 serve。組合模式（Linux 出貨就是）下，沒停用的 MCP 列只要改過設定、是新增的，或啟動時停用、現在啟用，就是 `restart`。
 
 ## 停用或啟用一列
 
@@ -71,7 +71,7 @@ sudo jq '.rows[] | select(.sync != "same")' /var/lib/nexus-agent/plugin-snapshot
 2. 看 `生效：` 那一行。
 
    - 寫「新對話生效」：開一條新對話就會用。已經開著的對話不變。
-   - 寫「待重啟」：[重啟 serve](#重啟-serve)。
+   - 寫「待重啟」：[重啟 serve](#重啟-serve)。組合模式開著時，MCP 列除了停用以外都是這一種，因為 MCP server 只照 serve 啟動時的名單連。組合模式是指 `process-model` 那一列寫 `mode: per-thread` 加 `composition: true`。`nexus-plugin` 照疊好的設定判斷（含你帶的 `--patch`），看不到 serve 啟動時的 `--process-model`；serve 另外帶了這個旗標就以旗標為準。指令也看不到 serve 啟動時的清單，例如啟動時就開著的列停用再啟用，它照樣講待重啟。要確認是不是真的要重啟，照[看現在的清單](#看現在的清單)先更新對照檔再看，那一列是 `restart` 才要。
    - 寫「被 --patch 蓋掉」：改那個 `--patch` 檔才有用。
 
 3. 看到「沒有 plugin-snapshot.json」的警告，表示 serve 沒跑過，或你改到別的 home。先確認 `NEXUS_AGENT_HOME` 跟 serve 用的一樣。
@@ -346,7 +346,7 @@ patch 檔的改動不會記進變更紀錄。能用 `nexus-plugin` 改的，就�
    sudo jq -r '.rows[] | select(.id == "mcp-crm") | .live[]? | select(.current | not) | .threads[]' /var/lib/nexus-agent/plugin-snapshot.json
    ```
 
-3. 請那些人開新對話，或[重啟 serve](#重啟-serve)。
+3. 請那些人開新對話，或[重啟 serve](#重啟-serve)。那一列的 `sync` 是 `restart` 時，只有重啟有用。
 
 想讓一條對話從頭到尾都用同一份設定，把 `thread-capacity` 的 `idleEvictAfterMs` 設成 0。不然它閒置被收掉後，再打開就會用新的設定。
 

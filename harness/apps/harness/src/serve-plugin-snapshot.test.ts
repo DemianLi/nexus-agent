@@ -93,6 +93,23 @@ describe('serve 的對照快照檔（#1406）', () => {
     expect(summary[0]).toContain(h.snapshotPath);
   }, 60000);
 
+  it('設定寫組合模式、serve 實際跑 single：改了 MCP 列仍是 next-thread（#4181）', async () => {
+    const h = home();
+    const mcp = (path: string): string =>
+      [
+        '- insert:',
+        '    - id: mcp',
+        "      name: '@nexus/plugin-mcp'",
+        `      config: { serverName: notes, connection: { transport: http, url: 'http://127.0.0.1:1/${path}' } }`,
+        '',
+      ].join('\n');
+    h.patch(mcp('a'));
+    const server = await start(h.env, []);
+    h.patch(mcp('b'));
+    expect(await say(server, 'a')).toBeUndefined();
+    expect(h.snapshot().rows.find((row) => row.id === 'mcp')?.sync).toBe('next-thread');
+  }, 60000);
+
   it('兩條對話之間改 home 層：重讀後的檔把起動期讀的列標 restart、組裝期的標 next-thread', async () => {
     const h = home();
     const lines: string[] = [];
