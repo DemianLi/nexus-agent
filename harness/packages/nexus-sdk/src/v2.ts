@@ -95,7 +95,7 @@ export interface EventsHandle<E, N extends keyof E> {
   /**
    * 掛一位監聽者；派發方式照那個事件的宣告。只收 manifest 的 `subscribes` 列的名字，其他回 `Denied`。
    *
-   * @returns 撤掉這一筆的函式。列卸載時也會撤掉。
+   * @returns 退訂這一筆的函式，開著的對話也撤。沒退訂的在停用或拿掉那一列時撤；只換設定時，開著的對話沿用到收掉為止。
    */
   on<K extends N>(name: K, listener: E[K]): () => void;
 }

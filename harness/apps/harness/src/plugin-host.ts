@@ -9,15 +9,7 @@ import {
   TOOL_RESULT_PRUNE_SERVICE,
   WORKSPACE_CHANGES_SERVICE,
 } from '@nexus/core';
-import type {
-  CommandDefinition,
-  EventName,
-  EventRegistrationPoint,
-  Events,
-  ProjectionUnit,
-  SessionLog,
-  SessionStore,
-} from '@nexus/core';
+import type { CommandDefinition, ProjectionUnit, SessionLog, SessionStore } from '@nexus/core';
 import { feedbackToken } from '@nexus/feedback';
 import { SANDBOX_MODE_SERVICE_RANGE, sandboxModeToken } from '@nexus/fs';
 import { goalsToken } from '@nexus/goal';
@@ -156,33 +148,6 @@ export interface AdoptedService {
   readonly value: object;
 }
 
-export class KernelSubscription<K extends EventName> implements SubscriptionContribution {
-  readonly #attached = new Set<() => void>();
-  #released = false;
-
-  constructor(
-    readonly source: string,
-    readonly name: K,
-    private readonly listener: Events[K],
-  ) {}
-
-  attach(events: EventRegistrationPoint): () => void {
-    if (this.#released) return () => undefined;
-    const undo = events.on(this.name, this.listener);
-    this.#attached.add(undo);
-    return () => {
-      this.#attached.delete(undo);
-      undo();
-    };
-  }
-
-  release(): void {
-    this.#released = true;
-    for (const undo of this.#attached) undo();
-    this.#attached.clear();
-  }
-}
-
 /** 契約版本不在宿主要的範圍裡時的訊息；沒有問題回 `undefined`。 */
 export function hostRangeProblem(
   token: ServiceToken<unknown>,
@@ -224,6 +189,8 @@ export interface TreeRowInput {
   readonly module: string;
   /** 相容層疊完之後這一列是停用的（含設定驗不過被標成停用）。 */
   readonly disabled: boolean;
+  /** {@link disabled} 只因為設定驗不過：清單沒有停用它，開著的對話留著它的事件監聽。 */
+  readonly configRejected?: true;
   /** 相容層疊完之後這一列的 `config`（原始的，沒驗過）。 */
   readonly config: unknown;
   /**
