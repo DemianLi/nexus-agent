@@ -245,11 +245,15 @@ impl Kernel {
     }
 
     fn policy_scope(&self, reader: Reader, uid: u64) -> Option<Scope> {
+        let imp = self.store.get(uid)?;
+        self.scope_between(reader, imp.name, imp.owner)
+    }
+
+    fn scope_between(&self, reader: Reader, service: &str, owner: FiberId) -> Option<Scope> {
         let Some(policy) = &self.grants.policy else {
             return Some(Scope::all());
         };
-        let imp = self.store.get(uid)?;
-        let provider = self.fiber(imp.owner)?;
+        let provider = self.fiber(owner)?;
         let consumer = match reader {
             Reader::Host => None,
             Reader::Fiber(id) => Some(self.fiber(id).filter(|_| self.host_authored(id))?),
@@ -265,17 +269,27 @@ impl Kernel {
                     }
                     _ => false,
                 };
-                who && rule.service == imp.name
+                who && rule.service == service
                     && rule
                         .provider
                         .as_ref()
-                        .is_none_or(|p| *p == provider.name && self.host_authored(imp.owner))
+                        .is_none_or(|p| *p == provider.name && self.host_authored(owner))
             })
             .map(|rule| rule.scope.clone())
     }
 
     pub(crate) fn policy_allows(&self, consumer: FiberId, uid: u64) -> bool {
         self.grants.policy.is_none() || self.policy_scope(Reader::Fiber(consumer), uid).is_some()
+    }
+
+    pub(crate) fn policy_allows_row(
+        &self,
+        consumer: FiberId,
+        service: &str,
+        provider: FiberId,
+    ) -> bool {
+        self.scope_between(Reader::Fiber(consumer), service, provider)
+            .is_some()
     }
 
     pub(crate) fn host_allows(&self, uid: u64) -> bool {
