@@ -680,8 +680,11 @@ if (SCENARIO === 'memory') {
   for (let round = 1; round <= R; round += 1) {
     // 每一輪換起點、隔輪倒著走，同一臂不會總排在同一個位置。
     const shifted = [...arms.slice(round - 1), ...arms.slice(0, round - 1)];
-    for (const [arm, k] of round % 2 === 0 ? shifted.reverse() : shifted)
-      await memory(arm, k, round);
+    for (const [arm, k] of round % 2 === 0 ? shifted.reverse() : shifted) {
+      const wanted = process.env.ARMS?.split(',');
+      if (wanted === undefined || wanted.includes(`${arm}-${String(k)}`))
+        await memory(arm, k, round);
+    }
   }
 }
 if (SCENARIO === 'fault') {

@@ -248,6 +248,7 @@ const capacityRow = (more = ''): string => `- id: thread-capacity
     maxProcesses: 50
     warmProcesses: 0
     idleEvictAfterMs: 0
+    readOnlyIdleEvictAfterMs: 0
 ${more}`;
 
 /** 這個驅動跑在 tsx 底下；被量的行程拿掉 loader 設定，是純 node。 */
