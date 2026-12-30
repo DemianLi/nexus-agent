@@ -3,6 +3,7 @@
  * serve 日誌與稽核檔，再用同一個 home 重啟一次。檔名不是 `.test.ts`，平常選不到它。
  */
 
+import { rmSync } from 'node:fs';
 import { appendFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
@@ -41,6 +42,8 @@ it.each(['probe-passing', 'probe-failing'])(
     const again = await start([{ content: '好' }], '', undefined, [], {
       dir: dirname(dirname(running.home)),
     });
+    // 比夾具收尾時掛的那個早登記，所以先跑：憑證檔的值要在停行程之前就讀好。
+    again.child.once('exit', () => rmSync(join(again.home, CREDENTIALS_FILE)));
     await again.loginUrl(1);
     expect(name).toBe('probe-passing');
   },
