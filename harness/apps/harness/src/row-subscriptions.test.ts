@@ -102,4 +102,12 @@ describe('一棵樹的事件訂閱', () => {
     expect(bus.count('agent/turn-stopping')).toBe(0);
     expect(subscriptions.attachedOf(ROW)).toBe(0);
   });
+
+  it('還沒有對話拿過快照就自己退訂：之後的對話不掛', () => {
+    const subscriptions = new RowSubscriptions();
+    subscriptions.sync({ rows: [row()] });
+    const end = subscriptions.add(ROW, 'tools/result', () => undefined);
+    end('plugin');
+    expect(subscriptions.contributionsOf(ROW)).toEqual([]);
+  });
 });

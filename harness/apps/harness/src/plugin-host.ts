@@ -43,8 +43,7 @@ const NAMESPACE = `${INCLUDE_ROW_ID}:`;
 export const treeId = (id: string): string => `${NAMESPACE}${id}`;
 
 /** {@link treeId} 的反向，給訊息用。 */
-export const rowIdOf = (source: string): string =>
-  source.startsWith(NAMESPACE) ? source.slice(NAMESPACE.length) : source;
+export const rowIdOf = (source: string): string => source.slice(NAMESPACE.length);
 
 /**
  * 宿主從樹上讀的服務的契約範圍（#1456 Q2 (a)）：**插件提供、宿主消費**的那一類。

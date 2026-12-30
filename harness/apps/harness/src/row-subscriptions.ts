@@ -94,7 +94,7 @@ export class RowSubscriptions {
     const enabled = rows.filter((row) => !row.disabled || row.configRejected === true);
     const modules = new Map([...enabled, ...unloadable].map((row) => [treeId(row.id), row.module]));
     for (const [source, span] of this.#spans) {
-      if (modules.has(source) && modules.get(source) === this.#modules.get(source)) continue;
+      if (modules.get(source) === this.#modules.get(source)) continue;
       this.#spans.delete(source);
       span.end();
     }

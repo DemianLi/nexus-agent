@@ -129,9 +129,30 @@ describe('帶 next() 的事件', () => {
       one.bus.waterfall('tools/execute', {}, async () => 1) as Promise<unknown>,
     ).rejects.toThrow('第二次 next()');
   });
+
+  it('第二次 next() 被拒之後才過期：回的是第一次的結果', async () => {
+    const one = bench('tools/execute', async (_exec: unknown, next: Next) => {
+      await next();
+      try {
+        await next();
+      } catch {
+        throw expired(one.row);
+      }
+    });
+    expect(await one.bus.waterfall('tools/execute', {}, async () => 1)).toBe(1);
+    expect(one.reported).toHaveLength(1);
+  });
 });
 
 describe('不帶 next() 的事件', () => {
+  it('沒拋錯的照常：回什麼就是什麼，不回也行', async () => {
+    for (const returned of [undefined, null, '收下了']) {
+      const one = bench('agent/turn-stopping', () => returned);
+      expect(await one.bus.serial('agent/turn-stopping', {})).toBe(returned ?? undefined);
+      expect(one.reported).toEqual([]);
+    }
+  });
+
   it('過期當作沒有這一位；別的錯照拋', async () => {
     for (const later of [true, false]) {
       const one = bench('agent/turn-stopping', () => {
@@ -152,117 +173,51 @@ describe('不帶 next() 的事件', () => {
 describe('llm/stream：交回的是串流', () => {
   type Stream = () => AsyncIterable<string>;
 
-  function source(fail?: Error) {
-    const seen = { starts: 0, closed: 0 };
-    async function* chunks() {
-      seen.starts += 1;
-      try {
-        yield 'a';
-        yield 'b';
-        if (fail !== undefined) throw fail;
-        yield 'c';
-      } finally {
-        seen.closed += 1;
-      }
-    }
-    return { seen, chunks };
+  async function* chunks() {
+    yield 'a';
+    yield 'b';
   }
-
-  async function read(stream: unknown, into: string[] = []): Promise<string[]> {
-    for await (const chunk of stream as AsyncIterable<string>) into.push(chunk);
-    return into;
-  }
-
-  it('第一塊之前過期：整段照送', async () => {
-    const { seen, chunks } = source();
-    const one = bench('llm/stream', async function* (_payload: unknown, next: Stream) {
-      if (one.row.aborted) throw expired(one.row);
-      yield* next();
-    });
-    expect(await read(one.bus.waterfall('llm/stream', {}, chunks))).toEqual(['a', 'b', 'c']);
-    expect(seen).toEqual({ starts: 1, closed: 1 });
-    expect(one.reported).toHaveLength(1);
-  });
-
-  it('送到一半過期：從還沒送出去的那一塊接著送，不重叫模型', async () => {
-    const { seen, chunks } = source();
-    const one = bench('llm/stream', async function* (_payload: unknown, next: Stream) {
-      for await (const chunk of next()) {
-        if (chunk === 'b') throw expired(one.row);
-        yield chunk;
-      }
-    });
-    expect(await read(one.bus.waterfall('llm/stream', {}, chunks))).toEqual(['a', 'b', 'c']);
-    expect(seen).toEqual({ starts: 1, closed: 1 });
-    expect(one.reported).toHaveLength(1);
-  });
-
-  it('監聽改寫過送出的塊：照塊數接，不重送也不漏', async () => {
-    const { chunks } = source();
-    const one = bench('llm/stream', async function* (_payload: unknown, next: Stream) {
-      for await (const chunk of next()) {
-        if (chunk === 'b') throw expired(one.row);
-        yield chunk.toUpperCase();
-      }
-    });
-    expect(await read(one.bus.waterfall('llm/stream', {}, chunks))).toEqual(['A', 'b', 'c']);
-  });
-
-  it('叫過 next() 當場拋：照送那一段', async () => {
-    const { seen, chunks } = source();
-    const one = bench('llm/stream', (_payload: unknown, next: Stream) => {
-      next();
-      throw expired(one.row);
-    });
-    expect(await read(one.bus.waterfall('llm/stream', {}, chunks))).toEqual(['a', 'b', 'c']);
-    expect(seen).toEqual({ starts: 1, closed: 1 });
-  });
-
-  it('模型那一段自己壞了：拋模型的錯，已經送出的留著', async () => {
-    const broken = new Error('模型斷了');
-    const { chunks } = source(broken);
-    const one = bench('llm/stream', async function* (_payload: unknown, next: Stream) {
-      try {
-        yield* next();
-      } catch {
-        throw expired(one.row);
-      }
-    });
-    const got: string[] = [];
-    await expect(read(one.bus.waterfall('llm/stream', {}, chunks), got)).rejects.toBe(broken);
-    expect(got).toEqual(['a', 'b']);
-  });
 
   it.each([
-    ['還掛著', false],
-    ['已經卸載', true],
-  ])('讀的那一側提早停（列%s）：來源關掉一次', async (_label, unloaded) => {
-    const { seen, chunks } = source();
-    const one = bench('llm/stream', (_payload: unknown, next: Stream) => next(), unloaded);
-    for await (const chunk of one.bus.waterfall(
-      'llm/stream',
-      {},
-      chunks,
-    ) as AsyncIterable<string>) {
-      expect(chunk).toBe('a');
-      break;
-    }
-    expect(seen).toEqual({ starts: 1, closed: 1 });
+    ['還沒叫 next()', false],
+    ['叫過 next()', true],
+  ])('交回串流之前過期（%s）：原樣交出後面那一段，不重叫', (_label, called) => {
+    const inner = chunks();
+    let runs = 0;
+    const one = bench('llm/stream', (_payload: unknown, next: Stream) => {
+      if (called) next();
+      throw expired(one.row);
+    });
+    const downstream = () => {
+      runs += 1;
+      return inner;
+    };
+    expect(one.bus.waterfall('llm/stream', {}, downstream)).toBe(inner);
+    expect(runs).toBe(1);
+    expect(one.reported).toHaveLength(1);
   });
 
-  it('列還掛著、監聽自己提早收：來源當場關', async () => {
-    const { seen, chunks } = source();
+  it('串流交出去之後才過期：串流沒有包過，錯照原樣拋出、不算監聽過期', async () => {
+    async function* broken(row: AbortSignal, next: Stream) {
+      for await (const chunk of next()) {
+        yield chunk;
+        throw expired(row);
+      }
+    }
+    let handed: unknown;
     const one = bench(
       'llm/stream',
-      async function* (_payload: unknown, next: Stream) {
-        for await (const chunk of next()) {
-          yield chunk;
-          break;
-        }
-        yield `closed:${String(seen.closed)}`;
-      },
-      false,
+      (_payload: unknown, next: Stream) => (handed = broken(one.row, next)),
     );
-    expect(await read(one.bus.waterfall('llm/stream', {}, chunks))).toEqual(['a', 'closed:1']);
+    const stream = one.bus.waterfall('llm/stream', {}, chunks) as AsyncIterable<string>;
+    expect(stream).toBe(handed);
+    const got: string[] = [];
+    await expect(
+      (async () => {
+        for await (const chunk of stream) got.push(chunk);
+      })(),
+    ).rejects.toBeInstanceOf(ExpiredHandleError);
+    expect(got).toEqual(['a']);
+    expect(one.reported).toEqual([]);
   });
 });
