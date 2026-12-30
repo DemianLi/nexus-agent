@@ -1,0 +1,5 @@
+{"meta":{"scenario": "many", "node": "v22.24.0", "flags": ["--max-old-space-size=2867"], "llm": {"requests": 0, "bad": [], "mixed": []}},
+"runs":[
+{"kind":"many","turns":93,"n":6,"round":1,"steps":[{"i":1,"logMiB":100,"ms":4057,"outcome":"開了","nodeAlive":true,"rssMiB":585},{"i":2,"logMiB":100,"ms":4089,"outcome":"開了","nodeAlive":true,"rssMiB":946},{"i":3,"logMiB":100,"ms":3815,"outcome":"開了","nodeAlive":true,"rssMiB":1104},{"i":4,"logMiB":100,"ms":3816,"outcome":"開了","nodeAlive":true,"rssMiB":1248},{"i":5,"logMiB":100,"ms":4236,"outcome":"開了","nodeAlive":true,"rssMiB":1424},{"i":6,"logMiB":100,"ms":4069,"outcome":"開了","nodeAlive":true,"rssMiB":1562}]},
+{"kind":"many","turns":93,"n":6,"round":2,"steps":[{"i":1,"logMiB":100,"ms":4290,"outcome":"開了","nodeAlive":true,"rssMiB":591},{"i":2,"logMiB":100,"ms":3900,"outcome":"開了","nodeAlive":true,"rssMiB":946},{"i":3,"logMiB":100,"ms":3798,"outcome":"開了","nodeAlive":true,"rssMiB":1103},{"i":4,"logMiB":100,"ms":3891,"outcome":"開了","nodeAlive":true,"rssMiB":1252},{"i":5,"logMiB":100,"ms":4040,"outcome":"開了","nodeAlive":true,"rssMiB":1425},{"i":6,"logMiB":100,"ms":3864,"outcome":"開了","nodeAlive":true,"rssMiB":1563}]}
+]}
