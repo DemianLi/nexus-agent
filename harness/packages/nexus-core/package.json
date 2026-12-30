@@ -8,6 +8,7 @@
     ".": "./lib/index.js",
     "./approval-gate": "./lib/approval.js",
     "./session-checkpoint-policy": "./lib/session-checkpoint-policy.js",
+    "./session-files": "./lib/session-files.js",
     "./session-persistence": "./lib/session-persistence.js",
     "./src/*": "./src/*",
     "./package.json": "./package.json"

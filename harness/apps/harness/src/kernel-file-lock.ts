@@ -34,7 +34,7 @@ import { open, stat } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { constants } from 'node:os';
 
-import { errorChain } from '@nexus/core';
+import { errorChain } from '@nexus/core/session-files';
 
 import { findSpawnerBinary } from './tool-launcher.js';
 

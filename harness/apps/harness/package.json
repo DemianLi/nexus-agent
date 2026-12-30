@@ -15,7 +15,8 @@
   },
   "exports": {
     "./front-process": "./lib/front-process.js",
-    "./conversation-process": "./lib/conversation-process.js"
+    "./conversation-process": "./lib/conversation-process.js",
+    "./turn-stats/turn-stats-worker": "./lib/turn-stats/turn-stats-worker.js"
   },
   "imports": {
     "#settings/*": "./lib/settings/*.js"

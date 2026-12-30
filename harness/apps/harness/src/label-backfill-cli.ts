@@ -12,11 +12,13 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
 import { resolveHarnessHome } from './harness-home.js';
+import { isCalendarDate, ZonedCalendar } from './calendar-day.js';
 import { HARNESS_VERSION } from './harness-version.js';
 import {
   BACKFILL_ALIVE_FILE,
   BACKFILL_POLL_MS,
   LABEL_BACKFILL_DIR,
+  parseAlive,
 } from './turn-labels/label-backfill-spool.js';
 import type { BackfillReport } from './turn-labels/label-backfill-spool.js';
 
@@ -26,15 +28,17 @@ export const LABEL_BACKFILL_CLI_USAGE = `用法：label-backfill --from <時間>
 其他有標籤或人工更正的不重送，重跑是安全的。
 
 選項：
-  --from <時間>             含。ISO 8601 日期（2026-12-01，當天 00:00 UTC）或時刻（2026-12-01T08:00:00+08:00）
-  --to <時間>               不含。格式同上
+  --from <時間>             含。ISO 8601 日期（2026-12-01，當天 00:00）或時刻（2026-12-01T08:00:00+08:00）
+  --to <時間>               不含。格式同上；只寫日期就是到前一天為止
   --dry-run                 只數要送幾個分類請求、幾條 thread，不送
   --timeout-ms <毫秒>       等 serve 做完的上限，預設 3600000（一小時）
   --help                    印這段話
   --version                 印這個 harness 的版本就退出
 
 要先有一個跑著的 serve：同一個 $NEXUS_AGENT_HOME（沒設就是 ~/.nexus-agent）、帶 --live、turn-label-llm 那一列開著。
-誰擁有那個 home，誰就能交。`;
+誰擁有那個 home，誰就能交。
+
+只寫日期時照那個 serve 的統計時區換算（turn-stats 那一列的 timeZone，出廠 Asia/Taipei）。`;
 
 export interface LabelBackfillCliOptions {
   readonly argv: readonly string[];
@@ -50,18 +54,31 @@ class UsageError extends Error {}
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/u;
 
-/** 讀一個時間：只有日期當 UTC 那天的 00:00。 */
-export function parseInstant(text: string, flag: string): number {
-  const value = Date.parse(DATE_ONLY.test(text) ? `${text}T00:00:00Z` : text);
-  if (Number.isNaN(value) || !/^\d{4}-\d{2}-\d{2}/u.test(text)) {
-    throw new UsageError(`${flag} 不是 ISO 8601 的日期或時刻：${text}`);
-  }
-  return value;
+/** 讀一個時間：只有日期就是那一天在 `timeZone` 開始的時刻。 */
+export function parseInstant(text: string, flag: string, timeZone: string): number {
+  const valid = DATE_ONLY.test(text)
+    ? isCalendarDate(text)
+    : /^\d{4}-\d{2}-\d{2}/u.test(text) && !Number.isNaN(Date.parse(text));
+  if (!valid) throw new UsageError(`${flag} 不是 ISO 8601 的日期或時刻：${text}`);
+  return DATE_ONLY.test(text) ? new ZonedCalendar(timeZone).startOf(text) : Date.parse(text);
+}
+
+/** 兩頭換成時刻。 */
+function rangeIn(
+  { from, to }: { readonly from: string; readonly to: string },
+  timeZone: string,
+): { readonly from: number; readonly to: number } {
+  const range = {
+    from: parseInstant(from, '--from', timeZone),
+    to: parseInstant(to, '--to', timeZone),
+  };
+  if (range.from >= range.to) throw new UsageError('--from 要早於 --to。');
+  return range;
 }
 
 function parse(
   argv: readonly string[],
-): 'help' | 'version' | { from: number; to: number; dryRun: boolean; timeoutMs: number } {
+): 'help' | 'version' | { from: string; to: string; dryRun: boolean; timeoutMs: number } {
   let values;
   try {
     ({ values } = parseArgs({
@@ -85,26 +102,31 @@ function parse(
   if (values.from === undefined || values.to === undefined) {
     throw new UsageError('要給 --from 與 --to。');
   }
-  const from = parseInstant(values.from, '--from');
-  const to = parseInstant(values.to, '--to');
-  if (from >= to) throw new UsageError('--from 要早於 --to。');
+  // 寫法不對的當場講，不必等有 serve；時區問到了才換算。
+  parseInstant(values.from, '--from', 'UTC');
+  parseInstant(values.to, '--to', 'UTC');
+  // 兩頭同一種寫法時，先後不看時區。
+  if (DATE_ONLY.test(values.from) === DATE_ONLY.test(values.to)) {
+    rangeIn({ from: values.from, to: values.to }, 'UTC');
+  }
   const timeoutMs = values['timeout-ms'] === undefined ? 3_600_000 : Number(values['timeout-ms']);
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0) {
     throw new UsageError('--timeout-ms 要是正整數。');
   }
-  return { from, to, dryRun: values['dry-run'] === true, timeoutMs };
+  return { from: values.from, to: values.to, dryRun: values['dry-run'] === true, timeoutMs };
 }
 
-/** 有沒有一個開了每輪標籤的 serve 在收件：它寫的 pid 還活著，而且最近寫過。 */
-async function serveAlive(dir: string, pollMs: number): Promise<boolean> {
+/** 有沒有一個開了每輪標籤的 serve 在收件：它寫的 pid 還活著，而且最近寫過。有就回它的統計時區。 */
+async function servingTimeZone(dir: string, pollMs: number): Promise<string | undefined> {
   const file = join(dir, BACKFILL_ALIVE_FILE);
   try {
     const [text, info] = await Promise.all([readFile(file, 'utf8'), stat(file)]);
-    if (Date.now() - info.mtimeMs > pollMs * 5) return false;
-    process.kill(Number.parseInt(text, 10), 0);
-    return true;
+    const alive = parseAlive(text);
+    if (alive === undefined || Date.now() - info.mtimeMs > pollMs * 5) return undefined;
+    process.kill(alive.pid, 0);
+    return alive.timeZone;
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -134,20 +156,28 @@ export async function runLabelBackfillCli(options: LabelBackfillCliOptions): Pro
   }
   const pollMs = options.pollMs ?? BACKFILL_POLL_MS;
   const dir = join(resolveHarnessHome(options.env ?? process.env), LABEL_BACKFILL_DIR);
-  if (!(await serveAlive(dir, pollMs))) {
+  const timeZone = await servingTimeZone(dir, pollMs);
+  if (timeZone === undefined) {
     printer.error(
       '沒有一個開了每輪標籤的 serve 在收件：先用同一個 home 起 serve（帶 --live、turn-label-llm 那一列開著），再補。',
     );
     return 1;
   }
+  let range;
+  try {
+    range = rangeIn(parsed, timeZone);
+  } catch (error) {
+    if (!(error instanceof UsageError)) throw error;
+    printer.error(error.message);
+    return 2;
+  }
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const id = `${new Date().toISOString().replace(/[:.]/gu, '-')}-${randomUUID()}`;
   const staged = join(dir, `.${id}.tmp`);
-  await writeFile(
-    staged,
-    JSON.stringify({ from: parsed.from, to: parsed.to, dryRun: parsed.dryRun }),
-    { mode: 0o600, flag: 'wx' },
-  );
+  await writeFile(staged, JSON.stringify({ ...range, dryRun: parsed.dryRun }), {
+    mode: 0o600,
+    flag: 'wx',
+  });
   await rename(staged, join(dir, `${id}.request.json`));
   const resultFile = join(dir, `${id}.result.json`);
   const deadline = Date.now() + parsed.timeoutMs;
@@ -168,7 +198,7 @@ export async function runLabelBackfillCli(options: LabelBackfillCliOptions): Pro
       for (const line of report.errors) printer.error(`沒補到：${line}`);
       return 0;
     }
-    if (!(await serveAlive(dir, pollMs))) {
+    if ((await servingTimeZone(dir, pollMs)) === undefined) {
       // 請求不收回：同一個 home 的 serve 再起來會撿（做到一半的也會放回去重做）。
       printer.error(
         `serve 不在收件了（心跳停了）；這份補標留在交件匣，同一個 home 的 serve 再起來會接著做，結果留在 ${resultFile}。`,

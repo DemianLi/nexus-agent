@@ -93,6 +93,7 @@ const REQUIRED_FILES = [
   'lib/docker-check.js',
   'lib/front-process.js',
   'lib/conversation-process.js',
+  'lib/turn-stats/turn-stats-worker.js',
 ] as const;
 
 /**

@@ -42,7 +42,7 @@ import {
 } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 
-import { isSubagentSessionHeader, sessionDirectoryName } from '@nexus/core';
+import { isSubagentSessionHeader, sessionDirectoryName } from '@nexus/core/session-files';
 
 import { ACCOUNT_ROLES, type AccountRole } from './accounts/account-file.js';
 import { isMissing, syncDirectory, syncPath, writeAtomic } from './atomic-file.js';

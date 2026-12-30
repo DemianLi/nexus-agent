@@ -45,6 +45,7 @@ import {
 import { threadDeathCause, type FrontDownlinks } from './front-downlinks.js';
 import type { FrontForwarder } from './front-forward.js';
 import { isRecord } from './is-record.js';
+import type { TurnStatsThreads } from './turn-stats/turn-stats.js';
 import type { StoredThreadAccess } from './session-list.js';
 import { StreamCutError } from './sse-response.js';
 import type { EnsureOutcome, SupervisorClient } from './supervisor-client.js';
@@ -823,35 +824,56 @@ export function flushLiveThreadsOverSocket(
   timeoutMs = SEARCH_FLUSH_TIMEOUT_MS,
 ): (signal?: AbortSignal) => Promise<void> {
   return async (signal) => {
-    const targets = supervisor.liveThreads().flatMap((threadId) => {
-      const socket = supervisor.socketOf(threadId);
-      return socket === undefined ? [] : [{ threadId, socket }];
-    });
-    if (targets.length === 0) return;
-    const deadline = AbortSignal.timeout(timeoutMs);
-    const stop = signal === undefined ? deadline : AbortSignal.any([signal, deadline]);
-    const results = await Promise.allSettled(
-      targets.map(async ({ threadId, socket }) => {
-        const request = new Request(`http://localhost${internalThreadPath(threadId, 'flush')}`, {
-          method: 'POST',
-          signal: stop,
-        });
-        const response = await forwarder.forward(request, socket);
-        await response.body?.cancel();
-        if (!response.ok) throw new Error(`回 ${String(response.status)}`);
-      }),
-    );
-    if (signal?.aborted) return;
-    const failed = results.flatMap((result, index) =>
-      result.status === 'rejected'
-        ? [
-            `${targets[index]!.threadId}（${result.reason instanceof Error ? result.reason.message : String(result.reason)}）`,
-          ]
-        : [],
-    );
-    if (failed.length > 0) {
+    const failed = await flushConversations(supervisor, forwarder, timeoutMs, signal);
+    if (failed.length > 0 && signal?.aborted !== true) {
       warn(`[搜尋] ${String(failed.length)} 條對話行程排空失敗，照舊冷讀：${failed.join('；')}`);
     }
+  };
+}
+
+/** {@link flushLiveThreadsOverSocket} 的本體。回沒寫完的那幾條與原因，永不 reject。 */
+async function flushConversations(
+  supervisor: Pick<SupervisorClient, 'liveThreads' | 'socketOf'>,
+  forwarder: Pick<FrontForwarder, 'forward'>,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<readonly string[]> {
+  const targets = supervisor.liveThreads().flatMap((threadId) => {
+    const socket = supervisor.socketOf(threadId);
+    return socket === undefined ? [] : [{ threadId, socket }];
+  });
+  if (targets.length === 0) return [];
+  const deadline = AbortSignal.timeout(timeoutMs);
+  const stop = signal === undefined ? deadline : AbortSignal.any([signal, deadline]);
+  const results = await Promise.allSettled(
+    targets.map(async ({ threadId, socket }) => {
+      const request = new Request(`http://localhost${internalThreadPath(threadId, 'flush')}`, {
+        method: 'POST',
+        signal: stop,
+      });
+      const response = await forwarder.forward(request, socket);
+      await response.body?.cancel();
+      if (!response.ok) throw new Error(`回 ${String(response.status)}`);
+    }),
+  );
+  return results.flatMap((result, index) =>
+    result.status === 'rejected'
+      ? [
+          `${targets[index]!.threadId}（${result.reason instanceof Error ? result.reason.message : String(result.reason)}）`,
+        ]
+      : [],
+  );
+}
+
+/** 統計表（`turn-stats/`）要問對話行程的：落盤，與哪幾條可能在跑。在跑沒有還沒聽到的當在跑，不能說它中斷了。 */
+export function statsThreadsOverSocket(
+  supervisor: Pick<SupervisorClient, 'liveThreads' | 'socketOf'>,
+  forwarder: Pick<FrontForwarder, 'forward'>,
+  running: (threadId: string) => boolean | undefined,
+): TurnStatsThreads {
+  return {
+    flush: async (timeoutMs) => (await flushConversations(supervisor, forwarder, timeoutMs)).length,
+    running: () => supervisor.liveThreads().filter((threadId) => running(threadId) !== false),
   };
 }
 

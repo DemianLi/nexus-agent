@@ -143,7 +143,7 @@ import {
   shareStoredEvents,
   snapshotJsonValue,
   TURN_CLOSER_TYPES,
-} from '@nexus/core';
+} from '@nexus/core/session-files';
 import type {
   ReadonlyStoredSession,
   ResumedStoredSession,
@@ -2021,7 +2021,7 @@ async function listStoredSessions(
   directory: string,
   context: LeaseContext,
   options: StoredSessionListOptions = {},
-): Promise<StoredSessionListing> {
+): Promise<JsonlSessionListing> {
   const { signal } = options;
   const { catalog, fs } = context;
   signal?.throwIfAborted();
@@ -2030,7 +2030,7 @@ async function listStoredSessions(
     isMissing,
     undefined,
   );
-  if (entries === undefined) return { sessions: [], unreadable: 0 };
+  if (entries === undefined) return { sessions: [], unreadable: 0, unreadableNames: [] };
   // 經後端共用的上限一份一份讀。每份開始前看一次 signal：
   // 被取消的列舉，排隊中的那幾份輪到時才拋。
   const outcomes = settledValues(
@@ -2083,16 +2083,16 @@ async function listStoredSessions(
     }
   }
   const sessions: StoredSessionSnapshot[] = [];
-  let unreadable = coexistingIds.size;
+  const unreadableNames = [...coexistingIds].map(sessionDirectoryName);
   for (const outcome of outcomes) {
     if (outcome === undefined) continue;
     if ('unreadable' in outcome) {
-      if (!coexistingNames.has(outcome.unreadable)) unreadable += 1;
+      if (!coexistingNames.has(outcome.unreadable)) unreadableNames.push(outcome.unreadable);
     } else if (outcome.coexisting === undefined) {
       sessions.push(outcome.snapshot);
     }
   }
-  return { sessions, unreadable };
+  return { sessions, unreadable: unreadableNames.length, unreadableNames };
 }
 
 /**
@@ -2617,8 +2617,18 @@ export function projectKey(cwd: string): string {
   return `--${slug.slice(0, 251)}--`;
 }
 
+/** 列表，另外說得出讀不懂的是哪幾份。 */
+export interface JsonlSessionListing extends StoredSessionListing {
+  /**
+   * 讀不懂的那幾份的會話目錄名（`sessionDirectoryName(id)`；舊兩檔的 header 是它的檔名），長度就是 `unreadable`。
+   * header 讀不懂時認不出 id，只能給名字；手上有 id 的一方算出自己的名字來比。
+   */
+  readonly unreadableNames: readonly string[];
+}
+
 /** {@link createJsonlSessionStore} 與 {@link openJsonlSessionStore} 交出來的東西。 */
 export interface JsonlSessionStore extends SessionStore {
+  list(options?: StoredSessionListOptions): Promise<JsonlSessionListing>;
   /** 這一次的 run 目錄。披露那一行印的就是它。 */
   readonly directory: string;
 }
@@ -2752,7 +2762,7 @@ function jsonlStoreAt(directory: string, options: JsonlSessionStoreOptions): Jso
     resume(id: string): Promise<ResumedStoredSession> {
       return resumeStoredSession(directory, id, context);
     },
-    list(options?: StoredSessionListOptions): Promise<StoredSessionListing> {
+    list(options?: StoredSessionListOptions): Promise<JsonlSessionListing> {
       return listStoredSessions(directory, context, options);
     },
     open(id: string): Promise<ReadonlyStoredSession> {

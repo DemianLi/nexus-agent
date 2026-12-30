@@ -180,6 +180,15 @@ export const ROW_RULES: readonly RowRule[] = [
     reload: 'startup-read',
   },
   {
+    id: 'turn-stats',
+    specifier: '#settings/turn-stats',
+    pluginName: 'turn-stats',
+    reload: 'startup-read',
+    protectedReason:
+      '這一列不裝任何東西，只講統計的日期照哪個時區切。關掉它不會讓統計停下來——`startupSetting` 把關掉的那一列當成沒有那一列，時區於是回到 schema 的預設 Asia/Taipei，改過時區的部署日期會悄悄切在別的地方。要換時區，改 `timeZone`。',
+    startupFailure: 'always',
+  },
+  {
     id: 'session-reference',
     specifier: '#settings/session-reference',
     pluginName: 'session-reference',

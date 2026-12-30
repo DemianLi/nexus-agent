@@ -120,7 +120,7 @@ describe('出貨的 cordis.yml', () => {
     // **這一條同時是 `#settings/…` 這個載體唯一的整條路驗收**（#529）：它走的是真的
     // `loadPluginConfig`，所以 `#settings/…` 那幾列要真的經由 `harness/apps/harness/package.json` 的 `imports`
     // 解析、import、而且長得像一顆 plugin，才數得到這個數目。拿掉那個 `imports` 區塊，這裡當場紅。
-    expect(fromYaml).toHaveLength(56);
+    expect(fromYaml).toHaveLength(57);
     for (const entry of fromYaml) expect(typeof entry.plugin.apply).toBe('function');
   });
 
@@ -380,6 +380,7 @@ describe('出貨的 cordis.yml', () => {
       'thread-title-llm',
       'turn-label-llm',
       'thread-search',
+      'turn-stats',
       'session-reference',
       'thread-capacity',
       'memory-gauge',
@@ -1247,6 +1248,7 @@ describe('保護名單', () => {
       '#settings/downlink',
       '#settings/thread-capacity',
       '#settings/session-reference',
+      '#settings/turn-stats',
       '#settings/logger-console',
       '#settings/attachment-images',
       '#settings/tool-result-stash',

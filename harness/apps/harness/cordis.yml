@@ -444,6 +444,14 @@
   config:
     openAt: never
 
+# 每題一列的統計表（#3951）的日期照哪個時區切：管理面的統計與檢索，以及 `label-backfill` 只寫日期的 `--from`、`--to`，都照它。
+# `timeZone` 收 IANA 名稱或 `UTC`。**寫壞整個起不來，也關不掉**：兩者都會讓時區悄悄回到預設，數字看起來正常卻切在別的地方。
+# 起動期讀一次、改了要重啟；表裡存的是時刻，改時區不用重建。
+- id: turn-stats
+  name: '#settings/turn-stats'
+  config:
+    timeZone: Asia/Taipei
+
 # 用 `@` 引用別的會話時的四個上限（#1573 N0862）：一則訊息最多引用幾條（`maxReferences`，不能超過 3）、候選最多回幾筆
 # （`candidateLimit`）、每條來源序列化後最多幾個位元組（`maxReferenceBytes`，**省略即照模型窗口算**，給了就原樣蓋過）、
 # 自動預算占模型窗口的幾成（`referenceContextFraction`）。**schema 的預設是 3、50、0.2**；自動預算是

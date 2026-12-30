@@ -50,7 +50,7 @@ import { imageOffloadCalls } from './image-offload-calls.fixture.js';
 import type { ImageOffloadCall } from './image-offload-calls.fixture.js';
 import { attemptCalls, requestSnapshotCalls } from './request-snapshot-calls.fixture.js';
 import type { AttemptCall, RequestSnapshotCall } from './request-snapshot-calls.fixture.js';
-import { ratingsByTurn } from './eval/session-scan.js';
+import { ratingsByTurn } from './turn-ratings.js';
 import { MEMORY_DURABILITY } from './feedback.fixture.js';
 import {
   legacyTwoFilePathsIn,

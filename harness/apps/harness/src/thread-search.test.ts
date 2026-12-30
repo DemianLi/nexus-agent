@@ -32,12 +32,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { openJsonlSessionStore } from './jsonl-session-store.js';
 import { writeGenerationFile } from './session-files.fixture.js';
 import {
-  makeSnippet,
   searchDocuments,
   THREAD_SEARCH_DISABLED_MESSAGE,
   ThreadSearch,
   ThreadSearchError,
 } from './thread-search.js';
+import { makeSnippet } from './search-snippet.js';
 import type { LiveThread, ThreadSearchOptions } from './thread-search.js';
 
 const OLDER_FORMAT_VERSION = 51;

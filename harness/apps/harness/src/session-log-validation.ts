@@ -15,7 +15,7 @@ import {
   createSessionRelationshipChecker,
   SessionCorruptionError,
   validateSessionEventData,
-} from '@nexus/core';
+} from '@nexus/core/session-files';
 import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
 import { errorMessage } from './error-message.js';
 import { isRecord } from './is-record.js';

@@ -542,6 +542,40 @@ describe('smokeInstalledServe 逾時送 SIGKILL 給整個行程群組', () => {
     expect(problems.join('\n')).not.toMatch(/SIGTERM 後/u);
   }, 20_000);
 
+  it('統計表在日誌裡報的錯算問題，別的行不算；給 node 的旗標放在入口前面', async () => {
+    mkdirSync(join(dir, 'lib'), { recursive: true });
+    const serve = (lines: readonly string[]): void =>
+      writeFileSync(
+        join(dir, 'lib/serve.js'),
+        [
+          ...[
+            'nexus-agent 在 http://127.0.0.1:9/',
+            'plugin：echo',
+            '搜尋（grep）：無',
+            '[W] serve 別的警告',
+            ...lines,
+          ].map((line) => `console.log(${JSON.stringify(line)});`),
+          // 帶了 `--title` 才會是這個名字。
+          "if (process.title === 'nx-flag') console.log('[統計] 旗標到了');",
+          "process.on('SIGTERM', () => process.exit(0));",
+          'setInterval(() => {}, 1000);',
+        ].join('\n'),
+      );
+    const said = async (nodeArgs: readonly string[] = []): Promise<string[]> => {
+      const none = (): string[] => [];
+      const env = { ...process.env };
+      const all = await smokeInstalledServe(dir, dir, env, dir, {}, none, [], nodeArgs);
+      return all.filter((problem) => problem.includes('統計表在伺服器日誌裡報了錯'));
+    };
+    serve([]);
+    expect(await said()).toEqual([]);
+    expect(await said(['--title=nx-flag'])).toEqual([
+      '統計表在伺服器日誌裡報了錯：[統計] 旗標到了',
+    ]);
+    serve(['[W] serve [統計] worker 停了']);
+    expect(await said()).toEqual(['統計表在伺服器日誌裡報了錯：[W] serve [統計] worker 停了']);
+  }, 60_000);
+
   it('看守程式自己被 SIGKILL：serve 不留下', async () => {
     mkdirSync(join(dir, 'lib'), { recursive: true });
     const pidFile = join(dir, 'serve.pid');

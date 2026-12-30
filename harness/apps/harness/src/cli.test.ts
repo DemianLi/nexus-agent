@@ -308,6 +308,8 @@ describe('一次性模式', () => {
       'thread-title-llm',
       'turn-label-llm',
       'thread-search',
+      // `turn-stats`（#3951）只講統計的日期照哪個時區切，寫壞起不來、也關不掉（理由見 `settings/turn-stats.ts`）。
+      'turn-stats',
       // **`session-reference` 是跨會話引用的四個上限**：消費者是 serve 的候選與每條 thread 的 pump，
       // 起動期讀一次；CLI 沒有引用。寫壞整個起不來、也關不掉（理由見 `settings/session-reference.ts`）。
       'session-reference',

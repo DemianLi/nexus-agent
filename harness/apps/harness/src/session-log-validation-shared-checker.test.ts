@@ -3,14 +3,14 @@
  * `assertStoredRelationships` 要經 `@nexus/core` 的 `createSessionRelationshipChecker` 判，自己另寫一份狀態機就紅。
  */
 
-import { createSessionRelationshipChecker } from '@nexus/core';
+import { createSessionRelationshipChecker } from '@nexus/core/session-files';
 import type { SessionEvent } from '@nexus/core';
 import { describe, expect, it, vi } from 'vitest';
 
 import { assertStoredRelationships } from './session-log-validation.js';
 
-vi.mock('@nexus/core', async (importOriginal) => {
-  const real = await importOriginal<typeof import('@nexus/core')>();
+vi.mock('@nexus/core/session-files', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@nexus/core/session-files')>();
   return {
     ...real,
     createSessionRelationshipChecker: vi.fn(real.createSessionRelationshipChecker),
