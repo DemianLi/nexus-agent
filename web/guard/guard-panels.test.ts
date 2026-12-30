@@ -1386,6 +1386,8 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量觀測分頁新的一輪（
     await expect.poll(() => latestSeq(page)).toBe('700');
     await settle(page);
     expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
+    // 焦點原本在步驟上，就留在步驟上。
+    expect(await row.evaluate((el) => el.contains(document.activeElement))).toBe(true);
   });
 
   test('焦點在最新一輪的標題上：新的一輪進來，焦點留在那一輪的標題', async () => {
@@ -1398,5 +1400,70 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量觀測分頁新的一輪（
       document.activeElement?.closest('[data-testid="trace-turn"]')?.getAttribute('data-seq'),
     );
     expect(focused).toBe('600');
+  });
+});
+
+/** 按 `data-guard-grow` 四次，每個畫格記那一行在視窗裡的位置，回最大偏移。 */
+async function growAndMeasure(page: Page, line: string): Promise<number> {
+  await page.evaluate((selector) => {
+    const w = window as unknown as { __tops: number[]; __stop?: boolean };
+    w.__tops = [];
+    w.__stop = false;
+    const tick = () => {
+      const el = document.querySelector(selector);
+      if (el !== null) w.__tops.push(el.getBoundingClientRect().top);
+      // 量的是畫出來的畫格：ResizeObserver 在版面之後、畫之前校正，所以在下一個任務裡量。
+      if (!w.__stop) requestAnimationFrame(() => setTimeout(tick, 0));
+    };
+    tick();
+  }, line);
+  for (let step = 0; step < 4; step += 1) {
+    await page.click('[data-guard-grow]');
+    await settle(page);
+  }
+  return page.evaluate(() => {
+    const w = window as unknown as { __tops: number[]; __stop?: boolean };
+    w.__stop = true;
+    return Math.max(...w.__tops.map((top) => Math.abs(top - w.__tops[0]!)));
+  });
+}
+
+describe.each([500, 700, 900, 1200])('瀏覽器量觀測分頁：新的一輪分次長高，視窗高 %s', (height) => {
+  const open = () =>
+    openOverlay('trace-live', 'light', { marks: {}, viewport: { width: 1280, height } });
+  const second = `${traceTurn(600)} [data-testid="trace-row"]:nth-child(2)`;
+
+  test('停在最上面、點過上一輪的一步：那一行每一幀都在原位', async () => {
+    const page = await open();
+    await page.locator(`${second} button`).first().click();
+    expect(await growAndMeasure(page, second)).toBeLessThanOrEqual(1);
+  });
+
+  test('焦點在上一輪的標題：標題每一幀都在原位', async () => {
+    const page = await open();
+    await page.locator(`${traceTurn(600)} [data-reveal-target]`).focus();
+    const title = `${traceTurn(600)} [data-testid="trace-turn-head"]`;
+    expect(await growAndMeasure(page, title)).toBeLessThanOrEqual(1);
+  });
+
+  test('捲下去看舊的一輪：那一行每一幀都在原位', async () => {
+    const page = await open();
+    await page.locator(`${traceTurn(300)} [data-testid="trace-turn-head"] button`).click();
+    const line = `${traceTurn(300)} [data-testid="trace-row"]:nth-child(2)`;
+    await page.locator(line).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await settle(page);
+    expect(await growAndMeasure(page, line)).toBeLessThanOrEqual(1);
+  });
+
+  test('沒有重畫的高度變化（字型、圖片載入）：那一行也不動', async () => {
+    const page = await open();
+    await page.locator(`${second} button`).first().click();
+    const top = () => page.locator(second).evaluate((el) => el.getBoundingClientRect().top);
+    const before = await top();
+    await page
+      .locator(`${traceTurn(600)} [data-testid="trace-turn-head"]`)
+      .evaluate((el) => ((el as HTMLElement).style.paddingTop = '80px'));
+    await settle(page);
+    expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
   });
 });

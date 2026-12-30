@@ -49,7 +49,9 @@ export function structuredTurns(
   // 開輪條目帶著它那一輪的 `turn/start` 位置時，之後沒有自己的鍵的條目就是那一輪的：只有摘要的輪照樣認得自己的內文。
   const owners = ownersOf(items, new Set([...view.turns, ...digests].map((turn) => turn.seq)));
   const turnAt = new Map(view.turns.map((turn, t) => [turn.seq, t]));
-  const lastSeq = view.turns.at(-1)?.seq;
+  // 一輪是開頭那一段加後面的續接段。開頭那句的位置指的是整輪，所以「最新一輪」與「同一輪」都按整輪認。
+  const starts = groupStarts(view);
+  const latestStart = starts.latest;
   const summarized = new Map<number, TraceRow[]>();
 
   // 歸位：每輪一個「開頭」袋（呼叫之前的列）、每次呼叫一個袋。
@@ -64,16 +66,19 @@ export function structuredTurns(
     let slot = slots[i];
     const owner = owners[i];
     // 最新一輪照 `assignSlots`（還在跑的呼叫認得自己的回覆）。
-    if (owner !== undefined && owner !== lastSeq && directSlot(item.entry, index) === undefined) {
+    if (
+      owner !== undefined &&
+      owner !== latestStart &&
+      directSlot(item.entry, index) === undefined
+    ) {
       const at = turnAt.get(owner);
       if (at === undefined) {
         const bag = summarized.get(owner) ?? [];
         bag.push(...item.rows);
         summarized.set(owner, bag);
-        seenSlot = true;
         return;
       }
-      if (slot?.turn !== at) slot = { turn: at, call: undefined };
+      if (slot === undefined || starts.of[slot.turn] !== at) slot = { turn: at, call: undefined };
     }
     if (slot === undefined) {
       // 一則都歸不進去時，已載入的是最新的幾頁、比投影的窗口新（投影還沒跟上），所以算在後面。
@@ -195,6 +200,17 @@ export function structuredTurns(
       .map(({ head, key, seq }) => ({ ...head, key, seq })),
     omitted: view.omitted,
   };
+}
+
+/** 每個實體輪屬於第幾個實體輪開頭的那一輪，以及最新一輪開頭的 `turn/start` 位置（開頭可能只剩摘要）。 */
+function groupStarts(view: TrajectoryView) {
+  let start = 0;
+  const of = view.turns.map((turn, t) => {
+    if (turn.logical) start = t;
+    return start;
+  });
+  const latest = [...view.digests, ...view.turns].findLast((turn) => turn.logical)?.seq;
+  return { of, latest };
 }
 
 /** 每則條目前面最近一個認得出是哪一輪的開輪條目的 `seq`；一句帶著投影裡還沒有的位置的人話之後，不沿用。 */

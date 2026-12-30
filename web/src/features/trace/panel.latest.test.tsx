@@ -215,6 +215,23 @@ describe('版面', () => {
     );
   });
 
+  it('「整條對話」只有工具與等核准時不寫輪數', () => {
+    render(<OverviewView overview={{ toolCalls: 2, waitMs: 0 }} />);
+    expect(screen.getByTestId('trace-overview').textContent).toBe(
+      '整條對話工具 2 次 · 等核准 0 ms',
+    );
+  });
+
+  it('沒摺掉的輪不畫「另摺掉」；只摺掉呼叫時不寫工具', async () => {
+    const elided = { calls: 3, tools: 0, inputs: 0, decisions: 0 };
+    mount(scenario([{}, { elided }]).state);
+    await act(async () => {});
+    fireEvent.click(rowButton(groups()[1]!));
+    expect(screen.getAllByTestId('trace-elided').map((el) => el.textContent)).toEqual([
+      '另摺掉 3 次呼叫',
+    ]);
+  });
+
   it('「整條對話」拿不到的不寫', () => {
     render(<OverviewView overview={{ turns: 1 }} />);
     expect(screen.getByTestId('trace-overview').textContent).toBe('整條對話1 輪');
@@ -600,20 +617,20 @@ describe('推送只帶最新一輪的細節（重新整理後的真實形狀）'
     expect(traceModel(state).turns.find((t) => t.seq === 100)!.rows).toHaveLength(2);
   });
 
-  it('子代理來信開的那一輪也認得', () => {
+  it.each([
+    [
+      '子代理來信',
+      { kind: 'agent-message' as const, senderSessionId: 's', runId: 'r', text: '回報' },
+    ],
+    ['結算通知', { kind: 'notice' as const, source: 'subagent-settled' as const }],
+  ])('%s開的那一輪也認得', (_name, opener) => {
     const script = new Script();
     const state = withTrajectory(
       reduceAll(emptyConversation(), []),
       script,
       view([turn(2)], { digests: [digest(1)] }),
     );
-    const mail = {
-      kind: 'agent-message' as const,
-      id: 'history-100',
-      senderSessionId: 's',
-      runId: 'r',
-      text: '回報',
-    };
+    const mail = { ...opener, id: 'history-100' };
     const model = traceModel({ ...state, entries: [mail] });
     expect(model.turns[0]!.seq).toBe(100);
     expect(model.digests).toHaveLength(0);

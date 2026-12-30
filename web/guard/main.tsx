@@ -1017,7 +1017,7 @@ function TraceRevealProbe() {
 }
 
 /** `rounds` 輪，每輪八次呼叫（面板撐得出捲動），第 2 輪失敗；最新一輪之外都收成一列（`trace-live`）。 */
-function traceLiveState(rounds: number): ConversationState {
+function traceLiveState(rounds: number, lastCalls = 4): ConversationState {
   const script = new Script();
   const frames: Event[] = [];
   const turns = Array.from({ length: rounds }, (_, index) => {
@@ -1030,7 +1030,7 @@ function traceLiveState(rounds: number): ConversationState {
     );
     return turn(n, {
       ...(n === 2 ? { end: 'failed' as const, toolErrors: 1 } : {}),
-      calls: Array.from({ length: 4 }, (_, i) =>
+      calls: Array.from({ length: n === rounds ? lastCalls : 4 }, (_, i) =>
         call(n * 100 + i, {
           time: 1_700_000_000_000 + n * 1000 + i * 220,
           endTime: 1_700_000_000_000 + n * 1000 + i * 220 + 200,
@@ -1053,7 +1053,10 @@ function traceLiveState(rounds: number): ConversationState {
   return withTrajectory(reduceAll(emptyConversation(), frames), script, view(turns));
 }
 
-/** 按一下就多一輪，量新的一輪進來時畫面動了什麼。 */
+/** 新的一輪分幾次長高時，每一步有幾次呼叫。 */
+const TRACE_GROWTH = [1, 2, 4, 8];
+
+/** 按一下就多一輪（`data-guard-next` 一次到位、`data-guard-grow` 按一次長一步），量新的一輪進來時畫面動了什麼。 */
 function TraceLivePage() {
   const [sources] = useState(() => {
     const threadId = 'guard-trace-live';
@@ -1063,6 +1066,7 @@ function TraceLivePage() {
     );
     return { threadId, conversation: createConversationStore(traceLiveState(6)) };
   });
+  const grown = useRef(0);
   return (
     <RightSidebarProvider
       threadId={sources.threadId}
@@ -1071,6 +1075,17 @@ function TraceLivePage() {
       <div style={{ display: 'flex', height: '100vh' }}>
         <main style={{ flex: 1, minWidth: 0, padding: 16 }}>
           <RightSidebarToggle />
+          <button
+            type="button"
+            data-guard-grow=""
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              const calls = TRACE_GROWTH[grown.current++];
+              if (calls !== undefined) sources.conversation.set(traceLiveState(7, calls));
+            }}
+          >
+            長一步
+          </button>
           <button
             type="button"
             data-guard-next=""
