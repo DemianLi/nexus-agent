@@ -1,10 +1,10 @@
 /**
  * `per-thread.integration.failure-report.test.ts` 另起一個 vitest 跑的案例：一條過、一條故意失敗，兩條都把同一組假憑證弄進
- * serve 日誌與稽核檔。檔名不是 `.test.ts`，平常選不到它。
+ * serve 日誌與稽核檔，再用同一個 home 重啟一次。檔名不是 `.test.ts`，平常選不到它。
  */
 
 import { appendFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { expect, it } from 'vitest';
 
@@ -35,6 +35,13 @@ it.each(['probe-passing', 'probe-failing'])(
       join(running.home, SUPERVISOR_AUDIT_FILE),
       `${JSON.stringify({ event: 'probe-audit-line', value })}\n`,
     );
+    const exited = new Promise((resolve) => running.child.once('exit', resolve));
+    running.child.kill('SIGTERM');
+    await exited;
+    const again = await start([{ content: '好' }], '', undefined, [], {
+      dir: dirname(dirname(running.home)),
+    });
+    await again.loginUrl(1);
     expect(name).toBe('probe-passing');
   },
   60_000,

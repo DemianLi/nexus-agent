@@ -47,8 +47,11 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：測試失敗時印日誌
     expect(output).toMatch(/Tests +1 failed/u);
     expect(times(output, 'probe-log-line [redacted]')).toBe(1);
     expect(times(output, '{"event":"probe-audit-line","value":"[redacted]"}')).toBe(1);
+    // 重啟過一次：兩台各印自己的日誌，稽核檔是同一份。
+    expect(times(output, '台 serve 的日誌尾段')).toBe(2);
+    expect(times(output, '── 監督行程的稽核檔 ──')).toBe(1);
     // 停下來之後監督行程才寫的那幾行也在。
-    expect(output).toContain('"role":"front"');
+    expect(times(output, '"role":"front"')).toBe(2);
     expect(output).not.toContain('probe-managed-4411');
   }, 120_000);
 
