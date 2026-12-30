@@ -10,6 +10,7 @@ import { describe, expect, test } from 'vitest';
 const STAT_FILES: readonly string[] = [
   'features/cost/blocks.tsx',
   'features/cost/context-meter.tsx',
+  'features/trace/turn-head.tsx',
 ];
 
 const SRC = fileURLToPath(new URL('..', import.meta.url));

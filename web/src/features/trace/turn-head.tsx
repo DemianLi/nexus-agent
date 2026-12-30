@@ -130,7 +130,16 @@ function Stat({ label, value, bad }: { label: string; value: string; bad?: boole
     <div data-testid="trace-stat" data-label={label}>
       <dt className="text-muted-foreground text-tip">{label}</dt>
       <dd className={cn('text-stat tabular-nums', bad ? 'text-destructive' : 'text-foreground')}>
-        {value}
+        {/* 數字是主數字，單位（分、秒、次、ms）小一級（web-ui.md §5）。 */}
+        {value.split(/(\d+)/).map((part, index) =>
+          index % 2 === 1 ? (
+            part
+          ) : (
+            <span key={index} className="text-ui">
+              {part}
+            </span>
+          ),
+        )}
       </dd>
     </div>
   );
