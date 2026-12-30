@@ -133,7 +133,9 @@ describe('刪除（#2958 第二項）', () => {
     expect(within(dialog).queryByRole('button', { name: /^刪除$/u })).toBeNull();
     // 會先停掉由按鈕講，內文只講後果（#3045 第 5 項）。
     expect(
-      within(dialog).getByText('會移到「最近刪除」，到期前可復原，管理員仍可查閱；從它分支出去的會話不受影響。'),
+      within(dialog).getByText(
+        '會移到「最近刪除」，到期前可復原，管理員仍可查閱；從它分支出去的會話不受影響。',
+      ),
     ).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: '停掉並刪除' }));
     await waitFor(() => expect(calls).toEqual(['delete b']));
