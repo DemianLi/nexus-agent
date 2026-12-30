@@ -1,0 +1,4689 @@
+{
+  "scenario": "heap-long",
+  "node": "v22.24.0",
+  "model": { "contextWindow": 32768, "maxTokens": 4096 },
+  "tokens": "cjk",
+  "answerSummary": true,
+  "runs": [
+    {
+      "capMiB": 2867,
+      "round": 1,
+      "heapLimitMiB": 2915,
+      "points": [
+        {
+          "turn": 10,
+          "peak": {
+            "totalMiB": 665.2,
+            "nodePssMiB": 655.7,
+            "compositionsPssMiB": 9.5,
+            "heapUsed": 254.7,
+            "heapTotal": 483.5,
+            "external": 19.9,
+            "arrayBuffers": 15.9,
+            "apartMs": 49
+          },
+          "nowMiB": 665.2,
+          "heapUsed": 255,
+          "heapUsedMin": 107.7,
+          "heapUsedMax": 491.3,
+          "turnMs": { "n": 100, "min": 1435.4, "median": 1940.9, "max": 2679.9 },
+          "wallMs": 20368,
+          "cpuMs": 20490,
+          "maxPauseMs": 182,
+          "gc": {
+            "count": 592,
+            "totalMs": 1631.5,
+            "maxMs": 15,
+            "major": 2,
+            "majorMs": 27.6,
+            "minor": 588,
+            "minorMs": 1600.8
+          }
+        },
+        {
+          "turn": 20,
+          "peak": {
+            "totalMiB": 719.4,
+            "nodePssMiB": 709.9,
+            "compositionsPssMiB": 9.6,
+            "heapUsed": 163,
+            "heapTotal": 571.3,
+            "external": 7.1,
+            "arrayBuffers": 3.1,
+            "apartMs": 33
+          },
+          "nowMiB": 719.4,
+          "heapUsed": 158.3,
+          "heapUsedMin": 147.9,
+          "heapUsedMax": 534.4,
+          "turnMs": { "n": 100, "min": 1295.9, "median": 1875.3, "max": 2317.5 },
+          "wallMs": 19595,
+          "cpuMs": 17580,
+          "maxPauseMs": 167,
+          "gc": {
+            "count": 607,
+            "totalMs": 1647.7,
+            "maxMs": 20.8,
+            "major": 2,
+            "majorMs": 37.3,
+            "minor": 603,
+            "minorMs": 1606.2
+          }
+        },
+        {
+          "turn": 30,
+          "peak": {
+            "totalMiB": 734,
+            "nodePssMiB": 724.4,
+            "compositionsPssMiB": 9.6,
+            "heapUsed": 543.4,
+            "heapTotal": 597.4,
+            "external": 50.5,
+            "arrayBuffers": 46.6,
+            "apartMs": 201
+          },
+          "nowMiB": 734,
+          "heapUsed": 162.7,
+          "heapUsedMin": 155.3,
+          "heapUsedMax": 543.4,
+          "turnMs": { "n": 100, "min": 1401.4, "median": 1936, "max": 2362.4 },
+          "wallMs": 19805,
+          "cpuMs": 17720,
+          "maxPauseMs": 156,
+          "gc": {
+            "count": 616,
+            "totalMs": 1696.3,
+            "maxMs": 21.5,
+            "major": 2,
+            "majorMs": 36.8,
+            "minor": 612,
+            "minorMs": 1653.7
+          }
+        },
+        {
+          "turn": 40,
+          "peak": {
+            "totalMiB": 763.8,
+            "nodePssMiB": 754,
+            "compositionsPssMiB": 9.8,
+            "heapUsed": 447,
+            "heapTotal": 625.3,
+            "external": 33.1,
+            "arrayBuffers": 29.2,
+            "apartMs": 63
+          },
+          "nowMiB": 763.8,
+          "heapUsed": 446.7,
+          "heapUsedMin": 178.2,
+          "heapUsedMax": 560.3,
+          "turnMs": { "n": 100, "min": 1496.5, "median": 1891, "max": 2337 },
+          "wallMs": 19829,
+          "cpuMs": 17150,
+          "maxPauseMs": 174,
+          "gc": {
+            "count": 626,
+            "totalMs": 1756.6,
+            "maxMs": 19.6,
+            "major": 1,
+            "majorMs": 19.6,
+            "minor": 624,
+            "minorMs": 1734.5
+          }
+        },
+        {
+          "turn": 50,
+          "peak": {
+            "totalMiB": 791.7,
+            "nodePssMiB": 781.9,
+            "compositionsPssMiB": 9.8,
+            "heapUsed": 207.4,
+            "heapTotal": 649.5,
+            "external": 13.3,
+            "arrayBuffers": 9.4,
+            "apartMs": 100
+          },
+          "nowMiB": 791.7,
+          "heapUsed": 309,
+          "heapUsedMin": 176.6,
+          "heapUsedMax": 583.5,
+          "turnMs": { "n": 100, "min": 1595.3, "median": 2070.4, "max": 2289.5 },
+          "wallMs": 21345,
+          "cpuMs": 19380,
+          "maxPauseMs": 163,
+          "gc": {
+            "count": 642,
+            "totalMs": 2002.8,
+            "maxMs": 19.7,
+            "major": 2,
+            "majorMs": 35.6,
+            "minor": 638,
+            "minorMs": 1962.1
+          }
+        },
+        {
+          "turn": 60,
+          "peak": {
+            "totalMiB": 877.9,
+            "nodePssMiB": 868,
+            "compositionsPssMiB": 9.9,
+            "heapUsed": 514.3,
+            "heapTotal": 731.2,
+            "external": 26.4,
+            "arrayBuffers": 22.5,
+            "apartMs": 0
+          },
+          "nowMiB": 877.9,
+          "heapUsed": 535.4,
+          "heapUsedMin": 199.9,
+          "heapUsedMax": 655.6,
+          "turnMs": { "n": 100, "min": 1588.1, "median": 2029.3, "max": 2542.5 },
+          "wallMs": 21586,
+          "cpuMs": 19150,
+          "maxPauseMs": 192,
+          "gc": {
+            "count": 656,
+            "totalMs": 2103.6,
+            "maxMs": 18.4,
+            "major": 1,
+            "majorMs": 18.4,
+            "minor": 654,
+            "minorMs": 2082.9
+          }
+        },
+        {
+          "turn": 70,
+          "peak": {
+            "totalMiB": 961.2,
+            "nodePssMiB": 951.3,
+            "compositionsPssMiB": 9.9,
+            "heapUsed": 694,
+            "heapTotal": 805.7,
+            "external": 55.2,
+            "arrayBuffers": 51.3,
+            "apartMs": 52
+          },
+          "nowMiB": 961.2,
+          "heapUsed": 201.4,
+          "heapUsedMin": 196.3,
+          "heapUsedMax": 733.3,
+          "turnMs": { "n": 100, "min": 1639.4, "median": 2028.9, "max": 2397.7 },
+          "wallMs": 21360,
+          "cpuMs": 19030,
+          "maxPauseMs": 173,
+          "gc": {
+            "count": 667,
+            "totalMs": 2132.7,
+            "maxMs": 19,
+            "major": 2,
+            "majorMs": 37.1,
+            "minor": 663,
+            "minorMs": 2087.4
+          }
+        },
+        {
+          "turn": 80,
+          "peak": {
+            "totalMiB": 961.4,
+            "nodePssMiB": 951.5,
+            "compositionsPssMiB": 9.9,
+            "heapUsed": 573,
+            "heapTotal": 695,
+            "external": 54.7,
+            "arrayBuffers": 50.8,
+            "apartMs": 31
+          },
+          "nowMiB": 961.4,
+          "heapUsed": 207.2,
+          "heapUsedMin": 212.2,
+          "heapUsedMax": 573,
+          "turnMs": { "n": 100, "min": 1810.2, "median": 2211.8, "max": 2728.7 },
+          "wallMs": 23520,
+          "cpuMs": 21110,
+          "maxPauseMs": 262,
+          "gc": {
+            "count": 685,
+            "totalMs": 2270.7,
+            "maxMs": 38.8,
+            "major": 1,
+            "majorMs": 38.8,
+            "minor": 682,
+            "minorMs": 2223.3
+          }
+        }
+      ],
+      "problems": [],
+      "end": { "idleMiB": 961.4, "afterGcHeapUsed": 199.8, "afterGcMiB": 961.3 },
+      "lastTurn": {
+        "ok": 10,
+        "first": { "n": 10, "min": 988.6, "median": 1013.9, "max": 1038.4 },
+        "total": { "n": 10, "min": 1485.3, "median": 1567.2, "max": 1641.6 }
+      },
+      "llm": { "maxPromptTokens": 25742, "summaries": 240 },
+      "compactions": [
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 806,
+      "maxExternalMiB": 79.9
+    },
+    {
+      "capMiB": 1024,
+      "round": 1,
+      "heapLimitMiB": 1072,
+      "points": [
+        {
+          "turn": 10,
+          "peak": {
+            "totalMiB": 377.1,
+            "nodePssMiB": 367.6,
+            "compositionsPssMiB": 9.5,
+            "heapUsed": 203.9,
+            "heapTotal": 258,
+            "external": 14,
+            "arrayBuffers": 10.1,
+            "apartMs": 94
+          },
+          "nowMiB": 377.1,
+          "heapUsed": 139.2,
+          "heapUsedMin": 88,
+          "heapUsedMax": 207.7,
+          "turnMs": { "n": 100, "min": 1510.1, "median": 2055, "max": 2945 },
+          "wallMs": 22156,
+          "cpuMs": 23940,
+          "maxPauseMs": 180,
+          "gc": {
+            "count": 608,
+            "totalMs": 1586.2,
+            "maxMs": 22.9,
+            "major": 10,
+            "majorMs": 146.8,
+            "minor": 588,
+            "minorMs": 1428.2
+          }
+        },
+        {
+          "turn": 20,
+          "peak": {
+            "totalMiB": 409,
+            "nodePssMiB": 399.5,
+            "compositionsPssMiB": 9.5,
+            "heapUsed": 180.4,
+            "heapTotal": 291.1,
+            "external": 6.3,
+            "arrayBuffers": 2.4,
+            "apartMs": 61
+          },
+          "nowMiB": 409,
+          "heapUsed": 181.5,
+          "heapUsedMin": 138.5,
+          "heapUsedMax": 235.5,
+          "turnMs": { "n": 100, "min": 1539.5, "median": 1944.4, "max": 2391.6 },
+          "wallMs": 20266,
+          "cpuMs": 20330,
+          "maxPauseMs": 155,
+          "gc": {
+            "count": 613,
+            "totalMs": 1501.5,
+            "maxMs": 15.4,
+            "major": 8,
+            "majorMs": 113.2,
+            "minor": 597,
+            "minorMs": 1369.4
+          }
+        },
+        {
+          "turn": 30,
+          "peak": {
+            "totalMiB": 444.4,
+            "nodePssMiB": 434.8,
+            "compositionsPssMiB": 9.6,
+            "heapUsed": 178.4,
+            "heapTotal": 325.8,
+            "external": 5.3,
+            "arrayBuffers": 1.4,
+            "apartMs": 203
+          },
+          "nowMiB": 444.4,
+          "heapUsed": 183.6,
+          "heapUsedMin": 146.3,
+          "heapUsedMax": 260.7,
+          "turnMs": { "n": 100, "min": 1706.9, "median": 2067, "max": 2650.2 },
+          "wallMs": 21547,
+          "cpuMs": 21880,
+          "maxPauseMs": 200,
+          "gc": {
+            "count": 625,
+            "totalMs": 1689.6,
+            "maxMs": 20.3,
+            "major": 8,
+            "majorMs": 119.6,
+            "minor": 609,
+            "minorMs": 1559.1
+          }
+        },
+        {
+          "turn": 40,
+          "peak": {
+            "totalMiB": 465.1,
+            "nodePssMiB": 455.3,
+            "compositionsPssMiB": 9.8,
+            "heapUsed": 239.4,
+            "heapTotal": 333.8,
+            "external": 7.8,
+            "arrayBuffers": 3.9,
+            "apartMs": 27
+          },
+          "nowMiB": 464.5,
+          "heapUsed": 235.4,
+          "heapUsedMin": 154.4,
+          "heapUsedMax": 262.9,
+          "turnMs": { "n": 100, "min": 1236.3, "median": 2081.5, "max": 2539.1 },
+          "wallMs": 21849,
+          "cpuMs": 22040,
+          "maxPauseMs": 201,
+          "gc": {
+            "count": 636,
+            "totalMs": 1737.5,
+            "maxMs": 18.5,
+            "major": 7,
+            "majorMs": 103.4,
+            "minor": 622,
+            "minorMs": 1623.7
+          }
+        },
+        {
+          "turn": 50,
+          "peak": {
+            "totalMiB": 485.3,
+            "nodePssMiB": 475.4,
+            "compositionsPssMiB": 9.8,
+            "heapUsed": 268.4,
+            "heapTotal": 366.7,
+            "external": 9.3,
+            "arrayBuffers": 5.4,
+            "apartMs": 85
+          },
+          "nowMiB": 485.3,
+          "heapUsed": 262.6,
+          "heapUsedMin": 179.3,
+          "heapUsedMax": 287.7,
+          "turnMs": { "n": 100, "min": 1578.1, "median": 2176.7, "max": 2706.9 },
+          "wallMs": 22801,
+          "cpuMs": 22890,
+          "maxPauseMs": 216,
+          "gc": {
+            "count": 650,
+            "totalMs": 1870.7,
+            "maxMs": 20.2,
+            "major": 7,
+            "majorMs": 114.3,
+            "minor": 636,
+            "minorMs": 1745
+          }
+        },
+        {
+          "turn": 60,
+          "peak": {
+            "totalMiB": 541.5,
+            "nodePssMiB": 531.5,
+            "compositionsPssMiB": 9.9,
+            "heapUsed": 229.3,
+            "heapTotal": 422.7,
+            "external": 12.5,
+            "arrayBuffers": 8.6,
+            "apartMs": 108
+          },
+          "nowMiB": 541.5,
+          "heapUsed": 226.3,
+          "heapUsedMin": 186.2,
+          "heapUsedMax": 314.9,
+          "turnMs": { "n": 100, "min": 1683.9, "median": 2237.9, "max": 2824.3 },
+          "wallMs": 23365,
+          "cpuMs": 24340,
+          "maxPauseMs": 186,
+          "gc": {
+            "count": 660,
+            "totalMs": 1984.2,
+            "maxMs": 22.7,
+            "major": 7,
+            "majorMs": 125.2,
+            "minor": 646,
+            "minorMs": 1846.9
+          }
+        },
+        {
+          "turn": 70,
+          "peak": {
+            "totalMiB": 548.8,
+            "nodePssMiB": 538.8,
+            "compositionsPssMiB": 10,
+            "heapUsed": 312.3,
+            "heapTotal": 407.7,
+            "external": 19.2,
+            "arrayBuffers": 15.3,
+            "apartMs": 12
+          },
+          "nowMiB": 548.6,
+          "heapUsed": 293.5,
+          "heapUsedMin": 196,
+          "heapUsedMax": 316.7,
+          "turnMs": { "n": 100, "min": 1826.5, "median": 2263.7, "max": 2684 },
+          "wallMs": 23596,
+          "cpuMs": 24840,
+          "maxPauseMs": 200,
+          "gc": {
+            "count": 673,
+            "totalMs": 2036.8,
+            "maxMs": 22.4,
+            "major": 6,
+            "majorMs": 121.5,
+            "minor": 661,
+            "minorMs": 1904.8
+          }
+        },
+        {
+          "turn": 80,
+          "peak": {
+            "totalMiB": 577.6,
+            "nodePssMiB": 567.6,
+            "compositionsPssMiB": 10,
+            "heapUsed": 297.7,
+            "heapTotal": 452.2,
+            "external": 11.4,
+            "arrayBuffers": 7.5,
+            "apartMs": 104
+          },
+          "nowMiB": 577.6,
+          "heapUsed": 296.9,
+          "heapUsedMin": 205.3,
+          "heapUsedMax": 338.7,
+          "turnMs": { "n": 100, "min": 1755.5, "median": 2160.1, "max": 2653.3 },
+          "wallMs": 22451,
+          "cpuMs": 22200,
+          "maxPauseMs": 202,
+          "gc": {
+            "count": 693,
+            "totalMs": 1883.4,
+            "maxMs": 19,
+            "major": 6,
+            "majorMs": 98.2,
+            "minor": 681,
+            "minorMs": 1774.6
+          }
+        }
+      ],
+      "problems": [],
+      "end": { "idleMiB": 438.3, "afterGcHeapUsed": 199.7, "afterGcMiB": 441.2 },
+      "lastTurn": {
+        "ok": 10,
+        "first": { "n": 10, "min": 901, "median": 918.3, "max": 936.8 },
+        "total": { "n": 10, "min": 1398.8, "median": 1478, "max": 1568.2 }
+      },
+      "llm": { "maxPromptTokens": 25742, "summaries": 240 },
+      "compactions": [
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 453.7,
+      "maxExternalMiB": 32.2
+    },
+    {
+      "capMiB": 768,
+      "round": 1,
+      "heapLimitMiB": 816,
+      "points": [
+        {
+          "turn": 10,
+          "peak": {
+            "totalMiB": 365.5,
+            "nodePssMiB": 356,
+            "compositionsPssMiB": 9.5,
+            "heapUsed": 162.3,
+            "heapTotal": 257.2,
+            "external": 9.7,
+            "arrayBuffers": 5.8,
+            "apartMs": 228
+          },
+          "nowMiB": 365.5,
+          "heapUsed": 167,
+          "heapUsedMin": 95.5,
+          "heapUsedMax": 207.5,
+          "turnMs": { "n": 100, "min": 1474.6, "median": 2167.3, "max": 2904.5 },
+          "wallMs": 22155,
+          "cpuMs": 24500,
+          "maxPauseMs": 234,
+          "gc": {
+            "count": 608,
+            "totalMs": 1572.7,
+            "maxMs": 16.1,
+            "major": 11,
+            "majorMs": 140.6,
+            "minor": 586,
+            "minorMs": 1420.1
+          }
+        },
+        {
+          "turn": 20,
+          "peak": {
+            "totalMiB": 393.2,
+            "nodePssMiB": 383.6,
+            "compositionsPssMiB": 9.6,
+            "heapUsed": 209.4,
+            "heapTotal": 266.3,
+            "external": 19.8,
+            "arrayBuffers": 15.9,
+            "apartMs": 60
+          },
+          "nowMiB": 393,
+          "heapUsed": 159.3,
+          "heapUsedMin": 143.9,
+          "heapUsedMax": 220.5,
+          "turnMs": { "n": 100, "min": 1544.6, "median": 1966, "max": 2305.4 },
+          "wallMs": 20489,
+          "cpuMs": 21710,
+          "maxPauseMs": 155,
+          "gc": {
+            "count": 618,
+            "totalMs": 1606,
+            "maxMs": 15.2,
+            "major": 10,
+            "majorMs": 132.7,
+            "minor": 598,
+            "minorMs": 1460.3
+          }
+        },
+        {
+          "turn": 30,
+          "peak": {
+            "totalMiB": 425.5,
+            "nodePssMiB": 415.9,
+            "compositionsPssMiB": 9.6,
+            "heapUsed": 188.8,
+            "heapTotal": 312.8,
+            "external": 5.8,
+            "arrayBuffers": 1.9,
+            "apartMs": 124
+          },
+          "nowMiB": 425.5,
+          "heapUsed": 187.9,
+          "heapUsedMin": 147.9,
+          "heapUsedMax": 239.6,
+          "turnMs": { "n": 100, "min": 1531.7, "median": 1973.8, "max": 2360.6 },
+          "wallMs": 20518,
+          "cpuMs": 20070,
+          "maxPauseMs": 195,
+          "gc": {
+            "count": 628,
+            "totalMs": 1500,
+            "maxMs": 16.2,
+            "major": 9,
+            "majorMs": 121.1,
+            "minor": 610,
+            "minorMs": 1367.6
+          }
+        },
+        {
+          "turn": 40,
+          "peak": {
+            "totalMiB": 460.4,
+            "nodePssMiB": 450.5,
+            "compositionsPssMiB": 9.9,
+            "heapUsed": 187.1,
+            "heapTotal": 331.1,
+            "external": 11,
+            "arrayBuffers": 7.1,
+            "apartMs": 241
+          },
+          "nowMiB": 460.4,
+          "heapUsed": 182.7,
+          "heapUsedMin": 156.6,
+          "heapUsedMax": 261.6,
+          "turnMs": { "n": 100, "min": 1526.2, "median": 1920, "max": 2428 },
+          "wallMs": 20703,
+          "cpuMs": 21020,
+          "maxPauseMs": 208,
+          "gc": {
+            "count": 638,
+            "totalMs": 1669.7,
+            "maxMs": 18.9,
+            "major": 9,
+            "majorMs": 133,
+            "minor": 620,
+            "minorMs": 1520.4
+          }
+        },
+        {
+          "turn": 50,
+          "peak": {
+            "totalMiB": 474,
+            "nodePssMiB": 464.1,
+            "compositionsPssMiB": 9.9,
+            "heapUsed": 225.9,
+            "heapTotal": 357.5,
+            "external": 11.7,
+            "arrayBuffers": 7.8,
+            "apartMs": 110
+          },
+          "nowMiB": 474,
+          "heapUsed": 229.2,
+          "heapUsedMin": 177.3,
+          "heapUsedMax": 267.2,
+          "turnMs": { "n": 100, "min": 1619.2, "median": 2056.5, "max": 2535.3 },
+          "wallMs": 21294,
+          "cpuMs": 21320,
+          "maxPauseMs": 206,
+          "gc": {
+            "count": 649,
+            "totalMs": 1670.7,
+            "maxMs": 18.6,
+            "major": 8,
+            "majorMs": 115.1,
+            "minor": 633,
+            "minorMs": 1544.5
+          }
+        },
+        {
+          "turn": 60,
+          "peak": {
+            "totalMiB": 504.1,
+            "nodePssMiB": 494.1,
+            "compositionsPssMiB": 10,
+            "heapUsed": 237.3,
+            "heapTotal": 377.2,
+            "external": 7.7,
+            "arrayBuffers": 3.8,
+            "apartMs": 10
+          },
+          "nowMiB": 504.1,
+          "heapUsed": 237.5,
+          "heapUsedMin": 190.7,
+          "heapUsedMax": 284.3,
+          "turnMs": { "n": 100, "min": 1507.7, "median": 2158.5, "max": 2697.3 },
+          "wallMs": 21913,
+          "cpuMs": 22470,
+          "maxPauseMs": 176,
+          "gc": {
+            "count": 663,
+            "totalMs": 1813.2,
+            "maxMs": 25.6,
+            "major": 8,
+            "majorMs": 136.3,
+            "minor": 647,
+            "minorMs": 1666.2
+          }
+        },
+        {
+          "turn": 70,
+          "peak": {
+            "totalMiB": 524.1,
+            "nodePssMiB": 514.1,
+            "compositionsPssMiB": 10,
+            "heapUsed": 216.9,
+            "heapTotal": 394.7,
+            "external": 5.2,
+            "arrayBuffers": 1.3,
+            "apartMs": 100
+          },
+          "nowMiB": 524.1,
+          "heapUsed": 207,
+          "heapUsedMin": 196.2,
+          "heapUsedMax": 307.6,
+          "turnMs": { "n": 100, "min": 1616.5, "median": 2303.8, "max": 2882.9 },
+          "wallMs": 23694,
+          "cpuMs": 24370,
+          "maxPauseMs": 261,
+          "gc": {
+            "count": 678,
+            "totalMs": 2006.9,
+            "maxMs": 19.5,
+            "major": 8,
+            "majorMs": 128.6,
+            "minor": 662,
+            "minorMs": 1864.2
+          }
+        },
+        {
+          "turn": 80,
+          "peak": {
+            "totalMiB": 566.8,
+            "nodePssMiB": 556.8,
+            "compositionsPssMiB": 10,
+            "heapUsed": 265.3,
+            "heapTotal": 440.2,
+            "external": 19.1,
+            "arrayBuffers": 15.2,
+            "apartMs": 115
+          },
+          "nowMiB": 566.4,
+          "heapUsed": 237.9,
+          "heapUsedMin": 207.7,
+          "heapUsedMax": 334.7,
+          "turnMs": { "n": 100, "min": 1711.3, "median": 2144.2, "max": 2723.9 },
+          "wallMs": 22677,
+          "cpuMs": 23380,
+          "maxPauseMs": 206,
+          "gc": {
+            "count": 694,
+            "totalMs": 1916.1,
+            "maxMs": 22.5,
+            "major": 7,
+            "majorMs": 123.8,
+            "minor": 680,
+            "minorMs": 1779.6
+          }
+        }
+      ],
+      "problems": [],
+      "end": { "idleMiB": 395.1, "afterGcHeapUsed": 199.5, "afterGcMiB": 395.4 },
+      "lastTurn": {
+        "ok": 10,
+        "first": { "n": 10, "min": 796, "median": 813.1, "max": 829.8 },
+        "total": { "n": 10, "min": 1288.8, "median": 1368.7, "max": 1439.8 }
+      },
+      "llm": { "maxPromptTokens": 25742, "summaries": 240 },
+      "compactions": [
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 445.7,
+      "maxExternalMiB": 39.7
+    },
+    {
+      "capMiB": 512,
+      "round": 1,
+      "heapLimitMiB": 560,
+      "points": [
+        {
+          "turn": 10,
+          "peak": {
+            "totalMiB": 360.3,
+            "nodePssMiB": 350.8,
+            "compositionsPssMiB": 9.5,
+            "heapUsed": 155.8,
+            "heapTotal": 236.5,
+            "external": 5.9,
+            "arrayBuffers": 2,
+            "apartMs": 5
+          },
+          "nowMiB": 360.3,
+          "heapUsed": 163.5,
+          "heapUsedMin": 95.1,
+          "heapUsedMax": 190.8,
+          "turnMs": { "n": 100, "min": 1483.8, "median": 1982.9, "max": 2443.6 },
+          "wallMs": 20536,
+          "cpuMs": 22270,
+          "maxPauseMs": 172,
+          "gc": {
+            "count": 606,
+            "totalMs": 1396.2,
+            "maxMs": 15.3,
+            "major": 13,
+            "majorMs": 154.4,
+            "minor": 580,
+            "minorMs": 1229.1
+          }
+        },
+        {
+          "turn": 20,
+          "peak": {
+            "totalMiB": 395.1,
+            "nodePssMiB": 385.6,
+            "compositionsPssMiB": 9.5,
+            "heapUsed": 183.5,
+            "heapTotal": 277.1,
+            "external": 8.3,
+            "arrayBuffers": 4.4,
+            "apartMs": 11
+          },
+          "nowMiB": 395.1,
+          "heapUsed": 176.3,
+          "heapUsedMin": 134,
+          "heapUsedMax": 219.3,
+          "turnMs": { "n": 100, "min": 1580.9, "median": 2016.4, "max": 2450.2 },
+          "wallMs": 20833,
+          "cpuMs": 22070,
+          "maxPauseMs": 163,
+          "gc": {
+            "count": 623,
+            "totalMs": 1566.1,
+            "maxMs": 16.8,
+            "major": 12,
+            "majorMs": 154.5,
+            "minor": 599,
+            "minorMs": 1398.1
+          }
+        },
+        {
+          "turn": 30,
+          "peak": {
+            "totalMiB": 415,
+            "nodePssMiB": 405.3,
+            "compositionsPssMiB": 9.6,
+            "heapUsed": 187.7,
+            "heapTotal": 288.8,
+            "external": 6.3,
+            "arrayBuffers": 2.3,
+            "apartMs": 63
+          },
+          "nowMiB": 415,
+          "heapUsed": 180.3,
+          "heapUsedMin": 153.8,
+          "heapUsedMax": 233.3,
+          "turnMs": { "n": 100, "min": 1572.9, "median": 1935.1, "max": 2301.3 },
+          "wallMs": 20039,
+          "cpuMs": 20130,
+          "maxPauseMs": 169,
+          "gc": {
+            "count": 631,
+            "totalMs": 1444.6,
+            "maxMs": 15.1,
+            "major": 11,
+            "majorMs": 136.1,
+            "minor": 609,
+            "minorMs": 1295.5
+          }
+        },
+        {
+          "turn": 40,
+          "peak": {
+            "totalMiB": 445.5,
+            "nodePssMiB": 435.7,
+            "compositionsPssMiB": 9.8,
+            "heapUsed": 181.7,
+            "heapTotal": 318.1,
+            "external": 11.3,
+            "arrayBuffers": 7.4,
+            "apartMs": 5
+          },
+          "nowMiB": 445.5,
+          "heapUsed": 174,
+          "heapUsedMin": 160.8,
+          "heapUsedMax": 247.8,
+          "turnMs": { "n": 100, "min": 1529.6, "median": 1944.1, "max": 2336.9 },
+          "wallMs": 20336,
+          "cpuMs": 21110,
+          "maxPauseMs": 180,
+          "gc": {
+            "count": 643,
+            "totalMs": 1567.9,
+            "maxMs": 15.6,
+            "major": 11,
+            "majorMs": 147.9,
+            "minor": 621,
+            "minorMs": 1406.5
+          }
+        },
+        {
+          "turn": 50,
+          "peak": {
+            "totalMiB": 460.8,
+            "nodePssMiB": 450.9,
+            "compositionsPssMiB": 9.9,
+            "heapUsed": 182.9,
+            "heapTotal": 321.2,
+            "external": 4.6,
+            "arrayBuffers": 0.7,
+            "apartMs": 47
+          },
+          "nowMiB": 460.7,
+          "heapUsed": 209.8,
+          "heapUsedMin": 175.6,
+          "heapUsedMax": 252.3,
+          "turnMs": { "n": 100, "min": 1463.5, "median": 1987.2, "max": 2437.3 },
+          "wallMs": 20565,
+          "cpuMs": 21410,
+          "maxPauseMs": 178,
+          "gc": {
+            "count": 653,
+            "totalMs": 1610.2,
+            "maxMs": 16,
+            "major": 10,
+            "majorMs": 129.3,
+            "minor": 633,
+            "minorMs": 1468.3
+          }
+        },
+        {
+          "turn": 60,
+          "peak": {
+            "totalMiB": 494.8,
+            "nodePssMiB": 484.9,
+            "compositionsPssMiB": 10,
+            "heapUsed": 246.4,
+            "heapTotal": 370,
+            "external": 12.2,
+            "arrayBuffers": 8.3,
+            "apartMs": 34
+          },
+          "nowMiB": 494.8,
+          "heapUsed": 248.7,
+          "heapUsedMin": 187.2,
+          "heapUsedMax": 275.2,
+          "turnMs": { "n": 100, "min": 1316.3, "median": 2049.7, "max": 2567.7 },
+          "wallMs": 21558,
+          "cpuMs": 22680,
+          "maxPauseMs": 226,
+          "gc": {
+            "count": 667,
+            "totalMs": 1775,
+            "maxMs": 17.4,
+            "major": 9,
+            "majorMs": 127.8,
+            "minor": 648,
+            "minorMs": 1633.1
+          }
+        },
+        {
+          "turn": 70,
+          "peak": {
+            "totalMiB": 508.8,
+            "nodePssMiB": 498.9,
+            "compositionsPssMiB": 10,
+            "heapUsed": 249.9,
+            "heapTotal": 371,
+            "external": 14.5,
+            "arrayBuffers": 10.6,
+            "apartMs": 104
+          },
+          "nowMiB": 508.5,
+          "heapUsed": 200.1,
+          "heapUsedMin": 193,
+          "heapUsedMax": 284.2,
+          "turnMs": { "n": 100, "min": 1627, "median": 2084.1, "max": 2591.4 },
+          "wallMs": 22050,
+          "cpuMs": 23170,
+          "maxPauseMs": 185,
+          "gc": {
+            "count": 680,
+            "totalMs": 1771.6,
+            "maxMs": 16.4,
+            "major": 9,
+            "majorMs": 129.7,
+            "minor": 661,
+            "minorMs": 1627.4
+          }
+        },
+        {
+          "turn": 80,
+          "peak": {
+            "totalMiB": 524.2,
+            "nodePssMiB": 514.2,
+            "compositionsPssMiB": 10,
+            "heapUsed": 304.4,
+            "heapTotal": 405.7,
+            "external": 23.6,
+            "arrayBuffers": 19.7,
+            "apartMs": 90
+          },
+          "nowMiB": 524.2,
+          "heapUsed": 214.5,
+          "heapUsedMin": 208.7,
+          "heapUsedMax": 304.4,
+          "turnMs": { "n": 100, "min": 1755.5, "median": 2153.8, "max": 2813.5 },
+          "wallMs": 22964,
+          "cpuMs": 23740,
+          "maxPauseMs": 207,
+          "gc": {
+            "count": 698,
+            "totalMs": 1862.2,
+            "maxMs": 20.5,
+            "major": 10,
+            "majorMs": 160,
+            "minor": 678,
+            "minorMs": 1687.3
+          }
+        }
+      ],
+      "problems": [],
+      "end": { "idleMiB": 383.6, "afterGcHeapUsed": 199.4, "afterGcMiB": 383.9 },
+      "lastTurn": {
+        "ok": 10,
+        "first": { "n": 10, "min": 961.9, "median": 988.1, "max": 1024 },
+        "total": { "n": 10, "min": 1460.4, "median": 1543.7, "max": 1630.9 }
+      },
+      "llm": { "maxPromptTokens": 25742, "summaries": 240 },
+      "compactions": [
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 405.7,
+      "maxExternalMiB": 31
+    },
+    {
+      "capMiB": 384,
+      "round": 1,
+      "heapLimitMiB": 432,
+      "points": [
+        {
+          "turn": 10,
+          "peak": {
+            "totalMiB": 349.2,
+            "nodePssMiB": 339.7,
+            "compositionsPssMiB": 9.5,
+            "heapUsed": 145.3,
+            "heapTotal": 236.2,
+            "external": 7,
+            "arrayBuffers": 3.1,
+            "apartMs": 221
+          },
+          "nowMiB": 349.2,
+          "heapUsed": 143.4,
+          "heapUsedMin": 89.8,
+          "heapUsedMax": 186.8,
+          "turnMs": { "n": 100, "min": 1573.1, "median": 2029.1, "max": 2650.9 },
+          "wallMs": 21468,
+          "cpuMs": 24620,
+          "maxPauseMs": 170,
+          "gc": {
+            "count": 613,
+            "totalMs": 1606.6,
+            "maxMs": 24.8,
+            "major": 15,
+            "majorMs": 192,
+            "minor": 583,
+            "minorMs": 1399.6
+          }
+        },
+        {
+          "turn": 20,
+          "peak": {
+            "totalMiB": 383.4,
+            "nodePssMiB": 373.8,
+            "compositionsPssMiB": 9.6,
+            "heapUsed": 173.5,
+            "heapTotal": 267.8,
+            "external": 5.4,
+            "arrayBuffers": 1.5,
+            "apartMs": 36
+          },
+          "nowMiB": 383.4,
+          "heapUsed": 163.9,
+          "heapUsedMin": 140.7,
+          "heapUsedMax": 202.7,
+          "turnMs": { "n": 100, "min": 1548.8, "median": 2072.5, "max": 2431.4 },
+          "wallMs": 21866,
+          "cpuMs": 24470,
+          "maxPauseMs": 207,
+          "gc": {
+            "count": 624,
+            "totalMs": 1789.9,
+            "maxMs": 21.6,
+            "major": 14,
+            "majorMs": 211.1,
+            "minor": 596,
+            "minorMs": 1559.2
+          }
+        },
+        {
+          "turn": 30,
+          "peak": {
+            "totalMiB": 405.2,
+            "nodePssMiB": 395.6,
+            "compositionsPssMiB": 9.6,
+            "heapUsed": 187.4,
+            "heapTotal": 277.8,
+            "external": 16.3,
+            "arrayBuffers": 12.4,
+            "apartMs": 62
+          },
+          "nowMiB": 405.2,
+          "heapUsed": 185.8,
+          "heapUsedMin": 150.1,
+          "heapUsedMax": 216.2,
+          "turnMs": { "n": 100, "min": 1446.6, "median": 2014.2, "max": 2246.4 },
+          "wallMs": 20181,
+          "cpuMs": 21500,
+          "maxPauseMs": 199,
+          "gc": {
+            "count": 631,
+            "totalMs": 1628.2,
+            "maxMs": 15,
+            "major": 12,
+            "majorMs": 161.5,
+            "minor": 607,
+            "minorMs": 1447.6
+          }
+        },
+        {
+          "turn": 40,
+          "peak": {
+            "totalMiB": 432.1,
+            "nodePssMiB": 422.3,
+            "compositionsPssMiB": 9.8,
+            "heapUsed": 179.3,
+            "heapTotal": 309.1,
+            "external": 5.1,
+            "arrayBuffers": 1.2,
+            "apartMs": 251
+          },
+          "nowMiB": 432.1,
+          "heapUsed": 191.7,
+          "heapUsedMin": 154.3,
+          "heapUsedMax": 241.6,
+          "turnMs": { "n": 100, "min": 1845.5, "median": 2193.9, "max": 2923.4 },
+          "wallMs": 23027,
+          "cpuMs": 25120,
+          "maxPauseMs": 206,
+          "gc": {
+            "count": 645,
+            "totalMs": 1895.4,
+            "maxMs": 25.9,
+            "major": 13,
+            "majorMs": 196.4,
+            "minor": 619,
+            "minorMs": 1676.1
+          }
+        },
+        {
+          "turn": 50,
+          "peak": {
+            "totalMiB": 443.7,
+            "nodePssMiB": 433.9,
+            "compositionsPssMiB": 9.8,
+            "heapUsed": 190.4,
+            "heapTotal": 321,
+            "external": 9.3,
+            "arrayBuffers": 5.3,
+            "apartMs": 228
+          },
+          "nowMiB": 443.7,
+          "heapUsed": 191.8,
+          "heapUsedMin": 174.4,
+          "heapUsedMax": 243.3,
+          "turnMs": { "n": 100, "min": 1630.8, "median": 2099.5, "max": 2738.8 },
+          "wallMs": 21743,
+          "cpuMs": 23620,
+          "maxPauseMs": 197,
+          "gc": {
+            "count": 659,
+            "totalMs": 1816.2,
+            "maxMs": 16.4,
+            "major": 12,
+            "majorMs": 167.2,
+            "minor": 635,
+            "minorMs": 1630.3
+          }
+        },
+        {
+          "turn": 60,
+          "peak": {
+            "totalMiB": 472.3,
+            "nodePssMiB": 462.4,
+            "compositionsPssMiB": 9.9,
+            "heapUsed": 198.8,
+            "heapTotal": 346.2,
+            "external": 11,
+            "arrayBuffers": 7.1,
+            "apartMs": 52
+          },
+          "nowMiB": 472.3,
+          "heapUsed": 206,
+          "heapUsedMin": 183.4,
+          "heapUsedMax": 259.6,
+          "turnMs": { "n": 100, "min": 1599.2, "median": 2045.2, "max": 2519.2 },
+          "wallMs": 21635,
+          "cpuMs": 23270,
+          "maxPauseMs": 188,
+          "gc": {
+            "count": 669,
+            "totalMs": 1803.4,
+            "maxMs": 34.5,
+            "major": 11,
+            "majorMs": 185,
+            "minor": 647,
+            "minorMs": 1602.5
+          }
+        },
+        {
+          "turn": 70,
+          "peak": {
+            "totalMiB": 493.9,
+            "nodePssMiB": 484,
+            "compositionsPssMiB": 9.9,
+            "heapUsed": 278.1,
+            "heapTotal": 376.5,
+            "external": 8.9,
+            "arrayBuffers": 5,
+            "apartMs": 5
+          },
+          "nowMiB": 472.9,
+          "heapUsed": 220.2,
+          "heapUsedMin": 195.6,
+          "heapUsedMax": 278.1,
+          "turnMs": { "n": 100, "min": 1204.1, "median": 2267.5, "max": 2764.4 },
+          "wallMs": 23650,
+          "cpuMs": 26490,
+          "maxPauseMs": 199,
+          "gc": {
+            "count": 699,
+            "totalMs": 2091,
+            "maxMs": 52.6,
+            "major": 11,
+            "majorMs": 209.5,
+            "minor": 677,
+            "minorMs": 1862.8
+          }
+        },
+        {
+          "turn": 80,
+          "peak": {
+            "totalMiB": 503.9,
+            "nodePssMiB": 494,
+            "compositionsPssMiB": 9.9,
+            "heapUsed": 211.1,
+            "heapTotal": 308.2,
+            "external": 5,
+            "arrayBuffers": 1.1,
+            "apartMs": 65
+          },
+          "nowMiB": 489.9,
+          "heapUsed": 256.6,
+          "heapUsedMin": 211.1,
+          "heapUsedMax": 285.2,
+          "turnMs": { "n": 100, "min": 1269.6, "median": 2253.8, "max": 2786.5 },
+          "wallMs": 23606,
+          "cpuMs": 27660,
+          "maxPauseMs": 298,
+          "gc": {
+            "count": 715,
+            "totalMs": 2141.1,
+            "maxMs": 46.9,
+            "major": 11,
+            "majorMs": 207.3,
+            "minor": 693,
+            "minorMs": 1915.3
+          }
+        }
+      ],
+      "problems": [],
+      "end": { "idleMiB": 388.6, "afterGcHeapUsed": 198.8, "afterGcMiB": 390 },
+      "lastTurn": {
+        "ok": 10,
+        "first": { "n": 10, "min": 991.8, "median": 1016.3, "max": 1042 },
+        "total": { "n": 10, "min": 1489.6, "median": 1594.3, "max": 1690.4 }
+      },
+      "llm": { "maxPromptTokens": 25742, "summaries": 240 },
+      "compactions": [
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 384.7,
+      "maxExternalMiB": 28.4
+    },
+    {
+      "capMiB": 256,
+      "round": 1,
+      "heapLimitMiB": 304,
+      "points": [
+        {
+          "turn": 10,
+          "peak": {
+            "totalMiB": 348.5,
+            "nodePssMiB": 339,
+            "compositionsPssMiB": 9.5,
+            "heapUsed": 153.6,
+            "heapTotal": 230.2,
+            "external": 5.8,
+            "arrayBuffers": 1.9,
+            "apartMs": 91
+          },
+          "nowMiB": 348.5,
+          "heapUsed": 130.5,
+          "heapUsedMin": 95.4,
+          "heapUsedMax": 181.5,
+          "turnMs": { "n": 100, "min": 1730.3, "median": 2212.8, "max": 2713.4 },
+          "wallMs": 23075,
+          "cpuMs": 27750,
+          "maxPauseMs": 174,
+          "gc": {
+            "count": 615,
+            "totalMs": 1751.1,
+            "maxMs": 19.8,
+            "major": 19,
+            "majorMs": 269.3,
+            "minor": 576,
+            "minorMs": 1457.2
+          }
+        },
+        {
+          "turn": 20,
+          "peak": {
+            "totalMiB": 374.2,
+            "nodePssMiB": 364.6,
+            "compositionsPssMiB": 9.5,
+            "heapUsed": 150.1,
+            "heapTotal": 249.1,
+            "external": 5.1,
+            "arrayBuffers": 1.2,
+            "apartMs": 132
+          },
+          "nowMiB": 374.2,
+          "heapUsed": 155.9,
+          "heapUsedMin": 135.1,
+          "heapUsedMax": 193,
+          "turnMs": { "n": 100, "min": 1641, "median": 2069, "max": 2583.1 },
+          "wallMs": 21475,
+          "cpuMs": 25040,
+          "maxPauseMs": 222,
+          "gc": {
+            "count": 627,
+            "totalMs": 1718.6,
+            "maxMs": 19.7,
+            "major": 18,
+            "majorMs": 259.6,
+            "minor": 591,
+            "minorMs": 1437.1
+          }
+        },
+        {
+          "turn": 30,
+          "peak": {
+            "totalMiB": 385.5,
+            "nodePssMiB": 375.9,
+            "compositionsPssMiB": 9.6,
+            "heapUsed": 189.6,
+            "heapTotal": 267.3,
+            "external": 6.2,
+            "arrayBuffers": 2.3,
+            "apartMs": 15
+          },
+          "nowMiB": 361.7,
+          "heapUsed": 154.5,
+          "heapUsedMin": 144.4,
+          "heapUsedMax": 208.3,
+          "turnMs": { "n": 100, "min": 1600.2, "median": 2153.8, "max": 2699.9 },
+          "wallMs": 21973,
+          "cpuMs": 25900,
+          "maxPauseMs": 204,
+          "gc": {
+            "count": 723,
+            "totalMs": 1920.4,
+            "maxMs": 43.9,
+            "major": 21,
+            "majorMs": 356.3,
+            "minor": 681,
+            "minorMs": 1536.7
+          }
+        },
+        {
+          "turn": 40,
+          "peak": {
+            "totalMiB": 382.8,
+            "nodePssMiB": 373,
+            "compositionsPssMiB": 9.8,
+            "heapUsed": 182.8,
+            "heapTotal": 263.1,
+            "external": 5.4,
+            "arrayBuffers": 1.5,
+            "apartMs": 119
+          },
+          "nowMiB": 369.8,
+          "heapUsed": 173.6,
+          "heapUsedMin": 159.1,
+          "heapUsedMax": 210.3,
+          "turnMs": { "n": 100, "min": 1771.8, "median": 2191.8, "max": 2909.5 },
+          "wallMs": 23410,
+          "cpuMs": 30720,
+          "maxPauseMs": 228,
+          "gc": {
+            "count": 807,
+            "totalMs": 2339.4,
+            "maxMs": 33.2,
+            "major": 26,
+            "majorMs": 453.1,
+            "minor": 755,
+            "minorMs": 1852.9
+          }
+        },
+        {
+          "turn": 50,
+          "peak": {
+            "totalMiB": 388,
+            "nodePssMiB": 378.1,
+            "compositionsPssMiB": 9.8,
+            "heapUsed": 196.4,
+            "heapTotal": 268.3,
+            "external": 5.5,
+            "arrayBuffers": 1.5,
+            "apartMs": 119
+          },
+          "nowMiB": 319,
+          "heapUsed": 173.6,
+          "heapUsedMin": 171.8,
+          "heapUsedMax": 209.8,
+          "turnMs": { "n": 100, "min": 1252.4, "median": 2306.3, "max": 2653.8 },
+          "wallMs": 23843,
+          "cpuMs": 33750,
+          "maxPauseMs": 289,
+          "gc": {
+            "count": 908,
+            "totalMs": 2642.6,
+            "maxMs": 44.7,
+            "major": 33,
+            "majorMs": 571.1,
+            "minor": 842,
+            "minorMs": 2031.9
+          }
+        },
+        {
+          "turn": 60,
+          "peak": {
+            "totalMiB": 388.1,
+            "nodePssMiB": 378.2,
+            "compositionsPssMiB": 10,
+            "heapUsed": 209.1,
+            "heapTotal": 267.7,
+            "external": 5.4,
+            "arrayBuffers": 1.5,
+            "apartMs": 33
+          },
+          "nowMiB": 377.7,
+          "heapUsed": 191.7,
+          "heapUsedMin": 178.9,
+          "heapUsedMax": 219.2,
+          "turnMs": { "n": 100, "min": 1897.2, "median": 2670.6, "max": 3200.1 },
+          "wallMs": 27676,
+          "cpuMs": 43070,
+          "maxPauseMs": 421,
+          "gc": {
+            "count": 1135,
+            "totalMs": 3517,
+            "maxMs": 37.2,
+            "major": 43,
+            "majorMs": 818.3,
+            "minor": 1049,
+            "minorMs": 2638.8
+          }
+        },
+        {
+          "turn": 70,
+          "peak": {
+            "totalMiB": 389,
+            "nodePssMiB": 379,
+            "compositionsPssMiB": 10,
+            "heapUsed": 216.6,
+            "heapTotal": 268.7,
+            "external": 4.7,
+            "arrayBuffers": 0.8,
+            "apartMs": 1
+          },
+          "nowMiB": 347.7,
+          "heapUsed": 197.6,
+          "heapUsedMin": 190.6,
+          "heapUsedMax": 222.8,
+          "turnMs": { "n": 100, "min": 2324.7, "median": 3065.1, "max": 3637.5 },
+          "wallMs": 32040,
+          "cpuMs": 58450,
+          "maxPauseMs": 387,
+          "gc": {
+            "count": 1744,
+            "totalMs": 5767.2,
+            "maxMs": 113.7,
+            "major": 58,
+            "majorMs": 1374.7,
+            "minor": 1628,
+            "minorMs": 4298.9
+          }
+        },
+        {
+          "turn": 80,
+          "peak": {
+            "totalMiB": 388.7,
+            "nodePssMiB": 378.7,
+            "compositionsPssMiB": 10,
+            "heapUsed": 214.5,
+            "heapTotal": 268.7,
+            "external": 6.5,
+            "arrayBuffers": 2.6,
+            "apartMs": 104
+          },
+          "nowMiB": 360.6,
+          "heapUsed": 205.9,
+          "heapUsedMin": 196.5,
+          "heapUsedMax": 228.7,
+          "turnMs": { "n": 100, "min": 3078.1, "median": 3570.4, "max": 4755 },
+          "wallMs": 38286,
+          "cpuMs": 78150,
+          "maxPauseMs": 384,
+          "gc": {
+            "count": 3263,
+            "totalMs": 10114.8,
+            "maxMs": 121.6,
+            "major": 77,
+            "majorMs": 1906.8,
+            "minor": 3108,
+            "minorMs": 8098.2
+          }
+        }
+      ],
+      "problems": [],
+      "end": { "idleMiB": 339.9, "afterGcHeapUsed": 198.2, "afterGcMiB": 340.4 },
+      "lastTurn": {
+        "ok": 10,
+        "first": { "n": 10, "min": 993.4, "median": 1022.8, "max": 1064.1 },
+        "total": { "n": 10, "min": 1518.3, "median": 1630.7, "max": 1733.4 }
+      },
+      "llm": { "maxPromptTokens": 25742, "summaries": 240 },
+      "compactions": [
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 273.5,
+      "maxExternalMiB": 26.4
+    },
+    {
+      "capMiB": 256,
+      "round": 2,
+      "heapLimitMiB": 304,
+      "points": [
+        {
+          "turn": 10,
+          "peak": {
+            "totalMiB": 351.8,
+            "nodePssMiB": 342.3,
+            "compositionsPssMiB": 9.5,
+            "heapUsed": 176.8,
+            "heapTotal": 229.2,
+            "external": 7,
+            "arrayBuffers": 3.1,
+            "apartMs": 237
+          },
+          "nowMiB": 351.8,
+          "heapUsed": 142.3,
+          "heapUsedMin": 92.1,
+          "heapUsedMax": 186.4,
+          "turnMs": { "n": 100, "min": 1894.7, "median": 2276.3, "max": 3224 },
+          "wallMs": 24865,
+          "cpuMs": 30020,
+          "maxPauseMs": 232,
+          "gc": {
+            "count": 623,
+            "totalMs": 1901.3,
+            "maxMs": 17.9,
+            "major": 20,
+            "majorMs": 290.5,
+            "minor": 583,
+            "minorMs": 1584.4
+          }
+        },
+        {
+          "turn": 20,
+          "peak": {
+            "totalMiB": 371.3,
+            "nodePssMiB": 361.8,
+            "compositionsPssMiB": 9.6,
+            "heapUsed": 171.1,
+            "heapTotal": 253.8,
+            "external": 5.3,
+            "arrayBuffers": 1.4,
+            "apartMs": 168
+          },
+          "nowMiB": 371.3,
+          "heapUsed": 165.2,
+          "heapUsedMin": 136.7,
+          "heapUsedMax": 192.7,
+          "turnMs": { "n": 100, "min": 1600.7, "median": 2127.4, "max": 2534.8 },
+          "wallMs": 22140,
+          "cpuMs": 24590,
+          "maxPauseMs": 174,
+          "gc": {
+            "count": 625,
+            "totalMs": 1743.4,
+            "maxMs": 17.6,
+            "major": 16,
+            "majorMs": 219.7,
+            "minor": 593,
+            "minorMs": 1501.4
+          }
+        },
+        {
+          "turn": 30,
+          "peak": {
+            "totalMiB": 382.5,
+            "nodePssMiB": 372.9,
+            "compositionsPssMiB": 9.6,
+            "heapUsed": 184.9,
+            "heapTotal": 237.6,
+            "external": 18.7,
+            "arrayBuffers": 14.8,
+            "apartMs": 32
+          },
+          "nowMiB": 377.1,
+          "heapUsed": 190.8,
+          "heapUsedMin": 152.5,
+          "heapUsedMax": 196.3,
+          "turnMs": { "n": 100, "min": 1581.7, "median": 1993, "max": 2537.7 },
+          "wallMs": 20874,
+          "cpuMs": 25030,
+          "maxPauseMs": 178,
+          "gc": {
+            "count": 675,
+            "totalMs": 1819.7,
+            "maxMs": 31.4,
+            "major": 19,
+            "majorMs": 268.4,
+            "minor": 636,
+            "minorMs": 1525.9
+          }
+        },
+        {
+          "turn": 40,
+          "peak": {
+            "totalMiB": 387.7,
+            "nodePssMiB": 377.9,
+            "compositionsPssMiB": 9.8,
+            "heapUsed": 200.9,
+            "heapTotal": 269.6,
+            "external": 6.7,
+            "arrayBuffers": 2.8,
+            "apartMs": 126
+          },
+          "nowMiB": 377.2,
+          "heapUsed": 169.8,
+          "heapUsedMin": 152.1,
+          "heapUsedMax": 205.1,
+          "turnMs": { "n": 100, "min": 1566.8, "median": 2134, "max": 2731 },
+          "wallMs": 22343,
+          "cpuMs": 27970,
+          "maxPauseMs": 305,
+          "gc": {
+            "count": 745,
+            "totalMs": 2113.1,
+            "maxMs": 45.4,
+            "major": 23,
+            "majorMs": 364.9,
+            "minor": 699,
+            "minorMs": 1720
+          }
+        },
+        {
+          "turn": 50,
+          "peak": {
+            "totalMiB": 384.4,
+            "nodePssMiB": 374.5,
+            "compositionsPssMiB": 9.9,
+            "heapUsed": 203.8,
+            "heapTotal": 265.8,
+            "external": 6.3,
+            "arrayBuffers": 2.3,
+            "apartMs": 6
+          },
+          "nowMiB": 356.8,
+          "heapUsed": 194.6,
+          "heapUsedMin": 168.2,
+          "heapUsedMax": 211,
+          "turnMs": { "n": 100, "min": 1833.3, "median": 2412.4, "max": 2770.1 },
+          "wallMs": 24848,
+          "cpuMs": 34650,
+          "maxPauseMs": 302,
+          "gc": {
+            "count": 894,
+            "totalMs": 2698.1,
+            "maxMs": 39.2,
+            "major": 30,
+            "majorMs": 544,
+            "minor": 834,
+            "minorMs": 2117
+          }
+        },
+        {
+          "turn": 60,
+          "peak": {
+            "totalMiB": 386.6,
+            "nodePssMiB": 376.6,
+            "compositionsPssMiB": 10,
+            "heapUsed": 218.5,
+            "heapTotal": 266.7,
+            "external": 5.6,
+            "arrayBuffers": 1.7,
+            "apartMs": 59
+          },
+          "nowMiB": 352.1,
+          "heapUsed": 184.7,
+          "heapUsedMin": 182,
+          "heapUsedMax": 218.5,
+          "turnMs": { "n": 100, "min": 1532.4, "median": 2648.9, "max": 3149.8 },
+          "wallMs": 26999,
+          "cpuMs": 41650,
+          "maxPauseMs": 287,
+          "gc": {
+            "count": 1055,
+            "totalMs": 3374.3,
+            "maxMs": 31.7,
+            "major": 37,
+            "majorMs": 661.8,
+            "minor": 980,
+            "minorMs": 2660.5
+          }
+        },
+        {
+          "turn": 70,
+          "peak": {
+            "totalMiB": 391.9,
+            "nodePssMiB": 381.8,
+            "compositionsPssMiB": 10.1,
+            "heapUsed": 208.6,
+            "heapTotal": 271.2,
+            "external": 6.8,
+            "arrayBuffers": 2.9,
+            "apartMs": 22
+          },
+          "nowMiB": 369.4,
+          "heapUsed": 210.8,
+          "heapUsedMin": 186,
+          "heapUsedMax": 223,
+          "turnMs": { "n": 100, "min": 2434.6, "median": 3032.1, "max": 3407.2 },
+          "wallMs": 31457,
+          "cpuMs": 55630,
+          "maxPauseMs": 385,
+          "gc": {
+            "count": 1844,
+            "totalMs": 5694.3,
+            "maxMs": 35.5,
+            "major": 59,
+            "majorMs": 1085,
+            "minor": 1726,
+            "minorMs": 4530.5
+          }
+        },
+        {
+          "turn": 80,
+          "peak": {
+            "totalMiB": 388.2,
+            "nodePssMiB": 378.2,
+            "compositionsPssMiB": 10.1,
+            "heapUsed": 213.6,
+            "heapTotal": 266,
+            "external": 6.1,
+            "arrayBuffers": 2,
+            "apartMs": 157
+          },
+          "nowMiB": 357.6,
+          "heapUsed": 209.5,
+          "heapUsedMin": 198.2,
+          "heapUsedMax": 231.3,
+          "turnMs": { "n": 100, "min": 2717.9, "median": 3501.4, "max": 4972 },
+          "wallMs": 38479,
+          "cpuMs": 77660,
+          "maxPauseMs": 494,
+          "gc": {
+            "count": 3125,
+            "totalMs": 9997.3,
+            "maxMs": 42.8,
+            "major": 77,
+            "majorMs": 1654.8,
+            "minor": 2971,
+            "minorMs": 8231.1
+          }
+        }
+      ],
+      "problems": [],
+      "end": { "idleMiB": 341.2, "afterGcHeapUsed": 198, "afterGcMiB": 341.5 },
+      "lastTurn": {
+        "ok": 10,
+        "first": { "n": 10, "min": 1260.3, "median": 1287.6, "max": 1350.8 },
+        "total": { "n": 10, "min": 1777.7, "median": 1918.9, "max": 2030.8 }
+      },
+      "llm": { "maxPromptTokens": 25742, "summaries": 240 },
+      "compactions": [
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 275.7,
+      "maxExternalMiB": 26.8
+    },
+    {
+      "capMiB": 384,
+      "round": 2,
+      "heapLimitMiB": 432,
+      "points": [
+        {
+          "turn": 10,
+          "peak": {
+            "totalMiB": 351.9,
+            "nodePssMiB": 342.4,
+            "compositionsPssMiB": 9.5,
+            "heapUsed": 166.7,
+            "heapTotal": 231.2,
+            "external": 6,
+            "arrayBuffers": 2.1,
+            "apartMs": 107
+          },
+          "nowMiB": 351.9,
+          "heapUsed": 158.3,
+          "heapUsedMin": 97.7,
+          "heapUsedMax": 190.1,
+          "turnMs": { "n": 100, "min": 1755.2, "median": 2291.3, "max": 3134 },
+          "wallMs": 24055,
+          "cpuMs": 27980,
+          "maxPauseMs": 217,
+          "gc": {
+            "count": 613,
+            "totalMs": 1809.9,
+            "maxMs": 18.6,
+            "major": 15,
+            "majorMs": 223.1,
+            "minor": 583,
+            "minorMs": 1568.9
+          }
+        },
+        {
+          "turn": 20,
+          "peak": {
+            "totalMiB": 382,
+            "nodePssMiB": 372.5,
+            "compositionsPssMiB": 9.5,
+            "heapUsed": 168.3,
+            "heapTotal": 267.3,
+            "external": 7.3,
+            "arrayBuffers": 3.4,
+            "apartMs": 158
+          },
+          "nowMiB": 382,
+          "heapUsed": 169,
+          "heapUsedMin": 134.5,
+          "heapUsedMax": 201.3,
+          "turnMs": { "n": 100, "min": 1555.5, "median": 2063.4, "max": 2449.7 },
+          "wallMs": 21786,
+          "cpuMs": 24230,
+          "maxPauseMs": 213,
+          "gc": {
+            "count": 627,
+            "totalMs": 1759.3,
+            "maxMs": 20.9,
+            "major": 14,
+            "majorMs": 195.9,
+            "minor": 599,
+            "minorMs": 1547.3
+          }
+        },
+        {
+          "turn": 30,
+          "peak": {
+            "totalMiB": 404.8,
+            "nodePssMiB": 395.2,
+            "compositionsPssMiB": 9.6,
+            "heapUsed": 206.3,
+            "heapTotal": 288.8,
+            "external": 7.1,
+            "arrayBuffers": 3.1,
+            "apartMs": 101
+          },
+          "nowMiB": 404.8,
+          "heapUsed": 149.6,
+          "heapUsedMin": 149.9,
+          "heapUsedMax": 221.3,
+          "turnMs": { "n": 100, "min": 1216.6, "median": 2116.1, "max": 2325.2 },
+          "wallMs": 21620,
+          "cpuMs": 23010,
+          "maxPauseMs": 190,
+          "gc": {
+            "count": 636,
+            "totalMs": 1701.8,
+            "maxMs": 19.3,
+            "major": 12,
+            "majorMs": 174.9,
+            "minor": 611,
+            "minorMs": 1508.6
+          }
+        },
+        {
+          "turn": 40,
+          "peak": {
+            "totalMiB": 429.1,
+            "nodePssMiB": 419.3,
+            "compositionsPssMiB": 9.8,
+            "heapUsed": 202,
+            "heapTotal": 308.3,
+            "external": 10.4,
+            "arrayBuffers": 6.5,
+            "apartMs": 49
+          },
+          "nowMiB": 429.1,
+          "heapUsed": 208.4,
+          "heapUsedMin": 161.5,
+          "heapUsedMax": 236.3,
+          "turnMs": { "n": 100, "min": 1231.5, "median": 1988.2, "max": 2454 },
+          "wallMs": 20660,
+          "cpuMs": 22450,
+          "maxPauseMs": 165,
+          "gc": {
+            "count": 638,
+            "totalMs": 1686.1,
+            "maxMs": 18.8,
+            "major": 11,
+            "majorMs": 157.3,
+            "minor": 616,
+            "minorMs": 1513.6
+          }
+        },
+        {
+          "turn": 50,
+          "peak": {
+            "totalMiB": 450.6,
+            "nodePssMiB": 440.8,
+            "compositionsPssMiB": 9.8,
+            "heapUsed": 232.5,
+            "heapTotal": 323.2,
+            "external": 15.7,
+            "arrayBuffers": 11.8,
+            "apartMs": 135
+          },
+          "nowMiB": 450.6,
+          "heapUsed": 176.1,
+          "heapUsedMin": 167.9,
+          "heapUsedMax": 253.4,
+          "turnMs": { "n": 100, "min": 1578.4, "median": 2047.5, "max": 2296.6 },
+          "wallMs": 20942,
+          "cpuMs": 22860,
+          "maxPauseMs": 190,
+          "gc": {
+            "count": 655,
+            "totalMs": 1734,
+            "maxMs": 17.5,
+            "major": 11,
+            "majorMs": 159.2,
+            "minor": 632,
+            "minorMs": 1553.4
+          }
+        },
+        {
+          "turn": 60,
+          "peak": {
+            "totalMiB": 477.9,
+            "nodePssMiB": 468,
+            "compositionsPssMiB": 9.9,
+            "heapUsed": 252.5,
+            "heapTotal": 345.2,
+            "external": 7.6,
+            "arrayBuffers": 3.7,
+            "apartMs": 114
+          },
+          "nowMiB": 477.9,
+          "heapUsed": 202.4,
+          "heapUsedMin": 180.4,
+          "heapUsedMax": 268.8,
+          "turnMs": { "n": 100, "min": 1703.3, "median": 2143.8, "max": 2453.5 },
+          "wallMs": 21984,
+          "cpuMs": 23460,
+          "maxPauseMs": 211,
+          "gc": {
+            "count": 671,
+            "totalMs": 1754.5,
+            "maxMs": 16.1,
+            "major": 11,
+            "majorMs": 152.3,
+            "minor": 649,
+            "minorMs": 1586.7
+          }
+        },
+        {
+          "turn": 70,
+          "peak": {
+            "totalMiB": 496.2,
+            "nodePssMiB": 486.3,
+            "compositionsPssMiB": 10,
+            "heapUsed": 252.9,
+            "heapTotal": 378.7,
+            "external": 11.4,
+            "arrayBuffers": 7.5,
+            "apartMs": 142
+          },
+          "nowMiB": 478.9,
+          "heapUsed": 234.2,
+          "heapUsedMin": 198.8,
+          "heapUsedMax": 279.4,
+          "turnMs": { "n": 100, "min": 1522.3, "median": 2043.2, "max": 2663.6 },
+          "wallMs": 21786,
+          "cpuMs": 24180,
+          "maxPauseMs": 305,
+          "gc": {
+            "count": 696,
+            "totalMs": 1833.4,
+            "maxMs": 49.9,
+            "major": 11,
+            "majorMs": 190.9,
+            "minor": 674,
+            "minorMs": 1626.6
+          }
+        },
+        {
+          "turn": 80,
+          "peak": {
+            "totalMiB": 499.7,
+            "nodePssMiB": 489.8,
+            "compositionsPssMiB": 10,
+            "heapUsed": 276.6,
+            "heapTotal": 382,
+            "external": 11.5,
+            "arrayBuffers": 7.6,
+            "apartMs": 62
+          },
+          "nowMiB": 481.2,
+          "heapUsed": 281.8,
+          "heapUsedMin": 207.5,
+          "heapUsedMax": 291.5,
+          "turnMs": { "n": 100, "min": 1328.6, "median": 2331.4, "max": 2880.1 },
+          "wallMs": 24546,
+          "cpuMs": 28500,
+          "maxPauseMs": 240,
+          "gc": {
+            "count": 767,
+            "totalMs": 2294.8,
+            "maxMs": 42.7,
+            "major": 12,
+            "majorMs": 245.7,
+            "minor": 743,
+            "minorMs": 2029.8
+          }
+        }
+      ],
+      "problems": [],
+      "end": { "idleMiB": 359.2, "afterGcHeapUsed": 198.7, "afterGcMiB": 359.9 },
+      "lastTurn": {
+        "ok": 10,
+        "first": { "n": 10, "min": 884.2, "median": 911.4, "max": 934.5 },
+        "total": { "n": 10, "min": 1383.4, "median": 1462.4, "max": 1534.3 }
+      },
+      "llm": { "maxPromptTokens": 25742, "summaries": 240 },
+      "compactions": [
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 382,
+      "maxExternalMiB": 26.5
+    },
+    {
+      "capMiB": 512,
+      "round": 2,
+      "heapLimitMiB": 560,
+      "points": [
+        {
+          "turn": 10,
+          "peak": {
+            "totalMiB": 356.2,
+            "nodePssMiB": 346.7,
+            "compositionsPssMiB": 9.5,
+            "heapUsed": 178,
+            "heapTotal": 237.5,
+            "external": 7,
+            "arrayBuffers": 3.1,
+            "apartMs": 234
+          },
+          "nowMiB": 356.2,
+          "heapUsed": 145.3,
+          "heapUsedMin": 98.8,
+          "heapUsedMax": 190.9,
+          "turnMs": { "n": 100, "min": 1659.2, "median": 2069.5, "max": 2665.1 },
+          "wallMs": 21680,
+          "cpuMs": 24350,
+          "maxPauseMs": 209,
+          "gc": {
+            "count": 609,
+            "totalMs": 1554.9,
+            "maxMs": 14.7,
+            "major": 14,
+            "majorMs": 175.6,
+            "minor": 581,
+            "minorMs": 1364.7
+          }
+        },
+        {
+          "turn": 20,
+          "peak": {
+            "totalMiB": 383.9,
+            "nodePssMiB": 374.3,
+            "compositionsPssMiB": 9.6,
+            "heapUsed": 187.6,
+            "heapTotal": 267.1,
+            "external": 12.4,
+            "arrayBuffers": 8.4,
+            "apartMs": 76
+          },
+          "nowMiB": 383.9,
+          "heapUsed": 178.1,
+          "heapUsedMin": 142.2,
+          "heapUsedMax": 201.9,
+          "turnMs": { "n": 100, "min": 1544.4, "median": 1948.9, "max": 2423.6 },
+          "wallMs": 20351,
+          "cpuMs": 21850,
+          "maxPauseMs": 161,
+          "gc": {
+            "count": 624,
+            "totalMs": 1574.4,
+            "maxMs": 17.8,
+            "major": 12,
+            "majorMs": 154.5,
+            "minor": 600,
+            "minorMs": 1404.7
+          }
+        },
+        {
+          "turn": 30,
+          "peak": {
+            "totalMiB": 420.5,
+            "nodePssMiB": 410.9,
+            "compositionsPssMiB": 9.6,
+            "heapUsed": 178.9,
+            "heapTotal": 289.6,
+            "external": 5.6,
+            "arrayBuffers": 1.7,
+            "apartMs": 72
+          },
+          "nowMiB": 420.5,
+          "heapUsed": 203.5,
+          "heapUsedMin": 148.1,
+          "heapUsedMax": 226.3,
+          "turnMs": { "n": 100, "min": 1578.2, "median": 1987.1, "max": 2493.6 },
+          "wallMs": 20735,
+          "cpuMs": 21530,
+          "maxPauseMs": 166,
+          "gc": {
+            "count": 627,
+            "totalMs": 1614.5,
+            "maxMs": 16.6,
+            "major": 11,
+            "majorMs": 151.4,
+            "minor": 605,
+            "minorMs": 1449.9
+          }
+        },
+        {
+          "turn": 40,
+          "peak": {
+            "totalMiB": 441.9,
+            "nodePssMiB": 432.1,
+            "compositionsPssMiB": 9.8,
+            "heapUsed": 181.3,
+            "heapTotal": 326.6,
+            "external": 16.9,
+            "arrayBuffers": 13,
+            "apartMs": 32
+          },
+          "nowMiB": 441.9,
+          "heapUsed": 181.9,
+          "heapUsedMin": 163.3,
+          "heapUsedMax": 244.6,
+          "turnMs": { "n": 100, "min": 1458.9, "median": 2029.6, "max": 2544.4 },
+          "wallMs": 20918,
+          "cpuMs": 22330,
+          "maxPauseMs": 264,
+          "gc": {
+            "count": 640,
+            "totalMs": 1745.5,
+            "maxMs": 26.6,
+            "major": 11,
+            "majorMs": 161.6,
+            "minor": 618,
+            "minorMs": 1567.5
+          }
+        },
+        {
+          "turn": 50,
+          "peak": {
+            "totalMiB": 462.1,
+            "nodePssMiB": 452.2,
+            "compositionsPssMiB": 9.9,
+            "heapUsed": 198.8,
+            "heapTotal": 343.5,
+            "external": 25.2,
+            "arrayBuffers": 21.3,
+            "apartMs": 32
+          },
+          "nowMiB": 462.1,
+          "heapUsed": 196.1,
+          "heapUsedMin": 175.3,
+          "heapUsedMax": 265.8,
+          "turnMs": { "n": 100, "min": 1693.8, "median": 2031.4, "max": 2232.5 },
+          "wallMs": 21048,
+          "cpuMs": 22170,
+          "maxPauseMs": 193,
+          "gc": {
+            "count": 654,
+            "totalMs": 1764.1,
+            "maxMs": 20.9,
+            "major": 10,
+            "majorMs": 142.3,
+            "minor": 634,
+            "minorMs": 1607.2
+          }
+        },
+        {
+          "turn": 60,
+          "peak": {
+            "totalMiB": 490.8,
+            "nodePssMiB": 480.9,
+            "compositionsPssMiB": 10,
+            "heapUsed": 267,
+            "heapTotal": 364,
+            "external": 21.2,
+            "arrayBuffers": 17.2,
+            "apartMs": 208
+          },
+          "nowMiB": 490.8,
+          "heapUsed": 209.1,
+          "heapUsedMin": 182.9,
+          "heapUsedMax": 276.4,
+          "turnMs": { "n": 100, "min": 1621.4, "median": 2120.2, "max": 2587.5 },
+          "wallMs": 22235,
+          "cpuMs": 24490,
+          "maxPauseMs": 185,
+          "gc": {
+            "count": 669,
+            "totalMs": 1908.8,
+            "maxMs": 34.2,
+            "major": 10,
+            "majorMs": 165.3,
+            "minor": 649,
+            "minorMs": 1729.1
+          }
+        },
+        {
+          "turn": 70,
+          "peak": {
+            "totalMiB": 508.9,
+            "nodePssMiB": 499,
+            "compositionsPssMiB": 10,
+            "heapUsed": 279.9,
+            "heapTotal": 391.2,
+            "external": 14.7,
+            "arrayBuffers": 10.8,
+            "apartMs": 95
+          },
+          "nowMiB": 508.9,
+          "heapUsed": 279.5,
+          "heapUsedMin": 192.9,
+          "heapUsedMax": 282.7,
+          "turnMs": { "n": 100, "min": 1844.4, "median": 2330.6, "max": 2677.6 },
+          "wallMs": 24195,
+          "cpuMs": 25870,
+          "maxPauseMs": 197,
+          "gc": {
+            "count": 678,
+            "totalMs": 2024.9,
+            "maxMs": 30.3,
+            "major": 9,
+            "majorMs": 162.8,
+            "minor": 660,
+            "minorMs": 1845.4
+          }
+        },
+        {
+          "turn": 80,
+          "peak": {
+            "totalMiB": 539.3,
+            "nodePssMiB": 529.4,
+            "compositionsPssMiB": 10,
+            "heapUsed": 283.3,
+            "heapTotal": 420.7,
+            "external": 31.6,
+            "arrayBuffers": 27.6,
+            "apartMs": 114
+          },
+          "nowMiB": 539.3,
+          "heapUsed": 209.8,
+          "heapUsedMin": 209.7,
+          "heapUsedMax": 298.2,
+          "turnMs": { "n": 100, "min": 1525.8, "median": 2391.1, "max": 2812.8 },
+          "wallMs": 24432,
+          "cpuMs": 27320,
+          "maxPauseMs": 188,
+          "gc": {
+            "count": 697,
+            "totalMs": 2189.5,
+            "maxMs": 22.2,
+            "major": 9,
+            "majorMs": 149.7,
+            "minor": 678,
+            "minorMs": 2021.2
+          }
+        }
+      ],
+      "problems": [],
+      "end": { "idleMiB": 539.3, "afterGcHeapUsed": 199.7, "afterGcMiB": 539.2 },
+      "lastTurn": {
+        "ok": 10,
+        "first": { "n": 10, "min": 953, "median": 972.9, "max": 997.7 },
+        "total": { "n": 10, "min": 1450.9, "median": 1529.8, "max": 1613.8 }
+      },
+      "llm": { "maxPromptTokens": 25742, "summaries": 240 },
+      "compactions": [
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 420.7,
+      "maxExternalMiB": 32.6
+    },
+    {
+      "capMiB": 768,
+      "round": 2,
+      "heapLimitMiB": 816,
+      "points": [
+        {
+          "turn": 10,
+          "peak": {
+            "totalMiB": 381.5,
+            "nodePssMiB": 371.9,
+            "compositionsPssMiB": 9.5,
+            "heapUsed": 168.5,
+            "heapTotal": 268.7,
+            "external": 12.1,
+            "arrayBuffers": 8.2,
+            "apartMs": 66
+          },
+          "nowMiB": 381.5,
+          "heapUsed": 169.6,
+          "heapUsedMin": 94.1,
+          "heapUsedMax": 212.6,
+          "turnMs": { "n": 100, "min": 1578, "median": 2060.5, "max": 2952.4 },
+          "wallMs": 22404,
+          "cpuMs": 24530,
+          "maxPauseMs": 179,
+          "gc": {
+            "count": 608,
+            "totalMs": 1662.8,
+            "maxMs": 22.3,
+            "major": 11,
+            "majorMs": 161.1,
+            "minor": 586,
+            "minorMs": 1488.6
+          }
+        },
+        {
+          "turn": 20,
+          "peak": {
+            "totalMiB": 411,
+            "nodePssMiB": 401.4,
+            "compositionsPssMiB": 9.6,
+            "heapUsed": 204.1,
+            "heapTotal": 295.3,
+            "external": 7.2,
+            "arrayBuffers": 3.3,
+            "apartMs": 19
+          },
+          "nowMiB": 410.2,
+          "heapUsed": 136.3,
+          "heapUsedMin": 145.2,
+          "heapUsedMax": 226.9,
+          "turnMs": { "n": 100, "min": 1626.8, "median": 2096.8, "max": 2501.5 },
+          "wallMs": 21701,
+          "cpuMs": 22070,
+          "maxPauseMs": 162,
+          "gc": {
+            "count": 617,
+            "totalMs": 1672.9,
+            "maxMs": 21.7,
+            "major": 9,
+            "majorMs": 138.1,
+            "minor": 598,
+            "minorMs": 1520.9
+          }
+        },
+        {
+          "turn": 30,
+          "peak": {
+            "totalMiB": 419.8,
+            "nodePssMiB": 410.1,
+            "compositionsPssMiB": 9.6,
+            "heapUsed": 222.3,
+            "heapTotal": 299.1,
+            "external": 11.7,
+            "arrayBuffers": 7.8,
+            "apartMs": 22
+          },
+          "nowMiB": 419.7,
+          "heapUsed": 153.3,
+          "heapUsedMin": 147.3,
+          "heapUsedMax": 234.3,
+          "turnMs": { "n": 100, "min": 1610.6, "median": 2092.1, "max": 2383 },
+          "wallMs": 21868,
+          "cpuMs": 22200,
+          "maxPauseMs": 200,
+          "gc": {
+            "count": 630,
+            "totalMs": 1676.1,
+            "maxMs": 19,
+            "major": 10,
+            "majorMs": 144,
+            "minor": 610,
+            "minorMs": 1515.9
+          }
+        },
+        {
+          "turn": 40,
+          "peak": {
+            "totalMiB": 452.5,
+            "nodePssMiB": 442.7,
+            "compositionsPssMiB": 9.8,
+            "heapUsed": 237.3,
+            "heapTotal": 335.8,
+            "external": 11.7,
+            "arrayBuffers": 7.8,
+            "apartMs": 243
+          },
+          "nowMiB": 452.5,
+          "heapUsed": 250.6,
+          "heapUsedMin": 158.1,
+          "heapUsedMax": 252.9,
+          "turnMs": { "n": 100, "min": 1505.4, "median": 2060.1, "max": 2232.8 },
+          "wallMs": 21201,
+          "cpuMs": 21390,
+          "maxPauseMs": 200,
+          "gc": {
+            "count": 636,
+            "totalMs": 1685.5,
+            "maxMs": 16.6,
+            "major": 8,
+            "majorMs": 113.4,
+            "minor": 620,
+            "minorMs": 1561.9
+          }
+        },
+        {
+          "turn": 50,
+          "peak": {
+            "totalMiB": 476.8,
+            "nodePssMiB": 466.9,
+            "compositionsPssMiB": 9.9,
+            "heapUsed": 196.2,
+            "heapTotal": 360.2,
+            "external": 5.3,
+            "arrayBuffers": 1.4,
+            "apartMs": 180
+          },
+          "nowMiB": 476.8,
+          "heapUsed": 196.6,
+          "heapUsedMin": 176.3,
+          "heapUsedMax": 267,
+          "turnMs": { "n": 100, "min": 1659.3, "median": 2127.4, "max": 2520.4 },
+          "wallMs": 21971,
+          "cpuMs": 22750,
+          "maxPauseMs": 178,
+          "gc": {
+            "count": 653,
+            "totalMs": 1822.5,
+            "maxMs": 17.8,
+            "major": 9,
+            "majorMs": 139.9,
+            "minor": 635,
+            "minorMs": 1669.5
+          }
+        },
+        {
+          "turn": 60,
+          "peak": {
+            "totalMiB": 507.5,
+            "nodePssMiB": 497.5,
+            "compositionsPssMiB": 10,
+            "heapUsed": 227,
+            "heapTotal": 387.7,
+            "external": 12.9,
+            "arrayBuffers": 8.9,
+            "apartMs": 33
+          },
+          "nowMiB": 507.5,
+          "heapUsed": 237.7,
+          "heapUsedMin": 188.1,
+          "heapUsedMax": 293.3,
+          "turnMs": { "n": 100, "min": 1298.3, "median": 2250.2, "max": 2866.6 },
+          "wallMs": 23137,
+          "cpuMs": 23460,
+          "maxPauseMs": 280,
+          "gc": {
+            "count": 665,
+            "totalMs": 1914.5,
+            "maxMs": 18.7,
+            "major": 8,
+            "majorMs": 120.9,
+            "minor": 649,
+            "minorMs": 1781.4
+          }
+        },
+        {
+          "turn": 70,
+          "peak": {
+            "totalMiB": 525.8,
+            "nodePssMiB": 515.9,
+            "compositionsPssMiB": 10,
+            "heapUsed": 239.8,
+            "heapTotal": 386,
+            "external": 12.6,
+            "arrayBuffers": 8.7,
+            "apartMs": 86
+          },
+          "nowMiB": 525.8,
+          "heapUsed": 213.1,
+          "heapUsedMin": 201.7,
+          "heapUsedMax": 310,
+          "turnMs": { "n": 100, "min": 1632.3, "median": 2201.7, "max": 2926.5 },
+          "wallMs": 23059,
+          "cpuMs": 23900,
+          "maxPauseMs": 246,
+          "gc": {
+            "count": 679,
+            "totalMs": 1933.7,
+            "maxMs": 19.6,
+            "major": 8,
+            "majorMs": 132.2,
+            "minor": 663,
+            "minorMs": 1788
+          }
+        },
+        {
+          "turn": 80,
+          "peak": {
+            "totalMiB": 543.2,
+            "nodePssMiB": 533.2,
+            "compositionsPssMiB": 10,
+            "heapUsed": 261.3,
+            "heapTotal": 419.2,
+            "external": 9.3,
+            "arrayBuffers": 5.4,
+            "apartMs": 186
+          },
+          "nowMiB": 543.1,
+          "heapUsed": 266.8,
+          "heapUsedMin": 209.2,
+          "heapUsedMax": 315.2,
+          "turnMs": { "n": 100, "min": 1755.7, "median": 2100.7, "max": 2742.8 },
+          "wallMs": 22061,
+          "cpuMs": 22310,
+          "maxPauseMs": 202,
+          "gc": {
+            "count": 694,
+            "totalMs": 1803.9,
+            "maxMs": 17.9,
+            "major": 7,
+            "majorMs": 103.8,
+            "minor": 680,
+            "minorMs": 1689.2
+          }
+        }
+      ],
+      "problems": [],
+      "end": { "idleMiB": 393.3, "afterGcHeapUsed": 199.5, "afterGcMiB": 393.5 },
+      "lastTurn": {
+        "ok": 10,
+        "first": { "n": 10, "min": 871.9, "median": 890.3, "max": 910.6 },
+        "total": { "n": 10, "min": 1364.1, "median": 1456.7, "max": 1549.7 }
+      },
+      "llm": { "maxPromptTokens": 25742, "summaries": 240 },
+      "compactions": [
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 423.7,
+      "maxExternalMiB": 29.8
+    },
+    {
+      "capMiB": 1024,
+      "round": 2,
+      "heapLimitMiB": 1072,
+      "points": [
+        {
+          "turn": 10,
+          "peak": {
+            "totalMiB": 370.8,
+            "nodePssMiB": 361.4,
+            "compositionsPssMiB": 9.4,
+            "heapUsed": 187.3,
+            "heapTotal": 250.2,
+            "external": 9.8,
+            "arrayBuffers": 5.9,
+            "apartMs": 101
+          },
+          "nowMiB": 369.5,
+          "heapUsed": 132.5,
+          "heapUsedMin": 91.7,
+          "heapUsedMax": 207.1,
+          "turnMs": { "n": 100, "min": 1450.3, "median": 2027.6, "max": 2603.4 },
+          "wallMs": 20939,
+          "cpuMs": 22600,
+          "maxPauseMs": 156,
+          "gc": {
+            "count": 605,
+            "totalMs": 1477.2,
+            "maxMs": 15.5,
+            "major": 9,
+            "majorMs": 115,
+            "minor": 586,
+            "minorMs": 1351.1
+          }
+        },
+        {
+          "turn": 20,
+          "peak": {
+            "totalMiB": 412.4,
+            "nodePssMiB": 402.9,
+            "compositionsPssMiB": 9.5,
+            "heapUsed": 167.8,
+            "heapTotal": 285.1,
+            "external": 6.2,
+            "arrayBuffers": 2.3,
+            "apartMs": 70
+          },
+          "nowMiB": 412.4,
+          "heapUsed": 180.1,
+          "heapUsedMin": 139.2,
+          "heapUsedMax": 231.5,
+          "turnMs": { "n": 100, "min": 1516.2, "median": 1938.7, "max": 2349.9 },
+          "wallMs": 19923,
+          "cpuMs": 20150,
+          "maxPauseMs": 163,
+          "gc": {
+            "count": 617,
+            "totalMs": 1506.6,
+            "maxMs": 14.1,
+            "major": 8,
+            "majorMs": 99.7,
+            "minor": 601,
+            "minorMs": 1397.3
+          }
+        },
+        {
+          "turn": 30,
+          "peak": {
+            "totalMiB": 437.3,
+            "nodePssMiB": 427.8,
+            "compositionsPssMiB": 9.5,
+            "heapUsed": 205.2,
+            "heapTotal": 317.8,
+            "external": 7.1,
+            "arrayBuffers": 3.2,
+            "apartMs": 30
+          },
+          "nowMiB": 437.3,
+          "heapUsed": 197.8,
+          "heapUsedMin": 153.6,
+          "heapUsedMax": 242.6,
+          "turnMs": { "n": 100, "min": 1491.2, "median": 2082.6, "max": 2590.3 },
+          "wallMs": 21120,
+          "cpuMs": 20830,
+          "maxPauseMs": 174,
+          "gc": {
+            "count": 627,
+            "totalMs": 1660.6,
+            "maxMs": 16.4,
+            "major": 8,
+            "majorMs": 117.7,
+            "minor": 611,
+            "minorMs": 1530.4
+          }
+        },
+        {
+          "turn": 40,
+          "peak": {
+            "totalMiB": 470.5,
+            "nodePssMiB": 460.8,
+            "compositionsPssMiB": 9.7,
+            "heapUsed": 237.1,
+            "heapTotal": 341.3,
+            "external": 15.8,
+            "arrayBuffers": 11.9,
+            "apartMs": 102
+          },
+          "nowMiB": 470.4,
+          "heapUsed": 234.5,
+          "heapUsedMin": 162.8,
+          "heapUsedMax": 268.6,
+          "turnMs": { "n": 100, "min": 1531.3, "median": 1886.6, "max": 2286.3 },
+          "wallMs": 19570,
+          "cpuMs": 19430,
+          "maxPauseMs": 165,
+          "gc": {
+            "count": 635,
+            "totalMs": 1534.2,
+            "maxMs": 14.3,
+            "major": 7,
+            "majorMs": 91.4,
+            "minor": 621,
+            "minorMs": 1434
+          }
+        },
+        {
+          "turn": 50,
+          "peak": {
+            "totalMiB": 507.6,
+            "nodePssMiB": 497.8,
+            "compositionsPssMiB": 9.8,
+            "heapUsed": 229.5,
+            "heapTotal": 387.7,
+            "external": 7.7,
+            "arrayBuffers": 3.8,
+            "apartMs": 55
+          },
+          "nowMiB": 507.6,
+          "heapUsed": 229,
+          "heapUsedMin": 179.7,
+          "heapUsedMax": 292.6,
+          "turnMs": { "n": 100, "min": 1603.1, "median": 2018.9, "max": 2408.1 },
+          "wallMs": 20993,
+          "cpuMs": 20670,
+          "maxPauseMs": 166,
+          "gc": {
+            "count": 646,
+            "totalMs": 1699.5,
+            "maxMs": 19.1,
+            "major": 7,
+            "majorMs": 107.4,
+            "minor": 632,
+            "minorMs": 1581.9
+          }
+        },
+        {
+          "turn": 60,
+          "peak": {
+            "totalMiB": 519.3,
+            "nodePssMiB": 509.4,
+            "compositionsPssMiB": 9.9,
+            "heapUsed": 196.2,
+            "heapTotal": 390,
+            "external": 9.2,
+            "arrayBuffers": 5.3,
+            "apartMs": 63
+          },
+          "nowMiB": 519.3,
+          "heapUsed": 200,
+          "heapUsedMin": 191.5,
+          "heapUsedMax": 303.4,
+          "turnMs": { "n": 100, "min": 1391.1, "median": 1899, "max": 2559.2 },
+          "wallMs": 20410,
+          "cpuMs": 19920,
+          "maxPauseMs": 188,
+          "gc": {
+            "count": 663,
+            "totalMs": 1592.1,
+            "maxMs": 19,
+            "major": 7,
+            "majorMs": 103.7,
+            "minor": 649,
+            "minorMs": 1477.2
+          }
+        },
+        {
+          "turn": 70,
+          "peak": {
+            "totalMiB": 552.6,
+            "nodePssMiB": 542.7,
+            "compositionsPssMiB": 9.9,
+            "heapUsed": 233.9,
+            "heapTotal": 427.7,
+            "external": 6.8,
+            "arrayBuffers": 2.9,
+            "apartMs": 180
+          },
+          "nowMiB": 552.6,
+          "heapUsed": 246.6,
+          "heapUsedMin": 204.5,
+          "heapUsedMax": 324.2,
+          "turnMs": { "n": 100, "min": 1705.8, "median": 2019.8, "max": 2442.7 },
+          "wallMs": 20996,
+          "cpuMs": 20590,
+          "maxPauseMs": 165,
+          "gc": {
+            "count": 672,
+            "totalMs": 1668,
+            "maxMs": 17.7,
+            "major": 6,
+            "majorMs": 86.7,
+            "minor": 660,
+            "minorMs": 1571.3
+          }
+        },
+        {
+          "turn": 80,
+          "peak": {
+            "totalMiB": 570.7,
+            "nodePssMiB": 560.8,
+            "compositionsPssMiB": 9.9,
+            "heapUsed": 309.9,
+            "heapTotal": 438.2,
+            "external": 22.4,
+            "arrayBuffers": 18.5,
+            "apartMs": 62
+          },
+          "nowMiB": 570.7,
+          "heapUsed": 277.8,
+          "heapUsedMin": 213.2,
+          "heapUsedMax": 338.7,
+          "turnMs": { "n": 100, "min": 1622, "median": 1997.4, "max": 2547.6 },
+          "wallMs": 21131,
+          "cpuMs": 21170,
+          "maxPauseMs": 209,
+          "gc": {
+            "count": 692,
+            "totalMs": 1735.1,
+            "maxMs": 26.4,
+            "major": 6,
+            "majorMs": 100.3,
+            "minor": 680,
+            "minorMs": 1625.5
+          }
+        }
+      ],
+      "problems": [],
+      "end": { "idleMiB": 432, "afterGcHeapUsed": 199.5, "afterGcMiB": 434.3 },
+      "lastTurn": {
+        "ok": 10,
+        "first": { "n": 10, "min": 900.2, "median": 918.4, "max": 935.2 },
+        "total": { "n": 10, "min": 1392.8, "median": 1469.8, "max": 1570.3 }
+      },
+      "llm": { "maxPromptTokens": 25742, "summaries": 240 },
+      "compactions": [
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 449,
+      "maxExternalMiB": 26.7
+    },
+    {
+      "capMiB": 2867,
+      "round": 2,
+      "heapLimitMiB": 2915,
+      "points": [
+        {
+          "turn": 10,
+          "peak": {
+            "totalMiB": 633.3,
+            "nodePssMiB": 623.8,
+            "compositionsPssMiB": 9.5,
+            "heapUsed": 257.2,
+            "heapTotal": 452,
+            "external": 9.7,
+            "arrayBuffers": 5.8,
+            "apartMs": 37
+          },
+          "nowMiB": 633.3,
+          "heapUsed": 264.9,
+          "heapUsedMin": 92.5,
+          "heapUsedMax": 465.7,
+          "turnMs": { "n": 100, "min": 1628.4, "median": 2101.2, "max": 2566.4 },
+          "wallMs": 21863,
+          "cpuMs": 21880,
+          "maxPauseMs": 218,
+          "gc": {
+            "count": 593,
+            "totalMs": 1710.3,
+            "maxMs": 16.1,
+            "major": 2,
+            "majorMs": 28.7,
+            "minor": 589,
+            "minorMs": 1678.6
+          }
+        },
+        {
+          "turn": 20,
+          "peak": {
+            "totalMiB": 750.4,
+            "nodePssMiB": 740.8,
+            "compositionsPssMiB": 9.6,
+            "heapUsed": 162.4,
+            "heapTotal": 589.3,
+            "external": 10.9,
+            "arrayBuffers": 7,
+            "apartMs": 60
+          },
+          "nowMiB": 750.4,
+          "heapUsed": 153,
+          "heapUsedMin": 155.3,
+          "heapUsedMax": 556.7,
+          "turnMs": { "n": 100, "min": 1380, "median": 1866.4, "max": 2401.7 },
+          "wallMs": 19631,
+          "cpuMs": 17980,
+          "maxPauseMs": 155,
+          "gc": {
+            "count": 607,
+            "totalMs": 1733.4,
+            "maxMs": 19.7,
+            "major": 2,
+            "majorMs": 35.9,
+            "minor": 603,
+            "minorMs": 1692.5
+          }
+        },
+        {
+          "turn": 30,
+          "peak": {
+            "totalMiB": 752,
+            "nodePssMiB": 742.4,
+            "compositionsPssMiB": 9.6,
+            "heapUsed": 426.7,
+            "heapTotal": 595.4,
+            "external": 40.5,
+            "arrayBuffers": 36.6,
+            "apartMs": 42
+          },
+          "nowMiB": 751.9,
+          "heapUsed": 420.6,
+          "heapUsedMin": 155.1,
+          "heapUsedMax": 536.3,
+          "turnMs": { "n": 100, "min": 1600.6, "median": 1971.1, "max": 2432.4 },
+          "wallMs": 20836,
+          "cpuMs": 18240,
+          "maxPauseMs": 199,
+          "gc": {
+            "count": 617,
+            "totalMs": 1844.3,
+            "maxMs": 21.4,
+            "major": 1,
+            "majorMs": 21.4,
+            "minor": 615,
+            "minorMs": 1820.4
+          }
+        },
+        {
+          "turn": 40,
+          "peak": {
+            "totalMiB": 817.8,
+            "nodePssMiB": 808,
+            "compositionsPssMiB": 9.8,
+            "heapUsed": 233.9,
+            "heapTotal": 664.8,
+            "external": 7.3,
+            "arrayBuffers": 3.4,
+            "apartMs": 48
+          },
+          "nowMiB": 817.8,
+          "heapUsed": 263.6,
+          "heapUsedMin": 171.3,
+          "heapUsedMax": 611.3,
+          "turnMs": { "n": 100, "min": 1369.9, "median": 2064.6, "max": 2656.3 },
+          "wallMs": 21666,
+          "cpuMs": 19990,
+          "maxPauseMs": 205,
+          "gc": {
+            "count": 627,
+            "totalMs": 2107.9,
+            "maxMs": 26.7,
+            "major": 2,
+            "majorMs": 45.5,
+            "minor": 623,
+            "minorMs": 2057.8
+          }
+        },
+        {
+          "turn": 50,
+          "peak": {
+            "totalMiB": 860.8,
+            "nodePssMiB": 851,
+            "compositionsPssMiB": 9.8,
+            "heapUsed": 499.1,
+            "heapTotal": 714.2,
+            "external": 45.8,
+            "arrayBuffers": 41.9,
+            "apartMs": 19
+          },
+          "nowMiB": 860.8,
+          "heapUsed": 496.9,
+          "heapUsedMin": 194.6,
+          "heapUsedMax": 642.3,
+          "turnMs": { "n": 100, "min": 1814, "median": 2147.8, "max": 2474.8 },
+          "wallMs": 22052,
+          "cpuMs": 19150,
+          "maxPauseMs": 199,
+          "gc": {
+            "count": 639,
+            "totalMs": 2119.2,
+            "maxMs": 18.9,
+            "major": 1,
+            "majorMs": 18.9,
+            "minor": 637,
+            "minorMs": 2095.6
+          }
+        },
+        {
+          "turn": 60,
+          "peak": {
+            "totalMiB": 893.4,
+            "nodePssMiB": 883.5,
+            "compositionsPssMiB": 9.9,
+            "heapUsed": 236.4,
+            "heapTotal": 739.5,
+            "external": 7.4,
+            "arrayBuffers": 3.5,
+            "apartMs": 32
+          },
+          "nowMiB": 893.4,
+          "heapUsed": 260.7,
+          "heapUsedMin": 187.4,
+          "heapUsedMax": 667.2,
+          "turnMs": { "n": 100, "min": 1601.6, "median": 2035.3, "max": 2713.3 },
+          "wallMs": 21605,
+          "cpuMs": 19730,
+          "maxPauseMs": 181,
+          "gc": {
+            "count": 657,
+            "totalMs": 2190.7,
+            "maxMs": 23.6,
+            "major": 2,
+            "majorMs": 39.6,
+            "minor": 653,
+            "minorMs": 2144.1
+          }
+        },
+        {
+          "turn": 70,
+          "peak": {
+            "totalMiB": 921.7,
+            "nodePssMiB": 911.8,
+            "compositionsPssMiB": 9.9,
+            "heapUsed": 474.8,
+            "heapTotal": 766.2,
+            "external": 38.2,
+            "arrayBuffers": 34.2,
+            "apartMs": 69
+          },
+          "nowMiB": 921.7,
+          "heapUsed": 481.2,
+          "heapUsedMin": 197.1,
+          "heapUsedMax": 685.8,
+          "turnMs": { "n": 100, "min": 1642.7, "median": 2116.1, "max": 2625.8 },
+          "wallMs": 22191,
+          "cpuMs": 19430,
+          "maxPauseMs": 176,
+          "gc": {
+            "count": 667,
+            "totalMs": 2140.2,
+            "maxMs": 17,
+            "major": 1,
+            "majorMs": 17,
+            "minor": 665,
+            "minorMs": 2120.5
+          }
+        },
+        {
+          "turn": 80,
+          "peak": {
+            "totalMiB": 949.7,
+            "nodePssMiB": 939.8,
+            "compositionsPssMiB": 9.9,
+            "heapUsed": 270.1,
+            "heapTotal": 789.5,
+            "external": 27.3,
+            "arrayBuffers": 23.4,
+            "apartMs": 131
+          },
+          "nowMiB": 949.7,
+          "heapUsed": 301.9,
+          "heapUsedMin": 211.8,
+          "heapUsedMax": 707,
+          "turnMs": { "n": 100, "min": 1627.8, "median": 2120.5, "max": 2757.3 },
+          "wallMs": 22595,
+          "cpuMs": 20450,
+          "maxPauseMs": 200,
+          "gc": {
+            "count": 684,
+            "totalMs": 2237.3,
+            "maxMs": 25.8,
+            "major": 2,
+            "majorMs": 48.4,
+            "minor": 680,
+            "minorMs": 2182.3
+          }
+        }
+      ],
+      "problems": [],
+      "end": { "idleMiB": 949.7, "afterGcHeapUsed": 199.9, "afterGcMiB": 948.9 },
+      "lastTurn": {
+        "ok": 10,
+        "first": { "n": 10, "min": 831.5, "median": 851.3, "max": 874.5 },
+        "total": { "n": 10, "min": 1319, "median": 1391.4, "max": 1459.9 }
+      },
+      "llm": { "maxPromptTokens": 25742, "summaries": 240 },
+      "compactions": [
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        },
+        {
+          "at": [
+            5, 8, 12, 15, 18, 22, 25, 28, 32, 35, 38, 41, 45, 48, 51, 54, 58, 61, 64, 67, 71, 74,
+            77, 80
+          ],
+          "turns": 81,
+          "maxTokens": 26209,
+          "maxMessages": 26,
+          "thresholds": [
+            { "type": "tokens", "value": 26214 },
+            { "type": "messages", "value": 60 }
+          ]
+        }
+      ],
+      "death": null,
+      "maxHeapTotalMiB": 798,
+      "maxExternalMiB": 65.1
+    }
+  ]
+}
