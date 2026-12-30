@@ -16,6 +16,7 @@ import {
 } from 'node:fs';
 import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
@@ -161,6 +162,30 @@ describe('組合模式下的 MCP 列（#4181）', () => {
     for (const piece of ['h.test', 'other.test', 'SECRET', ...digests]) {
       expect(written).not.toContain(piece);
     }
+  });
+
+  it('葉子的樹上，擋下的撞名列排在前面：摘要仍跟 MCP 列同一格', async () => {
+    const dir = tmp();
+    const plugin = join(dir, 'clash.mjs');
+    writeFileSync(plugin, "export default { name: 'session-persistence', apply() {} };\n", {
+      mode: 0o600,
+    });
+    const file = join(dir, 'mcp.patch.yml');
+    writeFileSync(
+      file,
+      `- insert:\n    - id: clash\n      name: '${pathToFileURL(plugin).href}'\n${row(A).replace('- insert:\n', '')}`,
+    );
+    const tree = new LeafTree();
+    tree.bindKernelSink({
+      commit: async (rows) =>
+        new Map(rows.map((one) => [one.manifest.name, { kind: 'active' as const }])),
+    });
+    const loaded = await loadPluginConfig({ overlays: [file] }, { tree });
+    expect(loaded.dropped.map((drop) => drop.id)).toContain('clash');
+    const digests = loaded.mcpDeclarationDigests ?? [];
+    expect(digests).toHaveLength(loaded.ids.length);
+    expect(digests.findIndex((one) => one !== undefined)).toBe(loaded.ids.indexOf('mcp'));
+    expect(loaded.ids.indexOf('mcp')).toBeGreaterThan(loaded.ids.indexOf('clash'));
   });
 
   it('不是 MCP 的列改了設定：照舊是 next-thread', async () => {

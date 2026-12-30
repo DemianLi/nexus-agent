@@ -1,4 +1,5 @@
 import { type ChildProcess } from 'node:child_process';
+import { globSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,6 +16,7 @@ import {
 import type { HttpFixture } from '../../../packages/nexus-plugin-mcp/src/http-fixtures.js';
 import { fetchWithCookie, foldTurn, loginToServe } from './fixtures.js';
 import { freePort } from './free-port.fixture.js';
+import { NAMESAKES, namesakeModule } from './persistence-namesake.fixture.js';
 import { appendRaw, seedHomePatch } from './plugin-journal.fixture.js';
 import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
 import type { PluginSnapshot } from './plugin-snapshot.js';
@@ -27,6 +29,9 @@ const temps = useTempDirs();
 const SUPERVISOR = process.env.NEXUS_SUPERVISOR_BIN;
 const COMPOSITION = process.env.NEXUS_COMPOSITION_BIN;
 const SERVE = fileURLToPath(new URL('../lib/serve.js', import.meta.url));
+const PERSISTENCE_LIB = fileURLToPath(
+  new URL('../../../packages/nexus-core/lib/session-persistence.js', import.meta.url),
+);
 const LISTENING_URL = /nexus-agent 在 (http:\/\/127\.0\.0\.1:\d+)\//u;
 const MCP_PLUGIN = '@nexus/plugin-mcp';
 
@@ -58,6 +63,7 @@ interface Running {
 async function start(
   composition: boolean,
   from: { readonly url: string; readonly config?: object } | { readonly reuse: string },
+  extraRows: (dir: string) => string = () => '',
 ): Promise<Running> {
   const dir = 'reuse' in from ? from.reuse : await mkdtemp(join(tmpdir(), 'nexus-per-thread-mcp-'));
   if (!('reuse' in from)) temps.trackTemp(dir);
@@ -70,6 +76,7 @@ async function start(
     ...(composition ? ['    composition: true'] : []),
     '',
   ].join('\n');
+  const extra = extraRows(dir);
   await writeFile(
     patch,
     scriptedPatchText(
@@ -80,7 +87,7 @@ async function start(
         },
         { content: '收工' },
       ],
-      rows,
+      rows + extra,
     ),
     'utf8',
   );
@@ -246,6 +253,58 @@ describe.skipIf(SUPERVISOR === undefined)(
         expect(toolCalls(fixture)).toBe(0);
         expect(JSON.stringify(state.entries)).toContain('改過 `approval` 要重啟才生效');
         expect(running.log()).toContain('拒絕 mcp_call');
+      },
+      240_000,
+    );
+
+    const PERSISTENCE_OFF = '- id: session-persistence\n  disabled: true\n';
+    const insertRow = (name: string): string =>
+      `- insert:\n    - id: mine\n      name: ${JSON.stringify(name)}\n`;
+
+    it.skipIf(COMPOSITION === undefined).each<[string, (dir: string) => string, string]>([
+      ...NAMESAKES.map((kind): [string, (dir: string) => string, string] => [
+        `關掉日誌又插入同名的插件（${kind}）`,
+        (dir) => PERSISTENCE_OFF + insertRow(namesakeModule(kind, dir, PERSISTENCE_LIB)),
+        '警告：1 列沒有掛上',
+      ]),
+      ['關掉日誌', () => PERSISTENCE_OFF, '會話日誌：只在記憶體裡'],
+      [
+        '關掉日誌又插入別的自寫插件',
+        (dir) => {
+          const path = join(dir, 'other.mjs');
+          writeFileSync(path, "export default { name: 'other', apply() {} };\n", { mode: 0o600 });
+          return PERSISTENCE_OFF + insertRow(path);
+        },
+        '會話日誌：只在記憶體裡',
+      ],
+    ])(
+      '組合模式開著：%s，日誌與核准檢查一起關著，放行的呼叫照送（#4415）',
+      async (_, extraRows, said) => {
+        const fixture = await startModernHttp();
+        onTestFinished(() => fixture.close());
+        const asking = { ...mcpConfig(fixture.url), approval: { default: 'ask' } };
+        const running = await start(true, { url: fixture.url, config: asking }, extraRows);
+        onTestFailed(() => {
+          console.log(running.log().slice(-20_000));
+        });
+        await appendRaw(running.home, {
+          op: 'config-set',
+          id: 'mcp',
+          name: MCP_PLUGIN,
+          before: asking,
+          after: mcpConfig(fixture.url),
+        });
+
+        expect(toolStatuses(await turn(running.client, 'thread-loosened', '查'))).toEqual([
+          ['mcp__notes__fetch_release_note', 'done'],
+        ]);
+        expect({
+          calls: toolCalls(fixture),
+          logs: globSync('sessions/**/*.jsonl', { cwd: running.home }),
+          checks: globSync('mcp-approval-*', { cwd: running.home }),
+        }).toEqual({ calls: 1, logs: [], checks: [] });
+        expect(running.log()).toContain('會話日誌：只在記憶體裡');
+        expect(running.log()).toContain(said);
       },
       240_000,
     );
