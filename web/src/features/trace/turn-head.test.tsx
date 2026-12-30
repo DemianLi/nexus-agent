@@ -42,9 +42,9 @@ describe('一輪標頭的狀態膠囊', () => {
     expect(pill.textContent).toContain(text);
   });
 
-  it('狀態只寫在膠囊裡：事實那一行有耗時，沒有狀態字', () => {
+  it('狀態只寫在膠囊裡：三個主數字沒有狀態字', () => {
     render(<TurnHeader head={head({ end: 'completed' })} />);
-    const facts = screen.getByTestId('trace-turn-head').querySelector('p')!;
+    const facts = screen.getByTestId('trace-turn-head').querySelector('dl')!;
     expect(facts.textContent).toContain('耗時');
     expect(facts.textContent).not.toContain('完成');
   });

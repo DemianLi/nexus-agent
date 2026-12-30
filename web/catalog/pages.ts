@@ -81,6 +81,7 @@ export const CATALOG_GROUPS: readonly CatalogGroup[] = [
   {
     label: '觀測分頁',
     pages: [
+      ['trace-live', '最新一輪與更早的輪'],
       ['trace-heads', '一輪的標頭'],
       ['trace-empty', '空狀態'],
       ['trace-plan', '計劃那一列'],

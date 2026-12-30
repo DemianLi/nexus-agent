@@ -19,6 +19,7 @@ import type { SidebarLayout } from '@/shared/right-sidebar/layout';
 import { createTrajectoryPuller } from '@/features/trace/trajectory-pull';
 import { Script } from '@/test/conversation-frames';
 import { memoryStorage, WithRightSidebar } from '@/test/right-sidebar';
+import { openOlderTurns } from '@/test/right-sidebar';
 import { call, digest, turn, view, withTrajectory } from '@/test/trajectory-fixtures';
 
 const scrolled: Element[] = [];
@@ -152,6 +153,7 @@ describe('預拉（#1083）', () => {
     });
     expect(group(200)).not.toBeNull();
     expect(group(300)).not.toBeNull();
+    openOlderTurns();
     expect(group(300)!.textContent).toContain('第 3 輪的回覆');
     // 第 1 輪還是摘要，在「更早的輪」區塊裡。
     expect(screen.getByTestId('trace-digests').textContent).toContain('更早的 1 輪');
@@ -179,7 +181,7 @@ describe('預拉（#1083）', () => {
 });
 
 describe('子代理數', () => {
-  it('摘要列與完整輪的標題：有派子代理才寫「N 個子代理」，沒有就不寫', async () => {
+  it('摘要列：有派子代理才寫「N 個子代理」，沒有就不寫', async () => {
     const script = new Script();
     const state = withTrajectory(
       reduceAll(emptyConversation(), []),
@@ -195,8 +197,8 @@ describe('子代理數', () => {
       '3 個子代理',
     );
     expect(within(digestRow(200)!).queryByTestId('trace-subagent-count')).toBeNull();
-    expect(within(group(300)!).getByTestId('trace-subagent-count').textContent).toBe('2 個子代理');
-    expect(within(group(400)!).queryByTestId('trace-subagent-count')).toBeNull();
+    // 一輪的標頭不寫子代理數。
+    expect(within(group(300)!).queryByTestId('trace-subagent-count')).toBeNull();
   });
 });
 
@@ -248,6 +250,8 @@ describe('摘要列的「載入這一輪的細節」', () => {
     const head = group(100)!.querySelector('[data-reveal-target]');
     expect(document.activeElement).toBe(head);
     expect(scrolled).toContain(head);
+    // 從摘要列拉回來的那一輪是打開的，不是只把焦點放在收著的列上。
+    expect(group(100)!.querySelector('[data-testid="trace-row"]')).not.toBeNull();
   });
 
   it('鍵盤按下去失敗（#2009）：焦點留在同一顆鈕上，它改成「重試」', async () => {
@@ -308,6 +312,7 @@ describe('摘要列的「載入這一輪的細節」', () => {
       waiting[0]!({ kind: 'rejected', code: 'invalid_argument', message: '錨點不對' });
       waiting[1]!(okTurns(detail(2)));
     });
+    openOlderTurns();
     const summary = group(300)!;
     expect(within(summary).getByTestId('trace-summary-only')).toBeTruthy();
     const button = within(summary).getByRole('button', { name: TRACE_PULL_RETRY_LABEL });
@@ -383,7 +388,8 @@ describe('中間那一輪拉回來：後面還沒拉的摘要補成「只有摘�
     const seqs = [...document.querySelectorAll('section[data-testid="trace-turn"][data-seq]')].map(
       (s) => s.getAttribute('data-seq'),
     );
-    expect(seqs).toEqual(['100', '200', '300', '400']);
+    expect(seqs).toEqual(['400', '300', '200', '100']);
+    openOlderTurns();
     const failed = group(200)!;
     expect(failed.textContent).toContain(TRACE_PULL_SUMMARY_ONLY_TEXT);
     expect(failed.textContent).toContain(`${TRACE_PULL_FAILED_TEXT}日誌裡沒有`);

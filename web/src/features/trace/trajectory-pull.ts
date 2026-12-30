@@ -247,7 +247,11 @@ export function createTrajectoryPuller(
     seed(turns) {
       const fresh = turns.filter((turn) => {
         const old = snapshot.turns.get(turn.seq);
-        return old === undefined && isFinalTurn(turn);
+        // 停在中斷點收尾的那一輪還會變（結局落在續接輪），也要收：續接輪一進來它就變成摘要，沒有這一份的話，
+        // 重拉回來之前畫面上只剩續接那一段。
+        const interrupted =
+          turn.end === 'completed' && turn.decisions.some((d) => d.kind === 'interrupt');
+        return old === undefined && (isFinalTurn(turn) || interrupted);
       });
       if (fresh.length === 0) return;
       publish({ ...snapshot, turns: store(snapshot.turns, fresh, SEEDED) });

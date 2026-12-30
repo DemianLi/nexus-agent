@@ -13,8 +13,11 @@ import { itemsOf } from '@/features/trace/rows';
 
 const HISTORY_ID = /^history-(\d+)$/;
 
-export function turnPrompts(state: ConversationState): ReadonlyMap<number, string> {
-  const prompts = new Map<number, string>();
+/** 開每一輪的那一句：列的鍵（觀測分頁拿它把那一列收掉）與那句話。 */
+export function turnOpeners(
+  state: ConversationState,
+): ReadonlyMap<number, { readonly key: string; readonly text: string }> {
+  const openers = new Map<number, { readonly key: string; readonly text: string }>();
   for (const item of itemsOf(state)) {
     const { entry } = item;
     // 只認人話：子代理來信與通知也有 `history-` 的 id。
@@ -23,7 +26,11 @@ export function turnPrompts(state: ConversationState): ReadonlyMap<number, strin
     if (row?.kind !== 'input' || row.summary === '') continue;
     const history = HISTORY_ID.exec(entry.id)?.[1];
     const seq = entry.turnSeq ?? (history === undefined ? undefined : Number(history));
-    if (seq !== undefined) prompts.set(seq, row.summary);
+    if (seq !== undefined) openers.set(seq, { key: row.key, text: row.summary });
   }
-  return prompts;
+  return openers;
+}
+
+export function turnPrompts(state: ConversationState): ReadonlyMap<number, string> {
+  return new Map([...turnOpeners(state)].map(([seq, opener]) => [seq, opener.text]));
 }
