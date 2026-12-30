@@ -162,6 +162,8 @@ impl Drop for ChildGuard {
             .name("mcp-stdio-wait".into())
             .spawn(move || {
                 let pid = child.id();
+                #[cfg(target_os = "linux")]
+                super::oom_probe::server_reaping(pid);
                 let _ = child.wait();
                 settings().groups.remove(pid);
             });
@@ -213,6 +215,8 @@ pub fn spawn(spec: &Stdio, stderr: &StderrTail) -> io::Result<Spawned> {
     let mut child = ChildGuard(Some(command.spawn()?));
     if let Some(pid) = child.id() {
         settings().groups.add(pid);
+        #[cfg(target_os = "linux")]
+        super::oom_probe::server_started(pid);
     }
     let process = child.child().ok_or_else(missing)?;
     let transport = pipes(process)?;
@@ -295,6 +299,8 @@ pub async fn reap(mut guard: ChildGuard) {
 /// SIGKILL 已經送出：把領頭 `wait` 掉。SIGKILL 擋不住，`wait` 很快回來；放進阻塞執行緒，免得卡住執行環境。
 /// 等不到 [`KILL_WAIT`] 就放手：`child` 已經在那條執行緒裡，它自己 `wait` 完，不會留殭屍，只是這裡不再等。
 async fn wait_killed(mut child: Child, pid: u32) {
+    #[cfg(target_os = "linux")]
+    super::oom_probe::server_reaping(pid);
     let waiting = tokio::task::spawn_blocking(move || {
         let waited = child.wait();
         settings().groups.remove(pid);

@@ -6,6 +6,8 @@ pub mod bridge;
 pub mod config;
 pub mod connection;
 pub mod named;
+#[cfg(target_os = "linux")]
+pub mod oom_probe;
 pub mod pool;
 pub mod redact;
 pub mod service;

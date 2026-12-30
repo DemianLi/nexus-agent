@@ -695,10 +695,15 @@ fn assemble(
     let (reaped_tx, reaped) = watch::channel(child.is_none());
     let force = Arc::new(Notify::new());
     let forced = Arc::clone(&force);
+    #[cfg(target_os = "linux")]
+    let evicted = super::oom_probe::evicted(child.as_ref().and_then(|(child, _)| child.id()));
+    #[cfg(not(target_os = "linux"))]
+    let evicted = std::future::pending::<()>();
     tokio::spawn(async move {
         let dropped = tokio::select! {
             quit = running.waiting() => matches!(quit, Ok(QuitReason::Closed)),
             _ = forced.notified() => false,
+            _ = evicted => false,
         };
         closed_tx.send_replace(true);
         if let Some((child, died)) = child {

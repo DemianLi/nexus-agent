@@ -272,6 +272,8 @@ pub fn run(args: Vec<OsString>) -> i32 {
     };
     raise_open_file_limit();
     crate::mcp::stdio::configure(mcp_groups_file, mcp_stop_grace);
+    #[cfg(target_os = "linux")]
+    crate::mcp::oom_probe::start();
     // SAFETY：fd 0、1 是監督行程接好的控制通道，整個行程只有這裡拿它們。
     let mut control = unsafe {
         Chan::from_fds(
@@ -456,6 +458,10 @@ impl Host {
                     role,
                     thread,
                 }) => {
+                    #[cfg(target_os = "linux")]
+                    if role == Role::Conversation {
+                        crate::mcp::oom_probe::conversation(pid, true);
+                    }
                     self.grants.insert(
                         pid,
                         Grant {
@@ -496,6 +502,8 @@ impl Host {
     /// 報 `unregistered`，pid 被重用、同一個號碼又登記了也一樣，舊行程留下的連線不能拿新的那一筆驗，也不能害它被撤。
     fn revoke(&mut self, pid: u32) {
         self.grants.remove(&pid);
+        #[cfg(target_os = "linux")]
+        crate::mcp::oom_probe::conversation(pid, false);
         for conn in self.conns.iter_mut().filter(|conn| conn.pid == Some(pid)) {
             conn.revoked = true;
             conn.dead |= conn.hello;
