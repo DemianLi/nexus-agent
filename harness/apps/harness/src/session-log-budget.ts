@@ -20,7 +20,7 @@
 import { constrainedMemory } from 'node:process';
 import { totalmem } from 'node:os';
 import { getHeapStatistics } from 'node:v8';
-import { SessionLogTooLargeError } from '@nexus/core';
+import { SessionLogTooLargeError } from '@nexus/core/session-files';
 
 /** 一筆佔用。`release` 可以叫很多次，只有第一次算。 */
 export interface SessionLogReservation {

@@ -24,7 +24,7 @@
  * `fiber.await()` 拿回原始錯誤，PENDING 列出缺哪些服務；必掛的沒起來就拋同一種 {@link StartupError}。兩張名單分開
  * （{@link REQUIRED_TREE_ENTRY_IDS}）：清單的列 id 由使用者的 patch 決定，`insert` 一列 id 叫 `serve` 的不該因此變成必掛。
  *
- * ## 名單是 `browser-session`、`system-prompt`、`background-subagents`、`permission-presets`、`goal-round-cap`、`turn-timeout` 與 `session-reference`
+ * ## 名單是 `browser-session`、`system-prompt`、`background-subagents`、`permission-presets`、`goal-round-cap`、`turn-timeout`、`session-reference` 與 `turn-stats`
  *
  * 下面三類裡只有最後一類是清單上的一列：
  *
@@ -62,6 +62,9 @@
  * 那一列就掉了，掉了之後 `startupSetting` 回 schema 的預設
  * （`referenceContextFraction` 0.2）。出廠把比例調低到 0.1 是因為中文三條 0.2 的來源逼近摘要門檻
  * （`cordis.yml` 那一列），打錯一個字就靜靜回到 0.2。這一列**同時關不掉**（`PROTECTED_ENTRY_NAMES`）：兩道一起，寫壞與關掉都不會讓出廠的比例消失。
+ *
+ * **`turn-stats` 同 `session-reference`**（[#3951](https://github.com/DemianLi/nexus-agent/issues/3951)）：它只講統計的日期照哪個時區切，寫壞或關掉都會悄悄回到
+ * 預設的時區，數字看起來正常卻切在別的地方。
  *
  * **它跟「關不掉」的名單（`plugin-config.ts` 的 `PROTECTED_ENTRY_NAMES`）是兩回事**：那一份只管能不能寫
  * `disabled: true`，以 `name` 為鍵；這一份管掉了要不要整個起不來，以 id 為鍵。以 id 為鍵繞不過去：patch

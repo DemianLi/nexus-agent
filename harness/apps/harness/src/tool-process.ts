@@ -11,7 +11,7 @@ import type { ChildProcess } from 'node:child_process';
 import { accessSync, constants } from 'node:fs';
 import type { Readable } from 'node:stream';
 
-import { trackHostExitChild } from '@nexus/core';
+import { trackHostExitChild } from '@nexus/core/session-files';
 import type { SandboxMode } from '@nexus/core';
 
 /** 起一支工具要的東西。 */

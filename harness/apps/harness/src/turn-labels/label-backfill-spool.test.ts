@@ -26,6 +26,8 @@ import { HARNESS_HOME_ENV } from '../harness-home.js';
 import { parseInstant, runLabelBackfillCli } from '../label-backfill-cli.js';
 import { useTempDirs } from '../temp-dirs.testkit.js';
 import {
+  aliveText,
+  parseAlive,
   BACKFILL_ALIVE_FILE,
   BACKFILL_POLL_MS,
   LABEL_BACKFILL_DIR,
@@ -239,6 +241,13 @@ describe('parseBackfillRequest', () => {
   });
 });
 
+it('心跳的內容：代號與時區都要在；舊版只寫代號的、寫到一半的不算', () => {
+  expect(parseAlive(aliveText(12, 'Asia/Taipei'))).toEqual({ pid: 12, timeZone: 'Asia/Taipei' });
+  for (const text of ['', '12', '12\n', 'x\nUTC\n', '\nUTC\n']) {
+    expect(parseAlive(text), text).toBeUndefined();
+  }
+});
+
 describe('交件匣與命令列', () => {
   const started: (() => Promise<void>)[] = [];
   afterEach(async () => {
@@ -247,7 +256,7 @@ describe('交件匣與命令列', () => {
 
   async function serve(
     home: string,
-    override: { store?: SessionStore; writer?: TurnLabelWriter } = {},
+    override: { store?: SessionStore; writer?: TurnLabelWriter; timeZone?: string } = {},
   ) {
     const calls: string[] = [];
     const audits: AccountAuditRecord[] = [];
@@ -256,6 +265,7 @@ describe('交件匣與命令列', () => {
       home,
       store: override.store ?? STORE,
       writer: override.writer ?? fakeWriter(calls),
+      timeZone: override.timeZone ?? 'UTC',
       audit: {
         record: async (entry) => void audits.push(entry),
         close: async () => undefined,
@@ -308,13 +318,59 @@ describe('交件匣與命令列', () => {
     expect(await readdir(home)).toEqual([]);
   });
 
+  it('只寫日期照那個 serve 的統計時區換算，--to 不含那一天', async () => {
+    const home = tempDir('nx-backfill-');
+    const { audits } = await serve(home, { timeZone: 'Asia/Taipei' });
+    const run = await cli(home, ['--from', '2026-12-01', '--to', '2026-12-08', '--dry-run']);
+    expect(run.code).toBe(0);
+    expect(audits).toMatchObject([
+      {
+        from: Date.parse('2026-12-01T00:00:00+08:00'),
+        to: Date.parse('2026-12-08T00:00:00+08:00'),
+      },
+    ]);
+  });
+
+  it('一頭日期一頭時刻：先後照 serve 的時區比，不先照 UTC 擋掉', async () => {
+    const home = tempDir('nx-backfill-');
+    const { audits } = await serve(home, { timeZone: 'Asia/Taipei' });
+    const argv = (to: string) => ['--from', '2026-12-02', '--to', to, '--dry-run'];
+    expect((await cli(home, argv('2026-12-01T20:00:00Z'))).code).toBe(0);
+    expect(audits).toMatchObject([{ from: Date.parse('2026-12-02T00:00:00+08:00') }]);
+    const reversed = await cli(home, argv('2026-12-01T16:00:00Z'));
+    expect(reversed).toMatchObject({ code: 2, err: ['--from 要早於 --to。'] });
+
+    const west = tempDir('nx-backfill-');
+    await serve(west, { timeZone: 'America/New_York' });
+    const kill = vi.spyOn(process, 'kill');
+    const flipped = ['--from', '2026-12-02T03:00:00Z', '--to', '2026-12-02', '--dry-run'];
+    expect((await cli(west, flipped)).code).toBe(0);
+    // 只問那個行程在不在，不真的送訊號。
+    expect(kill.mock.calls.length).toBeGreaterThan(0);
+    expect(new Set(kill.mock.calls.map(([, signal]) => signal))).toEqual(new Set([0]));
+    kill.mockRestore();
+  });
+
+  it('心跳裡的時區讀不懂：拋出來，不當成用法錯', async () => {
+    const home = tempDir('nx-backfill-');
+    const s = await serve(home);
+    await s.stop();
+    await writeFile(
+      join(home, LABEL_BACKFILL_DIR, BACKFILL_ALIVE_FILE),
+      aliveText(process.pid, 'Asia/Nowhere'),
+    );
+    await expect(cli(home, ['--from', '2026-12-01', '--to', '2026-12-02'])).rejects.toThrow(
+      RangeError,
+    );
+  });
+
   it('serve 停了（心跳太舊）：命令列拒絕', async () => {
     const home = tempDir('nx-backfill-');
     const s = await serve(home);
     await alive(home);
     await s.stop();
     const file = join(home, LABEL_BACKFILL_DIR, BACKFILL_ALIVE_FILE);
-    await writeFile(file, String(process.pid));
+    await writeFile(file, aliveText(process.pid, 'UTC'));
     const stale = new Date(Date.now() - CLI_POLL_MS * 6);
     await utimes(file, stale, stale);
     expect((await cli(home, ['--from', '1970-01-01', '--to', '1970-01-02'])).code).toBe(1);
@@ -438,7 +494,7 @@ describe('交件匣與命令列', () => {
     const home = tempDir('nx-backfill-');
     await serve(home);
     expect(await readFile(join(home, LABEL_BACKFILL_DIR, BACKFILL_ALIVE_FILE), 'utf8')).toBe(
-      String(process.pid),
+      `${String(process.pid)}\nUTC\n`,
     );
   });
 
@@ -462,6 +518,7 @@ describe('交件匣與命令列', () => {
         home: tempDir('nx-backfill-'),
         store: STORE,
         writer: fakeWriter([]),
+        timeZone: 'UTC',
         audit: { record: async () => undefined, close: async () => undefined },
         warn: () => undefined,
       });
@@ -501,7 +558,7 @@ describe('交件匣與命令列', () => {
     const dir = join(home, LABEL_BACKFILL_DIR);
     await mkdir(dir, { recursive: true });
     const file = join(dir, BACKFILL_ALIVE_FILE);
-    await writeFile(file, String(process.pid));
+    await writeFile(file, aliveText(process.pid, 'UTC'));
     const old = new Date(Date.now() - BACKFILL_POLL_MS * 2);
     await utimes(file, old, old);
     const err: string[] = [];
@@ -624,7 +681,7 @@ describe('交件匣與命令列', () => {
     const dir = join(home, LABEL_BACKFILL_DIR);
     await mkdir(dir, { recursive: true });
     const file = join(dir, BACKFILL_ALIVE_FILE);
-    await writeFile(file, String(process.pid));
+    await writeFile(file, aliveText(process.pid, 'UTC'));
     const pending = cli(home, [
       '--from',
       '1970-01-01',
@@ -664,6 +721,7 @@ describe('命令列的參數', () => {
   it('用法錯一律退出碼 2', async () => {
     expect(await code([])).toBe(2);
     expect(await code(['--from', '2026-12-02', '--to', '2026-12-01'])).toBe(2);
+    expect(await code(['--from', '2026-12-01', '--to', '2026-12-01'])).toBe(2);
     expect(await code(['--from', 'yesterday', '--to', '2026-12-01'])).toBe(2);
     expect(await code(['--from', '2026-12-01', '--to', '2026-12-02', '--timeout-ms', '0'])).toBe(2);
     expect(await code(['--from', '2026-12-01', '--to', '2026-12-02', '--timeout-ms', 'abc'])).toBe(
@@ -701,12 +759,52 @@ describe('命令列的參數', () => {
     expect(await code(['--version'])).toBe(0);
   });
 
-  it('只有日期當 UTC 那天的 00:00；時刻照它寫的時區', () => {
-    expect(parseInstant('2026-12-01', '--from')).toBe(Date.UTC(2026, 11, 1));
-    expect(parseInstant('2026-12-01T08:00:00+08:00', '--from')).toBe(Date.UTC(2026, 11, 1));
-    expect(() => parseInstant('12/01/2026', '--from')).toThrow('--from 不是 ISO 8601');
-    expect(() => parseInstant('2026-13-45', '--from')).toThrow('--from 不是 ISO 8601');
-    expect(() => parseInstant('on 2026-12-01', '--to')).toThrow('--to 不是 ISO 8601');
+  it('只有日期是那個時區那一天的開始；時刻照它寫的時區', () => {
+    expect(parseInstant('2026-12-01', '--from', 'UTC')).toBe(Date.UTC(2026, 11, 1));
+    expect(parseInstant('2026-12-01', '--from', 'Asia/Taipei')).toBe(Date.UTC(2026, 10, 30, 16));
+    expect(parseInstant('2026-12-01T08:00:00+08:00', '--from', 'UTC')).toBe(Date.UTC(2026, 11, 1));
+    for (const text of [
+      '12/01/2026',
+      '2026-13-45',
+      '2026-02-30',
+      '2026-12-01Tnoon',
+      'on 2026-12-01',
+    ]) {
+      expect(() => parseInstant(text, '--from', 'UTC')).toThrow('--from 不是 ISO 8601');
+    }
+  });
+});
+
+describe('runBackfill 的重貼', () => {
+  it('清單新增之後，貼成 other 的題目算要送的；沒新增不算', async () => {
+    const log = new SessionLog('t');
+    const start = log.append('turn/start', { kind: 'message', text: '問' });
+    log.append('turn/end', {});
+    log.append('turn/label', {
+      turnSeq: start.seq,
+      topic: 'other',
+      status: 'answered',
+      topicsVersion: 1,
+    });
+    const store = fakeStore({ a: { events: [...log.events] } });
+    const home = await mkdtemp(join(tmpdir(), 'nx-label-spool-'));
+    const count = async () =>
+      (
+        await runBackfill(
+          { home, store, writer: fakeWriter([]) },
+          { from: 0, to: Number.MAX_SAFE_INTEGER, dryRun: true },
+        )
+      )?.requests;
+    try {
+      expect(await count()).toBe(0);
+      await writeFile(
+        join(home, 'turn-topics.json'),
+        JSON.stringify({ version: 2, addedVersion: 2, topics: [{ id: 'a', label: '甲' }] }),
+      );
+      expect(await count()).toBe(1);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
   });
 });
 

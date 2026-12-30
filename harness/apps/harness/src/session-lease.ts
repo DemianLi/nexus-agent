@@ -29,7 +29,7 @@
  * @module
  */
 
-import { SessionAlreadyOwnedError } from '@nexus/core';
+import { SessionAlreadyOwnedError } from '@nexus/core/session-files';
 import { lockFileExclusive } from './kernel-file-lock.js';
 import type { LockHeld, LockUnavailable, TryLock } from './kernel-file-lock.js';
 

@@ -12,7 +12,7 @@
  *    照產物真的起 per-thread 是 `verify-packed-install` 的步驟 7，只在 Linux 跑；
  * 4. **真的把 `nexus-serve --port 0 --process-model single` 起起來**（卡上驗收 1「起得來，印出網址」）：`--version` 在載入設定與插件之前就返回了，
  *    `#settings/*`、插件裸名解析到 `lib`、`cordis.yml` 與 web dist 的相對路徑都量不到。這一條經符號連結、用假 key 與放在 `/var/tmp` 的暫存 home
- *    （不放 `os.tmpdir()`：那裡有暫存目錄規則會干擾），等印出網址與插件清單，送 `SIGTERM`，要 exit 0；有逾時上限，暫存目錄一律收掉。
+ *    （不放 `os.tmpdir()`：那裡有暫存目錄規則會干擾），等印出網址與插件清單、統計表的 worker 建好表（`turn-stats-probe.ts`），送 `SIGTERM`，要 exit 0；有逾時上限，暫存目錄一律收掉。
  *
  * 子行程的環境清掉 `NODE_OPTIONS`、`NODE_PATH`、`TSX_TSCONFIG_PATH`（宿主的 `--import tsx` 不能替它補洞）。
  *
@@ -33,6 +33,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { servePid, signalServe, spawnServe } from '../apps/harness/src/spawn-serve.js';
+import { turnStatsProblems } from './turn-stats-probe.js';
 import { ROOT } from './workspace-packages.js';
 
 const HARNESS = join(ROOT, 'harness/apps/harness');
@@ -137,6 +138,7 @@ async function smokeServe(): Promise<string[]> {
     if (unloadable.length > 0) {
       problems.push(`nexus-serve 有插件載不進來：${JSON.stringify(unloadable.slice(0, 3))}`);
     }
+    problems.push(...(await turnStatsProblems(home)));
     if (child.exitCode === null) signalServe(pid, 'SIGTERM');
     const killer = setTimeout(() => signalServe(pid, 'SIGKILL'), 30_000);
     const code = await exited;

@@ -3,9 +3,12 @@
  * 只看它的結束碼分不出來。
  */
 
-/** 放在 `--import` 後面：serve 自己結束時在 stderr 印出結束碼；被訊號殺掉就什麼都不印。 */
+/**
+ * 放在 `--import` 後面：serve 自己結束時在 stderr 印出結束碼；被訊號殺掉就什麼都不印。只裝在主執行緒：worker 執行緒會繼承 `--import`，
+ * 啟動途中被收掉的那一個會印出自己的 1，不是 serve 的。
+ */
 export const EXIT_PROBE =
-  'data:text/javascript,import{writeSync}from"node:fs";process.on("exit",(code)=>writeSync(2,"\\nSERVE-EXIT:"+code+"\\n"))';
+  'data:text/javascript,import{writeSync}from"node:fs";import{isMainThread}from"node:worker_threads";if(isMainThread)process.on("exit",(code)=>writeSync(2,"\\nSERVE-EXIT:"+code+"\\n"))';
 
 /** @returns serve 自己結束時的碼；沒印（被訊號殺掉）回 `undefined`。 */
 export function ownExitCode(stderr: string): number | undefined {

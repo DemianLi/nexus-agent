@@ -155,7 +155,11 @@ describe('list', () => {
 
   it('存放處還不存在：空的，不拋；不動任何檔', async () => {
     const store = openJsonlSessionStore({ directory: join(dir, '還沒有') });
-    await expect(store.list()).resolves.toEqual({ sessions: [], unreadable: 0 });
+    await expect(store.list()).resolves.toEqual({
+      sessions: [],
+      unreadable: 0,
+      unreadableNames: [],
+    });
     expect(await readdir(dir)).toEqual([]);
   });
 

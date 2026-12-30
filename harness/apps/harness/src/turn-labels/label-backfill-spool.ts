@@ -15,7 +15,8 @@
  *   兩台共用一個 home 時同一份可能做兩次）；已經貼上的不重送，重做是安全的。
  *   停止收件時手上那一題的分類中止、不再送下一題，請求也改回 `.request.json`，留給下一次起來的 serve。
  * - `<id>.result.json`：做完的結果（原子寫入），見 {@link BackfillReport}。命令列讀完自己刪。
- * - `serve.alive`：serve 每一輪掃描時寫一次自己的 pid；命令列看它判斷有沒有一個開了每輪標籤的 serve 在收件。
+ * - `serve.alive`：serve 每一輪掃描時寫一次，第一行是自己的 pid，第二行是統計的時區（{@link aliveText}）。命令列看它判斷有沒有一個
+ *   開了每輪標籤的 serve 在收件，只寫日期的範圍也照那個時區換算，不自己讀設定。
  *
  * @module
  */
@@ -37,6 +38,21 @@ export const LABEL_BACKFILL_DIR = 'label-backfill';
 export const BACKFILL_ALIVE_FILE = 'serve.alive';
 /** serve 多久掃一次交件匣。 */
 export const BACKFILL_POLL_MS = 2000;
+
+/** {@link BACKFILL_ALIVE_FILE} 的內容。 */
+export function aliveText(pid: number, timeZone: string): string {
+  return `${String(pid)}\n${timeZone}\n`;
+}
+
+/** 讀回 {@link aliveText}；沒寫完的回 `undefined`。 */
+export function parseAlive(
+  text: string,
+): { readonly pid: number; readonly timeZone: string } | undefined {
+  const [pid, timeZone] = text.split('\n');
+  return pid === undefined || !/^\d+$/u.test(pid) || !timeZone
+    ? undefined
+    : { pid: Number(pid), timeZone };
+}
 
 /** 一份請求。 */
 export interface BackfillRequest {
@@ -74,6 +90,8 @@ export interface BackfillSpoolOptions {
   /** 這台 serve 的會話根；沒落盤就沒有東西可補。 */
   readonly store: SessionStore;
   readonly writer: TurnLabelWriter;
+  /** 統計的時區（`turn-stats` 那一列）。 */
+  readonly timeZone: string;
   readonly audit: AccountAudit;
   readonly warn: (line: string) => void;
   readonly pollMs?: number;
@@ -142,7 +160,7 @@ export async function startBackfillSpool(
 
   const heartbeat = async (): Promise<void> => {
     await mkdir(dir, { recursive: true, mode: 0o700 });
-    await writeAtomic(join(dir, BACKFILL_ALIVE_FILE), String(process.pid));
+    await writeAtomic(join(dir, BACKFILL_ALIVE_FILE), aliveText(process.pid, options.timeZone));
   };
 
   const requeue = async (): Promise<void> => {

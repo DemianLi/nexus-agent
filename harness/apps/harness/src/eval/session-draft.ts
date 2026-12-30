@@ -14,7 +14,7 @@
  * ## 單位是輪，不是份
  *
  * 四個信號裡三個本來就歸得到輪上（點踩的那則回覆所屬那一輪、`turn/end` 的中止、`turn/failed`；
- * 點踩怎麼歸見 `session-scan.ts` 的 `ratingsByTurn`），打轉在 `scan`
+ * 點踩怎麼歸見 `../turn-ratings.ts` 的 `ratingsByTurn`），打轉在 `scan`
  * 裡卻是逐份的最長串。這裡把它也收到輪上，而且**不必另訂規則**：提醒器那條鏈清零的地方（不是
  * `resume` 的 `turn/start`、`session/end-seed`，見 `session-scan.ts` 檔頭）恰好就是輪的邊界，所以
  * 「一輪裡的最長串」就是那條鏈在這一輪裡走到的最長。測試拿 `scan` 的逐份最長串對過。
@@ -63,11 +63,11 @@ import {
   loopingThreshold,
   parseArguments,
   preview,
-  ratingsByTurn,
   TOOL_EVENTS_SINCE,
   UNCODED_ERROR,
 } from './session-scan.js';
 import type { LoadedSessionLog, RepeatRun, UnreadableSessionLog } from './session-scan.js';
+import { ratingsByTurn } from '../turn-ratings.js';
 
 /** 讓一輪入選的信號。 */
 export type DraftSignal = 'negative' | 'aborted' | 'failed' | 'looping';

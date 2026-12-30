@@ -323,7 +323,7 @@ describe('記憶體用量警告，從 serve 組裝起（#1493 驗收 C、F）', 
   }, 15_000);
 });
 
-describe('記憶體警告，per-thread 的前台與對話行程各自接線', () => {
+describe('per-thread 的前台與對話行程各自接線', () => {
   let running: RunningServe | undefined;
   let directory: string | undefined;
 
@@ -380,6 +380,22 @@ describe('記憶體警告，per-thread 的前台與對話行程各自接線', ()
     };
     running = (await runServe({ ...common, front })) as RunningServe;
   }
+
+  it.each([
+    ['front', true],
+    ['conversation', false],
+  ] as const)(
+    '統計表只有前台有，對話行程不另外開一份：%s',
+    async (role, mounted) => {
+      await start(
+        role,
+        fakeCgroup(() => 4),
+        [],
+      );
+      expect(running?.turnStats !== undefined).toBe(mounted);
+    },
+    20_000,
+  );
 
   it('前台：cgroup 80% 的警告用 per-thread 的字，不寫「上限」、不叫人調 maxThreads', async () => {
     const lines: string[] = [];

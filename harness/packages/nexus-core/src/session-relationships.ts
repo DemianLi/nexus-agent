@@ -16,7 +16,7 @@ import { isRecord } from './attachment-ref.js';
 import { EMPTY_INBOX, spliceInbox } from './inbox.js';
 import type { InboxSplice, InboxState } from './inbox.js';
 import type { SessionEvent } from './session-log.js';
-import { TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN } from './tool-events.js';
+import { TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN } from './tool-error-codes.js';
 import { foldTurn, initialTurnFold, startsSegment, turnView } from './turn-fold.js';
 
 /** 一條關係規則的名字，放進違規裡給呼叫方分辨。 */
