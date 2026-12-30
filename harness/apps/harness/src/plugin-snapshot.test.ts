@@ -125,8 +125,11 @@ describe('組合模式下的 MCP 列（#4181）', () => {
     expect({ on: sync(true), off: sync(false) }).toEqual({ on, off });
   });
 
-  it('不是 MCP 的列不受影響', async () => {
-    const [running, saved] = [await load(), await load('- id: todo\n  disabled: true\n')];
+  it('不是 MCP 的列改了設定：照舊是 next-thread', async () => {
+    const [running, saved] = [
+      await load(),
+      await load('- id: todo\n  config:\n    allowParallelInProgress: false\n'),
+    ];
     const snapshot = buildPluginSnapshot({
       running: sourceOf(running),
       saved: sourceOf(saved),

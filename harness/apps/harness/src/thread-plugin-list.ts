@@ -334,6 +334,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
   // 啟動時那一份的「執行中」：讀清單那一步掉的，加試組那一步掉的。
   const runningSource: SnapshotSource = {
     entries: startup.entries,
+    ...(startup.declaredEntries !== undefined && { declaredEntries: startup.declaredEntries }),
     ids: startup.ids,
     plugins: startup.plugins,
     rows: startup.rows,
@@ -361,6 +362,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
     }
     return {
       entries: loaded.entries,
+      ...(loaded.declaredEntries !== undefined && { declaredEntries: loaded.declaredEntries }),
       ids: loaded.ids,
       plugins,
       rows: loaded.rows,

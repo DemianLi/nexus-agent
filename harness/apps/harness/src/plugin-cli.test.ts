@@ -274,10 +274,32 @@ describe('MCP 列的生效時機（#4181）', () => {
   it.each([
     ['composition 關著', 'mode: per-thread'],
     ['single', 'mode: single\n    composition: true'],
+    // serve 停用寫壞的那一列、退回 single。
+    ['那一列寫壞', 'mode: bogus\n    composition: true'],
   ])('--patch 把組合模式關掉（%s）：四種都是新對話生效', async (_name, config) => {
     expect(await effects(`- id: process-model\n  config:\n    ${config}\n`)).toEqual(
       Array<string>(4).fill(NEXT),
     );
+  });
+
+  it('組合模式開著，不是 MCP 的列改設定照舊是新對話生效', async () => {
+    const { env } = home();
+    const { code, out } = await run(
+      ['config', 'set', 'todo', '--file', '-'],
+      env,
+      'allowParallelInProgress: false\n',
+    );
+    expect(code).toBe(0);
+    expect(out).toContain(NEXT);
+  });
+
+  it('組合模式開著，啟用被 --patch 蓋掉的 MCP 列：講被蓋掉，不講要重啟', async () => {
+    const { dir, env } = home();
+    seedHomePatch(dir, MCP_ROW);
+    const file = join(temps.tempDir('nexus-plugin-cli-patch-'), 'p.yml');
+    writeFileSync(file, '- id: mcp\n  disabled: true\n');
+    const { out } = await run(['enable', 'mcp', '--patch', file], env);
+    expect(out).toContain('  生效：被 --patch 蓋掉：紀錄已寫入，但清單上的效果不變');
   });
 
   it('設定關著、--patch 打開：照開著講', async () => {

@@ -164,6 +164,8 @@ export interface PluginSnapshot {
 export interface SnapshotSource {
   /** `LoadedPluginConfig.entries`：磁碟上疊完的宣告，掉了的列也在。 */
   readonly entries: readonly ConfigEntry[];
+  /** `LoadedPluginConfig.declaredEntries`：有就用它比宿主名單，`entries` 上的 MCP 網址是換掉過的。 */
+  readonly declaredEntries?: readonly ConfigEntry[];
   /** `LoadedPluginConfig.ids`：`entries` 每一列解析後的 id，一格對一格。 */
   readonly ids: readonly string[];
   /** 交給組裝的清單。 */
@@ -362,7 +364,7 @@ function syncOf(input: {
 /** 已儲存的這一列是啟用的 MCP 列，而啟動時寫給宿主的名單沒有它這一份宣告。 */
 function hostListStale(running: SnapshotSource, saved: SnapshotSource, id: string): boolean {
   const declaredIn = (source: SnapshotSource): ConfigEntry | undefined =>
-    source.entries[source.ids.indexOf(id)];
+    (source.declaredEntries ?? source.entries)[source.ids.indexOf(id)];
   const now = declaredIn(saved);
   if (now?.name !== MCP_PLUGIN_NAME || now.disabled === true) return false;
   const was = declaredIn(running);

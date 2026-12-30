@@ -1656,6 +1656,11 @@ export interface LoadedPluginConfig {
    */
   readonly entries: readonly ConfigEntry[];
   /**
+   * {@link entries} 換掉 MCP 網址之前的那一份，一格對一格；只有組合模式的樹有（那時 `entries` 的網址由宿主扣著）。
+   * 對照快照要拿它比啟動時的宿主名單。**含設定值，不外送。**
+   */
+  readonly declaredEntries?: readonly ConfigEntry[];
+  /**
    * {@link entries} 每一列解析後的 id，一格對一格。
    * 寫了 `id` 的列就是那個 id；沒寫的（只有 `insert` 進來的會這樣）是載入器補的那個號，跟 {@link rows}、
    * {@link StartupDrop.id} 同一套。模組載不進來的列載入器沒補過號，用 `id ?? name`，同 {@link StartupDrop.id} 的規則。
@@ -1842,7 +1847,17 @@ async function loadPluginConfigOnce(
     });
     return bound;
   });
-  return { plugins, dropped, ignoredConfig, rows, entries, ids, layers: report, acceptedSeq };
+  return {
+    plugins,
+    dropped,
+    ignoredConfig,
+    rows,
+    entries,
+    ...(tree?.composition === true && { declaredEntries: composed.entries }),
+    ids,
+    layers: report,
+    acceptedSeq,
+  };
 }
 
 /**
