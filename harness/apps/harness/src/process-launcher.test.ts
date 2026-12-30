@@ -1228,8 +1228,23 @@ describe('組合行程開關（#3419）', () => {
       `${PERSISTENCE_ROW}  disabled: true\n- insert:\n    - id: session-persistence-2\n      name: '@nexus/core/session-persistence'\n`,
       true,
     ],
+    [
+      '出貨那列設定不合、另一列同名的啟用著',
+      `${PERSISTENCE_ROW}  config:\n    windowMs: 2147483648\n- insert:\n    - id: session-persistence-2\n      name: '@nexus/core/session-persistence'\n`,
+      true,
+    ],
+    [
+      '出貨那列啟用著、另一列同名的停用',
+      `- insert:\n    - id: session-persistence-2\n      name: '@nexus/core/session-persistence'\n      disabled: true\n`,
+      true,
+    ],
+    [
+      '停用、插入一列別的模組',
+      `${PERSISTENCE_ROW}  disabled: true\n- insert:\n    - id: mine\n      name: './my-persistence.mjs'\n`,
+      false,
+    ],
   ])(
-    'launchProcessModel：會話日誌那一列 %s 時，核准檢查帶不帶照它掛不掛著，日誌根照帶（#4261）',
+    'launchProcessModel：會話日誌那一列 %s 時，核准檢查帶不帶、照不照時間收都看它掛不掛著，日誌根照帶（#4261、#4415）',
     async (_, rows, checked) => {
       const logs = join(temps.tempDir('process-launcher-logs-'), 'logs');
       const argv = (await launchWith(
@@ -1239,6 +1254,7 @@ describe('組合行程開關（#3419）', () => {
       )) as string[];
       expect(argv).toContain('--session-log-root');
       expect(argv.includes('--mcp-approval')).toBe(checked);
+      expect(argv[argv.indexOf('--idle-ms') + 1]).toBe(checked ? '7200000' : '0');
     },
   );
 
