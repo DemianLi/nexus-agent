@@ -16,7 +16,7 @@ import { goalsToken } from '@nexus/goal';
 import { MODEL_CATALOG_SERVICE, MODEL_PROVIDER_SERVICE } from '@nexus/model';
 import { permissionPresetsToken } from '@nexus/permission-presets';
 import type { ProjectionEntry, ProjectionRegistrations } from '@nexus/projections/provider';
-import { defineToken } from '@nexus/sdk';
+import { defineToken, ManifestError } from '@nexus/sdk';
 import type { Contract, Manifest, ServiceToken } from '@nexus/sdk';
 import type { SessionRegistrations } from '@nexus/session/provider';
 import type { SkillSourceEntry, SkillSourceRegistrations } from '@nexus/skills/provider';
@@ -27,6 +27,7 @@ import type { ToolRegisterOptions } from '@nexus/tools';
 import type { ToolEntry, ToolGate, ToolGateEntry, ToolRegistrations } from '@nexus/tools/provider';
 import semver from 'semver';
 
+import { KERNEL_DURABLE_HOST_SERVICES, KERNEL_HOST_SERVICE_NAMES } from './kernel-tree.js';
 import type {
   HostService,
   RowContributions,
@@ -229,17 +230,51 @@ export interface TreeInput {
 /** 內核給宿主服務的 fiber 取的名字的前綴（`composition/kernel_host.rs` 的 `host:<服務>`）。 */
 const HOST_FIBER_PREFIX = 'host:';
 
+/** 組合模式下這一列由內核掛：`v2` 而且不是模型供應端。 */
+export function isKernelRow(row: TreeRowInput): boolean {
+  return row.contract === 'v2' && !isModelRow(row);
+}
+
 /**
- * 一列 `v2` 送不送得進內核。`host:` 開頭的名字留給宿主服務的 fiber：列 id 跟它撞名時，葉子取宿主服務的授權（`take_service`）分不出是哪一個。
+ * 一列 `v2` 送不送得進內核。內核讀不懂任何一列就退回整份，所以它會拒收、而 `validateManifest` 看不出來的都要在這裡擋下；
+ * 試掛（`plugin-trial.ts`）跑同一支。
+ *
+ * `host:` 開頭的名字留給宿主服務的 fiber：列 id 跟它撞名時，葉子取宿主服務的授權（`take_service`）分不出是哪一個。
+ * `provider: 'host'` 的服務名要是宿主有的（{@link KERNEL_HOST_SERVICE_NAMES}），`provides` 不能是宿主這次提供的。
+ *
+ * @param durable - 這份清單掛著落盤：那時宿主才提供 {@link KERNEL_DURABLE_HOST_SERVICES}，沒掛時插件可以提供它。
  */
 export function checkKernelRow(
   row: TreeRowInput,
+  durable: boolean,
 ): { readonly manifest: Manifest } | { readonly rejected: string } {
   if (row.manifest === undefined) return { rejected: `${row.id} 是 v2 的列卻沒有帶 manifest` };
   if (row.id.startsWith(HOST_FIBER_PREFIX)) {
     return {
       rejected: `v2 的列 id 不能以 ${HOST_FIBER_PREFIX} 開頭（內核用它命名宿主服務），這一列的 id 是 ${row.id}`,
     };
+  }
+  const invalid = row.manifest.consumes.flatMap(({ token, provider }, index) =>
+    provider === 'host' && !KERNEL_HOST_SERVICE_NAMES.has(token)
+      ? [
+          {
+            field: `consumes.${String(index)}.token`,
+            reason: `宣告了 provider: 'host'，宿主卻沒有服務 ${token}`,
+          },
+        ]
+      : [],
+  );
+  for (const [index, { token }] of row.manifest.provides.entries()) {
+    const absent = !durable && KERNEL_DURABLE_HOST_SERVICES.some(({ name }) => name === token);
+    if (KERNEL_HOST_SERVICE_NAMES.has(token) && !absent) {
+      invalid.push({
+        field: `provides.${String(index)}.token`,
+        reason: `${token} 是宿主提供的服務，插件不能提供`,
+      });
+    }
+  }
+  if (invalid.length > 0) {
+    return { rejected: new ManifestError(row.id, row.manifest.id, [], invalid).message };
   }
   return { manifest: row.manifest };
 }
@@ -272,8 +307,6 @@ export type RowVerdict =
       /** 對到 `startup-audit.ts` 的 stage：FAILED／缺席是 `apply`，PENDING（缺服務、契約不相容）是 `requires`。 */
       readonly stage: 'apply' | 'requires';
       readonly message: string;
-      /** 這一列擋得住或藏得掉工具呼叫，裝不上時對話不開。 */
-      readonly fatal?: true;
     };
 
 /** 一次同步之後每一列的結果。 */
@@ -531,16 +564,6 @@ function assignSkillSources(
  * 任何一列的（別的東西提供的同名服務）不認。契約版本不在宿主要的範圍裡（{@link FEEDBACK_SERVICE_RANGE}）就判提供者那一列
  * 掉在 `requires`——Cordis 的 `check` 只在消費者 fiber 注入時跑，宿主從 root 讀沒有那道檢查（#1456 Q2 (a)）。
  */
-/** 掛好之後又判掉的列：原本標著的「裝不上不能開對話」跟著走。 */
-function droppedAfterActive(
-  previous: RowVerdict | undefined,
-  stage: 'apply' | 'requires',
-  message: string,
-): RowVerdict {
-  const fatal = previous?.kind === 'active' && previous.fatal;
-  return { kind: 'dropped', stage, message, ...(fatal && { fatal }) };
-}
-
 function assignServices(
   source: HostServiceSource,
   rows: readonly TreeRowInput[],
@@ -555,7 +578,7 @@ function assignServices(
     if (owner === undefined || verdicts.get(owner)?.kind !== 'active') continue;
     const problem = hostRangeProblem(token, range, found.provider, found.version);
     if (problem !== undefined) {
-      verdicts.set(owner, droppedAfterActive(verdicts.get(owner), 'requires', problem));
+      verdicts.set(owner, { kind: 'dropped', stage: 'requires', message: problem });
       owned.delete(owner);
       continue;
     }
@@ -602,17 +625,15 @@ async function assignSystemPrompt(
     if (verdict?.kind !== 'active' || source.rowsAwaitingKernel?.has(row.id) === true) continue;
     const id = treeId(row.id);
     if (found === undefined || found.provider !== id) {
-      verdicts.set(
-        row.id,
-        droppedAfterActive(
-          verdict,
-          'apply',
+      verdicts.set(row.id, {
+        kind: 'dropped',
+        stage: 'apply',
+        message:
           `${id} 的 manifest 宣告提供 ${systemPromptToken.name}，樹上卻取不到它的服務` +
-            (found === undefined
-              ? '（讀不到，或讀到的不是契約服務）'
-              : `（歸屬是 ${found.provider}）`),
-        ),
-      );
+          (found === undefined
+            ? '（讀不到，或讀到的不是契約服務）'
+            : `（歸屬是 ${found.provider}）`),
+      });
       continue;
     }
     const problem = hostRangeProblem(
@@ -622,21 +643,18 @@ async function assignSystemPrompt(
       found.version,
     );
     if (problem !== undefined) {
-      verdicts.set(row.id, droppedAfterActive(verdict, 'requires', problem));
+      verdicts.set(row.id, { kind: 'dropped', stage: 'requires', message: problem });
       continue;
     }
     try {
       const assembly = await (found.value as SystemPrompt).assemble();
       verdicts.set(row.id, { ...verdict, systemPrompt: assembly });
     } catch (error) {
-      verdicts.set(
-        row.id,
-        droppedAfterActive(
-          verdict,
-          'apply',
-          `${id} 的 ${systemPromptToken.name} 服務取不了快照：${error instanceof Error ? error.message : String(error)}`,
-        ),
-      );
+      verdicts.set(row.id, {
+        kind: 'dropped',
+        stage: 'apply',
+        message: `${id} 的 ${systemPromptToken.name} 服務取不了快照：${error instanceof Error ? error.message : String(error)}`,
+      });
     }
   }
 }

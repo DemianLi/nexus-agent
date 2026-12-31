@@ -1,0 +1,10 @@
+# 壞樣本：`at` 沒有寫任何位置，files 必須紅。
+[[guardrail]]
+id = "G-1"
+status = "已建"
+oracle = "手寫"
+desc = "`at` 沒有寫任何位置"
+at = []
+view = "內"
+goal = "g"
+canary = ["tools/standard-check/src/lib.rs"]

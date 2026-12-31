@@ -1,0 +1,6 @@
+# 壞樣本：規則用了沒有宣告的變數，schema 必須紅。
+[[rule]]
+id = "R-1"
+desc = "變數寫錯"
+at = "a"
+clauses = ["p"]

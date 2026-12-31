@@ -6,6 +6,7 @@ import {
   KERNEL_DURABLE_HOST_SERVICES,
   KERNEL_HOST_SERVICES,
   KERNEL_HOST_SERVICE_GAPS,
+  KERNEL_HOST_SERVICE_NAMES,
   TREE_HOST_SERVICE_NAMES,
 } from './kernel-tree.js';
 
@@ -38,5 +39,9 @@ describe('宿主服務表兩邊對得上（#3459）', () => {
     for (const name of TREE_HOST_SERVICE_NAMES) {
       expect(rust, `${name} 不在 Rust HOST_SERVICES`).toContain(name);
     }
+  });
+
+  it("`provider: 'host'` 收的名字跟 Rust HOST_SERVICES 一樣多：少了會擋掉能用的，多了內核會退回整份", () => {
+    expect([...KERNEL_HOST_SERVICE_NAMES].sort()).toEqual([...rustHostServices()].sort());
   });
 });

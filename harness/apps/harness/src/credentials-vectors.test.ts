@@ -49,6 +49,8 @@ interface McpValueVector {
   readonly accept: boolean;
   readonly trimmed?: string;
   readonly reason?: McpValueReason;
+  /** 拒絕訊息裡，名字與來源層之後的全文；Rust 對同一句。 */
+  readonly message?: string;
   readonly secret?: string;
 }
 
@@ -206,6 +208,9 @@ describe('MCP 憑證值的檢查樣本', () => {
       MCP_VALUE_REASONS[code].test(message),
     );
     expect(reasons).toEqual([vector.reason]);
+    if (vector.message !== undefined) {
+      expect(message).toBe(`FAKE_NAME（來自受管憑證檔 ${FILE}）${vector.message}`);
+    }
     if (vector.secret !== undefined) expect(message).not.toContain(vector.secret);
   });
 });

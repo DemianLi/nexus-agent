@@ -182,7 +182,7 @@ fn start_with(envs: &[(&str, &str)], outer: Option<Vec<libc::sock_filter>>) -> (
         cmd.env(k, v);
     }
     if let Some(filter) = outer {
-        // SAFETY：pre_exec 裡只做兩個 prctl；filter 在 fork 之前就配置好了。
+        // SAFETY: 閉包在 fork 之後只做兩個 `prctl`；`filter` 在 fork 之前就配置好、由閉包持有，`fprog` 的指標與長度都出自它，核心在 `prctl` 裡就複製走。
         unsafe {
             cmd.pre_exec(move || {
                 let fprog = libc::sock_fprog {
@@ -1054,7 +1054,7 @@ fn running_out_of_fds_for_dev_null_fails_with_resource_and_leaks_nothing() {
         rlim_cur: 0,
         rlim_max: 0,
     };
-    // SAFETY：讀、改自己起的 spawner 的上限，limit 是本地值。
+    // SAFETY: `pid` 是自己起的 spawner，還沒收屍；`limit` 是這個 frame 上的 `rlimit`，不用的那個指標給空的。
     unsafe {
         assert_eq!(
             libc::prlimit(
@@ -1142,7 +1142,7 @@ fn closing_stdin_or_sigterm_kills_every_running_tool() {
         if how == "eof" {
             drop(s.stdin);
         } else {
-            // SAFETY：送給自己起的 spawner。
+            // SAFETY: `kill` 只收整數。`s.child` 是自己起的 spawner，還沒收屍，pid 不會被重用。
             unsafe { libc::kill(s.child.id() as i32, libc::SIGTERM) };
             // 還在跑的工具照樣收到結局。
             assert_eq!(
@@ -1435,7 +1435,7 @@ fn a_request_still_waiting_for_stdio_fails_when_the_spawner_stops() {
         s.event_for(2),
         Event::Exited { id: 2, code: 0, .. }
     ));
-    // SAFETY：送給自己起的 spawner。
+    // SAFETY: `kill` 只收整數。`s.child` 是自己起的 spawner，還沒收屍，pid 不會被重用。
     unsafe { libc::kill(s.child.id() as i32, libc::SIGTERM) };
     assert!(matches!(
         s.event_for(1),
@@ -1546,7 +1546,7 @@ fn exec_mode_refuses_to_run_without_seccomp() {
         .arg("tcp")
         .current_dir(&ws)
         .stderr(Stdio::null());
-    // SAFETY：同 start_with。
+    // SAFETY: 閉包在 fork 之後只做兩個 `prctl`；`filter` 在 fork 之前就配置好、由閉包持有，`fprog` 的指標與長度都出自它，核心在 `prctl` 裡就複製走。
     unsafe {
         cmd.pre_exec(move || {
             let fprog = libc::sock_fprog {
@@ -1635,7 +1635,7 @@ fn exec_mode_detaches_like_a_daemon_child() {
         "-c",
         "cat /proc/self/stat; grep SigIgn /proc/$$/status; ls /proc/$$/fd",
     ]);
-    // SAFETY：pre_exec 裡只有 dup2，不配置記憶體。fd 9 沒有 CLOEXEC，exec 之後還在，驗得出 close_range。
+    // SAFETY: 閉包在 fork 之後只呼叫 `dup2`，只收整數，不配置記憶體。fd 9 沒有 CLOEXEC，exec 之後還在，驗得出 close_range。
     unsafe {
         cmd.pre_exec(|| {
             libc::dup2(2, 9);
@@ -1646,7 +1646,7 @@ fn exec_mode_detaches_like_a_daemon_child() {
     let text = String::from_utf8_lossy(&out.stdout);
     let mut fields = text.lines().next().unwrap().split(' ');
     let session = fields.nth(5).unwrap();
-    // SAFETY：getsid 只查詢。
+    // SAFETY: `getsid` 只收整數，只查詢；0 是自己。
     assert_ne!(session, unsafe { libc::getsid(0) }.to_string());
     let ignored = text
         .lines()
@@ -1688,7 +1688,7 @@ fn exec_as_group_leader(controlling: bool) -> (libc::pid_t, Option<i32>, String,
     }
     cmd.args(["--", "/bin/sh", "-c", "cat /proc/self/stat"]);
     let slave = controlling.then(|| {
-        // SAFETY：只開一對 pty；slave 在父行程裡一直開著到測試結束。
+        // SAFETY: `master` 與 `slave` 開成功才往下用；`ptsname_r` 的指標與長度出自同一個 `name`，成功時以 NUL 結尾，`open` 才讀它。
         unsafe {
             let master = libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY);
             assert!(master >= 0 && libc::grantpt(master) == 0 && libc::unlockpt(master) == 0);
@@ -1700,7 +1700,7 @@ fn exec_as_group_leader(controlling: bool) -> (libc::pid_t, Option<i32>, String,
         }
     });
     let slave_fd = slave.map(|(_, slave)| slave);
-    // SAFETY：pre_exec 裡只有 setsid、dup2、ioctl，都是 async-signal-safe，不配置記憶體。
+    // SAFETY: 閉包在 fork 之後只呼叫 `setsid`、`dup2`、`ioctl`，只收整數，不配置記憶體；`slave_fd` 由外層握著，spawn 時還開著。
     unsafe {
         cmd.pre_exec(move || {
             if libc::setsid() < 0 {
@@ -1723,7 +1723,7 @@ fn exec_as_group_leader(controlling: bool) -> (libc::pid_t, Option<i32>, String,
     let outer = child.id() as libc::pid_t;
     let out = child.wait_with_output().unwrap();
     if let Some((master, slave)) = slave {
-        // SAFETY：兩個 fd 都是上面開的。
+        // SAFETY: `close` 只收整數。兩個 fd 都是上面開的，沒有別人持有，關了就不再用。
         unsafe {
             libc::close(slave);
             libc::close(master);
@@ -1759,7 +1759,7 @@ fn p2_exec_refuses_a_group_leader_whose_session_has_a_controlling_terminal() {
 fn p3_exec_accepts_a_caller_that_already_made_it_session_leader() {
     let mut cmd = exec_cmd();
     cmd.args(["--", "/bin/sh", "-c", "cat /proc/self/stat"]);
-    // SAFETY：pre_exec 裡只有 setsid。
+    // SAFETY: 閉包在 fork 之後只呼叫 `setsid`，不配置記憶體。
     unsafe {
         cmd.pre_exec(|| {
             if libc::setsid() < 0 {
@@ -1893,7 +1893,7 @@ fn guard_mode_replaces_itself_and_keeps_stdio_path_and_session() {
         (pid.as_str(), Some(0)),
         "{text}"
     );
-    // SAFETY：getsid 只查詢。
+    // SAFETY: `getsid` 只收整數，只查詢；0 是自己。
     assert_eq!(lines[1], unsafe { libc::getsid(0) }.to_string(), "{text}");
     let ignored = lines[2].strip_prefix("SigIgn:\t").unwrap();
     assert_eq!(
@@ -1980,7 +1980,7 @@ fn lock_mode(mode: &str, lock: Option<&std::fs::File>) -> std::process::Output {
     let raw = lock.map(AsRawFd::as_raw_fd);
     let mut command = Command::new(SPAWNER);
     command.arg(mode).stdin(Stdio::null());
-    // SAFETY：fork 之後只呼叫 async-signal-safe 的 dup2、fcntl、close。
+    // SAFETY: 閉包在 fork 之後只呼叫 async-signal-safe 的 `dup2`、`fcntl`、`close`，只收整數，不配置記憶體；`raw` 由 `lock` 握著，spawn 時還開著。
     unsafe {
         command.pre_exec(move || {
             let ok = match raw {
@@ -2012,10 +2012,11 @@ impl ForkedCopy {
         use std::os::fd::AsRawFd;
         let (reader, writer) = std::io::pipe().unwrap();
         let (r, w) = (reader.as_raw_fd(), writer.as_raw_fd());
-        // SAFETY：fork 之後子行程只呼叫 async-signal-safe 的 close、read、_exit。
+        // SAFETY: 測試行程有別的執行緒，所以子行程只走下面那個區塊，只呼叫 async-signal-safe 的函式，不配置記憶體，也不會離開它。
         let pid = unsafe { libc::fork() };
         assert!(pid >= 0, "fork: {}", std::io::Error::last_os_error());
         if pid == 0 {
+            // SAFETY: 這裡是子行程，`r`、`w` 是它自己那一份副本；`read` 寫進本地的一個位元組，長度給 1；`_exit` 不跑解構，`reader`、`writer` 不會被再關一次。
             unsafe {
                 libc::close(w);
                 let mut byte = 0u8;
@@ -2033,6 +2034,7 @@ impl ForkedCopy {
 impl Drop for ForkedCopy {
     fn drop(&mut self) {
         self.release.take();
+        // SAFETY: `self.pid` 是自己 fork 的子行程，只在這裡收屍；狀態指標給空的表示不要。
         unsafe { libc::waitpid(self.pid, std::ptr::null_mut(), 0) };
     }
 }
@@ -2050,6 +2052,7 @@ fn flock_mode_leaves_the_lock_with_the_caller() {
 
     // 別的測試執行緒 fork 出、還沒 exec 的子行程也會握著 held 的副本；這裡自己 fork 一個，只關自己的 fd 就放不掉鎖。
     let copy = ForkedCopy::new();
+    // SAFETY: `flock` 只收整數；`held` 是活著的 `File`。
     assert_eq!(unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_UN) }, 0);
     drop(held);
     assert_eq!(flock_on(Some(&other)).status.code(), Some(0));

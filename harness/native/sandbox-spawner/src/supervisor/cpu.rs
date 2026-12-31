@@ -182,7 +182,7 @@ pub fn signal(pid: libc::pid_t, signal: Signal) {
         Signal::Stop => libc::SIGSTOP,
         Signal::Cont => libc::SIGCONT,
     };
-    // SAFETY：只送訊號。leader 收屍之前它的 pid 不會被別人拿去用，見 `process::reap`。
+    // SAFETY: `kill` 只收整數。leader 收屍之前它的 pid 不會被別人拿去用，見 `process::reap`。
     unsafe { libc::kill(pid, signo) };
 }
 

@@ -23,6 +23,7 @@
 
 - 每次轉換送一筆狀態事件。
 - 依賴的服務都在、提供者都 Active、版本符合宣告的範圍，fiber 才會 apply；缺一個就停在 Pending。
+- **內核不解析範圍的字串。** 葉子把插件寫的 npm 範圍化成區間（`@nexus/sdk` 的 `versionIntervals`），`inject` 帶 `intervals`（每段 `[[主,次,修], [主,次,修] 或 null]`，大於等於前者、小於後者，`null` 是沒有上限）給內核比大小，`range` 是原字串，只寫進訊息。兩個都沒給是不限版本；`intervals` 是空陣列就什麼版本都不收；只給一個就拒收，不當成不限版本。有寫範圍（`*` 也算）而提供者沒有版本，算不符。
 - apply 失敗或逾時：這個 fiber 已經登記的 effect 全部收掉（回滾），停在 Failed，送一筆 `ApplyFailed`；自我停用同樣回滾並停在 Failed，送 `SelfDisabled`。這個 fiber 不會自己重來，照設定列掛上的，要救只能提交一棵再要這一列的樹，換一個候選頂替它（第 6 節）；不是照設定列掛上的不歸提交管，要換只能收掉再重掛。
 - 從沒啟用過的與 Failed 的 fiber 被收掉時，照樣經過 Unloading，收掉它們在啟用之前登記的 effect，再到 Disposed。
 - **設計（A1）**：保留這六態與 epoch，另加每個 fiber 的「裝載次數」，供診斷與重試預算用。TS 這一側的六態值表由 codegen 產生，取代 `harness/packages/nexus-sdk/src/fiber.ts:5-12` 那份抄來的 `FIBER_STATE`。
@@ -37,7 +38,7 @@
 <!-- 錨點 已合併 harness/native/sandbox-spawner/host/src/kernel/service.rs#Store -->
 
 - 服務以名稱登記、以型別取用；同名、同主體同時只能有一個提供者（別的主體各有一份，見下面〈綁定圖與擁有者〉）。每個實體帶一把服務鍵 `ServiceKey`（介面 id、版本、schema 雜湊；Rust 型別的服務由 `Service::NAME`、`VERSION`、`SCHEMA_HASH` 產生，後兩者沒寫就是 `0.0.0` 與空字串）。取用時先核鍵再核型別：介面 id 相同而版本或雜湊不同回 `ContractMismatch`（附雙方的鍵），鍵相同而型別不對回 `TypeMismatch`。
-- `Spec` 由內核複製後自己擁有，不要求 `'static`：編進執行檔的用 `Spec::fixed`（可放進 `static`），manifest 在執行期載入的用 `Spec::from_manifest`（缺 `name`、`inject` 缺 `service`、範圍寫法不合法、`events` 項不合法、`provides` 項不合法（名字空、重複、超過服務名上限、版本寫法不合法、多欄位）、不認得的欄位都拒絕）。codegen（#3028）不在這裡。
+- `Spec` 由內核複製後自己擁有，不要求 `'static`：編進執行檔的用 `Spec::fixed`（可放進 `static`），manifest 在執行期載入的用 `Spec::from_manifest`（缺 `name`、`inject` 缺 `service`、`range` 與 `intervals` 沒有一起給、區間格式不對、`events` 項不合法、`provides` 項不合法（名字空、重複、超過服務名上限、版本寫法不合法、多欄位）、不認得的欄位都拒絕）。codegen（#3028）不在這裡。
 - 每次 provide 產生一個新的 `uid`；消費者綁的是 uid，依賴它的 fiber 用 uid 判斷自己綁的實體還在不在。
 - 服務記錄目前 committed 了它的 fiber（`dependents`）；只要不是空的，提供者就不能收掉自己的 effect。
 - 讀 `inject` 沒宣告的服務回 `Undeclared`；宣告了但這個 fiber 現在沒有 committed 的實體回 `Inactive`。
@@ -144,9 +145,9 @@
   <!-- 錨點 設計 無符號 這幾種紀錄還沒有名字可查 -->
 - **訂閱是綁定圖上的邊**（C3）：邊與紀錄已有（第 4 節），順序與前綴篩選見第 7 節；還沒做的是 manifest 宣告訂閱、動態訂閱只能訂已宣告的事件。
   <!-- 錨點 設計 無符號 manifest 的訂閱欄位還沒有名字可查 -->
-- **世代與過時回報**（A10、C19–C21；已合併，程式在 `kernel/leaf.rs`，細節在第 12 節）：葉子的回報帶世代號與序號，對不上當前期望就丟棄；葉子重起時撤除舊世代是一次原子的圖操作，之後沒有東西指向舊世代；新世代的葉子握手帶一次性憑證。還沒做的：進行中的呼叫回帶世代號的 `Unavailable`、回合標中斷、依崩潰歸因隔離（A12、A16）。
+- **世代與過時回報**（A10、C19–C21；已合併，程式在 `kernel/leaf.rs`，細節在第 12 節）：葉子的回報帶世代號與序號，對不上當前期望就丟棄；葉子重起時撤除舊世代是一次原子的圖操作，之後沒有東西指向舊世代；新世代的葉子握手帶一次性憑證。還沒做的：進行中的呼叫回帶世代號的 `Unavailable`、葉子一死就由組合行程當場標中斷（[#2571](https://github.com/DemianLi/nexus-agent/issues/2571) 的 P4；今天由下一次續接的葉子補上，見 [`interrupted-turn.ts`](../../harness/packages/nexus-core/src/interrupted-turn.ts)）、依崩潰歸因隔離（A12、A16）。
   <!-- 錨點 已合併 harness/native/sandbox-spawner/host/src/kernel/leaf.rs#Report -->
-  <!-- 錨點 設計 無符號 進行中的呼叫、回合中斷與歸因隔離都還沒有名字可查 -->
+  <!-- 錨點 設計 無符號 進行中的呼叫、當場標中斷與歸因隔離都還沒有名字可查 -->
 - **重試預算與失敗指紋**（A13、A16；元件與內核重載已合併，程式在 `kernel/retry.rs`，細節在第 13 節）。
   <!-- 錨點 已合併 harness/native/sandbox-spawner/host/src/kernel/retry.rs#RetryBudget -->
 
@@ -210,8 +211,8 @@
 
 **驗證**：沿用 A10 原型（已移除，最後一版在 `52785d5bf` 的 `docs/design/a10-prototype/`）的亂數產生器與那幾種故障注入（隨機的期望變動、殺葉子、重起、指令與回報延遲重排、回報重送），換成真的內核與兩種傳輸（記憶體佇列、真的橋）；I1、I2 每一步查，I3、I4 在葉子處理指令時查，I5 在靜止之後查：I1 沒有 Active 的列指向舊世代；I2 葉子活著時每個 Active 的列都在葉子上；I3 葉子 apply 時依賴已在；I4 葉子 dispose 時沒有依賴者還在；I5 靜止之後收斂到期望（失敗的列扣掉）。三個突變（不丟過時回報、撤除不原子、依賴順序不由內核排）各自讓其中一條紅。測試在 `tests/kernel_leaf.rs` 與 `tests/leaf_bridge.rs`。
 
-**還沒做**：進行中的呼叫回帶世代號的 `Unavailable` 與回合標中斷；同一個 fiber 連續崩潰的歸因與隔離（A12、A16）。
-<!-- 錨點 設計 無符號 進行中的呼叫、回合中斷與歸因隔離都還沒有名字可查 -->
+**還沒做**：進行中的呼叫回帶世代號的 `Unavailable`；葉子一死就由組合行程當場標中斷（[#2571](https://github.com/DemianLi/nexus-agent/issues/2571) 的 P4；今天由下一次續接的葉子補上，見 [`interrupted-turn.ts`](../../harness/packages/nexus-core/src/interrupted-turn.ts)）；同一個 fiber 連續崩潰的歸因與隔離（A12、A16）。
+<!-- 錨點 設計 無符號 進行中的呼叫、當場標中斷與歸因隔離都還沒有名字可查 -->
 
 ## 13. 重試預算與失敗指紋（已合併；列 A13、A16；程式在 `kernel/retry.rs`）
 <!-- 錨點 已合併 harness/native/sandbox-spawner/host/src/kernel/retry.rs#pay_or_give_up -->

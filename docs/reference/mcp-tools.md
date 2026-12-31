@@ -17,7 +17,7 @@
 
 - `exempt` 寫 server 公告的名字，不是模型看到的 `mcp__…`。只收完整的名字。
 - 名字寫錯時，那一支照樣會問，並在開對話時警告。
-- `per-thread` 加組合模式啟動時，會把 `exempt` 的名字全部當成寫錯的印出來，這是誤報。看開對話時的 `[組裝] thread "…" 警告`，那裡只列真的寫錯的。
+- `per-thread` 加組合模式啟動時不核對名字，開對話時才報。`single` 與不帶組合模式的 `per-thread` 啟動時也會報。
 - 組合模式下改了 `approval` 要重啟 serve。沒重啟時，新對話放寬的工具會被拒絕，收緊的工具沒有第二道檢查。
 - 三支資源工具（`list_mcp_resources`、`list_mcp_resource_templates`、`read_mcp_resource`）不用核准，也不受 `approval` 管。
 
@@ -37,7 +37,7 @@
 | `toolCallTimeoutMs` | 60,000 | 一次工具呼叫最多執行幾毫秒，不含等重連和建立連線的時間，見[逾時怎麼算](#逾時怎麼算) |
 | `reconnectWaitMs` | 10,000 | 斷線時的呼叫最多等重連幾毫秒，見[斷線時的呼叫](#斷線時的呼叫)，上限 2147483647。HTTP 建立連線（TCP 與 TLS）的時限是它和 `toolCallTimeoutMs` 裡較小的那個的一半，最少 1 秒。只管 `per-thread` 與帶 `--composition` 的 CLI |
 | `connectTimeoutMs` | 30,000 | HTTP 的一次連線嘗試，從開始連到列完工具最多幾毫秒，到了算失敗，上限 2147483647。只管 `per-thread` 與帶 `--composition` 的 CLI；stdio 固定 30 秒 |
-| `livenessTimeoutMs` | 15,000 | 呼叫逾時或被停止後，等 server 回應多久。沒回應就重啟它。只管 stdio |
+| `livenessTimeoutMs` | 15,000 | 呼叫逾時或被停止後，等 server 回應多久。沒回應就重啟它。`per-thread` 與帶 `--composition` 的 CLI，送不出去後也會等。只管 stdio |
 | `failOnStartupError` | `false` | 連不上時要不要讓這一列掛不上，見下面 |
 | `maxInstructionBytes` | 32,768 | server 使用說明的上限，超過算連不上 |
 | `reconnect.enabled` | `true` | 斷線後要不要自動重連 |
@@ -168,7 +168,7 @@ stdio 沒有這一段，到 `toolCallTimeoutMs` 就算逾時。
 
 ## server 印的錯誤訊息
 
-stdio server 印到標準錯誤的字，平常不進日誌。連不上或自己斷線時，伺服器日誌會記最後 20 行，最多 4,096 位元組。
+stdio server 印到標準錯誤的字，平常不進日誌。連不上或自己斷線時，伺服器日誌會記最後 20 行，最多 4,096 位元組。沒回應而被重啟時也會記，但只限 `per-thread` 與帶 `--composition` 的 CLI。
 
 | 哪一種 | 記在哪裡 |
 | --- | --- |

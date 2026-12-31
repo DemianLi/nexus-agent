@@ -11,7 +11,7 @@
  * @module
  */
 
-import { AUTHORIZATION_HEADER_NAMES, CREDENTIAL_REF_PATTERN } from '@nexus/mcp-pool';
+import { CREDENTIAL_REF_PATTERN } from '@nexus/mcp-pool';
 
 import { MCP_PLUGIN_MODULE } from './per-thread-mcp-report.js';
 import { resolveEntryModule } from './plugin-config.js';
@@ -30,16 +30,13 @@ export type McpImportResult =
   | { readonly rows: readonly ImportedMcpRow[]; readonly credentials: readonly string[] }
   | { readonly problems: readonly string[] };
 
-/** 名字像金鑰。 */
-const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD/iu;
-
 /** 整個字串以一個 `${NAME}` 結尾；前一段是前綴。 */
 const TRAILING_REFERENCE = /^([\s\S]*)\$\{([^}]*)\}$/u;
 
 /** 授權類 header 的前綴只收空的或一個 scheme 詞（`Bearer `）；別的字串會是直接寫的金鑰。 */
 const SCHEME_PREFIX = /^(?:[A-Za-z]{1,16} +)?$/u;
 
-/** 出現就拒絕的字：出現在哪裡、後面接什麼都算。 */
+/** 像金鑰的字：欄位名與值共用，出現在哪裡、後面接什麼都算。 */
 const SECRET_WORD = /KEY|TOKEN|SECRET|PASSWORD|AUTHORIZATION/iu;
 
 /** 網址後面任何地方有 `@`。 */
@@ -62,10 +59,6 @@ type Table = Readonly<Record<string, unknown>>;
 
 const isTable = (value: unknown): value is Table =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
-
-const isSecretName = (name: string): boolean =>
-  SECRET_NAME.test(name) ||
-  (AUTHORIZATION_HEADER_NAMES as readonly string[]).includes(name.toLowerCase());
 
 /** 使用者打的欄位名：形狀單純才回印，否則只說第幾個。 */
 const shownKey = (key: string, index: number): string =>
@@ -104,7 +97,7 @@ function convertValues(
         return [];
       }
       if (!item.includes('${')) {
-        if (isSecretName(key) && item !== '') {
+        if (SECRET_WORD.test(key) && item !== '') {
           problem(`${where} 直接寫了值；名字像金鑰的欄位請寫成 \${NAME}，值放憑證檔`);
         } else if (looksSecret(item)) {
           problem(`${where} 的值${REFUSAL}`);
@@ -127,7 +120,7 @@ function convertValues(
         return [];
       }
       if (!SCHEME_PREFIX.test(prefix)) {
-        if (field === 'headers' && isSecretName(key)) {
+        if (field === 'headers' && SECRET_WORD.test(key)) {
           problem(`${where} 的前綴只能是一個像 Bearer 的詞加空格`);
           return [];
         }

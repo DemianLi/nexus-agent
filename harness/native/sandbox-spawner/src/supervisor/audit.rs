@@ -152,7 +152,7 @@ impl Audit {
             .custom_flags(libc::O_NOFOLLOW)
             .open(path)?;
         let meta = file.metadata()?;
-        // SAFETY：geteuid 不會失敗。
+        // SAFETY: `geteuid` 沒有參數，也不會失敗。
         let me = unsafe { libc::geteuid() };
         if !meta.file_type().is_file() || meta.uid() != me || meta.mode() & 0o777 != 0o600 {
             return Err(std::io::Error::other(format!(

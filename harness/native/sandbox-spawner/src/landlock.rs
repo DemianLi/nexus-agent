@@ -20,8 +20,9 @@ fn rule(path: &[u8], access: BitFlags<AccessFs>, abi: ABI) -> Result<PathBeneath
     let path = OsStr::from_bytes(path);
     let fd =
         PathFd::new(path).map_err(|e| format!("打不開授權路徑 {}: {e}", path.to_string_lossy()))?;
-    // SAFETY：fstat 寫進本地結構，fd 由 PathFd 持有。
+    // SAFETY: `libc::stat` 只有整數欄位，全零是合法的值。
     let mut st: libc::stat = unsafe { std::mem::zeroed() };
+    // SAFETY: fd 由 `PathFd` 持有，呼叫期間開著；`st` 是這個 frame 上一個可寫的 `stat`。
     if unsafe { libc::fstat(fd.as_fd().as_raw_fd(), &mut st) } != 0 {
         return Err(format!(
             "fstat {}: {}",
@@ -43,7 +44,7 @@ pub use crate::LANDLOCK_WANTED_ABI as WANTED_ABI;
 /// 核心支援的 Landlock ABI 版本；不支援（`ENOSYS`、`EOPNOTSUPP`）就是 0。
 pub fn kernel_abi() -> i32 {
     const LANDLOCK_CREATE_RULESET_VERSION: libc::c_uint = 1;
-    // SAFETY：查版本只讀旗標，不碰指標。
+    // SAFETY: 查版本時核心要求指標是空的、大小是 0，不讀任何記憶體。
     let v = unsafe {
         libc::syscall(
             libc::SYS_landlock_create_ruleset,
@@ -150,7 +151,7 @@ pub fn write_ruleset(
 
 /// 在 fork 之後、exec 之前的子行程裡套用 [`write_ruleset`] 建好的規則：只做系統呼叫，不配置記憶體。失敗回 errno。
 pub fn enforce(ruleset: std::os::fd::RawFd) -> Result<(), i32> {
-    // SAFETY：兩個系統呼叫都只讀整數參數。
+    // SAFETY: 兩個系統呼叫只收整數，不碰記憶體；`ruleset` 不是有效的 fd 時核心回錯。`__errno_location` 回這條執行緒自己的 `errno`，永遠可讀。
     unsafe {
         if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0
             || libc::syscall(libc::SYS_landlock_restrict_self, ruleset, 0u32) != 0

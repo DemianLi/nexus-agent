@@ -51,7 +51,7 @@ fn on_panic(info: &std::panic::PanicHookInfo<'_>) {
         Some(at) => format!("panic：{}:{}", at.file(), at.line()),
         None => "panic".to_string(),
     };
-    // SAFETY：在 fork 出來的子行程裡；`fail` 只寫 fd 然後 `_exit`。
+    // SAFETY: hook 只在 fork 出來的子行程裡裝（`run` 的開頭），所以 `fail` 的 `_exit` 結束的是子行程；`STATUS_NOW` 在裝 hook 之前已經設成開著的狀態 pipe。
     unsafe {
         fail(
             STATUS_NOW.load(Ordering::Relaxed),

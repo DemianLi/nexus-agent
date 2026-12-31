@@ -56,8 +56,10 @@ export function assertUsableMcpCredential(
     );
   }
   if ([...value].length < MIN_MCP_CREDENTIAL_CODE_POINTS) {
+    // 授權 header 寫成字串，出貨預設不收，所以只有 `env` 教改寫成字面值。
+    const literal = use === 'env' ? '，或把它改寫成字面值' : '';
     throw new InvalidCredentialError(
-      `${from}修掉頭尾空白之後不到 ${MIN_MCP_CREDENTIAL_CODE_POINTS} 個字元。太短的值在回應裡偶然撞上的機率高，遮蔽會把正常內容一起遮掉；請換成較長的憑證，或把它改寫成字面值。`,
+      `${from}修掉頭尾空白之後不到 ${MIN_MCP_CREDENTIAL_CODE_POINTS} 個字元。太短的值在回應裡偶然撞上的機率高，遮蔽會把正常內容一起遮掉；請換成較長的憑證${literal}。`,
     );
   }
   return value;

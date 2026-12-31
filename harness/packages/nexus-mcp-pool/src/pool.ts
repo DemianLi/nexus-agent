@@ -16,7 +16,7 @@
  * - **建立那一份的取用等第一次連線落定**：寫了 `failOnStartupError: true`
  *   就拋、池裡不留；沒寫就在背景重試（`supervisor.ts`），連上之後開的 thread 拿得到工具。建池時給了
  *   {@link McpConnectionPoolOptions.firstAcquireWaitMs}，沒寫 `failOnStartupError` 的列最多只等那麼久，到期照下一條處理。
- * - **其餘的取用最多等 {@link FIRST_CONNECT_WAIT_MS}**：握手卡住時要等 SDK 的請求逾時才收（版本協商 `auto` 先試新協定、
+ * - **其餘的取用最多等 {@link FIRST_CONNECT_WAIT_MS}**（建池給了 {@link McpConnectionPoolOptions.sharedAcquireWaitMs} 就改等那麼久）：握手卡住時要等 SDK 的請求逾時才收（版本協商 `auto` 先試新協定、
  *   再試舊協定，各等 60 秒；#2125 實測 120 秒），不讓同一把鍵上之後的每一次組裝都跟著卡住。到期就照「連不上」處理這一份組裝：警告、沒有工具
  *   （`failOnStartupError: true` 就拋），連線照樣在背景繼續。偏離見下。
  * - **斷線空窗裡組的 thread 照最近一代的工具清單登記**（掉線只清 client，工具登記留著）：
@@ -75,6 +75,11 @@ export interface McpConnectionPoolOptions {
    * 截短等待不改變它掉不掉，只少了這一份組裝的工具。省略即等到落定（serve）。寫入口試掛給 {@link FIRST_CONNECT_WAIT_MS}。
    */
   firstAcquireWaitMs?: number;
+  /**
+   * 其餘的取用最多等第一次連線多久（毫秒）。省略即 {@link FIRST_CONNECT_WAIT_MS}，產品建池都省略；給測試用，讓結果不看機器多快。
+   * 要是有限值且不超過 2147483647，超過 `setTimeout` 會當成馬上到期。
+   */
+  sharedAcquireWaitMs?: number;
 }
 
 /**
@@ -123,7 +128,7 @@ export class McpConnectionPool {
 
   /**
    * 取這份設定的那一份連線；沒有就建，已放棄重連就重開。建立那一份的取用等第一次連線落定（建池給了
-   * `firstAcquireWaitMs`、又沒寫 `failOnStartupError` 時最多等那麼久），其餘最多等 {@link FIRST_CONNECT_WAIT_MS}。**找表與建立之間沒有 `await`**，同時來的取用不會各建一份。
+   * `firstAcquireWaitMs`、又沒寫 `failOnStartupError` 時最多等那麼久），其餘最多等 `sharedAcquireWaitMs`（省略即 {@link FIRST_CONNECT_WAIT_MS}）。**找表與建立之間沒有 `await`**，同時來的取用不會各建一份。
    *
    * @param credentials - 這一列已解析的憑證（名字 → 值）。值不同就是另一份連線；鍵裡只放名字與值的指紋。
    * @throws 第一次就連不上（或等到期限還沒連上）而且寫了 `failOnStartupError: true`；池已經關了。
@@ -151,10 +156,11 @@ export class McpConnectionPool {
       }
       return { shared, error: outcome.error };
     }
-    const outcome = await within(existing.supervisor.ready, FIRST_CONNECT_WAIT_MS);
+    const sharedWait = this.options.sharedAcquireWaitMs ?? FIRST_CONNECT_WAIT_MS;
+    const outcome = await within(existing.supervisor.ready, sharedWait);
     const error =
       outcome === undefined
-        ? stillConnecting(existing, FIRST_CONNECT_WAIT_MS)
+        ? stillConnecting(existing, sharedWait)
         : outcome.ok
           ? undefined
           : outcome.error;

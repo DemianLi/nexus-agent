@@ -272,7 +272,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
     };
     raise_open_file_limit();
     crate::mcp::stdio::configure(mcp_groups_file, mcp_stop_grace);
-    // SAFETY：fd 0、1 是監督行程接好的控制通道，整個行程只有這裡拿它們。
+    // SAFETY: fd 0、1 是監督行程接好的控制通道，整個行程只有這裡拿它們。
     let mut control = unsafe {
         Chan::from_fds(
             OwnedFd::from_raw_fd(0),
@@ -334,7 +334,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
 
 /// 開檔數的軟上限拉到硬上限：每條連線佔兩個 fd。拉不了就照原本的跑。
 fn raise_open_file_limit() {
-    // SAFETY：rlimit 是純資料，全零合法；只改自己的 RLIMIT_NOFILE。
+    // SAFETY: `rlimit` 只有整數欄位，全零是合法的值；`limit` 活過兩個呼叫，改的是這個行程自己的上限。
     unsafe {
         let mut limit: libc::rlimit = std::mem::zeroed();
         if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) == 0 && limit.rlim_cur < limit.rlim_max
@@ -352,7 +352,7 @@ fn poll(fds: &mut [libc::pollfd], timeout: Option<Duration>) {
         libc::c_int::try_from(t.as_millis().max(1)).unwrap_or(libc::c_int::MAX)
     });
     let n = libc::nfds_t::try_from(fds.len()).unwrap_or(libc::nfds_t::MAX);
-    // SAFETY：fds 是一段 pollfd。
+    // SAFETY: 指標出自獨佔借用的 `fds`，`n` 是它的長度。
     unsafe { libc::poll(fds.as_mut_ptr(), n, ms) };
 }
 
@@ -363,7 +363,7 @@ fn peer_pid(fd: libc::c_int) -> Option<u32> {
         return None;
     }
     let cred = crate::peer::peer_cred(fd);
-    // SAFETY：沒有參數。
+    // SAFETY: `getuid` 沒有參數，也不會失敗。
     let uid = unsafe { libc::getuid() };
     match cred {
         Some(cred) => judge_peer(0, cred.uid, cred.pid, uid),
