@@ -254,6 +254,8 @@ mod pool {
         Fail(&'static str),
         /// 失敗之前兩個級別的日誌各寫一行。
         FailLoudly(&'static str),
+        /// 像 `FailLoudly`，但錯誤級先多寫一行跟失敗原因無關的（前者）。
+        FailLoudlyBeside(&'static str, &'static str),
         /// 等 `Notify` 叫了才失敗。
         FailAfter(Arc<Notify>, &'static str),
         /// 等 `Notify` 叫了才像 `FailLoudly` 那樣失敗。
@@ -355,6 +357,12 @@ mod pool {
                 }
                 Step::Fail(error) => return Err(error.to_string()),
                 Step::FailLoudly(error) => {
+                    (log.info)(error);
+                    (log.error)(error);
+                    return Err(error.to_string());
+                }
+                Step::FailLoudlyBeside(beside, error) => {
+                    (log.error)(beside);
                     (log.info)(error);
                     (log.error)(error);
                     return Err(error.to_string());
@@ -746,7 +754,8 @@ mod pool {
         let loud = Step::FailLoudly;
         let fake = Fake::new([
             loud("refused"),
-            loud("refused"),
+            // 這次真的寫出去的是別的行：`refused` 的時刻不能跟著往後推。
+            Step::FailLoudlyBeside("connection lost", "refused"),
             loud("not refused"),
             loud("not refused"),
             loud("refused"),
@@ -813,6 +822,51 @@ mod pool {
             assert_eq!(errors, expected, "要求失敗：{required}，{lines:?}");
             pool.close().await;
         }
+    }
+
+    #[tokio::test]
+    async fn 放棄後的再試不寫日誌也不算記過_過了間隔的取用照記() {
+        let interval = Duration::from_millis(500);
+        let loud = (0..20).map(|_| Step::FailLoudly("refused"));
+        let fake = Fake::new([Step::Up(&["a"])].into_iter().chain(loud));
+        let (pool, lines) = pool(&fake);
+        let pool = pool.repeating_logs_after(interval);
+        let s = server(quick(json!({ "failOnStartupError": true })));
+        let errors = || {
+            let lines = lines.lock().expect("鎖");
+            lines.iter().filter(|line| *line == "ERROR refused").count()
+        };
+        let held = pool.acquire(&s, true).await.expect("取得到").shared;
+        let _in_use = held.hold();
+        held.current().expect("連著").lost();
+        until("放棄", || held.status() == Status::GaveUp).await;
+        let (logged, attempts, gave_up) = (errors(), fake.attempts(), std::time::Instant::now());
+        assert!(logged >= 1, "放棄之前記過");
+        until("放棄之後再試了一次", || {
+            fake.attempts() == attempts + 1
+        })
+        .await;
+        // 再試最快隔一秒，所以這次失敗時，放棄之前記的已經過期。
+        assert!(gave_up.elapsed() > interval);
+        assert_eq!(errors(), logged, "再試不寫");
+        assert!(pool.acquire(&s, true).await.is_err());
+        assert_eq!(errors(), logged + 1, "取用照記");
+        pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn 第一次失敗沒寫進日誌的不算記過_同一個原因之後寫了才算() {
+        let loud = || Step::FailLoudly("refused");
+        let fake = Fake::new([Step::Fail("refused"), loud(), loud()]);
+        let (pool, lines) = pool(&fake);
+        let s = server(json!({ "failOnStartupError": true }));
+        for expected in [0, 1, 1] {
+            assert!(pool.acquire(&s, true).await.is_err());
+            let lines = lines.lock().expect("鎖").clone();
+            let errors = lines.iter().filter(|line| *line == "ERROR refused").count();
+            assert_eq!(errors, expected, "{lines:?}");
+        }
+        pool.close().await;
     }
 
     #[tokio::test]
