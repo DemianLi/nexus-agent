@@ -265,7 +265,7 @@ export function ThreadRowMenus({
           <AlertDialogHeader>
             <AlertDialogTitle>刪除「{confirmDelete?.label}」？</AlertDialogTitle>
             <AlertDialogDescription>
-              會移到「最近刪除」，到期前可復原；從它分支出去的會話不受影響。
+              會移到「最近刪除」，到期前可復原，管理員仍可查閱；從它分支出去的會話不受影響。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

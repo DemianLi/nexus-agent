@@ -1,14 +1,12 @@
-import { Server } from 'lucide-react';
 import { lazy, useEffect, useState } from 'react';
+import type { RefObject } from 'react';
 
-import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from '@/components/ui/dialog';
 import { canManageMcp, type Fetch } from '@/features/mcp-admin/api';
 import { MCP_ADMIN_COPY } from '@/features/mcp-admin/copy';
@@ -31,34 +29,29 @@ export function useMcpAdminAccess(fetch?: Fetch): boolean {
 }
 
 /**
- * 頂列的 MCP 連線鈕，按下去開對話框。只在 {@link useMcpAdminAccess} 是 `true` 時掛。
+ * MCP 連線的對話框，打開它的鈕在頂列（`app/top-bar.tsx`）。
+ *
+ * @param finalFocus - 關掉時焦點給誰。視窗變寬變窄會換一顆鈕，不能只記打開時的那一顆。
  */
-export function McpAdminEntry({
-  className,
+export function McpAdminDialog({
+  open,
+  onOpenChange,
   fetch,
   onSignedOut,
+  finalFocus,
 }: {
-  readonly className?: string;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
   readonly fetch?: Fetch;
   readonly onSignedOut: () => void;
+  readonly finalFocus?: RefObject<HTMLElement | null>;
 }) {
-  const [open, setOpen] = useState(false);
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className={className}
-            aria-label={MCP_ADMIN_COPY.open}
-          />
-        }
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        finalFocus={finalFocus}
+        className="flex max-h-[calc(100svh-2rem)] flex-col sm:max-w-2xl"
       >
-        <Server aria-hidden />
-      </DialogTrigger>
-      <DialogContent className="flex max-h-[calc(100svh-2rem)] flex-col sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{MCP_ADMIN_COPY.title}</DialogTitle>
           <DialogDescription>{MCP_ADMIN_COPY.description}</DialogDescription>

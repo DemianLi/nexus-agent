@@ -1362,6 +1362,13 @@ export function trajectoryTurnPath(threadId: string): string {
   return `/threads/${encodeURIComponent(threadId)}/trajectory/turn`;
 }
 
+/**
+ * 歷史裡一則訊息的 id：日誌上那一顆事件的 `seq`。人打的字，畫面上的條目 id 就是它；模型的回覆放在 `run_id`。
+ */
+export function historyEntryId(seq: number): string {
+  return `history-${String(seq)}`;
+}
+
 /** 一頁歷史的則數上限，同 dsh 的預設（`history.ts:38`）。 */
 export const HISTORY_PAGE_MESSAGES = 50;
 

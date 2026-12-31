@@ -298,6 +298,7 @@ export { MCP_WAITING_PROJECTION, MCP_WAITING_VERSION, mcpWaitingOf } from './mcp
 export {
   HISTORY_PAGE_MAX_BYTES,
   HISTORY_PAGE_MESSAGES,
+  historyEntryId,
   historyPath,
   subagentHistoryPath,
   trajectoryTurnPath,
@@ -532,6 +533,38 @@ export {
   SUBAGENT_MAX_TOKENS_REASON,
   TURN_TIMEOUT_REASON,
 } from './harness-facts.js';
+export type {
+  ConversationFilter,
+  ConversationHistoryQuery,
+  ConversationHistoryResponse,
+  ConversationHit,
+  ConversationOutcome,
+  ConversationOwner,
+  ConversationRating,
+  ConversationRouteError,
+  ConversationSearchBatch,
+  ConversationSearchBuilding,
+  ConversationSearchRequest,
+  ConversationSearchResponse,
+  ConversationSearchSettings,
+  ConversationSearchSummary,
+  ConversationSearchUnavailable,
+  ConversationTurn,
+  ConversationTurnLabel,
+  ConversationTurnsRequest,
+  ConversationTurnsResponse,
+} from './conversation-search.js';
+export {
+  CONVERSATION_BATCH_SIZE,
+  CONVERSATION_HISTORY_PATH,
+  CONVERSATION_OUTCOMES,
+  CONVERSATION_RATINGS,
+  CONVERSATION_SEARCH_PATH,
+  CONVERSATION_TURNS_PATH,
+  ConversationFilterSchema,
+  ConversationSearchRequestSchema,
+  ConversationTurnsRequestSchema,
+} from './conversation-search.js';
 export type {
   McpAdminRouteError,
   McpConnection,

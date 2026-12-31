@@ -1,6 +1,6 @@
 import type { UplinkResult } from '@nexus/wire';
 import { UplinkTransportError } from '@nexus/wire';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '@/app/App';
@@ -269,5 +269,50 @@ describe('頂列的帳號管理鈕與 MCP 連線鈕', () => {
     await waitFor(() => expect(accountCalls(adminFetch)).toBe(2));
     expect(globalFetch).not.toHaveBeenCalled();
     globalFetch.mockRestore();
+  });
+
+  it('使用統計：管理員按得開，請求走 App 拿到的 adminFetch；一般使用者沒有這顆鈕', async () => {
+    const adminFetch = vi.fn(answer(200));
+    const globalFetch = vi.spyOn(globalThis, 'fetch');
+    const { client } = fakeClient([]);
+    render(<App client={client} adminFetch={adminFetch} />);
+    fireEvent.click(await screen.findByRole('button', { name: '使用統計' }));
+    await screen.findByRole('dialog', { name: '使用統計' });
+    await waitFor(() =>
+      expect(adminFetch.mock.calls.map(([input]) => String(input))).toContain(
+        'admin/conversation-search',
+      ),
+    );
+    expect(globalFetch).not.toHaveBeenCalled();
+    globalFetch.mockRestore();
+    cleanup();
+
+    const refused = vi.fn(answer(403));
+    render(<App client={fakeClient([]).client} adminFetch={refused} />);
+    await waitFor(() => expect(refused).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('button', { name: '使用統計' })).toBeNull();
+  });
+
+  it('使用統計開著時視窗變窄：關掉之後焦點在「更多」', async () => {
+    let wide = true;
+    const matches = (query: string) => query.includes('min-width: 640px') && wide;
+    const listeners = new Map<(event: { matches: boolean }) => void, string>();
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      get matches() {
+        return matches(query);
+      },
+      media: query,
+      addEventListener: (_: string, listener: () => void) => listeners.set(listener, query),
+      removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+    }));
+    render(<App client={fakeClient([]).client} adminFetch={vi.fn(answer(200))} />);
+    fireEvent.click(await screen.findByRole('button', { name: '使用統計' }));
+    await screen.findByRole('dialog', { name: '使用統計' });
+    act(() => {
+      wide = false;
+      for (const [listener, query] of listeners) listener({ matches: matches(query) });
+    });
+    fireEvent.click(screen.getByRole('button', { name: '關閉' }));
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('更多'));
   });
 });

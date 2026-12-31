@@ -139,7 +139,7 @@ export function mayAccountDownloadLog(
  *
  * - 這條 thread 是帳號開的：只讀同一個帳號開的，其餘一律當不存在。
  * - 其餘（沒有擁有者的舊 thread、嵌入的、主機擁有者開的）：不讀帳號開的，別的照舊。主機擁有者與開發者管理員在沒有擁有者的 thread 上
- *   讀不到帳號開的對話；要讀帳號的對話，開一條自己的 thread 也讀不到別人的，讀所有人的對話是第二段的事。
+ *   讀不到帳號開的對話；要讀帳號的對話，開一條自己的 thread 也讀不到別人的；管理員讀別人的對話走唯讀檢視（`../conversation-search/`）。
  */
 export function referenceVisibleTo(
   owner: ThreadOwner | undefined,

@@ -95,6 +95,7 @@ class Home {
       projectKey: KEY,
       cwd: CWD,
       timeZone: 'Asia/Taipei',
+      title: { maxWords: 8, maxBytes: 80 },
       logBudget: {
         limitBytes: Number.POSITIVE_INFINITY,
         knownLimitBytes: undefined,
@@ -1048,6 +1049,7 @@ describe('查詢', () => {
     expect(rows['採購怎麼報帳']).toEqual({
       threadId: 'amy',
       turnSeq: 0,
+      title: '採購怎麼報帳',
       askedAt: T0,
       owner: { kind: 'account', userId: 'amy' },
       deleted: false,
@@ -1125,6 +1127,12 @@ describe('查詢', () => {
     ],
     ['一個帳號', { owners: [{ kind: 'account', userId: 'bob' }] }, ['Budget 100%_a 上限']],
     ['一個嵌入方', { owners: [{ kind: 'embed', embedder: 'hr' }] }, ['嵌入 hr']],
+    [
+      '一個嵌入方的一個使用者',
+      { owners: [{ kind: 'embed', embedder: 'erp', userId: 'amy' }] },
+      ['嵌入 erp'],
+    ],
+    ['嵌入方裡沒有的使用者', { owners: [{ kind: 'embed', userId: 'bob' }] }, []],
     ['沒記擁有者', { owners: [{ kind: 'none' }] }, ['以前的']],
     ['空的擁有者', { owners: [] }, []],
     ['標籤', { topics: ['procedure', 'it-support'] }, ['印表機壞了', '採購怎麼報帳']],
@@ -1136,6 +1144,8 @@ describe('查詢', () => {
     ['關鍵字在回答', { keyword: '採購法' }, ['採購怎麼報帳']],
     ['英文不分大小寫', { keyword: 'BUDGET' }, ['Budget 100%_a 上限']],
     ['% 與 _ 是字面', { keyword: '0%_a' }, ['Budget 100%_a 上限']],
+    ['有英文字母時 _ 也不是萬用字元', { keyword: 'Budge_' }, []],
+    ['沒有英文字母時 % 也是字面', { keyword: '100%' }, ['Budget 100%_a 上限']],
     ['_ 不是萬用字元', { keyword: '100_' }, []],
     ['關鍵字加標籤，同一題都要成立', { keyword: '採購', topics: ['it-support'] }, []],
     ['截止時間不含那一刻', { askedBefore: T0 + 1000 }, ['採購怎麼報帳', '以前的']],
@@ -1245,6 +1255,40 @@ describe('查詢', () => {
     ];
     const found = asked(table, { topics: ['it-support'] }, { topics: intoSupport });
     expect(found).toEqual(['採購怎麼報帳', '印表機壞了']);
+  });
+
+  it('標題同會話列表：改名之後是新的，沒記標題的舊日誌照第一句推，沒有字就沒有這一格', async () => {
+    const home = new Home();
+    const named = one('原本的第一句');
+    named.add('session/title', { title: '改過的', messageSeqs: [], source: { kind: 'user' } });
+    home.write('named', named);
+    home.write('old', one('舊日誌的第一句'));
+    home.write('blank', one('  '));
+    const table = home.open();
+    await table.sync();
+    const titles = () =>
+      Object.fromEntries(select(table).rows.map((row) => [row.threadId, row.title]));
+    expect(titles()).toEqual({ named: '改過的', old: '舊日誌的第一句', blank: undefined });
+    named.add('session/title', { title: '又改了', messageSeqs: [], source: { kind: 'user' } });
+    home.write('named', named);
+    await table.sync();
+    expect(titles().named).toBe('又改了');
+  });
+
+  it('擁有者的範圍給一千多個帳號也查得動，跟嵌入、沒記擁有者的可以並列', async () => {
+    const home = new Home();
+    home.write('a', one('甲'), { owner: { userId: 'user-1999' } });
+    home.write('b', one('乙'), { owner: { userId: 'stranger' } });
+    home.write('c', one('丙'));
+    const table = home.open();
+    await table.sync();
+    const owners = Array.from({ length: 2000 }, (_, index) => ({
+      kind: 'account' as const,
+      userId: `user-${String(index)}`,
+    }));
+    expect(asked(table, { owners }).sort()).toEqual(['甲']);
+    expect(asked(table, { owners: [...owners, { kind: 'none' }] }).sort()).toEqual(['丙', '甲']);
+    expect(asked(table, { owners: [{ kind: 'account' }] }).sort()).toEqual(['乙', '甲']);
   });
 
   it('日期照時區切、頭尾都含；改成 UTC 就照 UTC 切', async () => {

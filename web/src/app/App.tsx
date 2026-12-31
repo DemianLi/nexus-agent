@@ -88,7 +88,8 @@ import {
   RightSidebarToggle,
 } from '@/app/right-sidebar/right-sidebar';
 import { useSubagentControl, TodoPanel } from '@/features/tool';
-import { ThemeToggle } from '@/app/theme-toggle';
+import { TopBarActions } from '@/app/top-bar';
+import { UsageDialog } from '@/app/usage/dialog';
 import { Toaster } from '@/components/ui/sonner';
 import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from '@/components/ui/sidebar';
 import { SkipLink } from '@/shared/blocks/skip-link';
@@ -100,15 +101,14 @@ import { agentBaseUrl, createAgentConnection } from '@/shared/connection/agent';
 import type { AgentConnection } from '@/shared/connection/agent';
 import {
   LOGIN_URL,
-  LogoutButton,
   clearArrival,
   peekArrival,
   replaceLocation,
   stashExpired,
   useBfcacheReload,
 } from '@/features/account';
-import { AccountAdminEntry, useAccountAdminAccess } from '@/features/account-admin';
-import { McpAdminEntry, useMcpAdminAccess } from '@/features/mcp-admin';
+import { useAccountAdminAccess } from '@/features/account-admin';
+import { useMcpAdminAccess } from '@/features/mcp-admin';
 import { createChangesStores } from '@/features/changes';
 import { createDeliverableDownloader, createDeliverableFileStore } from '@/features/deliverable';
 import { createThreadEventsSource, createTrajectoryPuller } from '@/features/trace';
@@ -200,23 +200,18 @@ export function App({
   );
   const adminAccess = useAccountAdminAccess(adminFetch);
   const mcpAccess = useMcpAdminAccess(adminFetch);
-  const adminEntry = (
-    <>
-      {mcpAccess && (
-        <McpAdminEntry
-          className="size-11 rounded-md lg:size-9"
-          {...(adminFetch === undefined ? {} : { fetch: adminFetch })}
-          onSignedOut={signOut}
-        />
-      )}
-      {adminAccess && (
-        <AccountAdminEntry
-          className="size-11 rounded-md lg:size-9"
-          {...(adminFetch === undefined ? {} : { fetch: adminFetch })}
-          onSignedOut={signOut}
-        />
-      )}
-    </>
+  const [usageOpen, setUsageOpen] = useState(false);
+  const usageButton = useRef<HTMLButtonElement>(null);
+  const fetchProps = adminFetch === undefined ? {} : { fetch: adminFetch };
+  const topBarActions = (
+    <TopBarActions
+      admin={adminAccess}
+      mcp={mcpAccess}
+      {...fetchProps}
+      onOpenUsage={() => setUsageOpen(true)}
+      usageButton={usageButton}
+      onSignedOut={signOut}
+    />
   );
   const wire = connection.client;
   // 登出之後按上一頁：bfcache 端回來的整頁重新載入，serve 再轉去登入頁。
@@ -403,12 +398,21 @@ export function App({
         onNewConversation={newConversation}
         signedOutNow={signedOutNow}
         liveDraft={liveDraft}
-        adminEntry={adminEntry}
+        topBarActions={topBarActions}
         onSwitch={(threadId) => {
           navigation.current += 1;
           setChoice({ threadId, origin: 'listed' });
         }}
       />
+      {adminAccess && (
+        <UsageDialog
+          open={usageOpen}
+          onOpenChange={setUsageOpen}
+          finalFocus={usageButton}
+          {...fetchProps}
+          onSignedOut={signOut}
+        />
+      )}
       {/* 核准面板沒有出路時的「停止這一輪」（#408）講一聲。主題跟著切換鈕走。 */}
       <Toaster theme={theme} position="top-center" />
     </SidebarProvider>
@@ -438,7 +442,7 @@ function ConversationView({
   onNewConversation,
   signedOutNow,
   liveDraft,
-  adminEntry,
+  topBarActions,
   onSwitch,
 }: {
   readonly client: WireClient;
@@ -454,7 +458,8 @@ function ConversationView({
   readonly onNewConversation: (engaged: boolean) => void;
   readonly signedOutNow: RefObject<boolean>;
   readonly liveDraft: RefObject<() => string>;
-  readonly adminEntry: ReactNode;
+  /** 頂列右邊跟對話無關的那幾顆。 */
+  readonly topBarActions: ReactNode;
   readonly onSwitch: (threadId: string) => void;
 }) {
   // 回饋要 `connections` 與狀態列，核心要「開回饋對話框」：兩邊互相要，靠 ref 接，不讓兩個檔互相 import。
@@ -852,9 +857,7 @@ function ConversationView({
             identity={sessionIdentity.identity}
             onOpen={sessionIdentity.fill}
           />
-          {adminEntry}
-          <ThemeToggle className="size-11 rounded-md lg:size-9" />
-          <LogoutButton className="size-11 rounded-md lg:size-9" />
+          {topBarActions}
           {/* 會話標頭那一列的右端（#640 決定 2；#655 確認不用再搬）。 */}
           <RightSidebarToggle className="size-11 rounded-md lg:size-9" />
         </header>

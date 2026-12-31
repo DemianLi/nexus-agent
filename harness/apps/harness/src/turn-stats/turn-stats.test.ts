@@ -61,6 +61,7 @@ function setup(options: Partial<TurnStatsOptions> = {}, home = tempDir('nx-stats
       projectKey: KEY,
       cwd: CWD,
       timeZone: 'Asia/Taipei',
+      title: { maxWords: 8, maxBytes: 80 },
     },
     timeZone: 'Asia/Taipei',
     threads: IDLE,
@@ -431,7 +432,7 @@ describe('TurnStatsService', () => {
     write('a', one('甲'));
     await ready(service);
     const scope = Array.from({ length: 5_000 }, (_, index) => ({
-      kind: 'account' as const,
+      kind: 'embed' as const,
       userId: `u${String(index)}`,
     }));
     expect(await service.query({ filter: {}, scope })).toEqual({

@@ -1,6 +1,6 @@
 export { ConversationBody } from './conversation-body';
-export { focusTranscriptItem, locateTranscriptItem } from './locate';
-export { Entry, useFreshItems } from './transcript';
+export { focusTranscriptItem, locateTranscriptItem, turnEntryId } from './locate';
+export { Entry, Transcript, useFreshItems } from './transcript';
 export { ReasoningDisplayContext, type ReasoningDisplay } from './reasoning-display';
 export {
   formatLastActivity,

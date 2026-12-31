@@ -3,6 +3,7 @@ import type { FileHandle } from 'node:fs/promises';
 
 import type {
   AccountRole,
+  ConversationFilter,
   McpConnection,
   McpServerActionName,
   TurnLabelStatus,
@@ -68,6 +69,7 @@ export type AccountAuditRecord =
       readonly threads: number;
       readonly requests: number;
     }
+  | ConversationReadRecord
   | LogDownloadRecord
   | McpControlRecord;
 
@@ -88,6 +90,40 @@ interface McpControlTarget {
   readonly by: string;
   readonly byLoginId: string;
 }
+
+/**
+ * 管理員在使用統計頁看到別人寫的字（#3952）：一批檢索結果、展開一段對話命中的題目、唯讀檢視的一頁。
+ * `by`、`byLoginId` 同 {@link AccountChangeActor}。
+ */
+export type ConversationReadRecord = {
+  readonly by: string;
+  readonly byLoginId: string;
+} & (
+  | {
+      readonly event: 'conversation_search';
+      readonly searchId: string;
+      /** 全部條件，含關鍵字。 */
+      readonly filter: ConversationFilter;
+      /** 這一批從第幾段起。 */
+      readonly offset: number;
+      /** 這一批列出的每一段，含自己的。 */
+      readonly threadIds: readonly string[];
+    }
+  | {
+      readonly event: 'conversation_turns';
+      readonly searchId: string;
+      readonly threadId: string;
+      readonly turnSeqs: readonly number[];
+    }
+  | {
+      readonly event: 'conversation_view';
+      readonly threadId: string;
+      /** 從哪一題點進來的。 */
+      readonly turnSeq?: number;
+      /** 往前翻的那一頁：這個 `seq` 之前的。 */
+      readonly beforeSeq?: number;
+    }
+);
 
 /** 下載一條 thread 的會話日誌（`GET /threads/:id/log`）：哪條、多少位元組、誰。主機擁有者沒有帳號，記 `byHostOwner`。 */
 export type LogDownloadRecord = {
