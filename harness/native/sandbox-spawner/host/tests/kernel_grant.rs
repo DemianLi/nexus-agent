@@ -8,6 +8,7 @@ use std::time::Instant;
 
 use nexus_host::json::Value;
 use nexus_host::kernel::config::Fields;
+use nexus_host::kernel::remote::{CallKey, MethodKind, Progress, Remote};
 use nexus_host::kernel::{
     Applied, Booting, Build, ConfigError, Consumer, Cx, Denial, Event, FiberId, Health, Kernel,
     KernelError, KernelEvent, Limits, Plugin, PluginError, Policy, Row, Rule, Scope, Service, Spec,
@@ -23,6 +24,23 @@ thread_local! {
 struct Store;
 impl Service for Store {
     const NAME: &'static str = "store";
+}
+
+struct Bridge;
+impl Service for Bridge {
+    const NAME: &'static str = "bridge";
+}
+impl Remote for Bridge {
+    fn method(&self, _: &str) -> Option<MethodKind> {
+        None
+    }
+    fn start(&mut self, _: CallKey, _: &str, _: Value, _: Instant, _: &mut Vec<Value>) -> Progress {
+        Progress::Pending
+    }
+    fn poll(&mut self, _: CallKey, _: Instant, _: &mut Vec<Value>) -> Progress {
+        Progress::Pending
+    }
+    fn cancel(&mut self, _: CallKey) {}
 }
 
 enum Act {
@@ -41,6 +59,7 @@ impl Event for Cmd {
 struct Actor {
     tag: String,
     provide: bool,
+    expose: bool,
     share: Option<Subject>,
     spawn: Vec<String>,
     wants: bool,
@@ -53,6 +72,7 @@ fn build_actor(value: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
     let mut f = Fields::new(value)?;
     let tag = f.str("tag")?.to_string();
     let provide = f.opt_bool("provide")?.unwrap_or(false);
+    let expose = f.opt_bool("expose")?.unwrap_or(false);
     let share = f.opt_str("share")?.map(Subject::parse).transpose()?;
     let spawn = f
         .opt_str("spawn")?
@@ -65,6 +85,7 @@ fn build_actor(value: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
     Ok(Box::new(Actor {
         tag,
         provide,
+        expose,
         share,
         spawn,
         wants,
@@ -91,6 +112,9 @@ impl Plugin for Actor {
                 Some(prefix) => cx.provide_shared(Store, prefix)?,
                 None => cx.provide(Store)?,
             }
+        }
+        if self.expose {
+            cx.expose(Bridge)?;
         }
         if let Some((first, rest)) = self.spawn.split_first() {
             let mut config = format!(r#"{{"tag":"{first}""#);
@@ -299,6 +323,44 @@ fn a_consumer_the_table_does_not_list_cannot_bind_and_is_audited() {
             ..
         })
     ));
+}
+
+#[test]
+fn a_rule_for_one_service_does_not_let_the_consumer_bind_another() {
+    let state_with_rule_for = |service: &str| {
+        let only = Rule {
+            service: service.to_string(),
+            ..rule("c", Scope::all())
+        };
+        let (k, _) = boot(Some(vec![only]), &[provider("p"), plug("c", true, "")]);
+        k.state(find(&k, "c"))
+    };
+    assert_eq!(state_with_rule_for("store"), Some(State::Active));
+    assert_eq!(state_with_rule_for("other"), Some(State::Pending));
+}
+
+#[test]
+fn the_first_matching_rule_wins() {
+    let write_with = |rules: Vec<Scope>| {
+        let rules = rules.into_iter().map(|scope| rule("c", scope)).collect();
+        let (mut k, _) = boot(Some(rules), &[provider("p"), plug("c", true, "")]);
+        call(&mut k, "c", "write")
+    };
+    let narrow = Scope::all().methods(&["read"]);
+    assert_eq!(
+        write_with(vec![narrow.clone(), Scope::all()]),
+        Err(denied(Denial::Method("write".to_string())))
+    );
+    assert_eq!(write_with(vec![Scope::all(), narrow]), Ok(Scope::all()));
+}
+
+#[test]
+fn a_scope_covers_another_only_if_every_limit_holds() {
+    let limits = |bytes, calls| Scope::all().limit("bytes", bytes).limit("calls", calls);
+    let mine = limits(5, 5);
+    assert!(mine.covers(&limits(5, 5)));
+    assert!(!mine.covers(&limits(5, 6)));
+    assert!(!mine.covers(&limits(6, 5)));
 }
 
 #[test]
@@ -580,6 +642,66 @@ fn revoking_a_prefix_expires_existing_bindings_at_once() {
     k.revoke(&[group]);
     settle(&mut k, t0);
     assert_eq!(health(&k, "alice"), Health::Sealed);
+}
+
+/// `p` 的主體是 `gov/a`，它的子 `other` 是更窄的 `gov/a/x`：封住 `gov/a/x` 只封到子。
+fn parent_with_a_narrower_child() -> Kernel {
+    let (k, _) = boot(
+        None,
+        &[owned(
+            "gov/a",
+            vec![
+                plug("src", false, r#""provide":true,"share":"gov/a""#),
+                plug("p", true, r#""group_owner":"gov/a/x""#),
+            ],
+        )],
+    );
+    k
+}
+
+#[test]
+fn sealing_only_the_child_expires_its_delegated_grant_at_once() {
+    let mut k = parent_with_a_narrower_child();
+    delegate(&mut k, "p", "other", Scope::all()).unwrap();
+    assert!(call(&mut k, "other", "read").is_ok());
+    k.seal(&subject("gov/a/x"));
+    assert_eq!(call(&mut k, "other", "read"), Err(KernelError::Expired));
+    assert!(call(&mut k, "p", "read").is_ok(), "父沒有被封住");
+}
+
+#[test]
+fn a_sealed_child_cannot_be_delegated_to() {
+    let mut k = parent_with_a_narrower_child();
+    assert_eq!(delegate(&mut k, "p", "other", Scope::all()), Ok(()));
+    k.seal(&subject("gov/a/x"));
+    assert_eq!(
+        delegate(&mut k, "p", "other", Scope::all()),
+        Err(KernelError::Expired)
+    );
+    assert!(call(&mut k, "p", "read").is_ok(), "父沒有被封住");
+}
+
+#[test]
+fn for_each_remote_skips_a_sealed_provider_before_the_next_run() {
+    let bridge = |tag| plug(tag, false, r#""expose":true"#);
+    let (mut k, _) = boot(
+        None,
+        &[
+            owned("gov/alice", vec![bridge("ba")]),
+            owned("gov/bob", vec![bridge("bb")]),
+        ],
+    );
+    let visited = |k: &mut Kernel| {
+        let mut names = Vec::new();
+        k.for_each_remote(|name, _| names.push(name));
+        names
+    };
+    assert_eq!(visited(&mut k), ["bridge", "bridge"]);
+    k.seal(&subject("gov/alice"));
+    assert_eq!(k.state(find(&k, "ba")), Some(State::Active), "還沒 run");
+    assert_eq!(visited(&mut k), ["bridge"]);
+    k.seal(&subject("gov/bob"));
+    assert!(visited(&mut k).is_empty());
 }
 
 #[test]
