@@ -41,7 +41,7 @@ function chunked(text: string): { chunks: string[]; summary: { chunks: number; b
   return { chunks, summary: { chunks: chunks.length, bytes: Buffer.byteLength(text, 'utf8') } };
 }
 
-function fakeHost() {
+function fakeHost(opened: Record<string, unknown> = {}) {
   const seen: { method: string; payload: Record<string, unknown> }[] = [];
   let openChunk: ((chunk: unknown) => void) | undefined;
   const caller: HostCaller = {
@@ -56,6 +56,7 @@ function fakeHost() {
           ],
           instructions: '',
           warning: null,
+          ...opened,
         };
         const { chunks, summary } = chunked(JSON.stringify(doc));
         for (const chunk of chunks) callOptions.onChunk?.(chunk);
@@ -106,6 +107,26 @@ function visible(registry: PluginRegistry): string[] {
 }
 
 describe('MCP 連線走宿主', () => {
+  it.each([
+    ['名字寫對', {}, 'echo', []],
+    ['名字打錯', {}, 'ecoh', ['ecoh']],
+    ['server 回空清單', { tools: [] }, 'echo', ['echo']],
+  ])('approval.exempt 核對開回來的清單：%s', async (_case, opened, exempt, unknown) => {
+    const host = fakeHost(opened);
+    const { registry } = await mounted(
+      {
+        [MCP_HOST_BRIDGE_SERVICE]: host.caller,
+        [MCP_HOST_ROW_SERVICE]: (() => ({ serverName: 'srv' })) satisfies McpHostRowBuilder,
+      },
+      { ...options, approval: { default: 'ask', exempt: [exempt] } },
+    );
+    expect(registry.logger.warnings().map(({ message }) => message)).toEqual(
+      unknown.map((name) =>
+        expect.stringContaining(`"srv" 的 approval.exempt 有 tools/list 沒列出的名字：${name}（`),
+      ),
+    );
+  });
+
   it('有 row 服務與門面：open／call 走宿主，連線池不碰', async () => {
     const host = fakeHost();
     const built: unknown[] = [];

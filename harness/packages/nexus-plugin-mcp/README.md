@@ -51,7 +51,7 @@ server-qualified 形狀。（**只有乾淨的名字對得上**，被正規化�
 | `toolCallTimeoutMs`    | 兩者      | 否   | 一次 `tools/call` 的逾時，預設 60000，不含等重連；經宿主連的 HTTP 也不含建立連線           |
 | `reconnectWaitMs`      | 兩者      | 否   | 斷線時的呼叫，同一句話最多等重連多久，預設 10000，上限 2147483647；只有宿主那條路會等（`per-thread`、`--composition` 的 CLI） |
 | `connectTimeoutMs`     | http      | 否   | 一次連線嘗試（開始連到列完工具）最久幾毫秒，預設 30000，上限 2147483647；只有宿主看它（`per-thread`、`--composition` 的 CLI）      |
-| `livenessTimeoutMs`    | stdio     | 否   | 呼叫逾時或被停止之後等探活回應多久，預設 15000，上限 2147483647；沒回應就收掉重連（見行為） |
+| `livenessTimeoutMs`    | stdio     | 否   | 呼叫逾時、被停止或送不出去（只有經宿主連的）之後等探活回應多久，預設 15000，上限 2147483647；沒回應就收掉重連（見行為） |
 | `failOnStartupError`   | 兩者      | 否   | 掛上那一刻套不上沙箱、連不上、列不出工具或註冊不上時要不要讓這一列失敗，預設 `false`（見行為）         |
 | `maxInstructionBytes`  | 兩者      | 否   | server 指引**連同出處標頭**的 UTF-8 位元組上限，預設 32768；超過算連線失敗（同上，不截斷） |
 | `approval`             | 兩者      | 否   | 哪些工具要先讓人核准，預設 `{ default: ask }`：整台都問（見核准）                          |
@@ -96,7 +96,7 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
   照舊各自註冊工具（各自的工具物件與核准閘門），呼叫都委派給池裡那一條連線；對話撤掉不關連線，`serve` 收掉才關。池的鍵是整份
   設定（`approval` 除外，它只管閘門）加實際的 elicitation 旗標：改了那一列的設定，新對話連到新的一份，開著的照舊用舊的，舊的一份
   **留到 `serve` 重啟**（不數使用者、不回收），所以重啟之前出現過幾種設定，最多就有幾個子行程。CLI 不給池，照舊每次組裝自己連。
-- **卡死的 stdio server 會被收掉重連**（[#2194](https://github.com/DemianLi/nexus-agent/issues/2194)）：呼叫逾時或被停止本身不算斷線，
+- **卡死的 stdio server 會被收掉重連**（[#2194](https://github.com/DemianLi/nexus-agent/issues/2194)）：呼叫逾時、被停止或送不出去（只有經宿主連的）本身不算斷線，
   工具永遠不回的 server 還活著，同一條連線上別的呼叫照常。呼叫被放棄之後在背景送一次 `tools/list` 探活（新協議沒有 `ping`），等 `livenessTimeoutMs`：有回應（錯誤
   回應也算）就什麼都不做；沒回應就判定卡死，收掉子行程、走下面的重連。收掉時進行中的呼叫算可能已經執行（`MCP_INTERRUPTED`，第一行是
   「…連線中斷，這次可能已經執行。再試之前請先確認。」），不重送（工具不一定能重跑）；重連期間的呼叫照下面那條。一次只處理一個請求的 server 跑長呼叫時同樣回不了探活，會被當成卡死，
