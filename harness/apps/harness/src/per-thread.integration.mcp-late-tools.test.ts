@@ -11,6 +11,7 @@ import { createServer, request as httpRequest } from 'node:http';
 import type { Server } from 'node:http';
 import { join, resolve } from 'node:path';
 
+import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
 import { MCP_SERVER_STATE_MARKER } from '@nexus/tools';
 import {
   createWireClient,
@@ -30,6 +31,7 @@ import { approvalAt, fetchWithCookie, foldTurn, wireTextOf as textOf } from './f
 import { freePort } from './free-port.fixture.js';
 import { fakeEndpoint, isMainCall } from './log-derived-history.fixture.js';
 import {
+  childrenRunning,
   COMPOSITION_MODES,
   liveThreadsOf,
   SUPERVISOR,
@@ -130,6 +132,8 @@ interface Setup {
   readonly config?: object;
   /** 逐台蓋過 `config` 的欄位。 */
   readonly rows?: readonly object[];
+  /** 起 serve 之前就把門打開。 */
+  readonly up?: boolean;
   /** 「叫」叫的那支工具。 */
   readonly tool?: string;
   /** 併進每一列 `connection` 的欄位。 */
@@ -145,6 +149,7 @@ async function serveWith({
   servers = 1,
   config = {},
   rows = [],
+  up = false,
   tool = TOOL,
   connection = {},
   start: options,
@@ -153,6 +158,7 @@ async function serveWith({
   for (let index = 0; typeof servers === 'number' && index < servers; index += 1) {
     gates.push(await startGate());
   }
+  if (up) for (const gate of gates) await gate.up();
   let calls = 0;
   let hold: Promise<void> | undefined;
   const model = await fakeEndpoint((_index, body) => {
@@ -539,6 +545,38 @@ describe.skipIf(SUPERVISOR === undefined).each(COMPOSITION_MODES)(
         expect(offers(back.body)).not.toContain(TOOL);
         expect(noticesIn(back.body)).toEqual(seen);
       }
+    }, 180_000);
+
+    it('工具藏著時宿主重起、server 還沒好（failOnStartupError: true）：server 恢復後沒有人做任何事，工具回來', async () => {
+      const { gate, say, control, running } = await serveWith({
+        composition,
+        up: true,
+        config: { failOnStartupError: true },
+      });
+      expect(offers((await say('a', '看')).body)).toContain(TOOL);
+      await control('disable');
+      await expect
+        .poll(async () => offers((await say('a', '看')).body), { timeout: 30_000 })
+        .not.toContain(TOOL);
+
+      await gate.down();
+      const [host] = childrenRunning(running.pid, 'nexus-host');
+      expect(host).toBeDefined();
+      signalPid(host!, 'SIGKILL');
+      await expect
+        .poll(() => running.log(), { timeout: 30_000 })
+        .toMatch(/重新向宿主 open 失敗.*Failed to connect/u);
+
+      const listed = gate.count('tools/list');
+      await gate.up();
+      // 沒有人提問，連得上只可能是對話行程自己再開的。
+      await expect
+        .poll(() => gate.count('tools/list'), { timeout: 45_000 })
+        .toBeGreaterThan(listed);
+      await expect
+        .poll(async () => offers((await say('a', '看')).body), { timeout: 10_000 })
+        .toContain(TOOL);
+      expect((await say('a', '叫')).tools[0]?.status).toBe('done');
     }, 180_000);
 
     it('回答到一半插話：那一輪不補，下一輪才補', async () => {

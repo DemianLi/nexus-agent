@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { BUSY_WAIT_MS, DEFAULT_RECONNECT_WAIT_MS, HostMcpClient, Reassembly } from './host-pool.js';
 import type { HostCallOptionsLike, HostCaller } from './host-pool.js';
@@ -52,19 +52,25 @@ function fakeHost(options: {
       const id = nextId++;
       callOptions.onId?.(id);
       return new Promise((resolve, reject) => {
+        let settled = false;
         const call: Call = {
           method,
           payload: payload as Record<string, unknown>,
           options: callOptions,
           id,
-          reject,
+          reject: (error) => {
+            settled = true;
+            reject(error as Error);
+          },
         };
         calls.push(call);
         callOptions.signal?.addEventListener('abort', () => {
-          reject(new HostError('cancelled', '取消了'));
+          call.reject(new HostError('cancelled', '取消了'));
         });
         if (method === 'open') {
           const complete = (): void => {
+            // 已經結算的呼叫，宿主不會再送塊。
+            if (settled) return;
             const { chunks, summary } = pieces(JSON.stringify(doc));
             for (const chunk of chunks) callOptions.onChunk?.(chunk);
             callOptions.onChunk?.({ ready: summary });
@@ -255,6 +261,45 @@ describe('HostMcpClient 的呼叫', () => {
     });
     const client = await HostMcpClient.open(host.caller, { server, elicitation: false });
     await expect(client.callTool({ name: 'x', arguments: {} })).rejects.toThrow('拼不回');
+  });
+});
+
+describe('重新 open 失敗之後，沒有呼叫在等', () => {
+  const failed = new HostError('service_error', '連不上');
+  const lost = new HostError('host_lost', '宿主重起');
+
+  /** 工具藏著、宿主連線斷了又回來、第一次重新 `open` 失敗；之後的 `open` 都掛著，等測試決定。 */
+  async function hiddenAndFailedOnce() {
+    const doc = { tools: [], instructions: '', warning: null, hidden: true };
+    const host = fakeHost({ doc, onCall: (call) => answer(call, { ok: true }) });
+    const client = await HostMcpClient.open(host.caller, { server, elicitation: false });
+    host.holdOpens();
+    host.opens()[0]!.reject(lost);
+    await vi.advanceTimersByTimeAsync(0);
+    host.fireReady();
+    expect(host.opens()).toHaveLength(2);
+    host.opens()[1]!.reject(failed);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(client.hidden).toBe(true);
+    doc.hidden = false;
+    return { host, client };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('server 恢復之後沒有人做任何事，工具放回來，之後不再 open', async () => {
+    const { host, client } = await hiddenAndFailedOnce();
+    host.releaseOpens();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(client.hidden).toBe(false);
+    expect(host.opens()).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(host.opens()).toHaveLength(3);
   });
 });
 
