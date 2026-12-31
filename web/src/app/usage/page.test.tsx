@@ -1098,6 +1098,13 @@ describe('按 Escape', () => {
     kept();
   });
 
+  test('整頁裡登入失效：交給外面', async () => {
+    settings = { status: 401, body: {} };
+    const onSignedOut = vi.fn();
+    render(<UsageDialog open onOpenChange={vi.fn()} fetch={fetch} onSignedOut={onSignedOut} />);
+    await waitFor(() => expect(onSignedOut).toHaveBeenCalledOnce());
+  });
+
   test('按關閉鈕：檢視開著也整頁關掉', async () => {
     history = [page(0, false)];
     await find();
@@ -1129,6 +1136,10 @@ test('往前翻到一半沒成：原因與再試一次在對話外面，只有�
   retry.focus();
   press('再試一次');
   expect(retry.textContent).toBe('正在讀取對話…');
+  // 讀取中按不了，焦點留在原地。
+  expect(retry.getAttribute('aria-disabled')).toBe('true');
+  expect(retry.hasAttribute('disabled')).toBe(false);
+  expect(document.activeElement).toBe(retry);
   expect(screen.queryByRole('alert')).toBeNull();
   await screen.findByText(/^還沒讀到這一題：這段對話的日誌讀不了/u);
   expect(screen.getByText('第 30 句')).toBeTruthy();
@@ -1330,6 +1341,8 @@ describe('唯讀檢視的再試一次', () => {
     const { waiting, answer } = await view();
     await answer(0, failed());
     press('再試一次');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('正在讀取對話…')).toBeTruthy();
     press('回到檢索結果');
     await answer(1, got(50));
     expect(waiting).toHaveLength(2);

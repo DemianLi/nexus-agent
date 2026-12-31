@@ -67,6 +67,9 @@ test('夠寬：每顆各自一顆鈕，有權限的才有', () => {
     expect.stringMatching(/^目前：/u),
     '登出',
   ]);
+  for (const name of ['使用統計', 'MCP 連線', '帳號管理']) {
+    expect(screen.getByRole('button', { name }).getAttribute('aria-haspopup')).toBe('dialog');
+  }
   fireEvent.click(screen.getByRole('button', { name: '使用統計' }));
   expect(onOpenUsage).toHaveBeenCalledOnce();
   cleanup();
@@ -233,4 +236,14 @@ test.each([
   fireEvent.click(screen.getByRole('button', { name: '關閉' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe(button));
+});
+
+test('「更多」裡的登出：送出登出', () => {
+  narrow();
+  const globalFetch = vi.fn(() => new Promise<Response>(() => undefined));
+  vi.stubGlobal('fetch', globalFetch);
+  bar(true, false);
+  fireEvent.click(screen.getByRole('button', { name: '更多' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: '登出' }));
+  expect(globalFetch).toHaveBeenCalledWith('auth/logout', expect.anything());
 });
