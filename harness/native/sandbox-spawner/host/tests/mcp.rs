@@ -748,10 +748,10 @@ mod pool {
         let s = server(json!({ "failOnStartupError": true }));
         for (step, wait, expected) in [
             ("第一次", 0, 2),
-            ("同一個原因", 0, 1),
+            ("同一個原因", 600, 1),
             ("換了原因", 0, 2),
             ("又換回來，剛才記過", 0, 1),
-            ("過了間隔", 1_100, 2),
+            ("離第一次過了間隔，離上一次還沒", 600, 2),
         ] {
             tokio::time::sleep(Duration::from_millis(wait)).await;
             assert!(pool.acquire(&s, true).await.is_err(), "{step}");
