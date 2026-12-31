@@ -185,6 +185,8 @@ pub(crate) struct Grants {
     policy: Option<Policy>,
     sealed: Vec<Subject>,
     delegations: Vec<Delegation>,
+    #[cfg(feature = "test-hooks")]
+    allow_wider: bool,
 }
 
 impl Grants {
@@ -201,6 +203,12 @@ impl Kernel {
         }
         self.grants.policy = Some(policy);
         Ok(())
+    }
+
+    /// 只給測試的突變：之後的委派不比範圍，讓不變量 I6 的模擬證明它會紅。出貨的建置沒有（`test-hooks`）。
+    #[cfg(feature = "test-hooks")]
+    pub fn allow_wider_delegations(&mut self) {
+        self.grants.allow_wider = true;
     }
 
     /// 封住並撤銷主體前綴 `prefix`：對話結束（空路徑是整棵樹）、登出或停用帳號。不能解開。授權當下就失效；
@@ -437,7 +445,11 @@ impl Kernel {
             return Err(KernelError::Expired);
         }
         let (uid, mine) = self.grant_of(from, service)?;
-        if !mine.covers(scope) {
+        #[cfg(feature = "test-hooks")]
+        let allow_wider = self.grants.allow_wider;
+        #[cfg(not(feature = "test-hooks"))]
+        let allow_wider = false;
+        if !allow_wider && !mine.covers(scope) {
             return Err(deny(Denial::Wider));
         }
         let imp = self.store.get(uid).ok_or(KernelError::Expired)?;
