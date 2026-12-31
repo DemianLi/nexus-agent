@@ -1,0 +1,11 @@
+# 壞樣本：跟要求用了同一個編號，schema 必須紅。
+[[failure_mode]]
+id = "X-1"
+source = "設計"
+reversible = true
+desc = "x"
+
+[[requirement]]
+id = "X-1"
+desc = "要求"
+enforced_by = "審查"

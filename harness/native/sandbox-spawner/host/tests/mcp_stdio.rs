@@ -1365,7 +1365,7 @@ mod bridge {
             let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
             open(&bridge, &config).expect("連得上");
             std::fs::write(&down, "").expect("弄壞");
-            // SAFETY：殺這個測試自己起的假 server。
+            // SAFETY: `kill` 只收整數。pid 是這條測試的假 server 自己寫的，它正連著，橋還沒收屍。
             unsafe { libc::kill(read_pid(&pid_file), libc::SIGKILL) };
             log_line(
                 &bridge,
@@ -1390,7 +1390,7 @@ mod bridge {
             std::fs::remove_file(&down).expect("修好");
             let line = log_line(&bridge, "fake", Duration::from_secs(10)).expect("連上記一行");
             assert_eq!(line, "mcp-client(fake): reconnected", "{stage}");
-            // SAFETY：同上。
+            // SAFETY: `kill` 只收整數。pid 是重連之後的假 server 自己寫的，它正連著，橋還沒收屍。
             unsafe { libc::kill(read_pid(&pid_file), libc::SIGKILL) };
             let line = log_line(&bridge, "的連線斷了", Duration::from_secs(10))
                 .expect("連上之後斷線的原因照記");
@@ -1421,7 +1421,7 @@ mod bridge {
         assert!(opened.warning.is_none(), "{:?}", opened.warning);
         assert!(opened.tools.contains("\"echo\""), "{}", opened.tools);
         let pid = read_pid(&pid_file);
-        // SAFETY：殺這個測試自己起的假 server。
+        // SAFETY: `kill` 只收整數。pid 是這條測試的假 server 自己寫的，它正連著，橋還沒收屍。
         unsafe { libc::kill(pid, libc::SIGKILL) };
         let line = log_line(&bridge, "的連線斷了", Duration::from_secs(10))
             .expect("掛掉時日誌記一筆帶尾段的錯誤");
@@ -1751,7 +1751,7 @@ mod group {
     }
 
     /// 測試行程裡沒有人替別人收屍（`mcp/stdio.rs`「領頭不先收屍」的前提）：SIGCHLD 沒被設成忽略，領頭結束之後一直是殭屍、直到自己 `wait`。
-    /// 只看這個測試行程自己：宿主 `main` 的啟動碼動 SIGCHLD 這裡看不到，那條由 `clippy.toml` 禁 `signal`／`sigaction` 擋。
+    /// 真的宿主由 `host.rs` 的 `領頭被殺後一直是殭屍_關宿主時整組收掉` 與忽略 SIGCHLD 起宿主的那一條看。
     #[test]
     fn 領頭結束後一直是殭屍_sigchld_沒被忽略() {
         let ignored = std::fs::read_to_string("/proc/self/status")
@@ -1983,7 +1983,7 @@ mod group {
             .env(OOM_CHILD, "1")
             .envs(env.iter().copied());
         if let Some(value) = inherit_oom_score_adj {
-            // SAFETY：pre_exec 裡只做系統呼叫。
+            // SAFETY: 閉包在 fork 之後只做 `open`、`write`、`close`，成功時不配置記憶體；路徑是以 NUL 結尾的字面值，`value` 在 fork 之前就備好。
             unsafe {
                 command.pre_exec(move || {
                     let fd = libc::open(c"/proc/self/oom_score_adj".as_ptr(), libc::O_WRONLY);

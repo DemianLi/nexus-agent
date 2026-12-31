@@ -76,7 +76,21 @@ describe('核心掛在葉子上的列（依清單上的 contract 欄）', () => 
     expect(sink.commits).toHaveLength(1);
     expect(sink.commits[0]).toEqual([
       {
-        manifest: { name: V2_FIXTURE_ID, inject: [{ service: 'tools', range: '^2.0.0' }] },
+        manifest: {
+          name: V2_FIXTURE_ID,
+          inject: [
+            {
+              service: 'tools',
+              range: '^2.0.0',
+              intervals: [
+                [
+                  [2, 0, 0],
+                  [3, 0, 0],
+                ],
+              ],
+            },
+          ],
+        },
         config: { suffix: '？' },
       },
     ]);
@@ -182,4 +196,32 @@ describe('核心掛在葉子上的列（依清單上的 contract 欄）', () => 
     root.tree.adoptKernelTool(V2_FIXTURE_ID, createShoutTool('！'));
     expect(() => root.tree.adoptKernelTool(V2_FIXTURE_ID, createShoutTool('？'))).toThrow('已經由');
   }, 60000);
+});
+
+describe('掉了的列擋不擋對話，看它宣告的接法（#4401）', () => {
+  const GUARD = import.meta.resolve('./kernel-reload-guard.fixture.ts');
+  it.each<[string, string, string, boolean]>([
+    ['擋得住工具', 'reload-guard', GUARD, true],
+    ['不擋工具', V2_FIXTURE_ID, V2_MODULE, false],
+  ])(
+    '%s的列：內核沒掛起來、掛起來後宿主嫌服務版本，都一樣',
+    async (_what, id, module, fatal) => {
+      const row = `- id: ${id}\n  name: '${module}'\n  config: ${fatal ? "{ label: 'x' }" : '{}'}\n`;
+      const refused = fixture({ row });
+      refused.sink.outcomes = new Map([
+        [id, { kind: 'dropped', stage: 'apply', message: '裝不上' }],
+      ]);
+      const mismatched = fixture({ row });
+      mismatched.root.tree.adoptKernelService(id, 'messageFeedback', '99.0.0', {});
+      for (const [one, stage] of [
+        [refused, 'apply'],
+        [mismatched, 'requires'],
+      ] as const) {
+        const { dropped } = await one.load();
+        expect(dropped).toMatchObject([{ id, stage }]);
+        expect(dropped[0]?.fatal === true, stage).toBe(fatal);
+      }
+    },
+    60000,
+  );
 });

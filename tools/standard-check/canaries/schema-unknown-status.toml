@@ -1,0 +1,9 @@
+# 壞樣本：狀態不是「已建」也不是「計畫」，schema 必須紅。
+[[guardrail]]
+id = "G-1"
+status = "做完了"
+oracle = "手寫"
+desc = "狀態寫錯"
+at = ["tools/standard-check/src/lib.rs"]
+view = "內"
+goal = "g"

@@ -36,6 +36,11 @@
       "holds": "測試讀的固定資料"
     },
     {
+      "pattern": "tools/standard-check/canaries/*.toml",
+      "kind": "夾具",
+      "holds": "測試讀的固定資料"
+    },
+    {
       "pattern": "harness/packages/nexus-wire/*-vectors.json",
       "kind": "夾具",
       "holds": "測試讀的固定資料"
@@ -117,6 +122,11 @@
     },
     {
       "pattern": "harness/native/sandbox-spawner/README.md",
+      "kind": "內部說明",
+      "holds": "程式怎麼運作"
+    },
+    {
+      "pattern": "tools/standard-check/README.md",
       "kind": "內部說明",
       "holds": "程式怎麼運作"
     },
@@ -217,6 +227,16 @@
     },
     {
       "pattern": "docs/reference/persistence-schema.json",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "tools/standard-check/ratchet.toml",
+      "kind": "設定檔",
+      "holds": "工具、CI 與程式讀的設定與資料"
+    },
+    {
+      "pattern": "tools/standard-check/model/**/*.toml",
       "kind": "設定檔",
       "holds": "工具、CI 與程式讀的設定與資料"
     },

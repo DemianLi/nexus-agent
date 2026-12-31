@@ -52,7 +52,7 @@ const STDIO_WAIT: Duration = Duration::from_secs(5);
 
 fn write_all(fd: libc::c_int, mut bytes: &[u8]) -> bool {
     while !bytes.is_empty() {
-        // SAFETY：寫一段有效的切片。
+        // SAFETY: 指標與長度出自同一個借著的切片，`write` 只讀它。
         let n = unsafe { libc::write(fd, bytes.as_ptr().cast(), bytes.len()) };
         if n < 0 {
             if errno() == libc::EINTR {
@@ -114,7 +114,7 @@ fn test_child_panic() -> u8 {
 
 fn listen(path: &str) -> Result<libc::c_int, String> {
     let cpath = CString::new(path).map_err(|_| "socket 路徑含 NUL".to_string())?;
-    // SAFETY：sockaddr_un 先清零再填；路徑長度先檢查過。
+    // SAFETY: `sockaddr_un` 是純資料，全零合法；`bytes` 比 `sun_path` 短，寫不出界而且留著結尾的 NUL；`cpath` 以 NUL 結尾；`bind` 的 `len` 是 `addr` 的大小。
     unsafe {
         let fd = libc::socket(libc::AF_UNIX, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0);
         if fd < 0 {
@@ -147,9 +147,10 @@ fn listen(path: &str) -> Result<libc::c_int, String> {
 /// 裝好過濾器之後，確認網路與 `AF_UNIX` 真的被擋。
 fn self_check() -> Result<(), String> {
     for (family, want) in [(libc::AF_INET, libc::EACCES), (libc::AF_UNIX, libc::EPERM)] {
-        // SAFETY：建了就關。
+        // SAFETY: `socket` 只收整數，不碰記憶體。
         let fd = unsafe { libc::socket(family, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0) };
         if fd >= 0 {
+            // SAFETY: `fd` 是上一行剛開的，只有這裡持有，關了就不再用。
             unsafe { libc::close(fd) };
             return Err(format!("自我檢查：socket({family}) 在過濾器之下建得起來"));
         }
@@ -166,7 +167,7 @@ fn self_check() -> Result<(), String> {
 /// 核心有沒有 `pidfd_open`（5.3 起）。沒有它等不了工具，連全權模式都起不來，所以在啟動時就講，不等到每一筆工具才失敗。
 /// 只認 ENOSYS：其他錯（fd 用盡、外層 seccomp 擋下）不判定主機不支援，留給每一筆工具的 `Resource` 失敗去講。
 fn kernel_lacks_pidfd() -> bool {
-    // SAFETY：對自己開 pidfd，開了就關。
+    // SAFETY: `pidfd_open` 與 `getpid` 只收整數，不碰記憶體。
     let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, libc::getpid(), 0) } as libc::c_int;
     if fd < 0 {
         return errno() == libc::ENOSYS;
@@ -177,7 +178,7 @@ fn kernel_lacks_pidfd() -> bool {
 
 /// 擋掉要改由 signalfd 收的訊號，回 signalfd。
 fn signal_fd() -> Result<libc::c_int, String> {
-    // SAFETY：只操作本地的 sigset。
+    // SAFETY: `sigset_t` 是純資料，全零合法，之後只交給 libc 讀寫；`set` 活過每個呼叫，`sigprocmask` 的舊遮罩給空指標表示不要。
     unsafe {
         let mut set: libc::sigset_t = std::mem::zeroed();
         libc::sigemptyset(&mut set);
@@ -197,7 +198,7 @@ fn signal_fd() -> Result<libc::c_int, String> {
 
 fn close(fd: libc::c_int) {
     if fd >= 0 {
-        // SAFETY：只關自己持有的 fd。
+        // SAFETY: 呼叫端把自己持有的 `fd` 交進來關，之後不再用它。
         unsafe { libc::close(fd) };
     }
 }
@@ -355,7 +356,7 @@ impl Spawner {
                     match child.phase {
                         Phase::Launching => child.queued.push(signo),
                         // leader 還沒被收屍，pgid 不會被重用。
-                        // SAFETY：送訊號給自己起的群組。
+                        // SAFETY: `kill` 只收整數。leader 還沒收屍，`child.pid` 不會被重用，`-child.pid` 只會是自己起的那一組。
                         Phase::Running => unsafe {
                             libc::kill(-child.pid, signo);
                         },
@@ -367,7 +368,7 @@ impl Spawner {
     }
 
     fn on_accept(&mut self) {
-        // SAFETY：accept 回來的 fd 由這裡接手。
+        // SAFETY: 位址與長度都給空指標，`accept4` 不寫回對端位址。
         let fd = unsafe {
             libc::accept4(
                 self.listen,
@@ -379,9 +380,10 @@ impl Spawner {
         if fd < 0 {
             return;
         }
+        // SAFETY: `ucred` 只有整數欄位，全零是合法的值。
         let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
         let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
-        // SAFETY：cred 夠大，len 是它的大小。
+        // SAFETY: `cred` 可寫，`len` 是它的大小，核心最多寫這麼多。
         let ok = unsafe {
             libc::getsockopt(
                 fd,
@@ -414,7 +416,7 @@ impl Spawner {
         let conn = &mut self.conns[index];
         let mut buf = [0u8; 8];
         let want = 8 - conn.header.len();
-        // SAFETY：讀進本地緩衝。
+        // SAFETY: `want` 是 8 減掉已收的，不超過 `buf` 的 8 個位元組。
         let n = unsafe { libc::read(conn.fd, buf.as_mut_ptr().cast(), want) };
         if n < 0 && matches!(errno(), libc::EAGAIN | libc::EINTR) {
             return;
@@ -433,7 +435,7 @@ impl Spawner {
         let id = u32::from_le_bytes([h[0], h[1], h[2], h[3]]);
         let which = u32::from_le_bytes([h[4], h[5], h[6], h[7]]) as usize;
         // 交給子行程的是阻塞的 fd。
-        // SAFETY：只改自己持有的 fd 的旗標。
+        // SAFETY: `F_GETFL`、`F_SETFL` 只收整數；`conn.fd` 還由這條連線持有，沒有關。
         unsafe {
             let flags = libc::fcntl(conn.fd, libc::F_GETFL);
             libc::fcntl(conn.fd, libc::F_SETFL, flags & !libc::O_NONBLOCK);
@@ -511,7 +513,7 @@ impl Spawner {
         let devnull = c"/dev/null";
         for slot in fds.iter_mut() {
             if *slot < 0 {
-                // SAFETY：開 /dev/null 放進 fds，不論成敗都由呼叫端的 close_all 關掉。
+                // SAFETY: `devnull` 是以 NUL 結尾的字面值。開出來的 fd 放進 `fds`，不論成敗都由呼叫端的 `close_all` 關掉。
                 let fd = unsafe { libc::open(devnull.as_ptr(), libc::O_RDWR | libc::O_CLOEXEC) };
                 if fd < 0 {
                     return Err((FailKind::Resource, errno(), "open /dev/null".to_string()));
@@ -520,7 +522,7 @@ impl Spawner {
             }
         }
         let mut status = [-1; 2];
-        // SAFETY：pipe2 寫進本地陣列。
+        // SAFETY: `status` 正好是 `pipe2` 要寫的兩個 `c_int`。
         if unsafe { libc::pipe2(status.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
             return Err((FailKind::Resource, errno(), "pipe2".to_string()));
         }
@@ -543,9 +545,10 @@ impl Spawner {
             // 只對第一個子行程 panic：之後同一個 spawner 還要能起正常的工具。
             test_panic: std::mem::take(&mut self.test_panic),
         };
-        // SAFETY：單執行緒的 fork；子行程只走 child::run，不會回來。
+        // SAFETY: spawner 是單執行緒，fork 的當下沒有別的執行緒握著鎖，所以子行程可以配置記憶體；子行程只走 `child::run`，不會回到這裡。
         let pid = unsafe { libc::fork() };
         if pid == 0 {
+            // SAFETY: 這裡是剛 fork 出來的子行程，正是 `child::run` 要求的呼叫位置。
             unsafe { child::run(&prepared) }
         }
         close(status[1]);
@@ -553,11 +556,12 @@ impl Spawner {
             close(status[0]);
             return Err((FailKind::Resource, errno(), "fork".to_string()));
         }
-        // SAFETY：對剛 fork 的子行程開 pidfd；它還沒被收屍，pid 不會被重用。
+        // SAFETY: `pidfd_open` 只收整數。`pid` 是剛 fork 的子行程，還沒收屍，不會被重用。
         let pidfd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) } as libc::c_int;
         if pidfd < 0 {
             let err = errno();
             // 沒有 pidfd 就等不了它：殺掉、收屍。核心沒有 pidfd_open 的情形啟動時就擋了，這裡是別的錯。
+            // SAFETY: `pid` 是自己 fork 的子行程，還沒收屍，不會打到別的行程；`waitpid` 的狀態指標給空的表示不要。
             unsafe {
                 libc::kill(pid, libc::SIGKILL);
                 libc::waitpid(pid, std::ptr::null_mut(), 0);
@@ -585,7 +589,7 @@ impl Spawner {
         let mut record = Vec::new();
         let mut buf = [0u8; 512];
         loop {
-            // SAFETY：讀進本地緩衝。
+            // SAFETY: 指標與長度出自本地的 `buf`，`child.status` 由這一筆持有。
             let n = unsafe { libc::read(child.status, buf.as_mut_ptr().cast(), buf.len()) };
             if n < 0 && errno() == libc::EINTR {
                 continue;
@@ -605,7 +609,7 @@ impl Spawner {
                 partial: child.partial,
             };
             for signo in std::mem::take(&mut child.queued) {
-                // SAFETY：送訊號給自己起的群組，leader 還沒被收屍。
+                // SAFETY: `kill` 只收整數。leader 還沒收屍，`child.pid` 不會被重用，`-child.pid` 只會是自己起的那一組。
                 unsafe { libc::kill(-child.pid, signo) };
             }
             self.emit(&event);
@@ -637,7 +641,7 @@ impl Spawner {
             return;
         };
         let mut st = 0;
-        // SAFETY：leader 還是殭屍，pgid 還在它身上；之後才收屍。
+        // SAFETY: leader 還沒收屍，它的 pid 與 pgid 不會被重用，所以先對群組送、再收；`st` 是這個 frame 上可寫的 `c_int`。
         unsafe {
             libc::kill(-child.pid, libc::SIGKILL);
             libc::waitpid(child.pid, &mut st, 0);
@@ -692,7 +696,7 @@ impl Spawner {
         let ids: Vec<u32> = self.children.keys().copied().collect();
         for id in &ids {
             let pid = self.children[id].pid;
-            // SAFETY：送給自己起的行程與群組，都還沒被收屍。
+            // SAFETY: `kill` 只收整數。`children` 裡的都還沒收屍，pid 與 pgid 不會被重用，只會是自己起的。
             unsafe {
                 libc::kill(-pid, libc::SIGKILL);
                 libc::kill(pid, libc::SIGKILL);
@@ -710,7 +714,7 @@ impl Spawner {
         for id in waiting {
             self.fail(id, FailKind::Resource, 0, "spawner 結束");
         }
-        // SAFETY：刪掉自己建的 socket 檔。
+        // SAFETY: `path` 是以 NUL 結尾的 `CString`，`unlink` 只讀它。
         unsafe { libc::unlink(path.as_ptr()) };
         std::process::exit(0);
     }
@@ -787,10 +791,11 @@ fn exec_confined(args: &[OsString]) -> ! {
             landlock::WANTED_ABI
         ));
     }
+    // SAFETY: `getppid` 沒有參數，也不會失敗。
     let caller = unsafe { libc::getppid() };
     // 脫離呼叫端的控制終端與行程群組、呼叫端死了跟著走、fd 3 以上不留給它。
     // 設好 PDEATHSIG 之後再核一次父行程，避開「設好之前呼叫端就死了」。
-    // SAFETY：這幾個呼叫只動這個行程自己；Rust 執行期把 SIGPIPE 設成忽略，exec 會帶過去，所以還原。
+    // SAFETY: 這些呼叫只收整數，改的都是這個行程自己；Rust 執行期把 SIGPIPE 設成忽略，exec 會帶過去，所以還原成 `SIG_DFL`，不裝 handler。`close_range` 關掉 3 以上時，這裡沒有持有任何 fd 的值，之後不會有人用到或再關一次。
     unsafe {
         // 呼叫端已經替它開了 session 時 setsid 回 EPERM，目的已達成。
         // 呼叫端把它放成組長、但 session 還是呼叫端的（宿主起 MCP server 就是這樣）：留在那個 session 裡，宿主死了監督行程才掃得到；
@@ -833,7 +838,7 @@ fn exec_confined(args: &[OsString]) -> ! {
     }
     let mut argv: Vec<*const libc::c_char> = request.argv.iter().map(|arg| arg.as_ptr()).collect();
     argv.push(std::ptr::null());
-    // SAFETY：argv 以 NULL 結尾，指到的 CString 活到 exec。
+    // SAFETY: `argv` 至少有程式名一項、以 NULL 結尾，指到的 `CString` 都由 `request` 持有，活到 exec。
     unsafe { libc::execv(argv[0], argv.as_ptr()) };
     let err = std::io::Error::last_os_error();
     say(format_args!("nexus-sandbox-spawner: exec：{err}"));
@@ -863,9 +868,10 @@ fn exec_guarded(args: &[OsString]) -> ! {
     else {
         die("參數含 NUL");
     };
+    // SAFETY: `getppid` 沒有參數，也不會失敗。
     let caller = unsafe { libc::getppid() };
     // 設好 PDEATHSIG 之後再核一次父行程，避開「設好之前呼叫端就死了」。
-    // SAFETY：這幾個呼叫只動這個行程自己；Rust 執行期把 SIGPIPE 設成忽略，exec 會帶過去，要還原。
+    // SAFETY: 這些呼叫只收整數，改的都是這個行程自己；Rust 執行期把 SIGPIPE 設成忽略，exec 會帶過去，所以還原成 `SIG_DFL`，不裝 handler。
     unsafe {
         libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
         if libc::getppid() != caller {
@@ -875,7 +881,7 @@ fn exec_guarded(args: &[OsString]) -> ! {
     }
     let mut pointers: Vec<*const libc::c_char> = argv.iter().map(|arg| arg.as_ptr()).collect();
     pointers.push(std::ptr::null());
-    // SAFETY：pointers 以 NULL 結尾，指到的 CString 活到 exec。
+    // SAFETY: `pointers` 以 NULL 結尾，指到的 `CString` 都由 `argv` 持有，活到 exec。
     unsafe { libc::execvp(pointers[0], pointers.as_ptr()) };
     let err = std::io::Error::last_os_error();
     say(format_args!("nexus-sandbox-spawner: exec：{err}"));
@@ -895,7 +901,7 @@ const FLOCK_FAILED: i32 = 11;
 /// 鎖屬於 open file description，由開檔的呼叫端與這個行程共用：拿了之後這個行程結束鎖還在；放的時候
 /// 別的行程握著的副本也一起放，只關 fd 的話要等最後一個副本關掉。
 fn flock_inherited(operation: libc::c_int) -> ! {
-    // SAFETY：只動 fd 3 的鎖，不碰記憶體。
+    // SAFETY: `flock` 只收整數，不碰記憶體；fd 3 沒開就回 `EBADF`。
     if unsafe { libc::flock(3, operation) } == 0 {
         std::process::exit(0);
     }
@@ -958,9 +964,11 @@ pub fn main() {
         conns: Vec::new(),
         pending: HashMap::new(),
         children: HashMap::new(),
-        // SAFETY：讀自己的身分。
+        // SAFETY: `getpid` 沒有參數，也不會失敗。
         me: unsafe { libc::getpid() },
+        // SAFETY: `getppid` 沒有參數，也不會失敗。
         parent: unsafe { libc::getppid() },
+        // SAFETY: `getuid` 沒有參數，也不會失敗。
         uid: unsafe { libc::getuid() },
         lost: false,
         test_delay_us: test_child_delay_us(),
@@ -998,7 +1006,7 @@ pub fn main() {
                     + 1
             })
             .unwrap_or(-1);
-        // SAFETY：fds 在呼叫期間存活。
+        // SAFETY: 指標與長度出自同一個 `fds`，呼叫期間沒有別人借它。
         let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout) };
         if n < 0 {
             if errno() == libc::EINTR {
@@ -1017,7 +1025,7 @@ pub fn main() {
         }
         if fds[0].revents != 0 {
             let mut buf = [0u8; 65536];
-            // SAFETY：讀進本地緩衝。
+            // SAFETY: 指標與長度出自本地的 `buf`。
             let r = unsafe { libc::read(0, buf.as_mut_ptr().cast(), buf.len()) };
             if r == 0 || (r < 0 && errno() != libc::EINTR) {
                 s.shutdown(&cpath);
