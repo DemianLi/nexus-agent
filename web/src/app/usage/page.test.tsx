@@ -260,6 +260,8 @@ test('載下一批：帶同一個查詢接在後面；沒成就說原因、留�
   await open();
   submit();
   await screen.findByText('標題 a');
+  // 盯著捲動是畫完之後才掛上的。
+  await waitFor(() => expect(seen).toBeDefined());
   act(() => seen!());
   await screen.findByText('這次查詢的結果已經過期，請重新查詢。');
   expect(seen).toBeUndefined();
@@ -764,7 +766,8 @@ test('載下一批的途中：鈕寫正在載入、不再盯著捲動，也不�
   await showSearch();
   submit();
   await screen.findByText('標題 a');
-  expect(watching).toBe(1);
+  // 盯著捲動是畫完之後才掛上的。
+  await waitFor(() => expect(watching).toBe(1));
   act(() => seen!());
   const loading = await screen.findByRole('button', { name: '正在載入…' });
   expect(watching).toBe(0);
@@ -1154,8 +1157,11 @@ test('往前翻到一半沒成：原因與再試一次在對話外面，只有�
   press('再試一次');
   await screen.findByText('第 10 句');
   expect(screen.queryByRole('button', { name: '再試一次' })).toBeNull();
-  expect(document.querySelector('[data-located]')?.textContent).toBe('第 10 句');
-  expect(document.activeElement?.textContent).toBe('回到檢索結果');
+  // 標示與焦點都是畫完之後才放上的。
+  await waitFor(() =>
+    expect(document.querySelector('[data-located]')?.textContent).toBe('第 10 句'),
+  );
+  await waitFor(() => expect(document.activeElement?.textContent).toBe('回到檢索結果'));
   expect(screen.getByRole('button', { name: '載入更早的對話' })).toBeTruthy();
 });
 
@@ -1238,7 +1244,7 @@ describe('存標籤的回應晚到', () => {
   async function expand() {
     const held = holding('admin/turn-label-corrections');
     render(<UsageDialog open onOpenChange={vi.fn()} fetch={held.held} onSignedOut={vi.fn()} />);
-    await screen.findByRole('button', { name: '查詢' });
+    await showSearch();
     submit();
     fireEvent.click(await screen.findByRole('button', { name: /命中 1 題/u }));
     await screen.findAllByRole('button', { name: /^更正標籤/u });
@@ -1331,7 +1337,7 @@ describe('唯讀檢視的再試一次', () => {
     const held = holding('admin/conversation-history');
     search = [{ body: ready([hit('a', { turnSeq: 1 })]) }];
     render(<UsagePage fetch={held.held} onSignedOut={vi.fn()} />);
-    await screen.findByRole('button', { name: '查詢' });
+    await showSearch();
     submit();
     fireEvent.click(await screen.findByRole('button', { name: /^標題 a/u }));
     return held;
