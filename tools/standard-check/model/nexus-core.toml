@@ -309,6 +309,17 @@ covers = ["FM-I5"]
 canary = ["harness/native/sandbox-spawner/host/tests/kernel_permission_sim.rs：a_delegation_that_may_widen_breaks_i6"]
 oracle = "不變量 I6、I7"
 
+[[guardrail]]
+id = "G-config-why"
+status = "已建"
+desc = "Rust 設定檔的必備規則還在，而且每條旁邊有理由"
+at = [".github/scripts/check_rust_config_reasons.py"]
+view = "設定理由"
+goal = "沒有人在不知道理由時拿掉一條規則"
+covers = ["FM-G2"]
+canary = [".github/scripts/test_check_rust_config_reasons.py"]
+oracle = "測試裡手寫的必備清單"
+
 # ─────────────────────────────────────────────
 # 計畫中的護欄：擋不可撤銷後果的，優先做
 # ─────────────────────────────────────────────
@@ -452,17 +463,6 @@ goal = "Rust 依賴不會在不知情時改變"
 covers = ["FM-E1"]
 canary = ["含 ^ 版本範圍的 Cargo.toml 樣本"]
 oracle = "Cargo.toml 的版本寫法"
-
-[[guardrail]]
-id = "G-config-why"
-status = "已建"
-desc = "Rust 設定檔的必備規則還在，而且每條旁邊有理由"
-at = [".github/scripts/check_rust_config_reasons.py"]
-view = "設定理由"
-goal = "沒有人在不知道理由時拿掉一條規則"
-covers = ["FM-G2"]
-canary = [".github/scripts/test_check_rust_config_reasons.py"]
-oracle = "測試裡手寫的必備清單"
 
 # ─────────────────────────────────────────────
 # 計畫中的護欄：後果可撤銷，用日期

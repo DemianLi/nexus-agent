@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import contextlib
 import io
+import subprocess
+import sys
 import tomllib
 import unittest
 from pathlib import Path
@@ -181,6 +183,13 @@ class ReasonsTest(unittest.TestCase):
     def test_an_inline_table_with_a_comment_is_green(self) -> None:
         self.assert_green(CARGO, '[lints]\n# 為什麼\nclippy = { a = "deny" }\n')
 
+    def test_every_file_and_every_rule_is_checked(self) -> None:
+        errors = self.check({CARGO: '[lints.clippy]\na = 1\nb = 2\nc = 3\n', CLIPPY: 'd = 4\n'})
+        self.assertEqual([e.split('：')[1].split(' ')[0] for e in errors], ['lints.clippy.a', 'lints.clippy.b', 'lints.clippy.c', 'd'])
+
+    def test_an_inline_table_is_located_by_its_own_key(self) -> None:
+        self.assert_red(CARGO, '[package]\n# 套件名\nname = "x"\n\n[lints]\nclippy = { a = "deny" }\n', (6, 'lints.clippy.a'))
+
     def test_inheriting_lints_needs_no_reason(self) -> None:
         self.assert_green(CARGO, '[lints]\nworkspace = true\n')
         self.assert_green(CARGO, 'lints.workspace = true\n')
@@ -212,6 +221,10 @@ class ReasonsTest(unittest.TestCase):
         for errors, code in (([], 0), (['x'], 1)):
             with self.subTest(errors=errors), mock.patch.object(mod, 'check', return_value=errors), contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(mod.main(), code)
+
+    def test_running_the_file_reports_the_result(self) -> None:
+        out = subprocess.run([sys.executable, mod.__file__], capture_output=True, text=True, env={'PYTHONUTF8': '1'})
+        self.assertEqual((out.returncode, out.stdout), (0, 'Rust 設定檔的每條規則都有理由。\n'))
 
 
 if __name__ == '__main__':
