@@ -83,7 +83,17 @@ fn bad_usage_exits_2() {
     let ok = canary("ok-minimal.toml");
     let missing = temp("no-such-folder").join("summary.md");
     let overdue = canary("overdue-dated.toml");
-    let cases: [(&str, Vec<&Path>); 5] = [
+    let gone = temp("gone.toml");
+    let broken = temp("broken.toml");
+    std::fs::write(&broken, "[[").unwrap();
+    let option = Path::new("--ratchet");
+    let cases: [(&str, Vec<&Path>); 11] = [
+        ("2026-12-21", vec![&ok, option]),
+        ("2026-12-21", vec![&ok, Path::new("--summary")]),
+        ("2026-12-21", vec![&gone]),
+        ("2026-12-21", vec![&broken]),
+        ("2026-12-21", vec![option, &gone, &ok]),
+        ("2026-12-21", vec![option, &broken, &ok]),
         ("2026-12-21", vec![]),
         ("2026-12-21", vec![Path::new("--release"), &ok]),
         ("2026-12-21", vec![Path::new("--write-ratchet"), &ok]),
