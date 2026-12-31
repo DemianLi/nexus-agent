@@ -273,6 +273,8 @@ describe('開始', () => {
     await finished(backfill);
     expect(await start(backfill, { id: 'second' })).toEqual({ ok: true });
     await finished(backfill);
+    // 數字先變成做完、檔案後寫好：收完才數得準。
+    await backfill.close();
     expect((await readdir(w.dir)).sort()).toEqual([JOB_FILE, 'second.done.jsonl']);
   });
 

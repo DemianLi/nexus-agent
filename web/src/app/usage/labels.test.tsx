@@ -11,6 +11,7 @@ import type {
   UsageStatsReady,
 } from '@nexus/wire';
 import {
+  act,
   cleanup,
   configure,
   fireEvent,
@@ -22,6 +23,7 @@ import {
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { UsagePage } from '@/app/usage/page';
+import { SETTLE_MS } from '@/features/topic-admin/use-settled';
 import { axeViolations } from '@/test/axe';
 
 // 整頁畫出來要好幾趟來回，機器忙的時候一秒等不到。
@@ -116,6 +118,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 const current = () => ({ version, topics: list });
@@ -206,6 +209,25 @@ async function tap(get: () => HTMLElement): Promise<void> {
     timeout: 3_000,
   });
   fireEvent.click(get());
+}
+/** 扣住「畫面停下來了」的計時，機器再慢也按在停下來之前；回的那支放行、之後照常。 */
+function holdSettling(): () => void {
+  const real = globalThis.setTimeout;
+  const held: (() => void)[] = [];
+  const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+    run: () => void,
+    ms?: number,
+  ) => {
+    if (ms !== SETTLE_MS) return real(run, ms);
+    held.push(run);
+    return undefined;
+  }) as typeof setTimeout);
+  return () => {
+    spy.mockRestore();
+    act(() => {
+      for (const run of held) run();
+    });
+  };
 }
 const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
 const panel = () => screen.findByRole('region', { name: '補貼標籤' });
@@ -376,6 +398,7 @@ describe('管理標籤', () => {
     const again = await screen.findByRole('dialog', { name: '管理標籤' });
     const off = () => inside(again, '停用 出差');
     await waitFor(() => off());
+    const settle = holdSettling();
     fireEvent.click(inside(again, '停用 薪資'));
     await within(again).findByRole('button', { name: '恢復 薪資' });
     fireEvent.click(off());
@@ -386,6 +409,7 @@ describe('管理標籤', () => {
     expect(within(again).queryByRole('group')).toBeNull();
     // 停下來之後照樣按得了；鈕沒有變淡，焦點也留得住。
     expect(off().disabled).toBe(false);
+    settle();
     await tap(off);
     await waitFor(() => expect(actions()).toHaveLength(2));
   });
@@ -396,17 +420,22 @@ describe('管理標籤', () => {
     await waitFor(() =>
       expect(inside(dialog, '停用 薪資').getAttribute('aria-disabled')).not.toBe('true'),
     );
+    let settle = holdSettling();
     fireEvent.click(inside(dialog, '取消'));
     fireEvent.click(inside(dialog, '停用 薪資'));
     expect(actions()).toEqual([]);
+    settle();
     await tap(() => inside(dialog, '合併 薪資'));
     const into = () => within(within(dialog).getByRole('group')).getByRole('button');
     refuseAction = () => ({ status: 503, body: { error: 'unavailable', message: '寫不進去' } });
-    await tap(into);
+    await waitFor(() => expect(into().getAttribute('aria-disabled')).not.toBe('true'));
+    settle = holdSettling();
+    fireEvent.click(into());
     await within(dialog).findByText('寫不進去');
     fireEvent.click(into());
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(actions()).toHaveLength(1);
+    settle();
   });
 
   test('清單讀不到：說原因、可以再試；登入失效走登出', async () => {
@@ -658,16 +687,21 @@ describe('補貼', () => {
   test('連按兩下：不會開始又停、停了又開始', async () => {
     await open();
     await screen.findByRole('button', { name: '補貼 12 題' });
+    let settle = holdSettling();
     press('補貼 12 題');
     await screen.findByRole('button', { name: '停止補貼' });
     press('停止補貼');
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(commands()).toMatchObject([{ action: 'start' }]);
-    await tap(() => button('停止補貼'));
+    settle();
+    await waitFor(() => expect(button('停止補貼').getAttribute('aria-disabled')).not.toBe('true'));
+    settle = holdSettling();
+    press('停止補貼');
     await screen.findByRole('button', { name: '補貼 12 題' });
     press('補貼 12 題');
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(commands()).toMatchObject([{ action: 'start' }, { action: 'stop' }]);
+    settle();
   });
 
   test('關掉網頁再開：還在做的、命令列開的都看得到；範圍不限的寫到開始那天', async () => {
