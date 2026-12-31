@@ -59,7 +59,7 @@ pub struct Limits {
     pub dispose: Duration,
     /// 一次同步的 apply、poll、dispose、listener 或計時器回呼超過這麼久，寫一筆 [`super::KernelEvent::SlowCallback`]。
     pub slow_callback: Duration,
-    /// 一輪 settle 最多推進幾步（一次 `run` 有兩輪 settle）；超過就停下來寫一筆 [`super::KernelEvent::Overrun`]，
+    /// 一輪 settle 最多推進幾步（一次 `run` 不只一輪）；超過就停下來寫一筆 [`super::KernelEvent::Overrun`]，
     /// 剩下的留到下一輪。
     pub max_steps: usize,
     /// 一次換樹（組合行程第一次填樹、或收下葉子的 `tree`）到整棵樹收斂之間，最久可以多久沒有任何一列往前走（某一列第一次進某個狀態）。
