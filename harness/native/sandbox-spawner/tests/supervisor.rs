@@ -4789,6 +4789,56 @@ fn killing_the_composition_takes_the_pair_down_once() {
     );
 }
 
+/// 起 a、b 兩對，`victim` 從 a 那一對（前台連的 socket）挑一個行程殺掉：b 的 socket、葉子、組合行程都沒換，也沒有 b 的 `down`。
+/// 「沒有 `down`」不靠等時間：前台的訊息照順序來，讀到停機為止的每一則，b 只在停機時結束。
+fn killing_one_of_a_leaves_b_alone(victim: impl Fn(&Harness, &Path) -> u32) {
+    let mut h = Harness::start(paired());
+    let a = h.up("a");
+    let b = h.up("b");
+    let leaf = leaf_behind(&b);
+    let composition = composition_pid(&h, &b);
+    assert_ne!(leaf_behind(&a), leaf);
+    let same_pair = |h: &Harness| {
+        assert_eq!(leaf_behind(&b), leaf);
+        assert_eq!(last_leaf_pid(&leaf_socket(&b)), leaf);
+        assert_eq!(composition_pid(h, &b), composition);
+    };
+
+    kill(victim(&h, &a), libc::SIGKILL);
+    assert_eq!(h.down_of("a"), DeathCause::Crash);
+    same_pair(&h);
+    // a 再要得回來，b 再要一次是同一對：這兩個 `up` 之前若送過 b 的 `down`，`up` 會先拿到它而失敗。
+    let a = h.up("a");
+    assert_eq!(h.up("b"), b);
+    assert_ne!(leaf_behind(&a), leaf);
+    same_pair(&h);
+
+    let mut ends = shut_down(&mut h);
+    ends.sort_by_key(|event| format!("{event:?}"));
+    assert_eq!(
+        ends,
+        [
+            down(b"a", DeathCause::Shutdown),
+            down(b"b", DeathCause::Shutdown)
+        ]
+    );
+    // 正常停機先收葉子，組合行程跟著它收（`peer`）。
+    for (pid, cause) in [(leaf, "shutdown"), (composition, "peer")] {
+        let line = h.audit_line(&format!("\"pid\":{pid},"));
+        assert!(line.contains(&format!("\"cause\":\"{cause}\"")), "{line}");
+    }
+}
+
+#[test]
+fn killing_the_leaf_of_one_pair_leaves_the_other_pair_alone() {
+    killing_one_of_a_leaves_b_alone(|_, a| last_leaf_pid(&leaf_socket(a)));
+}
+
+#[test]
+fn killing_the_composition_of_one_pair_leaves_the_other_pair_alone() {
+    killing_one_of_a_leaves_b_alone(composition_pid);
+}
+
 /// 兩個行程各看各的沉默：葉子停住只殺葉子（`stalled`），組合行程的心跳沒斷、留著（停機時它那一行是 `shutdown`）。
 /// `--stall-ms` 要比組合行程的心跳間隔（1 秒）長。
 #[test]
