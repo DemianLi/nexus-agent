@@ -3,6 +3,7 @@
  * 怎麼起、什麼時候跳過見 `per-thread.fixture.ts`；單行程的見 `turn-labels/label-backfill-serve.test.ts`。
  */
 
+import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
@@ -16,7 +17,7 @@ import type {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fetchWithCookie } from './fixtures.js';
-import { projectKey } from './jsonl-session-store.js';
+import { projectKey, sessionPathsIn } from './jsonl-session-store.js';
 import {
   COMPOSITION_MODES,
   liveThreadsOf,
@@ -166,6 +167,21 @@ describe.skipIf(SUPERVISOR === undefined).each(COMPOSITION_MODES)(
       await admin.begin();
       expect(await admin.ended()).toEqual({ ...EMPTY, labeled: 1, failed: 1 });
     }, 60_000);
+
+    it('重啟時那一條的檔頭壞了：當場記成失敗，別條照做', async () => {
+      const first = await boot({ a: ['一', '二'], b: ['三'] });
+      endpoint.holdLabels(/一/u);
+      await (await adminOf(await first.loginUrl(1))).begin();
+      await until(() => sent().includes('一'), '第一題扣住');
+      signalPid(first.pid, 'SIGTERM');
+      await new Promise((resolve) => first.child.once('exit', resolve));
+      const dir = dirname(dirname(first.home));
+      const { log } = sessionPathsIn(join(first.home, 'sessions', projectKey(dir)), 'a');
+      await writeFile(log, `x${await readFile(log, 'utf8')}`);
+      const second = await boot({}, dir);
+      const again = await adminOf(await second.loginUrl(1));
+      expect(await again.ended()).toEqual({ ...EMPTY, labeled: 1, failed: 2 });
+    }, 120_000);
 
     it('做到一半整台停掉：重起接著做，做過的不再送；正在補的那條刪得掉', async () => {
       const first = await boot({ a: ['一', '二', '三'] });

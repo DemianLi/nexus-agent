@@ -17,7 +17,7 @@ import {
   T,
 } from '../idle-eviction.fixture.js';
 import type { Rig } from '../idle-eviction.fixture.js';
-import { internalThreadPath, ThreadCapacityError } from '../wire-handler.js';
+import { internalThreadPath, ThreadCapacityError, ThreadDeletedError } from '../wire-handler.js';
 
 const { defer } = useCleanup();
 
@@ -228,6 +228,8 @@ describe('對話行程的 label-correct', () => {
     ['會變的：名額滿', new ThreadCapacityError(1, 1), 'unavailable'],
     ['會變的：別的寫入者握著', new SessionAlreadyOwnedError('t'), 'unavailable'],
     ['會變的：日誌額度被佔滿', new SessionLogTooLargeError('t', 'busy', 1, 1, 1), 'unavailable'],
+    ['會變的：正在刪除', new ThreadDeletedError('t', 'deleting'), 'unavailable'],
+    ['會變的：已刪除', new ThreadDeletedError('t', 'deleted'), 'unavailable'],
     ['日誌單份太大', new SessionLogTooLargeError('t', 'too-large', 2, 1, 0), 'cannot_open'],
     ['工作區搬過、日誌壞了', new Error('接不回來'), 'cannot_open'],
   ] as const)('載入不了，%s：補貼與更正各回什麼', async (_name, failure, error) => {
@@ -242,5 +244,16 @@ describe('對話行程的 label-correct', () => {
     // 更正不分這兩種：管理員看到的都是「連不到那條對話」。
     const correct = await post(r, 't', 'label-correct', { ...CORRECTION, turnSeq: 0 });
     expect(await correct.json()).toEqual({ ok: false, error: 'unavailable' });
+  });
+
+  it.each([
+    ['檔頭壞了', new Error('header 不是 JSON'), 'cannot_open'],
+    ['日誌額度被佔滿', new SessionLogTooLargeError('t', 'busy', 1, 1, 1), 'unavailable'],
+  ] as const)('擁有者讀不了，%s：跟載入不了分得一樣', async (_name, failure, error) => {
+    const r = rig({ boundThread: () => 't', storedAccess: () => Promise.reject(failure) });
+    defer(() => r.handler.close());
+    const backfill = await post(r, 't', 'label-backfill', { turnSeqs: [0] });
+    expect(await backfill.json()).toEqual({ ok: false, error });
+    expect(r.created).toEqual([]);
   });
 });

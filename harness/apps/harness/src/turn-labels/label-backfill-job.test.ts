@@ -886,6 +886,23 @@ describe('刪除讓開', () => {
     expect(jobOf(backfill).counts).toEqual(counts({ labeled: 1, deleted: 2 }));
   });
 
+  it('讓開時寫者正好回打不開：不記成失敗，退回來接著做完', async () => {
+    const w = world({ a: [1] });
+    let first = true;
+    w.state.fill = async (threadId, order, onTurn, signal) => {
+      if (!first) return labelAll(threadId, order, onTurn, signal);
+      first = false;
+      await untilAborted(signal);
+      return { ok: false, error: 'cannot_open' };
+    };
+    const backfill = await w.open();
+    await start(backfill);
+    await vi.waitFor(() => expect(w.calls).toHaveLength(1));
+    await backfill.yieldThread('a');
+    await finished(backfill);
+    expect(jobOf(backfill).counts).toEqual(counts({ labeled: 1 }));
+  });
+
   it('刪除沒成、退回來了：接著做完；讓開不算打不開', async () => {
     const w = world({ a: [1] });
     w.state.timing = { ...FAST, giveUpMs: 0 };

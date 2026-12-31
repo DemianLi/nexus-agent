@@ -1958,11 +1958,12 @@ export class SubagentSessionError extends Error {
 }
 
 /**
- * 一條 thread 建不起來是一時的：名額滿、別的寫入者握著、日誌的額度正被別條佔滿。其餘（工作區搬過、日誌壞了或太大……）不改設定、不修檔就一直開不了。
+ * 一條 thread 讀不了或建不起來是一時的：名額滿、別的寫入者握著、日誌的額度正被別條佔滿，還有剛好在刪除（可能退回來，刪成了由呼叫端再查在不在）。其餘（工作區搬過、日誌壞了或太大……）不改設定、不修檔就一直開不了。
  */
 function mayOpenLater(error: unknown): boolean {
   return (
     error instanceof ThreadCapacityError ||
+    error instanceof ThreadDeletedError ||
     error instanceof SessionAlreadyOwnedError ||
     (error instanceof SessionLogTooLargeError && error.reason === 'busy')
   );
@@ -5762,7 +5763,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       access = await accessOfThread(threadId);
     } catch (error: unknown) {
       options.warn?.(`[每輪標籤] thread "${threadId}" 的擁有者讀不了：${errorChain(error)}`);
-      return 'unavailable';
+      return mayOpenLater(error) ? 'unavailable' : 'cannot_open';
     }
     if (access === undefined) return undefined;
     if (closed) return undefined;

@@ -5,7 +5,7 @@
  * **零憑證、零外部連線。**
  */
 
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import {
@@ -25,7 +25,7 @@ import type {
 } from '@nexus/wire';
 import { buildForkSeed } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { ACCOUNT_AUDIT_FILE } from '../accounts/account-audit.js';
 import { bodyLog, fetchWithCookie, loginToServe, serveClient } from '../fixtures.js';
@@ -36,6 +36,7 @@ import { LIVE_API_KEY_ENV } from '../live-model.js';
 import { runServe } from '../serve-run.js';
 import type { RunningServe } from '../serve-run.js';
 import { useTempDirs } from '../temp-dirs.testkit.js';
+import { ThreadDeletions } from '../thread-deletion.js';
 import { LogScript, writeLog } from '../turn-stats/turn-stats.fixture.js';
 import type { HeaderFields } from '../turn-stats/turn-stats.fixture.js';
 import { FAKE_KEY, patchFor, startEndpoint, until } from './turn-label-serve.fixture.js';
@@ -415,6 +416,47 @@ describe('補貼：重啟、停止、刪除', () => {
     expect(sentQuestions()).toEqual(['好的']);
     await admin.start();
     expect((await admin.ended()).counts).toEqual({ ...EMPTY, failed: 1 });
+  }, 60_000);
+
+  it('載入那一刻剛好開始刪除：記成已刪除，不是失敗', async () => {
+    asked('a', ['一', '二']);
+    asked('b', ['四'], PAST - DAY);
+    await boot();
+    const admin = await as();
+    const client = await serveClient(running!);
+    const real = ThreadDeletions.prototype.hiddenReason;
+    let deleting: Promise<unknown> | undefined;
+    // 固定時間點：第一次問「在不在」答在之後，等刪除記下來才放行。刪除走產品的路。
+    const spy = vi.spyOn(ThreadDeletions.prototype, 'hiddenReason');
+    onTestFinished(() => spy.mockRestore());
+    spy.mockImplementation(async function (this: ThreadDeletions, key, id) {
+      const answer = await real.call(this, key, id);
+      if (id === 'a' && deleting === undefined && sentQuestions().length === 0) {
+        deleting = client.threadDelete('a');
+        await vi.waitFor(async () => expect(await real.call(this, key, id)).toBeDefined(), {
+          interval: 1,
+        });
+      }
+      return answer;
+    });
+    await admin.start();
+    const { counts } = await admin.ended();
+    await deleting;
+    expect(counts).toEqual({ ...EMPTY, labeled: 1, deleted: 2 });
+  }, 60_000);
+
+  it('重啟時那一條的檔頭壞了：當場記成失敗，不擋住整份', async () => {
+    asked('a', ['一', '二']);
+    asked('b', ['四'], PAST - DAY);
+    await boot();
+    endpoint.holdLabels(/一/u);
+    await (await as()).start();
+    await until(() => sentQuestions().includes('一'), '第一題到端點');
+    await shut();
+    const { log } = sessionPathsIn(sessionsDir(), 'a');
+    await writeFile(log, `x${await readFile(log, 'utf8')}`);
+    await boot();
+    expect((await (await as()).ended()).counts).toEqual({ ...EMPTY, labeled: 1, failed: 2 });
   }, 60_000);
 
   it('命令列開的：網頁看得到、停得掉；命令列說被停止了', async () => {

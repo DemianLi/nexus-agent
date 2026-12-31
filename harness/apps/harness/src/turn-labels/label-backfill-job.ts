@@ -450,16 +450,17 @@ export class LabelBackfill {
     const result = await work;
     this.#current = undefined;
     if (signal.aborted || thread.turnSeqs.size === 0) return;
+    // 排在「打不開」前面：讓給刪除的那一刻，寫者回什麼都不算數。
+    if (yielding.signal.aborted) {
+      thread.notBefore = Date.now() + this.#timing.retryMinMs;
+      return;
+    }
     const giveUp = (why: string): void => {
       job.errors.push(`${threadId}：${why}`);
       warn(`[補標] 對話 "${threadId}" ${why}，剩下的題目記成失敗`);
       for (const turnSeq of [...thread.turnSeqs]) settle(thread, turnSeq, 'failed');
     };
     if (!result.ok && result.error === 'cannot_open') return giveUp('打不開');
-    if (yielding.signal.aborted) {
-      thread.notBefore = Date.now() + this.#timing.retryMinMs;
-      return;
-    }
     if (thread.turnSeqs.size < left) {
       thread.stuckSince = undefined;
       thread.misses = 0;
