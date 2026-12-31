@@ -688,8 +688,8 @@ impl World {
         match self.outcome.take() {
             Some(true) => {
                 self.stats.committed += 1;
-                for r in 0..next.len() {
-                    self.fresh[r] |= self.live[r] != next[r];
+                for (fresh, (old, new)) in self.fresh.iter_mut().zip(self.live.iter().zip(&next)) {
+                    *fresh |= old != new;
                 }
                 self.live = next.clone();
                 self.tree = next;
