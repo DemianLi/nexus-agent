@@ -329,6 +329,29 @@ mod tests {
     }
 
     #[test]
+    fn a_too_short_credential_is_told_to_become_a_literal_only_in_env() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../credentials-vectors.json");
+        let vectors = value(&std::fs::read_to_string(path).expect("讀樣本檔"));
+        for (using, template, credential) in [
+            ("env", stdio_template(), "FILES_KEY"),
+            ("header", http_template(), "DOCS_TOKEN"),
+        ] {
+            let shared = vectors["mcpValue"]
+                .as_array()
+                .expect("mcpValue")
+                .iter()
+                .find(|v| v["use"] == using && v["message"].is_string())
+                .expect("有全文的樣本");
+            let error = resolve(&template, &mut |_| {
+                shared["value"].as_str().map(String::from)
+            })
+            .expect_err("太短");
+            let message = shared["message"].as_str().expect("字串");
+            assert_eq!(error, format!("憑證 {credential}{message}"));
+        }
+    }
+
+    #[test]
     fn a_template_may_not_declare_which_values_are_credentials_itself() {
         let template = value(
             r#"{"serverName":"x","connection":{"transport":"http","url":"https://example.test/mcp","credentialHeaders":{}}}"#,
@@ -377,6 +400,12 @@ mod tests {
         for (first, a, second, b) in [
             ("Authorization", reference, "authorization", reference),
             ("Authorization", literal, "AUTHORIZATION", literal),
+            (
+                "Proxy-Authorization",
+                literal,
+                "proxy-authorization",
+                literal,
+            ),
             ("X-Key", literal, "x-key", reference),
         ] {
             let template = value(&format!(
