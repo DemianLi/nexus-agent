@@ -98,7 +98,7 @@ def scan(path: str, text: str, refs: dict[str, str]) -> tuple[list[Citation], li
             # 句點與斜線可能是句尾或資料夾的寫法，不屬於路徑。
             citations.append(Citation(where, m['project'], m['path'].rstrip('./'), parse_ranges(m['lines'])))
             if UNREAD_LINES.match(line, m.end()):
-                errors.append(f'{where}：{m[0]} 後面的行號認不得。寫成 `:行`、`:行-行`，多段用「、」接；不是行號就把引用放進反引號。')
+                errors.append(f'{where}：{m[0]} 後面的行號認不得。寫成 `:行`、`:行-行`，多段用「、」接；不是行號就把引用放進反引號，或改用括號、換個寫法。')
         for m in UNREAD_PATH.finditer(line):
             errors.append(f'{where}：{m[0]} 這個路徑認不得。一處寫一個完整的路徑，不用 `//`、`./`、萬用字元或 `{{a,b}}`。')
         for m in BARE_SHA.finditer(line):
