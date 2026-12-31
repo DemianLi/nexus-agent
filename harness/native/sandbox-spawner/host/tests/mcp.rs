@@ -3943,7 +3943,7 @@ mod credential_headers {
         reject(
             headers(),
             Some(json!({ "bad name": "" })),
-            "不是合法的 header 名",
+            "第 1 個的名稱不合法",
         );
         reject(
             json!({ "X-Key": "pre-FAKE" }),

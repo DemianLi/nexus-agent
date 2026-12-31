@@ -44,5 +44,6 @@ export type { ReconnectPolicy } from './supervisor.js';
 export { createRedactor, NO_REDACTION } from './redact.js';
 export type { Redactor } from './redact.js';
 export { CITE_RESOURCE_LINKS } from './project-content.js';
+export { hideInvalidHeaderNames, McpHeaderNameError } from './header-name.js';
 export { MCP_HTTP_URL_PATTERN } from './http-url.js';
 export { McpUnreachableError } from './unreachable.js';

@@ -152,12 +152,36 @@ fn boolean(fields: &Map<String, Value>, name: &str, default: bool) -> Result<boo
 /// 兩邊各有一支測試對 `credentials-vectors.json` 的 `credentialHeaderNames`。
 pub const AUTHORIZATION_HEADERS: [&str; 2] = ["authorization", "proxy-authorization"];
 
+/// 設定的 `field`（`headers` 或 `credentialHeaders`）每個鍵解成 header 名，照鍵的順序；沒給或不是物件回空的，由呼叫端自己報。
+/// 要在任何會印出名稱的檢查之前叫：不合法的只講第幾個，不印名稱。規則與 TS 的 `header-name.ts` 相同，兩邊跑同一份樣本 `credentials-vectors.json` 的 `headerNames`。
+pub fn header_names(
+    connection: &Map<String, Value>,
+    field: &str,
+) -> Result<Vec<HeaderName>, String> {
+    let Some(Value::Object(map)) = connection.get(field) else {
+        return Ok(Vec::new());
+    };
+    map.keys()
+        .enumerate()
+        .map(|(at, key)| {
+            HeaderName::from_bytes(key.as_bytes()).map_err(|_| {
+                format!(
+                    "connection.{field} 第 {} 個的名稱不合法：不能是空的，也不能有空格、冒號、換行或非 ASCII 字元（只收英數字與 !#$%&'*+-.^_`|~，最長 65535 個字元）",
+                    at + 1
+                )
+            })
+        })
+        .collect()
+}
+
 /// HTTP 那一支：`url`、`headers`、`credentialHeaders`。回解好的連線，與池的鍵裡 `connection` 那一段。
 ///
 /// `headers` 是 TS 代入之後的成品字串；`credentialHeaders` 標出其中哪幾個 header 的值來自憑證，與各自的 prefix。
 /// `headers` 不是空的時候這個欄位一定要在（沒有憑證就給 `{}`），`headers` 裡的 `authorization`／`proxy-authorization` 一定要列進去：
 /// 漏送時憑證不進遮蔽器、也沒有任何東西報錯，所以缺了就整列拒絕。錯誤訊息只講欄位與名字，不帶值。
 fn parse_http(connection: &Map<String, Value>) -> Result<(Connection, Map<String, Value>), String> {
+    let names = header_names(connection, "headers")?;
+    let credential_names = header_names(connection, "credentialHeaders")?;
     for key in connection.keys() {
         if !["transport", "url", "headers", "credentialHeaders"].contains(&key.as_str()) {
             return Err(format!("connection 不認得的欄位 {key}"));
@@ -179,9 +203,7 @@ fn parse_http(connection: &Map<String, Value>) -> Result<(Connection, Map<String
     match connection.get("headers") {
         None => {}
         Some(Value::Object(map)) => {
-            for (key, value) in map {
-                let header = HeaderName::from_bytes(key.as_bytes())
-                    .map_err(|_| format!("connection.headers 的鍵 {key} 不是合法的 header 名"))?;
+            for ((key, value), header) in map.iter().zip(names) {
                 let text = match value {
                     Value::String(text) => text,
                     Value::Object(_) => {
@@ -208,15 +230,12 @@ fn parse_http(connection: &Map<String, Value>) -> Result<(Connection, Map<String
         ),
         None => {}
         Some(Value::Object(map)) => {
-            for (key, prefix) in map {
+            for ((key, prefix), name) in map.iter().zip(credential_names) {
                 let Value::String(prefix) = prefix else {
                     return Err(format!(
                         "connection.credentialHeaders.{key} 要是字串（prefix，沒有就空字串）"
                     ));
                 };
-                let name = HeaderName::from_bytes(key.as_bytes()).map_err(|_| {
-                    format!("connection.credentialHeaders 的鍵 {key} 不是合法的 header 名")
-                })?;
                 if credential_headers.iter().any(|(n, _)| *n == name) {
                     return Err(format!(
                         "connection.credentialHeaders 的 {key} 與另一個鍵是同一個 header 名（不分大小寫）"

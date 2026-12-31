@@ -400,6 +400,7 @@ HTTP 的 `connection`：
 
 - `headers` 不是空的時候，`credentialHeaders` 一定要在，沒有憑證就給 `{}`。漏送會連不上，而不是憑證靜靜沒被遮。
 - `headers` 裡的 `authorization` 和 `proxy-authorization` 一定要列進去。
+- `headers` 和 `credentialHeaders` 的名字最先檢查。不合法時，錯誤只寫第幾個和原因，不印名字。名字表的範本也一樣。
 - 每個名字不分大小寫，在 `headers` 裡剛好對到一個。值要以 prefix 開頭，後面那一段要過 `check_value`：至少 8 個字、頭尾沒有空白、沒有 header 不能放的字元。
 
 stdio 的 `connection`：

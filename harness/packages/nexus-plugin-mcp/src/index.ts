@@ -42,11 +42,13 @@ import {
   closeGeneration,
   envValueSchema,
   headerValueSchema,
+  hideInvalidHeaderNames,
   isRequestTimeout,
   isSessionExpired,
   MCP_HTTP_URL_PATTERN,
   McpCallFailure,
   mcpFailureResult,
+  McpHeaderNameError,
   McpUnreachableError,
   probeLiveness,
   reconnectSchema,
@@ -204,8 +206,10 @@ export const mcpHttpConnectionSchema = z.strictObject({
   /**
    * 額外的標頭，例如授權用的。值可以是字串，或 `{ credential: <名字>, prefix?: <前綴> }`：建連線時代入成 `<前綴><值>`
    * （例如 `{ credential: MCP_TOKEN, prefix: 'Bearer ' }`），同 `env`。
+   *
+   * 名稱不合法不在這裡擋（連線時才擋，壞的只有這一台）；值驗不過時的 issue 不帶不合法的名稱。
    */
-  headers: z.record(z.string(), headerValueSchema).optional(),
+  headers: z.record(z.string(), headerValueSchema).check(hideInvalidHeaderNames).optional(),
 });
 
 /**
@@ -382,7 +386,8 @@ export async function mountServer(
     try {
       credentials = resolveCredentials(config, credentialSource);
     } catch (error) {
-      throw refersToCredentials(config) ? error : new Hopeless(error);
+      const fixable = refersToCredentials(config) && !(error instanceof McpHeaderNameError);
+      throw fixable ? error : new Hopeless(error);
     }
     if (!viaHost || sentence === undefined) return { credentials, throughHost: undefined };
     try {
