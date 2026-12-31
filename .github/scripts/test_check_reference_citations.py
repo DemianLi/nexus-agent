@@ -138,6 +138,7 @@ class CheckTest(RepoCase):
             ('行數是布林', changed('cordis', src=True), '要是行數'),
             ('少一個專案', {'cordis': INDEX['cordis']}, '要剛好有 cordis、rutis'),
             ('專案的形狀不對', {**INDEX, 'rutis': {'sha': RUTIS}}, '要剛好有 sha 與 paths'),
+            ('專案不是物件', {**INDEX, 'rutis': 5}, '要剛好有 sha 與 paths'),
             ('paths 不是物件', {**INDEX, 'rutis': {'sha': RUTIS, 'paths': []}}, '要剛好有 sha 與 paths'),
             ('不是物件', [], '要是一個物件'),
         ):
@@ -159,6 +160,8 @@ class CheckTest(RepoCase):
             ('不認得的來源', located('other', path='src/fiber.ts', lines=[1, 2]), '不認得的來源專案 other'),
             ('位置沒有行號', located(path='src/fiber.ts'), '形狀不對'),
             ('refs 不是完整 SHA', {**PROVENANCE, 'refs': {'cordis': CORDIS[:8], 'rutis': RUTIS}}, '40 位'),
+            ('refs 的 SHA 不是字串', {**PROVENANCE, 'refs': {'cordis': 5, 'rutis': RUTIS}}, '40 位'),
+            ('refs 不是物件', {**PROVENANCE, 'refs': 5}, 'refs 要剛好有'),
             ('refs 少一個專案', {**PROVENANCE, 'refs': {'cordis': CORDIS}}, 'refs 要剛好有'),
         ):
             with self.subTest(case):
@@ -182,7 +185,7 @@ class CheckTest(RepoCase):
                 self.assert_red(f'{mod.KERNEL}:4：{expected} 沒寫是哪個專案')
 
     def test_shorthand_outside_the_comparison_table_is_allowed(self) -> None:
-        self.put(table=TABLE + '\n`fiber.rs:3`\n\n| 甲 | 乙 |\n| --- | --- |\n| 丙 | `fiber.rs:3` |\n')
+        self.put(table=TABLE + '| `fiber.rs:3` |\n\n`fiber.rs:3`\n\n| 甲 | 乙 |\n| --- | --- |\n| 丙 | `fiber.rs:3` |\n')
         self.assertEqual(run(self.root)[0], 0)
 
     def test_missing_comparison_table_is_red(self) -> None:
@@ -226,6 +229,13 @@ class WriteTest(RepoCase):
         commit(self.clones['rutis'], {'crates/ctx.rs': None})
         self.assertEqual(self.rewrite()[0], 0)
         self.assertEqual((self.root / mod.INDEX).read_bytes(), before)
+
+    def test_empty_file_has_no_lines(self) -> None:
+        sha = commit(self.clones['rutis'], {'crates/empty.rs': ''})
+        refs = {**self.refs, 'rutis': sha}
+        self.put(doc=DOC + '`references/rutis/crates/empty.rs`\n', index={}, provenance={**PROVENANCE, 'refs': refs})
+        self.assertEqual(self.rewrite()[0], 0)
+        self.assertEqual(self.index()['rutis']['paths']['crates/empty.rs'], 0)
 
     def test_bad_line_number_is_red_after_writing(self) -> None:
         self.put(doc=DOC + '`references/cordis/src/fiber.ts:11`\n', index={}, provenance={**PROVENANCE, 'refs': self.refs})

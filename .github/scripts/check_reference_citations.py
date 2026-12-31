@@ -207,11 +207,10 @@ def check(root: Path) -> tuple[list[str], int]:
 def measure(clone: Path, sha: str, path: str) -> int | str:
     """`path` 在 `sha` 那個版本的行數；是資料夾就回「資料夾」。"""
     spec = f'{sha}:{path}'
-    kind = git(clone, 'cat-file', '-t', spec).stdout.strip()
-    if kind == 'tree':
+    if git(clone, 'cat-file', '-t', spec).stdout.strip() == 'tree':
         return FOLDER
     shown = git(clone, 'show', '--no-textconv', spec)
-    if kind != 'blob' or shown.returncode != 0:
+    if shown.returncode != 0:
         raise CitationError(f'{sha[:8]} 沒有 {path}，或 clone 缺它的物件')
     text = shown.stdout
     return text.count('\n') + (1 if text and not text.endswith('\n') else 0)
