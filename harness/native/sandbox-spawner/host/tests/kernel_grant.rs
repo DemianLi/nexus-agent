@@ -375,6 +375,72 @@ fn the_host_reads_services_only_with_its_own_rule() {
     assert!(k.service::<Store>().is_ok());
 }
 
+fn host_rule(service: &str) -> Rule {
+    Rule {
+        consumer: Consumer::Host,
+        service: service.to_string(),
+        ..rule("unused", Scope::all())
+    }
+}
+
+fn bridge(tag: &str) -> Row {
+    plug(tag, false, r#""expose":true"#)
+}
+
+fn polled(k: &mut Kernel) -> Vec<&'static str> {
+    let mut names = Vec::new();
+    k.for_each_remote(|name, _| names.push(name));
+    names
+}
+
+#[test]
+fn a_host_rule_for_another_service_does_not_open_this_one() {
+    let (k, _) = boot(Some(vec![host_rule("other")]), &[provider("p")]);
+    assert_eq!(k.service::<Store>().err(), Some(denied(Denial::NotGranted)));
+}
+
+#[test]
+fn the_host_reaches_a_remote_by_name_only_with_its_own_rule() {
+    let reached = |rules| {
+        let (mut k, _) = boot(rules, &[bridge("b")]);
+        let reached = k.remote("bridge").is_some();
+        reached
+    };
+    assert!(reached(None), "沒裝政策表");
+    assert!(!reached(Some(Vec::new())), "空的政策表");
+    assert!(!reached(Some(vec![host_rule("other")])), "只列了別的服務");
+    assert!(reached(Some(vec![host_rule("bridge")])));
+}
+
+#[test]
+fn for_each_remote_polls_only_what_the_table_gives_the_host() {
+    let polled_with = |rules| polled(&mut boot(rules, &[bridge("b")]).0);
+    assert_eq!(polled_with(None), ["bridge"], "沒裝政策表");
+    assert!(polled_with(Some(Vec::new())).is_empty(), "空的政策表");
+    assert!(
+        polled_with(Some(vec![host_rule("other")])).is_empty(),
+        "只列了別的服務"
+    );
+    assert_eq!(polled_with(Some(vec![host_rule("bridge")])), ["bridge"]);
+}
+
+#[test]
+fn a_rule_naming_another_provider_does_not_hide_a_later_match() {
+    let from = |provider: &str| Rule {
+        provider: Some(provider.to_string()),
+        ..rule("c", Scope::all())
+    };
+    let state_with = |rules| {
+        let (k, _) = boot(Some(rules), &[provider("p"), plug("c", true, "")]);
+        k.state(find(&k, "c"))
+    };
+    assert_eq!(state_with(vec![from("q")]), Some(State::Pending));
+    assert_eq!(
+        state_with(vec![from("q"), rule("c", Scope::all())]),
+        Some(State::Active)
+    );
+}
+
 #[test]
 fn the_policy_can_only_be_installed_before_any_plugin() {
     let (mut k, _) = boot(None, &[provider("p")]);
@@ -683,7 +749,6 @@ fn a_sealed_child_cannot_be_delegated_to() {
 
 #[test]
 fn for_each_remote_skips_a_sealed_provider_before_the_next_run() {
-    let bridge = |tag| plug(tag, false, r#""expose":true"#);
     let (mut k, _) = boot(
         None,
         &[
@@ -691,17 +756,37 @@ fn for_each_remote_skips_a_sealed_provider_before_the_next_run() {
             owned("gov/bob", vec![bridge("bb")]),
         ],
     );
-    let visited = |k: &mut Kernel| {
-        let mut names = Vec::new();
-        k.for_each_remote(|name, _| names.push(name));
-        names
-    };
-    assert_eq!(visited(&mut k), ["bridge", "bridge"]);
+    assert_eq!(polled(&mut k), ["bridge", "bridge"]);
     k.seal(&subject("gov/alice"));
     assert_eq!(k.state(find(&k, "ba")), Some(State::Active), "還沒 run");
-    assert_eq!(visited(&mut k), ["bridge"]);
+    assert_eq!(polled(&mut k), ["bridge"]);
     k.seal(&subject("gov/bob"));
-    assert!(visited(&mut k).is_empty());
+    assert!(polled(&mut k).is_empty());
+}
+
+#[test]
+fn a_remote_of_a_sealed_provider_is_unreachable_by_name_before_the_next_run() {
+    let (mut k, _) = boot(None, &[bridge("b")]);
+    assert!(k.remote("bridge").is_some());
+    k.seal(&Subject::root());
+    assert_eq!(k.state(find(&k, "b")), Some(State::Active), "還沒 run");
+    assert!(k.remote("bridge").is_none());
+}
+
+#[test]
+fn for_each_remote_skips_a_provider_that_is_still_loading() {
+    let slow = plug("slow", false, r#""expose":true,"stuck":true"#);
+    let ready = owned("gov/bob", vec![bridge("ready")]);
+    let t0 = Instant::now();
+    let mut booting = Booting::new(Limits::default(), t0);
+    booting.set_log(|_| {});
+    let root = booting.root();
+    booting.load(root, &[slow, ready]).unwrap();
+    let mut k = booting.start();
+    k.run(t0);
+    assert_eq!(k.state(find(&k, "slow")), Some(State::Loading));
+    assert_eq!(k.state(find(&k, "ready")), Some(State::Active));
+    assert_eq!(polled(&mut k), ["bridge"], "只有 ready 的那一個");
 }
 
 #[test]
