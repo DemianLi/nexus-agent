@@ -182,7 +182,7 @@ fn 解析卡住時丟掉橋_正在列工具的_server_與它的子行程都收�
 
 extern "C" fn hold_this_thread(_signal: c_int) {
     BRIDGE_STUCK.store(true, Ordering::SeqCst);
-    // SAFETY：`sleep` 可以在訊號處理裡呼叫。
+    // SAFETY: `sleep` 可以在訊號處理裡呼叫。
     unsafe { libc::sleep(8) };
     BRIDGE_FREED.store(true, Ordering::SeqCst);
 }
@@ -205,7 +205,7 @@ fn hold_bridge_thread() {
         .and_then(|name| name.parse().ok())
         .expect("tid");
     let handler = hold_this_thread as extern "C" fn(c_int);
-    // SAFETY：處理函式只寫原子變數、呼叫 `sleep`；`tid` 是這個行程裡活著的執行緒。
+    // SAFETY: 處理函式只寫原子變數、呼叫 `sleep`；`tid` 是這個行程裡活著的執行緒。
     unsafe {
         assert_ne!(
             libc::signal(libc::SIGUSR1, handler as libc::sighandler_t),

@@ -169,14 +169,14 @@ struct Closing {
 /// 對方送來的已經沒有要讀掉的：整條關了，或只關寫的方向而且送來的都讀完了。不拿走任何位元組。
 fn nothing_left(fd: libc::c_int) -> bool {
     let mut hangup = pollfd(fd, libc::POLLIN);
-    // SAFETY：一個 pollfd，不等。
+    // SAFETY: `hangup` 是這個 frame 上的一個 `pollfd`，個數是 1。
     let polled = unsafe { libc::poll(&mut hangup, 1, 0) };
     if polled == 1 && hangup.revents & libc::POLLHUP != 0 {
         return true;
     }
     let mut byte = 0u8;
     let flags = libc::MSG_PEEK | libc::MSG_DONTWAIT;
-    // SAFETY：最多寫進 `byte` 這一個位元組。
+    // SAFETY: `byte` 是一個可寫的位元組，長度給 1，核心最多寫這麼多。
     unsafe { libc::recv(fd, (&mut byte as *mut u8).cast(), 1, flags) == 0 }
 }
 
@@ -189,7 +189,7 @@ impl Closing {
         }
         self.shut = true;
         // `Chan` 關寫端只丟掉它那個 fd，同一個 socket 還有別的 fd 開著，對方讀不到 EOF。
-        // SAFETY：`drain` 開著。
+        // SAFETY: `shutdown` 只收整數；`drain` 由這條連線持有，還開著。
         unsafe { libc::shutdown(self.drain.as_raw_fd(), libc::SHUT_WR) };
     }
 
@@ -203,7 +203,7 @@ impl Closing {
         let mut budget = READ_BUDGET;
         while budget > 0 {
             let room = buf.len().min(budget);
-            // SAFETY：讀進 buf 的前 room 個 byte。
+            // SAFETY: `room` 不超過 `buf` 的長度；`fd` 由 `self.drain` 持有，還開著。
             let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), room) };
             if n > 0 {
                 budget -= n as usize;
@@ -320,7 +320,7 @@ impl Peer {
 
 fn peer(fd: libc::c_int) -> Peer {
     let cred = crate::peer::peer_cred(fd);
-    // SAFETY：沒有參數。
+    // SAFETY: `getuid` 沒有參數，也不會失敗。
     let uid = unsafe { libc::getuid() };
     Peer::from_cred(cred.map(|c| (c.uid, c.pid)), uid)
 }

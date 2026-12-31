@@ -98,7 +98,7 @@ unsafe fn errno_slot() -> *mut libc::c_int {
 }
 
 extern "C" fn on_sigterm(_: libc::c_int) {
-    // SAFETY：handler 裡只呼叫 write（async-signal-safe）與讀寫這條執行緒的 `errno`；管線滿了或沒開，寫不進去都不理。
+    // SAFETY: handler 裡只呼叫 `write`（async-signal-safe）與讀寫這條執行緒的 `errno`（`errno_slot` 回的指標在執行緒活著時都有效）；管線滿了或沒開，寫不進去都不理。
     // write 會改 `errno`，被打斷的那段程式可能正要讀它（判斷 `EAGAIN`），所以存起來、寫完還原。
     unsafe {
         let slot = errno_slot();
@@ -113,15 +113,15 @@ extern "C" fn on_sigterm(_: libc::c_int) {
 #[allow(clippy::disallowed_methods)]
 fn watch_sigterm() -> std::io::Result<OwnedFd> {
     let mut fds: [libc::c_int; 2] = [0; 2];
-    // SAFETY：fds 是兩個 int 的陣列。
+    // SAFETY: `fds` 正好是 `pipe` 要寫的兩個 `c_int`。
     if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
         return Err(std::io::Error::last_os_error());
     }
-    // SAFETY：fds[0] 是 pipe 剛開的，只有這裡擁有。
+    // SAFETY: `fds[0]` 是 `pipe` 剛開的，沒有別人持有，交給 `OwnedFd`。
     let read = unsafe { OwnedFd::from_raw_fd(fds[0]) };
     // 寫端留到行程結束；下面失敗的話行程馬上結束，不另外關。
     for fd in fds {
-        // SAFETY：只改這個 fd 的旗標。
+        // SAFETY: 這幾個 `fcntl` 只收整數；兩個 fd 都還開著。
         let flagged = unsafe {
             let flags = libc::fcntl(fd, libc::F_GETFL);
             libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) == 0
@@ -133,7 +133,7 @@ fn watch_sigterm() -> std::io::Result<OwnedFd> {
         }
     }
     TERM_FD.store(fds[1], Ordering::SeqCst);
-    // SAFETY：handler 只做 write 與存取 `errno`。
+    // SAFETY: `on_sigterm` 的簽名是 `signal` 要的 `extern "C" fn(c_int)`，裡面只做 `write` 與存取 `errno`；它要用的 `TERM_FD` 上一行已經設好。
     let installed = unsafe {
         libc::signal(
             libc::SIGTERM,
@@ -262,7 +262,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
     if let Some(notice) = confinement_notice() {
         say!("{notice}");
     }
-    // SAFETY：fd 0、1 是監督行程接好的控制通道，整個行程只有這裡拿它們。
+    // SAFETY: fd 0、1 是監督行程接好的控制通道，整個行程只有這裡拿它們。
     let mut control = unsafe {
         Chan::from_fds(
             OwnedFd::from_raw_fd(0),
@@ -394,7 +394,7 @@ impl Composition {
                 }
             });
             let n = libc::nfds_t::try_from(fds.len()).unwrap_or(libc::nfds_t::MAX);
-            // SAFETY：fds 是一段 pollfd。
+            // SAFETY: 指標出自 `fds`，`n` 是它的長度，呼叫期間沒有別人借它。
             unsafe { libc::poll(fds.as_mut_ptr(), n, ms) };
             if fds[2].revents != 0 {
                 say!("收到 SIGTERM");
@@ -433,7 +433,7 @@ impl Composition {
     fn wind_down(&mut self, term_seen: bool) {
         if term_seen {
             let mut sink = [0u8; 16];
-            // SAFETY：sink 是一段可寫的緩衝；這條讀端是非阻塞的，沒有東西可讀就回 -1。
+            // SAFETY: 指標與長度出自本地的 `sink`；這條讀端由 `self.term` 持有，是非阻塞的，沒有東西可讀就回 -1。
             unsafe { libc::read(self.term.as_raw_fd(), sink.as_mut_ptr().cast(), sink.len()) };
         }
         let Some(kernel) = self.kernel.as_mut() else {
@@ -460,7 +460,7 @@ impl Composition {
                     .unwrap_or(50)
             });
             let n = libc::nfds_t::try_from(fds.len()).unwrap_or(libc::nfds_t::MAX);
-            // SAFETY：fds 是一段 pollfd。
+            // SAFETY: 指標出自 `fds`，`n` 是它的長度，呼叫期間沒有別人借它。
             unsafe { libc::poll(fds.as_mut_ptr(), n, ms) };
             if fds[0].revents != 0 {
                 say!("收尾期間又收到 SIGTERM，不等了");
