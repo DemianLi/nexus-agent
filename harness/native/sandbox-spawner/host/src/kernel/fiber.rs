@@ -107,6 +107,8 @@ pub(crate) struct Fiber {
     pub denied_seen: Vec<u64>,
     /// [`Kernel::revoke`] 標的：不管 epoch 有沒有變，這次一定要卸載再重新 apply。卸載走完就清掉。
     pub stale: bool,
+    /// 提交切換時，等待中的與預計會停在等待的列：起著的先卸載，等這一輪的卸載都傳開了才再看依賴。
+    pub parked: bool,
 }
 
 impl Fiber {
@@ -148,16 +150,17 @@ impl Fiber {
             ambiguous_seen: Vec::new(),
             denied_seen: Vec::new(),
             stale: false,
+            parked: false,
         }
     }
 
-    fn optional(&self, name: &str) -> bool {
+    pub fn optional(&self, name: &str) -> bool {
         self.spec
             .as_ref()
             .is_some_and(|spec| spec.inject.iter().any(|i| i.optional && i.name == name))
     }
 
-    fn provisions(&self) -> impl Iterator<Item = u64> + '_ {
+    pub fn provisions(&self) -> impl Iterator<Item = u64> + '_ {
         self.entries.iter().filter_map(|e| match e {
             Entry::Provision(uid) => Some(*uid),
             _ => None,
@@ -283,6 +286,19 @@ impl Kernel {
         });
         uids.sort_unstable();
         uids
+    }
+
+    /// 這個候選因為哪些選配依賴還在等這次的候選提供，先不 apply。
+    pub(crate) fn awaited_optionals(&self, id: FiberId) -> Vec<String> {
+        let Some(f) = self.fiber(id).filter(|f| f.state == State::Pending) else {
+            return Vec::new();
+        };
+        f.inject
+            .iter()
+            .filter(|(name, _)| f.optional(name) && self.awaits_candidate(id, name))
+            .filter(|decl| matches!(self.resolve(id, decl), Resolve::Missing))
+            .map(|(name, _)| name.clone())
+            .collect()
     }
 
     /// 綁定還有效就沿用：實體還在、提供者 ACTIVE、接線沒改指別處。授權與版本範圍看的是實體與消費者的固定屬性，
@@ -417,7 +433,7 @@ impl Kernel {
         let sealed = self.is_sealed(id);
         let f = self.fiber(id)?;
         let torn_down_by_seal = sealed && f.parent.is_some();
-        if !f.alive || f.error.is_some() || f.disabled.is_some() || torn_down_by_seal {
+        if !f.alive || f.parked || f.error.is_some() || f.disabled.is_some() || torn_down_by_seal {
             return None;
         }
         let mut epoch = Vec::new();
@@ -425,6 +441,9 @@ impl Kernel {
         let mut missing = false;
         for decl in &decls {
             let required = !self.fiber(id)?.optional(&decl.0);
+            if !required && self.given_up(id, &decl.0) {
+                continue;
+            }
             match self.resolve(id, decl) {
                 Resolve::Found(uid) => {
                     epoch.push(uid);
@@ -432,7 +451,7 @@ impl Kernel {
                         f.ambiguous_seen.retain(|s| *s != decl.0);
                     }
                 }
-                Resolve::Missing => missing |= required,
+                Resolve::Missing => missing |= required || self.awaits_candidate(id, &decl.0),
                 Resolve::Mismatch(uid) => {
                     missing |= required;
                     self.report_mismatch(id, decl, uid);

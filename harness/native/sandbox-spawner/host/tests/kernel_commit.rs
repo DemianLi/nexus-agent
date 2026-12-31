@@ -325,7 +325,8 @@ fn a_healthy_candidate_takes_over_and_the_old_one_goes_after_the_switch() {
     assert_eq!(k.state(old_provider), None);
     assert_eq!(k.state(leaf_a), None, "樹上沒有了的列在切換時收掉");
     assert_eq!(k.service::<Counter>().unwrap().0, 2, "名字表指向新版");
-    assert_eq!(k.state(consumer), Some(State::Active));
+    assert_eq!(k.state(consumer), None, "依賴者跟著重建，舊的收掉");
+    assert_eq!(k.state(find(&k, "consumer")), Some(State::Active));
 
     let candidate_active = status_at(&events, new_provider, State::Active).expect("候選 ACTIVE");
     let committed = position(&events, is_committed).expect("切換");
@@ -337,8 +338,11 @@ fn a_healthy_candidate_takes_over_and_the_old_one_goes_after_the_switch() {
         "舊的在切換之後才卸載：{events:?}"
     );
     assert!(committed < leaf_unloading, "{events:?}");
-    let reloaded = status_at(&events, consumer, State::Unloading).expect("依賴者重載");
-    assert!(committed < reloaded, "依賴者在切換之後才重載：{events:?}");
+    let reloaded = status_at(&events, consumer, State::Unloading).expect("舊的依賴者卸載");
+    assert!(
+        committed < reloaded,
+        "舊的依賴者在切換之後才卸載：{events:?}"
+    );
     assert!(
         reloaded < old_unloading
             || status_at(&events, old_provider, State::Disposed).unwrap() > reloaded,

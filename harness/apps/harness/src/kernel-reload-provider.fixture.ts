@@ -1,8 +1,10 @@
 /**
- * 只在測試用的 `v2` 插件：提供 `kernelGreeter`，工具名照設定的 `label`。
+ * 只在測試用的 `v2` 插件：提供 `kernelGreeter`，工具名照設定的 `label`；`delayMs` 是 `apply` 前先等多久。
  *
  * @module
  */
+
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { createEchoTool } from '@nexus/plugin-echo';
 import { defineHandle, defineManifestV2, defineProvide, definePluginV2 } from '@nexus/sdk/v2';
@@ -15,7 +17,10 @@ import type { Greeter } from './kernel-service-provider.fixture.js';
 export const RELOAD_PROVIDER_ID = 'reload-provider';
 export const providerTool = (label: string): string => `reload_provider_${label}`;
 
-export const configSchema = z.strictObject({ label: z.string() });
+export const configSchema = z.strictObject({
+  label: z.string(),
+  delayMs: z.number().optional(),
+});
 
 const tools = defineHandle<ToolRegistry>()('tools', '^2.5.0');
 
@@ -33,7 +38,8 @@ export const manifest = defineManifestV2({
 
 export const { apply } = definePluginV2({
   manifest,
-  apply(handles, config) {
+  async apply(handles, config) {
+    if (config.delayMs !== undefined) await sleep(config.delayMs);
     handles.tools.register({ ...createEchoTool(config.label), name: providerTool(config.label) });
     return { [GREETER_SERVICE]: { greet: (name: string) => `${config.label} ${name}` } };
   },
