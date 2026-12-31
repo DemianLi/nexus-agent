@@ -2204,34 +2204,45 @@ mod calls {
             );
         }
 
+        /// 第一條連線每次叫不同的方法名；後兩條各反覆叫同一個真的方法，中間穿插新連線的 `after-N`，回報才認得出是第幾次。
+        /// 宿主先回客戶端再送回報，所以讀到回覆時回報可能還沒到：要的逐則等，沒有多出來的靠最後那條壞框的 `violation` 排在所有回報後面來驗。
         #[test]
         fn 同一條連線反覆被拒_稽核只寫第_1_2_4_8_16_次_每次都照樣回_denied() {
-            let fake = fake(&["a"]);
-            let (mut host, socket) = composition_only_host("mcp-denied-cap", Role::Conversation);
-            let mut stream = connect(&socket);
-            for id in 1..=20 {
-                let refused = open_refused(&mut stream, id, &server(fake.port));
-                assert_eq!(refused.code, ErrorCode::Denied, "第 {id} 次：{refused:?}");
+            fn denied(stream: &mut UnixStream, id: u64, method: &str) {
+                call_to(stream, id, SERVICE, method, "{}");
+                let (pieces, outcome) = read_pieces(stream, id, |_| false);
+                assert!(pieces.is_empty(), "{method}：{pieces:?}");
+                let refused = outcome.expect("要收尾").expect_err("要被拒");
+                assert_eq!(refused.code, ErrorCode::Denied, "{method}：{refused:?}");
             }
-            std::thread::sleep(Duration::from_millis(300));
-            let reports = host.reports_so_far();
-            assert_eq!(
-                reports.len(),
-                5,
-                "20 次只該有第 1、2、4、8、16 次的回報：{reports:?}"
-            );
-            assert!(reports
-                .iter()
-                .all(|r| matches!(r, HostReport::Denied { .. })));
-            let mut second = connect(&socket);
-            let again = open_refused(&mut second, 1, &server(fake.port));
-            assert_eq!(again.code, ErrorCode::Denied);
-            std::thread::sleep(Duration::from_millis(300));
-            assert_eq!(
-                host.reports_so_far().len(),
-                1,
-                "新的一條連線從 1 重算，第一次照報"
-            );
+            let (mut host, socket) = composition_only_host("mcp-denied-cap", Role::Conversation);
+            let mut first = connect(&socket);
+            for id in 1..=20 {
+                denied(&mut first, id, &format!("first-{id}"));
+            }
+            for method in ["open", "call"] {
+                let mut again = connect(&socket);
+                for id in 1..=20 {
+                    denied(&mut again, id, method);
+                    if [2, 3, 4, 7, 8, 15, 16].contains(&id) {
+                        denied(&mut connect(&socket), 1, &format!("after-{id}"));
+                    }
+                }
+            }
+            let mut expected = vec!["first-1", "first-2", "first-4", "first-8", "first-16"];
+            for method in ["open", "call"] {
+                expected.extend([method, method, "after-2", "after-3", method, "after-4"]);
+                expected.extend(["after-7", method, "after-8", "after-15", method, "after-16"]);
+            }
+            for expected in expected {
+                match host.report() {
+                    Some(HostReport::Denied { method, .. }) => {
+                        assert_eq!(String::from_utf8_lossy(&method), expected);
+                    }
+                    other => panic!("要 {expected} 的 denied，收到 {other:?}"),
+                }
+            }
+            assert_nothing_reported_before_a_bad_frame(&socket, &mut host, 9);
         }
 
         #[test]
