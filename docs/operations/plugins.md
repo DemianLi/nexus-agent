@@ -52,7 +52,7 @@
 sudo jq '.rows[] | select(.sync != "same")' /var/lib/nexus-agent/plugin-snapshot.json
 ```
 
-`next-thread` 是新對話就會用，`restart` 是要重啟 serve。組合模式（Linux 出貨就是）下，沒停用的 MCP 列只要改過設定、是新增的、啟動時停用現在啟用，或停用同名的另一列之後由它接手，就是 `restart`。
+`next-thread` 是新對話就會用，`restart` 是要重啟 serve。組合模式（Linux 出貨就是）下，沒停用的 MCP 列只要改過設定、是新增的、啟動時停用現在啟用，或同名的第一列停用或改名後由它接手，就是 `restart`。
 
 ## 停用或啟用一列
 

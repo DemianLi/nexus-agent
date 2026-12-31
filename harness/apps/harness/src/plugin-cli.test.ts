@@ -308,7 +308,7 @@ describe('MCP 列的生效時機（#4181）', () => {
   it('停用同名的第一列：講另一列要重啟才會連到自己的網址', async () => {
     const text = await disableFirst(MCP_ROW + twinRow('notes'));
     expect(text).toContain(TAKEOVER);
-    expect(text).toContain('"mcp2"');
+    expect(text).toContain('"mcp2" 與停用的');
   });
 
   it('三列同名連停兩列：講的是啟動時收的不是接手那一列的話', async () => {
@@ -319,6 +319,15 @@ describe('MCP 列的生效時機（#4181）', () => {
     const text = [...out, ...err].join('\n');
     expect(text).toContain('啟動時收的不是 "mcp3" 的話');
     expect(text).toContain(TAKEOVER);
+  });
+
+  it('接手的列沒寫 id：警告用模組名稱呼它', async () => {
+    const text = await disableFirst(
+      MCP_ROW + twinRow('notes').replace('- id: mcp2\n      name', '- name'),
+    );
+    expect(text).toContain('"@nexus/plugin-mcp" 與停用的 "mcp"');
+    expect(text).toContain('啟動時收的不是 "@nexus/plugin-mcp" 的話');
+    expect(text).not.toContain('undefined');
   });
 
   it('改掉第一列的 serverName 讓另一列接手：沒有停用任何列，不印接手的警告', async () => {

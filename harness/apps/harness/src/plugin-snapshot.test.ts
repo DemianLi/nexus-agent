@@ -147,6 +147,12 @@ describe('組合模式下的 MCP 列（#4181）', () => {
   it.each<[string, string, string, string, boolean?]>([
     ['停用同名的第一列：接手的列待重啟', twin({}), twin({ disabled: true }), 'restart'],
     ['停用又啟用回來', twin({}), twin({}), 'same'],
+    [
+      '第一列改了 serverName：接手的列待重啟',
+      twin({}),
+      twin({}).replace('serverName: notes', 'serverName: renamed'),
+      'restart',
+    ],
     ['重啟之後', twin({ disabled: true }), twin({ disabled: true }), 'same'],
     [
       '啟動時第一列就停用，之後啟用又停用',
