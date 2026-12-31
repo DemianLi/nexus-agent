@@ -204,6 +204,7 @@ describe('接手只照 tree 的回覆', () => {
       { ...active(0), cuts: [cut] },
       { ...active(0), cuts: [cut] },
       { ...active(0), cuts: [wider] },
+      { ...active(0), cuts: [wider, { ...wider, service: 'y' }] },
     ]);
     const told: unknown[] = [];
     one.root.tree.onKernelCut = (event) => told.push(event);
@@ -216,6 +217,8 @@ describe('接手只照 tree 的回覆', () => {
     expect(told).toHaveLength(1);
     await one.load();
     expect(told[1]).toEqual({ id, module, service, cycle: wider.cycle });
+    await one.load();
+    expect(told.slice(2)).toEqual([{ id, module, service: 'y', cycle: wider.cycle }]);
   });
 
   it.each([

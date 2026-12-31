@@ -312,6 +312,9 @@ describe('wireFrontPluginFailures（前台認列、去重、補記）', () => {
     link.up('t4', other.socket);
     await expect.poll(() => other.state.acks).toBe(1);
     expect(warnings).toHaveLength(2);
+    other.outbox.noteCut({ ...CUT, cycle: ['row-b', 'row-c', 'row-a'] });
+    await expect.poll(() => other.state.acks).toBe(2);
+    expect(warnings[2]).toContain('row-b → row-c → row-a → row-b');
     expect(noted).toEqual([]);
   });
 
@@ -334,6 +337,9 @@ describe('wireFrontPluginFailures（前台認列、去重、補記）', () => {
     ['service 是空的', { service: '' }],
     ['cycle 不是陣列', { cycle: 'row-a' as never }],
     ['cycle 裡不是字串', { cycle: [1] as never }],
+    ['cycle 裡是空字串', { cycle: [''] }],
+    ['cycle 裡的 id 太長', { cycle: ['x'.repeat(513)] }],
+    ['service 太長', { service: 'x'.repeat(513) }],
     ['cycle 太長', { cycle: Array.from({ length: 513 }, () => 'row-a') }],
   ])('沒接上的回報看不懂（%s）：不印、不回條，後面的照收', async (_, bad) => {
     const { link, warnings } = wired(KNOWN);

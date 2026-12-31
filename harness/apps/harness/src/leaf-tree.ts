@@ -165,7 +165,7 @@ export class LeafTree implements FunctionPluginHost {
   /** 組合行程每次成功的回覆都帶整份沒接上的選配依賴，這裡只往外講沒講過的。 */
   noteKernelCuts(cuts: readonly KernelCut[]): void {
     for (const { row, service, cycle } of cuts) {
-      const key = JSON.stringify([row, service, cycle]);
+      const key = JSON.stringify([service, cycle]);
       if (this.#toldCuts.has(key)) continue;
       this.#toldCuts.add(key);
       const module = this.#modules.get(treeId(row)) ?? row;

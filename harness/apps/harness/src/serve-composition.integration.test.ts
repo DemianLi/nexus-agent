@@ -16,6 +16,7 @@ import { fetchWithCookie, foldTurn, loginToServe } from './fixtures.js';
 import { freePort } from './free-port.fixture.js';
 import { DEV_ONLY_NOTICE } from './process-launcher.js';
 import { PROCESS_SHUTDOWN_TIMEOUT_MS } from './process-shutdown.js';
+import { ring, ringPatch } from './kernel-ring.fixture.js';
 import { appendRaw, seedHomePatch } from './plugin-journal.fixture.js';
 import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
 import type { PluginSnapshot } from './plugin-snapshot.js';
@@ -388,6 +389,23 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
     signalPid(started.pid, 'SIGTERM');
     expect(await started.exited).toBe(0);
   }, 180_000);
+
+  it('兩顆插件互相選配：每條對話都答得出來，日誌講一次哪一條沒接上（#4699）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'nexus-serve-ring-'));
+    temps.trackTemp(dir);
+    const patch = join(dir, 'ring.yml');
+    writeFileSync(patch, ringPatch(dir, [ring('ring-a', 'ring-b'), ring('ring-b', 'ring-a')]));
+    const started = await start(['--patch', patch]);
+    for (const thread of ['thread-ring-1', 'thread-ring-2']) {
+      expect(replies(await turnIn(started, thread))).toEqual(['組合路徑答得出來。']);
+    }
+    const told = started
+      .log()
+      .split('\n')
+      .filter((line) => line.includes('[清單]') && line.includes('ring-b → ring-a → ring-b'));
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain('ring-b 的選配依賴 ring-a.svc');
+  }, 120_000);
 
   it('組合路徑的對照快照：改了 MCP 列是 restart（#4181）', async () => {
     const config = (path: string): Record<string, unknown> => ({

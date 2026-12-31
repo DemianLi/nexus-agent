@@ -761,6 +761,61 @@ fn only_dependencies_that_could_bind_count() {
     }
 }
 
+/// 兩列宣告同一個服務：先問到的那一列走不回來，圈在第二列上，照樣要切。
+#[test]
+fn every_row_that_declares_the_service_is_searched_for_a_cycle() {
+    let tree = [
+        decl("a", &[]),
+        decl("a", &[("b", Required)]),
+        optional("b", "a"),
+    ];
+    let (mut k, _) = fresh();
+    k.load(k.root(), &rows(&tree)).unwrap();
+    assert_eq!(cuts(&k), ["b 不接 a：b → a"]);
+}
+
+/// group 裡被切的標記跟著它記下的列走：提交換過清單之後，group 自己重起也不會繞回去。
+#[test]
+fn a_group_that_restarts_keeps_its_cuts() {
+    let mut order = in_order(&NAMES);
+    let tree = vec![
+        row(&optional("a", "b")),
+        group("g", None, false, vec![row(&optional("b", "a"))]),
+    ];
+    let (mut k, now) = fresh();
+    k.commit(&Tree::new(tree.clone())).unwrap();
+    assert!(drive(&mut k, now, &mut order));
+    k.commit(&Tree::new(tree)).unwrap();
+    assert!(drive(&mut k, now, &mut order));
+    let before = shape(&k);
+    let g = find(&k, "g");
+    k.revoke(&[g]);
+    assert!(drive(&mut k, now, &mut order), "group 重起之後停不下來");
+    assert_eq!(shape(&k), before);
+}
+
+/// 每一批各算各的，用掛上去那一層的主體；切掉的累加。
+#[test]
+fn each_load_adds_its_own_cuts_under_the_subject_it_is_loaded_into() {
+    let mut order = in_order(&NAMES);
+    let (mut k, now) = fresh();
+    let first = vec![
+        row(&optional("c", "d")),
+        row(&optional("d", "c")),
+        group("g", Some("t"), false, vec![]),
+    ];
+    k.load(k.root(), &first).unwrap();
+    assert!(drive(&mut k, now, &mut order));
+    let g = find(&k, "g");
+    let second = vec![
+        row(&optional("a", "b")),
+        group("h", Some("t"), false, vec![row(&optional("b", "a"))]),
+    ];
+    k.load(g, &second).unwrap();
+    assert!(drive(&mut k, now, &mut order), "第二批停不下來");
+    assert_eq!(cuts(&k), ["d 不接 c：d → c", "h/b 不接 a：h/b → a"]);
+}
+
 /// 必要依賴先進圖，選配依賴照列的順序、同一列照宣告的順序：後放的那一條被切。
 #[test]
 fn the_edge_that_is_cut_follows_the_row_order_then_the_declared_order() {

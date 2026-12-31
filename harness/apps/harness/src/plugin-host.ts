@@ -383,10 +383,11 @@ export function describeKernelCut({
   service,
   cycle,
 }: Pick<KernelCutEvent, 'id' | 'service' | 'cycle'>): string {
-  return (
+  const line =
     `${id} 的選配依賴 ${service} 沒接上：${[...cycle, id].join(' → ')} 的依賴繞成一圈，總要有一條不接。` +
-    `${id} 照常掛著，只是用不到 ${service}；自己插入的列可以調先後，換另一列不接`
-  );
+    `${id} 照常掛著，只是用不到 ${service}。圈上還有別的選配依賴時，調列的先後可以換一條不接`;
+  // 名字來自插件的宣告或對話行程的回報，不讓它在日誌裡多出一行。
+  return line.replace(/\p{C}/gu, '\uFFFD');
 }
 
 export interface FunctionPluginHost {

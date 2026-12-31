@@ -425,7 +425,7 @@ export class FrontPluginFailures {
  * - **葉子送來的只當線索**：列 id 要在前台自己（重讀一次）的清單上，不在的丟掉、同一個 id 只講一次；記進紀錄的模組名取前台那份，
  *   不取葉子送的。其餘欄位（階段、原因原文、新掉與否）照收，記不記由紀錄判（`failureTriggerOf`），被攻破的葉子最多讓紀錄多幾筆
  *   只記不折的列，改不了清單。
- * - **選配依賴沒接上的只印進日誌**，同一條（列、服務、圈上的列）只講一次，不管哪一條對話報的。
+ * - **選配依賴沒接上的只印進日誌**，同一條（服務、圈上的列；沒接上的是圈的第一列）只講一次，不管哪一條對話報的。
  * - **`self-disabled` 同一個行程同一列只收一筆**：這一種沒有鎖裡的去重，擋住葉子灌紀錄。
  * - **對話行程結束時前台重讀一次清單補記**：留著的只活在那個行程的記憶體，行程在送出之前就死掉的那一筆送不到，
  *   必掛的列掉了的那一筆就是這樣漏的。`evicted`、`shutdown` 是正常收掉，不重讀。
@@ -465,10 +465,10 @@ export function wireFrontPluginFailures(
     }
     if (frame.kind === 'cut') {
       const cut = { id: frame.row.id, service: frame.service, cycle: frame.cycle };
-      const key = JSON.stringify([cut.id, cut.service, cut.cycle]);
+      const key = JSON.stringify([cut.service, cut.cycle]);
       if (toldCuts.has(key) || toldCuts.size >= MAX_TOLD_CUTS) return;
       toldCuts.add(key);
-      warn(`[清單] ${describeKernelCut(cut).replace(/\p{C}/gu, '\uFFFD')}`);
+      warn(`[清單] ${describeKernelCut(cut)}`);
       return;
     }
     if (frame.kind === 'failed') {
