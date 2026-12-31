@@ -11,6 +11,8 @@ import {
   truncateSync,
   writeFileSync,
 } from 'node:fs';
+import { once } from 'node:events';
+import { Worker } from 'node:worker_threads';
 import { join } from 'node:path';
 import * as sqlite from 'node:sqlite';
 
@@ -790,6 +792,41 @@ describe('表的檔', () => {
     expect(asked(table)).toEqual(['甲']);
   });
 
+  it('開檔時別的連線短暫在讀：等它放開，建表成功', async () => {
+    const home = new Home();
+    home.write('a', one('甲'));
+    // 建表是同步的、佔著這條執行緒，鎖要由另一條執行緒拿著、自己放開。
+    const reader = new Worker(
+      `const { workerData, parentPort } = require('node:worker_threads');
+      const db = new (require('node:sqlite').DatabaseSync)(workerData);
+      db.exec('BEGIN; SELECT * FROM sqlite_schema');
+      parentPort.postMessage('locked');
+      setTimeout(() => db.close(), 500);`,
+      { eval: true, workerData: home.file },
+    );
+    const exited = once(reader, 'exit');
+    await once(reader, 'message');
+    const table = home.open();
+    await table.sync();
+    expect(asked(table)).toEqual(['甲']);
+    await exited;
+  });
+
+  it('開檔時別人一直在讀：等到上限就拋，拋的不是「壞了」', () => {
+    const home = new Home();
+    const other = new sqlite.DatabaseSync(home.file);
+    other.exec('BEGIN; SELECT * FROM sqlite_schema');
+    let failure: unknown;
+    try {
+      home.open();
+    } catch (error) {
+      failure = error;
+    }
+    other.close();
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).not.toBeInstanceOf(TurnTableCorruptError);
+  }, 20_000);
+
   it('別人鎖著表檔：拋的不是「壞了」，表原封不動，放開之後接著用', async () => {
     const home = new Home();
     home.write('a', one('甲'));
@@ -814,7 +851,7 @@ describe('表的檔', () => {
     home.read.length = 0;
     await home.open().sync();
     expect(home.read).toEqual([]);
-  });
+  }, 20_000); // `sync` 會先等滿連線的等鎖時間才拋。
 
   it('索引壞了，SQLite 報的是延伸錯誤碼：一樣認得出是表壞了', async () => {
     const home = new Home();
