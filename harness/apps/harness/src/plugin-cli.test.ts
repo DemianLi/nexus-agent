@@ -282,6 +282,43 @@ describe('MCP 列的生效時機（#4181）', () => {
     );
   });
 
+  const twinRow = (serverName: string): string =>
+    MCP_ROW.replace('id: mcp', 'id: mcp2')
+      .replace('serverName: notes', `serverName: ${serverName}`)
+      .replace('- insert:\n', '');
+  const TAKEOVER = '要重啟 serve 才會連到自己的網址';
+
+  async function disableFirst(rows: string, patch?: string): Promise<string> {
+    const { dir, env } = home();
+    seedHomePatch(dir, rows);
+    const flags: string[] = [];
+    if (patch !== undefined) {
+      const file = join(temps.tempDir('nexus-plugin-cli-patch-'), 'p.yml');
+      writeFileSync(file, patch);
+      flags.push('--patch', file);
+    }
+    const { code, out, err } = await run(['disable', 'mcp', ...flags], env);
+    expect(code, err.join('\n')).toBe(0);
+    const text = [...out, ...err].join('\n');
+    expect(text).not.toContain('127.0.0.1');
+    return text;
+  }
+
+  it('停用同名的第一列：講另一列要重啟才會連到自己的網址', async () => {
+    const text = await disableFirst(MCP_ROW + twinRow('notes'));
+    expect(text).toContain(TAKEOVER);
+    expect(text).toContain('"mcp2"');
+  });
+
+  it.each<[string, string, string?]>([
+    ['沒有同名的列', MCP_ROW + twinRow('other')],
+    ['composition 關著', MCP_ROW + twinRow('notes'), 'mode: per-thread'],
+  ])('停用第一列，%s：不提重啟', async (_name, rows, config) => {
+    const patch =
+      config === undefined ? undefined : `- id: process-model\n  config:\n    ${config}\n`;
+    expect(await disableFirst(rows, patch)).not.toContain(TAKEOVER);
+  });
+
   it('組合模式開著，不是 MCP 的列改設定照舊是新對話生效', async () => {
     const { env } = home();
     const { code, out } = await run(

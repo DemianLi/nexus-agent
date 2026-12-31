@@ -33,6 +33,30 @@ function mcpRows(entries: readonly ConfigEntry[]): Map<string, Fields[]> {
 }
 
 /**
+ * @param entries - 疊好的清單。
+ * @returns 名字 → 宿主名單取的那一列（收的列同 {@link hostMcpServers}，同名的取第一列）。
+ */
+export function hostListedEntries(
+  entries: readonly ConfigEntry[],
+): ReadonlyMap<string, ConfigEntry> {
+  const listed = new Map<string, ConfigEntry>();
+  for (const entry of entries) {
+    if (entry.name !== MCP_PLUGIN_NAME || entry.disabled === true) continue;
+    const name = mcpServerName(entry);
+    if (name !== undefined && !listed.has(name)) listed.set(name, entry);
+  }
+  return listed;
+}
+
+/** MCP 列進宿主名單用的名字；`config` 不是物件或 `serverName` 不是字串就沒有。 */
+export function mcpServerName(entry: ConfigEntry): string | undefined {
+  const { config } = entry;
+  return isFields(config) && typeof config['serverName'] === 'string'
+    ? config['serverName']
+    : undefined;
+}
+
+/**
  * @param entries - 疊好的清單，啟動時掉了的列也在。
  * @returns 設定裡的每一台：沒停用、`serverName` 是字串的，掛不掛得上都算。
  */
