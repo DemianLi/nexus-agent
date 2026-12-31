@@ -3,6 +3,7 @@
 
 ["model/nexus-core.toml"]
 built = [
+    "G-ci-plan-model",
     "G-docs-layout",
     "G-durable-before-run",
     "G-fmt-checks",
@@ -20,7 +21,7 @@ built = [
 canary = 0
 clauses = 0
 consistency = 0
-coverage = 7
+coverage = 6
 files = 0
 mece = 0
 oracle = 0

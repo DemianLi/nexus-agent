@@ -43,6 +43,8 @@ cargo run --locked -- --ratchet ratchet.toml --write-ratchet model/nexus-core.to
 
 今天的日期取自系統時間（UTC）；設 `STANDARD_CHECK_TODAY=YYYY-MM-DD` 可以指定。
 
+`model/ci-triggers.toml` 是已建護欄在 CI 的時機，這支工具不讀，由 [`test_guardrail_triggers.py`](../../.github/scripts/test_guardrail_triggers.py) 檢查。
+
 `model/learning/` 是從別的專案學到的例子（rutis 質量規範內部的矛盾），CI 不跑。
 
 ## 它自己也要證明會紅
