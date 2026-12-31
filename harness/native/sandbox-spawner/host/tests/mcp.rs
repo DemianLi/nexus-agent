@@ -748,6 +748,7 @@ mod pool {
             loud("refused"),
             loud("refused"),
             loud("not refused"),
+            loud("not refused"),
             loud("refused"),
             loud("refused"),
         ]);
@@ -758,6 +759,7 @@ mod pool {
             ("第一次", 0, 2),
             ("同一個原因", 600, 1),
             ("換了原因", 0, 2),
+            ("換了的那個原因", 0, 1),
             ("又換回來，剛才記過", 0, 1),
             ("離第一次過了間隔，離上一次還沒", 600, 2),
         ] {

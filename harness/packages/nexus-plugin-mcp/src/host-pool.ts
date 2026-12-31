@@ -454,7 +454,7 @@ export class HostMcpClient {
   /** 等到有綁定；`signal` 中止或關了回 `undefined`。 */
   #awaitBound(signal: AbortSignal): Promise<number | undefined> {
     // 沒人等的時候間隔已經拉長，有呼叫進來就從頭算，不然短的額度等不到第二次。
-    if (this.#waiters.size === 0) this.#retryMs = REBIND_RETRY_MS;
+    this.#retryMs = REBIND_RETRY_MS;
     this.#ensureBinding();
     if (this.#bound !== undefined) return Promise.resolve(this.#bound);
     return new Promise((resolve) => {
