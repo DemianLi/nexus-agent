@@ -93,6 +93,12 @@ const region = (dialog: Locator, name: string) => dialog.getByRole('region', { n
 /** 等整頁畫完：最後一塊出來了。 */
 const numbers = (dialog: Locator) => region(dialog, '其他數字').waitFor();
 
+/** 換到已知答案那一段，而且整頁畫完：大數字先出來，排行與趨勢圖晚一輪。 */
+async function knownShown(dialog: Locator): Promise<void> {
+  await expect.poll(() => region(dialog, '提問次數').textContent()).toBe('提問次數10次');
+  await numbers(dialog);
+}
+
 async function custom(dialog: Locator, from: number, to: number): Promise<void> {
   await dialog.getByRole('button', { name: '自訂' }).click();
   await dialog.getByLabel('開始日期').fill(dayOf(from));
@@ -136,7 +142,7 @@ test('已知答案的一組：數字、排行、圖上每一格都對；兩種�
   await eachMode(async (page, snap) => {
     const dialog = await openStats(page, seen.length === 0 ? E2E_ACCOUNT : BUYER);
     await custom(dialog, FIRST, LAST);
-    await expect.poll(() => region(dialog, '提問次數').textContent()).toBe('提問次數10次');
+    await knownShown(dialog);
     expect(await region(dialog, '使用人數').textContent()).toBe('使用人數帳號 3 人嵌入 1 人');
     expect(await region(dialog, '順利完成比例').textContent()).toBe('順利完成比例80%8／10');
     expect(await region(dialog, '無法回答率').textContent()).toBe('無法回答率25%2／8部分回答1');
@@ -166,7 +172,7 @@ test('已知答案的一組：數字、排行、圖上每一格都對；兩種�
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const dialog = await openStats(await context.newPage(), BUYER);
   await custom(dialog, FIRST, LAST);
-  await expect.poll(() => region(dialog, '提問次數').textContent()).toBe('提問次數10次');
+  await knownShown(dialog);
   const strip = (text: string | null) => text?.replace(/統計到 .*?重新整理/u, '');
   expect(strip(await dialog.getByRole('tabpanel').textContent())).toBe(strip(seen[0]!));
 });
@@ -178,7 +184,7 @@ test('每一個題數點過去都一樣多：開發者管理員全看得到，�
     ).newPage();
     const dialog = await openStats(page, account);
     await custom(dialog, FIRST, LAST);
-    await expect.poll(() => region(dialog, '提問次數').textContent()).toBe('提問次數10次');
+    await knownShown(dialog);
     const counts = dialog.getByRole('button', { name: /到對話檢索查看$/u });
     const total = await counts.count();
     expect(total).toBeGreaterThan(20);
@@ -254,6 +260,7 @@ test('把沒答的更正成有答：回到統計就變 1／8', async () => {
   const dialog = await openStats(page, BUYER);
   await custom(dialog, FIRST, LAST);
   await expect.poll(() => region(dialog, '無法回答率').textContent()).toMatch(/2／8/u);
+  await numbers(dialog);
   await dialog.getByRole('button', { name: /^法規與政策無法回答 1 題/u }).click();
   await dialog.getByRole('button', { name: /命中 1 題/u }).click();
   await dialog.getByRole('button', { name: `更正標籤：${UNANSWERED}` }).click();
@@ -271,6 +278,7 @@ test('按圖上的一天，回統計再到檢索：日期、題數與截止時�
   ).newPage();
   const dialog = await openStats(page, E2E_ACCOUNT);
   await custom(dialog, FIRST, LAST);
+  await knownShown(dialog);
   const bar = dialog.getByRole('button', { name: new RegExp(`^${slashed(LAST)}：4 次`, 'u') });
   expect(await drill(dialog, bar)).toBe(4);
   const kept = async () => {
