@@ -45,8 +45,8 @@ while IFS= read -r line; do
       if [ -n "$LIST_ERR_AFTER" ]; then : > "$LIST_ERR_AFTER"; fi
       printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"echo","inputSchema":{"type":"object"}},{"name":"arm","inputSchema":{"type":"object"}}]}}\n' "$id"; fi;;
     *'"method":"tools/call"'*)
-      # `DIE_ON_CALL`：第一次收到呼叫就 `kill -9` 自己。
-      if [ -n "$DIE_ON_CALL" ] && [ ! -e "$DIE_ON_CALL" ]; then : > "$DIE_ON_CALL"; kill -9 $$; fi
+      # `DIE_ON_CALL`：第一次收到呼叫就在 stderr 寫一行（帶憑證值），再 `kill -9` 自己。
+      if [ -n "$DIE_ON_CALL" ] && [ ! -e "$DIE_ON_CALL" ]; then : > "$DIE_ON_CALL"; echo "dying token=$FAKE_SECRET" >&2; kill -9 $$; fi
       # 卡死：之後照讀 stdin、什麼都不回（`3>&1` 把宿主讀的 stdout 管線留著，宿主讀不到 EOF）。記號檔在了就不再卡，所以只有第一代卡。
       # 卡死之後讀到的 stdin 寫進 `STALL_LOG`（沒給就丟掉），測試數宿主又送了什麼。
       if [ -n "$STALL_ONCE" ] && [ ! -e "$STALL_ONCE" ]; then : > "$STALL_ONCE"; exec cat 3>&1 > "${STALL_LOG:-/dev/null}"; fi
@@ -918,6 +918,50 @@ mod bridge {
 
         bridge.send(Command::Shutdown);
         wait_for(&bridge, |o| matches!(o, Outcome::Closed));
+        for file in [&pid_file, &child_file, &mark] {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+
+    /// 主行程在 stderr 寫一行再死、子行程還握著 stdout：判卡死那條路的日誌也要有那一行，憑證值遮掉，一次重啟只有一份。
+    /// 新的一代由宿主關池收掉，不是斷線，不記。
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn 判卡死收掉的_server_日誌帶一份遮過的_stderr_尾段() {
+        let pid_file = pid_file("stalled-tail");
+        let child_file = format!("{pid_file}.child");
+        let mark = format!("{pid_file}.died");
+        for file in [&pid_file, &child_file, &mark] {
+            let _ = std::fs::remove_file(file);
+        }
+        let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+        let config = liveness_config(
+            &pid_file,
+            1000,
+            &[
+                ("HOLD_STDOUT", &child_file),
+                ("DIE_ON_CALL", &mark),
+                ("STDERR_LINE", "up"),
+            ],
+        );
+        open(&bridge, &config).expect("連得上");
+
+        send_call(&bridge, 10);
+        let (_, mut lines) = wait_logging(
+            &bridge,
+            |o| matches!(o, Outcome::Log { line, .. } if line.contains("reconnected")),
+        );
+        bridge.send(Command::Shutdown);
+        lines.extend(wait_logging(&bridge, |o| matches!(o, Outcome::Closed)).1);
+
+        assert!(lines.iter().any(|l| l == STALLED), "{lines:?}");
+        let tails: Vec<_> = lines.iter().filter(|l| l.contains("stderr 尾段")).collect();
+        assert_eq!(
+            tails,
+            [r#"stdio server "fake" 的連線斷了；stderr 尾段（遮過）："up\ndying token=***""#],
+            "{lines:?}"
+        );
+        assert!(!lines.iter().any(|l| l.contains(SECRET)), "{lines:?}");
         for file in [&pid_file, &child_file, &mark] {
             let _ = std::fs::remove_file(file);
         }

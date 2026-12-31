@@ -14,6 +14,7 @@ use std::any::type_name;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -447,6 +448,8 @@ pub struct Generation {
     /// 喊停之後服務迴圈沒結束：叫背景 task 不等它，直接收子行程。
     force: Arc<Notify>,
     lost: Arc<Notify>,
+    /// 呼叫端判了斷線：[`assemble`] 的背景 task 收完子行程後據此記 stderr 尾段。
+    judged: Arc<AtomicBool>,
 }
 
 /// 喊停之後等服務迴圈結束的上限。迴圈卡在寫 stdin（server 不讀、管線積滿）時喊停叫不動它，要先收子行程、把管線弄斷它才會結束。
@@ -477,7 +480,7 @@ impl pool::Generation for Generation {
         let mut closed = self.closed.clone();
         tokio::select! {
             _ = closed.wait_for(|c| *c) => {}
-            _ = self.lost.notified() => {}
+            _ = self.lost.notified() => self.judged.store(true, Ordering::Release),
         }
     }
 
@@ -684,7 +687,8 @@ struct Died {
 }
 
 /// 握手完的服務變成一代：背景 task 等服務迴圈結束，通報 `closed`，再收子行程（有的話），通報 `reaped`。
-/// 服務迴圈是因為 transport 關了才結束（不是這邊喊停或強制收），算 server 自己斷掉：收完子行程後，在日誌記一筆帶 stderr 尾段的錯誤。
+/// server 自己斷掉（服務迴圈因為 transport 關了才結束），或呼叫端判了斷線（探活判卡死）才收的：收完子行程後，在日誌記一筆帶 stderr 尾段的錯誤。
+/// 停用、換監督者、關池收的不記。
 fn assemble(
     running: rmcp::service::RunningService<RoleClient, InitializeRequestParams>,
     child: Option<(stdio::ChildGuard, Died)>,
@@ -695,6 +699,8 @@ fn assemble(
     let (reaped_tx, reaped) = watch::channel(child.is_none());
     let force = Arc::new(Notify::new());
     let forced = Arc::clone(&force);
+    let judged = Arc::new(AtomicBool::new(false));
+    let lost = Arc::clone(&judged);
     tokio::spawn(async move {
         let dropped = tokio::select! {
             quit = running.waiting() => matches!(quit, Ok(QuitReason::Closed)),
@@ -704,7 +710,7 @@ fn assemble(
         if let Some((child, died)) = child {
             stdio::reap(child).await;
             reaped_tx.send_replace(true);
-            if dropped {
+            if dropped || lost.load(Ordering::Acquire) {
                 died.tail.settled(DRAIN_WAIT).await;
                 if let Some(shown) = died.tail.shown() {
                     (died.log.error)(&format!(
@@ -732,6 +738,7 @@ fn assemble(
         reaped,
         force,
         lost: Arc::default(),
+        judged,
     }
 }
 
