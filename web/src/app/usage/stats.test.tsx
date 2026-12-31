@@ -452,7 +452,7 @@ describe('點過去檢索', () => {
     expect(searched()[1]).toEqual(searched()[0]);
   });
 
-  test('點過去之後在統計換日期：檢索的日期跟著它的結果，不變；下一次點過去才換', async () => {
+  test('點過去之後在統計換日期：檢索的日期與截止時間不變；下一次點過去才換', async () => {
     await open();
     press(/^失敗 1 題/u);
     await screen.findByText('10 題，在 1 段對話裡');
@@ -471,22 +471,125 @@ describe('點過去檢索', () => {
     expect(searched()[1]).toMatchObject({ from: '2026-12-29', outcomes: ['interrupted'] });
   });
 
-  test('點過去之後改了別的條件：日期還是那一天，統計還是整段；之後在統計換日期，兩邊一起換', async () => {
+  /** 檢索那一格寫的日期。 */
+  const chosen = () =>
+    within(screen.getByRole('group', { name: /^日期/u }))
+      .getAllByRole('button', { pressed: true })
+      .map((each) => each.textContent);
+  /** 在統計換日期，再切回檢索。 */
+  const changeInStats = (preset: string) => {
+    fireEvent.click(tab('統計'));
+    press(preset);
+    expect(chosen()).toEqual([preset]);
+    fireEvent.click(tab('對話檢索'));
+  };
+
+  test('點過去、改關鍵字再查，到統計換日期再切回：日期與題數都還是查的時候的；再查也一樣', async () => {
     await open();
+    summary = { turns: 4 };
     press(/^2026\/12\/24：4 次/u);
-    await screen.findByText('10 題，在 1 段對話裡');
+    await screen.findByText('4 題，在 1 段對話裡');
+    summary = { turns: 1 };
     fireEvent.change(screen.getByLabelText('關鍵字'), { target: { value: '特休' } });
     expect(day()).toBe('2026-12-24');
     expect(screen.queryByText(/^只算/u)).toBeNull();
     press('查詢');
-    await waitFor(() => expect(searched()).toHaveLength(2));
-    expect(searched()[1]).toEqual({ from: '2026-12-24', to: '2026-12-24', keyword: '特休' });
-    fireEvent.click(tab('統計'));
-    expect(button('最近 7 天').getAttribute('aria-pressed')).toBe('true');
-    press('今天');
-    fireEvent.click(tab('對話檢索'));
-    expect(button('今天').getAttribute('aria-pressed')).toBe('true');
+    await screen.findByText('1 題，在 1 段對話裡');
+    changeInStats('最近 30 天');
+    expect([chosen(), day()]).toEqual([['自訂'], '2026-12-24']);
+    expect(screen.getByText('1 題，在 1 段對話裡')).toBeTruthy();
+    press('查詢');
+    await waitFor(() => expect(searched()).toHaveLength(3));
+    expect(searched()[2]).toEqual({ from: '2026-12-24', to: '2026-12-24', keyword: '特休' });
+    expect(searched()[1]).toEqual(searched()[2]);
   });
+
+  test('自己查過，到統計換日期再切回：日期與題數都還是查的時候的；再查也一樣', async () => {
+    await open();
+    summary = { turns: 6 };
+    fireEvent.click(tab('對話檢索'));
+    press('查詢');
+    await screen.findByText('6 題，在 1 段對話裡');
+    changeInStats('今天');
+    expect(chosen()).toEqual(['最近 7 天']);
+    expect(screen.getByText('6 題，在 1 段對話裡')).toBeTruthy();
+    press('查詢');
+    await waitFor(() => expect(searched()).toHaveLength(2));
+    expect(searched()).toEqual([WEEK, WEEK]);
+    // 在檢索換日期，統計一起換；之後在統計換，檢索還是自己的。
+    press('最近 30 天');
+    fireEvent.click(tab('統計'));
+    expect(chosen()).toEqual(['最近 30 天']);
+    changeInStats('今天');
+    expect(chosen()).toEqual(['最近 30 天']);
+  });
+
+  test('檢索還沒查過：在統計換日期，檢索跟著換，照新的查', async () => {
+    await open();
+    changeInStats('今天');
+    expect(chosen()).toEqual(['今天']);
+    press('本月');
+    changeInStats('今天');
+    expect(chosen()).toEqual(['今天']);
+    press('查詢');
+    await waitFor(() => expect(searched()).toEqual([{ from: '2026-12-29', to: '2026-12-29' }]));
+  });
+
+  test('隨便按 200 步：檢索的日期沒被人在檢索改過時，寫的就是結果查的那一段', async () => {
+    await open();
+    const RANGES: Record<string, { from: string; to: string }> = {
+      今天: { from: '2026-12-29', to: '2026-12-29' },
+      '最近 7 天': WEEK,
+      '最近 30 天': { from: '2026-11-30', to: '2026-12-29' },
+      本月: { from: '2026-12-01', to: '2026-12-29' },
+    };
+    const shown = () =>
+      RANGES[chosen()[0]!] ?? {
+        from: day(),
+        to: screen.getByLabelText<HTMLInputElement>('結束日期').value,
+      };
+    let seed = 3953;
+    const pick = <T,>(from: readonly T[]): T => {
+      seed = (seed * 48_271) % 2_147_483_647;
+      return from[seed % from.length]!;
+    };
+    /** 結果查的那一段；沒有結果，或之後在檢索改過日期，就沒有得比。 */
+    let answered: object | undefined;
+    let compared = 0;
+    const settle = () => act(async () => void (await new Promise((done) => setTimeout(done, 0))));
+    for (let step = 0; step < 200; step += 1) {
+      const before = searched().length;
+      const inStats = tab('統計').getAttribute('aria-selected') === 'true';
+      const move = pick(
+        inStats ? ['bar', 'count', 'date', 'tab'] : ['search', 'keyword', 'date', 'tab'],
+      );
+      if (move === 'tab') fireEvent.click(tab(inStats ? '對話檢索' : '統計'));
+      else if (move === 'date') {
+        press(pick(Object.keys(RANGES)));
+        if (!inStats) answered = undefined;
+      } else if (move === 'keyword') {
+        const value = String(step);
+        fireEvent.change(screen.getByLabelText('關鍵字'), { target: { value } });
+      } else if (move === 'search') press('查詢');
+      else if (move === 'count') press(/^提問次數 10 題/u);
+      else {
+        press('每週');
+        const bars = screen.queryAllByRole('button', { name: /^2026.*查看$/u });
+        if (bars.length > 0) fireEvent.click(pick(bars));
+      }
+      await settle();
+      await settle();
+      if (searched().length > before) {
+        const { from, to } = searched().at(-1)!;
+        answered = { from, to };
+      }
+      if (tab('對話檢索').getAttribute('aria-selected') === 'true' && answered !== undefined) {
+        compared += 1;
+        expect(shown(), `第 ${String(step)} 步 ${move}`).toEqual(answered);
+      }
+    }
+    expect(compared).toBeGreaterThan(60);
+  }, 60_000);
 
   test('唯讀檢視開著時回統計點別的題數：舊的對話收掉，看得到新的結果', async () => {
     items = [

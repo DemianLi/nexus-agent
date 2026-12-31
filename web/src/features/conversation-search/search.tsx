@@ -46,6 +46,7 @@ const optionsOf = <T extends string>(values: readonly T[], labels: Readonly<Reco
  * @param dateField - 日期那一欄，由頁面給：跟統計共用。
  * @param accounts - 使用者那一欄的建議。
  * @param jump - 從統計的一個題數點過來的：換成一個新的就填好同樣的條件、直接查，日期照它的。
+ * @param onSearch - 按了查詢，照現在的日期查。
  * @param onEdit - 改了條件，跟那個題數不是同一件事了：頁面要把 `jump` 拿掉。
  */
 export function ConversationSearch({
@@ -54,6 +55,7 @@ export function ConversationSearch({
   timeZone,
   accounts,
   jump,
+  onSearch,
   onEdit,
   fetch,
   onSignedOut,
@@ -63,6 +65,7 @@ export function ConversationSearch({
   readonly timeZone: string;
   readonly accounts: readonly string[];
   readonly jump: Jump | undefined;
+  readonly onSearch: () => void;
   readonly onEdit: () => void;
   readonly fetch?: Fetch;
   readonly onSignedOut: () => void;
@@ -135,6 +138,7 @@ export function ConversationSearch({
             className="flex flex-col gap-3"
             onSubmit={(event) => {
               event.preventDefault();
+              onSearch();
               submit(conditions);
             }}
           >

@@ -29,9 +29,9 @@ const TABS: readonly { readonly id: Tab; readonly label: string }[] = [
 
 interface View {
   readonly tab: Tab;
-  /** 兩格共用的日期。 */
+  /** 統計的日期。檢索還沒查過時也用它。 */
   readonly dates: DateChoice;
-  /** 從統計點過去之後，檢索那一格自己的日期：結果是照它查的，統計換了日期也不跟著變。 */
+  /** 檢索查過之後自己的日期：結果是照它查的，在統計換日期不能動到它。 */
   readonly searchDates?: DateChoice;
   readonly jump?: Jump;
 }
@@ -169,12 +169,7 @@ function Tabs({
               {...shared}
               dateField={
                 tab === id &&
-                dateField(dates, (choice) =>
-                  // 檢索還留著點過去的結果，它的日期就不動。
-                  setView((was) =>
-                    was.jump === undefined ? { tab: id, dates: choice } : { ...was, dates: choice },
-                  ),
-                )
+                dateField(dates, (choice) => setView((was) => ({ ...was, dates: choice })))
               }
               active={tab === id}
               dates={range}
@@ -186,11 +181,20 @@ function Tabs({
               {...shared}
               dateField={
                 tab === id &&
-                dateField(searchDates, (choice) => setView({ tab: id, dates: choice }))
+                dateField(searchDates, (choice) =>
+                  setView(({ searchDates: own }) => ({
+                    tab: id,
+                    dates: choice,
+                    ...(own !== undefined && { searchDates: choice }),
+                  })),
+                )
               }
               dates={() => rangeOf(searchDates, timeZone, Date.now())}
               accounts={accounts}
               jump={jump}
+              onSearch={() =>
+                setView((was) => ({ ...was, searchDates: was.searchDates ?? was.dates }))
+              }
               onEdit={() => setView(withoutJump)}
             />
           )}
