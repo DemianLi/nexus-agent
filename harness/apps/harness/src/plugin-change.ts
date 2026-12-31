@@ -192,34 +192,43 @@ function configuresComposition(entries: readonly ConfigEntry[]): boolean {
 }
 
 /**
- * `process-model` 那一列有沒有改動是 serve 還沒重啟套上的。兩個來源：對照快照把那一列標成 `restart`（serve 在改動之後
- * 開過對話）；或快照還沒看到紀錄裡後來那幾筆，而它們改動了那一列（改完還沒開新對話）。沒有快照、讀不懂就當沒有。
+ * `process-model` 那一列有沒有改動是 serve 還沒重啟套上的。啟動之後紀錄動過那一列，就拿現在的覆蓋比啟動時的（改了又
+ * 改回來算沒有）；沒動過才看對照快照有沒有把那一列標成 `restart`（`--patch` 檔改的）。沒有快照、讀不懂就當沒有。
  *
  * `--patch` 檔改了 `process-model` 而 serve 還沒開新對話時看不出來：那一層不進紀錄。
  */
-function processModelPending(
-  env: NodeJS.ProcessEnv,
-  records: readonly JournalRecord[],
-  entries: readonly ConfigEntry[],
-): boolean {
-  const id = entries.find((entry) => entry.name === PROCESS_MODEL_ENTRY_NAME)?.id;
-  if (id === undefined) return false;
+function processModelPending(env: NodeJS.ProcessEnv, records: readonly JournalRecord[]): boolean {
   try {
     const snapshot = JSON.parse(readFileSync(pluginSnapshotPath(env), 'utf8')) as PluginSnapshot;
-    if (snapshot.rows.some((row) => row.id === id && row.sync === 'restart')) return true;
-    const seen = snapshot.layers?.journal?.lastSeq ?? 0;
-    return !isDeepStrictEqual(
-      journalOverrideOf(
-        records.filter((entry) => entry.seq <= seen),
+    const since = snapshot.runningJournalSeq ?? 0;
+    // 出貨清單上這一列的 id；`--patch` 只改得了它、拿不掉它。
+    const id = 'process-model';
+    const touched = records.some(
+      (entry) =>
+        entry.seq > since && OVERRIDE_OPS.has(entry.op) && 'id' in entry && entry.id === id,
+    );
+    if (!touched) return snapshot.rows.some((row) => row.id === id && row.sync === 'restart');
+    const overrideAt = (upTo: number) => {
+      const override = journalOverrideOf(
+        records.filter((entry) => entry.seq <= upTo),
         id,
         PROCESS_MODEL_ENTRY_NAME,
-      ),
-      journalOverrideOf(records, id, PROCESS_MODEL_ENTRY_NAME),
-    );
+      );
+      return { disabled: override?.disabled ?? false, config: override?.config };
+    };
+    return !isDeepStrictEqual(overrideAt(since), overrideAt(Number.MAX_SAFE_INTEGER));
   } catch {
     return false;
   }
 }
+
+/** 紀錄裡改得動一列覆蓋的操作；`rejected`、`failed` 不算。 */
+const OVERRIDE_OPS: ReadonlySet<string> = new Set([
+  'disable',
+  'enable',
+  'config-set',
+  'config-reset',
+]);
 
 /** 試掛期間紀錄被追加時，最多重試幾次。 */
 const TRIAL_RETRY_LIMIT = 5;
@@ -540,7 +549,7 @@ export async function changePlugin(
           (kind === 'mount-restart' && (body.op === 'disable' || body.op === 'enable'));
         // 宿主的名單只在 serve 啟動時寫一次；停用不靠它，新對話照樣生效。
         const hostMatters = name === MCP_PLUGIN_NAME && body.op !== 'disable';
-        const modelPending = hostMatters && processModelPending(env, records, loaded.entries);
+        const modelPending = hostMatters && processModelPending(env, records);
         const hostListed = hostMatters && configuresComposition(loaded.entries);
         effect = overridden
           ? 'overridden'

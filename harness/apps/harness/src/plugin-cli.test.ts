@@ -399,4 +399,63 @@ describe('process-model 待重啟時 MCP 列的生效時機（#4672）', () => {
     await set(env, 'process-model', OFF);
     expect(await set(env, 'mcp', MCP_B)).toContain('新對話生效');
   });
+
+  it.each([
+    ['組合模式開著起', ON, SINGLE],
+    ['組合模式關著起', OFF, ON],
+  ])('%s、改了開過對話又改回來：照舊', async (_name, started, changed) => {
+    const { env, running } = await serving(started);
+    await set(env, 'process-model', changed);
+    await publish(env, running);
+    await set(env, 'process-model', started);
+    expect(await set(env, 'mcp', MCP_B)).not.toContain(PENDING);
+  });
+
+  it('停用 process-model 又啟用：照舊；只停用：要看快照', async () => {
+    const { env } = await serving(OFF);
+    expect((await run(['disable', 'process-model'], env)).code).toBe(0);
+    expect(await set(env, 'mcp', MCP_B)).toContain(PENDING);
+    expect((await run(['enable', 'process-model'], env)).code).toBe(0);
+    expect((await run(['config', 'reset', 'mcp'], env)).out.join('\n')).toContain('新對話生效');
+  });
+
+  it('--patch 檔改了 process-model、serve 開過新對話：要看快照，之後無關的紀錄不改變這一點', async () => {
+    // 啟動前紀錄就有 process-model 那一筆。
+    const { env, running } = await serving(OFF);
+    const patch = join(temps.tempDir('nexus-plugin-cli-patch-'), 'p.yml');
+    writeFileSync(patch, '- id: process-model\n  config:\n    mode: single\n');
+    const loaded = await loadPluginConfig(defaultSources({ serve: true, env, patches: [patch] }));
+    const snapshot = buildPluginSnapshot({
+      running: sourceOf(running),
+      saved: sourceOf(loaded),
+      generatedAt: new Date(),
+    });
+    writeFileSync(pluginSnapshotPath(env), JSON.stringify(snapshot));
+    const rejected = await run(
+      ['config', 'set', 'process-model', '--file', '-'],
+      env,
+      'mode: bogus\n',
+    );
+    expect(rejected.code).toBe(1);
+    await set(env, 'todo', 'allowParallelInProgress: false\n');
+    expect(await set(env, 'mcp', MCP_B)).toContain(PENDING);
+  });
+
+  it('快照讀不懂：照舊，不拋錯', async () => {
+    const { env } = await serving(OFF);
+    await set(env, 'process-model', ON);
+    writeFileSync(pluginSnapshotPath(env), '{"rows":');
+    expect(await set(env, 'mcp', MCP_B)).toContain('組合模式下 MCP 只照 serve 啟動時的名單連');
+  });
+
+  it('待重啟時：不是 MCP 的列照舊；被 --patch 蓋掉的 MCP 列講被蓋掉', async () => {
+    const { env } = await serving(OFF);
+    await set(env, 'process-model', ON);
+    expect(await set(env, 'todo', 'allowParallelInProgress: false\n')).toContain('新對話生效');
+    expect((await run(['disable', 'mcp'], env)).code).toBe(0);
+    const patch = join(temps.tempDir('nexus-plugin-cli-patch-'), 'p.yml');
+    writeFileSync(patch, '- id: mcp\n  disabled: true\n');
+    const { out } = await run(['enable', 'mcp', '--patch', patch], env);
+    expect(out.join('\n')).toContain('被 --patch 蓋掉');
+  });
 });
