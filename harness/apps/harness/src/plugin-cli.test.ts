@@ -579,6 +579,43 @@ describe('process-model 待重啟時 MCP 列的生效時機（#4672）', () => {
     expect(out.join('\n')).toContain(PENDING);
   });
 
+  it.each([
+    [
+      '釘 config、紀錄停用',
+      ON,
+      '- id: process-model\n  config:\n    mode: per-thread\n    composition: true\n',
+      ['disable', 'process-model'],
+      undefined,
+    ],
+    [
+      '只寫 disabled: false、紀錄改 config',
+      OFF,
+      '- id: process-model\n  disabled: false\n',
+      ['config', 'set', 'process-model', '--file', '-'],
+      ON,
+    ],
+  ])('--patch 只蓋住一部分：%s', async (_name, started, text, change, stdin) => {
+    const { dir, env } = home();
+    seedHomePatch(dir, MCP_ROW);
+    if (started !== ON) await set(env, 'process-model', started);
+    const patch = join(temps.tempDir('nexus-plugin-cli-patch-'), 'p.yml');
+    writeFileSync(patch, text);
+    const running = await loadPluginConfig(defaultSources({ serve: true, env, patches: [patch] }));
+    const snapshot = buildPluginSnapshot({
+      running: sourceOf(running),
+      saved: sourceOf(running),
+      generatedAt: new Date(),
+    });
+    writeFileSync(pluginSnapshotPath(env), JSON.stringify(snapshot));
+    expect((await run([...change, '--patch', patch], env, stdin)).code).toBe(0);
+    const { out } = await run(
+      ['config', 'set', 'mcp', '--file', '-', '--patch', patch],
+      env,
+      MCP_B,
+    );
+    expect(out.join('\n')).toContain(PENDING);
+  });
+
   const BOOL = [true, false];
   const CELLS = BOOL.flatMap((restart) =>
     BOOL.flatMap((changed) =>

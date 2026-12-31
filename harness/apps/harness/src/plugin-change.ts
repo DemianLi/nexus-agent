@@ -74,7 +74,7 @@ import { pluginSnapshotPath } from './plugin-snapshot.js';
 import type { PluginSnapshot } from './plugin-snapshot.js';
 import { MCP_PLUGIN_NAME } from './host-mcp-servers.js';
 import { processModelSetting } from './process-launcher.js';
-import { compositionModeOn, PROCESS_MODEL_ENTRY_NAME } from './settings/process-model.js';
+import { compositionModeOn } from './settings/process-model.js';
 import { classOfRow } from './plugin-row-classes.js';
 import { ROW_RULES } from './plugin-row-rules.js';
 import { trialMount } from './plugin-trial.js';
@@ -192,38 +192,41 @@ function configuresComposition(entries: readonly ConfigEntry[]): boolean {
 }
 
 /**
- * `process-model` 那一列有沒有改動是 serve 還沒重啟套上的。快照看過的部分照它的 `sync`（serve 比的是實際的值）；快照之後
- * 紀錄又改了那一列，才拿現在的覆蓋比啟動時的。`--patch` 蓋著那一列時紀錄改它沒有效果，只看快照。沒有快照、讀不懂就當沒有。
+ * `process-model` 那一列有沒有改動是 serve 還沒重啟套上的。比的是紀錄折到某一筆、再疊完 `--patch` 之後那一列實際的
+ * `disabled` 與 `config`。快照看過的部分照它的 `sync`（serve 比的是實際的值）；快照之後紀錄讓那一列實際的值變了，才拿現在的
+ * 比啟動時的。沒有快照、讀不懂就當沒有。
  *
- * `--patch` 檔改了 `process-model` 而 serve 還沒開新對話時看不出來：那一層不進紀錄。
+ * `--patch` 檔改了 `process-model` 而 serve 還沒開新對話時看不出來：那一層不進紀錄，前後疊的都是檔案現在的內容。
  *
- * @param patched - 這次指令帶的 `--patch` 改到的列 id。
+ * @param patches - 這次指令帶的 `--patch`。
  */
 function processModelPending(
   env: NodeJS.ProcessEnv,
   records: readonly JournalRecord[],
-  patched: readonly string[],
+  patches: readonly string[],
 ): boolean {
   try {
     const snapshot = JSON.parse(readFileSync(pluginSnapshotPath(env), 'utf8')) as PluginSnapshot;
     // 出貨清單上這一列的 id；`--patch` 只改得了它、拿不掉它。
     const id = 'process-model';
     const restart = snapshot.rows.some((row) => row.id === id && row.sync === 'restart');
-    if (patched.includes(id)) return restart;
-    const overrideAt = (upTo: number) => {
-      const override = journalOverrideOf(
-        records.filter((entry) => entry.seq <= upTo),
-        id,
-        PROCESS_MODEL_ENTRY_NAME,
-      );
-      return { disabled: override?.disabled ?? false, config: override?.config };
+    const rowAt = (upTo: number) => {
+      const row = composeEntries(
+        {
+          ...defaultSources({ serve: true, env, patches, warn: () => {} }),
+          // 空路徑讀不到檔：紀錄那一層只折手上到 `upTo` 為止的筆。
+          journal: { path: '', pending: records.filter((entry) => entry.seq <= upTo) },
+        },
+        { allowDisabledProtected: true },
+      ).find((entry) => entry.id === id);
+      return { disabled: row?.disabled ?? false, config: row?.config };
     };
     const seen = snapshot.layers?.journal?.lastSeq ?? 0;
-    const saved = overrideAt(Number.MAX_SAFE_INTEGER);
-    if (isDeepStrictEqual(overrideAt(seen), saved)) return restart;
+    const saved = rowAt(Number.MAX_SAFE_INTEGER);
+    if (isDeepStrictEqual(rowAt(seen), saved)) return restart;
     // 沒有這一格是舊版 serve 寫的快照：啟動時是哪一份分不出來，請人看快照。
     const running = snapshot.runningJournalSeq;
-    return running === undefined || !isDeepStrictEqual(overrideAt(running), saved);
+    return running === undefined || !isDeepStrictEqual(rowAt(running), saved);
   } catch {
     return false;
   }
@@ -549,12 +552,7 @@ export async function changePlugin(
         // 宿主的名單只在 serve 啟動時寫一次；停用不靠它，新對話照樣生效。
         const hostMatters = name === MCP_PLUGIN_NAME && body.op !== 'disable';
         const modelPending =
-          hostMatters &&
-          processModelPending(
-            env,
-            records,
-            loaded.layers.overlays.flatMap((overlay) => overlay.rows),
-          );
+          hostMatters && processModelPending(env, records, options.patches ?? []);
         const hostListed = hostMatters && configuresComposition(loaded.entries);
         effect = overridden
           ? 'overridden'
