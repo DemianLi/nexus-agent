@@ -82,14 +82,13 @@ import { assertPluginCompatible, PluginCompatibilityError } from './plugin-compa
 import {
   createJournalFile,
   foldJournal,
-  configSeqOf,
   isAcceptedRecord,
   PLUGIN_JOURNAL_FILE_NAME,
   PluginJournalError,
   readJournal,
   withFileLock,
 } from './plugin-journal.js';
-import type { JournalBody, JournalRecord } from './plugin-journal.js';
+import type { JournalBody } from './plugin-journal.js';
 import type { ContributionKey, RowContributions } from './plugin-contributions.js';
 import { findJsExpr, isFunctionPluginModule, MODEL_ROW_SERVICES } from './plugin-host.js';
 import type { ModelRowServices } from './plugin-host.js';
@@ -1298,10 +1297,8 @@ export function composeEntriesWithReport(
   readonly source: ComposeSource;
   /** 紀錄裡最後一筆被接受的改動的序號，跟這一份條目是同一次讀的。 */
   readonly acceptedSeq: number | null;
-  /** 見 {@link configSeqOf}。閉包握著紀錄原文（含設定明文），用完就放。 */
-  readonly configSeq: (id: string, name: string) => number;
 } {
-  const { shipped, rows, rowOrigins, layers, report, acceptedSeq, configSeq } = readLayers(sources);
+  const { shipped, rows, rowOrigins, layers, report, acceptedSeq } = readLayers(sources);
   const patches = layers.flatMap((layer) => layer.patches);
   return {
     entries: validateEntries(applyEntryPatches(rows, patches, sources.warn), shipped, {
@@ -1311,7 +1308,6 @@ export function composeEntriesWithReport(
     report,
     source: { shipped, rows, rowOrigins, patches },
     acceptedSeq,
-    configSeq,
   };
 }
 
@@ -1406,7 +1402,6 @@ function readLayers(sources: PluginConfigSources): {
   report: LayerReport;
   /** 紀錄裡最後一筆被接受的改動的序號；沒有紀錄、或紀錄裡一筆都沒被接受就是 `null`。 */
   acceptedSeq: number | null;
-  configSeq: (id: string, name: string) => number;
 } {
   const shipped = sources.shipped ?? shippedConfigPath();
   const rows: Record<string, unknown>[] = [];
@@ -1431,7 +1426,6 @@ function readLayers(sources: PluginConfigSources): {
   }
   let journalReport: LayerReport['journal'];
   let acceptedSeq: number | null = null;
-  let records: readonly JournalRecord[] = [];
   if (sources.journal !== undefined) {
     const read = readJournalLayer(sources.journal);
     if (read.patches.length > 0) {
@@ -1443,7 +1437,6 @@ function readLayers(sources: PluginConfigSources): {
     }
     journalReport = read.report;
     acceptedSeq = read.acceptedSeq;
-    records = read.records;
   }
   const overlays: { file: string; rows: string[] }[] = [];
   for (const overlay of sources.overlays ?? []) {
@@ -1458,7 +1451,6 @@ function readLayers(sources: PluginConfigSources): {
     layers,
     report: { ...(journalReport !== undefined && { journal: journalReport }), overlays },
     acceptedSeq,
-    configSeq: (id, name) => configSeqOf(records, id, name),
   };
 }
 
@@ -1491,7 +1483,6 @@ function readJournalLayer(source: JournalSource): {
   recordedDisabled: Set<string>;
   report: NonNullable<LayerReport['journal']>;
   acceptedSeq: number | null;
-  records: readonly JournalRecord[];
 } {
   let contents;
   try {
@@ -1523,7 +1514,6 @@ function readJournalLayer(source: JournalSource): {
     recordedDisabled,
     // 最後一筆**被接受的**改動的序號：`failed`、`rejected` 是只記不折的筆，不算。
     acceptedSeq: records.findLast((record) => isAcceptedRecord(record))?.seq ?? null,
-    records,
     report: {
       path: source.path,
       exists: contents !== undefined,
@@ -1698,8 +1688,6 @@ export interface LoadedPluginConfig {
    * 只拿來在行程內比對，**不寫檔、不進日誌**。
    */
   readonly mcpDeclarationDigests?: readonly (string | undefined)[];
-  /** 變更紀錄裡給了 {@link entries} 每一列現在這份設定的那一筆的序號，一格對一格，見 {@link configSeqOf}。 */
-  readonly configSeqs: readonly number[];
   /**
    * {@link entries} 每一列解析後的 id，一格對一格。
    * 寫了 `id` 的列就是那個 id；沒寫的（只有 `insert` 進來的會這樣）是載入器補的那個號，跟 {@link rows}、
@@ -1763,10 +1751,11 @@ export interface LoadPluginConfigOptions {
 
 const MCP_DIGEST_KEY = randomBytes(32);
 
-function mcpDeclarationDigest(entry: ConfigEntry): string | undefined {
+/** 一列 MCP 宣告的 HMAC，別的列是 `undefined`。只能跟同一個行程算的比，見 {@link LoadedPluginConfig.mcpDeclarationDigests}。 */
+export function mcpDeclarationDigest(entry: ConfigEntry): string | undefined {
   if (entry.name !== MCP_PLUGIN_NAME) return undefined;
   return createHmac('sha256', MCP_DIGEST_KEY)
-    .update(stableStringify({ name: entry.name, config: entry.config ?? {} }))
+    .update(stableStringify({ id: entry.id, name: entry.name, config: entry.config ?? {} }))
     .digest('hex');
 }
 
@@ -1907,9 +1896,6 @@ async function loadPluginConfigOnce(
     ...(tree?.composition === true && {
       mcpDeclarationDigests: composed.entries.map(mcpDeclarationDigest),
     }),
-    configSeqs: entries.map((entry, index) =>
-      composed.configSeq(ids[index] ?? entry.name, entry.name),
-    ),
     ids,
     layers: report,
     acceptedSeq,
@@ -2060,6 +2046,16 @@ export function defaultSources(options: DefaultConfigOptions): PluginConfigSourc
  */
 export function composeDefaultEntries(options: DefaultConfigOptions = {}): ConfigEntry[] {
   return composeEntries(defaultSources(options));
+}
+
+/**
+ * 磁碟上這一刻每一列 MCP 宣告的 {@link mcpDeclarationDigest}。只疊檔，不 import 模組。
+ *
+ * @throws {PluginConfigError} 同 {@link composeDefaultEntries}。
+ */
+export function mcpDigestsOnDisk(options: DefaultConfigOptions): ReadonlySet<string> {
+  const entries = composeDefaultEntries({ ...options, warn: () => {} });
+  return new Set(entries.flatMap((entry) => mcpDeclarationDigest(entry) ?? []));
 }
 
 /**

@@ -1,5 +1,5 @@
 import { type ChildProcess } from 'node:child_process';
-import { globSync, writeFileSync } from 'node:fs';
+import { globSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,7 +21,7 @@ import { appendRaw, seedHomePatch } from './plugin-journal.fixture.js';
 import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
 import type { PluginSnapshot } from './plugin-snapshot.js';
 import { scriptedPatchText } from './scripted-serve.js';
-import { spawnServe, stopServe } from './spawn-serve.js';
+import { servePid, spawnServe, stopServe } from './spawn-serve.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();
@@ -36,6 +36,21 @@ const LISTENING_URL = /nexus-agent 在 (http:\/\/127\.0\.0\.1:\d+)\//u;
 const MCP_PLUGIN = '@nexus/plugin-mcp';
 
 const children: ChildProcess[] = [];
+
+function childrenRunning(parent: number, entry: string): number[] {
+  return readdirSync('/proc')
+    .filter((name) => /^\d+$/u.test(name))
+    .filter((name) => {
+      try {
+        const stat = readFileSync(`/proc/${name}/stat`, 'utf8');
+        const ppid = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]);
+        return ppid === parent && readFileSync(`/proc/${name}/cmdline`, 'utf8').includes(entry);
+      } catch {
+        return false;
+      }
+    })
+    .map(Number);
+}
 
 afterEach(async () => {
   for (const child of children.splice(0)) {
@@ -62,7 +77,10 @@ interface Running {
 
 async function start(
   composition: boolean,
-  from: { readonly url: string; readonly config?: object } | { readonly reuse: string },
+  from:
+    | { readonly url: string; readonly config?: object }
+    | { readonly rowInPatch: true }
+    | { readonly reuse: string },
   extraRows: (dir: string) => string = () => '',
 ): Promise<Running> {
   const dir = 'reuse' in from ? from.reuse : await mkdtemp(join(tmpdir(), 'nexus-per-thread-mcp-'));
@@ -274,6 +292,44 @@ describe.skipIf(SUPERVISOR === undefined)(
         expect(toolCalls(fixture)).toBe(0);
         expect(JSON.stringify(state.entries)).toContain('改過 `approval` 要重啟才生效');
         expect(running.log()).toContain('拒絕 mcp_call');
+      },
+      240_000,
+    );
+
+    it.skipIf(COMPOSITION === undefined)(
+      '組合模式開著：`--patch` 掛的列只改網址，舊 thread 那一版不是 current；前台重起之後照樣（#4674）',
+      async () => {
+        const a = await startModernHttp();
+        onTestFinished(() => a.close());
+        const b = await startModernHttp();
+        onTestFinished(() => b.close());
+        const row = (url: string): string =>
+          `- insert:\n    - id: mcp\n      name: '${MCP_PLUGIN}'\n      config: ${JSON.stringify(mcpConfig(url))}\n`;
+        const running = await start(true, { rowInPatch: true }, () => row(a.url));
+        onTestFailed(() => {
+          console.log(running.log().slice(-20_000));
+        });
+        const current = async () => currentByThread((await mcpLive(running)).live);
+        await turn(running.client, 'thread-before', '查');
+        await expect.poll(current).toEqual({ 'thread-before': true });
+
+        const patch = join(running.dir, 'script.patch.yml');
+        await writeFile(patch, (await readFile(patch, 'utf8')).replace(a.url, b.url));
+        await turn(running.client, 'thread-after', '查');
+        await expect.poll(current).toEqual({ 'thread-before': false, 'thread-after': true });
+
+        const [front] = childrenRunning(await servePid(running.child), 'front-process');
+        process.kill(front!, 'SIGKILL');
+        await expect
+          .poll(() => running.log().match(new RegExp(LISTENING_URL, 'gu'))?.length, {
+            timeout: 30_000,
+          })
+          .toBe(2);
+        await expect
+          .poll(current, { timeout: 30_000 })
+          .toEqual({ 'thread-before': false, 'thread-after': true });
+        const { text } = await mcpLive(running);
+        for (const { url } of [a, b]) expect(text).not.toContain(new URL(url).host);
       },
       240_000,
     );

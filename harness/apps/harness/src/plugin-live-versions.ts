@@ -35,44 +35,39 @@
 import type { PluginEntry } from '@nexus/core';
 
 import { withMcpUrlsHeldByHost } from './composition-mcp-bridge.js';
-import { MCP_PLUGIN_NAME } from './host-mcp-servers.js';
 import type { ConfigEntry, LoadedPluginConfig } from './plugin-config.js';
 import { classOfRow } from './plugin-row-classes.js';
 import { declarationSignature } from './plugin-row-state.js';
 
-/** 一條 thread 綁著的一列：列 id 與它那一份宣告的簽章（{@link liveSignature}，含設定明文，不往外送）。 */
+/** 一條 thread 綁著的一列：列 id 與它那一份宣告的簽章（{@link declarationSignature}，含設定明文，不往外送）。 */
 export interface LiveRowBinding {
   readonly id: string;
   readonly signature: string;
+  /** 只有組合模式的 MCP 列有：真的宣告的 HMAC（`mcpDeclarationDigest`）。**只留在這個行程**，對話行程答前台時換成 {@link onDisk}。 */
+  readonly digest?: string;
+  /** 對話行程答前台的組合模式 MCP 列才有：綁著的那一份是不是跟磁碟上這一刻的一樣。 */
+  readonly onDisk?: boolean;
 }
+
+/**
+ * 組合模式的 MCP 列在這張表上的簽章：占位網址的宣告加一個代號。
+ *
+ * 對話行程手上沒有真的網址，網址與它的摘要也不能出行程、不能進檔，所以「是哪一份」由隨機的代號分
+ * （`thread-plugin-list.ts` 配），簽章與由它算的 `version` 都不隨網址變。
+ */
+export const mcpVariantSignature = (id: string, declared: ConfigEntry, variant: string): string => {
+  const [held = declared] = withMcpUrlsHeldByHost([declared]);
+  return withVariant(declarationSignature(id, held.name, held.config), variant);
+};
+
+/** 對話行程回報的簽章（已經是占位網址的）加上代號，跟 {@link mcpVariantSignature} 同一個寫法。 */
+export const withVariant = (signature: string, variant: string): string =>
+  `${signature}\0${variant}`;
 
 /** 組裝時掉了的條目，只用到辨認是哪一列的那幾格（`AssemblyDropInput` 的子集）。 */
 export interface LiveDropInput {
   readonly entry: PluginEntry;
   readonly drop?: { readonly origin?: { readonly id: string } };
-}
-
-/**
- * 一列宣告在這張表上的簽章。前台與對話行程各算各的，同一份宣告要得到同一個字串。
- *
- * 組合模式的 MCP 列：對話行程手上的網址是占位值，所以兩邊都用占位值算，再加給了這份設定的那一筆紀錄的序號，
- * 只改網址也分得出來。簽章跟由它算的 `version` 因此都不含網址，也不含網址的摘要。
- *
- * @param input.configSeq - 那一列的 `LoadedPluginConfig.configSeqs`。
- * @param input.composition - 這條 thread 跑在組合模式。
- */
-export function liveSignature(input: {
-  readonly id: string;
-  readonly declared: ConfigEntry;
-  readonly configSeq: number | undefined;
-  readonly composition: boolean;
-}): string {
-  const { id, declared } = input;
-  if (!input.composition || declared.name !== MCP_PLUGIN_NAME) {
-    return declarationSignature(id, declared.name, declared.config);
-  }
-  const [held = declared] = withMcpUrlsHeldByHost([declared]);
-  return `${declarationSignature(id, held.name, held.config)}\0${String(input.configSeq ?? 0)}`;
 }
 
 /**
@@ -84,10 +79,7 @@ export function liveSignature(input: {
  */
 export function liveBindingsOf(
   list: {
-    readonly loaded: Pick<
-      LoadedPluginConfig,
-      'entries' | 'ids' | 'rows' | 'configSeqs' | 'mcpDeclarationDigests'
-    >;
+    readonly loaded: Pick<LoadedPluginConfig, 'entries' | 'ids' | 'rows' | 'mcpDeclarationDigests'>;
     readonly plugins: readonly PluginEntry[];
   },
   dropped: readonly LiveDropInput[],
@@ -112,14 +104,11 @@ export function liveBindingsOf(
     if (entry === undefined || entry.disabled === true || droppedIds.has(id)) continue;
     // 起動期讀的列生效的是啟動那一份，不是這條 thread 的清單。
     if (classOfRow(id, entry.plugin.name) === 'startup-read') continue;
+    const digest = list.loaded.mcpDeclarationDigests?.[index];
     bindings.push({
       id,
-      signature: liveSignature({
-        id,
-        declared,
-        configSeq: list.loaded.configSeqs[index],
-        composition: list.loaded.mcpDeclarationDigests !== undefined,
-      }),
+      signature: declarationSignature(id, declared.name, declared.config),
+      ...(digest !== undefined && { digest }),
     });
   }
   return bindings;
@@ -139,8 +128,6 @@ export interface LiveVersionTable {
   bind(threadId: string, bindings: readonly LiveRowBinding[]): () => void;
   /** 目前的對照：列 id → 簽章 → thread id。**唯讀的一份，之後的綁定與放掉不影響已經拿到的。** */
   rows(): LiveVersionRows;
-  /** 這條 thread 現在綁著的那幾列；沒綁是 `undefined`。 */
-  bindingsOf(threadId: string): readonly LiveRowBinding[] | undefined;
 }
 
 export function createLiveVersionTable(): LiveVersionTable {
@@ -176,9 +163,6 @@ export function createLiveVersionTable(): LiveVersionTable {
         held.delete(threadId);
         release(threadId, bindings);
       };
-    },
-    bindingsOf(threadId) {
-      return held.get(threadId);
     },
     rows() {
       return new Map(
