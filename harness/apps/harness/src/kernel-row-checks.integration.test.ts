@@ -10,6 +10,7 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { PairClient } from '@nexus/host-bridge';
+import { HOOKS } from '@nexus/sdk';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { HARNESS_HOME_ENV } from './harness-home.js';
@@ -19,7 +20,9 @@ import { kernelTreeDocument } from './kernel-tree.js';
 import { createLeafRoot } from './leaf-root.js';
 import { defaultSources, loadPluginConfig } from './plugin-config.js';
 import type { LoadedPluginConfig } from './plugin-config.js';
+import { createCordisRoot } from './cordis-root.js';
 import { trialMount } from './plugin-trial.js';
+import { auditStartupEntries } from './startup-audit.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();
@@ -33,18 +36,25 @@ afterEach(async () => {
 const SEEN = Symbol.for('nexus.test.kernel-row-checks');
 const seen = ((globalThis as Record<symbol, unknown>)[SEEN] ??= new Map()) as Map<string, string[]>;
 
+/** 暫存目錄裡的插件 import 不到 `@nexus/sdk`，hook 的宣告經這裡交給它。 */
+(globalThis as Record<symbol, unknown>)[Symbol.for('nexus.test.kernel-row-checks.hook')] =
+  HOOKS['thread:tools/execute'];
+
 interface PluginSource {
   readonly id: string;
   readonly provides?: readonly { readonly token: string; readonly version: string }[];
   readonly consumes?: readonly object[];
+  /** 宣告會攔工具呼叫（`thread:tools/execute`）。 */
+  readonly restricts?: true;
 }
 
-const sourceOf = ({ id, provides = [], consumes = [] }: PluginSource): string => `
+const sourceOf = ({ id, provides = [], consumes = [], restricts }: PluginSource): string => `
 import { z } from 'zod';
 export const manifest = {
   id: ${JSON.stringify(id)}, version: '1.0.0', owner: 't', contract: 'v2',
   provides: ${JSON.stringify(provides)}, consumes: ${JSON.stringify(consumes)},
   config: z.strictObject({}), reload: { code: 'restart', config: 'next-thread' }, capabilities: [],
+  ${restricts === true ? "hooks: { 'thread:tools/execute': globalThis[Symbol.for('nexus.test.kernel-row-checks.hook')] }," : ''}
 };
 export function apply(handles) {
   globalThis[Symbol.for('nexus.test.kernel-row-checks')].set(${JSON.stringify(id)}, Object.keys(handles));
@@ -199,6 +209,12 @@ describe.skipIf(BIN === undefined)(
         'module',
         'provides.0.version：',
       ],
+      [
+        '提供宿主已有的服務',
+        { provides: [{ ...provide, token: 'memory' }] },
+        'apply',
+        'provides.0.token：',
+      ],
       ['同一個服務提供兩次', { provides: [provide, provide] }, 'module', 'provides.1.token：'],
       ['列 id 用了宿主服務的前綴', { row: 'host:x' }, 'apply', '列 id 不能以 host: 開頭'],
     ])('%s：只掉那一列、指名欄位，健康的列照常；試掛說的一樣', async (_what, bad, stage, field) => {
@@ -216,6 +232,45 @@ describe.skipIf(BIN === undefined)(
         { env, cwd: process.cwd() },
       );
       expect(trial).toMatchObject([{ ...dropped[0], pending: false }]);
+    });
+
+    describe.each(['組合模式', 'single'])('會攔工具的列宣告寫錯，%s', (mode) => {
+      const load = async (shipped: string): Promise<LoadedPluginConfig> => {
+        if (mode === '組合模式') return mount(shipped);
+        const root = createCordisRoot();
+        closers.push(() => root.dispose());
+        return loadPluginConfig(
+          { shipped, overlays: [], warn: () => undefined },
+          { tree: root.tree },
+        );
+      };
+      it.each<[string, Partial<PluginSource>, string]>([
+        [
+          '提供的版本是預發',
+          { provides: [{ ...provide, version: '1.0.0-beta' }] },
+          'provides.0.version：',
+        ],
+        ['同一個服務提供兩次', { provides: [provide, provide] }, 'provides.1.token：'],
+        ['範圍讀不懂', { consumes: [{ ...consume, range: 'latest' }] }, 'consumes.0.range：'],
+        [
+          '要宿主沒有的服務',
+          { consumes: [{ token: 'x', range: '^1.0.0', provider: 'host' }] },
+          'consumes.0.token：',
+        ],
+      ])('%s：對話不開，serve 照樣起來；沒宣告攔工具的只掉那一列', async (_what, bad, field) => {
+        const open = (loaded: LoadedPluginConfig) => () =>
+          auditStartupEntries(loaded, { live: false });
+        const gate = await load(listOf([{ id: 'gate', ...bad, restricts: true }, HEALTHY]));
+        expect(gate.dropped.map(({ id }) => id)).toEqual(['gate']);
+        expect(gate.dropped[0]?.message).toContain('gate');
+        expect(gate.dropped[0]?.message).toContain(field);
+        expect(open(gate)).toThrow(field);
+        expect(() => auditStartupEntries(gate, { live: false, serveStartup: true })).not.toThrow();
+
+        const plain = await load(listOf([{ id: 'plain', ...bad }, HEALTHY]));
+        expect(plain.dropped.map(({ id }) => id)).toEqual(['plain']);
+        expect(open(plain)).not.toThrow();
+      });
     });
   },
 );

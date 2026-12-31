@@ -27,7 +27,7 @@ import type { ToolRegisterOptions } from '@nexus/tools';
 import type { ToolEntry, ToolGate, ToolGateEntry, ToolRegistrations } from '@nexus/tools/provider';
 import semver from 'semver';
 
-import { KERNEL_HOST_SERVICE_NAMES } from './kernel-tree.js';
+import { KERNEL_DURABLE_HOST_SERVICES, KERNEL_HOST_SERVICE_NAMES } from './kernel-tree.js';
 import type {
   HostService,
   RowContributions,
@@ -240,10 +240,13 @@ export function isKernelRow(row: TreeRowInput): boolean {
  * 試掛（`plugin-trial.ts`）跑同一支。
  *
  * `host:` 開頭的名字留給宿主服務的 fiber：列 id 跟它撞名時，葉子取宿主服務的授權（`take_service`）分不出是哪一個。
- * `provider: 'host'` 的服務名要是宿主有的（{@link KERNEL_HOST_SERVICE_NAMES}）。
+ * `provider: 'host'` 的服務名要是宿主有的（{@link KERNEL_HOST_SERVICE_NAMES}），`provides` 不能是宿主這次提供的。
+ *
+ * @param durable - 這份清單掛著落盤：那時宿主才提供 {@link KERNEL_DURABLE_HOST_SERVICES}，沒掛時插件可以提供它。
  */
 export function checkKernelRow(
   row: TreeRowInput,
+  durable: boolean,
 ): { readonly manifest: Manifest } | { readonly rejected: string } {
   if (row.manifest === undefined) return { rejected: `${row.id} 是 v2 的列卻沒有帶 manifest` };
   if (row.id.startsWith(HOST_FIBER_PREFIX)) {
@@ -251,7 +254,7 @@ export function checkKernelRow(
       rejected: `v2 的列 id 不能以 ${HOST_FIBER_PREFIX} 開頭（內核用它命名宿主服務），這一列的 id 是 ${row.id}`,
     };
   }
-  const unknown = row.manifest.consumes.flatMap(({ token, provider }, index) =>
+  const invalid = row.manifest.consumes.flatMap(({ token, provider }, index) =>
     provider === 'host' && !KERNEL_HOST_SERVICE_NAMES.has(token)
       ? [
           {
@@ -261,8 +264,17 @@ export function checkKernelRow(
         ]
       : [],
   );
-  if (unknown.length > 0) {
-    return { rejected: new ManifestError(row.id, row.manifest.id, [], unknown).message };
+  for (const [index, { token }] of row.manifest.provides.entries()) {
+    const absent = !durable && KERNEL_DURABLE_HOST_SERVICES.some(({ name }) => name === token);
+    if (KERNEL_HOST_SERVICE_NAMES.has(token) && !absent) {
+      invalid.push({
+        field: `provides.${String(index)}.token`,
+        reason: `${token} 是宿主提供的服務，插件不能提供`,
+      });
+    }
+  }
+  if (invalid.length > 0) {
+    return { rejected: new ManifestError(row.id, row.manifest.id, [], invalid).message };
   }
   return { manifest: row.manifest };
 }

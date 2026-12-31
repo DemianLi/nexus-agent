@@ -534,15 +534,17 @@ export class LeafTree implements FunctionPluginHost {
 
   #kernelVerdict(row: TreeRowInput): RowVerdict {
     if (row.disabled) return { kind: 'off' };
+    const fatal = restrictsTools(row.manifest) && { fatal: true as const };
     const rejected = this.#kernelRejected.get(row.id);
-    if (rejected !== undefined) return { kind: 'dropped', stage: 'apply', message: rejected };
+    if (rejected !== undefined) {
+      return { kind: 'dropped', stage: 'apply', message: rejected, ...fatal };
+    }
     if (this.awaitingKernel) return this.#active(treeId(row.id));
     const outcome = this.#kernelOutcomes.get(row.id) ?? {
       kind: 'dropped' as const,
       stage: 'apply' as const,
       message: `組合行程沒有交回 ${row.id} 的結果`,
     };
-    const fatal = restrictsTools(row.manifest) && { fatal: true as const };
     if (outcome.kind === 'dropped') return { ...outcome, ...fatal };
     return { ...this.#active(treeId(row.id)), ...fatal };
   }
@@ -619,7 +621,7 @@ export class LeafTree implements FunctionPluginHost {
     const providers = new Map<string, { readonly rowId: string; readonly plugin: string }>();
     for (const row of rows) {
       if (row.disabled) continue;
-      const checked = checkKernelRow(row);
+      const checked = checkKernelRow(row, this.#durable);
       if ('rejected' in checked) {
         this.#kernelRejected.set(row.id, checked.rejected);
         continue;

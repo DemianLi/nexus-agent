@@ -209,6 +209,15 @@ describe('葉子的宿主服務', () => {
 });
 
 describe('送不進內核的 v2 列', () => {
+  it('提供 sessionDurability：掛著落盤時跟宿主撞名，沒掛時照送', async () => {
+    const provides = [{ token: 'sessionDurability', version: '1.0.0' }];
+    const rows = [row('p', { contract: 'v2', manifest: { ...echoManifest, provides } })];
+    const kindOf = async (durable: boolean) =>
+      (await sync(new LeafTree({ bridgeLater: true }), rows, durable)).verdict('p').kind;
+    expect(await kindOf(true)).toBe('dropped');
+    expect(await kindOf(false)).toBe('active');
+  });
+
   it('沒帶 manifest、列 id 以 host: 開頭：掉在 apply，指名原因', async () => {
     const snapshot = await sync(new LeafTree({ bridgeLater: true }), [
       row('bare', { contract: 'v2' }),

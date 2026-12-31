@@ -94,7 +94,7 @@ export const TREE_HOST_SERVICE_NAMES: readonly string[] = [
 /** Rust `HOST_SERVICES`（`composition/kernel_host.rs`）有、葉子這一側還接不到 handle 的服務，與補它的卡。 */
 export const KERNEL_HOST_SERVICE_GAPS: Readonly<Record<string, string>> = {};
 
-/** `provider: 'host'` 能寫的服務名：內核（`composition/kernel_host.rs` 的 `HOST_SERVICES`）認得的那幾個，含隨清單有無的。 */
+/** 宿主的服務名，也是 `provider: 'host'` 能寫的：內核（`composition/kernel_host.rs` 的 `HOST_SERVICES`）認得的那幾個，含隨清單有無的。 */
 export const KERNEL_HOST_SERVICE_NAMES: ReadonlySet<string> = new Set(
   [...KERNEL_HOST_SERVICES, ...KERNEL_DURABLE_HOST_SERVICES].map(({ name }) => name),
 );

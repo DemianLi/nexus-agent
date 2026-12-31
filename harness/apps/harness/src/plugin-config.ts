@@ -60,7 +60,7 @@ import {
 import type { NexusPlugin, PluginEntry, RegisterOptions } from '@nexus/core';
 import { McpUnreachableError } from '@nexus/mcp-pool';
 import { MODEL_CATALOG_SERVICE, MODEL_PROVIDER_SERVICE } from '@nexus/model';
-import { ManifestError, contractOf, validateManifest } from '@nexus/sdk';
+import { ManifestError, contractOf, restrictsTools, validateManifest } from '@nexus/sdk';
 import type { Manifest } from '@nexus/sdk';
 import { runThreadSources } from '@nexus/tool-adapter';
 import type { ThreadSourceOwner } from '@nexus/tool-adapter';
@@ -144,6 +144,17 @@ export class PluginModuleAccessError extends PluginConfigError {
   constructor(message: string) {
     super(message);
     this.name = 'PluginModuleAccessError';
+  }
+}
+
+/** 一列的 manifest 不合格。`fatal`：它宣告擋得住或藏得掉工具呼叫，少了它不能開對話。 */
+class RowManifestError extends PluginConfigError {
+  constructor(
+    message: string,
+    readonly fatal: boolean,
+  ) {
+    super(message);
+    this.name = 'RowManifestError';
   }
 }
 
@@ -907,7 +918,10 @@ function bridgeEntry(entry: ConfigEntry, module: FunctionPluginModule): PluginEn
     manifest = validateManifest(module.manifest, entry.id ?? entry.name);
   } catch (error) {
     if (!(error instanceof ManifestError)) throw error;
-    throw new PluginConfigError(`條目 ${row} 的 manifest 不合格：${error.message}`);
+    throw new RowManifestError(
+      `條目 ${row} 的 manifest 不合格：${error.message}`,
+      restrictsTools(module.manifest as { readonly hooks?: object } | undefined),
+    );
   }
   if (typeof module.apply !== 'function' && !isHostMountModule(module)) {
     throw new PluginConfigError(`條目 ${row} 是函式插件（有 manifest）卻沒有具名匯出 apply`);
@@ -1800,6 +1814,7 @@ async function loadPluginConfigOnce(
         module: row.name,
         stage: 'module',
         message: withRemovedModuleNote(row.name, error.message),
+        ...(error instanceof RowManifestError && error.fatal && { fatal: true as const }),
       });
     }
   }
@@ -1845,12 +1860,17 @@ async function loadPluginConfigOnce(
       ? undefined
       : // 這時 `dropped` 裡只有模組載不進來的列。
         await tree.sync({ ...treeInputOf(source, ids, bridged), unloadable: dropped, durable });
-  const refused = new Map<string, RowVerdict>();
-  for (const row of checkKernelRows === true ? bridged.filter(isKernelRow) : []) {
-    const checked = checkKernelRow(row);
-    if ('rejected' in checked) {
-      refused.set(row.id, { kind: 'dropped', stage: 'apply', message: checked.rejected });
-    }
+  const refused = new Map<string, Extract<RowVerdict, { kind: 'dropped' }>>();
+  // 組合模式的樹送進內核之前自己查過，結果在 `snapshot` 裡。
+  for (const row of tree?.composition === true ? [] : bridged.filter(isKernelRow)) {
+    const checked = checkKernelRow(row, durable);
+    if (!('rejected' in checked)) continue;
+    refused.set(row.id, {
+      kind: 'dropped',
+      stage: 'apply',
+      message: checked.rejected,
+      ...(restrictsTools(row.manifest) && { fatal: true as const }),
+    });
   }
   const ignoredConfig: IgnoredConfig[] = [];
   const rows = new Map<PluginEntry, ListRow>();
@@ -1882,7 +1902,14 @@ async function loadPluginConfigOnce(
     // 橋接列：樹上起來了就折它登記的工具；沒起來就跟設定驗不過同一個待遇——標成停用、記進 `dropped`，
     // 哪一步掉的取樹上的（FAILED／缺席是 `apply`，缺服務與契約不相容是 `requires`）。
     if (snapshot === undefined) return recordRow(bindDetached(entry, origin.id));
-    const verdict = refused.get(origin.id) ?? snapshot.verdict(origin.id);
+    const refusal = refused.get(origin.id);
+    const onTree = snapshot.verdict(origin.id);
+    // Cordis 樹不看這道檢查，起得來就照起；沒起來而且擋得住工具的，不能當成在等別的列。
+    const verdict =
+      refusal !== undefined &&
+      (checkKernelRows === true || (onTree.kind === 'dropped' && refusal.fatal === true))
+        ? refusal
+        : onTree;
     if (verdict.kind === 'dropped') {
       const off = recordRow({ ...entry, disabled: true });
       dropped.push({

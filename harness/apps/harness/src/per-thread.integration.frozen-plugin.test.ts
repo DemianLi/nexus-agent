@@ -40,6 +40,7 @@ async function startWith(
   dir: string,
   source: string,
   turns: readonly ScriptedTurn[],
+  composition = true,
 ): Promise<Running> {
   const workspace = join(dir, 'workspace');
   await mkdir(workspace, { recursive: true });
@@ -55,7 +56,8 @@ async function startWith(
   ].join('\n');
   return start(turns, rows, undefined, [], {
     dir,
-    composition: true,
+    composition,
+    ...(!composition && { single: true }),
     serveArgs: ['--workspace', workspace],
   });
 }
@@ -131,6 +133,31 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         { name: 'acme_note', status: 'done' },
       ]);
     }, 180_000);
+
+    it.each([true, false])(
+      '會攔工具的插件宣告寫錯（組合模式 %s）：serve 起得來，對話不開，日誌指名列與欄位（#4698）',
+      async (composition) => {
+        const source = (await readFile(FROZEN, 'utf8')).replace(
+          'provides: [],',
+          "provides: [{ token: 'x', version: '1.0.0-beta' }], hooks: { 'thread:tools/execute': {} },",
+        );
+        expect(source).toContain('1.0.0-beta');
+        const running = await startWith(
+          await newDir(),
+          source,
+          [{ content: '不該答得出來。' }],
+          composition,
+        );
+        const client = await clientOf(await running.loginUrl(1));
+        await expect(turn(client, 'thread-gate', '你好')).rejects.toMatchObject({
+          name: 'WireRejectedError',
+        });
+        await expect
+          .poll(() => running.log().split('[thread] "thread-gate" 建不起來')[1])
+          .toMatch(/acme-notes[^]*provides\.0\.version/u);
+      },
+      180_000,
+    );
 
     /** 記錄現況：啟動只警告，之後的每一條對話都開不起來，不是只少那一列。 */
     it('重啟後要的宿主服務版本不合：serve 起得來，開過的與新的對話都開不了；日誌指名那一列、那個服務與兩邊的版本', async () => {
