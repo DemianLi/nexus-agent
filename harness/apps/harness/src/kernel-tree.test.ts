@@ -95,9 +95,29 @@ describe('組合行程的期望樹', () => {
     ['28 層陣列', { a: nested(28) }, `config.a${'.0'.repeat(27)}`],
     ['無限大', { a: [0, Number.POSITIVE_INFINITY] }, 'config.a.1'],
     ['落單的代理對', { a: { b: '\ud800' } }, 'config.a.b'],
+    ['跟內核的列欄位同名的鍵', { manifest: { name: Number.NaN } }, 'config.manifest.name'],
+    [
+      '同名的鍵，inject',
+      { manifest: { inject: [{ service: Number.NaN }] } },
+      'config.manifest.inject.0.service',
+    ],
+    [
+      '同名的鍵，provides',
+      { manifest: { provides: [{ name: Number.NaN }] } },
+      'config.manifest.provides.0.name',
+    ],
     ['編出來比一框大', { a: 'x'.repeat(1024 * 1024) }, 'config'],
   ])('設定送不過橋，指名是哪一欄：%s', (_name, config, field) => {
     expect(unsendableField(kernelRowOf(echoManifest, config, 'echo'))?.field).toBe(field);
+  });
+
+  it('編碼時丟的不是橋的協定錯誤：照原樣拋，不當成設定的錯', () => {
+    const config = {
+      get a(): never {
+        throw new TypeError('讀不出來');
+      },
+    };
+    expect(() => unsendableField(kernelRowOf(echoManifest, config, 'echo'))).toThrow(TypeError);
   });
 
   it('27 層陣列、成對的代理對、清單沒寫設定：都送得過', () => {

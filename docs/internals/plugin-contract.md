@@ -103,6 +103,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
 
 - 一個行程累計宣告超過 1024 個服務名。
 - 兩顆插件提供同一個服務。
+- 被擋下的列提供別的列必要的服務：依賴它的那一列等不到提供者。
 - 每一列都送得過橋，整份加起來超過一框（1 MiB）。
 
 ### `reload` 拆兩軸
