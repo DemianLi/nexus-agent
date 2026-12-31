@@ -287,6 +287,7 @@ describe('MCP 列的生效時機（#4181）', () => {
       .replace('serverName: notes', `serverName: ${serverName}`)
       .replace('- insert:\n', '');
   const TAKEOVER = '要重啟 serve 才會連到自己的網址';
+  const thirdRow = twinRow('notes').replace('id: mcp2', 'id: mcp3');
 
   async function disableFirst(rows: string, patch?: string): Promise<string> {
     const { dir, env } = home();
@@ -308,6 +309,28 @@ describe('MCP 列的生效時機（#4181）', () => {
     const text = await disableFirst(MCP_ROW + twinRow('notes'));
     expect(text).toContain(TAKEOVER);
     expect(text).toContain('"mcp2"');
+  });
+
+  it('三列同名連停兩列：講的是啟動時收的不是接手那一列的話', async () => {
+    const { dir, env } = home();
+    seedHomePatch(dir, MCP_ROW + twinRow('notes') + thirdRow);
+    await run(['disable', 'mcp'], env);
+    const { out, err } = await run(['disable', 'mcp2'], env);
+    const text = [...out, ...err].join('\n');
+    expect(text).toContain('啟動時收的不是 "mcp3" 的話');
+    expect(text).toContain(TAKEOVER);
+  });
+
+  it('改掉第一列的 serverName 讓另一列接手：沒有停用任何列，不印接手的警告', async () => {
+    const { dir, env } = home();
+    seedHomePatch(dir, MCP_ROW + twinRow('notes'));
+    const { code, out, err } = await run(
+      ['config', 'set', 'mcp', '--file', '-'],
+      env,
+      NEW_CONFIG.replace('serverName: notes', 'serverName: other'),
+    );
+    expect(code, err.join('\n')).toBe(0);
+    expect([...out, ...err].join('\n')).not.toContain(TAKEOVER);
   });
 
   it.each<[string, string, string?]>([

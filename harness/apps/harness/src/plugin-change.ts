@@ -198,8 +198,8 @@ function takeoverWarnings(before: readonly ConfigEntry[], after: readonly Config
     if (was === undefined || was.id === entry.id) return [];
     return [
       `${JSON.stringify(entry.id ?? entry.name)} 與停用的 ${JSON.stringify(was.id)} 同樣叫 ${JSON.stringify(serverName)}：` +
-        `組合模式下 MCP 只照 serve 啟動時的名單連，同名只收第一列。啟動時收的是 ${JSON.stringify(was.id)} 的話，` +
-        `${JSON.stringify(entry.id ?? entry.name)} 要重啟 serve 才會連到自己的網址，在那之前新對話連的仍是停用的那一台。`,
+        `組合模式下 MCP 只照 serve 啟動時的名單連，同名只收第一列。啟動時收的不是 ${JSON.stringify(entry.id ?? entry.name)} 的話，` +
+        '它要重啟 serve 才會連到自己的網址，在那之前新對話連的是啟動時收的那一列的網址。',
     ];
   });
 }
@@ -539,7 +539,7 @@ export async function changePlugin(
               '紀錄照寫，但清單上的效果不變。',
           );
         }
-        if (body.op === 'disable' && !overridden && configuresComposition(loaded.entries)) {
+        if (body.op === 'disable' && configuresComposition(loaded.entries)) {
           warnings.push(...takeoverWarnings(composeEntries(defaultSources(quiet)), loaded.entries));
         }
         if (body.op === 'disable' && isWorkspaceRequiredRow(change.id)) {
