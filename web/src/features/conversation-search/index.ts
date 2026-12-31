@@ -1,5 +1,7 @@
 export { ConversationSearch } from './search';
-export { readSettings } from './api';
-export { SEARCH_COPY } from './copy';
-export type { DateRange } from './filter';
-export { failureText } from './use-search';
+export { readSettings, send } from './api';
+export type { Fetch } from './api';
+export { SEARCH_COPY, topicName, UNAVAILABLE_TEXT, unreadableCount } from './copy';
+export { UNLABELED } from './filter';
+export type { Conditions, DateRange, Jump } from './filter';
+export { BUILDING_POLL_MS, failureText } from './use-search';

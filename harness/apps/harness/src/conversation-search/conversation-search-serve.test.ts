@@ -12,8 +12,13 @@ import {
   CONVERSATION_SEARCH_PATH,
   createWireClient,
   TURN_LABEL_CORRECTIONS_PATH,
+  USAGE_STATS_PATH,
 } from '@nexus/wire';
-import type { ConversationHistoryResponse, ConversationSearchBatch } from '@nexus/wire';
+import type {
+  ConversationHistoryResponse,
+  ConversationSearchBatch,
+  UsageStatsReady,
+} from '@nexus/wire';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ACCOUNT_AUDIT_FILE } from '../accounts/account-audit.js';
@@ -85,6 +90,12 @@ describe.skipIf(PROCESS_MODEL_UNDER_TEST === 'per-thread')('單行程的 serve',
       expect(await read()).toMatchObject({ deleted: false, page: { hasMore: false } });
       expect(JSON.stringify(await read())).toContain('明天早上。');
 
+      expect((await (await buyer.send(USAGE_STATS_PATH)).json()) as UsageStatsReady).toMatchObject({
+        turns: 1,
+        users: { accounts: 1, embeds: 0 },
+        labeling: false,
+      });
+      expect((await alice.send(USAGE_STATS_PATH)).status).toBe(403);
       expect((await alice.send(CONVERSATION_SEARCH_PATH, { filter: {} })).status).toBe(403);
       expect(await buyer.client.runStart('t', '我來插話')).toMatchObject({
         error: 'thread_not_owned',
@@ -118,7 +129,7 @@ describe.skipIf(PROCESS_MODEL_UNDER_TEST === 'per-thread')('單行程的 serve',
   );
 
   it(
-    '設定把落盤關掉：照樣起得來，檢索說沒有保存對話，歷史是找不到',
+    '設定把落盤關掉：照樣起得來，檢索與統計說沒有保存對話，歷史是找不到',
     async () => {
       const { running, close } = await startScriptedServe([{ content: '' }], {
         env: { [HARNESS_HOME_ENV]: tempDir('nx-search-serve-') },
@@ -135,6 +146,8 @@ describe.skipIf(PROCESS_MODEL_UNDER_TEST === 'per-thread')('單行程的 serve',
         body: JSON.stringify({ filter: {} }),
       });
       expect(await searched.json()).toEqual({ state: 'unavailable', reason: 'no-session-log' });
+      const counted = await fetch(new URL(USAGE_STATS_PATH, `${running.url}/`), { headers });
+      expect(await counted.json()).toEqual({ state: 'unavailable', reason: 'no-session-log' });
       const read = await fetch(
         new URL(`${CONVERSATION_HISTORY_PATH}?threadId=t`, `${running.url}/`),
         { headers },

@@ -3,22 +3,14 @@
  * 有已刪除的，用嘴說太慢。`NEXUS_E2E_SHOTS` 有設就每種寬度、亮暗各截一組。
  */
 
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-
-import {
-  chromium,
-  request as playwrightRequest,
-  type Browser,
-  type Locator,
-  type Page,
-} from 'playwright-core';
+import { chromium, type Browser, type Locator, type Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest';
 
 import { closePages } from './close-pages';
 import { E2E_ACCOUNT, startE2eServe, type E2eServe } from './serve';
 import { shot } from './shot';
 import { openFromTopBar } from './top-bar';
+import { logWriter, makeAccounts, say, signIn, type WriteLog } from './usage-seed';
 
 const FULL = process.env.NEXUS_E2E_SHOTS !== undefined;
 const WIDTHS = FULL ? ([375, 1280] as const) : ([1280] as const);
@@ -29,13 +21,12 @@ const ALICE = { id: 'search-alice', password: 'search-alice-password' } as const
 
 let browser: Browser;
 let serve: E2eServe;
-let project: string;
-let header: Record<string, unknown>;
+let writeLog: WriteLog;
 
 beforeAll(async () => {
   browser = await chromium.launch({ channel: 'chrome', headless: true });
   serve = await startE2eServe([{ content: '收到。' }]);
-  await makeAccounts();
+  await makeAccounts(serve, BUYER, [ALICE]);
   await seedLogs();
 });
 afterAll(async () => {
@@ -46,118 +37,11 @@ afterEach(async () => {
   await closePages(browser);
 });
 
-async function makeAccounts(): Promise<void> {
-  const origin = new URL(serve.url).origin;
-  const as = async (account: { readonly id: string; readonly password: string }) => {
-    const api = await playwrightRequest.newContext({
-      baseURL: origin,
-      extraHTTPHeaders: { origin },
-    });
-    expect((await api.post('auth/login', { data: account })).status()).toBe(200);
-    return api;
-  };
-  const create = async (
-    by: Awaited<ReturnType<typeof as>>,
-    account: { readonly id: string; readonly password: string },
-    role: string,
-  ) => {
-    const first = `${account.password}-first`;
-    const made = await by.post('auth/accounts', {
-      data: { id: account.id, role, password: first },
-    });
-    expect(made.status()).toBe(200);
-    const own = await as({ id: account.id, password: first });
-    expect(
-      (await own.post('auth/password', { data: { password: account.password } })).status(),
-    ).toBe(200);
-    return own;
-  };
-  const dev = await as(E2E_ACCOUNT);
-  const buyer = await create(dev, BUYER, 'buyer-admin');
-  await (await create(buyer, ALICE, 'user')).dispose();
-  await dev.dispose();
-  await buyer.dispose();
-}
-
-interface Turn {
-  readonly ask: string;
-  readonly reply: string;
-  readonly topics?: readonly string[];
-  readonly status?: string;
-}
-
-/** 照真的那一份的標頭寫一份日誌。 */
-async function writeLog(
-  id: string,
-  owner: string | undefined,
-  at: number,
-  turns: readonly Turn[],
-): Promise<readonly number[]> {
-  const events: object[] = [];
-  const add = (type: string, data: object): number => {
-    events.push({ type, seq: events.length, time: at + events.length, data });
-    return events.length - 1;
-  };
-  const asked = turns.map(({ ask, reply, topics, status }) => {
-    const seq = add('turn/start', { kind: 'message', text: ask });
-    const modelCall = add('model/start', {});
-    add('model/end', { modelCall });
-    add('assistant/message', {
-      modelCall,
-      message: {
-        type: 'ai',
-        data: {
-          content: reply,
-          id: `${id}-${String(seq)}`,
-          additional_kwargs: {},
-          response_metadata: {},
-          tool_calls: [],
-        },
-      },
-    });
-    add('turn/end', {});
-    if (topics !== undefined) {
-      add('turn/label', {
-        turnSeq: seq,
-        topic: topics[0],
-        ...(topics.length > 1 && { topics }),
-        status: status ?? 'answered',
-        topicsVersion: 1,
-      });
-    }
-    return seq;
-  });
-  const { owner: _real, ...rest } = header;
-  const first = {
-    ...rest,
-    id,
-    createdAt: at,
-    ...(owner !== undefined && { owner: { userId: owner } }),
-  };
-  await mkdir(join(project, id), { recursive: true, mode: 0o700 });
-  await writeFile(
-    join(project, id, `session.v${String(header.version)}.jsonl`),
-    [first, ...events].map((line) => `${JSON.stringify(line)}\n`).join(''),
-    { mode: 0o600 },
-  );
-  return asked;
-}
-
 /** 長的那一段點進去要捲到的那一題。 */
 const DEEP = '第 12 題：報帳要附什麼單據？';
 
 async function seedLogs(): Promise<void> {
-  const page = await browser.newPage();
-  await signIn(page, ALICE);
-  await say(page, '我的第一句話');
-  const sessions = join(serve.home, 'sessions');
-  project = join(sessions, (await readdir(sessions))[0]!);
-  const real = join(project, (await readdir(project))[0]!);
-  const log = (await readdir(real)).find((name) => name.endsWith('.jsonl'))!;
-  header = JSON.parse((await readFile(join(real, log), 'utf8')).split('\n', 1)[0]!) as Record<
-    string,
-    unknown
-  >;
+  writeLog = await logWriter(browser, serve, ALICE);
   const now = Date.now();
   for (let index = 0; index < 45; index += 1) {
     await writeLog(`list-${String(index)}`, ALICE.id, now - (index + 1) * 60_000, [
@@ -179,27 +63,10 @@ async function seedLogs(): Promise<void> {
   ]);
 }
 
-async function signIn(
-  page: Page,
-  account: { readonly id: string; readonly password: string },
-): Promise<void> {
-  await page.goto(serve.url);
-  await page.waitForURL(/\/login$/u);
-  await page.getByLabel('帳號').fill(account.id);
-  await page.getByLabel('密碼', { exact: true }).fill(account.password);
-  await page.getByRole('button', { name: '登入', exact: true }).click();
-  await page.getByLabel('要說的話').waitFor();
-}
-
-async function say(page: Page, text: string): Promise<void> {
-  await page.getByRole('textbox', { name: '要說的話' }).fill(text);
-  await page.getByRole('button', { name: '送出', exact: true }).click();
-  await page.getByTestId('ai-entry').filter({ hasText: '收到。' }).waitFor({ timeout: 10_000 });
-}
-
 async function openUsage(page: Page): Promise<Locator> {
   await openFromTopBar(page, '使用統計');
   const dialog = page.getByRole('dialog', { name: '使用統計' });
+  await dialog.getByRole('tab', { name: '對話檢索' }).click();
   await dialog.getByRole('button', { name: '查詢' }).waitFor();
   return dialog;
 }
@@ -241,7 +108,7 @@ async function overflow(page: Page): Promise<number> {
 
 test('買方管理員：只列看得到的、寫另有幾題；往下捲載完 45 段不重複；頁面不橫向捲動', async () => {
   await eachMode(async (page, snap) => {
-    await signIn(page, BUYER);
+    await signIn(page, serve.url, BUYER);
     const dialog = await openUsage(page);
     await snap('form');
     await dialog.getByRole('button', { name: '標籤', exact: true }).click();
@@ -268,7 +135,7 @@ test('買方管理員：只列看得到的、寫另有幾題；往下捲載完 4
 
 test('關鍵字只比對看得到的：搜別人寫的字，畫面跟搜不到一樣；讀得到的展開、點進去停在那一題，回來焦點還在', async () => {
   await eachMode(async (page, snap) => {
-    await signIn(page, BUYER);
+    await signIn(page, serve.url, BUYER);
     const dialog = await openUsage(page);
     await dialog.getByLabel('關鍵字').fill('開發者自己寫的機密');
     await search(dialog, '沒有符合的題目。');
@@ -313,7 +180,7 @@ test('往前翻到一半斷線：原因看得到；再試一次就捲到那一�
     const page = await (
       await browser.newContext({ viewport: { width: 1280, height: 800 } })
     ).newPage();
-    await signIn(page, BUYER);
+    await signIn(page, serve.url, BUYER);
     const dialog = await openUsage(page);
     await dialog.getByLabel('關鍵字').fill('單據');
     await search(dialog, '1 題，在 1 段對話裡');
@@ -359,7 +226,7 @@ test('Escape 先收唯讀檢視，條件、載入了的幾批與捲動位置都�
   const page = await (
     await browser.newContext({ viewport: { width: 1280, height: 800 } })
   ).newPage();
-  await signIn(page, BUYER);
+  await signIn(page, serve.url, BUYER);
   const dialog = await openUsage(page);
   await dialog.getByLabel('關鍵字').fill('特休');
   await search(dialog, '45 題，在 45 段對話裡');
@@ -394,7 +261,7 @@ test('更正標籤標成人工；刪掉的查得到、標著已刪除、不能�
     await writeLog(id, ALICE.id, Date.now() - 5_000, [
       { ask: `${word}日期是哪一天？`, reply: '每月五日。', topics: ['procedure'] },
     ]);
-    await signIn(page, BUYER);
+    await signIn(page, serve.url, BUYER);
     const dialog = await openUsage(page);
     await dialog.getByLabel('關鍵字').fill(word);
     await search(dialog, '1 題，在 1 段對話裡');
@@ -411,7 +278,7 @@ test('更正標籤標成人工；刪掉的查得到、標著已刪除、不能�
 
     const alice = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const own = await alice.newPage();
-    await signIn(own, ALICE);
+    await signIn(own, serve.url, ALICE);
     const listed = own.getByText(new RegExp(word, 'u')).first();
     await listed.waitFor();
     await listed.hover();
@@ -450,7 +317,7 @@ test('更正標籤標成人工；刪掉的查得到、標著已刪除、不能�
 
 test('一般使用者頂列沒有使用統計，直接打路由回 403', async () => {
   const page = await browser.newPage();
-  await signIn(page, ALICE);
+  await signIn(page, serve.url, ALICE);
   await page.getByRole('button', { name: '登出' }).waitFor();
   expect(await page.getByRole('button', { name: '使用統計' }).count()).toBe(0);
   const response = await page.request.post(new URL('admin/conversation-search', serve.url).href, {
@@ -464,7 +331,7 @@ test('360 寬：開發者管理員與一般使用者的頂列都不超出畫面�
   for (const account of [E2E_ACCOUNT, ALICE]) {
     const context = await browser.newContext({ viewport: { width: 360, height: 740 } });
     const page = await context.newPage();
-    await signIn(page, account);
+    await signIn(page, serve.url, account);
     await say(page, '量頂列');
     const bar = page.locator('main > header');
     expect(await bar.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);

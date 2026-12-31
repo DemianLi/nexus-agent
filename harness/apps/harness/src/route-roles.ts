@@ -13,6 +13,7 @@ import {
   THREADS_PATH,
   TURN_LABEL_CORRECTIONS_PATH,
   TURN_TOPICS_PATH,
+  USAGE_STATS_PATH,
   WIRE_MUX_PATH,
 } from '@nexus/wire';
 import type { AccountAction, AccountRole, RpcMethod } from '@nexus/wire';
@@ -37,6 +38,7 @@ export type RouteKey =
   | 'admin.conversation-search'
   | 'admin.conversation-turns'
   | 'admin.conversation-history'
+  | 'admin.usage-stats'
   | 'admin.mcp-servers';
 
 const EVERYONE: readonly AccountRole[] = ['user', 'buyer-admin', 'developer-admin'];
@@ -105,6 +107,7 @@ export const ROUTE_ROLES: Readonly<Record<RouteKey, readonly AccountRole[]>> = {
   'admin.conversation-search': ADMINS,
   'admin.conversation-turns': ADMINS,
   'admin.conversation-history': ADMINS,
+  'admin.usage-stats': ADMINS,
   'admin.mcp-servers': DEVELOPER_ADMIN,
 };
 
@@ -121,6 +124,7 @@ const GLOBAL_ROUTES: ReadonlyMap<string, RouteKey> = new Map<string, RouteKey>([
   [CONVERSATION_SEARCH_PATH, 'admin.conversation-search'],
   [CONVERSATION_TURNS_PATH, 'admin.conversation-turns'],
   [CONVERSATION_HISTORY_PATH, 'admin.conversation-history'],
+  [USAGE_STATS_PATH, 'admin.usage-stats'],
   [MCP_SERVERS_PATH, 'admin.mcp-servers'],
 ]);
 

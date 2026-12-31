@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Chevron } from '@/shared/blocks/chevron';
 import type { Fetch } from '@/features/conversation-search/api';
 import {
+  changedSince,
   matchedCount,
   outOfScope,
   ownerText,
@@ -26,8 +27,11 @@ export interface Target {
 type Ready = Extract<SearchState, { kind: 'ready' }>;
 
 /** 整次查詢的題數，與這個數字少算了什麼。 */
-export function Summary({ state: { summary, keyed } }: { readonly state: Ready }) {
+export function Summary({ state: { summary, keyed, expected } }: { readonly state: Ready }) {
   const notes = [
+    expected !== undefined &&
+      summary.turns + (summary.outOfScopeTurns ?? 0) !== expected &&
+      changedSince(expected),
     summary.restricted && keyed && SEARCH_COPY.onlyReadable,
     (summary.outOfScopeTurns ?? 0) > 0 && outOfScope(summary.outOfScopeTurns ?? 0),
     summary.unreadable > 0 && unreadableCount(summary.unreadable),
