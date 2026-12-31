@@ -51,6 +51,9 @@ export const SEARCH_COPY = {
 
 export const turnCount = (turns: number, conversations: number): string =>
   `${String(turns)} 題，在 ${String(conversations)} 段對話裡`;
+export const askedBeforeText = (at: string): string => `只算 ${at} 以前問的，跟統計同一刻。`;
+export const changedSince = (expected: number): string =>
+  `統計之後有更新，統計那時是 ${String(expected)} 題。`;
 export const outOfScope = (turns: number): string => `另有 ${String(turns)} 題你沒有權限查看。`;
 export const unreadableCount = (count: number): string =>
   `有 ${String(count)} 段對話讀不了，可能沒有算進來。`;

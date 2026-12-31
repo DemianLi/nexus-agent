@@ -5,7 +5,7 @@ import {
   TURN_LABEL_STATUSES,
 } from '@nexus/wire';
 import type { ConversationOwner, TurnTopic } from '@nexus/wire';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input';
 import { readTopics, type Fetch } from '@/features/conversation-search/api';
 import { Choice } from '@/features/conversation-search/choice';
 import {
+  askedBeforeText,
   OUTCOME_LABEL,
   OWNER_LABEL,
   RATING_LABEL,
@@ -27,7 +28,7 @@ import {
   toggledTopic,
   UNLABELED,
 } from '@/features/conversation-search/filter';
-import type { Conditions, DateRange } from '@/features/conversation-search/filter';
+import type { Conditions, DateRange, Jump } from '@/features/conversation-search/filter';
 import { Results, Summary } from '@/features/conversation-search/results';
 import type { Target } from '@/features/conversation-search/results';
 import { failureText, useSearch } from '@/features/conversation-search/use-search';
@@ -44,12 +45,16 @@ const optionsOf = <T extends string>(values: readonly T[], labels: Readonly<Reco
  * @param dates - 按下查詢那一刻的日期條件。
  * @param dateField - 日期那一欄，由頁面給：跟統計共用。
  * @param accounts - 使用者那一欄的建議。
+ * @param jump - 從統計的一個題數點過來的：換成一個新的就填好同樣的條件、直接查，日期照它的。
+ * @param onEdit - 改了條件，跟那個題數不是同一件事了：頁面要把 `jump` 拿掉。
  */
 export function ConversationSearch({
   dates,
   dateField,
   timeZone,
   accounts,
+  jump,
+  onEdit,
   fetch,
   onSignedOut,
 }: {
@@ -57,11 +62,16 @@ export function ConversationSearch({
   readonly dateField: ReactNode;
   readonly timeZone: string;
   readonly accounts: readonly string[];
+  readonly jump: Jump | undefined;
+  readonly onEdit: () => void;
   readonly fetch?: Fetch;
   readonly onSignedOut: () => void;
 }) {
   const [conditions, setConditions] = useState<Conditions>(NO_CONDITIONS);
-  const change = (next: Partial<Conditions>): void => setConditions((was) => ({ ...was, ...next }));
+  const change = (next: Partial<Conditions>): void => {
+    setConditions((was) => ({ ...was, ...next }));
+    onEdit();
+  };
   const [topics, setTopics] = useState<readonly TurnTopic[]>([]);
   const [topicsError, setTopicsError] = useState('');
   useEffect(() => {
@@ -87,6 +97,15 @@ export function ConversationSearch({
 
   const { state, search, more } = useSearch({ fetch, onSignedOut });
   const [target, setTarget] = useState<Target>();
+  const submit = (wanted: Conditions): void => {
+    if (jump === undefined) return void search(filterOf(wanted, dates()));
+    const filter = { ...filterOf(wanted, jump.dates), askedBefore: jump.askedBefore };
+    void search(filter, jump.expected);
+  };
+  const latest = useRef(submit);
+  useLayoutEffect(() => {
+    latest.current = submit;
+  });
   /** 從哪一顆鈕打開的：回來時焦點還給它。 */
   const opener = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -94,6 +113,16 @@ export function ConversationSearch({
     opener.current?.focus({ preventScroll: true });
     opener.current = null;
   }, [target]);
+  // 畫出來之前就換掉：不先閃一下上一次的結果。
+  useLayoutEffect(() => {
+    if (jump === undefined) return;
+    const wanted = { ...NO_CONDITIONS, ...jump.conditions };
+    setConditions(wanted);
+    // 上一次打開的唯讀檢視蓋在結果上，換了查詢就收掉，焦點不回去。
+    opener.current = null;
+    setTarget(undefined);
+    latest.current(wanted);
+  }, [jump]);
   const ids = { user: useId(), accounts: useId(), keyword: useId() };
 
   return (
@@ -101,16 +130,20 @@ export function ConversationSearch({
       {/* 唯讀檢視蓋在上面，結果不卸載：捲到哪、展開了哪幾列都還在。 */}
       <div className="h-full overflow-y-auto" inert={target !== undefined}>
         <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 p-4">
-          <h3 className="text-body font-medium">{SEARCH_COPY.heading}</h3>
           <form
             aria-label={SEARCH_COPY.form}
             className="flex flex-col gap-3"
             onSubmit={(event) => {
               event.preventDefault();
-              void search(filterOf(conditions, dates()));
+              submit(conditions);
             }}
           >
             {dateField}
+            {jump !== undefined && (
+              <p className="text-tip text-muted-foreground">
+                {askedBeforeText(formatTime(jump.askedBefore))}
+              </p>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="flex min-w-0 flex-col gap-1.5">
                 <label htmlFor={ids.keyword} className="text-ui font-medium">

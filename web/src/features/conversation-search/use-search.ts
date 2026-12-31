@@ -16,6 +16,8 @@ export type SearchState =
       readonly kind: 'ready';
       readonly searchId: string;
       readonly keyed: boolean;
+      /** 從統計點過來的：統計寫的題數。 */
+      readonly expected: number | undefined;
       readonly summary: ConversationSearchSummary;
       readonly items: readonly ConversationHit[];
       readonly nextOffset: number | null;
@@ -69,7 +71,7 @@ export function useSearch({
   );
 
   const search = useCallback(
-    async (filter: ConversationFilter): Promise<void> => {
+    async (filter: ConversationFilter, expected?: number): Promise<void> => {
       current.current?.abort();
       const { signal } = (current.current = new AbortController());
       asked.current = undefined;
@@ -93,6 +95,7 @@ export function useSearch({
             kind: 'ready',
             searchId: answer.searchId,
             keyed: isKeyed(filter),
+            expected,
             summary: answer.summary,
             items: answer.items,
             nextOffset: answer.nextOffset,

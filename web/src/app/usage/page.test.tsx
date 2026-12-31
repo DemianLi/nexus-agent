@@ -1,4 +1,4 @@
-/** 使用統計那一頁：假的 serve 照路徑回，看畫面與送出去的東西。真的 serve 上的見 `e2e/conversation-search.e2e.ts`。 */
+/** 使用統計那一頁：假的 serve 照路徑回，看畫面與送出去的東西。統計那一格見 `stats.test.tsx`。真的 serve 上的見 `e2e/conversation-search.e2e.ts`。 */
 
 import type { ConversationHit, ConversationSearchSummary, ConversationTurn } from '@nexus/wire';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -97,6 +97,9 @@ const fetch: typeof globalThis.fetch = async (input, init) => {
   const body = init?.body === undefined ? undefined : (JSON.parse(String(init.body)) as unknown);
   sent.push({ path, body });
   const reply = ((): Reply => {
+    if (path.startsWith('admin/usage-stats')) {
+      return { body: { state: 'building', done: 0, total: null } };
+    }
     if (path === 'auth/accounts') return accounts;
     if (path === 'admin/turn-topics') return topics;
     if (path === 'admin/turn-label-corrections') return correction;
@@ -112,9 +115,14 @@ const fetch: typeof globalThis.fetch = async (input, init) => {
 const searches = () =>
   sent.filter(({ path, body }) => path === 'admin/conversation-search' && body);
 
+/** 換到檢索那一格。統計那一格見 `stats.test.tsx`。 */
+async function showSearch(): Promise<void> {
+  fireEvent.click(await screen.findByRole('tab', { name: '對話檢索' }));
+  await screen.findByRole('button', { name: '查詢' });
+}
 async function open(onSignedOut = vi.fn()) {
   render(<UsagePage fetch={fetch} onSignedOut={onSignedOut} />);
-  await screen.findByRole('button', { name: '查詢' });
+  await showSearch();
   return onSignedOut;
 }
 const submit = () => fireEvent.click(screen.getByRole('button', { name: '查詢' }));
@@ -420,7 +428,7 @@ test('一次只送一個：上一個還沒回來時再按，只留最後那一�
       : answered;
   };
   render(<UsagePage fetch={slow} onSignedOut={vi.fn()} />);
-  await screen.findByRole('button', { name: '查詢' });
+  await showSearch();
   const ask = (value: string) => {
     fireEvent.change(screen.getByLabelText('關鍵字'), { target: { value } });
     submit();
@@ -753,7 +761,7 @@ test('載下一批的途中：鈕寫正在載入、不再盯著捲動，也不�
   };
   search = [{ body: ready([hit('a')], { nextOffset: 20 }) }];
   render(<UsagePage fetch={slow} onSignedOut={vi.fn()} />);
-  await screen.findByRole('button', { name: '查詢' });
+  await showSearch();
   submit();
   await screen.findByText('標題 a');
   expect(watching).toBe(1);
@@ -871,7 +879,7 @@ test('更正的格子：選了的打勾；清光標籤、少選一邊都不送�
     },
   };
   render(<UsagePage fetch={slow} onSignedOut={vi.fn()} />);
-  await screen.findByRole('button', { name: '查詢' });
+  await showSearch();
   submit();
   await screen.findByText('標題 a');
   press(/命中 1 題/u);
@@ -970,7 +978,7 @@ test.each([0, 1])('唯讀檢視：第 %i 頁還沒回來就先回去了，晚到
   search = [{ body: ready([hit('a', { turnSeq: 1 })]) }];
   const onSignedOut = vi.fn();
   render(<UsagePage fetch={slow} onSignedOut={onSignedOut} />);
-  await screen.findByRole('button', { name: '查詢' });
+  await showSearch();
   submit();
   fireEvent.click(await screen.findByRole('button', { name: /^標題 a/u }));
   for (let at = 0; at < index; at += 1) waiting[at]!(Response.json(page(50, true).body));
@@ -1048,7 +1056,7 @@ describe('按 Escape', () => {
   async function find(): Promise<void> {
     closed.mockClear();
     render(<Host />);
-    await screen.findByRole('button', { name: '查詢' });
+    await showSearch();
     fireEvent.change(screen.getByLabelText('關鍵字'), { target: { value: '特休' } });
     submit();
     await screen.findByText('標題 a');

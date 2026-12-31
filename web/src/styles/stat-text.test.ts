@@ -11,6 +11,7 @@ const STAT_FILES: readonly string[] = [
   'features/cost/blocks.tsx',
   'features/cost/context-meter.tsx',
   'features/trace/turn-head.tsx',
+  'features/usage-stats/stats.tsx',
 ];
 
 const SRC = fileURLToPath(new URL('..', import.meta.url));

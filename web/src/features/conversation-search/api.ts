@@ -52,7 +52,8 @@ const STATUS_FAILURE: Readonly<Record<number, SearchFailure>> = {
   403: 'forbidden',
 };
 
-async function send<T>(
+/** 送一個請求；失敗分成使用者看得懂的幾種，不拋。給了 `body` 就是 `POST`。 */
+export async function send<T>(
   fetch: Fetch,
   path: string,
   valid: (body: T) => boolean,
