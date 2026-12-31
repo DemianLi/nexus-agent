@@ -267,6 +267,11 @@ function describeEffect(result: PluginChangeResult): string {
         '已儲存，待重啟：組合模式下 MCP 只照 serve 啟動時的名單連，要重啟 serve 才生效' +
         '（照設定判斷；serve 啟動時另帶 --process-model 的，以旗標為準）'
       );
+    case 'process-model-pending':
+      return (
+        '已儲存，何時生效要看對照快照：process-model 有改動還沒重啟，serve 實際跑的行程模型可能跟設定不同' +
+        '（下一條新對話之後，plugin-snapshot.json 裡這一列的 sync 是 restart 就要重啟 serve，其他值不用）'
+      );
     case 'overridden':
       return '被 --patch 蓋掉：紀錄已寫入，但清單上的效果不變';
     case undefined:
