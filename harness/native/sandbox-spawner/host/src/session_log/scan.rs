@@ -291,7 +291,9 @@ mod tests {
     /// - 超出 f64 的數，只認一位數字、`e`、400 以上的三位指數（`1e400`）。
     ///
     /// 向量檔加了下面幾種，掃描器沒錯這條測試也會紅：其他寫法的超大數（`1e1000`、`1.5e400`）、
-    /// 跳脫寫的成對代理對（`\ud83d\ude00`）、超過 `serde_json` 深度上限的巢狀。
+    /// 跳脫寫的成對代理對（`\ud83d\ude00`）、超過 `serde_json` 深度上限的巢狀、
+    /// 有效數字 16 位以上的小數（`serde_json` 最後一位可能不準，`0.30000000000000004` 翻一個位元就會）、
+    /// 字串裡的 `1e400` 或 `\\ud800` 和上面換的兩種之一在同一行（字串裡的也會被換掉）。
     fn without_serde_limits(text: &str) -> String {
         let mut out = String::new();
         let mut rest = text;
@@ -367,24 +369,28 @@ mod tests {
     #[test]
     fn every_truncation_and_bit_flip_scans_like_an_independent_parser() {
         let (mut lines, mut truncations, mut flips, mut accepted) = (0, 0, 0, 0);
-        let mut check = |case: &[u8]| {
-            let got = scan(case).map(|scanned| scanned_value(case, scanned).to_string());
+        let mut check = |case: Vec<u8>| {
+            let got = scan(&case).map(|scanned| scanned_value(&case, scanned).to_string());
             // 比文字：`Value` 的相等不分 0 與 -0。
-            let expected = reference(case).map(|value| value.to_string());
+            let expected = reference(&case).map(|value| value.to_string());
             accepted += usize::from(expected.is_some());
             assert_eq!(got, expected, "{}", case.escape_ascii());
+            case
         };
         for line in valid_lines() {
             assert!(scan(&line).is_some(), "{}", line.escape_ascii());
             lines += 1;
             for end in 0..=line.len() {
-                check(&line[..end]);
+                let cut = check(line[..end].to_vec());
+                assert_eq!(cut.len(), end);
                 truncations += 1;
             }
             for bit in 0..line.len() * 8 {
                 let mut flipped = line.clone();
                 flipped[bit / 8] ^= 1 << (bit % 8);
-                check(&flipped);
+                let mut restored = check(flipped);
+                restored[bit / 8] ^= 1 << (bit % 8);
+                assert_eq!(restored, line, "第 {bit} 個位元");
                 flips += 1;
             }
         }

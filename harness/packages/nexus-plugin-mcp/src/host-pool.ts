@@ -17,7 +17,7 @@
  * server 回答的錯誤宿主以服務的錯收尾，照原文。
  *
  * 取代 SDK 替我們做的事，逐項：逾時取消（逾時由宿主算；這一側只在有傳 `timeout` 時留一個更晚的保險計時，防宿主卡死）、`resources/list` 翻頁（呼叫端逐頁走，這裡原樣轉）、掉線分類（宿主自己重連，這一側不分類）、
- * 探活（stdio 的請求逾時或被取消之後，宿主在背景探一次，沒回應就照掉線走、收掉子行程重連；HTTP 不探；見 `docs/internals/mcp-host.md`〈橋〉；這裡的 `listTools` 回開時的清單、不送到 server）、`taskSupport`（宿主的清單沒有 `execution`，宿主路徑上擋不到 `taskSupport: 'required'`，已知差異，見 `docs/internals/mcp-host.md`〈跟 TS 的差距〉）。
+ * 探活（stdio 的請求逾時、被取消或送不出去之後，宿主在背景探一次，沒回應就照掉線走、收掉子行程重連；HTTP 不探；見 `docs/internals/mcp-host.md`〈橋〉；這裡的 `listTools` 回開時的清單、不送到 server）、`taskSupport`（宿主的清單沒有 `execution`，宿主路徑上擋不到 `taskSupport: 'required'`，已知差異，見 `docs/internals/mcp-host.md`〈跟 TS 的差距〉）。
  *
  * @module
  */
@@ -106,6 +106,8 @@ interface OpenDocument {
   readonly warning: string | null;
   /** 開的當下這一台的工具要不要藏著。 */
   readonly hidden?: boolean;
+  /** `tools` 不是 server 回的（起動時不連線的兩個門面）。真的清單沒有這一欄。 */
+  readonly unlisted?: true;
 }
 
 /** 拼塊時核對的摘要。 */
@@ -322,6 +324,11 @@ export class HostMcpClient {
   /** 宿主說這一台的工具現在要藏起來（停用，或不會再重連）。照最後一次 `open` 的清單文件與它之後推的 `state`。 */
   get hidden(): boolean {
     return this.#hidden;
+  }
+
+  /** `listTools` 回的清單是不是 server 回的；不是的話不能拿來核對設定裡的工具名。 */
+  get listed(): boolean {
+    return this.#document?.unlisted !== true;
   }
 
   /** 發一次 `open`，ready 時回清單；ready 之後的結局（斷線、取消）在背景處理，只清自己那一次的綁定。 */

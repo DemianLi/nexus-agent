@@ -63,6 +63,13 @@ impl HostProc {
         host
     }
 
+    /// 帶 `args` 起宿主、還沒握手，它的 stderr 接到 `stderr`。
+    pub fn spawn_with_stderr(socket: &Path, args: &[&str], stderr: Stdio) -> HostProc {
+        let mut command = Command::new(host());
+        command.args(args).stderr(stderr);
+        HostProc::spawn_with(socket, command)
+    }
+
     /// 帶 `--plugins <plugins>` 起宿主、還沒握手；stderr 寫到 `<socket>.stderr`，用 [`HostProc::stderr`] 讀。
     pub fn spawn_with_plugins(socket: &Path, plugins: &Path) -> HostProc {
         let mut command = Command::new(host());
