@@ -26,6 +26,7 @@ import type { McpBridgeClient } from './composition-mcp-bridge.js';
 import type { SessionLogClient } from './composition-session-store.js';
 import type { BindOutcome } from './conversation-control.js';
 import type { KernelLeaf, LeafReportBody } from './kernel-leaf.js';
+import { treePayload } from './kernel-tree.js';
 import type { KernelHostService, KernelRow } from './kernel-tree.js';
 
 /** 葉子向組合行程回報指令結果的 method（`host/src/composition/leaf_exec.rs` 的 `METHOD_REPORT`）。 */
@@ -141,10 +142,7 @@ export async function startPairLeaf(options: PairLeafOptions): Promise<void> {
     async (rows, host) => {
       const bridge = await connected;
       if (bridge.call === undefined) throw new Error('這條橋不能送 tree');
-      return bridge.call(TREE_METHOD, {
-        rows: rows as unknown as Json,
-        host: host as unknown as Json,
-      });
+      return bridge.call(TREE_METHOD, treePayload(rows, host));
     },
     async (row, service) => {
       const bridge = await connected;

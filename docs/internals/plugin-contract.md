@@ -98,11 +98,12 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
 
 **送進內核之前就要驗完。** 內核讀不懂任何一列就退回整份清單，所以宣告寫錯的列由葉子先擋下，不送：看 manifest 就知道的在
 `validateManifest`，要對照宿主的（列 id 以 `host:` 開頭、`provider: 'host'` 的服務宿主沒有、`provides` 寫了宿主提供的服務）在 `plugin-host.ts` 的 `checkKernelRow`。
+整列送不送得過橋也在那裡驗：拿橋的編碼器（`@nexus/host-bridge` 的 `encodePairMessage`）試編只有這一列的 `tree`，收什麼值只由編碼器定。過不了的是陣列與物件疊太深（設定的一個值最多 27 層）、數字不是有限值、字串或鍵有落單的代理對，或這一列自己就超過一框（1 MiB）。
 `nexus-plugin` 的試掛跑同一份檢查，訊息一樣。`checkKernelRow` 那幾項，`single` 的樹起得來就照掛（例如 `provides` 寫 `memory`、選配依賴寫了宿主沒有的服務），攔截也在。這些仍然退回整份，試掛也不一定看得出來：
 
 - 一個行程累計宣告超過 1024 個服務名。
 - 兩顆插件提供同一個服務。
-- 列的設定送不過橋：陣列與物件疊太深、數字不是有限值、字串有落單的代理對。
+- 每一列都送得過橋，整份加起來超過一框（1 MiB）。
 
 ### `reload` 拆兩軸
 
