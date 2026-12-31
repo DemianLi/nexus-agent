@@ -37,6 +37,16 @@ export const NO_CONDITIONS: Conditions = {
   owners: [],
 };
 
+/** 從統計的某個題數點過來：那個數字算的是哪些題目。 */
+export interface Jump {
+  readonly conditions: Partial<Conditions>;
+  readonly dates: DateRange;
+  /** 統計查的那一刻；之後才問的不算。 */
+  readonly askedBefore: number;
+  /** 統計寫的題數。 */
+  readonly expected: number;
+}
+
 export function toggled<T>(list: readonly T[], value: T): readonly T[] {
   return list.includes(value) ? list.filter((each) => each !== value) : [...list, value];
 }

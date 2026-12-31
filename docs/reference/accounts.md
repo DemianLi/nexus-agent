@@ -25,6 +25,7 @@
 | `/auth/accounts` 和它底下 | 不可 | 可 | 可 |
 | `/admin/turn-topics`、`/admin/turn-label-corrections` | 不可 | 可 | 可 |
 | `/admin/conversation-search` 和它底下、`/admin/conversation-history` | 不可 | 可 | 可 |
+| `/admin/usage-stats` | 不可 | 可 | 可 |
 | `/admin/mcp-servers` | 不可 | 不可 | 可 |
 | `/threads`、`/auth/accounts` 底下不在表上的路由 | 不可 | 不可 | 可 |
 

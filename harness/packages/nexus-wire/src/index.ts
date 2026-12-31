@@ -565,6 +565,8 @@ export {
   ConversationSearchRequestSchema,
   ConversationTurnsRequestSchema,
 } from './conversation-search.js';
+export type { UsagePoint, UsageStatsReady, UsageStatsResponse, UsageTopic } from './usage-stats.js';
+export { USAGE_STATS_PATH } from './usage-stats.js';
 export type {
   McpAdminRouteError,
   McpConnection,

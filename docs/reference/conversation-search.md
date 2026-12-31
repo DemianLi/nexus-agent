@@ -17,12 +17,15 @@
 | 評分 | 讚、倒讚 |
 | 擁有者種類 | 帳號、嵌入、未歸屬（沒有擁有者的舊對話） |
 
+從[統計](usage-stats.md)的題數點過來時，另外帶著統計的截止時間 `askedBefore`，畫面寫「只算 … 以前問的」。改了任何條件或日期就不帶了。
+
 ## 結果
 
 - 題數和段數是全部符合的，只算你看得到的，不是已經載入的。
 - 一列是一段對話，命中的題目裡最近的在前。一次載入 20 段。
 - 查完就固定是哪幾題、什麼順序。後面每一批都重新檢查權限，看不到的那幾段不會出現。
 - 每個帳號留最近 8 次查詢。更早的，或 serve 重啟過，會說結果已經過期，要重新查。
+- 從統計點過來時，看得到的題數加上沒有權限的，等於統計那時的數字。不相等時寫「統計之後有更新」和那時是幾題，表示中間有題目跑完了，或標籤、評分變了。
 - 已刪除的對話查得到、打得開，不能更正標籤。
 - 附件只有檔名，不能下載。改動的檔案內容和子代理自己的對話不顯示。
 
@@ -38,7 +41,7 @@
 | `POST /admin/conversation-search/turns` | `{ searchId, threadId }` | 一段對話命中的每一題 |
 | `GET /admin/conversation-history` | `?threadId=&turnSeq=&beforeSeq=&throughSeq=` | 一頁歷史。給 `turnSeq` 就從那一題起到最新 |
 
-`filter` 的欄位都可以不給：`from`、`to`（`YYYY-MM-DD`）、`owners`、`topics`、`labeled`、`outcomes`、`statuses`、`ratings`、`keyword`。
+`filter` 的欄位都可以不給：`from`、`to`（`YYYY-MM-DD`）、`askedBefore`（epoch 毫秒，只算這一刻以前問的）、`owners`、`topics`、`labeled`、`outcomes`、`statuses`、`ratings`、`keyword`。
 
 `POST` 的回應先看 `state`：
 

@@ -1,5 +1,5 @@
 /**
- * per-thread 整合測試：對話檢索（#3952）由前台自己答，不轉給對話行程、也不因此起一個。
+ * per-thread 整合測試：對話檢索（#3952）與統計（#3953）由前台自己答，不轉給對話行程、也不因此起一個。
  * 怎麼起、什麼時候跳過見 `per-thread.fixture.ts`。
  */
 
@@ -10,8 +10,13 @@ import {
   CONVERSATION_HISTORY_PATH,
   CONVERSATION_SEARCH_PATH,
   CONVERSATION_TURNS_PATH,
+  USAGE_STATS_PATH,
 } from '@nexus/wire';
-import type { ConversationHistoryResponse, ConversationSearchBatch } from '@nexus/wire';
+import type {
+  ConversationHistoryResponse,
+  ConversationSearchBatch,
+  UsageStatsReady,
+} from '@nexus/wire';
 import { describe, expect, it, vi } from 'vitest';
 
 import { fetchWithCookie } from './fixtures.js';
@@ -28,7 +33,7 @@ const { start, clientOf, loginTo } = usePerThread();
 describe.skipIf(SUPERVISOR === undefined).each(COMPOSITION_MODES)(
   'per-thread 的對話檢索（composition: %s）',
   (composition) => {
-    it('剛問完的馬上搜得到；重啟後對話沒有行程，照樣搜得到、展開、讀得到，也沒有起行程', async () => {
+    it('剛問完的馬上搜得到；重啟後對話沒有行程，照樣搜得到、展開、讀得到、算得出統計，也沒有起行程', async () => {
       const turns = [{ content: '今天下午。' }];
       const first = await start(turns, '', undefined, [], { composition });
       const url = await first.loginUrl(1);
@@ -78,6 +83,11 @@ describe.skipIf(SUPERVISOR === undefined).each(COMPOSITION_MODES)(
         `${CONVERSATION_HISTORY_PATH}?threadId=find-me&turnSeq=${String(hit!.turnSeq)}`,
       );
       expect(JSON.stringify(page)).toContain('今天下午。');
+      expect(await ask<UsageStatsReady>(USAGE_STATS_PATH)).toMatchObject({
+        turns: 1,
+        users: { accounts: 1, embeds: 0 },
+        outcomes: { completed: 1 },
+      });
       expect(await liveThreadsOf(second.home)).toEqual([]);
       expect(second.log()).not.toContain('[對話檢索]');
     }, 120_000);

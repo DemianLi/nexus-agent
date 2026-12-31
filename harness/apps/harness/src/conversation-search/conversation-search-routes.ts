@@ -1,12 +1,12 @@
 /**
- * 前台的對話檢索路由（[#3952](https://github.com/DemianLi/nexus-agent/issues/3952)）：檢索與分批載入（`CONVERSATION_SEARCH_PATH`）、
- * 展開命中的題目（`CONVERSATION_TURNS_PATH`）、唯讀歷史（`CONVERSATION_HISTORY_PATH`）。形狀見 `@nexus/wire` 的 `conversation-search.ts`。
+ * 使用統計那一頁在前台的路由：檢索與分批載入（`CONVERSATION_SEARCH_PATH`）、展開命中的題目（`CONVERSATION_TURNS_PATH`）、
+ * 唯讀歷史（`CONVERSATION_HISTORY_PATH`），形狀見 `@nexus/wire` 的 `conversation-search.ts`；統計的數字（`USAGE_STATS_PATH`）見 `usage-stats.ts`。
  *
  * **全部在前台答**：題數與列來自 `../turn-stats/turn-stats-query.ts`，歷史直接讀日誌。不轉給對話行程，也不會因此起一個。
  *
  * ## 誰看得到
  *
- * 只給兩種管理員（`route-roles.ts`）。看得到哪些對話同 `mayCorrectThread`（ADR 0004〈對話〉）。每一批、每一次展開、每一頁都拿當下的
+ * 只給兩種管理員（`route-roles.ts`）。統計的數字算全部的人，兩種看到的一樣，不記稽核。其餘三支：看得到哪些對話同 `mayCorrectThread`（ADR 0004〈對話〉）。每一批、每一次展開、每一頁都拿當下的
  * 擁有者與角色重判，不沿用查詢開始時的。看不到與不存在回同一個 `thread_not_found`。
  *
  * ## 查詢固定在開始的那一刻
@@ -32,6 +32,7 @@ import {
   ConversationSearchRequestSchema,
   ConversationTurnsRequestSchema,
   HISTORY_PAGE_MESSAGES,
+  USAGE_STATS_PATH,
 } from '@nexus/wire';
 import type {
   AccountRole,
@@ -47,6 +48,7 @@ import type {
   ConversationTurn,
   ConversationTurnsResponse,
   ThreadHistoryResult,
+  TurnTopic,
 } from '@nexus/wire';
 
 import type { AccountAudit, ConversationReadRecord } from '../accounts/account-audit.js';
@@ -69,6 +71,7 @@ import type {
 import type { AccountPrincipal } from '../wire-principal.js';
 import { ConversationUnreadableError } from './conversation-log-reader.js';
 import type { OpenConversation } from './conversation-log-reader.js';
+import { usageStats } from './usage-stats.js';
 
 const MAX_BODY_BYTES = 64 * 1024;
 
@@ -82,6 +85,10 @@ export interface ConversationSearchRoutesOptions {
   readonly timeZone: string;
   /** 沒開落盤就沒有日誌可讀，省略。 */
   readonly open?: OpenConversation;
+  /** 目前的主題清單。 */
+  readonly topics: () => Promise<readonly TurnTopic[]>;
+  /** 這台會不會替新的題目貼標籤。 */
+  readonly labeling: boolean;
   /** 現在可能有一輪在跑的對話。 */
   readonly running: () => readonly string[];
   readonly accounts: () => readonly { readonly id: string; readonly role: AccountRole }[];
@@ -100,12 +107,13 @@ export interface ConversationSearchRoutes {
   handle(request: Request): Promise<Response>;
 }
 
-/** 這三支的路徑。 */
+/** 這一頁的路徑。 */
 export function isConversationSearchPath(pathname: string): boolean {
   return (
     pathname === CONVERSATION_SEARCH_PATH ||
     pathname === CONVERSATION_TURNS_PATH ||
-    pathname === CONVERSATION_HISTORY_PATH
+    pathname === CONVERSATION_HISTORY_PATH ||
+    pathname === USAGE_STATS_PATH
   );
 }
 
@@ -401,6 +409,12 @@ export function createConversationSearchRoutes(
         if (request.method !== 'GET') return plain(405, 'method not allowed', { allow: 'GET' });
         if (!isJson(request)) return notJson();
         return history(actor, url.searchParams);
+      case USAGE_STATS_PATH: {
+        if (request.method !== 'GET') return plain(405, 'method not allowed', { allow: 'GET' });
+        if (!isJson(request)) return notJson();
+        const answer = await usageStats(options, url.searchParams);
+        return typeof answer === 'string' ? invalid(answer) : json(200, answer);
+      }
       default:
         return plain(404, 'not found');
     }

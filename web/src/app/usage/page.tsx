@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { DateField } from '@/app/usage/date-field';
-import { DEFAULT_DATES, rangeOf } from '@/app/usage/dates';
+import { DEFAULT_DATES, rangeOf, todayIn } from '@/app/usage/dates';
+import type { DateChoice } from '@/app/usage/dates';
 import { Button } from '@/components/ui/button';
 import { listAccounts } from '@/features/account-admin';
 import {
@@ -9,12 +10,31 @@ import {
   failureText,
   readSettings,
   SEARCH_COPY,
+  type DateRange,
+  type Jump,
 } from '@/features/conversation-search';
+import { STATS_COPY, UsageStats } from '@/features/usage-stats';
 
 type Settings =
   | { readonly kind: 'loading' }
   | { readonly kind: 'failed'; readonly text: string }
   | { readonly kind: 'ready'; readonly timeZone: string };
+
+type Tab = 'stats' | 'search';
+
+const TABS: readonly { readonly id: Tab; readonly label: string }[] = [
+  { id: 'stats', label: STATS_COPY.heading },
+  { id: 'search', label: SEARCH_COPY.heading },
+];
+
+interface View {
+  readonly tab: Tab;
+  /** 統計的日期。檢索還沒查過時也用它。 */
+  readonly dates: DateChoice;
+  /** 檢索查過之後自己的日期：結果是照它查的，在統計換日期不能動到它。 */
+  readonly searchDates?: DateChoice;
+  readonly jump?: Jump;
+}
 
 /** 「使用統計」那一頁的內容。日期放在這一層，頁裡的每一格共用。 */
 export function UsagePage({
@@ -25,7 +45,6 @@ export function UsagePage({
   readonly onSignedOut: () => void;
 }) {
   const [settings, setSettings] = useState<Settings>({ kind: 'loading' });
-  const [dates, setDates] = useState(DEFAULT_DATES);
   const [accounts, setAccounts] = useState<readonly string[]>([]);
   const load = useCallback(async (): Promise<void> => {
     setSettings({ kind: 'loading' });
@@ -61,15 +80,130 @@ export function UsagePage({
       </div>
     );
   }
-  const { timeZone } = settings;
   return (
-    <ConversationSearch
-      dates={() => rangeOf(dates, timeZone, Date.now())}
-      dateField={<DateField choice={dates} timeZone={timeZone} onChange={setDates} />}
-      timeZone={timeZone}
+    <Tabs
+      timeZone={settings.timeZone}
       accounts={accounts}
       {...(fetch === undefined ? {} : { fetch })}
       onSignedOut={onSignedOut}
     />
   );
+}
+
+/** 兩格都一直掛著：切走再回來，檢索的條件、結果與捲動位置都在。 */
+function Tabs({
+  timeZone,
+  accounts,
+  fetch,
+  onSignedOut,
+}: {
+  readonly timeZone: string;
+  readonly accounts: readonly string[];
+  readonly fetch?: typeof globalThis.fetch;
+  readonly onSignedOut: () => void;
+}) {
+  const [{ tab, dates, searchDates = dates, jump }, setView] = useState<View>({
+    tab: 'stats',
+    dates: DEFAULT_DATES,
+  });
+  const range = useCallback(() => rangeOf(dates, timeZone, Date.now()), [dates, timeZone]);
+  const select = (next: Tab): void => setView((was) => ({ ...was, tab: next }));
+  const open = (next: Jump, bucket: DateRange | undefined): void =>
+    setView((was) => ({
+      tab: 'search',
+      dates: was.dates,
+      searchDates:
+        bucket === undefined ? was.dates : { preset: 'custom', from: '', to: '', ...bucket },
+      jump: next,
+    }));
+  const chips = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
+  useEffect(() => {
+    // 按的那個題數跟著統計那一格藏起來了，焦點放到換過去的分頁。
+    if (jump !== undefined) chips.current.search?.focus();
+  }, [jump]);
+  // 只畫在看得見的那一格。
+  const dateField = (choice: DateChoice, onChange: (choice: DateChoice) => void) => (
+    <DateField choice={choice} timeZone={timeZone} onChange={onChange} />
+  );
+  const shared = { timeZone, onSignedOut, ...(fetch === undefined ? {} : { fetch }) };
+  return (
+    <>
+      <div role="tablist" aria-label="使用統計的分頁" className="flex shrink-0 gap-1 px-4 pt-3">
+        {TABS.map(({ id, label }) => (
+          <Button
+            key={id}
+            ref={(node) => {
+              chips.current[id] = node;
+            }}
+            type="button"
+            role="tab"
+            id={`usage-tab-${id}`}
+            aria-controls={`usage-panel-${id}`}
+            aria-selected={tab === id}
+            tabIndex={tab === id ? 0 : -1}
+            variant={tab === id ? 'secondary' : 'ghost'}
+            className="h-11 lg:h-9"
+            onClick={() => select(id)}
+            onKeyDown={(event) => {
+              if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+              const other = id === 'stats' ? 'search' : 'stats';
+              select(other);
+              chips.current[other]?.focus();
+            }}
+          >
+            {label}
+          </Button>
+        ))}
+      </div>
+      {TABS.map(({ id }) => (
+        <div
+          key={id}
+          role="tabpanel"
+          id={`usage-panel-${id}`}
+          aria-labelledby={`usage-tab-${id}`}
+          hidden={tab !== id}
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          {id === 'stats' ? (
+            <UsageStats
+              {...shared}
+              dateField={
+                tab === id &&
+                dateField(dates, (choice) => setView((was) => ({ ...was, dates: choice })))
+              }
+              active={tab === id}
+              dates={range}
+              dayOf={(at) => todayIn(timeZone, at)}
+              onOpen={open}
+            />
+          ) : (
+            <ConversationSearch
+              {...shared}
+              dateField={
+                tab === id &&
+                dateField(searchDates, (choice) =>
+                  setView(({ searchDates: own }) => ({
+                    tab: id,
+                    dates: choice,
+                    ...(own !== undefined && { searchDates: choice }),
+                  })),
+                )
+              }
+              dates={() => rangeOf(searchDates, timeZone, Date.now())}
+              accounts={accounts}
+              jump={jump}
+              onSearch={() =>
+                setView((was) => ({ ...was, searchDates: was.searchDates ?? was.dates }))
+              }
+              onEdit={() => setView(withoutJump)}
+            />
+          )}
+        </div>
+      ))}
+    </>
+  );
+}
+
+function withoutJump({ jump: _jump, ...rest }: View): View {
+  return rest;
 }

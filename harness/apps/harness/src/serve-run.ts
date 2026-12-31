@@ -1826,6 +1826,7 @@ async function startServer(
       : statsThreadsOverSocket(options.front.supervisor, options.front.forwarder, (threadId) =>
           options.front?.feed.running(threadId),
         );
+  const turnTopics = async () => (await readTurnTopics(resolveHarnessHome(env))).topics;
   // 每題一列的統計表：只有前台（或單行程）一份，讀日誌與查詢都在它自己的 worker。開始聽之後才在背景整理。
   const turnStats =
     options.conversation === undefined
@@ -1844,7 +1845,7 @@ async function startServer(
           }),
           timeZone: statsTimeZone,
           threads: statsThreads,
-          topics: async () => (await readTurnTopics(resolveHarnessHome(env))).topics,
+          topics: turnTopics,
           warn,
         })
       : undefined;
@@ -2654,6 +2655,7 @@ async function startServer(
     let turnLabelRoutes: TurnLabelRoutes | undefined;
     let mcpAdminRoutes: McpAdminRoutes | undefined;
     let conversationSearchRoutes: ConversationSearchRoutes | undefined;
+    const labelsTurns = invocation.live && startupEntryMounted(plugins, turnLabelLlmPlugin);
     if (listening.kind === 'front' && accountAudit !== undefined) {
       turnLabelRoutes = createTurnLabelRoutes({
         authenticate: (headers) => listening.accounts.sessions.authenticate(headers),
@@ -2681,6 +2683,8 @@ async function startServer(
               cwd,
             }),
           }),
+          topics: turnTopics,
+          labeling: labelsTurns,
           running: () => statsThreads.running(),
           accounts: () => store.summaries(),
           roleOf: (accountId) => store.get(accountId)?.role,
@@ -2692,11 +2696,7 @@ async function startServer(
         });
       }
       // 補標的收件匣：只有真的會貼標的前台收，命令列看它的心跳判斷有沒有人在收。
-      if (
-        sessionStore !== undefined &&
-        invocation.live &&
-        startupEntryMounted(plugins, turnLabelLlmPlugin)
-      ) {
+      if (sessionStore !== undefined && labelsTurns) {
         stopBackfillSpool = await startBackfillSpool({
           home: resolveHarnessHome(env),
           store: sessionStore,

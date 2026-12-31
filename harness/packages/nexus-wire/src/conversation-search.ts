@@ -55,6 +55,7 @@ const OwnerMatchSchema = z.discriminatedUnion('kind', [
  * 條件。省略的一格不篩；每一格都要在**同一題**上成立，同一格裡的幾個值成立一個就算。
  *
  * - `from`、`to`：`YYYY-MM-DD`，頭尾都含，照回應的 `timeZone` 切。
+ * - `askedBefore`：只算這一刻（epoch 毫秒，不含）以前問的。從統計點過來時帶統計的 `asOf`。
  * - `statuses`：只看跑完的題目。
  * - `labeled`：有沒有貼標籤。
  * - `keyword`：比對提問與回答的原文，英文不分大小寫。
@@ -63,6 +64,7 @@ export const ConversationFilterSchema = z
   .strictObject({
     from: z.string().optional(),
     to: z.string().optional(),
+    askedBefore: z.number().int().nonnegative().optional(),
     owners: z.array(OwnerMatchSchema).max(MAX_OWNERS).readonly().optional(),
     topics: z.array(z.string().min(1)).max(1000).readonly().optional(),
     labeled: z.boolean().optional(),
