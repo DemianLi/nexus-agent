@@ -45,6 +45,8 @@ issue 正文的格式由 [`check_issue.py`](../../.github/scripts/check_issue.py
 
 技術實現以 [deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)（dsh）為參照：先讀懂它怎麼做、為什麼，再比過至少一種別的做法，選對 nexus 最好的；目標是超越，不是複製。原始碼 clone 在 `references/deepseek-harness`（唯讀，不進版控）。web 的 UI/UX 照 [`web-ui.md`](web-ui.md)，會動到執行語意的介面行為仍照這一節。
 
+引用 Cordis、rutis 寫 `references/<專案>/<路徑>:<行>`，版本以 [`provenance.json`](../ownership/provenance.json) 的 `refs` 為準；新引用要用 [`check_reference_citations.py`](../../.github/scripts/check_reference_citations.py) 重跑 `--write`。
+
 ### 對照 dsh
 
 **先讀原始碼，不要靠搜尋或記憶回答。**
