@@ -541,4 +541,76 @@ describe('process-model 待重啟時 MCP 列的生效時機（#4672）', () => {
     await set(env, 'process-model', OFF);
     expect(await set(env, 'mcp', MCP_B)).toContain(PENDING);
   });
+
+  it('舊快照待重啟（恢復成出貨值、開過新對話）：要看快照，不講成確定的待重啟', async () => {
+    const { env, running } = await serving(OFF);
+    expect((await run(['config', 'reset', 'process-model'], env)).code).toBe(0);
+    await publish(env, running);
+    dropRunningSeq(env);
+    expect(await set(env, 'mcp', MCP_B)).toContain(PENDING);
+  });
+
+  it.each([
+    ['紀錄改了又改回來、沒開新對話', false],
+    ['紀錄改了開過新對話、又改回來，指令帶同一個 --patch', true],
+  ])('--patch 檔改了 process-model（快照 restart），%s：要看快照', async (_name, opened) => {
+    const { env, running } = await serving(ON);
+    const patch = join(temps.tempDir('nexus-plugin-cli-patch-'), 'p.yml');
+    writeFileSync(patch, PIN);
+    const snapshot = async () =>
+      writeFileSync(
+        pluginSnapshotPath(env),
+        JSON.stringify(
+          buildPluginSnapshot({
+            running: sourceOf(running),
+            saved: sourceOf(
+              await loadPluginConfig(defaultSources({ serve: true, env, patches: [patch] })),
+            ),
+            generatedAt: new Date(),
+          }),
+        ),
+      );
+    await snapshot();
+    await set(env, 'process-model', SINGLE);
+    if (opened) await snapshot();
+    expect((await run(['config', 'reset', 'process-model'], env)).code).toBe(0);
+    const flags = opened ? ['--patch', patch] : [];
+    const { out } = await run(['config', 'set', 'mcp', '--file', '-', ...flags], env, MCP_B);
+    expect(out.join('\n')).toContain(PENDING);
+  });
+
+  const BOOL = [true, false];
+  const CELLS = BOOL.flatMap((restart) =>
+    BOOL.flatMap((changed) =>
+      BOOL.flatMap((hasRunning) =>
+        BOOL.map((patched) => ({ restart, changed, hasRunning, patched })),
+      ),
+    ),
+  );
+
+  it.each(CELLS)(
+    '逐格：restart=$restart changed=$changed hasRunning=$hasRunning patched=$patched',
+    async ({ restart, changed, hasRunning, patched }) => {
+      const { dir, env } = await serving(OFF).then(({ env }) => ({
+        env,
+        dir: env[HARNESS_HOME_ENV]!,
+      }));
+      const seen = readJournal(journalPathOf(dir))!.records.at(-1)!.seq;
+      writeFileSync(
+        pluginSnapshotPath(env),
+        JSON.stringify({
+          rows: [{ id: 'process-model', sync: restart ? 'restart' : 'same' }],
+          layers: { journal: { lastSeq: seen } },
+          ...(hasRunning && { runningJournalSeq: seen }),
+        }),
+      );
+      if (changed) await set(env, 'process-model', ON);
+      const patch = join(temps.tempDir('nexus-plugin-cli-patch-'), 'p.yml');
+      writeFileSync(patch, PIN);
+      const flags = patched ? ['--patch', patch] : [];
+      const { out } = await run(['config', 'set', 'mcp', '--file', '-', ...flags], env, MCP_B);
+      const pending = patched || !changed ? restart : true;
+      expect(out.join('\n').includes(PENDING)).toBe(pending);
+    },
+  );
 });

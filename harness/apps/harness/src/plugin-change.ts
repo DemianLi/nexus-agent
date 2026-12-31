@@ -221,9 +221,9 @@ function processModelPending(
     const seen = snapshot.layers?.journal?.lastSeq ?? 0;
     const saved = overrideAt(Number.MAX_SAFE_INTEGER);
     if (isDeepStrictEqual(overrideAt(seen), saved)) return restart;
-    // 沒有這一格：啟動時紀錄是空的，或舊版寫的快照。快照沒說待重啟時，它看過的那一份就是跑著的。
-    const running = snapshot.runningJournalSeq ?? (restart ? 0 : seen);
-    return !isDeepStrictEqual(overrideAt(running), saved);
+    // 沒有這一格是舊版 serve 寫的快照：啟動時是哪一份分不出來，請人看快照。
+    const running = snapshot.runningJournalSeq;
+    return running === undefined || !isDeepStrictEqual(overrideAt(running), saved);
   } catch {
     return false;
   }
