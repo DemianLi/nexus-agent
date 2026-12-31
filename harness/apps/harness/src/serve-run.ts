@@ -183,6 +183,7 @@ import { runDumpConfigSchema } from './config-schema-dump.js';
 import {
   composeDefaultEntries,
   loadDefaultPlugins,
+  mcpDigestsOnDisk,
   prepareJournal,
   renderLayeredConfigDump,
   renderShippedConfigDump,
@@ -1528,6 +1529,12 @@ async function startServer(
     startupSetting(plugins, processModelPlugin),
   );
   const threadPluginList = createThreadPluginList({
+    mcpDigestsOnDisk: () =>
+      mcpDigestsOnDisk({
+        serve: true,
+        env,
+        ...(invocation.patches !== undefined && { patches: invocation.patches }),
+      }),
     load: (warn) =>
       loadDefaultPlugins(
         {
@@ -1561,8 +1568,8 @@ async function startServer(
     ...(options.conversation !== undefined && { liveVersions: {} }),
   });
   // per-thread 的前台：thread 組在對話行程裡，綁著哪幾列由 `front-plugins.ts` 問來、綁進這張表，快照照樣列。
-  options.front?.plugins.bindWith((threadId, bindings) =>
-    threadPluginList.bindElsewhere(threadId, bindings),
+  options.front?.plugins.bindWith((threadId, bindings, ask) =>
+    threadPluginList.bindElsewhere(threadId, bindings, ask),
   );
   if (options.front !== undefined) {
     wireFrontPluginFailures(options.front.pluginFailures, threadPluginList, failureRecorder, warn);
