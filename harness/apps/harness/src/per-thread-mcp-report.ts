@@ -180,6 +180,7 @@ export function compositionProbeBridge(ask: McpProbeAsk): HostBridge {
         tools: [],
         instructions: '',
         warning: outcome.kind === 'warning' ? outcome.message : null,
+        unlisted: true,
       });
       options?.onId?.(0);
       options?.onChunk?.(document);

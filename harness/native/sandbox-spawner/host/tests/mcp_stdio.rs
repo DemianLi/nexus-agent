@@ -45,8 +45,8 @@ while IFS= read -r line; do
       if [ -n "$LIST_ERR_AFTER" ]; then : > "$LIST_ERR_AFTER"; fi
       printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"echo","inputSchema":{"type":"object"}},{"name":"arm","inputSchema":{"type":"object"}}]}}\n' "$id"; fi;;
     *'"method":"tools/call"'*)
-      # `DIE_ON_CALL`：第一次收到呼叫就 `kill -9` 自己。
-      if [ -n "$DIE_ON_CALL" ] && [ ! -e "$DIE_ON_CALL" ]; then : > "$DIE_ON_CALL"; kill -9 $$; fi
+      # `DIE_ON_CALL`：第一次收到呼叫就在 stderr 寫一行（帶憑證值），再 `kill -9` 自己。
+      if [ -n "$DIE_ON_CALL" ] && [ ! -e "$DIE_ON_CALL" ]; then : > "$DIE_ON_CALL"; echo "dying token=$FAKE_SECRET" >&2; kill -9 $$; fi
       # 卡死：之後照讀 stdin、什麼都不回（`3>&1` 把宿主讀的 stdout 管線留著，宿主讀不到 EOF）。記號檔在了就不再卡，所以只有第一代卡。
       # 卡死之後讀到的 stdin 寫進 `STALL_LOG`（沒給就丟掉），測試數宿主又送了什麼。
       if [ -n "$STALL_ONCE" ] && [ ! -e "$STALL_ONCE" ]; then : > "$STALL_ONCE"; exec cat 3>&1 > "${STALL_LOG:-/dev/null}"; fi
@@ -59,6 +59,9 @@ while IFS= read -r line; do
       case "$line" in *'"name":"arm"'*)
         # `CLOSE_STDIN_THEN_EXIT`：先關掉 stdin（宿主再送就是 Broken pipe），過一下才結束，stdout 這時才 EOF。
         if [ -n "$CLOSE_STDIN_THEN_EXIT" ]; then exec 0<&-; : > "$CLOSE_STDIN_THEN_EXIT"; sleep 0.1; exit 1; fi
+        # `NOREAD_NOISY`：同 `NOREAD_ONCE`，但先在 stderr 寫一行，收到 SIGTERM 再寫一行才結束。
+        if [ -n "$NOREAD_NOISY" ] && [ ! -e "$NOREAD_NOISY" ]; then
+          echo stuck >&2; trap 'echo late >&2; exit 0' TERM; : > "$NOREAD_NOISY"; while :; do sleep 0.05; done; fi
         if [ -n "$NOREAD_ONCE" ] && [ ! -e "$NOREAD_ONCE" ]; then : > "$NOREAD_ONCE"; exec sleep 600 3>&1 > /dev/null; fi;;
       esac;;
   esac
@@ -923,6 +926,50 @@ mod bridge {
         }
     }
 
+    /// 主行程在 stderr 寫一行再死、子行程還握著 stdout：判卡死那條路的日誌也要有那一行，憑證值遮掉，一次重啟只有一份。
+    /// 新的一代由宿主關池收掉，不是斷線，不記。
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn 判卡死收掉的_server_日誌帶一份遮過的_stderr_尾段() {
+        let pid_file = pid_file("stalled-tail");
+        let child_file = format!("{pid_file}.child");
+        let mark = format!("{pid_file}.died");
+        for file in [&pid_file, &child_file, &mark] {
+            let _ = std::fs::remove_file(file);
+        }
+        let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+        let config = liveness_config(
+            &pid_file,
+            1000,
+            &[
+                ("HOLD_STDOUT", &child_file),
+                ("DIE_ON_CALL", &mark),
+                ("STDERR_LINE", "up"),
+            ],
+        );
+        open(&bridge, &config).expect("連得上");
+
+        send_call(&bridge, 10);
+        let (_, mut lines) = wait_logging(
+            &bridge,
+            |o| matches!(o, Outcome::Log { line, .. } if line.contains("reconnected")),
+        );
+        bridge.send(Command::Shutdown);
+        lines.extend(wait_logging(&bridge, |o| matches!(o, Outcome::Closed)).1);
+
+        assert!(lines.iter().any(|l| l == STALLED), "{lines:?}");
+        let tails: Vec<_> = lines.iter().filter(|l| l.contains("stderr 尾段")).collect();
+        assert_eq!(
+            tails,
+            [r#"stdio server "fake" 的連線斷了；stderr 尾段（遮過）："up\ndying token=***""#],
+            "{lines:?}"
+        );
+        assert!(!lines.iter().any(|l| l.contains(SECRET)), "{lines:?}");
+        for file in [&pid_file, &child_file, &mark] {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+
     /// 主行程在閒著時被殺、子行程還握著 stdout：下一次呼叫自己就送不出去、不會逾時（期限設 60 秒），由它起探活。
     #[cfg(target_os = "linux")]
     #[test]
@@ -1025,7 +1072,12 @@ mod bridge {
     /// 管線積滿的 server：`arm` 那一次照回，之後不再讀 stdin。回傳連上之後、已經不讀 stdin 的那一代的 pid。
     fn open_noread(bridge: &Bridge, pid_file: &str, mark: &str, call_ms: u64) -> i32 {
         let config = liveness_config(pid_file, call_ms, &[("NOREAD_ONCE", mark)]);
-        open(bridge, &config).expect("連得上");
+        arm_noread(bridge, &config, pid_file, mark)
+    }
+
+    /// 照 `config` 連上，叫一次 `arm`，等它留下 `mark`。回傳那一代的 pid。
+    fn arm_noread(bridge: &Bridge, config: &Value, pid_file: &str, mark: &str) -> i32 {
+        open(bridge, config).expect("連得上");
         let pid = read_pid(pid_file);
         bridge.send(Command::Request {
             id: 9,
@@ -1082,7 +1134,36 @@ mod bridge {
         let _ = std::fs::remove_file(&mark);
     }
 
-    /// 同上，換成被取消：呼叫逾時設 60 秒，確定是取消那條路觸發的探活。取消通知寫不進 stdin，探活要先起，之後那一代被收掉、取消才交回。
+    /// 管線積滿時服務迴圈喊停叫不動，走強制收那一支：尾段照樣記，而且是收完子行程才取，收線期間寫的那一行也在。
+    #[test]
+    fn stdin_管線積滿的_server_判卡死收掉_日誌帶_stderr_尾段() {
+        let pid_file = pid_file("noread-tail");
+        let mark = format!("{pid_file}.noread");
+        let _ = std::fs::remove_file(&pid_file);
+        let _ = std::fs::remove_file(&mark);
+        let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+        let config = liveness_config(&pid_file, 300, &[("NOREAD_NOISY", &mark)]);
+        arm_noread(&bridge, &config, &pid_file, &mark);
+
+        big_call(&bridge, 10);
+        let (_, mut lines) = wait_logging(
+            &bridge,
+            |o| matches!(o, Outcome::Log { line, .. } if line.contains("reconnected")),
+        );
+        bridge.send(Command::Shutdown);
+        lines.extend(wait_logging(&bridge, |o| matches!(o, Outcome::Closed)).1);
+        assert!(lines.iter().any(|l| l == STALLED), "{lines:?}");
+        let tails: Vec<_> = lines.iter().filter(|l| l.contains("stderr 尾段")).collect();
+        assert_eq!(tails.len(), 1, "{lines:?}");
+        assert!(
+            tails[0].contains("stuck") && tails[0].contains("late"),
+            "{lines:?}"
+        );
+        let _ = std::fs::remove_file(&pid_file);
+        let _ = std::fs::remove_file(&mark);
+    }
+
+    /// 管線積滿，呼叫被取消：逾時設 60 秒，確定是取消那條路觸發的探活。取消通知寫不進 stdin，探活要先起，之後那一代被收掉、取消才交回。
     #[test]
     fn stdin_管線積滿的_server_呼叫被取消後也被探出來() {
         let pid_file = pid_file("noread-cancel");

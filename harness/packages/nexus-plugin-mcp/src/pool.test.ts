@@ -36,7 +36,9 @@ afterEach(async () => {
 });
 
 /** 一份池，測試結束時關；`logged` 是池的日誌（serve 給伺服器日誌），`errors` 是 dsh 寫成 error 級的那幾句。 */
-function pool(extra: Pick<McpConnectionPoolOptions, 'firstAcquireWaitMs'> = {}): {
+function pool(
+  extra: Pick<McpConnectionPoolOptions, 'firstAcquireWaitMs' | 'sharedAcquireWaitMs'> = {},
+): {
   pool: McpConnectionPool;
   logged: string[];
   errors: string[];
@@ -148,7 +150,8 @@ function visible(registry: PluginRegistry): string[] {
 
 describe('同一份設定整個池一份連線', () => {
   it('三份組裝同時取用：只起 1 個子行程；各有自己的工具物件、名字與定義相同、都叫得動；撤掉一份不關連線', async () => {
-    const { pool: shared } = pool();
+    // 三份都要等到同一條第一次連線落定；產品預設的期限在慢的機器上等不到。比本測試的逾時短。
+    const { pool: shared } = pool({ sharedAcquireWaitMs: 25_000 });
     const r = row();
     const [a, b, c] = await Promise.all([
       assemble(shared, r.options),
