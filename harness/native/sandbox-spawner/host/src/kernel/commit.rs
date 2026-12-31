@@ -456,7 +456,7 @@ impl Kernel {
             .iter()
             .find(|(n, _)| n == name)
             .and_then(|(_, range)| range.as_ref());
-        let (Some((range, _)), Some(old)) = (range, self.store.get(uid)) else {
+        let (Some(range), Some(old)) = (range, self.store.get(uid)) else {
             return false;
         };
         let mut next = incoming
@@ -877,7 +877,7 @@ impl Kernel {
             .iter()
             .filter(|(name, _)| name == service)
             .filter_map(|(_, range)| range.as_ref())
-            .all(|(range, _)| version.is_some_and(|v| range.satisfies(v)))
+            .all(|range| version.is_some_and(|v| range.satisfies(v)))
     }
 
     /// `consumer` 這次提交裡不再等 `service` 了。

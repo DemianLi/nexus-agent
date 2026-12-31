@@ -387,8 +387,11 @@ fn lock(path: &Path) -> Result<File, WriterError> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, Instant};
+
     use super::*;
 
+    const RELOCK_TIMEOUT: Duration = Duration::from_secs(10);
     const HEADER: &[u8] = b"{\"type\":\"session\",\"version\":57,\"id\":\"s\",\"createdAt\":1}\n";
 
     fn event(seq: u64) -> Vec<u8> {
@@ -409,6 +412,19 @@ mod tests {
             log: store.join("s/session.v57.jsonl"),
             tombstone: store.join("s.header.json"),
             store_dir: store,
+        }
+    }
+
+    /// 別條執行緒起的子行程在 `exec` 之前還握著鎖檔的 fd，所以剛放掉的租約可能晚一點才鎖得到。
+    fn relock(path: &Path) -> Result<File, WriterError> {
+        let deadline = Instant::now() + RELOCK_TIMEOUT;
+        loop {
+            match lock(path) {
+                Err(WriterError::Locked) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                result => return result,
+            }
         }
     }
 
@@ -463,7 +479,7 @@ mod tests {
         let lock_path = layout.session_dir.join(LOCK_FILE);
         assert!(matches!(lock(&lock_path), Err(WriterError::Locked)));
         drop(writer);
-        assert!(lock(&lock_path).is_ok());
+        relock(&lock_path).unwrap();
         fs::remove_dir_all(root).unwrap();
     }
 

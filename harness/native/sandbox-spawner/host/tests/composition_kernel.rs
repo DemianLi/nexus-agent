@@ -127,7 +127,7 @@ fn echo_tree(host_tools: bool) -> Value {
     json!({
         "host": if host_tools { json!([{ "name": "tools", "version": "2.0.0" }]) } else { json!([]) },
         "rows": [{
-            "manifest": { "name": "echo", "inject": [{ "service": "tools", "range": "^2.0.0" }] },
+            "manifest": { "name": "echo", "inject": [{ "service": "tools", "range": "^2.0.0", "intervals": [[[2, 0, 0], [3, 0, 0]]] }] },
             "config": { "prefix": "回聲" }
         }]
     })
@@ -357,7 +357,7 @@ impl Rig {
 const ECHO: &str = "echo";
 
 fn echo_manifest() -> Value {
-    json!({ "name": ECHO, "inject": [{ "service": "tools", "range": "^2.0.0" }] })
+    json!({ "name": ECHO, "inject": [{ "service": "tools", "range": "^2.0.0", "intervals": [[[2, 0, 0], [3, 0, 0]]] }] })
 }
 
 fn rows_of(configs: &[Value]) -> Value {
@@ -634,9 +634,11 @@ fn mcp_host() -> Value {
 }
 
 fn host_taker_manifest(name: &str, declared: &[&str]) -> Value {
-    let mut inject = vec![json!({ "service": "tools", "range": "^2.0.0" })];
+    let mut inject = vec![
+        json!({ "service": "tools", "range": "^2.0.0", "intervals": [[[2, 0, 0], [3, 0, 0]]] }),
+    ];
     inject.extend(declared.iter().map(|service| {
-        json!({ "service": service, "range": "^1.0.0", "optional": true, "provider": "host" })
+        json!({ "service": service, "range": "^1.0.0", "intervals": [[[1, 0, 0], [2, 0, 0]]], "optional": true, "provider": "host" })
     }));
     json!({ "name": name, "inject": inject })
 }
@@ -981,7 +983,8 @@ fn stuck_line(rig: &Rig) -> String {
 #[test]
 fn the_stuck_tree_lists_only_rows_that_have_not_settled_and_no_failure_message() {
     const SECRET: &str = "插件自己的錯誤訊息";
-    let tools = json!([{ "service": "tools", "range": "^2.0.0" }]);
+    let tools =
+        json!([{ "service": "tools", "range": "^2.0.0", "intervals": [[[2, 0, 0], [3, 0, 0]]] }]);
     let mut rig = Rig::start_with_tree_limit(
         "tree-only-stuck",
         Some(json!({
@@ -1140,7 +1143,7 @@ fn linked_row(name: &str, provides: &str, needs: Option<(&str, bool)>, config: u
     let inject: Vec<Value> = needs
         .iter()
         .map(|(service, optional)| {
-            json!({ "service": service, "range": "^1.0.0", "optional": optional })
+            json!({ "service": service, "range": "^1.0.0", "intervals": [[[1, 0, 0], [2, 0, 0]]], "optional": optional })
         })
         .collect();
     json!({

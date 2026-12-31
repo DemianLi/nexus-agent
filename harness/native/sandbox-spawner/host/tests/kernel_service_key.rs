@@ -7,8 +7,8 @@ use std::time::Instant;
 
 use nexus_host::json::{self, Value};
 use nexus_host::kernel::{
-    Applied, Build, ConfigError, Cx, Inject, Kernel, KernelError, KernelEvent, Limits, Plugin,
-    PluginError, Row, Service, ServiceKey, Spec, State, Tree,
+    Applied, Build, ConfigError, Cx, Inject, Interval, Kernel, KernelError, KernelEvent, Limits,
+    Plugin, PluginError, Range, Row, Service, ServiceKey, Spec, State, Tree, Version,
 };
 
 use support::{settle, Counter};
@@ -155,7 +155,7 @@ fn a_manifest_builds_a_spec_the_kernel_owns() {
     let (mut k, t0) = kernel_with_provider();
     let name = String::from("from-manifest");
     let text = format!(
-        r#"{{"name":"{name}","required":true,"inject":[{{"service":"counter"}},{{"service":"other","range":"^1.2.0"}}]}}"#
+        r#"{{"name":"{name}","required":true,"inject":[{{"service":"counter"}},{{"service":"other","range":"^1.2.0","intervals":[[[1,2,0],[2,0,0]]]}}]}}"#
     );
     let spec = Spec::from_manifest(&manifest(&text), Build::Fn(build_reads_counter)).unwrap();
     assert_eq!(spec.name, "from-manifest");
@@ -164,7 +164,24 @@ fn a_manifest_builds_a_spec_the_kernel_owns() {
         spec.inject.as_ref(),
         &[
             Inject::new("counter"),
-            Inject::with_range("other", "^1.2.0")
+            Inject::with_range(
+                "other",
+                Range::new(
+                    "^1.2.0",
+                    &[Interval {
+                        lo: Version {
+                            major: 1,
+                            minor: 2,
+                            patch: 0,
+                        },
+                        hi: Some(Version {
+                            major: 2,
+                            minor: 0,
+                            patch: 0,
+                        }),
+                    }],
+                ),
+            ),
         ]
     );
     let spec = Spec {
@@ -226,7 +243,15 @@ fn an_unknown_manifest_missing_a_field_is_refused() {
         (r#"{"name":"x","inject":[{}]}"#, "inject 缺 service"),
         (
             r#"{"name":"x","inject":[{"service":"counter","range":"1.x"}]}"#,
-            "range 不合法",
+            "有 range 沒有 intervals",
+        ),
+        (
+            r#"{"name":"x","inject":[{"service":"counter","range":"1.x","intervals":null}]}"#,
+            "intervals 是 null 等於沒給",
+        ),
+        (
+            r#"{"name":"x","inject":[{"service":"counter","intervals":[]}]}"#,
+            "有 intervals 沒有 range",
         ),
         (r#"{"name":"x","inject":"counter"}"#, "inject 不是陣列"),
         (r#"{"name":"x","required":"yes"}"#, "required 不是布林"),
@@ -239,4 +264,44 @@ fn an_unknown_manifest_missing_a_field_is_refused() {
         );
     }
     assert!(Spec::from_manifest(&manifest(r#"{"name":"x"}"#), build()).is_ok());
+}
+
+#[test]
+fn malformed_intervals_are_refused_and_not_read_as_any_version() {
+    let parsed = |intervals: &str| {
+        let text = format!(
+            r#"{{"name":"x","inject":[{{"service":"counter","range":"原文","intervals":{intervals}}}]}}"#
+        );
+        Spec::from_manifest(&manifest(&text), Build::Fn(build_provides))
+    };
+    for bad in [
+        r#""1.x""#,
+        "{}",
+        "[[1,0,0]]",
+        "[[]]",
+        "[[[1,0,0]]]",
+        "[[[1,0,0],[2,0,0],[3,0,0]]]",
+        "[[null,[2,0,0]]]",
+        "[[[1,0],[2,0,0]]]",
+        "[[[1,0,0,0],[2,0,0]]]",
+        "[[[1,0,0],[2,0]]]",
+        "[[[1,0,0],2]]",
+        "[[[-1,0,0],null]]",
+        "[[[1.5,0,0],null]]",
+        r#"[[["1",0,0],null]]"#,
+        "[[[2,0,0],[1,0,0]]]",
+        "[[[1,0,0],[1,0,0]]]",
+        "[[[1,0,0],[2,0,0]],7]",
+    ] {
+        assert!(parsed(bad).is_err(), "{bad}");
+    }
+    let accepts = |intervals: &str, version: &str| {
+        let spec = parsed(intervals).unwrap();
+        let range = spec.inject[0].range.as_ref().unwrap();
+        assert_eq!(range.text, "原文");
+        range.satisfies(Version::parse(version).unwrap())
+    };
+    assert!(accepts("[[[1,0,0],null]]", "9.0.0"));
+    assert!(!accepts("[[[1,0,0],null]]", "0.9.9"));
+    assert!(!accepts("[]", "0.0.0"), "空的區間清單什麼版本都不收");
 }

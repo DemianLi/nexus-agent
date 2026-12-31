@@ -20,7 +20,7 @@ use super::{
 };
 use crate::json::Value;
 
-pub(crate) type InjectDecl = (String, Option<(Range, String)>);
+pub(crate) type InjectDecl = (String, Option<Range>);
 
 pub(crate) enum Entry {
     Child(FiberId),
@@ -379,7 +379,7 @@ impl Kernel {
         if imp.owner == id || !self.serving(imp.owner) {
             return Resolve::Missing;
         }
-        if let Some((range, _)) = range {
+        if let Some(range) = range {
             if !imp.version.is_some_and(|v| range.satisfies(v)) {
                 return Resolve::Mismatch(uid);
             }
@@ -522,7 +522,7 @@ impl Kernel {
         let name = f.name.clone();
         let range = range
             .as_ref()
-            .map_or_else(String::new, |(_, text)| text.to_string());
+            .map_or_else(String::new, |range| range.text.to_string());
         self.push_event(KernelEvent::ContractMismatch {
             fiber: id,
             name,

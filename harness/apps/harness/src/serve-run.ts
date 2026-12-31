@@ -1269,7 +1269,7 @@ async function startServer(
   // port。可少掛的掉了先不印，等下面試組那一次補完再合成一段。掉了的列在清單上已標成沒掛，每條 thread 組裝時照樣跳過。
   const audit = { live: invocation.live };
   try {
-    auditStartupEntries(loaded, audit);
+    auditStartupEntries(loaded, { ...audit, serveStartup: true });
   } catch (error) {
     if (error instanceof StartupError) {
       // 啟動沒有「上一次」可比，不帶 newlyDropped（啟動試組不套新規則）。

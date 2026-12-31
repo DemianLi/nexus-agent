@@ -14,6 +14,7 @@ export {
   CREDENTIAL_REF_PATTERN,
   envValueSchema,
   headerValueSchema,
+  authorizationReferenceAdvice,
   hostHeaders,
   redactorFor,
   resolveCredentials,

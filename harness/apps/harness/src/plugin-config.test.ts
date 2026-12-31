@@ -442,6 +442,12 @@ describe('解析', () => {
     );
   });
 
+  it('id 是空字串：指名那一列的 id', () => {
+    expect(() => validateEntries([{ id: '', name: '@nexus/plugin-echo' }], 'x.yml')).toThrow(
+      'id 不能是空字串',
+    );
+  });
+
   it('`config:` 沒給值會被擋下來，訊息指得出是哪一列', () => {
     expect(() => validateEntries([{ name: '@nexus/plugin-echo', config: null }], 'x.yml')).toThrow(
       '第 1 列',

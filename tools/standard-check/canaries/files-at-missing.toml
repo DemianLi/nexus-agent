@@ -1,0 +1,10 @@
+# 壞樣本：`at` 的第二個檔案不存在，files 必須紅。
+[[guardrail]]
+id = "G-1"
+status = "已建"
+oracle = "手寫"
+desc = "`at` 的第二個檔案不存在"
+at = ["tools/standard-check/src/lib.rs", "tools/standard-check/src/gone.rs：說明"]
+view = "內"
+goal = "g"
+canary = ["tools/standard-check/src/lib.rs"]

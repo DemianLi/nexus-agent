@@ -23,7 +23,7 @@
 import { isDeepStrictEqual } from 'node:util';
 
 import { PairClient } from '@nexus/host-bridge';
-import { ManifestError, contractOf, validateManifest } from '@nexus/sdk';
+import { ManifestError, contractOf, validateManifest, versionIntervals } from '@nexus/sdk';
 import type { Manifest } from '@nexus/sdk';
 
 import { BIN, Composition, pause, until } from './kernel-composition-testkit.js';
@@ -32,7 +32,6 @@ import { recordHooks } from './kernel-conformance-hooks.js';
 import type { HookFixtures, HookRecorder } from './kernel-conformance-hooks.js';
 import { KernelLeaf } from './kernel-leaf.js';
 import type { AnyLeafPlugin, HandleFactory, LeafReportBody } from './kernel-leaf.js';
-import semver from 'semver';
 
 import { kernelManifestOf } from './kernel-tree.js';
 
@@ -295,10 +294,15 @@ export async function checkKernelConformance(
   }
 
   const consumed = manifest.consumes.map((consume) => consume.token);
-  const hosted = manifest.consumes.map((consume) => ({
-    name: consume.token,
-    version: semver.minVersion(consume.range)?.version ?? '0.0.0',
-  }));
+  const hosted: { readonly name: string; readonly version: string }[] = [];
+  for (const { token, range } of manifest.consumes) {
+    const lowest = versionIntervals(range)?.[0]?.[0];
+    if (lowest === undefined) {
+      fail('manifest', `consumes 的 ${token} 寫的範圍 ${range} 什麼版本都不收`);
+      return { ran: false, failures };
+    }
+    hosted.push({ name: token, version: lowest.join('.') });
+  }
   const opened = { composition: [] as Composition[], leaves: [] as TestLeaf[] };
   const guard = (check: KernelConformanceCheck, run: () => Promise<void>) =>
     run().catch((error: unknown) => {

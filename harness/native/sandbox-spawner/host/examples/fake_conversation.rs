@@ -70,7 +70,7 @@ const HEARTBEAT: Duration = Duration::from_millis(50);
 
 fn log(line: &str) {
     let text = format!("{line}\n");
-    // SAFETY：寫一個開著的 fd。
+    // SAFETY: 指標與長度出自同一個 `text`，`write` 只讀它；`LOG_FD` 還沒設好或寫不進去都只會回錯。
     unsafe {
         libc::write(
             LOG_FD.load(Ordering::SeqCst),
@@ -82,7 +82,7 @@ fn log(line: &str) {
 
 extern "C" fn on_sigterm(_: libc::c_int) {
     let text = b"sigterm\n";
-    // SAFETY：handler 裡只用 async-signal-safe 的 write 與 _exit。
+    // SAFETY: handler 裡只用 async-signal-safe 的 `write` 與 `_exit`；指標與長度出自同一個字面值，`LOG_FD` 是原子變數。
     unsafe {
         libc::write(
             LOG_FD.load(Ordering::SeqCst),
@@ -137,7 +137,7 @@ fn feed_control(framed: &[u8]) {
 /// 把 fd 0 換成一條自己的管線，原本的 stdin 由一條執行緒逐框轉進去。
 fn splice_control() {
     let mut fds = [0; 2];
-    // SAFETY：開一條管線、複製 fd 0、把讀端換到 fd 0；拿到的 fd 各交給一個擁有者。
+    // SAFETY: `fds` 正好是 `pipe` 要寫的兩個 `c_int`。`fds[1]` 只交給 `CONTROL`，`original` 是 `dup` 剛開的、只交給回傳的 `File`；`fds[0]` 複製到 fd 0 之後就關掉，不再用。
     let mut supervisor = unsafe {
         assert_eq!(libc::pipe(fds.as_mut_ptr()), 0);
         let original = libc::dup(0);
@@ -348,7 +348,7 @@ fn main() {
         .open(log_path)
         .unwrap();
     LOG_FD.store(std::os::fd::IntoRawFd::into_raw_fd(file), Ordering::SeqCst);
-    // SAFETY：不留 core 檔（`signal:6`、`heap` 會 abort）。
+    // SAFETY: `rlimit` 是這個運算式裡的暫時值，活到呼叫結束，`setrlimit` 只讀它。不留 core 檔（`signal:6`、`heap` 會 abort）。
     unsafe {
         libc::setrlimit(
             libc::RLIMIT_CORE,
@@ -358,7 +358,7 @@ fn main() {
             },
         )
     };
-    // SAFETY：裝 handler。
+    // SAFETY: `on_sigterm` 的簽名是 `signal` 要的 `extern "C" fn(c_int)`，裡面只用 async-signal-safe 的呼叫。
     unsafe {
         libc::signal(
             libc::SIGTERM,
@@ -439,7 +439,7 @@ fn main() {
             }
             QUIET.store(true, Ordering::SeqCst);
             loop {
-                // SAFETY：等訊號。
+                // SAFETY: `pause` 沒有參數，只等訊號。
                 unsafe { libc::pause() };
             }
         }
@@ -513,7 +513,7 @@ fn main() {
             for action in actions {
                 match action.split_once(':').unwrap_or((action, "")) {
                     ("exit", code) => std::process::exit(code.parse().unwrap()),
-                    // SAFETY：對自己送訊號。
+                    // SAFETY: `signal`、`raise` 只收整數；處置設成 `SIG_DFL`，不裝 handler。
                     ("signal", signal) => unsafe {
                         libc::signal(signal.parse().unwrap(), libc::SIG_DFL);
                         libc::raise(signal.parse().unwrap());
@@ -526,7 +526,7 @@ fn main() {
                             phase: TurnPhase::End,
                         });
                     }
-                    // SAFETY：fork 之後子行程只關一個 fd、然後睡。
+                    // SAFETY: 行程有心跳執行緒，所以子行程只讀一個原子變數、呼叫 async-signal-safe 的 `close` 與 `pause`，不配置記憶體，也不會離開迴圈。
                     ("grandchild", _) => unsafe {
                         let pid = libc::fork();
                         if pid == 0 {
@@ -540,7 +540,7 @@ fn main() {
                         }
                         log(&format!("grandchild {pid}"));
                     },
-                    // SAFETY：關掉 stdout。先設 `QUIET`、拿著 stdout 的鎖再關：心跳寫到一半的那一框先寫完；已經過了 `QUIET` 檢查的那一次
+                    // SAFETY: `close` 只收整數。先設 `QUIET`、拿著 stdout 的鎖再關：心跳寫到一半的那一框先寫完；已經過了 `QUIET` 檢查的那一次
                     // 會寫到關掉的 fd，寫不出去就丟掉。
                     ("close-stdout", _) => unsafe {
                         QUIET.store(true, Ordering::SeqCst);
@@ -550,7 +550,7 @@ fn main() {
                     ("hang", _) => {
                         QUIET.store(true, Ordering::SeqCst);
                         loop {
-                            // SAFETY：等訊號。
+                            // SAFETY: `pause` 沒有參數，只等訊號。
                             unsafe { libc::pause() };
                         }
                     }
@@ -576,7 +576,7 @@ fn main() {
                     ("slow-drain", ms) => drain_delay = Duration::from_millis(ms.parse().unwrap()),
                     ("ignore-term", _) => {
                         ignore_eof = true;
-                        // SAFETY：改訊號處置。
+                        // SAFETY: `signal` 只收整數；處置設成 `SIG_IGN`，不裝 handler。
                         unsafe { libc::signal(libc::SIGTERM, libc::SIG_IGN) };
                     }
                     ("wrong-bound", _) => {}
@@ -650,11 +650,11 @@ fn main() {
                         let mut err = std::io::stderr().lock();
                         while err.write_all(&batch).is_ok() {}
                         loop {
-                            // SAFETY：等訊號。
+                            // SAFETY: `pause` 沒有參數，只等訊號。
                             unsafe { libc::pause() };
                         }
                     }
-                    // SAFETY：還原預設處置再對自己送 SIGABRT。
+                    // SAFETY: `signal`、`raise` 只收整數；處置還原成 `SIG_DFL`，不裝 handler，SIGABRT 才會真的結束行程。
                     ("heap", _) => unsafe {
                         eprintln!("FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory");
                         libc::signal(libc::SIGABRT, libc::SIG_DFL);
@@ -666,7 +666,7 @@ fn main() {
                         }
                     }
                     ("stderr-junk", kib) => {
-                        // SAFETY：改 fd 2 那條管線的容量。
+                        // SAFETY: `F_SETPIPE_SZ` 只收整數，不碰記憶體；fd 2 不是管線就回錯。
                         #[cfg(target_os = "linux")]
                         assert!(unsafe { libc::fcntl(2, libc::F_SETPIPE_SZ, 1 << 20) } >= 1 << 20);
                         let mut junk = vec![b'j'; (kib.parse::<usize>().unwrap() << 10) - 1];
@@ -688,7 +688,7 @@ fn main() {
                         let mut out = std::io::stdout().lock();
                         while out.write_all(&batch).is_ok() {}
                         loop {
-                            // SAFETY：等訊號。
+                            // SAFETY: `pause` 沒有參數，只等訊號。
                             unsafe { libc::pause() };
                         }
                     }

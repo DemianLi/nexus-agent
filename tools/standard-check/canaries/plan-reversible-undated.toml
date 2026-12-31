@@ -1,0 +1,18 @@
+# 壞樣本：可撤銷的計畫護欄期限不是日期，plan 必須紅。
+[[failure_mode]]
+id = "FM-a"
+source = "設計"
+reversible = true
+desc = "可撤銷"
+
+[[guardrail]]
+id = "G-1"
+status = "計畫"
+due = "發布前"
+issue = "#1"
+desc = "期限不是日期"
+at = ["tools/standard-check/src/lib.rs"]
+view = "內"
+goal = "g"
+covers = ["FM-a"]
+oracle = "手寫"

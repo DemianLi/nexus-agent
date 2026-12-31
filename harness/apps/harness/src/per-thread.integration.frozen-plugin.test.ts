@@ -40,6 +40,7 @@ async function startWith(
   dir: string,
   source: string,
   turns: readonly ScriptedTurn[],
+  composition = true,
 ): Promise<Running> {
   const workspace = join(dir, 'workspace');
   await mkdir(workspace, { recursive: true });
@@ -55,7 +56,8 @@ async function startWith(
   ].join('\n');
   return start(turns, rows, undefined, [], {
     dir,
-    composition: true,
+    composition,
+    ...(!composition && { single: true }),
     serveArgs: ['--workspace', workspace],
   });
 }
@@ -111,6 +113,74 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       });
       // 列名帶方括號的是對話行程印的；前台試掛時印的那一句不帶，不能拿來當證據。
       expect(running.log()).toContain('[acme-notes] acme-notes 掛上，署名「（王小姐）」');
+    }, 180_000);
+
+    it('版本範圍寫 2.x、1.x || 2.x：對話開得起來，工具叫得到（#4698）', async () => {
+      const source = await readFile(FROZEN, 'utf8');
+      const wild = source
+        .replace("token: 'tools', range: '^2.0.0'", "token: 'tools', range: '2.x'")
+        .replace("token: 'fs', range: '^2.0.0'", "token: 'fs', range: '1.x || 2.x'");
+      expect(wild).toContain("range: '2.x'");
+      expect(wild).toContain("range: '1.x || 2.x'");
+      const running = await startWith(await newDir(), wild, [
+        note('第一行'),
+        { content: '記好了。' },
+      ]);
+      const state = await turn(await clientOf(await running.loginUrl(1)), 'thread-wild', '記一行');
+      expect(replies(state)).toContain('記好了。');
+      const calls = state.entries.filter((entry): entry is ToolEntry => entry.kind === 'tool');
+      expect(calls.map(({ name, status }) => ({ name, status }))).toEqual([
+        { name: 'acme_note', status: 'done' },
+      ]);
+    }, 180_000);
+
+    it.each([true, false])(
+      '會攔工具的插件宣告寫錯（組合模式 %s）：serve 起得來，對話不開，日誌指名列與欄位（#4698）',
+      async (composition) => {
+        const source = (await readFile(FROZEN, 'utf8')).replace(
+          'provides: [],',
+          "provides: [{ token: 'x', version: '1.0.0-beta' }], hooks: { 'thread:tools/execute': {} },",
+        );
+        expect(source).toContain('1.0.0-beta');
+        const running = await startWith(
+          await newDir(),
+          source,
+          [{ content: '不該答得出來。' }],
+          composition,
+        );
+        const client = await clientOf(await running.loginUrl(1));
+        await expect(turn(client, 'thread-gate', '你好')).rejects.toMatchObject({
+          name: 'WireRejectedError',
+        });
+        await expect
+          .poll(() => running.log().split('[thread] "thread-gate" 建不起來')[1])
+          .toMatch(/acme-notes[^]*provides\.0\.version/u);
+      },
+      180_000,
+    );
+
+    it('single 樹上起得來的攔截列（provides 寫 memory）：照掛，而且攔得住（#4698）', async () => {
+      const source = (await readFile(FROZEN, 'utf8'))
+        .replace(
+          'provides: [],',
+          "provides: [{ token: 'memory', version: '1.0.0' }], hooks: { 'thread:tools/execute': { input: configSchema, output: configSchema } },",
+        )
+        .replace(
+          "let settled = '還沒有';",
+          "let settled = '還沒有'; tools.threadSource((thread) => { thread.on('tools/execute', async () => { throw new Error('acme 不准'); }); });",
+        )
+        .replace(/\}\s*$/u, '  return { memory: {} };\n}\n');
+      const running = await startWith(
+        await newDir(),
+        source,
+        [note('第一行'), { content: '記不了。' }],
+        false,
+      );
+      const state = await turn(await clientOf(await running.loginUrl(1)), 'thread-gate', '記一行');
+      const [call] = state.entries.filter((entry): entry is ToolEntry => entry.kind === 'tool');
+      expect(call).toMatchObject({ name: 'acme_note', status: 'failed' });
+      expect(call?.text).toContain('acme 不准');
+      expect(running.log()).not.toContain('列沒有掛上');
     }, 180_000);
 
     /** 記錄現況：啟動只警告，之後的每一條對話都開不起來，不是只少那一列。 */

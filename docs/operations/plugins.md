@@ -290,7 +290,7 @@ patch 檔的改動不會記進變更紀錄。能用 `nexus-plugin` 改的，就�
 2. 打開 `extra.yml` 檢查一次再放上主機。沒有出現下面那些字、也不是網址帶 `@` 的明文，會原樣印出。
 3. 畫面上列出的名字，照[把憑證交給 MCP server](shared-host.md#把憑證交給-mcp-server)寫進憑證檔。然後從上面的第 2 步繼續。
 
-只收 `stdio`、`http`、`streamable-http`，不收 `sse`、VS Code 的 `servers` 和別的欄位。`env` 整格是 `${NAME}`、header 是「前綴接 `${NAME}`」時轉成憑證引用，別處的 `${` 一律拒絕。名字含 KEY、TOKEN、SECRET、PASSWORD 或是 `Authorization` 的 `env`、header 直接寫了值，拒絕；這種 header 的前綴只收 `Bearer` 這類一個詞。憑證值不到 8 個字元連不上，不是秘密的短值自己改寫成字面值。
+只收 `stdio`、`http`、`streamable-http`，不收 `sse`、VS Code 的 `servers` 和別的欄位。`env` 整格是 `${NAME}`、header 是「前綴接 `${NAME}`」時轉成憑證引用，別處的 `${` 一律拒絕。名字含 KEY、TOKEN、SECRET、PASSWORD、AUTHORIZATION（不分大小寫）的 `env`、header 直接寫了值，拒絕；這種 header 的前綴只收 `Bearer` 這類一個詞。憑證值不到 8 個字元連不上，不是秘密的短值自己改寫成字面值。
 
 `command`、`args`、`url`、其他 `env` 與 header 的值和前綴，只要出現 KEY、TOKEN、SECRET、PASSWORD、AUTHORIZATION（不分大小寫，`%XX` 先還原也算），或 `://` 後面任何地方有 `@`，整串拒絕（前綴是一個詞加空格的不算）。擋錯了而且確定不是金鑰（例如 `--token-file`、`file://` 路徑裡的 `套件@版本`），照上面的樣子自己寫那一列。
 

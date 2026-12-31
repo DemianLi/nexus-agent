@@ -13,9 +13,9 @@ use nexus_host::json::Value;
 use nexus_host::kernel::config::Fields;
 use nexus_host::kernel::Service;
 use nexus_host::kernel::{
-    Applied, Booting, ConfigError, Consumer, Cx, Event, Health, Inject, Kernel, KernelEvent,
-    Limits, Plugin, PluginError, Policy, Provision, RetryBudget, RetryLimits, Row, Rule, Scope,
-    Spec, State, Subject, Tree, Version,
+    Applied, Booting, ConfigError, Consumer, Cx, Event, Health, Inject, Interval, Kernel,
+    KernelEvent, Limits, Plugin, PluginError, Policy, Provision, Range, RetryBudget, RetryLimits,
+    Row, Rule, Scope, Spec, State, Subject, Tree, Version,
 };
 
 use support::{cfg, find, owned, Counter};
@@ -458,12 +458,29 @@ fn a_row_outside_the_commit_keeps_seeing_the_old_provider_while_it_runs() {
     settle(&mut k, &mut now);
 }
 
+/// `^<major>.0.0`。
+fn caret(major: u64) -> Range {
+    let at = |major| Version {
+        major,
+        minor: 0,
+        patch: 0,
+    };
+    Range {
+        text: format!("^{major}.0.0").into(),
+        intervals: vec![Interval {
+            lo: at(major),
+            hi: Some(at(major + 1)),
+        }]
+        .into(),
+    }
+}
+
 fn ranged(give: i64, version: &str, consumer_config: &str) -> Vec<Row> {
     let Row::Plugin { spec, config, .. } = consumer(consumer_config) else {
         unreachable!("consumer 是插件列")
     };
     let mut spec = Spec::clone(&spec);
-    spec.inject.to_mut()[0].range = Some(Cow::Borrowed("^1.0.0"));
+    spec.inject.to_mut()[0].range = Some(caret(1));
     vec![
         node(
             "p",
@@ -835,9 +852,9 @@ fn a_whole_chain_waits_when_the_provider_at_its_head_is_removed() {
 #[test]
 fn a_row_broken_for_another_reason_still_fails_the_commit_and_only_it_is_named() {
     let new = |name, provides, needs| node(name, provides, Some((needs, false)), "{}");
-    let versioned = |row, range| {
+    let versioned = |row, major| {
         with_spec(row, |spec| {
-            spec.inject.to_mut()[0].range = Some(Cow::Borrowed(range))
+            spec.inject.to_mut()[0].range = Some(caret(major))
         })
     };
     let cases: [(&str, Vec<Row>, &[&str]); 5] = [
@@ -852,7 +869,7 @@ fn a_row_broken_for_another_reason_still_fails_the_commit_and_only_it_is_named()
         ),
         (
             "拿掉的提供者本來就不合它要的版本",
-            vec![versioned(new("x", None, "counter"), "^2.0.0")],
+            vec![versioned(new("x", None, "counter"), 2)],
             &["x"],
         ),
         (
@@ -1139,18 +1156,18 @@ fn a_removed_provider_only_counts_within_the_version_range() {
     let live = r#"{"give":1,"version":"1.2.0"}"#;
     let failed = r#"{"boom":true}"#;
     let cases = [
-        ("起著、合範圍", live, "^1.0.0", true),
-        ("起著、不合範圍", live, "^2.0.0", false),
-        ("起著、沒有版本", r#"{"give":1}"#, "^1.0.0", false),
-        ("失敗了、宣告的版本合範圍", failed, "^1.0.0", true),
-        ("失敗了、宣告的版本不合", failed, "^2.0.0", false),
+        ("起著、合範圍", live, 1, true),
+        ("起著、不合範圍", live, 2, false),
+        ("起著、沒有版本", r#"{"give":1}"#, 1, false),
+        ("失敗了、宣告的版本合範圍", failed, 1, true),
+        ("失敗了、宣告的版本不合", failed, 2, false),
     ];
-    for (what, config, range, released) in cases {
+    for (what, config, major, released) in cases {
         let (mut k, mut now) = booted(&[node("p", Some("counter"), None, config)]);
         let row = with_spec(consumer(READ), |spec| {
             let inject = spec.inject.to_mut();
-            inject[0].range = Some(Cow::Borrowed(range));
-            inject.push(Inject::with_range("elsewhere", "^9.0.0").optional());
+            inject[0].range = Some(caret(major));
+            inject.push(Inject::with_range("elsewhere", caret(9)).optional());
         });
         let result = commit(&mut k, &mut now, vec![row]);
         assert_eq!(result.is_ok(), released, "{what}：{result:?}");
@@ -1976,7 +1993,7 @@ fn a_row_below_one_that_loses_its_version_is_not_tried_without_it() {
         let version = |spec: &mut Spec| spec.provides.to_mut()[0].version.major = major;
         let p = ranged(1, &format!("{major}.0.0"), READ).swap_remove(0);
         let m = with_spec(middle(), |spec| {
-            spec.inject.to_mut()[0].range = Some(Cow::Borrowed("^1.0.0"))
+            spec.inject.to_mut()[0].range = Some(caret(1))
         });
         let e = node(
             "e",

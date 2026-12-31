@@ -313,6 +313,7 @@ HTTP 建立連線（解名字、TCP、代理的隧道、TLS）的期限是 `reco
 | server 回非 2xx（下面的 404 除外） | 否 | 原本的錯 |
 | 建立連線就失敗（跟著轉址走之後的除外） | 是 | 原本的錯，先重送一次 |
 | 逾時 | 否，但 stdio 會[探活](#stdio-的探活) | 逾時 |
+| stdio 送不出去 | 否，但會[探活](#stdio-的探活) | 原本的錯 |
 | 一則回應超過 16 MiB | 否 | `response exceeded the size limit of 16 MiB — this call failed; the connection stays up` |
 | SSE 在最後的回應之前斷掉 | 否 | `response stream closed before its final response` |
 | 帶 session id 的請求收到 404 | 是 | `session expired (HTTP 404)`，先重送一次 |
@@ -322,7 +323,7 @@ HTTP 建立連線（解名字、TCP、代理的隧道、TLS）的期限是 `reco
 
 stdio 的請求逾時、被取消或送不出去（`Broken pipe` 之類）之後，橋在背景對同一代送一次 `tools/list`，最多等 `livenessTimeoutMs`，不擋原本那次請求。
 
-- 兩種情況算卡死：等滿還沒回應；或這一則也送不出去，而再等 300 ms（`EOF_GRACE`）transport 還開著。記 `<label>: server stopped responding; restarting it`，然後照掉線處理。任何回應都算活著，錯誤也算。
+- 兩種情況算卡死：等滿還沒回應；或這一則也送不出去，而再等 300 ms（`EOF_GRACE`）transport 還開著。記 `<label>: server stopped responding; restarting it`，然後照掉線處理，日誌一樣帶 stderr 尾段。任何回應都算活著，錯誤也算。
 - 那 300 ms 留給正常的當機：`Broken pipe` 可能比 stdout 的 EOF 早一步。EOF 到了就照掉線走，日誌帶 stderr 尾段。
 - 同一代同時只探一個。判卡死時那一代已經換掉，就不理。
 - HTTP 不探。它沒有子行程可收，重連也救不了對端。
@@ -401,7 +402,7 @@ HTTP 的 `connection`：
 - `headers` 不是空的時候，`credentialHeaders` 一定要在，沒有憑證就給 `{}`。漏送會連不上，而不是憑證靜靜沒被遮。
 - `headers` 裡的 `authorization` 和 `proxy-authorization` 一定要列進去。
 - `headers` 和 `credentialHeaders` 的名字最先檢查。不合法時，錯誤只寫欄位和原因，不印名字，也不寫第幾個：設定在行程之間傳時，鍵的順序會變。名字表的範本也一樣。
-- 每個名字不分大小寫，在 `headers` 裡剛好對到一個。值要以 prefix 開頭，後面那一段要過 `check_value`：至少 8 個字、頭尾沒有空白、沒有 header 不能放的字元。
+- 每個名字不分大小寫，在 `headers` 裡剛好對到一個，對到兩個時錯誤會說是同一個 header 寫了兩次。值要以 prefix 開頭，後面那一段要過 `check_value`：至少 8 個字、頭尾沒有空白、沒有 header 不能放的字元。
 
 stdio 的 `connection`：
 
@@ -455,7 +456,7 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 - 中途斷線時第一次馬上接，之後每次隔 1 秒，不看 server 給的 `retry:`。
 - server 正常收尾時，先等 `retry:`，第二次起再多等 1 秒。rmcp 用掉 `retry:` 就丟，所以 server 每一段都要重給才接得下去。只在開頭給一次的，第二次收尾就失敗。
 - 到了上限，那次呼叫回 `response stream closed before its final response`，不重送。
-- 舊協定有 session 時，另外那條沒有對應請求的串流也一樣，整代最多重開 10 次。之後 server 從這條送的訊息收不到。把呼叫的答案從這條送的 server，之後的呼叫都會逾時。
+- 舊協定有 session 時，另外那條沒有對應請求的串流跟呼叫的不同，沒給過 event id 也會重開。它照同一個上限，整代最多重開 10 次。之後 server 從這條送的訊息收不到。把呼叫的答案從這條送的 server，之後的呼叫都會逾時。
 
 ## 監督者
 
@@ -478,7 +479,7 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 - 一代 5 秒內收不完，就停止重連，寧可停下也不讓兩代同時活著。HTTP 判了掉線、在背景[留著等回應](#重送)的那一代除外。
 - 關池或停單份逾時，只是不再等。停止訊號已經送出，任務沒有被取消。
 - 池收得慢時，宿主會先放行結束，剩下的由 `PR_SET_PDEATHSIG` 和監督行程的掃描收。
-- 已經開始的主機名解析會讓橋晚結束，所以連線都收完了也可能等滿 5.5 秒、記一行錯誤。
+- 已經開始的主機名解析不會讓橋晚結束。連線都收完之後，橋不等還在跑的阻塞工作，宿主接著結束。
 - 沒收完的由 `Pool::close` 記一行，帶出是哪幾份。`Bridge` 丟掉時會把收件匣裡剩下的日誌寫到 stderr。
 - 橋沒在 `CLOSE_WAIT` 內收完，只在 stderr 記一行，宿主的結束碼不變。
 - 關池時同時收每一份，包含被取代的和還在連第一次的，不等卡住的握手。
@@ -569,10 +570,10 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 stderr 一直讀走，所以 server 不會因為寫太多而卡住。只留最後 20 行、最多 4 KiB。
 
 - `env` 的每個值和 `args` 的每個參數，8 個字以上的換成 `***`。先遮後截，不會留下半截。
-- 尾段只寫進伺服器日誌，在連不上或 server 自己斷掉時。回給對話行程的錯誤不帶尾段，模型看不到。
+- 尾段只寫進伺服器日誌，在連不上、server 自己斷掉或[探活](#stdio-的探活)判卡死時。回給對話行程的錯誤不帶尾段，模型看不到。
 - server 自己從設定檔讀進來的秘密遮不到。
 
-TypeScript 自己連的那條路用同一套規則，兩邊跑 `credentials-vectors.json` 的 `stderrTail[]`。
+TypeScript 自己連的那條路，遮和截用同一套規則，兩邊跑 `credentials-vectors.json` 的 `stderrTail[]`。它判卡死時不記尾段。
 
 ### 收線
 
@@ -616,7 +617,10 @@ TypeScript 自己連的那條路用同一套規則，兩邊跑 `credentials-vect
 
 對整組送訊號之前，領頭用 `waitid(WNOWAIT)` 只看不收屍，pid 才不會被別的行程拿去用。前提是宿主裡沒有人用 `waitpid(-1)`、`waitid(P_ALL)`，也沒有忽略 SIGCHLD。
 
-`host/clippy.toml` 禁掉 `libc::wait*`、`libc::signal` 和 `libc::sigaction`，例外要加 `#[allow]` 並寫理由。它擋不到經相依套件的收屍，也擋不到起宿主的行程先把 SIGCHLD 設成忽略。
+`host/clippy.toml` 禁掉 `libc::wait*`、`libc::signal` 和 `libc::sigaction`，例外要加 `#[allow]` 並寫理由。產品碼裡有三處：`leader_state` 的 `waitid`、組合行程的 SIGTERM，和宿主 `main` 還原 SIGCHLD。
+
+- 起宿主的行程把 SIGCHLD 設成忽略時，會跟著 exec 傳進來，所以宿主的 `main` 一開始就還原成預設。
+- clippy 看不到經相依套件的收屍。`host/tests/host.rs` 照平常和先忽略 SIGCHLD 各起一次真的宿主，殺掉領頭後看它一直是殭屍，再看關宿主時整組收得掉。只涵蓋這條測試走到的路徑。
 
 ### 記憶體
 
