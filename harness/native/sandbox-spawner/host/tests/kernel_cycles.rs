@@ -578,6 +578,25 @@ fn a_cut_dependency_looks_missing_to_the_plugin() {
     assert_eq!(k.cut_edges()[0].cycle, ["b", "a"]);
 }
 
+/// 切掉的邊寫進內核日誌：啟動一次，之後變了才再寫。
+#[test]
+fn the_kernel_log_tells_a_cut_again_only_when_it_changes() {
+    let (a, b) = (optional("a", "b"), optional("b", "a"));
+    let (mut k, now) = fresh();
+    let lines = Rc::new(RefCell::new(Vec::new()));
+    let sink = Rc::clone(&lines);
+    k.set_log(move |line| sink.borrow_mut().push(line.to_string()));
+    k.load(k.root(), &rows(&[a.clone(), b.clone()])).unwrap();
+    let mut order = in_order(&NAMES);
+    assert!(drive(&mut k, now, &mut order));
+    let told = || std::mem::take(&mut *lines.borrow_mut());
+    assert_eq!(told().len(), 1);
+    assert!(commit(&mut k, now, &[a.clone(), b.clone()], &mut order));
+    assert_eq!(told(), Vec::<String>::new(), "同一份");
+    assert!(commit(&mut k, now, &[b, a], &mut order));
+    assert_eq!(told().len(), 1, "調了順序");
+}
+
 /// 拿掉圈上的列讓 `a` 要切的邊變了，而 `a` 的必要依賴不在：它停在等待，不當成改了設定的列把整份退回。
 #[test]
 fn a_waiting_row_whose_cut_changes_does_not_fail_the_commit() {
