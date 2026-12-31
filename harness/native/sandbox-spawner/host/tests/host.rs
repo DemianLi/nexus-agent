@@ -10,7 +10,7 @@ mod common;
 #[path = "common/mod.rs"]
 mod tls_common;
 
-use common::host::{example, unregistered, violation, HostProc, GRANTED};
+use common::host::{example, ignores_sigchld, unregistered, violation, HostProc, GRANTED};
 use common::{me, temp_dir};
 use nexus_host::host_protocol::{
     decode_host_message, encode_client_message, hello, HostMessage, RejectCode,
@@ -3220,6 +3220,108 @@ done
                 .parse()
                 .expect("pid");
             assert_eq!(parent_of(pid), host.child.id(), "server 要是宿主的子行程");
+        }
+
+        /// `/proc/<pid>/stat` 的狀態字母；行程不在了回 `None`。
+        fn state_of(pid: i32) -> Option<char> {
+            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+            stat[stat.rfind(')')? + 1..].trim_start().chars().next()
+        }
+
+        /// 不在了，或只剩殭屍：孤兒的收屍者在容器裡可能不收。
+        fn is_gone(pid: i32) -> bool {
+            matches!(state_of(pid), None | Some('Z'))
+        }
+
+        fn wait_gone(pid: i32) -> bool {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while !is_gone(pid) {
+                if Instant::now() >= deadline {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            true
+        }
+
+        #[derive(Debug, PartialEq)]
+        struct Reaping {
+            /// 領頭被殺之後的狀態，與再過 500 ms 的狀態。
+            leader: [Option<char>; 2],
+            host_ignores_sigchld: bool,
+            /// 宿主關掉之後，server 起的子行程收掉了。
+            child_gone: bool,
+        }
+
+        /// 真宿主行程裡沒有人替 server 收屍（`src/mcp/stdio.rs`「領頭不先收屍」的前提）：領頭被殺後一直是殭屍，關宿主時整組收得掉。
+        /// server 的子行程握著 stdout，宿主看不到斷線，不會自己先把領頭收了；所以殭屍不見就是別人收的。
+        #[cfg(target_os = "linux")]
+        fn assert_leader_stays_a_zombie(tag: &str, start: impl FnOnce(&Path, &Path) -> HostProc) {
+            let dir = temp_dir("nhost", tag);
+            let plugins = dir.join("host-plugins.json");
+            std::fs::write(&plugins, r#"[{"name":"mcp","config":{}}]"#).unwrap();
+            let socket = dir.join("host.sock");
+            let mut host = start(&socket, &plugins);
+            host.grant(me(), TOKEN, Role::Conversation, "a");
+
+            let pid_file = dir.join("server.pid");
+            let mut payload: Value = serde_json::from_str(&stdio_server(&pid_file)).unwrap();
+            payload["server"]["connection"]["args"][1] = json!(format!(
+                "sleep 600 &\necho $! > \"$PIDFILE.child\"\n{STDIO_SERVER}"
+            ));
+            let mut stream = connect(&socket);
+            open_with(&mut stream, 1, &payload.to_string());
+            let read_pid = |path: &Path| -> i32 {
+                let text = std::fs::read_to_string(path).expect("server 寫了 pid");
+                text.trim().parse().expect("pid")
+            };
+            let leader = read_pid(&pid_file);
+            let child = read_pid(&dir.join("server.pid.child"));
+            assert_eq!(parent_of(leader as u32), host.child.id());
+            assert!(!is_gone(child), "關宿主之前子行程要活著");
+
+            // SAFETY：領頭是宿主的子行程，剛看過還在。
+            assert_eq!(unsafe { libc::kill(leader, libc::SIGKILL) }, 0);
+            assert!(wait_gone(leader), "領頭沒被殺掉");
+            let killed = state_of(leader);
+            std::thread::sleep(Duration::from_millis(500));
+            let later = state_of(leader);
+            let status =
+                std::fs::read_to_string(format!("/proc/{}/status", host.child.id())).unwrap();
+            host.close_stdin();
+            assert!(host.wait().success(), "{}", host.stderr());
+            let child_gone = wait_gone(child);
+            if !child_gone {
+                // SAFETY：只清掉這條測試自己起的行程。
+                unsafe { libc::kill(child, libc::SIGKILL) };
+            }
+            assert_eq!(
+                Reaping {
+                    leader: [killed, later],
+                    host_ignores_sigchld: ignores_sigchld(&status),
+                    child_gone,
+                },
+                Reaping {
+                    leader: [Some('Z'); 2],
+                    host_ignores_sigchld: false,
+                    child_gone: true,
+                }
+            );
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn 領頭被殺後一直是殭屍_關宿主時整組收掉() {
+            assert_leader_stays_a_zombie("mcp-zombie", HostProc::start_with_plugins);
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn 起宿主的行程忽略_sigchld_領頭被殺後照樣一直是殭屍_關宿主時整組收掉() {
+            assert_leader_stays_a_zombie(
+                "mcp-zombie-ignored",
+                HostProc::start_with_plugins_ignoring_sigchld,
+            );
         }
 
         /// 啟動時 stderr 上根憑證的警告行。

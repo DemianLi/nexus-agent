@@ -110,6 +110,31 @@ impl HostProc {
         host
     }
 
+    /// 同 [`HostProc::start_with_plugins`]，但宿主是在 SIGCHLD 被設成忽略的行程裡 exec 的：忽略會跟著 exec 傳下去。
+    /// 不用 `sh` 的 `trap ''`：dash 一定自己接 SIGCHLD，設不成忽略。先用同樣的起法起一次 `cat`，確認真的傳得下去。
+    pub fn start_with_plugins_ignoring_sigchld(socket: &Path, plugins: &Path) -> HostProc {
+        let ignoring = || {
+            let mut command = Command::new("env");
+            command.arg("--ignore-signal=CHLD");
+            command
+        };
+        let probe = ignoring()
+            .args(["cat", "/proc/self/status"])
+            .output()
+            .unwrap();
+        assert!(probe.status.success(), "{probe:?}");
+        assert!(ignores_sigchld(&String::from_utf8(probe.stdout).unwrap()));
+        let mut command = ignoring();
+        command
+            .arg(host())
+            .arg("--plugins")
+            .arg(plugins)
+            .stderr(std::fs::File::create(stderr_path(socket)).unwrap());
+        let mut host = HostProc::spawn_with(socket, command);
+        host.handshake();
+        host
+    }
+
     /// 等宿主的 `hello`、回它監督行程的 `hello`，不等 `ready`。
     pub fn hello_only(&mut self) {
         assert_eq!(
@@ -259,6 +284,16 @@ impl HostProc {
             std::thread::sleep(Duration::from_millis(10));
         }
     }
+}
+
+/// `/proc/<pid>/status` 的內容裡，SIGCHLD 的處置是不是忽略。
+pub fn ignores_sigchld(status: &str) -> bool {
+    let ignored = status
+        .lines()
+        .find_map(|line| line.strip_prefix("SigIgn:"))
+        .expect("有 SigIgn");
+    let ignored = u64::from_str_radix(ignored.trim(), 16).expect("SigIgn 是十六進位");
+    ignored & (1 << (libc::SIGCHLD - 1)) != 0
 }
 
 impl Drop for HostProc {
