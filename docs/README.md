@@ -60,7 +60,7 @@
 ## 參與開發
 
 - 提交與發版：[提交規則](development/contributing.md)、[發版](development/release.md)、[分支保護](../.github/rulesets/README.md)
-- 程式碼：[程式碼規範](development/standards.md)、[來源與授權](ownership/)、[搬進來的套件](../harness/vendor/README.md)
+- 程式碼：[程式碼規範](development/standards.md)、[Rust 核心底座的護欄](development/guardrails.md)、[護欄檢查工具](../tools/standard-check/README.md)、[來源與授權](ownership/)、[搬進來的套件](../harness/vendor/README.md)
 - 網頁：[UI 規範](development/web-ui.md)、[架構](../web/ARCHITECTURE.md)、[元件](../web/COMPONENTS.md)、[token 表](../web/tokengen/token-table.md)、[solid-glass](../web/src/vendor/solid-glass/README.md)
 - 評測：[評測的量測規矩](development/eval.md)
 - 詞彙：[詞彙表索引](../GLOSSARY-MAP.md)

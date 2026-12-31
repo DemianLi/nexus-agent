@@ -1,0 +1,10 @@
+# 壞樣本：護欄指到不存在的失效模式，schema 必須紅。
+[[guardrail]]
+id = "G-1"
+status = "已建"
+oracle = "手寫"
+desc = "失效模式的編號寫錯"
+at = ["tools/standard-check/src/lib.rs"]
+view = "內"
+goal = "g"
+covers = ["FM-a"]

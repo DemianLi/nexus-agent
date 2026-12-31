@@ -804,6 +804,67 @@ class ReleaseNotesWiring(unittest.TestCase):
         self.assertNotRegex(run, r'--notes(?!-file)')
 
 
+class GuardrailsCheck(unittest.TestCase):
+    """護欄規範的形式化檢查（docs/development/guardrails.md）：在 plan 裡跑、不另起 job，發版流程不碰它。"""
+
+    ACTION = './.github/actions/standard-check'
+
+    def setUp(self) -> None:
+        self.steps = load(CI)['jobs']['plan']['steps']
+        self.names = [s.get('name') for s in self.steps]
+
+    def detect(self, changed: str) -> str:
+        step = self.steps[self.names.index('有沒有改到護欄規範')]
+        with tempfile.TemporaryDirectory() as name:
+            tmp = Path(name)
+            (tmp / 'changed.txt').write_text(changed)
+            out = tmp / 'out'
+            env = {**os.environ, 'GITHUB_OUTPUT': str(out)}
+            subprocess.run(['bash', '-c', step['run']], env=env, cwd=tmp, check=True)
+            return out.read_text().strip()
+
+    def test_runs_in_plan_when_the_standard_changes_and_on_every_full_run(self) -> None:
+        check = self.steps[self.names.index('護欄規範')]
+        self.assertEqual(check['uses'], self.ACTION)
+        self.assertEqual(check['if'], "steps.guardrails.outputs.changed == 'true' || steps.plan.outputs.mode == 'full'")
+        self.assertNotIn('continue-on-error', check)
+        plan = [s.get('id') for s in self.steps].index('plan')
+        self.assertLess(plan, self.names.index('護欄規範'))
+        self.assertLess(self.names.index('有沒有改到護欄規範'), self.names.index('護欄規範'))
+        self.assertNotIn('standard-check', load(CI)['jobs'])
+
+    def test_detects_the_standard_its_model_the_tool_and_its_action(self) -> None:
+        for path in (
+            'tools/standard-check/model/nexus-core.toml',
+            'tools/standard-check/src/lib.rs',
+            'docs/development/guardrails.md',
+            '.github/actions/standard-check/action.yml',
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.detect(f'README.md\n{path}\n'), 'changed=true')
+        for path in ('docs/development/standards.md', 'docs/development/guardrails.md.bak', 'tools/other/a.rs', 'a/tools/standard-check/x'):
+            with self.subTest(path=path):
+                self.assertEqual(self.detect(f'{path}\n'), 'changed=false')
+
+    def test_action_proves_its_checks_go_red_before_judging_the_model(self) -> None:
+        action = load(ROOT / '.github' / 'actions' / 'standard-check' / 'action.yml')
+        runs = [s.get('run', '') for s in action['runs']['steps']]
+        test = next(i for i, r in enumerate(runs) if 'cargo test --locked' in r)
+        model = next(i for i, r in enumerate(runs) if 'model/nexus-core.toml' in r)
+        self.assertLess(test, model)
+        self.assertIn('--ratchet ratchet.toml', runs[model])
+        self.assertIn('--summary "$GITHUB_STEP_SUMMARY"', runs[model])
+        self.assertNotIn('--write-ratchet', runs[model])
+        self.assertIn('harness/native/sandbox-spawner/rust-toolchain.toml', runs[0])
+
+    def test_no_workflow_can_block_a_release_on_unbuilt_guardrails(self) -> None:
+        action = load(ROOT / '.github' / 'actions' / 'standard-check' / 'action.yml')
+        self.assertNotIn('inputs', action)
+        self.assertNotIn('--release', json.dumps(action))
+        users = {p.name for p in CI.parent.glob('*.y*ml') if 'standard-check' in p.read_text(encoding='utf-8')}
+        self.assertEqual(users, {'ci.yml'})
+
+
 class AuditWiring(unittest.TestCase):
     """漏洞掃描（#1545 步驟 5）接在發版與每日排程上。兩份 workflow 都不在 PR 上跑，拿掉那一步不會有別的東西紅。"""
 

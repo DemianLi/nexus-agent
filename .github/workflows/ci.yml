@@ -114,6 +114,20 @@ jobs:
           FORCE_FULL: ${{ inputs.full }}
         run: python3 .github/scripts/plan_ci.py plan
 
+      # 護欄規範的形式化檢查（docs/development/guardrails.md）：放在 plan 裡、不另起 job。改到規範、模型、工具或 action 時跑，全跑時一律跑。
+      # 這一步紅了 plan 就不成功，gate 跟著紅；還沒建好或過期的計畫護欄不會讓它紅。
+      - name: 有沒有改到護欄規範
+        id: guardrails
+        run: |
+          if grep -Eq '^(tools/standard-check/|docs/development/guardrails\.md$|\.github/actions/standard-check/)' changed.txt; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: 護欄規範
+        if: steps.guardrails.outputs.changed == 'true' || steps.plan.outputs.mode == 'full'
+        uses: ./.github/actions/standard-check
+
       # lockfile 發布年齡檢查與輕的模式的快取拿「分歧點」當基準。
       - name: 計算分歧點
         id: base

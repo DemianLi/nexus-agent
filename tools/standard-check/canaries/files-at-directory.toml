@@ -1,0 +1,10 @@
+# 壞樣本：`at` 指到資料夾，不是檔案，files 必須紅。
+[[guardrail]]
+id = "G-1"
+status = "已建"
+oracle = "手寫"
+desc = "`at` 指到資料夾，不是檔案"
+at = ["tools/standard-check/src"]
+view = "內"
+goal = "g"
+canary = ["tools/standard-check/src/lib.rs"]
