@@ -40,6 +40,10 @@ GitHub 端已啟用 secret scanning 與 push protection，但它們只擋得住�
 2. **`.env.example` 列出每個必要的 key，但不放值。** 值填進 harness home 的 `.env`、受管憑證檔，或目前資料夾的 `.env`（見[金鑰從哪裡找](../reference/credentials.md#金鑰從哪裡找)）。`.gitignore` 已經預留 `!.env.example` 例外。
 3. **不得有預設 key 或 fallback。** `process.env.API_KEY ?? 'sk-...'` 這種寫法一律不接受。缺少必要的環境變數時要直接失敗並說明缺哪一個，不要靜默降級。
 
+## Rust 相依版本
+
+**`harness/native/` 底下每份 `Cargo.toml` 的外部 crate 用 `=x.y.z` 鎖版本，不收 `git`。** 只有 `path` 的本地 crate 與 `workspace = true` 除外。由 [`check_exact_pins.py`](../../.github/scripts/check_exact_pins.py) 守，它的測試在 CI 對整個 repo 跑一次。
+
 ## 會話日誌格式
 
 **升 `SESSION_LOG_FORMAT_VERSION` 就要在版本邊目錄補一條邊**（`harness/packages/nexus-core/src/session-format.ts`，[#1529](https://github.com/DemianLi/nexus-agent/issues/1529)）：`additive` 或 `breaking`，讀方為舊形狀留了分支的填 `readerBranch`，並讓一份比它舊的夾具含觸發它的事件。不補邊，模組載入就拋。**要發的版本格式版本是新的**（不在 `RELEASED_SESSION_FORMAT_VERSIONS` 裡），**發版前**開一張進 `develop` 的 PR 補上：把它加進 `RELEASED_SESSION_FORMAT_VERSIONS`，在 `harness/scripts/session-format-fixtures/generate.ts` 的 `TARGETS` 加一筆，`rev` 填當下 `develop` 的 commit（版號 PR 不動格式，用它之前或之後的 commit 都一樣），以那一版的寫入器凍一份夾具到 `harness/apps/harness/src/fixtures/session-format/v<N>/`。不能留到發版那一步：`develop → main` 的 PR 不另加 commit，tag 也要 Release 跑完才有。這張合進去之後到 Release 發出之前，若又升了格式版本，就照新的版本重做一次。
