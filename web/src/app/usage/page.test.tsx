@@ -1191,3 +1191,176 @@ test('再試的途中焦點自己移到別處：接上之後不搶', async () =>
   await screen.findByText('第 10 句');
   expect(document.activeElement).toBe(log);
 });
+
+/** 有一支不自己回：送出去的一個一個記著，要回哪一個由測試決定。 */
+function holding(path: string) {
+  const waiting: ((response: Response) => void)[] = [];
+  const held: typeof globalThis.fetch = async (input, init) =>
+    String(input).startsWith(path)
+      ? new Promise((resolve) => void waiting.push(resolve))
+      : fetch(input, init);
+  const answer = (at: number, response: Response) => act(async () => waiting[at]!(response));
+  return { waiting, held, answer };
+}
+
+describe('存標籤的回應晚到', () => {
+  const saved = (topic: string, status = 'unanswered', turnSeq = 0) =>
+    Response.json({ turnSeq, topic, status, topicsVersion: 1 });
+  const editors = () => screen.queryAllByRole('group', { name: '更正標籤' });
+  const badges = () =>
+    [
+      ...screen
+        .getByRole('button', { name: /^標題 a/u })
+        .closest('li')!
+        .children[1]!.querySelectorAll('.max-w-48'),
+    ].map((badge) => badge.textContent);
+  const escape = () =>
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+  async function expand() {
+    const held = holding('admin/turn-label-corrections');
+    render(<UsageDialog open onOpenChange={vi.fn()} fetch={held.held} onSignedOut={vi.fn()} />);
+    await screen.findByRole('button', { name: '查詢' });
+    submit();
+    fireEvent.click(await screen.findByRole('button', { name: /命中 1 題/u }));
+    await screen.findAllByRole('button', { name: /^更正標籤/u });
+    return held;
+  }
+  const edit = () => press(/^更正標籤/u);
+
+  test('沒去別處：格子收掉，焦點回到更正標籤', async () => {
+    const { answer } = await expand();
+    edit();
+    screen.getByRole('button', { name: '儲存' }).focus();
+    press('儲存');
+    await answer(0, saved('pay'));
+    expect(editors()).toEqual([]);
+    expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^更正標籤/u);
+  });
+
+  test.each([
+    ['直接去', false],
+    ['先按 Escape 再去', true],
+  ])('途中去打關鍵字（%s）：存好不搶焦點，標籤照樣更新', async (_, left) => {
+    const { answer } = await expand();
+    edit();
+    press('儲存');
+    if (left) {
+      escape();
+      await waitFor(() => expect(editors()).toEqual([]));
+    }
+    const keyword = screen.getByLabelText('關鍵字');
+    keyword.focus();
+    await answer(0, saved('pay'));
+    await screen.findByText('人工');
+    expect(editors()).toEqual([]);
+    expect(document.activeElement).toBe(keyword);
+  });
+
+  test('取消之後又打開同一題：新開的那一格與剛選的都留著，標籤照樣更新', async () => {
+    const { answer } = await expand();
+    edit();
+    press('儲存');
+    press('取消');
+    expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^更正標籤/u);
+    edit();
+    press('請假');
+    const chosen = screen.getByRole('button', { name: '請假' });
+    chosen.focus();
+    await answer(0, saved('pay'));
+    expect(badges()).toEqual(['薪資']);
+    expect(editors()).toHaveLength(1);
+    expect(chosen.getAttribute('aria-pressed')).toBe('true');
+    expect(document.activeElement).toBe(chosen);
+  });
+
+  test('連存兩次、回應順序顛倒：停在後存的那一次；再存一次照樣更新', async () => {
+    const { answer } = await expand();
+    edit();
+    press('儲存');
+    press('取消');
+    edit();
+    press('儲存');
+    await answer(1, saved('leave'));
+    expect(badges()).toEqual(['請假']);
+    await answer(0, saved('pay'));
+    expect(badges()).toEqual(['請假']);
+    edit();
+    press('儲存');
+    await answer(2, saved('pay'));
+    expect(badges()).toEqual(['薪資']);
+  });
+
+  test('兩題同時在存：各改各的，不互相蓋掉', async () => {
+    turns = {
+      body: { state: 'ready', turns: [TURN, { ...TURN, turnSeq: 1, question: '第二題' }] },
+    };
+    const { answer } = await expand();
+    press('更正標籤：特休幾天？');
+    press('儲存');
+    press('更正標籤：第二題');
+    fireEvent.click(screen.getAllByRole('button', { name: '儲存' })[1]!);
+    await answer(0, saved('pay'));
+    await answer(1, saved('leave', 'unanswered', 1));
+    expect(badges()).toEqual(['請假', '薪資']);
+    expect(screen.getAllByText('人工')).toHaveLength(2);
+  });
+});
+
+describe('唯讀檢視的再試一次', () => {
+  const failed = () => new Response('{}', { status: 503 });
+  async function view() {
+    const held = holding('admin/conversation-history');
+    search = [{ body: ready([hit('a', { turnSeq: 1 })]) }];
+    render(<UsagePage fetch={held.held} onSignedOut={vi.fn()} />);
+    await screen.findByRole('button', { name: '查詢' });
+    submit();
+    fireEvent.click(await screen.findByRole('button', { name: /^標題 a/u }));
+    return held;
+  }
+  const twice = (name: string) => {
+    const button = screen.getByRole('button', { name });
+    act(() => {
+      button.click();
+      button.click();
+    });
+  };
+  const got = (seq: number, hasMore = true) => Response.json(page(seq, hasMore).body);
+
+  test('第一頁就沒成，再試的途中先回去了：不再往前翻', async () => {
+    const { waiting, answer } = await view();
+    await answer(0, failed());
+    press('再試一次');
+    press('回到檢索結果');
+    await answer(1, got(50));
+    expect(waiting).toHaveLength(2);
+  });
+
+  test('翻到一半沒成，再試的途中先回去了：不再往前翻', async () => {
+    const { waiting, answer } = await view();
+    await answer(0, got(50));
+    await answer(1, failed());
+    press('再試一次');
+    press('回到檢索結果');
+    await answer(2, got(30));
+    expect(waiting).toHaveLength(3);
+  });
+
+  test('同一刻按兩下只送一次，之後照樣按得動：第一頁、翻到一半、載入更早的對話', async () => {
+    const { waiting, answer } = await view();
+    await answer(0, failed());
+    twice('再試一次');
+    expect(waiting).toHaveLength(2);
+    await answer(1, got(50));
+    await answer(2, failed());
+    twice('再試一次');
+    expect(waiting).toHaveLength(4);
+    await answer(3, got(1));
+    twice('載入更早的對話');
+    expect(waiting).toHaveLength(5);
+    await answer(4, failed());
+    twice('再試一次');
+    expect(waiting).toHaveLength(6);
+    await answer(5, got(0, false));
+    expect(screen.getByText('第 0 句')).toBeTruthy();
+  });
+});

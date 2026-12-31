@@ -69,6 +69,14 @@ export function ConversationViewer({
   const back = useRef<HTMLButtonElement>(null);
   useEffect(() => back.current?.focus(), []);
 
+  /** 按鈕觸發的讀取一次只有一個：同一刻按兩下時還沒重畫，`loading` 擋不住，會多記一筆稽核。 */
+  const busy = useRef(false);
+  const once = async (read: () => Promise<void>): Promise<void> => {
+    if (busy.current) return;
+    busy.current = true;
+    await read();
+    busy.current = false;
+  };
   /** 還是不是現在這一次打開。 */
   const alive = useRef((): boolean => false);
 
@@ -180,7 +188,7 @@ export function ConversationViewer({
             type="button"
             variant="outline"
             className="h-11 lg:h-9"
-            onClick={() => void open(alive.current)}
+            onClick={() => void once(() => open(alive.current))}
           >
             {SEARCH_COPY.retry}
           </Button>
@@ -202,7 +210,7 @@ export function ConversationViewer({
             focusableWhenDisabled
             onClick={() => {
               setLoaded({ kind: 'ready', opened: loaded.opened, loading: true });
-              void reach(loaded.opened, alive.current);
+              void once(() => reach(loaded.opened, alive.current));
             }}
           >
             {loaded.loading ? SEARCH_COPY.loadingHistory : SEARCH_COPY.retry}
@@ -220,7 +228,7 @@ export function ConversationViewer({
               hasMore: loaded.opened.hasMore,
               loading: loaded.loading,
               ...(loaded.error !== undefined && { error: loaded.error }),
-              onLoad: () => void loadEarlier(),
+              onLoad: () => void once(loadEarlier),
             },
           })}
         />

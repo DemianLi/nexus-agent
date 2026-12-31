@@ -1,8 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { createRef } from 'react';
+import { createRef, useRef, useState } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { TopBarActions } from '@/app/top-bar';
+import { UsageDialog } from '@/app/usage/dialog';
 import { stubNarrowScreen } from '@/test/narrow-screen';
 
 afterEach(() => {
@@ -192,4 +193,44 @@ describe.each([
     );
     expect(usageButton.current?.getAttribute('aria-label')).toBe(wide ? '更多' : '使用統計');
   });
+});
+
+test.each([
+  ['寬', true, true, '使用統計'],
+  ['窄', false, false, '更多'],
+  ['開著時寬變窄', true, false, '更多'],
+  ['開著時窄變寬', false, true, '使用統計'],
+])('使用統計關掉之後，焦點在打開它的那顆鈕：%s', async (_, before, after, button) => {
+  const resize = resizable(before);
+  function Host() {
+    const [open, setOpen] = useState(false);
+    const opener = useRef<HTMLButtonElement>(null);
+    return (
+      <>
+        <TopBarActions
+          admin
+          mcp
+          fetch={fetch}
+          onOpenUsage={() => setOpen(true)}
+          usageButton={opener}
+          onSignedOut={vi.fn()}
+        />
+        <UsageDialog
+          open={open}
+          onOpenChange={setOpen}
+          finalFocus={opener}
+          fetch={fetch}
+          onSignedOut={vi.fn()}
+        />
+      </>
+    );
+  }
+  render(<Host />);
+  if (!before) fireEvent.click(screen.getByRole('button', { name: '更多' }));
+  fireEvent.click(screen.getByRole(before ? 'button' : 'menuitem', { name: '使用統計' }));
+  await screen.findByRole('dialog', { name: '使用統計' });
+  resize(after);
+  fireEvent.click(screen.getByRole('button', { name: '關閉' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe(button));
 });
