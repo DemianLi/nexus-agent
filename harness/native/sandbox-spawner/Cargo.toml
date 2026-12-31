@@ -16,7 +16,9 @@ libc = "=0.2.191"
 landlock = "=0.4.7"
 
 [profile.release]
+# 出貨的執行檔不帶符號。
 strip = true
+# 插件 panic 等於宿主死掉，交給監督行程重起；見 docs/internals/kernel-semantics.md 第 9 節。
 panic = "abort"
 
 [features]
