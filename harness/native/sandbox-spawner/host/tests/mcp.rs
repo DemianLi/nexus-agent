@@ -727,6 +727,59 @@ mod pool {
     }
 
     #[tokio::test]
+    async fn 反覆取用連不上而且要求失敗的_同一個原因隔一段時間才再記_換了原因就照記() {
+        let errors = |lines: &Arc<Mutex<Vec<String>>>| {
+            let mut lines = lines.lock().expect("鎖");
+            let count = lines.iter().filter(|line| line.contains("refused")).count();
+            lines.clear();
+            // `FailLoudly` 兩個級別各寫一行，一般級照寫，只有錯誤級會省。
+            count
+        };
+        let loud = Step::FailLoudly;
+        let fake = Fake::new([
+            loud("refused"),
+            loud("refused"),
+            loud("not refused"),
+            loud("refused"),
+            loud("refused"),
+        ]);
+        let (pool, lines) = pool(&fake);
+        let pool = pool.repeating_logs_after(Duration::from_secs(1));
+        let s = server(json!({ "failOnStartupError": true }));
+        for (step, wait, expected) in [
+            ("第一次", 0, 2),
+            ("同一個原因", 0, 1),
+            ("換了原因", 0, 2),
+            ("又換回來，剛才記過", 0, 1),
+            ("過了間隔", 1_100, 2),
+        ] {
+            tokio::time::sleep(Duration::from_millis(wait)).await;
+            assert!(pool.acquire(&s, true).await.is_err(), "{step}");
+            assert_eq!(errors(&lines), expected, "{step}");
+        }
+        pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn 反覆取用連不上而且要求失敗的_連上之後再斷_同一個原因照記() {
+        let loud = Step::FailLoudly;
+        let fake = Fake::new([loud("refused"), Step::Up(&["a"]), loud("refused")]);
+        let (pool, lines) = pool(&fake);
+        let s = server(json!({
+            "failOnStartupError": true,
+            "reconnect": { "initialDelayMs": 5, "maxDelayMs": 5 },
+        }));
+        assert!(pool.acquire(&s, true).await.is_err());
+        lines.lock().expect("鎖").clear();
+        let got = pool.acquire(&s, true).await.expect("連上了");
+        got.shared.current().expect("活著").lost();
+        until("斷線之後又連上", || fake.attempts() == 4).await;
+        let lines = lines.lock().expect("鎖").clone();
+        assert!(lines.contains(&"ERROR refused".to_string()), "{lines:?}");
+        pool.close().await;
+    }
+
+    #[tokio::test]
     async fn 反覆取用連不上而且要求失敗的_池不留著每一份() {
         let fake = Fake::new((0..20).map(|_| Step::Fail("refused")));
         let (log, _) = logs();

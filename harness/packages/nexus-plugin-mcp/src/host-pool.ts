@@ -61,7 +61,7 @@ export const HOST_CODES = {
  */
 const REBIND_RETRY_MS = 50;
 const REBIND_RETRY_MAX_MS = 1_000;
-export const REBIND_IDLE_MAX_MS = 30_000;
+const REBIND_IDLE_MAX_MS = 30_000;
 
 /** 一份宿主的 `open`／`call` 呼叫選項。 */
 export interface HostCallOptionsLike {
@@ -282,8 +282,8 @@ export class HostMcpClient {
   /** 下一次重新 `open` 之前隔多久，還沒照有沒有呼叫在等封頂。 */
   #retryMs = REBIND_RETRY_MS;
   #retryTimer: NodeJS.Timeout | undefined;
-  /** 這一段空窗最後記過的失敗原因：同一句不重複記。 */
-  #loggedFailure: string | undefined;
+  /** 這一段空窗記過的失敗原因：同一句不重複記。同一台壞著時原因可能在幾句之間來回。 */
+  readonly #loggedFailures = new Set<string>();
   /** 已經失效的綁定編號：宿主對它們回「沒有已經 ready 的綁定」時，當作沒送出、改送新的。 */
   readonly #stale = new Set<number>();
   /** 重新 `open` 的單飛：同一時間只有一個。 */
@@ -411,16 +411,18 @@ export class HostMcpClient {
       () => {
         this.#rebinding = false;
         this.#retryMs = REBIND_RETRY_MS;
-        this.#loggedFailure = undefined;
+        this.#loggedFailures.clear();
       },
       (error: unknown) => {
         this.#rebinding = false;
         if (this.#closed) return;
         const reason = error instanceof Error ? error.message : String(error);
-        if (reason !== this.#loggedFailure) {
-          this.#loggedFailure = reason;
+        if (!this.#loggedFailures.has(reason)) {
+          this.#loggedFailures.add(reason);
           this.#options.log?.(`重新向宿主 open 失敗：${reason}`);
         }
+        // 沒有宿主不會好轉：只替在等的呼叫再試。
+        if (codeOf(error) === HOST_CODES.absent && this.#waiters.size === 0) return;
         this.#retryLater();
       },
     );
@@ -444,6 +446,8 @@ export class HostMcpClient {
 
   /** 等到有綁定；`signal` 中止或關了回 `undefined`。 */
   #awaitBound(signal: AbortSignal): Promise<number | undefined> {
+    // 沒人等的時候間隔已經拉長，有呼叫進來就從頭算，不然短的額度等不到第二次。
+    if (this.#waiters.size === 0) this.#retryMs = REBIND_RETRY_MS;
     this.#ensureBinding();
     if (this.#bound !== undefined) return Promise.resolve(this.#bound);
     return new Promise((resolve) => {

@@ -197,6 +197,46 @@ describe('createCompositionMcpLink', () => {
     expect(codeOf(((await second.settled) as { error: unknown }).error)).toBe('host_lost');
   });
 
+  it.each(['paused', 'busy'] as const)(
+    'watch 送不出去、release 也是（%s）：再送到放掉為止，放掉之前同一台不開新的，別台照開',
+    async (reason) => {
+      const { bridge, host } = opened();
+      const { settled, watch } = await openReady(host, bridge);
+      const paused = new PairSendError(reason, '現在送不了');
+      watch.reject(paused);
+      expect(codeOf(((await settled) as { error: unknown }).error)).toBe('busy');
+      const first = await sentAt(bridge, 2);
+      expect(first).toMatchObject({ method: MCP_RELEASE_METHOD, payload: { binding: 7 } });
+      first.reject(paused);
+
+      const open = (serverName: string) =>
+        void host.call('mcp/client', 'open', { server: { serverName } }).catch(() => undefined);
+      open('docs');
+      open('other');
+      expect(await sentAt(bridge, 3)).toMatchObject({
+        method: MCP_OPEN_METHOD,
+        payload: { name: 'other' },
+      });
+      await expect.poll(() => bridge.sent.length).toBe(5);
+      expect(bridge.sent[4]).toMatchObject({ method: MCP_RELEASE_METHOD, payload: { binding: 7 } });
+      bridge.sent[4]!.resolve(null);
+      expect(await sentAt(bridge, 5)).toMatchObject({
+        method: MCP_OPEN_METHOD,
+        payload: { name: 'docs' },
+      });
+    },
+  );
+
+  it('watch 送不出去而橋已經斷了：release 只送一次', async () => {
+    const { bridge, host } = opened();
+    const { settled, watch } = await openReady(host, bridge);
+    watch.reject(new PairPeerGoneError('橋斷了'));
+    await settled;
+    (await sentAt(bridge, 2)).reject(new PairPeerGoneError('橋斷了'));
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(bridge.sent).toHaveLength(3);
+  });
+
   it('call 把 open 的本地編號換成 binding，塊與結果原樣過；配新編號給 onId', async () => {
     const { bridge, host } = opened();
     const { id } = await openReady(host, bridge);

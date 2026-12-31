@@ -1,12 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  BUSY_WAIT_MS,
-  DEFAULT_RECONNECT_WAIT_MS,
-  HostMcpClient,
-  Reassembly,
-  REBIND_IDLE_MAX_MS,
-} from './host-pool.js';
+import { BUSY_WAIT_MS, DEFAULT_RECONNECT_WAIT_MS, HostMcpClient, Reassembly } from './host-pool.js';
 import type { HostCallOptionsLike, HostCaller } from './host-pool.js';
 import { isRequestTimeout, NO_REDACTION, probeLiveness } from '@nexus/mcp-pool';
 import { toolCallOf } from '@nexus/mcp-pool/src/tool-call.js';
@@ -271,16 +265,22 @@ describe('HostMcpClient 的呼叫', () => {
 });
 
 describe('重新 open 失敗之後，沒有呼叫在等', () => {
+  /** 沒人等時最長的間隔（毫秒），文件寫的 30 秒。 */
+  const IDLE_MAX_MS = 30_000;
   const failed = new HostError('service_error', '連不上');
   const lost = new HostError('host_lost', '宿主重起');
 
   /** 工具藏著、宿主連線斷了又回來、第一次重新 `open` 失敗；之後的 `open` 都掛著，等測試決定。 */
-  async function hiddenAndFailedOnce(log?: (message: string) => void) {
+  async function hiddenAndFailedOnce(
+    log?: (message: string) => void,
+    reconnectWaitMs = DEFAULT_RECONNECT_WAIT_MS,
+  ) {
     const doc = { tools: [], instructions: '', warning: null, hidden: true };
     const host = fakeHost({ doc, onCall: (call) => answer(call, { ok: true }) });
     const client = await HostMcpClient.open(host.caller, {
       server,
       elicitation: false,
+      reconnectWaitMs,
       ...(log !== undefined && { log }),
     });
     host.holdOpens();
@@ -335,8 +335,19 @@ describe('重新 open 失敗之後，沒有呼叫在等', () => {
     const at = await failFor(host, 300_000);
     const gaps = at.slice(1).map((time, index) => time - at[index]!);
     expect(gaps.slice(0, 3)).toEqual([200, 400, 800]);
-    expect(gaps.slice(-3)).toEqual(Array(3).fill(REBIND_IDLE_MAX_MS));
+    expect(gaps.slice(-3)).toEqual(Array(3).fill(IDLE_MAX_MS));
     expect(logged.filter((message) => message.includes(failed.message))).toHaveLength(1);
+  });
+
+  it('失敗原因在兩句之間來回：各記一次', async () => {
+    const logged: string[] = [];
+    const { host } = await hiddenAndFailedOnce((message) => logged.push(message));
+    for (const reason of ['甲', '乙', '甲', '乙']) {
+      await vi.advanceTimersByTimeAsync(5_000);
+      host.opens().at(-1)!.reject(new HostError('service_error', reason));
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(logged.slice(-2).map((message) => message.at(-1))).toEqual(['甲', '乙']);
   });
 
   it('連上之後再斷：間隔從頭算，同一個原因再記一次', async () => {
@@ -344,7 +355,7 @@ describe('重新 open 失敗之後，沒有呼叫在等', () => {
     const { host } = await hiddenAndFailedOnce((message) => logged.push(message));
     await failFor(host, 120_000);
     host.releaseOpens();
-    await vi.advanceTimersByTimeAsync(REBIND_IDLE_MAX_MS);
+    await vi.advanceTimersByTimeAsync(IDLE_MAX_MS);
     const bound = host.opens().length;
     host.holdOpens();
     host.opens().at(-1)!.reject(lost);
@@ -362,11 +373,42 @@ describe('重新 open 失敗之後，沒有呼叫在等', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(host.opens()).toHaveLength(before + 1);
     host.opens().at(-1)!.reject(failed);
-    await failFor(host, 3_000);
-    expect(host.opens().length).toBeGreaterThanOrEqual(before + 3);
+    const at = await failFor(host, 6_000);
+    const gaps = at.slice(1).map((time, index) => time - at[index]!);
+    expect(gaps.slice(-2)).toEqual([1_000, 1_000]);
     host.releaseOpens();
     await vi.advanceTimersByTimeAsync(1_000);
     await expect(calling).resolves.toEqual({ ok: true });
+  });
+
+  it('空窗久了之後才有呼叫：間隔從頭算，短的額度也等得到恢復', async () => {
+    const { host, client } = await hiddenAndFailedOnce(undefined, 900);
+    await failFor(host, 120_000);
+    const calling = client.callTool({ name: 'echo', arguments: {} });
+    await vi.advanceTimersByTimeAsync(0);
+    host.opens().at(-1)!.reject(failed);
+    await failFor(host, 200);
+    host.releaseOpens();
+    await vi.advanceTimersByTimeAsync(400);
+    await expect(calling).resolves.toEqual({ ok: true });
+  });
+
+  it('沒有宿主（host_absent）：沒人等就不再試，有呼叫在等照樣試到額度用完', async () => {
+    const { host, client } = await hiddenAndFailedOnce(undefined, 900);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const absent = new HostError('host_absent', '沒有宿主');
+    host.opens().at(-1)!.reject(absent);
+    const opens = host.opens().length;
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(host.opens()).toHaveLength(opens);
+
+    const calling = client.callTool({ name: 'echo', arguments: {} }).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(0);
+    host.opens().at(-1)!.reject(absent);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(host.opens()).toHaveLength(opens + 2);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await calling).toMatchObject({ kind: 'unreachable' });
   });
 
   it('退避的空檔裡宿主又連回來：馬上開，只開一份，原本排著的不再開', async () => {
@@ -376,10 +418,10 @@ describe('重新 open 失敗之後，沒有呼叫在等', () => {
     host.fireReady();
     host.fireReady();
     expect(host.opens()).toHaveLength(before + 1);
-    await vi.advanceTimersByTimeAsync(2 * REBIND_IDLE_MAX_MS);
+    await vi.advanceTimersByTimeAsync(2 * IDLE_MAX_MS);
     expect(host.opens()).toHaveLength(before + 1);
     host.releaseOpens();
-    await vi.advanceTimersByTimeAsync(2 * REBIND_IDLE_MAX_MS);
+    await vi.advanceTimersByTimeAsync(2 * IDLE_MAX_MS);
     expect(host.opens()).toHaveLength(before + 1);
   });
 
