@@ -124,6 +124,13 @@ function actionButtons(): string[] {
     .map((button) => button.getAttribute('aria-label') ?? '');
 }
 
+/** 按不動，但焦點留得住：`aria-disabled`，不是原生 `disabled`。 */
+function isBlocked(name: string): boolean {
+  const button = screen.getByRole<HTMLButtonElement>('button', { name });
+  expect(button.disabled).toBe(false);
+  return button.getAttribute('aria-disabled') === 'true';
+}
+
 describe('入口：看不看得到照 serve 的 HEAD', () => {
   it('developer-admin（204）才畫入口；載入時只送 HEAD，不讀狀態', async () => {
     const serve = fakeServe();
@@ -345,6 +352,7 @@ describe('操作', () => {
       },
     ]);
     expect(within(rowOf('docs')).getByText('已停用')).toBeTruthy();
+    await waitFor(() => expect(isBlocked('啟用 docs')).toBe(false));
     fireEvent.click(within(dialog).getByRole('button', { name: '啟用 docs' }));
     await waitFor(() => expect(actionButtons()).toEqual(['重連 docs', '停用 docs']));
   });

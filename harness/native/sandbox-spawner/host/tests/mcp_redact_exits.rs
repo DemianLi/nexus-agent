@@ -392,11 +392,13 @@ mod http {
             server: Box::new(strict()),
             elicitation: false,
         });
-        let (outcome, _) = station.wait(|o| matches!(o, Outcome::Opened { .. }));
+        let (outcome, lines) = station.wait(|o| matches!(o, Outcome::Opened { .. }));
         let Outcome::Opened { result, .. } = outcome else {
             unreachable!()
         };
         assert_redacted(&result.expect_err("取用要失敗"));
+        let line = lines.iter().find(|line| line.contains(ATTEMPT_FAILED));
+        assert_redacted(line.expect("這次失敗也進日誌"));
 
         for (id, server) in [(2, strict()), (3, server(port, "lax", json!({})))] {
             station.send(Command::Probe {
