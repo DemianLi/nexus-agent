@@ -547,7 +547,7 @@ describe('組合模式的 MCP 列：前台讀到真的網址，對話行程讀�
     };
     const live = (): Live => published.at(-1)?.rows.find((row) => row.id === 'mcp')?.live;
     const breakOverlay = () => writeOverlay('{ 壞掉');
-    return { start, leafTree, listNow, leaf, put, live, published, breakOverlay };
+    return { start, leafTree, listNow, leaf, put, live, published, writeOverlay, breakOverlay };
   }
   type World = Awaited<ReturnType<typeof composition>>;
   type Front = Awaited<ReturnType<World['start']>>;
@@ -608,6 +608,23 @@ describe('組合模式的 MCP 列：前台讀到真的網址，對話行程讀�
       await front.bindElsewhere('old', (await ask()) ?? [], ask);
       expect(currentOf(world.live())).toEqual({ old: true });
     });
+  });
+
+  it('兩列互換設定、前台重起：舊 thread 兩列都不是 current', async () => {
+    const world = await composition('--patch');
+    const two = (first: string, second: string): string =>
+      seed(config(first)).replace('id: mcp', 'id: m1') +
+      seed(config(second)).replace('id: mcp', 'id: m2');
+    world.writeOverlay(two(A, B));
+    const ask = await world.leaf('old');
+    world.writeOverlay(two(B, A));
+    const front = await world.start();
+    await front.bindElsewhere('old', (await ask()) ?? [], ask);
+    for (const id of ['m1', 'm2']) {
+      expect(world.published.at(-1)?.rows.find((row) => row.id === id)?.live).toMatchObject([
+        { current: false, threads: ['old'] },
+      ]);
+    }
   });
 
   it('前台問完、還沒讀磁碟時設定改了：不把舊 thread 認成新的那一份', async () => {

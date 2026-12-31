@@ -53,7 +53,7 @@ export interface LiveRowBinding {
  * 組合模式的 MCP 列在這張表上的簽章：占位網址的宣告加一個代號。
  *
  * 對話行程手上沒有真的網址，網址與它的摘要也不能出行程、不能進檔，所以「是哪一份」由隨機的代號分
- * （`thread-plugin-list.ts` 配），簽章與由它算的 `version` 都不隨網址變。
+ * （`thread-plugin-list.ts` 配），簽章與由它算的 `version` 都不含網址，也不含網址的摘要。
  */
 export const mcpVariantSignature = (id: string, declared: ConfigEntry, variant: string): string => {
   const [held = declared] = withMcpUrlsHeldByHost([declared]);

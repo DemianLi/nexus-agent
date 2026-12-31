@@ -142,7 +142,7 @@ export interface ThreadPluginListOptions {
    * 不發快照的對話行程只給前者。
    */
   readonly liveVersions?: { readonly sign?: (signature: string) => string };
-  /** 磁碟上這一刻每一列 MCP 宣告的 HMAC（`mcpDigestsOnDisk`），讀不起來就拋。省略時組合模式的 MCP 列一律認不出來。 */
+  /** 磁碟上這一刻每一列 MCP 宣告的 HMAC（`mcpDigestsOnDisk`），讀不起來就拋。 */
   readonly mcpDigestsOnDisk?: () => ReadonlySet<string>;
 }
 
@@ -429,7 +429,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
     const saved = await savedOnDisk();
     for (const [index, [threadId, thread]] of asked.entries()) {
       const answer = answers[index];
-      // 問的時候放掉了，或同一個 id 換了一條。
+      // 問不到、問的時候放掉了，或同一個 id 換了一條。
       if (answer === undefined || unsettled.get(threadId) !== thread) continue;
       let settled = true;
       const bindings = answer.map((binding): LiveRowBinding => {

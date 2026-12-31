@@ -46,7 +46,9 @@
  *
  * - `version`：那一份宣告（列 id、模組名、設定）的帶鍵雜湊，`hmac-sha256:` 加 16 個十六進位字元，**同
  *   `config-hash-key.json` 那把鍵與 `configHash` 的寫法**（`session-header-metadata.ts`）。不含設定值；設定改了又改回來
- *   是同一版。組合模式的 MCP 列不拿網址去算，見 `plugin-live-versions.ts` 的 `mcpVariantSignature`；那一種只在同一個前台裡可以比。
+ *   是同一版。組合模式的 MCP 列不拿網址去算，見 `plugin-live-versions.ts` 的 `mcpVariantSignature`，
+ *   所以上一句對它不成立，新舊只看 `current`：前台重起後，還沒認出來的舊對話各自一個代號，同一份設定會列成好幾版，
+ *   代號之後不用再重起也會換（`thread-plugin-list.ts` 的 `publishFromFront`）。
  * - `current`：「下一條新 thread 會拿到的就是這一版」——**寫這份快照當下**清單上那一列的那一版，**而且那一列在已儲存的
  *   那份上是掛上的**。停用的、或掉了而且不會重試的列，沒有任何一版是 current（要找「還握著一列已停用設定的 thread」，
  *   就是找 `current` 為 `false` 的）。**跟 `saved` 同一個時間點**：寫入口改設定不會重寫快照（快照只有 serve 一個寫者；
