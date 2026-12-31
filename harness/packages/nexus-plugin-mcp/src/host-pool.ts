@@ -106,6 +106,8 @@ interface OpenDocument {
   readonly warning: string | null;
   /** 開的當下這一台的工具要不要藏著。 */
   readonly hidden?: boolean;
+  /** `tools` 不是 server 回的（起動時不連線的兩個門面）。真的清單沒有這一欄。 */
+  readonly unlisted?: true;
 }
 
 /** 拼塊時核對的摘要。 */
@@ -322,6 +324,11 @@ export class HostMcpClient {
   /** 宿主說這一台的工具現在要藏起來（停用，或不會再重連）。照最後一次 `open` 的清單文件與它之後推的 `state`。 */
   get hidden(): boolean {
     return this.#hidden;
+  }
+
+  /** `listTools` 回的清單是不是 server 回的；不是的話不能拿來核對設定裡的工具名。 */
+  get listed(): boolean {
+    return this.#document?.unlisted !== true;
   }
 
   /** 發一次 `open`，ready 時回清單；ready 之後的結局（斷線、取消）在背景處理，只清自己那一次的綁定。 */

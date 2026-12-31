@@ -17,7 +17,7 @@
 
 - `exempt` 寫 server 公告的名字，不是模型看到的 `mcp__…`。只收完整的名字。
 - 名字寫錯時，那一支照樣會問，並在開對話時警告。
-- `per-thread` 加組合模式啟動時，會把 `exempt` 的名字全部當成寫錯的印出來，這是誤報。看開對話時的 `[組裝] thread "…" 警告`，那裡只列真的寫錯的。
+- `per-thread` 加組合模式啟動時不核對名字，開對話時才報。`single` 與不帶組合模式的 `per-thread` 啟動時也會報。
 - 組合模式下改了 `approval` 要重啟 serve。沒重啟時，新對話放寬的工具會被拒絕，收緊的工具沒有第二道檢查。
 - 三支資源工具（`list_mcp_resources`、`list_mcp_resource_templates`、`read_mcp_resource`）不用核准，也不受 `approval` 管。
 
