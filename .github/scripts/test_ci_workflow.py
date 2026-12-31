@@ -838,7 +838,12 @@ class GuardrailsCheck(unittest.TestCase):
 
     def test_runs_in_plan_on_changes_and_full_runs_but_never_on_the_way_to_main(self) -> None:
         check = self.steps[self.names.index('護欄規範')]
+        self.assertEqual(set(check), {'name', 'if', 'uses'})
         self.assertEqual(check['uses'], self.ACTION)
+        # 偵測那一步沒跑或改了名，輸出就是空的，檢查跟著不跑而且不紅。
+        detect = self.steps[self.names.index('有沒有改到護欄規範')]
+        self.assertEqual(set(detect), {'name', 'id', 'run'})
+        self.assertEqual(detect['id'], 'guardrails')
         # (目標分支, 改到了, 模式) → 跑不跑。目標分支只有 PR 才有值；完整一輪與 push 是空字串。
         for base, changed, mode, runs in (
             ('develop', 'true', 'light', True),
@@ -850,7 +855,6 @@ class GuardrailsCheck(unittest.TestCase):
         ):
             with self.subTest(base=base, changed=changed, mode=mode):
                 self.assertEqual(self.evaluate(check['if'], base, changed, mode), runs)
-        self.assertNotIn('continue-on-error', check)
         plan = [s.get('id') for s in self.steps].index('plan')
         self.assertLess(plan, self.names.index('護欄規範'))
         self.assertLess(self.names.index('有沒有改到護欄規範'), self.names.index('護欄規範'))
@@ -871,16 +875,23 @@ class GuardrailsCheck(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.detect(f'{path}\n'), 'changed=false')
 
-    def test_detects_every_file_a_built_guardrail_points_at(self) -> None:
-        # 刪掉或改名這些檔的 PR 要自己紅，不能等到全跑。changed.txt 用 --no-renames，改名會列出舊路徑。
+    def test_detects_every_file_the_model_points_at(self) -> None:
+        # 改到、刪掉或改名這些檔的 PR 要自己跑這項檢查，不能等到全跑。changed.txt 用 --no-renames，改名會列出舊路徑。
         model = tomllib.loads((ROOT / 'tools/standard-check/model/nexus-core.toml').read_text(encoding='utf-8'))
         paths = {
             entry.split('：')[0]
             for g in model['guardrail']
-            if g['status'] == '已建'
             for entry in g['at'] + g.get('canary', [])
+            if g['status'] == '已建' or (ROOT / entry.split('：')[0]).is_file()
         }
         self.assertIn('harness/native/sandbox-spawner/host/tests/kernel_permission_sim.rs', paths)
+        # 規則的 `at` 是「<路徑> 的 X」「<路徑>〈節〉」，程式碼的前面多一個 `code: `；「定義」不指到檔案。
+        rules = [r['at'] for r in model['rule'] if r['at'] != '定義']
+        self.assertTrue(any(at.startswith('code: ') for at in rules))
+        for at in rules:
+            path = re.split('[ 〈]', at.removeprefix('code: '))[0]
+            self.assertTrue((ROOT / path).is_file(), at)
+            paths.add(path)
         for path in sorted(paths):
             with self.subTest(path=path):
                 self.assertEqual(self.detect(f'web/src/a.tsx\n{path}\n'), 'changed=true')

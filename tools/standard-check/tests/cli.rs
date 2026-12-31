@@ -134,10 +134,11 @@ fn write_ratchet_creates_and_lowers_but_never_raises() {
         Path::new("--write-ratchet"),
         &model,
     ];
-    for (before, after) in [
-        (None, "files = 1"),
-        (Some(5), "files = 1"),
-        (Some(0), "files = 0"),
+    // 寫回照做，但有退步（沒有記錄當成 0）仍以 1 結束。
+    for (before, after, code) in [
+        (None, "files = 1", 1),
+        (Some(5), "files = 1", 0),
+        (Some(0), "files = 0", 1),
     ] {
         if let Some(limit) = before {
             std::fs::write(
@@ -146,7 +147,11 @@ fn write_ratchet_creates_and_lowers_but_never_raises() {
             )
             .unwrap();
         }
-        run("2026-12-21", &args);
+        assert_eq!(
+            run("2026-12-21", &args).status.code(),
+            Some(code),
+            "{before:?}"
+        );
         let written = std::fs::read_to_string(&ratchet).unwrap();
         assert!(written.lines().any(|l| l == after), "{before:?}：{written}");
     }
