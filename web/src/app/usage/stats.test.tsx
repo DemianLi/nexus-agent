@@ -163,6 +163,13 @@ describe('數字', () => {
     expect(screen.getByText(/^統計到 .*12:00$/u)).toBeTruthy();
     expect(asked()).toEqual(['admin/usage-stats?from=2026-12-23&to=2026-12-29']);
     expect(searched()).toEqual([]);
+    expect(screen.queryByText('正在讀取…')).toBeNull();
+    expect(document.querySelector('p:empty')).toBeNull();
+    expect(
+      [...document.querySelectorAll('button .text-stat')].map((node) => node.textContent),
+    ).toEqual(['10']);
+    // 沒有點過去，焦點不動。
+    expect(document.activeElement).toBe(document.body);
     expect(await axeViolations(document.body)).toEqual([]);
   });
 
@@ -492,6 +499,8 @@ describe('趨勢圖', () => {
     expect(texts('turns')).toEqual(['0', '4', '0', '0', '0', '0', '6']);
     expect(texts('users')).toEqual(['0', '2', '0', '0', '0', '0', '3']);
     expect(document.querySelector('[data-halo]')).not.toBeNull();
+    expect(document.querySelectorAll('[data-series="users"]')).toHaveLength(7);
+    expect(screen.queryByText(/^指到、點到/u)).toBeNull();
     press('每週');
     expect(pressed()).toEqual([off, on, off]);
     expect(texts('turns')).toEqual(['4', '6']);
@@ -542,7 +551,9 @@ describe('趨勢圖', () => {
     fireEvent.pointerMove(slider, { clientX: 112 });
     expect(shown()).toBe('2026/01/03：2 次、1 人');
     expect(marks()).toBe(1);
+    expect(document.querySelectorAll('[data-cursor]')).toHaveLength(1);
     fireEvent.pointerLeave(slider);
+    expect(document.querySelector('[data-cursor]')).toBeNull();
     expect(shown()).toBeUndefined();
     fireEvent.click(slider, { clientX: 117 });
     expect(shown()).toBe('2026/01/04：3 次、1 人');
@@ -615,9 +626,12 @@ describe('趨勢圖', () => {
     // 343 減兩軸剩 279，12 格一格 23.25，比 24 窄。
     expect(fits()).toBe(false);
     expect(ticks()).toBe(6);
+    fireEvent.focus(screen.getByRole('slider'));
+    expect(document.querySelector('[data-cursor]')).not.toBeNull();
     width = 360;
     act(() => resized!());
     expect(fits()).toBe(true);
+    expect(document.querySelector('[data-cursor]')).toBeNull();
     // 藏起來時量到 0，照原本的。
     width = 0;
     act(() => resized!());

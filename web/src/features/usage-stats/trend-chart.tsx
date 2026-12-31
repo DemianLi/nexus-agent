@@ -156,6 +156,7 @@ export function TrendChart({
           })}
           {shown !== undefined && (
             <line
+              data-cursor
               x1={middle(shown)}
               x2={middle(shown)}
               y1={CEILING}
