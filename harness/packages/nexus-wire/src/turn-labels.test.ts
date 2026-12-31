@@ -8,7 +8,9 @@ import {
   MAX_LISTED_TOPICS,
   MAX_TURN_TOPICS,
   resolveTopicIds,
+  topicLabelKey,
   TurnLabelCorrectSchema,
+  TurnTopicActionSchema,
   TurnTopicListSchema,
   TurnTopicsPutSchema,
 } from './turn-labels.js';
@@ -102,5 +104,35 @@ describe('turn-labels 的本文宣告（#3950）', () => {
     expect(resolveTopicIds(merged, ['a', 'b'])).toEqual(['b']);
     expect(resolveTopicIds(merged, ['a', 'other', 'gone'])).toEqual(['b', 'other', 'gone']);
     expect(resolveTopicIds([{ id: 'a', label: '甲' }, merged[1]!], ['a', 'b'])).toEqual(['a', 'b']);
+  });
+});
+
+describe('一次一個動作的本文', () => {
+  const topic = { id: 'a', label: '甲' };
+
+  it('五種動作各帶各的格，名稱去頭尾空白；多一格、少一格都不收', () => {
+    expect(TurnTopicActionSchema.parse({ action: 'add', label: ' 甲 ' })).toEqual({
+      action: 'add',
+      label: '甲',
+    });
+    for (const good of [
+      { action: 'rename', topic, label: '乙' },
+      { action: 'disable', topic },
+      { action: 'restore', topic: { ...topic, disabled: true } },
+      { action: 'unmerge', topic: { ...topic, mergedInto: 'b' } },
+      { action: 'merge', topic, into: { id: 'b', label: '乙' } },
+    ]) {
+      expect(TurnTopicActionSchema.safeParse(good).success, good.action).toBe(true);
+      expect(TurnTopicActionSchema.safeParse({ ...good, more: 1 }).success).toBe(false);
+    }
+    expect(TurnTopicActionSchema.safeParse({ action: 'merge', topic }).success).toBe(false);
+    expect(TurnTopicActionSchema.safeParse({ action: 'disable', topic: { id: 'a' } }).success).toBe(
+      false,
+    );
+  });
+
+  it('名稱比對不分全形半形、大小寫與頭尾空白', () => {
+    expect(topicLabelKey(' ＩＴ ')).toBe(topicLabelKey('it'));
+    expect(topicLabelKey('請假')).not.toBe(topicLabelKey('請 假'));
   });
 });

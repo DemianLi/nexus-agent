@@ -32,7 +32,7 @@
 | `thread-deletions.log.jsonl` | 刪除和復原的紀錄，只增不改 |
 | `plugin-journal.jsonl` | 插件清單的變更紀錄。`plugin-journal.jsonl.lock` 是它的鎖檔 |
 | `turn-topics.json` | 每輪標籤的主題清單，含停用與併入。管理員改過才有 |
-| `label-backfill/` | 補標籤的收件匣。打開每輪標籤才有 |
+| `label-backfill/` | 補標籤的工作（`job.json`、`<id>.done.jsonl`）和命令列的收件匣。用過或打開每輪標籤才有 |
 | `embed-identities.json` | 嵌入方的帳號對應表。由管理者自己寫，serve 不會建 |
 | `account-audit.jsonl` | 登入、帳號管理、MCP 連線管理、每輪標籤、管理員讀別人的對話和下載會話日誌的稽核紀錄，只增不改。有檢索用的關鍵字 |
 | `embed-audit.jsonl` | 嵌入登入的稽核紀錄，只增不改。設定了嵌入方才有 |
@@ -88,6 +88,7 @@ serve 自己產生，還原時有沒有都可以。不要手動改。
 | `run/` | 擁有者或權限（`0700`）不對時起不來 | | 沒有影響，啟動時重建 |
 | `config-hash-key.json` | 照常起來，日誌警告。新的會話日誌不記設定雜湊 | 之後開的對話不記設定雜湊 | 之後的設定雜湊不能跟以前的比 |
 | `turn-topics.json` | 照常起來 | 主題清單讀不到，也不會再自動貼標籤 | 回到預設的主題清單 |
+| `label-backfill/job.json` | 照常起來，日誌警告，沒做完的補標不接著做 | 沒有影響，啟動時才讀 | 沒做完的補標不接著做，重新開始就好 |
 | `.env` | 帶 `--live` 時，內容有不准設的變數就起不來。serve 不檢查它的權限 | 沒有影響，啟動時才讀 | 要重填 |
 
 - `thread-organization.json`、`thread-deletions.json`、`config-hash-key.json` 在關掉會話日誌時不會讀。

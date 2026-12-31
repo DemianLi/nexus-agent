@@ -207,7 +207,8 @@ function Offer({
           variant="outline"
           className="h-11 lg:h-9"
           disabled={!enabled || pending !== undefined}
-          focusableWhenDisabled
+          // 送出的那一下留住焦點；功能關著是真的停用，外觀才會變淡。
+          focusableWhenDisabled={enabled}
           onClick={() => void command({ action: 'start', ...range, askedBefore, expected: total })}
         >
           {pending === 'start' ? BACKFILL_COPY.starting : startLabel(total)}

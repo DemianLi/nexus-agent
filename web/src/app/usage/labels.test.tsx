@@ -497,8 +497,8 @@ describe('補貼', () => {
   test('標籤功能關著：鈕不能按、說明原因；沒做完的說不會前進、停得掉', async () => {
     enabled = false;
     await open();
-    const start = await screen.findByRole('button', { name: '補貼 12 題' });
-    expect(start.getAttribute('aria-disabled')).toBe('true');
+    const start = await screen.findByRole<HTMLButtonElement>('button', { name: '補貼 12 題' });
+    expect(start.disabled).toBe(true);
     fireEvent.click(start);
     expect(commands()).toEqual([]);
     expect(await text()).toContain('標籤功能已關閉，不能補貼。要用請主機管理員打開。');

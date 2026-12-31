@@ -198,12 +198,13 @@ test('從「其他」新增、先看到次數再補貼、停止；關掉網頁�
   await eachMode(async (page, snap, mode) => {
     const at = day();
     // 貼的時候就是現在這一版清單：還沒新增標籤之前不必重貼。
-    await signIn(page, serve.url, BUYER);
-    const topics = await page.request.get(new URL('/admin/turn-topics', serve.url).href, {
+    const peek = await newPage();
+    await signIn(peek, serve.url, BUYER);
+    const topics = await peek.request.get(new URL('/admin/turn-topics', serve.url).href, {
       headers: { 'content-type': 'application/json' },
     });
     const { version } = (await topics.json()) as { version: number };
-    await page.context().clearCookies();
+    await peek.context().close();
     await writeLog(`fill-${mode}`, ALICE.id, at, [
       plain('漏掉的一'),
       plain('漏掉的二'),
@@ -298,7 +299,7 @@ test('標籤功能關著：鈕不能按，說明原因；清單照樣改得了',
       const dialog = await openStats(page, at);
       const button = fill(dialog).getByRole('button', { name: '補貼 2 題' });
       await button.waitFor();
-      expect(await button.getAttribute('aria-disabled')).toBe('true');
+      expect(await button.isDisabled()).toBe(true);
       await fill(dialog).getByText('標籤功能已關閉，不能補貼。').waitFor();
       await fill(dialog).scrollIntoViewIfNeeded();
       await snap('off');
