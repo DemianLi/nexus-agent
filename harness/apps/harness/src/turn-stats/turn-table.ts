@@ -150,6 +150,9 @@ function isCorrupt(error: unknown): boolean {
   return [SQLITE_CORRUPT, SQLITE_NOTADB].includes(Number(code) & 0xff);
 }
 
+/** 別的連線佔著鎖時最多等多久：不等的話，建表時剛好有人在讀就整個放棄。 */
+const LOCK_WAIT_MS = 5_000;
+
 export interface TurnTableOptions {
   /** 表的檔。 */
   readonly file: string;
@@ -870,7 +873,7 @@ export class TurnTable {
     // 先以 `0600` 建好，SQLite 才開得到；附屬檔的權限跟著主檔。
     closeSync(openSync(file, 'a', 0o600));
     chmodSync(file, 0o600);
-    const db = new this.#sqlite.DatabaseSync(file);
+    const db = new this.#sqlite.DatabaseSync(file, { timeout: LOCK_WAIT_MS });
     try {
       // 斷電最多丟最後幾個交易，下一次對帳就補回來。
       db.exec(`PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY;

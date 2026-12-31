@@ -33,7 +33,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { servePid, signalServe, spawnServe } from '../apps/harness/src/spawn-serve.js';
-import { turnStatsProblems } from './turn-stats-probe.js';
+import { statsLogProblems, turnStatsProblems } from './turn-stats-probe.js';
 import { ROOT } from './workspace-packages.js';
 
 const HARNESS = join(ROOT, 'harness/apps/harness');
@@ -138,7 +138,8 @@ async function smokeServe(): Promise<string[]> {
     if (unloadable.length > 0) {
       problems.push(`nexus-serve 有插件載不進來：${JSON.stringify(unloadable.slice(0, 3))}`);
     }
-    problems.push(...(await turnStatsProblems(home)));
+    const tableProblems = await turnStatsProblems(home);
+    if (tableProblems.length > 0) problems.push(...tableProblems, ...statsLogProblems(output));
     if (child.exitCode === null) signalServe(pid, 'SIGTERM');
     const killer = setTimeout(() => signalServe(pid, 'SIGKILL'), 30_000);
     const code = await exited;
