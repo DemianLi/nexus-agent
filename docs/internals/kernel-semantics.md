@@ -194,7 +194,7 @@
 
 ## 14. 不變量
 
-確定性模擬用同一套編號，測試的失敗訊息也帶它。測試都在 `harness/native/sandbox-spawner/host/tests/`，每次 `cargo test -p nexus-host --features test-hooks` 都跑。I1 到 I5 是葉子協定（第 12 節），I6、I7 是授權（第 4 節）。這裡的編號跟設計文件 [`plugin-contract-and-kernel.md`](../design/plugin-contract-and-kernel.md) 的 I 編號無關。
+確定性模擬用同一套編號，測試的失敗訊息也帶它。測試都在 `harness/native/sandbox-spawner/host/tests/`，每次 `cargo test -p nexus-host --features test-hooks` 都跑。I1 到 I5 是葉子協定（第 12 節），I6、I7 是授權（第 4 節）。I1 到 I5 就是設計文件 [`plugin-contract-and-kernel.md`](../design/plugin-contract-and-kernel.md)第 16 節〈不變量〉的五條；同一份文件裡 Cordis 能力那張表的 I 編號是另一回事。
 
 | 編號 | 不變量 | 測試 | 證明會紅的突變 |
 | --- | --- | --- | --- |

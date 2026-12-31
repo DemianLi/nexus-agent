@@ -216,10 +216,12 @@ fn build_node(value: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
     }))
 }
 
-fn node_spec(name: &str, needs: Option<usize>, provides: Option<usize>) -> Spec {
-    let inject = needs.map_or_else(String::new, |s| {
-        format!(r#","inject":[{{"service":"{}"}}]"#, SERVICES[s])
-    });
+fn node_spec(name: &str, needs: &[usize], provides: Option<usize>) -> Spec {
+    let needs: Vec<String> = needs
+        .iter()
+        .map(|s| format!(r#"{{"service":"{}"}}"#, SERVICES[*s]))
+        .collect();
+    let inject = format!(r#","inject":[{}]"#, needs.join(","));
     let provides = provides.map_or_else(String::new, |s| {
         format!(
             r#","provides":[{{"name":"{}","version":"0.0.0"}}]"#,
@@ -247,7 +249,7 @@ impl Plugin for Node {
             let depth = self.depth as usize + 1;
             let name = format!("{}{depth}", self.name.trim_end_matches(char::is_numeric));
             let config = node_config(&name, None, depth, self.kids as usize, 0);
-            cx.plugin(&node_spec(&name, None, None), config)?;
+            cx.plugin(&node_spec(&name, &[], None), config)?;
         }
         cx.on(|cx, cmd: &Cmd| {
             if cmd.from == cx.fiber() {
@@ -460,7 +462,7 @@ fn rows_of(layout: &Layout, gens: &Gens) -> Vec<Row> {
             .filter(|(r, _)| r.group == group)
             .filter_map(|(r, gen)| {
                 Some(Row::Plugin {
-                    spec: Arc::new(node_spec(r.name, r.needs, r.provides)),
+                    spec: Arc::new(node_spec(r.name, r.needs.as_slice(), r.provides)),
                     config: node_config(r.name, r.provides, 0, r.kids, (*gen)?),
                     disabled: false,
                 })
@@ -554,8 +556,14 @@ impl World {
         world
     }
 
+    /// 封住過之後，沒標編號的違反都是「沒封到的卻受影響」。
     fn violate(&mut self, what: String) {
-        self.violations.push(what);
+        let labelled = what.starts_with("I6") || what.starts_with("I7");
+        self.violations
+            .push(match self.sealed.is_empty() || labelled {
+                true => what,
+                false => format!("I7：沒封到的受影響：{what}"),
+            });
     }
 
     fn is_sealed(&self, subject: &str) -> bool {
@@ -952,10 +960,12 @@ impl World {
         };
         let (name, service) = (self.layout.rows[r].name, SERVICES[needs]);
         let sealed = self.row_sealed(r) || self.provider_sealed(r);
-        self.stats.only_consumer_sealed +=
-            usize::from(self.row_sealed(r) && !self.provider_sealed(r));
-        self.stats.only_provider_sealed +=
-            usize::from(!self.row_sealed(r) && self.provider_sealed(r));
+        // 只數還掛著的：推進之後封住的列就不在樹上了，沒有東西可查。
+        if self.chains[r][0].id.is_some() {
+            let (consumer, provider) = (self.row_sealed(r), self.provider_sealed(r));
+            self.stats.only_consumer_sealed += usize::from(consumer && !provider);
+            self.stats.only_provider_sealed += usize::from(!consumer && provider);
+        }
         // 上一層從內核問到的：每個方法的答案，與範圍。
         let mut above: Option<(Vec<bool>, Option<Scope>)> = None;
         for i in 0..self.chains[r].len() {
@@ -1036,17 +1046,17 @@ impl World {
             if !self.is_sealed(self.layout.groups[group].1) {
                 continue;
             }
-            self.stats.sealed_rows_checked += 1;
             let name = &fiber.name;
             let late = self.k.mount(
                 fiber.id,
-                &node_spec("late", None, None),
+                &node_spec("late", &[], None),
                 node_config("late", None, 0, 0, 0),
             );
             if late.is_ok() {
                 self.violate(format!("I7：{name} 封住了，還掛得上新的列"));
             }
             let Some((r, i)) = row else { continue };
+            self.stats.sealed_rows_checked += 1;
             let Some(needs) = self.layout.rows[r].needs else {
                 continue;
             };
@@ -1156,8 +1166,8 @@ fn nothing_under_a_sealed_prefix_becomes_usable_again() {
         && s.sealed_again > 50
         && s.sealed_root > 20
         && s.sealed_rows_checked > 5000
-        && s.only_consumer_sealed > 1000
-        && s.only_provider_sealed > 1000
+        && s.only_consumer_sealed > 300
+        && s.only_provider_sealed > 300
         && s.usable_after_seal > 1000
         && s.delegated > 500
         && s.wider_refused > 30
@@ -1190,4 +1200,39 @@ fn a_delegation_that_may_widen_breaks_i6() {
         found.len()
     );
     assert!(found.iter().all(|e| e.contains("I6")), "{found:?}");
+    // 委派當下的比對之外，每一步對全部的列的三種檢查也各自要看得到。
+    for check in ["不該有方法", "的範圍是", "超過上一層當下的授權"] {
+        assert!(found.iter().any(|e| e.contains(check)), "沒有「{check}」");
+    }
+}
+
+#[test]
+fn a_grant_for_one_service_is_not_a_grant_for_another() {
+    let now = Instant::now();
+    let mut k = Booting::new(Limits::default(), now);
+    k.set_log(|_| {});
+    let plugin = |name, needs: &[usize], provides, kids| Row::Plugin {
+        spec: Arc::new(node_spec(name, needs, provides)),
+        config: node_config(name, provides, 0, kids, 0),
+        disabled: false,
+    };
+    let rows = [
+        plugin("p", &[], Some(0), 0),
+        plugin("q", &[], Some(1), 0),
+        plugin("c", &[0, 1], None, 1),
+    ];
+    support::boot(&mut k, now, &rows);
+    let mut k = k.start();
+    let (parent, child) = (support::find(&k, "c"), support::find(&k, "c1"));
+    let request = Act::Delegate {
+        to: child,
+        scope: Scope::all(),
+    };
+    assert_eq!(act(&mut k, parent, 0, request), Some(Ok(())));
+    assert!(k.authorize(parent, "s1", "a").is_ok());
+    assert!(k.authorize(child, "s0", "a").is_ok());
+    assert!(
+        k.authorize(child, "s1", "a").is_err(),
+        "I6：沒委派的服務也能用"
+    );
 }
