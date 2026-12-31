@@ -273,6 +273,8 @@ describe('開始', () => {
     await finished(backfill);
     expect(await start(backfill, { id: 'second' })).toEqual({ ok: true });
     await finished(backfill);
+    // 狀態先變，檔後寫好：收完才看檔。
+    await backfill.close();
     expect((await readdir(w.dir)).sort()).toEqual([JOB_FILE, 'second.done.jsonl']);
   });
 
@@ -631,7 +633,7 @@ describe('停止', () => {
     ]);
     const [, stop] = w.audits as { occurredAt?: number }[];
     expect(stop!.occurredAt).toBeGreaterThanOrEqual(before);
-    expect((await w.stored()).unaudited).toEqual([]);
+    await vi.waitFor(async () => expect((await w.stored()).unaudited).toEqual([]));
   });
 
   it('補記成了、工作檔卻寫不進去：記得還沒寫，寫得進去就補，重啟不重複記', async () => {

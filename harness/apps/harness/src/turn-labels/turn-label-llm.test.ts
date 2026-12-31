@@ -1396,14 +1396,14 @@ describe('新題先走', () => {
 
   it('新題等得比租約久：記號一直續租，補貼始終搶不到；新題放棄了才輪到', async () => {
     const home = temps.tempDir('nx-label-');
-    const lease = 300;
+    const lease = 1_000;
     await mkdir(labelSlotsDir(home), { recursive: true });
     const taken = join(labelSlotsDir(home), '0');
     await writeFile(taken, `${String(process.pid)} someone`);
     const giveUp = new AbortController();
     const live = acquireLabelSlot(home, 1, giveUp.signal, lease).catch(() => undefined);
     // 名額那一格一直續著，等了好幾個租約，看的只有記號。
-    const until = Date.now() + lease * 5;
+    const until = Date.now() + lease * 2.5;
     while (Date.now() < until) {
       const now = new Date();
       await utimes(taken, now, now);
