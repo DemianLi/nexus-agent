@@ -39,6 +39,7 @@
 pub mod binding;
 pub mod commit;
 pub mod config;
+pub mod cuts;
 pub mod deadline;
 pub mod event;
 mod fiber;
@@ -63,6 +64,7 @@ use crate::json::Value;
 pub use binding::{Binding, Subject};
 pub use commit::{CommitError, CommitId, Tree};
 pub use config::{ConfigError, Fields};
+pub use cuts::CutEdge;
 pub use deadline::{Applied, Effect, Limits, OnDispose, Step};
 pub use event::{Event, EventKey, Flow, Mode, SubscribeOptions, WaterfallEvent};
 pub use grant::{Consumer, Denial, Policy, Rule, Scope};
@@ -361,6 +363,11 @@ impl Spec {
             events: Cow::Owned(events),
             provides: Cow::Owned(provides),
         })
+    }
+
+    /// `name` 有一項宣告成選配，就整個當選配。
+    pub(crate) fn optional(&self, name: &str) -> bool {
+        self.inject.iter().any(|i| i.optional && i.name == name)
     }
 
     pub(crate) fn build_plugin(&self, config: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
@@ -725,9 +732,14 @@ impl Booting {
     }
 
     /// 啟動時第一次照設定在 `parent` 底下掛一整批列。解析不過的列寫一筆 [`KernelEvent::ConfigRejected`]，其他列照掛，
-    /// 被拒與被停用的列記給 [`Kernel::check_required`] 用。
+    /// 被拒與被停用的列記給 [`Kernel::check_required`] 用。會繞成一圈的選配依賴在這裡切掉（[`cuts`]）；分幾次 `load` 的，每次只看自己那一批。
     pub fn load(&mut self, parent: FiberId, rows: &[Row]) -> Result<(), KernelError> {
-        self.0.load_rows(parent, rows)
+        let subject = self.0.subject(parent).ok_or(KernelError::UnknownFiber)?;
+        let (rows, cuts) = cuts::cut_cycles(rows, &subject);
+        self.0.load_rows(parent, &rows)?;
+        self.0.log_cuts(&cuts);
+        self.0.cuts.extend(cuts);
+        Ok(())
     }
 
     /// 同 [`Kernel::mount`]。
@@ -783,6 +795,7 @@ pub struct Kernel {
     rejected: Vec<Rejected>,
     commit: Option<commit::Commit>,
     next_commit: u64,
+    cuts: Vec<CutEdge>,
     wires: Vec<binding::Wire>,
     graph_log: GraphLog,
     grants: grant::Grants,
@@ -812,6 +825,7 @@ impl Kernel {
             rejected: Vec::new(),
             commit: None,
             next_commit: 0,
+            cuts: Vec::new(),
             wires: Vec::new(),
             graph_log: GraphLog::default(),
             grants: grant::Grants::default(),
@@ -1120,6 +1134,17 @@ impl Kernel {
         });
         self.dirty.push_back(consumer);
         Ok(())
+    }
+
+    /// 現在這棵期望樹為了不繞成一圈切掉的選配依賴（[`cuts`]）；提交切換了才換成新的那一份。
+    pub fn cut_edges(&self) -> &[CutEdge] {
+        &self.cuts
+    }
+
+    fn log_cuts(&mut self, cuts: &[CutEdge]) {
+        for cut in cuts {
+            (self.log)(&cut.to_string());
+        }
     }
 
     /// 現在記著的明確接線 `(消費者, 服務名, 提供者那一列)`，照記下的先後；fiber 收掉時跟它有關的接線一起清掉。

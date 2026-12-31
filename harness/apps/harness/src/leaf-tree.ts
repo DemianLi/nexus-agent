@@ -40,6 +40,7 @@ import type {
   FunctionPluginHost,
   HostRegistries,
   RowVerdict,
+  KernelCutEvent,
   SelfDisableEvent,
   TreeInput,
   TreeRowInput,
@@ -75,6 +76,13 @@ export interface KernelSink {
 export type KernelRowOutcome =
   | { readonly kind: 'active' }
   | { readonly kind: 'dropped'; readonly stage: 'requires' | 'apply'; readonly message: string };
+
+/** `tree` 回覆的 `cuts` 的一項；欄位的意思見 {@link KernelCutEvent}。 */
+export interface KernelCut {
+  readonly row: string;
+  readonly service: string;
+  readonly cycle: readonly string[];
+}
 
 export interface LeafTreeOptions {
   readonly channel?: ApprovalChannel;
@@ -123,6 +131,8 @@ export class LeafTree implements FunctionPluginHost {
   readonly #subscriptions = new RowSubscriptions();
   #chain: Promise<unknown> = Promise.resolve();
   onSelfDisable?: (event: SelfDisableEvent) => void;
+  onKernelCut?: (event: KernelCutEvent) => void;
+  readonly #toldCuts = new Set<string>();
   onKernelMemorySource?: (path: string) => void;
 
   constructor(options: LeafTreeOptions = {}) {
@@ -150,6 +160,17 @@ export class LeafTree implements FunctionPluginHost {
    */
   bindKernelSink(sink: KernelSink): void {
     this.#kernelSink = sink;
+  }
+
+  /** 組合行程每次成功的回覆都帶整份沒接上的選配依賴，這裡只往外講沒講過的。 */
+  noteKernelCuts(cuts: readonly KernelCut[]): void {
+    for (const { row, service, cycle } of cuts) {
+      const key = JSON.stringify([row, service, cycle]);
+      if (this.#toldCuts.has(key)) continue;
+      this.#toldCuts.add(key);
+      const module = this.#modules.get(treeId(row)) ?? row;
+      this.onKernelCut?.({ id: row, module, service, cycle });
+    }
   }
 
   /**

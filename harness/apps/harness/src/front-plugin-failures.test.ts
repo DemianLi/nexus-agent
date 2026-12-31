@@ -289,6 +289,62 @@ describe('wireFrontPluginFailures（前台認列、去重、補記）', () => {
     expect(noted).toHaveLength(1);
   });
 
+  const CUT = {
+    id: 'row-b',
+    module: '@nexus/plugin-b',
+    service: 'notes',
+    cycle: ['row-b', 'row-a'],
+  } as const;
+  const KNOWN = { 'row-a': '@nexus/plugin-a', 'row-b': '@nexus/plugin-b' };
+
+  it('選配依賴沒接上：指名列、服務與圈上的列；別條對話再報同一條不重講，不進變更紀錄', async () => {
+    const { link, noted, warnings } = wired(KNOWN);
+    for (const thread of ['t1', 't2', 't3']) {
+      const upstream = await conversation(thread);
+      upstream.outbox.noteCut(CUT);
+      link.up(thread, upstream.socket);
+      await expect.poll(() => upstream.state.acks).toBe(1);
+    }
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/row-b[^]*notes[^]*row-b → row-a → row-b/u);
+    const other = await conversation('t4');
+    other.outbox.noteCut({ ...CUT, service: 'clock' });
+    link.up('t4', other.socket);
+    await expect.poll(() => other.state.acks).toBe(1);
+    expect(warnings).toHaveLength(2);
+    expect(noted).toEqual([]);
+  });
+
+  it('沒接上的回報：列不在前台清單上的不印那一條；控制字元換掉，日誌不會多出一行；講到上限就停', async () => {
+    const { link, warnings } = wired(KNOWN);
+    const upstream = await conversation('t1', { maxPending: 400 });
+    upstream.outbox.noteCut({ ...CUT, id: 'ghost' });
+    upstream.outbox.noteCut({ ...CUT, service: '假的\n[清單] 另一行' });
+    link.up('t1', upstream.socket);
+    await expect.poll(() => upstream.state.acks).toBe(2);
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0]).toContain('不在清單上的列 "ghost"');
+    expect(warnings[1]).not.toContain('\n');
+    for (let i = 0; i < 300; i += 1) upstream.outbox.noteCut({ ...CUT, service: `s${String(i)}` });
+    await expect.poll(() => upstream.state.acks, { timeout: 10_000 }).toBe(302);
+    expect(warnings).toHaveLength(1 + 256);
+  });
+
+  it.each([
+    ['service 是空的', { service: '' }],
+    ['cycle 不是陣列', { cycle: 'row-a' as never }],
+    ['cycle 裡不是字串', { cycle: [1] as never }],
+    ['cycle 太長', { cycle: Array.from({ length: 513 }, () => 'row-a') }],
+  ])('沒接上的回報看不懂（%s）：不印、不回條，後面的照收', async (_, bad) => {
+    const { link, warnings } = wired(KNOWN);
+    const upstream = await conversation('t1');
+    upstream.outbox.noteCut({ ...CUT, ...bad });
+    upstream.outbox.noteCut(CUT);
+    link.up('t1', upstream.socket);
+    await expect.poll(() => upstream.state.acks).toBe(1);
+    expect(warnings).toHaveLength(1);
+  });
+
   it('對話行程結束（非逐出、非停機）時重讀一次清單補記；同時只有一次在跑', async () => {
     const { link, rereads } = wired({});
     link.down('t1', 'evicted');

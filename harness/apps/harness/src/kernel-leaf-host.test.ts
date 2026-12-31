@@ -197,6 +197,44 @@ describe('接手只照 tree 的回覆', () => {
     expect(one.root.tree.kernelTools('probe')).toEqual([]);
   });
 
+  it('回覆帶著沒接上的選配依賴：講出列、模組、服務與圈，同一條再來不重講，換了一條才再講', async () => {
+    const cut = { row: 'probe', service: 'x', cycle: ['probe', 'other'] };
+    const wider = { ...cut, cycle: ['probe', 'third', 'other'] };
+    const one = hosted([
+      { ...active(0), cuts: [cut] },
+      { ...active(0), cuts: [cut] },
+      { ...active(0), cuts: [wider] },
+    ]);
+    const told: unknown[] = [];
+    one.root.tree.onKernelCut = (event) => told.push(event);
+    await one.apply(0, 'early');
+    expect((await one.load()).dropped).toEqual([]);
+    const { row: id, service, cycle } = cut;
+    const module = expect.stringContaining('kernel-v2.fixture') as unknown;
+    expect(told).toEqual([{ id, module, service, cycle }]);
+    await one.load();
+    expect(told).toHaveLength(1);
+    await one.load();
+    expect(told[1]).toEqual({ id, module, service, cycle: wider.cycle });
+  });
+
+  it.each([
+    ['不是陣列', {}],
+    ['少了 row', [{ service: 'x', cycle: [] }]],
+    ['少了 service', [{ row: 'probe', cycle: [] }]],
+    ['cycle 不是陣列', [{ row: 'probe', service: 'x', cycle: 'probe' }]],
+    ['cycle 裡不是字串', [{ row: 'probe', service: 'x', cycle: [1] }]],
+  ])('回覆的 cuts 看不懂（%s）：講明白、不接手', async (_, cuts) => {
+    const one = hosted([{ ...active(0), cuts }]);
+    const told: unknown[] = [];
+    one.root.tree.onKernelCut = (event) => told.push(event);
+    await one.apply(0, 'early');
+    const result = await one.load();
+    expect(result.dropped[0]?.message).toContain('看不懂');
+    expect(one.root.tree.kernelTools('probe')).toEqual([]);
+    expect(told).toEqual([]);
+  });
+
   it('回覆指名的那一份葉子沒有掛著：算掉了，不回正常', async () => {
     const one = hosted([active(7)]);
     await one.apply(0, 'early');

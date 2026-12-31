@@ -155,9 +155,14 @@ impl Fiber {
     }
 
     pub fn optional(&self, name: &str) -> bool {
+        self.spec.as_ref().is_some_and(|spec| spec.optional(name))
+    }
+
+    /// 這一項選配依賴接上會繞成一圈，不接（[`super::cuts`]）。
+    pub fn cut(&self, name: &str) -> bool {
         self.spec
             .as_ref()
-            .is_some_and(|spec| spec.inject.iter().any(|i| i.optional && i.name == name))
+            .is_some_and(|spec| spec.inject.iter().any(|i| i.cut && i.name == name))
     }
 
     pub fn provisions(&self) -> impl Iterator<Item = u64> + '_ {
@@ -295,7 +300,8 @@ impl Kernel {
         };
         f.inject
             .iter()
-            .filter(|(name, _)| f.optional(name) && self.awaits_candidate(id, name))
+            .filter(|(name, _)| f.optional(name) && !f.cut(name))
+            .filter(|(name, _)| self.awaits_candidate(id, name))
             .filter(|decl| matches!(self.resolve(id, decl), Resolve::Missing))
             .map(|(name, _)| name.clone())
             .collect()
@@ -440,8 +446,9 @@ impl Kernel {
         let decls = f.inject.clone();
         let mut missing = false;
         for decl in &decls {
-            let required = !self.fiber(id)?.optional(&decl.0);
-            if !required && self.given_up(id, &decl.0) {
+            let f = self.fiber(id)?;
+            let required = !f.optional(&decl.0);
+            if f.cut(&decl.0) || (!required && self.given_up(id, &decl.0)) {
                 continue;
             }
             match self.resolve(id, decl) {

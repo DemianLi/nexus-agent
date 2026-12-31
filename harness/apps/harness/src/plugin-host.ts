@@ -368,11 +368,34 @@ export interface SelfDisableEvent {
   readonly module: string;
 }
 
+/** 一列的一個選配依賴因為接上會繞成一圈，內核沒有接（只有組合模式有）。 */
+export interface KernelCutEvent {
+  /** 沒接上的那一列的 id 與模組 specifier。 */
+  readonly id: string;
+  readonly module: string;
+  readonly service: string;
+  /** 圈上的列 id，從 `id` 起沿著「依賴誰」的方向排；最後一列依賴 `id`。 */
+  readonly cycle: readonly string[];
+}
+
+export function describeKernelCut({
+  id,
+  service,
+  cycle,
+}: Pick<KernelCutEvent, 'id' | 'service' | 'cycle'>): string {
+  return (
+    `${id} 的選配依賴 ${service} 沒接上：${[...cycle, id].join(' → ')} 的依賴繞成一圈，總要有一條不接。` +
+    `${id} 照常掛著，只是用不到 ${service}；自己插入的列可以調先後，換另一列不接`
+  );
+}
+
 export interface FunctionPluginHost {
   readonly composition: boolean;
   readonly awaitingKernel: boolean;
   readonly threadSessions: ThreadSessions;
   onSelfDisable?: (event: SelfDisableEvent) => void;
+  /** 同一條在這個行程裡只叫一次。 */
+  onKernelCut?: (event: KernelCutEvent) => void;
   onKernelMemorySource?: (path: string) => void;
   bindDurableStore(store: Pick<SessionStore, 'open'>): void;
   /** 跑一段臨界區：同一棵樹上一次只跑一段。 */
