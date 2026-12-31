@@ -392,6 +392,14 @@ describe('寫者與本文的邊角', () => {
     }
   });
 
+  it('補貼的回應：再試也打不開的原樣傳到前台，不變成可以再試', async () => {
+    const response = backfillResponse(async () => ({ ok: false, error: 'unopenable' }));
+    expect(await readBackfillResponse(response.body!, () => undefined)).toEqual({
+      ok: false,
+      error: 'unopenable',
+    });
+  });
+
   it('補貼的回應：沒有最後一行（行程死了）當沒做完；做的那一側拋了也一樣；認不得的行略過', async () => {
     const read = (text: string, turns: unknown[] = []) =>
       readBackfillResponse(new Response(text).body!, (...turn) => void turns.push(turn));
