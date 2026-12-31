@@ -516,18 +516,16 @@ oracle = "程式符號"
 
 [[guardrail]]
 id = "G-ref-pin"
-status = "計畫"
-issue = "#4331"
-due = "2027-02-15"
-desc = "參考實作清單固定 Cordis 與 rutis 的 commit SHA；CI 取得那個版本，檢查每一處引用的檔案與符號存在"
-at = [
-  "tools/standard-check/src/lib.rs",
-  "參考實作清單（還沒有）",
-]
+status = "已建"
+desc = "引用 Cordis、rutis 的檔案與行號在固定的版本裡存在；用進版控的索引離線查"
+at = [".github/scripts/check_reference_citations.py"]
 view = "引用檢查"
 goal = "對參考實作的引用可以驗證"
 covers = ["FM-D2"]
-oracle = "固定 SHA 的參考實作原始碼"
+canary = [
+  ".github/scripts/test_check_reference_citations.py：test_rejected_docs、test_rejected_index",
+]
+oracle = "從固定 SHA 的原始碼產生的索引 docs/ownership/reference-files.json"
 
 [[guardrail]]
 id = "G-deviation-inline"
