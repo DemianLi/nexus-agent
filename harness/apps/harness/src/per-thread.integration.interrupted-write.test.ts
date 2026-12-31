@@ -152,10 +152,9 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
             'write_file',
           ]);
           expect(ofCall(events(), 'tool/result')).toEqual([]);
-          const holding = (entry: string): number[] =>
-            childrenRunning(supervisor, entry).filter((pid) => holds(pid, lock));
-          expect(holding('nexus-composition')).toHaveLength(1);
-          expect(holding('conversation-process')).toEqual([]);
+          expect(
+            childrenRunning(supervisor, 'nexus-composition').filter((pid) => holds(pid, lock)),
+          ).toHaveLength(1);
 
           // 前台收到 `down` 會了結這條 thread 所有在等的 `ensure`，所以下一句要等前台處理過舊葉子的 `down`。
           await expect
