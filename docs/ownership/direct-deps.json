@@ -1693,7 +1693,7 @@
           "section": "devDependencies"
         }
       ],
-      "version": "4.3.2",
+      "version": "4.3.3",
       "license": "MIT",
       "repository": "nodeca/js-yaml",
       "owner": "nodeca",
