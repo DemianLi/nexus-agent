@@ -227,6 +227,14 @@ class CliTest(Base):
         self.assertEqual(code, 0)
         self.assertNotIn('::error::', out)
 
+    def test_script_exits_1_on_a_loose_version(self) -> None:
+        name = 'check_exact_pins.py'
+        source = Path(__file__).with_name(name).read_text(encoding='utf-8')
+        root = self.tree({CRATE: LOOSE, f'.github/scripts/{name}': source})
+        done = subprocess.run([sys.executable, str(root / '.github/scripts' / name)], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn('::error::' + CRATE, done.stdout)
+
 
 class RepoTest(unittest.TestCase):
     def test_this_repo_passes(self) -> None:
