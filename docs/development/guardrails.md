@@ -97,7 +97,7 @@ FM-I8 的第二個視角是「組合行程寫進磁碟後才發一次性執行�
 | | | Rust 規則只在設定檔中，每條旁邊一行理由，由 `standard-check` 檢查 | 計畫 |
 | FM-G3 期望值取自被測物 | 是 | `standard-check` 的 `oracle` 檢查 | 已建 |
 
-每條已建護欄什麼時候跑，手寫在 [`ci-triggers.toml`](../../tools/standard-check/model/ci-triggers.toml)，由 `test_guardrail_triggers.py` 跟 CI 比。功能 PR 不一定跑到兩側：
+每條已建護欄什麼時候跑，手寫在 [`ci-triggers.toml`](../../tools/standard-check/model/ci-triggers.toml)，由 `test_guardrail_triggers.py` 跟 CI 比。跑測試的那幾個步驟另外跟 [`guardrail_steps.yml`](../../.github/scripts/fixtures/guardrail_steps.yml) 逐字比，改 CI 時一起改。功能 PR 不一定跑到兩側：
 
 - **只改 `session-log-vectors.json` 或 `pair-vectors.json` 的功能 PR，只跑 Rust 那一側。** TS 那一側（`session-log-vectors.test.ts`、`pair-protocol.test.ts`）等完整一輪。只改 `session-log-spec.json` 時，核對它的 `session-log-spec.test.ts` 也一樣。
 - **只改 `approval-vectors.json` 的功能 PR，兩側都跑。** `kernel-leaf.integration.approval.test.ts` 拿每一筆向量比兩邊的判斷；只有 `gate-rules.test.ts` 等完整一輪。

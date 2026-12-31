@@ -149,6 +149,7 @@ at = [
   "harness/packages/nexus-core/src/session-format.test.ts",
   "harness/apps/harness/src/session-format-fixtures.test.ts：readerBranch 規則",
   "harness/apps/harness/src/persistence-changes.ts：升版要有紀錄",
+  "harness/apps/harness/src/persistence-changes.test.ts",
   "harness/apps/harness/src/session-log-spec.test.ts：Rust 規格檔同步",
 ]
 view = "程式檢查"
@@ -179,6 +180,7 @@ at = [
   "harness/native/sandbox-spawner/approval-vectors.json",
   "harness/native/sandbox-spawner/host/tests/approval.rs",
   "harness/packages/nexus-core/src/gate-rules.test.ts",
+  "harness/apps/harness/src/kernel-leaf.integration.approval.test.ts：每一筆向量比兩邊的判斷",
 ]
 view = "跨實作向量"
 goal = "兩套核准判斷的結果一致"

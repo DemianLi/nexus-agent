@@ -5,6 +5,7 @@
 # - path：改到的檔，一兩個代表就好。
 # - feature_pr：只改這個檔、進 develop 的 PR 會不會跑到 test。full：完整一輪會不會。
 # - job：完整一輪由哪個 job 跑。
+# - test：要列在模型那條護欄的 at 或 canary；那裡列的測試檔也都要有列。
 # [[not_in_ci]]：不在 CI 跑的，寫 guardrail 與 why。有測試的護欄不能寫在這裡。
 
 [[trigger]]
@@ -178,6 +179,15 @@ full = true
 job = "plan"
 test = "tools/standard-check/tests/canaries.rs"
 note = "同一步也檢查規範模型"
+
+[[trigger]]
+guardrail = "G-standard-check"
+path = ".github/workflows/ci.yml"
+feature_pr = true
+full = true
+job = "static"
+test = ".github/scripts/test_ci_workflow.py"
+note = "GuardrailsCheck：工具有接上 CI"
 
 [[trigger]]
 guardrail = "G-docs-layout"
