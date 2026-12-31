@@ -57,6 +57,7 @@
 - **比到哪裡**：只有走 `authorize` 的呼叫比到方法。`Cx::service` 與宿主的 `Kernel::service_for` 拿到的是型別值，授權單位是整個服務；宿主的 `Remote` 呼叫分派與葉子橋還沒接 `authorize`。
 - **子插件**：政策表只認宿主組出來的列（往上每一層都是根或 group）。插件掛的子插件（包括它 `load` 的列）只有父用 `Cx::delegate` 明確給它的授權；它自己宣告的 `inject` 在裝了政策表時綁不到；`authorize` 對它不論有沒有裝政策表都只看委派。
 - **委派**：只給直接的子 fiber，範圍必須整個落在委派者的範圍裡，超出就整個拒絕、不取交集，回 `Denied` 並送 `AccessDenied`；成功送 `Delegated`。子的主體也要過擁有者檢查。每次使用沿委派鏈往上查：父的綁定沒了回 `Expired`。換掉給某個子 fiber 的委派時，它往下委派出去的一併失效，不會復活。
+- **重新掛上之後**：只重起子 fiber（`Kernel::revoke`），父給它的委派還在，它往下給的沒了。父重起或換設定、提供者重起或換掉（隔一層的也是），底下的子都是新的 fiber，沒有任何授權，要重新委派。提交同一份設定不動，委派都還在。
 - **封住與撤銷**（`Kernel::seal(主體前綴)`；空路徑是整棵樹）：立即生效、不能解開，不等 `run`，也不走提交（提交可能回 `Busy`；設計 K12 說封住是期望樹的屬性，這裡先收成內核的狀態）。前綴底下持有的與指向它們的授權回 `Expired`；登記、接線、委派回 `Expired`；fiber 在之後的 `run` 卸載、不再 apply，進行中的 apply 取消。狀態分得開：重起中是 `Loading`／`Unloading`，已封住是 `Health::Sealed`。子插件與 group 的列是父的 effect，隨父收掉，所以留在樹上的是封住範圍裡最上層的列。晚到的葉子回報照版號丟棄（第 12 節）。
 - 稽核走 `KernelEvent`（`AccessDenied`、`Delegated`、`Sealed`），不在只增紀錄裡。
 - 葉子的工具閘門只有 `gate(listener)`（#3465）：授權名單在 TS 宿主，不在這張政策表，答案只能讓判定更嚴；宣告式規則表與 Rust 求值屬 #3415。C9 的易變欄位還沒做，改欄位的能力可以用同一套 `authorize` 表達。
@@ -190,3 +191,17 @@
 - **還沒做**：依崩潰歸因只隔離出錯的那一列（今天葉子重起要不到預算就停掉整批）；確定性與暫時性錯誤的分類；指紋變了自動重試；MCP 重連接上預算（#3029；MCP 連線在宿主，要按對話算得另外開，不能直接拿宿主內核那一份）；組合行程與葉子行程的重起退避仍在監督行程，沒有改用這一份；看隔離與手動重設預算的權限。
 
 測試在 `tests/kernel_retry.rs`；指紋帶提供者設定的在 `tests/kernel_commit_replacement.rs`。
+
+## 14. 不變量
+
+確定性模擬用同一套編號，測試的失敗訊息也帶它。測試都在 `harness/native/sandbox-spawner/host/tests/`，每次 `cargo test -p nexus-host --features test-hooks` 都跑。I1 到 I5 是葉子協定（第 12 節），I6、I7 是授權（第 4 節）。I1 到 I5 就是設計文件 [`plugin-contract-and-kernel.md`](../design/plugin-contract-and-kernel.md)第 16 節〈不變量〉的五條；同一份文件裡 Cordis 能力那張表的 I 編號是另一回事。
+
+| 編號 | 不變量 | 測試 | 證明會紅的突變 |
+| --- | --- | --- | --- |
+| I1 | 沒有 Active 的列指向舊世代 | `kernel_leaf.rs` 的 `the_kernel_orders_dependencies_and_the_run_converges`，真的橋上是 `leaf_bridge.rs` 的 `the_bridge_carries_the_protocol_and_the_invariants_hold` | 不丟過時回報、撤除不原子 |
+| I2 | 葉子活著時，每個 Active 的列都在葉子上 | 同上 | 沒有單獨的 |
+| I3 | 葉子 apply 時，依賴已在葉子上 | 同上 | 依賴順序不由內核排 |
+| I4 | 葉子 dispose 時，沒有依賴者還在葉子上 | 同上 | 同 I3 |
+| I5 | 靜止之後收斂到期望，失敗的列扣掉 | 同上 | 沒有單獨的 |
+| I6 | 委派只縮小：子的方法、路徑、配額不超過上一層當下的，上一層沒有授權子就沒有，失效的委派不會自己復活 | `kernel_permission_sim.rs` 的 `delegations_never_widen_while_the_tree_changes` | 委派不比範圍 |
+| I7 | 封住後不放寬：前綴底下的列與指向它們的授權不再可用，沒封到的不受影響 | `kernel_permission_sim.rs` 的 `nothing_under_a_sealed_prefix_becomes_usable_again` | 沒有單獨的 |

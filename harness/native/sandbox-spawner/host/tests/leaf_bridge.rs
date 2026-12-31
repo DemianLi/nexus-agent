@@ -29,7 +29,7 @@ fn the_bridge_carries_the_protocol_and_the_invariants_hold() {
     let correct = run_bridge(60, 250, true, |_| {});
     assert_eq!(correct.first_violation, None, "{correct:?}");
     assert_eq!(correct.seeds_with_violation, 0, "{correct:?}");
-    assert_eq!(correct.seeds_not_converged, 0, "{correct:?}");
+    assert_eq!(correct.seeds_not_converged, 0, "I5：{correct:?}");
     assert!(correct.restarts > 100, "{correct:?}");
     assert!(correct.stale_dropped > 50, "{correct:?}");
 
