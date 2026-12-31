@@ -113,7 +113,7 @@
 | `ajv` | 8.20.0 | MIT | ajv-validator | Evgeny Poberezkin |
 | `eslint` | 9.39.5 | MIT | eslint | Nicholas C. Zakas |
 | `js-tiktoken` | 1.0.21 | MIT | dqbd | — |
-| `js-yaml` | 4.3.2 | MIT | nodeca | Vladimir Zapparov |
+| `js-yaml` | 4.3.3 | MIT | nodeca | Vladimir Zapparov |
 | `tsx` | 4.23.12 | MIT | privatenumber | Hiroki Osame |
 | `typescript` | 5.9.3 | Apache-2.0 | microsoft | Microsoft Corp. |
 | `typescript-eslint` | 8.67.0 | MIT | typescript-eslint | — |
