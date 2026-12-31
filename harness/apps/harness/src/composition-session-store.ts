@@ -4,8 +4,8 @@
  *
  * - 第一次 `append` 或 `flush` 才交接（{@link handOverSessionWriter}）：撕裂的尾巴照舊由這一側截，之後寫租約由組合行程握著。
  * - `append` 在行送上橋就完成，不等落盤；`flush` 與 `close` 完成代表落盤了。
- *   工具動手前由 `session-checkpoint-policy` 那一列（`@nexus/core` 的 `createSessionCheckpointListener`）叫 `flush` 並等它。
- *   停用那一列就沒有人等：`tool/call` 還沒落盤，工具就可能已經動手。
+ *   工具動手前由 `session-checkpoint-policy` 那一列（`@nexus/core/session-checkpoint-policy` 的 `createSessionCheckpointListener`）叫 `flush` 並等它。
+ *   停用那一列，免核准的呼叫就沒有人等，`tool/call` 還沒落盤工具就可能動手；要核准的只剩接回前那一次，寫不出去或等到期限也照樣往下跑。
  * - 組合行程寫失敗時行留在它那裡：下一次 `append` 先 `log_flush` 重試，重試不成就拒收新的一批。
  * - 橋斷了就寫不進去，`flush`／`close` 拒絕；送出去還沒回的那些由組合行程寫完。
  *
