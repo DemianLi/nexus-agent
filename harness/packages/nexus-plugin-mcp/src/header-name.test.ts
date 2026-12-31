@@ -1,17 +1,11 @@
 /**
- * `connection.headers` 的名稱不合法：設定解析、自己連、連線池、走宿主四條路的訊息、日誌與 `cause` 只寫哪一台、第幾個與原因，
+ * `connection.headers` 的名稱不合法：設定解析、自己連、連線池、走宿主四條路的訊息、日誌與 `cause` 只寫哪一台、欄位與原因，
  * 不印名稱；對話照開，只有那一台沒有工具。
  */
 
 import { readFileSync } from 'node:fs';
 import { configToJsonSchema, createHostServicesPlugin } from '@nexus/core';
-import {
-  attemptsOn,
-  hostHeaders,
-  McpConnectionPool,
-  McpUnreachableError,
-  resolveCredentials,
-} from '@nexus/mcp-pool';
+import { attemptsOn, hostHeaders, McpConnectionPool, McpUnreachableError } from '@nexus/mcp-pool';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { HostCaller } from './host-pool.js';
 import { startModernHttp } from './http-fixtures.js';
@@ -47,7 +41,11 @@ const VALUES = [
 const CASES = NAMES.flatMap(([kind, name]) =>
   VALUES.map(([valueKind, value]) => [kind, valueKind, name, value] as const),
 );
-const SECOND = 'connection.headers 第 2 個的名稱不合法：';
+const REASON =
+  '有不合法的名稱：不能是空的，也不能有空格、冒號、換行或非 ASCII 字元' +
+  "（只收英數字與 !#$%&'*+-.^_`|~，最長 65535 個字元）";
+const PROBLEM = `connection.headers ${REASON}`;
+const OWNED = `MCP 伺服器 "srv" 的 ${PROBLEM}`;
 
 const row = (name: string, value: unknown, url = 'http://127.0.0.1:1/mcp', extra: object = {}) => ({
   serverName: 'srv',
@@ -74,6 +72,7 @@ function everything(error: unknown): string {
 
 function expectHidden(text: string): void {
   for (const part of PARTS) expect(text.toLowerCase()).not.toContain(part.toLowerCase());
+  expect(text).not.toMatch(/第\s*\d+\s*個/u);
 }
 
 const caught = (work: () => Promise<unknown>): Promise<unknown> =>
@@ -128,7 +127,7 @@ function onRoute(route: keyof typeof ROUTES, credential: string | undefined, ...
 }
 
 describe.each(ROUTE_NAMES)('%s：名稱不合法', (route) => {
-  it.each(CASES)('%s，%s：警告只寫哪一台、第 2 個與原因，對話照開', async (_k, _v, name, value) => {
+  it.each(CASES)('%s，%s：警告只寫哪一台、欄位與原因，對話照開', async (_k, _v, name, value) => {
     // 憑證取不到也一樣：名稱先檢查，不會先因為別的錯印出它。
     for (const credential of ['credential-value', undefined]) {
       const { loading, log } = onRoute(route, credential, row(name, value));
@@ -136,8 +135,7 @@ describe.each(ROUTE_NAMES)('%s：名稱不合法', (route) => {
       cleanup.push(dispose);
       const warnings = registry.logger.warnings().map(({ message }) => message);
       expect(warnings).toHaveLength(1);
-      expect(warnings[0]).toContain('MCP 伺服器 "srv"');
-      expect(warnings[0]).toContain(SECOND);
+      expect(warnings[0]).toContain(OWNED);
       // 再試也不會好，不說會再試。
       expect(warnings[0]).toContain('這一次沒有它的工具');
       expect(registry.tools.resolve('mcp__srv__embed_text')).toBeUndefined();
@@ -154,7 +152,7 @@ describe.each(ROUTE_NAMES)('%s：名稱不合法', (route) => {
     const error = await caught(() => loading);
     expect(error).toMatchObject({ cause: expect.any(McpUnreachableError) });
     const text = everything(error);
-    expect(text).toContain(SECOND);
+    expect(text).toContain(OWNED);
     expectHidden([text, ...log].join('\n'));
   });
 });
@@ -175,7 +173,7 @@ it.each(['自己連', '連線池'] as const)('%s：一台的名稱不合法，�
 it('沒先解憑證就開連線：錯誤與 cause 也沒有名稱', async () => {
   const config = mcpConfigSchema.parse(row(`${LEFT} ${RIGHT}`, 'v'));
   const error = await caught(() => attemptsOn(config, false, new Map()).first());
-  expect(everything(error)).toContain(SECOND);
+  expect(everything(error)).toContain(PROBLEM);
   expectHidden(everything(error));
 });
 
@@ -200,25 +198,25 @@ describe('設定解析', () => {
     { credential: '1-bad', extra: 1 },
   ];
 
-  it.each(NAMES)('%s，值也不對：issue 的路徑與訊息沒有名稱，寫第 2 個', (_kind, name) => {
+  it.each(NAMES)('%s，值也不對：issue 的路徑與訊息沒有名稱，寫原因', (_kind, name) => {
     for (const value of BAD_VALUES) {
       const result = mcpConfigSchema.safeParse(row(name, value));
       expect(result.success).toBe(false);
       expect(result.error?.issues).toMatchObject([
         {
           path: ['connection', 'headers'],
-          message: expect.stringContaining('第 2 個的名稱不合法：'),
+          message: REASON,
         },
       ]);
       expectHidden(everything(result.error));
     }
   });
 
-  it.each(NAMES)('%s，值留空：載入失敗的訊息指名那一列、寫第 2 個，沒有名稱', async (_k, name) => {
+  it.each(NAMES)('%s，值留空：載入失敗的訊息指名那一列、寫原因，沒有名稱', async (_k, name) => {
     const { loading } = onRoute('自己連', undefined, row(name, null));
     const text = everything(await caught(() => loading));
     expect(text).toContain('row-0');
-    expect(text).toContain('第 2 個的名稱不合法：');
+    expect(text).toContain(REASON);
     expectHidden(text);
   });
 
@@ -252,57 +250,6 @@ describe('設定解析', () => {
   it('JSON Schema 照樣完整', () => {
     const { losses } = configToJsonSchema(mcpConfigSchema);
     expect(losses.filter(({ path }) => path[0] === 'connection')).toEqual([]);
-  });
-});
-
-describe('純數字的名稱：JavaScript 把它們由小到大排在最前面', () => {
-  const COUNTING = '（純數字的名稱由小到大算在最前面）';
-  /** 連線與設定解析各自的訊息；`names` 照設定檔的順序。 */
-  const messagesOf = async (names: readonly string[]): Promise<string[]> => {
-    const url = 'http://127.0.0.1:1/mcp';
-    const parse = (value: unknown) =>
-      mcpConfigSchema.safeParse({
-        serverName: 'srv',
-        connection: {
-          transport: 'http',
-          url,
-          headers: Object.fromEntries(
-            names.map((name) => [name, name.startsWith(LEFT) ? value : 'v']),
-          ),
-        },
-      });
-    const error = await caught(async () => resolveCredentials(parse('v').data!, undefined));
-    return [(error as Error).message, parse(null).error?.issues[0]?.message ?? ''];
-  };
-  const BAD = `${LEFT} ${RIGHT}`;
-
-  it.each([
-    [['X-One', BAD, '1'], 3],
-    [['10', 'X-One', '2', BAD], 4],
-    [[BAD, '4294967294'], 2],
-  ] as const)('%j：訊息講明數法，照它數得到是第 %i 個', async (names, want) => {
-    const numeric = names.filter((name) => /^[0-9]+$/u.test(name));
-    const counted = [
-      ...numeric.sort((a, b) => Number(a) - Number(b)),
-      ...names.filter((name) => !numeric.includes(name)),
-    ];
-    expect(counted.indexOf(BAD) + 1).toBe(want);
-    for (const message of await messagesOf(names)) {
-      expect(message).toContain(`第 ${String(want)} 個${COUNTING}的名稱不合法：`);
-      expectHidden(message);
-    }
-  });
-
-  it.each([
-    [['X-One', BAD, 'X-Three'], 2],
-    // 前導零、小數、超過陣列索引的數字不會被提到前面。
-    [['X-One', BAD, '01', '1.5', '4294967295'], 2],
-  ] as const)('%j：沒有會被提到前面的名稱，沒有這一句', async (names, want) => {
-    for (const message of await messagesOf(names)) {
-      expect(message).toContain(`第 ${String(want)} 個的名稱不合法：`);
-      expect(message).not.toContain('純數字');
-      expectHidden(message);
-    }
   });
 });
 

@@ -153,7 +153,7 @@ fn boolean(fields: &Map<String, Value>, name: &str, default: bool) -> Result<boo
 pub const AUTHORIZATION_HEADERS: [&str; 2] = ["authorization", "proxy-authorization"];
 
 /// 設定的 `field`（`headers` 或 `credentialHeaders`）每個鍵解成 header 名，照鍵的順序；沒給或不是物件回空的，由呼叫端自己報。
-/// 要在任何會印出名稱的檢查之前叫：不合法的只講第幾個，不印名稱。規則與 TS 的 `header-name.ts` 相同，兩邊跑同一份樣本 `credentials-vectors.json` 的 `headerNames`。
+/// 要在任何會印出名稱的檢查之前叫：不合法的只講欄位與原因，不印名稱，也不講第幾個（設定在行程之間傳時鍵的順序會變）。規則與 TS 的 `header-name.ts` 相同，兩邊跑同一份樣本 `credentials-vectors.json` 的 `headerNames`。
 pub fn header_names(
     connection: &Map<String, Value>,
     field: &str,
@@ -162,12 +162,10 @@ pub fn header_names(
         return Ok(Vec::new());
     };
     map.keys()
-        .enumerate()
-        .map(|(at, key)| {
+        .map(|key| {
             HeaderName::from_bytes(key.as_bytes()).map_err(|_| {
                 format!(
-                    "connection.{field} 第 {} 個的名稱不合法：不能是空的，也不能有空格、冒號、換行或非 ASCII 字元（只收英數字與 !#$%&'*+-.^_`|~，最長 65535 個字元）",
-                    at + 1
+                    "connection.{field} 有不合法的名稱：不能是空的，也不能有空格、冒號、換行或非 ASCII 字元（只收英數字與 !#$%&'*+-.^_`|~，最長 65535 個字元）"
                 )
             })
         })

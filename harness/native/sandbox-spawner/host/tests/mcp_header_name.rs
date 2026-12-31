@@ -1,4 +1,4 @@
-//! `connection.headers` 的名稱不合法：訊息只寫第幾個與原因，不印名稱。整列（`Server::parse`）與名字表的範本（`named`）都查，
+//! `connection.headers` 的名稱不合法：訊息只寫欄位與原因，不印名稱，也不寫第幾個。整列（`Server::parse`）與名字表的範本（`named`）都查，
 //! 查在其他會印出名稱的檢查之前。名稱的規則與 TS 對同一份樣本（`credentials-vectors.json` 的 `headerNames`）。
 
 use nexus_host::mcp::config::Server;
@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 const LEFT: &str = "Left-part";
 const RIGHT: &str = "Right-part";
-const SECOND: &str = "connection.headers 第 2 個的名稱不合法：";
+const REASON: &str = "有不合法的名稱：不能是空的，也不能有空格、冒號、換行或非 ASCII 字元（只收英數字與 !#$%&'*+-.^_`|~，最長 65535 個字元）";
 
 /// 每個不合法的名稱都由 `LEFT` 與 `RIGHT` 組成（空字串除外）。
 fn bad_names() -> Vec<String> {
@@ -24,6 +24,7 @@ fn assert_hidden(text: &str) {
     for part in [LEFT, RIGHT] {
         assert!(!lower.contains(&part.to_lowercase()), "印出了名稱：{text}");
     }
+    assert!(!text.contains('第'), "寫了第幾個：{text}");
 }
 
 fn server(headers: Value, credential_headers: Option<Value>) -> Value {
@@ -40,7 +41,7 @@ fn error_of(server: &Value) -> String {
 }
 
 #[test]
-fn 整列的名稱不合法_只寫第幾個與原因() {
+fn 整列的名稱不合法_只寫欄位與原因() {
     for name in bad_names() {
         let values = [
             json!("literal-value"),
@@ -53,7 +54,10 @@ fn 整列的名稱不合法_只寫第幾個與原因() {
             for listed in [None, Some(json!({})), Some(json!({ name.as_str(): 7 }))] {
                 let headers = json!({ "X-One": "1", name.as_str(): value, "X-Three": "3" });
                 let error = error_of(&server(headers, listed));
-                assert!(error.contains(SECOND), "{error}");
+                assert!(
+                    error.contains(&format!("connection.headers {REASON}")),
+                    "{error}"
+                );
                 assert_hidden(&error);
             }
         }
@@ -64,11 +68,14 @@ fn 整列的名稱不合法_只寫第幾個與原因() {
 fn 前一個值不對時_先講名稱() {
     let headers = json!({ "X-One": 7, "Left-part Right-part": "v" });
     let error = error_of(&server(headers, None));
-    assert!(error.contains(SECOND), "{error}");
+    assert!(
+        error.contains(&format!("connection.headers {REASON}")),
+        "{error}"
+    );
 }
 
 #[test]
-fn credential_headers_的名稱不合法_只寫第幾個與原因() {
+fn credential_headers_的名稱不合法_只寫欄位與原因() {
     for name in bad_names() {
         for prefix in [json!(""), json!(7)] {
             let listed = json!({ "X-One": "", name.as_str(): prefix });
@@ -77,7 +84,7 @@ fn credential_headers_的名稱不合法_只寫第幾個與原因() {
                 Some(listed),
             ));
             assert!(
-                error.contains("connection.credentialHeaders 第 2 個的名稱不合法："),
+                error.contains(&format!("connection.credentialHeaders {REASON}")),
                 "{error}"
             );
             assert_hidden(&error);
@@ -86,7 +93,7 @@ fn credential_headers_的名稱不合法_只寫第幾個與原因() {
 }
 
 #[test]
-fn 範本的名稱不合法_警告與_open_的錯只寫第幾個與原因_其他列照常() {
+fn 範本的名稱不合法_警告與_open_的錯只寫欄位與原因_其他列照常() {
     let values = [
         json!("literal-value"),
         json!(""),
@@ -101,7 +108,10 @@ fn 範本的名稱不合法_警告與_open_的錯只寫第幾個與原因_其他
             let headers = json!({ "X-One": "1", name.as_str(): value, "X-Three": "3" });
             let template = server(headers, None);
             let error = resolve(&template, &mut |_| None).expect_err("拒絕");
-            assert!(error.contains(SECOND), "{error}");
+            assert!(
+                error.contains(&format!("connection.headers {REASON}")),
+                "{error}"
+            );
             assert_hidden(&error);
             let (table, warnings) = parse_table(&json!({
                 "srv": { "server": template },
@@ -114,7 +124,10 @@ fn 範本的名稱不合法_警告與_open_的錯只寫第幾個與原因_其他
             assert!(matches!(table["fine"], Entry::Ready(..)));
             assert_eq!(warnings.len(), 1);
             for text in [reason, &warnings[0]] {
-                assert!(text.contains(SECOND), "{text}");
+                assert!(
+                    text.contains(&format!("connection.headers {REASON}")),
+                    "{text}"
+                );
                 assert_hidden(text);
             }
             assert!(warnings[0].starts_with("servers.srv "), "{}", warnings[0]);
