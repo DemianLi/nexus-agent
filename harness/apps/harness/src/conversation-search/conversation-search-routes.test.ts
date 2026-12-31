@@ -9,6 +9,8 @@ import {
   CONVERSATION_HISTORY_PATH,
   CONVERSATION_SEARCH_PATH,
   CONVERSATION_TURNS_PATH,
+  resolveTopicIds,
+  USAGE_STATS_PATH,
 } from '@nexus/wire';
 import type {
   AccountRole,
@@ -16,6 +18,8 @@ import type {
   ConversationHistoryResponse,
   ConversationSearchBatch,
   ConversationSearchSummary,
+  TurnTopic,
+  UsageStatsReady,
 } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -23,7 +27,9 @@ import type { AccountAuditRecord } from '../accounts/account-audit.js';
 import { openJsonlSessionStore, projectKey, sessionPathsIn } from '../jsonl-session-store.js';
 import { createSessionLogBudget } from '../session-log-budget.js';
 import { useTempDirs } from '../temp-dirs.testkit.js';
-import { CWD, LogScript, T0, writeLog } from '../turn-stats/turn-stats.fixture.js';
+import { extendLog, seededRandom } from '../turn-stats/random-logs.fixture.js';
+import { CWD, LogScript, rowsFromLog, T0, writeLog } from '../turn-stats/turn-stats.fixture.js';
+import type { ExpectedRow } from '../turn-stats/turn-stats.fixture.js';
 import type { HeaderFields } from '../turn-stats/turn-stats.fixture.js';
 import { TurnStatsService } from '../turn-stats/turn-stats.js';
 import type { TurnStats } from '../turn-stats/turn-stats-query.js';
@@ -59,6 +65,8 @@ function setup(
     readonly stats?: TurnStats;
     /** 換掉打開日誌的那一支；給 `null` 是沒有保存對話。 */
     readonly open?: OpenConversation | null;
+    readonly topics?: readonly TurnTopic[];
+    readonly labeling?: boolean;
   } = {},
 ) {
   const home = tempDir('nx-conversation-search-');
@@ -89,7 +97,7 @@ function setup(
     },
     timeZone: 'Asia/Taipei',
     threads: { flush: async () => 0, running: () => state.running },
-    topics: async () => [],
+    topics: async () => options.topics ?? [],
     warn: () => {},
   });
   cleanups.push(() => service.close());
@@ -117,6 +125,8 @@ function setup(
           cwd: CWD,
         }),
     }),
+    topics: async () => options.topics ?? [],
+    labeling: options.labeling ?? false,
     running: () => state.running,
     accounts: () => Object.entries(roles).map(([id, role]) => ({ id, role })),
     roleOf: (id) => roles[id],
@@ -159,6 +169,15 @@ function setup(
     const result = await batch(who, { filter });
     return { ...result, summary: result.summary as ConversationSearchSummary };
   };
+  const usage = async (who: string, query = ''): Promise<UsageStatsReady> => {
+    for (;;) {
+      const response = await call(who, `${USAGE_STATS_PATH}${query}`);
+      expect(response.status).toBe(200);
+      const result = (await response.json()) as UsageStatsReady | { state: 'building' };
+      if (result.state === 'ready') return result;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  };
   const turns = (who: string, searchId: string, threadId: string) =>
     call(who, CONVERSATION_TURNS_PATH, { searchId, threadId });
   const history = (who: string, threadId: string, query = '') =>
@@ -170,6 +189,7 @@ function setup(
     callRaw,
     batch,
     search,
+    usage,
     turns,
     history,
     write,
@@ -795,4 +815,264 @@ it('只認這三條路徑', () => {
     expect(isConversationSearchPath(path)).toBe(true);
   }
   expect(isConversationSearchPath('/admin/turn-topics')).toBe(false);
+});
+
+describe('統計的數字', () => {
+  /** 卡上已知答案的那一組：3 個帳號、1 個嵌入身分，10 題。回那兩題沒答的其中一題。 */
+  function known(write: ReturnType<typeof setup>['write']): void {
+    const add = (
+      id: string,
+      header: HeaderFields,
+      asks: readonly (readonly [topics: readonly string[], status: string])[],
+      ending?: 'failed' | 'aborted',
+    ) => {
+      const script = new LogScript();
+      for (const [topics, status] of asks) {
+        script.label(script.answered('問', '答'), topics, status);
+      }
+      if (ending !== undefined) {
+        // 模型貼了沒答，但沒跑完的不算無法回答。
+        const seq = script.ask('沒跑完');
+        if (ending === 'failed') script.add('turn/failed', { message: '壞了' });
+        else script.end('aborted');
+        script.label(seq, ['pay'], 'unanswered');
+      }
+      write(id, script, header);
+    };
+    add('a', account('alice'), [
+      [['leave'], 'answered'],
+      [['leave', 'pay'], 'unanswered'],
+      [['other'], 'partial'],
+    ]);
+    add('b', account('bob'), [[['leave'], 'answered']], 'failed');
+    add('d', account('dev'), [[['old'], 'answered']], 'aborted');
+    add('e', embed('u1'), [
+      [['leave'], 'unanswered'],
+      [['gone'], 'answered'],
+      [['leave'], 'answered'],
+    ]);
+  }
+  const TOPICS: readonly TurnTopic[] = [
+    { id: 'leave', label: '請假' },
+    { id: 'pay', label: '薪資' },
+    { id: 'old', label: '舊的', disabled: true },
+    { id: 'gone', label: '併掉的', mergedInto: 'pay' },
+  ];
+
+  it('已知答案的一組；兩種管理員看到的一樣，不記稽核', async () => {
+    const { usage, write, audits } = setup({ topics: TOPICS, labeling: true });
+    known(write);
+    const stats = await usage('dev');
+    expect(stats).toMatchObject({
+      labeling: true,
+      turns: 10,
+      users: { accounts: 3, embeds: 1 },
+      outcomes: { completed: 8, failed: 1, interrupted: 1, open: 0 },
+      statuses: { answered: 5, partial: 1, unanswered: 2 },
+      unlabeledTurns: 0,
+      unreadable: 0,
+      unflushed: 0,
+      topics: [
+        { id: 'leave', label: '請假', disabled: false, turns: 5, unanswered: 2 },
+        { id: 'pay', label: '薪資', disabled: false, turns: 4, unanswered: 1 },
+        { id: 'old', label: '舊的', disabled: true, turns: 1, unanswered: 0 },
+        { id: 'other', disabled: false, turns: 1, unanswered: 0 },
+      ],
+      trend: {
+        day: [{ date: '2026-12-29', turns: 10, users: 4 }],
+        week: [{ date: '2026-12-28', turns: 10, users: 4 }],
+        month: [{ date: '2026-12-01', turns: 10, users: 4 }],
+      },
+    });
+    expect('label' in stats.topics[3]!).toBe(false);
+    const { asOf: _dev, ...numbers } = stats;
+    const { asOf: _buyer, ...same } = await usage('buyer');
+    expect(same).toEqual(numbers);
+    expect(audits).toEqual([]);
+  });
+
+  it('更正一題沒答的，無法回答就少一題；標籤功能關著也照算', async () => {
+    const { usage, write } = setup({ topics: TOPICS });
+    known(write);
+    expect(await usage('dev')).toMatchObject({ labeling: false, statuses: { unanswered: 2 } });
+    const script = new LogScript();
+    for (const topics of [['leave'], ['gone'], ['leave']]) {
+      script.label(script.answered('問', '答'), topics);
+    }
+    script.label(0, ['leave'], 'unanswered');
+    script.label(0, ['leave'], 'answered', 'turn/label-correction');
+    write('e', script, embed('u1'));
+    expect(await usage('dev')).toMatchObject({
+      statuses: { answered: 6, partial: 1, unanswered: 1 },
+    });
+  });
+
+  it('每一個題數拿去檢索都一樣多：買方是看得到的加沒權限的；之後才問的不算', async () => {
+    const { usage, search, write } = setup({ topics: TOPICS });
+    known(write);
+    const before = await usage('buyer');
+    const later = new LogScript([], before.asOf);
+    later.answered('之後才問的', '答');
+    write('later', later, account('alice'));
+    const { askedBefore } = { askedBefore: before.asOf };
+    const drills: [ConversationFilter, number][] = [
+      [{}, before.turns],
+      [{ outcomes: ['completed'] }, before.outcomes.completed],
+      [{ outcomes: ['failed'] }, before.outcomes.failed],
+      [{ statuses: ['unanswered'] }, before.statuses.unanswered],
+      [{ statuses: ['partial'] }, before.statuses.partial],
+      ...before.topics.flatMap(({ id, turns, unanswered }): [ConversationFilter, number][] => [
+        [{ topics: [id] }, turns],
+        [{ topics: [id], statuses: ['unanswered'] }, unanswered],
+      ]),
+      [{ from: '2026-12-29', to: '2026-12-29' }, before.trend.day[0]!.turns],
+    ];
+    for (const [filter, expected] of drills) {
+      const { summary } = await search('buyer', { ...filter, askedBefore });
+      expect(summary.turns + summary.outOfScopeTurns!, JSON.stringify(filter)).toBe(expected);
+    }
+    expect((await search('dev', {})).summary.turns).toBe(11);
+    expect((await usage('buyer')).turns).toBe(11);
+  });
+
+  it('隨機的一批：每一個數字跟直接讀日誌的計算相同', async () => {
+    const { usage, write, sessionsDir } = setup({ topics: TOPICS });
+    const random = seededRandom(3953);
+    const owners: readonly HeaderFields[] = [
+      account('alice'),
+      account('bob'),
+      embed('u1'),
+      embed('u2'),
+      {},
+    ];
+    const files = Array.from({ length: 60 }, (_, index) => {
+      const script = new LogScript([], T0 - Math.floor(random() * 60) * DAY, `m${String(index)}`);
+      extendLog(script, random, 1 + Math.floor(random() * 6));
+      const owner = owners[index % owners.length]!;
+      write(`r${String(index)}`, script, owner);
+      return { id: `r${String(index)}`, owner: JSON.stringify(owner) };
+    });
+    // 台北沒有日光節約，日期直接加八小時。
+    const dayOf = (at: number) => new Date(at + 8 * 3_600_000).toISOString().slice(0, 10);
+    const weekOf = (at: number) => {
+      const day = new Date(`${dayOf(at)}T00:00:00Z`);
+      while (day.getUTCDay() !== 1) day.setUTCDate(day.getUTCDate() - 1);
+      return day.toISOString().slice(0, 10);
+    };
+    const all = files.flatMap(({ id, owner }) =>
+      rowsFromLog(sessionPathsIn(sessionsDir, id).log).map((row) => ({ ...row, owner })),
+    );
+    type Row = (typeof all)[number];
+    const count = (rows: readonly Row[], test: (row: ExpectedRow) => boolean) =>
+      rows.filter(test).length;
+    const usersIn = (rows: readonly Row[]) =>
+      new Set(rows.map(({ owner }) => owner).filter((owner) => owner !== '{}'));
+    for (const [from, to] of [
+      ['2026-01-01', '2027-12-31'],
+      ['2026-12-01', '2026-12-15'],
+    ] as const) {
+      const rows = all.filter(({ askedAt }) => dayOf(askedAt) >= from && dayOf(askedAt) <= to);
+      expect(rows.length).toBeGreaterThan(20);
+      const stats = await usage('buyer', `?from=${from}&to=${to}`);
+      const outcome = (name: string) => count(rows, (row) => row.outcome === name);
+      const status = (name: string) =>
+        count(rows, (row) => row.outcome === 'completed' && row.status === name);
+      const waits = rows.flatMap(({ waitMs }) => (waitMs === null ? [] : [waitMs]));
+      waits.sort((a, b) => a - b);
+      const half = waits.length / 2;
+      const trend = (keyOf: (at: number) => string) =>
+        [...new Set(rows.map(({ askedAt }) => keyOf(askedAt)))].sort().map((date) => {
+          const own = rows.filter(({ askedAt }) => keyOf(askedAt) === date);
+          return { date, turns: own.length, users: usersIn(own).size };
+        });
+      const topicsOf = (row: ExpectedRow) => resolveTopicIds(TOPICS, row.topics);
+      expect(stats).toMatchObject({
+        turns: rows.length,
+        users: {
+          accounts: [...usersIn(rows)].filter((owner) => !owner.includes('embed')).length,
+          embeds: [...usersIn(rows)].filter((owner) => owner.includes('embed')).length,
+        },
+        outcomes: {
+          completed: outcome('completed'),
+          failed: outcome('failed'),
+          interrupted: outcome('interrupted'),
+        },
+        statuses: {
+          answered: status('answered'),
+          partial: status('partial'),
+          unanswered: status('unanswered'),
+        },
+        unlabeledTurns: count(rows, (row) => row.status === null),
+        unattributedTurns: rows.filter(({ owner }) => owner === '{}').length,
+        ratings: {
+          positive: count(rows, (row) => row.rating === 'positive'),
+          negative: count(rows, (row) => row.rating === 'negative'),
+        },
+        medianWaitMs: (waits[Math.ceil(half) - 1]! + waits[Math.floor(half)]!) / 2,
+        trend: {
+          day: trend(dayOf),
+          week: trend(weekOf),
+          month: trend((at) => `${dayOf(at).slice(0, 7)}-01`),
+        },
+      });
+      expect(Object.fromEntries(stats.topics.map((t) => [t.id, [t.turns, t.unanswered]]))).toEqual(
+        Object.fromEntries(
+          [...new Set(rows.flatMap(topicsOf))].map((id) => [
+            id,
+            [
+              count(rows, (row) => topicsOf(row).includes(id)),
+              count(
+                rows,
+                (row) =>
+                  topicsOf(row).includes(id) &&
+                  row.outcome === 'completed' &&
+                  row.status === 'unanswered',
+              ),
+            ],
+          ]),
+        ),
+      );
+    }
+  });
+
+  it('只收日期：帶別的條件、日期不對都拒絕；只給管理員、只給 GET', async () => {
+    const { call, write } = setup();
+    known(write);
+    for (const extra of ['keyword=x', 'owners=alice', 'topics=pay', 'askedBefore=1', 'grain=day']) {
+      expect(await errorOf(await call('dev', `${USAGE_STATS_PATH}?${extra}`)), extra).toEqual([
+        400,
+        'invalid',
+      ]);
+    }
+    const reversed = '?from=2026-12-30&to=2026-12-29';
+    expect((await call('dev', `${USAGE_STATS_PATH}${reversed}`)).status).toBe(400);
+    expect((await call('dev', `${USAGE_STATS_PATH}?from=2026-12-29&to=2026-12-30`)).status).toBe(
+      200,
+    );
+    expect((await call('alice', USAGE_STATS_PATH)).status).toBe(403);
+    expect((await call('nobody', USAGE_STATS_PATH)).status).toBe(401);
+    expect((await call('dev', USAGE_STATS_PATH, {})).status).toBe(405);
+    const typed = { 'content-type': 'text/plain' };
+    expect((await call('dev', USAGE_STATS_PATH, undefined, typed)).status).toBe(415);
+    expect(isConversationSearchPath(USAGE_STATS_PATH)).toBe(true);
+  });
+
+  it('還在整理、查不了：照回狀態，不給數字；讀不了的與沒寫完的寫明幾個', async () => {
+    const { usage, write } = setup();
+    known(write);
+    // 中間少一顆事件。
+    const broken = one('讀不了的');
+    broken.events.splice(1, 1);
+    write('broken', broken, account('alice'));
+    expect(await usage('dev')).toMatchObject({ unreadable: 1, turns: 10 });
+    for (const answer of [
+      { state: 'building', done: 3, total: 10 },
+      { state: 'unavailable', reason: 'failed' },
+    ] as const) {
+      const { call } = setup({
+        stats: { query: async () => answer, rows: async () => answer },
+      });
+      expect(await (await call('dev', USAGE_STATS_PATH)).json()).toEqual(answer);
+    }
+  });
 });

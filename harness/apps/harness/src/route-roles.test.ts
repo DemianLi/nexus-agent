@@ -27,6 +27,7 @@ import {
   trajectoryTurnPath,
   TURN_LABEL_CORRECTIONS_PATH,
   TURN_TOPICS_PATH,
+  USAGE_STATS_PATH,
   uploadPath,
   WIRE_MUX_PATH,
 } from '@nexus/wire';
@@ -79,6 +80,7 @@ const EXPECTED: readonly { readonly path: string; readonly roles: readonly Accou
   { path: CONVERSATION_SEARCH_PATH, roles: ADMINS },
   { path: CONVERSATION_TURNS_PATH, roles: ADMINS },
   { path: CONVERSATION_HISTORY_PATH, roles: ADMINS },
+  { path: USAGE_STATS_PATH, roles: ADMINS },
   { path: MCP_SERVERS_PATH, roles: ['developer-admin'] },
 ];
 
