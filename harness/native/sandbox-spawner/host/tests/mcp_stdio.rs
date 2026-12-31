@@ -1670,7 +1670,7 @@ mod group {
     }
 
     /// 測試行程裡沒有人替別人收屍（`mcp/stdio.rs`「領頭不先收屍」的前提）：SIGCHLD 沒被設成忽略，領頭結束之後一直是殭屍、直到自己 `wait`。
-    /// 只看這個測試行程自己：宿主 `main` 的啟動碼動 SIGCHLD 這裡看不到，那條由 `clippy.toml` 禁 `signal`／`sigaction` 擋。
+    /// 真的宿主由 `host.rs` 的 `領頭被殺後一直是殭屍_關宿主時整組收掉` 與忽略 SIGCHLD 起宿主的那一條看。
     #[test]
     fn 領頭結束後一直是殭屍_sigchld_沒被忽略() {
         let ignored = std::fs::read_to_string("/proc/self/status")
