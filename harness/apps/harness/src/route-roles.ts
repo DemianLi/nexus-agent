@@ -1,6 +1,9 @@
 import {
   ACCOUNT_PASSWORD_PATH,
   ACCOUNTS_PATH,
+  CONVERSATION_HISTORY_PATH,
+  CONVERSATION_SEARCH_PATH,
+  CONVERSATION_TURNS_PATH,
   DELETED_THREADS_PATH,
   isRpcMethod,
   MCP_SERVERS_PATH,
@@ -31,6 +34,9 @@ export type RouteKey =
   | `accounts.${AccountAction}`
   | 'admin.turn-topics'
   | 'admin.turn-label-corrections'
+  | 'admin.conversation-search'
+  | 'admin.conversation-turns'
+  | 'admin.conversation-history'
   | 'admin.mcp-servers';
 
 const EVERYONE: readonly AccountRole[] = ['user', 'buyer-admin', 'developer-admin'];
@@ -96,6 +102,9 @@ export const ROUTE_ROLES: Readonly<Record<RouteKey, readonly AccountRole[]>> = {
   'accounts.reset-token': ADMINS,
   'admin.turn-topics': ADMINS,
   'admin.turn-label-corrections': ADMINS,
+  'admin.conversation-search': ADMINS,
+  'admin.conversation-turns': ADMINS,
+  'admin.conversation-history': ADMINS,
   'admin.mcp-servers': DEVELOPER_ADMIN,
 };
 
@@ -109,6 +118,9 @@ const GLOBAL_ROUTES: ReadonlyMap<string, RouteKey> = new Map<string, RouteKey>([
   [ACCOUNTS_PATH, 'accounts.collection'],
   [TURN_TOPICS_PATH, 'admin.turn-topics'],
   [TURN_LABEL_CORRECTIONS_PATH, 'admin.turn-label-corrections'],
+  [CONVERSATION_SEARCH_PATH, 'admin.conversation-search'],
+  [CONVERSATION_TURNS_PATH, 'admin.conversation-turns'],
+  [CONVERSATION_HISTORY_PATH, 'admin.conversation-history'],
   [MCP_SERVERS_PATH, 'admin.mcp-servers'],
 ]);
 

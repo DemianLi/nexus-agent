@@ -1,9 +1,10 @@
 import type { AccountListEntry, AccountRole } from '@nexus/wire';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ADMIN_COPY, FAILURE_TEXT } from '@/features/account-admin/copy';
-import { AccountAdminEntry, useAccountAdminAccess } from '@/features/account-admin/entry';
+import { AccountAdminDialog, useAccountAdminAccess } from '@/features/account-admin/entry';
 import { axeViolations } from '@/test/axe';
 
 type Fetch = typeof globalThis.fetch;
@@ -157,9 +158,22 @@ function Header({
   onSignedOut?: () => void;
 }) {
   const allowed = useAccountAdminAccess(fetch);
+  const [open, setOpen] = useState(false);
   return (
     <header>
-      {allowed ? <AccountAdminEntry fetch={fetch} onSignedOut={onSignedOut} /> : null}
+      {allowed && (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            {ADMIN_COPY.open}
+          </button>
+          <AccountAdminDialog
+            open={open}
+            onOpenChange={setOpen}
+            fetch={fetch}
+            onSignedOut={onSignedOut}
+          />
+        </>
+      )}
       <button type="button">主題</button>
     </header>
   );

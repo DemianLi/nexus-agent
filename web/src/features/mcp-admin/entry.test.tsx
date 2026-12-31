@@ -1,10 +1,11 @@
 import type { McpConnection, McpServerState } from '@nexus/wire';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { badgeVariants } from '@/components/ui/badge';
 import { FAILURE_TEXT, MCP_ADMIN_COPY } from '@/features/mcp-admin/copy';
-import { McpAdminEntry, useMcpAdminAccess } from '@/features/mcp-admin/entry';
+import { McpAdminDialog, useMcpAdminAccess } from '@/features/mcp-admin/entry';
 import { cn } from '@/lib/utils';
 import { axeViolations } from '@/test/axe';
 
@@ -75,9 +76,22 @@ function Header({
   onSignedOut?: () => void;
 }) {
   const allowed = useMcpAdminAccess(fetch);
+  const [open, setOpen] = useState(false);
   return (
     <header>
-      {allowed ? <McpAdminEntry fetch={fetch} onSignedOut={onSignedOut} /> : null}
+      {allowed && (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            {MCP_ADMIN_COPY.open}
+          </button>
+          <McpAdminDialog
+            open={open}
+            onOpenChange={setOpen}
+            fetch={fetch}
+            onSignedOut={onSignedOut}
+          />
+        </>
+      )}
       <button type="button">主題</button>
     </header>
   );

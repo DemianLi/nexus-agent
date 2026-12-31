@@ -33,6 +33,7 @@
 | 模型連線 | [改用公司內部的模型閘道](operations/credentials.md#改用公司內部的模型閘道) | [模型連線查閱表](reference/live-model.md) | [模型請求怎麼運作](internals/model-requests.md) |
 | 系統提示詞 | [改 persona 和組織規則](operations/plugins.md#改-persona-和組織規則) | [系統提示詞](reference/system-prompt.md) | |
 | 每輪標籤 | [開每輪標籤](operations/turn-labels.md) | [每輪標籤查閱表](reference/turn-labels.md) | [每輪標籤怎麼運作](internals/model-requests.md#每輪標籤) |
+| 查別人的對話 | [檢索對話](operations/conversation-search.md) | [對話檢索查閱表](reference/conversation-search.md) | [帳號與登入怎麼運作](internals/accounts.md#管理員怎麼讀別人的對話) |
 | 成本與觀測 | | [成本與觀測分頁](reference/usage-pages.md) | |
 
 ## 對話

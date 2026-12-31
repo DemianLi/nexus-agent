@@ -189,6 +189,7 @@ describe.each(['tools', 'text'] as const)('日誌形狀 %s', (shape) => {
         projectKey: projectKey(cwd),
         cwd,
         timeZone: 'Asia/Taipei',
+        title: { maxWords: 8, maxBytes: 80 },
       },
       timeZone: 'Asia/Taipei',
       threads: {

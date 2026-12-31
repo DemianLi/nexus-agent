@@ -62,10 +62,14 @@ export function registerRunExpander(expand: ExpandRun): () => void {
   };
 }
 
+/** 歷史裡一句人話的條目 id，見 `@nexus/wire` 的 `historyEntryId`。 */
+export { historyEntryId as turnEntryId } from '@nexus/wire';
+
 /** 這一格被標示的計時器：同一格連按不疊，換一格就收掉上一格。 */
 let marked: { item: HTMLElement; timer: ReturnType<typeof setTimeout> } | undefined;
 
-function mark(item: HTMLElement): void {
+/** 標示那一格 {@link LOCATED_MS} 毫秒。 */
+export function markTranscriptItem(item: HTMLElement): void {
   if (marked !== undefined) {
     clearTimeout(marked.timer);
     marked.item.removeAttribute('data-located');
@@ -89,7 +93,7 @@ export function locateTranscriptItem(id: string): HTMLElement | undefined {
     findTranscriptItem(id) ?? (expander?.(id) === true ? findTranscriptItem(id) : undefined);
   if (item === undefined) return undefined;
   if (scroller?.(id) !== true) item.scrollIntoView?.({ block: 'center', behavior: 'auto' });
-  mark(item);
+  markTranscriptItem(item);
   return item;
 }
 

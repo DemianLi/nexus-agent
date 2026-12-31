@@ -24,6 +24,7 @@
 | `/auth/password` | 可 | 可 | 可 |
 | `/auth/accounts` 和它底下 | 不可 | 可 | 可 |
 | `/admin/turn-topics`、`/admin/turn-label-corrections` | 不可 | 可 | 可 |
+| `/admin/conversation-search` 和它底下、`/admin/conversation-history` | 不可 | 可 | 可 |
 | `/admin/mcp-servers` | 不可 | 不可 | 可 |
 | `/threads`、`/auth/accounts` 底下不在表上的路由 | 不可 | 不可 | 可 |
 
@@ -33,15 +34,17 @@
 
 路由權限之外，對話還看是誰開的。
 
-| 對話是誰開的 | 誰能打開 | 誰能下載會話日誌 |
-| --- | --- | --- |
-| 一般使用者帳號 | 開的人 | 買方管理員、開發者管理員 |
-| 管理員帳號 | 開的人 | 開發者管理員 |
-| 嵌入身分 | 同一個嵌入方的同一個使用者 | 開發者管理員 |
-| 沒有擁有者的舊對話 | 開發者管理員 | 開發者管理員 |
+| 對話是誰開的 | 誰能打開 | 誰能檢索和唯讀查看 | 誰能下載會話日誌 |
+| --- | --- | --- | --- |
+| 一般使用者帳號 | 開的人 | 買方管理員、開發者管理員 | 買方管理員、開發者管理員 |
+| 買方管理員帳號 | 開的人 | 開的人、開發者管理員 | 開發者管理員 |
+| 開發者管理員帳號 | 開的人 | 開發者管理員 | 開發者管理員 |
+| 嵌入身分 | 同一個嵌入方的同一個使用者 | 開發者管理員 | 開發者管理員 |
+| 沒有擁有者的舊對話 | 開發者管理員 | 開發者管理員 | 開發者管理員 |
 
 - 「打開」包括列表、搜尋、`@` 引用、歷史、事件、送話、子代理、軌跡、分支、改名、釘選、封存、刪除、還原和附件。
-- 開發者管理員也打不開別人的對話。
+- 開發者管理員也打不開別人的對話，只能唯讀查看。
+- 「檢索和唯讀查看」是[使用統計頁的對話檢索](conversation-search.md)，已刪除的對話也查得到。每看一次別人的對話都記稽核。
 - 一般使用者不能下載會話日誌，自己的也不行。
 - 別人的對話不會出現在列表上。直接打開時，HTTP 狀態碼是 `200`，本文的 `error` 是 `thread_not_owned`。
 - 分支出來的對話歸做分支的人。
@@ -219,6 +222,9 @@
 | `log_download` | 下載會話日誌 | `threadId`、`bytes`、`by`、`byLoginId`。不是帳號下載的只有 `byHostOwner` |
 | `mcp_control` | 要對 MCP 連線做動作 | `server`、`action`、`by`、`byLoginId`。查狀態的 `action` 是 `status` |
 | `mcp_control_result` | MCP 動作做完 | 同上，加 `outcome`。`ok` 有 `connections`，`refused` 和 `unavailable` 有 `message` |
+| `conversation_search` | 看到一批含別人對話的檢索結果 | `searchId`、`filter`（全部條件，含關鍵字）、`offset`（這一批從第幾段起）、`threadIds`（這一批列出的每一段）、`by`、`byLoginId` |
+| `conversation_turns` | 展開別人的對話，看命中的題目 | `searchId`、`threadId`、`turnSeqs`、`by`、`byLoginId` |
+| `conversation_view` | 唯讀查看別人的對話，每載入一頁一筆 | `threadId`、`by`、`byLoginId`。從哪一題點進來是 `turnSeq`，往前翻的那一頁有 `beforeSeq` |
 | `turn_topics_update`、`turn_label_correct`、`turn_label_backfill` | 改每輪標籤 | 見[每輪標籤查閱表](turn-labels.md#端點) |
 
 - `id` 是被改的帳號，`by` 是動手的帳號，`loginId` 和 `byLoginId` 是哪一次登入。
