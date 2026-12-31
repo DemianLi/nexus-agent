@@ -179,6 +179,7 @@ export function assemblyDropsOf(
     module: loaded.rows.get(entry)?.module ?? ASSEMBLY_POINT,
     stage: drop.stage,
     message: drop.message,
+    ...(loaded.rows.get(entry)?.restrictsInKernel === true && { inComposition: 'closes' as const }),
     entry,
   }));
 }
@@ -347,13 +348,35 @@ export function startupWarning(
   loaded: Pick<LoadedPluginConfig, 'dropped' | 'ignoredConfig' | 'rows'>,
   assembled: readonly StartupDrop[],
   warnings: readonly PluginWarning[] = [],
+  options: WarningOptions = {},
 ): readonly string[] {
-  const lines = [...activationWarning([...loaded.dropped, ...assembled], loaded.ignoredConfig)];
+  const lines = [
+    ...activationWarning([...loaded.dropped, ...assembled], loaded.ignoredConfig, options),
+  ];
   if (warnings.length > 0) {
     lines.push(`警告：${String(warnings.length)} 則外掛掛上時交出的話：`);
     for (const line of describeWarnings(loaded, warnings)) lines.push(`  ${line}`);
   }
   return lines;
+}
+
+/** 啟動警告要知道的事。 */
+export interface WarningOptions {
+  /** serve 的對話跑在組合模式：送進內核的列掛不上，整份提交退回，對話開不起來。 */
+  readonly composition?: boolean;
+}
+
+/**
+ * 掉了這一列，之後開對話會怎樣。`fatal` 同 {@link auditStartupEntries} 在開對話時用的那一格；`inComposition` 照
+ * 內核提交收的那幾列填（`plugin-host.ts` 的 `kernelRowsToSend`）。
+ */
+function effectOnThreads(
+  drop: StartupDrop,
+  options: WarningOptions,
+): 'closes' | 'unjudged' | 'none' {
+  if (drop.fatal === true) return 'closes';
+  if (options.composition !== true) return 'none';
+  return drop.inComposition ?? 'none';
 }
 
 /** 外掛交出的每一則警告一行（不帶縮排）：是誰（id 與模組名）、說了什麼。 */
@@ -422,11 +445,28 @@ function startupDiagnostic(
 function activationWarning(
   dropped: readonly StartupDrop[],
   ignored: readonly IgnoredConfig[],
+  options: WarningOptions,
 ): readonly string[] {
   const lines: string[] = [];
   if (dropped.length > 0) {
-    lines.push(`警告：${String(dropped.length)} 列沒有掛上，其餘照樣起來：`);
-    for (const drop of dropped) lines.push(dropLine(drop, false));
+    const effects = dropped.map((drop) => effectOnThreads(drop, options));
+    const count = `警告：${String(dropped.length)} 列沒有掛上`;
+    const unjudged =
+      '標〔啟動時判不了〕的列要用只有對話行程才有的服務：它在那裡掛得上就沒事，掛不上則所有對話都打不開';
+    if (effects.includes('closes')) {
+      const rest = effects.includes('unjudged') ? `；${unjudged}` : '';
+      lines.push(`${count}。在修好或停用標〔擋對話〕的列之前，所有對話都打不開${rest}：`);
+    } else if (effects.includes('unjudged')) {
+      lines.push(`${count}。${unjudged}：`);
+    } else {
+      lines.push(`${count}，其餘照樣起來：`);
+    }
+    for (const [index, drop] of dropped.entries()) {
+      const effect = effects[index];
+      const mark =
+        effect === 'closes' ? '〔擋對話〕' : effect === 'unjudged' ? '〔啟動時判不了〕' : '';
+      lines.push(dropLine(drop, false, mark));
+    }
   }
   if (ignored.length > 0) {
     lines.push(
@@ -444,6 +484,6 @@ const STAGE_LABEL: Readonly<Record<StartupDrop['stage'], string>> = {
   requires: '要用的服務沒人提供',
 };
 
-function dropLine(drop: StartupDrop, required: boolean): string {
-  return `  ${drop.id}（${drop.module}）${required ? '〔必掛〕' : ''}${STAGE_LABEL[drop.stage]}：${drop.message}`;
+function dropLine(drop: StartupDrop, required: boolean, mark = ''): string {
+  return `  ${drop.id}（${drop.module}）${required ? '〔必掛〕' : mark}${STAGE_LABEL[drop.stage]}：${drop.message}`;
 }

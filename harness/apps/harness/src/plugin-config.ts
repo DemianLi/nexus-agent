@@ -91,12 +91,12 @@ import {
 import type { JournalBody } from './plugin-journal.js';
 import type { ContributionKey, RowContributions } from './plugin-contributions.js';
 import {
-  checkKernelRow,
   findJsExpr,
   isFunctionPluginModule,
-  isKernelRow,
+  kernelRowsToSend,
   MODEL_ROW_SERVICES,
 } from './plugin-host.js';
+import { KERNEL_HOST_SERVICE_NAMES } from './kernel-tree.js';
 import type { ModelRowServices } from './plugin-host.js';
 import { isV2Module } from './v2-module.js';
 import type {
@@ -1641,6 +1641,11 @@ export interface ListRow {
   readonly module: string;
   /** 不在必掛名單上、但組 thread 時掉了也不能開對話（擋得住或藏得掉工具呼叫的插件）。 */
   readonly fatal?: true;
+  /**
+   * 送進內核、擋得住或藏得掉工具呼叫的列：組合模式下它在組 thread 時才掉，那條對話也開不起來
+   * （葉子的樹把這種列標成不能少掛）。
+   */
+  readonly restrictsInKernel?: true;
 }
 
 /**
@@ -1661,6 +1666,11 @@ export interface StartupDrop {
   readonly message: string;
   /** 不在必掛名單上、但這一列裝不上也不能開對話（擋得住或藏得掉工具呼叫的插件）。 */
   readonly fatal?: true;
+  /**
+   * 組合模式下掉了這一列，之後開對話會怎樣；沒填是只少這一列（或由 {@link fatal} 決定）。`closes`：對話開不起來。
+   * `unjudged`：缺的是只有對話行程才有的宿主服務（或提供者缺的是它），讀清單的這個行程判不了。
+   */
+  readonly inComposition?: 'closes' | 'unjudged';
   /**
    * 帶堆疊與 `cause` 鏈的全文（`formatActivationError`），多行。**只有 Cordis 樹的稽核（`auditTreeEntries`）填**，且只進起不來那則
    * 訊息（`startupDiagnostic`）；`message` 維持一行，回到網頁的路徑與警告一律只用 `message`。
@@ -1786,6 +1796,30 @@ function mcpDeclarationDigest(entry: ConfigEntry): string | undefined {
     .digest('hex');
 }
 
+/**
+ * 樹上掉了、但掉的原因內核那一邊可能不成立的列：缺的服務是宿主只給內核的（{@link KERNEL_HOST_SERVICE_NAMES}），
+ * 或是由另一列這樣的列提供。
+ */
+function unjudgedRows(
+  sent: ReturnType<typeof kernelRowsToSend>['sent'],
+  snapshot: TreeSnapshot,
+): ReadonlySet<string> {
+  const unjudged = new Set<string>();
+  const tokens = new Set(KERNEL_HOST_SERVICE_NAMES);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const { row, manifest } of sent) {
+      const verdict = snapshot.verdict(row.id);
+      if (unjudged.has(row.id) || verdict.kind !== 'dropped') continue;
+      if (verdict.missing?.some((name) => tokens.has(name)) !== true) continue;
+      unjudged.add(row.id);
+      for (const { token } of manifest.provides) tokens.add(token);
+      grew = true;
+    }
+  }
+  return unjudged;
+}
+
 async function loadPluginConfigOnce(
   sources: PluginConfigSources,
   tree: FunctionPluginHost | undefined,
@@ -1860,21 +1894,31 @@ async function loadPluginConfigOnce(
       ? undefined
       : // 這時 `dropped` 裡只有模組載不進來的列。
         await tree.sync({ ...treeInputOf(source, ids, bridged), unloadable: dropped, durable });
+  const toKernel = kernelRowsToSend(bridged, durable);
   const refused = new Map<string, RowVerdict>();
   // 組合模式的樹送進內核之前自己查過，結果在 `snapshot` 裡。
-  for (const row of tree?.composition === true ? [] : bridged.filter(isKernelRow)) {
-    const checked = checkKernelRow(row, durable);
-    if (!('rejected' in checked)) continue;
-    refused.set(row.id, { kind: 'dropped', stage: 'apply', message: checked.rejected });
+  if (tree?.composition !== true) {
+    for (const [id, message] of toKernel.rejected) {
+      refused.set(id, { kind: 'dropped', stage: 'apply', message });
+    }
   }
+  const unjudged =
+    snapshot === undefined ? new Set<string>() : unjudgedRows(toKernel.sent, snapshot);
+  const sentIds = new Set(toKernel.sent.map(({ row }) => row.id));
   const ignoredConfig: IgnoredConfig[] = [];
   const rows = new Map<PluginEntry, ListRow>();
   const plugins = loaded.map(({ row, entry }, index): PluginEntry => {
     const resolution = resolutions[index];
     if (resolution === undefined) return entry;
     const { origin, configError } = resolution;
+    const restrictsInKernel =
+      sentIds.has(origin.id) && restrictsTools(bridgeOf(entry.plugin)?.manifest);
     const recordRow = (handed: PluginEntry): PluginEntry => {
-      rows.set(handed, { id: origin.id, module: row.name });
+      rows.set(handed, {
+        id: origin.id,
+        module: row.name,
+        ...(restrictsInKernel && { restrictsInKernel: true as const }),
+      });
       return handed;
     };
     recordRow(entry);
@@ -1915,6 +1959,9 @@ async function loadPluginConfigOnce(
         stage: verdict.stage,
         message: verdict.message,
         ...(restricting && { fatal: true as const }),
+        ...(sentIds.has(origin.id) && {
+          inComposition: unjudged.has(origin.id) ? ('unjudged' as const) : ('closes' as const),
+        }),
         entry: off,
       });
       return off;
@@ -1929,6 +1976,7 @@ async function loadPluginConfigOnce(
       id: origin.id,
       module: row.name,
       ...(verdict.fatal && { fatal: verdict.fatal }),
+      ...(restrictsInKernel && { restrictsInKernel: true as const }),
     });
     return bound;
   });

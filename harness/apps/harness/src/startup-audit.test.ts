@@ -378,6 +378,46 @@ describe('判定的幾支函式', () => {
     expect(startupWarning({ dropped: [], ignoredConfig: [], rows: new Map() }, [])).toEqual([]);
   });
 
+  /** 掉了這一列對開對話的影響，每一種一列：標什麼、標頭講什麼。 */
+  it.each([
+    ['會攔工具的列，非組合模式', { fatal: true }, false, '擋'],
+    ['送進內核而且掛不上，組合模式', { inComposition: 'closes' }, true, '擋'],
+    ['送進內核而且掛不上，非組合模式', { inComposition: 'closes' }, false, '照舊'],
+    ['啟動時判不了，組合模式', { inComposition: 'unjudged' }, true, '判不了'],
+    ['啟動時判不了，非組合模式', { inComposition: 'unjudged' }, false, '照舊'],
+    ['不送內核的列，組合模式', {}, true, '照舊'],
+  ] as const)('啟動警告：%s', (_name, fields, composition, outcome) => {
+    const lines = startupWarning(
+      { dropped: [{ ...drop('a'), ...fields }], ignoredConfig: [], rows: new Map() },
+      [],
+      [],
+      { composition },
+    );
+    const mark = { 擋: '〔擋對話〕', 判不了: '〔啟動時判不了〕', 照舊: '' }[outcome];
+    expect(lines[1]).toBe(`  a（#settings/a）${mark}設定驗不過：a 壞了`);
+    expect(lines[0]?.includes('其餘照樣起來')).toBe(outcome === '照舊');
+    expect(lines[0]?.includes('所有對話都打不開')).toBe(outcome !== '照舊');
+    expect(lines[0]?.includes('在修好或停用標〔擋對話〕的列之前')).toBe(outcome === '擋');
+  });
+
+  it('啟動警告：擋對話與判不了各一列，標頭兩件都講', () => {
+    const [header] = startupWarning(
+      {
+        dropped: [
+          { ...drop('a'), inComposition: 'closes' },
+          { ...drop('b'), inComposition: 'unjudged' },
+        ],
+        ignoredConfig: [],
+        rows: new Map(),
+      },
+      [],
+      [],
+      { composition: true },
+    );
+    expect(header).toContain('在修好或停用標〔擋對話〕的列之前，所有對話都打不開');
+    expect(header).toContain('標〔啟動時判不了〕的列');
+  });
+
   it('live-model 掉了：沒帶 --live 只是警告，帶了就起不來', () => {
     const loaded = { dropped: [drop('live-model')], ignoredConfig: [], rows: new Map() };
     expect(() => auditStartupEntries(loaded, { live: false })).not.toThrow();
