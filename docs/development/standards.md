@@ -42,7 +42,7 @@ GitHub 端已啟用 secret scanning 與 push protection，但它們只擋得住�
 
 ## Rust 相依版本
 
-**`harness/native/` 底下每份 `Cargo.toml` 的外部 crate 用 `=x.y.z` 鎖版本，不收 `git`。** 只有 `path` 的本地 crate 與 `workspace = true` 除外。由 [`check_exact_pins.py`](../../.github/scripts/check_exact_pins.py) 守，它的測試在 CI 對整個 repo 跑一次。
+**`harness/native/` 底下每份 `Cargo.toml` 的外部 crate 用 `=x.y.z` 鎖版本，不收 `git`。** 只有 `path` 的本地 crate 與 `workspace = true` 除外。由 [`check_exact_pins.py`](../../.github/scripts/check_exact_pins.py) 守，它的測試在 CI 對這個資料夾跑一次。它只查相依表，不查 `[patch]` 與 `[replace]`：用這兩張表把 crate 換成 `git` 來源不會紅，審查時自己看。
 
 ## 會話日誌格式
 

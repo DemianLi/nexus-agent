@@ -5,8 +5,11 @@
 `"1.2.3"` 在 Cargo 是 `^1.2.3`：lockfile 一重解就可能換到別的版本。規則逐筆看相依的寫法：
 
 - 字串就是版本；表格要有 `version`，而且同樣要精確（帶 `path` 也一樣）。
-- 只有 `path`、沒有 `version` 的是本地 crate，放行；`workspace = true` 放行，版本在 `workspace.dependencies` 那一筆查。
-- `git` 一律不收。
+- 只有 `path`、沒有 `version` 的是本地 crate，放行；`workspace = true` 放行，版本在 `workspace.dependencies` 那一筆查
+  （workspace 根也要在 `harness/native/` 底下，在外面的查不到）。
+- 相依表裡的 `git` 一律不收。
+
+不查 `[patch]` 與 `[replace]`：用它們把 crate 換成別的來源（包括 `git`），這裡不會紅。
 
 清單不手寫：掃整個 `harness/native/`，只跳過 cargo 的建置輸出（帶 `CACHEDIR.TAG` 的 `target` 目錄）。
 一份都掃不到就紅。

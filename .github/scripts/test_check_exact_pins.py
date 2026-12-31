@@ -8,9 +8,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from check_exact_pins import NATIVE, ROOT, check, main
+from check_exact_pins import ROOT, check, main
 from testsupport import write
 
+# 寫成字面值：從被測模組匯入的話，掃描範圍縮小時期望值會跟著縮。
+NATIVE = 'harness/native'
 CRATE = f'{NATIVE}/a/Cargo.toml'
 CLEAN = '[dependencies]\nserde = "=1.2.3"\n'
 LOOSE = '[dependencies]\nserde = "1.2.3"\n'
@@ -119,6 +121,23 @@ class TablesTest(Base):
                     header = f'[{prefix}{table}]\n'
                     self.assert_red(header + 'serde = "1.2.3"\n', f'[{prefix}{table}]')
                     self.assert_green(header + 'serde = "=1.2.3"\n')
+
+    def test_every_crate_in_every_table_of_one_manifest_is_checked(self) -> None:
+        tables = (
+            'dependencies',
+            'dev-dependencies',
+            "target.'cfg(unix)'.dependencies",
+            "target.'cfg(windows)'.dependencies",
+            'workspace.dependencies',
+        )
+        crates = 'first = "=1.0.0"\nsecond = "1"\nthird = "2"\nlast = "=1.0.0"\n'
+        text = '[package]\nname = "a"\n' + ''.join(f'[{table}]\n{crates}' for table in tables)
+        errors = self.errors(text)
+        self.assertEqual(len(errors), 10, errors)
+        for table in tables:
+            for crate in ('second', 'third'):
+                with self.subTest(table=table, crate=crate):
+                    self.assertEqual(sum(f'[{table}] 的 {crate}：' in e for e in errors), 1, errors)
 
     def test_target_cfg_with_quotes_is_named(self) -> None:
         header = '[target.\'cfg(target_os = "linux")\'.dependencies]\n'
