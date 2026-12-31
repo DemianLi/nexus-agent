@@ -433,6 +433,10 @@ describe('點過去檢索', () => {
     expect(button('自訂').getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByLabelText<HTMLInputElement>('開始日期').value).toBe('2026-12-24');
     expect(screen.queryByText(/統計之後有更新/u)).toBeNull();
+    // 再按一次檢索的分頁，什麼都不變。
+    fireEvent.click(tab('對話檢索'));
+    expect(screen.getByLabelText<HTMLInputElement>('開始日期').value).toBe('2026-12-24');
+    expect(screen.getByText(/^只算/u)).toBeTruthy();
     fireEvent.click(tab('統計'));
     expect(button('最近 7 天').getAttribute('aria-pressed')).toBe('true');
     expect(region('提問次數').textContent).toContain('10');
