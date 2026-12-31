@@ -153,6 +153,37 @@ describe.skipIf(BIN === undefined)('CLI 起組合行程加葉子這一對（#346
     expect(resumedArgv[resumedArgv.indexOf('--session-log-root') + 1]).toBe(sessions);
   }, 120_000);
 
+  it('MCP header 的名稱不合法：對話行程的警告寫哪一台與原因，沒有名稱、沒有第幾個，對話照開', async () => {
+    const home = await freshHome();
+    const patch = join(home, 'patch.yml');
+    const config = {
+      serverName: 'three',
+      connection: {
+        transport: 'http',
+        url: 'http://127.0.0.1:1/mcp',
+        headers: { 'X-One': 'one', 'Left-part Right-part': 'two', 'X-Three': 'three' },
+      },
+    };
+    writeFileSync(
+      patch,
+      `- insert:\n    - id: mcp-three\n      name: '@nexus/plugin-mcp'\n      config: ${JSON.stringify(config)}\n`,
+    );
+    const ran = await runOnce(home, ['--composition', '--patch', patch, '你好']);
+    expect(ran.code).toBe(0);
+    expect(ran.stdout).toContain('工具回來了，這條線是通的。');
+    const output = `${ran.stdout}\n${ran.stderr}`;
+    // 宿主起動時的警告（有轉到 CLI 的話）與對話行程的都算。
+    const lines = output.split('\n').filter((line) => line.includes('connection.headers'));
+    expect(lines.filter((line) => line.includes('MCP 伺服器 "three" 的'))).not.toEqual([]);
+    for (const line of lines) {
+      expect(line).toContain(
+        'connection.headers 有不合法的名稱：不能是空的，也不能有空格、冒號、換行或非 ASCII 字元',
+      );
+      expect(line).not.toMatch(/第\s*\d+\s*個/u);
+    }
+    expect(output).not.toMatch(/left-part|right-part/iu);
+  }, 120_000);
+
   it('CLI 被殺：組合行程與宿主讀到 stdin 的 EOF 跟著結束', async () => {
     const home = await freshHome();
     const cli = startCli(home, ['--composition']);

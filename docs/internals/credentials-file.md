@@ -27,6 +27,7 @@
 | `httpRow[]` | TS 的 `hostHttpConnection`（`harness/apps/harness/src/mcp-host-http-row.ts`）輸出的 HTTP 那一列（#2570）。`input` 是 `url`、設定的 `headers`（字串或 `{ credential, prefix? }`）與 `credentials`（名字 → 憑證服務給的原值），`ts` 是 `{ row }`（輸出要完全相等）或 `{ error }`（拋出的訊息要含這段字）。有 `row` 的，Rust 的 `Server::parse` 一律要收。`echoes[]` 是回顯：`scope`（`result` 或 `error`）、`text`、`expect`；TS 用 `redactorFor`（`redactText`／`scrubText`）、Rust 用 `Server::secrets()` 建的 `Redactor` 各遮一次，輸出都要等於同一個 `expect`，所以對話行程自己連與經宿主連，對同一份設定遮出來的字相同。守的是名單與切法一致，不是兩個實作完全等價（網址 query 的短值、成功結果與錯誤出口的差別各自的預期寫在 `echoes` 的 `scope`）。 |
 | `httpHost[]` | 只給 Rust：同 `stdioHost[]`，釘宿主 HTTP 的拒絕（`headers` 不空卻沒給 `credentialHeaders`、`authorization`／`proxy-authorization` 沒列、header 值不合法）。 |
 | `credentialHeaderNames` | 字串陣列：宿主要求列進 `credentialHeaders` 的 header 名（小寫）。TS 的 `AUTHORIZATION_HEADER_NAMES` 與 Rust 的 `AUTHORIZATION_HEADERS` 各有一支測試與它相等；加名字先改這一行，另一邊馬上紅。 |
+| `headerNames` | header 名稱的規則，TS 與 Rust 都跑。`allowedCharacters` 是收的字元全集，兩邊拿 U+0000–U+017F 逐字對；`accept` 與 `reject` 是整個名稱；`maxLength` 是最長幾個字元。TS 另外對照 Node 的 `Headers`（它不管長度）。 |
 
 樣本裡的值都是假的；長得像 key 的都帶 `FAKE`。
 

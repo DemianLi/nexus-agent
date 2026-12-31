@@ -13,6 +13,7 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import type { McpServerConfig } from './config.js';
+import { assertHeaderNames } from './header-name.js';
 import { createRedactor } from './redact.js';
 import type { Redactor } from './redact.js';
 
@@ -69,14 +70,19 @@ function referencesOf(
 }
 
 /**
- * 解析這一列引用到的每一把憑證。沒有引用就不呼叫服務。
+ * 解析這一列引用到的每一把憑證。沒有引用就不呼叫服務。HTTP 的 header 名稱先檢查，後面的訊息才能寫出名稱。
  *
+ * @throws {McpHeaderNameError} header 的名稱不合法。
  * @throws 服務缺席、名字沒有值、服務拋錯；訊息有列、欄位與憑證名，加上服務自己拋的錯（例如來源層），不含值。
  */
 export function resolveCredentials(
   config: McpServerConfig,
   service: McpCredentials | undefined,
 ): ResolvedCredentials {
+  const { connection } = config;
+  if (connection.transport !== 'stdio') {
+    assertHeaderNames(connection.headers ?? {}, `MCP 伺服器 "${config.serverName}" 的 `);
+  }
   const references = referencesOf(config);
   if (references.length === 0) {
     assertLiteralAuthorizationUsable(config, NONE);
@@ -199,12 +205,14 @@ export interface HostHeaders {
  * - 直接寫成字串的 `Authorization`／`Proxy-Authorization`：自動當憑證（prefix `''`，整個值）。其他字串 header 是字面值，不列。
  * - 字面值修整個值的頭尾，憑證引用只修憑證。宿主要求 prefix 之後那段與修過的相同、header 值裡不能有頭尾換行，所以這裡先修。
  *
+ * @throws {McpHeaderNameError} 名稱不合法。
  * @throws 直接寫的授權 header 整個值修完不到 {@link MIN_LITERAL_AUTHORIZATION_CODE_POINTS} 個 code point（含空的），或引用的憑證不在 `credentials` 裡（沒有先解析）；訊息只有欄位與名字，不含值。
  */
 export function hostHeaders(
   headers: Readonly<Record<string, string | { credential: string; prefix?: string | undefined }>>,
   credentials: ResolvedCredentials,
 ): HostHeaders {
+  assertHeaderNames(headers);
   const out: Record<string, string> = {};
   const credentialHeaders: Record<string, string> = {};
   for (const [name, value] of Object.entries(headers)) {
@@ -238,7 +246,7 @@ export function hostHeaders(
  * HTTP 網址的 query 值收（不到 8 個 code point 的不收，見 {@link queryValuesOf}）：token 就寫在網址裡，沒有引用。
  * 一份連線的值在建立時就定了（值換了，池鍵的指紋換、開的是另一份連線，各帶自己的遮蔽器），所以同一份連線的重連沿用同一組值。
  *
- * @throws 呼叫方要先跑過 {@link resolveCredentials}：它先擋掉直接寫的授權 header 太短與未解析的憑證引用，這裡才不會拋（同 {@link hostHeaders}）。
+ * @throws 呼叫方要先跑過 {@link resolveCredentials}：它先擋掉不合法的 header 名稱、直接寫的授權 header 太短與未解析的憑證引用，這裡才不會拋（同 {@link hostHeaders}）。
  */
 export function redactorFor(config: McpServerConfig, credentials: ResolvedCredentials): Redactor {
   const values = new Set<string>(credentials.values());

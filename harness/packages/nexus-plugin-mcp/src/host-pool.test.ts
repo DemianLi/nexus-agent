@@ -109,6 +109,16 @@ function answer(call: Call, result: unknown): Promise<unknown> {
   return Promise.resolve(summary);
 }
 
+/** 只凍住額度用的 `performance`，計時器照真的走。期望值比到毫秒的測試要用：真時鐘過了 1 毫秒，額度就少 1。 */
+async function withFrozenClock(run: () => Promise<void>): Promise<void> {
+  vi.useFakeTimers({ toFake: ['performance'] });
+  try {
+    await run();
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
 describe('Reassembly', () => {
   it('塊數或位元組數對不上就拼不回', () => {
     const whole = new Reassembly();
@@ -187,21 +197,22 @@ describe('HostMcpClient 的 hidden', () => {
 });
 
 describe('HostMcpClient 的呼叫', () => {
-  it('call 指到 open 的編號，params 是 JSON 文字，結果拼回', async () => {
-    const host = fakeHost({
-      onCall: (call) => answer(call, { content: [{ type: 'text', text: '好' }] }),
-    });
-    const client = await HostMcpClient.open(host.caller, { server, elicitation: false });
-    const result = await client.callTool({ name: 'echo', arguments: { a: 1 } });
-    expect(result).toEqual({ content: [{ type: 'text', text: '好' }] });
-    const call = host.calls.find((item) => item.method === 'call');
-    expect(call?.payload).toEqual({
-      open: host.opens()[0]?.id,
-      method: 'tools/call',
-      params: JSON.stringify({ name: 'echo', arguments: { a: 1 } }),
-      wait: { turn: 1, ms: DEFAULT_RECONNECT_WAIT_MS },
-    });
-  });
+  it('call 指到 open 的編號，params 是 JSON 文字，結果拼回', () =>
+    withFrozenClock(async () => {
+      const host = fakeHost({
+        onCall: (call) => answer(call, { content: [{ type: 'text', text: '好' }] }),
+      });
+      const client = await HostMcpClient.open(host.caller, { server, elicitation: false });
+      const result = await client.callTool({ name: 'echo', arguments: { a: 1 } });
+      expect(result).toEqual({ content: [{ type: 'text', text: '好' }] });
+      const call = host.calls.find((item) => item.method === 'call');
+      expect(call?.payload).toEqual({
+        open: host.opens()[0]?.id,
+        method: 'tools/call',
+        params: JSON.stringify({ name: 'echo', arguments: { a: 1 } }),
+        wait: { turn: 1, ms: DEFAULT_RECONNECT_WAIT_MS },
+      });
+    }));
 
   it('callTool 的 callId 走呼叫選項，不進宿主的 call payload；沒給就不帶（#4261）', async () => {
     const host = fakeHost({ onCall: (call) => answer(call, { content: [] }) });
@@ -630,32 +641,34 @@ describe('每一句話最多等一次', () => {
     failure: { code: 'unreachable', message: 'mcp-client(demo): server is disconnected' },
   });
 
-  it('同一句帶宿主回報的剩餘額度，新的一句重新給、編號變大', async () => {
-    let sentence = 1;
-    const { waits, call } = await opened([down(0, 10_000), down(0, 10_000), down(0, 10_000)], {
-      sentence: () => sentence,
-    });
-    expect(await call()).toMatchObject({
-      kind: 'unreachable',
-      details: { waitedMs: 10_000, limitMs: 60_000 },
-    });
-    await call();
-    sentence = 2;
-    await call();
-    expect(waits).toEqual([
-      { turn: 1, ms: 10_000 },
-      { turn: 1, ms: 0 },
-      { turn: 2, ms: 10_000 },
-    ]);
-  });
+  it('同一句帶宿主回報的剩餘額度，新的一句重新給、編號變大', () =>
+    withFrozenClock(async () => {
+      let sentence = 1;
+      const { waits, call } = await opened([down(0, 10_000), down(0, 10_000), down(0, 10_000)], {
+        sentence: () => sentence,
+      });
+      expect(await call()).toMatchObject({
+        kind: 'unreachable',
+        details: { waitedMs: 10_000, limitMs: 60_000 },
+      });
+      await call();
+      sentence = 2;
+      await call();
+      expect(waits).toEqual([
+        { turn: 1, ms: 10_000 },
+        { turn: 1, ms: 0 },
+        { turn: 2, ms: 10_000 },
+      ]);
+    }));
 
-  it('不知道是第幾句：每次呼叫各算一句', async () => {
-    const { waits, call } = await opened([down(0, 10_000), down(0, 10_000)]);
-    await call();
-    await call();
-    expect(waits.map((wait) => wait.ms)).toEqual([10_000, 10_000]);
-    expect(waits[1]!.turn).toBeGreaterThan(waits[0]!.turn);
-  });
+  it('不知道是第幾句：每次呼叫各算一句', () =>
+    withFrozenClock(async () => {
+      const { waits, call } = await opened([down(0, 10_000), down(0, 10_000)]);
+      await call();
+      await call();
+      expect(waits.map((wait) => wait.ms)).toEqual([10_000, 10_000]);
+      expect(waits[1]!.turn).toBeGreaterThan(waits[0]!.turn);
+    }));
 
   it('等宿主回來的時間也從同一份扣；宿主重起後的第二次等，說得出這一句已經試過重連', async () => {
     const { host, waits, call } = await opened([down(300, 9_700)], {

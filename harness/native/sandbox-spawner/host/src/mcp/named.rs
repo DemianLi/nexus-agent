@@ -16,7 +16,7 @@
 
 use std::collections::BTreeMap;
 
-use super::config::{Server, AUTHORIZATION_HEADERS};
+use super::config::{header_names, Server, AUTHORIZATION_HEADERS};
 use super::redact::{check_value, Use};
 use super::wrap::{parse_wrap, Wrap};
 use crate::json::{Map, Value};
@@ -122,6 +122,7 @@ fn render(
     let mut connection = connection.clone();
     match connection.get("transport").and_then(Value::as_str) {
         Some("http") => {
+            header_names(&connection, "headers")?;
             if let Some(headers) = connection.get("headers").cloned() {
                 let Value::Object(headers) = headers else {
                     return Err("connection.headers 要是物件".into());

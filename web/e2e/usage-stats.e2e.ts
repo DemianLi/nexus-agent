@@ -90,8 +90,12 @@ async function openStats(page: Page, account: Account): Promise<Locator> {
 }
 
 const region = (dialog: Locator, name: string) => dialog.getByRole('region', { name });
-/** 等整頁畫完：最後一塊出來了。 */
-const numbers = (dialog: Locator) => region(dialog, '其他數字').waitFor();
+/** 等整頁畫完：最後一塊出來了，補貼那一塊也問到要送幾題了。 */
+async function numbers(dialog: Locator): Promise<void> {
+  await region(dialog, '其他數字').waitFor();
+  await region(dialog, '補貼標籤').waitFor();
+  await dialog.getByText('正在算要送幾題…').waitFor({ state: 'detached' });
+}
 
 /** 換到已知答案那一段，而且整頁畫完：大數字先出來，排行與趨勢圖晚一輪。 */
 async function knownShown(dialog: Locator): Promise<void> {
