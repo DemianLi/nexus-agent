@@ -286,8 +286,12 @@ mod tests {
             .collect()
     }
 
-    /// 單獨的代理對與超出 f64 的數，`JSON.parse` 收、`serde_json` 不收：換成它讀得懂的寫法。
-    /// 掃描器把單獨的代理對寫成三個不合法的位元組，所以換成三個 U+FFFD。
+    /// `JSON.parse` 收、`serde_json` 不收的寫法，換成它讀得懂的。只換兩種：
+    /// - 單獨的代理對：掃描器寫成三個不合法的位元組，所以換成三個 U+FFFD。
+    /// - 超出 f64 的數，只認一位數字、`e`、400 以上的三位指數（`1e400`）。
+    ///
+    /// 向量檔加了下面幾種，掃描器沒錯這條測試也會紅：其他寫法的超大數（`1e1000`、`1.5e400`）、
+    /// 跳脫寫的成對代理對（`\ud83d\ude00`）、超過 `serde_json` 深度上限的巢狀。
     fn without_serde_limits(text: &str) -> String {
         let mut out = String::new();
         let mut rest = text;
@@ -362,26 +366,32 @@ mod tests {
 
     #[test]
     fn every_truncation_and_bit_flip_scans_like_an_independent_parser() {
-        let mut tried = 0;
-        let mut accepted = 0;
+        let (mut lines, mut truncations, mut flips, mut accepted) = (0, 0, 0, 0);
+        let mut check = |case: &[u8]| {
+            let got = scan(case).map(|scanned| scanned_value(case, scanned).to_string());
+            // 比文字：`Value` 的相等不分 0 與 -0。
+            let expected = reference(case).map(|value| value.to_string());
+            accepted += usize::from(expected.is_some());
+            assert_eq!(got, expected, "{}", case.escape_ascii());
+        };
         for line in valid_lines() {
             assert!(scan(&line).is_some(), "{}", line.escape_ascii());
-            let mut cases: Vec<Vec<u8>> = (0..=line.len()).map(|n| line[..n].to_vec()).collect();
+            lines += 1;
+            for end in 0..=line.len() {
+                check(&line[..end]);
+                truncations += 1;
+            }
             for bit in 0..line.len() * 8 {
                 let mut flipped = line.clone();
                 flipped[bit / 8] ^= 1 << (bit % 8);
-                cases.push(flipped);
-            }
-            for case in cases {
-                tried += 1;
-                let got = scan(&case).map(|scanned| scanned_value(&case, scanned).to_string());
-                accepted += usize::from(got.is_some());
-                // 比文字：`Value` 的相等不分 0 與 -0。
-                let expected = reference(&case).map(|value| value.to_string());
-                assert_eq!(got, expected, "{}", case.escape_ascii());
+                check(&flipped);
+                flips += 1;
             }
         }
-        assert!(tried > 1000, "只試了 {tried} 次");
-        assert!(accepted > 1000, "只收下 {accepted} 行");
+        // 下限就是現在向量檔的實際值：加樣本不會紅，刪樣本要跟著改。
+        assert!(lines >= 18, "只讀到 {lines} 行樣本");
+        assert!(truncations >= 1096, "只截斷 {truncations} 次");
+        assert!(flips >= 8624, "只翻轉 {flips} 次");
+        assert!(accepted >= 4656, "只收下 {accepted} 行");
     }
 }
