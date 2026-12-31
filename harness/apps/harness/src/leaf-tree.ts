@@ -534,19 +534,19 @@ export class LeafTree implements FunctionPluginHost {
 
   #kernelVerdict(row: TreeRowInput): RowVerdict {
     if (row.disabled) return { kind: 'off' };
-    const fatal = restrictsTools(row.manifest) && { fatal: true as const };
     const rejected = this.#kernelRejected.get(row.id);
-    if (rejected !== undefined) {
-      return { kind: 'dropped', stage: 'apply', message: rejected, ...fatal };
-    }
+    if (rejected !== undefined) return { kind: 'dropped', stage: 'apply', message: rejected };
     if (this.awaitingKernel) return this.#active(treeId(row.id));
     const outcome = this.#kernelOutcomes.get(row.id) ?? {
       kind: 'dropped' as const,
       stage: 'apply' as const,
       message: `組合行程沒有交回 ${row.id} 的結果`,
     };
-    if (outcome.kind === 'dropped') return { ...outcome, ...fatal };
-    return { ...this.#active(treeId(row.id)), ...fatal };
+    if (outcome.kind === 'dropped') return outcome;
+    return {
+      ...this.#active(treeId(row.id)),
+      ...(restrictsTools(row.manifest) && { fatal: true as const }),
+    };
   }
 
   /**

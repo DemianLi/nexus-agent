@@ -1860,17 +1860,12 @@ async function loadPluginConfigOnce(
       ? undefined
       : // 這時 `dropped` 裡只有模組載不進來的列。
         await tree.sync({ ...treeInputOf(source, ids, bridged), unloadable: dropped, durable });
-  const refused = new Map<string, Extract<RowVerdict, { kind: 'dropped' }>>();
+  const refused = new Map<string, RowVerdict>();
   // 組合模式的樹送進內核之前自己查過，結果在 `snapshot` 裡。
   for (const row of tree?.composition === true ? [] : bridged.filter(isKernelRow)) {
     const checked = checkKernelRow(row, durable);
     if (!('rejected' in checked)) continue;
-    refused.set(row.id, {
-      kind: 'dropped',
-      stage: 'apply',
-      message: checked.rejected,
-      ...(restrictsTools(row.manifest) && { fatal: true as const }),
-    });
+    refused.set(row.id, { kind: 'dropped', stage: 'apply', message: checked.rejected });
   }
   const ignoredConfig: IgnoredConfig[] = [];
   const rows = new Map<PluginEntry, ListRow>();
@@ -1902,22 +1897,24 @@ async function loadPluginConfigOnce(
     // 橋接列：樹上起來了就折它登記的工具；沒起來就跟設定驗不過同一個待遇——標成停用、記進 `dropped`，
     // 哪一步掉的取樹上的（FAILED／缺席是 `apply`，缺服務與契約不相容是 `requires`）。
     if (snapshot === undefined) return recordRow(bindDetached(entry, origin.id));
+    const restricting = restrictsTools(bridgeOf(entry.plugin)?.manifest);
     const refusal = refused.get(origin.id);
     const onTree = snapshot.verdict(origin.id);
-    // Cordis 樹不看這道檢查，起得來就照起；沒起來而且擋得住工具的，不能當成在等別的列。
+    // Cordis 樹不看這道檢查，起得來就照起；沒起來而且擋得住工具的，訊息要指名寫錯的欄位。
     const verdict =
       refusal !== undefined &&
-      (checkKernelRows === true || (onTree.kind === 'dropped' && refusal.fatal === true))
+      (checkKernelRows === true || (onTree.kind === 'dropped' && restricting))
         ? refusal
         : onTree;
     if (verdict.kind === 'dropped') {
+      // 擋得住或藏得掉工具的列沒掛好，對話就不開：樹上的列不論怎麼掉、哪一種模式，都只在這裡標。
       const off = recordRow({ ...entry, disabled: true });
       dropped.push({
         id: origin.id,
         module: row.name,
         stage: verdict.stage,
         message: verdict.message,
-        ...(verdict.fatal && { fatal: verdict.fatal }),
+        ...(restricting && { fatal: true as const }),
         entry: off,
       });
       return off;

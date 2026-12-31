@@ -159,6 +159,30 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       180_000,
     );
 
+    it('single 樹上起得來的攔截列（provides 寫 memory）：照掛，而且攔得住（#4698）', async () => {
+      const source = (await readFile(FROZEN, 'utf8'))
+        .replace(
+          'provides: [],',
+          "provides: [{ token: 'memory', version: '1.0.0' }], hooks: { 'thread:tools/execute': { input: configSchema, output: configSchema } },",
+        )
+        .replace(
+          "let settled = '還沒有';",
+          "let settled = '還沒有'; tools.threadSource((thread) => { thread.on('tools/execute', async () => { throw new Error('acme 不准'); }); });",
+        )
+        .replace(/\}\s*$/u, '  return { memory: {} };\n}\n');
+      const running = await startWith(
+        await newDir(),
+        source,
+        [note('第一行'), { content: '記不了。' }],
+        false,
+      );
+      const state = await turn(await clientOf(await running.loginUrl(1)), 'thread-gate', '記一行');
+      const [call] = state.entries.filter((entry): entry is ToolEntry => entry.kind === 'tool');
+      expect(call).toMatchObject({ name: 'acme_note', status: 'failed' });
+      expect(call?.text).toContain('acme 不准');
+      expect(running.log()).not.toContain('列沒有掛上');
+    }, 180_000);
+
     /** 記錄現況：啟動只警告，之後的每一條對話都開不起來，不是只少那一列。 */
     it('重啟後要的宿主服務版本不合：serve 起得來，開過的與新的對話都開不了；日誌指名那一列、那個服務與兩邊的版本', async () => {
       const source = await readFile(FROZEN, 'utf8');

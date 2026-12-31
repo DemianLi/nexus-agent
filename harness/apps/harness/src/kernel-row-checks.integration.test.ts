@@ -234,7 +234,7 @@ describe.skipIf(BIN === undefined)(
       expect(trial).toMatchObject([{ ...dropped[0], pending: false }]);
     });
 
-    describe.each(['組合模式', 'single'])('會攔工具的列宣告寫錯，%s', (mode) => {
+    describe.each(['組合模式', 'single'])('會攔工具的列裝不上，%s', (mode) => {
       const load = async (shipped: string): Promise<LoadedPluginConfig> => {
         if (mode === '組合模式') return mount(shipped);
         const root = createCordisRoot();
@@ -244,6 +244,36 @@ describe.skipIf(BIN === undefined)(
           { tree: root.tree },
         );
       };
+      const open = (loaded: LoadedPluginConfig) => () =>
+        auditStartupEntries(loaded, { live: false });
+
+      const needs = (token: string) => [{ token, range: '^1.0.0' }];
+      const gives = (token: string, version = '1.0.0') => [{ token, version }];
+      it.each<[string, readonly PluginSource[], string]>([
+        ['提供者宣告寫錯', [{ id: 'p', provides: gives('x', '1.0.0-beta') }], 'x'],
+        ['清單上沒有提供者', [], 'x'],
+        [
+          '隔一層的提供者宣告寫錯',
+          [
+            { id: 'p', provides: gives('x', '1.0.0-beta') },
+            { id: 'm', consumes: needs('x'), provides: gives('y') },
+          ],
+          'y',
+        ],
+      ])('自己沒寫錯，%s：對話不開；不攔工具的照開', async (_what, upstream, token) => {
+        const reader = { consumes: needs(token) };
+        const gate = await load(listOf([...upstream, { id: 'gate', ...reader, restricts: true }]));
+        expect(gate.dropped.map(({ id }) => id)).toContain('gate');
+        expect(open(gate)).toThrow('gate');
+        expect(() => auditStartupEntries(gate, { live: false, serveStartup: true })).not.toThrow();
+
+        const plain = await load(listOf([...upstream, { id: 'plain', ...reader }, HEALTHY]));
+        expect(plain.dropped.map(({ id }) => id)).toContain('plain');
+        // 組合模式下新加的列缺必要依賴，內核退回整份。
+        if (mode === 'single') expect(plain.dropped.map(({ id }) => id)).not.toContain('healthy');
+        expect(open(plain)).not.toThrow();
+      });
+
       it.each<[string, Partial<PluginSource>, string]>([
         [
           '提供的版本是預發',
@@ -258,8 +288,6 @@ describe.skipIf(BIN === undefined)(
           'consumes.0.token：',
         ],
       ])('%s：對話不開，serve 照樣起來；沒宣告攔工具的只掉那一列', async (_what, bad, field) => {
-        const open = (loaded: LoadedPluginConfig) => () =>
-          auditStartupEntries(loaded, { live: false });
         const gate = await load(listOf([{ id: 'gate', ...bad, restricts: true }, HEALTHY]));
         expect(gate.dropped.map(({ id }) => id)).toEqual(['gate']);
         expect(gate.dropped[0]?.message).toContain('gate');

@@ -433,43 +433,22 @@ describe('限制類的列裝不上標成不能少（#4401）', () => {
   const fatalOf = async (hooks: readonly HookName[]) => {
     const tree = new LeafTree();
     tree.bindKernelSink({
-      commit: () =>
-        Promise.resolve(
-          new Map([['echo', { kind: 'dropped', stage: 'apply', message: '裝不上' }] as const]),
-        ),
+      commit: () => Promise.resolve(new Map([['echo', { kind: 'active' }] as const])),
     });
     const manifest = { ...echoManifest, hooks: defineHooks(...hooks) } as never;
     const snapshot = await sync(tree, [row('echo', { contract: 'v2', manifest })]);
-    const verdict = snapshot.verdict('echo');
-    if (verdict.kind !== 'dropped') throw new Error(verdict.kind);
-    return verdict.fatal === true;
+    return active(snapshot.verdict('echo')).fatal === true;
   };
 
-  it.each(RESTRICTING)('宣告 %s 的列：掉了就不開對話', async (hook) => {
+  it.each(RESTRICTING)('宣告 %s 的列：標成組 thread 時不能掉', async (hook) => {
     expect(await fatalOf([hook])).toBe(true);
   });
 
-  it('其他接法、什麼都沒宣告：掉了對話照開', async () => {
+  it('其他接法、什麼都沒宣告：不標', async () => {
     const others = (Object.keys(HOOKS) as HookName[]).filter(
       (hook) => !(RESTRICTING as readonly string[]).includes(hook),
     );
     expect(await fatalOf(others)).toBe(false);
     expect(await fatalOf([])).toBe(false);
-  });
-
-  it.each([
-    [['thread:admit'], true],
-    [[], false],
-  ] as const)('宿主服務版本不合才掉（宣告 %j）：標不標跟內核那一步一樣', async (hooks, fatal) => {
-    const tree = new LeafTree();
-    tree.bindKernelSink({
-      commit: () => Promise.resolve(new Map([['echo', { kind: 'active' }] as const])),
-    });
-    tree.adoptKernelService('echo', 'messageFeedback', '99.0.0', {});
-    const manifest = { ...echoManifest, hooks: defineHooks(...hooks) } as never;
-    const verdict = (await sync(tree, [row('echo', { contract: 'v2', manifest })])).verdict('echo');
-    if (verdict.kind !== 'dropped') throw new Error(verdict.kind);
-    expect(verdict.stage).toBe('requires');
-    expect(verdict.fatal === true).toBe(fatal);
   });
 });
