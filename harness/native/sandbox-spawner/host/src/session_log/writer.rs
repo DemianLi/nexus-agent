@@ -395,19 +395,27 @@ mod tests {
         format!("{{\"type\":\"turn/end\",\"seq\":{seq},\"time\":1,\"data\":{{}}}}\n").into_bytes()
     }
 
-    #[test]
-    fn a_failed_append_is_truncated_back_and_can_be_resent() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
-            "../target/tmp/session-log-{}-fail",
+    fn test_root(name: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+            "../target/tmp/session-log-{}-{name}",
             std::process::id()
-        ));
+        ))
+    }
+
+    fn layout_in(root: &Path) -> Layout {
         let store = root.join("store");
-        let layout = Layout {
+        Layout {
             session_dir: store.join("s"),
             log: store.join("s/session.v57.jsonl"),
             tombstone: store.join("s.header.json"),
             store_dir: store,
-        };
+        }
+    }
+
+    #[test]
+    fn a_failed_append_is_truncated_back_and_can_be_resent() {
+        let root = test_root("fail");
+        let layout = layout_in(&root);
         let mut writer = Writer::create(layout.clone(), "s", HEADER).unwrap();
         writer.append(&event(0)).unwrap();
         let before = fs::read(&layout.log).unwrap();
@@ -423,6 +431,32 @@ mod tests {
         writer.write = write_synced;
         writer.append(&event(1)).unwrap();
         assert_eq!(fs::read(&layout.log).unwrap(), [before, event(1)].concat());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_failed_append_that_cannot_be_truncated_back_stops_the_writer() {
+        let root = test_root("stuck");
+        let layout = layout_in(&root);
+        let mut writer = Writer::create(layout.clone(), "s", HEADER).unwrap();
+        writer.append(&event(0)).unwrap();
+        let before = fs::read(&layout.log).unwrap();
+
+        // 唯讀的 fd 不能 `set_len`，跟檔案權限無關，所以 root 底下也一樣失敗。
+        writer.write = |file, bytes| {
+            file.write_all(&bytes[..bytes.len() / 2])?;
+            *file = File::open(layout_in(&test_root("stuck")).log)?;
+            Err(io::Error::other("disk full"))
+        };
+        let next = event(1);
+        assert!(matches!(writer.append(&next), Err(WriterError::Broken)));
+        let broken = [&before[..], &next[..next.len() / 2]].concat();
+        assert_eq!(fs::read(&layout.log).unwrap(), broken);
+
+        writer.write = write_synced;
+        assert!(matches!(writer.append(&next), Err(WriterError::Broken)));
+        assert!(matches!(writer.flush(), Err(WriterError::Broken)));
+        assert_eq!(fs::read(&layout.log).unwrap(), broken);
         fs::remove_dir_all(root).unwrap();
     }
 }
