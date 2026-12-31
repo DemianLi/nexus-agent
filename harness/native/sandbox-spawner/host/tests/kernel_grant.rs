@@ -414,8 +414,12 @@ fn the_host_reaches_a_remote_by_name_only_with_its_own_rule() {
 
 #[test]
 fn for_each_remote_polls_only_what_the_table_gives_the_host() {
-    let polled_with = |rules| polled(&mut boot(rules, &[bridge("b")]).0);
-    assert_eq!(polled_with(None), ["bridge"], "沒裝政策表");
+    let polled_with = |rules| polled(&mut boot(rules, &[provider("p"), bridge("b")]).0);
+    assert_eq!(
+        polled_with(None),
+        ["bridge"],
+        "沒裝政策表，`store` 沒有過橋"
+    );
     assert!(polled_with(Some(Vec::new())).is_empty(), "空的政策表");
     assert!(
         polled_with(Some(vec![host_rule("other")])).is_empty(),
