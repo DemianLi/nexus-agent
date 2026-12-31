@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
-from check_doc_anchors import DESIGN, DOC, MERGED, ROOT, defines, marked_lines, violations
+from check_doc_anchors import DESIGN, DOC, MERGED, ROOT, defines, main, marked_lines, violations
 from testsupport import write
 
 # 手寫的：加、刪標記時跟著改。標記寫成認不出的樣子，數目就對不上。
@@ -85,7 +88,7 @@ class Markers(unittest.TestCase):
     def test_merged(self) -> None:
         for line in ('## 1. 推進（已合併）', '（已合併；列 A1）', '（已合併，#3402）', '（A10、C19；已合併，程式在 x）', '（A13；元件與內核重載已合併，程式在 x）'):
             self.check(MERGED, line, True)
-        for line in ('描述已合併的內核', '「已合併」指現在的行為', '（各條標明已合併或尚未）', '（已合併或設計）', '(已合併)', '（元件，內核已合併）'):
+        for line in ('描述已合併的內核', '「已合併」指現在的行為', '（各條標明已合併或尚未）', '（已合併或設計）', '(已合併)', '（元件，內核已合併）', '（甲）乙；已合併）', '（甲；乙）已合併，', '（甲；乙，已合併）'):
             self.check(MERGED, line, False)
 
     def test_design(self) -> None:
@@ -114,6 +117,8 @@ class Anchors(unittest.TestCase):
             '**設計（A1）**\n<!-- 錨點 設計 還沒有 a.rs#Future -->\n',
             '**設計（A1）**\n<!-- 錨點 設計 還沒有 a.rs#Limits.future -->\n',
             '還沒做\n<!-- 錨點 設計 無符號 沒有名字可查 -->\n',
+            '（已合併）\n<!--錨點 已合併 a.rs#Limits-->\n',
+            '（已合併）\n<!--  錨點 已合併 a.rs#Limits  -->\n',
             '沒有標記的一段\n<!-- 普通的註解 -->\n',
         ):
             with self.subTest(doc=doc):
@@ -127,6 +132,7 @@ class Anchors(unittest.TestCase):
             '隔了空行就不是下一行': '（已合併）\n\n<!-- 錨點 已合併 a.rs#Limits -->\n',
             '下一行不只有註解': '（已合併）\n另一段 <!-- 錨點 已合併 a.rs#Limits -->\n',
             '表格的錨點寫到下一行': '| （已合併） |\n<!-- 錨點 已合併 a.rs#Limits -->\n',
+            '縮排的表格也一樣': '  | （已合併） |\n  <!-- 錨點 已合併 a.rs#Limits -->\n',
             '已合併的檔案不存在': '（已合併）\n<!-- 錨點 已合併 gone.rs#Limits -->\n',
             '還在的檔案不存在': '還沒做\n<!-- 錨點 設計 還在 gone.rs#Limits -->\n',
             '還沒有的檔案不存在': '還沒做\n<!-- 錨點 設計 還沒有 gone.rs#Future -->\n',
@@ -143,6 +149,7 @@ class Anchors(unittest.TestCase):
             '沒有標記卻有錨點': '一段話\n<!-- 錨點 已合併 a.rs#Limits -->\n',
             '不認得的種類': '（已合併）\n<!-- 錨點 已合併 a.rs#Limits -->\n<!-- 錨點 完成 a.rs#Limits -->\n',
             '錨點後面不是空白': '（已合併）\n<!-- 錨點 已合併 a.rs#Limits -->\n<!-- 錨點：已合併 a.rs#Limits -->\n',
+            '錨點後面不是空白，再空一格': '（已合併）\n<!-- 錨點： 已合併 a.rs#Limits -->\n',
             '錨點後面沒有空白': '（已合併）\n<!-- 錨點已合併 a.rs#Limits -->\n',
             '沒寫符號': '（已合併）\n<!-- 錨點 已合併 a.rs -->\n',
             '查不了的語言': '（已合併）\n<!-- 錨點 已合併 c.py#x -->\n',
@@ -184,17 +191,20 @@ class Definitions(unittest.TestCase):
             '/* struct Gone; */',
             '/* 外 /* 內 */ struct Gone; */',
             'const A: &str = "struct Gone;";',
-            'const A: &str = "\\" struct Gone;";',
-            'const A: &str = r"\\"; const B: &str = "struct Gone;";',
+            'const A: &str = "\n struct Gone;\n";',
             'const A: &str = r#"" struct Gone;"#;',
+            'const A: &str = r##""# struct Gone;"##;',
+            'const A: &str = r#"\n" struct Gone;\n"#;',
             'const A: &[u8] = br#"" struct Gone;"#;',
+            'const A: &CStr = cr#"" struct Gone;"#;',
         ):
             self.check('a.rs', source + '\nstruct Real;', ('Real',), ('Gone',))
 
-    def test_rust_quotes_that_do_not_open_a_string(self) -> None:
-        for quote in ("'\"'", "'\\\"'", "'\\''", "'\\\\'", "b'\"'"):
-            self.check('a.rs', f'const Q: char = {quote}; struct Real; const R: char = {quote}; const S: &str = "";', ('Real',), ())
-        self.check('a.rs', "const Q: char = '\\u{22}'; fn f<'a>(x: &'a str) {} struct Real;", ('Real', 'f'), ())
+    def test_rust_noise_ends_where_it_should(self) -> None:
+        for noise in ('"\\""', '"\\\\"', 'r"\\"', 'r"a"', 'r#"""#', "'\"'", "'\\\"'", "'\\''", "'\\\\'", "b'\"'", "'\\u{22}'", '/* " */'):
+            source = f'const Q: X = {noise}; struct Real; const R: X = {noise}; const S: &str = "";'
+            self.check('a.rs', source, ('Real', 'S'), ())
+        self.check('a.rs', "fn f<'a>(x: &'a str) {} struct Real;", ('Real', 'f'), ())
 
     def test_every_typescript_comment_and_string_form_is_skipped(self) -> None:
         for source in (
@@ -202,25 +212,49 @@ class Definitions(unittest.TestCase):
             '/* class Gone {} */',
             '/*\n class Gone {}\n*/',
             'const a = "class Gone {}";',
-            'const a = "\\" class Gone {}";',
             "const a = 'class Gone {}';",
-            "const a = '\\' class Gone {}';",
             'const a = `class Gone {}`;',
-            'const a = `\\` class Gone {}`;',
+            'const a = `\n class Gone {}\n`;',
             'const a = `${{ b: 1 }.b} class Gone {}`;',
             'const a = `${{ b: 1 }.b + "`"} class Gone {}`;',
+            'const a = `${`${b}`} class Gone {}`;',
+            'const a = `$ class Gone {}`;',
             'const a = /class Gone {}/;',
-            'const a = /[/"] class Gone {}/;',
-            'const a = /\\/ class Gone {}/;',
+            'const a = /[/] class Gone {}/;',
         ):
             self.check('b.ts', source + '\nclass Real {}', ('Real',), ('Gone',))
 
-    def test_typescript_division_does_not_open_a_regular_expression(self) -> None:
-        self.check('b.ts', 'const a = b / 2; class Real {} const c = d / 2;', ('Real',), ())
-        self.check('b.ts', 'const a = f(b)/2; class Real {} const c = d/2;', ('Real',), ())
+    def test_typescript_noise_ends_where_it_should(self) -> None:
+        for noise in (
+            '"\\""', '"\\\\"', "'\\''", "'\\\\'", "'\"'", '"\'"', '`"`', '`\\``', '`\\\n`', '`\\\\`', '`\\${`', '`${b}"`', '`${"`"}"`',
+            '/"/', '/\\//', '/[/"]/', '/[\\]/"]/', '/* " */ 1', '/**/ 1',
+        ):
+            source = f'const q = {noise}; class Real {{}} const r = {noise}; const s = "";'
+            self.check('b.ts', source, ('Real', 's'), ())
 
-    def test_a_keyword_needs_a_gap_before_the_name(self) -> None:
-        self.check('b.ts', 'functionCall(); function* gen() {} function *star() {} function*tight() {}', ('gen', 'star', 'tight'), ('Call',))
+    def test_an_unpaired_quote_or_slash_only_costs_one_line(self) -> None:
+        # `return` 後面的正規表示式會被當成除號，裡面的引號就落單。
+        for quote in ('"', "'"):
+            self.check('b.ts', f'return /{quote}/;\nclass Real {{}}\nconst b = {quote}{quote};', ('Real', 'b'), ())
+        self.check('b.ts', 'const a = b\n  / c;\nclass Real {} const d = e / 2;', ('Real',), ())
+        self.check('b.ts', 'const a = b\n  / c[\n0]; class Real {} const d = e / 2;', ('Real',), ())
+
+    def test_division_does_not_open_a_regular_expression(self) -> None:
+        for value in ('b', 'f(b)', 'b[0]'):
+            for slash in ('/', ' / '):
+                self.check('b.ts', f'const a = {value}{slash}2; class Real {{}} const c = {value}{slash}2;', ('Real',), ())
+
+    def test_every_rust_definition_form(self) -> None:
+        for source in ('fn One() {}', 'struct One;', 'enum One {}', 'trait One {}', 'mod one_; mod One;', 'const One: u8 = 1;',
+                       'type One = u8;', 'type One<T> = T;', 'type One: Copy;', 'type One;'):
+            self.check('a.rs', source, ('One',), ('On',))
+
+    def test_every_typescript_definition_form(self) -> None:
+        for source in ('function One() {}', 'function* One() {}', 'class One {}', 'interface One {}', 'const One = 1;', 'const One: T = 1;',
+                       'type One = T;', 'type One<T> = T;'):
+            self.check('b.ts', source, ('One',), ('On',))
+        for source in ("import type One = require('x');", 'import type One from "x";', 'import { type One } from "x";', 'functionOne();'):
+            self.check('b.ts', source, (), ('One',))
 
     def test_type_arguments_are_not_members(self) -> None:
         self.check(
@@ -232,9 +266,41 @@ class Definitions(unittest.TestCase):
             ('Row.a', 'Row.f', 'Row.after', 'T.after'), ('Row.Gone', 'Row.Lost'),
         )
 
-    def test_modifiers_before_a_member(self) -> None:
-        self.check('a.rs', 'struct Row { #[a] #[b(c)] pub(crate) one: u8 }', ('Row.one',), ())
-        self.check('b.ts', 'class Row { private static a = 1; public b = 1; protected c = 1; async d() {} }', ('Row.a', 'Row.b', 'Row.c', 'Row.d'), ())
+    def test_every_member_form(self) -> None:
+        for member in ('one: u8', '#[a] one: u8', '#[a] #[b(c)] one: u8', '#[a]\n    one: u8', 'pub one: u8', 'pub(crate) one: u8', 'one', 'one, two', 'one(u8)', 'one { a: u8 }',
+                       'one = 1', 'const one: u8;', 'type one;', 'fn one();', 'fn one<T>();', 'two, one', 'fn two() {} fn one() {}', '\n    one,\n', 'two,\n    one\n'):
+            self.check('a.rs', f'enum Row {{ {member} }}', ('Row.one',), ('Row.on', 'Row.ne'))
+        self.check('a.rs', 'enum Row {two, one}', ('Row.one', 'Row.two'), ())
+        for member in ('one: T', 'one?: T', 'one!: T', 'one;', 'one = 1;', 'one() {}', 'one?(): T', 'one\n  two', 'two: T\n  one: T', 'one<T>() {}', 'readonly one: T', 'static one = 1',
+                       'async one() {}', 'private one = 1', 'public one = 1', 'protected one = 1', 'private static one = 1', 'two: T; one: T'):
+            self.check('b.ts', f'class Row {{ {member} }}', ('Row.one',), ('Row.on', 'Row.ne'))
+
+    def test_body_edges(self) -> None:
+        self.check('a.rs', 'struct Limits { apply: u8 }\nstruct Unit;\npub const tree: u8 = 1;', ('Limits.apply',), ('Limits.tree',))
+        self.check('a.rs', 'struct Row { a: Map_<K, Gone, V>, after: u8 }', ('Row.after',), ('Row.Gone',))
+        self.check('a.rs', 'enum Row { A = f::<K, Gone, V>(), After }', ('Row.After',), ('Row.Gone',))
+        self.check('b.ts', 'const Row = { a: [b > c, Gone, 1], after: 1 };', ('Row.after',), ('Row.Gone',))
+        self.check('b.ts', 'const Row = { a: (b<c), after: 1 };', ('Row.after',), ())
+        self.check('b.ts', 'const Row = { a: f(b<c, d<e), after: 1 };', ('Row.after',), ())
+        self.check('b.ts', 'const Row = { a: b > c, after: 1 };', ('Row.after',), ())
+        self.check('b.ts', 'const Row = 1', ('Row',), ('Row.after',))
+        self.check('a.rs', 'mod a { struct Row { two: u8 } } struct Row { one: u8 }', ('Row.one', 'Row.two'), ())
+
+
+class Main(unittest.TestCase):
+    def run_main(self, doc: str) -> tuple[int, str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            write(Path(tmp), {DOC: doc, 'a.rs': RS})
+            with patch('check_doc_anchors.ROOT', Path(tmp)), redirect_stdout(StringIO()) as out:
+                return main(), out.getvalue()
+
+    def test_exit_code_and_output(self) -> None:
+        code, out = self.run_main('（已合併）\n<!-- 錨點 已合併 a.rs#Limits -->\n')
+        self.assertEqual(code, 0)
+        self.assertIn('已合併 1 行、設計 0 行', out)
+        code, out = self.run_main('（已合併）\n')
+        self.assertEqual(code, 1)
+        self.assertIn(f'::error::{DOC}', out)
 
 
 if __name__ == '__main__':
