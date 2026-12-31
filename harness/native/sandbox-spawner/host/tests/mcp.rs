@@ -256,6 +256,8 @@ mod pool {
         FailLoudly(&'static str),
         /// 等 `Notify` 叫了才失敗。
         FailAfter(Arc<Notify>, &'static str),
+        /// 等 `Notify` 叫了才像 `FailLoudly` 那樣失敗。
+        FailLoudlyAfter(Arc<Notify>, &'static str),
         /// 握手卡住，直到被丟下。
         Hang,
         /// 連得上，但 `close` 永遠不回。
@@ -359,6 +361,12 @@ mod pool {
                 }
                 Step::FailAfter(gate, error) => {
                     gate.notified().await;
+                    return Err(error.to_string());
+                }
+                Step::FailLoudlyAfter(gate, error) => {
+                    gate.notified().await;
+                    (log.info)(error);
+                    (log.error)(error);
                     return Err(error.to_string());
                 }
                 Step::Hang => std::future::pending().await,
@@ -758,6 +766,49 @@ mod pool {
             assert_eq!(errors(&lines), expected, "{step}");
         }
         pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn 取用先到期那一份後來才失敗的_同一個原因也只記一次_沒要求失敗的照舊每次記() {
+        for (required, expected) in [(true, 1), (false, 3)] {
+            let gate = Arc::new(Notify::new());
+            let slow = || Step::FailLoudlyAfter(Arc::clone(&gate), "refused");
+            let fake = Fake::new([slow(), slow(), slow()]);
+            let (log, lines) = logs();
+            let wait = Some(Duration::from_millis(20));
+            let pool = Pool::new(fake.clone(), Vec::new(), log, wait);
+            let s = server(json!({
+                "failOnStartupError": required,
+                "reconnect": { "initialDelayMs": 5, "maxDelayMs": 600_000, "maxAttempts": 2 },
+            }));
+            for round in 1..=3 {
+                let error = match pool.acquire(&s, true).await {
+                    Ok(acquired) => acquired.error,
+                    Err(error) => Some(error),
+                };
+                if round == 1 {
+                    let error = error.expect("取用先到期");
+                    assert!(error.contains("still connecting"), "{error}");
+                }
+                until("起了這一次", || fake.attempts() == round).await;
+                gate.notify_one();
+                until("這一次失敗了", || {
+                    let lines = lines.lock().expect("鎖");
+                    lines.iter().filter(|line| *line == "refused").count() == round
+                })
+                .await;
+                if required {
+                    until("放棄了", || {
+                        pool.connections()[0].status() == Status::GaveUp
+                    })
+                    .await;
+                }
+            }
+            let lines = lines.lock().expect("鎖").clone();
+            let errors = lines.iter().filter(|line| *line == "ERROR refused").count();
+            assert_eq!(errors, expected, "要求失敗：{required}，{lines:?}");
+            pool.close().await;
+        }
     }
 
     #[tokio::test]

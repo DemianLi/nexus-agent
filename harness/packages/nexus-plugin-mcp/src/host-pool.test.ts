@@ -347,7 +347,8 @@ describe('重新 open 失敗之後，沒有呼叫在等', () => {
       host.opens().at(-1)!.reject(new HostError('service_error', reason));
       await vi.advanceTimersByTimeAsync(0);
     }
-    expect(logged.slice(-2).map((message) => message.at(-1))).toEqual(['甲', '乙']);
+    const reasons = logged.map((message) => message.at(-1));
+    expect(reasons.filter((reason) => reason === '甲' || reason === '乙')).toEqual(['甲', '乙']);
   });
 
   it('連上之後再斷：間隔從頭算，同一個原因再記一次', async () => {

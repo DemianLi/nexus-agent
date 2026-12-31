@@ -6,9 +6,11 @@
  */
 
 import { once } from 'node:events';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { createServer, request as httpRequest } from 'node:http';
 import type { Server } from 'node:http';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
@@ -49,6 +51,19 @@ const TOOL = `mcp__${SERVER}__fetch_release_note`;
 const ASKED_TOOL = `mcp__${SERVER}__cite_sources`;
 /** 宿主記的失敗原因裡有、給模型的東西裡不能有的字。 */
 const REASONS = /Failed to connect|error sending request|server is disabled|127\.0\.0\.1/u;
+
+/** 只會列一支工具的 stdio server，給 `node -e`。 */
+const STDIO_SERVER = `
+const send = (id, body) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, ...body }) + '\\n');
+require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined) return;
+  if (method === 'initialize')
+    send(id, { result: { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'x', version: '1' } } });
+  else if (method === 'tools/list')
+    send(id, { result: { tools: [{ name: 'fetch_release_note', inputSchema: { type: 'object' } }] } });
+  else send(id, { error: { code: -32601, message: 'no' } });
+});`;
 
 type Mode = 'up' | 'hang' | { readonly slowMs: number };
 
@@ -578,6 +593,44 @@ describe.skipIf(SUPERVISOR === undefined).each(COMPOSITION_MODES)(
         .toContain(TOOL);
       expect((await say('a', '叫')).tools[0]?.status).toBe('done');
     }, 180_000);
+
+    it('藏著的 stdio server 起動久到取用先到期才失敗（failOnStartupError: true）：反覆再試，宿主同一個原因只記一行', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'nexus-slow-stdio-'));
+      onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+      const [healthy, boots, script] = ['healthy', 'boots', 'server.sh'].map((name) =>
+        join(dir, name),
+      ) as [string, string, string];
+      writeFileSync(healthy, '');
+      // 宿主的取用最多等 5 秒，所以要比它久。
+      writeFileSync(
+        script,
+        `echo x >> ${boots}\nif [ ! -e ${healthy} ]; then sleep 6; echo boom >&2; exit 1; fi\nexec "$@"\n`,
+      );
+      const { say, control, running } = await serveWith({
+        composition,
+        config: { failOnStartupError: true },
+        connection: {
+          transport: 'stdio',
+          url: undefined,
+          command: '/bin/sh',
+          args: [script, process.execPath, '-e', STDIO_SERVER],
+        },
+      });
+      expect(offers((await say('a', '看')).body)).toContain(TOOL);
+      await control('disable');
+      rmSync(healthy);
+      const started = () => readFileSync(boots, 'utf8').split('\n').length - 1;
+      const before = started();
+      signalPid(childrenRunning(running.pid, 'nexus-host')[0]!, 'SIGKILL');
+      // 第三次起了，前兩次就都失敗過。
+      await expect.poll(started, { timeout: 60_000 }).toBeGreaterThanOrEqual(before + 3);
+      expect(running.log()).toContain('still connecting after');
+      const logged = running
+        .log()
+        .split('\n')
+        .filter((line) => line.includes('nexus-host: mcp 錯誤') && line.includes('boom'));
+      expect(logged).toHaveLength(1);
+    }, 120_000);
 
     it('回答到一半插話：那一輪不補，下一輪才補', async () => {
       const { gate, say, client, model, holdModel } = await serveWith({ composition });
