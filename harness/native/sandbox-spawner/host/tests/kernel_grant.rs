@@ -341,18 +341,17 @@ fn a_rule_for_one_service_does_not_let_the_consumer_bind_another() {
 
 #[test]
 fn the_first_matching_rule_wins() {
-    let (mut k, _) = boot(
-        Some(vec![
-            rule("c", Scope::all().methods(&["read"])),
-            rule("c", Scope::all()),
-        ]),
-        &[provider("p"), plug("c", true, "")],
-    );
-    assert!(call(&mut k, "c", "read").is_ok());
+    let write_with = |rules: Vec<Scope>| {
+        let rules = rules.into_iter().map(|scope| rule("c", scope)).collect();
+        let (mut k, _) = boot(Some(rules), &[provider("p"), plug("c", true, "")]);
+        call(&mut k, "c", "write")
+    };
+    let narrow = Scope::all().methods(&["read"]);
     assert_eq!(
-        call(&mut k, "c", "write"),
+        write_with(vec![narrow.clone(), Scope::all()]),
         Err(denied(Denial::Method("write".to_string())))
     );
+    assert_eq!(write_with(vec![Scope::all(), narrow]), Ok(Scope::all()));
 }
 
 #[test]
