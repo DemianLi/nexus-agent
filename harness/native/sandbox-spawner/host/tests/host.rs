@@ -2157,8 +2157,8 @@ mod calls {
             );
         }
 
-        /// 第一條連線每次叫不同的方法名，回報才認得出是第幾次；後兩條反覆叫同一個真的方法，上限對它們一樣算。宿主先回客戶端再送回報，所以讀到回覆時回報可能還沒到：
-        /// 要的逐則等，沒有多出來的靠最後那條壞框的 `violation` 排在所有回報後面來驗。
+        /// 第一條連線每次叫不同的方法名；後兩條各反覆叫同一個真的方法，中間穿插新連線的 `after-N`，回報才認得出是第幾次。
+        /// 宿主先回客戶端再送回報，所以讀到回覆時回報可能還沒到：要的逐則等，沒有多出來的靠最後那條壞框的 `violation` 排在所有回報後面來驗。
         #[test]
         fn 同一條連線反覆被拒_稽核只寫第_1_2_4_8_16_次_每次都照樣回_denied() {
             fn denied(stream: &mut UnixStream, id: u64, method: &str) {
@@ -2175,14 +2175,19 @@ mod calls {
             }
             for method in ["open", "call"] {
                 let mut again = connect(&socket);
-                for id in 1..=3 {
+                for id in 1..=20 {
                     denied(&mut again, id, method);
+                    if [2, 3, 4, 7, 8, 15, 16].contains(&id) {
+                        denied(&mut connect(&socket), 1, &format!("after-{id}"));
+                    }
                 }
             }
-            for expected in [
-                "first-1", "first-2", "first-4", "first-8", "first-16", "open", "open", "call",
-                "call",
-            ] {
+            let mut expected = vec!["first-1", "first-2", "first-4", "first-8", "first-16"];
+            for method in ["open", "call"] {
+                expected.extend([method, method, "after-2", "after-3", method, "after-4"]);
+                expected.extend(["after-7", method, "after-8", "after-15", method, "after-16"]);
+            }
+            for expected in expected {
                 match host.report() {
                     Some(HostReport::Denied { method, .. }) => {
                         assert_eq!(String::from_utf8_lossy(&method), expected);
