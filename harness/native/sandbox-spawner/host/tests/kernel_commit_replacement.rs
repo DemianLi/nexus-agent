@@ -13,9 +13,9 @@ use nexus_host::json::Value;
 use nexus_host::kernel::config::Fields;
 use nexus_host::kernel::Service;
 use nexus_host::kernel::{
-    Applied, Booting, ConfigError, Consumer, Cx, Health, Inject, Kernel, KernelEvent, Limits,
-    Plugin, PluginError, Policy, Provision, RetryBudget, RetryLimits, Row, Rule, Scope, Spec,
-    State, Subject, Tree, Version,
+    Applied, Booting, ConfigError, Consumer, Cx, Event, Health, Inject, Kernel, KernelEvent,
+    Limits, Plugin, PluginError, Policy, Provision, RetryBudget, RetryLimits, Row, Rule, Scope,
+    Spec, State, Subject, Tree, Version,
 };
 
 use support::{cfg, find, owned, Counter};
@@ -30,6 +30,11 @@ impl Service for Passed {
     const NAME: &'static str = "passed";
 }
 
+struct Carried;
+impl Service for Carried {
+    const NAME: &'static str = "carried";
+}
+
 struct Node {
     tag: i64,
     give: Option<i64>,
@@ -41,6 +46,12 @@ struct Node {
     version: Option<String>,
     share: Option<String>,
     early: bool,
+    /// 多等幾次 poll 才起來。
+    slow: i64,
+    left: i64,
+    /// 沒帶到依賴時當成讀到壞值。
+    must: bool,
+    carry: bool,
 }
 
 fn build(value: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
@@ -61,6 +72,10 @@ fn build(value: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
         version: f.opt_str("version")?.map(str::to_string),
         share: f.opt_str("share")?.map(str::to_string),
         early: f.opt_bool("early")?.unwrap_or(false),
+        slow: f.opt_int("slow")?.unwrap_or(0),
+        left: 0,
+        must: f.opt_bool("must")?.unwrap_or(false),
+        carry: f.opt_bool("carry")?.unwrap_or(false),
     };
     f.finish()?;
     Ok(Box::new(node))
@@ -68,6 +83,7 @@ fn build(value: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
 
 impl Plugin for Node {
     fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
+        self.left = self.slow;
         if let (true, Some(v), Some(share)) = (self.early, self.give, &self.share) {
             cx.provide_shared(Counter(v), &Subject::parse(share).unwrap())?;
         }
@@ -76,6 +92,10 @@ impl Plugin for Node {
 
     fn poll(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
         if self.hang {
+            return Ok(Applied::Pending);
+        }
+        if self.left > 0 {
+            self.left -= 1;
             return Ok(Applied::Pending);
         }
         let seen = match self.need {
@@ -87,6 +107,7 @@ impl Plugin for Node {
         if let Some(v) = seen {
             SEEN.with(|s| s.borrow_mut().insert(self.tag, v));
         }
+        let seen = seen.or(self.must.then_some(-1));
         if self.boom || (!self.relay && !self.pass && seen.is_some_and(|v| v < 0)) {
             return Err("讀到壞值或設定叫它失敗".into());
         }
@@ -104,6 +125,9 @@ impl Plugin for Node {
         }
         if self.pass {
             cx.provide(Passed(seen.unwrap_or(0)))?;
+        }
+        if self.carry {
+            cx.provide(Carried)?;
         }
         Ok(Applied::Done)
     }
@@ -1667,4 +1691,647 @@ fn a_row_whose_own_config_changed_starts_without_its_wire() {
     k.drain_events();
     assert_eq!(commit(&mut k, &mut now, rows(READ_2)), Ok(()));
     assert_eq!(k.wires(), []);
+}
+
+fn required(row: Row) -> Row {
+    with_spec(row, |spec| spec.required = true)
+}
+
+fn optional(row: Row) -> Row {
+    with_spec(row, |spec| spec.inject.to_mut()[0].optional = true)
+}
+
+/// 起得比依賴它的列慢的提供者。
+fn slow_provider(name: &'static str, give: i64) -> Row {
+    let config = format!(r#"{{"give":{give},"slow":2}}"#);
+    node(name, Some("counter"), None, &config)
+}
+
+/// 選配依賴 `counter` 的中間列；沒帶到就轉出壞值。
+fn eager(tag: i64) -> Row {
+    let config = format!(r#"{{"need":"counter","relay":true,"must":true,"tag":{tag}}}"#);
+    optional(node(
+        "m",
+        Some("relayed"),
+        Some(("counter", false)),
+        &config,
+    ))
+}
+
+/// 一列一列加上去的樹：起點沒有誰是先不帶選配依賴起來的。
+fn grown(rows: &[Row]) -> (Booting, Instant) {
+    let (mut k, mut now) = booted(&[]);
+    for upto in 1..=rows.len() {
+        assert_eq!(commit(&mut k, &mut now, rows[..upto].to_vec()), Ok(()));
+    }
+    assert!(all_active(&k), "起點");
+    (k, now)
+}
+
+fn all_active(k: &Kernel) -> bool {
+    k.report().iter().all(|f| f.health == Health::Active)
+}
+
+/// 中間列只是選配依賴，提供者又起得慢：中間列先不帶它起來的那個樣子，下游的候選不該看到。
+#[test]
+fn a_good_provider_replaced_by_a_slow_good_one_reaches_the_rows_below_an_optional_one() {
+    let p = |give| slow_provider("p", give);
+    let c = || end("c", "relayed", 1);
+    let passing = || {
+        let config = r#"{"need":"relayed","pass":true,"must":true}"#;
+        optional(node("n", Some("passed"), Some(("relayed", false)), config))
+    };
+    let shared_to_team = |give: i64| {
+        let config = format!(r#"{{"give":{give},"slow":2,"share":"t"}}"#);
+        let p = node("p", Some("counter"), None, &config);
+        vec![p, owned("g", "t", vec![eager(5), c()])]
+    };
+    let cases: [(&str, Vec<Row>, Vec<Row>); 6] = [
+        (
+            "只有提供者換",
+            vec![p(1), eager(5), c()],
+            vec![p(2), eager(5), c()],
+        ),
+        (
+            "中間列也改了設定",
+            vec![p(1), eager(5), c()],
+            vec![p(2), eager(6), c()],
+        ),
+        (
+            "提供者換了列名",
+            vec![p(1), eager(5), c()],
+            vec![slow_provider("q", 2), eager(5), c()],
+        ),
+        (
+            "隔兩層選配",
+            vec![p(1), eager(5), passing(), end("c", "passed", 1)],
+            vec![p(2), eager(5), passing(), end("c", "passed", 1)],
+        ),
+        ("全部都是新加的", vec![], vec![c(), eager(5), p(2)]),
+        ("提供者共享給別的主體", shared_to_team(1), shared_to_team(2)),
+    ];
+    for (what, before, after) in cases {
+        let (mut k, mut now) = grown(&before);
+        for round in 1..=2 {
+            assert_eq!(
+                commit(&mut k, &mut now, after.clone()),
+                Ok(()),
+                "{what} 第 {round} 次"
+            );
+        }
+        assert!(all_active(&k), "{what}");
+        assert_eq!(value_seen(1), 2, "{what}");
+    }
+}
+
+/// 選配依賴的替代不會來：候選不帶它起來，不會等到退回。
+#[test]
+fn a_candidate_goes_on_without_an_optional_dependency_that_will_not_come() {
+    let q = || node("q", Some("passed"), None, r#"{"pass":true}"#);
+    let needs_q = || {
+        node(
+            "p",
+            Some("counter"),
+            Some(("passed", false)),
+            r#"{"give":2}"#,
+        )
+    };
+    let gives_nothing = || node("p", Some("counter"), None, "{}");
+    let m = |tag: i64| {
+        let config = format!(r#"{{"need":"counter","relay":true,"tag":{tag}}}"#);
+        optional(node(
+            "m",
+            Some("relayed"),
+            Some(("counter", false)),
+            &config,
+        ))
+    };
+    // 排在 `m` 前面、等不到 `m` 就掛失敗：先放行它就會整份退回。
+    let n = |tag: i64| {
+        let config = format!(r#"{{"need":"relayed","must":true,"tag":{tag}}}"#);
+        optional(node("n", None, Some(("relayed", false)), &config))
+    };
+    let cases: [(&str, Row, Health); 2] = [
+        ("替代停在等待", needs_q(), waiting("passed")),
+        ("替代起來了卻沒提供", gives_nothing(), Health::Active),
+    ];
+    for (what, replacement, expected) in cases {
+        let (mut k, mut now) = grown(&[q(), provider(1), m(1), n(2)]);
+        SEEN.with(|s| s.borrow_mut().clear());
+        let next = vec![replacement, n(4), m(3)];
+        assert_eq!(commit(&mut k, &mut now, next), Ok(()), "{what}");
+        assert_eq!(health(&k, "p"), expected, "{what}");
+        assert_eq!(health(&k, "m"), Health::Active, "{what}");
+        assert_eq!(health(&k, "n"), Health::Active, "{what}");
+        assert_eq!(
+            SEEN.with(|s| s.borrow().get(&3).copied()),
+            None,
+            "{what}：m 沒帶到"
+        );
+        assert_eq!(value_seen(4), 0, "{what}：n 帶到了 m");
+    }
+}
+
+/// 切換之後這兩列會互相讓對方重載、停不下來，啟動時就這樣掛的也是；這裡只看提交有結果。
+#[test]
+fn two_candidates_that_optionally_need_each_other_still_switch() {
+    let bare = node("m", Some("relayed"), None, r#"{"relay":true}"#);
+    let (mut k, now) = booted(&[provider(1), bare]);
+    let p = optional(node(
+        "p",
+        Some("counter"),
+        Some(("relayed", false)),
+        r#"{"give":2}"#,
+    ));
+    k.commit(&Tree::new(vec![p, optional(middle())])).unwrap();
+    let result = (0..50).find_map(|_| {
+        k.run(now);
+        k.drain_events().into_iter().find_map(|e| match e {
+            KernelEvent::Committed { .. } => Some(Ok(())),
+            KernelEvent::CommitFailed { error, .. } => Some(Err(error)),
+            _ => None,
+        })
+    });
+    assert_eq!(result, Some(Ok(())));
+}
+
+/// `c` 綁著改壞的提供者，又因為上游的提供者拿掉而會停在等待：它不試掛，提交照切。加回來就完整。
+#[test]
+fn a_row_that_will_wait_is_not_tried_on_another_broken_provider() {
+    let q = || node("q", Some("passed"), None, r#"{"pass":true}"#);
+    let relay_from = |tag: i64| {
+        let config = format!(r#"{{"need":"passed","relay":true,"tag":{tag}}}"#);
+        node("m", Some("relayed"), Some(("passed", false)), &config)
+    };
+    let carry = || {
+        let config = r#"{"need":"relayed","carry":true}"#;
+        node("n", Some("carried"), Some(("relayed", false)), config)
+    };
+    let both = |service: &'static str| {
+        with_spec(consumer(READ), |spec| {
+            spec.inject.to_mut().push(Inject::new(service))
+        })
+    };
+    type Case = (
+        &'static str,
+        Vec<Row>,
+        Vec<Row>,
+        Vec<(&'static str, Health)>,
+    );
+    let cases: [Case; 5] = [
+        (
+            "隔一層",
+            vec![relay_from(1), both("relayed")],
+            vec![relay_from(1), both("relayed")],
+            vec![("m", waiting("passed")), ("c", waiting("relayed"))],
+        ),
+        (
+            "隔一層，消費者在前",
+            vec![both("relayed"), relay_from(1)],
+            vec![both("relayed"), relay_from(1)],
+            vec![("m", waiting("passed")), ("c", waiting("relayed"))],
+        ),
+        (
+            "隔一層，中間列也改了設定",
+            vec![both("relayed"), relay_from(1)],
+            vec![both("relayed"), relay_from(2)],
+            vec![("m", waiting("passed")), ("c", waiting("relayed"))],
+        ),
+        (
+            "必掛的列",
+            vec![relay_from(1), required(both("relayed"))],
+            vec![relay_from(2), required(both("relayed"))],
+            vec![("m", waiting("passed")), ("c", waiting("relayed"))],
+        ),
+        (
+            "隔兩層",
+            vec![both("carried"), carry(), relay_from(1)],
+            vec![both("carried"), carry(), relay_from(1)],
+            vec![
+                ("m", waiting("passed")),
+                ("n", waiting("relayed")),
+                ("c", waiting("carried")),
+            ],
+        ),
+    ];
+    for (what, before, after, expected) in cases {
+        let before = [vec![q(), provider(1)], before].concat();
+        let (mut k, mut now) = booted(&before);
+        assert!(all_active(&k), "{what}：起點");
+        let c = find(&k, "c");
+        let after = [vec![provider(-1)], after].concat();
+        for round in 1..=2 {
+            assert_eq!(
+                commit(&mut k, &mut now, after.clone()),
+                Ok(()),
+                "{what} 第 {round} 次"
+            );
+            assert_eq!(find(&k, "c"), c, "{what}");
+            for (name, health_now) in &expected {
+                assert_eq!(health(&k, name), *health_now, "{what}：{name}");
+            }
+        }
+        assert_eq!(commit(&mut k, &mut now, before), Ok(()), "{what}：加回");
+        assert!(all_active(&k), "{what}：加回");
+    }
+}
+
+/// 替代給的版本不在依賴者要的範圍，對它就等於拿掉：它停在等待，其餘照切。
+#[test]
+fn a_replacement_outside_the_range_only_costs_the_row_that_cannot_take_it() {
+    for declared in [true, false] {
+        for is_required in [false, true] {
+            let what = format!("宣告的跟給的一樣={declared}，必掛={is_required}");
+            let tree = |give: i64, major: u64| {
+                let mut rows = ranged(give, &format!("{major}.0.0"), READ);
+                let c = rows.pop().unwrap();
+                let p = rows.pop().unwrap();
+                let p = with_spec(p, |spec| {
+                    if declared {
+                        spec.provides.to_mut()[0].version.major = major;
+                    }
+                });
+                let c = if is_required { required(c) } else { c };
+                vec![p, c]
+            };
+            let (mut k, mut now) = grown(&tree(1, 1));
+            let c = find(&k, "c");
+            for round in 1..=3 {
+                let result = commit(&mut k, &mut now, tree(2, 2));
+                assert_eq!(result, Ok(()), "{what} 第 {round} 次");
+                assert_eq!(health(&k, "p"), Health::Active, "{what}");
+                assert_eq!(health(&k, "c"), waiting("counter"), "{what}");
+            }
+            if declared {
+                assert_eq!(find(&k, "c"), c, "{what}：沒有試掛");
+            }
+        }
+    }
+}
+
+/// `m` 會因為版本不合停在等待，`e` 只是選配依賴 `m`、沒帶到就掛失敗：不拿它這個樣子來擋切換。
+#[test]
+fn a_row_below_one_that_loses_its_version_is_not_tried_without_it() {
+    let rows = |major: u64| {
+        let version = |spec: &mut Spec| spec.provides.to_mut()[0].version.major = major;
+        let p = ranged(1, &format!("{major}.0.0"), READ).swap_remove(0);
+        let m = with_spec(middle(), |spec| {
+            spec.inject.to_mut()[0].range = Some(Cow::Borrowed("^1.0.0"))
+        });
+        let e = node(
+            "e",
+            None,
+            Some(("relayed", false)),
+            r#"{"need":"relayed","must":true}"#,
+        );
+        vec![with_spec(p, version), m, optional(e)]
+    };
+    let (mut k, mut now) = grown(&rows(1));
+    let m = find(&k, "m");
+    assert_eq!(commit(&mut k, &mut now, rows(2)), Ok(()));
+    assert_eq!(find(&k, "m"), m);
+    assert_eq!(health(&k, "m"), waiting("counter"));
+}
+
+/// 版本不合的是選配依賴：不算停在等待，照樣用新的提供者試掛，只是不帶它。
+#[test]
+fn a_replacement_outside_the_range_of_an_optional_dependency_still_rebuilds_the_row() {
+    let rows = |give: i64, major: u64| {
+        let mut rows = ranged(give, &format!("{major}.0.0"), READ);
+        let c = optional(rows.pop().unwrap());
+        let version = |spec: &mut Spec| spec.provides.to_mut()[0].version.major = major;
+        vec![with_spec(rows.pop().unwrap(), version), c]
+    };
+    let (mut k, mut now) = booted(&rows(1, 1));
+    let c = find(&k, "c");
+    SEEN.with(|s| s.borrow_mut().clear());
+    assert_eq!(commit(&mut k, &mut now, rows(2, 2)), Ok(()));
+    assert_ne!(find(&k, "c"), c);
+    assert_eq!(health(&k, "c"), Health::Active);
+    assert_eq!(SEEN.with(|s| s.borrow().get(&1).copied()), None);
+}
+
+/// 接線指的那一列改壞了：候選接到替代、試掛就失敗，不會照切。
+#[test]
+fn a_wired_row_is_tried_on_the_replacement_of_the_row_it_is_wired_to() {
+    let rows = |give: i64| {
+        let config = format!(r#"{{"give":{give}}}"#);
+        vec![node("q", Some("counter"), None, &config), consumer(READ)]
+    };
+    let (mut k, mut now) = booted(&rows(1));
+    let (c, q) = (find(&k, "c"), find(&k, "q"));
+    k.wire(c, "counter", q).unwrap();
+    settle(&mut k, &mut now);
+    k.drain_events();
+    let error = commit(&mut k, &mut now, rows(-1)).expect_err("c 掛失敗");
+    assert!(blames(&error, "c"), "{error}");
+}
+
+/// 接線指的列換了列名：不接到新的那一列，分不出綁哪一個就停在等待。
+#[test]
+fn a_wire_does_not_follow_a_renamed_provider() {
+    let shared = || node("p", Some("counter"), None, r#"{"give":1,"share":"t"}"#);
+    let rows = |name: &'static str| {
+        let q = node(name, Some("counter"), None, r#"{"give":9}"#);
+        vec![shared(), owned("g", "t", vec![q, consumer(READ)])]
+    };
+    let (mut k, mut now) = booted(&rows("q"));
+    let (c, q) = (find(&k, "c"), find(&k, "q"));
+    k.wire(c, "counter", q).unwrap();
+    settle(&mut k, &mut now);
+    k.drain_events();
+    assert_eq!(commit(&mut k, &mut now, rows("q2")), Ok(()));
+    assert_eq!(health(&k, "c"), waiting("counter"));
+    assert_eq!(k.wires(), []);
+}
+
+/// 列宣告了、由它掛的子插件提供，替代不再宣告：算拿掉，必掛的依賴者原地停在等待。
+#[test]
+fn a_service_a_child_provides_counts_as_declared_when_its_row_declares_it() {
+    let version = Version {
+        major: 1,
+        minor: 0,
+        patch: 0,
+    };
+    let declared = with_spec(nest(1), |spec| {
+        spec.provides.to_mut().push(Provision {
+            name: "counter",
+            version,
+        })
+    });
+    let c = || required(consumer(READ));
+    let (mut k, mut now) = booted(&[declared, c()]);
+    let id = find(&k, "c");
+    let next = vec![node("nest", None, None, "{}"), c()];
+    assert_eq!(commit(&mut k, &mut now, next), Ok(()));
+    assert_eq!(find(&k, "c"), id);
+    assert_eq!(health(&k, "c"), waiting("counter"));
+}
+
+/// 沒宣告的提供者在換了擁有者的 group 裡：看的是 group 有替代，所以依賴者重建；新的 group 沒有它，就停在等待、照樣切換。
+#[test]
+fn an_undeclared_provider_follows_its_group_and_its_consumer_waits() {
+    let bare = node("p", None, None, r#"{"give":1}"#);
+    let c = || required(consumer(READ));
+    let (mut k, mut now) = booted(&[plain_group("g", vec![bare]), c()]);
+    let id = find(&k, "c");
+    let next = vec![owned("g", "t", vec![]), c()];
+    assert_eq!(commit(&mut k, &mut now, next), Ok(()));
+    assert_ne!(find(&k, "c"), id);
+    assert_eq!(health(&k, "c"), waiting("counter"));
+}
+
+/// 新的列在有自己擁有者的 group 裡：算頂替同一個 group 裡的提供者。
+#[test]
+fn a_provider_renamed_inside_an_owned_group_counts_as_replaced() {
+    let team = |p: Row| vec![owned("g", "t", vec![p, middle(), end("c", "relayed", 1)])];
+    let (mut k, mut now) = booted(&team(provider(1)));
+    let q = node("q", Some("counter"), None, r#"{"give":-1}"#);
+    let error = commit(&mut k, &mut now, team(q)).expect_err("c 掛失敗");
+    assert!(blames(&error, "c"), "{error}");
+}
+
+struct Ping;
+impl Event for Ping {
+    const NAME: &'static str = "test/ping";
+}
+
+/// 跟著重建的列留在清單上原來的位置：監聽者照清單順序被叫到。
+#[test]
+fn a_rebuilt_row_keeps_its_place_in_the_list() {
+    fn listener(name: &'static str, needs: Option<(&'static str, bool)>) -> Row {
+        struct Listens(String);
+        impl Plugin for Listens {
+            fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
+                let name = self.0.clone();
+                cx.on::<Ping>(move |_, _| {
+                    support::log(name.clone());
+                    Ok(())
+                })?;
+                Ok(Applied::Done)
+            }
+        }
+        let build = |config: &Value| -> Result<Box<dyn Plugin>, ConfigError> {
+            let name = config.get("name").and_then(Value::as_str).unwrap_or("");
+            Ok(Box::new(Listens(name.to_string())))
+        };
+        let config = format!(r#"{{"name":"{name}"}}"#);
+        with_spec(node(name, None, needs, &config), |spec| {
+            spec.build = nexus_host::kernel::Build::Fn(build)
+        })
+    }
+    let rows = |give| {
+        vec![
+            provider(give),
+            listener("x", None),
+            listener("y", Some(("counter", false))),
+            listener("z", None),
+        ]
+    };
+    let (mut k, mut now) = booted(&rows(1));
+    for give in [1, 2] {
+        assert_eq!(commit(&mut k, &mut now, rows(give)), Ok(()));
+        support::take_log();
+        k.emit(&Ping).unwrap();
+        assert_eq!(support::take_log(), ["x", "y", "z"], "{give}");
+    }
+}
+
+/// `c` 在等 `counter`，也要 `relayed`。`counter` 回來時 `m` 也要帶著它重載：`c` 等 `m` 重載完才起來，不會先綁上舊的樣子。
+#[test]
+fn a_waiting_row_starts_only_after_the_rows_above_it_reloaded() {
+    let c = || {
+        let config = r#"{"need":"relayed","tag":1}"#;
+        with_spec(node("c", None, Some(("counter", false)), config), |spec| {
+            spec.inject.to_mut().push(Inject::new("relayed"))
+        })
+    };
+    for (what, below) in [
+        ("消費者在前", vec![c(), eager(5)]),
+        ("消費者在後", vec![eager(5), c()]),
+    ] {
+        let (mut k, mut now) = booted(&below);
+        assert_eq!(health(&k, "c"), waiting("counter"), "{what}");
+        let back = [vec![provider(2)], below].concat();
+        assert_eq!(commit(&mut k, &mut now, back), Ok(()), "{what}");
+        assert!(all_active(&k), "{what}");
+        assert_eq!(value_seen(1), 2, "{what}");
+    }
+}
+
+/// `n` 等 `z`，`z` 缺的必要依賴要等 `m`，`m` 等一個不會來的：先放行 `m`，`n` 等得到 `z`。
+#[test]
+fn the_row_at_the_end_of_the_waiting_line_is_let_go_first() {
+    let must = |tag: i64| {
+        let config = format!(r#"{{"need":"passed","must":true,"tag":{tag}}}"#);
+        optional(node("n", None, Some(("passed", false)), &config))
+    };
+    let z = |tag: i64| {
+        let config = format!(r#"{{"need":"relayed","pass":true,"tag":{tag}}}"#);
+        node("z", Some("passed"), Some(("relayed", false)), &config)
+    };
+    let (mut k, mut now) = grown(&[provider(1), optional(middle()), z(1), must(2)]);
+    let gives_nothing = node("p", Some("counter"), None, "{}");
+    let next = vec![gives_nothing, must(4), z(3), optional(middle())];
+    assert_eq!(commit(&mut k, &mut now, next), Ok(()));
+    assert!(all_active(&k));
+    assert_eq!(value_seen(4), 0);
+}
+
+/// 放棄等選配依賴之後，還缺必要依賴的候選：照停在等待的規則算，提交不會沒有結果。
+#[test]
+fn a_candidate_that_also_lacks_a_required_dependency_does_not_hold_the_commit() {
+    let q = node("q", Some("passed"), None, r#"{"pass":true}"#);
+    fn needs_q(name: &'static str, provides: Option<&'static str>, config: &str) -> Row {
+        node(name, provides, Some(("passed", false)), config)
+    }
+    let m = |config: &str| {
+        with_spec(needs_q("m", None, config), |spec| {
+            spec.inject.to_mut().push(Inject::new("counter").optional())
+        })
+    };
+    let (mut k, mut now) = grown(&[q, provider(1), m("{}")]);
+    let next = vec![
+        needs_q("p", Some("counter"), r#"{"give":2}"#),
+        m(r#"{"tag":1}"#),
+    ];
+    assert_eq!(commit(&mut k, &mut now, next), Ok(()));
+    assert_eq!(health(&k, "p"), waiting("passed"));
+    assert_eq!(health(&k, "m"), waiting("passed"));
+}
+
+/// 綁不上的（別的主體的、自己提供的）不等：第一次 `run` 就開始 apply。
+#[test]
+fn a_candidate_does_not_wait_for_what_it_could_not_bind() {
+    let other = |give: i64| owned("o", "other", vec![slow_provider("p", give)]);
+    let own = |tag: i64| {
+        let config = format!(r#"{{"give":1,"tag":{tag}}}"#);
+        optional(node(
+            "w",
+            Some("counter"),
+            Some(("counter", false)),
+            &config,
+        ))
+    };
+    let reader = |tag: i64| {
+        let config = format!(r#"{{"tag":{tag}}}"#);
+        optional(node("w", None, Some(("counter", false)), &config))
+    };
+    for (what, before, after) in [
+        (
+            "別的主體的",
+            vec![other(1), reader(1)],
+            vec![other(2), reader(2)],
+        ),
+        // 另一列還在起，才分得出「在等」與「等不到、已經放行」。
+        ("自己提供的", vec![own(1), other(1)], vec![own(2), other(2)]),
+    ] {
+        let (mut k, now) = booted(&before);
+        let old = find(&k, "w");
+        k.commit(&Tree::new(after)).unwrap();
+        k.run(now);
+        let candidate = k
+            .report()
+            .into_iter()
+            .find(|f| f.name == "w" && f.id != old);
+        let health = candidate.expect("候選在樹上").health;
+        assert!(
+            !matches!(health, Health::Waiting { .. }),
+            "{what}：{health:?}"
+        );
+    }
+}
+
+/// 不在這次提交裡的列不等：它現在沒有選配依賴，重載也照樣不帶它起來。
+#[test]
+fn a_row_outside_the_commit_does_not_wait_for_a_new_optional_provider() {
+    let outside = || optional(node("o", None, Some(("counter", false)), READ));
+    let (mut k, mut now) = booted(&[outside()]);
+    let id = find(&k, "o");
+    let stuck = node("p", Some("counter"), None, r#"{"give":2,"hang":true}"#);
+    k.commit(&Tree::new(vec![stuck, outside()])).unwrap();
+    k.run(now);
+    k.revoke(&[id]);
+    for _ in 0..3 {
+        k.run(now);
+    }
+    assert_eq!(health(&k, "o"), Health::Active);
+    settle(&mut k, &mut now);
+}
+
+/// `p` 改壞了、不會停在等待，依賴它的列就要拿它試掛、整份退回。
+#[test]
+fn a_broken_replacement_that_does_start_is_always_tried() {
+    let bad = |needs, config: &str| node("p", Some("counter"), needs, config);
+    let r = || node("r", Some("relayed"), None, r#"{"relay":true}"#);
+    let on = |service, optional| {
+        let give = r#"{"give":-1}"#;
+        bad(Some((service, optional)), give)
+    };
+    let c = || consumer(READ);
+    let version = |minor: u64| {
+        let mut rows = ranged(1 - 2 * minor as i64, &format!("1.{minor}.0"), READ);
+        let p = with_spec(rows.remove(0), |spec| {
+            spec.provides.to_mut()[0].version.minor = minor
+        });
+        rows.insert(0, p);
+        rows
+    };
+    let was_needing = || {
+        let config = r#"{"give":1}"#;
+        vec![r(), bad(Some(("relayed", false)), config), c()]
+    };
+    let cases: [(&str, Vec<Row>, Vec<Row>); 5] = [
+        (
+            "選配依賴沒有人提供",
+            vec![provider(1), c()],
+            vec![on("passed", true), c()],
+        ),
+        (
+            "必要依賴由留下來的列提供",
+            vec![r(), provider(1), c()],
+            vec![r(), on("relayed", false), c()],
+        ),
+        (
+            "必要依賴由這次新加的列提供",
+            vec![provider(1), c()],
+            vec![r(), on("relayed", false), c()],
+        ),
+        (
+            "舊的那一份要的服務拿掉了，新的不要它",
+            was_needing(),
+            vec![provider(-1), c()],
+        ),
+        ("版本換了、還在範圍裡", version(0), version(1)),
+    ];
+    for (what, before, after) in cases {
+        let (mut k, mut now) = grown(&before);
+        let error = commit(&mut k, &mut now, after).expect_err(what);
+        assert!(blames(&error, "c"), "{what}：{error}");
+    }
+}
+
+/// 留下來的提供者在別的主體、沒有共享：對這次新掛的列不算有人提供，它會停在等待，下游不試掛。
+#[test]
+fn a_provider_out_of_reach_does_not_keep_a_new_row_from_waiting() {
+    let pass = |name| node(name, Some("passed"), None, r#"{"pass":true}"#);
+    let m = |tag: i64| {
+        let config = format!(r#"{{"need":"passed","relay":true,"tag":{tag}}}"#);
+        node("m", Some("relayed"), Some(("passed", false)), &config)
+    };
+    let c = || {
+        with_spec(consumer(READ), |spec| {
+            spec.inject.to_mut().push(Inject::new("relayed").optional())
+        })
+    };
+    let far = || owned("o", "other", vec![pass("q2")]);
+    let must = || {
+        let config = r#"{"need":"relayed","must":true}"#;
+        optional(node("e", None, Some(("relayed", false)), config))
+    };
+    let (mut k, mut now) = grown(&[pass("q"), far(), provider(1), m(1), c(), must()]);
+    let next = vec![far(), provider(2), m(2), c(), must()];
+    assert_eq!(commit(&mut k, &mut now, next), Ok(()));
+    assert_eq!(health(&k, "m"), waiting("passed"));
+    assert_eq!(value_seen(1), 2);
 }

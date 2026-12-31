@@ -18,8 +18,11 @@ import {
   RELOAD_CONSUMER_TOOL,
 } from './kernel-reload-consumer.fixture.js';
 import { RELOAD_GUARDED_CONSUMER_ID } from './kernel-reload-guarded-consumer.fixture.js';
+import { RELOAD_BOTH_ID } from './kernel-reload-both.fixture.js';
+import { RELOAD_EAGER_ID } from './kernel-reload-eager.fixture.js';
 import { RELOAD_END_ID, RELOAD_END_TOOL } from './kernel-reload-end.fixture.js';
 import { RELOAD_LATE_ID, RELOAD_LATE_TOOL } from './kernel-reload-late.fixture.js';
+import { RELOAD_NEXT_ID } from './kernel-reload-next.fixture.js';
 import { RELOAD_OPTIONAL_ID } from './kernel-reload-optional.fixture.js';
 import { BAD_LABEL, RELOAD_PICKY_ID } from './kernel-reload-picky.fixture.js';
 import { providerTool, RELOAD_PROVIDER_ID } from './kernel-reload-provider.fixture.js';
@@ -31,6 +34,7 @@ import {
   stopWatching,
   watchSession,
 } from './kernel-reload-relay.fixture.js';
+import { RELOAD_SECOND_ID } from './kernel-reload-second.fixture.js';
 import { armStall, RELOAD_STALL_ID } from './kernel-reload-stall.fixture.js';
 import { RELOAD_ROW_ID, reloadCommand, reloadTool } from './kernel-reload-row.fixture.js';
 import { SERVICE_PROVIDER_ID } from './kernel-service-provider.fixture.js';
@@ -58,6 +62,10 @@ const MODULES: Readonly<Record<string, string>> = {
   [RELOAD_LATE_ID]: import.meta.resolve('./kernel-reload-late.fixture.ts'),
   [RELOAD_RELAY_ID]: RELAY_MODULE,
   [RELOAD_END_ID]: import.meta.resolve('./kernel-reload-end.fixture.ts'),
+  [RELOAD_EAGER_ID]: import.meta.resolve('./kernel-reload-eager.fixture.ts'),
+  [RELOAD_SECOND_ID]: import.meta.resolve('./kernel-reload-second.fixture.ts'),
+  [RELOAD_BOTH_ID]: import.meta.resolve('./kernel-reload-both.fixture.ts'),
+  [RELOAD_NEXT_ID]: import.meta.resolve('./kernel-reload-next.fixture.ts'),
   'session-persistence': '@nexus/core/session-persistence',
   goal: '@nexus/plugin-goal',
 };
@@ -699,6 +707,60 @@ describe.skipIf(BIN === undefined)(
         expect(one.reported(RELOAD_ROW_ID, 'applied')).toBe(steady);
       });
 
+      it('起得慢的提供者換成另一份好的，中間列只是選配依賴它：每一次都完整', async () => {
+        const one = await boot();
+        const all = (label: string) => ({
+          [RELOAD_PROVIDER_ID]: { label, delayMs: 80 },
+          [RELOAD_EAGER_ID]: {},
+          [RELOAD_END_ID]: {},
+        });
+        expect(droppedOf(await one.list({ [RELOAD_PROVIDER_ID]: { label: 'a' } }))).toEqual([]);
+        for (const label of ['a', 'b', 'b', 'c', 'a']) {
+          expect(droppedOf(await one.list(all(label))), label).toEqual([]);
+          expect(registered(one, RELOAD_END_ID).tools, label).toEqual([RELOAD_END_TOOL]);
+        }
+      });
+
+      it('拿掉一個提供者、同一次另一個改壞：隔一層依賴它的列停在等待，其餘照常；加回就完整', async () => {
+        const one = await boot();
+        const rest = (label: string) => ({
+          [RELOAD_SECOND_ID]: { label },
+          [RELOAD_RELAY_ID]: {},
+          [RELOAD_BOTH_ID]: {},
+          [RELOAD_STALL_ID]: {},
+          [RELOAD_ROW_ID]: { label: 'x' },
+        });
+        const all = { [RELOAD_PROVIDER_ID]: { label: 'a' }, ...rest('a') };
+        expect(droppedOf(await one.list(all))).toEqual([]);
+        for (const thread of [1, 2, 3]) {
+          const list = await one.list(rest(BAD_LABEL));
+          expect(list.dropped, `第 ${String(thread)} 條`).toMatchObject([
+            { id: RELOAD_RELAY_ID, stage: 'requires' },
+            { id: RELOAD_BOTH_ID, stage: 'requires' },
+          ]);
+          expect(list.dropped[0]?.message).toContain('kernelGreeter');
+          expect(list.dropped[1]?.message).toContain(RELAY_SERVICE);
+          expect(registered(one, RELOAD_ROW_ID)).toEqual(ofLabel('x'));
+        }
+        expect(droppedOf(await one.list(all))).toEqual([]);
+      });
+
+      it('提供者換成依賴者不收的版本：只少那一列，對話照開；換回來就完整', async () => {
+        const one = await boot();
+        const rest = withStall({ [RELOAD_PICKY_ID]: {}, [RELOAD_ROW_ID]: { label: 'x' } });
+        const good = { [RELOAD_PROVIDER_ID]: { label: 'a' }, ...rest };
+        expect(droppedOf(await one.list(good))).toEqual([]);
+        for (const thread of [1, 2, 3]) {
+          const list = await one.list({ [RELOAD_NEXT_ID]: {}, ...rest });
+          expect(list.dropped, `第 ${String(thread)} 條`).toMatchObject([
+            { id: RELOAD_PICKY_ID, stage: 'requires' },
+          ]);
+          expect(() => auditStartupEntries(list, { live: false })).not.toThrow();
+          expect(registered(one, RELOAD_ROW_ID)).toEqual(ofLabel('x'));
+        }
+        expect(droppedOf(await one.list(good))).toEqual([]);
+      });
+
       it('新舊兩份同時起著：工具、命令、閘門、服務同名都不撞，開著的會話寫鎖不用讓、兩份都落得了盤', async () => {
         const one = await boot();
         const dir = mkdtempSync(join(tmpdir(), 'nexus-kernel-durable-'));
@@ -741,14 +803,11 @@ describe.skipIf(BIN === undefined)(
       });
     });
 
-    describe('新加的列依賴剛換設定的提供者', () => {
+    describe('選配依賴的提供者後來才加', () => {
       it('第一次沒帶到依賴掛得上、第二次帶著它 `apply` 失敗：dropped 有它的原因', async () => {
         const one = await boot();
-        await one.list({ [SERVICE_PROVIDER_ID]: {} });
-        const list = await one.list({
-          [SERVICE_PROVIDER_ID]: { omit: false },
-          [RELOAD_OPTIONAL_ID]: {},
-        });
+        await one.list({ [RELOAD_OPTIONAL_ID]: {} });
+        const list = await one.list({ [SERVICE_PROVIDER_ID]: {}, [RELOAD_OPTIONAL_ID]: {} });
         expect(one.reported(RELOAD_OPTIONAL_ID, 'applied')).toBe(1);
         expect(list.dropped.find((row) => row.id === RELOAD_OPTIONAL_ID)?.message).toContain(
           '第二次掛上時壞了',

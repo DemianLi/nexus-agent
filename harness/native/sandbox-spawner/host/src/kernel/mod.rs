@@ -583,7 +583,7 @@ pub enum KernelEvent {
     Committed { commit: CommitId },
     /// 這次提交的候選有失敗、或沒能穩定成 ACTIVE：候選收掉，舊版沒動。
     CommitFailed { commit: CommitId, error: String },
-    /// 一次推進做到 [`Limits::max_steps`] 步還有剩，剩下的留到下一次推進。`run` 裡推進兩次，所以一次 `run` 最多送兩筆。
+    /// 一次推進做到 [`Limits::max_steps`] 步還有剩，剩下的留到下一次推進。`run` 裡推進不只一次，所以一次 `run` 可能送不只一筆。
     Overrun,
     /// 換樹之後連續 [`Limits::tree`] 沒有一列往前走、整棵樹還沒收斂（[`Kernel::tree_stuck`]，組合行程判、組合行程送）。`fibers` 是那時還沒收斂的列；
     /// 送完這一筆組合行程就殺葉子。
