@@ -87,7 +87,7 @@ class CheckTest(RepoCase):
             ('同一行更後面的 SHA 不是它的', '`references/cordis` `a1b2c3d4`；nexus 是 `9c1f7018`'),
             ('中間隔了別的字', '`references/cordis` 對 nexus `9c1f7018`'),
             ('下一行的 SHA 不是它的', '`references/cordis`\n`9c1f7018`'),
-            ('別的專案', '`references/deepseek-harness/a.ts:999`、`references/cordis-old` `9c1f7018`'),
+            ('別的專案', '`references/other-project/a.ts:999`、`references/cordis-old` `9c1f7018`'),
         ):
             with self.subTest(case):
                 self.put(doc=DOC + extra + '\n')
