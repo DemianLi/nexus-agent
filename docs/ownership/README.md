@@ -54,10 +54,10 @@
 | `langsmith` | 0.9.0 | MIT | langchain-ai | LangChain |
 | `negotiator` | 1.1.0 | MIT | jshttp | — |
 | `openai` | 7.5.0 | Apache-2.0 | openai | OpenAI |
-| `semver` | 7.8.5 | ISC | npm | GitHub Inc. |
+| `semver` | 7.8.6 | ISC | npm | GitHub Inc. |
 | `sharp` | 0.35.5 | Apache-2.0 | lovell | Lovell Fuller |
 | `undici` | 8.12.3 | MIT | nodejs | — |
-| `ws` | 8.23.0 | MIT | websockets | Einar Otto Stangvik |
+| `ws` | 8.23.4 | MIT | websockets | Einar Otto Stangvik |
 | `yaml` | 2.9.1 | ISC | eemeli | Eemeli Aro |
 | `zod` | 4.6.7 | MIT | colinhacks | Colin McDonnell |
 <!-- direct-deps:npm-ship:end -->
