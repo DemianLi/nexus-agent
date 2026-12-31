@@ -52,7 +52,7 @@
 
 **能力授權（已合併；列 B3、B4、B6、B17；程式在 `kernel/grant.rs`）**：授權以字串為鍵（服務名、方法名），身分是呼叫它的 fiber，不發可以傳來傳去的 handle 值。
 
-- **政策表**（`Kernel::set_policy`）：誰（插件名加主體前綴，或宿主）能對哪個服務（可再限定提供者那一列）做什麼。沒裝時綁定與讀服務只看擁有者；裝了之後沒列到的一律拒絕，同一組有多列時取最前面那一列。只能在掛任何插件之前裝。綁定時、宿主讀服務時與每次 `authorize` 都查。宿主讀服務與 `authorize` 這兩處由 [`kernel_policy_table.rs`](../../harness/native/sandbox-spawner/host/tests/kernel_policy_table.rs) 的 `every_small_policy_table_answers_like_the_model` 守著：在固定的一組插件名、服務名、提供者名、主體前綴與兩種樹形裡，窮舉兩列以內的表；範圍以外的名字、樹形與三列以上的表沒有窮舉。綁定時那一處由 [`kernel_grant.rs`](../../harness/native/sandbox-spawner/host/tests/kernel_grant.rs) 守著。
+- **政策表**（`Kernel::set_policy`）：誰（插件名加主體前綴，或宿主）能對哪個服務（可再限定提供者那一列）做什麼。沒裝時綁定與讀服務只看擁有者；裝了之後沒列到的一律拒絕，同一組有多列時取最前面那一列。只能在掛任何插件之前裝。綁定時、宿主讀服務時與每次 `authorize` 都查。宿主用 `Kernel::service` 讀服務，與 `Kernel::authorize`，由 [`kernel_policy_table.rs`](../../harness/native/sandbox-spawner/host/tests/kernel_policy_table.rs) 的 `every_small_policy_table_answers_like_the_model` 守著：在固定的一組插件名、服務名、提供者名、主體前綴與兩種樹形裡，窮舉兩列以內、`Scope` 只限方法的表；範圍以外的名字、前綴、樹形與三列以上的表沒有窮舉。宿主照名字取的 `Kernel::remote` 與 `Kernel::for_each_remote` 不在這條測試裡（#4713）。綁定時那一處由 [`kernel_grant.rs`](../../harness/native/sandbox-spawner/host/tests/kernel_grant.rs) 守著。
 - **綁定參數**：範圍 `Scope` 是方法、路徑前綴與具名配額，取代 `intercept`。`authorize(消費者, 服務名, 方法)` 通過時把這次呼叫的範圍交回呼叫它的人；把範圍送到提供者手上還沒接。方法在範圍外回 `Denied`、送一筆 `AccessDenied`。
 - **比到哪裡**：只有走 `authorize` 的呼叫比到方法。`Cx::service` 與宿主的 `Kernel::service_for` 拿到的是型別值，授權單位是整個服務；宿主的 `Remote` 呼叫分派與葉子橋還沒接 `authorize`。
 - **子插件**：政策表只認宿主組出來的列（往上每一層都是根或 group）。插件掛的子插件（包括它 `load` 的列）只有父用 `Cx::delegate` 明確給它的授權；它自己宣告的 `inject` 在裝了政策表時綁不到；`authorize` 對它不論有沒有裝政策表都只看委派。
