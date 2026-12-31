@@ -151,13 +151,13 @@ impl Fiber {
         }
     }
 
-    fn optional(&self, name: &str) -> bool {
+    pub fn optional(&self, name: &str) -> bool {
         self.spec
             .as_ref()
             .is_some_and(|spec| spec.inject.iter().any(|i| i.optional && i.name == name))
     }
 
-    fn provisions(&self) -> impl Iterator<Item = u64> + '_ {
+    pub fn provisions(&self) -> impl Iterator<Item = u64> + '_ {
         self.entries.iter().filter_map(|e| match e {
             Entry::Provision(uid) => Some(*uid),
             _ => None,

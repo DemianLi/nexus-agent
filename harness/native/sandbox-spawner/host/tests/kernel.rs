@@ -314,7 +314,8 @@ fn a_new_provider_epoch_reloads_the_dependent() {
             row(&CONSUMER, r#"{"tag":"c","read":true}"#),
         ],
     );
-    assert_eq!(k.state(c), Some(State::Active), "依賴者沒變的列沒換 fiber");
+    assert_eq!(k.state(c), None, "依賴者跟著重建，舊的收掉");
+    assert_eq!(k.state(find(&k, "consumer")), Some(State::Active));
     let log = take_log();
     assert!(log.contains(&"c:read:2".to_string()), "{log:?}");
     let c_dispose = log.iter().position(|l| l.starts_with("c:dispose")).unwrap();

@@ -2,9 +2,12 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { attachSessionPersistence, SessionRegistry } from '@nexus/core';
+import { SessionAlreadyOwnedError } from '@nexus/core/session-files';
 import { PairClient } from '@nexus/host-bridge';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { openJsonlSessionStore } from './jsonl-session-store.js';
 import { BIN, Composition, until } from './kernel-composition-testkit.js';
 import { createKernelLeaf } from './kernel-leaf-host.js';
 import { RELOAD_GUARD_ID } from './kernel-reload-guard.fixture.js';
@@ -15,10 +18,19 @@ import {
   RELOAD_CONSUMER_TOOL,
 } from './kernel-reload-consumer.fixture.js';
 import { RELOAD_GUARDED_CONSUMER_ID } from './kernel-reload-guarded-consumer.fixture.js';
+import { RELOAD_END_ID, RELOAD_END_TOOL } from './kernel-reload-end.fixture.js';
 import { RELOAD_LATE_ID, RELOAD_LATE_TOOL } from './kernel-reload-late.fixture.js';
 import { RELOAD_OPTIONAL_ID } from './kernel-reload-optional.fixture.js';
 import { BAD_LABEL, RELOAD_PICKY_ID } from './kernel-reload-picky.fixture.js';
-import { RELOAD_PROVIDER_ID } from './kernel-reload-provider.fixture.js';
+import { providerTool, RELOAD_PROVIDER_ID } from './kernel-reload-provider.fixture.js';
+import {
+  RELAY_COMMAND,
+  RELAY_SERVICE,
+  RELAY_TOOL,
+  RELOAD_RELAY_ID,
+  stopWatching,
+  watchSession,
+} from './kernel-reload-relay.fixture.js';
 import { armStall, RELOAD_STALL_ID } from './kernel-reload-stall.fixture.js';
 import { RELOAD_ROW_ID, reloadCommand, reloadTool } from './kernel-reload-row.fixture.js';
 import { SERVICE_PROVIDER_ID } from './kernel-service-provider.fixture.js';
@@ -30,6 +42,7 @@ import type { LoadedPluginConfig } from './plugin-config.js';
 import { auditStartupEntries, optionalEntriesOf } from './startup-audit.js';
 
 const ROW_MODULE = import.meta.resolve('./kernel-reload-row.fixture.ts');
+const RELAY_MODULE = import.meta.resolve('./kernel-reload-relay.fixture.ts');
 const MODULES: Readonly<Record<string, string>> = {
   [RELOAD_STALL_ID]: import.meta.resolve('./kernel-reload-stall.fixture.ts'),
   [RELOAD_ROW_ID]: ROW_MODULE,
@@ -43,6 +56,9 @@ const MODULES: Readonly<Record<string, string>> = {
   [RELOAD_OPTIONAL_ID]: import.meta.resolve('./kernel-reload-optional.fixture.ts'),
   'reload-latecall': import.meta.resolve('./kernel-reload-latecall.fixture.ts'),
   [RELOAD_LATE_ID]: import.meta.resolve('./kernel-reload-late.fixture.ts'),
+  [RELOAD_RELAY_ID]: RELAY_MODULE,
+  [RELOAD_END_ID]: import.meta.resolve('./kernel-reload-end.fixture.ts'),
+  'session-persistence': '@nexus/core/session-persistence',
   goal: '@nexus/plugin-goal',
 };
 
@@ -75,7 +91,7 @@ async function boot(existing?: Composition): Promise<Booted> {
   const composition = existing ?? (await Composition.start(kernelTreeDocument()));
   const shaken = composition.log().split('葉子握手成功').length;
   existing?.announceLeaf();
-  const root = createLeafRoot({ toolGateGrants: new Set([ROW_MODULE]) });
+  const root = createLeafRoot({ toolGateGrants: new Set([ROW_MODULE, RELAY_MODULE]) });
   const logs: string[] = [];
   if (existing !== undefined) {
     // 真的對話行程在接橋之前讀過一次清單，認得舊列的模組；這裡直接交給它。
@@ -560,15 +576,13 @@ describe.skipIf(BIN === undefined)(
         expect(registered(one, RELOAD_CONSUMER_ID).tools).toEqual([]);
       });
 
-      it('提供者換設定、依賴它的列重掛失敗：原因進 dropped', async () => {
+      it('提供者加回來、等著它的列重掛失敗：原因進 dropped', async () => {
         const one = await boot();
-        const both = (provider: object) => ({
-          [SERVICE_PROVIDER_ID]: provider,
-          [RELOAD_CONSUMER_ID]: {},
-        });
-        await one.list(both({}));
+        const both = { [SERVICE_PROVIDER_ID]: {}, [RELOAD_CONSUMER_ID]: {} };
+        await one.list(both);
+        await one.list({ [RELOAD_CONSUMER_ID]: {} });
         const apply = holdNextApply();
-        const reading = one.list(both({ omit: false }));
+        const reading = one.list(both);
         await apply.reached;
         apply.fail('重掛時壞了');
         const list = await reading;
@@ -577,6 +591,8 @@ describe.skipIf(BIN === undefined)(
       });
     });
 
+    // 壞的提供者要在、依賴它的列要掛失敗：先拿掉提供者，讓依賴它的列停在等待，再加回壞的。
+    // 直接把起著的提供者改壞會整份退回，走不到這個起點。
     describe('改壞的提供者從清單拿掉（#4412）', () => {
       const withoutProvider = (consumer: string) =>
         withStall({ [RELOAD_ROW_ID]: { label: 'x' }, [consumer]: {} });
@@ -593,6 +609,7 @@ describe.skipIf(BIN === undefined)(
       it('再開三條都開得了，只少它與依賴它的列，日誌指名缺的服務一次；加回好的就恢復', async () => {
         const one = await boot();
         expect(droppedOf(await one.list(withProvider('a', RELOAD_PICKY_ID)))).toEqual([]);
+        await one.list(withoutProvider(RELOAD_PICKY_ID));
         const broken = await one.list(withProvider(BAD_LABEL, RELOAD_PICKY_ID));
         expect(broken.dropped.map((row) => row.id)).toEqual([RELOAD_PICKY_ID]);
 
@@ -625,7 +642,9 @@ describe.skipIf(BIN === undefined)(
         expect(droppedOf(await one.list(withProvider('a', RELOAD_GUARDED_CONSUMER_ID)))).toEqual(
           [],
         );
-        await one.list(withProvider(BAD_LABEL, RELOAD_GUARDED_CONSUMER_ID));
+        await one.list(withoutProvider(RELOAD_GUARDED_CONSUMER_ID));
+        const broken = await one.list(withProvider(BAD_LABEL, RELOAD_GUARDED_CONSUMER_ID));
+        expect(broken.dropped.map((row) => row.id)).toEqual([RELOAD_GUARDED_CONSUMER_ID]);
         const gone = await one.list(withoutProvider(RELOAD_GUARDED_CONSUMER_ID));
         expect(gone.dropped).toMatchObject([{ id: RELOAD_GUARDED_CONSUMER_ID, fatal: true }]);
         expect(gone.dropped[0]?.message).toContain('kernelGreeter');
@@ -647,6 +666,78 @@ describe.skipIf(BIN === undefined)(
           RELOAD_PICKY_ID,
         ]);
         expect(list.dropped[0]?.message).toContain(`沒有穩定成 ACTIVE：${RELOAD_PICKY_ID}`);
+      });
+    });
+
+    describe('提供者換設定，依賴它的列連帶重建（#4406）', () => {
+      const chain = (label: string) => ({
+        [RELOAD_PROVIDER_ID]: { label },
+        [RELOAD_RELAY_ID]: {},
+        [RELOAD_END_ID]: {},
+      });
+
+      it('改壞整份退回、訊息指名掛失敗的那一列，開著的照舊；改回或換一份好的都完整，不用重啟', async () => {
+        const one = await boot();
+        const all = { ...chain('a'), [RELOAD_ROW_ID]: { label: 'x' }, [RELOAD_STALL_ID]: {} };
+        expect(droppedOf(await one.list(all))).toEqual([]);
+        const steady = one.reported(RELOAD_ROW_ID, 'applied');
+        const before = Object.keys(all).map((id) => registered(one, id));
+        for (const thread of [1, 2]) {
+          const bad = await one.list({ ...all, ...chain(BAD_LABEL) });
+          expect(bad.dropped.map((row) => row.id).sort()).toEqual(Object.keys(all).sort());
+          for (const { message } of bad.dropped) {
+            expect(message, `第 ${String(thread)} 條`).toContain(`${RELOAD_END_ID}：`);
+          }
+          expect(Object.keys(all).map((id) => registered(one, id))).toEqual(before);
+        }
+        for (const label of ['a', 'b']) {
+          expect(droppedOf(await one.list({ ...all, ...chain(label) })), label).toEqual([]);
+          expect(registered(one, RELOAD_END_ID).tools).toEqual([RELOAD_END_TOOL]);
+          expect(registered(one, RELOAD_PROVIDER_ID).tools).toEqual([providerTool(label)]);
+        }
+        // 沒有依賴它的列兩次換設定都沒被重掛。
+        expect(one.reported(RELOAD_ROW_ID, 'applied')).toBe(steady);
+      });
+
+      it('新舊兩份同時起著：工具、命令、閘門、服務同名都不撞，開著的會話寫鎖不用讓、兩份都落得了盤', async () => {
+        const one = await boot();
+        const dir = mkdtempSync(join(tmpdir(), 'nexus-kernel-durable-'));
+        dirs.push(dir);
+        const openStore = () => openJsonlSessionStore({ directory: dir, warn: () => undefined });
+        const store = openStore();
+        one.root.tree.bindDurableStore(store);
+        const sessions = new SessionRegistry('open-thread');
+        const persistence = attachSessionPersistence(sessions, store);
+        const undo = one.root.tree.threadSessions.register(sessions);
+        booted.push({
+          async close() {
+            stopWatching();
+            undo();
+            await persistence.dispose();
+          },
+        });
+        sessions.root.append('turn/start', { kind: 'message', text: '問。' });
+        const seen = watchSession(sessions.root);
+        const list = (label: string) => one.list({ 'session-persistence': {}, ...chain(label) });
+        const relay = {
+          tools: [RELAY_TOOL],
+          gates: 1,
+          commands: [RELAY_COMMAND],
+        };
+        expect(droppedOf(await list('a'))).toEqual([]);
+        // 寫鎖真的有人握著：另一個 store 續接不了同一份。
+        await expect(openStore().resume('open-thread')).rejects.toThrow(SessionAlreadyOwnedError);
+        expect(registered(one, RELOAD_RELAY_ID)).toEqual(relay);
+
+        sessions.root.append('turn/end', {});
+        expect(droppedOf(await list('b'))).toEqual([]);
+        expect(seen.mounted).toHaveLength(2);
+        expect(seen.mostAlive).toBe(2);
+        expect(registered(one, RELOAD_RELAY_ID)).toEqual(relay);
+        expect(registered(one, RELOAD_END_ID).tools).toEqual([RELOAD_END_TOOL]);
+        expect(one.root.tree.kernelServices(RELOAD_RELAY_ID)).toEqual([RELAY_SERVICE]);
+        expect(seen.mounted[1]!.greet('')).toMatch(/^b/u);
+        await expect(openStore().resume('open-thread')).rejects.toThrow(SessionAlreadyOwnedError);
       });
     });
 

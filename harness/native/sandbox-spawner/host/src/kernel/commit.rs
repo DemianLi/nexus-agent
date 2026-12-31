@@ -13,7 +13,9 @@
 //!
 //! 樹上同一層的列用名字加「第幾個同名的」對上：
 //!
-//! - 設定與插件都沒變的列不動（失敗或自我停用的除外：提交再要這一列，就建候選頂替它）。
+//! - 設定與插件都沒變的列不動。例外有兩種：失敗或自我停用的，提交再要這一列，就建候選頂替它；直接或間接綁著這次換掉的提供者的
+//!   （選配依賴也算），切換後本來就要重掛，所以同一次就建候選，用新的提供者試掛。
+//!   提供者只是拿掉、沒有列頂替的，依賴它的列不建候選，切換後原地停在等待。
 //! - 變了的列建一個候選 fiber，跟舊 fiber 並存，各自照平常的規則 apply。候選提供的服務先暫存：讀得到，但名字表仍指著舊提供者，
 //!   同一次提交的其他候選看得到它。舊 fiber 在候選健康之前一個狀態都不動。
 //!   正在換掉的舊提供者，在有同一個主體的候選宣告提供同一個名字（[`Spec::provides`]）時，綁得到它的其他候選等替代 ACTIVE 才解析這個名字（選配依賴先不帶它 apply）。
@@ -39,7 +41,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use super::binding::Subject;
-use super::fiber::{Entry, Placement};
+use super::fiber::{Entry, Fiber, Placement};
 use super::service::Impl;
 use super::{
     ConfigError, FiberId, FiberReport, Health, Kernel, KernelError, KernelEvent, Plugin, Reject,
@@ -102,11 +104,21 @@ enum Fresh {
     },
 }
 
+/// 設定與插件都沒變的列。
+struct Kept {
+    id: FiberId,
+    row: u32,
+    /// 要跟著重建時拿來建候選的；group 沒有，它底下的列各自比。
+    fresh: Option<Fresh>,
+}
+
 #[derive(Default)]
 struct Plan {
     adds: Vec<(FiberId, u32, Fresh)>,
     replaces: Vec<(FiberId, u32, Fresh)>,
-    kept_rows: Vec<(FiberId, u32)>,
+    /// `replaces` 裡因為提供者換掉才跟著重建的。
+    rebuilt: HashSet<FiberId>,
+    kept_rows: Vec<Kept>,
     removes: Vec<FiberId>,
     groups: Vec<(FiberId, Vec<Row>)>,
     levels: Vec<(FiberId, Vec<Row>)>,
@@ -116,6 +128,8 @@ pub(crate) struct Commit {
     pub id: u64,
     roots: Vec<FiberId>,
     doomed: Vec<FiberId>,
+    /// 換掉的列：舊 fiber 與頂替它的候選。
+    successors: HashMap<FiberId, FiberId>,
     kept_rows: Vec<(FiberId, u32)>,
     groups: Vec<(FiberId, Vec<Row>)>,
     levels: Vec<(FiberId, Vec<Row>)>,
@@ -181,25 +195,31 @@ impl Kernel {
                 });
             }
         }
+        self.rebuild_dependents(&mut plan);
 
         self.next_commit += 1;
         let id = self.next_commit;
         let mut roots = Vec::new();
         let mut doomed = Vec::new();
+        let mut successors = HashMap::new();
         for (parent, row, fresh) in plan.adds {
             roots.push(self.mount_candidate(parent, row, fresh, id));
         }
         for (old, row, fresh) in plan.replaces {
             let parent = self.fiber(old).and_then(|f| f.parent).unwrap_or(root);
-            roots.push(self.mount_candidate(parent, row, fresh, id));
+            let candidate = self.mount_candidate(parent, row, fresh, id);
+            successors.insert(old, candidate);
+            roots.push(candidate);
             doomed.push(old);
         }
         doomed.extend(plan.removes);
+        self.carry_wires(&plan.rebuilt, &successors, &doomed);
         self.commit = Some(Commit {
             id,
             roots,
             doomed,
-            kept_rows: plan.kept_rows,
+            successors,
+            kept_rows: plan.kept_rows.iter().map(|k| (k.id, k.row)).collect(),
             groups: plan.groups,
             levels: plan.levels,
             staged: HashMap::new(),
@@ -251,7 +271,11 @@ impl Kernel {
                     match matched {
                         Some(old) if self.unchanged(old, &spec, config) => {
                             used.insert(old);
-                            plan.kept_rows.push((old, index));
+                            plan.kept_rows.push(Kept {
+                                id: old,
+                                row: index,
+                                fresh: Some(fresh),
+                            });
                         }
                         Some(old) => {
                             used.insert(old);
@@ -269,7 +293,11 @@ impl Kernel {
                             .is_some_and(|f| f.group_rows.is_some() && f.owner == *owner) =>
                     {
                         used.insert(old);
-                        plan.kept_rows.push((old, index));
+                        plan.kept_rows.push(Kept {
+                            id: old,
+                            row: index,
+                            fresh: None,
+                        });
                         self.plan_level(old, rows, &format!("{here}/"), plan)?;
                         plan.groups.push((old, rows.clone()));
                     }
@@ -305,6 +333,124 @@ impl Kernel {
             .extend(existing.into_iter().filter(|id| !used.contains(id)));
         plan.levels.push((parent, rows.to_vec()));
         Ok(())
+    }
+
+    /// 沒變的列裡，切換後會因為綁著的提供者換掉而重掛的，改成這次就建候選。照現在實際的綁定一層一層往外推；
+    /// 必要依賴同時有被拿掉的列不算，它切換後是停在等待、不是重掛。
+    fn rebuild_dependents(&self, plan: &mut Plan) {
+        loop {
+            let (replaced, gone) = self.outgoing_services(plan);
+            let (more, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut plan.kept_rows)
+                .into_iter()
+                .partition(|kept| {
+                    self.fiber(kept.id).is_some_and(|f| {
+                        f.committed.iter().any(|(_, uid)| replaced.contains(uid))
+                            && !f
+                                .committed
+                                .iter()
+                                .any(|(name, uid)| gone.contains(uid) && !f.optional(name))
+                    })
+                });
+            plan.kept_rows = rest;
+            if more.is_empty() {
+                return;
+            }
+            for Kept { id, row, fresh } in more {
+                plan.rebuilt.insert(id);
+                plan.replaces.extend(fresh.map(|fresh| (id, row, fresh)));
+            }
+        }
+    }
+
+    /// 這次要收掉的實體，分成「換掉」與「拿掉」。換掉：新掛的列在同一個主體宣告提供同名服務；提供它的那一列沒宣告過的
+    /// （含那一列自己掛的子插件提供的），看那一列有沒有替代。
+    fn outgoing_services(&self, plan: &Plan) -> (HashSet<u64>, HashSet<u64>) {
+        let mut offered: HashSet<(&'static str, Subject)> = HashSet::new();
+        for (parent, _, fresh) in &plan.adds {
+            self.offered_by(*parent, fresh, &mut offered);
+        }
+        for (old, _, fresh) in &plan.replaces {
+            if let Some(parent) = self.fiber(*old).and_then(|f| f.parent) {
+                self.offered_by(parent, fresh, &mut offered);
+            }
+        }
+        let (mut replaced, mut gone) = (HashSet::new(), HashSet::new());
+        let roots = plan
+            .replaces
+            .iter()
+            .map(|(old, _, _)| (*old, true))
+            .chain(plan.removes.iter().map(|old| (*old, false)));
+        for (root, has_successor) in roots {
+            for owner in self.subtree(root) {
+                let Some(f) = self.fiber(owner) else { continue };
+                let row = self.row_of(owner);
+                for uid in f.provisions() {
+                    let Some(imp) = self.store.get(uid) else {
+                        continue;
+                    };
+                    let undeclared = !row
+                        .and_then(|row| row.spec.as_ref())
+                        .is_some_and(|s| s.provides.iter().any(|p| p.name == imp.name));
+                    if offered.contains(&(imp.name, imp.subject.clone()))
+                        || (has_successor && undeclared)
+                    {
+                        replaced.insert(uid);
+                    } else {
+                        gone.insert(uid);
+                    }
+                }
+            }
+        }
+        (replaced, gone)
+    }
+
+    /// `id` 自己是照設定列掛上的，或掛它的那一列。
+    fn row_of(&self, id: FiberId) -> Option<&Fiber> {
+        let mut at = self.fiber(id);
+        while let Some(f) = at.filter(|f| f.key.is_none()) {
+            at = f.parent.and_then(|parent| self.fiber(parent));
+        }
+        at
+    }
+
+    fn offered_by(
+        &self,
+        parent: FiberId,
+        fresh: &Fresh,
+        offered: &mut HashSet<(&'static str, Subject)>,
+    ) {
+        let subject = self
+            .fiber(parent)
+            .map_or_else(Subject::root, |f| f.subject.clone());
+        match fresh {
+            Fresh::Plugin { spec, .. } => {
+                offered.extend(spec.provides.iter().map(|p| (p.name, subject.clone())))
+            }
+            Fresh::Group { owner, rows, .. } => {
+                offered_in(rows, owner.as_ref().unwrap_or(&subject), offered)
+            }
+        }
+    }
+
+    /// 跟著重建的列設定沒變，明確接線也照舊；接線指的那一列換掉了，就接到頂替它的，拿掉了就不接。
+    fn carry_wires(
+        &mut self,
+        rebuilt: &HashSet<FiberId>,
+        successors: &HashMap<FiberId, FiberId>,
+        doomed: &[FiberId],
+    ) {
+        for (consumer, service, provider) in self.wires() {
+            let candidate = successors
+                .get(&consumer)
+                .filter(|_| rebuilt.contains(&consumer));
+            let provider = successors
+                .get(&provider)
+                .copied()
+                .or((!doomed.contains(&provider)).then_some(provider));
+            if let (Some(&candidate), Some(provider)) = (candidate, provider) {
+                let _ = self.wire(candidate, &service, provider);
+            }
+        }
     }
 
     fn validate(&self, rows: &[Row], path: &str) -> Result<(), CommitError> {
@@ -673,6 +819,11 @@ impl Kernel {
             self.store.publish(*uid);
             names.push(*name);
         }
+        for (consumer, service, provider) in self.wires() {
+            if let Some(&successor) = commit.successors.get(&provider) {
+                let _ = self.wire(consumer, &service, successor);
+            }
+        }
         for old in &commit.doomed {
             self.request_dispose(*old);
         }
@@ -732,6 +883,25 @@ impl Kernel {
                 } => self.reject_off(parent, rows),
                 _ => {}
             }
+        }
+    }
+}
+
+fn offered_in(rows: &[Row], subject: &Subject, offered: &mut HashSet<(&'static str, Subject)>) {
+    for row in rows {
+        match row {
+            Row::Plugin {
+                spec,
+                disabled: false,
+                ..
+            } => offered.extend(spec.provides.iter().map(|p| (p.name, subject.clone()))),
+            Row::Group {
+                rows,
+                owner,
+                disabled: false,
+                ..
+            } => offered_in(rows, owner.as_ref().unwrap_or(subject), offered),
+            _ => {}
         }
     }
 }
