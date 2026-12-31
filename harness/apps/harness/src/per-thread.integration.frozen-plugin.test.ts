@@ -23,17 +23,25 @@ const FROZEN = fileURLToPath(
   new URL('./fixtures/frozen-plugin/acme-notes-0.1.0.mjs', import.meta.url),
 );
 
-const note = (line: string): ScriptedTurn => ({
+const note = (line: string, path = '/notes.txt'): ScriptedTurn => ({
   content: '',
-  toolCalls: [{ name: 'acme_note', args: { path: '/notes.txt', line } }],
+  toolCalls: [{ name: 'acme_note', args: { path, line } }],
 });
 
-/** 起一台組合模式、帶工作區的 serve，清單多一列 `source` 這份插件。 */
-async function startWith(source: string, turns: readonly ScriptedTurn[]): Promise<Running> {
+async function newDir(): Promise<string> {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'nexus-per-thread-frozen-')));
   temps.trackTemp(dir);
+  return dir;
+}
+
+/** 在 `dir` 起一台組合模式、帶工作區的 serve，清單多一列 `source` 這份插件。同一個 `dir` 再起一次就是重啟。 */
+async function startWith(
+  dir: string,
+  source: string,
+  turns: readonly ScriptedTurn[],
+): Promise<Running> {
   const workspace = join(dir, 'workspace');
-  await mkdir(workspace);
+  await mkdir(workspace, { recursive: true });
   const module = join(dir, 'acme-notes.mjs');
   await writeFile(module, source, { mode: 0o600 });
   const rows = [
@@ -55,10 +63,12 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
   'per-thread：部署方的舊插件（#4697）',
   () => {
     it('凍結的舊插件還能用：設定進得去，工具寫得進這條 thread 的工作區，結果觀察者與命令都叫得到', async () => {
-      const running = await startWith(await readFile(FROZEN, 'utf8'), [
+      const running = await startWith(await newDir(), await readFile(FROZEN, 'utf8'), [
         note('第一行'),
         note('第二行'),
         { content: '記好了。' },
+        note('第三行', '/'),
+        { content: '記不進去。' },
       ]);
       const client = await clientOf(await running.loginUrl(1));
 
@@ -91,15 +101,30 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         kind: 'success',
         text: 'thread-frozen 最近：call_2_0 第二行 成功',
       });
-      expect(running.log()).toContain('acme-notes 掛上，署名「（王小姐）」');
+
+      const failing = await turn(client, 'thread-frozen', '再記一行');
+      expect(replies(failing)).toContain('記不進去。');
+      expect(await client.slashRun('thread-frozen', '/acme-notes 最近')).toMatchObject({
+        kind: 'success',
+        text: 'thread-frozen 最近：call_4_0 第三行 失敗',
+      });
+      // 列名帶方括號的是對話行程印的；前台試掛時印的那一句不帶，不能拿來當證據。
+      expect(running.log()).toContain('[acme-notes] acme-notes 掛上，署名「（王小姐）」');
     }, 180_000);
 
-    /** 記錄現況：啟動只警告，之後的每一條新對話都開不起來，不是只少那一列。 */
-    it('要的宿主服務版本不合：serve 起得來，新對話開不了；日誌指名那一列、那個服務與兩邊的版本', async () => {
+    /** 記錄現況：啟動只警告，之後的每一條對話都開不起來，不是只少那一列。 */
+    it('重啟後要的宿主服務版本不合：serve 起得來，開過的與新的對話都開不了；日誌指名那一列、那個服務與兩邊的版本', async () => {
       const source = await readFile(FROZEN, 'utf8');
       const tooOld = source.replace("token: 'fs', range: '^2.0.0'", "token: 'fs', range: '^1.0.0'");
       expect(tooOld).not.toBe(source);
-      const running = await startWith(tooOld, [{ content: '不該答得出來。' }]);
+      const dir = await newDir();
+      const before = await startWith(dir, source, [{ content: '升級前答的。' }]);
+      const opened = await turn(await clientOf(await before.loginUrl(1)), 'thread-before', '你好');
+      expect(replies(opened)).toEqual(['升級前答的。']);
+      process.kill(before.pid, 'SIGTERM');
+      await new Promise((resolve) => before.child.once('exit', resolve));
+
+      const running = await startWith(dir, tooOld, [{ content: '不該答得出來。' }]);
       const client = await clientOf(await running.loginUrl(1));
 
       const warned = running
@@ -108,7 +133,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         .find((line) => line.includes('  acme-notes（'));
       expect(warned).toMatch(/服務 fs 是 \^1\.0\.0，fs 提供的是 \d+\.\d+\.\d+/u);
 
-      for (const thread of ['thread-old-1', 'thread-old-2']) {
+      for (const thread of ['thread-before', 'thread-new-1', 'thread-new-2']) {
         await expect(turn(client, thread, '你好')).rejects.toMatchObject({
           name: 'WireRejectedError',
           code: 'unknown_error',
