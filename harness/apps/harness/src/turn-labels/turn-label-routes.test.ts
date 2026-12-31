@@ -610,7 +610,7 @@ describe('一次一個動作', () => {
     expect(over.status).toBe(400);
     expect(await over.json()).toEqual({
       error: 'invalid',
-      message: '使用中的主題超過 100 個',
+      message: '使用中的標籤超過 100 個',
     });
     const text = await rig.call('dev', TURN_TOPICS_PATH, {
       headers: { 'content-type': 'text/plain' },

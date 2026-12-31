@@ -401,6 +401,10 @@ describe('寫者與本文的邊角', () => {
     expect(await read(lines, turns)).toEqual({ ok: false, error: 'unavailable' });
     expect(turns).toEqual([[1, 'skipped']]);
     expect(await read('{"ok":true}\n')).toEqual({ ok: true });
+    expect(await read('{"ok":false,"error":"cannot_open"}\n')).toEqual({
+      ok: false,
+      error: 'cannot_open',
+    });
     expect(await read('{"ok":false,"error":"boom"}\n')).toEqual({
       ok: false,
       error: 'unavailable',

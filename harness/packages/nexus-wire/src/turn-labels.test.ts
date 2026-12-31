@@ -134,5 +134,9 @@ describe('一次一個動作的本文', () => {
   it('名稱比對不分全形半形、大小寫與頭尾空白', () => {
     expect(topicLabelKey(' ＩＴ ')).toBe(topicLabelKey('it'));
     expect(topicLabelKey('請假')).not.toBe(topicLabelKey('請 假'));
+    // 零寬空白、軟連字號、表情符號的變體選擇符都看不見。
+    expect(topicLabelKey('請\u200B假\u00AD')).toBe(topicLabelKey('請假'));
+    expect(topicLabelKey('\u200B \u2060')).toBe('');
+    expect(topicLabelKey('☎\uFE0F')).toBe(topicLabelKey('☎'));
   });
 });

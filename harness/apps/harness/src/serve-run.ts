@@ -3054,8 +3054,8 @@ async function startServer(
       }
       const failures: unknown[] = [];
       const attempt = attemptInto(failures);
-      // 每輪標籤在關 handler 之前停（#3950）。同一個同步段落裡先中止補貼，再停下這台所有的分類：補貼與排在它前面的即時分類
-      // 一起中止，不等端點；沒做完的留在工作檔。晚於 handler 關，補貼會在關掉的 handler 裡再載回下一條 thread。
+      // 每輪標籤在關 handler 之前停（#3950），兩種一起中止、不等端點；補貼沒做完的留在工作檔。
+      // 關掉的 handler 自己也不收補貼（`turnLabelWriter`），先停只是不讓它空轉到行程結束。
       const backfillStopped = labelBackfill?.close();
       const spoolStopped = stopBackfillSpool?.();
       liveTurnLabels.haltAll();

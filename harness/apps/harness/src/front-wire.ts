@@ -197,6 +197,11 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
   let admissionStopped = false;
   /** 每條 thread 轉送中的下行有幾條；降到 0 就 `release`。 */
   const downlinks = new Map<string, number>();
+  /**
+   * 補貼開過行程的 thread。不只看開始時有沒有行程：上一份剛放掉的還沒收完，緊接著又開一份時行程還在，也要再放一次。
+   * 不移除：監督行程只收只讀開的，多放一次最多是讓一個沒人在看的只讀行程早點收。
+   */
+  const openedForLabels = new Set<string>();
 
   /**
    * 數這條下行：本文讀完、被取消或出錯時減一，這條 thread 一條都不剩就告訴監督行程可以先收。監督行程只收只讀開的，
@@ -632,7 +637,7 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
      * 不設時限：對話行程那一側讓新題先走，等多久都有可能；行程死了連線會斷。
      */
     backfill: async (threadId, order, onTurn, signal) => {
-      const opened = supervisor.socketOf(threadId) === undefined;
+      if (supervisor.socketOf(threadId) === undefined) openedForLabels.add(threadId);
       try {
         const response = await viaThreadProcess(
           threadId,
@@ -646,7 +651,9 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
       } catch {
         return { ok: false, error: 'unavailable' };
       } finally {
-        if (opened && !downlinks.has(threadId)) supervisor.release(threadId);
+        if (openedForLabels.has(threadId) && !downlinks.has(threadId)) {
+          supervisor.release(threadId);
+        }
       }
     },
   };

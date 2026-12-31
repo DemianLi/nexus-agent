@@ -48,7 +48,7 @@ export function BackfillPanel({
 }) {
   const id = useId();
   const section = useRef<HTMLElement>(null);
-  const { status, error, pending, command, reload } = backfill;
+  const { status, error, pending, busy, command, reload } = backfill;
   // 旁邊的數字更新了，這裡也重問：別人可能剛開始一份。
   useEffect(reload, [reload, window.askedBefore]);
   const job = status?.job ?? undefined;
@@ -77,7 +77,7 @@ export function BackfillPanel({
           type="button"
           variant="outline"
           className="h-11 lg:h-9"
-          disabled={pending !== undefined}
+          disabled={busy}
           focusableWhenDisabled
           onClick={() => void command({ action: 'stop', id: job.id })}
         >
@@ -146,7 +146,7 @@ type Loaded =
 function Offer({
   window: { range, askedBefore },
   enabled,
-  backfill: { pending, command },
+  backfill: { pending, busy, command },
   fetch,
   onSignedOut,
 }: {
@@ -206,7 +206,7 @@ function Offer({
           type="button"
           variant="outline"
           className="h-11 lg:h-9"
-          disabled={!enabled || pending !== undefined}
+          disabled={!enabled || busy}
           // 送出的那一下留住焦點；功能關著是真的停用，外觀才會變淡。
           focusableWhenDisabled={enabled}
           onClick={() => void command({ action: 'start', ...range, askedBefore, expected: total })}

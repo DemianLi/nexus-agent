@@ -1312,8 +1312,9 @@ describe('前台把每輪標籤的更正與補貼交給對話行程（#3950、#4
     const fill = (threadId: string) => handler.turnLabels.backfill(threadId, ORDER, IGNORE, open());
     await fill('own');
     await vi.waitFor(() => expect(released).toEqual(['own']));
-    // 上一次開的還在表上：這次不是自己開的。
+    // 上一次開的還沒收完就又來一次：還是自己開的，再放一次。
     await fill('own');
+    await vi.waitFor(() => expect(released).toEqual(['own', 'own']));
     await handler.turnLabels.correct('fixed', INPUT);
     await fill('fixed');
     const watching = handler.turnLabels.backfill('seen', ORDER, IGNORE, open());
@@ -1328,10 +1329,10 @@ describe('前台把每輪標籤的更正與補貼交給對話行程（#3950、#4
     await watching;
     await fill('last');
     await vi.waitFor(() => expect(released).toContain('last'));
-    expect(released).toEqual(['own', 'last']);
+    expect(released).toEqual(['own', 'own', 'last']);
     endStream();
     await stream.text().catch(() => undefined);
-    await vi.waitFor(() => expect(released).toEqual(['own', 'last', 'seen']));
+    await vi.waitFor(() => expect(released).toEqual(['own', 'own', 'last', 'seen']));
   });
 
   it('回的不是 2xx 時，本文看起來像成功也不算', async () => {

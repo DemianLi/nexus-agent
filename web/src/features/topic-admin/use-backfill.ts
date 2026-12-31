@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { failureText, type Fetch } from '@/features/conversation-search';
 import { commandBackfill, readBackfill } from '@/features/topic-admin/api';
 import { BACKFILL_COPY } from '@/features/topic-admin/copy';
+import { SETTLE_MS } from '@/features/topic-admin/use-topic-action';
 
 /** 在做的時候隔多久問一次進度。 */
 export const BACKFILL_POLL_MS = 1_000;
@@ -24,6 +25,8 @@ export interface Backfill {
   readonly error: string;
   /** 正在送開始或停止。 */
   readonly pending: 'start' | 'stop' | undefined;
+  /** 正在送，或剛送完（{@link SETTLE_MS}）：開始與停止是同一個位置的鈕，連按兩下不能變成開始又停，所以兩顆都要跟著停用。 */
+  readonly busy: boolean;
   readonly command: (command: LabelBackfillCommand) => Promise<void>;
   /** 再問一次現在的進度。 */
   readonly reload: () => void;
@@ -49,6 +52,7 @@ export function useBackfill({
   const [refused, setRefused] = useState('');
   const [unread, setUnread] = useState('');
   const [pending, setPending] = useState<Backfill['pending']>();
+  const [busy, setBusy] = useState(false);
   const latest = useRef({ onEnded, onSignedOut });
   useEffect(() => {
     latest.current = { onEnded, onSignedOut };
@@ -102,13 +106,14 @@ export function useBackfill({
   }, [running, ask]);
 
   const command = async (wanted: LabelBackfillCommand): Promise<void> => {
-    if (pending !== undefined) return;
+    setBusy(true);
     setPending(wanted.action);
     setRefused('');
     turn.current += 1;
     const result = await commandBackfill(wanted, fetch);
     turn.current += 1;
     setPending(undefined);
+    setTimeout(() => setBusy(false), SETTLE_MS);
     if (result.kind === 'ok') return accept(result.value);
     if (result.failure === 'signed-out') return latest.current.onSignedOut();
     const { error: code = '', status: now } = (result.body ?? {}) as {
@@ -119,5 +124,5 @@ export function useBackfill({
     if (now !== undefined) accept(now);
     else if (code === 'changed' || code === 'nothing') latest.current.onEnded();
   };
-  return { status, error: refused === '' ? unread : refused, pending, command, reload };
+  return { status, error: refused === '' ? unread : refused, pending, busy, command, reload };
 }

@@ -51,6 +51,8 @@ let endpoint: Awaited<ReturnType<typeof startEndpoint>>;
 let running: RunningServe | undefined;
 let home: string;
 let logged: string[];
+/** 有的話，serve 用這個 `--workspace` 起。 */
+let workspace: string | undefined;
 
 beforeEach(async () => {
   vi.stubEnv(LIVE_API_KEY_ENV, FAKE_KEY);
@@ -58,6 +60,7 @@ beforeEach(async () => {
   endpoint.setLabelReply(LABELED);
   home = tempDir('nx-fill-');
   logged = [];
+  workspace = undefined;
 });
 afterEach(async () => {
   await running?.close();
@@ -88,6 +91,7 @@ async function boot(labels = true, persistence = true): Promise<RunningServe> {
       '--live',
       '--patch',
       await patchFor(tempDir('nx-fill-patch-'), endpoint.baseUrl, labels, persistence),
+      ...(workspace === undefined ? [] : ['--workspace', workspace]),
     ],
     log: bodyLog(logged),
     env: { [HARNESS_HOME_ENV]: home },
@@ -395,6 +399,22 @@ describe('補貼：重啟、停止、刪除', () => {
     expect((await admin.ended()).counts).toEqual({ ...EMPTY, labeled: 1, deleted: 3 });
     expect(sentQuestions()).toEqual(['一', '四']);
     expect(await admin.preview()).toMatchObject({ unlabeled: 0, deleted: 3 });
+  }, 60_000);
+
+  it('工作區搬過的舊對話打不開：當場記成失敗，不擋住別條，馬上可以再開一份', async () => {
+    workspace = tempDir('nx-fill-ws-');
+    // 日誌照放在這個行程的目錄底下，另一條沒記工作區的照樣接得回來。
+    asked('ok', ['好的']);
+    const script = new LogScript([], PAST - DAY, 'moved');
+    script.answered('搬過的', '答');
+    seed('moved', script.events, { workspaceRoot: '/srv/old-workspace' });
+    await boot();
+    const admin = await as();
+    await admin.start();
+    expect((await admin.ended()).counts).toEqual({ ...EMPTY, labeled: 1, failed: 1 });
+    expect(sentQuestions()).toEqual(['好的']);
+    await admin.start();
+    expect((await admin.ended()).counts).toEqual({ ...EMPTY, failed: 1 });
   }, 60_000);
 
   it('命令列開的：網頁看得到、停得掉；命令列說被停止了', async () => {

@@ -194,6 +194,48 @@ test('兩個管理員同時改同一個：後送的看到剛被改過與現在�
   await shot(second, 'labels-conflict');
 });
 
+/** 滑鼠在同一點按兩下，中間隔 `gap` 毫秒：第二下按到的是換上來的東西。 */
+async function twice(page: Page, target: Locator, gap: number): Promise<void> {
+  // 等到按得下去（剛做完一個動作的那半秒不收），但不按。
+  await target.click({ trial: true });
+  const box = (await target.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.click(x, y);
+  await page.waitForTimeout(gap);
+  await page.mouse.click(x, y);
+}
+
+test('連按兩下「停用」：只停用按的那一個', async () => {
+  const page = await newPage();
+  const dialog = await openStats(page, day());
+  await dialog.getByRole('button', { name: '管理標籤' }).click();
+  const box = topBox(page);
+  for (const gap of [100, 200, 300]) {
+    await twice(page, box.getByRole('button', { name: '停用 法規與政策' }), gap);
+    await page.waitForTimeout(1_000);
+    const off = await box
+      .getByRole('button', { name: /^恢復 / })
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')));
+    expect(off).toContain('恢復 法規與政策');
+    expect(off).not.toContain('恢復 申辦流程');
+    await box.getByRole('button', { name: '恢復 法規與政策' }).click();
+    await box.getByRole('button', { name: '停用 法規與政策' }).waitFor();
+  }
+});
+
+test('上一份的結果還在時連按兩下「補貼」：開始了就一直做完，不會又停', async () => {
+  const at = day();
+  await writeLog('twice', ALICE.id, at, [plain('子'), plain('丑')]);
+  const page = await newPage();
+  const dialog = await openStats(page, at);
+  model.holdFrom(model.labeled.length + 1);
+  await twice(page, fill(dialog).getByRole('button', { name: '補貼 2 題' }), 200);
+  await page.waitForTimeout(1_000);
+  expect(await fill(dialog).textContent()).toContain('補貼中');
+  model.holdFrom(Number.POSITIVE_INFINITY);
+  await fill(dialog).getByText('上次補貼完成：2／2 題').waitFor();
+});
+
 test('從「其他」新增、先看到次數再補貼、停止；關掉網頁再開進度還在', async () => {
   await eachMode(async (page, snap, mode) => {
     const at = day();

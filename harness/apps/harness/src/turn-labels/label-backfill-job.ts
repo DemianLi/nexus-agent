@@ -16,7 +16,8 @@
  *
  * ## 暫時做不了的
  *
- * 對話行程名額滿、連不上、讀不了：過一會再試，先做別條，一條連續 `giveUpMs`（{@link BACKFILL_TIMING}） 都沒有進展才把剩下的記成失敗。
+ * 對話行程名額滿、連不上：過一會再試，先做別條，一條連續 `giveUpMs`（{@link BACKFILL_TIMING}） 都沒有進展才把剩下的記成失敗。
+ * 寫者說再試也打不開的（工作區搬過、日誌壞了）當場記成失敗，不佔著這一份。
  * 對話真的不在了才記成已刪除，由前台自己查，不靠寫者回的錯。
  *
  * ## 稽核
@@ -64,7 +65,8 @@ export interface BackfillTiming {
 export const BACKFILL_TIMING: BackfillTiming = {
   retryMinMs: 1_000,
   retryMaxMs: 60_000,
-  giveUpMs: 3_600_000,
+  // 短於命令列預設等的一小時，它才看得到放棄之後的結果。
+  giveUpMs: 1_800_000,
   settleMs: 5_000,
 };
 
@@ -89,7 +91,7 @@ export interface BackfillReport {
   readonly deleted: number;
   /** 被停止的，數字只到停的那一刻。 */
   readonly stopped: boolean;
-  /** 一直打不開而放棄的對話。 */
+  /** 打不開而放棄的對話。 */
   readonly errors: readonly string[];
 }
 
@@ -368,6 +370,8 @@ export class LabelBackfill {
     let done: FileHandle | undefined;
     try {
       done = await open(this.#doneFile(job.file.id), 'a', 0o600);
+      // 上一次可能死在寫到一半：先換行，接著寫的才不會黏在那半行後面。
+      await done.write('\n');
     } catch (error) {
       this.#options.warn(`[補標] 進度檔打不開，重啟後會從頭檢查：${String(error)}`);
     }
@@ -434,15 +438,24 @@ export class LabelBackfill {
         (turnSeq, outcome) => settle(thread, turnSeq, outcome),
         AbortSignal.any([signal, yielding.signal]),
       )
-      .catch((error: unknown) => warn(`[補標] 對話 "${threadId}" 交不過去：${String(error)}`));
+      .catch((error: unknown) => {
+        warn(`[補標] 對話 "${threadId}" 交不過去：${String(error)}`);
+        return { ok: false, error: 'unavailable' } as const;
+      });
     this.#current = {
       threadId,
       abort: () => yielding.abort(),
       settled: work.then(() => undefined),
     };
-    await work;
+    const result = await work;
     this.#current = undefined;
     if (signal.aborted || thread.turnSeqs.size === 0) return;
+    const giveUp = (why: string): void => {
+      job.errors.push(`${threadId}：${why}`);
+      warn(`[補標] 對話 "${threadId}" ${why}，剩下的題目記成失敗`);
+      for (const turnSeq of [...thread.turnSeqs]) settle(thread, turnSeq, 'failed');
+    };
+    if (!result.ok && result.error === 'cannot_open') return giveUp('打不開');
     if (yielding.signal.aborted) {
       thread.notBefore = Date.now() + this.#timing.retryMinMs;
       return;
@@ -452,12 +465,7 @@ export class LabelBackfill {
       thread.misses = 0;
     }
     thread.stuckSince ??= Date.now();
-    if (Date.now() - thread.stuckSince >= this.#timing.giveUpMs) {
-      job.errors.push(`${threadId}：一直打不開`);
-      warn(`[補標] 對話 "${threadId}" 一直打不開，剩下的題目記成失敗`);
-      for (const turnSeq of [...thread.turnSeqs]) settle(thread, turnSeq, 'failed');
-      return;
-    }
+    if (Date.now() - thread.stuckSince >= this.#timing.giveUpMs) return giveUp('一直打不開');
     const { retryMinMs, retryMaxMs } = this.#timing;
     thread.notBefore = Date.now() + Math.min(retryMinMs * 2 ** thread.misses, retryMaxMs);
     thread.misses += 1;

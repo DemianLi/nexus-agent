@@ -11,11 +11,14 @@ import { useTopicAction, type TopicsChange } from '@/features/topic-admin/use-to
 /** 一個名稱欄位與「新增」。加好之後清空，焦點留在欄位，可以接著加下一個。 */
 export function AddTopicForm({
   act,
+  busy,
   error,
   onEmpty,
   onAdded,
 }: {
   readonly act: (action: TurnTopicAction) => Promise<TurnTopicList | undefined>;
+  /** 上一個動作還沒好，現在送了不算。 */
+  readonly busy: boolean;
   /** 這一欄的錯；有的時候欄位標成不對。 */
   readonly error: string;
   readonly onEmpty: () => void;
@@ -56,7 +59,13 @@ export function AddTopicForm({
           value={label}
           onChange={(event) => setLabel(event.target.value)}
         />
-        <Button type="submit" variant="outline" className="h-11 shrink-0 lg:h-9">
+        <Button
+          type="submit"
+          variant="outline"
+          className="h-11 shrink-0 lg:h-9"
+          disabled={busy}
+          focusableWhenDisabled
+        >
           {TOPIC_COPY.addSubmit}
         </Button>
       </div>
@@ -77,12 +86,13 @@ export function AddTopic({
   readonly onChanged: (change: TopicsChange) => void;
   readonly onSignedOut: () => void;
 }) {
-  const { act, error, setError } = useTopicAction({ fetch, onList: onChanged, onSignedOut });
+  const { act, busy, error, setError } = useTopicAction({ fetch, onList: onChanged, onSignedOut });
   const [last, setLast] = useState('');
   return (
     <div className="flex max-w-sm flex-col gap-1.5">
       <AddTopicForm
         act={act}
+        busy={busy}
         error={error}
         onEmpty={() => setError(TOPIC_COPY.missing)}
         onAdded={setLast}

@@ -189,7 +189,17 @@ const searches = () =>
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>('button', { name });
 const press = (name: string | RegExp) => fireEvent.click(button(name));
 const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
-const panel = () => screen.findByRole('region', { name: '補貼標籤' });
+/** 剛做完一個動作的那半秒按了不算：等那顆鈕收了再按。 */
+const pressReady = async (name: string, scope: HTMLElement = document.body) => {
+  await waitFor(() =>
+    expect(within(scope).getByRole('button', { name }).getAttribute('aria-disabled')).not.toBe(
+      'true',
+    ),
+  );
+  fireEvent.click(within(scope).getByRole('button', { name }));
+};
+/** 整頁載完才有，機器忙的時候超過出廠的 1 秒。 */
+const panel = () => screen.findByRole('region', { name: '補貼標籤' }, { timeout: 5_000 });
 
 async function open(onSignedOut = vi.fn()) {
   render(
@@ -294,11 +304,11 @@ describe('管理標籤', () => {
     fireEvent.click(inside(dialog, '停用 薪資'));
     await within(dialog).findByRole('button', { name: '恢復 薪資' });
     expect(dialog.contains(document.activeElement)).toBe(true);
-    fireEvent.click(inside(dialog, '恢復 舊的'));
+    await pressReady('恢復 舊的', dialog);
     await within(dialog).findByRole('button', { name: '停用 舊的' });
-    fireEvent.click(inside(dialog, '解除合併 病假'));
+    await pressReady('解除合併 病假', dialog);
     await within(dialog).findByRole('button', { name: '停用 病假' });
-    fireEvent.click(inside(dialog, '合併 病假'));
+    await pressReady('合併 病假', dialog);
     const targets = within(dialog).getByRole('group', { name: '「病假」要併到哪一個？' });
     // 自己、停用的都不能選。
     expect([...targets.children].map((each) => each.textContent)).toEqual(['舊的', '請假']);
@@ -347,6 +357,38 @@ describe('管理標籤', () => {
     open();
     await within(dialog).findByText('沒有讀到，請稍後再試。');
     expect(actions()).toHaveLength(1);
+  });
+
+  test('做完那一刻清單往上補：連按的第二下不算到補上來的那一列，過半秒才收', async () => {
+    list = [LEAVE, PAY];
+    const dialog = await manage();
+    fireEvent.click(inside(dialog, '停用 請假'));
+    await within(dialog).findByRole('button', { name: '恢復 請假' });
+    // 「薪資」補到「請假」原本的位置。
+    expect(rows(dialog)[0]![0]).toBe('薪資');
+    for (const name of ['停用 薪資', '改名 薪資', '新增']) fireEvent.click(inside(dialog, name));
+    expect(within(dialog).queryByLabelText('標籤名稱')).toBeNull();
+    expect(within(dialog).queryByText('請輸入標籤名稱。')).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(actions()).toEqual([{ action: 'disable', topic: LEAVE }]);
+    await pressReady('停用 薪資', dialog);
+    await waitFor(() => expect(actions()).toHaveLength(2));
+  });
+
+  test('改名、挑併到哪一個也一樣：剛做完的半秒按了不算', async () => {
+    const dialog = await manage();
+    fireEvent.click(inside(dialog, '合併 薪資'));
+    const [target] = within(within(dialog).getByRole('group')).getAllByRole('button');
+    fireEvent.click(target!);
+    fireEvent.click(target!);
+    await within(dialog).findByRole('button', { name: '解除合併 薪資' });
+    await pressReady('改名 薪資', dialog);
+    fireEvent.change(within(dialog).getByLabelText('標籤名稱'), { target: { value: '薪水' } });
+    fireEvent.click(inside(dialog, '儲存'));
+    // 送出去、還沒回來：欄位還在，再按不送。
+    fireEvent.click(inside(dialog, '儲存'));
+    await within(dialog).findByRole('button', { name: '改名 薪水' });
+    expect(actions()).toHaveLength(2);
   });
 
   test('清單讀不到：說原因、可以再試；登入失效走登出', async () => {
@@ -430,7 +472,7 @@ describe('管理標籤', () => {
     expect(within(dialog).queryByText(/剛被改過/u)).toBeNull();
     list = [...list, { id: 'theirs', label: '別人加的' }];
     version += 1;
-    fireEvent.click(inside(dialog, '恢復 薪資'));
+    await pressReady('恢復 薪資', dialog);
     await within(dialog).findByText('清單剛被改過，下面是現在的內容。');
     expect(rows(dialog).map(([name]) => name)).toContain('別人加的');
   });
@@ -447,7 +489,7 @@ describe('管理標籤', () => {
     fireEvent.click(inside(dialog, '停用 薪資'));
     await within(dialog).findByText('稽核紀錄寫不進去，沒有改');
     refuseAction = () => ({ status: 401, body: null });
-    fireEvent.click(inside(dialog, '停用 薪資'));
+    await pressReady('停用 薪資', dialog);
     await waitFor(() => expect(onSignedOut).toHaveBeenCalled());
   });
 });
@@ -470,7 +512,7 @@ describe('從「其他」新增', () => {
     expect(actions()).toEqual([{ action: 'add', label: '出差' }]);
     refuseAction = () => ({ status: 500, body: null });
     fireEvent.change(field, { target: { value: '差旅' } });
-    press('新增');
+    await pressReady('新增');
     await screen.findByText('沒有讀到，請稍後再試。');
     expect(screen.queryByText(/已新增/u)).toBeNull();
     // 只多了一個名稱，題目沒有換標籤：不重查，不多記一筆稽核。
@@ -650,13 +692,13 @@ describe('補貼', () => {
       ['not_ready', '對話資料還在整理，請稍後再試。'],
     ] as const) {
       refuseCommand = { status: 503, body: { error } };
-      press('補貼 12 題');
+      await pressReady('補貼 12 題');
       await screen.findByText(said);
     }
     const theirs = { ...JOB, id: 'theirs', by: 'dev' };
     refuseCommand = { status: 409, body: { error: 'busy', status: { enabled, job: theirs } } };
     job = theirs;
-    press('補貼 12 題');
+    await pressReady('補貼 12 題');
     await screen.findByRole('button', { name: '停止補貼' });
     expect(await text()).toContain('dev 開始');
     expect(await text()).toContain('已經有一份補貼在做。');
@@ -682,6 +724,7 @@ describe('補貼', () => {
     ] as const) {
       let release = (): void => undefined;
       gate = new Promise((resolve) => (release = resolve));
+      await waitFor(() => expect(button(name).getAttribute('aria-disabled')).not.toBe('true'));
       const pressed = button(name);
       fireEvent.click(pressed);
       fireEvent.click(pressed);
@@ -690,6 +733,20 @@ describe('補貼', () => {
       await screen.findByRole('button', { name: after });
     }
     expect(commands()).toHaveLength(2);
+  });
+
+  test('開始與停止在同一個位置：連按兩下補貼不會開始又停，連按停止不會停了又開始', async () => {
+    job = { ...JOB, state: 'done' };
+    await open();
+    await screen.findByRole('button', { name: '補貼 12 題' });
+    press('補貼 12 題');
+    fireEvent.click(await screen.findByRole('button', { name: '停止補貼' }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(commands()).toHaveLength(1);
+    await pressReady('停止補貼');
+    fireEvent.click(await screen.findByRole('button', { name: '補貼 12 題' }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(commands()).toMatchObject([{ action: 'start' }, { action: 'stop' }]);
   });
 
   test('做完時焦點在別的地方：不搶', async () => {
@@ -757,12 +814,12 @@ describe('補貼', () => {
     press('補貼 12 題');
     await screen.findByText(/沒有開始。請通知/u);
     refuseCommand = { status: 500, body: null };
-    press('補貼 12 題');
+    await pressReady('補貼 12 題');
     await screen.findByText('沒有讀到，請稍後再試。');
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(requests('admin/usage-stats')).toHaveLength(before);
     refuseCommand = { status: 409, body: { error: 'nothing' } };
-    press('補貼 12 題');
+    await pressReady('補貼 12 題');
     await waitFor(() => expect(requests('admin/usage-stats')).toHaveLength(before + 1));
   });
 

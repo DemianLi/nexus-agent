@@ -49,6 +49,7 @@ function labelTaken(
   own?: string,
 ): string | undefined {
   const key = topicLabelKey(label);
+  if (key === '') return '名稱要有看得見的字。';
   if (RESERVED.has(key)) return `「${label}」是保留的名稱，請換一個。`;
   const same = index.get(key)?.find((topic) => topic.id !== own);
   if (same === undefined) return undefined;

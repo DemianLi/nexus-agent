@@ -36,9 +36,13 @@ export type CorrectResult =
   | { readonly ok: true; readonly label: TurnLabelValue }
   | { readonly ok: false; readonly error: TurnLabelWriteError };
 
-/** 交件的結果。每一題做得怎樣另外經 `onTurn` 講；`ok` 是整串都做完了。 */
+/**
+ * 交件的結果。每一題做得怎樣另外經 `onTurn` 講；`ok` 是整串都做完了。`cannot_open` 是再試也打不開（工作區搬過、日誌壞了），
+ * 其餘的錯過一會可以再試。
+ */
 export type BackfillResult =
-  { readonly ok: true } | { readonly ok: false; readonly error: TurnLabelWriteError };
+  | { readonly ok: true }
+  | { readonly ok: false; readonly error: TurnLabelWriteError | 'cannot_open' };
 
 /** 一題有了結果。 */
 export type OnBackfillTurn = (turnSeq: number, outcome: LabelOutcome) => void;
@@ -48,7 +52,7 @@ export interface TurnLabelWriter {
   correct(threadId: string, input: TurnLabelCorrectionInput): Promise<CorrectResult>;
   /**
    * 補貼 `order` 裡的題目；`signal` 中止時手上那一題中止、之後的不送。做了一部分才出錯時，做好的已經經 `onTurn` 講過。
-   * 載不進來的（名額滿、讀不了）回 `unavailable`，可以再試。
+   * 載不進來的：名額滿這類會變的回 `unavailable`，再試也一樣的回 `cannot_open`。
    */
   backfill(
     threadId: string,
@@ -69,16 +73,16 @@ export interface LoadedLabelThread {
 /**
  * 寫者那一側（持有寫租約的行程）的交件口。
  *
- * @param load - 載入那條 thread；不存在、已刪除、是子代理的會話時回 `undefined`，在但這次建不起來時回 `unavailable`。
+ * @param load - 載入那條 thread；不存在、已刪除、是子代理的會話時回 `undefined`，在但建不起來時回 `unavailable` 或 `cannot_open`（見 {@link BackfillResult}）。
  */
 export function createLocalTurnLabelWriter(
-  load: (threadId: string) => Promise<LoadedLabelThread | 'unavailable' | undefined>,
+  load: (threadId: string) => Promise<LoadedLabelThread | 'unavailable' | 'cannot_open' | undefined>,
 ): TurnLabelWriter {
   return {
     async correct(threadId, input) {
       const thread = await load(threadId);
       if (thread === undefined) return { ok: false, error: 'thread_not_found' };
-      if (thread === 'unavailable') return { ok: false, error: 'unavailable' };
+      if (typeof thread === 'string') return { ok: false, error: 'unavailable' };
       try {
         return applyCorrection(thread.log, input);
       } finally {
@@ -88,7 +92,7 @@ export function createLocalTurnLabelWriter(
     async backfill(threadId, order, onTurn, signal) {
       const thread = await load(threadId);
       if (thread === undefined) return { ok: false, error: 'thread_not_found' };
-      if (thread === 'unavailable') return { ok: false, error: 'unavailable' };
+      if (typeof thread === 'string') return { ok: false, error: thread };
       try {
         if (thread.labels === undefined) return { ok: false, error: 'unavailable' };
         await thread.labels.backfill(order, onTurn, signal);
@@ -225,7 +229,10 @@ export async function readBackfillResponse(
     for (const line of lines) {
       const value = JSON.parse(line) as Record<string, unknown>;
       if (value.ok === true) return { ok: true };
-      if (value.ok === false) return { ok: false, error: writeErrorOf(value.error) };
+      if (value.ok === false) {
+        const { error } = value;
+        return { ok: false, error: error === 'cannot_open' ? error : writeErrorOf(error) };
+      }
       if (Number.isSafeInteger(value.turnSeq) && isOutcome(value.outcome)) {
         onTurn(value.turnSeq as number, value.outcome);
       }

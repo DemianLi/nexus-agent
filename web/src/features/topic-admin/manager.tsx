@@ -108,7 +108,11 @@ function TopicEditor({
   const [notice, setNotice] = useState('');
   /** 錯是哪裡來的：新增那一欄，或下面某一列。 */
   const [from, setFrom] = useState<'add' | 'row'>('add');
-  const { act, error, setError } = useTopicAction({ fetch, onList: onChanged, onSignedOut });
+  const { act, busy, error, setError } = useTopicAction({
+    fetch,
+    onList: onChanged,
+    onSignedOut,
+  });
   const send =
     (source: 'add' | 'row') =>
     async (action: TurnTopicAction): Promise<TurnTopicList | undefined> => {
@@ -127,6 +131,7 @@ function TopicEditor({
     <div className="flex min-h-0 flex-col gap-4">
       <AddTopicForm
         act={send('add')}
+        busy={busy}
         error={from === 'add' ? error : ''}
         onEmpty={() => {
           setFrom('add');
@@ -151,6 +156,7 @@ function TopicEditor({
               key={topic.id}
               topic={topic}
               topics={topics}
+              busy={busy}
               editing={editing?.id === topic.id ? editing.how : undefined}
               onEdit={(how) => {
                 setError('');
@@ -167,12 +173,15 @@ function TopicEditor({
 function TopicRow({
   topic,
   topics,
+  busy,
   editing,
   onEdit,
   onAct,
 }: {
   readonly topic: TurnTopic;
   readonly topics: readonly TurnTopic[];
+  /** 上一個動作還沒好：會送出去的鈕先不收，焦點照留。 */
+  readonly busy: boolean;
   readonly editing: 'rename' | 'merge' | undefined;
   readonly onEdit: (how: 'rename' | 'merge' | undefined) => void;
   readonly onAct: (action: TurnTopicAction) => void;
@@ -188,6 +197,8 @@ function TopicRow({
       type="button"
       variant="outline"
       className="h-11 lg:h-9"
+      disabled={busy}
+      focusableWhenDisabled
       aria-label={`${text} ${label}`}
       {...(more.expanded !== undefined && { 'aria-expanded': more.expanded })}
       onClick={onClick}
@@ -225,6 +236,7 @@ function TopicRow({
       {editing === 'rename' && (
         <Rename
           label={label}
+          busy={busy}
           onCancel={() => {
             row.current?.focus();
             onEdit(undefined);
@@ -235,6 +247,7 @@ function TopicRow({
       {editing === 'merge' && (
         <MergeTargets
           label={label}
+          busy={busy}
           targets={topics.filter((each) => each.id !== topic.id && isActiveTopic(each))}
           onPick={(into) => act({ action: 'merge', topic, into })}
         />
@@ -245,10 +258,12 @@ function TopicRow({
 
 function Rename({
   label,
+  busy,
   onSave,
   onCancel,
 }: {
   readonly label: string;
+  readonly busy: boolean;
   readonly onSave: (label: string) => void;
   readonly onCancel: () => void;
 }) {
@@ -278,7 +293,7 @@ function Rename({
         value={value}
         onChange={(event) => setValue(event.target.value)}
       />
-      <Button type="submit" className="h-11 lg:h-9">
+      <Button type="submit" className="h-11 lg:h-9" disabled={busy} focusableWhenDisabled>
         {TOPIC_COPY.save}
       </Button>
       <Button type="button" variant="outline" className="h-11 lg:h-9" onClick={onCancel}>
@@ -290,10 +305,12 @@ function Rename({
 
 function MergeTargets({
   label,
+  busy,
   targets,
   onPick,
 }: {
   readonly label: string;
+  readonly busy: boolean;
   readonly targets: readonly TurnTopic[];
   readonly onPick: (into: TurnTopic) => void;
 }) {
@@ -313,6 +330,8 @@ function MergeTargets({
             type="button"
             variant="secondary"
             className="h-11 max-w-full lg:h-9"
+            disabled={busy}
+            focusableWhenDisabled
             onClick={() => onPick(into)}
           >
             <span className="truncate">{into.label}</span>

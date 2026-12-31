@@ -24,10 +24,12 @@ import {
   turn,
   usePerThread,
 } from './per-thread.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { startEndpoint, until } from './turn-labels/turn-label-serve.fixture.js';
 import { LogScript, writeLog } from './turn-stats/turn-stats.fixture.js';
 
 const { start, clientOf, loginTo } = usePerThread();
+const { tempDir } = useTempDirs();
 const PAST = Date.now() - 86_400_000;
 const EMPTY = { labeled: 0, skipped: 0, failed: 0, deleted: 0 };
 const ROWS = '- id: thread-title-llm\n  disabled: true\n- id: turn-label-llm\n  disabled: false\n';
@@ -49,6 +51,8 @@ const seeding =
       writeLog(join(home, 'sessions', projectKey(cwd)), id, script.events, {
         cwd,
         createdAt: PAST,
+        // 跑在別的 `--workspace` 的對話，這台接不回來。
+        ...(id === 'moved' && { workspaceRoot: '/srv/old-workspace' }),
       });
     }
   };
@@ -98,10 +102,15 @@ async function adminOf(url: string) {
 describe.skipIf(SUPERVISOR === undefined).each(COMPOSITION_MODES)(
   'per-thread 的補貼（composition: %s）',
   (composition) => {
-    const boot = (threads: Readonly<Record<string, readonly string[]>>, dir?: string) =>
+    const boot = (
+      threads: Readonly<Record<string, readonly string[]>>,
+      dir?: string,
+      serveArgs: readonly string[] = [],
+    ) =>
       start([], ROWS, dir === undefined ? seeding(threads) : undefined, [], {
         composition,
         liveBaseUrl: endpoint.baseUrl,
+        serveArgs,
         ...(dir !== undefined && { dir }),
       });
 
@@ -130,6 +139,33 @@ describe.skipIf(SUPERVISOR === undefined).each(COMPOSITION_MODES)(
       const stats = await admin.send<UsageStatsReady>(USAGE_STATS_PATH);
       expect([stats.turns, stats.unlabeledTurns]).toEqual([7, 0]);
     }, 120_000);
+
+    it('停止之後馬上再開始：上一份還沒收完的行程，做完照樣收', async () => {
+      const running = await boot({ a: ['一', '二'], b: ['三'] });
+      const admin = await adminOf(await running.loginUrl(1));
+      const release = endpoint.holdLabels(/一/u);
+      await admin.begin();
+      await until(() => sent().includes('一'), '第一題扣住');
+      const { job } = await admin.send<LabelBackfillStatus>(LABEL_BACKFILL_PATH);
+      await admin.send(LABEL_BACKFILL_PATH, { action: 'stop', id: job!.id });
+      release();
+      await admin.begin();
+      await admin.ended();
+      await vi.waitFor(async () => expect(await liveThreadsOf(running.home)).toEqual([]), {
+        timeout: 12_000,
+        interval: 100,
+      });
+    }, 60_000);
+
+    it('工作區搬過的舊對話打不開：當場記成失敗，不擋住別條', async () => {
+      const running = await boot({ moved: ['搬過的'], ok: ['好的'] }, undefined, [
+        '--workspace',
+        tempDir('nx-pt-ws-'),
+      ]);
+      const admin = await adminOf(await running.loginUrl(1));
+      await admin.begin();
+      expect(await admin.ended()).toEqual({ ...EMPTY, labeled: 1, failed: 1 });
+    }, 60_000);
 
     it('做到一半整台停掉：重起接著做，做過的不再送；正在補的那條刪得掉', async () => {
       const first = await boot({ a: ['一', '二', '三'] });

@@ -3,6 +3,7 @@
  * single 模式的前台直接叫同一個寫者（`served.turnLabels`），由 `turn-label-serve.test.ts` 從 `runServe` 起量。
  */
 
+import { SessionAlreadyOwnedError, SessionLogTooLargeError } from '@nexus/core';
 import { describe, expect, it } from 'vitest';
 
 import { foldTurn, loopbackRequest, until, useCleanup } from '../fixtures.js';
@@ -16,7 +17,7 @@ import {
   T,
 } from '../idle-eviction.fixture.js';
 import type { Rig } from '../idle-eviction.fixture.js';
-import { internalThreadPath } from '../wire-handler.js';
+import { internalThreadPath, ThreadCapacityError } from '../wire-handler.js';
 
 const { defer } = useCleanup();
 
@@ -222,4 +223,24 @@ describe('對話行程的 label-correct', () => {
     holds[1]?.open();
     expect(await (await second).text()).toContain('{"ok":true}');
   }, 60_000);
+
+  it.each([
+    ['會變的：名額滿', new ThreadCapacityError(1, 1), 'unavailable'],
+    ['會變的：別的寫入者握著', new SessionAlreadyOwnedError('t'), 'unavailable'],
+    ['會變的：日誌額度被佔滿', new SessionLogTooLargeError('t', 'busy', 1, 1, 1), 'unavailable'],
+    ['日誌單份太大', new SessionLogTooLargeError('t', 'too-large', 2, 1, 0), 'cannot_open'],
+    ['工作區搬過、日誌壞了', new Error('接不回來'), 'cannot_open'],
+  ] as const)('載入不了，%s：補貼與更正各回什麼', async (_name, failure, error) => {
+    const r = rig({
+      boundThread: () => 't',
+      storedAccess: async () => ({ profile: 'full' }),
+      createAgent: () => Promise.reject(failure),
+    });
+    defer(() => r.handler.close());
+    const backfill = await post(r, 't', 'label-backfill', { turnSeqs: [0] });
+    expect(await backfill.json()).toEqual({ ok: false, error });
+    // 更正不分這兩種：管理員看到的都是「連不到那條對話」。
+    const correct = await post(r, 't', 'label-correct', { ...CORRECTION, turnSeq: 0 });
+    expect(await correct.json()).toEqual({ ok: false, error: 'unavailable' });
+  });
 });

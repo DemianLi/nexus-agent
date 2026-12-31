@@ -3,7 +3,7 @@
  * 一律用假模型，零外部連線。
  */
 
-import { chmod, mkdir, readdir, readFile, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, stat, utimes, writeFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 
 import { AIMessage } from '@langchain/core/messages';
@@ -1392,6 +1392,29 @@ describe('新題先走', () => {
     await writeFile(mark, '2147483646 dead');
     await (await background(home, AbortSignal.timeout(2000))).release();
     expect(await marks(home)).toEqual([]);
+  });
+
+  it('新題等得比租約久：記號一直續租，補貼始終搶不到；新題放棄了才輪到', async () => {
+    const home = temps.tempDir('nx-label-');
+    const lease = 300;
+    await mkdir(labelSlotsDir(home), { recursive: true });
+    const taken = join(labelSlotsDir(home), '0');
+    await writeFile(taken, `${String(process.pid)} someone`);
+    const giveUp = new AbortController();
+    const live = acquireLabelSlot(home, 1, giveUp.signal, lease).catch(() => undefined);
+    // 名額那一格一直續著，等了好幾個租約，看的只有記號。
+    const until = Date.now() + lease * 5;
+    while (Date.now() < until) {
+      const now = new Date();
+      await utimes(taken, now, now);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const [mark] = await marks(home);
+    expect(mark).toBeDefined();
+    const { mtimeMs } = await stat(join(labelSlotsDir(home), mark!));
+    expect(Date.now() - mtimeMs).toBeLessThan(lease);
+    giveUp.abort();
+    await live;
   });
 
   it('盯著的只叫一次；不盯了就不再叫', async () => {

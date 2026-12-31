@@ -1,5 +1,5 @@
 import type { TurnTopicAction, TurnTopicList } from '@nexus/wire';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 
 import { failureText, type Fetch } from '@/features/conversation-search';
 import { applyTopicAction } from '@/features/topic-admin/api';
@@ -12,7 +12,13 @@ export interface TopicsChange {
 }
 
 /**
- * 送一個動作。一次一個：上一個還沒回來時再按不算。
+ * 做完之後多久才收下一個。清單一換，別的鈕就補到游標底下：連按兩下的第二下不能算到它頭上。
+ * 比系統的連按間隔（多半 500 毫秒）短的都算同一次。
+ */
+export const SETTLE_MS = 500;
+
+/**
+ * 送一個動作。一次一個：上一個還沒回來、或剛做完（{@link SETTLE_MS}）時 `busy` 是真的，會送出去的鈕都要跟著停用。
  *
  * @param onList - server 給了現在的清單：做成了，或沒做成但別人改過。
  * @returns `act` 做成了回新的清單；`error` 是上一次沒做成的原因。
@@ -27,13 +33,12 @@ export function useTopicAction({
   readonly onSignedOut: () => void;
 }) {
   const [error, setError] = useState('');
-  const busy = useRef(false);
+  const [busy, setBusy] = useState(false);
   const act = async (action: TurnTopicAction): Promise<TurnTopicList | undefined> => {
-    if (busy.current) return undefined;
-    busy.current = true;
+    setBusy(true);
     setError('');
     const result = await applyTopicAction(action, fetch);
-    busy.current = false;
+    setTimeout(() => setBusy(false), SETTLE_MS);
     if (result.kind === 'ok') {
       const relabeled = action.action === 'merge' || action.action === 'unmerge';
       onList({ list: result.value, relabeled });
@@ -54,5 +59,5 @@ export function useTopicAction({
     if (current !== undefined) onList({ list: current, relabeled: true });
     return undefined;
   };
-  return { act, error, setError };
+  return { act, busy, error, setError };
 }
