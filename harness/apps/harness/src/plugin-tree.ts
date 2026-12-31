@@ -74,6 +74,7 @@ import type { ServiceToken } from '@nexus/sdk';
 import { systemPromptToken } from '@nexus/system-prompt';
 import type { SystemPrompt, SystemPromptAssembly } from '@nexus/system-prompt';
 
+import { isDeferredRegistrationFailure } from './v2-module.js';
 import { BUILTIN_ROW_IDS } from './builtin-rows.js';
 import type { BuiltinRowId } from './builtin-rows.js';
 import {
@@ -570,19 +571,26 @@ export class PluginTree implements FunctionPluginHost {
     );
   }
 
-  async #failureOf(root: Context, id: string): Promise<string> {
+  async #failureOf(root: Context, id: string): Promise<{ message: string; deferred: boolean }> {
+    const of = (message: string, cause?: unknown) => ({
+      message,
+      deferred: isDeferredRegistrationFailure(cause),
+    });
     try {
       const fiber = root.loader.resolve(id).fiber?.ctx.fiber;
-      if (fiber === undefined) return '模組載不進來';
+      if (fiber === undefined) return of('模組載不進來');
       const error = await fiber.await().then(
         () => undefined,
         (reason: unknown) => reason,
       );
-      return error instanceof Error
-        ? error.message
-        : String(error ?? `fiber 狀態 ${String(fiber.state)}`);
+      return of(
+        error instanceof Error
+          ? error.message
+          : String(error ?? `fiber 狀態 ${String(fiber.state)}`),
+        error,
+      );
     } catch (error) {
-      return error instanceof Error ? error.message : String(error);
+      return of(error instanceof Error ? error.message : String(error), error);
     }
   }
 
@@ -664,7 +672,13 @@ export class PluginTree implements FunctionPluginHost {
       return activeVerdict(id, this.#registries, this.#subscriptions.contributionsOf(id), []);
     }
     if (fiber.state === FIBER_STATE.FAILED) {
-      return { kind: 'dropped', stage: 'apply', message: await this.#failureOf(root, id) };
+      const { message, deferred } = await this.#failureOf(root, id);
+      return {
+        kind: 'dropped',
+        stage: 'apply',
+        message,
+        ...(deferred && { deferredRegistration: true as const }),
+      };
     }
     if (fiber.state === FIBER_STATE.PENDING) {
       const contract = this.#contractErrors.get(id);

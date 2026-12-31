@@ -1495,7 +1495,7 @@ async function startServer(
     loaded,
     assemblyDropsOf(loaded, trial.dropped),
     trial.warnings,
-    { composition: compositionMode },
+    { composition: compositionMode, partial: options.conversation?.kernel === true },
   )) {
     warn(line);
   }

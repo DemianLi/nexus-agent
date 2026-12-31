@@ -62,6 +62,7 @@ import { McpUnreachableError } from '@nexus/mcp-pool';
 import { MODEL_CATALOG_SERVICE, MODEL_PROVIDER_SERVICE } from '@nexus/model';
 import { ManifestError, contractOf, restrictsTools, validateManifest } from '@nexus/sdk';
 import type { Manifest } from '@nexus/sdk';
+import semver from 'semver';
 import { runThreadSources } from '@nexus/tool-adapter';
 import type { ThreadSourceOwner } from '@nexus/tool-adapter';
 
@@ -96,7 +97,7 @@ import {
   kernelRowsToSend,
   MODEL_ROW_SERVICES,
 } from './plugin-host.js';
-import { KERNEL_HOST_SERVICE_NAMES } from './kernel-tree.js';
+import { KERNEL_DURABLE_HOST_SERVICES, KERNEL_HOST_SERVICES } from './kernel-tree.js';
 import type { ModelRowServices } from './plugin-host.js';
 import { isV2Module } from './v2-module.js';
 import type {
@@ -1796,22 +1797,50 @@ function mcpDeclarationDigest(entry: ConfigEntry): string | undefined {
     .digest('hex');
 }
 
+function deferred(verdict: RowVerdict): boolean {
+  return verdict.kind === 'dropped' && verdict.deferredRegistration === true;
+}
+
 /**
- * 樹上掉了、但掉的原因內核那一邊可能不成立的列：缺的服務是宿主只給內核的（{@link KERNEL_HOST_SERVICE_NAMES}），
- * 或是由另一列這樣的列提供。
+ * 樹上掉了、但這裡判不了內核那一邊掛不掛得上的列。缺的服務**每一個**都是內核那邊才看得到的：宿主只給內核、而且版本合的
+ * （落盤那幾個要清單掛著落盤），或由另一列判不了的列提供。有一個缺的沒人給，就不算。
+ * 只在延後登記上失敗、或選配 `memory` 而 `apply` 失敗的列也判不了。
  */
 function unjudgedRows(
   sent: ReturnType<typeof kernelRowsToSend>['sent'],
   snapshot: TreeSnapshot,
+  durable: boolean,
 ): ReadonlySet<string> {
+  const host = new Map(
+    [...KERNEL_HOST_SERVICES, ...(durable ? KERNEL_DURABLE_HOST_SERVICES : [])].map(
+      ({ name, version }) => [name, version],
+    ),
+  );
+  const tokens = new Set(host.keys());
   const unjudged = new Set<string>();
-  const tokens = new Set(KERNEL_HOST_SERVICE_NAMES);
+  for (const { row, manifest } of sent) {
+    const verdict = snapshot.verdict(row.id);
+    if (verdict.kind !== 'dropped') continue;
+    // 這兩種 `apply` 失敗在內核那邊可能不發生：登記延後到提交之後，以及 `memory` 只有那邊拿得到。
+    const optionalMemory =
+      verdict.stage === 'apply' &&
+      manifest.consumes.some(({ token, optional }) => optional === true && token === 'memory');
+    if (!deferred(verdict) && !optionalMemory) continue;
+    unjudged.add(row.id);
+    for (const { token } of manifest.provides) tokens.add(token);
+  }
   for (let grew = true; grew;) {
     grew = false;
     for (const { row, manifest } of sent) {
       const verdict = snapshot.verdict(row.id);
       if (unjudged.has(row.id) || verdict.kind !== 'dropped') continue;
-      if (verdict.missing?.some((name) => tokens.has(name)) !== true) continue;
+      const missing = verdict.missing ?? [];
+      if (missing.length === 0 || !missing.every((name) => tokens.has(name))) continue;
+      const mismatched = manifest.consumes.some(({ token, range, optional }) => {
+        const version = host.get(token);
+        return optional !== true && version !== undefined && !semver.satisfies(version, range);
+      });
+      if (mismatched) continue;
       unjudged.add(row.id);
       for (const { token } of manifest.provides) tokens.add(token);
       grew = true;
@@ -1903,7 +1932,7 @@ async function loadPluginConfigOnce(
     }
   }
   const unjudged =
-    snapshot === undefined ? new Set<string>() : unjudgedRows(toKernel.sent, snapshot);
+    snapshot === undefined ? new Set<string>() : unjudgedRows(toKernel.sent, snapshot, durable);
   const sentIds = new Set(toKernel.sent.map(({ row }) => row.id));
   const ignoredConfig: IgnoredConfig[] = [];
   const rows = new Map<PluginEntry, ListRow>();
@@ -1960,7 +1989,10 @@ async function loadPluginConfigOnce(
         message: verdict.message,
         ...(restricting && { fatal: true as const }),
         ...(sentIds.has(origin.id) && {
-          inComposition: unjudged.has(origin.id) ? ('unjudged' as const) : ('closes' as const),
+          inComposition:
+            unjudged.has(origin.id) && !(restricting && deferred(verdict))
+              ? ('unjudged' as const)
+              : ('closes' as const),
         }),
         entry: off,
       });

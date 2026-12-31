@@ -364,6 +364,8 @@ export function startupWarning(
 export interface WarningOptions {
   /** serve 的對話跑在組合模式：送進內核的列掛不上，整份提交退回，對話開不起來。 */
   readonly composition?: boolean;
+  /** 這個行程看不到內核那一邊的列（組合模式的對話行程起動時）：標頭不講其餘的列怎樣。 */
+  readonly partial?: boolean;
 }
 
 /**
@@ -374,9 +376,10 @@ function effectOnThreads(
   drop: StartupDrop,
   options: WarningOptions,
 ): 'closes' | 'unjudged' | 'none' {
+  // 判不了排在 `fatal` 前面：那一列在內核裡掛得上的話，會攔工具的列也不擋對話。
+  if (options.composition === true && drop.inComposition === 'unjudged') return 'unjudged';
   if (drop.fatal === true) return 'closes';
-  if (options.composition !== true) return 'none';
-  return drop.inComposition ?? 'none';
+  return options.composition === true ? (drop.inComposition ?? 'none') : 'none';
 }
 
 /** 外掛交出的每一則警告一行（不帶縮排）：是誰（id 與模組名）、說了什麼。 */
@@ -452,12 +455,14 @@ function activationWarning(
     const effects = dropped.map((drop) => effectOnThreads(drop, options));
     const count = `警告：${String(dropped.length)} 列沒有掛上`;
     const unjudged =
-      '標〔啟動時判不了〕的列要用只有對話行程才有的服務：它在那裡掛得上就沒事，掛不上則所有對話都打不開';
+      '標〔啟動時判不了〕的列要到對話行程裡才知道掛不掛得上：掛得上就沒事，掛不上則所有對話都打不開';
     if (effects.includes('closes')) {
       const rest = effects.includes('unjudged') ? `；${unjudged}` : '';
       lines.push(`${count}。在修好或停用標〔擋對話〕的列之前，所有對話都打不開${rest}：`);
     } else if (effects.includes('unjudged')) {
       lines.push(`${count}。${unjudged}：`);
+    } else if (options.partial === true) {
+      lines.push(`${count}：`);
     } else {
       lines.push(`${count}，其餘照樣起來：`);
     }
