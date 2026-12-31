@@ -3280,7 +3280,7 @@ done
             assert_eq!(parent_of(leader as u32), host.child.id());
             assert!(!is_gone(child), "關宿主之前子行程要活著");
 
-            // SAFETY：領頭是宿主的子行程，剛看過還在。
+            // SAFETY: `kill` 不碰記憶體；`leader` 是宿主還沒收屍的子行程，pid 不會被別人拿去用。
             assert_eq!(unsafe { libc::kill(leader, libc::SIGKILL) }, 0);
             assert!(wait_gone(leader), "領頭沒被殺掉");
             let killed = state_of(leader);
@@ -3292,7 +3292,7 @@ done
             assert!(host.wait().success(), "{}", host.stderr());
             let child_gone = wait_gone(child);
             if !child_gone {
-                // SAFETY：只清掉這條測試自己起的行程。
+                // SAFETY: `kill` 不碰記憶體；`child` 是這條測試起的行程，剛看過還活著。
                 unsafe { libc::kill(child, libc::SIGKILL) };
             }
             assert_eq!(
