@@ -114,7 +114,7 @@ class Anchors(unittest.TestCase):
             '**設計（A1）**\n<!-- 錨點 設計 還沒有 a.rs#Future -->\n',
             '**設計（A1）**\n<!-- 錨點 設計 還沒有 a.rs#Limits.future -->\n',
             '還沒做\n<!-- 錨點 設計 無符號 沒有名字可查 -->\n',
-            '沒有標記的一段\n<!-- 普通的註解 -->\n<!-- 錨點還沒寫的普通註解 -->\n',
+            '沒有標記的一段\n<!-- 普通的註解 -->\n',
         ):
             with self.subTest(doc=doc):
                 self.assertEqual(self.errors(doc), [])
@@ -142,6 +142,8 @@ class Anchors(unittest.TestCase):
             '第二個錨點壞了': '（已合併）\n<!-- 錨點 已合併 a.rs#Limits -->\n<!-- 錨點 已合併 a.rs#Removed -->\n',
             '沒有標記卻有錨點': '一段話\n<!-- 錨點 已合併 a.rs#Limits -->\n',
             '不認得的種類': '（已合併）\n<!-- 錨點 已合併 a.rs#Limits -->\n<!-- 錨點 完成 a.rs#Limits -->\n',
+            '錨點後面不是空白': '（已合併）\n<!-- 錨點 已合併 a.rs#Limits -->\n<!-- 錨點：已合併 a.rs#Limits -->\n',
+            '錨點後面沒有空白': '（已合併）\n<!-- 錨點已合併 a.rs#Limits -->\n',
             '沒寫符號': '（已合併）\n<!-- 錨點 已合併 a.rs -->\n',
             '查不了的語言': '（已合併）\n<!-- 錨點 已合併 c.py#x -->\n',
         }
@@ -175,6 +177,64 @@ class Definitions(unittest.TestCase):
              'RowScope.nested', 'RowScope.run', 'FIBER_STATE.PENDING', 'Leaf.era'),
             ('Imported', 'Named', 'OnlyInComment', 'InString', 'used', 'RowScope.hidden', 'RowScope.deep', 'RowScope.AbortSignal'),
         )
+
+    def test_every_rust_comment_and_string_form_is_skipped(self) -> None:
+        for source in (
+            '// struct Gone;\n',
+            '/* struct Gone; */',
+            '/* 外 /* 內 */ struct Gone; */',
+            'const A: &str = "struct Gone;";',
+            'const A: &str = "\\" struct Gone;";',
+            'const A: &str = r"\\"; const B: &str = "struct Gone;";',
+            'const A: &str = r#"" struct Gone;"#;',
+            'const A: &[u8] = br#"" struct Gone;"#;',
+        ):
+            self.check('a.rs', source + '\nstruct Real;', ('Real',), ('Gone',))
+
+    def test_rust_quotes_that_do_not_open_a_string(self) -> None:
+        for quote in ("'\"'", "'\\\"'", "'\\''", "'\\\\'", "b'\"'"):
+            self.check('a.rs', f'const Q: char = {quote}; struct Real; const R: char = {quote}; const S: &str = "";', ('Real',), ())
+        self.check('a.rs', "const Q: char = '\\u{22}'; fn f<'a>(x: &'a str) {} struct Real;", ('Real', 'f'), ())
+
+    def test_every_typescript_comment_and_string_form_is_skipped(self) -> None:
+        for source in (
+            '// class Gone {}\n',
+            '/* class Gone {} */',
+            '/*\n class Gone {}\n*/',
+            'const a = "class Gone {}";',
+            'const a = "\\" class Gone {}";',
+            "const a = 'class Gone {}';",
+            "const a = '\\' class Gone {}';",
+            'const a = `class Gone {}`;',
+            'const a = `\\` class Gone {}`;',
+            'const a = `${{ b: 1 }.b} class Gone {}`;',
+            'const a = `${{ b: 1 }.b + "`"} class Gone {}`;',
+            'const a = /class Gone {}/;',
+            'const a = /[/"] class Gone {}/;',
+            'const a = /\\/ class Gone {}/;',
+        ):
+            self.check('b.ts', source + '\nclass Real {}', ('Real',), ('Gone',))
+
+    def test_typescript_division_does_not_open_a_regular_expression(self) -> None:
+        self.check('b.ts', 'const a = b / 2; class Real {} const c = d / 2;', ('Real',), ())
+        self.check('b.ts', 'const a = f(b)/2; class Real {} const c = d/2;', ('Real',), ())
+
+    def test_a_keyword_needs_a_gap_before_the_name(self) -> None:
+        self.check('b.ts', 'functionCall(); function* gen() {} function *star() {} function*tight() {}', ('gen', 'star', 'tight'), ('Call',))
+
+    def test_type_arguments_are_not_members(self) -> None:
+        self.check(
+            'a.rs', 'struct Limits { apply: HashMap<K, Gone, V>, f: Box<dyn Fn(u8) -> X, Lost, X>, after: u8 }',
+            ('Limits.apply', 'Limits.f', 'Limits.after'), ('Limits.Gone', 'Limits.Lost'),
+        )
+        self.check(
+            'b.ts', 'interface Row { a: Map<string, Gone, X>; f: P<() => void, Lost, X>; after: number } const T = { a: b < c, after: 1 };',
+            ('Row.a', 'Row.f', 'Row.after', 'T.after'), ('Row.Gone', 'Row.Lost'),
+        )
+
+    def test_modifiers_before_a_member(self) -> None:
+        self.check('a.rs', 'struct Row { #[a] #[b(c)] pub(crate) one: u8 }', ('Row.one',), ())
+        self.check('b.ts', 'class Row { private static a = 1; public b = 1; protected c = 1; async d() {} }', ('Row.a', 'Row.b', 'Row.c', 'Row.d'), ())
 
 
 if __name__ == '__main__':

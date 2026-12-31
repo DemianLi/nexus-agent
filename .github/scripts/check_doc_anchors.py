@@ -29,14 +29,14 @@ MARKERS = {
     DESIGN: re.compile(r'\*\*設計（|還沒做'),
 }
 COMMENT = re.compile(r'<!--.*?-->')
-ANCHOR = re.compile(r'<!--\s*錨點(?!\S)(.*?)-->')
+ANCHOR = re.compile(r'<!--\s*錨點(.*?)-->')
 TARGET = re.compile(r'([^\s#]+)#([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)?)')
 
 RUST_NOISE = re.compile(
     r'//[^\n]*'
     r'|\b(?:b|c)?r(?P<hashes>#*)".*?"(?P=hashes)'
     r'|"(?:\\.|[^"\\])*"'
-    r"|'(?:\\(?:u\{[^}]*\}|x..|.)|[^'\\\n])'",
+    r"|'(?:\\.|[^'\\\n])'",
     re.S,
 )
 # 前面是值的 `/` 是除號，其他的是正規表示式。
@@ -50,7 +50,7 @@ TS_NOISE = re.compile(
 )
 RUST_KEYWORDS = r'(?:(?:fn|struct|enum|trait|mod)\s+{0}\b|const\s+{0}\s*:|type\s+{0}\s*[=<:;])'
 TS_KEYWORDS = (
-    r'(?:function\s*\*?\s*{0}\b|(?:class|interface)\s+{0}\b|const\s+{0}\s*[:=]|(?<!import )type\s+{0}\s*[=<])'
+    r'(?:function(?:\s+|\s*\*\s*){0}\b|(?:class|interface)\s+{0}\b|const\s+{0}\s*[:=]|(?<!import )type\s+{0}\s*[=<])'
 )
 MEMBER = r'(?:^|[;,{{}}\n])\s*(?:#\[[^\]]*\]\s*)*(?:(?:pub(?:\([^)]*\))?|readonly|static|async|private|public|protected|fn|const|type)\s+)*{0}\s*(?:[?!]?\s*[:(<=,;{{}}]|$)'
 
@@ -127,20 +127,27 @@ def _strip_ts(source: str) -> str:
 
 
 def _body(code: str, start: int) -> str:
-    """從 `start` 起第一對大括號最外層的內容；更裡面的換成空白。先碰到 `;` 就是沒有本體。"""
+    """從 `start` 起第一對大括號最外層的內容；更裡面的（泛型參數也算）換成空白。先碰到 `;` 就是沒有本體。"""
     opened = re.compile(r'[{;]').search(code, start)
     if opened is None or opened.group() == ';':
         return ''
     out: list[str] = []
-    depth = 0
+    nested: list[str] = []
+    before = ''
     for c in code[opened.end():]:
         if c in ')]}':
-            if depth == 0:
+            while nested and nested[-1] == '<':
+                nested.pop()
+            if not nested:
                 break
-            depth -= 1
-        out.append(c if depth == 0 or c == '\n' else ' ')
-        if c in '([{':
-            depth += 1
+            nested.pop()
+        elif c == '>' and before not in '=-' and nested and nested[-1] == '<':
+            nested.pop()
+        out.append(c if not nested or c == '\n' else ' ')
+        # 緊接在名字後面的 `<` 才是泛型，前面有空白的是比較。
+        if c in '([{' or c == '<' and (before.isalnum() or before in '_:'):
+            nested.append(c)
+        before = c
     return ''.join(out)
 
 
@@ -159,8 +166,10 @@ def defines(path: str, source: str, symbol: str) -> bool:
 
 
 def _anchor_error(root: Path, text: str) -> str | None:
-    """一個錨點（種類之後的部分）哪裡不成立；成立回 None。"""
-    kind, _, rest = text.partition(' ')
+    """一個錨點（「錨點」之後的部分）哪裡不成立；成立回 None。"""
+    if not text[:1].isspace():
+        return '「錨點」後面要空一格'
+    kind, _, rest = text.strip().partition(' ')
     rest = rest.strip()
     if kind == DESIGN:
         state, _, rest = rest.partition(' ')
@@ -223,7 +232,7 @@ def violations(source: str, root: Path) -> list[str]:
             if kind in kinds and kind not in expected:
                 errors.append(f'第 {number} 行沒有「{kind}」的標記，卻有「{kind}」的錨點')
         for where, text in anchors:
-            error = _anchor_error(root, text.strip())
+            error = _anchor_error(root, text)
             if error is not None:
                 errors.append(f'第 {where} 行的錨點「{text.strip()}」：{error}')
     return errors

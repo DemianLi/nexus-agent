@@ -63,7 +63,7 @@
 
 - **政策表**（`Kernel::set_policy`）：誰（插件名加主體前綴，或宿主）能對哪個服務（可再限定提供者那一列）做什麼。沒裝時綁定與讀服務只看擁有者；裝了之後沒列到的一律拒絕，同一組有多列時取最前面那一列。只能在掛任何插件之前裝。綁定時、宿主讀服務時與每次 `authorize` 都查。宿主用 `Kernel::service` 讀服務，與 `Kernel::authorize`，由 [`kernel_policy_table.rs`](../../harness/native/sandbox-spawner/host/tests/kernel_policy_table.rs) 的 `every_small_policy_table_answers_like_the_model` 守著：只比准不准。插件名、服務名、提供者名、主體前綴與兩種樹形都是固定的一組，方法範圍也固定（第一列只准 `a`，第二列只准 `b`），在這裡面窮舉兩列以內的表；其他的名字、前綴、樹形、`Scope` 與三列以上的表沒有窮舉。宿主照名字取的 `Kernel::remote` 與 `Kernel::for_each_remote` 不在這條測試裡（#4713）。綁定時那一處由 [`kernel_grant.rs`](../../harness/native/sandbox-spawner/host/tests/kernel_grant.rs) 守著。
 - **綁定參數**：範圍 `Scope` 是方法、路徑前綴與具名配額，取代 `intercept`。`authorize(消費者, 服務名, 方法)` 通過時把這次呼叫的範圍交回呼叫它的人；把範圍送到提供者手上還沒接。方法在範圍外回 `Denied`、送一筆 `AccessDenied`。
-- **比到哪裡**：只有走 `authorize` 的呼叫比到方法。`Cx::service` 與宿主的 `Kernel::service_for` 拿到的是型別值，授權單位是整個服務；宿主的 `Remote` 呼叫分派與葉子橋還沒接 `authorize`。
+- **比到哪裡**：只有走 `authorize` 的呼叫比到方法。`Cx::service` 與宿主的 `Kernel::service_for` 拿到的是型別值，授權單位是整個服務；葉子取宿主服務時，組合行程的內核以方法 `take` 查一次 `authorize`；宿主的 `Remote` 呼叫分派還沒接。
 - **子插件**：政策表只認宿主組出來的列（往上每一層都是根或 group）。插件掛的子插件（包括它 `load` 的列）只有父用 `Cx::delegate` 明確給它的授權；它自己宣告的 `inject` 在裝了政策表時綁不到；`authorize` 對它不論有沒有裝政策表都只看委派。
 - **委派**：只給直接的子 fiber，範圍必須整個落在委派者的範圍裡，超出就整個拒絕、不取交集，回 `Denied` 並送 `AccessDenied`；成功送 `Delegated`。子的主體也要過擁有者檢查。每次使用沿委派鏈往上查：父的綁定沒了回 `Expired`。換掉給某個子 fiber 的委派時，它往下委派出去的一併失效，不會復活。「只縮小」由 [`kernel_permission_sim.rs`](../../harness/native/sandbox-spawner/host/tests/kernel_permission_sim.rs) 的隨機模擬守著（第 14 節的 I6）。
 - **重新掛上之後**：只重起子 fiber（`Kernel::revoke`），父給它的委派還在，它往下給的沒了。父重起或換設定、提供者重起或換掉（隔一層的也是），底下的子都是新的 fiber，沒有任何授權，要重新委派。提交同一份設定不動，委派都還在。
