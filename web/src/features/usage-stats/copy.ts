@@ -1,3 +1,5 @@
+import { UNLABELED_LABEL } from '@nexus/wire';
+
 import type { Grain } from '@/features/usage-stats/trend';
 
 export const STATS_COPY = {
@@ -16,7 +18,7 @@ export const STATS_COPY = {
   done: '順利完成',
   closed: '已經收尾',
   judged: '判斷得出答了沒',
-  unlabeled: '未標記',
+  unlabeled: UNLABELED_LABEL,
   users: '使用人數',
   completed: '順利完成比例',
   unanswered: '無法回答率',
