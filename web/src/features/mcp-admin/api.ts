@@ -11,6 +11,7 @@ export type McpAdminFailure =
   | 'refused'
   | 'unavailable'
   | 'offline'
+  | 'timeout'
   | 'failed';
 
 export type Result<T> =
@@ -34,7 +35,7 @@ const PATH = MCP_SERVERS_PATH.replace(/^\//u, '');
 async function send(
   fetch: Fetch,
   method: 'HEAD' | 'GET' | 'POST',
-  body?: unknown,
+  { body, signal }: { readonly body?: unknown; readonly signal?: AbortSignal | undefined } = {},
 ): Promise<Response | undefined> {
   try {
     return await fetch(PATH, {
@@ -42,6 +43,7 @@ async function send(
       headers: { 'content-type': 'application/json' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       credentials: 'same-origin',
+      ...(signal === undefined ? {} : { signal }),
     });
   } catch {
     return undefined;
@@ -89,8 +91,9 @@ export async function canManageMcp(fetch: Fetch = globalThis.fetch): Promise<boo
 
 export async function listMcpServers(
   fetch: Fetch = globalThis.fetch,
+  signal?: AbortSignal,
 ): Promise<Result<McpServerList>> {
-  const response = await send(fetch, 'GET');
+  const response = await send(fetch, 'GET', { signal });
   if (response?.ok !== true) return failed(response);
   const value = readList(await jsonOf(response));
   return value === undefined ? { kind: 'failed', failure: 'failed' } : { kind: 'ok', value };
@@ -100,7 +103,8 @@ export async function controlMcpServer(
   server: string,
   action: McpServerActionName,
   fetch: Fetch = globalThis.fetch,
+  signal?: AbortSignal,
 ): Promise<Result<undefined>> {
-  const response = await send(fetch, 'POST', { server, action });
+  const response = await send(fetch, 'POST', { body: { server, action }, signal });
   return response?.ok === true ? { kind: 'ok', value: undefined } : failed(response);
 }

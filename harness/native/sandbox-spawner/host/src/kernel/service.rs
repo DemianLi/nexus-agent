@@ -235,8 +235,8 @@ impl Store {
         self.impls.values()
     }
 
-    pub fn iter_mut(&mut self) -> impl Iterator<Item = (u64, &mut Impl)> {
-        self.impls.iter_mut().map(|(&uid, imp)| (uid, imp))
+    pub fn iter(&self) -> impl Iterator<Item = (u64, &Impl)> {
+        self.impls.iter().map(|(&uid, imp)| (uid, imp))
     }
 }
 

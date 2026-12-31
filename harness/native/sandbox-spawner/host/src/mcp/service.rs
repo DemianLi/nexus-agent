@@ -8,7 +8,7 @@
 //! | --- | --- | --- | --- |
 //! | `open` | 串流 | `{ "server": <一台 server 的設定> 或 "name": <`servers` 表裡的名字>, "elicitation"?: bool }`（兩個只能給一個；`namesOnly` 時只收 `name`） | 向池取這份設定的連線，送清單，之後一直掛著當綁定。手上有清單就不等連線 |
 //! | `call` | 串流 | `{ "open": <同一條連線上 open 的呼叫編號>, "method": <方法>, "params": <JSON 文字>, "wait"?: { "turn": <使用者的第幾句>, "ms": <這一句還能等多久重連> } }` | 送一次請求到那份連線，送回結果；沒有活著的連線時先重連，最多等 `wait` 給的額度（[`super::wait`]） |
-//! | `control` | 單次 | `{ "server": <serverName>, "action": "status" \| "reconnect" \| "disable" \| "enable" }` | 對池裡叫這個名字的每一份做那個動作（[`Command::Control`]），回 `[{"label","status","attempt","maxAttempts"}]`。宿主只放行前台（`crate::host::calls::FRONT_ONLY`） |
+//! | `control` | 單次 | `{ "server": <serverName>, "action": "status" \| "reconnect" \| "disable" \| "enable" }` | 對池裡叫這個名字的每一份做那個動作（[`Command::Control`]），回 `[{"label","status","attempt","maxAttempts","retry"?,"failure"?}]`（`failure` 是 `{"code","httpStatus"?,"at"}`）。宿主只放行前台（`crate::host::calls::FRONT_ONLY`） |
 //! | `probe` | 單次 | `{ "name": <`servers` 表裡的名字>, "elicitation"?: bool }` | 試連：向池取一次這份連線、不留綁定（[`Command::Probe`]），回 `{"warning": <原因> \| null}`；寫了 `failOnStartupError` 的列取用失敗以服務的錯收尾。宿主只放行前台 |
 //!
 //! **MCP 的酬載一律是 JSON 文字**，切成字串塊送：宿主的框有巢狀與大小上限，MCP 的酬載不受它們限。

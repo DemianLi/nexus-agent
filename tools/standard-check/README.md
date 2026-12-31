@@ -69,7 +69,7 @@ cargo test --locked
 - `[[requirement]]`：對護欄的要求，`enforced_by` 寫由誰執行。
 - `[[clause]]`：原條文。`maps_to`（護欄或要求）、`withdrawn`（理由）、`out_of_scope`（理由）、`pending` 四選一。
 - `[[overlap]]`：刻意的重疊，要寫理由。
-- `[[var]]` 與 `[[rule]]`：規則寫成合取範式，`clauses` 每一項是一個子句，例如 `"!p0 | all_os"`。程式碼的事實寫成規則，`at` 以 `code:` 開頭。設計與 ADR 寫的是當時，不寫進規則。
+- `[[var]]` 與 `[[rule]]`：規則寫成合取範式，`clauses` 每一項是一個子句，例如 `"!p0 | all_os"`。程式碼的事實寫成規則，`at` 以 `code:` 開頭。設計與 ADR 寫的是當時，不寫進規則；決策後面的「偏離」寫的是現況，可以寫進規則。
 
 ## 依賴
 

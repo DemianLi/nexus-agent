@@ -939,24 +939,18 @@ impl Kernel {
         Some((uid, as_remote(imp.value.as_mut())?))
     }
 
-    /// 每一個提供者是 ACTIVE 的過橋服務各叫一次 `f(名字, 服務)`。
+    /// 每一個提供者是 ACTIVE、政策表讓宿主用的過橋服務各叫一次 `f(名字, 服務)`。
     pub fn for_each_remote(&mut self, mut f: impl FnMut(&'static str, &mut dyn Remote)) {
-        let slots = &self.slots;
-        let grants = &self.grants;
-        for (_, imp) in self.store.iter_mut() {
-            let Some(as_remote) = imp.remote else {
+        let reachable: Vec<_> = self
+            .store
+            .iter()
+            .filter_map(|(uid, imp)| Some((uid, imp.owner, imp.remote?)))
+            .filter(|&(uid, owner, _)| self.serving(owner) && self.host_allows(uid))
+            .collect();
+        for (uid, _, as_remote) in reachable {
+            let Some(imp) = self.store.get_mut(uid) else {
                 continue;
             };
-            let active = slots
-                .get(imp.owner.index as usize)
-                .filter(|slot| slot.generation == imp.owner.generation)
-                .and_then(|slot| slot.fiber.as_ref())
-                .is_some_and(|fiber| {
-                    fiber.state == State::Active && !grants.subject_sealed(&fiber.subject)
-                });
-            if !active {
-                continue;
-            }
             if let Some(remote) = as_remote(imp.value.as_mut()) {
                 f(imp.name, remote);
             }

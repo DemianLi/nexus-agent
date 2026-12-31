@@ -2753,7 +2753,8 @@ async function startServer(
         join(resolveHarnessHome(env), SUPERVISOR_RUN_DIR, HOST_SOCKET_FILE),
       );
       mcpAdminRoutes = createMcpAdminRoutes({
-        authenticate: (headers) => listening.accounts.sessions.authenticate(headers),
+        authenticate: (headers, authOptions) =>
+          listening.accounts.sessions.authenticate(headers, authOptions),
         host: mcpAdminHost,
         servers: () => mcpServerNames(loaded),
         audit: accountAudit,
