@@ -2075,6 +2075,53 @@ mod calls {
         }
 
         #[test]
+        fn 憑證太短_與同一個_header_寫兩次_照訊息改就連得上() {
+            let fake = fake(&["a"]);
+            let creds = credentials_file(
+                "advice",
+                "version: 1\nrefs:\n  SHORT: FAKE123\n  FAKE_TOKEN: token-0123456789\n",
+            );
+            let row = |headers: Value| {
+                let mut row = named_row(fake.port);
+                row["server"]["connection"]["headers"] = headers;
+                row
+            };
+            let reference = |name: &str| json!({ "credential": name, "prefix": "Bearer " });
+            let (_host, socket) = composition_only_host_with(
+                "mcp-names-advice",
+                Role::Composition,
+                json!({
+                    "servers": {
+                        "short": row(json!({ "Authorization": reference("SHORT") })),
+                        "twice": row(json!({
+                            "Authorization": reference("FAKE_TOKEN"),
+                            "authorization": reference("FAKE_TOKEN"),
+                        })),
+                        "fixed": row(json!({ "Authorization": reference("FAKE_TOKEN") })),
+                    },
+                    "credentials": creds,
+                }),
+            );
+            let mut stream = connect(&socket);
+            for (call, name, expect) in [
+                (1, "short", "請換成較長的憑證。"),
+                (2, "twice", "是同一個 header 寫了兩次"),
+            ] {
+                let refused = open_refused(&mut stream, call, &open_name(name));
+                assert_eq!(refused.code, ErrorCode::ServiceError, "{refused:?}");
+                assert!(refused.message.contains(expect), "{refused:?}");
+                for absent in ["字面值", "credentialHeaders", "FAKE123", "token-0123456789"] {
+                    assert!(!refused.message.contains(absent), "{refused:?}");
+                }
+            }
+            assert!(fake.log.lock().unwrap().is_empty(), "被拒的列不該連線");
+            assert_eq!(
+                open_with(&mut stream, 3, &open_name("fixed"))["tools"][0]["name"],
+                "a"
+            );
+        }
+
+        #[test]
         fn 授權_header_寫成字串的列開不起來_照訊息改成憑證引用就連得上() {
             for header in ["Authorization", "Proxy-Authorization"] {
                 let fake = fake(&["a"]);

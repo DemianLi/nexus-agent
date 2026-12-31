@@ -267,7 +267,7 @@ pub enum Rejection {
     /// 修剪後是空的。
     Empty,
     /// 修剪後少於 [`MIN_VALUE_CODE_POINTS`] 個 code point。
-    TooShort,
+    TooShort(Use),
     /// `env` 的值含 NUL。
     Nul,
     /// `header` 的值含放不下的字元。
@@ -279,7 +279,7 @@ impl Rejection {
     pub fn code(self) -> &'static str {
         match self {
             Rejection::Empty => "empty",
-            Rejection::TooShort => "too-short",
+            Rejection::TooShort(_) => "too-short",
             Rejection::Nul => "nul",
             Rejection::HeaderChars => "header-chars",
         }
@@ -291,8 +291,13 @@ impl Rejection {
             Rejection::Empty => {
                 format!("{from}是空白的。請把它改成憑證本身，或把那一行拿掉。")
             }
-            Rejection::TooShort => format!(
-                "{from}修掉頭尾空白之後不到 {MIN_VALUE_CODE_POINTS} 個字元。太短的值在回應裡偶然撞上的機率高，遮蔽會把正常內容一起遮掉；請換成較長的憑證，或把它改寫成字面值。"
+            Rejection::TooShort(using) => format!(
+                "{from}修掉頭尾空白之後不到 {MIN_VALUE_CODE_POINTS} 個字元。太短的值在回應裡偶然撞上的機率高，遮蔽會把正常內容一起遮掉；請換成較長的憑證{}。",
+                match using {
+                    Use::Env => "，或把它改寫成字面值",
+                    // 授權 header 寫成字串，出貨預設不收。
+                    Use::Header => "",
+                }
             ),
             Rejection::Nul => format!("{from}含有 NUL 字元，放不進環境變數。"),
             Rejection::HeaderChars => format!(
@@ -325,7 +330,7 @@ pub fn check_value(value: &str, using: Use) -> Result<String, Rejection> {
         _ => {}
     }
     if value.chars().count() < MIN_VALUE_CODE_POINTS {
-        return Err(Rejection::TooShort);
+        return Err(Rejection::TooShort(using));
     }
     Ok(value.to_string())
 }
