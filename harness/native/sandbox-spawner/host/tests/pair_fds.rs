@@ -16,7 +16,7 @@ fn exhaust() -> Vec<File> {
 }
 
 fn set_soft_limit(limit: libc::rlim_t) -> libc::rlim_t {
-    // SAFETY：rlimit 是純資料；兩個系統呼叫只讀寫它。
+    // SAFETY: `rlimit` 只有整數欄位，全零是合法的值；`now` 活過兩個呼叫，改的是這個行程自己的上限。
     unsafe {
         let mut now: libc::rlimit = std::mem::zeroed();
         assert_eq!(libc::getrlimit(libc::RLIMIT_NOFILE, &mut now), 0);

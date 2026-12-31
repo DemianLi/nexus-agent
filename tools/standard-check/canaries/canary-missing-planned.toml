@@ -1,0 +1,18 @@
+# 壞樣本：計畫中的護欄擋不可撤銷的後果，也要寫壞樣本，canary 必須紅。
+[[failure_mode]]
+id = "FM-a"
+source = "實作"
+reversible = false
+desc = "不可撤銷"
+
+[[guardrail]]
+id = "G-1"
+status = "計畫"
+issue = "#1"
+oracle = "手寫"
+at = ["還沒建"]
+due = "發布前"
+desc = "計畫中，沒寫壞樣本"
+view = "內"
+goal = "g"
+covers = ["FM-a"]

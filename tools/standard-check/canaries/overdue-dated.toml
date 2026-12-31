@@ -1,0 +1,28 @@
+# 過期樣本：可撤銷的計畫護欄過了期限，要列進過期清單，但不能讓任何計數變多。
+[[failure_mode]]
+id = "FM-a"
+source = "設計"
+reversible = true
+desc = "可撤銷"
+
+[[guardrail]]
+id = "G-1"
+status = "計畫"
+issue = "#1"
+due = "2000-01-01"
+desc = "過期"
+at = ["tools/standard-check/src/lib.rs"]
+view = "內"
+goal = "g"
+covers = ["FM-a"]
+oracle = "手寫"
+
+[[guardrail]]
+id = "G-2"
+status = "已建"
+oracle = "手寫"
+desc = "FM-a 另有已建的護欄，所以過期是這份模型唯一的狀況"
+at = ["tools/standard-check/src/lib.rs"]
+view = "外"
+goal = "g2"
+covers = ["FM-a"]

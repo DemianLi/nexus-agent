@@ -23,7 +23,7 @@ const row = (id: string, extra: Partial<TreeRowInput> = {}): TreeRowInput => ({
 });
 
 const v2Row = (id: string): TreeRowInput =>
-  row(id, { contract: 'v2', manifest: { id, provides: [] } as never });
+  row(id, { contract: 'v2', manifest: { id, provides: [], consumes: [] } as never });
 
 const sync = (tree: LeafTree, rows: readonly TreeRowInput[], durable = false) =>
   tree.sync({ shipped: '', patches: [], rows, durable });
@@ -209,6 +209,15 @@ describe('葉子的宿主服務', () => {
 });
 
 describe('送不進內核的 v2 列', () => {
+  it('提供 sessionDurability：掛著落盤時跟宿主撞名，沒掛時照送', async () => {
+    const provides = [{ token: 'sessionDurability', version: '1.0.0' }];
+    const rows = [row('p', { contract: 'v2', manifest: { ...echoManifest, provides } })];
+    const kindOf = async (durable: boolean) =>
+      (await sync(new LeafTree({ bridgeLater: true }), rows, durable)).verdict('p').kind;
+    expect(await kindOf(true)).toBe('dropped');
+    expect(await kindOf(false)).toBe('active');
+  });
+
   it('沒帶 manifest、列 id 以 host: 開頭：掉在 apply，指名原因', async () => {
     const snapshot = await sync(new LeafTree({ bridgeLater: true }), [
       row('bare', { contract: 'v2' }),
@@ -424,43 +433,22 @@ describe('限制類的列裝不上標成不能少（#4401）', () => {
   const fatalOf = async (hooks: readonly HookName[]) => {
     const tree = new LeafTree();
     tree.bindKernelSink({
-      commit: () =>
-        Promise.resolve(
-          new Map([['echo', { kind: 'dropped', stage: 'apply', message: '裝不上' }] as const]),
-        ),
+      commit: () => Promise.resolve(new Map([['echo', { kind: 'active' }] as const])),
     });
     const manifest = { ...echoManifest, hooks: defineHooks(...hooks) } as never;
     const snapshot = await sync(tree, [row('echo', { contract: 'v2', manifest })]);
-    const verdict = snapshot.verdict('echo');
-    if (verdict.kind !== 'dropped') throw new Error(verdict.kind);
-    return verdict.fatal === true;
+    return active(snapshot.verdict('echo')).fatal === true;
   };
 
-  it.each(RESTRICTING)('宣告 %s 的列：掉了就不開對話', async (hook) => {
+  it.each(RESTRICTING)('宣告 %s 的列：標成組 thread 時不能掉', async (hook) => {
     expect(await fatalOf([hook])).toBe(true);
   });
 
-  it('其他接法、什麼都沒宣告：掉了對話照開', async () => {
+  it('其他接法、什麼都沒宣告：不標', async () => {
     const others = (Object.keys(HOOKS) as HookName[]).filter(
       (hook) => !(RESTRICTING as readonly string[]).includes(hook),
     );
     expect(await fatalOf(others)).toBe(false);
     expect(await fatalOf([])).toBe(false);
-  });
-
-  it.each([
-    [['thread:admit'], true],
-    [[], false],
-  ] as const)('宿主服務版本不合才掉（宣告 %j）：標不標跟內核那一步一樣', async (hooks, fatal) => {
-    const tree = new LeafTree();
-    tree.bindKernelSink({
-      commit: () => Promise.resolve(new Map([['echo', { kind: 'active' }] as const])),
-    });
-    tree.adoptKernelService('echo', 'messageFeedback', '99.0.0', {});
-    const manifest = { ...echoManifest, hooks: defineHooks(...hooks) } as never;
-    const verdict = (await sync(tree, [row('echo', { contract: 'v2', manifest })])).verdict('echo');
-    if (verdict.kind !== 'dropped') throw new Error(verdict.kind);
-    expect(verdict.stage).toBe('requires');
-    expect(verdict.fatal === true).toBe(fatal);
   });
 });

@@ -1,0 +1,10 @@
+# 壞樣本：`canary` 的檔案不存在，files 必須紅。
+[[guardrail]]
+id = "G-1"
+status = "已建"
+oracle = "手寫"
+desc = "`canary` 的檔案不存在"
+at = ["tools/standard-check/src/lib.rs"]
+view = "內"
+goal = "g"
+canary = ["tools/standard-check/canaries/gone.toml"]

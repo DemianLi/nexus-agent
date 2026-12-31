@@ -10,7 +10,7 @@ mod common;
 #[path = "common/mod.rs"]
 mod tls_common;
 
-use common::host::{example, unregistered, violation, HostProc, GRANTED};
+use common::host::{example, ignores_sigchld, unregistered, violation, HostProc, GRANTED};
 use common::{me, temp_dir};
 use nexus_host::host_protocol::{
     decode_host_message, encode_client_message, hello, HostMessage, RejectCode,
@@ -551,7 +551,7 @@ fn the_host_raises_its_open_file_soft_limit_to_the_hard_limit() {
         .arg(dir.join("host.sock"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped());
-    // SAFETY：fork 之後只做 getrlimit／setrlimit 兩個系統呼叫，不配置記憶體、不拿鎖。
+    // SAFETY: 閉包在 fork 之後只做 `getrlimit`、`setrlimit` 兩個系統呼叫，不配置記憶體、不拿鎖；`rlimit` 只有整數欄位，全零是合法的值。
     unsafe {
         cmd.pre_exec(|| {
             let mut limit: libc::rlimit = std::mem::zeroed();
@@ -584,7 +584,7 @@ fn the_host_raises_its_open_file_soft_limit_to_the_hard_limit() {
 
 /// 測試行程要開上千條連線：軟上限拉到硬上限（宿主自己會拉）。
 fn raise_fd_limit() {
-    // SAFETY：rlimit 是純資料，全零合法；只改自己的 RLIMIT_NOFILE。
+    // SAFETY: `rlimit` 只有整數欄位，全零是合法的值；`limit` 活過兩個呼叫，改的是這個行程自己的上限。
     unsafe {
         let mut limit: libc::rlimit = std::mem::zeroed();
         assert_eq!(libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit), 0);
@@ -2204,34 +2204,45 @@ mod calls {
             );
         }
 
+        /// 第一條連線每次叫不同的方法名；後兩條各反覆叫同一個真的方法，中間穿插新連線的 `after-N`，回報才認得出是第幾次。
+        /// 宿主先回客戶端再送回報，所以讀到回覆時回報可能還沒到：要的逐則等，沒有多出來的靠最後那條壞框的 `violation` 排在所有回報後面來驗。
         #[test]
         fn 同一條連線反覆被拒_稽核只寫第_1_2_4_8_16_次_每次都照樣回_denied() {
-            let fake = fake(&["a"]);
-            let (mut host, socket) = composition_only_host("mcp-denied-cap", Role::Conversation);
-            let mut stream = connect(&socket);
-            for id in 1..=20 {
-                let refused = open_refused(&mut stream, id, &server(fake.port));
-                assert_eq!(refused.code, ErrorCode::Denied, "第 {id} 次：{refused:?}");
+            fn denied(stream: &mut UnixStream, id: u64, method: &str) {
+                call_to(stream, id, SERVICE, method, "{}");
+                let (pieces, outcome) = read_pieces(stream, id, |_| false);
+                assert!(pieces.is_empty(), "{method}：{pieces:?}");
+                let refused = outcome.expect("要收尾").expect_err("要被拒");
+                assert_eq!(refused.code, ErrorCode::Denied, "{method}：{refused:?}");
             }
-            std::thread::sleep(Duration::from_millis(300));
-            let reports = host.reports_so_far();
-            assert_eq!(
-                reports.len(),
-                5,
-                "20 次只該有第 1、2、4、8、16 次的回報：{reports:?}"
-            );
-            assert!(reports
-                .iter()
-                .all(|r| matches!(r, HostReport::Denied { .. })));
-            let mut second = connect(&socket);
-            let again = open_refused(&mut second, 1, &server(fake.port));
-            assert_eq!(again.code, ErrorCode::Denied);
-            std::thread::sleep(Duration::from_millis(300));
-            assert_eq!(
-                host.reports_so_far().len(),
-                1,
-                "新的一條連線從 1 重算，第一次照報"
-            );
+            let (mut host, socket) = composition_only_host("mcp-denied-cap", Role::Conversation);
+            let mut first = connect(&socket);
+            for id in 1..=20 {
+                denied(&mut first, id, &format!("first-{id}"));
+            }
+            for method in ["open", "call"] {
+                let mut again = connect(&socket);
+                for id in 1..=20 {
+                    denied(&mut again, id, method);
+                    if [2, 3, 4, 7, 8, 15, 16].contains(&id) {
+                        denied(&mut connect(&socket), 1, &format!("after-{id}"));
+                    }
+                }
+            }
+            let mut expected = vec!["first-1", "first-2", "first-4", "first-8", "first-16"];
+            for method in ["open", "call"] {
+                expected.extend([method, method, "after-2", "after-3", method, "after-4"]);
+                expected.extend(["after-7", method, "after-8", "after-15", method, "after-16"]);
+            }
+            for expected in expected {
+                match host.report() {
+                    Some(HostReport::Denied { method, .. }) => {
+                        assert_eq!(String::from_utf8_lossy(&method), expected);
+                    }
+                    other => panic!("要 {expected} 的 denied，收到 {other:?}"),
+                }
+            }
+            assert_nothing_reported_before_a_bad_frame(&socket, &mut host, 9);
         }
 
         #[test]
@@ -3267,6 +3278,108 @@ done
                 .parse()
                 .expect("pid");
             assert_eq!(parent_of(pid), host.child.id(), "server 要是宿主的子行程");
+        }
+
+        /// `/proc/<pid>/stat` 的狀態字母；行程不在了回 `None`。
+        fn state_of(pid: i32) -> Option<char> {
+            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+            stat[stat.rfind(')')? + 1..].trim_start().chars().next()
+        }
+
+        /// 不在了，或只剩殭屍：孤兒的收屍者在容器裡可能不收。
+        fn is_gone(pid: i32) -> bool {
+            matches!(state_of(pid), None | Some('Z'))
+        }
+
+        fn wait_gone(pid: i32) -> bool {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while !is_gone(pid) {
+                if Instant::now() >= deadline {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            true
+        }
+
+        #[derive(Debug, PartialEq)]
+        struct Reaping {
+            /// 領頭被殺之後的狀態，與再過 500 ms 的狀態。
+            leader: [Option<char>; 2],
+            host_ignores_sigchld: bool,
+            /// 宿主關掉之後，server 起的子行程收掉了。
+            child_gone: bool,
+        }
+
+        /// 真宿主行程裡沒有人替 server 收屍（`src/mcp/stdio.rs`「領頭不先收屍」的前提）：領頭被殺後一直是殭屍，關宿主時整組收得掉。
+        /// server 的子行程握著 stdout，宿主看不到斷線，不會自己先把領頭收了；所以殭屍不見就是別人收的。
+        #[cfg(target_os = "linux")]
+        fn assert_leader_stays_a_zombie(tag: &str, start: impl FnOnce(&Path, &Path) -> HostProc) {
+            let dir = temp_dir("nhost", tag);
+            let plugins = dir.join("host-plugins.json");
+            std::fs::write(&plugins, r#"[{"name":"mcp","config":{}}]"#).unwrap();
+            let socket = dir.join("host.sock");
+            let mut host = start(&socket, &plugins);
+            host.grant(me(), TOKEN, Role::Conversation, "a");
+
+            let pid_file = dir.join("server.pid");
+            let mut payload: Value = serde_json::from_str(&stdio_server(&pid_file)).unwrap();
+            payload["server"]["connection"]["args"][1] = json!(format!(
+                "sleep 600 &\necho $! > \"$PIDFILE.child\"\n{STDIO_SERVER}"
+            ));
+            let mut stream = connect(&socket);
+            open_with(&mut stream, 1, &payload.to_string());
+            let read_pid = |path: &Path| -> i32 {
+                let text = std::fs::read_to_string(path).expect("server 寫了 pid");
+                text.trim().parse().expect("pid")
+            };
+            let leader = read_pid(&pid_file);
+            let child = read_pid(&dir.join("server.pid.child"));
+            assert_eq!(parent_of(leader as u32), host.child.id());
+            assert!(!is_gone(child), "關宿主之前子行程要活著");
+
+            // SAFETY: `kill` 不碰記憶體；`leader` 是宿主還沒收屍的子行程，pid 不會被別人拿去用。
+            assert_eq!(unsafe { libc::kill(leader, libc::SIGKILL) }, 0);
+            assert!(wait_gone(leader), "領頭沒被殺掉");
+            let killed = state_of(leader);
+            std::thread::sleep(Duration::from_millis(500));
+            let later = state_of(leader);
+            let status =
+                std::fs::read_to_string(format!("/proc/{}/status", host.child.id())).unwrap();
+            host.close_stdin();
+            assert!(host.wait().success(), "{}", host.stderr());
+            let child_gone = wait_gone(child);
+            if !child_gone {
+                // SAFETY: `kill` 不碰記憶體；`child` 是這條測試起的行程，剛看過還活著。
+                unsafe { libc::kill(child, libc::SIGKILL) };
+            }
+            assert_eq!(
+                Reaping {
+                    leader: [killed, later],
+                    host_ignores_sigchld: ignores_sigchld(&status),
+                    child_gone,
+                },
+                Reaping {
+                    leader: [Some('Z'); 2],
+                    host_ignores_sigchld: false,
+                    child_gone: true,
+                }
+            );
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn 領頭被殺後一直是殭屍_關宿主時整組收掉() {
+            assert_leader_stays_a_zombie("mcp-zombie", HostProc::start_with_plugins);
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn 起宿主的行程忽略_sigchld_領頭被殺後照樣一直是殭屍_關宿主時整組收掉() {
+            assert_leader_stays_a_zombie(
+                "mcp-zombie-ignored",
+                HostProc::start_with_plugins_ignoring_sigchld,
+            );
         }
 
         /// 啟動時 stderr 上根憑證的警告行。

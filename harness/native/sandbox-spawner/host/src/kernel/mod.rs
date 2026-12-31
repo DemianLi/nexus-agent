@@ -71,7 +71,7 @@ pub use graph::{
 };
 pub use remote::{CallKey, Fault, MethodKind, Progress, Push, Remote};
 pub use retry::{RetryBudget, RetryLimits};
-pub use service::{Inject, Provision, Range, SemverError, Service, ServiceKey, Version};
+pub use service::{Inject, Interval, Provision, Range, SemverError, Service, ServiceKey, Version};
 
 use deadline::Timer;
 use event::{Callback, Listener};
@@ -307,8 +307,9 @@ impl Spec {
         }
     }
 
-    /// 從 manifest 產生 `Spec`。`name` 必填（非空字串）；`inject` 選填（預設空），每一項是 `{"service": 非空字串, "range": 選填的 semver 範圍, "optional": 選填的布林（預設 `false`）}`，
-    /// 範圍寫法不合法就拒絕；`required` 選填，必須是布林（預設 `false`）。`events` 選填（預設空），每一項是 `{"name": 非空字串, "schemaHash": 選填字串（預設空）, "mode": "emit"｜"serial"｜"waterfall"}`，
+    /// 從 manifest 產生 `Spec`。`name` 必填（非空字串）；`inject` 選填（預設空），每一項是 `{"service": 非空字串, "range": 選填字串, "intervals": 區間清單, "optional": 選填的布林（預設 `false`）}`；
+    /// `range` 是插件寫的範圍原文，只給訊息用，`intervals` 是葉子從它算出的區間，每段是 `[[主,次,修], [主,次,修] 或 null]`（大於等於前者、小於後者，`null` 是沒有上限）。
+    /// 兩個要一起給，只給一個、區間格式不對或上限不大於下限就拒絕；`required` 選填，必須是布林（預設 `false`）。`events` 選填（預設空），每一項是 `{"name": 非空字串, "schemaHash": 選填字串（預設空）, "mode": "emit"｜"serial"｜"waterfall"}`，
     /// `internal/` 開頭或重複的名稱拒絕。
     /// `provides` 選填（預設空），每一項是 `{"name": 非空字串, "version": "主.次.修"}`，重複的名稱拒絕。其他欄位不認得就拒絕，不靜默略過。
     pub fn from_manifest(manifest: &Value, build: Build) -> Result<Spec, ConfigError> {
@@ -330,10 +331,7 @@ impl Spec {
                     if service.is_empty() {
                         return Err(at(ConfigError("service 不能是空字串".to_string())));
                     }
-                    let range = f.opt_str("range").map_err(at)?;
-                    if let Some(range) = range {
-                        Range::parse(range).map_err(|e| at(ConfigError(e.0)))?;
-                    }
+                    let range = parse_range(&mut f).map_err(at)?;
                     let optional = f.opt_bool("optional").map_err(at)?.unwrap_or(false);
                     let host = match f.opt_str("provider").map_err(at)? {
                         None => false,
@@ -368,6 +366,48 @@ impl Spec {
     pub(crate) fn build_plugin(&self, config: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
         self.build.call(config)
     }
+}
+
+fn parse_range(f: &mut Fields<'_>) -> Result<Option<Range>, ConfigError> {
+    let bad = |message: &str| ConfigError(message.to_string());
+    let (text, intervals) = match (f.opt_str("range")?, f.value("intervals")) {
+        (None, None) => return Ok(None),
+        (Some(text), Some(Value::Array(intervals))) => (text, intervals),
+        (Some(_), Some(_)) => return Err(bad("intervals 必須是陣列")),
+        (Some(_), None) => return Err(bad("有 range 卻沒有 intervals")),
+        (None, Some(_)) => return Err(bad("有 intervals 卻沒有 range")),
+    };
+    let intervals = intervals
+        .iter()
+        .map(parse_interval)
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| {
+            bad("intervals 每一段要是 [[主,次,修], [主,次,修] 或 null]，上限要大於下限")
+        })?;
+    Ok(Some(Range {
+        text: Cow::Owned(text.to_string()),
+        intervals: Cow::Owned(intervals),
+    }))
+}
+
+fn parse_interval(value: &Value) -> Option<Interval> {
+    let version = |value: &Value| match value.as_array()?.as_slice() {
+        [major, minor, patch] => Some(Version {
+            major: major.as_u64()?,
+            minor: minor.as_u64()?,
+            patch: patch.as_u64()?,
+        }),
+        _ => None,
+    };
+    let [lo, hi] = value.as_array()?.as_slice() else {
+        return None;
+    };
+    let lo = version(lo)?;
+    let hi = match hi {
+        Value::Null => None,
+        hi => Some(version(hi).filter(|hi| *hi > lo)?),
+    };
+    Some(Interval { lo, hi })
 }
 
 fn parse_provides(declared: Option<&Value>) -> Result<Vec<Provision>, ConfigError> {
@@ -1356,19 +1396,11 @@ impl Kernel {
         config: &Value,
     ) -> Result<(Vec<fiber::InjectDecl>, Box<dyn Plugin>), KernelError> {
         config::reject_js_expr(config)?;
-        let mut inject = Vec::with_capacity(spec.inject.len());
-        for i in spec.inject.iter() {
-            let range = match &i.range {
-                Some(text) => Some((
-                    Range::parse(text).map_err(|e| {
-                        ConfigError(format!("{} 的 inject {}：{e}", spec.name, i.name))
-                    })?,
-                    text.to_string(),
-                )),
-                None => None,
-            };
-            inject.push((i.name.to_string(), range));
-        }
+        let inject = spec
+            .inject
+            .iter()
+            .map(|i| (i.name.to_string(), i.range.clone()))
+            .collect();
         let plugin = spec.build_plugin(config)?;
         Ok((inject, plugin))
     }
