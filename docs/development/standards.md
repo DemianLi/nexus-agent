@@ -32,6 +32,8 @@
 
 **註解寫 HEAD 的現況：契約、不變量、理由、外部限制，以及程式碼表達不出來的事。** 變更的來龍去脈（原本怎樣、改成怎樣、審查時怎麼決定）寫在 PR 內文；squash 合併時 PR 內文會成為 develop 上的 commit 內文，那裡就是它的家。對照 dsh 的出處與取捨同理，寫在 PR 內文 `Tradeoffs` 的「對照 dsh」，符合條件的寫成 ADR（[contributing](contributing.md#adr)），不寫進程式碼與註解；註解只用 nexus 自己的話寫這段程式碼的契約與理由。拿不準的註解就刪，刪掉的每一條列在 PR 的一則留言、內文連過去（內文有 40 行上限）。
 
+Rust 的每個 `unsafe` 區塊上方寫一則 `// SAFETY:`（冒號用半形，clippy 才認），寫明這一處靠什麼前提成立；前提不同的區塊各寫各的。clippy 的 `undocumented_unsafe_blocks` 擋沒寫的；寫得對不對，和只在非 Linux 編的區塊（CI 的 clippy 看不到）有沒有寫，由審查看。
+
 ## 秘密與環境變數
 
 GitHub 端已啟用 secret scanning 與 push protection，但它們只擋得住已知格式的憑證被 push，擋不住自己造的洞。三條規範：
@@ -39,6 +41,10 @@ GitHub 端已啟用 secret scanning 與 push protection，但它們只擋得住�
 1. **所有 secret 一律走環境變數。** 不寫進程式碼、不寫進設定檔、不寫進測試 fixture。**唯一的例外是使用者自己的受管憑證檔**（[#730](https://github.com/DemianLi/nexus-agent/issues/730)）：harness home 的 `.credentials.yaml`（預設 `~/.nexus-agent/`，`chmod 600`），它住在使用者家目錄、不在程式碼資料夾裡，也不進版控；值只在請求當下讀，不寫進行程的環境變數。serve 讀它而且**它優先於環境變數**（[#1540](https://github.com/DemianLi/nexus-agent/issues/1540)，照 dsh Web profile）；一次性入口（CLI、eval）不讀它。
 2. **`.env.example` 列出每個必要的 key，但不放值。** 值填進 harness home 的 `.env`、受管憑證檔，或目前資料夾的 `.env`（見[金鑰從哪裡找](../reference/credentials.md#金鑰從哪裡找)）。`.gitignore` 已經預留 `!.env.example` 例外。
 3. **不得有預設 key 或 fallback。** `process.env.API_KEY ?? 'sk-...'` 這種寫法一律不接受。缺少必要的環境變數時要直接失敗並說明缺哪一個，不要靜默降級。
+
+## Rust 相依版本
+
+**`harness/native/` 底下每份 `Cargo.toml` 的外部 crate 用 `=x.y.z` 鎖版本，不收 `git`。** 只有 `path` 的本地 crate 與 `workspace = true` 除外。由 [`check_exact_pins.py`](../../.github/scripts/check_exact_pins.py) 守，它的測試在 CI 對這個資料夾跑一次。它只查相依表，不查 `[patch]` 與 `[replace]`：用這兩張表把 crate 換成 `git` 來源不會紅，審查時自己看。
 
 ## 會話日誌格式
 

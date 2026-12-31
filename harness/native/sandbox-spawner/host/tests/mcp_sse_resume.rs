@@ -199,6 +199,44 @@ fn 沒有對應請求的串流一直斷_重開有上限() {
     assert_eq!(with_id.load(Ordering::SeqCst), 0);
 }
 
+/// 呼叫的 `POST` 回應串流沒給過 event id 就斷線：呼叫直接失敗，不為它送 `GET`，呼叫也不重送。
+/// 不帶 `Last-Event-ID` 的 `GET` 也算：宿主自己先交一個空的 id 時，送出去的就是那一種。
+#[test]
+fn post_回應串流沒給過_event_id_就斷_不續傳() {
+    for modern in [true, false] {
+        // 一個事件都沒有；有一個沒帶 id 的事件。
+        for body in ["", "retry: 0\ndata: \n\n"] {
+            let inner = handler(FakeMcp::with_tools(modern, &["x"]), Arc::default());
+            let gets = Arc::new(AtomicUsize::new(0));
+            let calls = Arc::new(AtomicUsize::new(0));
+            let (got, called) = (Arc::clone(&gets), Arc::clone(&calls));
+            let tls = TlsServer::start(Arc::new(move |request: &Request| {
+                if request.method == "GET" {
+                    got.fetch_add(1, Ordering::SeqCst);
+                    return Response::empty(405);
+                }
+                let message = serde_json::from_slice::<Value>(&request.body).unwrap_or_default();
+                if message["method"] == "tools/call" {
+                    called.fetch_add(1, Ordering::SeqCst);
+                    return events(body.into(), true);
+                }
+                inner(request)
+            }));
+            let bridge = open(&tls);
+            // 舊協定連上時另開的那條串流先送一次 `GET`，等它到了再呼叫。
+            let on_open = usize::from(!modern);
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while gets.load(Ordering::SeqCst) < on_open {
+                assert!(Instant::now() < deadline, "另開的串流沒有來");
+                thread::sleep(Duration::from_millis(10));
+            }
+            assert_eq!(call(&bridge), Err(CUT_CALL.into()), "{modern} {body:?}");
+            assert_eq!(gets.load(Ordering::SeqCst), on_open, "{modern} {body:?}");
+            assert_eq!(calls.load(Ordering::SeqCst), 1, "{modern} {body:?}");
+        }
+    }
+}
+
 /// `tools/call` 與續傳的每一段都給 `retry: <retry_ms>`，第 3 次續傳回最後的回應。回相鄰兩次請求之間隔幾秒。
 fn resume_gaps(cut: bool, retry_ms: u64) -> Vec<f64> {
     let inner = handler(FakeMcp::with_tools(false, &["x"]), Arc::default());

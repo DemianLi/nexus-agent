@@ -1,0 +1,23 @@
+# 壞樣本：刻意重疊指到不存在的護欄，schema 必須紅。
+[[guardrail]]
+id = "G-1"
+status = "已建"
+oracle = "手寫"
+at = ["tools/standard-check/src/lib.rs"]
+desc = "一"
+view = "內"
+goal = "同一個目標"
+
+[[guardrail]]
+id = "G-2"
+status = "已建"
+oracle = "手寫"
+at = ["tools/standard-check/src/lib.rs"]
+desc = "二"
+view = "外"
+goal = "同一個目標"
+
+[[overlap]]
+a = "G-1"
+b = "G-3"
+reason = "理由"

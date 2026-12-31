@@ -1,0 +1,9 @@
+# 壞樣本：寫了絕對路徑，files 必須紅。
+[[guardrail]]
+id = "G-1"
+status = "已建"
+oracle = "手寫"
+at = ["/dev/../etc/passwd"]
+desc = "絕對路徑"
+view = "內"
+goal = "g"

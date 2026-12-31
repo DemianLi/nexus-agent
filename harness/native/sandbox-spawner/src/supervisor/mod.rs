@@ -605,7 +605,7 @@ impl Supervisor {
 
 #[cfg(target_os = "linux")]
 fn become_subreaper() -> Result<(), String> {
-    // SAFETY：只設這個行程的屬性。
+    // SAFETY: `PR_SET_CHILD_SUBREAPER` 只收整數，改的是這個行程自己的屬性。
     if unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1) } != 0 {
         return Err(format!(
             "PR_SET_CHILD_SUBREAPER：{}",
@@ -628,7 +628,7 @@ fn signal_fd() -> Result<libc::c_int, String> {
 /// 擋下要改由 signalfd 收的訊號，回 signalfd。SIGPIPE 忽略：對方不收了由寫的那一側處理。
 #[cfg(target_os = "linux")]
 fn signal_fd() -> Result<libc::c_int, String> {
-    // SAFETY：只動這個行程的訊號遮罩與處置。
+    // SAFETY: `sigset_t` 是純資料，全零合法，之後只交給 libc 讀寫；`set` 活過每個呼叫，`sigprocmask` 的舊遮罩給空指標表示不要。SIGPIPE 設成忽略，不裝 handler。
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_IGN);
         let mut set: libc::sigset_t = std::mem::zeroed();
@@ -669,7 +669,7 @@ fn prepare_run_dir(dir: &Path, paired: bool) -> Result<(), String> {
     }
     let meta = std::fs::symlink_metadata(dir)
         .map_err(|err| format!("--run-dir {}：{err}", dir.display()))?;
-    // SAFETY：無副作用。
+    // SAFETY: `geteuid` 沒有參數，也不會失敗。
     let uid = unsafe { libc::geteuid() };
     if !meta.file_type().is_dir() || meta.uid() != uid || meta.mode() & 0o777 != 0o700 {
         return Err(format!(
@@ -719,13 +719,13 @@ fn conversation_abi(_write: &[PathBuf]) -> i32 {
 
 #[cfg(target_os = "linux")]
 fn fill_random(buf: &mut [u8]) -> isize {
-    // SAFETY：寫進 buf。
+    // SAFETY: 指標與長度出自同一個獨佔借用的 `buf`。
     unsafe { libc::getrandom(buf.as_mut_ptr().cast(), buf.len(), 0) }
 }
 
 #[cfg(not(target_os = "linux"))]
 fn fill_random(buf: &mut [u8]) -> isize {
-    // SAFETY：寫進 buf；getentropy 一次最多 256 byte，這裡只要 16。
+    // SAFETY: 指標與長度出自同一個獨佔借用的 `buf`；`getentropy` 一次最多 256 byte，這裡只要 16。
     if unsafe { libc::getentropy(buf.as_mut_ptr().cast(), buf.len()) } == 0 {
         buf.len() as isize
     } else {
@@ -804,7 +804,7 @@ fn test_stop(name: &str) {
         return;
     };
     if std::fs::remove_file(path).is_ok() {
-        // SAFETY：只對自己送訊號。
+        // SAFETY: `raise` 只收整數，只送給自己。
         unsafe { libc::raise(libc::SIGSTOP) };
     }
 }
@@ -913,7 +913,7 @@ impl Supervisor {
             });
             let allowed = u64::try_from(timeout).ok().map(Duration::from_millis);
             let nfds = test_poll_nfds(fds.len() as libc::nfds_t);
-            // SAFETY：fds 在這次呼叫期間有效；`nfds` 超過 `fds` 長度只出現在測試建置，那時核心先比上限就回錯、不讀 `fds`。
+            // SAFETY: fds 在這次呼叫期間有效；`nfds` 超過 `fds` 長度只出現在測試建置，那時核心先比上限就回錯、不讀 `fds`。
             let n = unsafe { libc::poll(fds.as_mut_ptr(), nfds, timeout) };
             let woke = Instant::now();
             let late = self.pace.lap(woke, allowed);
@@ -2469,9 +2469,10 @@ impl Supervisor {
 
     #[cfg(target_os = "linux")]
     fn next_signal(&self) -> Option<bool> {
-        // SAFETY：讀進一個 signalfd_siginfo 大小的緩衝。
+        // SAFETY: `signalfd_siginfo` 只有整數欄位，全零是合法的值。
         let mut info: libc::signalfd_siginfo = unsafe { std::mem::zeroed() };
         let size = std::mem::size_of::<libc::signalfd_siginfo>();
+        // SAFETY: `size` 是 `info` 的大小，核心最多寫這麼多；`sigfd` 由監督行程持有到結束。
         let n = unsafe {
             libc::read(
                 self.sigfd,
@@ -3664,7 +3665,7 @@ mod tests {
         );
         assert!(supervisor.grant_of(again).is_some());
         for pid in [first.pid, again] {
-            // SAFETY：這兩個是這條測試自己起的子行程，還沒收屍。
+            // SAFETY: 兩個 pid 都是這條測試自己起的子行程，還沒收屍，不會被重用；`waitpid` 的狀態指標給空的表示不要。
             unsafe {
                 libc::kill(pid, libc::SIGKILL);
                 libc::waitpid(pid, std::ptr::null_mut(), 0);

@@ -24,6 +24,7 @@ import os
 import re
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -802,6 +803,145 @@ class ReleaseNotesWiring(unittest.TestCase):
         self.assertIn('--notes-file "docs/release-notes/$VERSION.md"', run)
         self.assertNotIn('--generate-notes', run)
         self.assertNotRegex(run, r'--notes(?!-file)')
+
+
+class GuardrailsCheck(unittest.TestCase):
+    """護欄規範的形式化檢查（docs/development/guardrails.md）：在 plan 裡跑、不另起 job，發版流程不碰它。"""
+
+    ACTION = './.github/actions/standard-check'
+
+    def setUp(self) -> None:
+        self.steps = load(CI)['jobs']['plan']['steps']
+        self.names = [s.get('name') for s in self.steps]
+
+    def detect(self, changed: str) -> str:
+        step = self.steps[self.names.index('有沒有改到護欄規範')]
+        with tempfile.TemporaryDirectory() as name:
+            tmp = Path(name)
+            (tmp / 'changed.txt').write_text(changed)
+            (tmp / 'tools').symlink_to(ROOT / 'tools')
+            out = tmp / 'out'
+            env = {**os.environ, 'GITHUB_OUTPUT': str(out)}
+            subprocess.run(['bash', '-c', step['run']], env=env, cwd=tmp, check=True)
+            return out.read_text().strip()
+
+    @staticmethod
+    def evaluate(condition: str, base: str, changed: str, mode: str) -> bool:
+        values = {
+            'github.base_ref': base,
+            'steps.guardrails.outputs.changed': changed,
+            'steps.plan.outputs.mode': mode,
+        }
+        for name, value in values.items():
+            condition = condition.replace(name, repr(value))
+        return eval(condition.replace('&&', ' and ').replace('||', ' or '), {'__builtins__': {}})
+
+    def test_runs_in_plan_on_changes_and_full_runs_but_never_on_the_way_to_main(self) -> None:
+        check = self.steps[self.names.index('護欄規範')]
+        self.assertEqual(set(check), {'name', 'if', 'uses'})
+        self.assertEqual(check['uses'], self.ACTION)
+        # 偵測那一步沒跑或改了名，輸出就是空的，檢查跟著不跑而且不紅。
+        detect = self.steps[self.names.index('有沒有改到護欄規範')]
+        self.assertEqual(set(detect), {'name', 'id', 'run'})
+        self.assertEqual(detect['id'], 'guardrails')
+        # (目標分支, 改到了, 模式) → 跑不跑。目標分支只有 PR 才有值；完整一輪與 push 是空字串。
+        for base, changed, mode, runs in (
+            ('develop', 'true', 'light', True),
+            ('develop', 'false', 'light', False),
+            ('develop', 'false', 'full', True),
+            ('', 'false', 'full', True),
+            ('main', 'false', 'full', False),
+            ('main', 'true', 'full', False),
+        ):
+            with self.subTest(base=base, changed=changed, mode=mode):
+                self.assertEqual(self.evaluate(check['if'], base, changed, mode), runs)
+        plan = [s.get('id') for s in self.steps].index('plan')
+        self.assertLess(plan, self.names.index('護欄規範'))
+        self.assertLess(self.names.index('有沒有改到護欄規範'), self.names.index('護欄規範'))
+        self.assertNotIn('standard-check', load(CI)['jobs'])
+
+    def test_detects_the_standard_its_model_the_tool_and_its_action(self) -> None:
+        for path in (
+            'tools/standard-check/model/nexus-core.toml',
+            'tools/standard-check/src/lib.rs',
+            'docs/development/guardrails.md',
+            '.github/actions/standard-check/action.yml',
+            'harness/native/sandbox-spawner/rust-toolchain.toml',
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.detect(f'web/src/a.tsx\n{path}\n'), 'changed=true')
+        self.assertEqual(self.detect(''), 'changed=false')
+        for path in ('web/src/a.tsx', 'docs/development/standards.md', 'docs/development/guardrails.md.bak', 'tools/other/a.rs', 'a/tools/standard-check/x'):
+            with self.subTest(path=path):
+                self.assertEqual(self.detect(f'{path}\n'), 'changed=false')
+
+    def test_detects_every_file_the_model_points_at(self) -> None:
+        # 改到、刪掉或改名這些檔的 PR 要自己跑這項檢查，不能等到全跑。changed.txt 用 --no-renames，改名會列出舊路徑。
+        model = tomllib.loads((ROOT / 'tools/standard-check/model/nexus-core.toml').read_text(encoding='utf-8'))
+        paths = {
+            entry.split('：')[0]
+            for g in model['guardrail']
+            for entry in g['at'] + g.get('canary', [])
+            if g['status'] == '已建' or (ROOT / entry.split('：')[0]).is_file()
+        }
+        self.assertIn('harness/native/sandbox-spawner/host/tests/kernel_permission_sim.rs', paths)
+        # 規則的 `at` 是「<路徑> 的 X」「<路徑>〈節〉」，程式碼的前面多一個 `code: `；「定義」不指到檔案。
+        rules = [r['at'] for r in model['rule'] if r['at'] != '定義']
+        self.assertTrue(any(at.startswith('code: ') for at in rules))
+        for at in rules:
+            path = re.split('[ 〈]', at.removeprefix('code: '))[0]
+            self.assertTrue((ROOT / path).is_file(), at)
+            paths.add(path)
+        for path in sorted(paths):
+            with self.subTest(path=path):
+                self.assertEqual(self.detect(f'web/src/a.tsx\n{path}\n'), 'changed=true')
+
+    def test_action_runs_every_check_and_lets_each_one_fail(self) -> None:
+        # 逐字比對：多一個 `if`、`continue-on-error`、`|| true` 或 `--no-run`，檢查就等於沒跑。
+        action = load(ROOT / '.github' / 'actions' / 'standard-check' / 'action.yml')
+        self.assertEqual(set(action), {'name', 'description', 'runs'})
+        install, cache, *checks = action['runs']['steps']
+        self.assertEqual(set(install), {'name', 'shell', 'run'})
+        self.assertIn('harness/native/sandbox-spawner/rust-toolchain.toml', install['run'])
+        self.assertEqual(set(cache), {'uses', 'with'})
+        for step in checks:
+            self.assertEqual(set(step), {'name', 'shell', 'working-directory', 'run'}, step['name'])
+            self.assertEqual((step['shell'], step['working-directory']), ('bash', 'tools/standard-check'))
+        self.assertEqual(
+            [step['run'].strip().split('\n') for step in checks],
+            [
+                ['cargo fmt --check', 'cargo clippy --locked --all-targets -- -D warnings'],
+                ['cargo test --locked'],
+                ['cargo run --locked -- --ratchet ratchet.toml --summary "$GITHUB_STEP_SUMMARY" model/nexus-core.toml'],
+            ],
+        )
+
+    @staticmethod
+    def local_uses(path: Path) -> set[Path]:
+        """這份 workflow 或 action 用到的本地 action 與 workflow，一路展開，含自己。"""
+        seen: set[Path] = set()
+        todo = [path]
+        while todo:
+            page = todo.pop()
+            if page in seen:
+                continue
+            seen.add(page)
+            for target in re.findall(r"""uses['"]?:\s*['"]?\./([^\s'"#,}]+)""", page.read_text(encoding='utf-8')):
+                found = ROOT / target
+                todo.append(found if found.is_file() else found / 'action.yml')
+        return seen
+
+    def test_release_never_reaches_the_standard_check(self) -> None:
+        reached = self.local_uses(CI.with_name('release.yml'))
+        self.assertIn(ROOT / '.github/actions/sandbox-spawner/action.yml', reached)
+        self.assertEqual({p.name for p in reached if 'standard-check' in p.read_text(encoding='utf-8')}, set())
+        # 同一套走法從 ci.yml 出發找得到它，所以上面的空集合不是走法壞了。
+        self.assertIn(ROOT / '.github/actions/standard-check/action.yml', self.local_uses(CI))
+
+    def test_only_ci_uses_the_standard_check(self) -> None:
+        pages = [*CI.parent.glob('*.y*ml'), *(ROOT / '.github/actions').glob('*/action.y*ml')]
+        users = {str(p.relative_to(ROOT)) for p in pages if 'standard-check' in p.read_text(encoding='utf-8')}
+        self.assertEqual(users, {'.github/workflows/ci.yml', '.github/actions/standard-check/action.yml'})
 
 
 class AuditWiring(unittest.TestCase):

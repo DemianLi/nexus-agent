@@ -85,7 +85,7 @@ fn write_some(fd: RawFd, bytes: &[u8]) -> io::Result<usize> {
     let mut written = 0;
     while written < bytes.len() {
         let rest = &bytes[written..];
-        // SAFETY：寫 rest 的內容。
+        // SAFETY: 指標與長度出自同一個借著的切片，`write` 只讀它。
         let n = unsafe { libc::write(fd, rest.as_ptr().cast(), rest.len()) };
         if n > 0 {
             written += n as usize;
@@ -119,7 +119,7 @@ fn pump(src: RawFd, dst: RawFd, half: &mut Half, scratch: &mut [u8], src_gone: b
     let mut budget = if src_gone { usize::MAX } else { BUFFER };
     while half.pending.is_empty() && !half.eof && budget > 0 {
         let room = budget.min(scratch.len());
-        // SAFETY：讀進 scratch 的前 room 個 byte。
+        // SAFETY: `room` 不超過 `scratch` 的長度，`scratch` 是獨佔借用。
         let n = unsafe { libc::read(src, scratch.as_mut_ptr().cast(), room) };
         if n == 0 {
             half.eof = true;
@@ -139,7 +139,7 @@ fn pump(src: RawFd, dst: RawFd, half: &mut Half, scratch: &mut [u8], src_gone: b
         }
     }
     if half.eof && half.pending.is_empty() {
-        // SAFETY：只關這個 fd 寫的方向。對方已經整條關了會回錯，不理。
+        // SAFETY: `shutdown` 只收整數；`dst` 由呼叫端的連線持有。對方已經整條關了會回錯，不理。
         unsafe { libc::shutdown(dst, libc::SHUT_WR) };
         half.done = true;
     }
@@ -148,7 +148,7 @@ fn pump(src: RawFd, dst: RawFd, half: &mut Half, scratch: &mut [u8], src_gone: b
 /// 非阻塞地連一個 Unix socket。行程是單執行緒、不 fork，`socket()` 之後才設 `FD_CLOEXEC` 沒有空窗。
 fn connect(path: &Path) -> io::Result<OwnedFd> {
     let bytes = path.as_os_str().as_bytes();
-    // SAFETY：sockaddr_un 是純資料，全零合法。
+    // SAFETY: `sockaddr_un` 只有整數欄位，全零是合法的值。
     let mut addr: libc::sockaddr_un = unsafe { std::mem::zeroed() };
     if bytes.len() >= addr.sun_path.len() || bytes.contains(&0) {
         return Err(io::Error::new(
@@ -160,14 +160,14 @@ fn connect(path: &Path) -> io::Result<OwnedFd> {
     for (dst, src) in addr.sun_path.iter_mut().zip(bytes) {
         *dst = *src as libc::c_char;
     }
-    // SAFETY：開一個新的 socket。
+    // SAFETY: `socket` 只收整數，不碰記憶體。
     let raw = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0) };
     if raw < 0 {
         return Err(io::Error::last_os_error());
     }
-    // SAFETY：raw 是剛開的 fd，只有這裡擁有。
+    // SAFETY: `raw` 是 `socket` 剛開成功的，沒有別人持有，交給 `OwnedFd`。
     let fd = unsafe { OwnedFd::from_raw_fd(raw) };
-    // SAFETY：只改這個 fd 的旗標。
+    // SAFETY: 這幾個 `fcntl` 只收整數；`raw` 由 `fd` 持有，還開著。
     let flagged = unsafe {
         let flags = libc::fcntl(raw, libc::F_GETFL);
         libc::fcntl(raw, libc::F_SETFD, libc::FD_CLOEXEC) == 0
@@ -177,7 +177,7 @@ fn connect(path: &Path) -> io::Result<OwnedFd> {
     if !flagged {
         return Err(io::Error::last_os_error());
     }
-    // SAFETY：addr 是填好的 sockaddr_un，長度照它的大小。
+    // SAFETY: `addr` 是填好的 `sockaddr_un`，路徑比 `sun_path` 短、後面留著 NUL；長度是它的大小，`connect` 只讀它。
     let rc = unsafe {
         libc::connect(
             raw,
@@ -351,7 +351,7 @@ mod tests {
     fn polled(forward: &mut Forward) -> Vec<libc::pollfd> {
         let mut fds = Vec::new();
         forward.poll_fds(&mut fds, true, Instant::now());
-        // SAFETY：fds 是剛填好的 pollfd，長度照它的。
+        // SAFETY: 指標與長度出自同一個 `fds`，呼叫期間沒有別人借它。
         let ready = unsafe {
             libc::poll(
                 fds.as_mut_ptr(),

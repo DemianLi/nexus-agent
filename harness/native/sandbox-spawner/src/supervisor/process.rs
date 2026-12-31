@@ -14,7 +14,7 @@ use std::time::Instant;
 pub const READ_BUDGET: usize = 64 * 1024;
 
 fn set_nonblocking(fd: &OwnedFd) {
-    // SAFETY：只改這個 fd 的狀態旗標。
+    // SAFETY: `F_GETFL`、`F_SETFL` 只收整數；`fd` 是借來的 `OwnedFd`，呼叫期間開著。
     unsafe {
         let flags = libc::fcntl(fd.as_raw_fd(), libc::F_GETFL);
         libc::fcntl(fd.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK);
@@ -115,11 +115,12 @@ pub unsafe fn raise_oom_score_adj(path: &CStr) {
 /// `path` 開不開得了寫；開不了回 errno。
 #[cfg(target_os = "linux")]
 pub fn probe_oom_score_adj(path: &CStr) -> Result<(), i32> {
-    // SAFETY：`path` 以 NUL 結尾；開成功的 fd 立刻關掉。
+    // SAFETY: `path` 是 `CStr`，以 NUL 結尾，`open` 只讀它。
     let fd = unsafe { libc::open(path.as_ptr(), libc::O_WRONLY | libc::O_CLOEXEC) };
     if fd < 0 {
         return Err(std::io::Error::last_os_error().raw_os_error().unwrap_or(0));
     }
+    // SAFETY: `fd` 是上面剛開成功的，只有這裡持有，關了就不再用。
     unsafe { libc::close(fd) };
     Ok(())
 }
@@ -166,7 +167,7 @@ fn spawn_with(
     } else {
         Stdio::inherit()
     });
-    // SAFETY：pre_exec 在 fork 之後的子行程裡跑，這裡只做系統呼叫，不配置記憶體。
+    // SAFETY: 這個閉包在 fork 之後的子行程裡跑，只做系統呼叫，不配置記憶體、不拿鎖：`oom_score_adj` 的字串與 `ruleset` 的 fd 在 fork 之前就備好，`raise_oom_score_adj` 要求的呼叫位置也正是這裡。`sigset_t` 全零合法。
     unsafe {
         cmd.pre_exec(move || {
             let mut set: libc::sigset_t = std::mem::zeroed();
@@ -223,7 +224,7 @@ fn spawn_with(
 
 /// 送訊號給整個行程群組（群組號就是 leader 的 pid）。錯一律不理（例如群組已空的 ESRCH）。
 pub fn signal_group(pid: libc::pid_t, signal: libc::c_int) {
-    // SAFETY：只送訊號。leader 收屍之前它的 pid 不會被別人拿去用，見 `reap`。
+    // SAFETY: `kill` 只收整數。leader 收屍之前它的 pid 不會被別人拿去用，見 `reap`。
     unsafe { libc::kill(-pid, signal) };
 }
 
@@ -236,7 +237,7 @@ pub fn reap(
     mut on_exit: impl FnMut(libc::pid_t, libc::c_int),
 ) {
     loop {
-        // SAFETY：`info` 歸零後交給 waitid 填；WNOHANG 下沒有結束的子行程時 si_pid 留在 0。
+        // SAFETY: `siginfo_t` 是純資料，全零合法；`waitid` 成功才讀 `si_pid()`，WNOHANG 下沒有結束的子行程時它留在 0。
         let pid = unsafe {
             let mut info: libc::siginfo_t = std::mem::zeroed();
             if libc::waitid(
@@ -255,7 +256,7 @@ pub fn reap(
         }
         before_reap(pid);
         let mut status = 0;
-        // SAFETY：pid 是剛剛看到已結束的子行程。
+        // SAFETY: `status` 是這個 frame 上可寫的 `c_int`；`pid` 剛由 WNOWAIT 看到已結束、還沒收屍，不會被重用。
         if unsafe { libc::waitpid(pid, &mut status, 0) } == pid {
             on_exit(pid, status);
         }
@@ -333,7 +334,7 @@ impl Chan {
             return;
         };
         while !self.outbox.is_empty() {
-            // SAFETY：寫 outbox 的內容。
+            // SAFETY: 指標與長度出自同一個 `outbox`，`write` 只讀它；`fd` 由 `self.write` 持有。
             let n = unsafe { libc::write(fd, self.outbox.as_ptr().cast(), self.outbox.len()) };
             if n > 0 {
                 self.outbox.drain(..n as usize);
@@ -369,7 +370,7 @@ impl Chan {
             }
             let mut pfd = pollfd(fd, libc::POLLOUT);
             let ms = libc::c_int::try_from(left.as_millis().max(1)).unwrap_or(libc::c_int::MAX);
-            // SAFETY：一個 pollfd。
+            // SAFETY: `pfd` 是這個 frame 上的一個 `pollfd`，個數是 1。
             unsafe { libc::poll(&mut pfd, 1, ms) };
         }
     }
@@ -425,7 +426,7 @@ impl Chan {
                 return (frames, None);
             }
             let mut buf = [0u8; 4096];
-            // SAFETY：讀進 buf 的前 room 個 byte。
+            // SAFETY: `room` 不超過 4096，就是 `buf` 的大小；`fd` 由 `self.read` 持有。
             let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), room) };
             if n > 0 {
                 let n = n as usize;
@@ -495,7 +496,7 @@ impl StderrTap {
         let mut buf = [0u8; 4096];
         let mut left = budget;
         while left > 0 {
-            // SAFETY：讀進 buf。
+            // SAFETY: 指標與長度出自本地的 `buf`；`fd` 由 `self.read` 持有。
             let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) };
             if n > 0 {
                 let chunk = &buf[..n as usize];
@@ -568,7 +569,7 @@ pub(super) fn write_stderr(bytes: &[u8]) {
 /// 寫完回 `Ok`；EINTR 以外的錯（含 EAGAIN）停下，回還沒寫出去的位元組數。
 fn write_all(fd: libc::c_int, mut bytes: &[u8]) -> Result<(), usize> {
     while !bytes.is_empty() {
-        // SAFETY：寫一個開著的 fd。
+        // SAFETY: 指標與長度出自同一個借著的切片，`write` 只讀它。
         let n = unsafe { libc::write(fd, bytes.as_ptr().cast(), bytes.len()) };
         if n > 0 {
             bytes = &bytes[n as usize..];
@@ -609,9 +610,9 @@ mod tests {
     #[test]
     fn finish_writes_what_is_queued_before_eof() {
         let mut fds = [0; 2];
-        // SAFETY：拿一對新的 pipe。
+        // SAFETY: `fds` 正好是 `pipe` 要寫的兩個 `c_int`。
         assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
-        // SAFETY：兩個 fd 都是剛開的，各交給一個擁有者。
+        // SAFETY: 兩個 fd 都是 `pipe` 剛開的，沒有別人持有，各交給一個 `OwnedFd`。
         let (read, write) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
         set_nonblocking(&write);
         let mut chan = Chan {
@@ -743,9 +744,9 @@ mod tests {
 
     fn pipe() -> (OwnedFd, OwnedFd) {
         let mut fds = [0; 2];
-        // SAFETY：拿一對新的 pipe。
+        // SAFETY: `fds` 正好是 `pipe` 要寫的兩個 `c_int`。
         assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
-        // SAFETY：兩個 fd 都是剛開的，各交給一個擁有者。
+        // SAFETY: 兩個 fd 都是 `pipe` 剛開的，沒有別人持有，各交給一個 `OwnedFd`。
         unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) }
     }
 }

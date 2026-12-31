@@ -32,6 +32,7 @@ import semver from 'semver';
 import { z } from 'zod';
 
 import type { HookContract } from './hooks.js';
+import { isPlainVersion, versionIntervals } from './version-range.js';
 
 /** `reload.code` 的值，由鬆到嚴。 */
 export const CODE_RELOADS = ['coexist', 'restart'] as const;
@@ -55,13 +56,13 @@ export interface Reload {
   readonly config: ConfigReload;
 }
 
-/** 提供出去的一個服務：token 名與它的契約版本。 */
+/** 提供出去的一個服務：token 名與它的契約版本（三段數字，不收預發版本）。 */
 export interface Provide {
   readonly token: string;
   readonly version: string;
 }
 
-/** 依賴進來的一個服務：token 名、可接受的 semver 範圍、是不是選配。 */
+/** 依賴進來的一個服務：token 名、可接受的範圍（npm 的寫法都收）、是不是選配。 */
 export interface Consume {
   readonly token: string;
   readonly range: string;
@@ -151,7 +152,30 @@ export class ManifestError extends Error {
 
 const nonEmpty = z.string().min(1);
 const version = z.string().refine((value) => semver.valid(value) !== null, '不是 semver 版本');
-const range = z.string().refine((value) => semver.validRange(value) !== null, '不是 semver 範圍');
+const contractVersion = z
+  .string()
+  .refine(isPlainVersion, '要是三段數字的版本（例如 1.2.0），不收預發版本、v 開頭與空白');
+const range = z
+  .string()
+  .refine((value) => versionIntervals(value) !== undefined, '不是 semver 範圍');
+
+/** 同一份清單裡一個服務只能寫一次；重複的那一項報在它的 `token`。 */
+function distinctTokens(
+  items: readonly { readonly token: string }[],
+  context: z.core.$RefinementCtx,
+): void {
+  const seen = new Set<string>();
+  for (const [index, { token }] of items.entries()) {
+    if (seen.has(token)) {
+      context.addIssue({
+        code: 'custom',
+        path: [index, 'token'],
+        message: `服務 ${token} 宣告了兩次`,
+      });
+    }
+    seen.add(token);
+  }
+}
 
 /** `config` 必須是 zod `strictObject`：未知鍵讓載入失敗是登記過的偏離。 */
 export function isStrictObjectSchema(value: unknown): value is z.ZodObject {
@@ -172,15 +196,19 @@ const manifestShape = z.strictObject({
   id: nonEmpty,
   version,
   owner: nonEmpty,
-  provides: z.array(z.strictObject({ token: nonEmpty, version })),
-  consumes: z.array(
-    z.strictObject({
-      token: nonEmpty,
-      range,
-      optional: z.boolean().optional(),
-      provider: z.literal('host').optional(),
-    }),
-  ),
+  provides: z
+    .array(z.strictObject({ token: nonEmpty, version: contractVersion }))
+    .superRefine(distinctTokens),
+  consumes: z
+    .array(
+      z.strictObject({
+        token: nonEmpty,
+        range,
+        optional: z.boolean().optional(),
+        provider: z.literal('host').optional(),
+      }),
+    )
+    .superRefine(distinctTokens),
   config: z.custom<z.ZodObject>(isStrictObjectSchema, 'config 必須是 zod strictObject'),
   reload: z.strictObject({ code: z.enum(CODE_RELOADS), config: z.enum(CONFIG_RELOADS) }),
   capabilities: z.array(nonEmpty),

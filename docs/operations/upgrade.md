@@ -146,6 +146,20 @@
 
 4. 用升級前的帳號登入。
 5. 打開一條升級前的對話，內容都在。再開一條新的，送一句話，有回覆。
+6. MCP 列寫了 `approval.exempt` 的，開過對話後再查一次日誌。有印出來就照[下面的表](#啟動警告要不要處理)處理。
+
+   systemd 部署：
+
+   ```bash
+   sudo journalctl _SYSTEMD_INVOCATION_ID="$(systemctl show -p InvocationID --value nexus-agent)" \
+     | grep 'approval.exempt'
+   ```
+
+   Docker 部署：
+
+   ```bash
+   docker logs nexus-agent 2>&1 | grep 'approval.exempt'
+   ```
 
 ## 啟動警告要不要處理
 
@@ -155,7 +169,7 @@
 | `` `<列>` 這一列已移除 `` | patch 檔裡沒有，只在 `plugin-journal.jsonl` 裡有 | 不用。以前改過的紀錄還在，每次啟動都會印。**不要手動刪紀錄**，刪了編號接不上，serve 會起不來 |
 | `找不到 id 為 "<列>" 的條目` | 同上兩種 | 同上兩種 |
 | `N 列沒有掛上` | 下面縮排的每一行是一列和原因 | **要。** 那幾列的功能現在沒有。照原因和升級指南改 |
-| `approval.exempt 有 tools/list 沒列出的名字` | 預設的行程模型 | 不用。啟動時會誤報，免核准照樣有效。名字有沒有寫錯，看開對話時 `[組裝]` 開頭的警告 |
+| `approval.exempt 有 tools/list 沒列出的名字` | 開對話時。`single` 與不帶組合模式的 `per-thread`，啟動時也會 | **要。** server 沒有公告這個名字，那支工具照 `default` 被問。改 `exempt` 裡的名字 |
 
 分辨前兩種：
 

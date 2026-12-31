@@ -511,7 +511,7 @@ fn a_declared_service_is_provided_on_applied_and_the_consumer_is_told_which_row(
     let mut rig = Rig::new();
     let consumer = manifest_row(
         &mut rig,
-        r#"{"name":"c","inject":[{"service":"declared","range":"^1.0.0"}]}"#,
+        r#"{"name":"c","inject":[{"service":"declared","range":"^1.0.0","intervals":[[[1,0,0],[2,0,0]]]}]}"#,
         2,
     );
     let provider = manifest_row(

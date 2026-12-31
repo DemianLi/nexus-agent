@@ -1,0 +1,20 @@
+# 壞樣本：已建的與計畫中的目標相同，mece 必須紅。
+[[guardrail]]
+id = "G-1"
+status = "已建"
+oracle = "手寫"
+at = ["tools/standard-check/src/lib.rs"]
+desc = "已建"
+view = "內"
+goal = "同一個目標"
+
+[[guardrail]]
+id = "G-2"
+status = "計畫"
+issue = "#1"
+oracle = "手寫"
+at = ["還沒建"]
+due = "2999-01-01"
+desc = "計畫中"
+view = "外"
+goal = "同一個目標"

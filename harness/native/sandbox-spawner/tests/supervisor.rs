@@ -15,6 +15,7 @@ use nexus_sandbox_spawner::supervisor_protocol::{
     decode_front_event, encode_front_request, DeathCause, FrontEvent, FrontRequest, OpenMode,
     FRONT_EXIT_START, PROTOCOL_VERSION,
 };
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -66,7 +67,7 @@ fn cpu_ticks(pid: u32) -> u64 {
 }
 
 fn kill(pid: u32, signal: i32) {
-    // SAFETY：只送訊號。
+    // SAFETY: `kill` 只收整數，不碰記憶體；送給誰由呼叫端負責，都是測試自己起的行程。
     unsafe { libc::kill(pid as i32, signal) };
 }
 
@@ -219,7 +220,7 @@ impl Harness {
         cmd.envs(options.env.iter().map(|(name, value)| (name, value)));
         if let Some(value) = options.oom_score_adj {
             let bytes = value.to_string().into_bytes();
-            // SAFETY：fork 之後只做系統呼叫，`bytes` 在 fork 之前就配置好。
+            // SAFETY: 閉包在 fork 之後只做 `open`、`write`、`close`，不配置記憶體；路徑是以 NUL 結尾的字面值，`bytes` 在 fork 之前就配置好、由閉包持有。
             unsafe {
                 cmd.pre_exec(move || {
                     let fd = libc::open(c"/proc/self/oom_score_adj".as_ptr(), libc::O_WRONLY);
@@ -237,21 +238,22 @@ impl Harness {
         let mut stderr_read = None;
         let stderr = if options.piped_stderr {
             let mut fds = [0; 2];
-            // SAFETY：拿一對新的 pipe。
+            // SAFETY: `fds` 正好是 `pipe2` 要寫的兩個 `c_int`。
             assert_eq!(unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) }, 0);
-            // SAFETY：兩端都是剛拿到的，各交給一個擁有者。
+            // SAFETY: `fds[0]` 是 `pipe2` 剛開的讀端，沒有別人持有，交給 `File`。
             stderr_read =
                 Some(unsafe { <std::fs::File as std::os::fd::FromRawFd>::from_raw_fd(fds[0]) });
+            // SAFETY: `fds[1]` 是 `pipe2` 剛開的寫端，沒有別人持有，交給 `Stdio`。
             Stdio::from(unsafe {
                 <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fds[1])
             })
         } else if options.broken_stderr {
             let mut fds = [0; 2];
-            // SAFETY：拿一對新的 pipe，讀端當場關掉。
+            // SAFETY: `fds` 正好是 `pipe2` 要寫的兩個 `c_int`。
             assert_eq!(unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) }, 0);
-            // SAFETY：fds 是剛拿到的。
+            // SAFETY: `fds[0]` 是 `pipe2` 剛開的讀端，沒有別人持有，關了就不再用。
             unsafe { libc::close(fds[0]) };
-            // SAFETY：寫端交給 Stdio 擁有。
+            // SAFETY: `fds[1]` 是 `pipe2` 剛開的寫端，沒有別人持有，交給 `Stdio`。
             Stdio::from(unsafe {
                 <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fds[1])
             })
@@ -1622,7 +1624,7 @@ fn a_whole_tree_frozen_past_the_limit_is_not_stalled() {
     let socket = h.up("a");
     let a = logged_pid(&socket, "pid");
     kill(h.pid(), libc::SIGSTOP);
-    // SAFETY：只送訊號，對 a 的群組。
+    // SAFETY: `kill` 只收整數。`a` 是監督行程起的對話行程，還活著，組號就是它的 pid。
     unsafe { libc::kill(-a, libc::SIGSTOP) };
     // 只比 N 多一點：監督行程的 poll 不是最多等 N 的四分之一的話，准許等的時間會蓋掉大半的停頓，比准許的晚不到 N 的一半，認不出自己被停住過。
     std::thread::sleep(Duration::from_millis(2_300));
@@ -1634,7 +1636,7 @@ fn a_whole_tree_frozen_past_the_limit_is_not_stalled() {
         "{}",
         supervisor_stderr(&h)
     );
-    // SAFETY：同上。
+    // SAFETY: `kill` 只收整數。`a` 停著，監督行程還沒收屍，組號不會被重用。
     unsafe { libc::kill(-a, libc::SIGCONT) };
     // 超過 stall：歸零沒做、或 a 的沉默沒有重新起算的話，這段時間裡就會被判 stalled。
     std::thread::sleep(Duration::from_millis(2_100));
@@ -1672,7 +1674,7 @@ fn freeze_with_the_supervisor_stopped_at(hook: &'static str) {
     let socket = h.up("a");
     let a = logged_pid(&socket, "pid");
     // 先停 a：監督行程停下來時，管線裡幾乎不會留著它還沒讀的心跳（只剩寫 marker 時它正好在處理事件的那個窗口）。a 不出聲之後監督行程最晚 stall 的四分之一醒一次，那一輪走到 hook 就停。
-    // SAFETY：只送訊號，對 a 的群組。
+    // SAFETY: `kill` 只收整數。`a` 是監督行程起的對話行程，還活著，組號就是它的 pid。
     unsafe { libc::kill(-a, libc::SIGSTOP) };
     std::fs::write(&marker, b"").unwrap();
     assert!(
@@ -1687,7 +1689,7 @@ fn freeze_with_the_supervisor_stopped_at(hook: &'static str) {
         "{}",
         supervisor_stderr(&h)
     );
-    // SAFETY：同上。
+    // SAFETY: `kill` 只收整數。`a` 停著，監督行程還沒收屍，組號不會被重用。
     unsafe { libc::kill(-a, libc::SIGCONT) };
     // 超過 stall：a 的沉默沒有重新起算的話，這段時間裡就會被判 stalled。
     std::thread::sleep(Duration::from_millis(2_100));
@@ -5313,7 +5315,7 @@ struct SessionLeader(Child);
 impl Drop for SessionLeader {
     fn drop(&mut self) {
         let pid = self.0.id() as i32;
-        // SAFETY：只送訊號給這個測試自己起的行程與它那一組。
+        // SAFETY: `kill` 只收整數。領頭由 `self.0` 持有、下面才收屍，它的 pid 與組號不會被重用。
         unsafe {
             libc::kill(-pid, libc::SIGKILL);
         }
@@ -5555,7 +5557,7 @@ fn p1_a_failing_poll_still_sweeps_the_host_session() {
 
 /// 收屍等不到時到期限就結束，結束碼仍是 1。測試用 `ptrace` 接住 `traced`：它被殺之後的殭屍要等追蹤者收過，監督行程的 `waitid` 才看得到。
 fn assert_gives_up_on(mut h: Harness, trigger: &Path, traced: i32) {
-    // SAFETY：只附著到測試自己的後代，不停住它。
+    // SAFETY: `PTRACE_SEIZE` 的位址與資料都是 0，不碰這個行程的記憶體；`traced` 是測試自己的後代，不停住它。
     let seized = unsafe { libc::ptrace(libc::PTRACE_SEIZE, traced, 0, 0) };
     assert_eq!(seized, 0, "{}", std::io::Error::last_os_error());
     let started = Instant::now();
@@ -5563,7 +5565,7 @@ fn assert_gives_up_on(mut h: Harness, trigger: &Path, traced: i32) {
     let code = h.wait_exit().code();
     let elapsed = started.elapsed();
     let mut status = 0;
-    // SAFETY：收掉追蹤中的殭屍，讓它回到原本的父行程手上。
+    // SAFETY: `status` 是這個 frame 上可寫的 `c_int`；`traced` 正由這條測試追蹤，收掉它的殭屍，讓它回到原本的父行程手上。
     unsafe { libc::waitpid(traced, &mut status, libc::__WALL) };
     assert_eq!(code, Some(1));
     // 早於期限結束的話，代表沒有等 `traced`，這支什麼都沒測到。
@@ -5865,7 +5867,7 @@ fn model_request_round_trip_and_supervisor_cpu() {
         }));
         let elapsed = started.elapsed();
         let ticks = cpu_ticks(h.pid()) - before;
-        // SAFETY：只讀常數。
+        // SAFETY: `sysconf` 只收整數，只讀常數。
         let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) } as f64;
         println!(
             "gate={gated} {} ；牆鐘 {:?}；監督行程 CPU {:.0} ms（每千次 {:.2} ms）",
@@ -6367,4 +6369,415 @@ fn an_unwritable_oom_score_adj_is_announced_once_and_conversations_still_start()
         let err = std::fs::read_to_string(h.dir.join("supervisor.err")).unwrap();
         assert_eq!(err.matches("oom_score_adj 寫不進去").count(), 1, "{err}");
     }
+}
+
+/// 一個行程：pid 加起動時間，pid 被重用時分得出來。
+type ProcessId = (i32, u64);
+
+/// 一台監督行程此刻佔著的東西，全部從外面讀。只看這條測試自己起的那一台，同時跑的別條測試不影響。
+struct Footprint {
+    /// 監督行程的所有子孫（含還沒收的殭屍）與各自的命令列。
+    processes: BTreeMap<ProcessId, String>,
+    /// 監督行程的 fd 指到哪、各有幾個。
+    fds: BTreeMap<String, usize>,
+    /// 宿主開著幾個不同的 socket：一條連線佔兩個 fd，是同一個 socket。
+    host_sockets: usize,
+    /// 執行目錄下的檔名，不含假葉子的紀錄與測試放的 `.go`。
+    files: BTreeSet<String>,
+}
+
+impl Footprint {
+    fn of(h: &Harness) -> Footprint {
+        let mut fds = BTreeMap::new();
+        for target in fd_targets(h.pid()) {
+            *fds.entry(target).or_default() += 1;
+        }
+        Footprint {
+            processes: descendants(h.pid()),
+            fds,
+            host_sockets: host_sockets(h),
+            files: run_files(h),
+        }
+    }
+
+    fn has_process(&self, pid: u32) -> bool {
+        self.processes.keys().any(|(seen, _)| *seen == pid as i32)
+    }
+}
+
+/// 所有子孫。每條執行緒起的子行程記在那條執行緒底下，所以逐條執行緒讀。
+fn descendants(root: u32) -> BTreeMap<ProcessId, String> {
+    let mut found = BTreeMap::new();
+    let mut pending = vec![root];
+    while let Some(pid) = pending.pop() {
+        let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
+            continue;
+        };
+        for task in tasks.flatten() {
+            let listed = std::fs::read_to_string(task.path().join("children")).unwrap_or_default();
+            for child in listed.split_whitespace().map(|p| p.parse::<u32>().unwrap()) {
+                if let Some(member) = sweep::read_member(child as i32).unwrap() {
+                    found.insert((member.pid, member.start), command_line(child));
+                    pending.push(child);
+                }
+            }
+        }
+    }
+    found
+}
+
+fn command_line(pid: u32) -> String {
+    let raw = proc_file(pid, "cmdline");
+    if raw.is_empty() {
+        return "（沒有命令列）".to_string();
+    }
+    String::from_utf8_lossy(&raw)
+        .trim_end_matches('\0')
+        .replace('\0', " ")
+}
+
+/// 這個行程的每個 fd 指到哪。列的當下剛關掉的略過。
+fn fd_targets(pid: u32) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(format!("/proc/{pid}/fd")) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| std::fs::read_link(entry.path()).ok())
+        .map(|target| target.to_string_lossy().into_owned())
+        .collect()
+}
+
+fn host_sockets(h: &Harness) -> usize {
+    let sockets: BTreeSet<String> = running_host(h)
+        .map(fd_targets)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|target| target.starts_with("socket:["))
+        .collect();
+    sockets.len()
+}
+
+fn run_files(h: &Harness) -> BTreeSet<String> {
+    std::fs::read_dir(h.dir.join("run"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| !name.ends_with(".log") && !name.contains(".go"))
+        .collect()
+}
+
+/// 監督行程與 `pid` 兩邊都握著的 pipe。拿兩邊的交集：假葉子把自己的 fd 0 換成別的 pipe，只看它的 0、1、2 對不到控制通道。
+fn pipes_shared_with(h: &Harness, pid: u32) -> BTreeSet<String> {
+    let supervisor: BTreeSet<String> = fd_targets(h.pid()).into_iter().collect();
+    fd_targets(pid)
+        .into_iter()
+        .filter(|target| target.starts_with("pipe:[") && supervisor.contains(target))
+        .collect()
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name().unwrap().to_string_lossy().into_owned()
+}
+
+/// 對話 `b` 全程開著，對話 `a` 結束之後要收乾淨。
+struct Residue {
+    h: Harness,
+    /// `a` 起來之前，只有 `b` 的時候。
+    baseline: Footprint,
+    b: PathBuf,
+    b_leaf: u32,
+    thread: String,
+    leaf: u32,
+    composition: u32,
+    grandchild: u32,
+    leaf_pipes: BTreeSet<String>,
+    /// `c<n>.sock`、`c<n>.p.sock`。
+    composition_files: [String; 2],
+    /// `c<n>.l.sock`、`t<n>`。
+    leaf_files: [String; 2],
+    /// `a` 還在的時候所有的子孫。
+    alive: BTreeMap<ProcessId, String>,
+}
+
+impl Residue {
+    /// 起 `b`、拍基線、起 `a`，並確認 `a` 的行程、pipe、socket 檔與暫存目錄真的都在。
+    /// `actions` 接在 `a` 的名字後面。`confined`：葉子在 Landlock 規則底下跑，並確認規則真的擋著 `a` 的葉子。
+    #[track_caller]
+    fn start(extra: Vec<&'static str>, open: OpenMode, actions: &str, confined: bool) -> Residue {
+        let write_root = confined.then_some("w");
+        let mut h = Harness::start(Options {
+            host: real_host(),
+            extra,
+            write_roots: write_root.into_iter().collect(),
+            log_dir: write_root,
+            ..paired()
+        });
+        let run = h.dir.join("run");
+        assert!(wait_until(|| run.join("host.sock").exists()), "宿主沒起來");
+        let host_alone = host_sockets(&h);
+        assert!(host_alone > 0, "讀不到宿主的 socket");
+        let b = h.up("b");
+        wait_host_sockets(&h, host_alone + 1);
+        let baseline = Footprint::of(&h);
+        assert_eq!(baseline.host_sockets, host_alone + 1);
+
+        // 在規則底下的葉子寫不進執行目錄，紀錄放在寫根。
+        let logs = h.dir.join(write_root.unwrap_or("run"));
+        let outside = h.dir.join("outside");
+        let probe = if confined {
+            format!(",write:{}", outside.display())
+        } else {
+            String::new()
+        };
+        let thread = format!("a,grandchild,tmpdir{probe}{actions}");
+        h.ensure_open(&thread, open);
+        let up = h.up_of(&thread);
+        wait_host_sockets(&h, host_alone + 2);
+        let a_socket = leaf_socket(&up);
+        let a_log = logs.join(file_name(&a_socket));
+        let leaf = last_leaf_pid(&a_log);
+        let composition = composition_pid(&h, &up);
+        let grandchild = logged_pid(&a_log, "grandchild") as u32;
+        let tmpdir = PathBuf::from(logged_outcome(&logs, &a_socket, "tmpdir "));
+        assert_eq!(
+            logged_outcome(
+                &logs,
+                &a_socket,
+                &format!("write {}/probe ", tmpdir.display())
+            ),
+            "ok"
+        );
+        assert_eq!(tmpdir.parent().unwrap(), run);
+        if confined {
+            let prefix = format!("write {} ", outside.display());
+            assert_eq!(logged_outcome(&logs, &a_socket, &prefix), EACCES);
+        }
+
+        let present = Footprint::of(&h);
+        for (role, pid) in [
+            ("葉子", leaf),
+            ("組合行程", composition),
+            ("孫行程", grandchild),
+        ] {
+            assert!(present.has_process(pid), "{role} {pid} 不在子孫裡");
+        }
+        let leaf_pipes = pipes_shared_with(&h, leaf);
+        let composition_pipes = pipes_shared_with(&h, composition);
+        assert_eq!(leaf_pipes.len(), 3, "葉子的 pipe：{leaf_pipes:?}");
+        assert_eq!(
+            composition_pipes.len(),
+            2,
+            "組合行程的 pipe：{composition_pipes:?}"
+        );
+        for pipe in leaf_pipes.iter().chain(&composition_pipes) {
+            assert!(!baseline.fds.contains_key(pipe), "{pipe} 起 a 之前就在");
+        }
+        let composition_files = [
+            file_name(&up),
+            file_name(&a_socket).replace(".l.sock", ".p.sock"),
+        ];
+        let leaf_files = [file_name(&a_socket), file_name(&tmpdir)];
+        for name in composition_files.iter().chain(&leaf_files) {
+            assert!(
+                present.files.contains(name) && !baseline.files.contains(name),
+                "{name} 不是 a 起來才有的：{:?}",
+                present.files
+            );
+        }
+        Residue {
+            b_leaf: last_leaf_pid(&logs.join(file_name(&leaf_socket(&b)))),
+            h,
+            baseline,
+            b,
+            thread,
+            leaf,
+            composition,
+            grandchild,
+            leaf_pipes,
+            composition_files,
+            leaf_files,
+            alive: present.processes,
+        }
+    }
+
+    /// 放行 `a` 的 `wait-go`。
+    fn go(&self) {
+        let go = format!("{}.go", self.leaf_files[0]);
+        std::fs::write(self.h.dir.join("run").join(go), b"").unwrap();
+    }
+
+    /// `a` 還在的時候記下的行程裡，不在 `expected` 而現在還活著的。離開了監督行程底下的也看得到。
+    fn survivors(&self, expected: &BTreeMap<ProcessId, String>) -> Vec<String> {
+        self.alive
+            .iter()
+            .filter(|(id, _)| !expected.contains_key(id))
+            .filter(|((pid, start), _)| {
+                !gone(*pid)
+                    && sweep::read_member(*pid)
+                        .unwrap()
+                        .is_some_and(|member| member.start == *start)
+            })
+            .map(|((pid, _), command)| format!("行程還活著：{pid} {command}"))
+            .collect()
+    }
+
+    /// 現在跟基線差在哪；空的就是收乾淨了。
+    /// 監督行程的 fd 只看有沒有變多：基線可能剛好拍到它短暫多開的那一個。
+    fn differences(&self) -> Vec<String> {
+        let now = Footprint::of(&self.h);
+        let base = &self.baseline;
+        let mut found = self.survivors(&base.processes);
+        for (id, command) in &now.processes {
+            if !base.processes.contains_key(id) {
+                found.push(format!("多了行程：{} {command}", id.0));
+            }
+        }
+        for (id, command) in &base.processes {
+            if !now.processes.contains_key(id) {
+                found.push(format!("少了行程：{} {command}", id.0));
+            }
+        }
+        for (target, count) in &now.fds {
+            let before = base.fds.get(target).copied().unwrap_or(0);
+            if *count > before {
+                found.push(format!("監督行程多了 fd：{target}（{before} → {count}）"));
+            }
+        }
+        if now.host_sockets != base.host_sockets {
+            found.push(format!(
+                "宿主的 socket：{} → {}",
+                base.host_sockets, now.host_sockets
+            ));
+        }
+        for name in now.files.difference(&base.files) {
+            found.push(format!("多了檔案：{name}"));
+        }
+        for name in base.files.difference(&now.files) {
+            found.push(format!("少了檔案：{name}"));
+        }
+        found
+    }
+
+    /// 行程被收屍之後監督行程還有事要做，那時才漏的東西第一次比可能還看不到。監督行程只有一條執行緒：
+    /// 都收屍了再要一次 `b`，它回了就是那些事都做完了，這時再比一次。
+    #[track_caller]
+    fn assert_back_to_baseline(&mut self) {
+        wait_for_nothing(|| self.differences());
+        assert_eq!(self.h.up("b"), self.b);
+        wait_for_nothing(|| self.differences());
+        assert_eq!(leaf_behind(&self.b), self.b_leaf, "b 換了葉子");
+    }
+}
+
+/// 等到 `left` 回空的；等不到就列出還剩什麼。
+#[track_caller]
+fn wait_for_nothing(mut left: impl FnMut() -> Vec<String>) {
+    let mut last = Vec::new();
+    let settled = wait_until(|| {
+        last = left();
+        last.is_empty()
+    });
+    assert!(settled, "沒收乾淨：\n{}", last.join("\n"));
+}
+
+#[track_caller]
+fn wait_host_sockets(h: &Harness, wanted: usize) {
+    assert!(
+        wait_until(|| host_sockets(h) == wanted),
+        "宿主的 socket 要 {wanted} 個，有 {} 個",
+        host_sockets(h)
+    );
+}
+
+#[test]
+fn nothing_is_left_after_a_released_conversation() {
+    // 出貨時葉子在寫根底下跑，每起一個就開一個規則的 fd。核心沒有 Landlock 時照樣測其餘的。
+    let confined = landlock_or_skip();
+    let mut r = Residue::start(vec![], OpenMode::ReadOnly, ",wait-go,idle:0", confined);
+    r.go();
+    r.h.release(&r.thread);
+    assert_eq!(r.h.down_of(&r.thread), DeathCause::Evicted);
+    r.assert_back_to_baseline();
+}
+
+#[test]
+fn nothing_is_left_after_an_idle_conversation_is_evicted() {
+    let mut r = Residue::start(
+        vec!["--idle-ms", "300"],
+        OpenMode::Run,
+        ",wait-go,idle:0",
+        false,
+    );
+    r.go();
+    assert_eq!(r.h.down_of(&r.thread), DeathCause::Evicted);
+    r.assert_back_to_baseline();
+}
+
+/// 沒設 `--idle-ms`，組合行程留著等補葉子：葉子的東西要在它還在的時候就收掉。
+/// 收組合行程時會再刪一次葉子的 socket，等它也收了才看，就看不出葉子那一次沒刪。
+#[test]
+fn a_killed_leaf_leaves_only_its_composition() {
+    let mut r = Residue::start(vec![], OpenMode::Run, "", false);
+    kill(r.leaf, libc::SIGKILL);
+    assert_eq!(r.h.down_of(&r.thread), DeathCause::Crash);
+    wait_for_nothing(|| {
+        let now = Footprint::of(&r.h);
+        let mut left = Vec::new();
+        for (role, pid) in [("葉子", r.leaf), ("孫行程", r.grandchild)] {
+            if now.has_process(pid) || !gone(pid as i32) {
+                left.push(format!("{role} {pid} 還在：{}", command_line(pid)));
+            }
+        }
+        for pipe in r.leaf_pipes.iter().filter(|p| now.fds.contains_key(*p)) {
+            left.push(format!("監督行程還握著葉子的 {pipe}"));
+        }
+        for name in r.leaf_files.iter().filter(|n| now.files.contains(*n)) {
+            left.push(format!("檔案還在：{name}"));
+        }
+        left
+    });
+    let now = Footprint::of(&r.h);
+    assert!(now.has_process(r.composition) && !gone(r.composition as i32));
+    for name in &r.composition_files {
+        assert!(now.files.contains(name), "{name} 不見了：{:?}", now.files);
+    }
+    assert_eq!(now.host_sockets, r.baseline.host_sockets + 1);
+    // 正要被收的組合行程這一刻也還活著，所以再要一次：補上的葉子要接到原來那一個。
+    let up = r.h.dir.join("run").join(&r.composition_files[0]);
+    assert_eq!(r.h.up(&r.thread), up);
+    assert_eq!(composition_pid(&r.h, &up), r.composition);
+    assert_ne!(leaf_behind(&up), r.leaf);
+    assert_eq!(leaf_behind(&r.b), r.b_leaf, "b 換了葉子");
+}
+
+#[test]
+fn nothing_is_left_after_a_leafless_composition_is_collected() {
+    let mut r = Residue::start(vec!["--idle-ms", "300"], OpenMode::Run, "", false);
+    kill(r.leaf, libc::SIGKILL);
+    assert_eq!(r.h.down_of(&r.thread), DeathCause::Crash);
+    r.assert_back_to_baseline();
+}
+
+#[test]
+fn nothing_is_left_after_a_killed_composition() {
+    let mut r = Residue::start(vec![], OpenMode::Run, "", false);
+    kill(r.composition, libc::SIGKILL);
+    assert_eq!(r.h.down_of(&r.thread), DeathCause::Crash);
+    r.assert_back_to_baseline();
+}
+
+#[test]
+fn nothing_is_left_after_shutdown() {
+    let mut r = Residue::start(vec![], OpenMode::Run, "", false);
+    assert!(run_files(&r.h).contains("host.sock"));
+    shut_down(&mut r.h);
+    wait_for_nothing(|| {
+        let mut left = r.survivors(&BTreeMap::new());
+        left.extend(
+            run_files(&r.h)
+                .iter()
+                .map(|name| format!("檔案還在：{name}")),
+        );
+        left
+    });
 }
