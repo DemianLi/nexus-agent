@@ -458,4 +458,87 @@ describe('process-model 待重啟時 MCP 列的生效時機（#4672）', () => {
     const { out } = await run(['enable', 'mcp', '--patch', patch], env);
     expect(out.join('\n')).toContain('被 --patch 蓋掉');
   });
+
+  const PIN = '- id: process-model\n  config:\n    mode: per-thread\n    composition: false\n';
+
+  it.each([
+    ['開過新對話', true],
+    ['還沒開新對話', false],
+  ])('--patch 蓋住 process-model，紀錄改了沒有效果（%s）：照舊', async (_name, opened) => {
+    const { dir, env } = home();
+    seedHomePatch(dir, MCP_ROW);
+    const patch = join(temps.tempDir('nexus-plugin-cli-patch-'), 'p.yml');
+    writeFileSync(patch, PIN);
+    const pinned = () => loadPluginConfig(defaultSources({ serve: true, env, patches: [patch] }));
+    const running = await pinned();
+    const snapshot = async () =>
+      writeFileSync(
+        pluginSnapshotPath(env),
+        JSON.stringify(
+          buildPluginSnapshot({
+            running: sourceOf(running),
+            saved: sourceOf(await pinned()),
+            generatedAt: new Date(),
+          }),
+        ),
+      );
+    await snapshot();
+    await set(env, 'process-model', SINGLE);
+    if (opened) await snapshot();
+    const { out } = await run(
+      ['config', 'set', 'mcp', '--file', '-', '--patch', patch],
+      env,
+      MCP_B,
+    );
+    expect(out.join('\n')).not.toContain(PENDING);
+  });
+
+  /** 舊版 serve 寫的快照沒有 `runningJournalSeq`。 */
+  function dropRunningSeq(env: NodeJS.ProcessEnv): void {
+    const snapshot = JSON.parse(readFileSync(pluginSnapshotPath(env), 'utf8')) as object;
+    writeFileSync(
+      pluginSnapshotPath(env),
+      JSON.stringify({ ...snapshot, runningJournalSeq: undefined }),
+    );
+  }
+
+  it('舊快照、沒有待重啟的改動：照舊', async () => {
+    const { env } = await serving(OFF);
+    dropRunningSeq(env);
+    expect(await set(env, 'mcp', MCP_B)).toContain('新對話生效');
+  });
+
+  it('舊快照、改了開過新對話：要看快照', async () => {
+    const { env, running } = await serving(OFF);
+    await set(env, 'process-model', ON);
+    await publish(env, running);
+    dropRunningSeq(env);
+    expect(await set(env, 'mcp', MCP_B)).toContain(PENDING);
+  });
+
+  it('啟動時紀錄是空的，改了開過新對話又改回來：照舊', async () => {
+    const { dir, env } = home();
+    const running = await load(env);
+    seedHomePatch(dir, MCP_ROW);
+    await set(env, 'process-model', SINGLE);
+    await publish(env, running);
+    expect((await run(['config', 'reset', 'process-model'], env)).code).toBe(0);
+    expect(await set(env, 'mcp', MCP_B)).toContain('組合模式下');
+  });
+
+  it('舊快照、之後恢復成出貨值還沒開新對話：要看快照', async () => {
+    const { env } = await serving(OFF);
+    dropRunningSeq(env);
+    expect((await run(['config', 'reset', 'process-model'], env)).code).toBe(0);
+    expect(await set(env, 'mcp', MCP_B)).toContain(PENDING);
+  });
+
+  it('舊快照待重啟、之後又改了一次還沒開新對話：要看快照', async () => {
+    const { env, running } = await serving(ON);
+    await set(env, 'process-model', SINGLE);
+    await publish(env, running);
+    dropRunningSeq(env);
+    await set(env, 'process-model', OFF);
+    expect(await set(env, 'mcp', MCP_B)).toContain(PENDING);
+  });
 });
