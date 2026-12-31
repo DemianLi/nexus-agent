@@ -3,7 +3,7 @@
 //!
 //! - HTTP 的 transport 只用 rmcp 的 `StreamableHttpClientTransport::with_client`，客戶端由 [`crate::tls::HttpClients`] 建，TLS 與代理才會照設定；建立連線的期限是 [`Server::dial_timeout`]。
 //! - stdio 的 transport 是 [`super::stdio::spawn`] 起的子行程的 stdin／stdout；一代結束時連子行程一起收（[`super::stdio::reap`]），[`pool::Generation::close`] 回來時子行程已經 `wait` 掉。
-//!   stderr 只留遮過的尾段（[`StderrTail`]）：連不上時，伺服器日誌裡記一筆帶尾段的錯誤；連上之後 server 自己斷掉（不是這邊收的）也記一筆。stderr 沒有輸出就不記。回傳的錯誤字串不帶尾段，它會經 `open` 的 `warning` 傳回對話行程。
+//!   stderr 只留遮過的尾段（[`StderrTail`]）：連不上時，伺服器日誌裡記一筆帶尾段的錯誤；連上之後 server 自己斷掉，或呼叫端判了斷線才收的（探活判卡死），也記一筆。stderr 沒有輸出就不記。回傳的錯誤字串不帶尾段，它會經 `open` 的 `warning` 傳回對話行程。
 //! - rmcp 的重試設定關掉（`NeverRetry`、session 過期不重建），掉線重連交給監督者。SSE 續傳有兩條路不看那個設定，次數由 [`CountingStream`] 與 [`MAX_RESUMES`] 限住。
 //! - 協定版本自動協商：先試新協定（`server/discover`），對方是舊協定就退回 `initialize`。握手時不宣告任何 client 能力；
 //!   新協定的反問能力由呼叫端在每次 `tools/call` 的 `_meta` 帶（[`call_meta`]）。
@@ -14,6 +14,7 @@ use std::any::type_name;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -447,6 +448,8 @@ pub struct Generation {
     /// 喊停之後服務迴圈沒結束：叫背景 task 不等它，直接收子行程。
     force: Arc<Notify>,
     lost: Arc<Notify>,
+    /// 呼叫端判了斷線：[`assemble`] 的背景 task 收完子行程後據此記 stderr 尾段。
+    judged: Arc<AtomicBool>,
 }
 
 /// 喊停之後等服務迴圈結束的上限。迴圈卡在寫 stdin（server 不讀、管線積滿）時喊停叫不動它，要先收子行程、把管線弄斷它才會結束。
@@ -477,7 +480,7 @@ impl pool::Generation for Generation {
         let mut closed = self.closed.clone();
         tokio::select! {
             _ = closed.wait_for(|c| *c) => {}
-            _ = self.lost.notified() => {}
+            _ = self.lost.notified() => self.judged.store(true, Ordering::Release),
         }
     }
 
@@ -684,7 +687,8 @@ struct Died {
 }
 
 /// 握手完的服務變成一代：背景 task 等服務迴圈結束，通報 `closed`，再收子行程（有的話），通報 `reaped`。
-/// 服務迴圈是因為 transport 關了才結束（不是這邊喊停或強制收），算 server 自己斷掉：收完子行程後，在日誌記一筆帶 stderr 尾段的錯誤。
+/// server 自己斷掉（服務迴圈因為 transport 關了才結束），或呼叫端判了斷線（探活判卡死）才收的：收完子行程後，在日誌記一筆帶 stderr 尾段的錯誤。
+/// 停用、換監督者、關池收的不記。
 fn assemble(
     running: rmcp::service::RunningService<RoleClient, InitializeRequestParams>,
     child: Option<(stdio::ChildGuard, Died)>,
@@ -695,6 +699,8 @@ fn assemble(
     let (reaped_tx, reaped) = watch::channel(child.is_none());
     let force = Arc::new(Notify::new());
     let forced = Arc::clone(&force);
+    let judged = Arc::new(AtomicBool::new(false));
+    let lost = Arc::clone(&judged);
     tokio::spawn(async move {
         let dropped = tokio::select! {
             quit = running.waiting() => matches!(quit, Ok(QuitReason::Closed)),
@@ -704,7 +710,7 @@ fn assemble(
         if let Some((child, died)) = child {
             stdio::reap(child).await;
             reaped_tx.send_replace(true);
-            if dropped {
+            if dropped || lost.load(Ordering::Acquire) {
                 died.tail.settled(DRAIN_WAIT).await;
                 if let Some(shown) = died.tail.shown() {
                     (died.log.error)(&format!(
@@ -732,6 +738,7 @@ fn assemble(
         reaped,
         force,
         lost: Arc::default(),
+        judged,
     }
 }
 

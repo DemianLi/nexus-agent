@@ -60,7 +60,7 @@ import {
 import type { NexusPlugin, PluginEntry, RegisterOptions } from '@nexus/core';
 import { McpUnreachableError } from '@nexus/mcp-pool';
 import { MODEL_CATALOG_SERVICE, MODEL_PROVIDER_SERVICE } from '@nexus/model';
-import { ManifestError, contractOf, validateManifest } from '@nexus/sdk';
+import { ManifestError, contractOf, restrictsTools, validateManifest } from '@nexus/sdk';
 import type { Manifest } from '@nexus/sdk';
 import { runThreadSources } from '@nexus/tool-adapter';
 import type { ThreadSourceOwner } from '@nexus/tool-adapter';
@@ -90,12 +90,19 @@ import {
 } from './plugin-journal.js';
 import type { JournalBody } from './plugin-journal.js';
 import type { ContributionKey, RowContributions } from './plugin-contributions.js';
-import { findJsExpr, isFunctionPluginModule, MODEL_ROW_SERVICES } from './plugin-host.js';
+import {
+  checkKernelRow,
+  findJsExpr,
+  isFunctionPluginModule,
+  isKernelRow,
+  MODEL_ROW_SERVICES,
+} from './plugin-host.js';
 import type { ModelRowServices } from './plugin-host.js';
 import { isV2Module } from './v2-module.js';
 import type {
   FunctionPluginHost,
   FunctionPluginModule,
+  RowVerdict,
   TreeInput,
   TreeRowInput,
   TreeSnapshot,
@@ -137,6 +144,17 @@ export class PluginModuleAccessError extends PluginConfigError {
   constructor(message: string) {
     super(message);
     this.name = 'PluginModuleAccessError';
+  }
+}
+
+/** 一列的 manifest 不合格。`fatal`：它宣告擋得住或藏得掉工具呼叫，少了它不能開對話。 */
+class RowManifestError extends PluginConfigError {
+  constructor(
+    message: string,
+    readonly fatal: boolean,
+  ) {
+    super(message);
+    this.name = 'RowManifestError';
   }
 }
 
@@ -900,7 +918,10 @@ function bridgeEntry(entry: ConfigEntry, module: FunctionPluginModule): PluginEn
     manifest = validateManifest(module.manifest, entry.id ?? entry.name);
   } catch (error) {
     if (!(error instanceof ManifestError)) throw error;
-    throw new PluginConfigError(`條目 ${row} 的 manifest 不合格：${error.message}`);
+    throw new RowManifestError(
+      `條目 ${row} 的 manifest 不合格：${error.message}`,
+      restrictsTools(module.manifest as { readonly hooks?: object } | undefined),
+    );
   }
   if (typeof module.apply !== 'function' && !isHostMountModule(module)) {
     throw new PluginConfigError(`條目 ${row} 是函式插件（有 manifest）卻沒有具名匯出 apply`);
@@ -1734,11 +1755,13 @@ export async function loadPluginConfig(
   sources: PluginConfigSources = {},
   options: LoadPluginConfigOptions = {},
 ): Promise<LoadedPluginConfig> {
-  const { tree } = options;
+  const { tree, checkKernelRows } = options;
   // 有樹的話，「讀清單 → 推給樹 → 等收斂 → 取工具快照」是一段臨界區（`plugin-tree.ts`）：兩條 thread 同時組裝時，
   // 各自拿到的工具跟自己讀到的清單相符。
-  if (tree !== undefined) return tree.run(() => loadPluginConfigOnce(sources, tree));
-  return loadPluginConfigOnce(sources, undefined);
+  if (tree !== undefined) {
+    return tree.run(() => loadPluginConfigOnce(sources, tree, checkKernelRows));
+  }
+  return loadPluginConfigOnce(sources, undefined, checkKernelRows);
 }
 
 export interface LoadPluginConfigOptions {
@@ -1747,20 +1770,27 @@ export interface LoadPluginConfigOptions {
    * （手搭清單的測試、基準任務、驗證寫入用的疊檔）：函式插件的列在組裝時單獨掛一次，驗證寫入的疊檔路徑根本不組裝。
    */
   readonly tree?: FunctionPluginHost;
+  /**
+   * 內核會拒收的列（{@link checkKernelRow}）也算掉了，就算樹上起得來：試掛用的是 Cordis 樹，不經過內核。
+   * 組合模式的樹（`leaf-tree.ts`）自己查，不用給。
+   */
+  readonly checkKernelRows?: true;
 }
 
 const MCP_DIGEST_KEY = randomBytes(32);
 
-function mcpDeclarationDigest(entry: ConfigEntry): string | undefined {
+/** 一列 MCP 宣告的 HMAC，別的列是 `undefined`。只能跟同一個行程算的比，見 {@link LoadedPluginConfig.mcpDeclarationDigests}。 */
+export function mcpDeclarationDigest(entry: ConfigEntry): string | undefined {
   if (entry.name !== MCP_PLUGIN_NAME) return undefined;
   return createHmac('sha256', MCP_DIGEST_KEY)
-    .update(stableStringify({ name: entry.name, config: entry.config ?? {} }))
+    .update(stableStringify({ id: entry.id, name: entry.name, config: entry.config ?? {} }))
     .digest('hex');
 }
 
 async function loadPluginConfigOnce(
   sources: PluginConfigSources,
   tree: FunctionPluginHost | undefined,
+  checkKernelRows: true | undefined,
 ): Promise<LoadedPluginConfig> {
   const composed = composeEntriesWithReport(sources);
   const { report, source, acceptedSeq } = composed;
@@ -1785,6 +1815,7 @@ async function loadPluginConfigOnce(
         module: row.name,
         stage: 'module',
         message: withRemovedModuleNote(row.name, error.message),
+        ...(error instanceof RowManifestError && error.fatal && { fatal: true as const }),
       });
     }
   }
@@ -1830,6 +1861,13 @@ async function loadPluginConfigOnce(
       ? undefined
       : // 這時 `dropped` 裡只有模組載不進來的列。
         await tree.sync({ ...treeInputOf(source, ids, bridged), unloadable: dropped, durable });
+  const refused = new Map<string, RowVerdict>();
+  // 組合模式的樹送進內核之前自己查過，結果在 `snapshot` 裡。
+  for (const row of tree?.composition === true ? [] : bridged.filter(isKernelRow)) {
+    const checked = checkKernelRow(row, durable);
+    if (!('rejected' in checked)) continue;
+    refused.set(row.id, { kind: 'dropped', stage: 'apply', message: checked.rejected });
+  }
   const ignoredConfig: IgnoredConfig[] = [];
   const rows = new Map<PluginEntry, ListRow>();
   const plugins = loaded.map(({ row, entry }, index): PluginEntry => {
@@ -1860,15 +1898,24 @@ async function loadPluginConfigOnce(
     // 橋接列：樹上起來了就折它登記的工具；沒起來就跟設定驗不過同一個待遇——標成停用、記進 `dropped`，
     // 哪一步掉的取樹上的（FAILED／缺席是 `apply`，缺服務與契約不相容是 `requires`）。
     if (snapshot === undefined) return recordRow(bindDetached(entry, origin.id));
-    const verdict = snapshot.verdict(origin.id);
+    const restricting = restrictsTools(bridgeOf(entry.plugin)?.manifest);
+    const refusal = refused.get(origin.id);
+    const onTree = snapshot.verdict(origin.id);
+    // Cordis 樹不看這道檢查，起得來就照起；沒起來而且擋得住工具的，訊息要指名寫錯的欄位。
+    const verdict =
+      refusal !== undefined &&
+      (checkKernelRows === true || (onTree.kind === 'dropped' && restricting))
+        ? refusal
+        : onTree;
     if (verdict.kind === 'dropped') {
+      // 擋得住或藏得掉工具的列沒掛好，對話就不開：樹上的列不論怎麼掉、哪一種模式，都只在這裡標。
       const off = recordRow({ ...entry, disabled: true });
       dropped.push({
         id: origin.id,
         module: row.name,
         stage: verdict.stage,
         message: verdict.message,
-        ...(verdict.fatal && { fatal: verdict.fatal }),
+        ...(restricting && { fatal: true as const }),
         entry: off,
       });
       return off;
@@ -2045,6 +2092,16 @@ export function defaultSources(options: DefaultConfigOptions): PluginConfigSourc
  */
 export function composeDefaultEntries(options: DefaultConfigOptions = {}): ConfigEntry[] {
   return composeEntries(defaultSources(options));
+}
+
+/**
+ * 磁碟上這一刻每一列 MCP 宣告的 {@link mcpDeclarationDigest}。只疊檔，不 import 模組。
+ *
+ * @throws {PluginConfigError} 同 {@link composeDefaultEntries}。
+ */
+export function mcpDigestsOnDisk(options: DefaultConfigOptions): ReadonlySet<string> {
+  const entries = composeDefaultEntries({ ...options, warn: () => {} });
+  return new Set(entries.flatMap((entry) => mcpDeclarationDigest(entry) ?? []));
 }
 
 /**

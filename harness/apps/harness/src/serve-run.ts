@@ -183,6 +183,7 @@ import { runDumpConfigSchema } from './config-schema-dump.js';
 import {
   composeDefaultEntries,
   loadDefaultPlugins,
+  mcpDigestsOnDisk,
   prepareJournal,
   renderLayeredConfigDump,
   renderShippedConfigDump,
@@ -1269,7 +1270,7 @@ async function startServer(
   // port。可少掛的掉了先不印，等下面試組那一次補完再合成一段。掉了的列在清單上已標成沒掛，每條 thread 組裝時照樣跳過。
   const audit = { live: invocation.live };
   try {
-    auditStartupEntries(loaded, audit);
+    auditStartupEntries(loaded, { ...audit, serveStartup: true });
   } catch (error) {
     if (error instanceof StartupError) {
       // 啟動沒有「上一次」可比，不帶 newlyDropped（啟動試組不套新規則）。
@@ -1525,6 +1526,12 @@ async function startServer(
     startupSetting(plugins, processModelPlugin),
   );
   const threadPluginList = createThreadPluginList({
+    mcpDigestsOnDisk: () =>
+      mcpDigestsOnDisk({
+        serve: true,
+        env,
+        ...(invocation.patches !== undefined && { patches: invocation.patches }),
+      }),
     load: (warn) =>
       loadDefaultPlugins(
         {
@@ -1558,8 +1565,8 @@ async function startServer(
     ...(options.conversation !== undefined && { liveVersions: {} }),
   });
   // per-thread 的前台：thread 組在對話行程裡，綁著哪幾列由 `front-plugins.ts` 問來、綁進這張表，快照照樣列。
-  options.front?.plugins.bindWith((threadId, bindings) =>
-    threadPluginList.bindElsewhere(threadId, bindings),
+  options.front?.plugins.bindWith((threadId, bindings, ask) =>
+    threadPluginList.bindElsewhere(threadId, bindings, ask),
   );
   if (options.front !== undefined) {
     wireFrontPluginFailures(options.front.pluginFailures, threadPluginList, failureRecorder, warn);

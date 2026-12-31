@@ -21,6 +21,12 @@ describe('組合行程的期望樹', () => {
       inject: echoManifest.consumes.map((consume) => ({
         service: consume.token,
         range: consume.range,
+        intervals: [
+          [
+            [2, 0, 0],
+            [3, 0, 0],
+          ],
+        ],
       })),
     });
     expect(row.manifest.inject.length).toBeGreaterThan(0);
@@ -54,8 +60,25 @@ describe('組合行程的期望樹', () => {
       consumes: [...echoManifest.consumes, { token: 'clock', range: '^1.0.0', optional: true }],
     };
     const inject = kernelManifestOf(changed).inject;
-    expect(inject).toContainEqual({ service: 'clock', range: '^1.0.0', optional: true });
+    expect(inject).toContainEqual({
+      service: 'clock',
+      range: '^1.0.0',
+      intervals: [
+        [
+          [1, 0, 0],
+          [2, 0, 0],
+        ],
+      ],
+      optional: true,
+    });
     expect(inject.filter((item) => item.optional !== undefined)).toHaveLength(1);
+  });
+
+  it('什麼版本都不收的範圍送空的區間清單；讀不懂的範圍拋，不當成沒寫', () => {
+    const withRange = (range: string) =>
+      kernelManifestOf({ ...echoManifest, consumes: [{ token: 'clock', range }] }).inject;
+    expect(withRange('<0.0.0')).toEqual([{ service: 'clock', range: '<0.0.0', intervals: [] }]);
+    expect(() => withRange('latest')).toThrow('latest');
   });
 
   it('提供的服務逐項取自 manifest 的 provides；沒提供的列不帶那一欄', () => {

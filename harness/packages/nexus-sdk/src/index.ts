@@ -43,6 +43,9 @@ export type {
   ToolGateRuleSet,
 } from './hooks.js';
 
+export { versionIntervals } from './version-range.js';
+export type { VersionInterval, VersionTriple } from './version-range.js';
+
 export { defineToken, injectOf, need, optionalService, service } from './token.js';
 export type { Need, ServiceToken } from './token.js';
 

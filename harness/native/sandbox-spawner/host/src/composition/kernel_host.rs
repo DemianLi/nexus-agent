@@ -4,7 +4,7 @@
 //! # `--tree` 的檔
 //!
 //! ```text
-//! { "host": [{ "name": "tools", "version": "2.0.0" }], "rows": [ { "manifest": { "name": "echo", "inject": [{ "service": "tools", "range": "^2.0.0" }] }, "config": { … } } ] }
+//! { "host": [{ "name": "tools", "version": "2.0.0" }], "rows": [ { "manifest": { "name": "echo", "inject": [{ "service": "tools", "range": "^2.0.0", "intervals": [[[2,0,0],[3,0,0]]] }] }, "config": { … } } ] }
 //! ```
 //!
 //! - `manifest` 照 [`crate::kernel::Spec::from_manifest`]，多出來的欄位拒收；`config` 選填（預設 `null`）；`site` 選填，是葉子給的

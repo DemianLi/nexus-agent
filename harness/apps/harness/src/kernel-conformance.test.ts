@@ -3,7 +3,9 @@ import type { Manifest } from '@nexus/sdk';
 import { describe, expect, it } from 'vitest';
 
 import { recordHooks } from './kernel-conformance-hooks.js';
-import { ownRowApplyFailed, ownRowReached } from './kernel-conformance.js';
+import { BIN } from './kernel-composition-testkit.js';
+import { checkKernelConformance, ownRowApplyFailed, ownRowReached } from './kernel-conformance.js';
+import * as fixture from './kernel-v2.fixture.js';
 
 const HOST_ONLY = [
   'nexus-composition: 內核：host:memory Pending → Loading',
@@ -67,5 +69,39 @@ describe('hooks-schema 量得到函式閘門', () => {
     expect(problems).toHaveLength(2);
     expect(problems[0]).toContain('tools:gate 交出的值不合輸出 schema');
     expect(problems[1]).toContain('thread:gate 交出的值不合輸出 schema');
+  });
+});
+
+describe.skipIf(BIN === undefined)('宿主版本取自範圍的下限', () => {
+  const check = (range: string) => {
+    const manifest = { ...fixture.manifest, consumes: [{ token: 'tools', range }] };
+    return checkKernelConformance({
+      row: 'probe',
+      manifest,
+      plugin: { config: manifest.config, apply: fixture.apply as never },
+      bindings: () => {
+        let tools = 0;
+        const handle = (scope: { defer(undo: () => void): void }) => ({
+          register: () => {
+            tools += 1;
+            scope.defer(() => void (tools -= 1));
+          },
+        });
+        return { handles: { tools: handle as never }, residue: () => tools };
+      },
+    });
+  };
+
+  it('下限帶預發版本：給內核三段數字的版本，照樣跑得完', async () => {
+    const result = await check('^1.0.0-beta');
+    expect(result.ran).toBe(true);
+    expect(result.failures).toEqual([]);
+  }, 60_000);
+
+  it('什麼版本都不收的範圍：直接說，不拿猜的版本去跑', async () => {
+    const result = await check('<0.0.0');
+    expect(result.ran).toBe(false);
+    expect(result.failures).toMatchObject([{ check: 'manifest' }]);
+    expect(result.failures[0]?.message).toContain('什麼版本都不收');
   });
 });

@@ -255,7 +255,7 @@ pub fn kill_member(host: libc::pid_t, member: &Member) -> Kill {
         pidfd_open,
         pidfd_send_kill,
         |pid| {
-            // SAFETY：只送訊號給單一 pid。
+            // SAFETY: `kill` 只收整數，只對單一 pid 送。`kill_member_with` 叫它之前剛核過這個 pid 還是同一個成員。
             if unsafe { libc::kill(pid, libc::SIGKILL) } == 0 {
                 Ok(())
             } else {
@@ -317,18 +317,18 @@ pub fn kill_member_with(
 
 #[cfg(target_os = "linux")]
 fn pidfd_open(pid: libc::pid_t) -> Result<OwnedFd, i32> {
-    // SAFETY：`pidfd_open` 只回一個新的 fd，成功時交給 `OwnedFd` 管。
+    // SAFETY: `pidfd_open` 只收整數，不碰記憶體。
     let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
     if fd < 0 {
         return Err(errno());
     }
-    // SAFETY：`fd` 是剛開成功的 fd，沒有別人持有。
+    // SAFETY: `fd` 是 `pidfd_open` 剛開成功的，沒有別人持有，交給 `OwnedFd`。
     Ok(unsafe { OwnedFd::from_raw_fd(fd as i32) })
 }
 
 #[cfg(target_os = "linux")]
 fn pidfd_send_kill(pidfd: &OwnedFd) -> Result<(), i32> {
-    // SAFETY：`pidfd` 有效；`info` 傳空指標，核心用預設的。
+    // SAFETY: `pidfd` 是借來的 `OwnedFd`，呼叫期間開著；`info` 給空指標時核心自己填，不讀它。
     let rc = unsafe {
         libc::syscall(
             libc::SYS_pidfd_send_signal,
@@ -829,7 +829,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     impl Drop for Forked {
         fn drop(&mut self) {
-            // SAFETY：只送訊號、收自己的子行程。
+            // SAFETY: `kill` 只收整數，pid 都來自 `fork_leader_with_two_members`；領頭到最後才收屍，它的 pid 與組號不會被重用。`waitpid` 的狀態指標給空的表示不要。
             unsafe {
                 for pid in &self.members {
                     libc::kill(*pid, libc::SIGKILL);
@@ -846,7 +846,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     fn fork_leader_with_two_members() -> (Forked, libc::c_int) {
         let mut fds = [0 as libc::c_int; 2];
-        // SAFETY：fork 之後子行程只呼叫 async-signal-safe 的函式（setsid、fork、setpgid、write、pause）。
+        // SAFETY: `fds` 正好是 `pipe` 要寫的兩個 `c_int`。測試行程有別的執行緒，所以子行程只呼叫 async-signal-safe 的函式與單純的系統呼叫（close_range、setsid、fork、setpgid、prctl、write、pause），不配置記憶體，也不會離開這個區塊；`name` 以 NUL 結尾，`write` 的指標與長度出自同一個 `bytes`。
         let leader = unsafe {
             assert_eq!(libc::pipe(fds.as_mut_ptr()), 0);
             let leader = libc::fork();
@@ -897,13 +897,13 @@ mod tests {
         let mut pids = [0 as libc::pid_t; 2];
         for pid in &mut pids {
             let mut bytes = [0u8; 4];
-            // SAFETY：讀進長度正好的緩衝區。
+            // SAFETY: 指標與長度出自本地的 `bytes`；`read_end` 由呼叫端交進來，這裡還沒關。
             let n = unsafe { libc::read(read_end, bytes.as_mut_ptr().cast(), bytes.len()) };
             assert_eq!(n, 4);
             *pid = libc::pid_t::from_ne_bytes(bytes);
             forked.members.push(*pid);
         }
-        // SAFETY：關掉自己開的管線。
+        // SAFETY: `read_end` 由呼叫端交給這個函式，沒有別人持有，關了就不再用。
         unsafe { libc::close(read_end) };
         pids
     }
@@ -920,7 +920,7 @@ mod tests {
         // 第二個的 setpgid 要等它跑到；等它的組號等於自己的 pid。
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
-            // SAFETY：只查行程群組。
+            // SAFETY: `getpgid` 只收整數，只查詢。
             if unsafe { libc::getpgid(pids[1]) } == pids[1] {
                 break;
             }
@@ -936,8 +936,8 @@ mod tests {
             );
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        // SAFETY：只查行程群組。
         assert_eq!(
+            // SAFETY: `getpgid` 只收整數，只查詢。
             unsafe { libc::getpgid(pids[0]) },
             leader,
             "第一個該留在領頭那一組"
@@ -1000,7 +1000,7 @@ mod tests {
         let me = std::process::id() as libc::pid_t;
         let read = read_member(me).unwrap().expect("讀得到自己");
         assert_eq!(read.pid, me);
-        // SAFETY：`getsid(0)` 只回自己的 session。
+        // SAFETY: `getsid` 只收整數，只查詢；0 是自己。
         assert_eq!(read.session, unsafe { libc::getsid(0) });
         // 另開一條執行緒握著：不靠 libtest 是不是另開執行緒跑測試，執行緒數一定至少 2；讀錯欄會是別的數字。
         let (release, held) = std::sync::mpsc::channel::<()>();

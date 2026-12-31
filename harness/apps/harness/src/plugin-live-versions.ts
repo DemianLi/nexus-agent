@@ -34,7 +34,8 @@
 
 import type { PluginEntry } from '@nexus/core';
 
-import type { LoadedPluginConfig } from './plugin-config.js';
+import { withMcpUrlsHeldByHost } from './composition-mcp-bridge.js';
+import type { ConfigEntry, LoadedPluginConfig } from './plugin-config.js';
 import { classOfRow } from './plugin-row-classes.js';
 import { declarationSignature } from './plugin-row-state.js';
 
@@ -42,7 +43,26 @@ import { declarationSignature } from './plugin-row-state.js';
 export interface LiveRowBinding {
   readonly id: string;
   readonly signature: string;
+  /** 只有組合模式的 MCP 列有：真的宣告的 HMAC（`mcpDeclarationDigest`）。**只留在這個行程**，對話行程答前台時換成 {@link onDisk}。 */
+  readonly digest?: string;
+  /** 對話行程答前台的組合模式 MCP 列才有：綁著的那一份是不是跟磁碟上這一刻的一樣。 */
+  readonly onDisk?: boolean;
 }
+
+/**
+ * 組合模式的 MCP 列在這張表上的簽章：占位網址的宣告加一個代號。
+ *
+ * 對話行程手上沒有真的網址，網址與它的摘要也不能出行程、不能進檔，所以「是哪一份」由隨機的代號分
+ * （`thread-plugin-list.ts` 配），簽章與由它算的 `version` 都不含網址，也不含網址的摘要。
+ */
+export const mcpVariantSignature = (id: string, declared: ConfigEntry, variant: string): string => {
+  const [held = declared] = withMcpUrlsHeldByHost([declared]);
+  return withVariant(declarationSignature(id, held.name, held.config), variant);
+};
+
+/** 對話行程回報的簽章（已經是占位網址的）加上代號，跟 {@link mcpVariantSignature} 同一個寫法。 */
+export const withVariant = (signature: string, variant: string): string =>
+  `${signature}\0${variant}`;
 
 /** 組裝時掉了的條目，只用到辨認是哪一列的那幾格（`AssemblyDropInput` 的子集）。 */
 export interface LiveDropInput {
@@ -59,7 +79,7 @@ export interface LiveDropInput {
  */
 export function liveBindingsOf(
   list: {
-    readonly loaded: Pick<LoadedPluginConfig, 'entries' | 'ids' | 'rows'>;
+    readonly loaded: Pick<LoadedPluginConfig, 'entries' | 'ids' | 'rows' | 'mcpDeclarationDigests'>;
     readonly plugins: readonly PluginEntry[];
   },
   dropped: readonly LiveDropInput[],
@@ -84,7 +104,12 @@ export function liveBindingsOf(
     if (entry === undefined || entry.disabled === true || droppedIds.has(id)) continue;
     // 起動期讀的列生效的是啟動那一份，不是這條 thread 的清單。
     if (classOfRow(id, entry.plugin.name) === 'startup-read') continue;
-    bindings.push({ id, signature: declarationSignature(id, declared.name, declared.config) });
+    const digest = list.loaded.mcpDeclarationDigests?.[index];
+    bindings.push({
+      id,
+      signature: declarationSignature(id, declared.name, declared.config),
+      ...(digest !== undefined && { digest }),
+    });
   }
   return bindings;
 }
@@ -103,8 +128,6 @@ export interface LiveVersionTable {
   bind(threadId: string, bindings: readonly LiveRowBinding[]): () => void;
   /** 目前的對照：列 id → 簽章 → thread id。**唯讀的一份，之後的綁定與放掉不影響已經拿到的。** */
   rows(): LiveVersionRows;
-  /** 這條 thread 現在綁著的那幾列；沒綁是 `undefined`。 */
-  bindingsOf(threadId: string): readonly LiveRowBinding[] | undefined;
 }
 
 export function createLiveVersionTable(): LiveVersionTable {
@@ -140,9 +163,6 @@ export function createLiveVersionTable(): LiveVersionTable {
         held.delete(threadId);
         release(threadId, bindings);
       };
-    },
-    bindingsOf(threadId) {
-      return held.get(threadId);
     },
     rows() {
       return new Map(
