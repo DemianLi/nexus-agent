@@ -154,22 +154,28 @@ impl Log {
         }
     }
 
-    /// 開頭是記過的原因的錯誤不寫。
-    fn except(self, noted: Option<&Noted>) -> Log {
+    /// 開頭是記過的原因的錯誤不寫；寫了的那幾行放進 `written`。
+    fn except(&self, noted: Option<&Noted>, written: &Written) -> Log {
         let Some(noted) = noted.cloned() else {
-            return self;
+            return self.clone();
         };
-        let write = self.error;
+        let (write, written) = (Arc::clone(&self.error), Arc::clone(written));
         Log {
-            info: self.info,
+            info: Arc::clone(&self.info),
             error: Arc::new(move |line| {
                 if !noted.covers(line) {
                     write(line);
+                    if let Ok(mut written) = written.lock() {
+                        written.push(line.into());
+                    }
                 }
             }),
         }
     }
 }
+
+/// 一次嘗試真的寫進日誌的錯誤行。
+type Written = Arc<Mutex<Vec<String>>>;
 
 /// 要求失敗的列連不上時，同一個原因隔多久才再記一次日誌：對話行程會一直再取用。
 const REPEAT_LOG_INTERVAL: Duration = Duration::from_secs(600);
@@ -189,7 +195,8 @@ impl Default for Failures {
     }
 }
 
-/// 一份設定記過的失敗原因。在每一次嘗試落定時記，不看取用等到了沒：取用可能先到期。
+/// 一份設定記過的失敗原因。「記過」是那一行真的寫進了日誌：放棄之後的再試不寫、stderr 沒有輸出的沒有那一行，都不算。
+/// 在每一次嘗試落定時記，不看取用等到了沒：取用可能先到期。
 #[derive(Clone)]
 struct Noted {
     failures: Arc<Failures>,
@@ -208,17 +215,21 @@ impl Noted {
         })
     }
 
-    /// 記下剛失敗的原因。還在間隔內的這次沒有寫進日誌，時刻不動。
-    fn note(&self, error: &str) {
+    /// 嘗試因為 `error` 失敗了：`written` 裡有它那一行才記下。
+    fn note(&self, error: &str, written: &Written) {
+        let logged = written
+            .lock()
+            .is_ok_and(|lines| lines.iter().any(|line| line.starts_with(error)));
+        if !logged {
+            return;
+        }
         if let Ok(mut by_key) = self.failures.by_key.lock() {
             by_key.retain(|_, noted| {
                 noted.retain(|(_, at)| at.elapsed() < self.failures.interval);
                 !noted.is_empty()
             });
             let noted = by_key.entry(self.key.clone()).or_default();
-            if !noted.iter().any(|(reason, _)| reason == error) {
-                noted.push((error.into(), Instant::now()));
-            }
+            noted.push((error.into(), Instant::now()));
         }
     }
 
@@ -773,9 +784,13 @@ async fn linger<C: Connector>(
 const LINGER_GRACE: Duration = Duration::from_secs(1);
 
 impl<C: Connector> PoolHooks<C> {
-    async fn attempt(&mut self) -> Result<C::Generation, String> {
+    async fn attempt(&mut self, written: &Written) -> Result<C::Generation, String> {
         let wiring = &self.wiring;
-        let log = wiring.log.unless(&self.quiet).except(wiring.noted.as_ref());
+        // 靜默要先擋：被它丟掉的不能進 `written`。
+        let log = wiring
+            .log
+            .except(wiring.noted.as_ref(), written)
+            .unless(&self.quiet);
         // HTTP 的嘗試丟掉就沒了。stdio 握手之後被丟下的子行程要照收線梯度走幾秒，所以放在自己的任務裡，
         // 換監督者時等得到它收完。
         if !matches!(wiring.server.connection, Connection::Stdio(_)) {
@@ -803,11 +818,12 @@ impl<C: Connector> Hooks for PoolHooks<C> {
     type Generation = C::Generation;
 
     async fn connect(&mut self) -> Result<C::Generation, String> {
-        let outcome = self.attempt().await;
+        let written = Written::default();
+        let outcome = self.attempt(&written).await;
         if let Err(error) = &outcome {
             put(&self.wiring.failure, Some(Arc::new(error.clone())));
             if let Some(noted) = &self.wiring.noted {
-                noted.note(error);
+                noted.note(error, &written);
             }
         }
         self.wiring
