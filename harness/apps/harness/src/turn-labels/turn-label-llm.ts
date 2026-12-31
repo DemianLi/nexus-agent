@@ -6,7 +6,7 @@
  *
  * 一題（root 的 `turn/start {kind:'message'}`）收尾時排一次：收尾是那一題最後一輪的 `turn/end` 或 `turn/failed`。
  * 停在核准點的那一輪不算收尾（`interrupt/raised` 之後同一題會以 `resume` 輪續跑）；被下一題拋下的停頓題不在線上貼，留給補標；重啟不算拋下，續跑收尾時照常貼。
- * `goal`、`agent-message`、`subagent-settled` 輪背後沒有人，不貼；它們的回覆也不算任何一題的回答。子代理的日誌不接（只接 root）。
+ * `goal`、`agent-message`、`subagent-settled` 輪背後沒有人，不貼；它們的回覆也不算進任何一題的回答。子代理的日誌不接（只接 root）。
  *
  * **不拖慢主回覆**：分類在收尾之後才送；不佔主模型的請求名額（組裝端建模型時不給 `requestGate`），所以下一題的第一個字不用等它。
  * 同時在飛的分類請求數由全機名額（`./label-slots.ts`）管，排不到就等，等過 `timeoutMs` 就跳過、那一題留成未標記。
