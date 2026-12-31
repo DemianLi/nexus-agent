@@ -19,7 +19,7 @@ description: "自己寫的插件在 `provides` 寫預發版本，或在 `provide
   - 下面這幾種沒有變，只少那一列、對話照開，攔截不在：
     - 設定寫錯。
     - 模組載不進來，或 `engines.nexus` 這類版本檢查沒過。
-    - 組 thread 時才掉（`apply` 跑完了，用 `threadSource` 登記的那一段才出錯），而且是 `single` 或沒帶 `--composition` 的 CLI。組合模式照舊不開對話。
+    - 組 thread 時才掉（`apply` 跑完了，用 `threadSource` 登記的那一段才出錯，或登記的工具名撞到基座保留的名字），而且是 `single` 或沒帶 `--composition` 的 CLI。組合模式照舊不開對話。
 
 受影響的：自己寫的函式插件（模組有 `manifest`）。`consumes[].range` 的寫法沒有變少。
 

@@ -136,12 +136,12 @@ patch 檔、變更紀錄和 `insert` 指到的模組檔，都要符合這兩條�
 | [插件清單查閱表](plugins.md#每一列)寫「起不來」的列掛不上 | 啟動失敗，訊息列出全部掛不上的列 |
 | serve 跑著時，「起不來」的列壞了 | 只有新對話開不起來，下一條會再試 |
 | 會攔工具呼叫的列掛不上：`manifest` 寫錯、插件的 `apply` 出錯、必要的服務版本不合，或必要的服務沒有別的列提供（停用了、自己也掛不上） | 每一種模式都一樣：serve 起得來並印警告，新對話和重啟前開過的對話都開不起來。CLI 起不來 |
-| 會攔工具呼叫的列，組 thread 時才掉（`apply` 跑完了，用 `threadSource` 登記的那一段才出錯）。警告一樣寫 `apply` 失敗 | 只有組合模式跟上一列一樣，對話開不起來。`single` 和沒帶 `--composition` 的 CLI 只少那一列，對話照開，攔截不在 |
+| 會攔工具呼叫的列，組 thread 時才掉（`apply` 跑完了，用 `threadSource` 登記的那一段才出錯，或登記的工具名撞到基座保留的名字）。警告一樣寫 `apply` 失敗 | 只有組合模式跟上一列一樣，對話開不起來。`single` 和沒帶 `--composition` 的 CLI 只少那一列，對話照開，攔截不在 |
 | 會攔工具呼叫的列，設定寫錯、模組載不進來、[版本檢查](#自己寫的模組要配哪一版)沒過，或插件叫 `session-persistence` | 每一種模式都只少那一列，對話照開，攔截不在 |
 | 插件自己有話要說，例如 MCP 連不上 | 印 `警告：N 則外掛掛上時交出的話` |
 
 - 自己寫的插件不能叫 `session-persistence`，叫了就掛不上，見[這一列的說明](plugins.md#session-persistence)。
-- 會攔工具呼叫的出貨插件是 `mcp`、`submit-record`、`workspace-changes` 和 `sandbox-policy`。自己寫的插件有宣告攔工具的也算。帶 `--workspace` 時，`sandbox-policy` 不論為什麼沒掛上，新對話都開不起來，見[插件清單查閱表](plugins.md#每一列)。
+- 會攔工具呼叫的出貨插件是 `mcp`、`submit-record`、`workspace-changes` 和 `sandbox-policy`。自己寫的插件有宣告攔工具的也算。帶 `--workspace` 時，`sandbox-policy` 另有規則，見[插件清單查閱表](plugins.md#每一列)。
 - MCP server 起不來，而且寫了 `failOnStartupError: true` 時，只少那一列，對話照開。
 - 版本不合的服務寫了 `optional: true` 時，那一列照掛，只是拿不到那個服務，對話照開，啟動也不警告。
 - 啟動時就掛不上的列，之後的新對話也不會掛，到重啟或它的設定改了為止。缺的是別的列時，清單有任何改動就會再試一次。上表組合模式的例外不同，每開一條對話都會再試。
