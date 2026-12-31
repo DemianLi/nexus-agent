@@ -1,0 +1,10 @@
+# 壞樣本：C-2 寫了撤回但理由是空的，clauses 必須紅。
+[[clause]]
+id = "C-1"
+desc = "有去向"
+withdrawn = "理由"
+
+[[clause]]
+id = "C-2"
+desc = "理由空白"
+withdrawn = "  "
