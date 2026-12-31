@@ -1,6 +1,7 @@
 //! 政策表：小範圍內的每一張表都開一次機，內核的答案要跟這裡手寫的模型一樣。
 //!
 //! 模型不用內核的比對：每種消費者蓋得到誰是手寫清單，選列是從最後一列往前套、後套的蓋掉先套的。
+//! 名字刻意一個是另一個的開頭（`c`／`c2`、`s`／`s2`、`p`／`p2`），把「相等」寫成「以它開頭」才看得出來。
 //! 同一批答案另外拿五個故意寫錯的模型來比，每一個都要對不上，證明這個範圍分得出那些錯。
 
 #[path = "common/kernel_support.rs"]
@@ -24,9 +25,9 @@ impl Service for S {
     const NAME: &'static str = "s";
 }
 
-struct T;
-impl Service for T {
-    const NAME: &'static str = "t";
+struct S2;
+impl Service for S2 {
+    const NAME: &'static str = "s2";
 }
 
 /// 叫收到的那一列把 `s` 整個委派給這個子 fiber。
@@ -37,9 +38,9 @@ impl Event for HandOver {
 
 enum Node {
     ProvideS,
-    ProvideT,
+    ProvideS2,
     Consume,
-    /// 自己掛一個 `c`，再掛一個裡面有 `c` 的 group；`providers` 是提供者也由它的 group 掛。
+    /// 自己掛一個 `c`，再掛兩層 group，`c` 在最裡面；`providers` 是提供者也由它的 group 掛。
     Maker {
         providers: bool,
     },
@@ -51,11 +52,14 @@ impl Plugin for Node {
     fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
         match self {
             Node::ProvideS => cx.provide_shared(S, &Subject::root())?,
-            Node::ProvideT => cx.provide_shared(T, &Subject::root())?,
+            Node::ProvideS2 => cx.provide_shared(S2, &Subject::root())?,
             Node::Consume => {}
             Node::Maker { providers } => {
                 cx.plugin(&consumer("c"), Value::Null)?;
-                cx.load(&[group("inner", vec![plug(consumer("c"))])])?;
+                cx.load(&[group(
+                    "inner",
+                    vec![group("deep", vec![plug(consumer("c"))])],
+                )])?;
                 if *providers {
                     cx.load(&[provider_rows()])?;
                 }
@@ -85,7 +89,7 @@ fn spec(name: &'static str, inject: &[&'static str], build: Build) -> Spec {
 fn consumer(name: &'static str) -> Spec {
     spec(
         name,
-        &["s", "t"],
+        &["s", "s2"],
         Build::Fn(|_| Ok(Box::new(Node::Consume))),
     )
 }
@@ -112,7 +116,11 @@ fn provider_rows() -> Row {
         "providers",
         vec![
             plug(spec("p", &[], Build::Fn(|_| Ok(Box::new(Node::ProvideS))))),
-            plug(spec("q", &[], Build::Fn(|_| Ok(Box::new(Node::ProvideT))))),
+            plug(spec(
+                "p2",
+                &[],
+                Build::Fn(|_| Ok(Box::new(Node::ProvideS2))),
+            )),
         ],
     )
 }
@@ -137,10 +145,10 @@ enum Asker {
     CGov,
     CGovA,
     CGova,
-    DGovA,
+    C2GovA,
     /// 插件直接掛的 `c`，主體是空的。
     CByPlugin,
-    /// 插件掛的 group 裡的 `c`，主體是空的。
+    /// 插件掛的 group 再包一層 group，裡面的 `c`，主體是空的。
     CInPluginGroup,
 }
 use Asker::*;
@@ -151,13 +159,13 @@ const ROWS: [(Asker, &str); 7] = [
     (CGov, "/gov/c"),
     (CGovA, "/gov-a/c"),
     (CGova, "/gova/c"),
-    (DGovA, "/gov-a/d"),
+    (C2GovA, "/gov-a/c2"),
     (CByPlugin, "/maker/c"),
-    (CInPluginGroup, "/maker/inner/c"),
+    (CInPluginGroup, "/maker/inner/deep/c"),
 ];
-const SERVICES: [&str; 2] = ["s", "t"];
-/// `s` 由 `p` 提供，`t` 由 `q` 提供。
-const PROVIDERS: [&str; 2] = ["p", "q"];
+const SERVICES: [&str; 2] = ["s", "s2"];
+/// `s` 由 `p` 提供，`s2` 由 `p2` 提供。
+const PROVIDERS: [&str; 2] = ["p", "p2"];
 const METHODS: [&str; 2] = ["a", "b"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -171,9 +179,9 @@ const WHO: [Who; 7] = [
     Who::Plugin("c", ""),
     Who::Plugin("c", "gov"),
     Who::Plugin("c", "gov/a"),
-    Who::Plugin("d", ""),
-    Who::Plugin("d", "gov"),
-    Who::Plugin("d", "gov/a"),
+    Who::Plugin("c2", ""),
+    Who::Plugin("c2", "gov"),
+    Who::Plugin("c2", "gov/a"),
 ];
 
 /// 表上的一列；准哪個方法看它排第幾，第一列只准 `a`、第二列只准 `b`。
@@ -191,7 +199,7 @@ fn tables() -> Vec<Table> {
     let mut lines = Vec::new();
     for who in WHO {
         for service in SERVICES {
-            for provider in [None, Some("p"), Some("q")] {
+            for provider in [None, Some("p"), Some("p2")] {
                 lines.push(Line {
                     who,
                     service,
@@ -241,7 +249,7 @@ fn boot_with(table: &Table, by_plugin: bool) -> Kernel {
         plug(spec("maker", &[], maker)),
         c(),
         owned("gov", "gov", vec![c()]),
-        owned("gov-a", "gov/a", vec![c(), plug(consumer("d"))]),
+        owned("gov-a", "gov/a", vec![c(), plug(consumer("c2"))]),
         owned("gova", "gova", vec![c()]),
     ]);
     boot(table.as_deref().map(policy), &rows)
@@ -272,7 +280,7 @@ struct Question {
 
 fn ask(k: &mut Kernel) -> Vec<(Question, bool)> {
     let mut out = Vec::new();
-    for (service, allowed) in [k.service::<S>().is_ok(), k.service::<T>().is_ok()]
+    for (service, allowed) in [k.service::<S>().is_ok(), k.service::<S2>().is_ok()]
         .into_iter()
         .enumerate()
     {
@@ -318,9 +326,9 @@ fn right_model() -> Model {
             (Who::Plugin("c", ""), vec![CRoot, CGov, CGovA, CGova]),
             (Who::Plugin("c", "gov"), vec![CGov, CGovA]),
             (Who::Plugin("c", "gov/a"), vec![CGovA]),
-            (Who::Plugin("d", ""), vec![DGovA]),
-            (Who::Plugin("d", "gov"), vec![DGovA]),
-            (Who::Plugin("d", "gov/a"), vec![DGovA]),
+            (Who::Plugin("c2", ""), vec![C2GovA]),
+            (Who::Plugin("c2", "gov"), vec![C2GovA]),
+            (Who::Plugin("c2", "gov/a"), vec![C2GovA]),
         ],
         plugin_group_is_host: false,
         longest_prefix: false,
@@ -330,7 +338,7 @@ fn right_model() -> Model {
 /// 五個故意寫錯的模型。
 fn wrong_models() -> [(&'static str, Model); 5] {
     let mut host_row_for_plugins = right_model();
-    host_row_for_plugins.covers[0].1 = vec![Host, CRoot, CGov, CGovA, CGova, DGovA];
+    host_row_for_plugins.covers[0].1 = vec![Host, CRoot, CGov, CGovA, CGova, C2GovA];
 
     let mut plugin_row_for_host = right_model();
     for (_, askers) in &mut plugin_row_for_host.covers[1..] {
