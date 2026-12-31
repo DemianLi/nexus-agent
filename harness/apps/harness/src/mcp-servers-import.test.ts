@@ -95,6 +95,15 @@ describe('收下的', () => {
     ]);
   });
 
+  it('名字帶 AUTHORIZATION、值寫成 ${NAME}：轉成憑證引用', async () => {
+    expect(await connectionOf({ command: 'x', env: { HTTP_AUTHORIZATION: '${A}' } })).toMatchObject(
+      { env: { HTTP_AUTHORIZATION: { credential: 'A' } } },
+    );
+    expect(
+      await connectionOf({ url: 'https://h', headers: { 'X-Authorization': 'Bearer ${A}' } }),
+    ).toMatchObject({ headers: { 'X-Authorization': { credential: 'A', prefix: 'Bearer ' } } });
+  });
+
   it.each([
     [['-v', '--dir', '/d', '50%', '%zz']],
     [['https://host.example:8443/x', '@scope/package', 'repo/server:1.2', 'user@host']],
@@ -146,7 +155,14 @@ describe('拒絕的', () => {
       '直接寫了值',
     ],
     ['X-API-Key', { url: 'https://h', headers: { 'X-API-Key': S } }, '直接寫了值'],
+    ['env 授權', { command: 'x', env: { HTTP_AUTHORIZATION: S } }, '直接寫了值'],
+    ['X-Authorization', { url: 'https://h', headers: { 'X-Authorization': S } }, '直接寫了值'],
     ['前綴裡藏金鑰', { url: 'https://h', headers: { Authorization: `${S}\${A}` } }, '前綴只能'],
+    [
+      'X-Authorization 前綴不是一個詞',
+      { url: 'https://h', headers: { 'X-Authorization': 'id-${A}' } },
+      '前綴只能',
+    ],
     ['url 帳密', { url: `https://u:${S}@h/mcp` }, 'connection.url'],
     ...(
       [
