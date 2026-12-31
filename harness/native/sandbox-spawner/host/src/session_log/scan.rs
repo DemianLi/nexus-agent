@@ -243,3 +243,145 @@ fn push_unit_unpaired(out: &mut Vec<u8>, unit: u32) {
         ]),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Map, Number, Value};
+
+    use super::*;
+
+    const VECTORS: &str = include_str!("../../../session-log-vectors.json");
+    /// 超出 f64 的數在兩邊都換成這個字串：`serde_json` 的 [`Value`] 放不下無限大。
+    const OVERFLOW: &str = "Infinity";
+
+    fn unhex(text: &str) -> Vec<u8> {
+        (0..text.len())
+            .step_by(2)
+            .map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap())
+            .collect()
+    }
+
+    fn valid_lines() -> Vec<Vec<u8>> {
+        let vectors: Value = serde_json::from_str(VECTORS).unwrap();
+        let mut bodies = vec![vectors["write"]["file"]
+            .as_str()
+            .unwrap()
+            .as_bytes()
+            .to_vec()];
+        for case in vectors["read"].as_array().unwrap() {
+            let Some(valid) = case["validBytes"].as_u64() else {
+                continue;
+            };
+            let mut body = match case["bodyHex"].as_str() {
+                Some(hex) => unhex(hex),
+                None => case["body"].as_str().unwrap().as_bytes().to_vec(),
+            };
+            body.truncate(valid as usize);
+            bodies.push(body);
+        }
+        bodies
+            .iter()
+            .flat_map(|body| body.split_inclusive(|&byte| byte == b'\n'))
+            .map(|line| line.strip_suffix(b"\n").unwrap().to_vec())
+            .collect()
+    }
+
+    /// 單獨的代理對與超出 f64 的數，`JSON.parse` 收、`serde_json` 不收：換成它讀得懂的寫法。
+    /// 掃描器把單獨的代理對寫成三個不合法的位元組，所以換成三個 U+FFFD。
+    fn without_serde_limits(text: &str) -> String {
+        let mut out = String::new();
+        let mut rest = text;
+        while let Some(next) = rest.chars().next() {
+            let (taken, put) = match rest.as_bytes() {
+                [b'\\', b'u', b'd' | b'D', b'8'..=b'9' | b'a'..=b'f' | b'A'..=b'F', x, y, ..]
+                    if x.is_ascii_hexdigit() && y.is_ascii_hexdigit() =>
+                {
+                    (6, "\\ufffd".repeat(3))
+                }
+                [b'1'..=b'9', b'e' | b'E', b'4'..=b'9', x, y, ..]
+                    if x.is_ascii_digit() && y.is_ascii_digit() =>
+                {
+                    (5, format!("\"{OVERFLOW}\""))
+                }
+                _ => (next.len_utf8(), next.to_string()),
+            };
+            out.push_str(&put);
+            rest = &rest[taken..];
+        }
+        out
+    }
+
+    /// 讀方先把非法 UTF-8 換成 U+FFFD 才 `JSON.parse`，這裡也是。
+    fn reference(line: &[u8]) -> Option<Value> {
+        let text = String::from_utf8_lossy(line);
+        let value = serde_json::from_str(&text)
+            .or_else(|_| serde_json::from_str(&without_serde_limits(&text)));
+        value.ok().map(numbers_as_f64)
+    }
+
+    fn numbers_as_f64(value: Value) -> Value {
+        match value {
+            Value::Number(number) => number_value(number.as_f64().unwrap()),
+            Value::Array(items) => items.into_iter().map(numbers_as_f64).collect(),
+            Value::Object(members) => members
+                .into_iter()
+                .map(|(key, value)| (key, numbers_as_f64(value)))
+                .collect(),
+            other => other,
+        }
+    }
+
+    fn number_value(number: f64) -> Value {
+        Number::from_f64(number).map_or(OVERFLOW.into(), Value::Number)
+    }
+
+    fn text(bytes: Vec<u8>) -> String {
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+
+    fn scanned_value(src: &[u8], scanned: Scanned) -> Value {
+        let members = scanned.members.into_iter().map(|(key, val)| {
+            let value = match val {
+                Val::Null => Value::Null,
+                Val::Bool(value) => value.into(),
+                Val::Num(value) => number_value(value),
+                Val::AsciiComparable(value) => text(value).into(),
+                Val::Container(range) => {
+                    let inner = &src[range];
+                    scanned_value(inner, scan(inner).unwrap())
+                }
+            };
+            (text(key), value)
+        });
+        if scanned.object {
+            Value::Object(members.collect::<Map<_, _>>())
+        } else {
+            members.map(|(_, value)| value).collect()
+        }
+    }
+
+    #[test]
+    fn every_truncation_and_bit_flip_scans_like_an_independent_parser() {
+        let mut tried = 0;
+        let mut accepted = 0;
+        for line in valid_lines() {
+            assert!(scan(&line).is_some(), "{}", line.escape_ascii());
+            let mut cases: Vec<Vec<u8>> = (0..=line.len()).map(|n| line[..n].to_vec()).collect();
+            for bit in 0..line.len() * 8 {
+                let mut flipped = line.clone();
+                flipped[bit / 8] ^= 1 << (bit % 8);
+                cases.push(flipped);
+            }
+            for case in cases {
+                tried += 1;
+                let got = scan(&case).map(|scanned| scanned_value(&case, scanned).to_string());
+                accepted += usize::from(got.is_some());
+                // 比文字：`Value` 的相等不分 0 與 -0。
+                let expected = reference(&case).map(|value| value.to_string());
+                assert_eq!(got, expected, "{}", case.escape_ascii());
+            }
+        }
+        assert!(tried > 1000, "只試了 {tried} 次");
+        assert!(accepted > 1000, "只收下 {accepted} 行");
+    }
+}
