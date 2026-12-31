@@ -3,7 +3,7 @@
 //!
 //! - HTTP 的 transport 只用 rmcp 的 `StreamableHttpClientTransport::with_client`，客戶端由 [`crate::tls::HttpClients`] 建，TLS 與代理才會照設定；建立連線的期限是 [`Server::dial_timeout`]。
 //! - stdio 的 transport 是 [`super::stdio::spawn`] 起的子行程的 stdin／stdout；一代結束時連子行程一起收（[`super::stdio::reap`]），[`pool::Generation::close`] 回來時子行程已經 `wait` 掉。
-//!   stderr 只留遮過的尾段（[`StderrTail`]）：連不上時，伺服器日誌裡記一筆帶尾段的錯誤；連上之後 server 自己斷掉（不是這邊收的）也記一筆。stderr 沒有輸出就不記。回傳的錯誤字串不帶尾段，它會經 `open` 的 `warning` 傳回對話行程。
+//!   stderr 只留遮過的尾段（[`StderrTail`]）：連不上時，伺服器日誌裡記一筆帶尾段的錯誤；連上之後 server 自己斷掉，或呼叫端判了斷線才收的（探活判卡死），也記一筆。stderr 沒有輸出就不記。回傳的錯誤字串不帶尾段，它會經 `open` 的 `warning` 傳回對話行程。
 //! - rmcp 的重試設定關掉（`NeverRetry`、session 過期不重建），掉線重連交給監督者。SSE 續傳有兩條路不看那個設定，次數由 [`CountingStream`] 與 [`MAX_RESUMES`] 限住。
 //! - 協定版本自動協商：先試新協定（`server/discover`），對方是舊協定就退回 `initialize`。握手時不宣告任何 client 能力；
 //!   新協定的反問能力由呼叫端在每次 `tools/call` 的 `_meta` 帶（[`call_meta`]）。

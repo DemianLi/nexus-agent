@@ -570,10 +570,10 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 stderr 一直讀走，所以 server 不會因為寫太多而卡住。只留最後 20 行、最多 4 KiB。
 
 - `env` 的每個值和 `args` 的每個參數，8 個字以上的換成 `***`。先遮後截，不會留下半截。
-- 尾段只寫進伺服器日誌，在連不上、server 自己斷掉或[探活](#stdio-的探活)判卡死時，一次一份。回給對話行程的錯誤不帶尾段，模型看不到。
+- 尾段只寫進伺服器日誌，在連不上、server 自己斷掉或[探活](#stdio-的探活)判卡死時。回給對話行程的錯誤不帶尾段，模型看不到。
 - server 自己從設定檔讀進來的秘密遮不到。
 
-TypeScript 自己連的那條路用同一套規則，兩邊跑 `credentials-vectors.json` 的 `stderrTail[]`。
+TypeScript 自己連的那條路，遮和截用同一套規則，兩邊跑 `credentials-vectors.json` 的 `stderrTail[]`。它判卡死時不記尾段。
 
 ### 收線
 

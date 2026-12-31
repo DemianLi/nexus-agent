@@ -59,6 +59,9 @@ while IFS= read -r line; do
       case "$line" in *'"name":"arm"'*)
         # `CLOSE_STDIN_THEN_EXIT`：先關掉 stdin（宿主再送就是 Broken pipe），過一下才結束，stdout 這時才 EOF。
         if [ -n "$CLOSE_STDIN_THEN_EXIT" ]; then exec 0<&-; : > "$CLOSE_STDIN_THEN_EXIT"; sleep 0.1; exit 1; fi
+        # `NOREAD_NOISY`：同 `NOREAD_ONCE`，但先在 stderr 寫一行，收到 SIGTERM 再寫一行才結束。
+        if [ -n "$NOREAD_NOISY" ] && [ ! -e "$NOREAD_NOISY" ]; then
+          echo stuck >&2; trap 'echo late >&2; exit 0' TERM; : > "$NOREAD_NOISY"; while :; do sleep 0.05; done; fi
         if [ -n "$NOREAD_ONCE" ] && [ ! -e "$NOREAD_ONCE" ]; then : > "$NOREAD_ONCE"; exec sleep 600 3>&1 > /dev/null; fi;;
       esac;;
   esac
@@ -1069,7 +1072,12 @@ mod bridge {
     /// 管線積滿的 server：`arm` 那一次照回，之後不再讀 stdin。回傳連上之後、已經不讀 stdin 的那一代的 pid。
     fn open_noread(bridge: &Bridge, pid_file: &str, mark: &str, call_ms: u64) -> i32 {
         let config = liveness_config(pid_file, call_ms, &[("NOREAD_ONCE", mark)]);
-        open(bridge, &config).expect("連得上");
+        arm_noread(bridge, &config, pid_file, mark)
+    }
+
+    /// 照 `config` 連上，叫一次 `arm`，等它留下 `mark`。回傳那一代的 pid。
+    fn arm_noread(bridge: &Bridge, config: &Value, pid_file: &str, mark: &str) -> i32 {
+        open(bridge, config).expect("連得上");
         let pid = read_pid(pid_file);
         bridge.send(Command::Request {
             id: 9,
@@ -1126,7 +1134,36 @@ mod bridge {
         let _ = std::fs::remove_file(&mark);
     }
 
-    /// 同上，換成被取消：呼叫逾時設 60 秒，確定是取消那條路觸發的探活。取消通知寫不進 stdin，探活要先起，之後那一代被收掉、取消才交回。
+    /// 管線積滿時服務迴圈喊停叫不動，走強制收那一支：尾段照樣記，而且是收完子行程才取，收線期間寫的那一行也在。
+    #[test]
+    fn stdin_管線積滿的_server_判卡死收掉_日誌帶_stderr_尾段() {
+        let pid_file = pid_file("noread-tail");
+        let mark = format!("{pid_file}.noread");
+        let _ = std::fs::remove_file(&pid_file);
+        let _ = std::fs::remove_file(&mark);
+        let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+        let config = liveness_config(&pid_file, 300, &[("NOREAD_NOISY", &mark)]);
+        arm_noread(&bridge, &config, &pid_file, &mark);
+
+        big_call(&bridge, 10);
+        let (_, mut lines) = wait_logging(
+            &bridge,
+            |o| matches!(o, Outcome::Log { line, .. } if line.contains("reconnected")),
+        );
+        bridge.send(Command::Shutdown);
+        lines.extend(wait_logging(&bridge, |o| matches!(o, Outcome::Closed)).1);
+        assert!(lines.iter().any(|l| l == STALLED), "{lines:?}");
+        let tails: Vec<_> = lines.iter().filter(|l| l.contains("stderr 尾段")).collect();
+        assert_eq!(tails.len(), 1, "{lines:?}");
+        assert!(
+            tails[0].contains("stuck") && tails[0].contains("late"),
+            "{lines:?}"
+        );
+        let _ = std::fs::remove_file(&pid_file);
+        let _ = std::fs::remove_file(&mark);
+    }
+
+    /// 管線積滿，呼叫被取消：逾時設 60 秒，確定是取消那條路觸發的探活。取消通知寫不進 stdin，探活要先起，之後那一代被收掉、取消才交回。
     #[test]
     fn stdin_管線積滿的_server_呼叫被取消後也被探出來() {
         let pid_file = pid_file("noread-cancel");
