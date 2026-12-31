@@ -2157,7 +2157,7 @@ mod calls {
             );
         }
 
-        /// 每次叫不同的方法名，回報才認得出是第幾次。宿主先回客戶端再送回報，所以讀到回覆時回報可能還沒到：
+        /// 第一條連線每次叫不同的方法名，回報才認得出是第幾次；後兩條反覆叫同一個真的方法，上限對它們一樣算。宿主先回客戶端再送回報，所以讀到回覆時回報可能還沒到：
         /// 要的逐則等，沒有多出來的靠最後那條壞框的 `violation` 排在所有回報後面來驗。
         #[test]
         fn 同一條連線反覆被拒_稽核只寫第_1_2_4_8_16_次_每次都照樣回_denied() {
@@ -2173,10 +2173,15 @@ mod calls {
             for id in 1..=20 {
                 denied(&mut first, id, &format!("first-{id}"));
             }
-            let mut second = connect(&socket);
-            denied(&mut second, 1, "second-1");
+            for method in ["open", "call"] {
+                let mut again = connect(&socket);
+                for id in 1..=3 {
+                    denied(&mut again, id, method);
+                }
+            }
             for expected in [
-                "first-1", "first-2", "first-4", "first-8", "first-16", "second-1",
+                "first-1", "first-2", "first-4", "first-8", "first-16", "open", "open", "call",
+                "call",
             ] {
                 match host.report() {
                     Some(HostReport::Denied { method, .. }) => {
