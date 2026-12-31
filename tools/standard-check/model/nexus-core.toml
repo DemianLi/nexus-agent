@@ -534,7 +534,7 @@ id = "G-deviation-inline"
 status = "計畫"
 issue = "#4332"
 due = "2027-02-15"
-desc = "偏離寫在決策那一列；求解器把「決策加偏離宣告」當一條規則"
+desc = "偏離寫在決策那一列（K16 寫指紋含程式版本，實作不含，還沒加註）；求解器把「決策加偏離宣告」當一條規則"
 at = [
   "docs/design/plugin-contract-and-kernel.md",
   "tools/standard-check/src/lib.rs",

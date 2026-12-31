@@ -8,7 +8,9 @@ HARNESS_DIR = 'harness'
 WEB_DIR = 'web'
 
 LEGACY_SOURCE_ROOTS = ('apps', 'packages', 'native', 'vendor', 'scripts')
-OTHER_ROOTS = ('docs', 'licenses', '.github', '.agents', '.claude', 'references', 'tools')
+OTHER_ROOTS = ('docs', 'licenses', '.github', '.agents', '.claude', 'references')
+# `tools/` 底下只認這一支：它的檢查在 ci.yml 的 plan 跑。別的工具沒有檢查，照認不出的位置全跑。
+STANDARD_CHECK = 'tools/standard-check/'
 SOURCE_SUFFIXES = ('.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.rs')
 
 
@@ -46,7 +48,7 @@ def known(path: str) -> bool:
     head, sep, _ = path.partition('/')
     if not sep:
         return True
-    return head in LEGACY_SOURCE_ROOTS or head in OTHER_ROOTS
+    return path.startswith(STANDARD_CHECK) or head in LEGACY_SOURCE_ROOTS or head in OTHER_ROOTS
 
 
 def unknown_source(path: str) -> bool:

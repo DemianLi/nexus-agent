@@ -26,10 +26,10 @@
 在這個資料夾裡：
 
 ```sh
-# CI 跑的那一種：計數只准下降
+# CI 跑的那一種：已建的護欄只准增加，計數只准下降
 cargo run --locked -- --ratchet ratchet.toml model/nexus-core.toml
 
-# 計數下降後，寫回較低的計數（不會調高）
+# 護欄建好或計數下降後寫回（不會調高計數，也不會拿掉護欄）
 cargo run --locked -- --ratchet ratchet.toml --write-ratchet model/nexus-core.toml
 ```
 
@@ -38,7 +38,7 @@ cargo run --locked -- --ratchet ratchet.toml --write-ratchet model/nexus-core.to
 | 結束碼 | 意思 |
 | --- | --- |
 | 0 | 通過 |
-| 1 | 有計數超過 ratchet，或模型寫錯（`schema`） |
+| 1 | 計數超過 ratchet、ratchet 記為已建的護欄不是已建、新建好的還沒記，或模型寫錯（`schema`）。沒給 `--ratchet` 時，有任何發現 |
 | 2 | 用法錯誤，或有檔案讀不到、寫不進去 |
 
 今天的日期取自系統時間（UTC）；設 `STANDARD_CHECK_TODAY=YYYY-MM-DD` 可以指定。
@@ -64,7 +64,7 @@ cargo test --locked
 - `[[guardrail]]`：
   - `status` 是 `已建` 或 `計畫`；計畫的要有 `issue` 與 `due`（`發布前` 或 `YYYY-MM-DD`）。
   - `covers` 列出它擋的失效模式；`view` 是視角；`goal` 相同就算重複。
-  - `at` 是護欄在哪裡、`canary` 是壞樣本的位置。每一項寫「檔案路徑：說明」，路徑從 repo 根目錄算，說明可以省略；計畫中的可以只寫說明。
+  - `at` 是護欄在哪裡、`canary` 是壞樣本的位置。每一項寫「檔案路徑：說明」，路徑從 repo 根目錄算，不能跑出去，說明可以省略；計畫中的可以只寫說明。
   - `oracle` 是期望值從哪裡來。
 - `[[requirement]]`：對護欄的要求，`enforced_by` 寫由誰執行。
 - `[[clause]]`：原條文。`maps_to`（護欄或要求）、`withdrawn`（理由）、`out_of_scope`（理由）、`pending` 四選一。

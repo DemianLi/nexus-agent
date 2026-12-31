@@ -1,0 +1,9 @@
+# 壞樣本：路徑跑到 repo 外面，就算檔案在也不算，files 必須紅。
+[[guardrail]]
+id = "G-1"
+status = "已建"
+oracle = "手寫"
+at = ["tools/../tools/standard-check/src/lib.rs"]
+desc = "用 .. 繞路"
+view = "內"
+goal = "g"

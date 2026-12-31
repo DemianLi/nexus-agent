@@ -1,0 +1,9 @@
+# 壞樣本：跟要求用了同一個編號，schema 必須紅。
+[[var]]
+id = "X-1"
+desc = "x"
+
+[[requirement]]
+id = "X-1"
+desc = "要求"
+enforced_by = "審查"

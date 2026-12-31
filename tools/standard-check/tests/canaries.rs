@@ -6,9 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use standard_check::{
-    check, parse, ratchet_compare, ratchet_tighten, Check, Date, Model, Options, Ratchet,
-};
+use standard_check::{check, parse, ratchet_compare, Check, Date, Model, Options, Record};
 
 const TODAY: Date = Date {
     year: 2026,
@@ -117,31 +115,150 @@ fn the_conflict_names_exactly_the_minimal_set() {
 }
 
 #[test]
-fn the_ratchet_refuses_a_higher_count_and_never_raises_itself() {
-    let mut recorded = Ratchet::new();
-    recorded.insert(
-        "m.toml".into(),
-        BTreeMap::from([("coverage".into(), 2), ("mece".into(), 0)]),
+fn every_separate_conflict_is_listed() {
+    let mut model = canary("consistency-conflict.toml");
+    let more = parse(
+        r#"
+        [[var]]
+        id = "y"
+        desc = "另一組"
+        [[rule]]
+        id = "R-4"
+        desc = "y"
+        at = "e"
+        clauses = ["y"]
+        [[rule]]
+        id = "R-5"
+        desc = "不是 y"
+        at = "f"
+        clauses = ["!y"]
+        "#,
+    )
+    .unwrap();
+    model.var.extend(more.var);
+    model.rule.extend(more.rule);
+    let mut messages: Vec<String> = check(&model, options())
+        .findings
+        .into_iter()
+        .map(|f| f.message)
+        .collect();
+    messages.sort();
+    assert_eq!(
+        messages,
+        [
+            "這幾條規則不能同時成立：R-1、R-2、R-3",
+            "這幾條規則不能同時成立：R-4、R-5"
+        ]
     );
-    let worse = BTreeMap::from([("coverage".to_owned(), 3), ("mece".to_owned(), 0)]);
-    let (over, lower) = ratchet_compare(&recorded, "m.toml", &worse);
-    assert_eq!(over, vec!["m.toml 的 coverage：3 項，記錄是 2 項"]);
-    assert!(lower.is_empty());
+}
 
-    ratchet_tighten(&mut recorded, "m.toml", &worse);
-    assert_eq!(recorded["m.toml"]["coverage"], 2, "寫回不可以調高記錄");
-
-    let better = BTreeMap::from([("coverage".to_owned(), 1), ("mece".to_owned(), 0)]);
-    ratchet_tighten(&mut recorded, "m.toml", &better);
-    assert_eq!(recorded["m.toml"]["coverage"], 1, "較低的計數要寫回");
+/// 打錯的欄位名要擋下，不然那一欄等於沒寫。
+#[test]
+fn a_misspelled_field_is_refused_in_every_section() {
+    let text = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("canaries/ok-minimal.toml"),
+    )
+    .unwrap()
+        + "\n[meta]\ntitle = \"t\"\n";
+    assert!(parse(&text).is_ok());
+    for section in [
+        "[meta]",
+        "[[failure_mode]]",
+        "[[guardrail]]",
+        "[[requirement]]",
+        "[[clause]]",
+        "[[overlap]]",
+        "[[var]]",
+        "[[rule]]",
+    ] {
+        let bad = text.replacen(section, &format!("{section}\ntypo = 1"), 1);
+        assert_ne!(bad, text, "{section} 不在樣本裡");
+        assert!(parse(&bad).is_err(), "{section} 收了打錯的欄位");
+    }
+    assert!(
+        parse("[[guardrails]]\nid = \"G\"\n").is_err(),
+        "收了打錯的段名"
+    );
 }
 
 #[test]
-fn a_model_missing_from_the_ratchet_may_have_no_findings() {
-    let recorded = Ratchet::new();
-    let current = BTreeMap::from([("coverage".to_owned(), 1)]);
-    let (over, _) = ratchet_compare(&recorded, "new.toml", &current);
-    assert_eq!(over, vec!["new.toml 的 coverage：1 項，記錄是 0 項"]);
+fn only_real_calendar_dates_parse() {
+    for good in [
+        "2027-02-28",
+        "2028-02-29",
+        "2000-02-29",
+        "2027-04-30",
+        "2027-12-31",
+    ] {
+        assert_eq!(Date::parse(good).unwrap().to_string(), good);
+    }
+    for bad in [
+        "2027-02-29",
+        "2100-02-29",
+        "2027-02-31",
+        "2027-04-31",
+        "2027-01-32",
+        "2027-01-00",
+        "2027-00-01",
+        "2027-13-01",
+        "2027-01",
+        "2027-01-01-01",
+        "2027/01/01",
+        "",
+    ] {
+        assert_eq!(Date::parse(bad), None, "{bad}");
+    }
+}
+
+fn record(built: &[&str], coverage: usize) -> Record {
+    Record {
+        built: built.iter().map(|s| s.to_string()).collect(),
+        counts: BTreeMap::from([("coverage".into(), coverage)]),
+    }
+}
+
+#[test]
+fn the_ratchet_refuses_a_higher_count_and_never_raises_itself() {
+    let mut recorded = record(&["G-1"], 2);
+    let compared = ratchet_compare(&recorded, &record(&["G-1"], 3));
+    assert_eq!(compared.worse, ["coverage：3 項，記錄是 2 項"]);
+    assert!(compared.lower.is_empty());
+
+    recorded.tighten(&record(&["G-1"], 3));
+    assert_eq!(recorded, record(&["G-1"], 2), "寫回不可以調高記錄");
+    let compared = ratchet_compare(&recorded, &record(&["G-1"], 1));
+    assert_eq!(compared.lower, ["coverage：1 項，記錄是 2 項"]);
+    assert!(compared.worse.is_empty());
+    recorded.tighten(&record(&["G-1"], 1));
+    assert_eq!(recorded, record(&["G-1"], 1), "較低的計數要寫回");
+
+    let compared = ratchet_compare(&Record::default(), &record(&[], 1));
+    assert_eq!(
+        compared.worse,
+        ["coverage：1 項，記錄是 0 項"],
+        "沒有記錄當成 0"
+    );
+}
+
+/// 計數沒變也要看得出來：一條退回、另一條同時建好。
+#[test]
+fn a_built_guardrail_cannot_leave_even_when_another_one_is_built() {
+    let mut recorded = record(&["G-1", "G-2"], 1);
+    let current = record(&["G-1", "G-3"], 1);
+    let compared = ratchet_compare(&recorded, &current);
+    assert_eq!(compared.worse, ["護欄 G-2 記錄是已建，現在不是已建"]);
+    assert_eq!(compared.unrecorded, ["G-3"]);
+
+    recorded.tighten(&current);
+    assert_eq!(
+        recorded,
+        record(&["G-1", "G-2", "G-3"], 1),
+        "寫回不可以拿掉護欄"
+    );
+    assert_eq!(
+        ratchet_compare(&recorded, &recorded.clone()),
+        Default::default()
+    );
 }
 
 #[test]

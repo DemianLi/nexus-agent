@@ -5,8 +5,9 @@
 //! ```
 //!
 //! - 沒有 `--ratchet`：任何一份模型有發現就以 1 結束。
-//! - 有 `--ratchet`：只有計數超過記錄才以 1 結束；`schema` 一律不准有發現。
-//!   `--write-ratchet` 把較低的計數寫回檔案，不會調高已有的記錄。
+//! - 有 `--ratchet`：計數超過記錄、記錄裡已建的護欄退回計畫或消失、新建好的還沒記下來，就以 1 結束；
+//!   `schema` 一律不准有發現。
+//!   `--write-ratchet` 把較低的計數與新建好的護欄寫回檔案，不會調高計數，也不會拿掉護欄。
 //! - 過了期限的計畫護欄只印出來，不影響結束碼。`--summary` 把它們接在那個檔後面（Markdown），沒有過期的就不寫。
 //!
 //! 以 2 結束代表用法錯誤，或有檔案讀不到、寫不進去。
@@ -15,9 +16,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
-use standard_check::{
-    check, parse, ratchet_compare, ratchet_tighten, Check, Date, Options, Ratchet,
-};
+use standard_check::{check, parse, ratchet_compare, Check, Date, Options, Ratchet, Record};
 
 const USAGE: &str =
     "用法：standard-check [--ratchet <檔> [--write-ratchet]] [--summary <檔>] <模型.toml>…";
@@ -117,18 +116,24 @@ fn main() -> ExitCode {
         overdue.extend(report.overdue.iter().cloned());
 
         if args.ratchet.is_some() {
-            let counts = report.counts();
-            let (over, lower) = ratchet_compare(&recorded, path, &counts);
-            for line in &over {
-                println!("!! ratchet 超過：{line}");
+            let current = Record::of(&model, &report);
+            let entry = recorded.entry(path.clone()).or_default();
+            let compared = ratchet_compare(entry, &current);
+            for line in &compared.worse {
+                println!("!! 比 ratchet 退步：{line}");
             }
-            for line in &lower {
+            for line in &compared.lower {
                 println!("-- ratchet 可以下調：{line}");
             }
-            failed |= !over.is_empty() || report.failed(Check::Schema);
             if args.write_ratchet {
-                ratchet_tighten(&mut recorded, path, &counts);
+                entry.tighten(&current);
+            } else {
+                for id in &compared.unrecorded {
+                    println!("!! 護欄 {id} 建好了，ratchet 還沒記：加上 --write-ratchet 再跑一次");
+                }
+                failed |= !compared.unrecorded.is_empty();
             }
+            failed |= !compared.worse.is_empty() || report.failed(Check::Schema);
         } else {
             failed |= !report.ok();
         }
@@ -136,14 +141,14 @@ fn main() -> ExitCode {
 
     if args.write_ratchet {
         if let Some(path) = &args.ratchet {
-            let text = match toml::to_string(&recorded) {
+            let text = match toml::to_string_pretty(&recorded) {
                 Ok(t) => t,
                 Err(e) => {
                     eprintln!("寫不出 ratchet：{e}");
                     return ExitCode::from(2);
                 }
             };
-            let header = "# standard-check 的 ratchet：每份模型、每項檢查的發現數，只准下降。\n# 用 --write-ratchet 下調；調高要手改，會出現在 diff 中。\n\n";
+            let header = "# standard-check 的 ratchet：每份模型已建的護欄只准增加，每項檢查的發現數只准下降。\n# 用 --write-ratchet 更新；反方向要手改，會出現在 diff 中。\n\n";
             if let Err(e) = std::fs::write(path, format!("{header}{text}")) {
                 eprintln!("{path}：寫不進去：{e}");
                 return ExitCode::from(2);

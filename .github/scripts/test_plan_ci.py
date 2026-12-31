@@ -47,6 +47,8 @@ class CanonicalTest(unittest.TestCase):
         self.assertFalse(unknown_source('web/src/a.tsx'))
         self.assertFalse(unknown_source('docs/a.md'))
         self.assertFalse(unknown_source('tools/standard-check/src/lib.rs'))
+        self.assertTrue(unknown_source('tools/other/a.ts'))
+        self.assertTrue(unknown_source('tools/standard-check-2/a.rs'))
 
 
 class PlanShapesTest(unittest.TestCase):

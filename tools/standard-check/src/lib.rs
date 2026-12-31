@@ -22,14 +22,14 @@
 //! 覆蓋、條文去向、互斥、壞樣本用 `ascent`（Datalog），`consistency` 用 `rustsat` 加 BatSat 後端（SAT）。
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Component, Path};
 
 use ascent::ascent;
 use rustsat::instances::SatInstance;
 use rustsat::solvers::{Solve, SolveIncremental, SolverResult};
 use rustsat::types::{Clause, Lit, TernaryVal};
 use rustsat_batsat::BasicSolver;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// 已建的護欄。
 pub const BUILT: &str = "已建";
@@ -238,6 +238,15 @@ impl Check {
     }
 }
 
+fn days_in_month(year: i32, month: u32) -> u32 {
+    match month {
+        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
 /// 日期（公曆）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Date {
@@ -253,7 +262,11 @@ impl Date {
         let year = parts.next()?.parse().ok()?;
         let month = parts.next()?.parse().ok()?;
         let day = parts.next()?.parse().ok()?;
-        if parts.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        if parts.next().is_some()
+            || !(1..=12).contains(&month)
+            || day < 1
+            || day > days_in_month(year, month)
+        {
             return None;
         }
         Some(Date { year, month, day })
@@ -564,11 +577,14 @@ fn files(g: &Guardrail, root: &Path, report: &mut Report) {
     for (field, entries) in [("at", &g.at), ("canary", &g.canary)] {
         for entry in entries {
             let path = location_path(entry);
-            if !root.join(path).is_file() {
+            let inside = Path::new(path)
+                .components()
+                .all(|c| matches!(c, Component::Normal(_)));
+            if !inside || !root.join(path).is_file() {
                 report.push(
                     Check::Files,
                     format!(
-                        "已建的護欄 {} 的 `{field}` 指到不存在的檔案「{path}」",
+                        "已建的護欄 {} 的 `{field}` 指到不存在或不在 repo 裡的檔案「{path}」",
                         g.id
                     ),
                 );
@@ -794,37 +810,69 @@ fn consistency(model: &Model, report: &mut Report) {
     }
 }
 
-/// ratchet：每份模型、每項檢查記一個計數，只准下降。
-pub type Ratchet = BTreeMap<String, BTreeMap<String, usize>>;
-
-/// 和記錄比較。回傳超過記錄的項目（每一項都讓 ratchet 失敗）與可以下調的項目。
-pub fn ratchet_compare(
-    recorded: &Ratchet,
-    model_key: &str,
-    current: &BTreeMap<String, usize>,
-) -> (Vec<String>, Vec<String>) {
-    let mut over = Vec::new();
-    let mut lower = Vec::new();
-    let empty = BTreeMap::new();
-    let limits = recorded.get(model_key).unwrap_or(&empty);
-    for (check, &n) in current {
-        let limit = limits.get(check).copied().unwrap_or(0);
-        if n > limit {
-            over.push(format!("{model_key} 的 {check}：{n} 項，記錄是 {limit} 項"));
-        } else if n < limit {
-            lower.push(format!("{model_key} 的 {check}：{n} 項，記錄是 {limit} 項"));
-        }
-    }
-    (over, lower)
+/// 一份模型在 ratchet 裡的記錄。
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Record {
+    /// 已建護欄的編號，只准增加。只看計數的話，同一個失效模式還有別條護欄，或同時建了另一條，就看不出少了哪一條。
+    #[serde(default)]
+    pub built: BTreeSet<String>,
+    /// 每項檢查的發現數，只准下降。
+    #[serde(flatten)]
+    pub counts: BTreeMap<String, usize>,
 }
 
-/// 寫回 ratchet：只會下調或新增，不會調高已有的記錄。
-pub fn ratchet_tighten(recorded: &mut Ratchet, model_key: &str, current: &BTreeMap<String, usize>) {
-    let entry = recorded.entry(model_key.to_owned()).or_default();
-    for (check, &n) in current {
-        let slot = entry.entry(check.clone()).or_insert(n);
-        if n < *slot {
-            *slot = n;
+impl Record {
+    pub fn of(model: &Model, report: &Report) -> Record {
+        Record {
+            built: model
+                .guardrail
+                .iter()
+                .filter(|g| g.is_built())
+                .map(|g| g.id.clone())
+                .collect(),
+            counts: report.counts(),
         }
     }
+
+    /// 寫回：計數只會下調或新增，編號只會增加。
+    pub fn tighten(&mut self, current: &Record) {
+        self.built.extend(current.built.iter().cloned());
+        for (check, &n) in &current.counts {
+            let slot = self.counts.entry(check.clone()).or_insert(n);
+            *slot = n.min(*slot);
+        }
+    }
+}
+
+/// 模型路徑 → 記錄。
+pub type Ratchet = BTreeMap<String, Record>;
+
+/// 和記錄比較的結果。
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Comparison {
+    /// 退步的：計數超過記錄，或記錄裡已建的護欄現在不是已建。
+    pub worse: Vec<String>,
+    /// 新建好、還沒寫進記錄的護欄。不記下來，之後退回計畫就看不出來。
+    pub unrecorded: Vec<String>,
+    /// 可以下調的計數。
+    pub lower: Vec<String>,
+}
+
+pub fn ratchet_compare(recorded: &Record, current: &Record) -> Comparison {
+    let mut out = Comparison::default();
+    for (check, &n) in &current.counts {
+        let limit = recorded.counts.get(check).copied().unwrap_or(0);
+        let line = format!("{check}：{n} 項，記錄是 {limit} 項");
+        if n > limit {
+            out.worse.push(line);
+        } else if n < limit {
+            out.lower.push(line);
+        }
+    }
+    for id in recorded.built.difference(&current.built) {
+        out.worse
+            .push(format!("護欄 {id} 記錄是已建，現在不是已建"));
+    }
+    out.unrecorded = current.built.difference(&recorded.built).cloned().collect();
+    out
 }

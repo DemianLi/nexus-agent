@@ -9,7 +9,7 @@
 - **本文件管「需要哪些護欄」。**
 - **`standards.md` 管「護欄怎麼寫才可信」。**
 
-兩份互相稽核：本文件的每一條護欄，實作時必須通過 `standards.md` 的要求；`standards.md` 的每一條規則，都在本文件第四節有去向。
+兩份互相稽核：本文件的每一條護欄，實作時必須通過 `standards.md` 的要求；`standards.md` 的每一條規則，在模型的 `[[clause]]` 都有去向：對到護欄、對到第四節的要求、撤回，或不在範圍內。
 
 ## 一、目的
 
@@ -144,12 +144,12 @@ FM-I8 的第二個視角是「組合行程寫進磁碟後才發一次性執行�
 
 `standard-check` 檢查十件事：模型本身、已建護欄的檔案、覆蓋、視角、條文去向、互斥、壞樣本、期望值來源、計畫、無矛盾。它在 `ci.yml` 的 `plan` 裡跑，不另起 job：
 
-- **PR**：改到本文、模型、工具或 [action](../../.github/actions/standard-check/action.yml) 時跑。
+- **PR**：改到本文、模型、工具、[action](../../.github/actions/standard-check/action.yml) 或釘住的 Rust 版本時跑。改到、刪掉或改名模型引用的檔時也跑，所以拿掉護欄的那張 PR 自己會紅。
 - **全跑**：一律跑。包括排隊合併的完整一輪與 `develop → main`。
 
-紅了 `plan` 就不成功，`gate` 跟著紅。會紅的只有三種：計數變多、模型寫錯、工具自己的測試壞了。
+紅了 `plan` 就不成功，`gate` 跟著紅。會紅的有：比 ratchet 退步、新建好的護欄沒記進 ratchet、模型寫錯，以及工具自己的格式、clippy 或測試沒過。
 
-- **計數用 ratchet**（`tools/standard-check/ratchet.toml`）：每項檢查的發現數只准下降。新的 PR 不能讓任何一項變多；現在已經紅的項目不擋。所以已建的護欄不能悄悄退回計畫。
+- **計數用 ratchet**（`tools/standard-check/ratchet.toml`）：記兩件事，已建護欄的編號只准增加，每項檢查的發現數只准下降。現在已經紅的項目不擋。要讓已建的護欄退回或調高計數，只能手改這個檔，會出現在 diff 裡，由審查把關。
 - **矛盾用 SAT 求解器**：文件與程式碼各自斷言的事寫成規則，不能同時成立時，列出最小的衝突組合。
 - **它本身也有壞樣本**：`canaries/` 中每一個檔案，都必須讓它對應的那一項檢查變紅；對照組與過期的樣本例外，說明在工具的 README。
 
@@ -212,7 +212,7 @@ rutis 的質量規範是一個專業團隊的作品，它內部也有矛盾。�
 ## 十一、改這份規範
 
 1. 先改模型 `tools/standard-check/model/nexus-core.toml`，再改本文，兩者在同一個 PR。
-2. 在 `tools/standard-check/` 跑 `cargo run --locked -- --ratchet ratchet.toml model/nexus-core.toml`。計數下降時加上 `--write-ratchet`。
+2. 在 `tools/standard-check/` 跑 `cargo run --locked -- --ratchet ratchet.toml model/nexus-core.toml`。計數下降或護欄建好時加上 `--write-ratchet`。
 3. 新增的檢查要在 `canaries/` 加壞樣本，證明它會紅。
 4. 護欄的檔案搬家或改名時，同一個 PR 改模型的 `at` 與 `canary`。
-5. 計畫護欄建好之後，把 `status` 改成 `已建`，`at` 與 `canary` 填上實際的檔案，刪掉 `issue` 與 `due`。
+5. 計畫護欄建好之後，把 `status` 改成 `已建`，`at` 與 `canary` 填上實際的檔案，刪掉 `issue` 與 `due`，再用 `--write-ratchet` 記進 ratchet。

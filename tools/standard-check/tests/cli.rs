@@ -32,6 +32,18 @@ fn overdue_guardrails_are_listed_but_do_not_change_the_exit_code() {
     let path = temp("overdue.toml");
     std::fs::write(&path, model).unwrap();
     let summary = temp("overdue-summary.md");
+    // CI 的那一條路：有 ratchet。
+    let ratchet = temp("overdue-ratchet.toml");
+    std::fs::write(
+        &ratchet,
+        format!("[\"{}\"]\nbuilt = [\"G-2\"]\n", path.display()),
+    )
+    .unwrap();
+    let with_ratchet = [Path::new("--ratchet"), &ratchet, &path];
+    for today in ["2027-01-18", "2999-01-01"] {
+        assert_eq!(run(today, &with_ratchet).status.code(), Some(0), "{today}");
+    }
+
     let args = [Path::new("--summary"), &summary, &path];
     let line = "計畫護欄 G-1（#1）的期限是 2027-01-18";
 
@@ -57,7 +69,10 @@ fn a_count_above_the_ratchet_exits_1_and_at_the_ratchet_exits_0() {
     for (limit, code) in [(0, 1), (1, 0)] {
         std::fs::write(
             &ratchet,
-            format!("[\"{}\"]\nfiles = {limit}\n", model.display()),
+            format!(
+                "[\"{}\"]\nbuilt = [\"G-1\"]\nfiles = {limit}\n",
+                model.display()
+            ),
         )
         .unwrap();
         assert_eq!(
@@ -134,5 +149,46 @@ fn write_ratchet_creates_and_lowers_but_never_raises() {
         run("2026-12-21", &args);
         let written = std::fs::read_to_string(&ratchet).unwrap();
         assert!(written.lines().any(|l| l == after), "{before:?}：{written}");
+    }
+}
+
+#[test]
+fn without_a_ratchet_any_finding_exits_1_and_every_model_counts() {
+    let (ok, bad) = (canary("ok-minimal.toml"), canary("mece-same-goal.toml"));
+    for (models, code) in [
+        (vec![ok.as_path()], 0),
+        (vec![bad.as_path()], 1),
+        (vec![bad.as_path(), &ok], 1),
+        (vec![ok.as_path(), &bad], 1),
+    ] {
+        assert_eq!(
+            run("2026-12-21", &models).status.code(),
+            Some(code),
+            "{models:?}"
+        );
+    }
+}
+
+#[test]
+fn a_newly_built_guardrail_must_be_recorded_and_a_recorded_one_must_stay() {
+    let model = canary("overdue-dated.toml");
+    let ratchet = temp("built-ratchet.toml");
+    let args = [Path::new("--ratchet"), ratchet.as_path(), &model];
+    for (built, code) in [
+        ("[\"G-2\"]", 0),
+        ("[]", 1),
+        ("[\"G-2\", \"G-1\"]", 1),
+        ("[\"G-2\", \"G-9\"]", 1),
+    ] {
+        std::fs::write(
+            &ratchet,
+            format!("[\"{}\"]\nbuilt = {built}\n", model.display()),
+        )
+        .unwrap();
+        assert_eq!(
+            run("2026-12-21", &args).status.code(),
+            Some(code),
+            "{built}"
+        );
     }
 }
