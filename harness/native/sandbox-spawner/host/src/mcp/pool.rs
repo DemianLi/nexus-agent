@@ -739,14 +739,12 @@ async fn linger<C: Connector>(
 const LINGER_GRACE: Duration = Duration::from_secs(1);
 
 impl<C: Connector> PoolHooks<C> {
-    /// 記下這一次失敗；被換掉的監督者不記。回上一次的原因。
+    /// 記下這一次失敗，回上一次的原因。被換掉的監督者走不到這裡：[`supervise`] 先停掉它，才輪到它落定。
     fn failed(&self, reason: Reason) -> Option<Reason> {
         let mut previous = None;
         self.wiring.control.send_if_modified(|c| {
             previous = c.failure.map(|failure| failure.reason);
-            if c.wanted == self.epoch {
-                c.failure = Some(Failure::now(reason));
-            }
+            c.failure = Some(Failure::now(reason));
             false
         });
         previous

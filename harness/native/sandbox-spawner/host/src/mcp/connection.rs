@@ -341,10 +341,11 @@ fn client_reason(err: &reqwest::Error) -> Reason {
     }
     // hyper 的錯誤型別沒有轉出來，只認它固定的開頭：對方回的不是 HTTP。
     let not_http = || caused_by(|cause| cause.to_string().starts_with("invalid HTTP"));
-    if err.is_redirect() || err.is_decode() || not_http() {
+    if err.is_redirect() || not_http() {
         return Reason::Protocol;
     }
-    if err.is_request() || err.is_body() {
+    // 主體讀到一半斷線時 reqwest 說是 decode。
+    if err.is_request() || err.is_body() || err.is_decode() {
         return Reason::Closed;
     }
     Reason::Other
@@ -360,6 +361,19 @@ fn leading_status(text: &str) -> Option<u16> {
         return None;
     }
     digits.parse().ok().filter(|status| *status >= 100)
+}
+
+/// `nexus-sandbox-spawner` 包著起的 server，exec 失敗在它裡面：宿主只看到握手前斷線，原因是它寫在 stderr 的最後一行。
+const WRAPPED_EXEC_FAILED: &str = "nexus-sandbox-spawner: exec：";
+
+fn wrapped_spawn_reason(stderr: &str) -> Option<Reason> {
+    let why = stderr.lines().last()?.strip_prefix(WRAPPED_EXEC_FAILED)?;
+    let missing = std::io::Error::from_raw_os_error(libc::ENOENT).to_string();
+    Some(if why == missing {
+        Reason::CommandNotFound
+    } else {
+        Reason::SpawnFailed
+    })
 }
 
 fn spawn_reason(err: &std::io::Error) -> Reason {
@@ -726,7 +740,7 @@ pub async fn connect(
             // 尾段放在計時的 future 外面：逾時把那個 future 丟掉時，子行程被殺，尾段還留在這裡。
             let tail = StderrTail::for_spec(spec);
             let attempt = connect_stdio(server, spec, secrets, &tail, log);
-            let result = match tokio::time::timeout(spec.startup_timeout, attempt).await {
+            let mut result = match tokio::time::timeout(spec.startup_timeout, attempt).await {
                 Ok(result) => result,
                 Err(_) => Err(ConnectError::new(Reason::Timeout, scrub(
                     &format!(
@@ -736,8 +750,11 @@ pub async fn connect(
                     secrets,
                 ))),
             };
-            if let Err(ConnectError { message, .. }) = &result {
+            if let Err(ConnectError { message, reason }) = &mut result {
                 tail.settled(DRAIN_WAIT).await;
+                if *reason == Reason::Closed {
+                    *reason = wrapped_spawn_reason(&tail.text()).unwrap_or(Reason::Closed);
+                }
                 if let Some(shown) = tail.shown() {
                     (log.error)(&format!("{message}；stderr 尾段（遮過）：{shown}"));
                 }

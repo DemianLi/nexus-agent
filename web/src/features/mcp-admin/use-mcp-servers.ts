@@ -53,7 +53,7 @@ function messageOf(failure: McpAdminFailure, message: string | undefined): strin
     : FAILURE_TEXT[failure];
 }
 
-/** 會讓鈕換掉或移動的東西；失敗的時間換了不算，字一樣寬。 */
+/** 會讓鈕換掉或移動的東西；失敗的時間換了不算：`panel.tsx` 用等寬數字，換行的位置不變。 */
 function layoutOf(view: McpServersView): string {
   if (view.kind !== 'ready') return JSON.stringify(view);
   return JSON.stringify([
@@ -209,9 +209,7 @@ export function useMcpServers({
     document.addEventListener('visibilitychange', onVisibility);
     engine.current = {
       act: (server, action) => void act(server, action),
-      reload: () => {
-        if (!inAction) void read();
-      },
+      reload: () => void read(),
     };
     void read();
     return () => {

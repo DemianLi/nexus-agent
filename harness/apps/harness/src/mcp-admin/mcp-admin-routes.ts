@@ -101,7 +101,7 @@ export function createMcpAdminRoutes(options: McpAdminRoutesOptions): McpAdminRo
     const read = { at, written: record(entry) };
     reads.set(key, read);
     const allowed = await read.written;
-    if (!allowed && reads.get(key) === read) reads.delete(key);
+    if (!allowed) reads.delete(key);
     return { allowed, first: true };
   }
 

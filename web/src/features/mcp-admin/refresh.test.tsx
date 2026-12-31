@@ -244,6 +244,29 @@ describe('動作與自動更新', () => {
     expect(blocked('停用 docs')).toBe(false);
   });
 
+  it('動作被拒：錯誤那行推開清單，做完後 500 毫秒內不收', async () => {
+    const serve = heldServe();
+    mount(serve);
+    await serve.list(docs(conn()));
+    await press('停用 docs');
+    await serve.last().answer(Response.json({ error: 'refused', message: 'x' }, { status: 409 }));
+    await serve.list(docs(conn()));
+    await wait(SETTLE_MS - 1);
+    expect(blocked('停用 docs')).toBe(true);
+    await wait(1);
+    expect(blocked('停用 docs')).toBe(false);
+  });
+
+  it('動作被拒、重讀又等滿 10 秒：留著被拒的原因', async () => {
+    const serve = heldServe({ stubborn: true });
+    mount(serve);
+    await serve.list(docs(conn()));
+    await press('停用 docs');
+    await serve.last().answer(Response.json({ error: 'refused', message: 'x' }, { status: 409 }));
+    await wait(REQUEST_LIMIT_MS);
+    expect(alertText()).toBe('x');
+  });
+
   it('動作的錯誤不被自動更新洗掉，成功失敗都一樣；下一個動作才清', async () => {
     const serve = heldServe();
     mount(serve);
@@ -349,7 +372,28 @@ describe('鈕在游標底下換掉', () => {
     expect(blocked('停用 docs')).toBe(true);
   });
 
-  it('沒有東西移動就照收：內容一樣，或只有失敗的時間換了', async () => {
+  it.each([
+    ['原因換了一種', { code: 'closed', at: 1 }],
+    ['狀態碼換了', { code: 'http', httpStatus: 503, at: 1 }],
+  ])('%s：字變長會換行，也不收', async (_, failure) => {
+    const serve = heldServe();
+    mount(serve);
+    const failing = (next: McpConnection['failure']) =>
+      docs(conn({ status: 'gave-up', retry: 'scheduled', failure: next }));
+    await serve.list(failing({ code: 'http', at: 1 }));
+    await refreshTo(serve, failing(failure));
+    expect(blocked('停用 docs')).toBe(true);
+  });
+
+  it('清單上的台換了：也不收', async () => {
+    const serve = heldServe();
+    mount(serve);
+    await serve.list([{ name: 'wiki', connections: [conn()] }]);
+    await refreshTo(serve, docs(conn()));
+    expect(blocked('停用 docs')).toBe(true);
+  });
+
+  it('沒有東西移動就照收：內容一樣，或只有失敗的時間換了（數字等寬，不會換行）', async () => {
     const serve = heldServe();
     mount(serve);
     const failing = (at: number) =>
@@ -359,6 +403,7 @@ describe('鈕在游標底下換掉', () => {
     expect(blocked('重連 docs')).toBe(false);
     await refreshTo(serve, failing(START + 30_000));
     expect(blocked('重連 docs')).toBe(false);
+    expect(screen.getByText(/上次失敗/).className).toContain('tabular-nums');
   });
 
   it('那一列沒有鈕了：焦點留在對話框的內容裡，不掉回 body', async () => {

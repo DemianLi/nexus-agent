@@ -462,7 +462,7 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 
 - **退避**：第一次等 `initialDelayMs`，每次加倍，上限 `maxDelayMs`。同一次中斷最多 `maxAttempts` 次，超過就放棄。連上後撐過 `maxDelayMs` 才掉線，次數歸零。
 - `reconnect.enabled: false` 時，第一次失敗或掉線就停。
-- `failOnStartupError: true` 的列第一次就失敗時停下，不在背景重試。原因回給還在等的取用，並記一行 `connection attempt failed`；同一份上一次就是同一種原因時不記。管理者按重連起的那一輪照 `reconnect` 重試，失敗照記。
+- `failOnStartupError: true` 的列第一次就失敗時停下，不在背景重試。原因回給還在等的取用，並記一行 `connection attempt failed`（stdio 的 stderr 有輸出時，前面另有一行帶尾段的錯誤）；同一份上一次就是同一種原因時不記。管理者按重連起的那一輪照 `reconnect` 重試，失敗照記。
 - 進度和放棄寫進日誌，例如 `connection lost; reconnecting in 500ms (attempt 1/10)`。
 
 ### 收線的期限
@@ -548,6 +548,7 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 
 - 連線嘗試失敗時，`connection.rs` 看錯誤的型別。新舊協定都失敗的看退回舊協定那一次。跟著轉址走之後才連不上的，看被換掉的原本那個錯。
 - 沒帶 `WWW-Authenticate` 的 401、403 和多數 4xx，rmcp 3.9.0 只給文字。只取開頭固定的 `HTTP <狀態碼>`，後面 server 寫的不看。
+- 由 `nexus-sandbox-spawner` 包著起的 stdio，exec 失敗在它裡面，宿主只看到握手前斷線。這時看 stderr 尾段的最後一行是不是它寫的 `nexus-sandbox-spawner: exec：`。
 - 斷線或判了斷線記 `lost`；管理者按停用、重連而收掉的不記。收線確認不了的一律記 `unclosed`。
 - 停用中不回原因。
 

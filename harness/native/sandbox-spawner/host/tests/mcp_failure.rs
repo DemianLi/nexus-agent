@@ -1,9 +1,12 @@
 //! 管理者查狀態時拿到的失敗原因：經橋對真的（本機）server 與指令，一種錯一個固定的代碼，錯誤的原文不出現在回報裡。
 
 mod common;
+#[path = "../../tests/common/mod.rs"]
+mod workspace;
 
 use std::io::BufReader;
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
+use std::os::unix::fs::PermissionsExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -311,6 +314,106 @@ fn stdio_起不來與握手前退出() {
     };
     spec.startup_timeout = Duration::from_millis(200);
     assert_eq!(first_failure(silent).1, json!({ "code": "timeout" }));
+}
+
+/// 出貨的 stdio 由 spawner 包著起：起得來的是 spawner，exec 失敗在它裡面。
+#[test]
+fn spawner_包著起的_直譯器不存在與不能執行() {
+    let spawner = workspace::built("nexus-sandbox-spawner");
+    let spawner = spawner.to_str().expect("UTF-8");
+    let dir = workspace::temp_dir("nexus-host-failure", "interp");
+    let script = dir.join("server");
+    std::fs::write(&script, "#!/nonexistent/interp\n").expect("寫");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("可執行");
+    let guarded = |command: &str| stdio(spawner, &["--guard", "--", command], json!({}));
+    assert_failure(
+        "直譯器不存在",
+        &guarded(script.to_str().expect("UTF-8")),
+        &json!({ "code": "command-not-found" }),
+    );
+    assert_failure(
+        "不能執行",
+        &guarded("/etc/passwd"),
+        &json!({ "code": "spawn-failed" }),
+    );
+    assert_failure(
+        "起得來、握手前退出",
+        &guarded("/bin/true"),
+        &json!({ "code": "closed" }),
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 握手過了，列工具才失敗。
+#[test]
+fn 列工具時的失敗也分得出來() {
+    let listing = |answer: fn() -> Response| -> Handler {
+        let inner = handler(FakeMcp::with_tools(false, &["a"]), Arc::default());
+        Arc::new(move |request: &Request| {
+            let list = serde_json::from_slice::<Value>(&request.body)
+                .is_ok_and(|message| message["method"] == "tools/list");
+            if list {
+                answer()
+            } else {
+                inner(request)
+            }
+        })
+    };
+    against(
+        "401",
+        listing(|| Response::new(401, "text/plain", SERVER_WORDS)),
+        &json!({ "code": "auth", "httpStatus": 401 }),
+    );
+    against(
+        "串流沒回就結束",
+        listing(|| Response::new(200, "text/event-stream", "")),
+        &json!({ "code": "closed" }),
+    );
+}
+
+#[test]
+fn 轉址繞圈是回應不能用_主體斷在一半是中斷() {
+    let around: Handler = Arc::new(|_: &Request| {
+        let mut response = Response::empty(307);
+        response.headers.push(("Location".into(), "/mcp".into()));
+        response
+    });
+    against("轉址繞圈", around, &json!({ "code": "protocol" }));
+    let cut: Handler = Arc::new(|_: &Request| {
+        let mut response = Response::new(200, "application/json", "{");
+        response.cut_body = true;
+        response
+    });
+    against("主體斷在一半", cut, &json!({ "code": "closed" }));
+}
+
+/// 排隊的位子滿了：連它不會被拒，也永遠連不上。先到的是建立連線的期限（1 秒），不是整次嘗試的 30 秒。
+#[test]
+fn 建立連線到期限算逾時() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .build()
+        .expect("runtime");
+    let listener = runtime.block_on(async {
+        let socket = tokio::net::TcpSocket::new_v4().expect("socket");
+        socket
+            .bind("127.0.0.1:0".parse().expect("位址"))
+            .expect("綁埠");
+        socket.listen(0).expect("listen")
+    });
+    let address = listener.local_addr().expect("位址");
+    let mut waiting = Vec::new();
+    while let Ok(stream) = TcpStream::connect_timeout(&address, Duration::from_millis(200)) {
+        waiting.push(stream);
+        assert!(waiting.len() < 64, "排隊的位子一直不滿");
+    }
+    let config = http(
+        format!("http://{address}/mcp"),
+        json!({ "reconnectWaitMs": 1000 }),
+    );
+    let started = Instant::now();
+    assert_failure("建立連線逾時", &config, &json!({ "code": "timeout" }));
+    assert!(started.elapsed() < Duration::from_secs(4));
 }
 
 /// 沒有失敗過的，回報跟沒有這兩個欄位時一樣；同名的幾份照開的順序。

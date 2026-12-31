@@ -2070,6 +2070,7 @@ mod http {
     use nexus_host::mcp::connection::{
         call_meta, connect, instructions_of, list_all_tools, Http, MAX_RESPONSE_BYTES,
     };
+    use nexus_host::mcp::failure::Reason;
     use nexus_host::mcp::pool::{Connector as _, Generation as _, Log, Pool, Status};
     use nexus_host::proxy::ProxyPolicy;
     use nexus_host::tls::{client_config, HttpClients};
@@ -2702,6 +2703,12 @@ mod http {
                 "{err}"
             );
             assert!(!err.message.contains("OversizeRecordingClient"), "{err}");
+            let expected = match page2 {
+                Page2::Cut => Reason::Closed,
+                Page2::Http500 => Reason::Http(Some(500)),
+                _ => Reason::Protocol,
+            };
+            assert_eq!(err.reason, expected, "{page2:?}");
         }
     }
 
@@ -3463,6 +3470,16 @@ mod http {
             wait_for(&bridge, |o| *o == Outcome::Closed);
         }
 
+        /// 查狀態時說會不會再試的那個字。
+        fn retry_of(bridge: &Bridge, id: u64) -> String {
+            let mut held = Held {
+                bridge,
+                seen: Vec::new(),
+            };
+            let report = held.control(id, Action::Status).expect("查得到");
+            report[0]["retry"].as_str().unwrap_or_default().to_string()
+        }
+
         #[test]
         fn server_持續_404_照退避走到放棄_之後隔一秒才試一次() {
             let (port, log, sessions) = with_sessions();
@@ -3478,6 +3495,7 @@ mod http {
                 seen: Vec::new(),
             }
             .until_status(200, "gave-up");
+            assert_eq!(retry_of(&bridge, 600), "scheduled");
             let handshakes = count(&log, "initialize");
             assert!(handshakes >= 2, "放棄之前至少重連過：{handshakes}");
             // `maxDelayMs` 是 40，下限一秒：照 40 ms 試的話，這段時間會有幾十次。
@@ -3494,6 +3512,7 @@ mod http {
             // 放掉最後一個綁定就不再試。
             bridge.send(Command::Release { open: 1 });
             std::thread::sleep(Duration::from_millis(200));
+            assert_eq!(retry_of(&bridge, 601), "on-demand");
             let released = count(&log, "initialize");
             std::thread::sleep(Duration::from_millis(1500));
             assert_eq!(count(&log, "initialize"), released, "沒有人用就不再連");
@@ -3519,6 +3538,7 @@ mod http {
             sessions.forget();
             held.call(10).expect_err("過期");
             held.visibility(1, true);
+            assert_eq!(retry_of(&bridge, 600), "stopped");
             let err = held.call(11).expect_err("不再連");
             assert!(err.contains("start a new conversation"), "{err}");
 

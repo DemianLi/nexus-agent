@@ -39,10 +39,8 @@ function useFocusKept(root: RefObject<HTMLElement | null>): () => void {
   return useCallback(() => {
     const button = document.activeElement;
     held.current =
-      button instanceof HTMLButtonElement && root.current?.contains(button)
-        ? { button, row: button.closest('li') }
-        : undefined;
-  }, [root]);
+      button instanceof HTMLButtonElement ? { button, row: button.closest('li') } : undefined;
+  }, []);
 }
 
 export function McpAdminPanel({
@@ -166,7 +164,7 @@ function ConnectionStatus({
       >
         {statusText(connection)}
       </Badge>
-      {failure !== undefined && <p>{failure}</p>}
+      {failure !== undefined && <p className="tabular-nums">{failure}</p>}
     </div>
   );
 }
