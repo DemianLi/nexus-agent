@@ -173,10 +173,10 @@ test('新增、改名、合併、解除合併、停用：排行的名稱與次�
   expect(model.labeled.length).toBe(before);
 });
 
-/** 在同一個位置連按兩下，中間隔 `gap` 毫秒。 */
-async function twice(page: Page, target: Locator, gap: number): Promise<void> {
+/** 在同一個位置連按兩下，中間隔 `gap` 毫秒。`down` 是離鈕的上緣多遠，省略是正中間。 */
+async function twice(page: Page, target: Locator, gap: number, down?: number): Promise<void> {
   const at = (await target.boundingBox())!;
-  const point = [at.x + at.width / 2, at.y + at.height / 2] as const;
+  const point = [at.x + at.width / 2, at.y + (down ?? at.height / 2)] as const;
   await page.mouse.click(...point);
   await page.waitForTimeout(gap);
   await page.mouse.click(...point);
@@ -217,8 +217,14 @@ test.each([200, 300])(
     await start.waitFor();
     await page.waitForTimeout(1_000);
     model.holdFrom(Number.POSITIVE_INFINITY);
+    model.holdFrom(model.labeled.length + 1);
     await start.scrollIntoViewIfNeeded();
-    await twice(page, start, gap);
+    // 開始之後少了「會送幾次」那一行，「停止補貼」往上移，蓋住這顆鈕的上緣。
+    await twice(page, start, gap, 4);
+    await fill(dialog).getByText('補貼中：做到 0／3 題').waitFor();
+    await page.waitForTimeout(1_000);
+    expect(await fill(dialog).getByText('補貼中：做到 0／3 題').count()).toBe(1);
+    model.holdFrom(Number.POSITIVE_INFINITY);
     await fill(dialog).getByText('上次補貼完成：3／3 題').waitFor();
   },
 );
