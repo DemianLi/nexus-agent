@@ -237,6 +237,13 @@ import { threadTitlePlugin } from './settings/thread-title.js';
 import { threadTitleLlmPlugin } from './settings/thread-title-llm.js';
 import { turnLabelLlmPlugin } from './settings/turn-label-llm.js';
 import { createTurnTopicStore, readTurnTopics } from './turn-labels/topic-list.js';
+import { openLabelBackfill } from './turn-labels/label-backfill-job.js';
+import type { LabelBackfill } from './turn-labels/label-backfill-job.js';
+import {
+  createLabelBackfillRoutes,
+  isLabelBackfillPath,
+} from './turn-labels/label-backfill-routes.js';
+import type { LabelBackfillRoutes } from './turn-labels/label-backfill-routes.js';
 import { startBackfillSpool } from './turn-labels/label-backfill-spool.js';
 import { turnLabelRegistry } from './turn-labels/turn-label-llm.js';
 import { createConversationLogReader } from './conversation-search/conversation-log-reader.js';
@@ -900,6 +907,7 @@ function routeBySurface(
   turnLabels?: TurnLabelRoutes,
   mcpAdmin?: McpAdminRoutes,
   conversationSearch?: ConversationSearchRoutes,
+  labelBackfill?: LabelBackfillRoutes,
 ): WireHandler {
   return {
     handle: (request) => {
@@ -910,6 +918,8 @@ function routeBySurface(
       if (mcpAdmin !== undefined && isMcpAdminPath(pathname)) return mcpAdmin.handle(request);
       if (conversationSearch !== undefined && isConversationSearchPath(pathname))
         return conversationSearch.handle(request);
+      if (labelBackfill !== undefined && isLabelBackfillPath(pathname))
+        return labelBackfill.handle(request);
       if (embed !== undefined && pathname === EMBED_EXCHANGE_PATH)
         return embed.login.handle(request);
       if (embed !== undefined && pathname === EMBED_SESSION_PATH)
@@ -1372,6 +1382,7 @@ async function startServer(
   const deletedDefaultRoot = join(resolveHarnessHome(env), DELETED_STORE_DIR_NAME);
   const deletedStoreRoot = deletionStore.path ?? deletedDefaultRoot;
   // 刪除要先放手寫入方（`releaseWriter`）：handler 晚一步才建，所以經由這個參照取，請求進來時一定已經建好。
+  let labelBackfill: LabelBackfill | undefined;
   const wireHandlerRef: { current?: ReturnType<typeof createWireHandler> } = {};
   const threadDeletions =
     sessionLogDir === undefined
@@ -1385,6 +1396,8 @@ async function startServer(
           releaseWriter: async (threadId) => {
             const handler = wireHandlerRef.current;
             if (handler === undefined) throw new Error('wire handler 還沒建好，不能放手寫入方');
+            // 補貼正在做這一條就先讓開，不然要等它整條做完。
+            await labelBackfill?.yieldThread(threadId);
             await handler.releaseWriter(threadId);
           },
         });
@@ -1642,7 +1655,7 @@ async function startServer(
   }
   let embedAudit: EmbedAudit | undefined;
   let accountAudit: AccountAudit | undefined;
-  // 補標交件匣（#3950）：只在有帳號稽核的前台、帶 `--live`、`turn-label-llm` 掛著、有落盤時收件。
+  // 補貼的交件匣（#3950）：只在有帳號稽核的前台、帶 `--live`、`turn-label-llm` 掛著、有落盤時收件。
   let stopBackfillSpool: (() => Promise<void>) | undefined;
   let mcpAdminHost: McpAdminHost | undefined;
   // 這台所有還掛著的每輪標籤：收尾一開始一次停下，不等 handler 關掉時各自 `detach`。
@@ -2655,6 +2668,7 @@ async function startServer(
     let turnLabelRoutes: TurnLabelRoutes | undefined;
     let mcpAdminRoutes: McpAdminRoutes | undefined;
     let conversationSearchRoutes: ConversationSearchRoutes | undefined;
+    let labelBackfillRoutes: LabelBackfillRoutes | undefined;
     const labelsTurns = invocation.live && startupEntryMounted(plugins, turnLabelLlmPlugin);
     if (listening.kind === 'front' && accountAudit !== undefined) {
       turnLabelRoutes = createTurnLabelRoutes({
@@ -2695,16 +2709,38 @@ async function startServer(
           warn,
         });
       }
-      // 補標的收件匣：只有真的會貼標的前台收，命令列看它的心跳判斷有沒有人在收。
-      if (sessionStore !== undefined && labelsTurns) {
-        stopBackfillSpool = await startBackfillSpool({
+      // 補貼：標籤功能關著也開，上一次沒做完的才看得到、停得掉。交件匣只有真的會貼標的前台收，命令列看它的心跳判斷有沒有人在收。
+      if (turnStats !== undefined && threadDeletions !== undefined) {
+        const enabled = labelsTurns && sessionStore !== undefined;
+        labelBackfill = await openLabelBackfill({
           home: resolveHarnessHome(env),
-          store: sessionStore,
+          enabled,
+          stats: turnStats,
           writer: served.turnLabels,
-          timeZone: statsTimeZone,
+          fate: async (threadId) => {
+            const hidden = await threadDeletions.hiddenReason(projectKey(cwd), threadId);
+            if (hidden === 'deleting') return 'deleting';
+            if (hidden === 'deleted') return 'gone';
+            return (await served.threadAccess(threadId)) === undefined ? 'gone' : 'live';
+          },
           audit: accountAudit,
           warn,
         });
+        labelBackfillRoutes = createLabelBackfillRoutes({
+          authenticate: (headers) => listening.accounts.sessions.authenticate(headers),
+          backfill: labelBackfill,
+          timeZone: statsTimeZone,
+          ...wireTrustOptions(invocation),
+        });
+        if (enabled) {
+          stopBackfillSpool = await startBackfillSpool({
+            home: resolveHarnessHome(env),
+            backfill: labelBackfill,
+            timeZone: statsTimeZone,
+            audit: accountAudit,
+            warn,
+          });
+        }
       }
       mcpAdminHost = frontMcpAdminHost(
         front,
@@ -2735,6 +2771,7 @@ async function startServer(
               turnLabelRoutes,
               mcpAdminRoutes,
               conversationSearchRoutes,
+              labelBackfillRoutes,
             ),
             mux: served,
             ...(proxySocket === undefined
@@ -2795,6 +2832,7 @@ async function startServer(
     await threadIndex?.close();
     await turnStats?.close();
     await stopBackfillSpool?.();
+    await labelBackfill?.close();
     mcpAdminHost?.close();
     try {
       await embedAudit?.close();
@@ -3017,10 +3055,12 @@ async function startServer(
       }
       const failures: unknown[] = [];
       const attempt = attemptInto(failures);
-      // 每輪標籤在關 handler 之前停（#3950）。同一個同步段落裡先中止交件匣，再停下這台所有的分類：補標與排在它前面的即時分類
-      // 一起中止，不等端點；交件匣把手上那份放回去。晚於 handler 關，補標會在關掉的 handler 裡再載回下一條 thread。
+      // 每輪標籤在關 handler 之前停（#3950）。同一個同步段落裡先中止補貼，再停下這台所有的分類：補貼與排在它前面的即時分類
+      // 一起中止，不等端點；沒做完的留在工作檔。晚於 handler 關，補貼會在關掉的 handler 裡再載回下一條 thread。
+      const backfillStopped = labelBackfill?.close();
       const spoolStopped = stopBackfillSpool?.();
       liveTurnLabels.haltAll();
+      await attempt(() => backfillStopped);
       await attempt(() => spoolStopped);
       await attempt(() => mcpHostReport?.close());
       await attempt(() => mcpAdminHost?.close());

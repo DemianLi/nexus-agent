@@ -12,11 +12,13 @@ import { effectiveTurnLabels } from './turn-label-events.js';
 import {
   applyCorrection,
   createLocalTurnLabelWriter,
-  parseBackfillInput,
-  parseBackfillResult,
+  backfillResponse,
+  parseBackfillOrder,
+  readBackfillResponse,
   parseCorrectionInput,
   parseCorrectResult,
 } from './turn-label-writer.js';
+import type { OnBackfillTurn } from './turn-label-writer.js';
 
 function logWithQuestion(): { log: SessionLog; turnSeq: number; replySeq: number } {
   const log = new SessionLog('t');
@@ -120,6 +122,8 @@ describe('applyCorrection', () => {
   });
 });
 
+const ORDER = [{ turnSeqs: [0] }, () => undefined, new AbortController().signal] as const;
+
 describe('createLocalTurnLabelWriter', () => {
   it('載不到：thread_not_found；載得到：做完一定放手', async () => {
     const { log, turnSeq } = logWithQuestion();
@@ -152,25 +156,46 @@ describe('createLocalTurnLabelWriter', () => {
         })
       ).ok,
     ).toBe(true);
-    expect(await writer.backfill('t', 0, 1)).toEqual({ ok: false, error: 'unavailable' });
+    expect(await writer.backfill('t', ...ORDER)).toEqual({ ok: false, error: 'unavailable' });
     expect(released).toBe(2);
   });
 
-  it('補標交給那條 thread 的標籤掛件', async () => {
+  it('補貼交給那條 thread 的標籤掛件：名單與每一題的結果原樣過；中止了不算做完', async () => {
     const { log } = logWithQuestion();
+    const stopping = new AbortController();
+    const orders: unknown[] = [];
     const writer = createLocalTurnLabelWriter(async () => ({
       log,
       labels: {
-        detach: () => undefined,
-        busy: () => false,
-        backfill: async (from: number, to: number) => ({ labeled: from, skipped: to, failed: 0 }),
+        backfill: async (order: unknown, onTurn: OnBackfillTurn, signal: AbortSignal) => {
+          orders.push(order);
+          onTurn(3, 'labeled');
+          expect(signal).toBe(stopping.signal);
+        },
       } as never,
       release: () => undefined,
     }));
-    expect(await writer.backfill('t', 1, 2)).toEqual({
-      ok: true,
-      counts: { labeled: 1, skipped: 2, failed: 0 },
-    });
+    const turns: unknown[] = [];
+    const run = () =>
+      writer.backfill(
+        't',
+        { turnSeqs: [3], addedVersion: 2 },
+        (...turn) => void turns.push(turn),
+        stopping.signal,
+      );
+    expect(await run()).toEqual({ ok: true });
+    expect(orders).toEqual([{ turnSeqs: [3], addedVersion: 2 }]);
+    expect(turns).toEqual([[3, 'labeled']]);
+    stopping.abort();
+    expect(await run()).toEqual({ ok: false, error: 'unavailable' });
+  });
+
+  it('在但這次載不進來：unavailable，不說成找不到', async () => {
+    const writer = createLocalTurnLabelWriter(async () => 'unavailable');
+    expect(await writer.backfill('t', ...ORDER)).toEqual({ ok: false, error: 'unavailable' });
+    expect(
+      await writer.correct('t', { turnSeq: 0, status: 'answered', topicsVersion: 1, by: 'd' }),
+    ).toEqual({ ok: false, error: 'unavailable' });
   });
 });
 
@@ -192,10 +217,23 @@ describe('內部路由的本文', () => {
     expect(parseCorrectionInput(null)).toBeUndefined();
   });
 
-  it('補標：兩個整數', () => {
-    expect(parseBackfillInput({ from: 1, to: 2 })).toEqual({ from: 1, to: 2 });
-    expect(parseBackfillInput({ from: '1', to: 2 })).toBeUndefined();
-    expect(parseBackfillInput(undefined)).toBeUndefined();
+  it('補貼的名單：整數的陣列，addedVersion 省略或是整數；別的都不收', () => {
+    expect(parseBackfillOrder({ turnSeqs: [1, 2] })).toStrictEqual({ turnSeqs: [1, 2] });
+    expect(parseBackfillOrder({ turnSeqs: [], addedVersion: 4 })).toStrictEqual({
+      turnSeqs: [],
+      addedVersion: 4,
+    });
+    for (const bad of [
+      undefined,
+      null,
+      {},
+      { turnSeqs: 1 },
+      { turnSeqs: ['1'] },
+      { turnSeqs: [1.5] },
+      { turnSeqs: [1], addedVersion: '4' },
+    ]) {
+      expect(parseBackfillOrder(bad), JSON.stringify(bad)).toBeUndefined();
+    }
   });
 
   it('回答讀不懂一律當 unavailable，認得的錯誤原樣', () => {
@@ -208,16 +246,6 @@ describe('內部路由的本文', () => {
       error: 'unavailable',
     });
     expect(parseCorrectResult(null)).toEqual({ ok: false, error: 'unavailable' });
-    expect(
-      parseBackfillResult({ ok: true, counts: { labeled: 1, skipped: 0, failed: 0 } }),
-    ).toEqual({
-      ok: true,
-      counts: { labeled: 1, skipped: 0, failed: 0 },
-    });
-    expect(parseBackfillResult({ ok: true, counts: { labeled: 1 } })).toEqual({
-      ok: false,
-      error: 'unavailable',
-    });
   });
 });
 
@@ -292,7 +320,10 @@ describe('寫者與本文的邊角', () => {
 
   it('補標載不到：thread_not_found', async () => {
     const writer = createLocalTurnLabelWriter(async () => undefined);
-    expect(await writer.backfill('nope', 0, 1)).toEqual({ ok: false, error: 'thread_not_found' });
+    expect(await writer.backfill('nope', ...ORDER)).toEqual({
+      ok: false,
+      error: 'thread_not_found',
+    });
   });
 
   it('更正本文：數字要真的是整數、字串要真的是字串；只帶給了的那一格', () => {
@@ -319,12 +350,6 @@ describe('寫者與本文的邊角', () => {
     ]);
   });
 
-  it('補標本文：null 與不是整數的 to 都不收', () => {
-    expect(parseBackfillInput(null)).toBeUndefined();
-    expect(parseBackfillInput({ from: 1, to: '2' })).toBeUndefined();
-    expect(parseBackfillInput({ from: 1, to: 2.5 })).toBeUndefined();
-  });
-
   it('更正的回答：ok 且帶標籤才算寫下', () => {
     const value = { turnSeq: 3, topic: 'p', status: 'answered', topicsVersion: 1 };
     expect(parseCorrectResult({ ok: true, label: value })).toEqual({ ok: true, label: value });
@@ -338,21 +363,50 @@ describe('寫者與本文的邊角', () => {
     }
   });
 
-  it('補標的回答：ok 且三個數都在才算做完', () => {
-    const counts = { labeled: 1, skipped: 2, failed: 3 };
-    for (const bad of [
-      { ok: false, counts },
-      { ok: true, counts: { ...counts, labeled: '1' } },
-      { ok: true, counts: { ...counts, skipped: '2' } },
-      { ok: true, counts: { ...counts, failed: '3' } },
-      { ok: true },
-    ]) {
-      expect(parseBackfillResult(bad)).toEqual({ ok: false, error: 'unavailable' });
-    }
-    expect(parseBackfillResult({ ok: false, error: 'thread_not_found' })).toEqual({
-      ok: false,
-      error: 'thread_not_found',
+  it('補貼的回應：一題一行，最後一行是結果；切在哪裡都讀得回來', async () => {
+    const response = backfillResponse(async (onTurn) => {
+      onTurn(3, 'labeled');
+      onTurn(9, 'failed');
+      return { ok: false, error: 'thread_not_found' };
     });
+    const text = await response.text();
+    expect(text.trimEnd().split('\n')).toHaveLength(3);
+    for (const size of [1, 7, text.length]) {
+      const turns: unknown[] = [];
+      const bytes = new TextEncoder().encode(text);
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (let at = 0; at < bytes.length; at += size)
+            controller.enqueue(bytes.slice(at, at + size));
+          controller.close();
+        },
+      });
+      expect(await readBackfillResponse(body, (...turn) => void turns.push(turn))).toEqual({
+        ok: false,
+        error: 'thread_not_found',
+      });
+      expect(turns).toEqual([
+        [3, 'labeled'],
+        [9, 'failed'],
+      ]);
+    }
+  });
+
+  it('補貼的回應：沒有最後一行（行程死了）當沒做完；做的那一側拋了也一樣；認不得的行略過', async () => {
+    const read = (text: string, turns: unknown[] = []) =>
+      readBackfillResponse(new Response(text).body!, (...turn) => void turns.push(turn));
+    const turns: unknown[] = [];
+    const lines =
+      '{"turnSeq":"1","outcome":"labeled"}\n{"turnSeq":1,"outcome":"deleted"}\n{"turnSeq":1,"outcome":"skipped"}\n';
+    expect(await read(lines, turns)).toEqual({ ok: false, error: 'unavailable' });
+    expect(turns).toEqual([[1, 'skipped']]);
+    expect(await read('{"ok":true}\n')).toEqual({ ok: true });
+    expect(await read('{"ok":false,"error":"boom"}\n')).toEqual({
+      ok: false,
+      error: 'unavailable',
+    });
+    const thrown = backfillResponse(() => Promise.reject(new Error('壞了')));
+    expect(await read(await thrown.text())).toEqual({ ok: false, error: 'unavailable' });
   });
 });
 

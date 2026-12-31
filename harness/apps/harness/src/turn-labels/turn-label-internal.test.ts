@@ -90,7 +90,7 @@ describe('對話行程的 label-correct', () => {
     defer(() => r.handler.close());
     expect((await post(r, 't', 'label-correct', { turnSeq: 1 })).status).toBe(400);
     expect((await post(r, 't', 'label-correct', '不是 JSON')).status).toBe(400);
-    expect((await post(r, 't', 'label-backfill', { from: 'a', to: 1 })).status).toBe(400);
+    expect((await post(r, 't', 'label-backfill', { turnSeqs: 'a' })).status).toBe(400);
     const get = await r.handler.handle(
       loopbackRequest(`${BASE}${internalThreadPath('t', 'label-correct')}`, { method: 'GET' }),
     );
@@ -117,7 +117,7 @@ describe('對話行程的 label-correct', () => {
     defer(() => r.handler.close());
     r.extras.set('t', { script: PLAIN_SCRIPT });
     await askOnce(r, 't');
-    const response = await post(r, 't', 'label-backfill', { from: 0, to: Date.now() + 1 });
+    const response = await post(r, 't', 'label-backfill', { turnSeqs: [0] });
     expect(await response.json()).toEqual({ ok: false, error: 'unavailable' });
   }, 60_000);
 
@@ -143,7 +143,7 @@ describe('對話行程的 label-correct', () => {
     await r.handler.close();
     const correct = await post(r, 't', 'label-correct', { ...CORRECTION, turnSeq: 0 });
     expect(await correct.json()).toEqual({ ok: false, error: 'thread_not_found' });
-    const backfill = await post(r, 't', 'label-backfill', { from: 0, to: Date.now() + 1 });
+    const backfill = await post(r, 't', 'label-backfill', { turnSeqs: [0] });
     expect(await backfill.json()).toEqual({ ok: false, error: 'thread_not_found' });
     expect(r.created).toEqual([]);
     expect(read).toBe(0);
@@ -151,7 +151,7 @@ describe('對話行程的 label-correct', () => {
 
   it.each([
     ['label-correct', { ...CORRECTION, turnSeq: 0 }],
-    ['label-backfill', { from: 0, to: 1 }],
+    ['label-backfill', { turnSeqs: [0] }],
   ] as const)(
     '%s 讀擁有者途中 handler 關了：不再載回 thread，當找不到',
     async (action, body) => {
@@ -173,7 +173,6 @@ describe('對話行程的 label-correct', () => {
           halt: () => undefined,
           backfill: async () => {
             backfilled += 1;
-            return { labeled: 0, skipped: 0, failed: 0 };
           },
         }),
       });
@@ -201,11 +200,11 @@ describe('對話行程的 label-correct', () => {
       attachTurnLabels: () => ({
         detach: Object.assign(() => Promise.resolve(), { busy: () => false }),
         halt: () => undefined,
-        backfill: async () => {
+        backfill: async (_order, onTurn) => {
           const hold = holds[entered];
           entered += 1;
           await hold?.promise;
-          return { labeled: 1, skipped: 0, failed: 0 };
+          onTurn(0, 'labeled');
         },
       }),
     });
@@ -213,17 +212,14 @@ describe('對話行程的 label-correct', () => {
     r.advance(T);
     await r.handler.sweepIdle();
     expect(r.evicted).toEqual(['t']);
-    const first = post(r, 't', 'label-backfill', { from: 0, to: 1 });
-    const second = post(r, 't', 'label-backfill', { from: 0, to: 1 });
+    const first = post(r, 't', 'label-backfill', { turnSeqs: [0] });
+    const second = post(r, 't', 'label-backfill', { turnSeqs: [0] });
     await until(() => entered === 2);
     holds[0]?.open();
-    expect(await (await first).json()).toEqual({
-      ok: true,
-      counts: { labeled: 1, skipped: 0, failed: 0 },
-    });
+    expect(await (await first).text()).toBe('{"turnSeq":0,"outcome":"labeled"}\n{"ok":true}\n');
     expect(r.evicted).toEqual(['t']);
     expect(r.handler.threadCount()).toBe(1);
     holds[1]?.open();
-    expect((await (await second).json()) as unknown).toMatchObject({ ok: true });
+    expect(await (await second).text()).toContain('{"ok":true}');
   }, 60_000);
 });

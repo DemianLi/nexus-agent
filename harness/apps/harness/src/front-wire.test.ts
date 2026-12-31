@@ -1231,7 +1231,11 @@ describe('createFrontWireHandler 的帳號隔離（#3755）', () => {
   });
 });
 
-describe('前台把每輪標籤的更正與補標交給對話行程（#3950）', () => {
+describe('前台把每輪標籤的更正與補貼交給對話行程（#3950、#4657）', () => {
+  const ORDER = { turnSeqs: [3, 8], addedVersion: 2 };
+  const IGNORE = () => undefined;
+  const open = () => new AbortController().signal;
+
   const INPUT = {
     turnSeq: 3,
     topic: 'policy',
@@ -1246,7 +1250,7 @@ describe('前台把每輪標籤的更正與補標交給對話行程（#3950）',
     return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
   }
 
-  it('以 run 開那條 thread 的行程，本文原樣 POST 到內部路由，回答原樣讀回', async () => {
+  it('更正以 run、補貼以 read-only 開那條 thread 的行程，本文原樣 POST 到內部路由，回答讀回', async () => {
     const bodies: unknown[] = [];
     const upstream = await conversation((request, response) => {
       void bodyOf(request).then((body) => {
@@ -1258,7 +1262,7 @@ describe('前台把每輪標籤的更正與補標交給對話行程（#3950）',
                 ok: true,
                 label: { turnSeq: 3, topic: 'policy', status: 'answered', topicsVersion: 1 },
               })
-            : JSON.stringify({ ok: true, counts: { labeled: 2, skipped: 1, failed: 0 } }),
+            : '{"turnSeq":3,"outcome":"labeled"}\n{"turnSeq":8,"outcome":"skipped"}\n{"ok":true}\n',
         );
       });
     });
@@ -1272,17 +1276,62 @@ describe('前台把每輪標籤的更正與補標交給對話行程（#3950）',
       ok: true,
       label: { turnSeq: 3, topic: 'policy', status: 'answered', topicsVersion: 1 },
     });
-    expect(await handler.turnLabels.backfill('t1', 10, 20)).toEqual({
-      ok: true,
-      counts: { labeled: 2, skipped: 1, failed: 0 },
-    });
+    const turns: unknown[] = [];
+    expect(
+      await handler.turnLabels.backfill('t1', ORDER, (...turn) => void turns.push(turn), open()),
+    ).toEqual({ ok: true });
+    expect(turns).toEqual([
+      [3, 'labeled'],
+      [8, 'skipped'],
+    ]);
     expect(upstream.seen.map((request) => [request.method, request.url])).toEqual([
       ['POST', internalThreadPath('t1', 'label-correct')],
       ['POST', internalThreadPath('t1', 'label-backfill')],
     ]);
-    expect(bodies).toEqual([INPUT, { from: 10, to: 20 }]);
+    expect(bodies).toEqual([INPUT, ORDER]);
     expect(ensured).toEqual(['t1', 't1']);
-    expect(modes).toEqual(['run', 'run']);
+    expect(modes).toEqual(['run', 'read-only']);
+  });
+
+  it('補貼做完放掉自己開的行程；本來就開著的、更正開的、有人正在看的不放', async () => {
+    let endStream = (): void => undefined;
+    let answerFill: (() => void) | undefined;
+    const upstream = await conversation((request, response) => {
+      if (request.url?.endsWith('/stream') === true) {
+        response.writeHead(200, { 'content-type': 'text/event-stream' });
+        response.write(': hi\n\n');
+        endStream = () => response.end();
+        return;
+      }
+      response.writeHead(200, { 'content-type': 'application/json' });
+      const answer = () => response.end('{"ok":true}\n');
+      if (request.url === internalThreadPath('seen', 'label-backfill')) answerFill = answer;
+      else answer();
+    });
+    const { handler, released } = front(upstream.socket, () => ({ ok: true, principal: ALICE }));
+    const fill = (threadId: string) => handler.turnLabels.backfill(threadId, ORDER, IGNORE, open());
+    await fill('own');
+    await vi.waitFor(() => expect(released).toEqual(['own']));
+    // 上一次開的還在表上：這次不是自己開的。
+    await fill('own');
+    await handler.turnLabels.correct('fixed', INPUT);
+    await fill('fixed');
+    const watching = handler.turnLabels.backfill('seen', ORDER, IGNORE, open());
+    const stream = await handler.handle(
+      new Request('http://nexus.test/embed/threads/seen/stream', {
+        headers: { cookie: 'nexus_embed=x' },
+      }),
+    );
+    expect(stream.status).toBe(200);
+    await vi.waitFor(() => expect(answerFill).toBeDefined());
+    answerFill!();
+    await watching;
+    await fill('last');
+    await vi.waitFor(() => expect(released).toContain('last'));
+    expect(released).toEqual(['own', 'last']);
+    endStream();
+    await stream.text().catch(() => undefined);
+    await vi.waitFor(() => expect(released).toEqual(['own', 'last', 'seen']));
   });
 
   it('回的不是 2xx 時，本文看起來像成功也不算', async () => {
@@ -1310,7 +1359,7 @@ describe('前台把每輪標籤的更正與補標交給對話行程（#3950）',
     const { handler } = front(upstream.socket, () => ({ ok: false, reason: 'expired' }) as never);
     const timeout = vi.spyOn(AbortSignal, 'timeout');
     try {
-      await handler.turnLabels.backfill('t1', 0, 1);
+      await handler.turnLabels.backfill('t1', ORDER, IGNORE, open());
       expect(timeout).not.toHaveBeenCalled();
       await handler.turnLabels.correct('t1', INPUT);
       expect(timeout.mock.calls).toEqual([[60_000]]);
@@ -1325,7 +1374,7 @@ describe('前台把每輪標籤的更正與補標交給對話行程（#3950）',
     });
     const { handler } = front(upstream.socket, () => ({ ok: false, reason: 'expired' }) as never);
     const stopping = new AbortController();
-    const pending = handler.turnLabels.backfill('t1', 0, 1, stopping.signal);
+    const pending = handler.turnLabels.backfill('t1', ORDER, IGNORE, stopping.signal);
     const end = Date.now() + 5000;
     while (upstream.seen.length === 0 && Date.now() < end) {
       await new Promise((resolve) => setTimeout(resolve, 5));
@@ -1352,7 +1401,7 @@ describe('前台把每輪標籤的更正與補標交給對話行程（#3950）',
       error: 'unavailable',
     });
     reply = 'garbage';
-    expect(await handler.turnLabels.backfill('t1', 0, 1)).toEqual({
+    expect(await handler.turnLabels.backfill('t1', ORDER, IGNORE, open())).toEqual({
       ok: false,
       error: 'unavailable',
     });

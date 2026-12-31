@@ -11,7 +11,10 @@
 
 import { z } from 'zod';
 
-/** 讀（`GET`，要帶 `content-type: application/json`）與改（`PUT`，本文 {@link TurnTopicsPut}）主題清單。 */
+/**
+ * 主題清單：讀（`GET`，要帶 `content-type: application/json`）、整份換掉（`PUT`，本文 {@link TurnTopicsPut}）、
+ * 做一個動作（`POST`，本文 {@link TurnTopicAction}，套在 server 當下的清單上）。
+ */
 export const TURN_TOPICS_PATH = '/admin/turn-topics';
 
 /** 更正一輪的標籤（`POST`，本文 {@link TurnLabelCorrect}）。 */
@@ -24,6 +27,10 @@ export type TurnLabelStatus = (typeof TURN_LABEL_STATUSES)[number];
 
 /** 模型挑不到清單裡的主題時歸到這裡。保留字，清單裡不能有這個 id。 */
 export const OTHER_TOPIC_ID = 'other';
+
+/** 畫面上 {@link OTHER_TOPIC_ID} 與沒有標籤的題目叫什麼。管理員取的名稱不能跟它們一樣。 */
+export const OTHER_TOPIC_LABEL = '其他';
+export const UNLABELED_LABEL = '未標記';
 
 /** 主題 id：小寫英數開頭，只含小寫英數與 `-`，最長 64 字。 */
 export const TOPIC_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/u;
@@ -48,10 +55,12 @@ const TopicIdSchema = z
   .regex(TOPIC_ID_PATTERN)
   .refine((id) => id !== OTHER_TOPIC_ID, { message: `"${OTHER_TOPIC_ID}" 是保留字` });
 
+const TopicLabelSchema = z.string().trim().min(1).max(MAX_TOPIC_LABEL_LENGTH);
+
 export const TurnTopicSchema = z
   .strictObject({
     id: TopicIdSchema,
-    label: z.string().trim().min(1).max(MAX_TOPIC_LABEL_LENGTH),
+    label: TopicLabelSchema,
     /** 停用：不再給模型選，舊的題目照樣算它。使用中的沒有這一格。 */
     disabled: z.literal(true).optional(),
     /** 併入哪一個使用中的主題：舊的題目算到那一個。沒併就沒有這一格。 */
@@ -89,7 +98,7 @@ const VersionSchema = z.number().int().positive();
 
 /**
  * 一份主題清單：`GET` 的回應、`PUT` 成功的回應，也是 harness home 裡那個檔的內容。
- * `addedVersion` 是最後一次新增或恢復使用中主題時的版本；從沒有過就沒有這一格。
+ * `addedVersion` 是最後一次新增主題、或恢復停用的主題時的版本；從沒有過就沒有這一格。解除合併不算。
  */
 export const TurnTopicListSchema = z
   .strictObject({
@@ -121,6 +130,28 @@ const PutTopicsSchema = TopicsSchema.unwrap().superRefine((topics, context) => {
     }
   }
 });
+
+/** 看起來一樣的名稱算同名：全形半形、大小寫與頭尾空白不分。 */
+export function topicLabelKey(label: string): string {
+  return label.normalize('NFKC').trim().toLowerCase();
+}
+
+/**
+ * 管理網頁的一個動作。`topic`、`into` 是送出的人看到的那一格：跟 server 上現在的不同（別人剛改過）就不做、回 `version_conflict`。
+ * 新增的 `id` 由 server 產生。
+ */
+export const TurnTopicActionSchema = z
+  .discriminatedUnion('action', [
+    z.strictObject({ action: z.literal('add'), label: TopicLabelSchema }),
+    z.strictObject({
+      action: z.literal('rename'),
+      topic: TurnTopicSchema,
+      label: TopicLabelSchema,
+    }),
+    z.strictObject({ action: z.enum(['disable', 'restore', 'unmerge']), topic: TurnTopicSchema }),
+    z.strictObject({ action: z.literal('merge'), topic: TurnTopicSchema, into: TurnTopicSchema }),
+  ])
+  .readonly();
 
 /** `PUT` 的本文：`ifVersion` 是改的人讀到的版本，對不上回 409（兩個管理員同時改，後到的不蓋掉先到的）。 */
 export const TurnTopicsPutSchema = z
@@ -155,6 +186,7 @@ export const TurnLabelCorrectSchema = z
 export type TurnTopic = z.infer<typeof TurnTopicSchema>;
 export type TurnTopicList = z.infer<typeof TurnTopicListSchema>;
 export type TurnTopicsPut = z.infer<typeof TurnTopicsPutSchema>;
+export type TurnTopicAction = z.infer<typeof TurnTopicActionSchema>;
 export type TurnLabelCorrect = z.infer<typeof TurnLabelCorrectSchema>;
 
 /** 更正成功的回應：寫進日誌的那一筆（`turn/label-correction`）的內容。 */
@@ -172,7 +204,8 @@ export interface TurnLabelCorrectionResponse {
  * 失敗的回應本文（`error` 是穩定的碼）：
  *
  * - `invalid`（400）：本文不合宣告；`message` 說哪裡。
- * - `version_conflict`（409）：`PUT` 的 `ifVersion` 不是現在的版本；`current` 是現在的清單。
+ * - `version_conflict`（409）：`PUT` 的 `ifVersion` 不是現在的版本，或 `POST` 要改的那個主題剛被別人改過；`current` 是現在的清單。
+ * - `label_taken`（409）：名稱跟現有的一樣（含停用與併掉的）、或是保留的名稱；`message` 說是哪一個。
  * - `thread_not_found`（404）：沒有這條 thread，或你讀不到它（兩種不分，免得拿更正去探別人的 thread 在不在）。
  * - `turn_not_found`（404）：那一個 `seq` 不是這條 thread 上 root 的一句人話。
  * - `label_missing`（409）：那一輪還沒有標籤，只給了一格。
@@ -181,6 +214,7 @@ export interface TurnLabelCorrectionResponse {
 export type TurnLabelRouteError =
   | { readonly error: 'invalid'; readonly message: string }
   | { readonly error: 'version_conflict'; readonly current: TurnTopicList }
+  | { readonly error: 'label_taken'; readonly message: string; readonly current: TurnTopicList }
   | { readonly error: 'thread_not_found' }
   | { readonly error: 'turn_not_found' }
   | { readonly error: 'label_missing' }

@@ -219,8 +219,9 @@ import { renameThreadTitle, ThreadTitleInvalidError } from './session-title.js';
 import type { AttachSessionTitleLlm, SessionTitleDetach } from './session-title-llm.js';
 import type { TurnLabelAttachment } from './turn-labels/turn-label-llm.js';
 import {
+  backfillResponse,
   createLocalTurnLabelWriter,
-  parseBackfillInput,
+  parseBackfillOrder,
   parseCorrectionInput,
 } from './turn-labels/turn-label-writer.js';
 import type { TurnLabelWriter } from './turn-labels/turn-label-writer.js';
@@ -5725,12 +5726,12 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     }
     if (match[2] === 'label-backfill' && request.method === 'POST') {
       return request.json().then(
-        async (body: unknown) => {
-          const input = parseBackfillInput(body);
-          if (input === undefined) return new Response('bad request', { status: 400 });
+        (body: unknown) => {
+          const order = parseBackfillOrder(body);
+          if (order === undefined) return new Response('bad request', { status: 400 });
           // 前台不等了（連線斷了）就中止：手上那一題中止、剩下的不送。
-          return json(
-            await turnLabelWriter.backfill(threadId, input.from, input.to, request.signal),
+          return backfillResponse((onTurn) =>
+            turnLabelWriter.backfill(threadId, order, onTurn, request.signal),
           );
         },
         () => new Response('bad request', { status: 400 }),
@@ -5740,8 +5741,8 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * 人工更正與補標的寫者這一側（`turn-labels/turn-label-writer.ts`）：載入那條 thread（不存在、已刪除、子代理的會話、建不起來都當找不到），
-   * 用的期間算一個在飛的請求，閒置逐出不撤它。**權限不在這裡判**：前台驗過才交過來，single 模式是同一個行程裡的直接呼叫，per-thread 是只給主機擁有者的內部路由。
+   * 人工更正與補貼的寫者這一側（`turn-labels/turn-label-writer.ts`）：載入那條 thread。不存在、已刪除、子代理的會話當找不到；
+   * 在但這次建不起來（名額滿、日誌讀不了）是 `unavailable`，補貼會再試。用的期間算一個在飛的請求，閒置逐出不撤它。**權限不在這裡判**：前台驗過才交過來，single 模式是同一個行程裡的直接呼叫，per-thread 是只給主機擁有者的內部路由。
    */
   const turnLabelWriter: TurnLabelWriter = createLocalTurnLabelWriter(async (threadId) => {
     if (closed) return undefined;
@@ -5750,7 +5751,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       access = await accessOfThread(threadId);
     } catch (error: unknown) {
       options.warn?.(`[每輪標籤] thread "${threadId}" 的擁有者讀不了：${errorChain(error)}`);
-      return undefined;
+      return 'unavailable';
     }
     if (access === undefined) return undefined;
     if (closed) return undefined;
@@ -5779,7 +5780,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     } catch (error: unknown) {
       drop();
       options.warn?.(`[每輪標籤] thread "${threadId}" 載入不了：${errorChain(error)}`);
-      return undefined;
+      return error instanceof ThreadDeletedError ? undefined : 'unavailable';
     }
   });
 

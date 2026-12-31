@@ -17,15 +17,16 @@ import { HARNESS_VERSION } from './harness-version.js';
 import {
   BACKFILL_ALIVE_FILE,
   BACKFILL_POLL_MS,
-  LABEL_BACKFILL_DIR,
   parseAlive,
 } from './turn-labels/label-backfill-spool.js';
-import type { BackfillReport } from './turn-labels/label-backfill-spool.js';
+import { LABEL_BACKFILL_DIR } from './turn-labels/label-backfill-job.js';
+import type { BackfillReport } from './turn-labels/label-backfill-job.js';
 
 export const LABEL_BACKFILL_CLI_USAGE = `用法：label-backfill --from <時間> --to <時間> [選項]
 
 把 [from, to) 之間開始、還沒貼標籤的題目交給跑著的 serve 補標。模型貼成 other、之後清單新增或恢復過主題的也重送一次；
-其他有標籤或人工更正的不重送，重跑是安全的。
+其他有標籤或人工更正的不重送，重跑是安全的。交件之後才問的不算。
+整台同時只做一份：已經有一份在做（含管理網頁上開始的）就不收，結束碼 1。
 
 選項：
   --from <時間>             含。ISO 8601 日期（2026-12-01，當天 00:00）或時刻（2026-12-01T08:00:00+08:00）
@@ -131,7 +132,7 @@ async function servingTimeZone(dir: string, pollMs: number): Promise<string | un
 }
 
 /**
- * @returns 退出碼：0 做完（有分類失敗也算做完，數字照印）、1 serve 不在（開頭或等的途中）、回報做不了或等不到、2 用法錯。
+ * @returns 退出碼：0 做完（有分類失敗也算做完，數字照印）、1 serve 不在（開頭或等的途中）、回報做不了、被停止或等不到、2 用法錯。
  */
 export async function runLabelBackfillCli(options: LabelBackfillCliOptions): Promise<number> {
   const printer = options.printer ?? {
@@ -190,16 +191,17 @@ export async function runLabelBackfillCli(options: LabelBackfillCliOptions): Pro
         printer.error(`serve 做不了這份補標：${report.error}`);
         return 1;
       }
+      if (report.stopped) printer.error('這份補標被停止了，下面是停下時的數字。');
       printer.log(
         parsed.dryRun
           ? `試算：${String(report.threads)} 條 thread、${String(report.requests)} 個分類請求要送（沒有送）。`
-          : `補標：${String(report.threads)} 條 thread、${String(report.requests)} 題；貼上 ${String(report.labeled)}、跳過 ${String(report.skipped)}、失敗 ${String(report.failed)}。`,
+          : `補標：${String(report.threads)} 條 thread、${String(report.requests)} 題；貼上 ${String(report.labeled)}、跳過 ${String(report.skipped)}、失敗 ${String(report.failed)}${report.deleted > 0 ? `、對話已刪除 ${String(report.deleted)}` : ''}。`,
       );
       for (const line of report.errors) printer.error(`沒補到：${line}`);
-      return 0;
+      return report.stopped ? 1 : 0;
     }
     if ((await servingTimeZone(dir, pollMs)) === undefined) {
-      // 請求不收回：同一個 home 的 serve 再起來會撿（做到一半的也會放回去重做）。
+      // 請求不收回：同一個 home 的 serve 再起來會撿，做到一半的也會接著做。
       printer.error(
         `serve 不在收件了（心跳停了）；這份補標留在交件匣，同一個 home 的 serve 再起來會接著做，結果留在 ${resultFile}。`,
       );

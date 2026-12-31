@@ -50,7 +50,7 @@ import type { StoredThreadAccess } from './session-list.js';
 import { StreamCutError } from './sse-response.js';
 import type { EnsureOutcome, SupervisorClient } from './supervisor-client.js';
 import type { OpenMode } from './supervisor-protocol.js';
-import { parseBackfillResult, parseCorrectResult } from './turn-labels/turn-label-writer.js';
+import { parseCorrectResult, readBackfillResponse } from './turn-labels/turn-label-writer.js';
 import type { TurnLabelWriter } from './turn-labels/turn-label-writer.js';
 import {
   internalThreadPath,
@@ -65,8 +65,7 @@ import { parsePath } from './thread-route.js';
 import type { ThreadRoute as Route } from './thread-route.js';
 
 /**
- * 交一筆更正給對話行程的時限。補標不另設：對話行程那一側每個分類請求都有自己那一列的排隊與呼叫時限，
- * 一條 thread 補完的時間有上限；行程死了 socket 會斷，照樣回 `unavailable`。
+ * 交一筆更正給對話行程的時限。補貼不設，見 `turnLabels.backfill`。
  */
 const LABEL_CORRECT_TIMEOUT_MS = 60_000;
 
@@ -596,44 +595,60 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
   }
 
   /**
-   * 人工更正與補標（#3950）交給那條 thread 的對話行程：前台驗完權限、記完稽核才叫這裡。監督行程替它開好行程（`run`，同寫入的路由），
-   * 打內部路由 `label-correct`／`label-backfill`；開不了、連不上、回的不是 2xx 都當 `unavailable`。
-   * 補標不設時限，`stop` 是交件匣停止收件的 signal：中止時前台不再等那條 thread，回 `unavailable`。
+   * 人工更正與補貼（#3950、#4657）交給那條 thread 的對話行程：前台驗完權限、記完稽核才叫這裡。監督行程替它開好行程，
+   * 打內部路由 `label-correct`／`label-backfill`；開不了、連不上、回的不是 2xx 都是 `undefined`。
    */
   async function viaThreadProcess(
     threadId: string,
     action: 'label-correct' | 'label-backfill',
+    open: OpenMode,
     body: unknown,
-    stop?: AbortSignal,
-  ): Promise<unknown> {
-    const unavailable = { ok: false, error: 'unavailable' };
-    try {
-      const signal =
-        action === 'label-correct'
-          ? AbortSignal.timeout(LABEL_CORRECT_TIMEOUT_MS)
-          : (stop ?? new AbortController().signal);
-      const socket = await socketFor(threadId, 'run', null, signal, await usesSharedRoot(threadId));
-      if (socket instanceof Response) {
-        await socket.body?.cancel();
-        return unavailable;
-      }
-      const response = await internalPost(threadId, socket, action, JSON.stringify(body), signal);
-      if (response === undefined) return unavailable;
-      if (!response.ok) {
-        await response.body?.cancel();
-        return unavailable;
-      }
-      return (await response.json()) as unknown;
-    } catch {
-      return unavailable;
+    signal: AbortSignal,
+  ): Promise<Response | undefined> {
+    const socket = await socketFor(threadId, open, null, signal, await usesSharedRoot(threadId));
+    if (socket instanceof Response) {
+      await socket.body?.cancel();
+      return undefined;
     }
+    const response = await internalPost(threadId, socket, action, JSON.stringify(body), signal);
+    if (response?.ok === true) return response;
+    await response?.body?.cancel();
+    return undefined;
   }
 
   const turnLabels: TurnLabelWriter = {
-    correct: async (threadId, input) =>
-      parseCorrectResult(await viaThreadProcess(threadId, 'label-correct', input)),
-    backfill: async (threadId, from, to, signal) =>
-      parseBackfillResult(await viaThreadProcess(threadId, 'label-backfill', { from, to }, signal)),
+    correct: async (threadId, input) => {
+      try {
+        const signal = AbortSignal.timeout(LABEL_CORRECT_TIMEOUT_MS);
+        const response = await viaThreadProcess(threadId, 'label-correct', 'run', input, signal);
+        return parseCorrectResult(await response?.json());
+      } catch {
+        return parseCorrectResult(undefined);
+      }
+    },
+    /**
+     * 補貼一次走過很多條，不能每條都留一個行程到閒置時間到：本來沒有行程的用 `read-only` 開，做完就 `release`，監督行程等它閒了就收。
+     * 期間有人講話，監督行程會把它轉成一般的，`release` 就沒有作用；有人只是在看（下行開著），等那條下行關掉才放。
+     * 不設時限：對話行程那一側讓新題先走，等多久都有可能；行程死了連線會斷。
+     */
+    backfill: async (threadId, order, onTurn, signal) => {
+      const opened = supervisor.socketOf(threadId) === undefined;
+      try {
+        const response = await viaThreadProcess(
+          threadId,
+          'label-backfill',
+          'read-only',
+          order,
+          signal,
+        );
+        if (response?.body == null) return { ok: false, error: 'unavailable' };
+        return await readBackfillResponse(response.body, onTurn);
+      } catch {
+        return { ok: false, error: 'unavailable' };
+      } finally {
+        if (opened && !downlinks.has(threadId)) supervisor.release(threadId);
+      }
+    },
   };
 
   return {

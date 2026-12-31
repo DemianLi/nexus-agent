@@ -1,5 +1,5 @@
 import { TURN_LABEL_CORRECTIONS_PATH, TURN_TOPICS_PATH } from '@nexus/wire';
-import type { AccountRole } from '@nexus/wire';
+import type { AccountRole, TurnTopic } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 
 import type { AccountAuditRecord } from '../accounts/account-audit.js';
@@ -418,9 +418,9 @@ describe('路由的門與本文', () => {
 
   it('清單那支別的方法 405、別的路徑 404', async () => {
     const rig = setup();
-    const post = await rig.call('dev', TURN_TOPICS_PATH, { method: 'POST' });
-    expect(post.status).toBe(405);
-    expect(post.headers.get('allow')).toBe('GET, PUT');
+    const remove = await rig.call('dev', TURN_TOPICS_PATH, { method: 'DELETE' });
+    expect(remove.status).toBe(405);
+    expect(remove.headers.get('allow')).toBe('GET, PUT, POST');
     const other = await rig.call('dev', '/admin/turn-nope', {
       body: { threadId: 'of-alice', turnSeq: 3, status: 'unanswered' },
     });
@@ -502,7 +502,7 @@ describe('主題只能停用不能刪', () => {
       ...DEFAULT_TURN_TOPICS.topics,
       ...Array.from({ length: 1000 - DEFAULT_TURN_TOPICS.topics.length }, (_, index) => ({
         id: `t${String(index)}`.padEnd(64, 'x'),
-        label: '甲'.repeat(100),
+        label: String(index).padStart(100, '甲'),
         disabled: true,
       })),
     ];
@@ -521,5 +521,129 @@ describe('主題只能停用不能刪', () => {
     const rig = setup();
     const response = await rig.correct('dev', 'of-alice', { pad: 'x'.repeat(64 * 1024) });
     expect(((await response.json()) as { message: string }).message).toContain('body_too_large');
+  });
+});
+
+describe('一次一個動作', () => {
+  const [POLICY, PROCEDURE] = DEFAULT_TURN_TOPICS.topics as [TurnTopic, TurnTopic];
+  const act = (rig: ReturnType<typeof setup>, body: unknown, who = 'buyer') =>
+    rig.call(who, TURN_TOPICS_PATH, { body });
+
+  it('先記稽核再寫：記的是改之前的版本與改完的整份，回新的清單', async () => {
+    const rig = setup();
+    const response = await act(rig, { action: 'add', label: '薪資' });
+    expect(response.status).toBe(200);
+    const topics = [...DEFAULT_TURN_TOPICS.topics, { id: 't7', label: '薪資' }];
+    expect(await response.json()).toEqual({ version: 2, addedVersion: 2, topics });
+    expect(await rig.topics.read()).toEqual({ version: 2, addedVersion: 2, topics });
+    expect(rig.audits).toEqual([
+      {
+        event: 'turn_topics_update',
+        ifVersion: 1,
+        topics,
+        by: 'buyer',
+        byLoginId: 'login-buyer',
+      },
+    ]);
+  });
+
+  it('兩個人同時改不同的標籤：兩個都留著', async () => {
+    const rig = setup();
+    const results = await Promise.all([
+      act(rig, { action: 'rename', topic: POLICY, label: '法規' }, 'dev'),
+      act(rig, { action: 'rename', topic: PROCEDURE, label: '申請' }),
+      act(rig, { action: 'add', label: '薪資' }),
+    ]);
+    expect(results.map(({ status }) => status)).toEqual([200, 200, 200]);
+    const { version, topics } = await rig.topics.read();
+    expect(version).toBe(4);
+    expect(topics.map(({ label }) => label)).toEqual([
+      '法規',
+      '申請',
+      ...DEFAULT_TURN_TOPICS.topics.slice(2).map(({ label }) => label),
+      '薪資',
+    ]);
+  });
+
+  it('兩個人同時改同一個：後送的回 409 與現在的內容，不蓋掉、不記稽核', async () => {
+    const rig = setup();
+    await act(rig, { action: 'rename', topic: POLICY, label: '法規' }, 'dev');
+    const late = await act(rig, { action: 'disable', topic: POLICY });
+    expect(late.status).toBe(409);
+    expect(await late.json()).toEqual({
+      error: 'version_conflict',
+      current: await rig.topics.read(),
+    });
+    expect((await rig.topics.read()).topics[0]).toEqual({ ...POLICY, label: '法規' });
+    expect(rig.audits).toHaveLength(1);
+  });
+
+  it('兩個人同時新增同名：只有一個做成', async () => {
+    const rig = setup();
+    const results = await Promise.all([
+      act(rig, { action: 'add', label: '薪資' }, 'dev'),
+      act(rig, { action: 'add', label: '薪資' }),
+    ]);
+    expect(results.map(({ status }) => status).sort()).toEqual([200, 409]);
+    const refused = results.find(({ status }) => status === 409)!;
+    expect(await refused.json()).toMatchObject({
+      error: 'label_taken',
+      message: '已經有「薪資」。',
+      current: { version: 2 },
+    });
+  });
+
+  it('做不得的回 400 與理由；整份的上限也擋；都不記稽核、不寫', async () => {
+    const rig = setup();
+    const unmerge = await act(rig, { action: 'unmerge', topic: POLICY });
+    expect(unmerge.status).toBe(400);
+    expect(await unmerge.json()).toEqual({
+      error: 'invalid',
+      message: '「法規與政策」沒有合併。',
+    });
+    const full = Array.from({ length: 100 }, (_, i) => ({
+      id: `x${String(i)}`,
+      label: `名${String(i)}`,
+    }));
+    await rig.topics.write(1, full);
+    const over = await act(rig, { action: 'add', label: '第一百零一個' });
+    expect(over.status).toBe(400);
+    expect(await over.json()).toMatchObject({ error: 'invalid' });
+    expect((await rig.topics.read()).version).toBe(2);
+    expect(rig.audits).toEqual([]);
+  });
+
+  it('稽核記不進去：不寫、回 503', async () => {
+    const rig = setup({ auditFails: true });
+    expect((await act(rig, { action: 'add', label: '薪資' })).status).toBe(503);
+    expect((await rig.topics.read()).version).toBe(1);
+  });
+
+  it('本文多一格、認不得的動作、空的名稱：400；一般使用者 403', async () => {
+    const rig = setup();
+    for (const body of [
+      { action: 'add', label: '薪資', id: 'mine' },
+      { action: 'delete', topic: POLICY },
+      { action: 'add', label: '  ' },
+      { action: 'merge', topic: POLICY },
+    ]) {
+      expect((await act(rig, body)).status, JSON.stringify(body)).toBe(400);
+    }
+    expect((await act(rig, { action: 'add', label: '薪資' }, 'alice')).status).toBe(403);
+    expect((await rig.topics.read()).version).toBe(1);
+  });
+
+  it('整份換掉也擋同名：409，不寫', async () => {
+    const rig = setup();
+    const response = await rig.call('dev', TURN_TOPICS_PATH, {
+      method: 'PUT',
+      body: {
+        ifVersion: 1,
+        topics: [...DEFAULT_TURN_TOPICS.topics, { id: 'again', label: ' 申辦流程' }],
+      },
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: 'label_taken' });
+    expect(rig.audits).toEqual([]);
   });
 });

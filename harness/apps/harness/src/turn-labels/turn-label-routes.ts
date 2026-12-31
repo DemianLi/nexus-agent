@@ -1,5 +1,5 @@
 /**
- * 前台的每輪標籤管理路由（[#3950](https://github.com/DemianLi/nexus-agent/issues/3950)）：主題清單的讀與改（`TURN_TOPICS_PATH`），人工更正（`TURN_LABEL_CORRECTIONS_PATH`）。
+ * 前台的每輪標籤管理路由（[#3950](https://github.com/DemianLi/nexus-agent/issues/3950)）：主題清單的讀、整份換掉與一次一個動作（`TURN_TOPICS_PATH`），人工更正（`TURN_LABEL_CORRECTIONS_PATH`）。
  *
  * **為什麼在前台、不在 thread 的 RPC 裡**：RPC 那一族（`/threads/:id/commands/:method`）的閘門只讓擁有者進，更正卻是管理員改別人的對話；
  * 主題清單也不屬於任何一條 thread。帳號、稽核檔、主題清單都只在前台，所以這兩支跟帳號管理路由一樣掛在前台，寫日誌的那一步交給持有寫租約的行程
@@ -27,9 +27,15 @@ import {
   TURN_LABEL_CORRECTIONS_PATH,
   TURN_TOPICS_PATH,
   TurnLabelCorrectSchema,
+  TurnTopicActionSchema,
   TurnTopicsPutSchema,
 } from '@nexus/wire';
-import type { AccountRole, TurnLabelCorrectionResponse, TurnLabelRouteError } from '@nexus/wire';
+import type {
+  AccountRole,
+  TurnLabelCorrectionResponse,
+  TurnLabelRouteError,
+  TurnTopic,
+} from '@nexus/wire';
 import type { z } from 'zod';
 
 import type { AccountAudit, AccountAuditRecord } from '../accounts/account-audit.js';
@@ -39,6 +45,7 @@ import { isTrustedWireRequest } from '../request-trust.js';
 import { roleMayReach } from '../route-roles.js';
 import type { ThreadProfile } from '../embed/profile.js';
 import type { AccountPrincipal } from '../wire-principal.js';
+import { changedLabelTaken } from './topic-actions.js';
 import type { TurnTopicStore } from './topic-list.js';
 import type { TurnLabelWriteError, TurnLabelWriter } from './turn-label-writer.js';
 
@@ -162,18 +169,53 @@ export function createTurnLabelRoutes(options: TurnLabelRoutesOptions): TurnLabe
     if (missing !== undefined) {
       return invalid(`少了現有的主題 "${missing.id}"：主題不能刪除，只能停用（disabled: true）`);
     }
-    const audited = await record({
+    const taken = changedLabelTaken(current.topics, topics);
+    if (taken !== undefined) {
+      return routeError(409, { error: 'label_taken', message: taken, current });
+    }
+    if (!(await recordTopics(actor, ifVersion, topics))) return auditUnavailable();
+    const written = await options.topics.write(ifVersion, topics);
+    if (!written.ok)
+      return routeError(409, { error: 'version_conflict', current: written.current });
+    return json(200, written.list);
+  }
+
+  const recordTopics = (
+    actor: AccountPrincipal,
+    ifVersion: number,
+    topics: readonly TurnTopic[],
+  ): Promise<boolean> =>
+    record({
       event: 'turn_topics_update',
       ifVersion,
       topics,
       by: actor.accountId,
       byLoginId: actor.loginId,
     });
-    if (!audited) return auditUnavailable();
-    const written = await options.topics.write(ifVersion, topics);
-    if (!written.ok)
-      return routeError(409, { error: 'version_conflict', current: written.current });
-    return json(200, written.list);
+
+  async function changeTopic(request: Request, actor: AccountPrincipal): Promise<Response> {
+    const body = await readBody(request);
+    if (body instanceof Response) return body;
+    const parsed = TurnTopicActionSchema.safeParse(body);
+    if (!parsed.success) return invalid(zodMessage(parsed.error));
+    const result = await options.topics.apply(parsed.data, (ifVersion, topics) =>
+      recordTopics(actor, ifVersion, topics),
+    );
+    if (result.ok) return json(200, result.list);
+    switch (result.error) {
+      case 'refused':
+        return auditUnavailable();
+      case 'invalid':
+        return invalid(result.message);
+      case 'label_taken':
+        return routeError(409, {
+          error: 'label_taken',
+          message: result.message,
+          current: result.current,
+        });
+      case 'version_conflict':
+        return routeError(409, { error: 'version_conflict', current: result.current });
+    }
   }
 
   async function correct(request: Request, actor: AccountPrincipal): Promise<Response> {
@@ -249,7 +291,8 @@ export function createTurnLabelRoutes(options: TurnLabelRoutesOptions): TurnLabe
       if (pathname === TURN_TOPICS_PATH) {
         if (request.method === 'GET') return getTopics(request);
         if (request.method === 'PUT') return putTopics(request, actor);
-        return plain(405, 'method not allowed', { allow: 'GET, PUT' });
+        if (request.method === 'POST') return changeTopic(request, actor);
+        return plain(405, 'method not allowed', { allow: 'GET, PUT, POST' });
       }
       if (pathname === TURN_LABEL_CORRECTIONS_PATH) {
         if (request.method === 'POST') return correct(request, actor);
