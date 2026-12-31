@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
 import type { ToolEntry } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 
@@ -121,7 +122,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       const before = await startWith(dir, source, [{ content: '升級前答的。' }]);
       const opened = await turn(await clientOf(await before.loginUrl(1)), 'thread-before', '你好');
       expect(replies(opened)).toEqual(['升級前答的。']);
-      process.kill(before.pid, 'SIGTERM');
+      signalPid(before.pid, 'SIGTERM');
       await new Promise((resolve) => before.child.once('exit', resolve));
 
       const running = await startWith(dir, tooOld, [{ content: '不該答得出來。' }]);
