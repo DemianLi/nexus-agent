@@ -660,7 +660,8 @@ async function connectOne(
     rawNameOf.set(tool.name, descriptor.name);
     return tool;
   });
-  const unknown = unknownExempt(config.approval, rawNameOf.values());
+  const unknown =
+    hostClient?.listed === false ? [] : unknownExempt(config.approval, rawNameOf.values());
   if (unknown.length > 0) {
     report(
       `MCP 伺服器 "${serverName}" 的 approval.exempt 有 tools/list 沒列出的名字：${unknown.join('、')}` +
