@@ -424,7 +424,7 @@ fn the_kernel_orders_dependencies_and_the_run_converges() {
     let s = run_mem(300, 300, true, |_| {});
     assert_eq!(s.first_violation, None);
     assert_eq!(s.seeds_with_violation, 0);
-    assert_eq!(s.seeds_not_converged, 0);
+    assert_eq!(s.seeds_not_converged, 0, "I5：靜止之後沒有收斂到期望");
     assert!(s.restarts > 1000, "故障要真的注入過：{}", s.restarts);
     assert!(
         s.stale_dropped > 500,
