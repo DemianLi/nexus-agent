@@ -324,20 +324,24 @@ fn client_reason(err: &reqwest::Error) -> Reason {
     if err.is_timeout() {
         return Reason::Timeout;
     }
+    let caused_by = |matches: fn(&(dyn std::error::Error + 'static)) -> bool| {
+        std::iter::successors(std::error::Error::source(err), |cause| cause.source()).any(matches)
+    };
     if err.is_connect() {
-        let mut source = std::error::Error::source(err);
-        while let Some(next) = source {
-            if next
+        let refused = caused_by(|cause| {
+            cause
                 .downcast_ref::<std::io::Error>()
                 .is_some_and(|io| io.kind() == std::io::ErrorKind::ConnectionRefused)
-            {
-                return Reason::Refused;
-            }
-            source = next.source();
-        }
-        return Reason::Unreachable;
+        });
+        return if refused {
+            Reason::Refused
+        } else {
+            Reason::Unreachable
+        };
     }
-    if err.is_redirect() || err.is_decode() {
+    // hyper 的錯誤型別沒有轉出來，只認它固定的開頭：對方回的不是 HTTP。
+    let not_http = || caused_by(|cause| cause.to_string().starts_with("invalid HTTP"));
+    if err.is_redirect() || err.is_decode() || not_http() {
         return Reason::Protocol;
     }
     if err.is_request() || err.is_body() {

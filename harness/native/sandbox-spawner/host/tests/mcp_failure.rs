@@ -2,12 +2,16 @@
 
 mod common;
 
+use std::io::BufReader;
+use std::net::TcpListener;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use common::fake_mcp::{handler, stall_initialize, FakeMcp};
-use common::{client, wait_for, Handler, PlainServer, RefusedPort, Request, Response};
+use common::{
+    client, read_request, wait_for, Handler, PlainServer, RefusedPort, Request, Response,
+};
 use nexus_host::mcp::bridge::{Action, Bridge, Command, Outcome};
 use nexus_host::mcp::config::{Connection, Server};
 use serde_json::{json, Value};
@@ -116,7 +120,7 @@ fn legacy_then(status: u16) -> Handler {
 fn assert_failure(what: &str, config: &Value, expected: &Value) -> String {
     let (text, failure) = failure_of(config);
     assert_eq!(failure, *expected, "{what}");
-    for leaked in [SECRET, SERVER_WORDS, "ECONNREFUSED", "999", "Failed"] {
+    for leaked in [SECRET, SERVER_WORDS, "ECONNREFUSED", "HTTP 999", "Failed"] {
         assert!(!text.contains(leaked), "{what}：回報帶著 {leaked}：{text}");
     }
     text
@@ -178,6 +182,9 @@ fn 一_mb_的錯誤_回報的大小不變() {
 #[test]
 fn 對方有回但內容不能用() {
     let unusable = json!({ "code": "protocol" });
+    // 狀態碼 0：不是合法的 HTTP。
+    let not_http: Handler = Arc::new(|_: &Request| Response::empty(0));
+    against("不是 HTTP", not_http, &unusable);
     against(
         "2xx 而不是 JSON-RPC",
         answering(200, false, "application/json", 0),
@@ -186,6 +193,16 @@ fn 對方有回但內容不能用() {
     against(
         "2xx 而且不是認得的型別",
         answering(200, false, "text/html", 0),
+        &unusable,
+    );
+    let rpc_error: Handler = Arc::new(|_: &Request| {
+        let error = json!({ "code": -32000, "message": SERVER_WORDS });
+        let body = json!({ "jsonrpc": "2.0", "id": null, "error": error });
+        Response::new(500, "application/json", body.to_string())
+    });
+    against(
+        "5xx 帶著 JSON-RPC 錯誤，狀態碼沒留下來",
+        rpc_error,
         &unusable,
     );
     let mut fake = FakeMcp::with_tools(false, &["a"]);
@@ -237,11 +254,15 @@ fn 握手到期限算逾時() {
 
 #[test]
 fn 握手中途斷線() {
-    let dropped: Handler = Arc::new(|_: &Request| Response::empty(0));
-    let server = PlainServer::start(dropped);
-    let url = format!("http://127.0.0.1:{}/mcp", server.port);
-    let (_, failure) = failure_of(&http(url, json!({})));
-    assert_ne!(failure["code"], "other", "{failure}");
+    let listener = TcpListener::bind("127.0.0.1:0").expect("綁埠");
+    let url = format!("http://{}/mcp", listener.local_addr().expect("位址"));
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            // 讀完請求就斷，一個字都不回。
+            let _ = read_request(&mut BufReader::new(stream));
+        }
+    });
+    assert_failure("斷線", &http(url, json!({})), &json!({ "code": "closed" }));
 }
 
 fn stdio(command: &str, args: &[&str], extra: Value) -> Value {

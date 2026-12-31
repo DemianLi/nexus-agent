@@ -122,6 +122,7 @@ describe('自動更新', () => {
     await wait(REFRESH_MS);
     await hide(true);
     expect(serve.last().signal.aborted).toBe(true);
+    expect(screen.queryByText(/更新失敗/)).toBeNull();
     await wait(60_000);
     expect(serve.open).toHaveLength(2);
     await hide(false);
@@ -185,6 +186,7 @@ describe('動作與自動更新', () => {
     await press('停用 docs');
     expect(serve.last().body).toEqual({ server: 'docs', action: 'disable' });
     const post = serve.last();
+    expect(screen.queryByText(/更新失敗/)).toBeNull();
     await old.answer(Response.json({ servers: docs(conn()) }));
     await post.answer(Response.json(docs(conn({ status: 'disabled' }))[0]));
     await serve.list(docs(conn({ status: 'disabled' })));
@@ -260,6 +262,31 @@ describe('動作與自動更新', () => {
     await wait(SETTLE_MS);
     await press('重連 docs');
     expect(alertText()).toBe('');
+  });
+
+  it('同一瞬間按兩下，只送一次', async () => {
+    const serve = heldServe();
+    mount(serve);
+    await serve.list(docs(conn()));
+    await act(async () => {
+      button('重連 docs').click();
+      button('重連 docs').click();
+    });
+    expect(serve.open.map(({ method }) => method)).toEqual(['GET', 'POST']);
+  });
+
+  it('重讀途中切回來不另外再讀；切到背景就取消重讀、放開鈕', async () => {
+    const serve = heldServe();
+    mount(serve);
+    await serve.list(docs(conn()));
+    await press('重連 docs');
+    await serve.last().answer(Response.json(docs(conn())[0]));
+    await hide(false);
+    expect(serve.open.map(({ method }) => method)).toEqual(['GET', 'POST', 'GET']);
+    await hide(true);
+    expect(serve.last().signal.aborted).toBe(true);
+    await wait(SETTLE_MS);
+    expect(blocked('重連 docs')).toBe(false);
   });
 
   it('動作途中切到背景：不重讀、鈕放開；切回來才讀', async () => {

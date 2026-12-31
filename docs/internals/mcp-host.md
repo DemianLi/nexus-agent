@@ -95,7 +95,7 @@
 | --- | --- | --- | --- |
 | `open` | `{ server, elicitation? }` 或 `{ name, elicitation? }`，`server` 和 `name` 只能給一個 | 清單文件切成的字串塊，再一塊 `{"ready":{"chunks":n,"bytes":b}}`，之後工具要藏或放回來時送 `{"state":{"hidden":bool}}` | 不收尾，一直掛著當綁定，取消或斷線時放掉 |
 | `call` | `{ open, method, params, wait? }` | 結果切成的字串塊 | `{"chunks":n,"bytes":b,"wait"?:{…},"failure"?:{…}}` |
-| `control` | `{ server, action }`，`action` 是 `status`、`reconnect`、`disable`、`enable` | 無 | `[{label, status, attempt, maxAttempts}]` |
+| `control` | `{ server, action }`，`action` 是 `status`、`reconnect`、`disable`、`enable` | 無 | `[{label, status, attempt, maxAttempts, retry?, failure?}]`，`failure` 是 `{code, httpStatus?, at}` |
 | `probe` | `{ name, elicitation? }` | 無 | `{"warning": <原因> 或 null}`，不留綁定 |
 
 - 清單文件是 `{"tools":[…],"instructions":"…","warning":…,"hidden":bool}`。
@@ -462,7 +462,7 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 
 - **退避**：第一次等 `initialDelayMs`，每次加倍，上限 `maxDelayMs`。同一次中斷最多 `maxAttempts` 次，超過就放棄。連上後撐過 `maxDelayMs` 才掉線，次數歸零。
 - `reconnect.enabled: false` 時，第一次失敗或掉線就停。
-- `failOnStartupError: true` 的列第一次就失敗時停下，不在背景重試，監督者也不記原因；原因只回給還在等的取用。管理者按重連起的那一輪照 `reconnect` 重試，失敗照記。
+- `failOnStartupError: true` 的列第一次就失敗時停下，不在背景重試。原因回給還在等的取用，並記一行 `connection attempt failed`；同一份上一次就是同一種原因時不記。管理者按重連起的那一輪照 `reconnect` 重試，失敗照記。
 - 進度和放棄寫進日誌，例如 `connection lost; reconnecting in 500ms (attempt 1/10)`。
 
 ### 收線的期限
@@ -516,8 +516,8 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 - 開的時候拿到清單的對話才握著綁定。斷線空窗裡開的拿到最近一代的清單，也握著。取用回錯或帶 `warning` 的沒拿到，會放掉綁定；對話行程閒置被收掉也會放掉。放掉的都不算。
 - 沒有綁定、也沒有呼叫在等連線時不連，等下一次到期再看。池不回收，換過憑證留下的舊份才不會一直連。`probe` 不算綁定。
 - 停用、`unclosed`、`reconnect.enabled: false` 不試。
-- 失敗不記日誌，stdio 的 stderr 尾段也不記。最後一次的原因留在記憶體裡（`Shared::last_failure`），連上就清掉。連上記一行 `reconnected`。
-- 憑證被拒（401、403）分不出來，照樣會試。
+- 失敗的[原因](#失敗的原因)跟上一次不同種時記一行遮過的原文，同一種不再記。stdio 的 stderr 尾段不記。連上記一行 `reconnected`。
+- 憑證被拒（401、403）照樣會試。
 - 管理者按重連時，stdio 正在試的那一次要先收完才起新的，最久 30 秒。
 
 ### 狀態與控制
@@ -533,8 +533,25 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 - 停用只在記憶體裡，宿主重起就沒了。
 - 停用中的那一份取用時照樣交出，不會啟用它。
 - 控制只作用在表裡現在的連線。之後用新設定建的那一份不受影響。
+- 回的幾份照建立順序。`gave-up` 另帶 `retry`（`Shared::retry`）：沒開重連是 `stopped`；有綁定握著或有呼叫在等是 `scheduled`；都沒有是 `on-demand`。跟[再試](#放棄之後再試)看同一個條件。
 - `unclosed` 是有一代 5 秒內確認不了收線。它的工具藏起來，之後的取用另建一份，停用中的除外。
 - 同一份同時最多一個監督者，上一個結束才起下一個。stdio 被丟下的嘗試，要等它收完才起下一個。
+
+### 失敗的原因
+
+一份連線留兩份最後一次的失敗，連上都清掉：
+
+- `Shared::last_failure`：遮過的錯誤文字，給取用和試連。只在連線嘗試失敗時寫，連上後才斷線的是空的。
+- `Shared::failure`：固定的一種原因（`failure.rs` 的 `Reason`）、HTTP 狀態碼和系統時間，只給 `control`。代碼見[上次失敗的原因](../reference/mcp-connections.md#上次失敗的原因)。`control` 不送錯誤文字，因為它可能接著 server 寫的內容。
+
+`Reason` 怎麼定：
+
+- 連線嘗試失敗時，`connection.rs` 看錯誤的型別。新舊協定都失敗的看退回舊協定那一次。跟著轉址走之後才連不上的，看被換掉的原本那個錯。
+- 沒帶 `WWW-Authenticate` 的 401、403 和多數 4xx，rmcp 3.9.0 只給文字。只取開頭固定的 `HTTP <狀態碼>`，後面 server 寫的不看。
+- 斷線或判了斷線記 `lost`；管理者按停用、重連而收掉的不記。收線確認不了的一律記 `unclosed`。
+- 停用中不回原因。
+
+只給管理頁用，模型和對話行程看不到（[#1987](https://github.com/DemianLi/nexus-agent/issues/1987)）。
 
 ## 啟用中的 AsyncLocalStorage
 
