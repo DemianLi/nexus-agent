@@ -825,10 +825,31 @@ class GuardrailsCheck(unittest.TestCase):
             subprocess.run(['bash', '-c', step['run']], env=env, cwd=tmp, check=True)
             return out.read_text().strip()
 
-    def test_runs_in_plan_when_the_standard_changes_and_on_every_full_run(self) -> None:
+    @staticmethod
+    def evaluate(condition: str, base: str, changed: str, mode: str) -> bool:
+        values = {
+            'github.base_ref': base,
+            'steps.guardrails.outputs.changed': changed,
+            'steps.plan.outputs.mode': mode,
+        }
+        for name, value in values.items():
+            condition = condition.replace(name, repr(value))
+        return eval(condition.replace('&&', ' and ').replace('||', ' or '), {'__builtins__': {}})
+
+    def test_runs_in_plan_on_changes_and_full_runs_but_never_on_the_way_to_main(self) -> None:
         check = self.steps[self.names.index('護欄規範')]
         self.assertEqual(check['uses'], self.ACTION)
-        self.assertEqual(check['if'], "steps.guardrails.outputs.changed == 'true' || steps.plan.outputs.mode == 'full'")
+        # (目標分支, 改到了, 模式) → 跑不跑。目標分支只有 PR 才有值；完整一輪與 push 是空字串。
+        for base, changed, mode, runs in (
+            ('develop', 'true', 'light', True),
+            ('develop', 'false', 'light', False),
+            ('develop', 'false', 'full', True),
+            ('', 'false', 'full', True),
+            ('main', 'false', 'full', False),
+            ('main', 'true', 'full', False),
+        ):
+            with self.subTest(base=base, changed=changed, mode=mode):
+                self.assertEqual(self.evaluate(check['if'], base, changed, mode), runs)
         self.assertNotIn('continue-on-error', check)
         plan = [s.get('id') for s in self.steps].index('plan')
         self.assertLess(plan, self.names.index('護欄規範'))

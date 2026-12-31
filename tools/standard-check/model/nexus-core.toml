@@ -248,7 +248,7 @@ oracle = "手寫的中斷日誌與期望歷史"
 [[guardrail]]
 id = "G-standard-check"
 status = "已建"
-desc = "本工具檢查已建護欄的檔案、覆蓋、視角、條文去向、互斥、壞樣本、期望值來源、計畫、無矛盾，計數用 ratchet；PR 改到規範時與每次全跑在 plan 裡跑"
+desc = "本工具檢查已建護欄的檔案、覆蓋、視角、條文去向、互斥、壞樣本、期望值來源、計畫、無矛盾，計數用 ratchet；PR 改到規範時與每次全跑在 plan 裡跑，目標是 main 的 PR 不跑"
 at = [
   "tools/standard-check/src/lib.rs",
   "tools/standard-check/ratchet.toml",

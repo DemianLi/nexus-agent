@@ -117,6 +117,7 @@ jobs:
       # 護欄規範的形式化檢查（docs/development/guardrails.md）：放在 plan 裡、不另起 job。改到規範、模型、工具、action 或釘住的 Rust 版本時跑，
       # 改到（含刪掉、改名）模型引用的檔時也跑，全跑時一律跑。模型裡的路徑都接在 `"` 後面，所以拿 `"<路徑>` 去找。
       # 這一步紅了 plan 就不成功，gate 跟著紅；還沒建好或過期的計畫護欄不會讓它紅。
+      # 目標是 main 的 PR 不跑，護欄才不擋發版；同樣的內容進 develop 之前已經檢查過。
       - name: 有沒有改到護欄規範
         id: guardrails
         run: |
@@ -127,7 +128,7 @@ jobs:
             echo "changed=false" >> "$GITHUB_OUTPUT"
           fi
       - name: 護欄規範
-        if: steps.guardrails.outputs.changed == 'true' || steps.plan.outputs.mode == 'full'
+        if: github.base_ref != 'main' && (steps.guardrails.outputs.changed == 'true' || steps.plan.outputs.mode == 'full')
         uses: ./.github/actions/standard-check
 
       # lockfile 發布年齡檢查與輕的模式的快取拿「分歧點」當基準。
