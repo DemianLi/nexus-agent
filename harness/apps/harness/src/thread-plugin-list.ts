@@ -57,6 +57,8 @@
  * @module
  */
 
+import { randomUUID } from 'node:crypto';
+
 import type { NexusPlugin, PluginEntry } from '@nexus/core';
 
 import { failedRowsOf } from './plugin-failure-recorder.js';
@@ -65,9 +67,10 @@ import type { LoadedPluginConfig, PluginConfigWarn, StartupDrop } from './plugin
 import {
   createLiveVersionTable,
   liveBindingsOf,
+  withVariant,
   type LiveRowBinding,
 } from './plugin-live-versions.js';
-import { buildPluginSnapshot } from './plugin-snapshot.js';
+import { buildPluginSnapshot, mcpDigestAt } from './plugin-snapshot.js';
 import type { PluginSnapshot, SnapshotSource } from './plugin-snapshot.js';
 import { rowKey, snapshotOf, snapshotsDiffer } from './plugin-row-state.js';
 import {
@@ -139,6 +142,8 @@ export interface ThreadPluginListOptions {
    * 不發快照的對話行程只給前者。
    */
   readonly liveVersions?: { readonly sign?: (signature: string) => string };
+  /** 磁碟上這一刻每一列 MCP 宣告的 HMAC（`mcpDigestsOnDisk`），讀不起來就拋。 */
+  readonly mcpDigestsOnDisk?: () => ReadonlySet<string>;
 }
 
 /** 組裝時掉了的一個條目；`drop` 的形狀是 `AssemblyDrop`（`agent-factory.ts`）的子集，省略時對照快照記成 `apply`。 */
@@ -217,7 +222,8 @@ export interface ThreadPluginReader {
    */
   republishSnapshot(): Promise<void>;
   /**
-   * 這條 thread 在這個行程裡綁著的那幾列：per-thread 的對話行程答前台用。
+   * 這條 thread 在這個行程裡綁著的那幾列：per-thread 的對話行程答前台用。組合模式的 MCP 列只講跟磁碟上這一刻的一不一樣，
+   * 不帶網址，也不帶摘要。
    * 沒給 `liveVersions` 或還沒綁是 `undefined`。
    */
   liveBindings(threadId: string): readonly LiveRowBinding[] | undefined;
@@ -225,12 +231,25 @@ export interface ThreadPluginReader {
    * 綁上**別的行程**組裝的 thread：per-thread 的前台拿對話行程回報的 {@link liveBindings}，快照照樣列它。
    * 沒給 `liveVersions` 不維護表（快照沒有 `live`），但照樣讀一次磁碟、講該講的話、寫快照。
    *
+   * 組合模式的 MCP 列（帶 `onDisk`）用 `ask` 再問一次，回「跟磁碟上一樣」就認成這個前台讀到的那一份。回不一樣、問不到，
+   * 或問的前後磁碟變了，就是認不出來：配自己的代號、不是 current，之後每次重寫快照前再問，設定改回來就認得回來。
+   *
+   * @param ask - 再問一次那條 thread；問不到回 `undefined`，不拋。
    * @returns 放掉並重寫快照；呼叫第二次是空操作。
    */
   bindElsewhere(
     threadId: string,
     bindings: readonly LiveRowBinding[],
+    ask?: () => Promise<readonly LiveRowBinding[] | undefined>,
   ): Promise<() => Promise<void>>;
+}
+
+/** 前台綁著、但還有 MCP 列認不出是哪一份的一條 thread。 */
+interface UnsettledThread {
+  readonly ask: () => Promise<readonly LiveRowBinding[] | undefined>;
+  /** 認不出來的列用的代號。 */
+  readonly variant: string;
+  release: () => void;
 }
 
 /**
@@ -385,6 +404,51 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
   }
   // 活著的設定版本：表在行程記憶體裡，沒給 `liveVersions` 就不維護。
   const liveTable = options.liveVersions === undefined ? undefined : createLiveVersionTable();
+  // 組合模式的 MCP 列是哪一份：宣告的 HMAC → 隨機代號，只在這個行程的記憶體裡。
+  const variants = new Map<string, string>();
+  function variantOf(digest: string): string {
+    let variant = variants.get(digest);
+    if (variant === undefined) variants.set(digest, (variant = randomUUID()));
+    return variant;
+  }
+  /** 這個行程自己組裝的 thread 綁著的列，MCP 列帶著 HMAC。 */
+  const assembledHere = new Map<string, readonly LiveRowBinding[]>();
+  const unsettled = new Map<string, UnsettledThread>();
+  function digestsOnDisk(): ReadonlySet<string> {
+    try {
+      return options.mcpDigestsOnDisk?.() ?? new Set();
+    } catch {
+      return new Set();
+    }
+  }
+  /** 前台重寫快照：先把還認不出來的 thread 再問一次，讀磁碟，認得出來的綁上這一份的代號。 */
+  async function publishFromFront(): Promise<void> {
+    const asked = [...unsettled];
+    const before = asked.length === 0 ? new Set<string>() : digestsOnDisk();
+    const answers = await Promise.all(asked.map(([, thread]) => thread.ask()));
+    const saved = await savedOnDisk();
+    for (const [index, [threadId, thread]] of asked.entries()) {
+      const answer = answers[index];
+      // 問不到、問的時候放掉了，或同一個 id 換了一條。
+      if (answer === undefined || unsettled.get(threadId) !== thread) continue;
+      let settled = true;
+      const bindings = answer.map((binding): LiveRowBinding => {
+        if (binding.onDisk === undefined) return binding;
+        const position = saved?.loaded.ids.indexOf(binding.id) ?? -1;
+        const digest = saved === undefined ? undefined : mcpDigestAt(saved.loaded, position);
+        // 問之前與之後讀到的是同一份，中間那個「一樣」講的才是它。
+        const known = binding.onDisk && digest !== undefined && before.has(digest);
+        if (!known) settled = false;
+        return {
+          id: binding.id,
+          signature: withVariant(binding.signature, known ? variantOf(digest) : thread.variant),
+        };
+      });
+      thread.release = liveTable?.bind(threadId, bindings) ?? thread.release;
+      if (settled) unsettled.delete(threadId);
+    }
+    await options.publishSnapshot?.(snapshotFor(saved));
+  }
   /** 每讀一次清單叫一次：講跟上一次不一樣的掉法，並記下這一次的。這次沒掉的列不留，之後再掉會再講。 */
   function reportDrops(loaded: LoadedPluginConfig): void {
     const dropped = new Map(loaded.dropped.map((drop) => [toldKey(loaded, drop), drop]));
@@ -416,7 +480,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
       ...(options.composition === true && { composition: true }),
       ...(liveTable !== undefined &&
         options.liveVersions?.sign !== undefined && {
-          live: { rows: liveTable.rows(), sign: options.liveVersions.sign },
+          live: { rows: liveTable.rows(), sign: options.liveVersions.sign, variantOf },
         }),
     });
   }
@@ -491,22 +555,57 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
     },
     async bindThread(threadId, list, dropped) {
       if (liveTable === undefined) return () => undefined;
-      const release = liveTable.bind(threadId, liveBindingsOf(list, dropped));
+      const assembled = liveBindingsOf(list, dropped);
+      assembledHere.set(threadId, assembled);
+      const release = liveTable.bind(
+        threadId,
+        assembled.map(({ id, signature, digest }) => ({
+          id,
+          signature: digest === undefined ? signature : withVariant(signature, variantOf(digest)),
+        })),
+      );
       await options.publishSnapshot?.(snapshotFor(latestRead ?? list));
-      return release;
+      return () => {
+        if (assembledHere.get(threadId) === assembled) assembledHere.delete(threadId);
+        release();
+      };
     },
     liveBindings(threadId) {
-      return liveTable?.bindingsOf(threadId);
+      const assembled = assembledHere.get(threadId);
+      if (assembled?.some(({ digest }) => digest !== undefined) !== true) return assembled;
+      const now = digestsOnDisk();
+      return assembled.map(({ id, signature, digest }) => ({
+        id,
+        signature,
+        ...(digest !== undefined && { onDisk: now.has(digest) }),
+      }));
     },
-    async bindElsewhere(threadId, bindings) {
-      const release = liveTable?.bind(threadId, bindings);
-      await options.publishSnapshot?.(snapshotFor(await savedOnDisk()));
+    async bindElsewhere(threadId, bindings, ask = () => Promise.resolve(undefined)) {
+      const variant = randomUUID();
+      const thread: UnsettledThread = {
+        ask,
+        variant,
+        release:
+          liveTable?.bind(
+            threadId,
+            bindings.map(({ id, signature, onDisk }) => ({
+              id,
+              signature: onDisk === undefined ? signature : withVariant(signature, variant),
+            })),
+          ) ?? (() => {}),
+      };
+      unsettled.delete(threadId);
+      if (liveTable !== undefined && bindings.some(({ onDisk }) => onDisk !== undefined)) {
+        unsettled.set(threadId, thread);
+      }
+      await publishFromFront();
       let released = false;
       return async () => {
         if (released) return;
         released = true;
-        release?.();
-        await options.publishSnapshot?.(snapshotFor(await savedOnDisk()));
+        if (unsettled.get(threadId) === thread) unsettled.delete(threadId);
+        thread.release();
+        await publishFromFront();
       };
     },
     async republishSnapshot() {

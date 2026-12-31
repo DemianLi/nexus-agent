@@ -19,10 +19,11 @@ afterEach(async () => {
 async function conversation(threadId: string) {
   const dir = await mkdtemp(join(tmpdir(), 'front-plugins-'));
   const socket = join(dir, 'c.sock');
-  const state = { bindings: [] as LiveRowBinding[], asked: 0 };
+  const state = { bindings: [] as LiveRowBinding[], asked: 0, stuck: false };
   const server = createServer((request, response) => {
     if (request.url === `/internal/threads/${threadId}/plugins` && request.method === 'GET') {
       state.asked += 1;
+      if (state.stuck) return;
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(JSON.stringify({ bindings: state.bindings }));
       return;
@@ -141,5 +142,31 @@ describe('FrontPluginBindings', () => {
       return async () => {};
     });
     await expect.poll(() => bound).toEqual(['t1']);
+  });
+
+  it('交給綁定那一支的 ask：再問一次拿到現在的答案；行程不在了回 undefined，不拋', async () => {
+    const upstream = await conversation('t1');
+    upstream.state.bindings = [{ ...ROW, onDisk: true }];
+    const forwarder = new FrontForwarder();
+    const subject = new FrontPluginBindings({ forwarder });
+    cleanups.push(() => {
+      subject.close();
+      forwarder.close();
+    });
+    let ask: (() => Promise<readonly LiveRowBinding[] | undefined>) | undefined;
+    subject.bindWith(async (_threadId, _bindings, again) => {
+      ask = again;
+      return async () => {};
+    });
+    subject.up('t1', upstream.socket);
+    await expect.poll(() => ask).toBeDefined();
+    upstream.state.bindings = [{ ...ROW, onDisk: false }];
+    expect(await ask?.()).toEqual([{ ...ROW, onDisk: false }]);
+    // 卡住的對話行程不能擋住前台寫快照。
+    upstream.state.stuck = true;
+    expect(await ask?.()).toBeUndefined();
+    await rm(upstream.socket);
+    forwarder.close();
+    expect(await ask?.()).toBeUndefined();
   });
 });
