@@ -508,7 +508,7 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 - 建立或重起那一份的取用，和其他取用，都最多等 5 秒。
 - 到期或第一次失敗時，寫了 `failOnStartupError` 的回錯，沒寫的把錯誤放在 `warning` 照樣回。
 - 到期還在連的那一份留著，在背景繼續連。
-- 寫了 `failOnStartupError`、在期限內就失敗的，從表裡拿掉並收掉。沒在期限內收完的才留在關池的清單裡。
+- 寫了 `failOnStartupError`、在期限內就失敗的，從表裡拿掉並收掉，也不留在關池的清單裡。
 - 手上有最近一代的清單時，`open` 馬上回那一份，不等連線、不帶 `warning`，連線在背景繼續；寫了 `failOnStartupError` 的也一樣。`reconnect.enabled: false` 的只有斷線空窗才這樣。
 - 還沒連上過、正在等下一次重試時，`open` 催一次：馬上連（離上一次結束至少 1 秒），那一次失敗就帶 `warning` 回，不等下一次，也不重算次數。已經在連的那一次算數。寫了 `failOnStartupError` 的不催。
 - `probe` 要真的連上，斷線時最多再等 5 秒。

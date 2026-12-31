@@ -1184,11 +1184,10 @@ impl<C: Connector> Pool<C> {
                         entries.remove(&key);
                     }
                 }
-                // 收完的不留在關池的清單裡：對話行程會一直再試，清單不能跟著變長。
-                if shared.dispose().await {
-                    if let Ok(mut opened) = self.opened.lock() {
-                        opened.retain(|e| !Arc::ptr_eq(e, &shared));
-                    }
+                shared.dispose().await;
+                // 不留在關池的清單裡：對話行程會一直再試，清單不能跟著變長。
+                if let Ok(mut opened) = self.opened.lock() {
+                    opened.retain(|e| !Arc::ptr_eq(e, &shared));
                 }
             }
             return Err(error.clone());
