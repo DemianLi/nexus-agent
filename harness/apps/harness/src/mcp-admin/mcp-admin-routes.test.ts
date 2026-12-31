@@ -6,6 +6,8 @@ import type { AccountRole, McpConnection } from '@nexus/wire';
 import type { PluginEntry } from '@nexus/core';
 import { describe, expect, it } from 'vitest';
 
+import { HOUR, MINUTE, fakeClock } from '../accounts/account.fixture.js';
+import { LoginSessions } from '../accounts/login-sessions.js';
 import {
   ACCOUNT_AUDIT_FILE,
   openAccountAudit,
@@ -15,7 +17,12 @@ import {
 import { useTempDirs } from '../temp-dirs.testkit.js';
 import type { AccountPrincipal } from '../wire-principal.js';
 import { McpControlError, type McpAdminHost, type McpControlAction } from './mcp-admin-host.js';
-import { createMcpAdminRoutes, isMcpAdminPath, mcpServerNames } from './mcp-admin-routes.js';
+import {
+  createMcpAdminRoutes,
+  isMcpAdminPath,
+  mcpServerNames,
+  type McpAdminRoutesOptions,
+} from './mcp-admin-routes.js';
 
 const { tempDir } = useTempDirs();
 const HOST = 'localhost:8787';
@@ -60,6 +67,8 @@ function setup(
     auditFails?: boolean | ((event: string) => boolean);
     servers?: readonly string[];
     warn?: (line: string) => void;
+    now?: () => number;
+    authenticate?: McpAdminRoutesOptions['authenticate'];
   } = {},
 ) {
   const calls: Calls = { host: [], order: [] };
@@ -77,14 +86,17 @@ function setup(
     close: async () => undefined,
   };
   const routes = createMcpAdminRoutes({
-    authenticate: (headers) => {
-      const who = headers.get('x-who');
-      return who === null ? undefined : principal(who);
-    },
+    authenticate:
+      options.authenticate ??
+      ((headers) => {
+        const who = headers.get('x-who');
+        return who === null ? undefined : principal(who);
+      }),
     host: options.host === 'single' ? undefined : (options.host ?? fakeHost(calls)),
     servers: () => options.servers ?? ['docs', 'tickets'],
     audit,
     ...(options.warn !== undefined && { warn: options.warn }),
+    ...(options.now !== undefined && { now: options.now }),
   });
   const call = (
     who: string | undefined,
@@ -429,5 +441,152 @@ describe('MCP 管理路由的稽核', () => {
         outcome: 'ok',
       }),
     ]);
+  });
+});
+
+describe('開著的頁面每 5 秒讀一次', () => {
+  const POLL_MS = 5_000;
+
+  it('三台、一小時：稽核 42 筆；中間按一次停用照樣兩筆，每次讀都問宿主', async () => {
+    const clock = fakeClock();
+    const { call, calls, audits } = setup({ servers: ['a', 'b', 'c'], now: clock.now });
+    for (let elapsed = 0; elapsed <= HOUR; elapsed += POLL_MS) {
+      expect((await call('dev')).status).toBe(200);
+      if (elapsed === 25 * MINUTE) {
+        await call('dev', { method: 'POST', body: { server: 'a', action: 'disable' } });
+      }
+      clock.advance(POLL_MS);
+    }
+    const isStatus = (entry: AccountAuditRecord) => 'action' in entry && entry.action === 'status';
+    expect(audits.filter(isStatus)).toHaveLength(42);
+    expect(audits.filter((entry) => !isStatus(entry)).map(({ event }) => event)).toEqual([
+      'mcp_control',
+      'mcp_control_result',
+    ]);
+    expect(calls.host.filter(({ action }) => action === 'status')).toHaveLength(3 * 721);
+  });
+
+  it('滿 10 分鐘才再記；別的登入、別台各算各的', async () => {
+    const clock = fakeClock();
+    const { call, audits } = setup({ servers: ['docs'], now: clock.now });
+    await call('dev');
+    clock.advance(10 * MINUTE - 1);
+    await call('dev');
+    expect(audits).toHaveLength(2);
+    clock.advance(1);
+    await call('dev');
+    expect(audits).toHaveLength(4);
+
+    const servers = ['docs'];
+    let loginId = 'one';
+    const other = setup({
+      servers,
+      now: clock.now,
+      authenticate: () => ({ ...principal('dev'), loginId }),
+    });
+    await other.call('dev');
+    loginId = 'two';
+    await other.call('dev');
+    expect(other.audits).toHaveLength(4);
+    servers.push('tickets');
+    await other.call('dev');
+    expect(other.audits).toHaveLength(6);
+  });
+
+  it('同時來的兩次只記一組', async () => {
+    const { call, audits } = setup({ servers: ['docs'] });
+    await Promise.all([call('dev'), call('dev')]);
+    expect(audits).toHaveLength(2);
+  });
+
+  it('動作前那一筆寫不進去：503、不叫宿主，下一次再記', async () => {
+    let full = true;
+    const { call, calls, audits } = setup({ servers: ['docs'], auditFails: () => full });
+    const answers = await Promise.all([call('dev'), call('dev')]);
+    expect(answers.map(({ status }) => status)).toEqual([503, 503]);
+    expect(calls.host).toEqual([]);
+    full = false;
+    expect((await call('dev')).status).toBe(200);
+    expect(audits.map(({ event }) => event)).toEqual(['mcp_control', 'mcp_control_result']);
+  });
+
+  it('叫不到宿主也只記一組結果', async () => {
+    const host: McpAdminHost = {
+      control: () => Promise.reject(new McpControlError('unavailable', '斷了')),
+      close: () => undefined,
+    };
+    const { call, audits } = setup({ servers: ['docs'], host });
+    expect((await call('dev')).status).toBe(503);
+    expect((await call('dev')).status).toBe(503);
+    expect(audits).toHaveLength(2);
+  });
+
+  it('原因回給網頁，不寫進稽核', async () => {
+    const connection: McpConnection = {
+      ...LIVE,
+      status: 'gave-up',
+      retry: 'scheduled',
+      failure: { code: 'auth', httpStatus: 401, at: 1 },
+    };
+    const calls: Calls = { host: [], order: [] };
+    const { call, audits } = setup({
+      servers: ['docs'],
+      host: fakeHost(calls, () => [connection]),
+    });
+    expect(await (await call('dev')).json()).toEqual({
+      servers: [{ name: 'docs', connections: [connection] }],
+    });
+    expect(audits.at(-1)).toEqual(
+      expect.objectContaining({ connections: [{ ...LIVE, status: 'gave-up' }] }),
+    );
+  });
+
+  function signedIn() {
+    const clock = fakeClock();
+    const sessions = new LoginSessions(
+      Buffer.alloc(32, 5),
+      { idleTimeoutMinutes: 30, maxSessionHours: 12 },
+      {
+        get: (id) => ({ id, role: 'developer-admin', disabled: false }) as never,
+        isDisabled: () => false,
+      },
+      clock.now,
+    );
+    const issued = sessions.issue(HOST, { id: 'dev', mustChangePassword: false }, false);
+    const cookie = issued?.setCookie.split(';', 1)[0] ?? '';
+    const { call } = setup({
+      now: clock.now,
+      authenticate: (headers, options) => sessions.authenticate(headers, options),
+    });
+    const send = async (method: string): Promise<number> =>
+      (
+        await call(undefined, {
+          method,
+          headers: { cookie },
+          body: { server: 'docs', action: 'reconnect' },
+        })
+      ).status;
+    return { clock, send };
+  }
+
+  it('只有讀狀態：閒置 30 分鐘就 401', async () => {
+    const { clock, send } = signedIn();
+    let elapsed = 0;
+    while ((await send('GET')) === 200) {
+      clock.advance(POLL_MS);
+      elapsed += POLL_MS;
+    }
+    expect(elapsed).toBe(30 * MINUTE);
+    expect(await send('GET')).toBe(401);
+  });
+
+  it.each(['HEAD', 'POST'])('%s 照舊算活動', async (method) => {
+    const { clock, send } = signedIn();
+    clock.advance(29 * MINUTE);
+    expect(await send(method)).toBeLessThan(300);
+    clock.advance(29 * MINUTE);
+    expect(await send('GET')).toBe(200);
+    clock.advance(MINUTE);
+    expect(await send('GET')).toBe(401);
   });
 });
