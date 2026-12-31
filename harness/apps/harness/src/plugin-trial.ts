@@ -8,6 +8,9 @@
  * **MCP 列的第一次連線**：池帶 `firstAcquireWaitMs`，
  * 沒寫 `failOnStartupError` 的列最多等 `FIRST_CONNECT_WAIT_MS`（serve 等到落定），寫了的照 serve 等到落定；掉不掉跟 serve 一樣。
  *
+ * **內核不在這裡**：樹是 Cordis 的，所以送進內核之前的檢查（`plugin-host.ts` 的 `checkKernelRow`）另外跑一次，掉的階段與訊息
+ * 跟組合模式開對話時一樣。
+ *
  * **試組的環境不是 serve 的環境。** 旗標只拿得到呼叫端給的 `--patch` 與 `--workspace`；只在 serve 環境裡掉的列，這裡看不到，
  * 在 thread 組裝時才掉（`thread-plugin-list.ts`）。
  *
@@ -76,7 +79,7 @@ export async function trialMount(
     firstAcquireWaitMs: FIRST_CONNECT_WAIT_MS,
   });
   try {
-    const loaded = await loadPluginConfig(sources, { tree: root.tree });
+    const loaded = await loadPluginConfig(sources, { tree: root.tree, checkKernelRows: true });
     const declarationOf = (id: string) => {
       const entry = loaded.entries.find((candidate) => candidate.id === id);
       return entry === undefined ? undefined : { name: entry.name, config: entry.config };

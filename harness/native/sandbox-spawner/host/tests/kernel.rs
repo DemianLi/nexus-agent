@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 use nexus_host::json::Value;
 use nexus_host::kernel::config::{self, Fields};
 use nexus_host::kernel::{
-    Applied, Booting, CommitError, ConfigError, Cx, Effect, Event, FiberId, Health, Inject, Kernel,
-    KernelError, KernelEvent, Limits, Plugin, PluginError, Range, RequiredProblem, Row, Service,
-    Spec, State, Step, Tree, Version,
+    Applied, Booting, CommitError, ConfigError, Cx, Effect, Event, FiberId, Health, Inject,
+    Interval, Kernel, KernelError, KernelEvent, Limits, Plugin, PluginError, Range,
+    RequiredProblem, Row, Service, Spec, State, Step, Tree, Version,
 };
 
 use support::{cfg, find, kernel, log, row, settle, take_log, Counter};
@@ -136,18 +136,35 @@ impl Effect for Forever {
     }
 }
 
+const fn version([major, minor, patch]: [u64; 3]) -> Version {
+    Version {
+        major,
+        minor,
+        patch,
+    }
+}
+
+const fn span(lo: [u64; 3], hi: Option<[u64; 3]>) -> Interval {
+    Interval {
+        lo: version(lo),
+        hi: match hi {
+            Some(hi) => Some(version(hi)),
+            None => None,
+        },
+    }
+}
+
 static PROVIDER: Spec = Spec::fixed("provider", &[], false, build_probe);
 static CONSUMER: Spec = {
     const INJECT: &[Inject] = &[Inject::new("counter")];
     Spec::fixed("consumer", INJECT, false, build_probe)
 };
 static CONSUMER_V1: Spec = {
-    const INJECT: &[Inject] = &[Inject::with_range("counter", "^1.2.0")];
+    const INJECT: &[Inject] = &[Inject::with_range(
+        "counter",
+        Range::new("^1.2.0", &[span([1, 2, 0], Some([2, 0, 0]))]),
+    )];
     Spec::fixed("consumer-v1", INJECT, false, build_probe)
-};
-static BAD_RANGE: Spec = {
-    const INJECT: &[Inject] = &[Inject::with_range("counter", "1.x")];
-    Spec::fixed("bad-range", INJECT, false, build_probe)
 };
 static REQUIRED: Spec = Spec::fixed("required", &[], true, build_probe);
 static REQUIRED_CONSUMER: Spec = {
@@ -715,7 +732,6 @@ fn a_row_with_a_bad_config_is_skipped_and_the_others_are_mounted() {
         row(&PROVIDER, r#"{"tag":"a","unknown":1}"#),
         row(&PROVIDER, r#"{"tag":{"__jsExpr":"x"}}"#),
         row(&PROVIDER, r#"{"tag":"b","provide":"one"}"#),
-        row(&BAD_RANGE, r#"{"tag":"r"}"#),
         row(&PROVIDER, r#"{"tag":"good"}"#),
     ];
     k.load(k.root(), &rows).unwrap();
@@ -734,11 +750,10 @@ fn a_row_with_a_bad_config_is_skipped_and_the_others_are_mounted() {
             _ => None,
         })
         .collect();
-    assert_eq!(rejected.len(), 4, "{rejected:?}");
+    assert_eq!(rejected.len(), 3, "{rejected:?}");
     assert!(rejected[0].contains("unknown"));
     assert!(rejected[1].contains("__jsExpr"));
     assert!(rejected[2].contains("provide"));
-    assert!(rejected[3].contains("1.x"));
     assert_eq!(take_log(), vec!["good:apply"]);
 }
 
@@ -888,19 +903,30 @@ fn semver_parsing_and_ranges() {
     ] {
         assert!(Version::parse(bad).is_err(), "{bad}");
     }
-    let r = |s: &str| Range::parse(s).unwrap();
-    assert!(r("*").satisfies(v("0.0.1")));
-    assert!(r("1.2.3").satisfies(v("1.2.3")) && !r("1.2.3").satisfies(v("1.2.4")));
-    assert!(
-        r("^1.2.3").satisfies(v("1.9.0"))
-            && !r("^1.2.3").satisfies(v("2.0.0"))
-            && !r("^1.2.3").satisfies(v("1.2.2"))
-    );
-    assert!(r("^0.2.3").satisfies(v("0.2.9")) && !r("^0.2.3").satisfies(v("0.3.0")));
-    assert!(r("^0.0.3").satisfies(v("0.0.3")) && !r("^0.0.3").satisfies(v("0.0.4")));
-    assert!(r("~1.2.3").satisfies(v("1.2.9")) && !r("~1.2.3").satisfies(v("1.3.0")));
-    assert!(r(">=1.2.3").satisfies(v("9.0.0")) && !r(">=1.2.3").satisfies(v("1.2.2")));
-    assert!(Range::parse("1.x").is_err());
+    let accepts = |spans: &[Interval], text: &str| {
+        Range {
+            text: "只給訊息用".into(),
+            intervals: spans.to_vec().into(),
+        }
+        .satisfies(v(text))
+    };
+    let any = [span([0, 0, 0], None)];
+    assert!(accepts(&any, "0.0.0") && accepts(&any, "9.0.0"));
+    let exact = [span([1, 2, 3], Some([1, 2, 4]))];
+    assert!(accepts(&exact, "1.2.3"));
+    assert!(!accepts(&exact, "1.2.2") && !accepts(&exact, "1.2.4"));
+    let one = [span([1, 2, 3], Some([2, 0, 0]))];
+    assert!(accepts(&one, "1.9.0") && accepts(&one, "1.10.0"));
+    assert!(!accepts(&one, "2.0.0") && !accepts(&one, "1.2.2"));
+    let least = [span([1, 2, 3], None)];
+    assert!(accepts(&least, "9.0.0") && !accepts(&least, "1.2.2"));
+    let two = [
+        span([1, 0, 0], Some([2, 0, 0])),
+        span([3, 0, 0], Some([4, 0, 0])),
+    ];
+    assert!(accepts(&two, "1.5.0") && accepts(&two, "3.5.0"));
+    assert!(!accepts(&two, "2.5.0") && !accepts(&two, "4.0.0"));
+    assert!(!accepts(&[], "0.0.0") && !accepts(&[], "1.0.0"));
 }
 
 #[test]

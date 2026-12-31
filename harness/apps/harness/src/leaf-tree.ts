@@ -30,6 +30,7 @@ import {
   checkModelRow,
   checkpointThread,
   isFunctionPluginModule,
+  isKernelRow,
   isModelRow,
   snapshotOfVerdicts,
   treeId,
@@ -473,9 +474,8 @@ export class LeafTree implements FunctionPluginHost {
     this.#modules = new Map(input.rows.map((row) => [treeId(row.id), row.module]));
     this.#subscriptions.sync(input);
     this.#durable = input.durable === true;
-    const toKernel = (row: TreeRowInput): boolean => row.contract === 'v2' && !isModelRow(row);
     await this.#commitKernel(
-      input.rows.filter(toKernel),
+      input.rows.filter(isKernelRow),
       this.#durable ? KERNEL_DURABLE_HOST_SERVICES : [],
     );
     this.#modelRowServices.clear();
@@ -507,7 +507,7 @@ export class LeafTree implements FunctionPluginHost {
       },
       adopted: this.#kernelServices,
       ...(this.awaitingKernel && {
-        rowsAwaitingKernel: new Set(input.rows.filter(toKernel).map((row) => row.id)),
+        rowsAwaitingKernel: new Set(input.rows.filter(isKernelRow).map((row) => row.id)),
       }),
     });
   }
@@ -542,9 +542,11 @@ export class LeafTree implements FunctionPluginHost {
       stage: 'apply' as const,
       message: `組合行程沒有交回 ${row.id} 的結果`,
     };
-    const fatal = restrictsTools(row.manifest) && { fatal: true as const };
-    if (outcome.kind === 'dropped') return { ...outcome, ...fatal };
-    return { ...this.#active(treeId(row.id)), ...fatal };
+    if (outcome.kind === 'dropped') return outcome;
+    return {
+      ...this.#active(treeId(row.id)),
+      ...(restrictsTools(row.manifest) && { fatal: true as const }),
+    };
   }
 
   /**
@@ -619,7 +621,7 @@ export class LeafTree implements FunctionPluginHost {
     const providers = new Map<string, { readonly rowId: string; readonly plugin: string }>();
     for (const row of rows) {
       if (row.disabled) continue;
-      const checked = checkKernelRow(row);
+      const checked = checkKernelRow(row, this.#durable);
       if ('rejected' in checked) {
         this.#kernelRejected.set(row.id, checked.rejected);
         continue;
