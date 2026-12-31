@@ -751,6 +751,7 @@ mod pool {
             loud("not refused"),
             loud("refused"),
             loud("refused"),
+            loud("refused"),
         ]);
         let (pool, lines) = pool(&fake);
         let pool = pool.repeating_logs_after(Duration::from_secs(1));
@@ -762,6 +763,7 @@ mod pool {
             ("換了的那個原因", 0, 1),
             ("又換回來，剛才記過", 0, 1),
             ("離第一次過了間隔，離上一次還沒", 600, 2),
+            ("重新記過之後", 0, 1),
         ] {
             tokio::time::sleep(Duration::from_millis(wait)).await;
             assert!(pool.acquire(&s, true).await.is_err(), "{step}");
