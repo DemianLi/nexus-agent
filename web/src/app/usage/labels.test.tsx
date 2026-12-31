@@ -10,11 +10,24 @@ import type {
   TurnTopicAction,
   UsageStatsReady,
 } from '@nexus/wire';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import {
+  act,
+  cleanup,
+  configure,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 
 import { UsagePage } from '@/app/usage/page';
 import { axeViolations } from '@/test/axe';
+
+// 等的是畫面，不是速度：機器忙的時候，出廠的 1 秒與一條 5 秒都不夠。
+configure({ asyncUtilTimeout: 10_000 });
+vi.setConfig({ testTimeout: 60_000 });
 
 /** 台北 2026-12-29 12:00。 */
 const AS_OF = Date.parse('2026-12-29T04:00:00Z');
@@ -198,8 +211,18 @@ const pressReady = async (name: string, scope: HTMLElement = document.body) => {
   );
   fireEvent.click(within(scope).getByRole('button', { name }));
 };
-/** 整頁載完才有，機器忙的時候超過出廠的 1 秒。 */
-const panel = () => screen.findByRole('region', { name: '補貼標籤' }, { timeout: 5_000 });
+/** 扣住做完動作之後的那 500 毫秒，機器再慢也還在裡面；回來的函式叫了才過去。 */
+function holdSettling(): () => void {
+  const real = globalThis.setTimeout;
+  const held: (() => void)[] = [];
+  const spy = vi
+    .spyOn(globalThis, 'setTimeout')
+    .mockImplementation(((run: () => void, ms?: number) =>
+      ms === 500 ? void held.push(run) : real(run, ms)) as typeof setTimeout);
+  onTestFinished(() => spy.mockRestore());
+  return () => act(() => held.splice(0).forEach((run) => run()));
+}
+const panel = () => screen.findByRole('region', { name: '補貼標籤' });
 
 async function open(onSignedOut = vi.fn()) {
   render(
@@ -362,6 +385,7 @@ describe('管理標籤', () => {
   test('做完那一刻清單往上補：連按的第二下不算到補上來的那一列，過半秒才收', async () => {
     list = [LEAVE, PAY];
     const dialog = await manage();
+    const settle = holdSettling();
     fireEvent.click(inside(dialog, '停用 請假'));
     await within(dialog).findByRole('button', { name: '恢復 請假' });
     // 「薪資」補到「請假」原本的位置。
@@ -371,17 +395,20 @@ describe('管理標籤', () => {
     expect(within(dialog).queryByText('請輸入標籤名稱。')).toBeNull();
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(actions()).toEqual([{ action: 'disable', topic: LEAVE }]);
+    settle();
     await pressReady('停用 薪資', dialog);
     await waitFor(() => expect(actions()).toHaveLength(2));
   });
 
   test('改名、挑併到哪一個也一樣：剛做完的半秒按了不算', async () => {
     const dialog = await manage();
+    const settle = holdSettling();
     fireEvent.click(inside(dialog, '合併 薪資'));
     const [target] = within(within(dialog).getByRole('group')).getAllByRole('button');
     fireEvent.click(target!);
     fireEvent.click(target!);
     await within(dialog).findByRole('button', { name: '解除合併 薪資' });
+    settle();
     await pressReady('改名 薪資', dialog);
     fireEvent.change(within(dialog).getByLabelText('標籤名稱'), { target: { value: '薪水' } });
     fireEvent.click(inside(dialog, '儲存'));
@@ -597,11 +624,8 @@ describe('補貼', () => {
     press(await screen.findByRole('button', { name: '補貼 12 題' }).then(() => '補貼 12 題'));
     await waitFor(async () => expect(await text()).toContain('補貼中：做到 0／12 題'));
     job = { ...JOB, counts: { ...NONE, labeled: 4, skipped: 1 } };
-    await waitFor(
-      async () => expect(await text()).toContain('補貼中：做到 5／12 題貼上 4 題、不用再貼 1 題'),
-      {
-        timeout: 3_000,
-      },
+    await waitFor(async () =>
+      expect(await text()).toContain('補貼中：做到 5／12 題貼上 4 題、不用再貼 1 題'),
     );
     // 換到檢索那一格也繼續問。
     tab('對話檢索');
@@ -612,7 +636,7 @@ describe('補貼', () => {
     job = { ...JOB, state: 'done', counts: { labeled: 9, skipped: 1, failed: 1, deleted: 1 } };
     preview = () => ({ ...PREVIEW, unlabeled: 1, relabel: 0, deleted: 0, open: 0 });
     stats = { ...STATS, asOf: AS_OF + 9, unlabeledTurns: 1 };
-    await screen.findByRole('button', { name: '補貼 1 題' }, { timeout: 3_000 });
+    await screen.findByRole('button', { name: '補貼 1 題' });
     expect(await text()).toBe(
       '補貼標籤上次補貼完成：12／12 題貼上 9 題、不用再貼 1 題、失敗 1 題、對話已刪除 1 題2026/12/23–2026/12/29，buyer 開始會送 1 次：未標記 1 題。補貼 1 題',
     );
@@ -621,7 +645,7 @@ describe('補貼', () => {
     tab('對話檢索');
     await waitFor(() => expect(searches()).toHaveLength(searched + 1));
     expect(searches().at(-1)!.body).toEqual(searches()[searched - 1]!.body);
-  }, 15_000);
+  });
 
   test('停止：送那一份的 id；停了寫做了幾題，鈕換回補貼，焦點還在這一區', async () => {
     job = { ...JOB, counts: { ...NONE, labeled: 5 } };
@@ -739,10 +763,12 @@ describe('補貼', () => {
     job = { ...JOB, state: 'done' };
     await open();
     await screen.findByRole('button', { name: '補貼 12 題' });
+    const settle = holdSettling();
     press('補貼 12 題');
     fireEvent.click(await screen.findByRole('button', { name: '停止補貼' }));
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(commands()).toHaveLength(1);
+    settle();
     await pressReady('停止補貼');
     fireEvent.click(await screen.findByRole('button', { name: '補貼 12 題' }));
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -755,7 +781,7 @@ describe('補貼', () => {
     const elsewhere = screen.getByRole('tab', { name: '統計' });
     elsewhere.focus();
     job = { ...JOB, state: 'done' };
-    await screen.findByRole('button', { name: '補貼 12 題' }, { timeout: 3_000 });
+    await screen.findByRole('button', { name: '補貼 12 題' });
     expect(document.activeElement).toBe(elsewhere);
   });
 
@@ -839,7 +865,7 @@ describe('補貼', () => {
     render(<UsagePage fetch={slow} onSignedOut={vi.fn()} />);
     await screen.findByRole('button', { name: '停止補貼' });
     late = true;
-    await waitFor(() => expect(late).toBe(false), { timeout: 3_000 });
+    await waitFor(() => expect(late).toBe(false));
     press('停止補貼');
     await screen.findByText(/^已停止/u);
     answer(Response.json({ enabled: true, job: JOB }));
@@ -866,7 +892,7 @@ describe('補貼', () => {
     job = { ...JOB, state: 'done', from: AS_OF - 12 * 3_600_000, to: AS_OF - 12 * 3_600_000 + DAY };
     await open();
     expect(await text()).toContain('完成：0／12 題2026/12/29，buyer 開始正在算要送幾題…');
-    await screen.findByRole('button', { name: '補貼 12 題' }, { timeout: 3_000 });
+    await screen.findByRole('button', { name: '補貼 12 題' });
   });
 
   test('讀不到進度、登入失效：說得出來、走登出', async () => {

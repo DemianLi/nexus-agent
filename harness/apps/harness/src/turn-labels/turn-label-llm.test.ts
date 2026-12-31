@@ -1275,6 +1275,8 @@ describe('新題先走', () => {
       forever(),
     );
     expect(outcomes).toEqual([[start.seq, 'labeled']]);
+    // 新題還在貼：等它收完，暫存目錄才刪得掉。
+    await opened.attachment.detach();
   });
 
   it('名額目錄建不起來：記失敗、講原因，不會一直重試', async () => {
