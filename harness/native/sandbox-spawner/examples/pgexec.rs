@@ -12,7 +12,7 @@ fn main() {
     assert!(!argv.is_empty(), "用法：pgexec <程式> [參數]...");
     let mut ptrs: Vec<*const libc::c_char> = argv.iter().map(|arg| arg.as_ptr()).collect();
     ptrs.push(std::ptr::null());
-    // SAFETY：fork 之後子行程只做 setpgid、execv（async-signal-safe）；ptrs 以 NULL 結尾，指到的 CString 活到 exec。
+    // SAFETY: 這支程式是單執行緒，fork 的當下沒有別的執行緒握著鎖，子行程印錯誤訊息也不會卡住。`status` 是這個 frame 上可寫的 `c_int`；`ptrs` 以 NULL 結尾，指到的 `CString` 都由 `argv` 持有，活到 exec。
     unsafe {
         let child = libc::fork();
         if child < 0 {

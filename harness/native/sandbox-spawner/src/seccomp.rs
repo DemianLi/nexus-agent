@@ -135,7 +135,7 @@ pub fn install() -> Result<usize, std::io::Error> {
         len: prog.len() as u16,
         filter: prog.as_ptr() as *mut sock_filter,
     };
-    // SAFETY：prctl 只讀 fprog 指到的陣列，prog 在呼叫期間存活。
+    // SAFETY: `fprog` 的指標與長度都出自 `prog`；核心在 `prctl` 裡就把指令複製走，`prog` 與 `fprog` 都活到那之後。
     unsafe {
         if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 {
             return Err(std::io::Error::last_os_error());

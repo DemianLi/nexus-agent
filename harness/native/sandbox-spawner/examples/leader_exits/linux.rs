@@ -33,14 +33,14 @@ fn member(file: &str) -> ! {
     let tmp = format!("{file}.tmp");
     std::fs::write(&tmp, std::process::id().to_string()).expect("寫 pid 檔");
     std::fs::rename(&tmp, file).expect("改名");
-    // SAFETY：`exit` 只結束呼叫的這條執行緒；工作執行緒握著行程。
+    // SAFETY: `SYS_exit` 只結束呼叫的這條執行緒，不回來、也不解構；工作執行緒沒有借用這條執行緒的任何東西。
     unsafe { libc::syscall(libc::SYS_exit, 0) };
     unreachable!("exit 不會回來")
 }
 
 fn leader(file: &str) -> ! {
-    // SAFETY：只呼叫 setsid；失敗（已經是組長）就不往下，免得成員落在別的 session。
     assert!(
+        // SAFETY: `setsid` 沒有參數；失敗（已經是組長）就不往下，免得成員落在別的 session。
         unsafe { libc::setsid() } > 0,
         "setsid：{}",
         std::io::Error::last_os_error()
@@ -53,7 +53,7 @@ fn leader(file: &str) -> ! {
         .spawn()
         .expect("起 member");
     loop {
-        // SAFETY：只是等訊號。
+        // SAFETY: `pause` 沒有參數，只等訊號。
         unsafe { libc::pause() };
     }
 }
