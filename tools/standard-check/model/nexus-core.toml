@@ -566,7 +566,7 @@ at = [".github/scripts/test_guardrail_triggers.py"]
 view = "觸發規則"
 goal = "規範說的護欄時機與 CI 的觸發規則一致"
 covers = ["FM-G1"]
-canary = [".github/scripts/test_guardrail_triggers.py：BadSamples"]
+canary = [".github/scripts/test_guardrail_triggers.py：BadWorkflow 與 BadClaims"]
 oracle = "ci-triggers.toml 裡手寫的時機"
 
 # ─────────────────────────────────────────────

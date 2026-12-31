@@ -32,7 +32,8 @@ DETECT_STEP = '有沒有改到護欄規範'
 
 TRIGGER_KEYS = {'guardrail': str, 'path': str, 'feature_pr': bool, 'full': bool, 'job': str, 'test': str, 'note': str}
 TEST_FILE_RE = re.compile(r'\.test\.tsx?$|/tests/\w+\.rs$|/(test|check)_\w+\.py$')
-TOKEN_RE = re.compile(r"\s*(?:(?P<op>\(|\)|&&|\|\|)|(?P<name>[\w.-]+)\s*==\s*'(?P<value>[^']*)')\s*")
+TOKEN_RE = re.compile(r"\s*(?:(?P<op>\(|\)|&&|\|\|)|(?P<name>[\w.-]+)\s*==\s*'(?P<value>[^']*)')")
+TOP_KEYS = {'name', 'on', 'permissions', 'concurrency', 'jobs'}
 JOB_KEYS = {'name', 'needs', 'if', 'runs-on', 'timeout-minutes', 'steps', 'strategy', 'outputs'}
 
 SPAWNER_TS_RUN = next(s['run'] for s in EXPECTED['jobs']['sandbox-spawner']['steps'] if s.get('name') == SPAWNER_TS_STEP)
@@ -122,7 +123,7 @@ def part_problems(where: str, got: dict, steps: list[dict], want: dict) -> list[
     found = [
         f'{where}：步驟〈{s.get("name", s.get("uses"))}〉跟 guardrail_steps.yml 不同'
         for s in want['steps']
-        if steps.count(s) != 1
+        if s not in steps
     ]
     if got.get('strategy') != want.get('strategy'):
         found.append(f'{where}：strategy 跟 guardrail_steps.yml 不同')
@@ -132,12 +133,14 @@ def part_problems(where: str, got: dict, steps: list[dict], want: dict) -> list[
 
 
 def step_problems(flow: Workflow) -> list[str]:
-    found = []
+    # YAML 把 `on` 讀成 True。其他的鍵（`defaults`、`env`）會改掉每一步怎麼跑。
+    extra = {'on' if key is True else key for key in flow.ci} - TOP_KEYS
+    found = [f'ci.yml 最上層多了 {"、".join(sorted(extra))}'] if extra else []
     for name, want in EXPECTED['jobs'].items():
         job = flow.ci['jobs'].get(name, {'steps': []})
         found += part_problems(name, job, job['steps'], want)
-        if set(job) - JOB_KEYS:
-            found.append(f'{name}：多了 {"、".join(sorted(set(job) - JOB_KEYS))}')
+        if extra := set(job) - JOB_KEYS:
+            found.append(f'{name}：多了 {"、".join(sorted(extra))}')
     for name, want in EXPECTED['actions'].items():
         found += part_problems(f'action {name}', flow.actions[name], flow.actions[name]['runs']['steps'], want)
     return found
@@ -147,7 +150,7 @@ def job_runs(flow: Workflow, name: str, values: dict[str, str]) -> bool:
     job = flow.ci['jobs'][name]
     needs = job.get('needs', [])
     # 每一個都算，看不懂的 `if` 才不會因為別的 job 不跑就略過。
-    waits = [job_runs(flow, other, values) for other in ([needs] if isinstance(needs, str) else needs) if other != 'plan']
+    waits = [job_runs(flow, other, values) for other in ([needs] if isinstance(needs, str) else needs)]
     return ('if' not in job or evaluate(job['if'], values)) and all(waits)
 
 
@@ -356,9 +359,44 @@ class BadWorkflow(BadSample):
         self.jobs['static']['if'] = "needs.plan.outputs.mode == 'light'"
         self.assert_red('test_guardrail_triggers.py）：full 寫 True，CI 實際是 False')
 
+    def not_in_full(self) -> list[str]:
+        return sorted(line.split('（')[0] + ' ' + line.split('）')[0].rpartition('/')[2] for line in self.reds() if 'full 寫 True，CI 實際是 False' in line)
+
     def test_job_that_waits_for_one_that_does_not_run(self) -> None:
+        harness = [
+            'G-fmt-checks persistence-changes.test.ts',
+            'G-fmt-checks session-format-fixtures.test.ts',
+            'G-fmt-checks session-log-spec.test.ts',
+            'G-fmt-checks session-log-spec.test.ts',
+            'G-vec-session-log session-log-vectors.test.ts',
+        ]
         self.jobs['composition-bin']['if'] = "needs.plan.outputs.sharded == 'true'"
-        self.assert_red('session-log-vectors.test.ts）：full 寫 True，CI 實際是 False')
+        self.assertEqual(self.not_in_full(), harness)
+        packages = [
+            'G-fmt-checks session-format.test.ts',
+            'G-ts-closers conversation-replay.test.ts',
+            'G-ts-closers interrupted-turn.test.ts',
+            'G-vec-approval gate-rules.test.ts',
+            'G-vec-pair pair-protocol.test.ts',
+        ]
+        del self.jobs['test-packages']['if']
+        # `needs` 可以是一個名字，也可以是一串。
+        for needs in ('composition-bin', ['plan', 'composition-bin']):
+            with self.subTest(needs=needs):
+                self.jobs['test-packages']['needs'] = needs
+                self.assertEqual(self.not_in_full(), sorted(harness + packages))
+
+    def test_unreadable_job_that_a_skipped_one_waits_for(self) -> None:
+        self.jobs['test-harness']['if'] = "needs.plan.outputs.mode == 'light'"
+        self.jobs['composition-bin']['if'] = 'always()'
+        self.assert_red('session-log-vectors.test.ts）：full 算不出來')
+
+    def test_top_level_keys_that_change_how_steps_run(self) -> None:
+        for key in ('defaults', 'env'):
+            with self.subTest(key=key):
+                self.flow = copy.deepcopy(REAL)
+                self.flow.ci[key] = {}
+                self.assertEqual(self.reds(), [f'ci.yml 最上層多了 {key}'])
 
     def test_job_without_a_condition_always_runs(self) -> None:
         del self.jobs['sandbox-spawner']['if']
@@ -480,8 +518,94 @@ class BadClaims(BadSample):
             with self.subTest(row=row):
                 self.claims['not_in_ci'] = [{'guardrail': 'G-lease', **row}]
                 self.assertEqual(self.reds(), ['not_in_ci 每一列要有 guardrail 與 why'])
+        for name in ('G-nothing', 'G-interrupt-mark'):
+            self.claims['not_in_ci'] = [{'guardrail': 'G-lease', 'why': '靠審查'}, {'guardrail': name, 'why': '靠審查'}]
+            self.guardrail('G-interrupt-mark')['status'] = '計畫'
+            self.assertEqual(self.reds(), [f'{name}：模型裡沒有這條護欄，或還是計畫'])
         self.claims['not_in_ci'] = [{'guardrail': 'G-vec-pair', 'why': '靠審查'}]
         self.assert_red('G-vec-pair：不能同時有 trigger 與 not_in_ci')
+
+
+class Covers(unittest.TestCase):
+    def test_which_job_runs_which_test(self) -> None:
+        app, crate = 'harness/apps/harness/', CRATE
+        suites = (
+            'sandbox-spawner', 'git-sandbox', 'mcp-sandbox', 'kernel-file-lock', 'kernel-leaf',
+            'kernel-tree-commit', 'kernel-conformance', 'per-thread', 'cli-composition', 'serve-composition',
+        )
+        for test, expected in (
+            ('tools/standard-check/tests/canaries.rs', ['plan']),
+            ('tools/standard-check/tests/common/a.rs', []),
+            ('tools/standard-check/tests/canaries_rs', []),
+            ('.github/scripts/check_docs_layout.py', ['plan']),
+            ('.github/scripts/check_docs_layout_py', []),
+            ('.github/scripts/check_md_links.py', []),
+            ('_github/scripts/check_docs_layout.py', []),
+            ('.github/scripts/test_a.py', ['static']),
+            ('.github/scripts/test_a_py', []),
+            ('_github/scripts/test_a.py', []),
+            ('.github/scripts/test_a/b.py', []),
+            ('harness/packages/a/src/b.test.ts', ['test-packages']),
+            ('harness/packages/a/src/b.test.tsx', ['test-packages']),
+            ('harness/packages/a/src/b.ts', []),
+            ('harness/packages/a/src/b_test.ts', []),
+            ('harness/packages/a/src/b.test_ts', []),
+            ('harness/packages/b.test.ts', []),
+            ('harness/packages//b.test.ts', []),
+            (f'{app}src/a.test.ts', ['test-harness']),
+            (f'{app}src/a.test.tsx', ['test-harness']),
+            (f'{app}src/a.ts', []),
+            (f'{app}src/a_test.ts', []),
+            (f'{app}src/a.test_ts', []),
+            (f'{app}src/kernel-leaf.test.ts', ['test-harness']),
+            (f'{app}src/kernel-leaf_integration.test.ts', ['test-harness']),
+            (f'{app}src/a/kernel-leaf.integration.test.ts', ['test-harness']),
+            *((f'{app}src/{suite}.integration.test.ts', ['sandbox-spawner']) for suite in suites),
+            (f'{app}src/kernel-leaf.integration.approval.test.tsx', ['sandbox-spawner']),
+            (f'{app}src/kernel-leaf.integration.fixture.ts', []),
+            (f'{app}src/kernel-leaf.integration.a_test.ts', []),
+            (f'{app}src/kernel-leaf.integration.test_ts', []),
+            (f'{crate}host/tests/a.rs', ['sandbox-spawner']),
+            (f'{crate}tests/a.rs', ['sandbox-spawner']),
+            (f'{crate}tests/a_rs', []),
+            (f'{crate}host/tests/common/a.rs', []),
+            (f'{crate}host/src/a.rs', []),
+        ):
+            with self.subTest(test=test):
+                self.assertEqual([job for job, pattern in COVERS.items() if re.fullmatch(pattern, test)], expected)
+
+    def test_what_counts_as_a_test_file(self) -> None:
+        for path, expected in (
+            ('a/b.test.ts', True), ('a/b.test.tsx', True), ('a/tests/b.rs', True), ('a/test_b.py', True), ('a/check_b.py', True),
+            ('a/b.ts', False), ('a/b_test.ts', False), ('a/b.test_ts', False), ('a/b.test.ts.md', False), ('a/tests/common/b.rs', False),
+            ('a/src/b.rs', False), ('a/tests/b_rs', False), ('a/tests/b.rs.md', False), ('a/my_test_b.py', False), ('a/test_b_py', False),
+            ('a/test_b/c.py', False), ('a/test_b.py.md', False),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(bool(TEST_FILE_RE.search(path)), expected)
+
+
+class LightTests(unittest.TestCase):
+    def test_selected_and_sharded(self) -> None:
+        # 真的樹上選得到這些測試時都有分片，沒分片的情況只有這裡看得到。
+        row = {'job': 'test-packages', 'path': 'a', 'test': 'harness/packages/a/b.test.ts'}
+        outputs = plan_ci.plan(['harness/packages/a/b.ts'], 'pull_request', 'develop')
+        stopped = copy.deepcopy(REAL)
+        stopped.ci['jobs']['test-light']['if'] = "needs.plan.outputs.sharded == 'no'"
+        for tests, sharded, flow, expected in (
+            ({row['test']}, False, stopped, True),
+            ({row['test']}, True, stopped, False),
+            ({row['test']}, True, REAL, True),
+            (set(), False, REAL, False),
+        ):
+            with self.subTest(tests=tests, sharded=sharded), mock.patch(f'{__name__}.light_scope', return_value=(tests, sharded)):
+                self.assertEqual(runs(flow, row, outputs), expected)
+
+    def test_scope_says_whether_it_is_sharded(self) -> None:
+        for tests, sharded in (({'harness/packages/a': ['b.test.ts']}, False), ({'harness/apps/harness': ['b.test.ts']}, True)):
+            with self.subTest(tests=tests), mock.patch.object(plan_ci, 'light_scope', return_value={'tests': tests}):
+                (directory, _), = tests.items()
+                self.assertEqual(light_scope.__wrapped__('a'), ({f'{directory}/b.test.ts'}, sharded))
 
 
 class Conditions(unittest.TestCase):
@@ -494,6 +618,10 @@ class Conditions(unittest.TestCase):
             ("(a == '1' || b == '1') && b == '1'", False),
             ("b == '1' || a == '1'", True),
             ("a == '1' && b == '0'", True),
+            ("b == '1' && a == '1'", False),
+            ("a == ''", False),
+            ("a == '1 2'", False),
+            ("a=='1'&&b=='0'", True),
         ):
             with self.subTest(condition=condition):
                 self.assertEqual(evaluate(condition, values), expected)
