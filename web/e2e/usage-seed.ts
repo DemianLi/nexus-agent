@@ -52,6 +52,8 @@ export interface Turn {
   readonly reply: string;
   readonly topics?: readonly string[];
   readonly status?: string;
+  /** 貼的那一刻的清單版本；省略是 1。 */
+  readonly topicsVersion?: number;
   /** 省略是跑完。 */
   readonly ending?: 'failed' | 'aborted';
 }
@@ -93,7 +95,7 @@ export async function logWriter(
       events.push({ type, seq: events.length, time: at + events.length, data });
       return events.length - 1;
     };
-    const asked = turns.map(({ ask, reply, topics, status, ending }) => {
+    const asked = turns.map(({ ask, reply, topics, status, topicsVersion = 1, ending }) => {
       const seq = add('turn/start', { kind: 'message', text: ask });
       const modelCall = add('model/start', {});
       add('model/end', { modelCall });
@@ -120,7 +122,7 @@ export async function logWriter(
           topic: topics[0],
           ...(topics.length > 1 && { topics }),
           status: status ?? 'answered',
-          topicsVersion: 1,
+          topicsVersion,
         });
       }
       return seq;

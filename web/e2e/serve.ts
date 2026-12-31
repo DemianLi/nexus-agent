@@ -19,6 +19,7 @@ import { onTestFinished } from 'vitest';
  *   `harness/packages/nexus-plugin-model-script/src/index.ts` 檔頭。呼叫方可在前面多接幾列（`extraRows`）。
  * - **不比呼叫端活得久**：serve 經 harness 的看守程式（`serve-leash.mjs`，用路徑執行、不 import）起。呼叫端行程結束、
  *   父行程不在了（vitest 主行程被殺）或在一支測試裡起的那支測試結束（含逾時），serve 都收掉。
+ * - **真模型那條路**：給了 `liveBaseUrl` 就帶 `--live`，只收本機（`127.0.0.1`）的假端點，金鑰是寫死的假值；要旁路模型（每輪標籤）的測試才用。
  * - **零憑證**：子行程（帳號 CLI 與 serve）的環境只有 `PATH` 與暫存的 `HOME`、
  *   `NEXUS_AGENT_HOME`，不繼承呼叫端的環境；cwd 與 home 都是暫存目錄，讀不到任何 `.env`，key 進不來。模型是行程內的腳本，不打模型端點。
  * - **行程模型**：跑 e2e 的環境設了 `NEXUS_E2E_PROCESS_MODEL=per-thread` 就用 per-thread 起（#2341，只在 Linux
@@ -116,6 +117,19 @@ function scriptRows(turns: readonly ScriptTurn[]): string {
 `;
 }
 
+/** 帶 `--live` 時的假金鑰與設定列：端點只能在本機，失敗不重試。 */
+const FAKE_LIVE_KEY = 'nvapi-fake-for-e2e';
+function liveRows(baseUrl: string): string {
+  if (new URL(baseUrl).hostname !== '127.0.0.1') {
+    throw new Error(`e2e 的 --live 只准打本機的假端點，收到 ${baseUrl}`);
+  }
+  return `- id: live-model
+  config:
+    baseUrl: ${JSON.stringify(baseUrl)}
+    retryPolicy: { mode: normal, maxRetries: 0 }
+`;
+}
+
 /** 起 serve 的命令列參數（serve 腳本起，`node` 之後的部分）、patch 檔的內容，與起動之前要不要先建 home。 */
 export interface E2eServeInvocation {
   readonly args: readonly string[];
@@ -143,6 +157,7 @@ export function e2eServeInvocation(options: {
   readonly prepareHome: boolean;
   readonly patchPath: string;
   readonly env: Readonly<Record<string, string | undefined>>;
+  readonly liveBaseUrl?: string | undefined;
 }): E2eServeInvocation {
   const loop = options.env.NEXUS_E2E_AGENT_LOOP ?? '';
   if (loop !== '' && loop !== 'langgraph' && loop !== 'native') {
@@ -157,8 +172,11 @@ export function e2eServeInvocation(options: {
     '--patch',
     options.patchPath,
     ...(loop === '' ? [] : ['--agent-loop', loop]),
+    ...(options.liveBaseUrl === undefined ? [] : ['--live']),
   ];
-  const rows = `${options.extraRows}${scriptRows(options.turns)}`;
+  const modelRows =
+    options.liveBaseUrl === undefined ? scriptRows(options.turns) : liveRows(options.liveBaseUrl);
+  const rows = `${options.extraRows}${modelRows}`;
   const composition = options.env.NEXUS_E2E_COMPOSITION ?? '';
   if (composition !== '' && composition !== '1') {
     throw new Error(`NEXUS_E2E_COMPOSITION 只認 1（或不設），收到 ${JSON.stringify(composition)}`);
@@ -197,8 +215,13 @@ ${composition === '1' ? '    composition: true\n' : ''}${rows}`,
 }
 
 /** 子行程的整份環境。 */
-function childEnv(home: string, harnessHome: string): Record<string, string | undefined> {
+function childEnv(
+  home: string,
+  harnessHome: string,
+  live = false,
+): Record<string, string | undefined> {
   return {
+    ...(live && { NVIDIA_API_KEY: FAKE_LIVE_KEY }),
     PATH: process.env.PATH,
     HOME: home,
     NEXUS_AGENT_HOME: harnessHome,
@@ -218,6 +241,7 @@ function exited(child: ChildProcess): Promise<void> {
  * @param extraRows - 接在腳本前面的 patch 列（YAML 頂層清單項目，換行結尾），例如改 `host-tools` 那一列。
  * @param prepareHome - serve 起動之前在它的 home 裡放檔，例如嵌入身分對應表。目錄已經建好。
  * @param accounts - 多建哪些帳號。沒給就只建 {@link E2E_ACCOUNT}。
+ * @param liveBaseUrl - 本機假端點的 OpenAI 相容網址；給了就走真模型那條路，`turns` 不用。
  * @returns serve 的網址、serve 的 home、子行程輸出、重起與收尾函式。起不來（逾時或先結束）、patch 有列沒套上、或模型不是腳本就拋，錯誤訊息帶起動日誌。
  *   `NEXUS_E2E_PROCESS_MODEL` 不是 `per-thread`／空、`NEXUS_E2E_AGENT_LOOP` 不是 `langgraph`／`native`／空，或 per-thread 卻沒給
  *   `NEXUS_SUPERVISOR_BIN`，也拋（見 {@link e2eServeInvocation}）。
@@ -227,8 +251,9 @@ export function startE2eServe(
   extraRows = '',
   prepareHome?: (home: string) => Promise<void>,
   accounts?: E2eAccounts,
+  liveBaseUrl?: string,
 ): Promise<E2eServe> {
-  return startE2eServeFrom(SHIPPED_ENTRY, turns, extraRows, prepareHome, accounts);
+  return startE2eServeFrom(SHIPPED_ENTRY, turns, extraRows, prepareHome, accounts, liveBaseUrl);
 }
 
 /** 同 {@link startE2eServe}，起哪兩支腳本、等網址多久由呼叫方給。 */
@@ -238,6 +263,7 @@ export async function startE2eServeFrom(
   extraRows = '',
   prepareHome?: (home: string) => Promise<void>,
   accounts: E2eAccounts = {},
+  liveBaseUrl?: string,
 ): Promise<E2eServe> {
   const dir = mkdtempSync(join(tmpdir(), 'nexus-web-e2e-'));
   let closed = false;
@@ -268,6 +294,7 @@ export async function startE2eServeFrom(
       prepareHome: prepareHome !== undefined,
       patchPath: patch,
       env: process.env,
+      liveBaseUrl,
     });
     const args = built.args.with(built.args.indexOf(SERVE), entry.serve);
     return { ...built, args };
@@ -292,7 +319,7 @@ export async function startE2eServeFrom(
     }
     const leash = spawn(process.execPath, [LEASH, ...next.args], {
       cwd: dir,
-      env: childEnv(home, harnessHome),
+      env: childEnv(home, harnessHome, liveBaseUrl !== undefined),
       // 自成一組：呼叫端整組被殺時看守程式要活下來收 serve。
       detached: true,
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -308,7 +335,7 @@ export async function startE2eServeFrom(
     };
     leash.stdout.on('data', collect);
     leash.stderr.on('data', collect);
-    return await listeningUrl(leash, entry.startTimeoutMs);
+    return await listeningUrl(leash, entry.startTimeoutMs, liveBaseUrl !== undefined);
   };
   const restart = async (script: readonly ScriptTurn[]): Promise<string> => {
     const next = invoke(script);
@@ -345,7 +372,7 @@ export async function startE2eServeFrom(
 }
 
 /** 等子行程的起動日誌印出它在哪個網址；patch 有列沒套上、模型不是腳本、逾時或先結束就拋，訊息帶起動日誌。 */
-function listeningUrl(child: ChildProcess, waitMs: number): Promise<string> {
+function listeningUrl(child: ChildProcess, waitMs: number, live: boolean): Promise<string> {
   let log = '';
   return new Promise<string>((resolve, reject) => {
     const timer = setTimeout(
@@ -360,7 +387,7 @@ function listeningUrl(child: ChildProcess, waitMs: number): Promise<string> {
       clearTimeout(timer);
       const skipped = SKIPPED_PATCH.exec(log);
       if (skipped !== null) reject(new Error(`patch 有列沒套上（${skipped[0]}）：\n${log}`));
-      else if (model[1] !== SCRIPTED_MODEL) {
+      else if (!live && model[1] !== SCRIPTED_MODEL) {
         reject(new Error(`serve 起來了，模型卻不是腳本（${model[1]}）：\n${log}`));
       } else resolve(found[1]!);
     };
