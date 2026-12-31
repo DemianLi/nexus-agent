@@ -30,6 +30,8 @@ import {
 import { createSessionLogBudget } from '../session-log-budget.js';
 import { touchLater, useTempDirs } from '../temp-dirs.testkit.js';
 import { THREAD_DELETIONS_FILE, ThreadDeletions } from '../thread-deletion.js';
+import { labelableTurns } from '../turn-labels/turn-label-llm.js';
+import { needsLabel } from '../turn-labels/turn-label-events.js';
 import { extendLog, forkOf, seededRandom } from './random-logs.fixture.js';
 import { CWD, LogScript, rowsFromLog, rowsInTable, T0, writeLog } from './turn-stats.fixture.js';
 import type { HeaderFields } from './turn-stats.fixture.js';
@@ -1385,4 +1387,122 @@ it('列表說得出讀不懂的是哪一份，數目跟 unreadable 一致', asyn
   writeFileSync(home.log('a'), '{}\n');
   const listing = await openJsonlSessionStore({ directory: home.sessionsDir }).list();
   expect(listing).toMatchObject({ unreadable: 1, unreadableNames: ['a'] });
+});
+
+describe('該貼標籤的題目', () => {
+  const at = (running: readonly string[] = []): QueryMoment => ({
+    asOf: LATER,
+    running,
+    topics: [],
+  });
+  const labelAs = (
+    script: LogScript,
+    turnSeq: number,
+    topic: string,
+    topicsVersion: number,
+    type = 'turn/label',
+  ) =>
+    script.add(type, {
+      turnSeq,
+      topic,
+      status: 'answered',
+      topicsVersion,
+      ...(type !== 'turn/label' && { by: 'a' }),
+    });
+
+  it('沒有標籤的與要重貼的分開數；已刪除、還沒收尾、讀不了的不送，各數各的', async () => {
+    const home = new Home();
+    const table = home.open();
+    const script = new LogScript();
+    const none = script.answered('沒標籤', '答');
+    const other = script.answered('其他，舊的清單', '答');
+    labelAs(script, other, 'other', 1);
+    const fresh = script.answered('其他，新的清單', '答');
+    labelAs(script, fresh, 'other', 3);
+    const hit = script.answered('有主題', '答');
+    labelAs(script, hit, 'data', 1);
+    const fixed = script.answered('人工改成其他', '答');
+    labelAs(script, fixed, 'other', 1, 'turn/label-correction');
+    const both = script.answered('兩個主題，後面那個是其他', '答');
+    script.label(both, ['data', 'other']);
+    script.ask('還在跑');
+    home.write('a', script);
+    home.write('gone', script);
+    home.write('broken', script);
+    await table.sync();
+    await home.delete('gone');
+    await table.sync();
+    const backlog = (addedVersion?: number, unreadable: readonly string[] = ['broken']) =>
+      table.backlog(addedVersion === undefined ? {} : { addedVersion }, unreadable, at(['a']));
+    expect(backlog(3)).toEqual({
+      conversations: [{ threadId: 'a', turnSeqs: [none, other] }],
+      unlabeled: 1,
+      relabel: 1,
+      // 已刪除與讀不了的各有沒標籤、要重貼、跑到一半死掉的三題。
+      deleted: 3,
+      open: 1,
+      unreadable: 3,
+    });
+    // 清單從沒新增過：不重貼。
+    expect(backlog()).toMatchObject({ unlabeled: 1, relabel: 0, deleted: 2, unreadable: 2 });
+  });
+
+  it('範圍含起點、不含終點，也不含查的那一刻以後；最近有人問的對話在前', async () => {
+    const home = new Home();
+    const table = home.open();
+    for (const [id, now] of [
+      ['old', T0],
+      ['mid', T0 + 10],
+      ['new', T0 + 20],
+    ] as const) {
+      const script = new LogScript([], now, id);
+      script.ask('問');
+      script.end();
+      home.write(id, script);
+    }
+    await table.sync();
+    const ids = (query: Parameters<TurnTable['backlog']>[0], asOf = LATER) =>
+      table.backlog(query, [], { ...at(), asOf }).conversations.map(({ threadId }) => threadId);
+    expect(ids({})).toEqual(['new', 'mid', 'old']);
+    expect(ids({ from: T0 + 10, to: T0 + 20 })).toEqual(['mid']);
+    expect(ids({ to: LATER * 2 }, T0 + 20)).toEqual(['mid', 'old']);
+  });
+
+  it('隨機的對話與分叉：挑出來的跟「讀日誌、逐題問 needsLabel」一樣，分叉繼承來的不算', async () => {
+    const random = seededRandom(4657);
+    const home = new Home();
+    const table = home.open();
+    const expected: Record<string, readonly number[]> = {};
+    const add = (id: string, script: LogScript, inherited: number): void => {
+      home.write(id, script);
+      const turnSeqs = labelableTurns(script.events)
+        .map(({ turnSeq }) => turnSeq)
+        .filter((seq) => seq >= inherited && needsLabel(script.events, seq, 2));
+      if (turnSeqs.length > 0) expected[id] = turnSeqs;
+    };
+    for (let index = 0; index < 60; index += 1) {
+      const id = `r${String(index)}`;
+      const script = new LogScript([], T0 + index, id);
+      extendLog(script, random, 1 + Math.floor(random() * 6));
+      // 停在等人的最後一題還沒收尾，兩邊都不挑。
+      add(id, script, 0);
+      let parent = script;
+      for (const generation of ['f', 'ff']) {
+        const fork = forkOf(parent.events, random, `${id}${generation}`);
+        if (fork === undefined) break;
+        const inherited = fork.events.length;
+        extendLog(fork, random, 2);
+        add(`${id}${generation}`, fork, inherited);
+        parent = fork;
+      }
+    }
+    await table.sync();
+    const { conversations, unlabeled, relabel } = table.backlog({ addedVersion: 2 }, [], at());
+    expect(Object.fromEntries(conversations.map((each) => [each.threadId, each.turnSeqs]))).toEqual(
+      expected,
+    );
+    expect(unlabeled + relabel).toBe(Object.values(expected).flat().length);
+    expect(relabel).toBeGreaterThan(5);
+    expect(Object.keys(expected).filter((id) => id.endsWith('ff')).length).toBeGreaterThan(5);
+  });
 });
