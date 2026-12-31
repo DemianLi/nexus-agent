@@ -76,7 +76,9 @@ export interface LoadedLabelThread {
  * @param load - 載入那條 thread；不存在、已刪除、是子代理的會話時回 `undefined`，在但建不起來時回 `unavailable` 或 `cannot_open`（見 {@link BackfillResult}）。
  */
 export function createLocalTurnLabelWriter(
-  load: (threadId: string) => Promise<LoadedLabelThread | 'unavailable' | 'cannot_open' | undefined>,
+  load: (
+    threadId: string,
+  ) => Promise<LoadedLabelThread | 'unavailable' | 'cannot_open' | undefined>,
 ): TurnLabelWriter {
   return {
     async correct(threadId, input) {
