@@ -129,7 +129,7 @@ fn executable(path: &Path) -> bool {
     let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
         return false;
     };
-    // SAFETY：`path` 是 NUL 結尾的 C 字串，`access` 只讀它。
+    // SAFETY: `path` 是以 NUL 結尾的 `CString`，`access` 只讀它。
     unsafe { libc::access(path.as_ptr(), libc::X_OK) == 0 }
 }
 

@@ -551,7 +551,7 @@ fn the_host_raises_its_open_file_soft_limit_to_the_hard_limit() {
         .arg(dir.join("host.sock"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped());
-    // SAFETY：fork 之後只做 getrlimit／setrlimit 兩個系統呼叫，不配置記憶體、不拿鎖。
+    // SAFETY: 閉包在 fork 之後只做 `getrlimit`、`setrlimit` 兩個系統呼叫，不配置記憶體、不拿鎖；`rlimit` 只有整數欄位，全零是合法的值。
     unsafe {
         cmd.pre_exec(|| {
             let mut limit: libc::rlimit = std::mem::zeroed();
@@ -584,7 +584,7 @@ fn the_host_raises_its_open_file_soft_limit_to_the_hard_limit() {
 
 /// 測試行程要開上千條連線：軟上限拉到硬上限（宿主自己會拉）。
 fn raise_fd_limit() {
-    // SAFETY：rlimit 是純資料，全零合法；只改自己的 RLIMIT_NOFILE。
+    // SAFETY: `rlimit` 只有整數欄位，全零是合法的值；`limit` 活過兩個呼叫，改的是這個行程自己的上限。
     unsafe {
         let mut limit: libc::rlimit = std::mem::zeroed();
         assert_eq!(libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit), 0);

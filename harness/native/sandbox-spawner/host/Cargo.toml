@@ -5,6 +5,9 @@ edition = "2021"
 publish = false
 license = "MIT"
 
+[lints]
+workspace = true
+
 [dependencies]
 nexus-sandbox-spawner = { path = ".." }
 libc = "=0.2.191"

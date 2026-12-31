@@ -67,7 +67,7 @@ fn cpu_ticks(pid: u32) -> u64 {
 }
 
 fn kill(pid: u32, signal: i32) {
-    // SAFETY：只送訊號。
+    // SAFETY: `kill` 只收整數，不碰記憶體；送給誰由呼叫端負責，都是測試自己起的行程。
     unsafe { libc::kill(pid as i32, signal) };
 }
 
@@ -220,7 +220,7 @@ impl Harness {
         cmd.envs(options.env.iter().map(|(name, value)| (name, value)));
         if let Some(value) = options.oom_score_adj {
             let bytes = value.to_string().into_bytes();
-            // SAFETY：fork 之後只做系統呼叫，`bytes` 在 fork 之前就配置好。
+            // SAFETY: 閉包在 fork 之後只做 `open`、`write`、`close`，不配置記憶體；路徑是以 NUL 結尾的字面值，`bytes` 在 fork 之前就配置好、由閉包持有。
             unsafe {
                 cmd.pre_exec(move || {
                     let fd = libc::open(c"/proc/self/oom_score_adj".as_ptr(), libc::O_WRONLY);
@@ -238,21 +238,22 @@ impl Harness {
         let mut stderr_read = None;
         let stderr = if options.piped_stderr {
             let mut fds = [0; 2];
-            // SAFETY：拿一對新的 pipe。
+            // SAFETY: `fds` 正好是 `pipe2` 要寫的兩個 `c_int`。
             assert_eq!(unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) }, 0);
-            // SAFETY：兩端都是剛拿到的，各交給一個擁有者。
+            // SAFETY: `fds[0]` 是 `pipe2` 剛開的讀端，沒有別人持有，交給 `File`。
             stderr_read =
                 Some(unsafe { <std::fs::File as std::os::fd::FromRawFd>::from_raw_fd(fds[0]) });
+            // SAFETY: `fds[1]` 是 `pipe2` 剛開的寫端，沒有別人持有，交給 `Stdio`。
             Stdio::from(unsafe {
                 <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fds[1])
             })
         } else if options.broken_stderr {
             let mut fds = [0; 2];
-            // SAFETY：拿一對新的 pipe，讀端當場關掉。
+            // SAFETY: `fds` 正好是 `pipe2` 要寫的兩個 `c_int`。
             assert_eq!(unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) }, 0);
-            // SAFETY：fds 是剛拿到的。
+            // SAFETY: `fds[0]` 是 `pipe2` 剛開的讀端，沒有別人持有，關了就不再用。
             unsafe { libc::close(fds[0]) };
-            // SAFETY：寫端交給 Stdio 擁有。
+            // SAFETY: `fds[1]` 是 `pipe2` 剛開的寫端，沒有別人持有，交給 `Stdio`。
             Stdio::from(unsafe {
                 <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fds[1])
             })
@@ -1623,7 +1624,7 @@ fn a_whole_tree_frozen_past_the_limit_is_not_stalled() {
     let socket = h.up("a");
     let a = logged_pid(&socket, "pid");
     kill(h.pid(), libc::SIGSTOP);
-    // SAFETY：只送訊號，對 a 的群組。
+    // SAFETY: `kill` 只收整數。`a` 是監督行程起的對話行程，還活著，組號就是它的 pid。
     unsafe { libc::kill(-a, libc::SIGSTOP) };
     // 只比 N 多一點：監督行程的 poll 不是最多等 N 的四分之一的話，准許等的時間會蓋掉大半的停頓，比准許的晚不到 N 的一半，認不出自己被停住過。
     std::thread::sleep(Duration::from_millis(2_300));
@@ -1635,7 +1636,7 @@ fn a_whole_tree_frozen_past_the_limit_is_not_stalled() {
         "{}",
         supervisor_stderr(&h)
     );
-    // SAFETY：同上。
+    // SAFETY: `kill` 只收整數。`a` 停著，監督行程還沒收屍，組號不會被重用。
     unsafe { libc::kill(-a, libc::SIGCONT) };
     // 超過 stall：歸零沒做、或 a 的沉默沒有重新起算的話，這段時間裡就會被判 stalled。
     std::thread::sleep(Duration::from_millis(2_100));
@@ -1673,7 +1674,7 @@ fn freeze_with_the_supervisor_stopped_at(hook: &'static str) {
     let socket = h.up("a");
     let a = logged_pid(&socket, "pid");
     // 先停 a：監督行程停下來時，管線裡幾乎不會留著它還沒讀的心跳（只剩寫 marker 時它正好在處理事件的那個窗口）。a 不出聲之後監督行程最晚 stall 的四分之一醒一次，那一輪走到 hook 就停。
-    // SAFETY：只送訊號，對 a 的群組。
+    // SAFETY: `kill` 只收整數。`a` 是監督行程起的對話行程，還活著，組號就是它的 pid。
     unsafe { libc::kill(-a, libc::SIGSTOP) };
     std::fs::write(&marker, b"").unwrap();
     assert!(
@@ -1688,7 +1689,7 @@ fn freeze_with_the_supervisor_stopped_at(hook: &'static str) {
         "{}",
         supervisor_stderr(&h)
     );
-    // SAFETY：同上。
+    // SAFETY: `kill` 只收整數。`a` 停著，監督行程還沒收屍，組號不會被重用。
     unsafe { libc::kill(-a, libc::SIGCONT) };
     // 超過 stall：a 的沉默沒有重新起算的話，這段時間裡就會被判 stalled。
     std::thread::sleep(Duration::from_millis(2_100));
@@ -5314,7 +5315,7 @@ struct SessionLeader(Child);
 impl Drop for SessionLeader {
     fn drop(&mut self) {
         let pid = self.0.id() as i32;
-        // SAFETY：只送訊號給這個測試自己起的行程與它那一組。
+        // SAFETY: `kill` 只收整數。領頭由 `self.0` 持有、下面才收屍，它的 pid 與組號不會被重用。
         unsafe {
             libc::kill(-pid, libc::SIGKILL);
         }
@@ -5556,7 +5557,7 @@ fn p1_a_failing_poll_still_sweeps_the_host_session() {
 
 /// 收屍等不到時到期限就結束，結束碼仍是 1。測試用 `ptrace` 接住 `traced`：它被殺之後的殭屍要等追蹤者收過，監督行程的 `waitid` 才看得到。
 fn assert_gives_up_on(mut h: Harness, trigger: &Path, traced: i32) {
-    // SAFETY：只附著到測試自己的後代，不停住它。
+    // SAFETY: `PTRACE_SEIZE` 的位址與資料都是 0，不碰這個行程的記憶體；`traced` 是測試自己的後代，不停住它。
     let seized = unsafe { libc::ptrace(libc::PTRACE_SEIZE, traced, 0, 0) };
     assert_eq!(seized, 0, "{}", std::io::Error::last_os_error());
     let started = Instant::now();
@@ -5564,7 +5565,7 @@ fn assert_gives_up_on(mut h: Harness, trigger: &Path, traced: i32) {
     let code = h.wait_exit().code();
     let elapsed = started.elapsed();
     let mut status = 0;
-    // SAFETY：收掉追蹤中的殭屍，讓它回到原本的父行程手上。
+    // SAFETY: `status` 是這個 frame 上可寫的 `c_int`；`traced` 正由這條測試追蹤，收掉它的殭屍，讓它回到原本的父行程手上。
     unsafe { libc::waitpid(traced, &mut status, libc::__WALL) };
     assert_eq!(code, Some(1));
     // 早於期限結束的話，代表沒有等 `traced`，這支什麼都沒測到。
@@ -5866,7 +5867,7 @@ fn model_request_round_trip_and_supervisor_cpu() {
         }));
         let elapsed = started.elapsed();
         let ticks = cpu_ticks(h.pid()) - before;
-        // SAFETY：只讀常數。
+        // SAFETY: `sysconf` 只收整數，只讀常數。
         let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) } as f64;
         println!(
             "gate={gated} {} ；牆鐘 {:?}；監督行程 CPU {:.0} ms（每千次 {:.2} ms）",

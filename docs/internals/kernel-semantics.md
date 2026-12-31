@@ -21,6 +21,7 @@
 
 - 每次轉換送一筆狀態事件。
 - 依賴的服務都在、提供者都 Active、版本符合宣告的範圍，fiber 才會 apply；缺一個就停在 Pending。
+- **內核不解析範圍的字串。** 葉子把插件寫的 npm 範圍化成區間（`@nexus/sdk` 的 `versionIntervals`），`inject` 帶 `intervals`（每段 `[[主,次,修], [主,次,修] 或 null]`，大於等於前者、小於後者，`null` 是沒有上限）給內核比大小，`range` 是原字串，只寫進訊息。兩個都沒給是不限版本；`intervals` 是空陣列就什麼版本都不收；只給一個就拒收，不當成不限版本。有寫範圍（`*` 也算）而提供者沒有版本，算不符。
 - apply 失敗或逾時：這個 fiber 已經登記的 effect 全部收掉（回滾），停在 Failed，送一筆 `ApplyFailed`；自我停用同樣回滾並停在 Failed，送 `SelfDisabled`。這個 fiber 不會自己重來，照設定列掛上的，要救只能提交一棵再要這一列的樹，換一個候選頂替它（第 6 節）；不是照設定列掛上的不歸提交管，要換只能收掉再重掛。
 - 從沒啟用過的與 Failed 的 fiber 被收掉時，照樣經過 Unloading，收掉它們在啟用之前登記的 effect，再到 Disposed。
 - **設計（A1）**：保留這六態與 epoch，另加每個 fiber 的「裝載次數」，供診斷與重試預算用。TS 這一側的六態值表由 codegen 產生，取代 `harness/packages/nexus-sdk/src/conformance.ts:36-46` 那份抄來的 `FIBER_STATE`。
@@ -32,7 +33,7 @@
 ## 4. 服務與 uid（已合併；列 B1）
 
 - 服務以名稱登記、以型別取用；同名、同主體同時只能有一個提供者（別的主體各有一份，見下面〈綁定圖與擁有者〉）。每個實體帶一把服務鍵 `ServiceKey`（介面 id、版本、schema 雜湊；Rust 型別的服務由 `Service::NAME`、`VERSION`、`SCHEMA_HASH` 產生，後兩者沒寫就是 `0.0.0` 與空字串）。取用時先核鍵再核型別：介面 id 相同而版本或雜湊不同回 `ContractMismatch`（附雙方的鍵），鍵相同而型別不對回 `TypeMismatch`。
-- `Spec` 由內核複製後自己擁有，不要求 `'static`：編進執行檔的用 `Spec::fixed`（可放進 `static`），manifest 在執行期載入的用 `Spec::from_manifest`（缺 `name`、`inject` 缺 `service`、範圍寫法不合法、`events` 項不合法、`provides` 項不合法（名字空、重複、超過服務名上限、版本寫法不合法、多欄位）、不認得的欄位都拒絕）。codegen（#3028）不在這裡。
+- `Spec` 由內核複製後自己擁有，不要求 `'static`：編進執行檔的用 `Spec::fixed`（可放進 `static`），manifest 在執行期載入的用 `Spec::from_manifest`（缺 `name`、`inject` 缺 `service`、`range` 與 `intervals` 沒有一起給、區間格式不對、`events` 項不合法、`provides` 項不合法（名字空、重複、超過服務名上限、版本寫法不合法、多欄位）、不認得的欄位都拒絕）。codegen（#3028）不在這裡。
 - 每次 provide 產生一個新的 `uid`；消費者綁的是 uid，依賴它的 fiber 用 uid 判斷自己綁的實體還在不在。
 - 服務記錄目前 committed 了它的 fiber（`dependents`）；只要不是空的，提供者就不能收掉自己的 effect。
 - 讀 `inject` 沒宣告的服務回 `Undeclared`；宣告了但這個 fiber 現在沒有 committed 的實體回 `Inactive`。
@@ -52,13 +53,13 @@
 
 **能力授權（已合併；列 B3、B4、B6、B17；程式在 `kernel/grant.rs`）**：授權以字串為鍵（服務名、方法名），身分是呼叫它的 fiber，不發可以傳來傳去的 handle 值。
 
-- **政策表**（`Kernel::set_policy`）：誰（插件名加主體前綴，或宿主）能對哪個服務（可再限定提供者那一列）做什麼。沒裝時綁定與讀服務只看擁有者；裝了之後沒列到的一律拒絕，同一組有多列時取最前面那一列。只能在掛任何插件之前裝。綁定時、宿主讀服務時與每次 `authorize` 都查。
+- **政策表**（`Kernel::set_policy`）：誰（插件名加主體前綴，或宿主）能對哪個服務（可再限定提供者那一列）做什麼。沒裝時綁定與讀服務只看擁有者；裝了之後沒列到的一律拒絕，同一組有多列時取最前面那一列。只能在掛任何插件之前裝。綁定時、宿主讀服務時與每次 `authorize` 都查。宿主用 `Kernel::service` 讀服務，與 `Kernel::authorize`，由 [`kernel_policy_table.rs`](../../harness/native/sandbox-spawner/host/tests/kernel_policy_table.rs) 的 `every_small_policy_table_answers_like_the_model` 守著：只比准不准。插件名、服務名、提供者名、主體前綴與兩種樹形都是固定的一組，方法範圍也固定（第一列只准 `a`，第二列只准 `b`），在這裡面窮舉兩列以內的表；其他的名字、前綴、樹形、`Scope` 與三列以上的表沒有窮舉。宿主照名字取的 `Kernel::remote` 與 `Kernel::for_each_remote` 不在這條測試裡（#4713）。綁定時那一處由 [`kernel_grant.rs`](../../harness/native/sandbox-spawner/host/tests/kernel_grant.rs) 守著。
 - **綁定參數**：範圍 `Scope` 是方法、路徑前綴與具名配額，取代 `intercept`。`authorize(消費者, 服務名, 方法)` 通過時把這次呼叫的範圍交回呼叫它的人；把範圍送到提供者手上還沒接。方法在範圍外回 `Denied`、送一筆 `AccessDenied`。
 - **比到哪裡**：只有走 `authorize` 的呼叫比到方法。`Cx::service` 與宿主的 `Kernel::service_for` 拿到的是型別值，授權單位是整個服務；宿主的 `Remote` 呼叫分派與葉子橋還沒接 `authorize`。
 - **子插件**：政策表只認宿主組出來的列（往上每一層都是根或 group）。插件掛的子插件（包括它 `load` 的列）只有父用 `Cx::delegate` 明確給它的授權；它自己宣告的 `inject` 在裝了政策表時綁不到；`authorize` 對它不論有沒有裝政策表都只看委派。
-- **委派**：只給直接的子 fiber，範圍必須整個落在委派者的範圍裡，超出就整個拒絕、不取交集，回 `Denied` 並送 `AccessDenied`；成功送 `Delegated`。子的主體也要過擁有者檢查。每次使用沿委派鏈往上查：父的綁定沒了回 `Expired`。換掉給某個子 fiber 的委派時，它往下委派出去的一併失效，不會復活。
+- **委派**：只給直接的子 fiber，範圍必須整個落在委派者的範圍裡，超出就整個拒絕、不取交集，回 `Denied` 並送 `AccessDenied`；成功送 `Delegated`。子的主體也要過擁有者檢查。每次使用沿委派鏈往上查：父的綁定沒了回 `Expired`。換掉給某個子 fiber 的委派時，它往下委派出去的一併失效，不會復活。「只縮小」由 [`kernel_permission_sim.rs`](../../harness/native/sandbox-spawner/host/tests/kernel_permission_sim.rs) 的隨機模擬守著（第 14 節的 I6）。
 - **重新掛上之後**：只重起子 fiber（`Kernel::revoke`），父給它的委派還在，它往下給的沒了。父重起或換設定、提供者重起或換掉（隔一層的也是），底下的子都是新的 fiber，沒有任何授權，要重新委派。提交同一份設定不動，委派都還在。
-- **封住與撤銷**（`Kernel::seal(主體前綴)`；空路徑是整棵樹）：立即生效、不能解開，不等 `run`，也不走提交（提交可能回 `Busy`；設計 K12 說封住是期望樹的屬性，這裡先收成內核的狀態）。前綴底下持有的與指向它們的授權回 `Expired`；登記、接線、委派回 `Expired`；fiber 在之後的 `run` 卸載、不再 apply，進行中的 apply 取消。狀態分得開：重起中是 `Loading`／`Unloading`，已封住是 `Health::Sealed`。子插件與 group 的列是父的 effect，隨父收掉，所以留在樹上的是封住範圍裡最上層的列。晚到的葉子回報照版號丟棄（第 12 節）。
+- **封住與撤銷**（`Kernel::seal(主體前綴)`；空路徑是整棵樹）：立即生效、不能解開，不等 `run`，也不走提交（提交可能回 `Busy`；設計 K12 說封住是期望樹的屬性，這裡先收成內核的狀態）。前綴底下持有的與指向它們的授權回 `Expired`；登記、接線、委派回 `Expired`；fiber 在之後的 `run` 卸載、不再 apply，進行中的 apply 取消。狀態分得開：重起中是 `Loading`／`Unloading`，已封住是 `Health::Sealed`。子插件與 group 的列是父的 effect，隨父收掉，所以留在樹上的是封住範圍裡最上層的列。晚到的葉子回報照版號丟棄（第 12 節）。只封住委派者時，主體在前綴外的子也當下失效，由 [`kernel_policy_table.rs`](../../harness/native/sandbox-spawner/host/tests/kernel_policy_table.rs) 的 `sealing_only_the_delegator_expires_the_childs_grant_before_the_next_run` 守著。
 - 稽核走 `KernelEvent`（`AccessDenied`、`Delegated`、`Sealed`），不在只增紀錄裡。
 - 葉子的工具閘門只有 `gate(listener)`（#3465）：授權名單在 TS 宿主，不在這張政策表，答案只能讓判定更嚴；宣告式規則表與 Rust 求值屬 #3415。C9 的易變欄位還沒做，改欄位的能力可以用同一套 `authorize` 表達。
 

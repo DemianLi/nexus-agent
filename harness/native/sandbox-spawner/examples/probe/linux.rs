@@ -21,9 +21,10 @@ fn report(ret: i64) {
 }
 
 fn socket(family: i32, kind: i32) -> i64 {
-    // SAFETY：建了就關。
+    // SAFETY: `socket` 只收整數，不碰記憶體。
     let fd = unsafe { libc::socket(family, kind, 0) };
     if fd >= 0 {
+        // SAFETY: `fd` 是上面剛開的，只有這裡持有，關了就不再用。
         unsafe { libc::close(fd) };
     }
     i64::from(fd)
@@ -32,7 +33,7 @@ fn socket(family: i32, kind: i32) -> i64 {
 pub fn main() {
     let args: Vec<String> = std::env::args().collect();
     let arg = |i: usize| args.get(i).cloned().unwrap_or_default();
-    // SAFETY：每一條都是單一系統呼叫，參數故意給不成立的值，只看過濾器會不會在核心處理前就擋下來。
+    // SAFETY: 給核心寫的指標（`sig`、`fds`）與給它讀的 `addr` 都指向活著、大小相符的本地值，`sockaddr_in` 全零合法；其餘的指標參數給空的或 -1，核心只會回錯，不會寫進這個行程。`clone` 沒帶共用記憶體的旗標，子行程馬上 `_exit`。`int 0x80` 只改 `rax`，不碰堆疊。
     unsafe {
         match arg(1).as_str() {
             "read" => report(std::fs::read(arg(2)).map(|_| 0).unwrap_or_else(|e| {

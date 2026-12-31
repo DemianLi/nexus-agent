@@ -123,6 +123,10 @@ export class StartupError extends PluginConfigError {
 export interface StartupAuditOptions {
   /** 帶了 `--live`：那時 `live-model` 那一列掉了也整個起不來。 */
   readonly live: boolean;
+  /**
+   * serve 啟動那一次：擋得住工具的列掉了照樣起來，讓管理員進得去修；每條對話開之前再判，那時不開。
+   */
+  readonly serveStartup?: true;
 }
 
 /**
@@ -137,7 +141,10 @@ export function auditStartupEntries(
   loaded: Pick<LoadedPluginConfig, 'dropped'>,
   options: StartupAuditOptions,
 ): void {
-  const required = withFatal(requiredIds(options), loaded.dropped);
+  const required =
+    options.serveStartup === true
+      ? requiredIds(options)
+      : withFatal(requiredIds(options), loaded.dropped);
   const count = loaded.dropped.filter((drop) => required.has(drop.id)).length;
   if (count > 0) {
     throw new StartupError(startupDiagnostic(loaded.dropped, required, count), loaded.dropped);
