@@ -455,7 +455,7 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 - 中途斷線時第一次馬上接，之後每次隔 1 秒，不看 server 給的 `retry:`。
 - server 正常收尾時，先等 `retry:`，第二次起再多等 1 秒。rmcp 用掉 `retry:` 就丟，所以 server 每一段都要重給才接得下去。只在開頭給一次的，第二次收尾就失敗。
 - 到了上限，那次呼叫回 `response stream closed before its final response`，不重送。
-- 舊協定有 session 時，另外那條沒有對應請求的串流也一樣，整代最多重開 10 次。之後 server 從這條送的訊息收不到。把呼叫的答案從這條送的 server，之後的呼叫都會逾時。
+- 舊協定有 session 時，另外那條沒有對應請求的串流跟呼叫的不同，沒給過 event id 也會重開。它照同一個上限，整代最多重開 10 次。之後 server 從這條送的訊息收不到。把呼叫的答案從這條送的 server，之後的呼叫都會逾時。
 
 ## 監督者
 
