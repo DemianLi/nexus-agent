@@ -6,19 +6,21 @@
  *
  * 一題（root 的 `turn/start {kind:'message'}`）收尾時排一次：收尾是那一題最後一輪的 `turn/end` 或 `turn/failed`。
  * 停在核准點的那一輪不算收尾（`interrupt/raised` 之後同一題會以 `resume` 輪續跑）；被下一題拋下的停頓題不在線上貼，留給補標；重啟不算拋下，續跑收尾時照常貼。
- * `goal`、`agent-message`、`subagent-settled` 輪背後沒有人，不貼；它們的回覆也不算進任何一題的回答。子代理的日誌不接（只接 root）。
+ * `goal`、`agent-message`、`subagent-settled` 輪背後沒有人，不貼；它們的回覆也不算任何一題的回答。子代理的日誌不接（只接 root）。
  *
  * **不拖慢主回覆**：分類在收尾之後才送；不佔主模型的請求名額（組裝端建模型時不給 `requestGate`），所以下一題的第一個字不用等它。
  * 同時在飛的分類請求數由全機名額（`./label-slots.ts`）管，排不到就等，等過 `timeoutMs` 就跳過、那一題留成未標記。
  *
  * ## 送什麼
  *
- * 一則 user 訊息，包成 JSON：使用中的主題（加上 `other`）、問題、回答（只取 root 助手訊息的文字區塊）。`maxInputBytes` 只管問題加回答：
- * 超過時先截掉回答的尾端，回答截光還是超過再截問題的尾端，並在 `turn/label-request` 記 `answerTruncated`、`questionTruncated`。**不進主模型的上下文**：不開一輪、不寫任何會進模型的紀錄。
+ * 一則 user 訊息，包成 JSON：使用中的主題（加上 `other`）、問題、回答。回答是最終回答：那一題最後一則有文字的 root 助手訊息
+ * （只取文字區塊，去掉頭尾空白後還有字），停在核准點又續跑的整題只取最後那一則。`maxInputBytes` 只管問題加回答：超過時先替回答保留
+ * 四分之一，問題拿剩下的，問題或回答用不完的給另一邊，兩個都從結尾截，並在 `turn/label-request` 記 `answerTruncated`、`questionTruncated`。
+ * **不進主模型的上下文**：不開一輪、不寫任何會進模型的紀錄。
  *
  * 失敗了的回答（`turn/failed`，或 `turn/end` 帶 `aborted`、`blocked`、`interrupted`）與沒有正常收尾的題目（停在核准點時被下一題拋下、跑到一半時重啟）
  * 以空回答送：主題照問題判，答了沒交給模型（空的就是沒答）。
- * `max-tokens`、`max-turns` 收尾的留著已經寫出來的那一段。
+ * `max-tokens`、`max-turns` 收尾的照樣有回答，取最後一則有文字的。
  *
  * ## 寫什麼
  *
@@ -99,7 +101,7 @@ const FAILED_END_KINDS: ReadonlySet<string> = new Set(['aborted', 'blocked', 'in
 export function labelableTurns(events: readonly SessionEvent[]): readonly LabelableTurn[] {
   const turns: LabelableTurn[] = [];
   let open:
-    { seq: number; time: number; question: string; parts: string[]; paused: boolean } | undefined;
+    { seq: number; time: number; question: string; answer: string; paused: boolean } | undefined;
   // 這一輪是不是有人的那一題（message 或 resume）；其他種類的輪裡的回覆不算進回答。
   let human = false;
   const abandon = (at: number): void => {
@@ -131,7 +133,7 @@ export function labelableTurns(events: readonly SessionEvent[]): readonly Labela
           seq: event.seq,
           time: event.time,
           question: (event.data as { readonly text: string }).text,
-          parts: [],
+          answer: '',
           paused: false,
         };
         human = true;
@@ -149,7 +151,7 @@ export function labelableTurns(events: readonly SessionEvent[]): readonly Labela
         turnSeq: open.seq,
         time: open.time,
         question: open.question,
-        answer: failed ? '' : open.parts.join('\n'),
+        answer: failed ? '' : open.answer,
         closedAt: event.seq,
         how: 'closed',
       });
@@ -162,7 +164,7 @@ export function labelableTurns(events: readonly SessionEvent[]): readonly Labela
       if (human && open !== undefined) open.paused = true;
     } else if (event.type === 'assistant/message' && human && open !== undefined) {
       const text = textOf((event as SessionEvent<'assistant/message'>).data.message);
-      if (text !== '') open.parts.push(text);
+      if (text !== '') open.answer = text;
     }
   }
   return turns;
@@ -199,7 +201,8 @@ export interface FramedTurn {
 }
 
 /**
- * 包成 JSON。問題加回答超過 `maxInputBytes` 就先截回答的尾端，還是超過再截問題的尾端（不切斷代理對）；主題清單不算。
+ * 包成 JSON。問題加回答超過 `maxInputBytes` 時先替回答保留四分之一，問題截到跟保留的回答放得下的最長，回答再截到跟那段問題
+ * 放得下的最長。兩個都截結尾、不切斷代理對；主題清單不算。
  *
  * @returns `undefined`：上限小到問題一個字都留不下。
  */
@@ -215,8 +218,16 @@ export function frameTurn(
   ];
   const fits = (q: string, a: string): boolean =>
     Buffer.byteLength(JSON.stringify({ question: q, answer: a }), 'utf8') <= maxInputBytes;
-  const sentAnswer = longestPrefix(answer, (prefix) => fits(question, prefix));
-  const sentQuestion = longestPrefix(question, (prefix) => fits(prefix, sentAnswer));
+  const reserve = Math.floor(maxInputBytes / 4);
+  const [first = ''] = question;
+  // 保留量算的是 JSON 字串裡的位元組，不含兩個引號。上限小到兩邊擠不下時，保留讓給問題的第一個字。
+  const reserved = longestPrefix(
+    answer,
+    (prefix) =>
+      Buffer.byteLength(JSON.stringify(prefix), 'utf8') - 2 <= reserve && fits(first, prefix),
+  );
+  const sentQuestion = longestPrefix(question, (prefix) => fits(prefix, reserved));
+  const sentAnswer = longestPrefix(answer, (prefix) => fits(sentQuestion, prefix));
   if (!fits(sentQuestion, sentAnswer) || (sentQuestion === '' && question !== '')) return undefined;
   return {
     content: `Classify this turn:\n${JSON.stringify({ topics: list, question: sentQuestion, answer: sentAnswer })}`,

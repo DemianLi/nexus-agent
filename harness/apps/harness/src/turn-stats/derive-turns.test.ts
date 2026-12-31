@@ -9,7 +9,7 @@ const outcomes = (script: LogScript) => deriveTurns(script.events).map((turn) =>
 const waits = (script: LogScript) => deriveTurns(script.events).map((turn) => turn.waitMs);
 
 describe('跟貼標籤用同一套切法', () => {
-  it('隨機日誌：收尾了的每一題，題號、時刻、提問跟 labelableTurns 相同，跑完的連回答也相同', () => {
+  it('隨機日誌：收尾了的每一題，題號、時刻、提問跟 labelableTurns 相同，跑完的回答是檢索那份的最後一段', () => {
     let compared = 0;
     for (let seed = 0; seed < 200; seed += 1) {
       const script = new LogScript();
@@ -18,7 +18,8 @@ describe('跟貼標籤用同一套切法', () => {
       for (const turn of labelableTurns(script.events)) {
         const row = mine.get(turn.turnSeq);
         expect(row).toMatchObject({ askedAt: turn.time, question: turn.question });
-        if (row?.outcome === 'completed') expect(row.answer).toBe(turn.answer);
+        // 隨機日誌的回覆都是單行，換行只來自兩則之間。
+        if (row?.outcome === 'completed') expect(turn.answer).toBe(row.answer.split('\n').at(-1));
         compared += 1;
       }
       // 那一支不列還沒收尾的；其餘一題不差。
