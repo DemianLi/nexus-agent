@@ -172,6 +172,11 @@ pub fn header_names(
         .collect()
 }
 
+/// `headers` 有兩個鍵是同一個 header（名稱不分大小寫）時的訊息。
+pub fn same_header_twice(first: &str, second: &str) -> String {
+    format!("connection.headers 的 {first} 與 {second} 是同一個 header 寫了兩次（名稱不分大小寫），請只留一個")
+}
+
 /// HTTP 那一支：`url`、`headers`、`credentialHeaders`。回解好的連線，與池的鍵裡 `connection` 那一段。
 ///
 /// `headers` 是 TS 代入之後的成品字串；`credentialHeaders` 標出其中哪幾個 header 的值來自憑證，與各自的 prefix。
@@ -243,10 +248,8 @@ fn parse_http(connection: &Map<String, Value>) -> Result<(Connection, Map<String
                 let (at, _) = hits.next().ok_or_else(|| {
                     format!("connection.credentialHeaders 的 {key} 不在 connection.headers 裡")
                 })?;
-                if hits.next().is_some() {
-                    return Err(format!(
-                        "connection.credentialHeaders 的 {key} 對到 connection.headers 裡不只一個鍵（大小寫不同的同名 header）"
-                    ));
+                if let Some((other, _)) = hits.next() {
+                    return Err(same_header_twice(header_keys[at], header_keys[other]));
                 }
                 let header = header_keys[at];
                 let Some(rest) = header_texts[at].strip_prefix(prefix.as_str()) else {

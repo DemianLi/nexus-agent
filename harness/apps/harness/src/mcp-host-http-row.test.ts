@@ -112,11 +112,42 @@ const DOC = JSON.parse(
     ),
     'utf8',
   ),
-) as { httpRow: HttpRowVector[]; credentialHeaderNames: string[] };
+) as {
+  httpRow: HttpRowVector[];
+  credentialHeaderNames: string[];
+  authorizationReferenceAdvice: string;
+};
 
 describe('共用樣本 httpRow（Rust 的 mcp_stdio.rs 跑同一份，把 TS 的輸出交給 Server::parse，再比遮出來的字）', () => {
   it('授權 header 的名單與樣本一致（Rust 的 AUTHORIZATION_HEADERS 對同一行）', () => {
     expect([...AUTHORIZATION_HEADER_NAMES]).toEqual(DOC.credentialHeaderNames);
+  });
+
+  it.each([
+    ['太短', 'Basic x'],
+    ['字元放不下', 'Bearer FAKE-密碼-0001'],
+  ])('授權 header 寫成字串而%s：只教憑證引用，照做就造得出這一列', (_, value) => {
+    for (const name of ['Authorization', 'proxy-authorization']) {
+      const connect = (header: McpHostHeaderValue) =>
+        hostHttpConnection({
+          url: URL_,
+          headers: { [name]: header },
+          credentials: new Map([['FAKE_TOKEN', fromFile('FAKE1234')]]),
+        });
+      let message = '';
+      try {
+        connect(value);
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(
+        message.endsWith(`。${DOC.authorizationReferenceAdvice.replace('{name}', name)}`),
+      ).toBe(true);
+      expect(message).not.toContain(value);
+      expect(connect({ credential: 'FAKE_TOKEN', prefix: 'Bearer ' }).headers).toEqual({
+        [name]: 'Bearer FAKE1234',
+      });
+    }
   });
 
   it.each(DOC.httpRow.map((v) => [v.name, v] as const))('%s', (_name, vector) => {

@@ -16,8 +16,8 @@
 
 use std::collections::BTreeMap;
 
-use super::config::{header_names, Server, AUTHORIZATION_HEADERS};
-use super::redact::{check_value, Use};
+use super::config::{header_names, same_header_twice, Server, AUTHORIZATION_HEADERS};
+use super::redact::{check_value, Use, MIN_VALUE_CODE_POINTS};
 use super::wrap::{parse_wrap, Wrap};
 use crate::json::{Map, Value};
 
@@ -122,11 +122,21 @@ fn render(
     let mut connection = connection.clone();
     match connection.get("transport").and_then(Value::as_str) {
         Some("http") => {
-            header_names(&connection, "headers")?;
+            let names = header_names(&connection, "headers")?;
             if let Some(headers) = connection.get("headers").cloned() {
                 let Value::Object(headers) = headers else {
                     return Err("connection.headers 要是物件".into());
                 };
+                // 在代入之前查：不必等憑證查得到，訊息也先講重複。兩個都是一般字面值的照收。
+                for (value, name) in headers.values().zip(&names) {
+                    if !value.is_object() && !AUTHORIZATION_HEADERS.contains(&name.as_str()) {
+                        continue;
+                    }
+                    let mut same = headers.keys().zip(&names).filter(|(_, n)| *n == name);
+                    if let (Some((first, _)), Some((second, _))) = (same.next(), same.next()) {
+                        return Err(same_header_twice(first, second));
+                    }
+                }
                 let mut texts = Map::new();
                 let mut credential_headers = Map::new();
                 for (name, value) in &headers {
@@ -150,7 +160,8 @@ fn render(
                                     .any(|h| name.eq_ignore_ascii_case(h))
                             {
                                 return Err(format!(
-                                    "connection.headers.{name} 是授權用的 header，不能直接寫成字串。把 token 放進受管憑證檔，改寫成 {name}: {{ credential: <名字>, prefix: 'Bearer ' }}（prefix 是值裡 token 前面那一段）"
+                                    "connection.headers.{name} 是授權用的 header，不能直接寫成字串。{}",
+                                    authorization_reference_advice(name)
                                 ));
                             }
                             texts.insert(name.clone(), other.clone());
@@ -195,6 +206,14 @@ fn render(
     }
     out.insert("connection".into(), Value::Object(connection));
     Ok(Value::Object(out))
+}
+
+/// 授權 header 寫成字串時教的改法：出貨預設只收憑證引用。與 TS 的 `authorizationReferenceAdvice`（`harness/packages/nexus-mcp-pool/src/credentials.ts`）同一句，
+/// 兩邊對 `credentials-vectors.json` 的 `authorizationReferenceAdvice`。
+fn authorization_reference_advice(name: &str) -> String {
+    format!(
+        "把 token（至少 {MIN_VALUE_CODE_POINTS} 個字元）放進受管憑證檔，改寫成 {name}: {{ credential: <名字>, prefix: 'Bearer ' }}（prefix 是值裡 token 前面那一段）"
+    )
 }
 
 fn header_reference<'a>(
@@ -336,6 +355,43 @@ mod tests {
                 assert!(!text.contains("literal-token"), "{text}");
             }
         }
+    }
+
+    #[test]
+    fn the_authorization_advice_is_the_shared_sentence() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../credentials-vectors.json");
+        let vectors = value(&std::fs::read_to_string(path).expect("讀樣本檔"));
+        let shared = vectors["authorizationReferenceAdvice"]
+            .as_str()
+            .expect("字串");
+        assert_eq!(
+            authorization_reference_advice("Proxy-Authorization"),
+            shared.replace("{name}", "Proxy-Authorization")
+        );
+    }
+
+    #[test]
+    fn one_header_written_in_two_cases_is_called_a_repeat_before_any_credential_is_looked_up() {
+        let reference = r#"{"credential":"DOCS_TOKEN","prefix":"Bearer "}"#;
+        let literal = r#""Bearer literal-token-0123""#;
+        for (first, a, second, b) in [
+            ("Authorization", reference, "authorization", reference),
+            ("Authorization", literal, "AUTHORIZATION", literal),
+            ("X-Key", literal, "x-key", reference),
+        ] {
+            let template = value(&format!(
+                r#"{{"serverName":"x","connection":{{"transport":"http","url":"https://example.test/mcp","headers":{{"X-Team":"core","{first}":{a},"{second}":{b}}}}}}}"#
+            ));
+            let error = resolve(&template, &mut |_| None).expect_err("拒絕");
+            assert_eq!(
+                error,
+                format!("connection.headers 的 {first} 與 {second} 是同一個 header 寫了兩次（名稱不分大小寫），請只留一個")
+            );
+        }
+        let literals = value(
+            r#"{"serverName":"x","connection":{"transport":"http","url":"https://example.test/mcp","headers":{"X-Key":"a","x-key":"b"}}}"#,
+        );
+        resolve(&literals, &mut |_| None).expect("兩個都是一般字面值照收");
     }
 
     #[test]
