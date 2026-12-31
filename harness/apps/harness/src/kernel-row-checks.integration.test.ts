@@ -46,6 +46,8 @@ interface PluginSource {
   readonly consumes?: readonly object[];
   /** 宣告會攔工具呼叫（`thread:tools/execute`）。 */
   readonly restricts?: true;
+  /** 清單上這一列的 `config`，YAML 流式寫法。鍵只收 `value`，值什麼都收。 */
+  readonly config?: string;
 }
 
 const sourceOf = ({ id, provides = [], consumes = [], restricts }: PluginSource): string => `
@@ -53,7 +55,7 @@ import { z } from 'zod';
 export const manifest = {
   id: ${JSON.stringify(id)}, version: '1.0.0', owner: 't', contract: 'v2',
   provides: ${JSON.stringify(provides)}, consumes: ${JSON.stringify(consumes)},
-  config: z.strictObject({}), reload: { code: 'restart', config: 'next-thread' }, capabilities: [],
+  config: z.strictObject({ value: z.any().optional() }), reload: { code: 'restart', config: 'next-thread' }, capabilities: [],
   ${restricts === true ? "hooks: { 'thread:tools/execute': globalThis[Symbol.for('nexus.test.kernel-row-checks.hook')] }," : ''}
 };
 export function apply(handles) {
@@ -70,7 +72,8 @@ function listOf(plugins: readonly (PluginSource & { readonly row?: string })[]):
   const rows = plugins.map((plugin, index) => {
     const module = join(dir, `plugin-${String(index)}.mjs`);
     writeFileSync(module, sourceOf(plugin), { mode: 0o600 });
-    return `- id: ${JSON.stringify(plugin.row ?? plugin.id)}\n  name: ${JSON.stringify(pathToFileURL(module).href)}\n`;
+    const config = plugin.config === undefined ? '' : `  config: ${plugin.config}\n`;
+    return `- id: ${JSON.stringify(plugin.row ?? plugin.id)}\n  name: ${JSON.stringify(pathToFileURL(module).href)}\n${config}`;
   });
   const shipped = join(dir, 'cordis.yml');
   writeFileSync(shipped, rows.join(''), { mode: 0o600 });
@@ -109,6 +112,9 @@ async function mount(shipped: string): Promise<LoadedPluginConfig> {
 
 const droppedOf = (loaded: LoadedPluginConfig) =>
   loaded.dropped.map(({ id, stage, message }) => ({ id, stage, message }));
+
+/** `depth` 層陣列的 YAML。 */
+const nested = (depth: number): string => '['.repeat(depth) + ']'.repeat(depth);
 
 /** 旁邊健康的列；試掛的樹也有 `tools`。 */
 const HEALTHY: PluginSource = { id: 'healthy', consumes: [{ token: 'tools', range: '^2.0.0' }] };
@@ -217,6 +223,39 @@ describe.skipIf(BIN === undefined)(
       ],
       ['同一個服務提供兩次', { provides: [provide, provide] }, 'module', 'provides.1.token：'],
       ['列 id 用了宿主服務的前綴', { row: 'host:x' }, 'apply', '列 id 不能以 host: 開頭'],
+      ['設定疊了 28 層', { config: `{ value: ${nested(28)} }` }, 'apply', 'config.value.0.0.'],
+      [
+        '設定有無限大',
+        { config: '{ value: [1, { limit: .inf }] }' },
+        'apply',
+        'config.value.1.limit：',
+      ],
+      ['設定的字串有落單的代理對', { config: '{ value: "\\uD800" }' }, 'apply', 'config.value：'],
+      [
+        '設定的鍵有落單的代理對',
+        { config: '{ value: { "\\uD800": 1 } }' },
+        'apply',
+        'config.value：',
+      ],
+      [
+        '設定比一框還大',
+        { config: `{ value: "${'x'.repeat(1024 * 1024)}" }` },
+        'apply',
+        'config：',
+      ],
+      ['列 id 有落單的代理對', { row: 'bad\ud800' }, 'apply', 'id：'],
+      [
+        '提供的服務名有落單的代理對',
+        { provides: [{ ...provide, token: '\ud800' }] },
+        'apply',
+        'provides.0.token：',
+      ],
+      [
+        '要的服務名有落單的代理對',
+        { consumes: [{ ...consume, token: '\ud800' }] },
+        'apply',
+        'consumes.0.token：',
+      ],
     ])('%s：只掉那一列、指名欄位，健康的列照常；試掛說的一樣', async (_what, bad, stage, field) => {
       const shipped = listOf([{ id: 'bad', ...bad }, HEALTHY]);
       const dropped = droppedOf(await mount(shipped));
@@ -233,6 +272,37 @@ describe.skipIf(BIN === undefined)(
       );
       expect(trial).toMatchObject([{ ...dropped[0], pending: false }]);
     });
+
+    it('設定疊了 27 層還送得過：照常掛上，試掛也沒有掉的列', async () => {
+      const shipped = listOf([{ id: 'deep', config: `{ value: ${nested(27)} }` }, HEALTHY]);
+      expect(droppedOf(await mount(shipped))).toEqual([]);
+      expect([...seen.keys()].sort()).toEqual(['deep', 'healthy']);
+      const env = { [HARNESS_HOME_ENV]: temps.tempDir('nexus-kernel-row-checks-home-') };
+      expect(
+        await trialMount(
+          defaultSources({ serve: true, env, patches: [patchOf(shipped)], warn: () => undefined }),
+          { env, cwd: process.cwd() },
+        ),
+      ).toEqual([]);
+    });
+
+    it.each([
+      ['疊太深', `{ value: ${nested(28)} }`],
+      ['無限大', '{ value: .inf }'],
+      ['落單的代理對', '{ value: "\\uD800" }'],
+    ])(
+      '會攔工具的列設定送不進內核（%s）：組合模式的對話不開，serve 照樣起來',
+      async (_what, config) => {
+        const gate = await mount(listOf([{ id: 'gate', config, restricts: true }, HEALTHY]));
+        expect(gate.dropped.map(({ id }) => id)).toEqual(['gate']);
+        expect(() => auditStartupEntries(gate, { live: false })).toThrow('config.value');
+        expect(() => auditStartupEntries(gate, { live: false, serveStartup: true })).not.toThrow();
+
+        const plain = await mount(listOf([{ id: 'plain', config }, HEALTHY]));
+        expect(plain.dropped.map(({ id }) => id)).toEqual(['plain']);
+        expect(() => auditStartupEntries(plain, { live: false })).not.toThrow();
+      },
+    );
 
     describe.each(['組合模式', 'single'])('會攔工具的列裝不上，%s', (mode) => {
       const load = async (shipped: string): Promise<LoadedPluginConfig> => {

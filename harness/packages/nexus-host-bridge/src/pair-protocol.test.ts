@@ -205,9 +205,16 @@ describe('encodePairMessage 只送對方解得開的', () => {
   it('巢狀的上限連框本身算：payload 最多 MAX_DEPTH - 1 層', () => {
     const nest = (n: number): unknown => (n === 0 ? null : [nest(n - 1)]);
     expect(() => encodePairMessage(call(nest(MAX_DEPTH - 1)))).not.toThrow();
-    expect(() => encodePairMessage(call(nest(MAX_DEPTH)))).toThrow(
-      new PairProtocolError('巢狀太深'),
-    );
+    expect(() => encodePairMessage(call(nest(MAX_DEPTH)))).toThrow(PairProtocolError);
+  });
+
+  it.each<[string, unknown, readonly string[]]>([
+    ['payload 自己', Number.NaN, ['payload']],
+    ['第二個壞的不報', { a: [0, { b: Number.NaN }], c: Number.NaN }, ['payload', 'a', '1', 'b']],
+    ['不收的鍵指到放它的物件', { a: { '\ud800': 1 } }, ['payload', 'a']],
+    ['不是純物件的指到它自己', { a: new Date(0) }, ['payload', 'a']],
+  ])('過不了橋的值帶著它在框裡的位置：%s', (_name, payload, path) => {
+    expect(() => encodePairMessage(call(payload))).toThrow(expect.objectContaining({ path }));
   });
 
   it("side 只能是 'l' 或 'm'", () => {
