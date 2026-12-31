@@ -46,7 +46,7 @@
  */
 
 import { userInfo } from 'node:os';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -71,9 +71,10 @@ import {
 } from './plugin-journal.js';
 import type { JournalActor, JournalBody, JournalRecord } from './plugin-journal.js';
 import { pluginSnapshotPath } from './plugin-snapshot.js';
+import type { PluginSnapshot } from './plugin-snapshot.js';
 import { MCP_PLUGIN_NAME } from './host-mcp-servers.js';
 import { processModelSetting } from './process-launcher.js';
-import { compositionModeOn } from './settings/process-model.js';
+import { compositionModeOn, PROCESS_MODEL_ENTRY_NAME } from './settings/process-model.js';
 import { classOfRow } from './plugin-row-classes.js';
 import { ROW_RULES } from './plugin-row-rules.js';
 import { trialMount } from './plugin-trial.js';
@@ -109,6 +110,8 @@ export type ChangeEffect =
   | 'restart'
   /** 已儲存，待重啟：組合模式下的 MCP 列（停用除外）。照設定判斷，看不到 serve 的 `--process-model`。 */
   | 'restart-composition-mcp'
+  /** `process-model` 有改動還沒重啟：MCP 列（停用除外）照哪個模式生效看 serve 實際跑的那一個。 */
+  | 'process-model-pending'
   /** 被更高層（`--patch`）蓋掉，這一筆寫了但清單上看不到效果。 */
   | 'overridden';
 
@@ -183,6 +186,36 @@ function configuresComposition(entries: readonly ConfigEntry[]): boolean {
   try {
     const setting = processModelSetting(entries);
     return compositionModeOn(setting.mode, setting);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `process-model` 那一列有沒有改動是 serve 還沒重啟套上的。兩個來源：對照快照把那一列標成 `restart`（serve 在改動之後
+ * 開過對話）；或快照還沒看到紀錄裡後來那幾筆，而它們改動了那一列（改完還沒開新對話）。沒有快照、讀不懂就當沒有。
+ *
+ * `--patch` 檔改了 `process-model` 而 serve 還沒開新對話時看不出來：那一層不進紀錄。
+ */
+function processModelPending(
+  env: NodeJS.ProcessEnv,
+  records: readonly JournalRecord[],
+  entries: readonly ConfigEntry[],
+): boolean {
+  const id = entries.find((entry) => entry.name === PROCESS_MODEL_ENTRY_NAME)?.id;
+  if (id === undefined) return false;
+  try {
+    const snapshot = JSON.parse(readFileSync(pluginSnapshotPath(env), 'utf8')) as PluginSnapshot;
+    if (snapshot.rows.some((row) => row.id === id && row.sync === 'restart')) return true;
+    const seen = snapshot.layers?.journal?.lastSeq ?? 0;
+    return !isDeepStrictEqual(
+      journalOverrideOf(
+        records.filter((entry) => entry.seq <= seen),
+        id,
+        PROCESS_MODEL_ENTRY_NAME,
+      ),
+      journalOverrideOf(records, id, PROCESS_MODEL_ENTRY_NAME),
+    );
   } catch {
     return false;
   }
@@ -506,17 +539,18 @@ export async function changePlugin(
           kind === 'startup-read' ||
           (kind === 'mount-restart' && (body.op === 'disable' || body.op === 'enable'));
         // 宿主的名單只在 serve 啟動時寫一次；停用不靠它，新對話照樣生效。
-        const hostListed =
-          name === MCP_PLUGIN_NAME &&
-          body.op !== 'disable' &&
-          configuresComposition(loaded.entries);
+        const hostMatters = name === MCP_PLUGIN_NAME && body.op !== 'disable';
+        const modelPending = hostMatters && processModelPending(env, records, loaded.entries);
+        const hostListed = hostMatters && configuresComposition(loaded.entries);
         effect = overridden
           ? 'overridden'
           : needsRestart
             ? 'restart'
-            : hostListed
-              ? 'restart-composition-mcp'
-              : 'next-thread';
+            : modelPending
+              ? 'process-model-pending'
+              : hostListed
+                ? 'restart-composition-mcp'
+                : 'next-thread';
         if (overridden) {
           warnings.push(
             `${JSON.stringify(change.id)} 的 disabled 被 --patch 蓋掉${coveredBy.length > 0 ? `（${coveredBy.join('、')}）` : ''}：` +

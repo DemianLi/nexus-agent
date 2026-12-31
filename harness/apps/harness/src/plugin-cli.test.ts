@@ -11,6 +11,10 @@ import { HARNESS_HOME_ENV } from './harness-home.js';
 import { journalPathOf, seedHomePatch } from './plugin-journal.fixture.js';
 import { readJournal } from './plugin-journal.js';
 import { runPluginCli } from './plugin-cli.js';
+import { defaultSources, loadPluginConfig } from './plugin-config.js';
+import type { LoadedPluginConfig } from './plugin-config.js';
+import { buildPluginSnapshot, pluginSnapshotPath } from './plugin-snapshot.js';
+import type { SnapshotSource } from './plugin-snapshot.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();
@@ -316,5 +320,83 @@ describe('MCP 列的生效時機（#4181）', () => {
       NEW_CONFIG,
     );
     expect(out.join('\n')).toContain(COMPOSITION);
+  });
+});
+
+describe('process-model 待重啟時 MCP 列的生效時機（#4672）', () => {
+  const MCP_ROW = [
+    '- insert:',
+    '    - id: mcp',
+    "      name: '@nexus/plugin-mcp'",
+    "      config: { serverName: notes, connection: { transport: http, url: 'http://127.0.0.1:1/a' } }",
+    '',
+  ].join('\n');
+  const MCP_B = `serverName: notes\nconnection: { transport: http, url: 'http://127.0.0.1:1/b' }\n`;
+  const ON = 'mode: per-thread\ncomposition: true\n';
+  const OFF = 'mode: per-thread\ncomposition: false\n';
+  const SINGLE = 'mode: single\ncomposition: true\n';
+  const PENDING = '已儲存，何時生效要看對照快照';
+
+  const load = (env: NodeJS.ProcessEnv) => loadPluginConfig(defaultSources({ serve: true, env }));
+  const sourceOf = (loaded: LoadedPluginConfig): SnapshotSource => ({
+    ...loaded,
+    drops: loaded.dropped,
+  });
+
+  /** serve 寫對照快照的那一刻：`running` 是它啟動時讀的，已儲存的是現在磁碟上的。 */
+  async function publish(env: NodeJS.ProcessEnv, running: LoadedPluginConfig): Promise<void> {
+    const snapshot = buildPluginSnapshot({
+      running: sourceOf(running),
+      saved: sourceOf(await load(env)),
+      generatedAt: new Date(),
+    });
+    writeFileSync(pluginSnapshotPath(env), JSON.stringify(snapshot));
+  }
+
+  async function set(env: NodeJS.ProcessEnv, id: string, config: string): Promise<string> {
+    const { code, out, err } = await run(['config', 'set', id, '--file', '-'], env, config);
+    expect(code, err.join('\n')).toBe(0);
+    expect([...out, ...err].join('\n')).not.toContain('127.0.0.1');
+    return out.find((line) => line.startsWith('  生效：')) ?? '';
+  }
+
+  /** serve 照 `started` 起來、寫了第一份快照。 */
+  async function serving(started: string) {
+    const { dir, env } = home();
+    seedHomePatch(dir, MCP_ROW);
+    if (started !== ON) await set(env, 'process-model', started);
+    const running = await load(env);
+    await publish(env, running);
+    return { env, running };
+  }
+
+  it.each([
+    ['組合模式跑著、改成 single', ON, SINGLE],
+    ['組合模式關著跑、打開 composition', OFF, ON],
+  ])('%s：開新對話前後都講要看對照快照', async (_name, started, saved) => {
+    const { env, running } = await serving(started);
+    await set(env, 'process-model', saved);
+    expect(await set(env, 'mcp', MCP_B)).toContain(PENDING);
+    await publish(env, running);
+    const { code, out } = await run(['config', 'reset', 'mcp'], env);
+    expect(code).toBe(0);
+    expect(out.join('\n')).toContain(PENDING);
+    // 停用在哪個模式都是新對話生效。
+    expect((await run(['disable', 'mcp'], env)).out.join('\n')).toContain('新對話生效');
+  });
+
+  it.each([
+    ['組合模式開著', ON, '組合模式下 MCP 只照 serve 啟動時的名單連'],
+    ['組合模式關著', OFF, '新對話生效'],
+  ])('%s、重啟過：照舊', async (_name, started, expected) => {
+    const { env } = await serving(started);
+    expect(await set(env, 'mcp', MCP_B)).toContain(expected);
+  });
+
+  it('process-model 改了又改回來、serve 沒開過新對話：照舊', async () => {
+    const { env } = await serving(OFF);
+    await set(env, 'process-model', ON);
+    await set(env, 'process-model', OFF);
+    expect(await set(env, 'mcp', MCP_B)).toContain('新對話生效');
   });
 });
