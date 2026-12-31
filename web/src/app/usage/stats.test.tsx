@@ -94,6 +94,8 @@ afterEach(() => {
 
 const fetch: typeof globalThis.fetch = async (input, init) => {
   const path = String(input);
+  // 補貼見 `labels.test.tsx`；這裡一直不回，畫面上就沒有那一塊。
+  if (path === 'admin/label-backfill') return new Promise(() => {});
   const body = init?.body === undefined ? undefined : (JSON.parse(String(init.body)) as unknown);
   sent.push({ path, body });
   const reply = ((): Reply => {
@@ -198,7 +200,7 @@ describe('數字', () => {
     stats = [{ body: { ...UNLABELED, medianWaitMs: null } }];
     await open();
     expect(region('無法回答率').textContent).toBe('無法回答率還沒有資料可以算');
-    expect(region('常見問題').textContent).toBe('常見問題還沒有資料可以算有10題未標記');
+    expect(region('常見問題').textContent).toBe('常見問題管理標籤還沒有資料可以算有10題未標記');
     expect(region('其他數字').textContent).toContain('一題通常等多久還沒有資料可以算');
     cleanup();
     const outcomes = { completed: 0, failed: 0, interrupted: 0, open: 10 };

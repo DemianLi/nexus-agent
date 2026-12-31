@@ -455,8 +455,37 @@ mod tests {
 
         writer.write = write_synced;
         assert!(matches!(writer.append(&next), Err(WriterError::Broken)));
+        assert!(matches!(writer.append(&[]), Err(WriterError::Broken)));
         assert!(matches!(writer.flush(), Err(WriterError::Broken)));
+        assert_eq!(writer.next_seq(), 1);
         assert_eq!(fs::read(&layout.log).unwrap(), broken);
+
+        let lock_path = layout.session_dir.join(LOCK_FILE);
+        assert!(matches!(lock(&lock_path), Err(WriterError::Locked)));
+        drop(writer);
+        assert!(lock(&lock_path).is_ok());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// 只有 Linux 有 `/proc/self/comm`：它的 `set_len` 會成功、`sync_all` 會失敗。
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_truncation_that_cannot_be_synced_stops_the_writer() {
+        let root = test_root("unsynced");
+        let layout = layout_in(&root);
+        let mut writer = Writer::create(layout, "s", HEADER).unwrap();
+        writer.append(&event(0)).unwrap();
+
+        writer.write = |file, _| {
+            *file = OpenOptions::new().write(true).open("/proc/self/comm")?;
+            assert!(file.set_len(0).is_ok() && file.sync_all().is_err());
+            Err(io::Error::other("disk full"))
+        };
+        assert!(matches!(writer.append(&event(1)), Err(WriterError::Broken)));
+
+        writer.write = write_synced;
+        assert!(matches!(writer.append(&event(1)), Err(WriterError::Broken)));
+        assert_eq!(writer.next_seq(), 1);
         fs::remove_dir_all(root).unwrap();
     }
 }

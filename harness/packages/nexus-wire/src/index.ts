@@ -584,11 +584,28 @@ export {
   McpServerActionSchema,
 } from './mcp-admin.js';
 export type {
+  LabelBackfillCommand,
+  LabelBackfillJob,
+  LabelBackfillOutcome,
+  LabelBackfillPreview,
+  LabelBackfillPreviewResponse,
+  LabelBackfillRouteError,
+  LabelBackfillState,
+  LabelBackfillStatus,
+} from './label-backfill.js';
+export {
+  LABEL_BACKFILL_OUTCOMES,
+  LABEL_BACKFILL_PATH,
+  LABEL_BACKFILL_PREVIEW_PATH,
+  LabelBackfillCommandSchema,
+} from './label-backfill.js';
+export type {
   TurnLabelCorrect,
   TurnLabelCorrectionResponse,
   TurnLabelRouteError,
   TurnLabelStatus,
   TurnTopic,
+  TurnTopicAction,
   TurnTopicList,
   TurnTopicsPut,
 } from './turn-labels.js';
@@ -600,13 +617,17 @@ export {
   MAX_TOPIC_LABEL_LENGTH,
   MAX_TURN_TOPICS,
   OTHER_TOPIC_ID,
+  OTHER_TOPIC_LABEL,
   resolveTopicIds,
   TOPIC_ID_PATTERN,
+  topicLabelKey,
   TURN_LABEL_CORRECTIONS_PATH,
   TURN_LABEL_STATUSES,
   TURN_TOPICS_PATH,
   TurnLabelCorrectSchema,
+  TurnTopicActionSchema,
   TurnTopicListSchema,
   TurnTopicSchema,
   TurnTopicsPutSchema,
+  UNLABELED_LABEL,
 } from './turn-labels.js';

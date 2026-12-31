@@ -1,39 +1,36 @@
 /**
  * 補標的**交件匣**（[#3950](https://github.com/DemianLi/nexus-agent/issues/3950)）：命令列（`label-backfill-cli.ts`）把一份請求放進 home 底下的
- * `label-backfill/`，跑著的 serve（前台）撿起來做、把結果放回同一個目錄。
+ * `label-backfill/`，跑著的 serve（前台）撿起來，開成整台唯一的那一份工作（`label-backfill-job.ts`），做完把結果放回同一個目錄。
  *
  * **為什麼交給跑著的 serve，不在命令列裡自己送**：會話日誌一條 thread 只有一個寫者（寫租約在 serve 的行程手上），命令列直接追加會跟它搶；
  * 分類用的模型與憑證也都是 serve 那一份。所以命令列只負責交件與等結果，讀日誌、送分類、寫標籤都在 serve 裡，跟線上貼標走同一條路。
  *
- * **信任模型同 `account-cli`**：誰擁有那個 home、誰就能交件（目錄 `0700`、檔 `0600`）。交件匣不收帳號身分，稽核記 `turn_label_backfill`（沒有 `by`）。
+ * **信任模型同 `account-cli`**：誰擁有那個 home、誰就能交件（目錄 `0700`、檔 `0600`）。交件匣不收帳號身分，稽核記 `byHostOwner`。
  *
  * ## 檔案
  *
- * - `<id>.request.json`：命令列放的 `{ from, to, dryRun }`（epoch 毫秒，`[from, to)`）。
- * - `<id>.running.json`：serve 撿起來時把請求改名成這個，撿過的不再撿。serve 起來時先把上一台留下的（做到一半被殺）改回
- *   `.request.json` 重做：拿得到 home 鎖的平台上同一個 home 只起得了一個 serve，留下的一定沒人在做（拿不到鎖的平台本來就不擋第二個 serve，
- *   兩台共用一個 home 時同一份可能做兩次）；已經貼上的不重送，重做是安全的。
- *   停止收件時手上那一題的分類中止、不再送下一題，請求也改回 `.request.json`，留給下一次起來的 serve。
- * - `<id>.result.json`：做完的結果（原子寫入），見 {@link BackfillReport}。命令列讀完自己刪。
+ * - `<id>.request.json`：命令列放的 `{ from, to, dryRun }`（epoch 毫秒，`[from, to)`）。放下的那一刻（檔案的修改時間）之後才問的不算。
+ *   開成工作之後才刪，工作的 `id` 就是它，所以中間死掉也不會做兩次、也不會漏。
+ * - `<id>.result.json`：做完、停止或做不了的結果（原子寫入），見 {@link BackfillReport}。命令列讀完自己刪。
  * - `serve.alive`：serve 每一輪掃描時寫一次，第一行是自己的 pid，第二行是統計的時區（{@link aliveText}）。命令列看它判斷有沒有一個
  *   開了每輪標籤的 serve 在收件，只寫日期的範圍也照那個時區換算，不自己讀設定。
+ *
+ * ## 已經有一份在做
+ *
+ * 新交的當場回「已經有一份」，不排隊：排了就會有兩份名單、題目重疊。serve 起來時就在的（上一台沒撿，或 v0.8.0 以前做到一半留下的
+ * `<id>.running.json`，放回成請求）沒有命令列在等，留著等手上那一份做完再開。試算不佔這個位子。
  *
  * @module
  */
 
-import { mkdir, readdir, readFile, rename, unlink } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-
-import type { SessionStore } from '@nexus/core';
 
 import type { AccountAudit } from '../accounts/account-audit.js';
 import { writeAtomic } from '../atomic-file.js';
-import { readTurnTopics } from './topic-list.js';
-import { unlabeledTurnsInRange } from './turn-label-llm.js';
-import type { TurnLabelWriter } from './turn-label-writer.js';
+import { LABEL_BACKFILL_DIR } from './label-backfill-job.js';
+import type { BackfillReport, LabelBackfill } from './label-backfill-job.js';
 
-/** home 底下的交件匣。 */
-export const LABEL_BACKFILL_DIR = 'label-backfill';
 /** serve 在收件的記號。 */
 export const BACKFILL_ALIVE_FILE = 'serve.alive';
 /** serve 多久掃一次交件匣。 */
@@ -61,19 +58,6 @@ export interface BackfillRequest {
   readonly dryRun: boolean;
 }
 
-/** 做完的結果。`dryRun` 時只數、不送：`labeled`、`skipped`、`failed` 都是 0。 */
-export interface BackfillReport {
-  /** 範圍內有要送分類題目的 thread 數。 */
-  readonly threads: number;
-  /** 範圍內要送分類的題目數，也就是要送（`dryRun`）或送了的分類請求數上限。 */
-  readonly requests: number;
-  readonly labeled: number;
-  readonly skipped: number;
-  readonly failed: number;
-  /** 補不了的 thread 與理由（交不過去、讀不了）。 */
-  readonly errors: readonly string[];
-}
-
 /** 讀回請求；形狀不對回 `undefined`。 */
 export function parseBackfillRequest(value: unknown): BackfillRequest | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
@@ -87,9 +71,7 @@ export function parseBackfillRequest(value: unknown): BackfillRequest | undefine
 
 export interface BackfillSpoolOptions {
   readonly home: string;
-  /** 這台 serve 的會話根；沒落盤就沒有東西可補。 */
-  readonly store: SessionStore;
-  readonly writer: TurnLabelWriter;
+  readonly backfill: LabelBackfill;
   /** 統計的時區（`turn-stats` 那一列）。 */
   readonly timeZone: string;
   readonly audit: AccountAudit;
@@ -97,133 +79,146 @@ export interface BackfillSpoolOptions {
   readonly pollMs?: number;
 }
 
-/**
- * 做一份請求：列出會話根裡每一份 root，冷讀找範圍內要送分類（沒標或該重貼）的題目；不是 `dryRun` 就一條一條交給寫者補。
- *
- * @param signal - 停止收件。開始前與每條 thread 前後都看一次，中止了就不做完、回 `undefined`；也交給寫者，手上那條 thread 的分類跟著中止。
- */
-export async function runBackfill(
-  options: Pick<BackfillSpoolOptions, 'home' | 'store' | 'writer'>,
-  request: BackfillRequest,
-  signal?: AbortSignal,
-): Promise<BackfillReport | undefined> {
-  const halted = (): boolean => signal?.aborted === true;
-  if (halted()) return undefined;
-  const { addedVersion } = await readTurnTopics(options.home);
-  const listing = await options.store.list();
-  let threads = 0;
-  let requests = 0;
-  const counts = { labeled: 0, skipped: 0, failed: 0 };
-  const errors: string[] = [];
-  for (const { header } of listing.sessions) {
-    if (halted()) return undefined;
-    if (header.parentSession !== undefined) continue;
-    let pending: number;
-    try {
-      const events = await (await options.store.open(header.id, 'read')).read({ salvage: true });
-      pending = unlabeledTurnsInRange(events, request.from, request.to, addedVersion).length;
-    } catch (error) {
-      errors.push(`${header.id}：讀不了（${String(error)}）`);
-      continue;
-    }
-    if (pending === 0) continue;
-    threads += 1;
-    requests += pending;
-    if (request.dryRun) continue;
-    if (halted()) return undefined;
-    const result = await options.writer.backfill(header.id, request.from, request.to, signal);
-    if (halted()) return undefined;
-    if (!result.ok) {
-      errors.push(`${header.id}：${result.error}`);
-      continue;
-    }
-    counts.labeled += result.counts.labeled;
-    counts.skipped += result.counts.skipped;
-    counts.failed += result.counts.failed;
-  }
-  return { threads, requests, ...counts, errors };
-}
+type Outcome = BackfillReport | { readonly error: string };
+
+const REQUEST = '.request.json';
+
+const nothing = (threads: number, requests: number, unreadable: number): BackfillReport => ({
+  threads,
+  requests,
+  labeled: 0,
+  skipped: 0,
+  failed: 0,
+  deleted: 0,
+  stopped: false,
+  errors: unreadable === 0 ? [] : [`有 ${String(unreadable)} 題的對話讀不了`],
+});
 
 /**
- * 開始收件：每 `pollMs` 掃一次交件匣，一次做一份。第一次心跳寫完（或寫不進去、已經講過）才 resolve，
- * 所以 serve 起來之後命令列就看得到它在收。
+ * 開始收件：每 `pollMs` 掃一次交件匣。第一次心跳寫完（或寫不進去、已經講過）才 resolve，所以 serve 起來之後命令列就看得到它在收。
  *
- * @returns 停止收件：手上那一題的分類中止，沒做完的請求放回交件匣。
+ * @returns 停止收件。做到一半的那一份由 {@link LabelBackfill.close} 停。
  */
 export async function startBackfillSpool(
   options: BackfillSpoolOptions,
 ): Promise<() => Promise<void>> {
+  const { backfill, audit, warn } = options;
   const dir = join(options.home, LABEL_BACKFILL_DIR);
   let stopped = false;
-  const stopping = new AbortController();
   let running: Promise<void> = Promise.resolve();
+  /** serve 起來時就在的請求：沒有命令列在等。 */
+  const leftovers = new Set<string>();
 
   const heartbeat = async (): Promise<void> => {
     await mkdir(dir, { recursive: true, mode: 0o700 });
     await writeAtomic(join(dir, BACKFILL_ALIVE_FILE), aliveText(process.pid, options.timeZone));
   };
 
-  const requeue = async (): Promise<void> => {
-    const names = await readdir(dir).catch(() => [] as string[]);
-    for (const name of names.filter((entry) => entry.endsWith('.running.json'))) {
-      const id = name.slice(0, -'.running.json'.length);
-      await rename(join(dir, name), join(dir, `${id}.request.json`)).catch((error: unknown) =>
-        options.warn(`[補標] 上一次沒做完的 ${id} 放不回去：${String(error)}`),
+  const takeOver = async (): Promise<void> => {
+    for (const name of await readdir(dir)) {
+      if (name.endsWith(REQUEST)) leftovers.add(name);
+      if (!name.endsWith('.running.json')) continue;
+      const request = `${name.slice(0, -'.running.json'.length)}${REQUEST}`;
+      await rename(join(dir, name), join(dir, request)).catch((error: unknown) =>
+        warn(`[補標] 上一次沒做完的 ${name} 放不回去：${String(error)}`),
       );
+      leftovers.add(request);
+    }
+  };
+
+  /** @returns `undefined`：已經開成工作（結果由它交），或這一輪還做不了、留著。 */
+  const take = async (
+    id: string,
+    request: BackfillRequest,
+    leftover: boolean,
+  ): Promise<{ readonly outcome?: Outcome; readonly keep?: true }> => {
+    // 上一台開成工作、還沒刪請求就死了。
+    if (backfill.status().job?.id === id) return {};
+    const askedBefore = Math.floor((await stat(join(dir, `${id}${REQUEST}`))).mtimeMs) + 1;
+    const range = { from: request.from, to: request.to };
+    const count = async (): Promise<{ readonly outcome?: Outcome; readonly keep?: true }> => {
+      const plan = await backfill.plan(range, askedBefore);
+      if (plan.state === 'building') return { keep: true };
+      if (plan.state === 'unavailable')
+        return { outcome: { error: '對話資料讀不到，看伺服器日誌' } };
+      const report = nothing(
+        plan.conversations.length,
+        plan.unlabeled + plan.relabel,
+        plan.unreadable,
+      );
+      return { outcome: report };
+    };
+    if (request.dryRun) {
+      const counted = await count();
+      if (counted.outcome !== undefined && !('error' in counted.outcome)) {
+        const { threads, requests } = counted.outcome;
+        await audit
+          .record({
+            event: 'turn_label_backfill',
+            action: 'dry-run',
+            jobId: id,
+            ...range,
+            threads,
+            requests,
+            byHostOwner: true,
+          })
+          .catch((error: unknown) => warn(`[補標] 稽核紀錄寫不進去：${String(error)}`));
+      }
+      return counted;
+    }
+    const started = await backfill.start({ range, askedBefore, actor: 'host', id });
+    if (started.ok) return {};
+    switch (started.error) {
+      case 'busy':
+        return leftover
+          ? { keep: true }
+          : { outcome: { error: '已經有一份補標在做。等它做完，或到使用統計頁停掉它，再交一次' } };
+      case 'nothing':
+      case 'not_ready':
+        // 沒有要送的，或還沒準備好、讀不到：跟試算同一個答案。
+        return count();
+      default:
+        return { outcome: { error: '稽核紀錄或工作檔寫不進去，沒有開始' } };
     }
   };
 
   const scan = async (): Promise<void> => {
-    const names = (await readdir(dir)).filter((name) => name.endsWith('.request.json')).sort();
+    const names = (await readdir(dir)).filter((name) => name.endsWith(REQUEST)).sort();
     for (const name of names) {
       if (stopped) return;
-      const id = name.slice(0, -'.request.json'.length);
-      const claimed = join(dir, `${id}.running.json`);
+      const id = name.slice(0, -REQUEST.length);
+      const path = join(dir, name);
+      let text: string;
       try {
-        await rename(join(dir, name), claimed);
+        text = await readFile(path, 'utf8');
       } catch {
+        // 命令列等不及，收回去了。
         continue;
       }
-      const request = parseBackfillRequest(
-        await readFile(claimed, 'utf8')
-          .then((text) => JSON.parse(text) as unknown)
-          .catch(() => undefined),
-      );
-      const report: BackfillReport | { readonly error: string } | undefined =
+      const request = parseBackfillRequest(jsonOf(text));
+      const { outcome, keep } =
         request === undefined
-          ? { error: '請求的形狀不對' }
-          : await runBackfill(options, request, stopping.signal).catch((error: unknown) => ({
-              error: String(error),
+          ? { outcome: { error: '請求的形狀不對' }, keep: undefined }
+          : await take(id, request, leftovers.has(name)).catch((error: unknown) => ({
+              outcome: { error: String(error) },
+              keep: undefined,
             }));
-      if (report === undefined) {
-        await rename(claimed, join(dir, `${id}.request.json`)).catch(() => undefined);
-        return;
+      if (keep === true) continue;
+      if (outcome !== undefined) {
+        await writeAtomic(join(dir, `${id}.result.json`), JSON.stringify(outcome));
       }
-      if (request !== undefined && !('error' in report)) {
-        await options.audit
-          .record({
-            event: 'turn_label_backfill',
-            from: request.from,
-            to: request.to,
-            dryRun: request.dryRun,
-            threads: report.threads,
-            requests: report.requests,
-          })
-          .catch((error: unknown) => options.warn(`[補標] 稽核紀錄寫不進去：${String(error)}`));
-      }
-      await writeAtomic(join(dir, `${id}.result.json`), JSON.stringify(report));
-      await unlink(claimed).catch(() => undefined);
+      await unlink(path).catch(() => undefined);
     }
   };
 
-  // 上一輪還在做（補標一次可能很久）就不疊下一輪，只寫心跳：命令列照樣看得到 serve 還在。
+  // 上一輪還沒掃完就不疊下一輪，只寫心跳：命令列照樣看得到 serve 還在。
   let busy = false;
   let beating: Promise<void> | undefined;
   const tick = (first = false): void => {
     if (stopped) return;
     if (beating === undefined) {
-      beating = (first ? heartbeat().then(requeue) : heartbeat())
-        .catch((error: unknown) => options.warn(`[補標] 交件匣的心跳寫不進去：${String(error)}`))
+      beating = (first ? heartbeat().then(takeOver) : heartbeat())
+        .catch((error: unknown) => warn(`[補標] 交件匣的心跳寫不進去：${String(error)}`))
         .finally(() => {
           beating = undefined;
         });
@@ -232,7 +227,7 @@ export async function startBackfillSpool(
     busy = true;
     running = beating
       .then(scan)
-      .catch((error: unknown) => options.warn(`[補標] 交件匣掃不了：${String(error)}`))
+      .catch((error: unknown) => warn(`[補標] 交件匣掃不了：${String(error)}`))
       .finally(() => {
         busy = false;
       });
@@ -244,9 +239,16 @@ export async function startBackfillSpool(
 
   return async () => {
     stopped = true;
-    stopping.abort();
     clearInterval(timer);
     await Promise.all([running, beating]);
     await unlink(join(dir, BACKFILL_ALIVE_FILE)).catch(() => undefined);
   };
+}
+
+function jsonOf(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
 }

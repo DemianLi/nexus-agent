@@ -1,5 +1,5 @@
 /**
- * 把人工更正與補標**交到持有那條 thread 寫租約的行程**（[#3950](https://github.com/DemianLi/nexus-agent/issues/3950)）。
+ * 把人工更正與補貼**交到持有那條 thread 寫租約的行程**（[#3950](https://github.com/DemianLi/nexus-agent/issues/3950)）。
  *
  * 日誌只有一個寫者：single 模式是同一個行程裡的 wire-handler，per-thread 模式是那條 thread 的對話行程。前台（帳號、稽核、主題清單都在它那裡）
  * 驗完權限、記完稽核，經 {@link TurnLabelWriter} 交過去：single 直接呼叫，per-thread 經對話行程的內部路由 `label-correct`、`label-backfill`
@@ -15,7 +15,7 @@ import type { SessionLog } from '@nexus/core';
 
 import type { TurnLabelValue } from './turn-label-events.js';
 import { effectiveTurnLabels, labelTopics, topicFields } from './turn-label-events.js';
-import type { BackfillCounts, TurnLabelAttachment } from './turn-label-llm.js';
+import type { BackfillOrder, LabelOutcome, TurnLabelAttachment } from './turn-label-llm.js';
 
 /** 一筆更正：前台驗過、補好主題清單版本的。 */
 export interface TurnLabelCorrectionInput {
@@ -36,19 +36,29 @@ export type CorrectResult =
   | { readonly ok: true; readonly label: TurnLabelValue }
   | { readonly ok: false; readonly error: TurnLabelWriteError };
 
+/**
+ * 交件的結果。每一題做得怎樣另外經 `onTurn` 講；`ok` 是整串都做完了。`cannot_open` 是再試也打不開（工作區搬過、日誌壞了），
+ * 其餘的錯過一會可以再試。
+ */
 export type BackfillResult =
-  | { readonly ok: true; readonly counts: BackfillCounts }
-  | { readonly ok: false; readonly error: TurnLabelWriteError };
+  | { readonly ok: true }
+  | { readonly ok: false; readonly error: TurnLabelWriteError | 'cannot_open' };
+
+/** 一題有了結果。 */
+export type OnBackfillTurn = (turnSeq: number, outcome: LabelOutcome) => void;
 
 /** 前台手上的交件口。 */
 export interface TurnLabelWriter {
   correct(threadId: string, input: TurnLabelCorrectionInput): Promise<CorrectResult>;
-  /** 補標 `[from, to)`（epoch 毫秒）之內還沒標、或該重貼的題目；`signal` 中止時手上那一題中止、之後的不送。 */
+  /**
+   * 補貼 `order` 裡的題目；`signal` 中止時手上那一題中止、之後的不送。做了一部分才出錯時，做好的已經經 `onTurn` 講過。
+   * 載不進來的：名額滿這類會變的回 `unavailable`，再試也一樣的回 `cannot_open`。
+   */
   backfill(
     threadId: string,
-    from: number,
-    to: number,
-    signal?: AbortSignal,
+    order: BackfillOrder,
+    onTurn: OnBackfillTurn,
+    signal: AbortSignal,
   ): Promise<BackfillResult>;
 }
 
@@ -63,27 +73,32 @@ export interface LoadedLabelThread {
 /**
  * 寫者那一側（持有寫租約的行程）的交件口。
  *
- * @param load - 載入那條 thread；不存在、已刪除、是子代理的會話、或建不起來時回 `undefined`。
+ * @param load - 載入那條 thread；不存在、已刪除、是子代理的會話時回 `undefined`，在但建不起來時回 `unavailable` 或 `cannot_open`（見 {@link BackfillResult}）。
  */
 export function createLocalTurnLabelWriter(
-  load: (threadId: string) => Promise<LoadedLabelThread | undefined>,
+  load: (
+    threadId: string,
+  ) => Promise<LoadedLabelThread | 'unavailable' | 'cannot_open' | undefined>,
 ): TurnLabelWriter {
   return {
     async correct(threadId, input) {
       const thread = await load(threadId);
       if (thread === undefined) return { ok: false, error: 'thread_not_found' };
+      if (typeof thread === 'string') return { ok: false, error: 'unavailable' };
       try {
         return applyCorrection(thread.log, input);
       } finally {
         await thread.release();
       }
     },
-    async backfill(threadId, from, to, signal) {
+    async backfill(threadId, order, onTurn, signal) {
       const thread = await load(threadId);
       if (thread === undefined) return { ok: false, error: 'thread_not_found' };
+      if (typeof thread === 'string') return { ok: false, error: thread };
       try {
         if (thread.labels === undefined) return { ok: false, error: 'unavailable' };
-        return { ok: true, counts: await thread.labels.backfill(from, to, signal) };
+        await thread.labels.backfill(order, onTurn, signal);
+        return signal.aborted ? { ok: false, error: 'unavailable' } : { ok: true };
       } finally {
         await thread.release();
       }
@@ -158,11 +173,78 @@ function isTopicIds(value: unknown): value is readonly string[] {
 }
 
 /** 內部路由 `label-backfill` 的本文讀回來。 */
-export function parseBackfillInput(body: unknown): { from: number; to: number } | undefined {
+export function parseBackfillOrder(body: unknown): BackfillOrder | undefined {
   if (typeof body !== 'object' || body === null) return undefined;
-  const { from, to } = body as Record<string, unknown>;
-  if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to)) return undefined;
-  return { from: from as number, to: to as number };
+  const { turnSeqs, addedVersion } = body as Record<string, unknown>;
+  if (!Array.isArray(turnSeqs) || !turnSeqs.every((seq) => Number.isSafeInteger(seq))) {
+    return undefined;
+  }
+  if (addedVersion !== undefined && !Number.isSafeInteger(addedVersion)) return undefined;
+  return {
+    turnSeqs: turnSeqs as number[],
+    ...(addedVersion !== undefined && { addedVersion: addedVersion as number }),
+  };
+}
+
+/**
+ * 內部路由 `label-backfill` 的回應：一行一個 JSON，做完一題一行 `{ turnSeq, outcome }`，最後一行是 {@link BackfillResult}。
+ * 對話行程那一側。
+ */
+export function backfillResponse(
+  run: (onTurn: OnBackfillTurn) => Promise<BackfillResult>,
+): Response {
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const line = (value: unknown): void =>
+        controller.enqueue(encoder.encode(`${JSON.stringify(value)}\n`));
+      // 前台斷線之後 `controller` 已經關了，寫不進去就算了：前台會照自己記的重問。
+      run((turnSeq, outcome) => {
+        try {
+          line({ turnSeq, outcome });
+        } catch {
+          // 見上。
+        }
+      })
+        .catch((): BackfillResult => ({ ok: false, error: 'unavailable' }))
+        .then((result) => {
+          line(result);
+          controller.close();
+        })
+        .catch(() => undefined);
+    },
+  });
+  return new Response(body, { headers: { 'content-type': 'application/x-ndjson' } });
+}
+
+/** 前台那一側讀 {@link backfillResponse}。沒有最後一行就斷了，或讀不懂，當 `unavailable`；讀到的題目照樣講過。 */
+export async function readBackfillResponse(
+  body: ReadableStream<Uint8Array>,
+  onTurn: OnBackfillTurn,
+): Promise<BackfillResult> {
+  let buffered = '';
+  const decoder = new TextDecoder();
+  for await (const chunk of body) {
+    buffered += decoder.decode(chunk, { stream: true });
+    const lines = buffered.split('\n');
+    buffered = lines.pop()!;
+    for (const line of lines) {
+      const value = JSON.parse(line) as Record<string, unknown>;
+      if (value.ok === true) return { ok: true };
+      if (value.ok === false) {
+        const { error } = value;
+        return { ok: false, error: error === 'cannot_open' ? error : writeErrorOf(error) };
+      }
+      if (Number.isSafeInteger(value.turnSeq) && isOutcome(value.outcome)) {
+        onTurn(value.turnSeq as number, value.outcome);
+      }
+    }
+  }
+  return { ok: false, error: 'unavailable' };
+}
+
+function isOutcome(value: unknown): value is LabelOutcome {
+  return value === 'labeled' || value === 'skipped' || value === 'failed';
 }
 
 /** 對話行程回的 JSON 讀回來；讀不懂當 `unavailable`。 */
@@ -170,23 +252,6 @@ export function parseCorrectResult(body: unknown): CorrectResult {
   const record = body as { ok?: unknown; label?: unknown; error?: unknown } | null;
   if (record?.ok === true && typeof record.label === 'object' && record.label !== null) {
     return { ok: true, label: record.label as TurnLabelValue };
-  }
-  return { ok: false, error: writeErrorOf(record?.error) };
-}
-
-export function parseBackfillResult(body: unknown): BackfillResult {
-  const record = body as { ok?: unknown; counts?: unknown; error?: unknown } | null;
-  const counts = record?.counts as Partial<BackfillCounts> | undefined;
-  if (
-    record?.ok === true &&
-    typeof counts?.labeled === 'number' &&
-    typeof counts.skipped === 'number' &&
-    typeof counts.failed === 'number'
-  ) {
-    return {
-      ok: true,
-      counts: { labeled: counts.labeled, skipped: counts.skipped, failed: counts.failed },
-    };
   }
   return { ok: false, error: writeErrorOf(record?.error) };
 }

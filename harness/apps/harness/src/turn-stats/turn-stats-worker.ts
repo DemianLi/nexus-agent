@@ -14,7 +14,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { createSessionLogBudget, defaultLogBudgetBytes } from '../session-log-budget.js';
 import { TurnTable, TurnTableCorruptError } from './turn-table.js';
 import type { QueryMoment, TurnTableOptions } from './turn-table.js';
-import type { TurnRef, TurnStatsQuery } from './turn-stats-query.js';
+import type { TurnBacklogQuery, TurnRef, TurnStatsQuery } from './turn-stats-query.js';
 
 /** 前台交給 worker 的設定。 */
 export type TurnStatsWorkerData = Omit<TurnTableOptions, 'logBudget' | 'warn'>;
@@ -40,6 +40,12 @@ export type TurnStatsRequest =
       readonly refs: readonly TurnRef[];
       readonly keyword: string | undefined;
       readonly moment: QueryMoment;
+    }
+  | {
+      readonly op: 'backlog';
+      readonly query: TurnBacklogQuery;
+      readonly unreadable: readonly string[];
+      readonly moment: QueryMoment;
     };
 
 /** 每一種事的結果。 */
@@ -49,6 +55,7 @@ export interface TurnStatsReplies {
   readonly forget: void;
   readonly select: ReturnType<TurnTable['select']>;
   readonly rows: ReturnType<TurnTable['rows']>;
+  readonly backlog: ReturnType<TurnTable['backlog']>;
 }
 
 /** worker 送回來的。`rebuilt` 是表壞了、已經清空，或清空之後還沒重新對帳。 */
@@ -106,6 +113,8 @@ async function perform(request: TurnStatsRequest): Promise<unknown> {
         return table.select(request.query, request.moment, request.scan);
       case 'rows':
         return table.rows(request.refs, request.keyword, request.moment);
+      case 'backlog':
+        return table.backlog(request.query, request.unreadable, request.moment);
     }
   } catch (error) {
     if (error instanceof TurnTableCorruptError) {

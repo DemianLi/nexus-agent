@@ -3,6 +3,7 @@
  * single 模式的前台直接叫同一個寫者（`served.turnLabels`），由 `turn-label-serve.test.ts` 從 `runServe` 起量。
  */
 
+import { SessionAlreadyOwnedError, SessionLogTooLargeError } from '@nexus/core';
 import { describe, expect, it } from 'vitest';
 
 import { foldTurn, loopbackRequest, until, useCleanup } from '../fixtures.js';
@@ -16,7 +17,7 @@ import {
   T,
 } from '../idle-eviction.fixture.js';
 import type { Rig } from '../idle-eviction.fixture.js';
-import { internalThreadPath } from '../wire-handler.js';
+import { internalThreadPath, ThreadCapacityError, ThreadDeletedError } from '../wire-handler.js';
 
 const { defer } = useCleanup();
 
@@ -90,7 +91,7 @@ describe('對話行程的 label-correct', () => {
     defer(() => r.handler.close());
     expect((await post(r, 't', 'label-correct', { turnSeq: 1 })).status).toBe(400);
     expect((await post(r, 't', 'label-correct', '不是 JSON')).status).toBe(400);
-    expect((await post(r, 't', 'label-backfill', { from: 'a', to: 1 })).status).toBe(400);
+    expect((await post(r, 't', 'label-backfill', { turnSeqs: 'a' })).status).toBe(400);
     const get = await r.handler.handle(
       loopbackRequest(`${BASE}${internalThreadPath('t', 'label-correct')}`, { method: 'GET' }),
     );
@@ -117,7 +118,7 @@ describe('對話行程的 label-correct', () => {
     defer(() => r.handler.close());
     r.extras.set('t', { script: PLAIN_SCRIPT });
     await askOnce(r, 't');
-    const response = await post(r, 't', 'label-backfill', { from: 0, to: Date.now() + 1 });
+    const response = await post(r, 't', 'label-backfill', { turnSeqs: [0] });
     expect(await response.json()).toEqual({ ok: false, error: 'unavailable' });
   }, 60_000);
 
@@ -143,7 +144,7 @@ describe('對話行程的 label-correct', () => {
     await r.handler.close();
     const correct = await post(r, 't', 'label-correct', { ...CORRECTION, turnSeq: 0 });
     expect(await correct.json()).toEqual({ ok: false, error: 'thread_not_found' });
-    const backfill = await post(r, 't', 'label-backfill', { from: 0, to: Date.now() + 1 });
+    const backfill = await post(r, 't', 'label-backfill', { turnSeqs: [0] });
     expect(await backfill.json()).toEqual({ ok: false, error: 'thread_not_found' });
     expect(r.created).toEqual([]);
     expect(read).toBe(0);
@@ -151,7 +152,7 @@ describe('對話行程的 label-correct', () => {
 
   it.each([
     ['label-correct', { ...CORRECTION, turnSeq: 0 }],
-    ['label-backfill', { from: 0, to: 1 }],
+    ['label-backfill', { turnSeqs: [0] }],
   ] as const)(
     '%s 讀擁有者途中 handler 關了：不再載回 thread，當找不到',
     async (action, body) => {
@@ -173,7 +174,6 @@ describe('對話行程的 label-correct', () => {
           halt: () => undefined,
           backfill: async () => {
             backfilled += 1;
-            return { labeled: 0, skipped: 0, failed: 0 };
           },
         }),
       });
@@ -201,11 +201,11 @@ describe('對話行程的 label-correct', () => {
       attachTurnLabels: () => ({
         detach: Object.assign(() => Promise.resolve(), { busy: () => false }),
         halt: () => undefined,
-        backfill: async () => {
+        backfill: async (_order, onTurn) => {
           const hold = holds[entered];
           entered += 1;
           await hold?.promise;
-          return { labeled: 1, skipped: 0, failed: 0 };
+          onTurn(0, 'labeled');
         },
       }),
     });
@@ -213,17 +213,47 @@ describe('對話行程的 label-correct', () => {
     r.advance(T);
     await r.handler.sweepIdle();
     expect(r.evicted).toEqual(['t']);
-    const first = post(r, 't', 'label-backfill', { from: 0, to: 1 });
-    const second = post(r, 't', 'label-backfill', { from: 0, to: 1 });
+    const first = post(r, 't', 'label-backfill', { turnSeqs: [0] });
+    const second = post(r, 't', 'label-backfill', { turnSeqs: [0] });
     await until(() => entered === 2);
     holds[0]?.open();
-    expect(await (await first).json()).toEqual({
-      ok: true,
-      counts: { labeled: 1, skipped: 0, failed: 0 },
-    });
+    expect(await (await first).text()).toBe('{"turnSeq":0,"outcome":"labeled"}\n{"ok":true}\n');
     expect(r.evicted).toEqual(['t']);
     expect(r.handler.threadCount()).toBe(1);
     holds[1]?.open();
-    expect((await (await second).json()) as unknown).toMatchObject({ ok: true });
+    expect(await (await second).text()).toContain('{"ok":true}');
   }, 60_000);
+
+  it.each([
+    ['會變的：名額滿', new ThreadCapacityError(1, 1), 'unavailable'],
+    ['會變的：別的寫入者握著', new SessionAlreadyOwnedError('t'), 'unavailable'],
+    ['會變的：日誌額度被佔滿', new SessionLogTooLargeError('t', 'busy', 1, 1, 1), 'unavailable'],
+    ['會變的：正在刪除', new ThreadDeletedError('t', 'deleting'), 'unavailable'],
+    ['會變的：已刪除', new ThreadDeletedError('t', 'deleted'), 'unavailable'],
+    ['日誌單份太大', new SessionLogTooLargeError('t', 'too-large', 2, 1, 0), 'cannot_open'],
+    ['工作區搬過、日誌壞了', new Error('接不回來'), 'cannot_open'],
+  ] as const)('載入不了，%s：補貼與更正各回什麼', async (_name, failure, error) => {
+    const r = rig({
+      boundThread: () => 't',
+      storedAccess: async () => ({ profile: 'full' }),
+      createAgent: () => Promise.reject(failure),
+    });
+    defer(() => r.handler.close());
+    const backfill = await post(r, 't', 'label-backfill', { turnSeqs: [0] });
+    expect(await backfill.json()).toEqual({ ok: false, error });
+    // 更正不分這兩種：管理員看到的都是「連不到那條對話」。
+    const correct = await post(r, 't', 'label-correct', { ...CORRECTION, turnSeq: 0 });
+    expect(await correct.json()).toEqual({ ok: false, error: 'unavailable' });
+  });
+
+  it.each([
+    ['檔頭壞了', new Error('header 不是 JSON'), 'cannot_open'],
+    ['日誌額度被佔滿', new SessionLogTooLargeError('t', 'busy', 1, 1, 1), 'unavailable'],
+  ] as const)('擁有者讀不了，%s：跟載入不了分得一樣', async (_name, failure, error) => {
+    const r = rig({ boundThread: () => 't', storedAccess: () => Promise.reject(failure) });
+    defer(() => r.handler.close());
+    const backfill = await post(r, 't', 'label-backfill', { turnSeqs: [0] });
+    expect(await backfill.json()).toEqual({ ok: false, error });
+    expect(r.created).toEqual([]);
+  });
 });

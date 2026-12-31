@@ -4851,6 +4851,82 @@ fn killing_the_composition_of_one_pair_leaves_the_other_pair_alone() {
     killing_one_of_a_pair_leaves_the_other_pair_alone(composition_pid);
 }
 
+/// 起 a、b 兩對，殺掉 `dying` 那一對的一個行程：宿主只收到死掉的行程的 `revoke`，另一對的葉子與組合行程都沒有。
+/// `dead_of` 拿 `dying` 的葉子與組合行程，回會死的那幾個；殺的是第一個，其餘跟著它死。
+/// 「沒有 `revoke`」不靠等時間：控制通道照順序，死掉的都撤銷之後才要回 `dying`，新葉子的 `grant` 進了宿主，收屍時送的每一筆就都在它前面。
+fn only_the_dead_are_revoked(dead_of: fn(u32, u32) -> Vec<u32>, dying: &str) {
+    let mut h = Harness::start(Options {
+        host: fake_host(&[]),
+        ..paired()
+    });
+    let mut pair = |thread: &str| {
+        let socket = h.up(thread);
+        let leaf = last_leaf_pid(&leaf_socket(&socket));
+        let composition = composition_pid(&h, &socket);
+        // 宿主 `ready` 之前收的屍不送 `revoke`：兩對都進了宿主的表才殺。
+        for grant in [
+            format!("grant {leaf} conversation {thread}"),
+            format!("grant {composition} composition {thread}"),
+        ] {
+            wait_host_line(&h, &grant);
+        }
+        (leaf, composition)
+    };
+    let pairs = ["a", "b"].map(|thread| (thread, pair(thread)));
+    let (leaf, composition) = pairs.iter().find(|(thread, _)| *thread == dying).unwrap().1;
+    let mut dead = dead_of(leaf, composition);
+
+    kill(dead[0], libc::SIGKILL);
+    assert_eq!(h.down_of(dying), DeathCause::Crash);
+    for pid in &dead {
+        wait_host_line(&h, &format!("revoke {pid}"));
+    }
+    let back = leaf_behind(&h.up(dying));
+    wait_host_line(&h, &format!("grant {back} conversation {dying}"));
+
+    let mut revoked: Vec<u32> = host_log(&h)
+        .iter()
+        .filter_map(|line| line.strip_prefix("revoke "))
+        .map(|pid| pid.parse().unwrap())
+        .collect();
+    revoked.sort();
+    dead.sort();
+    assert_eq!(
+        revoked,
+        dead,
+        "殺 {dying}，兩對的（葉子, 組合行程）是 {pairs:?}：{:?}",
+        host_log(&h)
+    );
+}
+
+fn wait_host_line(h: &Harness, wanted: &str) {
+    assert!(
+        wait_until(|| host_log(h).iter().any(|line| line == wanted)),
+        "等不到 {wanted}：{:?}",
+        host_log(h)
+    );
+}
+
+#[test]
+fn killing_the_leaf_of_the_first_pair_revokes_only_that_leaf() {
+    only_the_dead_are_revoked(|leaf, _| vec![leaf], "a");
+}
+
+#[test]
+fn killing_the_leaf_of_the_later_pair_revokes_only_that_leaf() {
+    only_the_dead_are_revoked(|leaf, _| vec![leaf], "b");
+}
+
+#[test]
+fn killing_the_composition_of_the_first_pair_revokes_only_that_pair() {
+    only_the_dead_are_revoked(|leaf, composition| vec![composition, leaf], "a");
+}
+
+#[test]
+fn killing_the_composition_of_the_later_pair_revokes_only_that_pair() {
+    only_the_dead_are_revoked(|leaf, composition| vec![composition, leaf], "b");
+}
+
 /// 兩個行程各看各的沉默：葉子停住只殺葉子（`stalled`），組合行程的心跳沒斷、留著（停機時它那一行是 `shutdown`）。
 /// `--stall-ms` 要比組合行程的心跳間隔（1 秒）長。
 #[test]

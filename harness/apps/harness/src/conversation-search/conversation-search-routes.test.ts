@@ -738,7 +738,7 @@ describe('不是預期裡的錯', () => {
   it('往外拋，不說成參數不對、找不到或日誌讀不了', async () => {
     const boom = new TypeError('程式寫錯了');
     const fail = async () => Promise.reject(boom);
-    const broken = setup({ stats: { query: fail, rows: fail }, open: fail });
+    const broken = setup({ stats: { query: fail, rows: fail, backlog: fail }, open: fail });
     await expect(broken.call('dev', CONVERSATION_SEARCH_PATH, { filter: {} })).rejects.toBe(boom);
     await expect(broken.history('buyer', 't')).rejects.toBe(boom);
     const header = { schemaVersion: 1, id: 't', createdAt: '', cwd: CWD } as never;
@@ -771,7 +771,7 @@ describe('統計表還沒好、查不了', () => {
     const failed = { state: 'unavailable', reason: 'failed' } as const;
     let answer: unknown = building;
     const reply = async () => answer as never;
-    const { call, turns, search } = setup({ stats: { query: reply, rows: reply } });
+    const { call, turns, search } = setup({ stats: { query: reply, rows: reply, backlog: reply } });
     const post = async (body: unknown) =>
       (await call('dev', CONVERSATION_SEARCH_PATH, body)).json();
     expect(await post({ filter: {} })).toEqual(building);
@@ -1072,7 +1072,11 @@ describe('統計的數字', () => {
       { state: 'unavailable', reason: 'failed' },
     ] as const) {
       const { call } = setup({
-        stats: { query: async () => answer, rows: async () => answer },
+        stats: {
+          query: async () => answer,
+          rows: async () => answer,
+          backlog: async () => answer,
+        },
       });
       expect(await (await call('dev', USAGE_STATS_PATH)).json()).toEqual(answer);
     }

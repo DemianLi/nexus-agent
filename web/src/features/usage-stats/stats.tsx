@@ -35,6 +35,9 @@ const sum = (counts: readonly number[]): number => counts.reduce((total, each) =
  * @param dates - 日期條件；換了日期才是新的一個。
  * @param dayOf - 一個時刻是哪一天，照 serve 的時區。
  * @param onOpen - 按了一個題數；第二格是圖上那一格的日期，不是圖上的就沒有。
+ * @param revision - 見 {@link useStats}。
+ * @param manage - 排行右上角的「管理標籤」。
+ * @param backfill - 排行下面的補貼，給它這一次的日期與截止時間，次數才會跟旁邊的「未標記」同一刻。
  */
 export function UsageStats({
   active,
@@ -42,6 +45,9 @@ export function UsageStats({
   dateField,
   timeZone,
   dayOf,
+  revision,
+  manage,
+  backfill,
   fetch,
   onOpen,
   onSignedOut,
@@ -51,11 +57,14 @@ export function UsageStats({
   readonly dateField: ReactNode;
   readonly timeZone: string;
   readonly dayOf: (at: number) => string;
+  readonly revision: number;
+  readonly manage: ReactNode;
+  readonly backfill: (window: { range: DateRange; askedBefore: number }) => ReactNode;
   readonly fetch?: Fetch;
   readonly onOpen: (jump: Jump, bucket: DateRange | undefined) => void;
   readonly onSignedOut: () => void;
 }) {
-  const { state, refresh } = useStats({ active, dates, fetch, onSignedOut });
+  const { state, refresh } = useStats({ active, dates, revision, fetch, onSignedOut });
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 p-4">
@@ -83,6 +92,8 @@ export function UsageStats({
             range={state.range}
             today={dayOf(state.stats.asOf)}
             timeZone={timeZone}
+            manage={manage}
+            backfill={backfill({ range: state.range, askedBefore: state.stats.asOf })}
             onRefresh={refresh}
             onOpen={(expected, conditions = {}, bucket) =>
               onOpen(
@@ -107,6 +118,8 @@ export function Numbers({
   range,
   today,
   timeZone,
+  manage,
+  backfill,
   onRefresh,
   onOpen,
 }: {
@@ -114,6 +127,8 @@ export function Numbers({
   readonly range: DateRange;
   readonly today: string;
   readonly timeZone: string;
+  readonly manage?: ReactNode;
+  readonly backfill?: ReactNode;
   readonly onRefresh: () => void;
   readonly onOpen: Open;
 }) {
@@ -154,7 +169,7 @@ export function Numbers({
           {detailed && (
             <>
               <Trend trend={stats.trend} range={range} today={today} onOpen={onOpen} />
-              <Topics stats={stats} onOpen={onOpen} />
+              <Topics stats={stats} manage={manage} backfill={backfill} onOpen={onOpen} />
               <More stats={stats} onOpen={onOpen} />
             </>
           )}
@@ -189,13 +204,25 @@ function Count({
   );
 }
 
-function Section({ title, children }: { readonly title: string; readonly children: ReactNode }) {
+function Section({
+  title,
+  corner,
+  children,
+}: {
+  readonly title: string;
+  /** 標題那一行右邊的東西。 */
+  readonly corner?: ReactNode;
+  readonly children: ReactNode;
+}) {
   const id = useId();
   return (
     <section aria-labelledby={id} className="flex min-w-0 flex-col gap-2">
-      <h3 id={id} className="text-ui font-medium">
-        {title}
-      </h3>
+      <div className="flex items-center justify-between gap-2">
+        <h3 id={id} className="text-ui font-medium">
+          {title}
+        </h3>
+        {corner}
+      </div>
       {children}
     </section>
   );
@@ -358,10 +385,20 @@ function Trend({
   );
 }
 
-function Topics({ stats, onOpen }: { readonly stats: UsageStatsReady; readonly onOpen: Open }) {
+function Topics({
+  stats,
+  manage,
+  backfill,
+  onOpen,
+}: {
+  readonly stats: UsageStatsReady;
+  readonly manage: ReactNode;
+  readonly backfill: ReactNode;
+  readonly onOpen: Open;
+}) {
   const { topics, unlabeledTurns, turns } = stats;
   return (
-    <Section title={STATS_COPY.topics}>
+    <Section title={STATS_COPY.topics} corner={manage}>
       {topics.length === 0 ? (
         <NoData />
       ) : (
@@ -426,6 +463,7 @@ function Topics({ stats, onOpen }: { readonly stats: UsageStatsReady; readonly o
         />
         題未標記
       </p>
+      {backfill}
     </Section>
   );
 }

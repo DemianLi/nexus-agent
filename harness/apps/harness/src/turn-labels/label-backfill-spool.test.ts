@@ -2,23 +2,9 @@
  * 補標的交件匣與命令列（#3950）：命令列只交件與等結果，讀日誌、送分類、寫標籤都在 serve 裡；serve 不在時命令列拒絕。
  */
 
-import { tmpdir } from 'node:os';
-import {
-  mkdir,
-  mkdtemp,
-  readdir,
-  readFile,
-  rm,
-  stat,
-  unlink,
-  utimes,
-  writeFile,
-} from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat, unlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { AIMessage } from '@langchain/core/messages';
-import { SessionLog, toLoggedMessage } from '@nexus/core';
-import type { SessionEvent, SessionStore } from '@nexus/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AccountAuditRecord } from '../accounts/account-audit.js';
@@ -30,12 +16,12 @@ import {
   parseAlive,
   BACKFILL_ALIVE_FILE,
   BACKFILL_POLL_MS,
-  LABEL_BACKFILL_DIR,
   parseBackfillRequest,
-  runBackfill,
   startBackfillSpool,
 } from './label-backfill-spool.js';
-import type { TurnLabelWriter } from './turn-label-writer.js';
+import { JOB_FILE, LABEL_BACKFILL_DIR, openLabelBackfill } from './label-backfill-job.js';
+import type { LabelBackfill, LabelBackfillOptions } from './label-backfill-job.js';
+import type { TurnBacklogReady } from '../turn-stats/turn-stats-query.js';
 
 const liveHomes = vi.hoisted(() => new Set<string>());
 
@@ -64,165 +50,39 @@ async function until(predicate: () => Promise<boolean>, ms = 5000): Promise<void
   }
 }
 
+const aborted = (signal: AbortSignal): Promise<{ ok: false; error: 'unavailable' }> =>
+  new Promise((resolve) => {
+    signal.addEventListener('abort', () => resolve({ ok: false, error: 'unavailable' }), {
+      once: true,
+    });
+  });
+
 async function spoolNames(dir: string): Promise<string[]> {
   return (await readdir(dir)).filter((name) => !/^\.[0-9a-f-]{36}\.tmp$/u.test(name));
 }
 
-function threadEvents(times: readonly number[], labeledFirst = false): SessionEvent[] {
-  const log = new SessionLog('t');
-  const startTimes = new Map<number, number>();
-  times.forEach((time, index) => {
-    const start = log.append('turn/start', { kind: 'message', text: `第 ${String(index)} 題` });
-    startTimes.set(start.seq, time);
-    log.append('assistant/message', { message: toLoggedMessage(new AIMessage('答')) });
-    log.append('turn/end', {});
-    if (index === 0 && labeledFirst) {
-      log.append(
-        'turn/label',
-        { turnSeq: start.seq, topic: 'general', status: 'answered', topicsVersion: 1 },
-        { ignorable: true },
-      );
-    }
-  });
-  return log.events.map((event) => ({ ...event, time: startTimes.get(event.seq) ?? event.time }));
-}
+type Threads = Readonly<Record<string, readonly { readonly seq: number; readonly at: number }[]>>;
 
-function fakeStore(
-  threads: Readonly<Record<string, { events?: SessionEvent[]; parent?: string }>>,
-) {
+/** 統計表的替身：照提問時間挑。 */
+function statsOf(threads: Threads): LabelBackfillOptions['stats'] {
   return {
-    list: async () => ({
-      sessions: Object.entries(threads).map(([id, thread]) => ({
-        header: { id, ...(thread.parent !== undefined && { parentSession: thread.parent }) },
-      })),
-      unreadable: [],
-    }),
-    open: async (id: string) => ({
-      read: async () => {
-        const events = threads[id]?.events;
-        if (events === undefined) throw new Error('壞檔');
-        return events;
-      },
-    }),
-  } as unknown as SessionStore;
-}
-
-function fakeWriter(calls: string[]): TurnLabelWriter {
-  return {
-    correct: () => Promise.reject(new Error('不該更正')),
-    backfill: async (threadId, from, to) => {
-      calls.push(`${threadId} ${String(from)} ${String(to)}`);
-      return threadId === 'stuck'
-        ? { ok: false, error: 'unavailable' }
-        : { ok: true, counts: { labeled: 1, skipped: 1, failed: 0 } };
+    backlog: async ({ from = 0, to = Number.MAX_SAFE_INTEGER }) => {
+      const conversations = Object.entries(threads).flatMap(([threadId, turns]) => {
+        const turnSeqs = turns.filter(({ at }) => at >= from && at < to).map(({ seq }) => seq);
+        return turnSeqs.length === 0 ? [] : [{ threadId, turnSeqs }];
+      });
+      const unlabeled = conversations.reduce((total, each) => total + each.turnSeqs.length, 0);
+      const none = { relabel: 0, deleted: 0, open: 0, unreadable: 0 };
+      return { state: 'ready', conversations, unlabeled, ...none };
     },
   };
 }
 
-const STORE = fakeStore({
-  a: { events: threadEvents([100, 200, 300]) },
-  b: { events: threadEvents([150], true) },
-  child: { events: threadEvents([150]), parent: 'a' },
-  outside: { events: threadEvents([999]) },
-  broken: {},
-});
+type Fill = LabelBackfillOptions['writer']['backfill'];
 
-const HOME = join(tmpdir(), 'nexus-label-backfill-no-topics-file');
-
-describe('runBackfill', () => {
-  it('只數 root、範圍內、還沒標的；試算不送', async () => {
-    const calls: string[] = [];
-    const report = await runBackfill(
-      { home: HOME, store: STORE, writer: fakeWriter(calls) },
-      {
-        from: 100,
-        to: 300,
-        dryRun: true,
-      },
-    );
-    expect(report).toMatchObject({ threads: 1, requests: 2, labeled: 0, skipped: 0, failed: 0 });
-    expect(report!.errors).toHaveLength(1);
-    expect(report!.errors[0]).toContain('broken');
-    expect(calls).toEqual([]);
-  });
-
-  it('不是試算：有題目的 thread 一條一條交給寫者，交不過去的記進 errors', async () => {
-    const calls: string[] = [];
-    const store = fakeStore({
-      a: { events: threadEvents([100, 200]) },
-      stuck: { events: threadEvents([100]) },
-      none: { events: threadEvents([5000]) },
-    });
-    const report = await runBackfill(
-      { home: HOME, store, writer: fakeWriter(calls) },
-      {
-        from: 0,
-        to: 1000,
-        dryRun: false,
-      },
-    );
-    expect(calls).toEqual(['a 0 1000', 'stuck 0 1000']);
-    expect(report).toEqual({
-      threads: 2,
-      requests: 3,
-      labeled: 1,
-      skipped: 1,
-      failed: 0,
-      errors: ['stuck：unavailable'],
-    });
-  });
-  it('已經停了：會話根是空的也不做、回 undefined', async () => {
-    const report = await runBackfill(
-      { home: HOME, store: fakeStore({}), writer: fakeWriter([]) },
-      { from: 0, to: 1000, dryRun: false },
-      AbortSignal.abort(),
-    );
-    expect(report).toBeUndefined();
-  });
-
-  it('讀下一條 thread 時停了：不交給寫者、回 undefined', async () => {
-    const calls: string[] = [];
-    const stopping = new AbortController();
-    const base = fakeStore({
-      a: { events: threadEvents([100]) },
-      b: { events: threadEvents([100]) },
-    });
-    const store = {
-      list: () => base.list(),
-      open: async (id: string, mode: 'read') => {
-        if (id === 'b') stopping.abort();
-        return base.open(id, mode);
-      },
-    } as unknown as SessionStore;
-    const report = await runBackfill(
-      { home: HOME, store, writer: fakeWriter(calls) },
-      { from: 0, to: 1000, dryRun: false },
-      stopping.signal,
-    );
-    expect(report).toBeUndefined();
-    expect(calls).toEqual(['a 0 1000']);
-  });
-
-  it('試算途中停了：不做完、回 undefined', async () => {
-    const stopping = new AbortController();
-    const base = fakeStore({
-      a: { events: threadEvents([100]) },
-      b: { events: threadEvents([100]) },
-    });
-    const store = {
-      list: () => base.list(),
-      open: async (id: string, mode: 'read') => {
-        stopping.abort();
-        return base.open(id, mode);
-      },
-    } as unknown as SessionStore;
-    const report = await runBackfill(
-      { home: HOME, store, writer: fakeWriter([]) },
-      { from: 0, to: 1000, dryRun: true },
-      stopping.signal,
-    );
-    expect(report).toBeUndefined();
-  });
+const STATS = statsOf({
+  a: [100, 200, 300].map((at, seq) => ({ seq, at })),
+  outside: [{ seq: 0, at: 999 }],
 });
 
 describe('parseBackfillRequest', () => {
@@ -256,30 +116,56 @@ describe('交件匣與命令列', () => {
 
   async function serve(
     home: string,
-    override: { store?: SessionStore; writer?: TurnLabelWriter; timeZone?: string } = {},
+    override: {
+      stats?: LabelBackfillOptions['stats'];
+      fill?: Fill;
+      timeZone?: string;
+      auditFails?: boolean;
+      gone?: boolean;
+    } = {},
   ) {
     const calls: string[] = [];
     const audits: AccountAuditRecord[] = [];
     const warnings: string[] = [];
+    const audit = {
+      record: async (entry: AccountAuditRecord) => {
+        if (override.auditFails === true) throw new Error('磁碟滿了');
+        audits.push(entry);
+      },
+      close: async () => undefined,
+    };
+    const warn = (line: string) => void warnings.push(line);
+    const backfill = await openLabelBackfill({
+      home,
+      enabled: true,
+      stats: override.stats ?? STATS,
+      writer: {
+        backfill: async (threadId, order, onTurn, signal) => {
+          calls.push(`${threadId} ${order.turnSeqs.join(',')}`);
+          if (override.fill !== undefined) return override.fill(threadId, order, onTurn, signal);
+          for (const seq of order.turnSeqs) onTurn(seq, seq === 0 ? 'skipped' : 'labeled');
+          return { ok: true };
+        },
+      },
+      fate: async () => (override.gone === true ? 'gone' : 'live'),
+      audit,
+      warn,
+    });
     const stop = await startBackfillSpool({
       home,
-      store: override.store ?? STORE,
-      writer: override.writer ?? fakeWriter(calls),
+      backfill,
       timeZone: override.timeZone ?? 'UTC',
-      audit: {
-        record: async (entry) => void audits.push(entry),
-        close: async () => undefined,
-      },
-      warn: (line) => void warnings.push(line),
+      audit,
+      warn,
       pollMs: POLL_MS,
     });
     liveHomes.add(home);
     const stopped = async (): Promise<void> => {
-      await stop();
+      await Promise.all([backfill.close(), stop()]);
       liveHomes.delete(home);
     };
     started.push(stopped);
-    return { calls, audits, warnings, stop: stopped };
+    return { backfill, calls, audits, warnings, stop: stopped };
   }
 
   async function cli(home: string, argv: string[]) {
@@ -391,7 +277,16 @@ describe('交件匣與命令列', () => {
     expect(run.out).toEqual(['試算：1 條 thread、2 個分類請求要送（沒有送）。']);
     expect(s.calls).toEqual([]);
     expect(s.audits).toEqual([
-      { event: 'turn_label_backfill', from: 100, to: 300, dryRun: true, threads: 1, requests: 2 },
+      {
+        event: 'turn_label_backfill',
+        action: 'dry-run',
+        jobId: expect.any(String) as string,
+        from: 100,
+        to: 300,
+        threads: 1,
+        requests: 2,
+        byHostOwner: true,
+      },
     ]);
     const left = (await spoolNames(join(home, LABEL_BACKFILL_DIR))).filter(
       (name) => name !== BACKFILL_ALIVE_FILE,
@@ -405,9 +300,157 @@ describe('交件匣與命令列', () => {
     await alive(home);
     const run = await cli(home, ['--from', '1970-01-01', '--to', '1970-01-02']);
     expect(run.code).toBe(0);
-    expect(s.calls.sort()).toEqual(['a 0 86400000', 'outside 0 86400000']);
-    expect(run.out[0]).toBe('補標：2 條 thread、4 題；貼上 2、跳過 2、失敗 0。');
-    expect(run.err).toEqual([expect.stringContaining('broken')]);
+    expect(s.calls).toEqual(['a 0,1,2', 'outside 0']);
+    expect(run.out).toEqual(['補標：2 條 thread、4 題；貼上 2、跳過 2、失敗 0。']);
+    expect(run.err).toEqual([]);
+    expect(s.audits).toMatchObject([
+      { action: 'start', from: 0, to: 86_400_000, requests: 4, byHostOwner: true },
+      { action: 'end', outcome: 'done', labeled: 2, skipped: 2 },
+    ]);
+  });
+
+  it('沒有要補的：印 0，不開成一份工作', async () => {
+    const home = tempDir('nx-backfill-');
+    const s = await serve(home, { stats: statsOf({}) });
+    const run = await cli(home, ['--from', '1970-01-01', '--to', '1970-01-02']);
+    expect(run).toMatchObject({
+      code: 0,
+      out: ['補標：0 條 thread、0 題；貼上 0、跳過 0、失敗 0。'],
+    });
+    expect(s.backfill.status().job).toBeNull();
+    expect(s.audits).toEqual([]);
+  });
+
+  it('對話讀不了、已刪除的講得出來', async () => {
+    const home = tempDir('nx-backfill-');
+    const base = await STATS.backlog({});
+    const s = await serve(home, {
+      stats: { backlog: async () => ({ ...base, unreadable: 2 }) as TurnBacklogReady },
+      fill: async (_threadId, { turnSeqs }, onTurn) => {
+        for (const seq of turnSeqs) onTurn(seq, 'failed');
+        return { ok: true };
+      },
+    });
+    const dry = await cli(home, ['--from', '1970-01-01', '--to', '1970-01-02', '--dry-run']);
+    expect(dry.err).toEqual(['沒補到：有 2 題的對話讀不了']);
+    expect(s.calls).toEqual([]);
+  });
+
+  it('交件之後才問的不算：到檔案放下的那一刻為止', async () => {
+    const home = tempDir('nx-backfill-');
+    const dir = join(home, LABEL_BACKFILL_DIR);
+    await mkdir(dir, { recursive: true });
+    const at = 1_700_000_000_000;
+    const file = join(dir, 'x.request.json');
+    await writeFile(file, JSON.stringify({ from: 0, to: at * 2, dryRun: false }));
+    await utimes(file, new Date(at), new Date(at));
+    const s = await serve(home, {
+      stats: statsOf({
+        a: [
+          { seq: 1, at },
+          { seq: 2, at: at + 1 },
+        ],
+      }),
+    });
+    await until(async () => (await readdir(dir)).includes('x.result.json'));
+    expect(s.calls).toEqual(['a 1']);
+  });
+
+  it('已經有一份在做：新交的當場拒絕、結束碼 1，不排隊；試算照算', async () => {
+    const home = tempDir('nx-backfill-');
+    const s = await serve(home, { fill: (_id, _order, _onTurn, signal) => aborted(signal) });
+    const actor = { accountId: 'dev', loginId: 'l' };
+    await s.backfill.start({ range: {}, askedBefore: 1_000, actor });
+    const run = await cli(home, ['--from', '1970-01-01', '--to', '1970-01-02']);
+    expect(run.code).toBe(1);
+    expect(run.err.join('\n')).toContain('已經有一份補標在做');
+    const dry = await cli(home, ['--from', '1970-01-01', '--to', '1970-01-02', '--dry-run']);
+    expect(dry.out).toEqual(['試算：2 條 thread、4 個分類請求要送（沒有送）。']);
+    expect(s.calls).toEqual(['a 0,1,2']);
+  });
+
+  it('命令列開的被人在網頁停掉：說被停止、印停下時的數字、結束碼 1', async () => {
+    const home = tempDir('nx-backfill-');
+    const s = await serve(home, {
+      fill: (_id, _order, onTurn, signal) => {
+        onTurn(1, 'labeled');
+        return aborted(signal);
+      },
+    });
+    const pending = cli(home, ['--from', '1970-01-01', '--to', '1970-01-02']);
+    await until(async () => s.backfill.status().job?.counts.labeled === 1);
+    const { id } = s.backfill.status().job!;
+    expect(await s.backfill.stop(id, { accountId: 'dev', loginId: 'l' })).toBe(true);
+    const run = await pending;
+    expect(run.code).toBe(1);
+    expect(run.err).toEqual(['這份補標被停止了，下面是停下時的數字。']);
+    expect(run.out).toEqual(['補標：2 條 thread、4 題；貼上 1、跳過 0、失敗 0。']);
+  });
+
+  it('途中被刪掉的另外寫幾題', async () => {
+    const home = tempDir('nx-backfill-');
+    await serve(home, { gone: true });
+    const run = await cli(home, ['--from', '1970-01-01', '--to', '1970-01-02']);
+    expect(run.out).toEqual(['補標：2 條 thread、4 題；貼上 0、跳過 0、失敗 0、對話已刪除 4。']);
+  });
+
+  it('稽核記不進去：不開始，命令列回 1', async () => {
+    const home = tempDir('nx-backfill-');
+    const s = await serve(home, { auditFails: true });
+    const run = await cli(home, ['--from', '1970-01-01', '--to', '1970-01-02']);
+    expect(run.code).toBe(1);
+    expect(run.err.join('\n')).toContain('沒有開始');
+    expect(s.calls).toEqual([]);
+  });
+
+  it.each([[[]], [['--dry-run']]])(
+    '統計表還在整理：請求留著，整理好了才做（%s）',
+    async (extra) => {
+      const home = tempDir('nx-backfill-');
+      let ready = false;
+      const s = await serve(home, {
+        stats: {
+          backlog: async (query) =>
+            ready ? STATS.backlog(query) : { state: 'building', done: 0, total: null },
+        },
+      });
+      const pending = cli(home, ['--from', '1970-01-01', '--to', '1970-01-02', ...extra]);
+      await new Promise((resolve) => setTimeout(resolve, POLL_MS * 5));
+      expect(s.calls).toEqual([]);
+      ready = true;
+      expect((await pending).code).toBe(0);
+    },
+  );
+
+  it('對話資料讀不到：命令列回 1', async () => {
+    const home = tempDir('nx-backfill-');
+    const { audits } = await serve(home, {
+      stats: { backlog: async () => ({ state: 'unavailable', reason: 'failed' }) },
+    });
+    const run = await cli(home, ['--from', '1970-01-01', '--to', '1970-01-02']);
+    expect(run).toMatchObject({ code: 1, err: [expect.stringContaining('對話資料讀不到')] });
+    const dry = await cli(home, ['--from', '1970-01-01', '--to', '1970-01-02', '--dry-run']);
+    expect(dry.code).toBe(1);
+    expect(audits).toEqual([]);
+  });
+
+  it('開成工作之後、刪請求之前死了：重啟接著做同一份，不當成第二份', async () => {
+    const home = tempDir('nx-backfill-');
+    const dir = join(home, LABEL_BACKFILL_DIR);
+    const first = await serve(home, { fill: (_id, _order, _onTurn, signal) => aborted(signal) });
+    await first.backfill.start({ range: {}, askedBefore: 1_000, actor: 'host', id: 'x' });
+    await first.stop();
+    await writeFile(
+      join(dir, 'x.request.json'),
+      JSON.stringify({ from: 0, to: 1000, dryRun: false }),
+    );
+    const second = await serve(home);
+    await until(async () => {
+      const names = await readdir(dir);
+      return names.includes('x.result.json') && !names.includes('x.request.json');
+    });
+    expect(second.calls).toEqual(['a 0,1,2', 'outside 0']);
+    expect(second.audits).toMatchObject([{ action: 'end', jobId: 'x' }]);
   });
 
   it('壞的請求檔：寫回錯誤，不送', async () => {
@@ -419,7 +462,7 @@ describe('交件匣與命令列', () => {
     const end = Date.now() + 5000;
     const settled = async (): Promise<boolean> => {
       const names = await readdir(dir);
-      return names.includes('x.result.json') && !names.includes('x.running.json');
+      return names.includes('x.result.json') && !names.includes('x.request.json');
     };
     while (!(await settled()) && Date.now() < end) {
       await new Promise((resolve) => setTimeout(resolve, 5));
@@ -432,12 +475,11 @@ describe('交件匣與命令列', () => {
     expect(s.audits).toEqual([]);
   });
 
-  it('serve 那邊做不了（會話根列不出來）：不記稽核，命令列回 1', async () => {
+  it('serve 那邊做不了：不記稽核，命令列回 1', async () => {
     const home = tempDir('nx-backfill-');
-    const broken = {
-      list: () => Promise.reject(new Error('磁碟壞了')),
-    } as unknown as SessionStore;
-    const s = await serve(home, { store: broken });
+    const s = await serve(home, {
+      stats: { backlog: () => Promise.reject(new Error('磁碟壞了')) },
+    });
     await alive(home);
     const run = await cli(home, ['--from', '1970-01-01', '--to', '1970-01-02']);
     expect(run.code).toBe(1);
@@ -445,49 +487,29 @@ describe('交件匣與命令列', () => {
     expect(s.audits).toEqual([]);
   });
 
-  it('一次只做一份；停下之後手上那份放回交件匣，也不再撿下一份', async () => {
+  it('serve 起來時就在的兩份：一份一份做，不拒絕；停下之後都留著', async () => {
     const home = tempDir('nx-backfill-');
-    let release: () => void = () => undefined;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let running = 0;
-    let peak = 0;
-    const writer: TurnLabelWriter = {
-      correct: () => Promise.reject(new Error('不該更正')),
-      backfill: async () => {
-        running += 1;
-        peak = Math.max(peak, running);
-        await held;
-        running -= 1;
-        return { ok: true, counts: { labeled: 1, skipped: 0, failed: 0 } };
-      },
-    };
-    const store = fakeStore({ a: { events: threadEvents([100]) } });
-    // 兩份都在收件前放好：第一輪掃描就看得到兩份。
     const dir = join(home, LABEL_BACKFILL_DIR);
     await mkdir(dir, { recursive: true });
     const body = JSON.stringify({ from: 0, to: 1000, dryRun: false });
     await writeFile(join(dir, 'a.request.json'), body);
     await writeFile(join(dir, 'b.request.json'), body);
-    const s = await serve(home, { store, writer });
-    const end = Date.now() + 5000;
-    while (running === 0 && Date.now() < end) {
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
-    // a 還在做的時候交件匣照樣每輪寫心跳：刪掉、等它重寫兩次，就確定 a 做到一半時又輪過，b 也沒被撿。
+    const s = await serve(home, { fill: (_id, _order, _onTurn, signal) => aborted(signal) });
+    await until(async () => s.calls.length === 1);
+    // a 還在做的時候交件匣照樣每輪寫心跳：刪掉、等它重寫兩次，就確定 a 做到一半時又輪過。
     for (let round = 0; round < 2; round += 1) {
       await unlink(join(dir, BACKFILL_ALIVE_FILE));
       await alive(home);
     }
-    expect(peak).toBe(1);
+    expect(s.backfill.status().job?.id).toBe('a');
     expect((await readdir(dir)).filter((name) => name.startsWith('b.'))).toEqual([
       'b.request.json',
     ]);
-    const stopped = s.stop();
-    release();
-    await stopped;
-    expect((await readdir(dir)).sort()).toEqual(['a.request.json', 'b.request.json']);
+    await s.stop();
+    expect((await readdir(dir)).sort()).toEqual(['a.done.jsonl', 'b.request.json', JOB_FILE]);
+    const again = await serve(home);
+    await until(async () => (await readdir(dir)).includes('b.result.json'));
+    expect(again.calls).toEqual(['a 0,1,2', 'outside 0', 'a 0,1,2', 'outside 0']);
   });
 
   it('開始收件回來時第一次心跳已經寫好：serve 一起來命令列就看得到', async () => {
@@ -516,8 +538,7 @@ describe('交件匣與命令列', () => {
     try {
       const stop = await startBackfillSpool({
         home: tempDir('nx-backfill-'),
-        store: STORE,
-        writer: fakeWriter([]),
+        backfill: { status: () => ({ enabled: true, job: null }) } as LabelBackfill,
         timeZone: 'UTC',
         audit: { record: async () => undefined, close: async () => undefined },
         warn: () => undefined,
@@ -573,7 +594,7 @@ describe('交件匣與命令列', () => {
     expect(await readdir(dir)).toEqual([BACKFILL_ALIVE_FILE]);
   });
 
-  it('serve 起來時把上一台做到一半的請求（.running.json）放回去做', async () => {
+  it('serve 起來時把 v0.8.0 以前做到一半留下的 .running.json 放回去做', async () => {
     const home = tempDir('nx-backfill-');
     const dir = join(home, LABEL_BACKFILL_DIR);
     await mkdir(dir, { recursive: true });
@@ -584,80 +605,11 @@ describe('交件匣與命令列', () => {
     const s = await serve(home);
     await until(async () => {
       const names = await readdir(dir);
-      return names.includes('x.result.json') && !names.includes('x.running.json');
+      return names.includes('x.result.json') && !names.includes('x.request.json');
     });
-    expect(s.calls.sort()).toEqual(['a 0 86400000', 'outside 0 86400000']);
-    expect((await spoolNames(dir)).sort()).toEqual([BACKFILL_ALIVE_FILE, 'x.result.json']);
-  });
-
-  it('做得比好幾個掃描間隔還久：後面的心跳不把手上那份放回交件匣、也不重做', async () => {
-    const home = tempDir('nx-backfill-');
-    let release: () => void = () => undefined;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const calls: string[] = [];
-    const writer: TurnLabelWriter = {
-      correct: () => Promise.reject(new Error('不該更正')),
-      backfill: async (threadId) => {
-        calls.push(threadId);
-        await held;
-        return { ok: true, counts: { labeled: 1, skipped: 0, failed: 0 } };
-      },
-    };
-    const store = fakeStore({ a: { events: threadEvents([100]) } });
-    const dir = join(home, LABEL_BACKFILL_DIR);
-    await mkdir(dir, { recursive: true });
-    await writeFile(
-      join(dir, 'x.request.json'),
-      JSON.stringify({ from: 0, to: 1000, dryRun: false }),
-    );
-    await serve(home, { store, writer });
-    await until(async () => calls.length === 1);
-    await new Promise((resolve) => setTimeout(resolve, POLL_MS * 5));
-    expect((await spoolNames(dir)).sort()).toEqual([BACKFILL_ALIVE_FILE, 'x.running.json']);
-    release();
-    await until(async () => (await readdir(dir)).includes('x.result.json'));
-    expect(calls).toEqual(['a']);
-  });
-
-  it('停止收件時手上那份還沒做完：手上那條 thread 的分類中止，請求放回交件匣、不寫結果', async () => {
-    const home = tempDir('nx-backfill-');
-    let release: () => void = () => undefined;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const calls: string[] = [];
-    const signals: (AbortSignal | undefined)[] = [];
-    const writer: TurnLabelWriter = {
-      correct: () => Promise.reject(new Error('不該更正')),
-      backfill: async (threadId, _from, _to, signal) => {
-        calls.push(threadId);
-        signals.push(signal);
-        await held;
-        return { ok: true, counts: { labeled: 1, skipped: 0, failed: 0 } };
-      },
-    };
-    const store = fakeStore({
-      a: { events: threadEvents([100]) },
-      b: { events: threadEvents([100]) },
-    });
-    const dir = join(home, LABEL_BACKFILL_DIR);
-    await mkdir(dir, { recursive: true });
-    await writeFile(
-      join(dir, 'x.request.json'),
-      JSON.stringify({ from: 0, to: 1000, dryRun: false }),
-    );
-    const s = await serve(home, { store, writer });
-    await until(async () => calls.length === 1);
-    const stopped = s.stop();
-    release();
-    await stopped;
-    expect(calls).toEqual(['a']);
-    // 交給寫者的 signal 在停下時中止：手上那條 thread 的分類跟著停。
-    expect(signals.map((signal) => signal?.aborted)).toEqual([true]);
-    expect(await readdir(dir)).toEqual(['x.request.json']);
-    expect(s.audits).toEqual([]);
+    expect(s.calls).toEqual(['a 0,1,2', 'outside 0']);
+    await s.stop();
+    expect((await spoolNames(dir)).sort()).toEqual([JOB_FILE, 'x.done.jsonl', 'x.result.json']);
   });
 
   it('請求檔是截斷的 JSON：寫回錯誤，不卡在 .running.json', async () => {
@@ -668,7 +620,7 @@ describe('交件匣與命令列', () => {
     await writeFile(join(dir, 'x.request.json'), '{"from":');
     await until(async () => {
       const names = await readdir(dir);
-      return names.includes('x.result.json') && !names.includes('x.running.json');
+      return names.includes('x.result.json') && !names.includes('x.request.json');
     });
     expect((await spoolNames(dir)).sort()).toEqual([BACKFILL_ALIVE_FILE, 'x.result.json']);
     expect(JSON.parse(await readFile(join(dir, 'x.result.json'), 'utf8'))).toEqual({
@@ -771,72 +723,6 @@ describe('命令列的參數', () => {
       'on 2026-12-01',
     ]) {
       expect(() => parseInstant(text, '--from', 'UTC')).toThrow('--from 不是 ISO 8601');
-    }
-  });
-});
-
-describe('runBackfill 的重貼', () => {
-  it('清單新增之後，貼成 other 的題目算要送的；沒新增不算', async () => {
-    const log = new SessionLog('t');
-    const start = log.append('turn/start', { kind: 'message', text: '問' });
-    log.append('turn/end', {});
-    log.append('turn/label', {
-      turnSeq: start.seq,
-      topic: 'other',
-      status: 'answered',
-      topicsVersion: 1,
-    });
-    const store = fakeStore({ a: { events: [...log.events] } });
-    const home = await mkdtemp(join(tmpdir(), 'nx-label-spool-'));
-    const count = async () =>
-      (
-        await runBackfill(
-          { home, store, writer: fakeWriter([]) },
-          { from: 0, to: Number.MAX_SAFE_INTEGER, dryRun: true },
-        )
-      )?.requests;
-    try {
-      expect(await count()).toBe(0);
-      await writeFile(
-        join(home, 'turn-topics.json'),
-        JSON.stringify({ version: 2, addedVersion: 2, topics: [{ id: 'a', label: '甲' }] }),
-      );
-      expect(await count()).toBe(1);
-    } finally {
-      await rm(home, { recursive: true, force: true });
-    }
-  });
-});
-
-describe('runBackfill 的重貼', () => {
-  it('清單新增之後，貼成 other 的題目算要送的；沒新增不算', async () => {
-    const log = new SessionLog('t');
-    const start = log.append('turn/start', { kind: 'message', text: '問' });
-    log.append('turn/end', {});
-    log.append('turn/label', {
-      turnSeq: start.seq,
-      topic: 'other',
-      status: 'answered',
-      topicsVersion: 1,
-    });
-    const store = fakeStore({ a: { events: [...log.events] } });
-    const home = await mkdtemp(join(tmpdir(), 'nx-label-spool-'));
-    const count = async () =>
-      (
-        await runBackfill(
-          { home, store, writer: fakeWriter([]) },
-          { from: 0, to: Number.MAX_SAFE_INTEGER, dryRun: true },
-        )
-      )?.requests;
-    try {
-      expect(await count()).toBe(0);
-      await writeFile(
-        join(home, 'turn-topics.json'),
-        JSON.stringify({ version: 2, addedVersion: 2, topics: [{ id: 'a', label: '甲' }] }),
-      );
-      expect(await count()).toBe(1);
-    } finally {
-      await rm(home, { recursive: true, force: true });
     }
   });
 });

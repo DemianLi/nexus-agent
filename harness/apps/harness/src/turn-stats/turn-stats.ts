@@ -28,6 +28,8 @@ import type { TurnTopic } from '@nexus/wire';
 import { isCalendarDate } from '../calendar-day.js';
 import { TurnStatsQueryError } from './turn-stats-query.js';
 import type {
+  TurnBacklogQuery,
+  TurnBacklogReady,
   TurnRef,
   TurnRowsReady,
   TurnStats,
@@ -192,6 +194,15 @@ export class TurnStatsService implements TurnStats {
       state: 'ready',
       ...coverage,
       rows: await this.#call(session, { op: 'rows', refs, keyword: checked, moment }),
+    }));
+  }
+
+  async backlog(
+    query: TurnBacklogQuery,
+  ): Promise<TurnBacklogReady | TurnStatsBuilding | TurnStatsUnavailable> {
+    return this.#answer(async (session, moment, { unreadable }) => ({
+      state: 'ready',
+      ...(await this.#call(session, { op: 'backlog', query, unreadable, moment })),
     }));
   }
 

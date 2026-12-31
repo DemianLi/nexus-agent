@@ -6,7 +6,7 @@ import type {
   TurnLabelStatus,
   TurnTopic,
 } from '@nexus/wire';
-import { OTHER_TOPIC_ID } from '@nexus/wire';
+import { OTHER_TOPIC_ID, OTHER_TOPIC_LABEL, UNLABELED_LABEL } from '@nexus/wire';
 
 import type { SearchFailure } from '@/features/conversation-search/api';
 
@@ -17,7 +17,7 @@ export const SEARCH_COPY = {
   user: '使用者帳號',
   keyword: '關鍵字',
   topics: '標籤',
-  unlabeled: '未標記',
+  unlabeled: UNLABELED_LABEL,
   outcomes: '結果',
   statuses: '答了沒',
   ratings: '評分',
@@ -110,6 +110,6 @@ export function ownerText(owner: ConversationOwner): string {
 }
 
 export function topicName(topics: readonly TurnTopic[], id: string): string {
-  if (id === OTHER_TOPIC_ID) return '其他';
+  if (id === OTHER_TOPIC_ID) return OTHER_TOPIC_LABEL;
   return topics.find((topic) => topic.id === id)?.label ?? id;
 }

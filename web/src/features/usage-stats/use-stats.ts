@@ -31,15 +31,18 @@ const sameRange = (left: DateRange, right: DateRange): boolean =>
  * 看得見的時候才查：換日期查一次，切回來也再查一次（在檢索那邊更正過標籤，數字要跟著變）。同一個日期再查時先留著上一次的數字。
  *
  * @param dates - 日期條件；換了日期才是新的一個。
+ * @param revision - 變了就再查一次：清單改了、補貼做完了。
  */
 export function useStats({
   active,
   dates,
+  revision,
   fetch,
   onSignedOut,
 }: {
   readonly active: boolean;
   readonly dates: () => DateRange;
+  readonly revision: number;
   readonly fetch: Fetch | undefined;
   readonly onSignedOut: () => void;
 }) {
@@ -74,6 +77,6 @@ export function useStats({
     return () => {
       current = false;
     };
-  }, [active, dates, asked, fetch, onSignedOut]);
+  }, [active, dates, asked, revision, fetch, onSignedOut]);
   return { state, refresh };
 }

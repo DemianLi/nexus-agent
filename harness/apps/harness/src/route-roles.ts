@@ -6,6 +6,8 @@ import {
   CONVERSATION_TURNS_PATH,
   DELETED_THREADS_PATH,
   isRpcMethod,
+  LABEL_BACKFILL_PATH,
+  LABEL_BACKFILL_PREVIEW_PATH,
   MCP_SERVERS_PATH,
   parseAccountActionPath,
   THREAD_FEED_PATH,
@@ -35,6 +37,7 @@ export type RouteKey =
   | `accounts.${AccountAction}`
   | 'admin.turn-topics'
   | 'admin.turn-label-corrections'
+  | 'admin.label-backfill'
   | 'admin.conversation-search'
   | 'admin.conversation-turns'
   | 'admin.conversation-history'
@@ -104,6 +107,7 @@ export const ROUTE_ROLES: Readonly<Record<RouteKey, readonly AccountRole[]>> = {
   'accounts.reset-token': ADMINS,
   'admin.turn-topics': ADMINS,
   'admin.turn-label-corrections': ADMINS,
+  'admin.label-backfill': ADMINS,
   'admin.conversation-search': ADMINS,
   'admin.conversation-turns': ADMINS,
   'admin.conversation-history': ADMINS,
@@ -121,6 +125,8 @@ const GLOBAL_ROUTES: ReadonlyMap<string, RouteKey> = new Map<string, RouteKey>([
   [ACCOUNTS_PATH, 'accounts.collection'],
   [TURN_TOPICS_PATH, 'admin.turn-topics'],
   [TURN_LABEL_CORRECTIONS_PATH, 'admin.turn-label-corrections'],
+  [LABEL_BACKFILL_PATH, 'admin.label-backfill'],
+  [LABEL_BACKFILL_PREVIEW_PATH, 'admin.label-backfill'],
   [CONVERSATION_SEARCH_PATH, 'admin.conversation-search'],
   [CONVERSATION_TURNS_PATH, 'admin.conversation-turns'],
   [CONVERSATION_HISTORY_PATH, 'admin.conversation-history'],
