@@ -29,13 +29,17 @@ FOLDER = '資料夾'
 FULL_SHA = re.compile(r'[0-9a-f]{40}')
 RANGE = r'\d+(?:-\d+)?'
 CITATION = re.compile(
-    r'references/(?P<project>cordis|rutis)/(?P<path>\.?[A-Za-z0-9_@+][A-Za-z0-9_@+./-]*)'
-    rf'(?::(?P<lines>{RANGE}(?:[、,]\s*:?{RANGE})*))?'
+    r'references/(?P<project>cordis|rutis)/(?P<path>\.?[A-Za-z0-9_][A-Za-z0-9_./-]*)'
+    rf'(?::(?P<lines>{RANGE}(?:(?:[、,]\s*:?|`、`:){RANGE})*))?'
 )
-# 接在引用後面、看起來是行號但 CITATION 不認的寫法。放過去的話那幾行就沒人查。
-UNREAD_LINES = re.compile(r'`?(?::\s*L?\d|#L?\d)|[-–—~～：]\s*L?\d')
+# 引用後面看起來還有行號，但 CITATION 沒讀到。放過去的話那幾行就沒人查。
+# 出了反引號的數字要帶冒號或 `#` 才算行號；遇到括號、句號、直線或其他文字就停。
+GAP = r'(?:[^\w（）()。|]|[至到及與和])'
+UNREAD_LINES = re.compile(rf'(?:(?!`){GAP})*L?\d|{GAP}*[:：#]\s*L?\d')
+# 路徑裡有 CITATION 不認的寫法：整處掃不到，或只讀到前面的資料夾。
+UNREAD_PATH = re.compile(r'references/(?:cordis|rutis)/(?:\.\.?/|[A-Za-z0-9_./-]*(?:[@+{[]|(?<=/)[/*]))')
 BARE_SHA = re.compile(
-    r'references/(?P<project>cordis|rutis)(?![\w-]|/\.?[A-Za-z0-9_@+])(?:\W|的)*(?P<sha>[0-9a-fA-F]{7,})(?![0-9A-Za-z_])'
+    r'references/(?P<project>cordis|rutis)(?!/\w)(?:\W|的)*(?P<sha>[0-9a-fA-F]{7,})(?![0-9A-Za-z_])'
 )
 SHORTHAND = re.compile(r'[\w./-]+\.(?:ts|rs):\d+')
 CELL = re.compile(r'(?<!\\)\|')
@@ -94,7 +98,9 @@ def scan(path: str, text: str, refs: dict[str, str]) -> tuple[list[Citation], li
             # 句點與斜線可能是句尾或資料夾的寫法，不屬於路徑。
             citations.append(Citation(where, m['project'], m['path'].rstrip('./'), parse_ranges(m['lines'])))
             if UNREAD_LINES.match(line, m.end()):
-                errors.append(f'{where}：{m[0]} 後面的行號認不得。寫成 `:行`、`:行-行`，多段用「、」接。')
+                errors.append(f'{where}：{m[0]} 後面的行號認不得。寫成 `:行`、`:行-行`，多段用「、」接；不是行號就把引用放進反引號。')
+        for m in UNREAD_PATH.finditer(line):
+            errors.append(f'{where}：{m[0]} 這個路徑認不得。一處寫一個完整的路徑，不用 `//`、`./`、萬用字元或 `{{a,b}}`。')
         for m in BARE_SHA.finditer(line):
             if not refs[m['project']].startswith(m['sha'].lower()):
                 errors.append(f'{where}：references/{m["project"]} 寫的 SHA 是 {m["sha"]}，refs 是 {refs[m["project"]]}。')
@@ -165,10 +171,12 @@ def table_problems(text: str) -> list[str]:
     columns: list[int] = []
     tables = 0
     for number, line in enumerate(text.splitlines(), 1):
-        if not line.startswith('|'):
+        row = line.strip()
+        if not row:
             columns = []
             continue
-        cells = [c.strip() for c in CELL.split(line)]
+        # 列首的縮排與直線都可以省略，Markdown 照樣當成表格的列。
+        cells = [c.strip() for c in CELL.split(row.removeprefix('|'))]
         if {'Cordis', 'rutis'} <= set(cells):
             columns = [cells.index('Cordis'), cells.index('rutis')]
             tables += 1

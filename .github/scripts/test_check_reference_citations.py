@@ -80,12 +80,20 @@ class CheckTest(RepoCase):
             ('剛好最後一行', '`references/cordis/src/fiber.ts:10`'),
             ('半形逗號接的行號', '`references/cordis/src/fiber.ts:1-2, 4`'),
             ('每段都帶冒號', '`references/cordis/src/fiber.ts:1-2、:4-5`'),
+            ('每段各自加反引號', '`references/cordis/src/fiber.ts:1`、`:4-5`、`:10`'),
+            ('三段都在範圍內', '`references/cordis/src/fiber.ts:1、2、10`'),
+            ('反引號外的數字不是行號', '`references/cordis/src/fiber.ts:3`，12 處；`references/cordis/src/fiber.ts` 只有 10 行'),
+            ('括號裡的數字', 'references/cordis/src/fiber.ts:3（99）、references/cordis/src/fiber.ts:3 (99)、（references/cordis/src/fiber.ts:3），99 處、(references/cordis/src/fiber.ts:3), 99 處'),
+            ('句號之後的數字', 'references/cordis/src/fiber.ts:3。99 處'),
+            ('下一欄的數字', '| references/cordis/src/fiber.ts:3 | 99 | `references/cordis/src/fiber.ts` | :99 |'),
+            ('粗體', '**references/cordis/src/fiber.ts**'),
             ('句尾的句點', 'See references/cordis/src/fiber.ts.'),
             ('頓號後面是下一處引用', 'references/cordis/src/fiber.ts:3、references/rutis/crates/ctx.rs:20'),
             ('短 SHA 對得上', '`references/cordis`，`a1b2c3d4`（`v4`）；`references/rutis/` 的 E5F6A7B'),
             ('完整 SHA', f'references/cordis@{CORDIS}'),
             ('同一行更後面的 SHA 不是它的', '`references/cordis` `a1b2c3d4`；nexus 是 `9c1f7018`'),
             ('中間隔了別的字', '`references/cordis` 對 nexus `9c1f7018`'),
+            ('後面的英文字不是 SHA', '`references/cordis` feedback'),
             ('下一行的 SHA 不是它的', '`references/cordis`\n`9c1f7018`'),
             ('別的專案', '`references/other-project/a.ts:999`、`references/cordis-old` `9c1f7018`'),
         ):
@@ -103,21 +111,47 @@ class CheckTest(RepoCase):
             ('第二段超過', '`references/cordis/src/fiber.ts:1-2、4-11`', '4-11 超過'),
             ('半形逗號後的第二段超過', '`references/cordis/src/fiber.ts:1, 11`', '11-11 超過'),
             ('帶冒號的第二段超過', '`references/cordis/src/fiber.ts:1、:11`', '11-11 超過'),
+            ('第三段超過', '`references/cordis/src/fiber.ts:1、2、99`', '99-99 超過'),
+            ('各自加反引號的第二段超過', '`references/cordis/src/fiber.ts:1`、`:99`', '99-99 超過'),
+            ('各自加反引號的第三段超過', '`references/cordis/src/fiber.ts:1`、`:2`、`:99`', '99-99 超過'),
             ('起點大於終點', '`references/cordis/src/fiber.ts:9-3`', '起點不大於終點'),
             ('第 0 行', '`references/cordis/src/fiber.ts:0-3`', '從 1 起'),
             ('資料夾帶行號', '`references/cordis/src:3`', '是資料夾'),
             ('短 SHA 不同', '`references/cordis` 的 `9c1f7018`', '寫的 SHA 是 9c1f7018'),
+            ('7 碼的 SHA 不同', '`references/cordis` `9c1f701`', '寫的 SHA 是 9c1f701'),
+            ('大寫的 SHA 不同', '`references/cordis` `9C1F7018`', '寫的 SHA 是 9C1F7018'),
             ('拿到另一個專案的 SHA', '`references/rutis`（`a1b2c3d4`）', '寫的 SHA 是 a1b2c3d4'),
             ('SHA 後面多一碼', f'references/cordis {CORDIS}0', '寫的 SHA 是'),
-            ('連接號不是半形', '`references/cordis/src/fiber.ts:3–99`', '行號認不得'),
-            ('行加欄', '`references/cordis/src/fiber.ts:3:99`', '行號認不得'),
-            ('GitHub 的寫法', '`references/cordis/src/fiber.ts#L99`', '行號認不得'),
-            ('全形冒號', '`references/cordis/src/fiber.ts：99`', '行號認不得'),
-            ('行號在反引號外', '`references/cordis/src/fiber.ts`:99', '行號認不得'),
         ):
             with self.subTest(case):
                 self.put(doc=DOC + extra + '\n')
                 self.assert_red(expected)
+
+    def test_path_that_looks_like_a_sha_is_a_path(self) -> None:
+        index = copy.deepcopy(INDEX)
+        index['cordis']['paths']['20270101.md'] = 5
+        self.put(doc=DOC + '`references/cordis/20270101.md:5`\n', index=index)
+        self.assertEqual(run(self.root)[0], 0, run(self.root)[1])
+
+    def test_unread_line_numbers(self) -> None:
+        for after in (
+            ':3–99', ':3—99', ':3~99', ':3～99', ':3－99', ':3−99', ':3 - 99', ':3..99', ':3-L99', ':3、L99', ':3:99',
+            ':3，99', ':3；99', ':3;99', ':3/99', ':3 99', ':3 至 99', ':3到99', ':3及99', ':3與99', ':3和99',
+            ':L99', ': 99', '：99', '#L99', '#99',
+            '`:99', '` :99', '`: 99', '`：99', '`#L99', '`#99', ':3` 與 `:99', ':3`；`:99', ':3`、`:L99', '**:99',
+        ):
+            with self.subTest(after):
+                self.put(doc=DOC + f'`references/cordis/src/fiber.ts{after}`\n')
+                self.assert_red('行號認不得')
+
+    def test_unread_paths(self) -> None:
+        for path in (
+            'src@gone/a.ts:99', 'src+gone/a.ts:99', 'src/{fiber,gone}.ts:99', 'src/[id].ts:99', 'src/*.ts:99',
+            '/src/gone.ts:9', './src/gone.ts:9', '../src/gone.ts:9', '{src,gone}/a.ts:99', '[id]/a.ts:99', '*/a.ts:99',
+        ):
+            with self.subTest(path):
+                self.put(doc=DOC + f'`references/cordis/{path}`\n')
+                self.assert_red('路徑認不得')
 
     def test_error_names_the_line(self) -> None:
         self.put(doc=DOC + '\n`references/cordis/src/gone.ts`\n')
@@ -178,11 +212,23 @@ class CheckTest(RepoCase):
             ('Cordis 欄', ('`fiber.ts:3-9`', '沒有'), 'fiber.ts:3'),
             ('rutis 欄', ('沒有', '`session/rpc.rs:3`'), 'session/rpc.rs:3'),
             ('完整寫法旁邊', ('`references/cordis/src/fiber.ts:3`、`fiber.ts:5`', '沒有'), 'fiber.ts:5'),
-            ('跳脫的直線之後', ('甲 \\| `fiber.ts:3`', '沒有'), 'fiber.ts:3'),
+            ('跳脫的直線之後', ('甲 \\| 乙', '`ctx.rs:9`'), 'ctx.rs:9'),
         ):
             with self.subTest(case):
                 self.put(table=TABLE + row.format(*cells))
                 self.assert_red(f'{mod.KERNEL}:4：{expected} 沒寫是哪個專案')
+
+    def test_shorthand_in_every_way_to_write_a_row(self) -> None:
+        for case, row in (
+            ('列首縮排', '   | x | 沒有 | `ctx.rs:9` | y |'),
+            ('列首沒有直線', 'x | `ctx.rs:9` | 沒有 | y'),
+        ):
+            with self.subTest(case):
+                self.put(table=TABLE + row + '\n')
+                self.assert_red(f'{mod.KERNEL}:4：ctx.rs:9 沒寫是哪個專案')
+        with self.subTest('整張表縮排，表頭也是'):
+            self.put(table=''.join(f'  {line}\n' for line in (TABLE + '| x | 沒有 | `ctx.rs:9` | y |').splitlines()))
+            self.assert_red(f'{mod.KERNEL}:4：ctx.rs:9 沒寫是哪個專案')
 
     def test_shorthand_outside_the_comparison_table_is_allowed(self) -> None:
         self.put(table=TABLE + '| `fiber.rs:3` |\n\n`fiber.rs:3`\n\n| 甲 | 乙 |\n| --- | --- |\n| 丙 | `fiber.rs:3` |\n')
