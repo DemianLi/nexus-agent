@@ -67,6 +67,8 @@ function setup(
     readonly open?: OpenConversation | null;
     readonly topics?: readonly TurnTopic[];
     readonly labeling?: boolean;
+    /** 有幾個對話行程沒寫完。 */
+    readonly unflushed?: number;
   } = {},
 ) {
   const home = tempDir('nx-conversation-search-');
@@ -96,7 +98,7 @@ function setup(
       title: TITLE,
     },
     timeZone: 'Asia/Taipei',
-    threads: { flush: async () => 0, running: () => state.running },
+    threads: { flush: async () => options.unflushed ?? 0, running: () => state.running },
     topics: async () => options.topics ?? [],
     warn: () => {},
   });
@@ -1058,13 +1060,13 @@ describe('統計的數字', () => {
   });
 
   it('還在整理、查不了：照回狀態，不給數字；讀不了的與沒寫完的寫明幾個', async () => {
-    const { usage, write } = setup();
+    const { usage, write } = setup({ unflushed: 3 });
     known(write);
     // 中間少一顆事件。
     const broken = one('讀不了的');
     broken.events.splice(1, 1);
-    write('broken', broken, account('alice'));
-    expect(await usage('dev')).toMatchObject({ unreadable: 1, turns: 10 });
+    for (const id of ['broken-1', 'broken-2']) write(id, broken, account('alice'));
+    expect(await usage('dev')).toMatchObject({ unreadable: 2, unflushed: 3, turns: 10 });
     for (const answer of [
       { state: 'building', done: 3, total: 10 },
       { state: 'unavailable', reason: 'failed' },

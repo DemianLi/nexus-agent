@@ -41,8 +41,8 @@ function useWidth() {
 /**
  * 提問次數（長條，左軸）與使用人數（折線，右軸），兩軸都從 0 起、共用格線。
  *
- * 每一格都放得下數字時全部寫出來，一格就是一顆鈕，按了看那幾題。放不下時整張圖是一根滑桿：指到、點到或用鍵盤移到那一格，
- * 數字寫在圖下面，旁邊是看那幾題的鈕。
+ * 每一格都放得下數字時全部寫出來，一格就是一顆鈕，按了看那幾題。放不下時整張圖是一根滑桿，數字寫在圖下面：指到只預覽那一格的數字；
+ * 按一下或用鍵盤移到才算選到，旁邊才有看那幾題的鈕。滑鼠從圖上移到鈕的路上會經過別格，所以指到不能算選到。
  */
 export function TrendChart({
   buckets,
@@ -239,21 +239,19 @@ export function TrendChart({
       </div>
       {!fits && (
         <div className="flex min-h-11 flex-wrap items-center gap-x-3 text-ui lg:min-h-9">
-          {shown === undefined ? (
+          {shown !== undefined && <p className="tabular-nums">{spoken(buckets[shown]!)}</p>}
+          {shown === undefined || shown !== picked ? (
             <p className="text-tip text-muted-foreground">{STATS_COPY.pick}</p>
           ) : (
-            <>
-              <p className="tabular-nums">{spoken(buckets[shown]!)}</p>
-              <Button
-                type="button"
-                variant="outline"
-                className="h-11 lg:h-9"
-                aria-label={openLabel(bucketName(buckets[shown]!), buckets[shown]!.turns)}
-                onClick={() => onOpen(buckets[shown]!)}
-              >
-                {STATS_COPY.view}
-              </Button>
-            </>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11 lg:h-9"
+              aria-label={openLabel(bucketName(buckets[shown]!), buckets[shown]!.turns)}
+              onClick={() => onOpen(buckets[shown]!)}
+            >
+              {STATS_COPY.view}
+            </Button>
           )}
         </div>
       )}

@@ -1,6 +1,6 @@
 /** 使用統計那一頁的「統計」：假的 serve 照路徑回，看畫面與點過去時送出去的東西。真的 serve 上的見 `e2e/usage-stats.e2e.ts`。 */
 
-import type { ConversationSearchSummary, UsageStatsReady } from '@nexus/wire';
+import type { ConversationHit, ConversationSearchSummary, UsageStatsReady } from '@nexus/wire';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -75,12 +75,14 @@ const SUMMARY: ConversationSearchSummary = {
 type Reply = { readonly status?: number; readonly body: unknown };
 let stats: Reply[];
 let summary: Partial<ConversationSearchSummary>;
+let items: ConversationHit[];
 let sent: { path: string; body: unknown }[];
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: AS_OF });
   stats = [{ body: KNOWN }];
   summary = {};
+  items = [];
   sent = [];
 });
 afterEach(() => {
@@ -103,7 +105,7 @@ const fetch: typeof globalThis.fetch = async (input, init) => {
       body: {
         state: 'ready',
         searchId: 's',
-        items: [],
+        items,
         nextOffset: null,
         summary: { ...SUMMARY, ...summary },
       },
@@ -424,22 +426,92 @@ describe('點過去檢索', () => {
     expect(searched()[0]).toMatchObject(WEEK);
   });
 
-  test('圖上的一天：日期填成那一天；回統計換回原本的日期', async () => {
+  const day = () => screen.getByLabelText<HTMLInputElement>('開始日期').value;
+
+  test('圖上的一天：檢索的日期是那一天，回統計還是整段；再到檢索，日期、結果與截止時間都還在，不重查', async () => {
     await open();
     summary = { turns: 4 };
     press(/^2026\/12\/24：4 次、2 人/u);
+    const kept = () => {
+      expect(button('自訂').getAttribute('aria-pressed')).toBe('true');
+      expect(day()).toBe('2026-12-24');
+      expect(screen.getByText('4 題，在 1 段對話裡')).toBeTruthy();
+      expect(screen.getByText(/^只算/u)).toBeTruthy();
+      expect(screen.queryByText(/統計之後有更新/u)).toBeNull();
+      expect(searched()).toEqual([{ from: '2026-12-24', to: '2026-12-24', askedBefore: AS_OF }]);
+    };
     await screen.findByText('4 題，在 1 段對話裡');
-    expect(searched()).toEqual([{ from: '2026-12-24', to: '2026-12-24', askedBefore: AS_OF }]);
-    expect(button('自訂').getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByLabelText<HTMLInputElement>('開始日期').value).toBe('2026-12-24');
-    expect(screen.queryByText(/統計之後有更新/u)).toBeNull();
-    // 再按一次檢索的分頁，什麼都不變。
-    fireEvent.click(tab('對話檢索'));
-    expect(screen.getByLabelText<HTMLInputElement>('開始日期').value).toBe('2026-12-24');
-    expect(screen.getByText(/^只算/u)).toBeTruthy();
+    kept();
     fireEvent.click(tab('統計'));
     expect(button('最近 7 天').getAttribute('aria-pressed')).toBe('true');
     expect(region('提問次數').textContent).toContain('10');
+    fireEvent.click(tab('對話檢索'));
+    kept();
+    press('查詢');
+    await waitFor(() => expect(searched()).toHaveLength(2));
+    expect(searched()[1]).toEqual(searched()[0]);
+  });
+
+  test('點過去之後在統計換日期：檢索的日期跟著它的結果，不變；下一次點過去才換', async () => {
+    await open();
+    press(/^失敗 1 題/u);
+    await screen.findByText('10 題，在 1 段對話裡');
+    fireEvent.click(tab('統計'));
+    press('今天');
+    await waitFor(() => expect(asked()).toHaveLength(3));
+    await screen.findByRole('region', { name: '其他數字' });
+    fireEvent.click(tab('對話檢索'));
+    expect(button('最近 7 天').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText(/^只算/u)).toBeTruthy();
+    fireEvent.click(tab('統計'));
+    expect(button('今天').getAttribute('aria-pressed')).toBe('true');
+    press(/^中斷 1 題/u);
+    expect(button('今天').getAttribute('aria-pressed')).toBe('true');
+    await waitFor(() => expect(searched()).toHaveLength(2));
+    expect(searched()[1]).toMatchObject({ from: '2026-12-29', outcomes: ['interrupted'] });
+  });
+
+  test('點過去之後改了別的條件：日期還是那一天，統計還是整段；之後在統計換日期，兩邊一起換', async () => {
+    await open();
+    press(/^2026\/12\/24：4 次/u);
+    await screen.findByText('10 題，在 1 段對話裡');
+    fireEvent.change(screen.getByLabelText('關鍵字'), { target: { value: '特休' } });
+    expect(day()).toBe('2026-12-24');
+    expect(screen.queryByText(/^只算/u)).toBeNull();
+    press('查詢');
+    await waitFor(() => expect(searched()).toHaveLength(2));
+    expect(searched()[1]).toEqual({ from: '2026-12-24', to: '2026-12-24', keyword: '特休' });
+    fireEvent.click(tab('統計'));
+    expect(button('最近 7 天').getAttribute('aria-pressed')).toBe('true');
+    press('今天');
+    fireEvent.click(tab('對話檢索'));
+    expect(button('今天').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  test('唯讀檢視開著時回統計點別的題數：舊的對話收掉，看得到新的結果', async () => {
+    items = [
+      {
+        threadId: 'a',
+        title: '舊的對話',
+        owner: { kind: 'none' },
+        deleted: false,
+        turnSeq: 0,
+        askedAt: 0,
+        topics: [],
+        snippet: '片段',
+        matched: 1,
+      },
+    ];
+    await open();
+    press(/^失敗 1 題/u);
+    fireEvent.click(await screen.findByRole('button', { name: /^舊的對話/u }));
+    expect(button('回到檢索結果')).toBeTruthy();
+    fireEvent.click(tab('統計'));
+    press(/^中斷 1 題/u);
+    await waitFor(() => expect(searched()).toHaveLength(2));
+    expect(screen.queryByRole('button', { name: '回到檢索結果' })).toBeNull();
+    expect(await screen.findByRole('button', { name: /^舊的對話/u })).toBeTruthy();
+    expect(document.activeElement).toBe(tab('對話檢索'));
   });
 
   test('在檢索換過日期：回統計就用那個日期', async () => {
@@ -504,7 +576,7 @@ describe('趨勢圖', () => {
     expect(texts('users')).toEqual(['0', '2', '0', '0', '0', '0', '3']);
     expect(document.querySelector('[data-halo]')).not.toBeNull();
     expect(document.querySelectorAll('[data-series="users"]')).toHaveLength(7);
-    expect(screen.queryByText(/^指到、點到/u)).toBeNull();
+    expect(screen.queryByText(/^指到就看得到/u)).toBeNull();
     press('每週');
     expect(pressed()).toEqual([off, on, off]);
     expect(texts('turns')).toEqual(['4', '6']);
@@ -528,13 +600,34 @@ describe('趨勢圖', () => {
     await screen.findByText('這段期間沒有可以畫的日子。');
   });
 
+  test('點與數字照右軸：兩軸的刻度不同時也對', async () => {
+    await open();
+    // 左軸頂是 8、右軸頂是 4；0 在 212、頂在 40。
+    const heights = (kind: string, attribute: string) =>
+      [...document.querySelectorAll(kind)].map((node) => Number(node.getAttribute(attribute)));
+    expect(heights('circle[data-series="users"]', 'cy')).toEqual([
+      212, 126, 212, 212, 212, 212, 83,
+    ]);
+    expect(heights('[data-value="users"]', 'y')).toEqual([203, 117, 203, 203, 203, 203, 74]);
+    expect(heights('rect[data-series="turns"]', 'height')).toEqual([0, 86, 0, 0, 0, 0, 129]);
+  });
+
+  test('今天照 serve 的時區：台北剛過半夜，圖上就有今天', async () => {
+    // 台北 2026-12-30 00:30，UTC 還是 29 日。
+    const now = Date.parse('2026-12-29T16:30:00Z');
+    vi.setSystemTime(now);
+    stats = [{ body: { ...KNOWN, asOf: now } }];
+    await open();
+    expect(button(/^2026\/12\/30：0 次、0 人/u)).toBeTruthy();
+  });
+
   const days = (count: number, turns = (index: number) => index) =>
     Array.from({ length: count }, (_, index) => {
       const date = new Date(Date.UTC(2026, 0, 1 + index)).toISOString().slice(0, 10);
       return { from: date, to: date, turns: turns(index), users: 1 };
     });
 
-  test('放不下：數字不寫在圖上；指到、點到、用鍵盤移到才寫出那一格的兩個數字', () => {
+  test('放不下：數字不寫在圖上；指到、點到、用鍵盤移到才寫出那一格的兩個數字；選到才有鈕，開的就是選到的', () => {
     const onOpen = vi.fn();
     render(<TrendChart buckets={days(100)} grain="day" onOpen={onOpen} />);
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
@@ -549,24 +642,32 @@ describe('趨勢圖', () => {
     expect(marks()).toBe(0);
     expect(document.querySelector('[data-halo]')).toBeNull();
     expect(slider.getAttribute('aria-valuenow')).toBe('99');
-    expect(screen.getByText(/^指到、點到/u)).toBeTruthy();
+    const hint = () => screen.queryByText(/^指到就看得到數字；按一下/u) !== null;
+    const buttons = () => screen.queryAllByRole('button').map((each) => each.ariaLabel);
+    expect([hint(), buttons()]).toEqual([true, []]);
 
     // 每格 5px。
     fireEvent.pointerMove(slider, { clientX: 112 });
     expect(shown()).toBe('2026/01/03：2 次、1 人');
     expect(marks()).toBe(1);
     expect(document.querySelectorAll('[data-cursor]')).toHaveLength(1);
+    expect([hint(), buttons()]).toEqual([true, []]);
     fireEvent.pointerLeave(slider);
     expect(document.querySelector('[data-cursor]')).toBeNull();
     expect(shown()).toBeUndefined();
+    fireEvent.pointerMove(slider, { clientX: 117 });
     fireEvent.click(slider, { clientX: 117 });
+    expect([hint(), buttons()]).toEqual([false, ['2026/01/04 3 題，到對話檢索查看']]);
     expect(shown()).toBe('2026/01/04：3 次、1 人');
     fireEvent.pointerMove(slider, { clientX: 9_999 });
     expect(shown()).toBe('2026/04/10：99 次、1 人');
     fireEvent.pointerMove(slider, { clientX: 0 });
     expect(shown()).toBe('2026/01/01：0 次、1 人');
+    expect([hint(), buttons()]).toEqual([true, []]);
     fireEvent.pointerLeave(slider);
     expect(shown()).toBe('2026/01/04：3 次、1 人');
+    press('2026/01/04 3 題，到對話檢索查看');
+    expect(onOpen).toHaveBeenLastCalledWith(days(4)[3]);
 
     fireEvent.pointerMove(slider, { clientX: 0 });
     const key = (name: string) => fireEvent.keyDown(slider, { key: name });
@@ -585,7 +686,8 @@ describe('趨勢圖', () => {
     expect(slider.getAttribute('aria-valuenow')).toBe('99');
     key('Home');
     press('2026/01/01 0 題，到對話檢索查看');
-    expect(onOpen).toHaveBeenCalledExactlyOnceWith(days(1)[0]);
+    expect(onOpen).toHaveBeenLastCalledWith(days(1)[0]);
+    expect(onOpen).toHaveBeenCalledTimes(2);
   });
 
   test('鍵盤走到圖上就選最後一格；已經選過的不動', () => {

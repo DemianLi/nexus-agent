@@ -27,7 +27,7 @@ export const STATS_COPY = {
   usersAxis: '人數',
   tooLong: '這段期間太長，畫不出來。請縮短日期，或改看每週、每月。',
   noTrend: '這段期間沒有可以畫的日子。',
-  pick: '指到、點到圖上，或用左右鍵移動，看那一格的數字。',
+  pick: '指到就看得到數字；按一下或用左右鍵選到，就能看那幾題。',
   topics: '常見問題',
   topic: '標籤',
   count: '次數',

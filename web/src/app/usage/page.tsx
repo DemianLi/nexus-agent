@@ -27,12 +27,12 @@ const TABS: readonly { readonly id: Tab; readonly label: string }[] = [
   { id: 'search', label: SEARCH_COPY.heading },
 ];
 
-/** 兩格共用的：在哪一格、選了什麼日期。 */
 interface View {
   readonly tab: Tab;
+  /** 兩格共用的日期。 */
   readonly dates: DateChoice;
-  /** 從圖上的一格點過去時，日期換成那一格的；回統計時換回這個。 */
-  readonly back?: DateChoice;
+  /** 從統計點過去之後，檢索那一格自己的日期：結果是照它查的，統計換了日期也不跟著變。 */
+  readonly searchDates?: DateChoice;
   readonly jump?: Jump;
 }
 
@@ -102,19 +102,19 @@ function Tabs({
   readonly fetch?: typeof globalThis.fetch;
   readonly onSignedOut: () => void;
 }) {
-  const [{ tab, dates, jump }, setView] = useState<View>({ tab: 'stats', dates: DEFAULT_DATES });
+  const [{ tab, dates, searchDates = dates, jump }, setView] = useState<View>({
+    tab: 'stats',
+    dates: DEFAULT_DATES,
+  });
   const range = useCallback(() => rangeOf(dates, timeZone, Date.now()), [dates, timeZone]);
-  const select = (next: Tab): void =>
-    setView((was) =>
-      next === 'stats' ? { tab: next, dates: was.back ?? was.dates } : { ...was, tab: next },
-    );
+  const select = (next: Tab): void => setView((was) => ({ ...was, tab: next }));
   const open = (next: Jump, bucket: DateRange | undefined): void =>
     setView((was) => ({
       tab: 'search',
+      dates: was.dates,
+      searchDates:
+        bucket === undefined ? was.dates : { preset: 'custom', from: '', to: '', ...bucket },
       jump: next,
-      ...(bucket === undefined
-        ? { dates: was.dates }
-        : { dates: { preset: 'custom', from: '', to: '', ...bucket }, back: was.dates }),
     }));
   const chips = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
   useEffect(() => {
@@ -122,12 +122,8 @@ function Tabs({
     if (jump !== undefined) chips.current.search?.focus();
   }, [jump]);
   // 只畫在看得見的那一格。
-  const dateField = (
-    <DateField
-      choice={dates}
-      timeZone={timeZone}
-      onChange={(choice) => setView({ tab, dates: choice })}
-    />
+  const dateField = (choice: DateChoice, onChange: (choice: DateChoice) => void) => (
+    <DateField choice={choice} timeZone={timeZone} onChange={onChange} />
   );
   const shared = { timeZone, onSignedOut, ...(fetch === undefined ? {} : { fetch }) };
   return (
@@ -171,7 +167,15 @@ function Tabs({
           {id === 'stats' ? (
             <UsageStats
               {...shared}
-              dateField={tab === id && dateField}
+              dateField={
+                tab === id &&
+                dateField(dates, (choice) =>
+                  // 檢索還留著點過去的結果，它的日期就不動。
+                  setView((was) =>
+                    was.jump === undefined ? { tab: id, dates: choice } : { ...was, dates: choice },
+                  ),
+                )
+              }
               active={tab === id}
               dates={range}
               dayOf={(at) => todayIn(timeZone, at)}
@@ -180,8 +184,11 @@ function Tabs({
           ) : (
             <ConversationSearch
               {...shared}
-              dateField={tab === id && dateField}
-              dates={range}
+              dateField={
+                tab === id &&
+                dateField(searchDates, (choice) => setView({ tab: id, dates: choice }))
+              }
+              dates={() => rangeOf(searchDates, timeZone, Date.now())}
               accounts={accounts}
               jump={jump}
               onEdit={() => setView(withoutJump)}

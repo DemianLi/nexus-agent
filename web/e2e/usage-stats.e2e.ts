@@ -265,6 +265,72 @@ test('把沒答的更正成有答：回到統計就變 1／8', async () => {
   await expect.poll(() => region(dialog, '無法回答率').textContent()).toMatch(/12\.5%1／8/u);
 });
 
+test('按圖上的一天，回統計再到檢索：日期、題數與截止時間都還是那一天的', async () => {
+  const page = await (
+    await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  ).newPage();
+  const dialog = await openStats(page, E2E_ACCOUNT);
+  await custom(dialog, FIRST, LAST);
+  const bar = dialog.getByRole('button', { name: new RegExp(`^${slashed(LAST)}：4 次`, 'u') });
+  expect(await drill(dialog, bar)).toBe(4);
+  const kept = async () => {
+    expect(await dialog.getByLabel('開始日期').inputValue()).toBe(dayOf(LAST));
+    expect(await dialog.getByLabel('結束日期').inputValue()).toBe(dayOf(LAST));
+    await dialog.getByText('4 題，在 2 段對話裡').waitFor();
+    await dialog.getByText(/^只算 .* 以前問的/u).waitFor();
+  };
+  await kept();
+  await back(dialog);
+  await numbers(dialog);
+  expect(await dialog.getByLabel('開始日期').inputValue()).toBe(dayOf(FIRST));
+  await dialog.getByRole('tab', { name: '對話檢索' }).click();
+  await kept();
+  await shot(page, 'stats-kept');
+});
+
+test('放不下數字時：指到只預覽、沒有鈕；按了那一天，滑鼠從圖上移到鈕，開的就是那一天', async () => {
+  await eachMode(async (page, snap) => {
+    const dialog = await openStats(page, E2E_ACCOUNT);
+    await custom(dialog, LAST - 59 * DAY, LAST);
+    const trend = region(dialog, '趨勢');
+    const slider = trend.getByRole('slider');
+    // 圖與圖下面那一行都在畫面裡，滑鼠才按得到。
+    await trend.evaluate((node) => node.scrollIntoView({ block: 'end' }));
+    const open = trend.getByRole('button', { name: /到對話檢索查看$/u });
+    const box = (await slider.boundingBox())!;
+    const at = (day: number): [number, number] => [
+      box.x + (box.width / 60) * (day + 0.5),
+      box.y + box.height / 2,
+    ];
+    // 第 57 格是有 6 題的那天。
+    await page.mouse.move(...at(57));
+    await trend.getByText(`${slashed(FIRST)}：6 次、2 人`).waitFor();
+    await trend.getByText(/按一下或用左右鍵選到/u).waitFor();
+    expect(await open.count()).toBe(0);
+    await snap('hovered');
+    await page.mouse.down();
+    await page.mouse.up();
+    await open.waitFor();
+    await snap('picked');
+    // 斜著移過別的日期。
+    await page.mouse.move(...at(30), { steps: 10 });
+    expect(await open.count()).toBe(0);
+    const { x, y } = await trend.evaluate((node) => {
+      const chart = node.querySelector('[role="slider"]')!.getBoundingClientRect();
+      return { x: chart.left + 10, y: chart.bottom + 2 };
+    });
+    await page.mouse.move(x, y, { steps: 10 });
+    await open.waitFor();
+    const target = (await open.boundingBox())!;
+    await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 5 });
+    await page.mouse.down();
+    await page.mouse.up();
+    await dialog.getByText('6 題，在 2 段對話裡').waitFor();
+    expect(await dialog.getByLabel('開始日期').inputValue()).toBe(dayOf(FIRST));
+    expect(await dialog.getByLabel('結束日期').inputValue()).toBe(dayOf(FIRST));
+  });
+});
+
 test('換日期、每週、每月：加起來等於總數；一個月放不下數字，指到、用鍵盤移到才寫', async () => {
   await eachMode(async (page, snap) => {
     const dialog = await openStats(page, BUYER);
