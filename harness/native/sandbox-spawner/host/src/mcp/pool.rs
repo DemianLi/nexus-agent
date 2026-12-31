@@ -204,15 +204,17 @@ struct Noted {
 }
 
 impl Noted {
-    /// `line` 的開頭是不久前記過的原因。
+    /// `line` 的開頭是不久前記過的原因。過了間隔的在這裡丟掉。
     fn covers(&self, line: &str) -> bool {
-        let Ok(by_key) = self.failures.by_key.lock() else {
+        let Ok(mut by_key) = self.failures.by_key.lock() else {
             return false;
         };
+        by_key.retain(|_, noted| {
+            noted.retain(|(_, at)| at.elapsed() < self.failures.interval);
+            !noted.is_empty()
+        });
         let mut noted = by_key.get(&self.key).into_iter().flatten();
-        noted.any(|(reason, at)| {
-            at.elapsed() < self.failures.interval && line.starts_with(reason.as_str())
-        })
+        noted.any(|(reason, _)| line.starts_with(reason.as_str()))
     }
 
     /// 嘗試因為 `error` 失敗了：`written` 裡有它那一行才記下。
@@ -224,10 +226,6 @@ impl Noted {
             return;
         }
         if let Ok(mut by_key) = self.failures.by_key.lock() {
-            by_key.retain(|_, noted| {
-                noted.retain(|(_, at)| at.elapsed() < self.failures.interval);
-                !noted.is_empty()
-            });
             let noted = by_key.entry(self.key.clone()).or_default();
             noted.push((error.into(), Instant::now()));
         }
