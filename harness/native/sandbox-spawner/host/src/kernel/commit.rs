@@ -50,8 +50,8 @@ use super::cuts::{cut_cycles, CutEdge};
 use super::fiber::{Entry, Fiber, Placement};
 use super::service::Impl;
 use super::{
-    ConfigError, FiberId, FiberReport, Health, Kernel, KernelError, KernelEvent, Plugin, Reject,
-    Rejected, Row, Spec, State, StuckReason, Version,
+    ConfigError, FiberId, FiberReport, Health, Kernel, KernelError, KernelEvent, Plugin, Range,
+    Reject, Rejected, Row, Spec, State, StuckReason, Version,
 };
 use crate::json::Value;
 
@@ -453,17 +453,22 @@ impl Kernel {
     fn loses_required(&self, id: FiberId, gone: &HashSet<u64>, incoming: &[Incoming]) -> bool {
         self.fiber(id).is_some_and(|f| {
             f.committed.iter().any(|(name, uid)| {
-                !f.optional(name) && (gone.contains(uid) || self.outranged(f, name, *uid, incoming))
+                let range = f.inject.iter().find(|(n, _)| n == name);
+                let range = range.and_then(|(_, range)| range.as_ref());
+                !f.optional(name)
+                    && (gone.contains(uid) || self.outranged(range, name, *uid, incoming))
             })
         })
     }
 
-    fn outranged(&self, f: &Fiber, name: &str, uid: u64, incoming: &[Incoming]) -> bool {
-        let range = f
-            .inject
-            .iter()
-            .find(|(n, _)| n == name)
-            .and_then(|(_, range)| range.as_ref());
+    /// `uid` 的替代宣告的版本都不在 `range` 裡；沒有替代回 `false`。
+    fn outranged(
+        &self,
+        range: Option<&Range>,
+        name: &str,
+        uid: u64,
+        incoming: &[Incoming],
+    ) -> bool {
         let (Some(range), Some(old)) = (range, self.store.get(uid)) else {
             return false;
         };
@@ -474,23 +479,20 @@ impl Kernel {
         next.peek().is_some() && !next.any(|version| range.satisfies(version))
     }
 
-    /// 這次新掛的列起不來、只會等：有一項必要依賴，留下來的與這次新掛的都沒有人提供它要的版本。
+    /// 這次新掛的列起不來、只會等：有一項必要依賴，留下來的（換掉的看替代的版本）沒有人提供，這次新掛的沒有人宣告它要的版本。
     fn starts_waiting(&self, row: &Incoming, gone: &HashSet<u64>, incoming: &[Incoming]) -> bool {
         row.spec.inject.iter().filter(|i| !i.optional).any(|i| {
-            let takes = |version: Option<Version>| {
-                let range = i.range.as_ref();
-                range.is_none_or(|range| version.is_some_and(|v| range.satisfies(v)))
-            };
             let stays = self.store.published(&i.name).into_iter().any(|uid| {
                 !gone.contains(&uid)
-                    && self.store.get(uid).is_some_and(|imp| {
-                        may_bind(&row.subject, &imp.subject, imp.share.as_ref())
-                            && takes(imp.version)
-                    })
+                    && !self.outranged(i.range.as_ref(), &i.name, uid, incoming)
+                    && self
+                        .store
+                        .get(uid)
+                        .is_some_and(|imp| may_bind(&row.subject, &imp.subject, imp.share.as_ref()))
             });
             let comes = incoming.iter().any(|next| {
-                let offered = next.offers(&i.name, &row.subject);
-                offered.is_some() && takes(offered)
+                let takes = |v| i.range.as_ref().is_none_or(|range| range.satisfies(v));
+                next.offers(&i.name, &row.subject).is_some_and(takes)
             });
             !stays && !comes
         })

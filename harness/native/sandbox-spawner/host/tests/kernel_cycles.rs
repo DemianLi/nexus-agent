@@ -607,6 +607,32 @@ fn a_waiting_row_whose_cut_changes_does_not_fail_the_commit() {
     assert!(commit(&mut k, now, &swapped, &mut order), "換版本又調順序");
     waiting(&k);
     assert_eq!(cuts(&k), ["c 不接 a：c → a"]);
+
+    // `a` 等不到它要的版本，對選配它的 `d` 就是拿掉：`d` 切換之後才重掛，不先建候選來擋提交。
+    let d = || optional("d", "a");
+    let (mut k, now) = loaded(&[c(), a(), b(1), d()], &mut order);
+    let before = find(&k, "d");
+    let swapped = [a(), c(), b(2), d()];
+    assert!(commit(&mut k, now, &swapped, &mut order), "d 選配 a");
+    waiting(&k);
+    assert_eq!(find(&k, "d"), before);
+    assert_eq!(shape(&k)["d"], (true, BTreeSet::new()));
+}
+
+/// `m` 切掉了對 `n` 的依賴，等的只有不會來的 `p`：先放行的是 `m`，`n` 等得到它，不會先不帶它掛一次。
+#[test]
+fn a_cut_dependency_does_not_count_as_waiting() {
+    let q = decl("q", &[]);
+    let p = decl("p", &[("q", Required)]);
+    let n = optional("n", "m");
+    let m = decl("m", &[("p", Optional), ("n", Optional)]);
+    let order = ["q", "p", "n", "m"];
+    let (mut k, now) = loaded(&[q], &mut in_order(&order));
+    applied_since();
+    assert!(commit(&mut k, now, &[p, n, m], &mut in_order(&order)));
+    assert_eq!(cuts(&k), ["m 不接 n：m → n"]);
+    let both = vec!["p".to_string(), "n".to_string()];
+    assert_eq!(applied_since(), [("m", both), ("n", vec![])]);
 }
 
 fn off(decl: &Decl) -> Row {
@@ -678,6 +704,23 @@ fn only_dependencies_that_could_bind_count() {
             vec![ab],
         ),
         ("自己選配自己", vec![row(&optional("a", "a"))], vec![]),
+        (
+            "停用的 group 在前面，標記不會標錯列",
+            vec![
+                group("g", None, true, vec![row(&decl("c", &[]))]),
+                row(&a()),
+                row(&b()),
+            ],
+            vec![ab],
+        ),
+        (
+            "圈在必要依賴裡，又自己選配自己",
+            vec![
+                row(&decl("a", &[("b", Required), ("a", Optional)])),
+                row(&decl("b", &[("a", Required)])),
+            ],
+            vec![],
+        ),
         ("宿主的依賴", vec![host(a()), host(b())], vec![ab]),
     ];
     for (what, rows, expected) in cases {
@@ -685,6 +728,13 @@ fn only_dependencies_that_could_bind_count() {
         k.load(k.root(), &rows).unwrap();
         assert!(drive(&mut k, now, &mut in_order(&NAMES)), "{what}");
         assert_eq!(cuts(&k), expected, "{what}：啟動");
+        // 兩列互相選配，沒接上的是名單上那一列，另一列接著。
+        for cut in k.cut_edges() {
+            let row = cut.row.rsplit('/').next().unwrap();
+            let shape = shape(&k);
+            assert!(shape[row].1.is_empty(), "{what}");
+            assert!(shape[&cut.service].1.contains(row), "{what}");
+        }
         let (mut k, now) = fresh();
         k.commit(&Tree::new(rows)).unwrap();
         assert!(drive(&mut k, now, &mut in_order(&NAMES)), "{what}");
