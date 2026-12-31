@@ -222,7 +222,8 @@ impl Closed {
     }
 }
 
-/// 橋的執行緒的最外層：它被丟掉（正常離開、提早離開、展開）才設旗標，所以旗標設起來時 runtime 與裡面分離的任務都已經收掉。
+/// 橋的執行緒的最外層：它被丟掉（正常離開、提早離開、展開）才設旗標，所以旗標設起來時 runtime 與裡面分離的任務都已經收掉；
+/// 已經開始的 `spawn_blocking`（主機名解析、等子行程結束）可能還在跑，不等它。
 /// 出貨的建置是 `panic = "abort"`，展開那一路只在 dev 與測試建置走得到。
 struct CloseGuard(Arc<Closed>);
 
@@ -319,6 +320,8 @@ impl Deliver {
 }
 
 /// 橋的執行緒的主體。正常回來時明寫順序：`runtime`（連同裡面分離的任務）先收掉，`guard` 最後，旗標才設。
+/// 收 `runtime` 用 `shutdown_background`：當場丟掉所有非同步任務（還沒收完的 stdio server 由 `ChildGuard` 的 drop 對整組 SIGKILL），不等已經開始的 `spawn_blocking`。
+/// 不用 `shutdown_timeout`：在 current_thread runtime 上它先等 `spawn_blocking`、之後才丟非同步任務，等的時候宿主可能先結束，server 與它的子行程就留下來。
 /// `serve` panic 展開時走不到這兩句，靠參數照宣告的反序丟（`runtime` 在後、先丟，`guard` 在前、後丟），所以 `guard` 要留在第一個。
 fn thread_main(
     guard: CloseGuard,
@@ -329,7 +332,7 @@ fn thread_main(
     secrets: Vec<String>,
 ) {
     runtime.block_on(serve(rx, deliver, http, secrets));
-    drop(runtime);
+    runtime.shutdown_background();
     drop(guard);
 }
 
