@@ -345,7 +345,7 @@ export class LabelBackfill {
   }
 
   #doneFile(id: string): string {
-    return join(this.#dir, `${id}.done.jsonl`);
+    return doneFileOf(this.#dir, id);
   }
 
   #launch(job: Job): void {
@@ -606,11 +606,7 @@ async function readJob(home: string, warn: (line: string) => void): Promise<Job 
     if (text === undefined) return undefined;
     const file = parseJobFile(JSON.parse(text));
     if (file === undefined) throw new Error('形狀不對');
-    const lines = await orIfAbsent(
-      () => readFile(join(dir, `${file.id}.done.jsonl`), 'utf8'),
-      isMissing,
-      '',
-    );
+    const lines = await orIfAbsent(() => readFile(doneFileOf(dir, file.id), 'utf8'), isMissing, '');
     return jobOf(file, lines.split('\n').flatMap(parseDoneLine));
   } catch (error) {
     // 丟掉的只是「還有哪幾題要做」：那些題目照樣沒有標籤，重按一次就有。
@@ -648,4 +644,8 @@ function parseJobFile(value: unknown): JobFile | undefined {
 /** 讀回上一次的工作；沒做完的馬上接著做。 */
 export async function openLabelBackfill(options: LabelBackfillOptions): Promise<LabelBackfill> {
   return new LabelBackfill(options, await readJob(options.home, options.warn));
+}
+
+function doneFileOf(dir: string, id: string): string {
+  return join(dir, `${id}.done.jsonl`); // session-file-exempt: 補貼逐題的進度檔，不是會話日誌
 }

@@ -2,7 +2,9 @@
 
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
+
+import { parseGenerationLogFilename } from '@nexus/core';
 
 import { listenHttp, replyCompletion, sseChunk } from '../fake-openai.testkit.js';
 import { TIME_CONTEXT_OFF_PATCH_ROWS } from '../fixtures.js';
@@ -113,7 +115,7 @@ export async function threadLogs(home: string): Promise<string[][]> {
   const files = await readdir(home, { recursive: true }).catch(() => [] as string[]);
   const logs: string[][] = [];
   for (const file of files) {
-    if (!file.endsWith('.jsonl') || file.includes('audit')) continue;
+    if (parseGenerationLogFilename(basename(file)) === undefined) continue;
     const text = await readFile(join(home, file), 'utf8').catch(() => '');
     logs.push(
       text
