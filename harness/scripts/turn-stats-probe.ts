@@ -40,6 +40,12 @@ export async function turnStatsProblems(home: string, timeoutMs = 30_000): Promi
   }
 }
 
+/** serve 輸出裡的 `[統計]` 行，寫成失敗訊息；最多五行。 */
+export function statsLogProblems(output: string): string[] {
+  const stats = output.split('\n').filter((line) => line.includes('[統計]'));
+  return stats.slice(0, 5).map((line) => `統計表在伺服器日誌裡報了錯：${line}`);
+}
+
 /** 起 serve 之前放一條對話進 `home`，之後查得到東西。`cwd` 是那台 serve 的工作目錄。 */
 export function seedTurnStats(home: string, cwd: string): void {
   const key = projectKey(realpathSync(cwd));

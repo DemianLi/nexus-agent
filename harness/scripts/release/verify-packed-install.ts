@@ -75,7 +75,12 @@ import {
   walkInstalledGraph,
 } from './payload.js';
 import { probeArgs } from '../../apps/harness/src/turn-stats/turn-stats.fixture.js';
-import { seedTurnStats, turnStatsProblems, turnStatsQueryProblems } from '../turn-stats-probe.js';
+import {
+  seedTurnStats,
+  statsLogProblems,
+  turnStatsProblems,
+  turnStatsQueryProblems,
+} from '../turn-stats-probe.js';
 import { ROOT } from '../workspace-packages.js';
 import {
   installedLicenseProblems,
@@ -815,8 +820,7 @@ export async function smokeInstalledServe(
         problems.push(`打首頁失敗：${(error as Error).message}`);
       }
       problems.push(...(await whileServing(pid!)));
-      const stats = output.split('\n').filter((line) => line.includes('[統計]'));
-      problems.push(...stats.slice(0, 5).map((line) => `統計表在伺服器日誌裡報了錯：${line}`));
+      problems.push(...statsLogProblems(output));
     }
     const stray = strayProcesses(scratch);
     if (stray.problem !== undefined) problems.push(stray.problem);

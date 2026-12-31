@@ -849,7 +849,7 @@ describe('表的檔', () => {
     home.read.length = 0;
     await home.open().sync();
     expect(home.read).toEqual([]);
-  });
+  }, 20_000); // `sync` 會先等滿連線的等鎖時間才拋。
 
   it('索引壞了，SQLite 報的是延伸錯誤碼：一樣認得出是表壞了', async () => {
     const home = new Home();
