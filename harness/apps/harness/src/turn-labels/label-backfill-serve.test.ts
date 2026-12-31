@@ -80,14 +80,14 @@ function asked(id: string, questions: readonly string[], at = PAST): LogScript {
   return script;
 }
 
-async function boot(labels = true): Promise<RunningServe> {
+async function boot(labels = true, persistence = true): Promise<RunningServe> {
   running = (await runServe({
     argv: [
       '--port',
       '0',
       '--live',
       '--patch',
-      await patchFor(tempDir('nx-fill-patch-'), endpoint.baseUrl, labels),
+      await patchFor(tempDir('nx-fill-patch-'), endpoint.baseUrl, labels, persistence),
     ],
     log: bodyLog(logged),
     env: { [HARNESS_HOME_ENV]: home },
@@ -507,6 +507,11 @@ describe('清單改了之後的統計', () => {
 });
 
 describe('補貼的路由', () => {
+  it('不保存對話的 serve：沒有這條路由，照樣起得來', async () => {
+    await boot(true, false);
+    expect((await (await as()).send(LABEL_BACKFILL_PATH)).status).toBe(404);
+  }, 60_000);
+
   it('一般使用者 403、沒登入 401、方法與本文不對各自拒絕；兩種管理員看到的一樣，沒有對話的 id', async () => {
     asked('secret-thread', ['一']);
     await boot();

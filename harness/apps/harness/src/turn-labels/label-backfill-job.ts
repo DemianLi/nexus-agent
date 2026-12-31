@@ -131,6 +131,20 @@ export interface LabelBackfillOptions {
   readonly timing?: BackfillTiming;
 }
 
+/**
+ * 一條對話現在在不在。正在刪的跟不在了要分開：刪除可能退回來，那時還要接著補。
+ *
+ * @param access - 讀它的設定檔與擁有者；已刪除、不存在都是 `undefined`。
+ */
+export async function threadFate(
+  threadId: string,
+  hiddenReason: (threadId: string) => Promise<'deleting' | 'deleted' | undefined>,
+  access: (threadId: string) => Promise<unknown>,
+): Promise<'live' | 'deleting' | 'gone'> {
+  if ((await hiddenReason(threadId)) === 'deleting') return 'deleting';
+  return (await access(threadId)) === undefined ? 'gone' : 'live';
+}
+
 /** 還沒做完的一條對話。 */
 interface Pending {
   readonly threadId: string;
@@ -186,7 +200,7 @@ export class LabelBackfill {
     this.#timing = options.timing ?? BACKFILL_TIMING;
     this.#job = job;
     if (job === undefined) return;
-    if (job.file.unaudited.length > 0) this.#settleLater();
+    this.#settleLater();
     if (job.file.state === 'running' && options.enabled) this.#launch(job);
     if (job.file.state !== 'running' && !job.file.ended) {
       void this.#inTurn(() => this.#finish(job));
@@ -608,7 +622,7 @@ async function readJob(home: string, warn: (line: string) => void): Promise<Job 
 function parseDoneLine(line: string): readonly DoneLine[] {
   try {
     const value = JSON.parse(line) as DoneLine;
-    return Array.isArray(value) && LABEL_BACKFILL_OUTCOMES.includes(value[2]) ? [value] : [];
+    return LABEL_BACKFILL_OUTCOMES.includes(value[2]) ? [value] : [];
   } catch {
     // 空行，或死掉時只寫了一半的最後一行。
     return [];

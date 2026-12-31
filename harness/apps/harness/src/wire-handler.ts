@@ -5780,7 +5780,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     } catch (error: unknown) {
       drop();
       options.warn?.(`[每輪標籤] thread "${threadId}" 載入不了：${errorChain(error)}`);
-      return error instanceof ThreadDeletedError ? undefined : 'unavailable';
+      return 'unavailable';
     }
   });
 

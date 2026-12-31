@@ -154,6 +154,12 @@ describe('changedLabelTaken：整份換掉時的同名', () => {
     expect(changedLabelTaken([TRIP], [{ ...TRIP, label: '其他' }])).toContain('保留');
   });
 
+  it('前面改的沒撞到，後面的照查', () => {
+    expect(
+      changedLabelTaken([], [LEAVE, TRIP, { id: 'x', label: '出差' }, { id: 'y', label: '出差' }]),
+    ).toBe('已經有「出差」。');
+  });
+
   it('兩個互換名稱可以', () => {
     expect(
       changedLabelTaken(

@@ -321,7 +321,7 @@ export interface BackfillTurn {
  * @param turn - {@link labelableTurns} 讀出來的一題。
  * @param signal - 拆掉時中止。
  * @param backfill - 給了就是補貼：不設排隊時限，讓新題先走。
- * @returns `yielded`：讓給新題了，要重做（只有補貼會有）。`skipped`：不用貼、`maxInputBytes` 小到問題留不下、或排不到名額；`failed`：模型失敗或回的東西不收。
+ * @returns `yielded`：讓給新題了或被中止，沒有結果，要重做（只有補貼會有）。`skipped`：不用貼、`maxInputBytes` 小到問題留不下、或排不到名額；`failed`：模型失敗或回的東西不收。
  */
 export async function labelTurn(
   options: TurnLabelLlmOptions,
@@ -365,19 +365,18 @@ export async function labelTurn(
   }
   const crowded = new AbortController();
   const signal = AbortSignal.any([outer, backfill.preempt, crowded.signal]);
-  const yielded = (): boolean => signal.aborted && !outer.aborted;
   let slot;
   try {
     slot = await acquireLabelSlot(options.home, maxConcurrent, signal, undefined, 'background');
   } catch (error) {
-    if (yielded()) return 'yielded';
-    if (!outer.aborted) warn(`第 ${String(turn.turnSeq)} 顆的分類排不到名額：${String(error)}`);
+    if (signal.aborted) return 'yielded';
+    warn(`第 ${String(turn.turnSeq)} 顆的分類排不到名額：${String(error)}`);
     return 'failed';
   }
   const unwatch = whenLiveWaits(options.home, () => crowded.abort());
   try {
     const outcome = await classify(options, log, turn, slot, signal, warn, backfill);
-    return outcome !== 'labeled' && yielded() ? 'yielded' : outcome;
+    return outcome !== 'labeled' && signal.aborted ? 'yielded' : outcome;
   } finally {
     unwatch();
   }
@@ -609,8 +608,6 @@ export function attachTurnLabels(
           if (bound.aborted) return;
           outcome = await enqueue(() => labelBackfill(turnSeq, addedVersion, bound));
         } while (outcome === 'yielded');
-        // 中止了的那一題不算有結果；已經寫下標籤的照算。
-        if (bound.aborted && outcome !== 'labeled') return;
         onTurn(turnSeq, outcome);
       }
     },

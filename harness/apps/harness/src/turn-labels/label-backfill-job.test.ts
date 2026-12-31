@@ -3,7 +3,7 @@
  * 真的 serve 上的見 `label-backfill-serve.test.ts`。
  */
 
-import { appendFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { LabelBackfillJob, LabelBackfillOutcome } from '@nexus/wire';
@@ -12,7 +12,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LabelBackfillRecord } from '../accounts/account-audit.js';
 import { useTempDirs } from '../temp-dirs.testkit.js';
 import type { TurnBacklogQuery, TurnBacklogReady } from '../turn-stats/turn-stats-query.js';
-import { JOB_FILE, LABEL_BACKFILL_DIR, openLabelBackfill } from './label-backfill-job.js';
+import {
+  JOB_FILE,
+  LABEL_BACKFILL_DIR,
+  openLabelBackfill,
+  threadFate,
+} from './label-backfill-job.js';
 import type { BackfillTiming, LabelBackfill, LabelBackfillOptions } from './label-backfill-job.js';
 import { createTurnTopicStore, DEFAULT_TURN_TOPICS } from './topic-list.js';
 import type { BackfillResult, TurnLabelWriter } from './turn-label-writer.js';
@@ -132,6 +137,8 @@ const counts = (part: Partial<Record<LabelBackfillOutcome, number>> = {}) => ({
   ...part,
 });
 
+const NONE = counts();
+
 const finished = (backfill: LabelBackfill, state = 'done') =>
   vi.waitFor(() => expect(jobOf(backfill).state).toBe(state), { timeout: 5_000, interval: 5 });
 
@@ -144,6 +151,7 @@ describe('開始', () => {
     ]);
     const backfill = await w.open();
     expect(backfill.status()).toEqual({ enabled: true, job: null });
+    expect(w.warnings).toEqual([]);
     expect(await start(backfill, { range: { from: 10, to: 5_000 } })).toEqual({ ok: true });
     await finished(backfill);
     await backfill.close();
@@ -192,6 +200,18 @@ describe('開始', () => {
     await backfill.plan({ to: 400 }, 1_000);
     await backfill.plan({}, 1_000);
     expect(w.queries).toEqual([{ to: 400 }, { to: 1_000 }]);
+  });
+
+  it('還在整理原樣回；範圍不限的寫 null，不是缺一格', async () => {
+    const w = world();
+    const building = { state: 'building', done: 1, total: 2 } as const;
+    w.state.backlog = building;
+    const backfill = await w.open();
+    expect(await backfill.plan({}, 1)).toStrictEqual(building);
+    w.state.backlog = backlogOf({ a: [1] });
+    await start(backfill);
+    expect(jobOf(backfill)).toMatchObject({ from: null, to: null });
+    expect(w.audits[0]).toMatchObject({ from: null, to: null });
   });
 
   it.each([
@@ -393,24 +413,32 @@ describe('重啟', () => {
     await first.close();
     await appendFile(
       join(w.dir, 'job.done.jsonl'),
-      '["a",1,"skipped"]\n["a",1,"labeled"]\n["zzz",1,"labeled"]\n["a",5,"weird"]\n["a",5,"lab',
+      '["a",1,"skipped"]\n["a",1,"labeled"]\n["zzz",1,"labeled"]\n["a",5,"weird"]\nnull\n["b",3,"labeled"]\n["a",5,"lab',
     );
     w.calls.length = 0;
     w.state.fill = labelAll;
     const second = await w.open();
     await finished(second);
-    expect(w.calls).toEqual([
-      ['a', [5]],
-      ['b', [3]],
-    ]);
+    expect(w.calls).toEqual([['a', [5]]]);
     expect(jobOf(second).counts).toEqual(counts({ labeled: 2, skipped: 1 }));
   });
 
+  const GOOD = { v: 1, id: 'x', state: 'running', unaudited: [], turns: [['a', [1]]] };
   it.each([
     '{壞',
     'null',
-    '{"v":2}',
-    '{"v":1,"id":"../x","state":"running","unaudited":[],"turns":[]}',
+    ...[
+      { v: 2 },
+      { id: 5 },
+      { id: '../x' },
+      { state: 'odd' },
+      { unaudited: null },
+      { turns: {} },
+      { turns: [null] },
+      { turns: [{ 0: 'a', 1: [1] }] },
+      { turns: [[1, [1]]] },
+      { turns: [['a', 1]] },
+    ].map((bad) => JSON.stringify({ ...GOOD, ...bad })),
   ])('工作檔讀不懂（%s）：serve 照樣起來，講一聲，可以重新開始', async (text) => {
     const w = world();
     await mkdir(w.dir, { recursive: true });
@@ -423,6 +451,94 @@ describe('重啟', () => {
 });
 
 describe('停止', () => {
+  it('稽核慢的時候剛好做完：只算停止，結束只記一次', async () => {
+    const w = world({ a: [1] });
+    let finish = (): void => undefined;
+    w.state.fill = (_threadId, _order, onTurn) =>
+      new Promise((resolve) => {
+        finish = () => {
+          onTurn(1, 'labeled');
+          resolve({ ok: true });
+        };
+      });
+    const backfill = await w.open();
+    await start(backfill);
+    await vi.waitFor(() => expect(w.calls).toHaveLength(1));
+    let audited = (): void => undefined;
+    w.state.audit = (record) =>
+      record.action === 'stop' ? new Promise((resolve) => (audited = resolve)) : Promise.resolve();
+    const stopping = backfill.stop('job', DEV);
+    await vi.waitFor(() => expect(audited.name).not.toBe('audited'));
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    audited();
+    expect(await stopping).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(jobOf(backfill).state).toBe('stopped');
+    expect(w.audits.map((each) => each.action)).toEqual(['start', 'stop', 'end']);
+  });
+
+  it('正在查那條在不在時按停止：一題都不送', async () => {
+    const w = world();
+    let answer = (_: 'live'): void => undefined;
+    let asked = false;
+    w.state.fate = () =>
+      new Promise((resolve) => {
+        asked = true;
+        answer = resolve;
+      });
+    const backfill = await w.open();
+    await start(backfill);
+    await vi.waitFor(() => expect(asked).toBe(true));
+    const stopping = backfill.stop('job', DEV);
+    await vi.waitFor(async () => expect((await w.stored()).state).toBe('stopped'));
+    answer('live');
+    await stopping;
+    expect(w.calls).toEqual([]);
+  });
+
+  it('早就打不開的那條正在再試時按停止：沒做的不記成失敗', async () => {
+    const w = world({ a: [1] });
+    w.state.timing = { ...FAST, giveUpMs: 0 };
+    w.state.fill = (_threadId, _order, _onTurn, signal) => untilAborted(signal);
+    const backfill = await w.open();
+    await start(backfill);
+    await vi.waitFor(() => expect(w.calls).toHaveLength(1));
+    await backfill.stop('job', DEV);
+    expect(jobOf(backfill).counts).toEqual(NONE);
+  });
+
+  it('工作檔寫不進去也照停，標出來；寫得進去之後補寫，重啟不復活', async () => {
+    const w = world();
+    w.state.fill = (_threadId, _order, _onTurn, signal) => untilAborted(signal);
+    const backfill = await w.open();
+    await start(backfill);
+    const file = join(w.dir, JOB_FILE);
+    await rm(file);
+    await mkdir(join(file, 'blocked'), { recursive: true });
+    expect(await backfill.stop('job', DEV)).toBe(true);
+    expect(jobOf(backfill)).toMatchObject({ state: 'stopped', auditPending: true });
+    await rm(file, { recursive: true });
+    await vi.waitFor(() => expect(jobOf(backfill).auditPending).toBe(false));
+    expect((await w.stored()).state).toBe('stopped');
+  });
+
+  it('只有停止那一筆沒記成：補記一次就清掉', async () => {
+    const w = world();
+    w.state.fill = (_threadId, _order, _onTurn, signal) => untilAborted(signal);
+    const backfill = await w.open();
+    await start(backfill);
+    let first = true;
+    w.state.audit = async ({ action }) => {
+      if (action !== 'stop' || !first) return;
+      first = false;
+      throw new Error('磁碟滿了');
+    };
+    await backfill.stop('job', DEV);
+    await vi.waitFor(() => expect(jobOf(backfill).auditPending).toBe(false));
+    expect(w.audits.map((each) => each.action)).toEqual(['start', 'end', 'stop']);
+  });
+
   it('先寫下「已停止」才中止手上那一題；之後的不送', async () => {
     const w = world();
     const seen: string[] = [];
@@ -590,6 +706,39 @@ describe('暫時做不了的', () => {
     await start(backfill);
     await finished(backfill);
     expect(jobOf(backfill).counts).toEqual(counts({ labeled: 1 }));
+  });
+});
+
+describe('放棄的時限是 0', () => {
+  it('打不開的當場放棄、只試一次；做得完的不算放棄', async () => {
+    const w = world();
+    w.state.timing = { ...FAST, giveUpMs: 0 };
+    w.state.fill = async (threadId, order, onTurn, signal) =>
+      threadId === 'a'
+        ? { ok: false, error: 'unavailable' }
+        : labelAll(threadId, order, onTurn, signal);
+    const backfill = await w.open();
+    await start(backfill, { actor: 'host' });
+    await finished(backfill);
+    await backfill.close();
+    expect(w.calls).toHaveLength(2);
+    const report = JSON.parse(await readFile(join(w.dir, 'job.result.json'), 'utf8')) as object;
+    expect(report).toMatchObject({ labeled: 1, failed: 2, errors: ['a：一直打不開'] });
+  });
+});
+
+describe('threadFate', () => {
+  it('正在刪的跟不在了分開；讀得到就是在', async () => {
+    const fate = (hidden: 'deleting' | 'deleted' | undefined, access?: object) =>
+      threadFate(
+        't',
+        async () => hidden,
+        async () => access,
+      );
+    expect(await fate('deleting')).toBe('deleting');
+    expect(await fate('deleted')).toBe('gone');
+    expect(await fate(undefined)).toBe('gone');
+    expect(await fate(undefined, {})).toBe('live');
   });
 });
 

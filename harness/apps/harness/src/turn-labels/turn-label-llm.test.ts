@@ -1217,6 +1217,83 @@ describe('新題先走', () => {
     expect(await running).toEqual({ labeled: 1, skipped: 0, failed: 0 });
   });
 
+  it('補貼還在排名額時同一條對話有新題：不算失敗，排到新題後面', async () => {
+    const asked: string[] = [];
+    const t = setup((call) => {
+      asked.push(/"question":"([^"]*)"/u.exec(String(call.messages[1]?.content))![1]!);
+      return stop(GOOD);
+    });
+    const held = await acquireLabelSlot(t.home, 1, forever());
+    const log = new SessionLog('t');
+    ask(log, '舊的', '答');
+    const opened = t.open(log);
+    const running = backfillAll(t, opened);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    ask(log, '新的', '答');
+    await held.release();
+    expect(await running).toEqual({ labeled: 1, skipped: 0, failed: 0 });
+    expect(asked).toEqual(['新的', '舊的']);
+    expect(opened.warnings).toEqual([]);
+  });
+
+  it('排在一題新題後面等的時候又來一題新題：兩題都先做', async () => {
+    const asked: string[] = [];
+    let answer = (_: AIMessage): void => undefined;
+    const t = setup((call) => {
+      asked.push(/"question":"([^"]*)"/u.exec(String(call.messages[1]?.content))![1]!);
+      return asked.length === 1 ? new Promise((resolve) => (answer = resolve)) : stop(GOOD);
+    });
+    const log = new SessionLog('t');
+    ask(log, '舊的', '答');
+    const opened = t.open(log);
+    ask(log, '新一', '答');
+    await until(() => asked.length === 1);
+    const stopping = forever();
+    const old = labelableTurns(log.events)[0]!.turnSeq;
+    const running = opened.attachment.backfill({ turnSeqs: [old] }, () => undefined, stopping);
+    ask(log, '新二', '答');
+    answer(await stop(GOOD));
+    await running;
+    expect(asked).toEqual(['新一', '新二', '舊的']);
+  });
+
+  it('剛貼上就來了新題：算貼上，不重做成跳過', async () => {
+    const t = setup(() => stop(GOOD));
+    const log = new SessionLog('t');
+    const start = ask(log, '舊的', '答');
+    const opened = t.open(log);
+    let done = false;
+    log.subscribe((event) => {
+      if (done || event.type !== 'turn/label') return;
+      done = true;
+      queueMicrotask(() => ask(log, '新的', '答'));
+    });
+    const outcomes: unknown[] = [];
+    await opened.attachment.backfill(
+      { turnSeqs: [start.seq] },
+      (...turn) => void outcomes.push(turn),
+      forever(),
+    );
+    expect(outcomes).toEqual([[start.seq, 'labeled']]);
+  });
+
+  it('名額目錄建不起來：記失敗、講原因，不會一直重試', async () => {
+    const t = setup(() => stop(GOOD));
+    await writeFile(join(t.home, 'cache'), '擋住目錄');
+    const log = new SessionLog('t');
+    ask(log, '一', '答');
+    const opened = t.open(log);
+    expect(await backfillAll(t, opened)).toEqual({ labeled: 0, skipped: 0, failed: 1 });
+    expect(opened.warnings).toHaveLength(1);
+  });
+
+  it('寫到一半的記號不算有人在等', async () => {
+    const home = temps.tempDir('nx-label-');
+    await mkdir(labelSlotsDir(home), { recursive: true });
+    await writeFile(join(labelSlotsDir(home), 'live-x.y.tmp'), `${String(process.pid)} someone`);
+    await (await background(home, AbortSignal.timeout(500))).release();
+  });
+
   it('補貼真的失敗還是失敗，不重做', async () => {
     const t = setup(() => stop('壞掉'));
     const log = new SessionLog('t');

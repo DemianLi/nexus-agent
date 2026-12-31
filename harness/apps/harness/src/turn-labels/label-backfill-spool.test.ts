@@ -121,6 +121,7 @@ describe('交件匣與命令列', () => {
       fill?: Fill;
       timeZone?: string;
       auditFails?: boolean;
+      gone?: boolean;
     } = {},
   ) {
     const calls: string[] = [];
@@ -146,7 +147,7 @@ describe('交件匣與命令列', () => {
           return { ok: true };
         },
       },
-      fate: async () => 'live',
+      fate: async () => (override.gone === true ? 'gone' : 'live'),
       audit,
       warn,
     });
@@ -386,6 +387,13 @@ describe('交件匣與命令列', () => {
     expect(run.out).toEqual(['補標：2 條 thread、4 題；貼上 1、跳過 0、失敗 0。']);
   });
 
+  it('途中被刪掉的另外寫幾題', async () => {
+    const home = tempDir('nx-backfill-');
+    await serve(home, { gone: true });
+    const run = await cli(home, ['--from', '1970-01-01', '--to', '1970-01-02']);
+    expect(run.out).toEqual(['補標：2 條 thread、4 題；貼上 0、跳過 0、失敗 0、對話已刪除 4。']);
+  });
+
   it('稽核記不進去：不開始，命令列回 1', async () => {
     const home = tempDir('nx-backfill-');
     const s = await serve(home, { auditFails: true });
@@ -395,29 +403,35 @@ describe('交件匣與命令列', () => {
     expect(s.calls).toEqual([]);
   });
 
-  it('統計表還在整理：請求留著，整理好了才做', async () => {
-    const home = tempDir('nx-backfill-');
-    let ready = false;
-    const s = await serve(home, {
-      stats: {
-        backlog: async (query) =>
-          ready ? STATS.backlog(query) : { state: 'building', done: 0, total: null },
-      },
-    });
-    const pending = cli(home, ['--from', '1970-01-01', '--to', '1970-01-02']);
-    await new Promise((resolve) => setTimeout(resolve, POLL_MS * 5));
-    expect(s.calls).toEqual([]);
-    ready = true;
-    expect((await pending).code).toBe(0);
-  });
+  it.each([[[]], [['--dry-run']]])(
+    '統計表還在整理：請求留著，整理好了才做（%s）',
+    async (extra) => {
+      const home = tempDir('nx-backfill-');
+      let ready = false;
+      const s = await serve(home, {
+        stats: {
+          backlog: async (query) =>
+            ready ? STATS.backlog(query) : { state: 'building', done: 0, total: null },
+        },
+      });
+      const pending = cli(home, ['--from', '1970-01-01', '--to', '1970-01-02', ...extra]);
+      await new Promise((resolve) => setTimeout(resolve, POLL_MS * 5));
+      expect(s.calls).toEqual([]);
+      ready = true;
+      expect((await pending).code).toBe(0);
+    },
+  );
 
   it('對話資料讀不到：命令列回 1', async () => {
     const home = tempDir('nx-backfill-');
-    await serve(home, {
+    const { audits } = await serve(home, {
       stats: { backlog: async () => ({ state: 'unavailable', reason: 'failed' }) },
     });
     const run = await cli(home, ['--from', '1970-01-01', '--to', '1970-01-02']);
     expect(run).toMatchObject({ code: 1, err: [expect.stringContaining('對話資料讀不到')] });
+    const dry = await cli(home, ['--from', '1970-01-01', '--to', '1970-01-02', '--dry-run']);
+    expect(dry.code).toBe(1);
+    expect(audits).toEqual([]);
   });
 
   it('開成工作之後、刪請求之前死了：重啟接著做同一份，不當成第二份', async () => {

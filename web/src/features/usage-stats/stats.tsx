@@ -215,21 +215,14 @@ function Section({
   readonly children: ReactNode;
 }) {
   const id = useId();
-  const heading = (
-    <h3 id={id} className="text-ui font-medium">
-      {title}
-    </h3>
-  );
   return (
     <section aria-labelledby={id} className="flex min-w-0 flex-col gap-2">
-      {corner === undefined ? (
-        heading
-      ) : (
-        <div className="flex items-center justify-between gap-2">
-          {heading}
-          {corner}
-        </div>
-      )}
+      <div className="flex items-center justify-between gap-2">
+        <h3 id={id} className="text-ui font-medium">
+          {title}
+        </h3>
+        {corner}
+      </div>
       {children}
     </section>
   );

@@ -608,7 +608,14 @@ describe('一次一個動作', () => {
     await rig.topics.write(1, full);
     const over = await act(rig, { action: 'add', label: '第一百零一個' });
     expect(over.status).toBe(400);
-    expect(await over.json()).toMatchObject({ error: 'invalid' });
+    expect(await over.json()).toEqual({
+      error: 'invalid',
+      message: '使用中的主題超過 100 個',
+    });
+    const text = await rig.call('dev', TURN_TOPICS_PATH, {
+      headers: { 'content-type': 'text/plain' },
+    });
+    expect(text.status).toBe(415);
     expect((await rig.topics.read()).version).toBe(2);
     expect(rig.audits).toEqual([]);
   });

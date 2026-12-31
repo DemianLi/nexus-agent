@@ -237,7 +237,7 @@ import { threadTitlePlugin } from './settings/thread-title.js';
 import { threadTitleLlmPlugin } from './settings/thread-title-llm.js';
 import { turnLabelLlmPlugin } from './settings/turn-label-llm.js';
 import { createTurnTopicStore, readTurnTopics } from './turn-labels/topic-list.js';
-import { openLabelBackfill } from './turn-labels/label-backfill-job.js';
+import { openLabelBackfill, threadFate } from './turn-labels/label-backfill-job.js';
 import type { LabelBackfill } from './turn-labels/label-backfill-job.js';
 import {
   createLabelBackfillRoutes,
@@ -2711,18 +2711,17 @@ async function startServer(
       }
       // 補貼：標籤功能關著也開，上一次沒做完的才看得到、停得掉。交件匣只有真的會貼標的前台收，命令列看它的心跳判斷有沒有人在收。
       if (turnStats !== undefined && threadDeletions !== undefined) {
-        const enabled = labelsTurns && sessionStore !== undefined;
         labelBackfill = await openLabelBackfill({
           home: resolveHarnessHome(env),
-          enabled,
+          enabled: labelsTurns,
           stats: turnStats,
           writer: served.turnLabels,
-          fate: async (threadId) => {
-            const hidden = await threadDeletions.hiddenReason(projectKey(cwd), threadId);
-            if (hidden === 'deleting') return 'deleting';
-            if (hidden === 'deleted') return 'gone';
-            return (await served.threadAccess(threadId)) === undefined ? 'gone' : 'live';
-          },
+          fate: (threadId) =>
+            threadFate(
+              threadId,
+              (id) => threadDeletions.hiddenReason(projectKey(cwd), id),
+              (id) => served.threadAccess(id),
+            ),
           audit: accountAudit,
           warn,
         });
@@ -2732,7 +2731,7 @@ async function startServer(
           timeZone: statsTimeZone,
           ...wireTrustOptions(invocation),
         });
-        if (enabled) {
+        if (labelsTurns) {
           stopBackfillSpool = await startBackfillSpool({
             home: resolveHarnessHome(env),
             backfill: labelBackfill,
