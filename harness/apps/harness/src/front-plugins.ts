@@ -19,7 +19,11 @@ import { internalThreadPath } from './wire-handler.js';
 export type BindElsewhere = (
   threadId: string,
   bindings: readonly LiveRowBinding[],
+  ask: () => Promise<readonly LiveRowBinding[] | undefined>,
 ) => Promise<() => Promise<void>>;
+
+/** 重問的上限：卡住的對話行程不能擋住整份快照。 */
+const REASK_TIMEOUT_MS = 2_000;
 
 export interface FrontPluginBindingsOptions {
   readonly forwarder: FrontForwarder;
@@ -105,15 +109,7 @@ export class FrontPluginBindings {
   async #ask(threadId: string, tracked: Tracked, bind: BindElsewhere): Promise<void> {
     let bindings: readonly LiveRowBinding[];
     try {
-      const response = await this.#forwarder.forward(
-        new Request(`http://localhost${internalThreadPath(threadId, 'plugins')}`),
-        tracked.socket,
-      );
-      if (!response.ok) {
-        throw await refusedResponse(response);
-      }
-      const body = (await response.json()) as { bindings?: unknown };
-      bindings = Array.isArray(body.bindings) ? body.bindings.filter(isBinding) : [];
+      bindings = await this.#bindingsOf(threadId, tracked.socket);
     } catch (error) {
       if (!tracked.gone) {
         this.#warn(
@@ -124,8 +120,36 @@ export class FrontPluginBindings {
     }
     // 還沒組裝（這次轉送的路由不建 thread）：下一次轉送再問。
     if (bindings.length === 0 || tracked.gone) return;
-    const release = await bind(threadId, bindings);
+    const release = await bind(threadId, bindings, async () => {
+      try {
+        return await this.#bindingsOf(
+          threadId,
+          tracked.socket,
+          AbortSignal.timeout(REASK_TIMEOUT_MS),
+        );
+      } catch {
+        return undefined;
+      }
+    });
     if (tracked.gone) await release();
     else tracked.release = release;
+  }
+
+  async #bindingsOf(
+    threadId: string,
+    socket: string,
+    signal?: AbortSignal,
+  ): Promise<readonly LiveRowBinding[]> {
+    const response = await this.#forwarder.forward(
+      new Request(`http://localhost${internalThreadPath(threadId, 'plugins')}`, {
+        ...(signal !== undefined && { signal }),
+      }),
+      socket,
+    );
+    if (!response.ok) {
+      throw await refusedResponse(response);
+    }
+    const body = (await response.json()) as { bindings?: unknown };
+    return Array.isArray(body.bindings) ? body.bindings.filter(isBinding) : [];
   }
 }
