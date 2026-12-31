@@ -9,6 +9,7 @@ import { createWireClient } from '@nexus/wire';
 import type { ConversationState, WireClient } from '@nexus/wire';
 import { afterEach, describe, expect, it, onTestFailed, onTestFinished } from 'vitest';
 
+import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
 import {
   startHttpFixture,
   startModernHttp,
@@ -319,7 +320,7 @@ describe.skipIf(SUPERVISOR === undefined)(
         await expect.poll(current).toEqual({ 'thread-before': false, 'thread-after': true });
 
         const [front] = childrenRunning(await servePid(running.child), 'front-process');
-        process.kill(front!, 'SIGKILL');
+        signalPid(front!, 'SIGKILL');
         await expect
           .poll(() => running.log().match(new RegExp(LISTENING_URL, 'gu'))?.length, {
             timeout: 30_000,
