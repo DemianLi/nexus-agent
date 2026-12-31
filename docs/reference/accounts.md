@@ -104,7 +104,7 @@
 ## 登入會失效的情況
 
 - 登出。
-- 閒置逾時，或登入滿最長時間。
+- 閒置逾時，或登入滿最長時間。[MCP 連線](mcp-connections.md#端點)頁自動更新的請求不算活動。
 - 在別的登入改了密碼。改密碼的那一次登入會留著。
 - 帳號被停用、閒置過久，或不在帳號簿裡。
 - serve 重啟。所有人都要重新登入。
@@ -221,7 +221,7 @@
 | `account_disable`、`account_enable` | 停用、啟用 | `id`、`by`、`byLoginId` |
 | `reset_token_issue` | 發重設符記 | `id`、`by`、`byLoginId`、`expiresAt` |
 | `log_download` | 下載會話日誌 | `threadId`、`bytes`、`by`、`byLoginId`。不是帳號下載的只有 `byHostOwner` |
-| `mcp_control` | 要對 MCP 連線做動作 | `server`、`action`、`by`、`byLoginId`。查狀態的 `action` 是 `status` |
+| `mcp_control` | 要對 MCP 連線做動作 | `server`、`action`、`by`、`byLoginId`。查狀態的 `action` 是 `status`，同一次登入查同一台，10 分鐘內只記第一次 |
 | `mcp_control_result` | MCP 動作做完 | 同上，加 `outcome`。`ok` 有 `connections`，`refused` 和 `unavailable` 有 `message` |
 | `conversation_search` | 看到一批含別人對話的檢索結果 | `searchId`、`filter`（全部條件，含關鍵字）、`offset`（這一批從第幾段起）、`threadIds`（這一批列出的每一段）、`by`、`byLoginId` |
 | `conversation_turns` | 展開別人的對話，看命中的題目 | `searchId`、`threadId`、`turnSeqs`、`by`、`byLoginId` |

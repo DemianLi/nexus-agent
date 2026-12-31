@@ -137,9 +137,13 @@ export class LoginSessions {
   /**
    * 驗請求帶的帳號 cookie，驗得過就算這一次活動（閒置計時重來）。
    *
+   * @param options.activity - `false`：照樣驗，但不算活動。給網頁自己定時送的請求用。
    * @returns 驗過的登入（含必須改密碼的那種）；沒有、過期、被作廢、帳號不在或停用都是 `undefined`。
    */
-  resolve(headers: Headers): ResolvedLogin | undefined {
+  resolve(
+    headers: Headers,
+    options: { readonly activity?: boolean } = {},
+  ): ResolvedLogin | undefined {
     const authority = requestAuthority(headers);
     const raw = headers.get('cookie') ?? undefined;
     if (authority === undefined || raw === undefined) return undefined;
@@ -164,7 +168,7 @@ export class LoginSessions {
       this.#drop(payload.loginId);
       return undefined;
     }
-    login.lastSeen = now;
+    if (options.activity !== false) login.lastSeen = now;
     return {
       accountId: account.id,
       role: account.role,
@@ -173,9 +177,12 @@ export class LoginSessions {
     };
   }
 
-  /** wire 的 `WireAuth`：驗過而且不是「必須改密碼」的登入才給身分。 */
-  authenticate(headers: Headers): AccountPrincipal | undefined {
-    const login = this.resolve(headers);
+  /** wire 的 `WireAuth`：驗過而且不是「必須改密碼」的登入才給身分。`options` 同 {@link LoginSessions.resolve}。 */
+  authenticate(
+    headers: Headers,
+    options: { readonly activity?: boolean } = {},
+  ): AccountPrincipal | undefined {
+    const login = this.resolve(headers, options);
     if (login === undefined || login.mustChangePassword) return undefined;
     return {
       kind: 'account',

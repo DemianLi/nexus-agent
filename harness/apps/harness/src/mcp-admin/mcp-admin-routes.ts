@@ -1,7 +1,11 @@
 import { MCP_SERVERS_PATH, McpServerActionSchema } from '@nexus/wire';
-import type { McpAdminRouteError, McpServerList, McpServerState } from '@nexus/wire';
+import type { McpAdminRouteError, McpConnection, McpServerList, McpServerState } from '@nexus/wire';
 
-import type { AccountAudit, McpControlRecord } from '../accounts/account-audit.js';
+import type {
+  AccountAudit,
+  AuditedMcpConnection,
+  McpControlRecord,
+} from '../accounts/account-audit.js';
 import { json, plain, readJsonObject } from '../embed/http.js';
 import { MCP_PLUGIN_MODULE } from '../per-thread-mcp-report.js';
 import type { LoadedPluginConfig } from '../plugin-config.js';
@@ -12,8 +16,15 @@ import { McpControlError, type McpAdminHost, type McpControlAction } from './mcp
 
 const MAX_BODY_BYTES = 4 * 1024;
 
+/** 同一次登入讀同一台的狀態，這段時間內只記第一次：開著的頁面每 5 秒讀一次。 */
+export const STATUS_AUDIT_WINDOW_MS = 10 * 60_000;
+
 export interface McpAdminRoutesOptions {
-  readonly authenticate: (headers: Headers) => AccountPrincipal | undefined;
+  /** `activity: false`：照樣驗，但不延長閒置時間。 */
+  readonly authenticate: (
+    headers: Headers,
+    options: { readonly activity: boolean },
+  ) => AccountPrincipal | undefined;
   /** 宿主的控制；`single` 沒有宿主是 `undefined`。 */
   readonly host: McpAdminHost | undefined;
   /** 清單上的 MCP server 名字，照清單順序。 */
@@ -23,6 +34,8 @@ export interface McpAdminRoutesOptions {
   readonly bindHost?: string;
   readonly scheme?: 'http:' | 'https:';
   readonly warn?: (line: string) => void;
+  /** 只用來量間隔的毫秒時鐘；預設是單調時鐘，系統時間往回調也不會少記。 */
+  readonly now?: () => number;
 }
 
 export interface McpAdminRoutes {
@@ -54,8 +67,15 @@ class Failed {
   constructor(readonly response: Response) {}
 }
 
+function audited({ label, status, attempt, maxAttempts }: McpConnection): AuditedMcpConnection {
+  return { label, status, attempt, maxAttempts };
+}
+
 export function createMcpAdminRoutes(options: McpAdminRoutesOptions): McpAdminRoutes {
   const warn = options.warn ?? (() => undefined);
+  const now = options.now ?? (() => performance.now());
+  /** 這段時間內記過的讀取；`written` 是動作前那一筆寫成了沒。 */
+  const reads = new Map<string, { readonly at: number; readonly written: Promise<boolean> }>();
 
   async function record(entry: McpControlRecord): Promise<boolean> {
     try {
@@ -67,6 +87,24 @@ export function createMcpAdminRoutes(options: McpAdminRoutesOptions): McpAdminRo
     }
   }
 
+  /** 讀狀態的動作前那一筆：這段時間內記過就不再記。寫不成的不算記過，下一次再記。 */
+  async function recordRead(
+    entry: McpControlRecord & { readonly event: 'mcp_control' },
+  ): Promise<{ readonly allowed: boolean; readonly first: boolean }> {
+    const at = now();
+    for (const [key, read] of reads) {
+      if (at - read.at >= STATUS_AUDIT_WINDOW_MS) reads.delete(key);
+    }
+    const key = JSON.stringify([entry.byLoginId, entry.server]);
+    const earlier = reads.get(key);
+    if (earlier !== undefined) return { allowed: await earlier.written, first: false };
+    const read = { at, written: record(entry) };
+    reads.set(key, read);
+    const allowed = await read.written;
+    if (!allowed) reads.delete(key);
+    return { allowed, first: true };
+  }
+
   async function control(
     host: McpAdminHost,
     actor: AccountPrincipal,
@@ -74,14 +112,26 @@ export function createMcpAdminRoutes(options: McpAdminRoutesOptions): McpAdminRo
     action: McpControlAction,
   ): Promise<McpServerState | Failed> {
     const target = { server, action, by: actor.accountId, byLoginId: actor.loginId };
-    if (!(await record({ event: 'mcp_control', ...target }))) {
+    const before = { event: 'mcp_control', ...target } as const;
+    const { allowed, first } =
+      action === 'status'
+        ? await recordRead(before)
+        : { allowed: await record(before), first: true };
+    if (!allowed) {
       return new Failed(
         routeError(503, { error: 'unavailable', message: '稽核紀錄寫不進去，沒有做' }),
       );
     }
     try {
       const connections = await host.control(server, action);
-      await record({ event: 'mcp_control_result', ...target, outcome: 'ok', connections });
+      if (first) {
+        await record({
+          event: 'mcp_control_result',
+          ...target,
+          outcome: 'ok',
+          connections: connections.map(audited),
+        });
+      }
       return { name: server, connections };
     } catch (error) {
       const failure =
@@ -91,12 +141,14 @@ export function createMcpAdminRoutes(options: McpAdminRoutesOptions): McpAdminRo
               'unavailable',
               error instanceof Error ? error.message : String(error),
             );
-      await record({
-        event: 'mcp_control_result',
-        ...target,
-        outcome: failure.kind,
-        message: failure.message,
-      });
+      if (first) {
+        await record({
+          event: 'mcp_control_result',
+          ...target,
+          outcome: failure.kind,
+          message: failure.message,
+        });
+      }
       return new Failed(
         failure.kind === 'refused'
           ? routeError(409, { error: 'refused', message: failure.message })
@@ -153,7 +205,10 @@ export function createMcpAdminRoutes(options: McpAdminRoutesOptions): McpAdminRo
         return plain(403, 'untrusted host or origin');
       }
       const { pathname } = new URL(request.url);
-      const actor = options.authenticate(request.headers);
+      // 開著的頁面自己每 5 秒送一次 `GET`：算活動的話，閒置登出就不會發生。
+      const actor = options.authenticate(request.headers, {
+        activity: request.method !== 'GET',
+      });
       if (actor === undefined) return plain(401, 'unauthorized');
       if (!roleMayReach(actor.role, pathname)) return json(403, { error: 'forbidden' });
       const mediaType = request.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
