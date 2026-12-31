@@ -3968,7 +3968,7 @@ mod credential_headers {
         reject(
             json!({ "X-Key": "pre-FAKE-key-000001", "x-key": "pre-FAKE-key-000002" }),
             Some(json!({ "X-Key": "pre-" })),
-            "不只一個鍵",
+            "是同一個 header 寫了兩次",
         );
         Server::parse(&config(headers(), Some(json!({ "X-Key": "pre-" })))).expect("合法");
     }

@@ -56,6 +56,9 @@ fn 值檢查樣本() {
             let reason = vector["reason"].as_str().expect("reason");
             let rejection = got.expect_err(name);
             assert_eq!(rejection.code(), reason, "{name}");
+            if let Some(message) = vector["message"].as_str() {
+                assert_eq!(rejection.message("X"), format!("X{message}"), "{name}");
+            }
             if let Some(secret) = vector["secret"].as_str() {
                 assert!(
                     !rejection.message("X（來自檔）").contains(secret),
@@ -68,7 +71,7 @@ fn 值檢查樣本() {
 
 #[test]
 fn 拒收訊息只講名字_來源層與規則() {
-    let message = nexus_host::mcp::redact::Rejection::TooShort
+    let message = nexus_host::mcp::redact::Rejection::TooShort(Use::Env)
         .message("DB_PASSWORD（來自受管憑證檔 /home/FAKE/.credentials.yaml）");
     assert!(message.contains("DB_PASSWORD（來自受管憑證檔 /home/FAKE/.credentials.yaml）"));
     assert!(message.contains("不到 8 個字元"));
