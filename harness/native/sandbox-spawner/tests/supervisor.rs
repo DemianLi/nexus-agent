@@ -6500,12 +6500,15 @@ struct Residue {
 
 impl Residue {
     /// 起 `b`、拍基線、起 `a`，並確認 `a` 的行程、pipe、socket 檔與暫存目錄真的都在。
-    /// `actions` 接在 `a` 的名字後面。
+    /// `actions` 接在 `a` 的名字後面。`confined`：葉子在 Landlock 規則底下跑，並確認規則真的擋著 `a` 的葉子。
     #[track_caller]
-    fn start(extra: Vec<&'static str>, open: OpenMode, actions: &str) -> Residue {
+    fn start(extra: Vec<&'static str>, open: OpenMode, actions: &str, confined: bool) -> Residue {
+        let write_root = confined.then_some("w");
         let mut h = Harness::start(Options {
             host: real_host(),
             extra,
+            write_roots: write_root.into_iter().collect(),
+            log_dir: write_root,
             ..paired()
         });
         let run = h.dir.join("run");
@@ -6517,24 +6520,37 @@ impl Residue {
         let baseline = Footprint::of(&h);
         assert_eq!(baseline.host_sockets, host_alone + 1);
 
-        let thread = format!("a,grandchild,tmpdir{actions}");
+        // 在規則底下的葉子寫不進執行目錄，紀錄放在寫根。
+        let logs = h.dir.join(write_root.unwrap_or("run"));
+        let outside = h.dir.join("outside");
+        let probe = if confined {
+            format!(",write:{}", outside.display())
+        } else {
+            String::new()
+        };
+        let thread = format!("a,grandchild,tmpdir{probe}{actions}");
         h.ensure_open(&thread, open);
         let up = h.up_of(&thread);
         wait_host_sockets(&h, host_alone + 2);
         let a_socket = leaf_socket(&up);
-        let leaf = last_leaf_pid(&a_socket);
+        let a_log = logs.join(file_name(&a_socket));
+        let leaf = last_leaf_pid(&a_log);
         let composition = composition_pid(&h, &up);
-        let grandchild = logged_pid(&a_socket, "grandchild") as u32;
-        let tmpdir = PathBuf::from(logged_outcome(&run, &a_socket, "tmpdir "));
+        let grandchild = logged_pid(&a_log, "grandchild") as u32;
+        let tmpdir = PathBuf::from(logged_outcome(&logs, &a_socket, "tmpdir "));
         assert_eq!(
             logged_outcome(
-                &run,
+                &logs,
                 &a_socket,
                 &format!("write {}/probe ", tmpdir.display())
             ),
             "ok"
         );
         assert_eq!(tmpdir.parent().unwrap(), run);
+        if confined {
+            let prefix = format!("write {} ", outside.display());
+            assert_eq!(logged_outcome(&logs, &a_socket, &prefix), EACCES);
+        }
 
         let present = Footprint::of(&h);
         for (role, pid) in [
@@ -6568,7 +6584,7 @@ impl Residue {
             );
         }
         Residue {
-            b_leaf: last_leaf_pid(&leaf_socket(&b)),
+            b_leaf: last_leaf_pid(&logs.join(file_name(&leaf_socket(&b)))),
             h,
             baseline,
             b,
@@ -6641,8 +6657,12 @@ impl Residue {
         found
     }
 
+    /// 行程被收屍之後監督行程還有事要做，那時才漏的東西第一次比可能還看不到。監督行程只有一條執行緒：
+    /// 都收屍了再要一次 `b`，它回了就是那些事都做完了，這時再比一次。
     #[track_caller]
-    fn assert_back_to_baseline(&self) {
+    fn assert_back_to_baseline(&mut self) {
+        wait_for_nothing(|| self.differences());
+        assert_eq!(self.h.up("b"), self.b);
         wait_for_nothing(|| self.differences());
         assert_eq!(leaf_behind(&self.b), self.b_leaf, "b 換了葉子");
     }
@@ -6670,7 +6690,9 @@ fn wait_host_sockets(h: &Harness, wanted: usize) {
 
 #[test]
 fn nothing_is_left_after_a_released_conversation() {
-    let mut r = Residue::start(vec![], OpenMode::ReadOnly, ",wait-go,idle:0");
+    // 出貨時葉子在寫根底下跑，每起一個就開一個規則的 fd。核心沒有 Landlock 時照樣測其餘的。
+    let confined = landlock_or_skip();
+    let mut r = Residue::start(vec![], OpenMode::ReadOnly, ",wait-go,idle:0", confined);
     r.go();
     r.h.release(&r.thread);
     assert_eq!(r.h.down_of(&r.thread), DeathCause::Evicted);
@@ -6679,7 +6701,12 @@ fn nothing_is_left_after_a_released_conversation() {
 
 #[test]
 fn nothing_is_left_after_an_idle_conversation_is_evicted() {
-    let mut r = Residue::start(vec!["--idle-ms", "300"], OpenMode::Run, ",wait-go,idle:0");
+    let mut r = Residue::start(
+        vec!["--idle-ms", "300"],
+        OpenMode::Run,
+        ",wait-go,idle:0",
+        false,
+    );
     r.go();
     assert_eq!(r.h.down_of(&r.thread), DeathCause::Evicted);
     r.assert_back_to_baseline();
@@ -6689,7 +6716,7 @@ fn nothing_is_left_after_an_idle_conversation_is_evicted() {
 /// 收組合行程時會再刪一次葉子的 socket，等它也收了才看，就看不出葉子那一次沒刪。
 #[test]
 fn a_killed_leaf_leaves_only_its_composition() {
-    let mut r = Residue::start(vec![], OpenMode::Run, "");
+    let mut r = Residue::start(vec![], OpenMode::Run, "", false);
     kill(r.leaf, libc::SIGKILL);
     assert_eq!(r.h.down_of(&r.thread), DeathCause::Crash);
     wait_for_nothing(|| {
@@ -6714,12 +6741,17 @@ fn a_killed_leaf_leaves_only_its_composition() {
         assert!(now.files.contains(name), "{name} 不見了：{:?}", now.files);
     }
     assert_eq!(now.host_sockets, r.baseline.host_sockets + 1);
+    // 正要被收的組合行程這一刻也還活著，所以再要一次：補上的葉子要接到原來那一個。
+    let up = r.h.dir.join("run").join(&r.composition_files[0]);
+    assert_eq!(r.h.up(&r.thread), up);
+    assert_eq!(composition_pid(&r.h, &up), r.composition);
+    assert_ne!(leaf_behind(&up), r.leaf);
     assert_eq!(leaf_behind(&r.b), r.b_leaf, "b 換了葉子");
 }
 
 #[test]
 fn nothing_is_left_after_a_leafless_composition_is_collected() {
-    let mut r = Residue::start(vec!["--idle-ms", "300"], OpenMode::Run, "");
+    let mut r = Residue::start(vec!["--idle-ms", "300"], OpenMode::Run, "", false);
     kill(r.leaf, libc::SIGKILL);
     assert_eq!(r.h.down_of(&r.thread), DeathCause::Crash);
     r.assert_back_to_baseline();
@@ -6727,7 +6759,7 @@ fn nothing_is_left_after_a_leafless_composition_is_collected() {
 
 #[test]
 fn nothing_is_left_after_a_killed_composition() {
-    let mut r = Residue::start(vec![], OpenMode::Run, "");
+    let mut r = Residue::start(vec![], OpenMode::Run, "", false);
     kill(r.composition, libc::SIGKILL);
     assert_eq!(r.h.down_of(&r.thread), DeathCause::Crash);
     r.assert_back_to_baseline();
@@ -6735,7 +6767,7 @@ fn nothing_is_left_after_a_killed_composition() {
 
 #[test]
 fn nothing_is_left_after_shutdown() {
-    let mut r = Residue::start(vec![], OpenMode::Run, "");
+    let mut r = Residue::start(vec![], OpenMode::Run, "", false);
     assert!(run_files(&r.h).contains("host.sock"));
     shut_down(&mut r.h);
     wait_for_nothing(|| {
