@@ -27,7 +27,12 @@ import type { ToolRegisterOptions } from '@nexus/tools';
 import type { ToolEntry, ToolGate, ToolGateEntry, ToolRegistrations } from '@nexus/tools/provider';
 import semver from 'semver';
 
-import { KERNEL_DURABLE_HOST_SERVICES, KERNEL_HOST_SERVICE_NAMES } from './kernel-tree.js';
+import {
+  KERNEL_DURABLE_HOST_SERVICES,
+  KERNEL_HOST_SERVICE_NAMES,
+  kernelRowOf,
+  unsendableField,
+} from './kernel-tree.js';
 import type {
   HostService,
   RowContributions,
@@ -241,6 +246,7 @@ export function isKernelRow(row: TreeRowInput): boolean {
  *
  * `host:` 開頭的名字留給宿主服務的 fiber：列 id 跟它撞名時，葉子取宿主服務的授權（`take_service`）分不出是哪一個。
  * `provider: 'host'` 的服務名要是宿主有的（{@link KERNEL_HOST_SERVICE_NAMES}），`provides` 不能是宿主這次提供的。
+ * 整列（設定在內）要送得過橋（{@link unsendableField}）。
  *
  * @param durable - 這份清單掛著落盤：那時宿主才提供 {@link KERNEL_DURABLE_HOST_SERVICES}，沒掛時插件可以提供它。
  */
@@ -275,6 +281,10 @@ export function checkKernelRow(
   }
   if (invalid.length > 0) {
     return { rejected: new ManifestError(row.id, row.manifest.id, [], invalid).message };
+  }
+  const unsendable = unsendableField(kernelRowOf(row.manifest, row.config, row.id));
+  if (unsendable !== undefined) {
+    return { rejected: `列 ${row.id} 送不進內核：${unsendable.field}：${unsendable.reason}` };
   }
   return { manifest: row.manifest };
 }

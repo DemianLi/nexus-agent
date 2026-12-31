@@ -233,7 +233,9 @@ def problems(claims: dict, model: dict, flow: Workflow) -> list[str]:
         if name in untimed and tests:
             found.append(f'{name}：有測試（{min(tests)}），不能寫 not_in_ci')
         if name in timed:
-            found += [f'{name}：模型列的 {file} 沒有寫時機' for file in sorted(tests - claimed)]
+            # plan 不直接跑的檢查程式由它自己的測試執行，時機寫在那支測試那一列。
+            indirect = {file for file in tests if '/check_' in file and not re.fullmatch(COVERS['plan'], file)}
+            found += [f'{name}：模型列的 {file} 沒有寫時機' for file in sorted(tests - claimed - indirect)]
             found += [f'{name}：{file} 不在模型的 at 或 canary 裡' for file in sorted(map(str, claimed - files))]
     for row in triggers:
         found += row_problems(flow, row)
@@ -479,6 +481,10 @@ class BadClaims(BadSample):
             [line.rpartition('/')[2] for line in self.reds()],
             ['session-log-vectors.test.ts 沒有寫時機', 'gate-rules.test.ts 沒有寫時機', 'pair-protocol.test.ts 沒有寫時機'],
         )
+
+    def test_dropping_the_row_of_a_check_that_plan_runs(self) -> None:
+        self.claims['trigger'].remove(self.row('G-docs-layout', '/check_docs_layout.py'))
+        self.assertEqual(self.reds(), ['G-docs-layout：模型列的 .github/scripts/check_docs_layout.py 沒有寫時機'])
 
     def test_missing_file_and_wrong_fields(self) -> None:
         self.row('G-lease')['path'] = CRATE + 'host/src/nothing.rs'

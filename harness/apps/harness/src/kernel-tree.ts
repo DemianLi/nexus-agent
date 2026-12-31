@@ -10,6 +10,8 @@
 
 import { writeFileSync } from 'node:fs';
 
+import { encodePairMessage, PairProtocolError } from '@nexus/host-bridge';
+import type { Json } from '@nexus/host-bridge';
 import { versionIntervals } from '@nexus/sdk';
 import type { Manifest, VersionInterval } from '@nexus/sdk';
 import { definitionFrameOf } from '@nexus/sdk/v2';
@@ -162,6 +164,45 @@ export function kernelRowOf(manifest: Manifest, config: unknown, rowId: string):
     config: config ?? {},
     ...(site !== undefined && { site }),
   };
+}
+
+/** 橋上 `tree` 那一次呼叫的 `payload`。 */
+export function treePayload(
+  rows: readonly KernelRow[],
+  host: readonly KernelHostService[],
+): { readonly [key: string]: Json } {
+  return { rows: rows as unknown as Json, host: host as unknown as Json };
+}
+
+/** 內核的列上由插件或清單寫的字串，換成寫的人看得懂的欄位；其餘（`config.…`）兩邊同名。 */
+const authoredField = (path: string): string =>
+  path
+    .replace(/^manifest\.name$/u, 'id')
+    .replace(/^manifest\.inject\.(\d+)\.service$/u, 'consumes.$1.token')
+    .replace(/^manifest\.provides\.(\d+)\.name$/u, 'provides.$1.token');
+
+/**
+ * 一列單獨送過橋送不送得過；送得過回 `undefined`。拿橋的編碼器真的編一次只有它的 `tree`，收什麼值、疊幾層、多大都由編碼器判。
+ */
+export function unsendableField(
+  row: KernelRow,
+): { readonly field: string; readonly reason: string } | undefined {
+  try {
+    encodePairMessage({
+      type: 'call',
+      side: 'l',
+      id: 0,
+      parent: null,
+      method: 'tree',
+      payload: treePayload([row], []),
+    });
+    return undefined;
+  } catch (error) {
+    if (!(error instanceof PairProtocolError)) throw error;
+    // 路徑的前三段是 `payload`、`rows`、`0`；整框太大時沒有路徑，會大的只有設定。
+    const path = error.path?.slice(3).join('.') ?? 'config';
+    return { field: authoredField(path), reason: error.message };
+  }
 }
 
 /** 期望樹檔的內容：只有宿主提供的服務；列在起來之後由葉子經 `tree` 送，所以檔裡是空的。 */

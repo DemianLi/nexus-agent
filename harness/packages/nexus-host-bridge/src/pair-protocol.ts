@@ -17,7 +17,7 @@
 import {
   HOST_ERROR_CODES,
   LengthPrefixedReader,
-  checkJson,
+  jsonProblem,
   type HostErrorCode,
   type Json,
 } from './protocol.js';
@@ -115,6 +115,19 @@ export type PairMessage =
 /** 框長、形狀或值不合協定；編與解都丟它。 */
 export class PairProtocolError extends Error {
   override readonly name: string = 'PairProtocolError';
+
+  constructor(
+    message: string,
+    /** 值過不了橋時，是框裡的哪一處：從框的最外層起的鍵與索引。 */
+    readonly path?: readonly string[],
+  ) {
+    super(message);
+  }
+}
+
+function checkJson(value: unknown): void {
+  const problem = jsonProblem(value, 0);
+  if (problem !== undefined) throw new PairProtocolError(problem.reason, problem.path);
 }
 
 /** 編出來的一框超過 {@link PAIR_MAX_FRAME}：值本身合規則，只是太大。 */
@@ -278,7 +291,7 @@ export function encodePairMessage(message: PairMessage): Buffer {
       value = { type: 'cancel', side: asSide(message.side), id: asCount(message.id, 'id') };
       break;
   }
-  checkJson(value, 0, PairProtocolError);
+  checkJson(value);
   const bytes = Buffer.from(JSON.stringify(value), 'utf8');
   if (bytes.length > PAIR_MAX_FRAME) {
     throw new PairFrameTooLargeError(
@@ -299,7 +312,7 @@ export function decodePairMessage(payload: Buffer): PairMessage {
   } catch {
     throw new PairProtocolError('不是 JSON');
   }
-  checkJson(value, 0, PairProtocolError);
+  checkJson(value);
   if (!isRecord(value)) throw new PairProtocolError('不是物件');
   switch (value.type) {
     case 'hello':
