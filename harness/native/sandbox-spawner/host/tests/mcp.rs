@@ -727,6 +727,23 @@ mod pool {
     }
 
     #[tokio::test]
+    async fn 反覆取用連不上而且要求失敗的_池不留著每一份() {
+        let fake = Fake::new((0..20).map(|_| Step::Fail("refused")));
+        let (log, _) = logs();
+        // 池裡每一份都握著一份日誌。
+        let held = Arc::clone(&log.error);
+        let pool = Pool::new(fake.clone(), Vec::new(), log, None);
+        let empty = Arc::strong_count(&held);
+        let s = server(json!({ "failOnStartupError": true }));
+        for _ in 0..20 {
+            assert!(pool.acquire(&s, true).await.is_err());
+        }
+        assert_eq!(fake.attempts(), 20);
+        assert_eq!(Arc::strong_count(&held), empty);
+        pool.close().await;
+    }
+
+    #[tokio::test]
     async fn 第一次失敗之後自己重連上_之後的取用不帶第一次的錯() {
         let fake = Fake::new([Step::Fail("refused")]);
         let (pool, _) = pool(&fake);
