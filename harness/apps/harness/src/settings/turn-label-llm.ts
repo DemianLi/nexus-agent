@@ -16,7 +16,7 @@
  *
  * ## 跟標題那一列不一樣的兩格
  *
- * - `maxInputBytes` 只管問題加回答，超過時**截掉回答的尾端**再送（還超過再截問題），不是整輪不送：回答常常很長，整輪不送會讓「未標記」太多。
+ * - `maxInputBytes` 只管問題加回答，超過時**截掉結尾**再送（先替回答保留四分之一），不是整輪不送：問答常常很長，整輪不送會讓「未標記」太多。
  * - `maxConcurrent`：全機同時進行的分類請求數（線上貼標與補標共用），超過的排隊；排隊超過 `timeoutMs` 就跳過、留成未標記。
  *
  * @module
@@ -42,7 +42,7 @@ export const MAX_TURN_LABEL_CONCURRENCY = 16;
 
 /** `strictObject`：多寫一個欄位是打錯字。 */
 export const turnLabelLlmConfigSchema = z.strictObject({
-  /** 問題加回答包成 JSON 最多幾個 UTF-8 位元組；超過先截回答的尾端、再截問題的。主題清單不算。 */
+  /** 問題加回答包成 JSON 最多幾個 UTF-8 位元組；超過就截結尾，先替回答保留四分之一。主題清單不算。 */
   maxInputBytes: z.number().int().positive().default(8192),
   /** 分類呼叫的 `max_tokens`。沒寫依模型而定，同 `thread-title-llm`（關不掉推理的模型留推理額度）。 */
   maxOutputTokens: z.number().int().positive().optional(),
