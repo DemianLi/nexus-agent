@@ -260,7 +260,7 @@ export const mcpConfigSchema = z.strictObject({
     .max(MAX_LIVENESS_TIMEOUT_MS)
     .default(DEFAULT_RECONNECT_WAIT_MS),
   /**
-   * stdio 的呼叫逾時或被停止之後，等探活回應多久（毫秒）；沒回應就判定 server 卡死，收掉重連。省略即
+   * stdio 的呼叫逾時、被停止或送不出去（只有經宿主連的）之後，等探活回應多久（毫秒）；沒回應就判定 server 卡死，收掉重連。省略即
    * {@link DEFAULT_LIVENESS_TIMEOUT_MS}。一次只處理一個請求的 server，把它調到比最長的呼叫還久。
    */
   livenessTimeoutMs: z

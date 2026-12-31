@@ -313,6 +313,7 @@ HTTP 建立連線（解名字、TCP、代理的隧道、TLS）的期限是 `reco
 | server 回非 2xx（下面的 404 除外） | 否 | 原本的錯 |
 | 建立連線就失敗（跟著轉址走之後的除外） | 是 | 原本的錯，先重送一次 |
 | 逾時 | 否，但 stdio 會[探活](#stdio-的探活) | 逾時 |
+| stdio 送不出去 | 否，但會[探活](#stdio-的探活) | 原本的錯 |
 | 一則回應超過 16 MiB | 否 | `response exceeded the size limit of 16 MiB — this call failed; the connection stays up` |
 | SSE 在最後的回應之前斷掉 | 否 | `response stream closed before its final response` |
 | 帶 session id 的請求收到 404 | 是 | `session expired (HTTP 404)`，先重送一次 |
@@ -322,7 +323,7 @@ HTTP 建立連線（解名字、TCP、代理的隧道、TLS）的期限是 `reco
 
 stdio 的請求逾時、被取消或送不出去（`Broken pipe` 之類）之後，橋在背景對同一代送一次 `tools/list`，最多等 `livenessTimeoutMs`，不擋原本那次請求。
 
-- 兩種情況算卡死：等滿還沒回應；或這一則也送不出去，而再等 300 ms（`EOF_GRACE`）transport 還開著。記 `<label>: server stopped responding; restarting it`，然後照掉線處理。任何回應都算活著，錯誤也算。
+- 兩種情況算卡死：等滿還沒回應；或這一則也送不出去，而再等 300 ms（`EOF_GRACE`）transport 還開著。記 `<label>: server stopped responding; restarting it`，然後照掉線處理，日誌一樣帶 stderr 尾段。任何回應都算活著，錯誤也算。
 - 那 300 ms 留給正常的當機：`Broken pipe` 可能比 stdout 的 EOF 早一步。EOF 到了就照掉線走，日誌帶 stderr 尾段。
 - 同一代同時只探一個。判卡死時那一代已經換掉，就不理。
 - HTTP 不探。它沒有子行程可收，重連也救不了對端。
@@ -569,10 +570,10 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 stderr 一直讀走，所以 server 不會因為寫太多而卡住。只留最後 20 行、最多 4 KiB。
 
 - `env` 的每個值和 `args` 的每個參數，8 個字以上的換成 `***`。先遮後截，不會留下半截。
-- 尾段只寫進伺服器日誌，在連不上或 server 自己斷掉時。回給對話行程的錯誤不帶尾段，模型看不到。
+- 尾段只寫進伺服器日誌，在連不上、server 自己斷掉或[探活](#stdio-的探活)判卡死時。回給對話行程的錯誤不帶尾段，模型看不到。
 - server 自己從設定檔讀進來的秘密遮不到。
 
-TypeScript 自己連的那條路用同一套規則，兩邊跑 `credentials-vectors.json` 的 `stderrTail[]`。
+TypeScript 自己連的那條路，遮和截用同一套規則，兩邊跑 `credentials-vectors.json` 的 `stderrTail[]`。它判卡死時不記尾段。
 
 ### 收線
 

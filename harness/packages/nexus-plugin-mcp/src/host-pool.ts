@@ -17,7 +17,7 @@
  * server 回答的錯誤宿主以服務的錯收尾，照原文。
  *
  * 取代 SDK 替我們做的事，逐項：逾時取消（逾時由宿主算；這一側只在有傳 `timeout` 時留一個更晚的保險計時，防宿主卡死）、`resources/list` 翻頁（呼叫端逐頁走，這裡原樣轉）、掉線分類（宿主自己重連，這一側不分類）、
- * 探活（stdio 的請求逾時或被取消之後，宿主在背景探一次，沒回應就照掉線走、收掉子行程重連；HTTP 不探；見 `docs/internals/mcp-host.md`〈橋〉；這裡的 `listTools` 回開時的清單、不送到 server）、`taskSupport`（宿主的清單沒有 `execution`，宿主路徑上擋不到 `taskSupport: 'required'`，已知差異，見 `docs/internals/mcp-host.md`〈跟 TS 的差距〉）。
+ * 探活（stdio 的請求逾時、被取消或送不出去之後，宿主在背景探一次，沒回應就照掉線走、收掉子行程重連；HTTP 不探；見 `docs/internals/mcp-host.md`〈橋〉；這裡的 `listTools` 回開時的清單、不送到 server）、`taskSupport`（宿主的清單沒有 `execution`，宿主路徑上擋不到 `taskSupport: 'required'`，已知差異，見 `docs/internals/mcp-host.md`〈跟 TS 的差距〉）。
  *
  * @module
  */
