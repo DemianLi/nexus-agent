@@ -16,13 +16,25 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { listenHttp, replyCompletion, sseChunk } from '../fake-openai.testkit.js';
-import { createWireClient, TURN_LABEL_CORRECTIONS_PATH, TURN_TOPICS_PATH } from '@nexus/wire';
+import {
+  createWireClient,
+  TURN_LABEL_CORRECTIONS_PATH,
+  TURN_TOPICS_PATH,
+  USAGE_STATS_PATH,
+} from '@nexus/wire';
+import type { UsageStatsReady } from '@nexus/wire';
 
 import { ACCOUNT_AUDIT_FILE } from '../accounts/account-audit.js';
 import { HARNESS_HOME_ENV } from '../harness-home.js';
 import { FrontForwarder } from '../front-forward.js';
 import { runLabelBackfillCli } from '../label-backfill-cli.js';
-import { bodyLog, loginToServe, serveClient, TIME_CONTEXT_OFF_PATCH_ROWS } from '../fixtures.js';
+import {
+  bodyLog,
+  fetchWithCookie,
+  loginToServe,
+  serveClient,
+  TIME_CONTEXT_OFF_PATCH_ROWS,
+} from '../fixtures.js';
 import { DEFAULT_LIVE_MODEL_ENTRY, LIVE_API_KEY_ENV } from '../live-model.js';
 import { runServe, wireTrustOptions } from '../serve-run.js';
 import type { RunningServe } from '../serve-run.js';
@@ -226,6 +238,21 @@ describe('serve --live 的每輪標籤', () => {
       env: {},
     })) as RunningServe;
     return { client: await serveClient(running), fake: endpoint, home: running.home };
+  }
+
+  /** 統計說的：這台現在會不會貼標籤。 */
+  async function labeling(): Promise<boolean> {
+    const fetch = fetchWithCookie(
+      await loginToServe(running!, { as: { id: 'stats', role: 'buyer-admin' } }),
+    );
+    return vi.waitFor(async () => {
+      const response = await fetch(new URL(USAGE_STATS_PATH, `${running!.url}/`), {
+        headers: { 'content-type': 'application/json' },
+      });
+      const stats = (await response.json()) as UsageStatsReady;
+      expect(stats.state).toBe('ready');
+      return stats.labeling;
+    });
   }
 
   it('一題收尾後貼上標籤；分類請求被扣住時，另一條 thread 的對話請求照樣到端點', async () => {
@@ -550,6 +577,7 @@ describe('serve --live 的每輪標籤', () => {
   it('那一列開著但沒帶 --live：沒有分類模型，也不收補標的件', async () => {
     const { home } = await boot(true, false);
     expect(await backfillDirs(home)).toEqual([]);
+    expect(await labeling()).toBe(false);
   }, 60_000);
 
   it('那一列開著、帶 --live 但會話不落盤：沒有日誌可補，不收補標的件', async () => {
@@ -560,6 +588,7 @@ describe('serve --live 的每輪標籤', () => {
   it('那一列開著、帶 --live、會話落盤：收補標的件', async () => {
     const { home } = await boot(true);
     expect(await backfillDirs(home)).toEqual([LABEL_BACKFILL_DIR]);
+    expect(await labeling()).toBe(true);
   }, 60_000);
 
   it('per-thread 的對話行程：那一列開著也不收補標的件（只有前台收）', async () => {
@@ -590,6 +619,7 @@ describe('serve --live 的每輪標籤', () => {
     expect(ofType(await logLines(home), 'turn/label-request')).toEqual([]);
     // 沒開就不收補標的件：沒有心跳，命令列拒絕。
     expect(await readdir(home)).not.toContain(LABEL_BACKFILL_DIR);
+    expect(await labeling()).toBe(false);
     const err: string[] = [];
     const code = await runLabelBackfillCli({
       argv: ['--from', '2000-01-01', '--to', '2100-01-01'],

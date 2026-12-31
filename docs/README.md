@@ -34,6 +34,7 @@
 | 系統提示詞 | [改 persona 和組織規則](operations/plugins.md#改-persona-和組織規則) | [系統提示詞](reference/system-prompt.md) | |
 | 每輪標籤 | [開每輪標籤](operations/turn-labels.md) | [每輪標籤查閱表](reference/turn-labels.md) | [每輪標籤怎麼運作](internals/model-requests.md#每輪標籤) |
 | 查別人的對話 | [檢索對話](operations/conversation-search.md) | [對話檢索查閱表](reference/conversation-search.md) | [帳號與登入怎麼運作](internals/accounts.md#管理員怎麼讀別人的對話) |
+| 使用統計 | [看使用統計](operations/usage-stats.md) | [使用統計查閱表](reference/usage-stats.md) | [帳號與登入怎麼運作](internals/accounts.md#管理員怎麼讀別人的對話) |
 | 成本與觀測 | | [成本與觀測分頁](reference/usage-pages.md) | |
 
 ## 對話

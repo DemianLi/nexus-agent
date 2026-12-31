@@ -17,9 +17,9 @@
 | `embed/thread-owner.ts` | 誰能打開對話、誰能下載日誌 |
 | `forwarded-principal.ts` | 前台轉給對話行程的身分 |
 | `mcp-admin/` | MCP 連線管理端點 |
-| `conversation-search/` | 管理員檢索對話與唯讀歷史的端點 |
+| `conversation-search/` | 管理員檢索對話、唯讀歷史與統計數字的端點 |
 
-請求和回應的型別在 `@nexus/wire` 的 `accounts.ts`、`mcp-admin.ts` 和 `conversation-search.ts`。
+請求和回應的型別在 `@nexus/wire` 的 `accounts.ts`、`mcp-admin.ts`、`conversation-search.ts` 和 `usage-stats.ts`。
 
 ## 帳號簿
 
@@ -69,11 +69,13 @@ cookie 是 `HttpOnly`、`SameSite=Strict`、不設 `Domain`，走 TLS 時加 `Se
 
 ## 管理員怎麼讀別人的對話
 
-`conversation-search/` 的三支都由前台自己答，`per-thread` 時不轉給對話行程，也不會因此起一個。題數和列從統計表拿（`turn-stats/`），歷史直接讀日誌檔，先找會話目錄，再找已刪除存放區。沒收尾的那一輪在記憶體補上收尾；還在跑的原樣交。
+`conversation-search/` 的四支都由前台自己答，`per-thread` 時不轉給對話行程，也不會因此起一個。題數和列從統計表拿（`turn-stats/`），歷史直接讀日誌檔，先找會話目錄，再找已刪除存放區。沒收尾的那一輪在記憶體補上收尾；還在跑的原樣交。
 
 - 看得到誰的，跟更正標籤同一支 `mayCorrectThread`。每一批、每一次展開、每一頁都拿當下的角色重判。看不到和不存在回同一個 `thread_not_found`。
 - 查完的結果記在前台的記憶體，用 `searchId` 拿後面的批次。條件也記在那裡，所以稽核寫的是真的查過的那一份。
 - 有關鍵字或指名使用者時，看不到的題目連數都不數，回應裡沒有那一格。搜別人寫過的字，跟搜沒有人寫過的字，回應一樣。
+
+統計的數字（`usage-stats.ts`）算全部的人，兩種管理員看到的一樣，不記稽核。所以它只收日期：多收一個條件，買方管理員就能拿總數猜別人寫過什麼。
 
 ## 稽核的順序
 
