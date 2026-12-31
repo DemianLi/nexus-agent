@@ -58,8 +58,10 @@
 - `startupFailure: 'always'` 的列掉了，啟動失敗。這幾列多半是限制，掉了會悄悄變成沒有限制。
 - `live-model` 只在帶 `--live` 時算必要。不退回預設值，因為預設的端點在公網，會連金鑰一起送出去。
 - 這份名單以列 `id` 比對，`protectedReason` 以模組名比對，兩份互不相干。
-- 組合模式下，`hooks` 宣告了擋得住或藏得掉工具呼叫的列，組裝時裝不上就不開對話，見[插件規範](plugin-contract.md#manifest)。在讀清單那一步就掉的（`module`、`config`）不算。
-- 唯一例外是出貨的 `mcp` 丟 `McpUnreachableError`：它擋的只有自己那台的工具，那些工具本來就不在。
+- `hooks` 宣告了擋得住或藏得掉工具呼叫的列，沒停用卻掉了，就不開對話，組合模式和 `single` 都一樣，見[插件規範](plugin-contract.md#manifest)。掉在 `apply`、`requires`，或因為 `manifest` 不合格而掉在 `module` 的都算。
+- 上一條有兩種不算，只少那一列、對話照開：掉在 `config` 的，和模組載不進來的（含版本檢查沒過、插件名佔用了 `session-persistence`）。
+- 組 thread 時才掉的，只有組合模式不開對話。`single` 和沒帶 `--composition` 的 CLI 只少那一列，對話照開。
+- 組合模式下，這種列組 thread 時才掉而對話照開的只有出貨的 `mcp` 丟 `McpUnreachableError`：它擋的只有自己那台的工具，那些工具本來就不在。
 
 掉了的列以「列 `id` 加整份宣告」記住，宣告沒變就不再試。掉在 `requires` 的另外記當時最新一筆被接受的 `seq`，有新的才再試一次，因為缺的可能是別的列。`requires` 的檢查在 `apply` 之後，試一次就是真的跑一次 `apply`，所以不能每條對話都試。`failed`、`rejected` 和 `self-disabled` 不算被接受，否則會自己觸發自己。
 
