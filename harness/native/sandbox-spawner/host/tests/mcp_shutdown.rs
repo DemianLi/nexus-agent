@@ -188,6 +188,8 @@ extern "C" fn hold_this_thread(_signal: c_int) {
 }
 
 /// 只讓橋的執行緒收到訊號，在處理函式裡睡 8 秒。
+// 只裝 SIGUSR1 的處理函式，不動 SIGCHLD，不會讓核心自動收別人的子行程。
+#[allow(clippy::disallowed_methods)]
 fn hold_bridge_thread() {
     let task = std::fs::read_dir("/proc/self/task")
         .expect("執行緒清單")
