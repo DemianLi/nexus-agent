@@ -62,6 +62,7 @@ import { z } from 'zod';
 
 import { syncDirectory, writeAtomic } from './atomic-file.js';
 import { errorMessage } from './error-message.js';
+import { stableStringify } from './stable-stringify.js';
 
 /** 紀錄檔在 harness home 底下的檔名。 */
 // session-file-exempt: 插件清單的變更紀錄，不是會話日誌。
@@ -449,6 +450,36 @@ export function isAcceptedRecord(record: Pick<JournalRecord, 'op'>): boolean {
     case 'self-disabled':
       return false;
   }
+}
+
+/**
+ * 給了這一列現在這份設定的是哪一筆：最早一筆折完之後設定跟現在一樣的序號，沒被紀錄改過（或改回去了）是 0。改了又改回來是同一個。
+ * 兩個行程各自讀同一份紀錄會得到同一個數字，所以設定本身不能傳的時候（組合模式的 MCP 網址）拿它認是不是同一份。
+ *
+ * @param records - 已讀進來的紀錄。
+ * @param id - 列 id。
+ * @param name - 那一列的模組名。
+ */
+export function configSeqOf(records: readonly JournalRecord[], id: string, name: string): number {
+  const inherited = 'null';
+  const firstSeen = new Map([[inherited, 0]]);
+  let current = inherited;
+  for (const record of records) {
+    if (record.op === 'config-set' && record.id === id && record.name === name) {
+      current = stableStringify(record.after);
+    } else if (record.op === 'config-reset' && record.id === id) {
+      current = inherited;
+    } else if (
+      record.op === 'patch' &&
+      isOverrideOf(record.patch, id) &&
+      nameAssertionMatches(record.patch, name) &&
+      record.patch['config'] !== undefined
+    ) {
+      current = stableStringify(record.patch['config']);
+    } else continue;
+    if (!firstSeen.has(current)) firstSeen.set(current, record.seq);
+  }
+  return firstSeen.get(current) ?? 0;
 }
 
 /**

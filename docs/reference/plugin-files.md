@@ -184,6 +184,7 @@ serve 把「磁碟上的清單」和「啟動時讀到的清單」逐列比較�
 - 用 `nexus-plugin` 改完之後，要等下一條新對話，這個檔才會更新。
 - 要重啟才生效的列沒有 `live`，看 `sync`。組合模式的 MCP 列例外，它們是 `restart` 也可能有 `live`。
 - serve 實際跑在組合模式時，沒停用的 MCP 列只要改了設定、是新增的，或啟動時停用現在啟用，就是 `restart`。停用是 `next-thread`。看的是 serve 實際的模式：設定寫組合模式、但帶 `--process-model single` 起來時照 `next-thread`。
+- 組合模式的 MCP 列，`current` 看的也是磁碟上的設定。`sync` 是 `restart` 時，`current` 是 `true` 的對話仍連到啟動時的那一份，重啟才換。
 - 子代理不另外列。`live` 只涵蓋這次啟動之後開的對話。
 - 剛失敗的對話可能暫時留在名單上，下一條新對話開出來就會消失。
 - `session-persistence` 關掉時沒有 `live`。

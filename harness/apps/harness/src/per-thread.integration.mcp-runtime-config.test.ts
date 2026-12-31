@@ -159,6 +159,19 @@ const toolStatuses = (state: ConversationState): string[][] =>
       ...(entry.error === undefined ? [] : [entry.error]),
     ]);
 
+type LiveVersions = NonNullable<PluginSnapshot['rows'][number]['live']>;
+
+async function mcpLive(running: Running): Promise<{ text: string; live: LiveVersions }> {
+  const text = await readFile(join(running.home, PLUGIN_SNAPSHOT_FILE_NAME), 'utf8');
+  const { rows } = JSON.parse(text) as PluginSnapshot;
+  return { text, live: rows.find((row) => row.id === 'mcp')?.live ?? [] };
+}
+
+const currentByThread = (live: LiveVersions): Record<string, boolean> =>
+  Object.fromEntries(
+    live.flatMap(({ threads, current }) => threads.map((thread) => [thread, current])),
+  );
+
 interface Switched {
   readonly running: Running;
   readonly a: HttpFixture;
@@ -180,6 +193,9 @@ async function switchUrl(composition: boolean): Promise<Switched> {
     ['mcp__notes__fetch_release_note', 'done'],
   ]);
   expect({ a: toolCalls(a), b: toolCalls(b) }).toEqual({ a: 1, b: 0 });
+  await expect
+    .poll(async () => currentByThread((await mcpLive(running)).live))
+    .toEqual({ 'thread-before': true });
 
   await appendRaw(running.home, {
     op: 'config-set',
@@ -201,6 +217,11 @@ async function switchUrl(composition: boolean): Promise<Switched> {
       return snapshot.rows.find((row) => row.id === 'mcp')?.sync;
     })
     .toBe(composition ? 'restart' : 'next-thread');
+  await expect
+    .poll(async () => currentByThread((await mcpLive(running)).live))
+    .toEqual({ 'thread-before': false, 'thread-after': true });
+  const { text } = await mcpLive(running);
+  for (const { url } of [a, b]) expect(text).not.toContain(new URL(url).host);
   return { running, a, b, after: { a: toolCalls(a), b: toolCalls(b) } };
 }
 

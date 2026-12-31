@@ -34,11 +34,13 @@
 
 import type { PluginEntry } from '@nexus/core';
 
-import type { LoadedPluginConfig } from './plugin-config.js';
+import { withMcpUrlsHeldByHost } from './composition-mcp-bridge.js';
+import { MCP_PLUGIN_NAME } from './host-mcp-servers.js';
+import type { ConfigEntry, LoadedPluginConfig } from './plugin-config.js';
 import { classOfRow } from './plugin-row-classes.js';
 import { declarationSignature } from './plugin-row-state.js';
 
-/** 一條 thread 綁著的一列：列 id 與它那一份宣告的簽章（{@link declarationSignature}，含設定明文，不往外送）。 */
+/** 一條 thread 綁著的一列：列 id 與它那一份宣告的簽章（{@link liveSignature}，含設定明文，不往外送）。 */
 export interface LiveRowBinding {
   readonly id: string;
   readonly signature: string;
@@ -51,6 +53,29 @@ export interface LiveDropInput {
 }
 
 /**
+ * 一列宣告在這張表上的簽章。前台與對話行程各算各的，同一份宣告要得到同一個字串。
+ *
+ * 組合模式的 MCP 列：對話行程手上的網址是占位值，所以兩邊都用占位值算，再加給了這份設定的那一筆紀錄的序號，
+ * 只改網址也分得出來。簽章跟由它算的 `version` 因此都不含網址，也不含網址的摘要。
+ *
+ * @param input.configSeq - 那一列的 `LoadedPluginConfig.configSeqs`。
+ * @param input.composition - 這條 thread 跑在組合模式。
+ */
+export function liveSignature(input: {
+  readonly id: string;
+  readonly declared: ConfigEntry;
+  readonly configSeq: number | undefined;
+  readonly composition: boolean;
+}): string {
+  const { id, declared } = input;
+  if (!input.composition || declared.name !== MCP_PLUGIN_NAME) {
+    return declarationSignature(id, declared.name, declared.config);
+  }
+  const [held = declared] = withMcpUrlsHeldByHost([declared]);
+  return `${declarationSignature(id, held.name, held.config)}\0${String(input.configSeq ?? 0)}`;
+}
+
+/**
  * 一條 thread 組裝成功之後，它實際掛上的列與各自的宣告簽章。
  *
  * @param list - 這條 thread 讀到的那一份（`ThreadPluginList` 的子集）。
@@ -59,7 +84,10 @@ export interface LiveDropInput {
  */
 export function liveBindingsOf(
   list: {
-    readonly loaded: Pick<LoadedPluginConfig, 'entries' | 'ids' | 'rows'>;
+    readonly loaded: Pick<
+      LoadedPluginConfig,
+      'entries' | 'ids' | 'rows' | 'configSeqs' | 'mcpDeclarationDigests'
+    >;
     readonly plugins: readonly PluginEntry[];
   },
   dropped: readonly LiveDropInput[],
@@ -84,7 +112,15 @@ export function liveBindingsOf(
     if (entry === undefined || entry.disabled === true || droppedIds.has(id)) continue;
     // 起動期讀的列生效的是啟動那一份，不是這條 thread 的清單。
     if (classOfRow(id, entry.plugin.name) === 'startup-read') continue;
-    bindings.push({ id, signature: declarationSignature(id, declared.name, declared.config) });
+    bindings.push({
+      id,
+      signature: liveSignature({
+        id,
+        declared,
+        configSeq: list.loaded.configSeqs[index],
+        composition: list.loaded.mcpDeclarationDigests !== undefined,
+      }),
+    });
   }
   return bindings;
 }

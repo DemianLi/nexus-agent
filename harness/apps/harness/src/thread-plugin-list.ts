@@ -346,6 +346,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
     ...(startup.mcpDeclarationDigests !== undefined && {
       mcpDeclarationDigests: startup.mcpDeclarationDigests,
     }),
+    configSeqs: startup.configSeqs,
     ids: startup.ids,
     plugins: startup.plugins,
     rows: startup.rows,
@@ -376,6 +377,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
       ...(loaded.mcpDeclarationDigests !== undefined && {
         mcpDeclarationDigests: loaded.mcpDeclarationDigests,
       }),
+      configSeqs: loaded.configSeqs,
       ids: loaded.ids,
       plugins,
       rows: loaded.rows,

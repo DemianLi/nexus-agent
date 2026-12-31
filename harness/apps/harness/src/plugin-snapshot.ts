@@ -46,7 +46,7 @@
  *
  * - `version`：那一份宣告（列 id、模組名、設定）的帶鍵雜湊，`hmac-sha256:` 加 16 個十六進位字元，**同
  *   `config-hash-key.json` 那把鍵與 `configHash` 的寫法**（`session-header-metadata.ts`）。不含設定值；設定改了又改回來
- *   是同一版。
+ *   是同一版。組合模式的 MCP 列不拿網址去算（`plugin-live-versions.ts` 的 `liveSignature`）。
  * - `current`：「下一條新 thread 會拿到的就是這一版」——**寫這份快照當下**清單上那一列的那一版，**而且那一列在已儲存的
  *   那份上是掛上的**。停用的、或掉了而且不會重試的列，沒有任何一版是 current（要找「還握著一列已停用設定的 thread」，
  *   就是找 `current` 為 `false` 的）。**跟 `saved` 同一個時間點**：寫入口改設定不會重寫快照（快照只有 serve 一個寫者；
@@ -82,6 +82,7 @@ import { resolveHarnessHome } from './harness-home.js';
 import type { ConfigEntry, LayerReport, StartupDrop } from './plugin-config.js';
 import { classOfRow, STARTUP_READERS } from './plugin-row-classes.js';
 import type { RowClass } from './plugin-row-classes.js';
+import { liveSignature } from './plugin-live-versions.js';
 import type { LiveVersionRows } from './plugin-live-versions.js';
 import { declarationSignature, rowKey, snapshotOf, snapshotsDiffer } from './plugin-row-state.js';
 
@@ -166,6 +167,8 @@ export interface SnapshotSource {
   readonly entries: readonly ConfigEntry[];
   /** `LoadedPluginConfig.mcpDeclarationDigests`：有就用它比宿主名單，`entries` 上的 MCP 網址是換掉過的。 */
   readonly mcpDeclarationDigests?: readonly (string | undefined)[];
+  /** `LoadedPluginConfig.configSeqs`：組合模式算 MCP 列的 `current` 用。 */
+  readonly configSeqs?: readonly number[];
   /** `LoadedPluginConfig.ids`：`entries` 每一列解析後的 id，一格對一格。 */
   readonly ids: readonly string[];
   /** 交給組裝的清單。 */
@@ -276,7 +279,12 @@ export function buildPluginSnapshot(input: {
     const declared = index < 0 ? undefined : input.saved.entries[index];
     return declared === undefined
       ? undefined
-      : declarationSignature(id, declared.name, declared.config);
+      : liveSignature({
+          id,
+          declared,
+          configSeq: input.saved.configSeqs?.[index],
+          composition: input.composition === true,
+        });
   };
   const marked = rows.map((row) => {
     const live =
