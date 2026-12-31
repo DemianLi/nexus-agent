@@ -113,6 +113,25 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       expect(running.log()).toContain('[acme-notes] acme-notes 掛上，署名「（王小姐）」');
     }, 180_000);
 
+    it('版本範圍寫 2.x、1.x || 2.x：對話開得起來，工具叫得到（#4698）', async () => {
+      const source = await readFile(FROZEN, 'utf8');
+      const wild = source
+        .replace("token: 'tools', range: '^2.0.0'", "token: 'tools', range: '2.x'")
+        .replace("token: 'fs', range: '^2.0.0'", "token: 'fs', range: '1.x || 2.x'");
+      expect(wild).toContain("range: '2.x'");
+      expect(wild).toContain("range: '1.x || 2.x'");
+      const running = await startWith(await newDir(), wild, [
+        note('第一行'),
+        { content: '記好了。' },
+      ]);
+      const state = await turn(await clientOf(await running.loginUrl(1)), 'thread-wild', '記一行');
+      expect(replies(state)).toContain('記好了。');
+      const calls = state.entries.filter((entry): entry is ToolEntry => entry.kind === 'tool');
+      expect(calls.map(({ name, status }) => ({ name, status }))).toEqual([
+        { name: 'acme_note', status: 'done' },
+      ]);
+    }, 180_000);
+
     /** 記錄現況：啟動只警告，之後的每一條對話都開不起來，不是只少那一列。 */
     it('重啟後要的宿主服務版本不合：serve 起得來，開過的與新的對話都開不了；日誌指名那一列、那個服務與兩邊的版本', async () => {
       const source = await readFile(FROZEN, 'utf8');

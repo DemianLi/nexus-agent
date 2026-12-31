@@ -10,7 +10,8 @@
 
 import { writeFileSync } from 'node:fs';
 
-import type { Manifest } from '@nexus/sdk';
+import { versionIntervals } from '@nexus/sdk';
+import type { Manifest, VersionInterval } from '@nexus/sdk';
 import { definitionFrameOf } from '@nexus/sdk/v2';
 import { agentLoopToken } from '@nexus/agent-loop';
 import { approvalChannelToken } from '@nexus/approval-channel';
@@ -93,13 +94,27 @@ export const TREE_HOST_SERVICE_NAMES: readonly string[] = [
 /** Rust `HOST_SERVICES`（`composition/kernel_host.rs`）有、葉子這一側還接不到 handle 的服務，與補它的卡。 */
 export const KERNEL_HOST_SERVICE_GAPS: Readonly<Record<string, string>> = {};
 
+/** `provider: 'host'` 能寫的服務名：內核（`composition/kernel_host.rs` 的 `HOST_SERVICES`）認得的那幾個，含隨清單有無的。 */
+export const KERNEL_HOST_SERVICE_NAMES: ReadonlySet<string> = new Set(
+  [...KERNEL_HOST_SERVICES, ...KERNEL_DURABLE_HOST_SERVICES].map(({ name }) => name),
+);
+
+function intervalsOf(range: string): readonly VersionInterval[] {
+  const intervals = versionIntervals(range);
+  if (intervals === undefined) throw new Error(`讀不懂的版本範圍 ${range}`);
+  return intervals;
+}
+
 /** 內核收的一列：`manifest` 是 `Spec::from_manifest` 的形狀，`config` 是清單上這一列的設定（原樣）。 */
 export interface KernelRow {
   readonly manifest: {
     readonly name: string;
     readonly inject: readonly {
       readonly service: string;
+      /** 插件寫的範圍原文，內核只拿它寫訊息。 */
       readonly range: string;
+      /** {@link range} 化成的區間，內核拿它比版本。 */
+      readonly intervals: readonly VersionInterval[];
       readonly optional?: true;
       readonly provider?: 'host';
     }[];
@@ -116,7 +131,7 @@ export interface KernelTreeDocument {
 }
 
 /**
- * 把一份 manifest 轉成內核收的 `manifest`：依賴逐項照搬（選配的帶 `optional: true`），提供的服務逐項照搬。
+ * 把一份 manifest 轉成內核收的 `manifest`：依賴逐項照搬（選配的帶 `optional: true`），範圍另附化好的區間，提供的服務逐項照搬。
  *
  * @param name - 內核裡這一列的名字；葉子照它找回清單上的列，所以清單的列一律給列 id。
  */
@@ -129,6 +144,7 @@ export function kernelManifestOf(
     inject: manifest.consumes.map((consume) => ({
       service: consume.token,
       range: consume.range,
+      intervals: intervalsOf(consume.range),
       ...(consume.optional === true && { optional: true as const }),
       ...(consume.provider === 'host' && { provider: 'host' as const }),
     })),

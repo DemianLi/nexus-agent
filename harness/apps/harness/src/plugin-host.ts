@@ -16,7 +16,7 @@ import { goalsToken } from '@nexus/goal';
 import { MODEL_CATALOG_SERVICE, MODEL_PROVIDER_SERVICE } from '@nexus/model';
 import { permissionPresetsToken } from '@nexus/permission-presets';
 import type { ProjectionEntry, ProjectionRegistrations } from '@nexus/projections/provider';
-import { defineToken } from '@nexus/sdk';
+import { defineToken, ManifestError } from '@nexus/sdk';
 import type { Contract, Manifest, ServiceToken } from '@nexus/sdk';
 import type { SessionRegistrations } from '@nexus/session/provider';
 import type { SkillSourceEntry, SkillSourceRegistrations } from '@nexus/skills/provider';
@@ -27,6 +27,7 @@ import type { ToolRegisterOptions } from '@nexus/tools';
 import type { ToolEntry, ToolGate, ToolGateEntry, ToolRegistrations } from '@nexus/tools/provider';
 import semver from 'semver';
 
+import { KERNEL_HOST_SERVICE_NAMES } from './kernel-tree.js';
 import type {
   HostService,
   RowContributions,
@@ -229,8 +230,17 @@ export interface TreeInput {
 /** 內核給宿主服務的 fiber 取的名字的前綴（`composition/kernel_host.rs` 的 `host:<服務>`）。 */
 const HOST_FIBER_PREFIX = 'host:';
 
+/** 組合模式下這一列由內核掛：`v2` 而且不是模型供應端。 */
+export function isKernelRow(row: TreeRowInput): boolean {
+  return row.contract === 'v2' && !isModelRow(row);
+}
+
 /**
- * 一列 `v2` 送不送得進內核。`host:` 開頭的名字留給宿主服務的 fiber：列 id 跟它撞名時，葉子取宿主服務的授權（`take_service`）分不出是哪一個。
+ * 一列 `v2` 送不送得進內核。內核讀不懂任何一列就退回整份，所以它會拒收、而 `validateManifest` 看不出來的都要在這裡擋下；
+ * 試掛（`plugin-trial.ts`）跑同一支。
+ *
+ * `host:` 開頭的名字留給宿主服務的 fiber：列 id 跟它撞名時，葉子取宿主服務的授權（`take_service`）分不出是哪一個。
+ * `provider: 'host'` 的服務名要是宿主有的（{@link KERNEL_HOST_SERVICE_NAMES}）。
  */
 export function checkKernelRow(
   row: TreeRowInput,
@@ -240,6 +250,19 @@ export function checkKernelRow(
     return {
       rejected: `v2 的列 id 不能以 ${HOST_FIBER_PREFIX} 開頭（內核用它命名宿主服務），這一列的 id 是 ${row.id}`,
     };
+  }
+  const unknown = row.manifest.consumes.flatMap(({ token, provider }, index) =>
+    provider === 'host' && !KERNEL_HOST_SERVICE_NAMES.has(token)
+      ? [
+          {
+            field: `consumes.${String(index)}.token`,
+            reason: `宣告了 provider: 'host'，宿主卻沒有服務 ${token}`,
+          },
+        ]
+      : [],
+  );
+  if (unknown.length > 0) {
+    return { rejected: new ManifestError(row.id, row.manifest.id, [], unknown).message };
   }
   return { manifest: row.manifest };
 }

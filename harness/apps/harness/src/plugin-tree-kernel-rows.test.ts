@@ -76,7 +76,21 @@ describe('核心掛在葉子上的列（依清單上的 contract 欄）', () => 
     expect(sink.commits).toHaveLength(1);
     expect(sink.commits[0]).toEqual([
       {
-        manifest: { name: V2_FIXTURE_ID, inject: [{ service: 'tools', range: '^2.0.0' }] },
+        manifest: {
+          name: V2_FIXTURE_ID,
+          inject: [
+            {
+              service: 'tools',
+              range: '^2.0.0',
+              intervals: [
+                [
+                  [2, 0, 0],
+                  [3, 0, 0],
+                ],
+              ],
+            },
+          ],
+        },
         config: { suffix: '？' },
       },
     ]);

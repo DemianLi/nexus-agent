@@ -23,7 +23,7 @@ const row = (id: string, extra: Partial<TreeRowInput> = {}): TreeRowInput => ({
 });
 
 const v2Row = (id: string): TreeRowInput =>
-  row(id, { contract: 'v2', manifest: { id, provides: [] } as never });
+  row(id, { contract: 'v2', manifest: { id, provides: [], consumes: [] } as never });
 
 const sync = (tree: LeafTree, rows: readonly TreeRowInput[], durable = false) =>
   tree.sync({ shipped: '', patches: [], rows, durable });

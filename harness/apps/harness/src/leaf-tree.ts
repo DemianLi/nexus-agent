@@ -30,6 +30,7 @@ import {
   checkModelRow,
   checkpointThread,
   isFunctionPluginModule,
+  isKernelRow,
   isModelRow,
   snapshotOfVerdicts,
   treeId,
@@ -473,9 +474,8 @@ export class LeafTree implements FunctionPluginHost {
     this.#modules = new Map(input.rows.map((row) => [treeId(row.id), row.module]));
     this.#subscriptions.sync(input);
     this.#durable = input.durable === true;
-    const toKernel = (row: TreeRowInput): boolean => row.contract === 'v2' && !isModelRow(row);
     await this.#commitKernel(
-      input.rows.filter(toKernel),
+      input.rows.filter(isKernelRow),
       this.#durable ? KERNEL_DURABLE_HOST_SERVICES : [],
     );
     this.#modelRowServices.clear();
@@ -507,7 +507,7 @@ export class LeafTree implements FunctionPluginHost {
       },
       adopted: this.#kernelServices,
       ...(this.awaitingKernel && {
-        rowsAwaitingKernel: new Set(input.rows.filter(toKernel).map((row) => row.id)),
+        rowsAwaitingKernel: new Set(input.rows.filter(isKernelRow).map((row) => row.id)),
       }),
     });
   }

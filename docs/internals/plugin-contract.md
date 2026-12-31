@@ -87,14 +87,18 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
 | `id` | 插件身分，跨版本不變 |
 | `version` | 這一版的 semver |
 | `owner` | 負責的團隊；後台插件頁要指得出找誰 |
-| `provides` | `[{ token, version }]`，提供出去的服務與契約版本；可以是空陣列 |
-| `consumes` | `[{ token, range, optional? }]`，依賴的服務、semver 範圍、必要或選配；可以是空陣列 |
+| `provides` | `[{ token, version }]`，提供出去的服務與契約版本；可以是空陣列。`version` 只收三段數字（`1.2.0`），不收預發版本、`v` 開頭與空白；同一個服務不能寫兩次 |
+| `consumes` | `[{ token, range, optional?, provider? }]`，依賴的服務、版本範圍、必要或選配；可以是空陣列。`range` 收 npm 的全部寫法（`^1.0.0`、`1.x`、`1.2 - 2.0`、`\|\|`……），同一個服務不能寫兩次。`provider: 'host'` 只能配宿主有的服務（`kernel-tree.ts` 的 `KERNEL_HOST_SERVICE_NAMES`） |
 | `config` | zod `strictObject`；未知鍵讓載入失敗是登記過的偏離 |
 | `reload` | `{ code, config }`，見下 |
 | `capabilities` | 子行程、網路、檔案系統等特權；這一刀只驗它在場，「不宣告就不給」另開一張 |
 | `hooks` | 選填，只有 `contract: 'v2'` 能寫。這顆插件在 handle 與逐條 thread 上登記的 hook 與訂閱事件的輸入輸出 schema，用 `@nexus/sdk/v2` 的 `defineHooks` 取 `hooks.ts` 裡的那一份，不自己寫。接了沒宣告的、宣告的不是 `hooks.ts` 那一份的，新一致性套件的 `hooks-schema` 格紅。**宣告的後果**：宣告了擋得住或藏得掉工具呼叫的接法（`hooks.ts` 的 `HOOK_RESTRICTS`：`tools:gate`、`thread:gate`、`tools:gateRules`、`thread:admit`、`thread:tools/execute`、`tools/pre-execute`、`tools/execute`），組合模式下這一列裝不上（送進內核之後掉了，含組 thread 時掉的）時對話不開，原因指名這一列。讀清單那一步就掉的（模組載不進來、設定驗不過）照原規則：不在必掛名單上的只掉那一列、對話照開。出貨的 `mcp` 另有一個例外：`failOnStartupError: true` 而 server 起不來（連不上、逾時、憑證或沙箱包不起來、列不出工具）時只掉那一列、對話照開；server 活著而註冊不上（撞名、登記閘門）照樣不開（`harness/apps/harness/src/plugin-config.ts` 的 `dropsWithoutClosing`），部署方的插件沒有。沒照規定宣告的插件執行期認不出來 |
 
 **「必填」的意思是鍵要在。** `provides: []` 合法：`echo` 不提供任何服務也不要任何特權。
+
+**送進內核之前就要驗完。** 內核讀不懂任何一列就退回整份清單，所以它會拒收的，葉子都先擋下，只掉那一列：看 manifest 就知道的在
+`validateManifest`，要對照宿主的（列 id 以 `host:` 開頭、`provider: 'host'` 的服務宿主沒有）在 `plugin-host.ts` 的 `checkKernelRow`。
+`nexus-plugin` 的試掛跑同一份檢查，訊息一樣。例外是一個行程累計宣告超過 1024 個服務名：那不是某一列的錯，內核照樣退回整份。
 
 ### `reload` 拆兩軸
 

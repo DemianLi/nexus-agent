@@ -90,12 +90,19 @@ import {
 } from './plugin-journal.js';
 import type { JournalBody } from './plugin-journal.js';
 import type { ContributionKey, RowContributions } from './plugin-contributions.js';
-import { findJsExpr, isFunctionPluginModule, MODEL_ROW_SERVICES } from './plugin-host.js';
+import {
+  checkKernelRow,
+  findJsExpr,
+  isFunctionPluginModule,
+  isKernelRow,
+  MODEL_ROW_SERVICES,
+} from './plugin-host.js';
 import type { ModelRowServices } from './plugin-host.js';
 import { isV2Module } from './v2-module.js';
 import type {
   FunctionPluginHost,
   FunctionPluginModule,
+  RowVerdict,
   TreeInput,
   TreeRowInput,
   TreeSnapshot,
@@ -1734,11 +1741,13 @@ export async function loadPluginConfig(
   sources: PluginConfigSources = {},
   options: LoadPluginConfigOptions = {},
 ): Promise<LoadedPluginConfig> {
-  const { tree } = options;
+  const { tree, checkKernelRows } = options;
   // 有樹的話，「讀清單 → 推給樹 → 等收斂 → 取工具快照」是一段臨界區（`plugin-tree.ts`）：兩條 thread 同時組裝時，
   // 各自拿到的工具跟自己讀到的清單相符。
-  if (tree !== undefined) return tree.run(() => loadPluginConfigOnce(sources, tree));
-  return loadPluginConfigOnce(sources, undefined);
+  if (tree !== undefined) {
+    return tree.run(() => loadPluginConfigOnce(sources, tree, checkKernelRows));
+  }
+  return loadPluginConfigOnce(sources, undefined, checkKernelRows);
 }
 
 export interface LoadPluginConfigOptions {
@@ -1747,6 +1756,11 @@ export interface LoadPluginConfigOptions {
    * （手搭清單的測試、基準任務、驗證寫入用的疊檔）：函式插件的列在組裝時單獨掛一次，驗證寫入的疊檔路徑根本不組裝。
    */
   readonly tree?: FunctionPluginHost;
+  /**
+   * 內核會拒收的列（{@link checkKernelRow}）也算掉了，就算樹上起得來：試掛用的是 Cordis 樹，不經過內核。
+   * 組合模式的樹（`leaf-tree.ts`）自己查，不用給。
+   */
+  readonly checkKernelRows?: true;
 }
 
 const MCP_DIGEST_KEY = randomBytes(32);
@@ -1761,6 +1775,7 @@ function mcpDeclarationDigest(entry: ConfigEntry): string | undefined {
 async function loadPluginConfigOnce(
   sources: PluginConfigSources,
   tree: FunctionPluginHost | undefined,
+  checkKernelRows: true | undefined,
 ): Promise<LoadedPluginConfig> {
   const composed = composeEntriesWithReport(sources);
   const { report, source, acceptedSeq } = composed;
@@ -1830,6 +1845,13 @@ async function loadPluginConfigOnce(
       ? undefined
       : // 這時 `dropped` 裡只有模組載不進來的列。
         await tree.sync({ ...treeInputOf(source, ids, bridged), unloadable: dropped, durable });
+  const refused = new Map<string, RowVerdict>();
+  for (const row of checkKernelRows === true ? bridged.filter(isKernelRow) : []) {
+    const checked = checkKernelRow(row);
+    if ('rejected' in checked) {
+      refused.set(row.id, { kind: 'dropped', stage: 'apply', message: checked.rejected });
+    }
+  }
   const ignoredConfig: IgnoredConfig[] = [];
   const rows = new Map<PluginEntry, ListRow>();
   const plugins = loaded.map(({ row, entry }, index): PluginEntry => {
@@ -1860,7 +1882,7 @@ async function loadPluginConfigOnce(
     // 橋接列：樹上起來了就折它登記的工具；沒起來就跟設定驗不過同一個待遇——標成停用、記進 `dropped`，
     // 哪一步掉的取樹上的（FAILED／缺席是 `apply`，缺服務與契約不相容是 `requires`）。
     if (snapshot === undefined) return recordRow(bindDetached(entry, origin.id));
-    const verdict = snapshot.verdict(origin.id);
+    const verdict = refused.get(origin.id) ?? snapshot.verdict(origin.id);
     if (verdict.kind === 'dropped') {
       const off = recordRow({ ...entry, disabled: true });
       dropped.push({

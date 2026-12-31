@@ -21,6 +21,7 @@
 
 - 每次轉換送一筆狀態事件。
 - 依賴的服務都在、提供者都 Active、版本符合宣告的範圍，fiber 才會 apply；缺一個就停在 Pending。
+- **內核不解析範圍的字串。** 葉子把插件寫的 npm 範圍化成區間（`@nexus/sdk` 的 `versionIntervals`），`inject` 帶 `intervals`（每段 `[[主,次,修], [主,次,修] 或 null]`，大於等於前者、小於後者，`null` 是沒有上限）給內核比大小，`range` 是原字串，只寫進訊息。兩個都沒給是不限版本；`intervals` 是空陣列就什麼版本都不收；只給一個就拒收，不當成不限版本。有寫範圍（`*` 也算）而提供者沒有版本，算不符。
 - apply 失敗或逾時：這個 fiber 已經登記的 effect 全部收掉（回滾），停在 Failed，送一筆 `ApplyFailed`；自我停用同樣回滾並停在 Failed，送 `SelfDisabled`。這個 fiber 不會自己重來，照設定列掛上的，要救只能提交一棵再要這一列的樹，換一個候選頂替它（第 6 節）；不是照設定列掛上的不歸提交管，要換只能收掉再重掛。
 - 從沒啟用過的與 Failed 的 fiber 被收掉時，照樣經過 Unloading，收掉它們在啟用之前登記的 effect，再到 Disposed。
 - **設計（A1）**：保留這六態與 epoch，另加每個 fiber 的「裝載次數」，供診斷與重試預算用。TS 這一側的六態值表由 codegen 產生，取代 `harness/packages/nexus-sdk/src/conformance.ts:36-46` 那份抄來的 `FIBER_STATE`。
@@ -32,7 +33,7 @@
 ## 4. 服務與 uid（已合併；列 B1）
 
 - 服務以名稱登記、以型別取用；同名、同主體同時只能有一個提供者（別的主體各有一份，見下面〈綁定圖與擁有者〉）。每個實體帶一把服務鍵 `ServiceKey`（介面 id、版本、schema 雜湊；Rust 型別的服務由 `Service::NAME`、`VERSION`、`SCHEMA_HASH` 產生，後兩者沒寫就是 `0.0.0` 與空字串）。取用時先核鍵再核型別：介面 id 相同而版本或雜湊不同回 `ContractMismatch`（附雙方的鍵），鍵相同而型別不對回 `TypeMismatch`。
-- `Spec` 由內核複製後自己擁有，不要求 `'static`：編進執行檔的用 `Spec::fixed`（可放進 `static`），manifest 在執行期載入的用 `Spec::from_manifest`（缺 `name`、`inject` 缺 `service`、範圍寫法不合法、`events` 項不合法、`provides` 項不合法（名字空、重複、超過服務名上限、版本寫法不合法、多欄位）、不認得的欄位都拒絕）。codegen（#3028）不在這裡。
+- `Spec` 由內核複製後自己擁有，不要求 `'static`：編進執行檔的用 `Spec::fixed`（可放進 `static`），manifest 在執行期載入的用 `Spec::from_manifest`（缺 `name`、`inject` 缺 `service`、`range` 與 `intervals` 沒有一起給、區間格式不對、`events` 項不合法、`provides` 項不合法（名字空、重複、超過服務名上限、版本寫法不合法、多欄位）、不認得的欄位都拒絕）。codegen（#3028）不在這裡。
 - 每次 provide 產生一個新的 `uid`；消費者綁的是 uid，依賴它的 fiber 用 uid 判斷自己綁的實體還在不在。
 - 服務記錄目前 committed 了它的 fiber（`dependents`）；只要不是空的，提供者就不能收掉自己的 effect。
 - 讀 `inject` 沒宣告的服務回 `Undeclared`；宣告了但這個 fiber 現在沒有 committed 的實體回 `Inactive`。
