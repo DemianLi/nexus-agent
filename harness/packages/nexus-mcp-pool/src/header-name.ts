@@ -11,9 +11,18 @@ import { z } from 'zod';
 /** HTTP 的 token；長度上限同宿主的 `HeaderName`。 */
 const HEADER_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,65535}$/u;
 
-const problemAt = (index: number): string =>
-  `第 ${String(index + 1)} 個的名稱不合法：不能是空的，也不能有空格、冒號、換行或非 ASCII 字元` +
-  "（只收英數字與 !#$%&'*+-.^_`|~，最長 65535 個字元）";
+/** JavaScript 的物件把陣列索引形狀的鍵（`0` 到 2^32−2，沒有前導零）由小到大排在最前面，設定檔裡的順序在解析時就沒了。 */
+const isIndexKey = (name: string): boolean =>
+  /^(?:0|[1-9][0-9]*)$/u.test(name) && Number(name) < 2 ** 32 - 1;
+
+/** 第 `index` 個名稱不合法怎麼講；`names` 裡有會被提到前面的，就把數法講出來。 */
+function problemAt(names: readonly string[], index: number): string {
+  const counting = names.some(isIndexKey) ? '（純數字的名稱由小到大算在最前面）' : '';
+  return (
+    `第 ${String(index + 1)} 個${counting}的名稱不合法：不能是空的，也不能有空格、冒號、換行或非 ASCII 字元` +
+    "（只收英數字與 !#$%&'*+-.^_`|~，最長 65535 個字元）"
+  );
+}
 
 /** `headers` 有不合法的名稱，再試也不會好。訊息沒有名稱，也沒有 `cause`。 */
 export class McpHeaderNameError extends Error {
@@ -27,8 +36,11 @@ export class McpHeaderNameError extends Error {
  * @throws {McpHeaderNameError} 有名稱不合法；第幾個照 `headers` 的鍵序。
  */
 export function assertHeaderNames(headers: Readonly<Record<string, unknown>>, owner = ''): void {
-  const index = Object.keys(headers).findIndex((name) => !HEADER_NAME_PATTERN.test(name));
-  if (index >= 0) throw new McpHeaderNameError(`${owner}connection.headers ${problemAt(index)}`);
+  const names = Object.keys(headers);
+  const index = names.findIndex((name) => !HEADER_NAME_PATTERN.test(name));
+  if (index >= 0) {
+    throw new McpHeaderNameError(`${owner}connection.headers ${problemAt(names, index)}`);
+  }
 }
 
 /**
@@ -46,7 +58,8 @@ hideInvalidHeaderNames._zod.check = (payload) => {
     if (typeof name !== 'string' || HEADER_NAME_PATTERN.test(name)) return [issue];
     if (hidden.has(name)) return [];
     hidden.add(name);
-    const message = problemAt(Object.keys(payload.value).indexOf(name));
+    const names = Object.keys(payload.value);
+    const message = problemAt(names, names.indexOf(name));
     return [{ code: 'custom', path: [], message, input: undefined }];
   });
 };
