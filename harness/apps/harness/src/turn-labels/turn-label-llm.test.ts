@@ -294,7 +294,7 @@ describe('線上貼標', () => {
     ]);
   });
 
-  it('停在核准點的一輪不貼；續跑收尾後才貼，回答含兩段', async () => {
+  it('停在核准點的一輪不貼；續跑收尾後才貼，回答只取最後一則', async () => {
     const t = setup(() => stop('{"topics":["it-support"],"status":"answered"}'));
     const { log } = t.open();
     const start = log.append('turn/start', { kind: 'message', text: '幫我重設密碼' });
@@ -307,7 +307,7 @@ describe('線上貼標', () => {
     log.append('assistant/message', { message: toLoggedMessage(new AIMessage('已重設。')) });
     log.append('turn/end', {});
     await until(() => ofType(log.events, 'turn/label').length === 1);
-    expect(t.calls[0]!.messages[1]!.text).toContain(JSON.stringify('需要核准。\n已重設。'));
+    expect(t.calls[0]!.messages[1]!.text).toContain('"answer":"已重設。"');
     expect(ofType(log.events, 'turn/label')[0]!.data.turnSeq).toBe(start.seq);
   });
 
@@ -359,7 +359,68 @@ describe('截斷', () => {
     ).toBeGreaterThan(max);
   });
 
-  it('先截回答，還超過再截問題，兩個都記進請求', async () => {
+  const sent = (question: string, answer: string, max = 8192) => {
+    const framed = frameTurn(DEFAULT_TURN_TOPICS, question, answer, max)!;
+    const body = JSON.parse(framed.content.slice(framed.content.indexOf('{'))) as {
+      question: string;
+      answer: string;
+    };
+    return { ...framed, ...body, bytes: framedBytes(framed.content) };
+  };
+
+  it('長問題配長回答：回答留得到四分之一，兩個都截結尾', () => {
+    const framed = sent('問'.repeat(3000), '答'.repeat(1500));
+    // 2,048 位元組放得下 682 個三位元組的字。
+    expect(framed.answer).toBe('答'.repeat(682));
+    expect(framed.question).toBe('問'.repeat(framed.question.length));
+    expect(framed.answerTruncated).toBe(true);
+    expect(framed.questionTruncated).toBe(true);
+    expect(framed.bytes).toBeLessThanOrEqual(8192);
+    expect(framed.bytes).toBeGreaterThan(8192 - 3);
+  });
+
+  it('回答用不到保留的那一份：回答全送，多的還給問題', () => {
+    const framed = sent('問'.repeat(3000), '答'.repeat(10));
+    expect(framed.answer).toBe('答'.repeat(10));
+    expect(framed.answerTruncated).toBe(false);
+    expect(framed.questionTruncated).toBe(true);
+    expect(framed.bytes).toBeLessThanOrEqual(8192);
+    expect(framed.bytes).toBeGreaterThan(8192 - 3);
+  });
+
+  it('問題短：剩下的都給回答，超過保留的那一份', () => {
+    const framed = sent('問', '答'.repeat(5000));
+    expect(framed.question).toBe('問');
+    expect(framed.questionTruncated).toBe(false);
+    expect(framed.answer.length).toBeGreaterThan(2700);
+    expect(framed.bytes).toBeGreaterThan(8192 - 3);
+  });
+
+  it('放得下就兩個原樣送，回答超過四分之一也一樣', () => {
+    const framed = sent('問'.repeat(100), '答'.repeat(2000));
+    expect(framed.question).toBe('問'.repeat(100));
+    expect(framed.answer).toBe('答'.repeat(2000));
+    expect(framed.answerTruncated).toBe(false);
+    expect(framed.questionTruncated).toBe(false);
+  });
+
+  it('問答都長時在每個上限上都不超過、不留半個代理對，回答留得到保留的那一份', () => {
+    const question = 'q😀問'.repeat(20);
+    const answer = '答😀a'.repeat(20);
+    const full = sent(question, answer, 1_000_000).bytes;
+    for (let max = 60; max <= full; max += 1) {
+      const framed = sent(question, answer, max);
+      expect(framed.bytes, String(max)).toBeLessThanOrEqual(max);
+      expect(framed.content).not.toMatch(/\\ud[89ab]/u);
+      expect(question.startsWith(framed.question), String(max)).toBe(true);
+      expect(answer.startsWith(framed.answer), String(max)).toBe(true);
+      // 保留的那一份放不下下一個字，最多差 4 個位元組。
+      const reserved = Math.min(Math.floor(max / 4), Buffer.byteLength(answer));
+      expect(Buffer.byteLength(framed.answer), String(max)).toBeGreaterThan(reserved - 4);
+    }
+  });
+
+  it('兩個都超過時兩個截掉都記進請求，只截回答時不記問題', async () => {
     const t = setup(() => stop('{"topics":["general"],"status":"answered"}'), {
       maxInputBytes: 700,
     });
@@ -370,12 +431,17 @@ describe('截斷', () => {
     expect(ofType(log.events, 'turn/label-request')[0]!.data).not.toHaveProperty(
       'questionTruncated',
     );
-    ask(log, '長'.repeat(1000), '短');
+    ask(log, '長'.repeat(1000), '長'.repeat(1000));
     await until(() => ofType(log.events, 'turn/label').length === 2);
     expect(ofType(log.events, 'turn/label-request')[1]!.data).toMatchObject({
       answerTruncated: true,
       questionTruncated: true,
     });
+  });
+
+  it('上限小到保留的回答會擠掉整個問題：保留讓給問題的第一個字', () => {
+    const max = framedBytes(frameTurn(DEFAULT_TURN_TOPICS, '問', '', 1_000_000)!.content);
+    expect(sent('問', '答'.repeat(100), max)).toMatchObject({ question: '問', answer: '' });
   });
 
   it('上限小到問題一個字都留不下：不送', () => {
@@ -544,7 +610,7 @@ describe('補標', () => {
     expect(t.calls).toEqual([]);
   });
 
-  it('停在核准點時重啟過的那一題，續跑收尾時照常收尾、回答含兩段', () => {
+  it('停在核准點時重啟過的那一題，續跑收尾時照常收尾、回答只取最後一則', () => {
     const log = new SessionLog('t');
     const paused = log.append('turn/start', { kind: 'message', text: '要核准的' });
     log.append('assistant/message', { message: toLoggedMessage(new AIMessage('先')) });
@@ -559,7 +625,7 @@ describe('補標', () => {
         turnSeq: paused.seq,
         how: 'closed',
         closedAt: end.seq,
-        answer: '先\n後',
+        answer: '後',
       }),
     ]);
   });
@@ -753,14 +819,14 @@ describe('輪的邊角', () => {
     say(log, '目標的回覆');
     log.append('turn/end', {});
     log.append('turn/start', { kind: 'resume' });
-    say(log, '後');
+    say(log, '');
     const end = log.append('turn/end', {});
     expect(labelableTurns(log.events)).toEqual([
       expect.objectContaining({
         turnSeq: paused.seq,
         how: 'closed',
         closedAt: end.seq,
-        answer: '先\n後',
+        answer: '先',
       }),
     ]);
   });
@@ -825,6 +891,30 @@ describe('輪的邊角', () => {
     expect(labelableTurns(log.events).map((turn) => turn.answer)).toEqual(['甲乙']);
   });
 
+  it('只取最後一則有文字的回覆：後面只有空白或推理的那幾則不蓋掉它', () => {
+    const log = new SessionLog('t');
+    log.append('turn/start', { kind: 'message', text: '問' });
+    say(log, '先查');
+    say(log, '查到了');
+    say(log, ' \n\n ');
+    const thinking = new AIMessage({ content: [{ type: 'reasoning', reasoning: '想一想' }] });
+    log.append('assistant/message', { message: toLoggedMessage(thinking) });
+    log.append('turn/end', {});
+    expect(labelableTurns(log.events).map((turn) => turn.answer)).toEqual(['查到了']);
+  });
+
+  it('max-tokens、max-turns 收尾的取最後一則有文字的', () => {
+    const log = new SessionLog('t');
+    for (const kind of ['max-tokens', 'max-turns']) {
+      log.append('turn/start', { kind: 'message', text: kind });
+      say(log, '先查');
+      say(log, '寫到上限');
+      say(log, '');
+      log.append('turn/end', { reason: { kind } } as never);
+    }
+    expect(labelableTurns(log.events).map((turn) => turn.answer)).toEqual(['寫到上限', '寫到上限']);
+  });
+
   it('一題中間的工具呼叫與結果不算回答，也不打斷讀回答', () => {
     const log = new SessionLog('t');
     log.append('turn/start', { kind: 'message', text: '問' });
@@ -833,7 +923,7 @@ describe('輪的邊角', () => {
     log.append('tool/result', { callId: 'c1', isError: false });
     log.append('assistant/message', { message: toLoggedMessage(new AIMessage('查到了')) });
     log.append('turn/end', {});
-    expect(labelableTurns(log.events).map((turn) => turn.answer)).toEqual(['先查\n查到了']);
+    expect(labelableTurns(log.events).map((turn) => turn.answer)).toEqual(['查到了']);
   });
 
   it('截斷在每個長度上都截到最長、不留半個代理對', () => {

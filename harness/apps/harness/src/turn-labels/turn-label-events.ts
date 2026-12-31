@@ -42,9 +42,9 @@ declare module '@nexus/core' {
       /** 這一次請求的推理強度；解不出等級就沒有這個 key。只進日誌，不影響送出的請求。 */
       readonly reasoningEffort?: string;
       readonly topicsVersion: number;
-      /** 回答超過 `maxInputBytes` 被截掉尾端才送時是 `true`；沒截就沒有這個 key。 */
+      /** 問題加回答超過 `maxInputBytes`、回答被截掉尾端才送時是 `true`；沒截就沒有這個 key。 */
       readonly answerTruncated?: true;
-      /** 回答截光了還超過、問題也被截掉尾端才送時是 `true`。 */
+      /** 問題加回答超過 `maxInputBytes`、問題被截掉尾端才送時是 `true`；沒截就沒有這個 key。 */
       readonly questionTruncated?: true;
     };
     /** 模型貼的標籤。重貼會再寫一顆，以最後一顆為準。 */
