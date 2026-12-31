@@ -178,6 +178,9 @@ class ReasonsTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assert_red(CARGO, text, (line, 'lints.clippy.a'))
 
+    def test_an_inline_table_with_a_comment_is_green(self) -> None:
+        self.assert_green(CARGO, '[lints]\n# 為什麼\nclippy = { a = "deny" }\n')
+
     def test_inheriting_lints_needs_no_reason(self) -> None:
         self.assert_green(CARGO, '[lints]\nworkspace = true\n')
         self.assert_green(CARGO, 'lints.workspace = true\n')
