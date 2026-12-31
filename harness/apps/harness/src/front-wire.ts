@@ -627,12 +627,12 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
       }
     },
     /**
-     * 補貼一次走過很多條，不能每條都留一個行程到閒置時間到：本來沒有行程的用 `read-only` 開，做完就 `release`，監督行程等它閒了就收。
-     * 期間有人講話，監督行程會把它轉成一般的，`release` 就沒有作用；有人只是在看（下行開著），等那條下行關掉才放。
+     * 補貼一次走過很多條，不能每條都留一個行程到閒置時間到：用 `read-only` 開，做完就 `release`，監督行程等它閒了就收。
+     * 是不是補貼自己開的不用在這裡記：`release` 只對只讀開啟的有作用，使用者講過話的是一般的，監督行程不理。
+     * 有人只是在看（下行開著），等那條下行關掉才放。
      * 不設時限：對話行程那一側讓新題先走，等多久都有可能；行程死了連線會斷。
      */
     backfill: async (threadId, order, onTurn, signal) => {
-      const opened = supervisor.socketOf(threadId) === undefined;
       try {
         const response = await viaThreadProcess(
           threadId,
@@ -646,7 +646,7 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
       } catch {
         return { ok: false, error: 'unavailable' };
       } finally {
-        if (opened && !downlinks.has(threadId)) supervisor.release(threadId);
+        if (!downlinks.has(threadId)) supervisor.release(threadId);
       }
     },
   };

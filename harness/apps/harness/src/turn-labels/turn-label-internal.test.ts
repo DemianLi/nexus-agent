@@ -3,6 +3,7 @@
  * single 模式的前台直接叫同一個寫者（`served.turnLabels`），由 `turn-label-serve.test.ts` 從 `runServe` 起量。
  */
 
+import { SessionAlreadyOwnedError, SessionLogTooLargeError } from '@nexus/core';
 import { describe, expect, it } from 'vitest';
 
 import { foldTurn, loopbackRequest, until, useCleanup } from '../fixtures.js';
@@ -16,7 +17,7 @@ import {
   T,
 } from '../idle-eviction.fixture.js';
 import type { Rig } from '../idle-eviction.fixture.js';
-import { internalThreadPath } from '../wire-handler.js';
+import { internalThreadPath, ThreadCapacityError, ThreadDeletedError } from '../wire-handler.js';
 
 const { defer } = useCleanup();
 
@@ -120,6 +121,35 @@ describe('對話行程的 label-correct', () => {
     const response = await post(r, 't', 'label-backfill', { turnSeqs: [0] });
     expect(await response.json()).toEqual({ ok: false, error: 'unavailable' });
   }, 60_000);
+
+  it.each([
+    ['名額滿', () => new ThreadCapacityError(1, 1), 'unavailable'],
+    ['別的寫入者握著', () => new SessionAlreadyOwnedError('t'), 'unavailable'],
+    ['日誌額度滿', () => new SessionLogTooLargeError('t', 'busy', 1, 1, 1), 'unavailable'],
+    ['正在刪除', () => new ThreadDeletedError('t', 'deleting'), 'unavailable'],
+    ['已刪除', () => new ThreadDeletedError('t', 'deleted'), 'unopenable'],
+    ['日誌太大', () => new SessionLogTooLargeError('t', 'too-large', 1, 1, 1), 'unopenable'],
+    ['別的原因', () => new Error('組不起來'), 'unopenable'],
+  ] as const)(
+    '%s而載入不了：更正一律回 unavailable，補貼分得出再試有沒有用',
+    async (_, error, answer) => {
+      for (const failing of ['擁有者', '組裝'] as const) {
+        const r = rig({
+          boundThread: () => 't',
+          storedAccess: async () => {
+            if (failing === '擁有者') throw error();
+            return { profile: 'full' };
+          },
+          createAgent: () => Promise.reject(error()),
+        });
+        defer(() => r.handler.close());
+        const correct = await post(r, 't', 'label-correct', { ...CORRECTION, turnSeq: 0 });
+        expect(await correct.json()).toEqual({ ok: false, error: 'unavailable' });
+        const fill = await post(r, 't', 'label-backfill', { turnSeqs: [0] });
+        expect(await fill.json()).toEqual({ ok: false, error: answer });
+      }
+    },
+  );
 
   it('磁碟上找不到的 thread：thread_not_found，不當成載入失敗', async () => {
     const r = rig({ boundThread: () => 't', storedAccess: async () => undefined });

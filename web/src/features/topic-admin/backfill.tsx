@@ -20,6 +20,7 @@ import {
   startLabel,
 } from '@/features/topic-admin/copy';
 import type { Backfill } from '@/features/topic-admin/use-backfill';
+import { useSettled } from '@/features/topic-admin/use-settled';
 
 /** 要補哪一段：跟旁邊的數字同一段日期、同一刻。 */
 export interface BackfillWindow {
@@ -53,6 +54,8 @@ export function BackfillPanel({
   useEffect(reload, [reload, window.askedBefore]);
   const job = status?.job ?? undefined;
   const running = job?.state === 'running';
+  // 「補貼」與「停止補貼」換到同一個地方：連按兩下不會開始又停、停了又開始。
+  const settled = useSettled(running);
   // 按的那顆鈕換成另一顆了：焦點掉了才接到這一區。
   useEffect(() => {
     if (document.activeElement === document.body) section.current?.focus();
@@ -77,7 +80,7 @@ export function BackfillPanel({
           type="button"
           variant="outline"
           className="h-11 lg:h-9"
-          disabled={pending !== undefined}
+          disabled={!settled || pending !== undefined}
           focusableWhenDisabled
           onClick={() => void command({ action: 'stop', id: job.id })}
         >
@@ -89,6 +92,7 @@ export function BackfillPanel({
             key={JSON.stringify(window)}
             window={window}
             enabled={status.enabled}
+            settled={settled}
             backfill={backfill}
             fetch={fetch}
             onSignedOut={onSignedOut}
@@ -146,12 +150,14 @@ type Loaded =
 function Offer({
   window: { range, askedBefore },
   enabled,
+  settled,
   backfill: { pending, command },
   fetch,
   onSignedOut,
 }: {
   readonly window: BackfillWindow;
   readonly enabled: boolean;
+  readonly settled: boolean;
   readonly backfill: Backfill;
   readonly fetch: Fetch | undefined;
   readonly onSignedOut: () => void;
@@ -206,7 +212,7 @@ function Offer({
           type="button"
           variant="outline"
           className="h-11 lg:h-9"
-          disabled={!enabled || pending !== undefined}
+          disabled={!enabled || !settled || pending !== undefined}
           // 送出的那一下留住焦點；功能關著是真的停用，外觀才會變淡。
           focusableWhenDisabled={enabled}
           onClick={() => void command({ action: 'start', ...range, askedBefore, expected: total })}

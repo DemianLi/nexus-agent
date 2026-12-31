@@ -54,6 +54,8 @@ describe('applyTopicAction', () => {
     ['其他', '「其他」是保留的名稱，請換一個。'],
     ['未標記', '「未標記」是保留的名稱，請換一個。'],
     ['ＯＴＨＥＲ', '「ＯＴＨＥＲ」是保留的名稱，請換一個。'],
+    ['請\u200B假', '已經有「請假」。'],
+    ['\u200B', '名稱要有看得見的字。'],
   ])('新增、改名都不能叫「%s」', (label, message) => {
     const taken = { ok: false, error: 'label_taken', message };
     expect(apply({ action: 'add', label })).toEqual(taken);

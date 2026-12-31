@@ -173,6 +173,56 @@ test('新增、改名、合併、解除合併、停用：排行的名稱與次�
   expect(model.labeled.length).toBe(before);
 });
 
+/** 在同一個位置連按兩下，中間隔 `gap` 毫秒。 */
+async function twice(page: Page, target: Locator, gap: number): Promise<void> {
+  const at = (await target.boundingBox())!;
+  const point = [at.x + at.width / 2, at.y + at.height / 2] as const;
+  await page.mouse.click(...point);
+  await page.waitForTimeout(gap);
+  await page.mouse.click(...point);
+}
+
+test.each([100, 200, 300])('隔 %s 毫秒連按兩下「停用」：只停用按的那一個', async (gap) => {
+  const page = await newPage();
+  const dialog = await openStats(page, day());
+  await dialog.getByRole('button', { name: '管理標籤' }).click();
+  const box = topBox(page);
+  const off = box.getByRole('button', { name: '停用 法規與政策' });
+  await off.waitFor();
+  const before = await box.getByRole('button', { name: /^恢復 / }).count();
+  await twice(page, off, gap);
+  const restore = box.getByRole('button', { name: '恢復 法規與政策' });
+  await restore.waitFor();
+  await page.waitForTimeout(1_000);
+  expect(await box.getByRole('button', { name: /^恢復 / }).count()).toBe(before + 1);
+  // 還原給別的測試用。
+  await restore.click();
+  await off.waitFor();
+});
+
+test.each([200, 300])(
+  '上一份的結果還在時，隔 %s 毫秒連按兩下「補貼」：開始了就不會馬上停',
+  async (gap) => {
+    const at = day();
+    await writeLog(`twice-${String(gap)}`, ALICE.id, at, [plain('甲'), plain('乙'), plain('丙')]);
+    const page = await newPage();
+    const dialog = await openStats(page, at);
+    const start = fill(dialog).getByRole('button', { name: '補貼 3 題' });
+    await start.waitFor();
+    // 先留一份停掉的結果。
+    model.holdFrom(model.labeled.length + 1);
+    await start.click();
+    await fill(dialog).getByRole('button', { name: '停止補貼' }).click();
+    await fill(dialog).getByText('已停止：做了 0／3 題').waitFor();
+    await start.waitFor();
+    await page.waitForTimeout(1_000);
+    model.holdFrom(Number.POSITIVE_INFINITY);
+    await start.scrollIntoViewIfNeeded();
+    await twice(page, start, gap);
+    await fill(dialog).getByText('上次補貼完成：3／3 題').waitFor();
+  },
+);
+
 test('兩個管理員同時改同一個：後送的看到剛被改過與現在的內容，前一個的還在', async () => {
   const at = day();
   const [first, second] = await Promise.all([newPage(), newPage()]);

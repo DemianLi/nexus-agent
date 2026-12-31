@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { failureText, readTopics, type Fetch } from '@/features/conversation-search';
 import { AddTopicForm } from '@/features/topic-admin/add-topic';
 import { mergedInto, mergeInto, TOPIC_COPY } from '@/features/topic-admin/copy';
+import { useSettled } from '@/features/topic-admin/use-settled';
 import { useTopicAction, type TopicsChange } from '@/features/topic-admin/use-topic-action';
 
 interface Shared {
@@ -123,6 +124,10 @@ function TopicEditor({
     if ((await send('row')(action)) !== undefined) setEditing(undefined);
   };
   const { topics } = list;
+  // 會讓列移動的：清單換了、展開或收起、上面多一行錯。
+  const settled = useSettled(
+    [list.version, editing?.id, editing?.how, error].map(String).join('\n'),
+  );
   return (
     <div className="flex min-h-0 flex-col gap-4">
       <AddTopicForm
@@ -151,6 +156,7 @@ function TopicEditor({
               key={topic.id}
               topic={topic}
               topics={topics}
+              settled={settled}
               editing={editing?.id === topic.id ? editing.how : undefined}
               onEdit={(how) => {
                 setError('');
@@ -167,12 +173,15 @@ function TopicEditor({
 function TopicRow({
   topic,
   topics,
+  settled,
   editing,
   onEdit,
   onAct,
 }: {
   readonly topic: TurnTopic;
   readonly topics: readonly TurnTopic[];
+  /** 剛換過位置時不收：見 {@link useSettled}。 */
+  readonly settled: boolean;
   readonly editing: 'rename' | 'merge' | undefined;
   readonly onEdit: (how: 'rename' | 'merge' | undefined) => void;
   readonly onAct: (action: TurnTopicAction) => void;
@@ -189,6 +198,8 @@ function TopicRow({
       variant="outline"
       className="h-11 lg:h-9"
       aria-label={`${text} ${label}`}
+      disabled={!settled}
+      focusableWhenDisabled
       {...(more.expanded !== undefined && { 'aria-expanded': more.expanded })}
       onClick={onClick}
     >
@@ -235,6 +246,7 @@ function TopicRow({
       {editing === 'merge' && (
         <MergeTargets
           label={label}
+          settled={settled}
           targets={topics.filter((each) => each.id !== topic.id && isActiveTopic(each))}
           onPick={(into) => act({ action: 'merge', topic, into })}
         />
@@ -290,10 +302,12 @@ function Rename({
 
 function MergeTargets({
   label,
+  settled,
   targets,
   onPick,
 }: {
   readonly label: string;
+  readonly settled: boolean;
   readonly targets: readonly TurnTopic[];
   readonly onPick: (into: TurnTopic) => void;
 }) {
@@ -313,6 +327,8 @@ function MergeTargets({
             type="button"
             variant="secondary"
             className="h-11 max-w-full lg:h-9"
+            disabled={!settled}
+            focusableWhenDisabled
             onClick={() => onPick(into)}
           >
             <span className="truncate">{into.label}</span>

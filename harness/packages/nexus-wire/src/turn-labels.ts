@@ -116,7 +116,7 @@ const PutTopicsSchema = TopicsSchema.unwrap().superRefine((topics, context) => {
   const active = topics.filter(isActiveTopic);
   const reject = (message: string): void => context.addIssue({ code: 'custom', message });
   if (active.length === 0) reject('至少要有一個使用中的主題');
-  if (active.length > MAX_TURN_TOPICS) reject(`使用中的主題超過 ${String(MAX_TURN_TOPICS)} 個`);
+  if (active.length > MAX_TURN_TOPICS) reject(`使用中的標籤超過 ${String(MAX_TURN_TOPICS)} 個`);
   const sent = JSON.stringify(active.map(({ id, label }) => ({ id, label })));
   if (new TextEncoder().encode(sent).length > MAX_ACTIVE_TOPICS_BYTES) {
     reject(`使用中的清單太長（超過 ${String(MAX_ACTIVE_TOPICS_BYTES)} 位元組）`);
@@ -131,9 +131,13 @@ const PutTopicsSchema = TopicsSchema.unwrap().superRefine((topics, context) => {
   }
 });
 
-/** 看起來一樣的名稱算同名：全形半形、大小寫與頭尾空白不分。 */
+/** 看起來一樣的名稱算同名：全形半形、大小寫、頭尾空白與看不見的字元（例如 `U+200B`）不分。整個看不見的是空字串。 */
 export function topicLabelKey(label: string): string {
-  return label.normalize('NFKC').trim().toLowerCase();
+  return label
+    .normalize('NFKC')
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
+    .trim()
+    .toLowerCase();
 }
 
 /**
@@ -205,7 +209,7 @@ export interface TurnLabelCorrectionResponse {
  *
  * - `invalid`（400）：本文不合宣告；`message` 說哪裡。
  * - `version_conflict`（409）：`PUT` 的 `ifVersion` 不是現在的版本，或 `POST` 要改的那個主題剛被別人改過；`current` 是現在的清單。
- * - `label_taken`（409）：名稱跟現有的一樣（含停用與併掉的）、或是保留的名稱；`message` 說是哪一個。
+ * - `label_taken`（409）：名稱跟現有的一樣（含停用與併掉的）、是保留的名稱，或沒有看得見的字；`message` 說是哪一個。
  * - `thread_not_found`（404）：沒有這條 thread，或你讀不到它（兩種不分，免得拿更正去探別人的 thread 在不在）。
  * - `turn_not_found`（404）：那一個 `seq` 不是這條 thread 上 root 的一句人話。
  * - `label_missing`（409）：那一輪還沒有標籤，只給了一格。

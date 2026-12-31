@@ -9,14 +9,16 @@
  * ## 檔案（home 底下的 {@link LABEL_BACKFILL_DIR}）
  *
  * - `job.json`：在做的，或最後做的那一份：{@link JobFile}。整份原子取代。
- * - `<id>.done.jsonl`：做完一題加一行 `[threadId, turnSeq, outcome]`。最後一行可能只寫了一半，那一題重做；已經貼上的不會再送。
+ * - `<id>.done.jsonl`：做完一題加一行 `[threadId, turnSeq, outcome]`。換行寫在每一筆的前面：上一筆只寫了一半就死掉時，壞的只有那一筆，
+ *   那一題重做；已經貼上的不會再送。
  *
  * serve 重啟接著做 `state` 是 `running` 的那一份。按停止先把 `stopped` 寫進檔再中止，跟收尾的中止是兩回事，所以停了的不會自己復活。
  * 標籤功能關著時照樣讀得到狀態、停得掉，只是不前進。
  *
  * ## 暫時做不了的
  *
- * 對話行程名額滿、連不上、讀不了：過一會再試，先做別條，一條連續 `giveUpMs`（{@link BACKFILL_TIMING}） 都沒有進展才把剩下的記成失敗。
+ * 對話行程名額滿、連不上：過一會再試，先做別條，一條連續 `giveUpMs`（{@link BACKFILL_TIMING}） 都沒有進展才把剩下的記成失敗。
+ * 寫者說再試也打不開的（`unopenable`，例如工作區換過）當場記成失敗：整台只有一份，不讓它擋住下一份。
  * 對話真的不在了才記成已刪除，由前台自己查，不靠寫者回的錯。
  *
  * ## 稽核
@@ -89,7 +91,7 @@ export interface BackfillReport {
   readonly deleted: number;
   /** 被停止的，數字只到停的那一刻。 */
   readonly stopped: boolean;
-  /** 一直打不開而放棄的對話。 */
+  /** 打不開而放棄的對話。 */
   readonly errors: readonly string[];
 }
 
@@ -375,7 +377,7 @@ export class LabelBackfill {
     const settle = (thread: Pending, turnSeq: number, outcome: LabelBackfillOutcome): void => {
       if (!thread.turnSeqs.delete(turnSeq)) return;
       job.counts[outcome] += 1;
-      const line = `${JSON.stringify([thread.threadId, turnSeq, outcome])}\n`;
+      const line = `\n${JSON.stringify([thread.threadId, turnSeq, outcome])}`;
       writes = writes
         .then(() => done?.write(line))
         .catch((error: unknown) =>
@@ -434,29 +436,35 @@ export class LabelBackfill {
         (turnSeq, outcome) => settle(thread, turnSeq, outcome),
         AbortSignal.any([signal, yielding.signal]),
       )
-      .catch((error: unknown) => warn(`[補標] 對話 "${threadId}" 交不過去：${String(error)}`));
+      .catch((error: unknown) => {
+        warn(`[補標] 對話 "${threadId}" 交不過去：${String(error)}`);
+        return undefined;
+      });
     this.#current = {
       threadId,
       abort: () => yielding.abort(),
       settled: work.then(() => undefined),
     };
-    await work;
+    const result = await work;
     this.#current = undefined;
     if (signal.aborted || thread.turnSeqs.size === 0) return;
     if (yielding.signal.aborted) {
       thread.notBefore = Date.now() + this.#timing.retryMinMs;
       return;
     }
+    const giveUp = (why: string): void => {
+      job.errors.push(`${threadId}：${why}`);
+      warn(`[補標] 對話 "${threadId}" ${why}，剩下的題目記成失敗`);
+      for (const turnSeq of [...thread.turnSeqs]) settle(thread, turnSeq, 'failed');
+    };
+    if (result?.ok === false && result.error === 'unopenable') return giveUp('打不開');
     if (thread.turnSeqs.size < left) {
       thread.stuckSince = undefined;
       thread.misses = 0;
     }
     thread.stuckSince ??= Date.now();
     if (Date.now() - thread.stuckSince >= this.#timing.giveUpMs) {
-      job.errors.push(`${threadId}：一直打不開`);
-      warn(`[補標] 對話 "${threadId}" 一直打不開，剩下的題目記成失敗`);
-      for (const turnSeq of [...thread.turnSeqs]) settle(thread, turnSeq, 'failed');
-      return;
+      return giveUp('一直打不開');
     }
     const { retryMinMs, retryMaxMs } = this.#timing;
     thread.notBefore = Date.now() + Math.min(retryMinMs * 2 ** thread.misses, retryMaxMs);
@@ -620,7 +628,7 @@ function parseDoneLine(line: string): readonly DoneLine[] {
     const value = JSON.parse(line) as DoneLine;
     return LABEL_BACKFILL_OUTCOMES.includes(value[2]) ? [value] : [];
   } catch {
-    // 空行，或死掉時只寫了一半的最後一行。
+    // 空行，或死掉時只寫了一半的那一行。
     return [];
   }
 }

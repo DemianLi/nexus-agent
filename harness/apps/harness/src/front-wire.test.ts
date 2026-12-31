@@ -1293,7 +1293,7 @@ describe('前台把每輪標籤的更正與補貼交給對話行程（#3950、#4
     expect(modes).toEqual(['run', 'read-only']);
   });
 
-  it('補貼做完放掉自己開的行程；本來就開著的、更正開的、有人正在看的不放', async () => {
+  it('補貼做完就放掉：本來就開著的也講，留不留由監督行程看是不是只讀；有人正在看的等看完', async () => {
     let endStream = (): void => undefined;
     let answerFill: (() => void) | undefined;
     const upstream = await conversation((request, response) => {
@@ -1312,7 +1312,7 @@ describe('前台把每輪標籤的更正與補貼交給對話行程（#3950、#4
     const fill = (threadId: string) => handler.turnLabels.backfill(threadId, ORDER, IGNORE, open());
     await fill('own');
     await vi.waitFor(() => expect(released).toEqual(['own']));
-    // 上一次開的還在表上：這次不是自己開的。
+    // 停止後馬上再開始：上一份放掉的行程還沒收完，這次照樣要放，不然沒有人收它。
     await fill('own');
     await handler.turnLabels.correct('fixed', INPUT);
     await fill('fixed');
@@ -1328,10 +1328,10 @@ describe('前台把每輪標籤的更正與補貼交給對話行程（#3950、#4
     await watching;
     await fill('last');
     await vi.waitFor(() => expect(released).toContain('last'));
-    expect(released).toEqual(['own', 'last']);
+    expect(released).toEqual(['own', 'own', 'fixed', 'last']);
     endStream();
     await stream.text().catch(() => undefined);
-    await vi.waitFor(() => expect(released).toEqual(['own', 'last', 'seen']));
+    await vi.waitFor(() => expect(released).toEqual(['own', 'own', 'fixed', 'last', 'seen']));
   });
 
   it('回的不是 2xx 時，本文看起來像成功也不算', async () => {

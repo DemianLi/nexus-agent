@@ -1394,6 +1394,23 @@ describe('新題先走', () => {
     expect(await marks(home)).toEqual([]);
   });
 
+  it('新題等過好幾個租約：記號一直續租，補貼一直讓', async () => {
+    const home = temps.tempDir('nx-label-');
+    const LEASE = 300;
+    const held = await acquireLabelSlot(home, 1, forever(), LEASE);
+    const waiting = acquireLabelSlot(home, 1, forever(), LEASE);
+    await expect.poll(() => marks(home)).toHaveLength(1);
+    await new Promise((resolve) => setTimeout(resolve, LEASE * 3));
+    let yielded = 0;
+    const unwatch = whenLiveWaits(home, () => (yielded += 1), LEASE);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    unwatch();
+    expect(yielded).toBe(1);
+    expect(await marks(home)).toHaveLength(1);
+    await held.release();
+    await (await waiting).release();
+  });
+
   it('盯著的只叫一次；不盯了就不再叫', async () => {
     const home = temps.tempDir('nx-label-');
     await mkdir(labelSlotsDir(home), { recursive: true });

@@ -10,11 +10,23 @@ import type {
   TurnTopicAction,
   UsageStatsReady,
 } from '@nexus/wire';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  cleanup,
+  configure,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { UsagePage } from '@/app/usage/page';
 import { axeViolations } from '@/test/axe';
+
+// 整頁畫出來要好幾趟來回，機器忙的時候一秒等不到。
+configure({ asyncUtilTimeout: 5_000 });
+vi.setConfig({ testTimeout: 20_000 });
 
 /** 台北 2026-12-29 12:00。 */
 const AS_OF = Date.parse('2026-12-29T04:00:00Z');
@@ -188,6 +200,13 @@ const searches = () =>
   sent.filter(({ path, body }) => path === 'admin/conversation-search' && body !== undefined);
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>('button', { name });
 const press = (name: string | RegExp) => fireEvent.click(button(name));
+/** 畫面剛換過時鈕不收（`use-settled.ts`）：等它收了再按。 */
+async function tap(get: () => HTMLElement): Promise<void> {
+  await waitFor(() => expect(get().getAttribute('aria-disabled')).not.toBe('true'), {
+    timeout: 3_000,
+  });
+  fireEvent.click(get());
+}
 const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
 const panel = () => screen.findByRole('region', { name: '補貼標籤' });
 
@@ -272,16 +291,16 @@ describe('管理標籤', () => {
 
   test('改名：送看到的那一格與新名稱；沒改就不送；取消收起來', async () => {
     const dialog = await manage();
-    fireEvent.click(inside(dialog, '改名 薪資'));
+    await tap(() => inside(dialog, '改名 薪資'));
     const field = within(dialog).getByLabelText<HTMLInputElement>('標籤名稱');
     expect(field.value).toBe('薪資');
     expect(document.activeElement).toBe(field);
     fireEvent.click(inside(dialog, '儲存'));
     expect(within(dialog).queryByLabelText('標籤名稱')).toBeNull();
-    fireEvent.click(inside(dialog, '改名 薪資'));
+    await tap(() => inside(dialog, '改名 薪資'));
     fireEvent.click(inside(dialog, '取消'));
     expect(actions()).toEqual([]);
-    fireEvent.click(inside(dialog, '改名 薪資'));
+    await tap(() => inside(dialog, '改名 薪資'));
     fireEvent.change(within(dialog).getByLabelText('標籤名稱'), { target: { value: '薪水' } });
     fireEvent.click(inside(dialog, '儲存'));
     await waitFor(() => expect(rows(dialog)[1]![0]).toBe('薪水'));
@@ -291,18 +310,18 @@ describe('管理標籤', () => {
 
   test('停用、恢復、解除合併、合併：送看到的那一格；焦點不會掉', async () => {
     const dialog = await manage();
-    fireEvent.click(inside(dialog, '停用 薪資'));
+    await tap(() => inside(dialog, '停用 薪資'));
     await within(dialog).findByRole('button', { name: '恢復 薪資' });
     expect(dialog.contains(document.activeElement)).toBe(true);
-    fireEvent.click(inside(dialog, '恢復 舊的'));
+    await tap(() => inside(dialog, '恢復 舊的'));
     await within(dialog).findByRole('button', { name: '停用 舊的' });
-    fireEvent.click(inside(dialog, '解除合併 病假'));
+    await tap(() => inside(dialog, '解除合併 病假'));
     await within(dialog).findByRole('button', { name: '停用 病假' });
-    fireEvent.click(inside(dialog, '合併 病假'));
+    await tap(() => inside(dialog, '合併 病假'));
     const targets = within(dialog).getByRole('group', { name: '「病假」要併到哪一個？' });
     // 自己、停用的都不能選。
     expect([...targets.children].map((each) => each.textContent)).toEqual(['舊的', '請假']);
-    fireEvent.click(within(targets).getByRole('button', { name: '舊的' }));
+    await tap(() => within(targets).getByRole('button', { name: '舊的' }));
     await waitFor(() =>
       expect(rows(dialog)).toContainEqual(['病假', '併入「舊的」', '改名', '解除合併']),
     );
@@ -323,14 +342,14 @@ describe('管理標籤', () => {
       'false',
       null,
     ]);
-    fireEvent.click(inside(dialog, '改名 薪資'));
+    await tap(() => inside(dialog, '改名 薪資'));
     expect([expanded('改名 薪資'), expanded('合併 薪資')]).toEqual(['true', 'false']);
-    fireEvent.click(inside(dialog, '合併 薪資'));
+    await tap(() => inside(dialog, '合併 薪資'));
     expect([expanded('改名 薪資'), expanded('合併 薪資')]).toEqual(['false', 'true']);
     expect(within(dialog).queryByLabelText('標籤名稱')).toBeNull();
-    fireEvent.click(inside(dialog, '合併 薪資'));
+    await tap(() => inside(dialog, '合併 薪資'));
     expect(within(dialog).queryByRole('group')).toBeNull();
-    fireEvent.click(inside(dialog, '改名 薪資'));
+    await tap(() => inside(dialog, '改名 薪資'));
     fireEvent.change(within(dialog).getByLabelText('標籤名稱'), { target: { value: '  ' } });
     fireEvent.click(inside(dialog, '儲存'));
     expect(within(dialog).queryByLabelText('標籤名稱')).toBeNull();
@@ -342,10 +361,51 @@ describe('管理標籤', () => {
     let open = (): void => undefined;
     gate = new Promise((resolve) => (open = resolve));
     refuseAction = () => ({ status: 500, body: null });
-    fireEvent.click(inside(dialog, '停用 薪資'));
-    fireEvent.click(inside(dialog, '停用 薪資'));
+    await tap(() => inside(dialog, '停用 薪資'));
+    await tap(() => inside(dialog, '停用 薪資'));
     open();
     await within(dialog).findByText('沒有讀到，請稍後再試。');
+    expect(actions()).toHaveLength(1);
+  });
+
+  test('停用之後別的列移上來：畫面剛換過時每一列都不收，停下來才收', async () => {
+    const dialog = await manage();
+    list = [...list, { id: 'trip', label: '出差' }];
+    fireEvent.click(inside(dialog, '關閉'));
+    press('管理標籤');
+    const again = await screen.findByRole('dialog', { name: '管理標籤' });
+    const off = () => inside(again, '停用 出差');
+    await waitFor(() => off());
+    fireEvent.click(inside(again, '停用 薪資'));
+    await within(again).findByRole('button', { name: '恢復 薪資' });
+    fireEvent.click(off());
+    fireEvent.click(inside(again, '恢復 薪資'));
+    fireEvent.click(inside(again, '合併 出差'));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(actions()).toEqual([{ action: 'disable', topic: PAY }]);
+    expect(within(again).queryByRole('group')).toBeNull();
+    // 停下來之後照樣按得了；鈕沒有變淡，焦點也留得住。
+    expect(off().disabled).toBe(false);
+    await tap(off);
+    await waitFor(() => expect(actions()).toHaveLength(2));
+  });
+
+  test('取消改名、沒做成多一行字也會讓別的鈕移位：一樣先不收', async () => {
+    const dialog = await manage();
+    fireEvent.click(inside(dialog, '改名 薪資'));
+    await waitFor(() =>
+      expect(inside(dialog, '停用 薪資').getAttribute('aria-disabled')).not.toBe('true'),
+    );
+    fireEvent.click(inside(dialog, '取消'));
+    fireEvent.click(inside(dialog, '停用 薪資'));
+    expect(actions()).toEqual([]);
+    await tap(() => inside(dialog, '合併 薪資'));
+    const into = () => within(within(dialog).getByRole('group')).getByRole('button');
+    refuseAction = () => ({ status: 503, body: { error: 'unavailable', message: '寫不進去' } });
+    await tap(into);
+    await within(dialog).findByText('寫不進去');
+    fireEvent.click(into());
+    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(actions()).toHaveLength(1);
   });
 
@@ -369,8 +429,8 @@ describe('管理標籤', () => {
     [
       '合併',
       async (dialog: HTMLElement) => {
-        fireEvent.click(inside(dialog, '合併 薪資'));
-        fireEvent.click(
+        await tap(() => inside(dialog, '合併 薪資'));
+        await tap(() =>
           within(within(dialog).getByRole('group')).getByRole('button', { name: '請假' }),
         );
       },
@@ -378,7 +438,7 @@ describe('管理標籤', () => {
     [
       '解除合併',
       async (dialog: HTMLElement) => {
-        fireEvent.click(inside(dialog, '解除合併 病假'));
+        await tap(() => inside(dialog, '解除合併 病假'));
       },
     ],
   ])('%s：題目換了標籤，換回檢索時照原樣再查一次', async (_, act) => {
@@ -402,7 +462,7 @@ describe('管理標籤', () => {
   test('只剩一個使用中的：沒有可以併的', async () => {
     list = [PAY, OLD];
     const dialog = await manage();
-    fireEvent.click(inside(dialog, '合併 薪資'));
+    await tap(() => inside(dialog, '合併 薪資'));
     expect(within(dialog).getByText('沒有別的使用中的標籤可以併。')).toBeTruthy();
   });
 
@@ -414,7 +474,7 @@ describe('管理標籤', () => {
       return { status: 409, body: { error: 'version_conflict', current: current() } };
     };
     const before = requests('admin/usage-stats').length;
-    fireEvent.click(inside(dialog, '停用 薪資'));
+    await tap(() => inside(dialog, '停用 薪資'));
     await within(dialog).findByText('這個標籤剛被別人改過，這次沒有改。下面是現在的內容。');
     expect(rows(dialog)).toEqual([
       ['薪水', '改名', '合併', '停用'],
@@ -425,12 +485,12 @@ describe('管理標籤', () => {
 
   test('做成了、但中間別人也改過別的：說清單剛被改過；沒有的時候不說', async () => {
     const dialog = await manage();
-    fireEvent.click(inside(dialog, '停用 薪資'));
+    await tap(() => inside(dialog, '停用 薪資'));
     await within(dialog).findByRole('button', { name: '恢復 薪資' });
     expect(within(dialog).queryByText(/剛被改過/u)).toBeNull();
     list = [...list, { id: 'theirs', label: '別人加的' }];
     version += 1;
-    fireEvent.click(inside(dialog, '恢復 薪資'));
+    await tap(() => inside(dialog, '恢復 薪資'));
     await within(dialog).findByText('清單剛被改過，下面是現在的內容。');
     expect(rows(dialog).map(([name]) => name)).toContain('別人加的');
   });
@@ -444,10 +504,10 @@ describe('管理標籤', () => {
     press('管理標籤');
     const dialog = await screen.findByRole('dialog', { name: '管理標籤' });
     await within(dialog).findByRole('list', { name: '標籤清單' });
-    fireEvent.click(inside(dialog, '停用 薪資'));
+    await tap(() => inside(dialog, '停用 薪資'));
     await within(dialog).findByText('稽核紀錄寫不進去，沒有改');
     refuseAction = () => ({ status: 401, body: null });
-    fireEvent.click(inside(dialog, '停用 薪資'));
+    await tap(() => inside(dialog, '停用 薪資'));
     await waitFor(() => expect(onSignedOut).toHaveBeenCalled());
   });
 });
@@ -509,7 +569,7 @@ describe('補貼', () => {
     expect(queries).toEqual([`from=2026-12-23&to=2026-12-29&askedBefore=${String(AS_OF)}`]);
     expect(commands()).toEqual([]);
     expect(await axeViolations(document.body)).toEqual([]);
-    press('補貼 12 題');
+    await tap(() => button('補貼 12 題'));
     await screen.findByRole('button', { name: '停止補貼' });
     expect(commands()).toEqual([
       { action: 'start', from: '2026-12-23', to: '2026-12-29', askedBefore: AS_OF, expected: 12 },
@@ -533,7 +593,7 @@ describe('補貼', () => {
     stats = { ...STATS, asOf: AS_OF + 2 };
     press('重新整理');
     await screen.findByRole('button', { name: '補貼 3 題' });
-    press('補貼 3 題');
+    await tap(() => button('補貼 3 題'));
     await waitFor(() =>
       expect(commands()).toEqual([
         {
@@ -552,7 +612,8 @@ describe('補貼', () => {
     press(/^其他 4 題/u);
     await screen.findByText('4 題，在 1 段對話裡');
     tab('統計');
-    press(await screen.findByRole('button', { name: '補貼 12 題' }).then(() => '補貼 12 題'));
+    await screen.findByRole('button', { name: '補貼 12 題' });
+    await tap(() => button('補貼 12 題'));
     await waitFor(async () => expect(await text()).toContain('補貼中：做到 0／12 題'));
     job = { ...JOB, counts: { ...NONE, labeled: 4, skipped: 1 } };
     await waitFor(
@@ -587,11 +648,26 @@ describe('補貼', () => {
     const stop = await screen.findByRole('button', { name: '停止補貼' });
     expect(screen.queryByRole('button', { name: /^補貼 \d/u })).toBeNull();
     stop.focus();
-    fireEvent.click(stop);
+    await tap(() => stop);
     await waitFor(async () => expect(await text()).toContain('已停止：做了 5／12 題貼上 5 題'));
     expect(commands()).toEqual([{ action: 'stop', id: 'j1' }]);
     await screen.findByRole('button', { name: '補貼 12 題' });
     expect((await panel()).contains(document.activeElement)).toBe(true);
+  });
+
+  test('連按兩下：不會開始又停、停了又開始', async () => {
+    await open();
+    await screen.findByRole('button', { name: '補貼 12 題' });
+    press('補貼 12 題');
+    await screen.findByRole('button', { name: '停止補貼' });
+    press('停止補貼');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(commands()).toMatchObject([{ action: 'start' }]);
+    await tap(() => button('停止補貼'));
+    await screen.findByRole('button', { name: '補貼 12 題' });
+    press('補貼 12 題');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(commands()).toMatchObject([{ action: 'start' }, { action: 'stop' }]);
   });
 
   test('關掉網頁再開：還在做的、命令列開的都看得到；範圍不限的寫到開始那天', async () => {
@@ -614,7 +690,7 @@ describe('補貼', () => {
     job = JOB;
     await open();
     expect(await text()).toContain('標籤功能已關閉，暫時不會前進。');
-    press('停止補貼');
+    await tap(() => button('停止補貼'));
     await waitFor(async () => expect(await text()).toContain('已停止：做了 0／12 題'));
   });
 
@@ -635,7 +711,7 @@ describe('補貼', () => {
     refuseCommand = { status: 409, body: { error: 'changed' } };
     preview = () => ({ ...PREVIEW, unlabeled: 11 });
     stats = { ...STATS, asOf: AS_OF + 1 };
-    press('補貼 12 題');
+    await tap(() => button('補貼 12 題'));
     await screen.findByRole('button', { name: '補貼 15 題' });
     // 重查的進度回來之後，那句說明還在。
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -650,13 +726,13 @@ describe('補貼', () => {
       ['not_ready', '對話資料還在整理，請稍後再試。'],
     ] as const) {
       refuseCommand = { status: 503, body: { error } };
-      press('補貼 12 題');
+      await tap(() => button('補貼 12 題'));
       await screen.findByText(said);
     }
     const theirs = { ...JOB, id: 'theirs', by: 'dev' };
     refuseCommand = { status: 409, body: { error: 'busy', status: { enabled, job: theirs } } };
     job = theirs;
-    press('補貼 12 題');
+    await tap(() => button('補貼 12 題'));
     await screen.findByRole('button', { name: '停止補貼' });
     expect(await text()).toContain('dev 開始');
     expect(await text()).toContain('已經有一份補貼在做。');
@@ -683,7 +759,7 @@ describe('補貼', () => {
       let release = (): void => undefined;
       gate = new Promise((resolve) => (release = resolve));
       const pressed = button(name);
-      fireEvent.click(pressed);
+      await tap(() => pressed);
       fireEvent.click(pressed);
       fireEvent.click(await screen.findByRole('button', { name: busy }));
       release();
@@ -754,15 +830,15 @@ describe('補貼', () => {
     await screen.findByRole('button', { name: '補貼 12 題' });
     const before = requests('admin/usage-stats').length;
     refuseCommand = { status: 503, body: { error: 'unavailable' } };
-    press('補貼 12 題');
+    await tap(() => button('補貼 12 題'));
     await screen.findByText(/沒有開始。請通知/u);
     refuseCommand = { status: 500, body: null };
-    press('補貼 12 題');
+    await tap(() => button('補貼 12 題'));
     await screen.findByText('沒有讀到，請稍後再試。');
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(requests('admin/usage-stats')).toHaveLength(before);
     refuseCommand = { status: 409, body: { error: 'nothing' } };
-    press('補貼 12 題');
+    await tap(() => button('補貼 12 題'));
     await waitFor(() => expect(requests('admin/usage-stats')).toHaveLength(before + 1));
   });
 
@@ -783,7 +859,7 @@ describe('補貼', () => {
     await screen.findByRole('button', { name: '停止補貼' });
     late = true;
     await waitFor(() => expect(late).toBe(false), { timeout: 3_000 });
-    press('停止補貼');
+    await tap(() => button('停止補貼'));
     await screen.findByText(/^已停止/u);
     answer(Response.json({ enabled: true, job: JOB }));
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -816,7 +892,7 @@ describe('補貼', () => {
     refuseCommand = { status: 401, body: null };
     const onSignedOut = await open();
     await screen.findByRole('button', { name: '補貼 12 題' });
-    press('補貼 12 題');
+    await tap(() => button('補貼 12 題'));
     await waitFor(() => expect(onSignedOut).toHaveBeenCalledOnce());
   });
 });

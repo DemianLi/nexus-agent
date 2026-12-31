@@ -5,7 +5,7 @@
  * **零憑證、零外部連線。**
  */
 
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, stat, truncate } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import {
@@ -51,6 +51,8 @@ let endpoint: Awaited<ReturnType<typeof startEndpoint>>;
 let running: RunningServe | undefined;
 let home: string;
 let logged: string[];
+/** 有的話，serve 帶 `--workspace`。 */
+let workspace: string | undefined;
 
 beforeEach(async () => {
   vi.stubEnv(LIVE_API_KEY_ENV, FAKE_KEY);
@@ -58,6 +60,7 @@ beforeEach(async () => {
   endpoint.setLabelReply(LABELED);
   home = tempDir('nx-fill-');
   logged = [];
+  workspace = undefined;
 });
 afterEach(async () => {
   await running?.close();
@@ -88,6 +91,7 @@ async function boot(labels = true, persistence = true): Promise<RunningServe> {
       '--live',
       '--patch',
       await patchFor(tempDir('nx-fill-patch-'), endpoint.baseUrl, labels, persistence),
+      ...(workspace === undefined ? [] : ['--workspace', workspace]),
     ],
     log: bodyLog(logged),
     env: { [HARNESS_HOME_ENV]: home },
@@ -421,6 +425,45 @@ describe('補貼：重啟、停止、刪除', () => {
     await admin.send(LABEL_BACKFILL_PATH, { action: 'stop', id: job.id });
     expect(await cli).toBe(1);
     expect(err).toEqual(['這份補標被停止了，下面是停下時的數字。']);
+  }, 60_000);
+});
+
+describe('補貼：打不開的、寫到一半的', () => {
+  it('工作區搬過的舊對話：馬上記成失敗，別條照做，不擋住整份', async () => {
+    workspace = tempDir('nx-ws-');
+    const script = new LogScript([], PAST - DAY, 'moved');
+    script.answered('搬過的', '答');
+    seed('moved', script.events, { workspaceRoot: '/srv/old-workspace' } as HeaderFields);
+    asked('ok', ['好的']);
+    await boot();
+    const admin = await as();
+    const began = Date.now();
+    await admin.start();
+    expect((await admin.ended()).counts).toEqual({ ...EMPTY, labeled: 1, failed: 1 });
+    expect(Date.now() - began).toBeLessThan(10_000);
+    expect(sentQuestions()).toEqual(['好的']);
+  }, 60_000);
+
+  it('進度檔最後一行只寫一半就死了：那一題重做一次，之後再重啟不再送', async () => {
+    asked('a', ['一', '二', '三', '四']);
+    endpoint.failLabelsFor(/一|二/u);
+    await boot();
+    const admin = await as();
+    endpoint.holdLabels(/三/u);
+    const { id } = await admin.start();
+    await until(() => sentQuestions().includes('三'), '第三題扣住');
+    await shut();
+    const first = sentQuestions().length;
+    const file = join(home, 'label-backfill', `${id}.done.jsonl`); // session-file-exempt: 補貼逐題的進度檔，不是會話日誌
+    await truncate(file, (await stat(file)).size - 6);
+    await boot();
+    await until(() => sentQuestions().length === first + 2, '重做第二題、再送第三題');
+    await shut();
+    expect(sentQuestions().slice(first)).toEqual(['二', '三']);
+    await boot();
+    await until(() => sentQuestions().length > first + 2, '又重啟一次');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(sentQuestions().slice(first + 2)).toEqual(['三']);
   }, 60_000);
 });
 

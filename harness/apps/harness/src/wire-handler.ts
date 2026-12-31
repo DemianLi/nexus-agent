@@ -1957,6 +1957,19 @@ export class SubagentSessionError extends Error {
   }
 }
 
+/**
+ * 這次開不了，過一會可能就開得了：名額或日誌額度滿了、別的寫入者還握著、正在刪除（可能退回來）。
+ * 其餘的原因（工作區換過、日誌太大或壞了……）再試也一樣。
+ */
+function mayOpenLater(error: unknown): boolean {
+  return (
+    error instanceof ThreadCapacityError ||
+    error instanceof SessionAlreadyOwnedError ||
+    (error instanceof SessionLogTooLargeError && error.reason === 'busy') ||
+    (error instanceof ThreadDeletedError && error.reason === 'deleting')
+  );
+}
+
 /** 收尾中拒收時的 message。給管理者與接 wire 的人看，使用者看到的文案由客戶端認碼決定（見 `SERVER_CLOSING`）。 */
 const SERVER_CLOSING_MESSAGE =
   'serve 正在收尾，這個請求沒有處理；等它重新起來再送一次（run.start 帶同一個 request_id）。';
@@ -5742,7 +5755,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
 
   /**
    * 人工更正與補貼的寫者這一側（`turn-labels/turn-label-writer.ts`）：載入那條 thread。不存在、已刪除、子代理的會話當找不到；
-   * 在但這次建不起來（名額滿、日誌讀不了）是 `unavailable`，補貼會再試。用的期間算一個在飛的請求，閒置逐出不撤它。**權限不在這裡判**：前台驗過才交過來，single 模式是同一個行程裡的直接呼叫，per-thread 是只給主機擁有者的內部路由。
+   * 在但建不起來時照 {@link mayOpenLater} 分：等得到的是 `unavailable`，補貼會再試；其餘是 `unopenable`，補貼當場放棄這一條。用的期間算一個在飛的請求，閒置逐出不撤它。**權限不在這裡判**：前台驗過才交過來，single 模式是同一個行程裡的直接呼叫，per-thread 是只給主機擁有者的內部路由。
    */
   const turnLabelWriter: TurnLabelWriter = createLocalTurnLabelWriter(async (threadId) => {
     if (closed) return undefined;
@@ -5751,7 +5764,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       access = await accessOfThread(threadId);
     } catch (error: unknown) {
       options.warn?.(`[每輪標籤] thread "${threadId}" 的擁有者讀不了：${errorChain(error)}`);
-      return 'unavailable';
+      return mayOpenLater(error) ? 'unavailable' : 'unopenable';
     }
     if (access === undefined) return undefined;
     if (closed) return undefined;
@@ -5780,7 +5793,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     } catch (error: unknown) {
       drop();
       options.warn?.(`[每輪標籤] thread "${threadId}" 載入不了：${errorChain(error)}`);
-      return 'unavailable';
+      return mayOpenLater(error) ? 'unavailable' : 'unopenable';
     }
   });
 

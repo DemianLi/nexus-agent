@@ -613,6 +613,92 @@ describe('停止', () => {
   });
 });
 
+describe('再試的間隔與補寫', () => {
+  it('停止回來時，手上那一題也放手了', async () => {
+    const w = world({ a: [1] });
+    let settled = false;
+    w.state.fill = async (_threadId, _order, _onTurn, signal) => {
+      const result = await untilAborted(signal);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      settled = true;
+      return result;
+    };
+    const backfill = await w.open();
+    await start(backfill);
+    await vi.waitFor(() => expect(w.calls).toHaveLength(1));
+    await backfill.stop('job', DEV);
+    expect(settled).toBe(true);
+  });
+
+  it('有進展之後間隔從最短的重新算', async () => {
+    const w = world({ a: [1, 2] });
+    w.state.timing = { retryMinMs: 20, retryMaxMs: 10_000, giveUpMs: 60_000, settleMs: 20 };
+    const at: number[] = [];
+    // 前五次打不開（間隔加倍到 320 毫秒），第六次做成一題，下一次就該只隔 20 毫秒。
+    w.state.fill = async (threadId, order, onTurn, signal) => {
+      at.push(Date.now());
+      if (at.length > 6) return labelAll(threadId, order, onTurn, signal);
+      if (at.length === 6) onTurn(1, 'labeled');
+      return { ok: false, error: 'unavailable' };
+    };
+    const backfill = await w.open();
+    await start(backfill);
+    await finished(backfill);
+    expect(at[5]! - at[4]!).toBeGreaterThanOrEqual(310);
+    expect(at[6]! - at[5]!).toBeLessThan(300);
+  });
+
+  it('稽核補記好了、工作檔還寫不進去：一直標著沒補完，寫得進去才清掉，重啟不重複記', async () => {
+    const w = world({ a: [1] });
+    w.state.fill = (_threadId, _order, _onTurn, signal) => untilAborted(signal);
+    w.state.timing = { ...FAST, settleMs: 100 };
+    const backfill = await w.open();
+    await start(backfill);
+    w.state.audit = () => Promise.reject(new Error('磁碟滿了'));
+    await backfill.stop('job', DEV);
+    const file = join(w.dir, JOB_FILE);
+    const kept = await readFile(file, 'utf8');
+    await rm(file);
+    await mkdir(join(file, 'blocked'), { recursive: true });
+    w.state.audit = async () => undefined;
+    await vi.waitFor(() => expect(w.audits).toHaveLength(3));
+    // 再過好幾次補寫，都寫不進去。
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(jobOf(backfill).auditPending).toBe(true);
+    await rm(file, { recursive: true });
+    await writeFile(file, kept);
+    await vi.waitFor(() => expect(jobOf(backfill).auditPending).toBe(false));
+    expect((await w.stored()).unaudited).toEqual([]);
+    await backfill.close();
+    const again = await w.open();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(jobOf(again).auditPending).toBe(false);
+    expect(w.audits.map((each) => each.action)).toEqual(['start', 'stop', 'end']);
+  });
+});
+
+describe('永久打不開的', () => {
+  it('只試一次就記成失敗、講是哪一條，別條照做；做成的留著', async () => {
+    const w = world();
+    w.state.timing = { ...FAST, giveUpMs: 60_000 };
+    w.state.fill = async (threadId, order, onTurn, signal) => {
+      if (threadId !== 'a') return labelAll(threadId, order, onTurn, signal);
+      onTurn(1, 'labeled');
+      return { ok: false, error: 'unopenable' };
+    };
+    const backfill = await w.open();
+    await start(backfill, { actor: 'host' });
+    await finished(backfill);
+    await backfill.close();
+    expect(w.calls.map(([threadId]) => threadId)).toEqual(['a', 'b']);
+    expect(jobOf(backfill).counts).toEqual(counts({ labeled: 2, failed: 1 }));
+    const report = JSON.parse(await readFile(join(w.dir, 'job.result.json'), 'utf8')) as {
+      errors: string[];
+    };
+    expect(report.errors).toEqual(['a：打不開']);
+  });
+});
+
 describe('暫時做不了的', () => {
   it('名額滿、連不上：先做別條，過一會再試，做完的不再送；等的時候標出來', async () => {
     const w = world();

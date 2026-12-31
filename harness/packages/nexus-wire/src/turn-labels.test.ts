@@ -135,4 +135,12 @@ describe('一次一個動作的本文', () => {
     expect(topicLabelKey(' ＩＴ ')).toBe(topicLabelKey('it'));
     expect(topicLabelKey('請假')).not.toBe(topicLabelKey('請 假'));
   });
+
+  it('看不見的字元不算：夾在中間、頭尾的都一樣，整個看不見的是空字串', () => {
+    for (const hidden of ['\u200B', '\u200D', '\uFEFF', '\u00AD', '\u202E', '\u3164']) {
+      expect(topicLabelKey(`請${hidden}假`)).toBe(topicLabelKey('請假'));
+      expect(topicLabelKey(`${hidden} 請假 ${hidden}`)).toBe(topicLabelKey('請假'));
+      expect(topicLabelKey(hidden)).toBe('');
+    }
+  });
 });
