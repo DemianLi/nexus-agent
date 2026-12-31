@@ -527,6 +527,78 @@ describe.skipIf(SUPERVISOR === undefined)(
       240_000,
     );
 
+    it.skipIf(COMPOSITION === undefined).each([
+      { role: 'conversation', entry: 'conversation-process' },
+      { role: 'composition', entry: 'nexus-composition' },
+    ])(
+      '兩對：一條對話的行程（$role）被殺，另一條的下行沒斷、行程沒換，接著講得完一輪、前文還在（#4695）',
+      async ({ role, entry }) => {
+        const KILLED = 'thread-pair-dies';
+        const OTHER = 'thread-pair-lives';
+        const model = await upstream();
+        const running = await start([], '', undefined, ['--composition', COMPOSITION!], {
+          liveBaseUrl: model.baseURL,
+          serveArgs: NATIVE,
+        });
+        const supervisor = running.pid;
+        const client = await clientOf(await running.loginUrl(1));
+        const ENTRIES = ['conversation-process', 'nexus-composition'] as const;
+        /** 等預熱的那一對補回來，回 `known` 以外的那一對：下一條新 thread 綁上的就是它（最後用稽核的 `thread` 核對）。 */
+        const warmPair = async (known: readonly number[]): Promise<number[]> => {
+          const pair: number[] = [];
+          for (const name of ENTRIES) {
+            const pids = await settled(supervisor, name, known.length / ENTRIES.length + WARM);
+            const added = pids.filter((pid) => !known.includes(pid));
+            expect(added).toHaveLength(WARM);
+            pair.push(...added);
+          }
+          return pair;
+        };
+
+        const killedPair = await warmPair([]);
+        const killedEvents = await client.openEvents(KILLED);
+        await client.runStart(KILLED, '暗號是藍鯨');
+        expect(replies(await foldTurn(killedEvents))).toEqual(['第 0 次回覆']);
+
+        const otherPair = await warmPair(killedPair);
+        const events = await client.openEvents(OTHER);
+        await client.runStart(OTHER, '暗號是虎鯨');
+        const before = await foldTurn(events);
+        expect(replies(before)).toEqual(['第 1 次回覆']);
+
+        const live = async (): Promise<string[]> => (await liveThreadsOf(running.home)).toSorted();
+        await expect.poll(live, { timeout: 30_000 }).toEqual([KILLED, OTHER].toSorted());
+        const victim = killedPair[ENTRIES.findIndex((name) => name === entry)]!;
+        expect(signalPid(victim, 'SIGKILL')).toBe(true);
+        await expect.poll(live, { timeout: 30_000 }).toEqual([OTHER]);
+        expect(auditOf(running.home, victim)).toMatchObject({
+          role,
+          thread: KILLED,
+          cause: 'crash',
+          signal: 9,
+        });
+
+        // 同一條下行接著講：斷了重連的話，這裡讀到的是結尾。
+        await client.runStart(OTHER, '剛才的暗號是什麼');
+        expect(replies(await foldTurn(events, before))).toEqual(['第 1 次回覆', '第 2 次回覆']);
+        expect(requestFor(model, '剛才的暗號是什麼')).toEqual([
+          expect.stringContaining('暗號是虎鯨'),
+          'assistant:第 1 次回覆',
+          expect.stringContaining('剛才的暗號是什麼'),
+        ]);
+
+        // 換過行程的話前文照樣從日誌灌得回來，所以另外看行程：另一條的那一對活到停機才收。
+        for (const pid of otherPair) expect(auditOf(running.home, pid)).toBeUndefined();
+        signalPid(supervisor, 'SIGTERM');
+        await new Promise((resolve) => running.child.once('exit', resolve));
+        expect(otherPair.map((pid) => auditOf(running.home, pid))).toEqual([
+          expect.objectContaining({ role: 'conversation', thread: OTHER, cause: 'shutdown' }),
+          expect.objectContaining({ role: 'composition', thread: OTHER, cause: 'peer' }),
+        ]);
+      },
+      240_000,
+    );
+
     /**
      * 外掛的工具：建一個檔、然後不返回。純物件、不 import 任何套件（只在執行時載入 node 內建）：home 在暫存目錄，從那裡解析不到 `zod` 與 `@langchain/core`。
      * 檔出現的時候 `tool/call` 已經落盤（工具本體之前先排空這條 thread 的日誌），所以可以看著它殺（耐久檢查點開著時，預設如此）。
