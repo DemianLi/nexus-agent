@@ -14,9 +14,10 @@ ROOT = Path(__file__).resolve().parents[2]
 NATIVE = 'harness/native'
 WORKSPACE = f'{NATIVE}/sandbox-spawner/Cargo.toml'
 HOST = f'{NATIVE}/sandbox-spawner/host/Cargo.toml'
+LIB = f'{NATIVE}/sandbox-spawner/src/lib.rs'
 LINT = 'undocumented_unsafe_blocks'
-# 名字出現就算，不解析屬性：allow、expect、cfg_attr、跨行、rustflags 的 `-A` 都一樣擋。整組 `clippy::restriction` 含這條 lint。
-SILENCER = re.compile(rf'{LINT}|clippy\s*::\s*restriction')
+# 名字出現就算，不解析屬性：allow、expect、cfg_attr、跨行、rustflags 的 `-A` 都一樣擋（命令列上底線也能寫成連字號）。整組 `clippy::restriction` 含這條 lint。
+SILENCER = re.compile(rf'{LINT.replace("_", "[_-]")}|clippy\s*::\s*restriction')
 
 
 def native_files(root: Path) -> list[Path]:
@@ -35,10 +36,9 @@ def problems(root: Path) -> list[str]:
         text = path.read_text(encoding='utf-8')
         if path.name == 'Cargo.toml':
             manifest = tomllib.loads(text)
-            if 'package' in manifest:
-                packages.append(rel)
-                if manifest.get('lints') != {'workspace': True}:
-                    errors.append(f'{rel}：要寫 `[lints]` 與 `workspace = true`')
+            packages.append(rel)
+            if manifest.get('lints') != {'workspace': True}:
+                errors.append(f'{rel}：要寫 `[lints]` 與 `workspace = true`')
         if rel == WORKSPACE:
             level = manifest.get('workspace', {}).get('lints', {}).get('clippy', {}).get(LINT)
             if level != 'deny':
@@ -50,21 +50,24 @@ def problems(root: Path) -> list[str]:
 
 
 class RustLints(unittest.TestCase):
-    def changed(self, rel: str, old: str, new: str) -> list[str]:
-        """真的兩份 Cargo.toml 加一個 `.rs`，把 `rel` 裡的 `old` 換成 `new` 之後的結果。"""
-        files = {rel_: (ROOT / rel_).read_text(encoding='utf-8') for rel_ in (WORKSPACE, HOST)}
-        files[f'{NATIVE}/sandbox-spawner/src/lib.rs'] = 'fn f() {}\n'
-        self.assertIn(old, files[rel])
-        files[rel] = files[rel].replace(old, new, 1)
+    def tree(self, extra: dict[str, str | None]) -> list[str]:
+        """真的兩份 Cargo.toml 加一個 `.rs`，蓋上 `extra`（None 是沒有那個檔）之後的結果。"""
+        files = {rel: (ROOT / rel).read_text(encoding='utf-8') for rel in (WORKSPACE, HOST)}
+        files |= {LIB: 'fn f() {}\n'} | extra
         with TemporaryDirectory() as tmp:
-            write(Path(tmp), files)
+            write(Path(tmp), {rel: text for rel, text in files.items() if text is not None})
             return problems(Path(tmp))
+
+    def changed(self, rel: str, old: str, new: str) -> list[str]:
+        text = (ROOT / rel).read_text(encoding='utf-8')
+        self.assertIn(old, text)
+        return self.tree({rel: text.replace(old, new, 1)})
 
     def test_this_repo_passes(self) -> None:
         self.assertEqual(problems(ROOT), [])
 
     def test_an_unchanged_copy_passes(self) -> None:
-        self.assertEqual(self.changed(WORKSPACE, '', ''), [])
+        self.assertEqual(self.tree({}), [])
 
     def test_a_package_that_does_not_inherit_is_red(self) -> None:
         for rel in (WORKSPACE, HOST):
@@ -72,7 +75,7 @@ class RustLints(unittest.TestCase):
                 self.assertEqual(self.changed(rel, '[lints]\nworkspace = true\n', ''), [f'{rel}：要寫 `[lints]` 與 `workspace = true`'])
 
     def test_a_missing_package_is_red(self) -> None:
-        self.assertEqual(self.changed(HOST, (ROOT / HOST).read_text(encoding='utf-8'), ''), [f'{HOST}：找不到這個 package'])
+        self.assertEqual(self.tree({HOST: None}), [f'{HOST}：找不到這個 package'])
 
     def test_a_weaker_level_is_red(self) -> None:
         for line in (f'{LINT} = "warn"', f'{LINT} = "allow"', ''):
@@ -91,23 +94,26 @@ class RustLints(unittest.TestCase):
             '#![allow(clippy::restriction)]',
         ):
             with self.subTest(attribute=attribute):
-                errors = self.changed(f'{NATIVE}/sandbox-spawner/src/lib.rs', 'fn f', f'{attribute}\nfn f')
+                errors = self.tree({LIB: f'{attribute}\nfn f() {{}}\n'})
                 self.assertEqual(len(errors), 1, errors)
                 self.assertIn('src/lib.rs：不能提到', errors[0])
 
     def test_silencing_it_in_the_cargo_config_is_red(self) -> None:
-        with TemporaryDirectory() as tmp:
-            write(Path(tmp), {
-                WORKSPACE: (ROOT / WORKSPACE).read_text(encoding='utf-8'),
-                HOST: (ROOT / HOST).read_text(encoding='utf-8'),
-                f'{NATIVE}/sandbox-spawner/.cargo/config.toml': f'[build]\nrustflags = ["-Aclippy::{LINT}"]\n',
-            })
-            errors = problems(Path(tmp))
-        self.assertEqual(len(errors), 1, errors)
-        self.assertIn('.cargo/config.toml：不能提到', errors[0])
+        for name in (LINT, LINT.replace('_', '-')):
+            with self.subTest(name=name):
+                errors = self.tree({f'{NATIVE}/sandbox-spawner/.cargo/config.toml': f'[build]\nrustflags = ["-Aclippy::{name}"]\n'})
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn('.cargo/config.toml：不能提到', errors[0])
+
+    def test_a_new_package_must_inherit_too(self) -> None:
+        errors = self.tree({f'{NATIVE}/sandbox-spawner/third/Cargo.toml': '[package]\nname = "third"\n'})
+        self.assertEqual(errors, [f'{NATIVE}/sandbox-spawner/third/Cargo.toml：要寫 `[lints]` 與 `workspace = true`'])
+
+    def test_build_output_is_not_read(self) -> None:
+        self.assertEqual(self.tree({f'{NATIVE}/sandbox-spawner/target/debug/build/out.rs': f'#![allow(clippy::{LINT})]\n'}), [])
 
     def test_other_lints_may_still_be_allowed(self) -> None:
-        self.assertEqual(self.changed(f'{NATIVE}/sandbox-spawner/src/lib.rs', 'fn f', '#[allow(clippy::disallowed_methods)]\nfn f'), [])
+        self.assertEqual(self.tree({LIB: '#[allow(clippy::disallowed_methods)]\nfn f() {}\n'}), [])
 
 
 if __name__ == '__main__':
