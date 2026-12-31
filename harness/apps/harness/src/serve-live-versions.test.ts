@@ -340,7 +340,13 @@ describe('活著的設定版本（#1442）', () => {
     for (const row of snapshot.rows) {
       expect(Object.keys(row).sort(), row.id).toEqual(['id', 'module', 'running', 'saved', 'sync']);
     }
-    expect(Object.keys(snapshot).sort()).toEqual(['generatedAt', 'rows', 'summary', 'version']);
+    expect(Object.keys(snapshot).sort()).toEqual([
+      'generatedAt',
+      'rows',
+      'runningJournalSeq',
+      'summary',
+      'version',
+    ]);
   }, 60_000);
 
   it('落盤關掉的啟動：不取鍵、不建鍵檔、快照照舊沒有 live', async () => {
