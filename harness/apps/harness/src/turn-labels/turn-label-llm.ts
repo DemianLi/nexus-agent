@@ -28,6 +28,14 @@
  * 最後仍失敗只講一聲，不另排重送，那一題留成未標記，可以補標。
  * 送之前與寫之前都查一次那一題要不要貼（`./turn-label-events.ts` 的 `needsLabel`），不要就不送、不寫，所以重跑（補標）是冪等的。
  *
+ * ## 補貼（[#4657](https://github.com/DemianLi/nexus-agent/issues/4657)）
+ *
+ * 補貼的名單在按下的那一刻就定了（`./label-backfill-job.ts`），這裡照給的 `turnSeq` 一題一題做：
+ *
+ * - **新題先走**：同一份日誌裡一題排一格，新題收尾時把正在做的那一題中止（{@link TurnLabelAttachment.backfill}）；
+ *   別的對話的新題在等名額時也一樣（`./label-slots.ts`）。中止的那一題排到新題後面重做，不算失敗。
+ * - 排名額不設時限：讓路讓多久都等。送出之後的時限照 `timeoutMs`。
+ *
  * ## 重貼
  *
  * 模型貼的 `other`、沒有人工更正、貼完之後清單新增或恢復過主題的題目，補標時再送一次，寫第二顆 `turn/label`。「答了沒」沿用原來的。
@@ -69,7 +77,8 @@ import type { TurnLabelStatus, TurnTopicList } from '@nexus/wire';
 import type { TitleModel } from '../session-title-llm.js';
 import { TURN_LABEL_LLM_PLUGIN_NAME } from '../settings/turn-label-llm.js';
 import type { TurnLabelLlmConfig } from '../settings/turn-label-llm.js';
-import { acquireLabelSlot } from './label-slots.js';
+import { acquireLabelSlot, whenLiveWaits } from './label-slots.js';
+import type { LabelSlot } from './label-slots.js';
 import { readTurnTopics } from './topic-list.js';
 import { effectiveTurnLabels, needsLabel, topicFields } from './turn-label-events.js';
 
@@ -297,13 +306,22 @@ export interface TurnLabelLlmOptions {
 /** 一次分類的結果。 */
 export type LabelOutcome = 'labeled' | 'skipped' | 'failed';
 
+/** 補貼的一題。 */
+export interface BackfillTurn {
+  /** 按下那一刻的 `addedVersion`：之後清單又多了主題也不多送。 */
+  readonly addedVersion: number | undefined;
+  /** 同一份日誌有新題要貼時中止。 */
+  readonly preempt: AbortSignal;
+}
+
 /**
  * 替一題貼標籤：排名額、讀主題清單、送、寫。行為見檔頭。
  *
  * @param log - root 那一份。
  * @param turn - {@link labelableTurns} 讀出來的一題。
  * @param signal - 拆掉時中止。
- * @returns `skipped`：不用貼、`maxInputBytes` 小到問題留不下、或排不到名額；`failed`：模型失敗或回的東西不收。
+ * @param backfill - 給了就是補貼：不設排隊時限，讓新題先走。
+ * @returns `yielded`：讓給新題了或被中止，沒有結果，要重做（只有補貼會有）。`skipped`：不用貼、`maxInputBytes` 小到問題留不下、或排不到名額；`failed`：模型失敗或回的東西不收。
  */
 export async function labelTurn(
   options: TurnLabelLlmOptions,
@@ -311,24 +329,74 @@ export async function labelTurn(
   turn: LabelableTurn,
   signal: AbortSignal,
   warn: (message: string) => void,
-): Promise<LabelOutcome> {
+): Promise<LabelOutcome>;
+export async function labelTurn(
+  options: TurnLabelLlmOptions,
+  log: SessionLog,
+  turn: LabelableTurn,
+  signal: AbortSignal,
+  warn: (message: string) => void,
+  backfill: BackfillTurn,
+): Promise<LabelOutcome | 'yielded'>;
+export async function labelTurn(
+  options: TurnLabelLlmOptions,
+  log: SessionLog,
+  turn: LabelableTurn,
+  outer: AbortSignal,
+  warn: (message: string) => void,
+  backfill?: BackfillTurn,
+): Promise<LabelOutcome | 'yielded'> {
   // 不看清單就知道不用貼的（有人工更正、或貼到了主題），不必排名額。
   if (!needsLabel(log.events, turn.turnSeq, Number.MAX_SAFE_INTEGER)) return 'skipped';
-  const queue = deadline(signal, options.config.timeoutMs, 'TURN_LABEL_QUEUE_TIMEOUT');
+  const { maxConcurrent, timeoutMs } = options.config;
+  if (backfill === undefined) {
+    const queue = deadline(outer, timeoutMs, 'TURN_LABEL_QUEUE_TIMEOUT');
+    let slot;
+    try {
+      slot = await acquireLabelSlot(options.home, maxConcurrent, queue.signal);
+    } catch (error) {
+      if (!outer.aborted)
+        warn(`第 ${String(turn.turnSeq)} 顆的分類排不到名額，跳過：${String(error)}`);
+      return 'skipped';
+    } finally {
+      queue[Symbol.dispose]();
+    }
+    return classify(options, log, turn, slot, outer, warn);
+  }
+  const crowded = new AbortController();
+  const signal = AbortSignal.any([outer, backfill.preempt, crowded.signal]);
   let slot;
   try {
-    slot = await acquireLabelSlot(options.home, options.config.maxConcurrent, queue.signal);
+    slot = await acquireLabelSlot(options.home, maxConcurrent, signal, undefined, 'background');
   } catch (error) {
-    if (!signal.aborted)
-      warn(`第 ${String(turn.turnSeq)} 顆的分類排不到名額，跳過：${String(error)}`);
-    return 'skipped';
-  } finally {
-    queue[Symbol.dispose]();
+    if (signal.aborted) return 'yielded';
+    warn(`第 ${String(turn.turnSeq)} 顆的分類排不到名額：${String(error)}`);
+    return 'failed';
   }
+  const unwatch = whenLiveWaits(options.home, () => crowded.abort());
+  try {
+    const outcome = await classify(options, log, turn, slot, signal, warn, backfill);
+    return outcome !== 'labeled' && signal.aborted ? 'yielded' : outcome;
+  } finally {
+    unwatch();
+  }
+}
+
+/** 拿到名額之後：讀清單、送、寫。`slot` 由這裡還。 */
+async function classify(
+  options: TurnLabelLlmOptions,
+  log: SessionLog,
+  turn: LabelableTurn,
+  slot: LabelSlot,
+  signal: AbortSignal,
+  warn: (message: string) => void,
+  backfill?: BackfillTurn,
+): Promise<LabelOutcome> {
   const bound = deadline(signal, options.config.timeoutMs, 'TURN_LABEL_TIMEOUT');
   try {
     const topics = await readTurnTopics(options.home);
-    if (!needsLabel(log.events, turn.turnSeq, topics.addedVersion)) return 'skipped';
+    const addedVersion = backfill === undefined ? topics.addedVersion : backfill.addedVersion;
+    if (!needsLabel(log.events, turn.turnSeq, addedVersion)) return 'skipped';
     const framed = frameTurn(topics, turn.question, turn.answer, options.config.maxInputBytes);
     if (framed === undefined) {
       warn(`第 ${String(turn.turnSeq)} 顆的問題在 maxInputBytes 內一個字都留不下，不分類`);
@@ -367,8 +435,7 @@ export async function labelTurn(
       throw new Error(`分類模型沒有正常收尾：finish_reason 是 ${String(finish)}`);
     if ((reply.tool_calls?.length ?? 0) > 0) throw new Error('分類模型要求呼叫工具，只收文字');
     const label = labelFromOutput(reply.text, topics);
-    if (signal.aborted || !needsLabel(log.events, turn.turnSeq, topics.addedVersion))
-      return 'skipped';
+    if (signal.aborted || !needsLabel(log.events, turn.turnSeq, addedVersion)) return 'skipped';
     const previous = effectiveTurnLabels(log.events).get(turn.turnSeq);
     log.append(
       'turn/label',
@@ -391,11 +458,11 @@ export async function labelTurn(
   }
 }
 
-/** 補標一份日誌的結果。 */
-export interface BackfillCounts {
-  readonly labeled: number;
-  readonly skipped: number;
-  readonly failed: number;
+/** 交給一份日誌補貼的題目：按下那一刻定的，這裡只會少做、不會多做。 */
+export interface BackfillOrder {
+  readonly turnSeqs: readonly number[];
+  /** 按下那一刻清單的 `addedVersion`；從沒新增過就沒有。 */
+  readonly addedVersion?: number;
 }
 
 /**
@@ -409,13 +476,15 @@ export interface TurnLabelAttachment {
    */
   readonly halt: () => void;
   /**
-   * 補標：`turn/start` 的 `time` 落在 `[from, to)` 之內、還沒有標籤或該重貼的題目，一題一題送。
+   * 補貼：照 `order` 一題一題做，一題有了結果就叫 `onTurn`。新題收尾時手上那一題中止、排到新題後面重做。
    *
-   * @param from - 含，epoch 毫秒。
-   * @param to - 不含，epoch 毫秒。
-   * @param signal - 中止時手上那一題的分類跟著中止（記成失敗），之後的題目不送。
+   * @param signal - 中止時手上那一題的分類跟著中止、不叫 `onTurn`，之後的不送。
    */
-  readonly backfill: (from: number, to: number, signal?: AbortSignal) => Promise<BackfillCounts>;
+  readonly backfill: (
+    order: BackfillOrder,
+    onTurn: (turnSeq: number, outcome: LabelOutcome) => void,
+    signal: AbortSignal,
+  ) => Promise<void>;
 }
 
 /** 把每輪標籤接到一份日誌上的接法（{@link attachTurnLabels} 綁好設定之後的樣子）。 */
@@ -448,18 +517,6 @@ export function turnLabelRegistry(): {
   };
 }
 
-/** 這一份日誌裡 `turn/start` 的 `time` 在 `[from, to)`（epoch 毫秒）之內、要送分類的題目（補標與 `--dry-run` 共用）。 */
-export function unlabeledTurnsInRange(
-  events: readonly SessionEvent[],
-  from: number,
-  to: number,
-  addedVersion: number | undefined,
-): readonly LabelableTurn[] {
-  return labelableTurns(events).filter(
-    (turn) => turn.time >= from && turn.time < to && needsLabel(events, turn.turnSeq, addedVersion),
-  );
-}
-
 /**
  * 把每輪標籤接到一份 root 日誌上。行為見檔頭。
  *
@@ -485,10 +542,35 @@ export function attachTurnLabels(
     return next;
   };
 
+  /** 排著或在做的新題有幾個；大於 0 時補貼不開始。 */
+  let live = 0;
+  /** 補貼正在做的那一題。 */
+  let preempt: AbortController | undefined;
+
   // 綁在接上這一刻的 context，見 `session-title-llm.ts` 檔頭「在那一輪的 context 之外跑」。
-  const runOutsideTurn = AsyncResource.bind(
-    (turn: LabelableTurn, signal = controller.signal): Promise<LabelOutcome> =>
-      closed ? Promise.resolve('skipped') : labelTurn(options, log, turn, signal, warn),
+  const labelLive = AsyncResource.bind((turn: LabelableTurn): Promise<LabelOutcome> =>
+    closed ? Promise.resolve('skipped') : labelTurn(options, log, turn, controller.signal, warn),
+  );
+  const labelBackfill = AsyncResource.bind(
+    async (
+      turnSeq: number,
+      addedVersion: number | undefined,
+      signal: AbortSignal,
+    ): Promise<LabelOutcome | 'yielded'> => {
+      if (live > 0) return 'yielded';
+      const turn = labelableTurns(log.events).find((each) => each.turnSeq === turnSeq);
+      if (turn === undefined) {
+        warn(`第 ${String(turnSeq)} 顆還沒收尾，補不了`);
+        return 'failed';
+      }
+      preempt = new AbortController();
+      try {
+        const backfill = { addedVersion, preempt: preempt.signal };
+        return await labelTurn(options, log, turn, signal, warn, backfill);
+      } finally {
+        preempt = undefined;
+      }
+    },
   );
 
   const unsubscribe = log.subscribe((event) => {
@@ -497,7 +579,11 @@ export function attachTurnLabels(
       (each) => each.closedAt === event.seq && each.how === 'closed',
     );
     if (turn === undefined) return;
-    void enqueue(() => runOutsideTurn(turn));
+    live += 1;
+    preempt?.abort();
+    void enqueue(() => labelLive(turn)).finally(() => {
+      live -= 1;
+    });
   });
 
   const halt = (): void => {
@@ -514,18 +600,16 @@ export function attachTurnLabels(
   return {
     detach: Object.assign(detach, { busy: () => inFlight > 0 }),
     halt,
-    backfill: (from, to, signal) =>
-      enqueue(async () => {
-        const counts = { labeled: 0, skipped: 0, failed: 0 };
-        const bound =
-          signal === undefined ? controller.signal : AbortSignal.any([controller.signal, signal]);
-        // 清單讀不了就只挑沒標的：每一題在 `labelTurn` 裡記失敗並講原因。
-        const topics = await readTurnTopics(options.home).catch(() => undefined);
-        for (const turn of unlabeledTurnsInRange(log.events, from, to, topics?.addedVersion)) {
-          if (closed || bound.aborted) break;
-          counts[await runOutsideTurn(turn, bound)] += 1;
-        }
-        return counts;
-      }),
+    backfill: async ({ turnSeqs, addedVersion }, onTurn, signal) => {
+      const bound = AbortSignal.any([controller.signal, signal]);
+      for (const turnSeq of turnSeqs) {
+        let outcome: LabelOutcome | 'yielded';
+        do {
+          if (bound.aborted) return;
+          outcome = await enqueue(() => labelBackfill(turnSeq, addedVersion, bound));
+        } while (outcome === 'yielded');
+        onTurn(turnSeq, outcome);
+      }
+    },
   };
 }

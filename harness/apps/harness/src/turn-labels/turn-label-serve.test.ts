@@ -8,14 +8,12 @@
  * **零憑證、零外部連線。**
  */
 
-import type { ServerResponse } from 'node:http';
 import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { listenHttp, replyCompletion, sseChunk } from '../fake-openai.testkit.js';
 import {
   createWireClient,
   TURN_LABEL_CORRECTIONS_PATH,
@@ -28,159 +26,36 @@ import { ACCOUNT_AUDIT_FILE } from '../accounts/account-audit.js';
 import { HARNESS_HOME_ENV } from '../harness-home.js';
 import { FrontForwarder } from '../front-forward.js';
 import { runLabelBackfillCli } from '../label-backfill-cli.js';
-import {
-  bodyLog,
-  fetchWithCookie,
-  loginToServe,
-  serveClient,
-  TIME_CONTEXT_OFF_PATCH_ROWS,
-} from '../fixtures.js';
-import { DEFAULT_LIVE_MODEL_ENTRY, LIVE_API_KEY_ENV } from '../live-model.js';
+import { bodyLog, fetchWithCookie, loginToServe, serveClient } from '../fixtures.js';
+import { LIVE_API_KEY_ENV } from '../live-model.js';
 import { runServe, wireTrustOptions } from '../serve-run.js';
 import type { RunningServe } from '../serve-run.js';
-import { LABEL_BACKFILL_DIR } from './label-backfill-spool.js';
+import { JOB_FILE, LABEL_BACKFILL_DIR } from './label-backfill-job.js';
 import { labelSystemPrompt } from './turn-label-llm.js';
+import {
+  FAKE_KEY,
+  logLines,
+  ofType,
+  patchFor,
+  startEndpoint,
+  threadLogs,
+  until,
+} from './turn-label-serve.fixture.js';
 import { useTempDirs } from '../temp-dirs.testkit.js';
 import { internalThreadPath } from '../wire-handler.js';
 import { OWNER_PRINCIPAL } from '../wire-principal.js';
 
-const FAKE_KEY = 'nvapi-fake-for-loopback-only';
-const MODEL = 'model-a';
-
-interface Seen {
-  readonly label: boolean;
-  readonly system: string;
-}
-
-async function startEndpoint() {
-  const seen: Seen[] = [];
-  let holding = false;
-  let delayMs = 0;
-  let labelReply = '{"topics":["procedure"],"status":"answered"}';
-  const waiting: (() => void)[] = [];
-  const sockets = new Set<ServerResponse>();
-  const { baseUrl, close } = await listenHttp((request, response) => {
-    const chunks: Buffer[] = [];
-    request.on('data', (chunk: Buffer) => chunks.push(chunk));
-    request.on('end', () => {
-      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
-        model?: string;
-        stream?: boolean;
-        messages: { role: string; content: unknown }[];
-      };
-      const first = body.messages[0];
-      const system =
-        first?.role === 'system' && typeof first.content === 'string' ? first.content : '';
-      const label = system === labelSystemPrompt();
-      seen.push({ label, system });
-      sockets.add(response);
-      response.on('close', () => sockets.delete(response));
-      const id = `chatcmpl-${String(seen.length)}`;
-      const reply = (): void => {
-        const text = label ? labelReply : '好';
-        if (body.stream !== true) {
-          replyCompletion(response, { id, model: body.model, content: text });
-          return;
-        }
-        const chunk = (delta: Record<string, unknown>, finish: string | null): string =>
-          sseChunk(
-            { id, model: body.model },
-            { choices: [{ index: 0, delta, finish_reason: finish }] },
-          );
-        response.writeHead(200, { 'content-type': 'text/event-stream' });
-        response.write(chunk({ role: 'assistant', content: text }, null));
-        response.write(chunk({}, 'stop'));
-        response.end('data: [DONE]\n\n');
-      };
-      if (label && holding) waiting.push(reply);
-      else if (label && delayMs > 0) setTimeout(reply, delayMs);
-      else reply();
-    });
-  });
-  return {
-    baseUrl,
-    seen,
-    setLabelReply(text: string): void {
-      labelReply = text;
-    },
-    delayLabels(ms: number): void {
-      delayMs = ms;
-    },
-    holdLabels(): () => void {
-      holding = true;
-      return () => {
-        holding = false;
-        for (const reply of waiting.splice(0)) reply();
-      };
-    },
-    async close() {
-      for (const response of sockets) response.destroy();
-      await close({ closeAllConnections: true });
-    },
-  };
-}
-
-async function until(condition: () => boolean | Promise<boolean>, what: string): Promise<void> {
-  const deadline = Date.now() + 15_000;
-  while (!(await condition())) {
-    if (Date.now() > deadline) throw new Error(`等不到：${what}`);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-}
-
-async function threadLogs(home: string): Promise<string[][]> {
-  const files = await readdir(home, { recursive: true }).catch(() => [] as string[]);
-  const logs: string[][] = [];
-  for (const file of files) {
-    if (!file.endsWith('.jsonl') || file.includes('audit')) continue;
-    const text = await readFile(join(home, file), 'utf8').catch(() => '');
-    logs.push(
-      text
-        .split('\n')
-        .slice(0, -1)
-        .filter((line) => line.length > 0),
-    );
-  }
-  return logs;
-}
-
-async function logLines(home: string): Promise<string[]> {
-  return (await threadLogs(home)).flat();
-}
-
-function ofType(lines: readonly string[], type: string): Record<string, unknown>[] {
-  return lines
-    .map((line) => JSON.parse(line) as Record<string, unknown>)
-    .filter((event) => event['type'] === type);
-}
-
 const { tempDir } = useTempDirs();
+
+async function stored(home: string): Promise<unknown> {
+  return JSON.parse(await readFile(join(home, LABEL_BACKFILL_DIR, JOB_FILE), 'utf8'));
+}
 
 /** serve 在第一次心跳寫完之後才回來（`startBackfillSpool` 等它），所以這時候該有的交件匣已經在了。 */
 async function backfillDirs(home: string): Promise<string[]> {
   return (await readdir(home).catch(() => [] as string[])).filter(
     (name) => name === LABEL_BACKFILL_DIR,
   );
-}
-
-async function patchFor(baseUrl: string, labels: boolean, persistence = true): Promise<string> {
-  const path = join(tempDir('nexus-turn-label-'), 'patch.yml');
-  const lines = [
-    '- id: live-model',
-    '  config:',
-    `    baseUrl: '${baseUrl}'`,
-    '    retryPolicy: { mode: normal, maxRetries: 0 }',
-    `    modelId: '${MODEL}'`,
-    '    maxConcurrentRequests: 1',
-    '    maxWaitMs: 60000',
-    `    models: ${JSON.stringify([{ ...structuredClone(DEFAULT_LIVE_MODEL_ENTRY), id: MODEL }])}`,
-    '- id: thread-title-llm',
-    '  disabled: true',
-    ...(labels ? ['- id: turn-label-llm', '  disabled: false'] : []),
-    ...(persistence ? [] : ['- id: session-persistence', '  disabled: true']),
-  ];
-  await writeFile(path, lines.join('\n') + '\n' + TIME_CONTEXT_OFF_PATCH_ROWS, 'utf8');
-  return path;
 }
 
 describe('輪詢讀 serve 正在寫的日誌', () => {
@@ -231,7 +106,7 @@ describe('serve --live 的每輪標籤', () => {
 
   async function boot(labels: boolean, live = true, persistence = true) {
     endpoint = await startEndpoint();
-    const patch = await patchFor(endpoint.baseUrl, labels, persistence);
+    const patch = await patchFor(tempDir('nx-label-'), endpoint.baseUrl, labels, persistence);
     running = (await runServe({
       argv: ['--port', '0', ...(live ? ['--live'] : []), '--patch', patch],
       log: bodyLog(logged),
@@ -392,7 +267,7 @@ describe('serve --live 的每輪標籤', () => {
     expect(await logLines(home)).toHaveLength(before);
   }, 60_000);
 
-  it('補標做到一半時 serve 收尾：手上那一題中止、不再送下一題，請求放回交件匣，收尾不等端點', async () => {
+  it('補標做到一半時 serve 收尾：手上那一題中止、不再送下一題，工作留著，收尾不等端點', async () => {
     const { client, fake, home } = await boot(true);
     fake.setLabelReply('不是 JSON');
     for (const [index, thread] of ['close-a', 'close-b'].entries()) {
@@ -426,9 +301,7 @@ describe('serve --live 的每輪標籤', () => {
       await serve.close();
       expect(Date.now() - started).toBeLessThan(5000);
       expect(fake.seen.filter((each) => each.label).length).toBe(labelsAtClose);
-      const left = await readdir(join(home, LABEL_BACKFILL_DIR));
-      expect(left.filter((name) => name.endsWith('.request.json'))).toHaveLength(1);
-      expect(left.filter((name) => name.endsWith('.result.json'))).toEqual([]);
+      expect(await stored(home)).toMatchObject({ state: 'running' });
       expect(await cli).toBe(1);
       expect(err).toEqual([expect.stringMatching(/^serve 不在收件了/u)]);
     } finally {
@@ -461,7 +334,7 @@ describe('serve --live 的每輪標籤', () => {
     fake.setLabelReply('{"topics":["policy"],"status":"answered"}');
   }
 
-  it('補標排在同一條 thread 還在飛的即時分類後面時 serve 收尾：不等那一題，收尾不到 5 秒、請求放回', async () => {
+  it('補標排在同一條 thread 還在飛的即時分類後面時 serve 收尾：不等那一題，收尾不到 5 秒、工作留著', async () => {
     const { client, fake, home } = await boot(true);
     await unlabeled(client, fake, home, ['live-a'], 1);
     // 第二題的即時分類到了端點、一直不回；補標排在它後面。
@@ -478,10 +351,13 @@ describe('serve --live 的每輪標籤', () => {
       env: { [HARNESS_HOME_ENV]: home },
       printer: { log: () => undefined, error: (line) => void err.push(line) },
     });
-    const dir = join(home, LABEL_BACKFILL_DIR);
     await until(
-      async () => (await readdir(dir)).some((name) => name.endsWith('.running.json')),
-      '交件匣認領補標',
+      () =>
+        stored(home).then(
+          () => true,
+          () => false,
+        ),
+      '補標開成工作',
     );
     await new Promise((resolve) => setTimeout(resolve, 300));
     const labelsAtClose = fake.seen.filter((each) => each.label).length;
@@ -492,9 +368,7 @@ describe('serve --live 的每輪標籤', () => {
       await serve.close();
       expect(Date.now() - started).toBeLessThan(5000);
       expect(fake.seen.filter((each) => each.label).length).toBe(labelsAtClose);
-      const left = await readdir(dir);
-      expect(left.filter((name) => name.endsWith('.request.json'))).toHaveLength(1);
-      expect(left.filter((name) => name.endsWith('.result.json'))).toEqual([]);
+      expect(await stored(home)).toMatchObject({ state: 'running' });
       expect(await cli).toBe(1);
       expect(err).toEqual([expect.stringMatching(/^serve 不在收件了/u)]);
     } finally {
@@ -532,7 +406,7 @@ describe('serve --live 的每輪標籤', () => {
     const socketDir = await mkdtemp(join(tmpdir(), 'nx-'));
     const socket = join(socketDir, 's');
     running = (await runServe({
-      argv: ['--live', '--patch', await patchFor(fake.baseUrl, true)],
+      argv: ['--live', '--patch', await patchFor(tempDir('nx-label-'), fake.baseUrl, true)],
       log: bodyLog(logged),
       env: {},
       conversation: {
@@ -552,13 +426,15 @@ describe('serve --live 的每輪標籤', () => {
     await unlabeled(client, fake, home, ['pt-a'], 3);
     const release = fake.holdLabels();
     const before = fake.seen.filter((each) => each.label).length;
+    const turnSeqs = ofType(await logLines(home), 'turn/start').map((event) => event['seq']);
+    expect(turnSeqs).toHaveLength(3);
     const front = new AbortController();
     const posted = forwarder
       .forward(
         new Request(`http://localhost${internalThreadPath('pt-a', 'label-backfill')}`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ from: 0, to: Date.now() + 60_000 }),
+          body: JSON.stringify({ turnSeqs }),
           signal: front.signal,
         }),
         socket,
@@ -595,7 +471,7 @@ describe('serve --live 的每輪標籤', () => {
     endpoint = await startEndpoint();
     const socketDir = await mkdtemp(join(tmpdir(), 'nx-'));
     running = (await runServe({
-      argv: ['--live', '--patch', await patchFor(endpoint.baseUrl, true)],
+      argv: ['--live', '--patch', await patchFor(tempDir('nx-label-'), endpoint.baseUrl, true)],
       log: bodyLog(logged),
       env: {},
       conversation: {

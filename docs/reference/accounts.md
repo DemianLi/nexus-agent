@@ -23,7 +23,7 @@
 | `/threads/<id>/log` | 不可 | 可 | 可 |
 | `/auth/password` | 可 | 可 | 可 |
 | `/auth/accounts` 和它底下 | 不可 | 可 | 可 |
-| `/admin/turn-topics`、`/admin/turn-label-corrections` | 不可 | 可 | 可 |
+| `/admin/turn-topics`、`/admin/turn-label-corrections`、`/admin/label-backfill` 和它底下 | 不可 | 可 | 可 |
 | `/admin/conversation-search` 和它底下、`/admin/conversation-history` | 不可 | 可 | 可 |
 | `/admin/usage-stats` | 不可 | 可 | 可 |
 | `/admin/mcp-servers` | 不可 | 不可 | 可 |

@@ -60,15 +60,7 @@ export type AccountAuditRecord =
       readonly topics?: readonly string[];
       readonly status?: TurnLabelStatus;
     } & TurnLabelActor)
-  | {
-      readonly event: 'turn_label_backfill';
-      /** `[from, to)`，epoch 毫秒。 */
-      readonly from: number;
-      readonly to: number;
-      readonly dryRun: boolean;
-      readonly threads: number;
-      readonly requests: number;
-    }
+  | LabelBackfillRecord
   | ConversationReadRecord
   | LogDownloadRecord
   | McpControlRecord;
@@ -131,6 +123,37 @@ export type LogDownloadRecord = {
   readonly threadId: string;
   readonly bytes: number;
 } & ({ readonly by: string; readonly byLoginId: string } | { readonly byHostOwner: true });
+
+/**
+ * 補貼標籤（#4657）：開始、停止、結束各一筆，同一份的 `jobId` 一樣，serve 重啟接著做也不換。`from`、`to` 是 `[from, to)`，epoch 毫秒，
+ * `null` 是那一頭不限。停止與結束當下寫不進去、之後補記的有 `occurredAt`（發生的時刻，epoch 毫秒）。`dry-run` 是命令列的試算，沒有送。
+ */
+export type LabelBackfillRecord = {
+  readonly event: 'turn_label_backfill';
+  readonly occurredAt?: number;
+} & (
+  | ({
+      readonly action: 'start' | 'dry-run';
+      readonly jobId: string;
+      readonly from: number | null;
+      readonly to: number | null;
+      readonly threads: number;
+      readonly requests: number;
+    } & LabelBackfillActor)
+  | ({ readonly action: 'stop'; readonly jobId: string } & LabelBackfillActor)
+  | {
+      readonly action: 'end';
+      readonly jobId: string;
+      readonly outcome: 'done' | 'stopped';
+      readonly labeled: number;
+      readonly skipped: number;
+      readonly failed: number;
+      readonly deleted: number;
+    }
+);
+
+/** 管理網頁上的是帳號；命令列沒有帳號，記 `byHostOwner`。 */
+type LabelBackfillActor = TurnLabelActor | { readonly byHostOwner: true };
 
 /**
  * 每輪標籤的寫入（#3950）是誰做的：`by`、`byLoginId` 同 {@link AccountChangeActor}，只是沒有被動的帳號。

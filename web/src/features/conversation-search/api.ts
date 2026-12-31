@@ -36,7 +36,13 @@ export type SearchFailure =
 
 export type Result<T> =
   | { readonly kind: 'ok'; readonly value: T }
-  | { readonly kind: 'failed'; readonly failure: SearchFailure; readonly message?: string };
+  | {
+      readonly kind: 'failed';
+      readonly failure: SearchFailure;
+      readonly message?: string;
+      /** server 回的整份本文；連不上就沒有。 */
+      readonly body?: unknown;
+    };
 
 const ERROR_FAILURE: Readonly<Record<string, SearchFailure>> = {
   invalid: 'invalid',
@@ -84,6 +90,7 @@ export async function send<T>(
       STATUS_FAILURE[response.status] ??
       'failed',
     ...(typeof message === 'string' && { message }),
+    body: answer,
   };
 }
 

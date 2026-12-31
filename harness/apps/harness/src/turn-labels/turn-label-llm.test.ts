@@ -3,14 +3,14 @@
  * 一律用假模型，零外部連線。
  */
 
-import { chmod, mkdir, readdir, readFile, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, stat, utimes, writeFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 
 import { AIMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import { noteStreamFailure, SessionLog, toLoggedMessage } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { conversationWriteRoots } from '../process-launcher.js';
 import {
@@ -19,8 +19,13 @@ import {
 } from '../settings/turn-label-llm.js';
 import type { TurnLabelLlmConfig } from '../settings/turn-label-llm.js';
 import { useTempDirs } from '../temp-dirs.testkit.js';
-import { acquireLabelSlot, labelSlotsDir, SLOT_LEASE_MS } from './label-slots.js';
-import { createTurnTopicStore, DEFAULT_TURN_TOPICS, TURN_TOPICS_FILE } from './topic-list.js';
+import { acquireLabelSlot, labelSlotsDir, SLOT_LEASE_MS, whenLiveWaits } from './label-slots.js';
+import {
+  createTurnTopicStore,
+  DEFAULT_TURN_TOPICS,
+  readTurnTopics,
+  TURN_TOPICS_FILE,
+} from './topic-list.js';
 import { effectiveTurnLabels, labelTopics, needsLabel } from './turn-label-events.js';
 import {
   attachTurnLabels,
@@ -30,10 +35,9 @@ import {
   labelSystemPrompt,
   labelTurn,
   turnLabelRegistry,
-  unlabeledTurnsInRange,
 } from './turn-label-llm.js';
 import { applyCorrection } from './turn-label-writer.js';
-import type { AttachTurnLabels, LabelModel } from './turn-label-llm.js';
+import type { AttachTurnLabels, LabelModel, TurnLabelAttachment } from './turn-label-llm.js';
 
 const temps = useTempDirs();
 const ROUTE = { provider: 'http://label.test/v1', model: 'nexus-test/label-model' };
@@ -120,6 +124,27 @@ function ask(log: SessionLog, question: string, answer: string): SessionEvent {
   log.append('assistant/message', { message: toLoggedMessage(new AIMessage(answer)) });
   log.append('turn/end', {});
   return start;
+}
+
+/** 照現在的清單挑出該貼的題目，交給補貼，回各數。 */
+async function backfillAll(
+  t: { readonly home: string },
+  { log, attachment }: { readonly log: SessionLog; readonly attachment: TurnLabelAttachment },
+  signal = new AbortController().signal,
+): Promise<{ labeled: number; skipped: number; failed: number }> {
+  const topics = await readTurnTopics(t.home).catch(() => undefined);
+  const turnSeqs = labelableTurns(log.events)
+    .map((turn) => turn.turnSeq)
+    .filter((seq) => needsLabel(log.events, seq, topics?.addedVersion));
+  const counts = { labeled: 0, skipped: 0, failed: 0 };
+  await attachment.backfill(
+    { turnSeqs, ...(topics?.addedVersion !== undefined && { addedVersion: topics.addedVersion }) },
+    (_, outcome) => {
+      counts[outcome] += 1;
+    },
+    signal,
+  );
+  return counts;
 }
 
 describe('線上貼標', () => {
@@ -477,9 +502,9 @@ describe('補標', () => {
     const third = ask(log, '三', '答');
     // 接上之前就已經在日誌裡：線上那一條不貼，只有補標貼。
     const { attachment } = t.open(log);
-    const first = await attachment.backfill(0, Date.now() + 1000);
+    const first = await backfillAll(t, { log, attachment });
     expect(first).toEqual({ labeled: 2, skipped: 0, failed: 0 });
-    expect(await attachment.backfill(0, Date.now() + 1000)).toEqual({
+    expect(await backfillAll(t, { log, attachment })).toEqual({
       labeled: 0,
       skipped: 0,
       failed: 0,
@@ -489,8 +514,6 @@ describe('補標', () => {
       topic: 'data',
       source: 'correction',
     });
-    // 範圍外的不補。
-    expect(await attachment.backfill(0, 1)).toEqual({ labeled: 0, skipped: 0, failed: 0 });
     expect(effectiveTurnLabels(log.events).get(third.seq)?.source).toBe('model');
     await attachment.detach();
   });
@@ -506,7 +529,7 @@ describe('補標', () => {
     const whole = new SessionLog('t');
     fill(whole);
     const reference = once.open(whole).attachment;
-    expect(await reference.backfill(0, Date.now() + 1000)).toEqual({
+    expect(await backfillAll(once, { log: whole, attachment: reference })).toEqual({
       labeled: 3,
       skipped: 0,
       failed: 0,
@@ -523,19 +546,19 @@ describe('補標', () => {
     const seqs = fill(log);
     const { attachment } = t.open(log);
     const stopping = new AbortController();
-    const cut = attachment.backfill(0, Date.now() + 1000, stopping.signal);
+    const cut = backfillAll(t, { log, attachment }, stopping.signal);
     await until(() => t.calls.length === 2);
     stopping.abort();
     const counts = await cut;
-    expect(counts.labeled).toBe(1);
-    expect(counts.labeled + counts.skipped + counts.failed).toBe(2);
+    // 中止的那一題沒有結果，下一次再做。
+    expect(counts).toEqual({ labeled: 1, skipped: 0, failed: 0 });
     await settle();
     // 第三題沒送；已經貼上的那一題留著。
     expect(t.calls).toHaveLength(2);
     expect(labelsOf(log)).toEqual([seqs[0]]);
 
     holdSecond = false;
-    expect(await attachment.backfill(0, Date.now() + 1000)).toEqual({
+    expect(await backfillAll(t, { log, attachment })).toEqual({
       labeled: 2,
       skipped: 0,
       failed: 0,
@@ -556,7 +579,7 @@ describe('補標', () => {
       () => ({
         detach: Object.assign(() => Promise.resolve(), { busy: () => busy }),
         halt: () => void halted.push(name),
-        backfill: () => Promise.resolve({ labeled: 0, skipped: 0, failed: 0 }),
+        backfill: () => Promise.resolve(),
       });
     const kept = registry.wrap(fake('kept'))(new SessionLog('a'), () => undefined);
     const gone = registry.wrap(fake('gone'))(new SessionLog('b'), () => undefined);
@@ -584,25 +607,13 @@ describe('補標', () => {
     await attachment.detach();
   });
 
-  it('範圍含起點、不含終點', () => {
-    const log = new SessionLog('t');
-    const start = ask(log, '一', '答');
-    expect(unlabeledTurnsInRange(log.events, start.time, start.time + 1, undefined)).toMatchObject([
-      { turnSeq: start.seq },
-    ]);
-    expect(unlabeledTurnsInRange(log.events, start.time + 1, start.time + 2, undefined)).toEqual(
-      [],
-    );
-    expect(unlabeledTurnsInRange(log.events, start.time - 1, start.time, undefined)).toEqual([]);
-  });
-
   it('拆掉之後再補標：一題都不碰，各數都是 0', async () => {
     const t = setup(() => stop('{"topics":["general"],"status":"answered"}'));
     const log = new SessionLog('t');
     ask(log, '一', '答');
     const { attachment } = t.open(log);
     await attachment.detach();
-    expect(await attachment.backfill(0, Date.now() + 1000)).toEqual({
+    expect(await backfillAll(t, { log, attachment })).toEqual({
       labeled: 0,
       skipped: 0,
       failed: 0,
@@ -1144,9 +1155,288 @@ describe('多個主題', () => {
   });
 });
 
+describe('新題先走', () => {
+  const GOOD = '{"topics":["general"],"status":"answered"}';
+  const forever = () => new AbortController().signal;
+  const marks = async (home: string) =>
+    (await readdir(labelSlotsDir(home))).filter((name) => name.startsWith('live-'));
+  const background = (home: string, signal: AbortSignal, leaseMs = SLOT_LEASE_MS) =>
+    acquireLabelSlot(home, 1, signal, leaseMs, 'background');
+
+  it('別的對話的新題在等名額：在飛的補貼中止、讓出名額，新題先貼，補貼之後重做、算一次貼上', async () => {
+    const home = temps.tempDir('nx-label-');
+    const asked: string[] = [];
+    let first = true;
+    const t = setup(
+      (call) => {
+        const text = String(call.messages[1]?.content);
+        asked.push(text.includes('舊的') ? '舊的' : '新的');
+        if (!first) return stop(GOOD);
+        first = false;
+        return hang(call);
+      },
+      {},
+      home,
+    );
+    const old = new SessionLog('old');
+    ask(old, '舊的', '答');
+    const running = backfillAll(t, t.open(old));
+    await until(() => asked.length === 1);
+    const fresh = t.open(new SessionLog('fresh'));
+    ask(fresh.log, '新的', '答');
+    await until(() => ofType(fresh.log.events, 'turn/label').length === 1);
+    expect(await running).toEqual({ labeled: 1, skipped: 0, failed: 0 });
+    expect(asked).toEqual(['舊的', '新的', '舊的']);
+    expect(await marks(home)).toEqual([]);
+  });
+
+  it('同一條對話的新題：手上那一題馬上中止，新題排在剩下的補貼前面', async () => {
+    const asked: string[] = [];
+    const t = setup((call) => {
+      asked.push(/"question":"([^"]*)"/u.exec(String(call.messages[1]?.content))![1]!);
+      return asked.length === 1 ? hang(call) : stop(GOOD);
+    });
+    const log = new SessionLog('t');
+    for (const question of ['一', '二', '三']) ask(log, question, '答');
+    const opened = t.open(log);
+    const running = backfillAll(t, opened);
+    await until(() => asked.length === 1);
+    ask(log, '新的', '答');
+    expect(await running).toEqual({ labeled: 3, skipped: 0, failed: 0 });
+    expect(asked).toEqual(['一', '新的', '一', '二', '三']);
+  });
+
+  it('補貼排名額不設時限：讓路超過 timeoutMs 也不會變成失敗', async () => {
+    const t = setup(() => stop(GOOD), { timeoutMs: 300 });
+    const held = await acquireLabelSlot(t.home, 1, AbortSignal.timeout(1000));
+    const log = new SessionLog('t');
+    ask(log, '一', '答');
+    const running = backfillAll(t, t.open(log));
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    await held.release();
+    expect(await running).toEqual({ labeled: 1, skipped: 0, failed: 0 });
+  });
+
+  it('補貼還在排名額時同一條對話有新題：不算失敗，排到新題後面', async () => {
+    const asked: string[] = [];
+    const t = setup((call) => {
+      asked.push(/"question":"([^"]*)"/u.exec(String(call.messages[1]?.content))![1]!);
+      return stop(GOOD);
+    });
+    const held = await acquireLabelSlot(t.home, 1, forever());
+    const log = new SessionLog('t');
+    ask(log, '舊的', '答');
+    const opened = t.open(log);
+    const running = backfillAll(t, opened);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    ask(log, '新的', '答');
+    await held.release();
+    expect(await running).toEqual({ labeled: 1, skipped: 0, failed: 0 });
+    expect(asked).toEqual(['新的', '舊的']);
+    expect(opened.warnings).toEqual([]);
+  });
+
+  it('排在一題新題後面等的時候又來一題新題：兩題都先做', async () => {
+    const asked: string[] = [];
+    let answer = (_: AIMessage): void => undefined;
+    const t = setup((call) => {
+      asked.push(/"question":"([^"]*)"/u.exec(String(call.messages[1]?.content))![1]!);
+      return asked.length === 1 ? new Promise((resolve) => (answer = resolve)) : stop(GOOD);
+    });
+    const log = new SessionLog('t');
+    ask(log, '舊的', '答');
+    const opened = t.open(log);
+    ask(log, '新一', '答');
+    await until(() => asked.length === 1);
+    const stopping = forever();
+    const old = labelableTurns(log.events)[0]!.turnSeq;
+    const running = opened.attachment.backfill({ turnSeqs: [old] }, () => undefined, stopping);
+    ask(log, '新二', '答');
+    answer(await stop(GOOD));
+    await running;
+    expect(asked).toEqual(['新一', '新二', '舊的']);
+  });
+
+  it('剛貼上就來了新題：算貼上，不重做成跳過', async () => {
+    const t = setup(() => stop(GOOD));
+    const log = new SessionLog('t');
+    const start = ask(log, '舊的', '答');
+    const opened = t.open(log);
+    let done = false;
+    log.subscribe((event) => {
+      if (done || event.type !== 'turn/label') return;
+      done = true;
+      queueMicrotask(() => ask(log, '新的', '答'));
+    });
+    const outcomes: unknown[] = [];
+    await opened.attachment.backfill(
+      { turnSeqs: [start.seq] },
+      (...turn) => void outcomes.push(turn),
+      forever(),
+    );
+    expect(outcomes).toEqual([[start.seq, 'labeled']]);
+    // 新題還在貼：等它收完，暫存目錄才刪得掉。
+    await opened.attachment.detach();
+  });
+
+  it('名額目錄建不起來：記失敗、講原因，不會一直重試', async () => {
+    const t = setup(() => stop(GOOD));
+    await writeFile(join(t.home, 'cache'), '擋住目錄');
+    const log = new SessionLog('t');
+    ask(log, '一', '答');
+    const opened = t.open(log);
+    expect(await backfillAll(t, opened)).toEqual({ labeled: 0, skipped: 0, failed: 1 });
+    expect(opened.warnings).toHaveLength(1);
+  });
+
+  it('寫到一半的記號不算有人在等', async () => {
+    const home = temps.tempDir('nx-label-');
+    await mkdir(labelSlotsDir(home), { recursive: true });
+    await writeFile(join(labelSlotsDir(home), 'live-x.y.tmp'), `${String(process.pid)} someone`);
+    await (await background(home, AbortSignal.timeout(500))).release();
+  });
+
+  it('補貼真的失敗還是失敗，不重做', async () => {
+    const t = setup(() => stop('壞掉'));
+    const log = new SessionLog('t');
+    ask(log, '一', '答');
+    expect(await backfillAll(t, t.open(log))).toEqual({ labeled: 0, skipped: 0, failed: 1 });
+    expect(t.calls).toHaveLength(1);
+  });
+
+  it('按下之後清單又多了主題：不照新的重貼，只照按下那一刻的', async () => {
+    const t = setup(() => stop(GOOD));
+    const log = new SessionLog('t');
+    const start = ask(log, '一', '答');
+    log.append(
+      'turn/label',
+      { turnSeq: start.seq, topic: 'other', status: 'answered', topicsVersion: 2 },
+      { ignorable: true },
+    );
+    const store = createTurnTopicStore(t.home);
+    await store.write(1, [...DEFAULT_TURN_TOPICS.topics, { id: 'x', label: '甲' }]);
+    await store.write(2, [...(await store.read()).topics, { id: 'y', label: '乙' }]);
+    const { attachment } = t.open(log);
+    const outcomes: string[] = [];
+    const run = (addedVersion?: number) =>
+      attachment.backfill(
+        { turnSeqs: [start.seq], ...(addedVersion !== undefined && { addedVersion }) },
+        (_, outcome) => void outcomes.push(outcome),
+        forever(),
+      );
+    await run();
+    await run(2);
+    expect(t.calls).toHaveLength(0);
+    await run(3);
+    expect(outcomes).toEqual(['skipped', 'skipped', 'labeled']);
+  });
+
+  it('還沒收尾的題目補不了：記失敗、不送', async () => {
+    const t = setup(() => stop(GOOD));
+    const log = new SessionLog('t');
+    const open = log.append('turn/start', { kind: 'message', text: '還在跑' });
+    const { attachment, warnings } = t.open(log);
+    const outcomes: string[] = [];
+    await attachment.backfill(
+      { turnSeqs: [open.seq] },
+      (_, outcome) => void outcomes.push(outcome),
+      forever(),
+    );
+    expect(outcomes).toEqual(['failed']);
+    expect(t.calls).toEqual([]);
+    expect(warnings).toHaveLength(1);
+  });
+
+  it('有新題在等時，名額空著補貼也不搶；新題拿到之後記號就收掉', async () => {
+    const home = temps.tempDir('nx-label-');
+    const held = await acquireLabelSlot(home, 1, forever());
+    const live = acquireLabelSlot(home, 1, forever());
+    await vi.waitFor(async () => expect(await marks(home)).toHaveLength(1));
+    const second = acquireLabelSlot(home, 1, forever());
+    await vi.waitFor(async () => expect(await marks(home)).toHaveLength(2));
+    const order: string[] = [];
+    const back = background(home, forever()).then((slot) => {
+      order.push('補貼');
+      return slot;
+    });
+    await held.release();
+    const winner = await Promise.race([live, second]);
+    order.push('新題');
+    await winner.release();
+    await (
+      await Promise.all([live, second]).then((slots) => slots.find((s) => s !== winner)!)
+    ).release();
+    order.push('新題');
+    await (await back).release();
+    expect(order).toEqual(['新題', '新題', '補貼']);
+    expect(await marks(home)).toEqual([]);
+  });
+
+  it('馬上拿得到名額的新題不留記號；等不到放棄的也收掉', async () => {
+    const home = temps.tempDir('nx-label-');
+    const held = await acquireLabelSlot(home, 1, forever());
+    expect(await marks(home)).toEqual([]);
+    await expect(acquireLabelSlot(home, 1, AbortSignal.timeout(300))).rejects.toThrow();
+    expect(await marks(home)).toEqual([]);
+    await held.release();
+  });
+
+  it('等的行程死了：記號會過期，補貼不會永遠停著；還活著的記號不收', async () => {
+    const home = temps.tempDir('nx-label-');
+    await mkdir(labelSlotsDir(home), { recursive: true });
+    const mark = join(labelSlotsDir(home), 'live-x');
+    await writeFile(mark, `${String(process.pid)} someone`);
+    await expect(background(home, AbortSignal.timeout(500))).rejects.toThrow();
+    const old = new Date(Date.now() - SLOT_LEASE_MS * 2);
+    await utimes(mark, old, old);
+    await (await background(home, AbortSignal.timeout(2000))).release();
+    expect(await marks(home)).toEqual([]);
+    await writeFile(mark, '2147483646 dead');
+    await (await background(home, AbortSignal.timeout(2000))).release();
+    expect(await marks(home)).toEqual([]);
+  });
+
+  it('新題等得比租約久：記號一直續租，補貼始終搶不到；新題放棄了才輪到', async () => {
+    const home = temps.tempDir('nx-label-');
+    const lease = 1_000;
+    await mkdir(labelSlotsDir(home), { recursive: true });
+    const taken = join(labelSlotsDir(home), '0');
+    await writeFile(taken, `${String(process.pid)} someone`);
+    const giveUp = new AbortController();
+    const live = acquireLabelSlot(home, 1, giveUp.signal, lease).catch(() => undefined);
+    // 名額那一格一直續著，等了好幾個租約，看的只有記號。
+    const until = Date.now() + lease * 2.5;
+    while (Date.now() < until) {
+      const now = new Date();
+      await utimes(taken, now, now);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const [mark] = await marks(home);
+    expect(mark).toBeDefined();
+    const { mtimeMs } = await stat(join(labelSlotsDir(home), mark!));
+    expect(Date.now() - mtimeMs).toBeLessThan(lease);
+    giveUp.abort();
+    await live;
+  });
+
+  it('盯著的只叫一次；不盯了就不再叫', async () => {
+    const home = temps.tempDir('nx-label-');
+    await mkdir(labelSlotsDir(home), { recursive: true });
+    let called = 0;
+    const count = () => void (called += 1);
+    const unwatch = whenLiveWaits(home, count);
+    unwatch();
+    const watching = whenLiveWaits(home, count);
+    await writeFile(join(labelSlotsDir(home), 'live-x'), `${String(process.pid)} someone`);
+    await until(() => called > 0);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(called).toBe(1);
+    watching();
+  });
+});
+
 describe('重貼', () => {
   const OTHER = '{"topics":["nope"],"status":"partial"}';
-  const range = [0, Number.MAX_SAFE_INTEGER] as const;
 
   /** 回答由 `replies` 依序給，用完重複最後一個。 */
   async function labeledOther(...replies: string[]) {
@@ -1169,26 +1459,26 @@ describe('重貼', () => {
   it('新增主題後送一次、答了沒沿用；貼到了之後再按送 0 個', async () => {
     const t = await labeledOther(OTHER, '{"topics":["leave"],"status":"answered"}');
     await t.change(added);
-    expect(await t.attachment.backfill(...range)).toEqual({ labeled: 1, skipped: 0, failed: 0 });
+    expect(await backfillAll(t, t)).toEqual({ labeled: 1, skipped: 0, failed: 0 });
     expect(labels(t.log)[1]).toMatchObject({ topic: 'leave', status: 'partial' });
-    expect(await t.attachment.backfill(...range)).toEqual({ labeled: 0, skipped: 0, failed: 0 });
+    expect(await backfillAll(t, t)).toEqual({ labeled: 0, skipped: 0, failed: 0 });
     expect(t.calls).toHaveLength(2);
   });
 
   it('重貼還是 other：清單沒再新增就不再送，再新增才送', async () => {
     const t = await labeledOther(OTHER);
     await t.change(added);
-    expect((await t.attachment.backfill(...range)).labeled).toBe(1);
-    expect((await t.attachment.backfill(...range)).labeled).toBe(0);
+    expect((await backfillAll(t, t)).labeled).toBe(1);
+    expect((await backfillAll(t, t)).labeled).toBe(0);
     await t.change([...added, { id: 'more', label: '更多' }]);
-    expect((await t.attachment.backfill(...range)).labeled).toBe(1);
+    expect((await backfillAll(t, t)).labeled).toBe(1);
   });
 
   it('送了但失敗的可以再送', async () => {
     const t = await labeledOther(OTHER, '壞掉', '{"topics":["leave"],"status":"answered"}');
     await t.change(added);
-    expect((await t.attachment.backfill(...range)).failed).toBe(1);
-    expect((await t.attachment.backfill(...range)).labeled).toBe(1);
+    expect((await backfillAll(t, t)).failed).toBe(1);
+    expect((await backfillAll(t, t)).labeled).toBe(1);
   });
 
   it('只改名、停用、併入、新增即停用：不送', async () => {
@@ -1204,23 +1494,29 @@ describe('重貼', () => {
       { id: 'off', label: '停', disabled: true },
     ]);
     expect((await t.store.read()).addedVersion).toBeUndefined();
-    expect((await t.attachment.backfill(...range)).labeled).toBe(0);
+    expect((await backfillAll(t, t)).labeled).toBe(0);
     expect(t.calls).toHaveLength(1);
   });
 
-  it.each([
-    ['停用', { disabled: true as const }],
-    ['併入', { mergedInto: 'general' }],
-  ])('%s之後恢復算新增；之後改名不改 addedVersion', async (_, off) => {
+  it('解除合併不算新增：貼成 other 的不會因此全部可以重貼', async () => {
     const t = await labeledOther(OTHER);
     const [first, ...rest] = base;
-    await t.change([{ ...first!, ...off }, ...rest]);
+    await t.change([{ ...first!, mergedInto: 'general' }, ...rest]);
+    await t.change(base);
+    expect((await t.store.read()).addedVersion).toBeUndefined();
+    expect((await backfillAll(t, t)).labeled).toBe(0);
+  });
+
+  it('停用之後恢復算新增；之後改名不改 addedVersion', async () => {
+    const t = await labeledOther(OTHER);
+    const [first, ...rest] = base;
+    await t.change([{ ...first!, disabled: true }, ...rest]);
     await t.change(base);
     const { addedVersion, version } = await t.store.read();
     expect(addedVersion).toBe(version);
     await t.change([{ ...first!, label: '改名' }, ...rest]);
     expect((await t.store.read()).addedVersion).toBe(addedVersion);
-    expect((await t.attachment.backfill(...range)).labeled).toBe(1);
+    expect((await backfillAll(t, t)).labeled).toBe(1);
   });
 
   it('人工更正過的一個都不送', async () => {
@@ -1233,7 +1529,7 @@ describe('重貼', () => {
       by: 'dev',
     });
     await t.change(added);
-    expect(await t.attachment.backfill(...range)).toEqual({ labeled: 0, skipped: 0, failed: 0 });
+    expect(await backfillAll(t, t)).toEqual({ labeled: 0, skipped: 0, failed: 0 });
     expect(t.calls).toHaveLength(1);
   });
 
@@ -1251,7 +1547,7 @@ describe('重貼', () => {
     const start = ask(log, '問', '答');
     await until(() => ofType(log.events, 'turn/label').length === 1);
     await createTurnTopicStore(t.home).write(1, added);
-    const running = attachment.backfill(...range);
+    const running = backfillAll(t, { log, attachment });
     await until(() => release !== undefined);
     applyCorrection(log, { turnSeq: start.seq, topics: ['data'], topicsVersion: 2, by: 'dev' });
     release!();
@@ -1293,7 +1589,11 @@ describe('重貼', () => {
     ask(log, '問', '答');
     await writeFile(join(t.home, TURN_TOPICS_FILE), '{壞');
     const { attachment } = t.open(log);
-    expect(await attachment.backfill(...range)).toEqual({ labeled: 0, skipped: 0, failed: 1 });
+    expect(await backfillAll(t, { log, attachment })).toEqual({
+      labeled: 0,
+      skipped: 0,
+      failed: 1,
+    });
   });
 
   it('needsLabel：版本相等或沒有 addedVersion 不送', () => {

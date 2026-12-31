@@ -48,6 +48,10 @@ const optionsOf = <T extends string>(values: readonly T[], labels: Readonly<Reco
  * @param jump - 從統計的一個題數點過來的：換成一個新的就填好同樣的條件、直接查，日期照它的。
  * @param onSearch - 按了查詢，照現在的日期查。
  * @param onEdit - 改了條件，跟那個題數不是同一件事了：頁面要把 `jump` 拿掉。
+ * @param active - 看得見。
+ * @param revision - 在別的地方改了標籤：`topics` 變了重讀清單；`labels` 變了（題目換了標籤）把查過的那一次照原樣再查一次，
+ *   等看得見才查，因為每一批都會記稽核。
+ * @param besideOther - 條件裡有「其他」而且查到了，擺在結果上面。
  */
 export function ConversationSearch({
   dates,
@@ -57,6 +61,9 @@ export function ConversationSearch({
   jump,
   onSearch,
   onEdit,
+  active,
+  revision,
+  besideOther,
   fetch,
   onSignedOut,
 }: {
@@ -67,6 +74,9 @@ export function ConversationSearch({
   readonly jump: Jump | undefined;
   readonly onSearch: () => void;
   readonly onEdit: () => void;
+  readonly active: boolean;
+  readonly revision: { readonly topics: number; readonly labels: number };
+  readonly besideOther?: ReactNode;
   readonly fetch?: Fetch;
   readonly onSignedOut: () => void;
 }) {
@@ -81,14 +91,16 @@ export function ConversationSearch({
     let mounted = true;
     void readTopics(fetch).then((result) => {
       if (!mounted) return;
-      if (result.kind === 'ok') setTopics(result.value.topics);
-      else if (result.failure === 'signed-out') onSignedOut();
+      if (result.kind === 'ok') {
+        setTopics(result.value.topics);
+        setTopicsError('');
+      } else if (result.failure === 'signed-out') onSignedOut();
       else setTopicsError(`標籤清單讀不到：${failureText(result)}`);
     });
     return () => {
       mounted = false;
     };
-  }, [fetch, onSignedOut]);
+  }, [fetch, onSignedOut, revision.topics]);
   const formatTime = useMemo(() => {
     const format = new Intl.DateTimeFormat('zh-TW', {
       dateStyle: 'short',
@@ -100,11 +112,23 @@ export function ConversationSearch({
 
   const { state, search, more } = useSearch({ fetch, onSignedOut });
   const [target, setTarget] = useState<Target>();
+  /** 最後送的那一次，與那時的標籤是哪一版。 */
+  const sent = useRef<{ readonly again: () => void; readonly labels: number }>(undefined);
   const submit = (wanted: Conditions): void => {
-    if (jump === undefined) return void search(filterOf(wanted, dates()));
-    const filter = { ...filterOf(wanted, jump.dates), askedBefore: jump.askedBefore };
-    void search(filter, jump.expected);
+    const filter =
+      jump === undefined
+        ? filterOf(wanted, dates())
+        : { ...filterOf(wanted, jump.dates), askedBefore: jump.askedBefore };
+    const again = () => void search(filter, jump?.expected);
+    sent.current = { again, labels: revision.labels };
+    again();
   };
+  useEffect(() => {
+    const last = sent.current;
+    if (!active || last === undefined || last.labels === revision.labels) return;
+    sent.current = { ...last, labels: revision.labels };
+    last.again();
+  }, [active, revision.labels]);
   const latest = useRef(submit);
   useLayoutEffect(() => {
     latest.current = submit;
@@ -259,6 +283,7 @@ export function ConversationSearch({
               {state.text}
             </p>
           )}
+          {state.kind === 'ready' && conditions.topics.includes(OTHER_TOPIC_ID) && besideOther}
           {state.kind === 'ready' && (
             <Results
               key={state.searchId}

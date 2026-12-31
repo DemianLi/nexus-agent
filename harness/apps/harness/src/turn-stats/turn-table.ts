@@ -38,7 +38,7 @@ import {
   SessionNotFoundError,
 } from '@nexus/core/session-files';
 import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
-import { resolveTopicIds } from '@nexus/wire';
+import { OTHER_TOPIC_ID, resolveTopicIds } from '@nexus/wire';
 import type { TurnLabelStatus, TurnTopic } from '@nexus/wire';
 
 import { isMissing, orIfAbsent } from '../atomic-file.js';
@@ -61,6 +61,8 @@ import type { DerivedTurn } from './derive-turns.js';
 import { TURN_EXCERPT_CODE_POINTS } from './turn-stats-query.js';
 import type {
   MatchedConversation,
+  TurnBacklogQuery,
+  TurnBacklogReady,
   TurnGroup,
   TurnGrouping,
   TurnOutcome,
@@ -642,6 +644,61 @@ export class TurnTable {
     });
   }
 
+  /**
+   * 該貼標籤的題目，見 `TurnBacklogReady`。
+   *
+   * @param unreadable - 日誌現在讀不了的對話。
+   */
+  backlog(
+    { from, to, addedVersion }: TurnBacklogQuery,
+    unreadable: readonly string[],
+    moment: QueryMoment,
+  ): Omit<TurnBacklogReady, 'state'> {
+    return this.#guard(() => {
+      this.#enter(moment);
+      const rows = this.#db
+        .prepare(
+          `SELECT thread_id, turn_seq, deleted, outcome, raw_status IS NULL AS unlabeled
+             FROM (${TURN_VIEW}) v
+             WHERE asked_at >= :from AND asked_at < :to
+               AND (raw_status IS NULL OR (label_source = 'model' AND topics_version < :added
+                 AND EXISTS (SELECT 1 FROM turn_topics p
+                   WHERE p.turn = v.id AND p.position = 0 AND p.topic = :other)))
+             ORDER BY asked_at DESC, thread_id`,
+        )
+        .all({
+          ':since': sinceOf(moment),
+          ':from': from ?? Number.MIN_SAFE_INTEGER,
+          ':to': Math.min(to ?? moment.asOf, moment.asOf),
+          ':added': addedVersion ?? 0,
+          ':other': OTHER_TOPIC_ID,
+        }) as {
+        thread_id: string;
+        turn_seq: number;
+        deleted: number;
+        outcome: TurnOutcome;
+        unlabeled: number;
+      }[];
+      const broken = new Set(unreadable);
+      const counts = { unlabeled: 0, relabel: 0, deleted: 0, open: 0, unreadable: 0 };
+      const sendable = rows.filter((row) => {
+        const kind =
+          row.deleted === 1
+            ? 'deleted'
+            : row.outcome === 'open'
+              ? 'open'
+              : broken.has(row.thread_id)
+                ? 'unreadable'
+                : row.unlabeled === 1
+                  ? 'unlabeled'
+                  : 'relabel';
+        counts[kind] += 1;
+        return kind === 'unlabeled' || kind === 'relabel';
+      });
+      return { conversations: byConversation(sendable), ...counts };
+    });
+  }
+
   /** 把這一刻在跑的對話與主題的合併放進暫存表。 */
   #enter({ running, topics }: QueryMoment): void {
     this.#db.exec('DELETE FROM temp.running; DELETE FROM temp.topic_now;');
@@ -737,16 +794,7 @@ export class TurnTable {
     const rows = this.#db
       .prepare('SELECT thread_id, turn_seq FROM temp.hits ORDER BY asked_at DESC, thread_id')
       .all() as { thread_id: string; turn_seq: number }[];
-    const seqs = new Map<string, number[]>();
-    for (const row of rows) {
-      const own = seqs.get(row.thread_id);
-      if (own === undefined) seqs.set(row.thread_id, [row.turn_seq]);
-      else own.push(row.turn_seq);
-    }
-    return [...seqs].map(([threadId, turnSeqs]) => ({
-      threadId,
-      turnSeqs: turnSeqs.sort((a, b) => a - b),
-    }));
+    return byConversation(rows);
   }
 
   #rows(refs: readonly TurnRef[], keyword: string | undefined, moment: QueryMoment): TurnRow[] {
@@ -851,6 +899,22 @@ export class TurnTable {
       { sessions_dir: string; cwd: string } | undefined;
     return source?.sessions_dir === this.#options.sessionsDir && source.cwd === this.#options.cwd;
   }
+}
+
+/** 照對話收成一組，對話的先後照第一次出現，題目由小到大。 */
+function byConversation(
+  rows: readonly { readonly thread_id: string; readonly turn_seq: number }[],
+): readonly MatchedConversation[] {
+  const seqs = new Map<string, number[]>();
+  for (const row of rows) {
+    const own = seqs.get(row.thread_id);
+    if (own === undefined) seqs.set(row.thread_id, [row.turn_seq]);
+    else own.push(row.turn_seq);
+  }
+  return [...seqs].map(([threadId, turnSeqs]) => ({
+    threadId,
+    turnSeqs: turnSeqs.sort((a, b) => a - b),
+  }));
 }
 
 /** 不重複的使用者。嵌入身分要嵌入方與使用者代號都一樣才是同一人。 */

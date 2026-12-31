@@ -189,12 +189,39 @@ export interface TurnRowsReady extends TurnStatsCoverage {
   readonly rows: readonly TurnRow[];
 }
 
+/** 補貼標籤的範圍（[#4657](https://github.com/DemianLi/nexus-agent/issues/4657)），看提問的時間，epoch 毫秒。 */
+export interface TurnBacklogQuery {
+  /** 含。 */
+  readonly from?: number;
+  /** 不含；晚於查的那一刻就算到那一刻。 */
+  readonly to?: number;
+  /** 現在清單的 `addedVersion`：貼成 `other`、版本比它舊的要重貼。省略是都不重貼。 */
+  readonly addedVersion?: number;
+}
+
+/**
+ * 該貼標籤的題目：沒有標籤的，與要重貼的（同 `../turn-labels/turn-label-events.ts` 的 `needsLabel`）。
+ * 預覽與真的開始補貼都從這裡拿，畫面上的次數才會跟送出去的一樣。
+ */
+export interface TurnBacklogReady {
+  readonly state: 'ready';
+  /** 送得出去的題目，最近有人問的對話在前；`turnSeqs` 由小到大。 */
+  readonly conversations: readonly MatchedConversation[];
+  /** 送得出去的裡面，還沒有標籤的與要重貼的各幾題。 */
+  readonly unlabeled: number;
+  readonly relabel: number;
+  /** 送不出去的：對話已刪除、還沒收尾、日誌讀不了。一題只算在一格，照這個先後。 */
+  readonly deleted: number;
+  readonly open: number;
+  readonly unreadable: number;
+}
+
 /** 條件不對（日期、關鍵字、數字）。訊息是中文，可以原樣給人看。 */
 export class TurnStatsQueryError extends Error {
   override readonly name = 'TurnStatsQueryError';
 }
 
-/** 一台 serve 一份。兩支都不拋資料面的失敗，回 `unavailable`。 */
+/** 一台 serve 一份。三支都不拋資料面的失敗，回 `unavailable`。 */
 export interface TurnStats {
   /** @throws {@link TurnStatsQueryError} */
   query(query: TurnStatsQuery): Promise<TurnStatsReady | TurnStatsBuilding | TurnStatsUnavailable>;
@@ -208,4 +235,7 @@ export interface TurnStats {
     refs: readonly TurnRef[],
     keyword?: string,
   ): Promise<TurnRowsReady | TurnStatsBuilding | TurnStatsUnavailable>;
+  backlog(
+    query: TurnBacklogQuery,
+  ): Promise<TurnBacklogReady | TurnStatsBuilding | TurnStatsUnavailable>;
 }

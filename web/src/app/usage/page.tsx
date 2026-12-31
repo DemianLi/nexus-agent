@@ -13,6 +13,13 @@ import {
   type DateRange,
   type Jump,
 } from '@/features/conversation-search';
+import {
+  AddTopic,
+  BackfillPanel,
+  TopicManager,
+  useBackfill,
+  type TopicsChange,
+} from '@/features/topic-admin';
 import { STATS_COPY, UsageStats } from '@/features/usage-stats';
 
 type Settings =
@@ -125,7 +132,20 @@ function Tabs({
   const dateField = (choice: DateChoice, onChange: (choice: DateChoice) => void) => (
     <DateField choice={choice} timeZone={timeZone} onChange={onChange} />
   );
-  const shared = { timeZone, onSignedOut, ...(fetch === undefined ? {} : { fetch }) };
+  // 在這一頁改了標籤：`topics` 是清單變了，`labels` 是有題目換了標籤。兩格各自照它重查。
+  const [revision, setRevision] = useState({ topics: 0, labels: 0 });
+  const relabeled = useCallback(
+    () => setRevision((was) => ({ ...was, labels: was.labels + 1 })),
+    [],
+  );
+  const topicsChanged = (change: TopicsChange): void =>
+    setRevision((was) => ({
+      topics: was.topics + 1,
+      labels: was.labels + (change.relabeled ? 1 : 0),
+    }));
+  const access = { onSignedOut, ...(fetch === undefined ? {} : { fetch }) };
+  const backfill = useBackfill({ ...access, onEnded: relabeled });
+  const shared = { timeZone, ...access };
   return (
     <>
       <div role="tablist" aria-label="使用統計的分頁" className="flex shrink-0 gap-1 px-4 pt-3">
@@ -174,6 +194,16 @@ function Tabs({
               active={tab === id}
               dates={range}
               dayOf={(at) => todayIn(timeZone, at)}
+              revision={revision.topics + revision.labels}
+              manage={<TopicManager {...access} onChanged={topicsChanged} />}
+              backfill={(window) => (
+                <BackfillPanel
+                  {...access}
+                  backfill={backfill}
+                  window={window}
+                  formatDay={(at) => todayIn(timeZone, at).replaceAll('-', '/')}
+                />
+              )}
               onOpen={open}
             />
           ) : (
@@ -192,6 +222,9 @@ function Tabs({
               dates={() => rangeOf(searchDates, timeZone, Date.now())}
               accounts={accounts}
               jump={jump}
+              active={tab === id}
+              revision={revision}
+              besideOther={<AddTopic {...access} onChanged={topicsChanged} />}
               onSearch={() =>
                 setView((was) => ({ ...was, searchDates: was.searchDates ?? was.dates }))
               }

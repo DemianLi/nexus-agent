@@ -1,5 +1,5 @@
 export { ConversationSearch } from './search';
-export { readSettings, send } from './api';
+export { readSettings, readTopics, send } from './api';
 export type { Fetch } from './api';
 export { SEARCH_COPY, topicName, UNAVAILABLE_TEXT, unreadableCount } from './copy';
 export { UNLABELED } from './filter';

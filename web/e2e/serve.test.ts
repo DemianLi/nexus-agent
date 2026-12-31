@@ -91,6 +91,30 @@ ${SCRIPT_ROWS}`);
   });
 });
 
+describe('e2eServeInvocation：liveBaseUrl', () => {
+  const live = (liveBaseUrl: string) =>
+    e2eServeInvocation({
+      turns: TURNS,
+      extraRows: '',
+      prepareHome: false,
+      patchPath: PATCH_PATH,
+      env: {},
+      liveBaseUrl,
+    });
+
+  it('本機的假端點：加 --live，patch 只有 live-model 那一列，沒有腳本', () => {
+    const { args, patch } = live('http://127.0.0.1:1234/v1');
+    expect(args).toContain('--live');
+    expect(patch).toContain('baseUrl: "http://127.0.0.1:1234/v1"');
+    expect(patch).not.toContain('cli-script');
+    expect(invoke({}).args).not.toContain('--live');
+  });
+
+  it('不是本機的一律拋，不會打到真的模型', () => {
+    expect(() => live('https://integrate.api.nvidia.com/v1')).toThrow('只准打本機');
+  });
+});
+
 describe('e2eServeInvocation：NEXUS_E2E_COMPOSITION', () => {
   const perThread = { NEXUS_E2E_PROCESS_MODEL: 'per-thread', NEXUS_SUPERVISOR_BIN: SUPERVISOR };
 

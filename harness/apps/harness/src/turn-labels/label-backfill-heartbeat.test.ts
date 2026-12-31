@@ -1,13 +1,14 @@
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import type { SessionStore } from '@nexus/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { HARNESS_HOME_ENV } from '../harness-home.js';
 import { runLabelBackfillCli } from '../label-backfill-cli.js';
 import { useTempDirs } from '../temp-dirs.testkit.js';
-import { LABEL_BACKFILL_DIR, startBackfillSpool } from './label-backfill-spool.js';
+import { LABEL_BACKFILL_DIR } from './label-backfill-job.js';
+import type { LabelBackfill } from './label-backfill-job.js';
+import { startBackfillSpool } from './label-backfill-spool.js';
 
 const heartbeatPause = vi.hoisted(() => {
   const state = {
@@ -111,12 +112,20 @@ afterEach(async () => {
 });
 const POLL_MS = 20;
 
-const EMPTY_STORE = {
-  list: async () => ({ sessions: [], unreadable: [] }),
-  open: async () => {
-    throw new Error('不該讀');
-  },
-} as unknown as SessionStore;
+/** 沒有工作在做、沒有題目要補。 */
+const IDLE = {
+  status: () => ({ enabled: true, job: null }),
+  plan: async () => ({
+    state: 'ready',
+    conversations: [],
+    unlabeled: 0,
+    relabel: 0,
+    deleted: 0,
+    open: 0,
+    unreadable: 0,
+    addedVersion: undefined,
+  }),
+} as unknown as LabelBackfill;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -137,15 +146,11 @@ async function untilSubmittedOrDone(dir: string, done: () => boolean): Promise<v
   }
 }
 
-async function serve(home: string, store: SessionStore = EMPTY_STORE) {
+async function serve(home: string, backfill: LabelBackfill = IDLE) {
   const warnings: string[] = [];
   const stop = await startBackfillSpool({
     home,
-    store,
-    writer: {
-      correct: () => Promise.reject(new Error('不該更正')),
-      backfill: () => Promise.reject(new Error('不該補')),
-    },
+    backfill,
     timeZone: 'UTC',
     audit: { record: async () => undefined, close: async () => undefined },
     warn: (line) => void warnings.push(line),
@@ -208,16 +213,18 @@ describe('交件匣的心跳', () => {
     const listing = new Promise<void>((resolve) => {
       openListing = resolve;
     });
-    const slowStore = {
-      ...EMPTY_STORE,
-      list: async () => {
+    let planning = false;
+    const slow = {
+      ...IDLE,
+      plan: async (...args: Parameters<LabelBackfill['plan']>) => {
+        planning = true;
         await listing;
-        return EMPTY_STORE.list();
+        return IDLE.plan(...args);
       },
-    } as unknown as SessionStore;
-    const { stop } = await serve(home, slowStore);
+    } as unknown as LabelBackfill;
+    const { stop } = await serve(home, slow);
     await writeFile(join(dir, 'x.request.json'), JSON.stringify({ from: 0, to: 1, dryRun: true }));
-    await until(async () => (await readdir(dir)).includes('x.running.json'));
+    await until(async () => planning);
     const { reached, finished } = heartbeatPause.pauseNextHeartbeatWrite();
     await reached;
     await sleep(POLL_MS * 5);

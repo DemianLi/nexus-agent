@@ -219,8 +219,9 @@ import { renameThreadTitle, ThreadTitleInvalidError } from './session-title.js';
 import type { AttachSessionTitleLlm, SessionTitleDetach } from './session-title-llm.js';
 import type { TurnLabelAttachment } from './turn-labels/turn-label-llm.js';
 import {
+  backfillResponse,
   createLocalTurnLabelWriter,
-  parseBackfillInput,
+  parseBackfillOrder,
   parseCorrectionInput,
 } from './turn-labels/turn-label-writer.js';
 import type { TurnLabelWriter } from './turn-labels/turn-label-writer.js';
@@ -1954,6 +1955,18 @@ export class SubagentSessionError extends Error {
     );
     this.name = 'SubagentSessionError';
   }
+}
+
+/**
+ * 一條 thread 讀不了或建不起來是一時的：名額滿、別的寫入者握著、日誌的額度正被別條佔滿，還有剛好在刪除（可能退回來，刪成了由呼叫端再查在不在）。其餘（工作區搬過、日誌壞了或太大……）不改設定、不修檔就一直開不了。
+ */
+function mayOpenLater(error: unknown): boolean {
+  return (
+    error instanceof ThreadCapacityError ||
+    error instanceof ThreadDeletedError ||
+    error instanceof SessionAlreadyOwnedError ||
+    (error instanceof SessionLogTooLargeError && error.reason === 'busy')
+  );
 }
 
 /** 收尾中拒收時的 message。給管理者與接 wire 的人看，使用者看到的文案由客戶端認碼決定（見 `SERVER_CLOSING`）。 */
@@ -5725,12 +5738,12 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     }
     if (match[2] === 'label-backfill' && request.method === 'POST') {
       return request.json().then(
-        async (body: unknown) => {
-          const input = parseBackfillInput(body);
-          if (input === undefined) return new Response('bad request', { status: 400 });
+        (body: unknown) => {
+          const order = parseBackfillOrder(body);
+          if (order === undefined) return new Response('bad request', { status: 400 });
           // 前台不等了（連線斷了）就中止：手上那一題中止、剩下的不送。
-          return json(
-            await turnLabelWriter.backfill(threadId, input.from, input.to, request.signal),
+          return backfillResponse((onTurn) =>
+            turnLabelWriter.backfill(threadId, order, onTurn, request.signal),
           );
         },
         () => new Response('bad request', { status: 400 }),
@@ -5740,8 +5753,8 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * 人工更正與補標的寫者這一側（`turn-labels/turn-label-writer.ts`）：載入那條 thread（不存在、已刪除、子代理的會話、建不起來都當找不到），
-   * 用的期間算一個在飛的請求，閒置逐出不撤它。**權限不在這裡判**：前台驗過才交過來，single 模式是同一個行程裡的直接呼叫，per-thread 是只給主機擁有者的內部路由。
+   * 人工更正與補貼的寫者這一側（`turn-labels/turn-label-writer.ts`）：載入那條 thread。不存在、已刪除、子代理的會話當找不到；
+   * 在但建不起來的，會變的（{@link mayOpenLater}）是 `unavailable`，補貼過一會再試；其餘是 `cannot_open`，再試也一樣。用的期間算一個在飛的請求，閒置逐出不撤它。**權限不在這裡判**：前台驗過才交過來，single 模式是同一個行程裡的直接呼叫，per-thread 是只給主機擁有者的內部路由。
    */
   const turnLabelWriter: TurnLabelWriter = createLocalTurnLabelWriter(async (threadId) => {
     if (closed) return undefined;
@@ -5750,7 +5763,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       access = await accessOfThread(threadId);
     } catch (error: unknown) {
       options.warn?.(`[每輪標籤] thread "${threadId}" 的擁有者讀不了：${errorChain(error)}`);
-      return undefined;
+      return mayOpenLater(error) ? 'unavailable' : 'cannot_open';
     }
     if (access === undefined) return undefined;
     if (closed) return undefined;
@@ -5779,7 +5792,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     } catch (error: unknown) {
       drop();
       options.warn?.(`[每輪標籤] thread "${threadId}" 載入不了：${errorChain(error)}`);
-      return undefined;
+      return mayOpenLater(error) ? 'unavailable' : 'cannot_open';
     }
   });
 
