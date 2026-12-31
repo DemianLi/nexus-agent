@@ -44,7 +44,7 @@ impl HostProc {
     /// 同 [`HostProc::start`]，但宿主的開檔數軟硬上限都是 `limit`：它拉不高，連線到一定數量開檔數就會用完。
     pub fn start_with_open_file_limit(socket: &Path, limit: u64) -> HostProc {
         let mut command = Command::new(host());
-        // SAFETY：fork 之後只呼叫 setrlimit。
+        // SAFETY: 閉包在 fork 之後只呼叫 `setrlimit`，讀的是閉包自己堆疊上的 `rlimit`，不配置記憶體、不拿鎖。
         unsafe {
             command.pre_exec(move || {
                 let rlimit = libc::rlimit {
@@ -138,7 +138,7 @@ impl HostProc {
             .unwrap();
         let stdin = child.stdin.take();
         let stdout = child.stdout.take().unwrap();
-        // SAFETY：只改這個 fd 的狀態旗標。
+        // SAFETY: `F_GETFL`、`F_SETFL` 只收整數；`fd` 由 `stdout` 持有，還開著。
         unsafe {
             let fd = stdout.as_raw_fd();
             libc::fcntl(

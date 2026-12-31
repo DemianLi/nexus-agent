@@ -91,7 +91,7 @@ fn main() {
         if n == 0 {
             log("eof");
             if close_stdout_on_eof {
-                // SAFETY：只關自己的 fd 1，之後不再寫它。
+                // SAFETY: `close` 只收整數。fd 1 關掉之後，這支程式不再寫 stdout。
                 unsafe { libc::close(1) };
                 std::thread::sleep(std::time::Duration::from_secs(1));
             }
@@ -129,7 +129,7 @@ fn main() {
                     if role == "conversation"
                         && deaf_on.as_deref().map(str::as_bytes) == Some(&thread[..])
                     {
-                        // SAFETY：只關自己的 fd 0，之後不再讀它。
+                        // SAFETY: `close` 只收整數。fd 0 關掉之後，這支程式只剩下面的迴圈，不再讀 stdin。
                         unsafe { libc::close(0) };
                         log("deaf");
                         loop {

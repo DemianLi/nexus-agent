@@ -379,7 +379,7 @@ impl HostLink {
 /// （擋住它，前台轉送與心跳都會跟著停）。Unix socket 的 `connect` 不會回 `EINPROGRESS`：成功就是連上了。
 fn connect_nonblocking(path: &std::path::Path) -> std::io::Result<OwnedFd> {
     use std::os::unix::ffi::OsStrExt;
-    // SAFETY：sockaddr_un 是純資料，全零合法。
+    // SAFETY: `sockaddr_un` 只有整數欄位，全零是合法的值。
     let mut addr: libc::sockaddr_un = unsafe { std::mem::zeroed() };
     let bytes = path.as_os_str().as_bytes();
     if bytes.len() >= addr.sun_path.len() || bytes.contains(&0) {
@@ -392,14 +392,14 @@ fn connect_nonblocking(path: &std::path::Path) -> std::io::Result<OwnedFd> {
     for (slot, byte) in addr.sun_path.iter_mut().zip(bytes) {
         *slot = *byte as libc::c_char;
     }
-    // SAFETY：開一條新的 socket，成功就由 OwnedFd 擁有。
+    // SAFETY: `socket` 只收整數，不碰記憶體。
     let raw = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0) };
     if raw < 0 {
         return Err(std::io::Error::last_os_error());
     }
-    // SAFETY：raw 是剛開的、只有這裡擁有的 fd。
+    // SAFETY: `raw` 是 `socket` 剛開成功的，沒有別人持有，交給 `OwnedFd`。
     let fd = unsafe { OwnedFd::from_raw_fd(raw) };
-    // SAFETY：只改這個 fd 的旗標。
+    // SAFETY: 這幾個 `fcntl` 只收整數；`raw` 由 `fd` 持有，還開著。
     let flagged = unsafe {
         let flags = libc::fcntl(raw, libc::F_GETFL);
         libc::fcntl(raw, libc::F_SETFD, libc::FD_CLOEXEC) == 0
@@ -411,7 +411,7 @@ fn connect_nonblocking(path: &std::path::Path) -> std::io::Result<OwnedFd> {
     }
     let len = libc::socklen_t::try_from(std::mem::size_of::<libc::sockaddr_un>())
         .map_err(|_| std::io::Error::other("sockaddr_un 太大"))?;
-    // SAFETY：addr 是一份填好的 sockaddr_un，len 是它的大小。
+    // SAFETY: `addr` 是填好的 `sockaddr_un`，路徑比 `sun_path` 短、後面留著 NUL；`len` 是它的大小，`connect` 只讀它。
     let rc = unsafe { libc::connect(raw, (&addr as *const libc::sockaddr_un).cast(), len) };
     if rc != 0 {
         return Err(std::io::Error::last_os_error());
@@ -483,7 +483,7 @@ pub(crate) mod tests {
         let dir = dir("flags");
         let _listener = UnixListener::bind(dir.join("h.sock")).unwrap();
         let fd = connect_nonblocking(&dir.join("h.sock")).expect("連得上");
-        // SAFETY：只讀這個 fd 的旗標。
+        // SAFETY: `F_GETFL`、`F_GETFD` 沒有指標參數；`fd` 是活著的 `OwnedFd`。
         let (status, descriptor) = unsafe {
             (
                 libc::fcntl(fd.as_raw_fd(), libc::F_GETFL),
