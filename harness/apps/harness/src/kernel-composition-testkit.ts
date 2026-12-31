@@ -180,6 +180,17 @@ export class Composition {
     return this.#exit;
   }
 
+  /** 凍住（SIGSTOP）：已經在跑的寫入停在原地，之後送來的都沒有回覆，直到 {@link kill}。 */
+  freeze(): void {
+    this.#child.kill('SIGSTOP');
+  }
+
+  /** SIGKILL，等它真的結束。凍住的也殺得掉。 */
+  async kill(): Promise<void> {
+    this.#child.kill('SIGKILL');
+    await this.#exit;
+  }
+
   async stop(): Promise<void> {
     if (!this.exited) this.#child.kill('SIGKILL');
     await this.#exit;
