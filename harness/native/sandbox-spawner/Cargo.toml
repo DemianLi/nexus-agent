@@ -2,8 +2,8 @@
 [workspace]
 members = ["host"]
 
-# `unsafe` 靠前提成立才安全；前提不寫下來，改到附近的人不會知道自己打破了它。
 [workspace.lints.clippy]
+# `unsafe` 靠前提成立才安全；前提不寫下來，改到附近的人不會知道自己打破了它。
 undocumented_unsafe_blocks = "deny"
 
 [package]
