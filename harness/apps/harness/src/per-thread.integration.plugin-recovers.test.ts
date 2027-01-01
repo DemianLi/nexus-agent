@@ -1,0 +1,79 @@
+/**
+ * per-thread 整合測試：攔工具的列啟動時壞、之後修好又壞，對照快照跟著對話行程的結果走，不用重啟
+ * （[#4782](https://github.com/DemianLi/nexus-agent/issues/4782)）。怎麼起、什麼時候跳過見 `per-thread.fixture.ts`。
+ */
+
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import { COMPOSITION_MODES, replies, SUPERVISOR, turn, usePerThread } from './per-thread.fixture.js';
+import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
+import type { PluginSnapshot } from './plugin-snapshot.js';
+import { serviceRowsPatch } from './service-rows.fixture.js';
+import type { ServiceRow } from './service-rows.fixture.js';
+
+const { start, clientOf, temps } = usePerThread();
+
+const LATE: ServiceRow = { id: 'row-gate', restricts: true, failsLate: 'source' };
+const APPLY: ServiceRow = { id: 'row-gate', restricts: true, failsApply: true };
+
+async function serve(row: ServiceRow, composition: boolean) {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'nexus-per-thread-recovers-')));
+  temps.trackTemp(dir);
+  const fixed = join(dir, 'fixed');
+  const running = await start(
+    [{ content: '開起來了。' }],
+    serviceRowsPatch(dir, [{ ...row, fixedBy: fixed }]),
+    undefined,
+    [],
+    { dir, composition },
+  );
+  const client = await clientOf(await running.loginUrl(1));
+  return {
+    running,
+    fix: () => writeFile(fixed, ''),
+    breakAgain: () => rm(fixed),
+    /** 開一條對話、講一句；被拒是 `false`。 */
+    async opens(thread: string): Promise<boolean> {
+      const state = await turn(client, thread, '你好').catch((error: unknown) => {
+        expect(error).toMatchObject({ name: 'WireRejectedError' });
+        return undefined;
+      });
+      if (state === undefined) return false;
+      expect(replies(state)).toContain('開起來了。');
+      return true;
+    },
+    async saved(): Promise<string | undefined> {
+      const text = await readFile(join(running.home, PLUGIN_SNAPSHOT_FILE_NAME), 'utf8');
+      return (JSON.parse(text) as PluginSnapshot).rows.find(({ id }) => id === 'row-gate')?.saved
+        .state;
+    },
+  };
+}
+
+describe.skipIf(SUPERVISOR === undefined)('per-thread：攔截的列修好、又壞（#4782）', () => {
+  describe.each(COMPOSITION_MODES)('組合模式 %s', (composition) => {
+    it.each([
+      ['組 thread 時才掉', LATE],
+      ['apply 因外部原因失敗', APPLY],
+    ])(
+      '%s：壞是 dropped，修好後開得了一條就是 mounted，又壞之後第一條被拒就是 dropped',
+      async (_, row) => {
+        const { fix, breakAgain, opens, saved } = await serve(row, composition);
+        expect(await opens('thread-a')).toBe(false);
+        expect(await saved()).toBe('dropped');
+        await fix();
+        // 修好前就起的預熱行程可能還是開不了，最多試到它換掉。
+        await expect.poll(() => opens(`thread-b-${String(Date.now())}`), { timeout: 60_000 }).toBe(true);
+        await expect.poll(saved, { timeout: 10_000 }).toBe('mounted');
+        await breakAgain();
+        await expect.poll(() => opens(`thread-c-${String(Date.now())}`), { timeout: 60_000 }).toBe(false);
+        await expect.poll(saved, { timeout: 10_000 }).toBe('dropped');
+      },
+      180_000,
+    );
+  });
+});
