@@ -141,7 +141,6 @@ impl McpPort {
         }
     }
 
-    #[cfg(test)]
     pub(super) fn approvals(&self) -> &Approvals {
         &self.approvals
     }

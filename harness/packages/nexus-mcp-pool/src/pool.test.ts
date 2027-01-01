@@ -120,6 +120,11 @@ describe('池的鍵', () => {
     expect(poolKey(changed, true)).toBe(poolKey(base, true));
   });
 
+  it('只改 repeatable：同一份', () => {
+    const changed = serverConfig({ ...base, repeatable: ['x'] });
+    expect(poolKey(changed, true)).toBe(poolKey(base, true));
+  });
+
   it('改連線設定、改 serverName、elicitation 旗標不同：各一份', () => {
     const args = serverConfig({
       ...base,

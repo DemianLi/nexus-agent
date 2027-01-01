@@ -35,7 +35,7 @@ import type {
 } from '@nexus/tools';
 import { z } from 'zod';
 import { SERVER_NAME_PATTERN, publicToolName } from './names.js';
-import { mcpApprovalRules, mcpApprovalSchema, unknownExempt } from './approval.js';
+import { mcpApprovalRules, mcpApprovalSchema, unknownExempt, unlisted } from './approval.js';
 import {
   attemptsOn,
   callFailureOf,
@@ -306,6 +306,10 @@ export const mcpConfigSchema = z.strictObject({
    * （server 自己公告的名字）。
    */
   approval: mcpApprovalSchema.default(() => mcpApprovalSchema.parse({})),
+  /**
+   * 哪些工具重做一次也沒關係：server 自己公告的名字，精確比對。省略即都不能。只記錄，不影響任何呼叫，也不影響要不要核准。
+   */
+  repeatable: z.array(z.string().min(1)).optional(),
 });
 
 /** 驗過的設定。 */
@@ -660,14 +664,7 @@ async function connectOne(
     rawNameOf.set(tool.name, descriptor.name);
     return tool;
   });
-  const unknown =
-    hostClient?.listed === false ? [] : unknownExempt(config.approval, rawNameOf.values());
-  if (unknown.length > 0) {
-    report(
-      `MCP 伺服器 "${serverName}" 的 approval.exempt 有 tools/list 沒列出的名字：${unknown.join('、')}` +
-        `（要寫 server 自己公告的名字；沒對到的照 default 被問）`,
-    );
-  }
+  if (hostClient?.listed !== false) warnUnlisted(config, [...rawNameOf.values()], report);
   return {
     tools,
     rawNameOf,
@@ -698,6 +695,24 @@ async function connectOne(
     hidden: () => supervisor.gaveUp || hostClient?.hidden === true,
     dispose: () => supervisor.dispose(),
   };
+}
+
+/** `approval.exempt` 與 `repeatable` 裡 `tools/list` 沒列出的名字，各警告一則。 */
+function warnUnlisted(
+  { serverName, approval, repeatable }: McpConfig,
+  rawNames: readonly string[],
+  warn: (message: string) => void,
+): void {
+  for (const [field, names, effect] of [
+    ['approval.exempt', unknownExempt(approval, rawNames), '照 default 被問'],
+    ['repeatable', unlisted(repeatable, rawNames), '沒有作用'],
+  ] as const) {
+    if (names.length === 0) continue;
+    warn(
+      `MCP 伺服器 "${serverName}" 的 ${field} 有 tools/list 沒列出的名字：${names.join('、')}` +
+        `（要寫 server 自己公告的名字；沒對到的${effect}）`,
+    );
+  }
 }
 
 /** 再問也不會因此就好的那幾種：宿主說停用中，或宿主不收這一列。 */
@@ -883,13 +898,9 @@ async function applyShared(
     // 閘門一份註冊表一顆，同自己連的那條（#1622）；共用的只有連線。
     const rules = mcpApprovalRules(serverName, config.approval, rawNameOf);
     if (rules !== undefined) registered.push(thread.gateRules!(rules));
-    const unknown = unknownExempt(config.approval, rawNameOf.values());
-    if (unknown.length > 0) {
-      thread.logger.warn(
-        `MCP 伺服器 "${serverName}" 的 approval.exempt 有 tools/list 沒列出的名字：${unknown.join('、')}` +
-          `（要寫 server 自己公告的名字；沒對到的照 default 被問）`,
-      );
-    }
+    warnUnlisted(config, [...rawNameOf.values()], (message) => {
+      thread.logger.warn(message);
+    });
     registered.push(
       thread.admit(
         hiddenAfterGiveUp(names, () => supervisor.gaveUp),

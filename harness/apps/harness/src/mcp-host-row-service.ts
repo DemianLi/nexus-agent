@@ -3,7 +3,7 @@
  *
  * 實際的連線欄位交給 {@link hostHttpConnection} 與 {@link hostStdioConnection}（遮蔽、憑證檢查的規則只在那兩處）；這裡補三件它們不管的事：
  *
- * - 其餘的設定欄位（逾時、`failOnStartupError`、指引上限、重連）（含 `elicitation`）原樣帶，`approval` 不帶（宿主整列拒絕，核准閘門留在 TS）。
+ * - 其餘的設定欄位（逾時、`failOnStartupError`、指引上限、重連）（含 `elicitation`）原樣帶，`approval` 與 `repeatable` 不帶（宿主整列拒絕，核准閘門留在 TS）。
  * - stdio 的 `command` 不是路徑（例如沒被沙箱包裝的 `npx`）時照 `PATH` 找成絕對路徑，因為宿主不查 `PATH`。TS 自己連的那條路由 Node 查，換條路不能因此壞掉。
  * - stdio 的 `credentialEnv`：`env` 裡寫成 `{ credential }` 的那幾個名字，值是修過頭尾的憑證（兩條路對憑證的修剪一致，由 {@link hostStdioConnection} 核對）。
  *

@@ -127,6 +127,19 @@ describe('MCP 連線走宿主', () => {
     );
   });
 
+  it('repeatable 核對開回來的清單：只警告沒列出的', async () => {
+    const { registry } = await mounted(
+      {
+        [MCP_HOST_BRIDGE_SERVICE]: fakeHost().caller,
+        [MCP_HOST_ROW_SERVICE]: (() => ({ serverName: 'srv' })) satisfies McpHostRowBuilder,
+      },
+      { ...options, repeatable: ['echo', 'ecoh'] },
+    );
+    expect(registry.logger.warnings().map(({ message }) => message)).toEqual([
+      expect.stringContaining('"srv" 的 repeatable 有 tools/list 沒列出的名字：ecoh（'),
+    ]);
+  });
+
   it('有 row 服務與門面：open／call 走宿主，連線池不碰', async () => {
     const host = fakeHost();
     const built: unknown[] = [];

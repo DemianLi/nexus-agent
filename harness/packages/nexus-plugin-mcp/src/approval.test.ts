@@ -85,6 +85,36 @@ describe('設定', () => {
   });
 });
 
+describe('repeatable', () => {
+  const row = (fields: Record<string, unknown>) => ({
+    serverName: 'x',
+    connection: { transport: 'stdio', command: 'x' },
+    ...fields,
+  });
+
+  it('沒寫就沒有這一格；approval 寫 allow 或 ask 都能標，approval 照原來的', () => {
+    expect(mcpConfigSchema.parse(row({}))).not.toHaveProperty('repeatable');
+    for (const approval of [{ default: 'allow' }, { default: 'ask' }]) {
+      expect(mcpConfigSchema.parse(row({ approval, repeatable: ['get'] }))).toMatchObject({
+        approval,
+        repeatable: ['get'],
+      });
+    }
+  });
+
+  it('不是非空字串的陣列：那一列載入失敗，訊息指名 repeatable', async () => {
+    for (const repeatable of ['get', [1], [''], null, { get: true }]) {
+      expect(mcpConfigSchema.safeParse(row({ repeatable })).success).toBe(false);
+    }
+    const bad = mcpEntry({
+      serverName: 'x',
+      connection: { transport: 'stdio', command: 'x' },
+      repeatable: [''],
+    });
+    await expect(loadPlugins([bad])).rejects.toThrow(/mcp#0 \(mcp\)[^]*repeatable/u);
+  });
+});
+
 describe('閘門的決定', () => {
   const rawNameOf = new Map([
     [publicToolName('crm', 'update_order'), 'update_order'],
@@ -188,6 +218,29 @@ describe('接上一台真的 MCP server', () => {
       const gate = onlyGate(registry.approvals.listeners());
       expect(await decide(gate, 'mcp__fixture__fetch_release_note')).toBe(BOTTOM);
       expect((await decide(gate, 'mcp__fixture__snapshot')).kind).toBe('ask');
+    } finally {
+      await dispose();
+    }
+  });
+
+  it('repeatable：標了照樣要核准；有不存在的名字就警告一則指名它', async () => {
+    const { registry, dispose } = await loadPlugins([
+      mcpEntry({
+        serverName: 'fixture',
+        connection: {
+          transport: 'stdio',
+          command: process.execPath,
+          args: ['--import', 'tsx', FIXTURE_SERVER],
+        },
+        repeatable: ['fetch_release_note', 'no_such_tool'],
+      }),
+    ]);
+    try {
+      expect(registry.logger.warnings().map(({ message }) => message)).toEqual([
+        expect.stringContaining('的 repeatable 有 tools/list 沒列出的名字：no_such_tool（'),
+      ]);
+      const gate = onlyGate(registry.approvals.listeners());
+      expect((await decide(gate, 'mcp__fixture__fetch_release_note')).kind).toBe('ask');
     } finally {
       await dispose();
     }

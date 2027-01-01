@@ -200,6 +200,21 @@ describe('池的鍵', () => {
     // 拿設定上的旗標（出廠 true）取鍵的話，兩份落在同一把鍵上，只起 1 個。
     expect(r.pids()).toHaveLength(2);
   }, 30_000);
+
+  it('只改 repeatable：不多起子行程；名字沒列出的那一份警告', async () => {
+    const { pool: shared } = pool();
+    const r = row();
+    const before = await assemble(shared, r.options);
+    const after = await assemble(shared, {
+      ...r.options,
+      repeatable: ['fetch_release_note', 'no_such_tool'],
+    });
+    expect(r.pids()).toHaveLength(1);
+    expect(warned(before.registry)).toEqual([]);
+    expect(warned(after.registry)).toEqual([
+      expect.stringContaining('的 repeatable 有 tools/list 沒列出的名字：no_such_tool（'),
+    ]);
+  }, 30_000);
 });
 
 describe('第一次就連不上', () => {
