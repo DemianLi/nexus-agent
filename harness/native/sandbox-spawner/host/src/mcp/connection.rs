@@ -43,7 +43,7 @@ use super::config::{Connection, Server, Stdio};
 use super::failure::{ConnectError, Reason};
 use super::pool;
 use super::pool::Log;
-use super::redact::scrub;
+use super::redact::{scrub, Redactor};
 use super::stderr_tail::{StderrTail, DRAIN_WAIT};
 use super::stdio;
 use super::supervisor::GENERATION_CLOSE_TIMEOUT;
@@ -162,6 +162,7 @@ struct OversizeRecordingClient {
     http: reqwest::Client,
     oversized: Oversized,
     abandoned: Abandoned,
+    redactor: Arc<Redactor>,
 }
 
 /// 嘗試放棄了就結束，連同裡面那條回應一起放掉。
@@ -225,6 +226,33 @@ fn after_redirect(
         return StreamableHttpError::Io(std::io::Error::other(AfterRedirect(err)));
     }
     err
+}
+
+/// rmcp 3.9.0 解不開 2xx 的 JSON 主體時，只把主體的前 256 個位元組放進錯誤，切在字元邊界上，所以最少留 253 個。
+const CUT_BODY_MIN_BYTES: usize = 253;
+
+/// rmcp 3.9.0 解不開 2xx 的 JSON 主體時，[`StreamableHttpError::UnexpectedServerResponse`] 的開頭。
+/// 整句是 `could not parse JSON response as <型別>: <serde 的錯誤>: <主體>`。
+pub const UNPARSABLE: &str = "could not parse JSON response";
+
+/// 這一句帶的主體可能被 rmcp 截過。serde 的錯誤裡若也有 `: `，量到的比主體長，多封不會少封。
+fn body_may_be_cut(text: &str) -> bool {
+    text.strip_prefix(UNPARSABLE)
+        .and_then(|rest| rest.splitn(3, ": ").nth(2))
+        .is_some_and(|body| body.len() >= CUT_BODY_MIN_BYTES)
+}
+
+/// 主體被 rmcp 截短的錯誤，切口上可能是半個憑證值。這裡是切口還在文字結尾的最後一處：再往外，別的字會接上去。
+fn seal_cut_body(
+    err: StreamableHttpError<reqwest::Error>,
+    redactor: &Redactor,
+) -> StreamableHttpError<reqwest::Error> {
+    match err {
+        StreamableHttpError::UnexpectedServerResponse(text) if body_may_be_cut(&text) => {
+            StreamableHttpError::UnexpectedServerResponse(redactor.seal_cut(&text).into())
+        }
+        err => err,
+    }
 }
 
 /// [`after_redirect`] 換掉的那個錯，原本的留在 source 裡給 [`reason_of`] 看。
@@ -426,7 +454,8 @@ impl StreamableHttpClient for OversizeRecordingClient {
             () = self.abandoned.wait() => return Err(StreamableHttpError::TransportChannelClosed),
             sent = watch_redirects(post) => sent,
         };
-        let response = response.map_err(|err| after_redirect(err, redirected))?;
+        let response = response
+            .map_err(|err| seal_cut_body(after_redirect(err, redirected), &self.redactor))?;
         Ok(match response {
             StreamableHttpPostResponse::Sse(inner, session) => {
                 let inner: BoxedSseResponse = Box::pin(AbandonableStream {
@@ -782,6 +811,7 @@ async fn connect_http(
         http: http.clone(),
         oversized: Arc::clone(&oversized),
         abandoned,
+        redactor: Arc::new(Redactor::new(secrets.iter().cloned())),
     };
     let transport = StreamableHttpClientTransport::with_client(client, config);
     let running = client_info()

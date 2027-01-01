@@ -193,6 +193,27 @@ fn 只有標成憑證的值進遮蔽器() {
     );
 }
 
+/// 還沒讀到 EOF 就取尾段：結尾是值的前幾個位元組，從一個到差一個就整個，前面有沒有別的字都遮。
+#[test]
+fn stderr_尾段_還沒_eof_時結尾的半個值一個字都不留() {
+    for before in ["", "x", "x "] {
+        for seen in 1..SECRET.len() {
+            let tail = StderrTail::new([SECRET]);
+            tail.push(format!("{before}{}", &SECRET[..seen]).as_bytes());
+            assert_eq!(tail.text(), format!("{before}***"), "{seen} 個位元組");
+        }
+    }
+}
+
+/// 值的結尾又是自己的開頭：那幾個位元組同時算半個值，跟完整的那個合併，只換一次。
+#[test]
+fn stderr_尾段_半個值疊在完整的值上只換一次() {
+    // 較長的那個讓完整的值還留在待遮的那一段裡。
+    let tail = StderrTail::new(["FAKE-tail-FAKE", "another-much-longer-FAKE-value-0003"]);
+    tail.push(b"x FAKE-tail-FAKE");
+    assert_eq!(tail.text(), "x ***");
+}
+
 #[test]
 fn 池的鍵_同一份成品同一把_換了憑證換一把() {
     let key = |config: Value| Server::parse(&config).expect("收").pool_key(true);
