@@ -38,10 +38,22 @@
 - 宿主連線回來或有呼叫進來時，不等間隔，馬上開。
 - 會失敗的是寫了 `failOnStartupError` 而 server 還沒好，或組合行程還沒連上宿主。沒寫的照樣開得成，之後由宿主重連。
 - 同一段空窗裡，對話行程對相同的失敗原因只記一行日誌。
-- 宿主在取用失敗時記一行 `connection attempt failed`。起不來的 stdio server 另記一行帶 stderr 尾段的錯誤。
-- 寫了 `failOnStartupError: true` 的，這兩行各自對同一個原因 10 分鐘內只記一次，從真的寫進日誌算起；換了原因或連上過就照記。監督者照退避重試的每次照記 `connection attempt failed`，也算記過。
-- 沒寫的，帶尾段的那一行照退避每試一次記一次。[放棄之後再試](#放棄之後再試)的都不記帶尾段的。
-- 「原因」是錯誤的那一句，不含 stderr 尾段。10 分鐘內原因同一句、只有 stderr 變了，宿主不會再記，要看新的 stderr 就等 10 分鐘或重啟。
+- 宿主的日誌見[連線失敗的日誌](#連線失敗的日誌)。
+
+### 連線失敗的日誌
+
+一次連線嘗試失敗，宿主可能寫兩種行：一行 `connection attempt failed`，和 stdio 的 stderr 有輸出時錯誤級、帶 stderr 尾段的行。握手完才死的 stdio，帶尾段的有兩行。
+
+沒寫 `failOnStartupError: true` 的，每次嘗試都記。[放棄之後再試](#放棄之後再試)的另有規則。
+
+寫了 `failOnStartupError: true` 的，對話行程會一直再試，所以兩種行各自對同一個原因 10 分鐘只記一次，從真的寫進日誌算起（`mcp/pool.rs` 的 `AttemptErrors`、`Noted`）：
+
+- 帶尾段的行以一次嘗試為單位，整次一起記或一起省，晚到的行也跟著那一次。嘗試落定才寫；還沒落定就被中止的不記。停用時 stdio 的嘗試會跑到落定，照記。
+- 監督者照退避重試時，每次照記 `connection attempt failed`，也算記過。
+- 連上過就重新算，所以連上又斷的會一直記。連上的那一代斷線時，帶尾段的行照記。
+- 取用搭上正在跑的靜默再試時不記，由下一次自己起嘗試的取用記。只有 stdio 會這樣。
+- 「原因」是錯誤的那一整句，不含 stderr 尾段。10 分鐘內原因同一句、只有 stderr 變了，宿主不會再記。
+- 省掉日誌時，管理頁的失敗原因與時刻、回給取用的錯誤照樣更新。
 
 ### 藏起工具
 
@@ -479,7 +491,7 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 
 - **退避**：第一次等 `initialDelayMs`，每次加倍，上限 `maxDelayMs`。同一次中斷最多 `maxAttempts` 次，超過就放棄。連上後撐過 `maxDelayMs` 才掉線，次數歸零。
 - `reconnect.enabled: false` 時，第一次失敗或掉線就停。
-- `failOnStartupError: true` 的列第一次就失敗時停下，不在背景重試。原因回給還在等的取用，並記一行 `connection attempt failed`（stdio 的 stderr 有輸出時，前面另有一行帶尾段的錯誤）；同一個原因 10 分鐘內只記一次（[綁定沒了之後](#綁定沒了之後)）。管理者按重連起的那一輪照 `reconnect` 重試，失敗照記。
+- `failOnStartupError: true` 的列第一次就失敗時停下，不在背景重試。原因回給還在等的取用，並記一行 `connection attempt failed`（stdio 的 stderr 有輸出時，另有帶尾段的錯誤）；同一個原因 10 分鐘內只記一次（[連線失敗的日誌](#連線失敗的日誌)）。管理者按重連起的那一輪照 `reconnect` 重試，失敗照記。
 - 進度和放棄寫進日誌，例如 `connection lost; reconnecting in 500ms (attempt 1/10)`。
 
 ### 收線的期限

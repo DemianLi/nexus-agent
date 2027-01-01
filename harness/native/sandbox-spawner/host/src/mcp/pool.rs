@@ -154,29 +154,76 @@ impl Log {
             error: gate(&self.error),
         }
     }
-
-    /// 開頭是記過的原因的錯誤不寫；寫了的那幾行放進 `written`。
-    fn except(&self, noted: Option<&Noted>, written: &Written) -> Log {
-        let Some(noted) = noted.cloned() else {
-            return self.clone();
-        };
-        let (write, written) = (Arc::clone(&self.error), Arc::clone(written));
-        Log {
-            info: Arc::clone(&self.info),
-            error: Arc::new(move |line| {
-                if !noted.recent(Logged::Tail, |reason| line.starts_with(reason)) {
-                    write(line);
-                    if let Ok(mut written) = written.lock() {
-                        written.push(line.into());
-                    }
-                }
-            }),
-        }
-    }
 }
 
-/// 一次嘗試真的寫進日誌的錯誤行。
-type Written = Arc<Mutex<Vec<String>>>;
+/// 一次連線嘗試的錯誤行怎麼處置。一次失敗會從幾個地方寫，有的在 [`Connector::connect`] 回來之後才到；整次一起定，不逐行看文字。
+enum Fate {
+    /// 嘗試還在跑：先收著。嘗試被中止就停在這裡，收著的跟著丟掉。
+    Held(Vec<String>),
+    /// 寫。有值的是這次失敗的原因，真的寫出第一行時記成 [`Logged::Tail`]。
+    Write(Option<String>),
+    Discard,
+}
+
+/// 一次連線嘗試的錯誤級日誌，只給寫了 `failOnStartupError` 的列用。
+#[derive(Clone)]
+struct AttemptErrors {
+    noted: Noted,
+    write: Arc<dyn Fn(&str) + Send + Sync>,
+    fate: Arc<Mutex<Fate>>,
+}
+
+impl AttemptErrors {
+    fn new(noted: Noted, write: Arc<dyn Fn(&str) + Send + Sync>) -> AttemptErrors {
+        AttemptErrors {
+            noted,
+            write,
+            fate: Arc::new(Mutex::new(Fate::Held(Vec::new()))),
+        }
+    }
+
+    fn log(&self, line: &str) {
+        self.locked(|fate, recent| match fate {
+            Fate::Held(held) => held.push(line.into()),
+            Fate::Write(reason) => self.emit(line, reason, recent),
+            Fate::Discard => {}
+        });
+    }
+
+    /// 嘗試落定了：`failed` 是失敗的原因，`quiet` 是放棄之後的靜默再試。
+    fn settle(&self, failed: Option<&str>, quiet: bool) {
+        self.locked(|fate, recent| {
+            let discard =
+                failed.is_some_and(|reason| quiet || recent.contains(Logged::Tail, reason));
+            let mut reason = failed.map(String::from);
+            if let (Fate::Held(held), false) = (&*fate, discard) {
+                for line in held {
+                    self.emit(line, &mut reason, recent);
+                }
+            }
+            *fate = if discard {
+                Fate::Discard
+            } else {
+                Fate::Write(reason)
+            };
+        });
+    }
+
+    fn emit(&self, line: &str, reason: &mut Option<String>, recent: &mut Recent) {
+        (self.write)(line);
+        if let Some(reason) = reason.take() {
+            recent.note(Logged::Tail, &reason);
+        }
+    }
+
+    /// 查、記與改狀態在同一段鎖裡。
+    fn locked(&self, f: impl FnOnce(&mut Fate, &mut Recent)) {
+        self.noted.locked(|recent| {
+            let mut fate = self.fate.lock().unwrap_or_else(|e| e.into_inner());
+            f(&mut fate, recent);
+        });
+    }
+}
 
 /// 要求失敗的列連不上時，同一個原因隔多久才再記一次日誌：對話行程會一直再取用。
 const REPEAT_LOG_INTERVAL: Duration = Duration::from_secs(600);
@@ -190,13 +237,26 @@ enum Logged {
     Tail,
 }
 
-/// 哪一行、失敗的原因、什麼時候寫的。
-type NotedLine = (Logged, String, Instant);
+/// 一份設定在間隔內記過的：哪一行、失敗的原因、什麼時候寫的。同一台壞著時原因可能在幾句之間來回，所以記一組。
+#[derive(Default)]
+struct Recent(Vec<(Logged, String, Instant)>);
 
-/// 照池的鍵：上次連上之後記過的連線失敗原因，各帶記的時刻。同一台壞著時原因可能在幾句之間來回，所以記一組。
+impl Recent {
+    /// 整句原因相同才算。
+    fn contains(&self, logged: Logged, reason: &str) -> bool {
+        let mut lines = self.0.iter();
+        lines.any(|(line, noted, _)| *line == logged && noted == reason)
+    }
+
+    fn note(&mut self, logged: Logged, reason: &str) {
+        self.0.push((logged, reason.into(), Instant::now()));
+    }
+}
+
+/// 照池的鍵：上次連上之後記過的連線失敗。
 struct Failures {
     interval: Duration,
-    by_key: Mutex<HashMap<String, Vec<NotedLine>>>,
+    by_key: Mutex<HashMap<String, Recent>>,
 }
 
 impl Default for Failures {
@@ -208,8 +268,7 @@ impl Default for Failures {
     }
 }
 
-/// 一份設定記過的失敗原因。「記過」是那一行真的寫進了日誌：放棄之後的再試不寫、stderr 沒有輸出的沒有那一行，都不算。
-/// 在每一次嘗試落定時記，不看取用等到了沒：取用可能先到期。
+/// 一份設定記過的連線失敗。「記過」是那一行真的寫進了日誌：放棄之後的再試不寫、stderr 沒有輸出的沒有那一行，都不算。
 #[derive(Clone)]
 struct Noted {
     failures: Arc<Failures>,
@@ -217,25 +276,15 @@ struct Noted {
 }
 
 impl Noted {
-    /// 不久前記過 `logged` 那一行，而且原因合 `same`。過了間隔的在這裡丟掉。
-    fn recent(&self, logged: Logged, same: impl Fn(&str) -> bool) -> bool {
-        let Ok(mut by_key) = self.failures.by_key.lock() else {
-            return false;
-        };
-        by_key.retain(|_, noted| {
-            noted.retain(|(.., at)| at.elapsed() < self.failures.interval);
-            !noted.is_empty()
+    /// 鎖著讀寫這份設定記過的；過了間隔的先丟掉。
+    fn locked(&self, f: impl FnOnce(&mut Recent)) {
+        let Failures { interval, by_key } = &*self.failures;
+        let mut by_key = by_key.lock().unwrap_or_else(|e| e.into_inner());
+        by_key.retain(|_, recent| {
+            recent.0.retain(|(.., at)| at.elapsed() < *interval);
+            !recent.0.is_empty()
         });
-        let mut noted = by_key.get(&self.key).into_iter().flatten();
-        noted.any(|(line, reason, _)| *line == logged && same(reason))
-    }
-
-    /// `logged` 那一行因為 `error` 寫進日誌了。
-    fn note(&self, logged: Logged, error: &str) {
-        if let Ok(mut by_key) = self.failures.by_key.lock() {
-            let noted = by_key.entry(self.key.clone()).or_default();
-            noted.push((logged, error.into(), Instant::now()));
-        }
+        f(by_key.entry(self.key.clone()).or_default());
     }
 
     /// 連上了：之後再失敗照記。
@@ -842,65 +891,65 @@ impl<C: Connector> PoolHooks<C> {
         previous
     }
 
-    /// 監督者不會自己記這次失敗（`unreported`）時，要記就由這裡記 `connection attempt failed`；再把這次真的寫了的算成記過。
-    fn log_failure(
-        &mut self,
-        error: &ConnectError,
-        written: &Written,
-        unreported: bool,
-        previous: Option<Reason>,
-    ) {
-        let noted = self.wiring.noted.clone();
+    /// `connection attempt failed` 那一行：監督者會自己寫的（不是 `unreported`）只記成記過，其餘的要記就由這裡寫。
+    fn log_failure(&self, error: &ConnectError, unreported: bool, previous: Option<Reason>) {
+        let wiring = &self.wiring;
         let same_kind = previous.map(Reason::code) == Some(error.reason.code());
         // 放棄之後的再試，同一種原因過了間隔也不再記；取用起的只看間隔。
-        let retry = self.quiet.load(Ordering::Acquire);
-        let recent = noted
-            .as_ref()
-            .is_some_and(|noted| noted.recent(Logged::Attempt, |reason| reason == error.message));
-        let skipped = unreported && (recent || (retry && same_kind));
-        if unreported && !skipped {
-            self.report(&format!(
-                "{}: connection attempt failed: {error}",
-                self.wiring.server.label()
-            ));
+        if same_kind && self.quiet.load(Ordering::Acquire) {
+            return;
         }
-        let Some(noted) = noted else { return };
-        // 不是 `unreported` 的，監督者收到這次的錯就寫同一行。
-        if !skipped {
-            noted.note(Logged::Attempt, &error.message);
-        }
-        let tail_written = written
-            .lock()
-            .is_ok_and(|lines| lines.iter().any(|line| line.starts_with(&error.message)));
-        if tail_written {
-            noted.note(Logged::Tail, &error.message);
-        }
+        let report = || {
+            if unreported {
+                (wiring.log.info)(&format!(
+                    "{}: connection attempt failed: {error}",
+                    wiring.server.label()
+                ));
+            }
+        };
+        let Some(noted) = &wiring.noted else {
+            return report();
+        };
+        noted.locked(|recent| {
+            if !unreported || !recent.contains(Logged::Attempt, &error.message) {
+                report();
+                recent.note(Logged::Attempt, &error.message);
+            }
+        });
     }
 
-    async fn attempt(&mut self, written: &Written) -> Result<C::Generation, ConnectError> {
+    async fn attempt(&mut self) -> Result<C::Generation, ConnectError> {
         let wiring = &self.wiring;
-        // 靜默要先擋：被它丟掉的不能進 `written`。
-        let log = wiring
-            .log
-            .except(wiring.noted.as_ref(), written)
-            .unless(&self.quiet);
-        // HTTP 的嘗試丟掉就沒了。stdio 握手之後被丟下的子行程要照收線梯度走幾秒，所以放在自己的任務裡，
-        // 換監督者時等得到它收完。
-        if !matches!(wiring.server.connection, Connection::Stdio(_)) {
-            return wiring
-                .connector
-                .connect(&wiring.server, &wiring.secrets, &log)
-                .await;
+        let mut log = wiring.log.unless(&self.quiet);
+        let errors = wiring
+            .noted
+            .clone()
+            .map(|noted| AttemptErrors::new(noted, Arc::clone(&wiring.log.error)));
+        if let Some(errors) = errors.clone() {
+            log.error = Arc::new(move |line| errors.log(line));
         }
-        let (connector, server, secrets) = (
+        let (connector, server, secrets, quiet) = (
             Arc::clone(&wiring.connector),
             wiring.server.clone(),
             wiring.secrets.clone(),
+            Arc::clone(&self.quiet),
         );
+        // 一回來就在這裡定，不等監督者：監督者可能已經丟下這一次。
+        let connecting = async move {
+            let outcome = connector.connect(&server, &secrets, &log).await;
+            if let Some(errors) = errors {
+                let failed = outcome.as_ref().err().map(|error| error.message.as_str());
+                errors.settle(failed, quiet.load(Ordering::Acquire));
+            }
+            outcome
+        };
+        // HTTP 的嘗試丟掉就沒了。stdio 握手之後被丟下的子行程要照收線梯度走幾秒，所以放在自己的任務裡，
+        // 換監督者時等得到它收完。
+        if !matches!(wiring.server.connection, Connection::Stdio(_)) {
+            return connecting.await;
+        }
         let mut slot = wiring.attempt.lock().await;
-        let task = slot.insert(tokio::spawn(async move {
-            connector.connect(&server, &secrets, &log).await
-        }));
+        let task = slot.insert(tokio::spawn(connecting));
         let outcome = task.await;
         slot.take();
         outcome.unwrap_or_else(|error| {
@@ -916,13 +965,12 @@ impl<C: Connector> Hooks for PoolHooks<C> {
     type Generation = C::Generation;
 
     async fn connect(&mut self) -> Result<C::Generation, String> {
-        let written = Written::default();
-        let outcome = self.attempt(&written).await;
+        let outcome = self.attempt().await;
         let unreported = std::mem::take(&mut self.unreported);
         if let Err(error) = &outcome {
             put(&self.wiring.failure, Some(Arc::new(error.message.clone())));
             let previous = self.failed(error.reason);
-            self.log_failure(error, &written, unreported, previous);
+            self.log_failure(error, unreported, previous);
         }
         self.wiring
             .control
