@@ -12,6 +12,7 @@
  *   拿到回條才轉送；拿不到就回可重試的錯，不轉。拒絕與其他回答直接轉。
  * - **「結果不明」的回答先到先贏**（`response.kind` 是 `unknown_outcome`）：三種選擇都先經 {@link SupervisorClient.answer} 問收得怎樣。形狀不對在問之前就回 `invalid_argument`；
  *   第一份與重送的同一份才轉，別的答案先到了回 `interrupt_already_answered`，沒有那一題回 `no_such_interrupt`。沒開 {@link FrontWireOptions.recordApprovals} 一律當沒有那一題。
+ *   這幾種前台自己回、不經對話行程，所以先過本地那支的 `commandRefusal`：不是自己的對話不管哪一種都先被拒，也不問組合行程。
  * - **前台自己答的**：列表、搜尋（搜之前請活著的對話行程排空，見 {@link flushLiveThreadsOverSocket}）、全域下行（不指名 thread）、`@` 的會話候選（冷讀磁碟，看不到還沒落盤的事件）；釘選與封存（整理檔只有前台一個寫的人）；`run.cancel` 在那條
  *   thread 沒有行程時（嵌入路由也一樣，本地答受理，同 single 取消一條沒在跑的）。評分一律轉送：它要寫那條 thread 的日誌，
  *   前台不載 thread，本地答只會是「還沒開過」。
@@ -153,19 +154,54 @@ interface UnknownOutcomeReply {
   readonly answer: Extract<Answer, { kind: 'unknown-outcome' }>;
 }
 
+/** JSON 裡一個字元最多寫成 `\u0000` 六個字元，在框裡最少一個位元組；一筆選擇的比例更低。 */
+const JSON_CHARS_PER_FRAME_BYTE = 6;
+
+/**
+ * 驗形狀之前先擋一定放不進一框的：本文可以到幾百 MB，逐筆驗會佔住所有人共用的前台。
+ * 筆數的上限是一框扣掉其餘欄位、除以最短的一筆，所以剛好裝滿的不會在這裡被擋。
+ */
+function cannotFit(text: string, params: unknown, threadId: string): boolean {
+  if (text.length > MAX_FRAME * JSON_CHARS_PER_FRAME_BYTE) return true;
+  const { interrupt_id: interruptId, response } = params as {
+    interrupt_id?: unknown;
+    response: { question?: unknown; answers?: unknown };
+  };
+  const { question, answers } = response;
+  if (!Array.isArray(answers)) return false;
+  const size = (list: Extract<Answer, { kind: 'unknown-outcome' }>['answers']): number =>
+    encodeFrontRequest({
+      type: 'approve',
+      request: 0,
+      threadId,
+      interruptId: typeof interruptId === 'string' ? interruptId : '',
+      answer: {
+        kind: 'unknown-outcome',
+        question: typeof question === 'string' ? question : '',
+        answers: list,
+      },
+    }).length;
+  const empty = size([]);
+  const shortest = size([{ log: '', seq: 0, choice: 'done' }]) - empty;
+  return empty + answers.length * shortest > MAX_FRAME;
+}
+
 /** 這個請求是不是在回答「結果不明」。不是就 `undefined`；是而形狀不對、信封不對或編出來超過一框（監督行程會殺掉前台）就是 `invalid`。 */
 async function unknownOutcomeReply(
   request: Request,
   route: Route,
 ): Promise<UnknownOutcomeReply | 'invalid' | undefined> {
   if (route.kind !== 'command' || route.method !== 'input.respond') return undefined;
+  let text: string;
   let body: { id?: unknown; method?: unknown; params?: unknown } | null;
   try {
-    body = (await request.clone().json()) as typeof body;
+    text = await request.clone().text();
+    body = JSON.parse(text) as typeof body;
   } catch {
     return undefined;
   }
   if (!answersUnknownOutcome(body?.params)) return undefined;
+  if (cannotFit(text, body?.params, route.threadId)) return 'invalid';
   const params = parseUnknownOutcomeParams(body?.params);
   if (params === undefined || typeof body?.id !== 'number' || body.method !== route.method) {
     return 'invalid';
@@ -581,12 +617,15 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
   ): Promise<Response> {
     const id = await envelopeId(request, route);
     const reply = await unknownOutcomeReply(request, route);
+    const notYours = (): Promise<Response | undefined> =>
+      local.commandRefusal(route.threadId, id, principal, embedded);
     if (reply === 'invalid') {
-      return json(
-        errorResponse(id, 'invalid_argument', '「結果不明」的回答形狀不對，沒有送出去。'),
-      );
+      const message = '「結果不明」的回答形狀不對或太大，沒有送出去。';
+      return (await notYours()) ?? json(errorResponse(id, 'invalid_argument', message));
     }
-    if (reply !== undefined && options.recordApprovals !== true) return noSuchQuestion(id);
+    if (reply !== undefined && options.recordApprovals !== true) {
+      return (await notYours()) ?? noSuchQuestion(id);
+    }
     let outcome: EnsureOutcome;
     try {
       outcome = await supervisor.ensure(
@@ -605,6 +644,8 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
     /** 跟記下的那份一樣的重送：這一份的選擇。 */
     let repeated: readonly UnknownOutcomeChoice[] | undefined;
     if (reply !== undefined) {
+      const refused = await notYours();
+      if (refused !== undefined) return refused;
       const { interruptId, answer } = reply;
       try {
         const result = await supervisor.answer(route.threadId, interruptId, answer, request.signal);

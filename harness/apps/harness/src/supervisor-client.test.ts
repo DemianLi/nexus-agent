@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { getEventListeners } from 'node:events';
 import { PassThrough } from 'node:stream';
 
@@ -17,6 +18,17 @@ import {
   type FrontRequest,
   type UnknownOutcomeResult,
 } from './supervisor-protocol.js';
+
+vi.mock('node:crypto', async (original) => {
+  const crypto = await original<typeof import('node:crypto')>();
+  return { ...crypto, randomInt: vi.fn(crypto.randomInt) };
+});
+
+/** 接下來幾次亂數照這幾個給。 */
+function draw(...values: number[]): void {
+  const mocked = vi.mocked(randomInt as (max: number) => number);
+  for (const value of values) mocked.mockReturnValueOnce(value);
+}
 
 const TOKEN = '00112233445566778899aabbccddeeff';
 
@@ -437,6 +449,29 @@ describe('SupervisorClient', () => {
 
   const requestOf = (h: ReturnType<typeof harness>, at: number): number =>
     (h.sent[at] as Extract<FrontRequest, { type: 'approve' }>).request;
+
+  it('抽到還在等的號就重抽；一般核准也跳過被佔的號：每一則都等得到自己的回條', async () => {
+    const h = harness();
+    draw(2, 2, 1, 9);
+    const first = h.client.answer('t1', 'i', redo('q'));
+    const approved = h.client.approve('t1', 'i');
+    const second = h.client.answer('t1', 'i', redo('q'));
+    const later = h.client.approve('t1', 'i');
+    await tick();
+    const numbers = h.sent.map((_request, at) => requestOf(h, at));
+    expect(numbers).toEqual([2, 1, 9, 3]);
+    h.emit({ type: 'approved', request: 9, receipt: outcome('q', { type: 'repeated' }) });
+    h.emit({ type: 'approved', request: 2, receipt: outcome('q', { type: 'recorded' }) });
+    for (const request of [1, 3]) {
+      h.emit({ type: 'approved', request, receipt: { kind: 'approval' } });
+    }
+    expect(await Promise.all([first, second])).toEqual([
+      { type: 'recorded' },
+      { type: 'repeated' },
+    ]);
+    await Promise.all([approved, later]);
+    expect(h.warnings).toEqual([]);
+  });
 
   it('前台重起：上一個前台同一題的 recorded 轉到這一個，不算這一份的', async () => {
     const before = harness();

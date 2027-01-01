@@ -225,11 +225,14 @@ export class SupervisorClient {
     if (this.#gone) return Promise.reject(new SupervisorGoneError());
     if (signal?.aborted) return Promise.reject(signal.reason as Error);
     // 「結果不明」的編號不從 1 數起：前台重起之後，上一個前台送出的那一則的回條會轉給這一個，同一題又同號的話，
-    // 別人的 `recorded` 會被當成這一份的。
-    const request =
-      answer.kind === 'approval'
-        ? (this.#nextApproval = (this.#nextApproval + 1) >>> 0)
-        : randomInt(2 ** 32);
+    // 別人的 `recorded` 會被當成這一份的。還在等的號不重用，不然先送的那一則沒有人了結。
+    let request: number;
+    do {
+      request =
+        answer.kind === 'approval'
+          ? (this.#nextApproval = (this.#nextApproval + 1) >>> 0)
+          : randomInt(2 ** 32);
+    } while (this.#approvals.has(request));
     return new Promise<T>((resolve, reject) => {
       const settle = (done: () => void): void => {
         this.#approvals.delete(request);

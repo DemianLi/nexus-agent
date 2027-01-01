@@ -22,30 +22,41 @@ export type UnknownOutcomeChoice = (typeof UNKNOWN_OUTCOME_CHOICES)[number];
  */
 export const INTERRUPT_ALREADY_ANSWERED = 'interrupt_already_answered';
 
-/** 每一層都不收沒宣告的鍵。`question` 是提問時給的編號；`log` 加 `seq` 認清單上的一筆。 */
+/** `log` 加 `seq` 認清單上的一筆。 */
+const UnknownOutcomeAnswerSchema = z
+  .strictObject({
+    log: z.string(),
+    seq: z.int().min(0),
+    choice: z.enum(UNKNOWN_OUTCOME_CHOICES),
+  })
+  .readonly();
+
+export type UnknownOutcomeAnswer = z.infer<typeof UnknownOutcomeAnswerSchema>;
+
+/** 遇到第一個不合的就停：客戶端送得來很多筆，逐筆各留一個錯誤會佔住事件迴圈。 */
+function listOf<T>(accepts: (item: unknown) => boolean, min: number): z.ZodType<readonly T[]> {
+  return z.custom<readonly T[]>(
+    (value) => Array.isArray(value) && value.length >= min && value.every(accepts),
+  );
+}
+
+/** 每一層都不收沒宣告的鍵。`question` 是提問時給的編號。 */
 const UnknownOutcomeParamsSchema = z.strictObject({
-  namespace: z.array(z.string()).readonly(),
+  namespace: listOf<string>((item) => typeof item === 'string', 0),
   interrupt_id: z.string(),
   response: z.strictObject({
     kind: z.literal(UNKNOWN_OUTCOME_KIND),
     question: z.string().regex(/^[0-9a-f]{32}$/u),
-    answers: z
-      .array(
-        z.strictObject({
-          log: z.string(),
-          seq: z.int().min(0),
-          choice: z.enum(UNKNOWN_OUTCOME_CHOICES),
-        }),
-      )
-      .min(1)
-      .readonly(),
+    answers: listOf<UnknownOutcomeAnswer>(
+      (item) => UnknownOutcomeAnswerSchema.safeParse(item).success,
+      1,
+    ),
   }),
 });
 
 /** 回答「結果不明」的 `input.respond` 參數。 */
 export type UnknownOutcomeParams = z.infer<typeof UnknownOutcomeParamsSchema>;
 export type UnknownOutcomeResponse = UnknownOutcomeParams['response'];
-export type UnknownOutcomeAnswer = UnknownOutcomeResponse['answers'][number];
 
 /** `input.respond` 的參數是不是在回答「結果不明」，只看 `response.kind`，不管其餘的形狀對不對。 */
 export function answersUnknownOutcome(params: unknown): boolean {

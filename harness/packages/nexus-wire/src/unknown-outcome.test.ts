@@ -56,6 +56,24 @@ describe('parseUnknownOutcomeParams', () => {
   });
 });
 
+it('一萬筆都不對：只驗第一筆就停', () => {
+  let read = 0;
+  const bad = {
+    get log() {
+      read++;
+      return 1;
+    },
+    seq: 0,
+    choice: 'done',
+  };
+  const answers = Array.from({ length: 10_000 }, () => bad);
+  expect(
+    parseUnknownOutcomeParams({ ...params, response: { ...response, answers } }),
+  ).toBeUndefined();
+  expect(read).toBeGreaterThan(0);
+  expect(read).toBeLessThan(10);
+});
+
 describe('answersUnknownOutcome', () => {
   it('只看 response.kind，其餘不對也算', () => {
     expect(answersUnknownOutcome({ response: { kind: 'unknown_outcome' } })).toBe(true);
