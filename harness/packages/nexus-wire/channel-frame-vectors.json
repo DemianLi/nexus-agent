@@ -551,8 +551,26 @@
             "payload": {
               "kind": "unknown_outcome",
               "question": "q-1",
-              "current": { "log": "root", "seq": 9, "callId": "c-9", "tool": "mcp__mail__send", "arguments": "{\"to\":\"a\"}" },
-              "items": [{ "log": "root", "seq": 4, "callId": "c-4", "tool": "mcp__mail__send", "arguments": "{}", "time": 1765000000000, "code": "MCP_TIMEOUT", "argumentsTruncated": true }, { "log": "sub-1", "seq": 0, "agent": "研究員", "unreadable": true }]
+              "current": {
+                "log": "root",
+                "seq": 9,
+                "callId": "c-9",
+                "tool": "mcp__mail__send",
+                "arguments": "{\"to\":\"a\"}"
+              },
+              "items": [
+                {
+                  "log": "root",
+                  "seq": 4,
+                  "callId": "c-4",
+                  "tool": "mcp__mail__send",
+                  "arguments": "{}",
+                  "time": 1765000000000,
+                  "code": "MCP_TIMEOUT",
+                  "argumentsTruncated": true
+                },
+                { "log": "sub-1", "seq": 0, "agent": "研究員", "unreadable": true }
+              ]
             }
           }
         },
@@ -731,7 +749,13 @@
             "payload": {
               "kind": "unknown_outcome",
               "question": "q-1",
-              "current": { "log": "root", "seq": 9, "callId": "c-9", "tool": "mcp__mail__send", "arguments": "{\"to\":\"a\"}" },
+              "current": {
+                "log": "root",
+                "seq": 9,
+                "callId": "c-9",
+                "tool": "mcp__mail__send",
+                "arguments": "{\"to\":\"a\"}"
+              },
               "items": []
             }
           }
@@ -751,8 +775,35 @@
             "payload": {
               "kind": "unknown_outcome",
               "question": "q-1",
-              "current": { "log": "root", "seq": 9, "callId": "c-9", "tool": "mcp__mail__send", "arguments": "{\"to\":\"a\"}" },
-              "items": [{ "log": "root", "seq": 4, "callId": "c-4", "tool": "mcp__mail__send", "arguments": "{}", "time": 1765000000000, "code": "MCP_TIMEOUT", "argumentsTruncated": true }, { "log": "root", "seq": 4, "callId": "c-4", "tool": "mcp__mail__send", "arguments": "{}", "time": 1765000000000, "code": "MCP_TIMEOUT", "argumentsTruncated": true }]
+              "current": {
+                "log": "root",
+                "seq": 9,
+                "callId": "c-9",
+                "tool": "mcp__mail__send",
+                "arguments": "{\"to\":\"a\"}"
+              },
+              "items": [
+                {
+                  "log": "root",
+                  "seq": 4,
+                  "callId": "c-4",
+                  "tool": "mcp__mail__send",
+                  "arguments": "{}",
+                  "time": 1765000000000,
+                  "code": "MCP_TIMEOUT",
+                  "argumentsTruncated": true
+                },
+                {
+                  "log": "root",
+                  "seq": 4,
+                  "callId": "c-4",
+                  "tool": "mcp__mail__send",
+                  "arguments": "{}",
+                  "time": 1765000000000,
+                  "code": "MCP_TIMEOUT",
+                  "argumentsTruncated": true
+                }
+              ]
             }
           }
         }
@@ -771,7 +822,13 @@
             "payload": {
               "kind": "unknown_outcome",
               "question": "q-1",
-              "current": { "log": "root", "seq": 9, "callId": "c-9", "tool": "mcp__mail__send", "arguments": "{\"to\":\"a\"}" },
+              "current": {
+                "log": "root",
+                "seq": 9,
+                "callId": "c-9",
+                "tool": "mcp__mail__send",
+                "arguments": "{\"to\":\"a\"}"
+              },
               "items": [{ "log": "sub-1", "seq": 3, "agent": "研究員", "unreadable": true }]
             }
           }
