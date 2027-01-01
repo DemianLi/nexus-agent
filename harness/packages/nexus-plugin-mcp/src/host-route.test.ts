@@ -127,6 +127,19 @@ describe('MCP 連線走宿主', () => {
     );
   });
 
+  it('repeatable 核對開回來的清單：只警告沒列出的', async () => {
+    const { registry } = await mounted(
+      {
+        [MCP_HOST_BRIDGE_SERVICE]: fakeHost().caller,
+        [MCP_HOST_ROW_SERVICE]: (() => ({ serverName: 'srv' })) satisfies McpHostRowBuilder,
+      },
+      { ...options, repeatable: ['echo', 'ecoh'] },
+    );
+    expect(registry.logger.warnings().map(({ message }) => message)).toEqual([
+      expect.stringContaining('"srv" 的 repeatable 有 tools/list 沒列出的名字：ecoh（'),
+    ]);
+  });
+
   it('有 row 服務與門面：open／call 走宿主，連線池不碰', async () => {
     const host = fakeHost();
     const built: unknown[] = [];
@@ -492,6 +505,29 @@ describe('per-thread：掛載時沒連上的那一台', () => {
     expect(await rules({ warning: 'x' }, { default: 'ask' })).toBe(1);
     expect(await rules({ warning: 'x' }, { default: 'allow' })).toBe(0);
     expect(await rules({ instructions: '長'.repeat(20_000) }, { default: 'ask' })).toBe(0);
+  });
+
+  it('標了 repeatable 照樣問：還沒連上與補上工具之後都是', async () => {
+    const { registry, round, prompt } = await late(
+      lateHost({ warning: 'x' }, { tools: ['echo'] }),
+      {
+        ...options,
+        approval: { default: 'ask' },
+        repeatable: ['echo'],
+      },
+    );
+    const [gate] = registry.approvals.listeners();
+    const decided = async () =>
+      (
+        await gate!.value({ name: 'mcp__srv__echo', args: {}, callId: 'c' }, () =>
+          Promise.resolve({ kind: 'allow' }),
+        )
+      ).kind;
+    expect(await decided()).toBe('ask');
+    vi.advanceTimersByTime(2_000);
+    await round();
+    expect(prompt()).not.toContain('cannot be used now');
+    expect(await decided()).toBe('ask');
   });
 
   it('對話關掉：進行中的 open 中止，之後不再開；一開始就停了的不送', async () => {

@@ -37,7 +37,7 @@ describe('起動時不連線的兩個門面各組一次', () => {
   it.each([
     ['試組', TRIAL_HOST_BRIDGE],
     ['組合模式的起動試連', compositionProbeBridge(async () => ({ kind: 'ready' }))],
-  ])('%s：免問名單不跟空清單比，不報 tools/list 沒列出', async (_name, hostBridge) => {
+  ])('%s：免問與可以重做的名單不跟空清單比，不報 tools/list 沒列出', async (_name, hostBridge) => {
     const home = temps.tempDir('nexus-mcp-trial-home-');
     seedHomePatch(
       home,
@@ -49,6 +49,7 @@ describe('起動時不連線的兩個門面各組一次', () => {
           serverName: 'crm',
           connection: { transport: 'stdio', command: process.execPath, args: ['-e', ''] },
           approval: { default: 'ask', exempt: ['search'] },
+          repeatable: ['search'],
         })}`,
         '',
       ].join('\n'),

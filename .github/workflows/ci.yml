@@ -387,7 +387,7 @@ jobs:
   # 這裡是下限上的「已安裝產物」冒煙；同一個下限上的「原始碼」冒煙在 node-compat 的 22.19 那一格。兩邊的版本由
   # .github/scripts/test_ci_workflow.py 對著 `engines` 釘住。
   # 不看模式，看 plan 的 pack：全跑時動到 TypeScript 相關檔案（同 static），或任何一輪動到打包讀的檔（plan_ci.py 的 PACK_RE）。
-  # 例外：功能 PR 的異動全是文件與 plan_ci.py 的 CHECK_ONLY_FILES、且不含 PACK_RE 與 RUST_RE 時不跑。
+  # 例外：功能 PR 動到的 CI 檔全都符合 plan_ci.py 的 SANDBOX_FREE_RE、其他的檔又沒有 PACK_RE、RUST_RE 的或認不出位置的原始碼檔時不跑。
   # 包裡的 spawner 用 sandbox-spawner 這一輪編好、測過的那一份，這裡不編 Rust。plan 保證這個 job 要跑時 rust 為 true。
   packed-install:
     name: packed-install
@@ -648,7 +648,8 @@ jobs:
 
   # 沙箱 spawner（#1946，`harness/native/sandbox-spawner/`）：Rust，在真的核心上跑整合測試，再用編好的執行檔跑 TS 那一側。plan 的 `rust` 決定跑不跑，跟模式無關：
   # 動到它、TS 那一側的接縫與 client 或 CI 自己的功能 PR（輕的模式也跑，#1827 D55：接受超過 60 秒）、packed-install 要跑的一輪（並打 bundle 給它）與排隊的完整一輪。
-  # 只動到文件與 plan_ci.py 的 CHECK_ONLY_FILES 的功能 PR 不算上面的「CI 自己」，不跑（不含 PACK_RE 與 RUST_RE 時）。
+  # 功能 PR 動到的 CI 檔全都符合 plan_ci.py 的 SANDBOX_FREE_RE 時不算上面的「CI 自己」，其他的檔又沒有 RUST_RE、PACK_RE 的或認不出位置的原始碼檔就不跑。
+  # 功能 PR 只改這個目錄的 `.md`（`licenses/` 與 `src/` 底下的除外）不跑。
   # 核心沒有 Landlock 時測試紅，不准自我跳過。同一個 crate 也編出監督行程（`src/bin/nexus-supervisor.rs`），per-thread 的整合測試（#2341）在這裡跑。
   sandbox-spawner:
     name: sandbox-spawner
@@ -918,7 +919,7 @@ jobs:
   #     composition-bin 在全跑且要掃、或 sharded 為 true 時要 success，否則要 skipped；e2e-per-thread 在完整一輪或 plan 的 e2e_job 為 true 時
   #     要 success，否則要 skipped；sandbox-spawner-arm64、e2e-single 與 e2e-native 看是不是完整一輪（`inputs.full`，是要 success、不是要 skipped）。
   #
-  # 輕的模式下擋合併的檢查除了 sandbox-spawner、packed-install、composition-bin、test-light、e2e-per-thread 都在 plan 裡，plan 成功、rust 為 false（沒動到 spawner 與它的接縫，pack 為 true 時 rust 也是 true）、e2e_job 不是 true、其餘全是 skipped 時，下面的判斷不會有別的結論，
+  # 輕的模式下擋合併的檢查除了 sandbox-spawner、packed-install、composition-bin、test-light、e2e-per-thread 都在 plan 裡，plan 成功、rust 為 false（沒動到 spawner 與它的接縫，不在 `src/`、`licenses/` 底下的說明文件不算，pack 為 true 時 rust 也是 true）、e2e_job 不是 true、其餘全是 skipped 時，下面的判斷不會有別的結論，
   # gate 就不起 job：skipped 的 `gate` 照樣算通過，省掉一個 job 的排隊與啟動。五個條件少一個就照跑、照判。
   # if 列的 job 要跟 needs 一致，test_ci_workflow.py 會核。
   gate:

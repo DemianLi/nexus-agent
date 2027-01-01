@@ -55,6 +55,7 @@ server-qualified 形狀。（**只有乾淨的名字對得上**，被正規化�
 | `failOnStartupError`   | 兩者      | 否   | 掛上那一刻套不上沙箱、連不上、列不出工具或註冊不上時要不要讓這一列失敗，預設 `false`（見行為）         |
 | `maxInstructionBytes`  | 兩者      | 否   | server 指引**連同出處標頭**的 UTF-8 位元組上限，預設 32768；超過算連線失敗（同上，不截斷） |
 | `approval`             | 兩者      | 否   | 哪些工具要先讓人核准，預設 `{ default: ask }`：整台都問（見核准）                          |
+| `repeatable`           | 兩者      | 否   | 哪些工具可以重做，預設都不能；只記錄，不影響呼叫（見可以重做的工具）                       |
 
 秘密一律從呼叫端的環境變數來，不寫進程式碼、設定檔或測試 fixture（見
 [`docs/development/standards.md`](../../../docs/development/standards.md)）。
@@ -94,7 +95,7 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
 - **`serve` 整台一份連線**（[#1677](https://github.com/DemianLi/nexus-agent/issues/1677)，照 dsh 的全域實例）：`serve` 建一份連線池
   （`@nexus/mcp-pool` 的 `pool.ts`）、經 `mcp.pool@1` 服務交給每次組裝，同一份設定只連一次，一列 stdio 就是整台一個子行程，不管開了幾條對話。每條對話
   照舊各自註冊工具（各自的工具物件與核准閘門），呼叫都委派給池裡那一條連線；對話撤掉不關連線，`serve` 收掉才關。池的鍵是整份
-  設定（`approval` 除外，它只管閘門）加實際的 elicitation 旗標：改了那一列的設定，新對話連到新的一份，開著的照舊用舊的，舊的一份
+  設定（`approval` 與 `repeatable` 除外，它們跟連線無關）加實際的 elicitation 旗標：改了那一列的設定，新對話連到新的一份，開著的照舊用舊的，舊的一份
   **留到 `serve` 重啟**（不數使用者、不回收），所以重啟之前出現過幾種設定，最多就有幾個子行程。CLI 不給池，照舊每次組裝自己連。
 - **卡死的 stdio server 會被收掉重連**（[#2194](https://github.com/DemianLi/nexus-agent/issues/2194)）：呼叫逾時、被停止或送不出去（只有經宿主連的）本身不算斷線，
   工具永遠不回的 server 還活著，同一條連線上別的呼叫照常。呼叫被放棄之後在背景送一次 `tools/list` 探活（新協議沒有 `ping`），等 `livenessTimeoutMs`：有回應（錯誤
@@ -171,6 +172,16 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
   給的 annotations 做決定。
 - 閘門是一組宣告式規則，經 `thread.gateRules()` 登記：只回 `ask` 或交給下一位。規則沒有 `allow`（回 `allow` 會把排在後面的閘門整條吃掉）。
   連不上、列不出工具的那一列不登記閘門；`tools/list` 一支都沒列出的、`default: allow` 的也不登記。
+
+## 可以重做的工具
+
+`repeatable: [get_order]` 標出同一個動作做兩次也沒關係的工具。**現在只記下來，不影響任何呼叫**，也不影響要不要核准。標錯的話，同一個動作可能做兩次。
+
+- 寫 server 自己公告的名字，精確比對，不收樣式。沒寫就是都不能重做；不讀 server 的 `readOnlyHint`。
+- 跟 `approval` 平行，`default: allow` 也可以寫。
+- 不是非空字串的陣列：那一列載入失敗。有 `tools/list` 沒列出的名字：交出一則警告指名它，那個名字沒有作用。
+
+組合模式下怎麼傳給組合行程，見 [`docs/internals/mcp-host.md`](../../../docs/internals/mcp-host.md)〈核准檢查〉；給管理員的說明見[標出可以重做的工具](../../../docs/reference/mcp-tools.md#標出可以重做的工具)。
 
 ## 指引與資源（[#431](https://github.com/DemianLi/nexus-agent/issues/431)、[#430](https://github.com/DemianLi/nexus-agent/issues/430)）
 

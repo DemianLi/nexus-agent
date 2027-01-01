@@ -7,7 +7,7 @@
  *
  * ## 規則
  *
- * - **鍵是整份設定加實際的 elicitation 旗標**，`approval` 除外（{@link poolKey}）。改了那一列的設定，下一條 thread 連到新的
+ * - **鍵是整份設定加實際的 elicitation 旗標**，`approval` 與 `repeatable` 除外（{@link poolKey}）。改了那一列的設定，下一條 thread 連到新的
  *   一份，開著的 thread 照舊用舊的。
  * - **舊的一份留到 serve 結束**（demian 2026-10-20 拍板 A′）：不數使用者、不回收，池只在 {@link McpConnectionPool.close} 關。
  *   代價是重啟之前出現過幾種設定版本，就最多有幾個子行程。
@@ -83,9 +83,10 @@ export interface McpConnectionPoolOptions {
 }
 
 /**
- * 池的鍵：設定拿掉 `approval`、鍵排序之後的字串，加實際的 elicitation 旗標。
+ * 池的鍵：設定拿掉 `approval` 與 `repeatable`、鍵排序之後的字串，加實際的 elicitation 旗標。
  *
  * - **拿掉 `approval`**：它只決定每份註冊表的核准閘門，跟連線無關。放進鍵的話，只改核准宣告也會多起一個活到重啟的子行程。
+ * - **拿掉 `repeatable`**：同理，它只記錄哪些工具可以重做。
  * - **elicitation 旗標是實際的那一個**（設定開著、而且這次組裝有人可以回答）：它是握手時宣告給 server 的 client 能力，旗標
  *   不同的組裝不能共用一條連線（Q3 (a)）。
  * - **憑證引用放名字（在設定裡）加代入值的指紋**（[#1989](https://github.com/DemianLi/nexus-agent/issues/1989)）：值換了，下一次
@@ -96,7 +97,7 @@ export function poolKey(
   elicitation: boolean,
   credentials: ResolvedCredentials = new Map(),
 ): string {
-  const { approval: _approval, ...connection } = config;
+  const { approval: _approval, repeatable: _repeatable, ...connection } = config;
   const key = `${stableStringify(connection)}\0elicitation=${String(elicitation)}`;
   const fingerprint = credentialFingerprint(credentials);
   return fingerprint === '' ? key : `${key}\0credentials=${fingerprint}`;

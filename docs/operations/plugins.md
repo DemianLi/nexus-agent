@@ -284,7 +284,7 @@ patch 檔的改動不會記進變更紀錄。能用 `nexus-plugin` 改的，就�
 1. 在 patch 檔的 `exempt` 刪掉那個工具的名字。一個都不留時，整個 `approval` 刪掉。
 2. [重啟 serve](#重啟-serve)。重啟之前，已經開著的對話用那個工具還是不會問。用 Docker 部署時，改完檔要重建映像，再照那一節開頭的做法用新映像重新 `docker run`。
 
-核准、重連和時限的規則，見 [MCP 工具查閱表](../reference/mcp-tools.md)。
+哪些工具重做一次也沒關係，可以寫在同一列的 `repeatable`，跟 `approval` 平行。現在只記下來，還不影響任何呼叫。標錯的話，同一個動作以後可能做兩次，規則見[標出可以重做的工具](../reference/mcp-tools.md#標出可以重做的工具)。核准、重連和時限的規則，見 [MCP 工具查閱表](../reference/mcp-tools.md)。
 
 手上是 server 說明文件給的 `mcpServers` JSON 時，第 1 步的內容可以用指令轉：
 

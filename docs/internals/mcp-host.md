@@ -204,7 +204,7 @@
 | `credentials` | `$NEXUS_AGENT_HOME/.credentials.yaml` |
 | `stdioHost` | `mcp-sandbox.ts` 的 `mcpStdioHost` 算的主機事實 |
 
-- 設定由宿主驗，不在 TypeScript 驗。搬進範本時只動四處：拿掉 `approval`；stdio 的 `sandbox` 移到列上；`command` 照 `PATH`、相對的 `cwd` 照啟動目錄解成絕對路徑；沒寫 `env` 時補 `{}`。
+- 設定由宿主驗，不在 TypeScript 驗。搬進範本時只動四處：拿掉 `approval` 和 `repeatable`；stdio 的 `sandbox` 移到列上；`command` 照 `PATH`、相對的 `cwd` 照啟動目錄解成絕對路徑；沒寫 `env` 時補 `{}`。
 - 同名的列只取第一列。
 - stdio 的列一定有 `wrap`。宣告了 `sandbox` 是 `sandbox`，其他是 `guard`。
 - 葉子不向沙箱要包裝，沒有宿主就不連線，不會在自己的行程裡起 server。
@@ -249,6 +249,7 @@
   - 兩列設定都合法：對話行程掛不上第二列，新對話開不起來，已有的對話重啟後也開不起來，走不到這項檢查。啟動時會警告「同一個 serverName 不能掛兩次」。
   - 有一列設定驗不過：那一列不掛，對話開得起來。合併後要問的話，放行的那列的呼叫也會被拒。驗不過的是第一列時，宿主仍只取第一列，那台的工具可能都不見。
 - 核准設定照 serve 啟動時的 `approval`，改了要重啟。寫法認不得時當成全部都要問。
+- 同一份檔也帶 `repeatable`（管理員標的可以重做的工具）。組合行程只在啟動時往標準錯誤寫一行各台標了幾個，核准檢查不看它。同名的列只留每一列都標的。
 - 回條和還沒等到回條的 `asked` 各留 256 顆，葉子斷線時全部清掉。
 
   | 滿了之後 | 依序丟 |
@@ -437,7 +438,7 @@ rmcp 解不開 2xx 的 JSON 回應時，只把主體的前 256 個位元組放�
 | `reconnect` | `{ enabled?, initialDelayMs?, maxDelayMs?, maxAttempts? }`，預設 `true`、500、30000、10。`initialDelayMs` 不能大於 `maxDelayMs` |
 | `elicitation` | 預設 `true` |
 
-沒寫上限的正整數，上限是 2^53−1。`60000.0` 也收。`approval` 不經宿主，寫了就拒絕。
+沒寫上限的正整數，上限是 2^53−1。`60000.0` 也收。`approval` 和 `repeatable` 不經宿主，寫了就拒絕。
 
 HTTP 的 `connection`：
 
@@ -752,7 +753,7 @@ CLI 的組合模式帶 `--live` 時，`parentEnv` 包含兩層 `.env` 的值，�
 | `server/discover` 沒回 | stdio 10 秒後改走 `initialize`。HTTP 不改走，那次嘗試到 `connectTimeoutMs` 失敗 | 等 60 秒，stdio 才退回舊協定，HTTP 報錯 |
 | 啟動期限 | stdio 30 秒；HTTP 預設 30 秒，可調（`connectTimeoutMs`） | stdio 不設上限；HTTP 只有每個請求的逾時 |
 | session 過期 | 換新連線再送一次 | 那一次失敗，之後的走新連線 |
-| `approval` | 整列拒絕 | 收下，不放進池的鍵 |
+| `approval`、`repeatable` | 整列拒絕 | 收下，不放進池的鍵 |
 | `url` | 只收 `http:` 和 `https:` | 只要求非空 |
 | 網址帶帳密 | 解設定時就拒 | 連線時才失敗 |
 | 規格外的欄位 | 認得的形狀會丟掉多的欄位。有不認得的內容型別時整個原樣交回 | 原樣留著 |

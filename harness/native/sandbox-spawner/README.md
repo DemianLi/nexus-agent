@@ -296,7 +296,7 @@ nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑
   - 寫失敗：截回、行留著、暫停自動寫入、stderr 記一行（連續失敗只記第一次）；之後在 `log_flush`／`log_close`、葉子斷線與行程結束時重試。撞名與租約被佔的錯誤訊息以 `already_exists:`、`locked:` 開頭。
   - 葉子斷線：收到的完整的行寫完（分段沒送完的丟掉）、把手全部作廢、放掉寫租約。行程結束前同樣寫完、放掉租約。
 - 帶 `--approval-ledger`（不收值）又給了 `--session-log-root`，就拿葉子寫的 `approval/asked`、`approval/decided` 對它判過的紀錄（`host/src/composition/approval_port.rs`），對不上只在 stderr 記一行 `核准對不上：…`；`allowed-once` 沒收過 `approve`（分叉抄自來源日誌的除外）、照抄的核准換了 `asked`、或政策事件值域不對（含那一行解不開）的那一批整批不寫、寫入器停用（`host/src/composition/approval_gate.rs`；值域清單在 `session-log-spec.json`）。`approval_judge` 的 payload 另收選填的 `callId` 與 `recheck`。
-- `--mcp-approval <路徑>`：啟動器寫的每台 MCP server 的核准設定檔（`{"<server>":{"default":"ask"|"allow","exempt":[…]}}`，`host/src/composition/mcp_approval.rs`），起動時讀一次；讀不到、不是 UTF-8、形狀不對或內容跟檔名的雜湊對不上就起不來。加上 `--session-log-root` 時，`mcp_call` 轉給宿主前先照它與核准回條查（[docs/internals/mcp-host.md](../../../docs/internals/mcp-host.md)〈核准檢查〉）；沒帶 `--session-log-root` 就不查。
+- `--mcp-approval <路徑>`：啟動器寫的每台 MCP server 的核准設定檔（`{"<server>":{"default":"ask"|"allow","exempt":[…],"repeatable":[…]}}`，`host/src/composition/mcp_approval.rs`），起動時讀一次；讀不到、不是 UTF-8、形狀不對或內容跟檔名的雜湊對不上就起不來。有標 `repeatable` 時，起動時在標準錯誤寫一行各台標了幾個，不影響呼叫。加上 `--session-log-root` 時，`mcp_call` 轉給宿主前先照它與核准回條查（[docs/internals/mcp-host.md](../../../docs/internals/mcp-host.md)〈核准檢查〉）；沒帶 `--session-log-root` 就不查。
 - 協定錯誤，以 3 結束：第一框不是同一版的 `hello`；解不開的框或訊息；第一則 `ready` 之前的 `bind`；thread 跟第一次不同、或不是 UTF-8 的 `bind`；現在的葉子已經綁了、`attach` 還沒回、或已經有一則 `bind` 留著時又來的 `bind`。
 - 結束碼（組合行程 `nexus-composition` 自己的，跟監督行程的那一張各自編號；監督行程不看它的數字，只原樣記進稽核的 `exit_code`）：0 是 stdin 讀到 EOF 或收到 SIGTERM；1 是綁不了 socket（這時還沒送 `hello`）；2 是參數不對；3 是協定錯誤；4 是 `attach` 明確失敗（見上面 `bind` 那一條）。0、3、4 結束前都刪掉兩個 socket。
 - 前台連線的轉送（`host/src/composition/forward.rs`）：`--socket` 上每收一條就對 `--leaf-socket` 連一條，位元組原樣雙向對接，不解析內容。每個方向最多留 64 KiB<!-- 常數 host/src/composition/forward.rs#BUFFER --> 還沒寫出去的，留著的寫完之前不讀來源，所以對方不讀時來源那一端會被核心擋住。一邊讀到 EOF，留著的寫完之後只關另一邊寫的方向；兩個方向都結束、或有一邊整條關了而它剩下的都轉完，才整條關。同時最多 64 條，到了就不 accept，多的排在 backlog。連不上葉子（含葉子的 backlog 滿了）就把進來的那一條直接關。
@@ -329,7 +329,7 @@ docker run --rm --security-opt seccomp=unconfined -v "$PWD":/src -w /src -e CARG
 - 出貨的是 musl 版：要對著它測，先 `rustup target add "$(uname -m)-unknown-linux-musl"` 並裝 `musl-tools`（ring 的 C 要用 `musl-gcc` 編，設 `CC_<arch>_unknown_linux_musl=musl-gcc`），再加 `--target "$(uname -m)-unknown-linux-musl"`。CI 用 musl 版跑整個 workspace 的測試。
 - `NEXUS_SPAWNER_TEST_PROBE=<路徑>`：`tests/spawner.rs` 在沙箱裡跑這支 probe，不用同一個 target 目錄裡那支。檔案不在、不是動態連結的 glibc 版，或 spawner 自己是動態連結的（不帶 musl target 時預設就是），都直接紅。CI 用它拿 musl 版的 spawner 對 glibc 版的 probe 再跑一次 `tests/spawner.rs`：主機上的工具多半是 glibc 程式，probe 的 `thread` 驗 glibc（2.34 起先試 `clone3`）拿到 ENOSYS 會退回 `clone`。
 
-CI 的 `sandbox-spawner` job（`.github/workflows/ci.yml`，步驟在 `.github/actions/sandbox-spawner`）在動到這個目錄、動到 TS 那一側的接縫與 client、動到組合模式在 TS 那一側的檔（清單見 `.github/scripts/plan_ci.py` 的 `RUST_RE`）、動到 CI、要打包的一輪（`packed-install` 跑的時候），以及完整一輪（`post-merge.yml`）時跑。`sandbox-spawner-arm64` 只在完整一輪（`post-merge.yml`）與發版時跑，在 arm64 的 runner 上原生編與測，不出貨。
+CI 的 `sandbox-spawner` job（`.github/workflows/ci.yml`，步驟在 `.github/actions/sandbox-spawner`）在動到這個目錄（功能 PR 只改 `licenses/` 與 `src/` 以外的 `.md` 不算）、動到 TS 那一側的接縫與 client、動到組合模式在 TS 那一側的檔（清單見 `.github/scripts/plan_ci.py` 的 `RUST_RE`）、動到 CI（功能 PR 只動到同檔 `SANDBOX_FREE_RE` 的 CI 檔不算）、要打包的一輪（`packed-install` 跑的時候），以及完整一輪（`post-merge.yml`）時跑。`sandbox-spawner-arm64` 只在完整一輪（`post-merge.yml`）與發版時跑，在 arm64 的 runner 上原生編與測，不出貨。
 
 ## 出貨
 
