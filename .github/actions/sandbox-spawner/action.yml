@@ -92,10 +92,14 @@ runs:
       working-directory: harness/native/sandbox-spawner
       run: cargo clippy --locked --workspace --all-targets --features test-hooks -- -D warnings
     # 出貨的形狀：不帶 test-hooks。
+    # 環境變數只留這三個：外面設的 `RUSTFLAGS`、`CARGO_*`、`RUSTUP_TOOLCHAIN`、`CFLAGS` 進不來，同一份原始碼在哪個 job 編都一樣。
+    # `.github/actions/native-release` 的快取鍵靠這一點，不含環境變數。
     - name: 編譯
       shell: bash
       working-directory: harness/native/sandbox-spawner
-      run: cargo build --release --locked --workspace --target "$SPAWNER_TARGET"
+      run: |
+        cc="CC_$(uname -m)_unknown_linux_musl"
+        env -i PATH="$PATH" HOME="$HOME" "$cc=${!cc}" cargo build --release --locked --workspace --target "$SPAWNER_TARGET"
     # `cargo_test_parallel.py` 先編好，再最多四支測試執行檔同時跑（#4624），怕搶 CPU 的單獨跑：每支都跑完，任一支紅整步就紅，doctest 另外跑。
     # `--no-fail-fast` 給 doctest：cargo 預設遇到第一個紅的 package 就不跑後面的。
     - name: 測試（musl）
@@ -127,7 +131,7 @@ runs:
       shell: bash
       working-directory: harness/native/sandbox-spawner
       run: |
-        files=$(cat "target/$SPAWNER_TARGET/release/"nexus-*.d | tr ' ' '\n' | sed 's/:$//' | grep '^/' | xargs realpath -m | sort -u)
+        files=$(cat "target/$SPAWNER_TARGET/release/"nexus-*.d | tr ' ' '\n' | sed 's/:$//' | { grep '^/' || true; } | xargs -r realpath -m | sort -u)
         [ -n "$files" ] || { echo "::error::沒有讀到相依檔"; exit 1; }
         outside=$(printf '%s\n' "$files" | grep -vF "$(pwd -P)/" || true)
         [ -z "$outside" ] || { echo "::error::原生執行檔用到 crate 目錄外的檔：$outside"; exit 1; }

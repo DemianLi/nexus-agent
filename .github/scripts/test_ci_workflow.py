@@ -740,7 +740,7 @@ class NativeRelease(unittest.TestCase):
 
     def test_key_covers_every_input_of_the_build(self) -> None:
         key = self.restore['with']['key']
-        for part in ('runner.os', 'runner.arch', 'steps.image.outputs.version', 'steps.flags.outputs.hash'):
+        for part in ('runner.os', 'runner.arch', 'steps.image.outputs.version'):
             self.assertIn('${{ ' + part + ' }}', key)
         [hashed] = re.findall(r'hashFiles\(([^)]*)\)', key)
         self.assertEqual(
@@ -756,29 +756,49 @@ class NativeRelease(unittest.TestCase):
             ],
         )
 
-    def flags(self, **env: str) -> str:
-        step = next(s for s in self.steps if s.get('id') == 'flags')
-        self.assertNotIn('if', step)
-        self.assertLess(self.steps.index(step), self.steps.index(self.restore))
-        with tempfile.TemporaryDirectory() as tmp:
-            out = Path(tmp) / 'out'
-            subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', step['run']], check=True,
-                           env={'PATH': os.environ['PATH'], 'GITHUB_OUTPUT': str(out), **env})
-            return out.read_text(encoding='utf-8').strip()
+    def test_earlier_steps_cannot_change_the_key(self) -> None:
+        """plan 裡排在前面的步驟會寫 GITHUB_ENV（例如 RUSTUP_TOOLCHAIN），develop-cache.yml 沒有那些步驟；兩邊的鍵仍要一樣，不然永遠不命中。"""
+        steps = load(CI)['jobs']['plan']['steps']
+        before = steps[:next(i for i, s in enumerate(steps) if s.get('uses') == './.github/actions/native-release')]
+        scripts = [s.get('run', '') for s in before]
+        for step in before:
+            if str(step.get('uses', '')).startswith('./'):
+                scripts += [s.get('run', '') for s in load(ROOT / step['uses'] / 'action.yml')['runs']['steps']]
+        written = set(re.findall(r'echo "(\w+)=[^\n]*GITHUB_ENV', '\n'.join(scripts)))
+        self.assertIn('RUSTUP_TOOLCHAIN', written)
 
-    def test_key_follows_the_compiler_environment(self) -> None:
-        """只在 develop-cache.yml 設 RUSTFLAGS 這類變數時，兩邊的鍵要不同。"""
-        plain = self.flags()
-        self.assertRegex(plain, r'^hash=[0-9a-f]{16}$')
-        for name in ('RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'CARGO_BUILD_RUSTFLAGS', 'CARGO_PROFILE_RELEASE_LTO', 'RUSTC_WRAPPER', 'RUSTC',
-                     'CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER', 'RUSTUP_TOOLCHAIN', 'CC', 'CC_x86_64_unknown_linux_musl', 'TARGET_CC',
-                     'CFLAGS', 'TARGET_CFLAGS', 'CFLAGS_x86_64_unknown_linux_musl', 'AR', 'LDFLAGS'):
-            with self.subTest(name=name):
-                self.assertNotEqual(self.flags(**{name: 'x'}), plain)
-                self.assertNotEqual(self.flags(**{name: 'x'}), self.flags(**{name: 'y'}))
-        for name in ('GITHUB_RUN_ID', 'CARGO_HOME', 'RUNNER_TEMP', 'XCC'):
-            with self.subTest(name=name):
-                self.assertEqual(self.flags(**{name: 'x'}), plain)
+        expressions = re.findall(r'\$\{\{ (.*?) \}\}', re.sub(r'hashFiles\([^)]*\)', 'hashFiles', self.restore['with']['key']))
+        self.assertEqual(expressions, ['runner.os', 'runner.arch', 'steps.image.outputs.version', 'hashFiles'])
+        image = next(s for s in self.steps if s.get('id') == 'image')
+
+        def version(**env: str) -> str:
+            with tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp) / 'out'
+                subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', image['run']], check=True,
+                               env={'PATH': os.environ['PATH'], 'GITHUB_OUTPUT': str(out), 'GITHUB_ENV': os.devnull, **env})
+                return out.read_text(encoding='utf-8')
+
+        self.assertEqual(version(ImageVersion='1'), 'version=1\n')
+        self.assertEqual(version(ImageVersion='1', **{name: 'x' for name in written}), 'version=1\n')
+
+    def test_the_build_sees_only_a_fixed_environment(self) -> None:
+        """鍵裡沒有環境變數，所以外面設的一個都不准進編譯：真的跑那一步，`cargo` 換成假的，把收到的環境印出來。"""
+        step = next(s for s in load(SPAWNER_ACTION)['runs']['steps'] if s.get('name') == '編譯')
+        self.assertNotIn('env', step)
+        cc = f'CC_{os.uname().machine}_unknown_linux_musl'
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / 'cargo'
+            fake.write_text(f'#!/bin/sh\n/usr/bin/env > "{tmp}/env"\necho "$@" > "{tmp}/args"\n')
+            fake.chmod(0o755)
+            outside = {name: 'outside' for name in ('RUSTFLAGS', 'RUSTUP_TOOLCHAIN', 'CARGO_INCREMENTAL', 'CFLAGS', 'ANYTHING')}
+            env = {**outside, 'PATH': f'{tmp}:{os.environ["PATH"]}', 'HOME': tmp, cc: 'musl-gcc', 'SPAWNER_TARGET': 't'}
+            subprocess.run(['bash', '--noprofile', '--norc', '-e', '-o', 'pipefail', '-c', step['run']], env=env, check=True)
+            seen = dict(line.split('=', 1) for line in (Path(tmp) / 'env').read_text(encoding='utf-8').splitlines())
+            # shell 自己補的。
+            for name in ('PWD', 'SHLVL', '_', 'OLDPWD'):
+                seen.pop(name, None)
+            self.assertEqual(seen, {'PATH': env['PATH'], 'HOME': tmp, cc: 'musl-gcc'})
+            self.assertEqual((Path(tmp) / 'args').read_text(encoding='utf-8'), 'build --release --locked --workspace --target t\n')
 
     def test_build_rejects_files_outside_the_crate(self) -> None:
         """鍵只看 crate 目錄：執行檔用到外面的檔（例如 `include_str!`），編完就要紅。"""
@@ -792,18 +812,20 @@ class NativeRelease(unittest.TestCase):
             crate = Path(tmp).resolve() / 'native/crate'
             release = crate / 'target/t/release'
             release.mkdir(parents=True)
-            for deps, passed in (
-                ([crate / 'src/a.rs', crate / 'host/src/../../spec.json'], True),
-                ([crate / 'src/a.rs', crate / 'host/src/../../../cordis.yml'], False),
-                ([crate.parent / 'crate2/a.rs'], False),
-                ([], False),
+            outside = '原生執行檔用到 crate 目錄外的檔'
+            for deps, said in (
+                ([crate / 'src/a.rs', crate / 'host/src/../../spec.json'], ''),
+                ([crate / 'src/a.rs', crate / 'host/src/../../../cordis.yml'], outside),
+                ([crate.parent / 'crate2/a.rs'], outside),
+                ([], '沒有讀到相依檔'),
             ):
                 with self.subTest(deps=deps):
                     line = ' '.join(map(str, deps))
                     (release / 'nexus-host.d').write_text(f'{release}/nexus-host: {line}\n' if deps else '', encoding='utf-8')
-                    rc = subprocess.run(['bash', '--noprofile', '--norc', '-e', '-o', 'pipefail', '-c', step['run']], cwd=crate,
-                                        env={'PATH': os.environ['PATH'], 'SPAWNER_TARGET': 't'}, capture_output=True).returncode
-                    self.assertEqual(rc == 0, passed)
+                    done = subprocess.run(['bash', '--noprofile', '--norc', '-e', '-o', 'pipefail', '-c', step['run']], cwd=crate,
+                                          env={'PATH': os.environ['PATH'], 'SPAWNER_TARGET': 't'}, capture_output=True, text=True)
+                    self.assertEqual(done.returncode == 0, said == '')
+                    self.assertIn(said, done.stdout)
 
     def test_builds_whenever_there_is_no_hit(self) -> None:
         self.assertEqual(self.build['if'], "steps.binaries.outputs.cache-hit != 'true'")
