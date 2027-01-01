@@ -324,7 +324,6 @@ fn a_socket_that_cannot_be_bound_exits_1_without_a_hello() {
     assert!(!rig.dir.join("pair.sock").exists());
 }
 
-/// `ready` 之前的 `bind` 是協定錯誤，所以拿它當見證：行程因它結束，就證明到那一刻為止沒送過 `ready`。
 /// 開檔上限 4：0、1、2 之外只開得了一個，接手 stdin、stdout 要兩個。
 #[cfg(target_os = "linux")]
 #[test]
@@ -345,6 +344,7 @@ fn a_control_channel_that_cannot_be_duplicated_exits_1_without_a_hello() {
     assert!(out.stdout.is_empty());
 }
 
+/// `ready` 之前的 `bind` 是協定錯誤，所以拿它當見證：行程因它結束，就證明到那一刻為止沒送過 `ready`。
 #[test]
 fn there_is_no_ready_while_no_leaf_pid_came() {
     let mut rig = Rig::greeted("nopid");
