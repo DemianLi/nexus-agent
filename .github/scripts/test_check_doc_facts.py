@@ -249,6 +249,7 @@ class Numbers(WithRepo):
             '一框 250 bytes<!-- 常數 src/a.rs#STALL_MS -->',
             '一框 4 KB<!-- 常數 src/a.rs#PLAIN -->',
             '等 1–2 s<!-- 常數 web/b.ts#TICK_MS -->',
+            '等 1 到 2 s<!-- 常數 web/b.ts#TICK_MS -->',
             '等 9 秒<!-- 無常數 -->',
             '等 9 秒<!-- 無常數：理由 -->',
             '等 9 秒<!-- 估計 隨便 -->',
@@ -278,7 +279,7 @@ class References(WithRepo):
     def test_line_numbers(self) -> None:
         for shown in (
             'src/a.rs:12', '`src/a.rs:12-14`', 'a.rs:12', '../src/a.rs:12', '[x](../src/a.rs#L12)', 'web/b.ts#L1-L3', '`src/a.rs` 第 12 行', '`src/a.rs` 的第 12–14 行',
-            '[`a.rs`](../src/a.rs) 第 12 行', 'ci.yml:3', 'docs/x.md:9', 'Cargo.lock:3', 'deploy/Dockerfile:4', 'a.py:1', 'references/../src/a.rs:12', '<!-- src/a.rs:12 -->',
+            '[`a.rs`](../src/a.rs) 第 12 行', '`src/a.rs` L12', '`src/a.rs` line 12', 'ci.yml:3', 'docs/x.md:9', 'Cargo.lock:3', 'deploy/Dockerfile:4', 'a.py:1', 'references/../src/a.rs:12', '<!-- src/a.rs:12 -->',
         ):
             with self.subTest(shown):
                 [error] = self.errors(f'\n看 {shown}')

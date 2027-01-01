@@ -77,7 +77,7 @@ QUANTITY = re.compile(rf'(?<![A-Za-z0-9_.^,])(?P<number>{NUMBER})(?:\s|&nbsp;)*�
 CHINESE_QUANTITY = re.compile(r'[一二兩三四五六七八九十百千萬半]+ ?(?:毫秒|微秒|秒|分鐘|小時|位元組|[KMGT]i?B)')
 FLAG_QUANTITY = re.compile(rf'--[a-z-]+-(?P<unit>{"|".join(NAME_UNITS).lower()})[ =](?P<number>\d[\d_]*)(?![\w.])')
 COUNT = re.compile(rf'(?<![A-Za-z0-9_.^,])(?P<number>{NUMBER})[^\d，。；、：（）<>|]{{0,8}}$')
-RANGE = re.compile(r'\d\s*[–—~～-]\s*$')
+RANGE = re.compile(r'\d\s*(?:[–—~～-]|到|至)\s*$')
 MARKS = re.compile(r'[`*]*(?P<marks>(?:\s*<!--.*?-->)*)')
 MARK = re.compile(r'<!--\s*(?P<kind>常數|量測|無常數)(?P<rest>.*?)\s*-->')
 CONSTANT = re.compile(r'\s+(?P<path>[^\s#]+)#(?P<name>\w+)')
@@ -86,7 +86,7 @@ FENCE = re.compile(r'\s*(```+|~~~+)')
 EXTENSION = r'(?:rs|tsx?|mts|cts|jsx?|mjs|cjs|py|sh|toml|ya?ml|jsonl?|lock|md|css|html|service|c|h)'
 LINE_NUMBER = re.compile(
     rf'(?P<path>[\w@.+/-]*\w\.{EXTENSION}|(?:[\w.-]+/)*Dockerfile)'
-    r'(?::\d[\d,-]*|#L\d+[\dL-]*|`?(?:\]\([^)]*\))?\s*(?:的\s*)?第\s*\d+[\d\s–—~～到至-]*行)'
+    r'(?::\d[\d,-]*|#L\d+[\dL-]*|`?\s*(?:L|lines? )\d[\dL–-]*|`?(?:\]\([^)]*\))?\s*(?:的\s*)?第\s*\d+[\d\s–—~～到至-]*行)'
 )
 NAME = r'\w+(?:(?:\.|::)\w+)*'
 SOURCE = r'[\w@.+/-]*\w\.(?:rs|tsx?)'
