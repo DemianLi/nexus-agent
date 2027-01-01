@@ -16,7 +16,9 @@ use nexus_sandbox_spawner::supervisor_protocol::{
     FRONT_EXIT_START, PROTOCOL_VERSION,
 };
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
@@ -2618,12 +2620,44 @@ fn children(pid: u32) -> Vec<u32> {
         .collect()
 }
 
-/// 父行程的 pid；行程不在了是 `None`。行程名可以是任何位元組，所以不當 UTF-8 讀。
+/// 父行程的 pid；行程不在了是 `None`，其他讀錯就 panic，不當成不在。行程名可以是任何位元組，所以不當 UTF-8 讀。
 fn parent_of(pid: u32) -> Option<u32> {
-    let stat = std::fs::read(format!("/proc/{pid}/stat")).ok()?;
+    let stat = match std::fs::read(format!("/proc/{pid}/stat")) {
+        Ok(stat) => stat,
+        Err(err) if matches!(err.raw_os_error(), Some(libc::ENOENT | libc::ESRCH)) => return None,
+        Err(err) => panic!("讀 /proc/{pid}/stat：{err}"),
+    };
     let stat = String::from_utf8_lossy(&stat);
     // 括號後第 2 欄是父行程（stat 的第 4 欄）。
-    stat.rsplit_once(") ")?.1.split(' ').nth(1)?.parse().ok()
+    let parent = stat.rsplit_once(") ").unwrap().1.split(' ').nth(1).unwrap();
+    Some(parent.parse().unwrap())
+}
+
+/// 還沒收的殭屍，與名字長得像 `stat` 後面幾欄、又不是 UTF-8 的行程，都列得到。
+#[test]
+fn children_lists_zombies_and_processes_with_any_name() {
+    let me = std::process::id();
+    let mut zombie = Command::new("/bin/sh").args(["-c", ":"]).spawn().unwrap();
+    assert!(wait_until(|| gone(zombie.id() as i32)));
+
+    let program = temp_dir("nsup", "name").join(OsStr::from_bytes(b"a) S 1 \xff"));
+    std::os::unix::fs::symlink("/bin/sh", &program).unwrap();
+    let mut named = Command::new(&program)
+        .args(["-c", "read x"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // `spawn` 回來時核心可能還沒換上新的行程名。
+    assert!(wait_until(
+        || proc_file(named.id(), "comm") == b"a) S 1 \xff\n"
+    ));
+
+    let seen = children(me);
+    drop(named.stdin.take());
+    named.wait().unwrap();
+    assert!(seen.contains(&zombie.id()), "少了殭屍：{seen:?}");
+    assert!(seen.contains(&named.id()), "少了怪名字的：{seen:?}");
+    zombie.wait().unwrap();
 }
 
 /// 一邊收短命的、一邊反覆讀：長命的每次都要在。短命與長命交錯著起，每個長命的前面都有一個會被收屍的。
@@ -5376,7 +5410,7 @@ fn wait_until_zombie_with_threads(pid: i32) {
     );
 }
 
-/// 自成 session 的 `leader_exits leader`：收尾時殺它那一組（成員也在組內）再收屍，測試中途 panic 也照跑。
+/// 自成行程群組的領頭（自成 session 的也是）：收尾時殺它那一組（成員也在組內）再收屍，測試中途 panic 也照跑。
 struct SessionLeader(Child);
 
 impl Drop for SessionLeader {
