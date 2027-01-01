@@ -113,8 +113,8 @@ FILES = {
     'one/dup.rs': 'pub struct Dup;\n',
     'two/dup.rs': 'pub struct Dup;\n',
     'docs/near.rs': 'pub const NEAR: usize = 8;\n',
-    'web/x.mts': '',
-    'web/x.cts': '',
+    'web/x.mts': 'export const MTS = 1;\n',
+    'web/x.cts': 'export const CTS = 1;\n',
     'web/x.tsx': '',
     'web/@x/a+b-c.ts': '',
     'docs/note.py': 'X = 1\n',
@@ -525,6 +525,7 @@ class References(WithRepo):
             self.green(f'`a.rs` 的用途{stop}`gone`')
         self.green('`a.rs` 的用途<!-- x -->`gone`', '`a.rs` 的 `--x` `gone`', '`src/a.rs#Wide::narrow`')
         self.green('`a.rs` 的 `run()`', '`a.rs` 的 `run()`、`PLAIN`', '[`run()`](../src/a.rs)', '`src/a.rs#kernel::Kernel::run`', '`note.py` 的 `gone`', '[`Gone`](../../references/cordis/x.ts)', '`a.rs` 的用途，見 `gone`', '[`c.tsx`](../src/a.rs)')
+        self.green('`web/x.mts#MTS`', '`web/x.cts#CTS`', '1 B<!-- 常數 web/x.mts#MTS -->')
         self.green('`one/dup.rs#Dup`', '`web/b.ts#Port`', '[`a.rs`](../src/a.rs)', '`references/cordis/x.ts` 的 `Gone`', '`a.rs` 的 `--flag`')
 
 
@@ -538,9 +539,10 @@ class Main(unittest.TestCase):
                 return main(), out.getvalue()
 
     def test_exit_code_and_output(self) -> None:
-        code, out = self.run_main('1 MiB<!-- 常數 src/a.rs#SHIFTED -->\n')
+        code, out = self.run_main('1 MiB<!-- 常數 src/a.rs#SHIFTED -->，`src/a.rs#run`\n')
         self.assertEqual(code, 0)
         self.assertNotIn('::error::', out)
+        self.assertIn(f'{DOCS[0]}：常數 1 處、量測 0 處、無常數 0 處、符號 1 處', out)
         code, out = self.run_main('1 MiB\n')
         self.assertEqual(code, 1)
         for doc in DOCS:
