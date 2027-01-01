@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import http.client
 import io
 import json
 import tarfile
@@ -180,8 +181,9 @@ class Install(unittest.TestCase):
         self.assertEqual(list(self.into.iterdir()), [])
 
     def test_failed_download(self) -> None:
-        with self.assertRaisesRegex(SystemExit, '下載失敗'):
-            deny.install(self.into, mock.Mock(side_effect=OSError('斷線')))
+        for error in (OSError('斷線'), http.client.IncompleteRead(b'')):
+            with self.subTest(error=error), self.assertRaisesRegex(SystemExit, '下載失敗'):
+                deny.install(self.into, mock.Mock(side_effect=error))
 
     def test_other_platform(self) -> None:
         with mock.patch.object(deny.platform, 'machine', return_value='arm64'), self.assertRaisesRegex(SystemExit, '只釘了'):
@@ -235,16 +237,56 @@ class Config(unittest.TestCase):
             },
         )
 
-    def test_no_other_way_to_let_a_crate_through(self) -> None:
+    def test_only_these_licenses(self) -> None:
+        self.assertEqual(
+            self.config['licenses'],
+            {
+                'allow': ['MIT', 'Apache-2.0', 'BSD-3-Clause', 'ISC', 'Zlib', 'Unicode-3.0', 'CDLA-Permissive-2.0'],
+                'include-dev': True,
+                'unused-allowed-license': 'allow',
+            },
+        )
+
+    def test_these_crates_are_banned_everywhere(self) -> None:
+        bans = self.config['bans']
+        self.assertEqual([ban['crate'] for ban in bans['deny']], ['openssl-sys', 'native-tls', 'aws-lc-sys'])
+        for ban in bans['deny']:
+            # 別的鍵（`wrappers`）會讓某些 crate 照樣用它。
+            self.assertEqual(set(ban), {'crate', 'reason'})
+            self.assertTrue(ban['reason'].strip(), ban)
+        self.assertEqual({key: bans[key] for key in bans if key != 'deny'}, {'multiple-versions': 'allow', 'wildcards': 'allow'})
+
+    def test_every_kind_of_advisory_is_reported(self) -> None:
+        advisories = {key: value for key, value in self.config['advisories'].items() if key != 'ignore'}
+        self.assertEqual(
+            advisories,
+            {
+                'db-urls': [cargo_deny_samples.DB_URL],
+                'unmaintained': 'all',
+                'unsound': 'all',
+                'yanked': 'warn',
+                'unused-ignored-advisory': 'warn',
+            },
+        )
+
+    def test_no_other_section(self) -> None:
         self.assertEqual(self.config['graph'], {'all-features': True})
-        self.assertEqual(set(self.config['licenses']), {'allow', 'unused-allowed-license'})
-        self.assertEqual(set(self.config['bans']), {'multiple-versions', 'wildcards', 'deny'})
         self.assertEqual(set(self.config), {'graph', 'advisories', 'licenses', 'bans', 'sources'})
 
-    def test_every_ban_has_a_reason(self) -> None:
-        self.assertTrue(self.config['bans']['deny'])
-        for ban in self.config['bans']['deny']:
-            self.assertTrue(ban['reason'].strip(), ban)
+
+class SampleConfig(unittest.TestCase):
+    def test_replaces_any_way_of_writing_the_exceptions(self) -> None:
+        real = (deny.ROOT / 'deny.toml').read_text(encoding='utf-8')
+        entry = f'{{ id = "{OTHER}", reason = "r" }}'
+        for written in ('[] # 註解', f'[{entry}]', f'[\n    # 註解 [x]\n    {entry}, # 見 [y]\n]'):
+            with self.subTest(written=written), tempfile.TemporaryDirectory() as tmp:
+                text = real.replace('ignore = []', f'ignore = {written}')
+                Path(tmp, 'deny.toml').write_text(text, encoding='utf-8')
+                with mock.patch.object(deny, 'ROOT', Path(tmp)):
+                    got = tomllib.loads(cargo_deny_samples.config(f'"{ID}"', Path('/db')))
+                want = tomllib.loads(real)
+                want['advisories'] |= {'ignore': [ID], 'db-path': '/db'}
+                self.assertEqual(got, want)
 
 
 if __name__ == '__main__':

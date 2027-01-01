@@ -88,6 +88,16 @@ SAMPLES = {
         },
         ('rejected', 'gpl-member@1.0.0', 'GPL-3.0-only'),
     ),
+    '只給開發用的相依，授權不允許': Sample(
+        'policy',
+        {
+            'Cargo.toml': package('sample', rest='[dev-dependencies]\ngpl-dev = { path = "dev" }\n'),
+            'src/lib.rs': '',
+            'dev/Cargo.toml': package('gpl-dev', 'GPL-3.0-only'),
+            'dev/src/lib.rs': '',
+        },
+        ('rejected', 'gpl-dev@1.0.0', 'GPL-3.0-only'),
+    ),
     '不是 crates.io 的來源': Sample(
         'policy',
         {'Cargo.toml': package('sample', rest='[dependencies]\ngit-dep = { git = "GIT_DEP" }\n'), 'src/lib.rs': ''},
@@ -117,7 +127,8 @@ SAMPLES = {
 def config(ignore: str, database: Path) -> str:
     """真的 `deny.toml`，只換掉例外清單與公告資料庫存放的位置。"""
     text = (check_cargo_deny.ROOT / 'deny.toml').read_text(encoding='utf-8')
-    text, ignores = re.subn(r'(?ms)^ignore = \[.*?\]$', lambda _: f'ignore = [{ignore}]', text)
+    # `ignore` 是 [advisories] 的最後一項：換到下一段為止，清單裡外的註解都不影響。
+    text, ignores = re.subn(r'(?ms)^ignore = .*?(?=^\[licenses\]$)', lambda _: f'ignore = [{ignore}]\n\n', text)
     text, sections = re.subn(r'(?m)^\[advisories\]$', f'[advisories]\ndb-path = "{database}"', text)
     if (ignores, sections) != (1, 1):
         raise SystemExit('::error::deny.toml 的 advisories 換了寫法，cargo_deny_samples.py 換不掉例外清單')

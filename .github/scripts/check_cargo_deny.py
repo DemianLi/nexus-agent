@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -54,6 +55,9 @@ LISTED_ONLY = ('unmaintained', 'unsound')
 ADVISORY_RE = re.compile(r'RUSTSEC-\d{4}-\d{4}')
 EXCEPTION_FILE_RE = re.compile(r'(^|/)\.?deny\.exceptions\.toml$')
 
+# 傳到一半斷線是 HTTPException，不是 OSError。
+DOWNLOAD_ERRORS = (OSError, http.client.HTTPException)
+
 
 @dataclass
 class Result:
@@ -68,7 +72,7 @@ def fetch(url: str) -> bytes:
         try:
             with urllib.request.urlopen(url, timeout=60) as response:
                 return response.read()
-        except OSError:
+        except DOWNLOAD_ERRORS:
             if attempt == 2:
                 raise
             time.sleep(5)
@@ -81,7 +85,7 @@ def install(into: Path, download: Callable[[str], bytes] = fetch) -> Path:
         raise SystemExit('::error::check_cargo_deny 只釘了 linux x86_64 的 cargo-deny，請在 CI 或這種主機上跑。')
     try:
         archive = download(URL)
-    except OSError as error:
+    except DOWNLOAD_ERRORS as error:
         raise SystemExit(f'::error::cargo-deny 下載失敗：{error}（{URL}）') from error
     if (got := hashlib.sha256(archive).hexdigest()) != SHA256:
         raise SystemExit(f'::error::cargo-deny {VERSION} 的 SHA-256 不對：要 {SHA256}，拿到 {got}')

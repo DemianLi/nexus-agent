@@ -662,6 +662,8 @@ class CargoDenyDetects(unittest.TestCase):
             ('tools/standard-check/Cargo.lock', True),
             ('Cargo.toml', True),
             ('deny.toml', True),
+            # git 替非 ASCII 的路徑加引號。
+            ('"tools/\\346\\226\\260/Cargo.lock"', True),
             ('tools/standard-check/.deny.exceptions.toml', True),
             (CARGO_DENY, True),
             ('.github/scripts/cargo_deny_samples.py', True),

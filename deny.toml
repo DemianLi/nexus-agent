@@ -30,6 +30,8 @@ allow = [
     "Unicode-3.0",        # unicode-ident 與 icu 系列帶的 Unicode 資料表
     "CDLA-Permissive-2.0", # webpki-root-certs 帶的根憑證清單；資料用的寬鬆授權
 ]
+# 只給開發用的相依也查。cargo-deny 預設略過它們的授權。
+include-dev = true
 # 兩份 Cargo.lock 共用，其中一份沒用到某個授權是正常的。
 unused-allowed-license = "allow"
 

@@ -136,7 +136,7 @@ jobs:
       - name: 有沒有改到 Rust 相依
         id: rust-deps
         run: |
-          if grep -Eq '(^|/)(Cargo\.(lock|toml)|\.?deny(\.exceptions)?\.toml)$|^\.github/scripts/(test_)?(check_cargo_deny|cargo_deny_samples)\.py$' changed.txt; then
+          if grep -Eq '(^|/)(Cargo\.(lock|toml)|\.?deny(\.exceptions)?\.toml)"?$|^\.github/scripts/(test_)?(check_cargo_deny|cargo_deny_samples)\.py$' changed.txt; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "changed=false" >> "$GITHUB_OUTPUT"

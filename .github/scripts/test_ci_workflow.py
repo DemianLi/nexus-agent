@@ -989,9 +989,15 @@ class AuditWiring(unittest.TestCase):
         jobs = load(CI.with_name('audit.yml'))['jobs']
         self.assertEqual(set(jobs), {'audit', 'cargo-audit'})
         for job in jobs.values():
-            self.assertNotIn('needs', job)
-            self.assertNotIn('if', job)
+            self.assertEqual(set(job), {'name', 'runs-on', 'timeout-minutes', 'steps'})
         self.assertEqual(jobs['cargo-audit']['steps'][-1], {'name': 'Rust 漏洞掃描', 'run': f'{self.CARGO} advisories'})
+
+    def test_a_red_scan_is_never_let_through(self) -> None:
+        for name in ('audit.yml', 'release.yml'):
+            for job_name, job in load(CI.with_name(name))['jobs'].items():
+                for part in (job, *job['steps']):
+                    with self.subTest(workflow=name, job=job_name, step=part.get('name')):
+                        self.assertNotIn('continue-on-error', part)
 
     def test_pull_requests_never_scan_rust_vulnerabilities(self) -> None:
         text = CI.read_text(encoding='utf-8')
