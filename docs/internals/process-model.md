@@ -214,7 +214,7 @@ stdio 的 MCP server 由宿主起，不受這份限制，`TMPDIR` 跟 `serve` �
 | 別的答案先到了 | 不轉，回 `interrupt_already_answered`，`choices` 是先到的選擇 |
 | 沒有這個問題，或清單對不上 | 不轉，回 `no_such_interrupt` |
 
-形狀不對、或大到裝不進控制通道一框時回 `invalid_argument`，哪裡都不送。問不到組合行程時同核准，回 `unknown_error`。組合行程不寫會話日誌的部署，前台不問，一律回 `no_such_interrupt`。
+形狀不對、或大到裝不進控制通道一框時回 `invalid_argument`，哪裡都不送。問不到組合行程時同核准，回 `unknown_error`。組合行程不寫會話日誌的部署，前台不問，形狀對的都回 `no_such_interrupt`。
 
 ## 插件樹的時限
 

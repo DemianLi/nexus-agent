@@ -435,6 +435,32 @@ describe('SupervisorClient', () => {
   const outcome = (question: string, result: UnknownOutcomeResult) =>
     ({ kind: 'unknown-outcome', question, result }) as const;
 
+  const requestOf = (h: ReturnType<typeof harness>, at: number): number =>
+    (h.sent[at] as Extract<FrontRequest, { type: 'approve' }>).request;
+
+  it('前台重起：上一個前台同一題的 recorded 轉到這一個，不算這一份的', async () => {
+    const before = harness();
+    void before.client.answer('t1', 'i', redo('q')).catch(() => undefined);
+    await tick();
+    const after = harness();
+    const settled: UnknownOutcomeResult[] = [];
+    const answered = after.client
+      .answer('t1', 'i', redo('q'))
+      .then((result) => settled.push(result));
+    await tick();
+    after.emit({
+      type: 'approved',
+      request: requestOf(before, 0),
+      receipt: outcome('q', { type: 'recorded' }),
+    });
+    await tick();
+    expect(settled).toEqual([]);
+    const late = { type: 'answered', choices: ['stop'] } as const;
+    after.emit({ type: 'approved', request: requestOf(after, 0), receipt: outcome('q', late) });
+    await answered;
+    expect(settled).toEqual([late]);
+  });
+
   it.each<UnknownOutcomeResult>([
     { type: 'recorded' },
     { type: 'repeated' },
@@ -445,16 +471,23 @@ describe('SupervisorClient', () => {
     const answered = h.client.answer('t1', 'i-1', redo('q'));
     await tick();
     expect(h.sent).toEqual([
-      { type: 'approve', request: 1, threadId: 't1', interruptId: 'i-1', answer: redo('q') },
+      {
+        type: 'approve',
+        request: expect.any(Number) as number,
+        threadId: 't1',
+        interruptId: 'i-1',
+        answer: redo('q'),
+      },
     ]);
-    h.emit({ type: 'approved', request: 1, receipt: outcome('q', result) });
+    h.emit({ type: 'approved', request: requestOf(h, 0), receipt: outcome('q', result) });
     expect(await answered).toEqual(result);
   });
 
   it('answer：沒有可記的組合行程、那條 thread 先 down、控制通道斷了都丟錯', async () => {
     const h = harness();
     const none = expect(h.client.answer('t1', 'i', redo('q'))).rejects.toThrow('沒有可記');
-    h.emit({ type: 'approved', request: 1, receipt: { kind: 'none' } });
+    await tick();
+    h.emit({ type: 'approved', request: requestOf(h, 0), receipt: { kind: 'none' } });
     await none;
     const down = expect(h.client.answer('t1', 'i', redo('q'))).rejects.toThrow('crash');
     h.emit({ type: 'down', threadId: 't1', cause: 'crash' });
@@ -472,13 +505,15 @@ describe('SupervisorClient', () => {
     const approved = h.client.approve('t1', 'i-1').then(() => settled.push('approve'));
     const answered = h.client.answer('t1', 'i-2', redo('q')).then(() => settled.push('answer'));
     const recorded = { type: 'recorded' } as const;
+    await tick();
+    const second = requestOf(h, 1);
     h.emit({ type: 'approved', request: 1, receipt: outcome('q', recorded) });
-    h.emit({ type: 'approved', request: 2, receipt: { kind: 'approval' } });
-    h.emit({ type: 'approved', request: 2, receipt: outcome('other', recorded) });
+    h.emit({ type: 'approved', request: second, receipt: { kind: 'approval' } });
+    h.emit({ type: 'approved', request: second, receipt: outcome('other', recorded) });
     await tick();
     expect(settled).toEqual([]);
     expect(h.warnings).toHaveLength(3);
-    h.emit({ type: 'approved', request: 2, receipt: outcome('q', recorded) });
+    h.emit({ type: 'approved', request: second, receipt: outcome('q', recorded) });
     h.emit({ type: 'approved', request: 1, receipt: { kind: 'approval' } });
     await Promise.all([approved, answered]);
     expect(h.warnings).toHaveLength(3);

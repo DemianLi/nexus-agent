@@ -69,7 +69,7 @@ impl Questions {
     /// 為 `current` 被 `items` 擋下開一題，回編號（`random` 的 32 個小寫十六進位字元）。
     ///
     /// 有一題還沒答、清單相同（不看順序）就回那一題，把 `current` 加進去。以下不開，回 `None`：清單跟還沒答的題只有部分重疊；
-    /// 清單是空的或有兩筆同鍵（永遠答不了）；[`MAX_QUESTIONS`] 題全都還沒答。滿了而有答過的，丟掉最早開的那一題答過的。
+    /// 清單是空的，或有兩筆同鍵（分不出回答是哪一筆的）；[`MAX_QUESTIONS`] 題全都還沒答。滿了而有答過的，丟掉最早開的那一題答過的。
     pub fn open(&mut self, items: Vec<Item>, current: Call, random: [u8; 16]) -> Option<String> {
         let repeats =
             |(at, item): (usize, &Item)| items[..at].iter().any(|i| i.key() == item.key());
@@ -394,7 +394,7 @@ mod tests {
     }
 
     #[test]
-    fn a_list_nobody_could_answer_does_not_open() {
+    fn an_empty_or_ambiguous_list_does_not_open() {
         let mut book = Questions::default();
         for items in [
             vec![],

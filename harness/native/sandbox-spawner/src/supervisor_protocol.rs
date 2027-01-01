@@ -1613,6 +1613,9 @@ mod tests {
             decode_front_request(&[&approve[..approve.len() - 1], tail].concat())
         };
         assert_eq!(answer(&[2]), Err(DecodeError("不認得的回答")));
+        // 最短的一筆：`log` 是空字串。
+        let shortest = [&[1, 0, 0, 0, 0, 1, 0, 0, 0][..], &[0; 12], &[3]].concat();
+        assert!(answer(&shortest).is_ok());
         assert_eq!(
             answer(&[&[1, 0, 0, 0, 0, 255, 255, 255, 255][..], &[0; 64]].concat()),
             Err(DecodeError("清單個數超過內容"))

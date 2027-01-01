@@ -1105,6 +1105,12 @@ describe('createFrontWireHandler 的核准', () => {
       expect(h.bodies).toEqual([sent]);
     });
 
+    it('repeated 而對話行程回別的錯：原樣回去', async () => {
+      const other = { type: 'error', id: 7, error: 'invalid_argument', message: 'x' };
+      const h = await setup(true, JSON.stringify(other));
+      expect((await answered(h, receipt({ type: 'repeated' }))).got).toEqual(other);
+    });
+
     it('repeated 而對話行程回的不是 JSON：原樣回去', async () => {
       const h = await setup(true, 'oops');
       const sent = h.send('input.respond', params);
@@ -1185,8 +1191,10 @@ describe('createFrontWireHandler 的核准', () => {
     ])('%s：回 invalid_argument，監督行程與對話行程都沒收到', async (_name, text) => {
       const h = await setup();
       const sent = h.post('commands/input.respond', text);
+      const { id } = JSON.parse(text) as { id: unknown };
       expect(await (await sent.response).json()).toMatchObject({
         type: 'error',
+        id: id === 7 ? 7 : null,
         error: 'invalid_argument',
       });
       expect(h.requests).toEqual(['hello']);
@@ -1212,7 +1220,11 @@ describe('createFrontWireHandler 的核准', () => {
       expect(await (await over.response).json()).toMatchObject({ error: 'invalid_argument' });
       const sent = h.send('input.respond', change({ log: fits }));
       await vi.waitFor(() => expect(h.approvals).toHaveLength(1));
-      h.emit({ type: 'approved', request: 1, receipt: receipt({ type: 'stale' }) });
+      h.emit({
+        type: 'approved',
+        request: h.approvals[0]!.request,
+        receipt: receipt({ type: 'stale' }),
+      });
       expect(await (await sent.response).json()).toMatchObject({ error: 'no_such_interrupt' });
     });
   });

@@ -42,6 +42,7 @@ describe('parseUnknownOutcomeParams', () => {
     ['清單不是陣列', { ...params, response: { ...response, answers: answer } }],
     ['response 多一個鍵', { ...params, response: { ...response, decisions: [] } }],
     ['編號有大寫', { ...params, response: { ...response, question: QUESTION.toUpperCase() } }],
+    ['編號有十六進位以外的字', { ...params, response: { ...response, question: 'g'.repeat(32) } }],
     ['編號太短', { ...params, response: { ...response, question: QUESTION.slice(1) } }],
     ['編號太長', { ...params, response: { ...response, question: `${QUESTION}0` } }],
     ['編號前面多字', { ...params, response: { ...response, question: `\n${QUESTION}` } }],
@@ -64,6 +65,7 @@ describe('answersUnknownOutcome', () => {
       {},
       { response: null },
       { response: { decisions: [{ type: 'approve' }] } },
+      { response: { kind: 'approval' } },
       { responses: [{ response }] },
     ]) {
       expect(answersUnknownOutcome(other)).toBe(false);

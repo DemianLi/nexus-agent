@@ -1,7 +1,7 @@
 /**
- * 回答「結果不明」的問題：`input.respond` 的一種 `response`，與別的答案先到時的錯誤碼。提問那一邊的形狀不在這裡。
+ * 回答「結果不明」的問題：`input.respond` 的一種 `response`，與已經有人答了的錯誤碼。提問那一邊的形狀不在這裡。
  *
- * 一次送出整張清單每一筆的選擇，不逐筆送。第一份到的算數，晚到的拿到 {@link INTERRUPT_ALREADY_ANSWERED}。
+ * 一次送出整張清單每一筆的選擇，不逐筆送。第一份到的算數，別的答案晚到拿到 {@link INTERRUPT_ALREADY_ANSWERED}。
  *
  * @module
  */
@@ -17,7 +17,7 @@ export const UNKNOWN_OUTCOME_CHOICES = ['done', 'redo', 'stop'] as const;
 export type UnknownOutcomeChoice = (typeof UNKNOWN_OUTCOME_CHOICES)[number];
 
 /**
- * 別的答案先到了，這一份沒有算數。錯誤回應多帶 `choices`：先到的那一份的選擇，跟這次送出的 `answers` 同順序。
+ * 已經有人答了：別的答案先到，或這是算數的那一份重送、而那顆中斷已經不在了。錯誤回應多帶 `choices`：算數的那一份的選擇，跟這次送出的 `answers` 同順序。
  * 只表示已經有人答了，不表示那個選擇已經生效。
  */
 export const INTERRUPT_ALREADY_ANSWERED = 'interrupt_already_answered';

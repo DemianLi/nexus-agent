@@ -179,12 +179,12 @@ async function unknownOutcomeReply(
 }
 
 function alreadyAnswered(id: number | null, choices: readonly UnknownOutcomeChoice[]): Response {
-  const message = '這個問題已經有人答了，這一份沒有算數。';
+  const message = '這個問題已經有人答了，以 choices 的選擇為準。';
   return json({ ...errorResponse(id, INTERRUPT_ALREADY_ANSWERED, message), choices });
 }
 
-function notRecorded(id: number | null, threadId: string): Response {
-  const message = `thread "${threadId}" 的核准沒有記下，這個回答沒有送出去，請重試。`;
+function notRecorded(id: number | null, threadId: string, what: '核准' | '選擇'): Response {
+  const message = `thread "${threadId}" 的${what}沒有記下，這個回答沒有送出去，請重試。`;
   return json(errorResponse(id, 'unknown_error', message));
 }
 
@@ -613,7 +613,7 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
         if (result.type === 'repeated') repeated = answer.answers.map(({ choice }) => choice);
       } catch (error) {
         if (request.signal.aborted) throw error;
-        return notRecorded(id, route.threadId);
+        return notRecorded(id, route.threadId, '選擇');
       }
     }
     const approved =
@@ -623,7 +623,7 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
         await supervisor.approve(route.threadId, approved, request.signal);
       } catch (error) {
         if (request.signal.aborted) throw error;
-        return notRecorded(id, route.threadId);
+        return notRecorded(id, route.threadId, '核准');
       }
     }
     const guarded =
