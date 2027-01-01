@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { isAlive, signalPid } from '@nexus/core/src/test-pids.fixture.js';
 
 import { HOST_FORCED, startCliPair } from './cli-composition.js';
+import { ring, ringPatch } from './kernel-ring.fixture.js';
 import { BIN, pause } from './kernel-composition-testkit.js';
 import { createLeafRoot } from './leaf-root.js';
 
@@ -151,6 +152,18 @@ describe.skipIf(BIN === undefined)('CLI 起組合行程加葉子這一對（#346
     expect(resumed.code).toBe(0);
     const resumedArgv = readFileSync(argvFile, 'utf8').split('\n');
     expect(resumedArgv[resumedArgv.indexOf('--session-log-root') + 1]).toBe(sessions);
+  }, 120_000);
+
+  it('兩顆插件互相選配：對話照開，標準錯誤講一次哪一列的哪個服務沒接上（#4699）', async () => {
+    const home = await freshHome();
+    const patch = join(home, 'patch.yml');
+    writeFileSync(patch, ringPatch(home, [ring('ring-a', 'ring-b'), ring('ring-b', 'ring-a')]));
+    const ran = await runOnce(home, ['--composition', '--patch', patch, '你好']);
+    expect(ran.code).toBe(0);
+    expect(ran.stdout).toContain('工具回來了，這條線是通的。');
+    const told = ran.stderr.split('\n').filter((line) => line.includes('ring-b → ring-a → ring-b'));
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain('ring-b 的選配依賴 ring-a.svc');
   }, 120_000);
 
   it('MCP header 的名稱不合法：對話行程的警告寫哪一台與原因，沒有名稱、沒有第幾個，對話照開', async () => {

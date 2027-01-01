@@ -19,7 +19,7 @@ import { KernelLeaf } from './kernel-leaf.js';
 import { handleCollectingDisposers, isV2Module } from './v2-module.js';
 import type { KernelHostService, KernelRow } from './kernel-tree.js';
 import type { AnyLeafPlugin, LeafPluginLookup, LeafReportBody } from './kernel-leaf.js';
-import type { KernelRowOutcome, LeafTree } from './leaf-tree.js';
+import type { KernelCut, KernelRowOutcome, LeafTree } from './leaf-tree.js';
 import type { RowScope } from './kernel-leaf.js';
 import type { SubscriptionEnd } from './row-subscriptions.js';
 
@@ -137,6 +137,21 @@ function listedRows(reply: unknown): ReadonlyMap<string, ListedRow> {
   );
 }
 
+/** 省略就是沒有。@throws {Error} 看不懂。 */
+function kernelCuts(reply: unknown): readonly KernelCut[] {
+  const cuts = isRecord(reply) ? (reply['cuts'] ?? []) : undefined;
+  const isCut = (cut: unknown): cut is KernelCut =>
+    isRecord(cut) &&
+    typeof cut['row'] === 'string' &&
+    typeof cut['service'] === 'string' &&
+    Array.isArray(cut['cycle']) &&
+    cut['cycle'].every((id) => typeof id === 'string');
+  if (!Array.isArray(cuts) || !cuts.every(isCut)) {
+    throw new Error(`組合行程的 tree 回覆裡 cuts 看不懂：${JSON.stringify(cuts)}`);
+  }
+  return cuts;
+}
+
 function listedPlugins(tree: LeafTree): LeafPluginLookup {
   const shapes = new WeakMap<object, AnyLeafPlugin>();
   return (plugin) => {
@@ -240,10 +255,14 @@ export function createKernelLeaf(
   tree.bindKernelSink({
     commit: async (rows, host) => {
       const reply = await commit(rows, host);
-      return takeOver(
-        listedRows(reply),
+      const listed = listedRows(reply);
+      const cuts = kernelCuts(reply);
+      const outcomes = takeOver(
+        listed,
         rows.map((row) => row.manifest.name),
       );
+      tree.noteKernelCuts(cuts);
+      return outcomes;
     },
   });
   return new KernelLeaf({

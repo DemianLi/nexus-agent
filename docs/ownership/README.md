@@ -2,13 +2,14 @@
 
 地圖 [#3024](https://github.com/DemianLi/nexus-agent/issues/3024)。核對基準：`origin/develop` `9c1f7018cec8fc6246136ff513c2b7136cf76405`；參考來源的本機 clone：`references/cordis` `01b396240ce47cf2779c40af9bc445bb748fe112`、`references/rutis` `921892d92fe3564a6c039ab39fd927acf53ce58d`。只讀本機（安裝在 `node_modules/.pnpm` 的 `package.json`、本機 cargo registry 的 crate 原始碼、vendor 與 native 的檔案），沒有下載。
 
-這一份是給人讀的摘要；機器讀的在四個 JSON：
+這一份是給人讀的摘要；機器讀的在五個 JSON：
 
 | 檔 | 內容 | 誰產生、誰檢查 |
 | --- | --- | --- |
 | [`direct-deps.json`](direct-deps.json) | 每個直接相依一列：用到它的 manifest 與段落、是否出貨、授權、所屬、出處 | `.github/scripts/inventory_direct_deps.py --write` 產生（同時重寫本檔的表）；`--check` 對 manifest 對帳，也比對本檔的表與清單（#3030 的 CI 讀這份，跑 `--check` 即可） |
 | [`verbatim-scan.json`](verbatim-scan.json) | 逐字照抄的兩種證據：跟 Cordis、rutis 比出來的相同行，與程式碼註解自己寫明的來源 | `9fd5c97b95`（#3386）的紀錄，沒有現行的產生器 |
 | [`provenance.json`](provenance.json) | 逐字取自 Cordis 的值表與跟 Cordis 名稱、語意對應的 Rust 內核：種類、nexus 的位置、來源專案、來源的位置、說明；頂層記 Cordis 與 rutis 的 SHA | 人維護（沒有產生器）；逐字照抄的值表記 `fingerprint`，`.github/scripts/check_provenance.py` 掃 repo 對它，指紋相同卻沒登記的值表就擋 |
+| [`reference-files.json`](reference-files.json) | `docs/` 與 `provenance.json` 引用到的 Cordis、rutis 檔案，在 `refs` 那個版本的行數；不含原始碼 | `.github/scripts/check_reference_citations.py --write` 從本機 clone 產生；CI 的 `unittest discover` 拿引用對它 |
 | [`cordis-imports.json`](cordis-imports.json) | `@nexus/cordis*` 的 import 逐檔逐行 | `a9c54c3efe`（#3577）的紀錄，沒有現行的產生器 |
 
 ## 一、直接相依與所屬

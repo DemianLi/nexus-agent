@@ -164,6 +164,8 @@ export interface PluginSnapshot {
   readonly rows: readonly PluginSnapshotRow[];
   /** 各層的報告：變更紀錄與未稽核的覆蓋層。**不帶設定值。** 來源沒給就省略。 */
   readonly layers?: LayerReport;
+  /** 啟動那一份清單讀到的變更紀錄最後序號：serve 跑著的是到這一筆為止的樣子。啟動時紀錄是空的就是 0；來源沒給紀錄那一層才省略。 */
+  readonly runningJournalSeq?: number;
 }
 
 /** 一份清單（啟動那一份，或這一刻磁碟上的那一份）。 */
@@ -295,6 +297,9 @@ export function buildPluginSnapshot(input: {
       ...(live !== undefined && { live }),
     };
   });
+  const runningJournal = input.running.layers?.journal;
+  const runningJournalSeq =
+    runningJournal === undefined ? undefined : (runningJournal.lastSeq ?? 0);
   const summary: Record<RowSync, number> = { same: 0, 'next-thread': 0, restart: 0 };
   for (const row of marked) summary[row.sync] += 1;
   return {
@@ -303,6 +308,7 @@ export function buildPluginSnapshot(input: {
     summary,
     rows: marked,
     ...(layers !== undefined && { layers }),
+    ...(runningJournalSeq !== undefined && { runningJournalSeq }),
   };
 }
 
