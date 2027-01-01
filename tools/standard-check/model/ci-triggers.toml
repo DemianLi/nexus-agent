@@ -274,3 +274,30 @@ full = true
 job = "static"
 test = ".github/scripts/test_plan_ci.py"
 note = "檢查本身在功能 PR 的輕模式跑（plan 的〈決定輕的範圍〉）；全跑時由 vitest 找不到測試檔就失敗來擋"
+
+[[trigger]]
+guardrail = "G-e2e-per-thread-pr"
+path = "web/src/app/top-bar.tsx"
+feature_pr = true
+full = true
+job = "e2e-per-thread"
+test = "web/e2e/shipped-processes.startup.ts"
+note = "瀏覽器測試開始前的啟動檢查與它的壞樣本；功能 PR 不分片也不編 Rust 時在 plan 裡跑"
+
+[[trigger]]
+guardrail = "G-e2e-per-thread-pr"
+path = ".github/workflows/ci.yml"
+feature_pr = false
+full = true
+job = "e2e-per-thread"
+test = "web/e2e/shipped-processes.startup.ts"
+note = "動到 CI 自己的功能 PR 走全跑，沒有瀏覽器測試，等完整一輪"
+
+[[trigger]]
+guardrail = "G-e2e-placement"
+path = ".github/workflows/ci.yml"
+feature_pr = true
+full = true
+job = "static"
+test = ".github/scripts/test_ci_workflow.py"
+note = "功能 PR 在 plan 裡跑"

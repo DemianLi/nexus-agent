@@ -31,8 +31,8 @@ SPAWNER_TS_STEP = '真的 spawner 跑整合測試'
 DETECT_STEP = '有沒有改到護欄規範'
 
 TRIGGER_KEYS = {'guardrail': str, 'path': str, 'feature_pr': bool, 'full': bool, 'job': str, 'test': str, 'note': str}
-TEST_FILE_RE = re.compile(r'\.test\.tsx?$|/tests/\w+\.rs$|/(test|check)_\w+\.py$')
-TOKEN_RE = re.compile(r"\s*(?:(?P<op>\(|\)|&&|\|\|)|(?P<name>[\w.-]+)\s*==\s*'(?P<value>[^']*)')")
+TEST_FILE_RE = re.compile(r'\.test\.tsx?$|\.startup\.ts$|/tests/\w+\.rs$|/(test|check)_\w+\.py$')
+TOKEN_RE = re.compile(r"\s*(?:(?P<op>\(|\)|&&|\|\|)|(?P<name>[\w.-]+)(?:\s*==\s*'(?P<value>[^']*)')?)")
 TOP_KEYS = {'name', 'on', 'permissions', 'concurrency', 'jobs'}
 JOB_KEYS = {'name', 'needs', 'if', 'runs-on', 'timeout-minutes', 'steps', 'strategy', 'outputs'}
 
@@ -45,6 +45,7 @@ COVERS = {
     'test-packages': r'harness/packages/[^/]+/.*\.test\.tsx?',
     'test-harness': rf'harness/apps/harness/(?!src/({SPAWNER_TS})\.integration).*\.test\.tsx?',
     'sandbox-spawner': rf'{CRATE}(host/)?tests/\w+\.rs|harness/apps/harness/src/({SPAWNER_TS})\.integration.*\.test\.tsx?',
+    'e2e-per-thread': r'web/e2e/[\w-]+\.startup\.ts',
 }
 
 
@@ -63,7 +64,7 @@ class Workflow:
 
 
 def evaluate(condition: object, values: dict[str, str]) -> bool:
-    """只認 `<名> == '<值>'` 用 `&&`、`||` 與括號組成的式子。每一項都查名字，不因為前面已經有結果就略過。"""
+    """只認 `<名> == '<值>'` 與單獨的 `inputs.full`，用 `&&`、`||` 與括號組成的式子。每一項都查名字，不因為前面已經有結果就略過。"""
     if not isinstance(condition, str):
         raise Unreadable(f'看不懂的 if：{condition!r}')
     tokens, at = [], 0
@@ -84,7 +85,9 @@ def evaluate(condition: object, values: dict[str, str]) -> bool:
         if token['name']:
             if token['name'] not in values:
                 raise Unreadable(f'if 用了不認得的 {token["name"]}：{condition}')
-            return values[token['name']] == token['value']
+            if token['value'] is None and token['name'] != 'inputs.full':
+                raise Unreadable(f'if 單獨用了 {token["name"]}：{condition}')
+            return values[token['name']] == ('true' if token['value'] is None else token['value'])
         if token['op'] != '(':
             raise Unreadable(f'看不懂的 if：{condition}')
         result = either()
@@ -161,6 +164,11 @@ def light_scope(path: str) -> tuple[frozenset[str], bool]:
     return frozenset(f'{d}/{f}' for d, files in tests.items() for f in files), bool(plan_ci.split_tests(tests))
 
 
+@functools.cache
+def light_e2e(path: str) -> bool:
+    return plan_ci.light_scope([path])['e2e']
+
+
 def standard_check_detects(path: str) -> bool:
     """真的跑那一步：它除了樣式，還拿模型引用的檔去比。"""
     detect = next(s for s in EXPECTED['jobs']['plan']['steps'] if s.get('name') == DETECT_STEP)
@@ -173,12 +181,19 @@ def standard_check_detects(path: str) -> bool:
         return (tmp / 'out').read_text(encoding='utf-8') == 'changed=true\n'
 
 
-def runs(flow: Workflow, row: dict, outputs: dict[str, str]) -> bool:
+def runs(flow: Workflow, row: dict, outputs: dict[str, str], full: bool = False) -> bool:
     job, test, light = row['job'], row['test'], outputs['mode'] == 'light'
     if not re.fullmatch(COVERS.get(job, '(?!)'), test):
         raise Unreadable(f'{job} 跑不到這支測試')
     selected, sharded = light_scope(row['path']) if light else (frozenset(), False)
     values = {f'needs.plan.outputs.{k}': v for k, v in {**outputs, 'sharded': str(sharded).lower()}.items()}
+    values['inputs.full'] = str(full).lower()
+    if job == 'e2e-per-thread':
+        e2e = light and light_e2e(row['path'])
+        own_job = plan_ci.e2e_job(e2e, sharded, outputs['rust'] == 'true')
+        values['needs.plan.outputs.e2e_job'] = str(own_job).lower()
+        # 輕模式不另起 job 時由 plan 的同名步驟跑。
+        return job_runs(flow, job, values) or (e2e and not own_job)
     if test.startswith('tools/standard-check/'):
         return not light or standard_check_detects(row['path'])
     if job == 'plan':
@@ -204,7 +219,7 @@ def row_problems(flow: Workflow, row: dict) -> list[str]:
         ('full', plan_ci.plan([row['path']], 'workflow_dispatch', '', force_full=True)),
     ):
         try:
-            actual = runs(flow, row, outputs)
+            actual = runs(flow, row, outputs, full=claim == 'full')
         except Unreadable as error:
             found.append(f'{where}：{claim} 算不出來：{error}')
             continue
@@ -291,12 +306,16 @@ class BadWorkflow(BadSample):
         ('plan', 'CI 腳本的測試'),
         ('plan', '決定輕的範圍'),
         ('plan', '型別檢查、format、lint、測試'),
+        ('plan', './.github/actions/native-release'),
+        ('plan', '真瀏覽器 e2e（per-thread）'),
         ('static', 'CI 腳本的測試'),
         ('test-packages', 'Test'),
         ('test-harness', 'Test'),
         ('test-light', 'Test'),
         ('sandbox-spawner', './.github/actions/sandbox-spawner'),
         ('sandbox-spawner', SPAWNER_TS_STEP),
+        ('e2e-per-thread', './.github/actions/native-release'),
+        ('e2e-per-thread', '真瀏覽器 e2e（per-thread）'),
         ('action sandbox-spawner', '測試（musl）'),
         ('action plan-checks', '檢查文件位置'),
     )
@@ -417,6 +436,7 @@ class BadWorkflow(BadSample):
             "needs.plan.outputs.rust == 'true' && github.actor == 'a'",
             "needs.plan.outputs.rust == 'true' needs.plan.outputs.rust == 'true'",
             "(needs.plan.outputs.rust == 'true'",
+            'needs.plan.outputs.rust',
             "needs.plan.outputs.rust == 'true' ||",
             ") needs.plan.outputs.rust == 'true')",
             '',
@@ -590,6 +610,10 @@ class Covers(unittest.TestCase):
             (f'{app}src/kernel-leaf.integration.fixture.ts', []),
             (f'{app}src/kernel-leaf.integration.a_test.ts', []),
             (f'{app}src/kernel-leaf.integration.test_ts', []),
+            ('web/e2e/a-b.startup.ts', ['e2e-per-thread']),
+            ('web/e2e/a-b.startup_ts', []),
+            ('web/e2e/a-b.e2e.ts', []),
+            ('web/src/a-b.startup.ts', []),
             (f'{crate}host/tests/a.rs', ['sandbox-spawner']),
             (f'{crate}tests/a.rs', ['sandbox-spawner']),
             (f'{crate}tests/a_rs', []),
@@ -601,7 +625,7 @@ class Covers(unittest.TestCase):
 
     def test_what_counts_as_a_test_file(self) -> None:
         for path, expected in (
-            ('a/b.test.ts', True), ('a/b.test.tsx', True), ('a/tests/b.rs', True), ('a/test_b.py', True), ('a/check_b.py', True),
+            ('a/b.test.ts', True), ('a/b.test.tsx', True), ('a/tests/b.rs', True), ('a/test_b.py', True), ('a/check_b.py', True), ('a/b.startup.ts', True), ('a/b.startup_ts', False), ('a/startup.ts', False),
             ('a/b.ts', False), ('a/b_test.ts', False), ('a/b.test_ts', False), ('a/b.test.ts.md', False), ('a/tests/common/b.rs', False),
             ('a/src/b.rs', False), ('a/tests/b_rs', False), ('a/tests/b.rs.md', False), ('a/my_test_b.py', False), ('a/test_b_py', False),
             ('a/test_b/c.py', False), ('a/test_b.py.md', False),
@@ -626,6 +650,28 @@ class LightTests(unittest.TestCase):
             with self.subTest(tests=tests, sharded=sharded), mock.patch(f'{__name__}.light_scope', return_value=(tests, sharded)):
                 self.assertEqual(runs(flow, row, outputs), expected)
 
+    def test_browser_startup_check(self) -> None:
+        row = {'job': 'e2e-per-thread', 'path': 'a', 'test': 'web/e2e/a.startup.ts'}
+        stopped = copy.deepcopy(REAL)
+        stopped.ci['jobs']['e2e-per-thread']['if'] = 'inputs.full'
+        light = {'mode': 'light', 'rust': 'false'}
+        for flow, outputs, e2e, sharded, full, expected in (
+            (REAL, light, True, False, False, True),
+            (stopped, light, True, False, False, True),
+            (REAL, light, True, True, False, True),
+            (stopped, light, True, True, False, False),
+            (stopped, {**light, 'rust': 'true'}, True, False, False, False),
+            (REAL, light, False, True, False, False),
+            (REAL, {'mode': 'full', 'rust': 'true'}, True, False, False, False),
+            (REAL, {'mode': 'full', 'rust': 'true'}, False, False, True, True),
+        ):
+            with (
+                self.subTest(outputs=outputs, e2e=e2e, sharded=sharded, full=full),
+                mock.patch(f'{__name__}.light_scope', return_value=(set(), sharded)),
+                mock.patch(f'{__name__}.light_e2e', return_value=e2e),
+            ):
+                self.assertEqual(runs(flow, row, outputs, full), expected)
+
     def test_scope_says_whether_it_is_sharded(self) -> None:
         for tests, sharded in (({'harness/packages/a': ['b.test.ts']}, False), ({'harness/apps/harness': ['b.test.ts']}, True)):
             with self.subTest(tests=tests), mock.patch.object(plan_ci, 'light_scope', return_value={'tests': tests}):
@@ -647,7 +693,7 @@ class StandardCheckDetects(unittest.TestCase):
 
 class Conditions(unittest.TestCase):
     def test_precedence_and_parentheses(self) -> None:
-        values = {'a': '1', 'b': '0'}
+        values = {'a': '1', 'b': '0', 'inputs.full': 'true'}
         for condition, expected in (
             ("a == '1'", True),
             ("b == '1'", False),
@@ -659,6 +705,8 @@ class Conditions(unittest.TestCase):
             ("a == ''", False),
             ("a == '1 2'", False),
             ("a=='1'&&b=='0'", True),
+            ("inputs.full || b == '1'", True),
+            ("inputs.full && b == '1'", False),
         ):
             with self.subTest(condition=condition):
                 self.assertEqual(evaluate(condition, values), expected)

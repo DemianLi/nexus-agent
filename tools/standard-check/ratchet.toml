@@ -9,6 +9,8 @@ built = [
     "G-doc-anchors",
     "G-docs-layout",
     "G-durable-before-run",
+    "G-e2e-per-thread-pr",
+    "G-e2e-placement",
     "G-fmt-checks",
     "G-kernel-sim",
     "G-kernel-tests",
@@ -25,7 +27,7 @@ built = [
 canary = 0
 clauses = 0
 consistency = 0
-coverage = 5
+coverage = 4
 files = 0
 mece = 0
 oracle = 0
