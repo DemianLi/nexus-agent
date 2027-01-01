@@ -67,8 +67,25 @@ SCAN_RES = [
 ]
 
 
+# git 預設把含控制字元、雙引號、反斜線或非 ASCII 的路徑包在雙引號裡，用 C 的跳脫寫（`core.quotePath`）。
+QUOTED_RE = re.compile(r'\\([0-7]{3}|.)')
+QUOTED_CHARS = dict(zip('abtnvfr', '\a\b\t\n\v\f\r'))
+
+
+def unquote(path: str) -> str:
+    if not path.startswith('"'):
+        return path
+
+    def char(match: re.Match[str]) -> str:
+        code = match.group(1)
+        return chr(int(code, 8)) if len(code) == 3 else QUOTED_CHARS.get(code, code)
+
+    # 八進位是 UTF-8 的位元組：先各自當一個字元，再整串解回來。其餘的字元在 git 的輸出裡都是 ASCII。
+    return QUOTED_RE.sub(char, path[1:-1]).encode('latin-1').decode('utf-8', 'surrogateescape')
+
+
 def read_changed(path: str = 'changed.txt') -> list[str]:
-    return [line.strip() for line in Path(path).read_text(encoding='utf-8').splitlines() if line.strip()]
+    return [unquote(line.strip()) for line in Path(path).read_text(encoding='utf-8').splitlines() if line.strip()]
 
 
 # 功能 PR 動到這些時全跑：改壞了 CI 自己，合併前只有全跑驗得出來（#2088 決議第 15 條）。

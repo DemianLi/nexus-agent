@@ -761,6 +761,9 @@ class PackageTestPresenceTest(unittest.TestCase):
 
     def run_light(self, *changed: str) -> subprocess.CompletedProcess[str]:
         write(self.root, {'changed.txt': ''.join(f'{p}\n' for p in changed)})
+        return self.light()
+
+    def light(self) -> subprocess.CompletedProcess[str]:
         env = {k: v for k, v in os.environ.items() if k not in ('GITHUB_OUTPUT', 'RUST')}
         return subprocess.run(
             [sys.executable, '.github/scripts/plan_ci.py', 'light', 'out'],
@@ -769,7 +772,7 @@ class PackageTestPresenceTest(unittest.TestCase):
 
     def assert_red(self, run: subprocess.CompletedProcess[str], *directories: str) -> None:
         self.assertEqual(run.returncode, 1, run.stderr)
-        self.assertEqual(re.findall(r'^  (\S+?)：', run.stderr, re.M), list(directories))
+        self.assertEqual(re.findall(r'^  (\S+?)：至少補一個 \*\.test\.ts 或 \*\.test\.tsx$', run.stderr, re.M), list(directories))
         self.assertFalse((self.root / 'out').exists())
 
     def assert_green(self, run: subprocess.CompletedProcess[str]) -> None:
@@ -799,6 +802,24 @@ class PackageTestPresenceTest(unittest.TestCase):
         self.package(self.PKG, 'src/b.test.ts')
         self.assert_green(self.run_light(f'{self.PKG}/src/a.test.ts'))
 
+    def test_deleting_the_only_test_is_red_when_git_quotes_its_name(self) -> None:
+        for name in ('品牌.test.ts', 'a b.test.ts', 'a"b.test.ts', 'a\\b.test.ts', 'a\tb.test.ts'):
+            with self.subTest(name):
+                self.package(self.PKG, 'src/a.ts')
+                test = f'{self.PKG}/src/{name}'
+                commit(self.root, {test: ''})
+                commit(self.root, {test: None})
+                # 跟 .github/actions/plan-checks/action.yml 產生 changed.txt 的指令一樣。
+                write(self.root, {'changed.txt': git(self.root, 'diff', '--no-renames', '--name-only', 'HEAD^...HEAD') + '\n'})
+                self.assert_red(self.light(), self.PKG)
+
+    def test_changed_paths_are_read_as_their_real_names(self) -> None:
+        names = ['品牌.ts', 'a b.ts', 'a"b.ts', 'a\\b.ts', 'a\tb.ts', 'a\\303.ts', 'plain.ts']
+        commit(self.root, {})
+        commit(self.root, {name: '' for name in names})
+        write(self.root, {'changed.txt': git(self.root, 'diff', '--no-renames', '--name-only', 'HEAD^...HEAD') + '\n'})
+        self.assertEqual(sorted(plan_ci.read_changed(str(self.root / 'changed.txt'))), sorted(names))
+
     def test_deleting_the_whole_package_is_not_red(self) -> None:
         write(self.root, {f'{self.PKG}/node_modules/left.js': ''})
         self.assert_green(self.run_light(f'{self.PKG}/package.json', f'{self.PKG}/src/a.test.ts'))
@@ -807,6 +828,10 @@ class PackageTestPresenceTest(unittest.TestCase):
         for directory, test in (
             (self.PKG, 'node_modules/x/a.test.ts'),
             (self.PKG, 'src/node_modules/x/a.test.ts'),
+            (self.PKG, 'src/dist/a.test.ts'),
+            (self.PKG, 'src/dist-mock/a.test.ts'),
+            (self.PKG, 'src/build/a.test.ts'),
+            (self.PKG, 'src/coverage/a.test.ts'),
             (self.PKG, 'lib/a.test.ts'),
             (self.PKG, 'dist/a.test.ts'),
             (self.PKG, 'build/a.test.ts'),
