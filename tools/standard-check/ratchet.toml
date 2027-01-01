@@ -11,6 +11,8 @@ built = [
     "G-doc-anchors",
     "G-docs-layout",
     "G-durable-before-run",
+    "G-e2e-per-thread-pr",
+    "G-e2e-placement",
     "G-exact-pin-check",
     "G-fmt-checks",
     "G-interrupt-mark",
@@ -33,7 +35,7 @@ built = [
 canary = 0
 clauses = 0
 consistency = 0
-coverage = 2
+coverage = 1
 files = 0
 mece = 0
 oracle = 0

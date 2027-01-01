@@ -4,7 +4,7 @@
 
     plan_ci.py plan            讀 changed.txt 與環境變數，把模式（`mode`）、要不要掃（`ts`）、要不要編沙箱 spawner（`rust`）、要不要打包驗證（`pack`）寫到 $GITHUB_OUTPUT
     plan_ci.py light <dir>     輕的模式：讀 changed.txt，把要型別檢查的套件、要 format、lint、測試的檔寫進 <dir>；要不要跑真瀏覽器 e2e（`e2e`）、
-                               是不是交給 e2e-single 跑（`e2e_job`，不是就在 plan 裡跑）等寫到 $GITHUB_OUTPUT。讀環境變數 RUST（`plan` 算出的 `rust`）。
+                               是不是交給 e2e-per-thread 跑（`e2e_job`，不是就在 plan 裡跑）等寫到 $GITHUB_OUTPUT。讀環境變數 RUST（`plan` 算出的 `rust`）。
                                改動到的套件一個測試檔都沒有就印出它的目錄、以 1 結束
 
 功能分支 → develop 的 PR 走輕的模式，只有動到 CI 自己時全跑；`develop → main` 的 PR、`main` 的 push、
@@ -650,7 +650,7 @@ def needs_node(scope: dict) -> bool:
 
 
 def e2e_job(e2e: bool, sharded: bool, rust: bool) -> bool:
-    """真瀏覽器 e2e 要不要交給 e2e-single 那個 job：後面有 job（測試分片、spawner）可以一起跑才搬，否則只是多付一次安裝。"""
+    """真瀏覽器 e2e 要不要交給 e2e-per-thread 那個 job：後面有 job（測試分片、spawner）可以一起跑才搬，否則只是多付一次安裝。"""
     return e2e and (sharded or rust)
 
 
