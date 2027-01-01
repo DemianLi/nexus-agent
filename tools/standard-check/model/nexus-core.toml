@@ -482,15 +482,13 @@ oracle = "結束前記下的基線"
 
 [[guardrail]]
 id = "G-doc-anchors"
-status = "計畫"
-issue = "#4329"
-due = "2027-02-15"
-desc = "文件中的「已合併／設計」標記指向程式符號或 issue，由 standard-check 檢查"
-at = ["tools/standard-check/src/lib.rs"]
-view = "形式化檢查"
+status = "已建"
+desc = "內核語意文件的「已合併／設計」標記指向程式符號，符號變了就紅"
+at = [".github/scripts/check_doc_anchors.py", ".github/scripts/test_check_doc_anchors.py"]
+view = "文件錨點"
 goal = "文件中的狀態標記由程式符號決定"
 covers = ["FM-D1"]
-oracle = "程式符號與 issue 狀態"
+oracle = "程式碼裡的符號定義"
 
 [[guardrail]]
 id = "G-facts-near-code"

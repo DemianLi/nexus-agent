@@ -4,6 +4,7 @@
 ["model/nexus-core.toml"]
 built = [
     "G-config-why",
+    "G-doc-anchors",
     "G-docs-layout",
     "G-durable-before-run",
     "G-fmt-checks",
