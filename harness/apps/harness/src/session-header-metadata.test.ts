@@ -453,9 +453,9 @@ describe('CLI：寫上磁碟的 header', () => {
     const home = privateDir('nexus-hdr-home-');
     const logs = privateDir('nexus-hdr-logs-');
     const runDir = await cliRun(home, logs, ['--session-log', logs]);
-    const { type: _type, ...written } = JSON.parse(
-      (await generationOf(runDir, 'cli')).headerLine,
-    ) as Record<string, unknown>;
+    const first = await generationOf(runDir, 'cli');
+    const carried = first.body.toString('utf8').trimEnd().split('\n').length;
+    const { type: _type, ...written } = JSON.parse(first.headerLine) as Record<string, unknown>;
     // 前提：第一次跑真的寫了這幾格。
     expectBuildShape(written);
     expect(written['configHash']).toMatch(/^hmac-sha256:/u);
@@ -480,6 +480,7 @@ describe('CLI：寫上磁碟的 header', () => {
       type: 'session',
       ...original,
       version: SESSION_LOG_FORMAT_VERSION,
+      eventsBeforeV58: carried,
     });
   });
 
@@ -648,9 +649,9 @@ describe('serve：寫上磁碟的 header', () => {
 
     await sayOnFreshServer([]);
     const directory = join(root, projectKey(process.cwd()));
-    const { type: _type, ...written } = JSON.parse(
-      (await generationOf(directory, 'alpha')).headerLine,
-    ) as Record<string, unknown>;
+    const first = await generationOf(directory, 'alpha');
+    const carried = first.body.toString('utf8').trimEnd().split('\n').length;
+    const { type: _type, ...written } = JSON.parse(first.headerLine) as Record<string, unknown>;
     // 前提：第一台真的寫了這四格。
     expectBuildShape(written);
     expect(written['configHash']).toMatch(/^hmac-sha256:/u);
@@ -681,6 +682,7 @@ describe('serve：寫上磁碟的 header', () => {
       type: 'session',
       ...original,
       version: SESSION_LOG_FORMAT_VERSION,
+      eventsBeforeV58: carried,
     });
   }, 60_000);
 

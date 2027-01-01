@@ -80,8 +80,8 @@ function sessionDir(directory: string, id: string): string {
 }
 
 /** 世代檔的 header 行（含換行）：`type: 'session'` 加上 header 各格。 */
-function headerLine(id: string, version = CURRENT): string {
-  return `${JSON.stringify({ type: 'session', ...header(id, version) })}\n`;
+function headerLine(id: string, version = CURRENT, extra: object = {}): string {
+  return `${JSON.stringify({ type: 'session', ...header(id, version), ...extra })}\n`;
 }
 
 /**
@@ -463,7 +463,7 @@ describe('續接：往挑中的世代檔續寫', () => {
     expect(await readFile(path)).toEqual(before);
     // 新世代：這一版的 header 行（不記 migratedFrom：來源不是舊兩檔），舊世代的事件原樣，追加接在後面。
     expect(await readFile(sessionPathsIn(dir, 't1').log, 'utf8')).toBe(
-      `${headerLine('t1')}${lines([...EVENTS, event(3)])}`,
+      `${headerLine('t1', CURRENT, { eventsBeforeV58: EVENTS.length })}${lines([...EVENTS, event(3)])}`,
     );
     expect(await (await store().open('t1', 'read')).read()).toEqual([...EVENTS, event(3)]);
   });
