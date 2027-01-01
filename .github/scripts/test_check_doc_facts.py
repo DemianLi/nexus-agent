@@ -117,6 +117,9 @@ FILES = {
     'web/x.cts': 'export const CTS = 1;\n',
     'web/x.tsx': '',
     'web/@x/a+b-c.ts': '',
+    'web/a.test.ts': 'export const A = 1;\n',
+    'web/a+b.ts': 'export const A = 1;\n',
+    'web/@x/a.ts': 'export const A = 1;\n',
     'docs/note.py': 'X = 1\n',
     'docs/code.txt': 'const X = 1;\n',
 }
@@ -252,7 +255,7 @@ class Evaluate(WithRepo):
         for use, expected in (
             ('use crate::frames::MAX;', 1), ('use frames::MAX;', None), ('use two::frames::MAX;', None), ('use crate::deep::MAX;', 3), ('use two::only::MAX;', None), ('use crate::only::MAX;', None), ('use one::deep::MAX;', None), ('use super::frames::MAX;', None), ('use tokio::frames::MAX;', None),
             ('use crate::frames;\nuse frames::MAX;', 1), ('use crate::deep as frames;\nuse frames::MAX;', None), ('use tokio::frames;\nuse frames::MAX;', None), ('use crate::frames;\nuse crate::deep::frames;\nuse frames::MAX;', None),
-            ('mod inner { use crate::frames::MAX; }', None), ('use crate::{frames::{self, MAX}};', 1), ('use crate::moved::MAX;', None), ('use crate::both::MAX;', None), ('use crate::{\n    a::Other,\n    frames::{\n        MAX,\n    },\n};', 1),
+            ('mod inner { use crate::frames::MAX; }', None), ('use tokio as frames;\npub const USED: usize = 1;\nmod frames;\nuse frames::MAX;', None), ('use crate::{frames::{self, MAX}};', 1), ('use crate::moved::MAX;', None), ('use crate::both::MAX;', None), ('use crate::{\n    a::Other,\n    frames::{\n        MAX,\n    },\n};', 1),
             ('mod frames { pub const MAX: usize = 9; }\nuse frames::MAX;', None),
         ):
             repo = Repo(Path('/'), ['one/src/a.rs', *texts])
@@ -279,6 +282,11 @@ class Evaluate(WithRepo):
     def test_declarations_that_do_not_say_one_value(self) -> None:
         for path, source, why in (
             ('src/a.rs', '#[cfg(unix)]\nconst A: u8 = 1;\n#[cfg(windows)]\nconst A: u8 = 1;\n', '好幾個同名'),
+            ('src/a.rs', '#[cfg(test)]\nconst A: u8 = 1;\n', 'cfg'),
+            ('src/a.rs', '#[cfg(test)]\n#[allow(dead_code)]\npub(crate) const A: u8 = 1;\n', 'cfg'),
+            ('src/a.rs', 'const A: u8 = 1;\npub static A: u8 = 2;\n', '好幾個同名'),
+            ('src/a.rs', 'const A: u8 = 1;\npub use crate::limits::A;\n', '好幾個同名'),
+            ('src/a.rs', 'fn f<const A: usize>() { let x = 5; }\n', '看不懂'),
             ('web/b.ts', 'declare const A: number;\nconst B = 5;\n', '看不懂'),
         ):
             self.repo._texts[path] = source
@@ -311,7 +319,7 @@ class Numbers(WithRepo):
 
     def test_every_time_unit(self) -> None:
         for units, nanos in {
-            ('ns', '奈秒'): 1, ('us', 'µs', 'μs', '微秒'): 1000, ('ms', '毫秒'): 1_000_000, ('s', 'sec', 'secs', 'second', 'seconds', '秒'): 10**9,
+            ('ns', 'nanosecond', 'nanoseconds', '奈秒'): 1, ('us', 'µs', 'μs', 'usec', 'microsecond', 'microseconds', '微秒'): 1000, ('ms', 'msec', 'msecs', 'millisecond', 'milliseconds', '毫秒'): 1_000_000, ('s', 'sec', 'secs', 'second', 'seconds', '秒'): 10**9,
             ('min', 'mins', 'minute', 'minutes', '分鐘'): 60 * 10**9, ('h', 'hr', 'hrs', 'hour', 'hours', '小時'): 3600 * 10**9, ('day', 'days', '天'): 86400 * 10**9, ('week', 'weeks', '週'): 604800 * 10**9,
         }.items():
             for unit in units:
@@ -322,7 +330,7 @@ class Numbers(WithRepo):
 
     def test_every_constant_suffix(self) -> None:
         for suffix, shown in {
-            'NS': '1 ns', 'US': '1 us', 'MS': '1 ms', 'MILLIS': '1 ms', 'SEC': '1 s', 'SECS': '1 s', 'SECONDS': '1 s', 'MIN': '60 s', 'MINS': '60 s', 'MINUTE': '60 s', 'MINUTES': '60 s',
+            'NS': '1 ns', 'US': '1 us', 'MS': '1 ms', 'MILLIS': '1 ms', 'SEC': '1 s', 'SECS': '1 s', 'SECONDS': '1 s', 'MINS': '60 s', 'MINUTE': '60 s', 'MINUTES': '60 s',
             'HOUR': '60 min', 'HOURS': '60 min', 'DAY': '24 h', 'DAYS': '24 h',
             'BYTES': '1 B', 'KB': '1024 B', 'KIB': '1024 B', 'MB': '1024 KiB', 'MIB': '1024 KiB', 'GB': '1024 MiB', 'GIB': '1024 MiB',
         }.items():
@@ -334,6 +342,11 @@ class Numbers(WithRepo):
     def test_a_constant_named_after_a_unit_is_a_plain_number(self) -> None:
         self.assertEqual(self.compare('1 GiB', 'GIB: u64 = 1 << 30'), [])
         self.assertEqual(len(self.compare('1073741824 GiB', 'GIB: u64 = 1 << 30')), 1)
+
+    def test_a_rate_or_a_minimum_is_not_a_duration(self) -> None:
+        self.assertEqual(len(self.compare('5 秒', 'BYTES_PER_SEC: u64 = 5')), 1)
+        self.assertEqual(len(self.compare('5 分鐘', 'WAIT_MIN: u64 = 5')), 1)
+        self.assertEqual(self.compare('1 KiB', 'FRAME_MIN: u64 = 1024'), [])
 
     def test_a_count_may_cite_a_constant_in_bytes(self) -> None:
         self.assertEqual(self.compare('前 64', 'ECHO_BYTES: usize = 64'), [])
@@ -350,9 +363,13 @@ class Numbers(WithRepo):
             self.assertEqual(self.compare('1 s', f'A: Duration = {path}::from_secs(1)'), [])
 
     def test_where_a_number_starts_and_ends(self) -> None:
-        self.red('1_000 ms', '30  個  位元組', '100 ms<!-- 量測 -->,30 秒', '1..30 秒', '[30](ab) 秒', '--a-ms的預設30', '--http2-idle-ms 50', '--wait-secs 1.5')
-        self.green('v1.30 秒', 'a3 秒', 'A3 秒', 'a_3 秒', '3 secret', '30 s1', '30 sX', '30 s_x', '30 S', '--a-ms 30x', '--a-ms 30 個', '--a-ms-x 30', '--a-ms 30 次', '--a-ms 30條', '--a-ms 30  倍', '--a-ms 30X', '--a-ms 30_a', '--a-ms 30.5.1', '(等 2 s)<!-- 常數 web/b.ts#TICK_MS -->')
+        self.red('1_000 ms', '30  個  位元組', '30-second', '30-ms', '30+ 秒', '30 多秒', '30 餘秒', '三 ms', '半 s', '三十 bytes', '3 萬 ms', '30 MS', '64 Kib', '30 Seconds', '`--idle-ms <毫秒>` 9999', '100 ms<!-- 量測 -->,30 秒', '1..30 秒', '[30](ab) 秒', '--a-ms的預設30', '--http2-idle-ms 50', '--wait-secs 1.5')
+        self.green('v1.30 秒', 'a3 秒', 'A3 秒', 'a_3 秒', '3 secret', '30 s1', '30 sX', '30 s_x', '30 S', '--a-ms 30x', '--a-ms 30 個', '--a-ms-x 30', '--a-ms 30 次', '--a-ms 2 輪', '--a-ms（2 種', '--a-ms 到 2026 年', '64 b', '第一天', '統一天數', '萬一秒數', '下一週期', '第二週', '--a-ms 30條', '--a-ms 30  倍', '--a-ms 30X', '--a-ms 30_a', '--a-ms 30.5.1', '(等 2 s)<!-- 常數 web/b.ts#TICK_MS -->')
         self.red('v2.4096<!-- 常數 src/a.rs#PLAIN -->', 'a4096<!-- 常數 src/a.rs#PLAIN -->')
+        self.red(*(f'4096 {unit}<!-- 常數 src/a.rs#PLAIN -->' for unit in ('KBytes', 'K', 'frames', '萬筆', '千條', '億')), '1–4096 條<!-- 常數 src/a.rs#PLAIN -->', '1,5 bytes<!-- 常數 docs/near.rs#NEAR -->')
+        self.green('`4096_`<!-- 常數 src/a.rs#PLAIN -->', '_一次讀 4096_<!-- 常數 src/a.rs#PLAIN -->', '_4096_ 條<!-- 常數 src/a.rs#PLAIN -->', '4_096 條<!-- 常數 src/a.rs#PLAIN -->', '4__096 條<!-- 常數 src/a.rs#PLAIN -->',
+                   *(f'{left}4 KiB{right}<!-- 常數 src/a.rs#PLAIN -->' for left, right in (('_', '_'), ('~~', '~~'), ('「', '」'), ('[', ']'), ('（', '）'), ('(', ')'), ('**', '**'), ('`', '`'))),
+                   '最多 4096 條<!-- 常數 src/a.rs#PLAIN --><!-- 常數 src/a.rs#TYPED -->')
         self.red('4096 個 5<!-- 常數 src/a.rs#PLAIN -->', '等 2 s<!-- 常數 web/b.ts# TICK_MS -->', '等 2 s<!-- 常數 web b.ts#TICK_MS -->', '等 2 s<!-- 常數 web/b.ts#x#TICK_MS -->')
         self.green('等 2 s  <!-- 常數 web/b.ts#TICK_MS -->  <!-- 量測 -->', '等 2^11-48 ms<!-- 常數 web/b.ts#TICK_MS -->', '等 2^11−48 ms<!-- 常數 web/b.ts#TICK_MS -->')
         for stop in '，。；、：<>|':
@@ -469,7 +486,7 @@ class Numbers(WithRepo):
         self.red(block, f'{block}{stall}', f'{block}{stall}\n{tick}\n{tick}', '```\n沒有收尾')
         self.assertEqual(len(self.errors(f'{block}{tick}\n{stall}')), 2)
         self.assertTrue(self.errors(f'{block}{stall}\n{stall}')[0].startswith('第 6 行'))
-        self.green('~~~\n等 2 s\n~~~\n<!-- 量測 -->', '~~~~\nx\n~~~\n~~~~\n', '    ```\n    x\n    ```\n', '~~~\nx\n~~~\n', '  ```\n  x\n  ```  \n', f'{block}  {stall}  \n{tick}')
+        self.green('~~~\n等 2 s\n~~~\n<!-- 量測 -->', '~~~~\nx\n~~~\n~~~~\n', '    ```\n    x\n    ```\n', '~~~\nx\n~~~\n', '  ```\n  留 4096 B\n  ```\n  <!-- 常數 src/a.rs#PLAIN -->', '  ```\n  x\n  ```  \n', f'{block}  {stall}  \n{tick}')
         self.red('~~~\n等 2 s\n~~~', f'{block}<!-- 常數 src/a.rs#WAIT -->')
         self.assertEqual(len(self.errors(f'{block}\n{stall}{tick}')), 3)
 
@@ -479,24 +496,26 @@ class References(WithRepo):
         for shown in (
             'src/a.rs:12', '`src/a.rs:12-14`', 'a.rs:12', 'a.rs:12,14', 'a.rs:12–14', '../src/a.rs:12', '[x](../src/a.rs#L12)', 'web/b.ts#L1-L3', '<!-- src/a.rs:12 -->', '`a.rs：17`', '`a.rs`：17', '`a.rs`:543', '`a.rs`:`12`',
             '**a.rs**:12', '"a.rs":12', "'a.rs':12", '<code>a.rs</code>:12', '見src/a.rs:12', 'ci.yml:3', 'docs/x.md:9', 'Cargo.lock:3', 'deploy/Dockerfile:4', 'a.py:1', 'references/../src/a.rs:12', 'SRC/A.rs:12',
+            'src/a.rs:12 處的迴圈', 'src/a.rs:12 則排進待做', 'src/a.rs:12–14 條件', 'a.rs: 12', 'a.rs：17 是入口', 'a.rs：17 的', 'a.rs：17 那段', 'a.rs：17 在', 'a.rs::12', 'a.rs?plain=1#L12', 'src/a1.rs:12', 'src/a_.rs:12',
         ):
             with self.subTest(shown):
-                [error] = self.errors(f'\n看 {shown} 這裡')
+                [error] = self.errors(f'\n看 {shown}，這裡')
                 self.assertIn('第 2 行', error)
                 self.assertIn('用行號指到自己的程式', error)
         self.assertIn('「a.rs:12,14-L16」', self.errors('a.rs:12,14-L16')[0])
         self.green(
             '`references/cordis/packages/core/src/fiber.ts:90-97`', '見references/x/a.rs:12', '`references/x/a.rs`:12', 'Ctx（`references/x/a.rs:12`）', '[x](../references/rutis/src/a.rs#L12)', 'references/deploy/Dockerfile:3',
-            '`src/a.rs`', '12:30', 'localhost:8080', '第 3 節', 'a.rstrip:12', 'a.rs2:12', *(f'`src/a.rs`：30 {counter}' for counter in '個種條次處則筆件份項'), 'a.rs：3個',
+            '`src/a.rs`', '12:30', 'localhost:8080', '第 3 節', 'a.rstrip:12', 'a.rs2:12', *(f'`src/a.rs`：30 {counter}' for counter in '個種條支層年'), '`src/a.rs`: 3 個', *(f'references/{path}:12' for path in ('Foo/a.rs', 'v2/a.rs', 'my_x/a.rs', '@x/a.rs', 'a+b/a.rs')), 'a.rs：3個',
         )
 
     def test_line_numbers_in_words(self) -> None:
-        words = ('第 12 行', '第12行', '第  12  行', '第 12 到 14 行', '第 12 到第 14 行', '第 12、14 行', '第十二行', *(f'第 1{dash}3 行' for dash in '–—~～到至、-'), '行號 12', '行號12', '行號：12', '行號: 12', '行號是 12', '行號為 12',
+        words = ('第 12 行', '第12行', '第  12  行', '第 12 到 14 行', '第 12 到第 14 行', '第 12、14 行', '第十二行', *(f'第 1{dash}3 行' for dash in '–—~～到至、-與和及跟或/,，'), 'LINE 12', 'line: 12', 'line #12', '行號 12', '行號12', '行號：12', '行號: 12', '行號是 12', '行號為 12',
                  'L12', 'L543', 'line 12', 'Line 12', 'lines 3-4', 'Lines 3', 'line12', '行號  12', '行號 : 12', '行號:  12', 'line  12', 'line 345')
         for word in words:
             self.red(f'`a.rs` 的 `run`（{word}）', f'看{word}', f'{word}的 `a.rs`', f'| `a.rs` | {word} |', f'`a.rs`——{word}，再說')
             self.green(f'`references/x/a.rs`（{word}）', f'{word}，見 [`a.rs`](../../references/x/a.rs)')
             self.red(f'`references/x/a.rs` 與 `a.rs` 的{word}')
+        self.green('`references/x/a.rs` 第 12 行<!-- 對應 src/a.rs -->')
         for other in ('a.rst', 'a.rsX', 'a.rs2', 'a.rs_x', 'a.rs/x'):
             self.green(f'`references/x/a.rs`（第 12 行），{other}')
         for between in ('大約在', '從', ' - ', '；', '：', '，', '<br>', ' <!-- x --> ', ' <!-- references/x/a.rs --> ', '（見', '中', '裡約', '"', '起，到'):
@@ -510,7 +529,7 @@ class References(WithRepo):
     def test_counts_of_lines_are_not_line_numbers(self) -> None:
         self.green(
             '稽核寫在 `<run-dir>/audit.jsonl`，一行一筆', '`a.rs` 約 300 行', '`a.rs` 裡 3 行註解', '`a.rs` 在兩行之間', '`a.rs`（12 行）', '`a.rs` 第 3 條，一行一筆', '`a.rs` 第二種 3 行情', '`a.rs` 第 3 執行緒',
-            '`a.rs` 的第 1 行程', '第一行動', '第一行政', '第一行業', 'XL12', 'L1b', 'a_L12', 'deadline 5', 'line 3rd', 'line 3X', 'line 3_a', 'L1_a', 'L1B', '3L12', 'outline', '行號不寫', '`a.rs` 逐行讀',
+            '`a.rs` 的第 1 行程', '第一行動', '第一行政', '第一行業', 'XL12', 'L1b', 'a_L12', 'deadline 5', 'line 3rd', 'line 3X', 'line 3_a', 'L1_a', 'L1B', '3L12', 'L12b', 'line 12b', 'outline', '行號不寫', '`a.rs` 逐行讀',
         )
 
     def test_every_file_extension(self) -> None:
@@ -525,7 +544,7 @@ class References(WithRepo):
         self.red('`src/gone.rs#run`', '`src/a.rs` 的 `run`、`gone`', '`dup.rs#Dup`')
         self.red(
             '`web/b.ts#gone`', '`web/b.ts` 的 `gone`', '`src/a.rs` 的 `run`、`PLAIN`、`gone`', '`a.rs` 的 `gone()`', '[`gone()`](../src/a.rs)', '`a.rs` 的 `PLAIN` 與 `gone`', '`a.rs` 的 `PLAIN` 和 `gone()`',
-            '`a.rs` 裡的 `gone`', '`a.rs` 的 **`gone`**', '`a.rs` 的函式 `gone`', '`src/a.rs#State::run`', '`src/a.rs#x::Kernel::gone`', '`src/a.rs#Port::run`', '`web/x.mts#gone`', '`web/x.cts#gone`', '`web/x.mts` 的 `gone`', '`web/x.cts` 的 `gone`', '`web/x.tsx#gone`', '`web/x.tsx` 的 `gone`',
+            '`a.rs` 裡的 `gone`', '`a.rs` 的 **`gone`**', '`a.rs` 的函式 `gone`', '`src/a.rs#State::run`', '`src/a.rs#x::Kernel::gone`', '`src/a.rs#Port::run`', '`src/a.rs::GONE`', '`a.rs` 的 `PLAIN` 或 `gone`', '`a.rs` 的 `gone(3)`', '`web/x.mts#gone`', '`web/x.cts#gone`', '`web/x.mts` 的 `gone`', '`web/x.cts` 的 `gone`', '`web/x.tsx#gone`', '`web/x.tsx` 的 `gone`',
             '`web/@x/a+b-c.ts` 的 `gone`', '`web/@x/a+b-c.ts#gone`', '`a.rs` 中的 `gone`', '`a.rs`  的  `gone`', '`a.rs` 的 `run` 及 `gone`', '`a.rs` 的 `run`  、  `gone`', '`a.rs` 的 `run`、**`gone`**', '[`a.rs`]() 的 `gone`',
             '`src/a.rs#Kernel::Kernel`',
         )
@@ -535,12 +554,18 @@ class References(WithRepo):
         for stop in '，。；、：（）|':
             self.green(f'`a.rs` 的用途{stop}`gone`')
         self.green('`a.rs` 的用途<!-- x -->`gone`', '`a.rs` 的 `--x` `gone`', '`src/a.rs#Wide::narrow`')
+        self.green('`src/a.rs::run`', '`a.rs` 的 `run(3)`', *(f'`web/{name}#A`' for name in ('a.test.ts', 'a+b.ts', '@x/a.ts')))
         self.green('`a.rs` 的 `run()`', '`a.rs` 的 `run()`、`PLAIN`', '[`run()`](../src/a.rs)', '`src/a.rs#kernel::Kernel::run`', '`note.py` 的 `gone`', '[`Gone`](../../references/cordis/x.ts)', '`a.rs` 的用途，見 `gone`', '[`c.tsx`](../src/a.rs)')
         self.green('`web/x.mts#MTS`', '`web/x.cts#CTS`', '1 B<!-- 常數 web/x.mts#MTS -->')
         self.green('`one/dup.rs#Dup`', '`web/b.ts#Port`', '[`a.rs`](../src/a.rs)', '`references/cordis/x.ts` 的 `Gone`', '`a.rs` 的 `--flag`')
 
 
 class Main(unittest.TestCase):
+    def test_a_file_that_is_gone_is_an_error_not_a_crash(self) -> None:
+        errors = Checker(Repo(Path('/nowhere'), ['src/a.rs']), DOC).run('開頭\n`src/a.rs#run`')
+        self.assertEqual(len(errors), 1)
+        self.assertIn('檔不見了', errors[0])
+
     def run_main(self, text: str) -> tuple[int, str]:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

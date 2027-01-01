@@ -148,7 +148,7 @@ FM-I8 的第二個視角是「組合行程寫進磁碟後才發一次性執行�
 2. **用符號取代行號**：引用程式時寫函式、型別或常數的名稱，不寫行號。
 3. **狀態由程式碼決定**：「已合併」「設計」這類標記指向程式符號。`docs/internals/kernel-semantics.md` 由 `check_doc_anchors.py` 檢查，指到的符號不見了就紅。
 
-第 1、2 件在 `docs/internals/kernel-semantics.md` 與 `harness/native/sandbox-spawner/README.md` 由 [`check_doc_facts.py`](../../.github/scripts/check_doc_facts.py) 檢查：用行號指到自己的程式、帶大小或時間單位的數字沒標出處、標的常數算出來跟文件不同，都會紅。標記怎麼寫見它的檔頭。純文字描述的行為寫錯，它看不到，靠審查。
+第 1、2 件在 `docs/internals/kernel-semantics.md` 與 `harness/native/sandbox-spawner/README.md` 由 [`check_doc_facts.py`](../../.github/scripts/check_doc_facts.py) 檢查：用行號指到自己的程式、帶大小或時間單位的數字沒標出處（認得的單位與寫法見檔頭）、標的常數算出來跟文件不同，都會紅。標記怎麼寫也見檔頭。純文字描述的行為寫錯，它看不到，靠審查。
 
 描述「未來狀態」的文件修改，和實作它的程式碼放在同一個 PR，不能提早。
 

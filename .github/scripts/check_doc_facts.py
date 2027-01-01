@@ -4,10 +4,10 @@
 
     `<檔>#<符號>`        `<檔>` 的 `<符號>`        [`<符號>`](<檔>)
 
-   Rust 與 TS 以外的程式查不了符號：第一種寫法會紅，第二、三種不看。
+   第一種也可以寫 `<檔>::<符號>`。別種寫法不查。JS、Python 與 shell 查不了符號：第一種寫法會紅，第二、三種不看。
 
-   行號是 `<檔>:<行>`、`#L<行>`，與「第 <行> 行」「行號 <行>」「L<行>」「line <行>」；後四種不看前後寫了什麼，出現就紅。
-   前面沒有「第」的是個數（「約 300 行」），不算。只提到檔名、沒指到哪裡的不管。
+   行號是 `<檔>:<行>`、`#L<行>`，與「第 <行> 行」「行號 <行>」「L<行>」「line <行>」；後四種不看檔名跟它隔了什麼，也不管有沒有檔名。
+   前面沒有「第」的是個數（「約 300 行」），不算；說內容的「第一行」改寫成「開頭那一行」。只提到檔名、沒指到哪裡的不管。
    `references/` 底下的參考專案釘在固定的 commit，行號照留：寫 `references/<檔>:<行>`，或那一行提到的檔全在 `references/` 底下。
 
 二、帶大小或時間單位的數字，緊接著（收尾的反引號或星號之後）寫看不見的註解，說出處：
@@ -20,9 +20,9 @@
    程式碼區塊裡放不了註解，標記照順序寫在區塊的下一行起，一個數字剛好一個。
    不帶單位的個數不用標，標了常數就查。單位要跟數字相鄰：寫在表頭、自成一欄，或 `1m30s` 這種連寫的看不到。認得的單位見 `UNITS`。
 
-- `<檔>` 從 repo 根、文件所在的目錄起算，或寫路徑的結尾；對到不只一個檔就紅。符號怎麼找見 `check_doc_anchors.py`。
-- 常數只算整數、四則、次方、位移、`Duration::from_*`（認得的見 `DURATIONS`），與同一個檔或 `use`、`import` 進來的別的常數。其他寫法一律紅，不當成通過；
-  同一個檔有兩個同名的、或只在內層的模組與區塊裡有的，分不出用的是哪一個，也紅。
+- `<檔>` 從 repo 根、文件所在的目錄起算；都沒有就當成路徑的結尾，對到不只一個檔就紅。符號怎麼找見 `check_doc_anchors.py`。
+- 常數只算整數、四則、次方、左移、`Duration::from_*`（認得的見 `DURATIONS`），與同一個檔或 `use`、`import` 進來的別的常數。其他寫法一律紅，不當成通過；
+  同一個檔有兩個同名的、只在內層的模組與區塊裡有的、或掛著 `#[cfg]` 的，分不出用的是哪一個，也紅。
 - 沒有帶單位的常數，大小當成位元組；時間要名稱以 `_MS`、`_SECS` 這類結尾。
 - 反引號、星號、括號、強調用的底線與連結的網址先去掉再比對，所以數字或檔名單獨包起來也看得到。
 
@@ -52,9 +52,9 @@ TIME, SIZE = '時間', '大小'
 UNITS: dict[str, tuple[str, Fraction]] = {
     name: (kind, Fraction(scale))
     for kind, scale, names in (
-        (TIME, Fraction(1, 10**6), ('ns', '奈秒')),
-        (TIME, Fraction(1, 1000), ('us', 'µs', 'μs', '微秒')),
-        (TIME, 1, ('ms', '毫秒')),
+        (TIME, Fraction(1, 10**6), ('ns', 'nanosecond', 'nanoseconds', '奈秒')),
+        (TIME, Fraction(1, 1000), ('us', 'µs', 'μs', 'usec', 'microsecond', 'microseconds', '微秒')),
+        (TIME, 1, ('ms', 'msec', 'msecs', 'millisecond', 'milliseconds', '毫秒')),
         (TIME, 1000, ('s', 'sec', 'secs', 'second', 'seconds', '秒')),
         (TIME, 60_000, ('min', 'mins', 'minute', 'minutes', '分鐘')),
         (TIME, 3_600_000, ('h', 'hr', 'hrs', 'hour', 'hours', '小時')),
@@ -74,24 +74,26 @@ UNITS: dict[str, tuple[str, Fraction]] = {
 }
 # 常數名稱的結尾，與旗標名稱的結尾（小寫）。`_MB` 照程式裡的用法是 MiB。
 NAME_UNITS = {
-    'NS': 'ns', 'US': 'us', 'MS': 'ms', 'MILLIS': 'ms', 'SEC': 's', 'SECS': 's', 'SECONDS': 's', 'MIN': 'min', 'MINS': 'min', 'MINUTE': 'min', 'MINUTES': 'min',
+    'NS': 'ns', 'US': 'us', 'MS': 'ms', 'MILLIS': 'ms', 'SEC': 's', 'SECS': 's', 'SECONDS': 's', 'MINS': 'min', 'MINUTE': 'min', 'MINUTES': 'min',
     'HOUR': 'h', 'HOURS': 'h', 'DAY': 'day', 'DAYS': 'day',
     'BYTES': 'B', 'KB': 'KiB', 'KIB': 'KiB', 'MB': 'MiB', 'MIB': 'MiB', 'GB': 'GiB', 'GIB': 'GiB',
 }
 
-UNIT = '|'.join(sorted(UNITS, key=len, reverse=True))
-DIGITS = r'\d[\d,_]*(?:\.\d+)?'
+# 兩個字母以上的英文單位不分大小寫；單一字母的要分，`S`、`b` 是別的意思。
+ANY_CASE = {name.lower(): name for name in UNITS if name.isascii() and len(name) > 1}
+UNIT = '|'.join(f'(?i:{name})' if name.lower() in ANY_CASE else name for name in sorted(UNITS, key=len, reverse=True))
+DIGITS = r'(?:\d{1,3}(?:,\d{3})+(?!\d)|\d+(?:_+\d+)*)(?:\.\d+)?'
 ALONE = r'(?<![A-Za-z0-9_])(?<!\d\.)'
 NUMBER = rf'{DIGITS}(?:\^\d+(?:[−-]\d+)?)?'
-QUANTITY = re.compile(rf'{ALONE}(?P<number>{NUMBER})\s*個?\s*(?P<unit>{UNIT})(?![A-Za-z0-9_])')
+QUANTITY = re.compile(rf'{ALONE}(?P<number>{NUMBER})\s*[+多餘-]?\s*個?\s*(?P<unit>{UNIT})(?![A-Za-z0-9_])')
 CHINESE = '一二兩三四五六七八九十百千萬半'
-CHINESE_QUANTITY = re.compile(rf'[{CHINESE}] ?(?:毫秒|微秒|秒|分鐘|小時|天|週|位元組|[KMGT]i?B)')
+CHINESE_QUANTITY = re.compile(rf'(?<![第統萬下])[{CHINESE}]\s*(?:{UNIT})(?![A-Za-z0-9_])')
 FLAG_QUANTITY = re.compile(
-    rf'--[a-z0-9-]+-(?P<unit>{"|".join(NAME_UNITS).lower()})(?:[\s:：,，=的預設值是為要超過小大於到]|<[^<>]*>)*(?P<number>{DIGITS})(?![A-Za-z0-9_]|\.\d|\s*[個次條倍])'
+    rf'--[a-z0-9-]+-(?P<unit>{"|".join(NAME_UNITS).lower()})(?:[\s:：,，=的預設值是為要超過小大於到]|<[^<>]*>)*(?P<number>{DIGITS})(?![A-Za-z0-9_]|\.\d|\s*[個次條倍輪種年])'
 )
-COUNT = re.compile(rf'{ALONE}(?P<number>{NUMBER})[^\d，。；、：<>|]{{0,8}}$')
+COUNT = re.compile(rf'{ALONE}(?P<number>{NUMBER})[^\d，。；、：<>|A-Za-z萬千億\0]{{0,8}}$')
 RANGE = re.compile(r'\d\s*(?:[–—~～到至、／/或-]|to|\.\.)\s*$')
-MARKS = re.compile(r'[`*）)]*(?P<marks>(?:\s*<!--.*?-->)*)')
+MARKS = re.compile(r'[`*）)_~」\]]*(?P<marks>(?:\s*<!--.*?-->)*)')
 MARK = re.compile(r'<!--\s*(?P<kind>常數|量測|無常數)(?P<rest>.*?)\s*-->')
 CONSTANT = re.compile(r'\s+(?P<path>[^\s#]+)#(?P<name>\w+)')
 FENCE = re.compile(r'\s*(```+|~~~+)')
@@ -100,9 +102,11 @@ EXTENSION = r'(?:rs|tsx?|mts|cts|jsx?|mjs|cjs|py|sh|toml|ya?ml|jsonl?|lock|md|cs
 FILE = rf'(?P<path>[A-Za-z0-9_@.+/-]*(?:[A-Za-z0-9_]\.{EXTENSION}|Dockerfile))(?![A-Za-z0-9_/])'
 # 前面要有「第」：「約 300 行」「一行一筆」是個數。「第一行程」這類的「行」是別的詞。
 LINE_WORDS = re.compile(
-    rf'第\s*[\d{CHINESE}][\d{CHINESE}\s–—~～到至、第-]*行(?!程(?!式)|[動政業])|行號\s*[:：是為]?\s*\d+|(?<![A-Za-z0-9_])(?:L|[Ll]ines?\s*)\d+(?![A-Za-z0-9_])'
+    rf'第\s*[\d{CHINESE}][\d{CHINESE}\s–—~～到至、第與和及跟或/,，-]*行(?!程(?!式)|[動政業])'
+    r'|行號\s*[:：是為]?\s*\d+|(?<![A-Za-z0-9_])(?:L|(?:line|Line|LINE)s?[\s:#]*)\d+(?![A-Za-z0-9_])'
 )
-FILE_LINE = re.compile(rf'{FILE}(?:[:：]|#L)\d[\dL,–-]*(?![\dL,–-]|\s*[個種條次處則筆件份項])')
+# 冒號後面空一格或是全形時，接著中文的多半是個數（「`a.rs`：3 個」）；「17 是」「17 的」這種仍是行號。
+FILE_LINE = re.compile(rf'{FILE}(?:(?:::?|(?:\?[\w=&]*)?#L)\d[\dL,–-]*|[:：]\s*\d+(?!\d|\s*(?![是的那在])[一-鿿]))')
 LINK = re.compile(r'\[[^\]]*\]\(([^()\s]*)\)')
 TAG = re.compile(r'</?[a-z]+>')
 LINK_TARGET = re.compile(r'(?<=\])\([^()\s]*\)')
@@ -113,10 +117,10 @@ WRAPPERS = str.maketrans('', '', '`*"\'')
 NAME = r'\w+(?:(?:\.|::)\w+)*'
 SOURCE = r'[\w@.+/-]*\w\.(?:rs|tsx?|[mc]ts)'
 CODE = r'[\w@.+/-]*\w\.(?:rs|tsx?|[mc]ts|jsx?|[mc]js|py|sh)'
-QUOTED = rf'\**`{NAME}(?:\(\))?`\**'
+QUOTED = rf'\**`{NAME}(?:\([^()`]*\))?`\**'
 SYMBOL_REFERENCES = (
-    re.compile(rf'(?P<path>{CODE})#(?!L\d)(?P<names>{NAME})'),
-    re.compile(rf'`(?P<path>{SOURCE})`(?:\]\([^)]*\))?\s*[裡中]?的[^`，。；、：（）|\0]{{0,8}}(?P<names>{QUOTED}(?:\s*[、與和及]\s*{QUOTED})*)'),
+    re.compile(rf'(?P<path>{CODE})(?:#(?!L\d)|::(?!\d))(?P<names>{NAME})'),
+    re.compile(rf'`(?P<path>{SOURCE})`(?:\]\([^)]*\))?\s*[裡中]?的[^`，。；、：（）|\0]{{0,8}}(?P<names>{QUOTED}(?:\s*[、與和及或]\s*{QUOTED})*)'),
     re.compile(rf'\[(?P<names>{QUOTED})\]\((?P<path>{SOURCE})\)'),
 )
 
@@ -147,7 +151,10 @@ class Repo:
 
     def text(self, path: str) -> str:
         if path not in self._texts:
-            self._texts[path] = (self.root / path).read_text(encoding='utf-8')
+            try:
+                self._texts[path] = (self.root / path).read_text(encoding='utf-8')
+            except FileNotFoundError:
+                raise Mismatch(f'{path} 還在版控裡，但檔不見了') from None
         return self._texts[path]
 
     def resolve(self, doc: str, path: str) -> str:
@@ -190,9 +197,12 @@ class Repo:
         constants = [match for match in found if match.group().startswith('const')]
         if not constants:
             raise Mismatch(f'{file} 沒有常數 {name} 的定義。改名或搬走了就改文件')
-        if len(constants) > 1:
-            raise Mismatch(f'{here} 算不出來：同一個檔有好幾個同名的常數')
-        body = re.compile(r'const \w+[^=;]*=\s*([^;]+);').match(code, constants[0].start())
+        others = re.findall(rf'\bstatic (?:mut )?{name}\b', code) + _used(code, name) * file.endswith('.rs')
+        if len(constants) + len(others) > 1:
+            raise Mismatch(f'{here} 算不出來：同一個檔有好幾個同名的')
+        if re.search(r'#\[cfg[^\n]*\]\s*(?:#\[[^\n]*\]\s*)*(?:pub(?:\([^)]*\))? )?$', code[: constants[0].start()]):
+            raise Mismatch(f'{here} 算不出來：掛著 #[cfg]，不一定編得進去')
+        body = re.compile(r'const \w+[^=;{]*=\s*([^;]+);').match(code, constants[0].start())
         if body is None:
             raise Mismatch(f'{here} 算不出來：看不懂它的寫法')
         return self._evaluate(file, body.group(1), (*above, (file, name)))
@@ -280,13 +290,13 @@ class Repo:
         return found[0]
 
     def _module(self, file: str, code: str, path: list[str]) -> list[str]:
-        """Rust 的模組路徑 `path` 可能在哪些檔。只認 `crate::…`、`use` 進來的模組與自己的子模組；別的 crate 不找。"""
+        """Rust 的模組路徑 `path` 可能在哪些檔。只認 `crate::…`、`use` 進來的模組與自己的子模組；別的 crate、改過名的不找。"""
         source, _, inside = file.rpartition('src/')
         if not path or inside.startswith('bin/'):
             return []
         if path[0] != 'crate':
             used = _used(code, path[0])
-            if len(used) > 1 or used and used[0][:1] != ['crate']:
+            if re.search(rf'\bas {path[0]}\b', code) or len(used) > 1 or used and used[0][:1] != ['crate']:
                 return []
             own = inside.removesuffix('.rs').split('/')
             path = [*(used[0] if used else ['crate', *(own[:-1] if own[-1] in ('mod', 'lib', 'main') else own)]), *path]
@@ -321,7 +331,7 @@ def _used(code: str, name: str) -> list[list[str]]:
 
 
 def _amount(number: str) -> Fraction:
-    base, power, rest = number.replace(',', '').partition('^')
+    base, power, rest = number.replace(',', '').replace('_', '').partition('^')
     if not power:
         return Fraction(base)
     exponent, _, less = rest.replace('−', '-').partition('-')
@@ -337,7 +347,7 @@ def _plain(value: Fraction) -> str:
 def _compare(number: str, unit: str | None, name: str, value: Value) -> None:
     """文件寫的 `number`（單位 `unit`）跟常數 `name` 的值 `value` 不同就丟 Mismatch。"""
     # 整個名稱就是單位的（`GIB = 1 << 30`）寫的是換算，不是「幾個 GiB」。
-    suffix = NAME_UNITS.get(name.rpartition('_')[2]) if '_' in name else None
+    suffix = NAME_UNITS.get(name.rpartition('_')[2]) if '_' in name and '_PER_' not in name else None
     if unit is None:
         if value.time or suffix not in (None, 'B'):
             raise Mismatch(f'{name} 帶單位，文件的 {number} 要寫單位')
@@ -384,7 +394,7 @@ def _quantities(number: int, line: str) -> list[Quantity]:
             start = m.start('number')
             found[start] = Quantity(number, start, m.end(), m['number'], NAME_UNITS[m['unit'].upper()], False)
     for m in QUANTITY.finditer(text):
-        found[m.start()] = Quantity(number, *m.span(), m['number'], m['unit'], RANGE.search(text[: m.start()]) is not None)
+        found[m.start()] = Quantity(number, *m.span(), m['number'], m['unit'] if m['unit'] in UNITS else ANY_CASE[m['unit'].lower()], RANGE.search(text[: m.start()]) is not None)
     return [found[start] for start in sorted(found)]
 
 
@@ -437,11 +447,12 @@ class Checker:
         for mark in MARK.finditer(line):
             if mark.start() in used:
                 continue
-            count = COUNT.search(COMMENT.sub('', line[: mark.start()]))
+            before = _bare(COMMENT.sub('', line[: mark.start()]))
+            count = COUNT.search(before)
             if count is None:
                 self.error(number, f'標記「{mark["kind"]}{mark["rest"]}」前面沒有緊接著的數字')
             else:
-                self.mark(number, mark, count['number'], None, False)
+                self.mark(number, mark, count['number'], None, RANGE.search(before[: count.start()]) is not None)
 
     def references(self, number: int, line: str) -> None:
         # 連結的網址與註解只有原文看得到；檔名與冒號各自包起來的，只有去掉標記看得到。
@@ -454,13 +465,13 @@ class Checker:
         if not files or not all(_is_reference(path) for path in files):
             found |= {word for word in words if not any(word in shown for shown in found)}
         for shown in sorted(found):
-            self.error(number, f'「{shown}」用行號指到自己的程式，改寫 `<檔>#<符號>`')
+            self.error(number, f'「{shown}」用行號指到自己的程式，改寫 `<檔>#<符號>`；說的是內容就改寫成「開頭那一行」')
         text = COMMENT.sub(lambda match: '\0' * len(match.group()), line)
         for pattern in SYMBOL_REFERENCES:
             for match in pattern.finditer(text):
                 if _is_reference(match['path']):
                     continue
-                for symbol in re.findall(NAME, match['names'], re.A):
+                for symbol in re.findall(NAME, re.sub(r'\([^)]*\)', '', match['names']), re.A):
                     if symbol.endswith(LANGUAGES):
                         continue
                     self.counts['符號'] += 1
