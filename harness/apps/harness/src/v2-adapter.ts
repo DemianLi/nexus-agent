@@ -51,6 +51,21 @@ export interface V2EventHost {
  *
  * manifest 有 `subscribes` 就給 `events` handle：沒宣告的名字拋 Denied，沒給 `events` 時拋 Unavailable。
  */
+/** 一列在 Cordis 樹上最近一次 `apply` 跟組合模式的葉子可能不同的地方，以那一列的 fiber 為鍵。 */
+export interface ApplyObservation {
+  /** 有一筆葉子會延後的登記（`v2-module.ts` 的 `DEFERRED_IN_KERNEL`）當場拋過，插件接住了也算。 */
+  deferredRegistrationFailed: boolean;
+  /** 宣告了、這裡卻拿不到的服務（只可能是選配的：必要的缺了不會跑 `apply`）。 */
+  readonly absent: Set<string>;
+}
+
+const observations = new WeakMap<object, ApplyObservation>();
+
+/** `apply` 沒跑過的列回 `undefined`。 */
+export function applyObservationOf(fiber: object): ApplyObservation | undefined {
+  return observations.get(fiber);
+}
+
 export function adaptV2Module(module: V2Module, events?: V2EventHost): AdaptedPlugin {
   const { manifest } = module;
   const inject: Record<string, { range: string }> = {};
@@ -72,13 +87,24 @@ export function adaptV2Module(module: V2Module, events?: V2EventHost): AdaptedPl
         },
         'v2.teardown',
       );
+      const observed: ApplyObservation = {
+        deferredRegistrationFailed: false,
+        absent: new Set(),
+      };
+      observations.set(ctx.fiber, observed);
       const handles: Record<string, unknown> = {
         log: { info: (message: string) => ctx.logger.info(message) },
       };
       const wrap = (found: unknown): unknown =>
         found === undefined
           ? undefined
-          : handleCollectingDisposers(found as object, (dispose) => disposers.push(dispose));
+          : handleCollectingDisposers(
+              found as object,
+              (dispose) => disposers.push(dispose),
+              () => {
+                observed.deferredRegistrationFailed = true;
+              },
+            );
       for (const consume of manifest.consumes) {
         if (consume.provider === 'host') {
           handles[consume.token] = {
@@ -87,6 +113,7 @@ export function adaptV2Module(module: V2Module, events?: V2EventHost): AdaptedPl
           continue;
         }
         if (consume.optional === true) {
+          if (ctx.get(consume.token) === undefined) observed.absent.add(consume.token);
           Object.defineProperty(handles, consume.token, {
             enumerable: ctx.get(consume.token) !== undefined,
             get: () => wrap(ctx.get(consume.token)),

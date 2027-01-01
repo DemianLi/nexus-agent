@@ -74,7 +74,7 @@ import type { ServiceToken } from '@nexus/sdk';
 import { systemPromptToken } from '@nexus/system-prompt';
 import type { SystemPrompt, SystemPromptAssembly } from '@nexus/system-prompt';
 
-import { isDeferredRegistrationFailure } from './v2-module.js';
+import { applyObservationOf } from './v2-adapter.js';
 import { BUILTIN_ROW_IDS } from './builtin-rows.js';
 import type { BuiltinRowId } from './builtin-rows.js';
 import {
@@ -483,7 +483,7 @@ export class PluginTree implements FunctionPluginHost {
       await loader.await();
     }
     if (this.#includeState(root) !== FIBER_STATE.ACTIVE) {
-      const { message } = await this.#failureOf(root, INCLUDE_ROW_ID);
+      const message = await this.#failureOf(root, INCLUDE_ROW_ID);
       throw new PluginTreeError(`Include 那一列沒有起來，清單推不上樹：${message}`);
     }
     return this.#snapshot(root, input.rows);
@@ -571,26 +571,19 @@ export class PluginTree implements FunctionPluginHost {
     );
   }
 
-  async #failureOf(root: Context, id: string): Promise<{ message: string; deferred: boolean }> {
-    const of = (message: string, cause?: unknown) => ({
-      message,
-      deferred: isDeferredRegistrationFailure(cause),
-    });
+  async #failureOf(root: Context, id: string): Promise<string> {
     try {
       const fiber = root.loader.resolve(id).fiber?.ctx.fiber;
-      if (fiber === undefined) return of('模組載不進來');
+      if (fiber === undefined) return '模組載不進來';
       const error = await fiber.await().then(
         () => undefined,
         (reason: unknown) => reason,
       );
-      return of(
-        error instanceof Error
-          ? error.message
-          : String(error ?? `fiber 狀態 ${String(fiber.state)}`),
-        error,
-      );
+      return error instanceof Error
+        ? error.message
+        : String(error ?? `fiber 狀態 ${String(fiber.state)}`);
     } catch (error) {
-      return of(error instanceof Error ? error.message : String(error), error);
+      return error instanceof Error ? error.message : String(error);
     }
   }
 
@@ -672,12 +665,15 @@ export class PluginTree implements FunctionPluginHost {
       return activeVerdict(id, this.#registries, this.#subscriptions.contributionsOf(id), []);
     }
     if (fiber.state === FIBER_STATE.FAILED) {
-      const { message, deferred } = await this.#failureOf(root, id);
+      const observed = applyObservationOf(fiber);
       return {
         kind: 'dropped',
         stage: 'apply',
-        message,
-        ...(deferred && { deferredRegistration: true as const }),
+        message: await this.#failureOf(root, id),
+        ...(observed?.deferredRegistrationFailed === true && {
+          deferredRegistration: true as const,
+        }),
+        ...(observed !== undefined && observed.absent.size > 0 && { absent: [...observed.absent] }),
       };
     }
     if (fiber.state === FIBER_STATE.PENDING) {

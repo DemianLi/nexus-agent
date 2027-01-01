@@ -361,8 +361,10 @@ export type RowVerdict =
       readonly message: string;
       /** 掉在等服務時缺的服務名。 */
       readonly missing?: readonly string[];
-      /** 掉在一筆組合模式葉子會延後做的登記（`v2-module.ts` 的 `isDeferredRegistrationFailure`）。 */
+      /** `apply` 期間有一筆組合模式葉子會延後的登記拋過（`v2-adapter.ts` 的 `ApplyObservation`）。 */
       readonly deferredRegistration?: true;
+      /** `apply` 時拿不到的選配服務。 */
+      readonly absent?: readonly string[];
     };
 
 /** 一次同步之後每一列的結果。 */

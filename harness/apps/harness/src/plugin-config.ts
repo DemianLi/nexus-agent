@@ -1803,47 +1803,55 @@ function deferred(verdict: RowVerdict): boolean {
 }
 
 /**
- * 樹上掉了、但這裡判不了內核那一邊掛不掛得上的列。缺的服務**每一個**都是內核那邊才看得到的：宿主只給內核、而且版本合的
- * （落盤那幾個要清單掛著落盤），或由另一列判不了的列提供。有一個缺的沒人給，就不算。
- * 只在延後登記上失敗、或選配 `memory` 而 `apply` 失敗的列也判不了。
+ * 樹上掉了、但這裡判不了內核那一邊掛不掛得上的列。兩邊給 `apply` 的東西只有服務把手不同：葉子多幾個宿主服務、看得到依賴
+ * 排序後才交出的服務，而且幾種登記延後做。所以判不了的是：`apply` 期間有延後登記拋過的列，以及它拿不到、內核那邊拿得到
+ * 服務的列（必要的要缺的每一個都拿得到）。拿得到的服務：宿主只給內核的（落盤那幾個要清單掛著落盤）、樹上起來的列與判不了
+ * 的列提供的。必要服務版本不合的一定掛不上，不算。
  */
 function unjudgedRows(
   sent: ReturnType<typeof kernelRowsToSend>['sent'],
   snapshot: TreeSnapshot,
   durable: boolean,
 ): ReadonlySet<string> {
-  const host = new Map(
+  const obtainable = new Map(
     [...KERNEL_HOST_SERVICES, ...(durable ? KERNEL_DURABLE_HOST_SERVICES : [])].map(
       ({ name, version }) => [name, version],
     ),
   );
-  const tokens = new Set(host.keys());
+  const offer = ({ provides }: Manifest): void => {
+    for (const { token, version } of provides) obtainable.set(token, version);
+  };
+  const fits = (token: string, range: string): boolean => {
+    const version = obtainable.get(token);
+    return version !== undefined && semver.satisfies(version, range);
+  };
   const unjudged = new Set<string>();
   for (const { row, manifest } of sent) {
     const verdict = snapshot.verdict(row.id);
-    if (verdict.kind !== 'dropped') continue;
-    // 這兩種 `apply` 失敗在內核那邊可能不發生：登記延後到提交之後，以及 `memory` 只有那邊拿得到。
-    const optionalMemory =
-      verdict.stage === 'apply' &&
-      manifest.consumes.some(({ token, optional }) => optional === true && token === 'memory');
-    if (!deferred(verdict) && !optionalMemory) continue;
+    if (verdict.kind === 'active') offer(manifest);
+    if (!deferred(verdict)) continue;
     unjudged.add(row.id);
-    for (const { token } of manifest.provides) tokens.add(token);
+    offer(manifest);
   }
   for (let grew = true; grew;) {
     grew = false;
     for (const { row, manifest } of sent) {
       const verdict = snapshot.verdict(row.id);
       if (unjudged.has(row.id) || verdict.kind !== 'dropped') continue;
+      const required = manifest.consumes.filter(({ optional }) => optional !== true);
+      if (required.some(({ token, range }) => obtainable.has(token) && !fits(token, range))) {
+        continue;
+      }
       const missing = verdict.missing ?? [];
-      if (missing.length === 0 || !missing.every((name) => tokens.has(name))) continue;
-      const mismatched = manifest.consumes.some(({ token, range, optional }) => {
-        const version = host.get(token);
-        return optional !== true && version !== undefined && !semver.satisfies(version, range);
-      });
-      if (mismatched) continue;
+      const differs =
+        missing.length > 0
+          ? missing.every((name) => obtainable.has(name))
+          : manifest.consumes.some(
+              ({ token, range }) => verdict.absent?.includes(token) === true && fits(token, range),
+            );
+      if (!differs) continue;
       unjudged.add(row.id);
-      for (const { token } of manifest.provides) tokens.add(token);
+      offer(manifest);
       grew = true;
     }
   }

@@ -7,13 +7,16 @@ import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import type { ToolEntry } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 
 import { COMPOSITION, replies, SUPERVISOR, turn, usePerThread } from './per-thread.fixture.js';
+import type { ScriptedTurn } from './scripted-model.js';
 
 const { start, clientOf, temps } = usePerThread();
 
 const ZOD = import.meta.resolve('zod');
+const LANGCHAIN_TOOLS = import.meta.resolve('@langchain/core/tools');
 
 const HOOKS = "hooks: { 'tools:gate': { input: empty, output: empty } },";
 const RESERVED =
@@ -29,6 +32,7 @@ interface Plugin {
 
 const source = ({ id, consumes = '', provides = '', apply = '', hooks }: Plugin): string => `
 import { z } from '${ZOD}';
+import { tool } from '${LANGCHAIN_TOOLS}';
 const empty = z.strictObject({});
 export const manifest = {
   id: '${id}', version: '1.0.0', owner: 't', capabilities: [],
@@ -45,7 +49,11 @@ async function observe(...plugins: readonly Plugin[]) {
 
 /** `composition: false` 起的是沒開組合模式的 per-thread。 */
 async function observeWith(
-  options: { readonly composition?: boolean; readonly extraRows?: string },
+  options: {
+    readonly composition?: boolean;
+    readonly extraRows?: string;
+    readonly turns?: readonly ScriptedTurn[];
+  },
   ...plugins: readonly Plugin[]
 ) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'nexus-per-thread-warning-')));
@@ -58,7 +66,7 @@ async function observeWith(
     rows.push(`    - id: ${plugin.id}`, `      name: '${file}'`);
   }
   const running = await start(
-    [{ content: '答了。' }],
+    options.turns ?? [{ content: '答了。' }],
     `${rows.join('\n')}\n${options.extraRows ?? ''}`,
     undefined,
     [],
@@ -74,13 +82,14 @@ async function observeWith(
   // 前台的標頭一定講其餘的列怎樣；對話行程的那一段不講，跳過。
   const header = headers.find((line) => !line.endsWith('列沒有掛上：')) ?? '';
   const row = (id: string) => lines.find((line) => line.includes(`  ${id}（`)) ?? '';
-  const opened = await turn(client, 'thread-1', '你好').then(
-    (state) => replies(state).join(),
-    () => '開不起來',
-  );
+  const state = await turn(client, 'thread-1', '你好').catch(() => undefined);
+  const opened = state === undefined ? '開不起來' : replies(state).join();
   // 對話行程在開對話之前印的那幾段也算進來。
   const all = () => running.log();
-  return { header, row, opened, all };
+  const calls = (state?.entries ?? [])
+    .filter((entry): entry is ToolEntry => entry.kind === 'tool')
+    .map(({ name, status, text }) => ({ name, status, text }));
+  return { header, row, opened, all, calls };
 }
 
 const CLOSES = '在修好或停用標〔擋對話〕的列之前，所有對話都打不開';
@@ -196,7 +205,8 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         { id: 'acme-throws', apply: "throw new Error('ACME 壞了');" },
       );
       expect(seen.header).toContain('1 列沒有掛上，其餘照樣起來：');
-      expect(seen.row('acme-throws')).not.toContain('〔');
+      // 對話行程也印一段，跟前台那段誰先到不一定：前台那段在登入網址之前就印了，看整份日誌。
+      expect(seen.all()).not.toContain('〔擋對話〕');
       expect(seen.opened).toBe('答了。');
     }, 120_000);
 
@@ -255,5 +265,127 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       expect(seen.row('acme-durable')).toContain('〔擋對話〕');
       expect(seen.opened).toBe('開不起來');
     }, 120_000);
+
+    const ACME_MEMORY: Plugin = {
+      id: 'acme-memory',
+      consumes: "{ token: 'memory', range: '^1.0.0' }",
+      provides: "{ token: 'acmeNotes', version: '1.0.0' }",
+      apply: 'return { acmeNotes: {} };',
+    };
+    const reader = (id: string, from: string, provides?: string): Plugin => ({
+      id,
+      consumes: `{ token: '${from}', range: '^1.0.0', optional: true }`,
+      apply: `if (handles.${from} === undefined) throw new Error('沒有 ${from}');${
+        provides === undefined ? '' : ` return { ${provides}: {} };`
+      }`,
+      ...(provides !== undefined && { provides: `{ token: '${provides}', version: '1.0.0' }` }),
+    });
+    const COLLIDE = RESERVED.replace('write_file', 'ask_user_question');
+
+    it.each<[string, readonly Plugin[]]>([
+      ['選配的服務由判不了的列提供', [ACME_MEMORY, reader('acme-reader', 'acmeNotes')]],
+      [
+        '選配的服務隔兩層',
+        [
+          ACME_MEMORY,
+          reader('acme-reader', 'acmeNotes', 'acmeIndex'),
+          reader('acme-second', 'acmeIndex'),
+        ],
+      ],
+      [
+        '提供者排在後面，啟動時還沒掛上',
+        [
+          reader('acme-early', 'acmeLate'),
+          {
+            id: 'acme-late',
+            provides: "{ token: 'acmeLate', version: '1.0.0' }",
+            apply: 'return { acmeLate: {} };',
+          },
+        ],
+      ],
+      [
+        '撞名的錯接住、包一層再拋',
+        [
+          {
+            id: 'acme-wrap',
+            consumes: "{ token: 'tools', range: '*' }",
+            apply: `try { ${COLLIDE} } catch (error) { throw new Error('登記工具失敗', { cause: error }); }`,
+          },
+        ],
+      ],
+      [
+        '撞名的錯接住、換一個全新的拋',
+        [
+          {
+            id: 'acme-replace',
+            consumes: "{ token: 'tools', range: '*' }",
+            apply: `try { ${COLLIDE} } catch { throw new Error('登記工具失敗'); }`,
+          },
+        ],
+      ],
+      [
+        'skill 來源不合格',
+        [
+          {
+            id: 'acme-skill',
+            consumes: "{ token: 'skillSources', range: '*' }",
+            apply: "handles.skillSources.addSource('');",
+          },
+        ],
+      ],
+      [
+        'preStep 名字是空的',
+        [
+          {
+            id: 'acme-step',
+            consumes: "{ token: 'agentLoop', range: '*' }",
+            apply: "handles.agentLoop.preStep('', () => {});",
+          },
+        ],
+      ],
+    ])(
+      '%s：不說擋，對話開得起來',
+      async (_what, plugins) => {
+        const seen = await observe(...plugins);
+        expect(seen.header).toContain('列沒有掛上');
+        expect(seen.header).not.toContain(CLOSES);
+        expect(seen.header).not.toContain('其餘照樣起來');
+        expect(seen.opened).toBe('答了。');
+      },
+      120_000,
+    );
+
+    it('判不了的列提供的服務版本不合：一定開不起來，標擋對話', async () => {
+      const seen = await observe(ACME_MEMORY, {
+        id: 'acme-newer',
+        consumes: "{ token: 'acmeNotes', range: '^2.0.0' }",
+      });
+      expect(seen.row('acme-newer')).toContain('〔擋對話〕');
+      expect(seen.opened).toBe('開不起來');
+    }, 120_000);
+
+    it('先登記成功一個、再撞名：第一個也不在', async () => {
+      const call = async (rest: string) =>
+        observeWith(
+          {
+            turns: [
+              { content: '', toolCalls: [{ name: 'acme_ok', args: {} }] },
+              { content: '答了。' },
+            ],
+          },
+          {
+            id: 'acme-two',
+            consumes: "{ token: 'tools', range: '*' }",
+            apply: `handles.tools.register(tool(() => 'RAN_acme_ok', { name: 'acme_ok', description: 'x', schema: empty })); ${rest}`,
+          },
+        );
+      // 對照：只登記一個的話叫得到。
+      expect((await call('')).calls).toEqual([
+        { name: 'acme_ok', status: 'done', text: 'RAN_acme_ok' },
+      ]);
+      const collided = await call(COLLIDE);
+      expect(collided.opened).toContain('答了。');
+      expect(JSON.stringify(collided.calls)).not.toContain('RAN_acme_ok');
+    }, 180_000);
   },
 );
