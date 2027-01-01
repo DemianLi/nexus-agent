@@ -128,7 +128,7 @@ mod cut {
     /// 會讓每一種形式都不一樣的憑證：引號、反斜線、`/`、空白、非 ASCII；結尾又是自己的開頭。
     const TRICKY: &str = "FAKE\"a\\b/c d\u{e9}-1-FAKE";
     /// server 回顯 [`TRICKY`] 的樣子。每一種手寫，不從遮蔽器取。
-    const SHOWN: [(&str, &str); 11] = [
+    const SHOWN: [(&str, &str); 12] = [
         ("原值", "FAKE\"a\\b/c d\u{e9}-1-FAKE"),
         ("連同 prefix", "Key-FAKE\"a\\b/c d\u{e9}-1-FAKE"),
         ("UTF-8 當成 Latin-1", "FAKE\"a\\b/c d\u{c3}\u{a9}-1-FAKE"),
@@ -140,6 +140,11 @@ mod cut {
         ("JSON，只用 ASCII，小寫", r#"FAKE\"a\\b/c d\u00e9-1-FAKE"#),
         ("JSON，只用 ASCII，大寫", r#"FAKE\"a\\b/c d\u00E9-1-FAKE"#),
         ("網址 query 的短值", "q7x"),
+        // 切在四個位元組的字元中間時，rmcp 退到字元開頭，留下的最少。
+        (
+            "網址 query 解碼後，有四位元組的字元",
+            "FAKE-\u{1F600}-wide01",
+        ),
     ];
     /// 網址另帶 `mode=red`：這個短值的字也在佔位字串裡，不能打進已經遮過的那一段。
     ///
@@ -183,7 +188,7 @@ mod cut {
             "serverName": name,
             "connection": {
                 "transport": "http",
-                "url": format!("http://127.0.0.1:{port}/mcp?v=q7x&mode=red"),
+                "url": format!("http://127.0.0.1:{port}/mcp?v=q7x&mode=red&wide=FAKE-%F0%9F%98%80-wide01"),
                 "headers": { "X-Key": format!("Key-{TRICKY}") },
                 "credentialHeaders": { "X-Key": "Key-" },
             },
@@ -283,6 +288,21 @@ mod cut {
         });
     }
 
+    /// 主體自己有 `: `：量的還是整個主體，不是其中一段。
+    #[test]
+    fn 主體裡有冒號加空白_切口上的憑證照樣遮() {
+        let site = Site::default();
+        let mut station = Station::start();
+        open(&mut station, server(site.start(), "fake"));
+        for (id, start) in [(2, "error: "), (3, "a: b: "), (4, "a: b: c: d: ")] {
+            let pad = format!("{start}{}", ".".repeat(KEPT - start.len() - 9));
+            let (_, shown) = SHOWN[0];
+            site.answers("tools/call", format!("{pad}{shown}{}", ".".repeat(50)));
+            let text = call(&mut station, id, "t");
+            assert_eq!(from_body(&text), format!("{pad}{REDACTED}"));
+        }
+    }
+
     /// 比切口還長的憑證：留下的主體整段都是它。
     #[test]
     fn 比切口還長的憑證_整段遮掉() {
@@ -325,24 +345,26 @@ mod cut {
         }
     }
 
-    /// 4xx 的主體 rmcp 不截，再長也照原樣。
+    /// 4xx 的主體 rmcp 不截，再長也照原樣；主體裡有 `: ` 也不會被當成截過的那一種。
     #[test]
-    fn 長的_403_主體_結尾碰巧是憑證的開頭_不遮() {
-        let base = handler(FakeMcp::with_tools(true, &["t"]), Arc::default());
-        let body = format!("{}F", ".".repeat(300));
-        let shown = body.clone();
-        let port = PlainServer::start(Arc::new(move |request: &Request| {
-            let message: Value = serde_json::from_slice(&request.body).unwrap_or_default();
-            if message["method"] == "tools/call" {
-                return Response::new(403, "text/plain", shown.clone());
-            }
-            base(request)
-        }))
-        .port;
-        let mut station = Station::start();
-        open(&mut station, server(port, "fake"));
-        let text = call(&mut station, 2, "t");
-        assert!(text.ends_with(&body), "{text}");
+    fn 長的_4xx_主體_結尾碰巧是憑證的開頭_不遮() {
+        for (status, start) in [(403, ""), (403, "error: "), (404, "a: b: ")] {
+            let base = handler(FakeMcp::with_tools(true, &["t"]), Arc::default());
+            let body = format!("{start}{}F", ".".repeat(300));
+            let shown = body.clone();
+            let port = PlainServer::start(Arc::new(move |request: &Request| {
+                let message: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+                if message["method"] == "tools/call" {
+                    return Response::new(status, "text/plain", shown.clone());
+                }
+                base(request)
+            }))
+            .port;
+            let mut station = Station::start();
+            open(&mut station, server(port, "fake"));
+            let text = call(&mut station, 2, "t");
+            assert!(text.ends_with(&body), "{status}：{text}");
+        }
     }
 }
 
