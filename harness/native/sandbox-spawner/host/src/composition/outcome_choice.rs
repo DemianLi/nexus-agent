@@ -486,6 +486,25 @@ mod tests {
         }
         let log = logs.create("same", &top());
         logs.append(&log, &choice_line(0, &choice_data(9))).unwrap();
+
+        let gone = Unknown::Unreadable {
+            child: "t/gone".into(),
+        };
+        logs.port()
+            .answered(receipt(&[9], vec![answer(gone, Choice::Done)]));
+        let mut data = choice_data(9);
+        for (id, unknown) in [
+            ("missing", json!({ "child": "t/gone" })),
+            ("false", json!({ "child": "t/gone", "unreadable": false })),
+        ] {
+            let log = logs.create(id, &top());
+            data["unknown"] = unknown;
+            logs.refused(&log, &choice_line(0, &data), "沒有對應的回條");
+            assert!(!logs.root.join("p").join(id).exists(), "{id}");
+        }
+        let log = logs.create("gone", &top());
+        data["unknown"] = json!({ "child": "t/gone", "unreadable": true });
+        logs.append(&log, &choice_line(0, &data)).unwrap();
     }
 
     #[test]
@@ -528,6 +547,9 @@ mod tests {
         let spawned = json!({ "parentSession": "t", "origin": "subagent" });
         let child = logs.create("child", &spawned);
         logs.refused(&child, &good, "只能寫進主對話的日誌");
+        // 51 以前的子代理日誌沒有 `origin`，轉檔也不補。
+        let older = logs.create("older", &json!({ "parentSession": "t" }));
+        logs.refused(&older, &good, "只能寫進主對話的日誌");
 
         let resumed = logs.create("resumed", &spawned);
         logs.append(&resumed, &event(0, "turn/start", &json!({})))
