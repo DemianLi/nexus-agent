@@ -83,6 +83,7 @@ function build<Args extends object>(
 ): NexusTool {
   return zodTool({
     name,
+    replay: 'repeatable',
     description,
     schema,
     run: (args, exec): NexusToolResult => {

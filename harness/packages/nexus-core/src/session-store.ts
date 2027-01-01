@@ -903,6 +903,11 @@ export function isSubagentSessionHeader(
  */
 export interface StoredSession {
   /**
+   * 協調器接上這個把手時叫一次。`deliver` 把已經記下、還沒交給 {@link append} 的事件交過來，不等落盤；交不過來就拒絕。
+   * 要在耐久屏障以外的時候知道「到現在為止的都交了」的後端才實作。
+   */
+  attached?(deliver: () => Promise<void>): void;
+  /**
    * 續在目前邏輯尾端後面的一批，**照 `seq` 排、連續**。
    *
    * 盡力而為：resolve 只代表這一批被接受並排好序，**耐久要靠 {@link flush}**。

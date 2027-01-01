@@ -40,6 +40,7 @@ export interface McpProbeResult {
 export function mcpReportLines(
   loaded: Pick<LoadedPluginConfig, 'rows'>,
   probe: McpProbeResult,
+  composition: boolean,
 ): readonly string[] {
   const mcpIds = new Set(
     [...loaded.rows.values()]
@@ -50,6 +51,7 @@ export function mcpReportLines(
     { rows: loaded.rows, dropped: [], ignoredConfig: [] },
     assemblyDropsOf(loaded, probe.dropped).filter((drop) => mcpIds.has(drop.id)),
     probe.warnings.filter((warning) => mcpIds.has(warning.origin.id)),
+    composition,
   );
 }
 

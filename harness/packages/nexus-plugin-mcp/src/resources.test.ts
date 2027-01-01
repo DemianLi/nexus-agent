@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { SystemMessage } from '@langchain/core/messages';
 import type { PluginRegistry } from '@nexus/core';
 import { runThreadSources } from '@nexus/tool-adapter';
+import type { NexusTool, ToolThread } from '@nexus/tools';
 import {
   applySections,
   EXTERNAL_MCP_CONTENT_NOTICE,
@@ -475,5 +476,26 @@ describe('純函式', () => {
   it('沒有任何 MCP 登記：外部內容那一句不出現', () => {
     expect(hubPromptText([])).not.toContain(UNTRUSTED_CONTENT_PROMPT);
     expect(hubPromptText([])).not.toContain('untrusted');
+  });
+});
+
+describe('資源工具的重做標示（#4763）', () => {
+  it('三顆都可以重做', () => {
+    // 不連 server：hub 只要一份收得下登記的 thread。
+    const registered: NexusTool[] = [];
+    ensureHub({
+      shared: {},
+      register: (tool: NexusTool) => {
+        registered.push(tool);
+        return () => {};
+      },
+      section: () => () => {},
+      onDispose: () => {},
+    } as unknown as ToolThread);
+    expect(Object.fromEntries(registered.map((tool) => [tool.name, tool.replay]))).toEqual({
+      list_mcp_resources: 'repeatable',
+      list_mcp_resource_templates: 'repeatable',
+      read_mcp_resource: 'repeatable',
+    });
   });
 });

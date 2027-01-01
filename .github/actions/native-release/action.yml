@@ -1,0 +1,69 @@
+name: release 版的原生執行檔
+description: >-
+  給只要執行檔的 job（瀏覽器 e2e 的 per-thread，#4326）：備好 `harness/native/sandbox-spawner/target/<target>/release/` 底下四支 release 執行檔，並設 `SPAWNER_TARGET`。
+  develop-cache.yml 替 develop 存過內容一模一樣的一份就拿來用，不裝 Rust；沒有就用 `.github/actions/sandbox-spawner` 當場編，編不出來就紅。
+  要先 checkout。
+
+inputs:
+  cache:
+    description: "'false' 就不拿 develop 存的執行檔，一律跑 cargo build；完整一輪用。cargo 自己的快取照樣還原"
+    required: false
+    default: 'true'
+  save:
+    description: 當場編的那一次存一份。只給 develop-cache.yml 開：PR 上存的別的 PR 讀不到
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    # image 版本是 runner 行程的環境變數，`env` context 讀不到，所以先用 shell 寫進 output。
+    - name: 讀 runner image 版本
+      id: image
+      shell: bash
+      run: |
+        echo "version=${ImageVersion:-$(. /etc/os-release && echo "$VERSION_ID")}" >> "$GITHUB_OUTPUT"
+        echo "SPAWNER_TARGET=$(uname -m)-unknown-linux-musl" >> "$GITHUB_ENV"
+    # 只接受完全命中，不帶 `restore-keys`：相近的一份是別的原生程式碼編的，測到的就不是當下這棵樹。
+    # 鍵含 repo 裡會影響執行檔的全部輸入：crate 整個目錄（原始碼、`include_str!` 的 JSON、Cargo.toml、Cargo.lock、rust-toolchain.toml；
+    # 用到目錄外的檔時 sandbox-spawner 的 action 會紅）、上層各目錄的 `.cargo/`（cargo 一路往上讀），
+    # 怎麼編（這支與 sandbox-spawner 的 action、musl-gcc 的裝法），以及 runner image 版本（編 ring 的 C 的 gcc 跟著它；apt 裝的 musl-tools 版本不在鍵裡）。
+    # 環境變數不在鍵裡：sandbox-spawner 的 action 編譯時只留固定的幾個，外面設的進不去。`target/` 是產物，排除。
+    - uses: actions/cache/restore@v6
+      id: binaries
+      if: inputs.cache == 'true'
+      with:
+        path: |
+          harness/native/sandbox-spawner/target/*/release/nexus-sandbox-spawner
+          harness/native/sandbox-spawner/target/*/release/nexus-supervisor
+          harness/native/sandbox-spawner/target/*/release/nexus-host
+          harness/native/sandbox-spawner/target/*/release/nexus-composition
+        key: native-release-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.version }}-${{ hashFiles('harness/native/sandbox-spawner/**', '!harness/native/sandbox-spawner/target/**', 'harness/native/.cargo/**', 'harness/.cargo/**', '.cargo/**', '.github/actions/native-release/action.yml', '.github/actions/sandbox-spawner/action.yml', '.github/scripts/install-musl-debs.sh') }}
+    - name: 說明用的是哪一份
+      shell: bash
+      env:
+        HIT: ${{ steps.binaries.outputs.cache-hit }}
+      run: |
+        if [ "$HIT" = "true" ]; then from='develop 存的那一份（原生程式碼的內容一樣）'; else from='這一輪自己編的'; fi
+        echo "release 版的原生執行檔：$from" | tee -a "$GITHUB_STEP_SUMMARY"
+    - if: steps.binaries.outputs.cache-hit != 'true'
+      uses: ./.github/actions/sandbox-spawner
+      with:
+        test: 'false'
+    - name: 核對執行檔都在
+      shell: bash
+      working-directory: harness/native/sandbox-spawner
+      run: |
+        for name in nexus-sandbox-spawner nexus-supervisor nexus-host nexus-composition; do
+          [ -x "target/$SPAWNER_TARGET/release/$name" ] || { echo "::error::沒有 $name 的 release 版"; exit 1; }
+        done
+    # 裝不到 musl-gcc、退回 image 內建的 gcc 編的那一份不存（install-musl-debs.sh）：鍵一樣，存了之後每張 PR 都拿到它。
+    - if: inputs.save == 'true' && steps.binaries.outputs.cache-hit != 'true' && env.CC_x86_64_unknown_linux_musl == 'musl-gcc'
+      uses: actions/cache/save@v6
+      with:
+        path: |
+          harness/native/sandbox-spawner/target/*/release/nexus-sandbox-spawner
+          harness/native/sandbox-spawner/target/*/release/nexus-supervisor
+          harness/native/sandbox-spawner/target/*/release/nexus-host
+          harness/native/sandbox-spawner/target/*/release/nexus-composition
+        key: ${{ steps.binaries.outputs.cache-primary-key }}

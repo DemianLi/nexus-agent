@@ -60,6 +60,7 @@ import {
   type AgentLoopKind,
   type AgentModel,
   type AgentStore,
+  type LayerTools,
   type ToolFilter,
   type ApprovalPolicy,
   type FoldOptions,
@@ -103,6 +104,8 @@ import { createAttachmentScope } from './attachment-route.js';
 import { ATTACHMENTS_PREFIX } from './attachment-store.js';
 import { copyFileEntry } from './copy-file-tool.js';
 import { historyRecallEntry } from './history-recall-tools.js';
+import { toolReplayOf } from './tool-replay.js';
+import type { ToolReplay } from '@nexus/tools';
 import { embedApprovalEntry } from './embed/profile.js';
 import { createHostToolsSlot, hostToolsEntry } from './host-tools.js';
 import type { HostToolsSlot } from './host-tools.js';
@@ -991,11 +994,14 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
       }
     }
 
+    /** 每一層實際掛著的工具，組裝時記一次；`undefined` 是 root。 */
+    const layers = new Map<string | undefined, LayerTools>();
     // **推導出來的型別沒有塌**：`assembleAgent` 回 `createAgent` 的型別，`invoke()` 的 `messages` 仍然是
     // `BaseMessage[]` 而不是 `any`，所以 {@link NexusAgentHandle} 那個別名照樣成立——這件事驗過，
     // 因為 `any` 是不會讓 typecheck 紅的那種壞掉。
     const agent = assembleAgent({
       ...params,
+      onLayerTools: (scope, layer) => void layers.set(scope, layer),
       ...(options.systemPrompt !== undefined && { systemPrompt: options.systemPrompt }),
       ...(embedded && { withoutSubagents: true }),
       ...(options.agentLoop === 'native' && { loop: 'native', events: registry.dispatch }),
@@ -1051,6 +1057,14 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
 
     return {
       agent,
+      /**
+       * 這一次組裝裡某個工具名的重做標示，見 `tool-replay.ts`。那一層沒掛的（含沒有那個子代理）是 `never`。
+       *
+       * @param name - 工具名。
+       * @param scope - 看的層（子代理名），省略是 root。
+       */
+      toolReplay: (name: string, scope?: string): ToolReplay =>
+        toolReplayOf(name, layers.get(scope)),
       /**
        * 這一次組裝掉了的可少掛條目。沒給 {@link CreateNexusAgentOptions.optionalEntries} 時一律是空的：
        * 全有全無的組裝一列失敗就整個拋，走不到這裡。

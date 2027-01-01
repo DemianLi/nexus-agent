@@ -21,6 +21,7 @@ import type { AnyBackendProtocol } from 'deepagents';
 import { z } from 'zod';
 
 import { TOOL_FS_SERVICE } from './settings/tool-fs.js';
+import { builtinTool } from './tool-replay.js';
 
 export const COPY_FILE_TOOL_NAME = 'copy_file';
 
@@ -109,7 +110,7 @@ export function copyFileEntry(fs: FsService): PluginEntry {
       name: 'copy-file',
       apply: (registry) => {
         if (registry.services.get(TOOL_FS_SERVICE)?.write === false) return;
-        registry.tools.register(createCopyFileTool(() => fs.backend()));
+        registry.tools.register(builtinTool(createCopyFileTool(() => fs.backend())));
       },
     },
   };

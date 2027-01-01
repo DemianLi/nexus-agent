@@ -7,6 +7,7 @@ jobs:
       ts: ${{ steps.plan.outputs.ts }}
       rust: ${{ steps.plan.outputs.rust }}
       sharded: ${{ steps.scope.outputs.sharded || 'false' }}
+      e2e_job: ${{ steps.scope.outputs.e2e_job || 'false' }}
       test_shards: ${{ steps.scope.outputs.test_shards }}
     steps:
       - uses: ./.github/actions/plan-checks
@@ -41,6 +42,17 @@ jobs:
       - name: 護欄規範
         if: github.base_ref != 'main' && (steps.guardrails.outputs.changed == 'true' || steps.plan.outputs.mode == 'full')
         uses: ./.github/actions/standard-check
+      - name: 有沒有改到 Rust 相依
+        id: rust-deps
+        run: |
+          if grep -Eq '(^|/)(Cargo\.(lock|toml)|\.?deny(\.exceptions)?\.toml)"?$|^\.github/scripts/(test_)?(check_cargo_deny|cargo_deny_samples)\.py$' changed.txt; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Rust 相依的授權、來源與禁用清單
+        if: inputs.full || steps.rust-deps.outputs.changed == 'true'
+        run: python3 .github/scripts/check_cargo_deny.py policy
       - name: CI 腳本的測試
         if: steps.plan.outputs.mode == 'light'
         run: python3 -m unittest discover -s .github/scripts
@@ -96,6 +108,17 @@ jobs:
             [ "$(cat "$RUNNER_TEMP/$name.rc")" = "0" ] || { echo "::error::$name 失敗"; rc=1; }
           done
           exit $rc
+      - uses: ./.github/actions/native-release
+        if: steps.plan.outputs.mode == 'light' && steps.scope.outputs.e2e == 'true' && steps.scope.outputs.e2e_job != 'true'
+      - name: 真瀏覽器 e2e（per-thread）
+        if: steps.plan.outputs.mode == 'light' && steps.scope.outputs.e2e == 'true' && steps.scope.outputs.e2e_job != 'true'
+        run: |
+          pnpm --filter @nexus/web --fail-if-no-match run test:e2e:startup
+          pnpm --filter @nexus/web --fail-if-no-match run test:e2e
+        env:
+          NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_E2E_COMPOSITION: '1'
+          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
   static:
     steps:
       - name: CI 腳本的測試
@@ -153,6 +176,19 @@ jobs:
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
           NEXUS_COMPOSITION_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-composition
           NEXUS_COMPOSITION_HOOKS_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/debug/nexus-composition
+  e2e-per-thread:
+    steps:
+      - uses: ./.github/actions/native-release
+        with:
+          cache: ${{ inputs.full && 'false' || 'true' }}
+      - name: 真瀏覽器 e2e（per-thread）
+        run: |
+          pnpm --filter @nexus/web --fail-if-no-match run test:e2e:startup
+          pnpm --filter @nexus/web --fail-if-no-match run test:e2e
+        env:
+          NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_E2E_COMPOSITION: '1'
+          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
 actions:
   sandbox-spawner:
     inputs:

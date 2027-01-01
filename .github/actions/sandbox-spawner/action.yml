@@ -92,10 +92,14 @@ runs:
       working-directory: harness/native/sandbox-spawner
       run: cargo clippy --locked --workspace --all-targets --features test-hooks -- -D warnings
     # 出貨的形狀：不帶 test-hooks。
+    # 環境變數只留這三個：外面設的 `RUSTFLAGS`、`CARGO_*`、`RUSTUP_TOOLCHAIN`、`CFLAGS` 進不來。C 編譯器是上一步裝的那一個：平常是 musl-gcc，裝不到才是 image 內建的 gcc。
+    # `.github/actions/native-release` 的快取鍵靠這一點，不含環境變數。
     - name: 編譯
       shell: bash
       working-directory: harness/native/sandbox-spawner
-      run: cargo build --release --locked --workspace --target "$SPAWNER_TARGET"
+      run: |
+        cc="CC_$(uname -m)_unknown_linux_musl"
+        env -i PATH="$PATH" HOME="$HOME" "$cc=${!cc}" cargo build --release --locked --workspace --target "$SPAWNER_TARGET"
     # `cargo_test_parallel.py` 先編好，再最多四支測試執行檔同時跑（#4624），怕搶 CPU 的單獨跑：每支都跑完，任一支紅整步就紅，doctest 另外跑。
     # `--no-fail-fast` 給 doctest：cargo 預設遇到第一個紅的 package 就不跑後面的。
     - name: 測試（musl）
@@ -121,6 +125,10 @@ runs:
         cargo test --locked --workspace --features test-hooks --target "$SPAWNER_TARGET" --test spawner 2>&1 | tee "$RUNNER_TEMP/spawner-glibc-probe.txt"
         grep -q 'probe：.*（glibc，' "$RUNNER_TEMP/spawner-glibc-probe.txt"
         grep -Eq 'test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/spawner-glibc-probe.txt"
+    # 快取鍵只看這個目錄（`.github/actions/native-release`），所以執行檔不能用到外面的檔。
+    - name: 核對只用到 crate 裡的檔
+      shell: bash
+      run: python3 .github/scripts/check_native_inputs.py harness/native/sandbox-spawner "$SPAWNER_TARGET"
     - name: 打 bundle
       if: inputs.bundle != ''
       shell: bash

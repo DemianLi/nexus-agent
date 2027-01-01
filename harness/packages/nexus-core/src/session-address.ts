@@ -221,6 +221,22 @@ export function callThreadId(config: unknown): string | undefined {
 }
 
 /**
+ * 這次呼叫記在哪一份會話日誌（`SessionLog.sessionId`），root 日誌的 id 是 thread id 時才對。前景子代理沿用父 thread 的 id，
+ * 它的日誌是 `<root>/<runId>`；根 agent 與背景子代理的 `thread_id` 本身就是日誌 id。
+ *
+ * @param config - 同 {@link toolCallSessionAddress}。
+ * @returns 認不出是誰或哪一條 thread 時是 `undefined`。
+ */
+export function callSessionId(config: unknown): string | undefined {
+  const address = toolCallSessionAddress(config);
+  const thread = callThreadId(config);
+  if (address === undefined || thread === undefined) return undefined;
+  return address.kind === 'root' || isBackgroundAddress(address)
+    ? thread
+    : `${thread}/${address.runId}`;
+}
+
+/**
  * 一次工具呼叫**派出去的子代理**會帶著的 `runId`：就是這次呼叫自己的整串命名空間。
  *
  * 同一張表的另一面：子代理那兩列去掉最後一段，剩下的正是父圖裡那次 `task` 呼叫的

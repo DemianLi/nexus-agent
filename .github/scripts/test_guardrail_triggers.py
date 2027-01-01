@@ -29,10 +29,12 @@ EXPECTED = load(ROOT / '.github/scripts/fixtures/guardrail_steps.yml')
 CRATE = 'harness/native/sandbox-spawner/'
 SPAWNER_TS_STEP = '真的 spawner 跑整合測試'
 DETECT_STEP = '有沒有改到護欄規範'
+CARGO_DENY = '.github/scripts/check_cargo_deny.py'
+CARGO_DENY_DETECT_STEP = '有沒有改到 Rust 相依'
 
 TRIGGER_KEYS = {'guardrail': str, 'path': str, 'feature_pr': bool, 'full': bool, 'job': str, 'test': str, 'note': str}
-TEST_FILE_RE = re.compile(r'\.test\.tsx?$|/tests/\w+\.rs$|/(test|check)_\w+\.py$')
-TOKEN_RE = re.compile(r"\s*(?:(?P<op>\(|\)|&&|\|\|)|(?P<name>[\w.-]+)\s*==\s*'(?P<value>[^']*)')")
+TEST_FILE_RE = re.compile(r'\.test\.tsx?$|\.startup\.ts$|/tests/\w+\.rs$|/(test|check)_\w+\.py$')
+TOKEN_RE = re.compile(r"\s*(?:(?P<op>\(|\)|&&|\|\|)|(?P<name>[\w.-]+)(?:\s*==\s*'(?P<value>[^']*)')?)")
 TOP_KEYS = {'name', 'on', 'permissions', 'concurrency', 'jobs'}
 JOB_KEYS = {'name', 'needs', 'if', 'runs-on', 'timeout-minutes', 'steps', 'strategy', 'outputs'}
 
@@ -40,11 +42,12 @@ SPAWNER_TS_RUN = next(s['run'] for s in EXPECTED['jobs']['sandbox-spawner']['ste
 SPAWNER_TS = '|'.join(re.findall(r' src/([\w-]+)\.integration', SPAWNER_TS_RUN))
 # `fixtures/guardrail_steps.yml` 裡那幾步跑得到的測試。別的 job 選到 spawner 那幾組也會略過（`spawner-suites.setup.ts`）。
 COVERS = {
-    'plan': r'tools/standard-check/tests/\w+\.rs|\.github/scripts/check_(docs_layout|crate_age)\.py',
+    'plan': r'tools/standard-check/tests/\w+\.rs|\.github/scripts/check_(docs_layout|crate_age|cargo_deny)\.py',
     'static': r'\.github/scripts/test_\w+\.py',
     'test-packages': r'harness/packages/[^/]+/.*\.test\.tsx?',
     'test-harness': rf'harness/apps/harness/(?!src/({SPAWNER_TS})\.integration).*\.test\.tsx?',
     'sandbox-spawner': rf'{CRATE}(host/)?tests/\w+\.rs|harness/apps/harness/src/({SPAWNER_TS})\.integration.*\.test\.tsx?',
+    'e2e-per-thread': r'web/e2e/[\w-]+\.startup\.ts',
 }
 
 
@@ -63,7 +66,7 @@ class Workflow:
 
 
 def evaluate(condition: object, values: dict[str, str]) -> bool:
-    """只認 `<名> == '<值>'` 用 `&&`、`||` 與括號組成的式子。每一項都查名字，不因為前面已經有結果就略過。"""
+    """只認 `<名> == '<值>'` 與單獨的 `inputs.full`，用 `&&`、`||` 與括號組成的式子。每一項都查名字，不因為前面已經有結果就略過。"""
     if not isinstance(condition, str):
         raise Unreadable(f'看不懂的 if：{condition!r}')
     tokens, at = [], 0
@@ -84,7 +87,9 @@ def evaluate(condition: object, values: dict[str, str]) -> bool:
         if token['name']:
             if token['name'] not in values:
                 raise Unreadable(f'if 用了不認得的 {token["name"]}：{condition}')
-            return values[token['name']] == token['value']
+            if token['value'] is None and token['name'] != 'inputs.full':
+                raise Unreadable(f'if 單獨用了 {token["name"]}：{condition}')
+            return values[token['name']] == ('true' if token['value'] is None else token['value'])
         if token['op'] != '(':
             raise Unreadable(f'看不懂的 if：{condition}')
         result = either()
@@ -161,9 +166,14 @@ def light_scope(path: str) -> tuple[frozenset[str], bool]:
     return frozenset(f'{d}/{f}' for d, files in tests.items() for f in files), bool(plan_ci.split_tests(tests))
 
 
-def standard_check_detects(path: str) -> bool:
-    """真的跑那一步：它除了樣式，還拿模型引用的檔去比。"""
-    detect = next(s for s in EXPECTED['jobs']['plan']['steps'] if s.get('name') == DETECT_STEP)
+@functools.cache
+def light_e2e(path: str) -> bool:
+    return plan_ci.light_scope([path])['e2e']
+
+
+def detects(step: str, path: str) -> bool:
+    """真的跑 plan 裡那個偵測步驟：護欄規範那一步除了樣式，還拿模型引用的檔去比。"""
+    detect = next(s for s in EXPECTED['jobs']['plan']['steps'] if s.get('name') == step)
     with tempfile.TemporaryDirectory() as name:
         tmp = Path(name)
         (tmp / 'changed.txt').write_text(f'{path}\n', encoding='utf-8')
@@ -185,8 +195,19 @@ def runs(flow: Workflow, row: dict, outputs: dict[str, str], event: str) -> bool
         raise Unreadable(f'{job} 跑不到這支測試')
     selected, sharded = light_scope(row['path']) if light else (frozenset(), False)
     values = {f'needs.plan.outputs.{k}': v for k, v in {**outputs, 'sharded': str(sharded).lower()}.items()}
+    # 完整一輪是 dispatch 帶 `full: true`（post-merge.yml）。
+    values['inputs.full'] = str(event == 'workflow_dispatch').lower()
+    if job == 'e2e-per-thread':
+        e2e = light and light_e2e(row['path'])
+        own_job = plan_ci.e2e_job(e2e, sharded, outputs['rust'] == 'true')
+        values['needs.plan.outputs.e2e_job'] = str(own_job).lower()
+        # 輕模式不另起 job 時由 plan 的同名步驟跑。
+        return job_runs(flow, job, values) or (e2e and not own_job)
     if test.startswith('tools/standard-check/'):
-        return not light or standard_check_detects(row['path'])
+        return not light or detects(DETECT_STEP, row['path'])
+    if test == CARGO_DENY:
+        # 完整一輪不看異動，功能 PR 的兩種模式都看。
+        return event == 'workflow_dispatch' or detects(CARGO_DENY_DETECT_STEP, row['path'])
     if job == 'plan':
         step = plan_step(flow, test)
         return step is not None and ('if' not in step or evaluate(step['if'], {'github.event_name': event}))
@@ -296,15 +317,21 @@ class BadWorkflow(BadSample):
         ('plan', 'Rust crate 新版本的發布年齡'),
         ('plan', DETECT_STEP),
         ('plan', '護欄規範'),
+        ('plan', CARGO_DENY_DETECT_STEP),
+        ('plan', 'Rust 相依的授權、來源與禁用清單'),
         ('plan', 'CI 腳本的測試'),
         ('plan', '決定輕的範圍'),
         ('plan', '型別檢查、format、lint、測試'),
+        ('plan', './.github/actions/native-release'),
+        ('plan', '真瀏覽器 e2e（per-thread）'),
         ('static', 'CI 腳本的測試'),
         ('test-packages', 'Test'),
         ('test-harness', 'Test'),
         ('test-light', 'Test'),
         ('sandbox-spawner', './.github/actions/sandbox-spawner'),
         ('sandbox-spawner', SPAWNER_TS_STEP),
+        ('e2e-per-thread', './.github/actions/native-release'),
+        ('e2e-per-thread', '真瀏覽器 e2e（per-thread）'),
         ('action sandbox-spawner', '測試（musl）'),
         ('action plan-checks', '檢查文件位置'),
     )
@@ -438,6 +465,7 @@ class BadWorkflow(BadSample):
             "needs.plan.outputs.rust == 'true' && github.actor == 'a'",
             "needs.plan.outputs.rust == 'true' needs.plan.outputs.rust == 'true'",
             "(needs.plan.outputs.rust == 'true'",
+            'needs.plan.outputs.rust',
             "needs.plan.outputs.rust == 'true' ||",
             ") needs.plan.outputs.rust == 'true')",
             '',
@@ -488,6 +516,12 @@ class BadClaims(BadSample):
                     found = self.reds()
                     self.assertEqual(len(found), 1)
                     self.assertIn(f'{claim} 寫 {row[claim]}，CI 實際是 {not row[claim]}', found[0])
+
+    def test_path_that_does_not_trigger_the_browser_tests(self) -> None:
+        self.row('G-e2e-per-thread-pr')['path'] = 'harness/packages/nexus-core/src/gate-rules.ts'
+        found = self.reds()
+        self.assertEqual(len(found), 1)
+        self.assertIn('startup.ts）：feature_pr 寫 True，CI 實際是 False', found[0])
 
     def test_standard_check_does_not_see_the_file(self) -> None:
         self.row('G-standard-check', 'canaries')['path'] = 'LICENSE'
@@ -612,6 +646,10 @@ class Covers(unittest.TestCase):
             (f'{app}src/kernel-leaf.integration.fixture.ts', []),
             (f'{app}src/kernel-leaf.integration.a_test.ts', []),
             (f'{app}src/kernel-leaf.integration.test_ts', []),
+            ('web/e2e/a-b.startup.ts', ['e2e-per-thread']),
+            ('web/e2e/a-b.startup_ts', []),
+            ('web/e2e/a-b.e2e.ts', []),
+            ('web/src/a-b.startup.ts', []),
             (f'{crate}host/tests/a.rs', ['sandbox-spawner']),
             (f'{crate}tests/a.rs', ['sandbox-spawner']),
             (f'{crate}tests/a_rs', []),
@@ -624,6 +662,7 @@ class Covers(unittest.TestCase):
     def test_what_counts_as_a_test_file(self) -> None:
         for path, expected in (
             ('a/b.test.ts', True), ('a/b.test.tsx', True), ('a/tests/b.rs', True), ('a/test_b.py', True), ('a/check_b.py', True),
+            ('a/b.startup.ts', True), ('a/b.startup_ts', False), ('a/startup.ts', False),
             ('a/b.ts', False), ('a/b_test.ts', False), ('a/b.test_ts', False), ('a/b.test.ts.md', False), ('a/tests/common/b.rs', False),
             ('a/src/b.rs', False), ('a/tests/b_rs', False), ('a/tests/b.rs.md', False), ('a/my_test_b.py', False), ('a/test_b_py', False),
             ('a/test_b/c.py', False), ('a/test_b.py.md', False),
@@ -648,6 +687,28 @@ class LightTests(unittest.TestCase):
             with self.subTest(tests=tests, sharded=sharded), mock.patch(f'{__name__}.light_scope', return_value=(tests, sharded)):
                 self.assertEqual(runs(flow, row, outputs, 'pull_request'), expected)
 
+    def test_browser_startup_check(self) -> None:
+        row = {'job': 'e2e-per-thread', 'path': 'a', 'test': 'web/e2e/a.startup.ts'}
+        stopped = copy.deepcopy(REAL)
+        stopped.ci['jobs']['e2e-per-thread']['if'] = 'inputs.full'
+        light = {'mode': 'light', 'rust': 'false'}
+        for flow, outputs, e2e, sharded, event, expected in (
+            (REAL, light, True, False, 'pull_request', True),
+            (stopped, light, True, False, 'pull_request', True),
+            (REAL, light, True, True, 'pull_request', True),
+            (stopped, light, True, True, 'pull_request', False),
+            (stopped, {**light, 'rust': 'true'}, True, False, 'pull_request', False),
+            (REAL, light, False, True, 'pull_request', False),
+            (REAL, {'mode': 'full', 'rust': 'true'}, True, False, 'pull_request', False),
+            (REAL, {'mode': 'full', 'rust': 'true'}, False, False, 'workflow_dispatch', True),
+        ):
+            with (
+                self.subTest(outputs=outputs, e2e=e2e, sharded=sharded, event=event),
+                mock.patch(f'{__name__}.light_scope', return_value=(set(), sharded)),
+                mock.patch(f'{__name__}.light_e2e', return_value=e2e),
+            ):
+                self.assertEqual(runs(flow, row, outputs, event), expected)
+
     def test_scope_says_whether_it_is_sharded(self) -> None:
         for tests, sharded in (({'harness/packages/a': ['b.test.ts']}, False), ({'harness/apps/harness': ['b.test.ts']}, True)):
             with self.subTest(tests=tests), mock.patch.object(plan_ci, 'light_scope', return_value={'tests': tests}):
@@ -664,12 +725,36 @@ class StandardCheckDetects(unittest.TestCase):
             ('LICENSE', False),
         ):
             with self.subTest(path=path):
-                self.assertEqual(standard_check_detects(path), expected)
+                self.assertEqual(detects(DETECT_STEP, path), expected)
+
+
+class CargoDenyDetects(unittest.TestCase):
+    def test_only_rust_dependency_files_and_the_check_itself(self) -> None:
+        for path, expected in (
+            ('harness/native/sandbox-spawner/Cargo.lock', True),
+            ('harness/native/sandbox-spawner/host/Cargo.toml', True),
+            ('tools/standard-check/Cargo.lock', True),
+            ('Cargo.toml', True),
+            ('deny.toml', True),
+            # git 替非 ASCII 的路徑加引號。
+            ('"tools/\\346\\226\\260/Cargo.lock"', True),
+            ('tools/standard-check/.deny.exceptions.toml', True),
+            (CARGO_DENY, True),
+            ('.github/scripts/cargo_deny_samples.py', True),
+            ('.github/scripts/test_check_cargo_deny.py', True),
+            ('.github/workflows/ci.yml', False),
+            ('.github/scripts/plan_ci.py', False),
+            ('harness/native/sandbox-spawner/host/src/lib.rs', False),
+            ('docs/Cargo.toml.md', False),
+            ('pnpm-lock.yaml', False),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(detects(CARGO_DENY_DETECT_STEP, path), expected)
 
 
 class Conditions(unittest.TestCase):
     def test_precedence_and_parentheses(self) -> None:
-        values = {'a': '1', 'b': '0'}
+        values = {'a': '1', 'b': '0', 'inputs.full': 'true'}
         for condition, expected in (
             ("a == '1'", True),
             ("b == '1'", False),
@@ -681,6 +766,8 @@ class Conditions(unittest.TestCase):
             ("a == ''", False),
             ("a == '1 2'", False),
             ("a=='1'&&b=='0'", True),
+            ("inputs.full || b == '1'", True),
+            ("inputs.full && b == '1'", False),
         ):
             with self.subTest(condition=condition):
                 self.assertEqual(evaluate(condition, values), expected)

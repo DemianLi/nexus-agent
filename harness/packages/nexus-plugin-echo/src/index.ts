@@ -66,6 +66,7 @@ const echoToolSchema = z.object({
 export function createEchoTool(prefix: string = DEFAULT_ECHO_PREFIX): NexusTool {
   return zodTool({
     name: ECHO_TOOL_NAME,
+    replay: 'repeatable',
     description: 'Echo a message back unchanged, to check that tools are wired.',
     schema: echoToolSchema,
     run: ({ message }) => ({ ok: true, content: `${prefix}：${message}` }),

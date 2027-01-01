@@ -289,6 +289,48 @@ export function checkKernelRow(
   return { manifest: row.manifest };
 }
 
+/**
+ * 這幾列裡送得進內核的是哪些。內核的提交是整份原子的：送進去的列有一列掛不上，整份退回，只是缺服務的列除外。
+ * 開對話（`leaf-tree.ts`）與啟動警告（`plugin-config.ts`）同用這一支。
+ *
+ * 同一個插件的後一列在這裡就判掉，讓多掛一列不會連累整份；不同插件撞名是清單寫錯，交給內核整份退回並指名。
+ */
+export function kernelRowsToSend(
+  rows: readonly TreeRowInput[],
+  durable: boolean,
+): {
+  readonly sent: readonly { readonly row: TreeRowInput; readonly manifest: Manifest }[];
+  readonly rejected: ReadonlyMap<string, string>;
+} {
+  const sent: { row: TreeRowInput; manifest: Manifest }[] = [];
+  const rejected = new Map<string, string>();
+  const providers = new Map<string, { readonly rowId: string; readonly plugin: string }>();
+  for (const row of rows) {
+    if (row.disabled || !isKernelRow(row)) continue;
+    const checked = checkKernelRow(row, durable);
+    if ('rejected' in checked) {
+      rejected.set(row.id, checked.rejected);
+      continue;
+    }
+    const taken = checked.manifest.provides
+      .map(({ token }) => ({ token, owner: providers.get(token) }))
+      .find(({ owner }) => owner?.plugin === checked.manifest.id);
+    if (taken !== undefined) {
+      rejected.set(
+        row.id,
+        `${row.id}：服務 ${taken.token} 已經由 ${taken.owner?.rowId ?? ''} 提供`,
+      );
+      continue;
+    }
+    for (const { token } of checked.manifest.provides) {
+      if (!providers.has(token))
+        providers.set(token, { rowId: row.id, plugin: checked.manifest.id });
+    }
+    sent.push({ row, manifest: checked.manifest });
+  }
+  return { sent, rejected };
+}
+
 /** 組合模式下模型供應端列的列 id 要等於插件 id：換腳本一律覆寫 `cli-script`，不另插一列（#3833）。 */
 export function checkModelRow(
   row: TreeRowInput,
