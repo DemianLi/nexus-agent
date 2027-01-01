@@ -2,7 +2,7 @@
  * 起出貨 serve 的那支工具自己：不必真的起 serve 就驗得到的部分。起錯行程模式的在 `per-thread.integration.shipped-serve.test.ts`。
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { checkFrame, frameViolations } from './channel-frame-check.fixture.js';
 import { listenHttp } from './fake-openai.testkit.js';
@@ -30,6 +30,18 @@ describe('startShippedServe', () => {
     await expect(
       startShippedServe({ argv: ['--port', '0'], workspaceRootOf: () => undefined }),
     ).rejects.toThrow('workspaceRootOf');
+  });
+});
+
+describe('在 beforeAll 裡起', () => {
+  let message = '';
+  beforeAll(async () => {
+    vi.stubEnv('NEXUS_SUPERVISOR_BIN', undefined);
+    await startShippedServe({ argv: [] }).catch((error: unknown) => (message = String(error)));
+  });
+
+  it('拋的是起不來的原因，不是「不在測試裡」', () => {
+    expect(message).toContain('NEXUS_SUPERVISOR_BIN');
   });
 });
 

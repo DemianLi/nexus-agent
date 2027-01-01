@@ -61,6 +61,28 @@ describe('startPerThreadFrom', () => {
     },
     TEST_MS,
   );
+
+  it(
+    '印完就走的：最後沒換行的那半行也交給 log；給了 nodeArgs 就只帶那幾個',
+    async () => {
+      vi.stubEnv('NEXUS_SUPERVISOR_BIN', '/nonexistent/nexus-supervisor');
+      const serve = fakes.fake(
+        `process.stdout.write(JSON.stringify(process.execArgv), () => process.exit(0));`,
+      );
+      const lines: string[] = [];
+      const start = (nodeArgs?: readonly string[]) =>
+        startPerThreadFrom(
+          { argv: [], log: (line) => lines.push(line) },
+          { serve: serve.script, waitMs: TEST_MS, ...(nodeArgs !== undefined && { nodeArgs }) },
+        );
+      expect(await start(['--no-deprecation'])).toBeUndefined();
+      expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([['--no-deprecation']]);
+      expect(await start()).toBeUndefined();
+      expect(lines[1]).toContain('tsx');
+      vi.unstubAllEnvs();
+    },
+    TEST_MS,
+  );
 });
 
 describe('stopServe', () => {

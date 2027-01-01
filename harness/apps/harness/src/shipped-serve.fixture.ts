@@ -34,7 +34,7 @@ const CI_RUNS = /\/src\/per-thread\.integration\.[^/]+\.test\.ts$/u;
 
 /** 起得了監督行程的地方才跑，其他地方跳過。檔名不是 CI 會挑的就拋。 */
 export function describeShipped(name: string, body: () => void): void {
-  const file = expect.getState().testPath ?? '';
+  const file = String(expect.getState().testPath);
   if (!CI_RUNS.test(file)) {
     throw new Error(
       `${file}：要放在 src/ 底下、叫 per-thread.integration.<原名>.test.ts，CI 才會跑`,
@@ -100,18 +100,19 @@ export async function startShippedServe(
   return { ...server, warmed };
 }
 
-/** 那條測試失敗時印這一台的日誌。在 `beforeAll` 裡起的不屬於哪一條測試，不印。 */
+/** 那條測試失敗時印這一台的日誌。在 `beforeAll` 裡起的不屬於哪一條測試，vitest 不收，就不印。 */
 function printOnFailure(lines: readonly string[]): void {
-  if (expect.getState().currentTestName === undefined) return;
-  onTestFailed(() => {
+  const print = (): void => {
+    const logs = [lines.join('\n')];
     console.error(
-      renderFailureReport({
-        logs: [lines.join('\n')],
-        audits: [],
-        secrets: new Set([SERVE_TEST_PASSWORD]),
-      }),
+      renderFailureReport({ logs, audits: [], secrets: new Set([SERVE_TEST_PASSWORD]) }),
     );
-  });
+  };
+  try {
+    onTestFailed(print);
+  } catch {
+    return;
+  }
 }
 
 /** 等到出貨的行程都在、預熱的那一個讀完清單；少了監督行程或組合行程就拋。看的是 `/proc` 裡真的在跑的。 */
