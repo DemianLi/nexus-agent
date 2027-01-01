@@ -82,12 +82,12 @@ FM-D3 不做檢查：工具只看得到已經寫下來的偏離，看不到漏�
 | | | 確定性模擬加上不變量 I6（委派只縮小）、I7（封住後不放寬） | 已建 |
 | FM-I6 內核狀態機、卸載順序或葉子協定錯 | 是 | 確定性模擬與不變量 I1–I5 | 已建 |
 | | | `pair-vectors.json` | 已建 |
-| FM-I7 `unsafe` 的安全前提被後來的改動破壞 | 否 | 用標準函式庫與 `rustix` 消除；換不掉的集中到 `sys` 模組；其他地方 `forbid(unsafe_code)` | 計畫 |
-| | | clippy `undocumented_unsafe_blocks` | 計畫 |
+| FM-I7 `unsafe` 的安全前提被後來的改動破壞 | 否 | `kernel/`、`composition/`、`session_log/` 寫 `forbid(unsafe_code)`，系統呼叫用標準函式庫與 `rustix`，換不掉的集中到 `sys` 模組；`test_rust_forbid_unsafe.py` 每次加壞樣本給編譯器擋 | 已建 |
+| | | clippy `undocumented_unsafe_blocks`；`test_rust_lints.py` 擋關掉它 | 已建 |
 | FM-I8 `tool/call` 還沒落盤，工具就開始執行 | 否 | 工具等 `tool/call` 寫進磁碟才執行，測試在寫盤前殺掉組合行程 | 已建 |
 | FM-I9 對話結束後留下行程、檔案描述符或 socket 檔 | 是 | 結束後的殘留檢查 | 已建 |
 
-FM-I8 的第二個視角是「組合行程寫進磁碟後才發一次性執行許可」：沒有許可就不執行，讓「沒有紀錄的執行」在結構上不可能。它要在 agent loop 搬進 Rust（#2573）時一起設計，所以不在模型中；在那之前，`standard-check` 的 `views` 把 FM-I8 列為只有一個視角。
+FM-I8 的第二個視角是「組合行程寫進磁碟後才放行」，讓「沒有紀錄的執行」在結構上不可能。MCP 工具這條路已經有：組合行程確認 `tool/call` 落盤才把呼叫轉給宿主（[落盤才轉送](../internals/mcp-host.md#落盤才轉送)）。內建與外掛工具由 Node 執行，要等 agent loop 搬進 Rust（#2573）才設計執行許可。只蓋到一部分工具，所以不在模型中；`standard-check` 的 `views` 把 FM-I8 列為只有一個視角。
 
 ### 護欄
 
@@ -110,7 +110,7 @@ FM-I8 的第二個視角是「組合行程寫進磁碟後才發一次性執行�
 
 | 失效模式 | 可撤銷 | 護欄 | 狀態 |
 | --- | --- | --- | --- |
-| FM-E1 Rust 依賴引入漏洞或惡意程式碼 | 否 | cargo-deny | 計畫 |
+| FM-E1 Rust 依賴引入漏洞或惡意程式碼 | 否 | cargo-deny：授權、來源、禁用的 crate 擋 PR；已知漏洞每天掃、發版打包前掃，不擋 PR | 已建 |
 | | | PR 新帶進的 crate 發布未滿 `minimumReleaseAge` 就紅，由 `check_crate_age.py` 檢查 | 已建 |
 | | | 依賴沒有用 `=` 精確鎖版本就紅 | 已建 |
 | FM-E2 開發與 PR 上測的環境和出貨的不同 | 否 | 出貨的 `serve` 沒有 `single` 模式，原始碼目錄先編原生執行檔再起（測試行程裡仍起單一 server） | 已建 |

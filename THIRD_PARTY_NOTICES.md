@@ -215,6 +215,7 @@ LGPL 3.0 的全文與它引用的 GPL 3.0 全文放在產物的 [`licenses/LGPL-
 | [`enumflags2`](https://github.com/meithecatte/enumflags2) | 0.7.12 | MIT OR Apache-2.0 | 是 |
 | [`enumflags2_derive`](https://github.com/meithecatte/enumflags2) | 0.7.12 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
 | [`equivalent`](https://github.com/indexmap-rs/equivalent) | 1.0.3 | Apache-2.0 OR MIT | 是 |
+| [`errno`](https://github.com/lambda-fairy/rust-errno) | 0.3.15 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
 | [`find-msvc-tools`](https://github.com/rust-lang/cc-rs) | 0.1.15 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
 | [`foldhash`](https://github.com/orlp/foldhash) | 0.2.0 | Zlib | 是 |
 | [`form_urlencoded`](https://github.com/servo/rust-url) | 1.2.3 | MIT OR Apache-2.0 | 是 |
@@ -258,6 +259,7 @@ LGPL 3.0 的全文與它引用的 GPL 3.0 全文放在產物的 [`licenses/LGPL-
 | [`js-sys`](https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys) | 0.3.107 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
 | [`landlock`](https://github.com/landlock-lsm/rust-landlock) | 0.4.7 | MIT OR Apache-2.0 | 是 |
 | [`libc`](https://github.com/rust-lang/libc) | 0.2.191 | MIT OR Apache-2.0 | 是 |
+| [`linux-raw-sys`](https://github.com/sunfishcode/linux-raw-sys) | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 是 |
 | [`litemap`](https://github.com/unicode-org/icu4x) | 0.8.3 | Unicode-3.0 | 是 |
 | [`log`](https://github.com/rust-lang/log) | 0.4.35 | MIT OR Apache-2.0 | 是 |
 | [`memchr`](https://github.com/BurntSushi/memchr) | 2.8.3 | Unlicense OR MIT | 是 |
@@ -274,6 +276,7 @@ LGPL 3.0 的全文與它引用的 GPL 3.0 全文放在產物的 [`licenses/LGPL-
 | [`ring`](https://github.com/briansmith/ring) | 0.17.14 | Apache-2.0 AND ISC | 是 |
 | [`rmcp`](https://github.com/modelcontextprotocol/rust-sdk) | 3.9.0 | Apache-2.0 | 是 |
 | [`rustc_version`](https://github.com/djc/rustc-version-rs) | 0.4.1 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
+| [`rustix`](https://github.com/bytecodealliance/rustix) | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 是 |
 | [`rustls`](https://github.com/rustls/rustls) | 0.23.46 | Apache-2.0 OR ISC OR MIT | 是 |
 | [`rustls-native-certs`](https://github.com/rustls/rustls-native-certs) | 0.8.5 | Apache-2.0 OR ISC OR MIT | 是 |
 | [`rustls-pki-types`](https://github.com/rustls/pki-types) | 1.15.1 | MIT OR Apache-2.0 | 是 |

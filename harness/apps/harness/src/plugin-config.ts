@@ -95,9 +95,10 @@ import {
   findJsExpr,
   isFunctionPluginModule,
   isKernelRow,
+  kernelRowsToSend,
   MODEL_ROW_SERVICES,
 } from './plugin-host.js';
-import { KERNEL_DURABLE_HOST_SERVICES } from './kernel-tree.js';
+import { KERNEL_DURABLE_HOST_SERVICES, KERNEL_HOST_SERVICES } from './kernel-tree.js';
 import type { ModelRowServices } from './plugin-host.js';
 import { isV2Module } from './v2-module.js';
 import type {
@@ -1666,6 +1667,8 @@ export interface StartupDrop {
   readonly missing?: readonly string[];
   /** 組合模式下，送進內核之前就被拒收。前台的 Cordis 樹看不出來。 */
   readonly refused?: true;
+  /** 組合模式下這一列會送進對話行程的內核，在那裡也掛不上的話整份提交退回，對話打不開。只是缺服務的列不算（{@link onlyLacking}）。 */
+  readonly mayCloseThreads?: true;
   /**
    * 帶堆疊與 `cause` 鏈的全文（`formatActivationError`），多行。**只有 Cordis 樹的稽核（`auditTreeEntries`）填**，且只進起不來那則
    * 訊息（`startupDiagnostic`）；`message` 維持一行，回到網頁的路徑與警告一律只用 `message`。
@@ -1804,6 +1807,41 @@ export function mcpDeclarationDigest(entry: ConfigEntry): string | undefined {
     .digest('hex');
 }
 
+/**
+ * 只是缺服務的列：缺的每一個服務，對話行程裡都沒有別的列或宿主提供，或提供它的每一列也都只是缺服務。內核讓這種列停在等待、其餘照切，
+ * 判法同 `commit.rs` 的 `lacking`。缺的服務有人提供的（掛不上的列、只有對話行程才有的宿主服務、依賴繞成一圈）不算。
+ */
+function onlyLacking(
+  sent: ReturnType<typeof kernelRowsToSend>['sent'],
+  snapshot: TreeSnapshot,
+): ReadonlySet<string> {
+  // `sessionDurability` 不在裡面：清單掛著落盤時前台也有它，缺了就是真的沒有人提供。
+  const host = new Set(KERNEL_HOST_SERVICES.map(({ name }) => name));
+  const waiting = sent.flatMap(({ row }) => {
+    const verdict = snapshot.verdict(row.id);
+    const missing = verdict.kind === 'dropped' ? (verdict.missing ?? []) : [];
+    return missing.length > 0 ? [{ id: row.id, missing }] : [];
+  });
+  const lacking = new Set<string>();
+  for (let before = -1; before !== lacking.size;) {
+    before = lacking.size;
+    for (const { id, missing } of waiting) {
+      const unserved = missing.every(
+        (service) =>
+          !host.has(service) &&
+          sent.every(
+            ({ row, manifest }) =>
+              row.id === id ||
+              lacking.has(row.id) ||
+              !manifest.provides.some(({ token }) => token === service),
+          ),
+      );
+      if (unserved) lacking.add(id);
+    }
+  }
+  return lacking;
+}
+
 async function loadPluginConfigOnce(
   sources: PluginConfigSources,
   tree: FunctionPluginHost | undefined,
@@ -1879,6 +1917,9 @@ async function loadPluginConfigOnce(
       ? undefined
       : // 這時 `dropped` 裡只有模組載不進來的列。
         await tree.sync({ ...treeInputOf(source, ids, bridged), unloadable: dropped, durable });
+  const { sent } = kernelRowsToSend(bridged, durable);
+  const lacking = snapshot === undefined ? new Set<string>() : onlyLacking(sent, snapshot);
+  const mayClose = new Set(sent.map(({ row }) => row.id).filter((id) => !lacking.has(id)));
   const refused = new Map<string, RowVerdict>();
   // 組合模式的樹送進內核之前自己查過，結果在 `snapshot` 裡。
   for (const row of tree?.composition === true ? [] : bridged.filter(isKernelRow)) {
@@ -1936,6 +1977,7 @@ async function loadPluginConfigOnce(
         ...(restricting && { fatal: true as const }),
         ...(verdict.missing !== undefined && { missing: verdict.missing }),
         ...(verdict.refused && { refused: verdict.refused }),
+        ...(mayClose.has(origin.id) && { mayCloseThreads: true as const }),
         entry: off,
       });
       return off;

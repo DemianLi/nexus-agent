@@ -39,7 +39,8 @@ describe('@nexus/tools 的定義', () => {
     // 2.11.0：`ToolThread.on` 多收 `'agent/pre-step'`。
     // 2.13.0：`NexusTool.repairArguments`。
     // 2.14.0：`ToolThread.round`，提示詞段另收 `agent`，`ToolThread.gateRules` 也收函式。
-    expect(TOOLS_CONTRACT_VERSION).toBe('2.14.0');
+    // 2.15.0：`NexusTool.replay`。
+    expect(TOOLS_CONTRACT_VERSION).toBe('2.15.0');
     expect(TOOLS_CONTRACT_VERSION.split('.')[0]).toBe('2');
   });
 });

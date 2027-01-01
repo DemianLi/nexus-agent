@@ -4,7 +4,7 @@
 //! | method | 方向 | payload | 塊 | 結果 |
 //! | --- | --- | --- | --- | --- |
 //! | `mcp_open` | 葉子 → 組合行程 | `{ name, elicitation? }` | 宿主 `open` 的字串塊（清單文件的 JSON 文字，照宿主切好的塊原樣轉） | `{ binding, ready: { chunks, bytes } }` |
-//! | `mcp_call` | 葉子 → 組合行程 | `{ binding, method, params, callId?, wait? }`（`params` 是 JSON 文字；`wait` 原樣轉給宿主；`callId` 是發起它的那顆工具呼叫，不轉給宿主） | 結果的 JSON 文字，宿主切好的塊原樣轉 | 宿主 `call` 收尾的值原樣（`{ chunks, bytes, wait?, failure? }`） |
+//! | `mcp_call` | 葉子 → 組合行程 | `{ binding, method, params, log?, callId?, wait? }`（`params` 是 JSON 文字；`wait` 原樣轉給宿主；`callId` 是發起它的那顆工具呼叫、`log` 是記著它的那份日誌（`log_open` 回的把手；`null` 是葉子有日誌行交不出去），兩個都不轉給宿主） | 結果的 JSON 文字，宿主切好的塊原樣轉 | 宿主 `call` 收尾的值原樣（`{ chunks, bytes, wait?, failure? }`） |
 //! | `mcp_watch` | 葉子 → 組合行程 | `{ binding }` | 工具藏起來或放回來時一塊 `"hidden"` 或 `"shown"` | 綁定結束時 `null` |
 //! | `mcp_release` | 葉子 → 組合行程 | `{ binding }` | 無 | `null` |
 //!
@@ -13,6 +13,8 @@
 //!   （只在這一條橋上有效，葉子斷線就全作廢）；宿主那一次 `open` 繼續掛著，直到 `mcp_release` 或葉子斷線才取消。之後的 `state`（工具藏起來／放回來）由 `mcp_watch` 取。
 //! - 塊原樣轉、不整份緩衝：宿主一塊最多 32 KiB（`mcp::service::PIECE_BYTES`），橋一塊最多 128 KiB（`pair_protocol::MAX_CHUNK_BYTES`），16 MiB 的結果在這裡最多同時留
 //!   「宿主連線一次讀進來的那一批」。橋排著的到了暫停線（[`SendError::Paused`]）就不再讀宿主（[`HostLink::set_read_paused`]），宿主那邊的寫入被核心擋住，一路擋回 server。
+//! - 開了核准檢查時，每一次 `tools/call`（免核准的也是）先扣住，問日誌的執行緒它的 `tool/call` 落盤了沒有（[`super::log_port`]），落盤了才轉。
+//!   扣住時可以取消；扣住時綁定沒了，回跟「沒有這個綁定」一樣的錯，葉子換新綁定再送。
 //! - 錯誤原樣帶宿主的錯誤碼（`denied`、`bad_payload`、`service_error` 等）；宿主斷線、沒連上、忙，回 `service_error` 或 `busy`，訊息講原因。
 //! - 葉子取消一次呼叫（或斷線）：取消宿主那邊對應的呼叫；`mcp_open` 還沒 `ready` 就被取消，綁定一併作廢。宿主斷線：所有綁定作廢（葉子要重新 `mcp_open`），
 //!   還在跑的呼叫各回一次 `service_error`，同 TS 今天「綁定沒了要重開」的行為。
@@ -59,6 +61,19 @@ struct Binding {
     watcher: Option<u64>,
 }
 
+/// 過了核准檢查、等日誌落盤的一次 `tools/call`。
+struct Held {
+    binding: u64,
+    call: Value,
+}
+
+/// 要問日誌的一次：`id` 是葉子那一次的本地代號。
+pub struct Ask {
+    pub id: u64,
+    pub log: u64,
+    pub tool_call: String,
+}
+
 #[derive(Default)]
 pub struct McpPort {
     /// 宿主那一次呼叫的編號 → 去向。
@@ -70,6 +85,8 @@ pub struct McpPort {
     out: VecDeque<Out>,
     approvals: Approvals,
     check: Option<Check>,
+    held: HashMap<u64, Held>,
+    asks: VecDeque<Ask>,
 }
 
 /// payload 要是物件，而且只有 `allowed` 裡的欄位。
@@ -101,6 +118,21 @@ fn error(code: ErrorCode, message: impl Into<String>) -> CallError {
         code,
         message: message.into(),
     }
+}
+
+fn no_binding(binding: u64) -> CallError {
+    error(
+        ErrorCode::BadPayload,
+        format!("這條橋上沒有已經 ready 的綁定 {binding}"),
+    )
+}
+
+fn unrecorded(why: &str) -> CallError {
+    say!("拒絕 mcp_call：{why}");
+    error(
+        ErrorCode::ServiceError,
+        format!("這次 MCP 呼叫沒有執行：{why}。會話日誌記下這次呼叫之後才會送出去"),
+    )
 }
 
 fn send_error(err: HostSendError) -> CallError {
@@ -218,7 +250,10 @@ impl McpPort {
         payload: &Value,
         link: &mut HostLink,
     ) -> Option<Result<Value, CallError>> {
-        let fields = match fields(payload, &["binding", "method", "params", "callId", "wait"]) {
+        let fields = match fields(
+            payload,
+            &["binding", "method", "params", "log", "callId", "wait"],
+        ) {
             Ok(fields) => fields,
             Err(err) => return Some(Err(err)),
         };
@@ -235,19 +270,21 @@ impl McpPort {
         if !matches!(fields.get("callId"), None | Some(Value::String(_))) {
             return Some(Err(error(ErrorCode::BadPayload, "callId 要是字串")));
         }
-        let (host_open, server) = match self.bindings.get(&binding) {
-            Some(Binding {
-                ready: true,
-                host_open,
-                server,
-                ..
-            }) => (*host_open, server),
-            _ => {
-                return Some(Err(error(
-                    ErrorCode::BadPayload,
-                    format!("這條橋上沒有已經 ready 的綁定 {binding}"),
-                )))
-            }
+        let log = match fields.get("log") {
+            None => Err("沒說是哪一份會話日誌的哪一次呼叫"),
+            Some(Value::Null) => Err("會話日誌寫不進去，這次呼叫的紀錄沒有交到組合行程"),
+            Some(log) => match log.as_u64() {
+                Some(log) => Ok(log),
+                None => return Some(Err(error(ErrorCode::BadPayload, "log 要是非負整數或 null"))),
+            },
+        };
+        let Some(Binding {
+            ready: true,
+            server,
+            ..
+        }) = self.bindings.get(&binding)
+        else {
+            return Some(Err(no_binding(binding)));
         };
         if let Some(check) = self.check.as_mut() {
             let call = fields.get("callId").and_then(Value::as_str);
@@ -259,10 +296,65 @@ impl McpPort {
                 )));
             }
         }
-        let mut call = serde_json::json!({ "open": host_open, "method": method, "params": params });
+        let mut call = serde_json::json!({ "method": method, "params": params });
         if let Some(wait) = fields.get("wait") {
             call["wait"] = wait.clone();
         }
+        if self.check.is_none() || method != "tools/call" {
+            return self.forward(id, binding, call, link);
+        }
+        let named = log.and_then(|log| {
+            let tool_call = fields.get("callId").and_then(Value::as_str);
+            Ok((log, tool_call.ok_or("沒說是哪一份會話日誌的哪一次呼叫")?))
+        });
+        let (log, tool_call) = match named {
+            Ok(named) => named,
+            Err(why) => return Some(Err(unrecorded(why))),
+        };
+        self.asks.push_back(Ask {
+            id,
+            log,
+            tool_call: tool_call.to_string(),
+        });
+        self.held.insert(id, Held { binding, call });
+        None
+    }
+
+    /// 要交給日誌執行緒問的，照序取走；答案從 [`McpPort::confirmed`] 回來。
+    pub fn take_asks(&mut self) -> VecDeque<Ask> {
+        std::mem::take(&mut self.asks)
+    }
+
+    /// 日誌答了葉子那一次（本地代號）的 `tool/call` 落盤了沒有。已經取消的不理。
+    pub fn confirmed(&mut self, id: u64, outcome: Result<(), String>, link: &mut HostLink) {
+        let Some(Held { binding, call }) = self.held.remove(&id) else {
+            return;
+        };
+        let result = match outcome {
+            Ok(()) => self.forward(id, binding, call, link),
+            Err(why) => Some(Err(unrecorded(&why))),
+        };
+        if let Some(result) = result {
+            self.out.push_back(Out::Finish(id, result));
+        }
+    }
+
+    fn forward(
+        &mut self,
+        id: u64,
+        binding: u64,
+        mut call: Value,
+        link: &mut HostLink,
+    ) -> Option<Result<Value, CallError>> {
+        let Some(Binding {
+            ready: true,
+            host_open,
+            ..
+        }) = self.bindings.get(&binding)
+        else {
+            return Some(Err(no_binding(binding)));
+        };
+        call["open"] = (*host_open).into();
         let host_id = match link.call(SERVICE, "call", call) {
             Ok(host_id) => host_id,
             Err(err) => return Some(Err(send_error(err))),
@@ -352,6 +444,9 @@ impl McpPort {
 
     /// 葉子那一次（本地代號）不用做了：它取消了，或連線斷了。
     pub fn cancelled(&mut self, id: u64, link: &mut HostLink) {
+        if self.held.remove(&id).is_some() {
+            return;
+        }
         if let Some(host_id) = self.by_leaf.remove(&id) {
             match self.routes.get_mut(&host_id) {
                 Some(Route::Call { .. }) => {
@@ -692,6 +787,11 @@ mod tests {
             ),
             (
                 METHOD_CALL,
+                json!({ "binding": 1, "method": "m", "params": "{}", "log": "1" }),
+                "log 要是非負整數",
+            ),
+            (
+                METHOD_CALL,
                 json!({ "binding": 1, "method": "m", "params": "{}", "url": "x" }),
                 "不認得的欄位 url",
             ),
@@ -745,7 +845,7 @@ mod tests {
             &mut link,
             100,
             METHOD_CALL,
-            json!({ "binding": 1, "method": "tools/list", "params": "{}", "callId": "c1", "wait": { "turn": 2, "ms": 9 } }),
+            json!({ "binding": 1, "method": "tools/list", "params": "{}", "callId": "c1", "log": 3, "wait": { "turn": 2, "ms": 9 } }),
         );
         let (host_call, sent) = expect_call(&mut host, "call");
         assert_eq!(sent["method"], "tools/list");

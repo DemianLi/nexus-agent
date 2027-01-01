@@ -1,0 +1,54 @@
+# Rust 相依的授權、來源、禁用清單與漏洞例外，給 cargo-deny 讀。
+# 一律用 `.github/scripts/check_cargo_deny.py` 跑，什麼時候跑、什麼會紅寫在那支的檔頭。
+
+[graph]
+# 沒開的 feature 也查：相依寫進 Cargo.lock 就算，不等到有人打開才發現。
+all-features = true
+
+[advisories]
+# RustSec 是 Rust 官方工具用的公告資料庫。
+db-urls = ["https://github.com/rustsec/advisory-db"]
+# 停止維護與不安全用法也列出來；腳本把它們降成警告，不紅。
+unmaintained = "all"
+unsound = "all"
+# 被作者撤回的版本不是漏洞，只列出來。
+yanked = "warn"
+# 兩份 Cargo.lock 共用這份清單，一條例外可能只有其中一份用到；是不是兩份都用不到由腳本判，用不到就紅。
+unused-ignored-advisory = "warn"
+# 每一條寫 { id = "RUSTSEC-…", reason = "…" }，少一個就紅。列進去等於接受一個風險，要專案負責人同意。
+ignore = []
+
+[licenses]
+# 從現有 crate 的授權列出來的，只放寬鬆授權：可以跟著閉源的安裝檔出貨，只要附上聲明。
+# 不放 GPL、LGPL、AGPL、MPL：它們對散布有額外要求，要先由專案負責人決定。
+allow = [
+    "MIT",                # Rust 套件最常見的授權，本專案也是
+    "Apache-2.0",         # Rust 套件最常見的另一半，另含專利授權
+    "BSD-3-Clause",       # subtle
+    "ISC",                # ring、rustls-webpki、untrusted；條件跟 MIT 相同
+    "Zlib",               # foldhash
+    "Unicode-3.0",        # unicode-ident 與 icu 系列帶的 Unicode 資料表
+    "CDLA-Permissive-2.0", # webpki-root-certs 帶的根憑證清單；資料用的寬鬆授權
+]
+# 只給開發用的相依也查。cargo-deny 預設略過它們的授權。
+include-dev = true
+# 兩份 Cargo.lock 共用，其中一份沒用到某個授權是正常的。
+unused-allowed-license = "allow"
+
+[bans]
+# 同一個 crate 有兩個版本是上游還沒跟上，不是風險。
+multiple-versions = "allow"
+# 精確鎖版本由別的檢查守，見 docs/development/standards.md〈Rust 相依版本〉。
+wildcards = "allow"
+deny = [
+    { crate = "openssl-sys", reason = "要連系統的 OpenSSL；出貨的執行檔靜態連結 musl，TLS 用 rustls 加 ring" },
+    { crate = "native-tls", reason = "在 Linux 上就是 OpenSSL，理由同上" },
+    { crate = "aws-lc-sys", reason = "rustls 的另一套密碼實作；已經用 ring，不要同時帶兩套" },
+]
+
+[sources]
+# 只收 crates.io：它的版本發布後內容不能改，git 與別的 registry 沒有這個保證。
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

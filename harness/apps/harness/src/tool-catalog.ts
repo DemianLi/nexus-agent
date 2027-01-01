@@ -37,9 +37,10 @@ import {
 } from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
 import { langChainToolOf, toLangChainTool } from '@nexus/tool-adapter';
-import type { NexusTool } from '@nexus/tools';
+import type { NexusTool, ToolReplay } from '@nexus/tools';
 import { createToolsProvider } from './cordis-registries.js';
 import { createNexusAgent } from './agent-factory.js';
+import { markedReplayOf } from './tool-replay.js';
 import { createCliAgent, THREAD_ID } from './assembly-root.js';
 import { toCompletionsTool } from './base-chat-openai.js';
 import { shippedPluginsWithOptionalRows, withSystemPromptVariables } from './fixtures.js';
@@ -56,6 +57,8 @@ export interface CatalogTool {
   readonly description: string;
   /** 送給供應商的 `parameters`（JSON Schema）。 */
   readonly parameters: unknown;
+  /** 重做標示（`tool-replay.ts`）；沒有人標過就沒有，{@link assertReplayMarked} 會擋下。 */
+  readonly replay?: ToolReplay;
   /**
    * 某個設定打開之後模型看到的另一個版本（出廠關著）。同名，所以**不另開一個工具標題**（目錄標題當工具名，
    * 名單要求不重複），而是接在這個工具底下，渲染成 `####` 小節。
@@ -255,6 +258,28 @@ export function assertManifestComplete(
     throw new Error(`工具目錄的套件清單對不上：\n- ${problems.join('\n- ')}`);
 }
 
+/** 目錄裡每一種重做標示的寫法。 */
+export const REPLAY_LABELS: Readonly<Record<ToolReplay, string>> = {
+  repeatable: '可以重做',
+  'check-first': '先看現況',
+  never: '不能重做',
+};
+
+/**
+ * 出貨的工具每個都要有人標過重做標示：查的時候漏標當 `never`，不在這裡擋就沒有人會發現。
+ *
+ * @param tools - 目錄裡的工具。
+ * @throws {Error} 有工具沒標，訊息寫出是哪幾個。
+ */
+export function assertReplayMarked(tools: readonly CatalogTool[]): void {
+  const missing = tools.filter((tool) => tool.replay === undefined).map((tool) => tool.name);
+  if (missing.length > 0) {
+    throw new Error(
+      `這些工具沒有重做標示：${missing.join('、')}。NexusTool 寫 \`replay\`，其餘寫進 tool-replay.ts 的 BUILTIN_REPLAY。`,
+    );
+  }
+}
+
 /** `harness/packages/` 底下有 `package.json` 的 `nexus-plugin-*`，依目錄名排序。 */
 export function pluginPackageDirs(packagesRoot: string): readonly string[] {
   return readdirSync(packagesRoot)
@@ -288,10 +313,12 @@ function boundCatalogTools(bound: readonly unknown[]): Map<string, CatalogTool> 
     const openai = toCompletionsTool(candidate as BoundTool, {}) as {
       function: { name: string; description?: string; parameters?: unknown };
     };
+    const replay = markedReplayOf(openai.function.name, candidate as object);
     tools.set(openai.function.name, {
       name: openai.function.name,
       description: openai.function.description ?? '',
       parameters: openai.function.parameters,
+      ...(replay !== undefined && { replay }),
     });
   }
   return tools;
@@ -627,6 +654,13 @@ export async function collectToolCatalog(repoRoot: string): Promise<readonly Cat
     contributed,
     new Set(assembly.map((tool) => tool.name)),
   );
+  assertReplayMarked([
+    ...base.values(),
+    ...assembly,
+    ...background.values(),
+    ...optional.values(),
+    ...[...byPlugin.values()].flat(),
+  ]);
 
   const byName = (left: CatalogTool, right: CatalogTool): number =>
     left.name < right.name ? -1 : left.name > right.name ? 1 : 0;
@@ -720,6 +754,7 @@ export function renderToolCatalog(sections: readonly CatalogSection[]): string {
       lines.push(
         `### \`${tool.name}\``,
         '',
+        ...(tool.replay === undefined ? [] : [`重做標示：${REPLAY_LABELS[tool.replay]}`, '']),
         '描述：',
         '',
         '```text',

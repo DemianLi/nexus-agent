@@ -75,7 +75,11 @@ import { turnFailedFields, turnFailedMessage } from './turn-failed-log.js';
 import { formatConversationRestore, restoreConversation } from './conversation-restore.js';
 import { openJsonlSessionStore, projectKey, readSessionLogFile } from './jsonl-session-store.js';
 import { createCompositionApprovalJudge } from './composition-approval.js';
-import { createCompositionSessionStore, type SessionLogLink } from './composition-session-store.js';
+import {
+  createCompositionSessionStore,
+  type SessionLogHandles,
+  type SessionLogLink,
+} from './composition-session-store.js';
 import { createColdChildStore } from './background-cold.js';
 import {
   isListedThread,
@@ -824,6 +828,8 @@ export interface ConversationProcessMode {
   readonly kernel?: true;
   /** 組合模式：會話日誌的寫入經這裡交給組合行程（{@link createCompositionSessionStore}）。 */
   readonly sessionLog?: SessionLogLink;
+  /** 組合模式：會話日誌的寫入把手登記在這裡，給 MCP 出口找。 */
+  readonly logHandles?: SessionLogHandles;
   /** 組合模式：核准的判斷經這裡問組合行程。只有 `--agent-loop native` 會叫它，最多一次；沒叫就不建這條連線。 */
   readonly approval?: () => SessionLogLink;
   /**
@@ -1493,10 +1499,16 @@ async function startServer(
     });
   await trial.dispose();
   failureRecorder.note(failedRowsOf(assemblyDropsOf(loaded, trial.dropped), undefined), 'startup');
+  // serve 實際跑在組合模式嗎：看起起來的是哪一種行程，旗標蓋過設定的結果已經反映在裡面。
+  const compositionMode = compositionModeOn(
+    options.front !== undefined || options.composition !== undefined ? 'per-thread' : 'single',
+    startupSetting(plugins, processModelPlugin),
+  );
   for (const line of startupWarning(
     loaded,
     assemblyDropsOf(loaded, trial.dropped),
     trial.warnings,
+    compositionMode || options.conversation?.kernel === true,
   )) {
     warn(line);
   }
@@ -1526,11 +1538,6 @@ async function startServer(
           warn(`[對照快照] 這一次不列活著的設定版本：${errorMessage(error)}`);
           return undefined;
         });
-  // serve 實際跑在組合模式嗎：看起起來的是哪一種行程，旗標蓋過設定的結果已經反映在裡面。
-  const compositionMode = compositionModeOn(
-    options.front !== undefined || options.composition !== undefined ? 'per-thread' : 'single',
-    startupSetting(plugins, processModelPlugin),
-  );
   const rowGaps = new RowGaps();
   const threadPluginList = createThreadPluginList({
     ...(pluginFailureOutbox !== undefined && {
@@ -1732,7 +1739,11 @@ async function startServer(
   const sessionStore =
     localSessionStore === undefined || sessionLogLink === undefined
       ? localSessionStore
-      : createCompositionSessionStore(localSessionStore, sessionLogLink);
+      : createCompositionSessionStore(
+          localSessionStore,
+          sessionLogLink,
+          options.conversation?.logHandles,
+        );
   // 會話列表讀記憶體裡的索引。這個行程寫過的（上面那一行）、刪除與復原（`touchingIndex`）、per-thread 對話行程有動靜的
   // 與轉送過去的（下面前台的 `ThreadFeed` 與 `onForwarded`）都標起來，下一次列表先重讀；其餘靠背景重掃。
   const threadIndex =
@@ -3005,7 +3016,7 @@ async function startServer(
       session: { mcpPool, hostBridge },
     });
     try {
-      return mcpReportLines(loaded, probe);
+      return mcpReportLines(loaded, probe, compositionMode);
     } finally {
       await probe.dispose();
     }

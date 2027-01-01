@@ -130,6 +130,7 @@ export const SPAWNER_CRATES: readonly SpawnerCrate[] = [
     repo: `${GH}indexmap-rs/equivalent`,
     runtime: true,
   },
+  { name: 'errno', license: DUAL, repo: `${GH}lambda-fairy/rust-errno`, runtime: false },
   { name: 'find-msvc-tools', license: DUAL, repo: `${GH}rust-lang/cc-rs`, runtime: false },
   { name: 'foldhash', license: 'Zlib', repo: `${GH}orlp/foldhash`, runtime: true },
   { name: 'form_urlencoded', license: DUAL, repo: `${GH}servo/rust-url`, runtime: true },
@@ -218,6 +219,12 @@ export const SPAWNER_CRATES: readonly SpawnerCrate[] = [
   },
   { name: 'landlock', license: DUAL, repo: `${GH}landlock-lsm/rust-landlock`, runtime: true },
   { name: 'libc', license: DUAL, repo: `${GH}rust-lang/libc`, runtime: true },
+  {
+    name: 'linux-raw-sys',
+    license: 'Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT',
+    repo: `${GH}sunfishcode/linux-raw-sys`,
+    runtime: true,
+  },
   { name: 'litemap', license: 'Unicode-3.0', repo: `${GH}unicode-org/icu4x`, runtime: true },
   { name: 'log', license: DUAL, repo: `${GH}rust-lang/log`, runtime: true },
   { name: 'memchr', license: 'Unlicense OR MIT', repo: `${GH}BurntSushi/memchr`, runtime: true },
@@ -244,6 +251,12 @@ export const SPAWNER_CRATES: readonly SpawnerCrate[] = [
     runtime: true,
   },
   { name: 'rustc_version', license: DUAL, repo: `${GH}djc/rustc-version-rs`, runtime: false },
+  {
+    name: 'rustix',
+    license: 'Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT',
+    repo: `${GH}bytecodealliance/rustix`,
+    runtime: true,
+  },
   {
     name: 'rustls',
     license: 'Apache-2.0 OR ISC OR MIT',

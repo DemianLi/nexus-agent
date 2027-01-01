@@ -3,6 +3,7 @@
 
 ["model/nexus-core.toml"]
 built = [
+    "G-cargo-deny",
     "G-ci-plan-model",
     "G-ci-test-presence",
     "G-config-why",
@@ -24,6 +25,8 @@ built = [
     "G-residue-check",
     "G-standard-check",
     "G-ts-closers",
+    "G-unsafe-doc",
+    "G-unsafe-eliminate",
     "G-vec-approval",
     "G-vec-pair",
     "G-vec-session-log",
@@ -31,7 +34,7 @@ built = [
 canary = 0
 clauses = 0
 consistency = 0
-coverage = 2
+coverage = 1
 files = 0
 mece = 0
 oracle = 0
