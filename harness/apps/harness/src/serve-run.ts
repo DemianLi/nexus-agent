@@ -1406,12 +1406,13 @@ async function startServer(
           deletedRoot: deletionStore.path ?? deletedDefaultRoot,
           graceMs: graceMsOfDays(deletionStore.graceDays),
           now: () => Date.now(),
-          releaseWriter: async (threadId) => {
+          warn,
+          releaseWriter: async (threadId, limit) => {
             const handler = wireHandlerRef.current;
             if (handler === undefined) throw new Error('wire handler 還沒建好，不能放手寫入方');
             // 補貼正在做這一條就先讓開，不然要等它整條做完。
             await labelBackfill?.yieldThread(threadId);
-            await handler.releaseWriter(threadId);
+            await handler.releaseWriter(threadId, limit);
           },
         });
   // 恢復只在前台（或單行程）做：對話行程是前台起的，同一份意圖由前台收，子行程不搶著恢復。
@@ -2576,7 +2577,13 @@ async function startServer(
                   }),
                   // 分叉：新建的 header 標來源與 `isSeeded`。seed 不另外寫：協調器沒有已存筆數，第一次 flush 把整份寫出去。
                   ...(fork !== undefined && {
-                    rootLineage: { parentSession: fork.sourceHeader.id, isSeeded: true },
+                    rootLineage: {
+                      parentSession: fork.sourceHeader.id,
+                      isSeeded: true,
+                      ...(fork.eventsBeforeV58 !== undefined && {
+                        eventsBeforeV58: fork.eventsBeforeV58,
+                      }),
+                    },
                   }),
                   ...(profile === 'embed' && { rootProfile: profile }),
                   ...((createdOwner ?? forkedOwner) !== undefined && {

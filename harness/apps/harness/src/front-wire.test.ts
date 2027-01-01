@@ -794,7 +794,7 @@ describe('createFrontWireHandler 的轉送失敗', () => {
     await vi.waitFor(() => expect(client.liveThreads()).toHaveLength(1));
     const forwarder = new FrontForwarder();
     cleanups.push(() => forwarder.close());
-    await expect(threadActivityOverSocket(client, forwarder).stop('t1')).rejects.toThrow();
+    await expect(threadActivityOverSocket(client, forwarder, 200).stop('t1')).rejects.toThrow();
     await connectionReleased();
     expect(executed).toEqual([internalThreadPath('t1', 'stop')]);
   });

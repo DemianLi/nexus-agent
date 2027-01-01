@@ -635,7 +635,7 @@ fn a_broken_approval_file_is_reported_without_its_contents() {
 }
 
 const APPROVAL: &str = r#"{"docs":{"exempt":["search"]},"free":{"default":"allow"}}"#;
-const LOG_HEADER: &str = "{\"type\":\"session\",\"version\":57,\"id\":\"t\",\"createdAt\":1}\n";
+const LOG_HEADER: &str = "{\"type\":\"session\",\"version\":58,\"id\":\"t\",\"createdAt\":1}\n";
 const WRITE: &str = "mcp__docs__write";
 const SECRET: &str = "do-not-echo-7f3a";
 
@@ -704,7 +704,7 @@ impl Guarded {
             "log_open",
             json!({
                 "root": self.world.rig.dir.join("logs"), "id": name, "project": "p",
-                "directory": name, "log": "session.v57.jsonl",
+                "directory": name, "log": "session.v58.jsonl",
                 "tombstone": format!("{name}.header.json"), "header": header
             }),
         );
@@ -1212,7 +1212,7 @@ fn an_asked_line_that_could_not_be_written_still_counts() {
 impl Guarded {
     /// 之後每次寫日誌都失敗，直到呼叫回傳的那個：日誌檔的位置上換成一個目錄。
     fn break_log(&mut self) -> impl FnOnce() {
-        let log = self.world.rig.dir.join("logs/p/t/session.v57.jsonl");
+        let log = self.world.rig.dir.join("logs/p/t/session.v58.jsonl");
         let aside = log.with_extension("aside");
         std::fs::rename(&log, &aside).unwrap();
         std::fs::create_dir(&log).unwrap();
@@ -1249,7 +1249,7 @@ impl Guarded {
     }
 
     fn log_text(&self) -> String {
-        std::fs::read_to_string(self.world.rig.dir.join("logs/p/t/session.v57.jsonl")).unwrap()
+        std::fs::read_to_string(self.world.rig.dir.join("logs/p/t/session.v58.jsonl")).unwrap()
     }
 
     /// 送一批日誌，不等它落盤的回覆。
@@ -1304,7 +1304,7 @@ fn a_call_waits_while_its_line_is_stuck_on_the_way_to_disk_and_goes_out_once_aft
         g.host_saw_nothing_yet();
         std::thread::sleep(Duration::from_millis(100));
         g.host_saw_nothing_yet();
-        let log = g.world.rig.dir.join("logs/p/t/session.v57.jsonl");
+        let log = g.world.rig.dir.join("logs/p/t/session.v58.jsonl");
         assert!(!log.exists());
         let _reader = release();
         g.world.leaf_result(append).1.expect("寫進去了");

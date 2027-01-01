@@ -1031,6 +1031,7 @@ export type {
   StoredSessionSnapshot,
 } from './session-store.js';
 export {
+  carriedEventsBeforeV58,
   isSubagentSessionHeader,
   SESSION_LOG_FORMAT_VERSION,
   SessionAlreadyExistsError,
