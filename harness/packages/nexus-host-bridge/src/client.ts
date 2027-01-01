@@ -59,6 +59,8 @@ export interface HostCallOptions {
   readonly onId?: (id: number) => void;
   /** 這次呼叫是哪一顆工具呼叫。宿主連線不送它：只有組合模式的 MCP 出口讀（`composition-mcp-bridge.ts`），放進 `mcp_call`。 */
   readonly callId?: string;
+  /** 誰在呼叫（`ToolExec` 的 `callId`、`threadId`、`agent` 三格）。同 `callId`，宿主連線不送它：組合模式的 MCP 出口靠它找出記著這次呼叫的那份日誌。 */
+  readonly caller?: unknown;
 }
 
 /** 宿主主動推的事件。 */

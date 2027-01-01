@@ -14,6 +14,7 @@ mod writer;
 pub use closers::{interrupted_turn_closers, Unrepairable};
 pub use spec::{format_version, is_approval_policy, is_sandbox_mode};
 pub use verdict::{
-    closes_turn_line, gated_event, is_approval_audit_line, scan_body, GatedEvent, Prefix, ReadError,
+    closes_turn_line, gated_event, is_approval_audit_line, scan_body, tool_event, GatedEvent,
+    Prefix, ReadError, ToolEvent,
 };
 pub use writer::{read_log, Layout, Writer, WriterError, LOCK_FILE};

@@ -9,6 +9,7 @@
  * - `open`：送 `mcp_open{name}`，清單塊原樣轉；橋收尾（帶 `binding`）時轉一塊 `{ready}`，接著 `mcp_watch` 把 `hidden`／`shown` 轉成 `{state}` 塊。
  *   這一次呼叫跟宿主那邊一樣不收尾：取消（`signal`）時送 `mcp_release`；綁定在組合行程那邊結束（宿主斷線、被放掉）時以 `host_lost` 結算，外掛照舊重新 `open`。
  * - `call`：`open` 欄位是上面配給 `open` 的本地編號，換成 `binding` 送 `mcp_call`，等重連的額度（`wait`）原樣帶；收尾的值（含宿主判的失敗）原樣回。綁定已經沒了回 `bad_payload`，外掛照舊換新綁定再送。
+ *   給了 `logs` 時，`tools/call` 另帶 `log`：記著這次呼叫的那份日誌的把手，照 `caller` 找；找不到就不帶，開了核准檢查的組合行程會拒絕。
  * - 錯誤碼對到外掛分流用的：送不出去（橋已經斷了，或組合行程沒連上宿主）是 `host_unavailable`；名額滿或暫停收是 `busy`；送出去之後橋斷了或宿主斷線是 `host_lost`；
  *   組合行程沒有這幾個 method（沒帶 `--host-socket`，沒有宿主）是 `host_absent`；其餘原樣帶組合行程的。
  * - `mcp/client` 以外的服務照舊交給 `fallback`（對話行程自己的宿主門面）。
@@ -27,9 +28,12 @@ import {
   type Json,
   type PairCallOptions,
 } from '@nexus/host-bridge';
+import { callSessionId } from '@nexus/core';
 import { MCP_HTTP_URL_PATTERN } from '@nexus/mcp-pool';
 import type { McpHostRowBuilder } from '@nexus/plugin-mcp';
 import { MCP_CREDENTIALS_SERVICE, MCP_HOST_ROW_SERVICE } from '@nexus/tools';
+
+import type { SessionLogHandles } from './composition-session-store.js';
 
 const MCP_SERVICE = 'mcp/client';
 const MCP_PLUGIN = '@nexus/plugin-mcp';
@@ -104,7 +108,25 @@ function openedOf(value: Json): { readonly binding: number; readonly ready: Json
   throw new HostCallError('service_error', '組合行程的 mcp_open 收尾不是 { binding, ready }');
 }
 
-export function createCompositionMcpLink(): CompositionMcpLink {
+/** `work` 的結果；`signal` 先舉起就以 `cancelled` 拒絕，不等它。 */
+async function unlessAborted<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (signal === undefined) return work;
+  let onAbort = (): void => undefined;
+  const aborted = new Promise<never>((_resolve, reject) => {
+    onAbort = () => {
+      reject(new HostCallError('cancelled', '呼叫端取消了'));
+    };
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([work, aborted]);
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
+}
+
+export function createCompositionMcpLink(logs?: Pick<SessionLogHandles, 'of'>): CompositionMcpLink {
   let connect: (client: McpBridgeClient) => void = () => undefined;
   const connected = new Promise<McpBridgeClient>((resolve) => {
     connect = resolve;
@@ -185,13 +207,26 @@ export function createCompositionMcpLink(): CompositionMcpLink {
     options: Parameters<HostBridge['call']>[3] = {},
   ): Promise<Json> {
     const fields = isRecord(payload) ? payload : {};
-    const binding = typeof fields.open === 'number' ? bindings.get(fields.open) : undefined;
-    if (binding === undefined) {
-      throw new HostCallError('bad_payload', `open ${String(fields.open)} 不是這條橋上還在的綁定`);
-    }
+    const bound = (): number => {
+      const binding = typeof fields.open === 'number' ? bindings.get(fields.open) : undefined;
+      if (binding === undefined) {
+        throw new HostCallError(
+          'bad_payload',
+          `open ${String(fields.open)} 不是這條橋上還在的綁定`,
+        );
+      }
+      return binding;
+    };
+    bound();
     options.onId?.((nextId += 1));
     const client = await connected;
     const { signal, onChunk, callId } = options;
+    const session = fields.method === 'tools/call' ? callSessionId(options.caller) : undefined;
+    const log =
+      logs === undefined || session === undefined
+        ? undefined
+        : await unlessAborted(logs.of(session), signal);
+    const binding = bound();
     const send = (extra: { readonly callId?: string }) =>
       client.call(
         MCP_CALL_METHOD,
@@ -200,6 +235,7 @@ export function createCompositionMcpLink(): CompositionMcpLink {
           method: fields.method as Json,
           params: fields.params as Json,
           ...(fields.wait !== undefined && { wait: fields.wait as Json }),
+          ...(log !== undefined && { log }),
           ...extra,
         },
         {

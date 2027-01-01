@@ -5,7 +5,7 @@
  * - 第一次 `append` 或 `flush` 才交接（{@link handOverSessionWriter}）：撕裂的尾巴照舊由這一側截，之後寫租約由組合行程握著。
  * - `append` 在行送上橋就完成，不等落盤；`flush` 與 `close` 完成代表落盤了。
  *   工具動手前由 `session-checkpoint-policy` 那一列（`@nexus/core/session-checkpoint-policy` 的 `createSessionCheckpointListener`）叫 `flush` 並等它。
- *   停用那一列，免核准的呼叫就沒有人等，`tool/call` 還沒落盤工具就可能動手；要核准的只剩接回前那一次，寫不出去或等到期限也照樣往下跑。
+ *   停用那一列，免核准的呼叫就沒有人等，`tool/call` 還沒落盤工具就可能動手（MCP 工具除外：開了核准檢查的組合行程等落盤才轉給宿主）；要核准的只剩接回前那一次，寫不出去或等到期限也照樣往下跑。
  * - 組合行程寫失敗時行留在它那裡：下一次 `append` 先 `log_flush` 重試，重試不成就拒收新的一批。
  * - 橋斷了就寫不進去，`flush`／`close` 拒絕；送出去還沒回的那些由組合行程寫完。
  *
@@ -141,6 +141,30 @@ function typed(id: string, error: unknown): unknown {
   return error.message.startsWith('locked:') ? new SessionAlreadyOwnedError(id) : error;
 }
 
+/** 會話 id 到組合行程那邊的寫入把手。`mcp_call` 靠它說是哪一份日誌。 */
+export interface SessionLogHandles {
+  /**
+   * 先把這份日誌已經記下的都排上橋，再回它的把手；不等落盤。之後送出去的呼叫，到組合行程時那些行已經在它手上。
+   *
+   * @returns 沒有這份日誌、交不過去而把手還沒開，都是 `undefined`。
+   */
+  of(sessionId: string): Promise<number | undefined>;
+  add(sessionId: string, handle: () => Promise<number | undefined>): () => void;
+}
+
+export function createSessionLogHandles(): SessionLogHandles {
+  const open = new Map<string, () => Promise<number | undefined>>();
+  return {
+    of: async (sessionId) => open.get(sessionId)?.(),
+    add(sessionId, handle) {
+      open.set(sessionId, handle);
+      return () => {
+        if (open.get(sessionId) === handle) open.delete(sessionId);
+      };
+    },
+  };
+}
+
 class CompositionStoredSession implements StoredSession {
   readonly #id: string;
   readonly #inner: StoredSession;
@@ -152,12 +176,29 @@ class CompositionStoredSession implements StoredSession {
   #failed = false;
   #tail: Promise<void> = Promise.resolve();
   #closing: Promise<void> | undefined;
+  readonly #handles: SessionLogHandles | undefined;
+  #forget: (() => void) | undefined;
 
-  constructor(id: string, inner: StoredSession, link: SessionLogLink, nextSeq: number) {
+  constructor(
+    id: string,
+    inner: StoredSession,
+    link: SessionLogLink,
+    nextSeq: number,
+    handles?: SessionLogHandles,
+  ) {
     this.#id = id;
     this.#inner = inner;
     this.#link = link;
     this.#nextSeq = nextSeq;
+    this.#handles = handles;
+  }
+
+  attached(deliver: () => Promise<void>): void {
+    this.#forget = this.#handles?.add(this.#id, async () => {
+      // 交不過去的由協調器保留、記警告；組合行程手上沒有那一行，會拒絕那次呼叫。
+      await deliver().catch(() => undefined);
+      return this.#log;
+    });
   }
 
   async append(events: readonly SessionEvent[]): Promise<void> {
@@ -233,6 +274,7 @@ class CompositionStoredSession implements StoredSession {
   }
 
   async #shutdown(): Promise<void> {
+    this.#forget?.();
     const failures: unknown[] = [];
     const log = this.#log;
     if (log !== undefined) {
@@ -273,16 +315,23 @@ class CompositionStoredSession implements StoredSession {
 export function createCompositionSessionStore(
   inner: JsonlSessionStore,
   link: SessionLogLink,
+  handles?: SessionLogHandles,
 ): JsonlSessionStore {
   return {
     directory: inner.directory,
     create: (header: StoredSessionHeader) =>
-      new CompositionStoredSession(header.id, inner.create(header), link, 0),
+      new CompositionStoredSession(header.id, inner.create(header), link, 0, handles),
     async resume(id: string): Promise<ResumedStoredSession> {
       const resumed = await inner.resume(id);
       return {
         ...resumed,
-        stored: new CompositionStoredSession(id, resumed.stored, link, resumed.events.length),
+        stored: new CompositionStoredSession(
+          id,
+          resumed.stored,
+          link,
+          resumed.events.length,
+          handles,
+        ),
       };
     },
     list: (options) => inner.list(options),

@@ -647,6 +647,7 @@ struct Guarded {
     seq: u64,
     request: u32,
     refusals: usize,
+    recorded: std::collections::BTreeSet<String>,
 }
 
 fn approval_file(dir: &Path, text: &str) -> std::path::PathBuf {
@@ -677,6 +678,7 @@ fn guarded_on(tag: &str, server: &str, approval: Option<&str>) -> Guarded {
         seq: 0,
         request: 0,
         refusals: 0,
+        recorded: Default::default(),
     };
     guarded.open_log("t");
     guarded
@@ -704,6 +706,7 @@ impl Guarded {
         let (_, outcome) = self.world.leaf_result(id);
         self.log = outcome.expect("log_open")["log"].clone();
         self.seq = 0;
+        self.recorded.clear();
     }
 
     fn line(&mut self, kind: &str, data: Value) -> String {
@@ -750,8 +753,27 @@ impl Guarded {
         self.approve(interrupt);
     }
 
+    fn tool_call(&mut self, call: &str) -> String {
+        self.recorded.insert(call.to_string());
+        self.line(
+            "tool/call",
+            json!({ "callId": call, "name": WRITE, "arguments": "{}" }),
+        )
+    }
+
+    /// 帶著這份日誌的把手；還沒記過的 `callId` 先記一行 `tool/call`，同葉子。
     fn send(&mut self, call: Option<&str>, method: &str, params: &str) -> u64 {
-        let mut payload = json!({ "binding": self.binding, "method": method, "params": params });
+        if let Some(call) = call.filter(|call| !self.recorded.contains(*call)) {
+            let line = self.tool_call(call);
+            self.append(&line, false);
+        }
+        self.send_bare(call, method, params)
+    }
+
+    fn send_bare(&mut self, call: Option<&str>, method: &str, params: &str) -> u64 {
+        let mut payload = json!({
+            "binding": self.binding, "method": method, "params": params, "log": self.log
+        });
         if let Some(call) = call {
             payload["callId"] = json!(call);
         }
@@ -778,16 +800,22 @@ impl Guarded {
 
     fn refused(&mut self, call: Option<&str>, params: &str) -> String {
         let id = self.send(call, "tools/call", params);
+        let why = self.never_arrives(id, params);
+        assert!(why.contains("重啟"), "{why}");
+        why
+    }
+
+    /// 這一次要被拒，而且宿主沒收到：宿主下一個收到的是之後才送的哨兵。
+    fn never_arrives(&mut self, id: u64, params: &str) -> String {
+        let (_, outcome) = self.world.leaf_result(id);
         let sentinel = self.send(None, "resources/list", "{\"sentinel\":true}");
         let (host_id, payload) = self.world.host.expect_call("call");
         assert_eq!(
             payload["method"], "resources/list",
             "宿主收到了該拒的呼叫：{params}"
         );
-        let (_, outcome) = self.world.leaf_result(id);
         let error = outcome.expect_err("要被拒");
         assert_eq!(error.code, ErrorCode::ServiceError, "{}", error.message);
-        assert!(error.message.contains("重啟"), "{}", error.message);
         assert!(!error.message.contains(SECRET), "{}", error.message);
         self.world
             .host
@@ -883,7 +911,7 @@ fn an_approval_that_lands_after_the_call_only_helps_the_next_one() {
 #[test]
 fn an_allowed_server_an_exempt_tool_and_resources_are_not_checked() {
     let mut g = guarded("ck-exempt");
-    g.passes(None, &params("search", "{}"));
+    g.passes(Some("c1"), &params("search", "{}"));
     for method in [
         "resources/list",
         "resources/templates/list",
@@ -893,7 +921,7 @@ fn an_allowed_server_an_exempt_tool_and_resources_are_not_checked() {
         g.arrives(id, method, "{}");
     }
     let mut free = guarded_on("ck-allow", "free", Some(APPROVAL));
-    free.passes(None, &write_params());
+    free.passes(Some("c1"), &write_params());
 }
 
 #[test]
@@ -1132,15 +1160,13 @@ fn an_approved_call_still_goes_through_on_a_new_binding() {
     g.refused(Some("c1"), &params("write", "{}"));
 }
 
-/// 認組合行程收到的那一行，不等落盤。唯讀檔擋得住寫入要靠不是 root。
+/// 認組合行程收到的那一行，不等落盤。
 #[test]
 fn an_asked_line_that_could_not_be_written_still_counts() {
-    use std::os::unix::fs::PermissionsExt;
     let mut g = guarded("ck-disk");
     let first = g.line("turn/start", json!({}));
     g.append(&first, false);
-    let log = g.world.rig.dir.join("logs/p/t/session.v57.jsonl");
-    std::fs::set_permissions(&log, std::fs::Permissions::from_mode(0o400)).unwrap();
+    let heal = g.break_log();
     let write = |g: &mut Guarded, line: &str| {
         let id = g
             .world
@@ -1155,7 +1181,232 @@ fn an_asked_line_that_could_not_be_written_still_counts() {
     );
     write(&mut g, &asked).expect_err("寫不進去");
     g.approve("i1");
+    let called = g.tool_call("c1");
+    write(&mut g, &called).expect_err("寫不進去");
+    heal();
     g.passes(Some("c1"), &write_params());
+}
+
+impl Guarded {
+    /// 之後每次寫日誌都失敗，直到呼叫回傳的那個：日誌檔的位置上換成一個目錄。
+    fn break_log(&mut self) -> impl FnOnce() {
+        let log = self.world.rig.dir.join("logs/p/t/session.v57.jsonl");
+        let aside = log.with_extension("aside");
+        std::fs::rename(&log, &aside).unwrap();
+        std::fs::create_dir(&log).unwrap();
+        move || {
+            std::fs::remove_dir(&log).unwrap();
+            std::fs::rename(&aside, &log).unwrap();
+        }
+    }
+
+    /// 第一次寫日誌卡住，直到呼叫回傳的那個：租約檔先放成一條沒人讀的 FIFO，開它寫的那一方要等讀的那一頭。
+    fn block_first_write(&mut self) -> impl FnOnce() -> std::fs::File {
+        let lock = self.world.rig.dir.join("logs/p/t/session.lock");
+        std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+        assert!(Command::new("mkfifo")
+            .arg(&lock)
+            .status()
+            .unwrap()
+            .success());
+        move || {
+            std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(lock)
+                .unwrap()
+        }
+    }
+
+    /// 送一批日誌，不等它落盤的回覆。
+    fn append_unanswered(&mut self, text: &str) -> u64 {
+        self.world
+            .leaf_call("log_append", json!({ "log": self.log, "lines": text }))
+    }
+
+    /// 宿主現在收得到別的呼叫，而且在它之前沒收到任何 `tools/call`。
+    fn host_saw_nothing_yet(&mut self) {
+        let sentinel = self.send_bare(None, "resources/list", "{}");
+        self.arrives(sentinel, "resources/list", "{}");
+    }
+}
+
+#[test]
+fn a_call_waits_while_its_line_is_stuck_on_the_way_to_disk_and_goes_out_once_after() {
+    // 整台放行與免核准的工具也要等。
+    for (tag, server, tool) in [
+        ("du-stuck-allow", "free", "write"),
+        ("du-stuck-exempt", "docs", "search"),
+    ] {
+        let mut g = guarded_on(tag, server, Some(APPROVAL));
+        let release = g.block_first_write();
+        let line = g.tool_call("c1");
+        let append = g.append_unanswered(&line);
+        let id = g.send_bare(Some("c1"), "tools/call", &params(tool, "{}"));
+        g.host_saw_nothing_yet();
+        std::thread::sleep(Duration::from_millis(100));
+        g.host_saw_nothing_yet();
+        let log = g.world.rig.dir.join("logs/p/t/session.v57.jsonl");
+        assert!(!log.exists());
+        let _reader = release();
+        g.world.leaf_result(append).1.expect("寫進去了");
+        let (host_id, payload) = g.world.host.expect_call("call");
+        assert_eq!(payload["params"], params(tool, "{}"));
+        assert!(std::fs::read_to_string(&log).unwrap().contains(&line));
+        g.world
+            .host
+            .result(host_id, Ok(json!({ "chunks": 0, "bytes": 0 })));
+        g.world.leaf_result(id).1.expect("放開後成功");
+        g.host_saw_nothing_yet();
+    }
+}
+
+#[test]
+fn a_held_call_that_is_cancelled_never_goes_out() {
+    let mut g = guarded_on("du-cancel", "free", Some(APPROVAL));
+    let release = g.block_first_write();
+    let line = g.tool_call("c1");
+    let append = g.append_unanswered(&line);
+    let id = g.send_bare(Some("c1"), "tools/call", "{\"name\":\"write\"}");
+    g.host_saw_nothing_yet();
+    g.world.leaf.send(&PairMessage::Cancel {
+        call: CallRef {
+            side: Side::Leaf,
+            id,
+        },
+    });
+    let (_, outcome) = g.world.leaf_result(id);
+    assert_eq!(outcome.expect_err("取消了").code, ErrorCode::Cancelled);
+    let _reader = release();
+    g.world.leaf_result(append).1.expect("寫進去了");
+    // 後送的那一次問日誌排在取消的那一次後面：它到了宿主，取消的那一次就不會再到。
+    g.passes(Some("c2"), &params("other", "{}"));
+    g.host_saw_nothing_yet();
+}
+
+#[test]
+fn a_call_whose_line_cannot_be_written_is_refused_and_goes_out_after_the_disk_heals() {
+    let mut g = guarded_on("du-disk", "free", Some(APPROVAL));
+    let first = g.line("turn/start", json!({}));
+    g.append(&first, false);
+    let heal = g.break_log();
+    let line = g.tool_call("c1");
+    let append = g.append_unanswered(&line);
+    g.world.leaf_result(append).1.expect_err("寫不進去");
+    let id = g.send_bare(Some("c1"), "tools/call", "{\"name\":\"write\"}");
+    let why = g.never_arrives(id, "c1");
+    assert!(
+        why.contains("沒有執行") && why.contains("寫不進磁碟"),
+        "{why}"
+    );
+    heal();
+    g.passes(Some("c1"), "{\"name\":\"write\"}");
+}
+
+#[test]
+fn a_call_on_disk_goes_out_even_while_later_lines_cannot_be_written() {
+    let mut g = guarded_on("du-later", "free", Some(APPROVAL));
+    g.passes(Some("c1"), "{\"name\":\"write\"}");
+    let _heal = g.break_log();
+    let line = g.tool_call("c2");
+    let append = g.append_unanswered(&line);
+    g.world.leaf_result(append).1.expect_err("寫不進去");
+    g.passes(Some("c1"), "{\"name\":\"write\"}");
+}
+
+#[test]
+fn a_call_its_log_does_not_hold_is_refused() {
+    let mut g = guarded("du-unknown");
+    let search = params("search", "{}");
+    let line = g.tool_call("c1");
+    g.append(&line, false);
+    let bare = |g: &mut Guarded, extra: Value| {
+        let mut payload = json!({ "binding": g.binding, "method": "tools/call", "params": params("search", "{}") });
+        payload
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let id = g.world.leaf_call("mcp_call", payload);
+        g.never_arrives(id, "")
+    };
+    let handle = g.log.clone();
+    let why = bare(&mut g, json!({ "callId": "c1" }));
+    assert!(why.contains("哪一份會話日誌"), "{why}");
+    let why = bare(&mut g, json!({ "log": handle }));
+    assert!(why.contains("哪一次呼叫"), "{why}");
+    let why = bare(&mut g, json!({ "log": 99, "callId": "c1" }));
+    assert!(why.contains("沒有這份會話日誌的寫入把手"), "{why}");
+    let why = bare(&mut g, json!({ "log": handle, "callId": "c2" }));
+    assert!(why.contains("沒有這次呼叫的紀錄"), "{why}");
+    g.passes(Some("c1"), &search);
+
+    // 別份日誌的把手。
+    g.open_log("t2");
+    let other = g.log.clone();
+    assert_ne!(other, handle);
+    let why = bare(&mut g, json!({ "log": other, "callId": "c1" }));
+    assert!(why.contains("沒有這次呼叫的紀錄"), "{why}");
+    g.passes(Some("c2"), &search);
+
+    // 關掉的把手。
+    let close = g.world.leaf_call("log_close", json!({ "log": other }));
+    g.world.leaf_result(close).1.expect("log_close");
+    let why = bare(&mut g, json!({ "log": other, "callId": "c2" }));
+    assert!(why.contains("沒有這份會話日誌的寫入把手"), "{why}");
+}
+
+#[test]
+fn a_call_that_already_has_its_result_is_refused_until_it_is_recorded_again() {
+    let mut g = guarded_on("du-done", "free", Some(APPROVAL));
+    g.passes(Some("c1"), &write_params());
+    let result = g.line("tool/result", json!({ "callId": "c1", "isError": false }));
+    g.append(&result, false);
+    let id = g.send_bare(Some("c1"), "tools/call", &write_params());
+    let why = g.never_arrives(id, "c1");
+    assert!(why.contains("已經有結果"), "{why}");
+    let again = g.tool_call("c1");
+    g.append(&again, false);
+    g.passes(Some("c1"), &write_params());
+}
+
+#[test]
+fn three_calls_in_one_batch_all_go_out() {
+    let mut g = guarded_on("du-three", "free", Some(APPROVAL));
+    let lines: String = ["c1", "c2", "c3"].map(|call| g.tool_call(call)).concat();
+    let append = g.append_unanswered(&lines);
+    let ids = ["c1", "c2", "c3"].map(|call| {
+        g.send_bare(
+            Some(call),
+            "tools/call",
+            &params("write", &format!("{{\"n\":\"{call}\"}}")),
+        )
+    });
+    g.world.leaf_result(append).1.expect("寫進去了");
+    for (id, call) in ids.into_iter().zip(["c1", "c2", "c3"]) {
+        g.arrives(
+            id,
+            "tools/call",
+            &params("write", &format!("{{\"n\":\"{call}\"}}")),
+        );
+    }
+}
+
+/// 扣住時綁定沒了：回的是葉子會換新綁定再送的那一種錯，不是「已經送出、結果不明」。
+#[test]
+fn a_binding_that_goes_away_while_its_call_is_held_is_a_missing_binding() {
+    let mut g = guarded_on("du-binding", "free", Some(APPROVAL));
+    let release = g.block_first_write();
+    let line = g.tool_call("c1");
+    let append = g.append_unanswered(&line);
+    let id = g.send_bare(Some("c1"), "tools/call", "{\"name\":\"write\"}");
+    let released = g
+        .world
+        .leaf_call("mcp_release", json!({ "binding": g.binding }));
+    g.world.leaf_result(released).1.expect("release");
+    let _reader = release();
+    g.world.leaf_result(append).1.expect("寫進去了");
+    let (_, outcome) = g.world.leaf_result(id);
+    assert_eq!(outcome.expect_err("沒有綁定").code, ErrorCode::BadPayload);
 }
 
 #[test]
@@ -1200,9 +1451,9 @@ fn the_four_known_keys_and_a_missing_arguments_still_go_through() {
     );
     g.approved("i2", "c2");
     g.passes(Some("c2"), r#"{"name":"write"}"#);
-    g.passes(None, r#"{"name":"search"}"#);
+    g.passes(Some("c3"), r#"{"name":"search"}"#);
     g.passes(
-        None,
+        Some("c3"),
         r#"{"name":"search","requestState":5,"inputResponses":5}"#,
     );
 }
@@ -1213,8 +1464,8 @@ fn escapes_and_whitespace_are_read_the_same_way() {
     let quoted = r#"{"item":"say \"}\" and \\"}"#;
     g.approved("i1", "c1");
     g.passes(Some("c1"), &params("write", quoted));
-    g.passes(None, &params("search", quoted));
-    g.passes(None, r#"{"\u006eame":"search"}"#);
+    g.passes(Some("c3"), &params("search", quoted));
+    g.passes(Some("c3"), r#"{"\u006eame":"search"}"#);
     g.approved("i2", "c2");
     g.passes(
         Some("c2"),
