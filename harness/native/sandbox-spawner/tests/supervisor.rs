@@ -16,7 +16,7 @@ use nexus_sandbox_spawner::supervisor_protocol::{
     FRONT_EXIT_START, PROTOCOL_VERSION,
 };
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{ErrorKind, Read, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
@@ -2608,12 +2608,75 @@ fn host_bin() -> PathBuf {
     Path::new(SUPERVISOR).parent().unwrap().join("nexus-host")
 }
 
+/// 這個行程的所有子行程（含還沒收的殭屍，不分哪條執行緒起的）：掃 `/proc`，挑 `stat` 的父行程是它的。
+/// 不讀 `/proc/<pid>/task/<tid>/children`：讀的當下有子行程被收屍，核心會跳過排在它後面、還活著的那一個。
 fn children(pid: u32) -> Vec<u32> {
-    std::fs::read_to_string(format!("/proc/{pid}/task/{pid}/children"))
-        .unwrap_or_default()
-        .split_whitespace()
-        .map(|p| p.parse().unwrap())
+    std::fs::read_dir("/proc")
+        .unwrap()
+        .filter_map(|entry| entry.unwrap().file_name().to_str()?.parse().ok())
+        .filter(|&child| parent_of(child) == Some(pid))
         .collect()
+}
+
+/// 父行程的 pid；行程不在了是 `None`。行程名可以是任何位元組，所以不當 UTF-8 讀。
+fn parent_of(pid: u32) -> Option<u32> {
+    let stat = std::fs::read(format!("/proc/{pid}/stat")).ok()?;
+    let stat = String::from_utf8_lossy(&stat);
+    // 括號後第 2 欄是父行程（stat 的第 4 欄）。
+    stat.rsplit_once(") ")?.1.split(' ').nth(1)?.parse().ok()
+}
+
+/// 一邊收短命的、一邊反覆讀：長命的每次都要在。短命與長命交錯著起，每個長命的前面都有一個會被收屍的。
+#[test]
+fn children_never_misses_a_live_child_while_its_siblings_are_reaped() {
+    const PAIRS: usize = 100;
+    // 短命的等 stdin 關掉才結束。
+    let script = format!(
+        "exec 3<&0; i=0; while [ $i -lt {PAIRS} ]; do read x <&3 & sleep 600 & echo $!; i=$((i+1)); done; wait"
+    );
+    let mut parent = SessionLeader(
+        Command::new("/bin/sh")
+            .args(["-c", &script])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .process_group(0)
+            .spawn()
+            .unwrap(),
+    );
+    let pid = parent.0.id();
+    let lived: BTreeSet<u32> = BufReader::new(parent.0.stdout.take().unwrap())
+        .lines()
+        .take(PAIRS)
+        .map(|line| line.unwrap().parse().unwrap())
+        .collect();
+    assert_eq!(children(pid).len(), 2 * PAIRS, "收屍之前兩種都在");
+
+    drop(parent.0.stdin.take());
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                assert!(
+                    wait_for_reaping(pid, &lived),
+                    "短命的沒收完：{:?}",
+                    children(pid)
+                )
+            });
+        }
+    });
+}
+
+/// 不停地讀到只剩 `lived`，中間每次讀都要有全部的 `lived`。過了 `WAIT` 還沒收完回 `false`。
+fn wait_for_reaping(pid: u32, lived: &BTreeSet<u32>) -> bool {
+    let deadline = Instant::now() + WAIT;
+    while Instant::now() < deadline {
+        let seen: BTreeSet<u32> = children(pid).into_iter().collect();
+        let missed: Vec<_> = lived.difference(&seen).collect();
+        assert!(missed.is_empty(), "漏了還活著的 {missed:?}");
+        if seen == *lived {
+            return true;
+        }
+    }
+    false
 }
 
 fn proc_file(pid: u32, name: &str) -> Vec<u8> {
@@ -3974,8 +4037,9 @@ fn last_leaf_pid(leaf: &Path) -> u32 {
 /// 收前台在這個 socket 上的組合行程。
 fn composition_pid(h: &Harness, up: &Path) -> u32 {
     let wanted = up.to_str().unwrap().to_string();
-    children(h.pid())
-        .into_iter()
+    let seen = children(h.pid());
+    seen.iter()
+        .copied()
         .find(|&pid| {
             let cmdline = proc_file(pid, "cmdline");
             let mut args = cmdline.split(|b| *b == 0).map(String::from_utf8_lossy);
@@ -3983,7 +4047,10 @@ fn composition_pid(h: &Harness, up: &Path) -> u32 {
                 .is_some_and(|program| program.ends_with("nexus-composition"))
                 && args.any(|arg| arg == wanted)
         })
-        .expect("找不到組合行程")
+        .unwrap_or_else(|| {
+            let seen: Vec<_> = seen.iter().map(|&pid| (pid, command_line(pid))).collect();
+            panic!("找不到 {wanted} 的組合行程，監督行程的子行程：{seen:?}")
+        })
 }
 
 /// 經前台連的 socket 連進去，回葉子在那條連線上報的 pid；順便送一段，要原樣回來。
@@ -6405,21 +6472,15 @@ impl Footprint {
     }
 }
 
-/// 所有子孫。每條執行緒起的子行程記在那條執行緒底下，所以逐條執行緒讀。
+/// 所有子孫。
 fn descendants(root: u32) -> BTreeMap<ProcessId, String> {
     let mut found = BTreeMap::new();
     let mut pending = vec![root];
     while let Some(pid) = pending.pop() {
-        let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
-            continue;
-        };
-        for task in tasks.flatten() {
-            let listed = std::fs::read_to_string(task.path().join("children")).unwrap_or_default();
-            for child in listed.split_whitespace().map(|p| p.parse::<u32>().unwrap()) {
-                if let Some(member) = sweep::read_member(child as i32).unwrap() {
-                    found.insert((member.pid, member.start), command_line(child));
-                    pending.push(child);
-                }
+        for child in children(pid) {
+            if let Some(member) = sweep::read_member(child as i32).unwrap() {
+                found.insert((member.pid, member.start), command_line(child));
+                pending.push(child);
             }
         }
     }
