@@ -8,6 +8,7 @@
 mod common;
 
 use nexus_sandbox_spawner::protocol::{self, Event, FailKind, Mode, Request, Spawn};
+use nexus_sandbox_spawner::supervisor::sweep::read_member;
 use std::io::{Read, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixDatagram;
@@ -354,15 +355,11 @@ fn probe_line(s: &mut Spawner, id: u32, ws: &Path, args: &[&str]) -> String {
     out.trim().to_string()
 }
 
-/// 還活著（存在、而且不是等人收屍的殭屍）。容器裡的 PID 1 不一定會收孤兒，殭屍不算活著。
+/// 還活著（存在、而且還沒結束）。容器裡的 PID 1 不一定會收孤兒，等人收屍與正在被收的都不算活著。
 fn alive(pid: &str) -> bool {
-    std::fs::read_to_string(format!("/proc/{pid}/stat"))
-        .map(|stat| {
-            stat.rsplit(") ")
-                .next()
-                .is_some_and(|rest| !rest.starts_with('Z'))
-        })
-        .unwrap_or(false)
+    read_member(pid.parse().expect("pid"))
+        .expect("讀行程狀態")
+        .is_some_and(|member| !member.exited)
 }
 
 /// 訊號送出之後要一小段時間才生效：行程先關掉檔案（讀的一方因此看到 EOF），之後才變成殭屍。
@@ -1940,15 +1937,8 @@ fn guard_mode_dies_with_a_killed_caller() {
     }
     caller.kill().unwrap();
     caller.wait().unwrap();
-    let gone = |stat: Option<String>| {
-        stat.is_none_or(|text| {
-            text.rsplit(") ")
-                .next()
-                .is_some_and(|tail| tail.starts_with('Z'))
-        })
-    };
     let deadline = Instant::now() + Duration::from_secs(5);
-    while !gone(std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()) {
+    while alive(&pid) {
         assert!(Instant::now() < deadline, "呼叫端死了，guard 的行程還在");
         std::thread::sleep(Duration::from_millis(10));
     }

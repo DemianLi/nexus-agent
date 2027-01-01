@@ -8,7 +8,11 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { survivorsAfterKillingVitest, type OrphanRun } from './orphan-tree.fixture.js';
+import {
+  livingProcesses,
+  survivorsAfterKillingVitest,
+  type OrphanRun,
+} from './orphan-tree.fixture.js';
 
 const APP = fileURLToPath(new URL('../', import.meta.url));
 const WORKSPACE_CHANGES = fileURLToPath(
@@ -17,6 +21,15 @@ const WORKSPACE_CHANGES = fileURLToPath(
 
 const runs = (tree: readonly { args: string }[], script: string): boolean =>
   tree.some(({ args }) => args.includes(script));
+
+it('已經結束的行程不算活著：殭屍與正在被收的', () => {
+  const ps = [
+    '  7     1 Ss   node serve',
+    '  8     7 Z    [node] <defunct>',
+    '  9     7 X    [sh]',
+  ];
+  expect(livingProcesses(ps.join('\n'))).toEqual([{ pid: 7, ppid: 1, args: 'node serve' }]);
+});
 
 describe('殺掉 vitest 主行程，不留行程', () => {
   it.each<[string, Omit<OrphanRun, 'cwd'> & { readonly cwd?: string }]>([

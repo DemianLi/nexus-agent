@@ -1610,6 +1610,7 @@ mod group {
     use super::bridge::{host_facts, open, read_pid};
     use super::common::{client, wait_for};
     use super::*;
+    use nexus_sandbox_spawner::supervisor::sweep::read_member;
 
     /// 這個行程有沒有控制終端：`/proc/self/stat` 的 `tty_nr` 不是 0。讀不到也當成有（保守，不跳過）。
     pub fn has_controlling_terminal() -> bool {
@@ -1649,15 +1650,11 @@ mod group {
         }
     }
 
-    /// 行程不在了（Linux）：沒有 `/proc/<pid>`，或已是殭屍（孤兒的收屍者在容器裡可能不收）。
+    /// 行程不在了（Linux）：沒有 `/proc/<pid>`，或已經結束、等人收屍或正在被收（孤兒的收屍者在容器裡可能不收）。
     fn process_gone(pid: i32) -> bool {
-        match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
-            Err(_) => true,
-            Ok(stat) => stat
-                .rsplit(')')
-                .next()
-                .is_some_and(|rest| rest.trim_start().starts_with('Z')),
-        }
+        read_member(pid)
+            .expect("讀行程狀態")
+            .is_none_or(|member| member.exited)
     }
 
     pub(super) fn wait_gone(pid: i32, limit: Duration) -> bool {
