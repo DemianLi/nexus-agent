@@ -500,6 +500,24 @@ pub(crate) mod tests {
         );
     }
 
+    #[test]
+    fn a_path_that_does_not_fit_a_socket_address_is_invalid_input() {
+        use std::io::ErrorKind;
+        // `sun_path` 在 Linux 是 108 個位元組、macOS 是 104 個，最後一個留給 NUL。
+        let room = if cfg!(target_os = "linux") { 108 } else { 104 };
+        for (path, kind) in [
+            (format!("/{}", "a".repeat(room - 2)), ErrorKind::NotFound),
+            (
+                format!("/{}", "a".repeat(room - 1)),
+                ErrorKind::InvalidInput,
+            ),
+            ("/a\0b".to_string(), ErrorKind::InvalidInput),
+        ] {
+            let err = connect_nonblocking(std::path::Path::new(&path)).unwrap_err();
+            assert_eq!(err.kind(), kind, "{} 個位元組", path.len());
+        }
+    }
+
     /// backlog 滿了不擋：連線在另一條執行緒裡跑，逾時就斷言失敗，不讓整個 job 掛到逾時。Linux 上 backlog 滿的阻塞 `connect` 會一直等
     /// （macOS 直接回 `ECONNREFUSED`，所以這一條在 macOS 紅不起來，旗標那一條才是跨平台的鎖）。
     #[test]

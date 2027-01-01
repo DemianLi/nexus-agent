@@ -544,6 +544,43 @@ fn sigterm_exits_0() {
     assert_eq!(rig.exit(), Some(0));
 }
 
+/// 接好的控制通道（0、1）與 stderr 以外，開著的 fd 都是 close-on-exec；管線（叫醒 SIGTERM 的那一條在內）另外都是非阻塞。
+#[cfg(target_os = "linux")]
+#[test]
+fn every_fd_it_opens_is_close_on_exec_and_its_pipes_do_not_block() {
+    let (rig, _leaf) = Rig::ready("fds");
+    let (_front, _behind) = rig.link();
+    let proc = PathBuf::from(format!("/proc/{}", rig.child.id()));
+    let mut pipes = 0;
+    let mut sockets = 0;
+    for entry in std::fs::read_dir(proc.join("fd")).unwrap() {
+        let name = entry.unwrap().file_name();
+        let fd: u32 = name.to_str().unwrap().parse().unwrap();
+        if fd <= 2 {
+            continue;
+        }
+        let target = std::fs::read_link(proc.join("fd").join(&name)).unwrap();
+        let target = target.to_str().unwrap();
+        let info = std::fs::read_to_string(proc.join("fdinfo").join(&name)).unwrap();
+        let flags = info
+            .lines()
+            .find_map(|line| line.strip_prefix("flags:"))
+            .unwrap();
+        let flags = libc::c_int::from_str_radix(flags.trim(), 8).unwrap();
+        assert!(flags & libc::O_CLOEXEC != 0, "fd {fd}（{target}）會被繼承");
+        if target.starts_with("pipe:") {
+            pipes += 1;
+            assert!(flags & libc::O_NONBLOCK != 0, "fd {fd}（{target}）會擋");
+        } else if target.starts_with("socket:") {
+            sockets += 1;
+            assert!(flags & libc::O_NONBLOCK != 0, "fd {fd}（{target}）會擋");
+        }
+    }
+    assert!(pipes >= 2, "看不到叫醒 SIGTERM 的那條管線");
+    // 前台、橋的 listener，葉子的橋，轉送的兩端。
+    assert!(sockets >= 5, "只看到 {sockets} 個 socket");
+}
+
 #[test]
 fn bytes_cross_unchanged_in_both_directions() {
     let (rig, _leaf) = Rig::ready("bytes");

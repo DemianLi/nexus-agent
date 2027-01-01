@@ -335,13 +335,14 @@ const GONE_EVENTS: libc::c_short = libc::POLLERR;
 
 #[cfg(test)]
 mod tests {
-    use super::Forward;
-    use std::io::{Read, Write};
+    use super::{connect, Forward};
+    use crate::sys::testing::interrupt;
+    use std::io::{ErrorKind, Read, Write};
     #[cfg(target_os = "linux")]
     use std::net::Shutdown;
-    use std::os::fd::AsRawFd;
+    use std::os::fd::{AsRawFd, OwnedFd};
     use std::os::unix::net::{UnixListener, UnixStream};
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
 
     /// 等一件一定會發生的事最多等這麼久；到了就是壞了，測試紅。
@@ -446,5 +447,105 @@ mod tests {
         client.read_to_end(&mut rest).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(rest, b"");
+    }
+
+    /// 同一條連線的另一個 fd：經它改的阻塞模式，[`Forward`] 手上那一個跟著變。
+    fn shared(end: &super::End) -> UnixStream {
+        UnixStream::from(OwnedFd::from(end.fd.try_clone().unwrap()))
+    }
+
+    /// 非阻塞的 fd 等不到 `EINTR`，所以把來源改成阻塞的，讓 `step` 擋在讀裡面再打斷它。
+    #[test]
+    fn an_interrupted_read_is_retried_and_not_taken_for_the_end() {
+        let (mut forward, mut client, mut leaf, dir) = linked("eintr-read");
+        leaf.set_read_timeout(Some(GUARD)).unwrap();
+        client.write_all(b"first").unwrap();
+        let fds = polled(&mut forward);
+        shared(&forward.links[0].client)
+            .set_nonblocking(false)
+            .unwrap();
+        let stepping = std::thread::spawn(move || {
+            forward.step(&fds, Instant::now());
+            forward
+        });
+        let mut first = [0; 5];
+        leaf.read_exact(&mut first).unwrap();
+        assert_eq!(&first, b"first");
+        interrupt(&stepping);
+        assert!(!stepping.is_finished(), "沒有擋在讀裡面");
+        client.write_all(b"second").unwrap();
+        drop(client);
+        let _forward = stepping.join().unwrap();
+        let mut rest = Vec::new();
+        leaf.read_to_end(&mut rest).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(rest, b"second");
+    }
+
+    /// 同上，擋在寫裡面：往葉子的緩衝先塞滿。
+    #[test]
+    fn an_interrupted_write_is_retried_and_nothing_is_lost() {
+        let (mut forward, mut client, mut leaf, dir) = linked("eintr-write");
+        leaf.set_read_timeout(Some(GUARD)).unwrap();
+        let into_leaf = shared(&forward.links[0].leaf);
+        let mut filler = 0;
+        loop {
+            match (&into_leaf).write(&[0; 1024]) {
+                Ok(n) => filler += n,
+                Err(err) => break assert_eq!(err.kind(), ErrorKind::WouldBlock),
+            }
+        }
+        into_leaf.set_nonblocking(false).unwrap();
+        // 另一個方向先結束，`step` 才不會接著擋在讀葉子。
+        leaf.shutdown(std::net::Shutdown::Write).unwrap();
+        client.write_all(b"request").unwrap();
+        let fds = polled(&mut forward);
+        let stepping = std::thread::spawn(move || {
+            forward.step(&fds, Instant::now());
+            forward
+        });
+        interrupt(&stepping);
+        assert!(!stepping.is_finished(), "沒有擋在寫裡面");
+        let mut arrived = vec![0; filler + 7];
+        leaf.read_exact(&mut arrived).unwrap();
+        let _forward = stepping.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(&arrived[filler..], b"request");
+    }
+
+    /// 阻塞的 `connect` 在 backlog 滿的時候會一直等（macOS 直接回 `ECONNREFUSED`），所以在另一條執行緒裡連。
+    #[test]
+    fn a_full_leaf_backlog_refuses_at_once() {
+        let dir = std::env::temp_dir().join(format!("nfwd-backlog-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("leaf.sock");
+        let _leaf = UnixListener::bind(&path).unwrap();
+        let (done, finished) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let links: Vec<_> = std::iter::from_fn(|| connect(&path).ok())
+                .take(5000)
+                .collect();
+            let _ = done.send(links.len());
+        });
+        let connected = finished.recv_timeout(GUARD).expect("connect 擋住了");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!((1..5000).contains(&connected), "連上了 {connected} 條");
+    }
+
+    #[test]
+    fn a_path_that_does_not_fit_a_socket_address_is_invalid_input() {
+        // `sun_path` 在 Linux 是 108 個位元組、macOS 是 104 個，最後一個留給 NUL。
+        let room = if cfg!(target_os = "linux") { 108 } else { 104 };
+        for (path, kind) in [
+            (format!("/{}", "a".repeat(room - 2)), ErrorKind::NotFound),
+            (
+                format!("/{}", "a".repeat(room - 1)),
+                ErrorKind::InvalidInput,
+            ),
+            ("/a\0b".to_string(), ErrorKind::InvalidInput),
+        ] {
+            let err = connect(Path::new(&path)).unwrap_err();
+            assert_eq!(err.kind(), kind, "{} 個位元組", path.len());
+        }
     }
 }
