@@ -388,6 +388,20 @@ describe('恢復（當機重啟之後）', () => {
     },
   );
 
+  it('意圖停在 releasing、租約檔開不起來：不拋（serve 起得來），撤掉意圖、不搬、講一聲', async () => {
+    await seedThread();
+    writeReleasing();
+    const { lock } = sessionPathsIn(projectDir, ROOT_ID);
+    rmSync(lock, { force: true });
+    mkdirSync(lock);
+    const warnings: string[] = [];
+    const warn = (message: string) => void warnings.push(message);
+    expect(await new ThreadDeletions(options({ warn })).recover()).toBeUndefined();
+    expect(warnings).toHaveLength(1);
+    expect(existsSync(originalDirOf(ROOT_ID))).toBe(true);
+    expect((await readThreadDeletionState(join(home, THREAD_DELETIONS_FILE))).intent).toBeNull();
+  });
+
   it('意圖停在 releasing、行程還在但租約已經放了：試過每一份再做完', async () => {
     await seedThread();
     writeReleasing();
