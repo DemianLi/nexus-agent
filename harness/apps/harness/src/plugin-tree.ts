@@ -483,7 +483,7 @@ export class PluginTree implements FunctionPluginHost {
       await loader.await();
     }
     if (this.#includeState(root) !== FIBER_STATE.ACTIVE) {
-      const message = await this.#failureOf(root, INCLUDE_ROW_ID);
+      const { message } = await this.#failureOf(root, INCLUDE_ROW_ID);
       throw new PluginTreeError(`Include 那一列沒有起來，清單推不上樹：${message}`);
     }
     return this.#snapshot(root, input.rows);
