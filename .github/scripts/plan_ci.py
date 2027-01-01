@@ -136,7 +136,7 @@ PACK_RE = re.compile(
 
 # 跟沙箱與打包無關的 CI 檔。其餘的 CI 檔一律算有關，包括認不出來的。`plan_ci.py`、`project_paths.py`、`test_ci_workflow.py` 決定沙箱跑不跑、怎麼跑，也算有關。
 # `check_native_inputs.py` 在 sandbox-spawner 的 action 裡跑，它與它的測試排除在外。沙箱或打包的步驟改成用到別支時，
-# `test_ci_workflow.py` 的 `SandboxInputs` 會紅，要在這裡一起排除；它看不到的寫法列在 `sandbox_inputs` 的說明。
+# `test_ci_workflow.py` 的 `SandboxInputs` 會紅，要在這裡一起排除；它只認得 `sandbox_inputs` 說明列的寫法。
 SANDBOX_FREE_RE = re.compile(
     r'\.github/scripts/(?:(?:test_)?check_(?!native_inputs\.py)[^/]+\.py|test_guardrail_triggers\.py|docs_layout\.py|fixtures/.+)'
     r'|\.github/workflows/(?:issue-format|pr-edited|audit)\.yml'
