@@ -203,7 +203,7 @@ async function rig(extra: Partial<WireHandlerOptions> = {}): Promise<{
       [...disk.entries()]
         .filter(([, access]) => {
           const header = {
-            version: 57,
+            version: 58,
             id: 'x',
             createdAt: 1,
             ...(access.profile === 'embed' && { profile: 'embed' as const }),
@@ -796,12 +796,12 @@ describe('擁有權判斷表', () => {
 
   it('@ 引用：帳號 thread 只讀同帳號的；其餘不讀帳號開的', () => {
     const mine = referenceVisibleTo(OWNED_BY_A);
-    expect(mine({ version: 57, id: 'x', createdAt: 1, owner: { userId: 'acc-a' } })).toBe(true);
-    expect(mine({ version: 57, id: 'x', createdAt: 1, owner: { userId: 'acc-b' } })).toBe(false);
-    expect(mine({ version: 57, id: 'x', createdAt: 1 })).toBe(false);
+    expect(mine({ version: 58, id: 'x', createdAt: 1, owner: { userId: 'acc-a' } })).toBe(true);
+    expect(mine({ version: 58, id: 'x', createdAt: 1, owner: { userId: 'acc-b' } })).toBe(false);
+    expect(mine({ version: 58, id: 'x', createdAt: 1 })).toBe(false);
     const plain = referenceVisibleTo(undefined);
-    expect(plain({ version: 57, id: 'x', createdAt: 1, owner: { userId: 'acc-a' } })).toBe(false);
-    expect(plain({ version: 57, id: 'x', createdAt: 1 })).toBe(true);
+    expect(plain({ version: 58, id: 'x', createdAt: 1, owner: { userId: 'acc-a' } })).toBe(false);
+    expect(plain({ version: 58, id: 'x', createdAt: 1 })).toBe(true);
   });
 });
 

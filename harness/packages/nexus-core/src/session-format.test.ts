@@ -12,7 +12,7 @@ import {
   createSessionFormatCatalog,
 } from './session-format.js';
 import type { SessionFormatEdge } from './session-format.js';
-import { SESSION_LOG_FORMAT_VERSION } from './session-store.js';
+import { carriedEventsBeforeV58, SESSION_LOG_FORMAT_VERSION } from './session-store.js';
 
 /** 出貨那份邊，改一處之後的副本。 */
 function edgesWith(change: (edges: SessionFormatEdge[]) => void): SessionFormatEdge[] {
@@ -90,5 +90,21 @@ describe('classifyStoredFormatVersion', () => {
     expect(classifyStoredFormatVersion(14, catalog)).toBe('readable');
     expect(classifyStoredFormatVersion(SESSION_LOG_FORMAT_VERSION, catalog)).toBe('readable');
     expect(classifyStoredFormatVersion(SESSION_LOG_FORMAT_VERSION + 1, catalog)).toBe('newer');
+  });
+});
+
+describe('carriedEventsBeforeV58', () => {
+  it.each([
+    ['57 的檔：抄過來的全算', 57, undefined, 5, 5],
+    ['57 的檔，抄 0 筆', 57, undefined, 0, undefined],
+    // 界線只看固定的 58：之後再升版，從 58 轉去的檔也不會多出界線。
+    ['58 的檔沒有界線', 58, undefined, 5, undefined],
+    ['59 的檔沒有界線', 59, undefined, 5, undefined],
+    ['58 的檔有界線，抄過界線', 58, 3, 5, 3],
+    ['58 的檔有界線，抄不到界線', 58, 3, 2, 2],
+  ])('%s', (_name, storedFormatVersion, eventsBeforeV58, carried, expected) => {
+    expect(carriedEventsBeforeV58({ storedFormatVersion, eventsBeforeV58 }, carried)).toBe(
+      expected,
+    );
   });
 });

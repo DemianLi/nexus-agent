@@ -3,7 +3,7 @@
  * 轉送器與 `createFrontWireHandler` 是真的：`per-thread.integration.test.ts` 在沒有監督行程執行檔的機器上跳過，這一支照樣跑。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rename, rm } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,6 +27,7 @@ import {
   createFrontWireHandler,
   flushLiveThreadsOverSocket,
   threadAccessOverSocket,
+  threadActivityOverSocket,
 } from './front-wire.js';
 import { SupervisorClient } from './supervisor-client.js';
 import {
@@ -682,45 +683,190 @@ describe('createFrontWireHandler 的收尾（#1787）', () => {
 });
 
 describe('createFrontWireHandler 的轉送失敗', () => {
-  it('一條轉送 ECONNRESET（行程還在）：同一條 thread 開著的下行不受影響', async () => {
-    let streamResponse: ServerResponse | undefined;
-    const upstream = await conversation((request, response) => {
-      if (request.url?.endsWith('/history') === true) {
-        request.socket.destroy();
+  /**
+   * 同一條連線的第二個請求由 `second` 處理，第一個照常答：對話行程關掉閒置連線時，請求剛好送在那一條上就是這樣。
+   * `executed` 是對方執行過的請求。
+   */
+  async function secondOnConnection(
+    second: (request: IncomingMessage) => void,
+  ): Promise<{ socket: string; executed: string[] }> {
+    const executed: string[] = [];
+    const used = new WeakSet<object>();
+    const { socket } = await conversation((request, response) => {
+      if (used.has(request.socket)) {
+        second(request);
         return;
       }
-      response.writeHead(200, { 'content-type': 'text/event-stream' });
-      response.write('data: 1\n\n');
-      streamResponse = response;
+      used.add(request.socket);
+      executed.push(request.url ?? '');
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(
+        request.url?.endsWith('/activity') === true
+          ? '{"activity":[]}'
+          : request.url?.endsWith('/access') === true
+            ? '{"access":{"profile":"full"}}'
+            : '{"type":"success","id":7,"result":{}}',
+      );
     });
-    const { handler } = front(upstream.socket, () => ({ ok: true, principal: ALICE }));
-    const stream = await handler.handle(
-      new Request('http://nexus.test/threads/t1/stream', { method: 'POST', body: '{}' }),
-    );
-    const reader = stream.body!.getReader();
-    expect(new TextDecoder().decode((await reader.read()).value)).toBe('data: 1\n\n');
+    return { socket, executed };
+  }
 
-    const failed = await handler.handle(new Request('http://nexus.test/threads/t1/history'));
-    expect(await failed.text()).toContain('連不上');
+  function command(path: string, method: string, params: unknown): Request {
+    return new Request(`http://nexus.test${path}/commands/${method}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: 7, method, params }),
+    });
+  }
 
-    streamResponse!.write('data: 2\n\n');
-    expect(new TextDecoder().decode((await reader.read()).value)).toBe('data: 2\n\n');
+  const hangUp = (request: IncomingMessage): void => void request.socket.destroy();
+
+  /** 上一個請求的連線放回去要再走幾輪事件迴圈；馬上送下一個的話，會重用連線的寫法也可能剛好開新的。 */
+  const connectionReleased = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+  it('對方對同一條連線的第二個請求直接斷線：先 activity 再 access 都成功，各執行一次', async () => {
+    const { socket, executed } = await secondOnConnection(hangUp);
+    const { client } = supervisorWithLive([['t1', socket]]);
+    await vi.waitFor(() => expect(client.liveThreads()).toHaveLength(1));
+    const forwarder = new FrontForwarder();
+    cleanups.push(() => forwarder.close());
+
+    expect(await threadActivityOverSocket(client, forwarder).activity('t1')).toEqual([]);
+    await connectionReleased();
+    expect(await threadAccessOverSocket(client, forwarder)('t1')).toEqual({ profile: 'full' });
+    expect(executed).toEqual(['/internal/threads/t1/activity', '/internal/threads/t1/access']);
   });
 
-  it('socket 那頭沒有行程（ENOENT）：收掉整個 socket 的連線', async () => {
-    const forget = vi.spyOn(FrontForwarder.prototype, 'forget');
-    const dropIdle = vi.spyOn(FrontForwarder.prototype, 'dropIdle');
-    cleanups.push(() => {
-      forget.mockRestore();
-      dropIdle.mockRestore();
-    });
-    const gone = join(tmpdir(), `front-wire-gone-${String(process.pid)}.sock`);
-    const { handler } = front(gone, () => ({ ok: true, principal: ALICE }));
-    const failed = await handler.handle(new Request('http://nexus.test/threads/t1/history'));
-    expect(await failed.text()).toContain('連不上');
-    expect(forget).toHaveBeenCalledWith(gone);
-    expect(dropIdle).not.toHaveBeenCalled();
+  it('對方對同一條連線的第二個請求直接斷線：接著的 run.start 成功，只執行一次', async () => {
+    const { socket, executed } = await secondOnConnection(hangUp);
+    const { handler } = front(socket, () => ({ ok: true, principal: ALICE }));
+
+    await (await handler.handle(new Request('http://nexus.test/threads/t1/history'))).text();
+    await connectionReleased();
+    const started = await handler.handle(command('/threads/t1', 'run.start', { text: 'hi' }));
+    expect(await started.json()).toMatchObject({ type: 'success', id: 7 });
+    expect(executed).toEqual(['/threads/t1/history', '/threads/t1/commands/run.start']);
   });
+
+  type Handler = ReturnType<typeof front>['handler'];
+  const LABEL = {
+    turnSeq: 3,
+    topic: 'policy',
+    status: 'answered' as const,
+    topicsVersion: 1,
+    by: 'dev',
+  };
+  /** 前台送出一個請求的兩條路：轉客戶端的，與自己打內部路由的。後兩格是失敗時的回值、對方收到的路徑。 */
+  const SENDS: [string, (handler: Handler) => Promise<unknown>, unknown, string][] = [
+    [
+      '轉客戶端的請求',
+      async (handler) =>
+        (await handler.handle(command('/threads/t1', 'run.start', { text: 'hi' }))).json(),
+      { type: 'error', id: 7, error: 'unknown_error' },
+      '/threads/t1/commands/run.start',
+    ],
+    [
+      '內部路由',
+      (handler) => handler.turnLabels.correct('t1', LABEL),
+      { ok: false, error: 'unavailable' },
+      internalThreadPath('t1', 'label-correct'),
+    ],
+  ];
+
+  /** 對方執行完一個請求才斷線；`/history` 照常答。`executed` 是對方執行過的請求。 */
+  async function hangUpAfterExecuting(): Promise<{ socket: string; executed: string[] }> {
+    const executed: string[] = [];
+    const { socket } = await conversation((request, response) => {
+      executed.push(request.url ?? '');
+      if (request.url?.endsWith('/history') === true) response.end('{}');
+      else request.socket.destroy();
+    });
+    return { socket, executed };
+  }
+
+  it.each(SENDS)('%s，對方執行完才斷線：回錯誤，不重送', async (_name, send, failure, url) => {
+    const { socket, executed } = await hangUpAfterExecuting();
+    const { handler } = front(socket, () => ({ ok: true, principal: ALICE }));
+
+    // 先用過一條連線：「重用到舊連線才重送」的寫法也要擋。
+    await (await handler.handle(new Request('http://nexus.test/threads/t1/history'))).text();
+    await connectionReleased();
+    expect(await send(handler)).toMatchObject(failure as object);
+    // 重送要是晚一點才到，也要看得到。
+    await connectionReleased();
+    expect(executed).toEqual(['/threads/t1/history', url]);
+  });
+
+  it('封存時的 stop，對方執行完才斷線：拋錯，不重送', async () => {
+    const { socket, executed } = await hangUpAfterExecuting();
+    const { client } = supervisorWithLive([['t1', socket]]);
+    await vi.waitFor(() => expect(client.liveThreads()).toHaveLength(1));
+    const forwarder = new FrontForwarder();
+    cleanups.push(() => forwarder.close());
+    await expect(threadActivityOverSocket(client, forwarder).stop('t1')).rejects.toThrow();
+    await connectionReleased();
+    expect(executed).toEqual([internalThreadPath('t1', 'stop')]);
+  });
+
+  it.each(SENDS)(
+    '%s ECONNRESET（行程還在）：同一條 thread 開著的下行不受影響',
+    async (_name, send, failure) => {
+      let streamResponse: ServerResponse | undefined;
+      const upstream = await conversation((request, response) => {
+        if (request.url?.endsWith('/stream') !== true) {
+          request.socket.destroy();
+          return;
+        }
+        response.writeHead(200, { 'content-type': 'text/event-stream' });
+        response.write('data: 1\n\n');
+        streamResponse = response;
+      });
+      const { handler } = front(upstream.socket, () => ({ ok: true, principal: ALICE }));
+      const stream = await handler.handle(
+        new Request('http://nexus.test/threads/t1/stream', { method: 'POST', body: '{}' }),
+      );
+      const reader = stream.body!.getReader();
+      expect(new TextDecoder().decode((await reader.read()).value)).toBe('data: 1\n\n');
+
+      expect(await send(handler)).toMatchObject(failure as object);
+
+      streamResponse!.write('data: 2\n\n');
+      expect(new TextDecoder().decode((await reader.read()).value)).toBe('data: 2\n\n');
+    },
+  );
+
+  /** 一個沒有行程在聽的路徑；`leftover` 是 socket 檔還留著（連線回 `ECONNREFUSED`，不留回 `ENOENT`）。 */
+  async function deadSocket(leftover: boolean): Promise<string> {
+    const dir = await mkdtemp(join(tmpdir(), 'front-wire-gone-'));
+    cleanups.push(() => rm(dir, { recursive: true, force: true }));
+    const path = join(dir, 'c.sock');
+    if (!leftover) return path;
+    const server = createServer();
+    await new Promise<void>((resolve) => server.listen(join(dir, 'l.sock'), resolve));
+    // 關掉時 Node 會刪它聽的那個路徑，先改名才留得下來。
+    await rename(join(dir, 'l.sock'), path);
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    return path;
+  }
+
+  it.each(
+    SENDS.flatMap(([name, send, failure]) =>
+      [false, true].map(
+        (leftover) =>
+          [name, leftover ? 'ECONNREFUSED' : 'ENOENT', leftover, send, failure] as const,
+      ),
+    ),
+  )(
+    '%s，socket 那頭沒有行程（%s）：切掉整個 socket 的連線',
+    async (_name, _code, leftover, send, failure) => {
+      const forget = vi.spyOn(FrontForwarder.prototype, 'forget');
+      cleanups.push(() => forget.mockRestore());
+      const gone = await deadSocket(leftover);
+      const { handler } = front(gone, () => ({ ok: true, principal: ALICE }));
+      expect(await send(handler)).toMatchObject(failure as object);
+      expect(forget).toHaveBeenCalledWith(gone);
+    },
+  );
 });
 
 describe('createFrontWireHandler 的嵌入下行收尾', () => {
@@ -1207,6 +1353,35 @@ describe('createFrontWireHandler 的核准', () => {
       });
       expect(h.requests).toEqual(['hello']);
       expect(h.upstream.seen).toHaveLength(0);
+    });
+
+    it.each([
+      ['「結果不明」的回答', params],
+      ['一般核准', approve],
+      ['拒絕', { ...approve, response: { decisions: [{ type: 'reject' }] } }],
+    ])('%s：本文只讀、只解析一次，轉出去的原樣', async (_name, sentParams) => {
+      const h = await setup();
+      const cloned = vi.spyOn(Request.prototype, 'clone');
+      const parsed = vi.spyOn(JSON, 'parse');
+      try {
+        const sent = h.send('input.respond', sentParams);
+        if (_name !== '拒絕') {
+          await vi.waitFor(() => expect(h.approvals).toHaveLength(1));
+          const kind = h.approvals[0]!.answer.kind;
+          h.emit({
+            type: 'approved',
+            request: h.approvals[0]!.request,
+            receipt: kind === 'approval' ? { kind } : receipt({ type: 'recorded' }),
+          });
+        }
+        expect((await sent.response).status).toBe(200);
+        expect(cloned).toHaveBeenCalledTimes(1);
+        expect(parsed.mock.calls.filter(([text]) => text === sent.body)).toHaveLength(1);
+        expect(h.bodies).toEqual([sent.body]);
+      } finally {
+        cloned.mockRestore();
+        parsed.mockRestore();
+      }
     });
 
     /** 送一份只差 `answers` 的，回：客戶端拿到的錯誤碼、有沒有走到逐筆驗、送到監督行程的筆數。 */

@@ -153,6 +153,7 @@ import type {
   SubagentMentionRef,
 } from '@nexus/core';
 import {
+  carriedEventsBeforeV58,
   errorChain,
   FEEDBACK_CATEGORIES,
   FeedbackDurabilityUnavailableError,
@@ -496,6 +497,8 @@ export interface ThreadForkSeed {
   readonly sourceHeader: StoredSessionHeader;
   /** 子 thread 的 root 日誌從這一份開始：來源到切點的前綴、inherited 標記，再加清空佇列的 `inbox/spliced`。 */
   readonly seed: readonly SessionEvent[];
+  /** 子 thread 的 header 要記的 `StoredSessionHeader.eventsBeforeV58`；0 筆就沒有。 */
+  readonly eventsBeforeV58?: number;
 }
 
 /** 見 {@link WireHandlerOptions.threadLog}。 */
@@ -4298,6 +4301,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   ): Promise<
     | {
         readonly header: StoredSessionHeader;
+        readonly storedFormatVersion: number;
         readonly events: readonly SessionEvent[];
         readonly live?: ThreadState;
       }
@@ -4316,7 +4320,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       stored = await readStored(threadId);
       if (stored === undefined) return undefined;
     }
-    return { header: stored.header, events: live.pump.sessionLog.events, live };
+    return { ...stored, events: live.pump.sessionLog.events, live };
   }
 
   /**
@@ -4428,8 +4432,17 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       };
     }
     await flushSourceBeforeSeed(sourceId, source.live);
+    const { header, storedFormatVersion } = source;
+    const eventsBeforeV58 = carriedEventsBeforeV58(
+      { storedFormatVersion, eventsBeforeV58: header.eventsBeforeV58 },
+      boundary + 1,
+    );
     return {
-      fork: { sourceHeader: source.header, seed: childForkSeed(source.events, boundary) },
+      fork: {
+        sourceHeader: header,
+        seed: childForkSeed(source.events, boundary),
+        ...(eventsBeforeV58 !== undefined && { eventsBeforeV58 }),
+      },
     };
   }
 

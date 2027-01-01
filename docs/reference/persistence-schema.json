@@ -4,7 +4,7 @@
     {
       "key": "SessionHeader",
       "kind": "header",
-      "digest": "673b6e439bfb349c7bd14c2e5df813ce2bc89eeb6f3f81ef46a229bf79669ffd",
+      "digest": "69710938bf00149faf5717f7cf6309aeaf908413aff61b6d8403bc43326f9bdc",
       "schema": {
         "root": 0,
         "nodes": [
@@ -34,6 +34,11 @@
               {
                 "name": "embedOrigin",
                 "type": 8,
+                "optional": true
+              },
+              {
+                "name": "eventsBeforeV58",
+                "type": 7,
                 "optional": true
               },
               {
@@ -201,7 +206,7 @@
           },
           {
             "kind": "literal",
-            "value": 57
+            "value": 58
           }
         ]
       }
@@ -209,7 +214,7 @@
     {
       "key": "JsonlHeaderLine",
       "kind": "header",
-      "digest": "2b2d23697d3554f80f67d79b5dd1cabfa0fc03628b286013ac1af7ece4556fbe",
+      "digest": "245fb09662bbd42e0d7d263283638f26e4a663cdf28389a3e5d8837d6331f2c0",
       "schema": {
         "root": 0,
         "nodes": [
@@ -239,6 +244,11 @@
               {
                 "name": "embedOrigin",
                 "type": 8,
+                "optional": true
+              },
+              {
+                "name": "eventsBeforeV58",
+                "type": 7,
                 "optional": true
               },
               {
@@ -441,7 +451,7 @@
           },
           {
             "kind": "literal",
-            "value": 57
+            "value": 58
           }
         ]
       }
@@ -3572,7 +3582,7 @@
       "kind": "event",
       "event": "interrupt/raised",
       "surface": false,
-      "digest": "57b3f3db0c978e9b8b1df770ee90d520df15558c438cc4ffbfbaf163c2e33ce5",
+      "digest": "b7bac3fd861e8d16568b15a14660d69c78466447df7192e908dc1c98ac68532d",
       "schema": {
         "root": 0,
         "nodes": [
@@ -3586,22 +3596,22 @@
               },
               {
                 "name": "ignorable",
-                "type": 3,
+                "type": 6,
                 "optional": true
               },
               {
                 "name": "seq",
-                "type": 4,
+                "type": 5,
                 "optional": false
               },
               {
                 "name": "time",
-                "type": 4,
+                "type": 5,
                 "optional": false
               },
               {
                 "name": "type",
-                "type": 5,
+                "type": 7,
                 "optional": false
               }
             ],
@@ -3614,6 +3624,11 @@
                 "name": "interruptId",
                 "type": 2,
                 "optional": false
+              },
+              {
+                "name": "outcome",
+                "type": 3,
+                "optional": true
               }
             ],
             "indices": []
@@ -3623,12 +3638,54 @@
             "type": "string"
           },
           {
-            "kind": "literal",
-            "value": true
+            "kind": "object",
+            "properties": [
+              {
+                "name": "current",
+                "type": 4,
+                "optional": false
+              },
+              {
+                "name": "question",
+                "type": 2,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "callId",
+                "type": 2,
+                "optional": false
+              },
+              {
+                "name": "child",
+                "type": 2,
+                "optional": true
+              },
+              {
+                "name": "seq",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "toolName",
+                "type": 2,
+                "optional": false
+              }
+            ],
+            "indices": []
           },
           {
             "kind": "primitive",
             "type": "number"
+          },
+          {
+            "kind": "literal",
+            "value": true
           },
           {
             "kind": "literal",
@@ -5916,6 +5973,165 @@
       }
     },
     {
+      "key": "event:tool/outcome-choice",
+      "kind": "event",
+      "event": "tool/outcome-choice",
+      "surface": false,
+      "digest": "0d55504c174cd3bbdf32792501a75ade03b80c2ad9310bfd3eac919b6d52fa28",
+      "schema": {
+        "root": 0,
+        "nodes": [
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "data",
+                "type": 1,
+                "optional": false
+              },
+              {
+                "name": "ignorable",
+                "type": 11,
+                "optional": true
+              },
+              {
+                "name": "seq",
+                "type": 8,
+                "optional": false
+              },
+              {
+                "name": "time",
+                "type": 8,
+                "optional": false
+              },
+              {
+                "name": "type",
+                "type": 12,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "choice",
+                "type": 2,
+                "optional": false
+              },
+              {
+                "name": "current",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "interruptId",
+                "type": 7,
+                "optional": false
+              },
+              {
+                "name": "question",
+                "type": 7,
+                "optional": false
+              },
+              {
+                "name": "unknown",
+                "type": 9,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "union",
+            "types": [
+              3,
+              4,
+              5
+            ]
+          },
+          {
+            "kind": "literal",
+            "value": "done"
+          },
+          {
+            "kind": "literal",
+            "value": "redo"
+          },
+          {
+            "kind": "literal",
+            "value": "stop"
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "callId",
+                "type": 7,
+                "optional": false
+              },
+              {
+                "name": "child",
+                "type": 7,
+                "optional": true
+              },
+              {
+                "name": "seq",
+                "type": 8,
+                "optional": false
+              },
+              {
+                "name": "toolName",
+                "type": 7,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "primitive",
+            "type": "string"
+          },
+          {
+            "kind": "primitive",
+            "type": "number"
+          },
+          {
+            "kind": "union",
+            "types": [
+              6,
+              10
+            ]
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "child",
+                "type": 7,
+                "optional": false
+              },
+              {
+                "name": "unreadable",
+                "type": 11,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "literal",
+            "value": true
+          },
+          {
+            "kind": "literal",
+            "value": "tool/outcome-choice"
+          }
+        ]
+      }
+    },
+    {
       "key": "event:tool/result",
       "kind": "event",
       "event": "tool/result",
@@ -8058,6 +8274,13 @@
       ]
     },
     {
+      "digest": "0d55504c174cd3bbdf32792501a75ade03b80c2ad9310bfd3eac919b6d52fa28",
+      "names": [],
+      "sources": [
+        "harness/packages/nexus-core/src/session-log.ts"
+      ]
+    },
+    {
       "digest": "103dc14ad4179a892386a0b3a7e4ee80672501b55d4cd8482d726f5739ea2518",
       "names": [],
       "sources": [
@@ -8229,6 +8452,15 @@
       ]
     },
     {
+      "digest": "245fb09662bbd42e0d7d263283638f26e4a663cdf28389a3e5d8837d6331f2c0",
+      "names": [
+        "harness/apps/harness/src/jsonl-session-store.ts#JsonlHeaderLine"
+      ],
+      "sources": [
+        "harness/apps/harness/src/jsonl-session-store.ts"
+      ]
+    },
+    {
       "digest": "2500131064c9ff003d1a5af95675994340b4ac5f3e1ca567dcd109010f86e255",
       "names": [],
       "sources": []
@@ -8283,15 +8515,6 @@
       ],
       "sources": [
         "harness/packages/nexus-wire/src/turn-labels.ts"
-      ]
-    },
-    {
-      "digest": "2b2d23697d3554f80f67d79b5dd1cabfa0fc03628b286013ac1af7ece4556fbe",
-      "names": [
-        "harness/apps/harness/src/jsonl-session-store.ts#JsonlHeaderLine"
-      ],
-      "sources": [
-        "harness/apps/harness/src/jsonl-session-store.ts"
       ]
     },
     {
@@ -8578,17 +8801,19 @@
       "sources": []
     },
     {
+      "digest": "4ee11219a511a72aae440c179ab812f8c1a7e478f1597c625b6161904bd6d1c3",
+      "names": [],
+      "sources": [
+        "harness/packages/nexus-core/src/session-log.ts"
+      ]
+    },
+    {
       "digest": "4f5007d2c1d4d00198e8a57bf880ea32fe82b0d3ef1ee8b9ee1cd7dcb850977b",
       "names": [],
       "sources": []
     },
     {
       "digest": "51abcab29fcc4b42b1a867dcb3eab55b6243678ab480f4d0d4680b21b369d9ea",
-      "names": [],
-      "sources": []
-    },
-    {
-      "digest": "51acafe11417fada4bb834419ec0a900b0aff1e130640eb8209ad1f65c049eef",
       "names": [],
       "sources": []
     },
@@ -8612,6 +8837,15 @@
     {
       "digest": "538e8474f6b59eea70bf4b80e18c13cbb910e2924575a7e5506684966a573000",
       "names": [],
+      "sources": [
+        "harness/packages/nexus-core/src/session-log.ts"
+      ]
+    },
+    {
+      "digest": "544dea51a1ac1d77affa77ec520cae9cbddfb71aad0d99cb12bc62b5cf5c297a",
+      "names": [
+        "harness/packages/nexus-core/src/session-log.ts#OutcomeChoice"
+      ],
       "sources": [
         "harness/packages/nexus-core/src/session-log.ts"
       ]
@@ -8662,13 +8896,6 @@
       "digest": "57939ca31b5d5b22ed19521978c15fffd9ec9e921cbe7896248728e0da9aa3dc",
       "names": [],
       "sources": []
-    },
-    {
-      "digest": "57b3f3db0c978e9b8b1df770ee90d520df15558c438cc4ffbfbaf163c2e33ce5",
-      "names": [],
-      "sources": [
-        "harness/packages/nexus-core/src/session-log.ts"
-      ]
     },
     {
       "digest": "588bc1ee8dca485a147595467dae2381988741448b6f3238caa683bbb4c56aa6",
@@ -8761,6 +8988,15 @@
       "sources": []
     },
     {
+      "digest": "5fa53cfdfcc47b1573bab8cf7e4fe9ba43ed56a1de9ddee05b51b5b4f2a02a09",
+      "names": [
+        "harness/packages/nexus-core/src/session-log.ts#UnreadableLogRef"
+      ],
+      "sources": [
+        "harness/packages/nexus-core/src/session-log.ts"
+      ]
+    },
+    {
       "digest": "5fb5500235067a89aa14b394e4c08c8894b839a7e8e359c964edbf9ef920185e",
       "names": [],
       "sources": [
@@ -8818,15 +9054,6 @@
       ]
     },
     {
-      "digest": "673b6e439bfb349c7bd14c2e5df813ce2bc89eeb6f3f81ef46a229bf79669ffd",
-      "names": [
-        "harness/packages/nexus-core/src/session-store.ts#StoredSessionHeader"
-      ],
-      "sources": [
-        "harness/packages/nexus-core/src/session-store.ts"
-      ]
-    },
-    {
       "digest": "67a5d3e4f7ef1db7980ddbe236264bb094e34ba15e235098da5981f0e6043908",
       "names": [],
       "sources": [
@@ -8850,6 +9077,15 @@
       ],
       "sources": [
         "harness/packages/nexus-core/src/feedback.ts"
+      ]
+    },
+    {
+      "digest": "69710938bf00149faf5717f7cf6309aeaf908413aff61b6d8403bc43326f9bdc",
+      "names": [
+        "harness/packages/nexus-core/src/session-store.ts#StoredSessionHeader"
+      ],
+      "sources": [
+        "harness/packages/nexus-core/src/session-store.ts"
       ]
     },
     {
@@ -8920,6 +9156,15 @@
       ]
     },
     {
+      "digest": "6e41ecaa0d750b08e9d290aa7c01f277c837494e858c5d50152ec54e447a8252",
+      "names": [
+        "harness/packages/nexus-core/src/session-log.ts#LoggedCallRef"
+      ],
+      "sources": [
+        "harness/packages/nexus-core/src/session-log.ts"
+      ]
+    },
+    {
       "digest": "6ed77328fd6cc0f04bf2a981bd5b8b49739ef1848565c3567bb934415195da2a",
       "names": [
         "harness/packages/nexus-core/src/goal.ts#GoalChangeMeta"
@@ -8956,6 +9201,11 @@
       "sources": [
         "harness/packages/nexus-core/src/session-log.ts"
       ]
+    },
+    {
+      "digest": "74495ccc7dcfc93064b38b8ab312db24306bf09245947fa282535c534008bd5d",
+      "names": [],
+      "sources": []
     },
     {
       "digest": "74585b8ee1364035461dc3731b81c779712f543d75d32786e79a708c72c6cc01",
@@ -9063,6 +9313,11 @@
     },
     {
       "digest": "807427631eda46344dd6ab12f0c449640100035b427afb17fd9251ffda31572a",
+      "names": [],
+      "sources": []
+    },
+    {
+      "digest": "80d87b63118956de3bf49d315d169a538a915fde377fb4a7b864d1d75299d048",
       "names": [],
       "sources": []
     },
@@ -9179,6 +9434,11 @@
       "sources": []
     },
     {
+      "digest": "888e1341b10475954118dbe4ed87a75922442341c23699de76cb09a55292917f",
+      "names": [],
+      "sources": []
+    },
+    {
       "digest": "88ad47fcdd4da4a60aac47c10a8969899054fce38b6b0c72d1c9b6e4f9aa94ee",
       "names": [],
       "sources": []
@@ -9191,6 +9451,11 @@
       "sources": [
         "harness/packages/nexus-core/src/session-store.ts"
       ]
+    },
+    {
+      "digest": "891d842d8f2223754d0730a71ee138db3b5a29f57ab6026576d66ff05f57412e",
+      "names": [],
+      "sources": []
     },
     {
       "digest": "893db4e2acbe252b07392f1bb2215930860ec862da7c776e9319905abdb1e6a3",
@@ -9584,6 +9849,13 @@
       ]
     },
     {
+      "digest": "b7bac3fd861e8d16568b15a14660d69c78466447df7192e908dc1c98ac68532d",
+      "names": [],
+      "sources": [
+        "harness/packages/nexus-core/src/session-log.ts"
+      ]
+    },
+    {
       "digest": "b9236851030931931f5684abb4ad03cb4b7164049ef05192601dc1a6772f1b15",
       "names": [],
       "sources": [
@@ -9630,6 +9902,11 @@
     },
     {
       "digest": "bb0e922e263197a85cecff36a7045242a0405f13b0d1ddf9c639e866a1ec7a63",
+      "names": [],
+      "sources": []
+    },
+    {
+      "digest": "bb5f8a0c02ecd2acfb1512c6b63ffddc03a03b9184625930a3e5d22c37f76dd0",
       "names": [],
       "sources": []
     },
@@ -9790,6 +10067,13 @@
       "digest": "c7ee8f1017af6672c2303b0a4792be88596ee93fa8f5051e563b17b783df91b1",
       "names": [],
       "sources": []
+    },
+    {
+      "digest": "c7fc3652c13e78270dfea1091eeccef5d9b7c1dc338fb724303dd275a7cbc5a9",
+      "names": [],
+      "sources": [
+        "harness/packages/nexus-core/src/session-log.ts"
+      ]
     },
     {
       "digest": "c824121fa8025504649c1aae7b0f00a87a7de37f8017184a9b3840c939826a53",
@@ -10006,6 +10290,11 @@
       "sources": []
     },
     {
+      "digest": "dd181c45821d7195e5dfab90b37280dd94f6951aff9695d50f9708faf97808aa",
+      "names": [],
+      "sources": []
+    },
+    {
       "digest": "dd7985a0b9663485f8076e3159b22ef07ee8feb927f4db06db69a82acf8f59a5",
       "names": [],
       "sources": []
@@ -10071,6 +10360,13 @@
     },
     {
       "digest": "e436ba3b86f7031927b102f4f361626674b71ed304910e4e8269c03e88530d25",
+      "names": [],
+      "sources": [
+        "harness/packages/nexus-core/src/session-log.ts"
+      ]
+    },
+    {
+      "digest": "e5a14c71c182d193a618ca4a3ce9f339d2359b6f07fd84fcb194a8af40b65721",
       "names": [],
       "sources": [
         "harness/packages/nexus-core/src/session-log.ts"
@@ -10265,13 +10561,6 @@
       "digest": "fd80fd9bef131b297ae6f19873a1b065123dd5cf782f250b60a3fb5039a789ea",
       "names": [],
       "sources": []
-    },
-    {
-      "digest": "fd8953f307c857b5b84b8a18eb8e457b288418e5ddaf2d258c488ba25920606e",
-      "names": [],
-      "sources": [
-        "harness/packages/nexus-core/src/session-log.ts"
-      ]
     },
     {
       "digest": "fdbac135052fcc5bc0ee95197a8faab1b1ec84eadd90feca06c168cca16c0ff0",

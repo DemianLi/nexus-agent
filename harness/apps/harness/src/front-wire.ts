@@ -119,34 +119,38 @@ interface ForwardedEmbedStream {
   close(): void;
 }
 
-/** 指令的 envelope id；讀不到是 `null`（錯誤回應照樣回得出去）。讀的是複本，原本那份還要轉送。 */
-async function envelopeId(request: Request, route: Route): Promise<number | null> {
-  if (route.kind !== 'command') return null;
-  try {
-    const body: unknown = await request.clone().json();
-    const id = (body as { id?: unknown } | null)?.id;
-    return typeof id === 'number' ? id : null;
-  } catch {
-    return null;
-  }
+interface CommandBody {
+  readonly text: string;
+  readonly parsed: { id?: unknown; method?: unknown; params?: unknown } | null;
 }
 
-async function approvedInterrupt(request: Request, route: Route): Promise<string | undefined> {
-  if (route.kind !== 'command' || route.method !== 'input.respond') return undefined;
+/** 指令的本文，讀的是複本，原本那份還要轉送；不是指令、讀不到或解不開是 `undefined`。 */
+async function commandBody(request: Request, route: Route): Promise<CommandBody | undefined> {
+  if (route.kind !== 'command') return undefined;
   try {
-    const body = (await request.clone().json()) as {
-      params?: {
-        interrupt_id?: unknown;
-        responses?: unknown;
-        response?: unknown;
-      };
-    } | null;
-    const params = body?.params;
-    if (typeof params?.interrupt_id !== 'string' || 'responses' in params) return undefined;
-    return firstDecisionType(params.response) === 'approve' ? params.interrupt_id : undefined;
+    const text = await request.clone().text();
+    return { text, parsed: JSON.parse(text) as CommandBody['parsed'] };
   } catch {
     return undefined;
   }
+}
+
+/** 指令的 envelope id；讀不到是 `null`（錯誤回應照樣回得出去）。 */
+function envelopeIdOf(body: CommandBody | undefined): number | null {
+  const id = body?.parsed?.id;
+  return typeof id === 'number' ? id : null;
+}
+
+async function envelopeId(request: Request, route: Route): Promise<number | null> {
+  return envelopeIdOf(await commandBody(request, route));
+}
+
+function approvedInterrupt(body: CommandBody | undefined, route: Route): string | undefined {
+  if (route.kind !== 'command' || route.method !== 'input.respond') return undefined;
+  const params = body?.parsed?.params as
+    { interrupt_id?: unknown; responses?: unknown; response?: unknown } | null | undefined;
+  if (typeof params?.interrupt_id !== 'string' || 'responses' in params) return undefined;
+  return firstDecisionType(params.response) === 'approve' ? params.interrupt_id : undefined;
 }
 
 interface UnknownOutcomeReply {
@@ -187,19 +191,13 @@ function cannotFit(text: string, params: unknown, threadId: string): boolean {
 }
 
 /** 這個請求是不是在回答「結果不明」。不是就 `undefined`；是而形狀不對、信封不對或編出來超過一框（監督行程會殺掉前台）就是 `invalid`。 */
-async function unknownOutcomeReply(
-  request: Request,
+function unknownOutcomeReply(
+  sent: CommandBody | undefined,
   route: Route,
-): Promise<UnknownOutcomeReply | 'invalid' | undefined> {
+): UnknownOutcomeReply | 'invalid' | undefined {
   if (route.kind !== 'command' || route.method !== 'input.respond') return undefined;
-  let text: string;
-  let body: { id?: unknown; method?: unknown; params?: unknown } | null;
-  try {
-    text = await request.clone().text();
-    body = JSON.parse(text) as typeof body;
-  } catch {
-    return undefined;
-  }
+  if (sent === undefined) return undefined;
+  const { text, parsed: body } = sent;
   if (!answersUnknownOutcome(body?.params)) return undefined;
   if (cannotFit(text, body?.params, route.threadId)) return 'invalid';
   const params = parseUnknownOutcomeParams(body?.params);
@@ -542,7 +540,6 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
     } catch (error) {
       if (signal.aborted) throw error;
       if (processGone(error)) forwarder.forget(socket);
-      else forwarder.dropIdle(socket);
       return undefined;
     }
   }
@@ -615,8 +612,9 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
     principal: WirePrincipal,
     embedded: boolean,
   ): Promise<Response> {
-    const id = await envelopeId(request, route);
-    const reply = await unknownOutcomeReply(request, route);
+    const body = await commandBody(request, route);
+    const id = envelopeIdOf(body);
+    const reply = unknownOutcomeReply(body, route);
     const notYours = (): Promise<Response | undefined> =>
       local.commandRefusal(route.threadId, id, principal, embedded);
     if (reply === 'invalid') {
@@ -657,8 +655,7 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
         return notRecorded(id, route.threadId, '選擇');
       }
     }
-    const approved =
-      options.recordApprovals === true ? await approvedInterrupt(request, route) : undefined;
+    const approved = options.recordApprovals === true ? approvedInterrupt(body, route) : undefined;
     if (approved !== undefined) {
       try {
         await supervisor.approve(route.threadId, approved, request.signal);
@@ -686,10 +683,9 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
       });
     } catch (error) {
       if (request.signal.aborted) throw error;
-      // 連不上（行程剛走、`down` 還沒到）才收掉整個 socket 的連線；其餘的錯只丟閒置的，同一條 thread 開著的下行不跟著斷。
+      // 連不上（行程剛走、`down` 還沒到）才切掉整個 socket 的連線；其餘的錯只斷這一條，同一條 thread 開著的下行不跟著斷。
       // 都回暫時性的錯，客戶端重試會再 `ensure` 一次。
       if (processGone(error)) forwarder.forget(outcome.socket);
-      else forwarder.dropIdle(outcome.socket);
       return json(
         errorResponse(id, 'unknown_error', `thread "${route.threadId}" 的對話行程連不上，請重試。`),
       );

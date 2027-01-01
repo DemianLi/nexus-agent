@@ -71,8 +71,13 @@ function sourceEvents(options: { thirdOpen?: boolean } = {}): SessionEvent[] {
   return [...log.events];
 }
 
-function cold(id: string, events: readonly SessionEvent[]): ColdStoredSession {
-  return { header: header(id), storedFormatVersion: SESSION_LOG_FORMAT_VERSION, events };
+function cold(
+  id: string,
+  events: readonly SessionEvent[],
+  stored: { readonly version?: number; readonly eventsBeforeV58?: number } = {},
+): ColdStoredSession {
+  const { version = SESSION_LOG_FORMAT_VERSION, ...before } = stored;
+  return { header: { ...header(id), ...before }, storedFormatVersion: version, events };
 }
 
 interface Rig {
@@ -292,6 +297,25 @@ describe('thread.fork', () => {
     expect(inheritedEventCount(fork.seed)).toBe(3);
     // 只有子 thread 在行程裡：冷的來源沒佔名額。
     expect(handler.threadCount()).toBe(1);
+  });
+
+  // 切在 m1 的前綴是 3 筆，切在 m2 的是 6 筆。
+  it.each([
+    ['冷的 v57 來源', { version: 57 }, 'm2', 6],
+    ['轉過的來源，切在界線前', { eventsBeforeV58: 4 }, 'm1', 3],
+    ['轉過的來源，切在界線後', { eventsBeforeV58: 4 }, 'm2', 4],
+    ['全新的 v58 來源', {}, 'm2', undefined],
+  ])('eventsBeforeV58：%s', async (_name, stored, messageId, expected) => {
+    for (const live of [false, true]) {
+      const { client, record } = rig({
+        ...(live && { seeds: { src: sourceEvents() } }),
+        readStoredThread: async (id) =>
+          id === 'src' ? cold('src', sourceEvents(), stored) : undefined,
+      });
+      if (live) await (await client.openEvents('src')).return?.(undefined);
+      await client.threadFork('src', messageId);
+      expect(record.forks[0]!.fork.eventsBeforeV58).toBe(expected);
+    }
   });
 
   it('判斷順序：沒落盤 not_supported → 參數 invalid_argument → 看不到 thread_not_found → 分不出去 fork_unavailable', async () => {

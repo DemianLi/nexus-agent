@@ -24,7 +24,7 @@ impl Root {
         let store = self.0.join("store");
         let session_dir = store.join(id);
         Layout {
-            log: session_dir.join("session.v57.jsonl"),
+            log: session_dir.join("session.v58.jsonl"),
             tombstone: store.join(format!("{id}.header.json")),
             session_dir,
             store_dir: store,
@@ -39,7 +39,7 @@ impl Drop for Root {
 }
 
 fn header(id: &str) -> Vec<u8> {
-    format!("{{\"type\":\"session\",\"version\":57,\"id\":\"{id}\",\"createdAt\":1}}\n")
+    format!("{{\"type\":\"session\",\"version\":58,\"id\":\"{id}\",\"createdAt\":1}}\n")
         .into_bytes()
 }
 
@@ -407,9 +407,9 @@ fn the_header_line_is_checked_before_anything_is_written() {
     for bad in [
         header("other"),
         b"{\"type\":\"session\",\"version\":55,\"id\":\"s\",\"createdAt\":1}\n".to_vec(),
-        b"{\"type\":\"session\",\"version\":57,\"id\":\"s\",\"createdAt\":1,\"x\":1}\n".to_vec(),
-        b"{\"version\":57,\"id\":\"s\",\"createdAt\":1}\n".to_vec(),
-        b"{\"type\":\"session\",\"version\":57,\"id\":\"s\",\"createdAt\":1}".to_vec(),
+        b"{\"type\":\"session\",\"version\":58,\"id\":\"s\",\"createdAt\":1,\"x\":1}\n".to_vec(),
+        b"{\"version\":58,\"id\":\"s\",\"createdAt\":1}\n".to_vec(),
+        b"{\"type\":\"session\",\"version\":58,\"id\":\"s\",\"createdAt\":1}".to_vec(),
     ] {
         assert!(matches!(
             Writer::create(layout.clone(), "s", &bad),
