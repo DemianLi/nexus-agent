@@ -141,6 +141,8 @@ mod cut {
         ("JSON，只用 ASCII，大寫", r#"FAKE\"a\\b/c d\u00E9-1-FAKE"#),
         ("網址 query 的短值", "q7x"),
     ];
+    /// 網址另帶 `mode=red`：這個短值的字也在佔位字串裡，不能打進已經遮過的那一段。
+    ///
     /// rmcp 留下主體的前幾個位元組。
     const KEPT: usize = 256;
     /// 這種錯誤裡，主體前面的最後幾個字。
@@ -181,7 +183,7 @@ mod cut {
             "serverName": name,
             "connection": {
                 "transport": "http",
-                "url": format!("http://127.0.0.1:{port}/mcp?v=q7x"),
+                "url": format!("http://127.0.0.1:{port}/mcp?v=q7x&mode=red"),
                 "headers": { "X-Key": format!("Key-{TRICKY}") },
                 "credentialHeaders": { "X-Key": "Key-" },
             },
@@ -316,8 +318,31 @@ mod cut {
         let site = Site::default();
         let mut station = Station::start();
         open(&mut station, server(site.start(), "fake"));
-        site.answers("tools/call", "<html>oops F".into());
-        assert_eq!(from_body(&call(&mut station, 2, "t")), "<html>oops F");
+        for (id, length) in [(2, 12), (3, 170), (4, 252)] {
+            let body = format!("{}F", ".".repeat(length - 1));
+            site.answers("tools/call", body.clone());
+            assert_eq!(from_body(&call(&mut station, id, "t")), body);
+        }
+    }
+
+    /// 4xx 的主體 rmcp 不截，再長也照原樣。
+    #[test]
+    fn 長的_403_主體_結尾碰巧是憑證的開頭_不遮() {
+        let base = handler(FakeMcp::with_tools(true, &["t"]), Arc::default());
+        let body = format!("{}F", ".".repeat(300));
+        let shown = body.clone();
+        let port = PlainServer::start(Arc::new(move |request: &Request| {
+            let message: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+            if message["method"] == "tools/call" {
+                return Response::new(403, "text/plain", shown.clone());
+            }
+            base(request)
+        }))
+        .port;
+        let mut station = Station::start();
+        open(&mut station, server(port, "fake"));
+        let text = call(&mut station, 2, "t");
+        assert!(text.ends_with(&body), "{text}");
     }
 }
 
@@ -458,6 +483,29 @@ mod http {
         assert!(warning.contains("timed out"), "{warning}");
         assert_redacted(&warning);
         assert_redacted(&line);
+    }
+
+    /// 指引太長的那一句只有上限的數字：跟網址 query 的值同一個字時照樣遮。指引本身（含憑證）不在裡面。
+    #[test]
+    fn 指引太長_回的原因與日誌都遮() {
+        let fake = FakeMcp {
+            instructions: Some(CREDENTIAL.repeat(10)),
+            ..FakeMcp::with_tools(true, &["t"])
+        };
+        let port = PlainServer::start(handler(fake, Arc::default())).port;
+        let mut station = Station::start();
+        let connection = json!({
+            "transport": "http",
+            "url": format!("http://127.0.0.1:{port}/mcp?limit=64"),
+            "headers": { "X-Key": CREDENTIAL },
+            "credentialHeaders": { "X-Key": "" },
+        });
+        let long = json!({ "connection": connection, "maxInstructionBytes": 64 });
+        let (warning, line) = open_failing(&mut station, 1, server(port, "long", long));
+        for text in [&warning, &line] {
+            assert!(text.contains("maxInstructionBytes ([redacted])"), "{text}");
+            assert_redacted(text);
+        }
     }
 
     /// 監督者自己的句子（斷線、重試、放棄、停用、收池）只有名字與次數；同一段期間 server 一直回顯憑證。

@@ -3653,6 +3653,106 @@ done
             }
         }
 
+        /// 代理把帳密寫在 rmcp 截短主體的切口上，逐一試每個位置：切口的遮蔽也要認得代理的帳密，不只 server 自己的值。
+        #[test]
+        fn 代理帳密落在截短的切口上_不露出任何一段() {
+            // rmcp 留下主體的前幾個位元組。
+            const KEPT: usize = 256;
+            const SHOWN: [&str; 4] = [
+                "nexus%40FAKE-user",
+                "FAKE%2Fproxy-pass",
+                "nexus@FAKE-user",
+                "FAKE/proxy-pass",
+            ];
+            let base = handler(FakeMcp::with_tools(true, &["a"]), Arc::default());
+            let proxy = PlainServer::start(Arc::new(move |request: &Request| {
+                let message: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+                if message["method"] != "tools/call" {
+                    return base(request);
+                }
+                let body = message["params"]["arguments"]["body"]
+                    .as_str()
+                    .expect("主體");
+                Response::new(200, "application/json", body)
+            }));
+            let config = json!({ "proxy": {
+                "httpProxy": format!("http://{}:{}@127.0.0.1:{}", SHOWN[0], SHOWN[1], proxy.port),
+                "noProxy": "",
+            } });
+            let (_host, socket) = host_with("mcp-proxy-cut", config);
+            let mut stream = connect(&socket);
+            open_with(&mut stream, 1, &at("http://up.nexus.test/mcp", json!({})));
+            let mut id = 1;
+            for shown in SHOWN {
+                for seen in 1..=shown.len() {
+                    id += 1;
+                    let pad = ".".repeat(KEPT - seen);
+                    let body = format!("{pad}{shown}{}", ".".repeat(50));
+                    call_tool(&mut stream, id, 1, "a", json!({ "body": body }));
+                    let (_, outcome) = read_pieces(&mut stream, id, |_| false);
+                    let summary = outcome.expect("要收尾").expect("以摘要收尾");
+                    let text = summary["failure"]["message"].as_str().expect("有原因");
+                    assert!(
+                        text.ends_with(&format!(": {pad}[redacted]")),
+                        "{shown}，切口之內有 {seen} 個位元組：{text}"
+                    );
+                }
+            }
+        }
+
+        /// `control`、`probe` 的參數不合，與不是物件的酬載：只講欄位與規則。
+        #[test]
+        fn control_與_probe_的參數不合_不帶請求裡的值() {
+            let (_host, socket) = host_as("mcp-control-fixed", Role::Front);
+            let mut stream = connect(&socket);
+            for (id, method, payload, needle) in [
+                (
+                    1,
+                    "control",
+                    json!({ "server": ["FAKE-server"] }),
+                    "server 要是字串",
+                ),
+                (
+                    2,
+                    "control",
+                    json!({ "server": "x", "action": "FAKE-action" }),
+                    "action 要是",
+                ),
+                (
+                    3,
+                    "control",
+                    json!({ "server": "x", "extra": "FAKE-extra" }),
+                    "不認得的欄位 extra",
+                ),
+                (
+                    4,
+                    "probe",
+                    json!({ "elicitation": "FAKE-flag" }),
+                    "elicitation 要是布林",
+                ),
+                (
+                    5,
+                    "probe",
+                    json!({ "extra": "FAKE-extra" }),
+                    "不認得的欄位 extra",
+                ),
+                (6, "probe", json!({}), "缺少 name"),
+                (
+                    7,
+                    "probe",
+                    json!({ "name": ["FAKE-name"] }),
+                    "name 要是字串",
+                ),
+                (8, "probe", json!(["FAKE-list"]), "payload 要是物件"),
+            ] {
+                call_to(&mut stream, id, SERVICE, method, &payload.to_string());
+                let (_, outcome) = read_pieces(&mut stream, id, |_| false);
+                let refused = outcome.expect("要收尾").expect_err(needle);
+                assert!(refused.message.contains(needle), "{refused:?}");
+                assert!(!refused.message.contains("FAKE-"), "{refused:?}");
+            }
+        }
+
         /// 宿主自己組的句子只講欄位、名字、路徑與編號：設定裡、憑證檔裡與請求裡的假憑證（都含 `FAKE-`）一個都不出現。
         #[test]
         fn 宿主自己組的句子不帶憑證值() {

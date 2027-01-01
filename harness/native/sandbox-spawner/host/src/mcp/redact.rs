@@ -61,9 +61,12 @@ impl Redactor {
         }
     }
 
-    /// 錯誤與診斷的文字：所有值都遮。
+    /// 錯誤與診斷的文字：所有值都遮。文字裡已經有的 [`PLACEHOLDER`]（[`Redactor::seal_cut`] 放的）算遮過的一段，
+    /// 短的值打不進它裡面。
     pub fn scrub_text(&self, text: &str) -> String {
-        replace_spans(text, &self.all())
+        let mut patterns = self.all();
+        patterns.push(PLACEHOLDER);
+        replace_spans(text, &patterns)
     }
 
     /// 上游先截短、宿主才拿到的錯誤文字（`text` 的結尾就是切口）：從切口上那個值的開頭起換成 [`PLACEHOLDER`]。

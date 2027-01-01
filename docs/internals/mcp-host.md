@@ -369,7 +369,7 @@ HTTP 非 2xx 的主體另有 64 KiB 的上限，由 rmcp 固定。超過時照 r
 | instructions | `Shared::redact_text` |
 | 錯誤 | `Shared::scrub` |
 
-rmcp 解不開 2xx 的 JSON 回應時，只把主體的前 256 個位元組放進錯誤，切口上可能是半個憑證。包住 rmcp 客戶端的那一層先把切口上的開頭換成 `[redacted]`，其餘的照上表遮。
+rmcp 解不開 2xx 的 JSON 回應時，只把主體的前 256 個位元組放進錯誤，切口上可能是半個憑證。包住 rmcp 客戶端的那一層先把切口上的開頭換成 `[redacted]`，其餘的照上表遮。主體到 253 個位元組就當成可能截過；別種錯誤的主體不截，也不動。
 
 物件的鍵、工具的 `name`、值是字串的 `uri` 和 `uriTemplate` 不遮，遮了就叫不動。規則見[受管憑證檔](credentials-file.md)的〈MCP 憑證值的遮蔽〉。
 

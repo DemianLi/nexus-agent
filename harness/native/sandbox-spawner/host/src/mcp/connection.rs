@@ -231,14 +231,24 @@ fn after_redirect(
 /// rmcp 3.9.0 解不開 2xx 的 JSON 主體時，只把主體的前 256 個位元組放進錯誤，切在字元邊界上，所以最少留 253 個。
 const CUT_BODY_MIN_BYTES: usize = 253;
 
+/// rmcp 3.9.0 解不開 2xx 的 JSON 主體時，[`StreamableHttpError::UnexpectedServerResponse`] 的開頭。
+/// 整句是 `could not parse JSON response as <型別>: <serde 的錯誤>: <主體>`。
+pub const UNPARSABLE: &str = "could not parse JSON response";
+
+/// 這一句帶的主體可能被 rmcp 截過。serde 的錯誤裡若也有 `: `，量到的比主體長，多封不會少封。
+fn body_may_be_cut(text: &str) -> bool {
+    text.strip_prefix(UNPARSABLE)
+        .and_then(|rest| rest.splitn(3, ": ").nth(2))
+        .is_some_and(|body| body.len() >= CUT_BODY_MIN_BYTES)
+}
+
 /// 主體被 rmcp 截短的錯誤，切口上可能是半個憑證值。這裡是切口還在文字結尾的最後一處：再往外，別的字會接上去。
-/// 短於 [`CUT_BODY_MIN_BYTES`] 的一定沒截過，不動。
 fn seal_cut_body(
     err: StreamableHttpError<reqwest::Error>,
     redactor: &Redactor,
 ) -> StreamableHttpError<reqwest::Error> {
     match err {
-        StreamableHttpError::UnexpectedServerResponse(text) if text.len() >= CUT_BODY_MIN_BYTES => {
+        StreamableHttpError::UnexpectedServerResponse(text) if body_may_be_cut(&text) => {
             StreamableHttpError::UnexpectedServerResponse(redactor.seal_cut(&text).into())
         }
         err => err,
