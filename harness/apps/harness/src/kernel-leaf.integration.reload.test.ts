@@ -664,16 +664,14 @@ describe.skipIf(BIN === undefined)(
         expect(() => auditStartupEntries(back, { live: false })).not.toThrow();
       });
 
-      /** 記錄現況：提供者不是這一次才拿掉的，缺它的新列照舊讓整份退回。 */
-      it('重啟之後第一次送的清單就缺提供者：整份退回', async () => {
+      it('重啟之後第一次送的清單就缺提供者：只少依賴它的那一列，其餘照掛', async () => {
         const one = await boot();
         const list = await one.list(withoutProvider(RELOAD_PICKY_ID));
-        expect(list.dropped.map((row) => row.id)).toEqual([
-          RELOAD_STALL_ID,
-          RELOAD_ROW_ID,
-          RELOAD_PICKY_ID,
+        expect(list.dropped).toMatchObject([
+          { id: RELOAD_PICKY_ID, stage: 'requires', missing: ['kernelGreeter'] },
         ]);
-        expect(list.dropped[0]?.message).toContain(`沒有穩定成 ACTIVE：${RELOAD_PICKY_ID}`);
+        expect(list.dropped[0]?.message).toBe('缺服務 kernelGreeter');
+        expect(registered(one, RELOAD_ROW_ID).tools).toEqual([reloadTool('x')]);
       });
     });
 

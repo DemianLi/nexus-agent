@@ -79,8 +79,11 @@ describe('noteDropped 回的「新掉」', () => {
     const { reading } = await reader();
     const list = await reading.read();
     const drop = dropOf(list, 'todo');
-    expect([...reading.noteAssemblyFailure([drop])]).toEqual(['todo']);
-    expect([...reading.noteAssemblyFailure([drop])]).toEqual([]);
+    const failed = [
+      { id: 'todo', module: '@nexus/plugin-todo', stage: 'apply', message: 'x' },
+    ] as const;
+    expect([...(await reading.noteAssemblyFailure(list, failed))]).toEqual(['todo']);
+    expect([...(await reading.noteAssemblyFailure(list, failed))]).toEqual([]);
     // 失敗那一次沒走完組裝，其餘的列掛沒掛上不知道，不會因此把 todo 記成掛上。
     expect([...reading.noteDropped(list, [drop])]).toEqual([]);
   });

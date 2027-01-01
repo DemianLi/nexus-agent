@@ -676,6 +676,7 @@ export class PluginTree implements FunctionPluginHost {
         kind: 'dropped',
         stage: 'requires',
         message: `等不到 ${missing.join('、') || '（不明）'}`,
+        missing,
       };
     }
     return {

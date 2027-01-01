@@ -14,6 +14,7 @@
  *
  * - **必掛的列掉了，只讓這一條 thread 建不起來**：拋跟啟動那一次同一種 `StartupError`，伺服器照常，下一條再讀一次。
  *   不沿用上一份讀得起來的清單：那會讓「改壞了」靜靜不生效。
+ * - **組 thread 時才掉、又擋得住工具的列**：啟動試組掉了照樣起來，之後每一條 thread 都再組裝它一次，掉了那條就建不起來。
  * - **可少掛的列，同一列的設定沒變就一直算沒掛**：啟動試組掉了的列、讀清單時掉了的列，都以「列 id 加那一列疊完的宣告」
  *   記成已知，不每條 thread 重試、各印一次——同啟動那一段的性質。那一列的宣告一改，下一條 thread 就重新試它；重試又
  *   掉了，新的宣告也記成已知（{@link ThreadPluginReader.noteDropped}），讀清單時新掉的列在伺服器日誌記一次；
@@ -70,9 +71,11 @@ import {
   withVariant,
   type LiveRowBinding,
 } from './plugin-live-versions.js';
+import { KERNEL_HOST_SERVICES } from './kernel-tree.js';
 import { buildPluginSnapshot, mcpDigestAt } from './plugin-snapshot.js';
 import type { PluginSnapshot, SnapshotSource } from './plugin-snapshot.js';
 import { rowKey, snapshotOf, snapshotsDiffer } from './plugin-row-state.js';
+import type { RowGap, RowGaps } from './row-gaps.js';
 import {
   auditStartupEntries,
   describeDrop,
@@ -118,7 +121,7 @@ export interface ThreadPluginListOptions {
   /**
    * 啟動試組掉了的列（`assemblyDropsOf(startup, trial.dropped)`），帶著掉在哪一步。省略時對照快照把它們記成 `apply`。
    */
-  readonly trialDrops?: readonly (Pick<StartupDrop, 'id' | 'stage'> & {
+  readonly trialDrops?: readonly (Pick<StartupDrop, 'id' | 'stage' | 'fatal'> & {
     readonly message?: string;
   })[];
   /**
@@ -132,6 +135,10 @@ export interface ThreadPluginListOptions {
    * **不拋**：寫不出來不能讓一條 thread 建不起來，由實作自己吞掉並記日誌。省略就不算。
    */
   readonly publishSnapshot?: (snapshot: PluginSnapshot) => Promise<void> | void;
+  /** 對話行程用：每讀一次清單，把缺服務的與內核不收的整份交出去（沒有就是空的），由前台講。 */
+  readonly onGaps?: (gaps: readonly RowGap[]) => void;
+  /** 前台用：缺服務的列哪些講過，跟 {@link onGaps} 交來的共用一份。 */
+  readonly toldGaps?: RowGaps;
   /** serve 實際跑在組合模式：對照快照把改過的 MCP 列記成待重啟。 */
   readonly composition?: boolean;
   /** 算快照用的時間，測試給固定的。省略即現在。 */
@@ -185,12 +192,16 @@ export interface ThreadPluginReader {
    * 組裝**失敗**（不能少掛的列掉了、拋之前）：算新掉的並記下它們掉了。
    *
    * 跟 {@link noteDropped} 分開：組裝沒走完，其餘的列掛沒掛上不知道，所以只改掉了的那幾列；也不動「已知組裝掉了」
-   * 的重試記憶（重試的行為不改）。
+   * 的重試記憶（重試的行為不改）。啟動試組掉過的列另外記成現在會擋對話，並重寫一次對照快照。
    *
-   * @param dropped - `AssemblyDropError.dropped`。
+   * @param list - 這一條用的那份（{@link read} 的回傳）。
+   * @param dropped - `AssemblyDropError.dropped` 換成的 `assemblyDropsOf`。
    * @returns 這一次新掉的列 id。
    */
-  noteAssemblyFailure(dropped: readonly AssemblyDropInput[]): ReadonlySet<string>;
+  noteAssemblyFailure(
+    list: ThreadPluginList,
+    dropped: readonly StartupDrop[],
+  ): Promise<ReadonlySet<string>>;
   /**
    * 「已儲存 vs 執行中」的對照。啟動時呼叫不帶引數：已儲存的就是啟動那一份，每一列都是 `same`。
    *
@@ -261,6 +272,16 @@ function toldKey(loaded: LoadedPluginConfig, drop: StartupDrop): string {
   return drop.stage === 'requires' ? `${key}\n${drop.message}` : key;
 }
 
+const KERNEL_HOST_SERVICE_IDS: ReadonlySet<string> = new Set(
+  KERNEL_HOST_SERVICES.map(({ name }) => name),
+);
+
+function gapsOf(dropped: readonly StartupDrop[]): readonly RowGap[] {
+  return dropped
+    .filter(({ missing, refused }) => missing !== undefined || refused === true)
+    .map(({ id, missing }) => ({ id, services: missing ?? [] }));
+}
+
 /** `single` 下「已儲存，待重啟」講的生效時機。 */
 const SINGLE_STARTUP_READ_EFFECT = '這一列在啟動時讀一次，新對話照舊用啟動時的值';
 
@@ -275,6 +296,9 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
   // 讀清單時掉的列由 `loadDefaultPlugins` 自己標成停用，這裡只管講不講：`told` 是上一次讀清單掉了的那幾列（{@link toldKey}）。
   // 試組在組裝時才掉的（`knownAssembly`）要這裡標成停用，以後的 thread 才不重試。
   let told = new Set(startup.dropped.map((drop) => toldKey(startup, drop)));
+  for (const { id, missing } of startup.dropped) {
+    if (missing !== undefined) options.toldGaps?.claim(id, missing);
+  }
   const knownAssembly = new Set<string>();
   // **掉在 `requires` 的那幾格當時紀錄裡最新一筆被接受的 `seq`**：鍵同 `knownAssembly`（列 id 加宣告），沒有那一格
   // 的就是掉在別的階段（`module`、`config`、`apply`），宣告不變就一直算沒掛。有那一格的，讀清單時紀錄裡最新被接受的
@@ -282,12 +306,19 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
   const requiresSeq = new Map<string, number | null>();
   // 啟動試組掉過的列 id：只有它們重試又掉時記新的宣告。
   const assemblyIds = new Set<string>();
+  // **現在會擋對話的列**，鍵是列 id 加宣告：組裝失敗就記那一條讀到的那一格，組裝成功而它掛上了就拿掉。
+  // 不當成已知，每條 thread 都再組裝它一次。只收啟動試組掉過的列（`assemblyIds`）。
+  const closing = new Set<string>();
   const trialDropById = new Map((options.trialDrops ?? []).map((drop) => [drop.id, drop]));
   for (const entry of options.trialDropped) {
     const id = startup.rows.get(entry)?.id;
     if (id === undefined) continue;
     assemblyIds.add(id);
     const key = rowKey(startup, id);
+    if (trialDropById.get(id)?.fatal === true) {
+      closing.add(key);
+      continue;
+    }
     knownAssembly.add(key);
     if (trialDropById.get(id)?.stage === 'requires') requiresSeq.set(key, startup.acceptedSeq);
   }
@@ -384,7 +415,8 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
     const drops = loaded.dropped.map(({ id, stage }) => ({ id, stage }));
     for (const entry of plugins) {
       const row = loaded.rows.get(entry);
-      if (row === undefined || entry.disabled !== true || droppedIds.has(row.id)) continue;
+      if (row === undefined || droppedIds.has(row.id)) continue;
+      if (entry.disabled !== true && !closing.has(rowKey(loaded, row.id))) continue;
       const declared = loaded.entries.find((candidate) => candidate.id === row.id);
       if (declared?.disabled === true) continue;
       const stage = assemblyStage.get(rowKey(loaded, row.id));
@@ -449,13 +481,27 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
     }
     await options.publishSnapshot?.(snapshotFor(saved));
   }
+  /** 前台要講的那一份：只留對話裡也缺、而且還沒講過的服務；沒有要講的是 `undefined`。沒有共用那一份時原樣。 */
+  function untoldOf(drop: StartupDrop): StartupDrop | undefined {
+    const { missing } = drop;
+    if (missing === undefined || options.toldGaps === undefined) return drop;
+    // 前台的樹上沒有只有內核給的服務（例如 `memory`），對話裡有。
+    const inThreads = missing.filter(
+      (service) => options.composition !== true || !KERNEL_HOST_SERVICE_IDS.has(service),
+    );
+    const fresh = options.toldGaps.claim(drop.id, inThreads);
+    if (fresh.length === 0) return undefined;
+    return { ...drop, message: `等不到 ${fresh.join('、')}`, missing: fresh };
+  }
   /** 每讀一次清單叫一次：講跟上一次不一樣的掉法，並記下這一次的。這次沒掉的列不留，之後再掉會再講。 */
   function reportDrops(loaded: LoadedPluginConfig): void {
     const dropped = new Map(loaded.dropped.map((drop) => [toldKey(loaded, drop), drop]));
     for (const [key, drop] of dropped) {
       if (told.has(key)) continue;
+      const untold = untoldOf(drop);
+      if (untold === undefined) continue;
       const until = drop.stage === 'requires' ? '它或它依賴的列改了' : '它的設定改了';
-      logWarn(`[清單] 這一列沒掛上，之後的 thread 也不掛，直到${until}：${describeDrop(drop)}`);
+      logWarn(`[清單] 這一列沒掛上，之後的 thread 也不掛，直到${until}：${describeDrop(untold)}`);
     }
     told = new Set(dropped.keys());
   }
@@ -488,6 +534,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
   return {
     async read() {
       const loaded = await options.load(warn);
+      options.onGaps?.(gapsOf(loaded.dropped));
       try {
         auditStartupEntries(loaded, audit);
       } catch (error) {
@@ -635,15 +682,20 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
         const id = list.loaded.rows.get(entry)?.id;
         if (id === undefined || entry.disabled === true || droppedIds.has(id)) continue;
         lastResult.set(id, 'mounted');
+        closing.delete(rowKey(list.loaded, id));
       }
       return fresh;
     },
-    noteAssemblyFailure(dropped) {
-      const ids: string[] = [];
-      for (const { drop } of dropped) {
-        if (drop?.origin?.id !== undefined) ids.push(drop.origin.id);
+    async noteAssemblyFailure(list, dropped) {
+      for (const { id, stage } of dropped) {
+        if (!assemblyIds.has(id)) continue;
+        const key = rowKey(list.loaded, id);
+        closing.add(key);
+        assemblyStage.set(key, stage);
       }
-      return noteDroppedIds(ids);
+      const fresh = noteDroppedIds(dropped.map(({ id }) => id));
+      await options.publishSnapshot?.(snapshotFor(latestRead ?? list));
+      return fresh;
     },
     snapshot: snapshotFor,
   };

@@ -89,7 +89,7 @@ import { FIBER_STATE, missingServices } from '@nexus/sdk';
 
 import type { AssemblyDrop, AssemblyDropError } from './agent-factory.js';
 import { BUILTIN_ROW_IDS } from './builtin-rows.js';
-import { PluginConfigError } from './plugin-config.js';
+import { dropsWithoutClosing, PluginConfigError } from './plugin-config.js';
 import { ROW_RULES } from './plugin-row-rules.js';
 import type { IgnoredConfig, LoadedPluginConfig, StartupDrop } from './plugin-config.js';
 
@@ -164,7 +164,9 @@ export function optionalEntriesOf(
   const required = requiredIds(options);
   return new Set(
     [...loaded.rows]
-      .filter(([, row]) => !required.has(row.id) && row.fatal !== true)
+      .filter(
+        ([, row]) => !required.has(row.id) && (options.serveStartup === true || row.fatal !== true),
+      )
       .map(([entry]) => entry),
   );
 }
@@ -179,6 +181,8 @@ export function assemblyDropsOf(
     module: loaded.rows.get(entry)?.module ?? ASSEMBLY_POINT,
     stage: drop.stage,
     message: drop.message,
+    ...(loaded.rows.get(entry)?.fatal === true &&
+      !dropsWithoutClosing(entry, drop.cause) && { fatal: true as const }),
     entry,
   }));
 }

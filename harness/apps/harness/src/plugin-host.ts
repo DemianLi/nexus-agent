@@ -308,8 +308,6 @@ export type RowVerdict =
       readonly kind: 'active';
       /** 模型供應端那幾列提供的服務（{@link MODEL_ROW_SERVICES}）；別的列沒有這一格。不折進 thread，由組裝根建模型時讀。 */
       readonly modelServices?: ModelRowServices;
-      /** 這一列擋得住或藏得掉工具呼叫：組 thread 時掉了也不開對話。 */
-      readonly fatal?: true;
     } & RowContributions)
   | { readonly kind: 'off' }
   | {
@@ -317,6 +315,10 @@ export type RowVerdict =
       /** 對到 `startup-audit.ts` 的 stage：FAILED／缺席是 `apply`，PENDING（缺服務、契約不相容）是 `requires`。 */
       readonly stage: 'apply' | 'requires';
       readonly message: string;
+      /** 掉在等服務時缺的服務名。 */
+      readonly missing?: readonly string[];
+      /** 送進內核之前就被拒收（組合模式的樹才有）。 */
+      readonly refused?: true;
     };
 
 /** 一次同步之後每一列的結果。 */
