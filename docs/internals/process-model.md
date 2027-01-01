@@ -203,7 +203,18 @@ stdio 的 MCP server 由宿主起，不受這份限制，`TMPDIR` 跟 `serve` �
 - `sandbox/mode`、`approval/policy`、`permission/preset` 的值不在允許的範圍時，同樣整批不寫。`sandbox/mode` 和 `approval/policy` 的 `source` 只能沒有或是 `delegation`，帶 `delegation` 的 `approval/policy` 只能是 `never`，`preset` 要是非空字串。這裡不檢查 `preset` 有沒有在部署的組合表上。組合行程自己判斷核准時不看日誌裡的這些值。
 - 分叉的第一批裡抄來的核准，拿來源日誌同一個 `seq` 和 `id` 核對。裡面有 `allowed-once` 而來源讀不到時，分叉失敗。同一個 `id` 的 `approval/asked`，`seq`、`toolName`、`callId` 也要和來源相同。只比第一批。
 
-人按核准時，前台先經監督行程告訴組合行程，拿到「記到了」才把回答轉給對話行程。拿不到時回 `unknown_error`，回答沒有送出，重送就好。這一步不看 `--agent-loop`，拒絕和其他回答不經過它。
+人按核准時，前台先經監督行程告訴組合行程，拿到「記到了」才把回答轉給對話行程。拿不到時回 `unknown_error`，回答沒有送出，重送就好。這一步不看 `--agent-loop`，拒絕和其他回答不經過它，「結果不明」的回答例外。
+
+「結果不明」的回答（`input.respond` 的 `response.kind` 是 `unknown_outcome`）帶每一筆的選擇：已經完成、再做一次、停在這裡。三種都先問組合行程，第一份到的算數。現在還沒有地方會問這種問題，送來的一律是「沒有這個問題」。
+
+| 組合行程怎麼收 | 前台 |
+| --- | --- |
+| 第一份 | 轉給對話行程 |
+| 跟記下的那份一樣 | 也轉，第一次沒送到的才補得回來。對話行程已經沒有那顆中斷時，改回 `interrupt_already_answered` |
+| 別的答案先到了 | 不轉，回 `interrupt_already_answered`，`choices` 是先到的選擇 |
+| 沒有這個問題，或清單對不上 | 不轉，回 `no_such_interrupt` |
+
+形狀不對、或大到裝不進控制通道一框時回 `invalid_argument`，哪裡都不送。問不到組合行程時同核准，回 `unknown_error`。組合行程不寫會話日誌的部署，前台不問，一律回 `no_such_interrupt`。
 
 ## 插件樹的時限
 

@@ -156,7 +156,7 @@ export class Composition {
   async approve(interruptId: string): Promise<void> {
     const answered = (): number => this.reports.filter((type) => type === 'approved').length;
     const before = answered();
-    this.#send({ type: 'approve', request: before + 1, interruptId });
+    this.#send({ type: 'approve', request: before + 1, interruptId, answer: { kind: 'approval' } });
     await until(
       '組合行程的 approved',
       () => answered() > before,

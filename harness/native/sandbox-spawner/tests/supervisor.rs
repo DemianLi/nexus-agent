@@ -12,8 +12,8 @@ use common::temp_dir;
 use nexus_sandbox_spawner::protocol::{frame, take_frame};
 use nexus_sandbox_spawner::supervisor::sweep;
 use nexus_sandbox_spawner::supervisor_protocol::{
-    decode_front_event, encode_front_request, DeathCause, FrontEvent, FrontRequest, OpenMode,
-    FRONT_EXIT_START, PROTOCOL_VERSION,
+    decode_front_event, encode_front_request, Answer, Answered, Choice, DeathCause, FrontEvent,
+    FrontRequest, OpenMode, Receipt, UnknownOutcome, FRONT_EXIT_START, PROTOCOL_VERSION,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{ErrorKind, Read, Write};
@@ -365,6 +365,16 @@ impl Harness {
             request,
             thread_id: thread.as_bytes().to_vec(),
             interrupt_id: b"i-1".to_vec(),
+            answer: Answer::Approval,
+        });
+    }
+
+    fn answer(&mut self, request: u32, thread: &str, interrupt: &str, answer: &Answer) {
+        self.request(&FrontRequest::Approve {
+            request,
+            thread_id: thread.as_bytes().to_vec(),
+            interrupt_id: interrupt.as_bytes().to_vec(),
+            answer: answer.clone(),
         });
     }
 
@@ -4129,7 +4139,107 @@ fn down(thread: &[u8], cause: DeathCause) -> FrontEvent {
 }
 
 fn approved(request: u32, recorded: bool) -> FrontEvent {
-    FrontEvent::Approved { request, recorded }
+    let receipt = if recorded {
+        Receipt::Approval
+    } else {
+        Receipt::None
+    };
+    FrontEvent::Approved { request, receipt }
+}
+
+fn answers() -> Vec<Answered> {
+    let answered = |log: &[u8], seq, choice| Answered {
+        log: log.to_vec(),
+        seq,
+        choice,
+    };
+    vec![
+        answered(b"log-\xff", u64::MAX, Choice::Stop),
+        answered(b"", 0, Choice::Redo),
+        answered(b"b", 1 << 40, Choice::Done),
+    ]
+}
+
+fn unknown_outcome(question: &[u8]) -> Answer {
+    Answer::UnknownOutcome {
+        question: question.to_vec(),
+        answers: answers(),
+    }
+}
+
+fn receipt(request: u32, question: &[u8], result: UnknownOutcome) -> FrontEvent {
+    FrontEvent::Approved {
+        request,
+        receipt: Receipt::UnknownOutcome {
+            question: question.to_vec(),
+            result,
+        },
+    }
+}
+
+/// 假組合行程記下收到的內容，照中斷 id 回四種結果。
+#[test]
+fn an_unknown_outcome_answer_and_its_receipt_pass_through_unchanged() {
+    let mut h = Harness::start(Options {
+        composition: Some(example("fake_conversation")),
+        extra: vec![
+            "--composition-arg",
+            "--no-loop",
+            "--composition-arg",
+            "--no-register",
+        ],
+        ..Options::default()
+    });
+    h.ensure("a");
+    // 組合行程的 `hello` 到之前監督行程自己回 `none`；等到有人收為止。
+    let until = Instant::now() + WAIT;
+    while {
+        h.answer(0, "a", "stale", &unknown_outcome(b"q"));
+        h.event() != receipt(0, b"q", UnknownOutcome::Stale)
+    } {
+        assert!(Instant::now() < until, "組合行程一直沒收");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let results = [
+        ("recorded", UnknownOutcome::Recorded),
+        ("repeated", UnknownOutcome::Repeated),
+        (
+            "answered",
+            UnknownOutcome::Answered {
+                choices: vec![Choice::Stop, Choice::Redo, Choice::Done],
+            },
+        ),
+        ("stale", UnknownOutcome::Stale),
+    ];
+    for (request, (interrupt, result)) in (1..).zip(results) {
+        let question = format!("q-{interrupt}");
+        h.answer(
+            request,
+            "a",
+            interrupt,
+            &unknown_outcome(question.as_bytes()),
+        );
+        assert_eq!(h.event(), receipt(request, question.as_bytes(), result));
+    }
+    let seen = log(&h.dir.join("run/c1.sock"));
+    let expected = format!("answers {:?}", answers());
+    let got: Vec<&String> = seen.iter().filter(|l| l.starts_with("answers ")).collect();
+    assert!(
+        got.len() >= 5 && got.iter().all(|l| **l == expected),
+        "{seen:?}"
+    );
+}
+
+/// 真的組合行程沒開過題，一律 `stale`；沒有那條對話的組合行程，監督行程回 `none`。
+#[test]
+fn an_unknown_outcome_answer_nobody_asked_for_is_stale_or_none() {
+    let mut h = Harness::start(paired());
+    h.up("a");
+    let question = b"00112233445566778899aabbccddeeff";
+    h.answer(1, "a", "i-1", &unknown_outcome(question));
+    assert_eq!(h.event(), receipt(1, question, UnknownOutcome::Stale));
+    h.answer(2, "b", "i-1", &unknown_outcome(question));
+    assert_eq!(h.event(), approved(2, false));
 }
 
 #[test]

@@ -96,5 +96,5 @@ wire client 的寫法是 `subagentSend(thread, runId, text, { clientTimeZone })`
 ### 沒有請求編號的方法
 
 - `slash.run` 沒有請求編號。命令已經跑完、對話閒著時重送，命令會再執行一次。命令還在跑、或停在核准時重送，會被拒絕，`/goal pause` 例外。
-- `input.respond` 沒有請求編號。重送一個已經答過的核准，跟回答一個不存在的核准一樣，都回 `no_such_interrupt`。
+- `input.respond` 沒有請求編號。重送一個已經答過的核准，跟回答一個不存在的核准一樣，都回 `no_such_interrupt`。「結果不明」的回答例外：別人先答了，或同一份重送而對話已經往下走，回 `interrupt_already_answered`，多帶的 `choices` 是算數的那一份選擇，跟送來的 `answers` 同順序。只表示有人答了，不表示已經生效。
 - `subagent.send` 有選填的 `message_id`，但不拿來認重送。重送會再送一次。

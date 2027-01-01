@@ -237,6 +237,8 @@
 1. 監督行程交來的回條，代表人按了允許，帶中斷的 `id`。
 2. 葉子寫進會話日誌、同一個 `id` 的 `approval/asked`，工具名和 `callId` 要跟這次呼叫相同。
 
+「結果不明」的回答走同一條路，但不算回條，選了「再做一次」也不算（[`process-model.md`](process-model.md)〈核准〉）。
+
 兩樣誰先到都可以。組合行程不看葉子交的閘門規則，也不看 `approval_judge` 的結果。工具名的換算兩邊共用 `mcp-tool-name-vectors.json`。
 
 細則：

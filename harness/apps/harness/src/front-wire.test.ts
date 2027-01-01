@@ -32,11 +32,15 @@ import { SupervisorClient } from './supervisor-client.js';
 import {
   decodeFrontRequest,
   encodeFrontEvent,
+  encodeFrontRequest,
   frame,
+  MAX_FRAME,
   PROTOCOL_VERSION,
   takeFrames,
   type FrontEvent,
   type FrontRequest,
+  type Receipt,
+  type UnknownOutcomeResult,
 } from './supervisor-protocol.js';
 
 /** 監督行程一起來就送的那顆 `hello`。 */
@@ -903,19 +907,20 @@ describe('搜尋前請活著的對話行程排空（#2689）', () => {
 });
 
 describe('createFrontWireHandler 的核准', () => {
-  async function setup(recordApprovals = true) {
+  async function setup(recordApprovals = true, reply = '{}') {
     const bodies: string[] = [];
     const upstream = await conversation((request, response) => {
       let body = '';
       request.on('data', (chunk: Buffer) => (body += chunk.toString()));
       request.on('end', () => {
         bodies.push(body);
-        response.end('{}');
+        response.end(reply);
       });
     });
     const input = new PassThrough();
     const output = new PassThrough();
     let pending = Buffer.alloc(0);
+    const requests: FrontRequest['type'][] = [];
     const approvals: Extract<FrontRequest, { type: 'approve' }>[] = [];
     const emit = (event: FrontEvent) => input.write(frame(encodeFrontEvent(event)));
     output.on('data', (chunk: Buffer) => {
@@ -923,6 +928,7 @@ describe('createFrontWireHandler 的核准', () => {
       pending = Buffer.from(taken.rest);
       for (const payload of taken.frames) {
         const request = decodeFrontRequest(payload);
+        requests.push(request.type);
         if (request.type === 'ensure') {
           emit({ type: 'up', threadId: request.threadId, socket: upstream.socket });
         }
@@ -955,7 +961,7 @@ describe('createFrontWireHandler 的核准', () => {
     };
     const send = (method: string, params: unknown, signal?: AbortSignal) =>
       post(`commands/${method}`, JSON.stringify({ id: 7, method, params }), signal);
-    return { bodies, upstream, approvals, emit, post, send };
+    return { bodies, upstream, approvals, requests, emit, post, send };
   }
 
   const approve = { interrupt_id: 'i-1', response: { decisions: [{ type: 'approve' }] } };
@@ -967,7 +973,7 @@ describe('createFrontWireHandler 的核准', () => {
     expect(h.approvals[0]).toMatchObject({ threadId: 't1', interruptId: 'i-1' });
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(h.upstream.seen).toHaveLength(0);
-    h.emit({ type: 'approved', request: h.approvals[0]!.request, recorded: true });
+    h.emit({ type: 'approved', request: h.approvals[0]!.request, receipt: { kind: 'approval' } });
     expect((await sent.response).status).toBe(200);
     expect(h.bodies).toEqual([sent.body]);
   });
@@ -1025,12 +1031,190 @@ describe('createFrontWireHandler 的核准', () => {
     ['沒有 response', 'input.respond', { interrupt_id: 'i-1' }],
     ['interrupt_id 是數字', 'input.respond', { ...approve, interrupt_id: 5 }],
     ['別的指令', 'run.start', approve],
+    ['別的指令帶著結果不明的回答', 'run.start', { response: { kind: 'unknown_outcome' } }],
   ])('%s：直接轉送，不送核准', async (_name, method, params) => {
     const h = await setup();
     const sent = h.send(method, params);
     expect((await sent.response).status).toBe(200);
     expect(h.approvals).toEqual([]);
     expect(h.bodies).toEqual([sent.body]);
+  });
+
+  describe('「結果不明」的回答', () => {
+    const QUESTION = '00112233445566778899aabbccddeeff';
+    const answers = [
+      { log: 'a', seq: 3, choice: 'redo' },
+      { log: 'b', seq: 0, choice: 'stop' },
+    ];
+    const response = { kind: 'unknown_outcome', question: QUESTION, answers };
+    const params = { namespace: [], interrupt_id: 'i-1', response };
+    const GONE = JSON.stringify({ type: 'error', id: 7, error: 'no_such_interrupt', message: '' });
+    const ACCEPTED = JSON.stringify({ type: 'success', id: 7, result: {} });
+
+    const receipt = (result: UnknownOutcomeResult, question = QUESTION) =>
+      ({ kind: 'unknown-outcome', question, result }) as const;
+
+    /** 送一份、等監督行程收到、回這張回條；回客戶端拿到的本文。 */
+    async function answered(
+      h: Awaited<ReturnType<typeof setup>>,
+      result: Receipt,
+    ): Promise<{ readonly sent: string; readonly got: unknown }> {
+      const sent = h.send('input.respond', params);
+      await vi.waitFor(() => expect(h.approvals).toHaveLength(1));
+      h.emit({ type: 'approved', request: h.approvals[0]!.request, receipt: result });
+      return { sent: sent.body, got: await (await sent.response).json() };
+    }
+
+    it('recorded：拿到回條才轉送，本文原樣；對話行程的回應原樣回去', async () => {
+      const h = await setup(true, GONE);
+      const sent = h.send('input.respond', params);
+      await vi.waitFor(() => expect(h.approvals).toHaveLength(1));
+      expect(h.approvals[0]).toMatchObject({
+        threadId: 't1',
+        interruptId: 'i-1',
+        answer: { kind: 'unknown-outcome', question: QUESTION, answers },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(h.upstream.seen).toHaveLength(0);
+      h.emit({
+        type: 'approved',
+        request: h.approvals[0]!.request,
+        receipt: receipt({ type: 'recorded' }),
+      });
+      expect(await (await sent.response).text()).toBe(GONE);
+      expect(h.bodies).toEqual([sent.body]);
+      expect(h.approvals).toHaveLength(1);
+    });
+
+    it('repeated：也轉；對話行程收下就原樣回去', async () => {
+      const h = await setup(true, ACCEPTED);
+      const { sent, got } = await answered(h, receipt({ type: 'repeated' }));
+      expect(got).toEqual(JSON.parse(ACCEPTED));
+      expect(h.bodies).toEqual([sent]);
+    });
+
+    it('repeated 而對話行程已經沒有那顆中斷：換成 interrupt_already_answered，帶這份選擇', async () => {
+      const h = await setup(true, GONE);
+      const { sent, got } = await answered(h, receipt({ type: 'repeated' }));
+      expect(got).toMatchObject({
+        type: 'error',
+        id: 7,
+        error: 'interrupt_already_answered',
+        choices: ['redo', 'stop'],
+      });
+      expect(h.bodies).toEqual([sent]);
+    });
+
+    it('repeated 而對話行程回的不是 JSON：原樣回去', async () => {
+      const h = await setup(true, 'oops');
+      const sent = h.send('input.respond', params);
+      await vi.waitFor(() => expect(h.approvals).toHaveLength(1));
+      h.emit({
+        type: 'approved',
+        request: h.approvals[0]!.request,
+        receipt: receipt({ type: 'repeated' }),
+      });
+      expect(await (await sent.response).text()).toBe('oops');
+    });
+
+    it.each<[string, Receipt, object]>([
+      [
+        'answered',
+        receipt({ type: 'answered', choices: ['done', 'done'] }),
+        { error: 'interrupt_already_answered', choices: ['done', 'done'] },
+      ],
+      ['stale', receipt({ type: 'stale' }), { error: 'no_such_interrupt' }],
+      ['none', { kind: 'none' }, { error: 'unknown_error' }],
+    ])('%s：不轉送', async (_name, result, expected) => {
+      const h = await setup();
+      const { got } = await answered(h, result);
+      expect(got).toMatchObject({ type: 'error', id: 7, ...expected });
+      expect(h.upstream.seen).toHaveLength(0);
+    });
+
+    it('等回條時行程結束：回可重試的錯，不轉送', async () => {
+      const h = await setup();
+      const sent = h.send('input.respond', params);
+      await vi.waitFor(() => expect(h.approvals).toHaveLength(1));
+      h.emit({ type: 'down', threadId: 't1', cause: 'crash' });
+      expect(await (await sent.response).json()).toMatchObject({ id: 7, error: 'unknown_error' });
+      expect(h.upstream.seen).toHaveLength(0);
+    });
+
+    it('等回條時請求中止：照中止的原因丟出去，不轉送', async () => {
+      const h = await setup();
+      const controller = new AbortController();
+      const sent = h.send('input.respond', params, controller.signal);
+      await vi.waitFor(() => expect(h.approvals).toHaveLength(1));
+      const rejected = expect(sent.response).rejects.toThrow('client gone');
+      controller.abort(new Error('client gone'));
+      await rejected;
+      expect(h.upstream.seen).toHaveLength(0);
+    });
+
+    it('沒開 recordApprovals：回 no_such_interrupt，監督行程與對話行程都沒收到', async () => {
+      const h = await setup(false);
+      const sent = h.send('input.respond', params);
+      expect(await (await sent.response).json()).toMatchObject({
+        id: 7,
+        error: 'no_such_interrupt',
+      });
+      expect(h.requests).toEqual(['hello']);
+      expect(h.upstream.seen).toHaveLength(0);
+    });
+
+    const change = (part: object) => ({
+      ...params,
+      response: { ...response, answers: [{ ...answers[0], ...part }] },
+    });
+    const body = (value: object) =>
+      JSON.stringify({ id: 7, method: 'input.respond', params, ...value });
+    it.each([
+      ['seq 是負數', body({ params: change({ seq: -1 }) })],
+      ['seq 是小數', body({ params: change({ seq: 0.5 }) })],
+      ['seq 過大', body({ params: change({ seq: 2 ** 53 }) })],
+      ['不認得的選項', body({ params: change({ choice: 'approve' }) })],
+      ['空清單', body({ params: { ...params, response: { ...response, answers: [] } } })],
+      ['多的鍵', body({ params: change({ callId: 'c' }) })],
+      ['帶著批次形', body({ params: { ...params, responses: [] } })],
+      ['interrupt_id 是數字', body({ params: { ...params, interrupt_id: 5 } })],
+      ['只有 kind', body({ params: { response: { kind: 'unknown_outcome' } } })],
+      ['超過一框', body({ params: change({ log: 'x'.repeat(MAX_FRAME) }) })],
+      ['封包的 method 不合', body({ method: 'run.start' })],
+      ['封包的 id 不是數字', body({ id: 'x' })],
+    ])('%s：回 invalid_argument，監督行程與對話行程都沒收到', async (_name, text) => {
+      const h = await setup();
+      const sent = h.post('commands/input.respond', text);
+      expect(await (await sent.response).json()).toMatchObject({
+        type: 'error',
+        error: 'invalid_argument',
+      });
+      expect(h.requests).toEqual(['hello']);
+      expect(h.upstream.seen).toHaveLength(0);
+    });
+
+    it('剛好一框的照送', async () => {
+      const h = await setup();
+      const size = (log: string) =>
+        encodeFrontRequest({
+          type: 'approve',
+          request: 1,
+          threadId: 't1',
+          interruptId: 'i-1',
+          answer: {
+            kind: 'unknown-outcome',
+            question: QUESTION,
+            answers: [{ log, seq: 3, choice: 'redo' }],
+          },
+        }).length;
+      const fits = 'x'.repeat(MAX_FRAME - size(''));
+      const over = h.send('input.respond', change({ log: `${fits}x` }));
+      expect(await (await over.response).json()).toMatchObject({ error: 'invalid_argument' });
+      const sent = h.send('input.respond', change({ log: fits }));
+      await vi.waitFor(() => expect(h.approvals).toHaveLength(1));
+      h.emit({ type: 'approved', request: 1, receipt: receipt({ type: 'stale' }) });
+      expect(await (await sent.response).json()).toMatchObject({ error: 'no_such_interrupt' });
+    });
   });
 });
 
