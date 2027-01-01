@@ -95,7 +95,7 @@ FULL_RE = re.compile(r'^\.github/(workflows|scripts|actions|docker)/')
 # 沙箱 spawner 的 Rust（#1946）在這幾種情況編：動到它、TS 那一側的接縫與 client（含 `nexus-host-bridge`：per-thread 整合測試的對話行程用它連真的 nexus-host）、CI 自己、packed-install 要跑的一輪（包裡的 spawner 是 sandbox-spawner
 # 那個 job 編的；`plan()` 讓 `pack` 帶上 `rust`）、排隊的完整一輪（#1827 D55）。跟模式無關，輕的模式也編。
 # 例外：功能 PR 動到的 CI 檔全都符合 `SANDBOX_FREE_RE`，其他的檔又沒有一個符合 `RUST_RE`、`PACK_RE` 或是認不出位置的原始碼檔時，不編也不打包（#4786）。
-# 功能 PR 只改 crate 目錄底下的 `.md` 時不編，兩處除外：`licenses/` 會進出貨的包；`src/` 底下的檔 `host/tests/stderr_lines.rs` 不分副檔名都讀。
+# 功能 PR 只改 crate 目錄底下的 `.md` 時不編，兩處除外：`licenses/` 會進出貨的包；`host/src/` 底下的檔 `host/tests/stderr_lines.rs` 不分副檔名都讀，crate 根的 `src/` 一起照編。
 # per-thread 行程模型（#2341）在 TS 那一側的檔也算接縫（清單見下面 regex 的最後一行）：sandbox-spawner 那個 job 拿同一個 crate 編出的監督行程
 # 跑 `per-thread.integration.test.ts`。serve.ts 與 wire-handler.ts 刻意不算：這兩支常被碰到（量測：2026-11-07 往前 30 天，origin/develop 上碰
 # apps/harness/src 的 434 個 commit 裡 134 個碰到其一），算進來這些 PR 都要編 Rust；只改它們的功能 PR 要等排隊的完整一輪才測得到。

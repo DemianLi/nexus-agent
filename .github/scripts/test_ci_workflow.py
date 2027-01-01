@@ -432,13 +432,16 @@ CHECK_GLOB_RE = re.compile(r'(?<![\w-])(?:test_)?check_(?!\w)\S*')
 
 
 def sandbox_inputs(read: Callable[[str], str]) -> tuple[set[str], set[str]]:
-    """沙箱與打包那兩個 job 用得到的檔，以及說不出是哪個檔的寫法（`.github` 的萬用字元、整個目錄、變數，與 `check_*`）。
+    """沙箱與打包那兩個 job 用得到的檔，以及說不出是哪個檔的寫法。
 
-    從 ci.yml 的兩個 job 出發，沿著本地 action、`.github/scripts`、`pnpm run` 的腳本與 crate 的 bundle.sh 一路找。
-    只看名字有沒有出現在程式碼裡，註解與說明不算。看不到的：
-    - 名字不完整、又不帶 `.github` 或 `check_` 的寫法，例如 `glob('*.py')`、只寫 `fixtures` 目錄；
-    - 這兩個 job 跑的 vitest 與 Rust 測試自己讀的檔；
-    - `.github/`、`harness/scripts/` 與 bundle.sh 以外的檔呼叫的腳本，例如 `tsdown.config.ts`、web 的建置設定、各套件自己的 `package.json`。
+    從 ci.yml 的兩個 job 與最上層的 `env` 出發，找到一個就接著讀它。整行註解、docstring、YAML 的 `name` 與 `description` 不算。只認得下面幾種，其他一律看不到：
+
+    - 完整寫出 `.github/` 或 `harness/scripts/` 底下某個檔的檔名（`action.yml` 除外，它認目錄），或 crate 的 `bundle.sh`；Python 也認模組名，TypeScript 也認 `.js`。
+    - 完整寫出 `.github/actions/<名字>`。
+    - 完整寫出根 `package.json` 某支腳本的名字，不管用什麼指令、字串或陣列呼叫。名字跟常用字一樣時（`build`、`test`）會多抓。
+    - 對不到檔案的 `.github` 路徑，與開頭是 `check_` 或 `test_check_`、後面卻接著別的符號的名字（`check_*`、`check_{name}`），列為說不出是哪個檔。
+
+    找到的檔只接著讀 `.yml`、`.py`、`.ts`、`.sh`。
     """
     files = [p for p in tracked(ROOT) if p.startswith(('.github/', 'harness/scripts/')) or p == f'{SPAWNER_CRATE}/bundle.sh']
     # 先用純字串比對篩掉絕大多數，再用規則式看前後有沒有別的字。
@@ -456,10 +459,10 @@ def sandbox_inputs(read: Callable[[str], str]) -> tuple[set[str], set[str]]:
         code = queue.pop()
         unresolved |= {m for m in CI_PATH_RE.findall(code) if m not in ci_paths and m not in actions}
         unresolved |= set(CHECK_GLOB_RE.findall(code))
-        for command in re.findall(r'\bpnpm (?:-\S+ )*(?:run )?(?:-\S+ )*([\w:-]+)', code):
-            if command in commands and command not in ran:
-                ran.add(command)
-                queue.append(commands[command])
+        for name, command in commands.items():
+            if name not in ran and name in code and re.search(rf'(?<![\w:-]){re.escape(name)}(?![\w:-])', code):
+                ran.add(name)
+                queue.append(command)
         for path, word, pattern in targets:
             if path not in found and word in code and pattern.search(code):
                 found.add(path)
@@ -538,17 +541,43 @@ class SandboxInputs(unittest.TestCase):
             with self.subTest(name):
                 self.assertIn(check, self.problems(**{path: text})[0])
 
-    def test_root_scripts_and_the_workflow_env_are_followed(self) -> None:
+    def changed(self, **files: str) -> set[str]:
+        """把整個檔換掉再找一次。"""
+        return sandbox_inputs(lambda p: files.get(p) or (ROOT / p).read_text(encoding='utf-8'))[0]
+
+    def test_root_scripts_are_followed_however_they_are_called(self) -> None:
         check = '.github/scripts/check_pr.py'
         ci, package = load(CI), json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))
         package['scripts']['zz'] = f'python3 {check}'
-        for command in ('pnpm run zz', 'pnpm zz', 'pnpm --silent run zz', 'pnpm run --silent zz', 'python3 "$CHECK"'):
+        for command in ('pnpm run zz', 'pnpm zz', 'pnpm --silent run zz', 'pnpm -C . zz', 'pnpm --reporter silent run zz', 'pnpm run "zz"',
+                        'pnpm \\\n  run zz', 'npm run zz', 'node --run zz'):
             with self.subTest(command=command):
                 jobs = {**ci['jobs'], 'packed-install': {'steps': [{'run': command}]}}
-                env = {'CHECK': check} if 'CHECK' in command else {}
-                changed = {'package.json': json.dumps(package), '.github/workflows/ci.yml': yaml.safe_dump({'env': env, 'jobs': jobs})}
-                found, _ = sandbox_inputs(lambda p: changed.get(p) or (ROOT / p).read_text(encoding='utf-8'))
-                self.assertIn(check, found)
+                self.assertIn(check, self.changed(**{'package.json': json.dumps(package), '.github/workflows/ci.yml': yaml.safe_dump({'jobs': jobs})}))
+        for command in ('pnpm run zz:other', 'pnpm run other:zz', 'pnpm run zz-other', 'pnpm run zzz'):
+            with self.subTest(command=command):
+                jobs = {**ci['jobs'], 'packed-install': {'steps': [{'run': command}]}}
+                self.assertNotIn(check, self.changed(**{'package.json': json.dumps(package), '.github/workflows/ci.yml': yaml.safe_dump({'jobs': jobs})}))
+
+    def test_every_root_script_the_jobs_run_today_is_followed(self) -> None:
+        """`build:lib` 由 pack.ts 用陣列 `['run', 'build:lib']` 呼叫，其餘兩支由 ci.yml 直接跑。"""
+        check = '.github/scripts/check_pr.py'
+        for name in ('build:lib', 'release:pack', 'release:verify-packed-install'):
+            with self.subTest(name=name):
+                package = json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))
+                package['scripts'][name] += f' && python3 {check}'
+                self.assertIn(check, self.changed(**{'package.json': json.dumps(package)}))
+
+    def test_the_workflow_env_is_read(self) -> None:
+        ci = load(CI)
+        ci['env'] = {'CHECK': '.github/scripts/check_pr.py'}
+        self.assertIn('.github/scripts/check_pr.py', self.changed(**{'.github/workflows/ci.yml': yaml.safe_dump(ci)}))
+
+    def test_other_kinds_of_files_are_named_by_their_file_name(self) -> None:
+        for path in ('.github/workflows/audit.yml', '.github/scripts/fixtures/guardrail_steps.yml'):
+            with self.subTest(path=path):
+                step = f'\n    - shell: bash\n      run: cat {path}\n'
+                self.assertIn(path, self.problems(**{'.github/actions/sandbox-spawner/action.yml': step})[0])
 
     def test_a_reference_that_names_no_file_is_red(self) -> None:
         for command in (
