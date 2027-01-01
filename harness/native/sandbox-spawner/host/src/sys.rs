@@ -95,7 +95,7 @@ pub fn raise_oom_score_adj_on_exec(command: &mut Command, path: CString) {
     }
 }
 
-/// 不用 `rustix::net::sockopt::socket_peercred`：它的 pid 型別不能是 0，又直接把核心寫的位元組當成那個型別；對端在別的 pid namespace 時核心就是給 0，那是未定義行為。
+/// 不用 `rustix::net::sockopt::socket_peercred`：它的 pid 型別不能是 0，又直接把核心寫的位元組當成那個型別；這一邊的 pid namespace 看不到對端時核心給的就是 0，那是未定義行為。
 #[cfg(target_os = "linux")]
 pub fn so_peercred(fd: impl AsFd) -> io::Result<libc::ucred> {
     let mut cred = libc::ucred {

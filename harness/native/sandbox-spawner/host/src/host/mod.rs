@@ -335,19 +335,26 @@ pub fn run(args: Vec<OsString>) -> i32 {
 }
 
 /// 監督行程接在 stdin、stdout 上的控制通道。用的是 dup 出來的 fd（close-on-exec），原來的 0、1 換指到 `/dev/null`：
-/// 放掉這條通道，監督行程當下就讀到 EOF，不用等行程結束（收 MCP server 要好幾秒）。
+/// 放掉這條通道，監督行程當下就讀到 EOF，不用等行程結束（收 MCP server 要好幾秒）。換不了就記一行、照跑，只是 EOF 會晚到。
 fn control_channel() -> std::io::Result<Chan> {
     let (stdin, stdout) = (std::io::stdin(), std::io::stdout());
     let read = stdin.as_fd().try_clone_to_owned()?;
     let write = stdout.as_fd().try_clone_to_owned()?;
+    if let Err(err) = stdio_to_null() {
+        say!("stdin、stdout 換不到 /dev/null：{err}");
+    }
+    let max_frame = nexus_sandbox_spawner::protocol::MAX_FRAME;
+    Ok(Chan::from_fds(read, write, max_frame))
+}
+
+fn stdio_to_null() -> std::io::Result<()> {
     let null = std::fs::File::options()
         .read(true)
         .write(true)
         .open("/dev/null")?;
     rustix::stdio::dup2_stdin(&null)?;
     rustix::stdio::dup2_stdout(&null)?;
-    let max_frame = nexus_sandbox_spawner::protocol::MAX_FRAME;
-    Ok(Chan::from_fds(read, write, max_frame))
+    Ok(())
 }
 
 /// 開檔數的軟上限拉到硬上限：每條連線佔兩個 fd。拉不了就照原本的跑。

@@ -12,11 +12,12 @@ use nexus_host::host_protocol::{
 };
 use nexus_host::mcp::service::SERVICE;
 use nexus_sandbox_spawner::protocol::frame;
-use nexus_sandbox_spawner::supervisor_protocol::Role;
+use nexus_sandbox_spawner::supervisor_protocol::{encode_host_report, HostReport, Role, PROTOCOL_VERSION};
 use serde_json::json;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
-use std::process::Command;
+use std::path::Path;
+use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 
 const TOKEN: &str = "00112233445566778899aabbccddeeff";
@@ -57,6 +58,10 @@ fn the_control_channel_closes_before_the_mcp_servers_are_reaped() {
     let socket = dir.join("host.sock");
     let mut host =
         HostProc::start_with_plugins_and(&socket, &plugins, &["--mcp-stop-grace-ms", "1000"]);
+    for fd in [0, 1] {
+        let target = std::fs::read_link(format!("/proc/{}/fd/{fd}", host.child.id())).unwrap();
+        assert_eq!(target, Path::new("/dev/null"), "fd {fd}");
+    }
     host.grant(me(), TOKEN, Role::Conversation, "a");
 
     let mut stream = UnixStream::connect(&socket).unwrap();
@@ -109,16 +114,31 @@ fn the_control_channel_closes_before_the_mcp_servers_are_reaped() {
     assert!(reaping > Duration::from_millis(1000), "{reaping:?}");
 }
 
-/// 開檔上限 4：0、1、2 之外只開得了一個，接手 stdin、stdout 要兩個。
-#[test]
-fn a_control_channel_that_cannot_be_duplicated_exits_1_without_a_hello() {
-    let out = Command::new("sh")
-        .args(["-c", "ulimit -n 4; exec \"$0\" \"$@\""])
+/// 開檔上限是 `limit`、stdin 一開始就 EOF 的宿主。
+fn run_with_open_files(limit: u32) -> Output {
+    Command::new("sh")
+        .args(["-c", &format!("ulimit -n {limit}; exec \"$0\" \"$@\"")])
         .arg(host())
         .arg("--socket")
         .arg(temp_dir("nhost", "control-dup").join("host.sock"))
         .output()
-        .unwrap();
+        .unwrap()
+}
+
+/// 0、1、2 之外剛好開得了接手要的兩個，開不了 `/dev/null`：照樣送 `hello`。
+#[test]
+fn a_host_that_cannot_open_dev_null_still_says_hello() {
+    let out = run_with_open_files(5);
+    let hello = encode_host_report(&HostReport::Hello {
+        version: PROTOCOL_VERSION,
+    });
+    assert_eq!(out.stdout, frame(&hello));
+}
+
+/// 0、1、2 之外只開得了一個，接手 stdin、stdout 要兩個。
+#[test]
+fn a_control_channel_that_cannot_be_duplicated_exits_1_without_a_hello() {
+    let out = run_with_open_files(4);
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
 }

@@ -940,6 +940,26 @@ mod tests {
         }
     }
 
+    /// 還有沒讀的、或對方還開著，都不能當成沒有了：那樣會直接關線，對方讀不到 `rejected`。
+    #[test]
+    fn nothing_is_left_only_after_the_end_of_what_was_sent() {
+        use std::io::Write;
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        assert!(!nothing_left(&ours));
+        theirs.write_all(b"x").unwrap();
+        assert!(!nothing_left(&ours));
+        theirs.shutdown(Shutdown::Write).unwrap();
+        assert!(!nothing_left(&ours));
+        // 只看不拿走：那一個位元組還讀得到。
+        assert_eq!((&ours).read(&mut [0u8; 2]).unwrap(), 1);
+        assert!(nothing_left(&ours));
+
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        (&theirs).write_all(b"x").unwrap();
+        drop(theirs);
+        assert!(nothing_left(&ours));
+    }
+
     #[test]
     fn another_uid_and_an_unreadable_peer_are_refused_for_different_reasons() {
         assert_eq!(Peer::from_cred(Some((1000, 42)), 1000), Peer::Ours(42));

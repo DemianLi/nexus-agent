@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import unittest
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -18,20 +19,26 @@ SRC = ROOT / 'harness/native/sandbox-spawner/host/src'
 # 在模組根自己寫的三個；其餘的由 `lib.rs` 寫在 `mod` 那一行。
 OWN_ROOT = ('kernel', 'composition', 'session_log')
 FORBID_ROOT = '#![forbid(unsafe_code)]\n'
+DENY = '#![deny(unsafe_code)]\n'
 FORBID_MOD = '#[forbid(unsafe_code)]\n'
 ALLOW_SYS = '#[allow(unsafe_code)]\nmod sys;\n'
 # 第二句分得出 `forbid` 與 `deny`：`deny` 底下的 `allow` 關得掉，`forbid` 底下的是 E0453。
 CANARY = ('fn canary_plain() { unsafe {} }', '#[allow(unsafe_code)] fn canary_allowed() { unsafe {} }')
 WANT = ('unsafe_code', 'E0453')
-LOOSENED = re.compile(r'\b(?:allow|expect|warn)\s*\([^)]*\bunsafe_code\b[^)]*\)\s*\]\s*([^\n]*)')
+# 出貨的組態編不到這兩個檔。
+TEST_ONLY = ('test_vectors.rs', 'host/test_plugin.rs')
+TEST_FLAGS = ('--test', '--cfg', 'feature="test-hooks"')
+Seen = set[tuple[str, int, str]]
 
 
-def diagnostics(src: Path, root: str) -> set[tuple[str, int, str]]:
-    """拿 `root` 當 crate 根編一次，回每個錯誤的（檔、行、代號）。測試與 `test-hooks` 才有的模組也編進來。"""
-    run = subprocess.run(
-        ['rustc', '--edition', '2021', '--test', '--cfg', 'feature="test-hooks"', '--emit', 'metadata', '--error-format', 'json', '-o', 'out.rmeta', root],
-        cwd=src, capture_output=True, text=True,
-    )
+def diagnostics(src: Path, root: str, flags: tuple[str, ...]) -> Seen:
+    """拿 `root` 當 crate 根編一次，回每個錯誤的（檔、行、代號）。"""
+    kind = () if flags or root != 'lib.rs' else ('--crate-type', 'lib')
+    with TemporaryDirectory() as out:
+        run = subprocess.run(
+            ['rustc', '--edition', '2021', *kind, *flags, '--emit', 'metadata', '--error-format', 'json', '-o', f'{out}/out.rmeta', root],
+            cwd=src, capture_output=True, text=True,
+        )
     seen = set()
     for raw in run.stderr.splitlines():
         if not raw.startswith('{'):
@@ -44,22 +51,37 @@ def diagnostics(src: Path, root: str) -> set[tuple[str, int, str]]:
 
 
 def problems(src: Path) -> list[str]:
-    """`src` 是可以改的副本：`sys.rs` 以外的每個 `.rs` 檔尾都加壞樣本，回沒被擋下的。"""
-    loosened = LOOSENED.findall((src / 'lib.rs').read_text(encoding='utf-8'))
-    errors = [] if loosened == ['mod sys;'] else [f'lib.rs：只准放寬 `mod sys;`，現在放寬的是 {loosened}']
+    """`src` 是可以改的副本：`sys.rs` 以外的每個 `.rs` 檔尾都加壞樣本，出貨與測試兩種組態各編一次，回沒被擋下的。
+
+    `lib.rs` 是 `deny`（`sys` 在同一個 crate，根寫 `forbid` 就放寬不了），裡面的 `allow` 關得掉它。
+    所以另外編一份拿掉 `mod sys;`、`lib.rs` 改成 `forbid` 的：`lib.rs` 還有別的放寬，就多出 E0453。
+    """
     lines: dict[tuple[str, int], str] = {}
     for path in sorted(src.rglob('*.rs')):
         rel = path.relative_to(src).as_posix()
         if rel == 'sys.rs':
             continue
         text = path.read_text(encoding='utf-8').rstrip('\n') + '\n'
-        # `lib.rs` 是 `deny`：`sys` 在同一個 crate，根寫 `forbid` 就放寬不了。
-        for offset, code in enumerate(WANT[:1] if rel == 'lib.rs' else WANT, start=text.count('\n') + 1):
+        for offset, code in enumerate(WANT, start=text.count('\n') + 1):
             lines[rel, offset] = code
         path.write_text(text + '\n'.join(CANARY) + '\n', encoding='utf-8')
+    lib = (src / 'lib.rs').read_text(encoding='utf-8')
+    strict = src.with_name('strict')
+    shutil.copytree(src, strict)
+    # 換成一樣多行的註解，行號才不會跑掉。
+    (strict / 'lib.rs').write_text(lib.replace(DENY, FORBID_ROOT).replace(ALLOW_SYS, '//\n//\n'), encoding='utf-8')
     roots = ['lib.rs', 'main.rs', *(p.relative_to(src).as_posix() for p in sorted((src / 'bin').glob('*.rs')))]
-    seen = set().union(*(diagnostics(src, root) for root in roots))
-    return errors + [f'{rel}：編譯器沒有用 {code} 擋下壞樣本' for (rel, line), code in lines.items() if (rel, line, code) not in seen]
+    errors = []
+    for name, flags in (('出貨', ()), ('測試', TEST_FLAGS)):
+        with ThreadPoolExecutor() as pool:
+            in_strict = pool.submit(diagnostics, strict, 'lib.rs', flags)
+            seen = set().union(*pool.map(lambda root: diagnostics(src, root, flags), roots))
+        want = {key: code for key, code in lines.items() if flags or key[0] not in TEST_ONLY}
+        allowed = {(line, code) for rel, line, code in in_strict.result() if rel == 'lib.rs' and code == 'E0453'}
+        seen |= {('lib.rs', line, code) for line, code in allowed}
+        errors += [f'{rel}：{name}組態的編譯器沒有用 {code} 擋下壞樣本' for (rel, line), code in want.items() if (rel, line, code) not in seen]
+        errors += [f'lib.rs:{line}：{name}組態裡放寬了 `mod sys;` 以外的東西' for line, _ in sorted(allowed) if ('lib.rs', line) not in lines]
+    return errors
 
 
 class ForbidUnsafe(unittest.TestCase):
@@ -82,6 +104,10 @@ class ForbidUnsafe(unittest.TestCase):
     def test_unsafe_outside_sys_does_not_compile(self) -> None:
         self.assertEqual(self.check(), [])
 
+    def assert_unblocked(self, errors: list[str], rel: str, code: str) -> None:
+        for name in ('出貨', '測試'):
+            self.assertIn(f'{rel}：{name}組態的編譯器沒有用 {code} 擋下壞樣本', errors)
+
     def test_a_crate_or_module_root_without_the_forbid_is_red(self) -> None:
         cases = [(f'{module}/mod.rs', '') for module in OWN_ROOT]
         cases += [('main.rs', ''), ('bin/nexus-composition.rs', '')]
@@ -89,12 +115,12 @@ class ForbidUnsafe(unittest.TestCase):
         for rel, new in cases:
             with self.subTest(rel=rel, new=new):
                 errors = self.replaced(rel, FORBID_ROOT, new)
-                self.assertIn(f'{rel}：編譯器沒有用 E0453 擋下壞樣本', errors)
+                self.assert_unblocked(errors, rel, 'E0453')
                 self.assertEqual({re.split('[/：]', e)[0] for e in errors}, {rel.split('/')[0]})
 
     def test_deny_instead_of_forbid_is_red(self) -> None:
-        errors = self.replaced('kernel/mod.rs', FORBID_ROOT, '#![deny(unsafe_code)]\n')
-        self.assertIn('kernel/mod.rs：編譯器沒有用 E0453 擋下壞樣本', errors)
+        errors = self.replaced('kernel/mod.rs', FORBID_ROOT, DENY)
+        self.assert_unblocked(errors, 'kernel/mod.rs', 'E0453')
         self.assertFalse([e for e in errors if 'unsafe_code' in e])
 
     def test_every_module_line_in_lib_needs_its_own_forbid(self) -> None:
@@ -105,21 +131,35 @@ class ForbidUnsafe(unittest.TestCase):
         self.assertEqual({re.split('[/.]', e)[0] for e in errors}, modules)
         self.assertFalse([e for e in errors if 'unsafe_code' in e])
 
-    def test_lib_without_the_deny_is_red(self) -> None:
-        self.assertEqual(self.replaced('lib.rs', '#![deny(unsafe_code)]\n', ''), ['lib.rs：編譯器沒有用 unsafe_code 擋下壞樣本'])
+    def test_a_forbid_only_in_the_test_build_is_red(self) -> None:
+        errors = self.replaced('lib.rs', FORBID_MOD + 'pub mod wake;', '#[cfg_attr(test, forbid(unsafe_code))]\npub mod wake;')
+        self.assertEqual(errors, ['wake.rs：出貨組態的編譯器沒有用 E0453 擋下壞樣本'])
 
-    def test_loosening_anything_but_sys_is_red(self) -> None:
-        cases = [
-            (ALLOW_SYS + '#[allow(unsafe_code)]\nfn sneaky() { unsafe {} }\n', "['mod sys;', 'fn sneaky() { unsafe {} }']"),
-            (ALLOW_SYS + '#[expect(dead_code, unsafe_code)] mod inline { fn f() { unsafe {} } }\n', "['mod sys;', 'mod inline { fn f() { unsafe {} } }']"),
-        ]
-        for new, found in cases:
+    def test_lib_without_the_deny_is_red(self) -> None:
+        self.assert_unblocked(self.replaced('lib.rs', DENY, ''), 'lib.rs', 'unsafe_code')
+
+    def test_loosening_anything_but_sys_in_lib_is_red(self) -> None:
+        line = (SRC / 'lib.rs').read_text(encoding='utf-8').split(ALLOW_SYS)[0].count('\n') + 3
+        body = 'pub fn sneaky() { unsafe {} }\n'
+        both = ('出貨', '測試')
+        for new, names in [
+            (f'#[allow(unsafe_code)] {body}', both),
+            (f'#[expect(unsafe_code, dead_code)] {body}', both),
+            (f'#[warn(unsafe_code)] {body}', both),
+            (f'#[allow(unsafe_code, reason = "a (b) c")] {body}', both),
+            (f'#[cfg_attr(all(), allow(unsafe_code))] {body}', both),
+            (f'#[cfg(not(test))] #[allow(unsafe_code)] {body}', ('出貨',)),
+            (f'#[cfg(test)] #[allow(unsafe_code)] {body}', ('測試',)),
+        ]:
             with self.subTest(new=new):
-                self.assertEqual(self.replaced('lib.rs', ALLOW_SYS, new), [f'lib.rs：只准放寬 `mod sys;`，現在放寬的是 {found}'])
+                want = [f'lib.rs:{line}：{name}組態裡放寬了 `mod sys;` 以外的東西' for name in names]
+                self.assertEqual(self.replaced('lib.rs', ALLOW_SYS, ALLOW_SYS + new), want)
 
     def test_a_file_the_compiler_never_reads_is_red(self) -> None:
-        errors = self.check(lambda src: (src / 'orphan.rs').write_text('', encoding='utf-8'))
-        self.assertEqual(errors, [f'orphan.rs：編譯器沒有用 {code} 擋下壞樣本' for code in WANT])
+        for rel in ('orphan.rs', 'mcp/sys.rs'):
+            with self.subTest(rel=rel):
+                errors = self.check(lambda src: (src / rel).write_text('', encoding='utf-8'))
+                self.assertEqual({e.split('：')[0] for e in errors}, {rel})
 
 
 if __name__ == '__main__':

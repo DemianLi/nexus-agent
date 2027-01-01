@@ -386,7 +386,7 @@ oracle = "結束前記下的基線"
 [[guardrail]]
 id = "G-unsafe-eliminate"
 status = "已建"
-desc = "nexus-host 的 sys 以外每個模組與兩個執行檔 forbid(unsafe_code)；系統呼叫用標準函式庫或 rustix，換不掉的集中到 sys 模組"
+desc = "nexus-host 的 src/：sys 以外每個模組與兩個執行檔 forbid(unsafe_code)，lib.rs 本身 deny；系統呼叫用標準函式庫或 rustix，換不掉的集中到 sys 模組"
 at = [
   "harness/native/sandbox-spawner/host/src/lib.rs：deny，與各模組的 forbid",
   "harness/native/sandbox-spawner/host/src/kernel/mod.rs",
@@ -398,7 +398,7 @@ at = [
   ".github/scripts/test_rust_forbid_unsafe.py",
 ]
 view = "編譯期禁止"
-goal = "nexus-host 的 sys 以外不可能出現 unsafe"
+goal = "nexus-host 的 src/ 裡，sys 以外不可能出現 unsafe"
 covers = ["FM-I7"]
 canary = [".github/scripts/test_rust_forbid_unsafe.py：sys 以外的每個檔都加一行 unsafe，編譯器要擋下"]
 oracle = "編譯器的 forbid 檢查"
