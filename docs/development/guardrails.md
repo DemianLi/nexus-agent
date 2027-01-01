@@ -58,7 +58,7 @@
 | --- | --- | --- | --- |
 | FM-D1 文件描述與程式碼不符，agent 照錯誤的描述做設計 | 是 | 文件的位置決定種類：現況、設計、決策與紀錄分開放，由 `check_docs_layout.py` 檢查 | 已建 |
 | | | 內核語意文件的「已合併」「設計」標記指向程式符號，由 `check_doc_anchors.py` 檢查 | 已建 |
-| | | 「是什麼」只寫在程式旁邊，文件只寫「為什麼」 | 計畫 |
+| | | 內核語意文件與 `sandbox-spawner` 的 README 指到自己的程式寫符號、不寫行號，帶單位的數字標出處並跟常數比，由 `check_doc_facts.py` 檢查 | 已建 |
 | FM-D2 引用的參考實作錯誤或過時 | 是 | 引用 Cordis、rutis 的檔案與行號要在固定的版本裡存在，索引與文件寫的版本要一致，由 `check_reference_citations.py` 檢查；那幾行撐不撐得起說法，仍靠審查 | 已建 |
 | FM-D3 實作偏離決策，卻沒有登記 | 是 | 沒有自動檢查，靠審查：第四節的 `REQ-deviation-inline` | 沒有護欄 |
 
@@ -76,7 +76,7 @@ FM-D3 不做檢查：工具只看得到已經寫下來的偏離，看不到漏�
 | FM-I3 session log 格式改變，舊日誌讀不回來 | 否 | `session-log-vectors.json`：Rust 與 TS 判定逐位元組相同 | 已建 |
 | | | 格式升版的程式檢查（缺邊就拋、`readerBranch` 規則、升版紀錄、Rust 規格檔同步） | 已建 |
 | FM-I4 兩套核准判斷不一致 | 否 | `approval-vectors.json`：Rust 與 TS 讀同一份 | 已建 |
-| | | 開發也走 `per-thread`，刪除 `single` | 計畫 |
+| | | 出貨的 `serve` 沒有 `single` 模式，原始碼目錄先編原生執行檔再起。只解決 `serve` 這一側：命令列工具與測試仍用另一套核准實作 | 已建 |
 | FM-I5 權限邊界放錯 | 否 | `kernel_grant.rs` 等內核測試 | 已建 |
 | | | 窮舉小範圍的政策表，內核的答案跟測試自己寫的判斷比 | 已建 |
 | | | 確定性模擬加上不變量 I6（委派只縮小）、I7（封住後不放寬） | 已建 |
@@ -113,7 +113,7 @@ FM-I8 的第二個視角是「組合行程寫進磁碟後才放行」，讓「�
 | FM-E1 Rust 依賴引入漏洞或惡意程式碼 | 否 | cargo-deny：授權、來源、禁用的 crate 擋 PR；已知漏洞每天掃、發版打包前掃，不擋 PR | 已建 |
 | | | PR 新帶進的 crate 發布未滿 `minimumReleaseAge` 就紅，由 `check_crate_age.py` 檢查 | 已建 |
 | | | 依賴沒有用 `=` 精確鎖版本就紅 | 已建 |
-| FM-E2 開發與 PR 上測的環境和出貨的不同 | 否 | 開發也走 `per-thread`，刪除 `single` | 計畫 |
+| FM-E2 開發與 PR 上測的環境和出貨的不同 | 否 | 出貨的 `serve` 沒有 `single` 模式，原始碼目錄先編原生執行檔再起（測試行程裡仍起單一 server） | 已建 |
 | | | PR 上的瀏覽器 e2e 跑 `per-thread` 加組合行程；開始前先看跑起來的行程，不是就紅 | 已建 |
 | | | 該跑的瀏覽器 e2e 沒跑、紅了或被取消，`gate` 都不會綠，由 `test_ci_workflow.py` 的真值表檢查 | 已建 |
 
@@ -148,6 +148,8 @@ FM-I8 的第二個視角是「組合行程寫進磁碟後才放行」，讓「�
 1. **同一事實只寫一處**：「是什麼」寫在程式旁邊（常數、模組註解），文件只寫「為什麼」並連結。
 2. **用符號取代行號**：引用程式時寫函式、型別或常數的名稱，不寫行號。
 3. **狀態由程式碼決定**：「已合併」「設計」這類標記指向程式符號。`docs/internals/kernel-semantics.md` 由 `check_doc_anchors.py` 檢查，指到的符號不見了就紅。
+
+第 1、2 件在 `docs/internals/kernel-semantics.md` 與 `harness/native/sandbox-spawner/README.md` 由 [`check_doc_facts.py`](../../.github/scripts/check_doc_facts.py) 檢查：用行號指到自己的程式、帶大小或時間單位的數字沒標出處（認得的單位與寫法見檔頭）、標的常數算出來跟文件不同，都會紅。標記怎麼寫也見檔頭。純文字描述的行為寫錯，它看不到，靠審查。
 
 描述「未來狀態」的文件修改，和實作它的程式碼放在同一個 PR，不能提早。
 

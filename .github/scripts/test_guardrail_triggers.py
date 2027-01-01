@@ -418,6 +418,8 @@ class BadWorkflow(BadSample):
 
     def test_job_that_waits_for_one_that_does_not_run(self) -> None:
         harness = [
+            'G-dev-per-thread process-launcher.test.ts',
+            'G-dev-per-thread serve-from-source.test.ts',
             'G-fmt-checks persistence-changes.test.ts',
             'G-fmt-checks session-format-fixtures.test.ts',
             'G-fmt-checks session-log-spec.test.ts',
@@ -540,7 +542,7 @@ class BadClaims(BadSample):
         self.claims['trigger'] = [r for r in self.claims['trigger'] if r['feature_pr']]
         self.assertEqual(
             [line.rpartition('/')[2] for line in self.reds()],
-            ['session-log-vectors.test.ts 沒有寫時機', 'gate-rules.test.ts 沒有寫時機', 'pair-protocol.test.ts 沒有寫時機'],
+            ['session-log-vectors.test.ts 沒有寫時機', 'gate-rules.test.ts 沒有寫時機', 'pair-protocol.test.ts 沒有寫時機', 'serve-from-source.test.ts 沒有寫時機'],
         )
 
     def test_dropping_the_row_of_a_check_that_plan_runs(self) -> None:

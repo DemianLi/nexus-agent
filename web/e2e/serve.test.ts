@@ -31,17 +31,11 @@ describe('e2eServeInvocation：沒設 NEXUS_E2E_PROCESS_MODEL', () => {
     ['空字串', { NEXUS_E2E_PROCESS_MODEL: '' }],
     ['只給了監督行程', { NEXUS_SUPERVISOR_BIN: SUPERVISOR }],
   ])(
-    '%s：加 --process-model single、patch 只有腳本列，沒有 prepareHome 就不先建 home',
+    '%s：起行程內的測試入口、不帶 --process-model，patch 只有腳本列，沒有 prepareHome 就不先建 home',
     (_name, env) => {
       const invocation = invoke(env);
-      expect(invocation.args.slice(1)).toEqual([
-        '--port',
-        '0',
-        '--patch',
-        PATCH_PATH,
-        '--process-model',
-        'single',
-      ]);
+      expect(invocation.args[0]).toMatch(/[/\\]lib[/\\]serve-in-process\.js$/u);
+      expect(invocation.args.slice(1)).toEqual(['--port', '0', '--patch', PATCH_PATH]);
       expect(invocation.patch).toBe(SCRIPT_ROWS);
       expect(invocation.createHome).toBe(false);
     },
@@ -163,8 +157,6 @@ describe('e2eServeInvocation：NEXUS_E2E_AGENT_LOOP', () => {
       PATCH_PATH,
       '--agent-loop',
       loop,
-      '--process-model',
-      'single',
     ]);
     expect(invocation.patch).toBe(SCRIPT_ROWS);
   });
@@ -215,7 +207,10 @@ describe('子行程怎麼起', () => {
     vi.stubEnv('NEXUS_E2E_CALLER_ONLY', '1');
     onTestFinished(() => void vi.unstubAllEnvs());
 
-    const server = await startE2eServeFrom({ ...SHIPPED_ENTRY, accountCli, serve }, TURNS);
+    const server = await startE2eServeFrom(
+      { ...SHIPPED_ENTRY, accountCli, serve, serveInProcess: serve },
+      TURNS,
+    );
     await server.close();
 
     for (const name of ['account.json', 'serve.json']) {
@@ -229,6 +224,53 @@ describe('子行程怎麼起', () => {
       expect(keys.sort(), name).toEqual(['HOME', 'NEXUS_AGENT_HOME', 'PATH']);
     }
   }, 30_000);
+});
+
+describe('startE2eServeFrom 真的起哪一支', () => {
+  it('出貨的兩支入口：per-thread 起 serve.js，沒設行程模型起 serve-in-process.js', () => {
+    expect(SHIPPED_ENTRY.serve).toMatch(/[/\\]lib[/\\]serve\.js$/u);
+    expect(SHIPPED_ENTRY.serveInProcess).toMatch(/[/\\]lib[/\\]serve-in-process\.js$/u);
+  });
+
+  it.each([
+    ['', 'in-process'],
+    ['per-thread', 'shipped'],
+  ])(
+    'NEXUS_E2E_PROCESS_MODEL=%j 起的是 %s',
+    async (model, expected) => {
+      const dir = mkdtempSync(join(tmpdir(), 'nexus-fake-entry-'));
+      onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+      const fake = (name: string, body: string): string => {
+        const path = join(dir, `${name}.mjs`);
+        writeFileSync(path, body);
+        return path;
+      };
+      const record = (name: string): string =>
+        fake(
+          name,
+          `import { writeFileSync } from 'node:fs';
+         writeFileSync(${JSON.stringify(join(dir, 'ran'))}, ${JSON.stringify(name)});
+         setTimeout(() => process.exit(99), 40_000);
+         console.log('模型：假模型（ScriptedChatModel）\\nnexus-agent 在 http://127.0.0.1:1/');`,
+        );
+      vi.stubEnv('NEXUS_E2E_PROCESS_MODEL', model);
+      vi.stubEnv('NEXUS_SUPERVISOR_BIN', SUPERVISOR);
+      vi.stubEnv('NEXUS_E2E_COMPOSITION', '');
+      onTestFinished(() => void vi.unstubAllEnvs());
+      const server = await startE2eServeFrom(
+        {
+          ...SHIPPED_ENTRY,
+          accountCli: fake('account', 'process.stdin.resume();'),
+          serve: record('shipped'),
+          serveInProcess: record('in-process'),
+        },
+        TURNS,
+      );
+      await server.close();
+      expect(readFileSync(join(dir, 'ran'), 'utf8')).toBe(expected);
+    },
+    30_000,
+  );
 });
 
 describe('startE2eServeFrom 建哪些帳號', () => {
@@ -254,7 +296,7 @@ describe('startE2eServeFrom 建哪些帳號', () => {
         `setTimeout(() => process.exit(99), 40_000);
          console.log('模型：假模型（ScriptedChatModel）\\nnexus-agent 在 http://127.0.0.1:1/');`,
       );
-      const entry = { ...SHIPPED_ENTRY, accountCli, serve };
+      const entry = { ...SHIPPED_ENTRY, accountCli, serve, serveInProcess: serve };
       const server = await startE2eServeFrom(entry, TURNS, '', undefined, accounts);
       await server.close();
 

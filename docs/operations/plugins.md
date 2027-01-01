@@ -71,7 +71,7 @@ sudo jq '.rows[] | select(.sync != "same")' /var/lib/nexus-agent/plugin-snapshot
 2. 看 `生效：` 那一行。
 
    - 寫「新對話生效」：開一條新對話就會用。已經開著的對話不變。
-   - 寫「待重啟」：[重啟 serve](#重啟-serve)。組合模式開著時，MCP 列除了停用以外都是這一種，因為 MCP server 只照 serve 啟動時的名單連。組合模式是指 `process-model` 那一列寫 `mode: per-thread` 加 `composition: true`。`nexus-plugin` 照疊好的設定判斷（含你帶的 `--patch`），看不到 serve 啟動時的 `--process-model`；serve 另外帶了這個旗標就以旗標為準。指令也看不到 serve 啟動時的清單，例如啟動時就開著的列停用再啟用，它照樣講待重啟。要確認是不是真的要重啟，照[看現在的清單](#看現在的清單)先更新對照檔再看，那一列是 `restart` 才要。
+   - 寫「待重啟」：[重啟 serve](#重啟-serve)。組合模式開著時，MCP 列除了停用以外都是這一種，因為 MCP server 只照 serve 啟動時的名單連。組合模式是指 `process-model` 那一列寫 `mode: per-thread` 加 `composition: true`。`nexus-plugin` 照疊好的設定判斷（含你帶的 `--patch`），看不到 serve 實際在哪個平台跑。指令也看不到 serve 啟動時的清單，例如啟動時就開著的列停用再啟用，它照樣講待重啟。要確認是不是真的要重啟，照[看現在的清單](#看現在的清單)先更新對照檔再看，那一列是 `restart` 才要。
    - 寫「何時生效要看對照快照」：`process-model` 那一列改過、`serve` 還沒重啟，指令不知道實際跑的是哪個行程模型。照[看現在的清單](#看現在的清單)開一條新對話後看對照檔，這一列的 `sync` 是 `restart` 才要重啟。
    - 兩列 MCP 的 `serverName` 相同時，名單只收第一列。停用第一列之後，接手的那一列要重啟才會連到自己的網址；重啟前新對話連的是啟動時收的那一列。指令會多印一行警告，對照檔上另一列是 `restart`。
    - 寫「被 --patch 蓋掉」：改那個 `--patch` 檔才有用。
@@ -277,7 +277,7 @@ patch 檔的改動不會記進變更紀錄。能用 `nexus-plugin` 改的，就�
 2. 決定哪些工具不用先問人，寫進 `exempt`。只列只讀資料的工具，名字照 server 公告的寫。沒列的每次都會先問。
 3. server 需要金鑰時，不要寫在這個檔，做法見[把憑證交給 MCP server](shared-host.md#把憑證交給-mcp-server)。
 4. 在啟動指令加上 `--patch`，再照[重啟 serve](#重啟-serve)開頭的做法讓它生效。
-5. 開一條新對話，請模型用那台的工具。沒有工具的話，在伺服器日誌找 `mcp-client(crm)` 或 `警告：`。server 當時沒起來的話，起來之後在同一條對話再問一次就有工具，不用開新對話，也不用重啟 serve（`single` 要開新對話）。連上過一次之後才斷線的，叫它的工具時會先重連。
+5. 開一條新對話，請模型用那台的工具。沒有工具的話，在伺服器日誌找 `mcp-client(crm)` 或 `警告：`。server 當時沒起來的話，起來之後在同一條對話再問一次就有工具，不用開新對話，也不用重啟 serve。連上過一次之後才斷線的，叫它的工具時會先重連。
 
 要撤掉 `exempt`，讓工具恢復成先問人：
 

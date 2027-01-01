@@ -187,7 +187,7 @@ function isWorkspaceRequiredRow(id: string): boolean {
   return ROW_RULES.some((rule) => rule.id === id && rule.workspaceRequired !== undefined);
 }
 
-/** 疊好的設定開著組合模式嗎。那一列寫壞時 serve 停用它、退回 `single`。 */
+/** 疊好的設定開著組合模式嗎。那一列寫壞時 serve 起不來，這裡當沒開。 */
 function configuresComposition(entries: readonly ConfigEntry[]): boolean {
   try {
     const setting = processModelSetting(entries);
@@ -578,6 +578,17 @@ export async function changePlugin(
             fields = changedKeys(override.config, inherited);
             break;
           }
+        }
+
+        // `serve` 起不來的兩種寫法照收（紀錄看的是清單，不是入口），但當場講，不等下次啟動才發現。
+        if (
+          change.id === 'process-model' &&
+          (change.op === 'disable' ||
+            (change.op === 'config-set' && change.config['mode'] === 'single'))
+        ) {
+          warnings.push(
+            'serve 下次啟動會起不來：沒有 single 行程模型，process-model 那一列不能停用。停用過的跑 `nexus-plugin enable process-model`，改過設定的跑 `nexus-plugin config reset process-model`，兩種都改過的兩個都跑。',
+          );
         }
 
         // 3. 寫入前驗證：整份疊完（含 `--patch`）、驗形狀與關不掉的名單、那一列載得進來。

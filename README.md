@@ -81,11 +81,12 @@ TypeScript 開發時不必先建置：`tsx` 與 `vitest` 照 `tsconfig.base.json
 ```bash
 pnpm run dev                                # 建進 web/dist，改了原始碼自動重建
 pnpm --filter @nexus/harness account add --id admin --role developer-admin   # 第一次：建一個帳號（密碼從終端輸入）
-pnpm --filter @nexus/harness run serve --process-model single   # 印出「nexus-agent 在 http://127.0.0.1:8787/」
+pnpm --filter @nexus/harness run serve      # 先編原生執行檔，再起；印出「nexus-agent 在 http://127.0.0.1:8787/」
 ```
 
-`--process-model single` 要寫：出貨是 `per-thread`，Linux 上沒給旗標就要找監督行程，原始碼樹沒編它就起不來
-（`per-thread` 怎麼起見[管理行程模型](docs/operations/process-model.md)）。
+要先裝 [Rust](https://rustup.rs) 和一個 C 編譯器，第一次啟動要等編譯。編不起來就停下並印出原因。
+原生 `serve` 只在 Linux 與 macOS 起得來（macOS 只給開發與試用），Windows 用 [Docker](docs/operations/docker.md)。
+行程怎麼分見[管理行程模型](docs/operations/process-model.md)。
 
 開它**印出來的那個網址**，用上面建的帳號登入（沒登入會被轉到登入頁）。帳號、角色與登入規則見[管理帳號](docs/operations/accounts.md)與[帳號查閱表](docs/reference/accounts.md)。
 **不要用 `vite` 或 `vite preview`**，它們被刻意做成拒絕啟動；網頁一律由 `serve` 服務。

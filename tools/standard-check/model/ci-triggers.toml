@@ -312,6 +312,42 @@ test = ".github/scripts/test_check_doc_anchors.py"
 note = "檢查程式由這支測試執行；功能 PR 在 plan 裡跑"
 
 [[trigger]]
+guardrail = "G-facts-near-code"
+path = "docs/internals/kernel-semantics.md"
+feature_pr = true
+full = true
+job = "static"
+test = ".github/scripts/test_check_doc_facts.py"
+note = "檢查程式由這支測試執行；功能 PR 在 plan 裡跑"
+
+[[trigger]]
+guardrail = "G-facts-near-code"
+path = "harness/native/sandbox-spawner/README.md"
+feature_pr = true
+full = true
+job = "static"
+test = ".github/scripts/test_check_doc_facts.py"
+note = "檢查程式由這支測試執行；功能 PR 在 plan 裡跑"
+
+[[trigger]]
+guardrail = "G-facts-near-code"
+path = "harness/native/sandbox-spawner/src/supervisor/args.rs"
+feature_pr = true
+full = true
+job = "static"
+test = ".github/scripts/test_check_doc_facts.py"
+note = "檢查程式由這支測試執行；功能 PR 在 plan 裡跑"
+
+[[trigger]]
+guardrail = "G-facts-near-code"
+path = "harness/packages/nexus-host-bridge/src/pair-client.ts"
+feature_pr = true
+full = true
+job = "static"
+test = ".github/scripts/test_check_doc_facts.py"
+note = "檢查程式由這支測試執行；功能 PR 在 plan 裡跑"
+
+[[trigger]]
 guardrail = "G-ci-test-presence"
 path = ".github/scripts/plan_ci.py"
 feature_pr = true
@@ -389,6 +425,24 @@ feature_pr = true
 full = true
 job = "sandbox-spawner"
 test = "harness/native/sandbox-spawner/tests/supervisor.rs"
+
+[[trigger]]
+guardrail = "G-dev-per-thread"
+path = "harness/apps/harness/src/process-launcher.ts"
+feature_pr = true
+full = true
+job = "test-harness"
+test = "harness/apps/harness/src/process-launcher.test.ts"
+note = "拒絕 single 的判斷表"
+
+[[trigger]]
+guardrail = "G-dev-per-thread"
+path = "harness/scripts/serve-from-source.ts"
+feature_pr = false
+full = true
+job = "test-harness"
+test = "harness/apps/harness/src/serve-from-source.test.ts"
+note = "原始碼目錄先編再起；功能 PR 只改 harness/scripts 時排不到這支"
 
 [[trigger]]
 guardrail = "G-unsafe-eliminate"

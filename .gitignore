@@ -51,6 +51,9 @@ eval-results/
 /harness/native/nexus-sandbox-spawner
 /native/nexus-supervisor
 /harness/native/nexus-supervisor
+/harness/native/nexus-host
+/harness/native/nexus-composition
+/harness/native/*.new
 
 # 搬到 harness/ 與 web/ 之前的產物位置（#3149）：既有 checkout 留下的建置輸出不該變成可 commit。只列產物，不忽略整個舊目錄，漏搬的原始碼才看得見。
 /apps/harness/lib/
