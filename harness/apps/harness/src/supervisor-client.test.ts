@@ -412,6 +412,36 @@ describe('SupervisorClient', () => {
     await expect(h.client.approve('t1', 'i-4')).rejects.toBeInstanceOf(SupervisorGoneError);
   });
 
+  it('nextDown：只有那條的下一次 down 了結，逐出的也算；之前的不算', async () => {
+    const { client, emit } = harness();
+    emit({ type: 'up', threadId: 'a', socket: '/s/a' });
+    emit({ type: 'down', threadId: 'a', cause: 'crash' });
+    await tick();
+    let settled = 0;
+    const signal = new AbortController().signal;
+    const down = client.nextDown('a', signal).then(() => (settled += 1));
+    emit({ type: 'down', threadId: 'b', cause: 'crash' });
+    await tick();
+    expect(settled).toBe(0);
+    emit({ type: 'down', threadId: 'a', cause: 'evicted' });
+    await down;
+    expect(getEventListeners(signal, 'abort')).toHaveLength(0);
+  });
+
+  it('nextDown：signal 中止以它的原因拒絕；控制通道斷了丟 SupervisorGoneError，之後的也是', async () => {
+    const { client, end } = harness();
+    const stop = new AbortController();
+    const stopped = expect(client.nextDown('a', stop.signal)).rejects.toThrow('不等了');
+    stop.abort(new Error('不等了'));
+    await stopped;
+    await expect(client.nextDown('a', stop.signal)).rejects.toThrow('不等了');
+    const { signal } = new AbortController();
+    const waiting = expect(client.nextDown('a', signal)).rejects.toThrow(SupervisorGoneError);
+    end();
+    await waiting;
+    await expect(client.nextDown('a', signal)).rejects.toThrow(SupervisorGoneError);
+  });
+
   it('一框拆成好幾段送來也解得開', async () => {
     const input = new PassThrough();
     const client = new SupervisorClient({ input, output: new PassThrough() });
