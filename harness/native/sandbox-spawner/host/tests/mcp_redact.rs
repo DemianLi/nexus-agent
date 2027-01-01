@@ -288,7 +288,7 @@ fn 非_ascii_的憑證_header_值不丟() {
 #[test]
 fn 切口上的半個值_每一種形式切在哪裡都遮() {
     const VALUE: &str = "\"FAKE\n\\/😀é z\\";
-    const SHOWN: [&str; 9] = [
+    const SHOWN: [&str; 14] = [
         VALUE,
         r#"\"FAKE\n\\/😀é z\\"#,
         r#"\"FAKE\n\\\/\ud83d\ude00\u00e9 z\\"#,
@@ -298,6 +298,11 @@ fn 切口上的半個值_每一種形式切在哪裡都遮() {
         "%5C%22FAKE%5Cn%5C%5C%2F%F0%9F%98%80%C3%A9%20z%5C%5C",
         "%5c%5c%5c%22FAKE%5c%5cn%5c%5c%5c%5c%2f%5c%5cud83d%5c%5cude00%5c%5cu00e9+z%5c%5c%5c%5c",
         "%22FAKE%0a%5c%2f%c3%b0%c2%9f%c2%98%c2%80%c3%83%c2%a9+z%5c",
+        "\"FAKE\n\\/ðŸ˜€Ã© z\\",
+        r#"\"FAKE\n\\/\u00c3\u00b0\u00c5\u00b8\u00cb\u0153\u00e2\u201a\u00ac\u00c3\u0192\u00c2\u00a9 z\\"#,
+        "\"FAKE%0A%5C/%C3%B0%C5%B8%CB%9C%E2%82%AC%C3%83%C2%A9%20z%5C",
+        r#"%5C\"FAKE%5Cn%5C%5C\/%F0%9F%98%80%C3%A9+z%5C%5C"#,
+        r#"%5C%5C%5C\"FAKE%5C%5Cn%5C%5C%5C%5C%5C%5C\/%5C%5Cud83d%5C%5Cude00%5C%5Cu00E9+z%5C%5C%5C%5C"#,
     ];
     let redactor = Redactor::new([VALUE.to_string()]);
     for shown in SHOWN {
@@ -321,6 +326,48 @@ fn 切口上的半個值_每一種形式切在哪裡都遮() {
     let whole = Redactor::new([r#"FAKE"key-0001"#.to_string()]);
     for text in [r#"x FAKE\"key-0001\"#, "x FAKE%22key-0001%5C"] {
         assert_eq!(whole.seal_cut(text), text);
+    }
+}
+
+/// 切在 `\u007f` 裡面，或整個值都沒有英數字、切在代理對的兩半之間。
+#[test]
+fn 切口上的半個值_u007f_與沒有英數字的值() {
+    for (value, shown) in [
+        ("FAKE\u{7f}key-01", r"FAKE\\u007Fkey-01"),
+        ("FAKE\u{7f}key-01", "FAKE%5cu007fkey-01"),
+        ("\u{7f}😀密碼密碼密碼", r"\u007f\ud83d\ude00\u5bc6"),
+        ("\u{7f}😀密碼密碼密碼", "%5C%5Cu007f%5C%5Cud83d%5C%5Cude00"),
+        ("\\\\\\\\\\\\\\\\", "%5C%5C%5C%5C"),
+    ] {
+        let redactor = Redactor::new([value.to_string()]);
+        for seen in 1..shown.len() {
+            let sealed = redactor.seal_cut(&format!("x {}", &shown[..seen]));
+            assert_eq!(sealed, "x [redacted]", "{}", &shown[..seen]);
+        }
+    }
+}
+
+/// 值裡的字在一串 `%5C` 的每一處都像對得上。時間跟長度成正比時是毫秒，成平方時是好幾分鐘。
+#[test]
+fn 很長的一串反斜線不會卡住() {
+    let run = "%5C".repeat(60_000);
+    let two = format!("{run}\"x{run}");
+    let mixed = run.clone() + &"\\".repeat(60_000);
+    for (name, value, text, expected) in [
+        ("值接著要跳脫的字", r#"C"$!&*(~"#, &run, run.as_str()),
+        ("一串接著另一串", r#"C"x"$!"#, &two, &two),
+        ("後面接著照原樣的反斜線", r#"C"$!&*(~"#, &mixed, &mixed),
+        ("值的結尾是反斜線", r"C\", &run, "%5[redacted]"),
+        ("值裡照原樣寫著 %5C", r"\%5C$!&*", &run, &run),
+    ] {
+        let redactor = Redactor::new([value.to_string()]);
+        let started = std::time::Instant::now();
+        assert!(redactor.scrub_text(text) == expected, "{name}");
+        let took = started.elapsed();
+        assert!(
+            took < std::time::Duration::from_secs(10),
+            "{name}：{took:?}"
+        );
     }
 }
 

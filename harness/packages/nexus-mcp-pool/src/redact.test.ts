@@ -62,6 +62,22 @@ describe('遮蔽器：樣本之外的邊界', () => {
     expect(redactor.scrubText(text)).toBe(text);
   });
 
+  // 值裡的字在一串 `%5C` 的每一處都像對得上。時間跟長度成正比時是毫秒，成平方時是好幾分鐘。
+  const run = '%5C'.repeat(60_000);
+  for (const [name, value, text, expected] of [
+    ['值接著要跳脫的字', 'C"$!&*(~', run, run],
+    ['一串接著另一串', 'C"x"$!', `${run}"x${run}`, `${run}"x${run}`],
+    ['後面接著照原樣的反斜線', 'C"$!&*(~', run + '\\'.repeat(60_000), undefined],
+    ['值的結尾是反斜線', 'C\\', run, `%5${PLACEHOLDER}`],
+    ['值裡照原樣寫著 %5C', '\\%5C$!&*', run, run],
+  ] as const) {
+    it(`很長的一串反斜線不會卡住：${name}`, () => {
+      const started = performance.now();
+      expect(createRedactor([value]).scrubText(text)).toBe(expected ?? text);
+      expect(performance.now() - started).toBeLessThan(2_000);
+    });
+  }
+
   it('補充平面字元的 \\u 代理對形式也遮', () => {
     const redactor = createRedactor(['😀FAKE-0001😀']);
     const escaped = '\\ud83d\\ude00FAKE-0001\\ud83d\\ude00';

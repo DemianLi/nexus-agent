@@ -494,7 +494,7 @@ mod http {
         }
     }
 
-    /// server 把收到的憑證編過才放進錯誤：JSON 包幾層、當成 Latin-1 讀、JSON 之後再百分號或 form 編碼。
+    /// server 把收到的憑證編過才放進錯誤：JSON 包幾層、當成 Latin-1 或 Windows-1252 讀一次或兩次、百分號編碼保留不同的符號，與它們疊在一起。
     /// 每一種的樣子手寫，不從遮蔽器取；server 先核對收到的就是那個值，證明它真的走到線上。
     #[test]
     fn 編過的憑證_回呼叫端的文字與日誌都遮() {
@@ -510,14 +510,26 @@ mod http {
             "FAKE%5c%22a%5c%5cb%2fc%20d%c3%a9-exit",
             "FAKE%5C%5C%5C%22a%5C%5C%5C%5Cb%2Fc+d%5C%5Cu00E9-exit",
         ];
-        let echoing = |method: &'static str, shown: &'static str| {
+        // `Ä` 的第二個位元組是 0x84，當成 Windows-1252 讀跟當成 Latin-1 不同。
+        const SYMBOLS: &str = "FAKE \u{c4}a*b!c~-exit";
+        const SYMBOLS_SHOWN: [&str; 8] = [
+            "FAKE Ã„a*b!c~-exit",
+            r#"FAKE \u00c3\u201ea*b!c~-exit"#,
+            "FAKE%20%C3%83%E2%80%9Ea%2Ab!c~-exit",
+            "FAKE%20%C3%84a%2Ab%21c~-exit",
+            "FAKE Ãƒâ€ža*b!c~-exit",
+            "FAKE Ã\u{83}Â\u{84}a*b!c~-exit",
+            r#"FAKE \\u00c3\\u0192\\u00e2\\u20ac\\u017ea*b!c~-exit"#,
+            "FAKE+%c3%83%c6%92%c3%a2%e2%82%ac%c5%bea%2ab%21c%7e-exit",
+        ];
+        let echoing = |method: &'static str, key: &'static str, shown: &'static str| {
             let base = handler(FakeMcp::with_tools(true, &["t"]), Arc::default());
             let port = PlainServer::start(Arc::new(move |request: &Request| {
                 let message: Value = serde_json::from_slice(&request.body).unwrap_or_default();
                 if message["method"] != method {
                     return base(request);
                 }
-                assert_eq!(request.header("x-key"), Some(KEY));
+                assert_eq!(request.header("x-key"), Some(key));
                 let body = json!({ "jsonrpc": "2.0", "id": message["id"], "error": {
                     "code": -32603, "message": format!(r"找不到 C:\srv <{shown}> 完"),
                 } });
@@ -527,16 +539,17 @@ mod http {
             let connection = json!({
                 "transport": "http",
                 "url": format!("http://127.0.0.1:{port}/mcp"),
-                "headers": { "X-Key": KEY },
+                "headers": { "X-Key": key },
                 "credentialHeaders": { "X-Key": "" },
             });
             server(port, "fake", json!({ "connection": connection }))
         };
-        for shown in SHOWN {
-            let (warning, line) =
-                open_failing(&mut Station::start(), 1, echoing("tools/list", shown));
+        let all = SHOWN.map(|shown| (KEY, shown)).into_iter();
+        for (key, shown) in all.chain(SYMBOLS_SHOWN.map(|shown| (SYMBOLS, shown))) {
+            let failing = echoing("tools/list", key, shown);
+            let (warning, line) = open_failing(&mut Station::start(), 1, failing);
             let mut station = Station::start();
-            open(&mut station, echoing("tools/call", shown));
+            open(&mut station, echoing("tools/call", key, shown));
             for text in [warning, line, call(&mut station, 2, "t")] {
                 assert!(
                     text.contains(r"找不到 C:\srv <[redacted]> 完"),
@@ -738,6 +751,51 @@ done
             let (warning, line) = open_failing(&mut station, open, failing);
             assert_redacted(&warning);
             assert_redacted(&line);
+        }
+    }
+
+    /// 憑證含 U+007F（header 放不下，只有環境變數帶得到），server 把它寫成 `\u007f`。
+    /// 錯誤的樣子手寫在字面值的環境變數裡；server 先核對拿到的憑證就是那個值，不是就照原樣回，斷言會紅。
+    #[test]
+    fn 含_u007f_的憑證_跳脫過也遮() {
+        const KEY: &str = "FAKE\u{7f}key-exit";
+        let failing = |name: &str, method: &str, shown: &str| {
+            let script = SCRIPT.replace(
+                r#""bad key %s"}}\n' "$id" "$FAKE_SECRET""#,
+                r#""%s"}}\n' "$id" "$([ "$FAKE_SECRET" = "$(printf 'FAKE\177key-exit')" ] && printf %s "$SHOWN")""#,
+            );
+            assert_ne!(script, SCRIPT);
+            let message = json!(format!(r"找不到 C:\srv <{shown}> 完")).to_string();
+            let mut config = json!({
+                "serverName": name,
+                "connection": {
+                    "transport": "stdio",
+                    "command": "/bin/sh",
+                    "args": ["-c", script],
+                    "env": { "PATH": "/usr/bin:/bin", "FAIL_ON": method, "FAKE_SECRET": KEY },
+                    "credentialEnv": ["FAKE_SECRET"],
+                },
+                "reconnect": { "enabled": false },
+            });
+            config["connection"]["env"]["SHOWN"] = json!(message.trim_matches('"'));
+            Server::parse(&config).expect("設定")
+        };
+        for shown in [
+            r"FAKE\u007fkey-exit",
+            r"FAKE\\u007Fkey-exit",
+            "FAKE%5Cu007fkey-exit",
+        ] {
+            let mut station = Station::start();
+            let (warning, line) =
+                open_failing(&mut station, 2, failing("list", "tools/list", shown));
+            open(&mut station, failing("call", "tools/call", shown));
+            for text in [warning, line, call(&mut station, 2, "t")] {
+                assert!(
+                    text.contains(r"找不到 C:\srv <[redacted]> 完"),
+                    "{shown}：{text}"
+                );
+                assert!(!text.contains("FAKE") && !text.contains("-exit"), "{text}");
+            }
         }
     }
 

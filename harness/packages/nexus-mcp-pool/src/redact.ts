@@ -3,7 +3,7 @@
  * 兩邊跑同一份 `harness/native/sandbox-spawner/credentials-vectors.json` 的 `redact[]`（見 `redact.test.ts`）。
  * 成功結果用的 {@link Redactor.redactText} 還沒有呼叫端，只有共用樣本在跑。
  *
- * 做法：每個值連同它的幾種編碼形式（{@link patternsOf}），在原文上找出所有命中的區間，合併重疊與相鄰的，一次換成 `[redacted]`。
+ * 做法：每個值連同它的各種寫法（{@link Pattern}），在原文上找出所有命中的區間，合併重疊與相鄰的，一次換成 `[redacted]`。
  * 不是逐值各換一次，所以兩個重疊的值不會漏，占位字串也不會被後面的值打中。
  *
  * **誰能呼叫：** {@link createRedactor} 是唯一入口，呼叫端交進「這一份連線手上所有已解析的值」；值的來源由呼叫端決定，這裡不分來源。
@@ -48,7 +48,7 @@ export function createRedactor(values: Iterable<string>): Redactor {
     if (value === '' || seen.has(value)) continue;
     seen.add(value);
     const target = [...value].length >= MIN_LONG_VALUE_CODE_POINTS ? everywhere : errorsOnly;
-    for (const pattern of patternsOf(value)) target.push(pattern);
+    target.push(patternOf(value));
   }
   if (everywhere.length === 0 && errorsOnly.length === 0) return NO_REDACTION;
   const all = [...everywhere, ...errorsOnly];
@@ -60,72 +60,69 @@ export function createRedactor(values: Iterable<string>): Redactor {
 }
 
 /**
- * 一個值的一種編碼形式，JSON 跳脫任意層都算同一種。
+ * 一個值的比對樣式：把值逐字拆開，每個字各有幾種寫法（{@link Glyph}），文字要把每個字依序寫出來才算命中。
  *
- * JSON 每跳脫一層，只有 `"`、`\`、`/`、控制字元與 `\u` 前面的反斜線變多，其餘的字不變。
- * 所以值在這些地方切開成 `pieces`，比對時片段要逐字相同，片段之間的反斜線只看個數，不列每一層的樣子。
+ * 一種編碼器對整個值只用一種寫法，這裡不要求：每個字各自對得上就算，所以不必一種編碼器列一張表。
+ * JSON 每跳脫一層只會讓反斜線變多，反斜線因此只看個數。
  */
 interface Pattern {
-  /** 反斜線在這種形式裡的寫法：`\`；整段再百分號編碼的是 `%5C` 或 `%5c`。 */
-  readonly escape: string;
-  /** 至少一段；每一段都不是空的，裡面沒有 `escape`。 */
-  readonly pieces: readonly Piece[];
+  readonly letters: readonly Letter[];
   /** 值的結尾有幾個反斜線。 */
   readonly tail: number;
-  /** 先找這一段（最長的），找到了才往兩側對。 */
-  readonly anchor: number;
+  /** 一串反斜線裡最多有幾個 `%5C` 其實是湊巧同形的字：值裡照原樣寫的 `%5C`，或值開頭的 `C` 接在 `%5` 後面。 */
+  readonly slack: number;
+  /** 先找這一段，找到了才往兩側對。文字裡沒有 `%` 時用 `plain`（任何寫法都不變的 ASCII），有的時候用 `alnum`（只有英數字）。 */
+  readonly plain: Anchor | undefined;
+  readonly alnum: Anchor | undefined;
+  /** 沒有那一段可找時，從值的第一個字的每一種寫法找起。 */
+  readonly starts: readonly Start[];
 }
 
-interface Piece {
-  /** 前面至少要有幾個反斜線；`undefined` 是值的開頭而且不會被跳脫，前面有什麼都不管。 */
-  readonly minEscapes: number | undefined;
+/** 第一個字的一種寫法的開頭。 */
+interface Start {
+  readonly text: string;
+  /** 值前面的反斜線也要算進來時，這一串到 `text` 的第幾個字元為止；不用算是 `undefined`。 */
+  readonly escapes: number | undefined;
+}
+
+interface Anchor {
+  /** 從第幾個字到第幾個字（不含）。 */
+  readonly first: number;
+  readonly last: number;
   readonly text: string;
 }
 
-/**
- * 一個值的所有比對樣式。收的形式：
- *
- * - 原值，與它的 UTF-8 位元組被當成 Latin-1 解讀後的樣子；
- * - 上面兩種在 JSON 字串裡跳脫任意層的樣子（含把 `/` 寫成 `\/` 的）；
- * - 以上每一種整段再 `encodeURIComponent` 或 form 編碼（空白寫成 `+`）。
- *
- * 百分號與 `\u` 的十六進位只收全大寫與全小寫，不收同一段裡大小寫混用的；兩者的大小寫各自算。
- */
-function patternsOf(value: string): Pattern[] {
-  const out = new Map<string, Pattern>();
-  const add = (pattern: Pattern): void => void out.set(JSON.stringify(pattern), pattern);
-  const latin1 = Array.from(encoder.encode(value), (byte) => String.fromCharCode(byte)).join('');
-  for (const shown of new Set([value, latin1])) {
-    for (const spelling of SPELLINGS) {
-      add(patternOf(shown, spelling, '\\', (text) => text));
-      for (const upper of [true, false]) {
-        for (const form of [false, true]) {
-          const encode = (text: string): string => percent(text, upper, form);
-          add(patternOf(shown, spelling, upper ? '%5C' : '%5c', encode));
-        }
-      }
-    }
-  }
-  return [...out.values()];
+/** 值裡的一個字（反斜線不算字，併進後面那個字的 `escapes`）。 */
+interface Letter {
+  /** 值在這個字前面有幾個反斜線。 */
+  readonly escapes: number;
+  /** `"` 與 `/`：JSON 會跳脫，所以前面的反斜線可以更多。 */
+  readonly quoted: boolean;
+  /** 前面沒有反斜線要數。 */
+  readonly bare: boolean;
+  /** 這個字本身，與它的 UTF-8 位元組被解讀錯一次、兩次的樣子。 */
+  readonly shown: readonly (readonly Glyph[])[];
 }
 
-function literalPattern(text: string): Pattern {
-  return { escape: '\\', pieces: [{ minEscapes: undefined, text }], tail: 0, anchor: 0 };
+/** 一個字元的幾種寫法：照原樣、百分號編碼、JSON 的跳脫。空白另收 `+`。 */
+interface Glyph {
+  readonly raw: string;
+  /** UTF-8 位元組的 `%XX`；英數字不會被編，是空的。 */
+  readonly percent: string;
+  /** JSON 跳脫之後每個反斜線後面的字（補充平面用代理對，有兩個）；JSON 照原樣寫的是空的。 */
+  readonly codes: readonly string[];
 }
 
-/**
- * 控制字元與非 ASCII 字元怎麼寫。`raw` 兩種都照原樣；其餘照 JSON，控制字元跳脫，
- * `ascii` 為真時非 ASCII 字元也寫成 `\uXXXX`（補充平面用代理對），`upper` 是十六進位的大小寫。
- */
-type Spelling = 'raw' | { readonly ascii: boolean; readonly upper: boolean };
+const encoder = new TextEncoder();
 
-const SPELLINGS: readonly Spelling[] = [
-  'raw',
-  { ascii: false, upper: false },
-  { ascii: false, upper: true },
-  { ascii: true, upper: false },
-  { ascii: true, upper: true },
-];
+/** 位元組被解讀錯幾次還認得。 */
+const MISREADINGS = 2;
+
+/** WHATWG 的 windows-1252 在 0x80–0x9F 的字，其餘同 Latin-1。沒有對應字元的五個位元組是同碼位的控制字元。 */
+const WINDOWS_1252_HIGH = '€\x81‚ƒ„…†‡ˆ‰Š‹Œ\x8dŽ\x8f\x90‘’“”•–—˜™š›œ\x9džŸ';
+
+const latin1 = (byte: number): string => String.fromCharCode(byte);
+const windows1252 = (byte: number): string => WINDOWS_1252_HIGH[byte - 0x80] ?? latin1(byte);
 
 const CONTROL_LETTERS: ReadonlyMap<string, string> = new Map([
   ['\n', 'n'],
@@ -135,143 +132,450 @@ const CONTROL_LETTERS: ReadonlyMap<string, string> = new Map([
   ['\f', 'f'],
 ]);
 
-/** `char` 跳脫之後，每個反斜線後面的字；照原樣寫的是空的。 */
-function codesOf(char: string, spelling: Spelling): string[] {
-  if (spelling === 'raw') return [];
-  const letter = CONTROL_LETTERS.get(char);
-  if (letter !== undefined) return [letter];
-  if (char >= ' ' && !(spelling.ascii && char > '\x7f')) return [];
-  return Array.from({ length: char.length }, (_, i) => {
-    const hex = char.charCodeAt(i).toString(16).padStart(4, '0');
-    return `u${spelling.upper ? hex.toUpperCase() : hex}`;
-  });
+function glyphOf(raw: string): Glyph {
+  const percent = /^[A-Za-z0-9]$/u.test(raw)
+    ? ''
+    : Array.from(
+        encoder.encode(raw),
+        (byte) => `%${byte.toString(16).toUpperCase().padStart(2, '0')}`,
+      ).join('');
+  const letter = CONTROL_LETTERS.get(raw);
+  let codes: string[] = [];
+  if (letter !== undefined) codes = [letter];
+  else if (raw < ' ' || raw > '~') {
+    codes = Array.from(
+      { length: raw.length },
+      (_, i) => `u${raw.charCodeAt(i).toString(16).padStart(4, '0')}`,
+    );
+  }
+  return { raw, percent, codes };
 }
 
-/** 值照 `spelling` 寫、跳脫零層到任意層的樣子。`encode` 編片段的每個字元，`escape` 是反斜線編過的樣子。 */
-function patternOf(
-  value: string,
-  spelling: Spelling,
-  escape: string,
-  encode: (text: string) => string,
-): Pattern {
-  const pieces: { minEscapes: number | undefined; text: string }[] = [];
+function letterOf(char: string, escapes: number): Letter {
+  const shown = new Set([char]);
+  for (let i = 0; i < MISREADINGS; i += 1) {
+    for (const text of [...shown]) {
+      for (const table of [latin1, windows1252]) {
+        shown.add(Array.from(encoder.encode(text), table).join(''));
+      }
+    }
+  }
+  const quoted = char === '"' || char === '/';
+  return {
+    escapes,
+    quoted,
+    bare: escapes === 0 && !quoted && glyphOf(char).codes.length === 0,
+    shown: Array.from(shown, (text) => Array.from(text, glyphOf)),
+  };
+}
+
+/** `value` 不是空的。 */
+function patternOf(value: string): Pattern {
+  const letters: Letter[] = [];
   let escapes = 0;
   for (const char of value) {
     if (char === '\\') {
       escapes += 1;
-      continue;
-    }
-    const codes = codesOf(char, spelling);
-    if (codes.length > 0) {
-      codes.forEach((text, i) => pieces.push({ minEscapes: (i === 0 ? escapes : 0) + 1, text }));
     } else {
-      const last = pieces.at(-1);
-      const plain = escapes === 0 && char !== '"' && char !== '/';
-      if (plain && last !== undefined) last.text += encode(char);
-      else pieces.push({ minEscapes: plain ? undefined : escapes, text: encode(char) });
+      letters.push(letterOf(char, escapes));
+      escapes = 0;
     }
-    escapes = 0;
   }
-  const first = pieces[0];
-  // 值只有反斜線：跳脫過的樣子就是好幾個原值接在一起，逐字找就夠。
-  if (first === undefined) return literalPattern(escape.repeat(escapes));
-  if (pieces.length === 1 && first.minEscapes === undefined && escapes === 0) {
-    return literalPattern(first.text);
-  }
-  let anchor = 0;
-  pieces.forEach((piece, i) => {
-    if (piece.text.length > pieces[anchor]!.text.length) anchor = i;
-  });
-  return { escape, pieces, tail: escapes, anchor };
+  return {
+    letters,
+    tail: escapes,
+    slack: value.split('%').length,
+    plain: anchorOf(letters, /^[^ ]$/u),
+    alnum: anchorOf(letters, /^[A-Za-z0-9]$/u),
+    starts: startsOf(letters[0]),
+  };
 }
 
-const UNRESERVED = /^[A-Za-z0-9]$/u;
-const encoder = new TextEncoder();
+/** 反斜線的每一種寫法。 */
+const ESCAPES = ['\\', '%5C', '%5c'];
 
-/** `encodeURIComponent`（`form` 為假）或 `application/x-www-form-urlencoded`（`form` 為真），十六進位大寫或小寫。 */
-function percent(value: string, upper: boolean, form: boolean): string {
-  const keepExtra = form ? '*-._' : "-_.!~*'()";
-  let out = '';
-  for (const byte of encoder.encode(value)) {
-    const char = String.fromCharCode(byte);
-    if (byte < 0x80 && (UNRESERVED.test(char) || keepExtra.includes(char))) {
-      out += char;
-    } else if (form && byte === 0x20) {
-      out += '+';
-    } else {
-      const hex = byte.toString(16).padStart(2, '0');
-      out += `%${upper ? hex.toUpperCase() : hex}`;
+/** 第一個字的每一種寫法各找哪一段。沒有 `first` 時，值只有反斜線。 */
+function startsOf(first: Letter | undefined): Start[] {
+  if (first === undefined) return ESCAPES.map((text) => ({ text, escapes: undefined }));
+  const plain = first.escapes > 0 || first.quoted ? 0 : undefined;
+  const out = new Map<string, Start>();
+  const add = (text: string, escapes: number | undefined): void =>
+    void out.set(text, { text, escapes });
+  for (const [glyph] of first.shown) {
+    const { raw, percent, codes } = glyph!;
+    add(raw, plain);
+    if (raw === ' ') add('+', plain);
+    // 只看第一個位元組，兩個十六進位數字各自有大小寫。
+    for (const high of anyCase(percent.slice(1, 2))) {
+      for (const low of anyCase(percent.slice(2, 3))) add(`%${high}${low}`, plain);
     }
+    for (const code of codes.slice(0, 1)) {
+      for (const escape of ESCAPES) add(escape + code.charAt(0), escape.length);
+    }
+  }
+  return [...out.values()];
+}
+
+const anyCase = (digit: string): Set<string> =>
+  new Set(digit === '' ? [] : [digit, digit.toLowerCase()]);
+
+/** 最長的一段連續的字，每個都是 `fixed` 的 ASCII，前面也沒有反斜線要數。 */
+function anchorOf(letters: readonly Letter[], fixed: RegExp): Anchor | undefined {
+  let best: Anchor | undefined;
+  let text = '';
+  letters.forEach((letter, i) => {
+    const { raw } = letter.shown[0]![0]!;
+    text = letter.bare && fixed.test(raw) ? text + raw : '';
+    if (text.length > (best?.text.length ?? 0)) {
+      best = { first: i + 1 - text.length, last: i + 1, text };
+    }
+  });
+  return best;
+}
+
+/** `text` 在 `at` 是不是寫著 `want`，英文字母不分大小寫。`want` 是 `%XX` 或 {@link Glyph} 的 `codes` 之一，空的算不是。 */
+function isHex(text: string, at: number, want: string): boolean {
+  for (let i = 0; i < want.length; i += 1) {
+    const expected = want.charCodeAt(i);
+    const got = text.charCodeAt(at + i);
+    // 0x20 是 ASCII 大小寫差的那一位，只有英文字母（0x40 以上）能這樣比。
+    if (got !== expected && (expected < 0x40 || (got ^ expected) !== 0x20)) return false;
+  }
+  return want !== '';
+}
+
+/** `text` 在 `at` 是不是反斜線後面的 `code`：第一個字要相同，`u` 後面的十六進位不分大小寫。 */
+function isCode(text: string, at: number, code: string): boolean {
+  return text.charCodeAt(at) === code.charCodeAt(0) && isHex(text, at, code);
+}
+
+/** `text` 在 `at` 若是一個反斜線（`\` 或 `%5C`），回它占幾個字元，否則回 0。 */
+function escapeAt(text: string, at: number): number {
+  const code = text.charCodeAt(at);
+  if (code === 0x5c) return 1;
+  return code === 0x25 && (text.startsWith('%5C', at) || text.startsWith('%5c', at)) ? 3 : 0;
+}
+
+/** 同 {@link escapeAt}，看到 `end` 為止的那一個。 */
+function escapeBefore(text: string, end: number): number {
+  if (text.charCodeAt(end - 1) === 0x5c) return 1;
+  return end >= 3 && escapeAt(text, end - 3) === 3 ? 3 : 0;
+}
+
+/** 這麼長的一串反斜線才記下來，短的重量一次比較快。 */
+const LONG_RUN = 32;
+
+/** 從一串反斜線的一端往回試，最多看這麼多個。 */
+const MAX_STEPS_BACK = 256;
+
+/**
+ * 一段文字裡的每一串反斜線到哪裡為止。值裡的字湊巧落在 `%5C` 上時，同一串會從裡面的每一處再問一次；
+ * 長的一串量過就記住，不然時間是平方成長。
+ *
+ * 同一串可以混著 `\` 與 `%5C`：編過一次、留著沒編的字之後又被 JSON 跳脫。
+ */
+class Runs {
+  readonly #after = new Map<number, number>();
+  readonly #same = new Map<number, number>();
+  readonly #before = new Map<number, number>();
+
+  constructor(readonly text: string) {}
+
+  /** 從 `at` 起的一串往右到哪裡。 */
+  after(at: number): number {
+    return this.#far(this.#after, at, (from) => escapeAt(this.text, from));
+  }
+
+  /** 同 {@link after}，只算跟 `at` 那一個同一種寫法的。 */
+  afterSame(at: number): number {
+    const width = escapeAt(this.text, at);
+    return this.#far(this.#same, at, (from) => (escapeAt(this.text, from) === width ? width : 0));
+  }
+
+  /** 到 `end` 為止的一串往左到哪裡。 */
+  before(end: number): number {
+    return this.#far(this.#before, end, (from) => -escapeBefore(this.text, from));
+  }
+
+  #far(known: Map<number, number>, at: number, widthAt: (from: number) => number): number {
+    let far = at;
+    let count = 0;
+    for (let width = widthAt(far); width !== 0; width = widthAt(far)) {
+      const end = known.get(far);
+      if (end !== undefined) {
+        far = end;
+        break;
+      }
+      far += width;
+      count += 1;
+    }
+    if (count >= LONG_RUN) {
+      for (let from = at; from !== far && !known.has(from); from += widthAt(from)) {
+        known.set(from, far);
+      }
+    }
+    return far;
+  }
+}
+
+/**
+ * 一串反斜線的一端最多 `slack` 個 `%5C` 是湊巧同形的字。回的函式問 `at` 的那一個：`true` 是能當成湊巧同形的，
+ * `false` 是不能、但再過去的還可能，`undefined` 是不用再看了。
+ * 大小寫各自算額度：值裡的 `C` 只跟其中一種相同。`\` 不會湊巧同形。
+ */
+function twins(slack: number): (text: string, at: number) => boolean | undefined {
+  let upper = slack;
+  let lower = slack;
+  let steps = MAX_STEPS_BACK;
+  return (text, at) => {
+    steps -= 1;
+    if (steps < 0) return undefined;
+    if (text.startsWith('%5C', at)) return (upper -= 1) >= 0;
+    if (text.startsWith('%5c', at)) return (lower -= 1) >= 0;
+    return false;
+  };
+}
+
+/** 從 `at` 起往右對一個字元，值在它前面有 `escapes` 個反斜線；`out` 收每一個可能的終點。 */
+function glyphAfter(
+  glyph: Glyph,
+  runs: Runs,
+  at: number,
+  escapes: number,
+  quoted: boolean,
+  slack: number,
+  out: number[],
+): void {
+  const { raw, percent, codes } = glyph;
+  const { text } = runs;
+  const plain = (from: number): void => {
+    if (text.startsWith(raw, from) || (raw === ' ' && text.startsWith('+', from))) {
+      add(out, from + raw.length);
+    }
+    if (isHex(text, from, percent)) add(out, from + percent.length);
+  };
+  if (escapes === 0) {
+    plain(at);
+    if (!quoted && codes.length === 0) return;
+  }
+  // 值自己的反斜線到 `own` 為止；跳脫的字前面還要再多一個，至少到 `more`。
+  let own = at;
+  for (let n = 0; n < escapes; n += 1) {
+    const width = escapeAt(text, own);
+    if (width === 0) return;
+    own += width;
+  }
+  const more = own + (escapeAt(text, own) || Infinity);
+  // 湊巧同形的 `%5C` 在這一串的右端：每拿掉一個就再試一次。
+  const isTwin = twins(slack);
+  let from = runs.after(at);
+  let trying: boolean | undefined = true;
+  while (trying !== undefined && from > at && from >= own) {
+    if (trying && (escapes > 0 || quoted)) plain(from);
+    if (trying && from >= more && codes.length > 0) codesAfter(codes, runs, from, out);
+    const width = escapeBefore(text, from);
+    from -= width;
+    trying = isTwin(text, from);
+    // 右端的 `%5C` 沒有額度了，再過去就是真的反斜線。
+    if (trying === false && width === 3) return;
+  }
+}
+
+/** 第一個反斜線之後的 `codes`；後面每一個前面都要再有反斜線。 */
+function codesAfter(codes: readonly string[], runs: Runs, at: number, out: number[]): void {
+  for (const [i, code] of codes.entries()) {
+    if (i > 0) {
+      if (escapeAt(runs.text, at) === 0) return;
+      at = runs.after(at);
+    }
+    if (!isCode(runs.text, at, code)) return;
+    at += code.length;
+  }
+  add(out, at);
+}
+
+/** 到 `end` 為止往左對一個字元，值在它前面有 `escapes` 個反斜線；`out` 收每一個可能的起點。 */
+function glyphBefore(
+  glyph: Glyph,
+  runs: Runs,
+  end: number,
+  escapes: number,
+  quoted: boolean,
+  slack: number,
+  out: number[],
+): void {
+  const { raw, percent, codes } = glyph;
+  const { text } = runs;
+  const before = (at: number, min: number): void => {
+    // 至少要有 `min` 個，所以起點最晚在 `latest`。
+    let latest = at;
+    for (let n = 0; n < min; n += 1) {
+      const width = escapeBefore(text, latest);
+      if (width === 0) return;
+      latest -= width;
+    }
+    // 湊巧同形的 `%5C` 在這一串的左端：每拿掉一個就再試一次。
+    const isTwin = twins(slack);
+    let start = runs.before(at);
+    let trying: boolean | undefined = true;
+    while (trying !== undefined && start <= latest) {
+      if (trying) add(out, start);
+      if (start === at) return;
+      trying = isTwin(text, start);
+      start += escapeAt(text, start);
+    }
+  };
+  const plain = (at: number): void => {
+    if (escapes > 0 || quoted) before(at, escapes);
+    else add(out, at);
+  };
+  if (text.endsWith(raw, end) || (raw === ' ' && text.endsWith('+', end))) {
+    plain(end - raw.length);
+  }
+  if (end >= percent.length && isHex(text, end - percent.length, percent)) {
+    plain(end - percent.length);
+  }
+  if (codes.length === 0) return;
+  let at = end;
+  for (let i = codes.length - 1; i >= 0; i -= 1) {
+    at -= codes[i]!.length;
+    if (!isCode(text, at, codes[i]!)) return;
+    if (i > 0) {
+      if (escapeBefore(text, at) === 0) return;
+      at = runs.before(at);
+    }
+  }
+  before(at, escapes + 1);
+}
+
+function add(out: number[], at: number): void {
+  if (!out.includes(at)) out.push(at);
+}
+
+/** 先看一個字元就知道對不上的，不用細看。 */
+function mayStart(glyph: Glyph, text: string, at: number): boolean {
+  const next = text.charCodeAt(at);
+  return next === glyph.raw.charCodeAt(0) || next === 0x5c || next === 0x25 || next === 0x2b;
+}
+
+/** 從每一個 `from` 再對一個字：`after` 為真往右，否則往左。回每一個可能停下的位置。 */
+function step(
+  letter: Letter,
+  runs: Runs,
+  from: readonly number[],
+  slack: number,
+  after: boolean,
+): number[] {
+  const { escapes, quoted, shown } = letter;
+  const { raw } = shown[0]![0]!;
+  const { text } = runs;
+  // 照原樣寫的 ASCII 最常見，而且沒有別的寫法跟它同形。`%` 例外：它也是每一種百分號編碼的開頭。
+  if (from.length === 1 && shown.length === 1 && escapes === 0 && raw !== '%') {
+    if (after && text.startsWith(raw, from[0])) return [from[0]! + 1];
+    if (!after && letter.bare && text.endsWith(raw, from[0])) return [from[0]! - 1];
+  }
+  const out: number[] = [];
+  const go = after ? glyphAfter : glyphBefore;
+  for (const glyphs of shown) {
+    if (after && from.length === 1 && !mayStart(glyphs[0]!, text, from[0]!)) continue;
+    let ends = from;
+    for (let n = 0; n < glyphs.length && ends.length > 0; n += 1) {
+      const i = after ? n : glyphs.length - 1 - n;
+      const next: number[] = [];
+      // 值自己的反斜線只算在第一個字元前面。
+      for (const at of ends) {
+        go(glyphs[i]!, runs, at, i === 0 ? escapes : 0, i === 0 && quoted, slack, next);
+      }
+      ends = next;
+    }
+    for (const at of ends) add(out, at);
   }
   return out;
 }
 
-/** 第 `index` 段從 `at` 開始，往左對完它前面的所有片段，回整個值的起點；對不上回 -1。值開頭的反斜線全算它的。 */
-function startOf(text: string, pattern: Pattern, index: number, at: number): number {
-  const { escape, pieces } = pattern;
-  for (let i = index; i >= 0; i -= 1) {
-    const min = pieces[i]!.minEscapes;
-    if (min === undefined) return at;
-    let count = 0;
-    while (at >= escape.length && text.startsWith(escape, at - escape.length)) {
-      at -= escape.length;
-      count += 1;
-    }
-    if (count < min) return -1;
-    if (i > 0) {
-      const before = pieces[i - 1]!.text;
-      if (!text.endsWith(before, at)) {
-        // 少算一個反斜線再試：值的第一個字是 `C`、前面碰巧是 `%5` 時，會把它當成反斜線的尾巴。
-        at += escape.length;
-        if (count <= min || !text.endsWith(before, at)) return -1;
-      }
-      at -= before.length;
-    }
+/** 前 `count` 個字在 `end` 結束時，回最早的起點；對不上回 -1。 */
+function startOf(pattern: Pattern, runs: Runs, count: number, end: number): number {
+  let from = [end];
+  for (let i = count - 1; i >= 0; i -= 1) {
+    from = step(pattern.letters[i]!, runs, from, pattern.slack, false);
+    if (from.length === 0) return -1;
   }
-  return at;
+  return Math.min(...from);
 }
 
-/** 第 `index` 段在 `at` 結束，往右對完它後面的所有片段，回整個值的終點；對不上回 -1。 */
-function endOf(text: string, pattern: Pattern, index: number, at: number): number {
-  const { escape, pieces, tail } = pattern;
-  const escapesFrom = (from: number): number => {
-    let count = 0;
-    while (text.startsWith(escape, from + count * escape.length)) count += 1;
-    return count;
-  };
-  for (let i = index + 1; i < pieces.length; i += 1) {
-    const { minEscapes = 0, text: next } = pieces[i]!;
-    const count = escapesFrom(at);
-    if (count < minEscapes) return -1;
-    at += count * escape.length;
-    if (!text.startsWith(next, at)) return -1;
-    at += next.length;
+/** 從 `at` 起對第 `first` 個字到值的結尾，回最晚的終點；對不上回 -1。 */
+function endOf(pattern: Pattern, runs: Runs, first: number, at: number): number {
+  const { letters, tail, slack } = pattern;
+  let from = [at];
+  for (let i = first; i < letters.length; i += 1) {
+    from = step(letters[i]!, runs, from, slack, true);
+    if (from.length === 0) return -1;
   }
-  if (tail === 0) return at;
-  // 值的結尾是反斜線：每跳脫一層個數加倍。多出來、湊不滿一層的，是後面那個字自己的跳脫。
-  const count = escapesFrom(at);
-  if (count < tail) return -1;
-  let taken = tail;
-  while (taken * 2 <= count) taken *= 2;
-  return at + taken * escape.length;
+  if (tail === 0) return Math.max(...from);
+  let end = -1;
+  for (const start of from) {
+    const width = escapeAt(runs.text, start);
+    if (width === 0) continue;
+    if (letters.length === 0) {
+      // 整個值只有反斜線：一串裡的每一段都是它。
+      const last = runs.after(start);
+      if (hasEscapes(runs.text, start, tail)) end = last;
+      continue;
+    }
+    // 結尾的一串只算同一種寫法：`%5C` 後面接著的 `\` 是外面那層的。
+    const count = (runs.afterSame(start) - start) / width;
+    if (count < tail) continue;
+    // 每跳脫一層個數加倍。多出來、湊不滿一層的，是後面那個字自己的跳脫。
+    let taken = tail;
+    while (taken * 2 <= count) taken *= 2;
+    end = Math.max(end, start + taken * width);
+  }
+  return end;
 }
 
-/** 找出所有樣式在 `text` 裡的命中區間（同一個樣式自己重疊的也找），合併重疊與相鄰的，每一段換成 {@link PLACEHOLDER}。 */
-function replaceSpans(text: string, patterns: readonly Pattern[]): string {
-  const spans: [number, number][] = [];
-  for (const pattern of patterns) {
-    const { escape, pieces, tail } = pattern;
-    const escaped = tail > 0 || pieces.some(({ minEscapes = 0 }) => minEscapes > 0);
-    if (escaped && !text.includes(escape)) continue;
-    const anchor = pieces[pattern.anchor]!.text;
+/** 從 `at` 起是不是連著至少 `count` 個反斜線。 */
+function hasEscapes(text: string, at: number, count: number): boolean {
+  for (let n = 0; n < count; n += 1) {
+    const width = escapeAt(text, at);
+    if (width === 0) return false;
+    at += width;
+  }
+  return true;
+}
+
+/** 一個值在文字裡的每一個命中（自己重疊的也找），加進 `spans`。 */
+function findHits(pattern: Pattern, runs: Runs, encoded: boolean, spans: [number, number][]): void {
+  const { text } = runs;
+  const anchor = encoded ? pattern.alnum : pattern.plain;
+  if (anchor !== undefined) {
     // 從命中處的下一個位置再找：`aa` 在 `aaa` 裡有兩處。
-    for (let at = text.indexOf(anchor); at !== -1; at = text.indexOf(anchor, at + 1)) {
-      const start = startOf(text, pattern, pattern.anchor, at);
+    for (let at = text.indexOf(anchor.text); at !== -1; at = text.indexOf(anchor.text, at + 1)) {
+      const start = startOf(pattern, runs, anchor.first, at);
       if (start === -1) continue;
-      const end = endOf(text, pattern, pattern.anchor, at + anchor.length);
+      const end = endOf(pattern, runs, anchor.last, at + anchor.text.length);
+      if (end !== -1) spans.push([start, end]);
+    }
+    return;
+  }
+  for (const { text: written, escapes } of pattern.starts) {
+    if (!encoded && written.startsWith('%')) continue;
+    for (let at = text.indexOf(written); at !== -1; at = text.indexOf(written, at + 1)) {
+      // 整個值只有反斜線時，一串裡的每一個都找得到，只留第一個。
+      if (pattern.letters.length === 0 && escapeBefore(text, at) > 0) continue;
+      // 值開頭的反斜線全算它的，所以退到那一串的頭。
+      const start = escapes === undefined ? at : runs.before(at + escapes);
+      const end = endOf(pattern, runs, 0, start);
       if (end !== -1) spans.push([start, end]);
     }
   }
+}
+
+/** 找出所有值在 `text` 裡的命中區間，合併重疊與相鄰的，每一段換成 {@link PLACEHOLDER}。 */
+function replaceSpans(text: string, patterns: readonly Pattern[]): string {
+  const encoded = text.includes('%');
+  const runs = new Runs(text);
+  const spans: [number, number][] = [];
+  for (const pattern of patterns) findHits(pattern, runs, encoded, spans);
   if (spans.length === 0) return text;
   spans.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   const merged: [number, number][] = [];
