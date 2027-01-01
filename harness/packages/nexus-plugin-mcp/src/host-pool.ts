@@ -7,7 +7,7 @@
  *
  * **兩層重連，各管各的**：宿主自己對 MCP server 退避重連，呼叫時沒有活著的連線就當場重連、確定沒執行的重做一次（綁定不變、不通知這一側）；
  * 工具要藏起來或放回來時（停用、啟用，與不會再連的那幾種），宿主在掛著的 `open` 上推 `{ state: { hidden } }`，這一側記在 {@link HostMcpClient.hidden}。
- * 綁定沒了（宿主的 `open` 呼叫結束，包括宿主連線斷了）之後，這一側在宿主連線回來（`onReady`）或下一次呼叫進來時重新 `open`，同一時間只有一個（單飛）。所以這個 client 只在自己 `close()` 時呼叫 `onclose`（SDK 的 client 也是；
+ * 綁定沒了（宿主的 `open` 呼叫結束，包括宿主連線斷了）之後，這一側自己重新 `open`，失敗就照退避再試，直到開成或 `close()`；宿主連線回來（`onReady`）或下一次呼叫進來時不等退避、馬上開。同一時間只有一個（單飛）。所以這個 client 只在自己 `close()` 時呼叫 `onclose`（SDK 的 client 也是；
  * TS 的 `Supervisor` 靠它確認這一代關掉了），宿主重起、server 掉線都不呼叫，`Supervisor` 不會因此重連，也不吃那一列的 `reconnect` 設定。
  *
  * **使用者的一句話最多等一次**（{@link HostOpenOptions.reconnectWaitMs}，預設 {@link DEFAULT_RECONNECT_WAIT_MS}）：等重新 `open` 與宿主等重連共用同一份額度，記在 {@link WaitBudget}。
@@ -55,9 +55,13 @@ export const HOST_CODES = {
   busy: 'busy',
 } as const;
 
-/** 重新 `open` 失敗之後，等綁定的呼叫隔多久再試（毫秒）：從這裡起每連續失敗一次加倍，封頂 {@link REBIND_RETRY_MAX_MS}，連上就歸回。 */
+/**
+ * 綁定沒了或重新 `open` 失敗之後，隔多久再試（毫秒）：從這裡起每連續失敗一次加倍，連上就歸回。有呼叫在等時封頂
+ * {@link REBIND_RETRY_MAX_MS}；沒有時封頂 {@link REBIND_IDLE_MAX_MS}，每次再試宿主都可能真的去連一次 server。
+ */
 const REBIND_RETRY_MS = 50;
 const REBIND_RETRY_MAX_MS = 1_000;
+const REBIND_IDLE_MAX_MS = 30_000;
 
 /** 一份宿主的 `open`／`call` 呼叫選項。 */
 export interface HostCallOptionsLike {
@@ -277,12 +281,15 @@ export class HostMcpClient {
   #hidden = false;
   /** 當前綁定的呼叫編號；空窗（還沒綁、宿主斷線）是 `undefined`。 */
   #bound: number | undefined;
-  /** 下一次重新 `open` 失敗後，等綁定的呼叫隔多久再試。 */
+  /** 下一次重新 `open` 之前隔多久，還沒照有沒有呼叫在等封頂。 */
   #retryMs = REBIND_RETRY_MS;
+  #retryTimer: NodeJS.Timeout | undefined;
+  /** 這一段空窗記過的失敗原因：同一句不重複記。同一台壞著時原因可能在幾句之間來回。 */
+  readonly #loggedFailures = new Set<string>();
   /** 已經失效的綁定編號：宿主對它們回「沒有已經 ready 的綁定」時，當作沒送出、改送新的。 */
   readonly #stale = new Set<number>();
   /** 重新 `open` 的單飛：同一時間只有一個。 */
-  #rebinding: Promise<void> | undefined;
+  #rebinding = false;
   #attempts = 0;
   #closed = false;
   /** 使用者現在這一句的額度。 */
@@ -347,12 +354,13 @@ export class HostMcpClient {
           reject(error);
           return;
         }
-        // ready 之後綁定沒了：下一次呼叫或宿主連線回來（onReady）會經 `#ensureBinding` 重新 open。自己關的不記。
-        if (!this.#closed) {
-          this.#options.log?.(
-            `宿主的綁定沒了：${error instanceof Error ? error.message : String(error)}`,
-          );
-        }
+        // 自己關的不記、不再開。
+        if (this.#closed) return;
+        this.#options.log?.(
+          `宿主的綁定沒了：${error instanceof Error ? error.message : String(error)}`,
+        );
+        // 不能只等 onReady：組合模式下它說的是對話行程自己那一條，可能比組合行程那一條先回來。
+        this.#retryLater();
       };
       this.#caller
         .call(
@@ -402,29 +410,41 @@ export class HostMcpClient {
     });
   }
 
-  /** 重新 `open` 的唯一入口，單飛。失敗只記錄、綁定留空，下一次呼叫再經這裡試一次。 */
+  /** 重新 `open` 的唯一入口，單飛。失敗就排下一次。 */
   #ensureBinding(): void {
-    if (this.#closed || this.#bound !== undefined || this.#rebinding !== undefined) return;
-    const flight: Promise<void> = this.#openOnce().then(
+    if (this.#closed || this.#bound !== undefined || this.#rebinding) return;
+    this.#rebinding = true;
+    void this.#openOnce().then(
       () => {
+        this.#rebinding = false;
         this.#retryMs = REBIND_RETRY_MS;
+        this.#loggedFailures.clear();
       },
       (error: unknown) => {
-        this.#options.log?.(
-          `重新向宿主 open 失敗：${error instanceof Error ? error.message : String(error)}`,
-        );
-        // 還在等綁定的呼叫過一會兒經同一個入口再試一次（算在那一句的額度裡）；隔一下，不在失敗得很快時空轉。
-        const delay = this.#retryMs;
-        this.#retryMs = Math.min(delay * 2, REBIND_RETRY_MAX_MS);
-        setTimeout(() => {
-          this.#wake();
-        }, delay).unref();
+        this.#rebinding = false;
+        if (this.#closed) return;
+        const reason = error instanceof Error ? error.message : String(error);
+        if (!this.#loggedFailures.has(reason)) {
+          this.#loggedFailures.add(reason);
+          this.#options.log?.(`重新向宿主 open 失敗：${reason}`);
+        }
+        // 沒有宿主不會好轉：只替在等的呼叫再試。
+        if (codeOf(error) === HOST_CODES.absent && this.#waiters.size === 0) return;
+        this.#retryLater();
       },
     );
-    this.#rebinding = flight;
-    void flight.finally(() => {
-      if (this.#rebinding === flight) this.#rebinding = undefined;
-    });
+  }
+
+  /** 隔一下再經 {@link #ensureBinding} 開一次，不在失敗得很快時空轉。 */
+  #retryLater(): void {
+    const delay =
+      this.#waiters.size > 0 ? Math.min(this.#retryMs, REBIND_RETRY_MAX_MS) : this.#retryMs;
+    this.#retryMs = Math.min(this.#retryMs * 2, REBIND_IDLE_MAX_MS);
+    clearTimeout(this.#retryTimer);
+    this.#retryTimer = setTimeout(() => {
+      this.#ensureBinding();
+    }, delay);
+    this.#retryTimer.unref();
   }
 
   #wake(): void {
@@ -433,6 +453,8 @@ export class HostMcpClient {
 
   /** 等到有綁定；`signal` 中止或關了回 `undefined`。 */
   #awaitBound(signal: AbortSignal): Promise<number | undefined> {
+    // 沒人等的時候間隔已經拉長，有呼叫進來就從頭算，不然短的額度等不到第二次。
+    this.#retryMs = REBIND_RETRY_MS;
     this.#ensureBinding();
     if (this.#bound !== undefined) return Promise.resolve(this.#bound);
     return new Promise((resolve) => {
@@ -443,7 +465,6 @@ export class HostMcpClient {
       };
       const check = (): void => {
         if (this.#bound !== undefined || this.#closed) finish();
-        else this.#ensureBinding();
       };
       this.#waiters.add(check);
       signal.addEventListener('abort', finish, { once: true });
@@ -657,11 +678,12 @@ export class HostMcpClient {
     return this.#request('resources/read', params, options);
   }
 
-  /** 放掉綁定：取消 open 呼叫（宿主放掉綁定、連線留在池裡）、取消 `onReady` 登記、等綁定的呼叫立刻結算，第一次關時叫一次 `onclose`。冪等，不拋。 */
+  /** 放掉綁定：取消 open 呼叫（宿主放掉綁定、連線留在池裡）、取消 `onReady` 登記與排著的再試、等綁定的呼叫立刻結算，第一次關時叫一次 `onclose`。冪等，不拋。 */
   close(): Promise<void> {
     if (!this.#closed) {
       this.#closed = true;
       this.#unsubscribe();
+      clearTimeout(this.#retryTimer);
       this.#abort.abort();
       this.#wake();
       this.onclose?.();

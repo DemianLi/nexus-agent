@@ -156,6 +156,145 @@ impl Log {
     }
 }
 
+/// 一次連線嘗試的錯誤行怎麼處置。一次失敗會從幾個地方寫，有的在 [`Connector::connect`] 回來之後才到；整次一起定，不逐行看文字。
+enum Fate {
+    /// 嘗試還在跑：先收著。嘗試被中止就停在這裡，收著的跟著丟掉。
+    Held(Vec<String>),
+    /// 寫。有值的是這次失敗的原因，真的寫出第一行時記成 [`Logged::Tail`]。
+    Write(Option<String>),
+    Discard,
+}
+
+/// 一次連線嘗試的錯誤級日誌，只給寫了 `failOnStartupError` 的列用。
+#[derive(Clone)]
+struct AttemptErrors {
+    noted: Noted,
+    write: Arc<dyn Fn(&str) + Send + Sync>,
+    fate: Arc<Mutex<Fate>>,
+}
+
+impl AttemptErrors {
+    fn new(noted: Noted, write: Arc<dyn Fn(&str) + Send + Sync>) -> AttemptErrors {
+        AttemptErrors {
+            noted,
+            write,
+            fate: Arc::new(Mutex::new(Fate::Held(Vec::new()))),
+        }
+    }
+
+    fn log(&self, line: &str) {
+        self.locked(|fate, recent| match fate {
+            Fate::Held(held) => held.push(line.into()),
+            Fate::Write(reason) => self.emit(line, reason, recent),
+            Fate::Discard => {}
+        });
+    }
+
+    /// 嘗試落定了：`failed` 是失敗的原因，`quiet` 是放棄之後的靜默再試。
+    fn settle(&self, failed: Option<&str>, quiet: bool) {
+        self.locked(|fate, recent| {
+            let discard =
+                failed.is_some_and(|reason| quiet || recent.contains(Logged::Tail, reason));
+            let mut reason = failed.map(String::from);
+            if let (Fate::Held(held), false) = (&*fate, discard) {
+                for line in held {
+                    self.emit(line, &mut reason, recent);
+                }
+            }
+            *fate = if discard {
+                Fate::Discard
+            } else {
+                Fate::Write(reason)
+            };
+        });
+    }
+
+    fn emit(&self, line: &str, reason: &mut Option<String>, recent: &mut Recent) {
+        (self.write)(line);
+        if let Some(reason) = reason.take() {
+            recent.note(Logged::Tail, &reason);
+        }
+    }
+
+    /// 查、記與改狀態在同一段鎖裡。
+    fn locked(&self, f: impl FnOnce(&mut Fate, &mut Recent)) {
+        self.noted.locked(|recent| {
+            let mut fate = self.fate.lock().unwrap_or_else(|e| e.into_inner());
+            f(&mut fate, recent);
+        });
+    }
+}
+
+/// 要求失敗的列連不上時，同一個原因隔多久才再記一次日誌：對話行程會一直再取用。
+const REPEAT_LOG_INTERVAL: Duration = Duration::from_secs(600);
+
+/// 一次失敗可能寫的兩行。各記各的：寫了一行，不省掉另一行。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Logged {
+    /// `connection attempt failed`。
+    Attempt,
+    /// 錯誤級、帶 stderr 尾段的。
+    Tail,
+}
+
+/// 一份設定在間隔內記過的：哪一行、失敗的原因、什麼時候寫的。同一台壞著時原因可能在幾句之間來回，所以記一組。
+#[derive(Default)]
+struct Recent(Vec<(Logged, String, Instant)>);
+
+impl Recent {
+    /// 整句原因相同才算。
+    fn contains(&self, logged: Logged, reason: &str) -> bool {
+        let mut lines = self.0.iter();
+        lines.any(|(line, noted, _)| *line == logged && noted == reason)
+    }
+
+    fn note(&mut self, logged: Logged, reason: &str) {
+        self.0.push((logged, reason.into(), Instant::now()));
+    }
+}
+
+/// 照池的鍵：上次連上之後記過的連線失敗。
+struct Failures {
+    interval: Duration,
+    by_key: Mutex<HashMap<String, Recent>>,
+}
+
+impl Default for Failures {
+    fn default() -> Failures {
+        Failures {
+            interval: REPEAT_LOG_INTERVAL,
+            by_key: Mutex::default(),
+        }
+    }
+}
+
+/// 一份設定記過的連線失敗。「記過」是那一行真的寫進了日誌：放棄之後的再試不寫、stderr 沒有輸出的沒有那一行，都不算。
+#[derive(Clone)]
+struct Noted {
+    failures: Arc<Failures>,
+    key: String,
+}
+
+impl Noted {
+    /// 鎖著讀寫這份設定記過的；過了間隔的先丟掉。
+    fn locked(&self, f: impl FnOnce(&mut Recent)) {
+        let Failures { interval, by_key } = &*self.failures;
+        let mut by_key = by_key.lock().unwrap_or_else(|e| e.into_inner());
+        by_key.retain(|_, recent| {
+            recent.0.retain(|(.., at)| at.elapsed() < *interval);
+            !recent.0.is_empty()
+        });
+        f(by_key.entry(self.key.clone()).or_default());
+    }
+
+    /// 連上了：之後再失敗照記。
+    fn clear(&self) {
+        if let Ok(mut by_key) = self.failures.by_key.lock() {
+            by_key.remove(&self.key);
+        }
+    }
+}
+
 type Ready = Option<Result<(), String>>;
 
 type Slot<T> = Arc<Mutex<Option<Arc<T>>>>;
@@ -702,6 +841,8 @@ struct Wiring<C: Connector> {
     /// 判了斷線、還在等手上的呼叫的那幾代，見 [`linger`]。
     lingering: Mutex<Vec<JoinHandle<()>>>,
     log: Log,
+    /// 寫了 `failOnStartupError` 的才有。
+    noted: Option<Noted>,
 }
 
 /// 判了斷線的 HTTP 那一代留著，讓已經送出去的呼叫等到自己的回應，再收掉。每個呼叫只看自己的回應，才分得出有沒有執行。
@@ -750,26 +891,65 @@ impl<C: Connector> PoolHooks<C> {
         previous
     }
 
+    /// `connection attempt failed` 那一行：監督者會自己寫的（不是 `unreported`）只記成記過，其餘的要記就由這裡寫。
+    fn log_failure(&self, error: &ConnectError, unreported: bool, previous: Option<Reason>) {
+        let wiring = &self.wiring;
+        let same_kind = previous.map(Reason::code) == Some(error.reason.code());
+        // 放棄之後的再試，同一種原因過了間隔也不再記；取用起的只看間隔。
+        if same_kind && self.quiet.load(Ordering::Acquire) {
+            return;
+        }
+        let report = || {
+            if unreported {
+                (wiring.log.info)(&format!(
+                    "{}: connection attempt failed: {error}",
+                    wiring.server.label()
+                ));
+            }
+        };
+        let Some(noted) = &wiring.noted else {
+            return report();
+        };
+        noted.locked(|recent| {
+            if !unreported || !recent.contains(Logged::Attempt, &error.message) {
+                report();
+                recent.note(Logged::Attempt, &error.message);
+            }
+        });
+    }
+
     async fn attempt(&mut self) -> Result<C::Generation, ConnectError> {
         let wiring = &self.wiring;
-        let log = wiring.log.unless(&self.quiet);
-        // HTTP 的嘗試丟掉就沒了。stdio 握手之後被丟下的子行程要照收線梯度走幾秒，所以放在自己的任務裡，
-        // 換監督者時等得到它收完。
-        if !matches!(wiring.server.connection, Connection::Stdio(_)) {
-            return wiring
-                .connector
-                .connect(&wiring.server, &wiring.secrets, &log)
-                .await;
+        let mut log = wiring.log.unless(&self.quiet);
+        let errors = wiring
+            .noted
+            .clone()
+            .map(|noted| AttemptErrors::new(noted, Arc::clone(&wiring.log.error)));
+        if let Some(errors) = errors.clone() {
+            log.error = Arc::new(move |line| errors.log(line));
         }
-        let (connector, server, secrets) = (
+        let (connector, server, secrets, quiet) = (
             Arc::clone(&wiring.connector),
             wiring.server.clone(),
             wiring.secrets.clone(),
+            Arc::clone(&self.quiet),
         );
+        // 一回來就在這裡定，不等監督者：監督者可能已經丟下這一次。
+        let connecting = async move {
+            let outcome = connector.connect(&server, &secrets, &log).await;
+            if let Some(errors) = errors {
+                let failed = outcome.as_ref().err().map(|error| error.message.as_str());
+                errors.settle(failed, quiet.load(Ordering::Acquire));
+            }
+            outcome
+        };
+        // HTTP 的嘗試丟掉就沒了。stdio 握手之後被丟下的子行程要照收線梯度走幾秒，所以放在自己的任務裡，
+        // 換監督者時等得到它收完。
+        if !matches!(wiring.server.connection, Connection::Stdio(_)) {
+            return connecting.await;
+        }
         let mut slot = wiring.attempt.lock().await;
-        let task = slot.insert(tokio::spawn(async move {
-            connector.connect(&server, &secrets, &log).await
-        }));
+        let task = slot.insert(tokio::spawn(connecting));
         let outcome = task.await;
         slot.take();
         outcome.unwrap_or_else(|error| {
@@ -790,12 +970,7 @@ impl<C: Connector> Hooks for PoolHooks<C> {
         if let Err(error) = &outcome {
             put(&self.wiring.failure, Some(Arc::new(error.message.clone())));
             let previous = self.failed(error.reason);
-            if unreported && previous.map(Reason::code) != Some(error.reason.code()) {
-                self.report(&format!(
-                    "{}: connection attempt failed: {error}",
-                    self.wiring.server.label()
-                ));
-            }
+            self.log_failure(error, unreported, previous);
         }
         self.wiring
             .control
@@ -832,6 +1007,9 @@ impl<C: Connector> Hooks for PoolHooks<C> {
             }
         });
         self.quiet.store(false, Ordering::Release);
+        if let Some(noted) = &self.wiring.noted {
+            noted.clear();
+        }
         // 再試一次就連上時 [`supervisor::Backoff`] 沒有失敗過，不會說重連上了。
         if recovered {
             self.report(&format!("{}: reconnected", self.wiring.server.label()));
@@ -1109,6 +1287,7 @@ pub struct Pool<C: Connector> {
     entries: Mutex<HashMap<String, Arc<Shared<C::Generation>>>>,
     opened: Mutex<Vec<Arc<Shared<C::Generation>>>>,
     closed: Mutex<bool>,
+    failures: Arc<Failures>,
     /// 建過幾份。
     created: AtomicU64,
 }
@@ -1129,8 +1308,18 @@ impl<C: Connector> Pool<C> {
             entries: Mutex::default(),
             opened: Mutex::default(),
             closed: Mutex::new(false),
+            failures: Arc::default(),
             created: AtomicU64::new(0),
         }
+    }
+
+    /// 換掉 [`REPEAT_LOG_INTERVAL`]，給測試用。
+    pub fn repeating_logs_after(mut self, interval: Duration) -> Pool<C> {
+        self.failures = Arc::new(Failures {
+            interval,
+            by_key: Mutex::default(),
+        });
+        self
     }
 
     /// 取這份設定的那一份連線；沒有就建，已放棄重連就在同一份上重起監督者。停用中的照樣交出去，不啟用。
@@ -1216,7 +1405,7 @@ impl<C: Connector> Pool<C> {
                     (Arc::clone(existing), false, restarted)
                 }
                 None => {
-                    let shared = self.open(server);
+                    let shared = self.open(server, &key);
                     entries.insert(key.clone(), Arc::clone(&shared));
                     (shared, true, false)
                 }
@@ -1261,6 +1450,10 @@ impl<C: Connector> Pool<C> {
                     }
                 }
                 shared.dispose().await;
+                // 不留在關池的清單裡：對話行程會一直再試，清單不能跟著變長。
+                if let Ok(mut opened) = self.opened.lock() {
+                    opened.retain(|e| !Arc::ptr_eq(e, &shared));
+                }
             }
             return Err(error.clone());
         }
@@ -1305,7 +1498,7 @@ impl<C: Connector> Pool<C> {
     }
 
     /// 建一份、起它的任務；呼叫端同步放進表裡。
-    fn open(&self, server: &Server) -> Arc<Shared<C::Generation>> {
+    fn open(&self, server: &Server, key: &str) -> Arc<Shared<C::Generation>> {
         let label = server.label();
         let current: Slot<Live<C::Generation>> = Arc::default();
         let last: Slot<<C::Generation as Generation>::Listed> = Arc::default();
@@ -1341,6 +1534,10 @@ impl<C: Connector> Pool<C> {
             attempt: Arc::default(),
             lingering: Mutex::default(),
             log: self.log.clone(),
+            noted: server.fail_on_startup_error.then(|| Noted {
+                failures: Arc::clone(&self.failures),
+                key: key.into(),
+            }),
         });
         let running = control_loop(Arc::clone(&wiring), label.clone(), state.clone());
         let task = tokio::spawn(async move {

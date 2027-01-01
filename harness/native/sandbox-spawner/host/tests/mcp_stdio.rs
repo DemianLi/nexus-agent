@@ -1379,6 +1379,53 @@ mod bridge {
         wait_for(&bridge, |o| matches!(o, Outcome::Closed));
     }
 
+    /// 這種失敗從兩個地方各寫一行帶尾段的錯誤，先後不定，其中一行可能在取用回來之後才到。
+    #[test]
+    fn 要求失敗的_握手完列工具時才死_反覆取用_三種行各只記一次() {
+        let script = FAKE_SERVER.replace(
+            "      # `LIST_ERR_AFTER`",
+            "      echo crashed >&2; exit 3\n      # `LIST_ERR_AFTER`",
+        );
+        let mut config = stderr_config(&script);
+        config["failOnStartupError"] = json!(true);
+        let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+        let mut lines = Vec::new();
+        for _ in 0..4 {
+            bridge.send(Command::Open {
+                open: 1,
+                server: Box::new(Server::parse(&config).expect("設定")),
+                elicitation: false,
+            });
+            let deadline = Instant::now() + Duration::from_secs(20);
+            let mut refused = None;
+            // 取用回來之後再收一陣子，晚到的那一行才算得到。
+            while refused.is_none_or(|at: Instant| at.elapsed() < Duration::from_millis(500)) {
+                assert!(Instant::now() < deadline, "等不到結果：{lines:?}");
+                for outcome in bridge.take() {
+                    match outcome {
+                        Outcome::Log { line, .. } => lines.push(line),
+                        Outcome::Opened { result, .. } => {
+                            assert!(result.is_err());
+                            refused = Some(Instant::now());
+                        }
+                        _ => {}
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        for parts in [
+            ["connection attempt failed: ", "Failed to load tools"],
+            ["Failed to load tools", "crashed"],
+            ["的連線斷了", "crashed"],
+        ] {
+            let found = lines.iter().filter(|l| parts.iter().all(|p| l.contains(p)));
+            assert_eq!(found.count(), 1, "{parts:?}：{lines:#?}");
+        }
+        bridge.send(Command::Shutdown);
+        wait_for(&bridge, |o| matches!(o, Outcome::Closed));
+    }
+
     /// 再試失敗的兩種樣子：起來就退出、握手完在列工具時退出。兩種平常都會把 stderr 尾段寫進日誌。
     #[test]
     fn 放棄之後再試失敗不記_stderr_連上記一行_之後斷線照記() {
