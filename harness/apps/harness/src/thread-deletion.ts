@@ -42,10 +42,15 @@ import {
 } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 
-import { isSubagentSessionHeader, sessionDirectoryName } from '@nexus/core/session-files';
+import {
+  isSubagentSessionHeader,
+  SessionAlreadyOwnedError,
+  sessionDirectoryName,
+} from '@nexus/core/session-files';
 
 import { ACCOUNT_ROLES, type AccountRole } from './accounts/account-file.js';
 import { isMissing, syncDirectory, syncPath, writeAtomic } from './atomic-file.js';
+import { errorMessage } from './error-message.js';
 import { digestFile } from './file-digest.js';
 import { isRecord } from './is-record.js';
 import {
@@ -53,7 +58,9 @@ import {
   openJsonlSessionStore,
   sessionPathsIn,
 } from './jsonl-session-store.js';
+import { acquireSessionLease, type TryLock } from './session-lease.js';
 import type { WirePrincipal } from './wire-principal.js';
+import { WriterExitLimit } from './writer-exit-limit.js';
 
 /** 狀態檔在 harness home 底下的名字。 */
 export const THREAD_DELETIONS_FILE = 'thread-deletions.json';
@@ -163,10 +170,17 @@ export interface ThreadDeletionOptions {
   /** 時鐘，注入。 */
   readonly now: () => number;
   /**
-   * 寫入方放手。`delete` 在列檔之前呼叫它：它要等到這條會話的寫租約真的放掉才兌現。
+   * 寫入方放手。`delete` 在列檔之前呼叫它。寫入方在別的行程時，它兌現的那一刻寫租約可能還沒放，所以 `delete` 接著自己試拿租約。
+   * `limit` 是等寫入方的行程收完的時限，跟試拿租約共用。租約還被握著時會再叫，所以叫幾次都要行。
    * 省略時 `delete` 不等寫入方放手，只給沒有寫入方的組裝與測試用；產品路徑都會接上。
    */
-  readonly releaseWriter?: (threadId: string) => Promise<void>;
+  readonly releaseWriter?: (threadId: string, limit: WriterExitLimit) => Promise<void>;
+  /** 啟動恢復撤掉一件刪除時講一聲。 */
+  readonly warn?: (message: string) => void;
+  /** {@link WriterExitLimit} 的毫秒數；省略照它的預設。測試用它縮短。 */
+  readonly writerExitMs?: number;
+  /** 試拿寫租約的那一下；省略走 spawner。只給測試換。 */
+  readonly lock?: TryLock;
   readonly fs?: DeletionFs;
   readonly hooks?: DeletionHooks;
 }
@@ -400,13 +414,12 @@ async function exists(path: string): Promise<boolean> {
 }
 
 /**
- * 列一個會話要搬的項目（相對於專案格）：主會話與它所有子代理（`parentSession` 遞迴）的會話目錄，以及舊路徑上的檔（墓碑，與不再讀的舊兩檔殘留）。
- * 只列在磁碟上真的有的。呼叫端必須在寫入方放手之後才呼叫，否則列到的會在搬之前又長出來。
+ * 一個會話與它所有子代理（`parentSession` 遞迴）的 id。
  *
  * 子代理用 `store.list()` 的 header 找，不用目錄名前綴：長 id 會被截短，前綴比對會漏。
  */
-export async function planItems(projectDir: string, threadId: string): Promise<DeletionItem[]> {
-  if (!(await exists(projectDir))) return [];
+async function sessionTree(projectDir: string, threadId: string): Promise<ReadonlySet<string>> {
+  if (!(await exists(projectDir))) return new Set([threadId]);
   const store = openJsonlSessionStore({ directory: projectDir });
   const { sessions } = await store.list();
   const ids = new Set<string>([threadId]);
@@ -426,6 +439,11 @@ export async function planItems(projectDir: string, threadId: string): Promise<D
       }
     }
   }
+  return ids;
+}
+
+/** {@link sessionTree} 那幾份會話要搬的項目，見 {@link planItems}。 */
+async function itemsOf(projectDir: string, ids: ReadonlySet<string>): Promise<DeletionItem[]> {
   const names = new Set<string>();
   for (const id of ids) {
     names.add(sessionDirectoryName(id));
@@ -440,6 +458,17 @@ export async function planItems(projectDir: string, threadId: string): Promise<D
   }
   return present;
 }
+
+/**
+ * 列一個會話要搬的項目（相對於專案格）：主會話與它所有子代理的會話目錄，以及舊路徑上的檔（墓碑，與不再讀的舊兩檔殘留）。
+ * 只列在磁碟上真的有的。呼叫端必須在寫入方放手之後才呼叫，否則列到的會在搬之前又長出來。
+ */
+export async function planItems(projectDir: string, threadId: string): Promise<DeletionItem[]> {
+  return itemsOf(projectDir, await sessionTree(projectDir, threadId));
+}
+
+/** 試拿寫租約的間隔（毫秒）。 */
+const LEASE_RETRY_MS = 50;
 
 /** 底下還有幾個一般檔（空目錄不算：搬完之後留下的空格子不值得警告）。找不到目錄就是 0。 */
 async function countFiles(directory: string): Promise<number> {
@@ -617,15 +646,17 @@ export class ThreadDeletions {
       ...(request.title !== undefined && { title: request.title }),
     };
     await writeState(this.#statePath, { ...state, intent: base });
+    const projectDir = join(this.#options.sessionsRoot, request.projectKey);
+    let items: DeletionItem[];
     try {
-      await this.#options.releaseWriter?.(request.threadId);
+      const limit = new WriterExitLimit(this.#options.writerExitMs);
+      await this.#options.releaseWriter?.(request.threadId, limit);
+      items = await this.#releasedItems(projectDir, request.threadId, limit);
     } catch (error: unknown) {
-      // 寫入方沒放手：什麼都還沒搬，撤掉意圖，原樣拋。
+      // 寫入方沒放手，或列不出來：什麼都還沒搬，撤掉意圖，原樣拋。
       await writeState(this.#statePath, { ...state, intent: null });
       throw error;
     }
-    const projectDir = join(this.#options.sessionsRoot, request.projectKey);
-    const items = await planItems(projectDir, request.threadId);
     if (items.length === 0) {
       await writeState(this.#statePath, { ...state, intent: null });
       throw new ThreadDeletionError('not_found', `thread "${request.threadId}" 在磁碟上找不到`);
@@ -681,17 +712,28 @@ export class ThreadDeletions {
 
   /**
    * 啟動時恢復：只完成意圖點名的那一件。沒有意圖就什麼都不做。
-   * @returns 做了哪一件（`undefined` 是沒有意圖）。
+   *
+   * 停在 `releasing` 的先試拿一次租約：前台自己重起時對話行程可能還活著、還在寫，那就撤掉意圖、什麼都不搬，由人再刪一次。
+   * @returns 做了哪一件（`undefined` 是沒有意圖，或撤掉了）。
    */
   async recover(): Promise<DeletionIntent | undefined> {
     const state = await this.#read();
     const intent = state.intent;
     if (intent === null) return undefined;
     if (intent.kind === 'delete' && intent.stage === 'releasing') {
-      const items = await planItems(
-        join(this.#options.sessionsRoot, intent.projectKey),
-        intent.threadId,
-      );
+      let items: DeletionItem[];
+      try {
+        items = await this.#releasedItems(
+          join(this.#options.sessionsRoot, intent.projectKey),
+          intent.threadId,
+        );
+      } catch (error: unknown) {
+        await writeState(this.#statePath, { ...state, intent: null });
+        this.#options.warn?.(
+          `[已刪除存放區] 啟動時沒有接著刪 "${intent.threadId}"，對話留在原處，要刪請再刪一次：${errorMessage(error)}`,
+        );
+        return undefined;
+      }
       if (items.length === 0) {
         await writeState(this.#statePath, { ...state, intent: null });
         return intent;
@@ -723,6 +765,56 @@ export class ThreadDeletions {
       `[已刪除存放區] 存放區路徑設成 ${current}，預設路徑 ${fallback} 底下還有 ${String(files)} 個檔，` +
       `寬限期內的會話在新路徑找不到。要搬過去請執行：mv "${fallback}"/* "${current}"/`
     );
+  }
+
+  /**
+   * 確認主對話與每個子代理都沒有人握著寫租約，再列要搬的項目。沒給 `limit` 就只試一次。
+   *
+   * @throws {@link SessionAlreadyOwnedError} 還有人握著。
+   */
+  async #releasedItems(
+    projectDir: string,
+    threadId: string,
+    limit?: WriterExitLimit,
+  ): Promise<DeletionItem[]> {
+    // 先確認主會話的寫入方放了租約再列：還握著的話，可能又長出新的子代理會話。
+    await this.#leaseReleased(projectDir, threadId, threadId, limit);
+    const ids = await sessionTree(projectDir, threadId);
+    for (const id of ids) {
+      if (id !== threadId) await this.#leaseReleased(projectDir, id, threadId, limit);
+    }
+    return itemsOf(projectDir, ids);
+  }
+
+  /**
+   * 等到這份會話沒有人握著寫租約：拿得到就放掉。拿到之後不會再有人握：意圖寫下之後，刪除閘門不讓這條再組起來。
+   * 拿不到鎖的平台直接回，只靠 `releaseWriter`。
+   *
+   * 還有人握著就每次重試前再請 `threadId` 的寫入方放手一次：對話行程載入完才連得到，第一次請的時候它可能還在載入。
+   *
+   * @throws {@link SessionAlreadyOwnedError} 到 `limit` 還有人握著；沒給 `limit` 就是當下有人握著。
+   */
+  async #leaseReleased(
+    projectDir: string,
+    id: string,
+    threadId: string,
+    limit: WriterExitLimit | undefined,
+  ): Promise<void> {
+    const { sessionDirectory, lock } = sessionPathsIn(projectDir, id);
+    if (!(await exists(sessionDirectory))) return;
+    for (;;) {
+      try {
+        const lease = await acquireSessionLease(lock, id, this.#options.lock);
+        if (!('unavailable' in lease)) await lease.release();
+        return;
+      } catch (error: unknown) {
+        if (!(error instanceof SessionAlreadyOwnedError)) throw error;
+        if (limit === undefined || limit.signal.aborted) throw error;
+      }
+      limit.start();
+      await this.#options.releaseWriter?.(threadId, limit);
+      await new Promise((resolve) => setTimeout(resolve, LEASE_RETRY_MS));
+    }
   }
 
   async #read(): Promise<ThreadDeletionState> {
