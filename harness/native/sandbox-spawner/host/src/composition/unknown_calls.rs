@@ -7,9 +7,10 @@
 //!   `turn/end`、`turn/failed`；前景子代理等主對話裡派它的那次呼叫收掉；沒有打開的子代理日誌在載入時讀到檔尾就判。
 //! - **前景子代理的核准記在主對話那一份**，兩份日誌之間沒有先後可比，所以要看核准的都留到那一步派出的全收掉才判，逐行餵和整份重讀才會一樣。
 //! - 錯誤碼怎麼算寫在 `session-log-outcome-codes.json`，漏列的碼 TS 那一側的測試會紅。
-//! - 主對話的同一步裡 MCP 工具一次只跑一支（`tool-barrier.ts`），會有兩筆搶同一顆核准的，只有同一個前景子代理重用 `callId`，和同時派出的前景子代理之間；分不清就算不明。
+//! - 同一步裡 MCP 工具一次只跑一支（`tool-barrier.ts`），除非模型一步給了幾個一樣的 `callId`：那幾個一起跑，看回覆（`assistant/message`）認出來，
+//!   結果收齊了一起判，分不清是哪一個就全列。同一個前景子代理重用 `callId`，和同時派出的前景子代理之間，也會搶同一顆核准；分不清就算不明。
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -99,18 +100,33 @@ fn shown(text: &[u8]) -> String {
 #[derive(Debug)]
 struct Entry {
     seq: u64,
-    call: Text,
     tool: Text,
     /// `tool/call` 有幾行：接回一次多一行。
     lines: u64,
 }
 
-/// 已經有了下場、等著判的一筆。
+/// 同一步裡同一個 `callId` 的呼叫。通常只有一筆；模型一步給了幾個一樣的 `callId` 時，它們一起跑，
+/// 日誌分不出哪個結果是誰的，所以結果收齊了一起判。
+#[derive(Debug)]
+struct Batch {
+    call: Text,
+    /// 那一則回覆裡要了幾個。
+    wanted: usize,
+    entries: Vec<Entry>,
+    results: Vec<CallResult>,
+}
+
+impl Batch {
+    fn tools(&self) -> HashSet<&Text> {
+        self.entries.iter().map(|entry| &entry.tool).collect()
+    }
+}
+
+/// 已經有了下場、等著判的。
 #[derive(Debug)]
 struct Settled {
-    entry: Entry,
+    batch: Batch,
     until: u64,
-    result: Option<CallResult>,
 }
 
 struct Ask {
@@ -136,7 +152,6 @@ impl Ask {
 /// 一顆中斷。同一次呼叫的核准與反問用同一個 `id`，所以看它落在核准答了之前還是之後。
 struct Raise {
     seq: u64,
-    id: Text,
     approval: bool,
 }
 
@@ -171,14 +186,22 @@ enum Scope {
 struct Log {
     subagent: bool,
     scope: Scope,
-    open: Vec<Entry>,
+    /// 最近一則回覆裡不只要了一次的 `callId`，各要了幾次。
+    repeated: HashMap<Text, usize>,
+    open: Vec<Batch>,
     waiting: Vec<Settled>,
     asks: Vec<Ask>,
+    /// 還沒答的那幾顆在 `asks` 的位置。
+    undecided: Vec<usize>,
     raised: Vec<Raise>,
+    /// 同一個 `id` 最後一顆中斷在 `raised` 的位置。
+    last_raise: HashMap<Text, usize>,
     /// 子代理才記：同一個 `callId` 加工具名有幾筆、`tool/call` 共幾行。
     tally: HashMap<(Text, Text), (u64, u64)>,
     /// 派出去的前景子代理。
     foreground: Vec<String>,
+    /// 其中還沒判完的。
+    unfinished: Vec<String>,
     /// 磁碟上的那一份算不出來。
     unreadable: bool,
 }
@@ -186,7 +209,8 @@ struct Log {
 impl Log {
     fn asks_about<'a>(
         &'a self,
-        entry: &'a Entry,
+        call: &'a Text,
+        tool: &'a Text,
         from: u64,
         to: u64,
     ) -> impl Iterator<Item = &'a Ask> + 'a {
@@ -194,13 +218,18 @@ impl Log {
         self.asks[first..]
             .iter()
             .take_while(move |ask| ask.seq < to)
-            .filter(|ask| ask.call.as_ref() == Some(&entry.call) && ask.tool == entry.tool)
+            .filter(move |ask| ask.call.as_ref() == Some(call) && ask.tool == *tool)
     }
 
     fn raised_for_something_else(&self, after: u64) -> bool {
-        self.raised
+        let first = self.raised.partition_point(|raise| raise.seq <= after);
+        self.raised[first..].iter().any(|raise| !raise.approval)
+    }
+
+    fn undecided(&self, id: &Text) -> Option<usize> {
+        self.undecided
             .iter()
-            .any(|raise| raise.seq > after && !raise.approval)
+            .position(|&at| self.asks[at].id == *id)
     }
 }
 
@@ -358,45 +387,76 @@ impl Ledger {
     }
 
     fn apply(&mut self, id: &str, seq: u64, event: TraceEvent) {
+        if let Some(Scope::Foreground(dispatch)) = self.logs.get(id).map(|log| &log.scope) {
+            if dispatch.to.is_some() {
+                let parent = dispatch.parent.clone();
+                let unfinished = self.logs.get_mut(&parent).map(|log| &mut log.unfinished);
+                if let Some(unfinished) = unfinished.filter(|all| !all.iter().any(|one| one == id))
+                {
+                    unfinished.push(id.to_owned());
+                }
+            }
+        }
         let Some(log) = self.logs.get_mut(id) else {
             return;
         };
         match event {
+            TraceEvent::Step { repeated } => {
+                log.repeated = repeated;
+                let old = log.open.extract_if(.., |batch| batch.wanted > 1).collect();
+                self.settle_all(id, old, seq);
+            }
             TraceEvent::Call { call, tool } => {
+                let wanted = log.repeated.get(&call).copied().unwrap_or(1);
+                let found = log.open.iter().position(|batch| batch.call == call);
+                let replaced = found.filter(|&at| {
+                    let batch = &log.open[at];
+                    batch.wanted == 1 && batch.entries[0].tool != tool
+                });
+                let replaced: Vec<Batch> =
+                    replaced.map(|at| log.open.remove(at)).into_iter().collect();
+                let at = found.filter(|_| replaced.is_empty()).unwrap_or_else(|| {
+                    log.open.push(Batch {
+                        call: call.clone(),
+                        wanted,
+                        entries: Vec::new(),
+                        results: Vec::new(),
+                    });
+                    log.open.len() - 1
+                });
+                let batch = &mut log.open[at];
+                let new = batch.entries.len() < batch.wanted;
                 if log.subagent && is_mcp(&tool) {
-                    let same = log.open.iter().any(|e| e.call == call && e.tool == tool);
-                    let tally = log.tally.entry((call.clone(), tool.clone())).or_default();
-                    tally.0 += u64::from(!same);
+                    let tally = log.tally.entry((call, tool.clone())).or_default();
+                    tally.0 += u64::from(new);
                     tally.1 += 1;
                 }
-                let replaced = match log.open.iter().position(|entry| entry.call == call) {
-                    Some(at) if log.open[at].tool == tool => {
-                        log.open[at].lines += 1;
-                        return;
-                    }
-                    Some(at) => Some(log.open.remove(at)),
-                    None => None,
-                };
-                log.open.push(Entry {
-                    seq,
-                    call,
-                    tool,
-                    lines: 1,
-                });
-                if let Some(entry) = replaced {
-                    self.settle(id, entry, seq, None);
+                if new {
+                    batch.entries.push(Entry {
+                        seq,
+                        tool,
+                        lines: 1,
+                    });
+                } else if let Some(entry) = batch.entries.iter_mut().find(|e| e.tool == tool) {
+                    entry.lines += 1;
                 }
+                self.settle_all(id, replaced, seq);
             }
             TraceEvent::Result { call, result } => {
-                if let Some(at) = log.open.iter().position(|entry| entry.call == call) {
-                    let entry = log.open.remove(at);
-                    self.settle(id, entry, seq, Some(result));
+                if let Some(at) = log.open.iter().position(|batch| batch.call == call) {
+                    let batch = &mut log.open[at];
+                    batch.results.push(result);
+                    if batch.results.len() >= batch.wanted {
+                        let batch = log.open.remove(at);
+                        self.settle(id, batch, seq);
+                    }
                 }
                 self.close_dispatches(id, seq, Some(&call));
             }
             TraceEvent::Asked { id, call, tool } => {
-                let raise = log.raised.iter_mut().rev().find(|raise| raise.id == id);
+                let raise = log.last_raise.get(&id).map(|&at| &mut log.raised[at]);
                 let person = raise.map(|raise| raise.approval = true).is_some();
+                log.undecided.push(log.asks.len());
                 log.asks.push(Ask {
                     seq,
                     id,
@@ -408,15 +468,16 @@ impl Ledger {
                 });
             }
             TraceEvent::Decided { id, decision } => {
-                if let Some(ask) = log.asks.iter_mut().rev().find(|ask| ask.id == id) {
-                    ask.decision = Some(decision);
+                if let Some(at) = log.undecided(&id) {
+                    let at = log.undecided.remove(at);
+                    log.asks[at].decision = Some(decision);
                 }
             }
             TraceEvent::Raised { id } => {
-                let waiting = log.asks.iter_mut().rev().find(|ask| ask.id == id);
-                let waiting = waiting.filter(|ask| ask.decision.is_none());
-                let approval = waiting.map(|ask| ask.again += 1).is_some();
-                log.raised.push(Raise { seq, id, approval });
+                let waiting = log.undecided(&id).map(|at| log.undecided[at]);
+                let approval = waiting.map(|at| log.asks[at].again += 1).is_some();
+                log.last_raise.insert(id, log.raised.len());
+                log.raised.push(Raise { seq, approval });
             }
             TraceEvent::TurnStart { resume: true } => {}
             TraceEvent::TurnStart { resume: false } | TraceEvent::EndSeed { .. } => {
@@ -436,8 +497,8 @@ impl Ledger {
                 let from = log
                     .open
                     .iter()
-                    .find(|entry| entry.call == call)
-                    .map_or(seq, |entry| entry.seq);
+                    .find(|batch| batch.call == call)
+                    .map_or(seq, |batch| batch.entries[0].seq);
                 self.link(id, child, foreground.then_some((call, from)));
             }
         }
@@ -466,7 +527,8 @@ impl Ledger {
                     results: 0,
                 });
                 if let Some(parent) = self.logs.get_mut(parent) {
-                    parent.foreground.push(child);
+                    parent.foreground.push(child.clone());
+                    parent.unfinished.push(child);
                 }
             }
         }
@@ -478,21 +540,22 @@ impl Ledger {
         let Some(log) = self.logs.get(parent) else {
             return;
         };
-        let children = log.foreground.clone();
-        let matching: Vec<&String> = children
+        let matching: Vec<String> = log
+            .unfinished
             .iter()
             .filter(|child| {
                 self.dispatch(child).is_some_and(|dispatch| {
                     dispatch.to.is_none() && call.is_none_or(|call| dispatch.call == *call)
                 })
             })
+            .cloned()
             .collect();
         if call.is_some() && matching.is_empty() {
             return;
         }
         for child in &matching {
             if let Some(Scope::Foreground(dispatch)) =
-                self.logs.get_mut(*child).map(|log| &mut log.scope)
+                self.logs.get_mut(child).map(|log| &mut log.scope)
             {
                 dispatch.results += 1;
                 if call.is_none() || dispatch.results >= matching.len() {
@@ -501,10 +564,14 @@ impl Ledger {
             }
         }
         let running = |child: &String| self.dispatch(child).is_some_and(|d| d.to.is_none());
-        if !children.iter().any(running) {
-            for child in &children {
-                self.finish(child);
-            }
+        if self.logs[parent].unfinished.iter().any(running) {
+            return;
+        }
+        let Some(log) = self.logs.get_mut(parent) else {
+            return;
+        };
+        for child in std::mem::take(&mut log.unfinished) {
+            self.finish(&child);
         }
     }
 
@@ -522,29 +589,30 @@ impl Ledger {
     }
 
     fn settle_open(&mut self, id: &str, seq: u64) {
-        let Some(log) = self.logs.get_mut(id) else {
-            return;
-        };
-        for entry in std::mem::take(&mut log.open) {
-            self.settle(id, entry, seq, None);
+        if let Some(log) = self.logs.get_mut(id) {
+            let open = std::mem::take(&mut log.open);
+            self.settle_all(id, open, seq);
         }
     }
 
-    fn settle(&mut self, id: &str, entry: Entry, until: u64, result: Option<CallResult>) {
-        if !is_mcp(&entry.tool) {
+    fn settle_all(&mut self, id: &str, batches: Vec<Batch>, seq: u64) {
+        for batch in batches {
+            self.settle(id, batch, seq);
+        }
+    }
+
+    fn settle(&mut self, id: &str, batch: Batch, until: u64) {
+        let done = batch.results.len() >= batch.entries.len()
+            && batch
+                .results
+                .iter()
+                .all(|result| classify(result) == Class::Done);
+        if done || !batch.entries.iter().any(|entry| is_mcp(&entry.tool)) {
             return;
         }
-        let settled = Settled {
-            entry,
-            until,
-            result,
-        };
-        let waits = !matches!(
-            settled.result.as_ref().map(classify),
-            Some(Class::Done | Class::Unknown)
-        );
+        let settled = Settled { batch, until };
         match self.logs.get_mut(id) {
-            Some(log) if waits && !matches!(log.scope, Scope::Own) => log.waiting.push(settled),
+            Some(log) if !matches!(log.scope, Scope::Own) => log.waiting.push(settled),
             _ => self.judge(id, settled),
         }
     }
@@ -559,41 +627,50 @@ impl Ledger {
     }
 
     fn judge(&mut self, id: &str, settled: Settled) {
-        let class = settled.result.as_ref().map_or(Class::NoResult, classify);
-        let unknown = match class {
-            Class::Done => false,
-            Class::Unknown => true,
-            Class::NoResult => self.evidence(id, &settled).may_have_run(),
-            Class::NotSent => self.evidence(id, &settled).sent_before,
-        };
-        if unknown {
-            self.found.push(Unknown {
-                log: id.to_owned(),
-                seq: settled.entry.seq,
-                call: settled.entry.call,
-                tool: settled.entry.tool,
-                code: match (class, settled.result) {
-                    (Class::NoResult, _) | (_, None | Some(CallResult::Ok)) => None,
-                    (_, Some(CallResult::Error(code))) => Some(code),
-                },
-            });
+        let evidence = self.evidence(id, &settled);
+        let batch = settled.batch;
+        let mut missing = batch.entries.len();
+        let mut code = None;
+        for result in &batch.results {
+            let class = classify(result);
+            missing -= usize::from(class != Class::NoResult && missing > 0);
+            let unknown =
+                class == Class::Unknown || (class == Class::NotSent && evidence.sent_before);
+            if let (true, None, CallResult::Error(found)) = (unknown, &code, result) {
+                code = Some(found.clone());
+            }
+        }
+        if code.is_none() && !evidence.may_have_run(missing, batch.entries.len()) {
+            return;
+        }
+        for entry in batch.entries {
+            if is_mcp(&entry.tool) {
+                self.found.push(Unknown {
+                    log: id.to_owned(),
+                    seq: entry.seq,
+                    call: batch.call.clone(),
+                    tool: entry.tool,
+                    code: code.clone(),
+                });
+            }
         }
     }
 
     fn evidence(&self, id: &str, settled: &Settled) -> Evidence {
-        let (entry, until) = (&settled.entry, settled.until);
+        let batch = &settled.batch;
         let Some(log) = self.logs.get(id) else {
             return Evidence::default();
         };
-        let mut last = None;
-        let mut reentries = 0;
-        let (mut entries, mut lines, mut blind) = (1, entry.lines, false);
+        let start = batch.entries[0].seq;
+        let mine = batch.entries.len() as u64;
+        let (mut entries, mut lines) = (mine, batch.entries.iter().map(|entry| entry.lines).sum());
+        let mut asks: Vec<&Ask> = Vec::new();
+        let mut blind = false;
         if let Scope::Foreground(dispatch) = &log.scope {
             if let Some(parent) = self.logs.get(&dispatch.parent) {
                 let to = dispatch.to.unwrap_or(u64::MAX);
-                for ask in parent.asks_about(entry, dispatch.from, to) {
-                    last = Some(ask.decision);
-                    reentries += ask.reentries();
+                for tool in batch.tools() {
+                    asks.extend(parent.asks_about(&batch.call, tool, dispatch.from, to));
                 }
                 (entries, lines) = (0, 0);
                 for other in &parent.foreground {
@@ -604,26 +681,30 @@ impl Ledger {
                         continue;
                     };
                     if theirs.overlaps(dispatch) {
-                        let key = (entry.call.clone(), entry.tool.clone());
-                        let tally = other.tally.get(&key).copied().unwrap_or_default();
-                        entries += tally.0;
-                        lines += tally.1;
+                        for tool in batch.tools() {
+                            let key = (batch.call.clone(), tool.clone());
+                            let tally = other.tally.get(&key).copied().unwrap_or_default();
+                            entries += tally.0;
+                            lines += tally.1;
+                        }
                         blind |= other.unreadable;
                     }
                 }
             }
         }
-        for ask in log.asks_about(entry, entry.seq, until) {
-            last = Some(ask.decision);
-            reentries += ask.reentries();
+        for tool in batch.tools() {
+            asks.extend(log.asks_about(&batch.call, tool, start, settled.until));
         }
-        if blind {
-            reentries = 0;
-        }
+        let reentries = match blind {
+            true => 0,
+            false => asks.iter().map(|ask| ask.reentries()).sum(),
+        };
+        let parked = |ask: &&&Ask| matches!(ask.decision, None | Some(Decision::Cancelled));
         Evidence {
-            last_ask: last,
-            ambiguous: entries > 1 || blind,
-            sent_before: lines > reentries + entries || log.raised_for_something_else(entry.seq),
+            last_ask: asks.last().map(|ask| ask.decision),
+            parked: asks.iter().filter(parked).count(),
+            ambiguous: entries > mine || blind,
+            sent_before: lines > reentries + entries || log.raised_for_something_else(start),
         }
     }
 }
@@ -633,6 +714,8 @@ impl Ledger {
 struct Evidence {
     /// 最後一次核准；問了還沒答是 `Some(None)`。
     last_ask: Option<Option<Decision>>,
+    /// 問了還沒答，或還沒答就收回的有幾顆。
+    parked: usize,
     /// 核准可能是別筆的。
     ambiguous: bool,
     /// 停下來問過核准以外的事，或重進的次數比核准說得清的多：前面那一次已經送出去了。
@@ -640,10 +723,12 @@ struct Evidence {
 }
 
 impl Evidence {
-    /// 沒有結果的這一筆可能執行了。反問過之後才被閘門拒絕的也算：前面那一次已經送出去了。
-    fn may_have_run(&self) -> bool {
+    /// 少了 `missing` 個結果，其中可能有執行了的。反問過之後才被閘門拒絕的也算：前面那一次已經送出去了。
+    fn may_have_run(&self, missing: usize, entries: usize) -> bool {
         match self.last_ask {
+            _ if missing == 0 => false,
             _ if self.ambiguous => true,
+            _ if entries > 1 => self.parked < missing,
             None | Some(Some(Decision::Allowed)) => true,
             Some(None | Some(Decision::Cancelled)) => false,
             Some(Some(Decision::Refused)) => self.sent_before,
@@ -831,6 +916,12 @@ mod tests {
                     "tool/call",
                     json!({ "callId": word(2), "name": word(3), "arguments": "{\"x\":\"SECRET\"}" }),
                 ),
+                "step" => {
+                    let calls: Vec<Value> =
+                        words[2..].iter().map(|id| json!({ "id": id })).collect();
+                    let message = json!({ "type": "ai", "data": { "content": "SECRET", "tool_calls": calls } });
+                    ("assistant/message", json!({ "message": message }))
+                }
                 "ok" => (
                     "tool/result",
                     json!({ "callId": word(2), "isError": false }),
@@ -1235,6 +1326,90 @@ mod tests {
                 &["A 0"],
             ),
             (
+"同一步兩個一樣的 callId，做完一個就當掉",
+"R turn\nR step c c\nR call c\nR call c\nR ok c\nR end\nR seed",
+&["R 2", "R 3"],
+),
+(
+"同一步兩個一樣的 callId、工具不同",
+"R turn\nR step c c\nR call c mcp__crm__read\nR call c\nR ok c\nR end\nR seed",
+&["R 2", "R 3"],
+),
+(
+"同一步兩個一樣的 callId，一個逾時",
+"R turn\nR step c c\nR call c\nR call c\nR ok c\nR err c MCP_TIMEOUT\nR turn",
+&["R 2", "R 3"],
+),
+(
+"同一步兩個一樣的 callId，另一個不是 MCP",
+"R turn\nR step c c\nR call c read_file\nR call c\nR ok c\nR seed",
+&["R 3"],
+),
+(
+"同一步兩個一樣的 callId 都做完",
+"R turn\nR step c c\nR call c\nR call c\nR ok c\nR ok c\nR turn",
+&[],
+),
+(
+"同一步兩個一樣的 callId 都停在核准",
+"R turn\nR step c c\nR call c\nR call c\nR ask i c\nR ask j c\nR end\nR seed",
+&[],
+),
+(
+"同一步兩個一樣的 callId，拒一個、另一個還停著",
+"R turn\nR step c c\nR call c\nR call c\nR ask i c\nR ask j c\nR end\nR resume\nR reject i\nR call c\nR call c\nR raise j\nR err c APPROVAL_REJECTED_BY_USER\nR end\nR seed",
+&[],
+),
+(
+"同一步兩個一樣的 callId，准一個就當掉",
+"R turn\nR step c c\nR call c\nR call c\nR ask i c\nR ask j c\nR end\nR resume\nR allow i\nR call c\nR call c\nR raise j\nR seed",
+&["R 2", "R 3"],
+),
+(
+"同一步兩個一樣的 callId，反問過之後連不上",
+"R turn\nR step c c\nR call c\nR call c\nR raise q\nR ok c\nR end\nR resume\nR call c\nR err c MCP_UNREACHABLE",
+&["R 2", "R 3"],
+),
+(
+"下一則回覆開始時，前一步還少一個結果",
+"R turn\nR step c c\nR call c\nR call c\nR ok c\nR step c\nR call c\nR ok c",
+&["R 2", "R 3"],
+),
+(
+"下一步不重複的 callId 照常一筆",
+"R turn\nR step c c\nR call c\nR call c\nR ok c\nR ok c\nR step c\nR call c\nR ok c\nR step c\nR call c\nR seed",
+&["R 10"],
+),
+(
+"前景子代理同一步兩個一樣的 callId",
+"R turn\nR call d task\nR fg A d\nA step c c\nA call c\nA call c\nA ok c\nR seed",
+&["A 1", "A 2"],
+),
+(
+"重複只算那一步：下一步被拒絕的照常不算",
+"R turn\nR step c c\nR call c\nR call c\nR ok c\nR ok c\nR step c\nR call c\nR ask i c\nR end\nR resume\nR reject i\nR call c\nR err c APPROVAL_REJECTED_BY_USER\nR turn",
+&[],
+),
+(
+"沒有重複的，別則回覆不收掉它",
+"R turn\nR step c\nR call c\nR step\nR ok c\nR turn",
+&[],
+),
+(
+"同一步兩個一樣的 callId，第一個做完第二個才記開頭",
+"R turn\nR step c c\nR call c\nR ok c\nR call c\nR seed",
+&["R 2", "R 4"],
+),
+(
+"核准的 id 重用：後一次被拒絕",
+"R turn\nR call c\nR ask i c\nR cancel i\nR err c ABORTED_BEFORE_DISPATCH\nR turn\nR call e\nR ask i e\nR end\nR resume\nR reject i\nR call e\nR err e APPROVAL_REJECTED_BY_USER",
+&[],
+),
+("同一步兩個一樣的 callId 都停在核准，按停止只記一個結果",
+"R turn\nR step c c\nR call c\nR call c\nR ask i c\nR ask j c\nR end\nR resume\nR cancel i\nR cancel j\nR err c ABORTED_BEFORE_DISPATCH\nR end\nR seed",
+&[],
+),
+(
 "名字只是像 MCP 的不看",
 "R turn\nR call c mcp_other\nR seed",
 &[],

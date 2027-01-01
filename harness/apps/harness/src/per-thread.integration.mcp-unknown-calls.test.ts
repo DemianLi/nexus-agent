@@ -77,6 +77,15 @@ async function serveWith(loop: string) {
       }));
       return { tools: both };
     }
+    if (text.includes('重複')) {
+      const id = `call-${String(calls)}`;
+      return {
+        tools: [
+          { id, name: 'mcp__crm__fetch_changelog', args: { project: MARK } },
+          { id, name: 'mcp__crm__slow_query', args: { query: MARK } },
+        ],
+      };
+    }
     if (text.includes('前景')) return one('task', delegate);
     if (text.includes('背景')) return one('subagent', { ...delegate, run_in_background: true });
     if (text.includes('慢')) return one('mcp__crm__slow_query', { query: MARK });
@@ -275,6 +284,15 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined).each(LOOP
       await say('嗨');
       expect(started()).toBe(0);
       expect(unknown()).toEqual([]);
+    }, 180_000);
+
+    it('模型一步給兩支一樣的 callId，一支做完、一支送出後當掉：分不清，兩支都列', async () => {
+      const { say, send, crash, unknown } = await serveWith(loop);
+      await send('重複', 1);
+      await crash();
+      await say('嗨');
+      const tools = unknown().map((line) => /工具 "([^"]+)"/u.exec(line)?.[1]);
+      expect(tools).toEqual(['mcp__crm__fetch_changelog', 'mcp__crm__slow_query']);
     }, 180_000);
 
     it('背景子代理還在跑、主對話有人說話不算；當掉後接回算；日誌壞了說算不出來', async () => {

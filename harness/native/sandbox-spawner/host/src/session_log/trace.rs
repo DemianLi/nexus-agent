@@ -1,5 +1,7 @@
 //! 從一行日誌取出「這次工具呼叫做完了沒有」用得到的幾格。其餘的種類一律 `None`。
 
+use std::collections::HashMap;
+
 use super::scan::{scan, Scanned, Val};
 
 /// JSON 字串的內容；落單的代理對照 WTF-8 編，所以不一定是 UTF-8。
@@ -21,6 +23,10 @@ pub enum Decision {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TraceEvent {
+    /// 一則回覆：裡面不只要了一次的 `callId`，各要了幾次。
+    Step {
+        repeated: HashMap<Text, usize>,
+    },
     Call {
         call: Text,
         tool: Text,
@@ -70,6 +76,40 @@ fn nested<'a>(from: &Scanned, source: &'a [u8], key: &str) -> Option<(&'a [u8], 
     Some((inner, scan(inner)?))
 }
 
+/// 要了哪幾次呼叫寫在 `tool_calls`；只有內容區塊的訊息寫在那幾塊裡。
+fn repeated_calls(data: &Scanned, source: &[u8]) -> Option<HashMap<Text, usize>> {
+    let (source, message) = nested(data, source, "message")?;
+    let (source, fields) = nested(&message, source, "data")?;
+    let asked = |key: &str, blocks: bool| {
+        let mut count: HashMap<Text, usize> = HashMap::new();
+        if let Some((source, list)) = nested(&fields, source, key) {
+            for (_, item) in &list.members {
+                let Val::Container(range) = item else {
+                    continue;
+                };
+                let Some(call) = source.get(range.clone()).and_then(scan) else {
+                    continue;
+                };
+                if blocks && text(&call, "type").as_deref() != Some(b"tool_call") {
+                    continue;
+                }
+                if let Some(id) = text(&call, "id") {
+                    *count.entry(id).or_default() += 1;
+                }
+            }
+        }
+        count
+    };
+    let mut count = asked("tool_calls", false);
+    for key in ["content", "contentBlocks"] {
+        if count.is_empty() {
+            count = asked(key, true);
+        }
+    }
+    count.retain(|_, times| *times > 1);
+    Some(count)
+}
+
 /// 這一行（不含換行）的 `seq` 與事件。
 pub fn trace_event(line: &[u8]) -> Option<(u64, TraceEvent)> {
     let outer = scan(line)?;
@@ -80,6 +120,11 @@ pub fn trace_event(line: &[u8]) -> Option<(u64, TraceEvent)> {
     };
     let data = || nested(&outer, line, "data");
     let event = match &kind[..] {
+        b"assistant/message" => TraceEvent::Step {
+            repeated: data()
+                .and_then(|(source, data)| repeated_calls(&data, source))
+                .unwrap_or_default(),
+        },
         b"tool/call" => {
             let (_, data) = data()?;
             TraceEvent::Call {
@@ -210,5 +255,31 @@ mod tests {
             trace_event(br#"{"type":"turn/end","time":1,"data":{}}"#),
             None
         );
+    }
+
+    #[test]
+    fn a_reply_says_which_call_ids_it_repeated() {
+        let repeated = |fields: &str| {
+            let data = format!(r#"{{"message":{{"type":"ai","data":{fields}}}}}"#);
+            match event("assistant/message", &data) {
+                Some(TraceEvent::Step { repeated }) => repeated,
+                other => panic!("{other:?}"),
+            }
+        };
+        let twice = HashMap::from([(b"c".to_vec(), 2)]);
+        let calls = r#"[{"id":"c"},{"id":"d"},{"name":"x"},{"id":"c"}]"#;
+        assert_eq!(repeated(&format!(r#"{{"tool_calls":{calls}}}"#)), twice);
+        let block = |id: &str| format!(r#"{{"type":"tool_call","id":"{id}"}}"#);
+        let blocks = [block("c"), block("c"), r#"{"type":"text","id":"t"}"#.into()];
+        let blocks = format!("[{0},{1},{2},{2}]", blocks[0], blocks[1], blocks[2]);
+        for key in ["content", "contentBlocks"] {
+            assert_eq!(
+                repeated(&format!(r#"{{"{key}":{blocks}}}"#)),
+                twice,
+                "{key}"
+            );
+        }
+        assert!(repeated(r#"{"content":"c"}"#).is_empty());
+        assert!(repeated(r#"{"tool_calls":[{"id":"c"},{"id":"d"}]}"#).is_empty());
     }
 }
