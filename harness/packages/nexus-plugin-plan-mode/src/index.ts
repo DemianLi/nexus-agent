@@ -528,6 +528,7 @@ function createExitPlanModeTool(
 ): NexusTool {
   return {
     name: EXIT_PLAN_MODE_TOOL_NAME,
+    replay: 'repeatable',
     description: EXIT_PLAN_MODE_DESCRIPTION,
     parameters: exitPlanModeParameters,
     concludesTurn: EXIT_PLAN_MODE_CONCLUDES_TURN,

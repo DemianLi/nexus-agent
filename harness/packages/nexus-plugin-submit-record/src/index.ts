@@ -199,6 +199,7 @@ export const SUBMIT_RECORD_NO_BACKEND_MESSAGE =
 export function createSubmitRecordTool(fsFor: (exec: ToolExec) => FsLookup): NexusTool {
   return zodTool({
     name: SUBMIT_RECORD_TOOL_NAME,
+    replay: 'never',
     description: SUBMIT_RECORD_DESCRIPTION,
     schema: submitSchema,
     run: async (args, exec): Promise<NexusToolResult> => {

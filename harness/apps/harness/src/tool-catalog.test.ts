@@ -14,6 +14,7 @@ import { repositoryRoot } from './repository-root.js';
 import {
   ASSEMBLY_SOURCE,
   assertManifestComplete,
+  assertReplayMarked,
   BACKGROUND_SOURCE,
   BASE_SOURCE,
   CATALOG_REGEN_COMMAND,
@@ -22,11 +23,14 @@ import {
   OPTIONAL_SOURCE,
   PACKAGE_MANIFEST,
   packageFacts,
+  REPLAY_LABELS,
   pluginPackageDirs,
   renderToolCatalog,
   v2Tools,
   withPlainWording,
 } from './tool-catalog.js';
+import { BUILTIN_REPLAY } from './tool-replay.js';
+import type { ToolReplay } from '@nexus/tools';
 import type { PackageExpectation, PackageFacts } from './tool-catalog.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
@@ -122,6 +126,59 @@ describe('docs/reference/tool-catalog.md', () => {
     TIMEOUT,
   );
 
+  it(
+    '每個工具的重做標示跟定案的表一致',
+    async () => {
+      const table = {
+        repeatable:
+          'ls read_file glob grep history_read history_search list_agents list_subagent_models interrupt_agent diagram todo_write ask_user_question exit_plan_mode present request_sandbox_escalation echo get_goal create_goal update_goal list_mcp_resources list_mcp_resource_templates read_mcp_resource',
+        'check-first': 'write_file edit_file copy_file delete',
+        never: 'send_message subagent task submit_record',
+      };
+      const expected = Object.entries(table).flatMap(([replay, names]) =>
+        names.split(' ').map((name) => [name, replay] as const),
+      );
+      const actual = (await collectToolCatalog(root))
+        .flatMap((section) => section.tools)
+        .map((tool) => [tool.name, tool.replay] as const);
+      // MCP 的資源工具目錄列不出，在 `harness/packages/nexus-plugin-mcp/src/resources.test.ts` 驗。
+      expect(Object.fromEntries(actual)).toEqual(
+        Object.fromEntries(expected.filter(([name]) => !name.includes('mcp_resource'))),
+      );
+    },
+    TIMEOUT,
+  );
+
+  it(
+    '出貨的工具沒人標：產生目錄就拋，指名它',
+    async () => {
+      const table = BUILTIN_REPLAY as Record<string, ToolReplay>;
+      const saved = table['ls']!;
+      delete table['ls'];
+      try {
+        await expect(collectToolCatalog(root)).rejects.toThrow(/重做標示：ls。/u);
+      } finally {
+        table['ls'] = saved;
+      }
+    },
+    TIMEOUT,
+  );
+
+  it('中文版每個工具的重做標示跟英文版一樣', () => {
+    const marks = (path: string): readonly string[] => {
+      let name = '';
+      return readFileSync(path, 'utf8')
+        .split('\n')
+        .flatMap((line) => {
+          name = /^### `(.+)`$/u.exec(line)?.[1] ?? name;
+          return line.startsWith('重做標示：') ? [`${name} ${line}`] : [];
+        });
+    };
+    const english = marks(CATALOG_PATH);
+    expect(english.length).toBeGreaterThan(Object.keys(REPLAY_LABELS).length);
+    expect(marks(CATALOG_PATH.replace(/\.md$/u, '.zh.md'))).toEqual(english);
+  });
+
   it('套件清單與磁碟一一對應：harness/packages/nexus-plugin-* 每個都有一列，沒有多的', () => {
     expect([...pluginPackageDirs(join(root, 'harness', 'packages'))]).toEqual(
       Object.keys(PACKAGE_MANIFEST).sort(),
@@ -154,6 +211,16 @@ describe('完整性檢查本身', () => {
       JSON.stringify({ name: pathToFileURL(module).href }),
     );
     expect((await packageFacts(dir, 'bare')).pluginName).toBeUndefined();
+  });
+
+  it('有工具沒標重做標示：拋，指名它', () => {
+    const tool = { name: 'shout', description: 'x', parameters: {} };
+    expect(() => assertReplayMarked([{ ...tool, replay: 'never' }])).not.toThrow();
+    expect(() => assertReplayMarked([tool])).toThrow(/shout/u);
+    const render = (each: object) =>
+      renderToolCatalog([{ source: 's', note: 'n', tools: [{ ...tool, ...each }] }]);
+    expect(render({ replay: 'never' })).toContain(`重做標示：${REPLAY_LABELS.never}`);
+    expect(render({})).not.toContain('重做標示：');
   });
 
   it('齊全時不拋', () => {

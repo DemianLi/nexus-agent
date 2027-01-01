@@ -33,7 +33,7 @@ import { z } from 'zod';
 /**
  * 契約版本（semver）。介面破壞性改動跳 major，消費者的 `inject` 範圍擋下不相容的提供者。
  */
-export const TOOLS_CONTRACT_VERSION = '2.14.0';
+export const TOOLS_CONTRACT_VERSION = '2.15.0';
 
 export {
   FIRST_CONNECT_WAIT_MS,
@@ -143,6 +143,11 @@ export type NexusToolResult =
   | { readonly ok: true; readonly content: ToolContent; readonly artifact?: JsonValue }
   | { readonly ok: false; readonly content: string; readonly error?: ToolErrorInfo };
 
+/**
+ * 一個工具的呼叫結果不明時能不能自己重做（契約 `2.15.0`）：`repeatable` 可以重做、`check-first` 先看現況、`never` 不能重做。
+ */
+export type ToolReplay = 'repeatable' | 'check-first' | 'never';
+
 /** 一個工具。除了 `execute`，每一格都是可序列化的資料。 */
 export interface NexusTool {
   readonly name: string;
@@ -186,6 +191,11 @@ export interface NexusTool {
    * 宣告了也只有呼叫了才收，其餘結局照常回頭叫模型。
    */
   readonly concludesTurn?: boolean;
+  /**
+   * 重做標示（契約 `2.15.0` 起），見 {@link ToolReplay}。省略當 `never`。不送模型。只是宣告：宿主不照它擋任何呼叫。
+   * 名字以 `mcp__`、`page__` 開頭的一律當 `never`，寫什麼都一樣。
+   */
+  readonly replay?: ToolReplay;
 }
 
 /**
