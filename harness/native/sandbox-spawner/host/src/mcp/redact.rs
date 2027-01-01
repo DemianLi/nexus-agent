@@ -235,7 +235,7 @@ struct Glyph {
     percent: String,
     /// JSON 跳脫之後每個反斜線後面的字（補充平面用代理對，有兩個）；JSON 照原樣寫的是空的。
     codes: Vec<String>,
-    /// 只收 `percent`：這個 `%` 是值裡照原樣的 `%5C` 的開頭，前面又有反斜線。照原樣寫的由另一個樣式認（見 [`patterns`]）。
+    /// 只收 `percent`：這個 `%` 是值裡照原樣的 `%5C` 的開頭，照原樣寫的由另一個樣式認（見 [`patterns`]）。
     encoded_only: bool,
 }
 
@@ -506,7 +506,7 @@ fn glyph_after(glyph: &Glyph, text: &[u8], at: usize, own: Own, out: &mut Reach)
         codes_after(&glyph.codes, text, end, out);
     }
     // 值的結尾是照原樣的 `%` 或 `%5`，後面的字又湊成 `%5C`：這一串裡最後一個 `%5C` 的 `%` 是值的。
-    if glyph.raw == "%" {
+    if glyph.raw == "%" && !glyph.encoded_only {
         let last = last_encoded(text, at, end);
         if last > at && own.fits(text, at, last - 3, 0) {
             out.add(last - "5C".len());
@@ -623,7 +623,7 @@ impl Pattern {
                 continue;
             }
             let mut letter = Letter::new(c, own);
-            letter.shown[0][0].encoded_only = width == 3 && own.escapes > 0;
+            letter.shown[0][0].encoded_only = width == 3;
             letters.push(letter);
             own = Own::default();
             tail_rest = 0;

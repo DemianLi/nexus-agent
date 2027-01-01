@@ -123,7 +123,7 @@ interface Glyph {
   readonly percent: string;
   /** JSON 跳脫之後每個反斜線後面的字（補充平面用代理對，有兩個）；JSON 照原樣寫的是空的。 */
   readonly codes: readonly string[];
-  /** 只收 `percent`：這個 `%` 是值裡照原樣的 `%5C` 的開頭，前面又有反斜線。照原樣寫的由另一個樣式認（見 {@link patternsOf}）。 */
+  /** 只收 `percent`：這個 `%` 是值裡照原樣的 `%5C` 的開頭，照原樣寫的由另一個樣式認（見 {@link patternsOf}）。 */
   readonly encodedOnly: boolean;
 }
 
@@ -219,7 +219,7 @@ function patternOf(value: string, literal: boolean): Pattern {
       at += width;
       continue;
     }
-    letters.push(letterOf(char, own, width === 3 && own.escapes > 0));
+    letters.push(letterOf(char, own, width === 3));
     own = NO_OWN;
     tailRest = 0;
     at += char.length;
@@ -351,9 +351,12 @@ function lastEncoded(text: string, at: number, end: number): number {
 
 /** 從 `at` 起往右對一個字元，值在它前面有 `own` 這些反斜線；`out` 收每一個可能的終點。 */
 function glyphAfter(glyph: Glyph, text: string, at: number, own: Own, out: number[]): void {
-  const { raw, percent, codes } = glyph;
+  const { raw, percent, codes, encodedOnly } = glyph;
   const plain = (from: number): void => {
-    if (text.startsWith(raw, from) || (raw === ' ' && text.startsWith('+', from))) {
+    if (
+      !encodedOnly &&
+      (text.startsWith(raw, from) || (raw === ' ' && text.startsWith('+', from)))
+    ) {
       add(out, from + raw.length);
     }
     if (isHex(text, from, percent)) add(out, from + percent.length);
@@ -368,7 +371,7 @@ function glyphAfter(glyph: Glyph, text: string, at: number, own: Own, out: numbe
   // 跳脫的字，前面要比值自己的再多一個反斜線。
   if (codes.length > 0 && fits(own, text, at, end, 1)) codesAfter(codes, text, end, out);
   // 值的結尾是照原樣的 `%` 或 `%5`，後面的字又湊成 `%5C`：這一串裡最後一個 `%5C` 的 `%` 是值的。
-  if (raw === '%') {
+  if (raw === '%' && !encodedOnly) {
     const last = lastEncoded(text, at, end);
     if (last > at && fits(own, text, at, last - 3, 0)) add(out, last - '5C'.length);
   }
@@ -477,7 +480,7 @@ function stepBefore(
   from: readonly number[],
 ): number[] {
   const raw = rawOf(letter);
-  const simple = letter.shown.length === 1 && letter.bare;
+  const simple = letter.shown.length === 1 && letter.bare && raw !== '%';
   if (simple && from.length === 1 && text.endsWith(raw, from[0])) return [from[0]! - 1];
   const twin = before && /^[Cc]$/u.test(rawOf(before)) ? rawOf(before) : undefined;
   const out: number[] = [];
