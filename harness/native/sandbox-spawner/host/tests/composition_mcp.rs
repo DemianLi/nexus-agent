@@ -1052,6 +1052,7 @@ fn a_tool_marked_repeatable_is_still_checked() {
     let marked = r#"{"docs":{"exempt":["search"],"repeatable":["write"]}}"#;
     let mut g = guarded_on("ck-repeatable", "docs", Some(marked));
     g.refused(Some("c1"), &write_params());
+    g.refused(Some("c1"), &params("delete", "{}"));
     g.approved("i1", "c1");
     g.passes(Some("c1"), &write_params());
 }
