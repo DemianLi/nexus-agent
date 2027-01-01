@@ -124,6 +124,38 @@ describe('createMcpAdminHost', () => {
   });
 });
 
+describe('宿主回的 retry 與 failure', () => {
+  async function read(extra: Record<string, unknown>) {
+    const host = await fakeHost(() => ({ ok: [{ ...LIVE, status: 'gave-up', ...extra }] }));
+    const [connection] = await adminHost(host).control('docs', 'status');
+    return JSON.parse(JSON.stringify(connection)) as Record<string, unknown>;
+  }
+  const GAVE_UP = { ...LIVE, status: 'gave-up' };
+
+  it('照原樣交出去；不認得的代碼也收', async () => {
+    const failure = { code: 'auth', httpStatus: 401, at: 1_798_700_000_000 };
+    expect(await read({ retry: 'scheduled', failure })).toEqual({
+      ...GAVE_UP,
+      retry: 'scheduled',
+      failure,
+    });
+    const later = { code: 'from-a-newer-host', at: 1 };
+    expect(await read({ failure: later })).toEqual({ ...GAVE_UP, failure: later });
+  });
+
+  it('沒有、是 null、不認得或形狀不對：當作沒有，狀態照樣讀得出來', async () => {
+    expect(await read({})).toEqual(GAVE_UP);
+    for (const bad of [null, 'later', 3, {}, { code: 'auth' }, { code: 7, at: 1 }]) {
+      expect(await read({ retry: bad, failure: bad })).toEqual(GAVE_UP);
+    }
+  });
+
+  it('狀態碼不對只丟狀態碼；多出來的欄位不往外送', async () => {
+    const failure = { code: 'http', httpStatus: 'FAKE-secret', at: 1, message: 'FAKE-secret' };
+    expect(await read({ failure })).toEqual({ ...GAVE_UP, failure: { code: 'http', at: 1 } });
+  });
+});
+
 describe('frontMcpAdminHost', () => {
   it('single（沒有前台）沒有宿主；有前台就用前台的 token 連，沒連過也關得掉', async () => {
     expect(frontMcpAdminHost(undefined, '/nowhere')).toBeUndefined();

@@ -72,9 +72,15 @@ export type McpControlRecord =
   | ({ readonly event: 'mcp_control' } & McpControlTarget)
   | ({ readonly event: 'mcp_control_result' } & McpControlTarget &
       (
-        | { readonly outcome: 'ok'; readonly connections: readonly McpConnection[] }
+        | { readonly outcome: 'ok'; readonly connections: readonly AuditedMcpConnection[] }
         | { readonly outcome: 'refused' | 'unavailable'; readonly message: string }
       ));
+
+/** 只記這四個欄位，不記失敗的原因。 */
+export type AuditedMcpConnection = Pick<
+  McpConnection,
+  'label' | 'status' | 'attempt' | 'maxAttempts'
+>;
 
 interface McpControlTarget {
   readonly server: string;

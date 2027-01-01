@@ -72,6 +72,7 @@ sudo jq '.rows[] | select(.sync != "same")' /var/lib/nexus-agent/plugin-snapshot
 
    - 寫「新對話生效」：開一條新對話就會用。已經開著的對話不變。
    - 寫「待重啟」：[重啟 serve](#重啟-serve)。組合模式開著時，MCP 列除了停用以外都是這一種，因為 MCP server 只照 serve 啟動時的名單連。組合模式是指 `process-model` 那一列寫 `mode: per-thread` 加 `composition: true`。`nexus-plugin` 照疊好的設定判斷（含你帶的 `--patch`），看不到 serve 啟動時的 `--process-model`；serve 另外帶了這個旗標就以旗標為準。指令也看不到 serve 啟動時的清單，例如啟動時就開著的列停用再啟用，它照樣講待重啟。要確認是不是真的要重啟，照[看現在的清單](#看現在的清單)先更新對照檔再看，那一列是 `restart` 才要。
+   - 寫「何時生效要看對照快照」：`process-model` 那一列改過、`serve` 還沒重啟，指令不知道實際跑的是哪個行程模型。照[看現在的清單](#看現在的清單)開一條新對話後看對照檔，這一列的 `sync` 是 `restart` 才要重啟。
    - 兩列 MCP 的 `serverName` 相同時，名單只收第一列。停用第一列之後，接手的那一列要重啟才會連到自己的網址；重啟前新對話連的是啟動時收的那一列。指令會多印一行警告，對照檔上另一列是 `restart`。
    - 寫「被 --patch 蓋掉」：改那個 `--patch` 檔才有用。
 

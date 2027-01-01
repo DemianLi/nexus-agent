@@ -3,6 +3,7 @@
 
 ["model/nexus-core.toml"]
 built = [
+    "G-config-why",
     "G-docs-layout",
     "G-durable-before-run",
     "G-fmt-checks",
@@ -26,4 +27,4 @@ mece = 0
 oracle = 0
 plan = 0
 schema = 0
-views = 4
+views = 3
