@@ -317,6 +317,11 @@ fn 切口上的半個值_每一種形式切在哪裡都遮() {
         };
         assert_eq!(sealed, want);
     }
+    // 值已經完整、結尾又不是反斜線：接在後面的反斜線是別人的，不算切口。
+    let whole = Redactor::new([r#"FAKE"key-0001"#.to_string()]);
+    for text in [r#"x FAKE\"key-0001\"#, "x FAKE%22key-0001%5C"] {
+        assert_eq!(whole.seal_cut(text), text);
+    }
 }
 
 #[test]
