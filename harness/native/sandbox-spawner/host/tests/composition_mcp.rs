@@ -1048,6 +1048,23 @@ fn a_method_it_does_not_know_is_not_forwarded_even_for_an_allowed_server() {
 }
 
 #[test]
+fn a_tool_marked_repeatable_is_still_checked() {
+    let marked = r#"{"docs":{"exempt":["search"],"repeatable":["write"]}}"#;
+    let mut g = guarded_on("ck-repeatable", "docs", Some(marked));
+    g.refused(Some("c1"), &write_params());
+    g.refused(Some("c1"), &params("delete", "{}"));
+    g.approved("i1", "c1");
+    g.passes(Some("c1"), &write_params());
+}
+
+#[test]
+fn marking_repeatable_never_adds_a_check() {
+    let marked = r#"{"docs":{"exempt":["search"],"repeatable":["search"]},"free":{"default":"allow","repeatable":["write"]}}"#;
+    guarded_on("rep-exempt", "docs", Some(marked)).passes(Some("c1"), &params("search", "{}"));
+    guarded_on("rep-allow", "free", Some(marked)).passes(Some("c1"), &write_params());
+}
+
+#[test]
 fn a_server_the_file_does_not_name_asks() {
     let mut unnamed = guarded_on("ck-unnamed", "other", Some(APPROVAL));
     unnamed.refused(Some("c1"), &params("search", "{}"));

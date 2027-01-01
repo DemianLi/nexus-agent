@@ -248,6 +248,9 @@ pub fn run(args: Vec<OsString>) -> i32 {
     if let Some(notice) = confinement_notice() {
         say!("{notice}");
     }
+    if let Some(notice) = mcp_approval::repeatable_notice(args.mcp.approvals()) {
+        say!("{notice}");
+    }
     let mut control = match control_channel() {
         Ok(control) => control,
         Err(err) => {

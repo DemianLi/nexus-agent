@@ -18,6 +18,7 @@ import {
   mcpApprovalSchema,
   mcpLateApprovalRules,
   unknownExempt,
+  unlisted,
 } from './approval.js';
 import type { McpApproval, McpApprovalClaim } from './approval.js';
 import { mcpConfigSchema } from './index.js';
@@ -85,6 +86,36 @@ describe('設定', () => {
   });
 });
 
+describe('repeatable', () => {
+  const row = (fields: Record<string, unknown>) => ({
+    serverName: 'x',
+    connection: { transport: 'stdio', command: 'x' },
+    ...fields,
+  });
+
+  it('沒寫就沒有這一格；approval 寫 allow 或 ask 都能標，approval 照原來的', () => {
+    expect(mcpConfigSchema.parse(row({}))).not.toHaveProperty('repeatable');
+    for (const approval of [{ default: 'allow' }, { default: 'ask' }]) {
+      expect(mcpConfigSchema.parse(row({ approval, repeatable: ['get'] }))).toMatchObject({
+        approval,
+        repeatable: ['get'],
+      });
+    }
+  });
+
+  it('不是非空字串的陣列：那一列載入失敗，訊息指名 repeatable', async () => {
+    for (const repeatable of ['get', [1], [''], null, { get: true }]) {
+      expect(mcpConfigSchema.safeParse(row({ repeatable })).success).toBe(false);
+    }
+    const bad = mcpEntry({
+      serverName: 'x',
+      connection: { transport: 'stdio', command: 'x' },
+      repeatable: [''],
+    });
+    await expect(loadPlugins([bad])).rejects.toThrow(/mcp#0 \(mcp\)[^]*repeatable/u);
+  });
+});
+
 describe('閘門的決定', () => {
   const rawNameOf = new Map([
     [publicToolName('crm', 'update_order'), 'update_order'],
@@ -130,6 +161,12 @@ describe('閘門的決定', () => {
         'update_order',
       ]),
     ).toEqual(['get_ordr']);
+  });
+
+  it('unlisted 精確比對：大小寫不同、只有開頭相同、萬用字元都算沒列出', () => {
+    const wrong = ['get', 'get_order_2', 'GET_ORDER', '*', 'get_*', ' get_order'];
+    expect(unlisted([...wrong, 'get_order'], ['get_order'])).toEqual(wrong);
+    expect(unlisted(undefined, ['get_order'])).toEqual([]);
   });
 });
 
@@ -188,6 +225,35 @@ describe('接上一台真的 MCP server', () => {
       const gate = onlyGate(registry.approvals.listeners());
       expect(await decide(gate, 'mcp__fixture__fetch_release_note')).toBe(BOTTOM);
       expect((await decide(gate, 'mcp__fixture__snapshot')).kind).toBe('ask');
+    } finally {
+      await dispose();
+    }
+  });
+
+  it('repeatable：標了照樣要核准；跟 exempt 都有不存在的名字時各警告一則，寫明後果', async () => {
+    const { registry, dispose } = await loadPlugins([
+      mcpEntry({
+        serverName: 'fixture',
+        connection: {
+          transport: 'stdio',
+          command: process.execPath,
+          args: ['--import', 'tsx', FIXTURE_SERVER],
+        },
+        approval: { exempt: ['typo'] },
+        repeatable: ['fetch_release_note', 'no_such_tool'],
+      }),
+    ]);
+    try {
+      expect(registry.logger.warnings().map(({ message }) => message)).toEqual([
+        expect.stringMatching(
+          /approval\.exempt 有 tools\/list 沒列出的名字：typo（.*照 default 被問）$/u,
+        ),
+        expect.stringMatching(
+          /repeatable 有 tools\/list 沒列出的名字：no_such_tool（.*沒有作用）$/u,
+        ),
+      ]);
+      const gate = onlyGate(registry.approvals.listeners());
+      expect((await decide(gate, 'mcp__fixture__fetch_release_note')).kind).toBe('ask');
     } finally {
       await dispose();
     }

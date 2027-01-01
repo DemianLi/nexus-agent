@@ -69,6 +69,7 @@ describe('mcp.host-row@1', () => {
       },
       toolCallTimeoutMs: 1234,
       approval: { default: 'allow' },
+      repeatable: ['get'],
     });
     const row = mcpHostRow(config, new Map([['GH', ' tokentoken123 ']]));
     expect(row).toEqual({
@@ -88,6 +89,7 @@ describe('mcp.host-row@1', () => {
       },
     });
     expect(row).not.toHaveProperty('approval');
+    expect(row).not.toHaveProperty('repeatable');
   });
 
   it('stdio：相對 command 照設定的 cwd 解（對話行程在別處時），沒設 cwd 才照對話行程的', () => {

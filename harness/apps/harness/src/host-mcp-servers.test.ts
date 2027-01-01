@@ -11,7 +11,7 @@ import {
 import { writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
-import { mcpApprovalSchema } from '@nexus/plugin-mcp';
+import { mcpApprovalSchema, mcpConfigSchema } from '@nexus/plugin-mcp';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -210,6 +210,72 @@ describe('hostMcpApprovals', () => {
   });
 });
 
+describe('hostMcpApprovals 的 repeatable', () => {
+  const settingsOf = (...rows: object[]) =>
+    hostMcpApprovals(rows.map((row) => ({ name: MCP, config: { ...http('s'), ...row } })))['s'];
+
+  it('外掛收得下的照寫的，approval 是 allow 也一樣；沒標或收不下的沒有這一格', () => {
+    for (const repeatable of [
+      undefined,
+      [],
+      ['get'],
+      ['get', 'put'],
+      null,
+      'get',
+      ['get', 7],
+      ['get', ''],
+      { 0: 'get', length: 1 },
+    ]) {
+      for (const approval of [{ default: 'allow' }, { default: 'ask' }]) {
+        const row = { approval, ...(repeatable !== undefined && { repeatable }) };
+        const parsed = mcpConfigSchema.safeParse({ ...http('s'), ...row });
+        const marked = parsed.success ? (parsed.data.repeatable ?? []) : [];
+        expect(settingsOf(row), JSON.stringify(row)).toEqual({
+          default: approval.default,
+          exempt: [],
+          ...(marked.length > 0 && { repeatable: marked }),
+        });
+      }
+    }
+  });
+
+  it('跟 approval 各算各的：approval 寫壞不影響這一格，反過來也是', () => {
+    expect(settingsOf({ approval: 'x', repeatable: ['get'] })).toEqual({
+      default: 'ask',
+      exempt: [],
+      repeatable: ['get'],
+    });
+    expect(settingsOf({ approval: { exempt: ['put'] }, repeatable: 'get' })).toEqual({
+      default: 'ask',
+      exempt: ['put'],
+    });
+  });
+
+  it('同名的列取每一列都標的，停用的列不算', () => {
+    expect(settingsOf({ repeatable: ['get', 'put'] }, { repeatable: ['put', 'del'] })).toEqual({
+      default: 'ask',
+      exempt: [],
+      repeatable: ['put'],
+    });
+    for (const other of [{}, { repeatable: 'get' }, { repeatable: ['put'] }]) {
+      expect(settingsOf({ repeatable: ['get'] }, other)).not.toHaveProperty('repeatable');
+      expect(settingsOf(other, { repeatable: ['get'] })).not.toHaveProperty('repeatable');
+    }
+    expect(
+      hostMcpApprovals([
+        { name: MCP, config: { ...http('s'), repeatable: ['get'] } },
+        { name: MCP, config: http('s'), disabled: true },
+      ])['s'],
+    ).toMatchObject({ repeatable: ['get'] });
+  });
+
+  it('有落單代理對的名字不寫進設定', () => {
+    expect(settingsOf({ repeatable: ['get\ud800', 'put'] })).toMatchObject({
+      repeatable: ['put'],
+    });
+  });
+});
+
 describe('hostMcpServers', () => {
   it('只取沒停用、config 是物件且 serverName 是字串的 MCP 列，照清單順序；別的插件不看', () => {
     const entries: ConfigEntry[] = [
@@ -224,7 +290,7 @@ describe('hostMcpServers', () => {
     expect(Object.keys(hostMcpServers(entries, '/work'))).toEqual(['a', 'b']);
   });
 
-  it('http：設定原樣搬（不驗、不補預設，交給宿主），憑證引用不代入；approval 拿掉；不包裝', () => {
+  it('http：設定原樣搬（不驗、不補預設，交給宿主），憑證引用不代入；approval 與 repeatable 拿掉；不包裝', () => {
     const config = {
       ...http('web', {
         headers: { Authorization: { credential: 'WEB_TOKEN', prefix: 'Bearer ' }, 'X-Team': 'a' },
@@ -232,6 +298,7 @@ describe('hostMcpServers', () => {
       toolCallTimeoutMs: 5000,
       elicitation: false,
       approval: { default: 'allow' },
+      repeatable: ['get'],
       typo: 1,
     };
     expect(hostMcpServers([{ name: MCP, config }], '/work')['web']).toEqual({

@@ -163,6 +163,18 @@ export function approvalReason(serverName: string, rawName: string): string {
  * @returns 沒對到的名字，照宣告順序。
  */
 export function unknownExempt(approval: McpApproval, rawNames: Iterable<string>): string[] {
+  return unlisted(approval.exempt, rawNames);
+}
+
+/**
+ * @param declared - 設定裡寫的 raw name。
+ * @param rawNames - 這一次 `tools/list` 列出的 raw name。
+ * @returns 沒對到的名字，照宣告順序。
+ */
+export function unlisted(
+  declared: readonly string[] | undefined,
+  rawNames: Iterable<string>,
+): string[] {
   const listed = new Set(rawNames);
-  return (approval.exempt ?? []).filter((name) => !listed.has(name));
+  return (declared ?? []).filter((name) => !listed.has(name));
 }
