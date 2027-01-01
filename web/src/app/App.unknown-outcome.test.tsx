@@ -542,4 +542,55 @@ describe('「上一次的結果不明」的面板', () => {
     await act(async () => answer(elsewhere(['done'])));
     expect(calls).toHaveLength(1);
   });
+
+  it('兩份日誌同一個 seq：只按第一筆的再做一次，不送、第二筆不打勾', async () => {
+    const items = [OLD, { ...OLD, log: 'sub-1', agent: '研究員' }];
+    const { panel, calls } = await open([unknownFrame(items)]);
+    await act(async () => {
+      fireEvent.click(button(panel, '再做一次（第 1 筆：mcp__mail__send）'));
+    });
+    expect(calls.map(answersOf)).toEqual([]);
+    expect(button(panel, '再做一次（第 2 筆：mcp__mail__send）').getAttribute('aria-pressed')).toBe(
+      'false',
+    );
+  });
+
+  it('全選過、還在送出中：不寫重送提示', async () => {
+    const { panel } = await open([unknownFrame(SAME)], () => new Promise<Reply>(() => {}));
+    for (const n of [1, 2, 3]) {
+      await act(async () => {
+        fireEvent.click(button(panel, `再做一次（第 ${n} 筆：mcp__mail__send）`));
+      });
+    }
+    expect(panel.textContent).toContain('送出中');
+    expect(panel.textContent).not.toContain('改任何一筆');
+  });
+
+  it('只有一筆送出失敗：不寫重送提示', async () => {
+    const { panel } = await open([unknownFrame()], () => {
+      throw new Error('斷了');
+    });
+    await act(async () => {
+      fireEvent.click(button(panel, '再做一次'));
+    });
+    expect(panel.textContent).toContain('沒送出去');
+    expect(panel.textContent).not.toContain('改任何一筆');
+  });
+
+  it('再按一次：上一次的錯誤與「已經有人答了」都清掉', async () => {
+    const { panel } = await open([unknownFrame()], (call) =>
+      call < 2 ? elsewhere(['done']) : new Promise<Reply>(() => {}),
+    );
+    await act(async () => {
+      fireEvent.click(button(panel, '再做一次'));
+    });
+    expect(panel.textContent).toContain('已經有人答了');
+    expect(within(panel).getByRole('alert')).not.toBeNull();
+    await act(async () => {
+      fireEvent.click(button(panel, '再做一次'));
+    });
+    expect(panel.textContent).not.toContain('已經有人答了');
+    expect(within(panel).queryByRole('alert')).toBeNull();
+    expect(panel.textContent).toContain('送出中');
+  });
 });

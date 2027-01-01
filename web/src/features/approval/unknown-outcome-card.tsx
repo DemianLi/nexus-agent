@@ -148,7 +148,7 @@ export function UnknownOutcomeCard({
   const locked = busy || sending;
 
   async function choose(item: UnknownOutcomeItem, choice: UnknownOutcomeChoice) {
-    if (inFlight.current || busy) return;
+    if (inFlight.current) return;
     const next = new Map(picks).set(keyOf(item), choice);
     setPicks(next);
     if (choice !== 'stop' && pending.items.some((each) => !next.has(keyOf(each)))) return;
