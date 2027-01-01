@@ -197,14 +197,31 @@ function configuresComposition(entries: readonly ConfigEntry[]): boolean {
   }
 }
 
+/** `process-model` 待重啟時講生效時機的那一句：CLI 的「生效」行與停用的接手警告共用。 */
+export const PROCESS_MODEL_PENDING_EFFECT =
+  '已儲存，何時生效要看對照快照：process-model 有改動還沒重啟，serve 實際跑的行程模型可能跟設定不同' +
+  '（下一條新對話之後，plugin-snapshot.json 裡這一列的 sync 是 restart 就要重啟 serve，其他值不用）';
+
 /**
  * 停用之後換哪幾列當同名的第一列。serve 啟動時的清單這裡看不到，所以講成條件句。**只帶列 id 與 server 名，不帶設定值。**
+ *
+ * @param modelPending - `process-model` 待重啟：實際的行程模型不明，改請人看接手那一列的對照快照。
  */
-function takeoverWarnings(before: readonly ConfigEntry[], after: readonly ConfigEntry[]): string[] {
+function takeoverWarnings(
+  before: readonly ConfigEntry[],
+  after: readonly ConfigEntry[],
+  modelPending: boolean,
+): string[] {
   const previous = hostListedEntries(before);
   return [...hostListedEntries(after)].flatMap(([serverName, entry]) => {
     const was = previous.get(serverName);
     if (was === undefined || was.id === entry.id) return [];
+    if (modelPending) {
+      return [
+        `停用 ${JSON.stringify(was.id)} 之後，同樣叫 ${JSON.stringify(serverName)} 的 ` +
+          `${JSON.stringify(entry.id ?? entry.name)} 接手。${PROCESS_MODEL_PENDING_EFFECT}`,
+      ];
+    }
     return [
       `${JSON.stringify(entry.id ?? entry.name)} 與停用的 ${JSON.stringify(was.id)} 同樣叫 ${JSON.stringify(serverName)}：` +
         `組合模式下 MCP 只照 serve 啟動時的名單連，同名只收第一列。啟動時收的不是 ${JSON.stringify(entry.id ?? entry.name)} 的話，` +
@@ -707,8 +724,12 @@ export async function changePlugin(
               '紀錄照寫，但清單上的效果不變。',
           );
         }
-        if (body.op === 'disable' && configuresComposition(loaded.entries)) {
-          warnings.push(...takeoverWarnings(composeEntries(defaultSources(quiet)), loaded.entries));
+        if (body.op === 'disable') {
+          const takeoverPending = processModelPending(env, records, options.patches ?? []);
+          if (takeoverPending || configuresComposition(loaded.entries)) {
+            const current = composeEntries(defaultSources(quiet));
+            warnings.push(...takeoverWarnings(current, loaded.entries, takeoverPending));
+          }
         }
         if (body.op === 'disable' && isWorkspaceRequiredRow(change.id)) {
           warnings.push(
