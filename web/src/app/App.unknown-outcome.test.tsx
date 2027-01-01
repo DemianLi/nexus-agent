@@ -1,4 +1,5 @@
 /** `App` 的畫面測試：「上一次的結果不明」的面板（#4801）。後端還不會送這一種，frame 是手餵的。 */
+import { parseUnknownOutcomeParams } from '@nexus/wire';
 import type { Event, WireClient } from '@nexus/wire';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -663,5 +664,19 @@ describe('「上一次的結果不明」的面板', () => {
     await waitFor(() => {
       expect(screen.getByRole('region', { name: label })).not.toBe(panel);
     }, PANEL_WAIT);
+  });
+
+  it('送出的整份過得了伺服器那一側的嚴格解析', async () => {
+    const question = '0123456789abcdef0123456789abcdef';
+    const { panel, calls } = await open([unknownFrame(THREE, { question })]);
+    await act(async () => {
+      fireEvent.click(button(panel, '停在這裡（第 1 筆：mcp__mail__send）'));
+    });
+    const parsed = parseUnknownOutcomeParams(calls[0]);
+    expect(parsed?.response.answers).toEqual([
+      { log: 'root', seq: 4, choice: 'stop' },
+      { log: 'root', seq: 5, choice: 'stop' },
+      { log: 'sub-1', seq: 0, choice: 'stop' },
+    ]);
   });
 });

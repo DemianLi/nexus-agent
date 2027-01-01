@@ -6,4 +6,3 @@ export {
   MAYBE_ANSWERED_TEXT,
   UnknownOutcomeCard,
 } from './unknown-outcome-card';
-export type { UnknownOutcomeAnswer } from './unknown-outcome-card';

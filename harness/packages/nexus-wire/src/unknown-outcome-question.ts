@@ -1,6 +1,6 @@
 /**
  * 「上一次的結果不明」那一種提問的形狀（[#4801](https://github.com/DemianLi/nexus-agent/issues/4801)）：`input.requested` 酬載的
- * `kind: 'unknown_outcome'`。回覆那一側（型別、解析、`interrupt_already_answered`）不在這裡。
+ * `kind: 'unknown_outcome'`。回覆那一側（型別、解析、`interrupt_already_answered`）在 `unknown-outcome.ts`。
  *
  * 宣告寫成吃物件工廠的函式，同 `channel-schema.ts`：同一份產出嚴格與寬鬆兩份。
  *
@@ -8,6 +8,8 @@
  */
 
 import { z } from 'zod';
+
+import { UNKNOWN_OUTCOME_KIND } from './unknown-outcome.js';
 
 export function unknownOutcomePayloadSchema(object: typeof z.strictObject) {
   const call = {
@@ -39,7 +41,7 @@ export function unknownOutcomePayloadSchema(object: typeof z.strictObject) {
     }),
   ]);
   return object({
-    kind: z.literal('unknown_outcome'),
+    kind: z.literal(UNKNOWN_OUTCOME_KIND),
     /** Rust 發的問題編號。 */
     question: z.string(),
     current: object(call),

@@ -24,6 +24,8 @@ import type {
   QueueUpdateAction,
   RunStartMode,
   SlashRunOutcome,
+  UnknownOutcomeAnswer,
+  UnknownOutcomeResponse,
   UplinkResult,
   WireClient,
 } from '@nexus/wire';
@@ -36,6 +38,7 @@ import {
   cancelResponse,
   declineResponse,
   emptyConversation,
+  INTERRUPT_ALREADY_ANSWERED,
   prependEntries,
   QUEUE_ITEM_NOT_FOUND,
   reduceAll,
@@ -44,6 +47,9 @@ import {
   settleUnknownOutcome,
   STEER_UNAVAILABLE,
   uniformDecisions,
+  UNKNOWN_OUTCOME_CHOICES,
+  UNKNOWN_OUTCOME_KIND,
+  UNKNOWN_OUTCOME_PENDING_KIND,
   WireProtocolError,
   WireRejectedError,
 } from '@nexus/wire';
@@ -449,16 +455,9 @@ export interface ConversationPending {
   answerUnknownOutcome(
     interruptId: string,
     question: string,
-    answers: readonly UnknownOutcomeReply[],
-    onElsewhere: (recorded: readonly UnknownOutcomeReply[] | undefined) => void,
+    answers: readonly UnknownOutcomeAnswer[],
+    onElsewhere: (recorded: readonly UnknownOutcomeAnswer[] | undefined) => void,
   ): Promise<string | undefined>;
-}
-
-/** 一筆不明的回答。 */
-export interface UnknownOutcomeReply {
-  readonly log: string;
-  readonly seq: number;
-  readonly choice: 'done' | 'redo' | 'stop';
 }
 
 /** 一條對話的全部：六組的合併，物件是扁平的。只要其中一部分的使用者宣告分組型別或 `Pick<Conversation, …>`，不要拿整個。 */
@@ -477,16 +476,14 @@ const MAYBE_ANSWERED = '可能已經有人答了，或這條對話已經刪除�
 
 /** 伺服器帶回來的選擇（跟送出的同順序）套回送出的那份；形狀或筆數對不上回 `undefined`。 */
 function recordedAnswers(
-  sent: readonly UnknownOutcomeReply[],
+  sent: readonly UnknownOutcomeAnswer[],
   choices: unknown,
-): readonly UnknownOutcomeReply[] | undefined {
+): readonly UnknownOutcomeAnswer[] | undefined {
   if (!Array.isArray(choices) || choices.length !== sent.length) return undefined;
-  if (!choices.every((choice) => choice === 'done' || choice === 'redo' || choice === 'stop')) {
-    return undefined;
-  }
+  if (!choices.every((choice) => UNKNOWN_OUTCOME_CHOICES.includes(choice))) return undefined;
   return sent.map((answer, index) => ({
     ...answer,
-    choice: choices[index] as UnknownOutcomeReply['choice'],
+    choice: choices[index] as UnknownOutcomeAnswer['choice'],
   }));
 }
 
@@ -1238,14 +1235,14 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
     async (
       interruptId: string,
       question: string,
-      answers: readonly UnknownOutcomeReply[],
-      onElsewhere: (recorded: readonly UnknownOutcomeReply[] | undefined) => void,
+      answers: readonly UnknownOutcomeAnswer[],
+      onElsewhere: (recorded: readonly UnknownOutcomeAnswer[] | undefined) => void,
     ) => {
       const waiting = () =>
         publisher.current.pendings.find(
           (candidate) =>
             candidate.interruptId === interruptId &&
-            candidate.kind === 'unknown_outcome' &&
+            candidate.kind === UNKNOWN_OUTCOME_PENDING_KIND &&
             candidate.question === question,
         );
       let sending = answers;
@@ -1257,7 +1254,11 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
           result = await clientRef.current.inputRespond(threadId, {
             namespace: [...pending.namespace],
             interrupt_id: interruptId,
-            response: { kind: 'unknown_outcome', question, answers: sending },
+            response: {
+              kind: UNKNOWN_OUTCOME_KIND,
+              question,
+              answers: sending,
+            } satisfies UnknownOutcomeResponse,
           });
         } catch (error) {
           return error instanceof Error ? error.message : String(error);
@@ -1267,10 +1268,9 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
           advance((previous) => settleUnknownOutcome(previous, interruptId, question));
           return undefined;
         }
-        // 錯誤碼與 `choices` 的型別歸 #4800，這裡先照字面讀。
-        if ((result.error as string) === 'no_such_interrupt') return MAYBE_ANSWERED;
-        if ((result.error as string) !== 'interrupt_already_answered') return result.message;
-        const recorded = recordedAnswers(sending, (result as { choices?: unknown }).choices);
+        if (result.error === 'no_such_interrupt') return MAYBE_ANSWERED;
+        if (result.error !== INTERRUPT_ALREADY_ANSWERED) return result.message;
+        const recorded = recordedAnswers(sending, result.choices);
         onElsewhere(recorded);
         if (attempt > 0 || recorded === undefined) return ANSWERED_ELSEWHERE;
         sending = recorded;

@@ -31,6 +31,7 @@
  * 這個 join 就可以退休——`subagent-cause` 那條測試會是第一個發現的人。
  */
 
+import { UNKNOWN_OUTCOME_KIND } from './unknown-outcome.js';
 import type { UnknownOutcomeCurrent, UnknownOutcomeItem } from './unknown-outcome-question.js';
 import { CONTEXT_MEASURE, MODEL_USAGE } from './context-pressure.js';
 import type {
@@ -600,7 +601,7 @@ export type TurnStopCause =
 /** 判別式的值。**與 `@nexus/core` 的兩個常數是同一組字串**，見 {@link reduceInputRequested}。 */
 export const APPROVAL_PENDING_KIND = 'approval';
 export const QUESTION_PENDING_KIND = 'question';
-export const UNKNOWN_OUTCOME_PENDING_KIND = 'unknown_outcome';
+export const UNKNOWN_OUTCOME_PENDING_KIND = UNKNOWN_OUTCOME_KIND;
 
 /**
  * 問人的一題。形狀照抄 dsh 的 `AskUserQuestionItem`：模型面的五格，加上只有內部生產者會填的

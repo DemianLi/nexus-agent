@@ -7,21 +7,18 @@
  * - **伺服器收下才收卡**。送出中按鈕鎖住但留得住焦點；失敗解鎖，選過的還在。
  */
 
-import type { PendingUnknownOutcome, UnknownOutcomeItem } from '@nexus/wire';
+import type {
+  PendingUnknownOutcome,
+  UnknownOutcomeAnswer,
+  UnknownOutcomeChoice,
+  UnknownOutcomeItem,
+} from '@nexus/wire';
 import { Check } from 'lucide-react';
 import { useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Params } from '@/features/approval/params';
 import { Surface } from '@/shared/blocks/surface';
-
-export type UnknownOutcomeChoice = 'done' | 'redo' | 'stop';
-
-export interface UnknownOutcomeAnswer {
-  readonly log: string;
-  readonly seq: number;
-  readonly choice: UnknownOutcomeChoice;
-}
 
 const LABELS: Record<UnknownOutcomeChoice, string> = {
   done: '已經完成，繼續',
