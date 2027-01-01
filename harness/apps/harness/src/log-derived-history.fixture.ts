@@ -83,7 +83,8 @@ import { projectKey } from './jsonl-session-store.js';
 import { DEFAULT_LIVE_MODEL_ID, withShippedRequestBody } from './live-model.js';
 import { composeEntries } from './plugin-config.js';
 import { runServe } from './serve-run.js';
-import type { RunningServe } from './serve-run.js';
+import type { RunningServe, RunServeOptions } from './serve-run.js';
+import type { ServeUnderTest } from './serve-under-test.fixture.js';
 import {
   closedSessionEvents,
   sessionEventsOf,
@@ -879,6 +880,8 @@ export interface LogFile {
 /** 驅動一台 serve 的人：說話、答核准、按停，並等 UI 狀態達標。 */
 export interface DriverCtx {
   readonly client: ServeClient;
+  /** 同 {@link DriverRun.home}。 */
+  readonly home: string;
   readonly bodies: Body[];
   state(): ConversationState;
   /** 持續讀下行直到 `until(state)` 成立；逾時拋。 */
@@ -964,7 +967,22 @@ export const idleWithContent = (state: ConversationState) =>
  * 主呼叫分不出是 root 還是子代理的：呼叫端的腳本要自己在 prompt 裡放記號，比對時用 {@link Body} 的第一則使用者訊息分流。
  */
 export async function runServeDriver(
-  drivers: ((ctx: DriverCtx) => Promise<void>) | readonly ((ctx: DriverCtx) => Promise<void>)[],
+  drivers: ServeDrivers,
+  script: Script,
+  patchExtra = '',
+  patchOptions: { readonly timeContext?: boolean } = {},
+  hold?: (body: Body) => boolean,
+): Promise<DriverRun> {
+  return driveServes(runServe, drivers, script, patchExtra, patchOptions, hold);
+}
+
+export type ServeDrivers =
+  ((ctx: DriverCtx) => Promise<void>) | readonly ((ctx: DriverCtx) => Promise<void>)[];
+
+/** 同 {@link runServeDriver}，怎麼起那一台由 `start` 給。 */
+export async function driveServes(
+  start: (options: RunServeOptions) => Promise<ServeUnderTest | undefined>,
+  drivers: ServeDrivers,
   script: Script,
   patchExtra = '',
   patchOptions: { readonly timeContext?: boolean } = {},
@@ -980,13 +998,13 @@ export async function runServeDriver(
   });
   try {
     for (const driver of list) {
-      let running: RunningServe | undefined;
+      let running: ServeUnderTest | undefined;
       try {
-        running = (await runServe({
+        running = (await start({
           argv: ['--port', '0', '--live', '--session-log', logs, '--patch', patch],
           log: () => undefined,
           env: { [HARNESS_HOME_ENV]: home },
-        })) as RunningServe;
+        })) as ServeUnderTest;
         const client = await serveClient(running);
         const events: AsyncGenerator<WireEvent, void, undefined> = await client.openEvents('alpha');
         let state = emptyConversation();
@@ -1004,7 +1022,7 @@ export async function runServeDriver(
             state = reduceConversation(state, next.value);
           }
         };
-        await driver({ client, bodies: upstream.bodies, state: () => state, fold });
+        await driver({ client, home, bodies: upstream.bodies, state: () => state, fold });
         // 讓最後一批事件落盤。
         await settle(600);
         await events.return?.(undefined);

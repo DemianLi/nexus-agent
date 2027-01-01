@@ -187,7 +187,7 @@ describe('turn-timeout 寫壞：兩個入口都起不來；關掉照常起來', 
  * system-prompt 的前後綴寫壞（[#1477](https://github.com/DemianLi/nexus-agent/issues/1477) 驗收 D）：遷移之前這一列在 `apply` 裡走一遍前後綴，
  * 寫壞的變數名當場拋、那一列掉、必掛、起不來；遷移之後驗證搬到掛載當下（這一列自己登記 `model`、`cwd`，掛載時用空值走一遍），
  * **同一類錯、同一列、同一格、同一個變數名**。量三個時刻：CLI 起動、serve 起動、serve 之後某條 thread 組裝（後者在
- * `serve-plugin-failed-record.test.ts`）。
+ * `per-thread.integration.serve-plugin-failed-record.test.ts`）。
  */
 describe('system-prompt 的前後綴寫壞：兩個入口都在起動時起不來', () => {
   const cases: readonly (readonly [string, string, string])[] = [

@@ -3,7 +3,7 @@
  * 一筆 patch 讓好幾列掛不上、跨行程只記一次、等鎖上限、不 reject。
  *
  * 量具是 `plugin-failure-recorder.ts` 本身，不起 serve：serve 那一側（三個發現點、必掛的列起不來之前先寫）在
- * `serve-plugin-failed-record.test.ts`。
+ * `per-thread.integration.serve-plugin-failed-record.test.ts`。
  */
 
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

@@ -6,6 +6,8 @@
  *
  * **怎麼判斷 A 有沒有被試過**：A 的 `apply` 每跑一次就往見證檔寫一行。相容層的 `requires` 檢查排在 `apply` 之後
  * （`harness/packages/nexus-core/src/load.ts`），所以「試一次」就是真的跑一次 `apply` 再撤掉，見證檔的行數就是試了幾次。
+ * 次數是整台只有一份記憶的：行程內的單一 server。出貨的每個行程各試組一次，同樣幾條照行程數在
+ * `per-thread.integration.serve-requires-retry.test.ts`。
  * 「這一條沒掛上」的日誌行（`[組裝] thread "<id>" 這一條沒掛上`）是組裝時掉了的證據；試了又沒有那一行，就是掛上了。
  */
 

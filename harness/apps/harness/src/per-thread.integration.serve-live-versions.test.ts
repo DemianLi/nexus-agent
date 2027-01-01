@@ -1,6 +1,5 @@
 /**
- * 快照裡「活著的設定版本」：量的是產品路徑
- * （`runServe` 加真的 wire client）——開幾條 thread、在中間用 home 層改設定，讀 home 底下那份 JSON 檔。
+ * 快照裡「活著的設定版本」：出貨的行程模式加真的 wire client——開幾條 thread、在中間用 home 層改設定，讀 home 底下那份 JSON 檔。
  *
  * 清單的單元層（哪些列綁、表怎麼增減、`current` 怎麼算）在 `plugin-live-versions.test.ts`。這一檔只問端到端：
  * 兩版並存（樹上的列與相容層的列各一次）、改回來是同一版、不綁的情況、秘密不進檔、只看歷史也算、子代理只綁 root、
@@ -11,12 +10,18 @@ import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { sessionDirectoryName } from '@nexus/core';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, expect, it } from 'vitest';
 
 import { serveClient, useCleanup } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
-import { aiDone, idleWithContent, runServeDriver, settle } from './log-derived-history.fixture.js';
-import type { Body, DriverRun, Reply, Script } from './log-derived-history.fixture.js';
+import {
+  aiDone,
+  driveServes,
+  idleWithContent,
+  waitForMainCalls,
+} from './log-derived-history.fixture.js';
+import type { Body, DriverCtx, Reply, Script } from './log-derived-history.fixture.js';
+import { liveThreadsOf } from './per-thread.fixture.js';
 import { seedHomePatch, writeJournalText } from './plugin-journal.fixture.js';
 import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
 import { changePlugin } from './plugin-change.js';
@@ -24,21 +29,15 @@ import { loadDefaultPlugins } from './plugin-config.js';
 import { declarationSignature } from './plugin-row-state.js';
 import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
 import type { PluginSnapshot, PluginSnapshotRow } from './plugin-snapshot.js';
-import { runServe } from './serve-run.js';
-import type { RunningServe } from './serve-run.js';
+import { describeShipped, snapshotAfter, startShippedServe } from './shipped-serve.fixture.js';
+import type { ShippedServe } from './shipped-serve.fixture.js';
 import { hmacHashOf, loadConfigHashKey } from './session-header-metadata.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
-import { sayOrError as say } from './serve-under-test.fixture.js';
+import { FIXTURE_PATCH_DIR_PREFIX, sayOrError as say } from './serve-under-test.fixture.js';
 
 const { tempDir } = useTempDirs();
-let running: RunningServe | undefined;
+let running: ShippedServe | undefined;
 
-beforeAll(() => {
-  vi.stubEnv('NVIDIA_API_KEY', 'nvapi-fake-for-live-versions');
-});
-afterAll(() => {
-  vi.unstubAllEnvs();
-});
 afterEach(async () => {
   await running?.close();
   running = undefined;
@@ -52,6 +51,8 @@ interface Home {
   /** 把 home 層整份換成這份設定（測試專用，同 `serve-plugin-snapshot.test.ts`）。 */
   patch(body: string): void;
   snapshot(): PluginSnapshot;
+  /** 這條對話綁上之後的那一份。 */
+  after(thread: string): Promise<PluginSnapshot>;
   /** 檔案原文：比「沒有被重寫」用。 */
   text(): string;
 }
@@ -68,6 +69,7 @@ function home(): Home {
       seedHomePatch(dir, body);
     },
     snapshot: () => JSON.parse(readFileSync(snapshotPath, 'utf8')) as PluginSnapshot,
+    after: (thread) => snapshotAfter(dir, thread),
     text: () => readFileSync(snapshotPath, 'utf8'),
   };
 }
@@ -75,12 +77,12 @@ function home(): Home {
 async function start(
   env: NodeJS.ProcessEnv,
   { journalOnly = false }: { journalOnly?: boolean } = {},
-): Promise<RunningServe> {
-  const server = (await runServe({
+): Promise<ShippedServe> {
+  const server = (await startShippedServe({
     argv: ['--port', '0', ...(journalOnly ? [] : ['--patch', OPTIONAL_ROWS_PATCH])],
     log: () => undefined,
     env,
-  })) as RunningServe;
+  })) as ShippedServe;
   running = server;
   return server;
 }
@@ -101,14 +103,14 @@ const ECHO_X = [
   '',
 ].join('\n');
 
-describe('活著的設定版本（#1442）', () => {
+describeShipped('活著的設定版本（#1442）', () => {
   it('兩版並存、改回來是同一版：樹上的列（echo、todo）各做一次（驗收 A、B）', async () => {
     const h = home();
     const server = await start(h.env);
     expect(await say(server, 't1')).toBeUndefined();
     expect(await say(server, 't2')).toBeUndefined();
 
-    const first = h.snapshot();
+    const first = await h.after('t2');
     for (const id of ['echo', 'todo']) {
       const live = rowOf(first, id).live;
       expect(live, id).toHaveLength(1);
@@ -145,13 +147,14 @@ describe('活著的設定版本（#1442）', () => {
       todo: rowOf(first, 'todo').live![0]!.version,
     };
 
+    await server.warmed(2);
     // 改設定之後、開下一條 thread 之前：檔沒有被重寫，`current` 的時間點同 `saved`，還指著舊版。
     const before = h.text();
     h.patch(ECHO_X);
     expect(h.text()).toBe(before);
 
     expect(await say(server, 't3')).toBeUndefined();
-    const second = h.snapshot();
+    const second = await h.after('t3');
     for (const id of ['echo', 'todo'] as const) {
       const live = rowOf(second, id).live;
       expect(live, id).toEqual([
@@ -165,10 +168,11 @@ describe('活著的設定版本（#1442）', () => {
       expect(live?.[1]?.version).not.toBe(oldVersion[id]);
     }
 
+    await server.warmed(3);
     // 改回原值：下一條綁在舊版那一項，舊版變回 current，新版變成不是。
     h.patch('[]\n');
     expect(await say(server, 't4')).toBeUndefined();
-    const third = h.snapshot();
+    const third = await h.after('t4');
     for (const id of ['echo', 'todo'] as const) {
       const live = rowOf(third, id).live;
       expect(
@@ -181,7 +185,7 @@ describe('活著的設定版本（#1442）', () => {
       ).toEqual([true, false]);
       expect(live?.[0]?.version).toBe(oldVersion[id]);
     }
-  }, 120_000);
+  });
 
   it('不綁的情況：起動期讀的列、停用的列、掉了的列；讀不起來而建不起來的 thread 也不綁（驗收 C）', async () => {
     const h = home();
@@ -200,7 +204,7 @@ describe('活著的設定版本（#1442）', () => {
     });
     const server = await start(h.env, { journalOnly: true });
     expect(await say(server, 'ok')).toBeUndefined();
-    const snapshot = h.snapshot();
+    const snapshot = await h.after('ok');
     // 起動期讀的列：生效的是啟動那一份，不進表。
     for (const id of ['thread-title', 'live-model', 'browser-session']) {
       expect(rowOf(snapshot, id).live, id).toBeUndefined();
@@ -211,13 +215,14 @@ describe('活著的設定版本（#1442）', () => {
     // 掛上的列綁了。
     expect(rowOf(snapshot, 'echo').live?.[0]?.threads).toEqual(['ok']);
 
+    await server.warmed(1);
     // 組裝失敗（紀錄壞了讀不起來）的 thread：沒有綁，檔也沒被它改。
     writeJournalText(h.dir, '{這不是 JSON\n');
     const before = h.text();
     expect(await say(server, 'broken')).toBeDefined();
     expect(h.text()).toBe(before);
     expect(JSON.stringify(h.snapshot())).not.toContain('broken');
-  }, 120_000);
+  });
 
   it('組裝時才掉的列（apply 拋）：這條 thread 不綁它，先前掛上的 thread 還握著舊版', async () => {
     const h = home();
@@ -248,17 +253,21 @@ describe('活著的設定版本（#1442）', () => {
     h.patch(probe(true));
     const server = await start(h.env);
     expect(await say(server, 't1')).toBeUndefined();
-    expect(rowOf(h.snapshot(), 'probe').live).toMatchObject([{ current: true, threads: ['t1'] }]);
+    expect(rowOf(await h.after('t1'), 'probe').live).toMatchObject([
+      { current: true, threads: ['t1'] },
+    ]);
+    await server.warmed(1);
 
     h.patch(probe(false));
     // 這一條照樣建得起來（那一列可少掛），只是 probe 這一列在 `apply` 掉了。
     expect(await say(server, 't2')).toBeUndefined();
-    const live = rowOf(h.snapshot(), 'probe').live;
+    const after = await h.after('t2');
+    const live = rowOf(after, 'probe').live;
     expect(live?.flatMap((entry) => entry.threads)).toEqual(['t1']);
     expect(live?.[0]?.current).toBe(false);
     // 沒掉的列照綁。
-    expect(rowOf(h.snapshot(), 'todo').live?.[0]?.threads).toEqual(['t1', 't2']);
-  }, 120_000);
+    expect(rowOf(after, 'todo').live?.[0]?.threads).toEqual(['t1', 't2']);
+  });
 
   it('停用之後開出下一條 thread：舊版沒有任何一版是 current，列得出還握著它的 thread（PM 審查第 3 項）', async () => {
     const h = home();
@@ -269,7 +278,10 @@ describe('活著的設定版本（#1442）', () => {
     }
     const server = await start(h.env, { journalOnly: true });
     expect(await say(server, 't1')).toBeUndefined();
-    expect(rowOf(h.snapshot(), 'todo').live).toMatchObject([{ current: true, threads: ['t1'] }]);
+    expect(rowOf(await h.after('t1'), 'todo').live).toMatchObject([
+      { current: true, threads: ['t1'] },
+    ]);
+    await server.warmed(1);
 
     // 兩種「列不再掛上」：todo 是相容層的列、echo 是樹上的列，各停用一次。
     for (const id of ['todo', 'echo']) {
@@ -278,7 +290,7 @@ describe('活著的設定版本（#1442）', () => {
       });
     }
     expect(await say(server, 't2')).toBeUndefined();
-    const snapshot = h.snapshot();
+    const snapshot = await h.after('t2');
     for (const id of ['todo', 'echo']) {
       const live = rowOf(snapshot, id).live;
       // t2 沒掛上這一列，所以沒有新的一版；t1 握著的那一版不是下一條新對話會拿到的。
@@ -294,7 +306,7 @@ describe('活著的設定版本（#1442）', () => {
       current: true,
       threads: ['t1', 't2'],
     });
-  }, 120_000);
+  });
 
   it('設定值不進檔：版本是帶鍵雜湊，秘密字串找不到（驗收 E）', async () => {
     const h = home();
@@ -302,6 +314,7 @@ describe('活著的設定版本（#1442）', () => {
     h.patch(['- id: echo', '  config:', `    prefix: '${secret}'`, ''].join('\n'));
     const server = await start(h.env);
     expect(await say(server, 'a')).toBeUndefined();
+    await h.after('a');
     const text = h.text();
     expect(text).not.toContain(secret);
     const live = rowOf(JSON.parse(text) as PluginSnapshot, 'echo').live;
@@ -321,7 +334,7 @@ describe('活著的設定版本（#1442）', () => {
         Buffer.from('另一把鍵'),
       ),
     );
-  }, 60_000);
+  });
 
   it('只看歷史、沒跑過一輪的 thread 也綁（驗收 F）', async () => {
     const h = home();
@@ -329,8 +342,8 @@ describe('活著的設定版本（#1442）', () => {
     const client = await serveClient(server);
     const events = await client.openEvents('only-read');
     defer(() => events.return?.(undefined));
-    expect(rowOf(h.snapshot(), 'todo').live?.[0]?.threads).toEqual(['only-read']);
-  }, 60_000);
+    expect(rowOf(await h.after('only-read'), 'todo').live?.[0]?.threads).toEqual(['only-read']);
+  });
 
   it('開機後、還沒組裝任何 thread：快照每一列都沒有 live，鍵與以前相同（驗收 G）', async () => {
     const h = home();
@@ -338,25 +351,41 @@ describe('活著的設定版本（#1442）', () => {
     const snapshot = h.snapshot();
     expect(snapshot.rows.length).toBeGreaterThan(40);
     for (const row of snapshot.rows) {
-      expect(Object.keys(row).sort(), row.id).toEqual(['id', 'module', 'running', 'saved', 'sync']);
+      expect(Object.keys(row).sort(), row.id).toEqual([
+        'id',
+        'module',
+        'running',
+        'saved',
+        'sync',
+        // 起 serve 的工具自己疊的那一層 `--patch` 指到它。
+        ...(row.id === 'process-model' ? ['unaudited'] : []),
+      ]);
     }
+    expect(snapshot.layers?.overlays).toEqual([
+      {
+        file: expect.stringContaining(FIXTURE_PATCH_DIR_PREFIX) as string,
+        rows: ['process-model'],
+      },
+    ]);
     expect(Object.keys(snapshot).sort()).toEqual([
       'generatedAt',
+      'layers',
       'rows',
       'runningJournalSeq',
       'summary',
       'version',
     ]);
-  }, 60_000);
+  });
 
   it('落盤關掉的啟動：不取鍵、不建鍵檔、快照照舊沒有 live', async () => {
     const h = home();
     h.patch('- id: session-persistence\n  disabled: true\n');
     const server = await start(h.env);
     expect(await say(server, 'a')).toBeUndefined();
+    await server.warmed(1);
     expect(JSON.stringify(h.snapshot())).not.toContain('"live"');
     expect(() => readFileSync(join(h.dir, 'config-hash-key.json'))).toThrow();
-  }, 60_000);
+  });
 });
 
 // ── 子代理只綁 root────────────────────────────────────────────────────────────
@@ -389,34 +418,47 @@ const script = (tool: string): Script => {
  */
 const ALPHA_CHILD_PREFIX = sessionDirectoryName('alpha/');
 
-function liveThreadsOf(run: DriverRun): string[] {
-  const snapshot = JSON.parse(
-    readFileSync(join(run.home, PLUGIN_SNAPSHOT_FILE_NAME), 'utf8'),
-  ) as PluginSnapshot;
-  return [
-    ...new Set(snapshot.rows.flatMap((row) => (row.live ?? []).flatMap((entry) => entry.threads))),
-  ];
-}
-
-describe('子代理只綁 root（#1442 驗收 F2）', () => {
-  it('背景子代理：派出去、跑完之後，`live` 裡只有 root 的 thread id', async () => {
-    const run = await runServeDriver(async (ctx) => {
-      await ctx.client.runStart('alpha', '派一個子代理');
-      await ctx.fold(idleWithContent);
-      await settle(3000);
-    }, script('subagent'));
+describeShipped('子代理只綁 root（#1442 驗收 F2）', () => {
+  /** 開著的時候對照快照列的 thread：行程收掉就不列了，所以在 driver 裡讀。 */
+  async function run(tool: string, driver: (ctx: DriverCtx) => Promise<void>, patchExtra = '') {
+    let live: string[] = [];
+    const { logs } = await driveServes(
+      (options) =>
+        startShippedServe({
+          ...options,
+          env: { ...options.env, NVIDIA_API_KEY: 'nvapi-fake-for-live-versions' },
+        }),
+      async (ctx) => {
+        await driver(ctx);
+        await snapshotAfter(ctx.home, 'alpha');
+        live = await liveThreadsOf(ctx.home);
+      },
+      script(tool),
+      patchExtra,
+    );
     // 日誌裡確實有子代理那一份，不然這條什麼也沒量到。
-    expect(run.logs.some((log) => log.file.includes(ALPHA_CHILD_PREFIX))).toBe(true);
-    expect(liveThreadsOf(run)).toEqual(['alpha']);
-  }, 90_000);
+    expect(logs.some((log) => log.file.includes(ALPHA_CHILD_PREFIX))).toBe(true);
+    return live;
+  }
+
+  it('背景子代理：派出去、跑完之後，`live` 裡只有 root 的 thread id', async () => {
+    const live = await run('subagent', async (ctx) => {
+      await ctx.client.runStart('alpha', '派一個子代理');
+      // root 派工、收到「派出去了」、子代理做完被叫醒，各一次。
+      const calls = { ROOT: 3, 'CHILD-LV': 1 };
+      expect(await waitForMainCalls(ctx.bodies, calls, markerOf, 60_000)).toBe(true);
+      await ctx.fold(idleWithContent);
+    });
+    expect(live).toEqual(['alpha']);
+  });
 
   it('前景子代理（task，one-shot）：同樣只有 root', async () => {
-    const run = await runServeDriver(
+    const live = await run(
+      'task',
       async (ctx) => {
         await ctx.client.runStart('alpha', '派前景');
         await ctx.fold(aiDone(2));
       },
-      script('task'),
       [
         '- id: background-subagents',
         '  config:',
@@ -424,7 +466,6 @@ describe('子代理只綁 root（#1442 驗收 F2）', () => {
         '    maxActiveSubagents: 8',
       ].join('\n'),
     );
-    expect(run.logs.some((log) => log.file.includes(ALPHA_CHILD_PREFIX))).toBe(true);
-    expect(liveThreadsOf(run)).toEqual(['alpha']);
-  }, 90_000);
+    expect(live).toEqual(['alpha']);
+  });
 });

@@ -3,7 +3,7 @@
  * 的位置（三顆事件的相對順序）、冷復活不多寫一顆、目錄從折進來的服務拿（不是組裝點自己算）、「有沒有圍堵」沒交到樹上就起不來。
  *
  * 產品行為（`--sandbox`、續接、`/permission`、必掛名單、wire）在 `permission-presets.test.ts`，plugin 本身在
- * `@nexus/plugin-permission-presets` 的測試，serve 的紀錄在 `serve-plugin-failed-record.test.ts`；這一份只問「接在樹上之後」。
+ * `@nexus/plugin-permission-presets` 的測試，serve 的紀錄在 `per-thread.integration.serve-plugin-failed-record.test.ts`；這一份只問「接在樹上之後」。
  */
 
 import { SessionLog } from '@nexus/core';
