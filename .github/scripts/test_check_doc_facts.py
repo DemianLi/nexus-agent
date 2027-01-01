@@ -69,9 +69,12 @@ pub const PONG: usize = PING;
 pub const HUGE: u64 = 1 << 99999999999;
 pub const TEXT: &str = "4096";
 pub const ARRAY: [u8; 2] = [1, 2];
+pub const OF_SELF: usize = self::PLAIN;
 pub const SAME: usize = 7;
+pub const TWICE_SAME: usize = 2 * SAME;
 mod one { const SAME: usize = 7; const TWO: usize = 1; }
 mod two { const TWO: usize = 2; }
+impl Port { const SIZE: usize = 6; pub const OF_TYPE: usize = Self::SIZE; }
 // const ONLY_IN_COMMENT: usize = 4096;
 
 pub struct Kernel { pub tree: usize }
@@ -83,6 +86,8 @@ import { SHARED, type Other } from './shared.js';
 import { LIB } from 'library';
 export const TICK_MS = 2_000;
 export const LARGEST_MS = 2 ** 31 - 1;
+export const TOP_BIT = 1 << 30;
+export const SIGN_BIT = 1 << 31;
 export const SLICE = 64 * 1024;
 export const BORROWED = SHARED * 2;
 export const FOREIGN = LIB;
@@ -170,14 +175,14 @@ class Evaluate(WithRepo):
     def test_known_forms(self) -> None:
         for name, amount in {
             'PLAIN': 4096, 'TYPED': 4096, 'PRODUCT': 2097152, 'SHIFTED': 1048576, 'GROUPED': 1048554, 'LATER': 4194304,
-            'IMPORTED': 1048576, 'NESTED': 3, 'QUALIFIED': 262144, 'VIA_MODULE': 262144, 'BY_PATH': 9, 'SAME': 7,
+            'IMPORTED': 1048576, 'NESTED': 3, 'QUALIFIED': 262144, 'VIA_MODULE': 262144, 'BY_PATH': 9, 'OF_SELF': 4096, 'OF_TYPE': 6,
         }.items():
             with self.subTest(name):
                 self.assertEqual(self.value('src/a.rs', name), Value(Fraction(amount)))
         for name, milliseconds in {'WAIT': 1500, 'LONG': 300_000, 'PATHED': 2, 'TWICE': 30_000, 'SUM': 3000, 'DOUBLED': 3000, 'HALF': Fraction(1, 2)}.items():
             with self.subTest(name):
                 self.assertEqual(self.value('src/a.rs', name), Value(Fraction(milliseconds), time=True))
-        for name, amount in {'TICK_MS': 2000, 'LARGEST_MS': 2147483647, 'SLICE': 65536, 'BORROWED': 1024}.items():
+        for name, amount in {'TOP_BIT': 1 << 30, 'TICK_MS': 2000, 'LARGEST_MS': 2147483647, 'SLICE': 65536, 'BORROWED': 1024}.items():
             with self.subTest(name):
                 self.assertEqual(self.value('web/b.ts', name), Value(Fraction(amount)))
 
@@ -192,13 +197,33 @@ class Evaluate(WithRepo):
     def test_what_cannot_be_computed_is_red(self) -> None:
         started = process_time()
         for path, names in {
-            'src/a.rs': ('CAST', 'CALLED', 'OUTSIDE', 'ALIASED', 'LOST', 'BARE', 'ELSEWHERE', 'ZERO', 'NESTED_WAIT', 'WEEK', 'STRANGE', 'FLOATING', 'UNEVEN', 'MIXED', 'TIMED_TWICE', 'LOOP', 'PING', 'HUGE', 'TEXT', 'ARRAY', 'TWO'),
-            'web/b.ts': ('FOREIGN', 'DOTTED', 'TABLE'),
+            'src/a.rs': ('CAST', 'CALLED', 'OUTSIDE', 'ALIASED', 'LOST', 'BARE', 'ELSEWHERE', 'ZERO', 'NESTED_WAIT', 'WEEK', 'STRANGE', 'FLOATING', 'UNEVEN', 'MIXED', 'TIMED_TWICE', 'LOOP', 'PING', 'HUGE', 'TEXT', 'ARRAY', 'SAME', 'TWICE_SAME', 'TWO'),
+            'web/b.ts': ('FOREIGN', 'DOTTED', 'TABLE', 'SIGN_BIT'),
         }.items():
             for name in names:
                 with self.subTest(name), self.assertRaisesRegex(Mismatch, '算不出來'):
                     self.value(path, name)
         self.assertLess(process_time() - started, 5)
+
+    def test_a_name_defined_in_an_inner_block_is_not_guessed(self) -> None:
+        inner = '#[cfg(test)]\nmod tests {\n    const MAX: usize = 8;\n}\n'
+        frames = 'pub const MAX: usize = 256;\n'
+        for source, other, expected in (
+            ('use crate::frames::MAX;\n', frames, 1024),
+            ('use crate::frames::MAX;\n' + inner, frames, None),
+            ('use crate::frames::*;\n' + inner, frames, None),
+            ('use crate::frames::MAX;\n', 'pub use crate::deep::MAX;\n' + inner, None),
+            (frames, '', 1024),
+            (frames + inner, '', None),
+        ):
+            repo = Repo(Path('/'), ['x/a.rs', 'x/frames.rs'])
+            repo._texts = {'x/a.rs': source + 'pub const LIMIT: usize = 4 * MAX;\n', 'x/frames.rs': other}
+            with self.subTest(source=source, other=other):
+                if expected is None:
+                    with self.assertRaisesRegex(Mismatch, '算不出來'):
+                        repo.constant(DOC, 'x/a.rs', 'LIMIT')
+                else:
+                    self.assertEqual(repo.constant(DOC, 'x/a.rs', 'LIMIT'), Value(Fraction(expected)))
 
     def test_what_is_not_a_constant_is_red(self) -> None:
         for path, name in (('src/a.rs', 'Kernel'), ('src/a.rs', 'run'), ('src/a.rs', 'ONLY_IN_COMMENT'), ('src/a.rs', 'PLAI'), ('web/b.ts', 'Port')):
@@ -207,6 +232,58 @@ class Evaluate(WithRepo):
 
 
 class Numbers(WithRepo):
+    def compare(self, number: str, constant: str) -> list[str]:
+        self.repo._texts['src/a.rs'] = f'pub const {constant};\n'
+        return self.errors(f'{number}<!-- 常數 src/a.rs#{constant.partition(":")[0]} -->')
+
+    def test_every_size_unit(self) -> None:
+        for unit, size in {
+            'B': 1, 'byte': 1, 'bytes': 1, '位元組': 1, 'kB': 1000, 'KB': 1000, 'MB': 1_000_000, 'GB': 1_000_000_000, 'TB': 1_000_000_000_000,
+            'KiB': 1024, 'MiB': 1_048_576, 'GiB': 1_073_741_824, 'TiB': 1_099_511_627_776,
+        }.items():
+            with self.subTest(unit):
+                self.assertEqual(self.compare(f'1 {unit}', f'A: u64 = {size}'), [])
+                self.assertEqual(len(self.compare(f'1 {unit}', f'A: u64 = {size + 1}')), 1)
+                self.red(f'1 {unit}')
+
+    def test_every_time_unit(self) -> None:
+        for units, nanos in {
+            ('ns', '奈秒'): 1, ('us', 'µs', 'μs', '微秒'): 1000, ('ms', '毫秒'): 1_000_000, ('s', 'sec', 'secs', 'second', 'seconds', '秒'): 10**9,
+            ('min', 'mins', 'minute', 'minutes', '分鐘'): 60 * 10**9, ('h', 'hr', 'hour', 'hours', '小時'): 3600 * 10**9, ('day', 'days', '天'): 86400 * 10**9,
+        }.items():
+            for unit in units:
+                with self.subTest(unit):
+                    self.assertEqual(self.compare(f'1 {unit}', f'A: Duration = Duration::from_nanos({nanos})'), [])
+                    self.assertEqual(len(self.compare(f'1 {unit}', f'A: Duration = Duration::from_nanos({nanos + 1})')), 1)
+                    self.red(f'1 {unit}')
+
+    def test_every_constant_suffix(self) -> None:
+        for suffix, shown in {
+            'NS': '1 ns', 'US': '1 us', 'MS': '1 ms', 'MILLIS': '1 ms', 'SEC': '1 s', 'SECS': '1 s', 'SECONDS': '1 s', 'MINS': '60 s', 'MINUTES': '60 s', 'HOURS': '60 min',
+            'BYTES': '1 B', 'KB': '1024 B', 'KIB': '1024 B', 'MB': '1024 KiB', 'MIB': '1024 KiB', 'GB': '1024 MiB', 'GIB': '1024 MiB',
+        }.items():
+            with self.subTest(suffix):
+                self.assertEqual(self.compare(shown, f'A_{suffix}: u64 = 1'), [])
+                self.assertEqual(len(self.compare(shown, f'A_{suffix}: u64 = 2')), 1)
+                self.red(f'--a-{suffix.lower()} 7')
+
+    def test_marked_up_numbers(self) -> None:
+        for shown in ('`30` 秒', '**30** 秒', '*30* 秒', '`30`秒', '30（秒）', '30 (s)', '[30](x) 秒', '（30）秒', '30&nbsp;秒', '「30」秒', '`--idle-ms` 預設 9999', '`--idle-ms`（預設 9999）', '`--idle-ms` 的預設是 9999', '`--idle-ms` 預設值為 9999', '`--idle-ms` 預設 9999 ms'):
+            self.red(f'最多 {shown}，再說')
+        self.green('等 `1500` ms<!-- 常數 src/a.rs#WAIT -->', '等 **1500** ms<!-- 常數 src/a.rs#WAIT -->', '等 30（秒）<!-- 量測 -->', '`--idle-ms` 預設 1500<!-- 常數 src/a.rs#WAIT -->', '`x`（3）step')
+
+    def test_a_list_or_range_needs_more_than_one_constant(self) -> None:
+        for separator in ('–', '—', '~', '～', '-', '到', '至', '、', '，', ',', '／', '/', '或', '與', '和', ' 至 ', ' - '):
+            self.red(f'等 1{separator}2 s<!-- 常數 web/b.ts#TICK_MS -->'.replace('1,2', '1, 2'))
+        self.red('等 `1`–`2` s<!-- 常數 web/b.ts#TICK_MS -->')
+        self.green('第 1 次 2 s<!-- 常數 web/b.ts#TICK_MS -->', '約 1、2 s<!-- 量測 -->')
+
+    def test_every_chinese_number(self) -> None:
+        for digit in '一二兩三四五六七八九十百千萬半':
+            self.red(f'等{digit}秒')
+        for unit in ('毫秒', '微秒', '秒', '分鐘', '小時', '位元組', 'KiB', 'MiB', 'GiB', 'TiB', 'KB'):
+            self.red(f'最多三 {unit}')
+
     def test_good(self) -> None:
         self.green(
             '等 1.5 秒<!-- 常數 src/a.rs#WAIT -->',
@@ -262,8 +339,6 @@ class Numbers(WithRepo):
             '一框 1500 bytes<!-- 常數 src/a.rs#WAIT -->',
             '一框 250 bytes<!-- 常數 src/a.rs#STALL_MS -->',
             '一框 4 KB<!-- 常數 src/a.rs#PLAIN -->',
-            '等 1–2 s<!-- 常數 web/b.ts#TICK_MS -->',
-            '等 1 到 2 s<!-- 常數 web/b.ts#TICK_MS -->',
             '等 9 秒<!-- 無常數 -->',
             '等 9 秒<!-- 無常數：理由 -->',
             '等 9 秒<!-- 估計 隨便 -->',
@@ -312,6 +387,18 @@ class References(WithRepo):
         self.green(
             '`references/cordis/packages/core/src/fiber.ts:90-97`', '[x](../references/rutis/src/a.rs#L12)', '`src/a.rs`', '`src/a.rs`：3 個', '12:30', 'localhost:8080', '第 3 節',
         )
+
+    def test_line_numbers_around_markup(self) -> None:
+        for shown in (
+            '`a.rs`（第 12 行）', '`a.rs`（12 行）', '`a.rs`:543', '`a.rs` 1292-1294 行', '[`a.rs`](../src/a.rs)（L543）', '`a.rs`：第 12 行', '`a.rs`, line 12', '`a.rs`，第 12 行',
+            '`a.rs:L12`', '第 12 行的 `a.rs`', '第 12 行（`a.rs`）', '**a.rs** 在第 12 行', '`a.rs` lines 3-4', '見src/a.rs:12',
+        ):
+            self.red(f'看 {shown}，再說')
+        self.green('`references/x/a.rs`（第 12 行）', '見`references/x/a.rs`:12', '見references/x/a.rs:12', '第 12 行的 `references/x/a.rs`', '`a.rs`: 3 個', '`a.rs`（3 個）', '`a.rs` Linux 3', 'a.rstrip:12')
+
+    def test_every_file_extension(self) -> None:
+        for extension in 'rs ts tsx mts cts js jsx mjs cjs py sh toml yml yaml json jsonl lock md css html service c h'.split():
+            self.red(f'x.{extension}:12')
 
     def test_symbols(self) -> None:
         for symbol in ('run', 'Kernel', 'Kernel.tree', 'Kernel::run', 'PLAIN'):

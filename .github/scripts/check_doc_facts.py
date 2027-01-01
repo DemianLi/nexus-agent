@@ -4,7 +4,7 @@
 
     `<檔>#<符號>`        `<檔>` 的 `<符號>`        [`<符號>`](<檔>)
 
-   `references/` 底下的參考專案釘在固定的 commit，行號照留。只提到檔名、沒指到哪裡的不管。
+   `references/` 底下的參考專案釘在固定的 commit，行號照留。只提到檔名、沒指到哪裡的不管。檔名與行號要在同一行才看得到。
 
 二、帶大小或時間單位的數字，緊接著（收尾的反引號或星號之後）寫看不見的註解，說出處：
 
@@ -12,12 +12,14 @@
     <!-- 量測 <說明> -->         量出來的值；說明可以省略
     <!-- 無常數 <理由> -->       程式裡沒有名字可以指
 
-   旗標名字帶單位的也算，像 `--idle-ms 7200000`；值是 0 的不算，那是「關掉」。程式碼區塊裡放不了註解，標記照順序寫在區塊的下一行起。
-   不帶單位的個數不用標，標了常數就查。
+   旗標名字帶單位的也算，像 `--idle-ms 7200000` 與「`--idle-ms` 預設 7200000」；值是 0 的不算，那是「關掉」。程式碼區塊裡放不了註解，標記照順序寫在區塊的下一行起。
+   不帶單位的個數不用標，標了常數就查。單位要跟數字相鄰：寫在表頭、或自成一欄的看不到。
 
 - `<檔>` 從 repo 根、文件所在的目錄起算，或寫路徑的結尾；對到不只一個檔就紅。符號怎麼找見 `check_doc_anchors.py`。
-- 常數只算整數、四則、次方、位移、`Duration::from_*`，與同一個檔或 `use`、`import` 進來的別的常數。其他寫法一律紅，不當成通過。
+- 常數只算整數、四則、次方、位移、`Duration::from_*`，與同一個檔或 `use`、`import` 進來的別的常數。其他寫法一律紅，不當成通過；
+  同一個檔有兩個同名的、或只在內層的模組與區塊裡有的，分不出用的是哪一個，也紅。
 - 沒有帶單位的常數，大小當成位元組；時間要名稱以 `_MS`、`_SECS` 這類結尾。
+- 反引號、星號、括號與連結的網址先去掉再比對，所以數字或檔名單獨包起來也看得到。
 
 離線、只用 stdlib，由 `test_check_doc_facts.py` 對真的文件跑。
 """
@@ -73,21 +75,27 @@ NAME_UNITS = {
 UNIT = '|'.join(sorted(UNITS, key=len, reverse=True))
 DIGITS = r'\d[\d,_]*(?:\.\d+)?'
 NUMBER = rf'{DIGITS}(?:\^\d+(?:[−-]\d+)?)?'
-QUANTITY = re.compile(rf'(?<![A-Za-z0-9_.^,])(?P<number>{NUMBER})(?:\s|&nbsp;)*個?\s*(?P<unit>{UNIT})(?![A-Za-z0-9_])')
+QUANTITY = re.compile(rf'(?<![A-Za-z0-9_.^,])(?P<number>{NUMBER})\s*個?\s*(?P<unit>{UNIT})(?![A-Za-z0-9_])')
 CHINESE_QUANTITY = re.compile(r'[一二兩三四五六七八九十百千萬半]+ ?(?:毫秒|微秒|秒|分鐘|小時|位元組|[KMGT]i?B)')
-FLAG_QUANTITY = re.compile(rf'--[a-z-]+-(?P<unit>{"|".join(NAME_UNITS).lower()})[ =](?P<number>\d[\d_]*)(?![\w.])')
+FLAG_QUANTITY = re.compile(
+    rf'--[a-z-]+-(?P<unit>{"|".join(NAME_UNITS).lower()})(?:[ =]|\s*的?預設值?[是為]?\s*)(?P<number>\d[\d_]*)(?![A-Za-z0-9_.])'
+)
 COUNT = re.compile(rf'(?<![A-Za-z0-9_.^,])(?P<number>{NUMBER})[^\d，。；、：（）<>|]{{0,8}}$')
-RANGE = re.compile(r'\d\s*(?:[–—~～-]|到|至)\s*$')
-MARKS = re.compile(r'[`*]*(?P<marks>(?:\s*<!--.*?-->)*)')
+RANGE = re.compile(r'\d\s*[–—~～到至、，,／/或與和-]\s*$')
+MARKS = re.compile(r'[`*）)]*(?P<marks>(?:\s*<!--.*?-->)*)')
 MARK = re.compile(r'<!--\s*(?P<kind>常數|量測|無常數)(?P<rest>.*?)\s*-->')
 CONSTANT = re.compile(r'\s+(?P<path>[^\s#]+)#(?P<name>\w+)')
 FENCE = re.compile(r'\s*(```+|~~~+)')
 
 EXTENSION = r'(?:rs|tsx?|mts|cts|jsx?|mjs|cjs|py|sh|toml|ya?ml|jsonl?|lock|md|css|html|service|c|h)'
-LINE_NUMBER = re.compile(
-    rf'(?P<path>[\w@.+/-]*\w\.{EXTENSION}|(?:[\w.-]+/)*Dockerfile)'
-    r'(?::\d[\d,-]*|#L\d+[\dL-]*|`?\s*(?:L|lines? )\d[\dL–-]*|`?(?:\]\([^)]*\))?\s*(?:的\s*)?第\s*\d+[\d\s–—~～到至-]*行)'
+FILE = rf'(?P<path>[A-Za-z0-9_@.+/-]*[A-Za-z0-9_]\.{EXTENSION}|(?:[A-Za-z0-9_.-]+/)*Dockerfile)(?![A-Za-z0-9_/])'
+LINES = r'\d+[\d\s–—~～到至、-]*行'
+LINE_NUMBERS = (
+    re.compile(FILE + rf'(?:\s*:L?\d[\d,-]*|#L\d+[\dL-]*|[\s,，:：、的在]*(?:(?:L|lines? ?)\d[\dL–-]*|第?\s*{LINES}))'),
+    re.compile(rf'第\s*{LINES}[\s的在]*{FILE}'),
 )
+LINK_TARGET = re.compile(r'(?<=\])\([^()\s]*\)')
+MARKUP = str.maketrans(dict.fromkeys('`*（）()[]「」', ' '))
 NAME = r'\w+(?:(?:\.|::)\w+)*'
 SOURCE = r'[\w@.+/-]*\w\.(?:rs|tsx?)'
 SYMBOL_REFERENCES = (
@@ -160,15 +168,12 @@ class Repo:
         constants = [match for match in found if match.group().startswith('const')]
         if not constants:
             raise Mismatch(f'{file} 沒有常數 {name} 的定義。改名或搬走了就改文件')
-        values = set()
-        for match in constants:
-            body = re.compile(r'const \w+[^=;]*=\s*([^;]+);').match(code, match.start())
-            if body is None:
-                raise Mismatch(f'{here} 算不出來：看不懂它的寫法')
-            values.add(self._evaluate(file, body.group(1), (*above, (file, name))))
-        if len(values) > 1:
-            raise Mismatch(f'{here} 算不出來：同一個檔有好幾個同名的常數，值不同')
-        return values.pop()
+        if len(constants) > 1:
+            raise Mismatch(f'{here} 算不出來：同一個檔有好幾個同名的常數')
+        body = re.compile(r'const \w+[^=;]*=\s*([^;]+);').match(code, constants[0].start())
+        if body is None:
+            raise Mismatch(f'{here} 算不出來：看不懂它的寫法')
+        return self._evaluate(file, body.group(1), (*above, (file, name)))
 
     def _evaluate(self, file: str, expression: str, above: tuple[tuple[str, str], ...]) -> Value:
         here = '#'.join(above[-1])
@@ -218,21 +223,32 @@ class Repo:
                     a, b = number(left), number(right)
                     if not 0 <= b <= 128:
                         raise unknown
-                    return Value(a * 2**b if isinstance(op, ast.LShift) else a**b)
+                    result = a * 2**b if isinstance(op, ast.LShift) else a**b
+                    # TS 的位移是 32 位元有號數，超過就不是這個值。
+                    if isinstance(op, ast.LShift) and not file.endswith('.rs') and result >= 1 << 31:
+                        raise unknown
+                    return Value(result)
             raise unknown
 
         return walk(tree)
 
     def _owner(self, file: str, modules: list[str], name: str, unknown: Mismatch) -> str:
         """`file` 裡寫的 `name`（前面帶 `modules`）定義在哪個檔。"""
-        if modules in ([], ['self'], ['Self']):
-            _, found = definitions(file, self.text(file), name)
-            if found:
-                return file
+
+        def defined(path: str) -> bool:
+            code, matches = definitions(path, self.text(path), name)
+            if any(code.count('{', 0, match.start()) != code.count('}', 0, match.start()) for match in matches):
+                raise unknown
+            return bool(matches)
+
+        if modules == ['Self']:
+            return file
+        if modules in ([], ['self']) and defined(file):
+            return file
         if file.endswith('.rs'):
             paths = [modules] if modules else _used(definitions(file, self.text(file), name)[0], name)
             ends = {end for path in paths if path for end in (f'/{path[-1]}.rs', f'/{path[-1]}/mod.rs')}
-            found = [f for f in self.files if f.endswith(tuple(ends)) and definitions(f, self.text(f), name)[1]]
+            found = [f for f in self.files if f.endswith(tuple(ends)) and defined(f)]
         else:
             sources = re.findall(rf"import\s*(?:type\s*)?\{{[^}}]*\b{name}\b[^}}]*\}}\s*from\s*'(\.[^']+)\.js'", self.text(file))
             bases = {posixpath.normpath(posixpath.join(posixpath.dirname(file), source)) for source in sources if not modules}
@@ -253,7 +269,7 @@ def _used(code: str, name: str) -> list[list[str]]:
                 path = prefix + [segment.strip() for segment in head.split('::') if segment.strip()]
                 if brace:
                     yield from leaves(path, inner.rpartition('}')[0])
-                elif path:
+                else:
                     yield path
                 part = ''
                 continue
@@ -310,16 +326,22 @@ class Quantity:
         return f'{self.number} {self.unit}'
 
 
+def _bare(line: str) -> str:
+    """標記符號與連結的網址換成空白的 `line`，長度不變；註解換成 NUL，隔開兩邊的字。"""
+    text = COMMENT.sub(lambda match: '\0' * len(match.group()), line).replace('&nbsp;', ' ' * 6)
+    return LINK_TARGET.sub(lambda match: ' ' * len(match.group()), text).translate(MARKUP)
+
+
 def _quantities(number: int, line: str) -> list[Quantity]:
     """這一行裡帶單位的數字；註解裡的不算。"""
-    text = COMMENT.sub(lambda match: '\0' * len(match.group()), line)
-    found = [Quantity(number, *m.span(), m['number'], m['unit']) for m in QUANTITY.finditer(text)]
-    found += [
-        Quantity(number, *m.span(), m['number'], NAME_UNITS[m['unit'].upper()])
-        for m in FLAG_QUANTITY.finditer(text)
-        if int(m['number'])
-    ]
-    return sorted(found, key=lambda quantity: quantity.start)
+    text = _bare(line)
+    found: dict[int, Quantity] = {}
+    for m in FLAG_QUANTITY.finditer(text):
+        if int(m['number']):
+            found[m.start('number')] = Quantity(number, m.start('number'), m.end(), m['number'], NAME_UNITS[m['unit'].upper()])
+    for m in QUANTITY.finditer(text):
+        found[m.start()] = Quantity(number, *m.span(), m['number'], m['unit'])
+    return [found[start] for start in sorted(found)]
 
 
 class Checker:
@@ -361,11 +383,11 @@ class Checker:
             marks = list(MARK.finditer(line, trail.start('marks'), trail.end('marks')))
             if not marks:
                 self.error(number, f'「{quantity.shown}」沒有標出處：緊接著寫 <!-- 常數 <檔>#<名稱> -->、<!-- 量測 --> 或 <!-- 無常數 <理由> -->')
-            ranged = RANGE.search(line, 0, quantity.start) is not None
+            ranged = RANGE.search(_bare(line)[: quantity.start]) is not None
             for mark in marks:
                 used.add(mark.start())
                 self.mark(number, mark, quantity.number, quantity.unit, ranged)
-        for written in CHINESE_QUANTITY.finditer(COMMENT.sub('\0', line)):
+        for written in CHINESE_QUANTITY.finditer(_bare(line)):
             self.error(number, f'「{written.group()}」改用阿拉伯數字寫，才查得到')
         for mark in MARK.finditer(line):
             if mark.start() in used:
@@ -377,10 +399,11 @@ class Checker:
                 self.mark(number, mark, count['number'], None, False)
 
     def references(self, number: int, line: str) -> None:
-        for match in LINE_NUMBER.finditer(line):
-            path = re.sub(r'^(?:\.\.?/)+', '', posixpath.normpath(match['path']))
-            if not path.startswith('references/'):
-                self.error(number, f'「{match.group()}」用行號指到自己的程式，改寫 `<檔>#<符號>`')
+        # 連結的網址與註解裡的行號只有原文看得到，包在標記符號裡的只有去掉之後看得到。
+        found = {match.group(): match['path'] for text in (line, _bare(line)) for pattern in LINE_NUMBERS for match in pattern.finditer(text)}
+        for shown, path in found.items():
+            if not re.sub(r'^(?:\.\.?/)+', '', posixpath.normpath(path)).startswith('references/'):
+                self.error(number, f'「{shown}」用行號指到自己的程式，改寫 `<檔>#<符號>`')
         text = COMMENT.sub(lambda match: '\0' * len(match.group()), line)
         for pattern in SYMBOL_REFERENCES:
             for match in pattern.finditer(text):
