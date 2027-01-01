@@ -7,6 +7,7 @@ import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
+from time import process_time
 from unittest.mock import patch
 
 from check_doc_anchors import DESIGN, DOC, MERGED, ROOT, defines, main, marked_lines, violations
@@ -151,6 +152,7 @@ class Anchors(unittest.TestCase):
             '錨點後面不是空白': '（已合併）\n<!-- 錨點 已合併 a.rs#Limits -->\n<!-- 錨點：已合併 a.rs#Limits -->\n',
             '錨點後面不是空白，再空一格': '（已合併）\n<!-- 錨點： 已合併 a.rs#Limits -->\n',
             '錨點後面沒有空白': '（已合併）\n<!-- 錨點已合併 a.rs#Limits -->\n',
+            '井號後面是空的': '（已合併）\n<!-- 錨點 已合併 a.rs# -->\n',
             '沒寫符號': '（已合併）\n<!-- 錨點 已合併 a.rs -->\n',
             '查不了的語言': '（已合併）\n<!-- 錨點 已合併 c.py#x -->\n',
         }
@@ -218,6 +220,7 @@ class Definitions(unittest.TestCase):
             'const a = `${{ b: 1 }.b} class Gone {}`;',
             'const a = `${{ b: 1 }.b + "`"} class Gone {}`;',
             'const a = `${`${b}`} class Gone {}`;',
+            'const a = `${f({ b: `${c}` }, "`")} class Gone {}`;',
             'const a = `$ class Gone {}`;',
             'const a = /class Gone {}/;',
             'const a = /[/] class Gone {}/;',
@@ -238,6 +241,17 @@ class Definitions(unittest.TestCase):
             self.check('b.ts', f'return /{quote}/;\nclass Real {{}}\nconst b = {quote}{quote};', ('Real', 'b'), ())
         self.check('b.ts', 'const a = b\n  / c;\nclass Real {} const d = e / 2;', ('Real',), ())
         self.check('b.ts', 'const a = b\n  / c[\n0]; class Real {} const d = e / 2;', ('Real',), ())
+
+    def test_backslashes_without_a_closing_mark_do_not_blow_up(self) -> None:
+        tail = '\\d' * 25
+        started = process_time()
+        self.check('a.rs', f'struct Real; "{tail}', ('Real',), ())
+        for opening in ('/', '/[', "return /'", 'return /"'):
+            self.check('b.ts', f'class Real {{}}\n{opening}{tail}\nclass After {{}}', ('Real', 'After'), ())
+        with self.assertRaises(AssertionError):
+            defines('b.ts', f'`{tail}', 'Real')
+        # 回溯失控時，每一個都要好幾秒。
+        self.assertLess(process_time() - started, 1)
 
     def test_division_does_not_open_a_regular_expression(self) -> None:
         for value in ('b', 'f(b)', 'b[0]'):
@@ -271,7 +285,7 @@ class Definitions(unittest.TestCase):
                        'one = 1', 'const one: u8;', 'type one;', 'fn one();', 'fn one<T>();', 'two, one', 'fn two() {} fn one() {}', '\n    one,\n', 'two,\n    one\n'):
             self.check('a.rs', f'enum Row {{ {member} }}', ('Row.one',), ('Row.on', 'Row.ne'))
         self.check('a.rs', 'enum Row {two, one}', ('Row.one', 'Row.two'), ())
-        for member in ('one: T', 'one?: T', 'one!: T', 'one;', 'one = 1;', 'one() {}', 'one?(): T', 'one\n  two', 'two: T\n  one: T', 'one<T>() {}', 'readonly one: T', 'static one = 1',
+        for member in ('one: T', 'one?: T', 'one!: T', 'one;', 'one = 1;', 'one() {}', 'one?(): T', 'one\n  two', 'two: T\n  one: T', 'one<T>() {}', 'one?<T>(): T', 'readonly one: T', 'static one = 1',
                        'async one() {}', 'private one = 1', 'public one = 1', 'protected one = 1', 'private static one = 1', 'two: T; one: T'):
             self.check('b.ts', f'class Row {{ {member} }}', ('Row.one',), ('Row.on', 'Row.ne'))
 
@@ -285,6 +299,7 @@ class Definitions(unittest.TestCase):
         self.check('b.ts', 'const Row = { a: b > c, after: 1 };', ('Row.after',), ())
         self.check('b.ts', 'const Row = 1', ('Row',), ('Row.after',))
         self.check('a.rs', 'mod a { struct Row { two: u8 } } struct Row { one: u8 }', ('Row.one', 'Row.two'), ())
+        self.check('a.rs', 'trait T { type Out; } struct Row { one: u8 }', ('T.Out', 'Row.one'), ('Out.one',))
 
 
 class Main(unittest.TestCase):

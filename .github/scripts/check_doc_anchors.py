@@ -32,32 +32,33 @@ COMMENT = re.compile(r'<!--.*?-->')
 ANCHOR = re.compile(r'<!--\s*(錨點.*?)\s*-->')
 TARGET = re.compile(r'([^#]+)#(\w+(?:\.\w+)?)')
 
+# 有 `\\.` 的地方，旁邊的字元類都排除 `\`：兩邊都收的話，配不到收尾時回溯是指數成長。
 RUST_NOISE = re.compile(
     r'//[^\n]*'
     r'|r(?P<hashes>#*)".*?"(?P=hashes)'
-    r'|"(?:\\.|[^"])*"'
+    r'|"(?:\\.|[^"\\])*"'
     r"|'\\?.'",
     re.S,
 )
 BLOCK_COMMENT_EDGE = re.compile(r'/\*|\*/')
 # 緊接在值後面（中間至多一個空白）的 `/` 是除號，其他的是正規表示式的開頭。
-TS_REGEX = r'(?<![\w)\]])(?<![\w)\]] )/(?:\\.|\[(?:\\.|[^\]\n])*\]|[^/\n])+/'
+TS_REGEX = r'(?<![\w)\]])(?<![\w)\]] )/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n])+/'
 TS_NOISE = re.compile(
     r'//[^\n]*|/\*.*?\*/'
-    r"|'(?:\\.|[^'\n])*'"
-    r'|"(?:\\.|[^"\n])*"'
+    r"|'(?:\\.|[^'\\\n])*'"
+    r'|"(?:\\.|[^"\\\n])*"'
     r'|' + TS_REGEX,
     re.S,
 )
 # 樣板字串的一段文字，到收尾的反引號或下一個 `${` 為止。
-TEMPLATE_TEXT = re.compile(r'(?:\\.|(?!\$\{)[^`])*(`|\$\{)')
+TEMPLATE_TEXT = re.compile(r'(?:\\.|(?!\$\{)[^`\\])*(`|\$\{)', re.S)
 # 空白照 rustfmt 與 prettier 排出來的樣子認。
 RUST_DEFINITION = r'(?:fn|struct|enum|trait|mod) {0}\b|const {0}:|type {0}[ <:;]'
 TS_DEFINITION = r'(?:function\*?|class|interface) {0}\b|const {0}(?::| =)|(?<!import )type {0}(?:<| =)'
 MEMBER = (
     r'(?:^|[;,}}\n]) *(?:#\[[^\]]*\] )*'
     r'(?:(?:pub(?:\([^)]*\))?|readonly|static|async|private|public|protected|fn|const|type) )*'
-    r'{0}(?:[?!]?[:(]|[<,;\n]| [={{]| ?$)'
+    r'{0}(?:[?!]?[:(<]|[,;\n]| [={{]| ?$)'
 )
 
 
