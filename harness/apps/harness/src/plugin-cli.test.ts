@@ -475,6 +475,25 @@ describe('process-model 待重啟時 MCP 列的生效時機（#4672）', () => {
     expect(text).not.toContain('127.0.0.1');
   });
 
+  it('待重啟時接手的列沒寫 id：用模組名稱呼它', async () => {
+    const { env } = await serving(ON, MCP_ROW + TWIN.replace('- id: mcp2\n      name', '- name'));
+    await set(env, 'process-model', OFF);
+    const { out, err } = await run(['disable', 'mcp'], env);
+    expect([...out, ...err].join('\n')).toContain(`"@nexus/plugin-mcp" 接手。${PENDING}`);
+  });
+
+  it('停用時帶的 --patch 蓋住 process-model：紀錄改了沒有效果，不講看快照', async () => {
+    const { env } = await serving(ON, MCP_ROW + TWIN);
+    await set(env, 'process-model', SINGLE);
+    const patch = join(temps.tempDir('nexus-plugin-cli-patch-'), 'p.yml');
+    writeFileSync(patch, PIN);
+    const { code, out, err } = await run(['disable', 'mcp', '--patch', patch], env);
+    expect(code, err.join('\n')).toBe(0);
+    const text = [...out, ...err].join('\n');
+    expect(text).not.toContain(PENDING);
+    expect(text).not.toContain(TAKEOVER);
+  });
+
   it.each<[string, string, boolean]>([
     ['組合模式開著', ON, true],
     ['組合模式關著', OFF, false],
