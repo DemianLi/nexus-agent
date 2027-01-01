@@ -206,8 +206,29 @@ describe('形狀不對的 data 不拋（讀盤只驗過信封）', () => {
         '接手帶過來那一輪清掉次數',
         [turnStart, twice, call(), seed, turnStart, call(), result(), result()],
       ],
+      ['多收過一個之後，再一來一回', [twice, call(), call(), result(), result(), call(), result()]],
+      [
+        '下一則回覆換掉次數：前一步沒拿到結果',
+        [
+          turnStart,
+          twice,
+          call(),
+          call(),
+          turnEnd,
+          turnStart,
+          reply('c'),
+          call(),
+          result(),
+          result(),
+        ],
+      ],
     ])('擋最後一個結果：%s', (_title, events) => {
       expect(rulesOf(...events)).toEqual(['tool-result-without-call']);
+    });
+
+    it('不是回覆的事件不換掉次數', () => {
+      const usage = { type: 'model/usage', data: {} };
+      expect(rulesOf(twice, call(), usage, call(), result(), result())).toEqual([]);
     });
 
     it('兩個 null id 的回覆照舊只收續接補寫的', () => {

@@ -63,7 +63,7 @@ export interface SessionRelationshipChecker {
  * - **模型呼叫**：`model/end` 前面要有開著的 `model/start`；事件上的 `modelCall` 要是前面某顆 `model/start` 的 `seq`。
  * - **工具**：`tool/result` 要配到一顆還沒配到的 `tool/call`，「還沒開始」的合成結果（`TOOL_NOT_STARTED`）沒有 `tool/call`，明文放行。
  *   **最近一則回覆用同一個 id 要了不只一次**時，那個 id 收得下的結果數是「要了幾次」與「之後記了幾行 `tool/call`」取小的。
- *   跨 `turn/start` 照算：核准後續跑在下一輪替同一支再記一行。
+ *   跨 `turn/start` 照算：核准後續跑在下一輪替同一支再記一行。一行 `tool/call` 接一個結果、依序來的，不受這個數限制。
  *   **`null` 的 id 分不出是哪一顆**：同時掛著兩顆以上時，只有續接補寫的結果（結果不明、還沒開始）配得上，本體回的結果算配不到。
  * - **重試**：同一個 `retryId` 的 `llm/retry` 從 1 連號；`llm/retry-started` 要配到前面一顆同 `retryId`、同 `retry` 的 `llm/retry`，
  *   同一對只能開跑一次。
@@ -112,10 +112,13 @@ export function createSessionRelationshipChecker(): SessionRelationshipChecker {
    */
   const pendingCalls = new Set<string>();
   /**
-   * 最近一則回覆要了不只一次的 id（存 {@link callKey}，不含 `null`）：要了幾次、之後記了幾行 `tool/call`、配掉幾個結果。
+   * 最近一則回覆要了不只一次的 id（存 {@link callKey}，不含 `null`）：要了幾次、之後記了幾行 `tool/call`、配掉幾個結果、有沒有用到多收的那一份。
    * 清的時機跟 `pendingCalls` 一樣，另外下一則回覆來時整份換掉。
    */
-  const repeated = new Map<string, { asked: number; logged: number; answered: number }>();
+  const repeated = new Map<
+    string,
+    { asked: number; logged: number; answered: number; borrowed: boolean }
+  >();
   /** 上一顆 `turn/start` 之後、還沒配到結果的 `null` id 呼叫有幾顆。`resume` 那一輪重記的同一顆因此只算一次。 */
   let pendingNullCalls = 0;
   /**
@@ -262,16 +265,16 @@ export function createSessionRelationshipChecker(): SessionRelationshipChecker {
         }
         break;
       }
-      case 'model/usage':
-      case 'model/first-token':
       case 'assistant/message': {
         checkModelCall();
         repeated.clear();
         for (const [key, asked] of askedTimes(field(event, 'message'))) {
-          if (asked > 1) repeated.set(key, { asked, logged: 0, answered: 0 });
+          if (asked > 1) repeated.set(key, { asked, logged: 0, answered: 0, borrowed: false });
         }
         break;
       }
+      case 'model/usage':
+      case 'model/first-token':
       case 'context/measure': {
         checkModelCall();
         break;
@@ -351,10 +354,14 @@ export function createSessionRelationshipChecker(): SessionRelationshipChecker {
         const ambiguous = callId === null && pendingNullCalls > 1 && !closer;
         const repeat = key === undefined ? undefined : repeated.get(key);
         const pending = key !== undefined && !ambiguous && pendingCalls.delete(key);
-        const paired =
-          pending ||
-          (repeat !== undefined && repeat.answered < Math.min(repeat.asked, repeat.logged));
-        if (paired && repeat !== undefined) repeat.answered += 1;
+        const within =
+          repeat !== undefined && repeat.answered < Math.min(repeat.asked, repeat.logged);
+        // 一旦靠「取小的」多收過一個，後面的結果就只照它算，不能再一來一回地往上加。
+        const paired = within || (pending && repeat?.borrowed !== true);
+        if (paired && repeat !== undefined) {
+          repeat.answered += 1;
+          repeat.borrowed ||= !pending;
+        }
         if (paired && callId === null) pendingNullCalls = 0;
         if (!paired && !synthetic) {
           report(

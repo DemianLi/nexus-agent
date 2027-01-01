@@ -315,7 +315,7 @@ async function writeOldLog(
   await withServe(loop, (client) => say(client, '讀'));
   calls = [];
   const { logPath } = await sessionOf(root, 'dup');
-  const text = (await readFile(logPath, 'utf8')).replaceAll(/"old-[12]"/g, '"c"');
+  const text = await readFile(logPath, 'utf8');
   const [header, ...lines] = text.trimEnd().split('\n');
   const edited = edit(lines.map((line) => JSON.parse(line) as Line));
   const renumbered = new Map(edited.map((event, seq) => [event.seq, seq]));
@@ -327,7 +327,8 @@ async function writeOldLog(
         : event.data;
     return JSON.stringify({ ...event, seq, data });
   });
-  await writeFile(logPath, `${[header, ...body].join('\n')}\n`);
+  // 重排完才換編號：`edit` 要靠原本的編號認哪一支，兩支同時跑時誰先做完不固定。
+  await writeFile(logPath, `${[header, ...body].join('\n')}\n`.replaceAll(/"old-[12]"/g, '"c"'));
 }
 
 /** 工具事件重排成 `call, call` 之後照 `order` 的結果：兩支一起跑時日誌的樣子。 */
@@ -336,7 +337,9 @@ const together =
   (events: Line[]): Line[] => {
     const first = events.findIndex((event) => event.type === 'tool/call');
     const callLines = events.filter((event) => event.type === 'tool/call');
-    const results = resultsOf(events);
+    const results = resultsOf(events).sort((a, b) =>
+      String(a.data['callId']).localeCompare(String(b.data['callId'])),
+    );
     const rest = events.filter((event) => !event.type.startsWith('tool/'));
     return [
       ...rest.slice(0, first),
@@ -390,7 +393,8 @@ async function reopenTwice(loop: string): Promise<string[][]> {
   const seen: string[][] = [];
   for (const prompt of ['第二句', '第三句']) {
     const { history, state } = await withServe(loop, (client) => say(client, prompt));
-    expect(toolCards(history).length).toBeGreaterThan(0);
+    // 編號重複的兩支在畫面上併成一張卡。
+    expect(toolCards(history)).toHaveLength(1);
     expect(state.status).toBe('idle');
     seen.push(toolTexts(endpoint.requests.at(-1)!));
   }
