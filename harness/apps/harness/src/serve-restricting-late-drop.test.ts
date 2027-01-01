@@ -46,7 +46,12 @@ async function start(rows: readonly ServiceRow[]) {
     await events?.return?.(undefined);
     return events !== undefined;
   };
-  return { dir, env, lines, opens };
+  /** 對照快照上「已儲存」那一份說這一列怎樣。 */
+  const saved = (id: string) =>
+    (JSON.parse(readFileSync(pluginSnapshotPath(env), 'utf8')) as PluginSnapshot).rows.find(
+      (row) => row.id === id,
+    )?.saved.state;
+  return { dir, env, lines, opens, saved };
 }
 
 describe.each<[NonNullable<ServiceRow['failsLate']>, string]>([
@@ -77,19 +82,20 @@ describe.each<[NonNullable<ServiceRow['failsLate']>, string]>([
   }, 120_000);
 });
 
-it('serve 跑著時才改壞的（繞過寫入口）：下一條對話不開', async () => {
-  const { dir, opens } = await start([
+it('serve 跑著時才改壞的（繞過寫入口）：下一條對話不開；啟動試組沒掉過的不記進對照快照', async () => {
+  const { dir, opens, saved } = await start([
     { id: 'row-late', restricts: true, failsLate: 'source', disabled: true },
   ]);
   expect(await opens('a')).toBe(true);
   await appendRaw(dir, {
     op: 'enable',
     id: 'row-late',
-    name: `${dir}/row-late.mjs`,
+    name: `file://${dir}/row-late.mjs`,
     before: true,
     after: false,
   });
   expect(await opens('b')).toBe(false);
+  expect(saved('row-late')).toBe('mounted');
 }, 120_000);
 
 it('壞掉的攔截列不擋無關的改動，改它自己才要先修好', async () => {
@@ -125,22 +131,39 @@ it('出貨的 mcp 連不上（failOnStartupError）不算：對話照開，之�
   expect(lines.filter((line) => line.includes('[組裝]'))).toEqual([]);
 }, 120_000);
 
-it('外部原因排除之後不用重啟：對話開得起來，對照快照跟著說它掛上了；又壞就又說掉了', async () => {
-  const fixed = join(temps.tempDir('nexus-late-fixed-'), 'ok');
-  const { env, opens } = await start([
-    { id: 'row-late', restricts: true, failsLate: 'source', fixedBy: fixed },
-  ]);
-  const saved = () =>
-    (JSON.parse(readFileSync(pluginSnapshotPath(env), 'utf8')) as PluginSnapshot).rows.find(
-      (row) => row.id === 'row-late',
-    )?.saved;
-  expect(await opens('a')).toBe(false);
-  expect(saved()).toMatchObject({ state: 'dropped' });
-  writeFileSync(fixed, '');
-  expect(await opens('b')).toBe(true);
-  expect(saved()).toMatchObject({ state: 'mounted' });
-  rmSync(fixed);
-  expect(await opens('c')).toBe(false);
-  expect(await opens('d')).toBe(false);
-  expect(saved()).toMatchObject({ state: 'dropped' });
-}, 120_000);
+describe('對照快照跟著這一條對話的結果，不用再開一條', () => {
+  it('好了就說掛上；又壞，第一條被拒的對話之後就說掉了', async () => {
+    const fixed = join(temps.tempDir('nexus-late-fixed-'), 'ok');
+    const { opens, saved } = await start([
+      { id: 'row-late', restricts: true, failsLate: 'source', fixedBy: fixed },
+    ]);
+    expect(await opens('a')).toBe(false);
+    expect(saved('row-late')).toBe('dropped');
+    writeFileSync(fixed, '');
+    expect(await opens('b')).toBe(true);
+    expect(saved('row-late')).toBe('mounted');
+    rmSync(fixed);
+    expect(await opens('c')).toBe(false);
+    expect(saved('row-late')).toBe('dropped');
+  }, 120_000);
+
+  it('啟動時壞，改成另一份仍然壞的：第一條被拒之後就說掉了；再改好就說掛上', async () => {
+    const { dir, opens, saved } = await start([
+      { id: 'row-late', restricts: true, failsLate: 'source' },
+    ]);
+    const configure = (before: Record<string, unknown> | null, after: Record<string, unknown>) =>
+      appendRaw(dir, {
+        op: 'config-set',
+        id: 'row-late',
+        name: `file://${dir}/row-late.mjs`,
+        before,
+        after,
+      });
+    await configure(null, { late: 2 });
+    expect(await opens('a')).toBe(false);
+    expect(saved('row-late')).toBe('dropped');
+    await configure({ late: 2 }, { late: false });
+    expect(await opens('b')).toBe(true);
+    expect(saved('row-late')).toBe('mounted');
+  }, 120_000);
+});

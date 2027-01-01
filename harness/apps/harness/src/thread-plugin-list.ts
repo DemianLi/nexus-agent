@@ -192,12 +192,16 @@ export interface ThreadPluginReader {
    * 組裝**失敗**（不能少掛的列掉了、拋之前）：算新掉的並記下它們掉了。
    *
    * 跟 {@link noteDropped} 分開：組裝沒走完，其餘的列掛沒掛上不知道，所以只改掉了的那幾列；也不動「已知組裝掉了」
-   * 的重試記憶（重試的行為不改）。
+   * 的重試記憶（重試的行為不改）。啟動試組掉過的列另外記成現在會擋對話，並重寫一次對照快照。
    *
-   * @param dropped - `AssemblyDropError.dropped`。
+   * @param list - 這一條用的那份（{@link read} 的回傳）。
+   * @param dropped - `AssemblyDropError.dropped` 換成的 `assemblyDropsOf`。
    * @returns 這一次新掉的列 id。
    */
-  noteAssemblyFailure(dropped: readonly AssemblyDropInput[]): ReadonlySet<string>;
+  noteAssemblyFailure(
+    list: ThreadPluginList,
+    dropped: readonly StartupDrop[],
+  ): Promise<ReadonlySet<string>>;
   /**
    * 「已儲存 vs 執行中」的對照。啟動時呼叫不帶引數：已儲存的就是啟動那一份，每一列都是 `same`。
    *
@@ -302,12 +306,9 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
   const requiresSeq = new Map<string, number | null>();
   // 啟動試組掉過的列 id：只有它們重試又掉時記新的宣告。
   const assemblyIds = new Set<string>();
-  // 試組掉了、而且不能少的列（擋得住工具的）：不當成已知，每條 thread 都再組裝它一次，掉了那條就不開。
-  const trialClosing = new Set<string>();
-  // 其中後來組裝成功的：列 id 對它當時那一格。又讓組裝失敗就拿掉。
-  const closingRecovered = new Map<string, string>();
-  const stillClosing = (id: string, key: string): boolean =>
-    trialClosing.has(key) && closingRecovered.get(id) !== key;
+  // **現在會擋對話的列**，鍵是列 id 加宣告：組裝失敗就記那一條讀到的那一格，組裝成功而它掛上了就拿掉。
+  // 不當成已知，每條 thread 都再組裝它一次。只收啟動試組掉過的列（`assemblyIds`）。
+  const closing = new Set<string>();
   const trialDropById = new Map((options.trialDrops ?? []).map((drop) => [drop.id, drop]));
   for (const entry of options.trialDropped) {
     const id = startup.rows.get(entry)?.id;
@@ -315,7 +316,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
     assemblyIds.add(id);
     const key = rowKey(startup, id);
     if (trialDropById.get(id)?.fatal === true) {
-      trialClosing.add(key);
+      closing.add(key);
       continue;
     }
     knownAssembly.add(key);
@@ -415,7 +416,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
     for (const entry of plugins) {
       const row = loaded.rows.get(entry);
       if (row === undefined || droppedIds.has(row.id)) continue;
-      if (entry.disabled !== true && !stillClosing(row.id, rowKey(loaded, row.id))) continue;
+      if (entry.disabled !== true && !closing.has(rowKey(loaded, row.id))) continue;
       const declared = loaded.entries.find((candidate) => candidate.id === row.id);
       if (declared?.disabled === true) continue;
       const stage = assemblyStage.get(rowKey(loaded, row.id));
@@ -682,18 +683,20 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
         const id = list.loaded.rows.get(entry)?.id;
         if (id === undefined || entry.disabled === true || droppedIds.has(id)) continue;
         lastResult.set(id, 'mounted');
-        const key = rowKey(list.loaded, id);
-        if (trialClosing.has(key)) closingRecovered.set(id, key);
+        closing.delete(rowKey(list.loaded, id));
       }
       return fresh;
     },
-    noteAssemblyFailure(dropped) {
-      const ids: string[] = [];
-      for (const { drop } of dropped) {
-        if (drop?.origin?.id !== undefined) ids.push(drop.origin.id);
+    async noteAssemblyFailure(list, dropped) {
+      for (const { id, stage } of dropped) {
+        if (!assemblyIds.has(id)) continue;
+        const key = rowKey(list.loaded, id);
+        closing.add(key);
+        assemblyStage.set(key, stage);
       }
-      for (const id of ids) closingRecovered.delete(id);
-      return noteDroppedIds(ids);
+      const fresh = noteDroppedIds(dropped.map(({ id }) => id));
+      await options.publishSnapshot?.(snapshotFor(latestRead ?? list));
+      return fresh;
     },
     snapshot: snapshotFor,
   };

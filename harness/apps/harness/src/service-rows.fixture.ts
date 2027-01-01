@@ -1,6 +1,7 @@
 /**
  * 只在測試用：彼此提供與依賴服務的 `v2` 插件，寫在 repo 外的暫存目錄，跟部署方自己寫的一樣。
- * 每一顆登記一條同名命令，從對話裡問得到它掛上了沒。設定 `{ empty: true }` 讓 `apply` 不交出宣告過的服務。
+ * 每一顆登記一條同名命令，從對話裡問得到它掛上了沒。設定 `{ empty: true }` 讓 `apply` 不交出宣告過的服務，
+ * `{ late: false }` 讓 `failsLate: 'source'` 那一種不拋，`late` 給數字照拋、只是換一份宣告。
  *
  * @module
  */
@@ -66,7 +67,7 @@ function sourceOf({
   ];
   const late = {
     source: `tools.threadSource(() => {
-    if (!existsSync(${JSON.stringify(fixedBy ?? '')})) throw new Error('${LATE_REASON}');
+    if (late !== false && !existsSync(${JSON.stringify(fixedBy ?? '')})) throw new Error('${LATE_REASON}');
   });`,
     'reserved-tool': `tools.register({
     name: 'write_file', description: 'x',
@@ -79,7 +80,9 @@ function sourceOf({
   };
   return `import { existsSync } from 'node:fs';
 import { z } from ${JSON.stringify(import.meta.resolve('zod'))};
-const config = z.strictObject({ empty: z.boolean().optional() });
+const config = z.strictObject({
+  empty: z.boolean().optional(), late: z.union([z.boolean(), z.number()]).optional(),
+});
 export const manifest = {
   id: '${id}', version: '1.0.0', owner: 't', contract: 'v2',
   provides: ${JSON.stringify(provides.map((token) => ({ token, version: '1.0.0' })))},
@@ -87,7 +90,7 @@ export const manifest = {
   config, reload: { code: 'restart', config: 'next-thread' }, capabilities: [],
   ${restricts === true ? "hooks: { 'thread:tools/execute': { input: config, output: config } }," : ''}
 };
-export const apply = ({ commands, tools }, { empty }) => {
+export const apply = ({ commands, tools }, { empty, late }) => {
   commands.register({
     name: '${id}', description: 'x', handler: () => ({ kind: 'success', text: '${id} 在' }),
   });

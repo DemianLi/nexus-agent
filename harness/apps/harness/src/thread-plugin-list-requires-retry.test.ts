@@ -23,7 +23,7 @@ import type { ThreadPluginList } from './thread-plugin-list.js';
 const { tempDir } = useTempDirs();
 type Stage = 'module' | 'config' | 'apply' | 'requires';
 
-async function reader(stage: Stage) {
+async function reader(stage: Stage, fatal?: true) {
   const dir = tempDir('nexus-requires-retry-unit-');
   chmodSync(dir, 0o700);
   const env = { [HARNESS_HOME_ENV]: dir };
@@ -34,7 +34,7 @@ async function reader(stage: Stage) {
     load: (warn) => loadDefaultPlugins({ serve: true, env, warn }),
     startup,
     trialDropped: [tripped],
-    trialDrops: [{ id: 'todo', stage, message: '試組掉了' }],
+    trialDrops: [{ id: 'todo', stage, message: '試組掉了', ...(fatal && { fatal }) }],
     audit: { live: false },
     startupRead: [],
     log: () => {},
@@ -136,6 +136,14 @@ describe('掉在 requires 的列：鍵帶「最新被接受的 seq」', () => {
     await accepted(env);
     expect(todoOff(await reading.read())).toBe(true);
   });
+});
+
+it('啟動試組掉了、擋得住工具的列：每條都再組裝它，沒有組裝結果之前對照快照先說它掉了', async () => {
+  const { reading } = await reader('apply', true);
+  const list = await reading.read();
+  expect(todoOff(list)).toBe(false);
+  const row = reading.snapshot(list).rows.find(({ id }) => id === 'todo');
+  expect(row?.saved).toEqual({ state: 'dropped', dropStage: 'apply' });
 });
 
 describe('acceptedSeq 只算被接受的紀錄', () => {

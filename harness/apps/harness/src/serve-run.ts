@@ -2375,11 +2375,9 @@ async function startServer(
         // 這一條組裝時必掛的列掉了：這條 thread 建不起來之前，先把那一筆記進紀錄（等鎖上限 2 秒）。
         if (error instanceof AssemblyDropError && assembledFrom !== undefined) {
           // 「新掉」同重讀那一支的判斷：上一次組裝或重讀還掛著、這一次掉了。
-          const fresh = threadPluginList.noteAssemblyFailure(error.dropped);
-          failureRecorder.note(
-            failedRowsOf(assemblyDropsOf(assembledFrom.loaded, error.dropped), fresh),
-            'thread-assembly',
-          );
+          const drops = assemblyDropsOf(assembledFrom.loaded, error.dropped);
+          const fresh = await threadPluginList.noteAssemblyFailure(assembledFrom, drops);
+          failureRecorder.note(failedRowsOf(drops, fresh), 'thread-assembly');
           await failureRecorder.flush();
         }
         await release().catch(() => {});
