@@ -6,8 +6,9 @@
 
    第一種也可以寫 `<檔>::<符號>`。別種寫法不查。JS、Python 與 shell 查不了符號：第一種寫法會紅，第二、三種不看。
 
-   行號是 `<檔>:<行>`、`#L<行>`，與「第 <行> 行」「行號 <行>」「L<行>」「line <行>」；後四種不看檔名跟它隔了什麼，也不管有沒有檔名。
-   前面沒有「第」的是個數（「約 300 行」），不算；說內容的「第一行」改寫成「開頭那一行」。只提到檔名、沒指到哪裡的不管。
+   行號是 `<檔>:<行>`、`#L<行>`，與「第 <行> 行」「行號 <行>」「L<行>」「line <行>」，以及不帶檔名的 `:<行>`；後五種不看檔名跟它隔了什麼，也不管有沒有檔名。
+   前面沒有「第」的是個數（「約 300 行」），不算；說內容的「第一行」改寫成「開頭那一行」。
+   `:8080` 跟行號分不出來，也紅：埠號寫 `localhost:8080` 或「8080 埠」。只提到檔名、沒指到哪裡的不管。
    `references/` 底下的參考專案釘在固定的 commit，行號照留：寫 `references/<檔>:<行>`，或那一行提到的檔全在 `references/` 底下。
 
 二、帶大小或時間單位的數字，緊接著（收尾的反引號或星號之後）寫看不見的註解，說出處：
@@ -101,9 +102,12 @@ FENCE = re.compile(r'\s*(```+|~~~+)')
 EXTENSION = r'(?:rs|tsx?|mts|cts|jsx?|mjs|cjs|py|sh|toml|ya?ml|jsonl?|lock|md|css|html|service|txt|c|h)'
 FILE = rf'(?P<path>[A-Za-z0-9_@.+/-]*(?:[A-Za-z0-9_]\.{EXTENSION}|Dockerfile))(?![A-Za-z0-9_/])'
 # 前面要有「第」：「約 300 行」「一行一筆」是個數。「第一行程」這類的「行」是別的詞。
+# 不帶檔名的 `:467`、`:1292-1294`。緊接在英數或 `"鍵"` 後面的是時間、比例、埠號或 JSON；緊接在中文後面、再接中文的是個數（「注意:3 個」）。
+BARE_LINE = r':\d+(?:\s*[–-]\s*:?\d+)?(?![A-Za-z0-9_]|\.\d)'
 LINE_WORDS = re.compile(
     rf'第\s*[\d{CHINESE}][\d{CHINESE}\s–—~～到至、第與和及跟或/,，-]*行(?!程(?!式)|[動政業])'
     r'|行號\s*[:：是為]?\s*\d+|(?<![A-Za-z0-9_])(?:L|(?:line|Line|LINE)s?[\s:#]*)\d+(?![A-Za-z0-9_])'
+    rf'|(?<![A-Za-z0-9_:一-鿿])(?<![A-Za-z0-9_]["\'])' + BARE_LINE + r'|(?<=[一-鿿])' + BARE_LINE + r'(?!\s*(?![是的那在])[一-鿿])'
 )
 # 冒號後面空一格或是全形時，接著中文的多半是個數（「`a.rs`：3 個」）；「17 是」「17 的」這種仍是行號。
 FILE_LINE = re.compile(rf'{FILE}(?:(?:::?|(?:\?[\w=&]*)?#L)\d[\dL,–-]*|[:：]\s*\d+(?!\d|\s*(?![是的那在])[一-鿿]))')
@@ -466,7 +470,7 @@ class Checker:
         if not files or not all(_is_reference(path) for path in files):
             found |= {word for word in words if not any(word in shown for shown in found)}
         for shown in sorted(found):
-            self.error(number, f'「{shown}」用行號指到自己的程式，改寫 `<檔>#<符號>`；說的是內容就改寫成「開頭那一行」')
+            self.error(number, f'「{shown}」用行號指到自己的程式，改寫 `<檔>#<符號>`；說的是內容就改寫成「開頭那一行」，埠號寫成 `localhost:<埠>`')
         text = COMMENT.sub(lambda match: '\0' * len(match.group()), line)
         for pattern in SYMBOL_REFERENCES:
             for match in pattern.finditer(text):
