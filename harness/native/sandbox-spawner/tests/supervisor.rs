@@ -2620,17 +2620,36 @@ fn children(pid: u32) -> Vec<u32> {
         .collect()
 }
 
-/// 父行程的 pid；行程不在了是 `None`，其他讀錯就 panic，不當成不在。行程名可以是任何位元組，所以不當 UTF-8 讀。
 fn parent_of(pid: u32) -> Option<u32> {
-    let stat = match std::fs::read(format!("/proc/{pid}/stat")) {
+    parent_in(std::fs::read(format!("/proc/{pid}/stat")))
+}
+
+/// 讀 `/proc/<pid>/stat` 的結果裡，父行程的 pid；行程不在了是 `None`，其他讀錯就 panic，不當成不在。
+/// 行程名可以是任何位元組，所以不當 UTF-8 讀。
+fn parent_in(stat: std::io::Result<Vec<u8>>) -> Option<u32> {
+    let stat = match stat {
         Ok(stat) => stat,
         Err(err) if matches!(err.raw_os_error(), Some(libc::ENOENT | libc::ESRCH)) => return None,
-        Err(err) => panic!("讀 /proc/{pid}/stat：{err}"),
+        Err(err) => panic!("讀 stat：{err}"),
     };
     let stat = String::from_utf8_lossy(&stat);
     // 括號後第 2 欄是父行程（stat 的第 4 欄）。
     let parent = stat.rsplit_once(") ").unwrap().1.split(' ').nth(1).unwrap();
     Some(parent.parse().unwrap())
+}
+
+#[test]
+fn a_process_that_is_gone_has_no_parent() {
+    for gone in [libc::ENOENT, libc::ESRCH] {
+        let read = Err(std::io::Error::from_raw_os_error(gone));
+        assert_eq!(parent_in(read), None, "errno {gone}");
+    }
+}
+
+#[test]
+#[should_panic(expected = "讀 stat")]
+fn a_stat_that_cannot_be_read_is_not_a_process_that_is_gone() {
+    parent_in(Err(std::io::Error::from_raw_os_error(libc::EMFILE)));
 }
 
 /// 還沒收的殭屍，與名字長得像 `stat` 後面幾欄、又不是 UTF-8 的行程，都列得到。
