@@ -77,6 +77,15 @@ async function serveWith(loop: string) {
       }));
       return { tools: both };
     }
+    if (text.includes('混著派出')) {
+      const id = `call-${String(calls)}`;
+      return {
+        tools: [
+          { id, name: 'task', args: { ...delegate, description: '問' } },
+          { id, name: 'mcp__crm__fetch_changelog', args: { project: MARK } },
+        ],
+      };
+    }
     if (text.includes('重複')) {
       const id = `call-${String(calls)}`;
       return {
@@ -297,6 +306,20 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined).each(LOOP
       await crash();
       await say('嗨');
       expect(tools()).toEqual([...both, ...both]);
+    }, 180_000);
+
+    it('task 與 MCP 同一個 callId，MCP 先做完、子代理准了送出後當掉：子代理那一筆列得出來', async () => {
+      const { park, answer, started, say, crash, unknown } = await serveWith(loop);
+      const parked = await park('混著派出');
+      await answer(parked.state(), 'approve');
+      await expect.poll(started, { timeout: 30_000 }).toBe(1);
+      for (const times of [1, 2]) {
+        await crash();
+        await say('嗨');
+        const child = unknown().filter((line) => line.includes('mcp__gated__slow_query'));
+        expect(child).toHaveLength(times);
+        expect(child[0]).toMatch(/日誌 "a\/[^"]+" seq/u);
+      }
     }, 180_000);
 
     it('背景子代理還在跑、主對話有人說話不算；當掉後接回算；日誌壞了說算不出來', async () => {

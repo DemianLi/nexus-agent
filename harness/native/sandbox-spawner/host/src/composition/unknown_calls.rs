@@ -9,7 +9,7 @@
 //! - 錯誤碼怎麼算寫在 `session-log-outcome-codes.json`，漏列的碼 TS 那一側的測試會紅。
 //! - 模型一步給了幾個一樣的 `callId` 時，屏障（`tool-barrier.ts`）攔不住，它們會一起跑。看那一則回覆（`assistant/message`）認出來，
 //!   結果收齊、或下一則回覆開始時一起判，分不清是哪一個就全列。
-//! - 搶同一顆核准的還有：同一個前景子代理重用 `callId`、同時派出的前景子代理用同一個 `callId`。分不清就算不明。
+//! - 搶同一顆核准的還有：同一個前景子代理重用 `callId`、同時派出的前景子代理用同一個 `callId`、跟派出一起跑的主對話呼叫。分不清就算不明。
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
@@ -98,7 +98,7 @@ fn shown(text: &[u8]) -> String {
     format!("\"{out}\"")
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Entry {
     seq: u64,
     tool: Text,
@@ -108,7 +108,7 @@ struct Entry {
 
 /// 同一步裡同一個 `callId` 的呼叫。通常只有一筆；模型一步給了幾個一樣的 `callId` 時，它們一起跑，
 /// 日誌分不出哪個結果是誰的，所以結果收齊了一起判。
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Batch {
     call: Text,
     /// 那一則回覆裡要了幾個。
@@ -125,13 +125,28 @@ impl Batch {
         self.entries.len().saturating_sub(results)
     }
 
+    /// 分不清少了結果的是哪一筆，每個工具都記。
+    fn tally(&self, tool: &Text) -> Tally {
+        let mine = || self.entries.iter().filter(|entry| entry.tool == *tool);
+        let entries = mine().count() as u64;
+        Tally {
+            entries,
+            lines: mine().map(|entry| entry.lines).sum(),
+            missing: if entries > 0 {
+                self.missing() as u64
+            } else {
+                0
+            },
+        }
+    }
+
     fn tools(&self) -> HashSet<&Text> {
         self.entries.iter().map(|entry| &entry.tool).collect()
     }
 }
 
 /// 已經有了下場、等著判的。
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Settled {
     batch: Batch,
     until: u64,
@@ -175,6 +190,14 @@ struct Tally {
     missing: u64,
 }
 
+impl Tally {
+    fn add(&mut self, other: Tally) {
+        self.entries += other.entries;
+        self.lines += other.lines;
+        self.missing += other.missing;
+    }
+}
+
 /// 一顆中斷。同一次呼叫的核准與反問用同一個 `id`，所以看它落在核准答了之前還是之後。
 struct Raise {
     seq: u64,
@@ -191,8 +214,8 @@ struct Dispatch {
 }
 
 impl Dispatch {
-    fn overlaps(&self, other: &Dispatch) -> bool {
-        self.from < other.to.unwrap_or(u64::MAX) && other.from < self.to.unwrap_or(u64::MAX)
+    fn overlaps(&self, from: u64, to: u64) -> bool {
+        self.from < to && from < self.to.unwrap_or(u64::MAX)
     }
 }
 
@@ -214,6 +237,8 @@ struct Log {
     repeated: HashMap<Text, usize>,
     open: Vec<Batch>,
     waiting: Vec<Settled>,
+    /// 主對話才記：這一步裡已經有下場的。
+    step: Vec<Settled>,
     asks: Vec<Ask>,
     /// 還沒答的那幾顆在 `asks` 的位置。
     undecided: Vec<usize>,
@@ -433,6 +458,7 @@ impl Ledger {
                 for call in calls {
                     self.close_dispatches(id, seq, Some(&call));
                 }
+                self.forget_step(id);
             }
             TraceEvent::Call { call, tool } => {
                 let wanted = log.repeated.get(&call).copied().unwrap_or(1);
@@ -512,6 +538,7 @@ impl Ledger {
             TraceEvent::TurnStart { resume: false } | TraceEvent::EndSeed { .. } => {
                 self.settle_open(id, seq);
                 self.close_dispatches(id, seq, None);
+                self.forget_step(id);
             }
             TraceEvent::TurnClosed => {
                 if log.subagent {
@@ -602,6 +629,17 @@ impl Ledger {
         for child in &children {
             self.judge_waiting(child);
         }
+        self.judge_waiting(parent);
+    }
+
+    fn forget_step(&mut self, id: &str) {
+        if let Some(log) = self
+            .logs
+            .get_mut(id)
+            .filter(|log| log.unfinished.is_empty())
+        {
+            log.step.clear();
+        }
     }
 
     fn dispatch(&self, child: &str) -> Option<&Dispatch> {
@@ -631,26 +669,34 @@ impl Ledger {
     }
 
     fn settle(&mut self, id: &str, batch: Batch, until: u64) {
-        let missing = batch.missing() as u64;
-        if let Some(log) = self.logs.get_mut(id).filter(|log| log.subagent) {
-            // 分不清少的是哪一筆，每個工具都記。
-            for tool in batch.tools() {
-                let key = (batch.call.clone(), tool.clone());
-                log.tally.entry(key).or_default().missing += missing;
-            }
-        }
-        let done = batch.results.len() >= batch.entries.len()
+        let Some(log) = self.logs.get_mut(id) else {
+            return;
+        };
+        let done = batch.missing() == 0
             && batch
                 .results
                 .iter()
                 .all(|result| classify(result) == Class::Done);
-        if done || !batch.entries.iter().any(|entry| is_mcp(&entry.tool)) {
+        let quiet = done || !batch.entries.iter().any(|entry| is_mcp(&entry.tool));
+        let settled = Settled { batch, until };
+        if log.subagent {
+            let missing = settled.batch.missing() as u64;
+            // 分不清少的是哪一筆，每個工具都記。
+            for tool in settled.batch.tools() {
+                let key = (settled.batch.call.clone(), tool.clone());
+                log.tally.entry(key).or_default().missing += missing;
+            }
+        } else {
+            log.step.push(settled.clone());
+        }
+        if quiet {
             return;
         }
-        let settled = Settled { batch, until };
-        match self.logs.get_mut(id) {
-            Some(log) if !matches!(log.scope, Scope::Own) => log.waiting.push(settled),
-            _ => self.judge(id, settled),
+        // 前景子代理還沒收掉時，主對話同時跑的那幾支也等：核准可能是子代理的。
+        if !matches!(log.scope, Scope::Own) || !log.unfinished.is_empty() {
+            log.waiting.push(settled);
+        } else {
+            self.judge(id, settled);
         }
     }
 
@@ -699,40 +745,54 @@ impl Ledger {
         };
         let start = batch.entries[0].seq;
         let mine = batch.entries.len() as u64;
-        let mut all = Tally {
-            entries: mine,
-            lines: batch.entries.iter().map(|entry| entry.lines).sum(),
-            missing: batch.missing() as u64,
-        };
-        let mut last_raise = log.raised.last().map(|raise| raise.seq);
+        let mut all = Tally::default();
         let mut asks: Vec<&Ask> = Vec::new();
+        let mut last_raise = log.raised.last().map(|raise| raise.seq);
         let mut blind = false;
-        if let Scope::Foreground(dispatch) = &log.scope {
-            if let Some(parent) = self.logs.get(&dispatch.parent) {
+        // 問人的都記在主對話：那一段裡主對話自己的、與前景子代理的呼叫都可能是它問的。
+        let shared = match &log.scope {
+            Scope::Foreground(dispatch) => {
                 let to = dispatch.to.unwrap_or(u64::MAX);
+                self.logs
+                    .get(&dispatch.parent)
+                    .map(|parent| (parent, dispatch.from, to))
+            }
+            _ if log.subagent => None,
+            _ => Some((log, start, settled.until)),
+        };
+        if let Some((root, from, to)) = shared {
+            last_raise = root.raised.last().map(|raise| raise.seq);
+            if log.subagent {
                 for tool in batch.tools() {
-                    asks.extend(parent.asks_about(&batch.call, tool, dispatch.from, to));
+                    asks.extend(root.asks_about(&batch.call, tool, from, to));
                 }
-                last_raise = parent.raised.last().map(|raise| raise.seq);
-                all = Tally::default();
-                for other in &parent.foreground {
-                    let Some(other) = self.logs.get(other) else {
-                        continue;
-                    };
-                    let Scope::Foreground(theirs) = &other.scope else {
-                        continue;
-                    };
-                    if theirs.overlaps(dispatch) {
-                        for tool in batch.tools() {
-                            let key = (batch.call.clone(), tool.clone());
-                            let tally = other.tally.get(&key).copied().unwrap_or_default();
-                            all.entries += tally.entries;
-                            all.lines += tally.lines;
-                            all.missing += tally.missing;
-                        }
-                        blind |= other.unreadable;
+            }
+            let over = |one: &&Settled| one.batch.entries[0].seq < to && from < one.until;
+            let settled = root.step.iter().filter(over).map(|one| &one.batch);
+            let open = root.open.iter().filter(|one| one.entries[0].seq < to);
+            for other in settled.chain(open).filter(|one| one.call == batch.call) {
+                for tool in batch.tools() {
+                    all.add(other.tally(tool));
+                }
+            }
+            for child in &root.foreground {
+                let Some(child) = self.logs.get(child) else {
+                    continue;
+                };
+                let Scope::Foreground(theirs) = &child.scope else {
+                    continue;
+                };
+                if theirs.overlaps(from, to) {
+                    for tool in batch.tools() {
+                        let key = (batch.call.clone(), tool.clone());
+                        all.add(child.tally.get(&key).copied().unwrap_or_default());
                     }
+                    blind |= child.unreadable;
                 }
+            }
+        } else {
+            for tool in batch.tools() {
+                all.add(batch.tally(tool));
             }
         }
         for tool in batch.tools() {
@@ -909,6 +969,7 @@ fn directory_name(id: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -1585,6 +1646,24 @@ mod tests {
 &["R 1"],
 ),
 (
+"派出與要核准的 MCP 同一個 callId：MCP 先做完，子代理准了、送出後當掉",
+"R turn\nR step d d\nR call d task\nR call d\nR fg A d\nA step c\nA call c\nR ask i c\nR ask j d\nR end\nR resume\nR allow j\nR call d\nR ok d\nR raise i\nR end\nR resume\nR allow i\nA call c\nR end\nR seed",
+&["A 1", "R 3"],
+),
+(
+"派出與免核准的 MCP 同一個 callId：MCP 做完，子代理停在核准、沒人准就當掉",
+"R turn\nR step d d\nR call d task\nR call d mcp__crm__free\nR fg A d\nA step c\nA call c\nR ok d\nR ask i c\nR end\nR seed",
+&["R 3"],
+),
+("派出還在跑時，主對話的別支也等它收掉才判",
+"R turn\nR step d x d\nR call d task\nR fg A d\nA step x\nA call x\nR call d read_file\nR ok d\nR call x\nR err x MCP_UNREACHABLE\nA call x\nA call x\nA ok x\nR ok d\nR turn",
+&["R 6"],
+),
+("主對話那支剛准了、重進那一行還沒寫就當掉，不能抵掉子代理的",
+"R turn\nR step d d\nR call d task\nR call d\nR fg A d\nA step d\nA call d\nR ask i d\nR raise q\nR end\nR resume\nR call d task\nR call d\nA call d\nA err d MCP_UNREACHABLE\nR raise i\nR end\nR resume\nR allow i\nR seed",
+&["A 1", "R 3"],
+),
+(
 "名字只是像 MCP 的不看",
 "R turn\nR call c mcp_other\nR seed",
 &[],
@@ -1937,5 +2016,606 @@ mod tests {
         assert!(found
             .iter()
             .all(|one| one.to_string().contains("MCP_TIMEOUT")));
+    }
+
+    /// 照 Node 寫日誌的順序隨機排一條對話，並記著哪幾筆真的送出去了。
+    struct Conversation {
+        random: u64,
+        /// 接回時停著的呼叫的那一層 `task` 也重記一行（`langgraph`）。
+        reenters_tasks: bool,
+        nodes: Vec<Node>,
+        timeline: Vec<Moment>,
+        script: Vec<String>,
+        /// 第一次當掉在 `script` 的哪裡。
+        crash: Option<usize>,
+        /// 真的送出過、沒有確定下場的。
+        unclear: BTreeSet<String>,
+        /// 沒送出過，但列出來也對的：還沒問、不用問或准了，還沒送出就當掉，日誌看不出差別；或搶同一個 `callId` 分不清。
+        tolerated: BTreeSet<String>,
+    }
+
+    #[derive(Clone)]
+    enum Moment {
+        Line(String),
+        Started(usize, String),
+        Sent(usize),
+        Asked(usize),
+        Allowed(usize),
+        Settled(usize, bool),
+    }
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum State {
+        New,
+        Body,
+        Parked,
+        Reenter { answered: bool },
+        Done,
+    }
+
+    struct Node {
+        log: String,
+        call: &'static str,
+        tool: &'static str,
+        gated: bool,
+        state: State,
+        asking: bool,
+        asked: bool,
+        approved: bool,
+        questions: u64,
+        children: Vec<Vec<usize>>,
+        spawned: bool,
+        contested: bool,
+    }
+
+    const TASK: &str = "task";
+
+    impl Conversation {
+        fn new(seed: u64) -> Conversation {
+            let mut made = Conversation {
+                random: seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1,
+                reenters_tasks: seed.is_multiple_of(2),
+                nodes: Vec::new(),
+                timeline: Vec::new(),
+                script: Vec::new(),
+                crash: None,
+                unclear: BTreeSet::new(),
+                tolerated: BTreeSet::new(),
+            };
+            for _ in 0..1 + made.roll(3) {
+                made.turn();
+            }
+            made.script.push("R turn".into());
+            made
+        }
+
+        fn roll(&mut self, sides: u64) -> u64 {
+            self.random ^= self.random << 13;
+            self.random ^= self.random >> 7;
+            self.random ^= self.random << 17;
+            (self.random >> 11) % sides
+        }
+
+        fn line(&mut self, line: String) {
+            self.timeline.push(Moment::Line(line));
+        }
+
+        fn step(&mut self, log: &str, tasks: bool) -> Vec<Vec<usize>> {
+            let mut groups: Vec<Vec<usize>> = Vec::new();
+            let mut asked = format!("{log} step");
+            for _ in 0..1 + self.roll(3) {
+                let call = ["c", "c", "d", "e"][self.roll(4) as usize];
+                let (tool, gated) = match self.roll(if tasks { 8 } else { 5 }) {
+                    0 | 1 => (TOOL, true),
+                    2 => ("mcp__crm__free", false),
+                    3 => ("read_file", false),
+                    4 => ("write_file", true),
+                    _ => (TASK, false),
+                };
+                asked += &format!(" {call}");
+                self.nodes.push(Node {
+                    log: log.to_owned(),
+                    call,
+                    tool,
+                    gated,
+                    state: State::New,
+                    asking: false,
+                    asked: false,
+                    approved: false,
+                    questions: 0,
+                    children: Vec::new(),
+                    spawned: false,
+                    contested: false,
+                });
+                let node = self.nodes.len() - 1;
+                let parallel =
+                    |this: &Self, node: usize| matches!(this.nodes[node].tool, TASK | "read_file");
+                let same = |this: &Self, group: &[usize]| {
+                    group.iter().any(|&other| this.nodes[other].call == call)
+                };
+                // 屏障：一樣的 `callId` 一起跑，可以重疊的相鄰幾支一起跑，其他照順序。
+                if let Some(at) = groups.iter().position(|group| same(self, group)) {
+                    groups[at].push(node);
+                } else if parallel(self, node)
+                    && groups
+                        .last()
+                        .is_some_and(|group| group.iter().all(|&other| parallel(self, other)))
+                {
+                    groups.last_mut().unwrap().push(node);
+                } else {
+                    groups.push(vec![node]);
+                }
+            }
+            self.line(asked);
+            groups
+        }
+
+        fn turn(&mut self) {
+            let (from, first) = (self.timeline.len(), self.nodes.len());
+            self.line("R turn".into());
+            let groups = self.step("R", true);
+            self.run(groups);
+            self.line("R step".into());
+            self.line("R end".into());
+            self.contest(first);
+            let mut lines = self.timeline.split_off(from);
+            let crashed = self.roll(5) < 2;
+            if crashed {
+                lines.truncate(1 + self.roll(lines.len() as u64) as usize);
+                // 記號排在它那一行前面，那一行沒寫就不算發生；送出去沒有那一行。
+                while !matches!(lines.last(), Some(Moment::Line(_) | Moment::Sent(_))) {
+                    lines.pop();
+                }
+            }
+            self.settle(&lines);
+            for moment in &lines {
+                if let Moment::Line(line) = moment {
+                    self.script.push(line.clone());
+                }
+            }
+            if crashed {
+                self.crash.get_or_insert(self.script.len());
+                self.close(&lines);
+            }
+        }
+
+        /// 續接時 Node 補的那幾行，照 `interrupted-turn.ts`：只看最後一次 `turn/start` 之後的。
+        fn close(&mut self, lines: &[Moment]) {
+            let root = lines.iter().filter_map(|moment| match moment {
+                Moment::Line(line) => line.strip_prefix("R "),
+                _ => None,
+            });
+            let (mut open, mut wanted, mut started) = (false, Vec::new(), Vec::new());
+            for line in root {
+                let words: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
+                match &*words[0] {
+                    "turn" | "resume" => (open, wanted, started) = (true, Vec::new(), Vec::new()),
+                    "end" => open = false,
+                    "step" => wanted.extend(words[1..].iter().cloned()),
+                    "call" => {
+                        started.push(words[1].clone());
+                        wanted.push(words[1].clone());
+                    }
+                    "ok" | "err" => wanted.retain(|call| *call != words[1]),
+                    _ => {}
+                }
+            }
+            if open {
+                wanted.sort();
+                wanted.dedup();
+                for call in wanted {
+                    let code = match started.contains(&call) {
+                        true => "TOOL_OUTCOME_UNKNOWN",
+                        false => "TOOL_NOT_STARTED",
+                    };
+                    self.script.push(format!("R err {call} {code}"));
+                }
+                self.script.push("R end".into());
+            }
+            self.script.push("R seed".into());
+        }
+
+        /// 這一輪裡誰的 `callId` 跟別人一樣，日誌分不出是誰的。
+        fn contest(&mut self, first: usize) {
+            let root = |node: &Node| node.log == "R";
+            let nodes = &self.nodes[first..];
+            let tops: Vec<&str> = nodes.iter().filter(|n| root(n)).map(|n| n.call).collect();
+            let repeats = tops.iter().collect::<BTreeSet<_>>().len() < tops.len();
+            for at in first..self.nodes.len() {
+                let mine = &self.nodes[at];
+                self.nodes[at].contested = (first..self.nodes.len()).any(|other| {
+                    let theirs = &self.nodes[other];
+                    // 主對話的呼叫跟子代理一起跑，只在那一步有重複的 `callId` 時。
+                    let together = repeats || root(theirs) == root(mine);
+                    other != at && theirs.call == mine.call && together
+                });
+            }
+        }
+
+        fn settle(&mut self, lines: &[Moment]) {
+            struct Seen {
+                name: String,
+                sent: bool,
+                waiting: bool,
+                clear: bool,
+            }
+            let mut state: HashMap<usize, Seen> = HashMap::new();
+            for moment in lines {
+                match moment {
+                    Moment::Line(_) => {}
+                    Moment::Started(node, name) => {
+                        state.entry(*node).or_insert(Seen {
+                            name: name.clone(),
+                            sent: false,
+                            waiting: false,
+                            clear: false,
+                        });
+                    }
+                    Moment::Sent(node) => state.get_mut(node).unwrap().sent = true,
+                    Moment::Asked(node) => state.get_mut(node).unwrap().waiting = true,
+                    Moment::Allowed(node) => state.get_mut(node).unwrap().waiting = false,
+                    Moment::Settled(node, clear) => state.get_mut(node).unwrap().clear = *clear,
+                }
+            }
+            for (node, seen) in state {
+                if !is_mcp(self.nodes[node].tool.as_bytes()) {
+                    continue;
+                }
+                if seen.sent && !seen.clear {
+                    self.unclear.insert(seen.name);
+                } else if self.nodes[node].contested || !(seen.clear || seen.waiting) {
+                    self.tolerated.insert(seen.name);
+                }
+            }
+        }
+
+        fn write_call(&mut self, node: usize) {
+            let Node {
+                log, call, tool, ..
+            } = &self.nodes[node];
+            let (log, line) = (log.clone(), format!("{log} call {call} {tool}"));
+            // 每一份日誌的 `seq` 從時間線數回來：前面的輪可能被截短。
+            let named = self.seq_of(&log);
+            self.timeline.push(Moment::Started(node, named));
+            self.line(line);
+        }
+
+        fn seq_of(&self, log: &str) -> String {
+            let pending = self.timeline.iter().filter_map(|moment| match moment {
+                Moment::Line(line) => Some(line),
+                _ => None,
+            });
+            let lines = self.script.iter().chain(pending);
+            let seq: u64 = lines
+                .filter(|line| line.split(' ').next() == Some(log))
+                .map(|line| if line.contains(" ask ") { 2 } else { 1 })
+                .sum();
+            format!("{log} {seq}")
+        }
+
+        fn end(&mut self, node: usize, result: &str, clear: bool) {
+            let Node { log, call, .. } = &self.nodes[node];
+            let line = match result {
+                "ok" => format!("{log} ok {call}"),
+                code => format!("{log} err {call} {code}"),
+            };
+            self.timeline.push(Moment::Settled(node, clear));
+            self.line(line.trim_end().into());
+            self.nodes[node].state = State::Done;
+        }
+
+        /// 這一支往前走一小步。
+        fn advance(&mut self, node: usize, stopping: bool) {
+            let mcp = is_mcp(self.nodes[node].tool.as_bytes());
+            match self.nodes[node].state {
+                State::New => {
+                    self.write_call(node);
+                    if stopping {
+                        return self.end(node, "ABORTED_BEFORE_DISPATCH", true);
+                    }
+                    if self.nodes[node].tool == TASK {
+                        if self.roll(6) == 0 {
+                            return self.end(node, "INVALID_ARGS", true);
+                        }
+                        let child = format!("T{node}");
+                        let call = self.nodes[node].call;
+                        self.line(format!("R fg {child} {call}"));
+                        self.nodes[node].spawned = true;
+                        let mut steps = self.step(&child, false);
+                        if self.roll(3) == 0 {
+                            steps.push(Vec::new());
+                        }
+                        self.nodes[node].children = steps;
+                        self.nodes[node].state = State::Body;
+                        return;
+                    }
+                    self.nodes[node].asking = self.nodes[node].gated;
+                    self.nodes[node].state = match self.nodes[node].gated {
+                        true => State::Parked,
+                        false => State::Body,
+                    };
+                }
+                State::Reenter { answered } => {
+                    self.write_call(node);
+                    self.nodes[node].state = match (answered, self.nodes[node].asking) {
+                        (false, _) => State::Parked,
+                        (true, true) if !self.nodes[node].approved => {
+                            return self.end(node, "APPROVAL_REJECTED_BY_USER", true);
+                        }
+                        (true, _) => State::Body,
+                    };
+                    if answered {
+                        self.nodes[node].asking = false;
+                    }
+                }
+                State::Body if self.nodes[node].tool == TASK => self.advance_task(node, stopping),
+                State::Body if !mcp => {
+                    let result = ["ok", "TOOL_TIMEOUT"][usize::from(self.roll(5) == 0)];
+                    self.end(node, result, true);
+                }
+                State::Body => {
+                    let asked_before = self.nodes[node].questions > 0;
+                    if self.roll(6) == 0 {
+                        // 沒送出去就失敗；之前反問過的話，那一次已經送出去了。
+                        let code = ["MCP_UNREACHABLE", "MCP_BUSY", ""][self.roll(3) as usize];
+                        return self.end(node, code, !asked_before);
+                    }
+                    self.timeline.push(Moment::Sent(node));
+                    if stopping {
+                        return self.end(node, "ABORTED", false);
+                    }
+                    match self.roll(8) {
+                        0 | 1 if self.nodes[node].questions < 2 => {
+                            self.nodes[node].questions += 1;
+                            self.nodes[node].state = State::Parked;
+                        }
+                        2 => self.end(node, "MCP_TIMEOUT", false),
+                        3 => self.end(node, "MCP_INTERRUPTED", false),
+                        _ => self.end(node, "ok", true),
+                    }
+                }
+                State::Parked | State::Done => {}
+            }
+        }
+
+        fn advance_task(&mut self, node: usize, stopping: bool) {
+            let child = format!("T{node}");
+            while let Some(group) = self.nodes[node].children.first().cloned() {
+                if group.is_empty() {
+                    // 子代理的下一步，會重用 `callId`。
+                    self.nodes[node].children = self.step(&child, false);
+                    return;
+                }
+                if !group
+                    .iter()
+                    .all(|&one| self.nodes[one].state == State::Done)
+                {
+                    let group: Vec<usize> = group
+                        .into_iter()
+                        .filter(|&one| self.runnable(one))
+                        .collect();
+                    let at = self.roll(group.len() as u64) as usize;
+                    return self.advance(group[at], stopping);
+                }
+                self.nodes[node].children.remove(0);
+            }
+            match stopping {
+                true => self.end(node, "ABORTED", true),
+                false => self.end(node, "ok", true),
+            }
+        }
+
+        fn runnable(&self, node: usize) -> bool {
+            match self.nodes[node].state {
+                State::Done | State::Parked => false,
+                State::Body if self.nodes[node].tool == TASK => {
+                    match self.nodes[node].children.first() {
+                        None => true,
+                        Some(group) => {
+                            group
+                                .iter()
+                                .all(|&one| self.nodes[one].state == State::Done)
+                                || group.iter().any(|&one| self.runnable(one))
+                        }
+                    }
+                }
+                _ => true,
+            }
+        }
+
+        /// 停著的那幾支，連子代理裡的。
+        fn parked(&self, group: &[usize]) -> Vec<usize> {
+            let mut found = Vec::new();
+            for &node in group {
+                if self.nodes[node].state == State::Parked {
+                    found.push(node);
+                }
+                if let Some(group) = self.nodes[node].children.first() {
+                    found.extend(self.parked(group));
+                }
+            }
+            found
+        }
+
+        fn run(&mut self, groups: Vec<Vec<usize>>) {
+            let all: Vec<usize> = groups.iter().flatten().copied().collect();
+            for group in groups {
+                loop {
+                    let mut stopping = false;
+                    loop {
+                        let ready: Vec<usize> = group
+                            .iter()
+                            .copied()
+                            .filter(|&one| self.runnable(one))
+                            .collect();
+                        if ready.is_empty() {
+                            break;
+                        }
+                        stopping |= self.roll(60) == 0;
+                        let at = self.roll(ready.len() as u64) as usize;
+                        self.advance(ready[at], stopping);
+                    }
+                    let parked = self.parked(&group);
+                    if parked.is_empty() {
+                        break;
+                    }
+                    for &node in &parked {
+                        let Node { call, tool, .. } = self.nodes[node];
+                        let first = self.nodes[node].asking && !self.nodes[node].asked;
+                        if first {
+                            self.timeline.push(Moment::Asked(node));
+                        }
+                        match first {
+                            true => self.line(format!("R ask i{node} {call} {tool}")),
+                            false => self.line(format!("R raise i{node}")),
+                        }
+                        self.nodes[node].asked |= first;
+                    }
+                    self.line("R end".into());
+                    self.line("R resume".into());
+                    if stopping || self.roll(5) == 0 {
+                        return self.withdraw(&all, &parked);
+                    }
+                    self.answer(&group, &parked);
+                }
+            }
+        }
+
+        fn answer(&mut self, group: &[usize], parked: &[usize]) {
+            let chosen = parked[self.roll(parked.len() as u64) as usize];
+            if self.nodes[chosen].asking {
+                let approved = self.roll(3) > 0;
+                self.nodes[chosen].approved = approved;
+                let verdict = ["reject", "allow"][usize::from(approved)];
+                if approved {
+                    self.timeline.push(Moment::Allowed(chosen));
+                }
+                self.line(format!("R {verdict} i{chosen}"));
+            }
+            if self.reenters_tasks {
+                for &node in group {
+                    if self.nodes[node].spawned && self.nodes[node].state != State::Done {
+                        self.write_call(node);
+                    }
+                }
+            }
+            for &node in parked {
+                let answered = node == chosen;
+                self.nodes[node].state = State::Reenter { answered };
+            }
+        }
+
+        /// 停著時按停止：問題收回，主對話還沒有結果的那幾支由 pump 寫；子代理那一份不寫。
+        fn withdraw(&mut self, all: &[usize], parked: &[usize]) {
+            for &node in parked {
+                if self.nodes[node].asking {
+                    self.line(format!("R cancel i{node}"));
+                }
+            }
+            let (mut answered, mut logged) = (Vec::new(), Vec::new());
+            for &node in all {
+                let Node { call, state, .. } = self.nodes[node];
+                if state == State::Done {
+                    answered.push(call);
+                }
+                if state != State::New {
+                    logged.push(call);
+                }
+            }
+            for &node in all {
+                let Node { call, state, .. } = self.nodes[node];
+                if state == State::Done || answered.contains(&call) {
+                    continue;
+                }
+                if state == State::New && !logged.contains(&call) {
+                    self.write_call(node);
+                }
+                let spawned = self.nodes[node].spawned;
+                let code = ["ABORTED_BEFORE_DISPATCH", "ABORTED"][usize::from(spawned)];
+                if state == State::New && logged.contains(&call) {
+                    self.line(format!("R err {call} {code}"));
+                    self.nodes[node].state = State::Done;
+                } else {
+                    let clear = self.nodes[node].questions == 0;
+                    self.end(node, code, clear);
+                }
+            }
+        }
+    }
+
+    /// 多列的與漏的；三條路不一樣時直接紅。
+    fn check_conversation(seed: u64) -> Result<(), String> {
+        let made = Conversation::new(seed);
+        let text = made.script.join("\n");
+        let script = with_subagent_files(&text);
+        let fed: BTreeSet<String> = renamed(&live(&script));
+        let read = renamed(&reread(&script));
+        let fail = |what: &str| {
+            Err(format!(
+                "種子 {seed}：{what}\n真的不明 {:?}\n逐行 {fed:?}\n重讀 {read:?}\n{text}",
+                made.unclear
+            ))
+        };
+        if fed != read {
+            return fail("逐行餵與整份重讀不同");
+        }
+        if let Some(cut) = made.crash {
+            let head = with_subagent_files(&made.script[..cut].join("\n"));
+            let disk = Disk::of(&head);
+            let mut ledger = Ledger::default();
+            let root = head.text("R");
+            let events = root.lines().filter_map(|line| trace_event(line.as_bytes()));
+            ledger.load_conversation(&disk.layout("R"), "thread", events.collect());
+            for log in script.logs() {
+                let new = || Log::new(log != "R");
+                ledger.logs.entry(id_of(log)).or_insert_with(new);
+            }
+            feed(&mut ledger, &script.lines[head.lines.len()..]);
+            let resumed = renamed(&ledger.found);
+            if resumed != fed {
+                return fail(&format!("當掉處接回不同：{resumed:?}"));
+            }
+        }
+        if let Some(missed) = made.unclear.iter().find(|one| !fed.contains(*one)) {
+            return fail(&format!("漏了 {missed}"));
+        }
+        let fine = |one: &&String| made.unclear.contains(*one) || made.tolerated.contains(*one);
+        match fed.iter().find(|one| !fine(one)) {
+            Some(extra) => fail(&format!("多列了 {extra}")),
+            None => Ok(()),
+        }
+    }
+
+    /// 派出的子代理都有檔，只有 header 也算。
+    fn with_subagent_files(text: &str) -> Script {
+        let mut script = Script::new(text);
+        for line in text.lines() {
+            if let Some(rest) = line.strip_prefix("R fg ") {
+                let child = rest.split(' ').next().unwrap();
+                script.counts.entry(child.into()).or_default();
+            }
+        }
+        script
+    }
+
+    fn renamed(found: &[Unknown]) -> BTreeSet<String> {
+        names(found).into_iter().collect()
+    }
+
+    /// `UNKNOWN_CALLS_SEEDS` 可以加量，印出每一種的第一條。
+    #[test]
+    fn random_conversations_lose_nothing_and_read_the_same_every_way() {
+        let wanted = std::env::var("UNKNOWN_CALLS_SEEDS").ok();
+        let seeds: u64 = wanted.and_then(|seeds| seeds.parse().ok()).unwrap_or(1_500);
+        let failed: Vec<String> = (1..=seeds)
+            .filter_map(|s| check_conversation(s).err())
+            .collect();
+        let shortest = failed.iter().min_by_key(|why| why.len());
+        assert!(
+            failed.is_empty(),
+            "{} 條：{}",
+            failed.len(),
+            shortest.unwrap()
+        );
     }
 }
