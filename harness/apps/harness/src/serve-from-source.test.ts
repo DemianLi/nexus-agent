@@ -37,7 +37,7 @@ const fakeCargo = (dir: string, built = names): string =>
     `/bin/mkdir -p ${dir}`,
     ...built.map(
       (name) =>
-        `echo ${name}-in-${dir} > ${dir}/${name}; echo "{\\"reason\\":\\"compiler-artifact\\",\\"executable\\":\\"$PWD/${dir}/${name}\\"}"`,
+        `echo "${name}-in-${dir}" > "${dir}/${name}"; echo "{\\"reason\\":\\"compiler-artifact\\",\\"executable\\":\\"$PWD/${dir}/${name}\\"}"`,
     ),
   ].join('\n');
 const fakeBuild = fakeCargo('target/debug');
@@ -73,6 +73,34 @@ describe('原始碼目錄的 serve', () => {
     for (const name of names) {
       expect(readFileSync(join(root, 'harness/native', name), 'utf8')).toBe(
         `${name}-in-target/some-triple/debug\n`,
+      );
+    }
+  });
+
+  // 兩種換目錄的寫法，假 cargo 各照它的來源決定放哪。
+  it.each([
+    [
+      'CARGO_BUILD_TARGET',
+      'dir=target/$CARGO_BUILD_TARGET/debug',
+      { CARGO_BUILD_TARGET: 'by-env' },
+    ],
+    [
+      'cargo 設定檔的 build.target',
+      'dir=target/$(/bin/sed -n \'s/^target = "\\(.*\\)"/\\1/p\' .cargo/config.toml)/debug',
+      {},
+    ],
+  ])('%s 換了目錄也拿新編的那一份', async (how, where, extra) => {
+    const { root, env } = tree([where, fakeCargo('$dir')].join('\n'));
+    const crate = join(root, 'harness/native/sandbox-spawner');
+    mkdirSync(join(crate, '.cargo'));
+    writeFileSync(join(crate, '.cargo/config.toml'), '[build]\ntarget = "by-config"\n');
+
+    await serveFromSource([], async () => {}, { root, env: { ...env, ...extra } });
+
+    const expected = how === 'CARGO_BUILD_TARGET' ? 'by-env' : 'by-config';
+    for (const name of names) {
+      expect(readFileSync(join(root, 'harness/native', name), 'utf8')).toBe(
+        `${name}-in-target/${expected}/debug\n`,
       );
     }
   });
