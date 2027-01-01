@@ -50,6 +50,10 @@ async function until(predicate: () => Promise<boolean>, ms = 5000): Promise<void
   }
 }
 
+// 結果檔先寫、`end` 稽核後記：看得到結果檔不代表稽核到了。
+const ended = (audits: readonly AccountAuditRecord[]): boolean =>
+  audits.some((entry) => 'action' in entry && entry.action === 'end');
+
 const aborted = (signal: AbortSignal): Promise<{ ok: false; error: 'unavailable' }> =>
   new Promise((resolve) => {
     signal.addEventListener('abort', () => resolve({ ok: false, error: 'unavailable' }), {
@@ -303,6 +307,7 @@ describe('交件匣與命令列', () => {
     expect(s.calls).toEqual(['a 0,1,2', 'outside 0']);
     expect(run.out).toEqual(['補標：2 條 thread、4 題；貼上 2、跳過 2、失敗 0。']);
     expect(run.err).toEqual([]);
+    await until(async () => ended(s.audits), 2000);
     expect(s.audits).toMatchObject([
       { action: 'start', from: 0, to: 86_400_000, requests: 4, byHostOwner: true },
       { action: 'end', outcome: 'done', labeled: 2, skipped: 2 },
@@ -449,6 +454,7 @@ describe('交件匣與命令列', () => {
       const names = await readdir(dir);
       return names.includes('x.result.json') && !names.includes('x.request.json');
     });
+    await until(async () => ended(second.audits), 2000);
     expect(second.calls).toEqual(['a 0,1,2', 'outside 0']);
     expect(second.audits).toMatchObject([{ action: 'end', jobId: 'x' }]);
   });
