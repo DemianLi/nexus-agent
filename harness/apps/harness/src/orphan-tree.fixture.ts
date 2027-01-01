@@ -35,14 +35,19 @@ export interface OrphanRun {
 /** 短於中間行程自己收手的時間（`smokeInstalledServe` 那一條給 60 秒）：它不理呼叫端時這裡要先到。 */
 const NOTICE_MS = 30_000;
 
-function processes(): Process[] {
-  const { stdout } = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,stat=,args='], { encoding: 'utf8' });
+/** 解 `ps -o pid=,ppid=,stat=,args=` 的輸出，只留還活著的：殭屍（`Z`）與正在被收的（`X`）已經結束。 */
+export function livingProcesses(stdout: string): Process[] {
   return stdout.split('\n').flatMap((line) => {
     const found = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/u.exec(line);
-    // 殭屍已經結束，只是還沒被收。
-    if (found === null || found[3]!.startsWith('Z')) return [];
+    if (found === null || /^[ZX]/u.test(found[3]!)) return [];
     return [{ pid: Number(found[1]), ppid: Number(found[2]), args: found[4]! }];
   });
+}
+
+function processes(): Process[] {
+  return livingProcesses(
+    spawnSync('ps', ['-A', '-o', 'pid=,ppid=,stat=,args='], { encoding: 'utf8' }).stdout,
+  );
 }
 
 /**
