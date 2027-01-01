@@ -394,7 +394,8 @@ def _quantities(number: int, line: str) -> list[Quantity]:
             start = m.start('number')
             found[start] = Quantity(number, start, m.end(), m['number'], NAME_UNITS[m['unit'].upper()], False)
     for m in QUANTITY.finditer(text):
-        found[m.start()] = Quantity(number, *m.span(), m['number'], m['unit'] if m['unit'] in UNITS else ANY_CASE[m['unit'].lower()], RANGE.search(text[: m.start()]) is not None)
+        unit = m['unit'] if m['unit'] in UNITS else ANY_CASE[m['unit'].lower()]
+        found[m.start()] = Quantity(number, *m.span(), m['number'], unit, RANGE.search(text[: m.start()]) is not None)
     return [found[start] for start in sorted(found)]
 
 
