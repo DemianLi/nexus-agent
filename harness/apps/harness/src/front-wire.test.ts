@@ -3,7 +3,7 @@
  * 轉送器與 `createFrontWireHandler` 是真的：`per-thread.integration.test.ts` 在沒有監督行程執行檔的機器上跳過，這一支照樣跑。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rename, rm } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -679,13 +679,13 @@ describe('createFrontWireHandler 的轉送失敗', () => {
    * `executed` 是對方執行過的請求。
    */
   async function secondOnConnection(
-    second: (request: IncomingMessage, executed: string[]) => void,
+    second: (request: IncomingMessage) => void,
   ): Promise<{ socket: string; executed: string[] }> {
     const executed: string[] = [];
     const used = new WeakSet<object>();
     const { socket } = await conversation((request, response) => {
       if (used.has(request.socket)) {
-        second(request, executed);
+        second(request);
         return;
       }
       used.add(request.socket);
@@ -739,28 +739,6 @@ describe('createFrontWireHandler 的轉送失敗', () => {
     expect(executed).toEqual(['/threads/t1/history', '/threads/t1/commands/run.start']);
   });
 
-  it('對方執行完 run.start 才斷線：回錯誤，不重送', async () => {
-    const executed: string[] = [];
-    const { socket } = await conversation((request, response) => {
-      executed.push(request.url ?? '');
-      if (request.url?.endsWith('/run.start') === true) {
-        request.socket.destroy();
-        return;
-      }
-      response.end('{}');
-    });
-    const { handler } = front(socket, () => ({ ok: true, principal: ALICE }));
-
-    // 先用過一條連線：「重用到舊連線才重送」的寫法也要擋。
-    await (await handler.handle(new Request('http://nexus.test/threads/t1/history'))).text();
-    await connectionReleased();
-    const failed = await handler.handle(command('/threads/t1', 'run.start', { text: 'hi' }));
-    expect(await failed.json()).toMatchObject({ type: 'error', id: 7, error: 'unknown_error' });
-    // 重送要是晚一點才到，也要看得到。
-    await connectionReleased();
-    expect(executed).toEqual(['/threads/t1/history', '/threads/t1/commands/run.start']);
-  });
-
   type Handler = ReturnType<typeof front>['handler'];
   const LABEL = {
     turnSeq: 3,
@@ -769,20 +747,57 @@ describe('createFrontWireHandler 的轉送失敗', () => {
     topicsVersion: 1,
     by: 'dev',
   };
-  /** 前台送出一個請求的兩條路：轉客戶端的，與自己打內部路由的。回值是看得出失敗的那一份。 */
-  const SENDS: [string, (handler: Handler) => Promise<unknown>, unknown][] = [
+  /** 前台送出一個請求的兩條路：轉客戶端的，與自己打內部路由的。後兩格是失敗時的回值、對方收到的路徑。 */
+  const SENDS: [string, (handler: Handler) => Promise<unknown>, unknown, string][] = [
     [
       '轉客戶端的請求',
       async (handler) =>
         (await handler.handle(command('/threads/t1', 'run.start', { text: 'hi' }))).json(),
-      { type: 'error', error: 'unknown_error' },
+      { type: 'error', id: 7, error: 'unknown_error' },
+      '/threads/t1/commands/run.start',
     ],
     [
       '內部路由',
       (handler) => handler.turnLabels.correct('t1', LABEL),
       { ok: false, error: 'unavailable' },
+      internalThreadPath('t1', 'label-correct'),
     ],
   ];
+
+  /** 對方執行完一個請求才斷線；`/history` 照常答。`executed` 是對方執行過的請求。 */
+  async function hangUpAfterExecuting(): Promise<{ socket: string; executed: string[] }> {
+    const executed: string[] = [];
+    const { socket } = await conversation((request, response) => {
+      executed.push(request.url ?? '');
+      if (request.url?.endsWith('/history') === true) response.end('{}');
+      else request.socket.destroy();
+    });
+    return { socket, executed };
+  }
+
+  it.each(SENDS)('%s，對方執行完才斷線：回錯誤，不重送', async (_name, send, failure, url) => {
+    const { socket, executed } = await hangUpAfterExecuting();
+    const { handler } = front(socket, () => ({ ok: true, principal: ALICE }));
+
+    // 先用過一條連線：「重用到舊連線才重送」的寫法也要擋。
+    await (await handler.handle(new Request('http://nexus.test/threads/t1/history'))).text();
+    await connectionReleased();
+    expect(await send(handler)).toMatchObject(failure as object);
+    // 重送要是晚一點才到，也要看得到。
+    await connectionReleased();
+    expect(executed).toEqual(['/threads/t1/history', url]);
+  });
+
+  it('封存時的 stop，對方執行完才斷線：拋錯，不重送', async () => {
+    const { socket, executed } = await hangUpAfterExecuting();
+    const { client } = supervisorWithLive([['t1', socket]]);
+    await vi.waitFor(() => expect(client.liveThreads()).toHaveLength(1));
+    const forwarder = new FrontForwarder();
+    cleanups.push(() => forwarder.close());
+    await expect(threadActivityOverSocket(client, forwarder).stop('t1')).rejects.toThrow();
+    await connectionReleased();
+    expect(executed).toEqual([internalThreadPath('t1', 'stop')]);
+  });
 
   it.each(SENDS)(
     '%s ECONNRESET（行程還在）：同一條 thread 開著的下行不受影響',
@@ -811,12 +826,33 @@ describe('createFrontWireHandler 的轉送失敗', () => {
     },
   );
 
-  it.each(SENDS)(
-    '%s，socket 那頭沒有行程（ENOENT）：切掉整個 socket 的連線',
-    async (_name, send, failure) => {
+  /** 一個沒有行程在聽的路徑；`leftover` 是 socket 檔還留著（連線回 `ECONNREFUSED`，不留回 `ENOENT`）。 */
+  async function deadSocket(leftover: boolean): Promise<string> {
+    const dir = await mkdtemp(join(tmpdir(), 'front-wire-gone-'));
+    cleanups.push(() => rm(dir, { recursive: true, force: true }));
+    const path = join(dir, 'c.sock');
+    if (!leftover) return path;
+    const server = createServer();
+    await new Promise<void>((resolve) => server.listen(join(dir, 'l.sock'), resolve));
+    // 關掉時 Node 會刪它聽的那個路徑，先改名才留得下來。
+    await rename(join(dir, 'l.sock'), path);
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    return path;
+  }
+
+  it.each(
+    SENDS.flatMap(([name, send, failure]) =>
+      [false, true].map(
+        (leftover) =>
+          [name, leftover ? 'ECONNREFUSED' : 'ENOENT', leftover, send, failure] as const,
+      ),
+    ),
+  )(
+    '%s，socket 那頭沒有行程（%s）：切掉整個 socket 的連線',
+    async (_name, _code, leftover, send, failure) => {
       const forget = vi.spyOn(FrontForwarder.prototype, 'forget');
       cleanups.push(() => forget.mockRestore());
-      const gone = join(tmpdir(), `front-wire-gone-${String(process.pid)}.sock`);
+      const gone = await deadSocket(leftover);
       const { handler } = front(gone, () => ({ ok: true, principal: ALICE }));
       expect(await send(handler)).toMatchObject(failure as object);
       expect(forget).toHaveBeenCalledWith(gone);
