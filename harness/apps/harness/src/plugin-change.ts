@@ -78,7 +78,7 @@ import {
 import type { JournalActor, JournalBody, JournalRecord } from './plugin-journal.js';
 import { pluginSnapshotPath } from './plugin-snapshot.js';
 import type { PluginSnapshot } from './plugin-snapshot.js';
-import { MCP_PLUGIN_NAME } from './host-mcp-servers.js';
+import { hostListedEntries, MCP_PLUGIN_NAME } from './host-mcp-servers.js';
 import { processModelSetting } from './process-launcher.js';
 import { compositionModeOn } from './settings/process-model.js';
 import { classOfRow } from './plugin-row-classes.js';
@@ -195,6 +195,22 @@ function configuresComposition(entries: readonly ConfigEntry[]): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * 停用之後換哪幾列當同名的第一列。serve 啟動時的清單這裡看不到，所以講成條件句。**只帶列 id 與 server 名，不帶設定值。**
+ */
+function takeoverWarnings(before: readonly ConfigEntry[], after: readonly ConfigEntry[]): string[] {
+  const previous = hostListedEntries(before);
+  return [...hostListedEntries(after)].flatMap(([serverName, entry]) => {
+    const was = previous.get(serverName);
+    if (was === undefined || was.id === entry.id) return [];
+    return [
+      `${JSON.stringify(entry.id ?? entry.name)} 與停用的 ${JSON.stringify(was.id)} 同樣叫 ${JSON.stringify(serverName)}：` +
+        `組合模式下 MCP 只照 serve 啟動時的名單連，同名只收第一列。啟動時收的不是 ${JSON.stringify(entry.id ?? entry.name)} 的話，` +
+        '它要重啟 serve 才會連到自己的網址，在那之前新對話連的是啟動時收的那一列的網址。',
+    ];
+  });
 }
 
 /**
@@ -679,6 +695,9 @@ export async function changePlugin(
             `${JSON.stringify(change.id)} 的 disabled 被 --patch 蓋掉${coveredBy.length > 0 ? `（${coveredBy.join('、')}）` : ''}：` +
               '紀錄照寫，但清單上的效果不變。',
           );
+        }
+        if (body.op === 'disable' && configuresComposition(loaded.entries)) {
+          warnings.push(...takeoverWarnings(composeEntries(defaultSources(quiet)), loaded.entries));
         }
         if (body.op === 'disable' && isWorkspaceRequiredRow(change.id)) {
           warnings.push(

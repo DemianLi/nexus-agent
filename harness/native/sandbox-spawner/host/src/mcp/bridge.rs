@@ -31,7 +31,7 @@ use tokio::time::Instant;
 
 use super::config::Server;
 use super::connection::{
-    call_meta, describe, too_large, Generation, Http, MAX_RESPONSE_BYTES, TOO_LARGE,
+    call_meta, describe, too_large, Generation, Http, MAX_RESPONSE_BYTES, TOO_LARGE, UNPARSABLE,
 };
 use super::pool::{
     InUse, Live, Log, Pool, Retry, Shared, Status, FIRST_CONNECT_WAIT, POOL_CLOSE_TIMEOUT,
@@ -779,9 +779,6 @@ fn http_verdict(err: &StreamableHttpError<reqwest::Error>) -> Verdict {
         _ => Verdict::Interrupted,
     }
 }
-
-/// rmcp 3.9.0 解不開 2xx 的 JSON 主體時，[`StreamableHttpError::UnexpectedServerResponse`] 的開頭。
-const UNPARSABLE: &str = "could not parse JSON response";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Verdict {
