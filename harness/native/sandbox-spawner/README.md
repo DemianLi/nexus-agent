@@ -329,7 +329,7 @@ docker run --rm --security-opt seccomp=unconfined -v "$PWD":/src -w /src -e CARG
 - 出貨的是 musl 版：要對著它測，先 `rustup target add "$(uname -m)-unknown-linux-musl"` 並裝 `musl-tools`（ring 的 C 要用 `musl-gcc` 編，設 `CC_<arch>_unknown_linux_musl=musl-gcc`），再加 `--target "$(uname -m)-unknown-linux-musl"`。CI 用 musl 版跑整個 workspace 的測試。
 - `NEXUS_SPAWNER_TEST_PROBE=<路徑>`：`tests/spawner.rs` 在沙箱裡跑這支 probe，不用同一個 target 目錄裡那支。檔案不在、不是動態連結的 glibc 版，或 spawner 自己是動態連結的（不帶 musl target 時預設就是），都直接紅。CI 用它拿 musl 版的 spawner 對 glibc 版的 probe 再跑一次 `tests/spawner.rs`：主機上的工具多半是 glibc 程式，probe 的 `thread` 驗 glibc（2.34 起先試 `clone3`）拿到 ENOSYS 會退回 `clone`。
 
-CI 的 `sandbox-spawner` job（`.github/workflows/ci.yml`，步驟在 `.github/actions/sandbox-spawner`）在動到這個目錄、動到 TS 那一側的接縫與 client、動到組合模式在 TS 那一側的檔（清單見 `.github/scripts/plan_ci.py` 的 `RUST_RE`）、動到 CI、要打包的一輪（`packed-install` 跑的時候），以及完整一輪（`post-merge.yml`）時跑。`sandbox-spawner-arm64` 只在完整一輪（`post-merge.yml`）與發版時跑，在 arm64 的 runner 上原生編與測，不出貨。
+CI 的 `sandbox-spawner` job（`.github/workflows/ci.yml`，步驟在 `.github/actions/sandbox-spawner`）在動到這個目錄（功能 PR 只改 `licenses/` 與 `src/` 以外的 `.md` 不算）、動到 TS 那一側的接縫與 client、動到組合模式在 TS 那一側的檔（清單見 `.github/scripts/plan_ci.py` 的 `RUST_RE`）、動到 CI（功能 PR 只動到同檔 `SANDBOX_FREE_RE` 的 CI 檔不算）、要打包的一輪（`packed-install` 跑的時候），以及完整一輪（`post-merge.yml`）時跑。`sandbox-spawner-arm64` 只在完整一輪（`post-merge.yml`）與發版時跑，在 arm64 的 runner 上原生編與測，不出貨。
 
 ## 出貨
 
