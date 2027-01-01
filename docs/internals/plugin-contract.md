@@ -429,7 +429,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
 
 ### 工具的重做標示
 
-`NexusTool` 選填 `replay`（契約 `2.15.0`），說呼叫結果不明時能不能重做：`repeatable` 可以重做、`check-first` 先看現況、`never` 不能重做。省略當 `never`；`mcp__*`、`page__*` 一律 `never`。不走 `NexusTool` 的內建工具寫在 `harness/apps/harness/src/tool-replay.ts`。出貨的工具漏標，工具目錄的測試紅（目錄列不出的 MCP 資源工具由 `nexus-plugin-mcp` 的 `resources.test.ts` 守）。
+`NexusTool` 選填 `replay`（契約 `2.15.0`），說呼叫結果不明時能不能重做：`repeatable` 可以重做、`check-first` 先看現況、`never` 不能重做。省略當 `never`；`mcp__*`、`page__*` 一律 `never`。查的是某一層（root 或某個子代理）實際掛著的工具，那一層沒掛的也是 `never`。不走 `NexusTool` 的內建工具寫在 `harness/apps/harness/src/tool-replay.ts`。出貨的工具漏標，工具目錄的測試紅（目錄列不出的 MCP 資源工具由 `nexus-plugin-mcp` 的 `resources.test.ts` 守）。
 **今天宿主不照它擋任何呼叫**，不要當成防重做的保護。標錯要到擋的那一步上線才有後果：有副作用的工具標成 `repeatable` 會被自己重做。
 
 ## 契約版本走 semver

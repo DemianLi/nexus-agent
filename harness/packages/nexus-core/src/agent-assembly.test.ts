@@ -13,8 +13,9 @@ import { createMiddleware } from 'langchain';
 import { describe, expect, it } from 'vitest';
 
 import { assembleAgent, mergeMiddlewareStack } from './agent-assembly.js';
-import type { AssembleAgentParams } from './agent-assembly.js';
+import type { AssembleAgentParams, LayerTools } from './agent-assembly.js';
 import { IMAGE_OFFLOAD_MIDDLEWARE_NAME } from './image-offload.js';
+import { createSubagentToolFilterMiddleware } from './subagent-tool-filter.js';
 import {
   MODEL_SELECTION_MIDDLEWARE_NAME,
   SUBAGENT_MODEL_FOLLOW_MIDDLEWARE_NAME,
@@ -196,5 +197,61 @@ describe('assembleAgent 拒絕基座支援而我們不支援的東西', () => {
     expect(() =>
       assembleAgent(paramsWith({ subagents: [GENERAL_PURPOSE, worker as unknown as SubAgent] })),
     ).toThrow(pattern);
+  });
+});
+
+describe('onLayerTools 交出每一層實際掛著的工具', () => {
+  const layersOf = (overrides: Partial<AssembleAgentParams> = {}) => {
+    const layers = new Map<string | undefined, LayerTools>();
+    assembleAgent(
+      paramsWith({ ...overrides, onLayerTools: (scope, layer) => void layers.set(scope, layer) }),
+    );
+    return layers;
+  };
+  const base = (layer: LayerTools | undefined) => layer?.baseTools.map((each) => each.name).sort();
+  const FILES = ['delete', 'edit_file', 'glob', 'grep', 'ls', 'read_file', 'write_file'];
+
+  it('root 多一顆 task；backend 不能執行命令時沒有 execute', () => {
+    const layers = layersOf();
+    expect(base(layers.get(undefined))).toEqual([...FILES, 'task'].sort());
+    expect(base(layers.get('general-purpose'))).toEqual(FILES);
+  });
+
+  it('backend 刪不了檔時沒有 delete', () => {
+    const backend = Object.assign(new StateBackend(), { delete: undefined });
+    const layers = layersOf({ backend: backend as never });
+    expect(base(layers.get(undefined))).not.toContain('delete');
+    expect(base(layers.get('general-purpose'))).not.toContain('delete');
+  });
+
+  it('工具過濾遮掉的不在，別層不受影響', () => {
+    const worker = {
+      ...GENERAL_PURPOSE,
+      name: 'worker',
+      middleware: [createSubagentToolFilterMiddleware(new Set(['read_file']))],
+    } as SubAgent;
+    const layers = layersOf({ subagents: [GENERAL_PURPOSE, worker] });
+    expect(base(layers.get('worker'))).toEqual(FILES.filter((name) => name !== 'read_file'));
+    expect(base(layers.get('general-purpose'))).toEqual(FILES);
+  });
+
+  it('基座那一顆被同名換掉：換上的那顆帶什麼都不算基座的', () => {
+    const replaced = Object.assign(createMiddleware({ name: 'FilesystemMiddleware' }), {
+      tools: [{ name: 'read_file' }],
+    });
+    const worker = { ...GENERAL_PURPOSE, name: 'worker', middleware: [replaced] };
+    const layers = layersOf({ subagents: [GENERAL_PURPOSE, worker as unknown as SubAgent] });
+    expect(base(layers.get('worker'))).toEqual([]);
+  });
+
+  it('沒有組出來的層不叫：withoutSubagents 的子代理、自帶 runnable 的規格', () => {
+    const compiled = { name: 'compiled', description: 'd', runnable: {} } as unknown as SubAgent;
+    expect([...layersOf({ subagents: [GENERAL_PURPOSE, compiled] }).keys()]).toEqual([
+      'general-purpose',
+      undefined,
+    ]);
+    const embedded = layersOf({ withoutSubagents: true });
+    expect([...embedded.keys()]).toEqual([undefined]);
+    expect(base(embedded.get(undefined))).toEqual(FILES);
   });
 });

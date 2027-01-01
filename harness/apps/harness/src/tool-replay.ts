@@ -6,10 +6,9 @@
  * @module
  */
 
+import type { LayerTools } from '@nexus/core';
 import { declaredReplayOf } from '@nexus/tool-adapter';
 import type { ToolReplay } from '@nexus/tools';
-
-import { BASE_TOOL_NAMES } from './base-tools.js';
 
 /** 不是 `NexusTool` 的內建工具。 */
 export const BUILTIN_REPLAY: Readonly<Record<string, ToolReplay>> = {
@@ -61,20 +60,21 @@ export function markedReplayOf(name: string, tool?: object): ToolReplay | undefi
 }
 
 /**
- * 一層實際拿到的工具裡，這個工具名的標示。查不到、沒宣告的都是 `never`。
+ * 一層實際掛著的工具裡，這個工具名的標示。沒掛的、沒宣告的都是 `never`。
+ *
+ * 看的是組裝好的那一層。每次模型呼叫才決定的（外掛 `thread.admit()` 篩掉的、`thread.round()` 補上的）不在裡面。
  *
  * @param name - 工具名。
- * @param tools - 那一層的工具清單（fold 的產物）。清單上沒有的基座工具由基座 middleware 掛，照內建表。
+ * @param layer - 那一層實際掛著的工具；沒有組出那一層是 `undefined`。
  * @returns 標示。
  */
-export function toolReplayOf(
-  name: string,
-  tools: readonly { readonly name: string }[],
-): ToolReplay {
+export function toolReplayOf(name: string, layer: LayerTools | undefined): ToolReplay {
+  if (layer === undefined) return 'never';
   if (EXTERNAL_PREFIXES.some((prefix) => name.startsWith(prefix))) return 'never';
-  const tool = tools.find((each) => each.name === name);
+  const named = (each: { readonly name: string }) => each.name === name;
+  const tool = layer.tools.find(named);
   // 內建表只認內建工具：插件用了表上的名字、卻沒宣告，不能借到表上的標示。
-  const builtin = tool === undefined ? BASE_TOOL_NAMES.includes(name) : builtinTools.has(tool);
+  const builtin = layer.baseTools.some(named) || (tool !== undefined && builtinTools.has(tool));
   const marked = builtin ? markedReplayOf(name, tool) : tool && declaredReplayOf(tool);
   return marked ?? 'never';
 }
