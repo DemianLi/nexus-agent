@@ -10,6 +10,7 @@ built = [
     "G-docs-layout",
     "G-durable-before-run",
     "G-exact-pin-check",
+    "G-facts-near-code",
     "G-fmt-checks",
     "G-interrupt-mark",
     "G-kernel-sim",

@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import functools
 import re
 import sys
 from pathlib import Path
@@ -134,14 +135,22 @@ def _body(code: str, start: int) -> str:
     return ''.join(out)
 
 
+@functools.lru_cache(maxsize=None)
+def _strip(rust: bool, source: str) -> str:
+    return _strip_rust(source) if rust else _strip_ts(source)
+
+
+def definitions(path: str, source: str, name: str) -> tuple[str, list[re.Match[str]]]:
+    """去掉註解與字串的 `source`，與裡面 `name` 的每一處定義；`path` 只用來認語言。"""
+    rust = path.endswith('.rs')
+    code = _strip(rust, source)
+    return code, list(re.finditer((RUST_DEFINITION if rust else TS_DEFINITION).format(name), code))
+
+
 def defines(path: str, source: str, symbol: str) -> bool:
     """`source` 裡有沒有 `symbol` 的定義；`path` 只用來認語言。"""
-    if path.endswith('.rs'):
-        code, definition = _strip_rust(source), RUST_DEFINITION
-    else:
-        code, definition = _strip_ts(source), TS_DEFINITION
     owner, _, member = symbol.partition('.')
-    found = list(re.finditer(definition.format(owner), code))
+    code, found = definitions(path, source, owner)
     if not member:
         return bool(found)
     pattern = re.compile(MEMBER.format(member))

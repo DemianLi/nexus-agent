@@ -1,0 +1,449 @@
+"""檢查核心文件裡指到自己程式的地方與帶單位的數字，跟程式碼對得上。
+
+一、指到自己的程式寫符號，不寫行號。認得三種寫法，符號都要有定義：
+
+    `<檔>#<符號>`        `<檔>` 的 `<符號>`        [`<符號>`](<檔>)
+
+   `references/` 底下的參考專案釘在固定的 commit，行號照留。只提到檔名、沒指到哪裡的不管。
+
+二、帶大小或時間單位的數字，緊接著（收尾的反引號或星號之後）寫看不見的註解，說出處：
+
+    <!-- 常數 <檔>#<名稱> -->    算出它的值，跟文件寫的不同就紅。一個數字可以接好幾個常數
+    <!-- 量測 <說明> -->         量出來的值；說明可以省略
+    <!-- 無常數 <理由> -->       程式裡沒有名字可以指
+
+   旗標名字帶單位的也算，像 `--idle-ms 7200000`；值是 0 的不算，那是「關掉」。程式碼區塊裡放不了註解，標記照順序寫在區塊的下一行起。
+   不帶單位的個數不用標，標了常數就查。
+
+- `<檔>` 從 repo 根、文件所在的目錄起算，或寫路徑的結尾；對到不只一個檔就紅。符號怎麼找見 `check_doc_anchors.py`。
+- 常數只算整數、四則、次方、位移、`Duration::from_*`，與同一個檔或 `use`、`import` 進來的別的常數。其他寫法一律紅，不當成通過。
+- 沒有帶單位的常數，大小當成位元組；時間要名稱以 `_MS`、`_SECS` 這類結尾。
+
+離線、只用 stdlib，由 `test_check_doc_facts.py` 對真的文件跑。
+"""
+
+from __future__ import annotations
+
+import ast
+import posixpath
+import re
+import sys
+from collections.abc import Iterator
+from dataclasses import dataclass
+from fractions import Fraction
+from pathlib import Path
+
+from check_doc_anchors import COMMENT, defines, definitions
+from project_paths import tracked
+
+ROOT = Path(__file__).resolve().parents[2]
+DOCS = ('docs/internals/kernel-semantics.md', 'harness/native/sandbox-spawner/README.md')
+LANGUAGES = ('.rs', '.ts', '.tsx')
+
+TIME, SIZE = '時間', '大小'
+# 時間以毫秒、大小以位元組為底。
+UNITS: dict[str, tuple[str, Fraction]] = {
+    name: (kind, Fraction(scale))
+    for kind, scale, names in (
+        (TIME, Fraction(1, 10**6), ('ns', '奈秒')),
+        (TIME, Fraction(1, 1000), ('us', 'µs', 'μs', '微秒')),
+        (TIME, 1, ('ms', '毫秒')),
+        (TIME, 1000, ('s', 'sec', 'secs', 'second', 'seconds', '秒')),
+        (TIME, 60_000, ('min', 'mins', 'minute', 'minutes', '分鐘')),
+        (TIME, 3_600_000, ('h', 'hr', 'hour', 'hours', '小時')),
+        (TIME, 86_400_000, ('day', 'days', '天')),
+        (SIZE, 1, ('B', 'byte', 'bytes', '位元組')),
+        (SIZE, 1000, ('kB', 'KB')),
+        (SIZE, 1000**2, ('MB',)),
+        (SIZE, 1000**3, ('GB',)),
+        (SIZE, 1000**4, ('TB',)),
+        (SIZE, 1 << 10, ('KiB',)),
+        (SIZE, 1 << 20, ('MiB',)),
+        (SIZE, 1 << 30, ('GiB',)),
+        (SIZE, 1 << 40, ('TiB',)),
+    )
+    for name in names
+}
+# 常數名稱的結尾，與旗標名稱的結尾（小寫）。`_MB` 照程式裡的用法是 MiB。
+NAME_UNITS = {
+    'NS': 'ns', 'US': 'us', 'MS': 'ms', 'MILLIS': 'ms', 'SEC': 's', 'SECS': 's', 'SECONDS': 's', 'MINS': 'min', 'MINUTES': 'min', 'HOURS': 'h',
+    'BYTES': 'B', 'KB': 'KiB', 'KIB': 'KiB', 'MB': 'MiB', 'MIB': 'MiB', 'GB': 'GiB', 'GIB': 'GiB',
+}
+
+UNIT = '|'.join(sorted(UNITS, key=len, reverse=True))
+DIGITS = r'\d[\d,_]*(?:\.\d+)?'
+NUMBER = rf'{DIGITS}(?:\^\d+(?:[−-]\d+)?)?'
+QUANTITY = re.compile(rf'(?<![A-Za-z0-9_.^,])(?P<number>{NUMBER})(?:\s|&nbsp;)*個?\s*(?P<unit>{UNIT})(?![A-Za-z0-9_])')
+CHINESE_QUANTITY = re.compile(r'[一二兩三四五六七八九十百千萬半]+ ?(?:毫秒|微秒|秒|分鐘|小時|位元組|[KMGT]i?B)')
+FLAG_QUANTITY = re.compile(rf'--[a-z-]+-(?P<unit>{"|".join(NAME_UNITS).lower()})[ =](?P<number>\d[\d_]*)(?![\w.])')
+COUNT = re.compile(rf'(?<![A-Za-z0-9_.^,])(?P<number>{NUMBER})[^\d，。；、：（）<>|]{{0,8}}$')
+RANGE = re.compile(r'\d\s*[–—~～-]\s*$')
+MARKS = re.compile(r'[`*]*(?P<marks>(?:\s*<!--.*?-->)*)')
+MARK = re.compile(r'<!--\s*(?P<kind>常數|量測|無常數)(?P<rest>.*?)\s*-->')
+CONSTANT = re.compile(r'\s+(?P<path>[^\s#]+)#(?P<name>\w+)')
+FENCE = re.compile(r'\s*(```+|~~~+)')
+
+EXTENSION = r'(?:rs|tsx?|mts|cts|jsx?|mjs|cjs|py|sh|toml|ya?ml|jsonl?|lock|md|css|html|service|c|h)'
+LINE_NUMBER = re.compile(
+    rf'(?P<path>[\w@.+/-]*\w\.{EXTENSION}|(?:[\w.-]+/)*Dockerfile)'
+    r'(?::\d[\d,-]*|#L\d+[\dL-]*|`?(?:\]\([^)]*\))?\s*(?:的\s*)?第\s*\d+[\d\s–—~～到至-]*行)'
+)
+NAME = r'\w+(?:(?:\.|::)\w+)*'
+SOURCE = r'[\w@.+/-]*\w\.(?:rs|tsx?)'
+SYMBOL_REFERENCES = (
+    re.compile(rf'(?P<path>{SOURCE})#(?!L\d)(?P<names>{NAME})'),
+    re.compile(rf'`(?P<path>{SOURCE})`(?:\]\([^)]*\))?\s*的\s*(?P<names>`{NAME}`(?:\s*、\s*`{NAME}`)*)'),
+    re.compile(rf'\[(?P<names>`{NAME}`)\]\((?P<path>{SOURCE})\)'),
+)
+
+
+class Mismatch(Exception):
+    """文件跟程式碼對不上，或查不了；訊息說哪裡不對。"""
+
+
+@dataclass(frozen=True)
+class Value:
+    """常數算出來的值。`time` 為真時 `amount` 是毫秒（`Duration`），不然就是程式裡寫的那個數。"""
+
+    amount: Fraction
+    time: bool = False
+
+
+DURATIONS = {
+    'from_nanos': 'ns', 'from_micros': 'us', 'from_millis': 'ms', 'from_secs': 's',
+    'from_mins': 'min', 'from_hours': 'h',
+}
+
+
+class Repo:
+    def __init__(self, root: Path, files: list[str]) -> None:
+        self.root = root
+        self.files = files
+        self._texts: dict[str, str] = {}
+
+    def text(self, path: str) -> str:
+        if path not in self._texts:
+            self._texts[path] = (self.root / path).read_text(encoding='utf-8')
+        return self._texts[path]
+
+    def resolve(self, doc: str, path: str) -> str:
+        for candidate in (path, posixpath.join(posixpath.dirname(doc), path)):
+            candidate = posixpath.normpath(candidate)
+            if candidate in self.files:
+                return candidate
+        found = [f for f in self.files if f.endswith(f'/{path}')]
+        if len(found) > 1:
+            raise Mismatch(f'{path} 對到 {len(found)} 個檔（{"、".join(found[:3])}），路徑寫長一點')
+        if not found:
+            raise Mismatch(f'{path} 不存在')
+        return found[0]
+
+    def check_symbol(self, doc: str, path: str, symbol: str) -> None:
+        file = self.resolve(doc, path)
+        # `Kernel::run` 是方法，不在 `Kernel` 的本體裡：型別與方法各要有定義。
+        owner, _, member = symbol.rpartition('::')
+        names = [symbol] if not owner else [f'{owner.rpartition("::")[2]}.{member}']
+        source = self.text(file)
+        if any(defines(file, source, name) for name in names):
+            return
+        if owner and all(defines(file, source, name) for name in (*owner.split('::'), member)):
+            return
+        raise Mismatch(f'{file} 沒有 {symbol} 的定義。改名或搬走了就改文件')
+
+    def constant(self, doc: str, path: str, name: str) -> Value:
+        if not path.endswith(LANGUAGES):
+            raise Mismatch(f'{path} 不是 {"、".join(LANGUAGES)}，查不了常數')
+        return self._constant(self.resolve(doc, path), name, ())
+
+    def _constant(self, file: str, name: str, above: tuple[tuple[str, str], ...]) -> Value:
+        here = f'{file}#{name}'
+        if (file, name) in above:
+            raise Mismatch(f'{here} 算不出來：自己引用自己')
+        code, found = definitions(file, self.text(file), name)
+        constants = [match for match in found if match.group().startswith('const')]
+        if not constants:
+            raise Mismatch(f'{file} 沒有常數 {name} 的定義。改名或搬走了就改文件')
+        values = set()
+        for match in constants:
+            body = re.compile(r'const \w+[^=;]*=\s*([^;]+);').match(code, match.start())
+            if body is None:
+                raise Mismatch(f'{here} 算不出來：看不懂它的寫法')
+            values.add(self._evaluate(file, body.group(1), (*above, (file, name))))
+        if len(values) > 1:
+            raise Mismatch(f'{here} 算不出來：同一個檔有好幾個同名的常數，值不同')
+        return values.pop()
+
+    def _evaluate(self, file: str, expression: str, above: tuple[tuple[str, str], ...]) -> Value:
+        here = '#'.join(above[-1])
+        unknown = Mismatch(f'{here} 算不出來：{" ".join(expression.split())}')
+        python = re.sub(r'\b(\d[\d_]*?)_?[ui](?:8|16|32|64|128|size)\b', r'\1', expression).replace('::', '.')
+        try:
+            tree = ast.parse(f'({python})', mode='eval').body
+        except (SyntaxError, ValueError):
+            raise unknown from None
+
+        def number(node: ast.expr) -> Fraction:
+            value = walk(node)
+            if value.time:
+                raise unknown
+            return value.amount
+
+        def walk(node: ast.expr) -> Value:
+            match node:
+                case ast.Constant(value=int() as value) if not isinstance(value, bool):
+                    return Value(Fraction(value))
+                case ast.Name(id=name):
+                    return self._constant(self._owner(file, [], name, unknown), name, above)
+                case ast.Attribute():
+                    *modules, name = ast.unparse(node).split('.')
+                    return self._constant(self._owner(file, modules, name, unknown), name, above)
+                case ast.Call(func=ast.Attribute(value=owner, attr=unit), args=[argument], keywords=[]) if (
+                    unit in DURATIONS and ast.unparse(owner) in ('Duration', 'time.Duration', 'std.time.Duration')
+                ):
+                    return Value(number(argument) * UNITS[DURATIONS[unit]][1], time=True)
+                case ast.BinOp(left=left, op=ast.Add() | ast.Sub() as op, right=right):
+                    a, b = walk(left), walk(right)
+                    if a.time != b.time:
+                        raise unknown
+                    return Value(a.amount + b.amount if isinstance(op, ast.Add) else a.amount - b.amount, a.time)
+                case ast.BinOp(left=left, op=ast.Mult(), right=right):
+                    a, b = walk(left), walk(right)
+                    if a.time and b.time:
+                        raise unknown
+                    return Value(a.amount * b.amount, a.time or b.time)
+                case ast.BinOp(left=left, op=ast.Div(), right=right):
+                    a, b = walk(left), number(right)
+                    # Rust 的整數除法會捨去，TS 不會：除不盡的不猜。
+                    if b == 0 or not a.time and (a.amount / b).denominator != 1:
+                        raise unknown
+                    return Value(a.amount / b, a.time)
+                case ast.BinOp(left=left, op=ast.LShift() | ast.Pow() as op, right=right):
+                    a, b = number(left), number(right)
+                    if not (a.denominator == b.denominator == 1 and 0 <= b <= 128 and abs(a) <= 1 << 64):
+                        raise unknown
+                    return Value(a * 2**b if isinstance(op, ast.LShift) else a**b)
+            raise unknown
+
+        return walk(tree)
+
+    def _owner(self, file: str, modules: list[str], name: str, unknown: Mismatch) -> str:
+        """`file` 裡寫的 `name`（前面帶 `modules`）定義在哪個檔。"""
+        if modules in ([], ['self'], ['Self']):
+            _, found = definitions(file, self.text(file), name)
+            if found:
+                return file
+        if file.endswith('.rs'):
+            paths = [modules] if modules else _used(definitions(file, self.text(file), name)[0], name)
+            ends = {end for path in paths if path for end in (f'/{path[-1]}.rs', f'/{path[-1]}/mod.rs')}
+            found = [f for f in self.files if f.endswith(tuple(ends)) and name in self.text(f) and definitions(f, self.text(f), name)[1]]
+        else:
+            sources = re.findall(rf"import\s*(?:type\s*)?\{{[^}}]*\b{name}\b[^}}]*\}}\s*from\s*'(\.[^']+)\.js'", self.text(file))
+            bases = {posixpath.normpath(posixpath.join(posixpath.dirname(file), source)) for source in sources if not modules}
+            found = [f for f in self.files if f in {base + end for base in bases for end in ('.ts', '.tsx')}]
+        if len(found) != 1:
+            raise unknown
+        return found[0]
+
+
+def _used(code: str, name: str) -> list[list[str]]:
+    """Rust 的 `use` 把 `name` 從哪些模組帶進來；每一個是模組路徑的各段。改名帶進來的、`*` 都不算。"""
+
+    def leaves(prefix: list[str], tree: str) -> Iterator[list[str]]:
+        depth, part = 0, ''
+        for c in tree + ',':
+            if c == ',' and depth == 0:
+                head, brace, inner = part.partition('{')
+                path = prefix + [segment.strip() for segment in head.split('::') if segment.strip()]
+                if brace:
+                    yield from leaves(path, inner.rpartition('}')[0])
+                elif path:
+                    yield path
+                part = ''
+                continue
+            depth += (c == '{') - (c == '}')
+            part += c
+
+    statements = re.findall(r'\buse\s+([^;]+);', code)
+    return [path[:-1] for statement in statements for path in leaves([], statement) if path[-1] == name]
+
+
+def _amount(number: str) -> Fraction:
+    base, power, rest = number.replace(',', '').replace('_', '').partition('^')
+    if not power:
+        return Fraction(base)
+    exponent, _, less = rest.replace('−', '-').partition('-')
+    if int(exponent) > 128:
+        raise Mismatch(f'{number} 的次方太大')
+    return Fraction(base) ** int(exponent) - int(less or 0)
+
+
+def _plain(value: Fraction) -> str:
+    return str(value.numerator) if value.denominator == 1 else f'{float(value):g}'
+
+
+def _compare(number: str, unit: str | None, name: str, value: Value) -> None:
+    """文件寫的 `number`（單位 `unit`）跟常數 `name` 的值 `value` 不同就丟 Mismatch。"""
+    suffix = NAME_UNITS.get(name.rpartition('_')[2])
+    if unit is None:
+        if value.time or suffix not in (None, 'B'):
+            raise Mismatch(f'{name} 帶單位，文件的 {number} 要寫單位')
+        actual, scale, shown = value.amount, Fraction(1), ''
+    else:
+        kind, scale = UNITS[unit]
+        own = ('ms' if value.time else suffix) or ('B' if kind == SIZE else None)
+        if own is None:
+            raise Mismatch(f'{name} 是 {_plain(value.amount)}，看不出時間單位')
+        if UNITS[own][0] != kind:
+            raise Mismatch(f'{name} 是{UNITS[own][0]}，文件寫的是{kind}')
+        actual, shown = value.amount * UNITS[own][1], f' {unit}'
+    if _amount(number) * scale != actual:
+        raise Mismatch(f'文件寫 {number}{shown}，{name} 是 {_plain(actual / scale)}{shown}')
+
+
+@dataclass(frozen=True)
+class Quantity:
+    line: int
+    start: int
+    end: int
+    number: str
+    unit: str
+
+    @property
+    def shown(self) -> str:
+        return f'{self.number} {self.unit}'
+
+
+def _quantities(number: int, line: str) -> list[Quantity]:
+    """這一行裡帶單位的數字；註解裡的不算。"""
+    text = COMMENT.sub(lambda match: '\0' * len(match.group()), line)
+    found = [Quantity(number, *m.span(), m['number'], m['unit']) for m in QUANTITY.finditer(text)]
+    found += [
+        Quantity(number, *m.span(), m['number'], NAME_UNITS[m['unit'].upper()])
+        for m in FLAG_QUANTITY.finditer(text)
+        if int(m['number'])
+    ]
+    return sorted(found, key=lambda quantity: quantity.start)
+
+
+class Checker:
+    def __init__(self, repo: Repo, doc: str) -> None:
+        self.repo = repo
+        self.doc = doc
+        self.errors: list[str] = []
+        self.counts = dict.fromkeys(('常數', '量測', '無常數', '符號'), 0)
+
+    def error(self, line: int, message: object) -> None:
+        self.errors.append(f'第 {line} 行：{message}')
+
+    def mark(self, line: int, mark: re.Match[str], number: str, unit: str | None, ranged: bool) -> None:
+        kind, rest = mark['kind'], mark['rest']
+        where = f'「{number}{f" {unit}" if unit else ""}」的標記「{kind}{rest}」'
+        self.counts[kind] += 1
+        if kind != '常數':
+            if rest and not rest[0].isspace():
+                self.error(line, f'{where}：「{kind}」後面要空一格')
+            elif kind == '無常數' and not rest.strip():
+                self.error(line, f'{where}：要寫理由')
+            return
+        target = CONSTANT.fullmatch(rest)
+        if target is None:
+            self.error(line, f'{where}：要寫成 常數 <檔>#<名稱>')
+        elif ranged:
+            self.error(line, f'{where}：是一段範圍，一個常數對不上兩個數字，分開寫')
+        else:
+            try:
+                _compare(number, unit, target['name'], self.repo.constant(self.doc, target['path'], target['name']))
+            except Mismatch as error:
+                self.error(line, f'{where}：{error}')
+
+    def numbers(self, number: int, line: str) -> None:
+        used: set[int] = set()
+        for quantity in _quantities(number, line):
+            trail = MARKS.match(line, quantity.end)
+            assert trail is not None
+            marks = list(MARK.finditer(line, trail.start('marks'), trail.end('marks')))
+            if not marks:
+                self.error(number, f'「{quantity.shown}」沒有標出處：緊接著寫 <!-- 常數 <檔>#<名稱> -->、<!-- 量測 --> 或 <!-- 無常數 <理由> -->')
+            ranged = RANGE.search(line, 0, quantity.start) is not None
+            for mark in marks:
+                used.add(mark.start())
+                self.mark(number, mark, quantity.number, quantity.unit, ranged)
+        for written in CHINESE_QUANTITY.finditer(COMMENT.sub('\0', line)):
+            self.error(number, f'「{written.group()}」改用阿拉伯數字寫，才查得到')
+        for mark in MARK.finditer(line):
+            if mark.start() in used:
+                continue
+            count = COUNT.search(COMMENT.sub('', line[: mark.start()]))
+            if count is None:
+                self.error(number, f'標記「{mark["kind"]}{mark["rest"]}」前面沒有緊接著的數字')
+            else:
+                self.mark(number, mark, count['number'], None, False)
+
+    def references(self, number: int, line: str) -> None:
+        for match in LINE_NUMBER.finditer(line):
+            path = re.sub(r'^(?:\.\.?/)+', '', posixpath.normpath(match['path']))
+            if not path.startswith('references/'):
+                self.error(number, f'「{match.group()}」用行號指到自己的程式，改寫 `<檔>#<符號>`')
+        text = COMMENT.sub(lambda match: '\0' * len(match.group()), line)
+        for pattern in SYMBOL_REFERENCES:
+            for match in pattern.finditer(text):
+                if match['path'].startswith('references/'):
+                    continue
+                for symbol in match['names'].replace('`', ' ').replace('、', ' ').split():
+                    if symbol.endswith(LANGUAGES):
+                        continue
+                    self.counts['符號'] += 1
+                    try:
+                        self.repo.check_symbol(self.doc, match['path'], symbol)
+                    except Mismatch as error:
+                        self.error(number, f'「{match.group()}」：{error}')
+
+    def run(self, source: str) -> list[str]:
+        lines = source.splitlines()
+        i = 0
+        fence: str | None = None
+        fenced: list[Quantity] = []
+        while i < len(lines):
+            number, line = i + 1, lines[i]
+            i += 1
+            self.references(number, line)
+            opened = FENCE.match(line)
+            if fence is None:
+                if opened is None:
+                    self.numbers(number, line)
+                else:
+                    fence, fenced = opened[1], []
+                continue
+            if opened is None or not opened[1].startswith(fence) or line.strip() != opened[1]:
+                fenced += _quantities(number, line)
+                continue
+            fence = None
+            marks: list[tuple[int, re.Match[str]]] = []
+            while fenced and i < len(lines) and MARK.search(lines[i]) and not COMMENT.sub('', lines[i]).strip():
+                marks += [(i + 1, mark) for mark in MARK.finditer(lines[i])]
+                i += 1
+            if len(marks) != len(fenced):
+                shown = '、'.join(quantity.shown for quantity in fenced)
+                self.error(number, f'上面的程式碼區塊有 {len(fenced)} 個帶單位的數字（{shown}），下一行起的標記有 {len(marks)} 個，要照順序一對一')
+                continue
+            for quantity, (where, mark) in zip(fenced, marks):
+                self.mark(where, mark, quantity.number, quantity.unit, False)
+        if fence is not None:
+            self.error(len(lines), '程式碼區塊沒有收尾')
+        return self.errors
+
+
+def main() -> int:
+    repo = Repo(ROOT, tracked(ROOT))
+    failed = False
+    for doc in DOCS:
+        checker = Checker(repo, doc)
+        for error in checker.run(repo.text(doc)):
+            failed = True
+            print(f'::error::{doc}：{error}')
+        print(f'{doc}：' + '、'.join(f'{kind} {count} 處' for kind, count in checker.counts.items()))
+    return int(failed)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -58,7 +58,7 @@
 | --- | --- | --- | --- |
 | FM-D1 文件描述與程式碼不符，agent 照錯誤的描述做設計 | 是 | 文件的位置決定種類：現況、設計、決策與紀錄分開放，由 `check_docs_layout.py` 檢查 | 已建 |
 | | | 內核語意文件的「已合併」「設計」標記指向程式符號，由 `check_doc_anchors.py` 檢查 | 已建 |
-| | | 「是什麼」只寫在程式旁邊，文件只寫「為什麼」 | 計畫 |
+| | | 內核語意文件與 `sandbox-spawner` 的 README 指到自己的程式寫符號、不寫行號，帶單位的數字標出處並跟常數比，由 `check_doc_facts.py` 檢查 | 已建 |
 | FM-D2 引用的參考實作錯誤或過時 | 是 | 引用 Cordis、rutis 的檔案與行號要在固定的版本裡存在，索引與文件寫的版本要一致，由 `check_reference_citations.py` 檢查；那幾行撐不撐得起說法，仍靠審查 | 已建 |
 | FM-D3 實作偏離決策，卻沒有登記 | 是 | 沒有自動檢查，靠審查：第四節的 `REQ-deviation-inline` | 沒有護欄 |
 
@@ -146,6 +146,8 @@ FM-I8 的第二個視角是「組合行程寫進磁碟後才發一次性執行�
 1. **同一事實只寫一處**：「是什麼」寫在程式旁邊（常數、模組註解），文件只寫「為什麼」並連結。
 2. **用符號取代行號**：引用程式時寫函式、型別或常數的名稱，不寫行號。
 3. **狀態由程式碼決定**：「已合併」「設計」這類標記指向程式符號。`docs/internals/kernel-semantics.md` 由 `check_doc_anchors.py` 檢查，指到的符號不見了就紅。
+
+第 1、2 件在 `docs/internals/kernel-semantics.md` 與 `harness/native/sandbox-spawner/README.md` 由 [`check_doc_facts.py`](../../.github/scripts/check_doc_facts.py) 檢查：用行號指到自己的程式、帶大小或時間單位的數字沒標出處、標的常數算出來跟文件不同，都會紅。標記怎麼寫見它的檔頭。純文字描述的行為寫錯，它看不到，靠審查。
 
 描述「未來狀態」的文件修改，和實作它的程式碼放在同一個 PR，不能提早。
 
