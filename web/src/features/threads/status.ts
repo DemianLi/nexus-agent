@@ -1,4 +1,4 @@
-import type { Event, ThreadFeedFrame, ThreadSummary } from '@nexus/wire';
+import type { Event, PendingInput, ThreadFeedFrame, ThreadSummary } from '@nexus/wire';
 import { emptyConversation, reduceConversation } from '@nexus/wire';
 
 import { isPlanReview } from '@/features/plan';
@@ -11,7 +11,7 @@ import { isPlanReview } from '@/features/plan';
  * - **在跑**：起點是列表（`reconcileStatus`），之後照全域下行的 `status` 翻。列表回來時先前不知道的**安靜寫入**，
  *   知道而不同的**當成一次翻轉**——所以也可能記下一筆「跑完沒看」。
  * - **等人回答**：全域下行的 `input-requested`／`input-withdrawn`，按 thread、按 `interruptId` 記。同一顆再來一次
- *   後到的蓋過先到的。一條 thread 同時掛好幾顆時照 dsh 的優先序取一顆：結果不明 3 ＞ 計劃審核 2 ＞ 提問 1 ＞ 核准 0。
+ *   後到的蓋過先到的。一條 thread 同時掛好幾顆時取一顆：結果不明 3（我們的，排最前）＞ 其後照 dsh 的優先序：計劃審核 2 ＞ 提問 1 ＞ 核准 0。
  *   **每次接上都整份清掉**（`connected`）：伺服器接上當下會把還掛著的全部補送一次，清掉的是斷線期間已經答掉的。
  * - **跑完沒看**（dsh 的 `completionUnread`，`observeRunning`）：從在跑翻成閒著、而且不是目前打開的那條，記一筆；
  *   列表回來之前連先前狀態都不知道的那次停下也算。那條再跑起來、被打開、或列表上已經沒有它時清掉。
@@ -123,6 +123,11 @@ export function initialThreadStatus(current: string): ThreadStatusState {
 export function pendingKindOf(event: Event): PendingKind | undefined {
   const pending = reduceConversation(emptyConversation(), event).pendings[0];
   if (pending === undefined) return undefined;
+  return waitingKindOf(pending);
+}
+
+/** 回傳型別不含 `undefined`：漏一種 `kind` 編不過。 */
+function waitingKindOf(pending: PendingInput): PendingKind {
   switch (pending.kind) {
     case 'approval':
       return 'approval';

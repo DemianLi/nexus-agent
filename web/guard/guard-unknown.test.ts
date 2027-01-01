@@ -44,7 +44,7 @@ describe.each(SIZES)('結果不明的面板：$name', ({ name: size, theme, view
     const { overflow, heights } = await page.evaluate(() => {
       const panel = document.querySelector('[data-slot="pending-panel"]')!;
       // 外框卡自己的 `scrollWidth` 量不得：邊框光的裝飾層比卡寬（核准卡也一樣）。量內容有沒有超出卡，與裡面的捲動區。
-      const edge = panel.getBoundingClientRect().right;
+      const { left, right } = panel.getBoundingClientRect();
       const inner = [...panel.querySelectorAll('*')];
       return {
         overflow: [
@@ -52,7 +52,9 @@ describe.each(SIZES)('結果不明的面板：$name', ({ name: size, theme, view
           ...inner
             .filter(
               (el) =>
-                el.getBoundingClientRect().right > edge + 0.5 ||
+                (el.getClientRects().length > 0 &&
+                  (el.getBoundingClientRect().right > right + 0.5 ||
+                    el.getBoundingClientRect().left < left - 0.5)) ||
                 (getComputedStyle(el).overflowX !== 'visible' &&
                   el.clientWidth > 1 &&
                   el.scrollWidth > el.clientWidth),

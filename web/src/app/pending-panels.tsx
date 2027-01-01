@@ -44,6 +44,7 @@ export function renderPendingPanel(
     case 'unknown_outcome':
       return (
         <UnknownOutcomeCard
+          // 換手淡出的 150ms 之外，同一題的選擇也不帶到下一題。
           key={pending.question}
           pending={pending}
           busy={!conversation.connected}

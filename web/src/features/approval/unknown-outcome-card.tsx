@@ -137,8 +137,7 @@ export function UnknownOutcomeCard({
       })),
       () => setElsewhere(true),
     );
-    // 收下的那一種不解鎖：卡馬上要收掉。
-    if (failed === undefined) return;
+    // 收下的也解鎖：同一題可能在換手之前又掛上來，這張卡沒換掉。
     inFlight.current = false;
     setSending(false);
     setError(failed);
@@ -214,7 +213,7 @@ export function UnknownOutcomeCard({
       </Surface>
       {(elsewhere || sending || error !== undefined) && (
         <div className="px-3 pt-2 text-body">
-          {elsewhere && <p>{ANSWERED_ELSEWHERE_TEXT}</p>}
+          {elsewhere && error !== ANSWERED_ELSEWHERE_TEXT && <p>{ANSWERED_ELSEWHERE_TEXT}</p>}
           {sending && <p>送出中…</p>}
           {error !== undefined && (
             <p role="alert" className="text-destructive wrap-anywhere">

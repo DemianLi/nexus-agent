@@ -23,7 +23,7 @@ export function unknownOutcomePayloadSchema(object: typeof z.strictObject) {
     object({
       ...call,
       /** 毫秒時間戳。 */
-      time: z.number(),
+      time: z.number().int().min(0).max(8.64e15),
       /** 錯誤碼；沒有這一格就是沒有結果。 */
       code: z.string().optional(),
       /** 哪個子代理做的；主對話自己的沒有。 */

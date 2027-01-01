@@ -6,7 +6,7 @@
  * - **同時只一個面板、先來先處理**：畫 `pendings` 的第一顆；面板名稱帶跨面板進度「（1／2）」。
  * - **待決由名稱列講**（#3035 結論 D）：看得到的是縮寫（`pendingHead`：種類，核准再接工具名標籤與「・子代理」，最後是進度），
  *   `aria-label` 是狀態列唸的那一句全句（`pendingLabel`），狀態列在待決時只給讀屏。
- * - **是不是同一張卡看中斷 id 加種類**：同一個 id 換了種類，照換一張卡處理。
+ * - **是不是同一張卡看中斷 id 加種類**：同一個 id 換了種類、或結果不明換了下一題，照換一張卡處理。
  * - **焦點只在本來會丟掉時才搬**，判斷只寫在這裡：焦點在這一區裡（輸入框要被藏起來、上一張面板被拿掉）或已經掉到
  *   body 時才搬；人在別處看工具卡就不搶，由狀態列唸面板 `aria-label` 那一句。搬到面板時落在面板宣告的位置（`data-pending-focus`，
  *   ⑨ 的當前題），沒有就落在面板本身（`tabIndex=-1`，核准面板不落在按鈕上）；面板收掉時到下一張或回輸入框。
@@ -33,9 +33,12 @@ const SWAP_OUT_MS = 150;
 
 const COMPOSER = 'composer';
 
-/** 是不是同一張卡：中斷 id 加種類。同一次呼叫的兩種問題共用一個中斷 id（#4789）。 */
+/**
+ * 是不是同一張卡：中斷 id 加種類（同一次呼叫的兩種問題共用一個中斷 id，#4789）；結果不明的下一題也共用，再加問題編號。
+ */
 function panelKey(pending: PendingInput): string {
-  return `${pending.kind}:${pending.interruptId}`;
+  const base = `${pending.kind}:${pending.interruptId}`;
+  return pending.kind === 'unknown_outcome' ? `${base}:${pending.question}` : base;
 }
 
 export function PendingSwap({
