@@ -62,6 +62,41 @@ describe('stderr 尾段', () => {
     }
   });
 
+  it('尾端的半個值遮掉：切在值的每一個位置，讀到 EOF 前後都一樣', () => {
+    for (let seen = 1; seen <= SECRET.length; seen += 1) {
+      const tail = fed([SECRET], [`x ${SECRET.slice(0, seen)}`]);
+      expect(tail.text(), `${seen} 個位元組，還沒 EOF`).toBe('x ***');
+      tail.finish();
+      expect(tail.text(), `${seen} 個位元組，EOF 之後`).toBe('x ***');
+    }
+  });
+
+  it('尾端的半個值疊在完整的值上也整段遮掉：切在哪裡、分幾次讀到都一樣', () => {
+    const value = 'FAKE-tail-FAKE';
+    const twice = 'x FAKE-tail-FAKE-tail-FAKE';
+    for (let end = 2 + value.length; end <= twice.length; end += 1) {
+      for (let cut = 0; cut < end; cut += 1) {
+        const tail = fed([value], [twice.slice(0, cut), twice.slice(cut, end)]);
+        expect(tail.text(), `${end} 個位元組，分在 ${cut}`).toBe('x ***');
+        tail.finish();
+        expect(tail.text(), `${end} 個位元組，分在 ${cut}，EOF 之後`).toBe('x ***');
+      }
+    }
+  });
+
+  it('遮過的值後面一次只來一個位元組，還是同一段', () => {
+    const value = '密碼密碼密碼密碼';
+    const more = Buffer.from('密碼密碼');
+    for (let n = 0; n <= more.length; n += 1) {
+      const tail = fed([value], [`pw=${value}`]);
+      for (const byte of more.subarray(0, n)) {
+        tail.push(Buffer.of(byte));
+        tail.push(Buffer.alloc(0));
+      }
+      expect(tail.text(), `多 ${n} 個位元組`).toBe('pw=***');
+    }
+  });
+
   it('值被尾段上限切開也不留半截原文', () => {
     for (let pad = 0; pad < SECRET.length + 2; pad += 1) {
       const tail = fed([SECRET], [`${SECRET}${'x'.repeat(MAX_BYTES - pad)}\n`]);
@@ -172,6 +207,23 @@ describe('openClient 的 stdio：stderr 只留遮過的尾段，寫進日誌', (
     expect(line).toContain('fatal: cannot start env=*** plain=*** arg=*** short=-y');
     for (const raw of [SECRET, ARG_SECRET, 'env-plain-long-1']) expect(line).not.toContain(raw);
   });
+
+  it('憑證寫到一半就結束：切在值的每一個位置，日誌都不留任何一段', async () => {
+    await Promise.all(
+      Array.from({ length: SECRET.length }, async (_, n) => {
+        const logged: string[] = [];
+        await openClient(
+          stdioConfig(`printf 'died %.${n + 1}s' "$FAKE_SECRET" >&2; exit 3`),
+          new Map(),
+          () => {},
+          undefined,
+          (line) => logged.push(line),
+        ).catch(() => undefined);
+        const line = logged.find((entry) => entry.includes('died'));
+        expect(line, `寫了 ${n + 1} 個位元組：${JSON.stringify(logged)}`).toContain('"died ***"');
+      }),
+    );
+  }, 20_000);
 
   it('一直寫 stderr 不會卡住握手；連上之後掛掉，日誌只帶上限內、遮過的尾段', async () => {
     const logged: string[] = [];
