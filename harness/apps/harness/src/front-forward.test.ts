@@ -173,6 +173,44 @@ describe('FrontForwarder', () => {
     await closed;
   });
 
+  it.each([
+    ['forget 只切掉那個 socket 上轉送中的', false],
+    ['close 切掉全部轉送中的', true],
+  ])('%s', async (_name, all) => {
+    const streaming = () =>
+      upstream((_request, response) => {
+        response.writeHead(200, { 'content-type': 'text/event-stream' });
+        response.write('data: 1\n\n');
+        pushes.push(() => void response.write('data: 2\n\n'));
+      });
+    const pushes: (() => void)[] = [];
+    const subject = forwarder();
+    const open = async (socketPath: string) => {
+      const response = await subject.forward(
+        new Request('http://localhost/threads/t/stream'),
+        socketPath,
+      );
+      const reader = response.body!.getReader();
+      await reader.read();
+      return reader;
+    };
+    const goneSocket = await streaming();
+    // 同一個 socket 開兩條：每一條都要切，不是只切最後一條。
+    const gone = [await open(goneSocket), await open(goneSocket)];
+    const other = await open(await streaming());
+
+    if (all) subject.close();
+    else subject.forget(goneSocket);
+
+    for (const reader of gone) await expect(reader.read()).rejects.toThrow();
+    if (all) {
+      await expect(other.read()).rejects.toThrow();
+      return;
+    }
+    pushes.at(-1)!();
+    expect(new TextDecoder().decode((await other.read()).value)).toBe('data: 2\n\n');
+  });
+
   it('連不上就拋，呼叫端當成行程不在', async () => {
     await expect(
       forwarder().forward(
