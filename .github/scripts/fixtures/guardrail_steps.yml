@@ -18,6 +18,17 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           FORCE_FULL: ${{ inputs.full }}
         run: python3 .github/scripts/plan_ci.py plan
+      - name: 計算分歧點
+        id: base
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: echo "sha=$(git merge-base "origin/$BASE_REF" HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Rust crate 新版本的發布年齡
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+        run: python3 .github/scripts/check_crate_age.py "$BASE_SHA"
       - name: 有沒有改到護欄規範
         id: guardrails
         run: |

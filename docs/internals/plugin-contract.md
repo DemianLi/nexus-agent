@@ -92,7 +92,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
 | `config` | zod `strictObject`；未知鍵讓載入失敗是登記過的偏離 |
 | `reload` | `{ code, config }`，見下 |
 | `capabilities` | 子行程、網路、檔案系統等特權；這一刀只驗它在場，「不宣告就不給」另開一張 |
-| `hooks` | 選填，只有 `contract: 'v2'` 能寫。這顆插件在 handle 與逐條 thread 上登記的 hook 與訂閱事件的輸入輸出 schema，用 `@nexus/sdk/v2` 的 `defineHooks` 取 `hooks.ts` 裡的那一份，不自己寫。接了沒宣告的、宣告的不是 `hooks.ts` 那一份的，新一致性套件的 `hooks-schema` 格紅。**宣告的後果**：宣告了擋得住或藏得掉工具呼叫的接法（`hooks.ts` 的 `HOOK_RESTRICTS`：`tools:gate`、`thread:gate`、`tools:gateRules`、`thread:admit`、`thread:tools/execute`、`tools/pre-execute`、`tools/execute`），這一列沒停用、卻沒掛好時對話不開，原因指名這一列，每種模式都一樣：manifest 不合格、`apply` 拋錯、版本不合，或它要的提供者不在（清單上沒有、停用了、自己也掉了）。組 thread 時才掉的，只有組合模式不開；`single` 與沒帶 `--composition` 的 CLI 只少那一列、對話照開。serve 啟動時不因此停下，只有對話開不了；CLI 起不來。模組載不進來的（讀不出 `hooks`）、插件名佔用了 `session-persistence` 的與設定驗不過的照原規則：不在必掛名單上的只掉那一列、對話照開。出貨的 `mcp` 另有一個例外：`failOnStartupError: true` 而 server 起不來（連不上、逾時、憑證或沙箱包不起來、列不出工具）時只掉那一列、對話照開；server 活著而註冊不上（撞名、登記閘門）照樣不開（`harness/apps/harness/src/plugin-config.ts` 的 `dropsWithoutClosing`），部署方的插件沒有。沒照規定宣告的插件執行期認不出來 |
+| `hooks` | 選填，只有 `contract: 'v2'` 能寫。這顆插件在 handle 與逐條 thread 上登記的 hook 與訂閱事件的輸入輸出 schema，用 `@nexus/sdk/v2` 的 `defineHooks` 取 `hooks.ts` 裡的那一份，不自己寫。接了沒宣告的、宣告的不是 `hooks.ts` 那一份的，新一致性套件的 `hooks-schema` 格紅。**宣告的後果**：宣告了擋得住或藏得掉工具呼叫的接法（`hooks.ts` 的 `HOOK_RESTRICTS`：`tools:gate`、`thread:gate`、`tools:gateRules`、`thread:admit`、`thread:tools/execute`、`tools/pre-execute`、`tools/execute`），這一列沒停用、卻沒掛好時對話不開，原因指名這一列，每種模式都一樣：manifest 不合格、`apply` 拋錯、版本不合，或它要的提供者不在（清單上沒有、停用了、自己也掉了）。組 thread 時才掉的也一樣（來源拋錯、工具名撞到基座保留的名字）。serve 啟動時不因此停下，只有對話開不了；CLI 起不來。模組載不進來的（讀不出 `hooks`）、插件名佔用了 `session-persistence` 的與設定驗不過的照原規則：不在必掛名單上的只掉那一列、對話照開。出貨的 `mcp` 另有一個例外：`failOnStartupError: true` 而 server 起不來（連不上、逾時、憑證或沙箱包不起來、列不出工具）時只掉那一列、對話照開；server 活著而註冊不上（撞名、登記閘門）照樣不開（`harness/apps/harness/src/plugin-config.ts` 的 `dropsWithoutClosing`），部署方的插件沒有。沒照規定宣告的插件執行期認不出來 |
 
 **「必填」的意思是鍵要在。** `provides: []` 合法：`echo` 不提供任何服務也不要任何特權。
 
@@ -151,7 +151,8 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
 - `apply` 裡當場拋的（例如沒授權拿閘門）仍整份退回；兩個插件提供同名服務也仍由內核整份退回。
 - **提供者換設定、換模組或換列名**：直接或間接綁著它的列（選配依賴也算）設定沒變也跟著重掛，先用新的提供者試掛，全部掛得起來才一起換。選配依賴它的列等新的提供者起來才試掛，不會先不帶它掛一次。新的提供者版本不在某一列 `consumes` 的範圍時，對那一列等於拿掉（見下面〈提供者從清單拿掉〉）：只少它與依賴它的列，其餘照換；那一列自己這次也改了設定或是新加的，仍整份退回。有一列掛失敗就整份退回，那一條新對話開不了，原因指名掛失敗的那一列（不一定是被改的提供者）；已經開著的對話不受影響，改回好設定之後再開的對話就完整，不用重啟。這只在同一個組合行程看過換之前的那一份時成立（macOS 原生 `serve`）。
 - **新舊兩份會同時起著**：換設定的列與跟著重掛的列，新的 `apply` 完、整份切換之後舊的才收。工具名、命令名、閘門與服務不會自己撞自己（接手照上面的規則），會話的寫鎖由對話行程握著、不在列上。插件自己在 `apply` 裡獨占的東西（檔案鎖、固定的埠）會跟自己的舊一份撞，那樣每次換提供者都會整份退回，所以不要在 `apply` 裡獨占。
-- **提供者從清單拿掉**：依賴它的列（隔一層的也是）掉在 `requires`、講明缺哪個服務，其餘照常，同一次有別的提供者改壞也不拿它們去試；加回提供者就接上，不用重啟。這只在同一個組合行程看過提供者在的那一份時成立（macOS 原生 `serve`）。Linux 的 `per-thread` 每條對話各有一個組合行程，每一條都是第一次送：拿掉提供者（好的也一樣），之後每條新對話都開不了，要加回，或把依賴它的列一起停用。提供者早就不在清單上時，新加、改了設定或重啟後第一次送的列缺它，也是整份退回（見 [`kernel-semantics.md`](kernel-semantics.md) 第 6 節）。
+- **提供者從清單拿掉**：依賴它的列（隔一層的也是）掉在 `requires`、講明缺哪個服務，其餘照常，同一次有別的提供者改壞也不拿它們去試；加回提供者，下一條新對話就接上，不用重啟。只看這一份清單上有沒有列宣告提供它，不看它是不是剛剛才拿掉，所以 Linux 的 `per-thread`（每條對話各有一個組合行程、每一條都是第一次送）與 macOS 原生 `serve` 少掉的列一樣，從來沒有人提供、服務名打錯的也一樣。提供者在送進內核之前就掉了（模組載不進來、設定驗不過、內核不收）也算沒有人提供。有列提供卻綁不上的（版本不合、掛失敗、兩列提供同名服務），與必要依賴繞成一圈的，仍整份退回。少掉的是必掛的列或限制類的列時，對話不開。細則見 [`kernel-semantics.md`](kernel-semantics.md) 第 6 節。
+- **少掉的列講在哪裡**：`serve` 的日誌用 `[清單]` 開頭的一行指名列與缺的服務，同一件事不每條對話重講，好了之後又缺才再講。`per-thread` 由對話行程把內核的結果交給前台講；前台自己也重讀清單，兩邊用「列 id 加服務名」去重（`row-gaps.ts`）。內核不收的列只有對話行程看得到，也講在這裡。原因原文不進這一行。
 - `apply` 回來之後才登記的東西不上樹。
 
 ## 帶型別的 token 與三角色

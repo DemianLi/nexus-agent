@@ -15,6 +15,7 @@ import { HOST_FORCED, startCliPair } from './cli-composition.js';
 import { ring, ringPatch } from './kernel-ring.fixture.js';
 import { BIN, pause } from './kernel-composition-testkit.js';
 import { createLeafRoot } from './leaf-root.js';
+import { serviceRowsPatch } from './service-rows.fixture.js';
 
 const CLI = fileURLToPath(new URL('./cli.ts', import.meta.url));
 const GRAPH_FIXTURE = fileURLToPath(new URL('./cli-module-graph.fixture.ts', import.meta.url));
@@ -165,6 +166,46 @@ describe.skipIf(BIN === undefined)('CLI 起組合行程加葉子這一對（#346
     expect(told).toHaveLength(1);
     expect(told[0]).toContain('ring-b 的選配依賴 ring-a.svc');
   }, 120_000);
+
+  it('清單上沒有提供者：對話照開，警告指名每一列與缺的服務（#4683）', async () => {
+    const home = await freshHome();
+    const patch = join(home, 'patch.yml');
+    const rows = [
+      { id: 'row-b', needs: ['a.svc'], provides: ['b.svc'] },
+      { id: 'row-c', needs: ['b.svc'] },
+    ];
+    writeFileSync(patch, serviceRowsPatch(home, rows));
+    const ran = await runOnce(home, ['--composition', '--patch', patch, '你好']);
+    expect(ran.code).toBe(0);
+    expect(ran.stdout).toContain('工具回來了，這條線是通的。');
+    expect(ran.stderr).toMatch(/row-b（[^\n]*缺服務 a\.svc/u);
+    expect(ran.stderr).toMatch(/row-c（[^\n]*缺服務 b\.svc/u);
+  }, 120_000);
+
+  it.each([
+    ['帶 --composition', ['--composition']],
+    ['不帶 --composition', []],
+  ])(
+    '擋得住工具的列組 thread 時才掉：起不來、指名那一列；不擋工具的照跑（%s）（#4683）',
+    async (_, flags) => {
+      for (const failsLate of ['source', 'reserved-tool'] as const) {
+        const home = await freshHome();
+        const patch = join(home, 'patch.yml');
+        writeFileSync(
+          patch,
+          serviceRowsPatch(home, [{ id: 'row-late', restricts: true, failsLate }]),
+        );
+        const refused = await runOnce(home, [...flags, '--patch', patch, '你好']);
+        expect(refused.code, failsLate).not.toBe(0);
+        expect(refused.stderr, failsLate).toMatch(/起不來[^]*row-late/u);
+        writeFileSync(patch, serviceRowsPatch(home, [{ id: 'row-late', failsLate }]));
+        const ran = await runOnce(home, [...flags, '--patch', patch, '你好']);
+        expect(ran.code, failsLate).toBe(0);
+        expect(ran.stderr, failsLate).toContain('row-late');
+      }
+    },
+    180_000,
+  );
 
   it('MCP header 的名稱不合法：對話行程的警告寫哪一台與原因，沒有名稱、沒有第幾個，對話照開', async () => {
     const home = await freshHome();

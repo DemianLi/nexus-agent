@@ -202,6 +202,8 @@ import {
 import { hostActor } from './plugin-change.js';
 import { createFailureRecorder, failedRowsOf } from './plugin-failure-recorder.js';
 import { describeKernelCut } from './plugin-host.js';
+import { RowGaps } from './row-gaps.js';
+import type { RowGap } from './row-gaps.js';
 import type { FailureRecorder } from './plugin-failure-recorder.js';
 import { PLUGIN_JOURNAL_FILE_NAME } from './plugin-journal.js';
 import { accountPolicyPlugin } from './settings/account-policy.js';
@@ -1285,7 +1287,7 @@ async function startServer(
     throw error;
   }
   failureRecorder.note(failedRowsOf(loaded.dropped, undefined), 'startup');
-  const optionalEntries = optionalEntriesOf(loaded, audit);
+  const optionalEntries = optionalEntriesOf(loaded, { ...audit, serveStartup: true });
   // **起動期解一次、往下傳一份**：這兩顆都有消費者跑在任何 agent 出生之前（冷讀清單、帳號簿），那時
   // 還沒有註冊表可以讀服務。標題那兩個數字也往下傳給寫標題的 pump，同一份值。理由與偏離登記見
   // `settings/startup.ts` 的檔頭。
@@ -1531,7 +1533,12 @@ async function startServer(
     options.front !== undefined || options.composition !== undefined ? 'per-thread' : 'single',
     startupSetting(plugins, processModelPlugin),
   );
+  const rowGaps = new RowGaps();
   const threadPluginList = createThreadPluginList({
+    ...(pluginFailureOutbox !== undefined && {
+      onGaps: (gaps: readonly RowGap[]) => pluginFailureOutbox.noteGaps(gaps),
+    }),
+    ...(options.front !== undefined && { toldGaps: rowGaps }),
     mcpDigestsOnDisk: () =>
       mcpDigestsOnDisk({
         serve: true,
@@ -1575,7 +1582,13 @@ async function startServer(
     threadPluginList.bindElsewhere(threadId, bindings, ask),
   );
   if (options.front !== undefined) {
-    wireFrontPluginFailures(options.front.pluginFailures, threadPluginList, failureRecorder, warn);
+    wireFrontPluginFailures(
+      options.front.pluginFailures,
+      threadPluginList,
+      failureRecorder,
+      warn,
+      rowGaps,
+    );
   }
   // 啟動那一份先寫下去（檔在 server 起來之前就在），摘要留到下面啟動那幾行印完再記，不插在網址前面。
   const startupSnapshot = threadPluginList.snapshot();
@@ -2362,11 +2375,9 @@ async function startServer(
         // 這一條組裝時必掛的列掉了：這條 thread 建不起來之前，先把那一筆記進紀錄（等鎖上限 2 秒）。
         if (error instanceof AssemblyDropError && assembledFrom !== undefined) {
           // 「新掉」同重讀那一支的判斷：上一次組裝或重讀還掛著、這一次掉了。
-          const fresh = threadPluginList.noteAssemblyFailure(error.dropped);
-          failureRecorder.note(
-            failedRowsOf(assemblyDropsOf(assembledFrom.loaded, error.dropped), fresh),
-            'thread-assembly',
-          );
+          const drops = assemblyDropsOf(assembledFrom.loaded, error.dropped);
+          const fresh = await threadPluginList.noteAssemblyFailure(assembledFrom, drops);
+          failureRecorder.note(failedRowsOf(drops, fresh), 'thread-assembly');
           await failureRecorder.flush();
         }
         await release().catch(() => {});

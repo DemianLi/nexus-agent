@@ -15,7 +15,8 @@ import { HARNESS_HOME_ENV } from './harness-home.js';
 import { changePlugin } from './plugin-change.js';
 import { loadDefaultPlugins } from './plugin-config.js';
 import type { LoadedPluginConfig } from './plugin-config.js';
-import { appendRaw } from './plugin-journal.fixture.js';
+import { appendRaw, seedHomePatch } from './plugin-journal.fixture.js';
+import type { PluginSnapshot } from './plugin-snapshot.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 import { createThreadPluginList } from './thread-plugin-list.js';
 import type { ThreadPluginList } from './thread-plugin-list.js';
@@ -23,23 +24,34 @@ import type { ThreadPluginList } from './thread-plugin-list.js';
 const { tempDir } = useTempDirs();
 type Stage = 'module' | 'config' | 'apply' | 'requires';
 
-async function reader(stage: Stage) {
+/** `stage` 是 `undefined`：不交代試組掉在哪一步。 */
+async function reader(
+  stage: Stage | undefined,
+  fatal?: true,
+  reread: (loaded: LoadedPluginConfig) => LoadedPluginConfig = (loaded) => loaded,
+) {
   const dir = tempDir('nexus-requires-retry-unit-');
   chmodSync(dir, 0o700);
   const env = { [HARNESS_HOME_ENV]: dir };
   const startup = await loadDefaultPlugins({ serve: true, env, warn: () => {} });
   const tripped = [...startup.plugins].find((entry) => startup.rows.get(entry)?.id === 'todo');
   if (tripped === undefined) throw new Error('啟動那一份沒有 todo 這一列');
+  const published: PluginSnapshot[] = [];
   const reading = createThreadPluginList({
-    load: (warn) => loadDefaultPlugins({ serve: true, env, warn }),
+    load: async (warn) => reread(await loadDefaultPlugins({ serve: true, env, warn })),
     startup,
     trialDropped: [tripped],
-    trialDrops: [{ id: 'todo', stage, message: '試組掉了' }],
+    ...(stage !== undefined && {
+      trialDrops: [{ id: 'todo', stage, message: '試組掉了', ...(fatal && { fatal }) }],
+    }),
     audit: { live: false },
     startupRead: [],
     log: () => {},
+    publishSnapshot: (snapshot) => void published.push(snapshot),
   });
-  return { reading, startup, env, dir };
+  /** 最近寫出去的快照說 `todo` 怎樣。 */
+  const saved = () => published.at(-1)?.rows.find(({ id }) => id === 'todo')?.saved.state;
+  return { reading, startup, env, dir, saved };
 }
 
 /** 這一份清單上 `todo` 那一列有沒有被標成「已知掉了、不組裝」。 */
@@ -79,6 +91,9 @@ describe('掉在 requires 的列：鍵帶「最新被接受的 seq」', () => {
     expect(second.loaded.acceptedSeq).toBe(seq);
     // 紀錄有新的被接受改動：這一條放行重試。
     expect(todoOff(second)).toBe(false);
+    // 這一條正要再試它，對照快照不先說它掉了。
+    const row = reading.snapshot(second).rows.find(({ id }) => id === 'todo');
+    expect(row?.saved).toMatchObject({ state: 'mounted' });
     // 重試又掉在 requires：用這一條讀到的 seq 記住。
     reading.noteDropped(second, [
       {
@@ -132,6 +147,120 @@ describe('掉在 requires 的列：鍵帶「最新被接受的 seq」', () => {
     expect(todoOff(await reading.read())).toBe(true);
     await accepted(env);
     expect(todoOff(await reading.read())).toBe(true);
+  });
+});
+
+it('啟動試組掉了、擋得住工具的列：每條都再組裝它，沒有組裝結果之前對照快照先說它掉了', async () => {
+  const { reading } = await reader('apply', true);
+  const list = await reading.read();
+  expect(todoOff(list)).toBe(false);
+  const row = reading.snapshot(list).rows.find(({ id }) => id === 'todo');
+  expect(row?.saved).toEqual({ state: 'dropped', dropStage: 'apply' });
+});
+
+it('啟動試組掉了、不擋工具的列：之後不再試它，對照快照說它掉了', async () => {
+  const { reading, saved } = await reader('apply');
+  expect(todoOff(await reading.read())).toBe(true);
+  expect(saved()).toBe('dropped');
+});
+
+it('沒交代試組掉在哪一步：當成不擋工具，之後不再試它', async () => {
+  const { reading, saved } = await reader(undefined);
+  expect(todoOff(await reading.read())).toBe(true);
+  expect(saved()).toBe('dropped');
+});
+
+it('清單上有認不出是哪一列的條目：快照照寫，其餘的列不受影響', async () => {
+  const { reading, saved } = await reader('apply', undefined, (loaded) => {
+    const [unnamed] = [...loaded.plugins].filter(
+      (entry) => loaded.rows.get(entry)?.id === 'skills',
+    );
+    return { ...loaded, rows: new Map([...loaded.rows].filter(([entry]) => entry !== unnamed)) };
+  });
+  await reading.read();
+  expect(saved()).toBe('dropped');
+});
+
+describe('擋得住工具的列沒有真的掛上過：對照快照繼續說它掉了', () => {
+  it('那一條的清單上它是停用的', async () => {
+    let off = true;
+    const { reading, saved } = await reader('apply', true, (loaded) => {
+      if (!off) return loaded;
+      const rows = new Map(loaded.rows);
+      const plugins = loaded.plugins.map((entry) => {
+        const row = loaded.rows.get(entry);
+        if (row?.id !== 'todo') return entry;
+        const disabled = { ...entry, disabled: true };
+        rows.set(disabled, row);
+        return disabled;
+      });
+      return { ...loaded, plugins, rows };
+    });
+    reading.noteDropped(await reading.read(), []);
+    off = false;
+    expect(todoOff(await reading.read())).toBe(false);
+    expect(saved()).toBe('dropped');
+  });
+
+  it('那一條組裝時它又掉了', async () => {
+    const { reading, saved, env } = await reader('requires', true);
+    const list = await reading.read();
+    reading.noteDropped(list, [
+      {
+        entry: todoEntry(list),
+        drop: { stage: 'requires', message: '又掉', origin: { id: 'todo' } },
+      },
+    ]);
+    await accepted(env);
+    expect(todoOff(await reading.read())).toBe(false);
+    expect(saved()).toBe('dropped');
+  });
+});
+
+describe('擋得住工具的列組裝失敗：對照快照講的是哪一份設定', () => {
+  const PATCH = '- id: todo\n  config:\n    allowParallelInProgress: false\n';
+  const FAILED = [
+    { id: 'todo', module: '@nexus/plugin-todo', stage: 'apply', message: 'x' },
+  ] as const;
+
+  it('同一份設定這次在讀清單時就掉了：講這一次掉在哪一步，不講試組那一次的', async () => {
+    const { reading } = await reader('apply', true, (loaded) => ({
+      ...loaded,
+      dropped: [
+        { id: 'todo', module: '@nexus/plugin-todo', stage: 'requires', message: '等不到 x' },
+      ],
+    }));
+    const list = await reading.read();
+    const row = reading.snapshot(list).rows.find(({ id }) => id === 'todo');
+    expect(row?.saved).toEqual({ state: 'dropped', dropStage: 'requires' });
+  });
+
+  it('拿著舊清單的那一條後來才失敗：快照仍講最近讀到的那一份', async () => {
+    const { reading, saved, dir } = await reader('apply', true);
+    const slow = await reading.read();
+    seedHomePatch(dir, PATCH);
+    const latest = await reading.read();
+    reading.noteDropped(latest, []);
+    await reading.noteAssemblyFailure(slow, FAILED);
+    expect(saved()).toBe('mounted');
+  });
+
+  it('還沒讀過清單就收到組裝結果：快照講交來的那一份', async () => {
+    const other = await reader('apply', true);
+    seedHomePatch(other.dir, PATCH);
+    const { reading, saved } = await reader('apply', true);
+    await reading.noteAssemblyFailure(await other.reading.read(), []);
+    expect(saved()).toBe('mounted');
+  });
+
+  it('改過設定仍然壞，之後同一份設定好了：拿掉的是那一份的記錄', async () => {
+    const { reading, saved, dir } = await reader('apply', true);
+    seedHomePatch(dir, PATCH);
+    await reading.noteAssemblyFailure(await reading.read(), FAILED);
+    expect(saved()).toBe('dropped');
+    reading.noteDropped(await reading.read(), []);
+    await reading.read();
+    expect(saved()).toBe('mounted');
   });
 });
 

@@ -29,7 +29,7 @@ permissions:
 # 兩種模式，都收斂成 required check `gate`（ruleset 綁的名稱，永遠不要改）。模式由 plan 依異動決定（.github/scripts/plan_ci.py）：
 #
 #   - 輕的：功能分支 → develop 的 PR。除了 sandbox-spawner、packed-install、composition-bin、test-light 與 e2e-single（看 plan 的 rust、pack、sharded、e2e_job），擋合併所需的檢查都在 plan 這一個 job 裡跑完：
-#       異動與格式檢查（PR 標題、升級指南、Markdown 連結、大檔等）、CI 腳本的測試、lockfile 新版本的發布年齡、
+#       異動與格式檢查（PR 標題、升級指南、Markdown 連結、大檔等）、CI 腳本的測試、lockfile 與 Rust crate 新版本的發布年齡、
 #       受影響套件的型別檢查（改到的與下游，讀 develop-cache.yml 存的快取）、異動檔的 format 與 lint、
 #       這次改到的測試檔、改到的原始檔同名的測試檔，加上 import 鏈上用到改動檔的測試檔（#3821）；改到重放快照的輸入（含 cordis(.serve).yml）時加跑快照測試（#1556）；
 #       動到 web 的 tsx、css 或顏色 token 的產生器時加跑 web 的設計護欄測試（#2757）；動到 web 的 ts、tsx 時加跑結構護欄測試（#2883）；
@@ -114,6 +114,22 @@ jobs:
           FORCE_FULL: ${{ inputs.full }}
         run: python3 .github/scripts/plan_ci.py plan
 
+      # lockfile 發布年齡檢查與輕的模式的快取拿「分歧點」當基準。
+      - name: 計算分歧點
+        id: base
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: echo "sha=$(git merge-base "origin/$BASE_REF" HEAD)" >> "$GITHUB_OUTPUT"
+
+      # `Cargo.lock` 新帶進的版本要發布滿 `minimumReleaseAge`（#4319），規則見腳本檔頭。兩種模式的 PR 都在這裡跑：別的 job 都等 plan，
+      # 護欄規範那一步也會編 Rust，所以排在它前面，太新的 crate 還沒下載就紅。沒有新版本就不發請求。
+      - name: Rust crate 新版本的發布年齡
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+        run: python3 .github/scripts/check_crate_age.py "$BASE_SHA"
+
       # 護欄規範的形式化檢查（docs/development/guardrails.md）：放在 plan 裡、不另起 job。改到規範、模型、工具、action 或釘住的 Rust 版本時跑，
       # 改到（含刪掉、改名）模型引用的檔時也跑，全跑時也跑。模型裡的路徑接在 `"` 或 `"code: ` 後面，所以拿這兩種去找。
       # 這一步紅了 plan 就不成功，gate 跟著紅；還沒建好或過期的計畫護欄不會讓它紅。
@@ -144,14 +160,6 @@ jobs:
       - name: Rust 相依的授權、來源與禁用清單
         if: inputs.full || steps.rust-deps.outputs.changed == 'true'
         run: python3 .github/scripts/check_cargo_deny.py policy
-
-      # lockfile 發布年齡檢查與輕的模式的快取拿「分歧點」當基準。
-      - name: 計算分歧點
-        id: base
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: echo "sha=$(git merge-base "origin/$BASE_REF" HEAD)" >> "$GITHUB_OUTPUT"
 
       # 全跑時 test-harness 四片要讀的耗時（#2093）：develop-cache.yml 替排隊合併合進來的 develop commit 每片各存一份，這裡只查鍵、不下載。PR 先找分歧點那一份，
       # 沒有（或不是 PR）就退回最近的一份；都沒有時（GitHub 會清掉 7 天沒人取的快取）四片退回 vitest 的雜湊切法。

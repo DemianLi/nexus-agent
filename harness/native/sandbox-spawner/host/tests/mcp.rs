@@ -257,8 +257,18 @@ mod pool {
         FailAs(Reason, &'static str),
         /// 失敗之前兩個級別的日誌各寫一行。
         FailLoudly(&'static str),
+        /// 像 `FailLoudly`，但錯誤級先多寫一行跟失敗原因無關的（前者）。
+        FailLoudlyBeside(&'static str, &'static str),
         /// 等 `Notify` 叫了才失敗。
         FailAfter(Arc<Notify>, &'static str),
+        /// 等 `Notify` 叫了才像 `FailLoudly` 那樣失敗。
+        FailLoudlyAfter(Arc<Notify>, &'static str),
+        /// 失敗，之後 `Notify` 叫了才在錯誤級寫一行 `late`。
+        FailThenLog(Arc<Notify>, &'static str),
+        /// 錯誤級先寫一行才連上；之後 `Notify` 叫了再寫一行 `late`。
+        UpLoudly(Arc<Notify>, &'static str),
+        /// 錯誤級先寫一行，再像 `Hang`。
+        HangLoudly(&'static str),
         /// 握手卡住，直到被丟下。
         Hang,
         /// 連得上，但 `close` 永遠不回。
@@ -327,6 +337,14 @@ mod pool {
         _alive: Alive,
     }
 
+    fn log_late(gate: Arc<Notify>, log: &Log) {
+        let log = log.clone();
+        tokio::spawn(async move {
+            gate.notified().await;
+            (log.error)("late");
+        });
+    }
+
     impl Connector for Fake {
         type Generation = FakeGeneration;
 
@@ -361,9 +379,34 @@ mod pool {
                     (log.error)(error);
                     return Err(ConnectError::new(Reason::Other, error));
                 }
+                Step::FailLoudlyBeside(beside, error) => {
+                    (log.error)(beside);
+                    (log.info)(error);
+                    (log.error)(error);
+                    return Err(ConnectError::new(Reason::Other, error));
+                }
                 Step::FailAfter(gate, error) => {
                     gate.notified().await;
                     return Err(ConnectError::new(Reason::Other, error));
+                }
+                Step::FailLoudlyAfter(gate, error) => {
+                    gate.notified().await;
+                    (log.info)(error);
+                    (log.error)(error);
+                    return Err(ConnectError::new(Reason::Other, error));
+                }
+                Step::FailThenLog(gate, error) => {
+                    log_late(gate, log);
+                    return Err(ConnectError::new(Reason::Other, error));
+                }
+                Step::UpLoudly(gate, error) => {
+                    (log.error)(error);
+                    log_late(gate, log);
+                    ONE_TOOL
+                }
+                Step::HangLoudly(error) => {
+                    (log.error)(error);
+                    std::future::pending().await
                 }
                 Step::Hang => std::future::pending().await,
             };
@@ -727,6 +770,308 @@ mod pool {
             .expect("再取用重新連一次");
         assert_eq!(again, "refused again");
         assert_eq!(fake.attempts(), 2);
+        pool.close().await;
+    }
+
+    /// 日誌裡「連線失敗」那一行，與帶尾段的錯誤那一行，各有幾行。
+    fn refusals(lines: &Mutex<Vec<String>>) -> [usize; 2] {
+        let lines = lines.lock().expect("鎖");
+        let count = |mark| {
+            let of_level = lines.iter().filter(|line| line.contains(mark));
+            of_level.filter(|line| line.contains("refused")).count()
+        };
+        [count("connection attempt failed: "), count("ERROR ")]
+    }
+
+    #[tokio::test]
+    async fn 反覆取用連不上而且要求失敗的_同一個原因隔一段時間才再記_換了原因就照記() {
+        let loud = Step::FailLoudly;
+        let fake = Fake::new([
+            loud("refused"),
+            // 這次真的寫出去的是別的行：`refused` 的時刻不能跟著往後推。
+            Step::FailLoudlyBeside("connection lost", "refused"),
+            loud("not refused"),
+            loud("not refused"),
+            loud("refused"),
+            loud("refused"),
+            loud("refused"),
+        ]);
+        let (pool, lines) = pool(&fake);
+        let pool = pool.repeating_logs_after(Duration::from_secs(1));
+        let s = server(json!({ "failOnStartupError": true }));
+        for (step, wait, expected) in [
+            ("第一次", 0, [1, 1]),
+            ("同一個原因", 600, [0, 0]),
+            ("換了原因", 0, [1, 1]),
+            ("換了的那個原因", 0, [0, 0]),
+            ("又換回來，剛才記過", 0, [0, 0]),
+            ("離第一次過了間隔，離上一次還沒", 600, [1, 1]),
+            ("重新記過之後", 0, [0, 0]),
+        ] {
+            tokio::time::sleep(Duration::from_millis(wait)).await;
+            assert!(pool.acquire(&s, true).await.is_err(), "{step}");
+            assert_eq!(refusals(&lines), expected, "{step}");
+            lines.lock().expect("鎖").clear();
+        }
+        pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn 取用先到期那一份後來才失敗的_同一個原因也只記一次_沒要求失敗的照舊每次記() {
+        for (required, expected) in [(true, 1), (false, 3)] {
+            let gate = Arc::new(Notify::new());
+            let slow = || Step::FailLoudlyAfter(Arc::clone(&gate), "refused");
+            let fake = Fake::new([slow(), slow(), slow()]);
+            let (log, lines) = logs();
+            let wait = Some(Duration::from_millis(20));
+            let pool = Pool::new(fake.clone(), Vec::new(), log, wait);
+            let s = server(json!({
+                "failOnStartupError": required,
+                "reconnect": { "initialDelayMs": 5, "maxDelayMs": 600_000, "maxAttempts": 2 },
+            }));
+            for round in 1..=3 {
+                let error = match pool.acquire(&s, true).await {
+                    Ok(acquired) => acquired.error,
+                    Err(error) => Some(error),
+                };
+                if round == 1 {
+                    let error = error.expect("取用先到期");
+                    assert!(error.contains("still connecting"), "{error}");
+                }
+                until("起了這一次", || fake.attempts() == round).await;
+                gate.notify_one();
+                until("這一次失敗了", || {
+                    let lines = lines.lock().expect("鎖");
+                    lines.iter().filter(|line| *line == "refused").count() == round
+                })
+                .await;
+                if required {
+                    until("放棄了", || {
+                        pool.connections()[0].status() == Status::GaveUp
+                    })
+                    .await;
+                }
+            }
+            assert_eq!(
+                refusals(&lines),
+                [expected; 2],
+                "要求失敗：{required}，{lines:?}"
+            );
+            pool.close().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn 放棄後的再試不寫日誌也不算記過_過了間隔的取用照記() {
+        let interval = Duration::from_millis(500);
+        let loud = (0..20).map(|_| Step::FailLoudly("refused"));
+        let fake = Fake::new([Step::Up(&["a"])].into_iter().chain(loud));
+        let (pool, lines) = pool(&fake);
+        let pool = pool.repeating_logs_after(interval);
+        let s = server(quick(json!({ "failOnStartupError": true })));
+        let errors = || {
+            let lines = lines.lock().expect("鎖");
+            lines.iter().filter(|line| *line == "ERROR refused").count()
+        };
+        let held = pool.acquire(&s, true).await.expect("取得到").shared;
+        let _in_use = held.hold();
+        held.current().expect("連著").lost();
+        until("放棄", || held.status() == Status::GaveUp).await;
+        let (logged, attempts, gave_up) = (errors(), fake.attempts(), std::time::Instant::now());
+        assert!(logged >= 1, "放棄之前記過");
+        until("放棄之後再試了一次", || {
+            fake.attempts() == attempts + 1
+        })
+        .await;
+        // 再試最快隔一秒，所以這次失敗時，放棄之前記的已經過期。
+        assert!(gave_up.elapsed() > interval);
+        assert_eq!(errors(), logged, "再試不寫");
+        assert!(pool.acquire(&s, true).await.is_err());
+        assert_eq!(errors(), logged + 1, "取用照記");
+        pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn 第一次失敗沒寫進日誌的不算記過_同一個原因之後寫了才算() {
+        let loud = || Step::FailLoudly("refused");
+        let fake = Fake::new([Step::Fail("refused"), loud(), loud()]);
+        let (pool, lines) = pool(&fake);
+        let s = server(json!({ "failOnStartupError": true }));
+        // 第一次只寫了「連線失敗」那一行，帶尾段的那一行不能跟著算記過。
+        for expected in [[1, 0], [1, 1], [1, 1]] {
+            assert!(pool.acquire(&s, true).await.is_err());
+            assert_eq!(refusals(&lines), expected, "{lines:?}");
+        }
+        pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn 反覆取用連不上而且要求失敗的_連上之後再斷_同一個原因照記() {
+        let loud = Step::FailLoudly;
+        let fake = Fake::new([loud("refused"), Step::Up(&["a"]), loud("refused")]);
+        let (pool, lines) = pool(&fake);
+        let s = server(json!({
+            "failOnStartupError": true,
+            "reconnect": { "initialDelayMs": 5, "maxDelayMs": 5 },
+        }));
+        assert!(pool.acquire(&s, true).await.is_err());
+        lines.lock().expect("鎖").clear();
+        let got = pool.acquire(&s, true).await.expect("連上了");
+        got.shared.current().expect("活著").lost();
+        until("斷線之後又連上", || fake.attempts() == 4).await;
+        let lines = lines.lock().expect("鎖").clone();
+        assert!(lines.contains(&"ERROR refused".to_string()), "{lines:?}");
+        pool.close().await;
+    }
+
+    fn count(lines: &Mutex<Vec<String>>, line: &str) -> usize {
+        let lines = lines.lock().expect("鎖");
+        lines.iter().filter(|logged| *logged == line).count()
+    }
+
+    #[tokio::test]
+    async fn 要求失敗的_新原因以舊原因開頭_兩行都照記_帶尾段的在前() {
+        let fake = Fake::new([
+            Step::FailLoudly("refused"),
+            Step::FailLoudly("refused: too"),
+        ]);
+        let (pool, lines) = pool(&fake);
+        let s = server(json!({ "failOnStartupError": true }));
+        for why in ["refused", "refused: too"] {
+            assert!(pool.acquire(&s, true).await.is_err());
+            assert_eq!(
+                std::mem::take(&mut *lines.lock().expect("鎖")),
+                [
+                    why.to_string(),
+                    format!("ERROR {why}"),
+                    format!("mcp-client(fake): connection attempt failed: {why}"),
+                ]
+            );
+        }
+        pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn 要求失敗的_失敗之後才到的錯誤行_跟那一次一起記或一起省() {
+        let gates = [(); 2].map(|()| Arc::new(Notify::new()));
+        let [first, second] = gates.clone();
+        let fake = Fake::new([
+            Step::FailThenLog(first, "refused"),
+            Step::FailThenLog(second, "refused"),
+            Step::FailLoudly("refused"),
+        ]);
+        let (pool, lines) = pool(&fake);
+        let s = server(json!({ "failOnStartupError": true }));
+        for (gate, step) in gates.iter().zip(["照記", "省掉"]) {
+            assert!(pool.acquire(&s, true).await.is_err());
+            gate.notify_one();
+            sleep_ms(50).await;
+            assert_eq!(count(&lines, "ERROR late"), 1, "{step}");
+        }
+        assert!(pool.acquire(&s, true).await.is_err());
+        assert_eq!(refusals(&lines), [1, 0], "晚到的那一行也算記過");
+        pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn 要求失敗的_連上的那一次_錯誤行都照記_跟記過的原因相同也一樣() {
+        let fail_first = server(json!({ "failOnStartupError": true }));
+        let retried = server(quick(json!({ "failOnStartupError": true })));
+        for after_giving_up in [false, true] {
+            let gate = Arc::new(Notify::new());
+            let up = Step::UpLoudly(Arc::clone(&gate), "refused");
+            let (pool, lines, _held) = if after_giving_up {
+                let (_, pool, lines, held) = given_up(&retried, [up]).await;
+                let in_use = held.hold();
+                until("再試連上", || held.status() == Status::Connected).await;
+                (pool, lines, Some(in_use))
+            } else {
+                let fake = Fake::new([Step::FailLoudly("refused"), up]);
+                let (pool, lines) = pool(&fake);
+                assert!(pool.acquire(&fail_first, true).await.is_err());
+                lines.lock().expect("鎖").clear();
+                pool.acquire(&fail_first, true).await.expect("連上了");
+                (Arc::new(pool), lines, None)
+            };
+            assert_eq!(
+                count(&lines, "ERROR refused"),
+                1,
+                "放棄之後：{after_giving_up}"
+            );
+            gate.notify_one();
+            until("之後的那一行", || count(&lines, "ERROR late") == 1).await;
+            pool.close().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn 要求失敗的_嘗試進行中停用_stdio_之後才失敗的照記一次_http_被丟下的不記() {
+        let policy = json!({ "initialDelayMs": 5, "maxDelayMs": 600_000, "maxAttempts": 1 });
+        let http = server(json!({ "failOnStartupError": true, "reconnect": policy }));
+        let mut stdio = http.clone();
+        stdio.connection = stdio_server().connection;
+        let gate = Arc::new(Notify::new());
+        let slow = Step::FailLoudlyAfter(Arc::clone(&gate), "refused");
+        for (s, step, expected) in [
+            (stdio, slow, [1, 1]),
+            (http, Step::HangLoudly("refused"), [0, 1]),
+        ] {
+            let fake = Fake::new([Step::Up(&["a"]), step, Step::FailLoudly("refused")]);
+            let (pool, lines) = pool(&fake);
+            let held = pool.acquire(&s, true).await.expect("取得到").shared;
+            held.current().expect("連著").lost();
+            until("正在重連", || fake.attempts() == 2).await;
+            held.disable().expect("停用");
+            sleep_ms(50).await;
+            gate.notify_one();
+            sleep_ms(50).await;
+            assert_eq!(count(&lines, "ERROR refused"), expected[0], "停用之後");
+            held.enable().expect("啟用");
+            until("同一個原因又失敗", || fake.attempts() == 3).await;
+            sleep_ms(50).await;
+            assert_eq!(count(&lines, "ERROR refused"), expected[1], "啟用之後");
+            pool.close().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn 要求失敗的_取用搭上靜默再試不記_下一次自己起的照記() {
+        let mut s = server(quick(json!({ "failOnStartupError": true })));
+        s.connection = stdio_server().connection;
+        let gate = Arc::new(Notify::new());
+        let steps = [
+            Step::FailLoudlyAfter(Arc::clone(&gate), "still refused"),
+            Step::FailLoudly("still refused"),
+        ];
+        let (fake, pool, lines, held) = given_up(&s, steps).await;
+        let _in_use = held.hold();
+        lines.lock().expect("鎖").clear();
+        until("再試", || fake.attempts() == 4).await;
+        let waiting = spawn_acquire(&pool, &s);
+        sleep_ms(50).await;
+        gate.notify_one();
+        assert!(waiting.await.expect("任務").is_err());
+        assert_eq!(refusals(&lines), [0, 0], "搭上的那一次");
+        assert!(pool.acquire(&s, true).await.is_err());
+        assert_eq!(fake.attempts(), 5, "自己起的");
+        assert_eq!(refusals(&lines), [1, 1]);
+        pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn 反覆取用連不上而且要求失敗的_池不留著每一份() {
+        let fake = Fake::new((0..20).map(|_| Step::Fail("refused")));
+        let (log, _) = logs();
+        // 池裡每一份都握著一份日誌。
+        let held = Arc::clone(&log.error);
+        let pool = Pool::new(fake.clone(), Vec::new(), log, None);
+        let empty = Arc::strong_count(&held);
+        let s = server(json!({ "failOnStartupError": true }));
+        for _ in 0..20 {
+            assert!(pool.acquire(&s, true).await.is_err());
+        }
+        assert_eq!(fake.attempts(), 20);
+        assert_eq!(Arc::strong_count(&held), empty);
         pool.close().await;
     }
 
@@ -1110,17 +1455,73 @@ mod pool {
     }
 
     #[tokio::test]
-    async fn fail_on_startup_error_第一次就失敗_每次記一行() {
-        let fake = Fake::new([Step::Fail("refused"), Step::Fail("refused")]);
+    async fn fail_on_startup_error_第一次就失敗_同一個原因隔一段時間才再記一行() {
+        let steps = ["refused", "refused", "refused too", "refused"];
+        let fake = Fake::new(steps.map(Step::Fail));
         let (pool, lines) = pool(&fake);
+        let pool = pool.repeating_logs_after(Duration::from_secs(1));
         let s = server(json!({ "failOnStartupError": true }));
-        for times in 1..=2 {
+        for (wait, expected) in [
+            (0, vec!["refused"]),
+            (0, vec![]),
+            (0, vec!["refused too"]),
+            (1000, vec!["refused"]),
+        ] {
+            sleep_ms(wait).await;
             assert!(pool.acquire(&s, true).await.is_err());
-            assert_eq!(
-                *lines.lock().expect("鎖"),
-                vec!["mcp-client(fake): connection attempt failed: refused"; times]
-            );
+            let logged = std::mem::take(&mut *lines.lock().expect("鎖"));
+            let expected = expected
+                .iter()
+                .map(|why| format!("mcp-client(fake): connection attempt failed: {why}"));
+            assert_eq!(logged, expected.collect::<Vec<_>>());
         }
+        pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn fail_on_startup_error_同一份留著_記過的不再記_過了間隔照記_原因照樣更新() {
+        let interval = Duration::from_secs(2);
+        let fails = (0..20).map(|_| Step::Fail("refused"));
+        let fake = Fake::new([Step::Up(&["a"])].into_iter().chain(fails));
+        let (pool, lines) = pool(&fake);
+        let pool = pool.repeating_logs_after(interval);
+        // 放棄之後不會自己再試，下面每一次失敗都是取用起的。
+        let s = server(json!({
+            "failOnStartupError": true,
+            "reconnect": { "initialDelayMs": 5, "maxDelayMs": 600_000, "maxAttempts": 1 },
+        }));
+        let held = pool.acquire(&s, true).await.expect("取得到").shared;
+        held.current().expect("連著").lost();
+        until("放棄", || held.status() == Status::GaveUp).await;
+        assert_eq!(refusals(&lines), [1, 0], "照退避重試的那一次");
+        let failed_at = || held.failure().expect("有原因").at;
+        for (wait, expected) in [(5, [1, 0]), (2000, [2, 0]), (5, [2, 0])] {
+            let before = failed_at();
+            sleep_ms(wait).await;
+            assert!(pool.acquire(&s, true).await.is_err());
+            assert_eq!(refusals(&lines), expected);
+            assert!(failed_at() > before, "沒寫日誌也更新");
+        }
+        pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn fail_on_startup_error_放棄之後再試_原因換回記過的不再記() {
+        let s = server(quick(json!({ "failOnStartupError": true })));
+        let auth = || Step::FailAs(Reason::Auth(Some(401)), "denied");
+        let refused = || Step::FailAs(Reason::Refused, "refused");
+        let steps = [auth(), refused(), auth(), Step::Hang];
+        let (fake, pool, lines, held) = given_up(&s, steps).await;
+        let _in_use = held.hold();
+        let logged = lines.lock().expect("鎖").len();
+        for attempts in 4..=7 {
+            until("再試了一次", || fake.attempts() == attempts).await;
+        }
+        // `refused` 在放棄之前照退避重試時記過。
+        assert_eq!(
+            lines.lock().expect("鎖")[logged..],
+            ["mcp-client(fake): connection attempt failed: denied"]
+        );
         pool.close().await;
     }
 

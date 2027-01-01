@@ -230,7 +230,7 @@
           "section": "dependencies"
         }
       ],
-      "version": "1.0.154",
+      "version": "1.0.157",
       "license": "MIT OR Apache-2.0",
       "repository": "https://github.com/serde-rs/json",
       "owner": "serde-rs",
