@@ -91,6 +91,21 @@ describe('折疊', () => {
     expect(appendAnswers(asked, 'i', [])).toBe(asked);
   });
 
+  it('別的 kind 帶著同樣三格：不畫成結果不明', () => {
+    const other = reduceConversation(emptyConversation(), {
+      type: 'event',
+      seq: 1,
+      method: 'input.requested',
+      params: {
+        namespace: [],
+        timestamp: 0,
+        data: { interrupt_id: 'i', payload: { ...FULL, kind: 'something_else' } },
+      },
+    } as Event);
+    expect(other.pendings).toEqual([]);
+    expect(other.status).toBe('failed');
+  });
+
   it('收掉一張、還有別張：照舊等人', () => {
     const two = {
       ...asked,

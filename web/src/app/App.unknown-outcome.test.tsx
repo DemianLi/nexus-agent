@@ -1,7 +1,7 @@
 /** `App` 的畫面測試：「上一次的結果不明」的面板（#4801）。後端還不會送這一種，frame 是手餵的。 */
 import type { Event, WireClient } from '@nexus/wire';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { App } from '@/app/App';
 import {
@@ -97,6 +97,13 @@ const gone = () =>
   waitFor(() => expect(screen.queryByRole('region', { name: LABEL })).toBeNull(), PANEL_WAIT);
 
 describe('「上一次的結果不明」的面板', () => {
+  // 要排第一：React 同一個元件的缺 key 警告整個行程只印一次。
+  it('好幾筆畫出來時 React 沒有缺 key 的警告', async () => {
+    const errors = vi.spyOn(console, 'error');
+    await open([unknownFrame(THREE)]);
+    expect(errors.mock.calls.filter((call) => String(call[0]).includes('key'))).toEqual([]);
+  });
+
   it('同一個工具：卡上有兩筆的工具名與參數、為什麼不明，後果照同工具寫', async () => {
     const { panel } = await open([unknownFrame()]);
     const old = within(panel).getByTestId('unknown-item');
