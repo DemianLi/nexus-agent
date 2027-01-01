@@ -39,6 +39,9 @@ export const MCP_CALL_METHOD = 'mcp_call';
 export const MCP_WATCH_METHOD = 'mcp_watch';
 export const MCP_RELEASE_METHOD = 'mcp_release';
 
+/** 橋暫停或太忙，`mcp_release` 送不出去時隔多久再送（毫秒）。 */
+const RELEASE_RETRY_MS = 50;
+
 const HOST_NOT_CONNECTED = '組合行程沒連上宿主';
 const HOST_WENT_AWAY = '宿主斷線';
 
@@ -90,6 +93,21 @@ function hostErrorOf(error: unknown): unknown {
   return error;
 }
 
+/** 放掉一個綁定。橋暫停或太忙就等一下再送，不然組合行程那邊一直佔著一個名額；別的錯是橋或綁定已經沒了。 */
+async function released(client: McpBridgeClient, binding: number): Promise<void> {
+  for (;;) {
+    try {
+      await client.call(MCP_RELEASE_METHOD, { binding });
+      return;
+    } catch (error: unknown) {
+      const later =
+        error instanceof PairSendError && (error.reason === 'busy' || error.reason === 'paused');
+      if (!later) return;
+      await new Promise((resolve) => setTimeout(resolve, RELEASE_RETRY_MS).unref());
+    }
+  }
+}
+
 function unsentForItsContent(error: unknown): boolean {
   return (
     (error instanceof PairSendError && error.reason === 'too_large') ||
@@ -110,6 +128,8 @@ export function createCompositionMcpLink(): CompositionMcpLink {
     connect = resolve;
   });
   const bindings = new Map<number, number>();
+  /** 最後一次放掉，照 server 名：同一台等它放完才開新的，不同時佔兩份。 */
+  const releasing = new Map<string, Promise<void>>();
   let nextId = 0;
 
   async function open(
@@ -125,6 +145,7 @@ export function createCompositionMcpLink(): CompositionMcpLink {
     const id = (nextId += 1);
     options.onId?.(id);
     const client = await connected;
+    await releasing.get(name);
     const { signal } = options;
     let opened: { readonly binding: number; readonly ready: Json };
     try {
@@ -144,7 +165,7 @@ export function createCompositionMcpLink(): CompositionMcpLink {
     const { binding } = opened;
     const release = () => {
       bindings.delete(id);
-      void client.call(MCP_RELEASE_METHOD, { binding }).catch(() => undefined);
+      releasing.set(name, released(client, binding));
     };
     if (signal?.aborted === true) {
       release();
@@ -171,7 +192,14 @@ export function createCompositionMcpLink(): CompositionMcpLink {
             onChunk: (state) => options.onChunk?.({ state: { hidden: state === 'hidden' } }),
           },
         )
-        .then(() => new HostCallError('host_lost', '組合行程那邊這個綁定結束了'), hostErrorOf)
+        .then(
+          () => new HostCallError('host_lost', '組合行程那邊這個綁定結束了'),
+          (error: unknown) => {
+            // watch 沒成立，綁定可能還在；放兩次不是錯。
+            release();
+            return hostErrorOf(error);
+          },
+        )
         .then((error) => {
           signal?.removeEventListener('abort', onAbort);
           bindings.delete(id);
