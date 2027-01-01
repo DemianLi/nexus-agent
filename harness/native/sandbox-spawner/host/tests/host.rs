@@ -18,6 +18,7 @@ use nexus_host::host_protocol::{
 };
 use nexus_host::json::{self, Value};
 use nexus_sandbox_spawner::protocol::frame;
+use nexus_sandbox_spawner::supervisor::sweep::read_member;
 use nexus_sandbox_spawner::supervisor_protocol::{HostCommand, HostReport, Role, PROTOCOL_VERSION};
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
@@ -3286,9 +3287,11 @@ done
             stat[stat.rfind(')')? + 1..].trim_start().chars().next()
         }
 
-        /// 不在了，或只剩殭屍：孤兒的收屍者在容器裡可能不收。
+        /// 不在了，或已經結束、等人收屍或正在被收：孤兒的收屍者在容器裡可能不收。
         fn is_gone(pid: i32) -> bool {
-            matches!(state_of(pid), None | Some('Z'))
+            read_member(pid)
+                .expect("讀行程狀態")
+                .is_none_or(|member| member.dead())
         }
 
         fn wait_gone(pid: i32) -> bool {

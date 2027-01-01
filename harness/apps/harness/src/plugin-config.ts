@@ -1748,6 +1748,8 @@ export interface LoadedPluginConfig {
    * `session-persistence` 那一列算提供 {@link KERNEL_DURABLE_HOST_SERVICES}：宿主只在它掛著時才提供。
    */
   readonly services: readonly RowServices[];
+  /** {@link services} 裡會送進內核的那幾列（`plugin-host.ts` 的 `kernelRowsToSend`）。 */
+  readonly kernelServices: readonly RowServices[];
 }
 
 /**
@@ -1995,6 +1997,8 @@ async function loadPluginConfigOnce(
     });
     return bound;
   });
+  const services = mounts.flatMap(servicesOf);
+  const sentIds = new Set(sent.map(({ row }) => row.id));
   return {
     plugins,
     dropped,
@@ -2007,7 +2011,8 @@ async function loadPluginConfigOnce(
     ids,
     layers: report,
     acceptedSeq,
-    services: mounts.flatMap(servicesOf),
+    services,
+    kernelServices: services.filter(({ id }) => sentIds.has(id)),
   };
 }
 
