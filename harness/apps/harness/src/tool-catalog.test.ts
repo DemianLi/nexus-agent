@@ -29,6 +29,8 @@ import {
   v2Tools,
   withPlainWording,
 } from './tool-catalog.js';
+import { BUILTIN_REPLAY } from './tool-replay.js';
+import type { ToolReplay } from '@nexus/tools';
 import type { PackageExpectation, PackageFacts } from './tool-catalog.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
@@ -147,6 +149,21 @@ describe('docs/reference/tool-catalog.md', () => {
     TIMEOUT,
   );
 
+  it(
+    '出貨的工具沒人標：產生目錄就拋，指名它',
+    async () => {
+      const table = BUILTIN_REPLAY as Record<string, ToolReplay>;
+      const saved = table['ls']!;
+      delete table['ls'];
+      try {
+        await expect(collectToolCatalog(root)).rejects.toThrow(/重做標示：ls。/u);
+      } finally {
+        table['ls'] = saved;
+      }
+    },
+    TIMEOUT,
+  );
+
   it('中文版每個工具的重做標示跟英文版一樣', () => {
     const marks = (path: string): readonly string[] => {
       let name = '';
@@ -200,6 +217,10 @@ describe('完整性檢查本身', () => {
     const tool = { name: 'shout', description: 'x', parameters: {} };
     expect(() => assertReplayMarked([{ ...tool, replay: 'never' }])).not.toThrow();
     expect(() => assertReplayMarked([tool])).toThrow(/shout/u);
+    const render = (each: object) =>
+      renderToolCatalog([{ source: 's', note: 'n', tools: [{ ...tool, ...each }] }]);
+    expect(render({ replay: 'never' })).toContain(`重做標示：${REPLAY_LABELS.never}`);
+    expect(render({})).not.toContain('重做標示：');
   });
 
   it('齊全時不拋', () => {

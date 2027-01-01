@@ -93,6 +93,7 @@ import {
 } from './subagent-model-selection.js';
 import type { DelegationBaseline, ModelSelectionConfig } from './subagent-model-selection.js';
 import type { BackgroundAgent, BackgroundSubagentControl } from './background-subagents.js';
+import { builtinTool } from './tool-replay.js';
 
 /** 模型看到的工具名。 */
 export const SUBAGENT_TOOL_NAME = 'subagent';
@@ -278,11 +279,13 @@ export class BackgroundDelegation {
           registry.middleware.use(this.#middleware(), { prepend: true });
           registry.prompt.section(PARALLEL_SECTION);
           // 只在 root：子代理不派子代理，也不該去列別人派的。
-          registry.tools.register(this.#listAgentsTool(), { rootOnly: true });
-          registry.tools.register(this.#interruptAgentTool(), { rootOnly: true });
+          registry.tools.register(builtinTool(this.#listAgentsTool()), { rootOnly: true });
+          registry.tools.register(builtinTool(this.#interruptAgentTool()), { rootOnly: true });
           // 只有這個會話有授權清單才註冊。
           if (this.#options.modelSelection !== undefined) {
-            registry.tools.register(this.#listSubagentModelsTool(), { rootOnly: true });
+            registry.tools.register(builtinTool(this.#listSubagentModelsTool()), {
+              rootOnly: true,
+            });
           }
           // `send_message` 不是 rootOnly：背景子代理要能往上傳訊。誰能傳給誰由工具本體按呼叫者身分判。
           registry.tools.register(this.#sendMessageTool());
