@@ -154,7 +154,7 @@ pub fn scrub(text: &str, secrets: &[String]) -> String {
 
 /// 一個值的比對樣式：把值逐字拆開，每個字各有幾種寫法（[`Glyph`]），文字要把每個字依序寫出來才算命中。
 ///
-/// 一種編碼器對整個值只用一種寫法，這裡不要求：每個字各自對得上就算，所以不必一種編碼器列一張表。
+/// 一種編碼器對整個值只用一種寫法。每個字各自對，所以不必一種編碼器列一張表；前後用不同寫法拼起來的多半也對得上，但不保證。
 /// JSON 每跳脫一層只會讓反斜線變多，反斜線因此只看個數。
 #[derive(Clone)]
 struct Pattern {
@@ -194,6 +194,8 @@ struct Letter {
     own: Own,
     /// 這個字本身，與它的 UTF-8 位元組被解讀錯一次、兩次的樣子。
     shown: Vec<Vec<Glyph>>,
+    /// 照原樣寫的對上了，就不會是別的寫法：沒有反斜線要數，也沒有別的寫法用同一個字元開頭。
+    sole: bool,
 }
 
 /// 值在一個字前面的反斜線。
@@ -414,6 +416,9 @@ impl Letter {
                 quoted: matches!(c, '"' | '/'),
                 ..own
             },
+            sole: own.escapes == 0
+                && c != '%'
+                && !shown[1..].iter().any(|text| text.starts_with(c)),
             shown: shown
                 .iter()
                 .map(|text| text.chars().map(Glyph::new).collect())
@@ -436,6 +441,10 @@ impl Letter {
 
     /// 從 `at` 起往右對這個字。
     fn after(&self, text: &[u8], at: usize, out: &mut Reach) {
+        let raw = self.shown[0][0].raw.as_bytes();
+        if self.sole && text[at..].starts_with(raw) {
+            return out.add(at + raw.len());
+        }
         for shown in &self.shown {
             // 照原樣寫的先看第一個位元組，對不上就不用細看。
             if let Some(&next) = text.get(at) {

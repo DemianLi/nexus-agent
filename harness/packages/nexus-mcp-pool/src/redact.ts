@@ -62,7 +62,7 @@ export function createRedactor(values: Iterable<string>): Redactor {
 /**
  * 一個值的比對樣式：把值逐字拆開，每個字各有幾種寫法（{@link Glyph}），文字要把每個字依序寫出來才算命中。
  *
- * 一種編碼器對整個值只用一種寫法，這裡不要求：每個字各自對得上就算，所以不必一種編碼器列一張表。
+ * 一種編碼器對整個值只用一種寫法。每個字各自對，所以不必一種編碼器列一張表；前後用不同寫法拼起來的多半也對得上，但不保證。
  * JSON 每跳脫一層只會讓反斜線變多，反斜線因此只看個數。
  */
 interface Pattern {
@@ -102,6 +102,8 @@ interface Letter {
   readonly bare: boolean;
   /** 這個字本身，與它的 UTF-8 位元組被解讀錯一次、兩次的樣子。 */
   readonly shown: readonly (readonly Glyph[])[];
+  /** 照原樣寫的對上了，就不會是別的寫法：沒有反斜線要數，也沒有別的寫法用同一個字元開頭。 */
+  readonly sole: boolean;
 }
 
 /** 值在一個字前面的反斜線。 */
@@ -175,8 +177,10 @@ function letterOf(char: string, before: Own, encodedOnly: boolean): Letter {
     }
   }
   const own = { ...before, quoted: char === '"' || char === '/' };
+  const others = [...shown].slice(1);
   return {
     own,
+    sole: own.escapes === 0 && char !== '%' && !others.some((text) => text.startsWith(char)),
     bare: isNone(own) && glyphOf(char).codes.length === 0,
     shown: Array.from(shown, (text) => Array.from(text, (glyph) => glyphOf(glyph, encodedOnly))),
   };
@@ -454,9 +458,9 @@ function mayStart(glyph: Glyph, text: string, at: number): boolean {
 /** 從每一個 `from` 往右再對一個字，回每一個可能停下的位置。 */
 function stepAfter(letter: Letter, text: string, from: readonly number[]): number[] {
   const raw = rawOf(letter);
-  // 照原樣寫的 ASCII 最常見，而且沒有別的寫法跟它同形。`%` 例外：它也是每一種百分號編碼的開頭。
-  const simple = letter.shown.length === 1 && letter.own.escapes === 0 && raw !== '%';
-  if (simple && from.length === 1 && text.startsWith(raw, from[0])) return [from[0]! + 1];
+  if (letter.sole && from.length === 1 && text.startsWith(raw, from[0])) {
+    return [from[0]! + raw.length];
+  }
   const out: number[] = [];
   for (const glyphs of letter.shown) {
     if (from.length === 1 && !mayStart(glyphs[0]!, text, from[0]!)) continue;
