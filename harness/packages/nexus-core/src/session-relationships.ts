@@ -356,11 +356,12 @@ export function createSessionRelationshipChecker(): SessionRelationshipChecker {
         const pending = key !== undefined && !ambiguous && pendingCalls.delete(key);
         const within =
           repeat !== undefined && repeat.answered < Math.min(repeat.asked, repeat.logged);
-        // 一旦靠「取小的」多收過一個，後面的結果就只照它算，不能再一來一回地往上加。
+        // 一旦靠「取小的」多收過一個，後面的結果就只照它算，不能再一來一回地往上加。「還沒開始」的合成結果本來就不必配到
+        // `tool/call`，不算多收。
         const paired = within || (pending && repeat?.borrowed !== true);
         if (paired && repeat !== undefined) {
           repeat.answered += 1;
-          repeat.borrowed ||= !pending;
+          repeat.borrowed ||= !pending && !synthetic;
         }
         if (paired && callId === null) pendingNullCalls = 0;
         if (!paired && !synthetic) {

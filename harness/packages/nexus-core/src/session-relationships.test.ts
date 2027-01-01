@@ -231,6 +231,21 @@ describe('形狀不對的 data 不拋（讀盤只驗過信封）', () => {
       expect(rulesOf(twice, call(), usage, call(), result(), result())).toEqual([]);
     });
 
+    const notStarted = {
+      type: 'tool/result',
+      data: { callId: 'c', isError: true, error: { code: 'TOOL_NOT_STARTED' } },
+    };
+
+    it('「還沒開始」的合成結果不算多收：之後一來一回照收', () => {
+      expect(rulesOf(twice, call(), call(), result(), notStarted, call(), result())).toEqual([]);
+    });
+
+    it('本體結果多收過一個之後，一來一回照擋，中間夾合成結果也一樣', () => {
+      expect(
+        rulesOf(twice, call(), call(), result(), result(), notStarted, call(), result()),
+      ).toEqual(['tool-result-without-call']);
+    });
+
     it('兩個 null id 的回覆照舊只收續接補寫的', () => {
       expect(rulesOf(reply(null, null), nullCall, nullCall, nullResult())).toEqual([
         'tool-result-without-call',
