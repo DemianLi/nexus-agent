@@ -43,7 +43,9 @@ describe('createMockClient', () => {
     await client.runCancel('t');
     await client.runStart('t', '再來');
     await next(isEvent('messages', 'content-block-delta'));
-    const running = seen.filter((event) => isEvent('lifecycle', 'running')(event, (event.params as { data: Data }).data));
+    const running = seen.filter((event) =>
+      isEvent('lifecycle', 'running')(event, (event.params as { data: Data }).data),
+    );
     // 兩句各一顆開跑；取消掉的那一步不再多一顆。
     expect(running).toHaveLength(2);
   });
