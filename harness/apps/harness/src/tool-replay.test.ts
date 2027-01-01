@@ -3,6 +3,7 @@
  */
 
 import { tool } from '@langchain/core/tools';
+import { MemorySaver } from '@langchain/langgraph';
 import type { PluginEntry } from '@nexus/core';
 import { zodTool } from '@nexus/tools';
 import type { NexusTool, ToolReplay } from '@nexus/tools';
@@ -10,7 +11,11 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
+import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const probe = (name: string, replay?: ToolReplay): NexusTool =>
   zodTool({
@@ -64,6 +69,29 @@ describe('組裝的 toolReplay', () => {
       ]);
       // 組裝點掛的內建工具。
       expect(built.toolReplay('history_read')).toBe('repeatable');
+    } finally {
+      await built.dispose();
+    }
+  });
+
+  it('組裝自己掛的插件註冊的內建工具查得到內建表的標示', async () => {
+    const workspace = temps.tempDir('nexus-tool-replay-');
+    const built = await createNexusAgent({
+      model: new ScriptedChatModel({ turns: [] }),
+      plugins: [],
+      backend: new ContainedFilesystemBackend({ rootDir: workspace }),
+      checkpointer: new MemorySaver(),
+      backgroundSubagents: { maxActive: 1 },
+    });
+    try {
+      const names = ['copy_file', 'list_agents', 'interrupt_agent', 'send_message', 'subagent'];
+      expect(names.map((name) => built.toolReplay(name))).toEqual([
+        'check-first',
+        'repeatable',
+        'repeatable',
+        'never',
+        'never',
+      ]);
     } finally {
       await built.dispose();
     }
