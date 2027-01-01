@@ -312,6 +312,20 @@ canary = ["harness/native/sandbox-spawner/host/tests/kernel_permission_sim.rs：
 oracle = "不變量 I6、I7"
 
 [[guardrail]]
+id = "G-crate-min-age"
+status = "已建"
+desc = "PR 新帶進任一份 Cargo.lock、發布未滿 minimumReleaseAge 的 crate 讓 gate 紅，門檻與 pnpm 同一個"
+at = [
+  ".github/scripts/check_crate_age.py",
+  ".github/scripts/test_check_crate_age.py",
+]
+view = "供應鏈時間"
+goal = "剛發布的 Rust 依賴先等一天"
+covers = ["FM-E1"]
+canary = [".github/scripts/test_check_crate_age.py：test_fresh_crate_is_red"]
+oracle = "crates.io 的發布時間；測試裡是手寫的回應"
+
+[[guardrail]]
 id = "G-config-why"
 status = "已建"
 desc = "Rust 設定檔的必備規則還在，而且每條旁邊有理由"
@@ -456,19 +470,6 @@ goal = "已知有漏洞或不允許的 Rust 依賴進不來"
 covers = ["FM-E1"]
 canary = ["含已知漏洞版本的 Cargo.lock 樣本"]
 oracle = "RustSec 漏洞資料庫與授權清單"
-
-[[guardrail]]
-id = "G-crate-min-age"
-status = "計畫"
-issue = "#4319"
-due = "發布前"
-desc = "Cargo.lock 中發布未滿 24 小時的 crate 讓 CI 紅，與 pnpm 同一條規則"
-at = ["gate"]
-view = "供應鏈時間"
-goal = "剛發布的 Rust 依賴先等一天"
-covers = ["FM-E1"]
-canary = ["發布未滿 24 小時的 crate 樣本"]
-oracle = "crates.io 的發布時間"
 
 # ─────────────────────────────────────────────
 # 計畫中的護欄：後果可撤銷，用日期
