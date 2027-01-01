@@ -678,7 +678,7 @@ class E2ePerThread(unittest.TestCase):
         checks = (ROOT / 'web/e2e/shipped-processes.startup.ts').read_text(encoding='utf-8')
         self.assertEqual(
             re.findall(r"^test\('([^']+)'", checks, re.M),
-            ['這份環境起來的是 per-thread 加組合行程', '壞樣本：起來的是 single', '壞樣本：per-thread 但沒有組合行程'],
+            ['這份環境起來的是 per-thread 加組合行程', '壞樣本：起來的是 single', '壞樣本：per-thread 但沒有組合行程', '壞樣本：一直沒有對話行程'],
         )
 
     def test_every_per_thread_step_runs_the_shipped_composition(self) -> None:

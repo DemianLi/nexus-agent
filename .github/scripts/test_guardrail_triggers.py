@@ -625,7 +625,8 @@ class Covers(unittest.TestCase):
 
     def test_what_counts_as_a_test_file(self) -> None:
         for path, expected in (
-            ('a/b.test.ts', True), ('a/b.test.tsx', True), ('a/tests/b.rs', True), ('a/test_b.py', True), ('a/check_b.py', True), ('a/b.startup.ts', True), ('a/b.startup_ts', False), ('a/startup.ts', False),
+            ('a/b.test.ts', True), ('a/b.test.tsx', True), ('a/tests/b.rs', True), ('a/test_b.py', True), ('a/check_b.py', True),
+            ('a/b.startup.ts', True), ('a/b.startup_ts', False), ('a/startup.ts', False),
             ('a/b.ts', False), ('a/b_test.ts', False), ('a/b.test_ts', False), ('a/b.test.ts.md', False), ('a/tests/common/b.rs', False),
             ('a/src/b.rs', False), ('a/tests/b_rs', False), ('a/tests/b.rs.md', False), ('a/my_test_b.py', False), ('a/test_b_py', False),
             ('a/test_b/c.py', False), ('a/test_b.py.md', False),
