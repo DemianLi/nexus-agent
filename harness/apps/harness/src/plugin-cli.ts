@@ -48,7 +48,11 @@ import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { assertPatchesOutsideWorkspace } from './assembly-root.js';
 import { HARNESS_VERSION } from './harness-version.js';
 import { importMcpServers } from './mcp-servers-import.js';
-import { changePlugin, PluginChangeRejected } from './plugin-change.js';
+import {
+  changePlugin,
+  PluginChangeRejected,
+  PROCESS_MODEL_PENDING_EFFECT,
+} from './plugin-change.js';
 import type { PluginChange, PluginChangeResult } from './plugin-change.js';
 
 export const PLUGIN_CLI_USAGE = `用法：plugin <命令> [選項]
@@ -268,10 +272,7 @@ function describeEffect(result: PluginChangeResult): string {
         '（照設定判斷；--process-model 改不了設定列的判斷，實際跑的看啟動日誌）'
       );
     case 'process-model-pending':
-      return (
-        '已儲存，何時生效要看對照快照：process-model 有改動還沒重啟，serve 實際跑的行程模型可能跟設定不同' +
-        '（下一條新對話之後，plugin-snapshot.json 裡這一列的 sync 是 restart 就要重啟 serve，其他值不用）'
-      );
+      return PROCESS_MODEL_PENDING_EFFECT;
     case 'overridden':
       return '被 --patch 蓋掉：紀錄已寫入，但清單上的效果不變';
     case undefined:
