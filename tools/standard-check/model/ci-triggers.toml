@@ -362,3 +362,21 @@ feature_pr = true
 full = true
 job = "sandbox-spawner"
 test = "harness/native/sandbox-spawner/tests/supervisor.rs"
+
+[[trigger]]
+guardrail = "G-unsafe-eliminate"
+path = "harness/native/sandbox-spawner/host/src/composition/forward.rs"
+feature_pr = true
+full = true
+job = "static"
+test = ".github/scripts/test_rust_forbid_unsafe.py"
+note = "壞樣本由這支測試加、由 rustc 判；功能 PR 在 plan 裡跑"
+
+[[trigger]]
+guardrail = "G-unsafe-doc"
+path = "harness/native/sandbox-spawner/Cargo.toml"
+feature_pr = true
+full = true
+job = "static"
+test = ".github/scripts/test_rust_lints.py"
+note = "擋關掉 lint；lint 本身由 sandbox-spawner 的 clippy 跑。功能 PR 在 plan 裡跑"

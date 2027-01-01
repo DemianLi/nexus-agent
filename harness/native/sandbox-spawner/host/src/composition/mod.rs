@@ -37,6 +37,8 @@
 //! - stdin 讀到 EOF 或收到 SIGTERM：帶 `--tree` 且葉子還連著時，先對葉子發 `dispose` 卸掉整棵樹、等回報，最多 [`kernel_host::WIND_DOWN`]
 //!   （等的時候再收到 SIGTERM 就不等了）；然後刪掉兩個 socket、回 0。
 
+#![forbid(unsafe_code)]
+
 macro_rules! say {
     ($($arg:tt)*) => { errln!("nexus-composition: {}", format_args!($($arg)*)) };
 }
@@ -53,6 +55,7 @@ mod mcp_check;
 mod mcp_port;
 
 use crate::pair::{Failure, Pair, PairEvent, SendError};
+use crate::sys;
 use approval_port::ApprovalPort;
 use forward::Forward;
 use host_link::HostLink;
@@ -66,11 +69,14 @@ use nexus_sandbox_spawner::supervisor_protocol::{
     ConversationReport, PROTOCOL_VERSION,
 };
 use nexus_sandbox_spawner::sys::pollfd;
+use rustix::fs::{fcntl_getfl, fcntl_setfl, OFlags};
+use rustix::io::{fcntl_setfd, FdFlags};
+use rustix::net::{AddressFamily, SocketAddrUnix, SocketType};
 use std::ffi::OsString;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::io::{PipeReader, Read};
+use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::{Duration, Instant};
 
 /// 綁定之後多久送一次心跳；跟對話行程相同。
@@ -84,66 +90,46 @@ pub const EXIT_ATTACH: i32 = 4;
 const USAGE: &str =
     "nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>] [--host-socket <路徑>] [--approval-ledger] [--mcp-approval <路徑>]";
 
-/// SIGTERM 的 handler 往這個 fd 寫一個 byte 叫醒迴圈。
-static TERM_FD: AtomicI32 = AtomicI32::new(-1);
-
-#[cfg(target_os = "linux")]
-unsafe fn errno_slot() -> *mut libc::c_int {
-    libc::__errno_location()
-}
-
-#[cfg(target_os = "macos")]
-unsafe fn errno_slot() -> *mut libc::c_int {
-    libc::__error()
-}
-
-extern "C" fn on_sigterm(_: libc::c_int) {
-    // SAFETY: handler 裡只呼叫 `write`（async-signal-safe）與讀寫這條執行緒的 `errno`（`errno_slot` 回的指標在執行緒活著時都有效）；管線滿了或沒開，寫不進去都不理。
-    // write 會改 `errno`，被打斷的那段程式可能正要讀它（判斷 `EAGAIN`），所以存起來、寫完還原。
-    unsafe {
-        let slot = errno_slot();
-        let saved = *slot;
-        libc::write(TERM_FD.load(Ordering::SeqCst), b"t".as_ptr().cast(), 1);
-        *slot = saved;
-    }
-}
-
-/// 開一條非阻塞的管線、裝上 SIGTERM 的 handler，回讀端。
-// 只動 SIGTERM；`clippy.toml` 禁 `signal` 是為了擋 SIGCHLD（見 `mcp/stdio.rs` 的「領頭不先收屍」）。
-#[allow(clippy::disallowed_methods)]
-fn watch_sigterm() -> std::io::Result<OwnedFd> {
-    let mut fds: [libc::c_int; 2] = [0; 2];
-    // SAFETY: `fds` 正好是 `pipe` 要寫的兩個 `c_int`。
-    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    // SAFETY: `fds[0]` 是 `pipe` 剛開的，沒有別人持有，交給 `OwnedFd`。
-    let read = unsafe { OwnedFd::from_raw_fd(fds[0]) };
-    // 寫端留到行程結束；下面失敗的話行程馬上結束，不另外關。
-    for fd in fds {
-        // SAFETY: 這幾個 `fcntl` 只收整數；兩個 fd 都還開著。
-        let flagged = unsafe {
-            let flags = libc::fcntl(fd, libc::F_GETFL);
-            libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) == 0
-                && flags >= 0
-                && libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) == 0
-        };
-        if !flagged {
-            return Err(std::io::Error::last_os_error());
-        }
-    }
-    TERM_FD.store(fds[1], Ordering::SeqCst);
-    // SAFETY: `on_sigterm` 的簽名是 `signal` 要的 `extern "C" fn(c_int)`，裡面只做 `write` 與存取 `errno`；它要用的 `TERM_FD` 上一行已經設好。
-    let installed = unsafe {
-        libc::signal(
-            libc::SIGTERM,
-            on_sigterm as extern "C" fn(libc::c_int) as libc::sighandler_t,
-        )
-    };
-    if installed == libc::SIG_ERR {
-        return Err(std::io::Error::last_os_error());
-    }
+/// 開一條非阻塞的管線，收到 SIGTERM 就寫一個 byte 進去叫醒迴圈；回讀端。
+fn watch_sigterm() -> std::io::Result<PipeReader> {
+    let (read, write) = std::io::pipe()?;
+    set_nonblocking(&read)?;
+    set_nonblocking(&write)?;
+    sys::write_on_sigterm(write.into())?;
     Ok(read)
+}
+
+fn set_nonblocking(fd: impl AsFd) -> std::io::Result<()> {
+    let flags = fcntl_getfl(&fd)?;
+    Ok(fcntl_setfl(&fd, flags | OFlags::NONBLOCK)?)
+}
+
+/// 非阻塞、close-on-exec 地連一個 Unix socket：對方的 backlog 滿了、或不在，馬上回錯（`EAGAIN`、`ECONNREFUSED`、`ENOENT`），不擋住迴圈。
+/// Unix socket 的 `connect` 不會回 `EINPROGRESS`：成功就是連上了。行程是單執行緒、不 fork，`socket()` 之後才設 `FD_CLOEXEC` 沒有空窗。
+/// 路徑放不進位址或含 NUL 時回 `InvalidInput`，文字是 `too_long`。
+fn connect_unix(path: &Path, too_long: &'static str) -> std::io::Result<OwnedFd> {
+    // rustix 收得下剛好填滿、沒留 NUL 的路徑，標準函式庫不收：長度照標準函式庫的。
+    if std::os::unix::net::SocketAddr::from_pathname(path).is_err() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            too_long,
+        ));
+    }
+    let addr = SocketAddrUnix::new(path)?;
+    let fd = rustix::net::socket(AddressFamily::UNIX, SocketType::STREAM, None)?;
+    fcntl_setfd(&fd, FdFlags::CLOEXEC)?;
+    set_nonblocking(&fd)?;
+    rustix::net::connect(&fd, &addr)?;
+    Ok(fd)
+}
+
+/// 監督行程接在 stdin、stdout 上的控制通道。用的是 dup 出來的 fd（close-on-exec）；原來的兩個開著到行程結束。
+fn control_channel() -> std::io::Result<Chan> {
+    Ok(Chan::from_fds(
+        std::io::stdin().as_fd().try_clone_to_owned()?,
+        std::io::stdout().as_fd().try_clone_to_owned()?,
+        nexus_sandbox_spawner::protocol::MAX_FRAME,
+    ))
 }
 
 struct Args {
@@ -222,7 +208,7 @@ struct Composition {
     host: Option<HostLink>,
     /// 葉子經橋叫 `mcp_*`、這裡代發宿主的 `mcp/client`：帶 `--host-socket` 才收這幾個 method。
     mcp: McpPort,
-    term: OwnedFd,
+    term: PipeReader,
     /// 收到監督行程的 `hello` 了。
     hello: bool,
     /// 送過第一則 `ready`。
@@ -262,13 +248,12 @@ pub fn run(args: Vec<OsString>) -> i32 {
     if let Some(notice) = confinement_notice() {
         say!("{notice}");
     }
-    // SAFETY: fd 0、1 是監督行程接好的控制通道，整個行程只有這裡拿它們。
-    let mut control = unsafe {
-        Chan::from_fds(
-            OwnedFd::from_raw_fd(0),
-            OwnedFd::from_raw_fd(1),
-            nexus_sandbox_spawner::protocol::MAX_FRAME,
-        )
+    let mut control = match control_channel() {
+        Ok(control) => control,
+        Err(err) => {
+            say!("起不來：{err}");
+            return 1;
+        }
     };
     let kernel = match args
         .tree
@@ -393,9 +378,7 @@ impl Composition {
                     libc::c_int::try_from(left.as_millis().max(1)).unwrap_or(libc::c_int::MAX)
                 }
             });
-            let n = libc::nfds_t::try_from(fds.len()).unwrap_or(libc::nfds_t::MAX);
-            // SAFETY: 指標出自 `fds`，`n` 是它的長度，呼叫期間沒有別人借它。
-            unsafe { libc::poll(fds.as_mut_ptr(), n, ms) };
+            let _ = sys::poll(&mut fds, ms);
             if fds[2].revents != 0 {
                 say!("收到 SIGTERM");
                 self.wind_down(true);
@@ -433,8 +416,7 @@ impl Composition {
     fn wind_down(&mut self, term_seen: bool) {
         if term_seen {
             let mut sink = [0u8; 16];
-            // SAFETY: 指標與長度出自本地的 `sink`；這條讀端由 `self.term` 持有，是非阻塞的，沒有東西可讀就回 -1。
-            unsafe { libc::read(self.term.as_raw_fd(), sink.as_mut_ptr().cast(), sink.len()) };
+            let _ = self.term.read(&mut sink);
         }
         let Some(kernel) = self.kernel.as_mut() else {
             return;
@@ -459,9 +441,7 @@ impl Composition {
                 libc::c_int::try_from(at.saturating_duration_since(now).as_millis().clamp(1, 50))
                     .unwrap_or(50)
             });
-            let n = libc::nfds_t::try_from(fds.len()).unwrap_or(libc::nfds_t::MAX);
-            // SAFETY: 指標出自 `fds`，`n` 是它的長度，呼叫期間沒有別人借它。
-            unsafe { libc::poll(fds.as_mut_ptr(), n, ms) };
+            let _ = sys::poll(&mut fds, ms);
             if fds[0].revents != 0 {
                 say!("收尾期間又收到 SIGTERM，不等了");
                 return;

@@ -288,6 +288,71 @@ fn only_one_writer_holds_a_session() {
     assert!(Writer::open(layout.clone(), "s").is_ok());
 }
 
+/// 從這裡起，這條執行緒的 `flock` 一律回 `ENOLCK`。
+#[cfg(target_os = "linux")]
+fn refuse_flock() {
+    let op = |code: u32, jt, jf, k| libc::sock_filter {
+        code: code as u16,
+        jt,
+        jf,
+        k,
+    };
+    let mut filter = [
+        // `seccomp_data` 的第一欄是系統呼叫的編號。
+        op(libc::BPF_LD | libc::BPF_W | libc::BPF_ABS, 0, 0, 0),
+        op(
+            libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K,
+            0,
+            1,
+            libc::SYS_flock as u32,
+        ),
+        op(
+            libc::BPF_RET | libc::BPF_K,
+            0,
+            0,
+            libc::SECCOMP_RET_ERRNO | libc::ENOLCK as u32,
+        ),
+        op(libc::BPF_RET | libc::BPF_K, 0, 0, libc::SECCOMP_RET_ALLOW),
+    ];
+    let program = libc::sock_fprog {
+        len: filter.len() as libc::c_ushort,
+        filter: filter.as_mut_ptr(),
+    };
+    // SAFETY: `PR_SET_NO_NEW_PRIVS` 只收整數；`program` 指著這個 frame 上的 `filter`，長度相符，核心在呼叫當下複製它。
+    let installed = unsafe {
+        libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0
+            && libc::prctl(
+                libc::PR_SET_SECCOMP,
+                libc::SECCOMP_MODE_FILTER as libc::c_ulong,
+                &program as *const libc::sock_fprog,
+            ) == 0
+    };
+    assert!(installed, "{}", std::io::Error::last_os_error());
+}
+
+/// 鎖不了不等於被占用：檔案系統不給鎖時要照原樣回錯，不能當成拿到了。
+#[cfg(target_os = "linux")]
+#[test]
+fn a_lock_the_system_refuses_is_an_io_error() {
+    let root = Root::new("no-lock");
+    let layout = root.layout("s");
+    let mut writer = Writer::create(layout.clone(), "s", &header("s")).unwrap();
+    writer.flush().unwrap();
+    drop(writer);
+
+    // 過濾器只管裝它的那條執行緒。
+    let opened = std::thread::spawn(move || {
+        refuse_flock();
+        Writer::open(layout, "s").map(|_| ())
+    })
+    .join()
+    .unwrap();
+    match opened {
+        Err(WriterError::Io(error)) => assert_eq!(error.raw_os_error(), Some(libc::ENOLCK)),
+        other => panic!("{other:?}"),
+    }
+}
+
 #[test]
 fn an_existing_session_is_not_overwritten() {
     let root = Root::new("exists");
