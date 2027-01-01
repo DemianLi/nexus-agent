@@ -274,3 +274,30 @@ full = true
 job = "static"
 test = ".github/scripts/test_plan_ci.py"
 note = "檢查本身在功能 PR 的輕模式跑（plan 的〈決定輕的範圍〉）；全跑時由 vitest 找不到測試檔就失敗來擋"
+
+[[trigger]]
+guardrail = "G-cargo-deny"
+path = "harness/native/sandbox-spawner/Cargo.lock"
+feature_pr = true
+full = true
+job = "plan"
+test = ".github/scripts/check_cargo_deny.py"
+note = "授權、來源、禁用，先跑壞樣本；已知漏洞不在 ci.yml，由 audit.yml 每天跑、release.yml 在打包前跑"
+
+[[trigger]]
+guardrail = "G-cargo-deny"
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+feature_pr = false
+full = true
+job = "plan"
+test = ".github/scripts/check_cargo_deny.py"
+note = "沒動 Rust 相依檔的功能 PR 不下載 cargo-deny"
+
+[[trigger]]
+guardrail = "G-cargo-deny"
+path = ".github/scripts/check_cargo_deny.py"
+feature_pr = true
+full = true
+job = "static"
+test = ".github/scripts/test_check_cargo_deny.py"
+note = "不下載 cargo-deny 的那一半：讀輸出、讀例外、核對 SHA-256"

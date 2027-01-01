@@ -114,6 +114,12 @@ jobs:
           python3 .github/scripts/check_audit.py --out ".release-out/$report"
           (cd .release-out && sha256sum "$report" > "$report.sha256")
 
+      # Rust 相依有 RustSec 已知漏洞又不在 `deny.toml` 的例外上就停，不打包。跟每日排程同一支，結果不附在 Release 上。
+      # 上一步紅了也跑，一次看得到兩邊的結果；任一步紅了，後面的步驟都不跑。
+      - name: Rust 漏洞掃描
+        if: ${{ !cancelled() }}
+        run: python3 .github/scripts/check_cargo_deny.py advisories
+
       - uses: actions/download-artifact@v8
         with:
           name: sandbox-spawner-linux-x64
