@@ -175,6 +175,7 @@ nexus-chat {
 | --- | --- |
 | `{ say }` | 回一段話 |
 | `{ tool, args, approval }` | 叫一支宿主頁工具。預設先出核准卡，`approval: false` 直接發事件 |
+| `{ unknownOutcome }` | 出一張「上一次的結果不明」的卡，值是中斷酬載的 `question`、`current`、`items`。答了才接下一步 |
 
 - 型別是 `nexus-chat.d.ts` 的 `NexusChatMock`。
 - `web/embed-demo` 測試頁的網址加 `?embed=/embed-mock.js` 就是模擬模式，範例劇本在它的 `main.ts`。

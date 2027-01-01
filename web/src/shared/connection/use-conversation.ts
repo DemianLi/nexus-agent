@@ -41,6 +41,7 @@ import {
   reduceAll,
   reduceConversation,
   settleHostCall,
+  settleUnknownOutcome,
   STEER_UNAVAILABLE,
   uniformDecisions,
   WireProtocolError,
@@ -439,6 +440,25 @@ export interface ConversationPending {
    * 這一輪不停。認不得那顆 id、或那顆不是問答時，什麼都不做。
    */
   declineQuestion(interruptId: string): Promise<void>;
+  /**
+   * 回答**指名的那一顆**「上一次的結果不明」（[#4801](https://github.com/DemianLi/nexus-agent/issues/4801)）。跟上面幾支不同，
+   * **伺服器收下才收卡**。伺服器回 `interrupt_already_answered` 時叫 `onElsewhere`；那張卡還掛著就用它帶回來的選擇重送一次。
+   *
+   * @returns 失敗的原因；收下了、或那張卡已經不在了，回 `undefined`。
+   */
+  answerUnknownOutcome(
+    interruptId: string,
+    question: string,
+    answers: readonly UnknownOutcomeReply[],
+    onElsewhere: () => void,
+  ): Promise<string | undefined>;
+}
+
+/** 一筆不明的回答。 */
+export interface UnknownOutcomeReply {
+  readonly log: string;
+  readonly seq: number;
+  readonly choice: 'done' | 'redo' | 'stop';
 }
 
 /** 一條對話的全部：六組的合併，物件是扁平的。只要其中一部分的使用者宣告分組型別或 `Pick<Conversation, …>`，不要拿整個。 */
@@ -450,6 +470,23 @@ export interface Conversation
     ConversationCommands,
     ConversationTurn,
     ConversationPending {}
+
+const ANSWERED_ELSEWHERE = '已經有人答了';
+
+/** 伺服器帶回來的選擇（跟送出的同順序）套回送出的那份；形狀或筆數對不上回 `undefined`。 */
+function recordedAnswers(
+  sent: readonly UnknownOutcomeReply[],
+  choices: unknown,
+): readonly UnknownOutcomeReply[] | undefined {
+  if (!Array.isArray(choices) || choices.length !== sent.length) return undefined;
+  if (!choices.every((choice) => choice === 'done' || choice === 'redo' || choice === 'stop')) {
+    return undefined;
+  }
+  return sent.map((answer, index) => ({
+    ...answer,
+    choice: choices[index] as UnknownOutcomeReply['choice'],
+  }));
+}
 
 export function useConversation(options: UseConversationOptions = {}): Conversation {
   const client = useMemo(() => options.client ?? createAgentClient(), [options.client]);
@@ -1195,6 +1232,50 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
     [threadId, note, advance],
   );
 
+  const answerUnknownOutcome = useCallback(
+    async (
+      interruptId: string,
+      question: string,
+      answers: readonly UnknownOutcomeReply[],
+      onElsewhere: () => void,
+    ) => {
+      const waiting = () =>
+        publisher.current.pendings.find(
+          (candidate) =>
+            candidate.interruptId === interruptId &&
+            candidate.kind === 'unknown_outcome' &&
+            candidate.question === question,
+        );
+      let sending = answers;
+      for (let attempt = 0; ; attempt++) {
+        const pending = waiting();
+        if (pending === undefined) return undefined;
+        let result: UplinkResult;
+        try {
+          result = await clientRef.current.inputRespond(threadId, {
+            namespace: [...pending.namespace],
+            interrupt_id: interruptId,
+            response: { kind: 'unknown_outcome', question, answers: sending },
+          });
+        } catch (error) {
+          return error instanceof Error ? error.message : String(error);
+        }
+        if (result.type !== 'error') {
+          setCommandError(undefined);
+          advance((previous) => settleUnknownOutcome(previous, interruptId, question));
+          return undefined;
+        }
+        // 錯誤碼與 `choices` 的型別歸 #4800，這裡先照字面讀。
+        if ((result.error as string) !== 'interrupt_already_answered') return result.message;
+        onElsewhere();
+        const recorded = recordedAnswers(sending, (result as { choices?: unknown }).choices);
+        if (attempt > 0 || recorded === undefined) return ANSWERED_ELSEWHERE;
+        sending = recorded;
+      }
+    },
+    [threadId, advance, publisher],
+  );
+
   const cancel = useCallback(async () => {
     note(await clientRef.current.runCancel(threadId));
   }, [threadId, note]);
@@ -1413,6 +1494,7 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
     respondHostCall,
     dismissQuestion,
     declineQuestion,
+    answerUnknownOutcome,
     cancel,
     setStatusLine,
     ...(connectionError === undefined ? {} : { connectionError }),

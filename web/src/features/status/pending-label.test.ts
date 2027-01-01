@@ -85,3 +85,24 @@ describe('名稱列看得到的縮寫（#3035）', () => {
     });
   });
 });
+
+describe('上一次的結果不明', () => {
+  const pending = {
+    kind: 'unknown_outcome',
+    interruptId: 'u',
+    namespace: [],
+    question: 'q',
+    current: { log: 'r', seq: 1, callId: 'c', tool: 't', arguments: '' },
+    items: [{ log: 's', seq: 0, unreadable: true }],
+  } as const;
+
+  it('狀態列與名稱列同一句，不帶工具名與子代理', () => {
+    const position = { index: 0, total: 2 };
+    expect(pendingLabel(pending, position, '子代理')).toBe('上一次的結果不明（1／2）');
+    expect(pendingHead(pending, position, '子代理')).toEqual({
+      kind: '上一次的結果不明',
+      tools: [],
+      position: '（1／2）',
+    });
+  });
+});

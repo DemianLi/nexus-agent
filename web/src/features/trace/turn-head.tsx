@@ -21,6 +21,7 @@ import {
 export const TRACE_WAITING_LABEL: Readonly<Record<NonNullable<TurnHead['waiting']>, string>> = {
   approval: '停在核准點',
   question: '停在提問',
+  'unknown-outcome': '停在上一次的結果不明',
 };
 
 /**

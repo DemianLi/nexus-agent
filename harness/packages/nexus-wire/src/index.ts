@@ -381,6 +381,7 @@ export type {
   PendingHostCall,
   PendingInput,
   PendingQuestion,
+  PendingUnknownOutcome,
   QuestionOrigin,
   QuestionItem,
   ToolEntry,
@@ -395,6 +396,7 @@ export {
   parseToolFigure,
   isBackgroundSubagentMeta,
   QUESTION_PENDING_KIND,
+  UNKNOWN_OUTCOME_PENDING_KIND,
   UNFINISHED_TOOL_CODE,
   UNFINISHED_TOOL_TEXT,
   answerResponse,
@@ -406,6 +408,7 @@ export {
   appendDecision,
   emptyConversation,
   settleHostCall,
+  settleUnknownOutcome,
   isApprovalPending,
   isQuestionPending,
   prependEntries,
@@ -631,3 +634,9 @@ export {
   TurnTopicsPutSchema,
   UNLABELED_LABEL,
 } from './turn-labels.js';
+export type {
+  UnknownOutcomeCurrent,
+  UnknownOutcomeItem,
+  UnknownOutcomePayload,
+} from './unknown-outcome-question.js';
+export { readUnknownOutcomePayload } from './unknown-outcome-question.js';

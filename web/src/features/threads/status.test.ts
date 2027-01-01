@@ -68,6 +68,19 @@ describe('哪一種等人回答', () => {
     expect(pendingKindOf(question('q', [{ id: 'x', question: '要哪個？' }]))).toBe('question');
     expect(pendingKindOf(question('p', [PLAN]))).toBe('plan-review');
     expect(
+      pendingKindOf(
+        requested({
+          interrupt_id: 'u',
+          payload: {
+            kind: 'unknown_outcome',
+            question: 'q',
+            current: { log: 'r', seq: 1, callId: 'c', tool: 't', arguments: '' },
+            items: [{ log: 's', seq: 0, unreadable: true }],
+          },
+        }),
+      ),
+    ).toBe('unknown-outcome');
+    expect(
       pendingKindOf(requested({ interrupt_id: 'z', payload: { kind: 'something-new' } })),
     ).toBeUndefined();
   });

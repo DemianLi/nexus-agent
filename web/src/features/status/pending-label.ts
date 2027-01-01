@@ -20,17 +20,24 @@ export function pendingLabel(
   /** 前景子代理在問時的稱呼（`features/approval/asker.ts`）；root 自己問的不給。 */
   asker?: string,
 ): string {
-  const base =
-    pending.kind === 'approval'
-      ? `等待核准：${pending.actions
-          .map((action) =>
-            action.name === SANDBOX_ESCALATION_TOOL ? ESCALATION_TITLE : action.name,
-          )
-          .join('、')}${asker === undefined ? '' : `（${asker}要的）`}`
-      : isPlanReview(pending.questions)
+  return baseLabel(pending, asker) + positionText(position);
+}
+
+const UNKNOWN_OUTCOME_LABEL = '上一次的結果不明';
+
+function baseLabel(pending: PendingInput, asker: string | undefined): string {
+  switch (pending.kind) {
+    case 'approval':
+      return `等待核准：${pending.actions
+        .map((action) => (action.name === SANDBOX_ESCALATION_TOOL ? ESCALATION_TITLE : action.name))
+        .join('、')}${asker === undefined ? '' : `（${asker}要的）`}`;
+    case 'question':
+      return isPlanReview(pending.questions)
         ? '計劃待審'
         : `有 ${pending.questions.length} 個問題要你回答`;
-  return base + positionText(position);
+    case 'unknown_outcome':
+      return UNKNOWN_OUTCOME_LABEL;
+  }
 }
 
 /** 面板名稱列看得到的那幾段（#3035 結論 D）：種類、核准的工具、哪個子代理要的、跨面板進度，畫法歸 `pending-swap.tsx`。 */
@@ -51,24 +58,28 @@ export function pendingHead(
   position: PendingPosition,
   asker?: string,
 ): PendingHead {
-  const head = {
-    kind:
-      pending.kind === 'approval'
-        ? '等待核准'
-        : isPlanReview(pending.questions)
-          ? '計劃待審'
-          : `${pending.questions.length} 個問題`,
-    tools:
-      pending.kind === 'approval'
-        ? pending.actions.map((action) =>
-            action.name === SANDBOX_ESCALATION_TOOL
-              ? { text: ESCALATION_TITLE, code: false }
-              : { text: action.name, code: true },
-          )
-        : [],
-    position: positionText(position),
-  };
-  return asker === undefined || pending.kind !== 'approval' ? head : { ...head, asker };
+  const at = positionText(position);
+  switch (pending.kind) {
+    case 'approval':
+      return {
+        kind: '等待核准',
+        tools: pending.actions.map((action) =>
+          action.name === SANDBOX_ESCALATION_TOOL
+            ? { text: ESCALATION_TITLE, code: false }
+            : { text: action.name, code: true },
+        ),
+        position: at,
+        ...(asker === undefined ? {} : { asker }),
+      };
+    case 'question':
+      return {
+        kind: isPlanReview(pending.questions) ? '計劃待審' : `${pending.questions.length} 個問題`,
+        tools: [],
+        position: at,
+      };
+    case 'unknown_outcome':
+      return { kind: UNKNOWN_OUTCOME_LABEL, tools: [], position: at };
+  }
 }
 
 function positionText(position: PendingPosition): string {

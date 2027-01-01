@@ -106,6 +106,7 @@
 | 15／22 | 子代理歸屬、決定紀錄 | 自建＋SG `Badge` | 在 `features/transcript/transcript.tsx` |
 | 21 | 核准 | 自建，`Surface`＋SG `Button`、`Collapsible`，換掉輸入框（§4.3） | `features/approval/card.tsx` 留邏輯 |
 | 23 | 提問 | SG `Questionnaire`＋§4.3 的補件 | — |
+| — | 上一次的結果不明 | 自建，`Surface`＋SG `Button`，換掉輸入框（§4.3）。後端還不會送（[#4316](https://github.com/DemianLi/nexus-agent/issues/4316)） | `features/approval/unknown-outcome-card.tsx` |
 | 24 | 計劃審核 | 自建，`Surface`＋SG `Button`，換掉輸入框。全文開在右側欄的「計劃」分頁，markdown 用列 10／11 那一套。對話裡的計劃卡放在 `exit_plan_mode` 工具卡的位置（§4.3） | `features/plan/review.tsx`、`features/plan/preview-tab.tsx`、`features/plan/review-view.ts` |
 | 26 | 輸入框 | solid-glass 的 `Composer`（vendor `components/ui/composer.tsx`），套 vendor README「本地修改」第 28、29、32、33 條的 patch。`/` 與 @ 選單、附件、`@子代理` 標記由 nexus 從外面接（`leading`、`above`、外層 `div` 的 capture 階段攔鍵）。主按鈕照 dsh `InputBar`：跑著而且草稿空（或送不出）時是停止，有草稿時是送出；名稱說出這次是排隊還是插話（`features/composer/submit-mode.ts`）。斷線時沒有停止。輸入框底下一列是 SG 的 `ComposerFooter`：左邊權限，右邊模型與推理強度，都是 SG 的 `ComposerPick`（下拉選單；鎖住時 `aria-disabled`，聚焦得到）。最右邊是 SG 的 `ContextRing`（用量環，套第 34 條；色階 70% 琥珀、90% destructive，壓回 status token） | `features/composer/composer.tsx`（App 組裝在 `app/App.tsx`） |
 | 27 | slash 選單 | SG `Command` | 在 `features/composer/composer.tsx` |
@@ -123,8 +124,8 @@
 
 出處：[核准與提問](https://github.com/DemianLi/nexus-agent/issues/376#issuecomment-5709355235)、[無障礙](https://github.com/DemianLi/nexus-agent/issues/384#issuecomment-5719457797)。
 
-- **兩種都換掉輸入框**。輸入框用 `hidden`＋`inert` 隱藏，**不卸載**：卸載會丟草稿。
-- **同時只一個面板、先來先處理**。面板名稱帶跨面板進度「（1／2）」。
+- **每一種都換掉輸入框**。輸入框用 `hidden`＋`inert` 隱藏，**不卸載**：卸載會丟草稿。
+- **同時只一個面板、先來先處理**。面板名稱帶跨面板進度「（1／2）」。是不是同一張卡看中斷 id 加種類：同一個 id 換了種類，照換一張卡處理。
 - **核准面板**：只有允許／不允許。沒有 ❌、沒有停止、不可收起。允許的決定交集為空時，才顯示原因、摺疊原始中斷、出現「停止這一輪」：送出不在清單上的決定會讓基座拋錯。
 - **提問面板**：
   - 每題有選項時附一列「輸入你的答案」。單選填字就取代選項，多選時兩者並存。
@@ -139,6 +140,12 @@
   - 獨立頁面退回視窗高。嵌入版看元件高，對話區至少留 120px（根字級 16px 時）。
   - 放不下時面板跟著縮，內容在裡面捲，按鈕列看得到。框矮到名稱列與按鈕列都放不下時，整個面板在原地捲得到按鈕（`web/e2e/embed.e2e.ts`）。
   - 提問面板的捲動區底部讓出釘住那一列的高度加 8px（`scroll-padding-bottom`，`ResizeObserver` 量，寬度折行、有沒有「拒絕／取消」都跟著變），鍵盤走到的控制項不停在那一列底下。8px 是焦點外框的 2px 寬＋2px offset＋選項列的 1px 邊框再往上取整。`web/guard/guard-tools.test.ts` 守著。
+- **上一次的結果不明**（[#4801](https://github.com/DemianLi/nexus-agent/issues/4801)）：名稱列與狀態列寫「上一次的結果不明」。不可收起、沒有 ❌、Esc 不做事。
+  - 先寫舊的那幾筆（工具、什麼時候、為什麼不明、哪個子代理做的、參數），再寫眼前要做的（工具、參數）。整塊在一個可捲、鍵盤進得去的區裡，上限 `40cqb`。參數被截短要寫出來。
+  - 按鈕固定順序「已經完成，繼續」「再做一次」「停在這裡」，三個一樣重、不預選，窄畫面換行。一筆時固定在可捲區下面；好幾筆時跟著各自那一筆，報讀名稱帶「第 N 筆：工具名」。
+  - 按鈕上面寫清楚後果，照舊的那筆與眼前這筆是不是同一個工具分。讀不到的紀錄寫「這個子代理的紀錄讀不到，不知道它做過什麼」，不給「再做一次」。
+  - 選完最後一筆就送出，之前可以改；任何一筆選「停在這裡」立刻送出，沒選的填「停在這裡」。
+  - **伺服器收下才收卡**（核准與提問是送出當下就收）。送出中按鈕 `aria-disabled`、焦點留著；失敗解鎖、選過的還在、寫原因。伺服器回 `interrupt_already_answered`：說「已經有人答了」，卡還在就用它帶回來的選擇重送一次。這一句獨立頁面用 toast，嵌入版寫在輸入框底下。
 - **答完**：`ask_user_question` 的工具卡上列「問題 → 回答」，按 id 配對；配不起來退成「已回答 N 題」。
 - **計劃審核**：見下一節。
 - **`questionnaire` 在 SG 的 primitive 之上補這些**：
@@ -418,7 +425,7 @@
 
 **焦點**
 - **只在焦點本來會丟掉時才搬**：焦點在輸入框裡，或已經在 body。人在別處就不搶，由狀態列報讀。
-- 核准與計劃審核：焦點落在面板本身（`tabIndex=-1` 的 region），**不能落在按鈕上**。提問：焦點落在當前題的 fieldset。
+- 核准、計劃審核與結果不明：焦點落在面板本身（`tabIndex=-1` 的 region），**不能落在按鈕上**。提問：焦點落在當前題的 fieldset。
 - 計劃審核按「查看全文」：焦點進右側欄的那個分頁。停靠時按收起，焦點回到「查看全文」；覆蓋那一種由 Sheet 還焦點。自動打開不搬焦點。
 - 面板收掉：有下一個待決，焦點到下一張；沒有就回輸入框。
 - 附件列按移除鈕，而且焦點在那張卡上時：焦點交給後面最近一張有移除鈕的卡的移除鈕，沒有就交給前面最近的，都沒有就回輸入框。上傳中、已上傳的卡沒有移除鈕，跳過。鎖住時不移除、焦點不動。判斷在 `features/attachments/rail.tsx`，退回輸入框由 `features/composer/composer.tsx` 給；`composer-attachments.test.tsx`〈移除之後焦點落在哪〉與 `rail.test.tsx` 守著。
@@ -455,7 +462,7 @@
   - `glass` 這個 `Button` variant 沒有邊框。產品沒用到，用到再補。
 
 **鍵盤**
-- 核准面板與計劃審核面板不加快捷鍵，**Esc 不做事**。
+- 核准面板、計劃審核面板與結果不明面板不加快捷鍵，**Esc 不做事**。
 - 提問面板留 primitive 內建，加數字鍵 1–9，**Esc＝收起**（不是停止）。
 - **動作用 `<button>`、換網址的導覽用 `<a href>`**。切會話是動作（網址不帶對話，見 §15），用按鈕（`features/transcript/session-reference.tsx`）。markdown 的連結是 `<a>`。
 - **只在 hover 出現的控制項，鍵盤聚焦時與觸控裝置上也要出現**：`group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100`。例：附件的移除鈕（`features/attachments/rail.tsx`，`composer-attachments.test.tsx` 釘住）。
@@ -474,7 +481,7 @@
 - 面板出現不另開 live region，由狀態列（`role="status"`）唸。
 - **標題層級**：頁面標題是 h1；面板標題是 h2（計劃審核、輪標頭、成本區段），成本分頁每一輪是 h3。markdown 的 `#` 畫成「上層標題層級＋1」（上限 h6），不產生 h1；每個畫 markdown 的地方自己定上層層級（`MarkdownText` 的 `headingBase`，必填）。嵌入版沒有自己的 h1，內容最高 h2。字級看 `data-md-rank`，不看標籤。思考與壓縮摘要那兩個積木（`shared/blocks/reasoning-row.tsx`、`compaction-row.tsx`）固定用 1，觀測分頁裡也是。
 - 沒有清單樣式的 `ul`／`ol` 要帶 `role="list"`。可聚焦的表格、公式、程式碼框用 `role="group"` 加名稱，不用 `region`（同頁同名會讓 axe 報 `landmark-unique`）。
-- **面板的 `aria-label`＝狀態列唸的那一句**，例如「等待核准：edit_file（1／2）」「有 3 個問題要你回答（2／2）」「計劃待審」。面板看得到的名稱列是它的縮寫（「等待核准 `edit_file`（1／2）」「3 個問題（2／2）」），不必一字不差。狀態列在待決與就緒時只給讀屏。
+- **面板的 `aria-label`＝狀態列唸的那一句**，例如「等待核准：edit_file（1／2）」「有 3 個問題要你回答（2／2）」「計劃待審」「上一次的結果不明」。面板看得到的名稱列是它的縮寫（「等待核准 `edit_file`（1／2）」「3 個問題（2／2）」），不必一字不差。狀態列在待決與就緒時只給讀屏。
 - **`role="status"` 只有狀態列**（`web/src/styles/live-region.test.ts` 守著）。代理的現況（待決、串流、失敗、連線）只由它唸。
 - 別處要唸，先看能不能不唸：
   - 背景變化（用量、目標、待辦、工具卡）不唸。
@@ -529,6 +536,7 @@
   - vendor 的 dropdown-menu、alert-dialog、sheet 沒接，一律掛 body，嵌入版畫面上不能用。`web/src/app/embed/body-overlays.test.tsx` 走一遍開場與送出守著。
 - **斷點 1024**：以下收成抽屜。`src/hooks/use-mobile.ts` 用 1024（`max-width: 1023px`）。shadcn registry 版用 768，而 768 剛好是驗收寬度：用 768 的話，768 會顯示成桌面側欄。
 - 觸控目標 44px。
+- 結果不明面板的三顆按鈕在 375 寬放不下一排，會換行；長工具名與沒有空格的參數就地斷行，不橫向捲。
 - **截斷只在 CSS 做**（`truncate`）。全文留在 DOM，報讀器、搜尋、複製都拿得到全文。要保住檔名的，路徑拆成目錄與檔名兩段，只截目錄（`features/changes/review.tsx`）。
 - `message-scroller` 的一個坑：item 帶 `content-visibility:auto`（paint containment），會把卡片外陰影與面板光暈切成直角。vendor 的 `message-scroller.tsx` 仍帶它；改它時長列表的效能與陰影要一起顧。
 - **捲動**（[#3547](https://github.com/DemianLi/nexus-agent/issues/3547)）：整頁不捲動，版面固定在視窗內。只有對話區、側欄、面板這些區塊各自捲。

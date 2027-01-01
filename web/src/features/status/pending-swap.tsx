@@ -6,6 +6,7 @@
  * - **同時只一個面板、先來先處理**：畫 `pendings` 的第一顆；面板名稱帶跨面板進度「（1／2）」。
  * - **待決由名稱列講**（#3035 結論 D）：看得到的是縮寫（`pendingHead`：種類，核准再接工具名標籤與「・子代理」，最後是進度），
  *   `aria-label` 是狀態列唸的那一句全句（`pendingLabel`），狀態列在待決時只給讀屏。
+ * - **是不是同一張卡看中斷 id 加種類**：同一個 id 換了種類，照換一張卡處理。
  * - **焦點只在本來會丟掉時才搬**，判斷只寫在這裡：焦點在這一區裡（輸入框要被藏起來、上一張面板被拿掉）或已經掉到
  *   body 時才搬；人在別處看工具卡就不搶，由狀態列唸面板 `aria-label` 那一句。搬到面板時落在面板宣告的位置（`data-pending-focus`，
  *   ⑨ 的當前題），沒有就落在面板本身（`tabIndex=-1`，核准面板不落在按鈕上）；面板收掉時到下一張或回輸入框。
@@ -32,6 +33,11 @@ const SWAP_OUT_MS = 150;
 
 const COMPOSER = 'composer';
 
+/** 是不是同一張卡：中斷 id 加種類。同一次呼叫的兩種問題共用一個中斷 id（#4789）。 */
+function panelKey(pending: PendingInput): string {
+  return `${pending.kind}:${pending.interruptId}`;
+}
+
 export function PendingSwap({
   pendings,
   composer,
@@ -53,14 +59,14 @@ export function PendingSwap({
   readonly askerOf?: (pending: PendingInput) => string | undefined;
 }) {
   const pending = pendings[0];
-  const target = pending?.interruptId ?? COMPOSER;
+  const target = pending === undefined ? COMPOSER : panelKey(pending);
   const [shown, setShown] = useState(target);
   const [swapped, setSwapped] = useState(false);
   const leaving = target !== shown;
 
   // 淡出那 150ms 裡還要畫舊的那一張，而它可能已經被答掉、不在 `pendings` 裡了。
   const lastShown = useRef<PendingInput | undefined>(undefined);
-  const current = pendings.find((item) => item.interruptId === shown);
+  const current = pendings.find((item) => panelKey(item) === shown);
   if (current !== undefined) lastShown.current = current;
   const panel = shown === COMPOSER ? undefined : (current ?? lastShown.current);
   const index = panel === undefined ? -1 : pendings.indexOf(panel);
@@ -104,7 +110,7 @@ export function PendingSwap({
         </div>
         {panel !== undefined && (
           <PendingPanel
-            key={panel.interruptId}
+            key={panelKey(panel)}
             label={pendingLabel(panel, position, asker)}
             head={pendingHead(panel, position, asker)}
             collapsible={panel.kind === 'question' && !isPlanReview(panel.questions)}

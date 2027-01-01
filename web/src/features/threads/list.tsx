@@ -781,6 +781,7 @@ const BAR_CLASS: Record<Exclude<RowStatus, undefined>, string> = {
   approval: 'bg-status-interrupted',
   question: 'bg-status-interrupted',
   'plan-review': 'bg-status-interrupted',
+  'unknown-outcome': 'bg-status-interrupted',
   running: 'bg-brand',
   completed: 'bg-success',
 };

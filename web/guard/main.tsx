@@ -135,6 +135,7 @@ import { StrictMode, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
+import type { PendingInput } from '@nexus/wire';
 
 import { AgentMentionChip } from '@/features/composer/agent-mention-chip';
 import { ApprovalCard } from '@/features/approval/card';
@@ -148,6 +149,7 @@ import { SessionUsage } from '@/features/cost/session-usage';
 import { Composer } from '@/features/composer/composer';
 import { ContextMeter } from '@/features/cost/context-meter';
 import { PendingSwap } from '@/features/status/pending-swap';
+import { UnknownOutcomeCard } from '@/features/approval/unknown-outcome-card';
 import { PlanChip } from '@/features/plan/chip';
 import { PlanReviewPanel, PlanToolCard } from '@/features/plan/review';
 import { GoalBar } from '@/features/goal/bar';
@@ -692,6 +694,86 @@ function HandoffSubagent({ state }: { readonly state: 'running' | 'idle' }) {
           defaultOpen
         />
       </SubagentControlContext.Provider>
+    </div>
+  );
+}
+
+const UNKNOWN_OLD = {
+  log: 'root',
+  seq: 4,
+  callId: 'c-4',
+  tool: 'mcp__mail__send_message',
+  arguments: '{"to":"ops@example.com","subject":"週報","body":"本週的出貨數字如附件。"}',
+  time: Date.UTC(2026, 11, 31, 6, 30),
+};
+const UNKNOWN_UNREADABLE = { log: 'sub-1', seq: 0, agent: 'researcher', unreadable: true } as const;
+const UNKNOWN_LONG = {
+  ...UNKNOWN_OLD,
+  seq: 5,
+  tool: 'mcp__inventory__bulk_insert_records_into_warehouse',
+  arguments: `{"rows":"${'A0123456789'.repeat(12)}`,
+  code: 'MCP_TIMEOUT',
+  agent: 'researcher',
+  argumentsTruncated: true,
+};
+
+function UnknownOutcomePage({ name }: { readonly name: string }) {
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const items =
+    name === 'unknown-three'
+      ? [UNKNOWN_OLD, UNKNOWN_LONG, UNKNOWN_UNREADABLE]
+      : name === 'unknown-unreadable'
+        ? [UNKNOWN_UNREADABLE]
+        : name === 'unknown-truncated'
+          ? [UNKNOWN_LONG]
+          : [UNKNOWN_OLD];
+  const pending: PendingInput =
+    name === 'unknown-approval'
+      ? HANDOFF_APPROVAL
+      : {
+          kind: 'unknown_outcome',
+          interruptId: 'u-1',
+          namespace: [],
+          question: 'q',
+          current: {
+            log: 'root',
+            seq: 9,
+            callId: 'c-9',
+            tool: 'mcp__mail__send_message',
+            arguments: '{"to":"ops@example.com","subject":"週報（更正）"}',
+          },
+          items,
+        };
+  return (
+    <div
+      style={{
+        maxWidth: '48rem',
+        margin: '0 auto',
+        padding: 16,
+        containerType: 'size',
+        height: '100dvh',
+      }}
+    >
+      <PendingSwap
+        pendings={[pending]}
+        composerRef={composerRef}
+        composer={<textarea ref={composerRef} aria-label="要說的話" />}
+        renderPanel={(shown) =>
+          shown.kind === 'unknown_outcome' ? (
+            <UnknownOutcomeCard
+              pending={shown}
+              busy={false}
+              onAnswer={async (_answers, onElsewhere) => {
+                if (name !== 'unknown-elsewhere') return '連不上伺服器，請再試一次';
+                onElsewhere();
+                return '已經有人答了';
+              }}
+            />
+          ) : shown.kind === 'approval' ? (
+            <ApprovalCard pending={shown} busy={false} onDecide={() => {}} onStop={() => {}} />
+          ) : null
+        }
+      />
     </div>
   );
 }
@@ -3001,6 +3083,14 @@ function OverlayPage({ name }: { name: string }) {
       return <TranscriptRowsPage />;
     case 'handoff':
       return <HandoffPage />;
+    case 'unknown-one':
+    case 'unknown-three':
+    case 'unknown-unreadable':
+    case 'unknown-truncated':
+    case 'unknown-failed':
+    case 'unknown-elsewhere':
+    case 'unknown-approval':
+      return <UnknownOutcomePage name={name} />;
     case 'plan':
       return <PlanPage />;
     case 'trace-live':

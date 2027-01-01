@@ -16,6 +16,7 @@ import type {
   ToolsData,
   WireJson,
 } from '@nexus/wire';
+import { readUnknownOutcomePayload } from '@nexus/wire';
 
 export type AiMessageStart = Extract<MessagesData, { event: 'message-start'; role: 'ai' }>;
 export type MessageFinish = Extract<MessagesData, { event: 'message-finish'; run_id: string }>;
@@ -311,6 +312,10 @@ export function interruptPayloadOf(value: unknown): InterruptPayload {
       name: stringOf(shaped['name']) ?? '',
       args: Object.fromEntries(Object.entries(args).map(([key, arg]) => [key, wireJsonOf(arg)])),
     };
+  }
+  if (kind === 'unknown_outcome') {
+    // 欄位不合就只留 `kind`：讀方對認得的種類缺欄位整框丟掉。不逐格挑，少一筆不明的卡比沒有卡更糟。
+    return readUnknownOutcomePayload(shaped) ?? { kind };
   }
   return typeof kind === 'string' ? { kind } : {};
 }

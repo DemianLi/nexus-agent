@@ -1,5 +1,5 @@
 import type { Event, ThreadFeedFrame, ThreadSummary } from '@nexus/wire';
-import { emptyConversation, isApprovalPending, reduceConversation } from '@nexus/wire';
+import { emptyConversation, reduceConversation } from '@nexus/wire';
 
 import { isPlanReview } from '@/features/plan';
 
@@ -11,7 +11,7 @@ import { isPlanReview } from '@/features/plan';
  * - **在跑**：起點是列表（`reconcileStatus`），之後照全域下行的 `status` 翻。列表回來時先前不知道的**安靜寫入**，
  *   知道而不同的**當成一次翻轉**——所以也可能記下一筆「跑完沒看」。
  * - **等人回答**：全域下行的 `input-requested`／`input-withdrawn`，按 thread、按 `interruptId` 記。同一顆再來一次
- *   後到的蓋過先到的。一條 thread 同時掛好幾顆時照 dsh 的優先序取一顆：計劃審核 2 ＞ 提問 1 ＞ 核准 0。
+ *   後到的蓋過先到的。一條 thread 同時掛好幾顆時照 dsh 的優先序取一顆：結果不明 3 ＞ 計劃審核 2 ＞ 提問 1 ＞ 核准 0。
  *   **每次接上都整份清掉**（`connected`）：伺服器接上當下會把還掛著的全部補送一次，清掉的是斷線期間已經答掉的。
  * - **跑完沒看**（dsh 的 `completionUnread`，`observeRunning`）：從在跑翻成閒著、而且不是目前打開的那條，記一筆；
  *   列表回來之前連先前狀態都不知道的那次停下也算。那條再跑起來、被打開、或列表上已經沒有它時清掉。
@@ -42,10 +42,15 @@ import { isPlanReview } from '@/features/plan';
  * @module
  */
 
-/** 等人回答的三種。字串同 dsh `SessionPendingInteractionStatus`。 */
-export type PendingKind = 'approval' | 'question' | 'plan-review';
+/** 等人回答的四種。前三個字串同 dsh `SessionPendingInteractionStatus`；`unknown-outcome` 是我們的（#4801）。 */
+export type PendingKind = 'approval' | 'question' | 'plan-review' | 'unknown-outcome';
 
-const PRECEDENCE: Record<PendingKind, number> = { approval: 0, question: 1, 'plan-review': 2 };
+const PRECEDENCE: Record<PendingKind, number> = {
+  approval: 0,
+  question: 1,
+  'plan-review': 2,
+  'unknown-outcome': 3,
+};
 
 /** 清單刷新途中記下、回應到了要重放的一筆變更（dsh 的 `SessionListMutation`）：全域下行的 frame，或分叉的佔位。 */
 export type ListMutation =
@@ -118,8 +123,14 @@ export function initialThreadStatus(current: string): ThreadStatusState {
 export function pendingKindOf(event: Event): PendingKind | undefined {
   const pending = reduceConversation(emptyConversation(), event).pendings[0];
   if (pending === undefined) return undefined;
-  if (isApprovalPending(pending)) return 'approval';
-  return isPlanReview(pending.questions) ? 'plan-review' : 'question';
+  switch (pending.kind) {
+    case 'approval':
+      return 'approval';
+    case 'question':
+      return isPlanReview(pending.questions) ? 'plan-review' : 'question';
+    case 'unknown_outcome':
+      return 'unknown-outcome';
+  }
 }
 
 function observeRunning(
@@ -351,7 +362,7 @@ export function rowStatus(state: ThreadStatusState, item: ThreadSummary): RowSta
   return undefined;
 }
 
-/** 列上寫出來的狀態字。`waiting` 是等人回答的三種：這三種不帶時間、標題加粗。 */
+/** 列上寫出來的狀態字。`waiting` 是等人回答的那幾種：它們不帶時間、標題加粗。 */
 export const ROW_STATUS_TEXT: Record<
   Exclude<RowStatus, undefined>,
   { readonly label: string; readonly waiting: boolean }
@@ -359,6 +370,7 @@ export const ROW_STATUS_TEXT: Record<
   approval: { label: '等待核准', waiting: true },
   'plan-review': { label: '計劃待審', waiting: true },
   question: { label: '等待回答', waiting: true },
+  'unknown-outcome': { label: '上一次的結果不明', waiting: true },
   running: { label: '執行中', waiting: false },
   completed: { label: '已完成', waiting: false },
 };

@@ -1,0 +1,305 @@
+/** `App` 的畫面測試：「上一次的結果不明」的面板（#4801）。後端還不會送這一種，frame 是手餵的。 */
+import type { Event, WireClient } from '@nexus/wire';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+
+import { App } from '@/app/App';
+import {
+  approvalFrame,
+  fakeClient,
+  findPanel,
+  frame,
+  PANEL_WAIT,
+} from '@/test/app-harness.fixture';
+
+const LABEL = '上一次的結果不明';
+
+const OLD = {
+  log: 'root',
+  seq: 4,
+  callId: 'c-4',
+  tool: 'mcp__mail__send',
+  arguments: '{"to":"old@example.com"}',
+  time: Date.UTC(2026, 11, 31, 12),
+};
+
+function unknownFrame(
+  items: readonly object[] = [OLD],
+  { interruptId = 'int-u', question = 'q-1', tool = 'mcp__mail__send' } = {},
+): Event {
+  return frame('input.requested', [], {
+    interrupt_id: interruptId,
+    payload: {
+      kind: 'unknown_outcome',
+      question,
+      current: { log: 'root', seq: 9, callId: 'c-9', tool, arguments: '{"to":"new@example.com"}' },
+      items,
+    },
+  });
+}
+
+const THREE = [
+  OLD,
+  { ...OLD, seq: 5, tool: 'mcp__db__insert', code: 'MCP_TIMEOUT', argumentsTruncated: true },
+  { log: 'sub-1', seq: 0, agent: '研究員', unreadable: true },
+];
+
+type Reply = Awaited<ReturnType<WireClient['inputRespond']>>;
+
+const OK = { type: 'success', id: 1, result: { ok: true, value: { accepted: true } } } as const;
+
+const elsewhere = (choices: readonly string[]) =>
+  ({
+    type: 'error',
+    id: 1,
+    error: 'interrupt_already_answered',
+    message: '已經有人答了',
+    choices,
+  }) as unknown as Reply;
+
+interface Sent {
+  readonly interrupt_id: string;
+  readonly response: unknown;
+}
+
+async function open(
+  events: readonly Event[],
+  reply: (call: number) => Reply | Promise<Reply> = () => OK,
+) {
+  const made = fakeClient(events);
+  const calls: Sent[] = [];
+  const client: WireClient = {
+    ...made.client,
+    inputRespond: async (_threadId, params) => {
+      calls.push(params);
+      return reply(calls.length - 1);
+    },
+  };
+  render(<App client={client} />);
+  const panel = await findPanel(LABEL);
+  return { panel, calls, downlink: made.downlink, opened: made.opened };
+}
+
+const button = (panel: HTMLElement, name: string | RegExp) =>
+  within(panel).getByRole('button', { name });
+
+const answersOf = (call: Sent) =>
+  (call.response as { answers: { choice: string }[] }).answers.map((answer) => answer.choice);
+
+const gone = () =>
+  waitFor(() => expect(screen.queryByRole('region', { name: LABEL })).toBeNull(), PANEL_WAIT);
+
+describe('「上一次的結果不明」的面板', () => {
+  it('同一個工具：卡上有兩筆的工具名與參數、為什麼不明，後果照同工具寫', async () => {
+    const { panel } = await open([unknownFrame()]);
+    const old = within(panel).getByTestId('unknown-item');
+    expect(old.textContent).toContain('mcp__mail__send');
+    expect(old.textContent).toContain('old@example.com');
+    expect(old.textContent).toContain('沒有收到結果');
+    const current = within(panel).getByTestId('unknown-current');
+    expect(current.textContent).toContain('mcp__mail__send');
+    expect(current.textContent).toContain('new@example.com');
+    expect(panel.textContent).toContain('已經完成：眼前這次不會執行。');
+    expect(panel.textContent).toContain('再做一次：執行眼前這次，用眼前的參數。');
+    expect(panel.textContent).toContain('停在這裡：不執行，這一輪結束，下次還會再問。');
+    expect(within(panel).queryByTestId('approval-card')).toBeNull();
+    expect(
+      within(panel)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['已經完成，繼續', '再做一次', '停在這裡']);
+    for (const each of within(panel).getAllByRole('button')) {
+      expect(each.getAttribute('aria-pressed')).toBe('false');
+    }
+  });
+
+  it('別的工具：後果的字不同', async () => {
+    const { panel } = await open([unknownFrame([OLD], { tool: 'mcp__db__insert' })]);
+    expect(panel.textContent).toContain('眼前這次照一般規則走，需要時會再請你核准');
+    expect(panel.textContent).toContain('先重做舊的，眼前這次先不執行');
+    expect(panel.textContent).not.toContain('眼前這次不會執行');
+  });
+
+  it.each([
+    ['已經完成，繼續', 'done'],
+    ['再做一次', 'redo'],
+    ['停在這裡', 'stop'],
+  ])('按「%s」送出 %s，連點兩下只送一次，收下才收卡', async (label, choice) => {
+    let accept: (reply: Reply) => void = () => {};
+    const { panel, calls } = await open(
+      [unknownFrame()],
+      () => new Promise<Reply>((resolve) => (accept = resolve)),
+    );
+    const pressed = button(panel, label);
+    fireEvent.click(pressed);
+    fireEvent.click(pressed);
+    await waitFor(() => expect(pressed.getAttribute('aria-disabled')).toBe('true'));
+    expect(calls).toEqual([
+      {
+        namespace: [],
+        interrupt_id: 'int-u',
+        response: {
+          kind: 'unknown_outcome',
+          question: 'q-1',
+          answers: [{ log: 'root', seq: 4, choice }],
+        },
+      },
+    ]);
+    expect(screen.getByRole('region', { name: LABEL })).not.toBeNull();
+    await act(async () => accept(OK));
+    await gone();
+  });
+
+  it('三筆：選完前兩筆不送、可以改，選完第三筆送三個；讀不到的沒有「再做一次」，截短有寫', async () => {
+    const { panel, calls } = await open([unknownFrame(THREE)]);
+    const items = within(panel).getAllByTestId('unknown-item');
+    expect(items[1]!.textContent).toContain('參數太長');
+    expect(items[1]!.textContent).toContain('送出之後逾時了');
+    expect(items[0]!.textContent).not.toContain('參數太長');
+    expect(items[2]!.textContent).toContain('這個子代理的紀錄讀不到，不知道它做過什麼');
+    expect(items[2]!.textContent).toContain('研究員');
+    expect(within(items[2]!).queryByRole('button', { name: /再做一次/ })).toBeNull();
+    expect(within(items[2]!).getAllByRole('button')).toHaveLength(2);
+
+    const first = button(panel, '已經完成，繼續（第 1 筆：mcp__mail__send）');
+    fireEvent.click(first);
+    fireEvent.click(button(panel, '再做一次（第 2 筆：mcp__db__insert）'));
+    expect(first.getAttribute('aria-pressed')).toBe('true');
+    const changed = button(panel, '再做一次（第 1 筆：mcp__mail__send）');
+    fireEvent.click(changed);
+    expect(first.getAttribute('aria-pressed')).toBe('false');
+    expect(changed.getAttribute('aria-pressed')).toBe('true');
+    expect(calls).toEqual([]);
+    await act(async () => {
+      fireEvent.click(button(panel, '已經完成，繼續（第 3 筆：讀不到的紀錄）'));
+    });
+    expect(calls).toHaveLength(1);
+    expect(answersOf(calls[0]!)).toEqual(['redo', 'redo', 'done']);
+    await gone();
+  });
+
+  it('任何一筆選「停在這裡」立刻送出，沒選的填停、選過的保留', async () => {
+    const { panel, calls } = await open([unknownFrame(THREE)]);
+    await act(async () => {
+      fireEvent.click(button(panel, '停在這裡（第 1 筆：mcp__mail__send）'));
+    });
+    expect(answersOf(calls[0]!)).toEqual(['stop', 'stop', 'stop']);
+  });
+
+  it('送出失敗：卡還在、選過的還在、寫原因，再按一次送得出去', async () => {
+    const { panel, calls } = await open([unknownFrame()], (call) => {
+      if (call === 0) throw new Error('連線斷了');
+      return OK;
+    });
+    const pressed = button(panel, '再做一次');
+    await act(async () => {
+      fireEvent.click(pressed);
+    });
+    expect(within(panel).getByRole('alert').textContent).toContain('連線斷了');
+    expect(pressed.getAttribute('aria-pressed')).toBe('true');
+    expect(pressed.getAttribute('aria-disabled')).not.toBe('true');
+    await act(async () => {
+      fireEvent.click(pressed);
+    });
+    expect(calls).toHaveLength(2);
+    await gone();
+  });
+
+  it('伺服器回錯誤封包：同樣留著卡', async () => {
+    const { panel } = await open([unknownFrame()], () => ({
+      type: 'error',
+      id: 1,
+      error: 'unknown_error',
+      message: '請重試',
+    }));
+    await act(async () => {
+      fireEvent.click(button(panel, '再做一次'));
+    });
+    expect(within(panel).getByRole('alert').textContent).toContain('請重試');
+  });
+
+  it('別人答過：用帶回來的選擇重送一次，並說明', async () => {
+    const { panel, calls } = await open([unknownFrame()], (call) =>
+      call === 0 ? elsewhere(['done']) : OK,
+    );
+    await act(async () => {
+      fireEvent.click(button(panel, '再做一次'));
+    });
+    expect(calls.map(answersOf)).toEqual([['redo'], ['done']]);
+    await gone();
+    expect((await screen.findAllByText('已經有人答了')).length).toBeGreaterThan(0);
+  });
+
+  it('別人答過而重送又被擋：不再送第三次，卡留著並說明', async () => {
+    const { panel, calls } = await open([unknownFrame()], () => elsewhere(['done']));
+    await act(async () => {
+      fireEvent.click(button(panel, '再做一次'));
+    });
+    expect(calls).toHaveLength(2);
+    expect(within(panel).getByRole('alert').textContent).toContain('已經有人答了');
+  });
+
+  it('別人答過而卡已經收掉：不重送', async () => {
+    let answer: (reply: Reply) => void = () => {};
+    const { panel, calls, downlink, opened } = await open(
+      [unknownFrame()],
+      () => new Promise<Reply>((resolve) => (answer = resolve)),
+    );
+    fireEvent.click(button(panel, '再做一次'));
+    await act(async () => {
+      downlink.push(opened[0]!, [frame('lifecycle', [], { event: 'running', graph_name: 'root' })]);
+    });
+    await gone();
+    await act(async () => answer(elsewhere(['done'])));
+    expect(calls).toHaveLength(1);
+  });
+
+  it('回應回來之前同一個中斷 id 換了下一題：新的那張不收掉', async () => {
+    let accept: (reply: Reply) => void = () => {};
+    const { panel, downlink, opened } = await open(
+      [unknownFrame()],
+      () => new Promise<Reply>((resolve) => (accept = resolve)),
+    );
+    fireEvent.click(button(panel, '再做一次'));
+    await act(async () => {
+      downlink.push(opened[0]!, [unknownFrame([OLD], { question: 'q-2' })]);
+    });
+    await act(async () => accept(OK));
+    const next = screen.getByRole('region', { name: LABEL });
+    expect(button(next, '再做一次').getAttribute('aria-pressed')).toBe('false');
+    expect(button(next, '再做一次').getAttribute('aria-disabled')).not.toBe('true');
+  });
+
+  it('同一個中斷 id 換成核准卡：畫面換掉，焦點落在新面板上', async () => {
+    const { panel, downlink, opened } = await open([unknownFrame()]);
+    button(panel, '再做一次').focus();
+    await act(async () => {
+      downlink.push(opened[0]!, [
+        approvalFrame([{ name: 'edit_file', allowed: ['approve'] }], 'int-u'),
+      ]);
+    });
+    const approval = await findPanel('等待核准：edit_file');
+    await waitFor(() => expect(document.activeElement).toBe(approval), PANEL_WAIT);
+  });
+
+  it('輸入框藏起來、草稿留著；Esc 不做事', async () => {
+    const made = fakeClient([]);
+    render(<App client={made.client} />);
+    const composer = await screen.findByRole<HTMLTextAreaElement>('textbox');
+    fireEvent.change(composer, { target: { value: '打到一半' } });
+    await waitFor(() => expect(made.opened).toHaveLength(1));
+    await act(async () => {
+      made.downlink.push(made.opened[0]!, [{ ...unknownFrame(), seq: 1_000_000 } as Event]);
+    });
+    const panel = await findPanel(LABEL);
+    expect(composer.closest('[inert]')).not.toBeNull();
+    fireEvent.keyDown(button(panel, '再做一次'), { key: 'Escape' });
+    expect(screen.getByRole('region', { name: LABEL })).not.toBeNull();
+    await act(async () => {
+      fireEvent.click(button(panel, '再做一次'));
+    });
+    await gone();
+    expect(composer.value).toBe('打到一半');
+    expect(composer.closest('[inert]')).toBeNull();
+  });
+});

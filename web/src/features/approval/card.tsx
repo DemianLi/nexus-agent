@@ -36,6 +36,7 @@ import type { PendingAsker } from '@/features/approval/asker';
 import { Button } from '@/components/ui/button';
 import { RowTrigger } from '@/shared/blocks/row-trigger';
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible';
+import { Params } from '@/features/approval/params';
 import { approvalReasonOf } from '@/features/approval/reason';
 import { escalationReason } from '@/features/tool';
 
@@ -91,10 +92,7 @@ function Actions({ pending, asker }: { pending: PendingApproval; asker?: Pending
                 {reason}
               </p>
             )}
-            <pre className="text-muted-foreground font-mono text-tip whitespace-pre-wrap">
-              {/* 參數解不開的那顆，酬載帶的是模型吐的原字串（#281）：原樣顯示，不再包一層引號。 */}
-              {typeof action.args === 'string' ? action.args : JSON.stringify(action.args, null, 2)}
-            </pre>
+            <Params args={action.args} />
           </div>
         );
       })}

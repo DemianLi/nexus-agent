@@ -17,6 +17,7 @@ import { z } from 'zod';
 
 import { IMAGE_MEDIA_TYPES } from './attachments.js';
 import type { TurnStopCause } from './conversation.js';
+import { unknownOutcomePayloadSchema } from './unknown-outcome-question.js';
 
 /** 線上的 JSON 值。陣列與物件唯讀：產生者手上的多半是唯讀的。 */
 export type WireJson =
@@ -29,7 +30,12 @@ function list<T extends z.ZodType>(item: T) {
 }
 
 /** 認得的中斷種類：帶這幾個 `kind` 的酬載一定要有那一種的欄位，不落到「認不得」那一支。 */
-const KNOWN_INTERRUPT_KINDS: ReadonlySet<string> = new Set(['approval', 'question', 'host_tool']);
+const KNOWN_INTERRUPT_KINDS: ReadonlySet<string> = new Set([
+  'approval',
+  'question',
+  'host_tool',
+  'unknown_outcome',
+]);
 
 /**
  * 宣告本身：物件工廠當參數，同一份宣告產出嚴格與寬鬆兩份。產生端與向量測試用嚴格的；web 的讀方用寬鬆的，見 `wire-parse.ts`。
@@ -200,7 +206,7 @@ function declareChannels(object: typeof z.strictObject) {
   });
 
   /**
-   * `input.requested` 的 `payload`，以 `kind` 判別：核准、問答、宿主頁工具。
+   * `input.requested` 的 `payload`，以 `kind` 判別：核准、問答、宿主頁工具、上一次的結果不明。
    *
    * - 沒有 `kind`、帶 `actionRequests` 的是基座 `interruptOn` 的形狀：讀方當核准（向後相容，產品路徑上已沒有生產者）。
    * - 認不得的中斷只留 `kind`（沒有就整個空著）：讀方對它明著壞掉，讀的只有這一格。
@@ -232,6 +238,7 @@ function declareChannels(object: typeof z.strictObject) {
       name: z.string(),
       args: z.record(z.string(), json),
     }),
+    unknownOutcomePayloadSchema(object),
     object({
       kind: z
         .string()

@@ -179,6 +179,26 @@
    };
    ```
 
+   要看「上一次的結果不明」那張卡，放一步 `{ unknownOutcome }`，內容是中斷酬載的 `question`、`current`、`items`。答了才接下一步：
+
+   ```ts
+   globalThis.nexusChatMock = {
+     turns: [
+       [
+         {
+           unknownOutcome: {
+             question: 'q-1',
+             current: { log: 'root', seq: 9, callId: 'c-9', tool: 'send_mail', arguments: '{}' },
+             items: [
+               { log: 'root', seq: 4, callId: 'c-4', tool: 'send_mail', arguments: '{}', time: 0 },
+             ],
+           },
+         },
+       ],
+     ],
+   };
+   ```
+
    要照每一句話決定時，改用 `reply`：
 
    ```ts

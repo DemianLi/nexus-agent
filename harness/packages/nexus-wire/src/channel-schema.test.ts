@@ -103,7 +103,7 @@ describe('channel-frame-vectors.json', () => {
       ...Array<string>(7).fill('messages'),
       ...Array<string>(5).fill('tools'),
       ...Array<string>(5).fill('lifecycle'),
-      ...Array<string>(5).fill('input.requested'),
+      ...Array<string>(6).fill('input.requested'),
     ]);
     expect(uncovered(vectors.valid)).toEqual([]);
   });

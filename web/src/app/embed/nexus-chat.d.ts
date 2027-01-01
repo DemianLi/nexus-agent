@@ -122,9 +122,13 @@ interface HTMLElementTagNameMap {
   'nexus-chat': NexusChatElement;
 }
 
-/** 模擬模式（#3175，`embed-mock.js`）的劇本一步：一段回覆，或叫一支宿主頁工具（`approval` 預設 `true`，先出核准卡）。 */
+/**
+ * 模擬模式（#3175，`embed-mock.js`）的劇本一步：一段回覆、叫一支宿主頁工具（`approval` 預設 `true`，先出核准卡），或出一張
+ * 「上一次的結果不明」的卡（`unknownOutcome` 是 `input.requested` 酬載去掉 `kind` 的那幾格，照原樣送）。
+ */
 type NexusChatMockStep =
   | { readonly say: string }
+  | { readonly unknownOutcome: Readonly<Record<string, unknown>> }
   | {
       readonly tool: string;
       readonly args?: Readonly<Record<string, unknown>>;
