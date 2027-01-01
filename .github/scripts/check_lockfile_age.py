@@ -13,10 +13,13 @@
 
 **查不到就紅（fail-closed）**：網路錯、404、packument 沒有那個版本的 `time`，一律當成不合格，訊息寫明原因。
 lockfile 沒變、或只動了 `importers` 沒動 `packages`，不發任何請求。
+
+Rust 的 `Cargo.lock` 由 `check_crate_age.py` 查，共用這裡的門檻、`check_versions` 與 `report`。
 """
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import subprocess
@@ -133,6 +136,13 @@ def check(
     if base_lock == head_lock:
         return [], []
     added = lockfile_packages(head_lock) - (lockfile_packages(base_lock) if base_lock is not None else set())
+    return check_versions(added, policy, now, fetch)
+
+
+def check_versions(
+    added: set[tuple[str, str]], policy: Policy, now: datetime, fetch: Callable[[str], dict]
+) -> tuple[list[tuple[str, str]], list[Finding]]:
+    """`fetch` 回 `{'time': {版本: 發布時間}}`，每個名稱只問一次。"""
     checked: list[tuple[str, str]] = []
     findings: list[Finding] = []
     threshold = timedelta(minutes=policy.minutes)
@@ -144,7 +154,7 @@ def check(
         if name not in packuments:
             try:
                 packuments[name] = fetch(name)
-            except (urllib.error.URLError, OSError, ValueError) as error:
+            except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as error:
                 packuments[name] = error
         packument = packuments[name]
         if isinstance(packument, Exception):
@@ -152,16 +162,20 @@ def check(
             continue
         published = (packument.get('time') or {}).get(version)
         if not published:
-            findings.append(Finding(name, version, 'packument 裡沒有這個版本的發布時間'))
+            findings.append(Finding(name, version, 'registry 的回應裡沒有這個版本的發布時間'))
             continue
-        at = datetime.fromisoformat(published.replace('Z', '+00:00'))
-        if now - at < threshold:
+        try:
+            too_new = now - datetime.fromisoformat(published.replace('Z', '+00:00')) < threshold
+        except (AttributeError, TypeError, ValueError):
+            findings.append(Finding(name, version, f'發布時間讀不懂：{published!r}'))
+            continue
+        if too_new:
             findings.append(Finding(name, version, f'發布於 {published}，未滿 {policy.minutes} 分鐘'))
     return checked, findings
 
 
-def git_show(sha: str, path: str) -> str | None:
-    result = subprocess.run(['git', 'show', f'{sha}:{path}'], cwd=ROOT, capture_output=True, text=True)
+def git_show(sha: str, path: str, root: Path = ROOT) -> str | None:
+    result = subprocess.run(['git', 'show', f'{sha}:{path}'], cwd=root, capture_output=True, text=True)
     if result.returncode != 0:
         if 'does not exist' in result.stderr or 'exists on disk, but not in' in result.stderr:
             return None
@@ -177,17 +191,30 @@ def main(argv: list[str]) -> int:
     head_lock = (ROOT / 'pnpm-lock.yaml').read_text(encoding='utf-8')
     policy = read_policy((ROOT / 'pnpm-workspace.yaml').read_text(encoding='utf-8'))
     checked, findings = check(git_show(base, 'pnpm-lock.yaml'), head_lock, policy, datetime.now(timezone.utc))
+    return report(
+        'lockfile',
+        base,
+        policy,
+        checked,
+        findings,
+        '等它滿 24 小時再更新 lockfile；真的等不了，在 pnpm-workspace.yaml 的 minimumReleaseAgeExclude 加精確版本並寫理由。',
+    )
+
+
+def report(
+    lockfile: str, base: str, policy: Policy, checked: list[tuple[str, str]], findings: list[Finding], remedy: str
+) -> int:
     if not checked and not findings:
-        print(f'lockfile 對 {base[:8]} 沒有新的 registry 版本，不用查。')
+        print(f'{lockfile} 對 {base[:8]} 沒有新的 registry 版本，不用查。')
         return 0
     print(f'查了 {len(checked)} 個新版本（門檻 {policy.minutes} 分鐘）：')
     for name, version in checked:
         print(f'  {name}@{version}')
     if findings:
-        print('::error::lockfile 帶進了發布太新或查不到發布時間的版本：', file=sys.stderr)
+        print(f'::error::{lockfile} 帶進了發布太新或查不到發布時間的版本：', file=sys.stderr)
         for finding in findings:
             print(f'  {finding}', file=sys.stderr)
-        print('等它滿 24 小時再更新 lockfile；真的等不了，在 pnpm-workspace.yaml 的 minimumReleaseAgeExclude 加精確版本並寫理由。', file=sys.stderr)
+        print(remedy, file=sys.stderr)
         return 1
     return 0
 

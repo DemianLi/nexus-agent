@@ -103,13 +103,14 @@ FM-I8 的第二個視角是「組合行程寫進磁碟後才發一次性執行�
 
 - **只改 `session-log-vectors.json` 或 `pair-vectors.json` 的功能 PR，只跑 Rust 那一側。** TS 那一側（`session-log-vectors.test.ts`、`pair-protocol.test.ts`）等完整一輪。只改 `session-log-spec.json` 時，核對它的 `session-log-spec.test.ts` 也一樣。
 - **只改 `approval-vectors.json` 的功能 PR，兩側都跑。** `kernel-leaf.integration.approval.test.ts` 拿每一筆向量比兩邊的判斷；只有 `gate-rules.test.ts` 等完整一輪。
+- **`check_crate_age.py` 只在 PR 上跑。** 它查這張 PR 新帶進的版本，完整一輪只跑它自己的測試。
 
 ### 環境
 
 | 失效模式 | 可撤銷 | 護欄 | 狀態 |
 | --- | --- | --- | --- |
 | FM-E1 Rust 依賴引入漏洞或惡意程式碼 | 否 | cargo-deny | 計畫 |
-| | | 發布未滿 24 小時的 crate 不准用 | 計畫 |
+| | | PR 新帶進的 crate 發布未滿 `minimumReleaseAge` 就紅，由 `check_crate_age.py` 檢查 | 已建 |
 | | | 依賴沒有用 `=` 精確鎖版本就紅 | 計畫 |
 | FM-E2 開發與 PR 上測的環境和出貨的不同 | 否 | 開發也走 `per-thread`，刪除 `single` | 計畫 |
 | | | 每個 PR 的瀏覽器 e2e 跑 `per-thread` | 計畫 |
