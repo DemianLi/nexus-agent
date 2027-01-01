@@ -355,10 +355,10 @@ export function shippedRows(root: string): ShippedRow[] {
   });
 }
 
-/** 出貨的行程模型；那一列不在就是 `single`。 */
+/** 出貨的行程模型；那一列沒寫 `mode` 就是 schema 的預設 `per-thread`。 */
 export function shippedProcessModel(root: string): string {
   const row = rawRows(root).find((found) => found.id === 'process-model');
-  return typeof row?.config?.mode === 'string' ? row.config.mode : 'single';
+  return typeof row?.config?.mode === 'string' ? row.config.mode : 'per-thread';
 }
 
 const PLUGIN_SPECIFIER = /^(@nexus\/plugin-[^/]+)(\/.+)?$/;

@@ -9,6 +9,7 @@
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, renameSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { parseArgs } from 'node:util';
 
 import { isPrintOnly } from '../apps/harness/src/process-launcher.js';
 import { ROOT } from './workspace-packages.js';
@@ -22,6 +23,18 @@ export interface BuildNativeOptions {
   /** repo 根。 */
   readonly root?: string;
   readonly env?: NodeJS.ProcessEnv;
+  readonly platform?: NodeJS.Platform;
+}
+
+/** 啟動器不管有沒有執行檔都會拒絕的兩種，不先叫人裝工具編譯。 */
+function refusedAnyway(argv: readonly string[], platform: NodeJS.Platform): boolean {
+  const { values } = parseArgs({
+    args: [...argv],
+    options: { 'process-model': { type: 'string' } },
+    strict: false,
+    allowPositionals: true,
+  });
+  return values['process-model'] === 'single' || (platform !== 'linux' && platform !== 'darwin');
 }
 
 /**
@@ -85,7 +98,9 @@ export async function serveFromSource(
   start: () => Promise<void>,
   options: BuildNativeOptions = {},
 ): Promise<void> {
-  if (!isPrintOnly(argv)) buildNative(options);
+  if (!isPrintOnly(argv) && !refusedAnyway(argv, options.platform ?? process.platform)) {
+    buildNative(options);
+  }
   await start();
 }
 

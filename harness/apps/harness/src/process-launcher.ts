@@ -6,7 +6,7 @@
  * - **沒有單行程模式**：出貨的 `serve` 只起 `per-thread`，macOS 原生走組合模式。旗標或 `#settings/process-model` 那一列寫著 `single`、
  *   那一列被停用或不在、疊層或那一列寫壞了，一律拒絕啟動，不換成別的模式。行程內起單一 server 只給測試、`bench`、`measure` 與 `eval`
  *   （`serve-in-process.ts`，不進出貨的產物）。
- * - **模式**：`--process-model` 旗標優先，再來是 `#settings/process-model` 那一列。那一列只疊層、不載模組（`composeDefaultEntries`）。
+ * - **模式**：看 `#settings/process-model` 那一列；`--process-model per-thread` 不改那一列的判斷，只是 macOS 上不走組合模式那條路。那一列只疊層、不載模組（`composeDefaultEntries`）。
  *   印用法、版本、設定的那幾個旗標不解模式，直接交給 `runServe`。
  * - **只在 Linux**：監督行程靠 signalfd、`/proc` 與 `PR_SET_PDEATHSIG`。其他平台旗標明講 `per-thread` 就拋。
  * - **兩邊的 leader 都是 node**：`process.execPath` 加上 `process.execArgv`（對話行程的拿掉 inspector 旗標，
@@ -616,14 +616,15 @@ const SINGLE_REMOVED = 'serve 已經沒有 single 行程模型';
 /**
  * 那一列要改的地方。不帶 `--patch` 疊一次：那樣就壞的是變更紀錄，否則是 `--patch` 給的檔。
  */
-function processModelRowSource(context: LaunchContext): string {
+function processModelRowSource(context: LaunchContext, problem: string): string {
   const patches = patchesOf(context.argv);
   const journal =
     '插件變更紀錄 $NEXUS_AGENT_HOME/plugin-journal.jsonl（用 nexus-plugin 改 process-model 那一列）';
   if (patches === undefined) return journal;
   try {
     const entries = composeDefaultEntries({ serve: true, env: context.env, warn: () => {} });
-    if (rowProblem(entries) !== undefined) return journal;
+    // 只有不帶 `--patch` 時壞得一模一樣，才是紀錄寫的。
+    if (rowProblem(entries) === problem) return journal;
   } catch {
     return journal;
   }
@@ -681,7 +682,7 @@ export function resolveProcessModel(context: LaunchContext): {
   const problem = rowProblem(entries);
   if (problem !== undefined) {
     throw new Error(
-      `serve 起不來，也不退回別的模式：${problem}。改 ${processModelRowSource(context)}：改掉上面指的那一欄，或拿掉那一層的覆寫（沒有 single 行程模型，mode 只收 per-thread）`,
+      `serve 起不來，也不退回別的模式：${problem}。改 ${processModelRowSource(context, problem)}：改掉上面指的那一欄，或拿掉那一層的覆寫（沒有 single 行程模型，mode 只收 per-thread）`,
     );
   }
   const setting = processModelSetting(entries);

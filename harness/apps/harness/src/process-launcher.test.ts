@@ -696,6 +696,46 @@ describe('resolveProcessModel', () => {
     }
   });
 
+  it('紀錄與 --patch 同時寫壞：指到真正寫壞的那一層', async () => {
+    const dir = temps.tempDir('process-launcher-journal-', { mode: 0o700 });
+    seedHomePatch(dir, ROWS.single);
+    const env = { NEXUS_AGENT_HOME: dir };
+    const off = await patchFile(ROWS.停用);
+    expect(() =>
+      resolveProcessModel({ ...base, env, argv: ['--patch', off], flag: undefined }),
+    ).toThrow(`--patch 給的檔（${off}）`);
+    const other = await patchFile('- id: echo\n  disabled: true\n');
+    expect(() =>
+      resolveProcessModel({ ...base, env, argv: ['--patch', other], flag: undefined }),
+    ).toThrow('plugin-journal.jsonl');
+  });
+
+  it('寫壞的那一列：講是哪一層，不列出可填 single', async () => {
+    const patch = await patchFile(ROWS.寫壞);
+    let message = '';
+    try {
+      resolveProcessModel({ ...base, argv: ['--patch', patch], flag: undefined });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toContain(`--patch 給的檔（${patch}）`);
+    expect(message).toContain('mode 只收 per-thread');
+    expect(message).not.toContain('"single"');
+  });
+
+  it('只印東西的旗標：不解行程模型、不找監督行程', () => {
+    // `execve` 攔下：早退拿掉時要紅在這裡，不能把測試行程換掉。
+    const real = (process as { execve?: unknown }).execve;
+    (process as { execve?: unknown }).execve = () => {
+      throw new Error('不該起監督行程');
+    };
+    try {
+      expect(launchProcessModel({ ...base, argv: ['--help'], flag: undefined })).toBe(false);
+    } finally {
+      (process as { execve?: unknown }).execve = real;
+    }
+  });
+
   it('清單上沒有那一列：不放行', () => {
     expect(rowProblem([])).toContain('清單上沒有');
   });

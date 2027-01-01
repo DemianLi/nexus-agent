@@ -10,6 +10,7 @@ import { serveFromSource } from '../../../scripts/serve-from-source.js';
 import { NATIVE_BINARIES } from '../../../scripts/release/spawner.js';
 import { ROOT } from '../../../scripts/workspace-packages.js';
 import { findSupervisorBinary } from './process-launcher.js';
+import { spawnServe, stopServe } from './spawn-serve.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();
@@ -111,6 +112,39 @@ describe('原始碼目錄的 serve', () => {
     await expect(serveFromSource([], start, { root, env })).rejects.toThrow(names[0]);
     expect(start).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['旗標 single', ['--process-model', 'single'], 'linux'],
+    ['不支援的平台', [], 'win32'],
+  ] as const)('%s：不先編，交給啟動器拒絕', async (_name, argv, platform) => {
+    const { root, env } = tree(undefined);
+    const start = vi.fn(async () => {});
+    await serveFromSource(argv, start, { root, env, platform });
+    expect(start).toHaveBeenCalledOnce();
+  });
+
+  it('啟動指令本身先編：編不起來就以 1 結束，不起 serve', async () => {
+    // 假 cargo 一定失敗，所以不會寫進真的原始碼樹。
+    const { root } = tree('exit 101');
+    const child = spawnServe(
+      ['--import', 'tsx', join(ROOT, 'harness/scripts/serve-from-source.ts'), '--port', '0'],
+      {
+        cwd: join(ROOT, 'harness/apps/harness'),
+        env: {
+          ...process.env,
+          PATH: join(root, 'bin'),
+          TSX_TSCONFIG_PATH: join(ROOT, 'tsconfig.runtime.json'),
+        },
+      },
+    );
+    let output = '';
+    child.stderr.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
+    const timer = setTimeout(() => void stopServe(child), 30_000);
+    const code = await new Promise<number | null>((resolve) => child.once('close', resolve));
+    clearTimeout(timer);
+    expect(output).toContain('原生執行檔編不起來');
+    expect(code).toBe(1);
+  }, 45_000);
 
   it('編完起的是出貨的 serveMain，不是行程內的入口', () => {
     const source = readFileSync(join(ROOT, 'harness/scripts/serve-from-source.ts'), 'utf8');

@@ -34,7 +34,7 @@
 
 ## 改 `per-thread` 的設定
 
-1. 在 serve 的 `--patch` 檔寫上整列。`mode` 和 `composition` 一定要寫，漏寫 `composition` 等於把它關掉。
+1. 在 serve 的 `--patch` 檔寫上整列。`composition` 一定要寫，漏寫等於把它關掉。
 
    ```yaml
    - id: process-model

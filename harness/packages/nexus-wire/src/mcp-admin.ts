@@ -77,7 +77,7 @@ export interface McpServerList {
  * 失敗的回應本文（`error` 是穩定的碼）：
  *
  * - `invalid`（400）：本文不合宣告；`message` 說哪裡。
- * - `unsupported`（409）：`process-model: single`，沒有宿主的連線池。
+ * - `unsupported`（409）：沒有監督行程前台（macOS 原生的開發路徑、行程內的單一 server）。
  * - `server_not_found`（404）：清單上沒有這台（或停用了）。
  * - `refused`（409）：宿主拒絕這個動作（例如停用中重連、池裡還沒有這台）；`message` 是宿主的原因。
  * - `unavailable`（503）：稽核紀錄寫不進去（沒有做），或連不上宿主（`message` 說是哪一種）；可以重試。
