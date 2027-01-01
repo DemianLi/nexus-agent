@@ -336,22 +336,56 @@ covers = ["FM-G2"]
 canary = [".github/scripts/test_check_rust_config_reasons.py"]
 oracle = "測試裡手寫的必備清單"
 
+[[guardrail]]
+id = "G-interrupt-mark"
+status = "已建"
+desc = "葉子在 write_file 途中被殺，續接後日誌標結果不明與中斷、不重做"
+at = ["harness/apps/harness/src/per-thread.integration.interrupted-write.test.ts"]
+view = "事前驗屍"
+goal = "leaf 中途被殺時日誌記下中斷"
+covers = ["FM-I1"]
+canary = ["harness/apps/harness/src/per-thread.integration.interrupted-write.test.ts：停在 rename 之前被殺：續接後日誌標結果不明與中斷，不重做"]
+oracle = "事前驗屍情境的手寫期望日誌"
+
+[[guardrail]]
+id = "G-perm-vectors"
+status = "已建"
+desc = "窮舉小範圍的政策表，拿內核的答案跟測試自己寫的判斷比，越權的呼叫要被擋下"
+at = ["harness/native/sandbox-spawner/host/tests/kernel_policy_table.rs"]
+view = "窮舉對照"
+goal = "權限判斷與獨立算出的期望值一致"
+covers = ["FM-I5"]
+canary = ["harness/native/sandbox-spawner/host/tests/kernel_policy_table.rs：every_small_policy_table_answers_like_the_model"]
+oracle = "測試裡手寫的允許或拒絕模型"
+
+[[guardrail]]
+id = "G-exact-pin-check"
+status = "已建"
+desc = "harness/native/ 的 Rust 依賴沒有用 = 精確鎖版本就紅"
+at = [
+  ".github/scripts/check_exact_pins.py",
+  ".github/scripts/test_check_exact_pins.py",
+]
+view = "依賴設定"
+goal = "Rust 依賴不會在不知情時改變"
+covers = ["FM-E1"]
+canary = [".github/scripts/test_check_exact_pins.py：test_caret_is_red"]
+oracle = "測試裡手寫的版本寫法樣本"
+
+[[guardrail]]
+id = "G-residue-check"
+status = "已建"
+desc = "對話結束後檢查沒有留下行程、檔案描述符與 socket 檔"
+at = ["harness/native/sandbox-spawner/tests/supervisor.rs"]
+view = "殘留檢查"
+goal = "結束後回到基線"
+covers = ["FM-I9"]
+canary = ["harness/native/sandbox-spawner/tests/supervisor.rs：nothing_is_left_after_a_released_conversation"]
+oracle = "結束前記下的基線"
+
 # ─────────────────────────────────────────────
 # 計畫中的護欄：擋不可撤銷後果的，優先做
 # ─────────────────────────────────────────────
-
-[[guardrail]]
-id = "G-interrupt-mark"
-status = "計畫"
-issue = "#4315"
-due = "發布前"
-desc = "Rust 端回合標中斷，加上在 write_file 中途殺 leaf 的事前驗屍測試"
-at = ["harness/apps/harness/src/per-thread.integration.session-log.test.ts：同一類測試放在旁邊"]
-view = "Rust 硬護欄"
-goal = "leaf 中途被殺時日誌記下中斷"
-covers = ["FM-I1"]
-canary = ["在 write_file 中途殺掉 leaf 再續接"]
-oracle = "事前驗屍情境的手寫期望日誌"
 
 [[guardrail]]
 id = "G-tool-replay"
@@ -399,19 +433,6 @@ canary = ["行程模型不是 per-thread 加組合行程時，e2e 的啟動檢�
 oracle = "瀏覽器上可見的結果"
 
 [[guardrail]]
-id = "G-perm-vectors"
-status = "計畫"
-issue = "#4321"
-due = "發布前"
-desc = "窮舉小範圍的政策表，拿內核的答案跟測試自己寫的判斷比，越權的呼叫要被擋下"
-at = ["harness/native/sandbox-spawner/host/src/kernel/grant.rs：測試放在同一個 crate 的 tests/"]
-view = "窮舉對照"
-goal = "權限判斷與獨立算出的期望值一致"
-covers = ["FM-I5"]
-canary = ["同一批內核答案拿故意寫錯的模型來比，每一個都要對不上"]
-oracle = "測試自己寫的允許或拒絕判斷"
-
-[[guardrail]]
 id = "G-unsafe-eliminate"
 status = "計畫"
 issue = "#4323"
@@ -450,38 +471,9 @@ covers = ["FM-E1"]
 canary = ["含已知漏洞版本的 Cargo.lock 樣本"]
 oracle = "RustSec 漏洞資料庫與授權清單"
 
-[[guardrail]]
-id = "G-exact-pin-check"
-status = "計畫"
-issue = "#4320"
-due = "發布前"
-desc = "Rust 依賴沒有用 = 精確鎖版本就紅"
-at = [
-  "harness/native/sandbox-spawner/Cargo.toml",
-  "harness/native/sandbox-spawner/host/Cargo.toml",
-  "gate",
-]
-view = "依賴設定"
-goal = "Rust 依賴不會在不知情時改變"
-covers = ["FM-E1"]
-canary = ["含 ^ 版本範圍的 Cargo.toml 樣本"]
-oracle = "Cargo.toml 的版本寫法"
-
 # ─────────────────────────────────────────────
 # 計畫中的護欄：後果可撤銷，用日期
 # ─────────────────────────────────────────────
-
-[[guardrail]]
-id = "G-residue-check"
-status = "計畫"
-issue = "#4328"
-due = "2027-01-18"
-desc = "對話結束後檢查沒有留下行程、檔案描述符與 socket 檔；併入事前驗屍測試"
-at = ["harness/native/sandbox-spawner/tests/supervisor.rs"]
-view = "殘留檢查"
-goal = "結束後回到基線"
-covers = ["FM-I9"]
-oracle = "結束前記下的基線"
 
 [[guardrail]]
 id = "G-doc-anchors"

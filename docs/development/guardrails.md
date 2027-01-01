@@ -69,7 +69,7 @@ FM-D3 不做檢查：工具只看得到已經寫下來的偏離，看不到漏�
 | 失效模式 | 可撤銷 | 護欄 | 狀態 |
 | --- | --- | --- | --- |
 | FM-I1 leaf 在副作用中途被殺，續接後重做不可冪等的副作用 | 否 | TS 續接時補「結果不明」，要模型先確認外部狀態 | 已建 |
-| | | Rust 端回合標中斷，加上事前驗屍測試 | 計畫 |
+| | | 葉子在寫檔途中被殺：續接後日誌標結果不明與中斷、不重做，由事前驗屍測試守 | 已建 |
 | | | 工具宣告可否重播；不可重播的在結果不明時由 Rust 擋下重試、改問使用者 | 計畫 |
 | FM-I2 兩個寫入者同時寫同一份 session log | 否 | `session.lock` 上的寫租約與測試 | 已建 |
 | | | Rust 與 TS 寫入者的互斥測試，兩個方向都有 | 已建 |
@@ -78,14 +78,14 @@ FM-D3 不做檢查：工具只看得到已經寫下來的偏離，看不到漏�
 | FM-I4 兩套核准判斷不一致 | 否 | `approval-vectors.json`：Rust 與 TS 讀同一份 | 已建 |
 | | | 開發也走 `per-thread`，刪除 `single` | 計畫 |
 | FM-I5 權限邊界放錯 | 否 | `kernel_grant.rs` 等內核測試 | 已建 |
-| | | 窮舉小範圍的政策表，內核的答案跟測試自己寫的判斷比 | 計畫 |
+| | | 窮舉小範圍的政策表，內核的答案跟測試自己寫的判斷比 | 已建 |
 | | | 確定性模擬加上不變量 I6（委派只縮小）、I7（封住後不放寬） | 已建 |
 | FM-I6 內核狀態機、卸載順序或葉子協定錯 | 是 | 確定性模擬與不變量 I1–I5 | 已建 |
 | | | `pair-vectors.json` | 已建 |
 | FM-I7 `unsafe` 的安全前提被後來的改動破壞 | 否 | 用標準函式庫與 `rustix` 消除；換不掉的集中到 `sys` 模組；其他地方 `forbid(unsafe_code)` | 計畫 |
 | | | clippy `undocumented_unsafe_blocks` | 計畫 |
 | FM-I8 `tool/call` 還沒落盤，工具就開始執行 | 否 | 工具等 `tool/call` 寫進磁碟才執行，測試在寫盤前殺掉組合行程 | 已建 |
-| FM-I9 對話結束後留下行程、檔案描述符或 socket 檔 | 是 | 結束後的殘留檢查 | 計畫 |
+| FM-I9 對話結束後留下行程、檔案描述符或 socket 檔 | 是 | 結束後的殘留檢查 | 已建 |
 
 FM-I8 的第二個視角是「組合行程寫進磁碟後才發一次性執行許可」：沒有許可就不執行，讓「沒有紀錄的執行」在結構上不可能。它要在 agent loop 搬進 Rust（#2573）時一起設計，所以不在模型中；在那之前，`standard-check` 的 `views` 把 FM-I8 列為只有一個視角。
 
@@ -102,6 +102,7 @@ FM-I8 的第二個視角是「組合行程寫進磁碟後才發一次性執行�
 每條已建護欄什麼時候跑，手寫在 [`ci-triggers.toml`](../../tools/standard-check/model/ci-triggers.toml)，由 `test_guardrail_triggers.py` 跟 CI 比。跑測試的那幾個步驟另外跟 [`guardrail_steps.yml`](../../.github/scripts/fixtures/guardrail_steps.yml) 逐字比，改 CI 時一起改。功能 PR 不一定跑到兩側：
 
 - **只改 `session-log-vectors.json` 或 `pair-vectors.json` 的功能 PR，只跑 Rust 那一側。** TS 那一側（`session-log-vectors.test.ts`、`pair-protocol.test.ts`）等完整一輪。只改 `session-log-spec.json` 時，核對它的 `session-log-spec.test.ts` 也一樣。
+- **只改續接補結的 TS（像 `interrupted-turn.ts`）的功能 PR，不跑葉子被殺的事前驗屍測試。** `per-thread.integration.interrupted-write.test.ts` 在編 Rust 的那個 job 裡，等完整一輪。
 - **只改 `approval-vectors.json` 的功能 PR，兩側都跑。** `kernel-leaf.integration.approval.test.ts` 拿每一筆向量比兩邊的判斷；只有 `gate-rules.test.ts` 等完整一輪。
 - **`check_crate_age.py` 只在 PR 上跑。** 它查這張 PR 新帶進的版本，完整一輪只跑它自己的測試。
 
@@ -111,7 +112,7 @@ FM-I8 的第二個視角是「組合行程寫進磁碟後才發一次性執行�
 | --- | --- | --- | --- |
 | FM-E1 Rust 依賴引入漏洞或惡意程式碼 | 否 | cargo-deny | 計畫 |
 | | | PR 新帶進的 crate 發布未滿 `minimumReleaseAge` 就紅，由 `check_crate_age.py` 檢查 | 已建 |
-| | | 依賴沒有用 `=` 精確鎖版本就紅 | 計畫 |
+| | | 依賴沒有用 `=` 精確鎖版本就紅 | 已建 |
 | FM-E2 開發與 PR 上測的環境和出貨的不同 | 否 | 開發也走 `per-thread`，刪除 `single` | 計畫 |
 | | | 每個 PR 的瀏覽器 e2e 跑 `per-thread` | 計畫 |
 
