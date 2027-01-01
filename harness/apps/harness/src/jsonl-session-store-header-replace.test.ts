@@ -197,9 +197,9 @@ async function seedLegacy(): Promise<void> {
   calls.length = 0;
 }
 
-/** 墓碑：這一版的 header 行。 */
+/** {@link seedLegacy} 那一份遷過之後的墓碑：這一版的 header 行。 */
 function tombstone(): Record<string, unknown> {
-  return { type: 'session', ...header() };
+  return { type: 'session', ...header(), eventsBeforeV58: 3 };
 }
 
 /** 會話所在的目錄與會話目錄裡殘留的暫存檔。 */

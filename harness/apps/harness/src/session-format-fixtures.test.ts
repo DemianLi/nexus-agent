@@ -408,15 +408,19 @@ describe.each(names)('夾具 %s', (name) => {
         unknown
       >;
       expect(type).toBe('session');
-      // 不記遷移來源，其餘各格照舊、只換版號。
+      // 不記遷移來源，其餘各格照舊、只換版號與補搬過來的筆數。
       const sourceNewline = source.indexOf(0x0a);
       const {
         type: _type,
         migratedFrom: _migratedFrom,
         ...sourceHeader
       } = JSON.parse(source.toString('utf8', 0, sourceNewline)) as Record<string, unknown>;
-      expect(header).toEqual({ ...sourceHeader, version: SESSION_LOG_FORMAT_VERSION });
       const body = source.subarray(sourceNewline + 1);
+      expect(header).toEqual({
+        ...sourceHeader,
+        version: SESSION_LOG_FORMAT_VERSION,
+        eventsBeforeV58: body.toString('utf8').trimEnd().split('\n').length,
+      });
       expect(generation.subarray(newline + 1, newline + 1 + body.byteLength).equals(body)).toBe(
         true,
       );

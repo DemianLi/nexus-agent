@@ -15,7 +15,7 @@
 ### SessionHeader
 
 - 種類：header
-- 摘要：`673b6e439bfb349c7bd14c2e5df813ce2bc89eeb6f3f81ef46a229bf79669ffd`
+- 摘要：`69710938bf00149faf5717f7cf6309aeaf908413aff61b6d8403bc43326f9bdc`
 
 ```text
 {
@@ -30,6 +30,7 @@
     embedder: string
     loginSessionSha256: string
   }
+  eventsBeforeV58?: number
   id: string
   isSeeded?: true
   modelEntryId?: string
@@ -44,7 +45,7 @@
     name: string
   }[]
   profile?: "embed"
-  version: 57
+  version: 58
   workspaceRoot?: string
 }
 ```
@@ -52,7 +53,7 @@
 ### JsonlHeaderLine
 
 - 種類：header
-- 摘要：`2b2d23697d3554f80f67d79b5dd1cabfa0fc03628b286013ac1af7ece4556fbe`
+- 摘要：`245fb09662bbd42e0d7d263283638f26e4a663cdf28389a3e5d8837d6331f2c0`
 
 ```text
 {
@@ -67,6 +68,7 @@
     embedder: string
     loginSessionSha256: string
   }
+  eventsBeforeV58?: number
   id: string
   isSeeded?: true
   migratedFrom?: {
@@ -87,7 +89,7 @@
   }[]
   profile?: "embed"
   type: "session"
-  version: 57
+  version: 58
   workspaceRoot?: string
 }
 ```
@@ -696,12 +698,21 @@
 ### event:interrupt/raised
 
 - 種類：事件
-- 摘要：`57b3f3db0c978e9b8b1df770ee90d520df15558c438cc4ffbfbaf163c2e33ce5`
+- 摘要：`b7bac3fd861e8d16568b15a14660d69c78466447df7192e908dc1c98ac68532d`
 
 ```text
 {
   data: {
     interruptId: string
+    outcome?: {
+      current: {
+        callId: string
+        child?: string
+        seq: number
+        toolName: string
+      }
+      question: string
+    }
   }
   ignorable?: true
   seq: number
@@ -1197,6 +1208,42 @@
 }
 ```
 
+### event:tool/outcome-choice
+
+- 種類：事件
+- 摘要：`0d55504c174cd3bbdf32792501a75ade03b80c2ad9310bfd3eac919b6d52fa28`
+
+```text
+{
+  data: {
+    choice: "done" | "redo" | "stop"
+    current: {
+      callId: string
+      child?: string
+      seq: number
+      toolName: string
+    }
+    interruptId: string
+    question: string
+    unknown:
+      | {
+        callId: string
+        child?: string
+        seq: number
+        toolName: string
+      }
+      | {
+        child: string
+        unreadable: true
+      }
+  }
+  ignorable?: true
+  seq: number
+  time: number
+  type: "tool/outcome-choice"
+}
+```
+
 ### event:tool/result
 
 - 種類：事件
@@ -1605,15 +1652,15 @@
 - 摘要：`23b0d79b199ae8b1e4e8e80aa6076721baa809ed95201d916c18423d41c08a95`
 - 宣告：`harness/packages/nexus-core/src/subagent-catalog.ts`
 
+### `JsonlHeaderLine`
+
+- 摘要：`245fb09662bbd42e0d7d263283638f26e4a663cdf28389a3e5d8837d6331f2c0`
+- 宣告：`harness/apps/harness/src/jsonl-session-store.ts`
+
 ### `TurnLabelStatus`
 
 - 摘要：`29f8a2d9e6fe1a826e5efbbf5f0716a70934bd3c05e701704e52f89259a531f8`
 - 宣告：`harness/packages/nexus-wire/src/turn-labels.ts`
-
-### `JsonlHeaderLine`
-
-- 摘要：`2b2d23697d3554f80f67d79b5dd1cabfa0fc03628b286013ac1af7ece4556fbe`
-- 宣告：`harness/apps/harness/src/jsonl-session-store.ts`
 
 ### `TodoStatus`
 
@@ -1650,6 +1697,11 @@
 - 摘要：`4ad2ab978c05fbab0a7ae4f03c9022f49b50f5601ed6581a53c76fad72876280`
 - 宣告：`harness/packages/nexus-core/src/inbox.ts`
 
+### `OutcomeChoice`
+
+- 摘要：`544dea51a1ac1d77affa77ec520cae9cbddfb71aad0d99cb12bc62b5cf5c297a`
+- 宣告：`harness/packages/nexus-core/src/session-log.ts`
+
 ### `StoredSessionBuild`
 
 - 摘要：`54e90a3fdea3ccef42baf5689bf1cadcc137560f6f866c93fbe3bc625ad6a15d`
@@ -1665,20 +1717,25 @@
 - 摘要：`5eab246aadb68786ec3843acb8bb15de918862aeaafa60a4b195bb42eecacc91`
 - 宣告：`harness/packages/nexus-core/src/feedback.ts`
 
+### `UnreadableLogRef`
+
+- 摘要：`5fa53cfdfcc47b1573bab8cf7e4fe9ba43ed56a1de9ddee05b51b5b4f2a02a09`
+- 宣告：`harness/packages/nexus-core/src/session-log.ts`
+
 ### `ImageMediaType`
 
 - 摘要：`672e814e11e793da0e4d6678efa7f543f4e080d4d20378fe17840d260f328acd`
 - 宣告：`harness/packages/nexus-core/src/attachment-ref.ts`
 
-### `StoredSessionHeader`
-
-- 摘要：`673b6e439bfb349c7bd14c2e5df813ce2bc89eeb6f3f81ef46a229bf79669ffd`
-- 宣告：`harness/packages/nexus-core/src/session-store.ts`
-
 ### `MessageFeedbackRating`
 
 - 摘要：`68b4a4cc909b5fb1d13c3d9f65bcd68999c7b95f12d9cf6c5d2d23439017f030`
 - 宣告：`harness/packages/nexus-core/src/feedback.ts`
+
+### `StoredSessionHeader`
+
+- 摘要：`69710938bf00149faf5717f7cf6309aeaf908413aff61b6d8403bc43326f9bdc`
+- 宣告：`harness/packages/nexus-core/src/session-store.ts`
 
 ### `AttachmentRef`
 
@@ -1689,6 +1746,11 @@
 
 - 摘要：`6d30dd1d7db618cc1d764b341645d58f13056d370e2688ee5a4cc3884c059892`
 - 宣告：`harness/packages/nexus-core/src/feedback.ts`
+
+### `LoggedCallRef`
+
+- 摘要：`6e41ecaa0d750b08e9d290aa7c01f277c837494e858c5d50152ec54e447a8252`
+- 宣告：`harness/packages/nexus-core/src/session-log.ts`
 
 ### `GoalChangeMeta`
 

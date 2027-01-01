@@ -293,7 +293,11 @@ describe('往原檔續寫', () => {
     ]);
     const rewritten = await sessionHeaderOf(runDir, 'cli');
     expect(rewritten.storedFormatVersion).toBe(SESSION_LOG_FORMAT_VERSION);
-    expect(rewritten.header).toEqual({ ...header, version: SESSION_LOG_FORMAT_VERSION });
+    expect(rewritten.header).toEqual({
+      ...header,
+      version: SESSION_LOG_FORMAT_VERSION,
+      eventsBeforeV58: before.length,
+    });
     // 沒有另開目錄：續接不是把舊的抄進新的。
     expect(await readdir(logs)).toHaveLength(1);
     expect(await orphanLogsUnder(logs)).toEqual([]);

@@ -122,6 +122,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
   errorChain,
   assertSessionEventEnvelope,
+  carriedEventsBeforeV58,
   classifyStoredFormatVersion,
   FIRST_GENERATION_FORMAT_VERSION,
   generationLogFilename,
@@ -2431,7 +2432,7 @@ interface MigratedSession {
  * 把一份比這一版舊的世代遷成這一版的世代檔。呼叫方握著 `session.lock`。
  *
  * 1. 穩定讀來源、照 `recoverable` 解析並驗證；撕裂的尾巴不帶過去（講一行）。
- * 2. 暫存檔：這一版的 header 行加上**原樣複製**的已接受前綴，fsync。
+ * 2. 暫存檔：這一版的 header 行（`eventsBeforeV58` 照 {@link carriedEventsBeforeV58}）加上**原樣複製**的已接受前綴，fsync。
  * 3. 驗暫存檔：讀回來，位元組數與前綴的 SHA-256 要對得上，header 行讀得懂，本文照這一版 `strict` 解析、事件數相同、驗證過。
  *    交出去的就是這一份事件：第一次解析的那份在寫暫存檔之前就放掉。
  * 4. 來源沒變（{@link siteRevision}），才 `link` 排他發佈、fsync 會話目錄。
@@ -2455,8 +2456,14 @@ async function migrateToCurrentGeneration(
   const before = await siteRevision(site, fs);
   const entry = await readSite(site, { id, catalog, fs, location });
   if (entry === undefined) throw notFoundIn(directory, id);
-  const { header, storedFormatVersion } = entry;
+  const { storedFormatVersion } = entry;
   let source: AcceptedPrefix | undefined = await acceptedPrefixOf(id, entry, location);
+  const { eventsBeforeV58, ...rest } = entry.header;
+  const before58 = carriedEventsBeforeV58({ storedFormatVersion, eventsBeforeV58 }, source.events);
+  const header: StoredSessionHeader = {
+    ...rest,
+    ...(before58 !== undefined && { eventsBeforeV58: before58 }),
+  };
   const headerLine = encodeHeaderLine(header);
   const temp = await writeSyncedTemp(logPath, [headerLine, source.prefix], context.openLog);
   const expected = {

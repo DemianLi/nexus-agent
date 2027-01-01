@@ -4,7 +4,10 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::approval_port::{keep, parse_line};
-use crate::session_log::{gated_event, is_approval_policy, is_sandbox_mode, read_log, GatedEvent};
+use crate::session_log::{
+    format_version, gated_event, is_approval_policy, is_sandbox_mode, latest_older_log,
+    read_log_of, GatedEvent,
+};
 
 #[derive(Debug, Clone)]
 pub struct Source {
@@ -35,24 +38,41 @@ struct Inherited {
 }
 
 impl Source {
-    fn read(&self) -> Result<Inherited, String> {
-        let kind = |path: &Path| {
-            std::fs::symlink_metadata(path)
-                .map(|found| found.file_type())
-                .map_err(|error| format!("來源日誌讀不到：{error}"))
-        };
-        if !kind(&self.directory)?.is_dir() {
+    /// 來源日誌裡已接受的事件行。還沒接回過的來源只有舊版的檔（冷的來源不轉檔），這一版的檔不在就讀目錄裡最新的舊版。
+    pub fn body(&self) -> Result<Vec<u8>, String> {
+        let unreadable = |error: std::io::Error| format!("來源日誌讀不到：{error}");
+        let kind = |path: &Path| std::fs::symlink_metadata(path).map(|found| found.file_type());
+        if !kind(&self.directory).map_err(unreadable)?.is_dir() {
             return Err("來源的會話目錄不是目錄".to_string());
         }
-        if !kind(&self.log)?.is_file() {
+        let (log, version, file) = match kind(&self.log) {
+            Ok(file) => (self.log.clone(), format_version(), file),
+            Err(error) => {
+                let older = match error.kind() {
+                    std::io::ErrorKind::NotFound => latest_older_log(&self.directory),
+                    _ => Ok(None),
+                };
+                let (log, version) = older
+                    .map_err(unreadable)?
+                    .ok_or_else(|| unreadable(error))?;
+                let file = kind(&log).map_err(unreadable)?;
+                (log, version, file)
+            }
+        };
+        if !file.is_file() {
             return Err("來源日誌不是一般的檔".to_string());
         }
-        let (header, prefix) = read_log(&self.log, &self.id)
+        let (header, prefix) = read_log_of(&log, &self.id, version)
             .map_err(|error| format!("來源日誌讀不出來：{error:?}"))?;
-        let bytes = std::fs::read(&self.log).map_err(|error| format!("來源日誌讀不到：{error}"))?;
-        let body = bytes
+        let bytes = std::fs::read(&log).map_err(unreadable)?;
+        bytes
             .get(header as usize..(header + prefix.valid_bytes) as usize)
-            .ok_or("來源日誌在讀的時候變短了")?;
+            .map(<[u8]>::to_vec)
+            .ok_or_else(|| "來源日誌在讀的時候變短了".to_string())
+    }
+
+    fn read(&self) -> Result<Inherited, String> {
+        let body = self.body()?;
         let mut found = Inherited {
             allowed: HashSet::new(),
             asked: HashMap::new(),
@@ -337,8 +357,8 @@ mod tests {
         let root = std::env::temp_dir().join(format!("ngate-{tag}-{}", std::process::id()));
         let directory = root.join("parent");
         std::fs::create_dir_all(&directory).unwrap();
-        let log = directory.join("session.v57.jsonl");
-        let header = "{\"type\":\"session\",\"version\":57,\"id\":\"p\",\"createdAt\":1}\n";
+        let log = directory.join("session.v58.jsonl");
+        let header = "{\"type\":\"session\",\"version\":58,\"id\":\"p\",\"createdAt\":1}\n";
         let other = serde_json::json!({
             "type": "turn/start", "seq": 2, "time": 1,
             "data": { "id": "c", "outcome": "allowed-once" }
@@ -426,7 +446,7 @@ mod tests {
         refused(
             with(&|s| {
                 s.directory = linked_directory.clone();
-                s.log = linked_directory.join("session.v57.jsonl");
+                s.log = linked_directory.join("session.v58.jsonl");
             }),
             "不是目錄",
         );
@@ -435,6 +455,54 @@ mod tests {
         refused(with(&|s| s.log = linked_log.clone()), "不是一般的檔");
 
         assert_eq!(inherit(source, &batch), Ok(()));
+    }
+
+    #[test]
+    fn a_source_that_was_never_resumed_is_read_from_its_latest_older_log() {
+        let forked = forked("older");
+        let source = &forked.source;
+        let current = std::fs::read_to_string(&source.log).unwrap();
+        let put = |name: u64, header: u64, id: &str| {
+            let text = format!(
+                "{{\"type\":\"session\",\"version\":{header},\"id\":\"p\",\"createdAt\":1}}\n{}",
+                allowed(0, id)
+            );
+            let log = source.directory.join(format!("session.v{name}.jsonl"));
+            std::fs::write(log, text).unwrap();
+        };
+        put(57, 57, "new");
+        assert!(inherit(source, &allowed(0, "new")).is_err(), "先讀這一版的");
+        assert_eq!(inherit(source, &allowed(0, "a")), Ok(()));
+        std::fs::write(&source.log, "壞檔\n").unwrap();
+        let why = inherit(source, &allowed(0, "new")).unwrap_err();
+        assert!(why.contains("讀不出來"), "{why}");
+
+        std::fs::remove_file(&source.log).unwrap();
+        put(52, 52, "oldest");
+        put(51, 51, "too-old");
+        put(59, 59, "newer");
+        std::fs::write(source.directory.join("session.v057.jsonl"), current).unwrap();
+        assert_eq!(inherit(source, &allowed(0, "new")), Ok(()));
+        for id in ["oldest", "a", "newer"] {
+            assert!(inherit(source, &allowed(0, id)).is_err(), "{id}");
+        }
+        for header in [56, 58] {
+            put(57, header, "new");
+            let why = inherit(source, &allowed(0, "new")).unwrap_err();
+            assert!(why.contains("讀不出來"), "{why}");
+        }
+        let older = source.directory.join("session.v57.jsonl");
+        std::fs::remove_file(&older).unwrap();
+        put(57, 57, "new");
+        std::fs::rename(&older, source.directory.join("elsewhere")).unwrap();
+        std::os::unix::fs::symlink(source.directory.join("elsewhere"), &older).unwrap();
+        let why = inherit(source, &allowed(0, "new")).unwrap_err();
+        assert!(why.contains("不是一般的檔"), "{why}");
+        std::fs::remove_file(&older).unwrap();
+        assert_eq!(inherit(source, &allowed(0, "oldest")), Ok(()));
+        std::fs::remove_file(source.directory.join("session.v52.jsonl")).unwrap();
+        let why = inherit(source, &allowed(0, "too-old")).unwrap_err();
+        assert!(why.contains("讀不到"), "{why}");
     }
 
     #[test]
@@ -587,7 +655,7 @@ mod tests {
             + &format!("{unreadable}\n")
             + &allowed(5, "u")
             + &allowed(6, "m");
-        let header = "{\"type\":\"session\",\"version\":57,\"id\":\"p\",\"createdAt\":1}\n";
+        let header = "{\"type\":\"session\",\"version\":58,\"id\":\"p\",\"createdAt\":1}\n";
         std::fs::write(&forked.source.log, format!("{header}{body}")).unwrap();
         forked
     }
