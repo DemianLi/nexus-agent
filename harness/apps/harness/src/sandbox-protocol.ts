@@ -143,6 +143,14 @@ export class Reader {
     return value;
   }
 
+  /** 超過 `Number.MAX_SAFE_INTEGER` 就丟錯，不四捨五入。 */
+  u64(): number {
+    const low = this.u32();
+    const value = this.u32() * 2 ** 32 + low;
+    if (!Number.isSafeInteger(value)) throw new this.failure('整數超過安全範圍');
+    return value;
+  }
+
   i32(): number {
     return this.u32() | 0;
   }

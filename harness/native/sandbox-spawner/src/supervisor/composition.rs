@@ -451,7 +451,13 @@ impl Supervisor {
         true
     }
 
-    pub(super) fn approve(&mut self, request: u32, thread: &[u8], interrupt_id: Vec<u8>) {
+    pub(super) fn approve(
+        &mut self,
+        request: u32,
+        thread: &[u8],
+        interrupt_id: Vec<u8>,
+        answer: Answer,
+    ) {
         let recorder = self.compositions.iter_mut().find(|composition| {
             composition.thread.as_deref() == Some(thread)
                 && composition.proc.hello
@@ -462,6 +468,7 @@ impl Supervisor {
                 let approve = ConversationCommand::Approve {
                     request,
                     interrupt_id,
+                    answer,
                 };
                 composition
                     .proc
@@ -470,7 +477,7 @@ impl Supervisor {
             }
             None => self.tell_front(&FrontEvent::Approved {
                 request,
-                recorded: false,
+                receipt: Receipt::None,
             }),
         }
     }
@@ -590,11 +597,8 @@ impl Supervisor {
                         self.tell_front(&FrontEvent::Up { thread_id, socket });
                     }
                 }
-                ConversationReport::Approved { request } => {
-                    self.tell_front(&FrontEvent::Approved {
-                        request,
-                        recorded: true,
-                    });
+                ConversationReport::Approved { request, receipt } => {
+                    self.tell_front(&FrontEvent::Approved { request, receipt });
                 }
                 _ => {}
             }

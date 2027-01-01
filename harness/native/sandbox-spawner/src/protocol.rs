@@ -129,6 +129,11 @@ impl<'a> Reader<'a> {
         Ok(u32::from_le_bytes([head[0], head[1], head[2], head[3]]))
     }
 
+    pub(crate) fn u64(&mut self) -> Result<u64, DecodeError> {
+        let (low, high) = (self.u32()?, self.u32()?);
+        Ok(u64::from(high) << 32 | u64::from(low))
+    }
+
     pub(crate) fn bytes(&mut self) -> Result<Vec<u8>, DecodeError> {
         let len = self.u32()? as usize;
         if self.buf.len() < len {
@@ -165,6 +170,9 @@ impl Writer {
         self.0.push(v);
     }
     pub(crate) fn u32(&mut self, v: u32) {
+        self.0.extend_from_slice(&v.to_le_bytes());
+    }
+    pub(crate) fn u64(&mut self, v: u64) {
         self.0.extend_from_slice(&v.to_le_bytes());
     }
     pub(crate) fn bytes(&mut self, v: &[u8]) {

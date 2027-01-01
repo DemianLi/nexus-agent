@@ -7,7 +7,7 @@
  *   接著重算名額再回 `up` 或 `capacity`（`harness/native/sandbox-spawner/README.md` 的逐出那一條）。
  *   舊行程的非逐出 `down` 在等待中的 `ensure` 送出之後才到時，也不算回答：前台重送一次（見 `#apply`）。
  * - **活著的行程表只由 `up`／`down` 維護**。前台重啟之後監督行程先把每條活著的送一次 `up`，表就這樣重建，不用另外問。
- * - 控制通道斷了（監督行程走了），在等的全部丟錯，之後的 `ensure`、`approve` 也直接丟。
+ * - 控制通道斷了（監督行程走了），在等的全部丟錯，之後的 `ensure`、`approve`、`answer` 也直接丟。
  * - **第一框是 `hello`**：建構時就先送自己的；監督行程送來的第一框也要是版本相等的 `hello`，帶著連宿主用的 token
  *   （{@link SupervisorClient.hostToken}）。不是就當控制通道壞了。
  * - 收到 `stop-admission`（監督行程要停機）就呼叫 `onStopAdmission`，回來之後回 `admission-stopped`。
@@ -15,6 +15,7 @@
  * @module
  */
 
+import { randomInt } from 'node:crypto';
 import type { Readable, Writable } from 'node:stream';
 
 import {
@@ -24,9 +25,13 @@ import {
   MAX_FRAME,
   PROTOCOL_VERSION,
   takeFrames,
+  type Answer,
   type DeathCause,
   type FrontEvent,
   type OpenMode,
+  type Receipt,
+  type RecorderReceipt,
+  type UnknownOutcomeResult,
 } from './supervisor-protocol.js';
 
 /** `ensure` 的結果。 */
@@ -66,7 +71,8 @@ interface Pending {
 
 interface Approval {
   readonly threadId: string;
-  readonly resolve: () => void;
+  /** 是答這一則的回條就了結它、回 `true`；對不上回 `false`，繼續等。 */
+  readonly accept: (receipt: RecorderReceipt) => boolean;
   readonly reject: (error: Error) => void;
 }
 
@@ -76,7 +82,7 @@ interface DownWaiter {
   readonly reject: (error: Error) => void;
 }
 
-/** 控制通道斷了之後，`ensure`、`approve` 與 `nextDown` 丟這個。 */
+/** 控制通道斷了之後，`ensure`、`approve`、`answer` 與 `nextDown` 丟這個。 */
 export class SupervisorGoneError extends Error {
   constructor() {
     super('監督行程的控制通道斷了');
@@ -202,11 +208,49 @@ export class SupervisorClient {
    *
    * @throws {@link SupervisorGoneError} 控制通道已斷或在等的時候斷了；沒記到、那條 thread 先 `down` 或編出來超過一框丟 `Error`；`signal` 中止時以 `signal.reason` 拒絕。
    */
-  approve(threadId: string, interruptId: string, signal?: AbortSignal): Promise<void> {
+  async approve(threadId: string, interruptId: string, signal?: AbortSignal): Promise<void> {
+    const approval = { kind: 'approval' } as const;
+    await this.#ask(threadId, interruptId, approval, signal, ({ kind }) =>
+      kind === 'approval' ? true : undefined,
+    );
+  }
+
+  /**
+   * 把人對「結果不明」那一題的回答交給組合行程，等它說收得怎樣。丟錯同 {@link SupervisorClient.approve}。
+   */
+  answer(
+    threadId: string,
+    interruptId: string,
+    answer: Extract<Answer, { kind: 'unknown-outcome' }>,
+    signal?: AbortSignal,
+  ): Promise<UnknownOutcomeResult> {
+    return this.#ask(threadId, interruptId, answer, signal, (receipt) =>
+      receipt.kind === 'unknown-outcome' && receipt.question === answer.question
+        ? receipt.result
+        : undefined,
+    );
+  }
+
+  /** @param read - 從回條取結果；種類或問題對不上這一則就回 `undefined`。 */
+  #ask<T>(
+    threadId: string,
+    interruptId: string,
+    answer: Answer,
+    signal: AbortSignal | undefined,
+    read: (receipt: RecorderReceipt) => T | undefined,
+  ): Promise<T> {
     if (this.#gone) return Promise.reject(new SupervisorGoneError());
     if (signal?.aborted) return Promise.reject(signal.reason as Error);
-    const request = (this.#nextApproval = (this.#nextApproval + 1) >>> 0);
-    return new Promise<void>((resolve, reject) => {
+    // 「結果不明」的編號不從 1 數起：前台重起之後，上一個前台送出的那一則的回條會轉給這一個，同一題又同號的話，
+    // 別人的 `recorded` 會被當成這一份的。還在等的號不重用，不然先送的那一則沒有人了結。
+    let request: number;
+    do {
+      request =
+        answer.kind === 'approval'
+          ? (this.#nextApproval = (this.#nextApproval + 1) >>> 0)
+          : randomInt(2 ** 32);
+    } while (this.#approvals.has(request));
+    return new Promise<T>((resolve, reject) => {
       const settle = (done: () => void): void => {
         this.#approvals.delete(request);
         signal?.removeEventListener('abort', onAbort);
@@ -216,10 +260,15 @@ export class SupervisorClient {
       signal?.addEventListener('abort', onAbort, { once: true });
       this.#approvals.set(request, {
         threadId,
-        resolve: () => settle(resolve),
+        accept: (receipt) => {
+          const result = read(receipt);
+          if (result === undefined) return false;
+          settle(() => resolve(result));
+          return true;
+        },
         reject: (error) => settle(() => reject(error)),
       });
-      if (!this.#send({ type: 'approve', request, threadId, interruptId })) {
+      if (!this.#send({ type: 'approve', request, threadId, interruptId, answer })) {
         settle(() => reject(new Error('這顆核准編出來超過一框')));
       }
     });
@@ -355,18 +404,25 @@ export class SupervisorClient {
       case 'stats':
         this.#stats = event;
         return;
-      case 'approved': {
-        const approval = this.#approvals.get(event.request);
-        if (event.recorded) approval?.resolve();
-        else approval?.reject(new Error('沒有可記這顆核准的組合行程'));
+      case 'approved':
+        this.#received(event.request, event.receipt);
         return;
-      }
       case 'hello':
         this.#warn('[supervisor] 又收到一次 hello，略過');
         return;
       case 'stop-admission':
         void this.#stopAdmission();
         return;
+    }
+  }
+
+  #received(request: number, receipt: Receipt): void {
+    const approval = this.#approvals.get(request);
+    if (approval === undefined) return;
+    if (receipt.kind === 'none') {
+      approval.reject(new Error('沒有可記這顆核准的組合行程'));
+    } else if (!approval.accept(receipt)) {
+      this.#warn(`[supervisor] 第 ${String(request)} 號的回條對不上在等的那一則，略過`);
     }
   }
 

@@ -212,9 +212,67 @@ describe('supervisor-protocol', () => {
       const down = encodeFrontEvent({ type: 'down', threadId: '', cause: 'heap' });
       down[down.length - 1] = code;
       expect(() => decodeFrontEvent(down)).toThrow('不認得的死因');
-      const approved = encodeFrontEvent({ type: 'approved', request: 1, recorded: true });
-      approved[5] = 2;
+      const approved = encodeFrontEvent({
+        type: 'approved',
+        request: 1,
+        receipt: { kind: 'approval' },
+      });
+      approved[5] = 3;
       expect(() => decodeFrontEvent(approved)).toThrow('不認得的核准回條');
+    }
+  });
+
+  it('「結果不明」：不認得的回答、選擇與結果，組合行程回 none，都丟協定錯誤', () => {
+    const approve = encodeConversationCommand({
+      type: 'approve',
+      request: 1,
+      interruptId: '',
+      answer: { kind: 'approval' },
+    });
+    const answer = (...tail: number[]) =>
+      decodeConversationCommand(Buffer.concat([approve.subarray(0, -1), Buffer.from(tail)]));
+    expect(() => answer(2)).toThrow('不認得的回答');
+    const one = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+    const seq = [5, 0, 0, 0, 0, 0, 0, 0];
+    expect(answer(...one, ...seq, 2)).toMatchObject({
+      answer: { question: '', answers: [{ log: '', seq: 5, choice: 'redo' }] },
+    });
+    for (const choice of [0, 4]) {
+      expect(() => answer(...one, ...seq, choice)).toThrow('不認得的選擇');
+    }
+    expect(() => answer(...one, 0, 0, 0, 0, 0, 0, 0x20, 0, 1)).toThrow('安全範圍');
+
+    const stale = encodeFrontEvent({
+      type: 'approved',
+      request: 1,
+      receipt: { kind: 'unknown-outcome', question: 'q', result: { type: 'stale' } },
+    });
+    stale[stale.length - 1] = 4;
+    expect(() => decodeFrontEvent(stale)).toThrow('不認得的回答結果');
+    const report = encodeConversationReport({
+      type: 'approved',
+      request: 1,
+      receipt: { kind: 'approval' },
+    });
+    report[report.length - 1] = 0;
+    expect(() => decodeConversationReport(report)).toThrow('不能是 none');
+  });
+
+  it('seq 不是 0 以上的安全整數：編碼丟 RangeError', () => {
+    for (const seq of [-1, 1.5, 2 ** 53, Number.NaN]) {
+      expect(() =>
+        encodeFrontRequest({
+          type: 'approve',
+          request: 1,
+          threadId: 't',
+          interruptId: 'i',
+          answer: {
+            kind: 'unknown-outcome',
+            question: 'q',
+            answers: [{ log: 'l', seq, choice: 'done' }],
+          },
+        }),
+      ).toThrow(RangeError);
     }
   });
 });
