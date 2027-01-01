@@ -115,6 +115,7 @@ def problems(src: Path, configs: Iterable[str]) -> list[str]:
             for (rel, line), code in lines.items()
             if name in ONLY_IN.get(rel, CONFIGS) and (rel, line, code) not in seen
         ]
+        errors += [f'{rel}：{name}組態編得到，`ONLY_IN` 卻寫編不到' for rel in ONLY_IN if name not in ONLY_IN[rel] and rel in {r for r, _, _ in seen}]
         loose = {
             (rel, line) for rel, line, code in strict
             if code in WANT and (rel, line) not in lines and (rel, line, code) != ('lib.rs', allow_sys, 'E0453') and (rel, code) != ('sys.rs', 'unsafe_code')
