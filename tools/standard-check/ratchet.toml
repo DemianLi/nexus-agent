@@ -11,13 +11,17 @@ built = [
     "G-durable-before-run",
     "G-e2e-per-thread-pr",
     "G-e2e-placement",
+    "G-exact-pin-check",
     "G-fmt-checks",
+    "G-interrupt-mark",
     "G-kernel-sim",
     "G-kernel-tests",
     "G-lease",
     "G-lease-cross",
     "G-perm-sim",
+    "G-perm-vectors",
     "G-ref-pin",
+    "G-residue-check",
     "G-standard-check",
     "G-ts-closers",
     "G-vec-approval",
@@ -27,7 +31,7 @@ built = [
 canary = 0
 clauses = 0
 consistency = 0
-coverage = 4
+coverage = 2
 files = 0
 mece = 0
 oracle = 0
