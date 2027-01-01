@@ -298,6 +298,40 @@ describe.skipIf(SUPERVISOR === undefined)(
     );
 
     it.skipIf(COMPOSITION === undefined)(
+      '組合模式開著（出貨）：標了 repeatable 的工具照樣要核准，組合行程寫一行標了幾個；沒標就沒有那一行（#4784）',
+      async () => {
+        const MARKED = /nexus-composition: 標了可以重做的 MCP 工具.*/gu;
+        const fixture = await startModernHttp();
+        onTestFinished(() => fixture.close());
+        const asking = { ...mcpConfig(fixture.url), approval: { default: 'ask' } };
+        const marked = await start(true, {
+          url: fixture.url,
+          config: { ...asking, repeatable: ['fetch_release_note', 'legacy.ping'] },
+        });
+        onTestFailed(() => {
+          console.log(marked.log().slice(-20_000));
+        });
+        const asked = await turn(marked.client, 'thread-marked', '查');
+        expect(asked.pendings).toHaveLength(1);
+        expect(toolCalls(fixture)).toBe(0);
+        expect(new Set(marked.log().match(MARKED))).toEqual(
+          new Set([
+            'nexus-composition: 標了可以重做的 MCP 工具（只記錄，不影響呼叫）："notes" 2 個',
+          ]),
+        );
+        await stopServe(marked.child);
+
+        const plain = await start(true, { url: fixture.url, config: asking });
+        onTestFailed(() => {
+          console.log(plain.log().slice(-20_000));
+        });
+        expect((await turn(plain.client, 'thread-plain', '查')).pendings).toHaveLength(1);
+        expect(plain.log()).not.toContain('可以重做');
+      },
+      240_000,
+    );
+
+    it.skipIf(COMPOSITION === undefined)(
       '組合模式開著：`--patch` 掛的列只改網址，舊 thread 那一版不是 current；前台重起之後照樣（#4674）',
       async () => {
         const a = await startModernHttp();

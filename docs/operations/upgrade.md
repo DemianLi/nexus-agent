@@ -146,19 +146,19 @@
 
 4. 用升級前的帳號登入。
 5. 打開一條升級前的對話，內容都在。再開一條新的，送一句話，有回覆。
-6. MCP 列寫了 `approval.exempt` 的，開過對話後再查一次日誌。有印出來就照[下面的表](#啟動警告要不要處理)處理。
+6. MCP 列寫了 `approval.exempt` 或 `repeatable` 的，開過對話後再查一次日誌。有印出來就照[下面的表](#啟動警告要不要處理)處理。
 
    systemd 部署：
 
    ```bash
    sudo journalctl _SYSTEMD_INVOCATION_ID="$(systemctl show -p InvocationID --value nexus-agent)" \
-     | grep 'approval.exempt'
+     | grep 'tools/list 沒列出的名字'
    ```
 
    Docker 部署：
 
    ```bash
-   docker logs nexus-agent 2>&1 | grep 'approval.exempt'
+   docker logs nexus-agent 2>&1 | grep 'tools/list 沒列出的名字'
    ```
 
 ## 啟動警告要不要處理
@@ -170,6 +170,7 @@
 | `找不到 id 為 "<列>" 的條目` | 同上兩種 | 同上兩種 |
 | `N 列沒有掛上` | 下面縮排的每一行是一列和原因 | **要。** 那幾列的功能現在沒有。照原因和升級指南改 |
 | `approval.exempt 有 tools/list 沒列出的名字` | 開對話時。不帶組合模式的 `per-thread`，啟動時也會 | **要。** server 沒有公告這個名字，那支工具照 `default` 被問。改 `exempt` 裡的名字 |
+| `repeatable 有 tools/list 沒列出的名字` | 同上 | **要。** server 沒有公告這個名字，那個名字沒有作用。改 `repeatable` 裡的名字 |
 | `MCP 呼叫結果不明` | 接回舊對話時，或對話當掉、斷線、逾時、按停止之後 | 不用，只是紀錄。那幾次 MCP 呼叫可能送出去了，不知道做完沒有。要確認就照那一行的工具名去外部系統查。升級以前的對話也會列 |
 | `MCP 呼叫有沒有結果不明的，…這份算不出來` | 接回舊對話時 | 不用，對話照常，只是那一份日誌的 MCP 呼叫沒算進去。原因寫「別版的格式」的是舊版留下的日誌 |
 

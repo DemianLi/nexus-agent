@@ -274,7 +274,7 @@ nexus-composition: 內核要殺世代 1 的葉子（整棵樹逾時），斷橋
 插件在 `apply` 時讀 `hostBridge`（`@nexus/host-bridge` 的 `HOST_BRIDGE_SERVICE`），用 `defineHostService('<服務名>')(bridge)` 包起來，再 `call(method, payload, { signal, onChunk })`。錯誤碼見[宿主服務的錯誤碼](../reference/process-model.md#宿主服務的錯誤碼)。
 
 - `hostBridge` 一定在。`single` 和出廠的 CLI 沒有宿主，每個呼叫都回 `host_absent`，插件不用分兩種寫法。
-- `per-thread` 試組時也不連宿主。這時 `mcp/client` 的 `open` 回空的工具清單（帶 `unlisted: true`，外掛不拿它核對 `approval.exempt`；組合模式開著時，起動後的 MCP 試連也一樣），其他呼叫回 `host_absent`。
+- `per-thread` 試組時也不連宿主。這時 `mcp/client` 的 `open` 回空的工具清單（帶 `unlisted: true`，外掛不拿它核對 `approval.exempt` 與 `repeatable`；組合模式開著時，起動後的 MCP 試連也一樣），其他呼叫回 `host_absent`。
 - 還沒連上時最多等 5 秒（`DEFAULT_HOST_WAIT_MS`），程式裡可用 `createHostBridge({ waitMs })` 改。等的時候取消，就不送出。
 - 每個呼叫剛好結束一次。`onChunk` 丟的錯會原樣變成呼叫的結果。
 - 參數要連上之後才檢查。所以沒連上時，先拿到的是 `host_absent` 或 `host_unavailable`。
