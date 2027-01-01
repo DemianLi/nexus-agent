@@ -150,7 +150,7 @@ export interface ThreadPluginListOptions {
   readonly publishSnapshot?: (snapshot: PluginSnapshot) => Promise<void> | void;
   /** 對話行程用：每讀一次清單，把缺服務的與內核不收的整份交出去（沒有就是空的），由前台講。 */
   readonly onGaps?: (gaps: readonly RowGap[]) => void;
-  /** 對話行程用：每組裝一次，把攔工具的列的結果交出去（知道幾列就幾列，沒有就不叫）。 */
+  /** 對話行程用：每組裝一次，把攔工具的列的結果交出去（知道幾列就幾列，可以是空的）。 */
   readonly onResults?: (results: AssemblyResults) => void;
   /** 列由內核掛的行程：啟動那一份還沒真的掛，掉了的列每讀一次清單就重試一次。 */
   readonly kernelRows?: boolean;
@@ -278,7 +278,7 @@ export interface ThreadPluginReader {
   ): Promise<() => Promise<void>>;
 }
 
-/** 前台看過它掉的一列：兩步各自最後一次失敗的時間，與比它們晚開始的那次掛上。 */
+/** 前台看過它掉的一列：兩步各自最後一次失敗的時間，與最後收下的那次掛上（之後又失敗也留著）。 */
 interface WatchedRow {
   tree: number;
   thread: number;
@@ -400,7 +400,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
       const digest = loaded.mcpDeclarationDigests?.[loaded.ids.indexOf(id)];
       return digest === undefined || onDisk?.has(digest) === true;
     });
-    if (current.length > 0) options.onResults({ acceptedSeq: loaded.acceptedSeq, rows: current });
+    options.onResults({ acceptedSeq: loaded.acceptedSeq, rows: current });
   }
   const trialDropById = new Map((options.trialDrops ?? []).map((drop) => [drop.id, drop]));
   for (const entry of options.trialDropped) {
@@ -797,9 +797,9 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
         if (id === undefined || entry.disabled === true || droppedIds.has(id)) continue;
         lastResult.set(id, 'mounted');
         closing.delete(rowKey(list.loaded, id));
+        // `onTree` 只有攔工具的列。
         const mountedAt = onTree.get(id);
         const thread = readAt.get(list);
-        if (list.loaded.rows.get(entry)?.fatal !== true) continue;
         if (mountedAt === undefined || thread === undefined) continue;
         const digest = declarationDigest(list.loaded, id);
         results.push({ id, digest, kind: 'mounted', tree: mountedAt.at, thread });
@@ -846,7 +846,6 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
         row[result.step] = Math.max(row[result.step], result.at);
         // 比那次掛上還早的失敗，不改結果。
         if (row.mounted !== undefined && row.mounted[result.step] > result.at) continue;
-        delete row.mounted;
         recovered.delete(key);
         closing.add(key);
         assemblyStage.set(key, result.stage);
