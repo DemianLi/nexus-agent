@@ -47,7 +47,7 @@ serve 自己產生，還原時有沒有都可以。不要手動改。
 | `plugin-snapshot.json` | 已儲存和執行中的插件清單對照。啟動時重寫 |
 | `host-plugins.json` | 宿主行程的插件清單。`per-thread` 每次啟動重寫 |
 | `composition-tree.json` | 組合行程要讀的服務清單。每次啟動重寫 |
-| `mcp-approval-<雜湊>.json` | MCP 工具的核准設定。設定一變就多一個檔，舊的不會自動清 |
+| `mcp-approval-<雜湊>.json` | MCP 工具的核准設定，和標了可以重做的工具。設定一變就多一個檔，舊的不會自動清 |
 | `turn-stats.sqlite` | 統計用的表，從會話日誌整理出來，另有 `-wal`、`-shm` 兩個附屬檔。**裡面有提問與回答的原文**，權限是 `0600`。serve 停著時可以刪，下次啟動會重建 |
 | `run/` | 行程之間的 socket 和暫存。serve 停著時可以刪 |
 | `cache/` | 縮圖等快取。serve 停著時可以刪 |

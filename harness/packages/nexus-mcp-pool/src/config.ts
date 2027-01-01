@@ -34,4 +34,6 @@ export interface McpServerConfig {
   readonly reconnect: ReconnectPolicy;
   /** 核准宣告是插件的事：連線層只在池鍵裡把它拿掉。 */
   readonly approval?: unknown;
+  /** 哪些工具可以重做也是插件的事，同上。 */
+  readonly repeatable?: unknown;
 }

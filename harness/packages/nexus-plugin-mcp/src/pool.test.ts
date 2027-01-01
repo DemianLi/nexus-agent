@@ -200,6 +200,21 @@ describe('池的鍵', () => {
     // 拿設定上的旗標（出廠 true）取鍵的話，兩份落在同一把鍵上，只起 1 個。
     expect(r.pids()).toHaveLength(2);
   }, 30_000);
+
+  it('只改 repeatable：不多起子行程；名字沒列出的那一份警告', async () => {
+    const { pool: shared } = pool();
+    const r = row();
+    const before = await assemble(shared, r.options);
+    const after = await assemble(shared, {
+      ...r.options,
+      repeatable: ['fetch_release_note', 'no_such_tool'],
+    });
+    expect(r.pids()).toHaveLength(1);
+    expect(warned(before.registry)).toEqual([]);
+    expect(warned(after.registry)).toEqual([
+      expect.stringContaining('的 repeatable 有 tools/list 沒列出的名字：no_such_tool（'),
+    ]);
+  }, 30_000);
 });
 
 describe('第一次就連不上', () => {
@@ -430,6 +445,15 @@ describe('核准閘門（#1622；#1677 驗收 L）', () => {
   const BOTTOM: PreToolDecision = { kind: 'deny', reason: '鏈底' };
   const decide = (gate: PreToolListener, name: string) =>
     gate({ name, args: {}, callId: 'c' }, () => Promise.resolve(BOTTOM));
+
+  it('標了 repeatable 照樣問', async () => {
+    const { pool: shared } = pool();
+    const r = row({ approval: { default: 'ask' }, repeatable: ['fetch_release_note'] });
+    const { registry } = await assemble(shared, r.options);
+    const listeners = registry.approvals.listeners();
+    expect(listeners).toHaveLength(1);
+    expect((await decide(listeners[0]!.value, TOOL)).kind).toBe('ask');
+  }, 30_000);
 
   it('掛上當下連不上、背景重試連上之後：新組裝的閘門照樣生效；連不上那段的組裝不留閘門；閘門一份註冊表一顆', async () => {
     const { pool: shared, logged } = pool();
