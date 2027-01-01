@@ -768,8 +768,10 @@ describe('resolveProcessModel', () => {
   });
 
   it('指層時再疊一次清單不重印警告', async () => {
-    // 第一層插一列不存在的目標，疊層會警告一次；那一列寫壞，走到指層那一步。
-    const patch = await patchFile(`- id: no-such-row\n  disabled: true\n${ROWS.single}`);
+    // 指層那一次不帶 `--patch`，會警告的只剩變更紀錄那一層：紀錄裡放一列不存在的目標。
+    const dir = temps.tempDir('process-launcher-warn-', { mode: 0o700 });
+    seedHomePatch(dir, '- id: no-such-row\n  disabled: true\n');
+    const patch = await patchFile(ROWS.single);
     const written: string[] = [];
     const spy = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
       written.push(String(chunk));
@@ -777,7 +779,12 @@ describe('resolveProcessModel', () => {
     });
     try {
       expect(() =>
-        resolveProcessModel({ ...base, argv: ['--patch', patch], flag: undefined }),
+        resolveProcessModel({
+          ...base,
+          env: { NEXUS_AGENT_HOME: dir },
+          argv: ['--patch', patch],
+          flag: undefined,
+        }),
       ).toThrow('--patch 給的檔');
     } finally {
       spy.mockRestore();
