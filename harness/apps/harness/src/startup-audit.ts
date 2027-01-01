@@ -345,13 +345,21 @@ export function bootFailure(stage: string, cause: unknown): Error {
  * @returns 那一段警告的每一行；沒有要講的就是空陣列。
  */
 export function startupWarning(
-  loaded: Pick<LoadedPluginConfig, 'dropped' | 'ignoredConfig' | 'rows'>,
+  loaded: Pick<LoadedPluginConfig, 'dropped' | 'ignoredConfig' | 'rows' | 'closingInComposition'>,
   assembled: readonly StartupDrop[],
   warnings: readonly PluginWarning[] = [],
   options: WarningOptions = {},
 ): readonly string[] {
   const lines = [
-    ...activationWarning([...loaded.dropped, ...assembled], loaded.ignoredConfig, options),
+    ...activationWarning(
+      [
+        ...loaded.dropped,
+        ...assembled,
+        ...(options.composition === true ? (loaded.closingInComposition ?? []) : []),
+      ],
+      loaded.ignoredConfig,
+      options,
+    ),
   ];
   if (warnings.length > 0) {
     lines.push(`警告：${String(warnings.length)} 則外掛掛上時交出的話：`);

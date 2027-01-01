@@ -36,7 +36,7 @@ export const DEFERRED_IN_KERNEL: ReadonlySet<PropertyKey> = new Set([
 export function handleCollectingDisposers(
   service: object,
   keep: (dispose: () => void) => void,
-  onDeferredFailure?: () => void,
+  onDeferredFailure?: (error: unknown) => void,
 ): object {
   return new Proxy(service, {
     get(target, property, receiver) {
@@ -47,7 +47,7 @@ export function handleCollectingDisposers(
         try {
           result = Reflect.apply(value, target, args);
         } catch (error) {
-          if (DEFERRED_IN_KERNEL.has(property)) onDeferredFailure?.();
+          if (DEFERRED_IN_KERNEL.has(property)) onDeferredFailure?.(error);
           throw error;
         }
         if (typeof result === 'function') keep(result as () => void);

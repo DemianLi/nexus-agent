@@ -1701,6 +1701,11 @@ export interface LoadedPluginConfig {
   /** 照樣掛上、但寫的 `config` 沒有作用的列。 */
   readonly ignoredConfig: readonly IgnoredConfig[];
   /**
+   * 樹上起得來、組合模式的對話行程裡卻掛不上而且擋對話的列。只給啟動警告（`startup-audit.ts` 的 `startupWarning`）：
+   * 這個行程照樣掛著它們，不算在 `dropped`。
+   */
+  readonly closingInComposition?: readonly StartupDrop[];
+  /**
    * {@link plugins} 裡每一顆條目的 id 與模組名，以條目物件為鍵。組裝時掉了的列只帶著條目物件回來，警告要寫 id 與
    * 模組名、必掛名單要比 id，從這裡查（`startup-audit.ts`）。
    */
@@ -1944,6 +1949,7 @@ async function loadPluginConfigOnce(
     snapshot === undefined ? new Set<string>() : unjudgedRows(toKernel.sent, snapshot, durable);
   const sentIds = new Set(toKernel.sent.map(({ row }) => row.id));
   const ignoredConfig: IgnoredConfig[] = [];
+  const closingInComposition: StartupDrop[] = [];
   const rows = new Map<PluginEntry, ListRow>();
   const plugins = loaded.map(({ row, entry }, index): PluginEntry => {
     const resolution = resolutions[index];
@@ -2012,6 +2018,16 @@ async function loadPluginConfigOnce(
       // 所以不會在紀錄裡多一筆 `failed`、也不會讓必掛名單把它當成掛不上。
       return recordRow({ ...entry, disabled: true });
     }
+    // 這裡起得來、葉子那邊登記會失敗的列：會攔工具的話，那邊的對話開不起來。
+    if (verdict.deferredFailure !== undefined && restrictsInKernel) {
+      closingInComposition.push({
+        id: origin.id,
+        module: row.name,
+        stage: 'apply',
+        message: verdict.deferredFailure,
+        inComposition: 'closes',
+      });
+    }
     const bound = bindToTree(entry, origin.id, verdict);
     rows.set(bound, {
       id: origin.id,
@@ -2024,6 +2040,7 @@ async function loadPluginConfigOnce(
   return {
     plugins,
     dropped,
+    ...(closingInComposition.length > 0 && { closingInComposition }),
     ignoredConfig,
     rows,
     entries,

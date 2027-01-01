@@ -46,15 +46,10 @@ export interface V2EventHost {
   listen(ctx: Context, name: string, listener: unknown): EndSubscription;
 }
 
-/**
- * 轉接後 `apply` 掛上時才取 handle（選配的每次讀才取）；卸載時先 abort `signal`，再逆序呼叫 handle 方法回傳的函式。
- *
- * manifest 有 `subscribes` 就給 `events` handle：沒宣告的名字拋 Denied，沒給 `events` 時拋 Unavailable。
- */
 /** 一列在 Cordis 樹上最近一次 `apply` 跟組合模式的葉子可能不同的地方，以那一列的 fiber 為鍵。 */
 export interface ApplyObservation {
-  /** 有一筆葉子會延後的登記（`v2-module.ts` 的 `DEFERRED_IN_KERNEL`）當場拋過，插件接住了也算。 */
-  deferredRegistrationFailed: boolean;
+  /** 第一筆當場拋過的、葉子會延後的登記（`v2-module.ts` 的 `DEFERRED_IN_KERNEL`）的原因，插件接住了也記。 */
+  deferredFailure?: string;
   /** 宣告了、這裡卻拿不到的服務（只可能是選配的：必要的缺了不會跑 `apply`）。 */
   readonly absent: Set<string>;
 }
@@ -66,6 +61,11 @@ export function applyObservationOf(fiber: object): ApplyObservation | undefined 
   return observations.get(fiber);
 }
 
+/**
+ * 轉接後 `apply` 掛上時才取 handle（選配的每次讀才取）；卸載時先 abort `signal`，再逆序呼叫 handle 方法回傳的函式。
+ *
+ * manifest 有 `subscribes` 就給 `events` handle：沒宣告的名字拋 Denied，沒給 `events` 時拋 Unavailable。
+ */
 export function adaptV2Module(module: V2Module, events?: V2EventHost): AdaptedPlugin {
   const { manifest } = module;
   const inject: Record<string, { range: string }> = {};
@@ -88,7 +88,6 @@ export function adaptV2Module(module: V2Module, events?: V2EventHost): AdaptedPl
         'v2.teardown',
       );
       const observed: ApplyObservation = {
-        deferredRegistrationFailed: false,
         absent: new Set(),
       };
       observations.set(ctx.fiber, observed);
@@ -101,8 +100,8 @@ export function adaptV2Module(module: V2Module, events?: V2EventHost): AdaptedPl
           : handleCollectingDisposers(
               found as object,
               (dispose) => disposers.push(dispose),
-              () => {
-                observed.deferredRegistrationFailed = true;
+              (error) => {
+                observed.deferredFailure ??= error instanceof Error ? error.message : String(error);
               },
             );
       for (const consume of manifest.consumes) {

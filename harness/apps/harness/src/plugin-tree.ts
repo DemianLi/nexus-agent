@@ -662,7 +662,11 @@ export class PluginTree implements FunctionPluginHost {
       // 起來了：之前記的契約錯誤作廢（只有仍在等服務的列才用得到它）；自我停用的記憶也作廢。
       this.#contractErrors.delete(id);
       this.#selfDisabled.delete(id);
-      return activeVerdict(id, this.#registries, this.#subscriptions.contributionsOf(id), []);
+      const failure = applyObservationOf(fiber)?.deferredFailure;
+      return {
+        ...activeVerdict(id, this.#registries, this.#subscriptions.contributionsOf(id), []),
+        ...(failure !== undefined && { deferredFailure: failure }),
+      };
     }
     if (fiber.state === FIBER_STATE.FAILED) {
       const observed = applyObservationOf(fiber);
@@ -670,7 +674,7 @@ export class PluginTree implements FunctionPluginHost {
         kind: 'dropped',
         stage: 'apply',
         message: await this.#failureOf(root, id),
-        ...(observed?.deferredRegistrationFailed === true && {
+        ...(observed?.deferredFailure !== undefined && {
           deferredRegistration: true as const,
         }),
         ...(observed !== undefined && observed.absent.size > 0 && { absent: [...observed.absent] }),

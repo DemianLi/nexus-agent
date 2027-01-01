@@ -387,5 +387,45 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       expect(collided.opened).toContain('答了。');
       expect(JSON.stringify(collided.calls)).not.toContain('RAN_acme_ok');
     }, 180_000);
+
+    const SWALLOW = `try { ${COLLIDE} } catch {}`;
+
+    it('會攔工具的列接住撞名、沒再拋：啟動指名它、標擋對話，對話開不起來', async () => {
+      const seen = await observe({
+        id: 'acme-swallow-gate',
+        consumes: "{ token: 'tools', range: '*' }",
+        apply: SWALLOW,
+        hooks: true,
+      });
+      expect(seen.opened).toBe('開不起來');
+      expect(seen.header).toContain(CLOSES);
+      expect(seen.row('acme-swallow-gate')).toContain('〔擋對話〕');
+      expect(seen.row('acme-swallow-gate')).toContain('ask_user_question');
+      expect(seen.all()).not.toContain('其餘照樣起來');
+    }, 120_000);
+
+    it('不攔工具的列接住撞名、沒再拋：沒有警告，對話開得起來', async () => {
+      const seen = await observe({
+        id: 'acme-swallow',
+        consumes: "{ token: 'tools', range: '*' }",
+        apply: SWALLOW,
+      });
+      expect(seen.header).toBe('');
+      expect(seen.opened).toBe('答了。');
+    }, 120_000);
+
+    it('composition: false：會攔工具的列接住撞名，沒有警告，對話開得起來', async () => {
+      const seen = await observeWith(
+        { composition: false },
+        {
+          id: 'acme-swallow-gate',
+          consumes: "{ token: 'tools', range: '*' }",
+          apply: SWALLOW,
+          hooks: true,
+        },
+      );
+      expect(seen.all()).not.toContain('列沒有掛上');
+      expect(seen.opened).toBe('答了。');
+    }, 120_000);
   },
 );

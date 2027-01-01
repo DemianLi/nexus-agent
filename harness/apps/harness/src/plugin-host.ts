@@ -352,6 +352,8 @@ export type RowVerdict =
       readonly modelServices?: ModelRowServices;
       /** 這一列擋得住或藏得掉工具呼叫：組 thread 時掉了也不開對話。 */
       readonly fatal?: true;
+      /** 插件接住了一筆葉子會延後的登記錯誤（`v2-adapter.ts` 的 `ApplyObservation`）。 */
+      readonly deferredFailure?: string;
     } & RowContributions)
   | { readonly kind: 'off' }
   | {
