@@ -207,21 +207,22 @@ export const PROCESS_MODEL_PENDING_EFFECT =
 /**
  * 停用之後換哪幾列當同名的第一列。serve 啟動時的清單這裡看不到，所以講成條件句。**只帶列 id 與 server 名，不帶設定值。**
  *
- * @param modelPending - `process-model` 待重啟：實際的行程模型不明，改請人看接手那一列的對照快照。
+ * @param snapshotIds - `process-model` 待重啟時才給（`after` 每一列在對照快照裡的 id，一格對一格）：實際的行程模型
+ *   不明，改請人看接手那一列的對照快照。
  */
 function takeoverWarnings(
   before: readonly ConfigEntry[],
   after: readonly ConfigEntry[],
-  modelPending: boolean,
+  snapshotIds: readonly string[] | undefined,
 ): string[] {
   const previous = hostListedEntries(before);
   return [...hostListedEntries(after)].flatMap(([serverName, entry]) => {
     const was = previous.get(serverName);
     if (was === undefined || was.id === entry.id) return [];
-    if (modelPending) {
+    if (snapshotIds !== undefined) {
       return [
         `停用 ${JSON.stringify(was.id)} 之後，同樣叫 ${JSON.stringify(serverName)} 的 ` +
-          `${JSON.stringify(entry.id ?? entry.name)} 接手。${PROCESS_MODEL_PENDING_EFFECT}`,
+          `${JSON.stringify(snapshotIds[after.indexOf(entry)])} 接手。${PROCESS_MODEL_PENDING_EFFECT}`,
       ];
     }
     return [
@@ -796,7 +797,8 @@ export async function changePlugin(
           const takeoverPending = processModelPending(env, records, options.patches ?? []);
           if (takeoverPending || configuresComposition(loaded.entries)) {
             const current = composeEntries(defaultSources(quiet));
-            warnings.push(...takeoverWarnings(current, loaded.entries, takeoverPending));
+            const ids = takeoverPending ? loaded.ids : undefined;
+            warnings.push(...takeoverWarnings(current, loaded.entries, ids));
           }
         }
         if (body.op === 'disable' && isWorkspaceRequiredRow(change.id)) {

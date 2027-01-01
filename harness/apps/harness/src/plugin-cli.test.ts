@@ -475,11 +475,11 @@ describe('process-model 待重啟時 MCP 列的生效時機（#4672）', () => {
     expect(text).not.toContain('127.0.0.1');
   });
 
-  it('待重啟時接手的列沒寫 id：用模組名稱呼它', async () => {
+  it('待重啟時接手的列沒寫 id：用對照快照裡的 id 稱呼它', async () => {
     const { env } = await serving(ON, MCP_ROW + TWIN.replace('- id: mcp2\n      name', '- name'));
     await set(env, 'process-model', OFF);
     const { out, err } = await run(['disable', 'mcp'], env);
-    expect([...out, ...err].join('\n')).toContain(`"@nexus/plugin-mcp" 接手。${PENDING}`);
+    expect([...out, ...err].join('\n')).toContain(`"mcp#0" 接手。${PENDING}`);
   });
 
   it('停用時帶的 --patch 蓋住 process-model：紀錄改了沒有效果，不講看快照', async () => {
