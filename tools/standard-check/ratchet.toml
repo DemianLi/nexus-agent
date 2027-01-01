@@ -5,6 +5,7 @@
 built = [
     "G-ci-plan-model",
     "G-config-why",
+    "G-doc-anchors",
     "G-docs-layout",
     "G-durable-before-run",
     "G-fmt-checks",

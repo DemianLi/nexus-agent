@@ -286,6 +286,75 @@ describe('MCP 列的生效時機（#4181）', () => {
     );
   });
 
+  const twinRow = (serverName: string): string =>
+    MCP_ROW.replace('id: mcp', 'id: mcp2')
+      .replace('serverName: notes', `serverName: ${serverName}`)
+      .replace('- insert:\n', '');
+  const TAKEOVER = '要重啟 serve 才會連到自己的網址';
+  const thirdRow = twinRow('notes').replace('id: mcp2', 'id: mcp3');
+
+  async function disableFirst(rows: string, patch?: string): Promise<string> {
+    const { dir, env } = home();
+    seedHomePatch(dir, rows);
+    const flags: string[] = [];
+    if (patch !== undefined) {
+      const file = join(temps.tempDir('nexus-plugin-cli-patch-'), 'p.yml');
+      writeFileSync(file, patch);
+      flags.push('--patch', file);
+    }
+    const { code, out, err } = await run(['disable', 'mcp', ...flags], env);
+    expect(code, err.join('\n')).toBe(0);
+    const text = [...out, ...err].join('\n');
+    expect(text).not.toContain('127.0.0.1');
+    return text;
+  }
+
+  it('停用同名的第一列：講另一列要重啟才會連到自己的網址', async () => {
+    const text = await disableFirst(MCP_ROW + twinRow('notes'));
+    expect(text).toContain(TAKEOVER);
+    expect(text).toContain('"mcp2" 與停用的');
+  });
+
+  it('三列同名連停兩列：講的是啟動時收的不是接手那一列的話', async () => {
+    const { dir, env } = home();
+    seedHomePatch(dir, MCP_ROW + twinRow('notes') + thirdRow);
+    await run(['disable', 'mcp'], env);
+    const { out, err } = await run(['disable', 'mcp2'], env);
+    const text = [...out, ...err].join('\n');
+    expect(text).toContain('啟動時收的不是 "mcp3" 的話');
+    expect(text).toContain(TAKEOVER);
+  });
+
+  it('接手的列沒寫 id：警告用模組名稱呼它', async () => {
+    const text = await disableFirst(
+      MCP_ROW + twinRow('notes').replace('- id: mcp2\n      name', '- name'),
+    );
+    expect(text).toContain('"@nexus/plugin-mcp" 與停用的 "mcp"');
+    expect(text).toContain('啟動時收的不是 "@nexus/plugin-mcp" 的話');
+    expect(text).not.toContain('undefined');
+  });
+
+  it('改掉第一列的 serverName 讓另一列接手：沒有停用任何列，不印接手的警告', async () => {
+    const { dir, env } = home();
+    seedHomePatch(dir, MCP_ROW + twinRow('notes'));
+    const { code, out, err } = await run(
+      ['config', 'set', 'mcp', '--file', '-'],
+      env,
+      NEW_CONFIG.replace('serverName: notes', 'serverName: other'),
+    );
+    expect(code, err.join('\n')).toBe(0);
+    expect([...out, ...err].join('\n')).not.toContain(TAKEOVER);
+  });
+
+  it.each<[string, string, string?]>([
+    ['沒有同名的列', MCP_ROW + twinRow('other')],
+    ['composition 關著', MCP_ROW + twinRow('notes'), 'mode: per-thread'],
+  ])('停用第一列，%s：不提重啟', async (_name, rows, config) => {
+    const patch =
+      config === undefined ? undefined : `- id: process-model\n  config:\n    ${config}\n`;
+    expect(await disableFirst(rows, patch)).not.toContain(TAKEOVER);
+  });
+
   it('組合模式開著，不是 MCP 的列改設定照舊是新對話生效', async () => {
     const { env } = home();
     const { code, out } = await run(
