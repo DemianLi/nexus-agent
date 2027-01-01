@@ -1,6 +1,5 @@
-use std::fs::{self, DirBuilder, File, OpenOptions};
+use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
@@ -358,7 +357,7 @@ fn is_tombstone_of(path: &Path, id: &str) -> bool {
         && value["id"] == id
 }
 
-/// `flock(LOCK_EX | LOCK_NB)`，和 TS 的 `lockFileExclusive` 互斥。鎖到之後驗路徑還指著握著的那個檔。
+/// 標準函式庫的 `try_lock` 是 `flock(LOCK_EX | LOCK_NB)`，和 TS 的 `lockFileExclusive` 互斥。鎖到之後驗路徑還指著握著的那個檔。
 fn lock(path: &Path) -> Result<File, WriterError> {
     for _ in 0..LOCK_ATTEMPTS {
         let file = OpenOptions::new()
@@ -367,14 +366,10 @@ fn lock(path: &Path) -> Result<File, WriterError> {
             .truncate(true)
             .mode(FILE_MODE)
             .open(path)?;
-        // SAFETY: `file` 握著這個 fd。
-        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-            let error = io::Error::last_os_error();
-            return Err(if error.kind() == io::ErrorKind::WouldBlock {
-                WriterError::Locked
-            } else {
-                error.into()
-            });
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => return Err(WriterError::Locked),
+            Err(TryLockError::Error(error)) => return Err(error.into()),
         }
         let held = file.metadata()?;
         if fs::metadata(path).is_ok_and(|seen| seen.dev() == held.dev() && seen.ino() == held.ino())

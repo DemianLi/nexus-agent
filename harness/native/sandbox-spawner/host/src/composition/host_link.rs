@@ -7,8 +7,8 @@
 //! 例外是帶 `quarantined` 的 `rejected`（連上之前或之後收到都算）：這個行程不會再被收，記一行、不再連，呼叫照沒連上回。
 //! 單執行緒，跟組合行程的 poll 迴圈同一條：fd 與下一次重連的時刻由 [`HostLink::poll_fds`]、[`HostLink::deadline`] 交出去。
 
-use std::os::fd::{FromRawFd, OwnedFd};
-use std::path::PathBuf;
+use std::os::fd::OwnedFd;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use std::collections::HashSet;
@@ -375,48 +375,9 @@ impl HostLink {
     }
 }
 
-/// 非阻塞地連一條 Unix socket：宿主的 listen backlog 滿了、或不在，馬上回錯（`EAGAIN`、`ECONNREFUSED`、`ENOENT`），不擋住組合行程的單執行緒迴圈
-/// （擋住它，前台轉送與心跳都會跟著停）。Unix socket 的 `connect` 不會回 `EINPROGRESS`：成功就是連上了。
-fn connect_nonblocking(path: &std::path::Path) -> std::io::Result<OwnedFd> {
-    use std::os::unix::ffi::OsStrExt;
-    // SAFETY: `sockaddr_un` 只有整數欄位，全零是合法的值。
-    let mut addr: libc::sockaddr_un = unsafe { std::mem::zeroed() };
-    let bytes = path.as_os_str().as_bytes();
-    if bytes.len() >= addr.sun_path.len() || bytes.contains(&0) {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "socket 路徑太長或含 NUL",
-        ));
-    }
-    addr.sun_family = libc::AF_UNIX as libc::sa_family_t;
-    for (slot, byte) in addr.sun_path.iter_mut().zip(bytes) {
-        *slot = *byte as libc::c_char;
-    }
-    // SAFETY: `socket` 只收整數，不碰記憶體。
-    let raw = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0) };
-    if raw < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    // SAFETY: `raw` 是 `socket` 剛開成功的，沒有別人持有，交給 `OwnedFd`。
-    let fd = unsafe { OwnedFd::from_raw_fd(raw) };
-    // SAFETY: 這幾個 `fcntl` 只收整數；`raw` 由 `fd` 持有，還開著。
-    let flagged = unsafe {
-        let flags = libc::fcntl(raw, libc::F_GETFL);
-        libc::fcntl(raw, libc::F_SETFD, libc::FD_CLOEXEC) == 0
-            && flags >= 0
-            && libc::fcntl(raw, libc::F_SETFL, flags | libc::O_NONBLOCK) == 0
-    };
-    if !flagged {
-        return Err(std::io::Error::last_os_error());
-    }
-    let len = libc::socklen_t::try_from(std::mem::size_of::<libc::sockaddr_un>())
-        .map_err(|_| std::io::Error::other("sockaddr_un 太大"))?;
-    // SAFETY: `addr` 是填好的 `sockaddr_un`，路徑比 `sun_path` 短、後面留著 NUL；`len` 是它的大小，`connect` 只讀它。
-    let rc = unsafe { libc::connect(raw, (&addr as *const libc::sockaddr_un).cast(), len) };
-    if rc != 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    Ok(fd)
+/// 連不上馬上回錯，不擋住組合行程的單執行緒迴圈（擋住它，前台轉送與心跳都會跟著停）。
+fn connect_nonblocking(path: &Path) -> std::io::Result<OwnedFd> {
+    super::connect_unix(path, "socket 路徑太長或含 NUL")
 }
 
 enum Next {
@@ -479,23 +440,17 @@ pub(crate) mod tests {
     /// 連上的 fd 是非阻塞、close-on-exec：不靠 backlog 滿的時機，在每個平台都鎖得住「不阻塞」。拿掉 `O_NONBLOCK` 這一條會紅。
     #[test]
     fn the_connected_fd_is_nonblocking_and_close_on_exec() {
-        use std::os::fd::AsRawFd;
         let dir = dir("flags");
         let _listener = UnixListener::bind(dir.join("h.sock")).unwrap();
         let fd = connect_nonblocking(&dir.join("h.sock")).expect("連得上");
-        // SAFETY: `F_GETFL`、`F_GETFD` 沒有指標參數；`fd` 是活著的 `OwnedFd`。
-        let (status, descriptor) = unsafe {
-            (
-                libc::fcntl(fd.as_raw_fd(), libc::F_GETFL),
-                libc::fcntl(fd.as_raw_fd(), libc::F_GETFD),
-            )
-        };
+        let status = rustix::fs::fcntl_getfl(&fd).unwrap();
         assert!(
-            status >= 0 && status & libc::O_NONBLOCK != 0,
+            status.contains(rustix::fs::OFlags::NONBLOCK),
             "沒有 O_NONBLOCK"
         );
+        let descriptor = rustix::io::fcntl_getfd(&fd).unwrap();
         assert!(
-            descriptor >= 0 && descriptor & libc::FD_CLOEXEC != 0,
+            descriptor.contains(rustix::io::FdFlags::CLOEXEC),
             "沒有 FD_CLOEXEC"
         );
     }
@@ -513,7 +468,7 @@ pub(crate) mod tests {
             ),
             ("/a\0b".to_string(), ErrorKind::InvalidInput),
         ] {
-            let err = connect_nonblocking(std::path::Path::new(&path)).unwrap_err();
+            let err = connect_nonblocking(Path::new(&path)).unwrap_err();
             assert_eq!(err.kind(), kind, "{} 個位元組", path.len());
         }
     }

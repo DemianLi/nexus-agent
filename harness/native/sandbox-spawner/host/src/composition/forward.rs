@@ -14,11 +14,11 @@
 //! - 同時最多 [`MAX_LINKS`] 條，到了就不 accept，多的排在 listen 的 backlog。
 //! - 連不上葉子：進來的那一條直接關。連是非阻塞的，葉子的 backlog 滿了也算連不上。
 
-use nexus_sandbox_spawner::sys::{errno, pollfd};
-use std::io;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::net::UnixListener;
+use nexus_sandbox_spawner::sys::pollfd;
+use std::io::{self, ErrorKind, Read, Write};
+use std::net::Shutdown;
+use std::os::fd::AsRawFd;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -29,7 +29,7 @@ pub const MAX_LINKS: usize = 64;
 pub const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 
 struct End {
-    fd: OwnedFd,
+    fd: UnixStream,
     /// 這一端斷了：不再 poll 它（`POLLHUP`、`POLLERR` 不用登記也會一直回報），剩下的靠另一端的事件推進。
     gone: bool,
 }
@@ -81,20 +81,15 @@ fn events(end: &End, from: &Half, to: &Half) -> libc::pollfd {
 }
 
 /// 寫到寫完或 EAGAIN 為止，回寫出去的位元組數。
-fn write_some(fd: RawFd, bytes: &[u8]) -> io::Result<usize> {
+fn write_some(mut to: &UnixStream, bytes: &[u8]) -> io::Result<usize> {
     let mut written = 0;
     while written < bytes.len() {
-        let rest = &bytes[written..];
-        // SAFETY: 指標與長度出自同一個借著的切片，`write` 只讀它。
-        let n = unsafe { libc::write(fd, rest.as_ptr().cast(), rest.len()) };
-        if n > 0 {
-            written += n as usize;
-            continue;
-        }
-        match errno() {
-            libc::EINTR => continue,
-            libc::EAGAIN => break,
-            _ => return Err(io::Error::last_os_error()),
+        match to.write(&bytes[written..]) {
+            Ok(0) => return Err(ErrorKind::WriteZero.into()),
+            Ok(n) => written += n,
+            Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+            Err(err) if err.kind() == ErrorKind::WouldBlock => break,
+            Err(err) => return Err(err),
         }
     }
     Ok(written)
@@ -104,7 +99,13 @@ fn write_some(fd: RawFd, bytes: &[u8]) -> io::Result<usize> {
 /// 往目的端寫出錯時這個方向作廢；另一個方向不受影響，目的端真的斷了的話下一輪 poll 會回報。
 /// `src_gone` 是來源那一端斷了：它不會再被 poll，所以讀到它結束或目的端寫不進去為止，讀不到東西也算結束；
 /// 它不會再有新的進來，讀不會沒完。來源沒斷的話一次最多讀 [`BUFFER`]。
-fn pump(src: RawFd, dst: RawFd, half: &mut Half, scratch: &mut [u8], src_gone: bool) {
+fn pump(
+    mut src: &UnixStream,
+    dst: &UnixStream,
+    half: &mut Half,
+    scratch: &mut [u8],
+    src_gone: bool,
+) {
     if half.done {
         return;
     }
@@ -119,76 +120,29 @@ fn pump(src: RawFd, dst: RawFd, half: &mut Half, scratch: &mut [u8], src_gone: b
     let mut budget = if src_gone { usize::MAX } else { BUFFER };
     while half.pending.is_empty() && !half.eof && budget > 0 {
         let room = budget.min(scratch.len());
-        // SAFETY: `room` 不超過 `scratch` 的長度，`scratch` 是獨佔借用。
-        let n = unsafe { libc::read(src, scratch.as_mut_ptr().cast(), room) };
-        if n == 0 {
-            half.eof = true;
-        } else if n > 0 {
-            let n = n as usize;
-            budget = budget.saturating_sub(n);
-            match write_some(dst, &scratch[..n]) {
-                Ok(written) => half.pending.extend_from_slice(&scratch[written..n]),
-                Err(_) => return half.abandon(),
+        match src.read(&mut scratch[..room]) {
+            Ok(0) => half.eof = true,
+            Ok(n) => {
+                budget = budget.saturating_sub(n);
+                match write_some(dst, &scratch[..n]) {
+                    Ok(written) => half.pending.extend_from_slice(&scratch[written..n]),
+                    Err(_) => return half.abandon(),
+                }
             }
-        } else {
-            match errno() {
-                libc::EINTR => continue,
-                libc::EAGAIN if !src_gone => break,
-                _ => half.eof = true,
-            }
+            Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+            Err(err) if err.kind() == ErrorKind::WouldBlock && !src_gone => break,
+            Err(_) => half.eof = true,
         }
     }
     if half.eof && half.pending.is_empty() {
-        // SAFETY: `shutdown` 只收整數；`dst` 由呼叫端的連線持有。對方已經整條關了會回錯，不理。
-        unsafe { libc::shutdown(dst, libc::SHUT_WR) };
+        // 對方已經整條關了會回錯，不理。
+        let _ = dst.shutdown(Shutdown::Write);
         half.done = true;
     }
 }
 
-/// 非阻塞地連一個 Unix socket。行程是單執行緒、不 fork，`socket()` 之後才設 `FD_CLOEXEC` 沒有空窗。
-fn connect(path: &Path) -> io::Result<OwnedFd> {
-    let bytes = path.as_os_str().as_bytes();
-    // SAFETY: `sockaddr_un` 只有整數欄位，全零是合法的值。
-    let mut addr: libc::sockaddr_un = unsafe { std::mem::zeroed() };
-    if bytes.len() >= addr.sun_path.len() || bytes.contains(&0) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "socket 路徑太長",
-        ));
-    }
-    addr.sun_family = libc::AF_UNIX as libc::sa_family_t;
-    for (dst, src) in addr.sun_path.iter_mut().zip(bytes) {
-        *dst = *src as libc::c_char;
-    }
-    // SAFETY: `socket` 只收整數，不碰記憶體。
-    let raw = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0) };
-    if raw < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: `raw` 是 `socket` 剛開成功的，沒有別人持有，交給 `OwnedFd`。
-    let fd = unsafe { OwnedFd::from_raw_fd(raw) };
-    // SAFETY: 這幾個 `fcntl` 只收整數；`raw` 由 `fd` 持有，還開著。
-    let flagged = unsafe {
-        let flags = libc::fcntl(raw, libc::F_GETFL);
-        libc::fcntl(raw, libc::F_SETFD, libc::FD_CLOEXEC) == 0
-            && flags >= 0
-            && libc::fcntl(raw, libc::F_SETFL, flags | libc::O_NONBLOCK) == 0
-    };
-    if !flagged {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: `addr` 是填好的 `sockaddr_un`，路徑比 `sun_path` 短、後面留著 NUL；長度是它的大小，`connect` 只讀它。
-    let rc = unsafe {
-        libc::connect(
-            raw,
-            (&addr as *const libc::sockaddr_un).cast(),
-            std::mem::size_of::<libc::sockaddr_un>() as libc::socklen_t,
-        )
-    };
-    if rc != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(fd)
+fn connect(path: &Path) -> io::Result<UnixStream> {
+    super::connect_unix(path, "socket 路徑太長").map(UnixStream::from)
 }
 
 pub struct Forward {
@@ -272,7 +226,7 @@ impl Forward {
             if link.leaf.gone {
                 link.up.abandon();
             }
-            let (client, leaf) = (link.client.fd.as_raw_fd(), link.leaf.fd.as_raw_fd());
+            let (client, leaf) = (&link.client.fd, &link.leaf.fd);
             pump(client, leaf, &mut link.up, scratch, link.client.gone);
             pump(leaf, client, &mut link.down, scratch, link.leaf.gone);
             !(link.up.done && link.down.done)
@@ -286,8 +240,8 @@ impl Forward {
         while self.links.len() < MAX_LINKS {
             let client = match self.listener.accept() {
                 Ok((stream, _)) => stream,
-                Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
-                Err(err) if err.kind() == io::ErrorKind::WouldBlock => return,
+                Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+                Err(err) if err.kind() == ErrorKind::WouldBlock => return,
                 Err(err) => {
                     say!("前台的連線 accept 失敗：{err}");
                     self.accept_after = Some(now + ACCEPT_BACKOFF);
@@ -302,7 +256,7 @@ impl Forward {
                     self.leaf_down = false;
                     self.links.push(Link {
                         client: End {
-                            fd: OwnedFd::from(client),
+                            fd: client,
                             gone: false,
                         },
                         leaf: End {
@@ -340,7 +294,7 @@ mod tests {
     use std::io::{ErrorKind, Read, Write};
     #[cfg(target_os = "linux")]
     use std::net::Shutdown;
-    use std::os::fd::{AsRawFd, OwnedFd};
+    use std::os::fd::AsRawFd;
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
@@ -352,14 +306,7 @@ mod tests {
     fn polled(forward: &mut Forward) -> Vec<libc::pollfd> {
         let mut fds = Vec::new();
         forward.poll_fds(&mut fds, true, Instant::now());
-        // SAFETY: 指標與長度出自同一個 `fds`，呼叫期間沒有別人借它。
-        let ready = unsafe {
-            libc::poll(
-                fds.as_mut_ptr(),
-                fds.len() as libc::nfds_t,
-                GUARD.as_millis() as libc::c_int,
-            )
-        };
+        let ready = crate::sys::poll(&mut fds, GUARD.as_millis() as libc::c_int).unwrap();
         assert!(ready > 0, "等不到任何一個 fd 動");
         fds
     }
@@ -451,7 +398,7 @@ mod tests {
 
     /// 同一條連線的另一個 fd：經它改的阻塞模式，[`Forward`] 手上那一個跟著變。
     fn shared(end: &super::End) -> UnixStream {
-        UnixStream::from(OwnedFd::from(end.fd.try_clone().unwrap()))
+        end.fd.try_clone().unwrap()
     }
 
     /// 非阻塞的 fd 等不到 `EINTR`，所以把來源改成阻塞的，讓 `step` 擋在讀裡面再打斷它。
