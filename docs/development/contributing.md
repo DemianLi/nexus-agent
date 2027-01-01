@@ -88,7 +88,7 @@ PR 上的 CI 只在動到 web、wire 或 serve 的登入與路由時把整組 e2
 gh workflow run e2e-manual.yml --ref <分支> -f file=scroll-follow.e2e.ts -f repeat=10
 ```
 
-`file` 是 `web/e2e/` 底下某一支 `*.e2e.ts` 的檔名，`repeat` 是 1 到 50。紅一次不停、跑滿次數，每次的結果與總數在那一輪的摘要，有任何一次紅那一輪就紅。分支上要有這支 workflow（從 `develop` 開或併過 `develop`）。跑的是 single 行程模型與預設的 agent loop。
+`file` 是 `web/e2e/` 底下某一支 `*.e2e.ts` 的檔名，`repeat` 是 1 到 50。紅一次不停、跑滿次數，每次的結果與總數在那一輪的摘要，有任何一次紅那一輪就紅。分支上要有這支 workflow（從 `develop` 開或併過 `develop`）。跑的是行程內單一 server 的測試入口與預設的 agent loop。
 
 ## ADR
 

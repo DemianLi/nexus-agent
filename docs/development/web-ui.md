@@ -823,9 +823,9 @@
   - `navigator.clipboard` 只在安全來源有。用 http 開的內網拿不到時：焦點移到欄位、字選好，欄位 `aria-describedby` 指的說明換成請人自己按複製鍵的那一句。
 - **登入失效**：帳號管理對話框裡任何一個請求回 401，走上面〈對話中途登入失效〉同一條路（`App` 的 `onSignedOut`）。
 
-**MCP 連線**（程式在 `web/src/features/mcp-admin/`；serve 那一側的端點、稽核與 `single` 見 [MCP 連線查閱表](../reference/mcp-connections.md)）：
+**MCP 連線**（程式在 `web/src/features/mcp-admin/`；serve 那一側的端點、稽核與 `unsupported` 見 [MCP 連線查閱表](../reference/mcp-connections.md)）：
 
-- **入口**：頂列帳號管理鈕左邊的圖示鈕（lucide `Server`，`aria-label="MCP 連線"`，尺寸同登出鈕）。對話頁載入時送一次 `HEAD admin/mcp-servers`；回 204（開發者管理員，而且有宿主）才畫這顆鈕。其他角色 403、`single` 409，頂列上沒有它。這一下不碰宿主、不記稽核。
+- **入口**：頂列帳號管理鈕左邊的圖示鈕（lucide `Server`，`aria-label="MCP 連線"`，尺寸同登出鈕）。對話頁載入時送一次 `HEAD admin/mcp-servers`；回 204（開發者管理員，而且有宿主）才畫這顆鈕。其他角色 403、macOS 原生的開發路徑 409，頂列上沒有它。這一下不碰宿主、不記稽核。
 - **對話框**：同帳號管理（SG `Dialog`，寬到 `sm:max-w-2xl`，清單在裡面捲）。關掉就整個卸載。說明一句：連線整台主機共用，操作會影響所有對話。
 - **清單**：`<ul aria-label="MCP server 清單">`，一列一台。
   - 每列寫名字，名字下面每一份連線一個狀態 `Badge`（已連線、連線中、重連中、連不上、沒關乾淨、已停用；連線中、重連中帶「第 n／m 次」，連不上後面接會不會再試）。`Badge` 下面寫「上次失敗 日期 時分秒：原因」，已連線、已停用不寫；原因的字照 serve 給的代碼在 `copy.ts` 挑，不認得的指向伺服器日誌。時間用瀏覽器的時區，不寫「幾分鐘前」。池裡還沒有的寫「還沒連線」。同一台有好幾份時，`Badge` 的 `title` 是那一份的標籤。

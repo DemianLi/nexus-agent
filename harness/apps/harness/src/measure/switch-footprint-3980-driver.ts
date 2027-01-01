@@ -27,8 +27,9 @@ import {
   parseArms,
   parseNs,
   observeComposition,
-  processModelOf,
+  processModelArgv,
   processModelPatch,
+  serveEntryArgv,
   refusalOf,
   roleOf,
   rootEnd,
@@ -235,7 +236,7 @@ async function startServe(arm: Arm): Promise<Running> {
   const patch = `/tmp/patch-${arm}-${String(serial)}.yml`;
   writeFileSync(patch, PATCH + processModelPatch(arm));
   const args = [
-    'lib/serve.js',
+    ...serveEntryArgv(arm),
     '--live',
     '--workspace',
     '/work',
@@ -246,7 +247,7 @@ async function startServe(arm: Arm): Promise<Running> {
   ];
   const t0 = performance.now();
   // `proc` 是看守程式（收 serve 用它），量記憶體與 CPU 用 serve 自己的 `pid`。
-  const proc = spawnServe([...args, '--process-model', processModelOf(arm)], {
+  const proc = spawnServe([...args, ...processModelArgv(arm)], {
     cwd: HARNESS,
     env: childEnv(home),
   });

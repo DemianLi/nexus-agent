@@ -278,7 +278,7 @@ describe('MCP 列的生效時機（#4181）', () => {
   it.each([
     ['composition 關著', 'mode: per-thread'],
     ['single', 'mode: single\n    composition: true'],
-    // serve 停用寫壞的那一列、退回 single。
+    // 寫壞時 serve 起不來；這裡當組合模式沒開。
     ['那一列寫壞', 'mode: bogus\n    composition: true'],
   ])('--patch 把組合模式關掉（%s）：四種都是新對話生效', async (_name, config) => {
     expect(await effects(`- id: process-model\n  config:\n    ${config}\n`)).toEqual(

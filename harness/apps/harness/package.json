@@ -45,8 +45,8 @@
     "label-backfill": "tsx --tsconfig ../../../tsconfig.runtime.json src/label-backfill-cli.ts",
     "persistence-changes": "tsx --tsconfig ../../../tsconfig.runtime.json src/persistence-changes.ts",
     "plugin": "tsx --tsconfig ../../../tsconfig.runtime.json src/plugin-cli.ts",
-    "serve": "tsx --tsconfig ../../../tsconfig.runtime.json src/serve.ts",
-    "serve:live": "tsx --tsconfig ../../../tsconfig.runtime.json src/serve.ts --live",
+    "serve": "tsx --tsconfig ../../../tsconfig.runtime.json ../../scripts/serve-from-source.ts",
+    "serve:live": "tsx --tsconfig ../../../tsconfig.runtime.json ../../scripts/serve-from-source.ts --live",
     "smoke": "vitest run --config vitest.smoke.config.ts",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -147,6 +147,7 @@
   },
   "files": [
     "lib",
+    "!lib/serve-in-process.js",
     "cordis.yml",
     "cordis.serve.yml"
   ]

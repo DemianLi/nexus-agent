@@ -64,7 +64,7 @@ function fake(listens = false): {
     }
   };
   return {
-    entry: { ...SHIPPED_ENTRY, serve, accountCli },
+    entry: { ...SHIPPED_ENTRY, serve, serveInProcess: serve, accountCli },
     spawned: () => written() !== '',
     pid: async () => {
       await expect.poll(written, { timeout: 20_000, interval: 20 }).toMatch(/^\d+\n$/);
