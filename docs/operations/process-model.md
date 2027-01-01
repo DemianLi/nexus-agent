@@ -188,7 +188,7 @@ stdio 的 MCP server 吃光記憶體被殺掉時，會照那一列的 `reconnect
 
 macOS 只給開發和試用，不能拿來部署。所有對話共用一個行程，一條出事全部一起斷。
 
-先裝 [Rust](https://rustup.rs)，再在原始碼目錄啟動 `serve`。它會先編好原生執行檔：
+先裝 [Rust](https://rustup.rs) 和一個 C 編譯器，再在原始碼目錄啟動 `serve`。它會先編好原生執行檔：
 
 ```bash
 pnpm --filter @nexus/harness run serve

@@ -11,7 +11,7 @@ description: "serve 拿掉 single 行程模型：旗標或設定列寫著它、�
 - **不退回**：舊版在疊層或那一列寫壞時改跑 `single`。新版停下。
 - **沒寫 `mode`**：整列覆寫而沒寫 `mode` 時，舊版是 `single`，新版是 `per-thread`。
 - **出問題時**：`per-thread` 起不來時不能切到 `single` 應急，只能修好或退回舊版。
-- **原始碼目錄**：`pnpm --filter @nexus/harness run serve` 會先編原生執行檔，要先裝 Rust。
+- **原始碼目錄**：`pnpm --filter @nexus/harness run serve` 會先編原生執行檔，要先裝 Rust 和一個 C 編譯器。
 
 受影響的是用過上面任一種寫法的部署。
 

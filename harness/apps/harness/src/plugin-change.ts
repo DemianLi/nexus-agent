@@ -587,7 +587,7 @@ export async function changePlugin(
             (change.op === 'config-set' && change.config['mode'] === 'single'))
         ) {
           warnings.push(
-            'serve 下次啟動會起不來：沒有 single 行程模型，process-model 那一列不能停用。撤掉用 `nexus-plugin enable process-model` 或 `config reset process-model`。',
+            'serve 下次啟動會起不來：沒有 single 行程模型，process-model 那一列不能停用。停用過的跑 `nexus-plugin enable process-model`，改過設定的跑 `nexus-plugin config reset process-model`，兩種都改過的兩個都跑。',
           );
         }
 

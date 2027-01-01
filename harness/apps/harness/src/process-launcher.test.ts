@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { MAX_PERSISTENCE_WINDOW_MS } from '@nexus/core';
 
@@ -67,6 +67,17 @@ const LAUNCH_INPUT = {
   serveArgv: [],
 } as const;
 const HOST_BINARY = '/opt/nexus/native/nexus-host';
+
+// 整檔攔下 `execve`：判斷被拿掉時要紅在斷言，不能把測試行程換成監督行程（自己要看 argv 的測試會再蓋一層）。
+const realExecve = (process as { execve?: unknown }).execve;
+beforeEach(() => {
+  (process as { execve?: unknown }).execve = () => {
+    throw new Error('測試裡不該起監督行程');
+  };
+});
+afterEach(() => {
+  (process as { execve?: unknown }).execve = realExecve;
+});
 
 describe('splitServeArgv', () => {
   it('前台拿 --process-model 以外的全部，對話行程只拿組裝要的', () => {
@@ -743,6 +754,19 @@ describe('resolveProcessModel', () => {
     );
   });
 
+  it('停用的那一列不算數：回 schema 的預設，不吃它寫的值', () => {
+    expect(
+      processModelSetting([
+        {
+          id: 'process-model',
+          name: PROCESS_MODEL_ENTRY_NAME,
+          disabled: true,
+          config: { mode: 'per-thread', composition: true },
+        },
+      ]),
+    ).toEqual({ mode: 'per-thread', composition: false });
+  });
+
   it('清單上沒有那一列：不放行', () => {
     expect(rowProblem([])).toContain('清單上沒有');
   });
@@ -753,6 +777,9 @@ describe('resolveProcessModel', () => {
       await patchFile('- id: process-model\n  config:\n    startTimeoutMs: -3\n'),
     ];
     expect(() => resolveProcessModel({ ...base, argv, flag: undefined })).toThrow('startTimeoutMs');
+    expect(() => resolveProcessModel({ ...base, argv, flag: undefined })).not.toThrow(
+      'startTimeoutMs 只收',
+    );
   });
 
   it('出貨的 serve 拒絕之後不起任何 server', async () => {

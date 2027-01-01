@@ -150,6 +150,79 @@ describe('原始碼目錄的 serve', () => {
     expect(start).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    ['macOS', [], 'darwin'],
+    ['旗標 per-thread', ['--process-model', 'per-thread'], 'linux'],
+  ] as const)('%s：要先編', async (_name, argv, platform) => {
+    const { root, env } = tree(fakeBuild);
+    await serveFromSource(argv, async () => {}, { root, env, platform });
+    expect(existsSync(join(root, 'harness/native', names[0]!))).toBe(true);
+  });
+
+  it('--process-model=single（等號寫法）：不先編', async () => {
+    const { root, env } = tree(undefined);
+    const start = vi.fn(async () => {});
+    await serveFromSource(['--process-model=single'], start, { root, env, platform: 'linux' });
+    expect(start).toHaveBeenCalledOnce();
+  });
+
+  it('其他平台（freebsd）也不先編', async () => {
+    const { root, env } = tree(undefined);
+    await expect(
+      serveFromSource([], async () => {}, { root, env, platform: 'freebsd' }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('cargo 被訊號殺掉：當失敗', async () => {
+    const { root, env } = tree(`${fakeBuild}\nkill -9 $$`);
+    const start = vi.fn(async () => {});
+    await expect(serveFromSource([], start, { root, env })).rejects.toThrow('編不起來');
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('lib 的訊息帶 executable: null：略過', async () => {
+    const { root, env } = tree(
+      [`echo '{"reason":"compiler-artifact","executable":null}'`, fakeBuild].join('\n'),
+    );
+    await serveFromSource([], async () => {}, { root, env });
+    expect(existsSync(join(root, 'harness/native', names[0]!))).toBe(true);
+  });
+
+  /** 經看守程式跑真的啟動腳本，`PATH` 上只有假 cargo（或什麼都沒有）。 */
+  async function runScript(cargo: string | undefined, argv: readonly string[]) {
+    const { root } = tree(cargo);
+    const child = spawnServe(
+      ['--import', 'tsx', join(ROOT, 'harness/scripts/serve-from-source.ts'), ...argv],
+      {
+        cwd: join(ROOT, 'harness/apps/harness'),
+        env: {
+          ...process.env,
+          PATH: join(root, 'bin'),
+          TSX_TSCONFIG_PATH: join(ROOT, 'tsconfig.runtime.json'),
+        },
+      },
+    );
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString('utf8')));
+    child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
+    const timer = setTimeout(() => void stopServe(child), 30_000);
+    const code = await new Promise<number | null>((resolve) => child.once('close', resolve));
+    clearTimeout(timer);
+    return { code, stdout, stderr };
+  }
+
+  it('啟動指令帶 --help：參數傳得到，不編就印用法', async () => {
+    const run = await runScript(undefined, ['--help']);
+    expect(run.stdout + run.stderr).toContain('用法：');
+    expect(run.code).toBe(0);
+  }, 45_000);
+
+  it('編譯器自己的錯印在終端機上', async () => {
+    const run = await runScript('echo "error[E0000]: 假的編譯錯" >&2; exit 101', ['--port', '0']);
+    expect(run.stderr).toContain('error[E0000]: 假的編譯錯');
+  }, 45_000);
+
   it('啟動指令本身先編：編不起來就以 1 結束，不起 serve', async () => {
     // 假 cargo 一定失敗，所以不會寫進真的原始碼樹。
     const { root } = tree('exit 101');

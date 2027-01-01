@@ -31,7 +31,7 @@
 
 ## 端點
 
-三個端點都只給管理員，都要帶 `content-type: application/json`。單行程和 `per-thread` 都由前台回答，不會為了查詢啟動對話行程。
+三個端點都只給管理員，都要帶 `content-type: application/json`。`per-thread` 由前台回答，macOS 原生由那一個行程回答，不會為了查詢啟動對話行程。
 
 | 方法與路徑 | 內容 | 作用 |
 | --- | --- | --- |
