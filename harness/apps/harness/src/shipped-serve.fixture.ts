@@ -8,7 +8,7 @@
  * import 這個檔就把這一檔的預設時限換成 {@link SHIPPED_TEST_TIMEOUT_MS}。
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -171,7 +171,7 @@ export async function snapshotAfter(home: string, thread: string): Promise<Plugi
 export function applyCounter(home: string): {
   /** 插件 `apply` 裡的第一句；模組要自己 `import { appendFileSync } from 'node:fs'`。 */
   readonly statement: string;
-  /** 每個行程各跑了幾次，照第一次跑的先後。 */
+  /** 每個行程各跑了幾次，照第一次跑的先後。一次都還沒跑就拋。 */
   byProcess(): number[];
 } {
   const cache = join(home, 'cache');
@@ -181,7 +181,7 @@ export function applyCounter(home: string): {
     statement: `appendFileSync(${JSON.stringify(path)}, process.pid + '\\n');`,
     byProcess() {
       const counts = new Map<string, number>();
-      const pids = existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean) : [];
+      const pids = readFileSync(path, 'utf8').split('\n').filter(Boolean);
       for (const pid of pids) counts.set(pid, (counts.get(pid) ?? 0) + 1);
       return [...counts.values()];
     },
@@ -209,11 +209,11 @@ export function watchFrames(url: string): void {
 
 const watchedFetch: typeof globalThis.fetch = async (input, init) => {
   const response = await plainFetch(input, init);
-  const url = new URL(input instanceof Request ? input.url : input);
-  if (!watched.has(url.origin) || response.body === null) return response;
-  const type = response.headers.get('content-type') ?? '';
+  const url = new URL(response.url);
+  if (!watched.has(url.origin)) return response;
+  const type = String(response.headers.get('content-type'));
   if (type.startsWith('text/event-stream')) {
-    return new Response(response.body.pipeThrough(checkedSse(url.pathname)), {
+    return new Response(response.body!.pipeThrough(checkedSse(url.pathname)), {
       status: response.status,
       statusText: response.statusText,
       headers: response.headers,
@@ -235,7 +235,7 @@ function checkedSse(where: string): TransformStream<Uint8Array, Uint8Array> {
     transform(chunk, controller) {
       buffer += decoder.decode(chunk, { stream: true });
       const frames = buffer.split('\n\n');
-      buffer = frames.pop() ?? '';
+      buffer = frames.pop()!;
       for (const frame of frames) {
         const data = frame.split('\n').find((line) => line.startsWith('data:'));
         if (data !== undefined) check(where, JSON.parse(data.slice('data:'.length)));
