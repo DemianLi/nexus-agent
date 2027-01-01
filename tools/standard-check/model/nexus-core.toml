@@ -322,10 +322,6 @@ covers = ["FM-G2"]
 canary = [".github/scripts/test_check_rust_config_reasons.py"]
 oracle = "測試裡手寫的必備清單"
 
-# ─────────────────────────────────────────────
-# 計畫中的護欄：擋不可撤銷後果的，優先做
-# ─────────────────────────────────────────────
-
 [[guardrail]]
 id = "G-interrupt-mark"
 status = "已建"
@@ -336,6 +332,46 @@ goal = "leaf 中途被殺時日誌記下中斷"
 covers = ["FM-I1"]
 canary = ["harness/apps/harness/src/per-thread.integration.interrupted-write.test.ts：停在 rename 之前被殺：續接後日誌標結果不明與中斷，不重做"]
 oracle = "事前驗屍情境的手寫期望日誌"
+
+[[guardrail]]
+id = "G-perm-vectors"
+status = "已建"
+desc = "窮舉小範圍的政策表，拿內核的答案跟測試自己寫的判斷比，越權的呼叫要被擋下"
+at = ["harness/native/sandbox-spawner/host/tests/kernel_policy_table.rs"]
+view = "窮舉對照"
+goal = "權限判斷與獨立算出的期望值一致"
+covers = ["FM-I5"]
+canary = ["harness/native/sandbox-spawner/host/tests/kernel_policy_table.rs：every_small_policy_table_answers_like_the_model"]
+oracle = "測試裡手寫的允許或拒絕模型"
+
+[[guardrail]]
+id = "G-exact-pin-check"
+status = "已建"
+desc = "harness/native/ 的 Rust 依賴沒有用 = 精確鎖版本就紅"
+at = [
+  ".github/scripts/check_exact_pins.py",
+  ".github/scripts/test_check_exact_pins.py",
+]
+view = "依賴設定"
+goal = "Rust 依賴不會在不知情時改變"
+covers = ["FM-E1"]
+canary = [".github/scripts/test_check_exact_pins.py：test_caret_is_red"]
+oracle = "測試裡手寫的版本寫法樣本"
+
+[[guardrail]]
+id = "G-residue-check"
+status = "已建"
+desc = "對話結束後檢查沒有留下行程、檔案描述符與 socket 檔"
+at = ["harness/native/sandbox-spawner/tests/supervisor.rs"]
+view = "殘留檢查"
+goal = "結束後回到基線"
+covers = ["FM-I9"]
+canary = ["harness/native/sandbox-spawner/tests/supervisor.rs：nothing_is_left_after_a_released_conversation"]
+oracle = "結束前記下的基線"
+
+# ─────────────────────────────────────────────
+# 計畫中的護欄：擋不可撤銷後果的，優先做
+# ─────────────────────────────────────────────
 
 [[guardrail]]
 id = "G-tool-replay"
@@ -381,17 +417,6 @@ goal = "PR 上測的就是出貨的那一套"
 covers = ["FM-E2"]
 canary = ["行程模型不是 per-thread 加組合行程時，e2e 的啟動檢查必須失敗"]
 oracle = "瀏覽器上可見的結果"
-
-[[guardrail]]
-id = "G-perm-vectors"
-status = "已建"
-desc = "窮舉小範圍的政策表，拿內核的答案跟測試自己寫的判斷比，越權的呼叫要被擋下"
-at = ["harness/native/sandbox-spawner/host/tests/kernel_policy_table.rs"]
-view = "窮舉對照"
-goal = "權限判斷與獨立算出的期望值一致"
-covers = ["FM-I5"]
-canary = ["harness/native/sandbox-spawner/host/tests/kernel_policy_table.rs：every_small_policy_table_answers_like_the_model"]
-oracle = "測試裡手寫的允許或拒絕模型"
 
 [[guardrail]]
 id = "G-unsafe-eliminate"
@@ -445,34 +470,9 @@ covers = ["FM-E1"]
 canary = ["發布未滿 24 小時的 crate 樣本"]
 oracle = "crates.io 的發布時間"
 
-[[guardrail]]
-id = "G-exact-pin-check"
-status = "已建"
-desc = "harness/native/ 的 Rust 依賴沒有用 = 精確鎖版本就紅"
-at = [
-  ".github/scripts/check_exact_pins.py",
-  ".github/scripts/test_check_exact_pins.py",
-]
-view = "依賴設定"
-goal = "Rust 依賴不會在不知情時改變"
-covers = ["FM-E1"]
-canary = [".github/scripts/test_check_exact_pins.py：test_this_repo_passes"]
-oracle = "測試裡手寫的版本寫法樣本"
-
 # ─────────────────────────────────────────────
 # 計畫中的護欄：後果可撤銷，用日期
 # ─────────────────────────────────────────────
-
-[[guardrail]]
-id = "G-residue-check"
-status = "已建"
-desc = "對話結束後檢查沒有留下行程、檔案描述符與 socket 檔"
-at = ["harness/native/sandbox-spawner/tests/supervisor.rs"]
-view = "殘留檢查"
-goal = "結束後回到基線"
-covers = ["FM-I9"]
-canary = ["harness/native/sandbox-spawner/tests/supervisor.rs：nothing_is_left_after_a_released_conversation"]
-oracle = "結束前記下的基線"
 
 [[guardrail]]
 id = "G-doc-anchors"
