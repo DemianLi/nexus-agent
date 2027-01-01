@@ -51,10 +51,11 @@ use nexus_sandbox_spawner::supervisor_protocol::{
     decode_host_command, encode_host_report, HostCommand, HostReport, Role, PROTOCOL_VERSION,
 };
 use nexus_sandbox_spawner::sys::pollfd;
+use rustix::process::{getrlimit, setrlimit, Resource, Rlimit};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
-use std::os::unix::net::UnixListener;
+use std::os::fd::{AsFd, AsRawFd, OwnedFd, RawFd};
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -76,6 +77,8 @@ macro_rules! say {
 }
 
 pub mod calls;
+
+pub use crate::sys::restore_sigchld;
 
 struct Grant {
     generation: u32,
@@ -254,7 +257,7 @@ fn log_kernel_event(event: &KernelEvent) {
     }
 }
 
-/// 跑宿主，回結束碼：0 是 `ready` 之後 stdin 讀到 EOF 或讀不下去（監督行程要它收，或控制通道送來超長的框）；1 是 `hello` 之前 stdin 就 EOF，或綁不了 socket；2 是參數不對；
+/// 跑宿主，回結束碼：0 是 `ready` 之後 stdin 讀到 EOF 或讀不下去（監督行程要它收，或控制通道送來超長的框）；1 是接不起控制通道（不送 `hello`）、`hello` 之前 stdin 就 EOF，或綁不了 socket；2 是參數不對；
 /// 3 是監督行程的第一框不是這一版的 `hello`，或解不開；4 是 `--plugins` 的檔案讀不了或解析不過（[`EXIT_CONFIG`]）。
 pub fn run(args: Vec<OsString>) -> i32 {
     let Args {
@@ -272,13 +275,12 @@ pub fn run(args: Vec<OsString>) -> i32 {
     };
     raise_open_file_limit();
     crate::mcp::stdio::configure(mcp_groups_file, mcp_stop_grace);
-    // SAFETY: fd 0、1 是監督行程接好的控制通道，整個行程只有這裡拿它們。
-    let mut control = unsafe {
-        Chan::from_fds(
-            OwnedFd::from_raw_fd(0),
-            OwnedFd::from_raw_fd(1),
-            nexus_sandbox_spawner::protocol::MAX_FRAME,
-        )
+    let mut control = match control_channel() {
+        Ok(control) => control,
+        Err(err) => {
+            say!("接不起監督行程的控制通道：{err}");
+            return 1;
+        }
     };
     control.send(&encode_host_report(&HostReport::Hello {
         version: PROTOCOL_VERSION,
@@ -332,39 +334,55 @@ pub fn run(args: Vec<OsString>) -> i32 {
     code
 }
 
+/// 監督行程接在 stdin、stdout 上的控制通道。用的是 dup 出來的 fd（close-on-exec），原來的 0、1 換指到 `/dev/null`：
+/// 放掉這條通道，監督行程當下就讀到 EOF，不用等行程結束（收 MCP server 要好幾秒）。
+fn control_channel() -> std::io::Result<Chan> {
+    let (stdin, stdout) = (std::io::stdin(), std::io::stdout());
+    let read = stdin.as_fd().try_clone_to_owned()?;
+    let write = stdout.as_fd().try_clone_to_owned()?;
+    let null = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .open("/dev/null")?;
+    rustix::stdio::dup2_stdin(&null)?;
+    rustix::stdio::dup2_stdout(&null)?;
+    let max_frame = nexus_sandbox_spawner::protocol::MAX_FRAME;
+    Ok(Chan::from_fds(read, write, max_frame))
+}
+
 /// 開檔數的軟上限拉到硬上限：每條連線佔兩個 fd。拉不了就照原本的跑。
 fn raise_open_file_limit() {
-    // SAFETY: `rlimit` 只有整數欄位，全零是合法的值；`limit` 活過兩個呼叫，改的是這個行程自己的上限。
-    unsafe {
-        let mut limit: libc::rlimit = std::mem::zeroed();
-        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) == 0 && limit.rlim_cur < limit.rlim_max
-        {
-            limit.rlim_cur = limit.rlim_max;
-            if libc::setrlimit(libc::RLIMIT_NOFILE, &limit) != 0 {
-                say!("拉不高開檔數上限：{}", std::io::Error::last_os_error());
-            }
+    if let Some(limit) = raised(getrlimit(Resource::Nofile)) {
+        if let Err(err) = setrlimit(Resource::Nofile, limit) {
+            say!("拉不高開檔數上限：{}", std::io::Error::from(err));
         }
     }
+}
+
+/// 軟上限拉到硬上限之後的樣子；已經一樣就是 `None`。上限是 `None` 表示無限，比大小時它反而最小，所以只比相不相等（核心保證軟的不超過硬的）。
+fn raised(limit: Rlimit) -> Option<Rlimit> {
+    (limit.current != limit.maximum).then_some(Rlimit {
+        current: limit.maximum,
+        ..limit
+    })
 }
 
 fn poll(fds: &mut [libc::pollfd], timeout: Option<Duration>) {
     let ms = timeout.map_or(-1, |t| {
         libc::c_int::try_from(t.as_millis().max(1)).unwrap_or(libc::c_int::MAX)
     });
-    let n = libc::nfds_t::try_from(fds.len()).unwrap_or(libc::nfds_t::MAX);
-    // SAFETY: 指標出自獨佔借用的 `fds`，`n` 是它的長度。
-    unsafe { libc::poll(fds.as_mut_ptr(), n, ms) };
+    // 被訊號打斷時 `revents` 都是 0，這一輪當作沒有東西動，下一輪再 poll。
+    let _ = crate::sys::poll(fds, ms);
 }
 
 /// 連線那一端的 pid，能不能當身分照 [`judge_peer`]。`test-hooks` 的建置裡設了 `NEXUS_HOST_TEST_NO_PEER_PID` 就一律讀不到（A⁰）。
-fn peer_pid(fd: libc::c_int) -> Option<u32> {
+fn peer_pid(stream: &UnixStream) -> Option<u32> {
     #[cfg(feature = "test-hooks")]
     if std::env::var_os("NEXUS_HOST_TEST_NO_PEER_PID").is_some() {
         return None;
     }
-    let cred = crate::peer::peer_cred(fd);
-    // SAFETY: `getuid` 沒有參數，也不會失敗。
-    let uid = unsafe { libc::getuid() };
+    let cred = crate::peer::peer_cred(stream);
+    let uid = rustix::process::getuid().as_raw();
     match cred {
         Some(cred) => judge_peer(0, cred.uid, cred.pid, uid),
         None => judge_peer(-1, 0, 0, uid),
@@ -614,7 +632,7 @@ impl Host {
         while self.conns.len() < limit {
             match self.listener.accept() {
                 Ok((stream, _)) => {
-                    let pid = peer_pid(stream.as_raw_fd());
+                    let pid = peer_pid(&stream);
                     let fd = OwnedFd::from(stream);
                     let Ok(write) = fd.try_clone() else {
                         self.note_out_of_fds();
@@ -855,7 +873,8 @@ impl Host {
 
 #[cfg(test)]
 mod tests {
-    use super::{judge_peer, parse, Args};
+    use super::{judge_peer, parse, raised, Args};
+    use rustix::process::Rlimit;
     use std::ffi::OsString;
     use std::path::PathBuf;
     use std::time::Duration;
@@ -903,6 +922,22 @@ mod tests {
     fn a_grace_that_is_not_a_number_is_refused() {
         assert!(parse(argv(&["--mcp-stop-grace-ms", "soon", "--socket", "h"])).is_err());
         assert!(parse(argv(&["--socket", "h", "--mcp-stop-grace-ms"])).is_err());
+    }
+
+    #[test]
+    fn the_soft_limit_is_raised_to_the_hard_limit_even_when_that_is_unlimited() {
+        let limit = |current, maximum| Rlimit { current, maximum };
+        for (from, to) in [
+            (
+                limit(Some(64), Some(1024)),
+                Some(limit(Some(1024), Some(1024))),
+            ),
+            (limit(Some(64), None), Some(limit(None, None))),
+            (limit(Some(1024), Some(1024)), None),
+            (limit(None, None), None),
+        ] {
+            assert_eq!(raised(from), to, "{from:?}");
+        }
     }
 
     #[test]

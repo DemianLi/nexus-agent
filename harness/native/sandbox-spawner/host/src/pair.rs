@@ -21,9 +21,12 @@
 //! - 葉子登記的名稱（[`PairEvent::Registered`]）這裡不記：[`PairEvent::Disconnected`] 之後由擁有的一方自己清。
 
 use nexus_sandbox_spawner::sys::pollfd;
+use rustix::net::RecvFlags;
 use std::collections::HashMap;
-use std::os::fd::{AsRawFd, OwnedFd};
-use std::os::unix::net::UnixListener;
+use std::io::{ErrorKind, Read};
+use std::net::Shutdown;
+use std::os::fd::AsRawFd;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::time::{Duration, Instant};
 
 use crate::host_protocol::{CallError, ErrorCode};
@@ -122,7 +125,7 @@ pub enum PairEvent {
 struct Pending {
     chan: Chan,
     /// 同一個 socket 另一個 fd，拒絕之後讀掉對方送來的用；`chan` 關了讀端它還在。
-    drain: OwnedFd,
+    drain: UnixStream,
     pid: u32,
     opened: Instant,
     /// 它的 `hello` 帶的版本；還沒送是 `None`。
@@ -132,7 +135,7 @@ struct Pending {
 struct Conn {
     chan: Chan,
     /// 同 [`Pending::drain`]。
-    drain: OwnedFd,
+    drain: UnixStream,
     /// 回過 [`SendError::Paused`]，還沒報 [`PairEvent::Resumed`]。
     refused: bool,
     /// 上一次 `step` 之後寫出過位元組。
@@ -158,7 +161,7 @@ struct Their {
 struct Closing {
     chan: Chan,
     /// 只從這裡讀，`chan` 的讀端不用。
-    drain: OwnedFd,
+    drain: UnixStream,
     until: Instant,
     /// 寫端關了之後對 socket 關寫的方向了沒。
     shut: bool,
@@ -167,17 +170,15 @@ struct Closing {
 }
 
 /// 對方送來的已經沒有要讀掉的：整條關了，或只關寫的方向而且送來的都讀完了。不拿走任何位元組。
-fn nothing_left(fd: libc::c_int) -> bool {
-    let mut hangup = pollfd(fd, libc::POLLIN);
-    // SAFETY: `hangup` 是這個 frame 上的一個 `pollfd`，個數是 1。
-    let polled = unsafe { libc::poll(&mut hangup, 1, 0) };
-    if polled == 1 && hangup.revents & libc::POLLHUP != 0 {
+fn nothing_left(drain: &UnixStream) -> bool {
+    let mut hangup = [pollfd(drain.as_raw_fd(), libc::POLLIN)];
+    // 沒 poll 成時 `revents` 是 0，照下面看。
+    let _ = crate::sys::poll(&mut hangup, 0);
+    if hangup[0].revents & libc::POLLHUP != 0 {
         return true;
     }
-    let mut byte = 0u8;
-    let flags = libc::MSG_PEEK | libc::MSG_DONTWAIT;
-    // SAFETY: `byte` 是一個可寫的位元組，長度給 1，核心最多寫這麼多。
-    unsafe { libc::recv(fd, (&mut byte as *mut u8).cast(), 1, flags) == 0 }
+    let peeked = rustix::net::recv(drain, &mut [0u8], RecvFlags::PEEK | RecvFlags::DONTWAIT);
+    matches!(peeked, Ok((_, 0)))
 }
 
 impl Closing {
@@ -189,8 +190,7 @@ impl Closing {
         }
         self.shut = true;
         // `Chan` 關寫端只丟掉它那個 fd，同一個 socket 還有別的 fd 開著，對方讀不到 EOF。
-        // SAFETY: `shutdown` 只收整數；`drain` 由這條連線持有，還開著。
-        unsafe { libc::shutdown(self.drain.as_raw_fd(), libc::SHUT_WR) };
+        let _ = self.drain.shutdown(Shutdown::Write);
     }
 
     /// 對方送來的讀出來丟掉，不解框，一次最多 [`READ_BUDGET`]。
@@ -198,26 +198,19 @@ impl Closing {
         if self.gone {
             return;
         }
-        let fd = self.drain.as_raw_fd();
         let mut buf = [0u8; 4096];
         let mut budget = READ_BUDGET;
         while budget > 0 {
             let room = buf.len().min(budget);
-            // SAFETY: `room` 不超過 `buf` 的長度；`fd` 由 `self.drain` 持有，還開著。
-            let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), room) };
-            if n > 0 {
-                budget -= n as usize;
-                continue;
+            match self.drain.read(&mut buf[..room]) {
+                Ok(n) if n > 0 => budget -= n,
+                Err(err) if err.kind() == ErrorKind::Interrupted => {}
+                Err(err) if err.kind() == ErrorKind::WouldBlock => return,
+                _ => {
+                    self.gone = true;
+                    return;
+                }
             }
-            let errno = std::io::Error::last_os_error().raw_os_error();
-            if n < 0 && errno == Some(libc::EINTR) {
-                continue;
-            }
-            if n < 0 && errno == Some(libc::EAGAIN) {
-                return;
-            }
-            self.gone = true;
-            return;
         }
     }
 
@@ -318,10 +311,9 @@ impl Peer {
     }
 }
 
-fn peer(fd: libc::c_int) -> Peer {
-    let cred = crate::peer::peer_cred(fd);
-    // SAFETY: `getuid` 沒有參數，也不會失敗。
-    let uid = unsafe { libc::getuid() };
+fn peer(stream: &UnixStream) -> Peer {
+    let cred = crate::peer::peer_cred(stream);
+    let uid = rustix::process::getuid().as_raw();
     Peer::from_cred(cred.map(|c| (c.uid, c.pid)), uid)
 }
 
@@ -581,7 +573,7 @@ impl Pair {
     }
 
     /// 收掉驗過的那條連線：還在跑的呼叫各報一筆，pid 作廢。回那條連線與它的 [`Conn::drain`]，丟掉就關了。
-    fn disconnect(&mut self, reason: Disconnect) -> Option<(Chan, OwnedFd)> {
+    fn disconnect(&mut self, reason: Disconnect) -> Option<(Chan, UnixStream)> {
         let conn = self.conn.take()?;
         let mut mine: Vec<u64> = conn.mine.into_keys().collect();
         mine.sort_unstable();
@@ -621,7 +613,7 @@ impl Pair {
     fn reject(
         &mut self,
         mut chan: Chan,
-        drain: OwnedFd,
+        drain: UnixStream,
         code: RejectCode,
         reason: &str,
         now: Instant,
@@ -630,7 +622,7 @@ impl Pair {
         chan.finish();
         // 在這一端關寫的方向之前看：之後看，只關了寫的方向的葉子也像整條關了。
         let mut closing = Closing {
-            gone: nothing_left(drain.as_raw_fd()),
+            gone: nothing_left(&drain),
             chan,
             drain,
             until: now + CLOSE_TIMEOUT,
@@ -672,9 +664,8 @@ impl Pair {
                     return;
                 }
             };
-            let peer = peer(stream.as_raw_fd());
-            let read = OwnedFd::from(stream);
-            let (Ok(write), Ok(drain)) = (read.try_clone(), read.try_clone()) else {
+            let peer = peer(&stream);
+            let (Ok(write), Ok(drain)) = (stream.try_clone(), stream.try_clone()) else {
                 let pid = match peer {
                     Peer::Ours(pid) => Some(pid),
                     Peer::Stranger { pid, .. } => pid,
@@ -686,7 +677,7 @@ impl Pair {
                 self.accept_after = Some(now + ACCEPT_BACKOFF);
                 return;
             };
-            let chan = Chan::from_fds(read, write, MAX_FRAME);
+            let chan = Chan::from_fds(stream.into(), write.into(), MAX_FRAME);
             let pid = match peer {
                 Peer::Ours(pid) => pid,
                 Peer::Stranger { pid, reason } => {

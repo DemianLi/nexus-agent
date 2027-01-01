@@ -13,7 +13,6 @@
 
 use std::collections::BTreeSet;
 use std::io::Read;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf};
 
 use crate::json::{Map, Value};
@@ -126,11 +125,7 @@ pub fn parse_wrap(wrap: Option<&Value>, sandbox: Option<&Value>) -> Result<Optio
 }
 
 fn executable(path: &Path) -> bool {
-    let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
-        return false;
-    };
-    // SAFETY: `path` 是以 NUL 結尾的 `CString`，`access` 只讀它。
-    unsafe { libc::access(path.as_ptr(), libc::X_OK) == 0 }
+    rustix::fs::access(path, rustix::fs::Access::EXEC_OK).is_ok()
 }
 
 /// 開頭是 `#!` 或 ELF magic，`execvp` 不用靠 shell 退回就起得來。讀不到檔頭算不是。

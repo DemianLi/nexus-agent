@@ -5,7 +5,7 @@
 #[path = "../../tests/common/mod.rs"]
 mod common;
 
-use common::host::HostProc;
+use common::host::{host, HostProc};
 use common::{me, temp_dir};
 use nexus_host::host_protocol::{
     decode_host_message, encode_client_message, hello, ClientMessage, HostMessage, Side, MAX_FRAME,
@@ -16,6 +16,7 @@ use nexus_sandbox_spawner::supervisor_protocol::Role;
 use serde_json::json;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 const TOKEN: &str = "00112233445566778899aabbccddeeff";
@@ -106,4 +107,18 @@ fn the_control_channel_closes_before_the_mcp_servers_are_reaped() {
     assert!(host.wait().success(), "{}", host.stderr());
     let reaping = closed.elapsed();
     assert!(reaping > Duration::from_millis(1000), "{reaping:?}");
+}
+
+/// 開檔上限 4：0、1、2 之外只開得了一個，接手 stdin、stdout 要兩個。
+#[test]
+fn a_control_channel_that_cannot_be_duplicated_exits_1_without_a_hello() {
+    let out = Command::new("sh")
+        .args(["-c", "ulimit -n 4; exec \"$0\" \"$@\""])
+        .arg(host())
+        .arg("--socket")
+        .arg(temp_dir("nhost", "control-dup").join("host.sock"))
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
 }

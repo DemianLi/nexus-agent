@@ -34,12 +34,16 @@ use std::ffi::CString;
 use nexus_sandbox_spawner::supervisor::process;
 use rmcp::transport::async_rw::AsyncRwTransport;
 use rmcp::RoleClient;
+use rustix::process::{kill_process_group, waitid, Pid, Signal, WaitId, WaitIdOptions};
 use tokio::net::unix::pipe::{Receiver, Sender};
 use tokio::time::{sleep, Instant};
 
 use super::config::Stdio;
 use super::stderr_tail::StderrTail;
 use super::supervisor::GENERATION_CLOSE_TIMEOUT;
+use crate::sys::die_with_parent_on_exec;
+#[cfg(target_os = "linux")]
+use crate::sys::raise_oom_score_adj_on_exec;
 
 /// stdin 關了之後等子行程自己結束多久。
 pub const STDIN_GRACE: Duration = Duration::from_secs(2);
@@ -155,7 +159,7 @@ impl Drop for ChildGuard {
             Leader::Unknown => {
                 let _ = child.kill();
             }
-            Leader::Running | Leader::Exited => kill_group(child.id(), libc::SIGKILL),
+            Leader::Running | Leader::Exited => kill_group(child.id(), Signal::KILL),
         }
         // drop 可能發生在非同步執行環境裡，不能在這裡 `wait`。起不了執行緒時 `child` 隨 drop 結束，行程已被殺、殭屍留到宿主結束。
         let _ = std::thread::Builder::new()
@@ -190,21 +194,10 @@ pub fn spawn(spec: &Stdio, stderr: &StderrTail) -> io::Result<Spawned> {
     // 不開 session：宿主死掉時監督行程靠「同一個 session」掃出這些行程（見檔頭）。
     // 被 spawner 的 `--exec` 包起來的 server：spawner 是組長但不是 session 長，`setsid` 回 `EPERM`，它在沒有控制終端時留在這個 session 裡跑。
     command.process_group(0);
-    let parent = std::process::id() as libc::pid_t;
+    die_with_parent_on_exec(&mut command, std::process::id());
     #[cfg(target_os = "linux")]
-    let oom_score_adj = settings()
-        .raise_oom_score_adj
-        .then(announced_oom_score_adj_path);
-    // SAFETY: 這個閉包在 fork 之後的子行程裡跑，宿主有別的執行緒，所以 `die_with_parent` 與 `raise_oom_score_adj` 只做系統呼叫，不配置記憶體、不拿鎖；`oom_score_adj` 的路徑在 fork 之前就配置好，`raise_oom_score_adj` 要求的呼叫位置也正是這裡。
-    unsafe {
-        command.pre_exec(move || {
-            die_with_parent(parent)?;
-            #[cfg(target_os = "linux")]
-            if let Some(path) = &oom_score_adj {
-                process::raise_oom_score_adj(path);
-            }
-            Ok(())
-        });
+    if settings().raise_oom_score_adj {
+        raise_oom_score_adj_on_exec(&mut command, announced_oom_score_adj_path());
     }
     if let Some(cwd) = &spec.cwd {
         command.current_dir(cwd);
@@ -234,21 +227,6 @@ fn announced_oom_score_adj_path() -> CString {
     path
 }
 
-/// exec 之前：Linux 設 `PR_SET_PDEATHSIG`＝SIGKILL（起它的執行緒結束就收到；非 Linux 不設，宿主死了 server 不會跟著死），之後再核父行程還是 `parent`。fork 之後、`prctl` 之前宿主若已經死了，訊號不會補發，只能自己看。
-fn die_with_parent(parent: libc::pid_t) -> io::Result<()> {
-    // SAFETY: `prctl` 只收整數、`getppid` 沒有參數，都不碰記憶體。
-    unsafe {
-        #[cfg(target_os = "linux")]
-        if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        if libc::getppid() != parent {
-            return Err(io::Error::from_raw_os_error(libc::ESRCH));
-        }
-    }
-    Ok(())
-}
-
 fn pipes(child: &mut Child) -> io::Result<AsyncRwTransport<RoleClient, Receiver, Sender>> {
     let stdin = child.stdin.take().ok_or_else(missing)?;
     let stdout = child.stdout.take().ok_or_else(missing)?;
@@ -270,7 +248,7 @@ pub async fn reap(mut guard: ChildGuard) {
     let settings = settings();
     let state = match exited_within(pid, settings.stdin_grace).await {
         Leader::Running => {
-            kill_group(pid, libc::SIGTERM);
+            kill_group(pid, Signal::TERM);
             exited_within(pid, settings.term_grace).await
         }
         // 領頭自己結束了，或查不了狀態（下面處理）。
@@ -288,7 +266,7 @@ pub async fn reap(mut guard: ChildGuard) {
     let Some(child) = guard.0.take() else {
         return;
     };
-    kill_group(pid, libc::SIGKILL);
+    kill_group(pid, Signal::KILL);
     wait_killed(child, pid).await;
 }
 
@@ -308,16 +286,17 @@ async fn wait_killed(mut child: Child, pid: u32) {
 }
 
 /// 對 `pgid` 這一組送 `sig`。呼叫端要保證領頭還沒被 `wait`（見 [`leader_state`]）；組已經空了就是 `ESRCH`，不處理。
-fn kill_group(pgid: u32, sig: libc::c_int) {
-    let Ok(pgid) = i32::try_from(pgid) else {
-        return;
-    };
-    // 0 與 1 會變成 `kill(0)`（宿主自己那一組）與 `kill(-1)`（所有送得到的行程）。
-    if pgid <= 1 {
-        return;
+/// 領頭自成一組（`spawn` 的 `process_group(0)`），組號就是它的 pid；沒被收屍前 pid 不會被重用，不會送到別組。
+fn kill_group(pgid: u32, sig: Signal) {
+    if let Some(pgid) = signalable_group(pgid) {
+        let _ = kill_process_group(pgid, sig);
     }
-    // SAFETY: 呼叫端保證 `pgid` 是還沒 `wait` 的領頭的 pid。它自成一組（`spawn` 的 `process_group(0)`），組號就是這個 pid；pid 沒被收屍前不會被重用，`-pgid` 不會指到別組。
-    unsafe { libc::kill(-pgid, sig) };
+}
+
+/// 送得了訊號的組號。0 與 1 會變成 `kill(0)`（宿主自己那一組）與 `kill(-1)`（所有送得到的行程），不收。
+fn signalable_group(pgid: u32) -> Option<Pid> {
+    let pgid = i32::try_from(pgid).ok().filter(|&pgid| pgid > 1)?;
+    Pid::from_raw(pgid)
 }
 
 enum Leader {
@@ -330,27 +309,16 @@ enum Leader {
 /// 領頭結束了沒，但不收屍：`WNOWAIT` 讓領頭留成殭屍，pid 與 pgid 在自己 `wait` 之前不會被別的行程拿去用。
 /// 不用 `Child::try_wait`：它一看到結束就收屍，之後對 `-pgid` 送訊號可能打到拿到同一個號碼的別組行程。
 // 這是 host 裡唯一該呼叫 `waitid` 的地方，而且只對自己的 `pid`、帶 `WNOWAIT`；`clippy.toml` 禁掉其餘的。
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn leader_state(pid: u32) -> Leader {
-    // SAFETY: `siginfo_t` 是純資料，全零合法，交給 `waitid` 填；`WNOHANG` 下沒有結束的子行程時 `si_pid` 留在零，所以讀 `si_pid()` 有定義。
-    let (rc, reported) = unsafe {
-        let mut info: libc::siginfo_t = std::mem::zeroed();
-        let rc = libc::waitid(
-            libc::P_PID,
-            pid as libc::id_t,
-            &mut info,
-            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
-        );
-        (rc, info.si_pid())
-    };
-    if rc != 0 {
+    let Some(pid) = i32::try_from(pid).ok().and_then(Pid::from_raw) else {
         return Leader::Unknown;
-    }
-    // `WNOHANG` 而且沒有子行程結束：`si_pid` 維持零。
-    if reported == 0 {
-        Leader::Running
-    } else {
-        Leader::Exited
+    };
+    let look = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+    match waitid(WaitId::Pid(pid), look) {
+        Ok(None) => Leader::Running,
+        Ok(Some(_)) => Leader::Exited,
+        Err(_) => Leader::Unknown,
     }
 }
 
@@ -373,6 +341,16 @@ async fn exited_within(pid: u32, limit: Duration) -> Leader {
 mod tests {
     use super::*;
 
+    // `clippy.toml` 少禁一個，這裡對應的 `expect` 就落空，clippy 會紅；`waitid` 由 `leader_state` 的那一個顧。
+    const _: () = {
+        #[expect(clippy::disallowed_methods)]
+        let _ = rustix::process::wait;
+        #[expect(clippy::disallowed_methods)]
+        let _ = rustix::process::waitpid;
+        #[expect(clippy::disallowed_methods)]
+        let _ = rustix::process::waitpgid;
+    };
+
     #[test]
     fn without_a_stop_grace_the_ladder_is_unchanged() {
         assert_eq!(
@@ -390,6 +368,18 @@ mod tests {
             grace(Some(Duration::from_secs(10))),
             (STDIN_GRACE, TERM_GRACE)
         );
+    }
+
+    /// 只測挑號碼，不真的送：沒擋住的話會送到測試行程自己那一組，或所有送得到的行程。
+    #[test]
+    fn a_group_number_that_reaches_beyond_one_group_is_never_signalled() {
+        for pgid in [0, 1, i32::MAX as u32 + 1, u32::MAX] {
+            assert_eq!(signalable_group(pgid), None, "{pgid}");
+        }
+        for pgid in [2, 4242, i32::MAX as u32] {
+            let raw = signalable_group(pgid).map(|pgid| pgid.as_raw_pid() as u32);
+            assert_eq!(raw, Some(pgid));
+        }
     }
 
     #[test]

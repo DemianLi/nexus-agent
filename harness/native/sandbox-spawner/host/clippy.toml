@@ -6,6 +6,10 @@ disallowed-methods = [
     { path = "libc::waitpid", reason = "pid 小於等於 0（-1、0 或負的組號）會收走別人的子行程，包括自成一組的領頭；見 mcp/stdio.rs「領頭不先收屍」" },
     { path = "libc::wait4", reason = "pid 小於等於 0（-1、0 或負的組號）會收走別人的子行程，包括自成一組的領頭；見 mcp/stdio.rs「領頭不先收屍」" },
     { path = "libc::waitid", reason = "idtype 給 P_ALL 或 P_PGID 會收走別人的子行程；見 mcp/stdio.rs「領頭不先收屍」" },
+    { path = "rustix::process::wait", reason = "會收走宿主的任何一個子行程；見 mcp/stdio.rs「領頭不先收屍」" },
+    { path = "rustix::process::waitpid", reason = "pid 給 None 會收走同一組的任何一個子行程，給領頭的 pid 會把它收走；見 mcp/stdio.rs「領頭不先收屍」" },
+    { path = "rustix::process::waitpgid", reason = "會收走整組裡的任何一個子行程，包括自成一組的領頭；見 mcp/stdio.rs「領頭不先收屍」" },
+    { path = "rustix::process::waitid", reason = "給 WaitId::All 或 WaitId::Pgid 會收走別人的子行程；見 mcp/stdio.rs「領頭不先收屍」" },
     { path = "libc::signal", reason = "把 SIGCHLD 設成 SIG_IGN 會讓核心自動收屍；見 mcp/stdio.rs「領頭不先收屍」" },
     { path = "libc::sigaction", reason = "SA_NOCLDWAIT 或 SIGCHLD 設成 SIG_IGN 會讓核心自動收屍；見 mcp/stdio.rs「領頭不先收屍」" },
 ]

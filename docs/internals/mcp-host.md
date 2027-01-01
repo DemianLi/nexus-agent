@@ -685,7 +685,7 @@ TypeScript 自己連的那條路，遮和截用同一套規則，兩邊跑 `cred
 
 對整組送訊號之前，領頭用 `waitid(WNOWAIT)` 只看不收屍，pid 才不會被別的行程拿去用。前提是宿主裡沒有人用 `waitpid(-1)`、`waitid(P_ALL)`，也沒有忽略 SIGCHLD。
 
-`host/clippy.toml` 禁掉 `libc::wait*`、`libc::signal` 和 `libc::sigaction`，例外要加 `#[allow]` 並寫理由。產品碼裡有三處：`leader_state` 的 `waitid`、組合行程的 SIGTERM，和宿主 `main` 還原 SIGCHLD。
+`host/clippy.toml` 禁掉 `libc` 與 `rustix::process` 的 `wait*`、`libc::signal` 和 `libc::sigaction`，例外要加 `#[allow]` 或 `#[expect]` 並寫理由。產品碼裡有三處：`leader_state` 的 `waitid`，和 `sys.rs` 裡組合行程收 SIGTERM、宿主還原 SIGCHLD 的那兩處。
 
 - 起宿主的行程把 SIGCHLD 設成忽略時，會跟著 exec 傳進來，所以宿主的 `main` 一開始就還原成預設。
 - clippy 看不到經相依套件的收屍。`host/tests/host.rs` 照平常和先忽略 SIGCHLD 各起一次真的宿主，殺掉領頭後看它一直是殭屍，再看關宿主時整組收得掉。只涵蓋這條測試走到的路徑。
