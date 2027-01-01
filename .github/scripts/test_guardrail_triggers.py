@@ -217,6 +217,14 @@ def named_files(guardrail: dict) -> set[str]:
     return {entry.split('：')[0] for entry in guardrail['at'] + guardrail.get('canary', [])}
 
 
+def timed_by(flow: Workflow, file: str) -> str:
+    """這個檔的時機寫在哪支測試那一列。`plan` 不直接跑的檢查程式由它自己的測試執行，寫在 `test_check_*.py`。"""
+    steps = flow.ci['jobs']['plan']['steps'] + flow.actions['plan-checks']['runs']['steps']
+    if any(f'python3 {file}' in s.get('run', '') for s in steps):
+        return file
+    return file.replace('/check_', '/test_check_')
+
+
 def problems(claims: dict, model: dict, flow: Workflow) -> list[str]:
     built = {g['id']: named_files(g) for g in model['guardrail'] if g['status'] == '已建'}
     triggers, excluded = claims.get('trigger', []), claims.get('not_in_ci', [])
@@ -233,9 +241,7 @@ def problems(claims: dict, model: dict, flow: Workflow) -> list[str]:
         if name in untimed and tests:
             found.append(f'{name}：有測試（{min(tests)}），不能寫 not_in_ci')
         if name in timed:
-            # plan 不直接跑的檢查程式由它自己的測試執行，時機寫在那支測試那一列。
-            indirect = {file for file in tests if '/check_' in file and not re.fullmatch(COVERS['plan'], file)}
-            found += [f'{name}：模型列的 {file} 沒有寫時機' for file in sorted(tests - claimed - indirect)]
+            found += [f'{name}：模型列的 {file} 沒有寫時機' for file in sorted(tests) if timed_by(flow, file) not in claimed]
             found += [f'{name}：{file} 不在模型的 at 或 canary 裡' for file in sorted(map(str, claimed - files))]
     for row in triggers:
         found += row_problems(flow, row)
@@ -486,6 +492,19 @@ class BadClaims(BadSample):
         self.claims['trigger'].remove(self.row('G-docs-layout', '/check_docs_layout.py'))
         self.assertEqual(self.reds(), ['G-docs-layout：模型列的 .github/scripts/check_docs_layout.py 沒有寫時機'])
 
+    def test_check_script_added_to_a_guardrail_without_a_row(self) -> None:
+        # 前兩支 plan 直接跑（一支在 ci.yml，一支在 action），最後一支只有它的測試會跑。
+        for script in ('check_lockfile_age.py', 'check_adrs.py', 'check_exact_pins.py'):
+            with self.subTest(script=script):
+                self.setUp()
+                self.guardrail('G-vec-approval')['at'].append(f'.github/scripts/{script}')
+                expected = [f'G-vec-approval：模型列的 .github/scripts/{script} 沒有寫時機']
+                self.assertEqual(self.reds(), expected)
+                own = f'.github/scripts/test_{script}'
+                self.guardrail('G-vec-approval')['at'].append(own)
+                self.claims['trigger'].append({**self.row('G-ci-plan-model'), 'guardrail': 'G-vec-approval', 'test': own})
+                self.assertEqual(self.reds(), [] if script == 'check_exact_pins.py' else expected)
+
     def test_missing_file_and_wrong_fields(self) -> None:
         self.row('G-lease')['path'] = CRATE + 'host/src/nothing.rs'
         self.row('G-perm-sim')['test'] = CRATE + 'host/tests/nothing.rs'
@@ -612,6 +631,18 @@ class LightTests(unittest.TestCase):
             with self.subTest(tests=tests), mock.patch.object(plan_ci, 'light_scope', return_value={'tests': tests}):
                 (directory, _), = tests.items()
                 self.assertEqual(light_scope.__wrapped__('a'), ({f'{directory}/b.test.ts'}, sharded))
+
+
+class StandardCheckDetects(unittest.TestCase):
+    def test_reads_the_model_too(self) -> None:
+        for path, expected in (
+            ('docs/development/guardrails.md', True),
+            # 不在樣式裡，只有模型引用它。
+            ('harness/apps/harness/cordis.serve.yml', True),
+            ('LICENSE', False),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(standard_check_detects(path), expected)
 
 
 class Conditions(unittest.TestCase):
