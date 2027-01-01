@@ -472,7 +472,8 @@ export interface Conversation
     ConversationPending {}
 
 const ANSWERED_ELSEWHERE = '已經有人答了';
-const MAYBE_ANSWERED = '可能已經有人答了';
+// 對話已經刪除時這一種問題回的也是 `no_such_interrupt`（核准回的是 `thread_deleted`），所以兩種都講。
+const MAYBE_ANSWERED = '可能已經有人答了，或這條對話已經刪除。重新整理可以看到目前的狀態。';
 
 /** 伺服器帶回來的選擇（跟送出的同順序）套回送出的那份；形狀或筆數對不上回 `undefined`。 */
 function recordedAnswers(

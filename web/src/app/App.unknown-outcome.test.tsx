@@ -497,7 +497,7 @@ describe('「上一次的結果不明」的面板', () => {
     const region = within(panel).getByRole('group', { name: '上一次與眼前的動作' });
     expect(region.getAttribute('tabindex')).toBe('0');
   });
-  it('no_such_interrupt：說可能已經有人答了，不說這一題不存在，也不重送', async () => {
+  it('no_such_interrupt（別人答了或對話已刪除）：兩種都講、指出路，不說這一題不存在，也不重送', async () => {
     const { panel, calls } = await open([unknownFrame()], () => ({
       type: 'error',
       id: 1,
@@ -507,7 +507,9 @@ describe('「上一次的結果不明」的面板', () => {
     await act(async () => {
       fireEvent.click(button(panel, '再做一次'));
     });
-    expect(within(panel).getByRole('alert').textContent).toBe('可能已經有人答了');
+    expect(within(panel).getByRole('alert').textContent).toBe(
+      '可能已經有人答了，或這條對話已經刪除。重新整理可以看到目前的狀態。',
+    );
     expect(panel.textContent).not.toContain('不在了');
     expect(calls).toHaveLength(1);
   });

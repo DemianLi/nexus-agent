@@ -32,7 +32,8 @@ const LABELS: Record<UnknownOutcomeChoice, string> = {
 export const ANSWERED_ELSEWHERE_TEXT = '已經有人答了';
 export const RESEND_HINT = '改任何一筆，就會把全部再送一次。';
 export const NOT_ACCEPTED_TEXT = '這次的選擇沒有被收下。';
-export const MAYBE_ANSWERED_TEXT = '可能已經有人答了';
+export const MAYBE_ANSWERED_TEXT =
+  '可能已經有人答了，或這條對話已經刪除。重新整理可以看到目前的狀態。';
 
 /** 「已經有人答了」；讀得懂對方的選擇就一起寫出來。 */
 export function answeredElsewhereText(
