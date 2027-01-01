@@ -101,9 +101,10 @@ pub mod sweep;
 
 use crate::supervisor_protocol::{
     decode_conversation_report, decode_front_request, decode_host_report,
-    encode_conversation_command, encode_front_event, encode_host_command, ConversationCommand,
-    ConversationReport, DeathCause, FrontEvent, FrontRequest, HostCommand, HostReport, OpenMode,
-    Role, TurnPhase, DEATH_CAUSES, FRONT_EXIT_START, HOST_EXIT_CONFIG, PROTOCOL_VERSION,
+    encode_conversation_command, encode_front_event, encode_host_command, Answer,
+    ConversationCommand, ConversationReport, DeathCause, FrontEvent, FrontRequest, HostCommand,
+    HostReport, OpenMode, Receipt, Role, TurnPhase, DEATH_CAUSES, FRONT_EXIT_START,
+    HOST_EXIT_CONFIG, PROTOCOL_VERSION,
 };
 use crate::sys::pollfd;
 use audit::{Audit, Exit, Record};
@@ -1444,7 +1445,8 @@ impl Supervisor {
                     request,
                     thread_id,
                     interrupt_id,
-                }) => self.approve(request, &thread_id, interrupt_id),
+                    answer,
+                }) => self.approve(request, &thread_id, interrupt_id, answer),
                 Ok(FrontRequest::Ready) => self.front_ever_ready = true,
                 Ok(FrontRequest::AdmissionStopped) => self.admission_until = None,
                 Ok(FrontRequest::Hello { .. }) => {}

@@ -10,7 +10,7 @@
  * 每條通道的第一框都是 `hello`，帶 {@link PROTOCOL_VERSION}：監督行程一起起子行程就先送它的（帶這個行程連宿主用的 token），子行程送的第一框
  * 也要是 `hello`。版本要完全相等：兩邊一起出貨，對不上就是裝錯了。
  *
- * 編碼器不夾值：數字欄位超出 0 到 2³²−1 就丟 `RangeError`（小數截掉、`NaN` 寫成 0，照 Node 的 `writeUInt32LE`）。解碼遇到不是 UTF-8 的字串換成 U+FFFD，不丟錯。
+ * 編碼器不夾值：數字欄位超出 0 到 2³²−1 就丟 `RangeError`（小數截掉、`NaN` 寫成 0，照 Node 的 `writeUInt32LE`）；8 位元組的 `seq` 不是 0 以上的安全整數也丟。解碼遇到不是 UTF-8 的字串換成 U+FFFD，不丟錯。
  *
  * @module
  */
@@ -21,7 +21,7 @@ export { MAX_FRAME, frame, takeFrames } from './sandbox-protocol.js';
 import { Reader } from './sandbox-protocol.js';
 
 /** 控制面協定的版本，跟 `supervisor_protocol.rs` 的 `PROTOCOL_VERSION` 與向量檔的 `protocolVersion` 相同。 */
-export const PROTOCOL_VERSION = 14;
+export const PROTOCOL_VERSION = 15;
 
 /**
  * 前台在 serve 起好之前就失敗（設定或環境錯）時的結束碼，跟 `supervisor_protocol.rs` 的 `FRONT_EXIT_START` 與向量檔的 `frontExitStart` 相同。
@@ -29,7 +29,44 @@ export const PROTOCOL_VERSION = 14;
  */
 export const FRONT_EXIT_START = 78;
 
-/** 監督行程 → 對話行程（或一對裡的組合行程）。`hello`：第一框，帶這個行程連宿主用的 token（只在這條通道上，不放環境變數與參數），與全機的模型請求並行上限 `modelRequests`（0 是不限；不是 0 時每個模型請求送出之前都要經 `acquire` 取名額）。`bind`：綁定一條 thread，預熱池裡的與一開始就為某條 thread 起的行程都走這一則。`drain`：對話行程確認仍閒置才回 `drained`，否則回 `busy`；收掉是接著關 stdin。`leaf`：只給組合行程，同一對裡葉子現在的 pid，以最後一則為準；對話行程收到不理。`approve`：只給組合行程，前台收到人核准了這顆中斷；沒開核准帳本的也回 `approved`，對話行程收到不理。`granted`：回 `acquire`，這個 `request` 拿到名額了。`timed-out`：回 `acquire`，排隊超過監督行程的等待上限、已經離開隊伍，請求不送出；`waitedMs` 是它排了多久，`active`、`waiting`、`limit` 是判逾時那一刻全機在跑的名額數、排隊數（含它自己）與上限。 */
+/** 人對一筆結果不明的動作選了什麼，依碼（1 起）的順序：已經完成、再做一次、停在這裡。 */
+export const CHOICES = ['done', 'redo', 'stop'] as const;
+
+export type Choice = (typeof CHOICES)[number];
+
+/** 人對一顆中斷的回答。`approval`：一般核准的准。`unknown-outcome`：「結果不明」那一題（`question` 是組合行程發的編號）每一筆的選擇，`log` 加 `seq` 認一筆。 */
+export type Answer =
+  | { readonly kind: 'approval' }
+  | {
+      readonly kind: 'unknown-outcome';
+      readonly question: string;
+      readonly answers: readonly {
+        readonly log: string;
+        readonly seq: number;
+        readonly choice: Choice;
+      }[];
+    };
+
+/** 一份「結果不明」的回答收得怎樣。`recorded`：第一個到的。`repeated`：跟記下的那份一樣。`answered`：別的答案先到了，`choices` 是記下的選擇，照這次送來的順序。`stale`：沒有這個問題，或清單對不上。 */
+export type UnknownOutcomeResult =
+  | { readonly type: 'recorded' }
+  | { readonly type: 'repeated' }
+  | { readonly type: 'answered'; readonly choices: readonly Choice[] }
+  | { readonly type: 'stale' };
+
+/** 組合行程回 `approve` 的回條。 */
+export type RecorderReceipt =
+  | { readonly kind: 'approval' }
+  | {
+      readonly kind: 'unknown-outcome';
+      readonly question: string;
+      readonly result: UnknownOutcomeResult;
+    };
+
+/** 前台拿到的回條。`none`：沒有可記的組合行程，監督行程直接回。 */
+export type Receipt = { readonly kind: 'none' } | RecorderReceipt;
+
+/** 監督行程 → 對話行程（或一對裡的組合行程）。`hello`：第一框，帶這個行程連宿主用的 token（只在這條通道上，不放環境變數與參數），與全機的模型請求並行上限 `modelRequests`（0 是不限；不是 0 時每個模型請求送出之前都要經 `acquire` 取名額）。`bind`：綁定一條 thread，預熱池裡的與一開始就為某條 thread 起的行程都走這一則。`drain`：對話行程確認仍閒置才回 `drained`，否則回 `busy`；收掉是接著關 stdin。`leaf`：只給組合行程，同一對裡葉子現在的 pid，以最後一則為準；對話行程收到不理。`approve`：只給組合行程，前台收到人核准了這顆中斷，或答了它問的「結果不明」；沒開核准帳本的也回 `approved`，對話行程收到不理。`granted`：回 `acquire`，這個 `request` 拿到名額了。`timed-out`：回 `acquire`，排隊超過監督行程的等待上限、已經離開隊伍，請求不送出；`waitedMs` 是它排了多久，`active`、`waiting`、`limit` 是判逾時那一刻全機在跑的名額數、排隊數（含它自己）與上限。 */
 export type ConversationCommand =
   | {
       readonly type: 'hello';
@@ -40,7 +77,12 @@ export type ConversationCommand =
   | { readonly type: 'bind'; readonly threadId: string }
   | { readonly type: 'drain' }
   | { readonly type: 'leaf'; readonly pid: number }
-  | { readonly type: 'approve'; readonly request: number; readonly interruptId: string }
+  | {
+      readonly type: 'approve';
+      readonly request: number;
+      readonly interruptId: string;
+      readonly answer: Answer;
+    }
   | { readonly type: 'granted'; readonly request: number }
   | {
       readonly type: 'timed-out';
@@ -69,7 +111,7 @@ export type ConversationReport =
   /** 回 `drain`：確認仍閒置、不再接新的請求，可以收了。 */
   | { readonly type: 'drained' }
   /** 回 `approve`，帶回同一個 `request`。 */
-  | { readonly type: 'approved'; readonly request: number }
+  | { readonly type: 'approved'; readonly request: number; readonly receipt: RecorderReceipt }
   /** 要一個模型請求的名額；`request` 是自己編的號（同一個行程裡不重複）。回 `granted` 或 `timed-out`。 */
   | { readonly type: 'acquire'; readonly request: number }
   /** 還拿到的名額。不認得的號監督行程不理。 */
@@ -96,12 +138,13 @@ export type FrontRequest =
   | { readonly type: 'ready' }
   /** 回 `stop-admission`：不再收新的請求了。 */
   | { readonly type: 'admission-stopped' }
-  /** 人核准了這條 thread 的一顆中斷。回 `approved`：記它的組合行程回了，或沒有組合行程可記（監督行程直接回，`recorded` 是 `false`）。 */
+  /** 人核准了這條 thread 的一顆中斷，或答了它問的「結果不明」。回 `approved`：記它的組合行程回了，或沒有組合行程可記（監督行程直接回，回條是 `none`）。 */
   | {
       readonly type: 'approve';
       readonly request: number;
       readonly threadId: string;
       readonly interruptId: string;
+      readonly answer: Answer;
     };
 
 /** 對話行程為什麼結束，依碼（1 起）的順序。前七類見設計 §6-2；`protocol`：控制通道的第一框不是版本相同的 `hello`，或 `runsLoop` 是 `false`。 */
@@ -143,8 +186,8 @@ export type FrontEvent =
       readonly rssKib: number;
       readonly deaths: Readonly<Record<DeathCause, number>>;
     }
-  /** 回 `approve`，帶回同一個 `request`。`recorded` 是 `false`：沒有可交的組合行程。 */
-  | { readonly type: 'approved'; readonly request: number; readonly recorded: boolean };
+  /** 回 `approve`，帶回同一個 `request`。 */
+  | { readonly type: 'approved'; readonly request: number; readonly receipt: Receipt };
 
 const CMD_HELLO = 0x77; // w
 const CMD_BIND = 0x62; // b
@@ -182,6 +225,9 @@ const EV_APPROVED = 0x6f; // o
 const PHASES = ['begin', 'end'] as const;
 const BOOLEANS = [false, true] as const;
 const OPEN_MODES: readonly OpenMode[] = ['run', 'read-only'];
+const ANSWER_KINDS = ['approval', 'unknown-outcome'] as const;
+const RECEIPT_KINDS = ['none', 'approval', 'unknown-outcome'] as const;
+const RESULT_TYPES = ['recorded', 'repeated', 'answered', 'stale'] as const;
 
 /** 內容解不開（截斷、框尾多餘、不認得的種類或列舉碼）丟這個；框太大是 `takeFrames` 丟的 `SpawnerProtocolError`，兩個都要接。 */
 export class SupervisorProtocolError extends Error {
@@ -203,6 +249,14 @@ class Writer {
     return this;
   }
 
+  /** 不是 0 以上的安全整數就丟 `RangeError`。 */
+  u64(value: number): this {
+    if (!Number.isSafeInteger(value)) throw new RangeError(`不是安全整數：${String(value)}`);
+    const out = Buffer.alloc(8);
+    out.writeBigUInt64LE(BigInt(value));
+    return this.raw(out);
+  }
+
   text(value: string): this {
     const raw = Buffer.from(value, 'utf8');
     return this.u32(raw.length).raw(raw);
@@ -216,6 +270,65 @@ class Writer {
   done(): Buffer {
     return Buffer.concat(this.parts);
   }
+}
+
+function writeAnswer(w: Writer, answer: Answer): Writer {
+  w.u8(ANSWER_KINDS.indexOf(answer.kind));
+  if (answer.kind === 'approval') return w;
+  w.text(answer.question).u32(answer.answers.length);
+  for (const { log, seq, choice } of answer.answers) {
+    w.text(log)
+      .u64(seq)
+      .u8(CHOICES.indexOf(choice) + 1);
+  }
+  return w;
+}
+
+function readChoice(r: Reader): Choice {
+  return r.pick(CHOICES, 1, '選擇');
+}
+
+function readList<T>(r: Reader, read: () => T): T[] {
+  const out: T[] = [];
+  for (let left = r.u32(); left > 0; left--) out.push(read());
+  return out;
+}
+
+function readAnswer(r: Reader): Answer {
+  const kind = r.pick(ANSWER_KINDS, 0, '回答');
+  if (kind === 'approval') return { kind };
+  return {
+    kind,
+    question: r.text(),
+    answers: readList(r, () => ({ log: r.text(), seq: r.u64(), choice: readChoice(r) })),
+  };
+}
+
+function writeReceipt(w: Writer, receipt: Receipt): Writer {
+  w.u8(RECEIPT_KINDS.indexOf(receipt.kind));
+  if (receipt.kind !== 'unknown-outcome') return w;
+  const { question, result } = receipt;
+  w.text(question).u8(RESULT_TYPES.indexOf(result.type));
+  if (result.type !== 'answered') return w;
+  w.u32(result.choices.length);
+  for (const choice of result.choices) w.u8(CHOICES.indexOf(choice) + 1);
+  return w;
+}
+
+function readReceipt(r: Reader): Receipt {
+  const kind = r.pick(RECEIPT_KINDS, 0, '核准回條');
+  if (kind !== 'unknown-outcome') return { kind };
+  const question = r.text();
+  const type = r.pick(RESULT_TYPES, 0, '回答結果');
+  const result =
+    type === 'answered' ? { type, choices: readList(r, () => readChoice(r)) } : { type };
+  return { kind, question, result };
+}
+
+function readRecorderReceipt(r: Reader): RecorderReceipt {
+  const receipt = readReceipt(r);
+  if (receipt.kind === 'none') throw new SupervisorProtocolError('組合行程的回條不能是 none');
+  return receipt;
 }
 
 function decoded<T>(payload: Buffer, read: (r: Reader, kind: number) => T | undefined): T {
@@ -244,7 +357,8 @@ export function encodeConversationCommand(command: ConversationCommand): Buffer 
     case 'leaf':
       return w.u8(CMD_LEAF).u32(command.pid).done();
     case 'approve':
-      return w.u8(CMD_APPROVE).u32(command.request).text(command.interruptId).done();
+      w.u8(CMD_APPROVE).u32(command.request).text(command.interruptId);
+      return writeAnswer(w, command.answer).done();
     case 'granted':
       return w.u8(CMD_GRANTED).u32(command.request).done();
     case 'timed-out':
@@ -268,7 +382,14 @@ export function decodeConversationCommand(payload: Buffer): ConversationCommand 
     if (kind === CMD_BIND) return { type: 'bind', threadId: r.text() };
     if (kind === CMD_DRAIN) return { type: 'drain' };
     if (kind === CMD_LEAF) return { type: 'leaf', pid: r.u32() };
-    if (kind === CMD_APPROVE) return { type: 'approve', request: r.u32(), interruptId: r.text() };
+    if (kind === CMD_APPROVE) {
+      return {
+        type: 'approve',
+        request: r.u32(),
+        interruptId: r.text(),
+        answer: readAnswer(r),
+      };
+    }
     if (kind === CMD_GRANTED) return { type: 'granted', request: r.u32() };
     if (kind === CMD_TIMED_OUT) {
       return {
@@ -309,7 +430,7 @@ export function encodeConversationReport(report: ConversationReport): Buffer {
     case 'drained':
       return w.u8(REP_DRAINED).done();
     case 'approved':
-      return w.u8(REP_APPROVED).u32(report.request).done();
+      return writeReceipt(w.u8(REP_APPROVED).u32(report.request), report.receipt).done();
     case 'acquire':
       return w.u8(REP_ACQUIRE).u32(report.request).done();
     case 'release':
@@ -340,7 +461,7 @@ export function decodeConversationReport(payload: Buffer): ConversationReport {
       case REP_DRAINED:
         return { type: 'drained' };
       case REP_APPROVED:
-        return { type: 'approved', request: r.u32() };
+        return { type: 'approved', request: r.u32(), receipt: readRecorderReceipt(r) };
       case REP_ACQUIRE:
         return { type: 'acquire', request: r.u32() };
       case REP_RELEASE:
@@ -373,12 +494,8 @@ export function encodeFrontRequest(request: FrontRequest): Buffer {
     case 'admission-stopped':
       return w.u8(REQ_ADMISSION_STOPPED).done();
     case 'approve':
-      return w
-        .u8(REQ_APPROVE)
-        .u32(request.request)
-        .text(request.threadId)
-        .text(request.interruptId)
-        .done();
+      w.u8(REQ_APPROVE).u32(request.request).text(request.threadId).text(request.interruptId);
+      return writeAnswer(w, request.answer).done();
   }
 }
 
@@ -398,7 +515,13 @@ export function decodeFrontRequest(payload: Buffer): FrontRequest {
     if (kind === REQ_READY) return { type: 'ready' };
     if (kind === REQ_ADMISSION_STOPPED) return { type: 'admission-stopped' };
     if (kind === REQ_APPROVE) {
-      return { type: 'approve', request: r.u32(), threadId: r.text(), interruptId: r.text() };
+      return {
+        type: 'approve',
+        request: r.u32(),
+        threadId: r.text(),
+        interruptId: r.text(),
+        answer: readAnswer(r),
+      };
     }
     return undefined;
   });
@@ -427,11 +550,7 @@ export function encodeFrontEvent(event: FrontEvent): Buffer {
       for (const cause of DEATH_CAUSES) w.u32(event.deaths[cause]);
       return w.done();
     case 'approved':
-      return w
-        .u8(EV_APPROVED)
-        .u32(event.request)
-        .u8(event.recorded ? 1 : 0)
-        .done();
+      return writeReceipt(w.u8(EV_APPROVED).u32(event.request), event.receipt).done();
   }
 }
 
@@ -460,7 +579,7 @@ export function decodeFrontEvent(payload: Buffer): FrontEvent {
         return { type: 'stats', live, warm, rssKib, deaths };
       }
       case EV_APPROVED:
-        return { type: 'approved', request: r.u32(), recorded: r.pick(BOOLEANS, 0, '核准回條') };
+        return { type: 'approved', request: r.u32(), receipt: readReceipt(r) };
       default:
         return undefined;
     }

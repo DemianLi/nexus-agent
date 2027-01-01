@@ -6,7 +6,7 @@
 //! 版本不相等就是錯配（同一次建置出貨的兩邊才相容，不做跨版本協商），判法見監督行程。給對話行程（含組合行程）與前台的 `hello` 另帶一個身分 token：
 //! 它們連宿主時拿它證明自己是誰（宿主照監督行程給的身分表核對，見 [`HostCommand::Grant`]）。token 只走這條通道，不放環境變數或命令列。
 //!
-//! 框與欄位同 spawner 的控制通道（[`crate::protocol`] 的檔頭）：`u32 LE 長度` 接著內容，內容第一個 byte 是種類；數字是 `u32 LE`，
+//! 框與欄位同 spawner 的控制通道（[`crate::protocol`] 的檔頭）：`u32 LE 長度` 接著內容，內容第一個 byte 是種類；數字是 `u32 LE`（`seq` 是 `u64 LE`），清單是 `u32 LE 個數` 接著每一項，
 //! 字串是 `u32 LE 長度 + UTF-8 bytes`，列舉是一個 byte。送端只送 UTF-8；這裡照 bytes 收、不驗，TS 端解到壞序列換成 U+FFFD、不丟錯。資料（對話本身的請求與回應）不經這裡，前台直接連對話行程的 socket。
 //!
 //! 三條通道、六個方向，各有一組種類 byte、各自一支解碼器。**種類 byte 在六個方向之間不重複**：大寫是送給監督行程的，小寫是監督行程送出的。
@@ -21,7 +21,7 @@ use crate::protocol::{DecodeError, Reader, Writer};
 
 /// 控制面的協定版本。兩邊各自的常數要跟 `supervisor-vectors.json` 的 `protocolVersion` 相等（兩邊的測試各自核對）；改了任何一則訊息的格式就加一。
 /// 宿主 socket 的協定版本另算（`nexus-host` 的 `HOST_PROTOCOL_VERSION`，向量檔 `host-vectors.json`）。
-pub const PROTOCOL_VERSION: u32 = 14;
+pub const PROTOCOL_VERSION: u32 = 15;
 
 /// 宿主的 `--plugins` 檔案讀不了或解析不過時的結束碼。監督行程看它判斷插件清單壞了，所以放在兩邊共用的協定這裡。
 pub const HOST_EXIT_CONFIG: i32 = 4;
@@ -46,8 +46,13 @@ pub enum ConversationCommand {
     Drain,
     /// 只給組合行程：同一對裡葉子行程現在的 pid，以最後收到的一則為準；組合行程只認這個 pid 的連線。
     Leaf { pid: u32 },
-    /// 只給組合行程：人核准了這條對話的 `interrupt_id`（[`FrontRequest::Approve`]）。組合行程交給核准帳本（沒開就不記）之後回 [`ConversationReport::Approved`]，帶回 `request`。
-    Approve { request: u32, interrupt_id: Vec<u8> },
+    /// 只給組合行程：人核准了這條對話的 `interrupt_id`，或答了它問的「結果不明」（[`FrontRequest::Approve`]）。一般核准交給核准帳本（沒開就不記），
+    /// 「結果不明」的回答對問題簿；之後回 [`ConversationReport::Approved`]，帶回 `request`。
+    Approve {
+        request: u32,
+        interrupt_id: Vec<u8>,
+        answer: Answer,
+    },
     /// 回 [`ConversationReport::Acquire`]：這個 `request` 拿到一個名額了。
     Granted { request: u32 },
     /// 回 [`ConversationReport::Acquire`]：這個 `request` 排隊超過 `--model-request-wait-ms`，已經離開隊伍、沒拿到名額，請求不送出。
@@ -99,6 +104,7 @@ pub enum ConversationReport {
     /// 只有組合行程送：回 [`ConversationCommand::Approve`]。
     Approved {
         request: u32,
+        receipt: Receipt,
     },
     /// 要一個模型請求的名額。`request` 是送端自己編的號（同一個行程裡不重複）；監督行程回 [`ConversationCommand::Granted`] 或 [`ConversationCommand::TimedOut`]。
     Acquire {
@@ -142,12 +148,71 @@ pub enum FrontRequest {
     },
     /// 前台用完了（例如讀完歷史），這條 thread 的行程可以先收。只收只讀開啟的；已經轉成一般的（收到過 `ensure(run)` 或 `turn(begin)`）不理，照閒置時限收。
     Release { thread_id: Vec<u8> },
-    /// 人核准了 `thread_id` 上的 `interrupt_id`。前台收到帶同一個 `request`、`recorded` 為真的 [`FrontEvent::Approved`] 才把答覆轉給對話行程。
+    /// 人核准了 `thread_id` 上的 `interrupt_id`，或答了它問的「結果不明」。一般核准，前台收到帶同一個 `request`、回條是 [`Receipt::Approval`] 的
+    /// [`FrontEvent::Approved`] 才把答覆轉給對話行程；「結果不明」的回答是 [`UnknownOutcome::Recorded`] 或 [`UnknownOutcome::Repeated`] 才轉。
     /// `request` 是前台自己編的號。
     Approve {
         request: u32,
         thread_id: Vec<u8>,
         interrupt_id: Vec<u8>,
+        answer: Answer,
+    },
+}
+
+/// 人對一筆結果不明的動作選了什麼。碼從 1 起。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Choice {
+    /// 已經完成。
+    Done = 1,
+    /// 再做一次。
+    Redo = 2,
+    /// 停在這裡。
+    Stop = 3,
+}
+
+/// 一筆結果不明的動作（`log` 加 `seq` 認它）與人的選擇。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Answered {
+    pub log: Vec<u8>,
+    pub seq: u64,
+    pub choice: Choice,
+}
+
+/// 人對一顆中斷的回答，在兩則 `approve` 裡。監督行程原樣轉送，不看內容。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// 一般核准：准。
+    Approval,
+    /// 「結果不明」那一題每一筆的選擇。`question` 是組合行程發的編號。
+    UnknownOutcome {
+        question: Vec<u8>,
+        answers: Vec<Answered>,
+    },
+}
+
+/// 一份「結果不明」的回答收得怎樣。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UnknownOutcome {
+    /// 第一個到的，記下了。
+    Recorded,
+    /// 跟記下的那份一樣。
+    Repeated,
+    /// 別的答案先到了。`choices` 是記下的選擇，照這次送來的順序。
+    Answered { choices: Vec<Choice> },
+    /// 沒有這個問題，或清單對不上。
+    Stale,
+}
+
+/// 回 `approve` 的回條。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Receipt {
+    /// 沒有可交的組合行程。只在監督行程 → 前台，[`ConversationReport::Approved`] 帶它解不開。
+    None,
+    /// 一般核准收到了。
+    Approval,
+    UnknownOutcome {
+        question: Vec<u8>,
+        result: UnknownOutcome,
     },
 }
 
@@ -218,9 +283,9 @@ pub enum FrontEvent {
         rss_kib: u32,
         deaths: [u32; DEATH_CAUSES],
     },
-    /// 回 [`FrontRequest::Approve`]。`recorded` 為真是這條 thread 的組合行程回了（沒開核准帳本或沒有日誌時不記，照回真）；沒有可交的組合行程
-    /// （不成對、那一對不在、還沒送 `hello` 或正在收）由監督行程直接回假。
-    Approved { request: u32, recorded: bool },
+    /// 回 [`FrontRequest::Approve`]。這條 thread 的組合行程回了就是它的回條（一般核准沒開核准帳本或沒有日誌時不記，照回 [`Receipt::Approval`]）；
+    /// 沒有可交的組合行程（不成對、那一對不在、還沒送 `hello` 或正在收）由監督行程直接回 [`Receipt::None`]。
+    Approved { request: u32, receipt: Receipt },
 }
 
 /// 宿主連線的身分是誰的。
@@ -345,6 +410,108 @@ const HREP_UNREGISTERED: u8 = b'N';
 const HREP_CONFIG_BROKEN: u8 = b'G';
 const HREP_DENIED: u8 = b'D';
 
+fn write_choice(w: &mut Writer, choice: Choice) {
+    w.u8(choice as u8);
+}
+
+fn read_choice(r: &mut Reader<'_>) -> Result<Choice, DecodeError> {
+    Ok(match r.u8()? {
+        1 => Choice::Done,
+        2 => Choice::Redo,
+        3 => Choice::Stop,
+        _ => return Err(DecodeError("不認得的選擇")),
+    })
+}
+
+/// 讀一份清單：個數，再逐項讀。一項最少 `item` bytes，個數多過剩下的內容就先擋掉，不配置一個巨大的 `Vec`。
+fn read_list<T>(
+    r: &mut Reader<'_>,
+    item: usize,
+    read: fn(&mut Reader<'_>) -> Result<T, DecodeError>,
+) -> Result<Vec<T>, DecodeError> {
+    let count = r.u32()? as usize;
+    if count > r.buf.len() / item {
+        return Err(DecodeError("清單個數超過內容"));
+    }
+    (0..count).map(|_| read(r)).collect()
+}
+
+fn write_answer(w: &mut Writer, answer: &Answer) {
+    match answer {
+        Answer::Approval => w.u8(0),
+        Answer::UnknownOutcome { question, answers } => {
+            w.u8(1);
+            w.bytes(question);
+            w.u32(answers.len() as u32);
+            for answer in answers {
+                w.bytes(&answer.log);
+                w.u64(answer.seq);
+                write_choice(w, answer.choice);
+            }
+        }
+    }
+}
+
+fn read_answer(r: &mut Reader<'_>) -> Result<Answer, DecodeError> {
+    Ok(match r.u8()? {
+        0 => Answer::Approval,
+        1 => Answer::UnknownOutcome {
+            question: r.bytes()?,
+            answers: read_list(r, 13, |r| {
+                Ok(Answered {
+                    log: r.bytes()?,
+                    seq: r.u64()?,
+                    choice: read_choice(r)?,
+                })
+            })?,
+        },
+        _ => return Err(DecodeError("不認得的回答")),
+    })
+}
+
+fn write_receipt(w: &mut Writer, receipt: &Receipt) {
+    match receipt {
+        Receipt::None => w.u8(0),
+        Receipt::Approval => w.u8(1),
+        Receipt::UnknownOutcome { question, result } => {
+            w.u8(2);
+            w.bytes(question);
+            match result {
+                UnknownOutcome::Recorded => w.u8(0),
+                UnknownOutcome::Repeated => w.u8(1),
+                UnknownOutcome::Answered { choices } => {
+                    w.u8(2);
+                    w.u32(choices.len() as u32);
+                    for choice in choices {
+                        write_choice(w, *choice);
+                    }
+                }
+                UnknownOutcome::Stale => w.u8(3),
+            }
+        }
+    }
+}
+
+fn read_receipt(r: &mut Reader<'_>) -> Result<Receipt, DecodeError> {
+    Ok(match r.u8()? {
+        0 => Receipt::None,
+        1 => Receipt::Approval,
+        2 => Receipt::UnknownOutcome {
+            question: r.bytes()?,
+            result: match r.u8()? {
+                0 => UnknownOutcome::Recorded,
+                1 => UnknownOutcome::Repeated,
+                2 => UnknownOutcome::Answered {
+                    choices: read_list(r, 1, read_choice)?,
+                },
+                3 => UnknownOutcome::Stale,
+                _ => return Err(DecodeError("不認得的回答結果")),
+            },
+        },
+        _ => return Err(DecodeError("不認得的核准回條")),
+    })
+}
+
 fn decoded<T>(
     mut r: Reader<'_>,
     read: impl FnOnce(&mut Reader<'_>, u8) -> Result<T, DecodeError>,
@@ -380,10 +547,12 @@ pub fn encode_conversation_command(command: &ConversationCommand) -> Vec<u8> {
         ConversationCommand::Approve {
             request,
             interrupt_id,
+            answer,
         } => {
             w.u8(CMD_APPROVE);
             w.u32(*request);
             w.bytes(interrupt_id);
+            write_answer(&mut w, answer);
         }
         ConversationCommand::Granted { request } => {
             w.u8(CMD_GRANTED);
@@ -423,6 +592,7 @@ pub fn decode_conversation_command(payload: &[u8]) -> Result<ConversationCommand
             CMD_APPROVE => ConversationCommand::Approve {
                 request: r.u32()?,
                 interrupt_id: r.bytes()?,
+                answer: read_answer(r)?,
             },
             CMD_GRANTED => ConversationCommand::Granted { request: r.u32()? },
             CMD_TIMED_OUT => ConversationCommand::TimedOut {
@@ -461,9 +631,10 @@ pub fn encode_conversation_report(report: &ConversationReport) -> Vec<u8> {
         ConversationReport::Busy => w.u8(REP_BUSY),
         ConversationReport::Heartbeat => w.u8(REP_HEARTBEAT),
         ConversationReport::Drained => w.u8(REP_DRAINED),
-        ConversationReport::Approved { request } => {
+        ConversationReport::Approved { request, receipt } => {
             w.u8(REP_APPROVED);
             w.u32(*request);
+            write_receipt(&mut w, receipt);
         }
         ConversationReport::Acquire { request } => {
             w.u8(REP_ACQUIRE);
@@ -507,7 +678,13 @@ pub fn decode_conversation_report(payload: &[u8]) -> Result<ConversationReport, 
             REP_BUSY => ConversationReport::Busy,
             REP_HEARTBEAT => ConversationReport::Heartbeat,
             REP_DRAINED => ConversationReport::Drained,
-            REP_APPROVED => ConversationReport::Approved { request: r.u32()? },
+            REP_APPROVED => ConversationReport::Approved {
+                request: r.u32()?,
+                receipt: match read_receipt(r)? {
+                    Receipt::None => return Err(DecodeError("組合行程的回條不能是 none")),
+                    receipt => receipt,
+                },
+            },
             REP_ACQUIRE => ConversationReport::Acquire { request: r.u32()? },
             REP_RELEASE => ConversationReport::Release { request: r.u32()? },
             REP_CANCEL => ConversationReport::Cancel { request: r.u32()? },
@@ -543,11 +720,13 @@ pub fn encode_front_request(request: &FrontRequest) -> Vec<u8> {
             request,
             thread_id,
             interrupt_id,
+            answer,
         } => {
             w.u8(REQ_APPROVE);
             w.u32(*request);
             w.bytes(thread_id);
             w.bytes(interrupt_id);
+            write_answer(&mut w, answer);
         }
     }
     w.0
@@ -579,6 +758,7 @@ pub fn decode_front_request(payload: &[u8]) -> Result<FrontRequest, DecodeError>
                 request: r.u32()?,
                 thread_id: r.bytes()?,
                 interrupt_id: r.bytes()?,
+                answer: read_answer(r)?,
             },
             _ => return Err(DecodeError("不認得的種類")),
         })
@@ -628,10 +808,10 @@ pub fn encode_front_event(event: &FrontEvent) -> Vec<u8> {
                 w.u32(*count);
             }
         }
-        FrontEvent::Approved { request, recorded } => {
+        FrontEvent::Approved { request, receipt } => {
             w.u8(EV_APPROVED);
             w.u32(*request);
-            w.u8(u8::from(*recorded));
+            write_receipt(&mut w, receipt);
         }
     }
     w.0
@@ -655,11 +835,7 @@ pub fn decode_front_event(payload: &[u8]) -> Result<FrontEvent, DecodeError> {
             },
             EV_APPROVED => FrontEvent::Approved {
                 request: r.u32()?,
-                recorded: match r.u8()? {
-                    0 => false,
-                    1 => true,
-                    _ => return Err(DecodeError("不認得的核准回條")),
-                },
+                receipt: read_receipt(r)?,
             },
             EV_CAPACITY => FrontEvent::Capacity {
                 thread_id: r.bytes()?,
@@ -819,16 +995,48 @@ mod tests {
 
     const VECTORS: &str = include_str!("../supervisor-vectors.json");
 
-    /// `supervisor-vectors.json` 每一組依序的 `hex`，Node 端對同一份測。用字串切的：組內的值不能含 `]`，也不能含 `"hex": "`。
+    /// `supervisor-vectors.json` 每一組依序的 `hex`，Node 端對同一份測。用字串切的：一組到縮排兩格的 `]` 為止，組內的值不能含 `"hex": "`。
     fn vectors(group: &str) -> Vec<Vec<u8>> {
         let start = VECTORS.find(&format!("\"{group}\"")).unwrap();
         let section = &VECTORS[start..];
-        let section = &section[..section.find(']').unwrap_or(section.len())];
+        let section = &section[..section.find("\n  ]").unwrap()];
         crate::protocol::hex_values(section)
     }
 
     const T: &[u8] = b"0c4f1c8e-thread";
     const TOKEN: &[u8] = b"00112233445566778899aabbccddeeff";
+
+    const QUESTION: &[u8] = b"00112233445566778899aabbccddeeff";
+
+    /// 三個選擇各一筆；`seq` 有 0、超過 32 位元的與 JavaScript 的最大安全整數。
+    fn every_choice() -> Answer {
+        let answered = |log: &str, seq, choice| Answered {
+            log: log.as_bytes().to_vec(),
+            seq,
+            choice,
+        };
+        Answer::UnknownOutcome {
+            question: QUESTION.to_vec(),
+            answers: vec![
+                answered("log-é", 0, Choice::Done),
+                answered("log-b", 0x1_0000_0002, Choice::Redo),
+                answered("", (1 << 53) - 1, Choice::Stop),
+            ],
+        }
+    }
+
+    fn already() -> UnknownOutcome {
+        UnknownOutcome::Answered {
+            choices: vec![Choice::Stop, Choice::Redo, Choice::Done],
+        }
+    }
+
+    fn outcome(result: UnknownOutcome) -> Receipt {
+        Receipt::UnknownOutcome {
+            question: QUESTION.to_vec(),
+            result,
+        }
+    }
 
     fn commands() -> Vec<ConversationCommand> {
         vec![
@@ -853,6 +1061,12 @@ mod tests {
             ConversationCommand::Approve {
                 request: 7,
                 interrupt_id: b"0123456789abcdef".to_vec(),
+                answer: Answer::Approval,
+            },
+            ConversationCommand::Approve {
+                request: 8,
+                interrupt_id: b"i-1".to_vec(),
+                answer: every_choice(),
             },
             ConversationCommand::Granted { request: u32::MAX },
             ConversationCommand::TimedOut {
@@ -890,7 +1104,26 @@ mod tests {
             ConversationReport::Busy,
             ConversationReport::Heartbeat,
             ConversationReport::Drained,
-            ConversationReport::Approved { request: u32::MAX },
+            ConversationReport::Approved {
+                request: u32::MAX,
+                receipt: Receipt::Approval,
+            },
+            ConversationReport::Approved {
+                request: 8,
+                receipt: outcome(UnknownOutcome::Recorded),
+            },
+            ConversationReport::Approved {
+                request: 8,
+                receipt: outcome(UnknownOutcome::Repeated),
+            },
+            ConversationReport::Approved {
+                request: 8,
+                receipt: outcome(already()),
+            },
+            ConversationReport::Approved {
+                request: 8,
+                receipt: outcome(UnknownOutcome::Stale),
+            },
             ConversationReport::Acquire { request: 1 },
             ConversationReport::Release { request: 1 },
             ConversationReport::Cancel { request: u32::MAX },
@@ -921,6 +1154,13 @@ mod tests {
                 request: 1,
                 thread_id: b"t-1".to_vec(),
                 interrupt_id: "é".as_bytes().to_vec(),
+                answer: Answer::Approval,
+            },
+            FrontRequest::Approve {
+                request: 2,
+                thread_id: b"t-1".to_vec(),
+                interrupt_id: b"i-1".to_vec(),
+                answer: every_choice(),
             },
         ]
     }
@@ -963,10 +1203,20 @@ mod tests {
             rss_kib: u32::MAX,
             deaths: [1, 2, 3, 4, 5, 6, 7, 8],
         });
-        events.extend([true, false].map(|recorded| FrontEvent::Approved {
-            request: 7,
-            recorded,
-        }));
+        events.extend(
+            [
+                Receipt::Approval,
+                Receipt::None,
+                outcome(UnknownOutcome::Recorded),
+                outcome(UnknownOutcome::Repeated),
+                outcome(already()),
+                outcome(UnknownOutcome::Stale),
+            ]
+            .map(|receipt| FrontEvent::Approved {
+                request: 7,
+                receipt,
+            }),
+        );
         events
     }
 
@@ -1321,11 +1571,54 @@ mod tests {
         );
         let approved = encode_front_event(&FrontEvent::Approved {
             request: 1,
-            recorded: true,
+            receipt: Receipt::Approval,
         });
         assert_eq!(
-            decode_front_event(&[&approved[..5], &[2]].concat()),
+            decode_front_event(&[&approved[..5], &[3]].concat()),
             Err(DecodeError("不認得的核准回條"))
+        );
+        let none = encode_conversation_report(&ConversationReport::Approved {
+            request: 1,
+            receipt: Receipt::None,
+        });
+        assert_eq!(
+            decode_conversation_report(&none),
+            Err(DecodeError("組合行程的回條不能是 none"))
+        );
+        let receipt = |tail: &[u8]| {
+            let recorded = encode_front_event(&FrontEvent::Approved {
+                request: 1,
+                receipt: outcome(UnknownOutcome::Recorded),
+            });
+            decode_front_event(&[&recorded[..recorded.len() - 1], tail].concat())
+        };
+        assert_eq!(receipt(&[4]), Err(DecodeError("不認得的回答結果")));
+        for choice in [0, 4] {
+            assert_eq!(
+                receipt(&[2, 1, 0, 0, 0, choice]),
+                Err(DecodeError("不認得的選擇"))
+            );
+        }
+        assert_eq!(
+            receipt(&[2, 2, 0, 0, 0, 1]),
+            Err(DecodeError("清單個數超過內容"))
+        );
+        let answer = |tail: &[u8]| {
+            let approve = encode_front_request(&FrontRequest::Approve {
+                request: 1,
+                thread_id: Vec::new(),
+                interrupt_id: Vec::new(),
+                answer: Answer::Approval,
+            });
+            decode_front_request(&[&approve[..approve.len() - 1], tail].concat())
+        };
+        assert_eq!(answer(&[2]), Err(DecodeError("不認得的回答")));
+        // 最短的一筆：`log` 是空字串。
+        let shortest = [&[1, 0, 0, 0, 0, 1, 0, 0, 0][..], &[0; 12], &[3]].concat();
+        assert!(answer(&shortest).is_ok());
+        assert_eq!(
+            answer(&[&[1, 0, 0, 0, 0, 255, 255, 255, 255][..], &[0; 64]].concat()),
+            Err(DecodeError("清單個數超過內容"))
         );
         let mut ensure = encode_front_request(&FrontRequest::Ensure {
             thread_id: Vec::new(),
