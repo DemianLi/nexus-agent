@@ -223,7 +223,7 @@ export interface ThreadPluginReader {
     list: ThreadPluginList,
     dropped: readonly StartupDrop[],
   ): Promise<ReadonlySet<string>>;
-  /** 前台用：收一個對話行程回報的組裝結果（{@link ThreadPluginListOptions.onResults}），有改變就重寫快照。規則見檔頭。 */
+  /** 前台用：收一個對話行程回報的組裝結果（{@link ThreadPluginListOptions.onResults}），收了就重寫快照。規則見檔頭。 */
   noteResults(results: AssemblyResults): Promise<void>;
   /**
    * 「已儲存 vs 執行中」的對照。啟動時呼叫不帶引數：已儲存的就是啟動那一份，每一列都是 `same`。

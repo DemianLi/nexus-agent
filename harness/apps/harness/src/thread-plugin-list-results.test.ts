@@ -106,7 +106,7 @@ function world(composition = false) {
     };
   }
 
-  /** 這一次組 thread 掉了的。出貨的 mcp 連不上（`requires` 在這裡借來標它）不擋對話。 */
+  /** 這一次組 thread 掉了的。 */
   const lateDrops = (loaded: LoadedPluginConfig, plugins: readonly PluginEntry[]) =>
     plugins.flatMap((entry) => {
       const row = loaded.rows.get(entry);

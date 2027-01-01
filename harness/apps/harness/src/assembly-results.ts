@@ -19,7 +19,7 @@ export type RowResult = {
 } & (
   | {
       readonly kind: 'mounted';
-      /** 它在這個行程的樹上什麼時候開始掛的，最晚算到這裡：預熱的行程在綁對話之前就掛好了。 */
+      /** 它在這個行程的樹上從什麼時候起掛著，不確定時取早的。預熱的行程在綁對話之前就掛好了。 */
       readonly tree: number;
       /** 這一次組裝什麼時候開始的。 */
       readonly thread: number;
