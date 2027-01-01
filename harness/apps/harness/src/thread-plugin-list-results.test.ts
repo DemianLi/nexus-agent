@@ -854,6 +854,31 @@ describe.each([false, true])('MCP 列（組合模式 %s）', (composition) => {
     expect(front.saved('mcp')).toBe('dropped');
   });
 
+  it.each([
+    ['新網址好了，舊網址的失敗晚到', true],
+    ['新網址壞了，舊網址的成功晚到', false],
+  ])('只改 `--patch` 的網址，%s：照新網址的', async (_, good) => {
+    const at = world(composition);
+    at.patch(A);
+    at.broken.thread.set('mcp', 'apply');
+    const front = await at.startFront();
+    if (!good) at.broken.thread.clear();
+    const old = await at.startConversation();
+    const list = await old.reader.read();
+    at.patch(B);
+    if (good) at.broken.thread.clear();
+    else at.broken.thread.set('mcp', 'apply');
+    await front.receive(await at.open());
+    const expected = good ? 'mounted' : 'dropped';
+    expect(front.saved('mcp')).toBe(expected);
+    const entry = list.plugins.find((each) => list.loaded.rows.get(each)?.id === 'mcp');
+    if (entry === undefined) throw new Error('清單上沒有 mcp');
+    const late = { entry, drop: { stage: 'apply', origin: { id: 'mcp' } } } as const;
+    old.reader.noteDropped(list, good ? [late] : []);
+    await front.receive([...old.sent]);
+    expect(front.saved('mcp')).toBe(expected);
+  });
+
   it('server 連不上（對話照開）：算掉了，不變成 mounted；連上之後才是', async () => {
     const at = world(composition);
     at.patch(A);
