@@ -17,7 +17,8 @@ use nexus_host::json::Value;
 use nexus_host::pair_protocol::{CallRef, PairMessage, Side, METHOD_ATTACH};
 use nexus_sandbox_spawner::protocol::frame;
 use nexus_sandbox_spawner::supervisor_protocol::{
-    ConversationCommand, ConversationReport, PROTOCOL_VERSION,
+    Answer, Answered, Choice, ConversationCommand, ConversationReport, Receipt, UnknownOutcome,
+    PROTOCOL_VERSION,
 };
 use nexus_sandbox_spawner::sys::pollfd;
 use rig::{me, Leaf, Rig, GUARD};
@@ -1201,10 +1202,41 @@ fn approve(rig: &mut Rig, request: u32, id: &str) {
     rig.command(&ConversationCommand::Approve {
         request,
         interrupt_id: id.as_bytes().to_vec(),
+        answer: Answer::Approval,
     });
     assert_eq!(
         rig.next_but_heartbeats(),
-        ConversationReport::Approved { request }
+        ConversationReport::Approved {
+            request,
+            receipt: Receipt::Approval
+        }
+    );
+}
+
+/// 拿 `id` 答一題沒人問過的「結果不明」，每一筆都選「再做一次」：要回 `stale`。
+fn redo_nothing(rig: &mut Rig, request: u32, id: &str) {
+    let question = b"00112233445566778899aabbccddeeff".to_vec();
+    rig.command(&ConversationCommand::Approve {
+        request,
+        interrupt_id: id.as_bytes().to_vec(),
+        answer: Answer::UnknownOutcome {
+            question: question.clone(),
+            answers: vec![Answered {
+                log: b"t".to_vec(),
+                seq: 1,
+                choice: Choice::Redo,
+            }],
+        },
+    });
+    assert_eq!(
+        rig.next_but_heartbeats(),
+        ConversationReport::Approved {
+            request,
+            receipt: Receipt::UnknownOutcome {
+                question,
+                result: UnknownOutcome::Stale
+            }
+        }
     );
 }
 
@@ -1356,6 +1388,18 @@ fn an_allowed_once_nobody_approved_never_reaches_the_log() {
         ],
         "不收的那幾批沒有轉給對帳"
     );
+}
+
+#[test]
+fn an_unknown_outcome_answer_is_not_an_approval_for_the_log() {
+    let (mut rig, mut leaf) = writing_with("outcome-log", true);
+    redo_nothing(&mut rig, 1, "a1");
+    let log = create_named_log(&rig, &mut leaf, 1, "t");
+    let payload = serde_json::json!({
+        "log": log, "lines": asked(0, "a1", "w", "c1") + &decided(1, "a1")
+    });
+    let why = refused_because(leaf.call_log(2, "log_append", payload));
+    assert!(why.contains("a1 是 allowed-once"), "{why}");
 }
 
 #[test]

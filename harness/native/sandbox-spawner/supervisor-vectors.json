@@ -1,24 +1,24 @@
 {
-  "protocolVersion": 14,
+  "protocolVersion": 15,
   "frontExitStart": 78,
   "conversationCommands": [
     {
       "value": {
         "type": "hello",
-        "version": 14,
+        "version": 15,
         "token": "00112233445566778899aabbccddeeff",
         "modelRequests": 0
       },
-      "hex": "770e00000020000000303031313232333334343535363637373838393961616262636364646565666600000000"
+      "hex": "770f00000020000000303031313232333334343535363637373838393961616262636364646565666600000000"
     },
     {
       "value": {
         "type": "hello",
-        "version": 14,
+        "version": 15,
         "token": "00112233445566778899aabbccddeeff",
         "modelRequests": 8
       },
-      "hex": "770e00000020000000303031313232333334343535363637373838393961616262636364646565666608000000"
+      "hex": "770f00000020000000303031313232333334343535363637373838393961616262636364646565666608000000"
     },
     {
       "value": {
@@ -51,9 +51,41 @@
       "value": {
         "type": "approve",
         "request": 7,
-        "interruptId": "0123456789abcdef"
+        "interruptId": "0123456789abcdef",
+        "answer": {
+          "kind": "approval"
+        }
       },
-      "hex": "6e070000001000000030313233343536373839616263646566"
+      "hex": "6e07000000100000003031323334353637383961626364656600"
+    },
+    {
+      "value": {
+        "type": "approve",
+        "request": 8,
+        "interruptId": "i-1",
+        "answer": {
+          "kind": "unknown-outcome",
+          "question": "00112233445566778899aabbccddeeff",
+          "answers": [
+            {
+              "log": "log-é",
+              "seq": 0,
+              "choice": "done"
+            },
+            {
+              "log": "log-b",
+              "seq": 4294967298,
+              "choice": "redo"
+            },
+            {
+              "log": "",
+              "seq": 9007199254740991,
+              "choice": "stop"
+            }
+          ]
+        }
+      },
+      "hex": "6e0800000003000000692d310120000000303031313232333334343535363637373838393961616262636364646565666603000000060000006c6f672dc3a9000000000000000001050000006c6f672d6202000000010000000200000000ffffffffffff1f0003"
     },
     {
       "value": {
@@ -78,18 +110,18 @@
     {
       "value": {
         "type": "hello",
-        "version": 14,
+        "version": 15,
         "runsLoop": true
       },
-      "hex": "560e00000001"
+      "hex": "560f00000001"
     },
     {
       "value": {
         "type": "hello",
-        "version": 14,
+        "version": 15,
         "runsLoop": false
       },
-      "hex": "560e00000000"
+      "hex": "560f00000000"
     },
     {
       "value": {
@@ -153,9 +185,69 @@
     {
       "value": {
         "type": "approved",
-        "request": 4294967295
+        "request": 4294967295,
+        "receipt": {
+          "kind": "approval"
+        }
       },
-      "hex": "57ffffffff"
+      "hex": "57ffffffff01"
+    },
+    {
+      "value": {
+        "type": "approved",
+        "request": 8,
+        "receipt": {
+          "kind": "unknown-outcome",
+          "question": "00112233445566778899aabbccddeeff",
+          "result": {
+            "type": "recorded"
+          }
+        }
+      },
+      "hex": "57080000000220000000303031313232333334343535363637373838393961616262636364646565666600"
+    },
+    {
+      "value": {
+        "type": "approved",
+        "request": 8,
+        "receipt": {
+          "kind": "unknown-outcome",
+          "question": "00112233445566778899aabbccddeeff",
+          "result": {
+            "type": "repeated"
+          }
+        }
+      },
+      "hex": "57080000000220000000303031313232333334343535363637373838393961616262636364646565666601"
+    },
+    {
+      "value": {
+        "type": "approved",
+        "request": 8,
+        "receipt": {
+          "kind": "unknown-outcome",
+          "question": "00112233445566778899aabbccddeeff",
+          "result": {
+            "type": "answered",
+            "choices": ["stop", "redo", "done"]
+          }
+        }
+      },
+      "hex": "5708000000022000000030303131323233333434353536363737383839396161626263636464656566660203000000030201"
+    },
+    {
+      "value": {
+        "type": "approved",
+        "request": 8,
+        "receipt": {
+          "kind": "unknown-outcome",
+          "question": "00112233445566778899aabbccddeeff",
+          "result": {
+            "type": "stale"
+          }
+        }
+      },
+      "hex": "57080000000220000000303031313232333334343535363637373838393961616262636364646565666603"
     },
     {
       "value": {
@@ -183,9 +275,9 @@
     {
       "value": {
         "type": "hello",
-        "version": 14
+        "version": 15
       },
-      "hex": "460e000000"
+      "hex": "460f000000"
     },
     {
       "value": {
@@ -229,19 +321,52 @@
         "type": "approve",
         "request": 1,
         "threadId": "t-1",
-        "interruptId": "é"
+        "interruptId": "é",
+        "answer": {
+          "kind": "approval"
+        }
       },
-      "hex": "410100000003000000742d3102000000c3a9"
+      "hex": "410100000003000000742d3102000000c3a900"
+    },
+    {
+      "value": {
+        "type": "approve",
+        "request": 2,
+        "threadId": "t-1",
+        "interruptId": "i-1",
+        "answer": {
+          "kind": "unknown-outcome",
+          "question": "00112233445566778899aabbccddeeff",
+          "answers": [
+            {
+              "log": "log-é",
+              "seq": 0,
+              "choice": "done"
+            },
+            {
+              "log": "log-b",
+              "seq": 4294967298,
+              "choice": "redo"
+            },
+            {
+              "log": "",
+              "seq": 9007199254740991,
+              "choice": "stop"
+            }
+          ]
+        }
+      },
+      "hex": "410200000003000000742d3103000000692d310120000000303031313232333334343535363637373838393961616262636364646565666603000000060000006c6f672dc3a9000000000000000001050000006c6f672d6202000000010000000200000000ffffffffffff1f0003"
     }
   ],
   "frontEvents": [
     {
       "value": {
         "type": "hello",
-        "version": 14,
+        "version": 15,
         "token": "00112233445566778899aabbccddeeff"
       },
-      "hex": "660e000000200000003030313132323333343435353636373738383939616162626363646465656666"
+      "hex": "660f000000200000003030313132323333343435353636373738383939616162626363646465656666"
     },
     {
       "value": {
@@ -353,7 +478,9 @@
       "value": {
         "type": "approved",
         "request": 7,
-        "recorded": true
+        "receipt": {
+          "kind": "approval"
+        }
       },
       "hex": "6f0700000001"
     },
@@ -361,18 +488,77 @@
       "value": {
         "type": "approved",
         "request": 7,
-        "recorded": false
+        "receipt": {
+          "kind": "none"
+        }
       },
       "hex": "6f0700000000"
+    },
+    {
+      "value": {
+        "type": "approved",
+        "request": 7,
+        "receipt": {
+          "kind": "unknown-outcome",
+          "question": "00112233445566778899aabbccddeeff",
+          "result": {
+            "type": "recorded"
+          }
+        }
+      },
+      "hex": "6f070000000220000000303031313232333334343535363637373838393961616262636364646565666600"
+    },
+    {
+      "value": {
+        "type": "approved",
+        "request": 7,
+        "receipt": {
+          "kind": "unknown-outcome",
+          "question": "00112233445566778899aabbccddeeff",
+          "result": {
+            "type": "repeated"
+          }
+        }
+      },
+      "hex": "6f070000000220000000303031313232333334343535363637373838393961616262636364646565666601"
+    },
+    {
+      "value": {
+        "type": "approved",
+        "request": 7,
+        "receipt": {
+          "kind": "unknown-outcome",
+          "question": "00112233445566778899aabbccddeeff",
+          "result": {
+            "type": "answered",
+            "choices": ["stop", "redo", "done"]
+          }
+        }
+      },
+      "hex": "6f07000000022000000030303131323233333434353536363737383839396161626263636464656566660203000000030201"
+    },
+    {
+      "value": {
+        "type": "approved",
+        "request": 7,
+        "receipt": {
+          "kind": "unknown-outcome",
+          "question": "00112233445566778899aabbccddeeff",
+          "result": {
+            "type": "stale"
+          }
+        }
+      },
+      "hex": "6f070000000220000000303031313232333334343535363637373838393961616262636364646565666603"
     }
   ],
   "hostCommands": [
     {
       "value": {
         "type": "hello",
-        "version": 14
+        "version": 15
       },
-      "hex": "6b0e000000"
+      "hex": "6b0f000000"
     },
     {
       "value": {
@@ -432,9 +618,9 @@
     {
       "value": {
         "type": "hello",
-        "version": 14
+        "version": 15
       },
-      "hex": "4b0e000000"
+      "hex": "4b0f000000"
     },
     {
       "value": {

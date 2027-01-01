@@ -21,6 +21,7 @@ import type {
 } from './envelope.js';
 import type { UplinkResultOf, UplinkValueOf } from './uplink-result-schema.js';
 import type { UplinkResults } from './uplink-results.js';
+import type { INTERRUPT_ALREADY_ANSWERED, UnknownOutcomeChoice } from './unknown-outcome.js';
 import { paramKeysOf, RPC_PARAM_SCHEMAS } from './rpc-param-schema.js';
 import type { RpcParams, RunStartMode } from './rpc-param-schema.js';
 
@@ -604,6 +605,7 @@ export type WireErrorCode =
   | typeof SERVER_CLOSING
   | typeof THREAD_PROCESS_DOWN
   | typeof INVALID_RESPONSE
+  | typeof INTERRUPT_ALREADY_ANSWERED
   | typeof MODEL_DOES_NOT_SUPPORT_IMAGES
   | typeof ATTACHMENT_NOT_FOUND;
 
@@ -624,6 +626,8 @@ export type WireErrorResponse = Extensible & {
   meta?: ErrorResponse['meta'];
   /** 只有 {@link THREAD_PROCESS_DOWN} 帶。 */
   cause?: ThreadDeathCause;
+  /** 只有 {@link INTERRUPT_ALREADY_ANSWERED} 帶。 */
+  choices?: readonly UnknownOutcomeChoice[];
 };
 
 /**

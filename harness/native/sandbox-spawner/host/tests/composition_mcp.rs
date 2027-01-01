@@ -15,7 +15,8 @@ use nexus_host::json::Value;
 use nexus_host::pair_protocol::{CallRef, PairMessage, Side};
 use nexus_sandbox_spawner::protocol::{frame, take_frame};
 use nexus_sandbox_spawner::supervisor_protocol::{
-    ConversationCommand, ConversationReport, PROTOCOL_VERSION,
+    Answer, Answered, Choice, ConversationCommand, ConversationReport, Receipt, UnknownOutcome,
+    PROTOCOL_VERSION,
 };
 use rig::{me, Leaf, Rig, GUARD};
 use serde_json::json;
@@ -746,10 +747,43 @@ impl Guarded {
         self.world.rig.command(&ConversationCommand::Approve {
             request,
             interrupt_id: interrupt.as_bytes().to_vec(),
+            answer: Answer::Approval,
         });
         assert_eq!(
             self.world.rig.next_but_heartbeats(),
-            ConversationReport::Approved { request }
+            ConversationReport::Approved {
+                request,
+                receipt: Receipt::Approval
+            }
+        );
+    }
+
+    /// 拿 `interrupt` 答一題沒人問過的「結果不明」，選「再做一次」：要回 `stale`。
+    fn redo_nothing(&mut self, interrupt: &str) {
+        self.request += 1;
+        let request = self.request;
+        let question = b"00112233445566778899aabbccddeeff".to_vec();
+        self.world.rig.command(&ConversationCommand::Approve {
+            request,
+            interrupt_id: interrupt.as_bytes().to_vec(),
+            answer: Answer::UnknownOutcome {
+                question: question.clone(),
+                answers: vec![Answered {
+                    log: b"t".to_vec(),
+                    seq: 1,
+                    choice: Choice::Redo,
+                }],
+            },
+        });
+        assert_eq!(
+            self.world.rig.next_but_heartbeats(),
+            ConversationReport::Approved {
+                request,
+                receipt: Receipt::UnknownOutcome {
+                    question,
+                    result: UnknownOutcome::Stale
+                }
+            }
         );
     }
 
@@ -853,6 +887,17 @@ fn an_asking_tool_nobody_approved_never_reaches_the_host() {
     g.refused(Some("c1"), &write_params());
     g.asked("i1", WRITE, Some("c1"));
     g.refused(Some("c1"), &write_params());
+}
+
+#[test]
+fn an_unknown_outcome_answer_is_not_an_approval_for_the_call() {
+    let mut g = guarded("ck-outcome");
+    g.redo_nothing("i1");
+    g.asked("i1", WRITE, Some("c1"));
+    g.refused(Some("c1"), &write_params());
+    g.asked("i2", WRITE, Some("c2"));
+    g.redo_nothing("i2");
+    g.refused(Some("c2"), &write_params());
 }
 
 #[test]
