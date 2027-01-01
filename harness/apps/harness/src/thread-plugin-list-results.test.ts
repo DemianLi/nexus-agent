@@ -60,12 +60,13 @@ function world(composition = false) {
   let time = 0;
   let loads = 0;
   /** 下一次讀清單讀到一半時叫一次。 */
-  let midLoad: (() => void) | undefined;
+  let midLoad: (() => unknown) | undefined;
   const clock = () => (time += 1);
 
   /** `pending`：還沒推進內核，每一列都當起來了。 */
   function tree(kernel: boolean, pending = false) {
     const settled = new Map<string, StartupDrop['stage'] | 'off' | undefined>();
+    const last = new Map<string, string>();
     const settledSoft = new Map<string, StartupDrop['stage'] | undefined>();
     return async (): Promise<LoadedPluginConfig> => {
       loads += 1;
@@ -78,6 +79,9 @@ function world(composition = false) {
           return entry;
         }
         const signature = declarationSignature(row.id, row.module, entry.config);
+        // 換了宣告就重掛，換回來也是；載入過的模組與它的設定格式留在快取裡（`settledSoft`）。
+        if (last.get(row.id) !== signature) settled.delete(signature);
+        last.set(row.id, signature);
         if (!settled.has(signature) || (kernel && settled.get(signature) !== undefined)) {
           const now = broken.off.has(row.id) ? 'off' : broken.tree.get(row.id);
           settled.set(signature, pending ? undefined : now);
@@ -98,8 +102,9 @@ function world(composition = false) {
         }
         return off;
       });
-      midLoad?.();
+      const hook = midLoad;
       midLoad = undefined;
+      await hook?.();
       return {
         ...loaded,
         rows,
@@ -218,7 +223,7 @@ function world(composition = false) {
     /** 新起一個行程，馬上組一條。 */
     open: async () => (await startConversation()).assemble(),
     setUnreachable: () => (unreachable = true),
-    onNextLoad: (run: () => void) => (midLoad = run),
+    onNextLoad: (run: () => unknown) => (midLoad = run),
     clock,
     loads: () => loads,
     now: () => time,
@@ -633,6 +638,21 @@ describe.each([false, true])('對話行程回報的組裝結果（組合模式 %
     expect(front.saved()).toBe('dropped');
   });
 
+  it.each(['module', 'config'] as const)(
+    '啟動時掉在 %s、改模組修好之後又改設定：前台快取著舊模組，第一條掛上的就是 mounted',
+    async (stage) => {
+      const at = world(composition);
+      at.broken.soft.set('todo', stage);
+      const front = await at.startFront();
+      await at.edit({ op: 'config-set', after: { allowParallelInProgress: false } });
+      await front.rewrite();
+      at.broken.soft.clear();
+      await at.edit({ op: 'config-set', after: { allowParallelInProgress: true } });
+      await front.receive(await at.open());
+      expect(front.saved()).toBe('mounted');
+    },
+  );
+
   it('啟動時模組載不進來：前台的行程不會再試，照對話行程回報的寫', async () => {
     const at = world(composition);
     at.broken.soft.set('todo', 'module');
@@ -647,8 +667,6 @@ describe.each([false, true])('對話行程回報的組裝結果（組合模式 %
     const at = world(composition);
     at.broken.tree.set('todo', 'apply');
     const front = await at.startFront();
-    await front.reader.noteLostProcess();
-    expect(front.published).toEqual([]);
     at.broken.tree.clear();
     await front.receive(await at.open());
     const stale = await at.open();
@@ -700,6 +718,60 @@ describe.each([false, true])('對話行程回報的組裝結果（組合模式 %
     const bad = await conversation.assemble();
     await front.receive([{ ...good, rows: [{ ...todo, tree, thread: tree }] }], bad);
     expect(front.saved()).toBe('dropped');
+  });
+
+  it('掉過的列修好、換了設定，新設定的行程都沒回報就死：快照寫 dropped', async () => {
+    const at = world(composition);
+    at.broken.tree.set('todo', 'apply');
+    const front = await at.startFront();
+    at.broken.tree.clear();
+    await front.receive(await at.open());
+    await at.edit({ op: 'config-set', after: { allowParallelInProgress: false } });
+    await front.rewrite();
+    await front.reader.noteLostProcess();
+    await front.rewrite();
+    expect(front.saved()).toBe('dropped');
+  });
+
+  it('行程死了，讀磁碟的時候之後的成功先到：不蓋掉它', async () => {
+    const at = world(composition);
+    at.broken.tree.set('todo', 'apply');
+    const front = await at.startFront();
+    at.broken.tree.clear();
+    at.onNextLoad(async () => front.receive(await at.open()));
+    await front.reader.noteLostProcess();
+    expect(front.saved()).toBe('mounted');
+  });
+
+  it('沒有列掉過時行程死了：不讀磁碟；讀不起來時不拋', async () => {
+    const healthy = world(composition);
+    const quiet = await healthy.startFront();
+    const loads = healthy.loads();
+    await quiet.reader.noteLostProcess();
+    expect(healthy.loads()).toBe(loads);
+    const at = world(composition);
+    at.broken.tree.set('todo', 'apply');
+    const front = await at.startFront();
+    at.patch('{ 壞掉');
+    await front.reader.noteLostProcess();
+    expect(front.published).toEqual([]);
+  });
+
+  it('在前台自己停用的列：行程死了、對話掛上它或真的掛不上，都寫 disabled', async () => {
+    const at = world(composition);
+    at.broken.off.add('todo');
+    const front = await at.startFront();
+    at.broken.off.clear();
+    await front.receive(await at.open());
+    expect(front.saved()).toBe('disabled');
+    await front.reader.noteLostProcess();
+    await front.rewrite();
+    expect(front.saved()).toBe('disabled');
+    await front.receive(await at.open());
+    expect(front.saved()).toBe('disabled');
+    at.broken.tree.set('todo', 'apply');
+    await front.receive(await at.open());
+    expect(front.saved()).toBe('disabled');
   });
 
   it('前台自己掛得起來的新設定，對話行程沒回報就死了：也寫 dropped', async () => {

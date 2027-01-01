@@ -44,6 +44,14 @@ async function serve(row: ServiceRow, composition: boolean) {
       const file = join(dir, 'row-gate.mjs');
       await writeFile(file, change(await readFile(file, 'utf8')));
     },
+    /** 改 `--patch` 裡這一列的設定。 */
+    async configure(config: string) {
+      const file = join(dir, 'script.patch.yml');
+      const text = await readFile(file, 'utf8');
+      const name = `      name: '${join(dir, 'row-gate.mjs')}'\n`;
+      expect(text).toContain(name);
+      await writeFile(file, text.replace(name, `${name}      config: ${config}\n`));
+    },
     fix: () => writeFile(fixed, ''),
     breakAgain: () => rm(fixed),
     /** 開一條對話、講一句；被拒是 `false`。 */
@@ -116,6 +124,25 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：攔截的列修好、又
       },
       180_000,
     );
+
+    it('掛上過之後改設定，新設定讓對話行程直接結束：快照寫回 dropped', async () => {
+      const { fix, rewrite, configure, opens, saved } = await serve(APPLY, composition);
+      expect(await opens('thread-a')).toBe(false);
+      await fix();
+      await expect
+        .poll(() => opens(`thread-b-${String(Date.now())}`), { timeout: 60_000 })
+        .toBe(true);
+      await expect.poll(saved, { timeout: 10_000 }).toBe('mounted');
+      const exits = 'if (late === 2) tools.threadSource(() => process.exit(3));';
+      await rewrite((good) => good.replace(APPLY_HEAD, `${APPLY_HEAD}\n  ${exits}`));
+      // 先用掉載著舊模組的預熱行程：它會替新設定回報一次掛上。
+      for (const thread of ['thread-c', 'thread-d', 'thread-e']) {
+        expect(await opens(thread)).toBe(true);
+      }
+      await configure('{ late: 2 }');
+      for (const thread of ['thread-f', 'thread-g']) await opens(thread).catch(() => undefined);
+      await expect.poll(saved, { timeout: 10_000 }).toBe('dropped');
+    }, 180_000);
   });
 
   // 組合模式的葉子掛不了函式插件，所以只有沒開組合模式的。
