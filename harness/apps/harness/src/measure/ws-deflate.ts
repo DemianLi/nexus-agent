@@ -87,13 +87,10 @@ export async function startMeasuredServeFrom(
 `,
     'utf8',
   );
-  const child = spawnServe(
-    [entry.serve, '--port', '0', '--patch', patch],
-    {
-      cwd: dir,
-      env: { PATH: process.env.PATH, HOME: dir, NEXUS_AGENT_HOME: join(dir, 'harness-home') },
-    },
-  );
+  const child = spawnServe([entry.serve, '--port', '0', '--patch', patch], {
+    cwd: dir,
+    env: { PATH: process.env.PATH, HOME: dir, NEXUS_AGENT_HOME: join(dir, 'harness-home') },
+  });
   const serve = servePid(child);
   const close = async (): Promise<void> => {
     await stopServe(child);

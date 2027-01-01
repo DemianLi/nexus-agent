@@ -551,15 +551,7 @@ describe('驗收 8：子行程起真的 serve，接線拿掉就紅', () => {
   it('--patch 打開指標，讀 token 檔、帶 bearer 抓 /metrics 拿到 200；不帶是 401；/livez 免登入', async () => {
     const where = layout(METRICS_ON);
     const spawned = spawnServe(
-      [
-        '--import',
-        'tsx',
-        serveEntry,
-        '--port',
-        '0',
-        '--patch',
-        where.patch,
-      ],
+      ['--import', 'tsx', serveEntry, '--port', '0', '--patch', where.patch],
       { cwd: harnessDir, env: { ...process.env, [HARNESS_HOME_ENV]: where.home } },
     );
     child = spawned;

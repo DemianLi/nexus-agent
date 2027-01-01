@@ -63,7 +63,9 @@ describe('原始碼目錄的 serve', () => {
   it('沒有 Rust：停下、講安裝方法，不起 serve', async () => {
     const { root, env } = tree(undefined);
     const start = vi.fn(async () => {});
-    await expect(serveFromSource([], start, { root, env })).rejects.toThrow(/找不到 cargo.*rustup\.rs/u);
+    await expect(serveFromSource([], start, { root, env })).rejects.toThrow(
+      /找不到 cargo.*rustup\.rs/u,
+    );
     expect(start).not.toHaveBeenCalled();
   });
 

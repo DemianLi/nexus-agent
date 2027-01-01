@@ -258,10 +258,7 @@ export async function secondServe(
   env: NodeJS.ProcessEnv,
   timeoutMs = 60_000,
 ): Promise<string[]> {
-  const child = spawnServe(
-    [join(root, 'lib/serve.js'), '--port', '0'],
-    { cwd, env },
-  );
+  const child = spawnServe([join(root, 'lib/serve.js'), '--port', '0'], { cwd, env });
   let stdout = '';
   let stderr = '';
   child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString('utf8')));

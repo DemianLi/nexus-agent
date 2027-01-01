@@ -660,9 +660,7 @@ export function parseServeArgs(argv: readonly string[]): ServeInvocation {
 
   const processModel = values['process-model'];
   if (processModel !== undefined && !(PROCESS_MODELS as readonly string[]).includes(processModel)) {
-    throw new Error(
-      `--process-model 只收 per-thread，收到 "${processModel}"。\n\n${USAGE}`,
-    );
+    throw new Error(`--process-model 只收 per-thread，收到 "${processModel}"。\n\n${USAGE}`);
   }
 
   const port = values.port === undefined ? DEFAULT_PORT : Number(values.port);

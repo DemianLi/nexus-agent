@@ -426,12 +426,14 @@ describe('resolveProcessModel', () => {
         flag: undefined,
       }),
     ).toThrow(PROCESS_MODEL_ENTRY_NAME);
-    expect(() => resolveProcessModel({
+    expect(() =>
+      resolveProcessModel({
         ...base,
         platform: 'darwin',
         argv: ['--patch', broken],
         flag: 'single',
-      })).toThrow('已經沒有 single');
+      }),
+    ).toThrow('已經沒有 single');
   });
 
   it.each(['win32', 'freebsd'] as const)(
@@ -452,7 +454,9 @@ describe('resolveProcessModel', () => {
           expect(message).toContain(word);
         }
       }
-      expect(() => resolveProcessModel({ ...base, platform, argv: [], flag: 'single' })).toThrow('已經沒有 single');
+      expect(() => resolveProcessModel({ ...base, platform, argv: [], flag: 'single' })).toThrow(
+        '已經沒有 single',
+      );
     },
   );
 
@@ -570,7 +574,9 @@ describe('resolveProcessModel', () => {
     expect(() =>
       resolveProcessModel({ ...base, argv: ['--patch', broken], flag: 'per-thread' }),
     ).toThrow('#settings/thread-capacity');
-    expect(() => resolveProcessModel({ ...base, argv: ['--patch', broken], flag: 'single' })).toThrow('已經沒有 single');
+    expect(() =>
+      resolveProcessModel({ ...base, argv: ['--patch', broken], flag: 'single' }),
+    ).toThrow('已經沒有 single');
   });
 
   it('Linux 沒給旗標（出貨走 per-thread）、落盤開著、thread-capacity 寫壞了：在啟動器就拋、指名那一列，不退回 single（#4151）', async () => {
@@ -592,7 +598,9 @@ describe('resolveProcessModel', () => {
         readOnlyIdleMs: 0,
       });
     }
-    expect(() => resolveProcessModel({ ...base, argv: ['--patch', set], flag: 'single' })).toThrow('已經沒有 single');
+    expect(() => resolveProcessModel({ ...base, argv: ['--patch', set], flag: 'single' })).toThrow(
+      '已經沒有 single',
+    );
     const unset = resolveProcessModel({ ...base, argv: [], flag: 'per-thread' });
     for (const key of ['capacity', 'warm', 'readOnlyIdleMs']) expect(unset).not.toHaveProperty(key);
     const top = await patchFile(
@@ -632,7 +640,9 @@ describe('resolveProcessModel', () => {
             '#settings/thread-capacity 的設定不合',
           );
         }
-        expect(() => resolveProcessModel({ ...base, argv: ['--patch', broken], flag: 'single' })).toThrow('已經沒有 single');
+        expect(() =>
+          resolveProcessModel({ ...base, argv: ['--patch', broken], flag: 'single' }),
+        ).toThrow('已經沒有 single');
       }
     }
   });
@@ -1195,7 +1205,9 @@ describe('組合行程開關（#3419）', () => {
     expect(
       resolveProcessModel({ ...base, argv: ['--patch', on], flag: undefined }).composition,
     ).toBe(true);
-    expect(() => resolveProcessModel({ ...base, argv: ['--patch', on], flag: 'single' })).toThrow('已經沒有 single');
+    expect(() => resolveProcessModel({ ...base, argv: ['--patch', on], flag: 'single' })).toThrow(
+      '已經沒有 single',
+    );
   });
 
   let launchDir = '';

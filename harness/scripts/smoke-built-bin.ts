@@ -198,7 +198,9 @@ if (process.platform === 'linux') {
   if (!existsSync(join(ROOT, SUPERVISOR_PATH_IN_SOURCE))) buildNative();
   failures.push(...(await smokeServe()));
 } else {
-  console.log(`smoke-built-bin：${process.platform} 起不了 per-thread，略過起 serve 那一條（CI 在 Linux 跑）`);
+  console.log(
+    `smoke-built-bin：${process.platform} 起不了 per-thread，略過起 serve 那一條（CI 在 Linux 跑）`,
+  );
 }
 
 // 建置戳記只能出現在打包出來的產物（#1502 PM 判 A 的條件）：原始碼樹 build:lib 之後找不到戳記，

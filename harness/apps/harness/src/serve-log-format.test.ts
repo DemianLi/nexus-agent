@@ -187,10 +187,10 @@ describe('接線：真的 serve 行程的標準輸出（驗收 7）', () => {
   it('--patch 把 logger-console 的 format 設成 json：標準輸出每一行都能 JSON.parse，網址那一行照樣在', async () => {
     const home = privateDir();
     const patch = writePatch(home, '- id: logger-console\n  config:\n    format: json\n');
-    const spawned = spawnServe(
-      ['--import', 'tsx', serveEntry, '--port', '0', '--patch', patch],
-      { cwd: harnessDir, env: { ...process.env, [HARNESS_HOME_ENV]: home } },
-    );
+    const spawned = spawnServe(['--import', 'tsx', serveEntry, '--port', '0', '--patch', patch], {
+      cwd: harnessDir,
+      env: { ...process.env, [HARNESS_HOME_ENV]: home },
+    });
     child = spawned;
     const exited = new Promise<void>((resolve) => spawned.once('exit', () => resolve()));
     let stdout = '';

@@ -359,10 +359,10 @@ interface Spawned {
 }
 
 function spawnTlsServe(args: readonly string[]): Spawned {
-  const spawned = spawnServe(
-    ['--import', 'tsx', serveEntry, '--port', '0', ...args],
-    { cwd: harnessDir, env: { ...process.env } },
-  );
+  const spawned = spawnServe(['--import', 'tsx', serveEntry, '--port', '0', ...args], {
+    cwd: harnessDir,
+    env: { ...process.env },
+  });
   child = spawned;
   let stdout = '';
   spawned.stdout.setEncoding('utf8');
