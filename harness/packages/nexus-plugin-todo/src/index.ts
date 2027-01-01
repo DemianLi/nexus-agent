@@ -247,6 +247,7 @@ export function createTodoTool(
 ): NexusTool {
   return {
     name: TODO_TOOL_NAME,
+    replay: 'repeatable',
     description: todoToolDescription(allowParallel),
     parameters: z.toJSONSchema(todoToolSchema, { io: 'input' }) as JsonSchema,
     execute: async (args, exec): Promise<NexusToolResult> => {

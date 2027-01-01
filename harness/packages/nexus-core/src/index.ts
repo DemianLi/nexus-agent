@@ -1131,7 +1131,7 @@ export type {
 } from './native-loop/events.js';
 export type { ImageBudget, ModelRoute, ModelStreamChunk } from '@nexus/model';
 export type { NativeProtocolEvent } from './native-loop/protocol.js';
-export type { AgentLoopKind, AssembleAgentParams } from './agent-assembly.js';
+export type { AgentLoopKind, AssembleAgentParams, LayerTools } from './agent-assembly.js';
 export {
   AGENT_LOOP_KINDS,
   assembleAgent,
@@ -1180,6 +1180,7 @@ export type { SessionAddress } from './session-address.js';
 export {
   BACKGROUND_RUN_PREFIX,
   BACKGROUND_SESSION_CONFIG_KEY,
+  callSessionId,
   callThreadId,
   isBackgroundAddress,
   sessionAddressKey,

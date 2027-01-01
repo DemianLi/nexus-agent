@@ -128,6 +128,27 @@ pub fn is_approval_audit_line(line: &[u8]) -> bool {
     })
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ToolEvent {
+    Call(Vec<u8>),
+    Result(Vec<u8>),
+}
+
+/// 這一行是工具呼叫的開頭或結果時，回它的 `callId`（UTF-8；落單的代理對照 WTF-8 編）。
+pub fn tool_event(line: &[u8]) -> Option<ToolEvent> {
+    let outer = scan(line)?;
+    let event = match string(&outer, "type")? {
+        b"tool/call" => ToolEvent::Call,
+        b"tool/result" => ToolEvent::Result,
+        _ => return None,
+    };
+    let Some(Val::Container(data)) = outer.get("data") else {
+        return None;
+    };
+    let data = scan(line.get(data.clone())?)?;
+    string(&data, "callId").map(|call| event(call.to_vec()))
+}
+
 /// 掃 header 之後的本文。`first_line` 是本文第一行在檔案裡的行號。沒有換行的尾巴不算。
 pub fn scan_body(mut body: impl BufRead, first_line: u64) -> Result<Prefix, ReadError> {
     let mut prefix = Prefix::default();

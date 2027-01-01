@@ -220,8 +220,10 @@ describe('toolCallOf：呼叫的身分', () => {
       },
     } as unknown as Client;
     const call = toolCallOf(client, 'srv', descriptor, options(NO_REDACTION));
-    await call({}, exec);
+    const agent = { kind: 'root' } as const;
+    await call({}, { ...exec, threadId: 't', agent });
     await call({}, { ...exec, callId: '' });
+    expect(seen[0]).toMatchObject({ caller: { callId: 'call_1', threadId: 't', agent } });
     expect(seen[0]).toMatchObject({ callId: 'call_1' });
     expect(seen[1]).not.toHaveProperty('callId');
   });

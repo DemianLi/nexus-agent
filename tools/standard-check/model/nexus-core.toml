@@ -383,6 +383,37 @@ covers = ["FM-I9"]
 canary = ["harness/native/sandbox-spawner/tests/supervisor.rs：nothing_is_left_after_a_released_conversation"]
 oracle = "結束前記下的基線"
 
+[[guardrail]]
+id = "G-unsafe-eliminate"
+status = "已建"
+desc = "kernel、composition、session_log 三個模組 #![forbid(unsafe_code)]；系統呼叫用標準函式庫或 rustix，換不掉的集中到 sys 模組"
+at = [
+  "harness/native/sandbox-spawner/host/src/kernel/mod.rs",
+  "harness/native/sandbox-spawner/host/src/composition/mod.rs",
+  "harness/native/sandbox-spawner/host/src/session_log/mod.rs",
+  "harness/native/sandbox-spawner/host/src/sys.rs：換不掉的",
+  ".github/scripts/test_rust_forbid_unsafe.py",
+]
+view = "編譯期禁止"
+goal = "三個模組裡不可能出現 unsafe"
+covers = ["FM-I7"]
+canary = [".github/scripts/test_rust_forbid_unsafe.py：三個模組的每個檔都加一行 unsafe，編譯器要擋下"]
+oracle = "編譯器的 forbid 檢查"
+
+[[guardrail]]
+id = "G-unsafe-doc"
+status = "已建"
+desc = "clippy undocumented_unsafe_blocks：每個 unsafe 都寫明安全前提；關掉這條 lint 就紅"
+at = [
+  "harness/native/sandbox-spawner/Cargo.toml：workspace.lints",
+  ".github/scripts/test_rust_lints.py",
+]
+view = "lint"
+goal = "unsafe 的安全前提寫在它旁邊"
+covers = ["FM-I7"]
+canary = [".github/scripts/test_rust_lints.py：關掉或調低那條 lint 的每一種寫法"]
+oracle = "測試裡手寫的關法樣本"
+
 # ─────────────────────────────────────────────
 # 計畫中的護欄：擋不可撤銷後果的，優先做
 # ─────────────────────────────────────────────
@@ -433,42 +464,22 @@ canary = ["行程模型不是 per-thread 加組合行程時，e2e 的啟動檢�
 oracle = "瀏覽器上可見的結果"
 
 [[guardrail]]
-id = "G-unsafe-eliminate"
-status = "計畫"
-issue = "#4323"
-due = "發布前"
-desc = "能用標準函式庫的就換掉，其餘改用 rustix；換不掉的集中到一個 sys 模組；其他地方 #![forbid(unsafe_code)]"
-at = ["harness/native/sandbox-spawner/host/src/lib.rs：kernel、composition、session_log 三個模組"]
-view = "編譯期禁止"
-goal = "sys 模組以外不可能出現 unsafe"
-covers = ["FM-I7"]
-canary = ["在 sys 模組以外加一行 unsafe，編譯必須失敗"]
-oracle = "編譯器的 forbid 檢查"
-
-[[guardrail]]
-id = "G-unsafe-doc"
-status = "計畫"
-issue = "#4324"
-due = "發布前"
-desc = "clippy undocumented_unsafe_blocks：每個 unsafe 都寫明安全前提"
-at = ["harness/native/sandbox-spawner/Cargo.toml：lints"]
-view = "lint"
-goal = "unsafe 的安全前提寫在它旁邊"
-covers = ["FM-I7"]
-canary = ["沒有 SAFETY 註解的 unsafe 樣本"]
-oracle = "clippy 規則"
-
-[[guardrail]]
 id = "G-cargo-deny"
-status = "計畫"
-issue = "#4318"
-due = "發布前"
-desc = "cargo-deny 檢查漏洞、授權、禁用的 crate、來源"
-at = ["gate"]
+status = "已建"
+desc = "cargo-deny：授權、來源、禁用的 crate 擋 PR；RustSec 已知漏洞每天掃、發版打包前掃，不擋 PR"
+at = [
+  "deny.toml",
+  ".github/scripts/check_cargo_deny.py",
+  ".github/workflows/audit.yml：每天的漏洞掃描",
+  ".github/workflows/release.yml：打包前的漏洞掃描",
+]
 view = "供應鏈掃描"
 goal = "已知有漏洞或不允許的 Rust 依賴進不來"
 covers = ["FM-E1"]
-canary = ["含已知漏洞版本的 Cargo.lock 樣本"]
+canary = [
+  ".github/scripts/cargo_deny_samples.py：不允許的授權、不是 crates.io 的來源、禁用的 crate、有已知漏洞的版本",
+  ".github/scripts/test_check_cargo_deny.py",
+]
 oracle = "RustSec 漏洞資料庫與授權清單"
 
 # ─────────────────────────────────────────────

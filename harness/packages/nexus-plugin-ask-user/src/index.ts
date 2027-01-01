@@ -235,6 +235,7 @@ export function createAskUserTool(
 ): NexusTool {
   return zodTool({
     name: ASK_USER_QUESTION_TOOL_NAME,
+    replay: 'repeatable',
     description: ASK_USER_QUESTION_DESCRIPTION,
     schema: askSchema,
     repairArguments: repairAskArguments,

@@ -184,13 +184,17 @@ describe('mcpReportLines', () => {
   } as unknown as Pick<LoadedPluginConfig, 'rows'>;
 
   it('只留 MCP 列的警告，排版同 single 的那一段', () => {
-    const lines = mcpReportLines(loaded, {
-      warnings: [
-        { origin: { id: 'todo' }, message: '起動前印過了' },
-        { origin: { id: 'mcp-down' }, message: '連不上' },
-      ] as never,
-      dropped: [],
-    });
+    const lines = mcpReportLines(
+      loaded,
+      {
+        warnings: [
+          { origin: { id: 'todo' }, message: '起動前印過了' },
+          { origin: { id: 'mcp-down' }, message: '連不上' },
+        ] as never,
+        dropped: [],
+      },
+      false,
+    );
     expect(lines).toEqual([
       '警告：1 則外掛掛上時交出的話：',
       '  mcp-down（@nexus/plugin-mcp）：連不上',
@@ -198,23 +202,40 @@ describe('mcpReportLines', () => {
   });
 
   it('只留 MCP 列掉的那一列；沒有 MCP 的話就是空的', () => {
-    const lines = mcpReportLines(loaded, {
-      warnings: [],
-      dropped: [
-        { entry: otherEntry, drop: { origin: { id: 'todo' }, stage: 'apply', message: '別的' } },
-        { entry: mcpEntry, drop: { origin: { id: 'mcp-down' }, stage: 'apply', message: '拋了' } },
-      ] as never,
-    });
+    const lines = mcpReportLines(
+      loaded,
+      {
+        warnings: [],
+        dropped: [
+          { entry: otherEntry, drop: { origin: { id: 'todo' }, stage: 'apply', message: '別的' } },
+          {
+            entry: mcpEntry,
+            drop: { origin: { id: 'mcp-down' }, stage: 'apply', message: '拋了' },
+          },
+        ] as never,
+      },
+      false,
+    );
     expect(lines[0]).toBe('警告：1 列沒有掛上，其餘照樣起來：');
     expect(lines).toHaveLength(2);
     expect(lines[1]).toContain('mcp-down');
     expect(lines[1]).toContain('拋了');
     expect(
-      mcpReportLines(loaded, {
-        warnings: [{ origin: { id: 'todo' }, message: '別的' }] as never,
-        dropped: [],
-      }),
+      mcpReportLines(
+        loaded,
+        {
+          warnings: [{ origin: { id: 'todo' }, message: '別的' }] as never,
+          dropped: [],
+        },
+        false,
+      ),
     ).toEqual([]);
+  });
+
+  it('組合模式：不說其餘照樣起來', () => {
+    const drop = { origin: { id: 'mcp-down' }, stage: 'apply', message: '拋了' };
+    const probe = { warnings: [], dropped: [{ entry: mcpEntry, drop }] as never };
+    expect(mcpReportLines(loaded, probe, true)[0]).toBe('警告：1 列沒有掛上：');
   });
 });
 
@@ -615,7 +636,7 @@ describe('mcpProbePlugins（#3861）', () => {
         session: { hostBridge: createHostBridge().bridge },
       });
       try {
-        return { afterTrial, afterProbe: applied(), lines: mcpReportLines(loaded, probe) };
+        return { afterTrial, afterProbe: applied(), lines: mcpReportLines(loaded, probe, false) };
       } finally {
         await probe.dispose();
       }

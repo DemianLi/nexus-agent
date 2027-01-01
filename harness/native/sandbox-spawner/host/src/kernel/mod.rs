@@ -36,6 +36,8 @@
 //!
 //! 執行期改樹只有一個入口：[`Kernel::commit`]，細節在 [`commit`] 模組。啟動時第一次填樹用 [`Booting::load`]。
 
+#![forbid(unsafe_code)]
+
 pub mod binding;
 pub mod commit;
 pub mod config;

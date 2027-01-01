@@ -312,6 +312,135 @@ describe('createCompositionMcpLink', () => {
     expect(codeOf(await failed)).toBe('busy');
   });
 
+  describe('tools/call 帶記著它的那份日誌的把手（#4764）', () => {
+    const call = (method: string, caller: unknown, id: number, signal?: AbortSignal) =>
+      [
+        'mcp/client',
+        'call',
+        { open: id, method, params: '{}' },
+        { callId: 'c1', caller, ...(signal !== undefined && { signal }) },
+      ] as const;
+    const callerOf = (threadId: string | undefined, agent: unknown) => ({
+      callId: 'c1',
+      threadId,
+      agent,
+    });
+
+    async function withLogs(of: (session: string) => Promise<number | null | undefined>) {
+      const bridge = fakeBridge();
+      const link = createCompositionMcpLink({ of });
+      link.connect(bridge);
+      const host = link.bridge(ABSENT_HOST_BRIDGE);
+      return { bridge, host, ...(await openReady(host, bridge)) };
+    }
+
+    it.each([
+      ['主對話', callerOf('t', { kind: 'root' }), 't'],
+      ['前景子代理', callerOf('t', { kind: 'subagent', runId: 'tools:1' }), 't/tools:1'],
+      ['背景子代理', callerOf('t/bg-1', { kind: 'subagent', runId: 'bg-1' }), 't/bg-1'],
+    ])('%s：照自己那份找', async (_name, caller, session) => {
+      const asked: string[] = [];
+      const { bridge, host, id } = await withLogs((of) => {
+        asked.push(of);
+        return Promise.resolve(3);
+      });
+      void host.call(...call('tools/call', caller, id)).catch(() => undefined);
+      expect((await sentAt(bridge, 2)).payload).toMatchObject({ callId: 'c1', log: 3 });
+      expect(asked).toEqual([session]);
+    });
+
+    it('那份日誌有行交不出去：帶 null，不帶把手', async () => {
+      const { bridge, host, id } = await withLogs(() => Promise.resolve(null));
+      void host
+        .call(...call('tools/call', callerOf('t', { kind: 'root' }), id))
+        .catch(() => undefined);
+      expect((await sentAt(bridge, 2)).payload).toMatchObject({ callId: 'c1', log: null });
+    });
+
+    it('認不出是誰、找不到那一份就不帶；資源的方法不問', async () => {
+      const asked: string[] = [];
+      const { bridge, host, id } = await withLogs((of) => {
+        asked.push(of);
+        return Promise.resolve(undefined);
+      });
+      const root = callerOf('t', { kind: 'root' });
+      for (const sent of [
+        call('tools/call', callerOf('t', undefined), id),
+        call('tools/call', callerOf(undefined, { kind: 'root' }), id),
+        call('resources/read', root, id),
+        call('tools/call', root, id),
+      ]) {
+        void host.call(...sent).catch(() => undefined);
+      }
+      for (const index of [2, 3, 4, 5]) {
+        expect((await sentAt(bridge, index)).payload).not.toHaveProperty('log');
+      }
+      expect(asked).toEqual(['t']);
+    });
+
+    it('等把手時取消：以 cancelled 結算，之後也不上橋', async () => {
+      let give: (log: number) => void = () => undefined;
+      const { bridge, host, id } = await withLogs(() => new Promise((resolve) => (give = resolve)));
+      const controller = new AbortController();
+      const settled = host
+        .call(...call('tools/call', callerOf('t', { kind: 'root' }), id, controller.signal))
+        .catch((error: unknown) => error);
+      await tick();
+      controller.abort();
+      expect(codeOf(await settled)).toBe('cancelled');
+      give(3);
+      await tick();
+      expect(bridge.sent).toHaveLength(2);
+    });
+
+    it('沒給 logs：照樣送，不帶 log', async () => {
+      const { bridge, host } = opened();
+      const { id } = await openReady(host, bridge);
+      void host
+        .call(...call('tools/call', callerOf('t', { kind: 'root' }), id))
+        .catch(() => undefined);
+      expect((await sentAt(bridge, 2)).payload).not.toHaveProperty('log');
+    });
+
+    it('綁定本來就不在：當場回 bad_payload，不問把手', async () => {
+      const asked: string[] = [];
+      const { host, id } = await withLogs((of) => {
+        asked.push(of);
+        return Promise.resolve(3);
+      });
+      const failed = host
+        .call(...call('tools/call', callerOf('t', { kind: 'root' }), id + 1))
+        .catch((error: unknown) => error);
+      expect(codeOf(await failed)).toBe('bad_payload');
+      expect(asked).toEqual([]);
+    });
+
+    it('送之前就取消了：不等把手，以 cancelled 結算，不上橋', async () => {
+      const { bridge, host, id } = await withLogs(() => new Promise(() => undefined));
+      const settled = host
+        .call(...call('tools/call', callerOf('t', { kind: 'root' }), id, AbortSignal.abort()))
+        .catch((error: unknown) => error);
+      expect(codeOf(await settled)).toBe('cancelled');
+      expect(bridge.sent).toHaveLength(2);
+    });
+
+    it('等把手時綁定沒了：回 bad_payload，不上橋', async () => {
+      let give: (log: number) => void = () => undefined;
+      const { bridge, host, id, watch } = await withLogs(
+        () => new Promise((resolve) => (give = resolve)),
+      );
+      const settled = host
+        .call(...call('tools/call', callerOf('t', { kind: 'root' }), id))
+        .catch((error: unknown) => error);
+      await tick();
+      watch.resolve(null);
+      await tick();
+      give(3);
+      expect(codeOf(await settled)).toBe('bad_payload');
+      expect(bridge.sent).toHaveLength(2);
+    });
+  });
+
   it('call 的 signal 交給橋（取消由橋送 cancel）；沒有 onChunk 也送得出去', async () => {
     const { bridge, host } = opened();
     const { id } = await openReady(host, bridge);

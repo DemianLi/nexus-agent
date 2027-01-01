@@ -63,6 +63,7 @@ import type { AgentMiddleware } from 'langchain';
 
 import type { EventDispatcher } from './events.js';
 import { nativeMaxTurns, type FoldedAgentParams } from './fold.js';
+import { SUBAGENT_TOOL_FILTER_MIDDLEWARE_NAME } from './subagent-tool-filter.js';
 import { withSubagentTurnLimitReply } from './subagent-turn-limit.js';
 import { filesystemToolWhitelist } from './fs-tools-options.js';
 import { IMAGE_OFFLOAD_MIDDLEWARE_NAME } from './image-offload.js';
@@ -81,11 +82,11 @@ import { REQUEST_SNAPSHOT_MIDDLEWARE_NAME } from './request-snapshot.js';
 import { createSkillsMiddlewareQuietWhenEmpty } from './skills-middleware.js';
 import { toolResultEvictionStep } from './tool-result-eviction.js';
 import { withToolCallStep, wrapToolCallWith } from './tool-call-step.js';
-import { filesystemToolListStep } from './filesystem-tool-admission.js';
+import { filesystemToolAdmission, filesystemToolListStep } from './filesystem-tool-admission.js';
 import { taskToolOverride } from './task-tool-definition.js';
-import { wrapModelCallWith, withToolListStep } from './tool-list-step.js';
-import type { ToolListRequest, ToolListStep } from './tool-list-step.js';
-import { overriddenTools } from './tool-resolution.js';
+import { toolListCellOf, wrapModelCallWith, withToolListStep } from './tool-list-step.js';
+import type { ToolListRequest, ToolListResult, ToolListStep } from './tool-list-step.js';
+import { admittedTools, overriddenTools } from './tool-resolution.js';
 
 /** 組裝一個 agent 要的東西：fold 的產物，加上選填的系統提示詞。 */
 export interface AssembleAgentParams extends FoldedAgentParams {
@@ -103,6 +104,19 @@ export interface AssembleAgentParams extends FoldedAgentParams {
   loop?: AgentLoopKind;
   /** `native` 派發四個 agent 事件用；`langgraph` 不讀。 */
   events?: EventDispatcher;
+  /**
+   * 每組好一層叫一次，交出那一層實際掛著的工具：root（`scope` 是 `undefined`）一次，每個宣告式子代理各一次。
+   * 沒有組出來的層不叫：`withoutSubagents` 的子代理、自帶 `runnable` 的規格。
+   */
+  onLayerTools?: (scope: string | undefined, layer: LayerTools) => void;
+}
+
+/** 組好的一層實際掛著的工具，都是實例。插件的 middleware 自己帶的不在裡面。 */
+export interface LayerTools {
+  /** 交給那一層的工具清單（fold 的產物）。 */
+  readonly tools: readonly { readonly name: string }[];
+  /** 基座 middleware 自己帶的，扣掉 backend 做不到的與子代理工具過濾遮掉的。 */
+  readonly baseTools: readonly { readonly name: string }[];
 }
 
 /** 誰跑 agent loop 的兩個值；`--agent-loop` 的驗證與錯誤訊息照這份列。 */
@@ -358,6 +372,29 @@ export function subagentDefaultMiddleware(
   ] as unknown as AgentMiddleware[];
 }
 
+/**
+ * 基座 middleware 在這一層實際掛著的工具。從組好的疊上讀，不看設定：沒建的、整顆被同名換掉的自然不在。
+ *
+ * @param defaults - 這一層的預設疊；只有其中還留在 `stack` 上的那幾顆算基座的。
+ * @param stack - 併好、真的交給 agent loop 的疊。
+ * @param backend - 這一層檔案工具用的 backend。
+ */
+function mountedBaseTools(
+  defaults: readonly AgentMiddleware[],
+  stack: readonly AgentMiddleware[],
+  backend: NonNullable<FoldedAgentParams['backend']>,
+): LayerTools['baseTools'] {
+  const carried = defaults
+    .filter((entry) => stack.includes(entry))
+    .flatMap((entry) => [...(entry.tools ?? [])]);
+  const able = admittedTools(carried, filesystemToolAdmission(backend));
+  // 工具過濾那一顆的步是同步的（{@link createSubagentToolFilterMiddleware}）；跟模型那一次請求走同一步。
+  const filter = stack.find((entry) => entry.name === SUBAGENT_TOOL_FILTER_MIDDLEWARE_NAME);
+  const step = filter === undefined ? undefined : toolListCellOf(filter)?.step;
+  const kept = (step?.({ tools: able }) as ToolListResult) ?? able;
+  return kept as LayerTools['baseTools'];
+}
+
 /** native 的系統提示詞只收字串；規格帶 `SystemMessage`（`SubAgent` 的型別允許）就當場拋，不靜靜丟掉。 */
 export function nativeSystemPrompt(name: string, prompt: string | object): string {
   if (typeof prompt !== 'string') {
@@ -415,31 +452,30 @@ export function assembleAgent(params: AssembleAgentParams): LoopAgent {
     );
   }
 
-  const resolvedSubagents = params.subagents.map((spec) =>
-    'runnable' in spec
-      ? spec
-      : {
-          ...spec,
-          tools: spec.tools ?? [],
-          middleware: mergeMiddlewareStack(
-            subagentDefaultMiddleware(spec, {
-              backend,
-              permissions,
-              ...(params.fileTools !== undefined && { fileTools: params.fileTools }),
-              ...(params.fileToolDescriptions !== undefined && {
-                fileToolDescriptions: params.fileToolDescriptions,
-              }),
-              ...(params.patchToolCallsStateFix !== undefined && {
-                patchToolCallsStateFix: params.patchToolCallsStateFix,
-              }),
-              ...(params.contextWindowOf !== undefined && {
-                contextWindowOf: params.contextWindowOf,
-              }),
-            }),
-            (spec.middleware ?? []) as AgentMiddleware[],
-          ),
-        },
-  );
+  const resolvedSubagents = params.subagents.map((spec) => {
+    if ('runnable' in spec) return spec;
+    const defaults = subagentDefaultMiddleware(spec, {
+      backend,
+      permissions,
+      ...(params.fileTools !== undefined && { fileTools: params.fileTools }),
+      ...(params.fileToolDescriptions !== undefined && {
+        fileToolDescriptions: params.fileToolDescriptions,
+      }),
+      ...(params.patchToolCallsStateFix !== undefined && {
+        patchToolCallsStateFix: params.patchToolCallsStateFix,
+      }),
+      ...(params.contextWindowOf !== undefined && { contextWindowOf: params.contextWindowOf }),
+    });
+    const stack = mergeMiddlewareStack(defaults, (spec.middleware ?? []) as AgentMiddleware[]);
+    const layerTools = spec.tools ?? [];
+    if (params.withoutSubagents !== true) {
+      params.onLayerTools?.(spec.name, {
+        tools: layerTools as LayerTools['tools'],
+        baseTools: mountedBaseTools(defaults, stack, backend),
+      });
+    }
+    return { ...spec, tools: layerTools, middleware: stack };
+  });
   // native：前景子代理也跑 native，以編好的 `runnable` 交給基座，基座的 `task` 照樣 `invoke` 它。
   const inlineSubagents =
     params.loop === 'native'
@@ -513,6 +549,10 @@ export function assembleAgent(params: AssembleAgentParams): LoopAgent {
   const merged = mergeMiddlewareStack(core, params.middleware as AgentMiddleware[], tail);
   const middleware =
     memoryParts === undefined ? merged : withMemoryPromptBeforeSnapshot(merged, memoryParts);
+  params.onLayerTools?.(undefined, {
+    tools: (tools ?? []) as LayerTools['tools'],
+    baseTools: mountedBaseTools(core, middleware, backend),
+  });
   const agent = createAgent({
     model: model as never,
     ...(systemPrompt !== '' && { systemPrompt }),

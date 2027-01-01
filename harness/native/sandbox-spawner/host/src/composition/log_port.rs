@@ -8,9 +8,11 @@
 //! - 葉子斷線：留著的行先寫，再放掉全部寫入器（放租約）。舊連線的呼叫不回。
 //! - 開了核准帳本時，[`super::approval_gate`] 不收的一批（核准或政策事件）整批丟掉、回 `approval_refused`；那個寫入器之後的 `log_append`、
 //!   `log_flush`、`log_close` 也回錯，先前收下的行照寫。
+//! - MCP 呼叫轉給宿主之前，[`LogPort::confirm`] 問那一次的 `tool/call` 落盤了沒有。問題跟日誌的呼叫排同一個佇列，所以先交的行都處理完才答；
+//!   答「落盤了」要這份日誌收下的行全在磁碟上（還沒寫的馬上寫，不等窗口），而且這個 `callId` 的最後一行是 `tool/call`。只認經這個把手收下的行。
 //! - 會話根是自己的 argv 給的：葉子送來的 `root` 要和它相同，其餘只送名字，每一個都要是單一路徑元件。
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::os::fd::RawFd;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -22,7 +24,9 @@ use serde_json::{json, Value};
 use super::approval_gate::{Gate, Source};
 use crate::host_protocol::{CallError, ErrorCode};
 use crate::pair::{Pair, SendError};
-use crate::session_log::{closes_turn_line, is_approval_audit_line, Layout, Writer, WriterError};
+use crate::session_log::{
+    closes_turn_line, is_approval_audit_line, tool_event, Layout, ToolEvent, Writer, WriterError,
+};
 use crate::wake::{Wake, Waker};
 
 pub const METHODS: [&str; 4] = ["log_open", "log_append", "log_flush", "log_close"];
@@ -63,6 +67,11 @@ enum Job {
         op: Op,
     },
     Approved(Vec<u8>),
+    Confirm {
+        call: u64,
+        log: u64,
+        tool_call: String,
+    },
     Reset,
     Stop,
 }
@@ -73,11 +82,15 @@ struct Done {
     outcome: Result<Value, CallError>,
 }
 
+/// 葉子那一次的本地代號（換葉子也不重複），與它的 `tool/call` 落盤了沒有。
+type Confirmed = (u64, Result<(), String>);
+
 pub struct LogPort {
     root: PathBuf,
     jobs: Sender<Job>,
     done: Receiver<Done>,
     audit: Receiver<(u64, Vec<u8>)>,
+    confirmed: Receiver<Confirmed>,
     wake: Wake,
     generation: u64,
     unsent: VecDeque<Done>,
@@ -94,6 +107,8 @@ impl LogPort {
         let (jobs, inbox) = channel();
         let (outbox, done) = channel();
         let (audit_out, audit) = channel();
+        let (confirmed_out, confirmed) = channel();
+        let confirm = audit_wanted.then_some(confirmed_out);
         let ledger = (approval_ledger || audit_wanted).then(|| Ledger {
             gate: approval_ledger.then(Gate::default),
             audit: audit_out,
@@ -101,12 +116,13 @@ impl LogPort {
         let waker = wake.waker();
         let thread = std::thread::Builder::new()
             .name("session-log".into())
-            .spawn(move || Worker::new(outbox, ledger, waker).run(&inbox))?;
+            .spawn(move || Worker::new(outbox, ledger, confirm, waker).run(&inbox))?;
         Ok(LogPort {
             root,
             jobs,
             done,
             audit,
+            confirmed,
             wake,
             generation: 0,
             unsent: VecDeque::new(),
@@ -152,6 +168,22 @@ impl LogPort {
 
     pub fn approved(&mut self, interrupt_id: &[u8]) {
         let _ = self.jobs.send(Job::Approved(interrupt_id.to_vec()));
+    }
+
+    /// 問 `log` 這個把手收下的 `tool_call` 落盤了沒有。答案由 [`LogPort::confirmed`] 取，寫磁碟卡住時要等它放開；
+    /// 寫入執行緒沒了就當場回錯。
+    pub fn confirm(&mut self, call: u64, log: u64, tool_call: String) -> Result<(), String> {
+        self.jobs
+            .send(Job::Confirm {
+                call,
+                log,
+                tool_call,
+            })
+            .map_err(|_| "會話日誌的寫入執行緒沒了".to_string())
+    }
+
+    pub fn confirmed(&mut self) -> impl Iterator<Item = Confirmed> + '_ {
+        self.confirmed.try_iter()
     }
 
     /// 把做完的回給葉子；橋暫停時留著，下一圈再送。
@@ -294,6 +326,8 @@ struct Session {
     /// 上一次寫失敗的原因；有值時不自動寫，只在 flush、close 與放掉全部寫入器時重試。
     failed: Option<String>,
     refused: Option<String>,
+    /// 收下了、還沒有結果的工具呼叫。
+    calls: HashSet<Vec<u8>>,
 }
 
 impl Session {
@@ -309,6 +343,26 @@ impl Session {
             written: None,
             failed: None,
             refused: None,
+            calls: HashSet::new(),
+        }
+    }
+
+    /// 收下的行都在磁碟上，也沒有寫失敗或拒收過的。
+    fn all_written(&self) -> bool {
+        self.buffer.is_empty() && self.failed.is_none() && self.refused.is_none()
+    }
+
+    fn note_calls(&mut self, from: usize) {
+        for line in self.buffer[from..].split(|&byte| byte == b'\n') {
+            match tool_event(line) {
+                Some(ToolEvent::Call(call)) => {
+                    self.calls.insert(call);
+                }
+                Some(ToolEvent::Result(call)) => {
+                    self.calls.remove(&call);
+                }
+                None => {}
+            }
         }
     }
 
@@ -332,16 +386,24 @@ struct Ledger {
 struct Worker {
     out: Sender<Done>,
     ledger: Option<Ledger>,
+    /// 有值才記工具呼叫、才答 [`Job::Confirm`]。
+    confirm: Option<Sender<Confirmed>>,
     waker: Waker,
     sessions: HashMap<u64, Session>,
     next: u64,
 }
 
 impl Worker {
-    fn new(out: Sender<Done>, ledger: Option<Ledger>, waker: Waker) -> Worker {
+    fn new(
+        out: Sender<Done>,
+        ledger: Option<Ledger>,
+        confirm: Option<Sender<Confirmed>>,
+        waker: Waker,
+    ) -> Worker {
         Worker {
             out,
             ledger,
+            confirm,
             waker,
             sessions: HashMap::new(),
             next: 1,
@@ -380,6 +442,11 @@ impl Worker {
                             }
                         }
                     }
+                    Job::Confirm {
+                        call,
+                        log,
+                        tool_call,
+                    } => self.confirm(call, log, &tool_call),
                     Job::Reset => {
                         self.release_all();
                         if let Some(ledger) = self.ledger.as_mut() {
@@ -461,6 +528,9 @@ impl Worker {
                         }
                     }
                 }
+                if self.confirm.is_some() {
+                    session.note_calls(from);
+                }
                 if let Some(why) = session.failed.clone() {
                     return self.reply(generation, call, Err(service(why)));
                 }
@@ -481,14 +551,8 @@ impl Worker {
             }
             Op::Close { log } => {
                 let outcome = match self.sessions.get(&log) {
-                    Some(session)
-                        if !session.buffer.is_empty()
-                            || session.failed.is_some()
-                            || session.refused.is_some() =>
-                    {
-                        self.flush(log)
-                    }
-                    Some(_) => Ok(Value::Null),
+                    Some(session) if session.all_written() => Ok(Value::Null),
+                    Some(_) => self.flush(log),
                     None => Err(missing()),
                 };
                 self.sessions.remove(&log);
@@ -557,6 +621,29 @@ impl Worker {
         };
         for (generation, call) in std::mem::take(&mut session.waiting) {
             self.reply(generation, call, reply.clone());
+        }
+    }
+
+    fn confirm(&mut self, call: u64, log: u64, tool_call: &str) {
+        let outcome = self.make_durable(log, tool_call);
+        if let Some(answers) = &self.confirm {
+            let _ = answers.send((call, outcome));
+            self.waker.wake();
+        }
+    }
+
+    fn make_durable(&mut self, log: u64, tool_call: &str) -> Result<(), String> {
+        let Some(session) = self.sessions.get(&log) else {
+            return Err("沒有這份會話日誌的寫入把手".into());
+        };
+        if !session.all_written() {
+            self.flush(log)
+                .map_err(|error| format!("會話日誌寫不進去（{}）", error.message))?;
+        }
+        if self.sessions[&log].calls.contains(tool_call.as_bytes()) {
+            Ok(())
+        } else {
+            Err("這份會話日誌裡沒有這次呼叫的紀錄，或它已經有結果".into())
         }
     }
 

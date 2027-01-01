@@ -71,6 +71,8 @@ export interface HostCallOptionsLike {
   /** 呼叫編號配好、送出之前叫一次：`call` 的 `open` 欄位要指到 `open` 那一個的編號。 */
   readonly onId?: (id: number) => void;
   readonly callId?: string;
+  /** 誰在呼叫，原樣帶給門面。 */
+  readonly caller?: unknown;
 }
 
 /**
@@ -235,6 +237,7 @@ interface CallOptions {
   readonly timeout?: number;
   readonly signal?: AbortSignal;
   readonly callId?: string;
+  readonly caller?: unknown;
 }
 
 /** 額度到期時 abort 的 reason，據此回連不上。 */
@@ -574,6 +577,7 @@ export class HostMcpClient {
               onChunk: (chunk) => text.push(chunk),
               onId: sent,
               ...(options.callId !== undefined && { callId: options.callId }),
+              ...(options.caller !== undefined && { caller: options.caller }),
             },
           );
         } catch (error) {

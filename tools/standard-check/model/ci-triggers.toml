@@ -172,6 +172,33 @@ job = "test-packages"
 test = "harness/packages/nexus-core/src/interrupted-turn.test.ts"
 
 [[trigger]]
+guardrail = "G-cargo-deny"
+path = "harness/native/sandbox-spawner/Cargo.lock"
+feature_pr = true
+full = true
+job = "plan"
+test = ".github/scripts/check_cargo_deny.py"
+note = "授權、來源、禁用，先跑壞樣本；已知漏洞不在 ci.yml，由 audit.yml 每天跑、release.yml 在打包前跑"
+
+[[trigger]]
+guardrail = "G-cargo-deny"
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+feature_pr = false
+full = true
+job = "plan"
+test = ".github/scripts/check_cargo_deny.py"
+note = "沒動 Rust 相依檔的功能 PR 不下載 cargo-deny"
+
+[[trigger]]
+guardrail = "G-cargo-deny"
+path = ".github/scripts/check_cargo_deny.py"
+feature_pr = true
+full = true
+job = "static"
+test = ".github/scripts/test_check_cargo_deny.py"
+note = "不下載 cargo-deny 的那一半：讀輸出、讀例外、核對 SHA-256"
+
+[[trigger]]
 guardrail = "G-standard-check"
 path = "docs/development/guardrails.md"
 feature_pr = true
@@ -371,3 +398,21 @@ feature_pr = true
 full = true
 job = "sandbox-spawner"
 test = "harness/native/sandbox-spawner/tests/supervisor.rs"
+
+[[trigger]]
+guardrail = "G-unsafe-eliminate"
+path = "harness/native/sandbox-spawner/host/src/composition/forward.rs"
+feature_pr = true
+full = true
+job = "static"
+test = ".github/scripts/test_rust_forbid_unsafe.py"
+note = "壞樣本由這支測試加、由 rustc 判；功能 PR 在 plan 裡跑"
+
+[[trigger]]
+guardrail = "G-unsafe-doc"
+path = "harness/native/sandbox-spawner/Cargo.toml"
+feature_pr = true
+full = true
+job = "static"
+test = ".github/scripts/test_rust_lints.py"
+note = "擋關掉 lint；lint 本身由 sandbox-spawner 的 clippy 跑。功能 PR 在 plan 裡跑"
