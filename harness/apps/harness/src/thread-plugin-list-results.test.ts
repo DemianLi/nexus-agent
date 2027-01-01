@@ -600,6 +600,39 @@ describe.each([false, true])('對話行程回報的組裝結果（組合模式 %
     },
   );
 
+  it('啟動就自己停用的列：對話也停用它，快照還是 disabled', async () => {
+    const at = world(composition);
+    at.broken.off.add('todo');
+    const front = await at.startFront();
+    expect(front.saved()).toBe('disabled');
+    await front.receive(await at.open());
+    await front.rewrite();
+    expect(front.saved()).toBe('disabled');
+  });
+
+  it('掉過的列換了設定之後自己停用：快照寫 disabled', async () => {
+    const at = world(composition);
+    at.broken.tree.set('todo', 'apply');
+    const front = await at.startFront();
+    at.broken.tree.clear();
+    at.broken.off.add('todo');
+    await at.edit({ op: 'config-set', after: { allowParallelInProgress: false } });
+    await front.receive(await at.open());
+    await front.rewrite();
+    expect(front.saved()).toBe('disabled');
+  });
+
+  it('還沒掛上過就有行程死了：更早的成功晚到，不收', async () => {
+    const at = world(composition);
+    at.broken.tree.set('todo', 'apply');
+    const front = await at.startFront();
+    at.broken.tree.clear();
+    const good = await at.open();
+    await front.reader.noteLostProcess();
+    await front.receive(good);
+    expect(front.saved()).toBe('dropped');
+  });
+
   it('啟動時模組載不進來：前台的行程不會再試，照對話行程回報的寫', async () => {
     const at = world(composition);
     at.broken.soft.set('todo', 'module');
@@ -813,7 +846,7 @@ describe.each([false, true])('MCP 列（組合模式 %s）', (composition) => {
     const list = await reader.read();
     at.patch(B);
     reader.noteDropped(list, []);
-    expect(mounts(sent, 'mcp')).toEqual(composition ? [] : ['mounted']);
+    expect(mounts(sent, 'mcp')).toEqual([]);
     // 改成另一份還沒試過的：照舊先寫掛上；改回來時，舊網址那次的結果沒有收過。
     await front.receive(sent);
     at.patch(A);

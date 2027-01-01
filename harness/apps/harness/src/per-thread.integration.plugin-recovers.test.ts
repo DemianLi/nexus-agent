@@ -117,4 +117,43 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：攔截的列修好、又
       180_000,
     );
   });
+
+  // 組合模式的葉子掛不了函式插件，所以只有沒開組合模式的。
+  it('插件自己停用的列：開了對話還是 disabled', async () => {
+    const dir = await realpath(await mkdtemp(join(tmpdir(), 'nexus-per-thread-recovers-')));
+    temps.trackTemp(dir);
+    const file = join(dir, 'row-gate.mjs');
+    await writeFile(
+      file,
+      `import { z } from ${JSON.stringify(import.meta.resolve('zod'))};
+export const manifest = {
+  id: 'row-gate', version: '1.0.0', owner: 't', provides: [], consumes: [],
+  config: z.strictObject({}), reload: { code: 'restart', config: 'next-thread' }, capabilities: [],
+};
+export const apply = (ctx) => { ctx.fiber.dispose(); };
+`,
+      { mode: 0o600 },
+    );
+    const running = await start(
+      [{ content: '開起來了。' }],
+      `- insert:\n    - id: row-gate\n      name: '${file}'\n`,
+      undefined,
+      [],
+      { dir },
+    );
+    const client = await clientOf(await running.loginUrl(1));
+    const saved = async () =>
+      (
+        JSON.parse(
+          await readFile(join(running.home, PLUGIN_SNAPSHOT_FILE_NAME), 'utf8'),
+        ) as PluginSnapshot
+      ).rows.find(({ id }) => id === 'row-gate')?.saved.state;
+    expect(await saved()).toBe('disabled');
+    for (const thread of ['thread-a', 'thread-b']) {
+      expect(replies(await turn(client, thread, '你好'))).toContain('開起來了。');
+    }
+    // 回報比回答晚到也等得到。
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    expect(await saved()).toBe('disabled');
+  }, 120_000);
 });

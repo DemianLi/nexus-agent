@@ -64,7 +64,7 @@
  * - `acceptedSeq` 與宣告的摘要都**等於**磁碟現在這一份才收。不是取較大的：紀錄檔被換掉時序號會變小。
  * - 比時間：樹上掛的、組 thread 的，各要比已知最後一次那一步的失敗**晚開始**，掛上才算數；分不出先後就算掉了。
  *   兩步分開比，因為預熱的行程在修好之前就把列掛上樹、修好之後才組 thread。
- * - 沒掛上的不分掉在哪一步、也含插件自己停用的都回；宣告停用的不回。對話行程沒回報就死了，掛上過的都不再算數。
+ * - 沒掛上的不分掉在哪一步、也含插件自己停用的都回；宣告停用的不回。對話行程沒回報就死了，在那之前掛上的都不再算數。前台自己也看到它自己停用的，快照照舊寫停用。
  * - 只改快照寫的狀態，不動要不要重試（`knownAssembly`、`requiresSeq`）與「新掉」的歸因（`lastResult`）。
  *
  * @module
@@ -226,7 +226,7 @@ export interface ThreadPluginReader {
   ): Promise<ReadonlySet<string>>;
   /** 前台用：收一個對話行程回報的組裝結果（{@link ThreadPluginListOptions.onResults}），收了就重寫快照。規則見檔頭。 */
   noteResults(results: AssemblyResults): Promise<void>;
-  /** 前台用：一個對話行程沒回報結果就死了。看不出是哪一列，掛上過的都不再算數，直到下一條對話回報；有改變才重寫快照。 */
+  /** 前台用：一個對話行程沒回報結果就死了。看不出是哪一列，在那之前掛上的都不再算數，要等之後才讀清單的行程掛上並回報；有改變才重寫快照。 */
   noteLostProcess(): Promise<void>;
   /**
    * 「已儲存 vs 執行中」的對照。啟動時呼叫不帶引數：已儲存的就是啟動那一份，每一列都是 `same`。
@@ -298,19 +298,27 @@ interface TreeState {
   readonly at: number;
 }
 
-/** 宣告是啟用、這一份卻沒掛的列，各掉在哪一步。插件自己停用的與已知組裝掉了的沒有掉法，算 `apply`。 */
+/** 宣告是啟用、也沒掉，交給組裝的那一顆卻停用的列：插件自己停用的，與已知組裝掉了的。 */
+function turnedOffOf(loaded: LoadedPluginConfig, plugins: readonly PluginEntry[]): Set<string> {
+  const off = new Set<string>();
+  for (const entry of plugins) {
+    const id = loaded.rows.get(entry)?.id;
+    if (id === undefined || entry.disabled !== true) continue;
+    if (loaded.entries[loaded.ids.indexOf(id)]?.disabled !== true) off.add(id);
+  }
+  for (const { id } of loaded.dropped) off.delete(id);
+  return off;
+}
+
+/** 宣告是啟用、這一份卻沒掛的列，各掉在哪一步。{@link turnedOffOf} 的沒有掉法，算 `apply`。 */
 function notMountedOf(
   loaded: LoadedPluginConfig,
   plugins: readonly PluginEntry[],
 ): Map<string, StartupDrop['stage']> {
-  const off = new Map<string, StartupDrop['stage']>();
-  for (const entry of plugins) {
-    const id = loaded.rows.get(entry)?.id;
-    if (id === undefined || entry.disabled !== true) continue;
-    if (loaded.entries[loaded.ids.indexOf(id)]?.disabled !== true) off.set(id, 'apply');
-  }
-  for (const { id, stage } of loaded.dropped) off.set(id, stage);
-  return off;
+  const stages = new Map<string, StartupDrop['stage']>();
+  for (const id of turnedOffOf(loaded, plugins)) stages.set(id, 'apply');
+  for (const { id, stage } of loaded.dropped) stages.set(id, stage);
+  return stages;
 }
 
 /** 前台綁著、但還有 MCP 列認不出是哪一份的一條 thread。 */
@@ -421,11 +429,11 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
   const readAt = new WeakMap<ThreadPluginList, number>();
   function sendResults(loaded: LoadedPluginConfig, rows: readonly RowResult[]): void {
     if (options.onResults === undefined) return;
-    // 組合模式的摘要看不出 MCP 網址改了沒：磁碟上已經是別的網址，就不回這一列。
-    const onDisk = loaded.mcpDeclarationDigests === undefined ? undefined : digestsOnDisk();
+    // 摘要看不出 MCP 網址改了沒：磁碟上已經是別的網址，就不回這一列。
+    let onDisk: ReadonlySet<string> | undefined;
     const current = rows.filter(({ id }) => {
-      const digest = loaded.mcpDeclarationDigests?.[loaded.ids.indexOf(id)];
-      return digest === undefined || onDisk?.has(digest) === true;
+      const digest = mcpDigestAt(loaded, loaded.ids.indexOf(id));
+      return digest === undefined || (onDisk ??= digestsOnDisk()).has(digest);
     });
     options.onResults({ acceptedSeq: loaded.acceptedSeq, rows: current });
   }
@@ -847,6 +855,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
       const saved = await readDisk().catch(() => undefined);
       if (saved === undefined || saved.loaded.acceptedSeq !== acceptedSeq) return;
       const now = clock();
+      const off = turnedOffOf(saved.loaded, saved.plugins);
       for (const result of rows) {
         const row = watched.get(result.id);
         if (row === undefined || declarationDigest(saved.loaded, result.id) !== result.digest) {
@@ -869,14 +878,17 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
         // 比那次掛上還早的失敗，不改結果。
         if (row.mounted !== undefined && row.mounted[result.step] > result.at) continue;
         recovered.delete(key);
+        // 前台自己也停用它：快照寫停用，不寫掉了。
+        if (off.has(result.id)) continue;
         closing.add(key);
         assemblyStage.set(key, result.stage);
       }
       await options.publishSnapshot?.(snapshotFor(saved));
     },
     async noteLostProcess() {
-      if (recovered.size === 0) return;
+      // 還沒有列掛上過也要記：更早綁上的成功可能還在路上。
       for (const row of watched.values()) row.tree = clock();
+      if (recovered.size === 0) return;
       for (const key of recovered) {
         closing.add(key);
         assemblyStage.set(key, 'apply');
