@@ -135,20 +135,20 @@
 
 | nexus（已合併或設計） | Cordis | rutis | 偏離與理由 | 列 |
 | --- | --- | --- | --- | --- |
-| 六個狀態，加裝載次數 | 同樣六態（`packages/core/src/fiber.ts:90-97`），沒有對外可見的裝載次數 | 六態，每次裝載 generation 加一 | 保留六態與 epoch，採 rutis 的裝載次數；理由是診斷與重試預算要能分「第幾次」 | A1 |
-| epoch 由綁定的 uid 組成，只有綁定實體消失才重載（已合併，#3402） | epoch ＝修訂號加依賴 uid，換手即重載（`fiber.ts:395-424`） | 比對上次依賴的集合，相同就合併、不重載 | 偏離 Cordis：新實體出現不重載；採 rutis 的等值合併 | B2、B13 |
-| 每次 provide 一個 uid；提供者等依賴者卸載完才收（已合併，#3402） | 同（`reflect.ts:202-238`、`fiber.ts:457-491`） | 提供者收掉時綁定先標成移除中，等消費者離開 | 保留；已綁定的消費者留在自己的 uid 上、舊實體 drain；同名在同主體內衝突、別的主體各有一份。反向邊用實體上的 `dependents`，名字到消費者的索引還沒做，`notify_name` 仍掃全部 fiber | B1、B13 |
-| 不做 isolate：擁有者是列的屬性，綁定檢查主體前綴，多個提供者明確接線（已合併，#3402） | `isolate` 換一張服務表，靠 Proxy 查找（`context.ts:65-69`） | 以（鍵、作用域）二元定址，isolate 回子 Ctx（`ctx.rs:254-267`），實例鍵與 scope 標記 | 偏離兩邊：不切表也不標作用域；擁有者是有層級的主體路徑，提供者宣告共享的前綴，消費者與提供者擁有者相同或在前綴底下才綁；多個提供者要明確接線，跨人接線回 `Denied` 並送 `BindingDenied` | B7、B15、B16 |
-| 授權是政策表加宣告式綁定參數，不帶任意檢查回呼、不做 intercept（已合併，#3407） | `Service.check` 以消費者身分跑回呼（`service.ts:6-37`）；`intercept` 沿父 ctx 鏈合併設定（`context.ts:71-77`） | check 閘門與 interceptor 在 0.19.0 都移除 | 偏離 Cordis：誰能取用由宿主的政策表決定，範圍隨呼叫交給提供者 | B3、B4 |
-| 子插件不繼承父的能力，委派只能縮小（已合併，#3407） | `extend` 以原型派生 ctx（`context.ts:55-63`） | 沒有原型派生 | 偏離 Cordis：子只拿父明確給的，父的綁定沒了一併失效 | B6 |
-| 封住主體前綴：授權立刻過期、拒新登記、不能解開（已合併，#3407） | 只有 dispose，收掉後同一個 ctx 仍可再掛插件 | 永久關閉子樹（`fiber.rs:1718-1724`） | 採 rutis，改成按主體前綴：登出或停用帳號一次撤掉那個人的列與授權 | B17 |
+| 六個狀態，加裝載次數 | 同樣六態（`references/cordis/packages/core/src/fiber.ts:90-97`），沒有對外可見的裝載次數 | 六態，每次裝載 generation 加一 | 保留六態與 epoch，採 rutis 的裝載次數；理由是診斷與重試預算要能分「第幾次」 | A1 |
+| epoch 由綁定的 uid 組成，只有綁定實體消失才重載（已合併，#3402） | epoch ＝修訂號加依賴 uid，換手即重載（`references/cordis/packages/core/src/fiber.ts:395-424`） | 比對上次依賴的集合，相同就合併、不重載 | 偏離 Cordis：新實體出現不重載；採 rutis 的等值合併 | B2、B13 |
+| 每次 provide 一個 uid；提供者等依賴者卸載完才收（已合併，#3402） | 同（`references/cordis/packages/core/src/reflect.ts:202-238`、`references/cordis/packages/core/src/fiber.ts:457-491`） | 提供者收掉時綁定先標成移除中，等消費者離開 | 保留；已綁定的消費者留在自己的 uid 上、舊實體 drain；同名在同主體內衝突、別的主體各有一份。反向邊用實體上的 `dependents`，名字到消費者的索引還沒做，`notify_name` 仍掃全部 fiber | B1、B13 |
+| 不做 isolate：擁有者是列的屬性，綁定檢查主體前綴，多個提供者明確接線（已合併，#3402） | `isolate` 換一張服務表，靠 Proxy 查找（`references/cordis/packages/core/src/context.ts:65-69`） | 以（鍵、作用域）二元定址，isolate 回子 Ctx（`references/rutis/crates/rutis/src/ctx.rs:254-267`），實例鍵與 scope 標記 | 偏離兩邊：不切表也不標作用域；擁有者是有層級的主體路徑，提供者宣告共享的前綴，消費者與提供者擁有者相同或在前綴底下才綁；多個提供者要明確接線，跨人接線回 `Denied` 並送 `BindingDenied` | B7、B15、B16 |
+| 授權是政策表加宣告式綁定參數，不帶任意檢查回呼、不做 intercept（已合併，#3407） | `Service.check` 以消費者身分跑回呼（`references/cordis/packages/core/src/service.ts:6-37`）；`intercept` 沿父 ctx 鏈合併設定（`references/cordis/packages/core/src/context.ts:71-77`） | check 閘門與 interceptor 在 0.19.0 都移除 | 偏離 Cordis：誰能取用由宿主的政策表決定，範圍隨呼叫交給提供者 | B3、B4 |
+| 子插件不繼承父的能力，委派只能縮小（已合併，#3407） | `extend` 以原型派生 ctx（`references/cordis/packages/core/src/context.ts:55-63`） | 沒有原型派生 | 偏離 Cordis：子只拿父明確給的，父的綁定沒了一併失效 | B6 |
+| 封住主體前綴：授權立刻過期、拒新登記、不能解開（已合併，#3407） | 只有 dispose，收掉後同一個 ctx 仍可再掛插件 | 永久關閉子樹（`references/rutis/crates/rutis/src/fiber.rs:1718-1724`） | 採 rutis，改成按主體前綴：登出或停用帳號一次撤掉那個人的列與授權 | B17 |
 | `inject` 宣告改在 manifest，鍵是介面 id＋版本 | 插件帶 inject、provide 欄位，依賴是執行期字串 | 單一 trait，依賴在編譯期由型別推出 | 偏離：用 manifest codegen 讓兩種語言共用一份來源，取 rutis 的編譯期檢查，不取它的 trait | B9、B10 |
 | 單一入口提交期望樹 | restart、update（可否決）、dispose | restart、update、set_config、shutdown | 偏離：收成一個入口，候選與舊版並存、健康才切換；不給 set_config | A14 |
-| 葉子執行器：指令與回報帶世代號與序號，過時的丟棄（已合併） | 沒有跨行程的執行器：fiber 與插件同在一個行程，轉換靠每個 fiber 的 promise 串接（`fiber.ts:408-491`） | 每個 fiber 一個 driver 任務與意圖佇列，同行程（`fiber.rs:250-262`、`fiber.rs:1198`） | 偏離兩邊：整棵樹只有一台收斂迴圈在 Rust，葉子是另一個行程、只執行；回報走會重排、重送的橋，所以要帶號才擋得住過時的 | A10 |
-| 換世代是一次原子的撤除，之後沒有東西指向舊世代（已合併） | 單行程，fiber 卸載即撤（無對應物） | 行程離開就撤它投影的每個槽，事件樞紐撤該工作階段的監聽者（`projection.rs:300-367`、`hub.rs:295-320`） | 採 rutis 的方向，改成一個原子操作：內核先清各列的期望與排著的指令，再把葉子擁有的 fiber 一次卸掉；同一個 fiber（編號與明確接線）在新世代重新 apply；在補新葉之前完成 | C21 |
-| 新葉子的世代號與一次性憑證，握手時核對（已合併） | 沒有 | 協定版本與工作階段握手（`session/rpc.rs:2268-2311`）；對照表沒有一次性憑證的做法 | 偏離：憑證每個世代一把、用過一次就作廢；放在橋上的 `begin` 呼叫，不放進 `hello` 框，所以不動橋的協定版本與向量檔 | C19、C20 |
-| 逾時不理會就殺葉子（已合併；`AbortSignal` 在 TS 那側還沒做） | 沒有 token，await 之後比對 epoch，變了就丟結果、不記失敗（`fiber.ts:433-445`） | 每次裝載新建取消 token，協作式（`fiber.rs:642-646`、`fiber.rs:964-970`） | 偏離：被取代不發取消指令，等回報；逾時請求殺葉子，是同行程的兩邊做不到的硬取消 | A5 |
-| 子 fiber 是父的 effect | 同（`fiber.ts:176-205`） | 帶 `Mount` 來源標記 | 採 rutis 的來源標記 | A4 |
+| 葉子執行器：指令與回報帶世代號與序號，過時的丟棄（已合併） | 沒有跨行程的執行器：fiber 與插件同在一個行程，轉換靠每個 fiber 的 promise 串接（`references/cordis/packages/core/src/fiber.ts:408-491`） | 每個 fiber 一個 driver 任務與意圖佇列，同行程（`references/rutis/crates/rutis/src/fiber.rs:250-262`、`references/rutis/crates/rutis/src/fiber.rs:1198`） | 偏離兩邊：整棵樹只有一台收斂迴圈在 Rust，葉子是另一個行程、只執行；回報走會重排、重送的橋，所以要帶號才擋得住過時的 | A10 |
+| 換世代是一次原子的撤除，之後沒有東西指向舊世代（已合併） | 單行程，fiber 卸載即撤（無對應物） | 行程離開就撤它投影的每個槽，事件樞紐撤該工作階段的監聽者（`references/rutis/crates/rutis-bridge/src/runtime/projection.rs:300-367`、`references/rutis/crates/rutis-bridge/src/events/hub.rs:295-320`） | 採 rutis 的方向，改成一個原子操作：內核先清各列的期望與排著的指令，再把葉子擁有的 fiber 一次卸掉；同一個 fiber（編號與明確接線）在新世代重新 apply；在補新葉之前完成 | C21 |
+| 新葉子的世代號與一次性憑證，握手時核對（已合併） | 沒有 | 協定版本與工作階段握手（`references/rutis/crates/rutis-bridge/src/session/rpc.rs:2268-2311`）；對照表沒有一次性憑證的做法 | 偏離：憑證每個世代一把、用過一次就作廢；放在橋上的 `begin` 呼叫，不放進 `hello` 框，所以不動橋的協定版本與向量檔 | C19、C20 |
+| 逾時不理會就殺葉子（已合併；`AbortSignal` 在 TS 那側還沒做） | 沒有 token，await 之後比對 epoch，變了就丟結果、不記失敗（`references/cordis/packages/core/src/fiber.ts:433-445`） | 每次裝載新建取消 token，協作式（`references/rutis/crates/rutis/src/fiber.rs:642-646`、`references/rutis/crates/rutis/src/fiber.rs:964-970`） | 偏離：被取代不發取消指令，等回報；逾時請求殺葉子，是同行程的兩邊做不到的硬取消 | A5 |
+| 子 fiber 是父的 effect | 同（`references/cordis/packages/core/src/fiber.ts:176-205`） | 帶 `Mount` 來源標記 | 採 rutis 的來源標記 | A4 |
 | 計時器是 effect | 獨立 timer 套件 | 沒有 | 保留，葉子補同語意 | A6 |
 | 逐個 listener 隔離，失敗記 `ListenerFailed` | emit 不接錯：一個丟錯傳回發的一方、後面的不跑 | 失敗送 error sink，不回給 emit | 採 rutis；這也是今天內核已有的行為 | A8 |
 | 事件派發模式先做 emit、serial、waterfall，固定在事件型別上（已合併） | 五種，呼叫的人挑 | 可序列化的五模式 | 偏離：不留跨行程同步；事件值是行程內的 Rust 型別 | C1、C2 |
@@ -156,8 +156,8 @@
 | 訂閱寫在 manifest，是綁定圖的邊 | 監聽者是 effect | 以內部 effect 登記，附描述 | 偏離：訂閱在 manifest 是為了讓內核能在載入時接線、前綴篩選由內核強制 | C3 |
 | 只增的綁定圖事件紀錄 | 只靠 logger 與事件 | 結構化診斷，依賴狀態分類，等太久發事件 | 採 rutis 並加「只增、即儲存」 | B19、C14 |
 | 熱換：不就地換，換版後新對話用新版 | 三段式 HMR | dylib 從不卸載，dev 輪詢重載 | 偏離：兩邊都是就地換；nexus 要跑完才過期 | A9 |
-| 每個內核一份重試預算（組合行程裡就是每條對話一份），內核重載用它，插件可經 `Cx::retry_budget` 取同一份（已合併；還沒有插件接上） | 沒有預算 | 行程監督以指數退避重起，時間窗內有次數上限（`crates/rutis-host/src/restart.rs:20-34`）；各處自己數 | 採 rutis 的數字（1 秒起加倍到 30 秒、5 分鐘 5 次、穩定 60 秒歸零），內核這邊集中成一份，監督行程的退避還沒改用；內核只數次數，不照退避時間延後 apply | A16 |
-| 失敗記輸入指紋並計次（已合併） | 失敗停到 update（`packages/core/src/fiber.ts:408-424`） | 依賴集合變了就自動重試（`crates/rutis/src/fiber.rs:822-864`） | 指紋是插件宣告、設定加依賴的提供者列與它的設定，用來辨認同一個失敗；指紋變了才自動重試還沒做，失敗的列仍不自己重來 | A13 |
+| 每個內核一份重試預算（組合行程裡就是每條對話一份），內核重載用它，插件可經 `Cx::retry_budget` 取同一份（已合併；還沒有插件接上） | 沒有預算 | 行程監督以指數退避重起，時間窗內有次數上限（`references/rutis/crates/rutis-host/src/restart.rs:20-34`）；各處自己數 | 採 rutis 的數字（1 秒起加倍到 30 秒、5 分鐘 5 次、穩定 60 秒歸零），內核這邊集中成一份，監督行程的退避還沒改用；內核只數次數，不照退避時間延後 apply | A16 |
+| 失敗記輸入指紋並計次（已合併） | 失敗停到 update（`references/cordis/packages/core/src/fiber.ts:408-424`） | 依賴集合變了就自動重試（`references/rutis/crates/rutis/src/fiber.rs:822-864`） | 指紋是插件宣告、設定加依賴的提供者列與它的設定，用來辨認同一個失敗；指紋變了才自動重試還沒做，失敗的列仍不自己重來 | A13 |
 | 崩潰：abort 加監督行程重起，重建 | JS 例外變成 Failed | 接住 panic，fiber 進 Failed | 偏離 rutis：不做 `catch_unwind` | A12 |
 | 驗證：確定性模擬為主，TLA+ 只留一小段 | 單執行緒、無形式驗證 | 多執行緒，shuttle 與 TLA+ | 偏離：nexus 內核單執行緒，模擬就夠 | A15 |
 
