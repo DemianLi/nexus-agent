@@ -4,6 +4,9 @@
 
 看得到的範圍是 `CONFIGS` 那四種組態，在跑這支的平台上編（CI 是 Linux x86_64 的 gnu）。只在這以外才編的看不到：
 musl、arm64、macOS 的 `cfg`，和同時要兩種組態的條件（例如又是測試又關掉 `debug_assertions`）。相依套件的巨集展開出來的也看不到，編譯器本來就不對它報 `unsafe_code`。
+`lib.rs` 裡，自己寫在相依套件巨集參數裡的 `#[allow(unsafe_code)]` 與 `unsafe` 也看不到：不帶相依，巨集不會展開。
+
+編譯用的是機器上的 `rustc`，不是 `rust-toolchain.toml` 鎖定的版本。
 """
 from __future__ import annotations
 
@@ -17,6 +20,7 @@ from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / 'harness/native/sandbox-spawner/host/src'
@@ -71,8 +75,6 @@ def diagnostics(src: Path, root: str, flags: tuple[str, ...]) -> Seen:
         raise RuntimeError(f'rustc 沒有編：{run.stderr}')
     seen = set()
     for raw in run.stderr.splitlines():
-        if not raw.startswith('{'):
-            continue
         diagnostic = json.loads(raw)
         if diagnostic.get('level') != 'error':
             continue
@@ -261,6 +263,26 @@ class ForbidUnsafe(unittest.TestCase):
         names = {'orphan.rs', 'mcp/sys.rs'}
         errors = self.check(lambda src: [(src / rel).write_text('', encoding='utf-8') for rel in names])
         self.assertEqual({e.split('：')[0] for e in errors}, names)
+
+    def test_the_copy_has_no_toolchain_file(self) -> None:
+        name = 'rust-toolchain.toml'
+        self.assertTrue([folder for folder in SRC.parents if (folder / name).exists()])
+        with TemporaryDirectory() as tmp:
+            src = copy_source(Path(tmp).resolve())
+            self.assertEqual([folder for folder in src.parents if (folder / name).exists()], [])
+
+    def test_a_rustc_that_does_not_run_is_an_error(self) -> None:
+        with TemporaryDirectory() as tmp:
+            fake = Path(tmp) / 'rustc'
+            fake.write_text('#!/bin/sh\necho "error: no toolchain" >&2\nexit 1\n', encoding='utf-8')
+            fake.chmod(0o755)
+            with mock.patch.dict(os.environ, {'PATH': f'{tmp}:{os.environ["PATH"]}'}), self.assertRaises(RuntimeError):
+                self.check()
+
+    def test_only_in_too_narrow_is_red(self) -> None:
+        with mock.patch.dict(ONLY_IN, {'host/test_plugin.rs': ('測試',)}):
+            errors = self.check(configs=('test-hooks',))
+        self.assertEqual(errors, ['host/test_plugin.rs：test-hooks組態編得到，`ONLY_IN` 卻寫編不到'])
 
 
 if __name__ == '__main__':

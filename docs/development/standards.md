@@ -34,7 +34,7 @@
 
 Rust 的每個 `unsafe` 區塊上方寫一則 `// SAFETY:`（冒號用半形，clippy 才認），寫明這一處靠什麼前提成立；前提不同的區塊各寫各的。clippy 的 `undocumented_unsafe_blocks` 擋沒寫的；寫得對不對，和只在非 Linux 編的區塊（CI 的 clippy 看不到）有沒有寫，由審查看。
 
-`nexus-host` 的 `host/src/` 只有 `sys.rs` 准有 `unsafe`，檔內測試也算：`lib.rs` 寫 `#![deny(unsafe_code)]`，`sys` 以外的每個模組與兩個執行檔寫 `forbid(unsafe_code)`，新加的模組也要寫。[`test_rust_forbid_unsafe.py`](../../.github/scripts/test_rust_forbid_unsafe.py) 每次拿編譯器證明擋得住，`lib.rs` 放寬 `sys` 以外的東西也會紅。它只在跑它的平台上編四種組態（出貨的 release、debug、帶 `test-hooks`、測試）；只在 musl、arm64、macOS 才編的，和同時要兩種組態的條件，由審查看。要系統呼叫時先用標準函式庫，沒有的用 `rustix`。兩個都做不到的才放 `harness/native/sandbox-spawner/host/src/sys.rs`（收 SIGTERM、還原 SIGCHLD、`poll` 一批只有號碼的 fd、exec 之前在子行程裡跑的、讀對端身分），對外的函式要是安全的：傳什麼進來都不會出記憶體錯誤。
+`nexus-host` 的 `host/src/` 只有 `sys.rs` 准有 `unsafe`，檔內測試也算：`lib.rs` 寫 `#![deny(unsafe_code)]`，`sys` 以外的每個模組與兩個執行檔寫 `forbid(unsafe_code)`，新加的模組也要寫。[`test_rust_forbid_unsafe.py`](../../.github/scripts/test_rust_forbid_unsafe.py) 每次拿編譯器證明擋得住，`lib.rs` 放寬 `sys` 以外的東西也會紅。它只在跑它的平台上編四種組態（出貨的 release、debug、帶 `test-hooks`、測試）；只在 musl、arm64、macOS 才編的，和同時要兩種組態的條件，由審查看；`lib.rs` 裡寫在相依套件巨集參數裡的 `#[allow(unsafe_code)]` 與 `unsafe` 它也看不到，一樣由審查看。要系統呼叫時先用標準函式庫，沒有的用 `rustix`。兩個都做不到的才放 `harness/native/sandbox-spawner/host/src/sys.rs`（收 SIGTERM、還原 SIGCHLD、`poll` 一批只有號碼的 fd、exec 之前在子行程裡跑的、讀對端身分），對外的函式要是安全的：傳什麼進來都不會出記憶體錯誤。
 
 ## 秘密與環境變數
 

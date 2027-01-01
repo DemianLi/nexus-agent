@@ -398,7 +398,7 @@ at = [
   ".github/scripts/test_rust_forbid_unsafe.py",
 ]
 view = "編譯期禁止"
-goal = "nexus-host 的 src/ 裡，sys 以外有 unsafe 就紅；範圍是 CI 平台（Linux x86_64 gnu）上的四種組態：release、debug、test-hooks、測試。只在 musl、arm64、macOS 才編的，和同時要兩種組態的條件，由審查看"
+goal = "nexus-host 的 src/ 裡，sys 以外有 unsafe 就紅；範圍是 CI 平台（Linux x86_64 gnu）上的四種組態：release、debug、test-hooks、測試。只在 musl、arm64、macOS 才編的，同時要兩種組態的條件，和 lib.rs 裡寫在相依套件巨集參數裡的，由審查看"
 covers = ["FM-I7"]
 canary = [".github/scripts/test_rust_forbid_unsafe.py：sys 以外的每個檔都加一行 unsafe，編譯器要擋下；lib.rs 只准放寬 mod sys 那一處"]
 oracle = "編譯器的 forbid 檢查"
