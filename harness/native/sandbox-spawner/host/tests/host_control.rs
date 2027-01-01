@@ -12,7 +12,9 @@ use nexus_host::host_protocol::{
 };
 use nexus_host::mcp::service::SERVICE;
 use nexus_sandbox_spawner::protocol::frame;
-use nexus_sandbox_spawner::supervisor_protocol::{encode_host_report, HostReport, Role, PROTOCOL_VERSION};
+use nexus_sandbox_spawner::supervisor_protocol::{
+    encode_host_report, HostReport, Role, PROTOCOL_VERSION,
+};
 use serde_json::json;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;

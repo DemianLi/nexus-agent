@@ -931,7 +931,7 @@ enum Verdict {
 
 #[cfg(test)]
 mod tests {
-    use super::Peer;
+    use super::{nothing_left, Peer};
 
     fn stranger(pid: Option<u32>, reason: &str) -> Peer {
         Peer::Stranger {
@@ -943,7 +943,9 @@ mod tests {
     /// 還有沒讀的、或對方還開著，都不能當成沒有了：那樣會直接關線，對方讀不到 `rejected`。
     #[test]
     fn nothing_is_left_only_after_the_end_of_what_was_sent() {
-        use std::io::Write;
+        use std::io::{Read, Write};
+        use std::net::Shutdown;
+        use std::os::unix::net::UnixStream;
         let (ours, mut theirs) = UnixStream::pair().unwrap();
         assert!(!nothing_left(&ours));
         theirs.write_all(b"x").unwrap();

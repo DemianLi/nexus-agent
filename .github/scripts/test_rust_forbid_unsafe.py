@@ -85,7 +85,7 @@ def problems(src: Path) -> list[str]:
 
 
 class ForbidUnsafe(unittest.TestCase):
-    def check(self, edit: Callable[[Path], None] = lambda src: None) -> list[str]:
+    def check(self, edit: Callable[[Path], object] = lambda src: None) -> list[str]:
         with TemporaryDirectory() as tmp:
             src = Path(tmp).resolve() / 'src'
             shutil.copytree(SRC, src)
@@ -109,14 +109,23 @@ class ForbidUnsafe(unittest.TestCase):
             self.assertIn(f'{rel}：{name}組態的編譯器沒有用 {code} 擋下壞樣本', errors)
 
     def test_a_crate_or_module_root_without_the_forbid_is_red(self) -> None:
-        cases = [(f'{module}/mod.rs', '') for module in OWN_ROOT]
-        cases += [('main.rs', ''), ('bin/nexus-composition.rs', '')]
-        cases += [('kernel/mod.rs', f'// {FORBID_ROOT}'), ('kernel/mod.rs', '#![cfg_attr(any(), forbid(unsafe_code))]\n')]
-        for rel, new in cases:
-            with self.subTest(rel=rel, new=new):
-                errors = self.replaced(rel, FORBID_ROOT, new)
-                self.assert_unblocked(errors, rel, 'E0453')
-                self.assertEqual({re.split('[/：]', e)[0] for e in errors}, {rel.split('/')[0]})
+        roots = {*(f'{module}/mod.rs' for module in OWN_ROOT), 'main.rs', 'bin/nexus-composition.rs'}
+
+        def strip(src: Path) -> None:
+            for rel in roots:
+                text = (src / rel).read_text(encoding='utf-8')
+                self.assertEqual(text.count(FORBID_ROOT), 1)
+                (src / rel).write_text(text.replace(FORBID_ROOT, ''), encoding='utf-8')
+
+        errors = self.check(strip)
+        for rel in roots:
+            self.assert_unblocked(errors, rel, 'E0453')
+        self.assertEqual({re.split('[/：]', e)[0] for e in errors}, {rel.split('/')[0] for rel in roots})
+
+    def test_a_forbid_the_compiler_does_not_see_is_red(self) -> None:
+        for new in (f'// {FORBID_ROOT}', '#![cfg_attr(any(), forbid(unsafe_code))]\n'):
+            with self.subTest(new=new):
+                self.assert_unblocked(self.replaced('kernel/mod.rs', FORBID_ROOT, new), 'kernel/mod.rs', 'E0453')
 
     def test_deny_instead_of_forbid_is_red(self) -> None:
         errors = self.replaced('kernel/mod.rs', FORBID_ROOT, DENY)
@@ -139,27 +148,25 @@ class ForbidUnsafe(unittest.TestCase):
         self.assert_unblocked(self.replaced('lib.rs', DENY, ''), 'lib.rs', 'unsafe_code')
 
     def test_loosening_anything_but_sys_in_lib_is_red(self) -> None:
-        line = (SRC / 'lib.rs').read_text(encoding='utf-8').split(ALLOW_SYS)[0].count('\n') + 3
-        body = 'pub fn sneaky() { unsafe {} }\n'
+        first = (SRC / 'lib.rs').read_text(encoding='utf-8').split(ALLOW_SYS)[0].count('\n') + 3
         both = ('出貨', '測試')
-        for new, names in [
-            (f'#[allow(unsafe_code)] {body}', both),
-            (f'#[expect(unsafe_code, dead_code)] {body}', both),
-            (f'#[warn(unsafe_code)] {body}', both),
-            (f'#[allow(unsafe_code, reason = "a (b) c")] {body}', both),
-            (f'#[cfg_attr(all(), allow(unsafe_code))] {body}', both),
-            (f'#[cfg(not(test))] #[allow(unsafe_code)] {body}', ('出貨',)),
-            (f'#[cfg(test)] #[allow(unsafe_code)] {body}', ('測試',)),
-        ]:
-            with self.subTest(new=new):
-                want = [f'lib.rs:{line}：{name}組態裡放寬了 `mod sys;` 以外的東西' for name in names]
-                self.assertEqual(self.replaced('lib.rs', ALLOW_SYS, ALLOW_SYS + new), want)
+        cases = [
+            ('#[allow(unsafe_code)]', both),
+            ('#[expect(unsafe_code, dead_code)]', both),
+            ('#[warn(unsafe_code)]', both),
+            ('#[allow(unsafe_code, reason = "a (b) c")]', both),
+            ('#[cfg_attr(all(), allow(unsafe_code))]', both),
+            ('#[cfg(not(test))] #[allow(unsafe_code)]', ('出貨',)),
+            ('#[cfg(test)] #[allow(unsafe_code)]', ('測試',)),
+        ]
+        added = ''.join(f'{loosen} pub fn sneaky_{n}() {{ unsafe {{}} }}\n' for n, (loosen, _) in enumerate(cases))
+        want = {f'lib.rs:{line}：{name}組態裡放寬了 `mod sys;` 以外的東西' for line, (_, names) in enumerate(cases, start=first) for name in names}
+        self.assertEqual(set(self.replaced('lib.rs', ALLOW_SYS, ALLOW_SYS + added)), want)
 
     def test_a_file_the_compiler_never_reads_is_red(self) -> None:
-        for rel in ('orphan.rs', 'mcp/sys.rs'):
-            with self.subTest(rel=rel):
-                errors = self.check(lambda src: (src / rel).write_text('', encoding='utf-8'))
-                self.assertEqual({e.split('：')[0] for e in errors}, {rel})
+        names = {'orphan.rs', 'mcp/sys.rs'}
+        errors = self.check(lambda src: [(src / rel).write_text('', encoding='utf-8') for rel in names])
+        self.assertEqual({e.split('：')[0] for e in errors}, names)
 
 
 if __name__ == '__main__':
