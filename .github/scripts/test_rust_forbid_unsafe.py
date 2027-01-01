@@ -59,10 +59,9 @@ def copy_source(top: Path) -> Path:
 
 def diagnostics(src: Path, root: str, flags: tuple[str, ...]) -> Seen:
     """拿 `root` 當 crate 根編一次，回每個錯誤的（檔、行、代號）；沒有代號的放訊息。"""
-    kind = () if '--test' in flags or root != 'lib.rs' else ('--crate-type', 'lib')
     with TemporaryDirectory() as out:
         run = subprocess.run(
-            ['rustc', '--edition', '2021', *kind, *flags, '--emit', 'metadata', '--error-format', 'json', '-o', f'{out}/out.rmeta', root],
+            ['rustc', '--edition', '2021', *flags, '--emit', 'metadata', '--error-format', 'json', '-o', f'{out}/out.rmeta', root],
             cwd=src, capture_output=True, text=True, env={**os.environ, 'CARGO_MANIFEST_DIR': str(src.parent)},
         )
     seen = set()
@@ -184,7 +183,9 @@ class ForbidUnsafe(unittest.TestCase):
         self.assertEqual(errors, [f'wake.rs：{name}組態的編譯器沒有用 E0453 擋下壞樣本' for name in CONFIGS if name != '測試'])
 
     def test_lib_without_the_deny_is_red(self) -> None:
-        self.assert_unblocked(self.replaced('lib.rs', DENY, ''), 'lib.rs', 'unsafe_code')
+        for new in ('', '#![warn(unsafe_code)]\n'):
+            with self.subTest(new=new):
+                self.assert_unblocked(self.replaced('lib.rs', DENY, new), 'lib.rs', 'unsafe_code')
 
     def test_loosening_anything_but_sys_in_lib_is_red(self) -> None:
         first = (SRC / 'lib.rs').read_text(encoding='utf-8').split(ALLOW_SYS)[0].count('\n') + 3
