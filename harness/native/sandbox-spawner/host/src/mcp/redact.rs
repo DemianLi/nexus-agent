@@ -61,15 +61,36 @@ impl Redactor {
         }
     }
 
-    /// 錯誤與診斷的文字：所有值都遮。
+    /// 錯誤與診斷的文字：所有值都遮。文字裡已經有的 [`PLACEHOLDER`]（[`Redactor::seal_cut`] 放的）算遮過的一段，
+    /// 短的值打不進它裡面。
     pub fn scrub_text(&self, text: &str) -> String {
-        let all: Vec<&str> = self
-            .everywhere
+        let mut patterns = self.all();
+        patterns.push(PLACEHOLDER);
+        replace_spans(text, &patterns)
+    }
+
+    /// 上游先截短、宿主才拿到的錯誤文字（`text` 的結尾就是切口）：從切口上那個值的開頭起換成 [`PLACEHOLDER`]。
+    /// 只處理切口；其餘完整的值原樣留著，由之後的 [`Redactor::scrub_text`] 遮。
+    /// 要在別的字接到後面之前呼叫，接了就找不到切口。
+    pub fn seal_cut(&self, text: &str) -> String {
+        let all = self.all();
+        let partial = partial_suffix(text.as_bytes(), all.iter().map(|p| p.as_bytes()));
+        if partial == 0 {
+            return text.to_string();
+        }
+        // 切口上的半個值可能疊在一個完整的值上（值的結尾又是自己的開頭）：連那個完整的一起換，不然它剩下的部分就比對不到了。
+        let mut spans = hits(text, &all);
+        spans.push((text.len() - partial, text.len()));
+        let start = merged(spans).last().map_or(text.len(), |&(start, _)| start);
+        format!("{}{PLACEHOLDER}", &text[..start])
+    }
+
+    fn all(&self) -> Vec<&str> {
+        self.everywhere
             .iter()
             .chain(&self.errors_only)
             .map(String::as_str)
-            .collect();
-        replace_spans(text, &all)
+            .collect()
     }
 
     /// 成功結果裡的一段文字：夠長的值遮。
@@ -221,8 +242,20 @@ fn json_escaped(value: &str, upper: bool, ascii: bool) -> String {
     out
 }
 
-/// 找出所有樣式在 `text` 裡的命中區間（同一個樣式自己重疊的也找），合併重疊與相鄰的，每一段換成 [`PLACEHOLDER`]。
-fn replace_spans(text: &str, patterns: &[&str]) -> String {
+/// `text` 的結尾若是某個值的開頭幾個位元組（不是整個值），回最長的那個長度。
+pub(super) fn partial_suffix<'a>(text: &[u8], patterns: impl Iterator<Item = &'a [u8]>) -> usize {
+    patterns
+        .filter_map(|pattern| {
+            (1..pattern.len().min(text.len() + 1))
+                .rev()
+                .find(|&k| text.ends_with(&pattern[..k]))
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// 所有樣式在 `text` 裡的命中區間（同一個樣式自己重疊的也找）。
+fn hits(text: &str, patterns: &[&str]) -> Vec<(usize, usize)> {
     let mut spans: Vec<(usize, usize)> = Vec::new();
     for pattern in patterns.iter().filter(|p| !p.is_empty()) {
         let mut from = 0;
@@ -233,9 +266,11 @@ fn replace_spans(text: &str, patterns: &[&str]) -> String {
             from = start + text[start..].chars().next().map_or(1, char::len_utf8);
         }
     }
-    if spans.is_empty() {
-        return text.to_string();
-    }
+    spans
+}
+
+/// 合併重疊與相鄰的區間，依起點排好。
+pub(super) fn merged(mut spans: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
     spans.sort_unstable();
     let mut merged: Vec<(usize, usize)> = Vec::with_capacity(spans.len());
     for (start, end) in spans {
@@ -244,9 +279,14 @@ fn replace_spans(text: &str, patterns: &[&str]) -> String {
             _ => merged.push((start, end)),
         }
     }
+    merged
+}
+
+/// 所有樣式的命中區間合併之後，每一段換成 [`PLACEHOLDER`]。
+fn replace_spans(text: &str, patterns: &[&str]) -> String {
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
-    for (start, end) in merged {
+    for (start, end) in merged(hits(text, patterns)) {
         out.push_str(&text[at..start]);
         out.push_str(PLACEHOLDER);
         at = end;

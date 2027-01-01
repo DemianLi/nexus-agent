@@ -15,7 +15,7 @@ use tokio::net::unix::pipe::Receiver;
 use tokio::sync::watch;
 
 use super::config::Stdio;
-use super::redact::MIN_VALUE_CODE_POINTS;
+use super::redact::{merged, partial_suffix, MIN_VALUE_CODE_POINTS};
 
 /// 尾段最多幾行。
 pub const MAX_LINES: usize = 20;
@@ -187,7 +187,7 @@ impl State {
 
     fn text(&self) -> String {
         let mut spans = spans(&self.pending, &self.patterns);
-        let partial = partial_suffix(&self.pending, &self.patterns);
+        let partial = partial_suffix(&self.pending, self.patterns.iter().map(Vec::as_slice));
         if partial > 0 {
             spans.push((self.pending.len() - partial, self.pending.len()));
             spans = merged(spans);
@@ -228,31 +228,6 @@ fn spans(text: &[u8], patterns: &[Vec<u8>]) -> Vec<(usize, usize)> {
         }
     }
     merged(found)
-}
-
-fn merged(mut spans: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
-    spans.sort_unstable();
-    let mut out: Vec<(usize, usize)> = Vec::with_capacity(spans.len());
-    for (start, end) in spans {
-        match out.last_mut() {
-            Some(last) if start <= last.1 => last.1 = last.1.max(end),
-            _ => out.push((start, end)),
-        }
-    }
-    out
-}
-
-/// `text` 的結尾若是某個值的開頭幾個位元組（不是整個值），回最長的那個長度。
-fn partial_suffix(text: &[u8], patterns: &[Vec<u8>]) -> usize {
-    patterns
-        .iter()
-        .filter_map(|pattern| {
-            (1..pattern.len().min(text.len() + 1))
-                .rev()
-                .find(|&k| text.ends_with(&pattern[..k]))
-        })
-        .max()
-        .unwrap_or(0)
 }
 
 fn mask(text: &[u8], spans: &[(usize, usize)]) -> Vec<u8> {

@@ -369,6 +369,8 @@ HTTP 非 2xx 的主體另有 64 KiB 的上限，由 rmcp 固定。超過時照 r
 | instructions | `Shared::redact_text` |
 | 錯誤 | `Shared::scrub` |
 
+rmcp 解不開 2xx 的 JSON 回應時，只把主體的前 256 個位元組放進錯誤，切口上可能是半個憑證。包住 rmcp 客戶端的那一層先把切口上的開頭換成 `[redacted]`，其餘的照上表遮。主體到 253 個位元組就當成可能截過；別種錯誤的主體不截，也不動。
+
 物件的鍵、工具的 `name`、值是字串的 `uri` 和 `uriTemplate` 不遮，遮了就叫不動。規則見[受管憑證檔](credentials-file.md)的〈MCP 憑證值的遮蔽〉。
 
 ## 設定
@@ -711,7 +713,12 @@ CLI 的組合模式帶 `--live` 時，`parentEnv` 包含兩層 `.env` 的值，�
 | 短的 query 值 | 在錯誤裡會遮 | 不到 8 個字的不收 |
 | resources 的錯誤 | 會遮 | 還沒遮 |
 
-宿主每一條錯誤出口是不是都遮過，沒有逐條量過。
+宿主的錯誤出口用會回顯假憑證的 server 和代理量過下面這些，測試在 `host/tests/mcp_redact_exits.rs`、`host.rs`、`mcp.rs` 和 `mcp_stdio.rs`：
+
+- HTTP 和 stdio 的握手、列工具、呼叫失敗，與連線逾時：`open`、`probe`、`call` 的錯誤，和 `connection attempt failed` 那行日誌。
+- 代理把自己的帳密寫進回應。
+- stdio 的 stderr 尾段。
+- 宿主自己組的句子（設定、憑證檔、插件清單或核准檔壞了，參數不合，監督者的進度）：只帶欄位、名字、路徑和編號。
 
 選「在同一份上重起」的理由見 [ADR 0009](../adr/0009-mcp-open-conversations-recover.md)。
 
