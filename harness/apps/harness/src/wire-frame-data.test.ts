@@ -111,6 +111,10 @@ describe('lifecycleDataOf', () => {
 });
 
 describe('interruptPayloadOf', () => {
+  it('沒有 kind 的認不得酬載：連 kind 這一格都不帶', () => {
+    expect(interruptPayloadOf({ other: 1 })).toStrictEqual({});
+  });
+
   it('結果不明：完整的原樣通過、多的欄位剝掉；不合的只留 kind，不逐筆挑掉壞的', () => {
     const call = { log: 'root', seq: 9, callId: 'c', tool: 't', arguments: '{}' };
     const full = {

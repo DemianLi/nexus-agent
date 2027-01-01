@@ -86,7 +86,15 @@ function consequences(item: UnknownOutcomeItem, currentTool: string): string[] {
   ];
 }
 
-function Call({ tool, args, truncated }: { tool: string; args: string; truncated?: boolean }) {
+function Call({
+  tool,
+  args,
+  truncated,
+}: {
+  tool: string;
+  args: string;
+  truncated: boolean | undefined;
+}) {
   return (
     <>
       <code className="w-fit font-mono font-medium text-tip wrap-anywhere">{tool}</code>
@@ -113,11 +121,7 @@ function Old({ item }: { item: UnknownOutcomeItem }) {
           .filter((part) => part !== undefined)
           .join('・')}
       </p>
-      <Call
-        tool={item.tool}
-        args={item.arguments}
-        {...(item.argumentsTruncated === undefined ? {} : { truncated: item.argumentsTruncated })}
-      />
+      <Call tool={item.tool} args={item.arguments} truncated={item.argumentsTruncated} />
     </>
   );
 }
@@ -237,14 +241,13 @@ export function UnknownOutcomeCard({
           <Call
             tool={pending.current.tool}
             args={pending.current.arguments}
-            {...(pending.current.argumentsTruncated === undefined
-              ? {}
-              : { truncated: pending.current.argumentsTruncated })}
+            truncated={pending.current.argumentsTruncated}
           />
         </section>
       </Surface>
-      {(elsewhere !== undefined || sending || error !== undefined) && (
-        <div className="px-3 pt-2 text-body">
+      {/* 「已經有人答了」只在送出中或失敗時看得到：收下的那一次卡就收掉了。 */}
+      {(sending || error !== undefined) && (
+        <div className="px-3 pt-2 text-body" data-testid="unknown-status">
           {elsewhere !== undefined && <p>{elsewhere}</p>}
           {sending && <p>送出中…</p>}
           {error !== undefined && (

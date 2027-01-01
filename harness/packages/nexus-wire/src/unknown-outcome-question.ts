@@ -60,8 +60,7 @@ const loosePayload = unknownOutcomePayloadSchema(z.object as unknown as typeof z
 
 /** 寬鬆地讀一份酬載：多的欄位剝掉，欄位不合回 `undefined`。給前台的欄位白名單用。 */
 export function readUnknownOutcomePayload(value: unknown): UnknownOutcomePayload | undefined {
-  const parsed = loosePayload.safeParse(value);
-  return parsed.success ? parsed.data : undefined;
+  return loosePayload.safeParse(value).data;
 }
 
 export type UnknownOutcomePayload = z.infer<ReturnType<typeof unknownOutcomePayloadSchema>>;

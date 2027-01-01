@@ -106,3 +106,25 @@ describe('上一次的結果不明', () => {
     });
   });
 });
+
+describe('核准的子代理稱呼', () => {
+  const pending = {
+    kind: 'approval',
+    interruptId: 'a',
+    namespace: [],
+    actions: [{ name: 'alpha' }],
+    allowedDecisions: ['approve'],
+  } as const;
+  const position = { index: 0, total: 1 };
+
+  it('有才寫；沒有的話名稱列連這一格都沒有', () => {
+    expect(pendingLabel(pending, position, '子代理')).toBe('等待核准：alpha（子代理要的）');
+    expect(pendingLabel(pending, position)).toBe('等待核准：alpha');
+    expect(pendingHead(pending, position)).toStrictEqual({
+      kind: '等待核准',
+      tools: [{ text: 'alpha', code: true }],
+      position: '',
+    });
+    expect(pendingHead(pending, position, '子代理')).toMatchObject({ asker: '子代理' });
+  });
+});

@@ -39,6 +39,17 @@ describe('readUnknownOutcomePayload', () => {
     ['讀不到的那一份 seq 不是 0', { ...FULL, items: [{ log: 's', seq: 1, unreadable: true }] }],
     ['時間超出日期範圍', { ...FULL, items: [{ ...ITEM, time: 1e20 }] }],
     ['時間剛超過日期上限', { ...FULL, items: [{ ...ITEM, time: 8.64e15 + 1 }] }],
+    ['眼前這筆少了 log', { ...FULL, current: { ...CALL, log: undefined } }],
+    ['眼前這筆少了 seq', { ...FULL, current: { ...CALL, seq: undefined } }],
+    ['眼前這筆少了參數', { ...FULL, current: { ...CALL, arguments: undefined } }],
+    ['讀得到的那一筆少了 log', { ...FULL, items: [{ ...ITEM, log: undefined }] }],
+    ['讀得到的那一筆少了 seq', { ...FULL, items: [{ ...ITEM, seq: undefined }] }],
+    ['讀不到的那一份少了 log', { ...FULL, items: [{ seq: 0, unreadable: true }] }],
+    ['讀不到的那一份少了 seq', { ...FULL, items: [{ log: 's', unreadable: true }] }],
+    ['只有編號、沒說讀不到', { ...FULL, items: [{ log: 's', seq: 0 }] }],
+    ['少了 kind', { ...FULL, kind: undefined }],
+    ['時間是負的', { ...FULL, items: [{ ...ITEM, time: -1 }] }],
+    ['時間是小數', { ...FULL, items: [{ ...ITEM, time: 1.5 }] }],
     ['seq 是小數', { ...FULL, items: [{ ...ITEM, seq: 1.5 }] }],
     ['少了呼叫編號', { ...FULL, items: [{ ...ITEM, callId: undefined }] }],
     ['seq 是負的', { ...FULL, items: [{ ...ITEM, seq: -1 }] }],
@@ -78,6 +89,16 @@ describe('折疊', () => {
       },
     ]);
     expect(appendAnswers(asked, 'i', [])).toBe(asked);
+  });
+
+  it('收掉一張、還有別張：照舊等人', () => {
+    const two = {
+      ...asked,
+      pendings: [...asked.pendings, { ...asked.pendings[0]!, interruptId: 'j' }],
+    };
+    const settled = settleUnknownOutcome(two, 'i', 'q');
+    expect(settled.pendings).toHaveLength(1);
+    expect(settled.status).toBe('awaiting-input');
   });
 
   it('收卡要中斷 id 與問題編號都對', () => {

@@ -243,7 +243,10 @@ describe('「上一次的結果不明」的面板', () => {
   });
 
   it('別人答過而重送又被擋：不再送第三次，卡留著並說明', async () => {
-    const { panel, calls } = await open([unknownFrame()], () => elsewhere(['done']));
+    // 第三次起收下：重送沒有上限的話，次數斷言會紅，而不是卡住。
+    const { panel, calls } = await open([unknownFrame()], (call) =>
+      call < 3 ? elsewhere(['done']) : OK,
+    );
     await act(async () => {
       fireEvent.click(button(panel, '再做一次'));
     });
@@ -592,5 +595,66 @@ describe('「上一次的結果不明」的面板', () => {
     expect(panel.textContent).not.toContain('已經有人答了');
     expect(within(panel).queryByRole('alert')).toBeNull();
     expect(panel.textContent).toContain('送出中');
+  });
+
+  it('一筆的標題不帶序號；打勾只畫在選過的那一顆', async () => {
+    const { panel } = await open([unknownFrame()], () => new Promise<Reply>(() => {}));
+    expect(panel.textContent).toContain('上一次：結果不明');
+    expect(within(panel).queryByTestId('unknown-status')).toBeNull();
+    fireEvent.click(button(panel, '再做一次'));
+    expect(button(panel, '再做一次').querySelector('svg')).not.toBeNull();
+    expect(button(panel, '停在這裡').querySelector('svg')).toBeNull();
+    const status = within(panel).getByTestId('unknown-status');
+    expect([...status.querySelectorAll('p')].map((p) => p.textContent)).toEqual(['送出中…']);
+  });
+
+  it('送出失敗時狀態區只有那一句，不留空段落', async () => {
+    const { panel } = await open([unknownFrame()], () => {
+      throw new Error('斷了');
+    });
+    await act(async () => {
+      fireEvent.click(button(panel, '再做一次'));
+    });
+    const status = within(panel).getByTestId('unknown-status');
+    expect([...status.querySelectorAll('p')].map((p) => p.textContent)).toEqual(['沒送出去：斷了']);
+  });
+
+  it('拋出的不是 Error 也照寫原因', async () => {
+    const { panel } = await open([unknownFrame()], () => {
+      throw '代理斷線';
+    });
+    await act(async () => {
+      fireEvent.click(button(panel, '再做一次'));
+    });
+    expect(within(panel).getByRole('alert').textContent).toBe('沒送出去：代理斷線');
+  });
+
+  it('讀不到、又沒有子代理名的那一筆：只有固定那一句與後果，沒有空的一行', async () => {
+    const { panel } = await open([unknownFrame([{ log: 's', seq: 0, unreadable: true }])]);
+    const item = within(panel).getByTestId('unknown-item');
+    expect([...item.children].map((child) => child.tagName)).toEqual(['H3', 'P']);
+  });
+
+  it.each([
+    ['核准', 'int-a', 'int-b'],
+    ['結果不明（同一題、另一顆中斷）', 'int-a', 'int-b'],
+  ])('%s換成另一顆中斷：換一張卡', async (name, first, second) => {
+    const make = (id: string): Event =>
+      name === '核准'
+        ? approvalFrame([{ name: 'edit_file', allowed: ['approve'] }], id)
+        : unknownFrame([OLD], { interruptId: id });
+    const label = name === '核准' ? '等待核准：edit_file' : LABEL;
+    const made = fakeClient([make(first)]);
+    render(<App client={made.client} />);
+    const panel = await findPanel(label);
+    await act(async () => {
+      made.downlink.push(made.opened[0]!, [
+        frame('lifecycle', [], { event: 'running', graph_name: 'root' }),
+        { ...make(second), seq: 2_000_000 } as Event,
+      ]);
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('region', { name: label })).not.toBe(panel);
+    }, PANEL_WAIT);
   });
 });
