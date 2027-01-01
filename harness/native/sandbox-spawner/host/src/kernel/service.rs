@@ -59,7 +59,7 @@ impl fmt::Display for ServiceKey {
 /// 插件對一個服務的依賴宣告。`range` 是 `None` 就不限版本。有寫範圍（`"*"` 也算）時，沒有版本的提供者一律不符合。
 ///
 /// `optional` 是選配依賴：綁不到也照常 apply（[`super::Cx::unbound`] 列得出它）；之後出現綁得上的提供者，epoch 變了就重載接上，
-/// 綁著的提供者失效也一樣重載。必填的（預設）綁不到就停在等待。
+/// 綁著的提供者失效也一樣重載。接上會繞成一圈的不接（[`super::cuts`]）。必填的（預設）綁不到就停在等待。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Inject {
     pub name: Cow<'static, str>,
@@ -67,6 +67,8 @@ pub struct Inject {
     pub optional: bool,
     /// 宣告了 `provider: host`：這個依賴由宿主提供的介面（組合行程的 `HOST_SERVICES`），不是樹上別的列。
     pub host: bool,
+    /// 接上會繞成一圈，所以不接；只有 [`super::cuts`] 標它。
+    pub(super) cut: bool,
 }
 
 impl Inject {
@@ -76,6 +78,7 @@ impl Inject {
             range: None,
             optional: false,
             host: false,
+            cut: false,
         }
     }
 
@@ -95,6 +98,7 @@ impl Inject {
             range,
             optional: false,
             host: false,
+            cut: false,
         }
     }
 
@@ -104,6 +108,7 @@ impl Inject {
             range: Some(range),
             optional: false,
             host: false,
+            cut: false,
         }
     }
 }
@@ -235,8 +240,8 @@ impl Store {
         self.impls.values()
     }
 
-    pub fn iter_mut(&mut self) -> impl Iterator<Item = (u64, &mut Impl)> {
-        self.impls.iter_mut().map(|(&uid, imp)| (uid, imp))
+    pub fn iter(&self) -> impl Iterator<Item = (u64, &Impl)> {
+        self.impls.iter().map(|(&uid, imp)| (uid, imp))
     }
 }
 

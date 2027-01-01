@@ -9,7 +9,7 @@
 #
 # `at` 與 `canary` 的每一項是「檔案路徑：說明」，路徑從 repo 根目錄算。
 #
-# 規則（[[rule]]）描述的是現況文件與程式碼各自斷言什麼。設計（docs/design/）與決策（docs/adr/）寫的是當時，不寫進規則。
+# 規則（[[rule]]）描述的是現況文件與程式碼各自斷言什麼。設計（docs/design/）與決策（docs/adr/）寫的是當時，不寫進規則；決策後面的「偏離」寫的是現況，可以寫進規則。
 
 [meta]
 title = "nexus-agent Rust 核心底座的護欄"
@@ -309,6 +309,17 @@ covers = ["FM-I5"]
 canary = ["harness/native/sandbox-spawner/host/tests/kernel_permission_sim.rs：a_delegation_that_may_widen_breaks_i6"]
 oracle = "不變量 I6、I7"
 
+[[guardrail]]
+id = "G-config-why"
+status = "已建"
+desc = "Rust 設定檔的必備規則還在，而且每條旁邊有理由"
+at = [".github/scripts/check_rust_config_reasons.py"]
+view = "設定理由"
+goal = "沒有人在不知道理由時拿掉一條規則"
+covers = ["FM-G2"]
+canary = [".github/scripts/test_check_rust_config_reasons.py"]
+oracle = "測試裡手寫的必備清單"
+
 # ─────────────────────────────────────────────
 # 計畫中的護欄：擋不可撤銷後果的，優先做
 # ─────────────────────────────────────────────
@@ -453,23 +464,6 @@ covers = ["FM-E1"]
 canary = ["含 ^ 版本範圍的 Cargo.toml 樣本"]
 oracle = "Cargo.toml 的版本寫法"
 
-[[guardrail]]
-id = "G-config-why"
-status = "計畫"
-issue = "#4327"
-due = "發布前"
-desc = "Rust 規則只存在於設定檔，每條旁邊一行理由；standard-check 檢查每條都有理由"
-at = [
-  "harness/native/sandbox-spawner/host/clippy.toml",
-  "harness/native/sandbox-spawner/Cargo.toml：lints",
-  "deny.toml（還沒有）",
-]
-view = "設定理由"
-goal = "沒有人在不知道理由時拿掉一條規則"
-covers = ["FM-G2"]
-canary = ["沒有理由註解的 clippy 設定樣本"]
-oracle = "設定檔中的理由註解"
-
 # ─────────────────────────────────────────────
 # 計畫中的護欄：後果可撤銷，用日期
 # ─────────────────────────────────────────────
@@ -516,33 +510,16 @@ oracle = "程式符號"
 
 [[guardrail]]
 id = "G-ref-pin"
-status = "計畫"
-issue = "#4331"
-due = "2027-02-15"
-desc = "參考實作清單固定 Cordis 與 rutis 的 commit SHA；CI 取得那個版本，檢查每一處引用的檔案與符號存在"
-at = [
-  "tools/standard-check/src/lib.rs",
-  "參考實作清單（還沒有）",
-]
+status = "已建"
+desc = "引用 Cordis、rutis 的檔案與行號在固定的版本裡存在；用進版控的索引離線查"
+at = [".github/scripts/check_reference_citations.py"]
 view = "引用檢查"
 goal = "對參考實作的引用可以驗證"
 covers = ["FM-D2"]
-oracle = "固定 SHA 的參考實作原始碼"
-
-[[guardrail]]
-id = "G-deviation-inline"
-status = "計畫"
-issue = "#4332"
-due = "2027-02-15"
-desc = "偏離寫在決策那一列（K16 寫指紋含程式版本，實作不含，還沒加註）；求解器把「決策加偏離宣告」當一條規則"
-at = [
-  "docs/design/plugin-contract-and-kernel.md",
-  "tools/standard-check/src/lib.rs",
+canary = [
+  ".github/scripts/test_check_reference_citations.py：test_rejected_docs、test_rejected_index",
 ]
-view = "偏離登記"
-goal = "決策與實作的偏離有登記"
-covers = ["FM-D3"]
-oracle = "決策文件中的偏離宣告"
+oracle = "從固定 SHA 的原始碼產生的索引 docs/ownership/reference-files.json"
 
 [[guardrail]]
 id = "G-ci-test-presence"
@@ -641,6 +618,11 @@ enforced_by = "審查"
 id = "REQ-docs-by-kind"
 desc = "文件照 docs/layout.json 的種類寫：現況文件只寫現況，決策寫 ADR"
 enforced_by = "check_docs_layout.py 看位置與格式；內容由審查"
+
+[[requirement]]
+id = "REQ-deviation-inline"
+desc = "PR 的實作跟 docs/design/ 的決策不同時，同一張 PR 在那條決策後面寫「偏離：差在哪、為什麼」"
+enforced_by = "審查"
 
 # ─────────────────────────────────────────────
 # 原條文的去向
@@ -774,7 +756,7 @@ maps_to = ["REQ-two-views"]
 [[clause]]
 id = "rutis:Q9"
 desc = "變更流程"
-maps_to = ["G-deviation-inline", "REQ-repro-first", "REQ-docs-by-kind"]
+maps_to = ["REQ-deviation-inline", "REQ-repro-first", "REQ-docs-by-kind"]
 
 # ─────────────────────────────────────────────
 # 文件與程式碼現在各自斷言什麼
@@ -864,6 +846,12 @@ clauses = ["!fingerprint_has_version"]
 id = "R-ks-fingerprint"
 desc = "kernel-semantics：指紋不含程式版本"
 at = "docs/internals/kernel-semantics.md 第 13 節"
+clauses = ["!fingerprint_has_version"]
+
+[[rule]]
+id = "R-K16-deviation"
+desc = "K16 的偏離：實作的指紋不含程式版本"
+at = "docs/design/plugin-contract-and-kernel.md 的 K16"
 clauses = ["!fingerprint_has_version"]
 
 [[rule]]

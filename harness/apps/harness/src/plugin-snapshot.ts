@@ -46,7 +46,9 @@
  *
  * - `version`：那一份宣告（列 id、模組名、設定）的帶鍵雜湊，`hmac-sha256:` 加 16 個十六進位字元，**同
  *   `config-hash-key.json` 那把鍵與 `configHash` 的寫法**（`session-header-metadata.ts`）。不含設定值；設定改了又改回來
- *   是同一版。
+ *   是同一版。組合模式的 MCP 列不拿網址去算，見 `plugin-live-versions.ts` 的 `mcpVariantSignature`，
+ *   所以上一句對它不成立，新舊只看 `current`：前台重起後，還沒認出來的舊對話各自一個代號，同一份設定會列成好幾版，
+ *   代號之後不用再重起也會換（`thread-plugin-list.ts` 的 `publishFromFront`）。
  * - `current`：「下一條新 thread 會拿到的就是這一版」——**寫這份快照當下**清單上那一列的那一版，**而且那一列在已儲存的
  *   那份上是掛上的**。停用的、或掉了而且不會重試的列，沒有任何一版是 current（要找「還握著一列已停用設定的 thread」，
  *   就是找 `current` 為 `false` 的）。**跟 `saved` 同一個時間點**：寫入口改設定不會重寫快照（快照只有 serve 一個寫者；
@@ -79,9 +81,11 @@ import type { PluginEntry } from '@nexus/core';
 import { writeAtomic } from './atomic-file.js';
 import { MCP_PLUGIN_NAME } from './host-mcp-servers.js';
 import { resolveHarnessHome } from './harness-home.js';
+import { mcpDeclarationDigest } from './plugin-config.js';
 import type { ConfigEntry, LayerReport, StartupDrop } from './plugin-config.js';
 import { classOfRow, STARTUP_READERS } from './plugin-row-classes.js';
 import type { RowClass } from './plugin-row-classes.js';
+import { mcpVariantSignature } from './plugin-live-versions.js';
 import type { LiveVersionRows } from './plugin-live-versions.js';
 import { declarationSignature, rowKey, snapshotOf, snapshotsDiffer } from './plugin-row-state.js';
 
@@ -147,6 +151,8 @@ export interface LiveVersionInput {
   readonly rows: LiveVersionRows;
   /** 簽章（含設定明文）→ 寫進檔的版本字串。 */
   readonly sign: (signature: string) => string;
+  /** 組合模式的 MCP 列：宣告的 HMAC → 這個行程替那一份配的代號，見 {@link mcpVariantSignature}。 */
+  readonly variantOf?: (digest: string) => string;
 }
 
 export interface PluginSnapshot {
@@ -158,6 +164,8 @@ export interface PluginSnapshot {
   readonly rows: readonly PluginSnapshotRow[];
   /** 各層的報告：變更紀錄與未稽核的覆蓋層。**不帶設定值。** 來源沒給就省略。 */
   readonly layers?: LayerReport;
+  /** 啟動那一份清單讀到的變更紀錄最後序號：serve 跑著的是到這一筆為止的樣子。啟動時紀錄是空的就是 0；來源沒給紀錄那一層才省略。 */
+  readonly runningJournalSeq?: number;
 }
 
 /** 一份清單（啟動那一份，或這一刻磁碟上的那一份）。 */
@@ -274,8 +282,10 @@ export function buildPluginSnapshot(input: {
     if (saved.get(id)?.state !== 'mounted') return undefined;
     const index = input.saved.ids.indexOf(id);
     const declared = index < 0 ? undefined : input.saved.entries[index];
-    return declared === undefined
-      ? undefined
+    if (declared === undefined) return undefined;
+    const digest = input.composition === true ? mcpDigestAt(input.saved, index) : undefined;
+    return digest !== undefined && input.live?.variantOf !== undefined
+      ? mcpVariantSignature(id, declared, input.live.variantOf(digest))
       : declarationSignature(id, declared.name, declared.config);
   };
   const marked = rows.map((row) => {
@@ -287,6 +297,9 @@ export function buildPluginSnapshot(input: {
       ...(live !== undefined && { live }),
     };
   });
+  const runningJournal = input.running.layers?.journal;
+  const runningJournalSeq =
+    runningJournal === undefined ? undefined : (runningJournal.lastSeq ?? 0);
   const summary: Record<RowSync, number> = { same: 0, 'next-thread': 0, restart: 0 };
   for (const row of marked) summary[row.sync] += 1;
   return {
@@ -295,7 +308,19 @@ export function buildPluginSnapshot(input: {
     summary,
     rows: marked,
     ...(layers !== undefined && { layers }),
+    ...(runningJournalSeq !== undefined && { runningJournalSeq }),
   };
+}
+
+/** 第 `index` 列 MCP 宣告的 HMAC；不是 MCP 列就是 `undefined`。網址換掉過的清單用換掉之前算的那一份。 */
+export function mcpDigestAt(
+  source: Pick<SnapshotSource, 'entries' | 'mcpDeclarationDigests'>,
+  index: number,
+): string | undefined {
+  const entry = source.entries[index];
+  return entry === undefined
+    ? undefined
+    : (source.mcpDeclarationDigests?.[index] ?? mcpDeclarationDigest(entry));
 }
 
 /** 一列的 `live`；沒有 thread 綁著就是 `undefined`（整格省略）。 */

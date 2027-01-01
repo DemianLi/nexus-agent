@@ -1790,10 +1790,11 @@ export interface LoadPluginConfigOptions {
 
 const MCP_DIGEST_KEY = randomBytes(32);
 
-function mcpDeclarationDigest(entry: ConfigEntry): string | undefined {
+/** 一列 MCP 宣告的 HMAC，別的列是 `undefined`。只能跟同一個行程算的比，見 {@link LoadedPluginConfig.mcpDeclarationDigests}。 */
+export function mcpDeclarationDigest(entry: ConfigEntry): string | undefined {
   if (entry.name !== MCP_PLUGIN_NAME) return undefined;
   return createHmac('sha256', MCP_DIGEST_KEY)
-    .update(stableStringify({ name: entry.name, config: entry.config ?? {} }))
+    .update(stableStringify({ id: entry.id, name: entry.name, config: entry.config ?? {} }))
     .digest('hex');
 }
 
@@ -2171,6 +2172,16 @@ export function defaultSources(options: DefaultConfigOptions): PluginConfigSourc
  */
 export function composeDefaultEntries(options: DefaultConfigOptions = {}): ConfigEntry[] {
   return composeEntries(defaultSources(options));
+}
+
+/**
+ * 磁碟上這一刻每一列 MCP 宣告的 {@link mcpDeclarationDigest}。只疊檔，不 import 模組。
+ *
+ * @throws {PluginConfigError} 同 {@link composeDefaultEntries}。
+ */
+export function mcpDigestsOnDisk(options: DefaultConfigOptions): ReadonlySet<string> {
+  const entries = composeDefaultEntries({ ...options, warn: () => {} });
+  return new Set(entries.flatMap((entry) => mcpDeclarationDigest(entry) ?? []));
 }
 
 /**

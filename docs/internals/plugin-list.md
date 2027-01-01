@@ -15,7 +15,7 @@
 | `plugin-trial.ts` | 寫入前試掛 |
 | `plugin-journal.ts` | 變更紀錄的格式、折疊、鎖 |
 | `plugin-failure-recorder.ts` | serve 記 `failed` 和 `self-disabled` |
-| `front-plugin-failures.ts` | `per-thread` 時，對話行程把這兩種交給前台 |
+| `front-plugin-failures.ts` | `per-thread` 時，對話行程把這兩種，和[繞成一圈而沒接上的選配依賴](plugin-contract.md#依賴繞成一圈)交給前台；最後這種只印進日誌 |
 | `plugin-snapshot.ts`、`plugin-live-versions.ts` | 對照快照和「哪條對話用哪一版」 |
 | `plugin-compatibility.ts` | 載入檔案模組前比對版本 |
 | `config-schema-dump.ts` | `--dump-config-schema` |
@@ -111,6 +111,9 @@ serve 記 `failed` 和 `self-disabled` 時最多等鎖 2 秒，寫不成只記�
 - 組合模式下宿主只照啟動時的名單連 MCP（`host-mcp-servers.ts`），所以改過的 MCP 列另判 `restart`。組合模式開著沒有只問 `compositionModeOn`（`settings/process-model.ts`）：啟動器、寫入口、對照快照共用。
 - `live` 在組裝成功之後才綁，只算真的掛上的列，只記主對話。`startup-read` 的列不算。
 - `version` 是列 `id`、模組名和設定的帶鍵雜湊，鍵在 `config-hash-key.json`。落盤關掉時不建鍵檔，所以沒有 `live`。
+- 組合模式的 MCP 列，`version` 用占位網址的設定加一個隨機代號算，不含網址。前台認得出的設定，每一份配一個代號，只放在記憶體；認不出的，每條對話自己一個。
+- 所以這種列的 `version` 不能拿來判斷新舊，要看 `current`。前台重起後，還沒認出來的舊對話各自一個代號，同一份設定會列成好幾版。一條對話只要還有一列認不出來，每次重問都整條重配，代號不用再重起也會換。
+- 對話行程沒有真的網址可以交出來，所以前台問它「你綁的那一份跟磁碟上現在的一樣嗎」，它在自己的行程裡比，只回是或不是。回不是、問不到，或問的前後設定變了，就標成不是 `current`，之後每次重寫快照前再問一次。
 - 對話建到最後才失敗時，放掉綁定只動記憶體，檔案要到下一次寫快照才更新。
 - 檔案先寫暫存檔再改名，寫入排成一條。寫不進去只警告一次，不影響 serve。
 - 沒有網頁路由。檔案列出全部使用者的對話 `id`，只給進得了主機的人看。

@@ -27,10 +27,13 @@ impl Rig {
 
     /// `tree_ms`：整棵樹的時限（`Limits::tree`）改成這麼多毫秒；只有 `test-hooks` 的建置認這個環境變數。
     fn start_with_tree_limit(tag: &str, tree: Option<Value>, tree_ms: Option<u64>) -> Rig {
+        let ms = tree_ms.map(|ms| ("NEXUS_COMPOSITION_TEST_TREE_MS", ms.to_string()));
+        Rig::start_with_env(tag, tree, ms.as_slice())
+    }
+
+    fn start_with_env(tag: &str, tree: Option<Value>, env: &[(&str, String)]) -> Rig {
         let mut rig = Rig::launch("nkern", tag, "front.sock", |dir, command| {
-            if let Some(ms) = tree_ms {
-                command.env("NEXUS_COMPOSITION_TEST_TREE_MS", ms.to_string());
-            }
+            command.envs(env.iter().map(|(name, value)| (name, value)));
             if let Some(tree) = tree {
                 let path = dir.join("tree.json");
                 std::fs::write(&path, tree.to_string()).unwrap();
@@ -753,10 +756,31 @@ fn sited_rows(configs: &[Value]) -> Value {
 }
 
 fn started_with_tree_limit(tag: &str, tree_ms: u64) -> (Rig, Leaf) {
-    let mut rig = Rig::start_with_tree_limit(
+    started_with_env(
+        tag,
+        &[("NEXUS_COMPOSITION_TEST_TREE_MS", tree_ms.to_string())],
+    )
+}
+
+/// 列提供的服務內核事先不知道（沒宣告、執行時才提供），所以算不出圈，會一直起落。
+fn started_with_undeclared_services(tag: &str, tree_ms: u64) -> (Rig, Leaf) {
+    started_with_env(
+        tag,
+        &[
+            ("NEXUS_COMPOSITION_TEST_TREE_MS", tree_ms.to_string()),
+            (
+                "NEXUS_COMPOSITION_TEST_UNDECLARED_PROVIDES",
+                "1".to_string(),
+            ),
+        ],
+    )
+}
+
+fn started_with_env(tag: &str, env: &[(&str, String)]) -> (Rig, Leaf) {
+    let mut rig = Rig::start_with_env(
         tag,
         Some(json!({ "host": [{ "name": "tools", "version": "2.0.0" }], "rows": [] })),
-        Some(tree_ms),
+        env,
     );
     let mut leaf = Leaf::join(&rig);
     leaf.register();
@@ -1230,7 +1254,7 @@ fn a_chain_whose_rows_keep_moving_outlives_the_tree_limit() {
 
 #[test]
 fn rows_that_keep_flapping_still_hit_the_tree_limit() {
-    let (rig, mut leaf) = started_with_tree_limit("tree-flap", 1000);
+    let (rig, mut leaf) = started_with_undeclared_services("tree-flap", 1000);
     let rows = vec![
         linked_row("left", "x", Some(("y", true)), 0),
         linked_row("right", "y", Some(("x", true)), 0),
@@ -1239,6 +1263,55 @@ fn rows_that_keep_flapping_still_hit_the_tree_limit() {
     assert!(cut, "一直起落也要到期：{} 個指令", commands.len());
     assert!(commands.len() > 8, "沒有起落：{commands:?}");
     assert!(stuck_line(&rig).contains("卡住"));
+}
+
+/// 選配依賴繞成一圈的幾種樣子：列、切掉的那一條，與切完之後每一列掛幾次。
+#[test]
+fn rows_whose_optional_dependencies_form_a_cycle_settle_and_the_reply_names_the_cut() {
+    let knots: [(&str, Vec<Value>, Value); 3] = [
+        (
+            "互相選配",
+            knot(),
+            json!([{ "row": "right", "service": "x", "cycle": ["right", "left"] }]),
+        ),
+        (
+            "一必要一選配",
+            vec![
+                linked_row("left", "x", Some(("y", true)), 1),
+                linked_row("right", "y", Some(("x", false)), 1),
+            ],
+            json!([{ "row": "left", "service": "y", "cycle": ["left", "right"] }]),
+        ),
+        (
+            "三列的圈",
+            vec![
+                linked_row("one", "x", Some(("y", true)), 1),
+                linked_row("two", "y", Some(("z", true)), 1),
+                linked_row("three", "z", Some(("x", true)), 1),
+            ],
+            json!([{ "row": "three", "service": "x", "cycle": ["three", "one", "two"] }]),
+        ),
+    ];
+    for (index, (what, rows, cuts)) in knots.into_iter().enumerate() {
+        let (_rig, mut leaf) = started_empty(&format!("tree-knot-{index}"));
+        let payload = json!({ "host": [], "rows": rows });
+        let first = leaf.tree(payload.clone(), None, QUIET);
+        let reply = first.result.expect(what);
+        assert_eq!(reply["cuts"], cuts, "{what}");
+        let states = reply["rows"].as_object().unwrap().values();
+        assert!(states.clone().all(|row| row["state"] == "active"), "{what}");
+        assert_eq!(first.commands.len(), rows.len(), "{what}：每一列只掛一次");
+        let again = leaf.tree(payload, None, QUIET);
+        assert_eq!(again.commands, vec![], "{what}：同一份再送一次什麼都不動");
+        assert_eq!(again.result.expect(what)["cuts"], cuts, "{what}");
+    }
+}
+
+#[test]
+fn a_reply_without_a_cycle_has_no_cuts() {
+    let (_rig, mut leaf) = started_empty("tree-no-knot");
+    let reply = leaf.tree(pair_rows(1, 1), None, QUIET).result.unwrap();
+    assert_eq!(reply.get("cuts"), None);
 }
 
 #[test]
@@ -1310,7 +1383,7 @@ fn a_new_leaf_can_send_a_tree_right_after_the_old_one_left_mid_commit() {
 
 #[test]
 fn a_tree_that_never_settles_still_expires_when_a_new_leaf_sends_it_again() {
-    let (mut rig, mut leaf) = started_with_tree_limit("tree-rejoin-knot", 1000);
+    let (mut rig, mut leaf) = started_with_undeclared_services("tree-rejoin-knot", 1000);
     leaf.send_call(METHOD_TREE, json!({ "host": [], "rows": knot() }));
     assert!(leaf.read_for(GUARD).is_some(), "等不到第一個指令");
     drop(leaf);

@@ -102,28 +102,44 @@ const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[
 
 type ProtocolErrorClass = new (message: string) => Error;
 
-export function checkJson(value: unknown, outerDepth: number, Fail: ProtocolErrorClass): void {
-  if (value === null || typeof value === 'boolean') return;
+/** 過不了橋的那一處：`path` 是從最外層起的鍵與索引；鍵本身不收時指到放它的那個物件。 */
+export interface JsonProblem {
+  readonly path: readonly string[];
+  readonly reason: string;
+}
+
+function problemUnder(key: string, value: unknown, depth: number): JsonProblem | undefined {
+  const problem = jsonProblem(value, depth);
+  return problem && { path: [key, ...problem.path], reason: problem.reason };
+}
+
+/** 值過不過得了橋；過得了回 `undefined`。`outerDepth` 是它外面已經有幾層。 */
+export function jsonProblem(value: unknown, outerDepth: number): JsonProblem | undefined {
+  const here = (reason: string): JsonProblem => ({ path: [], reason });
+  if (value === null || typeof value === 'boolean') return undefined;
   if (typeof value === 'number') {
-    if (!Number.isFinite(value)) throw new Fail('數字只收有限值');
-    return;
+    return Number.isFinite(value) ? undefined : here('數字只收有限值');
   }
   if (typeof value === 'string') {
-    if (LONE_SURROGATE.test(value)) throw new Fail('字串有落單的代理對');
-    return;
+    return LONE_SURROGATE.test(value) ? here('字串有落單的代理對') : undefined;
   }
-  if (typeof value !== 'object') throw new Fail(`不能過橋的值：${typeof value}`);
-  if (outerDepth >= MAX_DEPTH) throw new Fail('巢狀太深');
+  if (typeof value !== 'object') return here(`不能過橋的值：${typeof value}`);
+  if (outerDepth >= MAX_DEPTH) return here('巢狀太深');
   if (Array.isArray(value)) {
-    for (const item of value) checkJson(item, outerDepth + 1, Fail);
-    return;
+    for (const [index, item] of value.entries()) {
+      const problem = problemUnder(String(index), item, outerDepth + 1);
+      if (problem !== undefined) return problem;
+    }
+    return undefined;
   }
   const proto: unknown = Object.getPrototypeOf(value);
-  if (proto !== Object.prototype && proto !== null) throw new Fail('只收純物件');
+  if (proto !== Object.prototype && proto !== null) return here('只收純物件');
   for (const [key, item] of Object.entries(value)) {
-    if (LONE_SURROGATE.test(key)) throw new Fail('鍵有落單的代理對');
-    checkJson(item, outerDepth + 1, Fail);
+    if (LONE_SURROGATE.test(key)) return here('鍵有落單的代理對');
+    const problem = problemUnder(key, item, outerDepth + 1);
+    if (problem !== undefined) return problem;
   }
+  return undefined;
 }
 
 function checkString(value: string, field: string): void {
@@ -152,12 +168,13 @@ export function encodeClientMessage(message: ClientMessage): Buffer {
       checkString(message.token, 'token');
       text = JSON.stringify({ type: 'hello', version: message.version, token: message.token });
       break;
-    case 'call':
+    case 'call': {
       checkSide(message.side);
       checkId(message.id);
       checkString(message.service, 'service');
       checkString(message.method, 'method');
-      checkJson(message.payload, 1, HostProtocolError);
+      const problem = jsonProblem(message.payload, 1);
+      if (problem !== undefined) throw new HostProtocolError(problem.reason);
       text = JSON.stringify({
         type: 'call',
         side: message.side,
@@ -167,6 +184,7 @@ export function encodeClientMessage(message: ClientMessage): Buffer {
         payload: message.payload,
       });
       break;
+    }
     case 'cancel':
       checkSide(message.side);
       checkId(message.id);

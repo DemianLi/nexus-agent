@@ -22,6 +22,8 @@
 //! 沒有任何一列被動到。切換成功之後**收斂了才回**：換掉的 fiber 都收完、正式列（含依賴換了而重掛的）都停下來。
 //! 結果是 `{ "rows": { "<列 id>": { "key"?: …, "state": …, "reason"?: … } } }`，列出現在的正式列：`state` 是
 //! `active`、`waiting`、`failed`、`disabled` 或 `sealed`，後四種帶 `reason`；`key` 是葉子在 `apply` 收到的列編號。
+//! 這份清單有選配依賴因為會繞成一圈而沒接（[`crate::kernel::cuts`]）時，結果多一欄 `"cuts": [{ "row", "service", "cycle": ["<列 id>", …] }]`，
+//! 每一次都帶現在的整份，不是只帶這次變的。
 //! 收不完的由 apply、收尾與整棵樹的時限斷橋。一次只處理一則，上一則沒回之前再來的回 `busy`。
 //! 提交是整棵原子的：同一次裡有一列沒起來，整次退回；只因為提供者這次被拿掉而起不來的列不算，它回 `waiting`（見 [`crate::kernel::commit`]）。
 //!
@@ -262,33 +264,38 @@ impl Rows {
                     .map(|inject| inject.name.to_string())
                     .collect();
                 let provides = probe.provides.clone();
-                let spec = Arc::new(
-                    Spec::from_manifest(
-                        &def.manifest,
-                        Build::Dyn(Arc::new(move |config| {
-                            let key = next_key.fetch_add(1, Ordering::SeqCst);
-                            pending
-                                .lock()
-                                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                                .push((
-                                    key,
-                                    RowInfo {
-                                        plugin: plugin.clone(),
-                                        config: config.clone(),
-                                        handles: handles.clone(),
-                                    },
-                                ));
-                            let provides = provides.clone();
-                            Ok(Box::new(LeafRow::new(&link, key).providing(move |cx| {
-                                for provision in provides.iter() {
-                                    cx.provide_leaf(provision, key)?;
-                                }
-                                Ok(())
-                            })))
-                        })),
-                    )
-                    .map_err(|err| err.to_string())?,
-                );
+                #[cfg_attr(not(feature = "test-hooks"), allow(unused_mut))]
+                let mut spec = Spec::from_manifest(
+                    &def.manifest,
+                    Build::Dyn(Arc::new(move |config| {
+                        let key = next_key.fetch_add(1, Ordering::SeqCst);
+                        pending
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                            .push((
+                                key,
+                                RowInfo {
+                                    plugin: plugin.clone(),
+                                    config: config.clone(),
+                                    handles: handles.clone(),
+                                },
+                            ));
+                        let provides = provides.clone();
+                        Ok(Box::new(LeafRow::new(&link, key).providing(move |cx| {
+                            for provision in provides.iter() {
+                                cx.provide_leaf(provision, key)?;
+                            }
+                            Ok(())
+                        })))
+                    })),
+                )
+                .map_err(|err| err.to_string())?;
+                // 葉子提供的都來自宣告；要在組合行程裡看「執行時才提供」的樣子，只能把宣告藏起來。
+                #[cfg(feature = "test-hooks")]
+                if std::env::var_os("NEXUS_COMPOSITION_TEST_UNDECLARED_PROVIDES").is_some() {
+                    spec.provides = Vec::new().into();
+                }
+                let spec = Arc::new(spec);
                 self.specs
                     .insert(name, (def.manifest.clone(), Arc::clone(&spec)));
                 spec
@@ -824,7 +831,16 @@ impl KernelHost {
                 )
             })
             .collect();
-        self.settle_tree(Ok(json!({ "rows": rows })));
+        let cuts: Vec<Value> = kernel
+            .cut_edges()
+            .iter()
+            .map(|cut| json!({ "row": cut.row, "service": cut.service, "cycle": cut.cycle }))
+            .collect();
+        let mut reply = json!({ "rows": rows });
+        if !cuts.is_empty() {
+            reply["cuts"] = Value::Array(cuts);
+        }
+        self.settle_tree(Ok(reply));
     }
 
     fn settle_tree(&mut self, outcome: Result<Value, CallError>) {

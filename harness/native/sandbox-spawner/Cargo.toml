@@ -2,8 +2,8 @@
 [workspace]
 members = ["host"]
 
-# `unsafe` 靠前提成立才安全；前提不寫下來，改到附近的人不會知道自己打破了它。
 [workspace.lints.clippy]
+# `unsafe` 靠前提成立才安全；前提不寫下來，改到附近的人不會知道自己打破了它。
 undocumented_unsafe_blocks = "deny"
 
 [package]
@@ -23,7 +23,9 @@ libc = "=0.2.191"
 landlock = "=0.4.7"
 
 [profile.release]
+# 出貨的執行檔不帶符號。
 strip = true
+# 插件 panic 等於宿主死掉，交給監督行程重起；見 docs/internals/kernel-semantics.md 第 9 節。
 panic = "abort"
 
 [features]

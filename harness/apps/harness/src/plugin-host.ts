@@ -27,7 +27,12 @@ import type { ToolRegisterOptions } from '@nexus/tools';
 import type { ToolEntry, ToolGate, ToolGateEntry, ToolRegistrations } from '@nexus/tools/provider';
 import semver from 'semver';
 
-import { KERNEL_DURABLE_HOST_SERVICES, KERNEL_HOST_SERVICE_NAMES } from './kernel-tree.js';
+import {
+  KERNEL_DURABLE_HOST_SERVICES,
+  KERNEL_HOST_SERVICE_NAMES,
+  kernelRowOf,
+  unsendableField,
+} from './kernel-tree.js';
 import type {
   HostService,
   RowContributions,
@@ -241,6 +246,7 @@ export function isKernelRow(row: TreeRowInput): boolean {
  *
  * `host:` 開頭的名字留給宿主服務的 fiber：列 id 跟它撞名時，葉子取宿主服務的授權（`take_service`）分不出是哪一個。
  * `provider: 'host'` 的服務名要是宿主有的（{@link KERNEL_HOST_SERVICE_NAMES}），`provides` 不能是宿主這次提供的。
+ * 整列（設定在內）要送得過橋（{@link unsendableField}）。
  *
  * @param durable - 這份清單掛著落盤：那時宿主才提供 {@link KERNEL_DURABLE_HOST_SERVICES}，沒掛時插件可以提供它。
  */
@@ -275,6 +281,10 @@ export function checkKernelRow(
   }
   if (invalid.length > 0) {
     return { rejected: new ManifestError(row.id, row.manifest.id, [], invalid).message };
+  }
+  const unsendable = unsendableField(kernelRowOf(row.manifest, row.config, row.id));
+  if (unsendable !== undefined) {
+    return { rejected: `列 ${row.id} 送不進內核：${unsendable.field}：${unsendable.reason}` };
   }
   return { manifest: row.manifest };
 }
@@ -414,11 +424,35 @@ export interface SelfDisableEvent {
   readonly module: string;
 }
 
+/** 一列的一個選配依賴因為接上會繞成一圈，內核沒有接（只有組合模式有）。 */
+export interface KernelCutEvent {
+  /** 沒接上的那一列的 id 與模組 specifier。 */
+  readonly id: string;
+  readonly module: string;
+  readonly service: string;
+  /** 圈上的列 id，從 `id` 起沿著「依賴誰」的方向排；最後一列依賴 `id`。 */
+  readonly cycle: readonly string[];
+}
+
+export function describeKernelCut({
+  id,
+  service,
+  cycle,
+}: Pick<KernelCutEvent, 'id' | 'service' | 'cycle'>): string {
+  const line =
+    `${id} 的選配依賴 ${service} 沒接上：${[...cycle, id].join(' → ')} 的依賴繞成一圈，總要有一條不接。` +
+    `${id} 照常掛著，只是用不到 ${service}。圈上還有別的選配依賴時，調列的先後可以換一條不接`;
+  // 名字來自插件的宣告或對話行程的回報，不讓它在日誌裡多出一行。
+  return line.replace(/\p{C}/gu, '\uFFFD');
+}
+
 export interface FunctionPluginHost {
   readonly composition: boolean;
   readonly awaitingKernel: boolean;
   readonly threadSessions: ThreadSessions;
   onSelfDisable?: (event: SelfDisableEvent) => void;
+  /** 同一條在這個行程裡只叫一次。 */
+  onKernelCut?: (event: KernelCutEvent) => void;
   onKernelMemorySource?: (path: string) => void;
   bindDurableStore(store: Pick<SessionStore, 'open'>): void;
   /** 跑一段臨界區：同一棵樹上一次只跑一段。 */
