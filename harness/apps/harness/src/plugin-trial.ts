@@ -66,7 +66,7 @@ export async function trialMount(
   options: TrialOptions,
 ): Promise<TrialFailure[]> {
   const { env, workspace, cwd } = options;
-  const audit = { live: false };
+  const audit = { live: false, serveStartup: true as const };
   const contained = resolveWorkspaceRoot(workspace, cwd) !== undefined;
   const { createCordisRoot } = await import('./cordis-root.js');
   const root = createCordisRoot({

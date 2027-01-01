@@ -92,7 +92,7 @@
 | `rustix` | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | bytecodealliance | Dan Gohman、Jakub Konka |
 | `rustls` | 0.23.46 | Apache-2.0 OR ISC OR MIT | rustls | — |
 | `saphyr-parser` | 0.3.3 | MIT OR Apache-2.0 | saphyr-rs | Ethiraric、David Aguilar、Yuheng Chen |
-| `serde_json` | 1.0.154 | MIT OR Apache-2.0 | serde-rs | — |
+| `serde_json` | 1.0.157 | MIT OR Apache-2.0 | serde-rs | — |
 | `tokio` | 1.54.1 | MIT | tokio-rs | Tokio Contributors |
 <!-- direct-deps:rust:end -->
 

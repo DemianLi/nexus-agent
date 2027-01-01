@@ -218,7 +218,7 @@ LGPL 3.0 的全文與它引用的 GPL 3.0 全文放在產物的 [`licenses/LGPL-
 | [`errno`](https://github.com/lambda-fairy/rust-errno) | 0.3.15 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
 | [`find-msvc-tools`](https://github.com/rust-lang/cc-rs) | 0.1.15 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
 | [`foldhash`](https://github.com/orlp/foldhash) | 0.2.0 | Zlib | 是 |
-| [`form_urlencoded`](https://github.com/servo/rust-url) | 1.2.2 | MIT OR Apache-2.0 | 是 |
+| [`form_urlencoded`](https://github.com/servo/rust-url) | 1.2.3 | MIT OR Apache-2.0 | 是 |
 | [`futures`](https://github.com/rust-lang/futures-rs) | 0.3.34 | MIT OR Apache-2.0 | 是 |
 | [`futures-channel`](https://github.com/rust-lang/futures-rs) | 0.3.34 | MIT OR Apache-2.0 | 是 |
 | [`futures-core`](https://github.com/rust-lang/futures-rs) | 0.3.34 | MIT OR Apache-2.0 | 是 |
@@ -293,7 +293,7 @@ LGPL 3.0 的全文與它引用的 GPL 3.0 全文放在產物的 [`licenses/LGPL-
 | [`serde`](https://github.com/serde-rs/serde) | 1.0.229 | MIT OR Apache-2.0 | 是 |
 | [`serde_core`](https://github.com/serde-rs/serde) | 1.0.229 | MIT OR Apache-2.0 | 是 |
 | [`serde_derive`](https://github.com/serde-rs/serde) | 1.0.229 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
-| [`serde_json`](https://github.com/serde-rs/json) | 1.0.154 | MIT OR Apache-2.0 | 是 |
+| [`serde_json`](https://github.com/serde-rs/json) | 1.0.157 | MIT OR Apache-2.0 | 是 |
 | [`sha2`](https://github.com/RustCrypto/hashes) | 0.11.1 | MIT OR Apache-2.0 | 是 |
 | [`shlex`](https://github.com/comex/rust-shlex) | 2.0.1 | MIT OR Apache-2.0 | 否，只在編譯期跑 |
 | [`simd_cesu8`](https://github.com/seancroach/simd_cesu8) | 1.2.0 | Apache-2.0 OR MIT | 否，只在編譯期跑 |
@@ -326,7 +326,7 @@ LGPL 3.0 的全文與它引用的 GPL 3.0 全文放在產物的 [`licenses/LGPL-
 | [`typenum`](https://github.com/paholg/typenum) | 1.20.1 | MIT OR Apache-2.0 | 是 |
 | [`unicode-ident`](https://github.com/dtolnay/unicode-ident) | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | 否，只在編譯期跑 |
 | [`untrusted`](https://github.com/briansmith/untrusted) | 0.9.0 | ISC | 是 |
-| [`url`](https://github.com/servo/rust-url) | 2.5.8 | MIT OR Apache-2.0 | 是 |
+| [`url`](https://github.com/servo/rust-url) | 2.5.9 | MIT OR Apache-2.0 | 是 |
 | [`utf_types`](https://github.com/hsivonen/utf_types) | 1.0.0 | Apache-2.0 OR MIT | 是 |
 | [`utf8_iter`](https://github.com/hsivonen/utf8_iter) | 1.1.0 | Apache-2.0 OR MIT | 是 |
 | [`walkdir`](https://github.com/BurntSushi/walkdir) | 2.5.0 | Unlicense OR MIT | 否，只在編譯期跑 |

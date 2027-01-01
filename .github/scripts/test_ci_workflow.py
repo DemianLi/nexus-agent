@@ -1223,6 +1223,14 @@ class LightMode(unittest.TestCase):
         names = [s.get('name') or s.get('uses') for s in self.light_steps]
         self.assertLess(names.index('lockfile 新版本的發布年齡'), names.index('./.github/actions/setup'))
 
+    def test_crate_age_runs_in_both_modes_before_any_rust_build(self) -> None:
+        steps = [s.get('name') or s.get('uses') for s in self.plan['steps']]
+        at = steps.index('Rust crate 新版本的發布年齡')
+        self.assertEqual(self.plan['steps'][at]['if'], "github.event_name == 'pull_request'")
+        self.assertLess(steps.index('計算分歧點'), at)
+        self.assertLess(at, steps.index('護欄規範'))
+        self.assertEqual(load(CI)['jobs']['sandbox-spawner']['needs'], 'plan')
+
 
 class SandboxSpawner(unittest.TestCase):
     """沙箱 spawner 的 Rust（#1946，D55）：只有該編時編；編了就要真的在有 Landlock 的核心上測，跳過不算綠。"""
