@@ -345,7 +345,7 @@ export function bootFailure(stage: string, cause: unknown): Error {
  * @param loaded - `loadDefaultPlugins` 的結果。
  * @param assembled - 組裝那一次掉的（{@link assemblyDropsOf}）。
  * @param warnings - 組裝那一次外掛交出的警告。
- * @param composition - 對話跑在組合模式：送進內核的列掛不上，所有對話可能打不開。
+ * @param composition - 對話跑在組合模式：標著 `mayCloseThreads` 的列要說所有對話可能打不開。
  * @returns 那一段警告的每一行；沒有要講的就是空陣列。
  */
 export function startupWarning(

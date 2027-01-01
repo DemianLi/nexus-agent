@@ -1814,13 +1814,9 @@ export function mcpDeclarationDigest(entry: ConfigEntry): string | undefined {
 function onlyLacking(
   sent: ReturnType<typeof kernelRowsToSend>['sent'],
   snapshot: TreeSnapshot,
-  durable: boolean,
 ): ReadonlySet<string> {
-  const host = new Set(
-    [...KERNEL_HOST_SERVICES, ...(durable ? KERNEL_DURABLE_HOST_SERVICES : [])].map(
-      ({ name }) => name,
-    ),
-  );
+  // `sessionDurability` 不在裡面：清單掛著落盤時前台也有它，缺了就是真的沒有人提供。
+  const host = new Set(KERNEL_HOST_SERVICES.map(({ name }) => name));
   const waiting = sent.flatMap(({ row }) => {
     const verdict = snapshot.verdict(row.id);
     const missing = verdict.kind === 'dropped' ? (verdict.missing ?? []) : [];
@@ -1922,7 +1918,7 @@ async function loadPluginConfigOnce(
       : // 這時 `dropped` 裡只有模組載不進來的列。
         await tree.sync({ ...treeInputOf(source, ids, bridged), unloadable: dropped, durable });
   const { sent } = kernelRowsToSend(bridged, durable);
-  const lacking = snapshot === undefined ? new Set<string>() : onlyLacking(sent, snapshot, durable);
+  const lacking = snapshot === undefined ? new Set<string>() : onlyLacking(sent, snapshot);
   const mayClose = new Set(sent.map(({ row }) => row.id).filter((id) => !lacking.has(id)));
   const refused = new Map<string, RowVerdict>();
   // 組合模式的樹送進內核之前自己查過，結果在 `snapshot` 裡。

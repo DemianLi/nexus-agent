@@ -3,11 +3,14 @@
 import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { z } from 'zod';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createCordisRoot } from './cordis-root.js';
 import type { CordisRoot } from './cordis-root.js';
 import { loadPluginConfig, SESSION_PERSISTENCE_ENTRY_NAME } from './plugin-config.js';
+import { kernelRowsToSend } from './plugin-host.js';
+import type { TreeRowInput } from './plugin-host.js';
 import { serviceRowsPatch } from './service-rows.fixture.js';
 import type { ServiceRow } from './service-rows.fixture.js';
 import { startupWarning } from './startup-audit.js';
@@ -116,6 +119,14 @@ describe('組合模式的啟動警告', () => {
     ],
     ['清單沒掛落盤而要 sessionDurability', [{ id: 'a', needs: ['sessionDurability'] }], ['a']],
     [
+      '模型供應端不送內核：它與靠它的列',
+      [
+        { id: 'a', provides: ['model.provider'], needs: [host('fs', '^1.0.0')] },
+        { id: 'b', needs: ['model.provider'] },
+      ],
+      ['a', 'b'],
+    ],
+    [
       '送之前就被拒收（提供宿主的服務），自己也掛不上',
       [{ id: 'a', provides: ['tools'], needs: [host('fs', '^1.0.0')] }],
       ['a'],
@@ -126,13 +137,13 @@ describe('組合模式的啟動警告', () => {
     expect(seen.header).toBe(`警告：${String(ids.length)} 列沒有掛上：`);
   });
 
-  it('清單掛著落盤，sessionDurability 版本不合：說可能打不開', async () => {
-    const seen = await warn(
-      [{ id: 'a', needs: ['x', host('sessionDurability', '^9.0.0')] }],
-      true,
-      PERSISTENCE,
-    );
-    expect(seen.marks).toEqual({ a: MAY });
+  it.each([
+    ['掛著落盤：送之前就被拒收，不標', PERSISTENCE, ''],
+    ['沒掛落盤：照樣送進去，說可能', '[]\n', MAY],
+  ])('插件自己提供 sessionDurability、又掛不上，%s', async (_, shipped, mark) => {
+    const rows = [{ id: 'a', provides: ['sessionDurability'], needs: [host('fs', '^1.0.0')] }];
+    const seen = await warn(rows, true, shipped);
+    expect(seen.marks['a']).toBe(mark);
   });
 
   it('會攔工具的列：標擋對話，標頭講明那裡也沒掛上就打不開', async () => {
@@ -154,4 +165,32 @@ describe('組合模式的啟動警告', () => {
     );
     expect(gate.marks).toEqual({ a: CLOSES });
   });
+});
+
+it('kernelRowsToSend：同一個插件的後一列不送，中間隔著別的插件提供同名服務也一樣', () => {
+  const row = (id: string, plugin: string): TreeRowInput => ({
+    id,
+    module: `./${plugin}.mjs`,
+    disabled: false,
+    config: {},
+    provides: ['s.svc'],
+    contract: 'v2',
+    manifest: {
+      id: plugin,
+      version: '1.0.0',
+      owner: 't',
+      contract: 'v2',
+      consumes: [],
+      provides: [{ token: 's.svc', version: '1.0.0' }],
+      config: z.strictObject({}),
+      reload: { code: 'restart', config: 'next-thread' },
+      capabilities: [],
+    },
+  });
+  const { sent, rejected } = kernelRowsToSend(
+    [row('a1', 'a'), row('b', 'b'), row('a2', 'a')],
+    true,
+  );
+  expect(sent.map(({ row: { id } }) => id)).toEqual(['a1', 'b']);
+  expect([...rejected]).toEqual([['a2', 'a2：服務 s.svc 已經由 a1 提供']]);
 });
