@@ -50,6 +50,7 @@ import {
 
 import { ACCOUNT_ROLES, type AccountRole } from './accounts/account-file.js';
 import { isMissing, syncDirectory, syncPath, writeAtomic } from './atomic-file.js';
+import { errorMessage } from './error-message.js';
 import { digestFile } from './file-digest.js';
 import { isRecord } from './is-record.js';
 import {
@@ -170,10 +171,12 @@ export interface ThreadDeletionOptions {
   readonly now: () => number;
   /**
    * 寫入方放手。`delete` 在列檔之前呼叫它。寫入方在別的行程時，它兌現的那一刻寫租約可能還沒放，所以 `delete` 接著自己試拿租約。
-   * `limit` 是等寫入方的行程收完的時限，跟試拿租約共用。
+   * `limit` 是等寫入方的行程收完的時限，跟試拿租約共用。租約還被握著時會再叫，所以叫幾次都要行。
    * 省略時 `delete` 不等寫入方放手，只給沒有寫入方的組裝與測試用；產品路徑都會接上。
    */
   readonly releaseWriter?: (threadId: string, limit: WriterExitLimit) => Promise<void>;
+  /** 啟動恢復撤掉一件刪除時講一聲。 */
+  readonly warn?: (message: string) => void;
   /** {@link WriterExitLimit} 的毫秒數；省略照它的預設。測試用它縮短。 */
   readonly writerExitMs?: number;
   /** 試拿寫租約的那一下；省略走 spawner。只給測試換。 */
@@ -648,13 +651,7 @@ export class ThreadDeletions {
     try {
       const limit = new WriterExitLimit(this.#options.writerExitMs);
       await this.#options.releaseWriter?.(request.threadId, limit);
-      // 先確認主會話的寫入方放了租約再列：還握著的話，可能又長出新的子代理會話。
-      await this.#leaseReleased(projectDir, request.threadId, limit);
-      const ids = await sessionTree(projectDir, request.threadId);
-      for (const id of ids) {
-        if (id !== request.threadId) await this.#leaseReleased(projectDir, id, limit);
-      }
-      items = await itemsOf(projectDir, ids);
+      items = await this.#releasedItems(projectDir, request.threadId, limit);
     } catch (error: unknown) {
       // 寫入方沒放手，或列不出來：什麼都還沒搬，撤掉意圖，原樣拋。
       await writeState(this.#statePath, { ...state, intent: null });
@@ -715,17 +712,28 @@ export class ThreadDeletions {
 
   /**
    * 啟動時恢復：只完成意圖點名的那一件。沒有意圖就什麼都不做。
-   * @returns 做了哪一件（`undefined` 是沒有意圖）。
+   *
+   * 停在 `releasing` 的先試拿一次租約：前台自己重起時對話行程可能還活著、還在寫，那就撤掉意圖、什麼都不搬，由人再刪一次。
+   * @returns 做了哪一件（`undefined` 是沒有意圖，或撤掉了）。
    */
   async recover(): Promise<DeletionIntent | undefined> {
     const state = await this.#read();
     const intent = state.intent;
     if (intent === null) return undefined;
     if (intent.kind === 'delete' && intent.stage === 'releasing') {
-      const items = await planItems(
-        join(this.#options.sessionsRoot, intent.projectKey),
-        intent.threadId,
-      );
+      let items: DeletionItem[];
+      try {
+        items = await this.#releasedItems(
+          join(this.#options.sessionsRoot, intent.projectKey),
+          intent.threadId,
+        );
+      } catch (error: unknown) {
+        await writeState(this.#statePath, { ...state, intent: null });
+        this.#options.warn?.(
+          `[已刪除存放區] 啟動時沒有接著刪 "${intent.threadId}"，對話留在原處，要刪請再刪一次：${errorMessage(error)}`,
+        );
+        return undefined;
+      }
       if (items.length === 0) {
         await writeState(this.#statePath, { ...state, intent: null });
         return intent;
@@ -760,12 +768,38 @@ export class ThreadDeletions {
   }
 
   /**
+   * 確認主對話與每個子代理都沒有人握著寫租約，再列要搬的項目。沒給 `limit` 就只試一次。
+   *
+   * @throws {@link SessionAlreadyOwnedError} 還有人握著。
+   */
+  async #releasedItems(
+    projectDir: string,
+    threadId: string,
+    limit?: WriterExitLimit,
+  ): Promise<DeletionItem[]> {
+    // 先確認主會話的寫入方放了租約再列：還握著的話，可能又長出新的子代理會話。
+    await this.#leaseReleased(projectDir, threadId, threadId, limit);
+    const ids = await sessionTree(projectDir, threadId);
+    for (const id of ids) {
+      if (id !== threadId) await this.#leaseReleased(projectDir, id, threadId, limit);
+    }
+    return itemsOf(projectDir, ids);
+  }
+
+  /**
    * 等到這份會話沒有人握著寫租約：拿得到就放掉。拿到之後不會再有人握：意圖寫下之後，刪除閘門不讓這條再組起來。
    * 拿不到鎖的平台直接回，只靠 `releaseWriter`。
    *
-   * @throws {@link SessionAlreadyOwnedError} 到 `limit` 還有人握著。
+   * 還有人握著就每次重試前再請 `threadId` 的寫入方放手一次：對話行程載入完才連得到，第一次請的時候它可能還在載入。
+   *
+   * @throws {@link SessionAlreadyOwnedError} 到 `limit` 還有人握著；沒給 `limit` 就是當下有人握著。
    */
-  async #leaseReleased(projectDir: string, id: string, limit: WriterExitLimit): Promise<void> {
+  async #leaseReleased(
+    projectDir: string,
+    id: string,
+    threadId: string,
+    limit: WriterExitLimit | undefined,
+  ): Promise<void> {
     const { sessionDirectory, lock } = sessionPathsIn(projectDir, id);
     if (!(await exists(sessionDirectory))) return;
     for (;;) {
@@ -774,9 +808,11 @@ export class ThreadDeletions {
         if (!('unavailable' in lease)) await lease.release();
         return;
       } catch (error: unknown) {
-        if (!(error instanceof SessionAlreadyOwnedError) || limit.signal.aborted) throw error;
+        if (!(error instanceof SessionAlreadyOwnedError)) throw error;
+        if (limit === undefined || limit.signal.aborted) throw error;
       }
       limit.start();
+      await this.#options.releaseWriter?.(threadId, limit);
       await new Promise((resolve) => setTimeout(resolve, LEASE_RETRY_MS));
     }
   }

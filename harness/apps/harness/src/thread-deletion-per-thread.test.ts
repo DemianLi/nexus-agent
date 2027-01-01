@@ -73,7 +73,9 @@ describe('前台：本地沒有的 thread 放手寫入方，問對話行程', ()
       threadActivityElsewhere: { activity: async () => [], stop: async () => undefined },
     });
     defer(() => r.handler.close());
-    await expect(r.handler.releaseWriter('t-nobody')).resolves.toBeUndefined();
+    await expect(
+      r.handler.releaseWriter('t-nobody', new WriterExitLimit()),
+    ).resolves.toBeUndefined();
   });
 });
 
@@ -93,8 +95,8 @@ describe('前台的 socket 轉送：release 送到那條 thread 的對話行程'
         },
       } as never,
     );
-    await port.release?.('t-up');
-    await port.release?.('t-down');
+    await port.release?.('t-up', new WriterExitLimit());
+    await port.release?.('t-down', new WriterExitLimit());
     expect(forwarded).toEqual([
       { url: internalThreadPath('t-up', 'release'), method: 'POST', socket: '/sock/up' },
     ]);

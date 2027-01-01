@@ -32,7 +32,7 @@ import {
 } from './thread-deletion.js';
 import { ThreadOrganization } from './thread-organization.js';
 import { internalThreadPath } from './wire-handler.js';
-import { WRITER_EXIT_TIMEOUT_MS } from './writer-exit-limit.js';
+import { WRITER_EXIT_TIMEOUT_MS, WriterExitLimit } from './writer-exit-limit.js';
 
 const ID = 'a';
 const CHILD = 'a/run-1';
@@ -64,12 +64,12 @@ const succeed: Answer = (request, response) => {
   );
 };
 
-/** 前台，`a` 的對話行程已經 `up`。第 n 個請求由 `answers[n]` 答；`emit` 一次給幾顆，就在同一批送到。 */
+/** 前台，`a` 的對話行程已經 `up`。第 n 個請求由 `answers[n]` 答，超過的由最後一個答；`emit` 一次給幾顆，就在同一批送到。 */
 async function front(...answers: readonly Answer[]) {
   const socket = join(dir, 'c.sock');
   const seen: string[] = [];
   const server = createServer((request, response) => {
-    const answer = answers[seen.length]!;
+    const answer = answers[Math.min(seen.length, answers.length - 1)]!;
     seen.push(request.url ?? '');
     answer(request, response);
   });
@@ -203,7 +203,7 @@ describe('連線斷了，行程正在收', () => {
       f.emit(EVICTED);
       setTimeout(() => request.socket.destroy(), 50);
     });
-    await threadActivityOverSocket(f.supervisor, f.forwarder).release!(ID);
+    await threadActivityOverSocket(f.supervisor, f.forwarder).release!(ID, new WriterExitLimit());
   });
 
   it('down 與新行程的 up 同一批到、路徑相同：對新行程再問一次，回它的答案', async () => {
@@ -355,19 +355,40 @@ describe('down 到了，寫租約還被握著', () => {
     expect(lease.state.released).toBe(1);
   });
 
+  it('對話行程還在載入：up 晚到，到了再請它放手，放了就搬', async () => {
+    await seed(ID);
+    let held = true;
+    const f = await front((_request, response) => {
+      held = false;
+      response.writeHead(204).end();
+    });
+    f.emit(EVICTED);
+    await vi.waitFor(() => expect(f.supervisor.socketOf(ID)).toBeUndefined());
+    const deleting = deletionsOver(f, leases(() => held).lock)();
+    await stillPending(deleting);
+    expect(f.seen).toEqual([]);
+    f.emit(f.up);
+    await deleting;
+    expect([inPlace(), moved()]).toEqual([false, true]);
+  });
+
   it('子代理那份還被握著：整條都不搬，放掉之後一起搬', async () => {
     await seed(ID);
     await seed(CHILD, ID);
-    const f = await front(hangUp);
+    const f = await front(hangUp, succeed);
     let childHeld = true;
     const lease = leases((attempt) => attempt > 1 && childHeld);
     const deleting = deletionsOver(f, lease.lock)();
-    f.emit(EVICTED);
+    await vi.waitFor(() => expect(f.seen).toHaveLength(1));
+    f.emit(EVICTED, f.up);
     await vi.waitFor(() => expect(lease.state.tries).toBeGreaterThan(2));
     expect([inPlace(), inPlace(CHILD), moved()]).toEqual([true, true, false]);
     childHeld = false;
     await deleting;
     expect([moved(), moved(CHILD)]).toEqual([true, true]);
+    // 重試前請放手的是主對話的行程：子代理沒有自己的行程。
+    expect(f.seen.length).toBeGreaterThan(2);
+    expect(new Set(f.seen)).toEqual(new Set([internalThreadPath(ID, 'release')]));
   });
 
   it('等租約的時候主對話又長出子代理：一起搬', async () => {

@@ -5,7 +5,9 @@ import {
   rmSync,
   writeFileSync,
   existsSync,
+  fstatSync,
   mkdirSync,
+  statSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -338,6 +340,48 @@ describe('恢復（當機重啟之後）', () => {
     expect(state.deleted.map((r) => r.threadId)).toEqual([ROOT_ID]);
     expect(logLines()).toHaveLength(1);
   });
+
+  it.each([ROOT_ID, CHILD_ID])(
+    '意圖停在 releasing、%s 的租約還被握著：不搬，撤掉意圖，講一聲；放掉之後再刪得掉',
+    async (heldId) => {
+      await seedThread();
+      writeFileSync(
+        join(home, THREAD_DELETIONS_FILE),
+        JSON.stringify({
+          version: 1,
+          intent: {
+            opId: 'op',
+            kind: 'delete',
+            threadId: ROOT_ID,
+            projectKey: PROJECT,
+            actor: OWNER,
+            at: clock,
+            stage: 'releasing',
+          },
+          deleted: [],
+        }),
+      );
+      const heldInode = (fd: number): boolean =>
+        fstatSync(fd).ino === statSync(sessionPathsIn(projectDir, heldId).lock).ino;
+      const warnings: string[] = [];
+      const recovered = await new ThreadDeletions(
+        options({
+          warn: (message) => void warnings.push(message),
+          lock: async (fd) => {
+            if (heldInode(fd)) throw Object.assign(new Error('held'), { code: 'EWOULDBLOCK' });
+            return async () => {};
+          },
+        }),
+      ).recover();
+      expect(recovered).toBeUndefined();
+      expect(warnings).toHaveLength(1);
+      expect([ROOT_ID, CHILD_ID].map((id) => existsSync(originalDirOf(id)))).toEqual([true, true]);
+      const lock = async () => async () => {};
+      const again = new ThreadDeletions(options({ lock }));
+      await again.delete({ threadId: ROOT_ID, projectKey: PROJECT, actor: OWNER });
+      expect(existsSync(deletedDirOf(CHILD_ID))).toBe(true);
+    },
+  );
 
   it('搬到一半（主對話已到存放區、子代理還在原處）：恢復往前做完，記錄與索引各一筆', async () => {
     await seedThread();

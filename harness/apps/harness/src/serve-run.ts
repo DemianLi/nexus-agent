@@ -1406,6 +1406,7 @@ async function startServer(
           deletedRoot: deletionStore.path ?? deletedDefaultRoot,
           graceMs: graceMsOfDays(deletionStore.graceDays),
           now: () => Date.now(),
+          warn,
           releaseWriter: async (threadId, limit) => {
             const handler = wireHandlerRef.current;
             if (handler === undefined) throw new Error('wire handler 還沒建好，不能放手寫入方');

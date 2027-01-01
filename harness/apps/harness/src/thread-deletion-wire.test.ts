@@ -89,9 +89,9 @@ function setup(
     deletedRoot,
     graceMs: options.graceMs ?? 30 * DAY,
     now: () => clock.now,
-    releaseWriter: async (id) => {
+    releaseWriter: async (id, limit) => {
       if (options.holdRelease !== undefined) await options.holdRelease.wait();
-      return holder.wire!.releaseWriter(id);
+      return holder.wire!.releaseWriter(id, limit);
     },
   });
   holder.wire = createWireHandler({
@@ -371,7 +371,7 @@ describe('刪除、復原與已刪除清單：真的 wire 往返', () => {
       deletedRoot,
       graceMs: 30 * DAY,
       now: () => 1_000_000,
-      releaseWriter: (id) => wire.releaseWriter(id),
+      releaseWriter: (id, limit) => wire.releaseWriter(id, limit),
     });
     await other.delete({ threadId: 't-other', projectKey: projectKey(otherCwd), actor: OWNER });
     await client.threadDelete('t-gone');

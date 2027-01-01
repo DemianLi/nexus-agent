@@ -830,7 +830,7 @@ async function askOrAwaitDown(
  * 前台封存時問對話行程的那一組（{@link WireHandlerOptions.threadActivityElsewhere}）：沒有行程就是閒著、停無可停；
  * 連不上就等它收完，收完了也一樣（{@link callConversation}）。其餘的錯照拋：`activity` 拋了封存不寫，`stop` 拋了封存照舊、由封存那一側講一聲（`ArchiveDeps.stop`）。
  *
- * @param exitMs - 連不上時等行程收完的上限；省略照 {@link WriterExitLimit} 的預設。測試用它縮短。`release` 由呼叫端給時限時不看它。
+ * @param exitMs - 連不上時等行程收完的上限；省略照 {@link WriterExitLimit} 的預設。測試用它縮短。`release` 用呼叫端給的時限，不看它。
  */
 export function threadActivityOverSocket(
   supervisor: SupervisorClient,
