@@ -436,5 +436,7 @@ mod tests {
         assert!(matches!(leader_state(pid), Leader::Exited));
         let status = child.wait().expect("還沒被收屍，wait 拿得到狀態");
         assert_eq!(status.code(), Some(7));
+        // 收走之後查不到：不能當成還在跑或已結束，否則會對可能被重用的組號送訊號。
+        assert!(matches!(leader_state(pid), Leader::Unknown));
     }
 }
