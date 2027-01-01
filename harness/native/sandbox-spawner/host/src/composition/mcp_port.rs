@@ -303,7 +303,9 @@ impl McpPort {
             return self.forward(id, binding, call, link);
         }
         let Some((log, tool_call)) = log.zip(fields.get("callId").and_then(Value::as_str)) else {
-            return Some(Err(unrecorded("沒說是哪一份會話日誌的哪一次呼叫")));
+            return Some(Err(unrecorded(
+                "沒說是哪一份會話日誌的哪一次呼叫，可能是日誌寫不進磁碟",
+            )));
         };
         self.asks.push_back(Ask {
             id,

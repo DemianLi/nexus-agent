@@ -90,6 +90,8 @@ struct Calls {
     open: HashMap<Vec<u8>, u64>,
     /// 寫成功過幾批：比它小的那些呼叫已經在磁碟上。
     batches: u64,
+    /// 排給寫入執行緒、它還沒處理完的 `log_append`：不是零的話，上面兩格看不到最後幾行。
+    queued: u64,
 }
 
 impl Calls {
@@ -183,6 +185,11 @@ impl LogPort {
         let generation = self.generation;
         match parse(&self.root, method, payload) {
             Ok(op) => {
+                if let Op::Append { log, .. } = &op {
+                    if let Some(calls) = self.calls.lock().get_mut(log) {
+                        calls.queued += 1;
+                    }
+                }
                 if self
                     .jobs
                     .send(Job::Call {
@@ -215,7 +222,7 @@ impl LogPort {
         let _ = self.jobs.send(Job::Approved(interrupt_id.to_vec()));
     }
 
-    /// 問 `log` 這個把手收下的 `tool_call` 落盤了沒有。已經在磁碟上的當場回；`None` 是交給寫入執行緒，答案由
+    /// 問 `log` 這個把手收下的 `tool_call` 落盤了沒有。沒有排著的行、而且已經在磁碟上的當場回；`None` 是交給寫入執行緒，答案由
     /// [`LogPort::confirmed`] 取，寫磁碟卡住時要等它放開。
     pub fn confirm(
         &mut self,
@@ -227,6 +234,7 @@ impl LogPort {
             .calls
             .lock()
             .get(&log)
+            .filter(|calls| calls.queued == 0)
             .and_then(|calls| calls.durable(&tool_call));
         if known == Some(true) {
             return Some(Ok(()));
@@ -471,7 +479,18 @@ impl Worker {
                         call,
                         arrived,
                         op,
-                    } => self.handle(generation, call, arrived, op),
+                    } => {
+                        let appended = match &op {
+                            Op::Append { log, .. } => Some(*log),
+                            _ => None,
+                        };
+                        self.handle(generation, call, arrived, op);
+                        if let (Some(log), Some((calls, _))) = (appended, &self.confirm) {
+                            if let Some(calls) = calls.lock().get_mut(&log) {
+                                calls.queued = calls.queued.saturating_sub(1);
+                            }
+                        }
+                    }
                     Job::Approved(interrupt_id) => {
                         if let Some(ledger) = self.ledger.as_mut() {
                             if let Some(gate) = ledger.gate.as_mut() {
@@ -566,11 +585,9 @@ impl Worker {
                     }
                 }
                 if let Some((calls, _)) = &self.confirm {
-                    calls
-                        .lock()
-                        .entry(log)
-                        .or_default()
-                        .note(&session.buffer[from..]);
+                    if let Some(calls) = calls.lock().get_mut(&log) {
+                        calls.note(&session.buffer[from..]);
+                    }
                 }
                 if let Some(why) = session.failed.clone() {
                     return self.reply(generation, call, Err(service(why)));
@@ -637,6 +654,9 @@ impl Worker {
         self.next += 1;
         self.sessions
             .insert(handle, Session::new(writer, log, source));
+        if let Some((calls, _)) = &self.confirm {
+            calls.lock().insert(handle, Calls::default());
+        }
         Ok(json!({ "log": handle }))
     }
 
@@ -656,7 +676,9 @@ impl Worker {
             Ok(()) => {
                 session.buffer.clear();
                 if let Some((calls, _)) = &self.confirm {
-                    calls.lock().entry(log).or_default().batches += 1;
+                    if let Some(calls) = calls.lock().get_mut(&log) {
+                        calls.batches += 1;
+                    }
                 }
                 session.failed = None;
                 Ok(json!({ "bytes": session.size() }))

@@ -146,7 +146,7 @@ export interface SessionLogHandles {
   /**
    * 先把這份日誌已經記下的都排上橋，再回它的把手；不等落盤。之後送出去的呼叫，到組合行程時那些行已經在它手上。
    *
-   * @returns 沒有這份日誌、交不過去而把手還沒開，都是 `undefined`。
+   * @returns 沒有這份日誌、交不過去，都是 `undefined`。
    */
   of(sessionId: string): Promise<number | undefined>;
   add(sessionId: string, handle: () => Promise<number | undefined>): () => void;
@@ -195,8 +195,12 @@ class CompositionStoredSession implements StoredSession {
 
   attached(deliver: () => Promise<void>): void {
     this.#forget = this.#handles?.add(this.#id, async () => {
-      // 交不過去的由協調器保留、記警告；組合行程手上沒有那一行，會拒絕那次呼叫。
-      await deliver().catch(() => undefined);
+      try {
+        await deliver();
+      } catch {
+        // 交不過去的由協調器保留、記警告。不給把手：組合行程手上可能有同一個 callId 的舊行，會拿它當成這一次的紀錄。
+        return undefined;
+      }
       return this.#log;
     });
   }
