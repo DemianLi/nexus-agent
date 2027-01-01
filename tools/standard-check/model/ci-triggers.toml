@@ -312,6 +312,42 @@ test = ".github/scripts/test_check_doc_anchors.py"
 note = "檢查程式由這支測試執行；功能 PR 在 plan 裡跑"
 
 [[trigger]]
+guardrail = "G-facts-near-code"
+path = "docs/internals/kernel-semantics.md"
+feature_pr = true
+full = true
+job = "static"
+test = ".github/scripts/test_check_doc_facts.py"
+note = "檢查程式由這支測試執行；功能 PR 在 plan 裡跑"
+
+[[trigger]]
+guardrail = "G-facts-near-code"
+path = "harness/native/sandbox-spawner/README.md"
+feature_pr = true
+full = true
+job = "static"
+test = ".github/scripts/test_check_doc_facts.py"
+note = "檢查程式由這支測試執行；功能 PR 在 plan 裡跑"
+
+[[trigger]]
+guardrail = "G-facts-near-code"
+path = "harness/native/sandbox-spawner/src/supervisor/args.rs"
+feature_pr = true
+full = true
+job = "static"
+test = ".github/scripts/test_check_doc_facts.py"
+note = "檢查程式由這支測試執行；功能 PR 在 plan 裡跑"
+
+[[trigger]]
+guardrail = "G-facts-near-code"
+path = "harness/packages/nexus-host-bridge/src/pair-client.ts"
+feature_pr = true
+full = true
+job = "static"
+test = ".github/scripts/test_check_doc_facts.py"
+note = "檢查程式由這支測試執行；功能 PR 在 plan 裡跑"
+
+[[trigger]]
 guardrail = "G-ci-test-presence"
 path = ".github/scripts/plan_ci.py"
 feature_pr = true
