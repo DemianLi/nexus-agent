@@ -139,7 +139,7 @@ describe('docs/reference/tool-catalog.md', () => {
       const actual = (await collectToolCatalog(root))
         .flatMap((section) => section.tools)
         .map((tool) => [tool.name, tool.replay] as const);
-      // MCP 的資源工具由外部決定、目錄列不出，在 `tool-replay.test.ts` 驗。
+      // MCP 的資源工具目錄列不出，在 `harness/packages/nexus-plugin-mcp/src/resources.test.ts` 驗。
       expect(Object.fromEntries(actual)).toEqual(
         Object.fromEntries(expected.filter(([name]) => !name.includes('mcp_resource'))),
       );
