@@ -201,6 +201,7 @@ import {
 } from './startup-audit.js';
 import { hostActor } from './plugin-change.js';
 import { createFailureRecorder, failedRowsOf } from './plugin-failure-recorder.js';
+import { describeKernelCut } from './plugin-host.js';
 import type { FailureRecorder } from './plugin-failure-recorder.js';
 import { PLUGIN_JOURNAL_FILE_NAME } from './plugin-journal.js';
 import { accountPolicyPlugin } from './settings/account-policy.js';
@@ -1253,6 +1254,11 @@ async function startServer(
   if (options.conversation === undefined) await prepareJournal({ env });
   // **插件自己停用了自己也記一筆**：Loader 自我停用那一格的呼叫點發的事件，由樹轉進來；只記不折，閃動由樹的記憶止住。
   root.tree.onSelfDisable = (event) => failureRecorder.noteSelfDisabled(event);
+  // 對話行程交給前台講（每條對話各有一個行程）；整台只有這個行程的（macOS 原生 `serve`）自己講。
+  root.tree.onKernelCut = (event) => {
+    if (pluginFailureOutbox === undefined) warn(`[清單] ${describeKernelCut(event)}`);
+    else pluginFailureOutbox.noteCut(event);
+  };
   const loaded = await loadDefaultPlugins(
     {
       serve: true,

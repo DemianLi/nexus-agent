@@ -127,6 +127,7 @@ import { startCliPair } from './cli-composition.js';
 import { hostMcpServers } from './host-mcp-servers.js';
 import { hostPluginRows } from './host-plugins-file.js';
 import type { CliPair } from './cli-composition.js';
+import { describeKernelCut } from './plugin-host.js';
 import { createLeafRoot } from './leaf-root.js';
 import type { NexusAssembly } from './cordis-root.js';
 
@@ -977,6 +978,7 @@ export async function runCli(options: RunCliOptions): Promise<void> {
   try {
     try {
       if (leaf !== undefined) {
+        leaf.tree.onKernelCut = (cut) => printer.error(`[清單] ${describeKernelCut(cut)}`);
         const env = options.env ?? process.env;
         const cwd = options.cwd ?? process.cwd();
         pair = await startCliPair({

@@ -1,6 +1,6 @@
 /**
- * per-thread 的「掛不上的列」與「插件自己停用」回前台：對話行程不寫變更紀錄，
- * 發現了就推給前台，前台自己的 `plugin-failure-recorder` 記。
+ * per-thread 的「掛不上的列」、「插件自己停用」與「選配依賴繞成一圈、沒接上」回前台：對話行程不寫變更紀錄，
+ * 發現了就推給前台，前兩種由前台自己的 `plugin-failure-recorder` 記，第三種印進伺服器日誌。
  *
  * - **對話行程這一側**（{@link PluginFailureOutbox}）：頂替 {@link FailureRecorder}。每一筆帶這個行程的 `boot` 與遞增的 `seq`，
  *   留著，直到前台回條（`POST`）才放掉；前台每次接上（`up` 之後，或斷線重連）把留著的整份重送。
@@ -23,6 +23,8 @@ import { RECONNECT_MS, refusedResponse } from './front-forward.js';
 import type { FrontForwarder } from './front-forward.js';
 import { FAILURE_RECORD_WAIT_MS } from './plugin-failure-recorder.js';
 import type { FailedRow, FailureRecorder, SelfDisabledRow } from './plugin-failure-recorder.js';
+import { describeKernelCut } from './plugin-host.js';
+import type { KernelCutEvent } from './plugin-host.js';
 import type { FailureDiscovery } from './plugin-journal.js';
 import type { DeathCause } from './supervisor-protocol.js';
 import type { ThreadPluginReader } from './thread-plugin-list.js';
@@ -42,6 +44,9 @@ const KNOWN_ROWS_TTL_MS = 1000;
 const UNKNOWN_ROW_TTL_MS = 5000;
 const MAX_UNKNOWN_ROWS = 64;
 const MAX_SELF_DISABLED_KEYS = 1024;
+const MAX_CYCLE_ROWS = 512;
+/** 前台一輩子最多講這麼多條不同的圈：內容是對話行程給的，不讓它灌爆日誌。 */
+const MAX_TOLD_CUTS = 256;
 
 const STAGES = ['module', 'config', 'apply', 'requires'] as const;
 const DISCOVERIES = ['startup', 'reread', 'thread-assembly'] as const;
@@ -59,6 +64,14 @@ export type PluginFailureFrame =
       readonly seq: number;
       readonly kind: 'self-disabled';
       readonly row: SelfDisabledRow;
+    }
+  | {
+      readonly boot: string;
+      readonly seq: number;
+      readonly kind: 'cut';
+      readonly row: Pick<KernelCutEvent, 'id' | 'module'>;
+      readonly service: string;
+      readonly cycle: readonly string[];
     };
 
 function isNonEmptyString(value: unknown, max: number): value is string {
@@ -75,6 +88,14 @@ function isFrame(value: unknown): value is PluginFailureFrame {
   const fields = row as Record<string, unknown>;
   if (!isNonEmptyString(fields.id, 512) || !isNonEmptyString(fields.module, 512)) return false;
   if (frame.kind === 'self-disabled') return true;
+  if (frame.kind === 'cut') {
+    return (
+      isNonEmptyString(frame.service, 512) &&
+      Array.isArray(frame.cycle) &&
+      frame.cycle.length <= MAX_CYCLE_ROWS &&
+      frame.cycle.every((id) => isNonEmptyString(id, 512))
+    );
+  }
   if (frame.kind !== 'failed') return false;
   return (
     (DISCOVERIES as readonly unknown[]).includes(frame.at) &&
@@ -146,6 +167,18 @@ export class PluginFailureOutbox implements FailureRecorder {
       seq,
       kind: 'self-disabled',
       row: { id: row.id, module: row.module },
+    }));
+  }
+
+  /** 選配依賴因為繞成一圈而沒接上：由前台講，每條對話各有一個行程，只有前台知道講過了沒。 */
+  noteCut({ id, module, service, cycle }: KernelCutEvent): void {
+    this.#enqueue((seq) => ({
+      boot: this.boot,
+      seq,
+      kind: 'cut',
+      row: { id, module },
+      service,
+      cycle,
     }));
   }
 
@@ -392,6 +425,7 @@ export class FrontPluginFailures {
  * - **葉子送來的只當線索**：列 id 要在前台自己（重讀一次）的清單上，不在的丟掉、同一個 id 只講一次；記進紀錄的模組名取前台那份，
  *   不取葉子送的。其餘欄位（階段、原因原文、新掉與否）照收，記不記由紀錄判（`failureTriggerOf`），被攻破的葉子最多讓紀錄多幾筆
  *   只記不折的列，改不了清單。
+ * - **選配依賴沒接上的只印進日誌**，同一條（服務、圈上的列；沒接上的是圈的第一列）只講一次，不管哪一條對話報的。
  * - **`self-disabled` 同一個行程同一列只收一筆**：這一種沒有鎖裡的去重，擋住葉子灌紀錄。
  * - **對話行程結束時前台重讀一次清單補記**：留著的只活在那個行程的記憶體，行程在送出之前就死掉的那一筆送不到，
  *   必掛的列掉了的那一筆就是這樣漏的。`evicted`、`shutdown` 是正常收掉，不重讀。
@@ -404,6 +438,7 @@ export function wireFrontPluginFailures(
 ): void {
   const unknown = new Map<string, number>();
   const selfDisabled = new Set<string>();
+  const toldCuts = new Set<string>();
   let cache: { readonly at: number; readonly rows: ReadonlyMap<string, string> } | undefined;
   async function moduleOf(id: string): Promise<string | undefined> {
     const now = Date.now();
@@ -426,6 +461,14 @@ export function wireFrontPluginFailures(
         );
       }
       unknown.set(frame.row.id, Date.now());
+      return;
+    }
+    if (frame.kind === 'cut') {
+      const cut = { id: frame.row.id, service: frame.service, cycle: frame.cycle };
+      const key = JSON.stringify([cut.service, cut.cycle]);
+      if (toldCuts.has(key) || toldCuts.size >= MAX_TOLD_CUTS) return;
+      toldCuts.add(key);
+      warn(`[清單] ${describeKernelCut(cut)}`);
       return;
     }
     if (frame.kind === 'failed') {
