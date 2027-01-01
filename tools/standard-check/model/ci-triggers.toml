@@ -301,3 +301,46 @@ full = true
 job = "static"
 test = ".github/scripts/test_plan_ci.py"
 note = "檢查本身在功能 PR 的輕模式跑（plan 的〈決定輕的範圍〉）；全跑時由 vitest 找不到測試檔就失敗來擋"
+
+[[trigger]]
+guardrail = "G-interrupt-mark"
+path = "harness/native/sandbox-spawner/host/src/composition/log_port.rs"
+feature_pr = true
+full = true
+job = "sandbox-spawner"
+test = "harness/apps/harness/src/per-thread.integration.interrupted-write.test.ts"
+note = "組合行程放寫鎖那一側"
+
+[[trigger]]
+guardrail = "G-interrupt-mark"
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+feature_pr = false
+full = true
+job = "sandbox-spawner"
+test = "harness/apps/harness/src/per-thread.integration.interrupted-write.test.ts"
+note = "續接時補結那一側（TS），功能 PR 不編 Rust"
+
+[[trigger]]
+guardrail = "G-perm-vectors"
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+feature_pr = true
+full = true
+job = "sandbox-spawner"
+test = "harness/native/sandbox-spawner/host/tests/kernel_policy_table.rs"
+
+[[trigger]]
+guardrail = "G-exact-pin-check"
+path = "harness/native/sandbox-spawner/host/Cargo.toml"
+feature_pr = true
+full = true
+job = "static"
+test = ".github/scripts/test_check_exact_pins.py"
+note = "檢查程式由這支測試執行；功能 PR 在 plan 裡跑"
+
+[[trigger]]
+guardrail = "G-residue-check"
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+feature_pr = true
+full = true
+job = "sandbox-spawner"
+test = "harness/native/sandbox-spawner/tests/supervisor.rs"

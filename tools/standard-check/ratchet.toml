@@ -10,13 +10,17 @@ built = [
     "G-doc-anchors",
     "G-docs-layout",
     "G-durable-before-run",
+    "G-exact-pin-check",
     "G-fmt-checks",
+    "G-interrupt-mark",
     "G-kernel-sim",
     "G-kernel-tests",
     "G-lease",
     "G-lease-cross",
     "G-perm-sim",
+    "G-perm-vectors",
     "G-ref-pin",
+    "G-residue-check",
     "G-standard-check",
     "G-ts-closers",
     "G-vec-approval",
@@ -26,10 +30,10 @@ built = [
 canary = 0
 clauses = 0
 consistency = 0
-coverage = 4
+coverage = 3
 files = 0
 mece = 0
 oracle = 0
 plan = 0
 schema = 0
-views = 3
+views = 2
