@@ -14,6 +14,7 @@ built = [
     "G-e2e-per-thread-pr",
     "G-e2e-placement",
     "G-exact-pin-check",
+    "G-facts-near-code",
     "G-fmt-checks",
     "G-interrupt-mark",
     "G-kernel-sim",

@@ -509,19 +509,13 @@ oracle = "程式碼裡的符號定義"
 
 [[guardrail]]
 id = "G-facts-near-code"
-status = "計畫"
-issue = "#4330"
-due = "2027-02-15"
-desc = "數字只在常數，行為寫在模組註解；kernel-semantics 等文件只寫「為什麼」並連結符號"
-at = [
-  "docs/internals/kernel-semantics.md",
-  "harness/native/sandbox-spawner/README.md",
-  "對應的模組檔頭",
-]
+status = "已建"
+desc = "內核語意文件與 sandbox-spawner 的 README 用符號指到自己的程式，不寫行號；帶大小或時間單位的數字標出處，標了常數的跟程式算出來的值比"
+at = [".github/scripts/check_doc_facts.py", ".github/scripts/test_check_doc_facts.py"]
 view = "單一來源"
-goal = "每個事實只有一個出處"
+goal = "文件裡的位置與數字由程式碼決定"
 covers = ["FM-D1"]
-oracle = "程式符號"
+oracle = "程式碼裡的符號定義與常數的值"
 
 [[guardrail]]
 id = "G-ref-pin"
