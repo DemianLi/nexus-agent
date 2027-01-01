@@ -14,12 +14,12 @@ description: "自己寫的插件在 `provides` 寫預發版本，或在 `provide
     - `manifest` 不合格。
     - `apply` 出錯。
     - 必要的服務版本不合。
+    - 組 thread 時才掉：`apply` 跑完了，用 `threadSource` 登記的那一段才出錯，或登記的工具名撞到基座保留的名字。
     - 必要的服務沒有人提供：提供的插件停用了、不在清單上，或自己也掛不上（例如因為上面的規則掉了）。
   - 以前在 `single` 和沒帶 `--composition` 的 CLI，這幾種都只少那一列、對話照開。組合模式下，舊版就會擋的 `manifest` 錯誤（例如少了必填欄位）也是。
   - 下面這幾種沒有變，只少那一列、對話照開，攔截不在：
     - 設定寫錯。
     - 模組載不進來，或 `engines.nexus` 這類版本檢查沒過。
-    - 組 thread 時才掉（`apply` 跑完了，用 `threadSource` 登記的那一段才出錯，或登記的工具名撞到基座保留的名字），而且是 `single` 或沒帶 `--composition` 的 CLI。組合模式照舊不開對話。
 
 受影響的：自己寫的函式插件（模組有 `manifest`）。`consumes[].range` 的寫法沒有變少。
 

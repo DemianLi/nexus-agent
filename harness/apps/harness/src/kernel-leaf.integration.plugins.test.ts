@@ -879,8 +879,8 @@ describe.skipIf(BIN === undefined)(
     it('清單沒掛落盤：必填的列起不來，葉子收不到它，什麼都沒登記', async () => {
       const one = await boot();
       const mounted = await one.list([HOST_USES_ID]);
-      expect(mounted.dropped.map((row) => [row.id, row.message])).toEqual([
-        [HOST_USES_ID, expect.stringContaining(`沒有穩定成 ACTIVE：${HOST_USES_ID}`)],
+      expect(mounted.dropped.map((row) => [row.id, row.stage, row.message])).toEqual([
+        [HOST_USES_ID, 'requires', '缺服務 sessionDurability'],
       ]);
       expect(one.composition.log()).not.toMatch(new RegExp(`${HOST_USES_ID} Loading → Active`));
       expect(one.logs.filter((line) => line.startsWith(`[${HOST_USES_ID}]`))).toEqual([]);
