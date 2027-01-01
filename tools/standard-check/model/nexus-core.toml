@@ -149,6 +149,7 @@ at = [
   "harness/packages/nexus-core/src/session-format.test.ts",
   "harness/apps/harness/src/session-format-fixtures.test.ts：readerBranch 規則",
   "harness/apps/harness/src/persistence-changes.ts：升版要有紀錄",
+  "harness/apps/harness/src/persistence-changes.test.ts",
   "harness/apps/harness/src/session-log-spec.test.ts：Rust 規格檔同步",
 ]
 view = "程式檢查"
@@ -179,6 +180,7 @@ at = [
   "harness/native/sandbox-spawner/approval-vectors.json",
   "harness/native/sandbox-spawner/host/tests/approval.rs",
   "harness/packages/nexus-core/src/gate-rules.test.ts",
+  "harness/apps/harness/src/kernel-leaf.integration.approval.test.ts：每一筆向量比兩邊的判斷",
 ]
 view = "跨實作向量"
 goal = "兩套核准判斷的結果一致"
@@ -532,15 +534,14 @@ oracle = "套件目錄中的測試檔"
 
 [[guardrail]]
 id = "G-ci-plan-model"
-status = "計畫"
-issue = "#4334"
-due = "2027-02-15"
-desc = "CI 的觸發規則寫進模型，與規範宣稱的時機一起求解"
-at = ["tools/standard-check/model/nexus-core.toml"]
+status = "已建"
+desc = "每條已建護欄宣稱的時機，跟 plan_ci.py 與 ci.yml 算出來的一致"
+at = [".github/scripts/test_guardrail_triggers.py"]
 view = "觸發規則"
 goal = "規範說的護欄時機與 CI 的觸發規則一致"
 covers = ["FM-G1"]
-oracle = "CI 觸發規則與規範條文"
+canary = [".github/scripts/test_guardrail_triggers.py：BadWorkflow 與 BadClaims"]
+oracle = "ci-triggers.toml 裡手寫的時機"
 
 # ─────────────────────────────────────────────
 # 對護欄的要求：流程規則不是護欄，它規定護欄必須怎麼寫
@@ -776,10 +777,6 @@ id = "fingerprint_has_version"
 desc = "失敗指紋包含程式版本"
 
 [[var]]
-id = "pkg_tests_on_pr"
-desc = "功能 PR 上就會跑套件的全套測試"
-
-[[var]]
 id = "leaf_bridge_authorize"
 desc = "葉子橋上的呼叫會經過內核的 authorize"
 
@@ -850,12 +847,6 @@ id = "R-K16-deviation"
 desc = "K16 的偏離：實作的指紋不含程式版本"
 at = "docs/design/plugin-contract-and-kernel.md 的 K16"
 clauses = ["!fingerprint_has_version"]
-
-[[rule]]
-id = "R-ci-light"
-desc = "ci.yml：套件全套測試只在完整模式跑，功能 PR 走輕模式"
-at = "code: .github/workflows/ci.yml 的 test-packages"
-clauses = ["!pkg_tests_on_pr"]
 
 [[rule]]
 id = "R-code-authorize"
