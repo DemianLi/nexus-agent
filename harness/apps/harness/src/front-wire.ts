@@ -32,6 +32,7 @@ import {
 
 import { randomUUID } from 'node:crypto';
 
+import { errorMessage } from './error-message.js';
 import { firstDecisionType } from './approval-reply.js';
 import type { EmbedAccessRoute, StreamRecord } from './embed/audit.js';
 import { IDENTITY_TABLE_STAT_INTERVAL_MS } from './embed/identities.js';
@@ -62,6 +63,7 @@ import {
 } from './wire-handler.js';
 import type { EmbedPrincipal, WirePrincipal } from './wire-principal.js';
 import { parsePath } from './thread-route.js';
+import { WriterExitLimit } from './writer-exit-limit.js';
 import type { ThreadRoute as Route } from './thread-route.js';
 
 /**
@@ -752,25 +754,23 @@ function isThreadAccess(value: unknown): value is StoredThreadAccess {
 }
 
 /**
- * 打一條 thread 的對話行程的內部路由。沒有行程、連不上而行程剛好走了，回 `undefined`；其餘的錯與非 2xx 照拋。
+ * 打一條 thread 的對話行程的內部路由。沒有行程回 `undefined`；非 2xx 照拋。
+ *
+ * 連線出錯時分不出行程是正在收還是只有連線斷，所以等監督行程的 `down`：收到了就當舊行程已經沒了，行程表上又有新的就再問新的那一個。
+ * 到 `limit` 或控制通道斷了都拋，不當成行程沒了。
  */
 async function callConversation(
   supervisor: SupervisorClient,
   forwarder: FrontForwarder,
   threadId: string,
   action: 'activity' | 'access' | 'stop' | 'release',
+  limit: WriterExitLimit,
 ): Promise<Response | undefined> {
-  const socket = supervisor.socketOf(threadId);
-  if (socket === undefined) return undefined;
-  const request = new Request(`http://localhost${internalThreadPath(threadId, action)}`, {
-    method: action === 'activity' || action === 'access' ? 'GET' : 'POST',
-  });
-  let response: Response;
-  try {
-    response = await forwarder.forward(request, socket);
-  } catch (error) {
-    if (supervisor.socketOf(threadId) === undefined) return undefined;
-    throw error;
+  let response: Response | undefined;
+  while (response === undefined) {
+    const socket = supervisor.socketOf(threadId);
+    if (socket === undefined) return undefined;
+    response = await askOrAwaitDown(supervisor, forwarder, threadId, action, socket, limit);
   }
   if (!response.ok) {
     await response.body?.cancel();
@@ -779,16 +779,62 @@ async function callConversation(
   return response;
 }
 
+/** 送一次。連線出錯就等到這條 thread 的 `down` 才回 `undefined`；等不到就拋。 */
+async function askOrAwaitDown(
+  supervisor: SupervisorClient,
+  forwarder: FrontForwarder,
+  threadId: string,
+  action: 'activity' | 'access' | 'stop' | 'release',
+  socket: string,
+  limit: WriterExitLimit,
+): Promise<Response | undefined> {
+  const waiting = new AbortController();
+  const expire = (): void => waiting.abort(limit.signal.reason);
+  limit.signal.addEventListener('abort', expire, { once: true });
+  const down = supervisor.nextDown(threadId, waiting.signal);
+  // 問到了就沒有人等它。
+  down.catch(() => {});
+  try {
+    return await forwarder.forward(
+      new Request(`http://localhost${internalThreadPath(threadId, action)}`, {
+        method: action === 'activity' || action === 'access' ? 'GET' : 'POST',
+        signal: limit.signal,
+      }),
+      socket,
+    );
+  } catch (error) {
+    limit.start();
+    try {
+      await down;
+    } catch (why) {
+      throw new Error(
+        `thread "${threadId}" 的對話行程連不上（${action}），也沒等到它收完：${errorMessage(why)}`,
+        { cause: error },
+      );
+    }
+    return undefined;
+  } finally {
+    limit.signal.removeEventListener('abort', expire);
+    waiting.abort();
+  }
+}
+
 /**
  * 前台封存時問對話行程的那一組（{@link WireHandlerOptions.threadActivityElsewhere}）：沒有行程就是閒著、停無可停；
- * 連不上而行程剛好走了也一樣。其餘的錯照拋：`activity` 拋了封存不寫，`stop` 拋了封存照舊、由封存那一側講一聲（`ArchiveDeps.stop`）。
+ * 連不上就等它收完，收完了也一樣（{@link callConversation}）。其餘的錯照拋：`activity` 拋了封存不寫，`stop` 拋了封存照舊、由封存那一側講一聲（`ArchiveDeps.stop`）。
+ *
+ * @param exitMs - 連不上時等行程收完的上限；省略照 {@link WriterExitLimit} 的預設。測試用它縮短。`release` 由呼叫端給時限時不看它。
  */
 export function threadActivityOverSocket(
   supervisor: SupervisorClient,
   forwarder: FrontForwarder,
+  exitMs?: number,
 ): NonNullable<WireHandlerOptions['threadActivityElsewhere']> {
-  const call = (threadId: string, action: 'activity' | 'stop' | 'release') =>
-    callConversation(supervisor, forwarder, threadId, action);
+  const call = (
+    threadId: string,
+    action: 'activity' | 'stop' | 'release',
+    limit = new WriterExitLimit(exitMs),
+  ) => callConversation(supervisor, forwarder, threadId, action, limit);
   return {
     activity: async (threadId) => {
       const response = await call(threadId, 'activity');
@@ -803,8 +849,8 @@ export function threadActivityOverSocket(
       const response = await call(threadId, 'stop');
       await response?.body?.cancel();
     },
-    release: async (threadId) => {
-      const response = await call(threadId, 'release');
+    release: async (threadId, limit) => {
+      const response = await call(threadId, 'release', limit);
       await response?.body?.cancel();
     },
   };
@@ -816,7 +862,13 @@ export function threadAccessOverSocket(
   forwarder: FrontForwarder,
 ): NonNullable<WireHandlerOptions['threadAccessElsewhere']> {
   return async (threadId) => {
-    const response = await callConversation(supervisor, forwarder, threadId, 'access');
+    const response = await callConversation(
+      supervisor,
+      forwarder,
+      threadId,
+      'access',
+      new WriterExitLimit(),
+    );
     if (response === undefined) return undefined;
     const body = (await response.json()) as { access?: unknown };
     if (body.access === null) return undefined;

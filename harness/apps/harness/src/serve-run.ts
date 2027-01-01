@@ -1406,12 +1406,12 @@ async function startServer(
           deletedRoot: deletionStore.path ?? deletedDefaultRoot,
           graceMs: graceMsOfDays(deletionStore.graceDays),
           now: () => Date.now(),
-          releaseWriter: async (threadId) => {
+          releaseWriter: async (threadId, limit) => {
             const handler = wireHandlerRef.current;
             if (handler === undefined) throw new Error('wire handler 還沒建好，不能放手寫入方');
             // 補貼正在做這一條就先讓開，不然要等它整條做完。
             await labelBackfill?.yieldThread(threadId);
-            await handler.releaseWriter(threadId);
+            await handler.releaseWriter(threadId, limit);
           },
         });
   // 恢復只在前台（或單行程）做：對話行程是前台起的，同一份意圖由前台收，子行程不搶著恢復。

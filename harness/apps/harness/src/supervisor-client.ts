@@ -70,7 +70,13 @@ interface Approval {
   readonly reject: (error: Error) => void;
 }
 
-/** 控制通道斷了之後，`ensure` 與 `approve` 丟這個。 */
+interface DownWaiter {
+  readonly threadId: string;
+  readonly resolve: () => void;
+  readonly reject: (error: Error) => void;
+}
+
+/** 控制通道斷了之後，`ensure`、`approve` 與 `nextDown` 丟這個。 */
 export class SupervisorGoneError extends Error {
   constructor() {
     super('監督行程的控制通道斷了');
@@ -91,6 +97,7 @@ export class SupervisorClient {
   readonly #live = new Map<string, string>();
   readonly #pending = new Map<string, Pending>();
   readonly #approvals = new Map<number, Approval>();
+  readonly #downWaiters = new Set<DownWaiter>();
   #nextApproval = 0;
   #buffer: Buffer = Buffer.alloc(0);
   #gone = false;
@@ -208,6 +215,31 @@ export class SupervisorClient {
     });
   }
 
+  /**
+   * 等這條 thread 下一次 `down`（不分死因）。要在送請求之前叫：`down` 與新行程的 `up` 可能在同一批到，事後看行程表看不出換過。
+   *
+   * @throws {@link SupervisorGoneError} 控制通道已斷或在等的時候斷了；`signal` 中止時以 `signal.reason` 拒絕。
+   */
+  nextDown(threadId: string, signal: AbortSignal): Promise<void> {
+    if (this.#gone) return Promise.reject(new SupervisorGoneError());
+    if (signal.aborted) return Promise.reject(signal.reason as Error);
+    return new Promise<void>((resolve, reject) => {
+      const settle = (done: () => void): void => {
+        this.#downWaiters.delete(waiter);
+        signal.removeEventListener('abort', onAbort);
+        done();
+      };
+      const onAbort = (): void => settle(() => reject(signal.reason as Error));
+      const waiter: DownWaiter = {
+        threadId,
+        resolve: () => settle(resolve),
+        reject: (error) => settle(() => reject(error)),
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      this.#downWaiters.add(waiter);
+    });
+  }
+
   /** 前台用完了這條 thread。監督行程只收只讀開啟的；轉成一般的不理，照 `--idle-ms` 收（`harness/native/sandbox-spawner/README.md` 的逐出那一條）。 */
   release(threadId: string): void {
     if (!this.#gone) this.#send({ type: 'release', threadId });
@@ -280,6 +312,9 @@ export class SupervisorClient {
           if (approval.threadId !== event.threadId) continue;
           approval.reject(new Error(`thread "${event.threadId}" 的行程結束了（${event.cause}）`));
         }
+        for (const waiter of [...this.#downWaiters]) {
+          if (waiter.threadId === event.threadId) waiter.resolve();
+        }
         if (event.cause === 'evicted') return;
         const pending = this.#pending.get(event.threadId);
         if (pending !== undefined && socket !== undefined && event.cause !== 'shutdown') {
@@ -349,6 +384,7 @@ export class SupervisorClient {
       for (const waiter of pending.waiters) waiter.reject(error);
     }
     for (const approval of [...this.#approvals.values()]) approval.reject(error);
+    for (const waiter of [...this.#downWaiters]) waiter.reject(error);
     this.#pending.clear();
     this.#live.clear();
   }

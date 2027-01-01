@@ -78,7 +78,10 @@ describe('前台的 socket 轉送：release 送到那條 thread 的對話行程'
     const forwarded: { url: string; method: string; socket: string }[] = [];
     const sockets: Record<string, string | undefined> = { 't-up': '/sock/up' };
     const port = threadActivityOverSocket(
-      { socketOf: (threadId: string) => sockets[threadId] } as never,
+      {
+        socketOf: (threadId: string) => sockets[threadId],
+        nextDown: () => new Promise<void>(() => {}),
+      } as never,
       {
         forward: async (request: Request, socket: string) => {
           forwarded.push({ url: new URL(request.url).pathname, method: request.method, socket });

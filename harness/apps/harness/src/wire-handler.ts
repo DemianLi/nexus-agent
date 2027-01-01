@@ -172,6 +172,7 @@ import { parsePath } from './thread-route.js';
 import { roleMayReach } from './route-roles.js';
 import { threadEventsPage } from './thread-events-page.js';
 import type { AccountPrincipal, EmbedPrincipal, WirePrincipal } from './wire-principal.js';
+import type { WriterExitLimit } from './writer-exit-limit.js';
 import type { LogDownloadRecord } from './accounts/account-audit.js';
 import type { GoalId } from '@nexus/goal';
 import type { CommandExecutor } from '@nexus/commands/executor';
@@ -801,9 +802,9 @@ export interface WireHandlerOptions {
     stop(threadId: string): Promise<void>;
     /**
      * 刪除時放手寫入方：請那一條的對話行程停掉、等閒置、撤出。
-     * 沒有行程就什麼都不做（沒有寫入方）。缺席＝不是 per-thread 的前台。
+     * 沒有行程就什麼都不做（沒有寫入方）；連不上就等它收完，最久到 `limit`。缺席＝不是 per-thread 的前台。
      */
-    release?(threadId: string): Promise<void>;
+    release?(threadId: string, limit?: WriterExitLimit): Promise<void>;
   };
   /**
    * 磁碟上還沒有 header 的 thread（剛建、還沒落盤）在對話行程裡的設定檔與擁有者，帳號閘在 {@link storedAccess} 回 `undefined` 之後問它。
@@ -940,9 +941,10 @@ export interface IdleSweepingWireHandler extends WireHandler {
    */
   sweepIdle(): Promise<void>;
   /**
-   * 刪除會話時讓寫入方放手：停、等閒置（開著的下行不擋）、撤出，回來時寫租約已放。見 `releaseThreadWriter`。
+   * 刪除會話時讓寫入方放手：停、等閒置（開著的下行不擋）、撤出，回來時這個行程握的寫租約已放。寫入方在對話行程時，那邊的租約可能還沒放，
+   * 由 `ThreadDeletions` 搬檔前確認。`limit` 只管連不上對話行程時等它收完。見 `releaseThreadWriter`。
    */
-  releaseWriter(threadId: string): Promise<void>;
+  releaseWriter(threadId: string, limit?: WriterExitLimit): Promise<void>;
   /**
    * 行程裡現在佔著名額的 thread 數：`threads.size + closing.size`，
    * 與 `threadFor` 檢查 {@link WireHandlerOptions.maxThreads} 用的同一個數——建構中的算、撤到一半的也算。只讀，給記憶體警告寫「現在幾條」用。
@@ -2218,7 +2220,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
    * 開著的下行與在飛的標題不擋，撤出時一併收掉（閒置逐出照舊等它們）。
    * 不在記憶體裡就問對話行程，沒有行程就直接回；等不到閒置超過 {@link WireHandlerOptions.releaseIdleWaitMs}（預設 {@link RELEASE_IDLE_WAIT_MS}）就拋，不硬撤。
    */
-  async function releaseThreadWriter(threadId: string): Promise<void> {
+  async function releaseThreadWriter(threadId: string, limit?: WriterExitLimit): Promise<void> {
     const building = threads.get(threadId);
     if (building !== undefined) await building.catch(() => undefined);
     const retiring = closing.get(threadId);
@@ -2229,7 +2231,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     const state = ready.get(threadId);
     if (state === undefined) {
       // 本地沒有：per-thread 的前台，寫入方在對話行程裡，問那一條（沒有行程就是沒有寫入方，直接回）。
-      await options.threadActivityElsewhere?.release?.(threadId);
+      await options.threadActivityElsewhere?.release?.(threadId, limit);
       return;
     }
     state.pump.cancel();
@@ -2241,7 +2243,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       }
       await new Promise((resolve) => setTimeout(resolve, 5));
     }
-    if (ready.get(threadId) !== state) return releaseThreadWriter(threadId);
+    if (ready.get(threadId) !== state) return releaseThreadWriter(threadId, limit);
     await evictThread(threadId, state);
   }
 
