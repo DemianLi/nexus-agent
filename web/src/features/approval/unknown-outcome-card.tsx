@@ -137,7 +137,7 @@ export function UnknownOutcomeCard({
       })),
       () => setElsewhere(true),
     );
-    // 收下的也解鎖：同一題可能在換手之前又掛上來，這張卡沒換掉。
+    // 收下的也解鎖：同一題可能在換手之前又掛上來，面板沒換掉。
     inFlight.current = false;
     setSending(false);
     setError(failed);
