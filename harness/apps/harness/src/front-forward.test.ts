@@ -1,7 +1,11 @@
+import { subscribe, unsubscribe } from 'node:diagnostics_channel';
+import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Worker } from 'node:worker_threads';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -209,6 +213,52 @@ describe('FrontForwarder', () => {
     }
     pushes.at(-1)!();
     expect(new TextDecoder().decode((await other.read()).value)).toBe('data: 2\n\n');
+  });
+
+  it('對方收滿本文就回、前台還沒收尾：照樣拿到回應，收完才由前台關掉連線', async () => {
+    // 對方要在另一條執行緒：前台這邊卡住的時候，它照樣回得了、關得了連線。
+    const dir = await mkdtemp(join(tmpdir(), 'front-forward-'));
+    cleanups.push(() => rm(dir, { recursive: true, force: true }));
+    const socketPath = join(dir, 'c.sock');
+    const worker = new Worker(
+      `const { parentPort, workerData } = require('node:worker_threads');
+       require('node:http').createServer((request, response) => {
+         request.socket.once('close', () => parentPort.postMessage('closed'));
+         request.resume().once('end', () => setTimeout(() => response.end('好'), 100));
+       }).listen(workerData, () => parentPort.postMessage('listening'));`,
+      { eval: true, workerData: socketPath },
+    );
+    cleanups.push(async () => void (await worker.terminate()));
+    await once(worker, 'message');
+    const closed = once(worker, 'message');
+
+    // 本文寫完、Node 接著送收尾的空寫入之前，卡住到對方回完（它要是會關連線，也關了）。
+    let stalled = 0;
+    const stall = (message: unknown): void => {
+      const { socket } = message as { socket: Socket };
+      const writev = socket._writev!.bind(socket);
+      socket._writev = (chunks, done) =>
+        writev(chunks, (error) => {
+          stalled += 1;
+          const until = Date.now() + 300;
+          while (Date.now() < until);
+          done(error);
+        });
+    };
+    subscribe('net.client.socket', stall);
+    cleanups.push(async () => void unsubscribe('net.client.socket', stall));
+
+    const response = await forwarder().forward(
+      new Request('http://localhost/threads/t/commands/run.start', {
+        method: 'POST',
+        headers: { 'content-length': '8' },
+        body: '{"id":1}',
+      }),
+      socketPath,
+    );
+    expect(await response.text()).toBe('好');
+    expect(stalled).toBe(1);
+    expect(await closed).toEqual(['closed']);
   });
 
   it('連不上就拋，呼叫端當成行程不在', async () => {

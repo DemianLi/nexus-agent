@@ -131,7 +131,12 @@ export class FrontForwarder {
           agent: this.#agentFor(socketPath),
           method: request.method,
           path: `${url.pathname}${url.search}`,
-          headers: forwardedRequestHeaders(request.headers, extraHeaders),
+          headers: {
+            ...forwardedRequestHeaders(request.headers, extraHeaders),
+            // 連線由前台收完回應再關，不讓對話行程回完就關：它收滿本文就回，那時前台收尾的那次寫入可能還沒送，
+            // 送在關掉的連線上是 `EPIPE`，已經執行完的請求就變成錯誤。
+            connection: 'keep-alive',
+          },
         },
         (incoming) => {
           const status = incoming.statusCode ?? 502;
