@@ -2610,46 +2610,85 @@ fn host_bin() -> PathBuf {
     Path::new(SUPERVISOR).parent().unwrap().join("nexus-host")
 }
 
-/// 這個行程的所有子行程（含還沒收的殭屍，不分哪條執行緒起的）：掃 `/proc`，挑 `stat` 的父行程是它的。
-/// 不讀 `/proc/<pid>/task/<tid>/children`：讀的當下有子行程被收屍，核心會跳過排在它後面、還活著的那一個。
+/// 這個行程的子行程，含還沒收的殭屍，不分哪條執行緒起的。
 fn children(pid: u32) -> Vec<u32> {
-    std::fs::read_dir("/proc")
-        .unwrap()
-        .filter_map(|entry| entry.unwrap().file_name().to_str()?.parse().ok())
-        .filter(|&child| parent_of(child) == Some(pid))
+    processes(Path::new("/proc"))
+        .into_iter()
+        .filter(|process| process.parent == pid)
+        .map(|process| process.pid)
         .collect()
 }
 
-fn parent_of(pid: u32) -> Option<u32> {
-    parent_in(std::fs::read(format!("/proc/{pid}/stat")))
+/// `/proc/<pid>/stat` 的一部分。
+struct Process {
+    pid: u32,
+    parent: u32,
+    /// 開機以來的啟動時間。
+    start: u64,
 }
 
-/// 讀 `/proc/<pid>/stat` 的結果裡，父行程的 pid；行程不在了是 `None`，其他讀錯就 panic，不當成不在。
-/// 行程名可以是任何位元組，所以不當 UTF-8 讀。
-fn parent_in(stat: std::io::Result<Vec<u8>>) -> Option<u32> {
-    let stat = match stat {
-        Ok(stat) => stat,
-        Err(err) if matches!(err.raw_os_error(), Some(libc::ENOENT | libc::ESRCH)) => return None,
+/// 掃一次 `proc`（平常是 `/proc`），讀每個行程的 `stat`；讀的當下不在了的略過。
+/// 誰是誰的子行程看這裡的 `parent`，不讀 `/proc/<pid>/task/<tid>/children`：讀那個檔的當下有子行程被收屍，核心會跳過排在它後面、還活著的那一個。
+fn processes(proc: &Path) -> Vec<Process> {
+    std::fs::read_dir(proc)
+        .unwrap()
+        .filter_map(|entry| {
+            let dir = entry.unwrap();
+            let pid = dir.file_name().to_str()?.parse().ok()?;
+            let stat = unless_gone(std::fs::read(dir.path().join("stat")))?;
+            // 行程名可以是任何位元組，所以不當 UTF-8 讀。
+            let stat = String::from_utf8_lossy(&stat);
+            let fields: Vec<&str> = stat.rsplit_once(") ").unwrap().1.split(' ').collect();
+            // 括號後第 2、20 欄（stat 的第 4、22 欄）。
+            Some(Process {
+                pid,
+                parent: fields[1].parse().unwrap(),
+                start: fields[19].parse().unwrap(),
+            })
+        })
+        .collect()
+}
+
+/// 行程不在了（`ENOENT`、`ESRCH`）是 `None`；其他讀錯就 panic，不當成不在。
+fn unless_gone(stat: std::io::Result<Vec<u8>>) -> Option<Vec<u8>> {
+    match stat {
+        Ok(stat) => Some(stat),
+        Err(err) if matches!(err.raw_os_error(), Some(libc::ENOENT | libc::ESRCH)) => None,
         Err(err) => panic!("讀 stat：{err}"),
-    };
-    let stat = String::from_utf8_lossy(&stat);
-    // 括號後第 2 欄是父行程（stat 的第 4 欄）。
-    let parent = stat.rsplit_once(") ").unwrap().1.split(' ').nth(1).unwrap();
-    Some(parent.parse().unwrap())
-}
-
-#[test]
-fn a_process_that_is_gone_has_no_parent() {
-    for gone in [libc::ENOENT, libc::ESRCH] {
-        let read = Err(std::io::Error::from_raw_os_error(gone));
-        assert_eq!(parent_in(read), None, "errno {gone}");
     }
 }
 
 #[test]
+fn only_a_process_that_is_gone_is_skipped() {
+    for gone in [libc::ENOENT, libc::ESRCH] {
+        let read = Err(std::io::Error::from_raw_os_error(gone));
+        assert_eq!(unless_gone(read), None, "errno {gone}");
+    }
+}
+
+/// 假的 `/proc`：`stat` 是資料夾，讀它是 `EISDIR`。
+#[test]
 #[should_panic(expected = "讀 stat")]
 fn a_stat_that_cannot_be_read_is_not_a_process_that_is_gone() {
-    parent_in(Err(std::io::Error::from_raw_os_error(libc::EMFILE)));
+    let proc = temp_dir("nsup", "proc");
+    std::fs::create_dir_all(proc.join("7/stat")).unwrap();
+    processes(&proc);
+}
+
+/// 假的 `/proc`：1 起 2、3，3 起 4；5 是別人的。`children` 檔漏了 3，照它找就少了 3 與 4。
+#[test]
+fn descendants_follow_the_parent_in_stat_not_the_children_file() {
+    let proc = temp_dir("nsup", "proc");
+    for (pid, parent) in [(1, 0), (2, 1), (3, 1), (4, 3), (5, 0)] {
+        let task = proc.join(format!("{pid}/task/{pid}"));
+        std::fs::create_dir_all(&task).unwrap();
+        std::fs::write(task.join("children"), if pid == 1 { "2 " } else { "" }).unwrap();
+        let stat =
+            format!("{pid} (x) S {parent} 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 {pid}00 0 0\n");
+        std::fs::write(proc.join(format!("{pid}/stat")), stat).unwrap();
+    }
+    let found: Vec<ProcessId> = descendants(&proc, 1).into_keys().collect();
+    assert_eq!(found, [(2, 200), (3, 300), (4, 400)]);
 }
 
 /// 還沒收的殭屍，與名字長得像 `stat` 後面幾欄、又不是 UTF-8 的行程，都列得到。
@@ -6513,7 +6552,7 @@ impl Footprint {
             *fds.entry(target).or_default() += 1;
         }
         Footprint {
-            processes: descendants(h.pid()),
+            processes: descendants(Path::new("/proc"), h.pid()),
             fds,
             host_sockets: host_sockets(h),
             files: run_files(h),
@@ -6525,16 +6564,16 @@ impl Footprint {
     }
 }
 
-/// 所有子孫。
-fn descendants(root: u32) -> BTreeMap<ProcessId, String> {
+/// `proc`（平常是 `/proc`）裡 `root` 的子孫與各自的命令列。
+fn descendants(proc: &Path, root: u32) -> BTreeMap<ProcessId, String> {
+    let processes = processes(proc);
     let mut found = BTreeMap::new();
     let mut pending = vec![root];
-    while let Some(pid) = pending.pop() {
-        for child in children(pid) {
-            if let Some(member) = sweep::read_member(child as i32).unwrap() {
-                found.insert((member.pid, member.start), command_line(child));
-                pending.push(child);
-            }
+    while let Some(parent) = pending.pop() {
+        for process in processes.iter().filter(|p| p.parent == parent) {
+            let id = (process.pid as i32, process.start);
+            found.insert(id, command_line(process.pid));
+            pending.push(process.pid);
         }
     }
     found
