@@ -94,10 +94,15 @@ FM-I8 的第二個視角是「組合行程寫進磁碟後才發一次性執行�
 | 失效模式 | 可撤銷 | 護欄 | 狀態 |
 | --- | --- | --- | --- |
 | FM-G1 護欄沒有在規範說的時機執行 | 是 | 輕模式也檢查改動的套件有沒有測試檔，由 `plan_ci.py light` 檢查 | 已建 |
-| | | CI 的觸發規則寫進模型，與規範一起求解 | 計畫 |
+| | | 每條已建護欄宣稱的時機，跟 `plan_ci.py` 與 `ci.yml` 算出來的一致 | 已建 |
 | FM-G2 擋不可撤銷後果的護欄被改壞、拿掉或跳過 | 否 | `standard-check`：已建的護欄檔案要在、壞樣本檢查與 ratchet | 已建 |
 | | | Rust 設定檔的必備規則還在，而且每條旁邊有理由，由 `check_rust_config_reasons.py` 與它的測試檢查 | 已建 |
 | FM-G3 期望值取自被測物 | 是 | `standard-check` 的 `oracle` 檢查 | 已建 |
+
+每條已建護欄什麼時候跑，手寫在 [`ci-triggers.toml`](../../tools/standard-check/model/ci-triggers.toml)，由 `test_guardrail_triggers.py` 跟 CI 比。跑測試的那幾個步驟另外跟 [`guardrail_steps.yml`](../../.github/scripts/fixtures/guardrail_steps.yml) 逐字比，改 CI 時一起改。功能 PR 不一定跑到兩側：
+
+- **只改 `session-log-vectors.json` 或 `pair-vectors.json` 的功能 PR，只跑 Rust 那一側。** TS 那一側（`session-log-vectors.test.ts`、`pair-protocol.test.ts`）等完整一輪。只改 `session-log-spec.json` 時，核對它的 `session-log-spec.test.ts` 也一樣。
+- **只改 `approval-vectors.json` 的功能 PR，兩側都跑。** `kernel-leaf.integration.approval.test.ts` 拿每一筆向量比兩邊的判斷；只有 `gate-rules.test.ts` 等完整一輪。
 
 ### 環境
 
@@ -219,4 +224,4 @@ rutis 的質量規範是一個專業團隊的作品，它內部也有矛盾。�
 2. 在 `tools/standard-check/` 跑 `cargo run --locked -- --ratchet ratchet.toml model/nexus-core.toml`。計數下降或護欄建好時加上 `--write-ratchet`。
 3. 新增的檢查要在 `canaries/` 加壞樣本，證明它會紅。
 4. 護欄的檔案搬家或改名時，同一個 PR 改模型的 `at` 與 `canary`。
-5. 計畫護欄建好之後，把 `status` 改成 `已建`，`at` 與 `canary` 填上實際的檔案，刪掉 `issue` 與 `due`，再用 `--write-ratchet` 記進 ratchet。
+5. 計畫護欄建好之後，把 `status` 改成 `已建`，`at` 與 `canary` 填上實際的檔案，刪掉 `issue` 與 `due`，在 `ci-triggers.toml` 寫它的時機，再用 `--write-ratchet` 記進 ratchet。
