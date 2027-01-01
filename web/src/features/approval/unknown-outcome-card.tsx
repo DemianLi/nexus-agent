@@ -30,7 +30,22 @@ const LABELS: Record<UnknownOutcomeChoice, string> = {
 };
 
 export const ANSWERED_ELSEWHERE_TEXT = '已經有人答了';
-export const RESEND_HINT = '每一筆都選過了：按任何一顆就會照打勾的選擇送出。';
+export const RESEND_HINT = '改任何一筆，就會把全部再送一次。';
+export const NOT_ACCEPTED_TEXT = '這次的選擇沒有被收下。';
+export const MAYBE_ANSWERED_TEXT = '可能已經有人答了';
+
+/** 「已經有人答了」；讀得懂對方的選擇就一起寫出來。 */
+export function answeredElsewhereText(
+  recorded: readonly UnknownOutcomeAnswer[] | undefined,
+): string {
+  if (recorded === undefined) return ANSWERED_ELSEWHERE_TEXT;
+  const chosen = recorded.map((each, index) =>
+    recorded.length > 1
+      ? `第 ${index + 1} 筆「${LABELS[each.choice]}」`
+      : `「${LABELS[each.choice]}」`,
+  );
+  return `${ANSWERED_ELSEWHERE_TEXT}，對方選的是${chosen.join('、')}`;
+}
 export const UNREADABLE_TEXT = '這個子代理的紀錄讀不到，不知道它做過什麼';
 export const TRUNCATED_TEXT = '參數太長，這裡只有截短的一段。';
 
@@ -41,6 +56,13 @@ function reasonText(code: string | undefined): string {
   if (code === 'MCP_INTERRUPTED') return '送出之後斷線了';
   if (code === 'MCP_TIMEOUT') return '送出之後逾時了';
   return `中斷了（${code}）`;
+}
+
+/** 伺服器講「有人答了」的兩種自己成句，不接在「沒送出去」後面。 */
+function failureText(error: string): string {
+  if (error === ANSWERED_ELSEWHERE_TEXT) return NOT_ACCEPTED_TEXT;
+  if (error === MAYBE_ANSWERED_TEXT) return error;
+  return `沒送出去：${error}`;
 }
 
 function keyOf(item: { readonly log: string; readonly seq: number }): string {
@@ -118,7 +140,7 @@ export function UnknownOutcomeCard({
   const [picks, setPicks] = useState<ReadonlyMap<string, UnknownOutcomeChoice>>(new Map());
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
-  const [elsewhere, setElsewhere] = useState(false);
+  const [elsewhere, setElsewhere] = useState<string | undefined>(undefined);
   // 連點兩下時第二下比重畫早到，state 擋不住。
   const inFlight = useRef(false);
   const many = pending.items.length > 1;
@@ -132,7 +154,7 @@ export function UnknownOutcomeCard({
     inFlight.current = true;
     setSending(true);
     setError(undefined);
-    setElsewhere(false);
+    setElsewhere(undefined);
     const failed = await onAnswer(
       pending.items.map((each) => ({
         log: each.log,
@@ -140,7 +162,7 @@ export function UnknownOutcomeCard({
         choice: next.get(keyOf(each)) ?? 'stop',
       })),
       (recorded) => {
-        setElsewhere(true);
+        setElsewhere(answeredElsewhereText(recorded));
         // 重送的是別人的選擇，打勾跟著換，畫面上看到的就是送出去的。
         if (recorded === undefined) return;
         setPicks(new Map(recorded.map((each) => [keyOf(each), each.choice])));
@@ -220,15 +242,13 @@ export function UnknownOutcomeCard({
           />
         </section>
       </Surface>
-      {(elsewhere || sending || error !== undefined) && (
+      {(elsewhere !== undefined || sending || error !== undefined) && (
         <div className="px-3 pt-2 text-body">
-          {elsewhere && error !== ANSWERED_ELSEWHERE_TEXT && <p>{ANSWERED_ELSEWHERE_TEXT}</p>}
+          {elsewhere !== undefined && <p>{elsewhere}</p>}
           {sending && <p>送出中…</p>}
           {error !== undefined && (
             <p role="alert" className="text-destructive wrap-anywhere">
-              {error === ANSWERED_ELSEWHERE_TEXT
-                ? `${error}，這次沒有送出去`
-                : `沒送出去：${error}`}
+              {failureText(error)}
             </p>
           )}
           {error !== undefined && many && pending.items.every((each) => picks.has(keyOf(each))) && (

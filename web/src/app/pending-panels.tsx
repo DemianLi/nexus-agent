@@ -9,7 +9,7 @@ import type { ReactElement } from 'react';
 import { toast } from 'sonner';
 
 import {
-  ANSWERED_ELSEWHERE_TEXT,
+  answeredElsewhereText,
   ApprovalCard,
   UnknownOutcomeCard,
   pendingAsker,
@@ -55,7 +55,7 @@ export function renderPendingPanel(
               answers,
               (recorded) => {
                 onElsewhere(recorded);
-                announce(ANSWERED_ELSEWHERE_TEXT);
+                announce(answeredElsewhereText(recorded));
               },
             )
           }

@@ -472,6 +472,7 @@ export interface Conversation
     ConversationPending {}
 
 const ANSWERED_ELSEWHERE = '已經有人答了';
+const MAYBE_ANSWERED = '可能已經有人答了';
 
 /** 伺服器帶回來的選擇（跟送出的同順序）套回送出的那份；形狀或筆數對不上回 `undefined`。 */
 function recordedAnswers(
@@ -1266,6 +1267,7 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
           return undefined;
         }
         // 錯誤碼與 `choices` 的型別歸 #4800，這裡先照字面讀。
+        if ((result.error as string) === 'no_such_interrupt') return MAYBE_ANSWERED;
         if ((result.error as string) !== 'interrupt_already_answered') return result.message;
         const recorded = recordedAnswers(sending, (result as { choices?: unknown }).choices);
         onElsewhere(recorded);

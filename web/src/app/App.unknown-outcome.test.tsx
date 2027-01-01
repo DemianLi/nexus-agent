@@ -238,7 +238,8 @@ describe('「上一次的結果不明」的面板', () => {
     });
     expect(calls.map(answersOf)).toEqual([['redo'], ['done']]);
     await gone();
-    expect((await screen.findAllByText('已經有人答了')).length).toBeGreaterThan(0);
+    const said = '已經有人答了，對方選的是「已經完成，繼續」';
+    expect((await screen.findAllByText(said)).length).toBeGreaterThan(0);
   });
 
   it('別人答過而重送又被擋：不再送第三次，卡留著並說明', async () => {
@@ -247,7 +248,8 @@ describe('「上一次的結果不明」的面板', () => {
       fireEvent.click(button(panel, '再做一次'));
     });
     expect(calls).toHaveLength(2);
-    expect(within(panel).getByRole('alert').textContent).toContain('已經有人答了');
+    expect(within(panel).getByRole('alert').textContent).toBe('這次的選擇沒有被收下。');
+    expect(panel.textContent).toContain('對方選的是「已經完成，繼續」');
   });
 
   it('別人答過而卡已經收掉：不重送', async () => {
@@ -359,8 +361,9 @@ describe('「上一次的結果不明」的面板', () => {
       fireEvent.click(button(panel, '再做一次'));
     });
     expect(calls).toHaveLength(1);
-    expect(within(panel).getByRole('alert').textContent).toContain('已經有人答了');
-    expect(within(panel).getAllByText(/已經有人答了/)).toHaveLength(1);
+    expect(within(panel).getByRole('alert').textContent).toBe('這次的選擇沒有被收下。');
+    expect(within(panel).getByText('已經有人答了')).not.toBeNull();
+    expect(panel.textContent).not.toContain('對方選的是');
   });
 
   it('重送還在路上時卡上寫「已經有人答了」與「送出中」', async () => {
@@ -449,19 +452,19 @@ describe('「上一次的結果不明」的面板', () => {
     expect(calls).toHaveLength(1);
   });
 
-  it('三筆全選過又送出失敗：提示按任何一顆就送出；還沒全選的不提示', async () => {
+  it('三筆全選過又送出失敗：提示改任何一筆就送出；還沒全選的不提示', async () => {
     const { panel } = await open([unknownFrame(SAME)], () => {
       throw new Error('斷了');
     });
     await act(async () => {
       fireEvent.click(button(panel, '停在這裡（第 1 筆：mcp__mail__send）'));
     });
-    expect(panel.textContent).not.toContain('按任何一顆');
+    expect(panel.textContent).not.toContain('改任何一筆');
     fireEvent.click(button(panel, '再做一次（第 2 筆：mcp__mail__send）'));
     await act(async () => {
       fireEvent.click(button(panel, '再做一次（第 3 筆：mcp__mail__send）'));
     });
-    expect(panel.textContent).toContain('按任何一顆');
+    expect(panel.textContent).toContain('改任何一筆');
   });
 
   it('斷線時 App 把按鈕鎖住', async () => {
@@ -492,5 +495,31 @@ describe('「上一次的結果不明」的面板', () => {
     const { panel } = await open([unknownFrame()]);
     const region = within(panel).getByRole('group', { name: '上一次與眼前的動作' });
     expect(region.getAttribute('tabindex')).toBe('0');
+  });
+  it('no_such_interrupt：說可能已經有人答了，不說這一題不存在，也不重送', async () => {
+    const { panel, calls } = await open([unknownFrame()], () => ({
+      type: 'error',
+      id: 1,
+      error: 'no_such_interrupt',
+      message: '那顆中斷已經不在了',
+    }));
+    await act(async () => {
+      fireEvent.click(button(panel, '再做一次'));
+    });
+    expect(within(panel).getByRole('alert').textContent).toBe('可能已經有人答了');
+    expect(panel.textContent).not.toContain('不在了');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('三筆別人答過：逐筆寫出對方選了什麼', async () => {
+    const { panel } = await open([unknownFrame(SAME)], (call) =>
+      call === 0 ? elsewhere(['done', 'redo', 'stop']) : new Promise<Reply>(() => {}),
+    );
+    await act(async () => {
+      fireEvent.click(button(panel, '停在這裡（第 1 筆：mcp__mail__send）'));
+    });
+    expect(panel.textContent).toContain(
+      '第 1 筆「已經完成，繼續」、第 2 筆「再做一次」、第 3 筆「停在這裡」',
+    );
   });
 });
