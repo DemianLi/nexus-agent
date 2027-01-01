@@ -109,6 +109,7 @@ LINK_TARGET = re.compile(r'(?<=\])\([^()\s]*\)')
 # 強調用的底線貼著字的外側，名稱裡的底線兩邊都是字；`~~` 是刪除線。
 EMPHASIS = re.compile(r'(?<![A-Za-z0-9_])_+|_+(?![A-Za-z0-9_])|~~')
 MARKUP = str.maketrans(dict.fromkeys('`*（）()[]「」', ' '))
+WRAPPERS = str.maketrans('', '', '`*"\'')
 NAME = r'\w+(?:(?:\.|::)\w+)*'
 SOURCE = r'[\w@.+/-]*\w\.(?:rs|tsx?|[mc]ts)'
 CODE = r'[\w@.+/-]*\w\.(?:rs|tsx?|[mc]ts|jsx?|[mc]js|py|sh)'
@@ -444,7 +445,7 @@ class Checker:
 
     def references(self, number: int, line: str) -> None:
         # 連結的網址與註解只有原文看得到；檔名與冒號各自包起來的，只有去掉標記看得到。
-        tight = re.sub(r'[`*"\']', '', TAG.sub('', line))
+        tight = TAG.sub('', line).translate(WRAPPERS)
         found = {match.group() for text in (line, tight) for match in FILE_LINE.finditer(text) if not _is_reference(match['path'])}
         text = _bare(line)
         words = {match.group() for match in LINE_WORDS.finditer(text)}
