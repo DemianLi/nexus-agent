@@ -48,10 +48,21 @@ import {
 } from '@nexus/core';
 import { Command, interrupt } from '@langchain/langgraph';
 import { HumanInputUnavailable, isNexusTool } from '@nexus/tools';
-import type { JsonSchema, JsonValue, NexusTool, ToolExec } from '@nexus/tools';
+import type { JsonSchema, JsonValue, NexusTool, ToolExec, ToolReplay } from '@nexus/tools';
 import { z } from 'zod';
 
 const adapted = new WeakMap<NexusTool, StructuredTool>();
+const replays = new WeakMap<object, ToolReplay>();
+
+/**
+ * 轉出來的工具所帶的重做標示。
+ *
+ * @param tool - 交給組裝的工具實例。
+ * @returns 來源 `NexusTool` 宣告的 `replay`；沒宣告、或不是 {@link toLangChainTool} 轉出來的，是 `undefined`。
+ */
+export function declaredReplayOf(tool: object): ToolReplay | undefined {
+  return replays.get(tool);
+}
 
 /**
  * 登記處裡的一個工具，交給 LangGraph 組裝的那個形狀。
@@ -78,6 +89,7 @@ export function toLangChainTool(tool: NexusTool): StructuredTool {
   if (converted === undefined) {
     converted = convert(tool);
     adapted.set(tool, converted);
+    if (tool.replay !== undefined) replays.set(converted, tool.replay);
   }
   return converted;
 }

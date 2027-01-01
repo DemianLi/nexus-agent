@@ -249,6 +249,7 @@ export function ensureHub(thread: ToolThread): McpHub {
       name,
       description,
       parameters,
+      replay: 'repeatable',
       async execute(args, exec) {
         const server = typeof args['server'] === 'string' ? args['server'] : '';
         let value: unknown;

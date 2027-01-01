@@ -103,6 +103,7 @@ import { createAttachmentScope } from './attachment-route.js';
 import { ATTACHMENTS_PREFIX } from './attachment-store.js';
 import { copyFileEntry } from './copy-file-tool.js';
 import { historyRecallEntry } from './history-recall-tools.js';
+import { toolReplayOf } from './tool-replay.js';
 import { embedApprovalEntry } from './embed/profile.js';
 import { createHostToolsSlot, hostToolsEntry } from './host-tools.js';
 import type { HostToolsSlot } from './host-tools.js';
@@ -1051,6 +1052,14 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
 
     return {
       agent,
+      /**
+       * 這一次組裝裡某個工具名的重做標示，見 `tool-replay.ts`。查不到的是 `never`。
+       *
+       * @param name - 工具名。
+       * @param scope - 看的層（子代理名），省略是 root。
+       */
+      toolReplay: (name: string, scope?: string) =>
+        toolReplayOf(name, registry.tools.resolve(name, scope)),
       /**
        * 這一次組裝掉了的可少掛條目。沒給 {@link CreateNexusAgentOptions.optionalEntries} 時一律是空的：
        * 全有全無的組裝一列失敗就整個拋，走不到這裡。

@@ -15,6 +15,8 @@ review 時就看得到模型看到的字變了什麼。範圍與做法見 `harne
 
 ### `delete`
 
+重做標示：先看現況
+
 描述：
 
 ```text
@@ -39,6 +41,8 @@ Delete a file or directory (recursively). Cannot be undone.
 ```
 
 ### `edit_file`
+
+重做標示：先看現況
 
 描述：
 
@@ -81,6 +85,8 @@ Replace an exact string in a file. You must read the file before editing; keep i
 
 ### `glob`
 
+重做標示：可以重做
+
 描述：
 
 ```text
@@ -109,6 +115,8 @@ Find files (not directories) by path pattern, including hidden and ignored files
 ```
 
 ### `grep`
+
+重做標示：可以重做
 
 描述：
 
@@ -176,6 +184,8 @@ Search file contents with a ripgrep regular expression (literal under `/conversa
 
 ### `history_read`
 
+重做標示：可以重做
+
 描述：
 
 ```text
@@ -205,6 +215,8 @@ Read verbatim what a summary replaced, by entry number or segment id (find it wi
 ```
 
 ### `history_search`
+
+重做標示：可以重做
 
 描述：
 
@@ -243,6 +255,8 @@ Find a literal, case-insensitive string in what summaries replaced (not in messa
 
 ### `ls`
 
+重做標示：可以重做
+
 描述：
 
 ```text
@@ -268,6 +282,8 @@ List the direct entries of one directory. Use glob to find files by name, grep t
 ```
 
 ### `read_file`
+
+重做標示：可以重做
 
 描述：
 
@@ -303,6 +319,8 @@ Read a file. By default, it reads up to 2000 lines; page long files with offset/
 ```
 
 ### `task`
+
+重做標示：不能重做
 
 描述：
 
@@ -345,6 +363,8 @@ Specify subagent_type to select the agent. Usage notes:
 
 ### `write_file`
 
+重做標示：先看現況
+
 描述：
 
 ```text
@@ -379,6 +399,8 @@ Create a file, or replace all of it. To change part of an existing file use edit
 
 ### `copy_file`
 
+重做標示：先看現況
+
 描述：
 
 ```text
@@ -408,6 +430,8 @@ Copy a file byte for byte. Use instead of read_file then write_file when the con
 ```
 
 ### `request_sandbox_escalation`
+
+重做標示：可以重做
 
 描述：
 
@@ -451,6 +475,8 @@ Only after the sandbox blocked a file change that needs wider access: ask the us
 
 ### `interrupt_agent`
 
+重做標示：可以重做
+
 描述：
 
 ```text
@@ -476,6 +502,8 @@ Ask a subagent to stop its current work, without waiting. Its own subagents keep
 
 ### `list_agents`
 
+重做標示：可以重做
+
 描述：
 
 ```text
@@ -492,6 +520,8 @@ List your subagents: id, label, status (running or inactive). You are told when 
 ```
 
 ### `send_message`
+
+重做標示：不能重做
 
 描述：
 
@@ -521,6 +551,8 @@ Send a message to an agent: it gets it at its next step, or starts a turn if idl
 ```
 
 ### `subagent`
+
+重做標示：不能重做
 
 描述：
 
@@ -612,6 +644,8 @@ Subagents run in the background unless `run_in_background` is false.
 
 ### `list_subagent_models`
 
+重做標示：可以重做
+
 描述：
 
 ```text
@@ -637,6 +671,8 @@ List the models a subagent may use, without changing your own. Call with no argu
 plugin，套件 harness/packages/nexus-plugin-ask-user
 
 ### `ask_user_question`
+
+重做標示：可以重做
 
 描述：
 
@@ -706,6 +742,8 @@ plugin，套件 harness/packages/nexus-plugin-diagram
 
 ### `diagram`
 
+重做標示：可以重做
+
 描述：
 
 ```text
@@ -752,6 +790,8 @@ plugin，套件 harness/packages/nexus-plugin-echo。**出廠停用**，patch �
 
 ### `echo`
 
+重做標示：可以重做
+
 描述：
 
 ```text
@@ -780,6 +820,8 @@ Echo a message back unchanged, to check that tools are wired.
 plugin，套件 harness/packages/nexus-plugin-goal。**出廠停用**，patch 寫 `disabled: false` 才有。
 
 ### `create_goal`
+
+重做標示：可以重做
 
 描述：
 
@@ -810,6 +852,8 @@ Set the session's one long-running objective when the user's current request is 
 
 ### `get_goal`
 
+重做標示：可以重做
+
 描述：
 
 ```text
@@ -826,6 +870,8 @@ Read the session goal: id, revision, objective, phase, round cap, rounds used an
 ```
 
 ### `update_goal`
+
+重做標示：可以重做
 
 描述：
 
@@ -884,6 +930,8 @@ plugin，套件 harness/packages/nexus-plugin-plan-mode
 
 ### `exit_plan_mode`
 
+重做標示：可以重做
+
 描述：
 
 ```text
@@ -912,6 +960,8 @@ Plan mode only: submit your plan for review. If approved, execute it from your n
 plugin，套件 harness/packages/nexus-plugin-present
 
 ### `present`
+
+重做標示：可以重做
 
 描述：
 
@@ -958,6 +1008,8 @@ plugin，套件 harness/packages/nexus-plugin-submit-record。**出廠停用**�
 
 ### `submit_record`
 
+重做標示：不能重做
+
 描述：
 
 ```text
@@ -997,6 +1049,8 @@ Append one record as a row of a CSV file. Ask with ask_user_question for any mis
 plugin，套件 harness/packages/nexus-plugin-todo
 
 ### `todo_write`
+
+重做標示：可以重做
 
 描述：
 

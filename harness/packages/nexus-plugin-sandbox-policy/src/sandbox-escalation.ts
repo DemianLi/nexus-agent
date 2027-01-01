@@ -341,6 +341,7 @@ function createEscalationTool(
   const { sharedPrefix, reservedReason } = targets;
   return {
     name: SANDBOX_ESCALATION_TOOL_NAME,
+    replay: 'repeatable',
     description: SANDBOX_ESCALATION_DESCRIPTION,
     parameters: escalationParameters,
     async execute(raw, exec) {
