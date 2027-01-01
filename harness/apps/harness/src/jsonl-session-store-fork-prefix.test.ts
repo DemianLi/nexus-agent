@@ -75,8 +75,11 @@ const catalog = (childId: string) => ({
   data: { childId, callId: `call-${childId}`, mode: 'continuable' },
 });
 
-describe('header 的 origin 與 isSeeded', () => {
+describe('header 的 origin、isSeeded 與 eventsBeforeV58', () => {
   it.each([
+    ['eventsBeforeV58 是 0', { eventsBeforeV58: 0 }, 'eventsBeforeV58'],
+    ['eventsBeforeV58 是小數', { eventsBeforeV58: 1.5 }, 'eventsBeforeV58'],
+    ['eventsBeforeV58 是字串', { eventsBeforeV58: '1' }, 'eventsBeforeV58'],
     ['origin 不是 subagent', { origin: 'fork' }, 'origin'],
     ['isSeeded 是 false', { isSeeded: false }, 'isSeeded'],
   ])('%s：唯讀打開與續接都拒成 SessionCorruptionError', async (_name, header, cell) => {
@@ -85,6 +88,13 @@ describe('header 的 origin 與 isSeeded', () => {
       expect(error).toBeInstanceOf(SessionCorruptionError);
       expect((error as Error).message).toContain(cell);
     }
+  });
+
+  it('這一版帶 eventsBeforeV58 的檔續接時 header 原樣', async () => {
+    const before = { eventsBeforeV58: 1 };
+    const directory = await written([turnStart, turnEnd], before, SESSION_LOG_FORMAT_VERSION);
+    expect(await failures(directory)).toEqual([undefined, undefined]);
+    expect((await sessionHeaderOf(directory, 'a')).header).toMatchObject(before);
   });
 
   it('新子代理 header（origin）與 50 以前的子代理 header（只有 parentSession）都照常讀回', async () => {

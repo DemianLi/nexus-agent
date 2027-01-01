@@ -444,7 +444,6 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
     } catch (error) {
       if (signal.aborted) throw error;
       if (processGone(error)) forwarder.forget(socket);
-      else forwarder.dropIdle(socket);
       return undefined;
     }
   }
@@ -568,10 +567,9 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
       });
     } catch (error) {
       if (request.signal.aborted) throw error;
-      // 連不上（行程剛走、`down` 還沒到）才收掉整個 socket 的連線；其餘的錯只丟閒置的，同一條 thread 開著的下行不跟著斷。
+      // 連不上（行程剛走、`down` 還沒到）才切掉整個 socket 的連線；其餘的錯只斷這一條，同一條 thread 開著的下行不跟著斷。
       // 都回暫時性的錯，客戶端重試會再 `ensure` 一次。
       if (processGone(error)) forwarder.forget(outcome.socket);
-      else forwarder.dropIdle(outcome.socket);
       return json(
         errorResponse(id, 'unknown_error', `thread "${route.threadId}" 的對話行程連不上，請重試。`),
       );

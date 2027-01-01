@@ -8,7 +8,8 @@
  * - 逐跳標頭（`connection` 那一串）兩個方向都拿掉，照 RFC 9110 §7.6.1。回應的 `set-cookie` 也拿掉：登入只在前台。
  * - **兩個方向都是串流**：上傳不在前台聚合，SSE 的下行一框一框過；客戶端斷線（`request.signal`）就斷掉往下的那條連線，
  *   對話行程那邊看到的跟客戶端直接斷線一樣。
- * - 每個 socket 一個 keep-alive 的 agent，行程走了（`forget`）就收掉；一條連線出錯只丟閒置的（`dropIdle`），用中的不動。
+ * - **每個請求開一條新連線，不重用**：對話行程會關掉閒置的連線，請求剛好送在那一條上就失敗，而前台分不出對方執行了沒有，不能重送。
+ * - 每個 socket 一個 agent，行程走了（`forget`）就切掉它上面進行中的連線；一條連線出錯不影響同一個 socket 上的其他連線。
  *
  * @module
  */
@@ -113,8 +114,8 @@ export class FrontForwarder {
    * 把 `request` 轉給在 `socketPath` 上聽的對話行程，回它的回應。
    *
    * @param extraHeaders - 前台加給對話行程的標頭。
-   * @throws 轉送失敗時 reject 底層的錯：`code` 是 `ECONNREFUSED`／`ENOENT` 表示 socket 那頭沒有行程；其他（重用到對方剛關的
-   *   閒置連線、上傳本文出錯、`request.signal` 中止）只是這一條連線的事。
+   * @throws 轉送失敗時 reject 底層的錯：`code` 是 `ECONNREFUSED`／`ENOENT` 表示 socket 那頭沒有行程；其他（對方斷線、
+   *   上傳本文出錯、`request.signal` 中止）只是這一條連線的事，對方可能已經執行過，不能重送。
    */
   forward(
     request: Request,
@@ -130,7 +131,12 @@ export class FrontForwarder {
           agent: this.#agentFor(socketPath),
           method: request.method,
           path: `${url.pathname}${url.search}`,
-          headers: forwardedRequestHeaders(request.headers, extraHeaders),
+          headers: {
+            ...forwardedRequestHeaders(request.headers, extraHeaders),
+            // 連線由前台收完回應再關，不讓對話行程回完就關：它收滿本文就回，那時前台收尾的那次寫入可能還沒送，
+            // 送在關掉的連線上是 `EPIPE`，已經執行完的請求就變成錯誤。
+            connection: 'keep-alive',
+          },
         },
         (incoming) => {
           const status = incoming.statusCode ?? 502;
@@ -165,18 +171,7 @@ export class FrontForwarder {
     });
   }
 
-  /**
-   * 一條連線出錯而行程還在（重用到對方剛關的閒置連線、上傳本文出錯）：只丟閒置的，同一個 socket 上轉送中的下行不動。
-   */
-  dropIdle(socketPath: string): void {
-    const agent = this.#agents.get(socketPath);
-    if (agent === undefined) return;
-    for (const sockets of Object.values(agent.freeSockets)) {
-      for (const socket of sockets ?? []) socket.destroy();
-    }
-  }
-
-  /** 這個 socket 的行程走了：收掉它的連線，連轉送中的一起。 */
+  /** 這個 socket 的行程走了：切掉它上面轉送中的連線。 */
   forget(socketPath: string): void {
     this.#agents.get(socketPath)?.destroy();
     this.#agents.delete(socketPath);
@@ -191,7 +186,7 @@ export class FrontForwarder {
   #agentFor(socketPath: string): Agent {
     let agent = this.#agents.get(socketPath);
     if (agent === undefined) {
-      agent = new Agent({ keepAlive: true });
+      agent = new Agent({ keepAlive: false });
       this.#agents.set(socketPath, agent);
     }
     return agent;

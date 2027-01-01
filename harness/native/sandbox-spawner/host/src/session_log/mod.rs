@@ -18,7 +18,7 @@ pub use closers::{interrupted_turn_closers, Unrepairable};
 pub use spec::{format_version, is_approval_policy, is_sandbox_mode};
 pub use trace::{trace_event, CallResult, Decision, Text, TraceEvent};
 pub use verdict::{
-    closes_turn_line, gated_event, is_approval_audit_line, scan_body, tool_event, GatedEvent,
-    Prefix, ReadError, ToolEvent,
+    closes_turn_line, gated_event, is_approval_audit_line, is_outcome_choice_line, scan_body,
+    tool_event, GatedEvent, Prefix, ReadError, ToolEvent,
 };
-pub use writer::{read_log, Layout, Writer, WriterError, LOCK_FILE};
+pub use writer::{latest_older_log, read_log, read_log_of, Layout, Writer, WriterError, LOCK_FILE};

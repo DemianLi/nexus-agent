@@ -129,10 +129,28 @@ describe('續接比這一版舊的世代：遷成這一版的世代', () => {
     expect(resumed.events).toEqual(EVENTS);
 
     const paths = sessionPathsIn(dir, 't1');
-    expect(await headerLineOf(paths.log)).toEqual({ type: 'session', ...header('t1', CURRENT) });
+    const headerLine = await headerLineOf(paths.log);
+    expect(headerLine).toEqual({
+      type: 'session',
+      ...header('t1', CURRENT),
+      eventsBeforeV58: EVENTS.length,
+    });
+    expect(await readFile(paths.log, 'utf8')).toBe(
+      `${JSON.stringify(headerLine)}\n${lines(EVENTS)}`,
+    );
+    expect(resumed.header.eventsBeforeV58).toBe(EVENTS.length);
     expect(await readFile(older, 'utf8')).toBe(before);
     // 再接一次讀的是新世代，不再遷移。
     expect((await resumeAndClose('t1')).events).toEqual(EVENTS);
+  });
+
+  it('只有 header 的舊世代接得回來，不記 eventsBeforeV58', async () => {
+    await writeGeneration('empty', 57, []);
+    expect((await resumeAndClose('empty')).events).toEqual([]);
+    expect(await headerLineOf(sessionPathsIn(dir, 'empty').log)).toEqual({
+      type: 'session',
+      ...header('empty', CURRENT),
+    });
   });
 
   it('撕裂的尾巴不帶過去，warn 一行', async () => {

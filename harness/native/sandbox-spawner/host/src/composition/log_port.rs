@@ -6,7 +6,7 @@
 //! - 寫失敗：行留著、記一行、之後的 `log_append` 照收但直接回錯，不再自動寫；`log_flush`、`log_close`、葉子斷線與行程收尾時重試。
 //! - 一批太長時葉子在碼點邊界分段送，不一定切在行尾；`more` 的那幾段只暫存、馬上回。
 //! - 葉子斷線：留著的行先寫，再放掉全部寫入器（放租約）。舊連線的呼叫不回。
-//! - 開了核准帳本時，[`super::approval_gate`] 不收的一批（核准或政策事件）整批丟掉、回 `approval_refused`；那個寫入器之後的 `log_append`、
+//! - 開了核准帳本時，[`super::approval_gate`] 不收的一批（核准或政策事件）整批丟掉、回 `approval_refused`；[`super::outcome_choice`] 一直開著，不收的一批同樣處理。那個寫入器之後的 `log_append`、
 //!   `log_flush`、`log_close` 也回錯，先前收下的行照寫。
 //! - MCP 呼叫轉給宿主之前，[`LogPort::confirm`] 問那一次的 `tool/call` 落盤了沒有。問題跟日誌的呼叫排同一個佇列，所以先交的行都處理完才答；
 //!   答「落盤了」要這份日誌收下的行全在磁碟上（還沒寫的馬上寫，不等窗口），而且這個 `callId` 的最後一行是 `tool/call`。只認經這個把手收下的行。
@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use super::approval_gate::{Gate, Source};
+use super::outcome_choice::{Receipt, Receipts};
 use super::unknown_calls::Ledger as UnknownCalls;
 use crate::host_protocol::{CallError, ErrorCode};
 use crate::pair::{Pair, SendError};
@@ -69,6 +70,8 @@ enum Job {
         op: Op,
     },
     Approved(Vec<u8>),
+    #[cfg_attr(not(test), expect(dead_code))]
+    Answered(Receipt),
     Confirm {
         call: u64,
         log: u64,
@@ -172,6 +175,12 @@ impl LogPort {
         let _ = self.jobs.send(Job::Approved(interrupt_id.to_vec()));
     }
 
+    /// 人答了一題「結果不明」，之後葉子才寫得進對應的 `tool/outcome-choice`。
+    #[cfg_attr(not(test), expect(dead_code))]
+    pub fn answered(&mut self, receipt: Receipt) {
+        let _ = self.jobs.send(Job::Answered(receipt));
+    }
+
     /// 問 `log` 這個把手收下的 `tool_call` 落盤了沒有。答案由 [`LogPort::confirmed`] 取，寫磁碟卡住時要等它放開；
     /// 寫入執行緒沒了就當場回錯。
     pub fn confirm(&mut self, call: u64, log: u64, tool_call: String) -> Result<(), String> {
@@ -203,6 +212,12 @@ impl LogPort {
             }
             self.unsent.pop_front();
         }
+    }
+
+    /// 等下一個做完的，不經橋。
+    #[cfg(test)]
+    pub(super) fn outcome(&mut self) -> Result<Value, CallError> {
+        self.done.recv().unwrap().outcome
     }
 
     pub fn audit_lines(&mut self) -> impl Iterator<Item = Vec<u8>> + '_ {
@@ -388,6 +403,7 @@ struct Ledger {
 struct Worker {
     out: Sender<Done>,
     ledger: Option<Ledger>,
+    receipts: Receipts,
     /// 有值才記工具呼叫、才答 [`Job::Confirm`]。
     confirm: Option<Sender<Confirmed>>,
     /// 跟 `confirm` 同開同關。
@@ -407,6 +423,7 @@ impl Worker {
         Worker {
             out,
             ledger,
+            receipts: Receipts::default(),
             unknown: confirm.is_some().then(UnknownCalls::default),
             confirm,
             waker,
@@ -447,6 +464,7 @@ impl Worker {
                             }
                         }
                     }
+                    Job::Answered(receipt) => self.receipts.answered(&receipt),
                     Job::Confirm {
                         call,
                         log,
@@ -454,6 +472,7 @@ impl Worker {
                     } => self.confirm(call, log, &tool_call),
                     Job::Reset => {
                         self.release_all();
+                        self.receipts.disconnected();
                         self.unknown = self.unknown.take().map(|_| UnknownCalls::default());
                         if let Some(ledger) = self.ledger.as_mut() {
                             if let Some(gate) = ledger.gate.as_mut() {
@@ -513,20 +532,26 @@ impl Worker {
                 let from = session.buffer.len();
                 session.buffer.append(&mut session.partial);
                 session.buffer.extend_from_slice(lines.as_bytes());
-                if let Some(ledger) = self.ledger.as_mut() {
-                    let batch = &session.buffer[from..];
-                    let admitted = match ledger.gate.as_mut() {
-                        Some(gate) => gate.admit(batch, session.source.as_deref()),
-                        None => Ok(()),
-                    };
-                    if let Err(why) = admitted {
+                let batch = &session.buffer[from..];
+                let source = session.source.take();
+                let source = source.as_deref();
+                let gate = self.ledger.as_mut().and_then(|ledger| ledger.gate.as_mut());
+                let child = session.writer.is_child_log();
+                let admitted = self.receipts.check(batch, child, source).and_then(|used| {
+                    gate.map_or(Ok(()), |gate| gate.admit(batch, source))?;
+                    Ok(used)
+                });
+                match admitted {
+                    Ok(used) => self.receipts.consume(&used),
+                    Err(why) => {
                         say!("拒收一批日誌：{why}：{}", session.log.display());
                         session.buffer.truncate(from);
                         let why = format!("approval_refused: {why}");
                         session.refused = Some(why.clone());
                         return self.reply(generation, call, Err(service(why)));
                     }
-                    session.source = None;
+                }
+                if let Some(ledger) = self.ledger.as_ref() {
                     for line in session.buffer[from..].split(|&byte| byte == b'\n') {
                         if is_approval_audit_line(line) {
                             let _ = ledger.audit.send((generation, line.to_vec()));
@@ -704,8 +729,8 @@ mod tests {
         let mut port = LogPort::start(root.clone(), true, false).unwrap();
         let open = json!({
             "root": root, "id": "t", "project": "p", "directory": "t",
-            "log": "session.v57.jsonl", "tombstone": "t.header.json",
-            "header": "{\"type\":\"session\",\"version\":57,\"id\":\"t\",\"createdAt\":1}\n"
+            "log": "session.v58.jsonl", "tombstone": "t.header.json",
+            "header": "{\"type\":\"session\",\"version\":58,\"id\":\"t\",\"createdAt\":1}\n"
         });
         port.call(1, "log_open", &open);
         let log = port.done.recv().unwrap().outcome.unwrap()["log"].clone();
