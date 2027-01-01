@@ -227,14 +227,14 @@ class Evaluate(WithRepo):
             (frames, '', 1024),
             (frames + inner, '', None),
         ):
-            repo = Repo(Path('/'), ['x/a.rs', 'x/frames.rs'])
-            repo._texts = {'x/a.rs': source + 'pub const LIMIT: usize = 4 * MAX;\n', 'x/frames.rs': other}
+            repo = Repo(Path('/'), ['x/src/a.rs', 'x/src/frames.rs'])
+            repo._texts = {'x/src/a.rs': source + 'pub const LIMIT: usize = 4 * MAX;\n', 'x/src/frames.rs': other}
             with self.subTest(source=source, other=other):
                 if expected is None:
                     with self.assertRaisesRegex(Mismatch, '算不出來'):
-                        repo.constant(DOC, 'x/a.rs', 'LIMIT')
+                        repo.constant(DOC, 'x/src/a.rs', 'LIMIT')
                 else:
-                    self.assertEqual(repo.constant(DOC, 'x/a.rs', 'LIMIT'), Value(Fraction(expected)))
+                    self.assertEqual(repo.constant(DOC, 'x/src/a.rs', 'LIMIT'), Value(Fraction(expected)))
 
     def test_imports(self) -> None:
         cap = 'export const CAP = 7;\nexport const LIMIT = 9;\n'
@@ -247,14 +247,26 @@ class Evaluate(WithRepo):
             self.check(repo, 'w/a.ts', 'OUT', expected, line)
 
     def test_modules(self) -> None:
-        texts = {'one/src/frames.rs': 'pub const MAX: usize = 1;\n', 'two/src/frames.rs': 'pub const MAX: usize = 2;\n', 'one/src/deep/mod.rs': 'pub const MAX: usize = 3;\n', 'two/src/only.rs': 'pub const MAX: usize = 4;\n'}
+        texts = {'one/src/frames.rs': 'pub const MAX: usize = 1;\n', 'two/src/frames.rs': 'pub const MAX: usize = 2;\n', 'one/src/deep/mod.rs': 'pub const MAX: usize = 3;\n', 'two/src/only.rs': 'pub const MAX: usize = 4;\n',
+                 'one/src/moved.rs': 'pub use crate::deep::MAX;\n', 'one/src/old/moved.rs': 'pub const MAX: usize = 8;\n', 'one/src/both.rs': 'pub const MAX: usize = 5;\n', 'one/src/both/mod.rs': 'pub const MAX: usize = 5;\n'}
         for use, expected in (
-            ('use crate::frames::MAX;', 1), ('use frames::MAX;', 1), ('use two::frames::MAX;', 2), ('use crate::deep::MAX;', 3), ('use two::only::MAX;', 4), ('use crate::only::MAX;', None), ('use one::deep::MAX;', None), ('use crate::{\n    a::Other,\n    frames::{\n        MAX,\n    },\n};', 1),
+            ('use crate::frames::MAX;', 1), ('use frames::MAX;', None), ('use two::frames::MAX;', None), ('use crate::deep::MAX;', 3), ('use two::only::MAX;', None), ('use crate::only::MAX;', None), ('use one::deep::MAX;', None), ('use super::frames::MAX;', None), ('use tokio::frames::MAX;', None),
+            ('use crate::frames;\nuse frames::MAX;', 1), ('use crate::deep as frames;\nuse frames::MAX;', None), ('use tokio::frames;\nuse frames::MAX;', None), ('use crate::frames;\nuse crate::deep::frames;\nuse frames::MAX;', None),
+            ('mod inner { use crate::frames::MAX; }', None), ('use crate::{frames::{self, MAX}};', 1), ('use crate::moved::MAX;', None), ('use crate::both::MAX;', None), ('use crate::{\n    a::Other,\n    frames::{\n        MAX,\n    },\n};', 1),
             ('mod frames { pub const MAX: usize = 9; }\nuse frames::MAX;', None),
         ):
             repo = Repo(Path('/'), ['one/src/a.rs', *texts])
             repo._texts = {**texts, 'one/src/a.rs': f'{use}\npub const OUT: usize = MAX;\n'}
             self.check(repo, 'one/src/a.rs', 'OUT', expected, use)
+
+    def test_a_child_module_is_found_next_to_its_parent(self) -> None:
+        for file, child, expected in (
+            ('x/src/lib.rs', 'x/src/frames.rs', 6), ('x/src/main.rs', 'x/src/frames.rs', 6), ('x/src/host/mod.rs', 'x/src/host/frames.rs', 6), ('x/src/host.rs', 'x/src/host/frames/mod.rs', 6),
+            ('x/src/host.rs', 'x/src/frames.rs', None), ('x/src/bin/tool.rs', 'x/src/bin/tool/frames.rs', None), ('x/tests/a.rs', 'x/tests/a/frames.rs', None),
+        ):
+            repo = Repo(Path('/'), [file, child])
+            repo._texts = {file: 'mod frames;\npub const OUT: usize = frames::MAX;\n', child: 'pub const MAX: usize = 6;\n'}
+            self.check(repo, file, 'OUT', expected, f'{file} {child}')
 
     def check(self, repo: Repo, path: str, name: str, expected: int | None, why: str) -> None:
         with self.subTest(why):
@@ -351,7 +363,7 @@ class Numbers(WithRepo):
 
     def test_marked_up_numbers(self) -> None:
         for shown in ('`30` 秒', '**30** 秒', '*30* 秒', '`30`秒', '30（秒）', '30 (s)', '[30](x) 秒', '（30）秒', '30&nbsp;秒', '「30」秒', '`--idle-ms` 預設 9999', '`--idle-ms`（預設 9999）', '`--idle-ms` 的預設是 9999', '`--idle-ms` 預設值為 9999', '`--idle-ms` 預設 9999 ms',
-            '_30 秒_', '__30 秒__', '_30_ 秒', '_30 s_', '__30 s__', '**30 秒**', '[30]() 秒', '`--idle-ms`: 9999', '`--idle-ms=`9999', '`--idle-ms` 要小於 4000', '`--idle-ms` 到 4000', '~~30~~ 秒', '`--idle-ms` 預設：9999', '`--idle-ms`（9999）', '`--idle-ms` 是 9999', '`--idle-ms` 要超過 4000', '`--idle-ms` 要大於 4000'):
+            '_30 秒_', '__30 秒__', '_30_ 秒', '_30 s_', '__30 s__', '**30 秒**', '[30]() 秒', '`--idle-ms`: 9999', '`--idle-ms=`9999', '`--idle-ms` 要小於 4000', '`--idle-ms` 到 4000', '`--idle-ms`，預設 9999', '`--idle-ms`, 9999', '`--idle-ms <毫秒>`（預設 9999）', '等 (30) 秒', '等 [30] 秒', '~~30~~ 秒', '`--idle-ms` 預設：9999', '`--idle-ms`（9999）', '`--idle-ms` 是 9999', '`--idle-ms` 要超過 4000', '`--idle-ms` 要大於 4000'):
             self.red(f'最多 {shown}，再說')
         self.green('等 `1500` ms<!-- 常數 src/a.rs#WAIT -->', '等 **1500** ms<!-- 常數 src/a.rs#WAIT -->', '等 30（秒）<!-- 量測 -->', '`--idle-ms` 預設 1500<!-- 常數 src/a.rs#WAIT -->', '`x`（3）step')
 
@@ -435,7 +447,7 @@ class Numbers(WithRepo):
         self.assertEqual(len(self.errors('等 9 秒，隔了字<!-- 量測 -->')), 2)
 
     def test_the_message_names_the_line_and_both_values(self) -> None:
-        [error] = self.errors('第一行\n等 2 秒<!-- 常數 src/a.rs#WAIT -->')
+        [error] = self.errors('開頭\n等 2 秒<!-- 常數 src/a.rs#WAIT -->')
         for part in ('第 2 行', '文件寫 2 秒', 'WAIT 是 1.5 秒'):
             self.assertIn(part, error)
         for doc, part in {
@@ -465,42 +477,39 @@ class Numbers(WithRepo):
 class References(WithRepo):
     def test_line_numbers(self) -> None:
         for shown in (
-            'src/a.rs:12', '`src/a.rs:12-14`', 'a.rs:12', '../src/a.rs:12', '[x](../src/a.rs#L12)', 'web/b.ts#L1-L3', '`src/a.rs` 第 12 行', '`src/a.rs` 的第 12–14 行',
-            '[`a.rs`](../src/a.rs) 第 12 行', '`src/a.rs` L12', '`src/a.rs` line 12', 'ci.yml:3', 'docs/x.md:9', 'Cargo.lock:3', 'deploy/Dockerfile:4', 'a.py:1', 'references/../src/a.rs:12', '<!-- src/a.rs:12 -->',
+            'src/a.rs:12', '`src/a.rs:12-14`', 'a.rs:12', 'a.rs:12,14', 'a.rs:12–14', '../src/a.rs:12', '[x](../src/a.rs#L12)', 'web/b.ts#L1-L3', '<!-- src/a.rs:12 -->', '`a.rs：17`', '`a.rs`：17', '`a.rs`:543', '`a.rs`:`12`',
+            '**a.rs**:12', '"a.rs":12', "'a.rs':12", '<code>a.rs</code>:12', '見src/a.rs:12', 'ci.yml:3', 'docs/x.md:9', 'Cargo.lock:3', 'deploy/Dockerfile:4', 'a.py:1', 'references/../src/a.rs:12', 'SRC/A.rs:12',
         ):
             with self.subTest(shown):
-                [error] = self.errors(f'\n看 {shown}')
+                [error] = self.errors(f'\n看 {shown} 這裡')
                 self.assertIn('第 2 行', error)
-                self.assertRegex(error, r'用行號指到自己的程式')
+                self.assertIn('用行號指到自己的程式', error)
+        self.assertIn('「a.rs:12,14-L16」', self.errors('a.rs:12,14-L16')[0])
         self.green(
-            '`references/cordis/packages/core/src/fiber.ts:90-97`', '[x](../references/rutis/src/a.rs#L12)', '`src/a.rs`', '`src/a.rs`：3 個', '12:30', 'localhost:8080', '第 3 節',
+            '`references/cordis/packages/core/src/fiber.ts:90-97`', '見references/x/a.rs:12', '`references/x/a.rs`:12', 'Ctx（`references/x/a.rs:12`）', '[x](../references/rutis/src/a.rs#L12)', 'references/deploy/Dockerfile:3',
+            '`src/a.rs`', '12:30', 'localhost:8080', '第 3 節', 'a.rstrip:12', 'a.rs2:12', *(f'`src/a.rs`：30 {counter}' for counter in '個種條次處則筆件份項'), 'a.rs：3個',
         )
 
-    def test_line_numbers_around_markup(self) -> None:
-        for shown in (
-            '`a.rs`（第 12 行）', '`a.rs`（12 行）', '`a.rs`:543', '`a.rs` 1292-1294 行', '[`a.rs`](../src/a.rs)（L543）', '`a.rs`：第 12 行', '`a.rs`, line 12', '`a.rs`，第 12 行',
-            '`a.rs:L12`', '第 12 行的 `a.rs`', '第 12 行（`a.rs`）', '**a.rs** 在第 12 行', '`a.rs` lines 3-4', '見src/a.rs:12',
-        ):
-            self.red(f'看 {shown}，再說')
-        self.green('`references/x/a.rs`（第 12 行）', '見`references/x/a.rs`:12', '見references/x/a.rs:12', '第 12 行的 `references/x/a.rs`', '`a.rs`: 3 個', '`a.rs`（3 個）', '`a.rs` Linux 3', 'a.rstrip:12')
-
     def test_line_numbers_in_words(self) -> None:
-        for shown in (
-            '`a.rs：17`', '`a.rs` 裡第 17 行', '`a.rs` 中第 17 行', '`a.rs` 約第 17 行', '`a.rs`（見第 12 行）', 'line 12 of `a.rs`', 'L12 of a.rs', '第 12 行，`a.rs`', '`a.rs` Line 12', '`a.rs` 第十二行',
-            'src/a.rs#run（第 14 行）', '[第 14 行](../src/a.rs)', 'a.rs 第3行', 'a.rs line12', 'a.rs、第 12 行', 'a.rs: 第 12 行', '第 12 行在 a.rs', '第12行 a.rs',
-            'SRC/A.rs:12', 'src/3.rs:12', 'src/b_.rs:12', '@x/a+b.rs:12', 'Dockerfile:12', *(f'a.rs 第 1{dash}3 行' for dash in '–—~～到至、-'),
-        ):
-            self.red(f'看 {shown}')
-        self.green('`a.rs`：3 個', 'a.rs 第 3 條', '看 `a.rs`，第二種 3 行情')
-
-    def test_every_digit_of_a_line_number(self) -> None:
+        words = ('第 12 行', '第12行', '第  12  行', '第 12 到 14 行', '第 12 到第 14 行', '第 12、14 行', '第十二行', *(f'第 1{dash}3 行' for dash in '–—~～到至、-'), '行號 12', '行號12', '行號：12', '行號: 12', '行號是 12', '行號為 12',
+                 'L12', 'L543', 'line 12', 'Line 12', 'lines 3-4', 'Lines 3', 'line12')
+        for word in words:
+            self.red(f'`a.rs` 的 `run`（{word}）', f'看{word}', f'{word}的 `a.rs`', f'| `a.rs` | {word} |', f'`a.rs`——{word}，再說')
+            self.green(f'`references/x/a.rs`（{word}）', f'{word}，見 [`a.rs`](../../references/x/a.rs)')
+            self.red(f'`references/x/a.rs` 與 `a.rs` 的{word}')
+        for between in ('大約在', '從', ' - ', '；', '：', '，', '<br>', ' <!-- x --> ', ' <!-- references/x/a.rs --> ', '（見', '中', '裡約', '"', '起，到'):
+            self.red(f'`a.rs`{between}第 12 行', f'第 12 行{between}`a.rs`')
+        for shown in ('第 12 行（見 `a.rs`）', '第 12 行「a.rs」', '第 12 行 [a.rs](x)', '<code>a.rs</code> 第 12 行', '"a.rs" 第 12 行', '[第 14 行](../src/a.rs)', '第`12`行', '第 **12** 行', '第（12）行', '第「12」行', '第 [12](x) 行', '`Kernel::run`（第 12 行）'):
+            self.red(shown)
         for digit in '一二兩三四五六七八九十百千萬':
             self.red(f'`a.rs` 第{digit}行')
-        for shown in ('a.rs:12-14', 'a.rs:12,14', 'a.rs:12–14', 'a.rs#L1-L3', 'a.rs L3-L4', 'a.rs lines 3-4', 'L3-4 in a.rs', 'line 3, a.rs', 'Line 3 在 a.rs', 'lines 3-4 of a.rs', '第 3  行  a.rs'):
-            with self.subTest(shown):
-                self.assertIn(f'「{shown}」', self.errors(f'看 {shown} 這裡')[0])
-        self.red('[第  14 行](../src/a.rs)', '[第14 行](../src/a.rs)', '[14 行](../src/a.rs)', '`a.rs`  第  12  行', 'a.rs  :12')
-        self.green('第 12 行的 a.rst', '第 12 行的 a.rs2', '第 12 行的 a.rsX', '第 12 行的 a.rs_x', '第 12 行的 a.rs/x', 'references/deploy/Dockerfile:3')
+        self.assertIn('「第 12 到第 14 行」', self.errors('`a.rs` 第 12 到第 14 行')[0])
+
+    def test_counts_of_lines_are_not_line_numbers(self) -> None:
+        self.green(
+            '稽核寫在 `<run-dir>/audit.jsonl`，一行一筆', '`a.rs` 約 300 行', '`a.rs` 裡 3 行註解', '`a.rs` 在兩行之間', '`a.rs`（12 行）', '`a.rs` 第 3 條，一行一筆', '`a.rs` 第二種 3 行情', '`a.rs` 第 3 執行緒',
+            '`a.rs` 的第 1 行程', '第一行為', '第一行動', '第一行政', '第一行業', 'XL12', 'L1b', 'a_L12', 'deadline 5', 'line 3rd', 'outline', '行號不寫', '`a.rs` 逐行讀',
+        )
 
     def test_every_file_extension(self) -> None:
         for extension in 'rs ts tsx mts cts js jsx mjs cjs py sh toml yml yaml json jsonl lock md css html service txt c h'.split():

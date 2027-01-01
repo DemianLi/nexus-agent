@@ -6,7 +6,9 @@
 
    Rust 與 TS 以外的程式查不了符號：第一種寫法會紅，第二、三種不看。
 
-   `references/` 底下的參考專案釘在固定的 commit，行號照留。只提到檔名、沒指到哪裡的不管。檔名與行號要在同一行才看得到。
+   行號是 `<檔>:<行>`、`#L<行>`，與「第 <行> 行」「行號 <行>」「L<行>」「line <行>」；後四種不看前後寫了什麼，出現就紅。
+   前面沒有「第」的是個數（「約 300 行」），不算。只提到檔名、沒指到哪裡的不管。
+   `references/` 底下的參考專案釘在固定的 commit，行號照留：寫 `references/<檔>:<行>`，或那一行提到的檔全在 `references/` 底下。
 
 二、帶大小或時間單位的數字，緊接著（收尾的反引號或星號之後）寫看不見的註解，說出處：
 
@@ -85,7 +87,7 @@ QUANTITY = re.compile(rf'{ALONE}(?P<number>{NUMBER})\s*個?\s*(?P<unit>{UNIT})(?
 CHINESE = '一二兩三四五六七八九十百千萬半'
 CHINESE_QUANTITY = re.compile(rf'[{CHINESE}] ?(?:毫秒|微秒|秒|分鐘|小時|天|週|位元組|[KMGT]i?B)')
 FLAG_QUANTITY = re.compile(
-    rf'--[a-z0-9-]+-(?P<unit>{"|".join(NAME_UNITS).lower()})[\s:：=的預設值是為要超過小大於到]*(?P<number>{DIGITS})(?![A-Za-z0-9_]|\.\d|\s*[個次條倍])'
+    rf'--[a-z0-9-]+-(?P<unit>{"|".join(NAME_UNITS).lower()})(?:[\s:：,，=的預設值是為要超過小大於到]|<[^<>]*>)*(?P<number>{DIGITS})(?![A-Za-z0-9_]|\.\d|\s*[個次條倍])'
 )
 COUNT = re.compile(rf'{ALONE}(?P<number>{NUMBER})[^\d，。；、：<>|]{{0,8}}$')
 RANGE = re.compile(r'\d\s*(?:[–—~～到至、／/或-]|to|\.\.)\s*$')
@@ -96,13 +98,13 @@ FENCE = re.compile(r'\s*(```+|~~~+)')
 
 EXTENSION = r'(?:rs|tsx?|mts|cts|jsx?|mjs|cjs|py|sh|toml|ya?ml|jsonl?|lock|md|css|html|service|txt|c|h)'
 FILE = rf'(?P<path>[A-Za-z0-9_@.+/-]*(?:[A-Za-z0-9_]\.{EXTENSION}|Dockerfile))(?![A-Za-z0-9_/])'
-TAIL = r'\d[\dL,–-]*'
-LINES = rf'[\d{CHINESE}][\d{CHINESE}\s–—~～到至、-]*行'
-LINE_NUMBERS = (
-    re.compile(FILE + rf'(?:#\w+)?(?:\s*:{TAIL}|#L{TAIL}|：{TAIL}|[\s,，:：、的在裡中約見]*(?:(?:L|[Ll]ines? ?){TAIL}|第?\s*{LINES}))'),
-    re.compile(rf'(?:第\s*{LINES}|\b(?:L|[Ll]ines? ?){TAIL})(?:[\s,，的在]|of|in)*{FILE}'),
-    re.compile(rf'\[第?\s*{LINES}\]\({FILE}\)'),
+# 前面要有「第」：「約 300 行」「一行一筆」是個數。「第一行程」這類的「行」是別的詞。
+LINE_WORDS = re.compile(
+    rf'第\s*[\d{CHINESE}][\d{CHINESE}\s–—~～到至、第-]*行(?![程為動政業])|行號\s*[:：是為]?\s*\d+|(?<![A-Za-z0-9_])(?:L|[Ll]ines?\s*)\d+(?![A-Za-z0-9_])'
 )
+FILE_LINE = re.compile(rf'{FILE}(?:[:：]|#L)\d[\dL,–-]*(?![\dL,–-]|\s*[個種條次處則筆件份項])')
+LINK = re.compile(r'\[[^\]]*\]\(([^()\s]*)\)')
+TAG = re.compile(r'</?[a-z]+ ?/?>')
 LINK_TARGET = re.compile(r'(?<=\])\([^()\s]*\)')
 # 強調用的底線貼著字的外側，名稱裡的底線兩邊都是字；`~~` 是刪除線。
 EMPHASIS = re.compile(r'(?<![A-Za-z0-9_])_+|_+(?![A-Za-z0-9_])|~~')
@@ -259,36 +261,40 @@ class Repo:
         return walk(tree)
 
     def _owner(self, file: str, modules: list[str], name: str, unknown: Mismatch) -> str:
-        """`file` 裡寫的 `name`（前面帶 `modules`）定義在哪個檔。"""
+        """`file` 裡寫的 `name`（前面帶 `modules`）定義在哪個檔；不能確定是哪一個就丟 `unknown`。"""
         code, here = self._outermost(file, name, f'{file} 用到的 {name}')
         if modules in ([], ['self']) and here:
             return file
         if file.endswith('.rs'):
-            found = []
-            for path in [modules] if modules else _used(code, name):
-                # `use` 只寫到名稱的沒有模組可找；從 `crate` 起或只有一段的，是同一個 crate 的模組。
-                own = path[:1] == ['crate'] or len(path) == 1
-                ends = tuple(end for module in path[-1:] for end in (f'/{module}.rs', f'/{module}/mod.rs'))
-                found += [
-                    f for f in self.files
-                    if f.endswith(ends) and (_crate(f) == _crate(file)) == own and self._outermost(f, name, f'{file} 用到的 {name}')[1]
-                ]
+            paths = [modules] if modules else _used(code, name)
+            candidates = [f for path in paths for f in self._module(file, code, path)]
         else:
             imports = re.findall(r"^import \{([^}]*)\} from '(\.[^']+)\.js'", self.text(file), re.M)
-            sources = [source for names, source in imports if name in [n.strip() for n in names.split(',')]]
-            bases = {posixpath.normpath(posixpath.join(posixpath.dirname(file), source)) for source in sources if not modules}
-            found = [f for f in self.files if f in {base + end for base in bases for end in ('.ts', '.tsx')}]
+            sources = [source for names, source in imports if name in [n.strip() for n in names.split(',')] and not modules]
+            bases = [posixpath.normpath(posixpath.join(posixpath.dirname(file), source)) for source in sources]
+            candidates = [base + end for base in bases for end in ('.ts', '.tsx')]
+        found = [f for f in candidates if f in self.files and self._outermost(f, name, f'{file} 用到的 {name}')[1]]
         if len(found) != 1:
             raise unknown
         return found[0]
 
-
-def _crate(file: str) -> str:
-    return file.rpartition('src/')[0]
+    def _module(self, file: str, code: str, path: list[str]) -> list[str]:
+        """Rust 的模組路徑 `path` 可能在哪些檔。只認 `crate::…`、`use` 進來的模組與自己的子模組；別的 crate 不找。"""
+        source, slash, inside = file.rpartition('src/')
+        if not slash or not path or inside.startswith('bin/'):
+            return []
+        if path[0] != 'crate':
+            used = _used(code, path[0])
+            if len(used) > 1 or used and used[0][:1] != ['crate']:
+                return []
+            own = inside.removesuffix('.rs').split('/')
+            path = [*(used[0] if used else ['crate', *(own[:-1] if own[-1] in ('mod', 'lib', 'main') else own)]), *path]
+        module = '/'.join(path[1:])
+        return [f'{source}src/{module}{end}' for end in ('.rs', '/mod.rs')]
 
 
 def _used(code: str, name: str) -> list[list[str]]:
-    """Rust 的 `use` 把 `name` 從哪些模組帶進來；每一個是模組路徑的各段。改名帶進來的、`*` 都不算。"""
+    """Rust 的 `use` 把 `name` 從哪些模組帶進來；每一個是模組路徑的各段。改名帶進來的、`*`、內層的 `use` 都不算。"""
 
     def leaves(prefix: list[str], tree: str) -> Iterator[list[str]]:
         depth, part = 0, ''
@@ -305,8 +311,12 @@ def _used(code: str, name: str) -> list[list[str]]:
             depth += (c == '{') - (c == '}')
             part += c
 
-    statements = re.findall(r'\buse ([^;]+);', code)
-    return [path[:-1] for statement in statements for path in leaves([], statement) if path[-1] == name]
+    found = []
+    for statement in re.finditer(r'\buse ([^;]+);', code):
+        if code.count('{', 0, statement.start()) == code.count('}', 0, statement.start()):
+            paths = [path[:-1] if path[-1] == 'self' else path for path in leaves([], statement[1])]
+            found += [path[:-1] for path in paths if path[-1:] == [name]]
+    return found
 
 
 def _amount(number: str) -> Fraction:
@@ -433,11 +443,17 @@ class Checker:
                 self.mark(number, mark, count['number'], None, False)
 
     def references(self, number: int, line: str) -> None:
-        # 連結的網址與註解裡的行號只有原文看得到，包在標記符號裡的只有去掉之後看得到。
-        found = {match.group(): match['path'] for text in (line, _bare(line)) for pattern in LINE_NUMBERS for match in pattern.finditer(text)}
-        for shown, path in found.items():
-            if not _is_reference(path):
-                self.error(number, f'「{shown}」用行號指到自己的程式，改寫 `<檔>#<符號>`')
+        # 連結的網址與註解只有原文看得到；檔名與冒號各自包起來的，只有去掉標記看得到。
+        tight = re.sub(r'[`*"\']', '', TAG.sub('', line))
+        found = {match.group() for text in (line, tight) for match in FILE_LINE.finditer(text) if not _is_reference(match['path'])}
+        text = _bare(line)
+        words = {match.group() for match in LINE_WORDS.finditer(text)}
+        files = [match['path'] for match in re.finditer(FILE, LINK.sub(r' \1 ', COMMENT.sub(' ', line)))]
+        # 不看行號跟檔名隔了什麼：這一行提到的檔全是參考專案的，才當成指到那裡。
+        if not files or not all(_is_reference(path) for path in files):
+            found |= {word for word in words if not any(word in shown for shown in found)}
+        for shown in sorted(found):
+            self.error(number, f'「{shown}」用行號指到自己的程式，改寫 `<檔>#<符號>`')
         text = COMMENT.sub(lambda match: '\0' * len(match.group()), line)
         for pattern in SYMBOL_REFERENCES:
             for match in pattern.finditer(text):
