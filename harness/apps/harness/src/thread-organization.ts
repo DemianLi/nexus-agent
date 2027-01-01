@@ -5,7 +5,7 @@
  *
  * - **封存**：已經封存 → 什麼都不做（不問、不停）；否則會話不存在 → {@link ThreadUnknownError}；沒帶 `stopActivity` 時，
  *   問 `activity`，有任何一項就 {@link ThreadActiveError}、**一個位元組都不寫**；通過才寫——**同一次寫入把它的釘選一併拿掉**
- *   （釘選與封存互斥）。帶了 `stopActivity`：先寫、**再**請 `stop` 去停，不等停穩；`stop` 拋了只講一聲、不撤銷封存。
+ *   （釘選與封存互斥）。帶了 `stopActivity`：先寫、**再**請 `stop` 去停，不等那一輪停穩（連不上對話行程時 `stop` 會等它收完）；`stop` 拋了只講一聲、不撤銷封存。
  *
  * ## 載體：home 底下一個檔，規矩同 `browser-session-secret.ts`
  *
@@ -83,7 +83,7 @@ export interface ArchiveDeps {
   readonly known: () => Promise<boolean>;
   /** 這條會話還有什麼在跑；空陣列＝閒著。沒帶 `stopActivity` 才問。**問不到要拋（或 reject），不要回空陣列**：問不到不是閒著，拋了封存不寫。 */
   readonly activity: () => readonly ThreadActivityKind[] | Promise<readonly ThreadActivityKind[]>;
-  /** 帶 `stopActivity` 時，封存寫下去**之後**請它去停。發出去就算，不等停穩；拋了由 {@link ArchiveDeps.warn} 講一聲。 */
+  /** 帶 `stopActivity` 時，封存寫下去**之後**請它去停。不等那一輪停穩，但連不上對話行程時會等它收完；拋了由 {@link ArchiveDeps.warn} 講一聲。 */
   readonly stop: () => Promise<void> | void;
   /** 停失敗時講一聲（不撤銷封存）。 */
   readonly warn?: (message: string) => void;
@@ -260,29 +260,35 @@ export class ThreadOrganization {
    * @throws {@link ThreadUnknownError} 會話不存在。
    * @throws {@link ThreadActiveError} 還有工作在跑，又沒帶 `stopActivity`——一個位元組都沒寫。
    */
-  archive(threadId: string, deps: ArchiveDeps): Promise<void> {
-    return this.#enqueue(async () => {
-      if (this.#state.archivedThreadIds.includes(threadId)) return;
+  async archive(threadId: string, deps: ArchiveDeps): Promise<void> {
+    const wanted = await this.#enqueue(async () => {
+      if (this.#state.archivedThreadIds.includes(threadId)) return false;
       if (!(await deps.known())) throw new ThreadUnknownError(threadId, 'archive');
-      if (deps.stopActivity !== true) {
-        const activity = await deps.activity();
-        if (activity.length > 0) throw new ThreadActiveError(threadId, activity);
-      }
+      return true;
+    });
+    if (!wanted) return;
+    // 問與停都可能要等對話行程收完，所以不佔佇列：別條的釘選與封存不跟著等。
+    if (deps.stopActivity !== true) {
+      const activity = await deps.activity();
+      if (activity.length > 0) throw new ThreadActiveError(threadId, activity);
+    }
+    const written = await this.#enqueue(async () => {
+      if (this.#state.archivedThreadIds.includes(threadId)) return false;
       await this.#commit({
         pinnedThreadIds: this.#state.pinnedThreadIds.filter((id) => id !== threadId),
         archivedThreadIds: [...this.#state.archivedThreadIds, threadId],
       });
-      if (deps.stopActivity === true) {
-        // 寫已經落定了：閘門（`isArchived`）讀的就是這份，停的過程中任何被喚醒的一輪都已經被擋。
-        try {
-          await deps.stop();
-        } catch (error) {
-          deps.warn?.(
-            `[封存] 停掉會話 ${threadId} 的工作時出事，封存照舊：${error instanceof Error ? error.message : String(error)}`,
-          );
-        }
-      }
+      return true;
     });
+    if (!written || deps.stopActivity !== true) return;
+    // 寫已經落定了：閘門（`isArchived`）讀的就是這份，停的過程中任何被喚醒的一輪都已經被擋。
+    try {
+      await deps.stop();
+    } catch (error) {
+      deps.warn?.(
+        `[封存] 停掉會話 ${threadId} 的工作時出事，封存照舊：${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   /** 取消封存。不在集合裡什麼都不做，不檢查會話存不存在。 */

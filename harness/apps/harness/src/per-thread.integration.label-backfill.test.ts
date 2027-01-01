@@ -199,7 +199,7 @@ describe.skipIf(SUPERVISOR === undefined).each(COMPOSITION_MODES)(
       const again = await adminOf(url);
       const client = await clientOf(url);
       const began = Date.now();
-      await client.threadDelete('a');
+      expect(await client.threadDelete('a')).toMatchObject({ kind: 'ok', result: { ok: true } });
       expect(Date.now() - began).toBeLessThan(10_000);
       release();
       expect(await again.ended()).toEqual({ ...EMPTY, labeled: 1, deleted: 2 });
