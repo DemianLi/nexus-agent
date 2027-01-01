@@ -476,7 +476,7 @@ stdio 的 `connection`：
 - stdio：只有 `credentialEnv` 標的值。`PATH`、`HOME` 這類不收，成功的結果才不會被遮壞。
 - 代理的帳密。
 
-出現在送回對話行程的文字裡時，換成 `[redacted]`。收集的入口只有 `Redactor::new`。每個值連同 JSON 跳脫任意層、百分號、form 和被當成 Latin-1 讀的形式一起比對。8 個字以上的在所有輸出都遮，更短的只遮錯誤和診斷。`Server` 和 `Redactor` 的 `Debug` 也不印這些值。
+出現在送回對話行程的文字裡時，換成 `[redacted]`。收集的入口只有 `Redactor::new`。每個值連同 JSON 跳脫任意層、百分號編碼和位元組被解讀錯的各種寫法一起比對，規則見[受管憑證檔](credentials-file.md)的〈MCP 憑證值的遮蔽〉。8 個字以上的在所有輸出都遮，更短的只遮錯誤和診斷。`Server` 和 `Redactor` 的 `Debug` 也不印這些值。
 
 ## 一代連線
 
