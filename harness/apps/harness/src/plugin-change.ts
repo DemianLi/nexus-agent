@@ -24,7 +24,7 @@
  * 提供者、改之後沒有，就拒收。不靠試掛比對：試掛把缺服務當成在等提供者，而且那棵樹上沒有 `memory` 這類只有內核給的服務，
  * 靠它的列前後都在等，看不出差別。
  *
- * **不接出新的必要依賴圈**：改的那一列原本不在清單上提供服務、寫下去之後在一個全是必要依賴的圈上，就拒收（{@link requiredCycleThrough}）。
+ * **不接出新的必要依賴圈**：寫下去之後多出一個全是必要依賴的圈就拒收（{@link introducedCycle}），哪一種操作都一樣。
  *
  * `apply` 裡才會發生的事（值檢查、`requires` 缺件、撞名）靠試掛（`plugin-trial.ts`）：照 serve 啟動試組那一次組一份寫下去之後的
  * 清單，有新冒出的失敗就拒收。「新」的判法：必掛的列一律算新；樹上的列缺服務是等提供者，不算；同一列、同一步、同一句原因、
@@ -327,36 +327,45 @@ interface CycleStep {
   readonly provider: string;
 }
 
+/** `rows` 之間的必要依賴邊：版本在範圍裡才算，自己提供自己要的不算。 */
+function requiredEdges(rows: readonly RowServices[]): readonly CycleStep[] {
+  return rows.flatMap(({ id: consumer, requires }) =>
+    requires.flatMap(({ token, range }) =>
+      rows
+        .filter(
+          ({ id, provides }) =>
+            id !== consumer &&
+            provides.some(
+              (given) => given.token === token && semver.satisfies(given.version, range),
+            ),
+        )
+        .map(({ id: provider }) => ({ consumer, token, provider })),
+    ),
+  );
+}
+
 /**
- * 經過 `start` 的最短必要依賴圈，從 `start` 起；沒有就是 `undefined`。
+ * `after` 裡有、`before` 裡沒有的必要依賴圈（一個），沒有就是 `undefined`。
  *
  * 哪種圈開不了對話照組合模式（`harness/native/sandbox-spawner/host/src/kernel/cuts.rs`）：它只斷得開選配依賴，
- * 圈上全是必要依賴的那幾列永遠在等。邊同它的「宣告上綁得上」：版本在範圍裡，自己提供自己要的不算。
- * 宿主服務插件提供不了，不算邊。內核在 Rust、寫入口叫不到，所以這裡照宣告另算。
+ * 圈上全是必要依賴的那幾列永遠在等。兩邊傳進來的是送進內核的列；內核在 Rust、寫入口叫不到，所以邊照宣告另算。
  */
-function requiredCycleThrough(
-  rows: readonly RowServices[],
-  start: string,
+function introducedCycle(
+  before: readonly RowServices[],
+  after: readonly RowServices[],
 ): readonly CycleStep[] | undefined {
-  const host = new Set<string>(KERNEL_HOST_SERVICES.map(({ name }) => name));
-  const byId = new Map(rows.map((row) => [row.id, row]));
-  const queue: { readonly id: string; readonly path: readonly CycleStep[] }[] = [
-    { id: start, path: [] },
-  ];
-  const seen = new Set([start]);
-  for (const { id, path } of queue) {
-    for (const { token, range } of byId.get(id)?.requires ?? []) {
-      if (host.has(token)) continue;
-      for (const { id: provider, provides } of rows) {
-        const binds = provides.some(
-          (given) => given.token === token && semver.satisfies(given.version, range),
-        );
-        if (provider === id || !binds) continue;
-        const next = [...path, { consumer: id, token, provider }];
-        if (provider === start) return next;
-        if (seen.has(provider)) continue;
-        seen.add(provider);
-        queue.push({ id: provider, path: next });
+  const edges = requiredEdges(after);
+  const old = requiredEdges(before);
+  for (const added of edges.filter((edge) => !old.some((was) => isDeepStrictEqual(was, edge)))) {
+    // 從新邊的提供者沿依賴走回它的使用者。
+    const queue = [{ id: added.provider, path: [added] }];
+    const seen = new Set([added.provider]);
+    for (const { id, path } of queue) {
+      for (const edge of edges.filter(({ consumer }) => consumer === id)) {
+        if (edge.provider === added.consumer) return [...path, edge];
+        if (seen.has(edge.provider)) continue;
+        seen.add(edge.provider);
+        queue.push({ id: edge.provider, path: [...path, edge] });
       }
     }
   }
@@ -699,11 +708,8 @@ export async function changePlugin(
           throw error;
         });
         const services = { before: before?.services ?? [], after: loaded.services };
-        // 只擋這一筆帶來的圈：一次改一列，新的圈一定經過原本沒在清單上提供服務的這一列。
-        // 放在試掛之前：試掛把缺服務當成在等提供者，圈上的列在那裡不算失敗。
-        const cycle = services.before.some(({ id }) => id === change.id)
-          ? undefined
-          : requiredCycleThrough(services.after, change.id);
+        // 試掛看不到圈：缺服務在那裡算在等提供者。
+        const cycle = before && introducedCycle(before.kernelServices, loaded.kernelServices);
         if (cycle !== undefined) {
           return reject(
             [

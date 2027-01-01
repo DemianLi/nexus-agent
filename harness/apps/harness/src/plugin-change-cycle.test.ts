@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { changePlugin, PluginChangeRejected } from './plugin-change.js';
 import type { PluginChange, PluginChangeOptions } from './plugin-change.js';
-import { journalPathOf, seedHomePatch } from './plugin-journal.fixture.js';
+import { appendRaw, journalPathOf, seedHomePatch } from './plugin-journal.fixture.js';
 import { readJournal } from './plugin-journal.js';
 import { serviceRowsPatch } from './service-rows.fixture.js';
 import type { ServiceRow } from './service-rows.fixture.js';
@@ -88,6 +88,25 @@ describe('啟用讓必要依賴繞成一圈：不寫入', () => {
     expect(message).not.toContain('row-out');
   }, 60_000);
 
+  it('停用舊版那一列，同一個插件的新版才送進內核、接上圈：擋', async () => {
+    const dir = temps.tempDir('nexus-cycle-new-', { mode: 0o700 });
+    const next = serviceRowsPatch(dir, [
+      { id: 'row-old', provides: ['p.svc'], needs: ['y.svc'] },
+      { id: 'row-y', provides: ['y.svc'], needs: ['p.svc'] },
+    ]).replace('- id: row-old', '- id: row-new');
+    const { options } = home([{ id: 'row-old', provides: ['p.svc'] }], next);
+    const message = await rejection(disable('row-old'), options);
+    expect(message).toContain('"row-new" 要 y.svc');
+  }, 60_000);
+
+  it('停用落盤之後，原本送不進內核的列接上圈：擋', async () => {
+    const { options } = home([
+      { id: 'row-x', provides: ['sessionDurability', 'x.svc'], needs: ['y.svc'] },
+      { id: 'row-y', provides: ['y.svc'], needs: ['x.svc'] },
+    ]);
+    expect(await rejection(disable('session-persistence'), options)).toContain('繞成一圈');
+  }, 60_000);
+
   it('改好一列的設定讓它開始提供，圈才接上：一樣擋', async () => {
     const [x, y] = ring(['row-x', 'row-y']);
     const { options } = home([{ ...x!, config: '{ typo: 1 }' }, y!]);
@@ -107,7 +126,7 @@ describe('不會讓對話開不了的，照收', () => {
       ],
     ],
     [
-      '有一邊版本不合，接不成圈',
+      '版本不合的那一項不算邊',
       [
         { id: 'row-x', provides: ['x.svc'], needs: ['y.svc'] },
         { id: 'row-y', provides: ['y.svc'], needs: [{ token: 'x.svc', range: '^2.0.0' }] },
@@ -133,6 +152,22 @@ describe('不會讓對話開不了的，照收', () => {
     await accepted(enable('row-x'), options);
   }, 60_000);
 
+  it('圈上有一列內核不收，圈接不起來', async () => {
+    const { options } = home([
+      { id: 'row-x', provides: ['memory', 'x.svc'], needs: ['y.svc'] },
+      { id: 'row-y', provides: ['y.svc'], needs: ['x.svc'], disabled: true },
+    ]);
+    await accepted(enable('row-y'), options);
+  }, 60_000);
+
+  it('清單裡已經有圈：啟用靠著它的列照准', async () => {
+    const { options } = home([
+      ...ring(['row-x', 'row-y']),
+      { id: 'row-z', needs: ['row-x.svc'], disabled: true },
+    ]);
+    await accepted(enable('row-z'), options);
+  }, 60_000);
+
   it('要啟用的列被 --patch 停著：寫了也接不成圈', async () => {
     const { options } = home(ring(['row-x', 'row-y']), '- id: row-y\n  disabled: true\n');
     await accepted(disable('row-y'), options);
@@ -149,6 +184,18 @@ describe('不會讓對話開不了的，照收', () => {
     },
     120_000,
   );
+
+  it('清單裡已經有圈、現在又讀不起來：把清單救回來的那一筆照准', async () => {
+    const { dir, options } = home(ring(['row-x', 'row-y']));
+    await appendRaw(dir, {
+      op: 'disable',
+      id: 'session-reference',
+      name: '@nexus/plugin-session-reference',
+      before: false,
+      after: true,
+    });
+    await accepted(enable('session-reference'), options);
+  }, 60_000);
 
   it('清單裡已經有圈：改圈上一列的設定照准', async () => {
     const { options } = home(ring(['row-x', 'row-y']));
