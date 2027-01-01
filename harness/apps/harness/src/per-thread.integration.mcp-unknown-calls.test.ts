@@ -7,7 +7,7 @@
  */
 
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -187,7 +187,7 @@ function plant(file: string, old: OldLog): void {
  * 模型照最後一句人說的話做事：「慢」叫一支很久才回的、「反問」叫一支會問人的、「問」叫一支要核准的；「前景」「背景」派一個做
  * 那件事的子代理。其他的回「收工」。
  */
-async function serveWith(loop: string) {
+async function serveWith(loop: string, serveDir?: string) {
   const dir = temps.tempDir('nexus-mcp-unknown-');
   const slowLog = join(dir, 'slow.log');
   writeFileSync(slowLog, '');
@@ -251,6 +251,7 @@ async function serveWith(loop: string) {
     liveBaseUrl: model.baseURL,
     composition: true,
     serveArgs: ['--agent-loop', loop],
+    ...(serveDir !== undefined && { dir: serveDir }),
   });
   const url = await running.loginUrl(1);
   const client = createWireClient({
@@ -422,11 +423,15 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined).each(LOOP
       expect(unknown()).toEqual([]);
     }, 180_000);
 
-    /** 先好好說一句，當掉時接上一份同一步 `callId` 重複的舊日誌，再接回。 */
+    /** 先好好說一句，關掉整台（日誌才會寫完、也沒有人還開著它），接上一份同一步 `callId` 重複的舊日誌，再用同一個 home 起來。 */
     async function reopened(old: OldLog) {
-      const { running, say, crash, unknown, logFile, fork } = await serveWith(loop);
-      await say('嗨');
-      await crash(() => plant(logFile(false), old));
+      const before = await serveWith(loop);
+      await before.say('嗨');
+      const { child, home } = before.running;
+      child.kill('SIGTERM');
+      await new Promise((done) => child.once('exit', done));
+      plant(before.logFile(false), old);
+      const { running, say, crash, unknown, fork } = await serveWith(loop, resolve(home, '../..'));
       const state = await say('嗨');
       /** `<日誌> <工具>`。 */
       const listed = (): string[] =>
