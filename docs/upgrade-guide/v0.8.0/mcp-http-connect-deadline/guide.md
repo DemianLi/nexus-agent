@@ -7,7 +7,7 @@ description: "HTTP MCP server 要超過 30 秒才列得完工具的，升級後�
 
 ## 變更
 
-由宿主連的 HTTP MCP server，一次連線嘗試現在有期限。由宿主連的是 `per-thread` 的 `serve` 和帶 `--composition` 的 CLI。`single` 與不帶 `--composition` 的 CLI 不受影響。
+由宿主連的 HTTP MCP server，一次連線嘗試現在有期限。由宿主連的是 `per-thread` 的 `serve` 和帶 `--composition` 的 CLI。不帶 `--composition` 的 CLI 不受影響。
 
 - **舊行為**：沒有期限。回得慢的 server 在背景一直等，回了就連上。
 - **新行為**：從開始連到列完工具超過 `connectTimeoutMs`（預設 30000 毫秒），算這一次失敗，照那一列的 `reconnect` 重試，次數用完就放棄。那一列有 `failOnStartupError: true`，或 `reconnect.enabled` 是 `false` 時，第一次就失敗會直接放棄，不重試。

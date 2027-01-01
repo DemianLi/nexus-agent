@@ -169,7 +169,7 @@
 | `` `<列>` 這一列已移除 `` | patch 檔裡沒有，只在 `plugin-journal.jsonl` 裡有 | 不用。以前改過的紀錄還在，每次啟動都會印。**不要手動刪紀錄**，刪了編號接不上，serve 會起不來 |
 | `找不到 id 為 "<列>" 的條目` | 同上兩種 | 同上兩種 |
 | `N 列沒有掛上` | 下面縮排的每一行是一列和原因 | **要。** 那幾列的功能現在沒有。照原因和升級指南改 |
-| `approval.exempt 有 tools/list 沒列出的名字` | 開對話時。`single` 與不帶組合模式的 `per-thread`，啟動時也會 | **要。** server 沒有公告這個名字，那支工具照 `default` 被問。改 `exempt` 裡的名字 |
+| `approval.exempt 有 tools/list 沒列出的名字` | 開對話時。不帶組合模式的 `per-thread`，啟動時也會 | **要。** server 沒有公告這個名字，那支工具照 `default` 被問。改 `exempt` 裡的名字 |
 
 分辨前兩種：
 

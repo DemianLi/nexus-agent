@@ -1,5 +1,5 @@
 /**
- * `bench` 起被量的 serve：建好的產物 `node lib/serve.js --process-model single`，模型是腳本，不打任何端點。
+ * `bench` 起被量的 serve：建好的產物 `node lib/serve-in-process.js`，模型是腳本，不打任何端點。
  */
 
 import { existsSync } from 'node:fs';
@@ -9,13 +9,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { servePid, signalServe, spawnServe, stopServe } from '../src/spawn-serve.js';
 
-const SERVE_ENTRY = fileURLToPath(new URL('../lib/serve.js', import.meta.url));
+const SERVE_ENTRY = fileURLToPath(new URL('../lib/serve-in-process.js', import.meta.url));
 const PROBE = fileURLToPath(new URL('./probe.mjs', import.meta.url));
 const LISTENING_URL = /nexus-agent 在 (http:\/\/127\.0\.0\.1:\d+)\//;
 const SAMPLE = /^NEXUS_BENCH (.*)$/gm;
 const WAIT_MS = 90_000;
 /** 被量的入口該長什麼樣。跟起 serve 用的那個常數分開寫，換掉那一個時這裡才看得出來。 */
-const BUILT_ENTRY_SUFFIX = join('apps', 'harness', 'lib', 'serve.js');
+const BUILT_ENTRY_SUFFIX = join('apps', 'harness', 'lib', 'serve-in-process.js');
 
 export interface MemorySample {
   /** serve 行程自己回報的入口（`process.argv[1]`）。 */
@@ -30,7 +30,7 @@ export interface BenchServe {
   readonly home: string;
   /** 看到起動網址的那一刻（`performance.now()`）。 */
   readonly listeningAt: number;
-  /** 強制回收後的記憶體。回報的入口不是 `lib/serve.js` 就拋。 */
+  /** 強制回收後的記憶體。回報的入口不是 `lib/serve-in-process.js` 就拋。 */
   sample(): Promise<MemorySample>;
   close(): Promise<void>;
 }
@@ -77,8 +77,6 @@ ${options.patch ?? ''}`,
       SERVE_ENTRY,
       '--port',
       '0',
-      '--process-model',
-      'single',
       '--patch',
       patch,
       ...(options.args ?? []),

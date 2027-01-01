@@ -433,18 +433,18 @@ oracle = "工具的可否重播宣告"
 
 [[guardrail]]
 id = "G-dev-per-thread"
-status = "計畫"
-issue = "#4325"
-due = "發布前"
-desc = "pnpm run dev 先編譯原生執行檔，開發也走 per-thread；刪除 single 與相關文件"
+status = "已建"
+desc = "pnpm --filter @nexus/harness run serve 先編譯原生執行檔，開發也走 per-thread；出貨的 serve 沒有 single"
 at = [
-  "package.json：dev 腳本",
-  "harness/apps/harness/cordis.serve.yml：process-model",
+  "harness/scripts/serve-from-source.ts：先編再起",
+  "harness/apps/harness/src/serve-from-source.test.ts",
+  "harness/apps/harness/src/process-launcher.ts：拒絕 single",
+  "harness/apps/harness/src/process-launcher.test.ts：判斷表",
 ]
 view = "開發流程"
 goal = "開發時跑的就是出貨的那一套"
 covers = ["FM-E2", "FM-I4"]
-canary = ["原始碼樹沒有原生執行檔時，pnpm run dev 先編譯，不退回 single"]
+canary = ["harness/apps/harness/src/serve-from-source.test.ts：原始碼樹沒有原生執行檔時，啟動指令先編譯，不退回 single"]
 oracle = "出貨清單的行程模型"
 
 [[guardrail]]
@@ -779,7 +779,7 @@ desc = "寫租約的鎖檔是日誌旁邊的 <base>.lock"
 
 [[var]]
 id = "single_available"
-desc = "--process-model single 仍然可以用"
+desc = "--process-model single 仍然可以用（出貨的 serve 已經拿掉）"
 
 [[var]]
 id = "fingerprint_has_version"
@@ -829,15 +829,15 @@ clauses = ["!lease_is_session_lock | !lease_is_base_lock"]
 
 [[rule]]
 id = "R-ref-single"
-desc = "行程模型查閱表：--process-model single 在每個平台都能用"
+desc = "行程模型查閱表：旗標或設定列寫著 single 就停下"
 at = "docs/reference/process-model.md"
-clauses = ["single_available"]
+clauses = ["!single_available"]
 
 [[rule]]
 id = "R-readme-single"
-desc = "README：沒有原生執行檔的開發環境用 --process-model single"
+desc = "README：開發環境先編原生執行檔，不退回 single"
 at = "README.md"
-clauses = ["single_available"]
+clauses = ["!single_available"]
 
 [[rule]]
 id = "R-code-fingerprint"

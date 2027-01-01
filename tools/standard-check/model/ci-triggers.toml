@@ -427,6 +427,24 @@ job = "sandbox-spawner"
 test = "harness/native/sandbox-spawner/tests/supervisor.rs"
 
 [[trigger]]
+guardrail = "G-dev-per-thread"
+path = "harness/apps/harness/src/process-launcher.ts"
+feature_pr = true
+full = true
+job = "test-harness"
+test = "harness/apps/harness/src/process-launcher.test.ts"
+note = "拒絕 single 的判斷表"
+
+[[trigger]]
+guardrail = "G-dev-per-thread"
+path = "harness/scripts/serve-from-source.ts"
+feature_pr = false
+full = true
+job = "test-harness"
+test = "harness/apps/harness/src/serve-from-source.test.ts"
+note = "原始碼目錄先編再起；功能 PR 只改 harness/scripts 時排不到這支"
+
+[[trigger]]
 guardrail = "G-unsafe-eliminate"
 path = "harness/native/sandbox-spawner/host/src/composition/forward.rs"
 feature_pr = true

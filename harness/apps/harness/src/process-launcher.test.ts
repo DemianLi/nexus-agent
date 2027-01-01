@@ -11,8 +11,9 @@ import {
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MAX_PERSISTENCE_WINDOW_MS } from '@nexus/core';
 
@@ -26,6 +27,7 @@ import {
   HOST_PLUGINS_FILE,
   isPrintOnly,
   launchProcessModel,
+  rowProblem,
   modelRequestLimit,
   pdeathsigHazards,
   processModelSetting,
@@ -37,9 +39,12 @@ import {
   type PdeathsigProbe,
   DEV_ONLY_NOTICE,
 } from './process-launcher.js';
+import { parseServeArgs } from './serve-run.js';
 import { writeMcpApprovalFile } from './host-mcp-servers.js';
 import { KERNEL_TREE_FILE, kernelTreeDocument } from './kernel-tree.js';
 import { composeDefaultEntries } from './plugin-config.js';
+import { spawnServe, stopServe } from './spawn-serve.js';
+import { seedHomePatch } from './plugin-journal.fixture.js';
 import { PROCESS_MODEL_ENTRY_NAME } from './settings/process-model.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
@@ -62,6 +67,17 @@ const LAUNCH_INPUT = {
   serveArgv: [],
 } as const;
 const HOST_BINARY = '/opt/nexus/native/nexus-host';
+
+// 整檔攔下 `execve`：判斷被拿掉時要紅在斷言，不能把測試行程換成監督行程（自己要看 argv 的測試會再蓋一層）。
+const realExecve = (process as { execve?: unknown }).execve;
+beforeEach(() => {
+  (process as { execve?: unknown }).execve = () => {
+    throw new Error('測試裡不該起監督行程');
+  };
+});
+afterEach(() => {
+  (process as { execve?: unknown }).execve = realExecve;
+});
 
 describe('splitServeArgv', () => {
   it('前台拿 --process-model 以外的全部，對話行程只拿組裝要的', () => {
@@ -298,13 +314,13 @@ describe('pdeathsigHazards', () => {
 });
 
 describe('processModelSetting', () => {
-  it('沒有那一列或關掉了，是 single', () => {
-    expect(processModelSetting([])).toEqual({ mode: 'single', composition: false });
+  it('沒有那一列或關掉了，回 schema 的預設', () => {
+    expect(processModelSetting([])).toEqual({ mode: 'per-thread', composition: false });
     expect(
       processModelSetting([
         { name: PROCESS_MODEL_ENTRY_NAME, disabled: true, config: { mode: 'per-thread' } },
       ] as never),
-    ).toEqual({ mode: 'single', composition: false });
+    ).toEqual({ mode: 'per-thread', composition: false });
   });
 
   it('寫壞了就拋', () => {
@@ -406,26 +422,7 @@ describe('resolveProcessModel', () => {
     ).toStrictEqual({ mode: 'composition', supervisorBinary: '/opt/x/nexus-supervisor' });
   });
 
-  it('macOS：設定列或旗標明講 single 照走 single、不講那一行', async () => {
-    const lines: string[] = [];
-    const warn = (line: string): void => void lines.push(line);
-    const single = await patchFile('- id: process-model\n  config:\n    mode: single\n');
-    expect(
-      resolveProcessModel({
-        ...base,
-        platform: 'darwin',
-        argv: ['--patch', single],
-        flag: undefined,
-        warn,
-      }),
-    ).toEqual({ mode: 'single' });
-    expect(
-      resolveProcessModel({ ...base, platform: 'darwin', argv: [], flag: 'single', warn }),
-    ).toEqual({ mode: 'single' });
-    expect(lines).toEqual([]);
-  });
-
-  it('macOS 沒給旗標：per-thread 而 composition 關著、或 process-model 那一列寫壞了，都拋，不退回 single', async () => {
+  it('macOS 沒給旗標：per-thread 而 composition 關著、或 process-model 那一列寫壞了，都拋', async () => {
     const plain = await patchFile('- id: process-model\n  config:\n    mode: per-thread\n');
     expect(() =>
       resolveProcessModel({
@@ -444,18 +441,18 @@ describe('resolveProcessModel', () => {
         flag: undefined,
       }),
     ).toThrow(PROCESS_MODEL_ENTRY_NAME);
-    expect(
+    expect(() =>
       resolveProcessModel({
         ...base,
         platform: 'darwin',
         argv: ['--patch', broken],
         flag: 'single',
       }),
-    ).toEqual({ mode: 'single' });
+    ).toThrow('已經沒有 single');
   });
 
   it.each(['win32', 'freebsd'] as const)(
-    '%s 沒給旗標就拋，點名平台、原因與 Docker 映像；設定列寫 single 或寫壞了也拋，只有旗標明講 single 照舊',
+    '%s 沒給旗標就拋，點名平台、原因與 Docker 映像；設定列寫 single 或寫壞了也拋',
     async (platform) => {
       const single = await patchFile('- id: process-model\n  config:\n    mode: single\n');
       const broken = await patchFile('- id: process-model\n  config:\n    mode: bogus\n');
@@ -472,9 +469,9 @@ describe('resolveProcessModel', () => {
           expect(message).toContain(word);
         }
       }
-      expect(resolveProcessModel({ ...base, platform, argv: [], flag: 'single' })).toEqual({
-        mode: 'single',
-      });
+      expect(() => resolveProcessModel({ ...base, platform, argv: [], flag: 'single' })).toThrow(
+        '已經沒有 single',
+      );
     },
   );
 
@@ -484,11 +481,11 @@ describe('resolveProcessModel', () => {
     ).toStrictEqual({ mode: 'composition' });
   });
 
-  it('旗標蓋過設定列', async () => {
+  it('旗標 per-thread 照走；旗標 single 一律拒', async () => {
     const patch = await patchFile('- id: process-model\n  config:\n    mode: per-thread\n');
     const argv = ['--patch', patch];
     expect(resolveProcessModel({ ...base, argv, flag: undefined }).mode).toBe('per-thread');
-    expect(resolveProcessModel({ ...base, argv, flag: 'single' }).mode).toBe('single');
+    expect(() => resolveProcessModel({ ...base, argv, flag: 'single' })).toThrow('已經沒有 single');
   });
 
   it('per-thread 把 thread-capacity 的閒置逐出時間交給監督行程', async () => {
@@ -501,10 +498,10 @@ describe('resolveProcessModel', () => {
       idleMs: 60_000,
       composition: true,
     });
-    expect(resolveProcessModel({ ...base, argv, flag: 'single' })).toEqual({ mode: 'single' });
+    expect(() => resolveProcessModel({ ...base, argv, flag: 'single' })).toThrow('已經沒有 single');
   });
 
-  it('per-thread 把 live-model 的模型請求並行上限交給監督行程；沒設、single、寫壞了都沒有', async () => {
+  it('per-thread 把 live-model 的模型請求並行上限交給監督行程；沒設、寫壞了都沒有', async () => {
     const patch = await patchFile(
       '- id: live-model\n  config:\n    maxConcurrentRequests: 4\n    maxWaitMs: 1500\n',
     );
@@ -513,7 +510,7 @@ describe('resolveProcessModel', () => {
       limit: 4,
       waitMs: 1500,
     });
-    expect(resolveProcessModel({ ...base, argv, flag: 'single' })).toEqual({ mode: 'single' });
+    expect(() => resolveProcessModel({ ...base, argv, flag: 'single' })).toThrow('已經沒有 single');
     const waitDefault = await patchFile(
       '- id: live-model\n  config:\n    maxConcurrentRequests: 2\n',
     );
@@ -536,7 +533,7 @@ describe('resolveProcessModel', () => {
     );
     const argv = ['--patch', set];
     expect(resolveProcessModel({ ...base, argv, flag: undefined }).startTimeoutMs).toBe(45_000);
-    expect(resolveProcessModel({ ...base, argv, flag: 'single' })).toEqual({ mode: 'single' });
+    expect(() => resolveProcessModel({ ...base, argv, flag: 'single' })).toThrow('已經沒有 single');
     const off = await patchFile(
       '- id: process-model\n  config:\n    mode: per-thread\n    startTimeoutMs: 0\n',
     );
@@ -592,9 +589,9 @@ describe('resolveProcessModel', () => {
     expect(() =>
       resolveProcessModel({ ...base, argv: ['--patch', broken], flag: 'per-thread' }),
     ).toThrow('#settings/thread-capacity');
-    expect(resolveProcessModel({ ...base, argv: ['--patch', broken], flag: 'single' })).toEqual({
-      mode: 'single',
-    });
+    expect(() =>
+      resolveProcessModel({ ...base, argv: ['--patch', broken], flag: 'single' }),
+    ).toThrow('已經沒有 single');
   });
 
   it('Linux 沒給旗標（出貨走 per-thread）、落盤開著、thread-capacity 寫壞了：在啟動器就拋、指名那一列，不退回 single（#4151）', async () => {
@@ -604,7 +601,7 @@ describe('resolveProcessModel', () => {
     ).toThrow('#settings/thread-capacity 的設定不合');
   });
 
-  it('per-thread 把 thread-capacity 的 maxProcesses、warmProcesses、readOnlyIdleEvictAfterMs 交給監督行程；沒寫不交，single 不交（#4286）', async () => {
+  it('per-thread 把 thread-capacity 的 maxProcesses、warmProcesses、readOnlyIdleEvictAfterMs 交給監督行程；沒寫不交，single 拒絕（#4286）', async () => {
     const set = await patchFile(
       '- id: thread-capacity\n  config:\n    maxProcesses: 2\n    warmProcesses: 0\n    readOnlyIdleEvictAfterMs: 0\n',
     );
@@ -616,9 +613,9 @@ describe('resolveProcessModel', () => {
         readOnlyIdleMs: 0,
       });
     }
-    expect(resolveProcessModel({ ...base, argv: ['--patch', set], flag: 'single' })).toEqual({
-      mode: 'single',
-    });
+    expect(() => resolveProcessModel({ ...base, argv: ['--patch', set], flag: 'single' })).toThrow(
+      '已經沒有 single',
+    );
     const unset = resolveProcessModel({ ...base, argv: [], flag: 'per-thread' });
     for (const key of ['capacity', 'warm', 'readOnlyIdleMs']) expect(unset).not.toHaveProperty(key);
     const top = await patchFile(
@@ -640,7 +637,7 @@ describe('resolveProcessModel', () => {
     ).not.toHaveProperty('capacity');
   });
 
-  it('三格寫壞了：per-thread 不論落盤開關都在啟動器拋、指名那一列；single 照樣是 single（#4286）', async () => {
+  it('三格寫壞了：per-thread 不論落盤開關都在啟動器拋、指名那一列（#4286）', async () => {
     const persistenceOff = '- id: session-persistence\n  disabled: true\n';
     for (const bad of [
       'maxProcesses: 0',
@@ -658,21 +655,208 @@ describe('resolveProcessModel', () => {
             '#settings/thread-capacity 的設定不合',
           );
         }
-        expect(resolveProcessModel({ ...base, argv: ['--patch', broken], flag: 'single' })).toEqual(
-          { mode: 'single' },
-        );
+        expect(() =>
+          resolveProcessModel({ ...base, argv: ['--patch', broken], flag: 'single' }),
+        ).toThrow('已經沒有 single');
       }
     }
   });
 
-  it('process-model 那一列寫壞了：旗標明講 single 照樣是 single，per-thread 在啟動器就拋，沒給旗標交給 runServe 報', async () => {
-    const broken = await patchFile('- id: process-model\n  config:\n    mode: forked\n');
-    const argv = ['--patch', broken];
-    expect(resolveProcessModel({ ...base, argv, flag: 'single' })).toEqual({ mode: 'single' });
-    expect(resolveProcessModel({ ...base, argv, flag: undefined })).toEqual({ mode: 'single' });
-    expect(() => resolveProcessModel({ ...base, argv, flag: 'per-thread' })).toThrow(
-      PROCESS_MODEL_ENTRY_NAME,
+  /** 旗標（沒給、`single`、`per-thread`）× 設定列（出貨值、`single`、停用、寫壞）× 平台（Linux、macOS、其他）。沒有一格起出單一 server。 */
+  const ROWS = {
+    出貨值: '[]',
+    single: '- id: process-model\n  config:\n    mode: single\n',
+    停用: '- id: process-model\n  disabled: true\n',
+    寫壞: '- id: process-model\n  config:\n    mode: forked\n',
+  } as const;
+  const FLAG_SINGLE = '命令列的 --process-model single';
+  const ONLY_LINUX = '--process-model per-thread 只在 Linux';
+  const UNSUPPORTED = 'serve 不支援在 win32 原生跑';
+  const ROW_SINGLE = '那一列寫著 mode: single';
+  const ROW_OFF = '那一列被停用';
+  const ROW_BAD = '的設定不合';
+  type Cell = 'per-thread' | 'composition' | { readonly error: string };
+  const no = (error: string): Cell => ({ error });
+  const TABLE: readonly (readonly [
+    flag: 'single' | 'per-thread' | undefined,
+    row: keyof typeof ROWS,
+    linux: Cell,
+    darwin: Cell,
+    win32: Cell,
+  ])[] = [
+    [undefined, '出貨值', 'per-thread', 'composition', no(UNSUPPORTED)],
+    [undefined, 'single', no(ROW_SINGLE), no(ROW_SINGLE), no(UNSUPPORTED)],
+    [undefined, '停用', no(ROW_OFF), no(ROW_OFF), no(UNSUPPORTED)],
+    [undefined, '寫壞', no(ROW_BAD), no(ROW_BAD), no(UNSUPPORTED)],
+    ['single', '出貨值', no(FLAG_SINGLE), no(FLAG_SINGLE), no(FLAG_SINGLE)],
+    ['single', 'single', no(FLAG_SINGLE), no(FLAG_SINGLE), no(FLAG_SINGLE)],
+    ['single', '停用', no(FLAG_SINGLE), no(FLAG_SINGLE), no(FLAG_SINGLE)],
+    ['single', '寫壞', no(FLAG_SINGLE), no(FLAG_SINGLE), no(FLAG_SINGLE)],
+    ['per-thread', '出貨值', 'per-thread', no(ONLY_LINUX), no(ONLY_LINUX)],
+    ['per-thread', 'single', no(ROW_SINGLE), no(ONLY_LINUX), no(ONLY_LINUX)],
+    ['per-thread', '停用', no(ROW_OFF), no(ONLY_LINUX), no(ONLY_LINUX)],
+    ['per-thread', '寫壞', no(ROW_BAD), no(ONLY_LINUX), no(ONLY_LINUX)],
+  ];
+
+  it.each(TABLE)('判斷表：旗標 %s、設定列 %s', async (flag, row, ...cells) => {
+    const argv = ['--patch', await patchFile(ROWS[row])];
+    for (const [index, platform] of (['linux', 'darwin', 'win32'] as const).entries()) {
+      const cell = cells[index]!;
+      const resolve = () => resolveProcessModel({ ...base, platform, argv, flag });
+      if (typeof cell === 'string') expect(resolve().mode, platform).toBe(cell);
+      else expect(resolve, platform).toThrow(cell.error);
+    }
+  });
+
+  it('紀錄與 --patch 同時寫壞：指到真正寫壞的那一層', async () => {
+    const dir = temps.tempDir('process-launcher-journal-', { mode: 0o700 });
+    seedHomePatch(dir, ROWS.single);
+    const env = { NEXUS_AGENT_HOME: dir };
+    const off = await patchFile(ROWS.停用);
+    expect(() =>
+      resolveProcessModel({ ...base, env, argv: ['--patch', off], flag: undefined }),
+    ).toThrow(`--patch 給的檔（${off}）`);
+    const other = await patchFile('- id: echo\n  disabled: true\n');
+    expect(() =>
+      resolveProcessModel({ ...base, env, argv: ['--patch', other], flag: undefined }),
+    ).toThrow('plugin-journal.jsonl');
+  });
+
+  it('寫壞的那一列：講是哪一層，不列出可填 single', async () => {
+    const patch = await patchFile(ROWS.寫壞);
+    let message = '';
+    try {
+      resolveProcessModel({ ...base, argv: ['--patch', patch], flag: undefined });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toContain(`--patch 給的檔（${patch}）`);
+    expect(message).toContain('mode 只收 per-thread');
+    expect(message).not.toContain('"single"');
+  });
+
+  it('只印東西的旗標：不解行程模型、不找監督行程', () => {
+    // `execve` 攔下：早退拿掉時要紅在這裡，不能把測試行程換掉。
+    const real = (process as { execve?: unknown }).execve;
+    (process as { execve?: unknown }).execve = () => {
+      throw new Error('不該起監督行程');
+    };
+    try {
+      expect(launchProcessModel({ ...base, argv: ['--help'], flag: undefined })).toBe(false);
+    } finally {
+      (process as { execve?: unknown }).execve = real;
+    }
+  });
+
+  it('--process-model 打錯值：只列 per-thread', () => {
+    expect(() => parseServeArgs(['--process-model', 'forked'])).toThrow(
+      '--process-model 只收 per-thread，收到 "forked"',
     );
+  });
+
+  it('停用的那一列不算數：回 schema 的預設，不吃它寫的值', () => {
+    expect(
+      processModelSetting([
+        {
+          id: 'process-model',
+          name: PROCESS_MODEL_ENTRY_NAME,
+          disabled: true,
+          config: { mode: 'per-thread', composition: true },
+        },
+      ]),
+    ).toEqual({ mode: 'per-thread', composition: false });
+  });
+
+  it('指層時再疊一次清單不重印警告', async () => {
+    // 指層那一次不帶 `--patch`，會警告的只剩變更紀錄那一層：紀錄裡放一列不存在的目標。
+    const dir = temps.tempDir('process-launcher-warn-', { mode: 0o700 });
+    seedHomePatch(dir, '- id: no-such-row\n  disabled: true\n');
+    const patch = await patchFile(ROWS.single);
+    const written: string[] = [];
+    const spy = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+      written.push(String(chunk));
+      return true;
+    });
+    try {
+      expect(() =>
+        resolveProcessModel({
+          ...base,
+          env: { NEXUS_AGENT_HOME: dir },
+          argv: ['--patch', patch],
+          flag: undefined,
+        }),
+      ).toThrow('--patch 給的檔');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(written.join('')).not.toContain('no-such-row');
+  });
+
+  it('清單上沒有那一列：不放行', () => {
+    expect(rowProblem([])).toContain('清單上沒有');
+  });
+
+  it('別的欄位寫錯：訊息指名那一欄', async () => {
+    const argv = [
+      '--patch',
+      await patchFile('- id: process-model\n  config:\n    startTimeoutMs: -3\n'),
+    ];
+    expect(() => resolveProcessModel({ ...base, argv, flag: undefined })).toThrow('startTimeoutMs');
+    expect(() => resolveProcessModel({ ...base, argv, flag: undefined })).not.toThrow(
+      'startTimeoutMs 只收',
+    );
+  });
+
+  it('出貨的 serve 拒絕之後不起任何 server', async () => {
+    const dir = temps.tempDir('process-launcher-refuse-');
+    const child = spawnServe(
+      [
+        '--import',
+        'tsx',
+        fileURLToPath(new URL('./serve.ts', import.meta.url)),
+        '--port',
+        '0',
+        '--process-model',
+        'single',
+      ],
+      {
+        cwd: fileURLToPath(new URL('..', import.meta.url)),
+        env: { ...process.env, NEXUS_AGENT_HOME: dir },
+      },
+    );
+    let output = '';
+    child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
+    child.stderr.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
+    const timer = setTimeout(() => void stopServe(child), 30_000);
+    const code = await new Promise<number | null>((resolve) => child.once('close', resolve));
+    clearTimeout(timer);
+    expect(output).not.toContain('nexus-agent 在');
+    expect(output).toContain('已經沒有 single');
+    expect(code).toBe(1);
+  }, 45_000);
+
+  it('疊層失敗：不論旗標有沒有給都拋', async () => {
+    const argv = ['--patch', await patchFile('- id: [\n')];
+    for (const flag of ['per-thread', undefined] as const) {
+      expect(() => resolveProcessModel({ ...base, argv, flag })).toThrow();
+    }
+  });
+
+  it('錯誤訊息寫出是哪一層寫的：--patch 給的檔，或插件變更紀錄', async () => {
+    const patch = await patchFile(ROWS.single);
+    expect(() =>
+      resolveProcessModel({ ...base, argv: ['--patch', patch], flag: undefined }),
+    ).toThrow(`--patch 給的檔（${patch}）`);
+    const dir = temps.tempDir('process-launcher-journal-', { mode: 0o700 });
+    seedHomePatch(dir, ROWS.停用);
+    expect(() =>
+      resolveProcessModel({
+        ...base,
+        env: { NEXUS_AGENT_HOME: dir },
+        argv: [],
+        flag: undefined,
+      }),
+    ).toThrow('plugin-journal.jsonl');
   });
 
   it('per-thread 不在 Linux 就拋', () => {
@@ -681,10 +865,10 @@ describe('resolveProcessModel', () => {
     ).toThrow('只在 Linux');
   });
 
-  it('只印東西的旗標一律 single', () => {
+  it('只印東西的旗標不解行程模型', () => {
     expect(
       resolveProcessModel({ ...base, platform: 'darwin', argv: ['--help'], flag: 'per-thread' }),
-    ).toEqual({ mode: 'single' });
+    ).toEqual({ mode: 'print' });
   });
 });
 
@@ -1163,9 +1347,9 @@ describe('組合行程開關（#3419）', () => {
     expect(
       resolveProcessModel({ ...base, argv: ['--patch', on], flag: undefined }).composition,
     ).toBe(true);
-    expect(resolveProcessModel({ ...base, argv: ['--patch', on], flag: 'single' })).toEqual({
-      mode: 'single',
-    });
+    expect(() => resolveProcessModel({ ...base, argv: ['--patch', on], flag: 'single' })).toThrow(
+      '已經沒有 single',
+    );
   });
 
   let launchDir = '';

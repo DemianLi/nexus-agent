@@ -19,7 +19,8 @@ import {
   parseArms,
   parseNs,
   observeComposition,
-  processModelOf,
+  processModelArgv,
+  serveEntryArgv,
   processModelPatch,
   quantiles,
   refusalOf,
@@ -63,6 +64,7 @@ describe('roleOf 與 leafRole', () => {
     expect(roleOf('node lib/front-process.js')).toBe('front');
     expect(roleOf('node lib/conversation-process.js --kernel')).toBe('conversation');
     expect(roleOf('node lib/serve.js --live')).toBe('serve');
+    expect(roleOf('node lib/serve-in-process.js --live')).toBe('serve');
     expect(roleOf('node /opt/run/mcp-pool-stdio-server.js --tag single')).toBe('mcp-stdio');
     expect(roleOf('sh -c true')).toBe('other');
   });
@@ -203,7 +205,7 @@ describe('每一臂的行程模型組態：對出貨的 cordis.serve.yml 疊 pat
       env: { NEXUS_AGENT_HOME: '/nonexistent-home' },
       platform: 'linux',
       argv: ['--patch', path],
-      flag: processModelOf(arm),
+      flag: 'per-thread',
     });
   };
 
@@ -213,7 +215,7 @@ describe('每一臂的行程模型組態：對出貨的 cordis.serve.yml 疊 pat
       composition: true,
     });
   });
-  it('per-thread 臂明寫關掉，per-thread-composition 臂開著，single 不寫這一列', async () => {
+  it('per-thread 臂明寫關掉，per-thread-composition 臂開著，single 走測試入口', async () => {
     const perThread = await resolve('per-thread');
     expect(perThread.mode).toBe('per-thread');
     expect(perThread).not.toHaveProperty('composition');
@@ -222,7 +224,13 @@ describe('每一臂的行程模型組態：對出貨的 cordis.serve.yml 疊 pat
       composition: true,
     });
     expect(processModelPatch('single')).toBe('');
-    expect(await resolve('single')).toEqual({ mode: 'single' });
+    // single 臂不經啟動器：起行程內的測試入口。
+    expect(serveEntryArgv('single')).toEqual(['lib/serve-in-process.js']);
+    expect(processModelArgv('single')).toEqual([]);
+    for (const arm of ['per-thread', 'per-thread-composition'] as const) {
+      expect(serveEntryArgv(arm)).toEqual(['lib/serve.js']);
+      expect(processModelArgv(arm)).toEqual(['--process-model', 'per-thread']);
+    }
   });
 });
 

@@ -35,7 +35,7 @@ import { spawnServe, stopServe } from './spawn-serve.js';
 
 const FRONT_UNDER_TEST = PROCESS_MODEL_UNDER_TEST === 'per-thread' && process.platform === 'linux';
 
-const serveEntry = fileURLToPath(new URL('./serve.ts', import.meta.url));
+const serveEntry = fileURLToPath(new URL('./serve-in-process.ts', import.meta.url));
 const harnessDir = fileURLToPath(new URL('../', import.meta.url));
 
 const { tempDir } = useTempDirs();
@@ -551,17 +551,7 @@ describe('驗收 8：子行程起真的 serve，接線拿掉就紅', () => {
   it('--patch 打開指標，讀 token 檔、帶 bearer 抓 /metrics 拿到 200；不帶是 401；/livez 免登入', async () => {
     const where = layout(METRICS_ON);
     const spawned = spawnServe(
-      [
-        '--import',
-        'tsx',
-        serveEntry,
-        '--port',
-        '0',
-        '--process-model',
-        'single',
-        '--patch',
-        where.patch,
-      ],
+      ['--import', 'tsx', serveEntry, '--port', '0', '--patch', where.patch],
       { cwd: harnessDir, env: { ...process.env, [HARNESS_HOME_ENV]: where.home } },
     );
     child = spawned;

@@ -746,8 +746,8 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
     expect(existsSync(pairDir!)).toBe(false);
   }, 180_000);
 
-  it('擋法抓得到 Cordis：同一個子行程明講 --process-model single 就起不來', async () => {
-    const started = await start(['--process-model', 'single']);
+  it('擋法抓得到 Cordis：同一個子行程走行程內的單一 server 就起不來', async () => {
+    const started = await start(['--in-process']);
     expect(await started.exited).toBe(1);
     expect(started.log()).toContain(CORDIS_LOADED);
   }, 120_000);
@@ -844,10 +844,10 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
     expect(started.log()).toContain(DEV_ONLY_NOTICE);
   }, 180_000);
 
-  it('找不到組合行程：serve 起動就停、以 1 結束，訊息講要編好的兩支或明講 single', async () => {
+  it('找不到組合行程：serve 起動就停、以 1 結束，訊息講要編好的兩支', async () => {
     const started = await start([], join(tmpdir(), 'no-such-dir', 'nexus-composition'));
     expect(await started.exited).toBe(1);
     expect(started.log()).toContain('macOS 原生 serve 要 nexus-composition 與 nexus-host');
-    expect(started.log()).toContain('--process-model single');
+    expect(started.log()).not.toContain('single');
   }, 120_000);
 });

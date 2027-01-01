@@ -497,7 +497,7 @@ describe('secondServe', () => {
   it('被 home 鎖擋下：不報；起它的是看守程式，不是這個行程', async () => {
     fake(
       `if (process.ppid === ${String(process.pid)}) process.exit(2);\n` +
-        "process.stderr.write('已經有另一個 serve 在用'); process.exitCode = 1;\n",
+        "process.stderr.write('已經有另一個 serve 在用'); process.exitCode = 6;\n",
     );
     expect(await secondServe(dir, dir, { ...process.env })).toEqual([]);
   }, 20_000);

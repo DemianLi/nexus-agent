@@ -41,7 +41,7 @@ import {
 import type { ServeUnderTest } from './serve-under-test.fixture.js';
 import { spawnServe, stopServe } from './spawn-serve.js';
 
-const serveEntry = fileURLToPath(new URL('./serve.ts', import.meta.url));
+const serveEntry = fileURLToPath(new URL('./serve-in-process.ts', import.meta.url));
 const harnessDir = fileURLToPath(new URL('../', import.meta.url));
 
 let running: ServeUnderTest | undefined;
@@ -208,8 +208,6 @@ async function sqliteLoadedAfterSearch(root: string, patchFile?: string): Promis
       serveEntry,
       '--port',
       '0',
-      '--process-model',
-      'single',
       '--session-log',
       root,
       ...(patchFile === undefined ? [] : ['--patch', patchFile]),
