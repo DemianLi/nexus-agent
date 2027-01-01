@@ -16,7 +16,7 @@
  *    經它起得了主機上的 git（#1946，`spawner-probe.ts`）；
  * 5. 假模型跑一輪 `lib/cli.js`：會話 header 的 `build.commit` 等於戳記——已安裝的樹沒有 git，戳記是唯一的來源（PM 補驗收）；
  *    戳記本身也查：`commit` 是非空字串、`dirty` 是 `false`（本機驗沒 commit 的改動加 `--allow-dirty`，CI 不加）；
- * 6. 起一次 `lib/serve.js --port 0 --process-model single`：印出網址、啟動日誌講的 grep 用的 ripgrep 在**安裝樹裡**（不是宿主 `PATH` 上的）、
+ * 6. 起一次出貨的 `lib/serve.js --port 0`（per-thread 加組合模式）：印出網址、啟動日誌講的 grep 用的 ripgrep 在**安裝樹裡**（不是宿主 `PATH` 上的）、
  *    首頁 200 且是網頁 index、統計表的 worker 建好表、查得到事先放的一題（`turn-stats-probe.ts`）、Linux 上第二台 serve 被 home 鎖拒絕、安裝樹裡沒有 pnpm／tsx 行程、`SIGTERM` 後 exit 0；
  * 7. **只在 Linux**（[#2657](https://github.com/DemianLi/nexus-agent/issues/2657)、[#3956](https://github.com/DemianLi/nexus-agent/issues/3956)）：同一個 `lib/serve.js` 帶 `--process-model per-thread` 起，
  *    監督行程、宿主與組合行程用產物自己的那幾支（啟動器從安裝樹往上找 `native/`，不寫 `supervisorBinary`）。**開、關 `composition` 各跑一輪，home 各自一份**：
@@ -238,7 +238,8 @@ export function spawnerLockProbe(binary: string, lockFile: string): string {
 
 /** 步驟 6 的一環：同一個 home 已有 serve 活著，第二台要被 home 鎖拒絕；鎖退到 `unavailable` 時第二台不會被拒，這條就紅。 */
 export function secondServeProblems(run: CommandOutcome): string[] {
-  if (run.status !== 1 || !run.stderr.includes('已經有另一個 serve 在用')) {
+  // per-thread 下拿鎖的是前台：它起不來，監督行程以 6 停機（sandbox-spawner 的 README〈監督行程〉）。
+  if (run.status !== 6 || !run.stderr.includes('已經有另一個 serve 在用')) {
     return [
       `第二台 serve 沒被 home 鎖擋下：exit ${String(run.status)}，stderr ${JSON.stringify(run.stderr.slice(-400))}`,
     ];
@@ -257,10 +258,7 @@ export async function secondServe(
   env: NodeJS.ProcessEnv,
   timeoutMs = 60_000,
 ): Promise<string[]> {
-  const child = spawnServe(
-    [join(root, 'lib/serve.js'), '--port', '0', '--process-model', 'single'],
-    { cwd, env },
-  );
+  const child = spawnServe([join(root, 'lib/serve.js'), '--port', '0'], { cwd, env });
   let stdout = '';
   let stderr = '';
   child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString('utf8')));
@@ -692,12 +690,11 @@ export async function verifyPackedInstall(
       problems.push(...headerProblems(header, stamp, options.expectCommit));
     }
 
-    // 6. serve
-    // spawner 只在 Linux 出貨，其他平台拿不到 home 鎖，第二台擋不下來。
+    // 6. serve：出貨的模式（per-thread）。產品只有 linux-x64，別的平台在這裡紅。
     const statsSocket = join(scratch, 'stats.sock');
     seedTurnStats(join(home, '.nexus-agent'), work);
     const whileServing = async (): Promise<string[]> => [
-      ...(process.platform === 'linux' ? await secondServe(root, work, env) : []),
+      ...(await secondServe(root, work, env)),
       ...(await turnStatsProblems(join(home, '.nexus-agent'))),
       ...(await turnStatsQueryProblems(statsSocket)),
     ];
@@ -709,7 +706,7 @@ export async function verifyPackedInstall(
         scratch,
         {},
         whileServing,
-        ['--process-model', 'single'],
+        [],
         probeArgs(statsSocket),
       )),
     );

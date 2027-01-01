@@ -38,7 +38,7 @@
 | `thread-search` | 側欄按內容搜尋以前的對話。出廠 `openAt: never`，沒在搜，見[下面](#thread-search) | 開 | 可以 | 重啟 | 搜尋一律失敗 |
 | `turn-stats` | 統計的日期照哪個時區切，見[下面](#turn-stats) | 開 | 關不掉 | 重啟 | 起不來 |
 | `session-reference` | 用 `@` 引用別的對話時的上限 | 開 | 關不掉 | 重啟 | 起不來 |
-| `thread-capacity` | 對話數、閒置時間和會話日誌的上限，見[容量與記憶體](capacity.md) | 開 | 關不掉 | 重啟 | `per-thread` 起不來，`single` 回到出廠值 |
+| `thread-capacity` | 對話數、閒置時間和會話日誌的上限，見[容量與記憶體](capacity.md) | 開 | 關不掉 | 重啟 | `per-thread` 起不來；macOS 原生回到出廠值 |
 | `memory-gauge` | 把記憶體用量寫進伺服器日誌，見[容量與記憶體](capacity.md#記憶體讀數與警告) | 開 | 可以 | 重啟 | 當作沒寫 |
 | `ops-endpoints` | 探針和指標端點，見[監看查閱表](monitoring.md#端點) | 開 | 可以 | 重啟 | 當作沒寫 |
 | `embed-login` | 嵌入方換票登入，見[嵌入換票查閱表](embed-login.md) | 開 | 可以 | 重啟 | 當作沒寫 |
@@ -69,7 +69,7 @@
 | `logger-console`（serve） | 伺服器日誌的等級和格式，見[監看查閱表](monitoring.md#日誌的設定) | 開 | 關不掉 | 重啟 | 當作沒寫 |
 | `attachment-images`（serve） | 同時轉換幾張附件圖片 | 開 | 關不掉 | 重啟 | 當作沒寫 |
 | `host-tools`（serve） | 嵌入時，宿主頁提供的工具 | 開 | 可以 | 重啟 | 當作沒寫 |
-| `process-model`（serve） | 對話跑在同一個行程，還是一條一個行程，見[行程模型查閱表](process-model.md) | 開 | 可以 | 重啟 | 當作沒寫 |
+| `process-model`（serve） | 一條對話一個行程的設定，見[行程模型查閱表](process-model.md) | 開 | 停用時 `serve` 起不來 | 重啟 | `serve` 起不來 |
 
 - **關閉**：「關不掉」的列寫了 `disabled: true`，serve 會起不來。關掉這種列不會關掉功能，只會讓值回到「沒寫時」那一欄，所以直接擋下。
 - **改了生效**：「新對話」是下一條新對話就用新設定。「重啟」是要重啟 serve。`per-thread` 時，之後才起來的對話行程會先用到新值，已經起來的不會。改了「重啟」的列，下一次開新對話時伺服器日誌記一行 `[清單] 「…」改了，已儲存，待重啟：…`。
@@ -486,7 +486,7 @@
 
 | 欄位 | 出廠值 | 沒寫時 | 可填 | 說明 |
 | --- | --- | --- | --- | --- |
-| `mode` | `per-thread` | `single` | `single`、`per-thread` | `per-thread` 一條對話一個行程；`single` 全部在同一個行程 |
+| `mode` | `per-thread` | `per-thread` | `per-thread` | `per-thread` 一條對話一個行程；寫 `single` 時 `serve` 不啟動 |
 | `supervisorBinary` | — | — | 字串 | 監督程式的絕對路徑。沒寫就用安裝包裡的 |
 | `startTimeoutMs` | — | — | 整數，至少 0 | 對話行程幾毫秒內要起來。0 是不限；沒寫是 30,000 |
 | `composition` | `true` | `false` | `true`、`false` | 組合模式，只跟 `per-thread` 一起用 |

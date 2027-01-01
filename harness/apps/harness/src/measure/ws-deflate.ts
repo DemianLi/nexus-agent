@@ -54,9 +54,12 @@ export interface MeasuredServeOptions {
   readonly turns?: number;
 }
 
+/** 量測起的那一支：編好的行程內測試入口。 */
+export const MEASURED_SERVE_ENTRY = join(SRC, '..', 'lib', 'serve-in-process.js');
+
 export function startMeasuredServe(options: MeasuredServeOptions): Promise<ServeHandle> {
   return startMeasuredServeFrom(options, {
-    serve: join(SRC, '..', 'lib', 'serve.js'),
+    serve: MEASURED_SERVE_ENTRY,
     waitMs: 90_000,
   });
 }
@@ -87,13 +90,10 @@ export async function startMeasuredServeFrom(
 `,
     'utf8',
   );
-  const child = spawnServe(
-    [entry.serve, '--port', '0', '--process-model', 'single', '--patch', patch],
-    {
-      cwd: dir,
-      env: { PATH: process.env.PATH, HOME: dir, NEXUS_AGENT_HOME: join(dir, 'harness-home') },
-    },
-  );
+  const child = spawnServe([entry.serve, '--port', '0', '--patch', patch], {
+    cwd: dir,
+    env: { PATH: process.env.PATH, HOME: dir, NEXUS_AGENT_HOME: join(dir, 'harness-home') },
+  });
   const serve = servePid(child);
   const close = async (): Promise<void> => {
     await stopServe(child);

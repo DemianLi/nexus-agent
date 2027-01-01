@@ -2,6 +2,8 @@
 
 這一頁給改這段程式的人。數值和欄位見[行程模型查閱表](../reference/process-model.md)，操作見[管理行程模型](../operations/process-model.md)。
 
+本頁與其他內部文件裡的 `single`，指行程內的單一 server：測試、`bench`、`measure`、`eval`（`serve-in-process.ts`）與 CLI 走的那條。出貨的 `serve` 起不出它。
+
 ## 哪個檔負責什麼
 
 `harness/apps/harness/src/`：

@@ -38,7 +38,7 @@
 
 ## 端點
 
-`GET /admin/usage-stats`，要帶 `content-type: application/json`。單行程和 `per-thread` 都由前台回答，不會啟動對話行程。
+`GET /admin/usage-stats`，要帶 `content-type: application/json`。`per-thread` 由前台回答，macOS 原生由那一個行程回答，不會啟動對話行程。
 
 - 參數只收 `from`、`to`（`YYYY-MM-DD`，頭尾都含，都可以不給）。帶別的回 `400`。每天、每週、每月一次都給，所以沒有粒度的參數。
 - 回應先看 `state`：`ready`、`building`、`unavailable`，後兩種跟[對話檢索](conversation-search.md#端點)一樣。

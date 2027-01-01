@@ -4,8 +4,14 @@ import type { Readable, Writable } from 'node:stream';
 export type Arm = 'single' | 'per-thread' | 'per-thread-composition';
 export const ARMS: readonly Arm[] = ['single', 'per-thread', 'per-thread-composition'];
 
-export function processModelOf(arm: Arm): 'single' | 'per-thread' {
-  return arm === 'single' ? 'single' : 'per-thread';
+/** 那一臂起哪支入口（接旗標之前）。`single` 走行程內單一 server 的測試入口。 */
+export function serveEntryArgv(arm: Arm): string[] {
+  return arm === 'single' ? ['lib/serve-in-process.js'] : ['lib/serve.js'];
+}
+
+/** 那一臂接在後面的行程模型旗標。 */
+export function processModelArgv(arm: Arm): string[] {
+  return arm === 'single' ? [] : ['--process-model', 'per-thread'];
 }
 
 export function processModelPatch(arm: Arm): string {
@@ -216,7 +222,7 @@ export function roleOf(cmd: string): string {
   if (cmd.includes('nexus-composition')) return 'composition';
   if (cmd.includes('front-process')) return 'front';
   if (cmd.includes('conversation-process')) return 'conversation';
-  if (cmd.includes('lib/serve.js')) return 'serve';
+  if (cmd.includes('lib/serve.js') || cmd.includes('lib/serve-in-process.js')) return 'serve';
   return 'other';
 }
 

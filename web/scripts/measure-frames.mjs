@@ -464,7 +464,7 @@ async function startServe(root, llmPort) {
   };
   delete env.NODE_OPTIONS;
   const args = [
-    'src/serve.ts',
+    'src/serve-in-process.ts',
     '--live',
     '--patch',
     writePatch(root, llmPort),
@@ -472,8 +472,6 @@ async function startServe(root, llmPort) {
     workspace,
     '--port',
     String(port),
-    '--process-model',
-    'single',
     // 非 Linux 上 grep、glob 只有全開跑得了；出廠權限表沒有那一組，要加回。模型是上面的假端點。
     ...(process.platform === 'linux'
       ? []

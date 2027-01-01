@@ -26,7 +26,7 @@
 - **內核不解析範圍的字串。** 葉子把插件寫的 npm 範圍化成區間（`@nexus/sdk` 的 `versionIntervals`），`inject` 帶 `intervals`（每段 `[[主,次,修], [主,次,修] 或 null]`，大於等於前者、小於後者，`null` 是沒有上限）給內核比大小，`range` 是原字串，只寫進訊息。兩個都沒給是不限版本；`intervals` 是空陣列就什麼版本都不收；只給一個就拒收，不當成不限版本。有寫範圍（`*` 也算）而提供者沒有版本，算不符。
 - apply 失敗或逾時：這個 fiber 已經登記的 effect 全部收掉（回滾），停在 Failed，送一筆 `ApplyFailed`；自我停用同樣回滾並停在 Failed，送 `SelfDisabled`。這個 fiber 不會自己重來，照設定列掛上的，要救只能提交一棵再要這一列的樹，換一個候選頂替它（第 6 節）；不是照設定列掛上的不歸提交管，要換只能收掉再重掛。
 - 從沒啟用過的與 Failed 的 fiber 被收掉時，照樣經過 Unloading，收掉它們在啟用之前登記的 effect，再到 Disposed。
-- **設計（A1）**：保留這六態與 epoch，另加每個 fiber 的「裝載次數」，供診斷與重試預算用。TS 這一側的六態值表由 codegen 產生，取代 `harness/packages/nexus-sdk/src/fiber.ts:5-12` 那份抄來的 `FIBER_STATE`。
+- **設計（A1）**：保留這六態與 epoch，另加每個 fiber 的「裝載次數」，供診斷與重試預算用。TS 這一側的六態值表由 codegen 產生，取代 `harness/packages/nexus-sdk/src/fiber.ts#FIBER_STATE` 那份抄來的表。
   <!-- 錨點 設計 還在 harness/packages/nexus-sdk/src/fiber.ts#FIBER_STATE -->
 
 ## 3. epoch 與依賴換手（已合併；列 B2）
@@ -50,7 +50,7 @@
   - **看得到**：`Kernel::cut_edges` 列出每一條是哪一列、哪個服務、圈上有哪幾列；組合行程放進 `tree` 的回覆（第 12 節），由 `serve` 印出來。
   - **換另一列犧牲**：圈上有兩條以上選配的才換得了：調列的順序，排在後面的那一條被切。只有一條時，不管怎麼調都是它。
 
-**通知的時機**：provide 與 fiber 進出 Active 都只把相關 fiber 排進待做（`kernel/fiber.rs:162-171`、`kernel/mod.rs:1292-1294`），由同一次 `run` 的 settle 接著推進（`kernel/fiber.rs:412-423`、`kernel/mod.rs:658-667`）；沒有「提供者一換，消費者當場在 provide 的呼叫裡被呼叫」的路。插件的回呼不會重入狀態機（`kernel/mod.rs:5-7`），所以回呼裡看不到半個狀態。
+**通知的時機**：provide 與 fiber 進出 Active 都只把相關 fiber 排進待做（`kernel/mod.rs#provide_impl`、`kernel/fiber.rs#set_state`，都經 `kernel/fiber.rs#notify_name`），由同一次 `run` 的 settle 接著推進（`kernel/fiber.rs#settle`、`kernel/mod.rs#run`）；沒有「提供者一換，消費者當場在 provide 的呼叫裡被呼叫」的路。插件的回呼不會重入狀態機（只有 `settle` 呼叫 `kernel/fiber.rs#step`），所以回呼裡看不到半個狀態。
 
 **綁定圖與擁有者（已合併；列 B1、B2、B7、B13、B15、B16；程式在 `kernel/binding.rs`）**：
 <!-- 錨點 已合併 harness/native/sandbox-spawner/host/src/kernel/binding.rs#may_bind -->
@@ -190,12 +190,12 @@
 | 訂閱寫在 manifest，是綁定圖的邊 | 監聽者是 effect | 以內部 effect 登記，附描述 | 偏離：訂閱在 manifest 是為了讓內核能在載入時接線、前綴篩選由內核強制 | C3 |
 | 只增的綁定圖事件紀錄 | 只靠 logger 與事件 | 結構化診斷，依賴狀態分類，等太久發事件 | 採 rutis 並加「只增、即儲存」 | B19、C14 |
 | 熱換：不就地換，換版後新對話用新版 | 三段式 HMR | dylib 從不卸載，dev 輪詢重載 | 偏離：兩邊都是就地換；nexus 要跑完才過期 | A9 |
-| 每個內核一份重試預算（組合行程裡就是每條對話一份），內核重載用它，插件可經 `Cx::retry_budget` 取同一份（已合併；還沒有插件接上） <!-- 錨點 已合併 harness/native/sandbox-spawner/host/src/kernel/retry.rs#RetryBudget --> | 沒有預算 | 行程監督以指數退避重起，時間窗內有次數上限（`references/rutis/crates/rutis-host/src/restart.rs:20-34`）；各處自己數 | 採 rutis 的數字（1 秒起加倍到 30 秒、5 分鐘 5 次、穩定 60 秒歸零），內核這邊集中成一份，監督行程的退避還沒改用；內核只數次數，不照退避時間延後 apply | A16 |
+| 每個內核一份重試預算（組合行程裡就是每條對話一份），內核重載用它，插件可經 `Cx::retry_budget` 取同一份（已合併；還沒有插件接上） <!-- 錨點 已合併 harness/native/sandbox-spawner/host/src/kernel/retry.rs#RetryBudget --> | 沒有預算 | 行程監督以指數退避重起，時間窗內有次數上限（`references/rutis/crates/rutis-host/src/restart.rs:20-34`）；各處自己數 | 採 rutis 的數字（1 秒<!-- 無常數 rutis 的數字；nexus 這邊是 `RetryLimits` 預設值裡的字面值 initial_delay -->起加倍到 30 秒<!-- 無常數 rutis 的數字；nexus 這邊是 `RetryLimits` 預設值裡的字面值 delay_cap -->、5 分鐘<!-- 無常數 rutis 的數字；nexus 這邊是 `RetryLimits` 預設值裡的字面值 window --> 5 次、穩定 60 秒<!-- 無常數 rutis 的數字；nexus 這邊是 `RetryLimits` 預設值裡的字面值 healthy_after -->歸零），內核這邊集中成一份，監督行程的退避還沒改用；內核只數次數，不照退避時間延後 apply | A16 |
 | 失敗記輸入指紋並計次（已合併） <!-- 錨點 已合併 harness/native/sandbox-spawner/host/src/kernel/retry.rs#record_failure --> | 失敗停到 update（`references/cordis/packages/core/src/fiber.ts:408-424`） | 依賴集合變了就自動重試（`references/rutis/crates/rutis/src/fiber.rs:822-864`） | 指紋是插件宣告、設定加依賴的提供者列與它的設定，用來辨認同一個失敗；指紋變了才自動重試還沒做，失敗的列仍不自己重來 <!-- 錨點 設計 無符號 自動重試的觸發還沒有名字可查 --> | A13 |
 | 崩潰：abort 加監督行程重起，重建 | JS 例外變成 Failed | 接住 panic，fiber 進 Failed | 偏離 rutis：不做 `catch_unwind` | A12 |
 | 驗證：確定性模擬為主，TLA+ 只留一小段 | 單執行緒、無形式驗證 | 多執行緒，shuttle 與 TLA+ | 偏離：nexus 內核單執行緒，模擬就夠 | A15 |
 
-**跟出處清單對得上的條目**（`docs/ownership/provenance.json` 的 `semantic-correspondence`，以 nexus 側的檔與行區分）：`kernel/mod.rs:77-84`（六態，A1）；`kernel/fiber.rs:3-4` 與 `kernel/mod.rs:15`（epoch，B2）；`kernel/service.rs:38-46` 與 `kernel/mod.rs:467`（uid，B1）；`kernel/service.rs:12-33`（`inject`，B9）；`kernel/service.rs:43-46` 與 `kernel/mod.rs:20-21`（依賴者與卸載順序，B1）。
+**跟出處清單對得上的條目**（`docs/ownership/provenance.json` 的 `semantic-correspondence`，清單用 nexus 側的檔與行區分，這裡寫對應的符號）：`kernel/mod.rs#State`（六態，A1）；`kernel/fiber.rs#compute_target`（epoch，B2）；`kernel/service.rs#Store.next_uid`（uid，B1）；`kernel/service.rs#Inject`（`inject`，B9）；`kernel/service.rs#Impl.dependents` 與 `kernel/fiber.rs#advance_unload`（依賴者與卸載順序，B1）。
 
 ## 12. 葉子執行器協定（已合併；列 A10、A5、C19–C21；程式在 `kernel/leaf.rs` 與 `composition/leaf_exec.rs`）
 <!-- 錨點 已合併 harness/native/sandbox-spawner/host/src/composition/leaf_exec.rs#LeafPort -->
@@ -230,7 +230,7 @@
 <!-- 錨點 已合併 harness/native/sandbox-spawner/host/src/kernel/retry.rs#pay_or_give_up -->
 
 - **每個內核一份**：預算是 `Kernel` 的欄位。組合行程一條對話一個內核（帶 `--tree` 才有），那一份就是按對話算；宿主的內核全機共用，它那一份不分對話。`Kernel::retry_budget` 與 `Cx::retry_budget` 拿到的是同一份，`Kernel::set_retry_budget` 換掉它。
-- **數字**（`RetryLimits`）：任一 5 分鐘內最多給 5 次；回傳的等待從 1 秒起每次加倍、最多 30 秒，要重試的東西上次跑滿 60 秒就從頭算。
+- **數字**（`RetryLimits`）：任一 5 分鐘<!-- 無常數 `RetryLimits` 預設值裡的字面值 window -->內最多給 5 次；回傳的等待從 1 秒<!-- 無常數 `RetryLimits` 預設值裡的字面值 initial_delay -->起每次加倍、最多 30 秒<!-- 無常數 `RetryLimits` 預設值裡的字面值 delay_cap -->，要重試的東西上次跑滿 60 秒<!-- 無常數 `RetryLimits` 預設值裡的字面值 healthy_after -->就從頭算。
 - **內核花預算的地方**：葉子重起（`Kernel::revoke`）這次呼叫裡有列要重新 apply 就花一次，不看列數（封住的列不會重新 apply，不算在內）；apply 一份欠帳的輸入（這個指紋失敗過，或葉子重起要不到預算時被停下，之後還沒成功過）每個 fiber 花一次，它之後因葉子重起或依賴換手再 apply 同一份不再為這件事花。輸入沒欠帳的 apply 不花。
 - **用完時**：那一列不 apply，停在 FAILED，送一筆 `RetryExhausted`；提交裡有這樣的候選就整次失敗。葉子重起要不到預算時，這批列卸掉之後都停在 FAILED。時間窗裡最舊的那次過期之後，下一次提交或重掛才重試得了。
 - **內核不延後 apply**：`RetryBudget::request` 回的等待由真正重起東西的一方照著等；內核不看它。

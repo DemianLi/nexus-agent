@@ -3,8 +3,8 @@
  *
  * 形狀與載體同 [`./thread-title.ts`](./thread-title.ts) 的檔頭。這一顆自己的四件事：
  *
- * 1. **`mode`**：`single` 是一個行程放所有 thread；`per-thread` 是監督行程起一個前台、每條 thread 一個對話行程。
- *    預設 `single`，`--process-model` 旗標蓋過這一格。`per-thread` 只在 Linux 起得來；沒給旗標時 macOS 與其他平台怎麼走見 `process-launcher.ts` 的
+ * 1. **`mode`**：`per-thread` 是監督行程起一個前台、每條 thread 一個對話行程；`single` 是行程內的單一 server，
+ *    出貨的 `serve` 拒絕它（見 `process-launcher.ts`）。預設 `per-thread`，`--process-model per-thread` 不改這一格的判斷，寫 `single` 照樣拒絕。`per-thread` 只在 Linux 起得來；沒給旗標時 macOS 與其他平台怎麼走見 `process-launcher.ts` 的
  *    `resolveProcessModel`。
  * 2. **`supervisorBinary`**：監督行程執行檔的絕對路徑。省略就從 harness 的位置往上找產物裡的 `native/nexus-supervisor`，
  *    同 spawner 的找法（`native-binary.ts` 的 `findNativeBinary`）：原始碼樹裡要放 `harness/native/`，repo 根或更上層的舊位置報錯。
@@ -13,7 +13,7 @@
  *    `nexus-composition` 要放在監督行程旁邊。只在 `per-thread` 下有作用；macOS 原生沒給旗標時，`per-thread` 加這一格是單一組合行程加宿主
  *    （`process-launcher.ts` 的 `composition`），關著就起不來。
  * 5. **消費者在任何組裝之前**：啟動器（`process-launcher.ts`）只疊層、不載模組（`composeDefaultEntries`），找到這一列就用這份
- *    schema 驗，再決定要不要換成監督行程。所以這一列的 `apply` 是空的，關掉它就是 `single`。
+ *    schema 驗，再決定要不要換成監督行程。所以這一列的 `apply` 是空的；關掉它 `serve` 不啟動。
  *
  * @module
  */
@@ -36,7 +36,7 @@ export type ProcessModel = (typeof PROCESS_MODELS)[number];
 
 /** `strictObject`：多寫一個欄位是打錯字，同其他幾列。 */
 export const processModelConfigSchema = z.strictObject({
-  mode: z.enum(PROCESS_MODELS).default('single'),
+  mode: z.enum(PROCESS_MODELS).default('per-thread'),
   supervisorBinary: z
     .string()
     .refine((path) => isAbsolute(path), { message: 'supervisorBinary 要是絕對路徑' })

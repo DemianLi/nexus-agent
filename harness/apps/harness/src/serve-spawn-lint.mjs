@@ -27,7 +27,7 @@
  * 結尾、空白、引號或 shell 的分隔符號（整行命令裡的 `node "lib/serve.js"; true`）。
  */
 const SERVE_ENTRY =
-  /(?:^|[\s/"'])(?:serve\.(?:ts|js)|serve-composition\.fixture\.ts|nexus-serve)(?=$|[\s"';&|)<>])/u;
+  /(?:^|[\s/"'])(?:serve\.(?:ts|js)|serve-in-process\.(?:ts|js)|serve-from-source\.ts|serve-composition\.fixture\.ts|nexus-serve)(?=$|[\s"';&|)<>])/u;
 const LEASH = /(?:^|\/)serve-leash\.mjs$/u;
 const SPAWNERS = new Set([
   'exec',

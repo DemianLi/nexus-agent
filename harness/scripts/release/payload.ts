@@ -67,6 +67,9 @@ export const SBOM_FILE = 'sbom.cdx.json';
  */
 const PRODUCT_LICENSE = 'MIT';
 
+/** 只給測試的入口（行程內起單一 server）：出貨的產物裡不能有。`harness/apps/harness/package.json` 的 `files` 排除它，{@link collectPayloadViolations} 見到就紅。 */
+export const TEST_ONLY_ENTRIES = ['lib/serve-in-process.js'] as const;
+
 /**
  * 產物根一定要有的檔。授權檔照 dsh `scripts/build-python-release.py`（`687f282e`）的三件事：
  *
@@ -275,6 +278,14 @@ export function collectPayloadViolations(
       violations.push({
         path: 'package.json',
         message: `產物 manifest 的 license 是 ${JSON.stringify(license)}，應為 ${PRODUCT_LICENSE}`,
+      });
+    }
+  }
+  for (const file of TEST_ONLY_ENTRIES) {
+    if (existsSync(join(root, file))) {
+      violations.push({
+        path: file,
+        message: '只給測試的入口不能出貨（它起行程內的單一 server，不經啟動器）',
       });
     }
   }

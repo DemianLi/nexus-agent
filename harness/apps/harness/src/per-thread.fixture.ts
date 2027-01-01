@@ -40,6 +40,8 @@ export const COMPOSITION_MODES = COMPOSITION === undefined ? [false] : [false, t
 
 /** 編好的 serve（`per-thread-lib.global-setup.ts` 編）：監督行程起的前台與對話行程也是同目錄的 `lib/*.js`。 */
 const SERVE = fileURLToPath(new URL('../lib/serve.js', import.meta.url));
+/** `single: true` 起的：行程內單一 server 的測試入口。 */
+const SERVE_IN_PROCESS = fileURLToPath(new URL('../lib/serve-in-process.js', import.meta.url));
 
 export const TSX = import.meta.resolve('tsx');
 
@@ -309,7 +311,7 @@ export function usePerThread() {
     const child = spawnServe(
       [
         ...(options.nodeArgs ?? []),
-        SERVE,
+        options.single === true ? SERVE_IN_PROCESS : SERVE,
         '--port',
         String(port),
         '--patch',
