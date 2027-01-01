@@ -1346,3 +1346,98 @@ describe('事件的 data 讀不出來（#2836）', () => {
     });
   });
 });
+
+/** 舊日誌裡同一批兩次呼叫同一個 id：一次呼叫一格，不用 id 當鍵。讀盤的配對檢查不在這裡。 */
+describe('同一批兩次呼叫同一個 id', () => {
+  function batch(names: readonly string[]): SessionLog {
+    const log = new SessionLog('replay');
+    log.append('turn/start', { kind: 'message', text: '做' });
+    log.append('assistant/message', {
+      message: asking(
+        '好',
+        names.map((name) => ['c', name]),
+      ),
+    });
+    return log;
+  }
+  const called = (log: SessionLog, name: string) =>
+    log.append('tool/call', { callId: 'c', name, arguments: '{}' });
+  const done = (log: SessionLog, name: string, text: string) =>
+    log.append('tool/result', { callId: 'c', isError: false, message: result('c', name, text) });
+  const texts = (log: SessionLog) => shape(replayConversation(log.events)).slice(2);
+
+  it('兩個結果都在，照到達順序', () => {
+    const log = batch(['ls', 'ls']);
+    called(log, 'ls');
+    called(log, 'ls');
+    done(log, 'ls', '一');
+    done(log, 'ls', '二');
+    expect(texts(log)).toEqual(['tool:c:一', 'tool:c:二']);
+  });
+
+  it('工具名不同、後面那支先做完：結果各歸各的', () => {
+    const log = batch(['ls', 'echo']);
+    called(log, 'ls');
+    called(log, 'echo');
+    done(log, 'echo', '回聲');
+    done(log, 'ls', '清單');
+    expect(texts(log)).toEqual(['tool:c:清單', 'tool:c:回聲']);
+  });
+
+  it('停在兩次呼叫之後：兩支都是結果不明', () => {
+    const log = batch(['ls', 'ls']);
+    called(log, 'ls');
+    called(log, 'ls');
+    expect(texts(log)).toEqual([
+      `tool:c:${TOOL_OUTCOME_UNKNOWN_TEXT}`,
+      `tool:c:${TOOL_OUTCOME_UNKNOWN_TEXT}`,
+    ]);
+  });
+
+  it('停在一個結果之後：另一支是結果不明', () => {
+    const log = batch(['ls', 'ls']);
+    called(log, 'ls');
+    called(log, 'ls');
+    done(log, 'ls', '一');
+    expect(texts(log)).toEqual(['tool:c:一', `tool:c:${TOOL_OUTCOME_UNKNOWN_TEXT}`]);
+  });
+
+  it('只記到一行 tool/call：沒記到的那支是還沒開始', () => {
+    const log = batch(['ls', 'echo']);
+    called(log, 'echo');
+    expect(texts(log)).toEqual([
+      `tool:c:${TOOL_NOT_STARTED_TEXT}`,
+      `tool:c:${TOOL_OUTCOME_UNKNOWN_TEXT}`,
+    ]);
+  });
+
+  it('工具注入的訊息跟著它自己那個結果', () => {
+    const log = batch(['ls', 'echo']);
+    done(log, 'echo', '回聲');
+    log.append('user/message', {
+      message: toLoggedMessage(new HumanMessage('回聲附帶')),
+      source: { kind: 'plugin', plugin: 'echo' },
+    });
+    done(log, 'ls', '清單');
+    expect(texts(log)).toEqual(['tool:c:清單', 'tool:c:回聲', 'human:回聲附帶']);
+  });
+
+  it('那一步之後馬上壓縮，歷史還原得出來', () => {
+    const log = batch(['ls', 'ls']);
+    done(log, 'ls', '一');
+    done(log, 'ls', '二');
+    log.append('compaction/summary', {
+      cutoffIndex: 1,
+      messagesBefore: 4,
+      filePath: null,
+      beforeCall: true,
+      summary: summaryMessage('摘要'),
+    });
+    expect(shape(replayConversation(log.events))).toEqual([
+      'human:摘要',
+      'ai:好',
+      'tool:c:一',
+      'tool:c:二',
+    ]);
+  });
+});

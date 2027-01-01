@@ -1228,7 +1228,8 @@ describe('不打端點的模型（腳本、重放）接上 llm/stream', () => {
 
 describe('供應商回的工具呼叫 id 不是字串', () => {
   const RAW_IDS: readonly unknown[] = [7, true, { a: 1 }, [2], 'call_s', ''];
-  const WIRE_IDS = ['7', 'true', '{"a":1}', '[2]', 'call_s', ''];
+  const NEW_ID = /^call_[0-9a-f]{32}$/;
+  const WIRE_IDS = ['7', 'true', '{"a":1}', '[2]', 'call_s', expect.stringMatching(NEW_ID)];
   const rawCall = (id: unknown, index: number) => ({
     index,
     id,
@@ -1268,7 +1269,6 @@ describe('供應商回的工具呼叫 id 不是字串', () => {
   const entries: readonly {
     readonly name: string;
     readonly script: Script;
-    readonly ids?: readonly string[];
     readonly reply: (model: BaseChatOpenAI) => Promise<AIMessage>;
   }[] = [
     {
@@ -1281,8 +1281,6 @@ describe('供應商回的工具呼叫 id 不是字串', () => {
     {
       name: '串流 chunk',
       script: STREAM,
-      // LangChain 合併 chunk 時 `''` 那一顆不進 `tool_calls`（字串 id 這裡不碰）。
-      ids: WIRE_IDS.slice(0, -1),
       reply: async (model) => {
         let whole: AIMessageChunk | undefined;
         for await (const part of await model.stream('列目錄')) {
@@ -1298,8 +1296,8 @@ describe('供應商回的工具呼叫 id 不是字串', () => {
       script = entry.script;
       const model = new BaseChatOpenAI(liveFields());
       const reply = await entry.reply(model);
-      const ids = entry.ids ?? WIRE_IDS;
-      expect(reply.tool_calls?.map((call) => call.id)).toEqual(ids);
+      expect(reply.tool_calls?.map((call) => call.id)).toEqual(WIRE_IDS);
+      const ids = reply.tool_calls!.map((call) => call.id);
 
       const results = reply.tool_calls!.map(
         (call) => new ToolMessage({ content: '好', tool_call_id: call.id! }),
@@ -1364,10 +1362,7 @@ describe('供應商回的工具呼叫 id 不是字串', () => {
       script = entry.name === '非串流' ? NULL_COMPLETION : NULL_STREAM;
       const reply = await entry.reply(new BaseChatOpenAI(liveFields()));
       const ids = reply.tool_calls!.map((call) => call.id);
-      expect(ids).toEqual([
-        expect.stringMatching(/^call_[0-9a-f-]{36}$/),
-        expect.stringMatching(/^call_[0-9a-f-]{36}$/),
-      ]);
+      expect(ids).toEqual([expect.stringMatching(NEW_ID), expect.stringMatching(NEW_ID)]);
       expect(ids[0]).not.toBe(ids[1]);
     });
   }
@@ -1388,6 +1383,142 @@ describe('供應商回的工具呼叫 id 不是字串', () => {
       expect(reply.tool_calls?.map((call) => call.id)).toEqual(['real']);
     });
   }
+
+  /** 一顆呼叫：`[id, 參數字串]`；id 是 `undefined` 就不帶那一格。 */
+  type Segment = readonly [index: number, id: unknown, args: string];
+  const segment = ([index, id, args]: Segment) => ({
+    index,
+    ...(id === undefined ? {} : { id }),
+    type: 'function',
+    function: { name: 'ls', arguments: args },
+  });
+  const segments = (...rounds: readonly (readonly Segment[])[]) =>
+    streamOf(
+      ...rounds.map((round, at) =>
+        chunk({
+          ...(at === 0 ? { role: 'assistant', content: null } : {}),
+          tool_calls: round.map(segment),
+        }),
+      ),
+      chunk({}, 'tool_calls'),
+      DONE,
+    );
+  /** 非串流回覆：呼叫不帶 `index`。 */
+  const completionOf = (ids: readonly unknown[]) =>
+    jsonOf(200, {
+      id: 'c1',
+      object: 'chat.completion',
+      created: 0,
+      model: 'fake',
+      choices: [
+        {
+          index: 0,
+          finish_reason: 'tool_calls',
+          message: {
+            role: 'assistant',
+            content: '',
+            tool_calls: ids.map((id, at) => ({
+              id,
+              type: 'function',
+              function: { name: 'ls', arguments: `{"path":"/${at}"}` },
+            })),
+          },
+        },
+      ],
+    });
+  const fresh = expect.stringMatching(NEW_ID);
+
+  const REPEATS: readonly {
+    readonly title: string;
+    /** 每顆呼叫原本的 id，與照順序該拿到的。 */
+    readonly raw: readonly unknown[];
+    readonly ids: readonly unknown[];
+  }[] = [
+    { title: '兩顆一樣', raw: ['c', 'c'], ids: ['c', fresh] },
+    { title: '三顆一樣', raw: ['c', 'c', 'c'], ids: ['c', fresh, fresh] },
+    { title: '`1` 與 `"1"`', raw: [1, '1'], ids: ['1', fresh] },
+    { title: '兩顆空字串', raw: ['', ''], ids: [fresh, fresh] },
+    { title: '本來就不同', raw: ['c', 'd'], ids: ['c', 'd'] },
+  ];
+
+  for (const { title, raw, ids } of REPEATS) {
+    const shapes = {
+      同一段給齊: segments(raw.map((id, at) => [at, id, `{"path":"/${at}"}`] as const)),
+      每段重送編號: segments(
+        raw.map((id, at) => [at, id, '{"path":'] as const),
+        raw.map((id, at) => [at, id, `"/${at}"}`] as const),
+      ),
+      編號後面才到: segments(
+        raw.map((_, at) => [at, undefined, '{"path":'] as const),
+        raw.map((id, at) => [at, id, `"/${at}"}`] as const),
+      ),
+    };
+    const cases = [
+      ...Object.entries(shapes).flatMap(([shape, script_]) =>
+        entries
+          .filter((each) => each.name !== '非串流')
+          // 後面才到的 `''` 是「這一段沒有 id」。
+          .filter(() => shape !== '編號後面才到' || !raw.includes(''))
+          .map((entry) => ({ name: `${entry.name}、${shape}`, entry, script_ })),
+      ),
+      { name: '非串流', entry: entries[1]!, script_: completionOf(raw) },
+    ];
+    for (const { name, entry, script_ } of cases) {
+      it(`${title}（${name}）：每顆的 id 不同，參數沒有混在一起`, async () => {
+        script = script_;
+        const reply = await entry.reply(new BaseChatOpenAI(liveFields()));
+        expect(reply.tool_calls?.map((call) => call.id)).toEqual(ids);
+        expect(new Set(reply.tool_calls!.map((call) => call.id)).size).toBe(raw.length);
+        expect(reply.tool_calls?.map((call) => call.args)).toEqual(
+          raw.map((_, at) => ({ path: `/${at}` })),
+        );
+      });
+    }
+  }
+
+  it('ModelPort 的 streamChunks 交出的重複 id 也換過', async () => {
+    script = segments([
+      [0, 'c', '{}'],
+      [1, 'c', '{}'],
+    ]);
+    const seen: unknown[] = [];
+    for await (const part of new BaseChatOpenAI(liveFields()).streamChunks({
+      messages: [new HumanMessage('列目錄')],
+    })) {
+      for (const call of part.choices?.[0]?.delta?.tool_calls ?? []) seen.push(call.id);
+    }
+    expect(seen).toEqual(['c', fresh]);
+  });
+
+  for (const entry of entries.filter((each) => each.name !== '非串流')) {
+    for (const ids of [['c'], ['c', 'd']]) {
+      it(`${entry.name}、${ids.length} 顆：後續分段帶空字串 id，留著原本的`, async () => {
+        script = segments(
+          ids.map((id, at) => [at, id, '{"path":'] as const),
+          ids.map((_, at) => [at, '', `"/${at}"}`] as const),
+        );
+        const reply = await entry.reply(new BaseChatOpenAI(liveFields()));
+        expect(reply.tool_calls?.map((call) => call.id)).toEqual(ids);
+        expect(reply.tool_calls?.map((call) => call.args)).toEqual(
+          ids.map((_, at) => ({ path: `/${at}` })),
+        );
+      });
+    }
+
+    it(`${entry.name}：第一段是空字串，配一個新的，後面的空字串不蓋掉它`, async () => {
+      script = segments([[0, '', '{"path":']], [[0, '', '"/0"}']]);
+      const reply = await entry.reply(new BaseChatOpenAI(liveFields()));
+      expect(reply.tool_calls?.map((call) => call.id)).toEqual([fresh]);
+      expect(reply.tool_calls?.map((call) => call.args)).toEqual([{ path: '/0' }]);
+    });
+  }
+
+  it('另一則回覆可以用同一個 id', async () => {
+    script = completionOf(['c']);
+    const model = new BaseChatOpenAI(liveFields());
+    const replies = [await model.invoke('列目錄'), await model.invoke('列目錄')];
+    expect(replies.map((reply) => reply.tool_calls?.[0]?.id)).toEqual(['c', 'c']);
+  });
 
   it('沒有 id 欄位的呼叫不配 id', async () => {
     script = streamOf(

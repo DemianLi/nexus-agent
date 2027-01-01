@@ -749,7 +749,7 @@ export class BaseChatOpenAI
           );
           return request.stream === true
             ? withStringToolCallIds(response as AsyncIterable<unknown>)
-            : stringifyToolCallIds(response, new Map());
+            : stringifyToolCallIds(response, replyCalls());
         } catch (error) {
           throw wrapOpenAIClientError(error);
         }
@@ -773,16 +773,32 @@ export class BaseChatOpenAI
   }
 }
 
+/** 串流裡一個 `index` 看到的 id：還沒給、留著供應商的、或換成了這裡配的。 */
+type StreamedId = 'none' | 'kept' | 'assigned';
+
+/** 一則回覆看過的工具呼叫：用掉的 id，與串流裡各 `index` 的狀態。非串流回應與一條串流各一份。 */
+interface ReplyCalls {
+  readonly ids: Set<string>;
+  readonly streamed: Map<unknown, StreamedId>;
+}
+
+const replyCalls = (): ReplyCalls => ({ ids: new Set(), streamed: new Map() });
+
+const newCallId = (): string => `call_${randomUUID().replaceAll('-', '')}`;
+
 /**
- * 供應商回的工具呼叫 `id` 原地換成字串，之後的日誌、歷史與送回去的請求都是字串：數字、布林、物件、陣列換成 JSON 文字；
- * 整顆呼叫明給 `null` 的（非串流的那一顆、串流裡那個 `index` 的第一段）每顆配一個不同的 `call_<uuid>`。沒有 `id` 這一格的不動，
- * 串流後續 delta 的 `null` 也不動（那是「這一段沒有 id」）。
+ * 供應商回的工具呼叫 `id` 原地換成字串，而且同一則回覆裡每顆呼叫的不同；之後的日誌、歷史與送回去的請求都用換過的。
+ *
+ * - 數字、布林、物件、陣列換成 JSON 文字。
+ * - 整顆呼叫明給 `null` 或空字串的（非串流的那一顆、串流裡那個 `index` 的第一段）配一個新的 `call_<32 位十六進位>`。
+ * - 換成字串後跟前面某一顆相同的，第一顆留著，之後的配新的。
+ * - 沒有 `id` 這一格的不動。串流後續 delta 的 `null` 與空字串是「這一段沒有 id」，空字串改成 `null`。
  *
  * @param response - 非串流回應或串流的一顆 chunk；形狀不符的部分略過。
- * @param streamed - 這條串流看過的 `index`，值是那一顆是不是配了 id；一條串流一份。
+ * @param reply - 這則回覆到目前看過的呼叫，見 {@link ReplyCalls}。
  * @returns 傳進來的同一個物件。
  */
-function stringifyToolCallIds<T>(response: T, streamed: Map<unknown, boolean>): T {
+function stringifyToolCallIds<T>(response: T, reply: ReplyCalls): T {
   const choices = (response as { choices?: unknown } | null | undefined)?.choices;
   if (!Array.isArray(choices)) return response;
   for (const choice of choices as { message?: unknown; delta?: unknown }[]) {
@@ -791,14 +807,31 @@ function stringifyToolCallIds<T>(response: T, streamed: Map<unknown, boolean>): 
       if (!Array.isArray(calls)) continue;
       for (const call of calls as ({ id?: unknown; index?: unknown } | null)[]) {
         if (!call) continue;
+        // 非串流的每一顆都是完整的呼叫；串流的同一顆分好幾段，照 `index` 認。
         const index = call.index ?? 0;
-        const later = part === choice.delta && streamed.has(index);
-        const assigned = !later && call.id === null;
-        if (assigned) call.id = `call_${randomUUID()}`;
-        // 配過 id 的那一顆，後面才到的供應商 id 不收：`concat` 那條路會留下兩個不同的值。
-        else if (later && streamed.get(index) && call.id != null) call.id = null;
-        else if (call.id != null && typeof call.id !== 'string') call.id = JSON.stringify(call.id);
-        if (part === choice.delta && !later) streamed.set(index, assigned);
+        const seen = part === choice.delta ? reply.streamed.get(index) : undefined;
+        const first = seen === undefined;
+        if (call.id === '' && !first) call.id = null;
+        let state: StreamedId = seen ?? 'none';
+        if (first && (call.id === null || call.id === '')) {
+          call.id = newCallId();
+          state = 'assigned';
+        } else if (call.id != null) {
+          // 配過 id 的那一顆，後面才到的供應商 id 不收：`concat` 那條路會留下兩個不同的值。
+          if (state === 'assigned') call.id = null;
+          else {
+            if (typeof call.id !== 'string') call.id = JSON.stringify(call.id);
+            if (state === 'none') {
+              state = 'kept';
+              if (reply.ids.has(call.id as string)) {
+                call.id = newCallId();
+                state = 'assigned';
+              }
+            }
+          }
+        }
+        if (typeof call.id === 'string') reply.ids.add(call.id);
+        if (part === choice.delta) reply.streamed.set(index, state);
       }
     }
   }
@@ -806,8 +839,8 @@ function stringifyToolCallIds<T>(response: T, streamed: Map<unknown, boolean>): 
 }
 
 async function* withStringToolCallIds<T>(source: AsyncIterable<T>): AsyncGenerator<T> {
-  const streamed = new Map<unknown, boolean>();
-  for await (const data of source) yield stringifyToolCallIds(data, streamed);
+  const reply = replyCalls();
+  for await (const data of source) yield stringifyToolCallIds(data, reply);
 }
 
 interface CompletionUsage {
