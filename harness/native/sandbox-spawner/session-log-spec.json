@@ -1,5 +1,5 @@
 {
-  "formatVersion": 57,
+  "formatVersion": 58,
   "firstGenerationFormatVersion": 52,
   "maxDepth": 600,
   "knownEventTypes": [
@@ -9,6 +9,7 @@
     "turn/end",
     "turn/failed",
     "interrupt/raised",
+    "tool/outcome-choice",
     "interrupt/system-answered",
     "approval/asked",
     "approval/decided",
@@ -87,7 +88,8 @@
     "isSeeded",
     "profile",
     "owner",
-    "embedOrigin"
+    "embedOrigin",
+    "eventsBeforeV58"
   ],
   "approvalPolicies": [
     "ask",

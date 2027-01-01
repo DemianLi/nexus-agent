@@ -54,6 +54,7 @@ export const KNOWN_SESSION_EVENT_TYPES: ReadonlySet<string> = new Set([
   'subagent/model-selection-policy',
   'todo/write',
   'tool/call',
+  'tool/outcome-choice',
   'tool/result',
   'turn/end',
   'turn/failed',

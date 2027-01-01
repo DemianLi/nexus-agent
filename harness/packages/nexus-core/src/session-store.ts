@@ -716,8 +716,40 @@ import type { SessionEvent } from './session-log.js';
  * **讀舊檔**：56 以前沒有只帶 `owner` 的 header，沒帶 `owner` 的等於沒有擁有者：帳號裡只有開發者管理員打得開，主機擁有者照開；
  * 嵌入 thread 的三格照 54 讀。續接改寫 header 時只動 `version`，不補 `owner`。
  * **回滾的後果**同 52：被 57 碰過的 thread，56 的 runtime 以格式太新拒讀。
+ *
+ * ## 58：記下使用者對「結果不明」的選擇（[#4799](https://github.com/DemianLi/nexus-agent/issues/4799)）
+ *
+ * - 多一種事件 `tool/outcome-choice`；`interrupt/raised` 多一格選填的 `outcome`。形狀與讀法見 `session-log.ts` 的 `SessionEventMap`。
+ * - header 多一格 {@link StoredSessionHeader.eventsBeforeV58}：開頭有幾筆是 58 以前寫的。
+ *
+ * **升版，不標 `ignorable`**：選擇左右續接之後擋不擋工具，57 的 runtime 略過它會把答過的當成沒答；57 的 header 白名單也會把帶
+ * `eventsBeforeV58` 的好檔判成壞檔。要讓舊讀方在讀之前就停。
+ *
+ * **讀舊檔**：57 以前沒有這幾樣。續接改寫 header 時除了 `version` 還補 `eventsBeforeV58`（搬過來的筆數，0 筆就不寫），事件原樣搬。
+ * **回滾的後果**同 52：被 58 碰過的 thread，57 的 runtime 以格式太新拒讀。
  */
-export const SESSION_LOG_FORMAT_VERSION = 57;
+export const SESSION_LOG_FORMAT_VERSION = 58;
+
+/** 第一個記得下 `tool/outcome-choice` 的格式版本。固定的，不跟著 {@link SESSION_LOG_FORMAT_VERSION} 走。 */
+const FIRST_OUTCOME_CHOICE_FORMAT_VERSION = 58;
+
+/**
+ * 從一份存檔抄前 `carried` 筆到新檔時，新檔 header 的 {@link StoredSessionHeader.eventsBeforeV58}。轉檔與分叉共用。
+ *
+ * @param source - 來源的檔寫的格式版本，與它 header 的那一格。
+ * @param carried - 抄過來的筆數。
+ * @returns 0 筆時是 `undefined`，那一格不寫。
+ */
+export function carriedEventsBeforeV58(
+  source: { readonly storedFormatVersion: number; readonly eventsBeforeV58?: number | undefined },
+  carried: number,
+): number | undefined {
+  const before =
+    source.storedFormatVersion < FIRST_OUTCOME_CHOICE_FORMAT_VERSION
+      ? carried
+      : Math.min(source.eventsBeforeV58 ?? 0, carried);
+  return before === 0 ? undefined : before;
+}
 
 /**
  * 寫這份日誌的程式碼是哪一版（[#1025](https://github.com/DemianLi/nexus-agent/issues/1025)）。
@@ -875,6 +907,13 @@ export interface StoredSessionHeader {
   readonly owner?: StoredSessionOwner;
   /** 見 {@link StoredSessionEmbedOrigin}。只有嵌入 thread 寫，一定跟 {@link owner}、`profile: 'embed'` 一起；帳號 thread 沒有。 */
   readonly embedOrigin?: StoredSessionEmbedOrigin;
+  /**
+   * 開頭有幾筆是 58 以前的版本寫的（[#4799](https://github.com/DemianLi/nexus-agent/issues/4799)）：正整數，缺席就是 0。轉檔與分叉時由
+   * {@link carriedEventsBeforeV58} 算，全新的對話不寫。
+   *
+   * 第一行 `tool/call` 的 `seq` 小於這個數的呼叫不算「結果不明」。不看結果那一行：舊呼叫的收尾是新版接回時補的。
+   */
+  readonly eventsBeforeV58?: number;
 }
 
 /**

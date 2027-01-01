@@ -335,7 +335,12 @@ export function attachSessionPersistence(
      * 分叉出來的 root（[#1580](https://github.com/DemianLi/nexus-agent/issues/1580)）：**只進 root 的 header**，照 dsh fork 建子會話的
      * `meta`（`session-controller/src/commands.ts:281-283`，`687f282e`）。`resumedRoot` 那一份不新建 header，所以兩個一起給沒有意義。
      */
-    readonly rootLineage?: { readonly parentSession: string; readonly isSeeded: true };
+    readonly rootLineage?: {
+      readonly parentSession: string;
+      readonly isSeeded: true;
+      /** 見 {@link StoredSessionHeader.eventsBeforeV58}。 */
+      readonly eventsBeforeV58?: number;
+    };
     /** 照嵌入版設定檔開的 root：**只進 root 的 header**，見 {@link StoredSessionHeader.profile}。 */
     readonly rootProfile?: 'embed';
     /**
@@ -405,6 +410,9 @@ export function attachSessionPersistence(
         options.rootLineage !== undefined && {
           parentSession: options.rootLineage.parentSession,
           isSeeded: options.rootLineage.isSeeded,
+          ...(options.rootLineage.eventsBeforeV58 !== undefined && {
+            eventsBeforeV58: options.rootLineage.eventsBeforeV58,
+          }),
         }),
       ...(options.buildMetadata !== undefined && {
         build: options.buildMetadata.build,
