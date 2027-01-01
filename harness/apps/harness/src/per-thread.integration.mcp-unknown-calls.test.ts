@@ -3,10 +3,11 @@
  *
  * 真的 `serve`、假模型、真的 stdio MCP server，當掉就是殺掉對話行程。怎麼判的每一種情形在
  * `host/src/composition/unknown_calls.rs` 驗，這裡驗真的日誌長那樣、也真的讀得到。
+ * 同一步 `callId` 重複的直接擺一份那樣的舊日誌再接回。
  */
 
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -44,6 +45,144 @@ const LOOPS = ['langgraph', 'native'];
 /** 放在參數裡的記號：stderr 不能有。 */
 const MARK = 'MARK-4785';
 
+/** 一行日誌的種類與 `data`。 */
+type Line = readonly [type: string, data: Record<string, unknown>];
+
+/** 一則要了這幾支工具的回覆：`[callId, 工具]`。 */
+const reply = (...calls: (readonly [string, string])[]): Line => {
+  const tool_calls = calls.map(([id, name]) => ({ type: 'tool_call', id, name, args: {} }));
+  const data = { id: 'old-reply', content: '', tool_calls, additional_kwargs: {} };
+  return ['assistant/message', { message: { type: 'ai', data } }];
+};
+const call = (callId: string, name: string): Line => [
+  'tool/call',
+  { callId, name, arguments: JSON.stringify({ query: MARK }) },
+];
+const done = (callId: string): Line => {
+  const data = { content: '做完了', tool_call_id: callId, additional_kwargs: {} };
+  const message = { type: 'tool', data: { ...data, response_metadata: {} } };
+  return ['tool/result', { callId, isError: false, message }];
+};
+const asked = (id: string, callId: string, toolName: string): Line[] => [
+  ['interrupt/raised', { interruptId: id }],
+  ['approval/asked', { id, toolName, callId, reason: '要先讓人看過' }],
+];
+/** 停下來，人准了 `id` 那一顆。 */
+const resumed = (id: string): Line[] => [
+  ['turn/end', {}],
+  ['turn/start', { kind: 'resume' }],
+  ['approval/decided', { id, outcome: 'allowed-once' }],
+];
+const spawned = (child: string, callId: string): Line => [
+  'subagent/catalog',
+  { childId: `a/tools:${child}`, callId, mode: 'one-shot' },
+];
+const START: Line = ['turn/start', { kind: 'message', text: '舊的那一句' }];
+const FREE = 'mcp__crm__fetch_changelog';
+const FREE_SLOW = 'mcp__crm__slow_query';
+const GATED = 'mcp__gated__slow_query';
+
+/** 停在寫到一半的舊日誌：主對話的行，與各個前景子代理的行。 */
+interface OldLog {
+  readonly root: readonly Line[];
+  readonly children?: Record<string, readonly Line[]>;
+}
+
+/** 兩支一樣的 `callId` 一起跑，一支做完、一支送出後當掉。 */
+const TWO_CALLS: OldLog = {
+  root: [
+    START,
+    reply(['dup', FREE], ['dup', FREE_SLOW]),
+    call('dup', FREE),
+    call('dup', FREE_SLOW),
+    done('dup'),
+  ],
+};
+
+/** `task` 與 MCP 同一個 `callId`：MCP 先做完，子代理准了、送出後當掉。 */
+const TASK_AND_CALL: OldLog = {
+  root: [
+    START,
+    reply(['dup', 'task'], ['dup', FREE]),
+    call('dup', 'task'),
+    call('dup', FREE),
+    spawned('old', 'dup'),
+    done('dup'),
+    ...asked('k1', 'c', GATED),
+    ...resumed('k1'),
+    call('dup', 'task'),
+  ],
+  children: { old: [reply(['c', GATED]), call('c', GATED), call('c', GATED)] },
+};
+
+/** `[task a, task c, MCP c]`：MCP 等 `task a` 做完才起跑，這中間 `task c` 接回時又記了一行。 */
+const LATE_CALL: OldLog = {
+  root: [
+    START,
+    reply(['first', 'task'], ['dup', 'task'], ['dup', FREE_SLOW]),
+    call('first', 'task'),
+    call('dup', 'task'),
+    spawned('one', 'first'),
+    spawned('two', 'dup'),
+    ...asked('k1', 'x', GATED),
+    ...asked('k2', 'y', GATED),
+    ...resumed('k1'),
+    call('first', 'task'),
+    call('dup', 'task'),
+    done('first'),
+    ['interrupt/raised', { interruptId: 'k2' }],
+    ...resumed('k2'),
+    call('dup', 'task'),
+    call('dup', FREE_SLOW),
+    done('dup'),
+  ],
+  children: {
+    one: [reply(['x', GATED]), call('x', GATED), call('x', GATED), done('x')],
+    two: [reply(['y', GATED]), call('y', GATED), call('y', GATED), call('y', GATED), done('y')],
+  },
+};
+
+/** 主對話的 MCP 與子代理裡的兩支都要核准、都是同一個 `callId`：准了主對話那支，送出後當掉。 */
+const SHARED_APPROVAL: OldLog = {
+  root: [
+    START,
+    reply(['dup', 'task'], ['dup', GATED]),
+    call('dup', 'task'),
+    call('dup', GATED),
+    spawned('old', 'dup'),
+    ...asked('k1', 'dup', GATED),
+    ...asked('k2', 'dup', GATED),
+    ...asked('k3', 'dup', GATED),
+    ...resumed('k3'),
+    call('dup', 'task'),
+    call('dup', GATED),
+  ],
+  children: {
+    old: [reply(['dup', GATED], ['dup', GATED]), ...Array<Line>(4).fill(call('dup', GATED))],
+  },
+};
+
+/** 接在 `file`（主對話的日誌）後面寫 `old`；子代理的日誌另外建，header 照主對話的改。 */
+function plant(file: string, old: OldLog): void {
+  const lines = readFileSync(file, 'utf8').trimEnd().split('\n');
+  const {
+    owner: _owner,
+    modelEntryId: _entry,
+    ...header
+  } = JSON.parse(lines[0]!) as Record<string, unknown>;
+  const text = (from: number, all: readonly Line[]) =>
+    all
+      .map(([type, data], at) => `${JSON.stringify({ type, seq: from + at, time: 1, data })}\n`)
+      .join('');
+  appendFileSync(file, text(lines.length - 1, old.root));
+  for (const [child, body] of Object.entries(old.children ?? {})) {
+    const dir = join(dirname(file), '..', `a~002Ftools~003A${child}`);
+    mkdirSync(dir);
+    const own = { ...header, id: `a/tools:${child}`, parentSession: 'a', origin: 'subagent' };
+    writeFileSync(join(dir, basename(file)), `${JSON.stringify(own)}\n${text(0, body)}`);
+  }
+}
+
 /**
  * 模型照最後一句人說的話做事：「慢」叫一支很久才回的、「反問」叫一支會問人的、「問」叫一支要核准的；「前景」「背景」派一個做
  * 那件事的子代理。其他的回「收工」。
@@ -76,24 +215,6 @@ async function serveWith(loop: string) {
         args: { ...rest, description: description.replace('兩個', '') },
       }));
       return { tools: both };
-    }
-    if (text.includes('混著派出')) {
-      const id = `call-${String(calls)}`;
-      return {
-        tools: [
-          { id, name: 'task', args: { ...delegate, description: '問' } },
-          { id, name: 'mcp__crm__fetch_changelog', args: { project: MARK } },
-        ],
-      };
-    }
-    if (text.includes('重複')) {
-      const id = `call-${String(calls)}`;
-      return {
-        tools: [
-          { id, name: 'mcp__crm__fetch_changelog', args: { project: MARK } },
-          { id, name: 'mcp__crm__slow_query', args: { query: MARK } },
-        ],
-      };
     }
     if (text.includes('前景')) return one('task', delegate);
     if (text.includes('背景')) return one('subagent', { ...delegate, run_in_background: true });
@@ -158,7 +279,13 @@ async function serveWith(loop: string) {
 
   return {
     running,
-    say: (text: string) => turn(client, 'a', text),
+    say: (text: string, thread = 'a') => turn(client, thread, text),
+    fork: async (state: ConversationState): Promise<string> => {
+      const last = state.entries.findLast((entry) => entry.kind === 'ai');
+      const forked = await client.threadFork('a', last?.messageId ?? '');
+      if (forked.kind !== 'ok' || !forked.result.ok) throw new Error(JSON.stringify(forked));
+      return forked.result.value.threadId;
+    },
     /** 叫下去，等 server 真的收到第 `n` 次。 */
     async send(text: string, n: number): Promise<void> {
       await client.runStart('a', text);
@@ -181,7 +308,7 @@ async function serveWith(loop: string) {
       await parked.until((state) => state.status === 'stopped');
     },
     /** 殺掉這條對話的行程，`meanwhile` 之後才接回來。 */
-    async crash(meanwhile?: () => void): Promise<void> {
+    async crash(meanwhile?: () => void, thread = 'a'): Promise<void> {
       const before = childrenRunning(running.pid, 'conversation-process');
       for (const pid of before) signalPid(pid, 'SIGKILL');
       const left = () =>
@@ -190,7 +317,7 @@ async function serveWith(loop: string) {
       meanwhile?.();
       // 前台還沒發現它死了之前，連過去會被拒。
       const reopened = async () => {
-        const events = await client.openEvents('a').catch(() => undefined);
+        const events = await client.openEvents(thread).catch(() => undefined);
         await events?.return?.(undefined);
         return events !== undefined;
       };
@@ -202,15 +329,15 @@ async function serveWith(loop: string) {
         .log()
         .split('\n')
         .filter((line) => line.includes('MCP 呼叫結果不明：日誌 ')),
-    childLog(): string {
+    /** 主對話或（第一個）子代理的日誌檔。 */
+    logFile(subagent: boolean): string {
       const sessions = join(running.home, 'sessions');
-      const found = readdirSync(sessions, { recursive: true, encoding: 'utf8' }).filter((name) =>
-        name.endsWith('.jsonl'),
-      );
-      const file = found.find((name) =>
-        readFileSync(join(sessions, name), 'utf8').split('\n')[0]!.includes('"parentSession"'),
-      );
-      return join(sessions, file!);
+      const files = readdirSync(sessions, { recursive: true, encoding: 'utf8' })
+        .filter((name) => name.endsWith('.jsonl'))
+        .map((name) => join(sessions, name));
+      const isSubagent = (file: string) =>
+        readFileSync(file, 'utf8').split('\n')[0]!.includes('"parentSession"');
+      return files.find((file) => isSubagent(file) === subagent)!;
     },
   };
 }
@@ -295,35 +422,51 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined).each(LOOP
       expect(unknown()).toEqual([]);
     }, 180_000);
 
-    it('模型一步給兩支一樣的 callId，一支做完、一支送出後當掉：分不清，兩支都列', async () => {
-      const { say, send, crash, unknown } = await serveWith(loop);
-      await send('重複', 1);
-      await crash();
+    /** 先好好說一句，當掉時接上一份同一步 `callId` 重複的舊日誌，再接回。 */
+    async function reopened(old: OldLog) {
+      const { running, say, crash, unknown, logFile, fork } = await serveWith(loop);
       await say('嗨');
-      const tools = () => unknown().map((line) => /工具 "([^"]+)"/u.exec(line)?.[1]);
-      const both = ['mcp__crm__fetch_changelog', 'mcp__crm__slow_query'];
-      expect(tools()).toEqual(both);
-      await crash();
-      await say('嗨');
-      expect(tools()).toEqual([...both, ...both]);
-    }, 180_000);
+      await crash(() => plant(logFile(false), old));
+      const state = await say('嗨');
+      /** `<日誌> <工具>`。 */
+      const listed = (): string[] =>
+        unknown().map((line) => /日誌 "([^"]+)" .*工具 "([^"]+)"/u.exec(line)!.slice(1).join(' '));
+      return { running, say, crash, listed, fork: () => fork(state) };
+    }
 
-    it('task 與 MCP 同一個 callId，MCP 先做完、子代理准了送出後當掉：子代理那一筆列得出來', async () => {
-      const { park, answer, started, say, crash, unknown } = await serveWith(loop);
-      const parked = await park('混著派出');
-      await answer(parked.state(), 'approve');
-      await expect.poll(started, { timeout: 30_000 }).toBe(1);
-      for (const times of [1, 2]) {
+    it.each([
+      ['兩支一樣的 callId，一支做完、一支送出後當掉：兩支都列', TWO_CALLS, [FREE, FREE_SLOW]],
+      ['task 與 MCP 同一個 callId：子代理准了送出後當掉的列得出來', TASK_AND_CALL, [GATED, FREE]],
+      ['同一個 callId 的第二支晚起跑、送出後當掉：列得出來', LATE_CALL, [FREE_SLOW]],
+    ] as const)(
+      '舊日誌的同一步 callId 重複，%s；再重啟也一樣',
+      async (_name, old, tools) => {
+        const { running, say, crash, listed } = await reopened(old);
+        const expected = tools.map((tool) => `${tool === GATED ? 'a/tools:old' : 'a'} ${tool}`);
+        expect(listed()).toEqual(expected);
         await crash();
-        await say('嗨');
-        const child = unknown().filter((line) => line.includes('mcp__gated__slow_query'));
-        expect(child).toHaveLength(times);
-        expect(child[0]).toMatch(/日誌 "a\/[^"]+" seq/u);
-      }
+        expect(replies(await say('嗨')).at(-1)).toBe('收工');
+        expect(listed()).toEqual([...expected, ...expected]);
+        expect(running.log()).not.toContain(MARK);
+      },
+      180_000,
+    );
+
+    it('主對話與前景子代理同一個 callId，准了主對話那支、送出後當掉：原對話與分叉出去的都列', async () => {
+      const { running, say, crash, listed, fork } = await reopened(SHARED_APPROVAL);
+      expect(listed().sort()).toEqual([`a ${GATED}`, ...Array(2).fill(`a/tools:old ${GATED}`)]);
+      const thread = await fork();
+      await say('嗨', thread);
+      const inFork = () => listed().filter((line) => line === `${thread} ${GATED}`);
+      expect(inFork()).toHaveLength(1);
+      await crash(undefined, thread);
+      await say('嗨', thread);
+      expect(inFork()).toHaveLength(2);
+      expect(running.log()).not.toContain('這份算不出來');
     }, 180_000);
 
     it('背景子代理還在跑、主對話有人說話不算；當掉後接回算；日誌壞了說算不出來', async () => {
-      const { running, say, send, crash, unknown, childLog } = await serveWith(loop);
+      const { running, say, send, crash, unknown, logFile } = await serveWith(loop);
       await send('背景慢', 1);
       await say('嗨');
       await say('嗨');
@@ -334,7 +477,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined).each(LOOP
       expect(unknown()[0]).toMatch(/日誌 "a\/[^"]+" seq \d+ .*沒有結果$/u);
 
       await crash(() => {
-        const file = childLog();
+        const file = logFile(true);
         const [header, ...rest] = readFileSync(file, 'utf8').split('\n');
         writeFileSync(file, [header, `${MARK}}`, ...rest].join('\n'));
       });

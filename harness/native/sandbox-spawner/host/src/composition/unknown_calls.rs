@@ -8,6 +8,7 @@
 //! - **前景子代理的核准記在主對話那一份**，兩份日誌之間沒有先後可比，所以要看核准的都留到那一步派出的全收掉才判，逐行餵和整份重讀才會一樣。
 //! - 錯誤碼怎麼算寫在 `session-log-outcome-codes.json`，漏列的碼 TS 那一側的測試會紅。
 //! - 模型一步給了幾個一樣的 `callId` 時，屏障（`tool-barrier.ts`）攔不住，它們會一起跑。看那一則回覆（`assistant/message`）認出來，
+//!   一行 `tool/call` 是另一支還是重進，照回覆裡這個 `callId` 與工具名要了幾次算，對不上任何一筆的另開一筆；
 //!   結果收齊、或下一則回覆開始時一起判，分不清是哪一個就全列。
 //! - 搶同一顆核准的還有：同一個前景子代理重用 `callId`、同時派出的前景子代理用同一個 `callId`、跟派出一起跑的主對話呼叫。分不清就算不明。
 
@@ -233,8 +234,8 @@ enum Scope {
 struct Log {
     subagent: bool,
     scope: Scope,
-    /// 最近一則回覆裡不只要了一次的 `callId`，各要了幾次。
-    repeated: HashMap<Text, usize>,
+    /// 最近一則回覆裡不只要了一次的 `callId`，每一次要的是哪支工具。
+    repeated: HashMap<Text, Vec<Text>>,
     open: Vec<Batch>,
     waiting: Vec<Settled>,
     /// 主對話才記：這一步裡已經有下場的。
@@ -251,7 +252,7 @@ struct Log {
     foreground: Vec<String>,
     /// 其中還沒判完的。
     unfinished: Vec<String>,
-    /// 磁碟上的那一份算不出來。
+    /// 那一份的行沒有讀進來：磁碟上的算不出來，或分叉帶來的、不去讀。
     unreadable: bool,
 }
 
@@ -309,7 +310,8 @@ impl Ledger {
             let subagent = parent_of(header.as_bytes()).is_some();
             self.logs
                 .entry(id.to_owned())
-                .or_insert_with(|| Log::new(subagent));
+                .or_insert_with(|| Log::new(subagent))
+                .unreadable = false;
             return Vec::new();
         }
         if self
@@ -461,7 +463,9 @@ impl Ledger {
                 self.forget_step(id);
             }
             TraceEvent::Call { call, tool } => {
-                let wanted = log.repeated.get(&call).copied().unwrap_or(1);
+                let named = log.repeated.get(&call);
+                let wanted = named.map_or(1, Vec::len);
+                let times = named.map_or(0, |all| all.iter().filter(|one| **one == tool).count());
                 let found = log.open.iter().position(|batch| batch.call == call);
                 let replaced = found.filter(|&at| {
                     let batch = &log.open[at];
@@ -479,7 +483,12 @@ impl Ledger {
                     log.open.len() - 1
                 });
                 let batch = &mut log.open[at];
-                let new = batch.entries.len() < batch.wanted;
+                let same = batch.entries.iter().filter(|e| e.tool == tool).count();
+                // 對不上任何一筆的一律另開，不能略過；回覆裡沒有這個工具時，只看總數夠了沒有。
+                let new = match times {
+                    0 => same == 0 || batch.entries.len() < batch.wanted,
+                    _ => same < times,
+                };
                 if log.subagent {
                     let tally = log.tally.entry((call, tool.clone())).or_default();
                     tally.entries += u64::from(new);
@@ -560,12 +569,12 @@ impl Ledger {
         }
     }
 
-    /// 主對話的 `subagent/catalog`：背景的沒有 `dispatch`。
+    /// 主對話的 `subagent/catalog`：背景的沒有 `dispatch`。子代理的日誌還沒打開也沒讀過的，先當作讀不到。
     fn link(&mut self, parent: &str, child: String, dispatch: Option<(Text, u64)>) {
-        let log = self
-            .logs
-            .entry(child.clone())
-            .or_insert_with(|| Log::new(true));
+        let log = self.logs.entry(child.clone()).or_insert_with(|| Log {
+            unreadable: true,
+            ..Log::new(true)
+        });
         if !matches!(log.scope, Scope::Unlinked) {
             return;
         }
@@ -878,7 +887,7 @@ fn parent_of(header: &[u8]) -> Option<String> {
     header["parentSession"].as_str().map(str::to_owned)
 }
 
-/// 這條對話自己派出的子代理。分叉帶來的那一段是原對話派的。
+/// 這條對話自己派出的子代理。分叉帶來的那一段是原對話派的，不讀；[`Ledger::link`] 把它們當作讀不到。
 fn children_of(events: &[(u64, TraceEvent)]) -> Vec<&str> {
     let own = events
         .iter()
@@ -1033,8 +1042,12 @@ mod tests {
                     json!({ "callId": word(2), "name": word(3), "arguments": "{\"x\":\"SECRET\"}" }),
                 ),
                 "step" => {
-                    let calls: Vec<Value> =
-                        words[2..].iter().map(|id| json!({ "id": id })).collect();
+                    // `<callId>[:<工具>]`。
+                    let calls = words[2..].iter().map(|asked| {
+                        let (id, tool) = asked.split_once(':').unwrap_or((asked, TOOL));
+                        json!({ "id": id, "name": tool })
+                    });
+                    let calls: Vec<Value> = calls.collect();
                     let message = json!({ "type": "ai", "data": { "content": "SECRET", "tool_calls": calls } });
                     ("assistant/message", json!({ "message": message }))
                 }
@@ -1198,6 +1211,12 @@ mod tests {
         let said = ledger.load_conversation(&disk.layout("R"), "thread", events(script.text("R")));
         assert_eq!(said, Vec::<String>::new());
         std::mem::take(&mut ledger.found)
+    }
+
+    /// 從 `text` 的最後面分叉：只帶主對話的行。
+    fn fork_of(text: &str) -> Script {
+        let own: Vec<&str> = text.lines().filter(|line| line.starts_with("R ")).collect();
+        Script::new(&(own.join("\n") + "\nR fork"))
     }
 
     /// 每一段都收乾淨的劇本：逐行餵、整份重讀、從中間任何一行接回，清單都一樣。
@@ -1383,7 +1402,7 @@ mod tests {
 ),
 (
 "同一批兩次派出帶同一個 callId，先拒絕一個、准了另一個就當掉",
-"R turn\nR step d d\nR call d task\nR fg A d\nR call d task\nR fg B d\nA call a\nB call b\nR ask i a\nR ask j b\nR end\nR resume\nR reject i\nR call d task\nR call d task\nA call a\nA err a APPROVAL_REJECTED_BY_USER\nR ok d\nB call b\nR raise j\nR end\nR resume\nR allow j\nR call d task\nB call b\nR seed",
+"R turn\nR step d:task d:task\nR call d task\nR fg A d\nR call d task\nR fg B d\nA call a\nB call b\nR ask i a\nR ask j b\nR end\nR resume\nR reject i\nR call d task\nR call d task\nA call a\nA err a APPROVAL_REJECTED_BY_USER\nR ok d\nB call b\nR raise j\nR end\nR resume\nR allow j\nR call d task\nB call b\nR seed",
 &["B 0"],
 ),
 (
@@ -1448,7 +1467,7 @@ mod tests {
 ),
 (
 "同一步兩個一樣的 callId、工具不同",
-"R turn\nR step c c\nR call c mcp__crm__read\nR call c\nR ok c\nR end\nR seed",
+"R turn\nR step c:mcp__crm__read c\nR call c mcp__crm__read\nR call c\nR ok c\nR end\nR seed",
 &["R 2", "R 3"],
 ),
 (
@@ -1458,7 +1477,7 @@ mod tests {
 ),
 (
 "同一步兩個一樣的 callId，另一個不是 MCP",
-"R turn\nR step c c\nR call c read_file\nR call c\nR ok c\nR seed",
+"R turn\nR step c:read_file c\nR call c read_file\nR call c\nR ok c\nR seed",
 &["R 3"],
 ),
 (
@@ -1537,7 +1556,7 @@ mod tests {
 ),
 (
 "同一步兩個一樣的 callId，第二支先做完、第一支當掉",
-"R turn\nR step c c\nR call c\nR call c mcp__crm__read\nR ok c\nR end\nR seed",
+"R turn\nR step c c:mcp__crm__read\nR call c\nR call c mcp__crm__read\nR ok c\nR end\nR seed",
 &["R 2", "R 3"],
 ),
 (
@@ -1552,37 +1571,37 @@ mod tests {
 ),
 (
 "前景子代理一步兩個一樣的 callId、一個不是 MCP，旁邊的也用它停在核准",
-"R turn\nR step d e\nR call d task\nR call e task\nR fg A d\nR fg B e\nA step c c\nB step c\nA call c read_file\nA call c\nA ok c\nB call c\nR ask i c\nR ask j c\nR end\nR resume\nR allow i\nR call d task\nR call e task\nA call c\nB call c\nR seed",
+"R turn\nR step d:task e:task\nR call d task\nR call e task\nR fg A d\nR fg B e\nA step c:read_file c\nB step c\nA call c read_file\nA call c\nA ok c\nB call c\nR ask i c\nR ask j c\nR end\nR resume\nR allow i\nR call d task\nR call e task\nA call c\nB call c\nR seed",
 &["A 2", "B 1"],
 ),
 (
 "前景子代理一步兩個一樣的 callId，要核准的另一個不是 MCP",
-"R turn\nR step d\nR call d task\nR fg A d\nA step c c\nA call c write_file\nA call c\nR ask i c write_file\nR ask j c\nR end\nR resume\nR allow i\nR call d task\nA call c write_file\nA call c\nA ok c\nR raise j\nR end\nR resume\nR allow j\nR call d task\nA call c\nR raise j\nR end\nR resume\nR call d task\nA call c\nA err c MCP_UNREACHABLE\nR ok d\nR turn",
+"R turn\nR step d:task\nR call d task\nR fg A d\nA step c:write_file c\nA call c write_file\nA call c\nR ask i c write_file\nR ask j c\nR end\nR resume\nR allow i\nR call d task\nA call c write_file\nA call c\nA ok c\nR raise j\nR end\nR resume\nR allow j\nR call d task\nA call c\nR raise j\nR end\nR resume\nR call d task\nA call c\nA err c MCP_UNREACHABLE\nR ok d\nR turn",
 &["A 2"],
 ),
 (
 "一步兩次派出帶同一個 callId，一個沒派成",
-"R turn\nR step d d e\nR call d task\nR call d task\nR fg A d\nA step c\nA call c\nR err d INVALID_ARGS\nR call e task\nR fg C e\nC step c\nC call c\nR ask k c\nR ask i c\nR end\nR resume\nR allow k\nR call d task\nA call c\nR call e task\nC call c\nR seed",
+"R turn\nR step d:task d:task e:task\nR call d task\nR call d task\nR fg A d\nA step c\nA call c\nR err d INVALID_ARGS\nR call e task\nR fg C e\nC step c\nC call c\nR ask k c\nR ask i c\nR end\nR resume\nR allow k\nR call d task\nA call c\nR call e task\nC call c\nR seed",
 &["A 1", "C 1"],
 ),
 (
 "另一個剛准了、重進那一行還沒寫就當掉，不能抵掉這一個的",
-"R turn\nR step d e\nR call d task\nR call e task\nR fg A d\nR fg B e\nA step c\nB step c\nA call c\nB call c\nR ask i c\nR ask j c\nR end\nR resume\nR allow i\nR call d task\nR call e task\nA call c\nB call c\nR raise i\nR raise j\nR end\nR resume\nR call d task\nR call e task\nA call c\nB call c\nA err c MCP_UNREACHABLE\nR ok d\nR raise j\nR end\nR resume\nR allow j\nR seed",
+"R turn\nR step d:task e:task\nR call d task\nR call e task\nR fg A d\nR fg B e\nA step c\nB step c\nA call c\nB call c\nR ask i c\nR ask j c\nR end\nR resume\nR allow i\nR call d task\nR call e task\nA call c\nB call c\nR raise i\nR raise j\nR end\nR resume\nR call d task\nR call e task\nA call c\nB call c\nA err c MCP_UNREACHABLE\nR ok d\nR raise j\nR end\nR resume\nR allow j\nR seed",
 &["A 1", "B 1"],
 ),
 (
 "沒派成的那個結果先到，派成的還在跑",
-"R turn\nR step d d\nR call d task\nR call d task\nR fg A d\nA turn\nA step c\nA call c\nR err d INVALID_ARGS\nA ok c\nR ok d\nR turn",
+"R turn\nR step d:task d:task\nR call d task\nR call d task\nR fg A d\nA turn\nA step c\nA call c\nR err d INVALID_ARGS\nA ok c\nR ok d\nR turn",
 &[],
 ),
 (
 "派出與 MCP 呼叫帶同一個 callId",
-"R turn\nR step d d\nR call d task\nR call d\nR fg A d\nA step c\nA call c\nR ok d\nA ok c\nR ok d\nR turn",
+"R turn\nR step d:task d\nR call d task\nR call d\nR fg A d\nA step c\nA call c\nR ok d\nA ok c\nR ok d\nR turn",
 &[],
 ),
 (
 "派出的那一步少一個結果，下一則回覆就收掉",
-"R turn\nR step d d\nR call d task\nR call d task\nR fg A d\nA step c\nA call c\nR ok d\nR step",
+"R turn\nR step d:task d:task\nR call d task\nR call d task\nR fg A d\nA step c\nA call c\nR ok d\nR step",
 &["A 1"],
 ),
 (
@@ -1602,7 +1621,7 @@ mod tests {
 ),
 (
 "一樣的 callId，反問的不是停在核准的那一支",
-"R turn\nR step c c\nR call c mcp__crm__free\nR call c write_file\nR ask j c write_file\nR raise i\nR end\nR resume\nR cancel j\nR err c ABORTED_BEFORE_DISPATCH\nR err c ABORTED_BEFORE_DISPATCH\nR end",
+"R turn\nR step c:mcp__crm__free c:write_file\nR call c mcp__crm__free\nR call c write_file\nR ask j c write_file\nR raise i\nR end\nR resume\nR cancel j\nR err c ABORTED_BEFORE_DISPATCH\nR err c ABORTED_BEFORE_DISPATCH\nR end",
 &["R 2"],
 ),
 (
@@ -1622,12 +1641,12 @@ mod tests {
 ),
 (
 "一樣的 callId，被拒絕的是另一支",
-"R turn\nR step c c\nR call c mcp__crm__free\nR call c write_file\nR ok c\nR ask i c write_file\nR end\nR resume\nR reject i\nR call c write_file\nR seed",
+"R turn\nR step c:mcp__crm__free c:write_file\nR call c mcp__crm__free\nR call c write_file\nR ok c\nR ask i c write_file\nR end\nR resume\nR reject i\nR call c write_file\nR seed",
 &["R 2"],
 ),
 (
 "一樣的 callId，收回的是另一支",
-"R turn\nR step c c\nR call c mcp__crm__free\nR ok c\nR call c write_file\nR ask i c write_file\nR end\nR resume\nR cancel i\nR end\nR turn",
+"R turn\nR step c:mcp__crm__free c:write_file\nR call c mcp__crm__free\nR ok c\nR call c write_file\nR ask i c write_file\nR end\nR resume\nR cancel i\nR end\nR turn",
 &[],
 ),
 (
@@ -1647,25 +1666,60 @@ mod tests {
 ),
 (
 "派出與要核准的 MCP 同一個 callId：MCP 先做完，子代理准了、送出後當掉",
-"R turn\nR step d d\nR call d task\nR call d\nR fg A d\nA step c\nA call c\nR ask i c\nR ask j d\nR end\nR resume\nR allow j\nR call d\nR ok d\nR raise i\nR end\nR resume\nR allow i\nA call c\nR end\nR seed",
+"R turn\nR step d:task d\nR call d task\nR call d\nR fg A d\nA step c\nA call c\nR ask i c\nR ask j d\nR end\nR resume\nR allow j\nR call d\nR ok d\nR raise i\nR end\nR resume\nR allow i\nA call c\nR end\nR seed",
 &["A 1", "R 3"],
 ),
 (
 "派出與免核准的 MCP 同一個 callId：MCP 做完，子代理停在核准、沒人准就當掉",
-"R turn\nR step d d\nR call d task\nR call d mcp__crm__free\nR fg A d\nA step c\nA call c\nR ok d\nR ask i c\nR end\nR seed",
+"R turn\nR step d:task d:mcp__crm__free\nR call d task\nR call d mcp__crm__free\nR fg A d\nA step c\nA call c\nR ok d\nR ask i c\nR end\nR seed",
 &["R 3"],
 ),
 ("派出還在跑時，主對話的別支也等它收掉才判",
-"R turn\nR step d x d\nR call d task\nR fg A d\nA step x\nA call x\nR call d read_file\nR ok d\nR call x\nR err x MCP_UNREACHABLE\nA call x\nA call x\nA ok x\nR ok d\nR turn",
+"R turn\nR step d:task x d:read_file\nR call d task\nR fg A d\nA step x\nA call x\nR call d read_file\nR ok d\nR call x\nR err x MCP_UNREACHABLE\nA call x\nA call x\nA ok x\nR ok d\nR turn",
 &["R 6"],
 ),
 ("主對話那支剛准了、重進那一行還沒寫就當掉，不能抵掉子代理的",
-"R turn\nR step d d\nR call d task\nR call d\nR fg A d\nA step d\nA call d\nR ask i d\nR raise q\nR end\nR resume\nR call d task\nR call d\nA call d\nA err d MCP_UNREACHABLE\nR raise i\nR end\nR resume\nR allow i\nR seed",
+"R turn\nR step d:task d\nR call d task\nR call d\nR fg A d\nA step d\nA call d\nR ask i d\nR raise q\nR end\nR resume\nR call d task\nR call d\nA call d\nA err d MCP_UNREACHABLE\nR raise i\nR end\nR resume\nR allow i\nR seed",
 &["A 1", "R 3"],
 ),
 (
 "名字只是像 MCP 的不看",
 "R turn\nR call c mcp_other\nR seed",
+&[],
+),
+(
+"一步要了 [task a, task c, MCP c]：task 接回時多記的那一行不是第二支",
+"R turn\nR step a:task c:task c\nR call a task\nR call c task\nR fg A a\nR fg B c\nA step k\nA call k\nB step m\nB call m\nR ask i k\nR ask j m\nR end\nR resume\nR allow i\nR call a task\nR call c task\nA call k\nA ok k\nR ok a\nB call m\nR raise j\nR end\nR resume\nR allow j\nR call c task\nR call c\nB call m\nB ok m\nR ok c\nR end\nR seed",
+&["R 21"],
+),
+(
+"一步要了 [task a, task c, MCP c]，MCP 逾時",
+"R turn\nR step a:task c:task c\nR call a task\nR call c task\nR fg A a\nR fg B c\nA step k\nB step m\nB call m\nR ask j m\nR end\nR resume\nR reject j\nR call a task\nR call c task\nB call m\nB err m APPROVAL_REJECTED_BY_USER\nR ok a\nR call c\nR err c MCP_TIMEOUT\nR ok c\nR turn",
+&["R 14"],
+),
+(
+"一步要了 [task a, task c, MCP c, MCP c]：兩支 MCP 都晚起跑，做完一支就當掉",
+"R turn\nR step a:task c:task c c\nR call a task\nR call c task\nR fg A a\nR fg B c\nA step k\nA call k\nB step m\nB call m\nR ask i k\nR ask j m\nR end\nR resume\nR allow i\nR call a task\nR call c task\nA call k\nA ok k\nR ok a\nR call c\nR call c\nR ok c\nB call m\nB ok m\nR ok c\nR end\nR seed",
+&["R 16", "R 17"],
+),
+(
+"一步要了 [task a, task c, MCP c, MCP c]，都做完",
+"R turn\nR step a:task c:task c c\nR call a task\nR call c task\nR fg A a\nR fg B c\nA step k\nA call k\nB step m\nB call m\nR ask i k\nR ask j m\nR end\nR resume\nR allow i\nR call a task\nR call c task\nA call k\nA ok k\nR ok a\nR call c\nR call c\nR ok c\nR ok c\nB call m\nB ok m\nR ok c\nR turn",
+&[],
+),
+(
+"同一步兩支一樣的 callId，第一支重進之後第二支才起跑",
+"R turn\nR step c c:mcp__crm__read\nR call c\nR ask i c\nR end\nR resume\nR allow i\nR call c\nR call c mcp__crm__read\nR ok c\nR seed",
+&["R 2", "R 9"],
+),
+(
+"回覆裡找不到那個工具名，還是另開一筆",
+"R turn\nR step c:task c:task\nR call c task\nR call c task\nR call c\nR ok c\nR ok c\nR turn",
+&["R 4"],
+),
+(
+"回覆裡找不到那個工具名，總數夠了就是重進",
+"R turn\nR step c:x c:x\nR call c\nR call c\nR ask i c\nR ask j c\nR end\nR resume\nR reject i\nR reject j\nR call c\nR call c\nR err c APPROVAL_REJECTED_BY_USER\nR err c APPROVAL_REJECTED_BY_USER\nR turn",
 &[],
 ),
 (
@@ -1854,6 +1908,32 @@ mod tests {
         assert!(said[0].contains("tools:B"));
     }
 
+    /// 分叉打開時是一批新寫的行，接回時從磁碟讀；兩條路都沒讀原對話的子代理日誌。
+    #[test]
+    fn a_fork_lists_what_the_conversation_itself_sent() {
+        let text = "R turn\nR step d:task d\nR call d task\nR call d\nR fg A d\nA step d d\nA call d\nA call d\nR ask i d\nR ask j d\nR ask k d\nR end\nR resume\nR allow k\nR call d\nA call d\nA call d\nR err d TOOL_OUTCOME_UNKNOWN\nR end\nR seed";
+        let origin = Script::new(text);
+        assert_eq!(names(&reread(&origin)), ["A 1", "A 2", "R 3"]);
+        let fork = fork_of(text);
+        assert_eq!(names(&live(&fork)), ["R 3"]);
+        assert_eq!(names(&reread(&fork)), ["R 3"]);
+        let parked = fork_of("R turn\nR call c\nR ask i c\nR end\nR seed");
+        assert_eq!(names(&live(&parked)), Vec::<String>::new());
+    }
+
+    /// 主對話先記目錄、子代理的日誌才打開：從頭寫的那一份沒有少讀。
+    #[test]
+    fn a_subagent_opened_after_its_catalog_is_not_a_missing_log() {
+        let script = Script::new("R turn\nR call d task\nR fg A d\nA call c\nR ask i c\nR turn");
+        let mut ledger = Ledger::default();
+        let layout = Disk::new().layout("R");
+        ledger.opened(0, &layout, "thread", Some(&header("R")));
+        feed(&mut ledger, &script.lines[..3]);
+        ledger.opened(1, &layout, &id_of("A"), Some(&header("A")));
+        feed(&mut ledger, &script.lines[3..]);
+        assert_eq!(names(&ledger.found), Vec::<String>::new());
+    }
+
     #[test]
     fn a_fork_is_not_somebodys_subagent() {
         let mut header = json!({ "parentSession": "a" });
@@ -2023,15 +2103,28 @@ mod tests {
         random: u64,
         /// 接回時停著的呼叫的那一層 `task` 也重記一行（`langgraph`）。
         reenters_tasks: bool,
+        mix: Mix,
         nodes: Vec<Node>,
         timeline: Vec<Moment>,
         script: Vec<String>,
         /// 第一次當掉在 `script` 的哪裡。
         crash: Option<usize>,
+        /// 每一輪收尾之後（當掉的是接回補完之後）：`script` 到哪裡，那時主對話真的不明的有哪些。可以從那裡分叉。
+        forks: Vec<(usize, BTreeSet<String>)>,
         /// 真的送出過、沒有確定下場的。
         unclear: BTreeSet<String>,
         /// 沒送出過，但列出來也對的：還沒問、不用問或准了，還沒送出就當掉，日誌看不出差別；或搶同一個 `callId` 分不清。
         tolerated: BTreeSet<String>,
+    }
+
+    /// 一步要哪幾支。隨便挑很少碰到最難分的那兩種，所以各佔四分之一。
+    #[derive(Clone, Copy, PartialEq)]
+    enum Mix {
+        Any,
+        /// 都是同一個 `callId`，多半是 `task` 與要核准的那一支。
+        Crowded,
+        /// 主對話是 `[task d, task c, MCP c…]`：同 `callId` 的 MCP 等 `task d` 收掉才起跑。
+        Late,
     }
 
     #[derive(Clone)]
@@ -2065,6 +2158,11 @@ mod tests {
         questions: u64,
         children: Vec<Vec<usize>>,
         spawned: bool,
+        /// 哪幾支的核准可能混在一起，號碼一樣：一起跑的一批；那一步有重複的 `callId` 時是整步，派出要等它的結果收齊才收掉。
+        /// 子代理裡的跟派它的那一支一樣。
+        batch: usize,
+        /// 這幾個 `callId` 各有一支收掉了才起跑；它們停著的話，這一支還沒有記開頭。
+        after: Vec<&'static str>,
         contested: bool,
     }
 
@@ -2075,10 +2173,16 @@ mod tests {
             let mut made = Conversation {
                 random: seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1,
                 reenters_tasks: seed.is_multiple_of(2),
+                mix: match seed % 4 {
+                    0 => Mix::Late,
+                    1 => Mix::Crowded,
+                    _ => Mix::Any,
+                },
                 nodes: Vec::new(),
                 timeline: Vec::new(),
                 script: Vec::new(),
                 crash: None,
+                forks: Vec::new(),
                 unclear: BTreeSet::new(),
                 tolerated: BTreeSet::new(),
             };
@@ -2100,19 +2204,39 @@ mod tests {
             self.timeline.push(Moment::Line(line));
         }
 
-        fn step(&mut self, log: &str, tasks: bool) -> Vec<Vec<usize>> {
+        fn step(&mut self, log: &str, parent: Option<usize>) -> Vec<Vec<usize>> {
             let mut groups: Vec<Vec<usize>> = Vec::new();
             let mut asked = format!("{log} step");
-            for _ in 0..1 + self.roll(3) {
-                let call = ["c", "c", "d", "e"][self.roll(4) as usize];
-                let (tool, gated) = match self.roll(if tasks { 8 } else { 5 }) {
+            let late = self.mix == Mix::Late && parent.is_none();
+            let crowded = self.mix == Mix::Crowded;
+            let size = if late {
+                3 + self.roll(2)
+            } else {
+                1 + self.roll(4)
+            };
+            let first = self.nodes.len();
+            for at in 0..size {
+                let mut call = ["c", "c", "d", "e"][self.roll(4) as usize];
+                if crowded {
+                    call = "c";
+                }
+                let (mut tool, mut gated) = match self.roll(if parent.is_none() { 8 } else { 5 }) {
                     0 | 1 => (TOOL, true),
+                    2..=4 if crowded => (TOOL, true),
                     2 => ("mcp__crm__free", false),
                     3 => ("read_file", false),
                     4 => ("write_file", true),
                     _ => (TASK, false),
                 };
-                asked += &format!(" {call}");
+                if late {
+                    call = if at == 0 { "d" } else { "c" };
+                    (tool, gated) = match (at, gated) {
+                        (0 | 1, _) => (TASK, false),
+                        (_, true) => (TOOL, true),
+                        _ => ("mcp__crm__free", false),
+                    };
+                }
+                asked += &format!(" {call}:{tool}");
                 self.nodes.push(Node {
                     log: log.to_owned(),
                     call,
@@ -2125,6 +2249,8 @@ mod tests {
                     questions: 0,
                     children: Vec::new(),
                     spawned: false,
+                    batch: 0,
+                    after: Vec::new(),
                     contested: false,
                 });
                 let node = self.nodes.len() - 1;
@@ -2135,6 +2261,11 @@ mod tests {
                 };
                 // 屏障：一樣的 `callId` 一起跑，可以重疊的相鄰幾支一起跑，其他照順序。
                 if let Some(at) = groups.iter().position(|group| same(self, group)) {
+                    // 不能重疊的那一支要等排在這個 `callId` 前面的，同 `callId` 的另一支可能早就起跑了。
+                    if !parallel(self, node) {
+                        let calls = groups[at].iter().map(|&other| self.nodes[other].call);
+                        self.nodes[node].after = calls.take_while(|other| *other != call).collect();
+                    }
                     groups[at].push(node);
                 } else if parallel(self, node)
                     && groups
@@ -2146,6 +2277,17 @@ mod tests {
                     groups.push(vec![node]);
                 }
             }
+            let calls: BTreeSet<&str> = self.nodes[first..].iter().map(|one| one.call).collect();
+            let repeats = calls.len() < size as usize;
+            for group in &groups {
+                for &node in group {
+                    self.nodes[node].batch = match parent {
+                        Some(parent) => self.nodes[parent].batch,
+                        None if repeats => first,
+                        None => group[0],
+                    };
+                }
+            }
             self.line(asked);
             groups
         }
@@ -2153,13 +2295,20 @@ mod tests {
         fn turn(&mut self) {
             let (from, first) = (self.timeline.len(), self.nodes.len());
             self.line("R turn".into());
-            let groups = self.step("R", true);
-            self.run(groups);
-            self.line("R step".into());
+            let mut going = true;
+            for _ in 0..1 + self.roll(3) {
+                if going {
+                    let groups = self.step("R", None);
+                    going = self.run(groups);
+                }
+            }
+            if going {
+                self.line("R step".into());
+            }
             self.line("R end".into());
             self.contest(first);
             let mut lines = self.timeline.split_off(from);
-            let crashed = self.roll(5) < 2;
+            let crashed = self.roll(5) < if self.mix == Mix::Crowded { 4 } else { 2 };
             if crashed {
                 lines.truncate(1 + self.roll(lines.len() as u64) as usize);
                 // 記號排在它那一行前面，那一行沒寫就不算發生；送出去沒有那一行。
@@ -2177,6 +2326,9 @@ mod tests {
                 self.crash.get_or_insert(self.script.len());
                 self.close(&lines);
             }
+            let own = self.unclear.iter().filter(|one| one.starts_with("R "));
+            let own = own.cloned().collect();
+            self.forks.push((self.script.len(), own));
         }
 
         /// 續接時 Node 補的那幾行，照 `interrupted-turn.ts`：只看最後一次 `turn/start` 之後的。
@@ -2191,7 +2343,11 @@ mod tests {
                 match &*words[0] {
                     "turn" | "resume" => (open, wanted, started) = (true, Vec::new(), Vec::new()),
                     "end" => open = false,
-                    "step" => wanted.extend(words[1..].iter().cloned()),
+                    // `<callId>:<工具>`
+                    "step" => wanted.extend(words[1..].iter().map(|asked| {
+                        let (call, _) = asked.split_once(':').unwrap();
+                        call.to_owned()
+                    })),
                     "call" => {
                         started.push(words[1].clone());
                         wanted.push(words[1].clone());
@@ -2215,20 +2371,13 @@ mod tests {
             self.script.push("R seed".into());
         }
 
-        /// 這一輪裡誰的 `callId` 跟別人一樣，日誌分不出是誰的。
+        /// 誰的 `callId` 跟一起跑的別人一樣，日誌分不出是誰的：同一批的，或同一個子代理裡的（不管哪一步）。
         fn contest(&mut self, first: usize) {
-            let root = |node: &Node| node.log == "R";
-            let nodes = &self.nodes[first..];
-            let tops: Vec<&str> = nodes.iter().filter(|n| root(n)).map(|n| n.call).collect();
-            let repeats = tops.iter().collect::<BTreeSet<_>>().len() < tops.len();
             for at in first..self.nodes.len() {
                 let mine = &self.nodes[at];
-                self.nodes[at].contested = (first..self.nodes.len()).any(|other| {
-                    let theirs = &self.nodes[other];
-                    // 主對話的呼叫跟子代理一起跑，只在那一步有重複的 `callId` 時。
-                    let together = repeats || root(theirs) == root(mine);
-                    other != at && theirs.call == mine.call && together
-                });
+                let same = |theirs: &Node| theirs.batch == mine.batch && theirs.call == mine.call;
+                let count = self.nodes[first..].iter().filter(|one| same(one)).count();
+                self.nodes[at].contested = count > 1;
             }
         }
 
@@ -2321,7 +2470,7 @@ mod tests {
                         let call = self.nodes[node].call;
                         self.line(format!("R fg {child} {call}"));
                         self.nodes[node].spawned = true;
-                        let mut steps = self.step(&child, false);
+                        let mut steps = self.step(&child, Some(node));
                         if self.roll(3) == 0 {
                             steps.push(Vec::new());
                         }
@@ -2383,17 +2532,14 @@ mod tests {
             while let Some(group) = self.nodes[node].children.first().cloned() {
                 if group.is_empty() {
                     // 子代理的下一步，會重用 `callId`。
-                    self.nodes[node].children = self.step(&child, false);
+                    self.nodes[node].children = self.step(&child, Some(node));
                     return;
                 }
                 if !group
                     .iter()
                     .all(|&one| self.nodes[one].state == State::Done)
                 {
-                    let group: Vec<usize> = group
-                        .into_iter()
-                        .filter(|&one| self.runnable(one))
-                        .collect();
+                    let group = self.ready(&group);
                     let at = self.roll(group.len() as u64) as usize;
                     return self.advance(group[at], stopping);
                 }
@@ -2405,22 +2551,27 @@ mod tests {
             }
         }
 
-        fn runnable(&self, node: usize) -> bool {
-            match self.nodes[node].state {
-                State::Done | State::Parked => false,
-                State::Body if self.nodes[node].tool == TASK => {
-                    match self.nodes[node].children.first() {
-                        None => true,
-                        Some(group) => {
-                            group
-                                .iter()
-                                .all(|&one| self.nodes[one].state == State::Done)
-                                || group.iter().any(|&one| self.runnable(one))
-                        }
-                    }
+        /// 這一批裡現在走得動的。
+        fn ready(&self, group: &[usize]) -> Vec<usize> {
+            let done = |one: &usize| self.nodes[*one].state == State::Done;
+            let waits = |node: &Node| {
+                let settled = |call: &&str| {
+                    let mut finished = group.iter().filter(|one| done(one));
+                    finished.any(|&one| self.nodes[one].call == *call)
+                };
+                node.state == State::New && !node.after.iter().all(settled)
+            };
+            let ready = group.iter().copied().filter(|&one| {
+                let node = &self.nodes[one];
+                match node.state {
+                    State::Done | State::Parked => false,
+                    State::Body if node.tool == TASK => node.children.first().is_none_or(|group| {
+                        group.iter().all(done) || !self.ready(group).is_empty()
+                    }),
+                    _ => !waits(node),
                 }
-                _ => true,
-            }
+            });
+            ready.collect()
         }
 
         /// 停著的那幾支，連子代理裡的。
@@ -2437,17 +2588,14 @@ mod tests {
             found
         }
 
-        fn run(&mut self, groups: Vec<Vec<usize>>) {
+        /// 回 `false`：停下來了，這一輪到此為止。
+        fn run(&mut self, groups: Vec<Vec<usize>>) -> bool {
             let all: Vec<usize> = groups.iter().flatten().copied().collect();
             for group in groups {
                 loop {
                     let mut stopping = false;
                     loop {
-                        let ready: Vec<usize> = group
-                            .iter()
-                            .copied()
-                            .filter(|&one| self.runnable(one))
-                            .collect();
+                        let ready = self.ready(&group);
                         if ready.is_empty() {
                             break;
                         }
@@ -2457,6 +2605,10 @@ mod tests {
                     }
                     let parked = self.parked(&group);
                     if parked.is_empty() {
+                        if stopping {
+                            self.withdraw(&all, &parked);
+                            return false;
+                        }
                         break;
                     }
                     for &node in &parked {
@@ -2474,11 +2626,13 @@ mod tests {
                     self.line("R end".into());
                     self.line("R resume".into());
                     if stopping || self.roll(5) == 0 {
-                        return self.withdraw(&all, &parked);
+                        self.withdraw(&all, &parked);
+                        return false;
                     }
                     self.answer(&group, &parked);
                 }
             }
+            true
         }
 
         fn answer(&mut self, group: &[usize], parked: &[usize]) {
@@ -2578,6 +2732,21 @@ mod tests {
         }
         if let Some(missed) = made.unclear.iter().find(|one| !fed.contains(*one)) {
             return fail(&format!("漏了 {missed}"));
+        }
+        for (cut, sent) in &made.forks {
+            let fork = fork_of(&made.script[..*cut].join("\n"));
+            let (fed, read) = (renamed(&live(&fork)), renamed(&reread(&fork)));
+            let text = fork.text("R");
+            if fed != read {
+                return fail(&format!("分叉，逐行 {fed:?}、重讀 {read:?} 不同：{text}"));
+            }
+            if let Some(missed) = sent.iter().find(|one| !fed.contains(*one)) {
+                return fail(&format!("分叉漏了 {missed}：{fed:?}"));
+            }
+            let fine = |one: &&String| sent.contains(*one) || made.tolerated.contains(*one);
+            if let Some(extra) = fed.iter().find(|one| !fine(one)) {
+                return fail(&format!("分叉多列了 {extra}：第 {cut} 行"));
+            }
         }
         let fine = |one: &&String| made.unclear.contains(*one) || made.tolerated.contains(*one);
         match fed.iter().find(|one| !fine(one)) {

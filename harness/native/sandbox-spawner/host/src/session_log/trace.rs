@@ -23,9 +23,9 @@ pub enum Decision {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TraceEvent {
-    /// 一則回覆：裡面不只要了一次的 `callId`，各要了幾次。
+    /// 一則回覆：裡面不只要了一次的 `callId`，每一次要的是哪支工具。
     Step {
-        repeated: HashMap<Text, usize>,
+        repeated: HashMap<Text, Vec<Text>>,
     },
     Call {
         call: Text,
@@ -77,11 +77,11 @@ fn nested<'a>(from: &Scanned, source: &'a [u8], key: &str) -> Option<(&'a [u8], 
 }
 
 /// 要了哪幾次呼叫寫在 `tool_calls`；只有內容區塊的訊息寫在那幾塊裡。
-fn repeated_calls(data: &Scanned, source: &[u8]) -> Option<HashMap<Text, usize>> {
+fn repeated_calls(data: &Scanned, source: &[u8]) -> Option<HashMap<Text, Vec<Text>>> {
     let (source, message) = nested(data, source, "message")?;
     let (source, fields) = nested(&message, source, "data")?;
     let asked = |key: &str, blocks: bool| {
-        let mut count: HashMap<Text, usize> = HashMap::new();
+        let mut tools: HashMap<Text, Vec<Text>> = HashMap::new();
         if let Some((source, list)) = nested(&fields, source, key) {
             for (_, item) in &list.members {
                 let Val::Container(range) = item else {
@@ -94,20 +94,21 @@ fn repeated_calls(data: &Scanned, source: &[u8]) -> Option<HashMap<Text, usize>>
                     continue;
                 }
                 if let Some(id) = text(&call, "id") {
-                    *count.entry(id).or_default() += 1;
+                    let tool = text(&call, "name").unwrap_or_default();
+                    tools.entry(id).or_default().push(tool);
                 }
             }
         }
-        count
+        tools
     };
-    let mut count = asked("tool_calls", false);
+    let mut tools = asked("tool_calls", false);
     for key in ["content", "contentBlocks"] {
-        if count.is_empty() {
-            count = asked(key, true);
+        if tools.is_empty() {
+            tools = asked(key, true);
         }
     }
-    count.retain(|_, times| *times > 1);
-    Some(count)
+    tools.retain(|_, tools| tools.len() > 1);
+    Some(tools)
 }
 
 /// 這一行（不含換行）的 `seq` 與事件。
@@ -258,7 +259,7 @@ mod tests {
     }
 
     #[test]
-    fn a_reply_says_which_call_ids_it_repeated() {
+    fn a_reply_says_which_call_ids_it_repeated_and_for_which_tools() {
         let repeated = |fields: &str| {
             let data = format!(r#"{{"message":{{"type":"ai","data":{fields}}}}}"#);
             match event("assistant/message", &data) {
@@ -266,11 +267,15 @@ mod tests {
                 other => panic!("{other:?}"),
             }
         };
-        let twice = HashMap::from([(b"c".to_vec(), 2)]);
-        let calls = r#"[{"id":"c"},{"id":"d"},{"name":"x"},{"id":"c"}]"#;
+        let twice = HashMap::from([(b"c".to_vec(), vec![b"t".to_vec(), Vec::new()])]);
+        let calls = r#"[{"id":"c","name":"t"},{"id":"d"},{"name":"x"},{"id":"c"}]"#;
         assert_eq!(repeated(&format!(r#"{{"tool_calls":{calls}}}"#)), twice);
-        let block = |id: &str| format!(r#"{{"type":"tool_call","id":"{id}"}}"#);
-        let blocks = [block("c"), block("c"), r#"{"type":"text","id":"t"}"#.into()];
+        let block = |fields: &str| format!(r#"{{"type":"tool_call","id":"c"{fields}}}"#);
+        let blocks = [
+            block(r#","name":"t""#),
+            block(""),
+            r#"{"type":"text","id":"t"}"#.into(),
+        ];
         let blocks = format!("[{0},{1},{2},{2}]", blocks[0], blocks[1], blocks[2]);
         for key in ["content", "contentBlocks"] {
             assert_eq!(
