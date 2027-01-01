@@ -162,7 +162,7 @@ describeShipped('C：echo 在啟動試組就掉了', () => {
     const lines: string[] = [];
     const server = await start(env, lines);
     // 啟動時就掉了：可少掛，所以 serve 照常起來，警告指名那一列與原因。
-    expect(lines.join('\n')).toMatch(/echo/u);
+    expect(lines.join('\n')).toMatch(/echo（@nexus\/plugin-echo）設定驗不過/u);
     const dropped = await openAndSay(server, 'a');
     expect(dropped.error).toBeUndefined();
     expect(echoed(dropped)).toBeUndefined();
@@ -216,7 +216,7 @@ describeShipped('C：echo 在啟動試組就掉了', () => {
 import * as real from ${JSON.stringify(import.meta.resolve('@nexus/plugin-echo'))};
 export const { manifest } = real;
 export function apply(handles, config, signal) {
-  appendFileSync(${JSON.stringify(witness)}, config.prefix + '\\n');
+  appendFileSync(${JSON.stringify(witness)}, process.pid + ' ' + config.prefix + '\\n');
   if (config.prefix === '壞') throw new Error('故意在 apply 裡壞掉');
   return real.apply(handles, config, signal);
 }
@@ -234,11 +234,14 @@ export function apply(handles, config, signal) {
       existsSync(witness) ? readFileSync(witness, 'utf8').split('\n').filter(Boolean) : [];
 
     const server = await start(env);
-    expect(new Set(applied())).toEqual(new Set(['壞']));
-    // 前台與每個對話行程各試一次，整台只試一次的那句在 `serve-echo-on-tree.test.ts`。
     expect(echoed(await openAndSay(server, 'a'))).toBeUndefined();
     expect(echoed(await openAndSay(server, 'a2'))).toBeUndefined();
     await server.warmed(2);
+    // 前台與 a、a2 的對話行程各試一次：之後讀清單都沒有再試（#1405 Q2）。預熱的那一個要綁上對話才試。
+    const pids = applied().map((line) => line.split(' ')[0]);
+    expect(pids).toHaveLength(3);
+    expect(new Set(pids).size).toBe(3);
+    expect(applied().every((line) => line.endsWith(' 壞'))).toBe(true);
 
     expect(
       await changePlugin(
@@ -247,7 +250,7 @@ export function apply(handles, config, signal) {
       ),
     ).toMatchObject({ outcome: 'recorded' });
     expect(echoed(await openAndSay(server, 'b'))).toBe('好了：CLI 接線測試');
-    expect(applied().at(-1)).toBe('好了');
+    expect(applied().map((line) => line.split(' ')[1])).toContain('好了');
 
     // 樹上那一列沒有卡在停用：之後改設定與停用、啟用照常來回。
     await changePlugin({ op: 'config-set', id: 'echo-flaky', config: { prefix: '再改' } }, { env });

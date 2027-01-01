@@ -101,6 +101,9 @@ async function start(
   return server;
 }
 
+/** 產品自己的那一句。工具組的錯誤訊息一律有「起不來」，又帶整份日誌，只比對那三個字或列名的話什麼原因結束都會過。 */
+const MUST_MOUNT = /起不來：1 列必掛的沒有掛上/u;
+
 type Failed = Extract<JournalRecord, { op: 'failed' }>;
 
 function failedOf(dir: string): Failed[] {
@@ -233,7 +236,7 @@ describeShipped('三個發現點與必掛的列（驗收 F）', () => {
     });
     await expect(
       startShippedServe({ argv: ['--port', '0'], log: () => undefined, env: h.env }),
-    ).rejects.toThrow(/起不來/u);
+    ).rejects.toThrow(MUST_MOUNT);
     // 沒有 waitFor：起不來之前就已經寫完。
     expect(failedOf(h.dir)).toHaveLength(1);
     expect(failedOf(h.dir)[0]).toMatchObject({
@@ -255,7 +258,7 @@ describeShipped('三個發現點與必掛的列（驗收 F）', () => {
       after: { maxAgeDays: 0 },
     });
     expect(await say(server, 'a')).toContain('原因記在 serve 的日誌');
-    await untilLogged(lines, /起不來/u);
+    await untilLogged(lines, /\[thread\] "a" 建不起來：起不來：1 列必掛的沒有掛上/u);
     expect(failedOf(h.dir)).toHaveLength(1);
     expect(failedOf(h.dir)[0]).toMatchObject({ id: 'browser-session', triggerSeq: bad.seq });
     // 照常：恢復之後下一條建得起來。
@@ -278,7 +281,7 @@ describeShipped('組裝時才掉的必掛列（apply 那一步，驗收 F）', (
     await h.raw(BAD_PREFIX);
     await expect(
       startShippedServe({ argv: ['--port', '0'], log: () => undefined, env: h.env }),
-    ).rejects.toThrow(/起不來/u);
+    ).rejects.toThrow(MUST_MOUNT);
     expect(failedOf(h.dir)).toHaveLength(1);
     expect(failedOf(h.dir)[0]).toMatchObject({
       id: 'system-prompt',
@@ -299,7 +302,7 @@ describeShipped('組裝時才掉的必掛列（apply 那一步，驗收 F）', (
     // 與同檔 browser-session 的那一條同一個形狀；內層 `SystemPromptTemplateError` 的文字逐字保留（同一列、同一格、同一個變數名）。
     expect(logged).toMatch(/起不來/u);
     expect(logged).not.toMatch(/組裝失敗/u);
-    expect(logged).toContain('system-prompt');
+    expect(logged).toMatch(/system-prompt（/u);
     expect(logged).toContain(
       'system-prompt 的 personaPrefix 引用了不存在的變數 "{{nope}}"；可用的變數：model、cwd',
     );
@@ -392,6 +395,7 @@ describeShipped('依賴的列被關掉、掉在 requires（#1423）', () => {
     const server = await start(h.env, lines, ['--patch', h.overlay]);
     expect(await say(server, 'warm')).toBeUndefined();
     expect(failedOf(h.dir)).toEqual([]);
+    // 預熱的行程還在讀清單時就關掉 B，A 會掉在它的啟動試組，那種不記 `failed`，之後的 thread 也補不回來（#4819）。
     await server.warmed(1);
 
     // 關掉 B（seq 2）。下一條 thread 組裝時 A 掉在 requires，記一筆 failed（seq 3）。
@@ -493,9 +497,8 @@ describeShipped('權限組合的起始值與 --sandbox 矛盾（#1491）', () =>
       () => undefined,
       (error: unknown) => (error instanceof Error ? error.message : String(error)),
     );
-    expect(failure).toMatch(/起不來/u);
-    expect(failure).toContain('permission-presets');
-    expect(failure).toContain('互相矛盾');
+    expect(failure).toMatch(MUST_MOUNT);
+    expect(failure).toMatch(/permission-presets[^\n]*互相矛盾/u);
     expect(failedOf(h.dir)).toHaveLength(1);
     expect(failedOf(h.dir)[0]).toMatchObject({
       id: 'permission-presets',
@@ -513,8 +516,7 @@ describeShipped('權限組合的起始值與 --sandbox 矛盾（#1491）', () =>
     expect(await say(server, 'a')).toContain('原因記在 serve 的日誌');
     await untilLogged(lines, /\[thread\] "a" 建不起來[^]*互相矛盾/u);
     const logged = lines.join('\n');
-    expect(logged).toContain('permission-presets');
-    expect(logged).toContain('互相矛盾');
+    expect(logged).toMatch(/permission-presets[^\n]*互相矛盾/u);
     expect(failedOf(h.dir)).toHaveLength(1);
     expect(failedOf(h.dir)[0]).toMatchObject({
       id: 'permission-presets',

@@ -48,7 +48,8 @@ SERVE_LIST = '.github/serve-in-process-tests.json'
 SERVE_DIR = 'apps/harness/'
 SERVE_ENTRY = re.compile(
     r'\b(?:runServe|startServeUnderTest|startScriptedServe|runServePhases|runServeDriver|startReplayServe|refreshScenario'
-    r'|startBenchServe|startEmbedServe(?:From)?|startMeasuredServe(?:From)?|runEmbedEval)\b'
+    r'|startBenchServe|startEmbedServe(?:From)?|startMeasuredServe(?:From)?|runEmbedEval'
+    r'|startServeComposition|serveMain|EMBED_SERVE_ENTRY|MEASURED_SERVE_ENTRY|serveEntryArgv)\b'
 )
 # `per-thread.fixture` 的 `start` 收 `single`：起行程內那一台。
 SERVE_SINGLE = re.compile(r'''\bsingle\b\s*[:,}]|['"]single['"]\s*:''')
@@ -67,6 +68,8 @@ SERVE_ENTRY_OWNERS = frozenset(f'{SERVE_DIR}{name}' for name in (
     'src/eval/host-tools/host-tools-cli.ts',
     'src/front-process.ts',
     'src/log-derived-history.fixture.ts',
+    'src/measure/mcp-pool-driver.ts',
+    'src/measure/switch-footprint-3980-driver.ts',
     'src/measure/switch-footprint-3980.ts',
     'src/measure/ws-deflate-cli.ts',
     'src/measure/ws-deflate.ts',
@@ -78,6 +81,7 @@ SERVE_ENTRY_OWNERS = frozenset(f'{SERVE_DIR}{name}' for name in (
     'src/serve-run.ts',
     'src/serve-spawn-lint.mjs',
     'src/serve-under-test.fixture.ts',
+    'src/serve.ts',
     'src/snapshot/harness.ts',
     'src/snapshot/record.ts',
     'src/snapshot/refresh.ts',
