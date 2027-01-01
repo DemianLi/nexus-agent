@@ -16,6 +16,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   configuredMcpServers,
+  hostListedEntries,
   hostMcpApprovals,
   hostMcpServers,
   writeMcpApprovalFile,
@@ -365,5 +366,26 @@ describe('hostMcpServers', () => {
     );
     expect(Object.keys(table)).toEqual(['web']);
     expect(table['web']?.server['connection']).toMatchObject({ url: 'https://web.test/mcp' });
+  });
+});
+
+describe('hostListedEntries', () => {
+  const entry = (id: string, config: Record<string, unknown>, extra = {}): ConfigEntry => ({
+    id,
+    name: MCP,
+    config,
+    ...extra,
+  });
+
+  it('只收沒停用、serverName 是字串的 MCP 列，同名取第一列', () => {
+    const listed = hostListedEntries([
+      { id: 'other', name: 'x', config: { serverName: 'notes' } },
+      entry('off', { serverName: 'notes' }, { disabled: true }),
+      { id: 'bare', name: MCP },
+      entry('number', { serverName: 1 }),
+      entry('first', { serverName: 'notes' }),
+      entry('second', { serverName: 'notes' }),
+    ]);
+    expect([...listed].map(([name, row]) => [name, row.id])).toEqual([['notes', 'first']]);
   });
 });
