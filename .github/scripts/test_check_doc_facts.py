@@ -356,6 +356,8 @@ class Numbers(WithRepo):
         self.assertEqual(len(self.compare('前 65', 'ECHO_BYTES: usize = 64')), 1)
 
     def test_literals(self) -> None:
+        self.assertEqual(self.compare('1,234,567 bytes', 'A: usize = 1_234_567'), [])
+        self.assertEqual(self.compare('1_234_567 bytes', 'A: usize = 1_234_567'), [])
         for literal in ('7u8', '7i16', '7_u32', '7_i64', '7u128', '7_usize', '7isize', '0x7', '14 / 2', '7 << 0', '7 * 1'):
             with self.subTest(literal):
                 self.assertEqual(self.compare('最多 7', f'A: usize = {literal}'), [])
@@ -367,9 +369,10 @@ class Numbers(WithRepo):
 
     def test_where_a_number_starts_and_ends(self) -> None:
         self.red('1_000 ms', '30  個  位元組', '30-second', '30-ms', '30+ 秒', '30 多秒', '30 餘秒', '三 ms', '半 s', '三十 bytes', '3 萬 ms', '30 MS', '64 Kib', '30 Seconds', '`--idle-ms <毫秒>` 9999', '100 ms<!-- 量測 -->,30 秒', '1..30 秒', '[30](ab) 秒', '--a-ms的預設30', '--http2-idle-ms 50', '--wait-secs 1.5')
-        self.green('v1.30 秒', 'a3 秒', 'A3 秒', 'a_3 秒', '3 secret', '30 s1', '30 sX', '30 s_x', '30 S', '--a-ms 30x', '--a-ms 30 個', '--a-ms-x 30', '--a-ms 30 次', '--a-ms 2 輪', '--a-ms（2 種', '--a-ms 到 2026 年', '64 b', '第一天', '統一天數', '萬一秒數', '下一週期', '第二週', '--a-ms 30條', '--a-ms 30  倍', '--a-ms 30X', '--a-ms 30_a', '--a-ms 30.5.1', '(等 2 s)<!-- 常數 web/b.ts#TICK_MS -->')
+        self.green('v1.30 秒', 'a3 秒', 'A3 秒', 'a_3 秒', '3 secret', '30 s1', '30 sX', '30 s_x', '30 S', '--a-ms 30x', '--a-ms 30 個', '--a-ms-x 30', '--a-ms 30 次', '--a-ms 2 輪', '--a-ms（2 種', '--a-ms 到 2026 年', '64 b', '三 step', '三 sX', '三 s_', '三 s1', '第一天', '統一天數', '萬一秒數', '下一週期', '第二週', '--a-ms 30條', '--a-ms 30  倍', '--a-ms 30X', '--a-ms 30_a', '--a-ms 30.5.1', '(等 2 s)<!-- 常數 web/b.ts#TICK_MS -->')
         self.red('v2.4096<!-- 常數 src/a.rs#PLAIN -->', 'a4096<!-- 常數 src/a.rs#PLAIN -->')
         self.red(*(f'4096 {unit}<!-- 常數 src/a.rs#PLAIN -->' for unit in ('KBytes', 'K', 'frames', '萬筆', '千條', '億')), '1–4096 條<!-- 常數 src/a.rs#PLAIN -->', '1,5 bytes<!-- 常數 docs/near.rs#NEAR -->')
+        self.green('4 Kib<!-- 常數 src/a.rs#PLAIN -->', '4 kib<!-- 常數 src/a.rs#PLAIN -->')
         self.green('`4096_`<!-- 常數 src/a.rs#PLAIN -->', '_一次讀 4096_<!-- 常數 src/a.rs#PLAIN -->', '_4096_ 條<!-- 常數 src/a.rs#PLAIN -->', '4_096 條<!-- 常數 src/a.rs#PLAIN -->', '4__096 條<!-- 常數 src/a.rs#PLAIN -->',
                    *(f'{left}4 KiB{right}<!-- 常數 src/a.rs#PLAIN -->' for left, right in (('_', '_'), ('~~', '~~'), ('「', '」'), ('[', ']'), ('（', '）'), ('(', ')'), ('**', '**'), ('`', '`'))),
                    '最多 4096 條<!-- 常數 src/a.rs#PLAIN --><!-- 常數 src/a.rs#TYPED -->')
@@ -499,7 +502,7 @@ class References(WithRepo):
         for shown in (
             'src/a.rs:12', '`src/a.rs:12-14`', 'a.rs:12', 'a.rs:12,14', 'a.rs:12–14', '../src/a.rs:12', '[x](../src/a.rs#L12)', 'web/b.ts#L1-L3', '<!-- src/a.rs:12 -->', '`a.rs：17`', '`a.rs`：17', '`a.rs`:543', '`a.rs`:`12`',
             '**a.rs**:12', '"a.rs":12', "'a.rs':12", '<code>a.rs</code>:12', '見src/a.rs:12', 'ci.yml:3', 'docs/x.md:9', 'Cargo.lock:3', 'deploy/Dockerfile:4', 'a.py:1', 'references/../src/a.rs:12', 'SRC/A.rs:12',
-            'src/a.rs:12 處的迴圈', 'src/a.rs:12 則排進待做', 'src/a.rs:12–14 條件', 'a.rs: 12', 'a.rs：17 是入口', 'a.rs：17 的', 'a.rs：17 那段', 'a.rs：17 在', 'a.rs::12', 'a.rs?plain=1#L12', 'src/a1.rs:12', 'src/a_.rs:12',
+            'src/a.rs:12 處的迴圈', 'src/a.rs:12 則排進待做', 'src/a.rs:12–14 條件', 'a.rs: 12', 'a.rs：17 是入口', 'a.rs：17 的', 'a.rs：17 那段', 'a.rs：17 在', 'a.rs::12', 'a.rs?plain=1#L12', '[x](../src/a.rs?plain=1&x=2#L12)', 'src/a1.rs:12', 'src/a_.rs:12',
         ):
             with self.subTest(shown):
                 [error] = self.errors(f'\n看 {shown}，這裡')
