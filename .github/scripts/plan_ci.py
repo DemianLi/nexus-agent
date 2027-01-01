@@ -4,7 +4,8 @@
 
     plan_ci.py plan            讀 changed.txt 與環境變數，把模式（`mode`）、要不要掃（`ts`）、要不要編沙箱 spawner（`rust`）、要不要打包驗證（`pack`）寫到 $GITHUB_OUTPUT
     plan_ci.py light <dir>     輕的模式：讀 changed.txt，把要型別檢查的套件、要 format、lint、測試的檔寫進 <dir>；要不要跑真瀏覽器 e2e（`e2e`）、
-                               是不是交給 e2e-single 跑（`e2e_job`，不是就在 plan 裡跑）等寫到 $GITHUB_OUTPUT。讀環境變數 RUST（`plan` 算出的 `rust`）
+                               是不是交給 e2e-single 跑（`e2e_job`，不是就在 plan 裡跑）等寫到 $GITHUB_OUTPUT。讀環境變數 RUST（`plan` 算出的 `rust`）。
+                               改動到的套件一個測試檔都沒有就印出它的目錄、以 1 結束
 
 功能分支 → develop 的 PR 走輕的模式，只有動到 CI 自己時全跑；`develop → main` 的 PR、`main` 的 push、
 排隊的完整一輪一律全跑（#2088 決議第 5、15 條）。
@@ -476,6 +477,32 @@ def project_names(root: Path = ROOT) -> dict[str, str]:
     }
 
 
+# 套件裡不算原始碼的目錄：相依與編譯輸出，跟 `.gitignore` 一致。`lib/` 只有套件根目錄那一層是輸出（`web/src/lib/` 是原始碼）。
+NOT_SOURCE_DIRS = frozenset({'node_modules', 'dist', 'dist-mock', 'build', 'coverage'})
+
+
+def has_test_file(root: Path, project: str) -> bool:
+    top = root / project
+    for folder, subdirs, files in os.walk(top):
+        skip = NOT_SOURCE_DIRS | {'lib'} if Path(folder) == top else NOT_SOURCE_DIRS
+        subdirs[:] = [d for d in subdirs if d not in skip]
+        for name in files:
+            path = canonical((Path(folder) / name).relative_to(root).as_posix())
+            if TEST_RE.search(path) and not TEST_EXCLUDE_RE.search(path):
+                return True
+    return False
+
+
+def untested_projects(changed: list[str], root: Path = ROOT) -> list[str]:
+    """改動到（含刪檔）、還有 `package.json`，卻一個測試檔都沒有的套件目錄。
+
+    數磁碟上的檔，不看 `light()` 選了什麼：沒選到測試時 vitest 不會跑，也就不會因為找不到測試檔而失敗。
+    """
+    dirs = project_dirs(root)
+    touched = {match.group(1) for p in changed if (match := PROJECT_RE.match(canonical(p)))}
+    return sorted(dirs[d] for d in touched & dirs.keys() if not has_test_file(root, dirs[d]))
+
+
 def light(
     changed: list[str],
     names: dict[str, str],
@@ -627,7 +654,13 @@ def main(argv: list[str]) -> int:
                     fh.write(f'{key}={value}\n')
         return 0
     if cmd == 'light' and len(argv) > 2:
-        scope = light_scope(read_changed())
+        changed = read_changed()
+        if untested := untested_projects(changed):
+            print('plan_ci: 這次改動到的套件沒有測試檔（docs/development/standards.md〈測試〉）：', file=sys.stderr)
+            for d in untested:
+                print(f'  {d}：至少補一個 *.test.ts 或 *.test.tsx', file=sys.stderr)
+            return 1
+        scope = light_scope(changed)
         shards = split_tests(scope['tests'])
         print(json.dumps(scope, ensure_ascii=False, indent=2))
         write_light(scope, Path(argv[2]), shards)

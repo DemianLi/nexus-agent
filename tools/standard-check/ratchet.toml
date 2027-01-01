@@ -3,6 +3,7 @@
 
 ["model/nexus-core.toml"]
 built = [
+    "G-ci-test-presence",
     "G-config-why",
     "G-docs-layout",
     "G-durable-before-run",
@@ -22,7 +23,7 @@ built = [
 canary = 0
 clauses = 0
 consistency = 0
-coverage = 6
+coverage = 5
 files = 0
 mece = 0
 oracle = 0
