@@ -491,7 +491,6 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
     );
     const fresh = options.toldGaps.claim(drop.id, inThreads);
     if (fresh.length === 0) return undefined;
-    if (fresh.length === missing.length) return drop;
     return { ...drop, message: `等不到 ${fresh.join('、')}`, missing: fresh };
   }
   /** 每讀一次清單叫一次：講跟上一次不一樣的掉法，並記下這一次的。這次沒掉的列不留，之後再掉會再講。 */

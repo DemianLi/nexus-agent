@@ -6,9 +6,10 @@
 import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { HARNESS_HOME_ENV } from './harness-home.js';
+import type * as PluginConfigModule from './plugin-config.js';
 import { changePlugin, PluginChangeRejected } from './plugin-change.js';
 import type { PluginChange, PluginChangeOptions } from './plugin-change.js';
 import { appendRaw, journalPathOf, seedHomePatch } from './plugin-journal.fixture.js';
@@ -16,6 +17,26 @@ import { readJournal } from './plugin-journal.js';
 import { serviceRowsPatch } from './service-rows.fixture.js';
 import type { ServiceRow } from './service-rows.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+
+/** 第二次讀清單（改之前的那一份）拋這個；沒設就照常讀。 */
+const failure: { onSecondLoad?: Error; loads: number } = { loads: 0 };
+
+vi.mock('./plugin-config.js', async (original) => {
+  const actual = await original<typeof PluginConfigModule>();
+  return {
+    ...actual,
+    loadPluginConfig: (...args: Parameters<typeof actual.loadPluginConfig>) => {
+      failure.loads += 1;
+      return failure.onSecondLoad !== undefined && failure.loads === 2
+        ? Promise.reject(failure.onSecondLoad)
+        : actual.loadPluginConfig(...args);
+    },
+  };
+});
+
+afterEach(() => {
+  delete failure.onSecondLoad;
+});
 
 const temps = useTempDirs();
 
@@ -173,6 +194,14 @@ describe('沒有拿走別人的服務：照收', () => {
     ],
     ['用它的列已經停用', [A, { ...B, disabled: true }], disable('row-a')],
     [
+      '提供者的設定寫錯，本來就沒在提供',
+      [
+        { ...A, config: '{ typo: 1 }' },
+        { id: 'row-b', needs: ['a.svc'] },
+      ],
+      disable('row-a'),
+    ],
+    [
       '另有列提供同一個服務',
       [A, { id: 'row-e', provides: ['a.svc'] }, { id: 'row-b', needs: ['a.svc'] }],
       disable('row-a'),
@@ -225,5 +254,13 @@ describe('沒有拿走別人的服務：照收', () => {
     });
     const result = await changePlugin({ op: 'enable', id: 'session-reference' }, options);
     expect(result.outcome).toBe('recorded');
+  }, 60_000);
+
+  it('讀現在的清單時出的錯不是清單寫錯：照拋，不當成沒有可比的', async () => {
+    const { dir, options } = home([A, B]);
+    const error = new TypeError('內部錯誤');
+    Object.assign(failure, { onSecondLoad: error, loads: 0 });
+    await expect(changePlugin(disable('row-a'), options)).rejects.toBe(error);
+    expect(opsOf(dir)).toEqual(['patch']);
   }, 60_000);
 });

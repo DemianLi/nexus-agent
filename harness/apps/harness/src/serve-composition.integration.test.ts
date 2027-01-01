@@ -432,6 +432,11 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
     expect(told()).toHaveLength(2);
     expect(told()[0]).toMatch(/row-b（[^\n]*缺服務 a\.svc/u);
     expect(told()[1]).toMatch(/row-c（[^\n]*缺服務 b\.svc/u);
+    writeFileSync(patch, serviceRowsPatch(dir, [A, ...rest]), { mode: 0o600 });
+    await turnIn(started, 'thread-back');
+    writeFileSync(patch, serviceRowsPatch(dir, rest), { mode: 0o600 });
+    await turnIn(started, 'thread-again');
+    expect(told()).toHaveLength(4);
   }, 120_000);
 
   it('組合路徑的對照快照：改了 MCP 列是 restart（#4181）', async () => {

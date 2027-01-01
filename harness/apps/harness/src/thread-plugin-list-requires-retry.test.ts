@@ -15,7 +15,8 @@ import { HARNESS_HOME_ENV } from './harness-home.js';
 import { changePlugin } from './plugin-change.js';
 import { loadDefaultPlugins } from './plugin-config.js';
 import type { LoadedPluginConfig } from './plugin-config.js';
-import { appendRaw } from './plugin-journal.fixture.js';
+import { appendRaw, seedHomePatch } from './plugin-journal.fixture.js';
+import type { PluginSnapshot } from './plugin-snapshot.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 import { createThreadPluginList } from './thread-plugin-list.js';
 import type { ThreadPluginList } from './thread-plugin-list.js';
@@ -23,23 +24,31 @@ import type { ThreadPluginList } from './thread-plugin-list.js';
 const { tempDir } = useTempDirs();
 type Stage = 'module' | 'config' | 'apply' | 'requires';
 
-async function reader(stage: Stage, fatal?: true) {
+async function reader(
+  stage: Stage,
+  fatal?: true,
+  reread: (loaded: LoadedPluginConfig) => LoadedPluginConfig = (loaded) => loaded,
+) {
   const dir = tempDir('nexus-requires-retry-unit-');
   chmodSync(dir, 0o700);
   const env = { [HARNESS_HOME_ENV]: dir };
   const startup = await loadDefaultPlugins({ serve: true, env, warn: () => {} });
   const tripped = [...startup.plugins].find((entry) => startup.rows.get(entry)?.id === 'todo');
   if (tripped === undefined) throw new Error('啟動那一份沒有 todo 這一列');
+  const published: PluginSnapshot[] = [];
   const reading = createThreadPluginList({
-    load: (warn) => loadDefaultPlugins({ serve: true, env, warn }),
+    load: async (warn) => reread(await loadDefaultPlugins({ serve: true, env, warn })),
     startup,
     trialDropped: [tripped],
     trialDrops: [{ id: 'todo', stage, message: '試組掉了', ...(fatal && { fatal }) }],
     audit: { live: false },
     startupRead: [],
     log: () => {},
+    publishSnapshot: (snapshot) => void published.push(snapshot),
   });
-  return { reading, startup, env, dir };
+  /** 最近寫出去的快照說 `todo` 怎樣。 */
+  const saved = () => published.at(-1)?.rows.find(({ id }) => id === 'todo')?.saved.state;
+  return { reading, startup, env, dir, saved };
 }
 
 /** 這一份清單上 `todo` 那一列有沒有被標成「已知掉了、不組裝」。 */
@@ -144,6 +153,51 @@ it('啟動試組掉了、擋得住工具的列：每條都再組裝它，沒有�
   expect(todoOff(list)).toBe(false);
   const row = reading.snapshot(list).rows.find(({ id }) => id === 'todo');
   expect(row?.saved).toEqual({ state: 'dropped', dropStage: 'apply' });
+});
+
+it('啟動試組掉了、不擋工具的列：之後不再試它，對照快照說它掉了', async () => {
+  const { reading, saved } = await reader('apply');
+  expect(todoOff(await reading.read())).toBe(true);
+  expect(saved()).toBe('dropped');
+});
+
+describe('擋得住工具的列組裝失敗：對照快照講的是哪一份設定', () => {
+  const PATCH = '- id: todo\n  config:\n    allowParallelInProgress: false\n';
+  const FAILED = [
+    { id: 'todo', module: '@nexus/plugin-todo', stage: 'apply', message: 'x' },
+  ] as const;
+
+  it('同一份設定這次在讀清單時就掉了：講這一次掉在哪一步，不講試組那一次的', async () => {
+    const { reading } = await reader('apply', true, (loaded) => ({
+      ...loaded,
+      dropped: [
+        { id: 'todo', module: '@nexus/plugin-todo', stage: 'requires', message: '等不到 x' },
+      ],
+    }));
+    const list = await reading.read();
+    const row = reading.snapshot(list).rows.find(({ id }) => id === 'todo');
+    expect(row?.saved).toEqual({ state: 'dropped', dropStage: 'requires' });
+  });
+
+  it('拿著舊清單的那一條後來才失敗：快照仍講最近讀到的那一份', async () => {
+    const { reading, saved, dir } = await reader('apply', true);
+    const slow = await reading.read();
+    seedHomePatch(dir, PATCH);
+    const latest = await reading.read();
+    reading.noteDropped(latest, []);
+    await reading.noteAssemblyFailure(slow, FAILED);
+    expect(saved()).toBe('mounted');
+  });
+
+  it('改過設定仍然壞，之後同一份設定好了：拿掉的是那一份的記錄', async () => {
+    const { reading, saved, dir } = await reader('apply', true);
+    seedHomePatch(dir, PATCH);
+    await reading.noteAssemblyFailure(await reading.read(), FAILED);
+    expect(saved()).toBe('dropped');
+    reading.noteDropped(await reading.read(), []);
+    await reading.read();
+    expect(saved()).toBe('mounted');
+  });
 });
 
 describe('acceptedSeq 只算被接受的紀錄', () => {

@@ -29,6 +29,13 @@ it('一列有一部分講過、這次超過上限沒講：沒講的那一個下�
   ]);
 });
 
+it('沒有東西要講的行程不佔那張表：講滿的行程不會因此又講得了', () => {
+  const gaps = new RowGaps();
+  gaps.report('c0', rows(MAX_GAP_LINES_PER_PROCESS));
+  for (let index = 1; index <= 1024; index += 1) gaps.report(`c${String(index)}`, []);
+  expect(gaps.report('c0', rows(1))).toEqual([]);
+});
+
 it('每個行程講了幾行的表不會一直長', () => {
   const gaps = new RowGaps();
   const fill = () => gaps.report('c0', rows(MAX_GAP_LINES_PER_PROCESS)).length;

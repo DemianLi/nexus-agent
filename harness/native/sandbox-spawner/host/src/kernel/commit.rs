@@ -833,9 +833,7 @@ impl Kernel {
             .filter(|id| !self.is_sealed(*id))
             .filter(|id| {
                 commit.waiting.contains(id)
-                    || self
-                        .fiber(*id)
-                        .is_some_and(|f| f.alive && f.state == State::Pending)
+                    || self.fiber(*id).is_some_and(|f| f.state == State::Pending)
             })
             .collect();
         loop {

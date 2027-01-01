@@ -136,6 +136,34 @@ it('前台、組合模式：只講還沒講過的服務，不把對話裡有的�
   expect(said()[0]).toMatch(/等不到 a\.svc$/u);
 }, 60_000);
 
+it('前台：講過的那一列略過，排在後面、沒講過的照講', async () => {
+  const lines: string[] = [];
+  const toldGaps = new RowGaps();
+  const later = { id: 'row-later', needs: ['a.svc'] };
+  const { reading, write, told } = await reader([A, B, later], {
+    toldGaps,
+    log: (line) => lines.push(line),
+  });
+  write([B, later]);
+  toldGaps.report('c1', [{ id: 'row-b', services: ['a.svc'] }]);
+  await reading.read();
+  expect(told()).toBe(0);
+  const said = lines.filter((line) => line.includes('沒掛上'));
+  expect(said).toHaveLength(1);
+  expect(said[0]).toContain('row-later');
+}, 60_000);
+
+it('前台：不是缺服務的掉法照講，原因不變', async () => {
+  const lines: string[] = [];
+  const { reading, write } = await reader([A, B], {
+    toldGaps: new RowGaps(),
+    log: (line) => lines.push(line),
+  });
+  write([A, { ...B, config: '{ typo: 1 }' }]);
+  await reading.read();
+  expect(lines.filter((line) => line.includes('沒掛上') && line.includes('typo'))).toHaveLength(1);
+}, 60_000);
+
 it('前台、不是組合模式：對話裡也沒有 memory，照講', async () => {
   const toldGaps = new RowGaps();
   const { reading, write, told } = await reader([A], { toldGaps });
