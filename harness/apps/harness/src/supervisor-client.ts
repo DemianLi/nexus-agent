@@ -126,6 +126,11 @@ export class SupervisorClient {
     return this.#live.get(threadId);
   }
 
+  /** 控制通道斷了：行程表已經清空，{@link socketOf} 的 `undefined` 不代表沒有行程。 */
+  get gone(): boolean {
+    return this.#gone;
+  }
+
   /** 活著的對話行程綁的 thread。 */
   liveThreads(): readonly string[] {
     return [...this.#live.keys()];

@@ -14,6 +14,7 @@ import { loopbackRequest, useCleanup } from './fixtures.js';
 import { rig, startHeldRun, BASE } from './idle-eviction.fixture.js';
 import { threadActivityOverSocket } from './front-wire.js';
 import { internalThreadPath } from './wire-handler.js';
+import { WriterExitLimit } from './writer-exit-limit.js';
 
 const { defer } = useCleanup();
 
@@ -49,19 +50,22 @@ describe('對話行程：release 路由只認綁著的那一條', () => {
 
 describe('前台：本地沒有的 thread 放手寫入方，問對話行程', () => {
   it('releaseWriter 對本地沒有的 thread 呼叫 threadActivityElsewhere.release', async () => {
-    const released: string[] = [];
+    const released: unknown[] = [];
     const r = rig({
       threadActivityElsewhere: {
         activity: async () => [],
         stop: async () => undefined,
-        release: async (threadId) => {
-          released.push(threadId);
+        release: async (threadId, limit) => {
+          released.push(threadId, limit);
         },
       },
     });
     defer(() => r.handler.close());
-    await r.handler.releaseWriter('t-far');
-    expect(released).toEqual(['t-far']);
+    const limit = new WriterExitLimit();
+    await r.handler.releaseWriter('t-far', limit);
+    expect(released[0]).toBe('t-far');
+    // 呼叫端的時限原樣傳下去，兩段等待才共用。
+    expect(released[1]).toBe(limit);
   });
 
   it('沒有對話行程（沒有 release 可問）就直接回，不拋', async () => {

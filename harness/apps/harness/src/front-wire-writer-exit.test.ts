@@ -1,6 +1,6 @@
 /**
  * 前台問對話行程而連線斷掉時：等監督行程的 `down`，不把連線斷當成行程沒了；刪除搬檔前再確認寫租約放了。
- * 對話行程換成 Unix socket 上的假 HTTP 伺服器、監督行程換成記憶體裡的控制通道，`SupervisorClient`、轉送器、刪除與落盤是真的。
+ * 對話行程換成 Unix socket 上的假 HTTP 伺服器、監督行程換成記憶體裡的控制通道、寫租約的鎖換成假的，`SupervisorClient`、轉送器、刪除與落盤是真的。
  */
 
 import { existsSync } from 'node:fs';
@@ -18,7 +18,7 @@ import { FrontForwarder } from './front-forward.js';
 import { threadAccessOverSocket, threadActivityOverSocket } from './front-wire.js';
 import { openJsonlSessionStore, sessionPathsIn } from './jsonl-session-store.js';
 import type { TryLock } from './session-lease.js';
-import { SupervisorClient } from './supervisor-client.js';
+import { SupervisorClient, SupervisorGoneError } from './supervisor-client.js';
 import {
   encodeFrontEvent,
   frame,
@@ -32,11 +32,12 @@ import {
 } from './thread-deletion.js';
 import { ThreadOrganization } from './thread-organization.js';
 import { internalThreadPath } from './wire-handler.js';
+import { WRITER_EXIT_TIMEOUT_MS } from './writer-exit-limit.js';
 
 const ID = 'a';
 const CHILD = 'a/run-1';
 const PROJECT = 'p';
-const EVICTED: FrontEvent = { type: 'down', threadId: ID, cause: 'evicted' };
+const EVICTED = { type: 'down', threadId: ID, cause: 'evicted' } as const;
 
 const cleanups: (() => Promise<void> | void)[] = [];
 let dir: string;
@@ -261,7 +262,81 @@ describe('連線斷了，沒有等到行程收完', () => {
   });
 });
 
+describe('控制通道', () => {
+  it('先斷、連線後斷：不當成行程沒了，刪除失敗', async () => {
+    await seed(ID);
+    const f = await front((request) => {
+      f.disconnect();
+      setTimeout(() => request.socket.destroy(), 50);
+    });
+    expect((await settled(deletionsOver(f, leases(() => false).lock)())).ok).toBe(false);
+    await expectUntouched();
+  });
+
+  it('問之前就斷了：行程表是空的也不當成沒有行程', async () => {
+    const f = await front();
+    f.disconnect();
+    await vi.waitFor(() => expect(f.supervisor.socketOf(ID)).toBeUndefined());
+    await expect(threadActivityOverSocket(f.supervisor, f.forwarder).activity(ID)).rejects.toThrow(
+      SupervisorGoneError,
+    );
+  });
+});
+
+describe('時限與收尾', () => {
+  it('預設 12 秒，比監督行程收一個行程的 9 秒長', () => {
+    expect(WRITER_EXIT_TIMEOUT_MS).toBe(12_000);
+  });
+
+  it('連得上、只是答得久：不算進時限', async () => {
+    const f = await front((request, response) => {
+      setTimeout(() => succeed(request, response), 400);
+    });
+    const port = threadActivityOverSocket(f.supervisor, f.forwarder, 100);
+    expect(await port.activity(ID)).toEqual(['run']);
+  });
+
+  it('問到答案之後不再等 down', async () => {
+    const f = await front(succeed);
+    const nextDown = vi.spyOn(f.supervisor, 'nextDown');
+    await threadActivityOverSocket(f.supervisor, f.forwarder).activity(ID);
+    expect(nextDown.mock.calls.map(([, signal]) => signal.aborted)).toEqual([true]);
+  });
+
+  it.each([false, true])(
+    '一條封存（stopActivity: %s）在等的時候，別條照樣釘選與封存',
+    async (stopActivity) => {
+      const f = await front(hangUp);
+      const port = threadActivityOverSocket(f.supervisor, f.forwarder);
+      const organization = await ThreadOrganization.open(dir);
+      const known = async () => true;
+      const archiving = organization.archive(ID, {
+        known,
+        stopActivity,
+        activity: () => port.activity(ID),
+        stop: () => port.stop(ID),
+      });
+      await vi.waitFor(() => expect(f.seen).toHaveLength(1));
+      await organization.pin('b', known);
+      await organization.archive('c', { known, activity: () => [], stop: () => {} });
+      await stillPending(archiving);
+      f.emit({ ...EVICTED, cause: 'crash' });
+      await archiving;
+      expect(organization.pinnedThreadIds).toEqual(['b']);
+      expect([...organization.archivedThreadIds].sort()).toEqual([ID, 'c']);
+    },
+  );
+});
+
 describe('down 到了，寫租約還被握著', () => {
+  it('對話行程答了放手、租約一直不放：到時限失敗，不搬檔', async () => {
+    await seed(ID);
+    const f = await front(succeed);
+    const deleting = settled(deletionsOver(f, leases(() => true).lock, 200)());
+    expect(await deleting).toMatchObject({ error: expect.any(SessionAlreadyOwnedError) });
+    await expectUntouched();
+  });
+
   it('不搬檔；放掉之後才搬', async () => {
     await seed(ID);
     const f = await front(hangUp);

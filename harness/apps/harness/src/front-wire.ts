@@ -49,7 +49,11 @@ import { isRecord } from './is-record.js';
 import type { TurnStatsThreads } from './turn-stats/turn-stats.js';
 import type { StoredThreadAccess } from './session-list.js';
 import { StreamCutError } from './sse-response.js';
-import type { EnsureOutcome, SupervisorClient } from './supervisor-client.js';
+import {
+  SupervisorGoneError,
+  type EnsureOutcome,
+  type SupervisorClient,
+} from './supervisor-client.js';
 import type { OpenMode } from './supervisor-protocol.js';
 import { parseCorrectResult, readBackfillResponse } from './turn-labels/turn-label-writer.js';
 import type { TurnLabelWriter } from './turn-labels/turn-label-writer.js';
@@ -769,7 +773,10 @@ async function callConversation(
   let response: Response | undefined;
   while (response === undefined) {
     const socket = supervisor.socketOf(threadId);
-    if (socket === undefined) return undefined;
+    if (socket === undefined) {
+      if (supervisor.gone) throw new SupervisorGoneError();
+      return undefined;
+    }
     response = await askOrAwaitDown(supervisor, forwarder, threadId, action, socket, limit);
   }
   if (!response.ok) {
