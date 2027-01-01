@@ -450,7 +450,7 @@ export interface ConversationPending {
     interruptId: string,
     question: string,
     answers: readonly UnknownOutcomeReply[],
-    onElsewhere: () => void,
+    onElsewhere: (recorded: readonly UnknownOutcomeReply[] | undefined) => void,
   ): Promise<string | undefined>;
 }
 
@@ -1237,7 +1237,7 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
       interruptId: string,
       question: string,
       answers: readonly UnknownOutcomeReply[],
-      onElsewhere: () => void,
+      onElsewhere: (recorded: readonly UnknownOutcomeReply[] | undefined) => void,
     ) => {
       const waiting = () =>
         publisher.current.pendings.find(
@@ -1267,8 +1267,8 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
         }
         // 錯誤碼與 `choices` 的型別歸 #4800，這裡先照字面讀。
         if ((result.error as string) !== 'interrupt_already_answered') return result.message;
-        onElsewhere();
         const recorded = recordedAnswers(sending, (result as { choices?: unknown }).choices);
+        onElsewhere(recorded);
         if (attempt > 0 || recorded === undefined) return ANSWERED_ELSEWHERE;
         sending = recorded;
       }

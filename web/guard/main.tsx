@@ -766,7 +766,7 @@ function UnknownOutcomePage({ name }: { readonly name: string }) {
               busy={false}
               onAnswer={async (_answers, onElsewhere) => {
                 if (name !== 'unknown-elsewhere') return '連不上伺服器，請再試一次';
-                onElsewhere();
+                onElsewhere(undefined);
                 return '已經有人答了';
               }}
             />

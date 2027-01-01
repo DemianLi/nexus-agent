@@ -41,12 +41,17 @@ describe('createMockClient', () => {
     await client.runStart('t', '嗨');
     const asked = await next(isInterrupt);
     expect(asked.payload).toEqual({ kind: 'unknown_outcome', question: 'q', items: [] });
+    // 還沒答：下一步不能已經出來。
+    let early = false;
+    const waiting = next(isEvent('lifecycle', 'running')).then((data) => ((early = true), data));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(early).toBe(false);
     await client.inputRespond('t', {
       namespace: [],
       interrupt_id: asked.interrupt_id as string,
       response: {},
     });
-    await next(isEvent('lifecycle', 'running'));
+    await waiting;
     const delta = await next(isEvent('messages', 'content-block-delta'));
     expect(delta.delta).toEqual({ type: 'text-delta', text: '好' });
   });

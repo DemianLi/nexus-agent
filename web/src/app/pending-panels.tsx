@@ -53,8 +53,8 @@ export function renderPendingPanel(
               pending.interruptId,
               pending.question,
               answers,
-              () => {
-                onElsewhere();
+              (recorded) => {
+                onElsewhere(recorded);
                 announce(ANSWERED_ELSEWHERE_TEXT);
               },
             )

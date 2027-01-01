@@ -10,6 +10,8 @@ import {
   findPanel,
   frame,
   PANEL_WAIT,
+  questionFrame,
+  questionPanel,
 } from '@/test/app-harness.fixture';
 
 const LABEL = '上一次的結果不明';
@@ -78,6 +80,11 @@ async function open(
   render(<App client={client} />);
   const panel = await findPanel(LABEL);
   return { panel, calls, downlink: made.downlink, opened: made.opened };
+}
+
+/** 給一幀就結束的下行：畫得出卡，接著就是斷線。 */
+async function* never(event: Event) {
+  yield event;
 }
 
 const button = (panel: HTMLElement, name: string | RegExp) =>
@@ -403,5 +410,87 @@ describe('「上一次的結果不明」的面板', () => {
       expect(next).not.toBe(panel);
       expect(document.activeElement).toBe(next);
     }, PANEL_WAIT);
+  });
+
+  const SAME = [OLD, { ...OLD, seq: 5 }, { ...OLD, seq: 6 }];
+
+  it('三筆、別人答過：帶回來的選擇逐筆對應，打勾跟著換', async () => {
+    const { panel, calls } = await open([unknownFrame(SAME)], (call) =>
+      call === 0 ? elsewhere(['done', 'redo', 'stop']) : new Promise<Reply>(() => {}),
+    );
+    await act(async () => {
+      fireEvent.click(button(panel, '停在這裡（第 1 筆：mcp__mail__send）'));
+    });
+    expect((calls[1]!.response as { answers: unknown }).answers).toEqual([
+      { log: 'root', seq: 4, choice: 'done' },
+      { log: 'root', seq: 5, choice: 'redo' },
+      { log: 'root', seq: 6, choice: 'stop' },
+    ]);
+    for (const name of [
+      '已經完成，繼續（第 1 筆：mcp__mail__send）',
+      '再做一次（第 2 筆：mcp__mail__send）',
+      '停在這裡（第 3 筆：mcp__mail__send）',
+    ]) {
+      expect(button(panel, name).getAttribute('aria-pressed')).toBe('true');
+    }
+  });
+
+  it('重送之前同一個中斷 id 換了下一題：不重送', async () => {
+    let answer: (reply: Reply) => void = () => {};
+    const { panel, calls, downlink, opened } = await open(
+      [unknownFrame()],
+      () => new Promise<Reply>((resolve) => (answer = resolve)),
+    );
+    fireEvent.click(button(panel, '已經完成，繼續'));
+    await act(async () => {
+      downlink.push(opened[0]!, [unknownFrame([OLD], { question: 'q-2' })]);
+    });
+    await act(async () => answer(elsewhere(['redo'])));
+    expect(calls).toHaveLength(1);
+  });
+
+  it('三筆全選過又送出失敗：提示按任何一顆就送出；還沒全選的不提示', async () => {
+    const { panel } = await open([unknownFrame(SAME)], () => {
+      throw new Error('斷了');
+    });
+    await act(async () => {
+      fireEvent.click(button(panel, '停在這裡（第 1 筆：mcp__mail__send）'));
+    });
+    expect(panel.textContent).not.toContain('按任何一顆');
+    fireEvent.click(button(panel, '再做一次（第 2 筆：mcp__mail__send）'));
+    await act(async () => {
+      fireEvent.click(button(panel, '再做一次（第 3 筆：mcp__mail__send）'));
+    });
+    expect(panel.textContent).toContain('按任何一顆');
+  });
+
+  it('斷線時 App 把按鈕鎖住', async () => {
+    const made = fakeClient([]);
+    const client: WireClient = { ...made.client, openEvents: async () => never(unknownFrame()) };
+    render(<App client={client} />);
+    const panel = await findPanel(LABEL);
+    await waitFor(
+      () => expect(button(panel, '再做一次').getAttribute('aria-disabled')).toBe('true'),
+      PANEL_WAIT,
+    );
+  });
+
+  it('同一個中斷 id 從提問換成核准：換一張卡', async () => {
+    const made = fakeClient([questionFrame('same')]);
+    render(<App client={made.client} />);
+    await questionPanel();
+    await act(async () => {
+      made.downlink.push(made.opened[0]!, [
+        { ...approvalFrame([{ name: 'edit_file', allowed: ['approve'] }], 'same'), seq: 2_000_000 },
+      ]);
+    });
+    const approval = await findPanel('等待核准：edit_file');
+    await waitFor(() => expect(document.activeElement).toBe(approval), PANEL_WAIT);
+  });
+
+  it('可捲的那一區進得了 Tab 順序', async () => {
+    const { panel } = await open([unknownFrame()]);
+    const region = within(panel).getByRole('group', { name: '上一次與眼前的動作' });
+    expect(region.getAttribute('tabindex')).toBe('0');
   });
 });

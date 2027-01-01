@@ -66,6 +66,13 @@ describe.each(SIZES)('結果不明的面板：$name', ({ name: size, theme, view
         ),
       };
     });
+    if (state !== 'unknown-approval') {
+      const region = page.getByRole('group', { name: '上一次與眼前的動作' });
+      // 上限是容器高的 40%（`40cqb`）；測試頁的容器是整個視窗扣掉上下留白。
+      const height = await region.evaluate((el) => el.getBoundingClientRect().height);
+      expect(height).toBeLessThanOrEqual(viewport.height * 0.4);
+      expect(await region.getAttribute('tabindex')).toBe('0');
+    }
     await shoot(page, `${state}-${size}`);
     expect(overflow).toEqual([]);
     expect(heights.length).toBeGreaterThan(0);

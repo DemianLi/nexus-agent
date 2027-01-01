@@ -15,7 +15,7 @@ import {
   StreamUnauthorizedError,
 } from '@/shared/connection/embed-unauthorized';
 import { THREAD_NOT_EMBEDDED_TEXT, THREAD_NOT_OWNED_TEXT } from '@/shared/connection/refusal-text';
-import { fakeClient } from '@/test/app-harness.fixture';
+import { fakeClient, frame } from '@/test/app-harness.fixture';
 import { Script } from '@/test/conversation-frames';
 
 import { EMBED_THREAD_KEY } from './embedded-chat';
@@ -39,6 +39,8 @@ let failOpen: Error | undefined;
 let events: Event[] = [];
 /** 設著的期間，送出的每一句都被伺服器拒收，原因是這一句。 */
 let rejectStart: string | undefined;
+/** 設著的期間，回答中斷都回「別人先答了」。 */
+let answeredElsewhere = false;
 
 /** 最近一個元素交給注入的 client 的回呼：呼叫 `onUnauthorized` 就是假裝它的請求被 401 擋下。 */
 let hooks: { readonly onUnauthorized: () => void } | undefined;
@@ -49,6 +51,15 @@ function createClient(given: { readonly onUnauthorized: () => void }): WireClien
   clients.push(fake);
   return {
     ...fake.client,
+    inputRespond: async (threadId, params) =>
+      answeredElsewhere
+        ? ({
+            type: 'error',
+            id: 1,
+            error: 'interrupt_already_answered',
+            message: '',
+          } as unknown as Awaited<ReturnType<WireClient['inputRespond']>>)
+        : fake.client.inputRespond(threadId, params),
     runStart: async (threadId, text, options) => {
       const reason = rejectStart;
       if (reason === undefined) return fake.client.runStart(threadId, text, options);
@@ -97,6 +108,7 @@ afterEach(() => {
   clients = [];
   failOpen = undefined;
   rejectStart = undefined;
+  answeredElsewhere = false;
   events = [];
   hooks = undefined;
   vi.unstubAllGlobals();
@@ -122,6 +134,26 @@ describe('<nexus-chat>', () => {
     const line = await view.findByTestId('mcp-waiting-line');
     const box = view.getByRole('textbox', { name: '要說的話' });
     expect(line.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+  });
+
+  test('結果不明的卡別人先答了：嵌入版沒有 toast，講在輸入框底下那一行（#4801）', async () => {
+    answeredElsewhere = true;
+    events = [
+      frame('input.requested', [], {
+        interrupt_id: 'u',
+        payload: {
+          kind: 'unknown_outcome',
+          question: 'q',
+          current: { log: 'r', seq: 1, callId: 'c', tool: 't', arguments: '' },
+          items: [{ log: 's', seq: 0, unreadable: true }],
+        },
+      }),
+    ];
+    const view = shadow(mount());
+    fireEvent.click(await view.findByRole('button', { name: '停在這裡' }));
+    await waitFor(() =>
+      expect(view.getAllByRole('alert').map((node) => node.textContent)).toContain('已經有人答了'),
+    );
   });
 
   test('再 define 一次什麼都不做', () => {

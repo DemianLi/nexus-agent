@@ -30,6 +30,7 @@ const LABELS: Record<UnknownOutcomeChoice, string> = {
 };
 
 export const ANSWERED_ELSEWHERE_TEXT = '已經有人答了';
+export const RESEND_HINT = '每一筆都選過了：按任何一顆就會照打勾的選擇送出。';
 export const UNREADABLE_TEXT = '這個子代理的紀錄讀不到，不知道它做過什麼';
 export const TRUNCATED_TEXT = '參數太長，這裡只有截短的一段。';
 
@@ -42,7 +43,7 @@ function reasonText(code: string | undefined): string {
   return `中斷了（${code}）`;
 }
 
-function keyOf(item: UnknownOutcomeItem): string {
+function keyOf(item: { readonly log: string; readonly seq: number }): string {
   return JSON.stringify([item.log, item.seq]);
 }
 
@@ -105,10 +106,13 @@ export function UnknownOutcomeCard({
 }: {
   pending: PendingUnknownOutcome;
   busy: boolean;
-  /** 送出整張的回答。回失敗的原因；`undefined` 是收下了。`onElsewhere` 在伺服器說別人先答了的時候叫。 */
+  /**
+   * 送出整張的回答。回失敗的原因；`undefined` 是收下了。`onElsewhere` 在伺服器說別人先答了的時候叫，帶它記下的選擇
+   * （讀不懂就是 `undefined`）。
+   */
   onAnswer: (
     answers: readonly UnknownOutcomeAnswer[],
-    onElsewhere: () => void,
+    onElsewhere: (recorded: readonly UnknownOutcomeAnswer[] | undefined) => void,
   ) => Promise<string | undefined>;
 }) {
   const [picks, setPicks] = useState<ReadonlyMap<string, UnknownOutcomeChoice>>(new Map());
@@ -135,7 +139,12 @@ export function UnknownOutcomeCard({
         seq: each.seq,
         choice: next.get(keyOf(each)) ?? 'stop',
       })),
-      () => setElsewhere(true),
+      (recorded) => {
+        setElsewhere(true);
+        // 重送的是別人的選擇，打勾跟著換，畫面上看到的就是送出去的。
+        if (recorded === undefined) return;
+        setPicks(new Map(recorded.map((each) => [keyOf(each), each.choice])));
+      },
     );
     // 收下的也解鎖：同一題可能在換手之前又掛上來，面板沒換掉。
     inFlight.current = false;
@@ -217,8 +226,13 @@ export function UnknownOutcomeCard({
           {sending && <p>送出中…</p>}
           {error !== undefined && (
             <p role="alert" className="text-destructive wrap-anywhere">
-              沒送出去：{error}
+              {error === ANSWERED_ELSEWHERE_TEXT
+                ? `${error}，這次沒有送出去`
+                : `沒送出去：${error}`}
             </p>
+          )}
+          {error !== undefined && many && pending.items.every((each) => picks.has(keyOf(each))) && (
+            <p className="text-muted-foreground text-tip">{RESEND_HINT}</p>
           )}
         </div>
       )}
