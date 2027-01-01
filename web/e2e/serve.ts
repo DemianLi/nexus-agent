@@ -108,6 +108,8 @@ export interface E2eServe {
    * 新的起不來就跟 `close` 一樣整個收掉（home 與暫存目錄一起刪）再拋，錯誤同 {@link startE2eServe}；之後再呼叫 `close` 無害。
    */
   restart(turns: readonly ScriptTurn[]): Promise<string>;
+  /** 這一次起動的看守程式（`serve-leash.mjs`）的 pid：serve 與它起的行程都是它的子孫。 */
+  pid(): number;
   /** 這一次起動（{@link restart} 會歸零）以來子行程印出的 stdout 與 stderr，給測試失敗時附在訊息裡。 */
   output(): string;
   /** 收掉子行程與暫存目錄。 */
@@ -372,7 +374,15 @@ export async function startE2eServeFrom(
     }
     const url = await launch(invocation);
     current = url;
-    return { url, home: harnessHome, signIn, restart, output: () => output, close };
+    return {
+      url,
+      home: harnessHome,
+      signIn,
+      restart,
+      pid: () => child!.pid!,
+      output: () => output,
+      close,
+    };
   } catch (error) {
     await close();
     throw error;

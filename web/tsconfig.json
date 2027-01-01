@@ -35,6 +35,7 @@
     "resolve-alias.ts",
     "vitest.config.ts",
     "vitest.e2e.config.ts",
+    "vitest.e2e-startup.config.ts",
     "vitest.catalog.config.ts",
     "vitest.guard.config.ts",
     "vitest.shared.ts"

@@ -12,6 +12,8 @@ built = [
     "G-doc-anchors",
     "G-docs-layout",
     "G-durable-before-run",
+    "G-e2e-per-thread-pr",
+    "G-e2e-placement",
     "G-exact-pin-check",
     "G-fmt-checks",
     "G-interrupt-mark",

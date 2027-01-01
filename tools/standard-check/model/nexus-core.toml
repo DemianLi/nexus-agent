@@ -449,19 +449,30 @@ oracle = "出貨清單的行程模型"
 
 [[guardrail]]
 id = "G-e2e-per-thread-pr"
-status = "計畫"
-issue = "#4326"
-due = "發布前"
-desc = "每個 PR 的瀏覽器 e2e 跑 per-thread；只改 TS 的 PR 用 develop 每日快取的原生執行檔"
+status = "已建"
+desc = "PR 上的瀏覽器 e2e 跑 per-thread 加組合行程，開始前先看跑起來的行程；沒動到原生程式碼的 PR 用 develop 存的同一份執行檔，其餘當場編"
 at = [
   ".github/workflows/ci.yml",
   ".github/workflows/develop-cache.yml",
+  ".github/actions/native-release/action.yml",
+  "web/e2e/shipped-processes.ts",
 ]
 view = "CI e2e"
 goal = "PR 上測的就是出貨的那一套"
 covers = ["FM-E2"]
-canary = ["行程模型不是 per-thread 加組合行程時，e2e 的啟動檢查必須失敗"]
-oracle = "瀏覽器上可見的結果"
+canary = ["web/e2e/shipped-processes.startup.ts：起來的是 single、per-thread 但沒有組合行程，各一條"]
+oracle = "核心列出的行程（/proc），對寫死的出貨行程名單"
+
+[[guardrail]]
+id = "G-e2e-placement"
+status = "已建"
+desc = "該跑 per-thread 瀏覽器 e2e 的 PR 沒跑、紅了或被取消，gate 都不會綠；啟動檢查看不到「根本沒跑」，由這一條補"
+at = [".github/scripts/test_ci_workflow.py"]
+view = "CI 形狀"
+goal = "出貨那一套的瀏覽器測試不會漏跑還合得進去"
+covers = ["FM-E2"]
+canary = [".github/scripts/test_ci_workflow.py：E2ePlacement 拿每一種 job 結果真的跑 gate 的判斷段"]
+oracle = "測試裡手寫的真值表"
 
 [[guardrail]]
 id = "G-cargo-deny"

@@ -7,6 +7,7 @@ jobs:
       ts: ${{ steps.plan.outputs.ts }}
       rust: ${{ steps.plan.outputs.rust }}
       sharded: ${{ steps.scope.outputs.sharded || 'false' }}
+      e2e_job: ${{ steps.scope.outputs.e2e_job || 'false' }}
       test_shards: ${{ steps.scope.outputs.test_shards }}
     steps:
       - uses: ./.github/actions/plan-checks
@@ -107,6 +108,17 @@ jobs:
             [ "$(cat "$RUNNER_TEMP/$name.rc")" = "0" ] || { echo "::error::$name 失敗"; rc=1; }
           done
           exit $rc
+      - uses: ./.github/actions/native-release
+        if: steps.plan.outputs.mode == 'light' && steps.scope.outputs.e2e == 'true' && steps.scope.outputs.e2e_job != 'true'
+      - name: 真瀏覽器 e2e（per-thread）
+        if: steps.plan.outputs.mode == 'light' && steps.scope.outputs.e2e == 'true' && steps.scope.outputs.e2e_job != 'true'
+        run: |
+          pnpm --filter @nexus/web --fail-if-no-match run test:e2e:startup
+          pnpm --filter @nexus/web --fail-if-no-match run test:e2e
+        env:
+          NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_E2E_COMPOSITION: '1'
+          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
   static:
     steps:
       - name: CI 腳本的測試
@@ -164,6 +176,19 @@ jobs:
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
           NEXUS_COMPOSITION_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-composition
           NEXUS_COMPOSITION_HOOKS_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/debug/nexus-composition
+  e2e-per-thread:
+    steps:
+      - uses: ./.github/actions/native-release
+        with:
+          cache: ${{ inputs.full && 'false' || 'true' }}
+      - name: 真瀏覽器 e2e（per-thread）
+        run: |
+          pnpm --filter @nexus/web --fail-if-no-match run test:e2e:startup
+          pnpm --filter @nexus/web --fail-if-no-match run test:e2e
+        env:
+          NEXUS_E2E_PROCESS_MODEL: per-thread
+          NEXUS_E2E_COMPOSITION: '1'
+          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
 actions:
   sandbox-spawner:
     inputs:

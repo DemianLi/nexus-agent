@@ -10,9 +10,10 @@
 - 輕的模式的 plan 永遠不被跳過、讀得到 develop-cache.yml 存的快取；只改 PR 內文不重跑 gate，例外是 develop → main 與清外部對照的 PR（#2090、#3125）；
 - test-harness 與 native agent loop 各自的四片讀同一份耗時（兩者分開存）、排隊的完整一輪各片上傳自己那一份、develop-cache.yml 收進 develop 的快取（#2093、#2498、#4101）；
 - sandbox-spawner 只在動到它、動到 CI、完整一輪時跑，不准自我跳過，出貨的建置不帶 test-hooks（#1946）；
-- web 的真瀏覽器 e2e：e2e-single 在完整一輪與 plan 的 e2e_job 為 true 時跑，是自己 build 的獨立 job，不在 static 裡（#1602、#2517）；
+- web 的真瀏覽器 e2e：PR 上只跑出貨的 per-thread，先看跑起來的行程再跑；single 只在完整一輪跑，是自己 build 的獨立 job，不在 static 裡（#1602、#2517、#4326）；
   哪一種 PR 在哪裡跑、gate 要什麼結果是一張真值表（E2ePlacement）；
 - 輕的模式 plan 成功、rust 為 false、e2e_job 不是 true、其餘全是 skipped 時 gate 不起 job，條件涵蓋 gate 的每一個 needs；plan 也寫輕的模式的摘要（#2334）；
+- release 版原生執行檔的快取：只接受完全命中、鍵涵蓋影響執行檔的檔、沒有就當場編、只有 develop-cache.yml 存（#4326）；
 - setup 的 node_modules 快取：只接受完全命中、鍵涵蓋影響內容的檔、存取同一組路徑、只有 develop-cache.yml 存（#2334、#4101）；
 - 排隊的完整一輪（post-merge.yml）只能 dispatch、不存快取；develop-cache.yml 在 develop 上存快取、收耗時、跑視覺差異（#4101）。
 """
@@ -31,6 +32,7 @@ from unittest import mock
 
 import yaml
 
+import check_native_inputs
 import check_rust_paths
 from project_paths import actual, tracked
 from testsupport import commit, git
@@ -45,6 +47,7 @@ DEVELOP_CACHE = ROOT / '.github' / 'workflows' / 'develop-cache.yml'
 QUEUE = ROOT / '.github' / 'workflows' / 'queue.yml'
 PLAN_CHECKS = ROOT / '.github' / 'actions' / 'plan-checks' / 'action.yml'
 SPAWNER_ACTION = ROOT / '.github' / 'actions' / 'sandbox-spawner' / 'action.yml'
+NATIVE_RELEASE = ROOT / '.github' / 'actions' / 'native-release' / 'action.yml'
 MUSL_INSTALL = ROOT / '.github' / 'scripts' / 'install-musl-debs.sh'
 WARM_MUSL = ROOT / '.github' / 'workflows' / 'warm-musl-debs.yml'
 
@@ -57,6 +60,10 @@ SPAWNER_CRATE = str(check_rust_paths.check_action(ROOT)[0])
 SPAWNER_RELEASE = '${{ github.workspace }}/' + SPAWNER_CRATE + '/target/${{ env.SPAWNER_TARGET }}/release/'
 PER_THREAD_ENV = {'NEXUS_E2E_PROCESS_MODEL': 'per-thread', 'NEXUS_SUPERVISOR_BIN': SPAWNER_RELEASE + 'nexus-supervisor'}
 SHIPPED_PER_THREAD_ENV = {**PER_THREAD_ENV, 'NEXUS_E2E_COMPOSITION': '1'}
+WEB_RUN = 'pnpm --filter @nexus/web --fail-if-no-match run '
+# 啟動檢查跟瀏覽器測試在同一步：同一份環境，而且 shell 的 `-e` 讓檢查紅了就不往下跑。
+SHIPPED_E2E_RUN = [WEB_RUN + 'test:e2e:startup', WEB_RUN + 'test:e2e']
+SHIPPED_E2E_STEP = '真瀏覽器 e2e（per-thread）'
 
 
 PER_THREAD_REPRESENTATIVES = (
@@ -568,19 +575,19 @@ class Budget(unittest.TestCase):
         # 輕的一輪先是 plan，中間那一段看 plan 的輸出，gate 等它們跑完才開始。
         self.assertEqual(jobs['sandbox-spawner']['needs'], 'plan')
         self.assertIn('sandbox-spawner', jobs['gate']['needs'])
-        # sandbox-spawner-arm64、e2e-native 與 e2e-per-thread 只在完整一輪跑，功能 PR 上不跑。前兩個接在別的 job 後面，
+        # sandbox-spawner-arm64、e2e-native 與 e2e-single 只在完整一輪跑，功能 PR 上不跑。前兩個接在別的 job 後面，
         # if 另外帶 `!cancelled()`（理由見 E2eNative），也要 `inputs.full`。
-        post_merge_only = ('sandbox-spawner-arm64', 'e2e-native', 'e2e-per-thread')
-        self.assertEqual(jobs['e2e-per-thread']['if'], 'inputs.full')
+        post_merge_only = ('sandbox-spawner-arm64', 'e2e-native', 'e2e-single')
+        self.assertEqual(jobs['e2e-single']['if'], 'inputs.full')
         for name in ('sandbox-spawner-arm64', 'e2e-native'):
             self.assertIn('&& inputs.full &&', jobs[name]['if'], name)
         for name, job in jobs.items():
-            if name not in ('plan', 'gate', 'sandbox-spawner', 'packed-install', 'e2e-single', 'composition-bin', *LIGHT_ONLY, *post_merge_only):
+            if name not in ('plan', 'gate', 'sandbox-spawner', 'packed-install', 'e2e-per-thread', 'composition-bin', *LIGHT_ONLY, *post_merge_only):
                 self.assertTrue(job['if'].startswith("needs.plan.outputs.mode == 'full'"), name)
         self.assertEqual(jobs['test-light']['needs'], COMPOSITION_NEEDS)
-        # 功能 PR 上 e2e-single 跟 test-light 同時跑，自己一格。
-        self.assertEqual(jobs['e2e-single']['needs'], 'plan')
-        self.assertNotIn('strategy', jobs['e2e-single'])
+        # 功能 PR 上 e2e-per-thread 跟 test-light 同時跑，自己一格。
+        self.assertEqual(jobs['e2e-per-thread']['needs'], 'plan')
+        self.assertNotIn('strategy', jobs['e2e-per-thread'])
         light = len(jobs['test-light']['strategy']['matrix']['include']) + 1
         post_merge = load(POST_MERGE)['jobs']
         native = post_merge['native-loop']['strategy']['matrix']['shard']
@@ -637,7 +644,8 @@ class PairLeafInterop(unittest.TestCase):
 
 
 class E2ePerThread(unittest.TestCase):
-    """真瀏覽器 e2e 用 per-thread 再跑一輪（#2341）：`NEXUS_E2E_PROCESS_MODEL` 沒設時 e2e 照 single 跑、照樣綠，所以 env 要釘。"""
+    """真瀏覽器 e2e 用出貨的 per-thread 加組合行程跑（#2341、#4326）：`NEXUS_E2E_PROCESS_MODEL` 沒設時 e2e 照 single 跑、照樣綠，
+    所以 env 要釘，瀏覽器測試之前也要先跑啟動檢查。"""
 
     def setUp(self) -> None:
         self.ci = load(CI)
@@ -645,11 +653,38 @@ class E2ePerThread(unittest.TestCase):
         self.steps = {s.get('name'): s for s in self.job['steps']}
 
     def test_runs_e2e_against_the_built_supervisor(self) -> None:
-        step = self.steps['真瀏覽器 e2e（per-thread）']
-        self.assertEqual(step['run'], 'pnpm --filter @nexus/web --fail-if-no-match run test:e2e')
-        self.assertEqual({k: step['env'].get(k) for k in SHIPPED_PER_THREAD_ENV}, SHIPPED_PER_THREAD_ENV)
+        step = self.steps[SHIPPED_E2E_STEP]
+        self.assertEqual(step['run'].splitlines(), SHIPPED_E2E_RUN)
+        self.assertEqual(step['env'], SHIPPED_PER_THREAD_ENV)
         uses = [s.get('uses') for s in self.job['steps']]
-        self.assertLess(uses.index('./.github/actions/sandbox-spawner'), list(self.steps).index('真瀏覽器 e2e（per-thread）'))
+        self.assertLess(uses.index('./.github/actions/native-release'), self.job['steps'].index(step))
+
+    def test_the_browser_suite_never_starts_after_a_red_startup_check(self) -> None:
+        run = self.steps[SHIPPED_E2E_STEP]['run']
+        for red, calls in (('test:e2e:startup', 1), ('test:e2e', 2), ('nothing', 2)):
+            with self.subTest(red=red), tempfile.TemporaryDirectory() as tmp:
+                fake = Path(tmp) / 'pnpm'
+                fake.write_text(f'#!/bin/sh\necho "$*" >> "{tmp}/calls"\ncase "$*" in *" {red}") exit 1;; esac\n')
+                fake.chmod(0o755)
+                # 沒寫 `shell` 的步驟，GitHub 用 `bash -e` 跑。
+                rc = subprocess.run(['bash', '-e', '-c', run], env={'PATH': f'{tmp}:{os.environ["PATH"]}'}).returncode
+                self.assertEqual(rc == 0, red == 'nothing')
+                self.assertEqual(len((Path(tmp) / 'calls').read_text().splitlines()), calls)
+
+    def test_startup_check_keeps_its_bad_samples(self) -> None:
+        scripts = json.loads((ROOT / 'web/package.json').read_text(encoding='utf-8'))['scripts']
+        self.assertEqual(scripts['test:e2e:startup'], 'vitest run --config vitest.e2e-startup.config.ts')
+        config = (ROOT / 'web/vitest.e2e-startup.config.ts').read_text(encoding='utf-8')
+        self.assertIn("include: ['e2e/shipped-processes.startup.ts'],", config)
+        # 篩掉測試的設定（例如 `testNamePattern`）會讓它一條都沒跑也綠。
+        body = config[config.index('  test: {'):]
+        self.assertEqual(re.findall(r'^    (\w+):', body, re.M), ['environment', 'include', 'globalSetup', 'testTimeout', 'execArgv'])
+        checks = (ROOT / 'web/e2e/shipped-processes.startup.ts').read_text(encoding='utf-8')
+        self.assertEqual(
+            re.findall(r"^test\('([^']+)'", checks, re.M),
+            ['這份環境起來的是 per-thread 加組合行程', '壞樣本：起來的是 single', '壞樣本：per-thread 但沒有組合行程', '壞樣本：一直沒有對話行程', '壞樣本：出貨的行程是別台 serve 的'],
+        )
+        self.assertIn("test('這份環境起來的是 per-thread 加組合行程', async () => {\n  expect(await missing()).toEqual([]);\n});\n", checks)
 
     def test_every_per_thread_step_runs_the_shipped_composition(self) -> None:
         per_thread = [s for s in self.job['steps'] if 'NEXUS_E2E_PROCESS_MODEL' in s.get('env', {})]
@@ -664,9 +699,189 @@ class E2ePerThread(unittest.TestCase):
         single = next(s for s in self.ci['jobs']['e2e-single']['steps'] if s.get('name') == '建置 lib 與 web')
         self.assertEqual(self.steps['建置 lib 與 web']['run'], single['run'])
 
-    def test_only_in_the_post_merge_run(self) -> None:
-        self.assertEqual(self.job['if'], 'inputs.full')
+    def test_runs_when_full_or_plan_hands_it_over(self) -> None:
+        self.assertEqual(self.job['if'], "inputs.full || needs.plan.outputs.e2e_job == 'true'")
         self.assertEqual(self.job['needs'], 'plan')
+
+    def test_only_the_representatives_are_conditional(self) -> None:
+        """gate 只看 job 的結果：某一步帶 `if` 被跳過，或帶 `continue-on-error` 紅了不算，job 照樣是 success，e2e 沒跑也放行。"""
+        self.assertNotIn('continue-on-error', self.job)
+        for step in self.job['steps']:
+            name = step.get('name') or step['uses']
+            with self.subTest(step=name):
+                self.assertNotIn('continue-on-error', step)
+                self.assertEqual(step.get('if'), 'inputs.full && !cancelled()' if name.startswith('per-thread 跑 ') else None)
+
+    def test_light_mode_runs_the_same_steps_in_plan(self) -> None:
+        """plan 裡跑的那一條：同樣的前置與指令，只差每一步帶同一個 `if`。"""
+        steps = self.ci['jobs']['plan']['steps']
+        condition = f"{LIGHT_IF} && steps.scope.outputs.e2e == 'true' && steps.scope.outputs.e2e_job != 'true'"
+        mine = [s for s in steps if s.get('if') == condition]
+        self.assertEqual(
+            [{k: v for k, v in s.items() if k != 'if'} for s in mine],
+            [{'uses': './.github/actions/native-release'}, self.steps['建置 lib 與 web'], self.steps[SHIPPED_E2E_STEP]],
+        )
+        names = [s.get('name') for s in steps]
+        self.assertLess(names.index('型別檢查、format、lint、測試'), steps.index(mine[0]))
+        self.assertFalse([s for s in steps if 'test:e2e' in str(s.get('run', '')) and s not in mine])
+
+
+class NativeRelease(unittest.TestCase):
+    """release 版原生執行檔（#4326）。鍵漏了會影響執行檔的檔，測到的就是 develop 的而不是這張 PR 的；存與取的路徑不一致，快取靜靜沒效。"""
+
+    BINARIES = ('nexus-sandbox-spawner', 'nexus-supervisor', 'nexus-host', 'nexus-composition')
+
+    def setUp(self) -> None:
+        self.steps = load(NATIVE_RELEASE)['runs']['steps']
+        self.restore = next(s for s in self.steps if s.get('id') == 'binaries')
+        self.build = next(s for s in self.steps if s.get('uses') == './.github/actions/sandbox-spawner')
+        self.save = next(s for s in self.steps if str(s.get('uses', '')).startswith('actions/cache/save@'))
+        self.check = next(s for s in self.steps if s.get('name') == '核對執行檔都在')
+
+    def test_only_an_exact_hit_counts(self) -> None:
+        self.assertTrue(self.restore['uses'].startswith('actions/cache/restore@'))
+        self.assertEqual(set(self.restore['with']), {'path', 'key'})
+        self.assertEqual(self.restore['if'], "inputs.cache == 'true'")
+
+    def test_key_covers_every_input_of_the_build(self) -> None:
+        key = self.restore['with']['key']
+        for part in ('runner.os', 'runner.arch', 'steps.image.outputs.version'):
+            self.assertIn('${{ ' + part + ' }}', key)
+        [hashed] = re.findall(r'hashFiles\(([^)]*)\)', key)
+        self.assertEqual(
+            re.findall(r"'([^']*)'", hashed),
+            [
+                f'{SPAWNER_CRATE}/**',
+                f'!{SPAWNER_CRATE}/target/**',
+                # cargo 從 crate 一路往上讀 `.cargo/config.toml`。
+                *((parent / '.cargo/**').as_posix() for parent in Path(SPAWNER_CRATE).parents),
+                '.github/actions/native-release/action.yml',
+                '.github/actions/sandbox-spawner/action.yml',
+                '.github/scripts/install-musl-debs.sh',
+            ],
+        )
+
+    def test_earlier_steps_cannot_change_the_key(self) -> None:
+        """plan 裡排在前面的步驟會寫 GITHUB_ENV（例如 RUSTUP_TOOLCHAIN），develop-cache.yml 沒有那些步驟；兩邊的鍵仍要一樣，不然永遠不命中。"""
+        steps = load(CI)['jobs']['plan']['steps']
+        before = steps[:next(i for i, s in enumerate(steps) if s.get('uses') == './.github/actions/native-release')]
+        scripts = [s.get('run', '') for s in before]
+        for step in before:
+            if str(step.get('uses', '')).startswith('./'):
+                scripts += [s.get('run', '') for s in load(ROOT / step['uses'] / 'action.yml')['runs']['steps']]
+        written = set(re.findall(r'echo "(\w+)=[^\n]*GITHUB_ENV', '\n'.join(scripts)))
+        self.assertIn('RUSTUP_TOOLCHAIN', written)
+
+        expressions = re.findall(r'\$\{\{ (.*?) \}\}', re.sub(r'hashFiles\([^)]*\)', 'hashFiles', self.restore['with']['key']))
+        self.assertEqual(expressions, ['runner.os', 'runner.arch', 'steps.image.outputs.version', 'hashFiles'])
+        image = next(s for s in self.steps if s.get('id') == 'image')
+
+        def version(**env: str) -> str:
+            with tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp) / 'out'
+                subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', image['run']], check=True,
+                               env={'PATH': os.environ['PATH'], 'GITHUB_OUTPUT': str(out), 'GITHUB_ENV': os.devnull, **env})
+                return out.read_text(encoding='utf-8')
+
+        self.assertEqual(version(ImageVersion='1'), 'version=1\n')
+        self.assertEqual(version(ImageVersion='1', **{name: 'x' for name in written}), 'version=1\n')
+
+    def test_the_build_sees_only_a_fixed_environment(self) -> None:
+        """鍵裡沒有環境變數，所以外面設的一個都不准進編譯：真的跑那一步，`cargo` 換成假的，把收到的環境印出來。"""
+        step = next(s for s in load(SPAWNER_ACTION)['runs']['steps'] if s.get('name') == '編譯')
+        self.assertNotIn('env', step)
+        cc = f'CC_{os.uname().machine}_unknown_linux_musl'
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / 'cargo'
+            fake.write_text(f'#!/bin/sh\n/usr/bin/env > "{tmp}/env"\necho "$@" > "{tmp}/args"\n')
+            fake.chmod(0o755)
+            outside = {name: 'outside' for name in ('RUSTFLAGS', 'RUSTUP_TOOLCHAIN', 'CARGO_INCREMENTAL', 'CARGO_HOME', 'CFLAGS', 'ANYTHING')}
+            env = {**outside, 'PATH': f'{tmp}:{os.environ["PATH"]}', 'HOME': tmp, cc: 'musl-gcc', 'SPAWNER_TARGET': 't'}
+            subprocess.run(['bash', '--noprofile', '--norc', '-e', '-o', 'pipefail', '-c', step['run']], env=env, check=True)
+            seen = dict(line.split('=', 1) for line in (Path(tmp) / 'env').read_text(encoding='utf-8').splitlines())
+            # shell 自己補的。
+            for name in ('PWD', 'SHLVL', '_', 'OLDPWD'):
+                seen.pop(name, None)
+            self.assertEqual(seen, {'PATH': env['PATH'], 'HOME': tmp, cc: 'musl-gcc'})
+            self.assertEqual((Path(tmp) / 'args').read_text(encoding='utf-8'), 'build --release --locked --workspace --target t\n')
+
+    def test_every_build_checks_its_inputs(self) -> None:
+        """鍵只看 crate 目錄，所以每次編完都要查執行檔有沒有用到外面的檔（test_check_native_inputs.py）。"""
+        steps = load(SPAWNER_ACTION)['runs']['steps']
+        names = [s.get('name') for s in steps]
+        at = names.index('核對只用到 crate 裡的檔')
+        self.assertLess(names.index('編譯'), at)
+        self.assertEqual(steps[at], {
+            'name': names[at], 'shell': 'bash',
+            'run': f'python3 .github/scripts/check_native_inputs.py {SPAWNER_CRATE} "$SPAWNER_TARGET"',
+        })
+        self.assertEqual(check_native_inputs.BINARIES, self.BINARIES)
+
+    def test_says_which_copy_it_used(self) -> None:
+        """「沒有編 Rust」的證據就是這一句。"""
+        step = next(s for s in self.steps if s.get('name') == '說明用的是哪一份')
+        self.assertNotIn('if', step)
+        self.assertEqual(step['env'], {'HIT': '${{ steps.binaries.outputs.cache-hit }}'})
+        for hit, said in (('true', 'develop 存的那一份'), ('false', '這一輪自己編的'), ('', '這一輪自己編的')):
+            with self.subTest(hit=hit), tempfile.TemporaryDirectory() as tmp:
+                summary = Path(tmp) / 'summary'
+                done = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', step['run']], check=True, capture_output=True, text=True,
+                                      env={'PATH': os.environ['PATH'], 'HIT': hit, 'GITHUB_STEP_SUMMARY': str(summary)})
+                self.assertIn(said, done.stdout)
+                self.assertEqual(summary.read_text(encoding='utf-8'), done.stdout)
+
+    def test_builds_whenever_there_is_no_hit(self) -> None:
+        self.assertEqual(self.build['if'], "steps.binaries.outputs.cache-hit != 'true'")
+        self.assertEqual(self.build['with'], {'test': 'false'})
+        self.assertLess(self.steps.index(self.restore), self.steps.index(self.build))
+        self.assertLess(self.steps.index(self.build), self.steps.index(self.check))
+        for step in self.steps:
+            self.assertNotIn('continue-on-error', step)
+
+    def test_fails_when_a_binary_is_missing(self) -> None:
+        self.assertNotIn('if', self.check)
+        for gone in (None, *self.BINARIES):
+            with self.subTest(gone=gone), tempfile.TemporaryDirectory() as tmp:
+                release = Path(tmp) / 'target/t/release'
+                release.mkdir(parents=True)
+                for name in self.BINARIES:
+                    if name != gone:
+                        (release / name).touch(0o755)
+                env = {'PATH': os.environ['PATH'], 'SPAWNER_TARGET': 't'}
+                rc = subprocess.run(['bash', '-e', '-c', self.check['run']], cwd=tmp, env=env, capture_output=True).returncode
+                self.assertEqual(rc == 0, gone is None)
+
+    def test_save_matches_restore_and_skips_the_gcc_fallback(self) -> None:
+        paths = self.restore['with']['path'].split()
+        self.assertEqual(paths, [f'{SPAWNER_CRATE}/target/*/release/{name}' for name in self.BINARIES])
+        self.assertEqual(self.save['with']['path'], self.restore['with']['path'])
+        self.assertEqual(self.save['with']['key'], '${{ steps.binaries.outputs.cache-primary-key }}')
+        self.assertEqual(
+            self.save['if'],
+            "inputs.save == 'true' && steps.binaries.outputs.cache-hit != 'true' && env.CC_x86_64_unknown_linux_musl == 'musl-gcc'",
+        )
+
+    def test_who_uses_it_and_how(self) -> None:
+        """只有 develop-cache.yml 存；完整一輪不讀快取，照樣當場編。"""
+        inputs = load(NATIVE_RELEASE)['inputs']
+        self.assertEqual((inputs['cache']['default'], inputs['save']['default']), ('true', 'false'))
+        users = {}
+        for path in sorted((ROOT / '.github/workflows').glob('*.yml')):
+            for name, job in load(path)['jobs'].items():
+                for step in job.get('steps', []):
+                    if step.get('uses') == './.github/actions/native-release':
+                        users[f'{path.name}:{name}'] = step.get('with', {})
+        self.assertEqual(
+            users,
+            {
+                'ci.yml:plan': {},
+                'ci.yml:e2e-per-thread': {'cache': "${{ inputs.full && 'false' || 'true' }}"},
+                'develop-cache.yml:cache': {'save': 'true'},
+            },
+        )
+        # 帶 `if` 或 `continue-on-error` 就可能悄悄停存，之後每張 PR 都當場編。
+        # 放最後：編不出來時，前面幾份已經存好。
+        self.assertEqual(load(DEVELOP_CACHE)['jobs']['cache']['steps'][-1], {'uses': './.github/actions/native-release', 'with': {'save': 'true'}})
 
 
 class E2eNative(unittest.TestCase):
@@ -1436,9 +1651,9 @@ class SandboxSpawner(unittest.TestCase):
         names = list(self.steps)
         self.assertLess(names.index('clippy'), names.index('編譯'))
 
-    def test_only_the_e2e_per_thread_job_skips_lint_and_tests(self) -> None:
-        """e2e (per-thread) 只要 release 的監督行程（#2809）：`test` 預設 'true'，略過的是 fmt、clippy 與兩步測試，編譯不略過、快取只還原不存；
-        只有那一個 job 帶 'false'，其餘用到 action 的 job（含發版）不帶，照舊跑測試。"""
+    def test_only_the_jobs_that_just_need_binaries_skip_lint_and_tests(self) -> None:
+        """只要 release 執行檔的（#2809）帶 `test: 'false'`：略過的是 fmt、clippy 與兩步測試，編譯不略過、快取只還原不存；
+        瀏覽器 e2e 經 native-release 用它（NativeRelease）。其餘用到 action 的 job（含發版）不帶，照舊跑測試。"""
         action = load(SPAWNER_ACTION)
         self.assertEqual(action['inputs']['test']['default'], 'true')
         skipped = sorted(s['name'] for s in action['runs']['steps'] if 'name' in s and "inputs.test == 'true'" in str(s.get('if', '')))
@@ -1460,9 +1675,8 @@ class SandboxSpawner(unittest.TestCase):
                         users[(path.name, name)] = step.get('with', {}).get('test', 'true')
         self.assertEqual(
             {key for key, value in users.items() if value != 'true'},
-            {('ci.yml', 'e2e-per-thread'), ('ci.yml', 'composition-bin'), ('post-merge.yml', 'native-composition-bin')},
+            {('ci.yml', 'composition-bin'), ('post-merge.yml', 'native-composition-bin')},
         )
-        self.assertEqual(users[('ci.yml', 'e2e-per-thread')], 'false')
 
     def test_bundle_keeps_the_exec_bit(self) -> None:
         """upload-artifact 不保留執行權限，所以先包成 tar。"""
@@ -1688,8 +1902,8 @@ class Mode(unittest.TestCase):
 
 
 class WebE2e(unittest.TestCase):
-    """真瀏覽器 e2e（#1602）在完整一輪與 plan 的 e2e_job 為 true 時跑：沒有 `if` 就進了 PR 的全跑，排到 build 前面就開不到 dist。
-    哪一種 PR 在哪裡跑見 E2ePlacement。
+    """single 行程模型的真瀏覽器 e2e（#1602）只在完整一輪跑：沒有 `if` 就進了 PR 的全跑，排到 build 前面就開不到 dist。
+    PR 上跑的是 per-thread（E2ePerThread），哪一種 PR 在哪裡跑見 E2ePlacement。
     它是跟 static 平行的獨立 job（#2517）：放進 static 就跟護欄依序跑，static 成了整輪最長的那一段。"""
 
     def setUp(self) -> None:
@@ -1697,8 +1911,8 @@ class WebE2e(unittest.TestCase):
         self.job = self.ci['jobs']['e2e-single']
         self.names = [step.get('name') for step in self.job['steps']]
 
-    def test_runs_when_full_or_plan_hands_it_over_after_build(self) -> None:
-        self.assertEqual(self.job['if'], "inputs.full || needs.plan.outputs.e2e_job == 'true'")
+    def test_runs_in_the_full_round_after_build(self) -> None:
+        self.assertEqual(self.job['if'], 'inputs.full')
         self.assertEqual(self.job['needs'], 'plan')
         e2e = self.job['steps'][self.names.index('真瀏覽器 e2e')]
         self.assertEqual(e2e['run'], 'pnpm --filter @nexus/web --fail-if-no-match run test:e2e')
@@ -1718,18 +1932,6 @@ class WebE2e(unittest.TestCase):
     def test_not_serialized_in_static(self) -> None:
         runs = [step.get('run', '') for step in self.ci['jobs']['static']['steps']]
         self.assertFalse(any('test:e2e' in run for run in runs))
-
-    def test_light_mode_runs_the_same_commands_when_plan_says_so(self) -> None:
-        steps = self.ci['jobs']['plan']['steps']
-        names = [step.get('name') for step in steps]
-        light = steps[names.index('真瀏覽器 e2e（single）')]
-        self.assertEqual(light['if'], f"{LIGHT_IF} && steps.scope.outputs.e2e == 'true' && steps.scope.outputs.e2e_job != 'true'")
-        self.assertNotIn('env', light)
-        single = self.job['steps']
-        expected = single[self.names.index('建置 lib 與 web')]['run'].split('\n')[:-1]
-        expected.append(single[self.names.index('真瀏覽器 e2e')]['run'])
-        self.assertEqual(light['run'].strip().split('\n'), expected)
-        self.assertLess(names.index('型別檢查、format、lint、測試'), names.index('真瀏覽器 e2e（single）'))
 
 
 def evaluate(expression: str, context: dict[str, object]) -> object:
@@ -1755,10 +1957,10 @@ def as_env(value: object) -> str:
 class E2ePlacement(unittest.TestCase):
     """真瀏覽器 e2e 在哪裡跑的真值表：拿 ci.yml 的 if 與輸出、plan_ci.py 的 light、gate 的 if 與判斷段實際算一輪。
 
-    該跑的 e2e-single 沒跑而 gate 照樣過，就是漏跑的 PR 合得進去；required check 的 skipped 算通過，所以 gate 不起 job 也算過。
+    該跑的 e2e-per-thread 沒跑而 gate 照樣過，就是漏跑的 PR 合得進去；required check 的 skipped 算通過，所以 gate 不起 job 也算過。
     """
 
-    # （哪一輪, 要跑 e2e, 分片, rust）→（e2e-single 跑不跑, plan 那一步跑不跑, gate 要 e2e-single 的結果）。
+    # （哪一輪, 要跑 e2e, 分片, rust）→（e2e-per-thread 跑不跑, plan 那一步跑不跑, gate 要 e2e-per-thread 的結果）。
     # 全跑沒有輕的範圍，e2e 與分片兩欄不該有影響。
     TABLE = {
         ('完整一輪', False, False, False): (True, False, 'success'),
@@ -1819,7 +2021,7 @@ class E2ePlacement(unittest.TestCase):
                     context[f'steps.scope.outputs.{key}'] = value
         for key, value in self.jobs['plan']['outputs'].items():
             context[f'needs.plan.outputs.{key}'] = as_env(evaluate(value, context))
-        return context, bool(evaluate(self.plan_steps['真瀏覽器 e2e（single）']['if'], context))
+        return context, bool(evaluate(self.plan_steps[SHIPPED_E2E_STEP]['if'], context))
 
     def run_jobs(self, context: dict[str, object], forced: dict[str, str]) -> dict[str, str]:
         """每個 job 的結果。`forced` 蓋掉算出來的；if 沒有狀態函式時，needs 有一個不是 success 就 skipped，同 GitHub。"""
@@ -1857,18 +2059,38 @@ class E2ePlacement(unittest.TestCase):
         self.assertEqual(set(self.TABLE), {(k, e, s, r) for k in ('完整一輪', '全跑', '輕的') for e in flags for s in flags for r in flags})
 
     def test_every_cell(self) -> None:
-        for cell, (single, in_plan, wanted) in self.TABLE.items():
+        for cell, (own_job, in_plan, wanted) in self.TABLE.items():
             context, step_runs = self.plan(*cell)
             results = self.run_jobs(context, {})
             with self.subTest(cell=cell):
-                self.assertEqual((results['e2e-single'] == 'success', step_runs), (single, in_plan))
+                self.assertEqual((results['e2e-per-thread'] == 'success', step_runs), (own_job, in_plan))
             for result in self.RESULTS:
-                with self.subTest(cell=cell, e2e_single=result):
-                    passed = self.gate_passes(context, {**results, 'e2e-single': result})
+                with self.subTest(cell=cell, e2e_per_thread=result):
+                    passed = self.gate_passes(context, {**results, 'e2e-per-thread': result})
                     self.assertEqual(passed, result == wanted)
 
+    def test_full_round_needs_every_kind(self) -> None:
+        """完整一輪三種照跑，少一種 gate 就紅；PR 上 single 與 native 都不跑。"""
+        for kind in ('完整一輪', '全跑', '輕的'):
+            context, _ = self.plan(kind, True, True, True)
+            results = self.run_jobs(context, {})
+            for name in ('e2e-single', 'e2e-native'):
+                wanted = 'success' if kind == '完整一輪' else 'skipped'
+                self.assertEqual(results[name], wanted)
+                for result in self.RESULTS:
+                    with self.subTest(kind=kind, job=name, result=result):
+                        self.assertEqual(self.gate_passes(context, {**results, name: result}), result == wanted)
+
+    def test_red_browser_tests_in_plan_block_the_gate(self) -> None:
+        """在 plan 裡跑的那一條紅了或被取消，plan 就不是 success，gate 要紅。"""
+        context, in_plan = self.plan('輕的', True, False, False)
+        self.assertTrue(in_plan)
+        for result in self.RESULTS:
+            with self.subTest(plan=result):
+                self.assertEqual(self.gate_passes(context, self.run_jobs(context, {'plan': result})), result == 'success')
+
     def test_gate_still_judges_when_every_job_was_skipped_by_mistake(self) -> None:
-        """該跑 e2e-single 的一輪連同分片整排 skipped：gate 不起 job 就算通過，所以 e2e_job 為 true 時一定要起。"""
+        """該跑 e2e-per-thread 的一輪連同分片整排 skipped：gate 不起 job 就算通過，所以 e2e_job 為 true 時一定要起。"""
         context, _ = self.plan('輕的', True, True, False)
         results = {name: 'skipped' for name in self.jobs if name not in ('plan', 'gate')} | {'plan': 'success'}
         self.assertFalse(self.gate_passes(context, results))
