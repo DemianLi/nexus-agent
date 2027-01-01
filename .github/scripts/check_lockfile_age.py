@@ -205,7 +205,7 @@ def report(
     lockfile: str, base: str, policy: Policy, checked: list[tuple[str, str]], findings: list[Finding], remedy: str
 ) -> int:
     if not checked and not findings:
-        print(f'{lockfile} 對 {base[:8]} 沒有新的 registry 版本，不用查。')
+        print(f'{lockfile} 對 {base[:8]} 沒有要查的新版本。')
         return 0
     print(f'查了 {len(checked)} 個新版本（門檻 {policy.minutes} 分鐘）：')
     for name, version in checked:

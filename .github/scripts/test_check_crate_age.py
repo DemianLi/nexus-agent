@@ -111,6 +111,12 @@ class Age(Repo):
         self.assertIn('edge@1.0.1：', out)
         self.assertNotIn('edge@1.0.0：', out)
 
+    def test_upgrade_of_a_crate_the_base_has(self) -> None:
+        answers = {'old': crate(v1_0_0=minutes_ago(9999), v1_0_1=minutes_ago(1))}
+        code, out = self.check({A: lock('old@1.0.1')}, answers)
+        self.assertEqual(code, 1)
+        self.assertIn('old@1.0.1：', out)
+
     def test_every_lockfile_is_read(self) -> None:
         # 第三份是 head 才有的：不用登記就納入。
         for path in (A, B, 'new/place/Cargo.lock', 'Cargo.lock'):
@@ -166,7 +172,7 @@ class Requests(Repo):
     def assert_silent(self, files: dict[str, str | None]) -> None:
         code, out = self.check(files)
         self.assertEqual((code, self.site.requests, self.slept), (0, [], []))
-        self.assertIn('不用查', out)
+        self.assertIn('沒有要查的新版本', out)
 
     def test_untouched_lockfiles(self) -> None:
         self.assert_silent({'README.md': 'x'})
@@ -199,8 +205,9 @@ class Exceptions(Repo):
         return json.dumps({'exceptions': [{'crate': crate_, 'reason': reason}]})
 
     def test_exact_version_is_let_through_without_a_request(self) -> None:
-        code, _ = self.check({A: lock('hot@1.0.0'), EXCEPTIONS: self.entry('hot@1.0.0')})
+        code, out = self.check({A: lock('hot@1.0.0'), EXCEPTIONS: self.entry('hot@1.0.0')})
         self.assertEqual((code, self.site.requests), (0, []))
+        self.assertIn('例外放行，不查：hot@1.0.0', out)
 
     def test_only_that_version(self) -> None:
         fresh = minutes_ago(1)
@@ -210,6 +217,7 @@ class Exceptions(Repo):
         )
         self.assertEqual(code, 1)
         self.assertNotIn('hot@1.0.0：', out)
+        self.assertNotIn('例外放行，不查：hot@1.0.1', out)
         self.assertIn('hot@1.0.1：', out)
         self.assertIn('hotter@1.0.0：', out)
 
@@ -239,10 +247,53 @@ class Exceptions(Repo):
         self.assertIn('::error::', err.getvalue())
 
 
+class Clock:
+    """站在 `check_crate_age.datetime` 的位置：現在是 `NOW`，本地時間是 UTC+8。"""
+
+    @staticmethod
+    def now(tz: timezone | None = None) -> datetime:
+        return NOW.astimezone(tz) if tz else (NOW + timedelta(hours=8)).replace(tzinfo=None)
+
+
+class Main(Repo):
+    """CI 跑的是 `main()`：base、現在的時間、結束碼都從那裡接進去。"""
+
+    def main(self) -> tuple[int, str]:
+        out = io.StringIO()
+        with (
+            mock.patch.object(check_crate_age, 'ROOT', self.root),
+            mock.patch.object(check_crate_age, 'datetime', Clock),
+            mock.patch.object(check_crate_age.time, 'sleep'),
+            mock.patch('urllib.request.urlopen', self.site),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(out),
+        ):
+            return check_crate_age.main(['x', self.base]), out.getvalue()
+
+    def test_age_decides_the_exit_code(self) -> None:
+        for minutes, expected in ((MINUTES - 1, 1), (MINUTES, 0)):
+            with self.subTest(minutes=minutes):
+                git(self.root, 'reset', '-q', '--hard', self.base)
+                commit(self.root, {A: lock('old@1.0.0', 'new@1.0.0')})
+                # 新版本不在最後一個 commit：base 接成 HEAD 或它的前一個都會漏掉。
+                commit(self.root, {'a': 'x'})
+                commit(self.root, {'b': 'x'})
+                self.site = FakeCratesIo({'new': crate(v1_0_0=minutes_ago(minutes))})
+                code, out = self.main()
+                self.assertEqual(code, expected, out)
+                self.assertEqual(self.site.names(), ['new'])
+
+    def test_broken_lockfile_is_red_and_named(self) -> None:
+        commit(self.root, {B: '<<<<<<< HEAD\n'})
+        self.site = FakeCratesIo({})
+        code, out = self.main()
+        self.assertEqual(code, 1)
+        self.assertIn(f'::error::{B} 不是合法的 TOML', out)
+
+
 class Script(unittest.TestCase):
     def test_exit_codes(self) -> None:
-        # 拿 HEAD 比自己：沒有新版本，不會連網。
-        for args, expected in (([], 2), (['HEAD', 'x'], 2), (['HEAD'], 0)):
+        for args, expected in (([], 2), (['HEAD', 'x'], 2)):
             with self.subTest(args=args):
                 done = subprocess.run([sys.executable, str(Path(check_crate_age.__file__)), *args], capture_output=True, text=True)
                 self.assertEqual(done.returncode, expected, done.stderr)
@@ -258,16 +309,16 @@ class Sources(unittest.TestCase):
             ('registry+https://example.com/index', set()),
         ):
             with self.subTest(source=source):
-                self.assertEqual(crates(lock('a@1.0.0', source=source)), expected)
+                self.assertEqual(crates(lock('a@1.0.0', source=source), A), expected)
 
     def test_lockfile_without_packages(self) -> None:
-        self.assertEqual(crates('version = 4\n'), set())
+        self.assertEqual(crates('version = 4\n', A), set())
 
     def test_this_repo(self) -> None:
         # 兩份都真的讀得到 crate，例外清單合格：格式變了會變成「什麼都沒查」的綠燈。
         for path in (A, B):
             with self.subTest(path=path):
-                self.assertGreater(len(crates((check_crate_age.ROOT / path).read_text(encoding='utf-8'))), 50)
+                self.assertGreater(len(crates((check_crate_age.ROOT / path).read_text(encoding='utf-8'), path)), 50)
         read_exceptions((check_crate_age.ROOT / EXCEPTIONS).read_text(encoding='utf-8'))
 
 

@@ -26,7 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
-from check_lockfile_age import _SEMVER_RE, ROOT, Policy, check_versions, git_show, read_policy, report
+from check_lockfile_age import _SEMVER_RE, ROOT, Policy, check_versions, excluded, git_show, read_policy, report
 
 EXCEPTIONS = '.github/crate-age-exceptions.json'
 API = 'https://crates.io/api/v1/crates/'
@@ -37,9 +37,13 @@ REQUEST_INTERVAL_SECONDS = 1
 CRATES_IO = frozenset({'registry+https://github.com/rust-lang/crates.io-index', 'sparse+https://index.crates.io/'})
 
 
-def crates(lock: str) -> set[tuple[str, str]]:
+def crates(lock: str, path: str) -> set[tuple[str, str]]:
     """一份 `Cargo.lock` 裡來自 crates.io 的每一個 `(name, version)`。"""
-    return {(p['name'], p['version']) for p in tomllib.loads(lock).get('package', []) if p.get('source') in CRATES_IO}
+    try:
+        packages = tomllib.loads(lock).get('package', [])
+    except tomllib.TOMLDecodeError as error:
+        raise ValueError(f'{path} 不是合法的 TOML：{error}') from error
+    return {(p['name'], p['version']) for p in packages if p.get('source') in CRATES_IO}
 
 
 def read_exceptions(text: str) -> frozenset[str]:
@@ -87,8 +91,11 @@ def lock_paths(root: Path, *args: str) -> list[str]:
 def run(root: Path, base: str, now: datetime, fetch: Callable[[str], dict]) -> int:
     minutes = read_policy((root / 'pnpm-workspace.yaml').read_text(encoding='utf-8')).minutes
     policy = Policy(minutes, read_exceptions((root / EXCEPTIONS).read_text(encoding='utf-8')))
-    before = {c for path in lock_paths(root, 'ls-tree', '-r', '--name-only', base) for c in crates(git_show(base, path, root))}
-    after = {c for path in lock_paths(root, 'ls-files') for c in crates((root / path).read_text(encoding='utf-8'))}
+    before = {c for path in lock_paths(root, 'ls-tree', '-r', '--name-only', base) for c in crates(git_show(base, path, root), f'{base[:8]} 的 {path}')}
+    after = {c for path in lock_paths(root, 'ls-files') for c in crates((root / path).read_text(encoding='utf-8'), path)}
+    for name, version in sorted(after - before):
+        if excluded(name, version, policy):
+            print(f'例外放行，不查：{name}@{version}（{EXCEPTIONS}）')
     checked, findings = check_versions(after - before, policy, now, fetch)
     remedy = f'等它發布滿 {minutes} 分鐘再更新 Cargo.lock；真的等不了，在 {EXCEPTIONS} 加精確版本並寫理由。'
     return report('Cargo.lock', base, policy, checked, findings, remedy)
