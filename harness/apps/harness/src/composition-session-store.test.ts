@@ -22,6 +22,7 @@ import { createWireClient } from '@nexus/wire';
 
 import {
   createCompositionSessionStore,
+  createSessionLogHandles,
   createSessionLogLink,
   LOG_CALLS_IN_FLIGHT,
   LOG_CHUNK_UNITS,
@@ -335,6 +336,48 @@ describe('寫入交給組合行程', () => {
     await wrote.close();
 
     expect(() => handOverSessionWriter({} as never)).toThrow(TypeError);
+  });
+
+  it('照會話 id 找把手：先把還沒送的送上橋、不等落盤；交不過去回 null，沒有的與關掉的回 undefined（#4764）', async () => {
+    let refuse = false;
+    const { link, methods } = fakeLink(({ method }) =>
+      refuse && method !== 'log_open' ? new Error('寫不進去') : null,
+    );
+    const handles = createSessionLogHandles();
+    const sessions = new SessionRegistry(ID);
+    const persistence = attachSessionPersistence(
+      sessions,
+      createCompositionSessionStore(local(), link, handles),
+      { windowMs: MAX_PERSISTENCE_WINDOW_MS, warn: (message) => warnings.push(message) },
+    );
+    expect(await handles.of('別份')).toBeUndefined();
+    // 這一份還沒寫過東西，沒有把手。
+    expect(await handles.of(ID)).toBeUndefined();
+    sessions.root.append('tool/call', { callId: 'c1', name: 'x', arguments: '{}' });
+    expect(methods()).toEqual([]);
+    expect(await handles.of(ID)).toBe(7);
+    expect(methods()).toEqual(['log_open', 'log_append']);
+
+    refuse = true;
+    sessions.root.append('tool/call', { callId: 'c2', name: 'x', arguments: '{}' });
+    await handles.of(ID);
+    sessions.root.append('tool/call', { callId: 'c3', name: 'x', arguments: '{}' });
+    expect(await handles.of(ID)).toBeNull();
+    expect(methods().filter((method) => method === 'log_flush')).toHaveLength(1);
+    expect(warnings.join()).toContain('會話日誌寫入被拒');
+
+    refuse = false;
+    expect(await handles.of(ID)).toBe(7);
+    await persistence.dispose();
+    expect(await handles.of(ID)).toBeUndefined();
+  });
+
+  it('同一個會話 id 重新打開後，舊的那一份才關掉：找到的還是新的', async () => {
+    const handles = createSessionLogHandles();
+    const forgetOld = handles.add(ID, () => Promise.resolve(1));
+    handles.add(ID, () => Promise.resolve(2));
+    forgetOld();
+    expect(await handles.of(ID)).toBe(2);
   });
 
   it('splitAtCodePoints 不超過上限、不拆代理對', () => {

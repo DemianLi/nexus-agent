@@ -131,6 +131,7 @@ export function toolCallOf(
             timeout: options.timeoutMs,
             ...(signal !== undefined && { signal }),
             ...(exec.callId !== '' && { callId: exec.callId }),
+            caller: { callId: exec.callId, threadId: exec.threadId, agent: exec.agent },
             toolDefinition: roundDefinition,
             ...(inBand && { allowInputRequired: true }),
           } as never,

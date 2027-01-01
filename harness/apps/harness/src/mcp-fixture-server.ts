@@ -87,18 +87,19 @@ server.registerTool(
 /**
  * 停止的驗收用：一支慢查詢與一份讀很慢的資源，量的是 **server 這一側有沒有收到取消**。只在設了 `FIXTURE_SLOW_LOG`
  * 時掛上（資源會讓這台多宣告 `resources` 能力）。被呼叫時往那個檔附加 `started`，請求的中止訊號舉起來（client 送了
- * `notifications/cancelled`）時附加 `cancelled` 並回，否則睡滿 {@link SLOW_QUERY_MS} 才回。
+ * `notifications/cancelled`）時附加 `cancelled` 並回，否則睡滿 {@link SLOW_QUERY_MS}（或 `FIXTURE_SLOW_MS`）才回。
  */
 export const SLOW_QUERY = 'slow_query';
 export const SLOW_REPORT_URI = 'slow://report';
 export const SLOW_QUERY_MS = 15_000;
 const SLOW_LOG = process.env['FIXTURE_SLOW_LOG'];
+const SLOW_MS = Number(process.env['FIXTURE_SLOW_MS'] ?? SLOW_QUERY_MS);
 
 /** 等到被取消或睡滿；被取消時記一行。 */
 async function slowly(signal: AbortSignal, log: string): Promise<void> {
   appendFileSync(log, 'started\n');
   const cancelled = await new Promise<boolean>((resolve) => {
-    const timer = setTimeout(() => resolve(false), SLOW_QUERY_MS);
+    const timer = setTimeout(() => resolve(false), SLOW_MS);
     signal.addEventListener(
       'abort',
       () => {

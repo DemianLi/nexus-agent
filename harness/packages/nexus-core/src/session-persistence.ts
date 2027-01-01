@@ -121,6 +121,7 @@ export class SessionPersistenceCoordinator {
       this.#schedule();
     });
     this.#schedule();
+    options.stored.attached?.(() => this.#deliver());
   }
 
   /** 還沒被後端接受的筆數。暫停期間它不會歸零——那正是「按序保留」的外顯。 */
@@ -159,9 +160,7 @@ export class SessionPersistenceCoordinator {
    * @throws 排空或後端的 flush 失敗。
    */
   async flush(): Promise<void> {
-    this.#cancelTimer();
-    // 排到停穩：`#drain` 每次只送出當下看得到的那一批，中途進來的下一圈再送。
-    while (this.#pending.length > 0) await this.#run();
+    await this.#deliver();
     const accepted = this.#accepted;
     await this.#stored.flush();
     this.#flushed = accepted;
@@ -220,6 +219,12 @@ export class SessionPersistenceCoordinator {
     this.#unsubscribe = undefined;
     this.#cancelTimer();
     return this.#stored.close();
+  }
+
+  /** 排到停穩：`#drain` 每次只送出當下看得到的那一批，中途進來的下一圈再送。 */
+  async #deliver(): Promise<void> {
+    this.#cancelTimer();
+    while (this.#pending.length > 0) await this.#run();
   }
 
   /** 開窗。**第一顆開，後續的加入但不重置截止時間**（dsh 同條）。暫停期間不開。 */

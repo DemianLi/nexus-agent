@@ -18,7 +18,7 @@ import type { HostCaller } from '@nexus/plugin-mcp';
 
 import { APPROVAL_CALLS_IN_FLIGHT } from './composition-approval.js';
 import { createCompositionMcpLink } from './composition-mcp-bridge.js';
-import { createSessionLogLink } from './composition-session-store.js';
+import { createSessionLogHandles, createSessionLogLink } from './composition-session-store.js';
 import { ConversationControl } from './conversation-control.js';
 import { connectHost, createConversationHostBridge, parseHostSocketArg } from './host-client.js';
 import { createKernelLeaf } from './kernel-leaf-host.js';
@@ -102,7 +102,8 @@ async function main(): Promise<void> {
     const { hostSocket, rest: serveArgv } = parseHostSocketArg(rest);
     const auth = await openPeerSocketAuth(socketPath);
     const hostBridge = createConversationHostBridge(hostSocket);
-    const mcp = kernel === undefined ? undefined : createCompositionMcpLink();
+    const logHandles = createSessionLogHandles();
+    const mcp = kernel === undefined ? undefined : createCompositionMcpLink(logHandles);
     const serveHostBridge = lateMounting(
       mcp === undefined ? hostBridge?.bridge : mcp.bridge(hostBridge?.bridge ?? ABSENT_HOST_BRIDGE),
     );
@@ -122,7 +123,7 @@ async function main(): Promise<void> {
         onTurn: (threadId, phase) => bound.control?.turn(threadId, phase),
         ...(serveHostBridge !== undefined && { hostBridge: serveHostBridge }),
         ...(kernel !== undefined && { kernel }),
-        ...(sessionLog !== undefined && { sessionLog }),
+        ...(sessionLog !== undefined && { sessionLog, logHandles }),
         ...(pairSocketPath !== undefined && { approval: openApproval }),
         requestGate: (warn) => (gate.current = new SupervisorRequestGate(warn)),
       },
