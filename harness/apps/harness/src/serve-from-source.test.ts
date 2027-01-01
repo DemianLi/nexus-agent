@@ -30,7 +30,17 @@ function tree(cargo: string | undefined): { root: string; env: NodeJS.ProcessEnv
 }
 
 const names = NATIVE_BINARIES.map(({ path }) => path.slice('native/'.length));
-const fakeBuild = `/bin/mkdir -p target/debug; for name in ${names.join(' ')}; do echo built > target/debug/$name; done`;
+/** 假的 `cargo build`：把執行檔寫進 `dir`、照 `--message-format=json` 回報。只認 `build`。 */
+const fakeCargo = (dir: string, built = names): string =>
+  [
+    '[ "$1" = build ] || exit 0',
+    `/bin/mkdir -p ${dir}`,
+    ...built.map(
+      (name) =>
+        `echo ${name}-in-${dir} > ${dir}/${name}; echo "{\\"reason\\":\\"compiler-artifact\\",\\"executable\\":\\"$PWD/${dir}/${name}\\"}"`,
+    ),
+  ].join('\n');
+const fakeBuild = fakeCargo('target/debug');
 
 describe('原始碼目錄的 serve', () => {
   it('原始碼樹沒有原生執行檔時，啟動指令先編譯，不退回 single', async () => {
@@ -46,8 +56,39 @@ describe('原始碼目錄的 serve', () => {
 
     expect(start).toHaveBeenCalledOnce();
     for (const name of names) {
-      expect(readFileSync(join(root, 'harness/native', name), 'utf8')).toBe('built\n');
+      expect(readFileSync(join(root, 'harness/native', name), 'utf8')).toBe(
+        `${name}-in-target/debug\n`,
+      );
     }
+  });
+
+  it('執行檔的位置照 cargo 回報的，不拿 target/debug 裡的舊檔', async () => {
+    const { root, env } = tree(fakeCargo('target/some-triple/debug'));
+    const stale = join(root, 'harness/native/sandbox-spawner/target/debug');
+    mkdirSync(stale, { recursive: true });
+    for (const name of names) writeFileSync(join(stale, name), 'stale');
+
+    await serveFromSource([], async () => {}, { root, env });
+
+    for (const name of names) {
+      expect(readFileSync(join(root, 'harness/native', name), 'utf8')).toBe(
+        `${name}-in-target/some-triple/debug\n`,
+      );
+    }
+  });
+
+  it('cargo 沒回報某一支：停下、指名它', async () => {
+    const { root, env } = tree(fakeCargo('target/debug', names.slice(1)));
+    const start = vi.fn(async () => {});
+    await expect(serveFromSource([], start, { root, env })).rejects.toThrow(names[0]);
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('編完起的是出貨的 serveMain，不是行程內的入口', () => {
+    const source = readFileSync(join(ROOT, 'harness/scripts/serve-from-source.ts'), 'utf8');
+    expect(source).toContain('await serveMain();');
+    expect(source).not.toContain('serve-in-process');
+    expect(source).not.toContain('serveInProcessMain');
   });
 
   it('編譯失敗：停下、講原因與安裝方法，不起 serve', async () => {

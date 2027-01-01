@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | `idleEvictAfterMs` | 7,200,000（2 小時） | 兩種都有 | 對話閒置多久就收掉。0 是不收 |
 | `sessionLogBudgetMiB` | 沒寫，自動算 | 兩種都有，CLI 也用 | 會話日誌合計最多幾 MiB。0 是不限 |
-| `maxThreads` | 500 | 行程內的單一 server（測試用，出貨的 `serve` 不用） | 同時最多幾條對話，至少 1 |
+| `maxThreads` | 500 | macOS 原生的 `serve`（開發用，所有對話一個行程） | 同時最多幾條對話，至少 1 |
 | `maxProcesses` | 沒寫，照記憶體算 | `per-thread` | 同時最多幾個對話行程，含預熱的 |
 | `warmProcesses` | 沒寫，1 個 | `per-thread` | 預熱幾個行程，算在 `maxProcesses` 裡。0 是不預熱，新對話的第一句會慢一點 |
 | `readOnlyIdleEvictAfterMs` | 沒寫，5 分鐘 | `per-thread` | 只打開來看的對話，閒置多久就收掉。0 是不照時間收 |

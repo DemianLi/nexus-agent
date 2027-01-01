@@ -10,7 +10,7 @@
  *    產物裡也要留著自己的那一個（[#2657](https://github.com/DemianLi/nexus-agent/issues/2657)）：入口被另一個入口 import 時，打包把它的本體搬進
  *    共用 chunk，入口檔只剩一行 re-export，guard 在 chunk 裡永遠是 false，起起來什麼都不印、以 0 結束。這一條只查檔與 guard，不起行程；
  *    照產物真的起 per-thread 是 `verify-packed-install` 的步驟 7，只在 Linux 跑；
- * 4. **真的把出貨的 `nexus-serve --port 0` 起起來**（per-thread，只在 Linux；`harness/native/` 沒有原生執行檔就先編）（卡上驗收 1「起得來，印出網址」）：`--version` 在載入設定與插件之前就返回了，
+ * 4. **真的把出貨的 `nexus-serve --port 0` 起起來**（per-thread，只在 Linux；先編原生執行檔）（卡上驗收 1「起得來，印出網址」）：`--version` 在載入設定與插件之前就返回了，
  *    `#settings/*`、插件裸名解析到 `lib`、`cordis.yml` 與 web dist 的相對路徑都量不到。這一條經符號連結、用假 key 與放在 `/var/tmp` 的暫存 home
  *    （不放 `os.tmpdir()`：那裡有暫存目錄規則會干擾），等印出網址與插件清單、統計表的 worker 建好表（`turn-stats-probe.ts`），送 `SIGTERM`，要 exit 0；有逾時上限，暫存目錄一律收掉。
  *
@@ -36,8 +36,6 @@ import { servePid, signalServe, spawnServe } from '../apps/harness/src/spawn-ser
 import { statsLogProblems, turnStatsProblems } from './turn-stats-probe.js';
 import { buildNative } from './serve-from-source.js';
 import { ROOT } from './workspace-packages.js';
-
-const SUPERVISOR_PATH_IN_SOURCE = 'harness/native/nexus-supervisor';
 
 const HARNESS = join(ROOT, 'harness/apps/harness');
 const manifest = JSON.parse(readFileSync(join(HARNESS, 'package.json'), 'utf8')) as {
@@ -195,7 +193,8 @@ async function entryGuardProblems(): Promise<string[]> {
 failures.push(...(await entryGuardProblems()));
 // per-thread 只在 Linux 起得來。CI 這一步沒有編好的原生執行檔，這裡自己編。
 if (process.platform === 'linux') {
-  if (!existsSync(join(ROOT, SUPERVISOR_PATH_IN_SOURCE))) buildNative();
+  // 一律編：有上次留下的舊執行檔時，驗的才不是舊的。
+  buildNative();
   failures.push(...(await smokeServe()));
 } else {
   console.log(

@@ -172,7 +172,6 @@ stdio server 印到標準錯誤的字，平常不進日誌。連不上或自己�
 
 | 哪一種 | 記在哪裡 |
 | --- | --- |
-| macOS 原生的 `serve`（開發用） | 伺服器日誌的 `mcp`，等級是 error |
 | `per-thread` 的 serve | 開頭是 `nexus-host: mcp 錯誤` 的行 |
 | CLI | 標準錯誤，等級是 warn |
 

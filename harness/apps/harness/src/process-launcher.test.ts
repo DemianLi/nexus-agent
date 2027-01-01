@@ -11,6 +11,7 @@ import {
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
@@ -26,6 +27,7 @@ import {
   HOST_PLUGINS_FILE,
   isPrintOnly,
   launchProcessModel,
+  rowProblem,
   modelRequestLimit,
   pdeathsigHazards,
   processModelSetting,
@@ -40,6 +42,7 @@ import {
 import { writeMcpApprovalFile } from './host-mcp-servers.js';
 import { KERNEL_TREE_FILE, kernelTreeDocument } from './kernel-tree.js';
 import { composeDefaultEntries } from './plugin-config.js';
+import { spawnServe, stopServe } from './spawn-serve.js';
 import { seedHomePatch } from './plugin-journal.fixture.js';
 import { PROCESS_MODEL_ENTRY_NAME } from './settings/process-model.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
@@ -692,6 +695,46 @@ describe('resolveProcessModel', () => {
       else expect(resolve, platform).toThrow(cell.error);
     }
   });
+
+  it('清單上沒有那一列：不放行', () => {
+    expect(rowProblem([])).toContain('清單上沒有');
+  });
+
+  it('別的欄位寫錯：訊息指名那一欄', async () => {
+    const argv = [
+      '--patch',
+      await patchFile('- id: process-model\n  config:\n    startTimeoutMs: -3\n'),
+    ];
+    expect(() => resolveProcessModel({ ...base, argv, flag: undefined })).toThrow('startTimeoutMs');
+  });
+
+  it('出貨的 serve 拒絕之後不起任何 server', async () => {
+    const dir = temps.tempDir('process-launcher-refuse-');
+    const child = spawnServe(
+      [
+        '--import',
+        'tsx',
+        fileURLToPath(new URL('./serve.ts', import.meta.url)),
+        '--port',
+        '0',
+        '--process-model',
+        'single',
+      ],
+      {
+        cwd: fileURLToPath(new URL('..', import.meta.url)),
+        env: { ...process.env, NEXUS_AGENT_HOME: dir },
+      },
+    );
+    let output = '';
+    child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
+    child.stderr.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
+    const timer = setTimeout(() => void stopServe(child), 30_000);
+    const code = await new Promise<number | null>((resolve) => child.once('close', resolve));
+    clearTimeout(timer);
+    expect(output).not.toContain('nexus-agent 在');
+    expect(output).toContain('已經沒有 single');
+    expect(code).toBe(1);
+  }, 45_000);
 
   it('疊層失敗：不論旗標有沒有給都拋', async () => {
     const argv = ['--patch', await patchFile('- id: [\n')];

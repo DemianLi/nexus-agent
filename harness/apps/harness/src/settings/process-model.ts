@@ -4,7 +4,7 @@
  * 形狀與載體同 [`./thread-title.ts`](./thread-title.ts) 的檔頭。這一顆自己的四件事：
  *
  * 1. **`mode`**：`per-thread` 是監督行程起一個前台、每條 thread 一個對話行程；`single` 是行程內的單一 server，
- *    出貨的 `serve` 拒絕它（見 `process-launcher.ts`）。預設 `per-thread`，`--process-model` 旗標蓋過這一格。`per-thread` 只在 Linux 起得來；沒給旗標時 macOS 與其他平台怎麼走見 `process-launcher.ts` 的
+ *    出貨的 `serve` 拒絕它（見 `process-launcher.ts`）。預設 `per-thread`，`--process-model per-thread` 不改這一格的判斷，寫 `single` 照樣拒絕。`per-thread` 只在 Linux 起得來；沒給旗標時 macOS 與其他平台怎麼走見 `process-launcher.ts` 的
  *    `resolveProcessModel`。
  * 2. **`supervisorBinary`**：監督行程執行檔的絕對路徑。省略就從 harness 的位置往上找產物裡的 `native/nexus-supervisor`，
  *    同 spawner 的找法（`native-binary.ts` 的 `findNativeBinary`）：原始碼樹裡要放 `harness/native/`，repo 根或更上層的舊位置報錯。

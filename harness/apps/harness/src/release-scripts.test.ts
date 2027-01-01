@@ -421,6 +421,11 @@ describe('產物樹的內容檢查', () => {
 
   it.each<[string, () => void, RegExp]>([
     ['缺戳記', () => rmSync(join(root, 'build-stamp.json')), /build-stamp\.json/u],
+    [
+      '帶著只給測試的入口',
+      () => writeFileSync(join(root, 'lib/serve-in-process.js'), ''),
+      /lib\/serve-in-process\.js 只給測試的入口/u,
+    ],
     ['缺 LICENSE', () => rmSync(join(root, 'LICENSE')), /^LICENSE 產物缺這個檔/mu],
     [
       '缺第三方授權清單',

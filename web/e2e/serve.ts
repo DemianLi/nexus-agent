@@ -69,7 +69,10 @@ export interface E2eAccounts {
 
 /** 起的是哪兩支腳本、等網址多久。 */
 export interface E2eEntry {
+  /** per-thread 起的那一支。 */
   readonly serve: string;
+  /** 沒設 `NEXUS_E2E_PROCESS_MODEL` 時起的行程內入口。 */
+  readonly serveInProcess: string;
   readonly accountCli: string;
   readonly startTimeoutMs: number;
 }
@@ -77,6 +80,7 @@ export interface E2eEntry {
 /** {@link startE2eServe} 用的那一組；這支工具自己的測試換掉其中幾項。 */
 export const SHIPPED_ENTRY: E2eEntry = {
   serve: SERVE,
+  serveInProcess: SERVE_IN_PROCESS,
   accountCli: ACCOUNT_CLI,
   startTimeoutMs: 60_000,
 };
@@ -160,7 +164,10 @@ export function e2eServeInvocation(options: {
   readonly patchPath: string;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly liveBaseUrl?: string | undefined;
+  /** 兩支入口；省略是出貨的 {@link SHIPPED_ENTRY}。 */
+  readonly entry?: Pick<E2eEntry, 'serve' | 'serveInProcess'>;
 }): E2eServeInvocation {
+  const entry = options.entry ?? SHIPPED_ENTRY;
   const loop = options.env.NEXUS_E2E_AGENT_LOOP ?? '';
   if (loop !== '' && loop !== 'langgraph' && loop !== 'native') {
     throw new Error(
@@ -168,7 +175,7 @@ export function e2eServeInvocation(options: {
     );
   }
   const base = [
-    SERVE,
+    entry.serve,
     '--port',
     '0',
     '--patch',
@@ -189,7 +196,7 @@ export function e2eServeInvocation(options: {
   }
   if (model === '') {
     return {
-      args: [SERVE_IN_PROCESS, ...base.slice(1)],
+      args: [entry.serveInProcess, ...base.slice(1)],
       patch: rows,
       createHome: options.prepareHome,
     };
@@ -290,7 +297,8 @@ export async function startE2eServeFrom(
   }
   const patch = join(dir, 'script.patch.yml');
   const invoke = (script: readonly ScriptTurn[]): E2eServeInvocation => {
-    const built = e2eServeInvocation({
+    return e2eServeInvocation({
+      entry,
       turns: script,
       extraRows,
       prepareHome: prepareHome !== undefined,
@@ -298,9 +306,6 @@ export async function startE2eServeFrom(
       env: process.env,
       liveBaseUrl,
     });
-    // 第一個是 serve 入口；呼叫方換掉出貨那一支時照換，測試入口也換成同一支。
-    const args = built.args.with(0, entry.serve);
-    return { ...built, args };
   };
   let invocation: E2eServeInvocation;
   try {

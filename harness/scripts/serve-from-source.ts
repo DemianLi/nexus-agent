@@ -8,7 +8,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, renameSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import { isPrintOnly } from '../apps/harness/src/process-launcher.js';
 import { ROOT } from './workspace-packages.js';
@@ -33,30 +33,50 @@ export function buildNative(options: BuildNativeOptions = {}): void {
   const root = options.root ?? ROOT;
   const env = options.env ?? process.env;
   const crate = join(root, 'harness/native/sandbox-spawner');
-  // `--target-dir` 明講：外面設了 `CARGO_TARGET_DIR` 時下面照樣找得到。
-  const target = join(crate, 'target');
-  const built = spawnSync('cargo', ['build', '--locked', '--workspace', '--target-dir', target], {
-    cwd: crate,
-    env,
-    stdio: 'inherit',
-  });
+  // 執行檔的位置照 cargo 自己回報的：`CARGO_TARGET_DIR`、`CARGO_BUILD_TARGET` 與設定檔的 `build.target` 都會換目錄，
+  // 猜路徑會拿到上一次留下的舊檔。
+  const built = spawnSync(
+    'cargo',
+    ['build', '--locked', '--workspace', '--message-format=json-render-diagnostics'],
+    { cwd: crate, env, stdio: ['inherit', 'pipe', 'inherit'], maxBuffer: 256 * 1024 * 1024 },
+  );
   if (built.error !== undefined) {
-    throw new Error(`起不了 serve：找不到 cargo（${built.error.message}）。${INSTALL_HINT}`);
+    throw new Error(
+      `起不了 serve：cargo 跑不起來（找不到 cargo？${built.error.message}）。${INSTALL_HINT}`,
+    );
   }
   if (built.status !== 0) {
     throw new Error(
       `起不了 serve：原生執行檔編不起來（cargo build 結束碼 ${String(built.status)}，原因在上面）。${INSTALL_HINT}`,
     );
   }
+  const executables = builtExecutables(built.stdout.toString('utf8'));
   const native = join(root, 'harness/native');
   mkdirSync(native, { recursive: true });
   for (const { path } of NATIVE_BINARIES) {
     const name = path.slice('native/'.length);
+    const from = executables.get(name);
+    if (from === undefined) {
+      throw new Error(`起不了 serve：cargo build 成功了，但沒回報 ${name} 這支執行檔`);
+    }
     // 先寫旁邊再改名：上一台 serve 還在跑同一支時，直接覆寫會 ETXTBSY。
     const next = join(native, `${name}.new`);
-    copyFileSync(join(target, 'debug', name), next);
+    copyFileSync(from, next);
     renameSync(next, join(native, name));
   }
+}
+
+/** `--message-format=json` 的輸出裡，每支執行檔名對到它的路徑。 */
+function builtExecutables(output: string): Map<string, string> {
+  const found = new Map<string, string>();
+  for (const line of output.split('\n')) {
+    if (!line.startsWith('{')) continue;
+    const message = JSON.parse(line) as { reason?: string; executable?: string | null };
+    if (message.reason === 'compiler-artifact' && typeof message.executable === 'string') {
+      found.set(basename(message.executable), message.executable);
+    }
+  }
+  return found;
 }
 
 /** 編好（只印東西的旗標除外）再交給 `start`。 */

@@ -144,3 +144,17 @@ describe('紀錄裡留著舊的 disable，那一列後來關不掉（#1619）', 
     expect(error.message).not.toContain(FIX);
   });
 });
+
+describe('process-model 寫了 serve 起不來的樣子：照收，當場警告（#4325）', () => {
+  it.each([
+    ['停用', { op: 'disable' as const, id: 'process-model' }],
+    [
+      'mode: single',
+      { op: 'config-set' as const, id: 'process-model', config: { mode: 'single' } },
+    ],
+  ])('%s', async (_name, change) => {
+    const dir = temps.tempDir('nexus-process-model-', { mode: 0o700 });
+    const result = await changePlugin(change, { env: { [HARNESS_HOME_ENV]: dir } });
+    expect(result.warnings.join('\n')).toContain('serve 下次啟動會起不來');
+  });
+});

@@ -227,7 +227,12 @@ export function processModelSetting(entries: readonly ConfigEntry[]): ProcessMod
   const parsed = processModelConfigSchema.safeParse(found?.config ?? {});
   if (!parsed.success) {
     throw new Error(
-      `${PROCESS_MODEL_ENTRY_NAME}${found?.id === undefined ? '' : `（id: ${found.id}）`}的設定不合：${parsed.error.issues.map((issue) => issue.message).join('；')}`,
+      `${PROCESS_MODEL_ENTRY_NAME}${found?.id === undefined ? '' : `（id: ${found.id}）`}的設定不合：${parsed.error.issues
+        .map(
+          (issue) =>
+            `${issue.path.join('.')} ${issue.path[0] === 'mode' ? '只收 per-thread' : issue.message}`,
+        )
+        .join('；')}`,
     );
   }
   return parsed.data;
@@ -625,8 +630,8 @@ function processModelRowSource(context: LaunchContext): string {
   return `--patch 給的檔（${patches.join('、')}）`;
 }
 
-/** 那一列為什麼起不了 `serve`；沒問題回 `undefined`。 */
-function rowProblem(entries: readonly ConfigEntry[]): string | undefined {
+/** 疊完的清單上那一列為什麼起不了 `serve`；沒問題回 `undefined`。 */
+export function rowProblem(entries: readonly ConfigEntry[]): string | undefined {
   const row = entries.find((entry) => entry.name === PROCESS_MODEL_ENTRY_NAME);
   if (row === undefined) return `清單上沒有 ${PROCESS_MODEL_ENTRY_NAME} 那一列`;
   if (row.disabled === true) return `${PROCESS_MODEL_ENTRY_NAME} 那一列被停用`;
@@ -676,7 +681,7 @@ export function resolveProcessModel(context: LaunchContext): {
   const problem = rowProblem(entries);
   if (problem !== undefined) {
     throw new Error(
-      `${SINGLE_REMOVED}，也不退回別的模式：${problem}。改 ${processModelRowSource(context)}：mode 寫成 per-thread、拿掉 disabled，或拿掉那一層的覆寫`,
+      `serve 起不來，也不退回別的模式：${problem}。改 ${processModelRowSource(context)}：改掉上面指的那一欄，或拿掉那一層的覆寫（沒有 single 行程模型，mode 只收 per-thread）`,
     );
   }
   const setting = processModelSetting(entries);
