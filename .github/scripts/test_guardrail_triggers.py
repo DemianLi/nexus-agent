@@ -29,6 +29,8 @@ EXPECTED = load(ROOT / '.github/scripts/fixtures/guardrail_steps.yml')
 CRATE = 'harness/native/sandbox-spawner/'
 SPAWNER_TS_STEP = '真的 spawner 跑整合測試'
 DETECT_STEP = '有沒有改到護欄規範'
+CARGO_DENY = '.github/scripts/check_cargo_deny.py'
+CARGO_DENY_DETECT_STEP = '有沒有改到 Rust 相依'
 
 TRIGGER_KEYS = {'guardrail': str, 'path': str, 'feature_pr': bool, 'full': bool, 'job': str, 'test': str, 'note': str}
 TEST_FILE_RE = re.compile(r'\.test\.tsx?$|/tests/\w+\.rs$|/(test|check)_\w+\.py$')
@@ -40,7 +42,7 @@ SPAWNER_TS_RUN = next(s['run'] for s in EXPECTED['jobs']['sandbox-spawner']['ste
 SPAWNER_TS = '|'.join(re.findall(r' src/([\w-]+)\.integration', SPAWNER_TS_RUN))
 # `fixtures/guardrail_steps.yml` 裡那幾步跑得到的測試。別的 job 選到 spawner 那幾組也會略過（`spawner-suites.setup.ts`）。
 COVERS = {
-    'plan': r'tools/standard-check/tests/\w+\.rs|\.github/scripts/check_docs_layout\.py',
+    'plan': r'tools/standard-check/tests/\w+\.rs|\.github/scripts/(check_docs_layout|check_cargo_deny)\.py',
     'static': r'\.github/scripts/test_\w+\.py',
     'test-packages': r'harness/packages/[^/]+/.*\.test\.tsx?',
     'test-harness': rf'harness/apps/harness/(?!src/({SPAWNER_TS})\.integration).*\.test\.tsx?',
@@ -161,9 +163,9 @@ def light_scope(path: str) -> tuple[frozenset[str], bool]:
     return frozenset(f'{d}/{f}' for d, files in tests.items() for f in files), bool(plan_ci.split_tests(tests))
 
 
-def standard_check_detects(path: str) -> bool:
-    """真的跑那一步：它除了樣式，還拿模型引用的檔去比。"""
-    detect = next(s for s in EXPECTED['jobs']['plan']['steps'] if s.get('name') == DETECT_STEP)
+def detects(step: str, path: str) -> bool:
+    """真的跑 plan 裡那個偵測步驟：護欄規範那一步除了樣式，還拿模型引用的檔去比。"""
+    detect = next(s for s in EXPECTED['jobs']['plan']['steps'] if s.get('name') == step)
     with tempfile.TemporaryDirectory() as name:
         tmp = Path(name)
         (tmp / 'changed.txt').write_text(f'{path}\n', encoding='utf-8')
@@ -173,14 +175,17 @@ def standard_check_detects(path: str) -> bool:
         return (tmp / 'out').read_text(encoding='utf-8') == 'changed=true\n'
 
 
-def runs(flow: Workflow, row: dict, outputs: dict[str, str]) -> bool:
+def runs(flow: Workflow, row: dict, outputs: dict[str, str], full: bool) -> bool:
     job, test, light = row['job'], row['test'], outputs['mode'] == 'light'
     if not re.fullmatch(COVERS.get(job, '(?!)'), test):
         raise Unreadable(f'{job} 跑不到這支測試')
     selected, sharded = light_scope(row['path']) if light else (frozenset(), False)
     values = {f'needs.plan.outputs.{k}': v for k, v in {**outputs, 'sharded': str(sharded).lower()}.items()}
     if test.startswith('tools/standard-check/'):
-        return not light or standard_check_detects(row['path'])
+        return not light or detects(DETECT_STEP, row['path'])
+    if test == CARGO_DENY:
+        # 完整一輪不看異動，功能 PR 的兩種模式都看。
+        return full or detects(CARGO_DENY_DETECT_STEP, row['path'])
     if job == 'plan':
         return True
     if not light or job == 'sandbox-spawner':
@@ -204,7 +209,7 @@ def row_problems(flow: Workflow, row: dict) -> list[str]:
         ('full', plan_ci.plan([row['path']], 'workflow_dispatch', '', force_full=True)),
     ):
         try:
-            actual = runs(flow, row, outputs)
+            actual = runs(flow, row, outputs, claim == 'full')
         except Unreadable as error:
             found.append(f'{where}：{claim} 算不出來：{error}')
             continue
@@ -288,6 +293,8 @@ class BadWorkflow(BadSample):
         ('plan', '決定模式與範圍'),
         ('plan', DETECT_STEP),
         ('plan', '護欄規範'),
+        ('plan', CARGO_DENY_DETECT_STEP),
+        ('plan', 'Rust 相依的授權、來源與禁用清單'),
         ('plan', 'CI 腳本的測試'),
         ('plan', '決定輕的範圍'),
         ('plan', '型別檢查、format、lint、測試'),
@@ -626,7 +633,7 @@ class LightTests(unittest.TestCase):
             (set(), False, REAL, False),
         ):
             with self.subTest(tests=tests, sharded=sharded), mock.patch(f'{__name__}.light_scope', return_value=(tests, sharded)):
-                self.assertEqual(runs(flow, row, outputs), expected)
+                self.assertEqual(runs(flow, row, outputs, full=False), expected)
 
     def test_scope_says_whether_it_is_sharded(self) -> None:
         for tests, sharded in (({'harness/packages/a': ['b.test.ts']}, False), ({'harness/apps/harness': ['b.test.ts']}, True)):
@@ -644,7 +651,31 @@ class StandardCheckDetects(unittest.TestCase):
             ('LICENSE', False),
         ):
             with self.subTest(path=path):
-                self.assertEqual(standard_check_detects(path), expected)
+                self.assertEqual(detects(DETECT_STEP, path), expected)
+
+
+class CargoDenyDetects(unittest.TestCase):
+    def test_only_rust_dependency_files_and_the_check_itself(self) -> None:
+        for path, expected in (
+            ('harness/native/sandbox-spawner/Cargo.lock', True),
+            ('harness/native/sandbox-spawner/host/Cargo.toml', True),
+            ('tools/standard-check/Cargo.lock', True),
+            ('Cargo.toml', True),
+            ('deny.toml', True),
+            # git 替非 ASCII 的路徑加引號。
+            ('"tools/\\346\\226\\260/Cargo.lock"', True),
+            ('tools/standard-check/.deny.exceptions.toml', True),
+            (CARGO_DENY, True),
+            ('.github/scripts/cargo_deny_samples.py', True),
+            ('.github/scripts/test_check_cargo_deny.py', True),
+            ('.github/workflows/ci.yml', False),
+            ('.github/scripts/plan_ci.py', False),
+            ('harness/native/sandbox-spawner/host/src/lib.rs', False),
+            ('docs/Cargo.toml.md', False),
+            ('pnpm-lock.yaml', False),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(detects(CARGO_DENY_DETECT_STEP, path), expected)
 
 
 class Conditions(unittest.TestCase):

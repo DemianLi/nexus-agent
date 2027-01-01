@@ -131,6 +131,20 @@ jobs:
         if: github.base_ref != 'main' && (steps.guardrails.outputs.changed == 'true' || steps.plan.outputs.mode == 'full')
         uses: ./.github/actions/standard-check
 
+      # 會下載 cargo-deny、連 crates.io，所以只在 PR 動到 Rust 相依檔或這支檢查自己，以及完整一輪時跑；單看 mode 是 full 不跑。
+      # 已知漏洞不在這裡查（audit.yml、release.yml）。規則見腳本檔頭。
+      - name: 有沒有改到 Rust 相依
+        id: rust-deps
+        run: |
+          if grep -Eq '(^|/)(Cargo\.(lock|toml)|\.?deny(\.exceptions)?\.toml)"?$|^\.github/scripts/(test_)?(check_cargo_deny|cargo_deny_samples)\.py$' changed.txt; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Rust 相依的授權、來源與禁用清單
+        if: inputs.full || steps.rust-deps.outputs.changed == 'true'
+        run: python3 .github/scripts/check_cargo_deny.py policy
+
       # lockfile 發布年齡檢查與輕的模式的快取拿「分歧點」當基準。
       - name: 計算分歧點
         id: base

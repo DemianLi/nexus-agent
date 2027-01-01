@@ -3,6 +3,7 @@
 
 ["model/nexus-core.toml"]
 built = [
+    "G-cargo-deny",
     "G-ci-plan-model",
     "G-ci-test-presence",
     "G-config-why",
@@ -35,4 +36,4 @@ mece = 0
 oracle = 0
 plan = 0
 schema = 0
-views = 3
+views = 2
