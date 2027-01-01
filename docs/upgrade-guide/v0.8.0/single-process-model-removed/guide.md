@@ -19,6 +19,6 @@ description: "serve 拿掉 single 行程模型：旗標或設定列寫著它、�
 
 1. 啟動指令有 `--process-model single` 的，拿掉：systemd 看 `ExecStart`，Docker 看 `docker run` 的參數。
 2. `--patch` 檔裡的 `process-model` 那一列寫著 `mode: single` 或 `disabled: true` 的，整列刪掉。檔案只剩這一列時，內容寫 `[]`。
-3. 用 `nexus-plugin` 改過這一列的，照啟動訊息指的方式改回 `per-thread`。
+3. 用 `nexus-plugin` 改過這一列的：停用過的跑 `nexus-plugin enable process-model`，改過設定的跑 `nexus-plugin config reset process-model`。
 4. 確認主機是 Linux，原生執行檔在安裝樹的 `native/`（tar.gz 與 Docker 映像自帶）。
 5. 重啟 `serve`。看到啟動網址、沒有「已經沒有 single 行程模型」，就改好了。
