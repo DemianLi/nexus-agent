@@ -81,7 +81,7 @@ fn events(end: &End, from: &Half, to: &Half) -> libc::pollfd {
 }
 
 /// 寫到寫完或 EAGAIN 為止，回寫出去的位元組數。
-fn write_some(mut to: &UnixStream, bytes: &[u8]) -> io::Result<usize> {
+fn write_some(mut to: impl Write, bytes: &[u8]) -> io::Result<usize> {
     let mut written = 0;
     while written < bytes.len() {
         match to.write(&bytes[written..]) {
@@ -461,22 +461,57 @@ mod tests {
     }
 
     /// 阻塞的 `connect` 在 backlog 滿的時候會一直等（macOS 直接回 `ECONNREFUSED`），所以在另一條執行緒裡連。
+    /// backlog 縮到 1，不會先用完開檔數。
     #[test]
     fn a_full_leaf_backlog_refuses_at_once() {
         let dir = std::env::temp_dir().join(format!("nfwd-backlog-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("leaf.sock");
-        let _leaf = UnixListener::bind(&path).unwrap();
+        let leaf = UnixListener::bind(&path).unwrap();
+        rustix::net::listen(&leaf, 1).unwrap();
         let (done, finished) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let links: Vec<_> = std::iter::from_fn(|| connect(&path).ok())
-                .take(5000)
-                .collect();
-            let _ = done.send(links.len());
+            let mut links = Vec::new();
+            let refused = loop {
+                match connect(&path) {
+                    Ok(link) => links.push(link),
+                    Err(err) => break err.kind(),
+                }
+            };
+            let _ = done.send((links.len(), refused));
         });
-        let connected = finished.recv_timeout(GUARD).expect("connect 擋住了");
+        let (connected, refused) = finished.recv_timeout(GUARD).expect("connect 擋住了");
         let _ = std::fs::remove_dir_all(&dir);
-        assert!((1..5000).contains(&connected), "連上了 {connected} 條");
+        assert!(connected > 0, "一條都沒連上");
+        let expected = if cfg!(target_os = "linux") {
+            ErrorKind::WouldBlock
+        } else {
+            ErrorKind::ConnectionRefused
+        };
+        assert_eq!(refused, expected);
+    }
+
+    /// 斷了的一端不會再被 poll，讀不到東西就要當成結束，不然這條連線永遠收不掉。
+    /// 核心回報斷線之後讀到的是 EOF 或錯，所以事件由測試填。
+    #[test]
+    fn a_gone_end_with_nothing_to_read_ends_the_link() {
+        let (mut forward, _client, _leaf, dir) = linked("gone-empty");
+        let mut fds = Vec::new();
+        forward.poll_fds(&mut fds, true, Instant::now());
+        let client_fd = forward.links[0].client.fd.as_raw_fd();
+        let client = fds.iter_mut().find(|pfd| pfd.fd == client_fd).unwrap();
+        client.revents = libc::POLLERR;
+        forward.step(&fds, Instant::now());
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(forward.links.is_empty());
+    }
+
+    #[test]
+    fn a_write_that_takes_nothing_is_an_error() {
+        let mut room = [0; 2];
+        let err = super::write_some(&mut room[..], b"abc").unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::WriteZero);
+        assert_eq!(&room, b"ab");
     }
 
     #[test]

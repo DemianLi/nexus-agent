@@ -325,6 +325,26 @@ fn a_socket_that_cannot_be_bound_exits_1_without_a_hello() {
 }
 
 /// `ready` 之前的 `bind` 是協定錯誤，所以拿它當見證：行程因它結束，就證明到那一刻為止沒送過 `ready`。
+/// 開檔上限 4：0、1、2 之外只開得了一個，接手 stdin、stdout 要兩個。
+#[cfg(target_os = "linux")]
+#[test]
+fn a_control_channel_that_cannot_be_duplicated_exits_1_without_a_hello() {
+    let dir = std::env::temp_dir();
+    let out = std::process::Command::new("sh")
+        .args(["-c", "ulimit -n 4; exec \"$0\" \"$@\""])
+        .arg(env!("CARGO_BIN_EXE_nexus-composition"))
+        .arg("--socket")
+        .arg(dir.join("dup-f"))
+        .arg("--pair-socket")
+        .arg(dir.join("dup-p"))
+        .arg("--leaf-socket")
+        .arg(dir.join("dup-l"))
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+}
+
 #[test]
 fn there_is_no_ready_while_no_leaf_pid_came() {
     let mut rig = Rig::greeted("nopid");
