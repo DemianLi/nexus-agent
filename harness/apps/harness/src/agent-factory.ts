@@ -1058,8 +1058,15 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
        * @param name - 工具名。
        * @param scope - 看的層（子代理名），省略是 root。
        */
-      toolReplay: (name: string, scope?: string) =>
-        toolReplayOf(name, registry.tools.resolve(name, scope)),
+      toolReplay: (name: string, scope?: string) => {
+        // 覆蓋順序同 fold：該層註冊的、子代理定義自帶的、全域的。
+        const own =
+          scope === undefined
+            ? undefined
+            : (registry.tools.own(scope).get(name)?.value ??
+              registry.subagents.get(scope)?.value.tools?.find((tool) => tool.name === name));
+        return toolReplayOf(name, own ?? registry.tools.resolve(name)?.value);
+      },
       /**
        * 這一次組裝掉了的可少掛條目。沒給 {@link CreateNexusAgentOptions.optionalEntries} 時一律是空的：
        * 全有全無的組裝一列失敗就整個拋，走不到這裡。

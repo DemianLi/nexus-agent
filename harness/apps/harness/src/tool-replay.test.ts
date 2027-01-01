@@ -14,6 +14,7 @@ import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { markedReplayOf } from './tool-replay.js';
 
 const temps = useTempDirs();
 
@@ -95,5 +96,60 @@ describe('組裝的 toolReplay', () => {
     } finally {
       await built.dispose();
     }
+  });
+
+  it.each(['copy-file', 'background-delegation'])(
+    '插件取名 %s，沒宣告的工具借不到內建表的標示',
+    async (pluginName) => {
+      const built = await createNexusAgent({
+        model: new ScriptedChatModel({ turns: [] }),
+        plugins: [
+          {
+            plugin: {
+              name: pluginName,
+              apply: (registry) => void registry.tools.register(probe('list_agents')),
+            },
+          },
+        ],
+      });
+      try {
+        expect(built.toolReplay('list_agents')).toBe('never');
+      } finally {
+        await built.dispose();
+      }
+    },
+  );
+
+  it('子代理那一層照它實際拿到的那顆：自帶的蓋過全域，該層註冊的蓋過自帶', async () => {
+    const own = (name: string) => tool(async () => '', { name, schema: z.object({}) });
+    const built = await createNexusAgent({
+      model: new ScriptedChatModel({ turns: [] }),
+      plugins: [
+        plugin((registry) => {
+          registry.tools.register(probe('lookup', 'repeatable'));
+          registry.tools.register(probe('fetch', 'repeatable'));
+          registry.tools.register(probe('shared', 'repeatable'));
+          registry.subagents.register({
+            name: 'helper',
+            description: 'd',
+            systemPrompt: 's',
+            tools: [own('lookup'), own('fetch')],
+          });
+          registry.tools.register(probe('fetch', 'check-first'), { scope: 'helper' });
+        }),
+      ],
+    });
+    try {
+      expect(['lookup', 'fetch', 'shared'].map((name) => built.toolReplay(name, 'helper'))).toEqual(
+        ['never', 'check-first', 'repeatable'],
+      );
+      expect(built.toolReplay('lookup')).toBe('repeatable');
+    } finally {
+      await built.dispose();
+    }
+  });
+
+  it('`execute` 沒有綁給模型、目錄列不出，內建表仍標它不能重做', () => {
+    expect(markedReplayOf('execute')).toBe('never');
   });
 });
