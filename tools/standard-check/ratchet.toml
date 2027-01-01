@@ -4,6 +4,7 @@
 ["model/nexus-core.toml"]
 built = [
     "G-ci-plan-model",
+    "G-ci-test-presence",
     "G-config-why",
     "G-doc-anchors",
     "G-docs-layout",

@@ -265,3 +265,12 @@ full = true
 job = "static"
 test = ".github/scripts/test_check_doc_anchors.py"
 note = "檢查程式由這支測試執行；功能 PR 在 plan 裡跑"
+
+[[trigger]]
+guardrail = "G-ci-test-presence"
+path = ".github/scripts/plan_ci.py"
+feature_pr = true
+full = true
+job = "static"
+test = ".github/scripts/test_plan_ci.py"
+note = "檢查本身在功能 PR 的輕模式跑（plan 的〈決定輕的範圍〉）；全跑時由 vitest 找不到測試檔就失敗來擋"

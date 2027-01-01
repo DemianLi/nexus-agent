@@ -12,7 +12,7 @@
 
 - **plugin 契約的每個擴充點** — 註冊、呼叫時機、回傳值處理，各要有測試。
 - **修 bug 先寫測試** — 測試要能在修好之前重現該 bug，否則無從證明它修好了。
-- **沒有測試的套件不得通過 gate** — CI 全跑而且要掃 TypeScript 時（`plan_ci.py` 的 `plan()` 算出 `mode` 是 `full`、`ts` 是 `true`），`test-packages` 對每個 `harness/packages/*` 跑 `run test`，vitest 找不到測試檔就是紅燈。功能分支 → `develop` 的 PR 平常走輕模式，只跑 `plan_ci.py` 的 `light()` 選出來的測試檔，套件沒有測試要到全跑才會紅。不要用 `passWithNoTests`，也不要改成 `--if-present` 把它繞過去。這個 gate 的價值就在於它會因為缺測試而失敗。
+- **沒有測試的套件不得通過 gate** — 範圍是 `harness/packages/*`、`harness/apps/*` 與 `web`，在 PR 上就擋。輕的模式（功能分支 → `develop` 的 PR）由 [`plan_ci.py`](../../.github/scripts/plan_ci.py) 的 `light` 數這次改動到的套件裡有沒有 `*.test.ts`、`*.test.tsx`，一個都沒有就紅；刪掉最後一個測試檔也算改動。全跑而且要掃 TypeScript 時（`plan()` 算出 `mode` 是 `full`、`ts` 是 `true`）跑 `harness/packages/*`、`harness/apps/harness` 與 `web` 的測試，vitest 找不到測試檔就是紅燈；`harness/apps/` 底下其他的 app 全跑時也不測。不要用 `passWithNoTests`，也不要改成 `--if-present` 把它繞過去。這個 gate 的價值就在於它會因為缺測試而失敗。
 
 測試與護欄也會說謊：宣稱的比實際觀察的多、或期望值跟被測物是同一個來源，綠燈就什麼都沒證明。三條（照 dsh `docs/testing.md`「Verify the world, not the self-report」與「A guard only guards if the regression fails it」）：
 

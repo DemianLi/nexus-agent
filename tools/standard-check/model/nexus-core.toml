@@ -523,14 +523,13 @@ oracle = "從固定 SHA 的原始碼產生的索引 docs/ownership/reference-fil
 
 [[guardrail]]
 id = "G-ci-test-presence"
-status = "計畫"
-issue = "#4333"
-due = "2027-02-15"
+status = "已建"
 desc = "輕模式也檢查改動到的套件有沒有測試檔"
-at = [".github/scripts/plan_ci.py"]
+at = [".github/scripts/plan_ci.py：untested_projects"]
 view = "CI 設定"
 goal = "在 PR 上檢查改動的套件有測試檔"
 covers = ["FM-G1"]
+canary = [".github/scripts/test_plan_ci.py：PackageTestPresenceTest"]
 oracle = "套件目錄中的測試檔"
 
 [[guardrail]]

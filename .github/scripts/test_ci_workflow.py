@@ -2138,6 +2138,26 @@ class NativeDurations(unittest.TestCase):
         self.assertNotIn('continue-on-error', self.test)
 
 
+class LightScopeStep(unittest.TestCase):
+    def test_a_failing_light_scope_fails_the_plan(self) -> None:
+        # 逐字比對：這一步以非 0 結束就是擋下沒有測試檔的套件，多一個 `|| true` 或 `continue-on-error` 就擋不住。
+        plan = load(CI)['jobs']['plan']
+        self.assertNotIn('continue-on-error', plan)
+        steps = [s for s in plan['steps'] if 'plan_ci.py light' in str(s.get('run', ''))]
+        self.assertEqual(
+            steps,
+            [
+                {
+                    'name': '決定輕的範圍',
+                    'id': 'scope',
+                    'if': LIGHT_IF,
+                    'env': {'RUST': '${{ steps.plan.outputs.rust }}'},
+                    'run': 'python3 .github/scripts/plan_ci.py light "$RUNNER_TEMP/light"',
+                }
+            ],
+        )
+
+
 class LightScope(unittest.TestCase):
     """`plan_ci.light` 的範圍（#2088 決議第 5、7 條）。"""
 
