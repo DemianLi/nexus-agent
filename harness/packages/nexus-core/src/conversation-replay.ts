@@ -232,10 +232,25 @@ export interface DeriveOptions {
 interface PendingBatch {
   /** 照回覆裡 `tool_calls` 的順序。 */
   readonly calls: readonly { readonly id: string; readonly name: string }[];
-  /** callId → 那顆結果，加上跟著它注入的訊息。 */
-  readonly results: Map<string, NexusMessage[]>;
-  /** 記過 `tool/call` 的。補結果時據此挑 {@link TOOL_OUTCOME_UNKNOWN_TEXT} 或 {@link TOOL_NOT_STARTED_TEXT}。 */
-  readonly started: Set<string>;
+  /** 跟 `calls` 同位置：那次呼叫的結果，加上跟著它注入的訊息。 */
+  readonly results: (NexusMessage[] | undefined)[];
+  /** 記過 `tool/call` 的位置。補結果時據此挑 {@link TOOL_OUTCOME_UNKNOWN_TEXT} 或 {@link TOOL_NOT_STARTED_TEXT}。 */
+  readonly started: Set<number>;
+}
+
+/**
+ * 一顆事件屬於那一批的哪一個位置。舊日誌的同一批裡可能有兩次呼叫同一個 id：先挑還沒佔的裡面工具名相同的，沒有就挑第一個還沒
+ * 佔的（照到達順序）；都佔了回最後一個同 id 的。不是這一批的回 `undefined`。
+ */
+function slotOf(
+  batch: PendingBatch,
+  callId: string,
+  name: unknown,
+  taken: (at: number) => boolean,
+): number | undefined {
+  const same = batch.calls.flatMap((call, at) => (call.id === callId ? [at] : []));
+  const free = same.filter((at) => !taken(at));
+  return free.find((at) => batch.calls[at]!.name === name) ?? free[0] ?? same.at(-1);
 }
 
 /** 一則回覆要了哪幾次呼叫，照順序。沒有 id 的配不到結果，不算。 */
@@ -302,6 +317,8 @@ export class ReplayFold {
   #summary: ReplaySummary | undefined;
   #failure: { readonly reason: UnreplayableReason; readonly seq: number } | undefined;
   #batch: PendingBatch | undefined;
+  /** 上一顆 `tool/result` 落在那一批的哪一格；不屬於那一批的是 `undefined`。 */
+  #lastResult: number | undefined;
   #turns: TurnFoldState = initialTurnFold();
   #turnReplied = false;
   #previous: SessionEvent | undefined;
@@ -337,7 +354,7 @@ export class ReplayFold {
     const batch = this.#batch;
     if (batch === undefined) return [];
     return batch.calls.flatMap(
-      (call) => batch.results.get(call.id) ?? [closer(call, batch.started.has(call.id))],
+      (call, at) => batch.results[at] ?? [closer(call, batch.started.has(at))],
     );
   }
 
@@ -387,14 +404,24 @@ export class ReplayFold {
             const message = this.#from(this.#read(event.data.message, event), event);
             const calls = requestedCalls(message);
             this.#push(message);
-            if (calls.length > 0) this.#batch = { calls, results: new Map(), started: new Set() };
+            if (calls.length > 0) this.#batch = { calls, results: [], started: new Set() };
             break;
           }
           case 'tool/result': {
             if (event.data.message === undefined) return fail('result-missing');
             const message = this.#from(this.#asSeen(this.#read(event.data.message, event)), event);
-            if (this.#batch?.calls.some((call) => call.id === event.data.callId) === true) {
-              this.#batch.results.set(event.data.callId, [message]);
+            const batch = this.#batch;
+            const at =
+              batch &&
+              slotOf(
+                batch,
+                event.data.callId,
+                message.data.name,
+                (each) => batch.results[each] !== undefined,
+              );
+            this.#lastResult = at;
+            if (batch !== undefined && at !== undefined) {
+              batch.results[at] = [message];
             } else {
               this.#push(message);
             }
@@ -406,9 +433,9 @@ export class ReplayFold {
             // 緊跟在一顆結果後面、而且是那顆工具注入的：跟著那顆結果走。其餘的（repeat-reminder 的提醒、人插的話）
             // 在那一批之後。人插的話不屬於任何一顆工具，連比對都不比。
             const previous = this.#previous;
-            const owner = previous?.type === 'tool/result' ? previous.data.callId : undefined;
-            const call = this.#batch?.calls.find((candidate) => candidate.id === owner);
-            const results = call === undefined ? undefined : this.#batch?.results.get(call.id);
+            const at = previous?.type === 'tool/result' ? this.#lastResult : undefined;
+            const call = at === undefined ? undefined : this.#batch?.calls[at];
+            const results = at === undefined ? undefined : this.#batch?.results[at];
             if (source.kind === 'plugin' && call?.name === source.plugin && results !== undefined) {
               results.push(message);
             } else {
@@ -455,9 +482,11 @@ export class ReplayFold {
           }
           case 'tool/call': {
             this.#modelRan ??= event.seq;
-            if (this.#batch?.calls.some((call) => call.id === event.data.callId) === true) {
-              this.#batch.started.add(event.data.callId);
-            }
+            const batch = this.#batch;
+            const at =
+              batch &&
+              slotOf(batch, event.data.callId, event.data.name, (each) => batch.started.has(each));
+            if (at !== undefined) batch?.started.add(at);
             break;
           }
           case 'session/end-seed': {
@@ -487,10 +516,7 @@ export class ReplayFold {
   }
 
   #pendingCount(): number {
-    return [...(this.#batch?.results.values() ?? [])].reduce(
-      (sum, messages) => sum + messages.length,
-      0,
-    );
+    return (this.#batch?.results ?? []).reduce((sum, messages) => sum + (messages?.length ?? 0), 0);
   }
 
   /** 那一批照 `tool_calls` 的順序放進去，缺的補上，再接這一則。 */
