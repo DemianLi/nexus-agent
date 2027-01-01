@@ -24,7 +24,7 @@ runs:
       run: |
         echo "version=${ImageVersion:-$(. /etc/os-release && echo "$VERSION_ID")}" >> "$GITHUB_OUTPUT"
         echo "SPAWNER_TARGET=$(uname -m)-unknown-linux-musl" >> "$GITHUB_ENV"
-    # 只接受完全命中，不帶 `restore-keys`：相近的一份是別的原生程式碼編的，測到的就不是這張 PR。
+    # 只接受完全命中，不帶 `restore-keys`：相近的一份是別的原生程式碼編的，測到的就不是當下這棵樹。
     # 鍵含會影響執行檔的全部輸入：crate 整個目錄（原始碼、`include_str!` 的 JSON、Cargo.toml、Cargo.lock、rust-toolchain.toml），
     # 怎麼編（這支與 sandbox-spawner 的 action、musl-gcc 的裝法），以及編 ring 的 C 的 gcc（跟著 runner image）。
     # `target/` 是產物，排除。
