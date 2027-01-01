@@ -18,6 +18,7 @@ import { tool } from '@langchain/core/tools';
 import { EventBus, LLM_STREAM_CONFIG_KEY, SessionLog, toLoggedMessage } from '@nexus/core';
 import type { ModelStreamAround, ModelStreamChunk } from '@nexus/core';
 import { openModelCall, reportedAttemptUsage } from '@nexus/core/src/model-call-scope.js';
+import { publicToolName } from '@nexus/plugin-mcp';
 import { ChatOpenAI } from '@langchain/openai';
 import type { ChatOpenAIFields } from '@langchain/openai';
 import type { ChatCompletionChunk } from 'openai/resources/chat/completions';
@@ -664,6 +665,99 @@ describe('已知的差異', () => {
     });
     const strict = toCompletionsTool(tool, { strict: true }) as typeof tool;
     expect(strict.function.parameters).toEqual(parameters);
+  });
+
+  const MAX = Number.MAX_SAFE_INTEGER;
+  /** 每種寫法各一格；`keep` 開頭的是不該動的那一邊。 */
+  const defaulted = () => ({
+    type: 'object',
+    properties: {
+      flag: { type: 'boolean', default: false },
+      typed: { type: ['string', 'null'], default: null, description: 'd' },
+      wide: { type: ['string', 'number', 'null'], default: null },
+      any: { anyOf: [{ type: 'integer', maximum: MAX }, { type: 'null' }], default: null },
+      anyWide: { anyOf: [{ type: 'string' }, { type: 'number' }, { type: 'null' }], default: null },
+      int: { type: 'integer', minimum: -MAX, maximum: MAX },
+      keepBounds: { type: 'integer', minimum: 0, maximum: 10 },
+      keepNullable: { type: ['string', 'null'] },
+      keepAnyNullable: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+      keepNotNullable: { type: 'string', default: null },
+      keepNoNullType: { type: ['string', 'number'], default: null },
+      keepNoNullBranch: { anyOf: [{ type: 'string' }, { type: 'number' }], default: null },
+      keepOnlyNull: { type: ['null'], default: null },
+      keepOnlyNullBranch: { anyOf: [{ type: 'null' }], default: null },
+      keepNoType: { default: null },
+      nested: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: { inner: { type: 'string', default: 'x' } },
+          required: ['inner'],
+        },
+      },
+      keepEmpty: { type: 'object', properties: {}, required: [] },
+      plain: { type: 'string' },
+    },
+    required: ['flag', 'typed', 'any', 'plain', 'nested', 'toString'],
+  });
+
+  it('非 MCP 工具：有 `default` 的不列必填，拿掉安全整數上下限與「預設 null 又可為 null」', () => {
+    const tool = { type: 'function', function: { name: 'x', parameters: defaulted() } };
+    const sent = toCompletionsTool(tool, {}) as typeof tool;
+    const expected = {
+      type: 'object',
+      properties: {
+        flag: { type: 'boolean', default: false },
+        typed: { type: 'string', description: 'd' },
+        wide: { type: ['string', 'number'] },
+        any: { type: 'integer' },
+        anyWide: { anyOf: [{ type: 'string' }, { type: 'number' }] },
+        int: { type: 'integer' },
+        keepBounds: { type: 'integer', minimum: 0, maximum: 10 },
+        keepNullable: { type: ['string', 'null'] },
+        keepAnyNullable: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+        keepNotNullable: { type: 'string', default: null },
+        keepNoNullType: { type: ['string', 'number'], default: null },
+        keepNoNullBranch: { anyOf: [{ type: 'string' }, { type: 'number' }], default: null },
+        keepOnlyNull: { type: ['null'], default: null },
+        keepOnlyNullBranch: { anyOf: [{ type: 'null' }], default: null },
+        keepNoType: { default: null },
+        nested: {
+          type: 'array',
+          items: { type: 'object', properties: { inner: { type: 'string', default: 'x' } } },
+        },
+        keepEmpty: { type: 'object', properties: {}, required: [] },
+        plain: { type: 'string' },
+      },
+      required: ['plain', 'nested', 'toString'],
+    };
+    expect(sent.function.parameters).toEqual(expected);
+    // `bindTools` 轉過一次，送請求前再轉一次。
+    expect((toCompletionsTool(sent, {}) as typeof tool).function.parameters).toEqual(expected);
+  });
+
+  it('MCP 工具與 `strict` 工具：同樣的寫法原樣送', () => {
+    const name = publicToolName('s', 'x');
+    const mcp = { type: 'function', function: { name, parameters: defaulted() } };
+    expect((toCompletionsTool(mcp, {}) as typeof mcp).function.parameters).toEqual(defaulted());
+    const own = { type: 'function', function: { name: 'x', parameters: defaulted() } };
+    const sent = toCompletionsTool(own, { strict: true }) as typeof own;
+    expect(sent.function.parameters).toEqual(defaulted());
+  });
+
+  it('拿 JSON Schema 驗參數的工具：少填會被擋，所以轉幾次 `required` 都照宣告的送', async () => {
+    const schema = {
+      type: 'object' as const,
+      properties: { n: { type: 'number', default: 1 } },
+      required: ['n'],
+    };
+    const raw = tool(async () => 'ok', { name: 'p', description: 'd', schema });
+    await expect(raw.invoke({} as never)).rejects.toThrow();
+    const sent = toCompletionsTool(raw, {}) as { function: { parameters: unknown } };
+    const again = toCompletionsTool(sent, { strict: false }) as typeof sent;
+    expect(sent.function.parameters).toEqual(schema);
+    expect(again.function.parameters).toEqual(schema);
+    expect(JSON.stringify(again)).not.toContain('validated');
   });
 
   const RESPONSES_ONLY: readonly [string, Record<string, unknown>][] = [
