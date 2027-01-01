@@ -104,7 +104,7 @@ LINE_WORDS = re.compile(
 )
 FILE_LINE = re.compile(rf'{FILE}(?:[:：]|#L)\d[\dL,–-]*(?![\dL,–-]|\s*[個種條次處則筆件份項])')
 LINK = re.compile(r'\[[^\]]*\]\(([^()\s]*)\)')
-TAG = re.compile(r'</?[a-z]+ ?/?>')
+TAG = re.compile(r'</?[a-z]+>')
 LINK_TARGET = re.compile(r'(?<=\])\([^()\s]*\)')
 # 強調用的底線貼著字的外側，名稱裡的底線兩邊都是字；`~~` 是刪除線。
 EMPHASIS = re.compile(r'(?<![A-Za-z0-9_])_+|_+(?![A-Za-z0-9_])|~~')
@@ -281,8 +281,8 @@ class Repo:
 
     def _module(self, file: str, code: str, path: list[str]) -> list[str]:
         """Rust 的模組路徑 `path` 可能在哪些檔。只認 `crate::…`、`use` 進來的模組與自己的子模組；別的 crate 不找。"""
-        source, slash, inside = file.rpartition('src/')
-        if not slash or not path or inside.startswith('bin/'):
+        source, _, inside = file.rpartition('src/')
+        if not path or inside.startswith('bin/'):
             return []
         if path[0] != 'crate':
             used = _used(code, path[0])

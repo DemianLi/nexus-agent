@@ -492,11 +492,13 @@ class References(WithRepo):
 
     def test_line_numbers_in_words(self) -> None:
         words = ('第 12 行', '第12行', '第  12  行', '第 12 到 14 行', '第 12 到第 14 行', '第 12、14 行', '第十二行', *(f'第 1{dash}3 行' for dash in '–—~～到至、-'), '行號 12', '行號12', '行號：12', '行號: 12', '行號是 12', '行號為 12',
-                 'L12', 'L543', 'line 12', 'Line 12', 'lines 3-4', 'Lines 3', 'line12')
+                 'L12', 'L543', 'line 12', 'Line 12', 'lines 3-4', 'Lines 3', 'line12', '行號  12', '行號 : 12', '行號:  12', 'line  12', 'line 345')
         for word in words:
             self.red(f'`a.rs` 的 `run`（{word}）', f'看{word}', f'{word}的 `a.rs`', f'| `a.rs` | {word} |', f'`a.rs`——{word}，再說')
             self.green(f'`references/x/a.rs`（{word}）', f'{word}，見 [`a.rs`](../../references/x/a.rs)')
             self.red(f'`references/x/a.rs` 與 `a.rs` 的{word}')
+        for other in ('a.rst', 'a.rsX', 'a.rs2', 'a.rs_x', 'a.rs/x'):
+            self.green(f'`references/x/a.rs`（第 12 行），{other}')
         for between in ('大約在', '從', ' - ', '；', '：', '，', '<br>', ' <!-- x --> ', ' <!-- references/x/a.rs --> ', '（見', '中', '裡約', '"', '起，到'):
             self.red(f'`a.rs`{between}第 12 行', f'第 12 行{between}`a.rs`')
         for shown in ('第 12 行（見 `a.rs`）', '第 12 行「a.rs」', '第 12 行 [a.rs](x)', '<code>a.rs</code> 第 12 行', '"a.rs" 第 12 行', '[第 14 行](../src/a.rs)', '第`12`行', '第 **12** 行', '第（12）行', '第「12」行', '第 [12](x) 行', '`Kernel::run`（第 12 行）', '`a.rs` 第 12 行程式碼', '`a.rs` 第 12 行為什麼'):
@@ -508,7 +510,7 @@ class References(WithRepo):
     def test_counts_of_lines_are_not_line_numbers(self) -> None:
         self.green(
             '稽核寫在 `<run-dir>/audit.jsonl`，一行一筆', '`a.rs` 約 300 行', '`a.rs` 裡 3 行註解', '`a.rs` 在兩行之間', '`a.rs`（12 行）', '`a.rs` 第 3 條，一行一筆', '`a.rs` 第二種 3 行情', '`a.rs` 第 3 執行緒',
-            '`a.rs` 的第 1 行程', '第一行動', '第一行政', '第一行業', 'XL12', 'L1b', 'a_L12', 'deadline 5', 'line 3rd', 'outline', '行號不寫', '`a.rs` 逐行讀',
+            '`a.rs` 的第 1 行程', '第一行動', '第一行政', '第一行業', 'XL12', 'L1b', 'a_L12', 'deadline 5', 'line 3rd', 'line 3X', 'line 3_a', 'L1_a', 'L1B', '3L12', 'outline', '行號不寫', '`a.rs` 逐行讀',
         )
 
     def test_every_file_extension(self) -> None:
