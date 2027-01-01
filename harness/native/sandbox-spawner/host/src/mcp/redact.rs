@@ -49,7 +49,7 @@ impl Redactor {
             } else {
                 &mut errors_only
             };
-            target.push(Pattern::new(&value));
+            target.extend(patterns(&value));
         }
         Redactor {
             everywhere,
@@ -159,10 +159,10 @@ pub fn scrub(text: &str, secrets: &[String]) -> String {
 #[derive(Clone)]
 struct Pattern {
     letters: Vec<Letter>,
-    /// 值的結尾有幾個反斜線。
-    tail: usize,
-    /// 一串反斜線裡最多有幾個 `%5C` 其實是湊巧同形的字：值裡照原樣寫的 `%5C`，或值開頭的 `C` 接在 `%5` 後面。
-    slack: usize,
+    /// 值的結尾的反斜線，在它們之後沒有別的字。
+    tail: Own,
+    /// `tail` 裡，最後一個讀成反斜線的 `%5C` 之後還有幾個反斜線。
+    tail_rest: usize,
     /// 先找這一段，找到了才往兩側對。文字裡沒有 `%` 時用 `plain`（任何寫法都不變的 ASCII），有的時候用 `alnum`（只有英數字）。
     plain: Option<Anchor>,
     alnum: Option<Anchor>,
@@ -176,6 +176,8 @@ struct Start {
     text: String,
     /// 值前面的反斜線也要算進來時，這一串到 `text` 的第幾個位元組為止；不用算是 `None`。
     escapes: Option<usize>,
+    /// `text` 是一個反斜線：一串裡的每一個都找得到，只從第一個算起。
+    head: bool,
 }
 
 #[derive(Clone)]
@@ -188,12 +190,41 @@ struct Anchor {
 /// 值裡的一個字（反斜線不算字，併進後面那個字的 `escapes`）。
 #[derive(Clone)]
 struct Letter {
-    /// 值在這個字前面有幾個反斜線。
-    escapes: usize,
-    /// `"` 與 `/`：JSON 會跳脫，所以前面的反斜線可以更多。
-    quoted: bool,
+    /// 值在這個字前面的反斜線。
+    own: Own,
     /// 這個字本身，與它的 UTF-8 位元組被解讀錯一次、兩次的樣子。
     shown: Vec<Vec<Glyph>>,
+}
+
+/// 值在一個字前面的反斜線。
+#[derive(Clone, Copy, Default)]
+struct Own {
+    /// 有幾個。讀成反斜線的 `%5C` 也算。
+    escapes: usize,
+    /// 其中讀成反斜線的 `%5C` 有幾個：文字裡至少要有這麼多個 `%5C`。
+    literal: usize,
+    /// 後面的字是 `"` 或 `/`：JSON 會跳脫，所以反斜線可以更多。
+    quoted: bool,
+}
+
+impl Own {
+    /// 這個字前面不可以有別的反斜線。
+    fn none(self) -> bool {
+        self.escapes == 0 && !self.quoted
+    }
+
+    /// 從 `at` 到 `end` 的這一串，夠不夠這麼多個反斜線，外加 `extra` 個。
+    fn fits(self, text: &[u8], mut at: usize, end: usize, extra: usize) -> bool {
+        let mut escapes = self.escapes + extra;
+        let mut literal = self.literal;
+        while at < end && (escapes > 0 || literal > 0) {
+            let width = escape_at_start(&text[at..]);
+            escapes = escapes.saturating_sub(1);
+            literal = literal.saturating_sub(usize::from(width == 3));
+            at += width;
+        }
+        escapes == 0 && literal == 0
+    }
 }
 
 /// 一個字元的幾種寫法：照原樣、百分號編碼、JSON 的跳脫。空白另收 `+`。
@@ -204,6 +235,8 @@ struct Glyph {
     percent: String,
     /// JSON 跳脫之後每個反斜線後面的字（補充平面用代理對，有兩個）；JSON 照原樣寫的是空的。
     codes: Vec<String>,
+    /// 只收 `percent`：這個 `%` 是值裡照原樣的 `%5C` 的開頭，前面又有反斜線。照原樣寫的由另一個樣式認（見 [`patterns`]）。
+    encoded_only: bool,
 }
 
 /// 從某個位置起對完幾個字之後，走到哪裡。
@@ -274,6 +307,7 @@ impl Glyph {
             raw,
             percent,
             codes,
+            encoded_only: false,
         }
     }
 
@@ -283,7 +317,7 @@ impl Glyph {
             !want.is_empty()
                 && found(want.len()).is_some_and(|got| got.eq_ignore_ascii_case(want.as_bytes()))
         };
-        let raw = found(self.raw.len()) == Some(self.raw.as_bytes());
+        let raw = !self.encoded_only && found(self.raw.len()) == Some(self.raw.as_bytes());
         let plus = self.raw == " " && found(1) == Some(b"+");
         [
             (raw || plus).then_some(self.raw.len()),
@@ -340,89 +374,30 @@ fn escape_at_end(text: &[u8]) -> usize {
     }
 }
 
-/// 這麼長的一串反斜線才記下來，短的重量一次比較快。
-const LONG_RUN: usize = 32;
-
-/// 從一串反斜線的一端往回試，最多看這麼多個。
-const MAX_STEPS_BACK: usize = 256;
-
-/// 一段文字，與裡面的每一串反斜線到哪裡為止。值裡的字湊巧落在 `%5C` 上時，同一串會從裡面的每一處再問一次；
-/// 長的一串量過就記住，不然時間是平方成長。
+/// 從 `at` 起連著的反斜線到哪裡為止。
 ///
 /// 同一串可以混著 `\` 與 `%5C`：編過一次、留著沒編的字之後又被 JSON 跳脫。
-struct Runs<'a> {
-    text: &'a [u8],
-    after: Known,
-    same: Known,
-    before: Known,
-}
-
-type Known = std::cell::RefCell<std::collections::HashMap<usize, usize>>;
-
-impl<'a> Runs<'a> {
-    fn new(text: &'a str) -> Runs<'a> {
-        Runs {
-            text: text.as_bytes(),
-            after: Known::default(),
-            same: Known::default(),
-            before: Known::default(),
+fn run_end(text: &[u8], mut at: usize) -> usize {
+    loop {
+        match escape_at_start(&text[at..]) {
+            0 => return at,
+            width => at += width,
         }
-    }
-
-    /// 從 `at` 起的一串往右到哪裡。
-    fn after(&self, at: usize) -> usize {
-        far(&self.after, at, |from| {
-            match escape_at_start(&self.text[from..]) {
-                0 => None,
-                width => Some(from + width),
-            }
-        })
-    }
-
-    /// 同 [`Runs::after`]，只算跟 `at` 那一個同一種寫法的。
-    fn after_same(&self, at: usize) -> usize {
-        let width = escape_at_start(&self.text[at..]);
-        far(&self.same, at, |from| {
-            (width > 0 && escape_at_start(&self.text[from..]) == width).then_some(from + width)
-        })
-    }
-
-    /// 到 `end` 為止的一串往左到哪裡。
-    fn before(&self, end: usize) -> usize {
-        far(&self.before, end, |from| {
-            match escape_at_end(&self.text[..from]) {
-                0 => None,
-                width => Some(from - width),
-            }
-        })
     }
 }
 
-/// 從 `at` 照 `next` 一直走到底。
-fn far(known: &Known, at: usize, next: impl Fn(usize) -> Option<usize>) -> usize {
-    let mut known = known.borrow_mut();
-    let mut far = at;
-    let mut count = 0;
-    while let Some(beyond) = next(far) {
-        if let Some(&end) = known.get(&far) {
-            far = end;
-            break;
-        }
-        far = beyond;
-        count += 1;
-    }
-    if count >= LONG_RUN {
-        let mut from = at;
-        while from != far && !known.contains_key(&from) {
-            known.insert(from, far);
-            from = next(from).unwrap_or(far);
+/// 到 `end` 為止連著的反斜線從哪裡起。
+fn run_start(text: &[u8], mut end: usize) -> usize {
+    loop {
+        match escape_at_end(&text[..end]) {
+            0 => return end,
+            width => end -= width,
         }
     }
-    far
 }
 
 impl Letter {
-    fn new(c: char, escapes: usize) -> Letter {
+    fn new(c: char, own: Own) -> Letter {
         let mut shown = vec![c.to_string()];
         for _ in 0..MISREADINGS {
             for text in shown.clone() {
@@ -435,8 +410,10 @@ impl Letter {
             }
         }
         Letter {
-            escapes,
-            quoted: matches!(c, '"' | '/'),
+            own: Own {
+                quoted: matches!(c, '"' | '/'),
+                ..own
+            },
             shown: shown
                 .iter()
                 .map(|text| text.chars().map(Glyph::new).collect())
@@ -446,14 +423,22 @@ impl Letter {
 
     /// 前面沒有反斜線要數。
     fn bare(&self) -> bool {
-        self.escapes == 0 && !self.quoted && self.shown[0][0].codes.is_empty()
+        self.own.none() && self.shown[0][0].codes.is_empty()
+    }
+
+    /// 這個字是 `C` 或 `c` 時回它：前面的字可能湊成 `%5C`。
+    fn twin(&self) -> Option<u8> {
+        match self.shown[0][0].raw.as_bytes() {
+            [c @ (b'C' | b'c')] => Some(*c),
+            _ => None,
+        }
     }
 
     /// 從 `at` 起往右對這個字。
-    fn after(&self, runs: &Runs, at: usize, slack: usize, out: &mut Reach) {
+    fn after(&self, text: &[u8], at: usize, out: &mut Reach) {
         for shown in &self.shown {
             // 照原樣寫的先看第一個位元組，對不上就不用細看。
-            if let Some(&next) = runs.text.get(at) {
+            if let Some(&next) = text.get(at) {
                 let raw = next == shown[0].raw.as_bytes()[0];
                 if !raw && !matches!(next, b'\\' | b'%' | b'+') {
                     continue;
@@ -461,9 +446,9 @@ impl Letter {
             }
             let mut reach = Reach::from(at);
             for (i, glyph) in shown.iter().enumerate() {
-                let (escapes, quoted) = self.escapes_of(i);
+                let own = self.own_at(i);
                 reach = reach.step(|at, next| {
-                    glyph_after(glyph, runs, at, escapes, quoted, slack, next);
+                    glyph_after(glyph, text, at, own, next);
                 });
             }
             out.cut |= reach.cut;
@@ -472,13 +457,13 @@ impl Letter {
     }
 
     /// 到 `end` 為止往左對這個字，`out` 收每一個可能的起點。
-    fn before(&self, runs: &Runs, end: usize, slack: usize, out: &mut Reach) {
+    fn before(&self, text: &[u8], end: usize, twin: Option<u8>, out: &mut Reach) {
         for shown in &self.shown {
             let mut reach = Reach::from(end);
             for (i, glyph) in shown.iter().enumerate().rev() {
-                let (escapes, quoted) = self.escapes_of(i);
+                let own = self.own_at(i);
                 reach = reach.step(|end, next| {
-                    glyph_before(glyph, runs, end, escapes, quoted, slack, next);
+                    glyph_before(glyph, text, end, own, twin, next);
                 });
             }
             reach.ends().for_each(|start| out.add(start));
@@ -486,108 +471,62 @@ impl Letter {
     }
 
     /// 值自己的反斜線只算在第一個字元前面。
-    fn escapes_of(&self, glyph: usize) -> (usize, bool) {
+    fn own_at(&self, glyph: usize) -> Own {
         if glyph == 0 {
-            (self.escapes, self.quoted)
+            self.own
         } else {
-            (0, false)
+            Own::default()
         }
     }
 }
 
-/// 一串反斜線的一端還可以有幾個 `%5C` 是湊巧同形的字。大小寫各自算：值裡的 `C` 只跟其中一種相同。
-struct Spare {
-    upper: usize,
-    lower: usize,
-    steps: usize,
-}
-
-impl Spare {
-    fn new(slack: usize) -> Spare {
-        Spare {
-            upper: slack,
-            lower: slack,
-            steps: MAX_STEPS_BACK,
-        }
-    }
-
-    /// 能不能把 `escape` 當成湊巧同形的；`\` 不會湊巧同形。不用再看了回 `None`。
-    fn take(&mut self, escape: &[u8]) -> Option<bool> {
-        self.steps = self.steps.checked_sub(1)?;
-        let left = match escape {
-            b"%5C" => &mut self.upper,
-            b"%5c" => &mut self.lower,
-            _ => return Some(false),
-        };
-        let some = *left > 0;
-        *left -= usize::from(some);
-        Some(some)
-    }
-}
-
-/// 從 `at` 起往右對一個字元，值在它前面有 `escapes` 個反斜線。
-fn glyph_after(
-    glyph: &Glyph,
-    runs: &Runs,
-    at: usize,
-    escapes: usize,
-    quoted: bool,
-    slack: usize,
-    out: &mut Reach,
-) {
-    let text = runs.text;
+/// 從 `at` 起往右對一個字元，值在它前面有 `own` 這些反斜線。
+fn glyph_after(glyph: &Glyph, text: &[u8], at: usize, own: Own, out: &mut Reach) {
     let plain = |at: usize, out: &mut Reach| {
         let rest = &text[at..];
         glyph.plain(|n| rest.get(..n)).for_each(|n| out.add(at + n));
         out.cut |= glyph.plain_cut(rest);
     };
-    if escapes == 0 {
+    if own.escapes == 0 {
         plain(at, out);
-        if !quoted && glyph.codes.is_empty() {
+        if !own.quoted && glyph.codes.is_empty() {
             return;
         }
     }
-    let mut from = runs.after(at);
-    out.cut |= b"%5".starts_with(&text[from..]);
-    // 值自己的反斜線到 `own` 為止；跳脫的字前面還要再多一個，至少到 `more`。
-    let mut own = at;
-    for _ in 0..escapes {
-        match escape_at_start(&text[own..]) {
-            0 => return,
-            width => own += width,
-        }
+    let end = run_end(text, at);
+    out.cut |= b"%5".starts_with(&text[end..]);
+    if !own.fits(text, at, end, 0) {
+        return;
     }
-    let more = match escape_at_start(&text[own..]) {
-        0 => usize::MAX,
-        width => own + width,
-    };
-    // 湊巧同形的 `%5C` 在這一串的右端：每拿掉一個就再試一次。
-    let mut spare = Spare::new(slack);
-    let mut trying = true;
-    while from > at && from >= own {
-        if trying && (escapes > 0 || quoted) {
-            plain(from, out);
+    if !own.none() {
+        plain(end, out);
+    }
+    // 跳脫的字，前面要比值自己的再多一個反斜線。
+    if !glyph.codes.is_empty() && own.fits(text, at, end, 1) {
+        codes_after(&glyph.codes, text, end, out);
+    }
+    // 值的結尾是照原樣的 `%` 或 `%5`，後面的字又湊成 `%5C`：這一串裡最後一個 `%5C` 的 `%` 是值的。
+    if glyph.raw == "%" {
+        let last = last_encoded(text, at, end);
+        if last > at && own.fits(text, at, last - 3, 0) {
+            out.add(last - "5C".len());
         }
-        if trying && from >= more && !glyph.codes.is_empty() {
-            codes_after(&glyph.codes, runs, from, out);
-        }
-        let start = from - escape_at_end(&text[..from]);
-        match spare.take(&text[start..from]) {
-            // 右端的 `%5C` 沒有額度了，再過去就是真的反斜線。
-            Some(false) if from - start == 3 => return,
-            Some(twin) => trying = twin,
-            None => return,
-        }
-        from = start;
     }
 }
 
+/// 從 `at` 到 `end` 的這一串裡，最後一個 `%5C` 的結尾；沒有就回 `at`。
+fn last_encoded(text: &[u8], at: usize, mut end: usize) -> usize {
+    while end > at && text[end - 1] == b'\\' {
+        end -= 1;
+    }
+    end
+}
+
 /// 第一個反斜線之後的 `codes`；後面每一個前面都要再有反斜線。
-fn codes_after(codes: &[String], runs: &Runs, mut at: usize, out: &mut Reach) {
-    let text = runs.text;
+fn codes_after(codes: &[String], text: &[u8], mut at: usize, out: &mut Reach) {
     for (i, code) in codes.iter().enumerate() {
         if i > 0 {
-            let end = runs.after(at);
+            let end = run_end(text, at);
             out.cut |= b"%5".starts_with(&text[end..]);
             if end == at {
                 return;
@@ -608,51 +547,43 @@ fn codes_after(codes: &[String], runs: &Runs, mut at: usize, out: &mut Reach) {
     out.add(at);
 }
 
-/// 到 `end` 為止往左對一個字元，值在它前面有 `escapes` 個反斜線。
+/// 到 `end` 為止往左對一個字元，值在它前面有 `own` 這些反斜線。`twin` 是值的前一個字，只有 `C` 與 `c` 才給。
 fn glyph_before(
     glyph: &Glyph,
-    runs: &Runs,
+    text: &[u8],
     end: usize,
-    escapes: usize,
-    quoted: bool,
-    slack: usize,
+    own: Own,
+    twin: Option<u8>,
     out: &mut Reach,
 ) {
-    let text = runs.text;
-    let before = |at: usize, min: usize, out: &mut Reach| {
-        // 至少要有 `min` 個，所以起點最晚在 `latest`。
-        let mut latest = at;
-        for _ in 0..min {
-            match escape_at_end(&text[..latest]) {
-                0 => return,
-                width => latest -= width,
-            }
+    let before = |at: usize, extra: usize, out: &mut Reach| {
+        let start = run_start(text, at);
+        if !own.fits(text, start, at, extra) {
+            return;
         }
-        // 湊巧同形的 `%5C` 在這一串的左端：每拿掉一個就再試一次。
-        let mut spare = Spare::new(slack);
-        let mut trying = true;
-        let mut start = runs.before(at);
-        while start <= latest {
-            if trying {
-                out.add(start);
-            }
-            if start == at {
+        out.add(start);
+        // 值的開頭是 `C` 或 `5C`，前面的字又湊成 `%5C`：最早的那一個就是值的開頭。
+        let Some(twin) = twin else {
+            return;
+        };
+        let mut first = start;
+        while first < at {
+            let width = escape_at_start(&text[first..]);
+            first += width;
+            if width == 3 && text[first - 1] == twin {
+                if own.fits(text, first, at, extra) {
+                    out.add(first);
+                }
                 return;
             }
-            let end = start + escape_at_start(&text[start..]);
-            match spare.take(&text[start..end]) {
-                Some(twin) => trying = twin,
-                None => return,
-            }
-            start = end;
         }
     };
     let head = &text[..end];
     for n in glyph.plain(|n| head.len().checked_sub(n).map(|at| &head[at..])) {
-        if escapes > 0 || quoted {
-            before(end - n, escapes, out);
-        } else {
+        if own.none() {
             out.add(end - n);
+        } else {
+            before(end - n, 0, out);
         }
     }
     if glyph.codes.is_empty() {
@@ -665,76 +596,102 @@ fn glyph_before(
             _ => return,
         }
         if i > 0 {
-            let start = runs.before(at);
+            let start = run_start(text, at);
             if start == at {
                 return;
             }
             at = start;
         }
     }
-    before(at, escapes + 1, out);
+    before(at, 1, out);
 }
 
 impl Pattern {
-    /// `value` 不是空的。
-    fn new(value: &str) -> Pattern {
+    /// `value` 不是空的。`literal` 為真時，值裡照原樣的 `%5C` 讀成反斜線，認它沒有被編過的樣子；為假時認它的 `%` 編過的樣子。
+    fn new(value: &str, literal: bool) -> Pattern {
         let mut letters = Vec::new();
-        let mut escapes = 0;
-        for c in value.chars() {
-            if c == '\\' {
-                escapes += 1;
-            } else {
-                letters.push(Letter::new(c, escapes));
-                escapes = 0;
+        let mut own = Own::default();
+        let mut tail_rest = 0;
+        let mut rest = value;
+        while let Some(c) = rest.chars().next() {
+            let width = escape_at_start(rest.as_bytes());
+            if c == '\\' || (literal && width == 3) {
+                own.escapes += 1;
+                own.literal += usize::from(width == 3);
+                tail_rest = if width == 3 { 0 } else { tail_rest + 1 };
+                rest = &rest[width..];
+                continue;
             }
+            let mut letter = Letter::new(c, own);
+            letter.shown[0][0].encoded_only = width == 3 && own.escapes > 0;
+            letters.push(letter);
+            own = Own::default();
+            tail_rest = 0;
+            rest = &rest[c.len_utf8()..];
         }
         Pattern {
-            tail: escapes,
-            slack: value.matches('%').count() + 1,
+            tail: own,
+            tail_rest,
             plain: anchor(&letters, |c| c != ' '),
-            alnum: anchor(&letters, |c| c.is_ascii_alphanumeric()),
+            alnum: anchor(&letters, |c| c.is_ascii_alphanumeric()).filter(|anchor| {
+                // 值是 `…\%5`：一串 `%5C` 裡的每個 `5` 都要往左走完整串，改從值的開頭找。
+                let before = anchor.letters.start.checked_sub(1).map(|i| &letters[i]);
+                !(anchor.text == "5"
+                    && before.is_some_and(|l| l.own.escapes > 0 && l.shown[0][0].raw == "%"))
+            }),
             starts: starts(letters.first()),
             letters,
         }
     }
 
     /// 這個值在 `text` 裡的每一個命中（自己重疊的也找）。
-    fn hits(&self, text: &str, runs: &Runs, encoded: bool, spans: &mut Vec<(usize, usize)>) {
+    fn hits(&self, text: &str, encoded: bool, spans: &mut Vec<(usize, usize)>) {
+        let bytes = text.as_bytes();
         let anchor = if encoded { &self.alnum } else { &self.plain };
         let Some(anchor) = anchor else {
-            for start in self.starts_in(text, runs, encoded) {
-                let reach = self.after(runs, 0, start);
+            for start in self.starts_in(text, encoded) {
+                let reach = self.after(bytes, 0, start);
                 spans.extend(reach.ends().max().map(|end| (start, end)));
             }
             return;
         };
+        let (first, last) = (anchor.letters.start, anchor.letters.end);
         let mut from = 0;
         while let Some(found) = text[from..].find(anchor.text.as_str()) {
             let at = from + found;
-            if let Some(start) = self.before(runs, anchor.letters.start, at) {
-                let reach = self.after(runs, anchor.letters.end, at + anchor.text.len());
-                spans.extend(reach.ends().max().map(|end| (start, end)));
-            }
+            let next = at + anchor.text.len();
             // 從命中處的下一個字元再找：`aa` 在 `aaa` 裡有兩處。這一段是 ASCII，下一個位元組就是下一個字元。
             from = at + 1;
+            let mut end = self.after(bytes, last, next).ends().max();
+            // 值的 `C` 落在一串 `%5C` 裡：這一串的每一個後面走的路都相同，第一個就涵蓋其餘的。
+            if self.takes_escapes(last) && escape_at_end(&bytes[..next]) == 3 {
+                let run = run_end(bytes, next);
+                let encoded = last_encoded(bytes, next, run);
+                // 最後一個後面沒有別的 `%5C`，可能直接接著照原樣的字，所以留著。
+                from = from.max(encoded - anchor.text.len());
+                if last == self.letters.len() && self.tail.fits(bytes, next, run, 0) {
+                    end = end.max(Some(encoded));
+                }
+            }
+            let Some(end) = end else {
+                continue;
+            };
+            if let Some(start) = self.before(bytes, first, at) {
+                spans.push((start, end));
+            }
         }
     }
 
     /// `text` 的結尾若是這個值寫到一半，回最長的那一段從哪裡開始。每個位置都試，只給截短過的文字用。
     fn cut_start(&self, text: &str) -> Option<usize> {
-        let runs = Runs::new(text);
         text.char_indices()
             .map(|(at, _)| at)
-            .find(|&at| self.after(&runs, 0, at).cut)
+            .find(|&at| self.after(text.as_bytes(), 0, at).cut)
     }
 
     /// 值可能從 `text` 的哪裡開始。值開頭的反斜線全算它的，所以退到那一串的頭。
-    fn starts_in<'a>(
-        &'a self,
-        text: &'a str,
-        runs: &'a Runs<'a>,
-        encoded: bool,
-    ) -> impl Iterator<Item = usize> + 'a {
+    fn starts_in<'a>(&'a self, text: &'a str, encoded: bool) -> impl Iterator<Item = usize> + 'a {
+        let bytes = text.as_bytes();
         self.starts
             .iter()
             .filter(move |start| encoded || !start.text.starts_with('%'))
@@ -742,74 +699,91 @@ impl Pattern {
                 text.match_indices(start.text.as_str())
                     .zip(std::iter::repeat(start))
             })
-            // 整個值只有反斜線時，一串裡的每一個都找得到，只留第一個。
-            .filter(|&((at, _), _)| !(self.letters.is_empty() && inside_escapes(runs.text, at)))
-            .map(|((at, _), start)| start.escapes.map_or(at, |to| runs.before(at + to)))
+            .filter(|&((at, _), start)| !(start.head && inside_escapes(bytes, at)))
+            .map(|((at, _), start)| start.escapes.map_or(at, |to| run_start(bytes, at + to)))
+    }
+
+    /// 第 `index` 個字前面會不會有反斜線要數；沒有那個字時看值的結尾。
+    fn takes_escapes(&self, index: usize) -> bool {
+        match self.letters.get(index) {
+            Some(letter) => !letter.bare(),
+            None => self.tail.escapes > 0,
+        }
     }
 
     /// 前 `count` 個字在 `end` 結束時，回最早的起點。
-    fn before(&self, runs: &Runs, count: usize, end: usize) -> Option<usize> {
+    fn before(&self, text: &[u8], count: usize, end: usize) -> Option<usize> {
         let mut reach = Reach::from(end);
-        for letter in self.letters[..count].iter().rev() {
-            reach = reach.step(|end, next| letter.before(runs, end, self.slack, next));
+        for (i, letter) in self.letters[..count].iter().enumerate().rev() {
+            let twin = i.checked_sub(1).and_then(|i| self.letters[i].twin());
+            reach = reach.step(|end, next| letter.before(text, end, twin, next));
             reach.first?;
         }
         reach.ends().min()
     }
 
     /// 從 `at` 起對第 `first` 個字到值的結尾。
-    fn after(&self, runs: &Runs, first: usize, at: usize) -> Reach {
+    fn after(&self, text: &[u8], first: usize, at: usize) -> Reach {
         let mut reach = Reach::from(at);
         for letter in &self.letters[first..] {
-            reach = reach.step(|at, next| letter.after(runs, at, self.slack, next));
+            reach = reach.step(|at, next| letter.after(text, at, next));
             if reach.first.is_none() {
                 return reach;
             }
         }
-        if self.tail == 0 {
+        if self.tail.escapes == 0 {
             return reach;
         }
-        let text = runs.text;
         reach.step(|at, next| {
-            if self.letters.is_empty() {
-                let whole = runs.after(at);
-                // 整個值只有反斜線：一串裡的每一段都是它。
-                next.cut |= b"%5".starts_with(&text[whole..]);
-                if has_escapes(text, at, self.tail) {
-                    next.add(whole);
-                }
-                return;
-            }
-            // 結尾的一串只算同一種寫法：`%5C` 後面接著的 `\` 是外面那層的。
-            let end = runs.after_same(at);
+            let end = run_end(text, at);
             next.cut |= b"%5".starts_with(&text[end..]);
-            let width = escape_at_start(&text[at..]);
-            if width == 0 {
+            if !self.tail.fits(text, at, end, 0) {
                 return;
             }
-            let count = (end - at) / width;
-            if count < self.tail {
-                return;
-            }
+            // 從 `from` 起，值還有 `own` 個反斜線。
+            let (from, own) = if self.tail.literal > 0 {
+                let from = last_encoded(text, at, end);
+                // `%5C` 比照原樣的多：值結尾的反斜線也編成 `%5C`，已經算進去了，後面的 `\` 是外面那層的。
+                // 整個值只有反斜線，或值從這一串的中間開始時分不出來，照值有的算。
+                let more = Own {
+                    escapes: 0,
+                    literal: self.tail.literal + 1,
+                    quoted: false,
+                };
+                let encoded = !self.letters.is_empty()
+                    && escape_at_end(&text[..at]) == 0
+                    && more.fits(text, at, from, 0);
+                (from, if encoded { 0 } else { self.tail_rest })
+            } else if self.letters.is_empty() {
+                // 整個值只有反斜線：一串裡的每一段都是它。
+                (end, 0)
+            } else {
+                (at, self.tail.escapes)
+            };
+            // 只算同一種寫法：`%5C` 後面接著的 `\` 是外面那層的。
+            let width = escape_at_start(&text[from..]).max(1);
+            let run = text[from..end].chunks_exact(width);
+            let count = run.take_while(|c| escape_at_start(c) == width).count();
             // 每跳脫一層個數加倍。多出來、湊不滿一層的，是後面那個字自己的跳脫。
-            let mut taken = self.tail;
-            while taken <= count / 2 {
+            let mut taken = own;
+            while taken > 0 && taken <= count / 2 {
                 taken *= 2;
             }
-            next.add(at + taken * width);
+            if taken <= count {
+                next.add(from + taken * width);
+            } else if self.tail.literal > 0 {
+                next.add(from);
+            }
         })
     }
 }
 
-/// 從 `at` 起是不是連著至少 `count` 個反斜線。
-fn has_escapes(text: &[u8], mut at: usize, count: usize) -> bool {
-    for _ in 0..count {
-        match escape_at_start(&text[at..]) {
-            0 => return false,
-            width => at += width,
-        }
-    }
-    true
+/// 一個值的比對樣式。值裡有照原樣的 `%5C` 時有兩個：那一段可能沒有編過（跟反斜線同形），也可能它的 `%` 編過。
+fn patterns(value: &str) -> Vec<Pattern> {
+    let literal = value.to_ascii_uppercase().contains("%5C");
+    let mut out = vec![Pattern::new(value, false)];
+    out.extend(literal.then(|| Pattern::new(value, true)));
+    out
 }
 
 /// `at` 是一串反斜線裡的一個，而且不是第一個。
@@ -820,32 +794,49 @@ fn inside_escapes(text: &[u8], at: usize) -> bool {
 /// 第一個字的每一種寫法各找哪一段。`first` 是 `None` 時，值只有反斜線。
 fn starts(first: Option<&Letter>) -> Vec<Start> {
     let mut out: Vec<Start> = Vec::new();
-    let mut add = |text: String, escapes: Option<usize>| {
-        let start = Start { text, escapes };
+    let mut add = |text: String, escapes: Option<usize>, head: bool| {
+        let start = Start {
+            text,
+            escapes,
+            head,
+        };
         if !out.contains(&start) {
             out.push(start);
         }
     };
-    let Some(first) = first else {
+    // 前面有反斜線的 `%` 照原樣寫時，可能是那一串裡的 `%5C` 的一部分，所以從那一串的頭找。
+    if first.is_none_or(|first| first.own.escapes > 0 && first.shown[0][0].raw == "%") {
         for escape in ESCAPES {
-            add(escape.to_string(), None);
+            add(escape.to_string(), None, true);
         }
+    }
+    let Some(first) = first else {
         return out;
     };
-    let plain = (first.escapes > 0 || first.quoted).then_some(0);
+    let plain = (!first.own.none()).then_some(0);
     for shown in &first.shown {
         let glyph = &shown[0];
-        add(glyph.raw.clone(), plain);
+        if glyph.raw != "%" || plain.is_none() {
+            add(glyph.raw.clone(), plain, false);
+        }
         if glyph.raw == " " {
-            add("+".to_string(), plain);
+            add("+".to_string(), plain, false);
         }
         // 只看第一個位元組，兩個十六進位數字各自有大小寫。
         for hex in glyph.percent.get(1..3).into_iter().flat_map(any_case) {
-            add(format!("%{hex}"), plain);
+            add(format!("%{hex}"), plain, false);
         }
         if let Some(code) = glyph.codes.first() {
+            // `u` 後面只看前兩個十六進位數字；`n` 這類沒有。
+            let hex = code.get(1..3).unwrap_or_default().to_ascii_uppercase();
             for escape in ESCAPES {
-                add(format!("{escape}{}", &code[..1]), Some(escape.len()));
+                for hex in any_case(&hex) {
+                    add(
+                        format!("{escape}{}{hex}", &code[..1]),
+                        Some(escape.len()),
+                        false,
+                    );
+                }
             }
         }
     }
@@ -893,10 +884,9 @@ fn anchor(letters: &[Letter], fixed: impl Fn(char) -> bool) -> Option<Anchor> {
 /// 所有樣式在 `text` 裡的命中區間。
 fn hits<'a>(text: &str, patterns: impl IntoIterator<Item = &'a Pattern>) -> Vec<(usize, usize)> {
     let encoded = text.contains('%');
-    let runs = Runs::new(text);
     let mut spans = Vec::new();
     for pattern in patterns {
-        pattern.hits(text, &runs, encoded, &mut spans);
+        pattern.hits(text, encoded, &mut spans);
     }
     spans
 }

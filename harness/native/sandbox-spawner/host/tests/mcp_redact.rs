@@ -353,12 +353,24 @@ fn 很長的一串反斜線不會卡住() {
     let run = "%5C".repeat(60_000);
     let two = format!("{run}\"x{run}");
     let mixed = run.clone() + &"\\".repeat(60_000);
+    let both = r"%5C\".repeat(60_000);
+    let plain = format!("FAKEab12{}", "\\".repeat(4_000_000));
     for (name, value, text, expected) in [
         ("值接著要跳脫的字", r#"C"$!&*(~"#, &run, run.as_str()),
         ("一串接著另一串", r#"C"x"$!"#, &two, &two),
         ("後面接著照原樣的反斜線", r#"C"$!&*(~"#, &mixed, &mixed),
         ("值的結尾是反斜線", r"C\", &run, "%5[redacted]"),
+        (
+            "值的結尾是反斜線，兩種寫法混著",
+            r"C\",
+            &both,
+            "%5[redacted]",
+        ),
         ("值裡照原樣寫著 %5C", r"\%5C$!&*", &run, &run),
+        ("值的結尾是 %5", r"é\%5", &run, &run),
+        ("值的結尾照原樣寫著 %5C", r"$!&*(\%5C", &run, &run),
+        ("開頭是反斜線加 %", r"\%$!&*(~", &run, &run),
+        ("一般的金鑰", "FAKEab12/cd+ef01", &plain, &plain),
     ] {
         let redactor = Redactor::new([value.to_string()]);
         let started = std::time::Instant::now();

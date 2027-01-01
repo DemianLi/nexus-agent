@@ -544,7 +544,13 @@ mod http {
             });
             server(port, "fake", json!({ "connection": connection }))
         };
+        // 值裡照原樣寫著 `%5C`，旁邊的反斜線又很多：多少個都認得。
+        const LITERAL: &str = r"FAKE\%5C\x-exit";
+        let long = "\\".repeat(300);
+        let long: &'static str = format!("FAKE{long}%5C{long}x-exit").leak();
+        let literal = [r"FAKE\%5C\x-exit", "FAKE%5C%255C%5Cx-exit", long];
         let all = SHOWN.map(|shown| (KEY, shown)).into_iter();
+        let all = all.chain(literal.map(|shown| (LITERAL, shown)));
         for (key, shown) in all.chain(SYMBOLS_SHOWN.map(|shown| (SYMBOLS, shown))) {
             let failing = echoing("tools/list", key, shown);
             let (warning, line) = open_failing(&mut Station::start(), 1, failing);

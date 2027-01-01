@@ -69,7 +69,12 @@ describe('遮蔽器：樣本之外的邊界', () => {
     ['一串接著另一串', 'C"x"$!', `${run}"x${run}`, `${run}"x${run}`],
     ['後面接著照原樣的反斜線', 'C"$!&*(~', run + '\\'.repeat(60_000), undefined],
     ['值的結尾是反斜線', 'C\\', run, `%5${PLACEHOLDER}`],
+    ['值的結尾是反斜線，兩種寫法混著', 'C\\', '%5C\\'.repeat(60_000), `%5${PLACEHOLDER}`],
     ['值裡照原樣寫著 %5C', '\\%5C$!&*', run, run],
+    ['值的結尾是 %5', 'é\\%5', run, run],
+    ['值的結尾照原樣寫著 %5C', '$!&*(\\%5C', run, run],
+    ['開頭是反斜線加 %', '\\%$!&*(~', run, run],
+    ['一般的金鑰', 'FAKEab12/cd+ef01', 'FAKEab12' + '\\'.repeat(20_000_000), undefined],
   ] as const) {
     it(`很長的一串反斜線不會卡住：${name}`, () => {
       const started = performance.now();
