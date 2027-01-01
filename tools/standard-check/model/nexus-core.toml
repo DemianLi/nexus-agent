@@ -386,18 +386,21 @@ oracle = "結束前記下的基線"
 [[guardrail]]
 id = "G-unsafe-eliminate"
 status = "已建"
-desc = "kernel、composition、session_log 三個模組 #![forbid(unsafe_code)]；系統呼叫用標準函式庫或 rustix，換不掉的集中到 sys 模組"
+desc = "nexus-host 的 src/：sys 以外每個模組與兩個執行檔 forbid(unsafe_code)，lib.rs 本身 deny；系統呼叫用標準函式庫或 rustix，換不掉的集中到 sys 模組"
 at = [
+  "harness/native/sandbox-spawner/host/src/lib.rs：deny，與各模組的 forbid",
   "harness/native/sandbox-spawner/host/src/kernel/mod.rs",
   "harness/native/sandbox-spawner/host/src/composition/mod.rs",
   "harness/native/sandbox-spawner/host/src/session_log/mod.rs",
+  "harness/native/sandbox-spawner/host/src/main.rs",
+  "harness/native/sandbox-spawner/host/src/bin/nexus-composition.rs",
   "harness/native/sandbox-spawner/host/src/sys.rs：換不掉的",
   ".github/scripts/test_rust_forbid_unsafe.py",
 ]
 view = "編譯期禁止"
-goal = "三個模組裡不可能出現 unsafe"
+goal = "nexus-host 的 src/ 裡，sys 以外有 unsafe 就紅；範圍是 CI 平台（Linux x86_64 gnu）上的四種組態：release、debug、test-hooks、測試。只在 musl、arm64、macOS 才編的，同時要兩種組態的條件，和 lib.rs 裡寫在相依套件巨集參數裡的，由審查看"
 covers = ["FM-I7"]
-canary = [".github/scripts/test_rust_forbid_unsafe.py：三個模組的每個檔都加一行 unsafe，編譯器要擋下"]
+canary = [".github/scripts/test_rust_forbid_unsafe.py：sys 以外的每個檔都加一行 unsafe，編譯器要擋下；lib.rs 只准放寬 mod sys 那一處"]
 oracle = "編譯器的 forbid 檢查"
 
 [[guardrail]]
