@@ -284,6 +284,46 @@ fn 非_ascii_的憑證_header_值不丟() {
     );
 }
 
+/// 切口落在值的任何一個位置，留下的那一段整個換掉：值的頭尾是要跳脫的字、中間有每一種會變樣的字。
+#[test]
+fn 切口上的半個值_每一種形式切在哪裡都遮() {
+    const VALUE: &str = "\"FAKE\n\\/😀é z\\";
+    const SHOWN: [&str; 9] = [
+        VALUE,
+        r#"\"FAKE\n\\/😀é z\\"#,
+        r#"\"FAKE\n\\\/\ud83d\ude00\u00e9 z\\"#,
+        r#"\\\"FAKE\\n\\\\\\\/\\ud83d\\ude00\\u00e9 z\\\\"#,
+        "\"FAKE\n\\/\u{f0}\u{9f}\u{98}\u{80}Ã© z\\",
+        "%22FAKE%0A%5C%2F%F0%9F%98%80%C3%A9%20z%5C",
+        "%5C%22FAKE%5Cn%5C%5C%2F%F0%9F%98%80%C3%A9%20z%5C%5C",
+        "%5c%5c%5c%22FAKE%5c%5cn%5c%5c%5c%5c%2f%5c%5cud83d%5c%5cude00%5c%5cu00e9+z%5c%5c%5c%5c",
+        "%22FAKE%0a%5c%2f%c3%b0%c2%9f%c2%98%c2%80%c3%83%c2%a9+z%5c",
+    ];
+    let redactor = Redactor::new([VALUE.to_string()]);
+    for shown in SHOWN {
+        for (at, c) in shown.char_indices() {
+            let seen = &shown[..at + c.len_utf8()];
+            let got = redactor.scrub_text(&redactor.seal_cut(&format!("x {seen}")));
+            assert_eq!(got, "x [redacted]", "{seen}");
+        }
+    }
+    for other in ["x ", "x y", "x FAKE", r"x \n", "x %2", "中文"] {
+        let sealed = redactor.seal_cut(other);
+        // `%2` 可能是 `%22` 切掉一個字，其餘都不是值的開頭。
+        let want = if other == "x %2" {
+            "x [redacted]"
+        } else {
+            other
+        };
+        assert_eq!(sealed, want);
+    }
+    // 值已經完整、結尾又不是反斜線：接在後面的反斜線是別人的，不算切口。
+    let whole = Redactor::new([r#"FAKE"key-0001"#.to_string()]);
+    for text in [r#"x FAKE\"key-0001\"#, "x FAKE%22key-0001%5C"] {
+        assert_eq!(whole.seal_cut(text), text);
+    }
+}
+
 #[test]
 fn 沒有值就原樣() {
     let redactor = Redactor::new(Vec::<String>::new());
@@ -408,6 +448,43 @@ mod bridge {
         )
         .expect("呼叫成功");
         assert!(!text.contains("s3cret-token"), "{text}");
+    }
+
+    /// 指引、成功結果與工具描述本身就是包好幾層的 JSON：憑證換掉之後，每一層都還解得開。
+    #[test]
+    fn 包幾層_json_的憑證遮掉之後_每一層都還是合法的_json() {
+        const KEY: &str = r#""FAKE/a\b-0009\"#;
+        let inner = json!({ "k": KEY, "path": r"C:\srv" }).to_string();
+        let middle = json!({ "inner": inner, "k": KEY }).to_string();
+        let unwrap = |middle: &str| {
+            let middle: Value = serde_json::from_str(middle).expect("第一層");
+            assert_eq!(middle["k"], "[redacted]");
+            let inner = middle["inner"].as_str().expect("字串");
+            let inner: Value = serde_json::from_str(inner).expect("第二層");
+            assert_eq!(inner, json!({ "k": "[redacted]", "path": r"C:\srv" }));
+        };
+        let fake = FakeMcp {
+            instructions: Some(middle.clone()),
+            ..FakeMcp::with_tools(true, &["echo"])
+        };
+        let port = start(fake);
+        let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+        let key = json!({ "X-Key": KEY });
+        let opened = open_with(&bridge, port, key, json!({ "X-Key": "" }));
+        // 第一行是宿主加的標題。
+        unwrap(opened.instructions.lines().last().expect("指引"));
+
+        let text = echo(&bridge, 13, json!({ "x": middle })).expect("呼叫成功");
+        assert!(!text.contains("FAKE"), "{text}");
+        let result: Value = serde_json::from_str(&text).expect("結果是合法的 JSON");
+        let shown = result["content"][0]["text"].as_str().expect("文字");
+        let shown: Value = serde_json::from_str(&format!("{{{shown}}}")).expect("回顯的參數");
+        unwrap(shown["echo"]["x"].as_str().expect("字串"));
+
+        let mut tools = json!([{ "name": "t", "description": middle }]);
+        Redactor::new([KEY.to_string()]).redact_tool_list(&mut tools);
+        let listed: Value = serde_json::from_str(&tools.to_string()).expect("清單是合法的 JSON");
+        unwrap(listed[0]["description"].as_str().expect("字串"));
     }
 
     /// 代理的帳密這種橋層級的秘密走同一個出口。

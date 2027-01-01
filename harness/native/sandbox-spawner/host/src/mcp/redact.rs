@@ -3,7 +3,7 @@
 //! 入口只有 [`Redactor::new`]：呼叫端把「這一份連線手上所有已解析的值」交進來，之後送出的每一段文字都過它。
 //! 值的來源（header 的值、網址的 query、代理的帳密）由呼叫端決定，這裡不分來源。
 //!
-//! 遮的方式：每個值連同它的幾種編碼形式，在原文上找出所有命中的區間，合併重疊與相鄰的，一次換成 `[redacted]`。
+//! 遮的方式：每個值連同它的幾種編碼形式（[`patterns`]），在原文上找出所有命中的區間，合併重疊與相鄰的，一次換成 `[redacted]`。
 //! 不是逐值各換一次，所以兩個重疊的值不會漏，占位字串也不會被後面的值打中。
 
 pub const PLACEHOLDER: &str = "[redacted]";
@@ -11,20 +11,20 @@ pub const PLACEHOLDER: &str = "[redacted]";
 /// 憑證值修剪後至少要有幾個 code point。更短的憑證值在值檢查拒絕，所以不到這個長度的只可能是設定裡的字面值（見 [`Redactor`] 的 `errors_only`）。
 pub const MIN_VALUE_CODE_POINTS: usize = 8;
 
-/// 一組要遮的值，與它們所有編碼形式的比對字串。
+/// 一組要遮的值，與它們所有編碼形式的比對樣式。
 #[derive(Clone, Default)]
 pub struct Redactor {
     /// 修剪後夠長的值的各形式：任何送出的文字都遮。
-    everywhere: Vec<String>,
+    everywhere: Vec<Pattern>,
     /// 不到 [`MIN_VALUE_CODE_POINTS`] 的值的各形式：只遮錯誤與診斷。
     ///
     /// 憑證 header 的值短於門檻會在值檢查被拒，但 prefix 為空的 `Authorization: "Bearer ab"` 過得了檢查，scheme 後面的 `ab` 會落在這一級；
     /// 另外就是設定裡寫死的字面值（網址 query 的片段）。
     /// 它們出現在 server 的成功結果裡是正常的內容（`limit=10` 的 `10`），遮了會把答案改壞；出現在連線錯誤裡則是 reqwest 印出來的網址，要遮。
-    errors_only: Vec<String>,
+    errors_only: Vec<Pattern>,
 }
 
-/// `Debug` 不印比對字串：那就是秘密。
+/// `Debug` 不印比對樣式：那就是秘密。
 impl std::fmt::Debug for Redactor {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Redactor")
@@ -49,9 +49,9 @@ impl Redactor {
             } else {
                 &mut errors_only
             };
-            for form in forms(&value) {
-                if !target.contains(&form) {
-                    target.push(form);
+            for pattern in patterns(&value) {
+                if !target.contains(&pattern) {
+                    target.push(pattern);
                 }
             }
         }
@@ -64,39 +64,35 @@ impl Redactor {
     /// 錯誤與診斷的文字：所有值都遮。文字裡已經有的 [`PLACEHOLDER`]（[`Redactor::seal_cut`] 放的）算遮過的一段，
     /// 短的值打不進它裡面。
     pub fn scrub_text(&self, text: &str) -> String {
-        let mut patterns = self.all();
-        patterns.push(PLACEHOLDER);
-        replace_spans(text, &patterns)
+        let mut spans = hits(text, self.all());
+        spans.extend(
+            text.match_indices(PLACEHOLDER)
+                .map(|(at, found)| (at, at + found.len())),
+        );
+        replace_spans(text, spans)
     }
 
     /// 上游先截短、宿主才拿到的錯誤文字（`text` 的結尾就是切口）：從切口上那個值的開頭起換成 [`PLACEHOLDER`]。
     /// 只處理切口；其餘完整的值原樣留著，由之後的 [`Redactor::scrub_text`] 遮。
     /// 要在別的字接到後面之前呼叫，接了就找不到切口。
     pub fn seal_cut(&self, text: &str) -> String {
-        let all = self.all();
-        let partial = partial_suffix(text.as_bytes(), all.iter().map(|p| p.as_bytes()));
-        if partial == 0 {
+        let Some(partial) = self.all().filter_map(|p| p.cut_start(text)).min() else {
             return text.to_string();
-        }
+        };
         // 切口上的半個值可能疊在一個完整的值上（值的結尾又是自己的開頭）：連那個完整的一起換，不然它剩下的部分就比對不到了。
-        let mut spans = hits(text, &all);
-        spans.push((text.len() - partial, text.len()));
+        let mut spans = hits(text, self.all());
+        spans.push((partial, text.len()));
         let start = merged(spans).last().map_or(text.len(), |&(start, _)| start);
         format!("{}{PLACEHOLDER}", &text[..start])
     }
 
-    fn all(&self) -> Vec<&str> {
-        self.everywhere
-            .iter()
-            .chain(&self.errors_only)
-            .map(String::as_str)
-            .collect()
+    fn all(&self) -> impl Iterator<Item = &Pattern> {
+        self.everywhere.iter().chain(&self.errors_only)
     }
 
     /// 成功結果裡的一段文字：夠長的值遮。
     pub fn redact_text(&self, text: &str) -> String {
-        let all: Vec<&str> = self.everywhere.iter().map(String::as_str).collect();
-        replace_spans(text, &all)
+        replace_spans(text, hits(text, &self.everywhere))
     }
 
     /// 成功結果與 resources 的 JSON 值，原地遮：每個字串的內容都遮。
@@ -160,26 +156,315 @@ pub fn scrub(text: &str, secrets: &[String]) -> String {
     Redactor::new(secrets.iter().cloned()).scrub_text(text)
 }
 
-/// 一個值的比對形式：原值、`encodeURIComponent`、form 編碼（空白寫成 `+`）、JSON 字串裡的跳脫（含把 `/` 寫成 `\\/` 的）。
-/// 百分號與 `\u` 的十六進位只收全大寫與全小寫，不收同一段裡大小寫混用的。
-fn forms(value: &str) -> Vec<String> {
-    let mut out = vec![value.to_string()];
-    for upper in [true, false] {
-        out.push(percent(value, upper, false));
-        out.push(percent(value, upper, true));
-        out.push(json_escaped(value, upper, false));
-        out.push(json_escaped(value, upper, true));
+/// 一個值的一種編碼形式，JSON 跳脫任意層都算同一種。
+///
+/// JSON 每跳脫一層，只有 `"`、`\`、`/`、控制字元與 `\u` 前面的反斜線變多，其餘的字不變。
+/// 所以值在這些地方切開成 `pieces`，比對時片段要逐字相同，片段之間的反斜線只看個數，不列每一層的樣子。
+#[derive(Clone, PartialEq, Eq)]
+struct Pattern {
+    /// 反斜線在這種形式裡的寫法：`\`；整段再百分號編碼的是 `%5C` 或 `%5c`。
+    escape: &'static str,
+    /// 至少一段；每一段都不是空的，裡面沒有 `escape`。
+    pieces: Vec<Piece>,
+    /// 值的結尾有幾個反斜線。
+    tail: usize,
+    /// 先找這一段（最長的），找到了才往兩側對。
+    anchor: usize,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct Piece {
+    /// 前面至少要有幾個反斜線；`None` 是值的開頭而且不會被跳脫，前面有什麼都不管。
+    min_escapes: Option<usize>,
+    text: String,
+}
+
+/// 控制字元與非 ASCII 字元怎麼寫。
+#[derive(Clone, Copy)]
+enum Spelling {
+    /// 兩種都照原樣。
+    Raw,
+    /// 照 JSON：控制字元跳脫；`ascii` 為真時非 ASCII 字元也寫成 `\uXXXX`（補充平面用代理對），`upper` 是十六進位的大小寫。
+    Json { ascii: bool, upper: bool },
+}
+
+impl Spelling {
+    const ALL: [Spelling; 5] = [
+        Spelling::Raw,
+        Spelling::json(false, false),
+        Spelling::json(false, true),
+        Spelling::json(true, false),
+        Spelling::json(true, true),
+    ];
+
+    const fn json(ascii: bool, upper: bool) -> Spelling {
+        Spelling::Json { ascii, upper }
     }
-    // 別家的 JSON 編碼器（PHP 等）把 `/` 寫成 `\/`。
-    let slashed: Vec<String> = out
-        .iter()
-        .filter(|f| f.contains('/'))
-        .map(|f| f.replace('/', "\\/"))
-        .collect();
-    out.extend(slashed);
-    out.retain(|f| !f.is_empty());
-    out.sort();
-    out.dedup();
+
+    /// `c` 跳脫之後，每個反斜線後面的字；照原樣寫的是空的。
+    fn codes(self, c: char) -> Vec<String> {
+        let Spelling::Json { ascii, upper } = self else {
+            return Vec::new();
+        };
+        match c {
+            '\n' => vec!["n".into()],
+            '\r' => vec!["r".into()],
+            '\t' => vec!["t".into()],
+            '\u{08}' => vec!["b".into()],
+            '\u{0C}' => vec!["f".into()],
+            c if (c as u32) < 0x20 || (ascii && !c.is_ascii()) => c
+                .encode_utf16(&mut [0; 2])
+                .iter()
+                .map(|unit| {
+                    if upper {
+                        format!("u{unit:04X}")
+                    } else {
+                        format!("u{unit:04x}")
+                    }
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+}
+
+impl Pattern {
+    fn literal(text: String) -> Pattern {
+        Pattern {
+            escape: "\\",
+            pieces: vec![Piece {
+                min_escapes: None,
+                text,
+            }],
+            tail: 0,
+            anchor: 0,
+        }
+    }
+
+    /// 值照 `spelling` 寫、跳脫零層到任意層的樣子。`encode` 編片段的每個字元，`escape` 是反斜線編過的樣子。
+    fn new(
+        value: &str,
+        spelling: Spelling,
+        escape: &'static str,
+        encode: impl Fn(&str) -> String,
+    ) -> Pattern {
+        let mut pieces: Vec<Piece> = Vec::new();
+        let mut escapes = 0;
+        for c in value.chars() {
+            if c == '\\' {
+                escapes += 1;
+                continue;
+            }
+            let codes = spelling.codes(c);
+            if !codes.is_empty() {
+                for (i, text) in codes.into_iter().enumerate() {
+                    let before = if i == 0 { escapes } else { 0 };
+                    pieces.push(Piece {
+                        min_escapes: Some(before + 1),
+                        text,
+                    });
+                }
+            } else {
+                let text = encode(c.encode_utf8(&mut [0; 4]));
+                match pieces.last_mut() {
+                    Some(last) if escapes == 0 && !matches!(c, '"' | '/') => last.text += &text,
+                    None if escapes == 0 && !matches!(c, '"' | '/') => pieces.push(Piece {
+                        min_escapes: None,
+                        text,
+                    }),
+                    _ => pieces.push(Piece {
+                        min_escapes: Some(escapes),
+                        text,
+                    }),
+                }
+            }
+            escapes = 0;
+        }
+        match pieces.as_slice() {
+            // 值只有反斜線：跳脫過的樣子就是好幾個原值接在一起，逐字找就夠。
+            [] => return Pattern::literal(escape.repeat(escapes)),
+            [only] if only.min_escapes.is_none() && escapes == 0 => {
+                return Pattern::literal(only.text.clone())
+            }
+            _ => {}
+        }
+        let anchor = (0..pieces.len())
+            .max_by_key(|&i| pieces[i].text.len())
+            .unwrap_or(0);
+        Pattern {
+            escape,
+            pieces,
+            tail: escapes,
+            anchor,
+        }
+    }
+
+    /// `text` 裡從 `at` 起連著幾個反斜線。
+    fn escapes_from(&self, text: &str, at: usize) -> usize {
+        text.as_bytes()[at..]
+            .chunks_exact(self.escape.len())
+            .take_while(|chunk| *chunk == self.escape.as_bytes())
+            .count()
+    }
+
+    /// `text` 裡到 `end` 為止連著幾個反斜線。
+    fn escapes_until(&self, text: &str, end: usize) -> usize {
+        text.as_bytes()[..end]
+            .rchunks_exact(self.escape.len())
+            .take_while(|chunk| *chunk == self.escape.as_bytes())
+            .count()
+    }
+
+    /// 第 `index` 段從 `at` 開始，往左對完它前面的所有片段，回整個值的起點。值開頭的反斜線全算它的。
+    fn start_of(&self, text: &str, index: usize, mut at: usize) -> Option<usize> {
+        for i in (0..=index).rev() {
+            let Some(min) = self.pieces[i].min_escapes else {
+                return Some(at);
+            };
+            if i > 0 {
+                at = self.piece_before(text, i - 1, at, min)?;
+                continue;
+            }
+            let count = self.escapes_until(text, at);
+            if count < min {
+                return None;
+            }
+            at -= count * self.escape.len();
+        }
+        Some(at)
+    }
+
+    /// `text` 裡到 `end` 為止是第 `index` 段加上至少 `min` 個反斜線時，回那一段的起點。
+    fn piece_before(&self, text: &str, index: usize, end: usize, min: usize) -> Option<usize> {
+        let count = self.escapes_until(text, end);
+        // 少算一個再試：值的第一個字是 `C`、前面碰巧是 `%5` 時，會把它當成反斜線的尾巴。
+        [Some(count), count.checked_sub(1)]
+            .into_iter()
+            .flatten()
+            .filter(|count| *count >= min)
+            .find_map(|count| {
+                text.as_bytes()[..end - count * self.escape.len()]
+                    .strip_suffix(self.pieces[index].text.as_bytes())
+            })
+            .map(<[u8]>::len)
+    }
+
+    /// 第 `index` 段在 `at` 結束，往右對完它後面的所有片段，回整個值的終點。
+    fn end_of(&self, text: &str, index: usize, mut at: usize) -> Option<usize> {
+        for piece in &self.pieces[index + 1..] {
+            let count = self.escapes_from(text, at);
+            if count < piece.min_escapes.unwrap_or(0) {
+                return None;
+            }
+            at += count * self.escape.len();
+            if !text.as_bytes()[at..].starts_with(piece.text.as_bytes()) {
+                return None;
+            }
+            at += piece.text.len();
+        }
+        if self.tail == 0 {
+            return Some(at);
+        }
+        // 值的結尾是反斜線：每跳脫一層個數加倍。多出來、湊不滿一層的，是後面那個字自己的跳脫。
+        let count = self.escapes_from(text, at);
+        let mut taken = self.tail;
+        if count < taken {
+            return None;
+        }
+        while taken <= count / 2 {
+            taken *= 2;
+        }
+        Some(at + taken * self.escape.len())
+    }
+
+    /// 這種形式在 `text` 裡的每一個命中（自己重疊的也找）。
+    fn hits(&self, text: &str, spans: &mut Vec<(usize, usize)>) {
+        let escaped = self.tail > 0 || self.pieces.iter().any(|p| p.min_escapes > Some(0));
+        if escaped && !text.contains(self.escape) {
+            return;
+        }
+        let anchor = &self.pieces[self.anchor].text;
+        let mut from = 0;
+        while let Some(found) = text[from..].find(anchor.as_str()) {
+            let at = from + found;
+            if let (Some(start), Some(end)) = (
+                self.start_of(text, self.anchor, at),
+                self.end_of(text, self.anchor, at + anchor.len()),
+            ) {
+                spans.push((start, end));
+            }
+            // 從命中處的下一個字元再找：`aa` 在 `aaa` 裡有兩處。
+            from = at + text[at..].chars().next().map_or(1, char::len_utf8);
+        }
+    }
+
+    /// `text` 的結尾若是這種形式的前一段（不是整個），回最長的那一段從哪裡開始。
+    fn cut_start(&self, text: &str) -> Option<usize> {
+        let bytes = text.as_bytes();
+        let mut best: Option<usize> = None;
+        let mut keep = |start: Option<usize>| {
+            if let Some(start) = start {
+                best = Some(best.map_or(start, |best| best.min(start)));
+            }
+        };
+        // 切在片段裡面。
+        for (i, piece) in self.pieces.iter().enumerate() {
+            let whole = i + 1 == self.pieces.len() && self.tail == 0;
+            for seen in 1..piece.text.len() + usize::from(!whole) {
+                if bytes.ends_with(&piece.text.as_bytes()[..seen]) {
+                    keep(self.start_of(text, i, text.len() - seen));
+                }
+            }
+        }
+        // 切在反斜線之間，或切在一個反斜線的編碼裡面（`%`、`%5`）。
+        for seen in 0..self.escape.len() {
+            if !bytes.ends_with(&self.escape.as_bytes()[..seen]) {
+                continue;
+            }
+            let end = text.len() - seen;
+            let at = end - self.escapes_until(text, end) * self.escape.len();
+            if at == text.len() {
+                continue;
+            }
+            if self.pieces[0].min_escapes.is_some() {
+                keep(Some(at));
+            }
+            for i in 0..self.pieces.len() - usize::from(self.tail == 0) {
+                if let Some(at) = self.piece_before(text, i, end, 0) {
+                    keep(self.start_of(text, i, at));
+                }
+            }
+        }
+        best
+    }
+}
+
+/// 一個值的所有比對樣式。收的形式：
+///
+/// - 原值，與它的 UTF-8 位元組被當成 Latin-1 解讀後的樣子；
+/// - 上面兩種在 JSON 字串裡跳脫任意層的樣子（含把 `/` 寫成 `\/` 的）；
+/// - 以上每一種整段再 `encodeURIComponent` 或 form 編碼（空白寫成 `+`）。
+///
+/// 百分號與 `\u` 的十六進位只收全大寫與全小寫，不收同一段裡大小寫混用的；兩者的大小寫各自算。
+fn patterns(value: &str) -> Vec<Pattern> {
+    let latin1: String = value.bytes().map(char::from).collect();
+    let mut out: Vec<Pattern> = Vec::new();
+    let mut add = |pattern: Pattern| {
+        if !out.contains(&pattern) {
+            out.push(pattern);
+        }
+    };
+    for shown in [value, &latin1] {
+        for spelling in Spelling::ALL {
+            add(Pattern::new(shown, spelling, "\\", str::to_string));
+            for (upper, escape) in [(true, "%5C"), (false, "%5c")] {
+                for form in [false, true] {
+                    let encode = |text: &str| percent(text, upper, form);
+                    add(Pattern::new(shown, spelling, escape, encode));
+                }
+            }
+        }
+    }
     out
 }
 
@@ -209,62 +494,11 @@ fn percent(value: &str, upper: bool, form: bool) -> String {
     out
 }
 
-/// JSON 字串裡的樣子（不含兩側的引號）。`ascii` 為真時非 ASCII 字元也寫成 `\uXXXX`（補充平面用代理對）；
-/// 為假時只跳脫 `"`、`\` 與控制字元，跟 `serde_json` 與 `JSON.stringify` 一樣。
-fn json_escaped(value: &str, upper: bool, ascii: bool) -> String {
-    let mut out = String::new();
-    let unit = |out: &mut String, u: u16| {
-        if upper {
-            out.push_str(&format!("\\u{u:04X}"));
-        } else {
-            out.push_str(&format!("\\u{u:04x}"));
-        }
-    };
-    for c in value.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{08}' => out.push_str("\\b"),
-            '\u{0C}' => out.push_str("\\f"),
-            c if (c as u32) < 0x20 => unit(&mut out, c as u16),
-            c if ascii && !c.is_ascii() => {
-                let mut buf = [0u16; 2];
-                for u in c.encode_utf16(&mut buf) {
-                    unit(&mut out, *u);
-                }
-            }
-            c => out.push(c),
-        }
-    }
-    out
-}
-
-/// `text` 的結尾若是某個值的開頭幾個位元組（不是整個值），回最長的那個長度。
-pub(super) fn partial_suffix<'a>(text: &[u8], patterns: impl Iterator<Item = &'a [u8]>) -> usize {
-    patterns
-        .filter_map(|pattern| {
-            (1..pattern.len().min(text.len() + 1))
-                .rev()
-                .find(|&k| text.ends_with(&pattern[..k]))
-        })
-        .max()
-        .unwrap_or(0)
-}
-
-/// 所有樣式在 `text` 裡的命中區間（同一個樣式自己重疊的也找）。
-fn hits(text: &str, patterns: &[&str]) -> Vec<(usize, usize)> {
-    let mut spans: Vec<(usize, usize)> = Vec::new();
-    for pattern in patterns.iter().filter(|p| !p.is_empty()) {
-        let mut from = 0;
-        while let Some(at) = text[from..].find(pattern) {
-            let start = from + at;
-            spans.push((start, start + pattern.len()));
-            // 從命中處的下一個字元再找：`aa` 在 `aaa` 裡有兩處。
-            from = start + text[start..].chars().next().map_or(1, char::len_utf8);
-        }
+/// 所有樣式在 `text` 裡的命中區間。
+fn hits<'a>(text: &str, patterns: impl IntoIterator<Item = &'a Pattern>) -> Vec<(usize, usize)> {
+    let mut spans = Vec::new();
+    for pattern in patterns {
+        pattern.hits(text, &mut spans);
     }
     spans
 }
@@ -282,11 +516,11 @@ pub(super) fn merged(mut spans: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
     merged
 }
 
-/// 所有樣式的命中區間合併之後，每一段換成 [`PLACEHOLDER`]。
-fn replace_spans(text: &str, patterns: &[&str]) -> String {
+/// 區間合併之後，每一段換成 [`PLACEHOLDER`]。
+fn replace_spans(text: &str, spans: Vec<(usize, usize)>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
-    for (start, end) in merged(hits(text, patterns)) {
+    for (start, end) in merged(spans) {
         out.push_str(&text[at..start]);
         out.push_str(PLACEHOLDER);
         at = end;
