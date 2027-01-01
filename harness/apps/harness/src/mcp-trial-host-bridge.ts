@@ -11,7 +11,7 @@
 import { ABSENT_HOST_BRIDGE } from '@nexus/host-bridge';
 import type { HostBridge } from '@nexus/host-bridge';
 
-/** `unlisted`：這份空清單不是 server 回的，外掛不拿它核對 `approval.exempt`。 */
+/** `unlisted`：這份空清單不是 server 回的，外掛不拿它核對 `approval.exempt` 與 `repeatable`。 */
 const EMPTY_OPEN = JSON.stringify({ tools: [], instructions: '', warning: null, unlisted: true });
 
 /** 試組用的門面，見檔頭。 */

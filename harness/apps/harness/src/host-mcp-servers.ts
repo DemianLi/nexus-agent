@@ -82,6 +82,8 @@ export function hostMcpServers(
 export interface HostMcpApproval {
   readonly default: 'ask' | 'allow';
   readonly exempt: readonly string[];
+  /** 管理員標明可以重做的工具；一個都沒標就沒有這一格。 */
+  readonly repeatable?: readonly string[];
 }
 
 /** 落單的代理對：`JSON.stringify` 寫得出、過橋的編碼與組合行程都不收。 */
@@ -101,6 +103,21 @@ function approvalOf(config: Fields): HostMcpApproval {
   return names.every((tool): tool is string => typeof tool === 'string' && tool !== '')
     ? { default: 'ask', exempt: names.filter((tool) => !LONE_SURROGATE.test(tool)) }
     : ASK_ALL;
+}
+
+/** 收不下的寫法是空的：那一列不掛。 */
+function repeatableOf({ repeatable }: Fields): readonly string[] {
+  const names: unknown[] = Array.isArray(repeatable) ? repeatable : [];
+  return names.every((tool): tool is string => typeof tool === 'string' && tool !== '')
+    ? names.filter((tool) => !LONE_SURROGATE.test(tool))
+    : [];
+}
+
+/** 同名的列取每一列都標的。 */
+function repeatableInAll(configs: readonly Fields[]): readonly string[] {
+  return configs
+    .map(repeatableOf)
+    .reduce((one, other) => one.filter((tool) => other.includes(tool)));
 }
 
 /** 同名兩列時哪一列掛得上，要到外掛驗過才知道：取兩邊都不問的。 */
@@ -137,8 +154,8 @@ export function writeMcpApprovalFile(
 }
 
 /**
- * @returns 名字 → 核准設定，收的列同 {@link hostMcpServers}，名字有落單代理對的 server 與豁免名不收。`@nexus/plugin-mcp` 的 `approval` 收不下的寫法整格當成 `ask`、沒有豁免；
- *   同名的列取最嚴的。
+ * @returns 名字 → 核准設定，收的列同 {@link hostMcpServers}，名字有落單代理對的 server、豁免名與 `repeatable` 的名字不收。`@nexus/plugin-mcp` 的 `approval` 收不下的寫法整格當成 `ask`、沒有豁免；
+ *   同名的列取最嚴的。`repeatable` 跟 `approval` 各算各的，收不下的寫法當成都沒標，同名的列取每一列都標的。
  */
 export function hostMcpApprovals(
   entries: readonly ConfigEntry[],
@@ -146,12 +163,21 @@ export function hostMcpApprovals(
   return Object.fromEntries(
     [...mcpRows(entries)]
       .filter(([name]) => !LONE_SURROGATE.test(name))
-      .map(([name, configs]) => [name, configs.map(approvalOf).reduce(stricter)]),
+      .map(([name, configs]) => {
+        const repeatable = repeatableInAll(configs);
+        return [
+          name,
+          {
+            ...configs.map(approvalOf).reduce(stricter),
+            ...(repeatable.length > 0 && { repeatable }),
+          },
+        ];
+      }),
   );
 }
 
 function hostMcpServer(config: Fields, cwd: string): HostMcpServer {
-  const { approval: _approval, connection, ...rest } = config;
+  const { approval: _approval, repeatable: _repeatable, connection, ...rest } = config;
   if (!isFields(connection) || connection['transport'] !== 'stdio') {
     return { server: { ...rest, ...(connection !== undefined && { connection }) } };
   }
