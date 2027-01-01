@@ -87,7 +87,7 @@
 | `403` | `forbidden` | 不是開發者管理員。`Host` 或 `Origin` 不受信任也是 `403`，但沒有 `error` |
 | `404` | `server_not_found` | 清單上沒有這台，或這台設成 `disabled: true` |
 | `409` | `refused` | 宿主拒絕，原因在 `message`。例如停用中重連，或這台還沒連線 |
-| `409` | `unsupported` | 行程模型是 `single` |
+| `409` | `unsupported` | 沒有宿主（macOS 原生的開發路徑） |
 | `415` | 無 | 沒有帶 `content-type: application/json` |
 | `503` | `unavailable` | 動作前的稽核寫不進去，或連不上宿主，原因在 `message` |
 

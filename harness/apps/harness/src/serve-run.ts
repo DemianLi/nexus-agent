@@ -378,7 +378,7 @@ export interface ServeInvocation {
   readonly help: boolean;
   /** 只印版本就退出。 */
   readonly version: boolean;
-  /** `--process-model`：省略就照 `#settings/process-model` 那一列，那一列也沒有就是 `single`。見 `process-launcher.ts`。 */
+  /** `--process-model`：省略就照 `#settings/process-model` 那一列。`single` 由啟動器拒絕，見 `process-launcher.ts`。 */
   readonly processModel?: ProcessModel;
 }
 
@@ -431,8 +431,8 @@ const USAGE = `用法：
   --no-goal-driver     關掉自動續行：一個 active 的目標沒達成時，預設會自己再開一輪
                        （上限是那個目標自己的 max_goal_rounds）；關掉之後一輪結束就結束
   --goal-driver        明講要開（預設就是開；與 --no-goal-driver 不能一起給）
-  --process-model <single|per-thread>
-                       single：一個行程放所有 thread；per-thread：監督行程起一個前台、每條 thread 一個行程，只在 Linux
+  --process-model <per-thread>
+                       per-thread：監督行程起一個前台、每條 thread 一個行程，只在 Linux
                        省略就照設定列 #settings/process-model：出貨是 per-thread 加組合模式（Linux）；macOS 原生改走單一
                        組合行程加宿主，只給開發與試用；其他平台停下
   --help               印這段話
@@ -661,7 +661,7 @@ export function parseServeArgs(argv: readonly string[]): ServeInvocation {
   const processModel = values['process-model'];
   if (processModel !== undefined && !(PROCESS_MODELS as readonly string[]).includes(processModel)) {
     throw new Error(
-      `--process-model 只收 ${PROCESS_MODELS.join('、')}，收到 "${processModel}"。\n\n${USAGE}`,
+      `--process-model 只收 per-thread，收到 "${processModel}"。\n\n${USAGE}`,
     );
   }
 
@@ -3229,39 +3229,34 @@ export function installServeProcessLifecycle(proc: ServeProcess = process): Serv
 
 /**
  * `nexus-serve` 的整個啟動，由 `serve.ts` 呼叫，一個行程只叫一次。`per-thread` 在這裡 `execve` 成監督行程、不會回來；
- * `single` 起 serve，macOS 的 `composition` 起 serve 加一對（`serve-composition.ts`），兩者都在 `process` 上裝收尾
+ * 只印東西的旗標交給 `runServe`，macOS 的 `composition` 起 serve 加一對（`serve-composition.ts`），兩者都在 `process` 上裝收尾
  * （{@link installServeProcessLifecycle}）。不 reject：失敗印到 stderr、`process.exitCode` 設成 1 後回傳。
  */
 export async function serveMain(): Promise<void> {
   const argv = process.argv.slice(2);
   // `per-thread` 在這裡換成監督行程，不會回來；排在裝收尾之前，換掉之前這個行程什麼都還沒起。
-  // 旗標壞了不換：交給 `runServe` 報，訊息與退出碼跟 single 一樣。
-  let parsed: ServeInvocation | undefined;
+  let parsed: ServeInvocation;
+  let launch: false | CompositionLaunch;
   try {
-    parsed = parseServeArgs(argv);
-  } catch {
-    parsed = undefined;
-  }
-  let launch: false | CompositionLaunch = false;
-  try {
-    if (parsed !== undefined) {
-      launch = launchProcessModel({
-        argv,
-        flag: parsed.processModel,
-        ...(parsed.agentLoop !== undefined && { agentLoop: parsed.agentLoop }),
-        env: process.env,
-        platform: process.platform,
-        warn: (line) => console.error(line),
-        // 解不出來不擋啟動：落盤掛著的話對話行程自己會拋同一個錯。
-        sessionLogRoot: () => {
-          try {
-            return resolveSessionLogDir(parsed, process.cwd(), process.env);
-          } catch {
-            return undefined;
-          }
-        },
-      });
-    }
+    // 旗標壞了在這裡就停：不能落到下面的 `runServe`，那是行程內的單一 server。
+    const invocation = parseServeArgs(argv);
+    parsed = invocation;
+    launch = launchProcessModel({
+      argv,
+      flag: invocation.processModel,
+      ...(invocation.agentLoop !== undefined && { agentLoop: invocation.agentLoop }),
+      env: process.env,
+      platform: process.platform,
+      warn: (line) => console.error(line),
+      // 解不出來不擋啟動：落盤掛著的話對話行程自己會拋同一個錯。
+      sessionLogRoot: () => {
+        try {
+          return resolveSessionLogDir(invocation, process.cwd(), process.env);
+        } catch {
+          return undefined;
+        }
+      },
+    });
   } catch (error) {
     console.error(errorMessage(error));
     process.exitCode = 1;
@@ -3270,7 +3265,7 @@ export async function serveMain(): Promise<void> {
   const lifecycle = installServeProcessLifecycle();
   try {
     const running =
-      launch === false || parsed === undefined
+      launch === false
         ? await runServe({ argv })
         : await (
             await import('./serve-composition.js')

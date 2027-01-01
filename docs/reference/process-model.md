@@ -8,13 +8,12 @@
 
 | 平台 | 怎麼跑 |
 | --- | --- |
-| Linux、Docker | 照 `process-model` 那一列，出貨是 `per-thread` 加組合模式。這一列寫壞時不會停下，改跑 `single`，啟動日誌有一則「設定驗不過」的警告 |
+| Linux、Docker | 照 `process-model` 那一列，出貨是 `per-thread` 加組合模式。這一列寫壞就停下，結束碼 1 |
 | macOS | 設定列是出貨的樣子時，起一個組合行程加一個宿主。只給開發用，對話之間沒有隔離，啟動時會印一行提醒。`composition` 關著或設定列寫壞就停下，結束碼 1 |
 | Windows 和其他平台 | 停下，結束碼 1 |
 
-- `--process-model single` 在每個平台都能用。
-- `--process-model per-thread` 只有 Linux 能用，其他平台停下並寫出原因。帶了這個旗標而設定列寫壞時，也會停下，結束碼 1。
-- 旗標蓋過設定列。停用 `process-model` 那一列等於 `single`。
+- `--process-model per-thread` 只有 Linux 能用，其他平台停下並寫出原因。
+- 旗標或設定列寫著 `single`、`process-model` 那一列被停用或不在、疊層或那一列寫壞：停下，結束碼 1，訊息寫出是哪一層寫的。不換成別的模式。
 
 ## 行程
 
@@ -34,7 +33,7 @@
 
 | 欄位 | 出貨值 | 沒寫時 | 說明 |
 | --- | --- | --- | --- |
-| `mode` | `per-thread` | `single` | `single` 或 `per-thread` |
+| `mode` | `per-thread` | `per-thread` | 只收 `per-thread`；寫 `single` 時 `serve` 不啟動 |
 | `composition` | `true` | `false` | 組合模式。只有 `per-thread` 有作用，macOS 沒給旗標時也會看 |
 | `supervisorBinary` | 沒寫 | 自動往上找 `native/nexus-supervisor` | 監督行程的絕對路徑。宿主和組合行程要在它旁邊 |
 | `startTimeoutMs` | 沒寫 | 30000 | 對話行程啟動的時限，毫秒。0 是不限。只有 `per-thread` 有作用 |
@@ -216,7 +215,7 @@ macOS 和 CLI 找執行檔的順序：
 - 核心沒有 Landlock，或版本在 6.12 以前時，對話行程照樣啟動，但沒有限制或只有部分限制。啟動日誌和稽核檔會寫。
 - 可寫的資料夾在啟動後被刪掉，新的對話行程就起不來。
 - `--workspace` 要在啟動 `serve` 之前就存在，之後才建的要重啟。
-- `single` 和 CLI 沒有這一層。
+- CLI 沒有這一層。
 
 `run/` 的完整路徑加 32 個字元要在 108 bytes 以內，超過就起不來，訊息是 `--run-dir 太長`。
 
@@ -231,17 +230,7 @@ macOS 和 CLI 找執行檔的順序：
 
 ## MCP 的差別
 
-| 項目 | `single` | `per-thread` |
-| --- | --- | --- |
-| 誰連 MCP server | `serve` 自己 | 宿主，所有對話共用 |
-| 連不上時什麼時候報 | 印網址之前 | 印網址之後 |
-| 第一次連線等多久 | 等到連上或失敗 | 最多 5 秒，之後在背景繼續連 |
-| 開對話時沒連上 | 這條對話沒有它的工具，要開新對話 | 之後每次提問再連，連上就[補上](mcp-tools.md#開對話時沒連上) |
-| 斷線時呼叫工具 | 直接失敗 | 先重連，同一句話最多等 10 秒，可用 `reconnectWaitMs` 改 |
-| 放棄重連之後 | 工具不給模型看，要開新對話 | 工具還在，呼叫時會重連 |
-| `failOnStartupError: true` 連不上 | 之後的新對話都沒有它，要重啟或改設定 | 每條新對話各試一次 |
-| HTTP 回應大小 | 不設上限 | 一則最多 16 MiB，不能調 |
-| 憑證 | 見[金鑰查閱表](credentials.md) | 組合模式只讀 `$NEXUS_AGENT_HOME/.credentials.yaml`，不讀環境變數和 `.env` |
+經宿主（`per-thread` 加組合模式）：第一次連線最多等 5 秒，之後在背景繼續連；連不上時印網址之後才報；之後每次提問再連，連上就[補上](mcp-tools.md#開對話時沒連上)；斷線時呼叫工具先重連，同一句話最多等 10 秒，可用 `reconnectWaitMs` 改；放棄重連之後工具還在，呼叫時會重連；`failOnStartupError: true` 連不上的，每條新對話各試一次；HTTP 回應一則最多 16 MiB，不能調；憑證只讀 `$NEXUS_AGENT_HOME/.credentials.yaml`，不讀環境變數和 `.env`（見[金鑰查閱表](credentials.md)）。
 
 - 超過 5 秒時，啟動報告寫 `still connecting after <ms>ms`。連上之後，新對話就有它的工具，開著的對話下一次提問時補上。
 - stdio server 一次連線嘗試最久 30 秒。HTTP server 是 `connectTimeoutMs`，預設 30 秒。到了算失敗，照那一列的 `reconnect` 重試，用完就放棄。`reconnect.enabled` 是 `false` 的不重試。
@@ -351,5 +340,4 @@ macOS 和 CLI 找執行檔的順序：
 - **server 用很多小行程一起吃記憶體時，先死的是對話。** 每個小行程都比對話行程小。那條對話之後可能以 `host-oom` 起不來。
 - **對話跟組合行程斷線後、結束之前，仍然佔一個名額。** 這段時間送的話會收到 `server_closing`。
 - **宿主可能每 30 秒重起一次，一直不停。** 整台不會因此停下，要看稽核檔才知道。
-- **`single` 遇到 stdio 的 MCP server 主行程死了、它的子行程還握著 stdout 時，不會重連。** 呼叫逾時之後認得出來，但等不到舊的連線關掉，就不再連。原本的對話救不回來，開新對話會重新連，不用重啟 `serve`。`per-thread` 會[自己重連](mcp-tools.md#時限與重連)。
 - **macOS 上 MCP server 可能留下來。** `serve` 或宿主被強制結束，或 server 自己換了行程組時，收不到它。

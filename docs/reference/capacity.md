@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | `idleEvictAfterMs` | 7,200,000（2 小時） | 兩種都有 | 對話閒置多久就收掉。0 是不收 |
 | `sessionLogBudgetMiB` | 沒寫，自動算 | 兩種都有，CLI 也用 | 會話日誌合計最多幾 MiB。0 是不限 |
-| `maxThreads` | 500 | `single` | 同時最多幾條對話，至少 1 |
+| `maxThreads` | 500 | 行程內的單一 server（測試用，出貨的 `serve` 不用） | 同時最多幾條對話，至少 1 |
 | `maxProcesses` | 沒寫，照記憶體算 | `per-thread` | 同時最多幾個對話行程，含預熱的 |
 | `warmProcesses` | 沒寫，1 個 | `per-thread` | 預熱幾個行程，算在 `maxProcesses` 裡。0 是不預熱，新對話的第一句會慢一點 |
 | `readOnlyIdleEvictAfterMs` | 沒寫，5 分鐘 | `per-thread` | 只打開來看的對話，閒置多久就收掉。0 是不照時間收 |
@@ -18,19 +18,18 @@
 - 改了要重啟 serve。CLI 下一次執行就生效。
 - 這一列關不掉。要放寬就把數字調大，要關閒置回收就把 `idleEvictAfterMs` 設成 0。
 - 沒寫的欄位用上表的出廠值。
-- 設定寫錯時，`per-thread` 起不來。`single` 會回到出廠值並警告。
+- 設定寫錯時，`per-thread` 起不來。
 - 名額照記憶體怎麼算，見[名額](process-model.md#名額)。
 - 調大 `maxProcesses` 之前先算記憶體。一個對話行程約用 209 MiB，長對話會更多。
 - 寫了 `maxProcesses` 之後，啟動時會印 `容量 N 個對話行程（--capacity 給的，不照記憶體算）`。看這一行確認有沒有生效。
-- `maxThreads` 看啟動時的 `thread 上限：N`（只有 `single` 印）。`idleEvictAfterMs` 看 `thread 閒置逐出：…`，它會寫閒置幾毫秒後收掉，或為什麼不收。
+- `idleEvictAfterMs` 看 `thread 閒置逐出：…`，它會寫閒置幾毫秒後收掉，或為什麼不收。
 
 ## 對話數到上限
 
 - 開新對話、打開舊對話都會被拒，錯誤碼是 `thread_at_capacity`。已經開著的不受影響。
-- `single` 每次拒絕都在伺服器日誌記一行，含目前數量和上限。
-- `per-thread` 滿了會先收預熱的行程，再收閒置最久的對話，都騰不出來才拒絕。`single` 不會提早收。
+- `per-thread` 滿了會先收預熱的行程，再收閒置最久的對話，都騰不出來才拒絕。
 - 使用中的對話不會因為滿了被收掉。
-- 閒置的對話收掉後，名額就空出來。`idleEvictAfterMs` 是 0 或對話不落盤時，`single` 要重啟才會空出來。
+- 閒置的對話收掉後，名額就空出來。`idleEvictAfterMs` 是 0 或對話不落盤時不照時間收。
 
 ## 閒置回收
 
@@ -93,7 +92,7 @@
 
 | 警告 | 看什麼 | 怎麼辦 |
 | --- | --- | --- |
-| `記憶體用量` | 容器的用量佔上限多少。沒有上限就看主機 | 縮短 `idleEvictAfterMs`，調低 `maxProcesses`（`single` 是 `maxThreads`），或調高記憶體上限 |
+| `記憶體用量` | 容器的用量佔上限多少。沒有上限就看主機 | 縮短 `idleEvictAfterMs`，調低 `maxProcesses`，或調高記憶體上限 |
 | `V8 heap 用量` | 這個行程的 heap 佔上限多少 | 調高 `--max-old-space-size`，要跟 `MemoryMax` 一起調，見[改記憶體上限](../operations/systemd.md#改記憶體上限) |
 
 - 兩種各算各的。超過時講一次，降到門檻再低 5 個百分點以下，講一次 `已恢復`。

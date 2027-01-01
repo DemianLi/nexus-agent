@@ -28,7 +28,7 @@ import { EXIT_PROBE, ownExitCode } from './serve-exit-probe.fixture.js';
 import { sessionEventsOf } from './session-files.fixture.js';
 import { servePid, spawnServe, stopServe } from './spawn-serve.js';
 
-const serveEntry = fileURLToPath(new URL('./serve.ts', import.meta.url));
+const serveEntry = fileURLToPath(new URL('./serve-in-process.ts', import.meta.url));
 const harnessDir = fileURLToPath(new URL('../', import.meta.url));
 
 let child: ChildProcess | undefined;
@@ -69,8 +69,6 @@ async function startServe(
       serveEntry,
       '--port',
       '0',
-      '--process-model',
-      'single',
       '--session-log',
       root,
       ...(extra.args ?? []),

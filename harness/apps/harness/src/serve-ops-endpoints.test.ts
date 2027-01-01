@@ -35,7 +35,7 @@ import { spawnServe, stopServe } from './spawn-serve.js';
 
 const FRONT_UNDER_TEST = PROCESS_MODEL_UNDER_TEST === 'per-thread' && process.platform === 'linux';
 
-const serveEntry = fileURLToPath(new URL('./serve.ts', import.meta.url));
+const serveEntry = fileURLToPath(new URL('./serve-in-process.ts', import.meta.url));
 const harnessDir = fileURLToPath(new URL('../', import.meta.url));
 
 const { tempDir } = useTempDirs();
@@ -557,8 +557,6 @@ describe('驗收 8：子行程起真的 serve，接線拿掉就紅', () => {
         serveEntry,
         '--port',
         '0',
-        '--process-model',
-        'single',
         '--patch',
         where.patch,
       ],

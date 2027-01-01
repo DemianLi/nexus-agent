@@ -55,6 +55,7 @@ import { releaseMembers, sharedVersion } from './members.js';
 import {
   BUNDLED_LICENSE_TEXTS,
   SBOM_FILE,
+  TEST_ONLY_ENTRIES,
   collectClosureViolations,
   collectPayloadViolations,
   pruneThirdPartyMaps,
@@ -162,6 +163,7 @@ export function pack(options: {
         ]);
       }
     }
+    for (const entry of TEST_ONLY_ENTRIES) rmSync(join(staging, entry), { force: true });
     pruneThirdPartyMaps(staging);
     removeSelfLink(staging);
     if (removeWorkspaceManifest(staging)) {

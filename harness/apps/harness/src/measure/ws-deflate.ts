@@ -56,7 +56,7 @@ export interface MeasuredServeOptions {
 
 export function startMeasuredServe(options: MeasuredServeOptions): Promise<ServeHandle> {
   return startMeasuredServeFrom(options, {
-    serve: join(SRC, '..', 'lib', 'serve.js'),
+    serve: join(SRC, '..', 'lib', 'serve-in-process.js'),
     waitMs: 90_000,
   });
 }
@@ -88,7 +88,7 @@ export async function startMeasuredServeFrom(
     'utf8',
   );
   const child = spawnServe(
-    [entry.serve, '--port', '0', '--process-model', 'single', '--patch', patch],
+    [entry.serve, '--port', '0', '--patch', patch],
     {
       cwd: dir,
       env: { PATH: process.env.PATH, HOME: dir, NEXUS_AGENT_HOME: join(dir, 'harness-home') },

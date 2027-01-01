@@ -230,7 +230,7 @@ serve 說執行檔在舊位置時，照訊息搬到 `harness/native/`。
 2. 在 repo 根目錄起 serve：
 
    ```bash
-   pnpm --filter @nexus/harness run serve --patch src/approval.patch.yml --process-model single
+   pnpm --filter @nexus/harness run serve --patch src/approval.patch.yml
    ```
 
 3. 打開 serve 印的網址，登入，送出任何一句話。

@@ -1,12 +1,14 @@
 /**
  * serve 的啟動器：
  * `per-thread` 時把這個行程 `process.execve` 換成監督行程 `nexus-supervisor`，由它起前台（`front-process.ts`）與每條 thread 的
- * 對話行程（`conversation-process.ts`）。`single` 時什麼都不做，`serve-run.ts` 照單行程起 server。
+ * 對話行程（`conversation-process.ts`）。
  *
- * - **模式**：`--process-model` 旗標優先，再來是 `#settings/process-model` 那一列，都沒有就是 `single`。那一列只疊層、不載模組
- *   （`composeDefaultEntries`）：疊層失敗或那一列寫壞了，旗標沒給或明講 `single` 都當成 `single`，交給 `runServe` 報；旗標明講
- *   `per-thread` 就在這裡拋。印用法、版本、設定的那幾個旗標一律走 `single`。
- * - **只在 Linux**：監督行程靠 signalfd、`/proc` 與 `PR_SET_PDEATHSIG`。其他平台旗標明講 `per-thread` 就拋；由設定列來的退回 `single`。
+ * - **沒有單行程模式**：出貨的 `serve` 只起 `per-thread`，macOS 原生走組合模式。旗標或 `#settings/process-model` 那一列寫著 `single`、
+ *   那一列被停用或不在、疊層或那一列寫壞了，一律拒絕啟動，不換成別的模式。行程內起單一 server 只給測試、`bench`、`measure` 與 `eval`
+ *   （`serve-in-process.ts`，不進出貨的產物）。
+ * - **模式**：`--process-model` 旗標優先，再來是 `#settings/process-model` 那一列。那一列只疊層、不載模組（`composeDefaultEntries`）。
+ *   印用法、版本、設定的那幾個旗標不解模式，直接交給 `runServe`。
+ * - **只在 Linux**：監督行程靠 signalfd、`/proc` 與 `PR_SET_PDEATHSIG`。其他平台旗標明講 `per-thread` 就拋。
  * - **兩邊的 leader 都是 node**：`process.execPath` 加上 `process.execArgv`（對話行程的拿掉 inspector 旗標，
  *   {@link childExecArgv}）再接入口檔，所以開發時（tsx 的 loader 在 execArgv 裡）與裝好的 `lib/*.js` 走同一條路。
  *   入口檔的副檔名跟這個模組一樣。
@@ -122,7 +124,7 @@ export const CONVERSATION_FLAGS = [
 /** 只歸啟動器、不往下傳的旗標。 */
 const LAUNCHER_FLAGS = ['process-model'] as const;
 
-/** 這些旗標在時一律走 `single`：只印東西就結束，不起 server。 */
+/** 這些旗標在時不解行程模型：只印東西就結束，不起 server。 */
 const PRINT_ONLY_FLAGS = [
   'help',
   'version',
@@ -217,7 +219,7 @@ export function isPrintOnly(argv: readonly string[]): boolean {
   );
 }
 
-/** 疊完的清單上 `#settings/process-model` 那一列的設定；沒有那一列或關掉了回 schema 的預設。 */
+/** 疊完的清單上 `#settings/process-model` 那一列的設定；沒有那一列或關掉了回 schema 的預設（`serve` 另外拒絕這兩種）。 */
 export function processModelSetting(entries: readonly ConfigEntry[]): ProcessModelConfig {
   const found = entries.find(
     (entry) => entry.name === PROCESS_MODEL_ENTRY_NAME && entry.disabled !== true,
@@ -247,8 +249,8 @@ export interface SupervisorThreadCapacity {
  * 疊完的清單上 `#settings/thread-capacity` 交給監督行程的值：`idleEvictAfterMs` 當 `--idle-ms`，有寫的 `maxProcesses`、`warmProcesses`、
  * `readOnlyIdleEvictAfterMs` 當 `--capacity`、`--warm`、`--read-only-idle-ms`（沒寫的不交，照監督行程的）。
  * 落盤那一列（`@nexus/core/session-persistence`）關著、不在或設定驗不過時 `idleMs` 是 `0`：對話行程不會掛上它（驗不過的列 `loadPluginConfig` 標成停用），
- * 收掉的行程不留日誌，同 single 沒落盤時不逐出。
- * `maxThreads` 不交：那是 `single` 數 thread 的上限，出廠 500 當成對話行程數交給小容器會 OOM。
+ * 收掉的行程不留日誌，同行程內的 server 沒落盤時不逐出。
+ * `maxThreads` 不交：那是行程內的 server 數 thread 的上限，出廠 500 當成對話行程數交給小容器會 OOM。
  *
  * @throws 這一列寫壞了（不論落盤開關）：由啟動器報，不讓前台起不來、被監督行程一直重起。
  */
@@ -288,7 +290,7 @@ function persistenceRowMounted(entries: readonly ConfigEntry[]): boolean {
 /**
  * `live-model` 那一列的模型請求並行上限（`maxConcurrentRequests`）與排隊上限（`maxWaitMs`），交給監督行程數全機（`--model-requests`、
  * `--model-request-wait-ms`）。per-thread 下對話行程不看自己讀到的這兩格，只照監督行程 `hello` 給的上限：啟動器在這裡讀一次，前後起的對話行程才不會各讀到不同的值。
- * 沒設上限（出廠）是 `undefined`；那一列寫壞了也是 `undefined`，交給 `runServe` 照 single 的規則報（帶 `--live` 起不來，沒帶只印警告）。
+ * 沒設上限（出廠）是 `undefined`；那一列寫壞了也是 `undefined`，交給 `runServe` 照行程內 server 的規則報（帶 `--live` 起不來，沒帶只印警告）。
  */
 export function modelRequestLimit(
   entries: readonly ConfigEntry[],
@@ -589,16 +591,52 @@ export interface LaunchContext {
   readonly warn?: (line: string) => void;
 }
 
-/** serve 這次怎麼起：{@link ProcessModel} 之外多一種 macOS 原生的開發用路徑，單一組合行程加宿主、不起監督行程。 */
-export type LaunchMode = ProcessModel | 'composition';
+/**
+ * serve 這次怎麼起：`per-thread`、macOS 原生的開發用路徑 `composition`（單一組合行程加宿主、不起監督行程），
+ * 或 `print`（只印東西的旗標）。
+ */
+export type LaunchMode = 'per-thread' | 'composition' | 'print';
 
 export const DEV_ONLY_NOTICE =
   'macOS 原生 serve 只給開發與試用，不能拿來部署：走單一組合行程加宿主（不經 Cordis、不起監督行程），所有對話共用一個行程，沒有每條對話的行程隔離。正式部署用 Docker 映像（docs/operations/docker.md）';
 
 function unsupportedPlatform(platform: NodeJS.Platform): Error {
   return new Error(
-    `serve 不支援在 ${platform} 原生跑：出貨的 per-thread 只在 Linux 起得來（監督行程要 signalfd、/proc 與 PR_SET_PDEATHSIG），原生的開發路徑只有 macOS。請用 Docker 映像跑（docs/operations/docker.md）；只是要試，明講 --process-model single`,
+    `serve 不支援在 ${platform} 原生跑：出貨的 per-thread 只在 Linux 起得來（監督行程要 signalfd、/proc 與 PR_SET_PDEATHSIG），原生的開發路徑只有 macOS。請用 Docker 映像跑（docs/operations/docker.md）`,
   );
+}
+
+const SINGLE_REMOVED = 'serve 已經沒有 single 行程模型';
+
+/**
+ * 那一列要改的地方。不帶 `--patch` 疊一次：那樣就壞的是變更紀錄，否則是 `--patch` 給的檔。
+ */
+function processModelRowSource(context: LaunchContext): string {
+  const patches = patchesOf(context.argv);
+  const journal =
+    '插件變更紀錄 $NEXUS_AGENT_HOME/plugin-journal.jsonl（用 nexus-plugin 改 process-model 那一列）';
+  if (patches === undefined) return journal;
+  try {
+    const entries = composeDefaultEntries({ serve: true, env: context.env, warn: () => {} });
+    if (rowProblem(entries) !== undefined) return journal;
+  } catch {
+    return journal;
+  }
+  return `--patch 給的檔（${patches.join('、')}）`;
+}
+
+/** 那一列為什麼起不了 `serve`；沒問題回 `undefined`。 */
+function rowProblem(entries: readonly ConfigEntry[]): string | undefined {
+  const row = entries.find((entry) => entry.name === PROCESS_MODEL_ENTRY_NAME);
+  if (row === undefined) return `清單上沒有 ${PROCESS_MODEL_ENTRY_NAME} 那一列`;
+  if (row.disabled === true) return `${PROCESS_MODEL_ENTRY_NAME} 那一列被停用`;
+  let mode: ProcessModel;
+  try {
+    mode = processModelSetting(entries).mode;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+  return mode === 'single' ? `${PROCESS_MODEL_ENTRY_NAME} 那一列寫著 mode: single` : undefined;
 }
 
 /**
@@ -607,8 +645,8 @@ function unsupportedPlatform(platform: NodeJS.Platform): Error {
  * 沒給旗標時看平台：Linux 照設定列；macOS 上設定列是 `per-thread` 加 `composition` 就回 `composition`，
  * 經 {@link LaunchContext.warn} 印 {@link DEV_ONLY_NOTICE}；其餘平台拋錯，指向 Docker 映像。
  *
- * @throws 旗標明講 `per-thread` 但不是 Linux；旗標明講 `per-thread` 而疊層或 `process-model` 那一列寫壞了；
- *   沒給旗標而平台不是 Linux 也不是 macOS；macOS 沒給旗標而 `process-model` 那一列寫壞了，或是 `per-thread` 而 `composition` 關著；
+ * @throws 旗標明講 `single`；旗標明講 `per-thread` 但不是 Linux；沒給旗標而平台不是 Linux 也不是 macOS；疊層失敗；
+ *   `process-model` 那一列不在、被停用、寫壞或寫著 `single`（不論旗標）；macOS 沒給旗標而 `composition` 關著；
  *   模式是 `per-thread` 而 `thread-capacity` 那一列寫壞了（{@link supervisorThreadCapacity}）。
  */
 export function resolveProcessModel(context: LaunchContext): {
@@ -622,45 +660,30 @@ export function resolveProcessModel(context: LaunchContext): {
   readonly composition?: true;
   readonly modelRequests?: { readonly limit: number; readonly waitMs: number };
 } {
-  if (isPrintOnly(context.argv)) return { mode: 'single' };
+  if (isPrintOnly(context.argv)) return { mode: 'print' };
+  if (context.flag === 'single') {
+    throw new Error(`${SINGLE_REMOVED}（命令列的 --process-model single）：拿掉這個旗標`);
+  }
   if (context.flag === undefined && context.platform !== 'linux' && context.platform !== 'darwin') {
     throw unsupportedPlatform(context.platform);
   }
-  const patches = patchesOf(context.argv);
-  let entries: readonly ConfigEntry[];
-  try {
-    // 警告不在這裡印：`runServe` 疊同一份清單時會印一次，這裡再印就是兩次。
-    entries = composeDefaultEntries({
-      serve: true,
-      env: context.env,
-      warn: () => {},
-      ...(patches !== undefined && { patches }),
-    });
-  } catch (error) {
-    // 疊層壞了：旗標沒給就當 `single`，`runServe` 會在同一個地方報同一個錯，這裡不先搶著報。旗標明講 `per-thread` 時在這裡拋：
-    // 換成監督行程之後是前台報這個錯、起不來，監督行程會一直重起它。
-    if (context.flag !== 'per-thread') return { mode: 'single' };
-    throw error;
+  if (context.flag === 'per-thread' && context.platform !== 'linux') {
+    throw new Error(
+      `--process-model per-thread 只在 Linux 起得來（監督行程要 signalfd、/proc 與 PR_SET_PDEATHSIG），這台是 ${context.platform}；請用 Docker 映像跑（docs/operations/docker.md）`,
+    );
   }
-  let setting: ProcessModelConfig;
-  try {
-    setting = processModelSetting(entries);
-  } catch (error) {
-    // 這一列寫壞了：旗標沒給或明講 `single` 就當 `single`。`runServe` 會把這一列當設定不合停用、列進啟動警告（不在必掛名單），
-    // 而 `single` 是 per-thread 起不來時退回的路，不能被這一列擋住。旗標明講 `per-thread` 就在這裡拋，不換成監督行程。
-    // macOS 沒給旗標也拋：當成 `single` 就是經 Cordis，不是 macOS 的開發路徑。
-    if (context.flag === undefined && context.platform === 'darwin') throw error;
-    if (context.flag !== 'per-thread') return { mode: 'single' };
-    throw error;
+  const entries = launchEntries(context);
+  const problem = rowProblem(entries);
+  if (problem !== undefined) {
+    throw new Error(
+      `${SINGLE_REMOVED}，也不退回別的模式：${problem}。改 ${processModelRowSource(context)}：mode 寫成 per-thread、拿掉 disabled，或拿掉那一層的覆寫`,
+    );
   }
-  if (
-    context.flag === undefined &&
-    setting.mode === 'per-thread' &&
-    context.platform === 'darwin'
-  ) {
+  const setting = processModelSetting(entries);
+  if (context.flag === undefined && context.platform === 'darwin') {
     if (!setting.composition) {
       throw new Error(
-        `設定列 ${PROCESS_MODEL_ENTRY_NAME} 是 per-thread 而 composition 關著：macOS 原生只走單一組合行程加宿主，把 composition 打開，或明講 --process-model single`,
+        `設定列 ${PROCESS_MODEL_ENTRY_NAME} 的 composition 關著：macOS 原生只走單一組合行程加宿主，把 composition 打開`,
       );
     }
     context.warn?.(DEV_ONLY_NOTICE);
@@ -669,21 +692,14 @@ export function resolveProcessModel(context: LaunchContext): {
       ...(setting.supervisorBinary !== undefined && { supervisorBinary: setting.supervisorBinary }),
     };
   }
-  const mode = context.flag ?? setting.mode;
-  if (mode === 'per-thread' && context.platform !== 'linux') {
-    throw new Error(
-      `--process-model per-thread 只在 Linux 起得來（監督行程要 signalfd、/proc 與 PR_SET_PDEATHSIG），這台是 ${context.platform}；改用 single`,
-    );
-  }
-  const capacity = mode !== 'per-thread' ? undefined : supervisorThreadCapacity(entries);
-  const modelRequests = mode !== 'per-thread' ? undefined : modelRequestLimit(entries);
+  const capacity = supervisorThreadCapacity(entries);
+  const modelRequests = modelRequestLimit(entries);
   return {
-    mode,
+    mode: 'per-thread',
     ...(setting.supervisorBinary !== undefined && { supervisorBinary: setting.supervisorBinary }),
     ...capacity,
-    ...(mode === 'per-thread' &&
-      setting.startTimeoutMs !== undefined && { startTimeoutMs: setting.startTimeoutMs }),
-    ...(compositionModeOn(mode, setting) && { composition: true as const }),
+    ...(setting.startTimeoutMs !== undefined && { startTimeoutMs: setting.startTimeoutMs }),
+    ...(compositionModeOn('per-thread', setting) && { composition: true as const }),
     ...(modelRequests !== undefined && { modelRequests }),
   };
 }
@@ -777,14 +793,14 @@ export function compositionHostPlugins(context: LaunchContext): readonly HostPlu
 }
 
 /**
- * `per-thread` 就換成監督行程，不會回來；`single` 回 `false`，呼叫端照單行程起 server；`composition` 回 {@link CompositionLaunch}。
+ * `per-thread` 就換成監督行程，不會回來；只印東西的旗標回 `false`，呼叫端交給 `runServe`；`composition` 回 {@link CompositionLaunch}。
  *
- * @throws 平台不對、設定列寫壞、找不到監督行程或它旁邊的宿主、PDEATHSIG 會被清掉、帶 `--live` 時 `.env` 設了只有啟動環境能設的名字、
+ * @throws {@link resolveProcessModel} 會拋的、找不到監督行程或它旁邊的宿主、PDEATHSIG 會被清掉、帶 `--live` 時 `.env` 設了只有啟動環境能設的名字、
  *   清單寫不進去，或 `execve` 失敗。
  */
 export function launchProcessModel(context: LaunchContext): false | CompositionLaunch {
   const model = resolveProcessModel(context);
-  if (model.mode === 'single') return false;
+  if (model.mode === 'print') return false;
   if (model.mode === 'composition') {
     return {
       mode: 'composition',
@@ -794,7 +810,7 @@ export function launchProcessModel(context: LaunchContext): false | CompositionL
   const supervisor = model.supervisorBinary ?? findSupervisorBinary();
   if (supervisor === undefined) {
     throw new Error(
-      `找不到監督行程（往上找 ${SUPERVISOR_PATH}）：在 #settings/process-model 寫 supervisorBinary，或改用 single`,
+      `找不到監督行程（往上找 ${SUPERVISOR_PATH}）：在 #settings/process-model 寫 supervisorBinary（原始碼目錄用 pnpm --filter @nexus/harness run serve，會先編好）`,
     );
   }
   const host = join(dirname(supervisor), HOST_BINARY_NAME);

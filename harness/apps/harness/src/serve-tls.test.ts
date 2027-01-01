@@ -22,7 +22,7 @@ import { startWireServer } from './wire-server.js';
 import type { WireServer } from './wire-server.js';
 import { spawnServe, stopServe } from './spawn-serve.js';
 
-const serveEntry = fileURLToPath(new URL('./serve.ts', import.meta.url));
+const serveEntry = fileURLToPath(new URL('./serve-in-process.ts', import.meta.url));
 const harnessDir = fileURLToPath(new URL('../', import.meta.url));
 
 const { tempDir } = useTempDirs();
@@ -360,7 +360,7 @@ interface Spawned {
 
 function spawnTlsServe(args: readonly string[]): Spawned {
   const spawned = spawnServe(
-    ['--import', 'tsx', serveEntry, '--port', '0', '--process-model', 'single', ...args],
+    ['--import', 'tsx', serveEntry, '--port', '0', ...args],
     { cwd: harnessDir, env: { ...process.env } },
   );
   child = spawned;

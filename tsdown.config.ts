@@ -18,7 +18,11 @@ import { workspacePackages } from './harness/scripts/workspace-packages.ts';
 export default defineConfig(
   workspacePackages().map((pkg) => ({
     cwd: pkg.dir,
-    entry: pkg.entries,
+    // 行程內起 server 的測試入口：manifest 不列它（不是產品的入口），`release:pack` 從產物拿掉。
+    entry:
+      pkg.name === '@nexus/harness'
+        ? { ...pkg.entries, 'serve-in-process': 'src/serve-in-process.ts' }
+        : pkg.entries,
     outDir: 'lib',
     format: ['esm' as const],
     platform: 'node' as const,

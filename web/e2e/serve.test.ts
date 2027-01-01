@@ -31,17 +31,11 @@ describe('e2eServeInvocation：沒設 NEXUS_E2E_PROCESS_MODEL', () => {
     ['空字串', { NEXUS_E2E_PROCESS_MODEL: '' }],
     ['只給了監督行程', { NEXUS_SUPERVISOR_BIN: SUPERVISOR }],
   ])(
-    '%s：加 --process-model single、patch 只有腳本列，沒有 prepareHome 就不先建 home',
+    '%s：起行程內的測試入口、不帶 --process-model，patch 只有腳本列，沒有 prepareHome 就不先建 home',
     (_name, env) => {
       const invocation = invoke(env);
-      expect(invocation.args.slice(1)).toEqual([
-        '--port',
-        '0',
-        '--patch',
-        PATCH_PATH,
-        '--process-model',
-        'single',
-      ]);
+      expect(invocation.args[0]).toMatch(/[/\\]lib[/\\]serve-in-process\.js$/u);
+      expect(invocation.args.slice(1)).toEqual(['--port', '0', '--patch', PATCH_PATH]);
       expect(invocation.patch).toBe(SCRIPT_ROWS);
       expect(invocation.createHome).toBe(false);
     },
@@ -163,8 +157,6 @@ describe('e2eServeInvocation：NEXUS_E2E_AGENT_LOOP', () => {
       PATCH_PATH,
       '--agent-loop',
       loop,
-      '--process-model',
-      'single',
     ]);
     expect(invocation.patch).toBe(SCRIPT_ROWS);
   });

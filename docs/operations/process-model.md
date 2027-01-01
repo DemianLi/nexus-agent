@@ -2,10 +2,7 @@
 
 行程模型決定 `serve` 怎麼把對話分到行程裡。這一頁給主機管理者。設定值、名額公式、結束碼見[行程模型查閱表](../reference/process-model.md)。
 
-| 模型 | 一條對話出事時 | 用在哪裡 |
-| --- | --- | --- |
-| `per-thread`（出貨） | 只斷那一條 | 正式部署 |
-| `single` | 所有對話一起斷 | 開發，或沒有監督行程的環境 |
+`serve` 在 Linux 上一條對話一個行程（`per-thread`），一條出事只斷那一條。沒有所有對話放同一個行程的 `single` 模式：旗標或設定列寫著它、或那一列被停用，`serve` 不啟動。
 
 正式部署一律用 [Docker 映像](docker.md)。
 
@@ -35,34 +32,6 @@
 
 - `--patch` 檔不能是空的，也不能只剩註解，不然 `serve` 起不來。最後一列也拿掉時，內容寫 `[]`。要刪掉檔案，先從啟動指令拿掉 `--patch`。
 
-## 換成 `single`
-
-1. 在啟動旗標加上 `--process-model single`，照[你的部署方式](#照你的部署方式做)重啟。原本的旗標和環境變數都要留著，不然起來的是另一台空的 `serve`。
-
-   - systemd：加在 `ExecStart` 的 `serve.js` 後面。
-   - Docker：加在 `docker run` 的映像名稱後面。
-   - 自己在終端機起的：加在原本的指令後面。下面三個例子只適用這一種：
-
-   ```bash
-   nexus-serve --process-model single
-   ```
-
-   從 tar.gz 安裝的：
-
-   ```bash
-   node <安裝樹>/lib/serve.js --process-model single
-   ```
-
-   在原始碼目錄開發的：
-
-   ```bash
-   pnpm --filter @nexus/harness run serve --process-model single
-   ```
-
-2. 看啟動日誌。Linux 上有 `thread 上限：` 那一行，就是換成 `single` 了，`per-thread` 不會印。macOS 上看的是只給開發用的那行提醒不再出現。
-
-要換回來，拿掉旗標，再照同樣的方式重啟。旗標會蓋過設定檔。
-
 ## 改 `per-thread` 的設定
 
 1. 在 serve 的 `--patch` 檔寫上整列。`mode` 和 `composition` 一定要寫，漏寫 `composition` 等於把它關掉。
@@ -76,7 +45,7 @@
    ```
 
 2. [重啟 `serve`](#照你的部署方式做)。
-3. 看啟動日誌，確認沒有 `process-model` 的「設定驗不過」。Linux 上這一列寫壞時，`serve` 不會停下，會改跑 `single`：所有對話共用一個行程，也沒有寫入限制。有這個警告就照訊息改好，再重啟一次。
+3. 這一列寫壞時，`serve` 停下並指出是哪一層寫的。照訊息改好，再重啟一次。
 
 全部欄位見[行程模型的設定](../reference/process-model.md#行程模型的設定)。
 
@@ -219,20 +188,11 @@ stdio 的 MCP server 吃光記憶體被殺掉時，會照那一列的 `reconnect
 
 macOS 只給開發和試用，不能拿來部署。所有對話共用一個行程，一條出事全部一起斷。
 
-1. 在原始碼目錄編兩支執行檔：
+先裝 [Rust](https://rustup.rs)，再在原始碼目錄啟動 `serve`。它會先編好原生執行檔：
 
-   ```bash
-   (cd harness/native/sandbox-spawner && cargo build -p nexus-host)
-   ```
-
-2. 指到編好的組合行程，再啟動 `serve`。宿主會在它旁邊找到。
-
-   ```bash
-   export NEXUS_COMPOSITION_BIN="$PWD/harness/native/sandbox-spawner/target/debug/nexus-composition"
-   pnpm --filter @nexus/harness run serve
-   ```
-
-不想編的話，照[換成 `single`](#換成-single) 啟動。
+```bash
+pnpm --filter @nexus/harness run serve
+```
 
 `serve` 結束後還有 MCP server 留著時，手動清：
 
@@ -254,7 +214,13 @@ macOS 只給開發和試用，不能拿來部署。所有對話共用一個行�
 
 CLI 出廠是一個 Node 行程。加 `--composition` 會改用跟 `serve` 組合模式一樣的方式載入插件和連 MCP。
 
-1. 照[在 macOS 上試用](#在-macos-上試用)的第 1 步編執行檔，再照第 2 步的 `export` 設好 `NEXUS_COMPOSITION_BIN`。Linux 也一樣。
+1. 編執行檔並指到組合行程。macOS 和 Linux 一樣：
+
+   ```bash
+   (cd harness/native/sandbox-spawner && cargo build -p nexus-host)
+   export NEXUS_COMPOSITION_BIN="$PWD/harness/native/sandbox-spawner/target/debug/nexus-composition"
+   ```
+
 2. 執行：
 
    ```bash

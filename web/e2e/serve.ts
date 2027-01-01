@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { onTestFinished } from 'vitest';
 
 /**
- * e2e 用的 serve：子行程起編好的 `harness/apps/harness/lib/serve.js`（出貨那一份，整輪開始時由 `build-lib.global-setup.ts` 編），模型換成腳本提供者，網頁是 serve 自己供應的
+ * e2e 用的 serve：子行程起編好的 `harness/apps/harness/lib/`（per-thread 起出貨的 `serve.js`，沒設行程模型起測試入口 `serve-in-process.js`；整輪開始時由 `build-lib.global-setup.ts` 編），模型換成腳本提供者，網頁是 serve 自己供應的
  * 出貨 `dist/`（跟產品同源）。瀏覽器經帳號登入進去：起 serve 之前先用 B 的命令列子指令在它的 home 建一個帳號，
  *   測試再用 {@link E2eServe.signIn} 在頁面的 context 裡登入。
  *
@@ -33,6 +33,8 @@ const LEASH = fileURLToPath(
   new URL('../../harness/apps/harness/src/serve-leash.mjs', import.meta.url),
 );
 const SERVE = join(ROOT, 'harness', 'apps', 'harness', 'lib', 'serve.js');
+/** 行程內起單一 server 的測試入口（不進出貨的產物），沒設 `NEXUS_E2E_PROCESS_MODEL` 時用它。 */
+const SERVE_IN_PROCESS = join(ROOT, 'harness', 'apps', 'harness', 'lib', 'serve-in-process.js');
 
 export const SUBMIT_RECORD_ROW = '- id: submit-record\n  disabled: false\n';
 
@@ -140,8 +142,8 @@ export interface E2eServeInvocation {
 /**
  * 組出 {@link startE2eServe} 起 serve 用的東西，環境由呼叫端傳進來。
  *
- * - `NEXUS_E2E_PROCESS_MODEL` 沒設或是空字串：加 `--process-model single`，不動 `process-model` 那一列；
- *   有 `prepareHome` 才先建 home。
+ * - `NEXUS_E2E_PROCESS_MODEL` 沒設或是空字串：起行程內單一 server 的測試入口（`lib/serve-in-process.js`），不帶
+ *   `--process-model`、不動 `process-model` 那一列；有 `prepareHome` 才先建 home。
  * - `per-thread`：加 `--process-model per-thread`，patch 最前面改 `process-model` 那一列，`supervisorBinary` 是 `NEXUS_SUPERVISOR_BIN`
  *   （旗標不收路徑）。沒給 `NEXUS_SUPERVISOR_BIN` 就拋，不退回 harness 的 `findSupervisorBinary`（`harness/apps/harness/src/process-launcher.ts`）。home 一律先建（`0700`）。
  * - 其他值拋錯。
@@ -149,7 +151,7 @@ export interface E2eServeInvocation {
  * `NEXUS_E2E_COMPOSITION`（同 `harness/apps/harness/src/serve-under-test.fixture.ts`）是 `1` 時，per-thread 那一列多寫 `composition: true`，
  * 監督行程旁邊要有 `nexus-composition`；沒設或空字串不寫。其他值、或沒設 per-thread 卻設了它，都拋錯。
  *
- * `NEXUS_E2E_AGENT_LOOP` 沒設或是空字串不加旗標；`langgraph`、`native` 加 `--agent-loop <值>`，接在 `--process-model` 前面；其他值拋錯。
+ * `NEXUS_E2E_AGENT_LOOP` 沒設或是空字串不加旗標；`langgraph`、`native` 加 `--agent-loop <值>`，per-thread 時接在 `--process-model` 前面；其他值拋錯。
  */
 export function e2eServeInvocation(options: {
   readonly turns: readonly ScriptTurn[];
@@ -187,7 +189,7 @@ export function e2eServeInvocation(options: {
   }
   if (model === '') {
     return {
-      args: [...base, '--process-model', 'single'],
+      args: [SERVE_IN_PROCESS, ...base.slice(1)],
       patch: rows,
       createHome: options.prepareHome,
     };
@@ -296,7 +298,8 @@ export async function startE2eServeFrom(
       env: process.env,
       liveBaseUrl,
     });
-    const args = built.args.with(built.args.indexOf(SERVE), entry.serve);
+    // 第一個是 serve 入口；呼叫方換掉出貨那一支時照換，測試入口也換成同一支。
+    const args = built.args.with(0, entry.serve);
     return { ...built, args };
   };
   let invocation: E2eServeInvocation;

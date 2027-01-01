@@ -15,5 +15,13 @@ registerHooks({
 
 Object.defineProperty(process, 'platform', { value: 'darwin' });
 
-const { serveMain } = await import('./serve-run.js');
-await serveMain();
+// `--in-process` 是對照組：走行程內的單一 server（經 Cordis），證明上面的擋法抓得到。
+const inProcess = process.argv.indexOf('--in-process');
+if (inProcess === -1) {
+  const { serveMain } = await import('./serve-run.js');
+  await serveMain();
+} else {
+  process.argv.splice(inProcess, 1);
+  const { serveInProcessMain } = await import('./serve-in-process.js');
+  await serveInProcessMain();
+}

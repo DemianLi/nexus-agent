@@ -114,7 +114,7 @@ export function startEmbedServe(
   proxy: string,
   extraRows = '',
 ): Promise<EmbedServe> {
-  const entry = { serve: join(HARNESS, 'src', 'serve.ts'), waitMs: START_WAIT_MS };
+  const entry = { serve: join(HARNESS, 'src', 'serve-in-process.ts'), waitMs: START_WAIT_MS };
   return startEmbedServeFrom(entry, options, proxy, extraRows);
 }
 
@@ -145,8 +145,6 @@ export async function startEmbedServeFrom(
       '--live',
       '--port',
       '0',
-      '--process-model',
-      'single',
       '--workspace',
       ws,
       '--patch',
