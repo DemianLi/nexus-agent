@@ -288,6 +288,7 @@ export const apply = () => {};
       { id: 'row-a', provides: ['memory', 'x.svc'] },
       { id: 'row-b', needs: ['x.svc', 'y.svc', { token: 'z.svc', optional: true }] },
       { id: 'row-c', needs: ['x.svc'] },
+      { id: 'row-d', needs: ['svc', 'svc.x'] },
     ]);
     const { sink, load } = fixture({
       row: insert.replace(/^- insert:\n/u, '').replace(/^ {4}/gmu, ''),
@@ -295,12 +296,14 @@ export const apply = () => {};
     sink.outcomes = new Map([
       ['row-b', { kind: 'dropped', stage: 'requires', message: '缺服務 x.svc、y.svc' }],
       ['row-c', { kind: 'dropped', stage: 'apply', message: '缺服務 x.svc' }],
+      ['row-d', { kind: 'dropped', stage: 'requires', message: '缺服務 svc.x' }],
     ]);
     const { dropped } = await load();
     expect(dropped).toMatchObject([
       { id: 'row-a', stage: 'apply', refused: true },
       { id: 'row-b', stage: 'requires', missing: ['x.svc', 'y.svc'] },
       { id: 'row-c', stage: 'apply' },
+      { id: 'row-d', stage: 'requires', missing: ['svc.x'] },
     ]);
     expect(dropped[2]).not.toHaveProperty('missing');
   });

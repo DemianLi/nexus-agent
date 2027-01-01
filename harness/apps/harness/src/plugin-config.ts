@@ -95,7 +95,6 @@ import {
   findJsExpr,
   isFunctionPluginModule,
   isKernelRow,
-  isModelRow,
   MODEL_ROW_SERVICES,
 } from './plugin-host.js';
 import { KERNEL_DURABLE_HOST_SERVICES } from './kernel-tree.js';
@@ -1742,7 +1741,7 @@ export interface LoadedPluginConfig {
    */
   readonly acceptedSeq: number | null;
   /**
-   * 啟用、設定驗得過的樹上插件各宣告了什麼服務，照清單順序；只看宣告，不看掛不掛得上。模型供應端的服務別的列取不到，不算。
+   * 啟用、設定驗得過的樹上插件各宣告了什麼服務，照清單順序；只看宣告，不看掛不掛得上。
    * `session-persistence` 那一列算提供 {@link KERNEL_DURABLE_HOST_SERVICES}：宿主只在它掛著時才提供。
    */
   readonly services: readonly RowServices[];
@@ -1985,7 +1984,7 @@ function servicesOf({
     return [{ id, provides, requires: [] }];
   }
   const meta = bridgeOf(plugin);
-  if (meta === undefined || isModelRow(meta)) return [];
+  if (meta === undefined) return [];
   const requires = meta.manifest.consumes.filter(({ optional }) => optional !== true);
   return [{ id, provides: meta.manifest.provides, requires }];
 }

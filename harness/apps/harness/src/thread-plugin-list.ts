@@ -71,6 +71,7 @@ import {
   withVariant,
   type LiveRowBinding,
 } from './plugin-live-versions.js';
+import { KERNEL_HOST_SERVICES } from './kernel-tree.js';
 import { buildPluginSnapshot, mcpDigestAt } from './plugin-snapshot.js';
 import type { PluginSnapshot, SnapshotSource } from './plugin-snapshot.js';
 import { rowKey, snapshotOf, snapshotsDiffer } from './plugin-row-state.js';
@@ -267,6 +268,10 @@ function toldKey(loaded: LoadedPluginConfig, drop: StartupDrop): string {
   return drop.stage === 'requires' ? `${key}\n${drop.message}` : key;
 }
 
+const KERNEL_HOST_SERVICE_IDS: ReadonlySet<string> = new Set(
+  KERNEL_HOST_SERVICES.map(({ name }) => name),
+);
+
 function gapsOf(dropped: readonly StartupDrop[]): readonly RowGap[] {
   return dropped
     .filter(({ missing, refused }) => missing !== undefined || refused === true)
@@ -299,6 +304,10 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
   const assemblyIds = new Set<string>();
   // 試組掉了、而且不能少的列（擋得住工具的）：不當成已知，每條 thread 都再組裝它一次，掉了那條就不開。
   const trialClosing = new Set<string>();
+  // 其中後來組裝成功的：列 id 對它當時那一格。又讓組裝失敗就拿掉。
+  const closingRecovered = new Map<string, string>();
+  const stillClosing = (id: string, key: string): boolean =>
+    trialClosing.has(key) && closingRecovered.get(id) !== key;
   const trialDropById = new Map((options.trialDrops ?? []).map((drop) => [drop.id, drop]));
   for (const entry of options.trialDropped) {
     const id = startup.rows.get(entry)?.id;
@@ -406,7 +415,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
     for (const entry of plugins) {
       const row = loaded.rows.get(entry);
       if (row === undefined || droppedIds.has(row.id)) continue;
-      if (entry.disabled !== true && !trialClosing.has(rowKey(loaded, row.id))) continue;
+      if (entry.disabled !== true && !stillClosing(row.id, rowKey(loaded, row.id))) continue;
       const declared = loaded.entries.find((candidate) => candidate.id === row.id);
       if (declared?.disabled === true) continue;
       const stage = assemblyStage.get(rowKey(loaded, row.id));
@@ -471,16 +480,28 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
     }
     await options.publishSnapshot?.(snapshotFor(saved));
   }
+  /** 前台要講的那一份：只留對話裡也缺、而且還沒講過的服務；沒有要講的是 `undefined`。沒有共用那一份時原樣。 */
+  function untoldOf(drop: StartupDrop): StartupDrop | undefined {
+    const { missing } = drop;
+    if (missing === undefined || options.toldGaps === undefined) return drop;
+    // 前台的樹上沒有只有內核給的服務（例如 `memory`），對話裡有。
+    const inThreads = missing.filter(
+      (service) => options.composition !== true || !KERNEL_HOST_SERVICE_IDS.has(service),
+    );
+    const fresh = options.toldGaps.claim(drop.id, inThreads);
+    if (fresh.length === 0) return undefined;
+    if (fresh.length === missing.length) return drop;
+    return { ...drop, message: `等不到 ${fresh.join('、')}`, missing: fresh };
+  }
   /** 每讀一次清單叫一次：講跟上一次不一樣的掉法，並記下這一次的。這次沒掉的列不留，之後再掉會再講。 */
   function reportDrops(loaded: LoadedPluginConfig): void {
     const dropped = new Map(loaded.dropped.map((drop) => [toldKey(loaded, drop), drop]));
     for (const [key, drop] of dropped) {
       if (told.has(key)) continue;
-      if (drop.missing !== undefined && options.toldGaps?.claim(drop.id, drop.missing) === false) {
-        continue;
-      }
+      const untold = untoldOf(drop);
+      if (untold === undefined) continue;
       const until = drop.stage === 'requires' ? '它或它依賴的列改了' : '它的設定改了';
-      logWarn(`[清單] 這一列沒掛上，之後的 thread 也不掛，直到${until}：${describeDrop(drop)}`);
+      logWarn(`[清單] 這一列沒掛上，之後的 thread 也不掛，直到${until}：${describeDrop(untold)}`);
     }
     told = new Set(dropped.keys());
   }
@@ -661,6 +682,8 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
         const id = list.loaded.rows.get(entry)?.id;
         if (id === undefined || entry.disabled === true || droppedIds.has(id)) continue;
         lastResult.set(id, 'mounted');
+        const key = rowKey(list.loaded, id);
+        if (trialClosing.has(key)) closingRecovered.set(id, key);
       }
       return fresh;
     },
@@ -669,6 +692,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
       for (const { drop } of dropped) {
         if (drop?.origin?.id !== undefined) ids.push(drop.origin.id);
       }
+      for (const id of ids) closingRecovered.delete(id);
       return noteDroppedIds(ids);
     },
     snapshot: snapshotFor,

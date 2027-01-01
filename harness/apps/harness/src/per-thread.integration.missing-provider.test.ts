@@ -95,6 +95,18 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       expect(running.log()).not.toContain('整棵樹逾時');
     }, 180_000);
 
+    it('同時靠 memory 與被拿掉的提供者：只講一行，不說缺 memory', async () => {
+      const both: ServiceRow = { id: 'row-b', needs: ['memory', 'a.svc'] };
+      const { running, edit, mounted } = await serve([A, both, OTHER]);
+      expect(await mounted('thread-full')).toEqual(['row-a', 'row-b', 'row-other']);
+      await edit([both, OTHER]);
+      for (const thread of ['thread-1', 'thread-2', 'thread-3']) {
+        expect(await mounted(thread), thread).toEqual(['row-other']);
+      }
+      await expect.poll(() => linesOf(running, '[清單]', 'row-b', 'a.svc')).toHaveLength(1);
+      expect(linesOf(running, '[清單]', 'row-b', 'memory')).toEqual([]);
+    }, 180_000);
+
     it('提供者的設定寫錯：對話照開，少它與用它的列，日誌兩列都指名', async () => {
       const { running, mounted } = await serve([{ ...A, config: '{ typo: 1 }' }, B, OTHER]);
       expect(await mounted('thread-1')).toEqual(['row-other']);

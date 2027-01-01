@@ -112,6 +112,38 @@ it('前台：對話行程講過的，自己重讀看到了不再講；沒講過�
   expect(toldGaps.report('c3', [{ id: 'row-b', services: ['a.svc'] }])).toEqual([]);
 }, 60_000);
 
+it('前台、組合模式：只講還沒講過的服務，不把對話裡有的宿主服務說成缺的', async () => {
+  const both = { ...B, needs: ['memory', 'a.svc', 'c.svc'] };
+  const lines: string[] = [];
+  const toldGaps = new RowGaps();
+  const { reading, write } = await reader([A, both], {
+    toldGaps,
+    composition: true,
+    log: (line) => lines.push(line),
+  });
+  const said = () => lines.filter((line) => line.includes('沒掛上') && line.includes('row-b'));
+  // 對話行程先講過兩個：前台沒有新的要講。
+  write([both]);
+  toldGaps.report('c1', [{ id: 'row-b', services: ['a.svc', 'c.svc'] }]);
+  await reading.read();
+  expect(said()).toEqual([]);
+  toldGaps.report('c2', [{ id: 'row-b', services: ['c.svc'] }]);
+  write([A, both]);
+  await reading.read();
+  write([both]);
+  await reading.read();
+  expect(said()).toHaveLength(1);
+  expect(said()[0]).toMatch(/等不到 a\.svc$/u);
+}, 60_000);
+
+it('前台、不是組合模式：對話裡也沒有 memory，照講', async () => {
+  const toldGaps = new RowGaps();
+  const { reading, write, told } = await reader([A], { toldGaps });
+  write([A, { id: 'row-b', needs: ['memory'] }]);
+  await reading.read();
+  expect(told()).toBe(1);
+}, 60_000);
+
 it('前台：啟動警告已經講過的，對話行程再報不重講', async () => {
   const toldGaps = new RowGaps();
   await reader([B], { toldGaps });

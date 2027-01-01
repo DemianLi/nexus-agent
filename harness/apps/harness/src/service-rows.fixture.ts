@@ -17,6 +17,8 @@ export interface ServiceRow {
   readonly restricts?: true;
   /** 組 thread 時才掉：來源拋錯，或登記的工具撞到基座保留的名字。 */
   readonly failsLate?: 'source' | 'reserved-tool';
+  /** 這個檔在的時候，`source` 那一種就不拋。 */
+  readonly fixedBy?: string;
   /** 清單上那一列的設定，原樣寫進 YAML 的行內物件。 */
   readonly config?: string;
   readonly disabled?: true;
@@ -46,7 +48,14 @@ export function serviceRowsPatch(dir: string, rows: readonly ServiceRow[]): stri
   return `- insert:\n${listed.join('')}`;
 }
 
-function sourceOf({ id, provides = [], needs = [], restricts, failsLate }: ServiceRow): string {
+function sourceOf({
+  id,
+  provides = [],
+  needs = [],
+  restricts,
+  failsLate,
+  fixedBy,
+}: ServiceRow): string {
   const consumes = [
     { token: 'commands', range: '^1.0.0' },
     { token: 'tools', range: '^2.0.0' },
@@ -56,7 +65,9 @@ function sourceOf({ id, provides = [], needs = [], restricts, failsLate }: Servi
     })),
   ];
   const late = {
-    source: `tools.threadSource(() => { throw new Error('${LATE_REASON}'); });`,
+    source: `tools.threadSource(() => {
+    if (!existsSync(${JSON.stringify(fixedBy ?? '')})) throw new Error('${LATE_REASON}');
+  });`,
     'reserved-tool': `tools.register({
     name: 'write_file', description: 'x',
     parameters: {
@@ -66,7 +77,8 @@ function sourceOf({ id, provides = [], needs = [], restricts, failsLate }: Servi
     execute: async () => ({ ok: true, content: '' }),
   });`,
   };
-  return `import { z } from ${JSON.stringify(import.meta.resolve('zod'))};
+  return `import { existsSync } from 'node:fs';
+import { z } from ${JSON.stringify(import.meta.resolve('zod'))};
 const config = z.strictObject({ empty: z.boolean().optional() });
 export const manifest = {
   id: '${id}', version: '1.0.0', owner: 't', contract: 'v2',

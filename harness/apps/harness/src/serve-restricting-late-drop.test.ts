@@ -4,7 +4,8 @@
  * `per-thread.integration.missing-provider.test.ts`，CLI 的在 `cli-composition.integration.test.ts`。
  */
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -122,4 +123,24 @@ it('出貨的 mcp 連不上（failOnStartupError）不算：對話照開，之�
   const events = await client.openEvents('a');
   await events.return?.(undefined);
   expect(lines.filter((line) => line.includes('[組裝]'))).toEqual([]);
+}, 120_000);
+
+it('外部原因排除之後不用重啟：對話開得起來，對照快照跟著說它掛上了；又壞就又說掉了', async () => {
+  const fixed = join(temps.tempDir('nexus-late-fixed-'), 'ok');
+  const { env, opens } = await start([
+    { id: 'row-late', restricts: true, failsLate: 'source', fixedBy: fixed },
+  ]);
+  const saved = () =>
+    (JSON.parse(readFileSync(pluginSnapshotPath(env), 'utf8')) as PluginSnapshot).rows.find(
+      (row) => row.id === 'row-late',
+    )?.saved;
+  expect(await opens('a')).toBe(false);
+  expect(saved()).toMatchObject({ state: 'dropped' });
+  writeFileSync(fixed, '');
+  expect(await opens('b')).toBe(true);
+  expect(saved()).toMatchObject({ state: 'mounted' });
+  rmSync(fixed);
+  expect(await opens('c')).toBe(false);
+  expect(await opens('d')).toBe(false);
+  expect(saved()).toMatchObject({ state: 'dropped' });
 }, 120_000);

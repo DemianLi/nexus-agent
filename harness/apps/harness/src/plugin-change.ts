@@ -258,7 +258,10 @@ interface LostService {
   readonly providers: readonly string[];
 }
 
-/** `before` 裡有版本合的提供者、`after` 裡沒有的那幾項，照 `after` 的清單順序。只算直接用它的列。 */
+/**
+ * `before` 裡有版本合的提供者、`after` 裡沒有的那幾項，照 `after` 的清單順序。只算直接用它的列。
+ * 提供者自己都要靠這個使用者才起得來的（必要依賴繞成一圈），那一項本來就拿不到，不算失去：不然圈上哪一列都停不掉。
+ */
 function lostServices(
   before: readonly RowServices[],
   after: readonly RowServices[],
@@ -273,11 +276,29 @@ function lostServices(
         provides.some((given) => given.token === token && semver.satisfies(given.version, range)),
       )
       .map(({ id }) => id);
+  /** 改之前，少了 `consumer` 就起不來的列，含它自己；隔幾層的也算。 */
+  const relyingOn = (consumer: string): ReadonlySet<string> => {
+    const relying = new Set([consumer]);
+    for (let size = 0; size < relying.size;) {
+      size = relying.size;
+      for (const { id, requires } of before) {
+        const stuck = requires.some((need) => {
+          const providers = providersIn(before, need);
+          return providers.length > 0 && providers.every((provider) => relying.has(provider));
+        });
+        if (stuck) relying.add(id);
+      }
+    }
+    return relying;
+  };
   return after.flatMap(({ id, requires }) =>
     requires
       .filter((need) => providersIn(after, need).length === 0)
       .map((need) => ({ consumer: id, token: need.token, providers: providersIn(before, need) }))
-      .filter(({ providers }) => providers.length > 0),
+      .filter(({ providers }) => {
+        const relying = relyingOn(id);
+        return providers.some((provider) => !relying.has(provider));
+      }),
   );
 }
 

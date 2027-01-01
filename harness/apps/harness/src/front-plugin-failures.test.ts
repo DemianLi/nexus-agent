@@ -385,10 +385,10 @@ describe('wireFrontPluginFailures（前台認列、去重、補記）', () => {
 
   it('缺服務的列：前台自己重讀講過的不再講，多缺一個服務才講', async () => {
     const { link, gaps, warnings } = wired(KNOWN);
-    expect(gaps.claim('row-b', ['x.svc'])).toBe(true);
+    expect(gaps.claim('row-b', ['x.svc'])).toEqual(['x.svc']);
     await report(link, 't1', [{ id: 'row-b', services: ['x.svc'] }]);
     expect(warnings).toEqual([]);
-    expect(gaps.claim('row-b', ['x.svc'])).toBe(false);
+    expect(gaps.claim('row-b', ['x.svc'])).toEqual([]);
     await report(link, 't2', [{ id: 'row-b', services: ['x.svc', 'y.svc'] }]);
     expect(warnings).toHaveLength(1);
   });
@@ -406,6 +406,13 @@ describe('wireFrontPluginFailures（前台認列、去重、補記）', () => {
     }
     await expect.poll(() => upstream.state.acks).toBe(3);
     expect(sent).toEqual([0, 1, 0]);
+  });
+
+  it('缺服務的列：超過一筆收得下的列數就截掉，不讓前台整筆不收', async () => {
+    const { link, warnings } = wired(KNOWN);
+    const rows = Array.from({ length: 600 }, () => ({ id: 'row-b', services: ['x.svc'] }));
+    await report(link, 't1', rows);
+    expect(warnings.length).toBeGreaterThan(0);
   });
 
   it('缺服務的列：不在前台清單上的不講；控制字元換掉；一個行程講到上限就停', async () => {

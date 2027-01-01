@@ -93,6 +93,55 @@ describe('停用還有人用的提供者：不寫入', () => {
   }, 60_000);
 });
 
+describe('必要依賴繞成一圈：停得掉圈上任一列', () => {
+  const ring = (ids: readonly string[]): ServiceRow[] =>
+    ids.map((id, index) => ({
+      id,
+      provides: [`${id}.svc`],
+      needs: [`${ids[(index + 1) % ids.length] ?? ''}.svc`],
+    }));
+
+  it.each([[['row-x', 'row-y']], [['row-x', 'row-y', 'row-z']]])(
+    '%j',
+    async (ids) => {
+      for (const id of ids) {
+        const { options } = home(ring(ids));
+        expect((await changePlugin(disable(id), options)).outcome, id).toBe('recorded');
+      }
+    },
+    120_000,
+  );
+
+  it('圈外有列直接用它：照擋，只列圈外那一列；先停那一列就停得掉', async () => {
+    const { options } = home([
+      ...ring(['row-x', 'row-y']),
+      { id: 'row-out', needs: ['row-x.svc'] },
+    ]);
+    const message = await rejection(disable('row-x'), options);
+    expect(message).toContain('"row-out" 要 row-x.svc');
+    expect(message).not.toContain('"row-y" 要');
+    await changePlugin(disable('row-out'), options);
+    expect((await changePlugin(disable('row-x'), options)).outcome).toBe('recorded');
+  }, 120_000);
+
+  it('提供者另有一個不靠它的來源，不是圈：照擋', async () => {
+    const { options } = home([
+      { id: 'row-x', provides: ['x.svc'], needs: ['y.svc'] },
+      { id: 'row-y', provides: ['y.svc'], needs: ['x.svc'] },
+      { id: 'row-y2', provides: ['y.svc'] },
+    ]);
+    expect(await rejection(disable('row-x'), options)).toContain('"row-y" 要 x.svc');
+  }, 60_000);
+
+  it('提供者缺別的服務而在等：照擋，先停用它的那一列就解得開', async () => {
+    const { options } = home([
+      { ...A, needs: ['nobody.svc'] },
+      { id: 'row-b', needs: ['a.svc'] },
+    ]);
+    expect(await rejection(disable('row-a'), options)).toContain('"row-b" 要 a.svc');
+  }, 60_000);
+});
+
 describe('改設定讓提供者不再交出服務：不寫入', () => {
   it('試掛就拒收，訊息指名提供者，並列出直接用它的列與服務', async () => {
     const { options } = home([A, B, C]);

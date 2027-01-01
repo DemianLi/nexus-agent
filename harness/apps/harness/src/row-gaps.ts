@@ -28,24 +28,25 @@ export function describeGap({ id, services }: RowGap): string {
   return line.replace(/\p{C}/gu, '\uFFFD');
 }
 
+const keyOf = (id: string, service: string | null): string => JSON.stringify([id, service]);
+
 const keysOf = ({ id, services }: RowGap): string[] =>
-  (services.length > 0 ? services : [null]).map((service) => JSON.stringify([id, service]));
+  (services.length > 0 ? services : [null]).map((service) => keyOf(id, service));
 
 export class RowGaps {
   #open = new Set<string>();
   readonly #lines = new Map<string, number>();
 
-  /** 前台自己講過，或正要講一列缺的服務。@returns 有沒有還沒講過的。 */
-  claim(id: string, services: readonly string[]): boolean {
-    const fresh = keysOf({ id, services }).filter((key) => !this.#open.has(key));
-    for (const key of fresh) this.#open.add(key);
-    return fresh.length > 0;
+  /** 前台自己講過，或正要講一列缺的服務。@returns 還沒講過的那幾個。 */
+  claim(id: string, services: readonly string[]): readonly string[] {
+    const fresh = services.filter((service) => !this.#open.has(keyOf(id, service)));
+    for (const service of fresh) this.#open.add(keyOf(id, service));
+    return fresh;
   }
 
   /** 對話行程 `boot` 讀一次清單的整份結果。@returns 要講的那幾列。 */
   report(boot: string, gaps: readonly RowGap[]): readonly RowGap[] {
     const before = this.#open;
-    this.#open = new Set(gaps.flatMap(keysOf));
     const fresh = gaps.filter((gap) => keysOf(gap).some((key) => !before.has(key)));
     const told = this.#lines.get(boot) ?? 0;
     const allowed = fresh.slice(0, MAX_GAP_LINES_PER_PROCESS - told);
@@ -53,6 +54,10 @@ export class RowGaps {
       if (this.#lines.size >= MAX_PROCESSES) this.#lines.clear();
       this.#lines.set(boot, told + allowed.length);
     }
+    // 超過上限沒講的不算講過，留給下一個行程的回報。
+    const untold = new Set(fresh.slice(allowed.length).flatMap(keysOf));
+    const open = gaps.flatMap(keysOf).filter((key) => before.has(key) || !untold.has(key));
+    this.#open = new Set(open);
     return allowed;
   }
 }
