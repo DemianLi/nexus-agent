@@ -410,9 +410,39 @@ mod tests {
     }
 
     #[test]
+    fn receipts_wait_side_by_side_and_used_ones_make_room() {
+        let mut logs = Logs::start("several");
+        logs.port().answered(done_on_first(&[9]));
+        let log = logs.create("t", &top());
+        let many = 300;
+        for seq in 0..many {
+            logs.port().answered(done_on_first(&[100 + seq]));
+            let line = choice_line(seq, &choice_data(100 + seq));
+            logs.append(&log, &line).unwrap();
+        }
+        logs.append(&log, &choice_line(many, &choice_data(9)))
+            .unwrap();
+
+        logs.port().answered(done_on_first(&[10]));
+        logs.port().answered(done_on_first(&[11]));
+        let second = choice_line(many + 1, &choice_data(11));
+        logs.append(&log, &second).unwrap();
+        let again = choice_line(many + 2, &choice_data(11));
+        logs.refused(&log, &again, "沒有對應的回條");
+    }
+
+    #[test]
+    fn only_repeated_replacement_characters_are_folded() {
+        assert_eq!(
+            fold_replacements("aa\u{fffd}\u{fffd}\u{fffd}11\u{fffd}"),
+            "aa\u{fffd}11\u{fffd}"
+        );
+    }
+
+    #[test]
     fn a_line_that_differs_from_its_receipt_writes_nothing() {
         type Change = fn(&mut Value);
-        let changes: [(&str, Change); 15] = [
+        let changes: [(&str, Change); 16] = [
             ("question", |d| {
                 d["question"] = "0".repeat(32).into();
             }),
@@ -436,6 +466,9 @@ mod tests {
             ("extra in current", |d| d["current"]["note"] = 1.into()),
             ("empty interruptId", |d| d["interruptId"] = "".into()),
             ("interruptId type", |d| d["interruptId"] = 1.into()),
+            ("no interruptId", |d| {
+                d.as_object_mut().unwrap().remove("interruptId");
+            }),
         ];
         let mut logs = Logs::start("differs");
         logs.port().answered(done_on_first(&[9]));
@@ -570,6 +603,14 @@ mod tests {
             let child = logs.create(id, &lineage);
             logs.refused(&child, &batch, "和來源日誌記的不一樣");
         }
+        let other = logs.create("other", &top());
+        logs.append(&other, &event(0, "turn/start", &choice_data(9)))
+            .unwrap();
+        let lineage = json!({ "parentSession": "other", "isSeeded": true });
+        let child = logs.create("kind", &lineage);
+        let forged = choice_line(0, &choice_data(9));
+        logs.refused(&child, &forged, "和來源日誌記的不一樣");
+
         let orphan = json!({ "parentSession": "no-such", "isSeeded": true });
         let child = logs.create("orphan", &orphan);
         logs.refused(&child, &copied, "來源日誌讀不到");
@@ -587,14 +628,14 @@ mod tests {
         let by_units = parsed["data"]["callId"].as_str().unwrap().to_owned();
         assert_ne!(by_bytes, by_units);
 
-        let mut template = choice_data(9);
-        template["unknown"]["callId"] = Value::Null;
+        let template = choice_data(9);
         let to_node = json!({ "data": template, "ids": [by_bytes, by_units] });
         let script = r"
             const { data, ids } = JSON.parse(require('fs').readFileSync(0, 'utf8'));
             for (const callId of [...ids, 'c\ud800-\udfff'])
               console.log(JSON.stringify({ type: 'tool/outcome-choice', seq: 0, time: 1,
-                data: { ...data, unknown: { ...data.unknown, callId } } }));
+                data: { ...data, unknown: { ...data.unknown, callId },
+                  current: { ...data.current, callId } } }));
         ";
         let mut node = Command::new("node")
             .args(["-e", script])
@@ -613,12 +654,16 @@ mod tests {
         let mut logs = Logs::start("surrogate");
         for (from, kept) in [&by_bytes, &by_units].into_iter().enumerate() {
             for (to, line) in lines.iter().enumerate() {
-                let unknown = CallRef {
+                let named = |seq, name| CallRef {
                     call_id: kept.clone(),
-                    ..call(1, "old")
+                    ..call(seq, name)
                 };
-                let receipt = receipt(&[9], vec![answer(Unknown::Call(unknown), Choice::Done)]);
-                logs.port().answered(receipt);
+                let unknown = Unknown::Call(named(1, "old"));
+                logs.port().answered(Receipt {
+                    question: QUESTION.into(),
+                    currents: vec![named(9, "now")],
+                    answers: vec![answer(unknown, Choice::Done)],
+                });
                 let id = format!("t{from}{to}");
                 let log = logs.create(&id, &top());
                 logs.append(&log, line).unwrap();

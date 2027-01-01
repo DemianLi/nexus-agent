@@ -15,7 +15,6 @@
  * **零憑證、零外部連線**：模型是腳本，工作區與日誌根是暫存目錄。
  */
 
-import { existsSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
@@ -254,7 +253,7 @@ describe('serve 上的 thread.fork', () => {
     });
   }, 60_000);
 
-  it('來源只有 v57 的檔：分得出去、來源不轉檔，子 thread 記得前綴都是 58 以前寫的', async () => {
+  it('來源只有 v57 的檔：分得出去、舊檔不動，子 thread 記得前綴都是 58 以前寫的', async () => {
     const root = tempDir('nexus-fork-v57-');
     const argv = ['--session-log', root];
     const first = await start(TURNS, { argv });
@@ -267,13 +266,14 @@ describe('serve 上的 thread.fork', () => {
     expect(header.eventsBeforeV58).toBeUndefined();
     const text = await readFile(log, 'utf8');
     const older = join(dirname(log), generationLogFilename(57));
-    await writeFile(older, text.replace(/"version":\d+/u, '"version":57'));
+    const asOlder = text.replace(/"version":\d+/u, '"version":57');
+    await writeFile(older, asOlder);
     await rm(log);
 
     const second = await start(TURNS, { argv });
     const childId = await forkOk(await serveClient(second.running), 'src', tails[0]!);
     await stop(second);
-    expect(existsSync(log)).toBe(false);
+    expect(await readFile(older, 'utf8')).toBe(asOlder);
     const child = await sessionOf(root, childId);
     const { events } = await sessionEvents(child);
     expect(child.header.eventsBeforeV58).toBe(inheritedEventCount(events));

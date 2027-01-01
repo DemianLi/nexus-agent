@@ -491,7 +491,14 @@ mod tests {
             let why = inherit(source, &allowed(0, "new")).unwrap_err();
             assert!(why.contains("讀不出來"), "{why}");
         }
-        std::fs::remove_file(source.directory.join("session.v57.jsonl")).unwrap();
+        let older = source.directory.join("session.v57.jsonl");
+        std::fs::remove_file(&older).unwrap();
+        put(57, 57, "new");
+        std::fs::rename(&older, source.directory.join("elsewhere")).unwrap();
+        std::os::unix::fs::symlink(source.directory.join("elsewhere"), &older).unwrap();
+        let why = inherit(source, &allowed(0, "new")).unwrap_err();
+        assert!(why.contains("不是一般的檔"), "{why}");
+        std::fs::remove_file(&older).unwrap();
         assert_eq!(inherit(source, &allowed(0, "oldest")), Ok(()));
         std::fs::remove_file(source.directory.join("session.v52.jsonl")).unwrap();
         let why = inherit(source, &allowed(0, "too-old")).unwrap_err();

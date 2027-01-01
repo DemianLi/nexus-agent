@@ -124,6 +124,8 @@ describe('N0785 資料規則', () => {
     ['question 太短', { question: 'ab' }, /question 要是 32/],
     ['question 大寫', { question: QUESTION.toUpperCase() }, /question 要是 32/],
     ['question 多一行', { question: `${QUESTION}\n` }, /question 要是 32/],
+    ['question 前面多一行', { question: `\n${QUESTION}` }, /question 要是 32/],
+    ['question 是陣列', { question: [QUESTION] }, /question 要是 32/],
     ['question 不是字串', { question: 1 }, /question 要是 32/],
     ['interruptId 空的', { interruptId: '' }, /interruptId 要是非空字串/],
     ['unknown 不是物件', { unknown: 1 }, /unknown 要是物件/],

@@ -577,7 +577,7 @@ export interface SessionEventMap {
   /**
    * 使用者對一筆「結果不明」的呼叫選了什麼（[#4799](https://github.com/DemianLi/nexus-agent/issues/4799)）。一筆不明寫一行：一張卡列三筆
    * 就是三行，`question` 相同；同一題擋下兩筆呼叫時兩邊各寫各的，`current` 不同。只寫在主對話的日誌，子代理的呼叫也一樣。
-   * 不標 `ignorable`：它左右續接之後擋不擋工具。組合行程只收它發過回條的那幾行（`outcome_choice.rs`）。
+   * 不標 `ignorable`：它左右續接之後擋不擋工具。由組合行程寫時，只收它發過回條的，和分叉從來源原樣抄來的（`outcome_choice.rs`）。
    *
    * 寫了不等於不明解除，讀的人照這張表：
    *
