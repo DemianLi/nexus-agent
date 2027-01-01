@@ -13,7 +13,7 @@
  * | `restart` | 已儲存，待重啟 |
  *
  * 組合模式開著時，MCP 列只要沒停用而宣告跟啟動時啟用的那一份不同（改了、新增、啟用了啟動時停用的）就是 `restart`：
- * 宿主只照啟動時的名單連。
+ * 宿主只照啟動時的名單連。名單同名只取第一列，所以同名的第一列停用或改名之後，接手的那一列即使宣告沒改也是 `restart`。
  *
  * 分類見 `plugin-row-classes.ts`，「待重啟」的判定與日誌那一句共用 `plugin-row-state.ts`。
  *
@@ -79,7 +79,7 @@ import { dirname, join } from 'node:path';
 import type { PluginEntry } from '@nexus/core';
 
 import { writeAtomic } from './atomic-file.js';
-import { MCP_PLUGIN_NAME } from './host-mcp-servers.js';
+import { hostListedEntries, MCP_PLUGIN_NAME, mcpServerName } from './host-mcp-servers.js';
 import { resolveHarnessHome } from './harness-home.js';
 import { mcpDeclarationDigest } from './plugin-config.js';
 import type { ConfigEntry, LayerReport, StartupDrop } from './plugin-config.js';
@@ -386,7 +386,10 @@ function syncOf(input: {
   return same ? 'same' : 'next-thread';
 }
 
-/** 已儲存的這一列是啟用的 MCP 列，而啟動時那一份沒有它、停用它，或設定跟現在不同。 */
+/**
+ * 已儲存的這一列是啟用的 MCP 列，而啟動時那一份沒有它、停用它、設定跟現在不同，或宿主名單上這個名字是另一列、
+ * 現在換它排第一。看的是兩份疊完所有層的清單。
+ */
 function hostListStale(running: SnapshotSource, saved: SnapshotSource, id: string): boolean {
   const declaredIn = (
     source: SnapshotSource,
@@ -406,7 +409,14 @@ function hostListStale(running: SnapshotSource, saved: SnapshotSource, id: strin
   const now = declaredIn(saved);
   if (now?.name !== MCP_PLUGIN_NAME || now.disabled) return false;
   const was = declaredIn(running);
-  return was === undefined || was.disabled || was.signature !== now.signature;
+  if (was === undefined || was.disabled || was.signature !== now.signature) return true;
+  const entry = saved.entries[saved.ids.indexOf(id)]!;
+  const serverName = mcpServerName(entry);
+  if (serverName === undefined || hostListedEntries(saved.entries).get(serverName) !== entry) {
+    return false;
+  }
+  const listed = hostListedEntries(running.entries).get(serverName);
+  return listed !== undefined && running.ids[running.entries.indexOf(listed)] !== id;
 }
 
 /** 伺服器日誌那一行摘要。 */
