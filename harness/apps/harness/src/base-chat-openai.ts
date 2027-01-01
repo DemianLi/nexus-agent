@@ -729,7 +729,7 @@ export class BaseChatOpenAI
   /**
    * 打一次 SDK。`maxRetries` 交給 `this.caller`（建構時的 `maxRetries`／`onFailedAttempt`），其餘選項連同建構時的 client 設定原樣當成
    * SDK 的請求選項。
-   * 四條呼叫路徑的回應都從這裡出去，工具呼叫 id 在這裡換成字串（{@link stringifyToolCallIds}）。
+   * 四條呼叫路徑的回應都從這裡出去，工具呼叫 id 在這裡換成不重複的字串（{@link stringifyToolCallIds}）。
    *
    * @returns SDK 的回應；串流請求是可迭代的 chunk。
    */
@@ -790,9 +790,12 @@ const newCallId = (): string => `call_${randomUUID().replaceAll('-', '')}`;
  * 供應商回的工具呼叫 `id` 原地換成字串，而且同一則回覆裡每顆呼叫的不同；之後的日誌、歷史與送回去的請求都用換過的。
  *
  * - 數字、布林、物件、陣列換成 JSON 文字。
- * - 整顆呼叫明給 `null` 或空字串的（非串流的那一顆、串流裡那個 `index` 的第一段）配一個新的 `call_<32 位十六進位>`。
+ * - 非串流的那一顆、串流裡那個 `index` 的第一段明給 `null` 或空字串的，配一個新的 `call_<32 位十六進位>`；串流裡第一段沒有
+ *   `id` 這一格、後面在拿到任何 id 之前帶空字串的，在那一段配。
  * - 換成字串後跟前面某一顆相同的，第一顆留著，之後的配新的。
- * - 沒有 `id` 這一格的不動。串流後續 delta 的 `null` 與空字串是「這一段沒有 id」，空字串改成 `null`。
+ * - 沒有 `id` 這一格的不動。串流後續 delta 的 `null` 是「這一段沒有 id」；已經有 id 的那一顆，後面的空字串改成 `null`。
+ *
+ * 串流沒給 `index` 的呼叫全算同一顆，彼此的 id 不分開。
  *
  * @param response - 非串流回應或串流的一顆 chunk；形狀不符的部分略過。
  * @param reply - 這則回覆到目前看過的呼叫，見 {@link ReplyCalls}。
@@ -811,9 +814,11 @@ function stringifyToolCallIds<T>(response: T, reply: ReplyCalls): T {
         const index = call.index ?? 0;
         const seen = part === choice.delta ? reply.streamed.get(index) : undefined;
         const first = seen === undefined;
-        if (call.id === '' && !first) call.id = null;
         let state: StreamedId = seen ?? 'none';
-        if (first && (call.id === null || call.id === '')) {
+        // 後續分段的空字串是「這一段沒有 id」。
+        if (call.id === '' && (state === 'kept' || state === 'assigned')) call.id = null;
+        // 空字串出現時那一顆還沒有任何 id（第一段就是，或第一段沒有那一格）：配一個，不然它到最後都沒有 id。
+        if (call.id === '' || (first && call.id === null)) {
           call.id = newCallId();
           state = 'assigned';
         } else if (call.id != null) {

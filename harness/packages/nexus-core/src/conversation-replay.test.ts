@@ -1440,4 +1440,83 @@ describe('同一批兩次呼叫同一個 id', () => {
       'tool:c:二',
     ]);
   });
+
+  const finish = (log: SessionLog, id: string, name: string, text: string) =>
+    log.append('tool/result', { callId: id, isError: false, message: result(id, name, text) });
+  const inject = (log: SessionLog, plugin: string, text: string) =>
+    log.append('user/message', {
+      message: toLoggedMessage(new HumanMessage(text)),
+      source: { kind: 'plugin', plugin },
+    });
+  function distinct(): SessionLog {
+    const log = new SessionLog('replay');
+    log.append('turn/start', { kind: 'message', text: '做' });
+    log.append('assistant/message', {
+      message: asking('好', [
+        ['a', 'ls'],
+        ['b', 'ls'],
+      ]),
+    });
+    return log;
+  }
+
+  it('同名不同 id、後面那支先做完：照 id 放', () => {
+    const log = distinct();
+    finish(log, 'b', 'ls', '乙');
+    finish(log, 'a', 'ls', '甲');
+    expect(texts(log)).toEqual(['tool:a:甲', 'tool:b:乙']);
+  });
+
+  it('結果的工具名跟呼叫對不上：兩個結果都留著', () => {
+    const log = batch(['ls', 'ls']);
+    done(log, '別的名字', '一');
+    done(log, '別的名字', '二');
+    expect(texts(log)).toEqual(['tool:c:一', 'tool:c:二']);
+  });
+
+  it('結果比呼叫多：多的換掉最後一格', () => {
+    const log = batch(['ls', 'ls']);
+    done(log, 'ls', '一');
+    done(log, 'ls', '二');
+    done(log, 'ls', '三');
+    expect(texts(log)).toEqual(['tool:c:一', 'tool:c:三']);
+  });
+
+  it('注入的訊息前面隔了別的事件：排在那一批之後', () => {
+    const log = distinct();
+    finish(log, 'b', 'ls', '乙');
+    finish(log, 'a', 'ls', '甲');
+    log.append('model/usage', { inputTokens: 1, outputTokens: 1, totalTokens: 2 });
+    inject(log, 'ls', '附帶');
+    expect(texts(log)).toEqual(['tool:a:甲', 'tool:b:乙', 'human:附帶']);
+  });
+
+  it('別的插件注入的訊息排在那一批之後', () => {
+    const log = distinct();
+    finish(log, 'b', 'ls', '乙');
+    finish(log, 'a', 'ls', '甲');
+    inject(log, 'other', '提醒');
+    expect(texts(log)).toEqual(['tool:a:甲', 'tool:b:乙', 'human:提醒']);
+  });
+
+  it('結果帶著注入的訊息、那一步之後馬上壓縮：則數照樣對得上', () => {
+    const log = distinct();
+    finish(log, 'a', 'ls', '甲');
+    inject(log, 'ls', '附帶');
+    finish(log, 'b', 'ls', '乙');
+    log.append('compaction/summary', {
+      cutoffIndex: 1,
+      messagesBefore: 5,
+      filePath: null,
+      beforeCall: true,
+      summary: summaryMessage('摘要'),
+    });
+    expect(shape(replayConversation(log.events))).toEqual([
+      'human:摘要',
+      'ai:好',
+      'tool:a:甲',
+      'human:附帶',
+      'tool:b:乙',
+    ]);
+  });
 });

@@ -234,6 +234,7 @@ describe.each(['langgraph', 'native'])('同一步兩個一樣的呼叫編號（%
           event.type === 'tool/call' ? [(event.data as { callId: string }).callId] : [],
         );
         expect(ids[0]).toBe('c');
+        expect(ids).toHaveLength(files.length);
         expect(new Set(ids).size).toBe(files.length);
         expect(relationshipViolations(events)).toEqual([]);
         expectPaired(endpoint.requests.at(-1)!, files);
@@ -251,7 +252,7 @@ describe.each(['langgraph', 'native'])('同一步兩個一樣的呼叫編號（%
   }
 
   it('不能同時跑的做完才換下一支', { timeout: SERVE_TEST_TIMEOUT_MS }, async () => {
-    // 兩支寫同一個檔：同時跑的話，第二支看不到第一支留下的檔。
+    // 一支寫、一支讀同一個檔：同時跑的話，讀的看不到寫的留下的檔。
     calls = [write('c', 'same'), read('c', 'same')];
     await withServe(loop, (client) => say(client, '寫了再讀'));
     const lines = toolLines(await sessionEventsOf(root, 'dup'));

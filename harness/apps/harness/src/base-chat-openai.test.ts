@@ -1384,7 +1384,7 @@ describe('供應商回的工具呼叫 id 不是字串', () => {
     });
   }
 
-  /** 一顆呼叫：`[id, 參數字串]`；id 是 `undefined` 就不帶那一格。 */
+  /** 一段呼叫：`[index, id, 參數字串]`；id 是 `undefined` 就不帶那一格。 */
   type Segment = readonly [index: number, id: unknown, args: string];
   const segment = ([index, id, args]: Segment) => ({
     index,
@@ -1457,8 +1457,6 @@ describe('供應商回的工具呼叫 id 不是字串', () => {
       ...Object.entries(shapes).flatMap(([shape, script_]) =>
         entries
           .filter((each) => each.name !== '非串流')
-          // 後面才到的 `''` 是「這一段沒有 id」。
-          .filter(() => shape !== '編號後面才到' || !raw.includes(''))
           .map((entry) => ({ name: `${entry.name}、${shape}`, entry, script_ })),
       ),
       { name: '非串流', entry: entries[1]!, script_: completionOf(raw) },
