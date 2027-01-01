@@ -40,6 +40,8 @@ async function run(
   return { code, out, err };
 }
 
+const TAKEOVER = '要重啟 serve 才會連到自己的網址';
+
 describe('輸出', () => {
   it('停用：印紀錄檔的完整路徑、序號、操作者（sudo 前的標自報）、改了哪些欄位、什麼時候生效', async () => {
     const { dir, env } = home();
@@ -290,7 +292,6 @@ describe('MCP 列的生效時機（#4181）', () => {
     MCP_ROW.replace('id: mcp', 'id: mcp2')
       .replace('serverName: notes', `serverName: ${serverName}`)
       .replace('- insert:\n', '');
-  const TAKEOVER = '要重啟 serve 才會連到自己的網址';
   const thirdRow = twinRow('notes').replace('id: mcp2', 'id: mcp3');
 
   async function disableFirst(rows: string, patch?: string): Promise<string> {
@@ -429,10 +430,12 @@ describe('process-model 待重啟時 MCP 列的生效時機（#4672）', () => {
     return out.find((line) => line.startsWith('  生效：')) ?? '';
   }
 
+  const TWIN = MCP_ROW.replace('- insert:\n', '').replace('id: mcp', 'id: mcp2');
+
   /** serve 照 `started` 起來、寫了第一份快照。 */
-  async function serving(started: string) {
+  async function serving(started: string, rows: string = MCP_ROW) {
     const { dir, env } = home();
-    seedHomePatch(dir, MCP_ROW);
+    seedHomePatch(dir, rows);
     if (started !== ON) await set(env, 'process-model', started);
     const running = await load(env);
     await publish(env, running);
@@ -450,8 +453,56 @@ describe('process-model 待重啟時 MCP 列的生效時機（#4672）', () => {
     const { code, out } = await run(['config', 'reset', 'mcp'], env);
     expect(code).toBe(0);
     expect(out.join('\n')).toContain(PENDING);
-    // 停用在哪個模式都是新對話生效。
-    expect((await run(['disable', 'mcp'], env)).out.join('\n')).toContain('新對話生效');
+    // 停用在哪個模式都是新對話生效；沒有同名的列接手，不多講看快照。
+    const disabled = await run(['disable', 'mcp'], env);
+    const text = [...disabled.out, ...disabled.err].join('\n');
+    expect(text).toContain('新對話生效');
+    expect(text).not.toContain(PENDING);
+  });
+
+  it.each([
+    ['組合模式跑著、改成 single', ON, SINGLE],
+    ['組合模式跑著、關掉 composition', ON, OFF],
+    ['組合模式關著跑、打開 composition', OFF, ON],
+  ])('停用同名的第一列，%s：接手警告換成看對照快照', async (_name, started, saved) => {
+    const { env } = await serving(started, MCP_ROW + TWIN);
+    await set(env, 'process-model', saved);
+    const { code, out, err } = await run(['disable', 'mcp'], env);
+    expect(code, err.join('\n')).toBe(0);
+    const text = [...out, ...err].join('\n');
+    expect(text).toContain(`"mcp2" 接手。${PENDING}`);
+    expect(text).not.toContain(TAKEOVER);
+    expect(text).not.toContain('127.0.0.1');
+  });
+
+  it('待重啟時接手的列沒寫 id：用對照快照裡的 id 稱呼它', async () => {
+    const { env } = await serving(ON, MCP_ROW + TWIN.replace('- id: mcp2\n      name', '- name'));
+    await set(env, 'process-model', OFF);
+    const { out, err } = await run(['disable', 'mcp'], env);
+    expect([...out, ...err].join('\n')).toContain(`"mcp#0" 接手。${PENDING}`);
+  });
+
+  it('停用時帶的 --patch 蓋住 process-model：紀錄改了沒有效果，不講看快照', async () => {
+    const { env } = await serving(ON, MCP_ROW + TWIN);
+    await set(env, 'process-model', SINGLE);
+    const patch = join(temps.tempDir('nexus-plugin-cli-patch-'), 'p.yml');
+    writeFileSync(patch, PIN);
+    const { code, out, err } = await run(['disable', 'mcp', '--patch', patch], env);
+    expect(code, err.join('\n')).toBe(0);
+    const text = [...out, ...err].join('\n');
+    expect(text).not.toContain(PENDING);
+    expect(text).not.toContain(TAKEOVER);
+  });
+
+  it.each<[string, string, boolean]>([
+    ['組合模式開著', ON, true],
+    ['組合模式關著', OFF, false],
+  ])('停用同名的第一列，%s、重啟過：接手警告照舊', async (_name, started, warned) => {
+    const { env } = await serving(started, MCP_ROW + TWIN);
+    const { out, err } = await run(['disable', 'mcp'], env);
+    const text = [...out, ...err].join('\n');
+    expect(text.includes(TAKEOVER)).toBe(warned);
+    expect(text).not.toContain(PENDING);
   });
 
   it.each([
