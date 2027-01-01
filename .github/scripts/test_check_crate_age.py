@@ -6,6 +6,8 @@ import contextlib
 import http.client
 import io
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 import urllib.error
@@ -235,6 +237,15 @@ class Exceptions(Repo):
         with mock.patch.object(check_crate_age, 'ROOT', self.root), contextlib.redirect_stderr(err):
             self.assertEqual(check_crate_age.main(['x', self.base]), 1)
         self.assertIn('::error::', err.getvalue())
+
+
+class Script(unittest.TestCase):
+    def test_exit_codes(self) -> None:
+        # 拿 HEAD 比自己：沒有新版本，不會連網。
+        for args, expected in (([], 2), (['HEAD', 'x'], 2), (['HEAD'], 0)):
+            with self.subTest(args=args):
+                done = subprocess.run([sys.executable, str(Path(check_crate_age.__file__)), *args], capture_output=True, text=True)
+                self.assertEqual(done.returncode, expected, done.stderr)
 
 
 class Sources(unittest.TestCase):

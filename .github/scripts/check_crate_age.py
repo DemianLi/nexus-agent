@@ -87,7 +87,7 @@ def lock_paths(root: Path, *args: str) -> list[str]:
 def run(root: Path, base: str, now: datetime, fetch: Callable[[str], dict]) -> int:
     minutes = read_policy((root / 'pnpm-workspace.yaml').read_text(encoding='utf-8')).minutes
     policy = Policy(minutes, read_exceptions((root / EXCEPTIONS).read_text(encoding='utf-8')))
-    before = {c for path in lock_paths(root, 'ls-tree', '-r', '--name-only', base) for c in crates(git_show(base, path, root) or '')}
+    before = {c for path in lock_paths(root, 'ls-tree', '-r', '--name-only', base) for c in crates(git_show(base, path, root))}
     after = {c for path in lock_paths(root, 'ls-files') for c in crates((root / path).read_text(encoding='utf-8'))}
     checked, findings = check_versions(after - before, policy, now, fetch)
     remedy = f'等它發布滿 {minutes} 分鐘再更新 Cargo.lock；真的等不了，在 {EXCEPTIONS} 加精確版本並寫理由。'
