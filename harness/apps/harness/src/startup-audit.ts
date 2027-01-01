@@ -345,14 +345,18 @@ export function bootFailure(stage: string, cause: unknown): Error {
  * @param loaded - `loadDefaultPlugins` 的結果。
  * @param assembled - 組裝那一次掉的（{@link assemblyDropsOf}）。
  * @param warnings - 組裝那一次外掛交出的警告。
+ * @param composition - 對話跑在組合模式：標著 `mayCloseThreads` 的列要說所有對話可能打不開。
  * @returns 那一段警告的每一行；沒有要講的就是空陣列。
  */
 export function startupWarning(
   loaded: Pick<LoadedPluginConfig, 'dropped' | 'ignoredConfig' | 'rows'>,
   assembled: readonly StartupDrop[],
   warnings: readonly PluginWarning[] = [],
+  composition = false,
 ): readonly string[] {
-  const lines = [...activationWarning([...loaded.dropped, ...assembled], loaded.ignoredConfig)];
+  const lines = [
+    ...activationWarning([...loaded.dropped, ...assembled], loaded.ignoredConfig, composition),
+  ];
   if (warnings.length > 0) {
     lines.push(`警告：${String(warnings.length)} 則外掛掛上時交出的話：`);
     for (const line of describeWarnings(loaded, warnings)) lines.push(`  ${line}`);
@@ -388,7 +392,7 @@ export function dropReasonsOf<T>(
 
 /** 一列掉了的那一行，不帶縮排。serve 每條對話組裝時才掉的列用它記進伺服器日誌。 */
 export function describeDrop(drop: StartupDrop): string {
-  return dropLine(drop, false).trimStart();
+  return dropLine(drop).trimStart();
 }
 
 /** 必掛名單：這幾列掉了就起不來；`live` 時另含模型那一列。 */
@@ -412,7 +416,7 @@ function startupDiagnostic(
 ): string {
   const lines = [`起不來：${String(requiredCount)} 列必掛的沒有掛上。這一次掉了的全部：`];
   for (const drop of dropped) {
-    lines.push(dropLine(drop, required.has(drop.id)));
+    lines.push(dropLine(drop, required.has(drop.id) ? '〔必掛〕' : ''));
     // 帶堆疊與 cause 鏈的全文縮排接在底下；只給管理者看的這一則用，
     // 回到網頁的路徑（`describeDrop`、失敗列的 `message`）仍是一行。
     if (drop.detail !== undefined) {
@@ -422,15 +426,39 @@ function startupDiagnostic(
   return lines.join('\n');
 }
 
+const CLOSES = '〔擋對話〕';
+const MAY_CLOSE = '〔可能擋對話〕';
+
+/**
+ * 這一列沒掛上對開對話的影響。組合模式下對話行程自己再掛一次，前台的結果不等於那裡的結果，所以一般的列只說可能。
+ */
+function threadMark(drop: StartupDrop, composition: boolean): string {
+  if (drop.fatal === true) return CLOSES;
+  return composition && drop.mayCloseThreads === true ? MAY_CLOSE : '';
+}
+
+/** 「N 列沒有掛上」後面那一句。 */
+function outlook(marks: readonly string[], composition: boolean): string {
+  const closes = marks.includes(CLOSES);
+  if (!composition) {
+    return closes ? `。在修好或停用標${CLOSES}的列之前，所有對話都打不開` : '，其餘照樣起來';
+  }
+  if (!closes && !marks.includes(MAY_CLOSE)) return '';
+  const certain = closes ? `；標${CLOSES}的列在那裡也沒掛上，就一條都打不開` : '';
+  return `，所有對話可能打不開，結果以對話行程的日誌為準${certain}`;
+}
+
 /** 可少掛的沒起來、或寫了沒作用的 `config` 時那一段。 */
 function activationWarning(
   dropped: readonly StartupDrop[],
   ignored: readonly IgnoredConfig[],
+  composition: boolean,
 ): readonly string[] {
   const lines: string[] = [];
   if (dropped.length > 0) {
-    lines.push(`警告：${String(dropped.length)} 列沒有掛上，其餘照樣起來：`);
-    for (const drop of dropped) lines.push(dropLine(drop, false));
+    const marks = dropped.map((drop) => threadMark(drop, composition));
+    lines.push(`警告：${String(dropped.length)} 列沒有掛上${outlook(marks, composition)}：`);
+    lines.push(...dropped.map((drop, index) => dropLine(drop, marks[index])));
   }
   if (ignored.length > 0) {
     lines.push(
@@ -448,6 +476,6 @@ const STAGE_LABEL: Readonly<Record<StartupDrop['stage'], string>> = {
   requires: '要用的服務沒人提供',
 };
 
-function dropLine(drop: StartupDrop, required: boolean): string {
-  return `  ${drop.id}（${drop.module}）${required ? '〔必掛〕' : ''}${STAGE_LABEL[drop.stage]}：${drop.message}`;
+function dropLine(drop: StartupDrop, mark = ''): string {
+  return `  ${drop.id}（${drop.module}）${mark}${STAGE_LABEL[drop.stage]}：${drop.message}`;
 }

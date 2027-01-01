@@ -1495,10 +1495,16 @@ async function startServer(
     });
   await trial.dispose();
   failureRecorder.note(failedRowsOf(assemblyDropsOf(loaded, trial.dropped), undefined), 'startup');
+  // serve 實際跑在組合模式嗎：看起起來的是哪一種行程，旗標蓋過設定的結果已經反映在裡面。
+  const compositionMode = compositionModeOn(
+    options.front !== undefined || options.composition !== undefined ? 'per-thread' : 'single',
+    startupSetting(plugins, processModelPlugin),
+  );
   for (const line of startupWarning(
     loaded,
     assemblyDropsOf(loaded, trial.dropped),
     trial.warnings,
+    compositionMode || options.conversation?.kernel === true,
   )) {
     warn(line);
   }
@@ -1528,11 +1534,6 @@ async function startServer(
           warn(`[對照快照] 這一次不列活著的設定版本：${errorMessage(error)}`);
           return undefined;
         });
-  // serve 實際跑在組合模式嗎：看起起來的是哪一種行程，旗標蓋過設定的結果已經反映在裡面。
-  const compositionMode = compositionModeOn(
-    options.front !== undefined || options.composition !== undefined ? 'per-thread' : 'single',
-    startupSetting(plugins, processModelPlugin),
-  );
   const rowGaps = new RowGaps();
   const threadPluginList = createThreadPluginList({
     ...(pluginFailureOutbox !== undefined && {
@@ -3007,7 +3008,7 @@ async function startServer(
       session: { mcpPool, hostBridge },
     });
     try {
-      return mcpReportLines(loaded, probe);
+      return mcpReportLines(loaded, probe, compositionMode);
     } finally {
       await probe.dispose();
     }

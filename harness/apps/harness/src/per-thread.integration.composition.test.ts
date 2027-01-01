@@ -297,7 +297,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         expect(reported).toBeGreaterThan(3_000);
         // 寫了 failOnStartupError 的是整列不掛，沒寫的是掛上時交一則話；兩種都只報一次。
         expect(
-          withoutLogPrefix(running.log()).filter((l) => l === '警告：1 列沒有掛上，其餘照樣起來：'),
+          withoutLogPrefix(running.log()).filter((l) => l === '警告：1 列沒有掛上：'),
         ).toHaveLength(failOnStartupError ? 1 : 0);
         // 上限是 5 秒；寬到含起對話行程的時間，仍遠小於沒有上限（不回）。
         expect(during.took).toBeLessThan(30_000);
