@@ -24,6 +24,8 @@
  * 提供者、改之後沒有，就拒收。不靠試掛比對：試掛把缺服務當成在等提供者，而且那棵樹上沒有 `memory` 這類只有內核給的服務，
  * 靠它的列前後都在等，看不出差別。
  *
+ * **不接出新的必要依賴圈**：改的那一列原本不在清單上提供服務、寫下去之後在一個全是必要依賴的圈上，就拒收（{@link requiredCycleThrough}）。
+ *
  * `apply` 裡才會發生的事（值檢查、`requires` 缺件、撞名）靠試掛（`plugin-trial.ts`）：照 serve 啟動試組那一次組一份寫下去之後的
  * 清單，有新冒出的失敗就拒收。「新」的判法：必掛的列一律算新；樹上的列缺服務是等提供者，不算；同一列、同一步、同一句原因、
  * 宣告也沒變的失敗不算。寫下去之後的那一份有列掉了，才再試掛一次現在的清單當基準。試掛的環境只有呼叫端給的 `--patch` 與
@@ -318,6 +320,49 @@ function lostServices(
   );
 }
 
+/** 圈上的一列：`consumer` 必要的 `token` 由下一列 `provider` 提供。 */
+interface CycleStep {
+  readonly consumer: string;
+  readonly token: string;
+  readonly provider: string;
+}
+
+/**
+ * 經過 `start` 的最短必要依賴圈，從 `start` 起；沒有就是 `undefined`。
+ *
+ * 哪種圈開不了對話照組合模式（`harness/native/sandbox-spawner/host/src/kernel/cuts.rs`）：它只斷得開選配依賴，
+ * 圈上全是必要依賴的那幾列永遠在等。邊同它的「宣告上綁得上」：版本在範圍裡，自己提供自己要的不算。
+ * 宿主服務插件提供不了，不算邊。內核在 Rust、寫入口叫不到，所以這裡照宣告另算。
+ */
+function requiredCycleThrough(
+  rows: readonly RowServices[],
+  start: string,
+): readonly CycleStep[] | undefined {
+  const host = new Set<string>(KERNEL_HOST_SERVICES.map(({ name }) => name));
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const queue: { readonly id: string; readonly path: readonly CycleStep[] }[] = [
+    { id: start, path: [] },
+  ];
+  const seen = new Set([start]);
+  for (const { id, path } of queue) {
+    for (const { token, range } of byId.get(id)?.requires ?? []) {
+      if (host.has(token)) continue;
+      for (const { id: provider, provides } of rows) {
+        const binds = provides.some(
+          (given) => given.token === token && semver.satisfies(given.version, range),
+        );
+        if (provider === id || !binds) continue;
+        const next = [...path, { consumer: id, token, provider }];
+        if (provider === start) return next;
+        if (seen.has(provider)) continue;
+        seen.add(provider);
+        queue.push({ id: provider, path: next });
+      }
+    }
+  }
+  return undefined;
+}
+
 function changedKeys(
   before: Record<string, unknown> | null,
   after: Record<string, unknown> | null,
@@ -335,7 +380,7 @@ function changedKeys(
  *
  * @param options - env、`--patch`、時間、誰。
  * @returns 結果；`recorded` 或 `unchanged`（沒有改變任何東西，沒寫）。
- * @throws {PluginChangeRejected} 驗不過：不存在的 id、關不掉的列、設定格式不合、被 `--patch` 蓋掉的設定、別的列還在用的服務會沒有人提供、
+ * @throws {PluginChangeRejected} 驗不過：不存在的 id、關不掉的列、設定格式不合、被 `--patch` 蓋掉的設定、必要依賴會繞成一圈、別的列還在用的服務會沒有人提供、
  *   試掛時有新冒出的失敗。
  *   已記成 `rejected`。
  * @throws {PluginConfigError} 清單本身讀不了。
@@ -654,6 +699,23 @@ export async function changePlugin(
           throw error;
         });
         const services = { before: before?.services ?? [], after: loaded.services };
+        // 只擋這一筆帶來的圈：一次改一列，新的圈一定經過原本沒在清單上提供服務的這一列。
+        // 放在試掛之前：試掛把缺服務當成在等提供者，圈上的列在那裡不算失敗。
+        const cycle = services.before.some(({ id }) => id === change.id)
+          ? undefined
+          : requiredCycleThrough(services.after, change.id);
+        if (cycle !== undefined) {
+          return reject(
+            [
+              '這一筆寫下去之後，必要依賴會繞成一圈，之後的新對話開不起來：',
+              ...cycle.map(
+                ({ consumer, token, provider }) =>
+                  `  ${JSON.stringify(consumer)} 要 ${token}（由 ${JSON.stringify(provider)} 提供）`,
+              ),
+              '圈上要有一列停用著，或改插件把其中一項依賴宣告成選配。',
+            ].join('\n'),
+          );
+        }
         const lost = lostServices(services.before, services.after);
         if (lost.length > 0) {
           return reject(

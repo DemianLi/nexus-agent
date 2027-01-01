@@ -80,6 +80,8 @@ sudo jq '.rows[] | select(.sync != "same")' /var/lib/nexus-agent/plugin-snapshot
 
 還有別的列要用它提供的服務時，`disable` 會被拒絕，什麼都不寫，訊息列出是哪幾列。先停用那幾列，再停用這一列。一次可能要等幾秒，因為寫進去之前會先試掛一次。有 MCP server 連不上時會更久。
 
+`enable` 或改設定之後，如果幾列的必要依賴繞成一圈，會被拒絕，清單不變，訊息列出圈上每一列要哪個服務。這種組合啟用了，新對話開不起來。圈上有一項是選配依賴就照常寫入。
+
 帶 `--workspace` 的 serve 不能停用 `sandbox-policy` 和 `permission-presets`。`nexus-plugin` 帶著同一個 `--workspace` 時會拒絕，什麼都不寫。漏帶 `--workspace` 時只會警告、照樣寫進去，之後每條新對話都開不起來，重啟後 serve 也起不來。
 
 救回時，指令要拿掉 `--workspace`，不然兩列都停用時，啟用哪一列都會被拒絕。下面兩道都跑，本來就啟用的那一列不會變。
