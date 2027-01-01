@@ -79,14 +79,15 @@ NAME_UNITS = {
 
 UNIT = '|'.join(sorted(UNITS, key=len, reverse=True))
 DIGITS = r'\d[\d,_]*(?:\.\d+)?'
-ALONE = r'(?<![A-Za-z0-9_^])(?<!\d[.,])'
+ALONE = r'(?<![A-Za-z0-9_])(?<!\d\.)'
 NUMBER = rf'{DIGITS}(?:\^\d+(?:[−-]\d+)?)?'
 QUANTITY = re.compile(rf'{ALONE}(?P<number>{NUMBER})\s*個?\s*(?P<unit>{UNIT})(?![A-Za-z0-9_])')
-CHINESE_QUANTITY = re.compile(r'[一二兩三四五六七八九十百千萬半]+ ?(?:毫秒|微秒|秒|分鐘|小時|天|週|位元組|[KMGT]i?B)')
+CHINESE = '一二兩三四五六七八九十百千萬半'
+CHINESE_QUANTITY = re.compile(rf'[{CHINESE}] ?(?:毫秒|微秒|秒|分鐘|小時|天|週|位元組|[KMGT]i?B)')
 FLAG_QUANTITY = re.compile(
-    rf'--[a-z0-9-]+-(?P<unit>{"|".join(NAME_UNITS).lower()})(?=[^a-z-])[\s:：=的預設值是為要超過小大於到]*(?P<number>{DIGITS})(?![A-Za-z0-9_]|\.\d|\s*[個次條倍])'
+    rf'--[a-z0-9-]+-(?P<unit>{"|".join(NAME_UNITS).lower()})[\s:：=的預設值是為要超過小大於到]*(?P<number>{DIGITS})(?![A-Za-z0-9_]|\.\d|\s*[個次條倍])'
 )
-COUNT = re.compile(rf'{ALONE}(?P<number>{NUMBER})[^\d，。；、：（）<>|]{{0,8}}$')
+COUNT = re.compile(rf'{ALONE}(?P<number>{NUMBER})[^\d，。；、：<>|]{{0,8}}$')
 RANGE = re.compile(r'\d\s*(?:[–—~～到至、／/或-]|to|\.\.)\s*$')
 MARKS = re.compile(r'[`*）)]*(?P<marks>(?:\s*<!--.*?-->)*)')
 MARK = re.compile(r'<!--\s*(?P<kind>常數|量測|無常數)(?P<rest>.*?)\s*-->')
@@ -94,11 +95,12 @@ CONSTANT = re.compile(r'\s+(?P<path>[^\s#]+)#(?P<name>\w+)')
 FENCE = re.compile(r'\s*(```+|~~~+)')
 
 EXTENSION = r'(?:rs|tsx?|mts|cts|jsx?|mjs|cjs|py|sh|toml|ya?ml|jsonl?|lock|md|css|html|service|txt|c|h)'
-FILE = rf'(?P<path>[A-Za-z0-9_@.+/-]*[A-Za-z0-9_]\.{EXTENSION}|(?:[A-Za-z0-9_.-]+/)*Dockerfile)(?![A-Za-z0-9_/])'
-LINES = r'[\d一二三四五六七八九十百千]+[\d\s–—~～到至、-]*行'
+FILE = rf'(?P<path>[A-Za-z0-9_@.+/-]*(?:[A-Za-z0-9_]\.{EXTENSION}|Dockerfile))(?![A-Za-z0-9_/])'
+TAIL = r'\d[\dL,–-]*'
+LINES = rf'[\d{CHINESE}][\d{CHINESE}\s–—~～到至、-]*行'
 LINE_NUMBERS = (
-    re.compile(FILE + rf'(?:#\w+)?(?:\s*:L?\d[\d,-]*|：\d+|#L\d+[\dL-]*|[\s,，:：、的在裡中約見]*(?:(?:L|[Ll]ines? ?)\d[\dL–-]*|第?\s*{LINES}))'),
-    re.compile(rf'(?:第\s*{LINES}|\b(?:L|[Ll]ines? ?)\d[\dL–-]*)(?:[\s,，的在]|of|in)*{FILE}'),
+    re.compile(FILE + rf'(?:#\w+)?(?:\s*:{TAIL}|#L{TAIL}|：{TAIL}|[\s,，:：、的在裡中約見]*(?:(?:L|[Ll]ines? ?){TAIL}|第?\s*{LINES}))'),
+    re.compile(rf'(?:第\s*{LINES}|\b(?:L|[Ll]ines? ?){TAIL})(?:[\s,，的在]|of|in)*{FILE}'),
     re.compile(rf'\[第?\s*{LINES}\]\({FILE}\)'),
 )
 LINK_TARGET = re.compile(r'(?<=\])\([^()\s]*\)')
@@ -167,7 +169,7 @@ class Repo:
             return
         # `Kernel::run` 是方法，不在 `Kernel` 的本體裡，在它的 `impl` 裡。
         code, _ = definitions(file, source, member)
-        blocks = re.finditer(rf'\bimpl\b[^{{;]*\b{owner}\b[^{{;]*(?={{)', code) if owner else ()
+        blocks = re.finditer(rf'\bimpl\b[^{{]*\b{owner}\b[^{{]*', code)
         if any(re.search(MEMBER.format(member), _body(code, block.end())) for block in blocks):
             return
         raise Mismatch(f'{file} 沒有 {symbol} 的定義。改名或搬走了就改文件')
@@ -205,7 +207,7 @@ class Repo:
         python = re.sub(r'\b(\d[\d_]*?)_?[ui](?:8|16|32|64|128|size)\b', r'\1', expression).replace('::', '.')
         try:
             tree = ast.parse(f'({python})', mode='eval').body
-        except (SyntaxError, ValueError):
+        except SyntaxError:
             raise unknown from None
 
         def number(node: ast.expr) -> Fraction:
@@ -272,7 +274,7 @@ class Repo:
                     if f.endswith(ends) and (_crate(f) == _crate(file)) == own and self._outermost(f, name, f'{file} 用到的 {name}')[1]
                 ]
         else:
-            imports = re.findall(r"^import\s*\{([^}]*)\}\s*from\s*'(\.[^']+)\.js'", self.text(file), re.M)
+            imports = re.findall(r"^import \{([^}]*)\} from '(\.[^']+)\.js'", self.text(file), re.M)
             sources = [source for names, source in imports if name in [n.strip() for n in names.split(',')]]
             bases = {posixpath.normpath(posixpath.join(posixpath.dirname(file), source)) for source in sources if not modules}
             found = [f for f in self.files if f in {base + end for base in bases for end in ('.ts', '.tsx')}]
@@ -303,12 +305,12 @@ def _used(code: str, name: str) -> list[list[str]]:
             depth += (c == '{') - (c == '}')
             part += c
 
-    statements = re.findall(r'\buse\s+([^;]+);', code)
+    statements = re.findall(r'\buse ([^;]+);', code)
     return [path[:-1] for statement in statements for path in leaves([], statement) if path[-1] == name]
 
 
 def _amount(number: str) -> Fraction:
-    base, power, rest = number.replace(',', '').replace('_', '').partition('^')
+    base, power, rest = number.replace(',', '').partition('^')
     if not power:
         return Fraction(base)
     exponent, _, less = rest.replace('−', '-').partition('-')
@@ -396,7 +398,7 @@ class Checker:
         if kind != '常數':
             if rest and not rest[0].isspace():
                 self.error(line, f'{where}：「{kind}」後面要空一格')
-            elif kind == '無常數' and not rest.strip():
+            elif kind == '無常數' and not rest:
                 self.error(line, f'{where}：要寫理由')
             return
         target = CONSTANT.fullmatch(rest)
