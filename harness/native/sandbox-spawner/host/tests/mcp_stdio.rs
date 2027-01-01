@@ -1654,7 +1654,7 @@ mod group {
     fn process_gone(pid: i32) -> bool {
         read_member(pid)
             .expect("讀行程狀態")
-            .is_none_or(|member| member.exited)
+            .is_none_or(|member| member.dead())
     }
 
     pub(super) fn wait_gone(pid: i32, limit: Duration) -> bool {

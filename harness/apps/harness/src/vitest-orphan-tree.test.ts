@@ -27,6 +27,7 @@ it('已經結束的行程不算活著：殭屍與正在被收的', () => {
     '  7     1 Ss   node serve',
     '  8     7 Z    [node] <defunct>',
     '  9     7 X    [sh]',
+    '',
   ];
   expect(livingProcesses(ps.join('\n'))).toEqual([{ pid: 7, ppid: 1, args: 'node serve' }]);
 });

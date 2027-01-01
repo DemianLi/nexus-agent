@@ -359,7 +359,7 @@ fn probe_line(s: &mut Spawner, id: u32, ws: &Path, args: &[&str]) -> String {
 fn alive(pid: &str) -> bool {
     read_member(pid.parse().expect("pid"))
         .expect("讀行程狀態")
-        .is_some_and(|member| !member.exited)
+        .is_some_and(|member| !member.dead())
 }
 
 /// 訊號送出之後要一小段時間才生效：行程先關掉檔案（讀的一方因此看到 EOF），之後才變成殭屍。
@@ -1935,6 +1935,7 @@ fn guard_mode_dies_with_a_killed_caller() {
         assert!(Instant::now() < deadline, "guard 沒有 exec 成 sleep");
         std::thread::sleep(Duration::from_millis(10));
     }
+    assert!(alive(&pid), "呼叫端還在時 guard 的行程要活著");
     caller.kill().unwrap();
     caller.wait().unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);

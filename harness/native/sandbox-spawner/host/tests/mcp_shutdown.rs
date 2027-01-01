@@ -130,7 +130,7 @@ done
 fn gone(pid: &str) -> bool {
     read_member(pid.parse().expect("pid"))
         .expect("讀行程狀態")
-        .is_none_or(|member| member.exited)
+        .is_none_or(|member| member.dead())
 }
 
 fn temp_dir() -> PathBuf {
@@ -190,7 +190,7 @@ extern "C" fn hold_this_thread(_signal: c_int) {
 }
 
 /// 這條執行緒正停在 `epoll_wait`，而且沒有設期限（沒有計時器在等）。
-/// `/proc/<pid>/task/<tid>/syscall` 的欄位是系統呼叫的號碼、六個引數、sp、pc；不在系統呼叫裡時整行是 `running`。
+/// `/proc/<pid>/task/<tid>/syscall` 的欄位是系統呼叫的號碼、六個引數、sp、pc；沒停下來時整行是 `running`，停在系統呼叫以外時號碼是 -1、沒有引數。
 fn parked(syscall: &str) -> bool {
     let fields: Vec<&str> = syscall.split_whitespace().collect();
     let number = fields.first().and_then(|number| number.parse().ok());
@@ -218,6 +218,7 @@ fn 沒有期限的_epoll_wait_才算閒著() {
     assert!(!parked(&line(libc::SYS_epoll_pwait, "0x3e8")), "有計時器");
     assert!(!parked(&line(libc::SYS_futex, "0xffffffff")), "在等鎖");
     assert!(!parked("running\n"));
+    assert!(!parked("-1 0x7ffc 0x7f89\n"), "停在系統呼叫以外");
 }
 
 /// 等橋的執行緒閒下來，再只讓它收到訊號，在處理函式裡睡 8 秒。

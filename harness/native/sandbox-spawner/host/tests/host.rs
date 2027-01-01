@@ -3291,7 +3291,7 @@ done
         fn is_gone(pid: i32) -> bool {
             read_member(pid)
                 .expect("讀行程狀態")
-                .is_none_or(|member| member.exited)
+                .is_none_or(|member| member.dead())
         }
 
         fn wait_gone(pid: i32) -> bool {
