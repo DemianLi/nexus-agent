@@ -173,6 +173,41 @@ describe('FrontForwarder', () => {
     await closed;
   });
 
+  it.each([
+    ['forget 只切掉那個 socket 上轉送中的', false],
+    ['close 切掉全部轉送中的', true],
+  ])('%s', async (_name, all) => {
+    const open = async (to: FrontForwarder) => {
+      let push: (() => void) | undefined;
+      const socketPath = await upstream((_request, response) => {
+        response.writeHead(200, { 'content-type': 'text/event-stream' });
+        response.write('data: 1\n\n');
+        push = () => void response.write('data: 2\n\n');
+      });
+      const response = await to.forward(
+        new Request('http://localhost/threads/t/stream'),
+        socketPath,
+      );
+      const reader = response.body!.getReader();
+      await reader.read();
+      return { socketPath, reader, push: () => push!() };
+    };
+    const subject = forwarder();
+    const gone = await open(subject);
+    const other = await open(subject);
+
+    if (all) subject.close();
+    else subject.forget(gone.socketPath);
+
+    await expect(gone.reader.read()).rejects.toThrow();
+    if (all) {
+      await expect(other.reader.read()).rejects.toThrow();
+      return;
+    }
+    other.push();
+    expect(new TextDecoder().decode((await other.reader.read()).value)).toBe('data: 2\n\n');
+  });
+
   it('連不上就拋，呼叫端當成行程不在', async () => {
     await expect(
       forwarder().forward(
