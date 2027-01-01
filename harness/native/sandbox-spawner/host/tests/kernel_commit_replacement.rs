@@ -1849,7 +1849,7 @@ fn a_candidate_goes_on_without_an_optional_dependency_that_will_not_come() {
     }
 }
 
-/// 切換之後這兩列會互相讓對方重載、停不下來，啟動時就這樣掛的也是；這裡只看提交有結果。
+/// 兩列互相選配：有一條不接，提交有結果，切換之後兩列都起著、不再重載。
 #[test]
 fn two_candidates_that_optionally_need_each_other_still_switch() {
     let bare = node("m", Some("relayed"), None, r#"{"relay":true}"#);
@@ -1870,6 +1870,8 @@ fn two_candidates_that_optionally_need_each_other_still_switch() {
         })
     });
     assert_eq!(result, Some(Ok(())));
+    support::settle(&mut k, now);
+    assert!(all_active(&k));
 }
 
 /// `c` 綁著改壞的提供者，又因為上游的提供者拿掉而會停在等待：它不試掛，提交照切。加回來就完整。

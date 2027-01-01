@@ -247,3 +247,12 @@ feature_pr = true
 full = true
 job = "static"
 test = ".github/scripts/test_guardrail_triggers.py"
+
+[[trigger]]
+guardrail = "G-ref-pin"
+path = "docs/ownership/reference-files.json"
+feature_pr = true
+full = true
+job = "static"
+test = ".github/scripts/test_check_reference_citations.py"
+note = "檢查程式由這支測試執行；功能 PR 在 plan 裡跑"
