@@ -17,7 +17,7 @@ import { useTempDirs } from './temp-dirs.testkit.js';
 import { SERVE_TEST_TIMEOUT_MS } from './serve-under-test.fixture.js';
 import { spawnServe, stopServe } from './spawn-serve.js';
 
-const serveEntry = fileURLToPath(new URL('./serve.ts', import.meta.url));
+const serveEntry = fileURLToPath(new URL('./serve-in-process.ts', import.meta.url));
 const harnessDir = fileURLToPath(new URL('../', import.meta.url));
 
 const { tempDir } = useTempDirs();
@@ -187,10 +187,10 @@ describe('接線：真的 serve 行程的標準輸出（驗收 7）', () => {
   it('--patch 把 logger-console 的 format 設成 json：標準輸出每一行都能 JSON.parse，網址那一行照樣在', async () => {
     const home = privateDir();
     const patch = writePatch(home, '- id: logger-console\n  config:\n    format: json\n');
-    const spawned = spawnServe(
-      ['--import', 'tsx', serveEntry, '--port', '0', '--process-model', 'single', '--patch', patch],
-      { cwd: harnessDir, env: { ...process.env, [HARNESS_HOME_ENV]: home } },
-    );
+    const spawned = spawnServe(['--import', 'tsx', serveEntry, '--port', '0', '--patch', patch], {
+      cwd: harnessDir,
+      env: { ...process.env, [HARNESS_HOME_ENV]: home },
+    });
     child = spawned;
     const exited = new Promise<void>((resolve) => spawned.once('exit', () => resolve()));
     let stdout = '';

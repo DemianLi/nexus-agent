@@ -3,7 +3,7 @@
  * /proc 的讀法與 patch 的模型段沿用，數字才能對照；假模型叫的工具、臂與 CPU 的加總範圍是 MCP 池的情境。
  *
  * ARMS 列的各臂同時活著、逐輪交錯（第 k 輪各臂的先後依 (k + r) 輪轉）：
- *   single      一個 `node lib/serve.js` 放所有 thread，MCP 連線池整個行程一份。
+ *   single      一個 `node lib/serve-in-process.js` 放所有 thread，MCP 連線池整個行程一份。
  *   per-thread  `--process-model per-thread`：監督行程起前台、宿主與每條 thread 一個對話行程，池是每個行程一份。
  *   per-thread-composition  同上加組合模式：每條 thread 一對（組合行程加葉子）。per-thread 兩臂的 `composition` 由 patch 明寫（`processModelPatch`）。
  * 每回合每一臂都重新起（home 也是新的），開 N 條 thread，暖機 W 輪＋量測 T 輪。每一輪是一道柵欄：N 條同時送出，全部收尾才進下一輪。
@@ -47,8 +47,9 @@ import {
   assertCompositions,
   observeComposition,
   parseArms,
-  processModelOf,
+  processModelArgv,
   processModelPatch,
+  serveEntryArgv,
   roleOf,
   waitServeUrl,
 } from './switch-footprint-3980.js';
@@ -558,7 +559,7 @@ async function startArm(arm: Arm, round: number): Promise<ArmProc> {
   writeFileSync(patch, patchFor(arm, http, logFile));
   const port = { single: 9001, 'per-thread': 9002, 'per-thread-composition': 9004 }[arm];
   const args = [
-    'lib/serve.js',
+    ...serveEntryArgv(arm),
     '--live',
     '--workspace',
     '/work',
@@ -567,7 +568,7 @@ async function startArm(arm: Arm, round: number): Promise<ArmProc> {
     '--port',
     String(port),
   ];
-  args.push('--process-model', processModelOf(arm));
+  args.push(...processModelArgv(arm));
   const startedAt = Date.now();
   const t0 = performance.now();
   // `proc` 是看守程式（收 serve 用它），量記憶體與 CPU 用 serve 自己的 `pid`。

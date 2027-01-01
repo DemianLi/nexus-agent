@@ -103,6 +103,9 @@ export interface EmbedServe {
   readonly embed: WireClient;
 }
 
+/** eval 起的那一支：行程內單一 server 的測試入口。 */
+export const EMBED_SERVE_ENTRY = join(HARNESS, 'src', 'serve-in-process.ts');
+
 /**
  * 起一個 `--live` 的 serve，home 與工作區都是 `/var/tmp` 底下新的暫存目錄，這裡不清。回傳的 `child`（看守程式）由呼叫方收掉。
  * serve 還沒印出網址就結束、{@link START_WAIT_MS} 內沒印出網址，或登入失敗時，收掉 serve 再 reject。
@@ -114,7 +117,7 @@ export function startEmbedServe(
   proxy: string,
   extraRows = '',
 ): Promise<EmbedServe> {
-  const entry = { serve: join(HARNESS, 'src', 'serve.ts'), waitMs: START_WAIT_MS };
+  const entry = { serve: EMBED_SERVE_ENTRY, waitMs: START_WAIT_MS };
   return startEmbedServeFrom(entry, options, proxy, extraRows);
 }
 
@@ -145,8 +148,6 @@ export async function startEmbedServeFrom(
       '--live',
       '--port',
       '0',
-      '--process-model',
-      'single',
       '--workspace',
       ws,
       '--patch',

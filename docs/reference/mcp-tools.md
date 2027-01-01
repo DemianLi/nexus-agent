@@ -17,7 +17,7 @@
 
 - `exempt` 寫 server 公告的名字，不是模型看到的 `mcp__…`。只收完整的名字。
 - 名字寫錯時，那一支照樣會問，並在開對話時警告。
-- `per-thread` 加組合模式啟動時不核對名字，開對話時才報。`single` 與不帶組合模式的 `per-thread` 啟動時也會報。
+- `per-thread` 加組合模式啟動時不核對名字，開對話時才報。不帶組合模式的 `per-thread` 啟動時也會報。
 - 組合模式下改了 `approval` 要重啟 serve。沒重啟時，新對話放寬的工具會被拒絕，收緊的工具沒有第二道檢查。
 - 三支資源工具（`list_mcp_resources`、`list_mcp_resource_templates`、`read_mcp_resource`）不用核准，也不受 `approval` 管。
 
@@ -58,15 +58,15 @@
 | `reconnect.maxDelayMs` | 30,000 | 每次最多等多久，也是[放棄之後](#放棄之後)再試的間隔（至少 1 秒）。連上超過這麼久，失敗次數歸零 |
 | `reconnect.maxAttempts` | 10 | 連續失敗幾次就放棄 |
 
-- 啟動時 server 連不上，`serve` 照樣起來，只是沒有那台的工具。它在背景照 `reconnect` 重試，stdio 和 HTTP 都一樣。連上之後開的新對話就有工具，不用重啟 `serve`。已經開著的對話，`per-thread` 會補上，見[開對話時沒連上](#開對話時沒連上)；`single` 補不了。CLI 不重試。
+- 啟動時 server 連不上，`serve` 照樣起來，只是沒有那台的工具。它在背景照 `reconnect` 重試，stdio 和 HTTP 都一樣。連上之後開的新對話就有工具，不用重啟 `serve`。已經開著的對話，`per-thread` 會補上，見[開對話時沒連上](#開對話時沒連上)。CLI 不重試。
 - 重試用完，或 `reconnect.enabled` 是 `false` 時，下一條新對話會再連一次。
-- `failOnStartupError: true` 時，第一次就連不上的那一列直接掛不上，不在背景重試。`serve` 啟動時掉的，`single` 要到重啟或改了那一列才會再連，`per-thread` 每條新對話各試一次。連上之後才斷線的，照 `reconnect` 重連。
+- `failOnStartupError: true` 時，第一次就連不上的那一列直接掛不上，不在背景重試。`serve` 啟動時掉的，`per-thread` 每條新對話各試一次。連上之後才斷線的，照 `reconnect` 重連。
 - 一次只處理一個請求的 server，要把 `livenessTimeoutMs` 調到比最久的呼叫還長，不然會被當成當掉。
-- 斷線時工具還在清單上。`per-thread` 的呼叫會先重連，見[斷線時的呼叫](#斷線時的呼叫)；`single` 的呼叫直接失敗，連回來就能用。
-- 放棄之後，`per-thread` 的工具還在，見[放棄之後](#放棄之後)；`single` 的不再給模型看，要開新對話。
+- 斷線時工具還在清單上。`per-thread` 的呼叫會先重連，見[斷線時的呼叫](#斷線時的呼叫)。
+- 放棄之後，`per-thread` 的工具還在，見[放棄之後](#放棄之後)。
 - `reconnect.enabled` 是 `false` 時，一斷線就算放棄，工具不再給模型看，呼叫也不會重連。
 - 已經有這台工具的對話，看不到 server 後來新增或拿掉的工具，要開新對話。
-- HTTP server 重啟後，`per-thread` 的第一次呼叫會換新連線再送一次，直接成功；`single` 的第一次會失敗，之後的才用新連線。重啟後回 400 而不是 404 的 server 認不出來，只有那一次呼叫失敗。
+- HTTP server 重啟後，`per-thread` 的第一次呼叫會換新連線再送一次，直接成功。重啟後回 400 而不是 404 的 server 認不出來，只有那一次呼叫失敗。
 
 ### 開對話時沒連上
 
@@ -121,7 +121,7 @@
 | `MCP_BUSY` | 「assets」目前太忙，這次沒有執行。可以稍後再問一次。 |
 | `MCP_DISABLED` | 「assets」已由管理者停用。 |
 
-server 自己回的錯誤、401、403 和其他 4xx 照原文，沒有這些碼。`single` 和不帶 `--composition` 的 CLI 也用這張表，但不會重連、不重送，也沒有 `MCP_BUSY`、`MCP_DISABLED`。
+server 自己回的錯誤、401、403 和其他 4xx 照原文，沒有這些碼。不帶 `--composition` 的 CLI 也用這張表，但不會重連、不重送，也沒有 `MCP_BUSY`、`MCP_DISABLED`。
 
 ### 逾時怎麼算
 
@@ -185,7 +185,6 @@ stdio server 印到標準錯誤的字，平常不進日誌。連不上或自己�
 
 | 哪一種 | 記在哪裡 |
 | --- | --- |
-| `single` 的 serve | 伺服器日誌的 `mcp`，等級是 error |
 | `per-thread` 的 serve | 開頭是 `nexus-host: mcp 錯誤` 的行 |
 | CLI | 標準錯誤，等級是 warn |
 

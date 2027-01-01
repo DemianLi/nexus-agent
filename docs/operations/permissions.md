@@ -212,12 +212,12 @@
 
 ## 在開發機上用搜尋
 
-Mac 沒有沙箱，`grep` 和 `glob` 在兩組出廠權限下都不能用。從原始碼在 Linux 上跑，也要先編好沙箱程式。
+Mac 沒有沙箱，`grep` 和 `glob` 在兩組出廠權限下都不能用。從原始碼在 Linux 上跑 `pnpm --filter @nexus/harness run serve`，沙箱程式會一起編好。
 
 1. 選一種做法：
    - Mac：在 Linux 容器裡起 serve。
    - Mac：照[開放全開權限](#開放全開權限)加回全開，切到那一組。這時沒有沙箱。不用了照[收回全開](#收回全開)收。
-   - Linux 原始碼：照[編譯說明](../../harness/native/sandbox-spawner/README.md)編好，把執行檔放到 `harness/native/nexus-sandbox-spawner`。
+   - Linux 原始碼：用上面的指令啟動，它每次都把編好的執行檔放到 `harness/native/`，自己放的會被蓋掉。
 2. 重啟 serve，再[確認沙箱有作用](#確認沙箱有作用)。
 
 serve 說執行檔在舊位置時，照訊息搬到 `harness/native/`。
@@ -230,7 +230,7 @@ serve 說執行檔在舊位置時，照訊息搬到 `harness/native/`。
 2. 在 repo 根目錄起 serve：
 
    ```bash
-   pnpm --filter @nexus/harness run serve --patch src/approval.patch.yml --process-model single
+   pnpm --filter @nexus/harness run serve --patch src/approval.patch.yml
    ```
 
 3. 打開 serve 印的網址，登入，送出任何一句話。

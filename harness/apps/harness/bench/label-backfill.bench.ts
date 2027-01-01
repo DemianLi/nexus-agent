@@ -105,7 +105,6 @@ describe.each(['single', 'per-thread'] as const)('%s', (mode) => {
         const running = await start([], rows, seed, [], {
           liveBaseUrl: model.baseUrl,
           single: mode === 'single',
-          ...(mode === 'single' && { serveArgs: ['--process-model', 'single'] }),
         });
         const url = await running.loginUrl(1);
         const client = await clientOf(url);
