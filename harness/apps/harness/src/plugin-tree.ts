@@ -74,7 +74,6 @@ import type { ServiceToken } from '@nexus/sdk';
 import { systemPromptToken } from '@nexus/system-prompt';
 import type { SystemPrompt, SystemPromptAssembly } from '@nexus/system-prompt';
 
-import { applyObservationOf } from './v2-adapter.js';
 import { BUILTIN_ROW_IDS } from './builtin-rows.js';
 import type { BuiltinRowId } from './builtin-rows.js';
 import {
@@ -662,23 +661,10 @@ export class PluginTree implements FunctionPluginHost {
       // 起來了：之前記的契約錯誤作廢（只有仍在等服務的列才用得到它）；自我停用的記憶也作廢。
       this.#contractErrors.delete(id);
       this.#selfDisabled.delete(id);
-      const failure = applyObservationOf(fiber)?.deferredFailure;
-      return {
-        ...activeVerdict(id, this.#registries, this.#subscriptions.contributionsOf(id), []),
-        ...(failure !== undefined && { deferredFailure: failure }),
-      };
+      return activeVerdict(id, this.#registries, this.#subscriptions.contributionsOf(id), []);
     }
     if (fiber.state === FIBER_STATE.FAILED) {
-      const observed = applyObservationOf(fiber);
-      return {
-        kind: 'dropped',
-        stage: 'apply',
-        message: await this.#failureOf(root, id),
-        ...(observed?.deferredFailure !== undefined && {
-          deferredRegistration: true as const,
-        }),
-        ...(observed !== undefined && observed.absent.size > 0 && { absent: [...observed.absent] }),
-      };
+      return { kind: 'dropped', stage: 'apply', message: await this.#failureOf(root, id) };
     }
     if (fiber.state === FIBER_STATE.PENDING) {
       const contract = this.#contractErrors.get(id);

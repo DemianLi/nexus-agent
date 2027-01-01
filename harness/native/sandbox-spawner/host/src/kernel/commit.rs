@@ -29,9 +29,11 @@
 //!
 //! 每次 `run` 結束時內核判一次（主體被封住的候選不算健康與否）：候選有失敗或自我停用就立刻失敗；候選都穩定了（沒有候選在 apply、也沒有別的 fiber 在 apply 而可能還會提供
 //! 候選在等的服務；被這次提交要收掉的 fiber 不算）之後，每個候選的 [`Health`] 都是 `Active` 就切換，否則失敗。
-//! 例外：候選缺的必要依賴，每一個都是因為提供它的列這次拿掉（或不再提供它）而沒有提供者，就讓它停在等待、照樣切換，之後有列提供就自己掛上。
-//! 依賴它的候選跟著放行。跟著提供者重建的列沒有掛失敗、只是停在等待的，也不擋切換（宣告看不出來的：替代實際給的版本不合、
-//! 沒有真的提供、分不出要綁哪一個）。其他候選裡，必掛的列、還缺別的服務、版本不合、分不出要綁哪一個、替代的列自己沒起來，都不放行，照舊失敗；
+//! 例外：只是缺服務的候選停在等待、照樣切換，之後有列提供就自己掛上。只看提交之後的樹，不看提供者是不是這一次才拿掉，所以同一份列
+//! 從空樹提交與從舊樹換過去，放行的一樣。缺的每一個必要服務都沒有別的列提供（只看宣告，不看版本），或提供它的每一列也都只是缺服務，
+//! 才算；從沒有人提供的服務往外推到不再變。這次沒動、停在等待的列不擋提交，也照同一條推，不因為它在等就算數。
+//! 提供者起著卻綁不上（版本不合、分不出要綁哪一個、沒有真的提供）、必要依賴繞成一圈、必掛的列，都不放行，整份失敗；
+//! 候選現在起著、但靠一列切換後會停下來的，也照這條判。跟著提供者重建的列設定沒變，只是停在等待就不擋切換，等什麼都一樣。
 //! 失敗的訊息不列被放行的。
 //! 不另設計時器：apply 逾時由 [`Limits::apply`] 擋。
 //!
@@ -51,7 +53,7 @@ use super::fiber::{Entry, Fiber, Placement};
 use super::service::Impl;
 use super::{
     ConfigError, FiberId, FiberReport, Health, Kernel, KernelError, KernelEvent, Plugin, Range,
-    Reject, Rejected, Row, Spec, State, StuckReason, Version,
+    Reject, Rejected, Row, Spec, State, Version,
 };
 use crate::json::Value;
 
@@ -804,64 +806,143 @@ impl Kernel {
         false
     }
 
-    /// 只因為這次拿掉了提供者而在等依賴的候選，連同各自缺的服務。從拿掉的服務往外推：缺的服務由已經放行的候選宣告提供的，
-    /// 也放行；必要依賴互相在等的候選推不到，不放行。必掛的列不放行。跟著提供者重建的列設定沒變，等什麼都放行（必掛的也是）：
-    /// 不重建的話它也是停在等待。要在提交不忙了之後才算。
-    fn orphaned(&self, members: &[FiberId]) -> Vec<(FiberId, Vec<String>)> {
-        let mut waiting: Vec<(FiberId, Vec<String>)> = Vec::new();
-        let mut broken: HashSet<FiberId> = HashSet::new();
-        for edge in self.stuck_edges() {
-            if edge.reason != StuckReason::NoProvider {
-                broken.insert(edge.consumer);
-            }
-            match waiting.iter_mut().find(|(id, _)| *id == edge.consumer) {
-                Some((_, missing)) => missing.push(edge.service),
-                None => waiting.push((edge.consumer, vec![edge.service])),
-            }
-        }
-        let rebuilt = self.commit.as_ref().map(|c| &c.rebuilt);
-        let (mut released, mut waiting): (Vec<_>, Vec<_>) = waiting
+    /// 可以停在等待、不擋切換的候選，連同各自缺的服務：只是缺服務的（[`Self::lacking`]），與跟著提供者重建的。後者設定沒變，
+    /// 等什麼都放行（必掛的也是）：不重建的話它也是停在等待。要在提交不忙了之後才算。
+    fn orphaned(&self, down: &HashMap<FiberId, Vec<String>>) -> Vec<(FiberId, Vec<String>)> {
+        let Some(commit) = &self.commit else {
+            return Vec::new();
+        };
+        let lacking = self.lacking(down);
+        self.candidates(commit.id)
             .into_iter()
-            .partition(|(id, _)| rebuilt.is_some_and(|rebuilt| rebuilt.contains(id)));
-        waiting.retain(|(id, _)| {
-            members.contains(id)
-                && !broken.contains(id)
-                && self.fiber(*id).is_some_and(|f| !f.required)
-        });
-        loop {
-            let free: HashSet<FiberId> = released.iter().map(|(id, _)| *id).collect();
-            let (more, rest): (Vec<_>, Vec<_>) = waiting.into_iter().partition(|(id, missing)| {
-                missing
-                    .iter()
-                    .all(|service| self.withdrawn(*id, service, members, &free))
-            });
-            if more.is_empty() {
-                return released;
-            }
-            released.extend(more);
-            waiting = rest;
-        }
+            .filter(|id| commit.rebuilt.contains(id) || lacking.contains(id))
+            .filter_map(|id| Some((id, down.get(&id)?.clone())))
+            .collect()
     }
 
-    /// `consumer` 缺的 `service` 是被這次提交拿走的：這次的候選裡還有別的列宣告提供它時，那些列全都已經放行；
-    /// 沒有的話，要收掉的列裡有一個提供它。
-    fn withdrawn(
+    /// 切換之後起不來、停在等待的列，連同各自會缺的必要依賴：現在就在等的、提供者被拿掉而要停下來的，與靠這些列的候選。主體被封住的不算，它們不會再掛。
+    /// 缺的是空的，表示這次有人補上，切換之後就掛得上。
+    fn down_after_switch(&self) -> HashMap<FiberId, Vec<String>> {
+        let Some(commit) = &self.commit else {
+            return HashMap::new();
+        };
+        let ids = self.ids();
+        let mut down: HashSet<FiberId> = ids
+            .iter()
+            .copied()
+            .filter(|id| !self.is_sealed(*id))
+            .filter(|id| {
+                commit.waiting.contains(id)
+                    || self.fiber(*id).is_some_and(|f| f.state == State::Pending)
+            })
+            .collect();
+        loop {
+            let more: Vec<FiberId> = ids
+                .iter()
+                .copied()
+                .filter(|id| !down.contains(id) && self.leans_on(*id, &down))
+                .collect();
+            if more.is_empty() {
+                break;
+            }
+            down.extend(more);
+        }
+        let missing = |id: FiberId| {
+            let inject = self.fiber(id).map_or(&[][..], |f| &f.inject);
+            inject
+                .iter()
+                .map(|(name, _)| name)
+                .filter(|name| self.fiber(id).is_some_and(|f| !f.optional(name)))
+                .filter(|name| !self.served_after_switch(id, name, &down))
+                .cloned()
+                .collect()
+        };
+        down.iter().map(|id| (*id, missing(*id))).collect()
+    }
+
+    /// `id` 有一項必要依賴現在綁著 `down` 裡的列。
+    fn leans_on(&self, id: FiberId, down: &HashSet<FiberId>) -> bool {
+        self.fiber(id).is_some_and(|f| {
+            f.committed.iter().any(|(name, uid)| {
+                !f.optional(name)
+                    && self
+                        .store
+                        .get(*uid)
+                        .is_some_and(|i| down.contains(&i.owner))
+            })
+        })
+    }
+
+    /// 切換之後 `consumer` 的 `service` 綁得上一個起著的提供者。
+    fn served_after_switch(
         &self,
         consumer: FiberId,
         service: &str,
-        members: &[FiberId],
-        released: &HashSet<FiberId>,
+        down: &HashSet<FiberId>,
     ) -> bool {
-        let mut next = members
-            .iter()
-            .filter(|id| **id != consumer && self.offers(**id, service, consumer))
-            .peekable();
-        if next.peek().is_some() {
-            return next.all(|id| released.contains(id));
-        }
-        self.ids()
+        let mut serving = self
+            .ids()
             .into_iter()
-            .any(|id| self.under_doomed(id) && self.offers(id, service, consumer))
+            .filter(|id| !down.contains(id) && self.provides_to(*id, service, consumer));
+        let (Some(provider), None) = (serving.next(), serving.next()) else {
+            return false;
+        };
+        self.store.of_owner(service, provider).is_some() && self.offers(provider, service, consumer)
+    }
+
+    /// 只是缺服務的列：缺的每一個必要服務，都沒有別的列提供（只看宣告，不看版本），或提供它的每一列也都只是缺服務。
+    /// 從沒有人提供的服務往外推到不再變，所以必要依賴繞成一圈的推不到。必掛的列不算。這次沒動、缺的都補上了的列也算：
+    /// 它切換之後才掛，靠它的候選跟著它等。
+    fn lacking(&self, down: &HashMap<FiberId, Vec<String>>) -> HashSet<FiberId> {
+        let ids = self.ids();
+        let mut lacking: HashSet<FiberId> = HashSet::new();
+        loop {
+            let more: Vec<FiberId> = down
+                .iter()
+                .filter(|(id, _)| !lacking.contains(*id))
+                .filter(|(id, _)| self.fiber(**id).is_some_and(|f| !f.required))
+                .filter(|(consumer, missing)| {
+                    missing.iter().all(|service| {
+                        ids.iter()
+                            .filter(|id| self.provides_to(**id, service, **consumer))
+                            .all(|id| lacking.contains(id))
+                    })
+                })
+                .map(|(id, _)| *id)
+                .collect();
+            if more.is_empty() {
+                return lacking;
+            }
+            lacking.extend(more);
+        }
+    }
+
+    /// `provider` 留在這棵樹上、是別的列，而且提供 `service` 給 `consumer` 的主體：同主體宣告了，或登記著共享給它的實體。
+    /// 不看版本與政策。明確接線只認它指的那一列。
+    fn provides_to(&self, provider: FiberId, service: &str, consumer: FiberId) -> bool {
+        let (Some(p), Some(c)) = (self.fiber(provider), self.fiber(consumer)) else {
+            return false;
+        };
+        let wired = self
+            .wires
+            .iter()
+            .find(|w| w.consumer == consumer && w.service == service);
+        if provider == consumer
+            || self.under_doomed(provider)
+            || wired.is_some_and(|w| w.provider != provider)
+        {
+            return false;
+        }
+        let declared = p
+            .spec
+            .as_ref()
+            .is_some_and(|s| s.provides.iter().any(|d| d.name == service));
+        let registered = self
+            .store
+            .of_owner(service, provider)
+            .and_then(|uid| self.store.get(uid));
+        (declared && p.subject == c.subject)
+            || registered.is_some_and(|imp| may_bind(&c.subject, &imp.subject, imp.share.as_ref()))
     }
 
     /// `provider` 在的話，`consumer` 的 `service` 綁不綁得上它。沒有登記著的實體（失敗了、還沒 apply）就看宣告；
@@ -1018,10 +1099,11 @@ impl Kernel {
         if self.give_up_waiting(&members) {
             return true;
         }
-        let orphaned = self.orphaned(&members);
+        let down = self.down_after_switch();
+        let orphaned = self.orphaned(&down);
         let unhealthy: Vec<String> = members
             .iter()
-            .filter(|m| !self.is_sealed(**m) && self.health(**m) != Health::Active)
+            .filter(|m| down.contains_key(m))
             .filter(|m| !orphaned.iter().any(|(id, _)| id == *m))
             .map(|m| self.fiber_name(*m))
             .collect();

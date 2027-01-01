@@ -62,7 +62,6 @@ import { McpUnreachableError } from '@nexus/mcp-pool';
 import { MODEL_CATALOG_SERVICE, MODEL_PROVIDER_SERVICE } from '@nexus/model';
 import { ManifestError, contractOf, restrictsTools, validateManifest } from '@nexus/sdk';
 import type { Manifest } from '@nexus/sdk';
-import semver from 'semver';
 import { runThreadSources } from '@nexus/tool-adapter';
 import type { ThreadSourceOwner } from '@nexus/tool-adapter';
 
@@ -92,8 +91,10 @@ import {
 import type { JournalBody } from './plugin-journal.js';
 import type { ContributionKey, RowContributions } from './plugin-contributions.js';
 import {
+  checkKernelRow,
   findJsExpr,
   isFunctionPluginModule,
+  isKernelRow,
   kernelRowsToSend,
   MODEL_ROW_SERVICES,
 } from './plugin-host.js';
@@ -1642,11 +1643,6 @@ export interface ListRow {
   readonly module: string;
   /** 不在必掛名單上、但組 thread 時掉了也不能開對話（擋得住或藏得掉工具呼叫的插件）。 */
   readonly fatal?: true;
-  /**
-   * 送進內核、擋得住或藏得掉工具呼叫的列：組合模式下它在組 thread 時才掉，那條對話也開不起來
-   * （葉子的樹把這種列標成不能少掛）。
-   */
-  readonly restrictsInKernel?: true;
 }
 
 /**
@@ -1667,11 +1663,12 @@ export interface StartupDrop {
   readonly message: string;
   /** 不在必掛名單上、但這一列裝不上也不能開對話（擋得住或藏得掉工具呼叫的插件）。 */
   readonly fatal?: true;
-  /**
-   * 組合模式下掉了這一列，之後開對話會怎樣；沒填是只少這一列（或由 {@link fatal} 決定）。`closes`：對話開不起來。
-   * `unjudged`：缺的是只有對話行程才有的宿主服務（或提供者缺的是它），讀清單的這個行程判不了。
-   */
-  readonly inComposition?: 'closes' | 'unjudged';
+  /** 樹上的列在等服務而掉了時，缺的服務名。 */
+  readonly missing?: readonly string[];
+  /** 組合模式下，送進內核之前就被拒收。前台的 Cordis 樹看不出來。 */
+  readonly refused?: true;
+  /** 組合模式下這一列會送進對話行程的內核，在那裡也掛不上的話整份提交退回，對話打不開。只是缺服務的列不算（{@link onlyLacking}）。 */
+  readonly mayCloseThreads?: true;
   /**
    * 帶堆疊與 `cause` 鏈的全文（`formatActivationError`），多行。**只有 Cordis 樹的稽核（`auditTreeEntries`）填**，且只進起不來那則
    * 訊息（`startupDiagnostic`）；`message` 維持一行，回到網頁的路徑與警告一律只用 `message`。
@@ -1690,6 +1687,13 @@ export interface IgnoredConfig {
   readonly module: string;
 }
 
+/** 一列啟用著的樹上插件，宣告提供與必要的服務。 */
+export interface RowServices {
+  readonly id: string;
+  readonly provides: readonly { readonly token: string; readonly version: string }[];
+  readonly requires: readonly { readonly token: string; readonly range: string }[];
+}
+
 export interface LoadedPluginConfig {
   /**
    * 可以交給 `loadPlugins` 的清單。**設定驗不過的那一列還在，改成 `disabled: true`**：掉了的列算沒掛，
@@ -1700,11 +1704,6 @@ export interface LoadedPluginConfig {
   readonly dropped: readonly StartupDrop[];
   /** 照樣掛上、但寫的 `config` 沒有作用的列。 */
   readonly ignoredConfig: readonly IgnoredConfig[];
-  /**
-   * 樹上起得來、組合模式的對話行程裡卻掛不上而且擋對話的列。只給啟動警告（`startup-audit.ts` 的 `startupWarning`）：
-   * 這個行程照樣掛著它們，不算在 `dropped`。
-   */
-  readonly closingInComposition?: readonly StartupDrop[];
   /**
    * {@link plugins} 裡每一顆條目的 id 與模組名，以條目物件為鍵。組裝時掉了的列只帶著條目物件回來，警告要寫 id 與
    * 模組名、必掛名單要比 id，從這裡查（`startup-audit.ts`）。
@@ -1744,6 +1743,11 @@ export interface LoadedPluginConfig {
    * 重試」用（`thread-plugin-list.ts`），不屬於對外報的那份。
    */
   readonly acceptedSeq: number | null;
+  /**
+   * 啟用、設定驗得過的樹上插件各宣告了什麼服務，照清單順序；只看宣告，不看掛不掛得上。
+   * `session-persistence` 那一列算提供 {@link KERNEL_DURABLE_HOST_SERVICES}：宿主只在它掛著時才提供。
+   */
+  readonly services: readonly RowServices[];
 }
 
 /**
@@ -1803,64 +1807,43 @@ export function mcpDeclarationDigest(entry: ConfigEntry): string | undefined {
     .digest('hex');
 }
 
-function deferred(verdict: RowVerdict): boolean {
-  return verdict.kind === 'dropped' && verdict.deferredRegistration === true;
-}
-
 /**
- * 樹上掉了、但這裡判不了內核那一邊掛不掛得上的列。兩邊給 `apply` 的東西只有服務把手不同：葉子多幾個宿主服務、看得到依賴
- * 排序後才交出的服務，而且幾種登記延後做。所以判不了的是：`apply` 期間有延後登記拋過的列，以及它拿不到、內核那邊拿得到
- * 服務的列（必要的要缺的每一個都拿得到）。拿得到的服務：宿主只給內核的（落盤那幾個要清單掛著落盤）、樹上起來的列與判不了
- * 的列提供的。必要服務版本不合的一定掛不上，不算。
+ * 只是缺服務的列：缺的每一個服務，對話行程裡都沒有別的列或宿主提供，或提供它的每一列也都只是缺服務。內核讓這種列停在等待、其餘照切，
+ * 判法同 `commit.rs` 的 `lacking`。缺的服務有人提供的（掛不上的列、只有對話行程才有的宿主服務、依賴繞成一圈）不算。
  */
-function unjudgedRows(
+function onlyLacking(
   sent: ReturnType<typeof kernelRowsToSend>['sent'],
   snapshot: TreeSnapshot,
   durable: boolean,
 ): ReadonlySet<string> {
-  const obtainable = new Map(
+  const host = new Set(
     [...KERNEL_HOST_SERVICES, ...(durable ? KERNEL_DURABLE_HOST_SERVICES : [])].map(
-      ({ name, version }) => [name, version],
+      ({ name }) => name,
     ),
   );
-  const offer = ({ provides }: Manifest): void => {
-    for (const { token, version } of provides) obtainable.set(token, version);
-  };
-  const fits = (token: string, range: string): boolean => {
-    const version = obtainable.get(token);
-    return version !== undefined && semver.satisfies(version, range);
-  };
-  const unjudged = new Set<string>();
-  for (const { row, manifest } of sent) {
+  const waiting = sent.flatMap(({ row }) => {
     const verdict = snapshot.verdict(row.id);
-    if (verdict.kind === 'active') offer(manifest);
-    if (!deferred(verdict)) continue;
-    unjudged.add(row.id);
-    offer(manifest);
-  }
-  for (let grew = true; grew;) {
-    grew = false;
-    for (const { row, manifest } of sent) {
-      const verdict = snapshot.verdict(row.id);
-      if (unjudged.has(row.id) || verdict.kind !== 'dropped') continue;
-      const required = manifest.consumes.filter(({ optional }) => optional !== true);
-      if (required.some(({ token, range }) => obtainable.has(token) && !fits(token, range))) {
-        continue;
-      }
-      const missing = verdict.missing ?? [];
-      const differs =
-        missing.length > 0
-          ? missing.every((name) => obtainable.has(name))
-          : manifest.consumes.some(
-              ({ token, range }) => verdict.absent?.includes(token) === true && fits(token, range),
-            );
-      if (!differs) continue;
-      unjudged.add(row.id);
-      offer(manifest);
-      grew = true;
+    const missing = verdict.kind === 'dropped' ? (verdict.missing ?? []) : [];
+    return missing.length > 0 ? [{ id: row.id, missing }] : [];
+  });
+  const lacking = new Set<string>();
+  for (let before = -1; before !== lacking.size;) {
+    before = lacking.size;
+    for (const { id, missing } of waiting) {
+      const unserved = missing.every(
+        (service) =>
+          !host.has(service) &&
+          sent.every(
+            ({ row, manifest }) =>
+              row.id === id ||
+              lacking.has(row.id) ||
+              !manifest.provides.some(({ token }) => token === service),
+          ),
+      );
+      if (unserved) lacking.add(id);
     }
   }
-  return unjudged;
+  return lacking;
 }
 
 async function loadPluginConfigOnce(
@@ -1926,43 +1909,36 @@ async function loadPluginConfigOnce(
   });
   // 這一份清單掛不掛落盤：樹在推給 Include 之前據它掛上或拿掉 `session-durability`。判準同 `settings/startup.ts` 的
   // `startupEntryMounted`（名字對、沒停用），另加設定驗不過的也算沒掛（相容層會把它標成停用）。
-  const durable = loaded.some(
-    ({ entry }, index) =>
-      entry.plugin.name === SESSION_PERSISTENCE_PLUGIN_NAME &&
-      resolutions[index]?.disabled === false &&
-      resolutions[index]?.configError === undefined,
-  );
+  const mounts = loaded.flatMap(({ entry }, index) => {
+    const resolution = resolutions[index];
+    return resolution?.disabled === false && resolution.configError === undefined
+      ? [{ id: resolution.origin.id, plugin: entry.plugin }]
+      : [];
+  });
+  const durable = mounts.some(({ plugin }) => plugin.name === SESSION_PERSISTENCE_PLUGIN_NAME);
   const snapshot: TreeSnapshot | undefined =
     tree === undefined
       ? undefined
       : // 這時 `dropped` 裡只有模組載不進來的列。
         await tree.sync({ ...treeInputOf(source, ids, bridged), unloadable: dropped, durable });
-  const toKernel = kernelRowsToSend(bridged, durable);
+  const { sent } = kernelRowsToSend(bridged, durable);
+  const lacking = snapshot === undefined ? new Set<string>() : onlyLacking(sent, snapshot, durable);
+  const mayClose = new Set(sent.map(({ row }) => row.id).filter((id) => !lacking.has(id)));
   const refused = new Map<string, RowVerdict>();
   // 組合模式的樹送進內核之前自己查過，結果在 `snapshot` 裡。
-  if (tree?.composition !== true) {
-    for (const [id, message] of toKernel.rejected) {
-      refused.set(id, { kind: 'dropped', stage: 'apply', message });
-    }
+  for (const row of tree?.composition === true ? [] : bridged.filter(isKernelRow)) {
+    const checked = checkKernelRow(row, durable);
+    if (!('rejected' in checked)) continue;
+    refused.set(row.id, { kind: 'dropped', stage: 'apply', message: checked.rejected });
   }
-  const unjudged =
-    snapshot === undefined ? new Set<string>() : unjudgedRows(toKernel.sent, snapshot, durable);
-  const sentIds = new Set(toKernel.sent.map(({ row }) => row.id));
   const ignoredConfig: IgnoredConfig[] = [];
-  const closingInComposition: StartupDrop[] = [];
   const rows = new Map<PluginEntry, ListRow>();
   const plugins = loaded.map(({ row, entry }, index): PluginEntry => {
     const resolution = resolutions[index];
     if (resolution === undefined) return entry;
     const { origin, configError } = resolution;
-    const restrictsInKernel =
-      sentIds.has(origin.id) && restrictsTools(bridgeOf(entry.plugin)?.manifest);
     const recordRow = (handed: PluginEntry): PluginEntry => {
-      rows.set(handed, {
-        id: origin.id,
-        module: row.name,
-        ...(restrictsInKernel && { restrictsInKernel: true as const }),
-      });
+      rows.set(handed, { id: origin.id, module: row.name });
       return handed;
     };
     recordRow(entry);
@@ -2003,12 +1979,9 @@ async function loadPluginConfigOnce(
         stage: verdict.stage,
         message: verdict.message,
         ...(restricting && { fatal: true as const }),
-        ...(sentIds.has(origin.id) && {
-          inComposition:
-            unjudged.has(origin.id) && !(restricting && deferred(verdict))
-              ? ('unjudged' as const)
-              : ('closes' as const),
-        }),
+        ...(verdict.missing !== undefined && { missing: verdict.missing }),
+        ...(verdict.refused && { refused: verdict.refused }),
+        ...(mayClose.has(origin.id) && { mayCloseThreads: true as const }),
         entry: off,
       });
       return off;
@@ -2018,29 +1991,17 @@ async function loadPluginConfigOnce(
       // 所以不會在紀錄裡多一筆 `failed`、也不會讓必掛名單把它當成掛不上。
       return recordRow({ ...entry, disabled: true });
     }
-    // 這裡起得來、葉子那邊登記會失敗的列：會攔工具的話，那邊的對話開不起來。
-    if (verdict.deferredFailure !== undefined && restrictsInKernel) {
-      closingInComposition.push({
-        id: origin.id,
-        module: row.name,
-        stage: 'apply',
-        message: verdict.deferredFailure,
-        inComposition: 'closes',
-      });
-    }
     const bound = bindToTree(entry, origin.id, verdict);
     rows.set(bound, {
       id: origin.id,
       module: row.name,
-      ...(verdict.fatal && { fatal: verdict.fatal }),
-      ...(restrictsInKernel && { restrictsInKernel: true as const }),
+      ...(restricting && { fatal: true as const }),
     });
     return bound;
   });
   return {
     plugins,
     dropped,
-    ...(closingInComposition.length > 0 && { closingInComposition }),
     ignoredConfig,
     rows,
     entries,
@@ -2050,7 +2011,28 @@ async function loadPluginConfigOnce(
     ids,
     layers: report,
     acceptedSeq,
+    services: mounts.flatMap(servicesOf),
   };
+}
+
+function servicesOf({
+  id,
+  plugin,
+}: {
+  readonly id: string;
+  readonly plugin: PluginEntry['plugin'];
+}): readonly RowServices[] {
+  if (plugin.name === SESSION_PERSISTENCE_PLUGIN_NAME) {
+    const provides = KERNEL_DURABLE_HOST_SERVICES.map(({ name, version }) => ({
+      token: name,
+      version,
+    }));
+    return [{ id, provides, requires: [] }];
+  }
+  const meta = bridgeOf(plugin);
+  if (meta === undefined) return [];
+  const requires = meta.manifest.consumes.filter(({ optional }) => optional !== true);
+  return [{ id, provides: meta.manifest.provides, requires }];
 }
 
 /**

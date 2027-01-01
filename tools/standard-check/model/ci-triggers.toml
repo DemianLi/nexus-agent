@@ -1,0 +1,319 @@
+# 已建的護欄在 CI 的什麼時候跑，手寫。`.github/scripts/test_guardrail_triggers.py` 拿它跟 plan_ci.py 與 ci.yml 算出來的比。
+# 不要拿算出來的值回填：先想清楚它該不該跑，不一致時看是宣稱錯，還是 CI 漏跑。
+#
+# [[trigger]]：
+# - path：改到的檔，一兩個代表就好。
+# - feature_pr：只改這個檔、進 develop 的 PR 會不會跑到 test。full：完整一輪會不會。
+# - job：完整一輪由哪個 job 跑。
+# - test：要列在模型那條護欄的 at 或 canary；那裡列的測試檔也都要有列。檢查程式只由它的測試執行時，寫那支測試。
+# [[not_in_ci]]：不在 CI 跑的，寫 guardrail 與 why。有測試的護欄不能寫在這裡。
+
+[[trigger]]
+guardrail = "G-vec-session-log"
+path = "harness/native/sandbox-spawner/session-log-vectors.json"
+feature_pr = true
+full = true
+job = "sandbox-spawner"
+test = "harness/native/sandbox-spawner/host/tests/session_log.rs"
+note = "Rust 那一側"
+
+[[trigger]]
+guardrail = "G-vec-session-log"
+path = "harness/native/sandbox-spawner/session-log-vectors.json"
+feature_pr = false
+full = true
+job = "test-harness"
+test = "harness/apps/harness/src/session-log-vectors.test.ts"
+note = "TS 那一側"
+
+[[trigger]]
+guardrail = "G-fmt-checks"
+path = "harness/packages/nexus-core/src/session-format.ts"
+feature_pr = true
+full = true
+job = "test-packages"
+test = "harness/packages/nexus-core/src/session-format.test.ts"
+
+[[trigger]]
+guardrail = "G-fmt-checks"
+path = "harness/packages/nexus-core/src/session-format.ts"
+feature_pr = true
+full = true
+job = "test-harness"
+test = "harness/apps/harness/src/session-format-fixtures.test.ts"
+note = "readerBranch 規則"
+
+[[trigger]]
+guardrail = "G-fmt-checks"
+path = "harness/packages/nexus-core/src/session-format.ts"
+feature_pr = true
+full = true
+job = "test-harness"
+test = "harness/apps/harness/src/persistence-changes.test.ts"
+note = "升版要有紀錄"
+
+[[trigger]]
+guardrail = "G-fmt-checks"
+path = "harness/packages/nexus-core/src/session-format.ts"
+feature_pr = true
+full = true
+job = "test-harness"
+test = "harness/apps/harness/src/session-log-spec.test.ts"
+note = "Rust 規格檔同步，改 TS 時"
+
+[[trigger]]
+guardrail = "G-fmt-checks"
+path = "harness/native/sandbox-spawner/session-log-spec.json"
+feature_pr = false
+full = true
+job = "test-harness"
+test = "harness/apps/harness/src/session-log-spec.test.ts"
+note = "Rust 規格檔同步，只改規格檔時"
+
+[[trigger]]
+guardrail = "G-lease"
+path = "harness/native/sandbox-spawner/host/src/session_log/writer.rs"
+feature_pr = true
+full = true
+job = "sandbox-spawner"
+test = "harness/native/sandbox-spawner/host/tests/session_log.rs"
+
+[[trigger]]
+guardrail = "G-vec-approval"
+path = "harness/native/sandbox-spawner/approval-vectors.json"
+feature_pr = true
+full = true
+job = "sandbox-spawner"
+test = "harness/native/sandbox-spawner/host/tests/approval.rs"
+note = "Rust 那一側"
+
+[[trigger]]
+guardrail = "G-vec-approval"
+path = "harness/native/sandbox-spawner/approval-vectors.json"
+feature_pr = true
+full = true
+job = "sandbox-spawner"
+test = "harness/apps/harness/src/kernel-leaf.integration.approval.test.ts"
+note = "TS 那一側：每一筆向量比兩邊的判斷"
+
+[[trigger]]
+guardrail = "G-vec-approval"
+path = "harness/native/sandbox-spawner/approval-vectors.json"
+feature_pr = false
+full = true
+job = "test-packages"
+test = "harness/packages/nexus-core/src/gate-rules.test.ts"
+note = "TS 那一側的單元測試"
+
+[[trigger]]
+guardrail = "G-vec-pair"
+path = "harness/native/sandbox-spawner/pair-vectors.json"
+feature_pr = true
+full = true
+job = "sandbox-spawner"
+test = "harness/native/sandbox-spawner/host/tests/pair.rs"
+note = "Rust 那一側"
+
+[[trigger]]
+guardrail = "G-vec-pair"
+path = "harness/native/sandbox-spawner/pair-vectors.json"
+feature_pr = false
+full = true
+job = "test-packages"
+test = "harness/packages/nexus-host-bridge/src/pair-protocol.test.ts"
+note = "TS 那一側"
+
+[[trigger]]
+guardrail = "G-kernel-tests"
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+feature_pr = true
+full = true
+job = "sandbox-spawner"
+test = "harness/native/sandbox-spawner/host/tests/kernel_grant.rs"
+
+[[trigger]]
+guardrail = "G-kernel-tests"
+path = "harness/native/sandbox-spawner/host/tests/kernel_binding.rs"
+feature_pr = true
+full = true
+job = "sandbox-spawner"
+test = "harness/native/sandbox-spawner/host/tests/kernel_binding.rs"
+
+[[trigger]]
+guardrail = "G-kernel-sim"
+path = "harness/native/sandbox-spawner/host/tests/common/leaf_sim.rs"
+feature_pr = true
+full = true
+job = "sandbox-spawner"
+test = "harness/native/sandbox-spawner/host/tests/kernel_leaf.rs"
+
+[[trigger]]
+guardrail = "G-kernel-sim"
+path = "harness/native/sandbox-spawner/host/tests/common/leaf_sim.rs"
+feature_pr = true
+full = true
+job = "sandbox-spawner"
+test = "harness/native/sandbox-spawner/host/tests/leaf_bridge.rs"
+
+[[trigger]]
+guardrail = "G-ts-closers"
+path = "harness/packages/nexus-core/src/conversation-replay.ts"
+feature_pr = true
+full = true
+job = "test-packages"
+test = "harness/packages/nexus-core/src/conversation-replay.test.ts"
+
+[[trigger]]
+guardrail = "G-ts-closers"
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+feature_pr = true
+full = true
+job = "test-packages"
+test = "harness/packages/nexus-core/src/interrupted-turn.test.ts"
+
+[[trigger]]
+guardrail = "G-standard-check"
+path = "docs/development/guardrails.md"
+feature_pr = true
+full = true
+job = "plan"
+test = "tools/standard-check/tests/canaries.rs"
+note = "同一步也檢查規範模型"
+
+[[trigger]]
+guardrail = "G-standard-check"
+path = ".github/workflows/ci.yml"
+feature_pr = true
+full = true
+job = "static"
+test = ".github/scripts/test_ci_workflow.py"
+note = "GuardrailsCheck：工具有接上 CI"
+
+[[trigger]]
+guardrail = "G-docs-layout"
+path = "docs/layout.json"
+feature_pr = true
+full = true
+job = "plan"
+test = ".github/scripts/check_docs_layout.py"
+note = "查這棵樹"
+
+[[trigger]]
+guardrail = "G-docs-layout"
+path = "docs/layout.json"
+feature_pr = true
+full = true
+job = "static"
+test = ".github/scripts/test_check_docs_layout.py"
+note = "檢查程式自己的測試；功能 PR 在 plan 裡跑"
+
+[[trigger]]
+guardrail = "G-durable-before-run"
+path = "harness/apps/harness/src/kernel-leaf.integration.tool-call-durable.test.ts"
+feature_pr = true
+full = true
+job = "sandbox-spawner"
+test = "harness/apps/harness/src/kernel-leaf.integration.tool-call-durable.test.ts"
+
+[[trigger]]
+guardrail = "G-lease-cross"
+path = "harness/apps/harness/src/per-thread.integration.session-log.test.ts"
+feature_pr = true
+full = true
+job = "sandbox-spawner"
+test = "harness/apps/harness/src/per-thread.integration.session-log.test.ts"
+
+[[trigger]]
+guardrail = "G-perm-sim"
+path = "harness/native/sandbox-spawner/host/tests/kernel_permission_sim.rs"
+feature_pr = true
+full = true
+job = "sandbox-spawner"
+test = "harness/native/sandbox-spawner/host/tests/kernel_permission_sim.rs"
+
+[[trigger]]
+guardrail = "G-config-why"
+path = "harness/native/sandbox-spawner/host/clippy.toml"
+feature_pr = true
+full = true
+job = "static"
+test = ".github/scripts/test_check_rust_config_reasons.py"
+note = "檢查程式由這支測試執行；功能 PR 在 plan 裡跑"
+
+[[trigger]]
+guardrail = "G-ci-plan-model"
+path = ".github/scripts/plan_ci.py"
+feature_pr = true
+full = true
+job = "static"
+test = ".github/scripts/test_guardrail_triggers.py"
+
+[[trigger]]
+guardrail = "G-ref-pin"
+path = "docs/ownership/reference-files.json"
+feature_pr = true
+full = true
+job = "static"
+test = ".github/scripts/test_check_reference_citations.py"
+note = "檢查程式由這支測試執行；功能 PR 在 plan 裡跑"
+
+[[trigger]]
+guardrail = "G-doc-anchors"
+path = "docs/internals/kernel-semantics.md"
+feature_pr = true
+full = true
+job = "static"
+test = ".github/scripts/test_check_doc_anchors.py"
+note = "檢查程式由這支測試執行；功能 PR 在 plan 裡跑"
+
+[[trigger]]
+guardrail = "G-ci-test-presence"
+path = ".github/scripts/plan_ci.py"
+feature_pr = true
+full = true
+job = "static"
+test = ".github/scripts/test_plan_ci.py"
+note = "檢查本身在功能 PR 的輕模式跑（plan 的〈決定輕的範圍〉）；全跑時由 vitest 找不到測試檔就失敗來擋"
+
+[[trigger]]
+guardrail = "G-interrupt-mark"
+path = "harness/native/sandbox-spawner/host/src/composition/log_port.rs"
+feature_pr = true
+full = true
+job = "sandbox-spawner"
+test = "harness/apps/harness/src/per-thread.integration.interrupted-write.test.ts"
+note = "組合行程放寫鎖那一側"
+
+[[trigger]]
+guardrail = "G-interrupt-mark"
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+feature_pr = false
+full = true
+job = "sandbox-spawner"
+test = "harness/apps/harness/src/per-thread.integration.interrupted-write.test.ts"
+note = "續接時補結那一側（TS），功能 PR 不編 Rust"
+
+[[trigger]]
+guardrail = "G-perm-vectors"
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+feature_pr = true
+full = true
+job = "sandbox-spawner"
+test = "harness/native/sandbox-spawner/host/tests/kernel_policy_table.rs"
+
+[[trigger]]
+guardrail = "G-exact-pin-check"
+path = "harness/native/sandbox-spawner/host/Cargo.toml"
+feature_pr = true
+full = true
+job = "static"
+test = ".github/scripts/test_check_exact_pins.py"
+note = "檢查程式由這支測試執行；功能 PR 在 plan 裡跑"
+
+[[trigger]]
+guardrail = "G-residue-check"
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+feature_pr = true
+full = true
+job = "sandbox-spawner"
+test = "harness/native/sandbox-spawner/tests/supervisor.rs"

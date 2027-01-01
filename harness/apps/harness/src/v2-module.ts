@@ -17,39 +17,17 @@ export function isV2Module(namespace: unknown): namespace is V2Module {
   return (manifest as { contract?: unknown }).contract === 'v2';
 }
 
-/**
- * 組合模式的葉子把這幾個方法的登記先記著，內核提交成功後才真的登記（`kernel-leaf-host.ts`）；那時有一筆失敗，那一列登記的
- * 全部都沒有，不報回內核。Cordis 樹在 `apply` 裡當場登記。葉子的 `events.on` 也是延後的，但 Cordis 樹的訂閱把手不經這裡包。
- */
-export const DEFERRED_IN_KERNEL: ReadonlySet<PropertyKey> = new Set([
-  'register',
-  'gate',
-  'gateRules',
-  'onResult',
-  'threadSource',
-  'addSource',
-  'join',
-  'preStep',
-]);
-
 /** 包一個 handle：方法回傳函式的，就是 disposer，交給 `keep` 保管。 */
 export function handleCollectingDisposers(
   service: object,
   keep: (dispose: () => void) => void,
-  onDeferredFailure?: (error: unknown) => void,
 ): object {
   return new Proxy(service, {
     get(target, property, receiver) {
       const value: unknown = Reflect.get(target, property, receiver);
       if (typeof value !== 'function') return value;
       return (...args: unknown[]) => {
-        let result: unknown;
-        try {
-          result = Reflect.apply(value, target, args);
-        } catch (error) {
-          if (DEFERRED_IN_KERNEL.has(property)) onDeferredFailure?.(error);
-          throw error;
-        }
+        const result: unknown = Reflect.apply(value, target, args);
         if (typeof result === 'function') keep(result as () => void);
         return result;
       };

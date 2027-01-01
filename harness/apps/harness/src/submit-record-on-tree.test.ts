@@ -253,7 +253,7 @@ describe('B：出貨清單上的 submit-record 經樹進來，位置與名字不
     expect(loaded.rows.get(entry as never)).toEqual({
       id: ID,
       module: '@nexus/plugin-submit-record',
-      restrictsInKernel: true,
+      fatal: true,
     });
     expect(() => auditStartupEntries(loaded, { live: false })).not.toThrow();
 

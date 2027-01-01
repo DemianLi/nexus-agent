@@ -396,21 +396,17 @@ fn rows_added_together_see_each_others_services_before_the_switch() {
 }
 
 #[test]
-fn a_new_row_whose_service_is_missing_fails_the_commit() {
+fn a_new_row_whose_service_nobody_provides_waits_beside_the_rest() {
     let (mut k, mut clock) = kernel();
     boot(&mut k, &mut clock, &[row(&LEAF_A, "{}")]);
-    let before = k.report();
     let events = commit(
         &mut k,
         &mut clock,
         vec![row(&LEAF_A, "{}"), row(&CONSUMER, r#"{"read":true}"#)],
     );
-    let error = events.iter().find_map(|e| match e {
-        KernelEvent::CommitFailed { error, .. } => Some(error.clone()),
-        _ => None,
-    });
-    assert!(error.is_some_and(|e| e.contains("consumer")), "{events:?}");
-    assert_eq!(k.report(), before);
+    assert!(events.iter().any(is_committed), "{events:?}");
+    assert_eq!(k.state(find(&k, "consumer")), Some(State::Pending));
+    assert_eq!(k.state(find(&k, "leaf-a")), Some(State::Active));
 }
 
 #[test]

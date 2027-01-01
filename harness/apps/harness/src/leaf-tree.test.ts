@@ -2,8 +2,6 @@ import { MODEL_CATALOG_SERVICE, MODEL_PROVIDER_SERVICE } from '@nexus/model';
 import { manifest as echoManifest } from '@nexus/plugin-echo';
 import * as livePlugin from '@nexus/plugin-model-live';
 import * as scriptPlugin from '@nexus/plugin-model-script';
-import { HOOKS, defineHooks } from '@nexus/sdk';
-import type { HookName } from '@nexus/sdk';
 import type { ToolGateRuleSet } from '@nexus/tools';
 import { describe, expect, it } from 'vitest';
 
@@ -417,38 +415,5 @@ describe('組合模式的模型列', () => {
     ).verdict('cli-script');
     expect(verdict).toMatchObject({ kind: 'dropped', stage: 'requires' });
     expect(droppedMessage(verdict)).toMatch(/宿主要的服務 model\.provider 是 \^1\.0\.0/);
-  });
-});
-
-describe('限制類的列裝不上標成不能少（#4401）', () => {
-  const RESTRICTING = [
-    'tools:gate',
-    'thread:gate',
-    'tools:gateRules',
-    'thread:admit',
-    'thread:tools/execute',
-    'tools/pre-execute',
-    'tools/execute',
-  ] as const;
-  const fatalOf = async (hooks: readonly HookName[]) => {
-    const tree = new LeafTree();
-    tree.bindKernelSink({
-      commit: () => Promise.resolve(new Map([['echo', { kind: 'active' }] as const])),
-    });
-    const manifest = { ...echoManifest, hooks: defineHooks(...hooks) } as never;
-    const snapshot = await sync(tree, [row('echo', { contract: 'v2', manifest })]);
-    return active(snapshot.verdict('echo')).fatal === true;
-  };
-
-  it.each(RESTRICTING)('宣告 %s 的列：標成組 thread 時不能掉', async (hook) => {
-    expect(await fatalOf([hook])).toBe(true);
-  });
-
-  it('其他接法、什麼都沒宣告：不標', async () => {
-    const others = (Object.keys(HOOKS) as HookName[]).filter(
-      (hook) => !(RESTRICTING as readonly string[]).includes(hook),
-    );
-    expect(await fatalOf(others)).toBe(false);
-    expect(await fatalOf([])).toBe(false);
   });
 });

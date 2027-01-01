@@ -350,10 +350,6 @@ export type RowVerdict =
       readonly kind: 'active';
       /** 模型供應端那幾列提供的服務（{@link MODEL_ROW_SERVICES}）；別的列沒有這一格。不折進 thread，由組裝根建模型時讀。 */
       readonly modelServices?: ModelRowServices;
-      /** 這一列擋得住或藏得掉工具呼叫：組 thread 時掉了也不開對話。 */
-      readonly fatal?: true;
-      /** 插件接住了一筆葉子會延後的登記錯誤（`v2-adapter.ts` 的 `ApplyObservation`）。 */
-      readonly deferredFailure?: string;
     } & RowContributions)
   | { readonly kind: 'off' }
   | {
@@ -363,10 +359,8 @@ export type RowVerdict =
       readonly message: string;
       /** 掉在等服務時缺的服務名。 */
       readonly missing?: readonly string[];
-      /** `apply` 期間有一筆組合模式葉子會延後的登記拋過（`v2-adapter.ts` 的 `ApplyObservation`）。 */
-      readonly deferredRegistration?: true;
-      /** `apply` 時拿不到的選配服務。 */
-      readonly absent?: readonly string[];
+      /** 送進內核之前就被拒收（組合模式的樹才有）。 */
+      readonly refused?: true;
     };
 
 /** 一次同步之後每一列的結果。 */

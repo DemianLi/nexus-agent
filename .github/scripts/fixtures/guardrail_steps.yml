@@ -1,0 +1,171 @@
+# `test_guardrail_triggers.py` 的期望值：這些步驟真的跑得到護欄的測試，是人看過的。CI 的同一步跟這裡差一個字就紅。
+# 改了 ci.yml 或 action 的這幾步，先確認它還是每一支測試都跑、紅了不會被放過，再把新的內容貼過來。
+jobs:
+  plan:
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      ts: ${{ steps.plan.outputs.ts }}
+      rust: ${{ steps.plan.outputs.rust }}
+      sharded: ${{ steps.scope.outputs.sharded || 'false' }}
+      test_shards: ${{ steps.scope.outputs.test_shards }}
+    steps:
+      - uses: ./.github/actions/plan-checks
+        id: checks
+      - name: 決定模式與範圍
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          FORCE_FULL: ${{ inputs.full }}
+        run: python3 .github/scripts/plan_ci.py plan
+      - name: 有沒有改到護欄規範
+        id: guardrails
+        run: |
+          if grep -Eq '^(tools/standard-check/|docs/development/guardrails\.md$|\.github/actions/standard-check/|harness/native/sandbox-spawner/rust-toolchain\.toml$)' changed.txt \
+            || sed -n 's/^/"/p; s/^"/"code: /p' changed.txt | grep -qFf - tools/standard-check/model/nexus-core.toml; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: 護欄規範
+        if: github.base_ref != 'main' && (steps.guardrails.outputs.changed == 'true' || steps.plan.outputs.mode == 'full')
+        uses: ./.github/actions/standard-check
+      - name: CI 腳本的測試
+        if: steps.plan.outputs.mode == 'light'
+        run: python3 -m unittest discover -s .github/scripts
+      - name: 決定輕的範圍
+        id: scope
+        if: steps.plan.outputs.mode == 'light'
+        env:
+          RUST: ${{ steps.plan.outputs.rust }}
+        run: python3 .github/scripts/plan_ci.py light "$RUNNER_TEMP/light"
+      - name: 型別檢查、format、lint、測試
+        id: light
+        if: steps.plan.outputs.mode == 'light' && steps.scope.outputs.node == 'true'
+        env:
+          SHARDED: ${{ steps.scope.outputs.sharded }}
+        run: |
+          L="$RUNNER_TEMP/light"
+          run() {
+            local name="$1" rc=0 start=$SECONDS; shift
+            "$@" > "$RUNNER_TEMP/$name.log" 2>&1 || rc=$?
+            echo $rc > "$RUNNER_TEMP/$name.rc"; echo $((SECONDS - start)) > "$RUNNER_TEMP/$name.sec"
+          }
+          typecheck() {
+            [ -s "$L/typecheck.txt" ] || { echo "沒有受影響的套件"; return 0; }
+            mapfile -t filters < "$L/typecheck.txt"
+            TYPECHECK_COUNT_FILE="$RUNNER_TEMP/affected.txt" .github/scripts/typecheck.sh "${filters[@]}"
+          }
+          format() {
+            [ -s "$L/format.txt" ] || { echo "沒有要檢查的檔"; return 0; }
+            mapfile -t files < "$L/format.txt"
+            pnpm exec prettier --check --ignore-unknown "${files[@]}"
+          }
+          lint() {
+            [ -s "$L/lint.tsv" ] || { echo "沒有要檢查的檔"; return 0; }
+            pnpm run build:lib && .github/scripts/per_dir.sh "$L/lint.tsv" eslint --no-warn-ignored
+          }
+          tests() {
+            [ "$SHARDED" = "true" ] && { echo "測試分片交給 test-light"; return 0; }
+            [ -s "$L/tests.tsv" ] || { echo "沒有要跑的測試檔"; return 0; }
+            .github/scripts/per_dir.sh "$L/tests.tsv" vitest run
+          }
+          run typecheck typecheck &
+          run format format &
+          run lint lint &
+          run tests tests &
+          wait
+          echo "affected=$(cat "$RUNNER_TEMP/affected.txt" 2>/dev/null || echo 0)" >> "$GITHUB_OUTPUT"
+          rc=0
+          echo "| 檢查 | exit | 秒 |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| --- | --- | --- |" >> "$GITHUB_STEP_SUMMARY"
+          for name in typecheck format lint tests; do
+            echo "::group::$name（$(cat "$RUNNER_TEMP/$name.sec") 秒）"; cat "$RUNNER_TEMP/$name.log"; echo "::endgroup::"
+            echo "| $name | $(cat "$RUNNER_TEMP/$name.rc") | $(cat "$RUNNER_TEMP/$name.sec") |" >> "$GITHUB_STEP_SUMMARY"
+            [ "$(cat "$RUNNER_TEMP/$name.rc")" = "0" ] || { echo "::error::$name 失敗"; rc=1; }
+          done
+          exit $rc
+  static:
+    steps:
+      - name: CI 腳本的測試
+        run: python3 -m unittest discover -s .github/scripts -v
+  test-packages:
+    steps:
+      - name: Test
+        run: pnpm '--filter=./**/packages/*' '--filter=./**/vendor/*' --fail-if-no-match run test
+  test-harness:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - 1
+          - 2
+          - 3
+          - 4
+    steps:
+      - name: Test
+        env:
+          NEXUS_TEST_DURATIONS_DIR: ${{ github.workspace }}/.harness-durations
+        run: pnpm --filter @nexus/harness --fail-if-no-match exec vitest run --shard="${{ matrix.shard }}/4"
+  test-light:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: 1
+            index: 0
+          - shard: 2
+            index: 1
+    steps:
+      - name: Test
+        env:
+          TESTS: ${{ fromJSON(needs.plan.outputs.test_shards)[matrix.index] }}
+        run: |
+          [ "$TESTS" = "-" ] && { echo "選到的檔比片數少，這一片沒有分到"; exit 0; }
+          printf '%s' "$TESTS" > "$RUNNER_TEMP/tests.tsv"
+          [ -s "$RUNNER_TEMP/tests.tsv" ] || { echo "::error::這一片沒有測試檔：per_dir.sh 會一個目錄都不跑就綠"; exit 1; }
+          .github/scripts/per_dir.sh "$RUNNER_TEMP/tests.tsv" vitest run
+  sandbox-spawner:
+    steps:
+      - uses: ./.github/actions/sandbox-spawner
+        with:
+          bundle: ${{ needs.plan.outputs.pack == 'true' && 'sandbox-spawner-linux-x64' || '' }}
+      - name: 真的 spawner 跑整合測試
+        shell: bash
+        run: |
+          pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/sandbox-spawner.integration src/git-sandbox.integration src/mcp-sandbox.integration src/kernel-file-lock.integration src/kernel-leaf.integration src/kernel-tree-commit.integration src/kernel-conformance.integration src/per-thread.integration src/cli-composition.integration src/serve-composition.integration | tee "$RUNNER_TEMP/spawner-integration.txt"
+          grep -Eq 'Tests +([0-9]+ failed \| )?[1-9][0-9]* passed' "$RUNNER_TEMP/spawner-integration.txt"
+        env:
+          NO_COLOR: '1'
+          NEXUS_REQUIRE_LANDLOCK: '1'
+          NEXUS_SPAWNER_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-sandbox-spawner
+          NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
+          NEXUS_COMPOSITION_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-composition
+          NEXUS_COMPOSITION_HOOKS_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/debug/nexus-composition
+actions:
+  sandbox-spawner:
+    inputs:
+      test:
+        default: 'true'
+    steps:
+      - name: 測試（musl）
+        if: inputs.test == 'true'
+        shell: bash
+        working-directory: harness/native/sandbox-spawner
+        env:
+          NEXUS_REQUIRE_LANDLOCK: '1'
+        run: python3 "${{ github.workspace }}/.github/scripts/cargo_test_parallel.py" --locked --workspace --no-fail-fast --features test-hooks --target "$SPAWNER_TARGET"
+  plan-checks:
+    steps:
+      - name: 檢查文件位置
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            python3 .github/scripts/check_docs_layout.py --base "$(git merge-base "origin/$BASE_REF" HEAD)"
+          else
+            python3 .github/scripts/check_docs_layout.py
+          fi
