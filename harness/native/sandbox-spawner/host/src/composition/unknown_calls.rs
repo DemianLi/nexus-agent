@@ -7,8 +7,9 @@
 //!   `turn/end`、`turn/failed`；前景子代理等主對話裡派它的那次呼叫收掉；沒有打開的子代理日誌在載入時讀到檔尾就判。
 //! - **前景子代理的核准記在主對話那一份**，兩份日誌之間沒有先後可比，所以要看核准的都留到那一步派出的全收掉才判，逐行餵和整份重讀才會一樣。
 //! - 錯誤碼怎麼算寫在 `session-log-outcome-codes.json`，漏列的碼 TS 那一側的測試會紅。
-//! - 同一步裡 MCP 工具一次只跑一支（`tool-barrier.ts`），除非模型一步給了幾個一樣的 `callId`：那幾個一起跑，看回覆（`assistant/message`）認出來，
-//!   結果收齊了一起判，分不清是哪一個就全列。同一個前景子代理重用 `callId`，和同時派出的前景子代理之間，也會搶同一顆核准；分不清就算不明。
+//! - 模型一步給了幾個一樣的 `callId` 時，屏障（`tool-barrier.ts`）攔不住，它們會一起跑。看那一則回覆（`assistant/message`）認出來，
+//!   結果收齊、或下一則回覆開始時一起判，分不清是哪一個就全列。
+//! - 搶同一顆核准的還有：同一個前景子代理重用 `callId`、同時派出的前景子代理用同一個 `callId`。分不清就算不明。
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
@@ -117,6 +118,13 @@ struct Batch {
 }
 
 impl Batch {
+    /// 幾筆沒有結果。補的那一句不算結果。
+    fn missing(&self) -> usize {
+        let real = |result: &&CallResult| classify(result) != Class::NoResult;
+        let results = self.results.iter().filter(real).count();
+        self.entries.len().saturating_sub(results)
+    }
+
     fn tools(&self) -> HashSet<&Text> {
         self.entries.iter().map(|entry| &entry.tool).collect()
     }
@@ -134,7 +142,8 @@ struct Ask {
     id: Text,
     call: Option<Text>,
     tool: Text,
-    decision: Option<Decision>,
+    /// 怎麼答的、在哪一行。
+    decision: Option<(Decision, u64)>,
     /// 擺到人面前的：同一個 `id` 先記了中斷。閘門自己記的那一對沒有，呼叫也不因此重進。
     person: bool,
     /// 還沒答就又停在這一顆的次數：同時停著的別顆先被回答，這一顆的呼叫也跟著重進一次。
@@ -142,11 +151,28 @@ struct Ask {
 }
 
 impl Ask {
+    /// 人答了，呼叫會因此重進；收回的不會。
+    fn answered_at(&self) -> Option<u64> {
+        match self.decision {
+            Some((Decision::Allowed | Decision::Refused, at)) if self.person => Some(at),
+            _ => None,
+        }
+    }
+
     /// 因為這一顆而多出來的 `tool/call` 有幾行。收回的不重進。
     fn reentries(&self) -> u64 {
-        let answered = matches!(self.decision, Some(Decision::Allowed | Decision::Refused));
-        self.again + u64::from(self.person && answered)
+        let answered = self.answered_at().is_some();
+        self.again + u64::from(answered)
     }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Tally {
+    entries: u64,
+    /// `tool/call` 共幾行。
+    lines: u64,
+    /// 沒有結果的有幾筆。
+    missing: u64,
 }
 
 /// 一顆中斷。同一次呼叫的核准與反問用同一個 `id`，所以看它落在核准答了之前還是之後。
@@ -162,8 +188,6 @@ struct Dispatch {
     call: Text,
     from: u64,
     to: Option<u64>,
-    /// `call` 有過幾個結果。供應商可能在同一批給幾個派出同一個 `callId`。
-    results: usize,
 }
 
 impl Dispatch {
@@ -196,8 +220,8 @@ struct Log {
     raised: Vec<Raise>,
     /// 同一個 `id` 最後一顆中斷在 `raised` 的位置。
     last_raise: HashMap<Text, usize>,
-    /// 子代理才記：同一個 `callId` 加工具名有幾筆、`tool/call` 共幾行。
-    tally: HashMap<(Text, Text), (u64, u64)>,
+    /// 子代理才記：同一個 `callId` 加工具名，到目前為止共有多少。
+    tally: HashMap<(Text, Text), Tally>,
     /// 派出去的前景子代理。
     foreground: Vec<String>,
     /// 其中還沒判完的。
@@ -403,8 +427,12 @@ impl Ledger {
         match event {
             TraceEvent::Step { repeated } => {
                 log.repeated = repeated;
-                let old = log.open.extract_if(.., |batch| batch.wanted > 1).collect();
+                let old: Vec<Batch> = log.open.extract_if(.., |batch| batch.wanted > 1).collect();
+                let calls: Vec<Text> = Vec::from_iter(old.iter().map(|batch| batch.call.clone()));
                 self.settle_all(id, old, seq);
+                for call in calls {
+                    self.close_dispatches(id, seq, Some(&call));
+                }
             }
             TraceEvent::Call { call, tool } => {
                 let wanted = log.repeated.get(&call).copied().unwrap_or(1);
@@ -426,10 +454,10 @@ impl Ledger {
                 });
                 let batch = &mut log.open[at];
                 let new = batch.entries.len() < batch.wanted;
-                if log.subagent && is_mcp(&tool) {
+                if log.subagent {
                     let tally = log.tally.entry((call, tool.clone())).or_default();
-                    tally.0 += u64::from(new);
-                    tally.1 += 1;
+                    tally.entries += u64::from(new);
+                    tally.lines += 1;
                 }
                 if new {
                     batch.entries.push(Entry {
@@ -446,10 +474,11 @@ impl Ledger {
                 if let Some(at) = log.open.iter().position(|batch| batch.call == call) {
                     let batch = &mut log.open[at];
                     batch.results.push(result);
-                    if batch.results.len() >= batch.wanted {
-                        let batch = log.open.remove(at);
-                        self.settle(id, batch, seq);
+                    if batch.results.len() < batch.wanted {
+                        return;
                     }
+                    let batch = log.open.remove(at);
+                    self.settle(id, batch, seq);
                 }
                 self.close_dispatches(id, seq, Some(&call));
             }
@@ -470,7 +499,7 @@ impl Ledger {
             TraceEvent::Decided { id, decision } => {
                 if let Some(at) = log.undecided(&id) {
                     let at = log.undecided.remove(at);
-                    log.asks[at].decision = Some(decision);
+                    log.asks[at].decision = Some((decision, seq));
                 }
             }
             TraceEvent::Raised { id } => {
@@ -524,7 +553,6 @@ impl Ledger {
                     call,
                     from,
                     to: None,
-                    results: 0,
                 });
                 if let Some(parent) = self.logs.get_mut(parent) {
                     parent.foreground.push(child.clone());
@@ -535,7 +563,7 @@ impl Ledger {
     }
 
     /// `call` 派出的前景子代理收掉了；`None` 是全部。同時派出的都收掉才一起判：先收的那一份還可能跟沒收的搶同一顆核准。
-    /// 幾個派出用同一個 `callId` 時分不出結果是誰的，等到結果跟派出一樣多。
+    /// 幾次呼叫用同一個 `callId` 時分不出結果是誰的，由呼叫端等到結果收齊才叫。
     fn close_dispatches(&mut self, parent: &str, seq: u64, call: Option<&Text>) {
         let Some(log) = self.logs.get(parent) else {
             return;
@@ -557,10 +585,7 @@ impl Ledger {
             if let Some(Scope::Foreground(dispatch)) =
                 self.logs.get_mut(child).map(|log| &mut log.scope)
             {
-                dispatch.results += 1;
-                if call.is_none() || dispatch.results >= matching.len() {
-                    dispatch.to = Some(seq);
-                }
+                dispatch.to = Some(seq);
             }
         }
         let running = |child: &String| self.dispatch(child).is_some_and(|d| d.to.is_none());
@@ -570,8 +595,12 @@ impl Ledger {
         let Some(log) = self.logs.get_mut(parent) else {
             return;
         };
-        for child in std::mem::take(&mut log.unfinished) {
-            self.finish(&child);
+        let children = std::mem::take(&mut log.unfinished);
+        for child in &children {
+            self.settle_open(child, u64::MAX);
+        }
+        for child in &children {
+            self.judge_waiting(child);
         }
     }
 
@@ -602,6 +631,14 @@ impl Ledger {
     }
 
     fn settle(&mut self, id: &str, batch: Batch, until: u64) {
+        let missing = batch.missing() as u64;
+        if let Some(log) = self.logs.get_mut(id).filter(|log| log.subagent) {
+            // 分不清少的是哪一筆，每個工具都記。
+            for tool in batch.tools() {
+                let key = (batch.call.clone(), tool.clone());
+                log.tally.entry(key).or_default().missing += missing;
+            }
+        }
         let done = batch.results.len() >= batch.entries.len()
             && batch
                 .results
@@ -629,13 +666,12 @@ impl Ledger {
     fn judge(&mut self, id: &str, settled: Settled) {
         let evidence = self.evidence(id, &settled);
         let batch = settled.batch;
-        let mut missing = batch.entries.len();
+        let missing = batch.missing();
         let mut code = None;
         for result in &batch.results {
             let class = classify(result);
-            missing -= usize::from(class != Class::NoResult && missing > 0);
             let unknown =
-                class == Class::Unknown || (class == Class::NotSent && evidence.sent_before);
+                class == Class::Unknown || (class == Class::NotSent && evidence.maybe_sent_before);
             if let (true, None, CallResult::Error(found)) = (unknown, &code, result) {
                 code = Some(found.clone());
             }
@@ -663,7 +699,12 @@ impl Ledger {
         };
         let start = batch.entries[0].seq;
         let mine = batch.entries.len() as u64;
-        let (mut entries, mut lines) = (mine, batch.entries.iter().map(|entry| entry.lines).sum());
+        let mut all = Tally {
+            entries: mine,
+            lines: batch.entries.iter().map(|entry| entry.lines).sum(),
+            missing: batch.missing() as u64,
+        };
+        let mut last_raise = log.raised.last().map(|raise| raise.seq);
         let mut asks: Vec<&Ask> = Vec::new();
         let mut blind = false;
         if let Scope::Foreground(dispatch) = &log.scope {
@@ -672,7 +713,8 @@ impl Ledger {
                 for tool in batch.tools() {
                     asks.extend(parent.asks_about(&batch.call, tool, dispatch.from, to));
                 }
-                (entries, lines) = (0, 0);
+                last_raise = parent.raised.last().map(|raise| raise.seq);
+                all = Tally::default();
                 for other in &parent.foreground {
                     let Some(other) = self.logs.get(other) else {
                         continue;
@@ -684,8 +726,9 @@ impl Ledger {
                         for tool in batch.tools() {
                             let key = (batch.call.clone(), tool.clone());
                             let tally = other.tally.get(&key).copied().unwrap_or_default();
-                            entries += tally.0;
-                            lines += tally.1;
+                            all.entries += tally.entries;
+                            all.lines += tally.lines;
+                            all.missing += tally.missing;
                         }
                         blind |= other.unreadable;
                     }
@@ -699,12 +742,22 @@ impl Ledger {
             true => 0,
             false => asks.iter().map(|ask| ask.reentries()).sum(),
         };
-        let parked = |ask: &&&Ask| matches!(ask.decision, None | Some(Decision::Cancelled));
+        // 答了、後面還沒有別的中斷：重進的那一行可能還沒寫就當掉了，只有少了結果的那幾筆會這樣。
+        let unproven = asks
+            .iter()
+            .filter(|ask| ask.answered_at().is_some_and(|at| last_raise < Some(at)))
+            .count() as u64;
+        let unwritten = unproven.min(all.missing);
+        let other = log.raised_for_something_else(start);
+        let parked = |ask: &&&Ask| matches!(ask.decision, None | Some((Decision::Cancelled, _)));
         Evidence {
-            last_ask: asks.last().map(|ask| ask.decision),
+            last_ask: asks
+                .last()
+                .map(|ask| ask.decision.map(|(decision, _)| decision)),
             parked: asks.iter().filter(parked).count(),
-            ambiguous: entries > mine || blind,
-            sent_before: lines > reentries + entries || log.raised_for_something_else(start),
+            ambiguous: all.entries > mine || blind,
+            sent_before: all.lines > reentries + all.entries || other,
+            maybe_sent_before: all.lines + unwritten > reentries + all.entries || other,
         }
     }
 }
@@ -720,6 +773,8 @@ struct Evidence {
     ambiguous: bool,
     /// 停下來問過核准以外的事，或重進的次數比核准說得清的多：前面那一次已經送出去了。
     sent_before: bool,
+    /// 同上，但核准說得清的行數往少算。
+    maybe_sent_before: bool,
 }
 
 impl Evidence {
@@ -1267,7 +1322,7 @@ mod tests {
 ),
 (
 "同一批兩次派出帶同一個 callId，先拒絕一個、准了另一個就當掉",
-"R turn\nR call d task\nR fg A d\nR call d task\nR fg B d\nA call a\nB call b\nR ask i a\nR ask j b\nR end\nR resume\nR reject i\nR call d task\nR call d task\nA call a\nA err a APPROVAL_REJECTED_BY_USER\nR ok d\nB call b\nR raise j\nR end\nR resume\nR allow j\nR call d task\nB call b\nR seed",
+"R turn\nR step d d\nR call d task\nR fg A d\nR call d task\nR fg B d\nA call a\nB call b\nR ask i a\nR ask j b\nR end\nR resume\nR reject i\nR call d task\nR call d task\nA call a\nA err a APPROVAL_REJECTED_BY_USER\nR ok d\nB call b\nR raise j\nR end\nR resume\nR allow j\nR call d task\nB call b\nR seed",
 &["B 0"],
 ),
 (
@@ -1433,6 +1488,101 @@ mod tests {
 "同一步兩個一樣的 callId，准了之後重進的也不是另一筆",
 "R turn\nR step c c\nR call c\nR call c\nR ask i c\nR ask j c\nR end\nR resume\nR allow i\nR allow j\nR call c\nR call c\nR seed",
 &["R 2", "R 3"],
+),
+(
+"前景子代理一步兩個一樣的 callId、一個不是 MCP，旁邊的也用它停在核准",
+"R turn\nR step d e\nR call d task\nR call e task\nR fg A d\nR fg B e\nA step c c\nB step c\nA call c read_file\nA call c\nA ok c\nB call c\nR ask i c\nR ask j c\nR end\nR resume\nR allow i\nR call d task\nR call e task\nA call c\nB call c\nR seed",
+&["A 2", "B 1"],
+),
+(
+"前景子代理一步兩個一樣的 callId，要核准的另一個不是 MCP",
+"R turn\nR step d\nR call d task\nR fg A d\nA step c c\nA call c write_file\nA call c\nR ask i c write_file\nR ask j c\nR end\nR resume\nR allow i\nR call d task\nA call c write_file\nA call c\nA ok c\nR raise j\nR end\nR resume\nR allow j\nR call d task\nA call c\nR raise j\nR end\nR resume\nR call d task\nA call c\nA err c MCP_UNREACHABLE\nR ok d\nR turn",
+&["A 2"],
+),
+(
+"一步兩次派出帶同一個 callId，一個沒派成",
+"R turn\nR step d d e\nR call d task\nR call d task\nR fg A d\nA step c\nA call c\nR err d INVALID_ARGS\nR call e task\nR fg C e\nC step c\nC call c\nR ask k c\nR ask i c\nR end\nR resume\nR allow k\nR call d task\nA call c\nR call e task\nC call c\nR seed",
+&["A 1", "C 1"],
+),
+(
+"另一個剛准了、重進那一行還沒寫就當掉，不能抵掉這一個的",
+"R turn\nR step d e\nR call d task\nR call e task\nR fg A d\nR fg B e\nA step c\nB step c\nA call c\nB call c\nR ask i c\nR ask j c\nR end\nR resume\nR allow i\nR call d task\nR call e task\nA call c\nB call c\nR raise i\nR raise j\nR end\nR resume\nR call d task\nR call e task\nA call c\nB call c\nA err c MCP_UNREACHABLE\nR ok d\nR raise j\nR end\nR resume\nR allow j\nR seed",
+&["A 1", "B 1"],
+),
+(
+"沒派成的那個結果先到，派成的還在跑",
+"R turn\nR step d d\nR call d task\nR call d task\nR fg A d\nA turn\nA step c\nA call c\nR err d INVALID_ARGS\nA ok c\nR ok d\nR turn",
+&[],
+),
+(
+"派出與 MCP 呼叫帶同一個 callId",
+"R turn\nR step d d\nR call d task\nR call d\nR fg A d\nA step c\nA call c\nR ok d\nA ok c\nR ok d\nR turn",
+&[],
+),
+(
+"派出的那一步少一個結果，下一則回覆就收掉",
+"R turn\nR step d d\nR call d task\nR call d task\nR fg A d\nA step c\nA call c\nR ok d\nR step",
+&["A 1"],
+),
+(
+"同一步隔著一支別的",
+"R turn\nR step c x c\nR call c\nR call c\nR ok c\nR call x\nR seed",
+&["R 2", "R 3", "R 5"],
+),
+(
+"同一步隔著一支別的，做完的是別的",
+"R turn\nR step c x c\nR call c\nR call c\nR ok c\nR call x\nR ok x\nR seed",
+&["R 2", "R 3"],
+),
+(
+"一樣的 callId，答的是後面那一顆核准",
+"R turn\nR step c c\nR call c\nR call c\nR ask i c\nR ask j c\nR end\nR resume\nR allow j\nR call c\nR call c\nR err c MCP_BUSY\nR raise i\nR end\nR resume\nR cancel i\nR end\nR turn",
+&[],
+),
+(
+"一樣的 callId，反問的不是停在核准的那一支",
+"R turn\nR step c c\nR call c mcp__crm__free\nR call c write_file\nR ask j c write_file\nR raise i\nR end\nR resume\nR cancel j\nR err c ABORTED_BEFORE_DISPATCH\nR err c ABORTED_BEFORE_DISPATCH\nR end",
+&["R 2"],
+),
+(
+"一步要了三個、只開始兩個，都有結果",
+"R turn\nR step c c c\nR call c\nR call c\nR err c MCP_BUSY\nR ok c\nR seed",
+&[],
+),
+(
+"一步要了三個、只開始兩個，按停止記三個結果",
+"R turn\nR step c c c\nR call c\nR call c\nR ask i c\nR ask j c\nR end\nR resume\nR cancel i\nR cancel j\nR err c ABORTED_BEFORE_DISPATCH\nR err c ABORTED_BEFORE_DISPATCH\nR err c ABORTED_BEFORE_DISPATCH\nR end",
+&[],
+),
+(
+"一樣的 callId，兩行中間有反問",
+"R turn\nR step c c\nR call c\nR raise q\nR call c\nR err c MCP_UNREACHABLE\nR ok c\nR turn",
+&["R 2", "R 4"],
+),
+(
+"一樣的 callId，被拒絕的是另一支",
+"R turn\nR step c c\nR call c mcp__crm__free\nR call c write_file\nR ok c\nR ask i c write_file\nR end\nR resume\nR reject i\nR call c write_file\nR seed",
+&["R 2"],
+),
+(
+"一樣的 callId，收回的是另一支",
+"R turn\nR step c c\nR call c mcp__crm__free\nR ok c\nR call c write_file\nR ask i c write_file\nR end\nR resume\nR cancel i\nR end\nR turn",
+&[],
+),
+(
+"兩個前景子代理同一個 callId：一個被拒絕，另一個又停在核准就當掉",
+"R turn\nR call d task\nR call e task\nR fg A d\nR fg B e\nA call c\nB call c\nR ask i c\nR ask j c\nR end\nR resume\nR reject i\nA call c\nB call c\nA err c APPROVAL_REJECTED_BY_USER\nR raise j\nR end\nR seed",
+&["B 0"],
+),
+(
+"前景子代理反問過之後才被自己的閘門拒絕，還沒記結果就當掉",
+"R turn\nR call d task\nR fg A d\nA call c\nR ask i c\nR end\nR resume\nR allow i\nA call c\nR raise q\nR end\nR resume\nA call c\nA audit j c\nR seed",
+&["A 0"],
+),
+(
+"反問過、沒重進就被拒絕，還沒記結果就當掉",
+"R turn\nR call c\nR raise q\nR audit j c\nR seed",
+&["R 1"],
 ),
 (
 "名字只是像 MCP 的不看",
@@ -1782,5 +1932,10 @@ mod tests {
         assert!(why("MCP_UNREACHABLE").ends_with("，錯誤碼 \"MCP_UNREACHABLE\""));
         assert!(why("TOOL_OUTCOME_UNKNOWN").ends_with("，沒有結果"));
         assert!(why("").ends_with("，錯誤沒帶碼"));
+        let two = "R turn\nR step c c\nR call c\nR call c\nR err c MCP_TIMEOUT\nR err c ABORTED";
+        let found = live(&Script::new(two));
+        assert!(found
+            .iter()
+            .all(|one| one.to_string().contains("MCP_TIMEOUT")));
     }
 }
