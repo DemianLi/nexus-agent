@@ -9,7 +9,7 @@
  * - `open`：送 `mcp_open{name}`，清單塊原樣轉；橋收尾（帶 `binding`）時轉一塊 `{ready}`，接著 `mcp_watch` 把 `hidden`／`shown` 轉成 `{state}` 塊。
  *   這一次呼叫跟宿主那邊一樣不收尾：取消（`signal`）時送 `mcp_release`；綁定在組合行程那邊結束（宿主斷線、被放掉）時以 `host_lost` 結算，外掛照舊重新 `open`。
  * - `call`：`open` 欄位是上面配給 `open` 的本地編號，換成 `binding` 送 `mcp_call`，等重連的額度（`wait`）原樣帶；收尾的值（含宿主判的失敗）原樣回。綁定已經沒了回 `bad_payload`，外掛照舊換新綁定再送。
- *   給了 `logs` 時，`tools/call` 另帶 `log`：記著這次呼叫的那份日誌的把手，照 `caller` 找；找不到就不帶，開了核准檢查的組合行程會拒絕。
+ *   給了 `logs` 時，`tools/call` 另帶 `log`：記著這次呼叫的那份日誌的把手，照 `caller` 找；那份日誌有行交不出去時帶 `null`，找不到就不帶，兩種開了核准檢查的組合行程都會拒絕。
  * - 錯誤碼對到外掛分流用的：送不出去（橋已經斷了，或組合行程沒連上宿主）是 `host_unavailable`；名額滿或暫停收是 `busy`；送出去之後橋斷了或宿主斷線是 `host_lost`；
  *   組合行程沒有這幾個 method（沒帶 `--host-socket`，沒有宿主）是 `host_absent`；其餘原樣帶組合行程的。
  * - `mcp/client` 以外的服務照舊交給 `fallback`（對話行程自己的宿主門面）。

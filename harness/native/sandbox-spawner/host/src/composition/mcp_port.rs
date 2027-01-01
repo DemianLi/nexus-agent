@@ -4,7 +4,7 @@
 //! | method | 方向 | payload | 塊 | 結果 |
 //! | --- | --- | --- | --- | --- |
 //! | `mcp_open` | 葉子 → 組合行程 | `{ name, elicitation? }` | 宿主 `open` 的字串塊（清單文件的 JSON 文字，照宿主切好的塊原樣轉） | `{ binding, ready: { chunks, bytes } }` |
-//! | `mcp_call` | 葉子 → 組合行程 | `{ binding, method, params, log?, callId?, wait? }`（`params` 是 JSON 文字；`wait` 原樣轉給宿主；`callId` 是發起它的那顆工具呼叫、`log` 是記著它的那份日誌（`log_open` 回的把手），兩個都不轉給宿主） | 結果的 JSON 文字，宿主切好的塊原樣轉 | 宿主 `call` 收尾的值原樣（`{ chunks, bytes, wait?, failure? }`） |
+//! | `mcp_call` | 葉子 → 組合行程 | `{ binding, method, params, log?, callId?, wait? }`（`params` 是 JSON 文字；`wait` 原樣轉給宿主；`callId` 是發起它的那顆工具呼叫、`log` 是記著它的那份日誌（`log_open` 回的把手；`null` 是葉子有日誌行交不出去），兩個都不轉給宿主） | 結果的 JSON 文字，宿主切好的塊原樣轉 | 宿主 `call` 收尾的值原樣（`{ chunks, bytes, wait?, failure? }`） |
 //! | `mcp_watch` | 葉子 → 組合行程 | `{ binding }` | 工具藏起來或放回來時一塊 `"hidden"` 或 `"shown"` | 綁定結束時 `null` |
 //! | `mcp_release` | 葉子 → 組合行程 | `{ binding }` | 無 | `null` |
 //!
@@ -271,10 +271,11 @@ impl McpPort {
             return Some(Err(error(ErrorCode::BadPayload, "callId 要是字串")));
         }
         let log = match fields.get("log") {
-            None => None,
+            None => Err("沒說是哪一份會話日誌的哪一次呼叫"),
+            Some(Value::Null) => Err("會話日誌寫不進去，這次呼叫的紀錄沒有交到組合行程"),
             Some(log) => match log.as_u64() {
-                Some(log) => Some(log),
-                None => return Some(Err(error(ErrorCode::BadPayload, "log 要是非負整數"))),
+                Some(log) => Ok(log),
+                None => return Some(Err(error(ErrorCode::BadPayload, "log 要是非負整數或 null"))),
             },
         };
         let Some(Binding {
@@ -302,8 +303,13 @@ impl McpPort {
         if self.check.is_none() || method != "tools/call" {
             return self.forward(id, binding, call, link);
         }
-        let Some((log, tool_call)) = log.zip(fields.get("callId").and_then(Value::as_str)) else {
-            return Some(Err(unrecorded("沒說是哪一份會話日誌的哪一次呼叫")));
+        let named = log.and_then(|log| {
+            let tool_call = fields.get("callId").and_then(Value::as_str);
+            Ok((log, tool_call.ok_or("沒說是哪一份會話日誌的哪一次呼叫")?))
+        });
+        let (log, tool_call) = match named {
+            Ok(named) => named,
+            Err(why) => return Some(Err(unrecorded(why))),
         };
         self.asks.push_back(Ask {
             id,

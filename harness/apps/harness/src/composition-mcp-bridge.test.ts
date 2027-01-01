@@ -286,7 +286,7 @@ describe('createCompositionMcpLink', () => {
       agent,
     });
 
-    async function withLogs(of: (session: string) => Promise<number | undefined>) {
+    async function withLogs(of: (session: string) => Promise<number | null | undefined>) {
       const bridge = fakeBridge();
       const link = createCompositionMcpLink({ of });
       link.connect(bridge);
@@ -307,6 +307,14 @@ describe('createCompositionMcpLink', () => {
       void host.call(...call('tools/call', caller, id)).catch(() => undefined);
       expect((await sentAt(bridge, 2)).payload).toMatchObject({ callId: 'c1', log: 3 });
       expect(asked).toEqual([session]);
+    });
+
+    it('那份日誌有行交不出去：帶 null，不帶把手', async () => {
+      const { bridge, host, id } = await withLogs(() => Promise.resolve(null));
+      void host
+        .call(...call('tools/call', callerOf('t', { kind: 'root' }), id))
+        .catch(() => undefined);
+      expect((await sentAt(bridge, 2)).payload).toMatchObject({ callId: 'c1', log: null });
     });
 
     it('認不出是誰、找不到那一份就不帶；資源的方法不問', async () => {
