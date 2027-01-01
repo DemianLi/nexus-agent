@@ -327,6 +327,10 @@ describe('wireFrontPluginFailures（前台認列、去重、補記）', () => {
   it.each([
     ['列不是物件', { rows: [null] }],
     ['rows 不是陣列', { rows: 'row-a' }],
+    [
+      '列太多（對話行程沒截）',
+      { rows: Object.assign(Array(513).fill(MOUNTED), { slice: () => Array(513).fill(MOUNTED) }) },
+    ],
     ['acceptedSeq 不是數字', { acceptedSeq: '7' }],
     ['沒有 id', { rows: [{ ...MOUNTED, id: '' }] }],
     ['摘要太長', { rows: [{ ...MOUNTED, digest: 'x'.repeat(65) }] }],
