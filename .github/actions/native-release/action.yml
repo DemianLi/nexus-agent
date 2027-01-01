@@ -24,8 +24,16 @@ runs:
       run: |
         echo "version=${ImageVersion:-$(. /etc/os-release && echo "$VERSION_ID")}" >> "$GITHUB_OUTPUT"
         echo "SPAWNER_TARGET=$(uname -m)-unknown-linux-musl" >> "$GITHUB_ENV"
+    # workflow、job 或前面的步驟設的都算：cargo、rustc 與 C 編譯器會讀的那幾個，值不同就是另一份執行檔。
+    - name: 讀編譯用的環境變數
+      id: flags
+      shell: bash
+      run: |
+        flags=$(env | grep -E '^(RUST(FLAGS|C|C_.*|UP_TOOLCHAIN)|CARGO_(ENCODED_RUSTFLAGS|BUILD_.*|PROFILE_.*|TARGET_.*|UNSTABLE_.*)|((HOST|TARGET)_)?(CC|CFLAGS|CPPFLAGS|AR|ARFLAGS|LDFLAGS)(_.*)?)=' | LC_ALL=C sort || true)
+        echo "hash=$(printf '%s' "$flags" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
     # 只接受完全命中，不帶 `restore-keys`：相近的一份是別的原生程式碼編的，測到的就不是當下這棵樹。
-    # 鍵含會影響執行檔的全部輸入：crate 整個目錄（原始碼、`include_str!` 的 JSON、Cargo.toml、Cargo.lock、rust-toolchain.toml），
+    # 鍵含會影響執行檔的全部輸入：crate 整個目錄（原始碼、`include_str!` 的 JSON、Cargo.toml、Cargo.lock、rust-toolchain.toml；
+    # 用到目錄外的檔時 sandbox-spawner 的 action 會紅）、上層各目錄的 `.cargo/`（cargo 一路往上讀）、編譯用的環境變數，
     # 怎麼編（這支與 sandbox-spawner 的 action、musl-gcc 的裝法），以及編 ring 的 C 的 gcc（跟著 runner image）。
     # `target/` 是產物，排除。
     - uses: actions/cache/restore@v6
@@ -37,7 +45,7 @@ runs:
           harness/native/sandbox-spawner/target/*/release/nexus-supervisor
           harness/native/sandbox-spawner/target/*/release/nexus-host
           harness/native/sandbox-spawner/target/*/release/nexus-composition
-        key: native-release-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.version }}-${{ hashFiles('harness/native/sandbox-spawner/**', '!harness/native/sandbox-spawner/target/**', '.github/actions/native-release/action.yml', '.github/actions/sandbox-spawner/action.yml', '.github/scripts/install-musl-debs.sh') }}
+        key: native-release-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.version }}-${{ steps.flags.outputs.hash }}-${{ hashFiles('harness/native/sandbox-spawner/**', '!harness/native/sandbox-spawner/target/**', 'harness/native/.cargo/**', 'harness/.cargo/**', '.cargo/**', '.github/actions/native-release/action.yml', '.github/actions/sandbox-spawner/action.yml', '.github/scripts/install-musl-debs.sh') }}
     - name: 說明用的是哪一份
       shell: bash
       env:

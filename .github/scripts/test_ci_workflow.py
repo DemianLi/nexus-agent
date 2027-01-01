@@ -740,7 +740,7 @@ class NativeRelease(unittest.TestCase):
 
     def test_key_covers_every_input_of_the_build(self) -> None:
         key = self.restore['with']['key']
-        for part in ('runner.os', 'runner.arch', 'steps.image.outputs.version'):
+        for part in ('runner.os', 'runner.arch', 'steps.image.outputs.version', 'steps.flags.outputs.hash'):
             self.assertIn('${{ ' + part + ' }}', key)
         [hashed] = re.findall(r'hashFiles\(([^)]*)\)', key)
         self.assertEqual(
@@ -748,17 +748,62 @@ class NativeRelease(unittest.TestCase):
             [
                 f'{SPAWNER_CRATE}/**',
                 f'!{SPAWNER_CRATE}/target/**',
+                # cargo 從 crate 一路往上讀 `.cargo/config.toml`。
+                *((parent / '.cargo/**').as_posix() for parent in Path(SPAWNER_CRATE).parents),
                 '.github/actions/native-release/action.yml',
                 '.github/actions/sandbox-spawner/action.yml',
                 '.github/scripts/install-musl-debs.sh',
             ],
         )
-        # 鍵只看這個目錄，所以 crate 不能用到目錄外的檔。
-        for manifest in (ROOT / SPAWNER_CRATE).glob('**/Cargo.toml'):
-            if 'target' in manifest.relative_to(ROOT / SPAWNER_CRATE).parts:
-                continue
-            for path in re.findall(r'path\s*=\s*"([^"]+)"', manifest.read_text(encoding='utf-8')):
-                self.assertTrue((manifest.parent / path).resolve().is_relative_to(ROOT / SPAWNER_CRATE), (manifest, path))
+
+    def flags(self, **env: str) -> str:
+        step = next(s for s in self.steps if s.get('id') == 'flags')
+        self.assertNotIn('if', step)
+        self.assertLess(self.steps.index(step), self.steps.index(self.restore))
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / 'out'
+            subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', step['run']], check=True,
+                           env={'PATH': os.environ['PATH'], 'GITHUB_OUTPUT': str(out), **env})
+            return out.read_text(encoding='utf-8').strip()
+
+    def test_key_follows_the_compiler_environment(self) -> None:
+        """只在 develop-cache.yml 設 RUSTFLAGS 這類變數時，兩邊的鍵要不同。"""
+        plain = self.flags()
+        self.assertRegex(plain, r'^hash=[0-9a-f]{16}$')
+        for name in ('RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'CARGO_BUILD_RUSTFLAGS', 'CARGO_PROFILE_RELEASE_LTO', 'RUSTC_WRAPPER', 'RUSTC',
+                     'CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER', 'RUSTUP_TOOLCHAIN', 'CC', 'CC_x86_64_unknown_linux_musl', 'TARGET_CC',
+                     'CFLAGS', 'TARGET_CFLAGS', 'CFLAGS_x86_64_unknown_linux_musl', 'AR', 'LDFLAGS'):
+            with self.subTest(name=name):
+                self.assertNotEqual(self.flags(**{name: 'x'}), plain)
+                self.assertNotEqual(self.flags(**{name: 'x'}), self.flags(**{name: 'y'}))
+        for name in ('GITHUB_RUN_ID', 'CARGO_HOME', 'RUNNER_TEMP', 'XCC'):
+            with self.subTest(name=name):
+                self.assertEqual(self.flags(**{name: 'x'}), plain)
+
+    def test_build_rejects_files_outside_the_crate(self) -> None:
+        """鍵只看 crate 目錄：執行檔用到外面的檔（例如 `include_str!`），編完就要紅。"""
+        steps = load(SPAWNER_ACTION)['runs']['steps']
+        names = [s.get('name') for s in steps]
+        step = steps[names.index('核對只用到 crate 裡的檔')]
+        self.assertLess(names.index('編譯'), names.index('核對只用到 crate 裡的檔'))
+        self.assertFalse({'if', 'continue-on-error'} & set(step))
+        self.assertEqual(step['working-directory'], SPAWNER_CRATE)
+        with tempfile.TemporaryDirectory() as tmp:
+            crate = Path(tmp).resolve() / 'native/crate'
+            release = crate / 'target/t/release'
+            release.mkdir(parents=True)
+            for deps, passed in (
+                ([crate / 'src/a.rs', crate / 'host/src/../../spec.json'], True),
+                ([crate / 'src/a.rs', crate / 'host/src/../../../cordis.yml'], False),
+                ([crate.parent / 'crate2/a.rs'], False),
+                ([], False),
+            ):
+                with self.subTest(deps=deps):
+                    line = ' '.join(map(str, deps))
+                    (release / 'nexus-host.d').write_text(f'{release}/nexus-host: {line}\n' if deps else '', encoding='utf-8')
+                    rc = subprocess.run(['bash', '--noprofile', '--norc', '-e', '-o', 'pipefail', '-c', step['run']], cwd=crate,
+                                        env={'PATH': os.environ['PATH'], 'SPAWNER_TARGET': 't'}, capture_output=True).returncode
+                    self.assertEqual(rc == 0, passed)
 
     def test_builds_whenever_there_is_no_hit(self) -> None:
         self.assertEqual(self.build['if'], "steps.binaries.outputs.cache-hit != 'true'")
@@ -809,6 +854,8 @@ class NativeRelease(unittest.TestCase):
                 'develop-cache.yml:cache': {'save': 'true'},
             },
         )
+        # 帶 `if` 或 `continue-on-error` 就可能悄悄停存，之後每張 PR 都當場編。
+        self.assertIn({'uses': './.github/actions/native-release', 'with': {'save': 'true'}}, load(DEVELOP_CACHE)['jobs']['cache']['steps'])
 
 
 class E2eNative(unittest.TestCase):
