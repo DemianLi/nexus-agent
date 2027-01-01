@@ -351,6 +351,8 @@ describe('寫入交給組合行程', () => {
       { windowMs: MAX_PERSISTENCE_WINDOW_MS, warn: (message) => warnings.push(message) },
     );
     expect(await handles.of('別份')).toBeUndefined();
+    // 這一份還沒寫過東西，沒有把手。
+    expect(await handles.of(ID)).toBeUndefined();
     sessions.root.append('tool/call', { callId: 'c1', name: 'x', arguments: '{}' });
     expect(methods()).toEqual([]);
     expect(await handles.of(ID)).toBe(7);

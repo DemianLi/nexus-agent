@@ -2,8 +2,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use nexus_host::session_log::{
-    format_version, interrupted_turn_closers, read_log, scan_body, Layout, ReadError, Writer,
-    WriterError,
+    format_version, interrupted_turn_closers, read_log, scan_body, tool_event, Layout, ReadError,
+    ToolEvent, Writer, WriterError,
 };
 use serde_json::Value;
 
@@ -456,4 +456,24 @@ fn closers_do_not_read_what_a_closed_turn_left_behind() {
         "{\"type\":\"tool/call\",\"seq\":4,\"time\":1,\"data\":1}\n",
     );
     assert_eq!(interrupted_turn_closers(body.as_bytes()).unwrap(), b"");
+}
+
+#[test]
+fn only_a_tool_call_or_result_with_a_string_call_id_is_a_tool_event() {
+    let call = br#"{"type":"tool/call","seq":1,"data":{"name":"x","callId":"c\"1"}}"#;
+    assert_eq!(tool_event(call), Some(ToolEvent::Call(b"c\"1".to_vec())));
+    let result = br#"{"type":"tool/result","seq":2,"data":{"callId":"c1"}}"#;
+    assert_eq!(tool_event(result), Some(ToolEvent::Result(b"c1".to_vec())));
+    for other in [
+        "",
+        "{",
+        r#"{"seq":1,"data":{"callId":"c1"}}"#,
+        r#"{"type":"turn/start","data":{"callId":"c1"}}"#,
+        r#"{"type":"tool/call"}"#,
+        r#"{"type":"tool/call","data":"c1"}"#,
+        r#"{"type":"tool/call","data":{"name":"x"}}"#,
+        r#"{"type":"tool/call","data":{"callId":1}}"#,
+    ] {
+        assert_eq!(tool_event(other.as_bytes()), None, "{other}");
+    }
 }
