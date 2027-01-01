@@ -147,7 +147,7 @@ describe.skipIf(BIN === undefined)('CLI 起組合行程加葉子這一對（#346
     expect(argv).toContain('--host-socket');
     const runDir = /會話日誌：(\S+)/u.exec(first.stdout)?.[1];
     expect(runDir?.startsWith(`${sessions}/`)).toBe(true);
-    const log = readFileSync(join(runDir!, 'cli', 'session.v57.jsonl'), 'utf8');
+    const log = readFileSync(join(runDir!, 'cli', 'session.v58.jsonl'), 'utf8');
     expect(log).toContain('工具回來了，這條線是通的。');
     const resumed = await runOnce(home, ['--composition', '--resume', runDir!, '再來'], wrapper);
     expect(resumed.code).toBe(0);

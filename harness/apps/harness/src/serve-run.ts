@@ -2576,7 +2576,13 @@ async function startServer(
                   }),
                   // 分叉：新建的 header 標來源與 `isSeeded`。seed 不另外寫：協調器沒有已存筆數，第一次 flush 把整份寫出去。
                   ...(fork !== undefined && {
-                    rootLineage: { parentSession: fork.sourceHeader.id, isSeeded: true },
+                    rootLineage: {
+                      parentSession: fork.sourceHeader.id,
+                      isSeeded: true,
+                      ...(fork.eventsBeforeV58 !== undefined && {
+                        eventsBeforeV58: fork.eventsBeforeV58,
+                      }),
+                    },
                   }),
                   ...(profile === 'embed' && { rootProfile: profile }),
                   ...((createdOwner ?? forkedOwner) !== undefined && {

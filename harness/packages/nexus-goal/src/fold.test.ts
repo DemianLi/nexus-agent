@@ -555,6 +555,7 @@ describe('什麼推得動 roundsStarted', () => {
       'subagent/descriptor',
       'tool/call',
       'tool/result',
+      'tool/outcome-choice',
       'deliverables/presented',
       'session/end-seed',
       'session/resumed',

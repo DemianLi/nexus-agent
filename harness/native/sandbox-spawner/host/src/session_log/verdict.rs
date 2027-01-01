@@ -128,6 +128,10 @@ pub fn is_approval_audit_line(line: &[u8]) -> bool {
     })
 }
 
+pub fn is_outcome_choice_line(line: &[u8]) -> bool {
+    scan(line).is_some_and(|line| string(&line, "type") == Some(b"tool/outcome-choice"))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToolEvent {
     Call(Vec<u8>),
@@ -203,7 +207,14 @@ pub fn scan_body(mut body: impl BufRead, first_line: u64) -> Result<Prefix, Read
     Ok(prefix)
 }
 
-pub(super) fn check_header(line: &[u8], id: &str) -> Result<(), ReadError> {
+/// 分叉出來的對話也帶 `parentSession`，所以只看那一格會誤判。
+pub(super) fn is_child_header(line: &[u8]) -> bool {
+    scan(line).is_some_and(|line| {
+        line.get("parentSession").is_some() && line.get("isSeeded") != Some(&Val::Bool(true))
+    })
+}
+
+pub(super) fn check_header(line: &[u8], id: &str, version: u64) -> Result<(), ReadError> {
     let bad = ReadError::Header;
     let line = scan(line)
         .filter(|line| line.object)
@@ -211,8 +222,8 @@ pub(super) fn check_header(line: &[u8], id: &str) -> Result<(), ReadError> {
     if string(&line, "type") != Some(b"session") {
         return Err(bad("type 不是 session"));
     }
-    if number(&line, "version") != Some(spec().format_version) {
-        return Err(bad("格式版本不是這一版"));
+    if number(&line, "version") != Some(version as f64) {
+        return Err(bad("格式版本不對"));
     }
     if string(&line, "id") != Some(id.as_bytes()) {
         return Err(bad("id 對不上"));

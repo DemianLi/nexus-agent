@@ -187,6 +187,25 @@ export type SessionEventType = keyof SessionEventMap;
  */
 export type ApprovalOutcome = 'allowed-once' | 'rejected' | 'cancelled' | 'unavailable';
 
+/** 對一筆「結果不明」的選擇：`done` 已經完成，繼續；`redo` 再做一次；`stop` 停在這裡。見 `tool/outcome-choice`。 */
+type OutcomeChoice = 'done' | 'redo' | 'stop';
+
+/** 日誌裡的一次呼叫。認身分只看 `child` 加 `seq`；`callId` 供應商會重用，只拿來核對與顯示。 */
+interface LoggedCallRef {
+  /** 子代理的會話 id。省略就是這一份日誌自己：分叉會換日誌 id 而 `seq` 不變，寫死 id 的話答過的在分叉裡又變成沒答。 */
+  readonly child?: string;
+  /** 這次呼叫第一行 `tool/call` 的 `seq`。 */
+  readonly seq: number;
+  readonly callId: string;
+  readonly toolName: string;
+}
+
+/** 讀不到的那一份子代理日誌，整份當成一筆不明。不能選 `redo`。 */
+interface UnreadableLogRef {
+  readonly child: string;
+  readonly unreadable: true;
+}
+
 /**
  * 一輪被中止的原因，見 {@link TurnEndReason} 的 `aborted`。`hook` 照 dsh 的 `{ kind: 'hook'; reason: string }`
  * （`packages/core/session/src/types.ts:189-193`，`687f282e`），`reason` 是穩定的機器字串（今天只有 `turn-timeout`）。
@@ -547,7 +566,42 @@ export interface SessionEventMap {
    */
   'turn/failed': { readonly message: string; readonly error?: LlmFailure };
   /** 掛上了一顆等人回答的中斷。 */
-  'interrupt/raised': { readonly interruptId: string };
+  'interrupt/raised': {
+    readonly interruptId: string;
+    /**
+     * 有這一格，這顆中斷就是在問「結果不明」（[#4799](https://github.com/DemianLi/nexus-agent/issues/4799)）：`question` 同
+     * `tool/outcome-choice`，`current` 是被擋下來、沒有執行的那一筆。
+     */
+    readonly outcome?: { readonly question: string; readonly current: LoggedCallRef };
+  };
+  /**
+   * 使用者對一筆「結果不明」的呼叫選了什麼（[#4799](https://github.com/DemianLi/nexus-agent/issues/4799)）。一筆不明寫一行：一張卡列三筆
+   * 就是三行，`question` 相同；同一題擋下兩筆呼叫時兩邊各寫各的，`current` 不同。只寫在主對話的日誌，子代理的呼叫也一樣。
+   * 不標 `ignorable`：它左右續接之後擋不擋工具。由組合行程寫時，只收它發過回條的，和分叉從來源原樣抄來的（`outcome_choice.rs`）。
+   *
+   * 寫了不等於不明解除，讀的人照這張表：
+   *
+   * | 選擇 | 舊的那筆（`unknown`） |
+   * | --- | --- |
+   * | `done` | 解除。讀不到的那一份，只在還讀不到的期間算解除；讀得到了，就照裡面的內容逐筆判 |
+   * | `redo`，兩筆的 `toolName` 相同 | 解除，改看 `current` 那一筆的結果 |
+   * | `redo`，`toolName` 不同 | 留著。這時還沒重做 |
+   * | `stop` | 留著 |
+   *
+   * 同一筆可以有很多行（`question` 不同）：有一行解除就是解除，後面的 `stop` 不會把它變回不明。同一題有兩個 `current` 都是 `redo` 時，
+   * 日誌裡第一行的那一筆才是放行的。「解除」是不再擋別的工具；答了 `done` 之後同一個工具再叫，要不要再問由擋的那一方照事件順序判。
+   */
+  'tool/outcome-choice': {
+    /** 組合行程發的問題編號，32 個小寫十六進位字元。 */
+    readonly question: string;
+    /** 那張卡的中斷 id。只給歷史畫面對回那張卡。 */
+    readonly interruptId: string;
+    /** 結果不明的那一筆。 */
+    readonly unknown: LoggedCallRef | UnreadableLogRef;
+    readonly choice: OutcomeChoice;
+    /** 被擋下來的這一筆。 */
+    readonly current: LoggedCallRef;
+  };
   /**
    * 一顆中斷（或其中幾個 key）**不是人答的，是系統代答的**（[#1098](https://github.com/DemianLi/nexus-agent/issues/1098)，MCP 反問）。
    *
@@ -1695,7 +1749,61 @@ export function validateSessionEventData(
   } else if (event.type === 'turn/end') {
     if (!isJsonObject(data)) throw new TypeError(`${subject} 的 data 要是物件`);
     if (data['reason'] !== undefined) validateTurnEndReason(data['reason'], subject);
+  } else if (event.type === 'tool/outcome-choice') {
+    validateOutcomeChoice(data, subject);
+  } else if (event.type === 'interrupt/raised' && isJsonObject(data)) {
+    const outcome = data['outcome'];
+    if (outcome === undefined) return;
+    if (!isJsonObject(outcome)) throw new TypeError(`${subject} 的 data.outcome 要是物件`);
+    validateOutcomeQuestion(outcome['question'], `${subject} 的 data.outcome.question`);
+    validateLoggedCallRef(outcome['current'], `${subject} 的 data.outcome.current`);
   }
+}
+
+/** 型別綁死，同 {@link TURN_END_REASON_KINDS}。 */
+const OUTCOME_CHOICES: ReadonlySet<unknown> = new Set(
+  Object.keys({ done: true, redo: true, stop: true } satisfies Record<OutcomeChoice, true>),
+);
+
+function validateOutcomeChoice(data: unknown, subject: string): void {
+  if (!isJsonObject(data)) throw new TypeError(`${subject} 的 data 要是物件`);
+  validateOutcomeQuestion(data['question'], `${subject} 的 data.question`);
+  requireText(data['interruptId'], `${subject} 的 data.interruptId`);
+  const { choice, unknown } = data;
+  if (!OUTCOME_CHOICES.has(choice)) {
+    throw new TypeError(`${subject} 的 data.choice 不認得：${JSON.stringify(choice)}`);
+  }
+  if (isJsonObject(unknown) && Object.hasOwn(unknown, 'unreadable')) {
+    if (unknown['unreadable'] !== true) {
+      throw new TypeError(`${subject} 的 data.unknown.unreadable 只能是 true`);
+    }
+    requireText(unknown['child'], `${subject} 的 data.unknown.child`);
+    if (choice === 'redo') throw new TypeError(`${subject} 對讀不到的日誌選了 redo`);
+  } else {
+    validateLoggedCallRef(unknown, `${subject} 的 data.unknown`);
+  }
+  validateLoggedCallRef(data['current'], `${subject} 的 data.current`);
+}
+
+function validateOutcomeQuestion(question: unknown, subject: string): void {
+  if (typeof question !== 'string' || !/^[0-9a-f]{32}$/u.test(question)) {
+    throw new TypeError(`${subject} 要是 32 個小寫十六進位字元`);
+  }
+}
+
+function validateLoggedCallRef(ref: unknown, subject: string): void {
+  if (!isJsonObject(ref)) throw new TypeError(`${subject} 要是物件`);
+  const { child, seq } = ref;
+  if (child !== undefined) requireText(child, `${subject}.child`);
+  if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 0 || Object.is(seq, -0)) {
+    throw new TypeError(`${subject}.seq 要是非負的安全整數`);
+  }
+  requireText(ref['callId'], `${subject}.callId`);
+  requireText(ref['toolName'], `${subject}.toolName`);
+}
+
+function requireText(value: unknown, subject: string): void {
+  if (typeof value !== 'string' || value === '') throw new TypeError(`${subject} 要是非空字串`);
 }
 
 /** 型別綁死：{@link TurnEndReason} 多一種或少一種，這張表都編不過。 */

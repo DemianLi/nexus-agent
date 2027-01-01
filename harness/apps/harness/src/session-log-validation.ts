@@ -38,6 +38,7 @@ export const HEADER_KEYS = [
   'profile',
   'owner',
   'embedOrigin',
+  'eventsBeforeV58',
 ] as const satisfies readonly (keyof StoredSessionHeader)[];
 type UnlistedHeaderKey = Exclude<keyof StoredSessionHeader, (typeof HEADER_KEYS)[number]>;
 const EVERY_HEADER_KEY_LISTED: [UnlistedHeaderKey] extends [never]
@@ -64,7 +65,8 @@ function isCount(value: unknown): value is number {
  *
  * **白名單讀盤也能用同一份**：它是任何一版寫過的鍵的聯集。`StoredSessionHeader` 從第一版起只加不減，50 以前是
  * 10 個鍵，51 加了 `origin`、`isSeeded`（50 的白名單會把它們判成壞檔，所以升版），53 加了 `profile`（只准 `'embed'`），
- * 54 加了 `owner`、`embedOrigin`（嵌入 thread 兩格同進同出、只跟 `profile: 'embed'` 一起），57 起 `owner` 可以單獨出現（帳號 thread，不帶 `embedOrigin` 與 `profile`）。之後加鍵要升版或過同版相容審查，比這一版新的檔在版本那一格就被擋下
+ * 54 加了 `owner`、`embedOrigin`（嵌入 thread 兩格同進同出、只跟 `profile: 'embed'` 一起），57 起 `owner` 可以單獨出現（帳號 thread，不帶 `embedOrigin` 與 `profile`），
+ * 58 加了 `eventsBeforeV58`。之後加鍵要升版或過同版相容審查，比這一版新的檔在版本那一格就被擋下
  * （讀方開了 `acceptNewer` 讀比這一版新的，整支不跑，見 `parseHeader`）。
  *
  * `origin` 只准 `'subagent'`。`isSeeded` 只准 `true`：只在 true 時寫（`StoredSessionHeader.isSeeded`），落盤的 `false` 不是任何一版
@@ -102,6 +104,10 @@ export function assertStoredHeaderFields(header: unknown): void {
   }
   if (header['profile'] !== undefined && header['profile'] !== 'embed') {
     throw new TypeError('session header 的 profile 只能是 "embed"');
+  }
+  const before = header['eventsBeforeV58'];
+  if (before !== undefined && (!isCount(before) || before === 0)) {
+    throw new TypeError('session header 的 eventsBeforeV58 要是正的安全整數');
   }
   assertOwnerFields(header);
   const { build } = header;

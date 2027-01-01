@@ -43,6 +43,7 @@ export {
   SessionHandleClosedError,
   SessionLogTooLargeError,
   SessionNotFoundError,
+  carriedEventsBeforeV58,
   isSubagentSessionHeader,
 } from './session-store.js';
 export {
