@@ -1410,6 +1410,31 @@ mod tests {
 &[],
 ),
 (
+"一步三個一樣的 callId，做完兩個就當掉",
+"R turn\nR step c c c\nR call c\nR call c\nR call c\nR ok c\nR ok c\nR end\nR seed",
+&["R 2", "R 3", "R 4"],
+),
+(
+"一步三個一樣的 callId 都做完",
+"R turn\nR step c c c\nR call c\nR call c\nR call c\nR ok c\nR ok c\nR ok c\nR turn",
+&[],
+),
+(
+"同一步兩個一樣的 callId，第二支先做完、第一支當掉",
+"R turn\nR step c c\nR call c\nR call c mcp__crm__read\nR ok c\nR end\nR seed",
+&["R 2", "R 3"],
+),
+(
+"准了之後重進的那一行不是另一筆",
+"R turn\nR step c\nR call c\nR ask i c\nR end\nR resume\nR allow i\nR call c\nR seed",
+&["R 2"],
+),
+(
+"同一步兩個一樣的 callId，准了之後重進的也不是另一筆",
+"R turn\nR step c c\nR call c\nR call c\nR ask i c\nR ask j c\nR end\nR resume\nR allow i\nR allow j\nR call c\nR call c\nR seed",
+&["R 2", "R 3"],
+),
+(
 "名字只是像 MCP 的不看",
 "R turn\nR call c mcp_other\nR seed",
 &[],

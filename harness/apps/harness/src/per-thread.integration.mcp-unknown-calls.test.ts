@@ -291,8 +291,12 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined).each(LOOP
       await send('重複', 1);
       await crash();
       await say('嗨');
-      const tools = unknown().map((line) => /工具 "([^"]+)"/u.exec(line)?.[1]);
-      expect(tools).toEqual(['mcp__crm__fetch_changelog', 'mcp__crm__slow_query']);
+      const tools = () => unknown().map((line) => /工具 "([^"]+)"/u.exec(line)?.[1]);
+      const both = ['mcp__crm__fetch_changelog', 'mcp__crm__slow_query'];
+      expect(tools()).toEqual(both);
+      await crash();
+      await say('嗨');
+      expect(tools()).toEqual([...both, ...both]);
     }, 180_000);
 
     it('背景子代理還在跑、主對話有人說話不算；當掉後接回算；日誌壞了說算不出來', async () => {
