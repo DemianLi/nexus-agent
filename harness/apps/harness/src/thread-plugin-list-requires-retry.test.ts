@@ -79,6 +79,9 @@ describe('掉在 requires 的列：鍵帶「最新被接受的 seq」', () => {
     expect(second.loaded.acceptedSeq).toBe(seq);
     // 紀錄有新的被接受改動：這一條放行重試。
     expect(todoOff(second)).toBe(false);
+    // 這一條正要再試它，對照快照不先說它掉了。
+    const row = reading.snapshot(second).rows.find(({ id }) => id === 'todo');
+    expect(row?.saved).toMatchObject({ state: 'mounted' });
     // 重試又掉在 requires：用這一條讀到的 seq 記住。
     reading.noteDropped(second, [
       {
